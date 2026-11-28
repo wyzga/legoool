@@ -1,0 +1,52 @@
+name: Deploy web.wyzga.com/legoool
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-legoool
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npx vite build --base=/legoool/
+
+      - name: Sprawdz wynik budowania
+        run: |
+          test -s dist/index.html
+          grep -q "/legoool/assets/" dist/index.html
+          echo "plikow w dist: $(find dist -type f | wc -l)"
+
+      - name: Wdroz na serwer
+        env:
+          DEPLOY_KEY: ${{ secrets.LEGOOOL_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          echo 'web.wyzga.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINy7geb3GzHmpIIT2nzwnL46AJDAR4ttwsYtpEUzw9E8' > ~/.ssh/known_hosts
+          tar -czf - -C dist . | ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes legoool-deploy@web.wyzga.com
+          rm -f ~/.ssh/id_deploy
+
+      - name: Sprawdz publiczny adres
+        run: |
+          sleep 3
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://web.wyzga.com/legoool/)
+          echo "https://web.wyzga.com/legoool/ -> $code"
+          test "$code" = "200"
+          curl -s https://web.wyzga.com/legoool/ | grep -q 'LEGOOOL'
