@@ -1,0 +1,774 @@
+// BrickBurst — flying LEGO brick debris for slide tackles, won balls and interceptions.
+//
+// One pooled particle system (≤ MAX_BRICKS live) drawn with three InstancedMeshes (1×1 brick,
+// 1×2 brick, 1×2 plate — each a merged box + studs geometry), a few additive grass shockwave
+// rings, and a HUD-style "ODBIÓR!" / "PRZECHWYT!" pop for the human (red) team.
+// No per-frame allocations: all particle state lives in typed arrays.
+//
+// world.js drives it:
+//   brickFx.handleEvent(evt)            engine events (tackle start / success, tackle_fail, interception)
+//                                       -> returns an impact strength 0..1 (camera shake / postfx pulse)
+//   brickFx.update(matchState, step, camera, realStep)   step = slow-mo scaled, 0 while paused
+//
+// Tunables are in BRICK_FX below.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import '../ui/brickFx.css';
+
+export const BRICK_FX = {
+  MAX_BRICKS: 400, // live cap across all three meshes
+  POOL_SPLIT: [0.4, 0.3, 0.3], // 1×1 brick, 1×2 brick, 1×2 plate
+  GRAVITY: 26,
+  BOUNCE: 0.36, // vertical restitution on the pitch
+  GROUND_FRICTION: 0.55, // horizontal speed kept per bounce
+  SHRINK_SEC: 0.32, // shrink-out at end of life
+  // slide tackle spray
+  SPRAY_RATE: 85, // bricks / s per sliding player at full slide speed
+  SPRAY_MIN_SPEED: 4,
+  SLIDE_START_COUNT: 10,
+  SKID_STOP_COUNT: 7, // unsuccessful slide comes to rest
+  // ball won
+  TACKLE_COUNT: 36,
+  TACKLE_SLIDE_BONUS: 14,
+  INTERCEPT_COUNT: 30,
+  FAIL_COUNT: 14, // body tackle that bounced off
+  RING_RADIUS_TACKLE: 4.6,
+  RING_RADIUS_INTERCEPT: 3.4,
+  RING_SEC: 0.5,
+  POP_SEC: 1.15,
+  LOW_QUALITY_MULT: 0.55, // ?postfx=low / off and mobile auto
+};
+
+const PALETTE = {
+  turf: [0x1b7a37, 0x166a2f, 0x15622c, 0x2a8f45, 0x1f7f3a],
+  line: [0xf4f5f7],
+  red: [0xd9102e, 0xd9102e, 0xa60615, 0xf4f5f7, 0x0a3c9c], // Wisła: red, white, navy-blue stripe
+  blue: [0x0340a8, 0x267dff, 0xf4f5f7, 0x0a2a6e],
+};
+
+const KINDS = [
+  { w: 0.2, h: 0.24, d: 0.2, studs: 1 }, // 1×1 brick
+  { w: 0.4, h: 0.24, d: 0.2, studs: 2 }, // 1×2 brick
+  { w: 0.4, h: 0.08, d: 0.2, studs: 2 }, // 1×2 plate
+];
+
+function makeBrickGeometry({ w, h, d, studs }) {
+  const parts = [];
+  const body = new THREE.BoxGeometry(w, h, d);
+  parts.push(body);
+  const studR = 0.06;
+  const studH = 0.05;
+  for (let i = 0; i < studs; i++) {
+    const stud = new THREE.CylinderGeometry(studR, studR, studH, 10, 1, false);
+    const x = studs === 1 ? 0 : (i - 0.5) * (w / 2);
+    stud.translate(x, h / 2 + studH / 2, 0);
+    parts.push(stud);
+  }
+  // mergeGeometries needs matching index state + attributes
+  const merged = mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)), false);
+  for (const g of parts) g.dispose();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+function createRingTexture() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0.0, 'rgba(255,255,255,0)');
+  g.addColorStop(0.62, 'rgba(255,255,255,0)');
+  g.addColorStop(0.8, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.88, 'rgba(255,255,255,0.55)');
+  g.addColorStop(1.0, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createFlashTexture() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0.0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.3, 'rgba(255,250,225,0.6)');
+  g.addColorStop(1.0, 'rgba(255,240,200,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const RING_POOL = 5;
+const POP_POOL = 3;
+const MAX_SLIDERS = 16;
+const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+
+export class BrickBurst {
+  /**
+   * @param {{ container?: HTMLElement, getQuality?: () => string }} [opts]
+   */
+  constructor({ container = null, getQuality = null } = {}) {
+    this.getQuality = getQuality;
+    this.group = new THREE.Group();
+    this.group.name = 'BrickBurstFx';
+
+    // --- bricks ---------------------------------------------------------------
+    const N = BRICK_FX.MAX_BRICKS;
+    this.n = N;
+    this.px = new Float32Array(N);
+    this.py = new Float32Array(N);
+    this.pz = new Float32Array(N);
+    this.vx = new Float32Array(N);
+    this.vy = new Float32Array(N);
+    this.vz = new Float32Array(N);
+    this.rx = new Float32Array(N);
+    this.ry = new Float32Array(N);
+    this.rz = new Float32Array(N);
+    this.wx = new Float32Array(N);
+    this.wy = new Float32Array(N);
+    this.wz = new Float32Array(N);
+    this.life = new Float32Array(N);
+    this.scale = new Float32Array(N);
+    this.active = new Uint8Array(N);
+    this.kindOf = new Uint8Array(N);
+    this.slotOf = new Uint16Array(N);
+    this.liveCount = 0;
+
+    this.material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.0 });
+    // Night stadium: a touch of self-illumination from the instance colour keeps bricks readable
+    this.material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n  totalEmissiveRadiance += vColor.rgb * 0.22;\n#endif'
+      );
+    };
+
+    this.meshes = [];
+    this.kindStart = [];
+    this.kindSize = [];
+    this.kindCursor = [];
+    this.halfH = [];
+    let start = 0;
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const white = new THREE.Color(1, 1, 1);
+    KINDS.forEach((k, ki) => {
+      const size = ki === KINDS.length - 1 ? N - start : Math.round(N * BRICK_FX.POOL_SPLIT[ki]);
+      const mesh = new THREE.InstancedMesh(makeBrickGeometry(k), this.material, size);
+      mesh.name = `BrickBurst_${ki}`;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.visible = false;
+      for (let s = 0; s < size; s++) {
+        mesh.setMatrixAt(s, zero);
+        mesh.setColorAt(s, white);
+        this.kindOf[start + s] = ki;
+        this.slotOf[start + s] = s;
+      }
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      this.group.add(mesh);
+      this.meshes.push(mesh);
+      this.kindStart.push(start);
+      this.kindSize.push(size);
+      this.kindCursor.push(0);
+      this.halfH.push(k.h / 2);
+      start += size;
+    });
+    this._kindDirty = new Uint8Array(KINDS.length);
+    this._colorDirty = new Uint8Array(KINDS.length);
+
+    // --- shockwave rings + flash decals on the grass ---------------------------
+    this.ringTex = createRingTexture();
+    this.flashTex = createFlashTexture();
+    this.ringGeo = new THREE.PlaneGeometry(1, 1);
+    this.ringGeo.rotateX(-Math.PI / 2);
+    this.rings = [];
+    for (let i = 0; i < RING_POOL; i++) {
+      const mk = (map) => {
+        const m = new THREE.Mesh(
+          this.ringGeo,
+          new THREE.MeshBasicMaterial({
+            map,
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+            toneMapped: false,
+          })
+        );
+        m.visible = false;
+        m.renderOrder = 3;
+        m.frustumCulled = false;
+        this.group.add(m);
+        return m;
+      };
+      this.rings.push({ ring: mk(this.ringTex), flash: mk(this.flashTex), t: 0, dur: 1, radius: 1, active: false });
+    }
+    this._ringCursor = 0;
+
+    // --- slide tracking (per player id, preallocated) --------------------------
+    this._sliders = Array.from({ length: MAX_SLIDERS }, () => ({ id: null, prevT: 0, acc: 0, won: false, x: 0, z: 0, dx: 0, dz: 1, team: null }));
+    this._lastState = null;
+
+    // --- HUD-style pop text ----------------------------------------------------
+    this.popLayer = null;
+    this.pops = [];
+    if (container && typeof document !== 'undefined') {
+      const layer = document.createElement('div');
+      layer.className = 'bfx-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      container.appendChild(layer);
+      this.popLayer = layer;
+      for (let i = 0; i < POP_POOL; i++) {
+        const el = document.createElement('div');
+        el.className = 'bfx-pop';
+        const inner = document.createElement('span');
+        inner.className = 'bfx-pop-word';
+        el.appendChild(inner);
+        layer.appendChild(el);
+        this.pops.push({ el, inner, active: false, t: 0, x: 0, y: 0, z: 0 });
+      }
+    }
+    this._popCursor = 0;
+    this._proj = new THREE.Vector3();
+
+    // scratch
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._e = new THREE.Euler();
+    this._p = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+    this._c = new THREE.Color();
+  }
+
+  // ===========================================================================
+  // Spawning
+  // ===========================================================================
+  _qualityMult() {
+    const q = typeof this.getQuality === 'function' ? this.getQuality() : 'high';
+    return q === 'low' || q === 'off' ? BRICK_FX.LOW_QUALITY_MULT : 1;
+  }
+
+  _alloc(kind) {
+    const start = this.kindStart[kind];
+    const size = this.kindSize[kind];
+    let c = this.kindCursor[kind];
+    // first free slot from the cursor; else recycle the slot at the cursor (oldest-ish)
+    for (let n = 0; n < size; n++) {
+      const i = start + ((c + n) % size);
+      if (!this.active[i]) {
+        this.kindCursor[kind] = (c + n + 1) % size;
+        return i;
+      }
+    }
+    const i = start + c;
+    this.kindCursor[kind] = (c + 1) % size;
+    return i;
+  }
+
+  /** One brick: position, velocity, colour, size multiplier, life (s), mesh kind. */
+  _spawn(x, y, z, vx, vy, vz, hex, scale, life, kind) {
+    const i = this._alloc(kind);
+    if (!this.active[i]) this.liveCount++;
+    this.active[i] = 1;
+    this.px[i] = x;
+    this.py[i] = y;
+    this.pz[i] = z;
+    this.vx[i] = vx;
+    this.vy[i] = vy;
+    this.vz[i] = vz;
+    this.rx[i] = Math.random() * 6.28;
+    this.ry[i] = Math.random() * 6.28;
+    this.rz[i] = Math.random() * 6.28;
+    this.wx[i] = rand(-16, 16);
+    this.wy[i] = rand(-12, 12);
+    this.wz[i] = rand(-16, 16);
+    this.life[i] = life;
+    this.scale[i] = scale;
+    this.meshes[kind].setColorAt(this.slotOf[i], this._c.setHex(hex));
+    this._colorDirty[kind] = 1;
+  }
+
+  _randKind(plateBias = 0) {
+    const r = Math.random();
+    if (r < 0.42 - plateBias * 0.2) return 0;
+    if (r < 0.72 - plateBias * 0.3) return 1;
+    return 2;
+  }
+
+  /**
+   * Radial burst. dir (dx,dz) biases the throw; fwd = how much of it goes along dir (0 = all round).
+   */
+  _burst({ x, z, y = 0.25, dx = 0, dz = 0, fwd = 0.5, count, speed = [4, 10], up = [5, 11], palette, scale = [0.8, 1.35], life = [1.1, 1.8], carry = null }) {
+    const n = Math.max(1, Math.round(count * this._qualityMult()));
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = rand(speed[0], speed[1]);
+      let vx = Math.cos(a) * s * (1 - fwd) + dx * s * fwd * rand(0.6, 1.3);
+      let vz = Math.sin(a) * s * (1 - fwd) + dz * s * fwd * rand(0.6, 1.3);
+      if (carry) {
+        vx += carry.x * 0.3;
+        vz += carry.z * 0.3;
+      }
+      this._spawn(
+        x + rand(-0.3, 0.3),
+        y + rand(0, 0.35),
+        z + rand(-0.3, 0.3),
+        vx,
+        rand(up[0], up[1]),
+        vz,
+        pick(palette[(Math.random() * palette.length) | 0]),
+        rand(scale[0], scale[1]),
+        rand(life[0], life[1]),
+        this._randKind()
+      );
+    }
+  }
+
+  _ring(x, z, radius, hex, flash = 1) {
+    const r = this.rings[this._ringCursor];
+    this._ringCursor = (this._ringCursor + 1) % RING_POOL;
+    r.active = true;
+    r.t = 0;
+    r.dur = BRICK_FX.RING_SEC;
+    r.radius = radius;
+    r.flashK = flash;
+    r.ring.position.set(x, 0.035, z);
+    r.flash.position.set(x, 0.03, z);
+    r.ring.material.color.setHex(hex);
+    r.flash.material.color.setHex(0xfff6dc);
+    r.ring.visible = true;
+    r.flash.visible = flash > 0;
+  }
+
+  _pop(text, x, y, z, team) {
+    if (!this.pops.length) return;
+    const p = this.pops[this._popCursor];
+    this._popCursor = (this._popCursor + 1) % POP_POOL;
+    p.active = true;
+    p.t = 0;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.inner.textContent = text;
+    p.el.classList.toggle('is-blue', team === 'blue');
+    p.el.classList.remove('is-on');
+    void p.el.offsetWidth; // restart the CSS animation
+    p.el.classList.add('is-on');
+  }
+
+  _player(id) {
+    const ps = this._lastState?.players;
+    if (!ps || id == null) return null;
+    for (let i = 0; i < ps.length; i++) if (ps[i].id === id) return ps[i];
+    return null;
+  }
+
+  _slider(id, create) {
+    let free = null;
+    for (const s of this._sliders) {
+      if (s.id === id) return s;
+      if (!free && s.id === null) free = s;
+    }
+    if (!create || !free) return null;
+    free.id = id;
+    free.prevT = 0;
+    free.acc = 0;
+    free.won = false;
+    return free;
+  }
+
+  // ===========================================================================
+  // Engine events
+  // ===========================================================================
+  handleEvent(evt) {
+    if (!evt || !evt.type) return 0;
+    const type = evt.type;
+    if (type === 'tackle' && !evt.success) {
+      // slide / lunge starts: a kick-up of turf at the feet
+      const p = this._player(evt.playerId);
+      const pos = evt.pos || p?.pos;
+      if (!pos) return 0;
+      const yaw = p?.yaw ?? 0;
+      const dx = Math.sin(yaw);
+      const dz = Math.cos(yaw);
+      const s = this._slider(evt.playerId, true);
+      if (s) s.won = false;
+      this._burst({
+        x: pos.x + dx * 0.5,
+        z: pos.z + dz * 0.5,
+        y: 0.1,
+        dx,
+        dz,
+        fwd: 0.55,
+        count: BRICK_FX.SLIDE_START_COUNT,
+        speed: [2.5, 6],
+        up: [3, 6.5],
+        palette: [PALETTE.turf, PALETTE.turf, PALETTE.line],
+        scale: [0.6, 0.95],
+        life: [0.6, 1.0],
+      });
+      return 0;
+    }
+
+    if (type === 'tackle' && evt.success) {
+      const p = this._player(evt.playerId);
+      const loser = this._player(evt.fromId);
+      const pos = evt.pos || p?.pos;
+      if (!pos) return 0;
+      const s = this._slider(evt.playerId, false);
+      if (s) s.won = true;
+      let dx = p?.vel?.x ?? 0;
+      let dz = p?.vel?.z ?? 0;
+      const l = Math.hypot(dx, dz);
+      if (l > 0.5) {
+        dx /= l;
+        dz /= l;
+      } else {
+        dx = Math.sin(p?.yaw ?? 0);
+        dz = Math.cos(p?.yaw ?? 0);
+      }
+      const team = evt.team === 'blue' ? 'blue' : 'red';
+      const other = team === 'red' ? 'blue' : 'red';
+      const slide = evt.slide !== false;
+      this._burst({
+        x: pos.x,
+        z: pos.z,
+        y: 0.3,
+        dx,
+        dz,
+        fwd: 0.45,
+        count: BRICK_FX.TACKLE_COUNT + (slide ? BRICK_FX.TACKLE_SLIDE_BONUS : 0),
+        speed: [4, 11],
+        up: [5.5, 12],
+        // the carrier's kit gets knocked off, plus turf and a bit of the winner
+        palette: [PALETTE[loser?.team || other], PALETTE[loser?.team || other], PALETTE.turf, PALETTE[team], PALETTE.line],
+        carry: p?.vel || null,
+      });
+      this._ring(pos.x, pos.z, BRICK_FX.RING_RADIUS_TACKLE, team === 'red' ? 0xff7488 : 0x8ab8ff, 1);
+      if (team === 'red') this._pop('Odbiór!', pos.x, 3.4, pos.z, team);
+      return slide ? 1 : 0.8;
+    }
+
+    if (type === 'interception') {
+      const pos = evt.pos || this._player(evt.playerId)?.pos;
+      if (!pos) return 0;
+      const p = this._player(evt.playerId);
+      const sl = this._slider(evt.playerId, false);
+      if (sl) sl.won = true;
+      // bricks fly on along the intercepted ball's path
+      let dx = evt.ballVel?.x ?? 0;
+      let dz = evt.ballVel?.z ?? 0;
+      const l = Math.hypot(dx, dz);
+      if (l > 0.5) {
+        dx /= l;
+        dz /= l;
+      }
+      const team = evt.team === 'blue' ? 'blue' : 'red';
+      const other = team === 'red' ? 'blue' : 'red';
+      this._burst({
+        x: pos.x,
+        z: pos.z,
+        y: Math.max(0.3, Math.min(1.6, pos.y ?? 0.3)),
+        dx,
+        dz,
+        fwd: l > 0.5 ? 0.4 : 0,
+        count: BRICK_FX.INTERCEPT_COUNT + (p?.tackleTimer > 0 ? BRICK_FX.TACKLE_SLIDE_BONUS : 0),
+        speed: [3.5, 9],
+        up: [4.5, 10],
+        palette: [PALETTE[team], PALETTE[team], PALETTE[other], PALETTE.turf, PALETTE.line],
+        carry: p?.vel || null,
+      });
+      this._ring(pos.x, pos.z, BRICK_FX.RING_RADIUS_INTERCEPT, team === 'red' ? 0xff7488 : 0x8ab8ff, 0.7);
+      if (team === 'red') this._pop('Przechwyt!', pos.x, 3.4, pos.z, team);
+      return 0.65;
+    }
+
+    if (type === 'tackle_fail') {
+      const pos = evt.pos || this._player(evt.playerId)?.pos;
+      if (!pos) return 0;
+      this._burst({
+        x: pos.x,
+        z: pos.z,
+        y: 0.2,
+        count: BRICK_FX.FAIL_COUNT,
+        speed: [2.5, 6],
+        up: [3.5, 7],
+        palette: [PALETTE.turf, PALETTE.turf, PALETTE.line, PALETTE[evt.team === 'blue' ? 'blue' : 'red']],
+        scale: [0.65, 1.0],
+        life: [0.7, 1.2],
+      });
+      return 0.15;
+    }
+    return 0;
+  }
+
+  // ===========================================================================
+  // Per frame
+  // ===========================================================================
+  _updateSlides(matchState, step) {
+    const players = matchState?.players;
+    // forget players that are no longer sliding (after a skid-stop puff for missed slides)
+    for (const s of this._sliders) {
+      if (s.id === null) continue;
+      let p = null;
+      if (players) for (let i = 0; i < players.length; i++) if (players[i].id === s.id) p = players[i];
+      const t = p?.tackleTimer || 0;
+      if (t <= 0) {
+        if (s.prevT > 0 && !s.won && p) {
+          this._burst({
+            x: p.pos.x + s.dx * 0.6,
+            z: p.pos.z + s.dz * 0.6,
+            y: 0.08,
+            dx: s.dx,
+            dz: s.dz,
+            fwd: 0.7,
+            count: BRICK_FX.SKID_STOP_COUNT,
+            speed: [1.5, 4],
+            up: [2, 4.5],
+            palette: [PALETTE.turf, PALETTE.turf, PALETTE.line],
+            scale: [0.55, 0.85],
+            life: [0.5, 0.85],
+          });
+        }
+        s.id = null;
+        continue;
+      }
+      s.prevT = t;
+    }
+    if (!players || step <= 0) return;
+
+    // turf spray along the slide path
+    const mult = this._qualityMult();
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      if (!(p.tackleTimer > 0.02) || p.isGK) continue;
+      const vx = p.vel?.x || 0;
+      const vz = p.vel?.z || 0;
+      const sp = Math.hypot(vx, vz);
+      const s = this._slider(p.id, true);
+      if (!s) continue;
+      if (s.prevT <= 0) s.prevT = p.tackleTimer;
+      if (sp < BRICK_FX.SPRAY_MIN_SPEED) continue;
+      const dx = vx / sp;
+      const dz = vz / sp;
+      s.dx = dx;
+      s.dz = dz;
+      s.acc += step * BRICK_FX.SPRAY_RATE * mult * Math.min(1, sp / 13);
+      while (s.acc >= 1) {
+        s.acc -= 1;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const lat = rand(1.2, 3.8) * side;
+        const fwd = rand(0.25, 0.6);
+        this._spawn(
+          p.pos.x + dx * 0.75 + rand(-0.2, 0.2),
+          0.08,
+          p.pos.z + dz * 0.75 + rand(-0.2, 0.2),
+          vx * fwd - dz * lat,
+          rand(2.5, 6),
+          vz * fwd + dx * lat,
+          Math.random() < 0.12 ? PALETTE.line[0] : pick(PALETTE.turf),
+          rand(0.62, 1.0),
+          rand(0.55, 0.95),
+          Math.random() < 0.4 ? 2 : this._randKind(1)
+        );
+      }
+    }
+  }
+
+  update(matchState, step, camera, realStep = step) {
+    if (matchState) this._lastState = matchState;
+    this._updateSlides(matchState, step);
+
+    const G = BRICK_FX.GRAVITY;
+    const shrink = BRICK_FX.SHRINK_SEC;
+    const dirty = this._kindDirty;
+    dirty.fill(0);
+    if (this.liveCount > 0 && step > 0) {
+      const m = this._m;
+      const q = this._q;
+      const e = this._e;
+      const pv = this._p;
+      const sv = this._s;
+      for (let i = 0; i < this.n; i++) {
+        if (!this.active[i]) continue;
+        const kind = this.kindOf[i];
+        const mesh = this.meshes[kind];
+        this.life[i] -= step;
+        dirty[kind] = 1;
+        if (this.life[i] <= 0) {
+          this.active[i] = 0;
+          this.liveCount--;
+          m.makeScale(0, 0, 0);
+          mesh.setMatrixAt(this.slotOf[i], m);
+          continue;
+        }
+        const sc = this.scale[i] * Math.min(1, this.life[i] / shrink);
+        const floor = this.halfH[kind] * sc;
+        this.vy[i] -= G * step;
+        this.px[i] += this.vx[i] * step;
+        this.py[i] += this.vy[i] * step;
+        this.pz[i] += this.vz[i] * step;
+        if (this.py[i] < floor) {
+          this.py[i] = floor;
+          if (this.vy[i] < -1.6) {
+            this.vy[i] = -this.vy[i] * BRICK_FX.BOUNCE;
+            this.vx[i] *= BRICK_FX.GROUND_FRICTION;
+            this.vz[i] *= BRICK_FX.GROUND_FRICTION;
+            this.wx[i] *= 0.5;
+            this.wy[i] *= 0.6;
+            this.wz[i] *= 0.5;
+          } else {
+            // resting: slide to a stop and settle flat on a face like a real brick
+            this.vy[i] = 0;
+            const k = Math.exp(-9 * step);
+            this.vx[i] *= k;
+            this.vz[i] *= k;
+            this.wx[i] = 0;
+            this.wz[i] = 0;
+            this.wy[i] *= k;
+            const h = Math.PI / 2;
+            this.rx[i] += (Math.round(this.rx[i] / h) * h - this.rx[i]) * Math.min(1, step * 14);
+            this.rz[i] += (Math.round(this.rz[i] / h) * h - this.rz[i]) * Math.min(1, step * 14);
+          }
+        }
+        this.rx[i] += this.wx[i] * step;
+        this.ry[i] += this.wy[i] * step;
+        this.rz[i] += this.wz[i] * step;
+        e.set(this.rx[i], this.ry[i], this.rz[i]);
+        q.setFromEuler(e);
+        pv.set(this.px[i], this.py[i], this.pz[i]);
+        sv.set(sc, sc, sc);
+        m.compose(pv, q, sv);
+        mesh.setMatrixAt(this.slotOf[i], m);
+      }
+    }
+    for (let k = 0; k < this.meshes.length; k++) {
+      const mesh = this.meshes[k];
+      if (dirty[k]) mesh.instanceMatrix.needsUpdate = true;
+      if (this._colorDirty[k]) {
+        mesh.instanceColor.needsUpdate = true;
+        this._colorDirty[k] = 0;
+        dirty[k] = 1;
+      }
+    }
+    // visibility per mesh (cheap scan only while something is alive)
+    if (this.liveCount > 0) {
+      for (let k = 0; k < this.meshes.length; k++) {
+        const start = this.kindStart[k];
+        const end = start + this.kindSize[k];
+        let any = false;
+        for (let i = start; i < end && !any; i++) any = this.active[i] === 1;
+        this.meshes[k].visible = any;
+      }
+    } else {
+      for (const mesh of this.meshes) mesh.visible = false;
+    }
+
+    // rings + flashes
+    for (const r of this.rings) {
+      if (!r.active) continue;
+      r.t += step;
+      const u = Math.min(1, r.t / r.dur);
+      const rr = 0.5 + (r.radius - 0.5) * easeOutCubic(u);
+      r.ring.scale.set(rr * 2, 1, rr * 2);
+      r.ring.material.opacity = (1 - u) ** 1.6 * 0.95;
+      const fu = Math.min(1, r.t / (r.dur * 0.45));
+      const fr = 1.6 + 1.4 * easeOutCubic(fu);
+      r.flash.scale.set(fr * 2, 1, fr * 2);
+      r.flash.material.opacity = (1 - fu) ** 2 * 0.8 * r.flashK;
+      if (u >= 1) {
+        r.active = false;
+        r.ring.visible = false;
+        r.flash.visible = false;
+      }
+    }
+
+    // pop text follows its world anchor on screen
+    if (this.popLayer) {
+      const show = Boolean(matchState);
+      this.popLayer.style.visibility = show ? '' : 'hidden';
+      const w = this.popLayer.clientWidth;
+      const h = this.popLayer.clientHeight;
+      for (const p of this.pops) {
+        if (!p.active) continue;
+        p.t += realStep;
+        if (p.t >= BRICK_FX.POP_SEC || !camera) {
+          p.active = false;
+          p.el.classList.remove('is-on');
+          continue;
+        }
+        const v = this._proj.set(p.x, p.y, p.z).project(camera);
+        if (v.z > 1) {
+          p.el.style.opacity = '0';
+          continue;
+        }
+        p.el.style.opacity = '';
+        const sx = (v.x * 0.5 + 0.5) * w;
+        const sy = (-v.y * 0.5 + 0.5) * h;
+        p.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+      }
+    }
+  }
+
+  /** Live brick count (debug / tests). */
+  get live() {
+    return this.liveCount;
+  }
+
+  clear() {
+    const zero = this._m.makeScale(0, 0, 0);
+    for (let i = 0; i < this.n; i++) {
+      if (!this.active[i]) continue;
+      this.active[i] = 0;
+      this.meshes[this.kindOf[i]].setMatrixAt(this.slotOf[i], zero);
+    }
+    this.liveCount = 0;
+    for (const mesh of this.meshes) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.visible = false;
+    }
+    for (const r of this.rings) {
+      r.active = false;
+      r.ring.visible = false;
+      r.flash.visible = false;
+    }
+    for (const p of this.pops) {
+      p.active = false;
+      p.el.classList.remove('is-on');
+    }
+    for (const s of this._sliders) s.id = null;
+  }
+
+  dispose() {
+    for (const mesh of this.meshes) {
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+    this.material.dispose();
+    for (const r of this.rings) {
+      r.ring.material.dispose();
+      r.flash.material.dispose();
+    }
+    this.ringGeo.dispose();
+    this.ringTex.dispose();
+    this.flashTex.dispose();
+    this.popLayer?.remove();
+  }
+}

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { oppGoalX } from '../game/sides.js';
 import { NightStadium } from './stadium.js';
 import { PlayerMeshFactory } from './playerMesh.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX } from './postfx.js';
+import { BrickBurst } from './brickBurst.js';
 
 export class LegoNightWorld {
   constructor(containerEl) {
@@ -59,6 +61,9 @@ export class LegoNightWorld {
     this.matchGroup.visible = false;
     this.scene.add(this.matchGroup);
     this.matchGroup.add(this.ballVisual.group);
+    // Flying LEGO bricks on slide tackles, won balls & interceptions (+ HUD pop over the canvas)
+    this.brickFx = new BrickBurst({ container: containerEl, getQuality: () => this.postfx?.quality });
+    this.matchGroup.add(this.brickFx.group);
 
     this.playersGroup = new THREE.Group();
     this.playersGroup.name = 'PlayersGroup';
@@ -210,12 +215,14 @@ export class LegoNightWorld {
             ballPos,
             elapsed: this.elapsed,
             yawConvention: this.yawConvention,
+            match: matchState,
           });
         }
       }
 
       // Sync soccer ball, shadow, shot streak & goal particles
       this.ballVisual.update(matchState.ball, step, this.cameraController.camera);
+      this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
 
       // Update live night stadium LED scoreboard
       const flashTeam = matchState.phase === 'goal' ? matchState.lastGoal?.team || null : null;
@@ -223,11 +230,13 @@ export class LegoNightWorld {
         matchState.score,
         matchState.clockSec,
         matchState.half || 1,
-        flashTeam
+        flashTeam,
+        matchState.stoppageSec || 0
       );
     } else {
       // Keep celebratory particles decaying smoothly even if matchState is null
       this.ballVisual.update(null, step, this.cameraController.camera);
+      this.brickFx.update(null, step, this.cameraController.camera, realStep);
     }
 
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
@@ -240,7 +249,7 @@ export class LegoNightWorld {
   }
 
   triggerGoalFx(team, goalPos) {
-    const pos = goalPos || { x: team === 'red' ? 30.5 : -30.5, y: 1.5, z: 0 };
+    const pos = goalPos || { x: Math.sign(oppGoalX(team)) * 30.5, y: 1.5, z: 0 };
     const side = pos.x >= 0 ? 'right' : 'left';
 
     this.stadium.triggerNetRipple(side, pos);
@@ -255,6 +264,17 @@ export class LegoNightWorld {
     this.cameraController.addShake(0.3);
     this.postfx?.pulse('hit', 0.6);
     this.stadium.triggerCrowdExcitement(0.95);
+  }
+
+  /** Engine events -> brick debris; won balls also get a small shake + 'hit' pulse. */
+  handleBrickFxEvent(evt) {
+    const k = this.brickFx?.handleEvent(evt) || 0;
+    if (k >= 0.5) {
+      this.cameraController.addShake(0.1 + 0.12 * k);
+      this.postfx?.pulse('hit', 0.18 + 0.22 * k);
+    } else if (k > 0) {
+      this.cameraController.addShake(0.06);
+    }
   }
 
   triggerCrowdExcitement(level = 0.85) {
@@ -288,6 +308,7 @@ export class LegoNightWorld {
     this.disposed = true;
     this._clearPlayers();
     this.ballVisual.dispose();
+    this.brickFx.dispose();
     this.playerFactory.dispose();
     this.stadium.dispose(this.scene);
     this.postfx?.dispose();

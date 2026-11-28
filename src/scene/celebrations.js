@@ -24,6 +24,7 @@
 import * as THREE from 'three';
 import '../ui/celebrations.css';
 import { keyCap, padGlyph, escapeHtml } from '../ui/playerHelpers.js';
+import { attackDir, oppGoalX } from '../game/sides.js';
 
 export const CELEBRATIONS = Object.freeze([
   Object.freeze({ id: 'slide', name: 'Ślizg na kolanach', key: 'S', pad: 'a', action: 'passPressed', duration: 4.5 }),
@@ -597,8 +598,8 @@ export class GoalCelebrations {
 
     const controlled = players.find((p) => p.id === state.controlledId);
     this.humanTeam = controlled?.team || 'red';
-    this.goal = { team, x: goalInfo?.pos?.x ?? (team === 'red' ? 30 : -30) };
-    this.goalSign = Math.sign(this.goal.x) || (team === 'red' ? 1 : -1);
+    this.goal = { team, x: goalInfo?.pos?.x ?? oppGoalX(team) }; // ends change at half time
+    this.goalSign = Math.sign(this.goal.x) || attackDir(team);
 
     this.scorer = new Actor(visual, scorerState);
     // Run-off target: toward the corner on the camera side of the scoring end

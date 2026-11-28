@@ -29,6 +29,7 @@ import * as THREE from 'three';
 import { PITCH, BALL_RADIUS, MATCH_TIMINGS, GK_TUNING, FEEL_TUNING } from './constants.js';
 import { launchBall, predictBallCrossing, AIR_DRAG, GRAVITY } from './physics.js';
 import { yawFromDir } from './ai.js';
+import { attackDir } from './sides.js';
 import { SuperShotAudio } from './superShotAudio.js';
 import { SuperShotFx } from '../scene/superShotFx.js';
 import { SuperShotHud } from '../ui/superShotHud.js';
@@ -37,13 +38,12 @@ export const SUPER_TUNING = Object.freeze({
   STARS: 3, // ball wins needed
   ZONE_MAX_DIST: 30, // from the goal centre (outside the box) — long-range screamers up to the halfway line
   ZONE_MAX_ANGLE_DEG: 62, // from the goal's centre line (outside the box)
-  MIN_CLOCK_LEFT: 3, // s of half left, so the sequence never runs into the whistle
 
-  AIM_TIME_SCALE: 0.1,
+  AIM_TIME_SCALE: 0.04, // near-freeze while aiming, so there is time to pick the spot calmly
   AIM_RAMP: 0.3, // s real to slow down
   AIM_SWING: 0.75, // s real camera swing to over-the-shoulder
-  AIM_AUTO_FIRE: 3.0, // s real
-  AIM_RELEASE_GRACE: 0.45, // releasing shoot sooner than this after slow-mo starts does not fire
+  AIM_AUTO_FIRE: 10.0, // s real — safety net only; the shot is confirmed with a fresh shoot press
+  AIM_CONFIRM_DELAY: 0.35, // s real after slow-mo starts before a confirm press counts (releasing the charge never fires)
   RETICLE_SPEED: 4.6, // goal units / s at full stick
   TARGET_Z_MAX: 3.0, // reticle limits on the goal mouth (posts at ±3.8, bar 3.0, ball r 0.44)
   TARGET_Y_MIN: 0.6,
@@ -66,7 +66,9 @@ export const SUPER_TUNING = Object.freeze({
 });
 
 const T = SUPER_TUNING;
-const GOAL_X = PITCH.HALF_LENGTH;
+// The goal red attacks is at x = D · HL, D = attackDir('red'): +1 in the 1st half, −1 after the
+// change of ends (sides.js). Geometry below is written with this.D / this.GX.
+const HL = PITCH.HALF_LENGTH;
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
 const smooth = (a, b, x) => {
@@ -142,6 +144,16 @@ export class SuperShot {
     return this.phase !== 'idle';
   }
 
+  /** +1 / −1: the end red attacks (live while idle, fixed for the length of one sequence). */
+  get D() {
+    return this.phase === 'idle' || this._dir == null ? attackDir('red') : this._dir;
+  }
+
+  /** x of the goal line red shoots at. */
+  get GX() {
+    return this.D * HL;
+  }
+
   /** New match / rematch: stars back to zero (or full in ?supershot=fill). */
   resetMatch() {
     this.cancel();
@@ -155,7 +167,10 @@ export class SuperShot {
   handleEvent(evt) {
     if (!evt || this.phase !== 'idle') return;
     const team = evt.team;
-    if (evt.type === 'tackle' && evt.success && team === 'red') {
+    // Only ball wins by the player the human controls count (AI teammates' tackles don't),
+    // so the super shot stays special. _lastCtrl = controlled id before this engine step.
+    const ctrl = this._lastCtrl ?? this.engine.controlledId;
+    if (evt.type === 'tackle' && evt.success && team === 'red' && evt.playerId === ctrl) {
       this._award();
     } else if ((evt.type === 'pass' || (evt.type === 'kick' && evt.kind === 'lob')) && team === 'blue') {
       this._bluePass = true; // an interception of this pass would count
@@ -225,14 +240,14 @@ export class SuperShot {
     const owner = state.players.find((p) => p.hasBall) || null;
     const id = owner?.id ?? null;
     if (id !== this._prevOwnerId && owner) {
-      if (this._bluePass && owner.team === 'red') this._award();
+      if (this._bluePass && owner.team === 'red' && owner.id === (this._lastCtrl ?? this.engine.controlledId)) this._award();
       this._bluePass = false;
     }
     this._prevOwnerId = id;
   }
 
   _inZone(p) {
-    const dx = GOAL_X - p.pos.x;
+    const dx = (this.GX - p.pos.x) * this.D; // distance out from the goal line red attacks
     if (dx < 0.8) return false;
     const az = Math.abs(p.pos.z);
     if (dx <= PITCH.PENALTY_DEPTH && az <= PITCH.PENALTY_HALF_WIDTH) return true;
@@ -254,8 +269,8 @@ export class SuperShot {
     if (this.phase !== 'idle' || this.stars < T.STARS) return false;
     if (!player || player.team !== 'red' || player.isGK || !player.hasBall) return false;
     if (e.phase !== 'playing' || !this._inZone(player)) return false;
-    const halfEnd = e.halfDurationSec * (e.half || 1);
-    if (halfEnd - e.clockSec < T.MIN_CLOCK_LEFT) return false;
+    // No clock check: the engine holds the half-time / full-time whistle while the sequence runs
+    // (userControlLock / ball.superShot -> MatchEngine._whistleDue), so it may start in stoppage time too.
     const gk = e.players.find((p) => p.isGK && p.team === 'blue');
     if (!gk) return false;
     this._engage(player, gk);
@@ -265,6 +280,7 @@ export class SuperShot {
   _engage(p, gk) {
     const e = this.engine;
     const w = this.world;
+    this._dir = attackDir('red'); // ends can't change mid-sequence (whistle held while it runs, cancel on phase change)
     this.stars = 0;
     this.shooter = p;
     this.gk = gk;
@@ -286,7 +302,7 @@ export class SuperShot {
     p.animState = 'idle';
     p.kickTimer = 0;
     p.stealImmuneTimer = 9;
-    p.yaw = yawFromDir(GOAL_X - p.pos.x, -p.pos.z, p.yaw);
+    p.yaw = yawFromDir(this.GX - p.pos.x, -p.pos.z, p.yaw);
 
     const side = gk.pos.z >= 0.3 ? -1 : gk.pos.z <= -0.3 ? 1 : p.pos.z > 0 ? -1 : 1;
     this.aim = { y: 1.45, z: side * 1.7 };
@@ -315,6 +331,7 @@ export class SuperShot {
 
     const info = e.getGamepadInfo?.();
     this.hud.showAim(e.input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
+    this.fx.setGoalDir?.(this.D);
     this.fx.showReticle(true, CORNERS);
 
     this.shooterVisual = w.playerById?.get(p.id) || null;
@@ -324,7 +341,7 @@ export class SuperShot {
 
   /** Which side the side-on camera shots sit on: the match-camera side (never faces the cutaway). */
   _cameraSide(p) {
-    const fx = GOAL_X - p.pos.x;
+    const fx = this.GX - p.pos.x;
     const fz = (this.aim?.z ?? 0) - p.pos.z;
     const l = Math.hypot(fx, fz) || 1;
     // right of the shot direction (screen-right when looking down the shot)
@@ -340,19 +357,19 @@ export class SuperShot {
     const held = input.isShootHeld();
     if (!held) this.releasedHold = true;
     let fire = false;
-    if (acts.shootPressed && this.t > 0.15 && this.releasedHold) fire = true;
-    if ((acts.shootReleased || !held) && !this._releaseHandled) {
-      this._releaseHandled = true;
-      if (this.t >= T.AIM_RELEASE_GRACE) fire = true;
-    }
+    // Aim calmly, then confirm: releasing the charged shoot button only arms the confirm;
+    // the shot goes on the NEXT shoot press (D / Space / pad B / touch STRZAŁ).
+    if (acts.shootPressed && this.t > T.AIM_CONFIRM_DELAY && this.releasedHold) fire = true;
     if (this.t >= T.AIM_AUTO_FIRE) fire = true;
 
     // reticle: touch drag (position-like) or arrows / stick / touch joystick (rate)
     const a = this.aim;
+    // aim camera looks down the shot (+X in the 1st half): screen-right = D · Z, screen-up = +Y
+    const D = this.D;
     const drag = this.hud.takeDrag();
     if (drag.active || drag.dx || drag.dy) {
       const k = 7.6 / Math.max(320, window.innerWidth * 0.5);
-      a.z += drag.dx * k;
+      a.z += drag.dx * k * D;
       a.y -= drag.dy * k;
     } else {
       const mv = input.getMoveVector();
@@ -367,8 +384,7 @@ export class SuperShot {
           sx /= m;
           sy /= m;
         }
-        // aim camera looks down +X: screen-right = +Z, screen-up = +Y
-        a.z += sx * T.RETICLE_SPEED * dt;
+        a.z += sx * T.RETICLE_SPEED * dt * D;
         a.y -= sy * T.RETICLE_SPEED * dt;
       }
     }
@@ -393,7 +409,7 @@ export class SuperShot {
   _ballFrom(out) {
     const s = this.shooter;
     const b = this.engine.ball;
-    const fx = GOAL_X - s.pos.x;
+    const fx = this.GX - s.pos.x;
     const fz = (this.aim?.z ?? 0) - s.pos.z;
     const l = Math.hypot(fx, fz) || 1;
     out.x = s.pos.x + (fx / l) * 0.9;
@@ -404,8 +420,11 @@ export class SuperShot {
 
   _solve(from, ty, tz) {
     const speed = T.SHOT_SPEED;
-    const curve = T.SHOT_CURVE * (Math.sign(tz) || (from.z > 0 ? -1 : 1));
-    const dx = GOAL_X - from.x;
+    const D = this.D;
+    const GX = this.GX;
+    // curl sign follows the travel direction too (same look in both halves: launched wide, bends in)
+    const curve = T.SHOT_CURVE * (Math.sign(tz) || (from.z > 0 ? -1 : 1)) * D;
+    const dx = GX - from.x;
     const dz = tz - from.z;
     const d = Math.hypot(dx, dz) || 1;
     let vx = (dx / d) * speed;
@@ -422,7 +441,7 @@ export class SuperShot {
       pr.vel.y = vy;
       pr.vel.z = vz;
       pr.curve = curve;
-      cross = predictBallCrossing(pr, GOAL_X, 3.0);
+      cross = predictBallCrossing(pr, GX, 3.0);
       if (!cross) {
         vy += 2;
         continue;
@@ -433,7 +452,7 @@ export class SuperShot {
       vz += (ez / cross.t) * 0.95;
       vy += (ey / cross.t) * 0.95;
       const h = Math.hypot(vx, vz) || 1;
-      vx = Math.abs((vx / h) * speed);
+      vx = D * Math.abs((vx / h) * speed);
       vz = (vz / h) * speed;
     }
     return { vx, vy, vz, curve, t: cross?.t ?? t0 };
@@ -471,10 +490,10 @@ export class SuperShot {
       x += vx * step;
       y += vy * step;
       z += vz * step;
-      if (x >= GOAL_X) break;
+      if ((x - this.GX) * this.D >= 0) break;
       if (i % every === 0) pts[n++].set(x, y, z);
     }
-    pts[Math.min(n, pts.length - 1)].set(GOAL_X, ty, tz);
+    pts[Math.min(n, pts.length - 1)].set(this.GX, ty, tz);
     n = Math.min(n + 1, pts.length);
     return pts.slice(0, n);
   }
@@ -492,8 +511,9 @@ export class SuperShot {
     this.hud.title(false);
     this.hud.cine(true);
     this.fx.showReticle(false);
-    s.yaw = yawFromDir(GOAL_X - s.pos.x, this.target.z - s.pos.z, s.yaw);
+    s.yaw = yawFromDir(this.GX - s.pos.x, this.target.z - s.pos.z, s.yaw);
     this.camSide = this._cameraSide(s);
+    const D = this.D;
 
     const gk = this.gk;
     gk.scripted = true;
@@ -505,12 +525,16 @@ export class SuperShot {
     gk.vel.x = 0;
     gk.vel.z = 0;
     gk.speed = 0;
-    gk.yaw = yawFromDir(-1, 0, gk.yaw);
+    gk.yaw = yawFromDir(-D, 0, gk.yaw);
     // keeper on his line: hold the line; keeper rushing out: the ball meets him where he stands
-    const rushed = gk.pos.x < GOAL_X - 2.5;
-    this.gkX = rushed
-      ? clamp(gk.pos.x, Math.min(s.pos.x + 3.2, GOAL_X - 0.75), GOAL_X - 0.75)
-      : clamp(gk.pos.x, GOAL_X - 1.6, GOAL_X - 0.75);
+    // (worked out along the shot axis, u = D · x, so the goal line is at u = HL in both halves)
+    const gu = D * gk.pos.x;
+    const rushed = gu < HL - 2.5;
+    this.gkX =
+      D *
+      (rushed
+        ? clamp(gu, Math.min(D * s.pos.x + 3.2, HL - 0.75), HL - 0.75)
+        : clamp(gu, HL - 1.6, HL - 0.75));
     this.gkZ0 = rushed ? clamp(gk.pos.z, -6, 6) : 0;
     // a keeper smothering at the shooter's feet is reset to a stance a few metres out (hidden by the camera cut)
     if (rushed) gk.pos.x = this.gkX;
@@ -660,12 +684,12 @@ export class SuperShot {
     const v = this.gkVisual;
     this.knock = {
       t: 0,
-      vx: 7.5,
+      vx: 7.5 * this.D, // knocked back into his net
       vy: 6.5,
       vz: b.vel.z * 0.12 + (this.plan?.dir || 1) * 1.8,
       y: 0,
       roll0: v?.curBodyRoll || 0,
-      yaw0: v?.curYaw ?? -Math.PI / 2,
+      yaw0: v?.curYaw ?? (this.D > 0 ? -Math.PI / 2 : Math.PI / 2),
       spin: (this.plan?.dir || 1) * 11,
     };
     if (v) this._installKeeperPose(v);
@@ -716,7 +740,7 @@ export class SuperShot {
       k.vx *= f;
       k.vz *= f;
     }
-    gk.pos.x = Math.min(GOAL_X + PITCH.GOAL_DEPTH - 0.7, gk.pos.x + k.vx * simDt);
+    gk.pos.x = this.D * Math.min(HL + PITCH.GOAL_DEPTH - 0.7, this.D * (gk.pos.x + k.vx * simDt));
     gk.pos.z = clamp(gk.pos.z + k.vz * simDt, -PITCH.GOAL_HALF_WIDTH + 0.6, PITCH.GOAL_HALF_WIDTH - 0.6);
     gk.pos.y = k.y;
     gk.vel.x = 0;
@@ -844,8 +868,8 @@ export class SuperShot {
     const map = this.world.playerById;
     if (!map) return;
     const L = this.camSide;
-    const fl = Math.hypot(GOAL_X - s.pos.x, this.target.z - s.pos.z) || 1;
-    const cx = s.pos.x + L.x * 6.8 + ((GOAL_X - s.pos.x) / fl) * 1.2;
+    const fl = Math.hypot(this.GX - s.pos.x, this.target.z - s.pos.z) || 1;
+    const cx = s.pos.x + L.x * 6.8 + ((this.GX - s.pos.x) / fl) * 1.2;
     const cz = s.pos.z + L.z * 6.8 + ((this.target.z - s.pos.z) / fl) * 1.2;
     const vx = s.pos.x - cx;
     const vz = s.pos.z - cz;
@@ -878,7 +902,7 @@ export class SuperShot {
     const L = this.camSide;
     const cx = b.pos.x - vx * 4.8 + L.x * 1.9;
     const cz = b.pos.z - vz * 4.8 + L.z * 1.9;
-    const len = 4.8 + Math.max(0, this.gkX - b.pos.x) * T.CUT_TO_REVERSE;
+    const len = 4.8 + Math.max(0, (this.gkX - b.pos.x) * this.D) * T.CUT_TO_REVERSE;
     this._hidden = [];
     for (const p of this.engine.players) {
       if (p === this.shooter || p === this.gk) continue;
@@ -1001,7 +1025,8 @@ export class SuperShot {
     const b = this.engine.ball;
     const plan = this.plan;
     if (!plan) return 0;
-    return clamp((b.pos.x - plan.x0) / Math.max(0.5, this.gkX - plan.x0), 0, 1.2);
+    const D = this.D;
+    return clamp(((b.pos.x - plan.x0) * D) / Math.max(0.5, (this.gkX - plan.x0) * D), 0, 1.2);
   }
 
   _ballPos() {
@@ -1014,6 +1039,7 @@ export class SuperShot {
     const d = Math.min(Math.max(dt || 0, 0), 0.05);
     if (this.phase === 'idle') {
       this._trackPossession(state);
+      this._lastCtrl = this.engine.controlledId;
       const ready = this._ready(state);
       this.hud.setStars(this.stars, this.stars >= T.STARS);
       this.hud.setArmed(Boolean(ready && this.engine.chargingShot));
@@ -1031,7 +1057,7 @@ export class SuperShot {
 
     if (!paused) {
       if (this.phase === 'flight') {
-        if (!this.contacted && this.plan && e.ball.pos.x >= this.gkX - 0.35) this._contact();
+        if (!this.contacted && this.plan && (e.ball.pos.x - this.gkX) * this.D >= -0.35) this._contact();
         if (e.phase === 'goal') this._onGoal();
         else if (this.flightSim > (this.plan?.tContact ?? 0.5) + 0.8 && e.phase === 'playing') this._forceGoal();
       } else if (this.phase === 'hold') {
@@ -1058,17 +1084,18 @@ export class SuperShot {
   /** Keep the ball in the net after the goal (no bounce back out onto the pitch). */
   _settleBallInNet() {
     const b = this.engine.ball;
-    if (b.ownerId || b.pos.x < GOAL_X - 0.6) return;
-    if (b.vel.x < 0) b.vel.x *= 0.2;
+    const D = this.D;
+    if (b.ownerId || D * b.pos.x < HL - 0.6) return;
+    if (D * b.vel.x < 0) b.vel.x *= 0.2;
     b.vel.z *= 0.9;
-    if (b.pos.x < GOAL_X + BALL_RADIUS) b.vel.x = Math.max(b.vel.x, 0.4);
+    if (D * b.pos.x < HL + BALL_RADIUS) b.vel.x = D * Math.max(D * b.vel.x, 0.4);
   }
 
   _forceGoal() {
     // safety net: the super shot always counts
     const e = this.engine;
     const b = e.ball;
-    b.pos.x = GOAL_X + 0.7;
+    b.pos.x = this.D * (HL + 0.7);
     b.pos.y = this.target.y;
     b.pos.z = this.target.z;
     e._handleGoalScored?.('red');
@@ -1082,14 +1109,15 @@ export class SuperShot {
     this.phase = 'hold';
     this.t = 0;
     const b = this.engine.ball.pos;
-    this.world.stadium?.triggerNetRipple?.('right', { x: GOAL_X + PITCH.GOAL_DEPTH, y: this.target.y, z: this.target.z }, 2.8);
+    const D = this.D;
+    this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.target.y, z: this.target.z }, 2.8);
     this.fx.stopTrail();
     this.fx.setIgnite(0.5);
     this.fx.shake(0.3);
     this.hud.speedLines(0);
     this.world.postfx?.setGrade({ saturation: 1.15, tint: [1.04, 1.0, 1.02] }, { rate: 2 });
     this._netShot = {
-      x0: GOAL_X - 7.4,
+      x0: D * (HL - 7.4),
       z: (this.camSide.z < 0 ? -1 : 1) * 4.6 + b.z * 0.25,
     };
   }
@@ -1183,7 +1211,9 @@ export class SuperShot {
     const sx = s.pos.x;
     const sz = s.pos.z;
     const tz = this.target?.z ?? this.aim?.z ?? 0;
-    const fwdX = GOAL_X - sx;
+    const dir = this.D; // +1: shooting at +X (1st half), −1 after the change of ends
+    const GX = this.GX;
+    const fwdX = GX - sx;
     const fwdZ = tz - sz;
     const fl = Math.hypot(fwdX, fwdZ) || 1;
     const f = { x: fwdX / fl, z: fwdZ / fl };
@@ -1194,17 +1224,17 @@ export class SuperShot {
     if (ph === 'aim') {
       // over the shoulder (right shoulder), looking at the goal mouth
       const a = this.aim;
-      const ox = GOAL_X - sx;
+      const ox = GX - sx;
       const oz = a.z * 0.35 - sz;
       const ol = Math.hypot(ox, oz) || 1;
       const dx = ox / ol;
       const dz = oz / ol;
       const rx = -dz;
       const rz = dx;
-      const D = Math.hypot(GOAL_X - sx, sz);
+      const dGoal = Math.hypot(GX - sx, sz);
       pos.set(sx - dx * 4.6 + rx * 1.75, 3.35, sz - dz * 4.6 + rz * 1.75);
-      look.set(GOAL_X, 1.15 + (a.y - 1.45) * 0.2, a.z * 0.35);
-      const fov = clamp((2 * Math.atan(4.8 / (D + 4.6)) * 180) / Math.PI, 24, 46);
+      look.set(GX, 1.15 + (a.y - 1.45) * 0.2, a.z * 0.35);
+      const fov = clamp((2 * Math.atan(4.8 / (dGoal + 4.6)) * 180) / Math.PI, 24, 46);
       const k = easeInOut(this.t / T.AIM_SWING);
       if (k < 1) {
         const st = this.camStart;
@@ -1214,7 +1244,7 @@ export class SuperShot {
       } else {
         fx.setCamera(pos, look, fov, 0);
       }
-      this._focus.set(GOAL_X, a.y, a.z);
+      this._focus.set(GX, a.y, a.z);
       pf?.setFocus(this._focus, 0.4);
     } else if (ph === 'windup' || ph === 'strike' || ph === 'freeze') {
       // side-on profile of the kick, slow push-in; freeze-frame punches in with a roll
@@ -1227,7 +1257,7 @@ export class SuperShot {
       if (ph === 'freeze') {
         // hard punch-in (a single-frame snap keeps the freeze-frame crisp, no motion blur)
         fov = 30;
-        roll = 0.07 * (L.z < 0 ? 1 : -1);
+        roll = 0.07 * (L.z * dir < 0 ? 1 : -1);
       }
       fx.setCamera(pos, look, fov, roll);
       pf?.setFocus(this.shooterVisual?.root || look, 0.85);
@@ -1255,9 +1285,9 @@ export class SuperShot {
         // reverse shot from inside the goal, low, beside the far post of the shot
         const side = tz >= 0 ? -1 : 1;
         const push = smooth(0, 1.4, this.flightReal);
-        const camX = Math.min(GOAL_X + 1.55, this.gkX + 4.3);
-        pos.set(camX - push * 0.15, 0.95, side * 2.05 + (this.gkZ0 || 0) * 0.6);
-        look.set(this.gkX - 2.8, 1.25, tz * 0.55);
+        const camX = dir * Math.min(HL + 1.55, dir * this.gkX + 4.3);
+        pos.set(camX - push * 0.15 * dir, 0.95, side * 2.05 + (this.gkZ0 || 0) * 0.6);
+        look.set(this.gkX - 2.8 * dir, 1.25, tz * 0.55);
         fx.setCamera(pos, look, 52 - push * 4, 0);
         pf?.setFocus(this.gkVisual?.root || look, 0.5);
         this.hud.speedLines(this.contacted ? Math.max(0, 0.45 - this.contactT) : 0.55);
@@ -1265,10 +1295,10 @@ export class SuperShot {
     } else if (ph === 'hold') {
       const n = this._netShot;
       const k = easeOut(this.t / T.HOLD_AFTER_GOAL);
-      pos.set(n.x0 + k * 1.3, 1.75 - k * 0.2, n.z);
-      look.set(GOAL_X + 0.9, 1.15, tz * 0.6);
+      pos.set(n.x0 + k * 1.3 * dir, 1.75 - k * 0.2, n.z);
+      look.set(GX + 0.9 * dir, 1.15, tz * 0.6);
       fx.setCamera(pos, look, 46 - k * 4, 0);
-      this._focus.set(GOAL_X + 0.6, 1.2, tz * 0.6);
+      this._focus.set(GX + 0.6 * dir, 1.2, tz * 0.6);
       pf?.setFocus(this._focus, 0.4);
     }
   }

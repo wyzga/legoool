@@ -349,6 +349,7 @@ export class SuperShotFx {
     const face = new THREE.Group();
     face.rotation.y = Math.PI / 2;
     g.add(face);
+    this.retFace = face;
     this.retRing = mk(new THREE.RingGeometry(0.36, 0.47, 48), 0xffffff, 0.95);
     face.add(this.retRing);
     this.retOuter = new THREE.Group();
@@ -405,6 +406,17 @@ export class SuperShotFx {
     this.root.add(this.path);
   }
 
+  /** Which goal the reticle sits on: +1 = the +X goal (1st half), −1 = the −X goal (after the change of ends). */
+  setGoalDir(dir) {
+    this.goalDir = dir < 0 ? -1 : 1;
+    if (this.retFace) this.retFace.rotation.y = (this.goalDir * Math.PI) / 2;
+  }
+
+  /** x just in front of the goal line red shoots at (inset toward the pitch). */
+  _goalLineX(inset) {
+    return (this.goalDir || 1) * (GOAL_X - inset);
+  }
+
   showReticle(on, corners = null) {
     this.reticle.visible = on;
     this.path.visible = on;
@@ -416,15 +428,15 @@ export class SuperShotFx {
       if (vis) {
         c.y = corners[i].y;
         c.z = corners[i].z;
-        c.sprite.position.set(GOAL_X - 0.05, c.y, c.z);
-        c.ring.position.set(GOAL_X - 0.06, c.y, c.z);
+        c.sprite.position.set(this._goalLineX(0.05), c.y, c.z);
+        c.ring.position.set(this._goalLineX(0.06), c.y, c.z);
       }
     }
   }
 
   /** y, z on the goal line; hot 0..1 = how close to a corner; path = array of Vector3 (or null). */
   setReticle(y, z, hot = 0, path = null) {
-    this.reticle.position.set(GOAL_X - 0.08, y, z);
+    this.reticle.position.set(this._goalLineX(0.08), y, z);
     this.retHot = hot;
     for (const c of this.corners) {
       const d = Math.hypot(c.y - y, c.z - z);

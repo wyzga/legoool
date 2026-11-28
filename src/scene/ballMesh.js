@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { oppGoalX } from '../game/sides.js';
 
 const TARGET_BALL_RADIUS = 0.44;
 const TRAIL_COUNT = 16;
@@ -270,7 +271,7 @@ export class BallVisual {
 
   triggerGoalBurst(team, goalPos) {
     const origin = new THREE.Vector3(
-      goalPos?.x ?? (team === 'red' ? 30 : -30),
+      goalPos?.x ?? oppGoalX(team),
       Math.max(1.2, goalPos?.y ?? 1.5),
       goalPos?.z ?? 0
     );

@@ -1446,6 +1446,23 @@ img[hidden] {
   color: rgba(255, 255, 255, 0.88);
 }
 
+/* Red set piece (corner / throw-in / goal kick): title in front of its keys, dimmed while players regroup */
+.hud-controls-hint.is-set-piece .hint-title {
+  color: var(--red);
+}
+
+.hint-title {
+  white-space: nowrap;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #fff;
+}
+
+.hud-controls-hint.is-waiting .hint-item {
+  opacity: 0.45;
+  transition: opacity 0.2s ease;
+}
+
 /* --- Goal banner --- */
 .goal-banner {
   position: absolute;

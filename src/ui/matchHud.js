@@ -72,6 +72,7 @@ const CONTROL_GROUPS = [
     rows: [
       { label: 'Odbiór', kb: ['D', 'Spacja'], pad: ['b'] },
       { label: 'Wślizg', kb: ['A'], pad: ['x'] },
+      { label: 'Krycie / doskok (przytrzymaj)', kb: ['S'], pad: ['a'] },
       { label: 'Zmiana zawodnika', kb: ['Q', 'Tab'], pad: ['lb'] },
     ],
   },
@@ -97,6 +98,7 @@ const HINTS = {
     defend: [
       ['D', 'Odbiór'],
       ['A', 'Wślizg'],
+      ['S', 'Krycie'],
       ['Q', 'Zmiana'],
       ['E', 'Sprint'],
     ],
@@ -112,9 +114,29 @@ const HINTS = {
     defend: [
       ['b', 'Odbiór'],
       ['x', 'Wślizg'],
+      ['a', 'Krycie'],
       ['lb', 'Zmiana'],
       ['rt', 'Sprint'],
     ],
+  },
+};
+
+// Red set pieces (setPieces.js): a short title + the keys that play it (A / D cross a corner, S short, ...)
+const SET_PIECE_HINTS = {
+  corner: {
+    title: { kb: 'Rzut rożny — dośrodkuj (A/D)', pad: 'Rzut rożny — dośrodkuj' },
+    kb: [['A', 'Dośrodkowanie'], ['S', 'Krótko'], ['W', 'Na dobieg']],
+    pad: [['x', 'Dośrodkowanie'], ['a', 'Krótko'], ['y', 'Na dobieg']],
+  },
+  throw_in: {
+    title: { kb: 'Aut — podaj (S/A)', pad: 'Aut — podaj' },
+    kb: [['S', 'Krótko'], ['A', 'Daleko'], ['W', 'Na dobieg']],
+    pad: [['a', 'Krótko'], ['x', 'Daleko'], ['y', 'Na dobieg']],
+  },
+  goal_kick: {
+    title: { kb: 'Rzut od bramki (S/A)', pad: 'Rzut od bramki' },
+    kb: [['S', 'Krótko'], ['A', 'Daleko']],
+    pad: [['a', 'Krótko'], ['x', 'Daleko']],
   },
 };
 
@@ -379,18 +401,24 @@ export class MatchHud {
     const el = this._els['controls-hint'];
     if (!el) return;
     const device = this.gamepadInfo.connected ? 'pad' : 'kb';
-    const ctx = hasBall ? 'attack' : 'defend';
-    const key = `${device}:${ctx}:${this.gamepadInfo.isPlayStation ? 'ps' : 'xb'}`;
+    // red set piece (this._setPieceHint = { type, ready } from update()): its own title + keys
+    const sp = this._setPieceHint && SET_PIECE_HINTS[this._setPieceHint.type] ? this._setPieceHint : null;
+    const ctx = sp ? `sp-${sp.type}` : hasBall ? 'attack' : 'defend';
+    const key = `${device}:${ctx}:${sp?.ready ? 1 : 0}:${this.gamepadInfo.isPlayStation ? 'ps' : 'xb'}`;
     if (!force && key === this._lastHintKey) return;
     this._lastHintKey = key;
-    const items = HINTS[device][ctx]
+    const def = sp ? SET_PIECE_HINTS[sp.type] : null;
+    const title = def ? `<span class="hint-title">${def.title[device]}</span>` : '';
+    const items = (def ? def[device] : HINTS[device][ctx])
       .map(
         ([btn, label]) =>
           `<span class="hint-item">${device === 'pad' ? this._pad(btn) : keyCap(btn)}<span>${label}</span></span>`
       )
       .join('');
-    el.innerHTML = items;
+    el.innerHTML = title + items;
     el.dataset.context = ctx;
+    el.classList.toggle('is-set-piece', Boolean(sp));
+    el.classList.toggle('is-waiting', Boolean(sp && !sp.ready));
   }
 
   setMuted(muted) {
@@ -584,7 +612,9 @@ export class MatchHud {
     }
 
     // 2. Clock & Half
-    const clockText = formatClock(state.clockSec ?? 0);
+    // stoppage time: the clock holds at the end of the half and the added seconds count up, e.g. "02:00 +7"
+    const added = Math.floor(state.stoppageSec || 0);
+    const clockText = formatClock(state.clockSec ?? 0) + (state.stoppageSec > 0 ? ` +${added}` : '');
     let halfText = state.half === 2 ? '2. połowa' : '1. połowa';
     if (state.phase === 'halftime') halfText = 'Przerwa';
     else if (state.phase === 'fulltime') halfText = 'Koniec';
@@ -628,6 +658,14 @@ export class MatchHud {
         this._lastHasBall = hasBall;
         this._els['ball-pill'].classList.toggle('is-active', hasBall);
         this._els['player-card'].classList.toggle('has-ball', hasBall);
+        this._renderHints(hasBall);
+      }
+      // red set piece: title + keys that play it (dimmed until the set piece is ready)
+      const sp = state.phase === 'set_piece' && state.setPiece?.team === 'red' ? state.setPiece : null;
+      const spKey = sp ? `${sp.type}:${sp.ready ? 1 : 0}` : '';
+      if (spKey !== (this._setPieceHintKey || '')) {
+        this._setPieceHintKey = spKey;
+        this._setPieceHint = sp ? { type: sp.type, ready: Boolean(sp.ready) } : null;
         this._renderHints(hasBall);
       }
 
@@ -829,9 +867,9 @@ export class MatchHud {
     ctx.strokeRect(padX, midY - boxH / 2, boxW, boxH);
     ctx.strokeRect(padX + pw - boxW, midY - boxH / 2, boxW, boxH);
 
-    // Goal pockets: red defends world −X, blue defends world +X
+    // Goal pockets: red defends world −X, blue +X — swapped after the change of ends at half time
     const goalH = (7.6 / 38) * ph;
-    const redGoalOnLeft = toX(-30) < midX;
+    const redGoalOnLeft = toX(-30 * (state.attackDir?.red ?? 1)) < midX;
     ctx.fillStyle = redGoalOnLeft ? '#C8102E' : '#2F6FE4';
     ctx.fillRect(padX - 4, midY - goalH / 2, 4, goalH);
     ctx.fillStyle = redGoalOnLeft ? '#2F6FE4' : '#C8102E';

@@ -19,7 +19,11 @@ const TOP_RESERVED = 72; // keep the HUD scorebug / top buttons tappable
 
 const LABELS = {
   attack: { shoot: 'Strzał', pass: 'Podanie', through: 'Przez', lob: 'Lob', sprint: 'Sprint' },
-  defend: { shoot: 'Odbiór', pass: 'Zmiana', through: 'Zmiana', lob: 'Wślizg', sprint: 'Sprint' },
+  defend: { shoot: 'Odbiór', pass: 'Krycie', through: 'Zmiana', lob: 'Wślizg', sprint: 'Sprint' },
+  // red set pieces (setPieces.js): shoot / lob cross or kick long, pass plays it short
+  'sp-corner': { shoot: 'Dośrodkuj', pass: 'Krótko', through: 'Przez', lob: 'Dośrodkuj', sprint: 'Sprint' },
+  'sp-throw_in': { shoot: 'Daleko', pass: 'Wrzut', through: 'Przez', lob: 'Daleko', sprint: 'Sprint' },
+  'sp-goal_kick': { shoot: 'Daleko', pass: 'Krótko', through: 'Przez', lob: 'Daleko', sprint: 'Sprint' },
 };
 
 const ACTION_BUTTONS = [
@@ -261,10 +265,11 @@ export class TouchControls {
     // Attack / defence context (same rule as the HUD hints)
     const players = Array.isArray(state.players) ? state.players : [];
     const active = players.find((p) => p.id === state.controlledId) || players.find((p) => p.isControlled);
-    const ctx = active?.hasBall ? 'attack' : 'defend';
+    const sp = state.phase === 'set_piece' && state.setPiece?.team === 'red' ? state.setPiece : null;
+    const ctx = sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : active?.hasBall ? 'attack' : 'defend';
     if (ctx !== this.context) {
       this.context = ctx;
-      this.rootEl.dataset.context = ctx;
+      this.rootEl.dataset.context = sp ? 'attack' : ctx; // CSS only knows attack / defend
       for (const [name, el] of Object.entries(this.labelEls)) {
         el.textContent = LABELS[ctx][name];
       }

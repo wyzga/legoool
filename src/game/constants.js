@@ -59,14 +59,15 @@ export const FORMATIONS_6V6 = Object.freeze({
   ]),
 });
 
-// Kickoff placements ensuring kicking team FWD is ready on the ball and defending team starts outside center circle
+// Kickoff placements (1st-half ends; mirrored for the 2nd half by sides.js): the kicking team's FWD on the
+// ball with its MID_L (slot 3) beside / behind him as the kickoff partner, the defending team outside the centre circle
 export const KICKOFF_POSITIONS_6V6 = Object.freeze({
   redKickoff: Object.freeze({
     red: Object.freeze([
       Object.freeze({ x: -28.0, z: 0.0 }),
       Object.freeze({ x: -16.0, z: -6.8 }),
       Object.freeze({ x: -16.0, z: 6.8 }),
-      Object.freeze({ x: -5.2, z: -7.2 }),
+      Object.freeze({ x: -2.8, z: -3.2 }), // kickoff partner
       Object.freeze({ x: -5.2, z: 7.2 }),
       Object.freeze({ x: -1.15, z: 0.0 }),
     ]),
@@ -92,7 +93,7 @@ export const KICKOFF_POSITIONS_6V6 = Object.freeze({
       Object.freeze({ x: 28.0, z: 0.0 }),
       Object.freeze({ x: 16.0, z: 6.8 }),
       Object.freeze({ x: 16.0, z: -6.8 }),
-      Object.freeze({ x: 5.2, z: 7.2 }),
+      Object.freeze({ x: 2.8, z: 3.2 }), // kickoff partner
       Object.freeze({ x: 5.2, z: -7.2 }),
       Object.freeze({ x: 1.15, z: 0.0 }),
     ]),
@@ -167,6 +168,16 @@ export const MATCH_TIMINGS = Object.freeze({
   SHOT_CHARGE_DURATION: 0.65,
   SHOT_AUTO_RELEASE_DURATION: 1.15,
   KICKOFF_HOLD_SEC: 0.7,
+  // Kickoff = a pass on the centre spot: human can play it after KICKOFF_MIN_SEC (auto-pass at
+  // KICKOFF_AUTO_PASS_SEC so it never stalls); the AI plays it after a random beat MIN..MAX
+  KICKOFF_MIN_SEC: 0.18,
+  KICKOFF_AUTO_PASS_SEC: 4.0,
+  KICKOFF_AI_PASS_MIN: 0.6,
+  KICKOFF_AI_PASS_MAX: 1.0,
+  // End of a half: the whistle waits (stoppage time) until the ball is within WHISTLE_ZONE_X of the
+  // halfway line with no shot in flight; STOPPAGE_MAX_SEC of added time at most
+  WHISTLE_ZONE_X: 8.0,
+  STOPPAGE_MAX_SEC: 20.0,
   SET_PIECE_RESET_SEC: 0.8,
   GOAL_CELEBRATION_SEC: 2.8,
   HALFTIME_PAUSE_SEC: 2.5,

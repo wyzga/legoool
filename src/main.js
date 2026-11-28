@@ -149,6 +149,7 @@ async function bootstrap() {
         audio.handleMatchEvent(eventObj);
       }
       superShot?.handleEvent(eventObj); // SUPER stars for ball wins
+      world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       switch (type) {
         case 'kickoff':
           matchHud?.showToast('Pierwszy gwizdek', 1400);
@@ -157,7 +158,10 @@ async function bootstrap() {
           matchHud?.showToast('Przerwa', 2000);
           break;
         case 'second_half':
-          matchHud?.showToast('Druga połowa', 1400);
+          matchHud?.showToast('Druga połowa — zmiana stron', 2200);
+          break;
+        case 'stoppage':
+          matchHud?.showToast('Doliczony czas gry', 1600);
           break;
         case 'post':
         case 'crossbar':

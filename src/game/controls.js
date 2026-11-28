@@ -117,6 +117,7 @@ export class InputController {
     this.padMove = { x: 0, z: 0, magnitude: 0, active: false };
     this.padSprint = false;
     this.padShootHeld = false;
+    this.padPassHeld = false;
     this._padPrevBtns = new Array(18).fill(false);
 
     // Touch state (screen-space joystick + held on-screen buttons), fed by TouchControls
@@ -181,6 +182,7 @@ export class InputController {
       this.padSprint = false;
       const wasShoot = this.padShootHeld;
       this.padShootHeld = false;
+    this.padPassHeld = false;
       this._padPrevBtns.fill(false);
       this._uiNavDir = { dx: 0, dy: 0 };
       this._uiNavTimer = 0;
@@ -290,6 +292,7 @@ export class InputController {
         // Start / Options toggles pause cleanly
         this.padSprint = false;
         this.padShootHeld = false;
+    this.padPassHeld = false;
         if (typeof this.onPauseToggle === 'function') {
           this.onPauseToggle();
         }
@@ -309,6 +312,7 @@ export class InputController {
 
       const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');
       this.padShootHeld = Boolean(nowBtns[1]);
+      this.padPassHeld = Boolean(nowBtns[0]);
       if (rising[1]) {
         this.pending.shootPressed = true;
       } else if (falling[1] && !otherShootHeld) {
@@ -320,6 +324,7 @@ export class InputController {
     // Menu / Draft / Pause / Fulltime navigation
     this.padSprint = false;
     this.padShootHeld = false;
+    this.padPassHeld = false;
 
     if (this.inMatch && this.paused && rising[9]) {
       if (typeof this.onPauseToggle === 'function') {
@@ -414,6 +419,7 @@ export class InputController {
     this.padMove = { x: 0, z: 0, magnitude: 0, active: false };
     this.padSprint = false;
     this.padShootHeld = false;
+    this.padPassHeld = false;
     this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
     this.touchHeld.clear();
     this._uiNavDir = { dx: 0, dy: 0 };
@@ -667,6 +673,11 @@ export class InputController {
 
   isSprinting() {
     return this.inMatch && !this.paused && (this._anyHeld(SPRINT_CODES) || this.padSprint || this.touchHeld.has('sprint'));
+  }
+
+  /** Pass button held (S / pad A·✕ / touch PODANIE): when defending = contain the ball carrier. */
+  isPassHeld() {
+    return this.inMatch && !this.paused && (this._anyHeld(PASS_CODES) || this.padPassHeld || this.touchHeld.has('pass'));
   }
 
   isShootHeld() {

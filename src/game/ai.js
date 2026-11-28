@@ -9,6 +9,7 @@
 
 import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING } from './constants.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
+import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
 
 export function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -51,7 +52,7 @@ export function findBestPassTarget(
   const aimLen = Math.hypot(aimX, aimZ);
   const dirX = aimLen > 1e-4 ? aimX / aimLen : Math.sin(passer.yaw);
   const dirZ = aimLen > 1e-4 ? aimZ / aimLen : Math.cos(passer.yaw);
-  const attackDir = passer.team === 'red' ? 1 : -1;
+  const attackDir = teamAttackDir(passer.team);
 
   let best = null;
   let bestScore = -Infinity;
@@ -299,7 +300,7 @@ export function resetGoalkeeperState(p) {
  */
 export function readIncomingThreat(ball, gk, curveScale = 1) {
   if (ball.ownerId !== null) return null;
-  const goalX = gk.team === 'red' ? -PITCH.HALF_LENGTH : PITCH.HALF_LENGTH;
+  const goalX = ownGoalX(gk.team);
   if ((goalX - ball.pos.x) * ball.vel.x <= 0) return null;
   if (Math.abs(ball.vel.x) < 5.5) return null;
   const isEnemyShot = ball.shotInFlight && ball.shotTeam !== gk.team;
@@ -329,9 +330,8 @@ export function predictIncomingShot(ball, team) {
 /** Angle-narrowing set position on the bisector of the posts as seen from the ball. */
 export function computeKeeperSetPosition(gk, refX, refZ) {
   const T = GK_TUNING;
-  const isRed = gk.team === 'red';
-  const goalX = isRed ? -PITCH.HALF_LENGTH : PITCH.HALF_LENGTH;
-  const fwdX = isRed ? 1 : -1;
+  const goalX = ownGoalX(gk.team);
+  const fwdX = teamAttackDir(gk.team);
   const hw = PITCH.GOAL_HALF_WIDTH;
 
   // Ball "in front" of goal (clamp behind-the-line positions)
@@ -376,8 +376,8 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   const { ball, players, difficulty, actions, owner } = ctx;
   const T = GK_TUNING;
   const isRed = gk.team === 'red';
-  const goalX = isRed ? -PITCH.HALF_LENGTH : PITCH.HALF_LENGTH;
-  const fwdX = isRed ? 1 : -1;
+  const goalX = ownGoalX(gk.team);
+  const fwdX = teamAttackDir(gk.team);
   const teammates = players.filter((p) => p.team === gk.team);
   const opponents = players.filter((p) => p.team !== gk.team);
   const norm = gkSkillNorm(gk, difficulty);
@@ -434,9 +434,10 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     const decay = gk.gkDiveKind === 'smother' ? 3.6 : T.DIVE_DECAY;
     gk.vel.x *= Math.exp(-decay * dt);
     gk.vel.z *= Math.exp(-decay * dt);
-    const minX = isRed ? -PITCH.HALF_LENGTH + 0.3 : PITCH.HALF_LENGTH - PITCH.PENALTY_DEPTH;
-    const maxX = isRed ? -PITCH.HALF_LENGTH + PITCH.PENALTY_DEPTH : PITCH.HALF_LENGTH - 0.3;
-    gk.pos.x = clamp(gk.pos.x, minX, maxX);
+    // stays between 0.3 and PENALTY_DEPTH in front of his own goal line
+    const inX = goalX + fwdX * 0.3;
+    const outX = goalX + fwdX * PITCH.PENALTY_DEPTH;
+    gk.pos.x = clamp(gk.pos.x, Math.min(inX, outX), Math.max(inX, outX));
     gk.pos.z = clamp(gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
     gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
     if (gk.diveTimer === 0) {
@@ -603,8 +604,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
 
   // 6. Collect a loose ball inside own box when clearly first to it
   const ballInOwnBox =
-    (isRed ? ball.pos.x < -PITCH.HALF_LENGTH + PITCH.PENALTY_DEPTH : ball.pos.x > PITCH.HALF_LENGTH - PITCH.PENALTY_DEPTH) &&
-    Math.abs(ball.pos.z) < PITCH.PENALTY_HALF_WIDTH;
+    (ball.pos.x - goalX) * fwdX < PITCH.PENALTY_DEPTH && Math.abs(ball.pos.z) < PITCH.PENALTY_HALF_WIDTH;
   if (ball.ownerId === null && ballInOwnBox && ball.pos.y < 2.6) {
     const gkDist = Math.hypot(ball.pos.x - gk.pos.x, ball.pos.z - gk.pos.z);
     let oppDist = Infinity;
@@ -643,12 +643,12 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
 
 /**
  * Computes dynamic tactical support/defensive anchor for an outfield player.
+ * (Also used by setPieces.js for the throw-in shape.)
  */
-function computeTacticalTarget(player, ball, owner, teammates, opponents) {
-  const isRed = player.team === 'red';
-  const attackDir = isRed ? 1 : -1;
+export function computeTacticalTarget(player, ball, owner, teammates, opponents) {
+  const attackDir = teamAttackDir(player.team);
   const formation = FORMATIONS_6V6[player.team];
-  const home = formation[player.slotIndex] || formation[3];
+  const home = mirrorSpot(formation[player.slotIndex] || formation[3]); // 1st-half anchor, turned for the 2nd
 
   const teamHasBall = owner && owner.team === player.team;
   const oppHasBall = owner && owner.team !== player.team;
@@ -678,11 +678,15 @@ function computeTacticalTarget(player, ball, owner, teammates, opponents) {
 
       if (player.role === 'FWD') {
         // Striker attacks space ahead of ball carrier & opposite post of ball Z
-        tx = clamp(
-          (Math.max(carrierProg + 7.5, 11.0)) * attackDir,
-          -PITCH.HALF_LENGTH + 5,
-          PITCH.HALF_LENGTH - 4.2
-        );
+        // (clamped in the 1st-half frame, then mirrored, so each team runs exactly as deep in both halves)
+        const flip = mirrorSpot({ x: 1, z: 0 }).x;
+        tx =
+          flip *
+          clamp(
+            (Math.max(carrierProg + 7.5, 11.0)) * attackDir * flip,
+            -PITCH.HALF_LENGTH + 5,
+            PITCH.HALF_LENGTH - 4.2
+          );
         const oppositeSide = Math.abs(ball.pos.z) > 4.5 ? -Math.sign(ball.pos.z) * 4.2 : Math.sin(player.animTime * 0.6) * 3.0;
         tz = clamp(oppositeSide, -10.5, 10.5);
       } else if (player.role === 'MID') {
@@ -805,8 +809,8 @@ export function evaluateShotChance(player, goalX, opponents) {
 export function updateOutfieldAI(player, ctx, dt) {
   const { ball, players, owner, roles, difficulty, actions } = ctx;
   const isBlue = player.team === 'blue';
-  const attackDir = isBlue ? -1 : 1;
-  const oppGoalX = isBlue ? -PITCH.HALF_LENGTH : PITCH.HALF_LENGTH;
+  const attackDir = teamAttackDir(player.team);
+  const oppGoalX = teamOppGoalX(player.team);
 
   const teammates = players.filter((p) => p.team === player.team);
   const opponents = players.filter((p) => p.team !== player.team);
@@ -1013,7 +1017,7 @@ export function updateOutfieldAI(player, ctx, dt) {
   if (isBlue && owner && owner.team === 'red') {
     if (roles.bluePresserId === player.id) {
       // Single designated presser closes down Red carrier with goal-side angle
-      const goalSideX = owner.pos.x + 1.15; // slightly toward Blue goal (+X)
+      const goalSideX = owner.pos.x - attackDir * 1.15; // slightly toward Blue's own goal
       const goalSideZ = owner.pos.z * 0.96;
       const distToCarrier = Math.hypot(owner.pos.x - player.pos.x, owner.pos.z - player.pos.z);
 
@@ -1047,7 +1051,9 @@ export function updateOutfieldAI(player, ctx, dt) {
 
     if (roles.blueCoverId === player.id) {
       // Second defender holds covering lane 6.5 units goal-side to cut off shot/through-ball!
-      const coverX = clamp(owner.pos.x + 6.8, -18, PITCH.HALF_LENGTH - 5.2);
+      // (authored for Blue defending +X: work in that frame, s = +1 in the 1st half)
+      const s = -attackDir;
+      const coverX = s * clamp(s * owner.pos.x + 6.8, -18, PITCH.HALF_LENGTH - 5.2);
       const coverZ = clamp(owner.pos.z * 0.65, -12.5, 12.5);
       movePlayerToward(player, coverX, coverZ, dt, {
         sprint: Math.hypot(coverX - player.pos.x, coverZ - player.pos.z) > 6.0 && player.stamina > 0.35,
@@ -1081,7 +1087,8 @@ export function updateOutfieldAI(player, ctx, dt) {
           }
         }
       }
-      const containX = clamp(owner.pos.x - 2.2, -PITCH.HALF_LENGTH + 4.5, 22);
+      // (authored for Red defending −X: attackDir = +1 in the 1st half)
+      const containX = attackDir * clamp(attackDir * owner.pos.x - 2.2, -PITCH.HALF_LENGTH + 4.5, 22);
       const containZ = owner.pos.z * 0.95;
       movePlayerToward(player, containX, containZ, dt, {
         sprint: myDist > 4.5 && player.stamina > 0.3,

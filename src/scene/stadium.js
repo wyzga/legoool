@@ -1159,12 +1159,13 @@ export class NightStadium {
     }
   }
 
-  updateScoreboard(score = { red: 0, blue: 0 }, clockSec = 0, half = 1, goalFlashTeam = null) {
+  updateScoreboard(score = { red: 0, blue: 0 }, clockSec = 0, half = 1, goalFlashTeam = null, stoppageSec = 0) {
     const r = score?.red ?? 0;
     const b = score?.blue ?? 0;
     const secInt = Math.max(0, Math.floor(clockSec || 0));
+    const added = stoppageSec > 0 ? Math.floor(stoppageSec) : -1; // stoppage time: "02:00 +7"
     const flash = goalFlashTeam || (this.goalFlashTimer > 0 ? this.goalFlashTeam : null);
-    const key = `${r}:${b}:${secInt}:${half}:${flash || ''}`;
+    const key = `${r}:${b}:${secInt}:${added}:${half}:${flash || ''}`;
     if (key === this.sbLastKey) return;
     this.sbLastKey = key;
 
@@ -1237,6 +1238,13 @@ export class NightStadium {
       ctx.fillStyle = '#7dffb3';
       ctx.font = '900 46px monospace';
       ctx.fillText(`${mm}:${ss}`, W / 2, 333);
+      if (added >= 0) {
+        ctx.fillStyle = '#ffd24c';
+        ctx.font = '900 40px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`+${added}`, W / 2 + 104, 333);
+        ctx.textAlign = 'center';
+      }
     }
 
     this.sbTexture.needsUpdate = true;

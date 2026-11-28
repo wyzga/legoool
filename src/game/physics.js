@@ -6,6 +6,7 @@
 // - Smooth dribbling magnetism ahead of feet & clean player-player collision resolution
 
 import { PITCH, BALL_RADIUS, PLAYER_RADIUS, FEEL_TUNING } from './constants.js';
+import { teamAttackingEnd, teamDefendingEnd, forwardYaw } from './sides.js';
 
 export const GRAVITY = -24.0;
 // Rolling resistance: exponential (per s) + constant deceleration (u/s^2). Lower = passes roll truer.
@@ -60,6 +61,8 @@ export function resetBallAt(ball, x, z, y = BALL_RADIUS) {
   ball.ownerId = null;
   ball.shotInFlight = false;
   ball.shotTeam = null;
+  ball.lastShotTeam = null;
+  ball.lastShotPlayer = null;
   ball.passTargetId = null;
   ball.pickupCooldown = 0;
   ball.pickupIgnoreId = null;
@@ -115,6 +118,12 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
   ball.vel.z = sz;
   ball.shotInFlight = Boolean(isShot);
   ball.shotTeam = isShot && player ? player.team : null;
+  // Remember the last shot until the other team actually takes possession (see _giveBallTo):
+  // keeper parries / spills and body blocks that end in the net still count for the shooter.
+  if (isShot && player) {
+    ball.lastShotTeam = player.team;
+    ball.lastShotPlayer = player.data;
+  }
   ball.passTargetId = passTargetId;
   ball.pickupCooldown = pickupCooldown;
   ball.nearMissReported = false;
@@ -448,14 +457,13 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
   const inMouthY = ball.pos.y < PITCH.GOAL_HEIGHT - BALL_RADIUS * 0.12;
 
   if (inMouthZ && inMouthY) {
+    // Credited to the team attacking that end (1st half: red -> +X; ends swap at half time, see sides.js)
     if (ball.pos.x > goalThresholdX) {
-      // Ball entered RIGHT goal (+30, defended by Blue) -> RED SCORES!
-      result.goalScored = 'red';
+      result.goalScored = teamAttackingEnd(1);
       return result;
     }
     if (ball.pos.x < -goalThresholdX) {
-      // Ball entered LEFT goal (-30, defended by Red) -> BLUE SCORES!
-      result.goalScored = 'blue';
+      result.goalScored = teamAttackingEnd(-1);
       return result;
     }
   }
@@ -466,8 +474,8 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
     !ball.nearMissReported &&
     Math.abs(ball.pos.x) > PITCH.HALF_LENGTH + 0.25
   ) {
-    const attackingRight = ball.shotTeam === 'red' && ball.pos.x > PITCH.HALF_LENGTH;
-    const attackingLeft = ball.shotTeam === 'blue' && ball.pos.x < -PITCH.HALF_LENGTH;
+    const attackingRight = ball.shotTeam === teamAttackingEnd(1) && ball.pos.x > PITCH.HALF_LENGTH;
+    const attackingLeft = ball.shotTeam === teamAttackingEnd(-1) && ball.pos.x < -PITCH.HALF_LENGTH;
     if (attackingRight || attackingLeft) {
       const justWide =
         Math.abs(ball.pos.z) >= PITCH.GOAL_HALF_WIDTH - 0.1 &&
@@ -507,9 +515,9 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
 
   const endOutX = PITCH.HALF_LENGTH + BALL_RADIUS * 0.75;
   if (Math.abs(ball.pos.x) > endOutX && !inMouthZ) {
-    const endSign = Math.sign(ball.pos.x); // -1 = Red endline, +1 = Blue endline
-    const defendingTeam = endSign < 0 ? 'red' : 'blue';
-    const attackingTeam = endSign < 0 ? 'blue' : 'red';
+    const endSign = Math.sign(ball.pos.x); // 1st half: -1 = Red endline, +1 = Blue endline (swapped in the 2nd)
+    const defendingTeam = teamDefendingEnd(endSign);
+    const attackingTeam = teamAttackingEnd(endSign);
 
     if (ball.lastTouchTeam === defendingTeam) {
       // Corner kick for attacking team
@@ -541,8 +549,8 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
   // Ball flew over the crossbar above the goal mouth
   if (Math.abs(ball.pos.x) > endOutX && inMouthZ && !inMouthY) {
     const endSign = Math.sign(ball.pos.x);
-    const defendingTeam = endSign < 0 ? 'red' : 'blue';
-    const attackingTeam = endSign < 0 ? 'blue' : 'red';
+    const defendingTeam = teamDefendingEnd(endSign);
+    const attackingTeam = teamAttackingEnd(endSign);
 
     if (ball.lastTouchTeam === defendingTeam) {
       const cornerZSign = ball.pos.z >= 0 ? 1 : -1;
@@ -616,7 +624,7 @@ export function resolvePlayerCollisions(players) {
     p.vel.x = sanitizeNum(p.vel.x, 0);
     p.vel.y = 0;
     p.vel.z = sanitizeNum(p.vel.z, 0);
-    if (!Number.isFinite(p.yaw)) p.yaw = p.team === 'red' ? Math.PI / 2 : -Math.PI / 2;
+    if (!Number.isFinite(p.yaw)) p.yaw = forwardYaw(p.team);
   }
 }
 

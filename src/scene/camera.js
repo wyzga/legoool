@@ -251,7 +251,9 @@ export class StadiumCameraController {
         lookZ = THREE.MathUtils.clamp(focusZ * 0.44 - 1.4, -11.5, 8.5);
       } else if (mode === 'action') {
         const leadX = this.focus.lead;
-        camX = THREE.MathUtils.clamp(focusX * 0.86 - 3.5, -24.5, 24.5);
+        // sit a little behind the play from the human side's point of view (ends change at half time)
+        const attackX = matchState.attackDir?.red ?? 1;
+        camX = THREE.MathUtils.clamp(focusX * 0.86 - 3.5 * attackX, -24.5, 24.5);
         camY = 15.5;
         camZ = 23.5 + focusZ * 0.34;
         lookX = THREE.MathUtils.clamp(focusX + leadX, -28, 28);

@@ -367,6 +367,49 @@ export class MatchAudio {
     this.play('cheer', { volume: 1.3, rate: 1.0 });
   }
 
+  /** Synth plastic crunch + clatter of LEGO bricks flying off (ball won / slide tackle). Web Audio only. */
+  playBrickCrunch(strength = 0.8) {
+    const ctx = this.ctx;
+    if (this.disposed || this.muted || !ctx || !this.masterGain || ctx.state !== 'running') return;
+    try {
+      const v = Math.max(0, Math.min(1, strength));
+      if (!this._noiseBuf) {
+        const len = Math.floor(ctx.sampleRate * 0.3);
+        this._noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = this._noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const t0 = ctx.currentTime + 0.005;
+      const burst = (at, dur, vol, type, freq, q, rate = 1) => {
+        const src = ctx.createBufferSource();
+        src.buffer = this._noiseBuf;
+        src.playbackRate.value = rate;
+        const f = ctx.createBiquadFilter();
+        f.type = type;
+        f.frequency.value = freq;
+        f.Q.value = q;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(vol, at + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        src.connect(f);
+        f.connect(g);
+        g.connect(this.masterGain);
+        src.start(at, Math.random() * 0.15, dur + 0.02);
+      };
+      // the crunch, then bricks clattering down
+      burst(t0, 0.13, 0.5 * v, 'bandpass', 2100, 0.8);
+      burst(t0, 0.07, 0.35 * v, 'lowpass', 520, 0.7);
+      const clicks = 3 + Math.round(v * 4);
+      for (let i = 0; i < clicks; i++) {
+        const at = t0 + 0.03 + Math.random() * 0.24 + i * 0.02;
+        burst(at, 0.025 + Math.random() * 0.02, (0.12 + Math.random() * 0.14) * v, 'bandpass', 2800 + Math.random() * 2600, 6, 0.8 + Math.random() * 0.6);
+      }
+    } catch {
+      // cosmetic
+    }
+  }
+
   playOoh() {
     this.play('ooh', { volume: 0.76, rate: 0.96 + Math.random() * 0.08 });
   }
@@ -389,6 +432,14 @@ export class MatchAudio {
         break;
       case 'tackle':
         if (evt.success) this.playKick(0.35);
+        if (evt.success) this.playBrickCrunch(evt.slide === false ? 0.7 : 0.9);
+        break;
+      case 'interception':
+        this.playKick(0.3);
+        this.playBrickCrunch(0.6);
+        break;
+      case 'tackle_fail':
+        this.playBrickCrunch(0.3);
         break;
       case 'post':
       case 'crossbar':
