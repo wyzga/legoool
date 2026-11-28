@@ -1,0 +1,17 @@
+{
+  "duration": 70.45,
+  "fadeOutStart": 67.85,
+  "climax": 52.65,
+  "barSec": 1.027,
+  "phrases": [
+    { "t": 0.25,  "label": "band in - section A, line 1 (first note)" },
+    { "t": 10.45, "label": "section A, line 2" },
+    { "t": 19.75, "label": "refrain 1 - high-register lift" },
+    { "t": 27.0,  "label": "refrain 1 - closing line" },
+    { "t": 33.05, "label": "section A repeat, line 1" },
+    { "t": 43.45, "label": "section A repeat, line 2" },
+    { "t": 52.65, "label": "refrain 2 - high-register lift (climax)" },
+    { "t": 59.85, "label": "refrain 2 - closing line" },
+    { "t": 66.05, "label": "final held chord" }
+  ]
+}

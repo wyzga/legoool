@@ -1,0 +1,7 @@
+{
+  "source": "Google Lyria 3.5 (lyria-3.5, Gemini API generateContent), candidate c2",
+  "bpm": 126.0,
+  "loopStart": 45.751,
+  "loopEnd": 106.70331,
+  "note": "Web Audio loop points in seconds. 0-45.75 s plays once as the intro; 45.75-106.70 s (32 bars) loops seamlessly (last beat before loopEnd is crossfaded into the beat before loopStart). The file has ~1 s of spare audio after loopEnd."
+}

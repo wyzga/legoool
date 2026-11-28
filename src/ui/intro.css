@@ -1,0 +1,266 @@
+/* ==========================================================================
+   Pre-match intro cinematic — letterbox, lower thirds, skip control, fades.
+   Self-contained (own layer on <body>, z 50: above #ui-root, below the loader).
+   Tokens mirror styles.css: navy ink, Wisła red, white type, one slant cut.
+   ========================================================================== */
+
+.intro-layer {
+  --intro-red: #c8102e;
+  --intro-ink: #0a1f44;
+  --intro-ink-950: #040c1d;
+  --intro-white: #ffffff;
+  --intro-text-2: #b4c1d9;
+  --intro-cut: 12px;
+  --intro-bar: 9.5vh;
+  --intro-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  font-family: 'Archivo', 'Arial Narrow', system-ui, -apple-system, sans-serif;
+  color: var(--intro-white);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* Whole-screen tap target (touch: tap anywhere to skip) */
+.intro-layer.is-touch {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* --- Letterbox ------------------------------------------------------------ */
+.intro-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--intro-bar);
+  background: #000;
+  transform: scaleY(0);
+  transition: transform 0.9s var(--intro-ease);
+}
+.intro-bar-top {
+  top: 0;
+  transform-origin: top;
+}
+.intro-bar-bottom {
+  bottom: 0;
+  transform-origin: bottom;
+}
+.intro-layer.is-letterboxed .intro-bar {
+  transform: scaleY(1);
+}
+
+/* --- Fade to / from black (opacity driven per frame by JS) ------------------ */
+.intro-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 1;
+  will-change: opacity;
+}
+
+/* --- Lower third ------------------------------------------------------------ */
+.intro-lt {
+  position: absolute;
+  left: clamp(16px, 5vw, 72px);
+  bottom: calc(var(--intro-bar) + clamp(14px, 3.2vh, 34px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  max-width: min(78vw, 720px);
+  opacity: 0;
+  transform: translateX(-18px);
+  transition:
+    opacity 0.45s var(--intro-ease),
+    transform 0.6s var(--intro-ease);
+}
+.intro-lt.is-on {
+  opacity: 1;
+  transform: none;
+}
+.intro-lt-kicker {
+  padding: 5px 26px 4px 14px;
+  background: var(--intro-red);
+  font-size: clamp(11px, 1.15vw, 14px);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--intro-cut)) 100%, 0 100%);
+}
+.intro-lt-title {
+  padding: 8px 34px 6px 14px;
+  background: linear-gradient(90deg, rgba(10, 31, 68, 0.94), rgba(6, 20, 46, 0.9));
+  border-left: 4px solid var(--intro-white);
+  font-size: clamp(22px, 3.1vw, 42px);
+  font-weight: 900;
+  font-stretch: 64%;
+  line-height: 1.02;
+  text-transform: uppercase;
+  letter-spacing: 0.005em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--intro-cut)) 100%, 0 100%);
+}
+.intro-lt-title .vs {
+  color: var(--intro-text-2);
+  font-style: italic;
+  padding: 0 0.25em;
+}
+.intro-lt-title .t-red {
+  color: #ff6b7e;
+}
+.intro-lt-title .t-blue {
+  color: #8fb4ff;
+}
+.intro-lt-sub {
+  padding: 5px 26px 5px 14px;
+  background: rgba(4, 12, 29, 0.82);
+  font-size: clamp(11px, 1.05vw, 14px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--intro-text-2);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--intro-cut)) 100%, 0 100%);
+}
+
+/* --- Skip control ------------------------------------------------------------ */
+.intro-skip {
+  position: absolute;
+  right: clamp(16px, 3.2vw, 44px);
+  bottom: calc(var(--intro-bar) + clamp(12px, 2.6vh, 28px));
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 18px 0 26px;
+  border: 0;
+  background: rgba(4, 12, 29, 0.78);
+  color: var(--intro-white);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: auto;
+  clip-path: polygon(var(--intro-cut) 0, 100% 0, 100% 100%, 0 100%);
+  opacity: 0;
+  transition:
+    opacity 0.5s var(--intro-ease),
+    background-color 0.15s;
+}
+.intro-layer.is-skippable .intro-skip {
+  opacity: 1;
+}
+.intro-skip:hover,
+.intro-skip:focus-visible {
+  background: var(--intro-red);
+  outline: none;
+}
+.intro-skip-arrow {
+  font-style: normal;
+  font-size: 13px;
+}
+.intro-skip-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
+}
+.intro-kc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  line-height: 1;
+}
+.intro-kc-pad {
+  border-radius: 50%;
+  min-width: 22px;
+  padding: 0;
+}
+.intro-kc-pad.is-a {
+  background: #2f9e44;
+  border-color: #6fd38a;
+}
+.intro-kc-pad.is-start {
+  border-radius: 11px;
+  min-width: 34px;
+  padding: 0 6px;
+  font-size: 9px;
+}
+.intro-skip-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.intro-skip-touch {
+  display: none;
+  font-size: 12px;
+  font-weight: 600;
+  font-style: normal;
+  letter-spacing: 0.03em;
+  text-transform: none;
+  color: var(--intro-text-2);
+}
+.intro-layer.is-touch .intro-skip-keys {
+  display: none;
+}
+.intro-layer.is-touch .intro-skip-touch {
+  display: inline;
+}
+
+/* --- Skip progress (shows the intro timeline, very subtle) ------------------- */
+.intro-progress {
+  position: absolute;
+  left: 0;
+  bottom: var(--intro-bar);
+  height: 2px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.06);
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+.intro-layer.is-skippable .intro-progress {
+  opacity: 1;
+}
+.intro-progress > span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--intro-red);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+
+@media (max-width: 640px), (max-height: 480px) {
+  .intro-layer {
+    --intro-bar: 7vh;
+  }
+  .intro-skip {
+    height: 38px;
+    font-size: 13px;
+    padding: 0 14px 0 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-bar,
+  .intro-lt,
+  .intro-skip {
+    transition-duration: 0.01s;
+  }
+}

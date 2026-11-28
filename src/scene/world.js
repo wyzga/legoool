@@ -1,0 +1,298 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { NightStadium } from './stadium.js';
+import { PlayerMeshFactory } from './playerMesh.js';
+import { BallVisual } from './ballMesh.js';
+import { StadiumCameraController } from './camera.js';
+import { PostFX } from './postfx.js';
+
+export class LegoNightWorld {
+  constructor(containerEl) {
+    this.containerEl = containerEl;
+    this.disposed = false;
+    this.draftMode = true;
+    this.elapsed = 0;
+    this.yawConvention = 'z_forward'; // matches MatchEngine yawFromDir = atan2(dx, dz) & minifig +Z facing!
+
+    const width = containerEl?.clientWidth || window.innerWidth || 1280;
+    const height = containerEl?.clientHeight || window.innerHeight || 720;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      alpha: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(width, height, false);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.98;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const canvas = this.renderer.domElement;
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.display = 'block';
+    if (containerEl) {
+      containerEl.innerHTML = '';
+      containerEl.appendChild(canvas);
+    }
+
+    this.scene = new THREE.Scene();
+    this.gltfLoader = new GLTFLoader();
+
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 4);
+    this.cameraController = new StadiumCameraController(width / Math.max(height, 1));
+    // Stadium + crowd hide the overhead/upper-stand geometry on the same side the match cameras sit on
+    this.stadium = new NightStadium({ cutawaySide: this.cameraController.side });
+    this.playerFactory = new PlayerMeshFactory(maxAniso);
+    this.ballVisual = new BallVisual();
+
+    // Bloom, lens flares, camera motion blur, DOF & cinematic grading (world.postfx.* drives it)
+    this.postfx = new PostFX(this.renderer);
+    this.postfx.attachCamera(this.cameraController);
+    this.postfx.setFlareSources(() => this.stadium.floodlightSprites);
+
+    this.matchGroup = new THREE.Group();
+    this.matchGroup.name = 'MatchEntities';
+    this.matchGroup.visible = false;
+    this.scene.add(this.matchGroup);
+    this.matchGroup.add(this.ballVisual.group);
+
+    this.playersGroup = new THREE.Group();
+    this.playersGroup.name = 'PlayersGroup';
+    this.matchGroup.add(this.playersGroup);
+
+    // Maps for fast 1-to-1 sync regardless of exact player id format
+    this.playerVisuals = [];
+    this.playerById = new Map();
+    this.playerBySlotKey = new Map();
+
+    this._lastGoalKey = null;
+  }
+
+  async init(manifest) {
+    let resolvedManifest = manifest;
+    if (!resolvedManifest) {
+      try {
+        const res = await fetch('/assets/manifest.json');
+        if (res.ok) resolvedManifest = await res.json();
+      } catch {
+        resolvedManifest = {};
+      }
+    }
+
+    // Load optional Pink GK kit manifest cleanly
+    let gkManifest = null;
+    try {
+      const res = await fetch('/assets/gk/gk-manifest.json');
+      if (res.ok) gkManifest = await res.json();
+    } catch {
+      gkManifest = null;
+    }
+
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 4);
+
+    await Promise.all([
+      this.stadium.init(this.scene, this.gltfLoader, resolvedManifest, maxAniso),
+      this.playerFactory.init(this.gltfLoader, resolvedManifest, gkManifest),
+      this.ballVisual.init(this.gltfLoader, resolvedManifest),
+    ]);
+
+    this.setDraftMode(true);
+    this.resize();
+    this.cameraController.update(null, 0.016);
+    this.postfx.render(this.scene, this.cameraController.camera, 0.016);
+  }
+
+  setDraftMode(enabled) {
+    this.draftMode = Boolean(enabled);
+    this.cameraController.setDraftMode(this.draftMode);
+    this.stadium.setMatchCutaway(!this.draftMode);
+    this.matchGroup.visible = !this.draftMode;
+    this.ballVisual.setVisible(!this.draftMode);
+  }
+
+  _clearPlayers() {
+    for (const pv of this.playerVisuals) {
+      this.playersGroup.remove(pv.root);
+      pv.dispose();
+    }
+    this.playerVisuals.length = 0;
+    this.playerById.clear();
+    this.playerBySlotKey.clear();
+  }
+
+  spawnMatchTeams(redSquad = [], blueSquad = []) {
+    this._clearPlayers();
+    this._lastGoalKey = null;
+
+    const spawnSide = (squad, team) => {
+      squad.forEach((playerData, slot) => {
+        const isGK = slot === 0;
+        const id = `${team}_${slot}`;
+        const visual = this.playerFactory.createPlayerVisual({
+          id,
+          team,
+          slot,
+          isGK,
+          playerData,
+        });
+
+        // Default kickoff stance until first syncState arrives
+        const xDir = team === 'red' ? -1 : 1;
+        visual.root.position.set(xDir * (isGK ? 27.5 : 8 + slot * 3), 0, (slot - 2.5) * 4.5);
+        this.playersGroup.add(visual.root);
+
+        this.playerVisuals.push(visual);
+        this.playerById.set(id, visual);
+        this.playerBySlotKey.set(`${team}:${slot}`, visual);
+        if (playerData?.idx != null) {
+          this.playerBySlotKey.set(`${team}:idx:${playerData.idx}`, visual);
+        }
+      });
+    };
+
+    spawnSide(redSquad, 'red');
+    spawnSide(blueSquad, 'blue');
+
+    this.setDraftMode(false);
+  }
+
+  _findVisualForState(pState) {
+    if (pState.id != null && this.playerById.has(pState.id)) {
+      return this.playerById.get(pState.id);
+    }
+    const slotKey = `${pState.team}:${pState.slot}`;
+    if (this.playerBySlotKey.has(slotKey)) {
+      return this.playerBySlotKey.get(slotKey);
+    }
+    if (pState.data?.idx != null) {
+      const idxKey = `${pState.team}:idx:${pState.data.idx}`;
+      if (this.playerBySlotKey.has(idxKey)) {
+        return this.playerBySlotKey.get(idxKey);
+      }
+    }
+    return null;
+  }
+
+  syncState(matchState, dt = 0.016) {
+    if (this.disposed) return;
+    const realStep = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+    // Slow motion (super shot): minifigs, ball, crowd & stadium run at timeScale; camera + post FX stay real time
+    const ts = Number.isFinite(this.timeScale) ? Math.min(Math.max(this.timeScale, 0), 1) : 1;
+    const step = Math.max(realStep * ts, 0.0001);
+    this.elapsed += step;
+
+    this.stadium.update(step);
+
+    if (matchState && !this.draftMode) {
+      this.matchGroup.visible = true;
+      this.ballVisual.setVisible(true);
+
+      const ballPos = matchState.ball?.pos || null;
+      const shotCharge = matchState.shotCharge || 0;
+
+      // Sync all 12 articulated LEGO players
+      const players = matchState.players || [];
+      // Name tags: only the human-controlled player, plus a teammate a pass is travelling to
+      const humanTeam = players.find((p) => p.isControlled)?.team ?? null;
+      const passTargetId = matchState.ball?.passTargetId ?? null;
+      for (let i = 0; i < players.length; i++) {
+        const pState = players[i];
+        const visual = this._findVisualForState(pState);
+        if (visual) {
+          visual.sync(pState, step, {
+            shotCharge: pState.isControlled ? shotCharge : 0,
+            incomingPass:
+              passTargetId != null && pState.id === passTargetId && pState.team === humanTeam,
+            ballPos,
+            elapsed: this.elapsed,
+            yawConvention: this.yawConvention,
+          });
+        }
+      }
+
+      // Sync soccer ball, shadow, shot streak & goal particles
+      this.ballVisual.update(matchState.ball, step, this.cameraController.camera);
+
+      // Update live night stadium LED scoreboard
+      const flashTeam = matchState.phase === 'goal' ? matchState.lastGoal?.team || null : null;
+      this.stadium.updateScoreboard(
+        matchState.score,
+        matchState.clockSec,
+        matchState.half || 1,
+        flashTeam
+      );
+    } else {
+      // Keep celebratory particles decaying smoothly even if matchState is null
+      this.ballVisual.update(null, step, this.cameraController.camera);
+    }
+
+    this.cameraController.update(this.draftMode ? null : matchState, realStep);
+    this.postfx.render(this.scene, this.cameraController.camera, realStep);
+  }
+
+  // Convenience alias for draft-mode loops that call world.render(dt)
+  render(dt = 0.016) {
+    this.syncState(null, dt);
+  }
+
+  triggerGoalFx(team, goalPos) {
+    const pos = goalPos || { x: team === 'red' ? 30.5 : -30.5, y: 1.5, z: 0 };
+    const side = pos.x >= 0 ? 'right' : 'left';
+
+    this.stadium.triggerNetRipple(side, pos);
+    this.stadium.triggerGoalBanner(team);
+    this.ballVisual.triggerGoalBurst(team, pos);
+    this.cameraController.triggerGoalFocus(pos);
+    this.postfx?.pulse('goal');
+  }
+
+  triggerPostFx(pos) {
+    this.ballVisual.triggerPostSpark(pos);
+    this.cameraController.addShake(0.3);
+    this.postfx?.pulse('hit', 0.6);
+    this.stadium.triggerCrowdExcitement(0.95);
+  }
+
+  triggerCrowdExcitement(level = 0.85) {
+    this.stadium.triggerCrowdExcitement(level);
+  }
+
+  cycleCamera() {
+    return this.cameraController.cycleMode();
+  }
+
+  getCameraMode() {
+    return this.cameraController.mode;
+  }
+
+  /** World XZ directions of screen-right / screen-down for the match cameras (for input mapping). */
+  getScreenBasis() {
+    return this.cameraController.getScreenBasis();
+  }
+
+  resize() {
+    if (this.disposed || !this.containerEl) return;
+    const width = Math.max(1, this.containerEl.clientWidth || window.innerWidth || 1280);
+    const height = Math.max(1, this.containerEl.clientHeight || window.innerHeight || 720);
+    this.renderer.setSize(width, height, false);
+    this.cameraController.setAspect(width / height);
+    this.postfx?.setSize();
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this._clearPlayers();
+    this.ballVisual.dispose();
+    this.playerFactory.dispose();
+    this.stadium.dispose(this.scene);
+    this.postfx?.dispose();
+    this.renderer.dispose();
+    const dom = this.renderer.domElement;
+    if (dom?.parentNode) dom.parentNode.removeChild(dom);
+  }
+}

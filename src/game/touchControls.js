@@ -1,0 +1,406 @@
+// Touch controls for phones / tablets: a floating analog joystick on the left and a thumb arc of
+// action buttons on the right. Feeds the SAME InputController as keyboard / gamepad through
+// setTouchMove() / setTouchButton(), so the match engine never knows which device was used.
+//
+// - Shown only in touch mode ((pointer: coarse) or the first real touch), during live play.
+//   Hidden in draft / pause / full time and as soon as a keyboard or gamepad is used again.
+// - <body> gets `is-touch` while touch mode is on (CSS hides the keyboard hint bar) and
+//   `tc-playing` while the layer is visible (blocks page scroll / zoom / long-press).
+// - Button labels follow the same attack / defence context as the HUD hints
+//   (controlled player has the ball or not).
+
+import '../ui/touchControls.css';
+
+const STICK_RADIUS = 60; // px, max knob travel
+const STICK_DEADZONE = 0.14; // fraction of the radius
+const STICK_EDGE = 72; // keep the floating base this far from the screen edges
+const STICK_ZONE_WIDTH = 0.45; // left share of the screen that spawns the joystick
+const TOP_RESERVED = 72; // keep the HUD scorebug / top buttons tappable
+
+const LABELS = {
+  attack: { shoot: 'Strzał', pass: 'Podanie', through: 'Przez', lob: 'Lob', sprint: 'Sprint' },
+  defend: { shoot: 'Odbiór', pass: 'Zmiana', through: 'Zmiana', lob: 'Wślizg', sprint: 'Sprint' },
+};
+
+const ACTION_BUTTONS = [
+  // name, size class
+  ['shoot', 'tc-btn-xl'],
+  ['pass', 'tc-btn-lg'],
+  ['through', 'tc-btn-md'],
+  ['lob', 'tc-btn-md'],
+  ['sprint', 'tc-btn-md'],
+];
+
+const ICONS = {
+  pause:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  camera:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h10A1.5 1.5 0 0 1 16 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 16.5z"/><path d="M17 10.2 21 8v8l-4-2.2z"/></svg>',
+  rotate:
+    '<svg viewBox="0 0 64 64" aria-hidden="true"><rect class="tc-rot-phone" x="20" y="8" width="24" height="44" rx="4"/><path class="tc-rot-arrow" d="M50 40a20 20 0 0 1-14 14" /><path class="tc-rot-arrow" d="M36 50l0 5 5 -1"/></svg>',
+};
+
+function vibrate(pattern) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // vibration is a nice-to-have
+  }
+}
+
+export class TouchControls {
+  /**
+   * @param {object} opts
+   * @param {import('./controls.js').InputController} opts.input  shared input controller (engine.input)
+   * @param {() => void} [opts.onPause]   opens the existing pause menu
+   * @param {() => void} [opts.onCamera]  cycles the match camera
+   * @param {HTMLElement} [opts.parent]
+   */
+  constructor({ input, onPause = null, onCamera = null, parent = document.body } = {}) {
+    this.input = input;
+    this.onPause = onPause;
+    this.onCamera = onCamera;
+
+    this.touchMode = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    this.visible = false;
+    this.inMatch = false;
+    this._lastState = null;
+    this.context = 'defend';
+    this._lastSource = input?.lastInputSource ?? null;
+    this._lastRedScore = null;
+    this._chargeShown = -1;
+
+    this.stick = { pointerId: null, baseX: 0, baseY: 0 };
+    this.buttonPointers = new Map(); // pointerId -> button name
+
+    this._build(parent);
+
+    this._onWindowPointerDown = this._handleWindowPointerDown.bind(this);
+    this._onStickDown = this._handleStickDown.bind(this);
+    this._onStickMove = this._handleStickMove.bind(this);
+    this._onStickUp = this._handleStickUp.bind(this);
+    this._onBtnDown = this._handleBtnDown.bind(this);
+    this._onBtnUp = this._handleBtnUp.bind(this);
+    this._onContextMenu = (e) => e.preventDefault();
+    this._onRotateTap = () => this.rotateEl.classList.add('is-dismissed');
+    this._onTopClick = this._handleTopClick.bind(this);
+
+    window.addEventListener('pointerdown', this._onWindowPointerDown, { capture: true, passive: true });
+    this.zoneEl.addEventListener('pointerdown', this._onStickDown);
+    this.zoneEl.addEventListener('pointermove', this._onStickMove);
+    this.zoneEl.addEventListener('pointerup', this._onStickUp);
+    this.zoneEl.addEventListener('pointercancel', this._onStickUp);
+    this.zoneEl.addEventListener('lostpointercapture', this._onStickUp);
+    for (const btn of Object.values(this.btnEls)) {
+      btn.addEventListener('pointerdown', this._onBtnDown);
+      btn.addEventListener('pointerup', this._onBtnUp);
+      btn.addEventListener('pointercancel', this._onBtnUp);
+      btn.addEventListener('lostpointercapture', this._onBtnUp);
+    }
+    this.topEl.addEventListener('click', this._onTopClick);
+    this.rootEl.addEventListener('contextmenu', this._onContextMenu);
+    this.rotateEl.addEventListener('click', this._onRotateTap);
+
+    this._applyTouchMode();
+  }
+
+  _build(parent) {
+    const root = document.createElement('div');
+    root.className = 'tc-root';
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = `
+      <div class="tc-zone" data-tc="zone">
+        <div class="tc-stick-ghost" data-tc="ghost"><span>Ruch</span></div>
+        <div class="tc-stick" data-tc="stick"><div class="tc-stick-knob" data-tc="knob"></div></div>
+      </div>
+      <div class="tc-actions" data-tc="actions">
+        ${ACTION_BUTTONS.map(
+          ([name, size]) => `
+          <button type="button" tabindex="-1" class="tc-btn ${size} tc-btn-${name}" data-btn="${name}">
+            ${
+              name === 'shoot'
+                ? '<svg class="tc-charge" viewBox="0 0 100 100" aria-hidden="true"><circle class="tc-charge-track" cx="50" cy="50" r="46"/><circle class="tc-charge-fill" data-tc="charge" cx="50" cy="50" r="46" pathLength="100"/></svg>'
+                : ''
+            }
+            <span class="tc-btn-label" data-label="${name}">${LABELS.attack[name]}</span>
+          </button>`
+        ).join('')}
+      </div>
+      <div class="tc-top" data-tc="top">
+        <button type="button" tabindex="-1" class="tc-top-btn" data-top="camera" aria-label="Kamera">${ICONS.camera}</button>
+        <button type="button" tabindex="-1" class="tc-top-btn" data-top="pause" aria-label="Pauza">${ICONS.pause}</button>
+      </div>`;
+
+    const rotate = document.createElement('div');
+    rotate.className = 'tc-rotate';
+    rotate.setAttribute('role', 'status');
+    rotate.innerHTML = `
+      <div class="tc-rotate-card">
+        <span class="tc-rotate-ico">${ICONS.rotate}</span>
+        <strong>Obróć telefon poziomo</strong>
+        <span class="tc-rotate-sub">Dotknij, aby grać w pionie</span>
+      </div>`;
+
+    parent.appendChild(root);
+    parent.appendChild(rotate);
+
+    this.rootEl = root;
+    this.rotateEl = rotate;
+    this.zoneEl = root.querySelector('[data-tc="zone"]');
+    this.stickEl = root.querySelector('[data-tc="stick"]');
+    this.knobEl = root.querySelector('[data-tc="knob"]');
+    this.ghostEl = root.querySelector('[data-tc="ghost"]');
+    this.actionsEl = root.querySelector('[data-tc="actions"]');
+    this.topEl = root.querySelector('[data-tc="top"]');
+    this.chargeEl = root.querySelector('[data-tc="charge"]');
+    this.btnEls = {};
+    root.querySelectorAll('[data-btn]').forEach((el) => {
+      this.btnEls[el.dataset.btn] = el;
+    });
+    this.labelEls = {};
+    root.querySelectorAll('[data-label]').forEach((el) => {
+      this.labelEls[el.dataset.label] = el;
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mode / visibility
+  // ---------------------------------------------------------------------------
+
+  _handleWindowPointerDown(e) {
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      // Mark touch as the latest device so a later key / pad press is seen as a switch
+      if (this.input) this.input.lastInputSource = 'touch';
+      this._lastSource = 'touch';
+      if (!this.touchMode) {
+        this.touchMode = true;
+        this._applyTouchMode();
+      }
+    } else if (e.pointerType === 'mouse' && this.touchMode) {
+      this.touchMode = false;
+      this._applyTouchMode();
+    }
+  }
+
+  _applyTouchMode() {
+    document.body.classList.toggle('is-touch', this.touchMode);
+    this._refreshVisibility();
+  }
+
+  _setVisible(visible) {
+    if (visible === this.visible) return;
+    this.visible = visible;
+    this.rootEl.classList.toggle('is-visible', visible);
+    document.body.classList.toggle('tc-playing', visible);
+    if (!visible) {
+      this._releaseAll();
+    } else {
+      // Only add our own pause / camera buttons when the HUD does not show tappable ones
+      this.topEl.classList.toggle('is-hidden', this._hudHasTopButtons());
+    }
+  }
+
+  _refreshVisibility(state = this._lastState) {
+    const phase = state?.phase;
+    const live = Boolean(state) && !state.paused && phase !== 'fulltime' && phase !== 'idle';
+    this._setVisible(this.touchMode && live);
+    // Rotate hint (CSS shows it in portrait only): live play only, never over draft / menus
+    this.rotateEl.classList.toggle('is-active', this.visible);
+    if (!state) this.rotateEl.classList.remove('is-dismissed');
+  }
+
+  _hudHasTopButtons() {
+    const hud = document.getElementById('hud-layer');
+    if (!hud) return false;
+    const pause = hud.querySelector('[data-action="toggle-pause"]');
+    const cam = hud.querySelector('[data-action="cycle-camera"]');
+    const tappable = (el) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= 32 && r.height >= 32 && getComputedStyle(el).visibility !== 'hidden';
+    };
+    return tappable(pause) && tappable(cam);
+  }
+
+  /**
+   * Call every frame. `state` = engine.getState() during a match, or null in the draft.
+   */
+  update(state) {
+    this.inMatch = Boolean(state);
+    this._lastState = state;
+
+    // Keyboard / gamepad used -> leave touch mode; touch used again -> back
+    const src = this.input?.lastInputSource ?? null;
+    if (src !== this._lastSource) {
+      this._lastSource = src;
+      const wantTouch = src === 'touch';
+      if ((src === 'keyboard' || src === 'gamepad' || wantTouch) && wantTouch !== this.touchMode) {
+        this.touchMode = wantTouch;
+        document.body.classList.toggle('is-touch', this.touchMode);
+      }
+    }
+
+    this._refreshVisibility(state);
+
+    if (!state) {
+      this._lastRedScore = null;
+      return;
+    }
+
+    // Goal haptics for the user's team
+    const red = state.score?.red ?? 0;
+    if (this._lastRedScore != null && red > this._lastRedScore && this.touchMode) {
+      vibrate([70, 50, 110]);
+    }
+    this._lastRedScore = red;
+
+    if (!this.visible) return;
+
+    // Attack / defence context (same rule as the HUD hints)
+    const players = Array.isArray(state.players) ? state.players : [];
+    const active = players.find((p) => p.id === state.controlledId) || players.find((p) => p.isControlled);
+    const ctx = active?.hasBall ? 'attack' : 'defend';
+    if (ctx !== this.context) {
+      this.context = ctx;
+      this.rootEl.dataset.context = ctx;
+      for (const [name, el] of Object.entries(this.labelEls)) {
+        el.textContent = LABELS[ctx][name];
+      }
+    }
+
+    // Shot charge ring
+    const holdingShot = this.input?.touchHeld?.has('shoot');
+    const charge = holdingShot && ctx === 'attack' ? Math.max(0, Math.min(1, Number(state.shotCharge) || 0)) : 0;
+    const q = Math.round(charge * 100);
+    if (q !== this._chargeShown) {
+      this._chargeShown = q;
+      this.chargeEl.style.strokeDashoffset = String(100 - q);
+      this.btnEls.shoot.classList.toggle('is-charging', q > 0);
+      this.btnEls.shoot.classList.toggle('is-full', q >= 95);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Joystick
+  // ---------------------------------------------------------------------------
+
+  _handleStickDown(e) {
+    if (!this.visible || this.stick.pointerId != null) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (e.clientX > w * STICK_ZONE_WIDTH || e.clientY < TOP_RESERVED) return;
+    e.preventDefault();
+    this.stick.pointerId = e.pointerId;
+    try {
+      this.zoneEl.setPointerCapture(e.pointerId);
+    } catch {
+      // synthetic events may not be capturable
+    }
+    // Keep the whole ring on screen
+    this.stick.baseX = Math.max(STICK_EDGE, Math.min(w - STICK_EDGE, e.clientX));
+    this.stick.baseY = Math.max(STICK_EDGE, Math.min(h - STICK_EDGE, e.clientY));
+    this.stickEl.style.transform = `translate3d(${this.stick.baseX}px, ${this.stick.baseY}px, 0)`;
+    this.stickEl.classList.add('is-active');
+    this.rootEl.classList.add('has-used-stick');
+    this._moveStick(e.clientX, e.clientY);
+  }
+
+  _handleStickMove(e) {
+    if (e.pointerId !== this.stick.pointerId) return;
+    e.preventDefault();
+    this._moveStick(e.clientX, e.clientY);
+  }
+
+  _handleStickUp(e) {
+    if (e.pointerId !== this.stick.pointerId) return;
+    this._releaseStick();
+  }
+
+  _moveStick(x, y) {
+    let dx = x - this.stick.baseX;
+    let dy = y - this.stick.baseY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > STICK_RADIUS) {
+      dx = (dx / dist) * STICK_RADIUS;
+      dy = (dy / dist) * STICK_RADIUS;
+    }
+    this.knobEl.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+    const norm = Math.min(dist, STICK_RADIUS) / STICK_RADIUS;
+    const magnitude = norm <= STICK_DEADZONE ? 0 : (norm - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+    this.input?.setTouchMove(dx, dy, magnitude);
+  }
+
+  _releaseStick() {
+    if (this.stick.pointerId != null) {
+      try {
+        if (this.zoneEl.hasPointerCapture(this.stick.pointerId)) {
+          this.zoneEl.releasePointerCapture(this.stick.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    this.stick.pointerId = null;
+    this.stickEl.classList.remove('is-active');
+    this.knobEl.style.transform = 'translate3d(0, 0, 0)';
+    this.input?.setTouchMove(0, 0, 0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Buttons
+  // ---------------------------------------------------------------------------
+
+  _handleBtnDown(e) {
+    if (!this.visible) return;
+    const btn = e.currentTarget;
+    const name = btn.dataset.btn;
+    e.preventDefault();
+    try {
+      btn.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    this.buttonPointers.set(e.pointerId, name);
+    btn.classList.add('is-pressed');
+    this.input?.setTouchButton(name, true);
+    vibrate(name === 'shoot' ? 14 : 8);
+  }
+
+  _handleBtnUp(e) {
+    const name = this.buttonPointers.get(e.pointerId);
+    if (!name) return;
+    this.buttonPointers.delete(e.pointerId);
+    // Same button may still be held by another finger
+    if ([...this.buttonPointers.values()].includes(name)) return;
+    this.btnEls[name]?.classList.remove('is-pressed');
+    if (name === 'shoot' && this.context === 'attack' && this._chargeShown > 0) {
+      vibrate(Math.round(18 + this._chargeShown * 0.4));
+    }
+    this.input?.setTouchButton(name, false);
+  }
+
+  _handleTopClick(e) {
+    const btn = e.target.closest('[data-top]');
+    if (!btn || !this.visible) return;
+    if (btn.dataset.top === 'pause') this.onPause?.();
+    else if (btn.dataset.top === 'camera') this.onCamera?.();
+  }
+
+  _releaseAll() {
+    this._releaseStick();
+    this.buttonPointers.clear();
+    for (const el of Object.values(this.btnEls)) el.classList.remove('is-pressed', 'is-charging', 'is-full');
+    this._chargeShown = -1;
+    this.input?.clearTouch();
+  }
+
+  dispose() {
+    this._releaseAll();
+    window.removeEventListener('pointerdown', this._onWindowPointerDown, { capture: true });
+    this.rootEl.remove();
+    this.rotateEl.remove();
+    document.body.classList.remove('is-touch', 'tc-playing');
+  }
+}

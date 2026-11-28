@@ -1,0 +1,1036 @@
+import {
+  WISLA_CREST_IMG,
+  SLOT_ROLES,
+  POSITION_FILTERS,
+  TEAM_NAMES,
+  escapeHtml,
+  getPlayerKey,
+  isGoalkeeperPlayer,
+  getPositionMeta,
+  getOverallRating,
+  getShirtNumber,
+  getSurname,
+  getPlayerPortraitUrl,
+  getTeamPortraitUrl,
+  normalizeSquadPair,
+  pickRandomBalancedSquads,
+  icon,
+  padGlyph,
+} from './playerHelpers.js';
+
+const DIFFICULTIES = [
+  { key: 'easy', label: 'Łatwy' },
+  { key: 'normal', label: 'Normalny' },
+  { key: 'hard', label: 'Trudny' },
+];
+
+const HALF_DURATIONS = [
+  { sec: 60, label: '1 min' },
+  { sec: 120, label: '2 min' },
+  { sec: 180, label: '3 min' },
+];
+
+const TEAM_ROLE = {
+  red: 'Ty',
+  blue: 'Komputer',
+};
+
+export class DraftScreen {
+  constructor(containerEl, { roster = [], gkManifest = null, pickAutoSquads, onStartMatch, onToggleMute, muted = false }) {
+    this.containerEl = containerEl;
+    this.roster = Array.isArray(roster) ? roster : [];
+    this.gkManifest = gkManifest;
+    this.pickAutoSquadsFn = pickAutoSquads;
+    this.onStartMatch = onStartMatch;
+    this.onToggleMute = onToggleMute;
+    this.muted = Boolean(muted);
+
+    // One-shot motion cues consumed by the next render()
+    this._anim = { enter: false, roster: false, filled: null, picked: null };
+    this._prevAvg = { red: null, blue: null };
+    this._wasReady = null;
+    this._enterTimer = null;
+
+    this.activeTeam = 'red';
+    this.positionFilter = 'Wszyscy';
+    this.difficulty = 'normal';
+    this.halfDurationSec = 120;
+    this.minimized = false;
+    this.noticeText = '';
+    this.noticeTone = '';
+    this._noticeTimer = null;
+
+    this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
+    this.padFocusIndex = 0;
+
+    this.squads = {
+      red: Array(6).fill(null),
+      blue: Array(6).fill(null),
+    };
+
+    // Pre-populate a balanced 6v6 squad immediately so user can customize or jump straight in
+    this.applyAutoSquads(false);
+
+    this.rootEl = null;
+    this._handleClick = this._handleClick.bind(this);
+    this._mount();
+    this.render();
+    this._watchPreloader();
+  }
+
+  // Entrance plays as the preloader fades, not hidden underneath it
+  _watchPreloader() {
+    const overlay = document.getElementById('loading-overlay');
+    if (!overlay || overlay.classList.contains('is-hidden')) {
+      this.playEntrance();
+      return;
+    }
+    const obs = new MutationObserver(() => {
+      if (overlay.classList.contains('is-hidden')) {
+        obs.disconnect();
+        this.playEntrance();
+      }
+    });
+    obs.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+    this._preloaderObs = obs;
+  }
+
+  playEntrance() {
+    if (!this.rootEl) return;
+    this._anim.enter = true;
+    this._anim.roster = true;
+    this.render();
+  }
+
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+    const btn = this.rootEl?.querySelector('[data-action="toggle-mute"]');
+    if (!btn) return;
+    btn.classList.toggle('is-muted', this.muted);
+    btn.setAttribute('aria-pressed', String(this.muted));
+    const ico = btn.querySelector('.draft-sound-ico');
+    if (ico) ico.innerHTML = icon(this.muted ? 'mute' : 'sound');
+  }
+
+  _mount() {
+    this.containerEl.innerHTML = '';
+    this.rootEl = document.createElement('div');
+    this.rootEl.className = 'draft-shell';
+    this.rootEl.dataset.activeTeam = this.activeTeam;
+    this.rootEl.addEventListener('click', this._handleClick);
+    this.containerEl.appendChild(this.rootEl);
+  }
+
+  applyAutoSquads(showNotice = true) {
+    let pair = null;
+    if (typeof this.pickAutoSquadsFn === 'function' && this.roster.length > 0) {
+      try {
+        pair = normalizeSquadPair(this.pickAutoSquadsFn(this.roster));
+      } catch (err) {
+        console.warn('[DraftScreen] pickAutoSquads failed, using balanced fallback:', err);
+      }
+    }
+    if (!pair || pair.red.filter(Boolean).length < 6 || pair.blue.filter(Boolean).length < 6) {
+      pair = pickRandomBalancedSquads(this.roster);
+    }
+    this.squads = pair;
+    if (showNotice) {
+      this._setNotice('Auto-skład: oba zespoły zbalansowane pod względem pozycji.', 'ready');
+    }
+  }
+
+  applyRandomSquads() {
+    this.squads = pickRandomBalancedSquads(this.roster);
+    this._setNotice('Wylosowano nowe składy.', 'ready');
+  }
+
+  clearSquads() {
+    this.squads = {
+      red: Array(6).fill(null),
+      blue: Array(6).fill(null),
+    };
+    this._setNotice('Składy wyczyszczone. Dobierz po sześciu zawodników.', 'warn');
+  }
+
+  _setNotice(text, tone = '') {
+    this.noticeText = text;
+    this.noticeTone = tone;
+    if (this._noticeTimer) {
+      clearTimeout(this._noticeTimer);
+      this._noticeTimer = null;
+    }
+    if (text) {
+      this._noticeTimer = setTimeout(() => {
+        this.noticeText = '';
+        this.noticeTone = '';
+        this._updateFooterStatus();
+      }, 3600);
+    }
+  }
+
+  _findAssignedInfo(playerKey) {
+    for (const team of ['red', 'blue']) {
+      const idx = this.squads[team].findIndex((p) => p && getPlayerKey(p) === playerKey);
+      if (idx !== -1) {
+        return { team, slotIndex: idx };
+      }
+    }
+    return null;
+  }
+
+  _assignPlayer(player) {
+    const key = getPlayerKey(player);
+    const existing = this._findAssignedInfo(key);
+    if (existing) {
+      const teamLabel = existing.team === 'red' ? 'Czerwonych' : 'Niebieskich';
+      this._setNotice(
+        `${player.display} gra już u ${teamLabel}. Kliknij go w składzie, żeby go zdjąć.`,
+        'warn'
+      );
+      this._updateFooterStatus();
+      this._flashSlot(existing.team, existing.slotIndex);
+      return;
+    }
+
+    const list = this.squads[this.activeTeam];
+    let targetSlot = -1;
+
+    if (isGoalkeeperPlayer(player)) {
+      if (list[0] === null) {
+        targetSlot = 0;
+      } else {
+        targetSlot = list.findIndex((p) => p === null);
+      }
+    } else {
+      for (let i = 1; i < 6; i++) {
+        if (list[i] === null) {
+          targetSlot = i;
+          break;
+        }
+      }
+      if (targetSlot === -1 && list[0] === null) {
+        targetSlot = 0;
+      }
+    }
+
+    if (targetSlot === -1) {
+      const teamLabel = this.activeTeam === 'red' ? 'Czerwoni mają' : 'Niebiescy mają';
+      this._setNotice(
+        `${teamLabel} komplet. Zdejmij kogoś ze składu albo przełącz drużynę.`,
+        'warn'
+      );
+      this._updateFooterStatus();
+      return;
+    }
+
+    list[targetSlot] = player;
+    this._anim.filled = { team: this.activeTeam, slot: targetSlot };
+    this._anim.picked = key;
+    this.noticeText = '';
+    this.noticeTone = '';
+    this.render();
+  }
+
+  _getFilteredRoster() {
+    return this.positionFilter === 'Wszyscy'
+      ? this.roster
+      : this.roster.filter((p) => p.pos === this.positionFilter);
+  }
+
+  setGamepadStatus(info) {
+    this.gamepadInfo = info
+      ? {
+          connected: Boolean(info.connected),
+          isPlayStation: Boolean(info.isPlayStation),
+          shortName: info.shortName || 'Gamepad',
+        }
+      : { connected: false, isPlayStation: false, shortName: '' };
+    // Glyphs inside buttons depend on the pad family, so re-render
+    this.render();
+  }
+
+  _syncGamepadUi(scrollIntoView = false) {
+    if (!this.rootEl) return;
+    const connected = this.gamepadInfo.connected;
+    this.rootEl.classList.toggle('has-pad', connected);
+
+    const pill = this.rootEl.querySelector('[data-role="draft-pad-pill"]');
+    if (pill) {
+      pill.classList.toggle('hidden', !connected);
+      const nameEl = pill.querySelector('[data-role="draft-pad-name"]');
+      if (nameEl) nameEl.textContent = this.gamepadInfo.shortName || 'Pad';
+    }
+
+    const hintEl = this.rootEl.querySelector('[data-role="draft-pad-hint"]');
+    if (hintEl) {
+      hintEl.classList.toggle('hidden', !connected);
+    }
+
+    const cards = Array.from(this.rootEl.querySelectorAll('.roster-grid .player-card'));
+    cards.forEach((c) => c.classList.remove('is-pad-focus'));
+    if (connected && cards.length > 0) {
+      this.padFocusIndex = Math.max(0, Math.min(cards.length - 1, this.padFocusIndex));
+      const focused = cards[this.padFocusIndex];
+      if (focused) {
+        focused.classList.add('is-pad-focus');
+        if (scrollIntoView) {
+          focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+    }
+  }
+
+  _fillRemainingAndStart() {
+    let { isReady } = this._getCounts();
+    if (!isReady && this.roster.length >= 12) {
+      const usedKeys = new Set();
+      for (const team of ['red', 'blue']) {
+        for (const p of this.squads[team]) {
+          if (p) usedKeys.add(getPlayerKey(p));
+        }
+      }
+      const pool = this.roster.filter((p) => !usedKeys.has(getPlayerKey(p)));
+      for (const team of ['red', 'blue']) {
+        // Fill GK slot 0 first with GK if available
+        if (!this.squads[team][0]) {
+          const gkIdx = pool.findIndex((p) => isGoalkeeperPlayer(p));
+          const pickIdx = gkIdx !== -1 ? gkIdx : 0;
+          if (pool[pickIdx]) {
+            this.squads[team][0] = pool.splice(pickIdx, 1)[0];
+          }
+        }
+        // Fill outfield slots with outfielders if available
+        for (let s = 1; s < 6; s++) {
+          if (!this.squads[team][s]) {
+            const outIdx = pool.findIndex((p) => !isGoalkeeperPlayer(p));
+            const pickIdx = outIdx !== -1 ? outIdx : 0;
+            if (pool[pickIdx]) {
+              this.squads[team][s] = pool.splice(pickIdx, 1)[0];
+            }
+          }
+        }
+      }
+      ({ isReady } = this._getCounts());
+      if (!isReady) {
+        this.applyAutoSquads(false);
+        ({ isReady } = this._getCounts());
+      }
+      this.render();
+    }
+
+    if (isReady) {
+      this.onStartMatch?.({
+        redSquad: this.squads.red.slice(0, 6),
+        blueSquad: this.squads.blue.slice(0, 6),
+        difficulty: this.difficulty,
+        halfDurationSec: this.halfDurationSec,
+      });
+    }
+  }
+
+  _getGridColumns() {
+    const cards = this.rootEl?.querySelectorAll('.roster-grid .player-card') || [];
+    if (cards.length === 0) return 1;
+    const firstTop = cards[0].offsetTop;
+    let cols = 0;
+    for (const card of cards) {
+      if (Math.abs(card.offsetTop - firstTop) > 4) break;
+      cols++;
+    }
+    return Math.max(1, cols);
+  }
+
+  handleGamepadNav(nav) {
+    if (!nav || !this.rootEl) return;
+    if (!this.gamepadInfo.connected) {
+      this.gamepadInfo.connected = true;
+      this._syncGamepadUi(false);
+    }
+
+    if (nav.select) {
+      this.minimized = !this.minimized;
+      this.rootEl.classList.toggle('is-minimized', this.minimized);
+      return;
+    }
+
+    if (this.minimized) {
+      if (nav.start) {
+        this.minimized = false;
+        this.rootEl.classList.remove('is-minimized');
+        this._fillRemainingAndStart();
+      } else if (nav.confirm || nav.cancel) {
+        this.minimized = false;
+        this.rootEl.classList.remove('is-minimized');
+      }
+      return;
+    }
+
+    if (nav.start) {
+      this._fillRemainingAndStart();
+      return;
+    }
+
+    if (nav.lb) {
+      if (this.activeTeam !== 'red') {
+        this.activeTeam = 'red';
+        this.render();
+      }
+      return;
+    }
+
+    if (nav.rb) {
+      if (this.activeTeam !== 'blue') {
+        this.activeTeam = 'blue';
+        this.render();
+      }
+      return;
+    }
+
+    if (nav.altY) {
+      this.applyAutoSquads(true);
+      this.render();
+      return;
+    }
+
+    if (nav.altX) {
+      this.applyRandomSquads();
+      this.render();
+      return;
+    }
+
+    if (nav.cancel) {
+      const list = this.squads[this.activeTeam];
+      for (let i = 5; i >= 0; i--) {
+        if (list[i]) {
+          this._removeFromSlot(this.activeTeam, i);
+          return;
+        }
+      }
+      return;
+    }
+
+    const filtered = this._getFilteredRoster();
+    if (filtered.length === 0) return;
+
+    if (nav.dx || nav.dy) {
+      const cols = this._getGridColumns();
+      const delta = (nav.dx || 0) + (nav.dy || 0) * cols;
+      this.padFocusIndex = Math.max(0, Math.min(filtered.length - 1, this.padFocusIndex + delta));
+      this._syncGamepadUi(true);
+      return;
+    }
+
+    if (nav.confirm) {
+      const idx = Math.max(0, Math.min(filtered.length - 1, this.padFocusIndex));
+      const player = filtered[idx];
+      if (player) {
+        this._assignPlayer(player);
+      }
+    }
+  }
+
+  _removeFromSlot(team, slotIndex) {
+    if (!this.squads[team] || !this.squads[team][slotIndex]) return;
+    this.squads[team][slotIndex] = null;
+    this.activeTeam = team;
+    this.noticeText = '';
+    this.noticeTone = '';
+    this.render();
+  }
+
+  _flashSlot(team, slotIndex) {
+    const el = this.rootEl?.querySelector(
+      `.bench-slot[data-team="${team}"][data-slot="${slotIndex}"]`
+    );
+    if (!el) return;
+    el.classList.remove('is-flash');
+    void el.offsetWidth;
+    el.classList.add('is-flash');
+  }
+
+  _getCounts() {
+    const redCount = this.squads.red.filter(Boolean).length;
+    const blueCount = this.squads.blue.filter(Boolean).length;
+    return { redCount, blueCount, isReady: redCount === 6 && blueCount === 6 };
+  }
+
+  _handleClick(event) {
+    const target = event.target.closest('[data-action], .team-bench');
+    if (!target) return;
+
+    const action = target.dataset.action;
+
+    if (action === 'toggle-minimize') {
+      this.minimized = !this.minimized;
+      this.rootEl.classList.toggle('is-minimized', this.minimized);
+      return;
+    }
+
+    if (action === 'set-difficulty') {
+      this.difficulty = target.dataset.value || 'normal';
+      this.render();
+      return;
+    }
+
+    if (action === 'set-half') {
+      this.halfDurationSec = Number(target.dataset.value) || 120;
+      this.render();
+      return;
+    }
+
+    if (action === 'select-team') {
+      const nextTeam = target.dataset.team === 'blue' ? 'blue' : 'red';
+      if (this.activeTeam !== nextTeam) {
+        this.activeTeam = nextTeam;
+        this.render();
+      }
+      return;
+    }
+
+    if (action === 'toggle-mute') {
+      this.onToggleMute?.();
+      return;
+    }
+
+    if (action === 'set-filter') {
+      const nextFilter = target.dataset.filter || 'Wszyscy';
+      if (nextFilter !== this.positionFilter) this._anim.roster = true;
+      this.positionFilter = nextFilter;
+      this.padFocusIndex = 0;
+      this.render();
+      return;
+    }
+
+    if (action === 'auto-squad') {
+      this.applyAutoSquads(true);
+      this.render();
+      return;
+    }
+
+    if (action === 'random-squad') {
+      this.applyRandomSquads();
+      this.render();
+      return;
+    }
+
+    if (action === 'clear-squad') {
+      this.clearSquads();
+      this.render();
+      return;
+    }
+
+    if (action === 'slot-click') {
+      const team = target.dataset.team === 'blue' ? 'blue' : 'red';
+      const slotIndex = Number(target.dataset.slot);
+      if (this.squads[team][slotIndex]) {
+        this._removeFromSlot(team, slotIndex);
+      } else {
+        this.activeTeam = team;
+        this.render();
+      }
+      return;
+    }
+
+    if (action === 'pick-player') {
+      const playerKey = target.dataset.playerKey;
+      const player = this.roster.find((p) => getPlayerKey(p) === playerKey);
+      if (player) {
+        this._assignPlayer(player);
+      }
+      return;
+    }
+
+    if (action === 'start-match') {
+      const { isReady } = this._getCounts();
+      if (!isReady) {
+        this._setNotice('Każda drużyna potrzebuje sześciu zawodników.', 'warn');
+        this._updateFooterStatus();
+        return;
+      }
+      this.onStartMatch?.({
+        redSquad: this.squads.red.slice(0, 6),
+        blueSquad: this.squads.blue.slice(0, 6),
+        difficulty: this.difficulty,
+        halfDurationSec: this.halfDurationSec,
+      });
+      return;
+    }
+
+    if (target.classList.contains('team-bench')) {
+      const nextTeam = target.dataset.team === 'blue' ? 'blue' : 'red';
+      if (this.activeTeam !== nextTeam) {
+        this.activeTeam = nextTeam;
+        this.render();
+      }
+    }
+  }
+
+  _updateFooterStatus() {
+    const statusEl = this.rootEl?.querySelector('[data-role="draft-status"]');
+    if (!statusEl) return;
+    const { redCount, blueCount, isReady } = this._getCounts();
+
+    statusEl.classList.remove('is-warn', 'is-ready');
+    let tone = '';
+    let text = '';
+    if (this.noticeText) {
+      text = this.noticeText;
+      tone = this.noticeTone;
+    } else if (isReady) {
+      text = 'Składy gotowe. Kliknij zawodnika w składzie, żeby go zdjąć.';
+      tone = 'ready';
+    } else {
+      const parts = [];
+      if (redCount < 6) parts.push(`Czerwonym ${6 - redCount}`);
+      if (blueCount < 6) parts.push(`Niebieskim ${6 - blueCount}`);
+      text = `Brakuje: ${parts.join(', ')}. Dobierz z kadry albo użyj Auto-składu.`;
+      tone = 'warn';
+    }
+    if (tone === 'warn') statusEl.classList.add('is-warn');
+    if (tone === 'ready') statusEl.classList.add('is-ready');
+    statusEl.innerHTML = `${icon(tone === 'warn' ? 'warn' : 'check')}<span>${escapeHtml(text)}</span>`;
+  }
+
+  _pad(btn) {
+    return padGlyph(btn, this.gamepadInfo.isPlayStation);
+  }
+
+  _renderBench(team) {
+    const isRed = team === 'red';
+    const isActive = this.activeTeam === team;
+    const list = this.squads[team];
+    const filled = list.filter(Boolean);
+    const count = filled.length;
+    const avgOvr = count
+      ? Math.round(filled.reduce((sum, p) => sum + getOverallRating(p), 0) / count)
+      : null;
+    const teamName = TEAM_NAMES[team].full;
+
+    const slotsHtml = SLOT_ROLES.map((role) => {
+      const player = list[role.index];
+      const slotClasses = [
+        'bench-slot',
+        role.isGK ? 'is-gk-slot' : '',
+        player ? 'is-filled' : '',
+        player && isGoalkeeperPlayer(player) ? 'is-gk-filled' : '',
+        player && this._anim.filled?.team === team && this._anim.filled?.slot === role.index ? 'is-just-filled' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      if (!player) {
+        return `
+          <li>
+            <button
+              type="button"
+              class="${slotClasses}"
+              data-action="slot-click"
+              data-team="${team}"
+              data-slot="${role.index}"
+              title="Wolne miejsce: ${role.label}"
+            >
+              <span class="slot-role-tag">${role.code}</span>
+              <span class="slot-portrait slot-portrait-empty" aria-hidden="true"></span>
+              <span class="slot-empty-label">${role.isGK ? 'Bramkarz' : 'Wolne'}</span>
+            </button>
+          </li>
+        `;
+      }
+
+      const portraitUrl = getPlayerPortraitUrl(player, team, this.gkManifest);
+      const fallbackUrl = getTeamPortraitUrl(player, team);
+
+      return `
+        <li>
+          <button
+            type="button"
+            class="${slotClasses}"
+            data-action="slot-click"
+            data-team="${team}"
+            data-slot="${role.index}"
+            title="${escapeHtml(player.display)}: kliknij, żeby zdjąć ze składu"
+          >
+            <span class="slot-role-tag">${role.code}</span>
+            <img
+              class="slot-portrait"
+              src="${escapeHtml(portraitUrl)}"
+              alt=""
+              loading="eager"
+              data-fallback="${escapeHtml(fallbackUrl)}"
+            />
+            <span class="slot-num-tag">${escapeHtml(getShirtNumber(player))}</span>
+            <span class="slot-name">${escapeHtml(getSurname(player))}</span>
+            <span class="slot-ovr">${getOverallRating(player)}</span>
+            <span class="slot-remove-x" aria-hidden="true">${icon('close')}</span>
+          </button>
+        </li>
+      `;
+    }).join('');
+
+    return `
+      <section
+        class="team-bench ${isRed ? 'team-bench-red' : 'team-bench-blue'} ${isActive ? 'is-active-team' : ''}"
+        data-team="${team}"
+        aria-label="${escapeHtml(`${teamName}: ${TEAM_ROLE[team]}`)}"
+      >
+        <header class="bench-header">
+          <div class="bench-plate">
+            <span class="bench-title">${teamName}</span>
+            <span class="bench-role">${TEAM_ROLE[team]}</span>
+            <span class="pad-only">${this._pad(isRed ? 'lb' : 'rb')}</span>
+          </div>
+          <div class="bench-meta">
+            <span class="bench-count ${count === 6 ? 'is-full' : ''}"><b>${count}</b>/6</span>
+            ${avgOvr != null ? `<span class="bench-ovr">śr. <b data-avg-team="${team}" data-avg="${avgOvr}">${avgOvr}</b></span>` : ''}
+          </div>
+        </header>
+        <ol class="bench-slots">${slotsHtml}</ol>
+        <div class="bench-foot">
+          ${
+            isActive
+              ? `<span class="bench-active-pill">Dobierasz do tej drużyny</span>`
+              : `<span class="bench-inactive-hint">Kliknij, żeby dobierać tutaj</span>`
+          }
+        </div>
+      </section>
+    `;
+  }
+
+  _renderPlayerCard(player, index = 0) {
+    const key = getPlayerKey(player);
+    const assigned = this._findAssignedInfo(key);
+    const isGK = isGoalkeeperPlayer(player);
+    const posMeta = getPositionMeta(player.pos);
+    const ovr = getOverallRating(player);
+
+    // Show assigned team kit if picked; otherwise active team's kit (GK portraits keep the keeper kit)
+    const displayTeam = assigned ? assigned.team : this.activeTeam;
+    const portraitUrl = getPlayerPortraitUrl(player, displayTeam, this.gkManifest);
+    const fallbackUrl = getTeamPortraitUrl(player, displayTeam);
+
+    const s = player.stats || {};
+    const stats = isGK
+      ? [
+          ['BR', s.gk ?? ovr],
+          ['POD', s.pas ?? 70],
+          ['SZB', s.pac ?? 65],
+        ]
+      : [
+          ['SZB', s.pac ?? 72],
+          ['STR', s.sho ?? 70],
+          ['POD', s.pas ?? 72],
+        ];
+    const statHtml = stats
+      .map(([label, value]) => `<span class="pc-stat"><i>${label}</i><b>${escapeHtml(value)}</b></span>`)
+      .join('');
+
+    const cardClasses = [
+      'player-card',
+      isGK ? 'is-gk-card' : '',
+      assigned ? 'is-picked' : '',
+      assigned?.team === 'red' ? 'is-picked-red' : '',
+      assigned?.team === 'blue' ? 'is-picked-blue' : '',
+      assigned && this._anim.picked === key ? 'is-just-picked' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const pickedLabel = assigned ? `, w składzie: ${TEAM_NAMES[assigned.team].full}` : '';
+
+    return `
+      <button
+        type="button"
+        class="${cardClasses}"
+        data-action="pick-player"
+        data-player-key="${escapeHtml(key)}"
+        style="--i:${Math.min(index, 14)}"
+        aria-label="${escapeHtml(`${player.display}, ${posMeta.label}, ocena ${ovr}${pickedLabel}`)}"
+      >
+        <span class="pc-photo">
+          <img
+            class="player-card-img"
+            src="${escapeHtml(portraitUrl)}"
+            alt=""
+            loading="lazy"
+            data-fallback="${escapeHtml(fallbackUrl)}"
+          />
+          <span class="pc-rating"><b>${ovr}</b><i>${posMeta.code}</i></span>
+          <span class="pc-num">${escapeHtml(getShirtNumber(player))}</span>
+          ${
+            assigned
+              ? `<span class="card-picked-ribbon ${assigned.team === 'red' ? 'is-red' : 'is-blue'}">${
+                  TEAM_NAMES[assigned.team].full
+                }</span>`
+              : ''
+          }
+        </span>
+        <span class="pc-body">
+          <span class="pc-first">${escapeHtml(String(player.display || '').split(' ')[0] || '')}</span>
+          <span class="pc-name">${escapeHtml(getSurname(player))}</span>
+          <span class="pc-stats">${statHtml}</span>
+        </span>
+      </button>
+    `;
+  }
+
+  render() {
+    if (!this.rootEl) return;
+
+    const prevChip = this.rootEl.querySelector('.filter-chip.is-active');
+    const prevChipRect = prevChip ? prevChip.getBoundingClientRect() : null;
+    const prevFilter = prevChip?.dataset.filter ?? null;
+    const animRoster = this._anim.roster;
+    if (this._anim.enter) {
+      this.rootEl.classList.add('is-entering');
+      clearTimeout(this._enterTimer);
+      this._enterTimer = setTimeout(() => this.rootEl?.classList.remove('is-entering'), 1100);
+    } else {
+      this.rootEl.classList.remove('is-entering');
+    }
+    const prevScrollTop = this.rootEl.querySelector('.roster-grid')?.scrollTop ?? 0;
+    const prevBodyScrollTop = this.rootEl.querySelector('.draft-body')?.scrollTop ?? 0;
+    this.rootEl.dataset.activeTeam = this.activeTeam;
+    this.rootEl.classList.toggle('is-minimized', this.minimized);
+
+    const { isReady } = this._getCounts();
+    const filteredRoster = this._getFilteredRoster();
+
+    const filterButtonsHtml = POSITION_FILTERS.map((f) => {
+      const count =
+        f.key === 'Wszyscy'
+          ? this.roster.length
+          : this.roster.filter((p) => p.pos === f.key).length;
+      const active = this.positionFilter === f.key;
+      return `
+        <button
+          type="button"
+          class="filter-chip ${active ? 'is-active' : ''}"
+          data-action="set-filter"
+          data-filter="${escapeHtml(f.key)}"
+          aria-pressed="${active}"
+        >${escapeHtml(f.label)}<span class="filter-chip-count">${count}</span></button>
+      `;
+    }).join('');
+
+    const segButtons = (items, action, isActive, valueOf) =>
+      items
+        .map(
+          (item) => `
+        <button
+          type="button"
+          class="pill-btn ${isActive(item) ? 'is-active' : ''}"
+          data-action="${action}"
+          data-value="${valueOf(item)}"
+          aria-pressed="${isActive(item)}"
+        >${item.label}</button>`
+        )
+        .join('');
+
+    const difficultyHtml = segButtons(DIFFICULTIES, 'set-difficulty', (d) => this.difficulty === d.key, (d) => d.key);
+    const halfHtml = segButtons(HALF_DURATIONS, 'set-half', (h) => this.halfDurationSec === h.sec, (h) => h.sec);
+
+    const pg = (btn) => `<span class="pad-only">${this._pad(btn)}</span>`;
+
+    this.rootEl.innerHTML = `
+      <button type="button" class="draft-restore-btn" data-action="toggle-minimize">
+        ${icon('back')}<span>Wróć do składów</span>${pg('back')}
+      </button>
+
+      <header class="draft-topbar">
+        <div class="wordmark" aria-label="Wisła LEGOOOL!">
+          <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
+          <img class="wordmark-logo" src="/assets/brand/logo-wisla-legoool.webp" alt="" width="1600" height="731" decoding="async" />
+        </div>
+        <h1 class="draft-heading">Wybór składów</h1>
+
+        <div class="draft-settings">
+          <div class="setting-group">
+            <span class="setting-label" id="draft-lbl-level">Poziom</span>
+            <div class="pill-group" role="group" aria-labelledby="draft-lbl-level">${difficultyHtml}</div>
+          </div>
+          <div class="setting-group">
+            <span class="setting-label" id="draft-lbl-half">Połowa</span>
+            <div class="pill-group" role="group" aria-labelledby="draft-lbl-half">${halfHtml}</div>
+          </div>
+          <button
+            type="button"
+            class="stadium-peek-btn"
+            data-action="toggle-minimize"
+            title="Ukryj panel i obejrzyj stadion"
+          >${icon('eye')}<span>Stadion</span>${pg('back')}</button>
+          <button
+            type="button"
+            class="draft-sound-btn ${this.muted ? 'is-muted' : ''}"
+            data-action="toggle-mute"
+            aria-pressed="${this.muted}"
+            aria-label="Dźwięk"
+            title="Wycisz / włącz dźwięk (M)"
+          ><span class="draft-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span><kbd class="kc draft-sound-key">M</kbd></button>
+          <span class="gamepad-pill hidden" data-role="draft-pad-pill" title="Pad podłączony">
+            ${icon('pad')}<span data-role="draft-pad-name">${escapeHtml(this.gamepadInfo.shortName || 'Pad')}</span>
+          </span>
+        </div>
+      </header>
+
+      <div class="draft-body">
+        ${this._renderBench('red')}
+
+        <section class="draft-roster-panel" aria-label="Kadra Wisły Kraków">
+          <div class="roster-toolbar">
+            <div class="team-switcher" role="group" aria-label="Dobierasz do drużyny">
+              ${pg('lb')}
+              <button
+                type="button"
+                class="team-tab-btn ${this.activeTeam === 'red' ? 'is-active' : ''}"
+                data-action="select-team"
+                data-team="red"
+                aria-pressed="${this.activeTeam === 'red'}"
+              >Czerwoni</button>
+              <button
+                type="button"
+                class="team-tab-btn ${this.activeTeam === 'blue' ? 'is-active' : ''}"
+                data-action="select-team"
+                data-team="blue"
+                aria-pressed="${this.activeTeam === 'blue'}"
+              >Niebiescy</button>
+              ${pg('rb')}
+            </div>
+
+            <div class="filter-chips" role="group" aria-label="Pozycja">${filterButtonsHtml}</div>
+
+            <div class="toolbar-actions">
+              <button type="button" class="action-btn action-btn-auto" data-action="auto-squad" title="Zbalansowane składy z podziałem na pozycje">
+                ${icon('bolt')}<span>Auto-skład</span>${pg('y')}
+              </button>
+              <button type="button" class="action-btn" data-action="random-squad">
+                ${icon('shuffle')}<span>Losuj</span>${pg('x')}
+              </button>
+              <button type="button" class="action-btn action-btn-clear" data-action="clear-squad">
+                ${icon('clear')}<span>Wyczyść</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="roster-grid ${animRoster ? 'is-entering' : ''}">
+            ${filteredRoster.map((p, i) => this._renderPlayerCard(p, i)).join('')}
+          </div>
+        </section>
+
+        ${this._renderBench('blue')}
+      </div>
+
+      <footer class="draft-footer">
+        <div class="draft-status-msg" data-role="draft-status" role="status" aria-live="polite"></div>
+        <div class="draft-pad-hint hidden" data-role="draft-pad-hint">
+          <span class="hint-item">${this._pad('dpad')}<span>Wybór</span></span>
+          <span class="hint-item">${this._pad('a')}<span>Dodaj</span></span>
+          <span class="hint-item">${this._pad('b')}<span>Zdejmij ostatniego</span></span>
+        </div>
+        <button
+          type="button"
+          class="start-match-cta ${isReady ? 'is-ready' : ''} ${isReady && this._wasReady === false ? 'is-ready-pop' : ''}"
+          data-action="start-match"
+          ${isReady ? '' : 'disabled'}
+        >
+          <span>Rozpocznij mecz</span>${pg('start')}
+        </button>
+      </footer>
+    `;
+
+    // Attach graceful image fallback if a GK portrait fails to load
+    this.rootEl.querySelectorAll('img[data-fallback]').forEach((img) => {
+      img.addEventListener(
+        'error',
+        () => {
+          const fb = img.dataset.fallback;
+          if (fb && img.src !== new URL(fb, window.location.origin).href) {
+            img.src = fb;
+          }
+        },
+        { once: true }
+      );
+    });
+
+    const newGrid = this.rootEl.querySelector('.roster-grid');
+    if (newGrid) {
+      newGrid.scrollTop = prevScrollTop;
+    }
+    const newBody = this.rootEl.querySelector('.draft-body');
+    if (newBody) {
+      newBody.scrollTop = prevBodyScrollTop;
+    }
+
+    this._updateFooterStatus();
+    this._syncGamepadUi(false);
+    this._runRenderMotion(prevFilter, prevChipRect);
+    this._wasReady = isReady;
+    this._anim = { enter: false, roster: false, filled: null, picked: null };
+  }
+
+  _runRenderMotion(prevFilter, prevChipRect) {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    // Filter underline slides from the previous chip to the new one
+    const chip = this.rootEl.querySelector('.filter-chip.is-active');
+    if (!reduce && chip && prevChipRect && prevFilter && prevFilter !== chip.dataset.filter) {
+      const r = chip.getBoundingClientRect();
+      const dx = prevChipRect.left - r.left;
+      const sx = Math.max(0.2, (prevChipRect.width - 20) / Math.max(1, r.width - 20));
+      try {
+        chip.animate([{ transform: `translateX(${dx}px) scaleX(${sx})` }, { transform: 'none' }], {
+          duration: 320,
+          easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+          pseudoElement: '::after',
+        });
+      } catch {
+        /* pseudo-element animation unsupported: the underline simply jumps */
+      }
+    }
+
+    // Team average ticks to its new value
+    this.rootEl.querySelectorAll('[data-avg-team]').forEach((el) => {
+      const team = el.dataset.avgTeam;
+      const to = Number(el.dataset.avg);
+      const from = this._prevAvg[team];
+      this._prevAvg[team] = to;
+      if (reduce || from == null || from === to) return;
+      const start = performance.now();
+      const dur = 450;
+      el.classList.add('is-ticking');
+      const step = (now) => {
+        if (!el.isConnected) return;
+        const t = Math.min(1, (now - start) / dur);
+        const e = 1 - Math.pow(1 - t, 3);
+        el.textContent = String(Math.round(from + (to - from) * e));
+        if (t < 1) requestAnimationFrame(step);
+        else el.classList.remove('is-ticking');
+      };
+      requestAnimationFrame(step);
+    });
+    for (const team of ['red', 'blue']) {
+      if (!this.rootEl.querySelector(`[data-avg-team="${team}"]`)) this._prevAvg[team] = null;
+    }
+  }
+
+  show() {
+    this.minimized = false;
+    this.containerEl.classList.remove('hidden');
+    this._anim.enter = true;
+    this._anim.roster = true;
+    this.render();
+  }
+
+  hide() {
+    this.containerEl.classList.add('hidden');
+  }
+
+  dispose() {
+    if (this._noticeTimer) clearTimeout(this._noticeTimer);
+    clearTimeout(this._enterTimer);
+    this._preloaderObs?.disconnect();
+    if (this.rootEl) {
+      this.rootEl.removeEventListener('click', this._handleClick);
+    }
+    this.containerEl.innerHTML = '';
+  }
+}

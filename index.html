@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#06142e" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="LEGOOOL!" />
+    <title>WISŁA LEGOOOL!</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/brand/wisla-crest.svg" />
+
+    <!-- Key art paints before the JS bundle: one preload per orientation, matching the <picture> sources -->
+    <link
+      rel="preload"
+      as="image"
+      type="image/webp"
+      href="/assets/keyart/keyart-wide.webp"
+      media="(orientation: landscape)"
+      fetchpriority="high"
+    />
+    <link
+      rel="preload"
+      as="image"
+      type="image/webp"
+      href="/assets/keyart/keyart-wide-mobile.webp"
+      media="(orientation: portrait)"
+      fetchpriority="high"
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,700..900&display=swap"
+    />
+
+    <style>
+      /* Preloader styles inline so the first paint never waits for the bundle */
+      .loading-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        overflow: hidden;
+        background:
+          radial-gradient(120% 80% at 78% 18%, #163066 0%, rgba(22, 48, 102, 0) 60%),
+          linear-gradient(180deg, #0a1f44 0%, #040c1d 100%);
+        color: #fff;
+        font-family: 'Archivo', 'Arial Narrow', system-ui, sans-serif;
+        transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.1s, visibility 0s linear 0.8s;
+      }
+      .loading-art,
+      .loading-art img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .loading-art img {
+        object-fit: cover;
+        object-position: 70% 50%;
+        transition: transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .loading-scrim {
+        position: absolute;
+        inset: 0;
+        /* strong on the left third (floodlights sit top-left in the key art), clear over the hero */
+        background:
+          radial-gradient(70% 90% at 0% 100%, rgba(4, 12, 29, 0.7) 0%, rgba(4, 12, 29, 0) 70%),
+          linear-gradient(90deg, rgba(4, 12, 29, 0.92) 0%, rgba(4, 12, 29, 0.78) 26%, rgba(4, 12, 29, 0.35) 44%, rgba(4, 12, 29, 0) 60%),
+          linear-gradient(0deg, rgba(4, 12, 29, 0.6) 0%, rgba(4, 12, 29, 0) 38%);
+      }
+      .loading-crest {
+        display: block;
+        align-self: flex-start;
+        height: clamp(64px, 9vh, 104px);
+        width: auto;
+        margin-bottom: clamp(16px, 2.6vh, 28px);
+      }
+      .loading-copy {
+        position: absolute;
+        left: clamp(24px, 6vw, 112px);
+        bottom: clamp(40px, 12vh, 140px);
+        width: min(30vw, 520px);
+        min-width: 300px;
+      }
+      .loading-title {
+        margin: 0;
+        line-height: 0.82;
+        text-transform: uppercase;
+        font-stretch: 62%;
+        font-weight: 900;
+        font-style: italic;
+        letter-spacing: -0.01em;
+      }
+      .loading-logo {
+        display: block;
+        width: 100%;
+        max-width: 560px;
+        height: auto;
+        margin-left: -2%;
+        filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.55));
+      }
+      .loading-title-small {
+        display: block;
+        font-size: clamp(28px, 3.4vw, 60px);
+        color: #fff;
+      }
+      .loading-title-big {
+        display: block;
+        margin-top: 0.06em;
+        font-size: clamp(76px, 9.6vw, 176px);
+        color: #fff;
+      }
+      .loading-title-big em {
+        font-style: inherit;
+        color: #c8102e;
+        -webkit-text-stroke: 0;
+      }
+      .loading-bar-track {
+        position: relative;
+        margin-top: clamp(24px, 4vh, 44px);
+        height: 4px;
+        background: rgba(255, 255, 255, 0.18);
+        overflow: hidden;
+      }
+      .loading-bar-fill {
+        width: 0%;
+        height: 100%;
+        background: #fff;
+        transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .loading-status {
+        margin: 12px 0 0;
+        min-height: 1.4em;
+        font-size: 15px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        color: rgba(255, 255, 255, 0.82);
+      }
+      .loading-overlay.is-error .loading-bar-fill {
+        background: #c8102e;
+      }
+      .loading-overlay.is-error .loading-status {
+        color: #fff;
+        font-weight: 600;
+      }
+      .loading-overlay.is-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .loading-overlay.is-hidden .loading-art img {
+        transform: scale(1.04);
+      }
+      @media (orientation: portrait) {
+        .loading-art img {
+          object-position: 50% 50%;
+        }
+        .loading-scrim {
+          background: linear-gradient(180deg, rgba(4, 12, 29, 0.9) 0%, rgba(4, 12, 29, 0.7) 26%, rgba(4, 12, 29, 0) 46%),
+            linear-gradient(0deg, rgba(4, 12, 29, 0.7) 0%, rgba(4, 12, 29, 0) 22%);
+        }
+        .loading-copy {
+          top: max(28px, env(safe-area-inset-top));
+          bottom: 24px;
+          left: 24px;
+          right: 24px;
+          width: auto;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+        }
+        .loading-crest {
+          height: 64px;
+          margin-bottom: 14px;
+        }
+        .loading-title-small {
+          font-size: clamp(26px, 8vw, 44px);
+        }
+        .loading-title-big {
+          font-size: clamp(56px, 18.5vw, 132px);
+        }
+        .loading-logo {
+          max-width: min(100%, 460px);
+        }
+        .loading-progress {
+          margin-top: auto;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .loading-overlay,
+        .loading-art img,
+        .loading-bar-fill {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="canvas-container" aria-label="Stadion Wisły Kraków w 3D"></div>
+    <div id="ui-root">
+      <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
+        <picture class="loading-art">
+          <source media="(orientation: portrait)" srcset="/assets/keyart/keyart-wide-mobile.webp" type="image/webp" />
+          <source media="(orientation: landscape)" srcset="/assets/keyart/keyart-wide.webp" type="image/webp" />
+          <img
+            src="/assets/keyart/keyart-wide.jpg"
+            alt=""
+            width="1920"
+            height="1080"
+            decoding="async"
+            fetchpriority="high"
+            onerror="this.closest('picture').remove()"
+          />
+        </picture>
+        <div class="loading-scrim" aria-hidden="true"></div>
+        <div class="loading-copy">
+          <img class="loading-crest" src="/assets/brand/wisla-crest.svg" alt="" width="1200" height="1706" />
+          <h1 class="loading-title">
+            <img
+              class="loading-logo"
+              src="/assets/brand/logo-wisla-legoool.webp"
+              alt="Wisła LEGOOOL!"
+              width="1600"
+              height="731"
+              decoding="async"
+            />
+          </h1>
+          <div class="loading-progress">
+            <div class="loading-bar-track" aria-hidden="true">
+              <div class="loading-bar-fill" id="loading-bar-fill"></div>
+            </div>
+            <p class="loading-status" id="loading-status">Rozgrzewka…</p>
+          </div>
+        </div>
+      </div>
+      <div id="draft-layer"></div>
+      <div id="hud-layer"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

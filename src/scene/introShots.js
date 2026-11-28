@@ -1,0 +1,572 @@
+// Pre-match intro cinematic — pure shot math (no DOM, no audio).
+// Everything here is deterministic in time so the same functions drive the runtime
+// (introCinematic.js) and offline path/clearance checks.
+//
+// World frame: pitch 60 x 38 centred at the origin, +X east, +Z south.
+// Main stand (Stand A, players' tunnel + dugouts) = North (-Z). Okrąglak = NW corner.
+import * as THREE from 'three';
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth = (a, b, v) => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const easeInOut = (t) => {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ---------------------------------------------------------------------------
+// Fixed set pieces
+// ---------------------------------------------------------------------------
+export const OKRAGLAK = new THREE.Vector3(-45.6, 9.0, -29.8);
+// Main gate on the ul. Reymonta (north) side: entrance plaza x∈[-14,14], z∈[-66,-45] under the
+// arched canopy, glass turnstile doors in the north facade at z≈-44.
+export const MAIN_GATE = new THREE.Vector3(-5.0, 0.5, -49.0);
+// Players' tunnel arch in Stand A sits at x≈0, z≈-23.3 (only ~2 high, minifigs are 2.35),
+// so the intro rolls out a Wisła inflatable walkout tunnel over it onto the apron.
+export const TUNNEL = Object.freeze({ x: 0, zBack: -23.9, zMouth: -18.7, radius: 1.6, wallH: 0.9 });
+export const LINEUP = Object.freeze({ z: -8.5, inner: 1.55, spacing: 1.45 });
+export const WALK_SPEED = 2.5;
+const PAIR_GAP_SEC = 0.78;
+const REF_LEAD_SEC = 0.9;
+
+// ---------------------------------------------------------------------------
+// Timeline (fallback values are used when the anthem cue sheet is missing)
+// ---------------------------------------------------------------------------
+export const FALLBACK = Object.freeze({
+  orbitDur: 7.0,
+  fpvDur: 11.5,
+  lineupMin: 12,
+  climaxDefault: 44.0,
+  holdAfterClimax: 9.5,
+});
+
+/**
+ * @param {null|{duration:number, fadeOutStart?:number, phrases?:Array, climax?:number}} cues
+ */
+export function buildTimeline(cues = null) {
+  const orbit0 = 0;
+  const fpv0 = FALLBACK.orbitDur;
+  const fpv1 = fpv0 + FALLBACK.fpvDur;
+  const walk0 = fpv1 - 1.5; // first figure (referee) appears at the inflatable's mouth as the drone settles
+  const walkDone = walk0 + walkoutDuration();
+  const cut = walkDone + 1.0; // fade-through-black cut from walkout tracking to the anthem dolly
+  const lineup0 = cut + 0.3;
+  const climaxMin = lineup0 + 10;
+  const climaxMax = lineup0 + 24;
+
+  let anthemStart = null;
+  let anthemOffset = 0;
+  let climax = FALLBACK.climaxDefault;
+  let end = climax + FALLBACK.holdAfterClimax;
+
+  const dur = Number(cues?.duration);
+  if (cues && Number.isFinite(dur) && dur > 3) {
+    const cueClimax = Number.isFinite(Number(cues.climax)) ? Number(cues.climax) : dur * 0.7;
+    const fadeOut = Number.isFinite(Number(cues.fadeOutStart)) ? Math.min(dur, Number(cues.fadeOutStart)) : dur;
+    // The anthem starts somewhere between the first frame and the walkout, always on a phrase
+    // boundary of the cue sheet (offset 0 = from the first note), so that its climax lands in the
+    // lineup window. Prefer playing from the very beginning; skip whole phrases only if needed.
+    const phraseStarts = [0];
+    if (Array.isArray(cues.phrases)) {
+      for (const p of cues.phrases) {
+        const pt = Number(typeof p === 'object' && p ? p.t ?? p.start ?? p.time : p);
+        if (Number.isFinite(pt) && pt > 0.5 && pt < cueClimax - 6) phraseStarts.push(pt);
+      }
+    }
+    phraseStarts.sort((x, y) => x - y);
+    const target = (climaxMin + climaxMax) / 2;
+    let picked = false;
+    for (const o of phraseStarts) {
+      const toClimax = cueClimax - o;
+      const start = THREE.MathUtils.clamp(target - toClimax, 0, walk0);
+      const c = start + toClimax;
+      if (c >= climaxMin && c <= climaxMax) {
+        anthemStart = start;
+        anthemOffset = o;
+        climax = c;
+        picked = true;
+        break;
+      }
+    }
+    if (!picked) {
+      // Fallback: start at the walkout, trim into the file so the climax still fits
+      anthemStart = walk0;
+      climax = anthemStart + cueClimax;
+      if (climax < climaxMin) {
+        anthemStart = climaxMin - cueClimax;
+        climax = climaxMin;
+      } else if (climax > climaxMax) {
+        anthemOffset = climax - climaxMax;
+        climax = climaxMax;
+      }
+    }
+    // End on the cue sheet's fade-out point, but keep the wide shot between 5 s and 14 s
+    end = THREE.MathUtils.clamp(anthemStart + (fadeOut - anthemOffset), climax + 5, climax + 14);
+  }
+
+  return {
+    orbit0,
+    fpv0,
+    fpv1,
+    walk0,
+    walkDone,
+    cut,
+    lineup0,
+    climax,
+    end,
+    total: end + 0.6,
+    anthemStart,
+    anthemOffset,
+    hasCues: anthemStart != null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Shot A — establishing orbit (high, slow, counter-clockwise from NE to NNW)
+// ---------------------------------------------------------------------------
+const ORBIT = { cx: 0, cz: -6, r0: 108, r1: 100, h0: 54, h1: 44, a0: -0.05, a1: -1.25 };
+
+export function orbitPose(tau, out) {
+  return orbitPoseUnclamped(clamp01(tau), out);
+}
+/** Same circle, not clamped to [0,1] — used to extrapolate the orbit into the FPV peel-off. */
+function orbitPoseUnclamped(t, out) {
+  const a = lerp(ORBIT.a0, ORBIT.a1, t);
+  const r = lerp(ORBIT.r0, ORBIT.r1, t);
+  out.pos.set(ORBIT.cx + Math.cos(a) * r, lerp(ORBIT.h0, ORBIT.h1, t), ORBIT.cz + Math.sin(a) * r);
+  // Look slightly toward the main stand / Okrąglak side as the orbit ends, ready to peel off
+  out.look.set(lerp(0, 4, t * t), lerp(4, 3, t), lerp(-2, -40, t * t));
+  out.fov = lerp(42, 50, smooth(0.6, 1, t));
+  out.roll = 0;
+  out.bank = 0;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Shot B — FPV drone dive: peel off the orbit, swoop down at the Okrąglak, hop its studded
+// roof, dive through the NW corner gap into the bowl, skim the pitch, settle at the tunnel.
+// Control points were checked against a 0.5 m voxelisation of stadium-night.glb (≥2 m clearance
+// on the smoothed path, except the deliberate low skim over the pitch at the end).
+// ---------------------------------------------------------------------------
+export const FPV_POINTS = [
+  [31.5, 44.0, -101.1], // = orbit end (NNE), heading west
+  [20.0, 33.0, -90.0], // peel off, diving left
+  [12.5, 17.0, -72.0], // down toward the main gate (ul. Reymonta)
+  [12.5, 13.5, -62.0], // low along the east side of the entrance plaza, fans streaming below
+  [2.0, 14.5, -50.5], // over the gate canopy's front edge, queues at the turnstiles
+  [-20.0, 11.5, -50.5], // along the facade plaza, over the west stream
+  [-45.0, 15.5, -47.5], // beside the Okrąglak's glass drum
+  [-44.5, 21.0, -32.5], // hop over the studded rotunda roof
+  [-34.0, 15.5, -27.0], // slip under Stand A's roof edge in the NW corner gap
+  [-27.0, 11.0, -19.0], // drop into the bowl past the corner flag
+  [-18.0, 5.5, -9.5], // over the west half
+  [-9.0, 3.4, -4.0], // low skim across the pitch
+  [-1.8, 2.6, -8.6], // bank left toward the tunnel
+  [2.6, 2.2, -12.2], // settle
+];
+
+/**
+ * The hand-placed control points give the route; flown through directly they corner hard
+ * (radius < 3 m at 22 m/s over the rotunda). So: sample that spline every metre, pad it with
+ * the orbit's own path before (and a straight run-out after), Gaussian-smooth the positions
+ * (sigma 9 m) to bound curvature, pin both ends back exactly, and refit a dense spline.
+ * Result: tangent/curvature-continuous with the orbit; peak path turn rate ≈ 140°/s (was 800+).
+ */
+const PATH_SIGMA = 9;
+function buildSmoothPath(start, orbitSpeed, points) {
+  const raw = new THREE.CatmullRomCurve3(
+    points.map((p, i) => (i === 0 ? start.clone() : new THREE.Vector3(p[0], p[1], p[2]))),
+    false,
+    'centripetal'
+  );
+  raw.arcLengthDivisions = 4000;
+  const L = raw.getLength();
+  const M = Math.ceil(L);
+  const K = Math.ceil(PATH_SIGMA * 3);
+  const pts = [];
+  const pose = makePose();
+  for (let k = K; k >= 1; k--) pts.push(orbitPose(1 - k / (orbitSpeed * FALLBACK.orbitDur), pose).pos.clone());
+  for (let i = 0; i <= M; i++) pts.push(raw.getPointAt(i / M));
+  const endP = pts[pts.length - 1];
+  const endDir = endP.clone().sub(pts[pts.length - 2]).normalize();
+  for (let k = 1; k <= K; k++) pts.push(endP.clone().addScaledVector(endDir, k * (L / M)));
+
+  const w = [];
+  for (let j = -K; j <= K; j++) w.push(Math.exp(-(j * j) / (2 * PATH_SIGMA * PATH_SIGMA)));
+  const sm = [];
+  for (let i = K; i <= K + M; i++) {
+    const v = new THREE.Vector3();
+    let ws = 0;
+    for (let j = -K; j <= K; j++) {
+      v.addScaledVector(pts[i + j], w[j + K]);
+      ws += w[j + K];
+    }
+    sm.push(v.divideScalar(ws));
+  }
+  // Pin the tunnel end exactly (soft 20 m blend). At the start, peel off the orbit itself:
+  // the extrapolated orbit circle hands over to the smoothed route with a smootherstep weight
+  // over the first 45 m, so position, tangent and curvature all continue from the orbit.
+  const step = L / M;
+  const d1 = endP.clone().sub(sm[sm.length - 1]);
+  const blend = 20 / step;
+  const peel = 60;
+  const ext = new THREE.Vector3();
+  for (let i = 0; i < sm.length; i++) {
+    sm[i].addScaledVector(d1, smooth(sm.length - 1 - blend, sm.length - 1, i));
+    const si = i * step;
+    if (si < peel) {
+      const x = si / peel;
+      const wgt = x * x * x * (x * (x * 6 - 15) + 10);
+      ext.copy(orbitPoseUnclamped(1 + si / (orbitSpeed * FALLBACK.orbitDur), pose).pos);
+      sm[i].lerp(ext, 1 - wgt);
+    }
+  }
+  const curve = new THREE.CatmullRomCurve3(sm.filter((_, i) => i % 2 === 0 || i === sm.length - 1), false, 'centripetal');
+  curve.arcLengthDivisions = 6000;
+  return curve;
+}
+
+export function createFpvRig(points = FPV_POINTS) {
+  const orbitEnd = orbitPose(1, makePose());
+  const orbitSpeed = orbitEnd.pos.distanceTo(orbitPose(1 - 1e-3, makePose()).pos) / (1e-3 * FALLBACK.orbitDur);
+  const curve = buildSmoothPath(orbitEnd.pos, orbitSpeed, points);
+  const length = curve.getLength();
+
+  // Speed profile: starts at exactly the orbit's ground speed (no lurch at the peel-off),
+  // accelerates through the dive, brakes hard in front of the tunnel. Arc-length
+  // parameterised (getPointAt) and integrated once into a distance lookup table.
+  const N = 600;
+  const dist = new Float32Array(N + 1);
+  const shape = (base, t) => (base + 0.55 * smooth(0.0, 0.32, t)) * (1 - smooth(0.66, 1.0, t));
+  const integrate = (base) => {
+    let acc = 0;
+    dist[0] = 0;
+    for (let i = 1; i <= N; i++) {
+      acc += shape(base, (i - 0.5) / N) / N;
+      dist[i] = acc;
+    }
+    return acc;
+  };
+  // Solve base so that v(0) = length/duration * shape(0)/∫shape = orbitSpeed
+  let lo = 0.05;
+  let hi = 3;
+  for (let k = 0; k < 40; k++) {
+    const mid = (lo + hi) / 2;
+    const v0 = ((length / FALLBACK.fpvDur) * mid) / integrate(mid);
+    if (v0 > orbitSpeed) hi = mid;
+    else lo = mid;
+  }
+  const total = integrate((lo + hi) / 2);
+  for (let i = 0; i <= N; i++) dist[i] /= total;
+  const uAt = (tau) => {
+    const f = clamp01(tau) * N;
+    const i = Math.min(N - 1, Math.floor(f));
+    return lerp(dist[i], dist[i + 1], f - i);
+  };
+
+  const tmpA = new THREE.Vector3();
+  const lookTunnel = new THREE.Vector3(TUNNEL.x, 1.5, TUNNEL.zMouth - 1.0);
+  const lookOkr = OKRAGLAK.clone();
+  const lookGate = MAIN_GATE.clone();
+
+  return {
+    curve,
+    length,
+    uAt,
+    orbitSpeed,
+    /**
+     * Raw camera pose at FPV progress tau ∈ [0,1]. Position is exact on the spline; look
+     * direction, bank and FOV are smoothed afterwards by CameraSmoother (bank = yaw rate).
+     */
+    pose(tau, out) {
+      const t = clamp01(tau);
+      const u = uAt(t);
+      curve.getPointAt(u, out.pos);
+
+      // Look-ahead ~20 m down the path, a little below it (shrinks as the drone brakes)
+      const ahead = Math.min(1, u + 20 / length);
+      curve.getPointAt(ahead, tmpA);
+      tmpA.y -= 3.0;
+      // Gentle attractors: gate fans, the Okrąglak while passing it, the tunnel when settling
+      const wGate = smooth(0.15, 0.27, t) * (1 - smooth(0.33, 0.43, t)) * 0.35;
+      const wOkr = smooth(0.33, 0.45, t) * (1 - smooth(0.56, 0.64, t)) * 0.5;
+      const wTun = smooth(0.76, 0.97, t);
+      out.look.copy(tmpA).lerp(lookGate, wGate).lerp(lookOkr, wOkr).lerp(lookTunnel, wTun);
+      // Peel-off: hand the look target over from the orbit smoothly
+      const wOrbit = 1 - smooth(0.0, 0.14, t);
+      if (wOrbit > 0) out.look.lerp(orbitEnd.look, wOrbit);
+
+      out.roll = 0;
+      out.bank = smooth(0.0, 0.08, t) * (1 - smooth(0.8, 0.97, t));
+      out.speedRel = (uAt(Math.min(1, t + 0.005)) - uAt(Math.max(0, t - 0.005))) / 0.01;
+      // FOV punch with speed, settle narrower for the tunnel
+      out.fov = lerp(50, 62, smooth(0.08, 0.3, t)) * (1 - smooth(0.7, 1, t)) + 46 * smooth(0.7, 1, t);
+      return out;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// CameraSmoother — critically damped springs on look direction, bank (roll) and FOV.
+// Fixed 1/240 s substeps so the result is frame-rate independent and deterministic.
+// Position is never filtered (it is already C1 on the arc-length spline).
+// ---------------------------------------------------------------------------
+export class CameraSmoother {
+  constructor() {
+    this.dir = new THREE.Vector3(0, 0, 1);
+    this.dirVel = new THREE.Vector3();
+    this.roll = 0;
+    this.rollVel = 0;
+    this.fov = 45;
+    this.fovVel = 0;
+    this.yaw = 0;
+    this.yawRate = 0;
+    this.ready = false;
+    this.shot = '';
+    this._target = new THREE.Vector3();
+    this._acc = new THREE.Vector3();
+  }
+
+  reset() {
+    this.ready = false;
+  }
+
+  /** Mutates pose.look / pose.roll / pose.fov in place. */
+  apply(pose, dt) {
+    const target = this._target.copy(pose.look).sub(pose.pos);
+    const dist = Math.max(1e-3, target.length());
+    target.divideScalar(dist);
+    const hardCut = this.shot === 'walkout' && pose.shot === 'lineup';
+    if (!this.ready || hardCut) {
+      this.dir.copy(target);
+      this.dirVel.set(0, 0, 0);
+      this.roll = 0;
+      this.rollVel = 0;
+      this.fov = pose.fov;
+      this.fovVel = 0;
+      this.yaw = Math.atan2(target.x, target.z);
+      this.yawRate = 0;
+      this.ready = true;
+    }
+    this.shot = pose.shot;
+
+    const fpv = pose.shot === 'fpv';
+    const wDir = fpv ? 3.6 : pose.shot === 'orbit' ? 4.0 : 6.0;
+    const bankW = pose.bank || 0;
+    const h = 1 / 240;
+    let steps = Math.max(1, Math.round(Math.min(0.1, Math.max(0, dt)) / h));
+    const hh = Math.min(0.1, Math.max(0, dt)) / steps || 0;
+    while (steps-- > 0 && hh > 0) {
+      // direction spring (renormalised)
+      this._acc.copy(target).sub(this.dir).multiplyScalar(wDir * wDir).addScaledVector(this.dirVel, -2 * wDir);
+      this.dirVel.addScaledVector(this._acc, hh);
+      this.dir.addScaledVector(this.dirVel, hh).normalize();
+      // bank from the smoothed heading's yaw rate (right turn -> right wing down)
+      const yaw = Math.atan2(this.dir.x, this.dir.z);
+      let dy = yaw - this.yaw;
+      if (dy > Math.PI) dy -= Math.PI * 2;
+      if (dy < -Math.PI) dy += Math.PI * 2;
+      this.yaw = yaw;
+      this.yawRate += (dy / hh - this.yawRate) * Math.min(1, hh * 8);
+      const rollTarget = THREE.MathUtils.clamp(this.yawRate * 0.34, -0.36, 0.36) * bankW;
+      const wR = 3.0;
+      this.rollVel += ((rollTarget - this.roll) * wR * wR - 2 * wR * this.rollVel) * hh;
+      this.roll += this.rollVel * hh;
+      const wF = 2.6;
+      this.fovVel += ((pose.fov - this.fov) * wF * wF - 2 * wF * this.fovVel) * hh;
+      this.fov += this.fovVel * hh;
+    }
+    pose.look.copy(pose.pos).addScaledVector(this.dir, dist);
+    pose.roll = this.roll + (pose.roll || 0) * (1 - bankW);
+    pose.fov = this.fov;
+    return pose;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Walkout choreography
+// ---------------------------------------------------------------------------
+function walkerCount() {
+  return 6;
+}
+
+export function walkoutDuration() {
+  // Last pair leaves at REF_LEAD + 5*gap and walks ~15 m; + turn-to-face time
+  return REF_LEAD_SEC + (walkerCount() - 1) * PAIR_GAP_SEC + 15.0 / WALK_SPEED + 1.0;
+}
+
+/** Lineup spot for team side (red = -1 / west, blue = +1 / east), walkout order k (0 = keeper, first out). */
+export function lineupSpot(side, k) {
+  return { x: side * (LINEUP.inner + (5 - k) * LINEUP.spacing), z: LINEUP.z };
+}
+
+/**
+ * Plans for referee + 2×6 players. Each: { key, team, slot, delay, curve, length, spot }.
+ * delay is seconds after timeline.walk0.
+ */
+export function buildWalkPlans() {
+  const plans = [];
+  const mk = (pts) => {
+    const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal');
+    c.arcLengthDivisions = 300;
+    return c;
+  };
+  const z0 = -21.4; // just in front of the inflatable's dark back wall (which masks the modelled arch)
+  const ref = mk([
+    [0, z0],
+    [0, TUNNEL.zMouth + 0.5],
+    [0, -13.0],
+    [0, LINEUP.z],
+  ]);
+  plans.push({ key: 'ref', team: 'ref', slot: -1, delay: 0, curve: ref, length: ref.getLength(), spot: { x: 0, z: LINEUP.z } });
+
+  for (const [team, side] of [['red', -1], ['blue', 1]]) {
+    for (let k = 0; k < walkerCount(); k++) {
+      const spot = lineupSpot(side, k);
+      const lane = side * 0.5;
+      const cx = side * 1.35;
+      const c = mk([
+        [lane, z0],
+        [lane, TUNNEL.zMouth + 0.3],
+        [cx, -13.2],
+        [lerp(cx, spot.x, 0.5), LINEUP.z - 1.15],
+        [spot.x, spot.z],
+      ]);
+      plans.push({
+        key: `${team}_${k}`,
+        team,
+        slot: k,
+        delay: REF_LEAD_SEC + k * PAIR_GAP_SEC,
+        curve: c,
+        length: c.getLength(),
+        spot,
+      });
+    }
+  }
+  return plans;
+}
+
+const _tan = new THREE.Vector3();
+/**
+ * Walker state at time `t` seconds after walk0. Returns { visible, x, z, yaw, speed, arrived }.
+ * yaw follows the z_forward convention (0 = facing +Z / south; PI = facing the main stand).
+ */
+export function walkerState(plan, t, out) {
+  const tl = t - plan.delay;
+  const walkTime = plan.length / WALK_SPEED;
+  if (tl <= 0) {
+    plan.curve.getPointAt(0, _tan);
+    out.x = _tan.x;
+    out.z = _tan.z;
+    out.yaw = 0;
+    out.speed = 0;
+    out.visible = false;
+    out.arrived = false;
+    return out;
+  }
+  out.visible = true;
+  if (tl < walkTime) {
+    // short ease-in on the first stride, constant pace after
+    const s = Math.min(plan.length, WALK_SPEED * (tl < 0.4 ? (tl * tl) / 0.8 : tl - 0.2));
+    const u = clamp01(s / plan.length);
+    plan.curve.getPointAt(u, _tan);
+    out.x = _tan.x;
+    out.z = _tan.z;
+    plan.curve.getTangentAt(u, _tan);
+    out.yaw = Math.atan2(_tan.x, _tan.z);
+    out.speed = WALK_SPEED;
+    out.arrived = false;
+    return out;
+  }
+  out.x = plan.spot.x;
+  out.z = plan.spot.z;
+  // Turn to face the main stand over ~0.7 s
+  plan.curve.getTangentAt(1, _tan);
+  const yawEnd = Math.atan2(_tan.x, _tan.z);
+  let d = Math.PI - yawEnd;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  out.yaw = yawEnd + d * easeInOut((tl - walkTime) / 0.7);
+  out.speed = 0;
+  out.arrived = true;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Shot C — walkout tracking (low, from the blue side of the columns)
+// ---------------------------------------------------------------------------
+export function walkoutPose(t, tl, out) {
+  // t: absolute timeline seconds
+  const a = clamp01((t - tl.fpv1) / Math.max(1, tl.cut - tl.fpv1));
+  // Phase 1 (0 → .55): low side tracking alongside the columns as they leave the tunnel
+  // Phase 2 (.55 → 1): rise and drift back to watch the two lines fan out into the row
+  const p1 = easeInOut(a / 0.55);
+  const p2 = easeInOut((a - 0.55) / 0.45);
+  // Camera backs away diagonally ahead of the columns, looking back at the faces coming out
+  const lead = lerp(-18.5, -13.0, p1); // z of the front of the column being framed
+  out.pos.set(lerp(2.6, 4.8, p1), lerp(2.2, 1.6, p1), lerp(-12.2, -14.4, p1));
+  out.look.set(lerp(TUNNEL.x, 0.3, p1), lerp(1.5, 1.35, p1), lerp(TUNNEL.zMouth - 1.0, lead - 1.5, p1));
+  if (a > 0.55) {
+    out.pos.lerp(_v.set(6.8, 5.0, -19.8), p2);
+    out.look.lerp(_v.set(-1.5, 1.0, LINEUP.z), p2);
+  }
+  out.fov = lerp(46, 40, p1) + (a > 0.55 ? 8 * p2 : 0);
+  out.roll = 0;
+  out.bank = 0;
+  return out;
+}
+const _v = new THREE.Vector3();
+
+// ---------------------------------------------------------------------------
+// Shot D — anthem: slow dolly along the faces, then crane to a wide shot on the climax
+// ---------------------------------------------------------------------------
+export function lineupPose(t, tl, out) {
+  const dollyEnd = tl.climax;
+  // unclamped past the climax: the dolly keeps gliding while the crane takes over (no velocity step)
+  const a = Math.max(0, (t - tl.lineup0) / Math.max(1, dollyEnd - tl.lineup0));
+  const span = LINEUP.inner + 5 * LINEUP.spacing + 0.6;
+  const x = lerp(-span, span, a);
+  const camZ = LINEUP.z - 3.9;
+  out.pos.set(x, 2.05, camZ);
+  out.look.set(x + 0.9, 1.78, LINEUP.z);
+  out.fov = 30;
+  out.roll = 0;
+  out.bank = 0;
+  if (t > dollyEnd) {
+    // Crane up & back over ~3.6 s, then a slow push-in until the fade
+    const c = easeInOut((t - dollyEnd) / 3.6);
+    const push = clamp01((t - dollyEnd - 3.6) / Math.max(1, tl.end - dollyEnd - 3.6));
+    const pe = push * push * (3 - 2 * push);
+    const wide = _v.set(0, lerp(9.5, 6.6, pe), lerp(-28.5, -21.5, pe));
+    out.pos.lerp(wide, c);
+    out.look.lerp(_w.set(0, lerp(2.4, 1.7, pe), 2.0), c);
+    out.fov = lerp(30, 47, c);
+  }
+  return out;
+}
+const _w = new THREE.Vector3();
+
+/** Full deterministic camera for absolute timeline time t (no shake). */
+export function cameraAt(t, tl, fpv, out) {
+  if (t < tl.fpv0) {
+    orbitPose((t - tl.orbit0) / (tl.fpv0 - tl.orbit0), out);
+    out.shot = 'orbit';
+  } else if (t < tl.fpv1) {
+    fpv.pose((t - tl.fpv0) / (tl.fpv1 - tl.fpv0), out);
+    out.shot = 'fpv';
+  } else if (t < tl.cut) {
+    walkoutPose(t, tl, out);
+    out.shot = 'walkout';
+  } else {
+    lineupPose(t, tl, out);
+    out.shot = t < tl.climax ? 'lineup' : 'wide';
+  }
+  return out;
+}
+
+export function makePose() {
+  return { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 45, roll: 0, bank: 0, speedRel: 0, shot: '' };
+}

@@ -1,0 +1,714 @@
+// Responsive Red-team Classic FIFA PC keyboard + Gamepad controls for the 6v6 football game:
+// Keyboard (Classic FIFA PC):
+// - Arrow keys: 8-way SCREEN-RELATIVE movement (Right/Left/Up/Down on screen; converted to
+//   world XZ through the match camera's screen basis — see setScreenBasis())
+// - E / Shift: Sprint
+// - S: Ground Pass (with possession) / Switch to nearest defender (without possession)
+// - D / Space: Hold to charge Shot (with possession) / Standing Tackle (without possession)
+// - A: Cross / Lob Pass (with possession) / Slide Tackle lunge (without possession)
+// - W: Through-Ball / Na dobieg (with possession) / Switch to nearest defender (without possession)
+// - Q / Tab: Manual switch to nearest Red outfielder to ball
+// - C: Camera cycle callback
+// - Escape / P: Pause toggle callback
+//
+// Standard Gamepad (Xbox / PlayStation DualSense / DualShock / USB):
+// - Left Stick (analog 360°) / D-Pad: Movement & Menu navigation
+// - RT (7) / R2 or RB (5) / R1: Sprint
+// - A (0) / Cross: Ground Pass (on pitch) | Confirm (in menus)
+// - B (1) / Circle: Hold to charge Shot / Tackle (on pitch) | Cancel / Remove / Resume (in menus)
+// - X (2) / Square: Lob / Cross / Slide Tackle (on pitch) | Randomize (in Draft)
+// - Y (3) / Triangle: Through-Ball (on pitch) | Auto-Squad (in Draft)
+// - LB (4) / L1: Switch Player (on pitch) | Switch Team Red/Blue (in Draft)
+// - RB (5) / R1: Switch Team Blue (in Draft)
+// - Back/View (8) or R3 (11): Camera toggle (on pitch) | Stadium 3D preview (in Draft)
+// - Start/Options (9): Pause / Resume (on pitch) | Start Match (in Draft)
+//
+// Touch (phones / tablets, see touchControls.js): a floating screen-space joystick and on-screen
+// buttons feed this same controller through setTouchMove() / setTouchButton(), so the engine sees
+// one input state whichever device is used. lastInputSource tells the UI which device was used last.
+
+const UP_CODES = new Set(['ArrowUp']);
+const DOWN_CODES = new Set(['ArrowDown']);
+const LEFT_CODES = new Set(['ArrowLeft']);
+const RIGHT_CODES = new Set(['ArrowRight']);
+const SPRINT_CODES = new Set(['KeyE', 'ShiftLeft', 'ShiftRight']);
+const PASS_CODES = new Set(['KeyS']);
+const SHOOT_CODES = new Set(['KeyD', 'Space']);
+const LOB_CODES = new Set(['KeyA']);
+const THROUGH_CODES = new Set(['KeyW']);
+const SWITCH_CODES = new Set(['KeyQ', 'Tab']);
+const CAMERA_CODES = new Set(['KeyC']);
+const PAUSE_CODES = new Set(['Escape', 'KeyP']);
+
+const PREVENT_DEFAULT_CODES = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Space',
+  'Tab',
+]);
+
+const STICK_DEADZONE = 0.18;
+const STICK_MAX = 0.95;
+const UI_REPEAT_INITIAL = 0.26;
+const UI_REPEAT_RATE = 0.13;
+
+function isEditableElement(target) {
+  if (!target || typeof target.tagName !== 'string') return false;
+  const tag = target.tagName.toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
+}
+
+function detectPlayStation(id = '') {
+  if (/xbox/i.test(id)) return false;
+  return /dualshock|dualsense|playstation|ps4|ps5|054c|^wireless controller$/i.test(String(id).trim());
+}
+
+function shortenPadName(id = '') {
+  if (!id) return 'Gamepad';
+  if (/dualsense/i.test(id)) return 'DualSense';
+  if (/dualshock/i.test(id)) return 'DualShock';
+  if (/xbox/i.test(id)) return 'Xbox Pad';
+  if (detectPlayStation(id)) return 'PlayStation Pad';
+  const cleaned = id.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  if (!cleaned) return 'Gamepad';
+  return cleaned.length > 22 ? `${cleaned.slice(0, 21)}…` : cleaned;
+}
+
+function isBtnPressed(btn, threshold = 0.35) {
+  if (!btn) return false;
+  return Boolean(btn.pressed || (typeof btn.value === 'number' && btn.value > threshold));
+}
+
+export class InputController {
+  constructor({
+    onCameraToggle = null,
+    onPauseToggle = null,
+    onGamepadChange = null,
+    onUiNav = null,
+  } = {}) {
+    this.onCameraToggle = onCameraToggle;
+    this.onPauseToggle = onPauseToggle;
+    this.onGamepadChange = onGamepadChange;
+    this.onUiNav = onUiNav;
+
+    this.heldCodes = new Set();
+    this.inMatch = false;
+    this.paused = false;
+
+    this.pending = {
+      shootPressed: false,
+      shootReleased: false,
+      passPressed: false,
+      lobPressed: false,
+      throughPressed: false,
+      switchPressed: false,
+    };
+
+    // Gamepad state
+    this.gamepadState = {
+      connected: false,
+      index: null,
+      id: '',
+      shortName: '',
+      isPlayStation: false,
+    };
+    this.padMove = { x: 0, z: 0, magnitude: 0, active: false };
+    this.padSprint = false;
+    this.padShootHeld = false;
+    this._padPrevBtns = new Array(18).fill(false);
+
+    // Touch state (screen-space joystick + held on-screen buttons), fed by TouchControls
+    this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
+    this.touchHeld = new Set();
+    // 'keyboard' | 'gamepad' | 'touch' | null: the device that produced input last
+    this.lastInputSource = null;
+
+    // World XZ direction of screen-right and screen-down for the match camera.
+    // Default = camera on the South (+Z) side; the world wires the real basis via setScreenBasis().
+    this.screenBasis = { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
+    this._uiNavDir = { dx: 0, dy: 0 };
+    this._uiNavTimer = 0;
+
+    this._onKeyDown = this._handleKeyDown.bind(this);
+    this._onKeyUp = this._handleKeyUp.bind(this);
+    this._onBlur = this._handleBlur.bind(this);
+    this._onGamepadConnected = this._handleGamepadConnected.bind(this);
+    this._onGamepadDisconnected = this._handleGamepadDisconnected.bind(this);
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', this._onKeyDown);
+      window.addEventListener('keyup', this._onKeyUp);
+      window.addEventListener('blur', this._onBlur);
+      window.addEventListener('gamepadconnected', this._onGamepadConnected);
+      window.addEventListener('gamepaddisconnected', this._onGamepadDisconnected);
+    }
+  }
+
+  getGamepadInfo() {
+    return { ...this.gamepadState };
+  }
+
+  _updateGamepadMeta(pad) {
+    if (pad && pad.connected) {
+      const id = pad.id || 'Standard Gamepad';
+      const changed = !this.gamepadState.connected || this.gamepadState.id !== id || this.gamepadState.index !== pad.index;
+      if (changed) {
+        this.gamepadState = {
+          connected: true,
+          index: pad.index ?? 0,
+          id,
+          shortName: shortenPadName(id),
+          isPlayStation: detectPlayStation(id),
+        };
+        if (typeof this.onGamepadChange === 'function') {
+          this.onGamepadChange(this.getGamepadInfo());
+        }
+      }
+      return;
+    }
+
+    if (this.gamepadState.connected) {
+      this.gamepadState = {
+        connected: false,
+        index: null,
+        id: '',
+        shortName: '',
+        isPlayStation: false,
+      };
+      this.padMove = { x: 0, z: 0, magnitude: 0, active: false };
+      this.padSprint = false;
+      const wasShoot = this.padShootHeld;
+      this.padShootHeld = false;
+      this._padPrevBtns.fill(false);
+      this._uiNavDir = { dx: 0, dy: 0 };
+      this._uiNavTimer = 0;
+      if (wasShoot && this.inMatch && !this.paused && !this._anyHeld(SHOOT_CODES) && !this.touchHeld.has('shoot')) {
+        this.pending.shootReleased = true;
+      }
+      if (typeof this.onGamepadChange === 'function') {
+        this.onGamepadChange(this.getGamepadInfo());
+      }
+    }
+  }
+
+  _pickActiveGamepad() {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return null;
+    }
+    const pads = navigator.getGamepads();
+    if (!pads) return null;
+
+    if (this.gamepadState.index != null) {
+      const preferred = pads[this.gamepadState.index];
+      if (preferred && preferred.connected) return preferred;
+    }
+
+    let fallback = null;
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (p && p.connected) {
+        if (p.mapping === 'standard') return p;
+        if (!fallback) fallback = p;
+      }
+    }
+    return fallback;
+  }
+
+  _handleGamepadConnected(e) {
+    if (e?.gamepad) {
+      this._updateGamepadMeta(e.gamepad);
+    } else {
+      this._updateGamepadMeta(this._pickActiveGamepad());
+    }
+  }
+
+  _handleGamepadDisconnected() {
+    this._updateGamepadMeta(this._pickActiveGamepad());
+  }
+
+  /**
+   * Poll connected Standard Gamepad every animation frame (both match and menu/draft modes).
+   */
+  pollGamepad(dt = 0.016) {
+    const pad = this._pickActiveGamepad();
+    this._updateGamepadMeta(pad);
+    if (!pad) return;
+
+    const buttons = pad.buttons || [];
+    const axes = pad.axes || [];
+
+    const nowBtns = new Array(18).fill(false);
+    const rising = new Array(18).fill(false);
+    const falling = new Array(18).fill(false);
+
+    for (let i = 0; i < 18; i++) {
+      const thresh = i === 6 || i === 7 ? 0.25 : 0.35;
+      const down = isBtnPressed(buttons[i], thresh);
+      nowBtns[i] = down;
+      rising[i] = down && !this._padPrevBtns[i];
+      falling[i] = !down && this._padPrevBtns[i];
+      this._padPrevBtns[i] = down;
+    }
+
+    // Analog left stick with radial deadzone
+    const rawX = Number.isFinite(axes[0]) ? axes[0] : 0;
+    const rawY = Number.isFinite(axes[1]) ? axes[1] : 0;
+    const stickLen = Math.hypot(rawX, rawY);
+    let stickX = 0;
+    let stickY = 0;
+    let stickMag = 0;
+    if (stickLen > STICK_DEADZONE) {
+      stickMag = Math.min(1, (stickLen - STICK_DEADZONE) / (STICK_MAX - STICK_DEADZONE));
+      stickX = rawX / stickLen;
+      stickY = rawY / stickLen;
+    }
+
+    if (stickMag > 0 || rising.some(Boolean)) {
+      this.lastInputSource = 'gamepad';
+    }
+
+    // D-pad movement
+    const dpX = (nowBtns[15] ? 1 : 0) - (nowBtns[14] ? 1 : 0);
+    const dpY = (nowBtns[13] ? 1 : 0) - (nowBtns[12] ? 1 : 0);
+    if (dpX !== 0 || dpY !== 0) {
+      const dlen = Math.hypot(dpX, dpY) || 1;
+      this.padMove = { x: dpX / dlen, z: dpY / dlen, magnitude: 1, active: true };
+    } else if (stickMag > 0) {
+      this.padMove = { x: stickX, z: stickY, magnitude: stickMag, active: true };
+    } else {
+      this.padMove = { x: 0, z: 0, magnitude: 0, active: false };
+    }
+
+    // Active match pitch controls
+    if (this.inMatch && !this.paused) {
+      this._uiNavDir = { dx: 0, dy: 0 };
+      this._uiNavTimer = 0;
+
+      if (rising[9]) {
+        // Start / Options toggles pause cleanly
+        this.padSprint = false;
+        this.padShootHeld = false;
+        if (typeof this.onPauseToggle === 'function') {
+          this.onPauseToggle();
+        }
+        return;
+      }
+
+      if ((rising[8] || rising[11]) && typeof this.onCameraToggle === 'function') {
+        this.onCameraToggle();
+      }
+
+      this.padSprint = Boolean(nowBtns[7] || nowBtns[5]);
+
+      if (rising[0]) this.pending.passPressed = true;
+      if (rising[2]) this.pending.lobPressed = true;
+      if (rising[3]) this.pending.throughPressed = true;
+      if (rising[4]) this.pending.switchPressed = true;
+
+      const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');
+      this.padShootHeld = Boolean(nowBtns[1]);
+      if (rising[1]) {
+        this.pending.shootPressed = true;
+      } else if (falling[1] && !otherShootHeld) {
+        this.pending.shootReleased = true;
+      }
+      return;
+    }
+
+    // Menu / Draft / Pause / Fulltime navigation
+    this.padSprint = false;
+    this.padShootHeld = false;
+
+    if (this.inMatch && this.paused && rising[9]) {
+      if (typeof this.onPauseToggle === 'function') {
+        this.onPauseToggle();
+      }
+      return;
+    }
+
+    let navDx = dpX;
+    let navDy = dpY;
+    if (navDx === 0 && Math.abs(rawX) > 0.55) navDx = Math.sign(rawX);
+    if (navDy === 0 && Math.abs(rawY) > 0.55) navDy = Math.sign(rawY);
+
+    let dirPulseX = 0;
+    let dirPulseY = 0;
+    const step = Math.min(Math.max(dt || 0.016, 0.001), 0.1);
+
+    if (navDx !== this._uiNavDir.dx || navDy !== this._uiNavDir.dy) {
+      this._uiNavDir = { dx: navDx, dy: navDy };
+      if (navDx !== 0 || navDy !== 0) {
+        dirPulseX = navDx;
+        dirPulseY = navDy;
+        this._uiNavTimer = UI_REPEAT_INITIAL;
+      } else {
+        this._uiNavTimer = 0;
+      }
+    } else if (navDx !== 0 || navDy !== 0) {
+      this._uiNavTimer -= step;
+      if (this._uiNavTimer <= 0) {
+        dirPulseX = navDx;
+        dirPulseY = navDy;
+        this._uiNavTimer = UI_REPEAT_RATE;
+      }
+    }
+
+    const hasBtnAction =
+      rising[0] || rising[1] || rising[2] || rising[3] ||
+      rising[4] || rising[5] || rising[8] || rising[9];
+
+    if (dirPulseX !== 0 || dirPulseY !== 0 || hasBtnAction) {
+      this.onUiNav?.({
+        dx: dirPulseX,
+        dy: dirPulseY,
+        confirm: rising[0],
+        cancel: rising[1],
+        altX: rising[2],
+        altY: rising[3],
+        lb: rising[4],
+        rb: rising[5],
+        select: rising[8],
+        start: rising[9],
+      });
+    }
+  }
+
+  rumble({ duration = 140, strong = 0.4, weak = 0.4 } = {}) {
+    try {
+      const pad = this._pickActiveGamepad();
+      const act = pad?.vibrationActuator;
+      if (act && typeof act.playEffect === 'function') {
+        const res = act.playEffect('dual-rumble', {
+          startDelay: 0,
+          duration: Math.max(20, Math.min(800, duration)),
+          weakMagnitude: Math.max(0, Math.min(1, weak)),
+          strongMagnitude: Math.max(0, Math.min(1, strong)),
+        });
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore browsers without vibrationActuator support
+    }
+  }
+
+  setInMatch(active) {
+    this.inMatch = Boolean(active);
+    if (!this.inMatch) {
+      this.reset();
+    }
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (this.paused) {
+      this.reset();
+    }
+  }
+
+  reset() {
+    this.heldCodes.clear();
+    this.padMove = { x: 0, z: 0, magnitude: 0, active: false };
+    this.padSprint = false;
+    this.padShootHeld = false;
+    this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
+    this.touchHeld.clear();
+    this._uiNavDir = { dx: 0, dy: 0 };
+    this._uiNavTimer = 0;
+    this.pending.shootPressed = false;
+    this.pending.shootReleased = false;
+    this.pending.passPressed = false;
+    this.pending.lobPressed = false;
+    this.pending.throughPressed = false;
+    this.pending.switchPressed = false;
+  }
+
+  _normalizeCode(e) {
+    if (e.code) return e.code;
+    const k = String(e.key || '').toLowerCase();
+    const fallbackMap = {
+      w: 'KeyW',
+      a: 'KeyA',
+      s: 'KeyS',
+      d: 'KeyD',
+      e: 'KeyE',
+      f: 'KeyF',
+      j: 'KeyJ',
+      k: 'KeyK',
+      l: 'KeyL',
+      q: 'KeyQ',
+      x: 'KeyX',
+      z: 'KeyZ',
+      c: 'KeyC',
+      p: 'KeyP',
+      ' ': 'Space',
+      tab: 'Tab',
+      escape: 'Escape',
+      shift: 'ShiftLeft',
+      arrowup: 'ArrowUp',
+      arrowdown: 'ArrowDown',
+      arrowleft: 'ArrowLeft',
+      arrowright: 'ArrowRight',
+    };
+    return fallbackMap[k] || '';
+  }
+
+  _handleKeyDown(e) {
+    if (isEditableElement(e.target)) return;
+    const code = this._normalizeCode(e);
+    if (!code) return;
+    this.lastInputSource = 'keyboard';
+
+    // Pause toggle works whenever in match (even while paused)
+    if (this.inMatch && PAUSE_CODES.has(code)) {
+      if (!e.repeat) {
+        e.preventDefault();
+        if (typeof this.onPauseToggle === 'function') {
+          this.onPauseToggle();
+        }
+      }
+      return;
+    }
+
+    if (!this.inMatch || this.paused) return;
+
+    if (PREVENT_DEFAULT_CODES.has(code)) {
+      e.preventDefault();
+    }
+
+    // Camera toggle fires once on non-repeat keydown
+    if (CAMERA_CODES.has(code)) {
+      if (!e.repeat && typeof this.onCameraToggle === 'function') {
+        this.onCameraToggle();
+      }
+      return;
+    }
+
+    const wasHeld = this.heldCodes.has(code);
+    this.heldCodes.add(code);
+
+    if (!wasHeld && !e.repeat) {
+      if (SHOOT_CODES.has(code)) {
+        this.pending.shootPressed = true;
+      } else if (PASS_CODES.has(code)) {
+        this.pending.passPressed = true;
+      } else if (LOB_CODES.has(code)) {
+        this.pending.lobPressed = true;
+      } else if (THROUGH_CODES.has(code)) {
+        this.pending.throughPressed = true;
+      } else if (SWITCH_CODES.has(code)) {
+        this.pending.switchPressed = true;
+      }
+    }
+  }
+
+  _handleKeyUp(e) {
+    const code = this._normalizeCode(e);
+    if (!code) return;
+
+    const wasKbShoot = this._anyHeld(SHOOT_CODES);
+    this.heldCodes.delete(code);
+
+    if (
+      this.inMatch &&
+      !this.paused &&
+      SHOOT_CODES.has(code) &&
+      wasKbShoot &&
+      !this._anyHeld(SHOOT_CODES) &&
+      !this.padShootHeld &&
+      !this.touchHeld.has('shoot')
+    ) {
+      this.pending.shootReleased = true;
+    }
+  }
+
+  _handleBlur() {
+    this.reset();
+  }
+
+  // Programmatic key helper for automated tests or virtual controls
+  setVirtualKey(code, pressed) {
+    const wasShootHeld = this.isShootHeld();
+    if (pressed) {
+      const wasHeld = this.heldCodes.has(code);
+      this.heldCodes.add(code);
+      if (!wasHeld) {
+        if (SHOOT_CODES.has(code)) this.pending.shootPressed = true;
+        else if (PASS_CODES.has(code)) this.pending.passPressed = true;
+        else if (LOB_CODES.has(code)) this.pending.lobPressed = true;
+        else if (THROUGH_CODES.has(code)) this.pending.throughPressed = true;
+        else if (SWITCH_CODES.has(code)) this.pending.switchPressed = true;
+        else if (CAMERA_CODES.has(code) && typeof this.onCameraToggle === 'function') this.onCameraToggle();
+        else if (PAUSE_CODES.has(code) && typeof this.onPauseToggle === 'function') this.onPauseToggle();
+      }
+    } else {
+      this.heldCodes.delete(code);
+      if (SHOOT_CODES.has(code) && wasShootHeld && !this.isShootHeld()) {
+        this.pending.shootReleased = true;
+      }
+    }
+  }
+
+  /**
+   * Touch joystick in SCREEN space (sx = right, sy = down; any length, it is normalised) with
+   * analog magnitude [0..1]. Magnitude 0 (or no args) releases the stick.
+   */
+  setTouchMove(sx = 0, sy = 0, magnitude = 0) {
+    const len = Math.hypot(sx, sy);
+    const mag = Math.max(0, Math.min(1, Number(magnitude) || 0));
+    if (len < 1e-6 || mag <= 0) {
+      this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
+      return;
+    }
+    this.touchMove = { x: sx / len, z: sy / len, magnitude: mag, active: true };
+    this.lastInputSource = 'touch';
+  }
+
+  /**
+   * On-screen button press / release. name: 'shoot' | 'pass' | 'lob' | 'through' | 'switch' | 'sprint'.
+   * Rising edges queue the same one-shot actions as keyboard / pad; 'shoot' and 'sprint' are held.
+   */
+  setTouchButton(name, pressed) {
+    if (pressed) this.lastInputSource = 'touch';
+    const wasHeld = this.touchHeld.has(name);
+    if (!this.inMatch || this.paused) {
+      this.touchHeld.delete(name);
+      return;
+    }
+    if (pressed) {
+      if (wasHeld) return;
+      this.touchHeld.add(name);
+      if (name === 'shoot') this.pending.shootPressed = true;
+      else if (name === 'pass') this.pending.passPressed = true;
+      else if (name === 'lob') this.pending.lobPressed = true;
+      else if (name === 'through') this.pending.throughPressed = true;
+      else if (name === 'switch') this.pending.switchPressed = true;
+      return;
+    }
+    if (!wasHeld) return;
+    this.touchHeld.delete(name);
+    if (name === 'shoot' && !this._anyHeld(SHOOT_CODES) && !this.padShootHeld) {
+      this.pending.shootReleased = true;
+    }
+  }
+
+  /** Release every touch input (e.g. the touch layer was hidden mid-gesture). */
+  clearTouch() {
+    this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
+    if (this.touchHeld.has('shoot')) this.setTouchButton('shoot', false);
+    this.touchHeld.clear();
+  }
+
+  _anyHeld(codeSet) {
+    for (const c of codeSet) {
+      if (this.heldCodes.has(c)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Set the world-space XZ directions that screen-right and screen-down map to
+   * (usually StadiumCameraController.getScreenBasis()). Keeps arrows / stick / d-pad
+   * moving the player in the same direction ON SCREEN whichever side the camera is on.
+   */
+  setScreenBasis(basis) {
+    const r = basis?.right;
+    const d = basis?.down;
+    if (!r || !d || ![r.x, r.z, d.x, d.z].every(Number.isFinite)) return;
+    this.screenBasis = { right: { x: r.x, z: r.z }, down: { x: d.x, z: d.z } };
+  }
+
+  _screenToWorld(sx, sy, magnitude) {
+    const { right, down } = this.screenBasis;
+    const x = right.x * sx + down.x * sy;
+    const z = right.z * sx + down.z * sy;
+    const len = Math.hypot(x, z);
+    if (len < 1e-6) return { x: 0, z: 0, magnitude: 0, active: false };
+    return { x: x / len, z: z / len, magnitude, active: true };
+  }
+
+  /**
+   * Returns normalized WORLD XZ input vector + analog magnitude [0..1].
+   * Input is read screen-relative (Right/Left/Up/Down on screen, stick X right / Y down)
+   * and converted to world space through screenBasis, so every consumer (movement,
+   * pass/lob/through aim, shot Z bias, tackle lunge) stays consistent with the view.
+   */
+  getMoveVector() {
+    if (!this.inMatch || this.paused) {
+      return { x: 0, z: 0, magnitude: 0, active: false };
+    }
+
+    let sx = 0;
+    let sy = 0;
+    if (this._anyHeld(RIGHT_CODES)) sx += 1;
+    if (this._anyHeld(LEFT_CODES)) sx -= 1;
+    if (this._anyHeld(DOWN_CODES)) sy += 1;
+    if (this._anyHeld(UP_CODES)) sy -= 1;
+
+    if (sx !== 0 || sy !== 0) {
+      return this._screenToWorld(sx, sy, 1);
+    }
+
+    if (this.touchMove.active) {
+      // touchMove holds the screen-space joystick (x = right, z = down)
+      return this._screenToWorld(this.touchMove.x, this.touchMove.z, this.touchMove.magnitude);
+    }
+
+    if (this.padMove.active) {
+      // padMove holds screen-space stick / d-pad (x = right, z = down)
+      return this._screenToWorld(this.padMove.x, this.padMove.z, this.padMove.magnitude);
+    }
+
+    return { x: 0, z: 0, magnitude: 0, active: false };
+  }
+
+  isSprinting() {
+    return this.inMatch && !this.paused && (this._anyHeld(SPRINT_CODES) || this.padSprint || this.touchHeld.has('sprint'));
+  }
+
+  isShootHeld() {
+    return this.inMatch && !this.paused && (this._anyHeld(SHOOT_CODES) || this.padShootHeld || this.touchHeld.has('shoot'));
+  }
+
+  hasAnyActiveInput() {
+    return (
+      this.getMoveVector().active ||
+      this.pending.shootPressed ||
+      this.pending.passPressed ||
+      this.pending.lobPressed ||
+      this.pending.throughPressed
+    );
+  }
+
+  consumeActions() {
+    const out = {
+      shootPressed: this.pending.shootPressed,
+      shootReleased: this.pending.shootReleased,
+      passPressed: this.pending.passPressed,
+      lobPressed: this.pending.lobPressed,
+      throughPressed: this.pending.throughPressed,
+      switchPressed: this.pending.switchPressed,
+    };
+    this.pending.shootPressed = false;
+    this.pending.shootReleased = false;
+    this.pending.passPressed = false;
+    this.pending.lobPressed = false;
+    this.pending.throughPressed = false;
+    this.pending.switchPressed = false;
+    return out;
+  }
+
+  dispose() {
+    this.reset();
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('keydown', this._onKeyDown);
+      window.removeEventListener('keyup', this._onKeyUp);
+      window.removeEventListener('blur', this._onBlur);
+      window.removeEventListener('gamepadconnected', this._onGamepadConnected);
+      window.removeEventListener('gamepaddisconnected', this._onGamepadDisconnected);
+    }
+  }
+}

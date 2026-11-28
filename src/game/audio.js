@@ -1,0 +1,437 @@
+// MatchAudio — Web Audio API controller with HTMLAudio fallback for the Night LEGO Stadium match.
+// Loads /assets/audio/{ambient,doping,cheer,kick1,kick2,ooh,whistle}.mp3
+// The match crowd loop is `doping` (Wisła fans' chant); `ambient` is only the fallback if it fails to decode.
+// Auto-unlocks cleanly on first user gesture with zero unhandled promise rejections.
+
+const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle'];
+
+// doping.mp3 = 0.1 s of wrap-around padding + seamless loop + 0.1 s padding (hides MP3 encoder delay)
+const DOPING_LOOP_START = 0.1;
+const DOPING_LOOP_LENGTH = 110.327;
+const CROWD_VOLUME = 0.32;
+// Goal duck: the chant drops under the cheer SFX, then comes back
+const DUCK_LEVEL = 0.45;
+const DUCK_ATTACK_SEC = 0.15;
+const DUCK_HOLD_SEC = 4.5;
+const DUCK_RELEASE_SEC = 2.0;
+
+export class MatchAudio {
+  constructor(basePath = '/assets/audio') {
+    this.basePath = basePath.replace(/\/+$/, '');
+    this.ctx = null;
+    this.masterGain = null;
+    this.buffers = new Map();
+    this.htmlPool = new Map();
+
+    this.ambientSource = null;
+    this.ambientGain = null;
+    this.ambientHtml = null;
+    this.ambientWanted = false;
+    this.ambientVolume = CROWD_VOLUME;
+    this.duckTimer = null;
+    this.loaded = false;
+
+    this.muted = false;
+    this.unlocked = false;
+    this.loadingPromise = null;
+    this.disposed = false;
+
+    this._onGesture = this._handleFirstGesture.bind(this);
+    this._bindUnlockListeners();
+  }
+
+  _bindUnlockListeners() {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('pointerdown', this._onGesture, { passive: true });
+    window.addEventListener('keydown', this._onGesture, { passive: true });
+    window.addEventListener('touchstart', this._onGesture, { passive: true });
+  }
+
+  _unbindUnlockListeners() {
+    if (typeof window === 'undefined' || typeof window.removeEventListener !== 'function') return;
+    window.removeEventListener('pointerdown', this._onGesture);
+    window.removeEventListener('keydown', this._onGesture);
+    window.removeEventListener('touchstart', this._onGesture);
+  }
+
+  _handleFirstGesture() {
+    this.unlock();
+  }
+
+  _ensureContext() {
+    if (this.ctx || typeof window === 'undefined') return this.ctx;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 1;
+      this.masterGain.connect(this.ctx.destination);
+    } catch {
+      this.ctx = null;
+      this.masterGain = null;
+    }
+    return this.ctx;
+  }
+
+  unlock() {
+    if (this.disposed) return;
+    const ctx = this._ensureContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    this.unlocked = true;
+    this._unbindUnlockListeners();
+
+    // Start ambient seamlessly if match already requested it before user gesture
+    if (this.ambientWanted && !this.ambientSource && !this.ambientHtml) {
+      this._startAmbientInternal();
+    }
+  }
+
+  init() {
+    return this.load();
+  }
+
+  async load() {
+    if (this.disposed) return;
+    if (this.loadingPromise) return this.loadingPromise;
+
+    this.loadingPromise = Promise.all(
+      SOUND_NAMES.map(async (name) => {
+        const url = `${this.basePath}/${name}.mp3`;
+        // Try Web Audio buffer decode first
+        const ctx = this._ensureContext();
+        if (ctx && typeof fetch === 'function') {
+          try {
+            const res = await fetch(url);
+            if (res.ok) {
+              const arr = await res.arrayBuffer();
+              const buf = await ctx.decodeAudioData(arr.slice(0));
+              if (!this.disposed) {
+                this.buffers.set(name, buf);
+              }
+              return;
+            }
+          } catch {
+            // Fall through to HTMLAudioElement fallback
+          }
+        }
+
+        // Graceful HTMLAudio fallback
+        if (typeof Audio !== 'undefined' && !this.disposed) {
+          try {
+            const el = new Audio(url);
+            el.preload = 'auto';
+            this.htmlPool.set(name, el);
+          } catch {
+            // Audio unavailable in headless environment
+          }
+        }
+      })
+    ).then(() => {
+      this.loaded = true;
+      if (this.ambientWanted && !this.disposed && !this.ambientSource && !this.ambientHtml) {
+        this._startAmbientInternal();
+      }
+    });
+
+    return this.loadingPromise;
+  }
+
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+    if (this.masterGain && this.ctx) {
+      try {
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.03);
+      } catch {
+        this.masterGain.gain.value = this.muted ? 0 : 1;
+      }
+    }
+    if (this.ambientHtml) {
+      this.ambientHtml.muted = this.muted;
+    }
+    return this.muted;
+  }
+
+  toggleMute() {
+    return this.setMuted(!this.muted);
+  }
+
+  isMuted() {
+    return this.muted;
+  }
+
+  startAmbient(volume = CROWD_VOLUME) {
+    if (this.disposed) return;
+    this.ambientVolume = volume;
+    this.ambientWanted = true;
+    if (!this.loadingPromise) {
+      this.load().catch(() => {});
+    }
+    this._startAmbientInternal();
+  }
+
+  _startAmbientInternal() {
+    if (this.disposed || !this.ambientWanted) return;
+
+    // Web Audio looping ambient with smooth fade-in
+    // Wait for the chant to finish decoding; use the old ambient only if it failed
+    const doping = this.buffers.get('doping');
+    const buf = doping || (this.loaded ? this.buffers.get('ambient') : null);
+    if (this.ctx && this.masterGain && buf) {
+      if (this.ambientSource) return;
+      try {
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        if (buf === doping) {
+          src.loopStart = DOPING_LOOP_START;
+          src.loopEnd = DOPING_LOOP_START + DOPING_LOOP_LENGTH;
+        }
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, this.ctx.currentTime);
+        gain.gain.linearRampToValueAtTime(this.ambientVolume, this.ctx.currentTime + 0.8);
+
+        src.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(0, buf === doping ? DOPING_LOOP_START : 0);
+
+        this.ambientSource = src;
+        this.ambientGain = gain;
+      } catch {
+        // Ignore autoplay restrictions until next gesture
+      }
+      return;
+    }
+
+    // HTMLAudio fallback
+    const template = this.htmlPool.get('doping') || this.htmlPool.get('ambient');
+    if (template && !this.ambientHtml) {
+      try {
+        const el = template.cloneNode(true);
+        el.loop = true;
+        el.volume = this.ambientVolume;
+        el.muted = this.muted;
+        const p = el.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            this.ambientHtml = null;
+          });
+        }
+        this.ambientHtml = el;
+      } catch {
+        this.ambientHtml = null;
+      }
+    }
+  }
+
+  stopAmbient() {
+    this.ambientWanted = false;
+    clearTimeout(this.duckTimer);
+    if (this.ambientSource) {
+      try {
+        this.ambientSource.stop();
+        this.ambientSource.disconnect();
+      } catch {
+        // already stopped
+      }
+      this.ambientSource = null;
+    }
+    if (this.ambientGain) {
+      try {
+        this.ambientGain.disconnect();
+      } catch {}
+      this.ambientGain = null;
+    }
+    if (this.ambientHtml) {
+      try {
+        this.ambientHtml.pause();
+        this.ambientHtml.currentTime = 0;
+      } catch {}
+      this.ambientHtml = null;
+    }
+  }
+
+  _duckAmbient() {
+    const full = this.ambientVolume;
+    const low = full * DUCK_LEVEL;
+    if (this.ambientGain && this.ctx) {
+      try {
+        const g = this.ambientGain.gain;
+        const t = this.ctx.currentTime;
+        const now = g.value;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(now, t);
+        g.linearRampToValueAtTime(low, t + DUCK_ATTACK_SEC);
+        g.setValueAtTime(low, t + DUCK_ATTACK_SEC + DUCK_HOLD_SEC);
+        g.linearRampToValueAtTime(full, t + DUCK_ATTACK_SEC + DUCK_HOLD_SEC + DUCK_RELEASE_SEC);
+      } catch {
+        // Ducking is cosmetic
+      }
+      return;
+    }
+    if (this.ambientHtml) {
+      clearTimeout(this.duckTimer);
+      this.ambientHtml.volume = low;
+      this.duckTimer = setTimeout(() => {
+        if (this.ambientHtml) this.ambientHtml.volume = full;
+      }, (DUCK_HOLD_SEC + DUCK_RELEASE_SEC) * 1000);
+    }
+  }
+
+  play(name, { volume = 0.75, rate = 1.0 } = {}) {
+    if (this.disposed || this.muted) return;
+    if (!this.loadingPromise) {
+      this.load().catch(() => {});
+    }
+
+    const buf = this.buffers.get(name);
+    if (this.ctx && this.masterGain && buf) {
+      try {
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = Math.max(0.5, Math.min(2.0, rate));
+
+        const gain = this.ctx.createGain();
+        gain.gain.value = Math.max(0, Math.min(1.5, volume));
+
+        src.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(0);
+      } catch {
+        // Ignore audio errors
+      }
+      return;
+    }
+
+    // HTMLAudio fallback
+    const template = this.htmlPool.get(name);
+    if (template) {
+      try {
+        const el = template.cloneNode(true);
+        el.volume = Math.max(0, Math.min(1, volume));
+        el.playbackRate = Math.max(0.5, Math.min(2.0, rate));
+        const p = el.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {
+        // Ignore playback errors
+      }
+    }
+  }
+
+  playKick(power = 0.5) {
+    const p = Math.max(0, Math.min(1, power));
+    const sound = p >= 0.55 ? 'kick2' : 'kick1';
+    const rate = 0.94 + Math.random() * 0.14 + p * 0.06;
+    const volume = 0.48 + p * 0.42;
+    this.play(sound, { volume, rate });
+  }
+
+  playPass() {
+    this.playKick(0.32);
+  }
+
+  playShot(power = 0.8) {
+    this.playKick(Math.max(0.6, power));
+  }
+
+  playWhistle(kind = 'kickoff') {
+    if (kind === 'fulltime') {
+      this.play('whistle', { volume: 0.32, rate: 1.02 });
+      setTimeout(() => {
+        if (!this.disposed) this.play('whistle', { volume: 0.34, rate: 0.96 });
+      }, 340);
+      return;
+    }
+    if (kind === 'halftime') {
+      this.play('whistle', { volume: 0.32, rate: 0.98 });
+      return;
+    }
+    if (kind === 'short') {
+      this.play('whistle', { volume: 0.24, rate: 1.08 });
+      return;
+    }
+    this.play('whistle', { volume: 0.3, rate: 1.0 });
+  }
+
+  playCheer() {
+    this._duckAmbient();
+    this.play('cheer', { volume: 1.3, rate: 1.0 });
+  }
+
+  playOoh() {
+    this.play('ooh', { volume: 0.76, rate: 0.96 + Math.random() * 0.08 });
+  }
+
+  /**
+   * Optional convenience bridge: pass directly to MatchEngine's `onEvent` callback.
+   */
+  handleMatchEvent(evt) {
+    if (!evt || this.disposed) return;
+    switch (evt.type) {
+      case 'kickoff':
+      case 'second_half':
+      case 'whistle':
+        this.playWhistle('kickoff');
+        break;
+      case 'kick':
+      case 'pass':
+      case 'shot':
+        this.playKick(evt.power ?? (evt.type === 'shot' ? 0.9 : 0.45));
+        break;
+      case 'tackle':
+        if (evt.success) this.playKick(0.35);
+        break;
+      case 'post':
+      case 'crossbar':
+      case 'near_miss':
+      case 'nearMiss':
+        this.playOoh();
+        break;
+      case 'save':
+        this.playKick(0.45);
+        this.playOoh();
+        break;
+      case 'setPiece':
+      case 'throw_in':
+      case 'corner':
+      case 'goal_kick':
+        this.playWhistle('short');
+        break;
+      case 'goal':
+        this.playCheer();
+        break;
+      case 'halftime':
+        this.playWhistle('halftime');
+        break;
+      case 'fulltime':
+        this.playWhistle('fulltime');
+        break;
+      default:
+        break;
+    }
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.stopAmbient();
+    this._unbindUnlockListeners();
+    this.buffers.clear();
+    this.htmlPool.clear();
+    if (this.ctx) {
+      try {
+        this.ctx.close().catch(() => {});
+      } catch {}
+      this.ctx = null;
+      this.masterGain = null;
+    }
+  }
+}

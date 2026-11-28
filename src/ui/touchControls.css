@@ -1,0 +1,447 @@
+/* ==========================================================================
+   Touch controls (phones / tablets) — see src/game/touchControls.js
+   Same broadcast package as styles.css: navy ink, Wisła red, white type.
+   Own tokens (fallbacks) so this file works even if styles.css changes.
+   ========================================================================== */
+
+.tc-root,
+.tc-rotate {
+  --tc-red: var(--red, #c8102e);
+  --tc-red-hot: var(--red-hover, #dc1a3a);
+  --tc-ink: var(--ink, #0a1f44);
+  --tc-ink-950: var(--ink-950, #040c1d);
+  --tc-white: var(--white, #ffffff);
+  --tc-amber: var(--amber, #f5b833);
+  --tc-font: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  --tc-safe-t: env(safe-area-inset-top, 0px);
+  --tc-safe-r: env(safe-area-inset-right, 0px);
+  --tc-safe-b: env(safe-area-inset-bottom, 0px);
+  --tc-safe-l: env(safe-area-inset-left, 0px);
+}
+
+/* --- While touch mode is on --------------------------------------------- */
+
+/* Keyboard / pad hints and key caps mean nothing on a phone */
+body.is-touch .hud-controls-hint,
+body.is-touch [data-el='controls-hint'],
+body.is-touch .hud-tool-key,
+body.is-touch [data-el='resume-glyph'] {
+  display: none !important;
+}
+
+/* No page scroll, pinch / double-tap zoom, long-press menu or text selection during play */
+body.tc-playing {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* --- Layer ---------------------------------------------------------------- */
+
+.tc-root {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: none;
+  pointer-events: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  font-family: var(--tc-font);
+}
+
+.tc-root.is-visible {
+  display: block;
+}
+
+/* --- Floating joystick ------------------------------------------------------ */
+
+.tc-zone {
+  position: absolute;
+  left: 0;
+  top: calc(72px + var(--tc-safe-t));
+  bottom: 0;
+  width: 45%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.tc-stick {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  background: radial-gradient(circle, rgba(10, 31, 68, 0.22) 0%, rgba(10, 31, 68, 0.5) 100%);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.tc-stick.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.tc-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: var(--tc-white);
+  box-shadow:
+    inset 0 0 0 5px rgba(10, 31, 68, 0.14),
+    0 3px 10px rgba(0, 0, 0, 0.35);
+  will-change: transform;
+}
+
+.tc-stick-knob::after {
+  content: '';
+  position: absolute;
+  inset: 19px;
+  border-radius: 50%;
+  background: var(--tc-red);
+}
+
+/* Resting hint where the thumb usually lands; fades once the stick has been used */
+.tc-stick-ghost {
+  position: absolute;
+  left: calc(36px + var(--tc-safe-l));
+  bottom: calc(132px + var(--tc-safe-b));
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 12px;
+  font-weight: 800;
+  font-style: italic;
+  font-stretch: 62%;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.tc-root.has-used-stick .tc-stick-ghost {
+  opacity: 0;
+}
+
+/* --- Action buttons (right thumb arc) ------------------------------------- */
+
+.tc-actions {
+  position: absolute;
+  right: calc(12px + var(--tc-safe-r));
+  bottom: calc(10px + var(--tc-safe-b));
+  width: 262px;
+  height: 178px;
+  pointer-events: none;
+}
+
+.tc-btn {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin: 0;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  background: rgba(10, 31, 68, 0.58);
+  color: var(--tc-white);
+  font-family: var(--tc-font);
+  font-size: 13px;
+  font-weight: 800;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+  transition:
+    transform 0.08s ease-out,
+    background-color 0.08s ease-out,
+    opacity 0.2s ease;
+}
+
+.tc-btn-label {
+  position: relative; /* above the charge ring */
+  padding: 0 4px;
+  pointer-events: none;
+}
+
+.tc-btn-xl {
+  width: 78px;
+  height: 78px;
+  font-size: 16px;
+}
+
+.tc-btn-lg {
+  width: 68px;
+  height: 68px;
+  font-size: 14px;
+}
+
+.tc-btn-md {
+  width: 58px;
+  height: 58px;
+}
+
+/* Arc: shot in the thumb's home spot, pass beside it, through / lob above, sprint outside */
+.tc-btn-shoot {
+  right: 10px;
+  bottom: 16px;
+  background: rgba(200, 16, 46, 0.82);
+  border-color: var(--tc-white);
+}
+
+.tc-btn-pass {
+  right: 102px;
+  bottom: 4px;
+  background: rgba(255, 255, 255, 0.86);
+  border-color: var(--tc-white);
+  color: var(--tc-ink);
+  text-shadow: none;
+}
+
+.tc-btn-through {
+  right: 92px;
+  bottom: 88px;
+}
+
+.tc-btn-lob {
+  right: 20px;
+  bottom: 110px;
+}
+
+.tc-btn-sprint {
+  right: 188px;
+  bottom: 8px;
+}
+
+.tc-btn.is-pressed {
+  transform: scale(0.9);
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.tc-btn-shoot.is-pressed {
+  background: var(--tc-red-hot);
+}
+
+.tc-btn-pass.is-pressed {
+  background: var(--tc-white);
+}
+
+.tc-btn-sprint.is-pressed {
+  background: rgba(245, 184, 51, 0.6);
+}
+
+/* Defence: through ball has no defensive role of its own (pass already switches) */
+.tc-root[data-context='defend'] .tc-btn-through {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Shot power ring */
+.tc-charge {
+  position: absolute;
+  inset: -11px;
+  width: calc(100% + 22px);
+  height: calc(100% + 22px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.tc-btn-shoot.is-charging .tc-charge {
+  opacity: 1;
+}
+
+.tc-charge circle {
+  fill: none;
+  stroke-width: 6;
+}
+
+.tc-charge-track {
+  stroke: rgba(4, 12, 29, 0.55);
+}
+
+.tc-charge-fill {
+  stroke: var(--tc-white);
+  stroke-linecap: round;
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 100;
+}
+
+.tc-btn-shoot.is-full .tc-charge-fill {
+  stroke: var(--tc-amber);
+}
+
+/* --- Top buttons (only when the HUD has no tappable pause / camera) -------- */
+
+.tc-top {
+  position: absolute;
+  top: calc(10px + var(--tc-safe-t));
+  right: calc(12px + var(--tc-safe-r));
+  display: flex;
+  gap: 8px;
+}
+
+.tc-top.is-hidden {
+  display: none;
+}
+
+.tc-top-btn {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: rgba(10, 31, 68, 0.88);
+  color: var(--tc-white);
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.tc-top-btn svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.tc-top-btn[data-top='pause'] svg {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* --- Portrait: ask to rotate -------------------------------------------- */
+
+.tc-rotate {
+  display: none;
+}
+
+@media (orientation: portrait) {
+  .tc-rotate.is-active:not(.is-dismissed) {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    padding: calc(24px + var(--tc-safe-t)) 24px calc(24px + var(--tc-safe-b));
+    background: rgba(4, 12, 29, 0.84);
+    color: var(--tc-white);
+    font-family: var(--tc-font);
+    text-align: center;
+    touch-action: manipulation;
+  }
+}
+
+.tc-rotate-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 30px 24px;
+  background: var(--tc-ink);
+  border-top: 4px solid var(--tc-red);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+
+.tc-rotate-card strong {
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+
+.tc-rotate-sub {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.tc-rotate-ico svg {
+  width: 64px;
+  height: 64px;
+  fill: none;
+  stroke: var(--tc-white);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tc-rotate-ico .tc-rot-arrow {
+  stroke: var(--tc-red);
+}
+
+.tc-rotate-ico .tc-rot-phone {
+  transform-origin: 32px 30px;
+  animation: tc-rotate-phone 2.4s var(--ease-out, ease-out) infinite;
+}
+
+@keyframes tc-rotate-phone {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  55%,
+  100% {
+    transform: rotate(-90deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-btn,
+  .tc-stick-ghost {
+    transition: none;
+  }
+  .tc-rotate-ico .tc-rot-phone {
+    animation: none;
+  }
+}
+
+/* Portrait (after "graj w pionie"): sit above the HUD's bottom row (player card / minimap) */
+@media (orientation: portrait) {
+  .tc-actions {
+    bottom: calc(112px + var(--tc-safe-b));
+  }
+  .tc-stick-ghost {
+    bottom: calc(240px + var(--tc-safe-b));
+  }
+}
+
+/* Short landscape phones: tighten the arc a little */
+@media (max-height: 340px) {
+  .tc-actions {
+    transform: scale(0.9);
+    transform-origin: 100% 100%;
+  }
+  .tc-stick-ghost {
+    bottom: calc(110px + var(--tc-safe-b));
+  }
+}

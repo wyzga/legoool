@@ -1,0 +1,236 @@
+// HUD for the super shot: three SUPER stars on the player card (one per ball win), the armed
+// state of the shot-power bar, the "SUPER STRZAŁ!" title card, the aim hint with keycaps / pad
+// glyphs / touch text + auto-fire countdown, cinematic letterbox, impact flash and speed lines.
+// Touch: while aiming, a drag anywhere on screen (except the action buttons) moves the reticle.
+import './superShot.css';
+import { keyCap, padGlyph, arrowKeys } from './playerHelpers.js';
+
+const STAR_PATH =
+  'M12 1.8l2.95 6.6 7.2.72-5.42 4.8 1.56 7.08L12 17.36 5.71 21l1.56-7.08L1.85 9.12l7.2-.72z';
+const starSvg = () =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ss-star-shape" d="${STAR_PATH}"/></svg>`;
+
+export class SuperShotHud {
+  constructor({ maxStars = 3 } = {}) {
+    this.maxStars = maxStars;
+    this._stars = -1;
+    this._ready = null;
+    this._armed = false;
+    this._device = '';
+    this.drag = { id: null, x: 0, y: 0, dx: 0, dy: 0, active: false };
+
+    const layer = document.createElement('div');
+    layer.className = 'ss-layer';
+    layer.innerHTML = `
+      <div class="ss-speed" data-ss="speed"></div>
+      <div class="ss-bars"><i class="ss-bar-top"></i><i class="ss-bar-bot"></i></div>
+      <div class="ss-flash" data-ss="flash"></div>
+      <div class="ss-title" data-ss="title" aria-live="assertive">
+        <div class="ss-title-flag"><span class="ss-title-word">Super strzał!</span></div>
+        <div class="ss-title-sub" data-ss="title-sub">Wybierz miejsce</div>
+      </div>
+      <div class="ss-hint" data-ss="hint">
+        <div class="ss-hint-row" data-ss="hint-row"></div>
+        <div class="ss-hint-track"><i data-ss="hint-fill"></i></div>
+      </div>`;
+    document.body.appendChild(layer);
+    this.layer = layer;
+    this.el = {};
+    layer.querySelectorAll('[data-ss]').forEach((n) => {
+      this.el[n.dataset.ss] = n;
+    });
+
+    this.starsEl = document.createElement('div');
+    this.starsEl.className = 'ss-stars';
+    this.starsEl.setAttribute('role', 'img');
+    this.starsEl.innerHTML = `<span class="ss-stars-label">Super</span>${Array.from(
+      { length: maxStars },
+      (_, i) => `<span class="ss-star" data-i="${i}">${starSvg()}</span>`
+    ).join('')}`;
+    this.starEls = [...this.starsEl.querySelectorAll('.ss-star')];
+    this._mountStars();
+
+    this._onDown = this._handleDown.bind(this);
+    this._onMove = this._handleMove.bind(this);
+    this._onUp = this._handleUp.bind(this);
+    this._dragOn = false;
+  }
+
+  _mountStars() {
+    if (this.starsEl.isConnected) return true;
+    const card = document.querySelector('#hud-layer [data-el="player-card"]');
+    if (!card) return false;
+    card.appendChild(this.starsEl);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- stars / armed bar
+  setStars(n, ready) {
+    this._mountStars();
+    const c = Math.max(0, Math.min(this.maxStars, n | 0));
+    if (c !== this._stars) {
+      this.starEls.forEach((el, i) => {
+        const on = i < c;
+        if (on && !el.classList.contains('is-on') && this._stars >= 0) {
+          el.classList.remove('is-new');
+          void el.offsetWidth; // restart the pop animation
+          el.classList.add('is-new');
+        }
+        el.classList.toggle('is-on', on);
+      });
+      this.starsEl.setAttribute('aria-label', `Super strzał: ${c} z ${this.maxStars} gwiazdek`);
+      this._stars = c;
+    }
+    if (ready !== this._ready) {
+      this._ready = ready;
+      this.starsEl.classList.toggle('is-ready', Boolean(ready));
+    }
+  }
+
+  /** Shot-power bar shows the super state (meter full + in range while charging). */
+  setArmed(on) {
+    if (on === this._armed) return;
+    this._armed = on;
+    const row = document.querySelector('#hud-layer [data-el="power-row"]');
+    if (!row) return;
+    row.classList.toggle('ss-armed', on);
+    const label = row.querySelector('.hud-meter-label span');
+    if (label) {
+      if (on) {
+        if (this._labelText == null) this._labelText = label.textContent;
+        label.textContent = 'Super strzał';
+      } else if (this._labelText != null) {
+        label.textContent = this._labelText;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- aim
+  showAim(device, isPlayStation = false) {
+    document.body.classList.add('ss-aim');
+    this.layer.classList.add('is-aim');
+    this.setDevice(device, isPlayStation);
+    this.title(true, 'Wybierz miejsce');
+    this._enableDrag(true);
+  }
+
+  setDevice(device, isPlayStation = false) {
+    const d = device || 'keyboard';
+    const key = `${d}:${isPlayStation}`;
+    if (key === this._device) return;
+    this._device = key;
+    let html;
+    if (d === 'touch') {
+      html = `<span>Przeciągnij, by celować</span><span class="ss-dot">·</span><span class="ss-touch-btn">Strzał</span>`;
+    } else if (d === 'gamepad') {
+      html = `<span>Celuj</span>${padGlyph('ls', isPlayStation)}<span class="ss-dot">·</span><span>Strzał</span>${padGlyph('b', isPlayStation)}`;
+    } else {
+      html = `<span>Celuj</span>${arrowKeys()}<span class="ss-dot">·</span><span>Strzał</span>${keyCap('D')}`;
+    }
+    this.el['hint-row'].innerHTML = html;
+  }
+
+  /** remaining 0..1 of the auto-fire countdown; corner = aiming at a corner. */
+  updateAim(remaining, corner) {
+    this.el['hint-fill'].style.transform = `scaleX(${Math.max(0, Math.min(1, remaining)).toFixed(3)})`;
+    this.layer.classList.toggle('is-corner', Boolean(corner));
+  }
+
+  hideAim() {
+    document.body.classList.remove('ss-aim');
+    this.layer.classList.remove('is-aim', 'is-corner');
+    this._enableDrag(false);
+  }
+
+  title(on, sub = '') {
+    if (sub) this.el['title-sub'].textContent = sub;
+    this.layer.classList.toggle('show-title', on);
+  }
+
+  // ---------------------------------------------------------------- cinematic
+  cine(on) {
+    document.body.classList.toggle('ss-cine', on);
+    this.layer.classList.toggle('is-cine', on);
+  }
+
+  flash(strength = 1) {
+    const f = this.el.flash;
+    f.style.setProperty('--ss-flash', String(Math.min(1, strength)));
+    f.classList.remove('is-on');
+    void f.offsetWidth;
+    f.classList.add('is-on');
+  }
+
+  speedLines(amount) {
+    const a = Math.max(0, Math.min(1, amount));
+    this.el.speed.style.opacity = a.toFixed(3);
+    this.layer.classList.toggle('is-speed', a > 0.01);
+  }
+
+  // ---------------------------------------------------------------- touch drag aim
+  _enableDrag(on) {
+    if (on === this._dragOn) return;
+    this._dragOn = on;
+    const opt = { capture: true, passive: true };
+    if (on) {
+      window.addEventListener('pointerdown', this._onDown, opt);
+      window.addEventListener('pointermove', this._onMove, opt);
+      window.addEventListener('pointerup', this._onUp, opt);
+      window.addEventListener('pointercancel', this._onUp, opt);
+    } else {
+      window.removeEventListener('pointerdown', this._onDown, opt);
+      window.removeEventListener('pointermove', this._onMove, opt);
+      window.removeEventListener('pointerup', this._onUp, opt);
+      window.removeEventListener('pointercancel', this._onUp, opt);
+      this.drag.id = null;
+      this.drag.active = false;
+      this.drag.dx = 0;
+      this.drag.dy = 0;
+    }
+  }
+
+  _handleDown(e) {
+    if (e.pointerType === 'mouse' || this.drag.id != null) return;
+    if (e.target?.closest?.('.tc-btn, .tc-top-btn, button')) return;
+    this.drag.id = e.pointerId;
+    this.drag.x = e.clientX;
+    this.drag.y = e.clientY;
+    this.drag.active = true;
+  }
+
+  _handleMove(e) {
+    if (e.pointerId !== this.drag.id) return;
+    this.drag.dx += e.clientX - this.drag.x;
+    this.drag.dy += e.clientY - this.drag.y;
+    this.drag.x = e.clientX;
+    this.drag.y = e.clientY;
+  }
+
+  _handleUp(e) {
+    if (e.pointerId !== this.drag.id) return;
+    this.drag.id = null;
+    this.drag.active = false;
+  }
+
+  /** Accumulated drag (px) since the last call; active = a finger is down. */
+  takeDrag() {
+    const out = { dx: this.drag.dx, dy: this.drag.dy, active: this.drag.active };
+    this.drag.dx = 0;
+    this.drag.dy = 0;
+    return out;
+  }
+
+  reset() {
+    this.hideAim();
+    this.title(false);
+    this.cine(false);
+    this.speedLines(0);
+    this.setArmed(false);
+  }
+
+  dispose() {
+    this.reset();
+    this.layer.remove();
+    this.starsEl.remove();
+  }
+}

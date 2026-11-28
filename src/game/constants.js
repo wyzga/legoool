@@ -1,0 +1,496 @@
+// Shared gameplay constants, pitch geometry, 6v6 formations, difficulty presets, and squad helpers.
+// Coordinate contract (Three.js right-handed Y-up):
+// - Pitch grass at Y = 0, centered at (0, 0, 0)
+// - X in [-30, +30] (length 60): RED (user) defends X = -30, attacks X = +30; BLUE (AI) defends X = +30, attacks X = -30
+// - Z in [-19, +19] (width 38)
+// - Goals: Z in [-3.8, +3.8], Y in [0, 3.0], net depth 2.4 behind goal lines (X in [-32.4, -30] and [+30, +32.4])
+// - Player yaw: 0 = facing +Z, +PI/2 = facing +X, -PI/2 = facing -X (matches Three.js rotation.y for +Z-facing rig)
+
+export const PITCH = Object.freeze({
+  LENGTH: 60,
+  WIDTH: 38,
+  HALF_LENGTH: 30,
+  HALF_WIDTH: 19,
+  GOAL_WIDTH: 7.6,
+  GOAL_HALF_WIDTH: 3.8,
+  GOAL_HEIGHT: 3.0,
+  GOAL_DEPTH: 2.4,
+  POST_RADIUS: 0.14,
+  PENALTY_DEPTH: 9.5,
+  PENALTY_HALF_WIDTH: 9.2,
+  GOAL_AREA_DEPTH: 4.0,
+  GOAL_AREA_HALF_WIDTH: 5.4,
+  CENTER_CIRCLE_RADIUS: 5.5,
+  PENALTY_SPOT_X: 22.5,
+});
+
+export const BALL_RADIUS = 0.44;
+export const PLAYER_RADIUS = 0.85;
+export const PLAYER_HEIGHT = 2.35;
+
+export const SLOTS_6V6 = Object.freeze(['GK', 'DEF_L', 'DEF_R', 'MID_L', 'MID_R', 'FWD']);
+
+export const SLOT_ROLES = Object.freeze({
+  GK: 'GK',
+  DEF_L: 'DEF',
+  DEF_R: 'DEF',
+  MID_L: 'MID',
+  MID_R: 'MID',
+  FWD: 'FWD',
+});
+
+// Exact 6v6 home formation anchors (1 GK + 2 DEF + 2 MID + 1 FWD)
+export const FORMATIONS_6V6 = Object.freeze({
+  red: Object.freeze([
+    Object.freeze({ slot: 'GK', role: 'GK', x: -28.0, z: 0.0 }),
+    Object.freeze({ slot: 'DEF_L', role: 'DEF', x: -16.5, z: -7.5 }),
+    Object.freeze({ slot: 'DEF_R', role: 'DEF', x: -16.5, z: 7.5 }),
+    Object.freeze({ slot: 'MID_L', role: 'MID', x: -5.5, z: -8.5 }),
+    Object.freeze({ slot: 'MID_R', role: 'MID', x: -5.5, z: 8.5 }),
+    Object.freeze({ slot: 'FWD', role: 'FWD', x: 5.5, z: 0.0 }),
+  ]),
+  blue: Object.freeze([
+    Object.freeze({ slot: 'GK', role: 'GK', x: 28.0, z: 0.0 }),
+    Object.freeze({ slot: 'DEF_L', role: 'DEF', x: 16.5, z: 7.5 }),
+    Object.freeze({ slot: 'DEF_R', role: 'DEF', x: 16.5, z: -7.5 }),
+    Object.freeze({ slot: 'MID_L', role: 'MID', x: 5.5, z: 8.5 }),
+    Object.freeze({ slot: 'MID_R', role: 'MID', x: 5.5, z: -8.5 }),
+    Object.freeze({ slot: 'FWD', role: 'FWD', x: -5.5, z: 0.0 }),
+  ]),
+});
+
+// Kickoff placements ensuring kicking team FWD is ready on the ball and defending team starts outside center circle
+export const KICKOFF_POSITIONS_6V6 = Object.freeze({
+  redKickoff: Object.freeze({
+    red: Object.freeze([
+      Object.freeze({ x: -28.0, z: 0.0 }),
+      Object.freeze({ x: -16.0, z: -6.8 }),
+      Object.freeze({ x: -16.0, z: 6.8 }),
+      Object.freeze({ x: -5.2, z: -7.2 }),
+      Object.freeze({ x: -5.2, z: 7.2 }),
+      Object.freeze({ x: -1.15, z: 0.0 }),
+    ]),
+    blue: Object.freeze([
+      Object.freeze({ x: 28.0, z: 0.0 }),
+      Object.freeze({ x: 18.0, z: 6.8 }),
+      Object.freeze({ x: 18.0, z: -6.8 }),
+      Object.freeze({ x: 9.8, z: 7.4 }),
+      Object.freeze({ x: 9.8, z: -7.4 }),
+      Object.freeze({ x: 6.5, z: 0.0 }),
+    ]),
+  }),
+  blueKickoff: Object.freeze({
+    red: Object.freeze([
+      Object.freeze({ x: -28.0, z: 0.0 }),
+      Object.freeze({ x: -18.0, z: -6.8 }),
+      Object.freeze({ x: -18.0, z: 6.8 }),
+      Object.freeze({ x: -9.8, z: -7.4 }),
+      Object.freeze({ x: -9.8, z: 7.4 }),
+      Object.freeze({ x: -6.5, z: 0.0 }),
+    ]),
+    blue: Object.freeze([
+      Object.freeze({ x: 28.0, z: 0.0 }),
+      Object.freeze({ x: 16.0, z: 6.8 }),
+      Object.freeze({ x: 16.0, z: -6.8 }),
+      Object.freeze({ x: 5.2, z: 7.2 }),
+      Object.freeze({ x: 5.2, z: -7.2 }),
+      Object.freeze({ x: 1.15, z: 0.0 }),
+    ]),
+  }),
+});
+
+export const DIFFICULTY = Object.freeze({
+  easy: Object.freeze({
+    id: 'easy',
+    label: 'Łatwy',
+    aiReactionSec: 0.36,
+    aiDecisionInterval: 0.42,
+    aiSpeedMult: 0.82,
+    aiSprintChance: 0.32,
+    aiPassAccuracy: 0.78,
+    aiShotAccuracy: 0.56,
+    aiShotPowerMult: 0.84,
+    aiPressRange: 11.5,
+    aiTackleRange: 1.9,
+    aiTackleCooldown: 2.35,
+    aiTackleChance: 0.50,
+    gkReactionMult: 0.86, // Blue GK reaction speed multiplier (higher = faster)
+    gkSkillBonus: -0.3, // added to Blue GK normalized rating (0..1)
+    redGkSkillBonus: 0.06, // user's own keeper gets a small helping hand on easy
+    aiShotSelectivity: 0.62, // min chance quality for AI to shoot (higher = fewer, better shots)
+    aiPatienceSec: 1.6, // team possession time before AI accepts ordinary chances
+  }),
+  normal: Object.freeze({
+    id: 'normal',
+    label: 'Normalny',
+    aiReactionSec: 0.21,
+    aiDecisionInterval: 0.28,
+    aiSpeedMult: 0.94,
+    aiSprintChance: 0.58,
+    aiPassAccuracy: 0.88,
+    aiShotAccuracy: 0.68,
+    aiShotPowerMult: 0.94,
+    aiPressRange: 15.0,
+    aiTackleRange: 2.15,
+    aiTackleCooldown: 1.65,
+    aiTackleChance: 0.72,
+    gkReactionMult: 0.92,
+    gkSkillBonus: -0.18,
+    redGkSkillBonus: 0.0,
+    aiShotSelectivity: 0.62,
+    aiPatienceSec: 2.4,
+  }),
+  hard: Object.freeze({
+    id: 'hard',
+    label: 'Trudny',
+    aiReactionSec: 0.09,
+    aiDecisionInterval: 0.13,
+    aiSpeedMult: 1.05,
+    aiSprintChance: 0.85,
+    aiPassAccuracy: 0.95,
+    aiShotAccuracy: 0.8,
+    aiShotPowerMult: 1.04,
+    aiPressRange: 19.5,
+    aiTackleRange: 2.45,
+    aiTackleCooldown: 1.05,
+    aiTackleChance: 0.92,
+    gkReactionMult: 1.1,
+    gkSkillBonus: 0.04,
+    redGkSkillBonus: 0.0,
+    aiShotSelectivity: 0.48,
+    aiPatienceSec: 1.1,
+  }),
+});
+
+export const MATCH_TIMINGS = Object.freeze({
+  MAX_DT: 0.05,
+  SHOT_CHARGE_DURATION: 0.65,
+  SHOT_AUTO_RELEASE_DURATION: 1.15,
+  KICKOFF_HOLD_SEC: 0.7,
+  SET_PIECE_RESET_SEC: 0.8,
+  GOAL_CELEBRATION_SEC: 2.8,
+  HALFTIME_PAUSE_SEC: 2.5,
+  GK_HOLD_SEC: 0.8,
+  TACKLE_DURATION: 0.32,
+  TACKLE_COOLDOWN: 0.68,
+  TACKLE_STUN_SEC: 0.42,
+  KICK_ANIM_SEC: 0.28,
+});
+
+// ---------------------------------------------------------------------------
+// GAMEPLAY TUNING (goalkeepers, shooting, passing, feel). All distances in pitch units, times in seconds.
+// GK rating norm = clamp((gk - 60) / 35, 0, 1) + difficulty bonus.
+// ---------------------------------------------------------------------------
+export const GK_TUNING = Object.freeze({
+  // Reaction delay after the shot is struck: lerp(REACT_SLOW, REACT_FAST, norm) / difficulty.gkReactionMult
+  REACT_SLOW: 0.27,
+  REACT_FAST: 0.14,
+  REACT_JITTER: 0.05,
+  // Reading the striker's body: chance to react almost at the strike (READ_REACT) instead of the full delay
+  READ_CHANCE_BASE: 0.1,
+  READ_CHANCE_SKILL: 0.25,
+  READ_REACT: 0.09,
+  // Keeper still shuffling across when the shot is struck -> slower reaction (rewards shooting early / across)
+  UNSET_SPEED: 3.2,
+  UNSET_REACT_PENALTY: 0.07,
+  // Rare wrong-footed moment (late + misread). Chance = MISTAKE_CHANCE * (1.4 - norm)
+  MISTAKE_CHANCE: 0.05,
+  MISTAKE_EXTRA_REACT: 0.12,
+  // Anticipation error on where the ball will cross (std-dev, units, at 35 u/s, worst keeper)
+  READ_ERROR: 0.5,
+  // How much of a curling shot's bend the keeper reads (0..1): lerp(min, max, norm)
+  CURVE_READ_MIN: 0.45,
+  CURVE_READ_MAX: 0.9,
+  // Dive: lateral burst speed lerp by rating, exponential decay; body length feet->fingertips when stretched
+  DIVE_SPEED_MIN: 6.6,
+  DIVE_SPEED_MAX: 8.6,
+  DIVE_DECAY: 2.4,
+  DIVE_STRETCH_SEC: 0.3, // time to reach full horizontal stretch
+  DIVE_DURATION: 0.6,
+  DIVE_DOWN_SEC: 0.42, // lying on the grass after a dive (rebound window)
+  BODY_REACH: 1.9,
+  HAND_RADIUS: 0.3,
+  // Standing / set keeper body capsule
+  STAND_RADIUS: 0.5,
+  STAND_TOP: 2.45,
+  BLOCK_RADIUS: 0.6, // set "spread" stance when ball comes straight at him
+  BLOCK_REACH: 0.7, // |dz| at the keeper plane he can cover without diving
+  BLOCK_SHUFFLE_SPEED: 6.5,
+  // Handling: catch chance falls between these shot speeds (u/s)
+  CATCH_SPEED_EASY: 24,
+  CATCH_SPEED_HARD: 40,
+  FUMBLE_CHANCE: 0.07, // * (1.2 - norm) * speedFactor — spills into the six-yard box
+  HOWLER_CHANCE: 0.012, // * (1.3 - norm): ball squirms through the gloves
+  SAFE_PARRY_BASE: 0.55, // chance a parry goes wide/over (to safety) = base + norm * SAFE_PARRY_SKILL
+  SAFE_PARRY_SKILL: 0.3,
+  SAVE_COOLDOWN: 0.38,
+  // Positioning (angle narrowing on the ball-goal centre line)
+  OUT_DIST_FAR: 1.5, // ball far away
+  OUT_DIST_NEAR: 2.6, // ball at ~8 units central
+  OUT_DIST_WIDE_SHRINK: 0.55, // shrink when ball is at a tight angle (hug near post)
+  POST_INSET: 0.55,
+  SHUFFLE_SPEED_MULT: 0.95,
+  // 1v1: come off the line and smother at the attacker's feet
+  RUSH_TRIGGER_DIST: 11.5, // carrier distance to goal centre
+  RUSH_MAX_OUT: 6.2,
+  SMOTHER_RANGE: 2.7,
+  SMOTHER_SPEED: 9.0,
+  SMOTHER_REACH: 1.9,
+  SMOTHER_WIN_BASE: 0.55, // + norm * 0.3 when the smother reaches the ball at the attacker's feet
+  // Crosses: punch when an opponent is within this range of the ball, otherwise claim
+  PUNCH_CONTEST_RANGE: 2.6,
+  CLAIM_MIN_HEIGHT: 1.6,
+});
+
+export const SHOT_TUNING = Object.freeze({
+  SPEED_MIN: 20, // at power 0 (u/s)
+  SPEED_MAX: 44, // at power 1
+  SHO_SPEED_SPREAD: 0.14, // speed * (0.93 + shoNorm * spread)
+  // Lateral placement error std-dev (goal-plane units)
+  ERR_BASE: 0.12,
+  ERR_ACCURACY: 2.2, // * (1 - accuracy)
+  ERR_DIST: 0.95, // * (dist / 30) ^ 1.5
+  ERR_POWER: 1.4, // * max(0, power - POWER_SAFE)
+  POWER_SAFE: 0.72,
+  ERR_PRESSURE: 0.45, // opponent within PRESSURE_RANGE
+  PRESSURE_RANGE: 2.4,
+  ERR_MOVING: 0.18,
+  // AI-only finishing penalties (rushed by a closing defender / shooting on the run)
+  AI_PRESSURE_RANGE: 3.4,
+  AI_PRESSURE_ERR: 0.55,
+  AI_MOVING_ERR: 0.15, // shooter sprinting
+  AI_GK_RUSH_RANGE: 8.0, // keeper charging at the AI shooter from within this range...
+  AI_GK_RUSH_ERR: 1.2, // ...adds this much error (scaled by closing speed / 8)
+  AI_PLACE_MIN: 1.4, // AI aims |z| in [MIN, MIN + SPREAD] (post = 3.8)
+  AI_PLACE_SPREAD: 1.4,
+  ERR_SHO_SKILL: 0.45, // error * (1.2 - shoNorm * skill)
+  // Height: target crossing height at the goal = LOW + power * POWER_LIFT, overcharge skies it
+  HEIGHT_LOW: 0.55,
+  HEIGHT_POWER_LIFT: 1.05,
+  HEIGHT_ERR: 0.32,
+  OVERCHARGE_FROM: 0.95,
+  OVERCHARGE_LIFT: 2,
+  // Finesse curl for placed (non-full-power) shots aimed at a side: lateral accel u/s^2
+  FINESSE_CURVE: 7.0,
+  FINESSE_MAX_POWER: 0.8,
+  // User aim: stick Z -> target Z across the goal mouth
+  USER_AIM_Z: 3.05,
+  USER_ACCURACY: 0.95,
+  HIT_STOP_POWER: 0.84, // shots above this power get a tiny hit-stop
+});
+
+export const PASS_TUNING = Object.freeze({
+  ARRIVE_SPEED: 9.5, // ground pass speed when it reaches the receiver
+  ARRIVE_PER_UNIT: 0.12,
+  MIN_SPEED: 15.0,
+  MAX_SPEED: 34.0,
+  THROUGH_ARRIVE_SPEED: 7.5,
+  THROUGH_MAX_SPEED: 33.0,
+  LEAD_MULT: 0.9, // receiver velocity lead * travel time
+  THROUGH_LEAD_EXTRA: 2.6, // extra space ahead of the runner
+});
+
+export const FEEL_TUNING = Object.freeze({
+  HIT_STOP_SHOT: 0.045,
+  HIT_STOP_SAVE: 0.085,
+  HIT_STOP_POST: 0.06,
+  HIT_STOP_TIMESCALE: 0.07,
+  SHAKE_SAVE_DIVE: 0.34,
+  SHAKE_SAVE_CATCH: 0.16,
+  SHAKE_SHOT: 0.1,
+  SHAKE_POST: 0.3,
+  // Passive body-contact steals are rolled at most every CHALLENGE_INTERVAL per defender
+  CHALLENGE_INTERVAL: 0.3,
+  PASSIVE_STEAL_BASE: 0.3,
+  BODY_TACKLE_WIN: 0.6, // lunge that reaches the carrier but not the ball
+  CURVE_DECAY: 0.9,
+});
+
+// Position matching helpers for Polish squad_roster.json labels
+function normalizePos(pos) {
+  const s = String(pos || '').toLowerCase();
+  if (s.includes('bramk') || s === 'gk' || s === 'br') return 'GK';
+  if (s.includes('obro') || s === 'def' || s === 'obr') return 'DEF';
+  if (s.includes('pomoc') || s === 'mid' || s === 'pom') return 'MID';
+  if (s.includes('napast') || s === 'fwd' || s === 'nap') return 'FWD';
+  return 'MID';
+}
+
+export function getPlayerRole(playerData) {
+  return normalizePos(playerData?.pos || playerData?.role);
+}
+
+// Safely extract numeric football stats (60..95) with sensible position-based defaults
+export function getPlayerStats(playerData) {
+  const raw = playerData?.stats || {};
+  const role = getPlayerRole(playerData);
+  const defaults =
+    role === 'GK'
+      ? { pac: 66, sho: 58, pas: 72, def: 70, gk: 82 }
+      : role === 'DEF'
+        ? { pac: 75, sho: 64, pas: 73, def: 82, gk: 45 }
+        : role === 'MID'
+          ? { pac: 78, sho: 74, pas: 82, def: 74, gk: 42 }
+          : { pac: 83, sho: 84, pas: 75, def: 58, gk: 40 };
+
+  const clampStat = (v, fb) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(40, Math.min(99, n)) : fb;
+  };
+
+  return {
+    pac: clampStat(raw.pac, defaults.pac),
+    sho: clampStat(raw.sho, defaults.sho),
+    pas: clampStat(raw.pas, defaults.pas),
+    def: clampStat(raw.def, defaults.def),
+    gk: clampStat(raw.gk, defaults.gk),
+  };
+}
+
+function getPlayerKey(p) {
+  return p?.slug || String(p?.idx ?? p?.display ?? '');
+}
+
+function getOverallScore(p, targetRole) {
+  const s = getPlayerStats(p);
+  if (targetRole === 'GK') return s.gk * 1.4 + s.pas * 0.3;
+  if (targetRole === 'DEF') return s.def * 1.2 + s.pac * 0.5 + s.pas * 0.4;
+  if (targetRole === 'MID') return s.pas * 1.1 + s.pac * 0.6 + s.sho * 0.4 + s.def * 0.4;
+  return s.sho * 1.2 + s.pac * 0.8 + s.pas * 0.3;
+}
+
+/**
+ * Picks balanced, duplicate-free 6 Red + 6 Blue squads from the 28-player roster.
+ * Squad order is strictly [GK, DEF, DEF, MID, MID, FWD].
+ * Red features iconic Wisła core (Łubik, Uryga, Krzyżanowski, Duda, Carbó, Rodado).
+ */
+export function pickAutoSquads(roster) {
+  if (!Array.isArray(roster) || roster.length === 0) {
+    return { red: [], blue: [] };
+  }
+
+  const bySlug = new Map();
+  for (const p of roster) {
+    if (p?.slug) bySlug.set(p.slug.toLowerCase(), p);
+  }
+
+  const used = new Set();
+  const takePreferred = (slugs, role) => {
+    for (const slug of slugs) {
+      const cand = bySlug.get(slug);
+      if (cand && !used.has(getPlayerKey(cand))) {
+        used.add(getPlayerKey(cand));
+        return cand;
+      }
+    }
+    return takeBestByRole(role);
+  };
+
+  const takeBestByRole = (role) => {
+    let best = null;
+    let bestScore = -Infinity;
+    for (const p of roster) {
+      const k = getPlayerKey(p);
+      if (used.has(k)) continue;
+      const roleBonus = getPlayerRole(p) === role ? 1000 : 0;
+      const score = roleBonus + getOverallScore(p, role);
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    if (best) used.add(getPlayerKey(best));
+    return best;
+  };
+
+  // Iconic Red 6: Łubik (GK), Uryga & Krzyżanowski (DEF), Duda & Carbó (MID), Rodado (FWD)
+  const redPlan = [
+    { role: 'GK', slugs: ['lubik', 'letkiewicz'] },
+    { role: 'DEF', slugs: ['uryga', 'biedrzycki'] },
+    { role: 'DEF', slugs: ['krzyzanowski', 'mikulec'] },
+    { role: 'MID', slugs: ['duda', 'ertlthaler'] },
+    { role: 'MID', slugs: ['carbo', 'meseguer'] },
+    { role: 'FWD', slugs: ['rodado', 'duarte'] },
+  ];
+
+  // Strong, balanced Blue 6 rival squad (zero overlap)
+  const bluePlan = [
+    { role: 'GK', slugs: ['letkiewicz', 'stepak', 'neugebauer'] },
+    { role: 'DEF', slugs: ['jaroch', 'grujcic', 'giger'] },
+    { role: 'DEF', slugs: ['biedrzycki', 'lelieveld', 'maisonneuve'] },
+    { role: 'MID', slugs: ['igbekeme', 'bozic', 'tokarczyk'] },
+    { role: 'MID', slugs: ['ertlthaler', 'kuziemka', 'meseguer'] },
+    { role: 'FWD', slugs: ['duarte', 'youan', 'guillemenot'] },
+  ];
+
+  const red = [];
+  const blue = [];
+
+  for (const slot of redPlan) {
+    const p = takePreferred(slot.slugs, slot.role);
+    if (p) red.push(p);
+  }
+  for (const slot of bluePlan) {
+    const p = takePreferred(slot.slugs, slot.role);
+    if (p) blue.push(p);
+  }
+
+  return { red, blue };
+}
+
+/**
+ * Picks randomized balanced 6v6 squads (1 GK, 2 DEF, 2 MID, 1 FWD per team, no duplicates).
+ */
+export function pickRandomSquads(roster) {
+  if (!Array.isArray(roster) || roster.length === 0) {
+    return { red: [], blue: [] };
+  }
+
+  const shuffle = (arr) => {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+
+  const pools = {
+    GK: shuffle(roster.filter((p) => getPlayerRole(p) === 'GK')),
+    DEF: shuffle(roster.filter((p) => getPlayerRole(p) === 'DEF')),
+    MID: shuffle(roster.filter((p) => getPlayerRole(p) === 'MID')),
+    FWD: shuffle(roster.filter((p) => getPlayerRole(p) === 'FWD')),
+  };
+  const allShuffled = shuffle(roster);
+  const used = new Set();
+
+  const draw = (role) => {
+    while (pools[role].length > 0) {
+      const cand = pools[role].pop();
+      const k = getPlayerKey(cand);
+      if (!used.has(k)) {
+        used.add(k);
+        return cand;
+      }
+    }
+    for (const cand of allShuffled) {
+      const k = getPlayerKey(cand);
+      if (!used.has(k)) {
+        used.add(k);
+        return cand;
+      }
+    }
+    return null;
+  };
+
+  const roles = ['GK', 'DEF', 'DEF', 'MID', 'MID', 'FWD'];
+  const red = [];
+  const blue = [];
+  for (const role of roles) {
+    const r = draw(role);
+    const b = draw(role);
+    if (r) red.push(r);
+    if (b) blue.push(b);
+  }
+  return { red, blue };
+}

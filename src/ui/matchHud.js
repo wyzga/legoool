@@ -1,0 +1,991 @@
+import {
+  WISLA_CREST_IMG,
+  TEAM_NAMES,
+  escapeHtml,
+  isGoalkeeperPlayer,
+  getShirtNumber,
+  getSurname,
+  getPlayerPortraitUrl,
+  getTeamPortraitUrl,
+  formatClock,
+  icon,
+  keyCap,
+  arrowKeys,
+  padGlyph,
+} from './playerHelpers.js';
+
+const CAMERA_LABELS = {
+  broadcast: 'Transmisja',
+  action: 'Akcja',
+  tactical: 'Taktyczna',
+};
+
+// Portraits start hidden and are revealed only once a real image has decoded,
+// so a missing file never flashes a broken-image box.
+function loadPortrait(img, url, fallback) {
+  if (!img) return;
+  img.hidden = true;
+  img.onload = () => {
+    img.hidden = false;
+  };
+  img.onerror = () => {
+    if (fallback && !img.dataset.triedFallback) {
+      img.dataset.triedFallback = '1';
+      img.src = fallback;
+    } else {
+      img.hidden = true;
+    }
+  };
+  delete img.dataset.triedFallback;
+  if (url) img.src = url;
+  else if (fallback) img.src = fallback;
+}
+
+const prefersReducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
+const EASE_IN = 'cubic-bezier(0.7, 0, 0.84, 0)';
+
+const MINIMAP_W = 180;
+const MINIMAP_H = 114;
+
+// Full control reference shown in the pause menu.
+// kb: keyboard keys, pad: logical (Xbox-layout) pad buttons.
+const CONTROL_GROUPS = [
+  {
+    title: 'Ruch',
+    rows: [
+      { label: 'Bieg', kb: ['@arrows'], pad: ['ls', 'dpad'] },
+      { label: 'Sprint', kb: ['E', 'Shift'], pad: ['rt', 'rb'] },
+    ],
+  },
+  {
+    title: 'Z piłką',
+    rows: [
+      { label: 'Podanie', kb: ['S'], pad: ['a'] },
+      { label: 'Strzał (przytrzymaj)', kb: ['D', 'Spacja'], pad: ['b'] },
+      { label: 'Lob / wrzutka', kb: ['A'], pad: ['x'] },
+      { label: 'Podanie na dobieg', kb: ['W'], pad: ['y'] },
+    ],
+  },
+  {
+    title: 'Bez piłki',
+    rows: [
+      { label: 'Odbiór', kb: ['D', 'Spacja'], pad: ['b'] },
+      { label: 'Wślizg', kb: ['A'], pad: ['x'] },
+      { label: 'Zmiana zawodnika', kb: ['Q', 'Tab'], pad: ['lb'] },
+    ],
+  },
+  {
+    title: 'Mecz',
+    rows: [
+      { label: 'Kamera', kb: ['C'], pad: ['back', 'r3'] },
+      { label: 'Pauza', kb: ['Esc', 'P'], pad: ['start'] },
+    ],
+  },
+];
+
+// Compact, contextual hints for the bottom-right corner
+const HINTS = {
+  kb: {
+    attack: [
+      ['D', 'Strzał'],
+      ['S', 'Podanie'],
+      ['W', 'Na dobieg'],
+      ['A', 'Lob'],
+      ['E', 'Sprint'],
+    ],
+    defend: [
+      ['D', 'Odbiór'],
+      ['A', 'Wślizg'],
+      ['Q', 'Zmiana'],
+      ['E', 'Sprint'],
+    ],
+  },
+  pad: {
+    attack: [
+      ['b', 'Strzał'],
+      ['a', 'Podanie'],
+      ['y', 'Na dobieg'],
+      ['x', 'Lob'],
+      ['rt', 'Sprint'],
+    ],
+    defend: [
+      ['b', 'Odbiór'],
+      ['x', 'Wślizg'],
+      ['lb', 'Zmiana'],
+      ['rt', 'Sprint'],
+    ],
+  },
+};
+
+export class MatchHud {
+  constructor(
+    containerEl,
+    {
+      gkManifest = null,
+      getScreenBasis = null,
+      onToggleMute,
+      onCycleCamera,
+      onTogglePause,
+      onResume,
+      onRematch,
+      onReturnToDraft,
+    }
+  ) {
+    this.containerEl = containerEl;
+    this.gkManifest = gkManifest;
+    this.getScreenBasis = typeof getScreenBasis === 'function' ? getScreenBasis : null;
+    this.onToggleMute = onToggleMute;
+    this.onCycleCamera = onCycleCamera;
+    this.onTogglePause = onTogglePause;
+    this.onResume = onResume;
+    this.onRematch = onRematch;
+    this.onReturnToDraft = onReturnToDraft;
+
+    this._lastControlledId = null;
+    this._lastScoreKey = '';
+    this._lastClockText = '';
+    this._lastHalfText = '';
+    this._lastPaused = false;
+    this._lastFulltime = false;
+    this._lastHintKey = '';
+    this._lastHasBall = null;
+    this._goalTimer = null;
+    this._toastTimer = null;
+    this._cameraMode = 'broadcast';
+    this._muted = false;
+    this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
+    this._modalBtnIndex = 0;
+
+    this._els = {};
+    this._handleClick = this._handleClick.bind(this);
+    this._mount();
+    this.hide();
+  }
+
+  _mount() {
+    this.containerEl.innerHTML = `
+      <div class="hud-root">
+        <div class="hud-top">
+          <div class="scorebug" role="region" aria-label="Wynik meczu">
+            <span class="sb-crest">${WISLA_CREST_IMG}</span>
+            <span class="sb-team sb-team-red">
+              <span class="sb-name-full">${TEAM_NAMES.red.full}</span>
+              <span class="sb-name-code" aria-hidden="true">${TEAM_NAMES.red.code}</span>
+            </span>
+            <span class="sb-score">
+              <span class="sb-digit" data-el="score-red">0</span>
+              <span class="sb-sep" aria-hidden="true"></span>
+              <span class="sb-digit" data-el="score-blue">0</span>
+            </span>
+            <span class="sb-team sb-team-blue">
+              <span class="sb-name-full">${TEAM_NAMES.blue.full}</span>
+              <span class="sb-name-code" aria-hidden="true">${TEAM_NAMES.blue.code}</span>
+            </span>
+            <span class="sb-crest sb-crest-blue">${WISLA_CREST_IMG}</span>
+            <span class="sb-clock">
+              <span class="sb-time" data-el="clock">00:00</span>
+              <span class="sb-half" data-el="half">1. połowa</span>
+            </span>
+          </div>
+          <div class="hud-event-toast" data-el="toast" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="hud-icon-controls">
+          <span class="gamepad-pill hidden" data-el="gamepad-pill" title="Sterowanie padem">
+            ${icon('pad')}<span data-el="gamepad-name">Pad</span>
+          </span>
+          <button type="button" class="hud-tool-btn" data-action="toggle-mute" data-el="mute-btn" title="Wycisz / włącz dźwięk (M)" aria-label="Dźwięk">
+            <span class="hud-tool-ico" data-el="mute-icon">${icon('sound')}</span>
+          </button>
+          <button type="button" class="hud-tool-btn hud-tool-wide" data-action="cycle-camera" title="Zmień kamerę" aria-label="Kamera">
+            <span class="hud-tool-ico">${icon('camera')}</span>
+            <span class="hud-tool-label" data-el="camera-label">Transmisja</span>
+            <span class="hud-tool-key" data-el="camera-key">${keyCap('C')}</span>
+          </button>
+          <button type="button" class="hud-tool-btn hud-tool-wide" data-action="toggle-pause" title="Pauza" aria-label="Pauza">
+            <span class="hud-tool-ico">${icon('pause')}</span>
+            <span class="hud-tool-key" data-el="pause-key">${keyCap('Esc')}</span>
+          </button>
+        </div>
+
+        <div class="hud-player-card" data-el="player-card">
+          <div class="hud-player-portrait-box" data-el="player-portrait-box">
+            <img class="hud-player-portrait" data-el="player-portrait" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="" hidden />
+          </div>
+          <div class="hud-player-meta">
+            <div class="hud-player-header">
+              <span class="hud-player-num" data-el="player-num">9</span>
+              <span class="hud-player-name" data-el="player-name">RODADO</span>
+              <span class="hud-ball-pill" data-el="ball-pill" title="Przy piłce">${icon('ball')}</span>
+            </div>
+            <div class="hud-meter-row">
+              <div class="hud-meter-label">
+                <span>Kondycja</span>
+                <span data-el="stamina-pct">100%</span>
+              </div>
+              <div class="hud-meter-track">
+                <div class="hud-meter-fill hud-stamina-fill" data-el="stamina-fill" style="width: 100%"></div>
+              </div>
+            </div>
+            <div class="hud-meter-row hud-power-row" data-el="power-row">
+              <div class="hud-meter-label">
+                <span>Siła strzału</span>
+                <span data-el="power-pct">0%</span>
+              </div>
+              <div class="hud-meter-track hud-power-track">
+                <div class="hud-meter-fill hud-power-fill" data-el="power-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-minimap-wrap" aria-label="Minimapa boiska">
+          <canvas class="hud-minimap-canvas" data-el="minimap" width="${MINIMAP_W}" height="${MINIMAP_H}"></canvas>
+        </div>
+
+        <div class="hud-controls-hint" data-el="controls-hint" aria-label="Sterowanie"></div>
+
+        <div class="goal-banner" data-el="goal-banner" aria-live="assertive">
+          <div class="gb-inner">
+            <div class="gb-flag"><span class="gb-word">Gooool!</span></div>
+            <div class="gb-scorer">
+              <span class="gb-portrait"><img data-el="goal-portrait" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="" hidden /></span>
+              <span class="gb-scorer-text">
+                <span class="gb-name" data-el="goal-scorer-name">RODADO</span>
+                <span class="gb-team" data-el="goal-team-kicker">Czerwoni</span>
+              </span>
+              <span class="gb-minute" data-el="goal-minute">34'</span>
+            </div>
+            <div class="gb-score" data-el="goal-score-sub"></div>
+          </div>
+        </div>
+
+        <div class="hud-modal-backdrop hud-pause hidden" data-el="pause-modal" role="dialog" aria-modal="true" aria-labelledby="hud-pause-title">
+          <div class="pause-layout">
+            <div class="pause-menu">
+              <span class="pause-crest">${WISLA_CREST_IMG}</span>
+              <h2 class="pause-title" id="hud-pause-title">Pauza</h2>
+              <div class="pause-score">
+                <span class="ps-team ps-team-red">${TEAM_NAMES.red.full}</span>
+                <span class="ps-digits" data-el="pause-score">0 – 0</span>
+                <span class="ps-team ps-team-blue">${TEAM_NAMES.blue.full}</span>
+              </div>
+              <div class="pause-meta" data-el="pause-meta">00:00 · 1. połowa</div>
+              <div class="modal-actions modal-actions-stack">
+                <button type="button" class="modal-btn modal-btn-primary" data-action="resume">
+                  ${icon('play')}<span>Wznów grę</span><span class="modal-btn-key" data-el="resume-glyph"></span>
+                </button>
+                <button type="button" class="modal-btn" data-action="rematch">
+                  ${icon('rematch')}<span>Zacznij od nowa</span>
+                </button>
+                <button type="button" class="modal-btn" data-action="to-draft">
+                  ${icon('shirt')}<span>Zmień składy</span>
+                </button>
+              </div>
+            </div>
+            <div class="pause-controls" data-el="pause-controls"></div>
+          </div>
+        </div>
+
+        <div class="hud-modal-backdrop hud-fulltime hidden" data-el="fulltime-modal" role="dialog" aria-modal="true" aria-label="Koniec meczu">
+          <div class="hud-modal-card ft-card" data-el="fulltime-content"></div>
+        </div>
+      </div>
+    `;
+
+    this.containerEl.querySelectorAll('[data-el]').forEach((node) => {
+      this._els[node.dataset.el] = node;
+    });
+
+    this.containerEl.addEventListener('click', this._handleClick);
+    this._setupMinimapCanvas();
+    this._renderControlsTable();
+    this._renderHints(false, true);
+  }
+
+  _setupMinimapCanvas() {
+    const canvas = this._els.minimap;
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = MINIMAP_W * dpr;
+    canvas.height = MINIMAP_H * dpr;
+    this._minimapCtx = canvas.getContext('2d');
+    if (this._minimapCtx) {
+      this._minimapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+
+  _handleClick(event) {
+    const btn = event.target.closest('[data-action]');
+    if (!btn) return;
+    btn.blur();
+    const action = btn.dataset.action;
+    if (action === 'toggle-mute') this.onToggleMute?.();
+    else if (action === 'cycle-camera') this.onCycleCamera?.();
+    else if (action === 'toggle-pause') this.onTogglePause?.();
+    else if (action === 'resume') this.onResume?.();
+    else if (action === 'rematch') this.onRematch?.();
+    else if (action === 'to-draft') this.onReturnToDraft?.();
+  }
+
+  _pad(btn) {
+    return padGlyph(btn, this.gamepadInfo.isPlayStation);
+  }
+
+  _renderControlsTable() {
+    const el = this._els['pause-controls'];
+    if (!el) return;
+    const padActive = this.gamepadInfo.connected;
+    const kbCell = (keys) =>
+      keys.map((k) => (k === '@arrows' ? arrowKeys() : keyCap(k))).join('<span class="or">/</span>');
+    const padCell = (btns) => btns.map((b) => this._pad(b)).join('<span class="or">/</span>');
+
+    const groups = CONTROL_GROUPS.map(
+      (group) => `
+        <tbody>
+          <tr class="ctl-group"><th colspan="3" scope="rowgroup">${group.title}</th></tr>
+          ${group.rows
+            .map(
+              (row) => `
+            <tr>
+              <th scope="row">${row.label}</th>
+              <td class="ctl-kb">${kbCell(row.kb)}</td>
+              <td class="ctl-pad">${padCell(row.pad)}</td>
+            </tr>`
+            )
+            .join('')}
+        </tbody>`
+    ).join('');
+
+    el.innerHTML = `
+      <table class="ctl-table ${padActive ? 'is-pad-active' : 'is-kb-active'}">
+        <thead>
+          <tr>
+            <th scope="col"><span class="sr-only">Akcja</span></th>
+            <th scope="col" class="ctl-kb">Klawiatura</th>
+            <th scope="col" class="ctl-pad">${padActive && this.gamepadInfo.isPlayStation ? 'PlayStation' : 'Pad'}</th>
+          </tr>
+        </thead>
+        ${groups}
+      </table>
+    `;
+
+    const resumeGlyph = this._els['resume-glyph'];
+    if (resumeGlyph) resumeGlyph.innerHTML = padActive ? this._pad('b') : keyCap('Esc');
+  }
+
+  _renderHints(hasBall, force = false) {
+    const el = this._els['controls-hint'];
+    if (!el) return;
+    const device = this.gamepadInfo.connected ? 'pad' : 'kb';
+    const ctx = hasBall ? 'attack' : 'defend';
+    const key = `${device}:${ctx}:${this.gamepadInfo.isPlayStation ? 'ps' : 'xb'}`;
+    if (!force && key === this._lastHintKey) return;
+    this._lastHintKey = key;
+    const items = HINTS[device][ctx]
+      .map(
+        ([btn, label]) =>
+          `<span class="hint-item">${device === 'pad' ? this._pad(btn) : keyCap(btn)}<span>${label}</span></span>`
+      )
+      .join('');
+    el.innerHTML = items;
+    el.dataset.context = ctx;
+  }
+
+  setMuted(muted) {
+    this._muted = Boolean(muted);
+    if (this._els['mute-icon']) {
+      this._els['mute-icon'].innerHTML = icon(this._muted ? 'mute' : 'sound');
+    }
+    if (this._els['mute-btn']) {
+      this._els['mute-btn'].classList.toggle('is-muted', this._muted);
+      this._els['mute-btn'].setAttribute('aria-pressed', String(this._muted));
+    }
+  }
+
+  setCameraMode(mode) {
+    this._cameraMode = mode || 'broadcast';
+    if (this._els['camera-label']) {
+      this._els['camera-label'].textContent = CAMERA_LABELS[this._cameraMode] || this._cameraMode;
+    }
+  }
+
+  setGamepadStatus(info) {
+    this.gamepadInfo = info
+      ? {
+          connected: Boolean(info.connected),
+          isPlayStation: Boolean(info.isPlayStation),
+          shortName: info.shortName || 'Gamepad',
+        }
+      : { connected: false, isPlayStation: false, shortName: '' };
+
+    const connected = this.gamepadInfo.connected;
+    const pill = this._els['gamepad-pill'];
+    if (pill) {
+      pill.classList.toggle('hidden', !connected);
+      if (connected && this._els['gamepad-name']) {
+        this._els['gamepad-name'].textContent = this.gamepadInfo.shortName || 'Pad';
+      }
+    }
+    this.containerEl.querySelector('.hud-root')?.classList.toggle('has-pad', connected);
+
+    if (this._els['camera-key']) this._els['camera-key'].innerHTML = connected ? this._pad('back') : keyCap('C');
+    if (this._els['pause-key']) this._els['pause-key'].innerHTML = connected ? this._pad('start') : keyCap('Esc');
+
+    this._renderControlsTable();
+    this._renderHints(Boolean(this._lastHasBall), true);
+    this._updateModalFocus();
+  }
+
+  _getActiveModalButtons() {
+    const pauseModal = this._els['pause-modal'];
+    const fulltimeModal = this._els['fulltime-modal'];
+    if (fulltimeModal && !fulltimeModal.classList.contains('hidden')) {
+      return { kind: 'fulltime', btns: Array.from(fulltimeModal.querySelectorAll('.modal-btn')) };
+    }
+    if (pauseModal && !pauseModal.classList.contains('hidden')) {
+      return { kind: 'pause', btns: Array.from(pauseModal.querySelectorAll('.modal-btn')) };
+    }
+    return { kind: null, btns: [] };
+  }
+
+  _updateModalFocus() {
+    const allBtns = this.containerEl?.querySelectorAll('.modal-btn') || [];
+    allBtns.forEach((b) => b.classList.remove('is-pad-focus'));
+    if (!this.gamepadInfo.connected) return;
+    const { btns } = this._getActiveModalButtons();
+    if (btns.length === 0) return;
+    this._modalBtnIndex = ((this._modalBtnIndex % btns.length) + btns.length) % btns.length;
+    btns[this._modalBtnIndex].classList.add('is-pad-focus');
+  }
+
+  handleGamepadNav(nav) {
+    if (!nav) return;
+    if (!this.gamepadInfo.connected) {
+      this.gamepadInfo.connected = true;
+      this.setGamepadStatus(this.gamepadInfo);
+    }
+
+    const { kind, btns } = this._getActiveModalButtons();
+    if (!kind || btns.length === 0) return;
+
+    if (kind === 'pause' && nav.cancel) {
+      this.onResume?.();
+      return;
+    }
+
+    if (nav.dx || nav.dy) {
+      const step = nav.dx ? Math.sign(nav.dx) : Math.sign(nav.dy);
+      this._modalBtnIndex = ((this._modalBtnIndex + step) % btns.length + btns.length) % btns.length;
+      this._updateModalFocus();
+      return;
+    }
+
+    if (nav.confirm || (kind === 'fulltime' && nav.start)) {
+      const target = btns[this._modalBtnIndex] || btns[0];
+      target?.click();
+    }
+  }
+
+  showToast(text, durationMs = 1700) {
+    const el = this._els.toast;
+    if (!el || !text) return;
+    el.textContent = text;
+    el.classList.remove('is-visible');
+    void el.offsetWidth;
+    el.classList.add('is-visible');
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      el.classList.remove('is-visible');
+    }, durationMs);
+  }
+
+  showGoalBanner(goalInfo) {
+    const banner = this._els['goal-banner'];
+    if (!banner || !goalInfo) return;
+
+    const team = goalInfo.team === 'blue' ? 'blue' : 'red';
+    const player = goalInfo.player || goalInfo.scorer || null;
+    const minute = goalInfo.minute != null ? `${goalInfo.minute}'` : '';
+    const score = goalInfo.score || null;
+
+    banner.classList.toggle('is-blue', team === 'blue');
+    this._els['goal-team-kicker'].textContent = TEAM_NAMES[team].full;
+
+    const img = this._els['goal-portrait'];
+    if (player) {
+      const portrait = getPlayerPortraitUrl(player, team, this.gkManifest);
+      const fallback = getTeamPortraitUrl(player, team);
+      loadPortrait(img, portrait, fallback);
+      img.parentElement?.classList.remove('hidden');
+      const num = getShirtNumber(player);
+      const ogTag = goalInfo.isOwnGoal ? ' (sam.)' : '';
+      this._els['goal-scorer-name'].innerHTML = `<span class="gb-num">${escapeHtml(num)}</span>${escapeHtml(
+        getSurname(player)
+      )}${escapeHtml(ogTag)}`;
+    } else {
+      img.parentElement?.classList.add('hidden');
+      this._els['goal-scorer-name'].textContent = TEAM_NAMES[team].full;
+    }
+
+    this._els['goal-minute'].textContent = minute;
+    this._els['goal-minute'].classList.toggle('hidden', !minute);
+    if (score) {
+      this._els['goal-score-sub'].innerHTML = `
+        <span class="gb-code gb-code-red">${TEAM_NAMES.red.code}</span>
+        <span class="gb-digits">${score.red ?? 0}<span class="gb-dash">–</span>${score.blue ?? 0}</span>
+        <span class="gb-code gb-code-blue">${TEAM_NAMES.blue.code}</span>`;
+    }
+
+    banner.classList.remove('is-visible');
+    void banner.offsetWidth;
+    banner.classList.add('is-visible');
+    if (this._goalTimer) clearTimeout(this._goalTimer);
+    this._goalTimer = setTimeout(() => {
+      banner.classList.remove('is-visible');
+    }, 2600);
+  }
+
+  hideGoalBanner() {
+    if (this._goalTimer) {
+      clearTimeout(this._goalTimer);
+      this._goalTimer = null;
+    }
+    this._els['goal-banner']?.classList.remove('is-visible');
+  }
+
+  resetMatchUi() {
+    this._lastControlledId = null;
+    this._lastScoreKey = '';
+    this._lastClockText = '';
+    this._lastHalfText = '';
+    this._lastPaused = false;
+    this._lastFulltime = false;
+    this.hideGoalBanner();
+    this._els['pause-modal']?.classList.add('hidden');
+    this._els['fulltime-modal']?.classList.add('hidden');
+    this._els.toast?.classList.remove('is-visible');
+  }
+
+  update(state) {
+    if (!state) return;
+
+    // 1. Scorebug score
+    const redScore = state.score?.red ?? 0;
+    const blueScore = state.score?.blue ?? 0;
+    const scoreKey = `${redScore}:${blueScore}`;
+    if (scoreKey !== this._lastScoreKey) {
+      const animate = this._lastScoreKey !== '';
+      this._lastScoreKey = scoreKey;
+      this._setScoreDigit(this._els['score-red'], String(redScore), 'red', animate);
+      this._setScoreDigit(this._els['score-blue'], String(blueScore), 'blue', animate);
+      this._els['pause-score'].textContent = `${redScore} – ${blueScore}`;
+    }
+
+    // 2. Clock & Half
+    const clockText = formatClock(state.clockSec ?? 0);
+    let halfText = state.half === 2 ? '2. połowa' : '1. połowa';
+    if (state.phase === 'halftime') halfText = 'Przerwa';
+    else if (state.phase === 'fulltime') halfText = 'Koniec';
+    if (clockText !== this._lastClockText || halfText !== this._lastHalfText) {
+      const halfChanged = Boolean(this._lastHalfText) && halfText !== this._lastHalfText;
+      this._lastClockText = clockText;
+      this._lastHalfText = halfText;
+      this._els.clock.textContent = clockText;
+      this._els.half.textContent = halfText;
+      if (halfChanged) this._animateIn(this._els.half, 'translateY(100%)', 360);
+      this._els['pause-meta'].textContent = `${clockText} · ${halfText}`;
+    }
+
+    // 3. Active Red Player Card
+    const players = Array.isArray(state.players) ? state.players : [];
+    const active =
+      players.find((p) => p.id === state.controlledId) ||
+      players.find((p) => p.isControlled) ||
+      players.find((p) => p.team === 'red' && !p.isGK) ||
+      players[0];
+
+    if (active) {
+      if (active.id !== this._lastControlledId) {
+        const swapped = this._lastControlledId != null;
+        this._lastControlledId = active.id;
+        if (swapped) this._animateCardSwap();
+        const data = active.data || {};
+        this._els['player-num'].textContent = getShirtNumber(data);
+        this._els['player-name'].textContent = getSurname(data) || 'ZAWODNIK';
+
+        const isGk = Boolean(active.isGK || isGoalkeeperPlayer(data));
+        this._els['player-portrait-box'].classList.toggle('is-gk', isGk);
+        const img = this._els['player-portrait'];
+        const portrait = getPlayerPortraitUrl(data, 'red', this.gkManifest);
+        const fallback = getTeamPortraitUrl(data, 'red');
+        loadPortrait(img, portrait, fallback);
+      }
+
+      const hasBall = Boolean(active.hasBall);
+      if (hasBall !== this._lastHasBall) {
+        this._lastHasBall = hasBall;
+        this._els['ball-pill'].classList.toggle('is-active', hasBall);
+        this._els['player-card'].classList.toggle('has-ball', hasBall);
+        this._renderHints(hasBall);
+      }
+
+      const stamina = Math.max(0, Math.min(1, Number(active.stamina ?? 1)));
+      const staminaPct = Math.round(stamina * 100);
+      this._els['stamina-pct'].textContent = `${staminaPct}%`;
+      const stEl = this._els['stamina-fill'];
+      stEl.style.transform = `scaleX(${stamina})`;
+      stEl.classList.toggle('is-low', stamina < 0.28);
+      stEl.classList.toggle('is-mid', stamina >= 0.28 && stamina < 0.6);
+    }
+
+    const charge = Math.max(0, Math.min(1, Number(state.shotCharge ?? 0)));
+    const chargePct = Math.round(charge * 100);
+    this._els['power-pct'].textContent = `${chargePct}%`;
+    this._els['power-fill'].style.width = `${chargePct}%`;
+    this._els['power-row'].classList.toggle('is-charging', chargePct > 0);
+
+    // 4. Pause & Full-Time Modals
+    const isFulltime = state.phase === 'fulltime';
+    const isPaused = Boolean(state.paused) && !isFulltime;
+
+    if (isPaused !== this._lastPaused) {
+      this._lastPaused = isPaused;
+      this._els['pause-modal'].classList.toggle('hidden', !isPaused);
+      if (isPaused) {
+        this._modalBtnIndex = 0;
+        this._updateModalFocus();
+      }
+    }
+
+    if (isFulltime !== this._lastFulltime) {
+      this._lastFulltime = isFulltime;
+      if (isFulltime) {
+        this._renderFulltimeModal(state);
+        this._els['fulltime-modal'].classList.remove('hidden');
+        this._modalBtnIndex = 0;
+        this._updateModalFocus();
+      } else {
+        this._els['fulltime-modal'].classList.add('hidden');
+      }
+    }
+
+    // 5. 2D Tactical Minimap
+    this._drawMinimap(state);
+  }
+
+  _renderFulltimeModal(state) {
+    const red = state.score?.red ?? 0;
+    const blue = state.score?.blue ?? 0;
+    let headline = 'Remis';
+    let winner = '';
+    if (red > blue) {
+      headline = 'Wygrywają Czerwoni';
+      winner = 'red';
+    } else if (blue > red) {
+      headline = 'Wygrywają Niebiescy';
+      winner = 'blue';
+    }
+
+    const scorers = Array.isArray(state.scorers) ? state.scorers : [];
+    const redScorers = scorers.filter((s) => s.team === 'red');
+    const blueScorers = scorers.filter((s) => s.team === 'blue');
+
+    // One line per scorer, minutes grouped like a broadcast caption: "DUARTE 3', 9', 18'"
+    const formatScorerList = (list) => {
+      if (!list.length) return `<li class="ft-scorer-none">Bez bramki</li>`;
+      const groups = new Map();
+      for (const s of list) {
+        const name = s.player ? getSurname(s.player) : 'Zawodnik';
+        const key = `${name}|${s.isOwnGoal ? 1 : 0}`;
+        if (!groups.has(key)) groups.set(key, { name, og: Boolean(s.isOwnGoal), minutes: [] });
+        if (s.minute != null) groups.get(key).minutes.push(`${s.minute}'`);
+      }
+      return Array.from(groups.values())
+        .map(
+          (g) => `<li class="ft-scorer-item"><span class="ft-scorer-name">${escapeHtml(g.name)}${
+            g.og ? ' <span class="ft-scorer-og">(sam.)</span>' : ''
+          }</span> <span class="ft-scorer-min">${escapeHtml(g.minutes.join(', '))}</span></li>`
+        )
+        .join('');
+    };
+
+    const stats = state.stats || {};
+    const shotsR = stats.shots?.red ?? 0;
+    const shotsB = stats.shots?.blue ?? 0;
+    const onTargetR = stats.onTarget?.red ?? 0;
+    const onTargetB = stats.onTarget?.blue ?? 0;
+    const savesR = stats.saves?.red ?? 0;
+    const savesB = stats.saves?.blue ?? 0;
+
+    const possSecR = Number(stats.possessionSec?.red ?? 0);
+    const possSecB = Number(stats.possessionSec?.blue ?? 0);
+    const possTotal = possSecR + possSecB;
+    const possR = possTotal > 0.01 ? Math.round((possSecR / possTotal) * 100) : 50;
+    const possB = 100 - possR;
+
+    const statRow = (label, valR, valB, suffix = '') => {
+      const total = valR + valB;
+      const pctR = total > 0 ? (valR / total) * 100 : 50;
+      const lead = valR === valB ? '' : valR > valB ? 'lead-red' : 'lead-blue';
+      return `
+        <div class="ft-stat-row ${lead}">
+          <span class="ft-stat-val ft-stat-red">${valR}${suffix}</span>
+          <span class="ft-stat-mid">
+            <span class="ft-stat-name">${label}</span>
+            <span class="ft-stat-bar" aria-hidden="true">
+              <span class="ft-bar-red" style="width:${pctR}%"></span>
+              <span class="ft-bar-blue" style="width:${100 - pctR}%"></span>
+            </span>
+          </span>
+          <span class="ft-stat-val ft-stat-blue">${valB}${suffix}</span>
+        </div>
+      `;
+    };
+
+    this._els['fulltime-content'].innerHTML = `
+      <h2 class="ft-headline ${winner ? `is-${winner}` : ''}">${headline}</h2>
+      <div class="ft-board">
+        <span class="ft-tab">Koniec meczu</span>
+        <div class="ft-board-row">
+          <span class="ft-crest">${WISLA_CREST_IMG}</span>
+          <span class="ft-team ft-team-red">${TEAM_NAMES.red.full}</span>
+          <span class="ft-score"><span>${red}</span><span class="ft-dash" aria-label="do">–</span><span>${blue}</span></span>
+          <span class="ft-team ft-team-blue">${TEAM_NAMES.blue.full}</span>
+          <span class="ft-crest">${WISLA_CREST_IMG}</span>
+        </div>
+      </div>
+      <div class="ft-scorers">
+        <ul class="ft-scorers-col ft-scorers-red" aria-label="Strzelcy: Czerwoni">${formatScorerList(redScorers)}</ul>
+        <ul class="ft-scorers-col ft-scorers-blue" aria-label="Strzelcy: Niebiescy">${formatScorerList(blueScorers)}</ul>
+      </div>
+      <div class="ft-stats">
+        ${statRow('Strzały', shotsR, shotsB)}
+        ${statRow('Celne', onTargetR, onTargetB)}
+        ${statRow('Posiadanie piłki', possR, possB, '%')}
+        ${statRow('Obrony bramkarza', savesR, savesB)}
+      </div>
+      <div class="modal-actions ft-actions">
+        <button type="button" class="modal-btn modal-btn-primary" data-action="rematch">
+          ${icon('rematch')}<span>Rewanż</span><span class="pad-only-hud">${this._pad('a')}</span>
+        </button>
+        <button type="button" class="modal-btn" data-action="to-draft">
+          ${icon('shirt')}<span>Nowe składy</span>
+        </button>
+      </div>
+    `;
+  }
+
+  _drawMinimap(state) {
+    const ctx = this._minimapCtx;
+    if (!ctx) return;
+
+    const W = MINIMAP_W;
+    const H = MINIMAP_H;
+    const padX = 11;
+    const padY = 8;
+    const pw = W - padX * 2;
+    const ph = H - padY * 2;
+
+    // Match the minimap to what the 3D camera shows: screen-right / screen-down on the pitch
+    const basis = this.getScreenBasis ? this.getScreenBasis() : null;
+    const sx = Math.sign(basis?.right?.x ?? 1) || 1;
+    const sz = Math.sign(basis?.down?.z ?? 1) || 1;
+
+    const toX = (x) => padX + ((Math.max(-32.5, Math.min(32.5, sx * x)) + 30) / 60) * pw;
+    const toY = (z) => padY + ((Math.max(-20, Math.min(20, sz * z)) + 19) / 38) * ph;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Night pitch
+    ctx.fillStyle = 'rgba(10, 44, 30, 0.92)';
+    ctx.fillRect(0, 0, W, H);
+
+    const stripes = 8;
+    const sw = pw / stripes;
+    for (let i = 0; i < stripes; i += 2) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+      ctx.fillRect(padX + i * sw, padY, sw, ph);
+    }
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padX, padY, pw, ph);
+
+    const midX = padX + pw / 2;
+    const midY = padY + ph / 2;
+    ctx.beginPath();
+    ctx.moveTo(midX, padY);
+    ctx.lineTo(midX, padY + ph);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(midX, midY, ph * 0.16, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const boxW = pw * 0.17;
+    const boxH = ph * 0.48;
+    ctx.strokeRect(padX, midY - boxH / 2, boxW, boxH);
+    ctx.strokeRect(padX + pw - boxW, midY - boxH / 2, boxW, boxH);
+
+    // Goal pockets: red defends world −X, blue defends world +X
+    const goalH = (7.6 / 38) * ph;
+    const redGoalOnLeft = toX(-30) < midX;
+    ctx.fillStyle = redGoalOnLeft ? '#C8102E' : '#2F6FE4';
+    ctx.fillRect(padX - 4, midY - goalH / 2, 4, goalH);
+    ctx.fillStyle = redGoalOnLeft ? '#2F6FE4' : '#C8102E';
+    ctx.fillRect(padX + pw, midY - goalH / 2, 4, goalH);
+
+    const players = Array.isArray(state.players) ? state.players : [];
+    for (const p of players) {
+      if (!p.pos) continue;
+      const x = toX(p.pos.x ?? 0);
+      const y = toY(p.pos.z ?? 0);
+      const isRed = p.team === 'red';
+      const isControlled = Boolean(p.isControlled || p.id === state.controlledId);
+
+      if (p.isPassTarget) {
+        ctx.beginPath();
+        ctx.arc(x, y, 6.2, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+
+      if (isControlled) {
+        ctx.beginPath();
+        ctx.arc(x, y, 7.2, 0, Math.PI * 2);
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(x, y, isControlled ? 4.2 : 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = p.isGK ? '#FF3D9A' : isRed ? '#E0243F' : '#3D7BFF';
+      ctx.fill();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.stroke();
+    }
+
+    if (state.ball?.pos) {
+      const bx = toX(state.ball.pos.x ?? 0);
+      const by = toY(state.ball.pos.z ?? 0);
+      const bRad = 2.6 + Math.min(1.5, Math.max(0, (state.ball.pos.y ?? 0) * 0.25));
+
+      ctx.beginPath();
+      ctx.arc(bx, by, bRad + 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(4, 12, 29, 0.85)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(bx, by, bRad, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+    }
+  }
+
+  _setScoreDigit(el, text, team, animate) {
+    if (!el) return;
+    if (!animate || el.textContent === text) {
+      el.textContent = text;
+      return;
+    }
+    const cell = el.closest('.sb-score');
+    if (cell) {
+      cell.classList.remove('is-flash-red', 'is-flash-blue');
+      void cell.offsetWidth;
+      cell.classList.add(team === 'blue' ? 'is-flash-blue' : 'is-flash-red');
+    }
+    if (prefersReducedMotion() || typeof el.animate !== 'function') {
+      el.textContent = text;
+      return;
+    }
+    el.getAnimations?.().forEach((a) => a.cancel());
+    const out = el.animate(
+      [
+        { transform: 'none', opacity: 1 },
+        { transform: 'translateY(-70%)', opacity: 0 },
+      ],
+      { duration: 150, easing: EASE_IN, fill: 'forwards' }
+    );
+    out.onfinish = () => {
+      el.textContent = text;
+      out.cancel();
+      el.animate(
+        [
+          { transform: 'translateY(80%)', opacity: 0 },
+          { transform: 'none', opacity: 1 },
+        ],
+        { duration: 460, easing: EASE_OUT }
+      );
+    };
+  }
+
+  // Slide-in for a swapped label; reduced motion keeps only the fade
+  _animateIn(el, fromTransform, duration = 320) {
+    if (!el || typeof el.animate !== 'function') return;
+    const reduce = prefersReducedMotion();
+    el.animate(
+      [
+        { transform: reduce ? 'none' : fromTransform, opacity: 0 },
+        { transform: 'none', opacity: 1 },
+      ],
+      { duration: reduce ? 160 : duration, easing: EASE_OUT }
+    );
+  }
+
+  _animateCardSwap() {
+    const meta = this.containerEl.querySelector('.hud-player-header');
+    const box = this._els['player-portrait-box'];
+    const reduce = prefersReducedMotion();
+    if (meta?.animate) {
+      meta.animate(
+        reduce
+          ? [{ opacity: 0 }, { opacity: 1 }]
+          : [
+              { clipPath: 'inset(0 100% 0 0)', transform: 'translateX(-8px)' },
+              { clipPath: 'inset(0 0 0 0)', transform: 'none' },
+            ],
+        { duration: reduce ? 160 : 320, easing: EASE_OUT }
+      );
+    }
+    if (box?.animate && !reduce) {
+      box.animate(
+        [
+          { clipPath: 'inset(100% 0 0 0)' },
+          { clipPath: 'inset(0 0 0 0)' },
+        ],
+        { duration: 340, easing: EASE_OUT }
+      );
+    }
+  }
+
+  show() {
+    const wasHidden = this.containerEl.classList.contains('hidden');
+    this.containerEl.classList.remove('hidden');
+    if (!wasHidden) return;
+    // Broadcast package builds in: scorebug wipe, tools, player card, minimap
+    const root = this.containerEl.querySelector('.hud-root');
+    if (!root) return;
+    root.classList.remove('is-entering');
+    void root.offsetWidth;
+    root.classList.add('is-entering');
+    clearTimeout(this._enterTimer);
+    this._enterTimer = setTimeout(() => root.classList.remove('is-entering'), 1300);
+  }
+
+  hide() {
+    this.containerEl.classList.add('hidden');
+  }
+
+  dispose() {
+    if (this._goalTimer) clearTimeout(this._goalTimer);
+    clearTimeout(this._enterTimer);
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    this.containerEl.removeEventListener('click', this._handleClick);
+    this.containerEl.innerHTML = '';
+  }
+}
