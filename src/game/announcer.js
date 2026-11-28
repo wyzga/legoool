@@ -13,7 +13,7 @@
 // - Full time cancels a pending call and fades out a playing one; a new match / rematch / return to the
 //   draft screen stops it immediately.
 
-const DEFAULT_URL = '/assets/audio/announcer_goal.mp3';
+const DEFAULT_URL = `${import.meta.env.BASE_URL}assets/audio/announcer_goal.mp3`;
 export const ANNOUNCE_DELAY_SEC = 2.5;
 const MIN_DELAY_SEC = 2.0;
 const MAX_DELAY_SEC = 3.0;

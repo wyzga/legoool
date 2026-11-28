@@ -305,7 +305,7 @@ export class StadiumCrowd {
     parentGroup.add(this.mainGroup);
     parentGroup.add(this.cutawayGroup);
 
-    const glbPath = manifest?.paths?.fans || '/assets/fans.glb';
+    const glbPath = manifest?.paths?.fans || `${import.meta.env.BASE_URL}assets/fans.glb`;
     let parts = null;
 
     try {

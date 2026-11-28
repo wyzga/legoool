@@ -687,11 +687,11 @@ export class PlayerMeshFactory {
       manifest?.paths?.minifigBase ||
       manifest?.paths?.minifig ||
       manifest?.minifig?.path ||
-      '/assets/minifig-base.glb';
+      `${import.meta.env.BASE_URL}assets/minifig-base.glb`;
     const hairsPath =
       manifest?.paths?.hairs ||
       manifest?.hairs?.path ||
-      '/assets/hairs.glb';
+      `${import.meta.env.BASE_URL}assets/hairs.glb`;
 
     // Determine facing offset so local +Z is ALWAYS player's forward facing direction
     const facing = String(
@@ -791,20 +791,20 @@ export class PlayerMeshFactory {
         this.gkManifest?.basePath ||
         this.manifest?.kits?.gk?.texDir ||
         this.manifest?.paths?.texGkDir ||
-        '/assets/gk'
+        `${import.meta.env.BASE_URL}assets/gk`
       ).replace(/\/$/, '');
     }
     if (kit === 'blue') {
       return (
         this.manifest?.kits?.blue?.texDir ||
         this.manifest?.paths?.texBlueDir ||
-        '/assets/tex/blue'
+        `${import.meta.env.BASE_URL}assets/tex/blue`
       ).replace(/\/$/, '');
     }
     return (
       this.manifest?.kits?.red?.texDir ||
       this.manifest?.paths?.texRedDir ||
-      '/assets/tex/red'
+      `${import.meta.env.BASE_URL}assets/tex/red`
     ).replace(/\/$/, '');
   }
 

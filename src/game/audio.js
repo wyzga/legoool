@@ -16,7 +16,7 @@ const DUCK_HOLD_SEC = 4.5;
 const DUCK_RELEASE_SEC = 2.0;
 
 export class MatchAudio {
-  constructor(basePath = '/assets/audio') {
+  constructor(basePath = `${import.meta.env.BASE_URL}assets/audio`) {
     this.basePath = basePath.replace(/\/+$/, '');
     this.ctx = null;
     this.masterGain = null;

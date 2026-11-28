@@ -15,7 +15,7 @@ export class MenuMusic {
   /** @param {{ audio: import('./audio.js').MatchAudio }} opts */
   constructor({ audio } = {}) {
     this.audio = audio;
-    this.basePath = (audio?.basePath || '/assets/audio').replace(/\/+$/, '');
+    this.basePath = (audio?.basePath || `${import.meta.env.BASE_URL}assets/audio`).replace(/\/+$/, '');
     this.buffer = null;
     this.loop = null; // { loopStart, loopEnd } seconds
     this.loadingPromise = null;

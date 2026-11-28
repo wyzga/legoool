@@ -839,7 +839,7 @@ export class DraftScreen {
       <header class="draft-topbar">
         <div class="wordmark" aria-label="Wisła LEGOOOL!">
           <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
-          <img class="wordmark-logo" src="/assets/brand/logo-wisla-legoool.webp" alt="" width="1600" height="731" decoding="async" />
+          <img class="wordmark-logo" src="${import.meta.env.BASE_URL}assets/brand/logo-wisla-legoool.webp" alt="" width="1600" height="731" decoding="async" />
         </div>
         <h1 class="draft-heading">Wybór składów</h1>
 

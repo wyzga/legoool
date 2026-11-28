@@ -73,9 +73,9 @@ async function bootstrap() {
     setLoadingProgress(18, 'Wczytuję kadrę…');
 
     const [manifest, roster, gkManifest] = await Promise.all([
-      fetchJson('/assets/manifest.json'),
-      fetchJson('/assets/roster.json'),
-      fetchJson('/assets/gk/gk-manifest.json', true),
+      fetchJson(`${import.meta.env.BASE_URL}assets/manifest.json`),
+      fetchJson(`${import.meta.env.BASE_URL}assets/roster.json`),
+      fetchJson(`${import.meta.env.BASE_URL}assets/gk/gk-manifest.json`, true),
     ]);
 
     setLoadingProgress(48, 'Zapalam jupitery przy Reymonta…');

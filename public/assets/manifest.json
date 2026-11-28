@@ -2,21 +2,21 @@
   "version": "1.0.0",
   "basePath": "/assets",
   "paths": {
-    "stadium": "/assets/stadium-night.glb",
-    "stadiumMeta": "/assets/stadium-meta.json",
-    "minifigBase": "/assets/minifig-base.glb",
-    "hairs": "/assets/hairs.glb",
-    "fans": "/assets/fans.glb",
-    "ball": "/assets/ball.glb",
-    "roster": "/assets/roster.json",
-    "gkManifest": "/assets/gk/gk-manifest.json",
-    "texRedDir": "/assets/tex/red",
-    "texBlueDir": "/assets/tex/blue",
-    "texGkDir": "/assets/gk",
-    "portraitsRedDir": "/assets/portraits/red",
-    "portraitsBlueDir": "/assets/portraits/blue",
-    "portraitsGkDir": "/assets/gk/portraits",
-    "audioDir": "/assets/audio"
+    "stadium": "./assets/stadium-night.glb",
+    "stadiumMeta": "./assets/stadium-meta.json",
+    "minifigBase": "./assets/minifig-base.glb",
+    "hairs": "./assets/hairs.glb",
+    "fans": "./assets/fans.glb",
+    "ball": "./assets/ball.glb",
+    "roster": "./assets/roster.json",
+    "gkManifest": "./assets/gk/gk-manifest.json",
+    "texRedDir": "./assets/tex/red",
+    "texBlueDir": "./assets/tex/blue",
+    "texGkDir": "./assets/gk",
+    "portraitsRedDir": "./assets/portraits/red",
+    "portraitsBlueDir": "./assets/portraits/blue",
+    "portraitsGkDir": "./assets/gk/portraits",
+    "audioDir": "./assets/audio"
   },
   "texExtension": "png",
   "portraitExtension": "webp",
@@ -46,20 +46,20 @@
   },
   "kits": {
     "red": {
-      "texDir": "/assets/tex/red",
+      "texDir": "./assets/tex/red",
       "jerseyHex": "#A60615",
       "shortsHex": "#F4F5F7",
       "poloCollar": false
     },
     "blue": {
-      "texDir": "/assets/tex/blue",
+      "texDir": "./assets/tex/blue",
       "jerseyHex": "#0340A8",
       "shortsHex": "#0340A8",
       "poloCollar": true
     },
     "gk": {
-      "texDir": "/assets/gk",
-      "manifest": "/assets/gk/gk-manifest.json",
+      "texDir": "./assets/gk",
+      "manifest": "./assets/gk/gk-manifest.json",
       "jerseyHex": "#FF1B8D",
       "shortsHex": "#FF1B8D",
       "gloveHex": "#1B2028",
@@ -189,7 +189,7 @@
     }
   },
   "hairs": {
-    "path": "/assets/hairs.glb",
+    "path": "./assets/hairs.glb",
     "space": "Head_local",
     "attachToNode": "Head",
     "materialName": "Mat_Hair",
@@ -218,7 +218,7 @@
     ]
   },
   "ball": {
-    "path": "/assets/ball.glb",
+    "path": "./assets/ball.glb",
     "nodeName": "LEGO_Soccer_Ball",
     "materialName": "Mat_Soccer_Ball",
     "center": [
@@ -229,13 +229,13 @@
     "radius": 0.44
   },
   "audio": {
-    "ambient": "/assets/audio/ambient.mp3",
-    "doping": "/assets/audio/doping.mp3",
-    "cheer": "/assets/audio/cheer.mp3",
-    "kick1": "/assets/audio/kick1.mp3",
-    "kick2": "/assets/audio/kick2.mp3",
-    "ooh": "/assets/audio/ooh.mp3",
-    "whistle": "/assets/audio/whistle.mp3"
+    "ambient": "./assets/audio/ambient.mp3",
+    "doping": "./assets/audio/doping.mp3",
+    "cheer": "./assets/audio/cheer.mp3",
+    "kick1": "./assets/audio/kick1.mp3",
+    "kick2": "./assets/audio/kick2.mp3",
+    "ooh": "./assets/audio/ooh.mp3",
+    "whistle": "./assets/audio/whistle.mp3"
   },
   "stadium": {
     "pitchMinX": -0.136543,

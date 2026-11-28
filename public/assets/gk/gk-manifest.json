@@ -1,7 +1,7 @@
 {
   "kit": "gk_pink_2025_26",
   "description": "Wisła Kraków Authentic Neon Pink + Electric Lime-Yellow Goalkeeper Kit",
-  "basePath": "/assets/gk",
+  "basePath": "./assets/gk",
   "texExt": "png",
   "portraitExt": "webp",
   "baseHex": "#FF1B8D",
@@ -21,27 +21,27 @@
   "rules": {
     "appliesWhen": "slot === 0 (isGK) || player.pos === 'Bramkarze'",
     "blueTeamGkUsesPink": true,
-    "faceTextureSource": "/assets/tex/red/"
+    "faceTextureSource": "./assets/tex/red/"
   },
   "textures": {
-    "sleeveLeft": "/assets/gk/sleeve_left.png",
-    "sleeveRight": "/assets/gk/sleeve_right.png",
+    "sleeveLeft": "./assets/gk/sleeve_left.png",
+    "sleeveRight": "./assets/gk/sleeve_right.png",
     "torsoFront": {
-      "fair_nougat": "/assets/gk/torso_front_fair_nougat.png",
-      "light_nougat": "/assets/gk/torso_front_light_nougat.png",
-      "warm_tan": "/assets/gk/torso_front_warm_tan.png",
-      "deep_brown": "/assets/gk/torso_front_deep_brown.png",
-      "very_deep_brown": "/assets/gk/torso_front_very_deep_brown.png"
+      "fair_nougat": "./assets/gk/torso_front_fair_nougat.png",
+      "light_nougat": "./assets/gk/torso_front_light_nougat.png",
+      "warm_tan": "./assets/gk/torso_front_warm_tan.png",
+      "deep_brown": "./assets/gk/torso_front_deep_brown.png",
+      "very_deep_brown": "./assets/gk/torso_front_very_deep_brown.png"
     },
     "legsBack": {
-      "fair_nougat": "/assets/gk/legs_back_fair_nougat.png",
-      "light_nougat": "/assets/gk/legs_back_light_nougat.png",
-      "warm_tan": "/assets/gk/legs_back_warm_tan.png",
-      "deep_brown": "/assets/gk/legs_back_deep_brown.png",
-      "very_deep_brown": "/assets/gk/legs_back_very_deep_brown.png"
+      "fair_nougat": "./assets/gk/legs_back_fair_nougat.png",
+      "light_nougat": "./assets/gk/legs_back_light_nougat.png",
+      "warm_tan": "./assets/gk/legs_back_warm_tan.png",
+      "deep_brown": "./assets/gk/legs_back_deep_brown.png",
+      "very_deep_brown": "./assets/gk/legs_back_very_deep_brown.png"
     },
-    "torsoBackPattern": "/assets/gk/torso_back_{texKey}.png",
-    "legsFrontPattern": "/assets/gk/legs_front_{texKey}.png",
+    "torsoBackPattern": "./assets/gk/torso_back_{texKey}.png",
+    "legsFrontPattern": "./assets/gk/legs_front_{texKey}.png",
     "allPlayersCovered": true
   },
   "goalkeepers": [
@@ -53,11 +53,11 @@
       "slug": "letkiewicz",
       "skin": "light_nougat",
       "texKey": "01_letkiewicz",
-      "portrait": "/assets/gk/portraits/01_28_letkiewicz.webp",
-      "torsoFront": "/assets/gk/torso_front_light_nougat.png",
-      "torsoBack": "/assets/gk/torso_back_01_letkiewicz.png",
-      "legsFront": "/assets/gk/legs_front_01_letkiewicz.png",
-      "legsBack": "/assets/gk/legs_back_light_nougat.png"
+      "portrait": "./assets/gk/portraits/01_28_letkiewicz.webp",
+      "torsoFront": "./assets/gk/torso_front_light_nougat.png",
+      "torsoBack": "./assets/gk/torso_back_01_letkiewicz.png",
+      "legsFront": "./assets/gk/legs_front_01_letkiewicz.png",
+      "legsBack": "./assets/gk/legs_back_light_nougat.png"
     },
     {
       "idx": 2,
@@ -67,11 +67,11 @@
       "slug": "lubik",
       "skin": "warm_tan",
       "texKey": "02_lubik",
-      "portrait": "/assets/gk/portraits/02_1_lubik.webp",
-      "torsoFront": "/assets/gk/torso_front_warm_tan.png",
-      "torsoBack": "/assets/gk/torso_back_02_lubik.png",
-      "legsFront": "/assets/gk/legs_front_02_lubik.png",
-      "legsBack": "/assets/gk/legs_back_warm_tan.png"
+      "portrait": "./assets/gk/portraits/02_1_lubik.webp",
+      "torsoFront": "./assets/gk/torso_front_warm_tan.png",
+      "torsoBack": "./assets/gk/torso_back_02_lubik.png",
+      "legsFront": "./assets/gk/legs_front_02_lubik.png",
+      "legsBack": "./assets/gk/legs_back_warm_tan.png"
     },
     {
       "idx": 3,
@@ -81,11 +81,11 @@
       "slug": "neugebauer",
       "skin": "light_nougat",
       "texKey": "03_neugebauer",
-      "portrait": "/assets/gk/portraits/03_00_neugebauer.webp",
-      "torsoFront": "/assets/gk/torso_front_light_nougat.png",
-      "torsoBack": "/assets/gk/torso_back_03_neugebauer.png",
-      "legsFront": "/assets/gk/legs_front_03_neugebauer.png",
-      "legsBack": "/assets/gk/legs_back_light_nougat.png"
+      "portrait": "./assets/gk/portraits/03_00_neugebauer.webp",
+      "torsoFront": "./assets/gk/torso_front_light_nougat.png",
+      "torsoBack": "./assets/gk/torso_back_03_neugebauer.png",
+      "legsFront": "./assets/gk/legs_front_03_neugebauer.png",
+      "legsBack": "./assets/gk/legs_back_light_nougat.png"
     },
     {
       "idx": 4,
@@ -95,23 +95,23 @@
       "slug": "stepak",
       "skin": "fair_nougat",
       "texKey": "04_stepak",
-      "portrait": "/assets/gk/portraits/04_53_stepak.webp",
-      "torsoFront": "/assets/gk/torso_front_fair_nougat.png",
-      "torsoBack": "/assets/gk/torso_back_04_stepak.png",
-      "legsFront": "/assets/gk/legs_front_04_stepak.png",
-      "legsBack": "/assets/gk/legs_back_fair_nougat.png"
+      "portrait": "./assets/gk/portraits/04_53_stepak.webp",
+      "torsoFront": "./assets/gk/torso_front_fair_nougat.png",
+      "torsoBack": "./assets/gk/torso_back_04_stepak.png",
+      "legsFront": "./assets/gk/legs_front_04_stepak.png",
+      "legsBack": "./assets/gk/legs_back_fair_nougat.png"
     }
   ],
   "portraitsBySlug": {
-    "letkiewicz": "/assets/gk/portraits/01_28_letkiewicz.webp",
-    "lubik": "/assets/gk/portraits/02_1_lubik.webp",
-    "neugebauer": "/assets/gk/portraits/03_00_neugebauer.webp",
-    "stepak": "/assets/gk/portraits/04_53_stepak.webp"
+    "letkiewicz": "./assets/gk/portraits/01_28_letkiewicz.webp",
+    "lubik": "./assets/gk/portraits/02_1_lubik.webp",
+    "neugebauer": "./assets/gk/portraits/03_00_neugebauer.webp",
+    "stepak": "./assets/gk/portraits/04_53_stepak.webp"
   },
   "portraitsByTexKey": {
-    "01_letkiewicz": "/assets/gk/portraits/01_28_letkiewicz.webp",
-    "02_lubik": "/assets/gk/portraits/02_1_lubik.webp",
-    "03_neugebauer": "/assets/gk/portraits/03_00_neugebauer.webp",
-    "04_stepak": "/assets/gk/portraits/04_53_stepak.webp"
+    "01_letkiewicz": "./assets/gk/portraits/01_28_letkiewicz.webp",
+    "02_lubik": "./assets/gk/portraits/02_1_lubik.webp",
+    "03_neugebauer": "./assets/gk/portraits/03_00_neugebauer.webp",
+    "04_stepak": "./assets/gk/portraits/04_53_stepak.webp"
   }
 }

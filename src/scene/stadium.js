@@ -630,11 +630,11 @@ export class NightStadium {
     const metaPath =
       manifest?.paths?.stadiumMeta ||
       manifest?.stadium?.metaPath ||
-      '/assets/stadium-meta.json';
+      `${import.meta.env.BASE_URL}assets/stadium-meta.json`;
     const glbPath =
       manifest?.paths?.stadium ||
       manifest?.stadium?.path ||
-      '/assets/stadium-night.glb';
+      `${import.meta.env.BASE_URL}assets/stadium-night.glb`;
 
     let meta = manifest?.stadium || null;
     try {

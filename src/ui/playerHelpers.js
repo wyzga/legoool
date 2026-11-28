@@ -1,6 +1,6 @@
 // Official TS Wisła crest (1200×1706, taller than wide). Loaded as an image so the
 // 70 KB of traced path data is fetched once and cached, never inlined per use.
-export const WISLA_CREST_URL = '/assets/brand/wisla-crest.svg';
+export const WISLA_CREST_URL = `${import.meta.env.BASE_URL}assets/brand/wisla-crest.svg`;
 export const WISLA_CREST_IMG = `<img class="crest" src="${WISLA_CREST_URL}" alt="" width="1200" height="1706" decoding="async" />`;
 // Back-compat alias for older imports
 export const WISLA_CREST_SVG = WISLA_CREST_IMG;
@@ -211,7 +211,7 @@ export function getTeamPortraitUrl(player, team = 'red') {
   const idxStr = String(player.idx ?? 0).padStart(2, '0');
   const numStr = String(player.num ?? '').trim() || '00';
   const folder = team === 'blue' ? 'blue' : 'red';
-  return `/assets/portraits/${folder}/${idxStr}_${numStr}_${player.slug}.webp`;
+  return `${import.meta.env.BASE_URL}assets/portraits/${folder}/${idxStr}_${numStr}_${player.slug}.webp`;
 }
 
 export function getGkPortraitUrl(player, gkManifest = null) {
@@ -247,7 +247,7 @@ export function getGkPortraitUrl(player, gkManifest = null) {
   }
   const idxStr = String(player.idx ?? 0).padStart(2, '0');
   const numStr = String(player.num ?? '').trim() || '00';
-  return `/assets/gk/portraits/${idxStr}_${numStr}_${player.slug}.webp`;
+  return `${import.meta.env.BASE_URL}assets/gk/portraits/${idxStr}_${numStr}_${player.slug}.webp`;
 }
 
 export function getPlayerPortraitUrl(player, team = 'red', gkManifest = null) {

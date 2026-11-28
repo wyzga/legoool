@@ -76,7 +76,7 @@ export class LegoNightWorld {
     let resolvedManifest = manifest;
     if (!resolvedManifest) {
       try {
-        const res = await fetch('/assets/manifest.json');
+        const res = await fetch(`${import.meta.env.BASE_URL}assets/manifest.json`);
         if (res.ok) resolvedManifest = await res.json();
       } catch {
         resolvedManifest = {};
@@ -86,7 +86,7 @@ export class LegoNightWorld {
     // Load optional Pink GK kit manifest cleanly
     let gkManifest = null;
     try {
-      const res = await fetch('/assets/gk/gk-manifest.json');
+      const res = await fetch(`${import.meta.env.BASE_URL}assets/gk/gk-manifest.json`);
       if (res.ok) gkManifest = await res.json();
     } catch {
       gkManifest = null;

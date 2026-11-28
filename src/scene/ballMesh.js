@@ -210,7 +210,7 @@ export class BallVisual {
       manifest?.paths?.ball ||
       manifest?.ball?.path ||
       manifest?.assets?.ball ||
-      '/assets/ball.glb';
+      `${import.meta.env.BASE_URL}assets/ball.glb`;
 
     try {
       const gltf = await gltfLoader.loadAsync(ballPath);

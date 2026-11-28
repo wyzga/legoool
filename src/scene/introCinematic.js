@@ -23,8 +23,8 @@ import {
 import { GateFans } from './introFans.js';
 import { createInflatableTunnel } from './introProps.js';
 
-const ANTHEM_URL = '/assets/audio/anthem.mp3';
-const CUES_URL = '/assets/audio/anthem.json';
+const ANTHEM_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.mp3`;
+const CUES_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.json`;
 
 const PRE_FADE = 0.45; // draft → black
 const START_FADE = 1.1; // black → orbit
