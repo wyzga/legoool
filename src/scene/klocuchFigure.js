@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /*
  * "Klocuch" - the game's own block-figure (replacement for the minifig-style body).
@@ -649,6 +650,7 @@ function solidUv(geo, u, v) {
  * @param {object} [o.dims]    dimension overrides, e.g. { headScale: 1.2 }
  * @param {boolean} [o.gloves] goalkeeper gloves on the mitten hands
  * @param {boolean} [o.longSleeves] jersey down to the wrists (goalkeepers)
+ * @param {boolean} [o.merge] bake each rigid body part into one mesh per material (default true)
  * @returns {{ root: THREE.Group, nodes: object, materials: THREE.Material[], dims: object, rig: object }}
  */
 export function buildKlocuchFigure({
@@ -660,6 +662,7 @@ export function buildKlocuchFigure({
   gloves = false,
   longSleeves = false,
   castShadow = true,
+  merge = true,
   maxAnisotropy = 8,
   height = 2.35, // final height incl. hair (game units); null = natural size
 } = {}) {
@@ -959,15 +962,104 @@ export function buildKlocuchFigure({
   }
   addHair(head, D, look.hairStyle, mHair, castShadow);
 
+  const nodes = { hips, legL, legR, kneeL, kneeR, ankleL, ankleR, torso, polo, armL, armR, elbowL, elbowR, handL, handR, head };
+  // every rig node is a pivot of its own (anything the poses rotate); polo stays a separate mesh
+  // (the intro hides it on the referee)
+  if (merge) mergeRigidParts(root, [root, ...Object.values(nodes).filter((n) => n && n !== polo)], [polo]);
+
   return {
     root,
-    nodes: { hips, legL, legR, kneeL, kneeR, ankleL, ankleR, torso, polo, armL, armR, elbowL, elbowR, handL, handR, head },
+    nodes,
     materials,
     faceTexture: textures.face ? null : faceTex,
     dims: D,
     scale,
     rig: klocuchRig(D, scale), // final (scaled) units, same shape as RIG / BODY_PTS in playerMesh.js
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Draw-call merge: the figure is ~75 meshes / material groups (each a draw call, twice with the
+// shadow pass). Everything that moves rigidly with one pivot (root + every rig node: hips, legs,
+// knees, ankles, torso, arms, elbows, hands, head) is baked into one mesh per material under that
+// pivot: same triangles, materials, node hierarchy and names the game code looks at (Boot*,
+// Sole*, the hand / skin material).
+// ---------------------------------------------------------------------------------------------
+const MERGE_ATTRS = ['position', 'normal', 'uv'];
+
+/** Triangles [start, start + count) of `geo` (index order) as a compact indexed geometry. */
+function extractRange(geo, start, count) {
+  const index = geo.index ? geo.index.array : null;
+  const remap = new Map();
+  const data = MERGE_ATTRS.map(() => []);
+  const attrs = MERGE_ATTRS.map((a) => geo.getAttribute(a));
+  const idx = [];
+  for (let t = start; t < start + count; t++) {
+    const v = index ? index[t] : t;
+    let n = remap.get(v);
+    if (n === undefined) {
+      n = remap.size;
+      remap.set(v, n);
+      attrs.forEach((a, k) => {
+        for (let c = 0; c < a.itemSize; c++) data[k].push(a.array[v * a.itemSize + c]);
+      });
+    }
+    idx.push(n);
+  }
+  const out = new THREE.BufferGeometry();
+  attrs.forEach((a, k) => out.setAttribute(MERGE_ATTRS[k], new THREE.Float32BufferAttribute(data[k], a.itemSize)));
+  out.setIndex(idx);
+  return out;
+}
+
+function mergeRigidParts(root, pivotList, keep = []) {
+  const pivots = new Set(pivotList.filter(Boolean));
+  const skip = new Set(keep.filter(Boolean));
+  root.updateMatrixWorld(true);
+  const byPivot = new Map(); // pivot -> Map(material -> { geos, names, cast, receive })
+  const merged = [];
+  const inv = new THREE.Matrix4();
+  root.traverse((o) => {
+    if (!o.isMesh || skip.has(o) || !o.geometry) return;
+    const geo = o.geometry;
+    if (!MERGE_ATTRS.every((a) => geo.getAttribute(a)?.isBufferAttribute && !geo.getAttribute(a).isInterleavedBufferAttribute)) return;
+    let pivot = o.parent;
+    while (pivot && !pivots.has(pivot)) pivot = pivot.parent;
+    if (!pivot) return;
+    const rel = new THREE.Matrix4().multiplyMatrices(inv.copy(pivot.matrixWorld).invert(), o.matrixWorld);
+    const total = geo.index ? geo.index.count : geo.getAttribute('position').count;
+    const pieces =
+      Array.isArray(o.material) && geo.groups.length
+        ? geo.groups.map((g) => [o.material[g.materialIndex], g.start, Math.min(g.count, total - g.start)])
+        : [[Array.isArray(o.material) ? o.material[0] : o.material, 0, total]];
+    let mats = byPivot.get(pivot);
+    if (!mats) byPivot.set(pivot, (mats = new Map()));
+    for (const [m, start, count] of pieces) {
+      if (!m || count <= 0) continue;
+      const part = extractRange(geo, start, count).applyMatrix4(rel);
+      let e = mats.get(m);
+      if (!e) mats.set(m, (e = { geos: [], names: [], cast: false, receive: false }));
+      e.geos.push(part);
+      if (!e.names.includes(o.name)) e.names.push(o.name);
+      e.cast ||= o.castShadow;
+      e.receive ||= o.receiveShadow;
+    }
+    merged.push(o);
+  });
+  for (const o of merged) o.parent.remove(o); // geometries may be shared (cachedGeo): not disposed
+  for (const [pivot, mats] of byPivot) {
+    for (const [m, e] of mats) {
+      const geo = e.geos.length === 1 ? e.geos[0] : mergeGeometries(e.geos);
+      if (e.geos.length > 1) e.geos.forEach((g) => g.dispose());
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.userData.ownGeometry = true; // per-figure geometry: disposed with the figure
+      mesh.name = e.names.join('+');
+      mesh.castShadow = e.cast;
+      mesh.receiveShadow = e.receive;
+      pivot.add(mesh);
+    }
+  }
 }
 
 /**
