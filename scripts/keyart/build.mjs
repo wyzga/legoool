@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Key art + promo key visual from the game engine itself (no Blender, no image AI):
+ * Key art + promo key visual. Plates come either from the game engine itself (default) or from
+ * illustrated plates (--plates <dir>, e.g. Nano Banana Pro output of generate_nanobanana.mjs):
  *   1. stages frozen scenes in the running game (stadium, crowd, Klocuch players, ball, super
  *      shot trail, bricks, sparks; stage_lib.js + scenes.mjs) and screenshots the plates
  *   2. composes logo / crest / copy over the plates in HTML (compose.mjs)
@@ -16,6 +17,15 @@
  *
  * Usage (dev server running: npm run dev):
  *   node scripts/keyart/build.mjs [--url http://localhost:5173/] [--work <dir>] [--out <dir>] [--only layout,layout]
+ * Illustrated plates instead of the engine (no dev server needed):
+ *   node scripts/keyart/build.mjs --plates <dir> [--out <dir>]
+ *   <dir> holds keyart_wide, keyart_mobile, keyart_square, poster_1920, poster_og, poster_1080x1350
+ *   (.png / .jpg / .webp, any size; cover-fitted to the plate size with sharp).
+ *   The shipped files (2026-11-29) use Nano Banana Pro plates: the Klocuch figure is rendered from
+ *   the game (klocuchFigure.js) in the key art pose and laid on a painted backdrop, then
+ *   generate_nanobanana.mjs --edit builds the stadium, light, ball and bricks around him
+ *   (kick: wide / mobile / square; celebrate: poster_1920 + poster_og from one 16:9 plate,
+ *   poster_1080x1350 from a 4:5 plate).
  * Needs playwright-core (or PLAYWRIGHT_CORE=<path to playwright-core/index.mjs>), a Chromium
  * (CHROME=<path>, default: newest %LOCALAPPDATA%/ms-playwright/chromium-*) and sharp (SHARP=<path>,
  * default: the copy build_web_assets.mjs uses). Google Fonts (Archivo) is fetched for the copy.
@@ -38,11 +48,13 @@ const args = process.argv.slice(2);
 let URL = "http://localhost:5173/";
 let WORK = path.join(os.tmpdir(), "hejwisla-keyart");
 let ONLY = null;
+let PLATES_IN = null;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--url") URL = args[++i];
   else if (args[i] === "--work") WORK = path.resolve(args[++i]);
   else if (args[i] === "--out") KEYART = path.resolve(args[++i]);
   else if (args[i] === "--only") ONLY = args[++i].split(",");
+  else if (args[i] === "--plates") PLATES_IN = path.resolve(args[++i]);
 }
 const PLATES = path.join(WORK, "plates");
 const COMP = path.join(WORK, "comp");
@@ -92,8 +104,22 @@ const browser = await chromium.launch({
   args: ["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-webgl", "--allow-file-access-from-files"],
 });
 
-// ---- 1. plates from the running game
-{
+const require = createRequire(import.meta.url);
+const sharp = require(process.env.SHARP || "C:/GitHub/R22/R22-resto/_build/node_modules/sharp");
+
+// ---- 1a. illustrated plates, cover-fitted to the plate sizes
+const PLATE_SIZE = { keyart_wide: [1920, 1080], keyart_mobile: [1080, 1350], keyart_square: [1080, 1080], poster_1920: [1920, 1080], poster_og: [1200, 630], poster_1080x1350: [1080, 1350] };
+if (PLATES_IN) {
+  for (const [name, [w, h]] of Object.entries(PLATE_SIZE)) {
+    const src = [".png", ".jpg", ".webp"].map((e) => path.join(PLATES_IN, name + e)).find((f) => fs.existsSync(f));
+    if (!src) throw new Error(`plate ${name} missing in ${PLATES_IN}`);
+    await sharp(src).resize(w, h, { fit: "cover", kernel: "lanczos3" }).png().toFile(path.join(PLATES, `${name}.png`));
+    console.log(`plate ${name} ${w}x${h} <- ${path.basename(src)}`);
+  }
+}
+
+// ---- 1b. plates from the running game
+if (!PLATES_IN) {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -160,8 +186,6 @@ for (const [name, lay] of Object.entries(L)) {
 await browser.close();
 
 // ---- 3. encode into public/assets/keyart
-const require = createRequire(import.meta.url);
-const sharp = require(process.env.SHARP || "C:/GitHub/R22/R22-resto/_build/node_modules/sharp");
 fs.mkdirSync(KEYART, { recursive: true });
 for (const [layout, file, enc] of OUTPUTS) {
   const src = path.join(COMP, `${layout}.png`);
