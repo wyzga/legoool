@@ -1,4 +1,4 @@
-name: Deploy web.wyzga.com/legoool
+name: Deploy web.wyzga.com/hejwislagoool
 
 on:
   push:
@@ -24,12 +24,12 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npx vite build --base=/legoool/
+      - run: npx vite build --base=/hejwislagoool/
 
       - name: Sprawdz wynik budowania
         run: |
           test -s dist/index.html
-          grep -q "/legoool/assets/" dist/index.html
+          grep -q "/hejwislagoool/assets/" dist/index.html
           echo "plikow w dist: $(find dist -type f | wc -l)"
 
       - name: Wdroz na serwer
@@ -46,7 +46,7 @@ jobs:
       - name: Sprawdz publiczny adres
         run: |
           sleep 3
-          code=$(curl -s -o /dev/null -w '%{http_code}' https://web.wyzga.com/legoool/)
-          echo "https://web.wyzga.com/legoool/ -> $code"
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://web.wyzga.com/hejwislagoool/)
+          echo "https://web.wyzga.com/hejwislagoool/ -> $code"
           test "$code" = "200"
-          curl -s https://web.wyzga.com/legoool/ | grep -q 'WISŁA GOOOL!'
+          curl -s https://web.wyzga.com/hejwislagoool/ | grep -q 'WISŁA GOOOL!'
