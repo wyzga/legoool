@@ -221,18 +221,45 @@ async function bootstrap() {
           matchHud?.showToast('Minimalnie obok', 1300);
           break;
         case 'save':
-          world?.triggerCrowdExcitement?.(0.95);
-          engine?.rumble?.({ duration: 130, strong: 0.35, weak: 0.5 });
-          matchHud?.showToast('Parada bramkarza', 1400);
+          world?.triggerCrowdExcitement?.(eventObj?.spectacular ? 1.1 : 0.95);
+          world?.triggerSaveFx?.(eventObj?.pos, eventObj?.team, Boolean(eventObj?.spectacular));
+          world?.triggerPlayerExpression?.(eventObj?.playerId, 'joy', eventObj?.spectacular ? 1.5 : 1.05);
+          engine?.rumble?.(
+            eventObj?.spectacular
+              ? { duration: 190, strong: 0.58, weak: 0.78 }
+              : { duration: 130, strong: 0.35, weak: 0.5 }
+          );
+          matchHud?.showToast(eventObj?.spectacular ? 'Co za parada bramkarza!' : 'Parada bramkarza', 1450);
           break;
         case 'shot':
+          if ((eventObj?.power ?? 0) >= 0.72) {
+            world?.ballVisual?.triggerKickSpark?.(eventObj?.pos, eventObj.power, eventObj.team);
+          }
           if (eventObj?.team === 'red' && (eventObj?.power ?? 0) >= 0.45) {
             engine?.rumble?.({ duration: 110, strong: 0.42, weak: 0.35 });
           }
           break;
         case 'tackle':
-          if (eventObj?.success && eventObj?.team === 'red') {
-            engine?.rumble?.({ duration: 110, strong: 0.3, weak: 0.4 });
+          if (eventObj?.success) {
+            world?.triggerPlayerExpression?.(eventObj?.playerId, 'joy', eventObj?.slide ? 0.95 : 0.65);
+            if (eventObj?.fromId) world?.triggerPlayerExpression?.(eventObj.fromId, 'wince', 0.75);
+            if (eventObj?.team === 'red') {
+              engine?.rumble?.(
+                eventObj?.slide
+                  ? { duration: 155, strong: 0.55, weak: 0.65 }
+                  : { duration: 105, strong: 0.32, weak: 0.42 }
+              );
+            }
+          }
+          break;
+        case 'interception':
+          world?.triggerPlayerExpression?.(eventObj?.playerId, 'joy', 0.7);
+          if (eventObj?.team === 'red') {
+            engine?.rumble?.(
+              eventObj?.sliding
+                ? { duration: 135, strong: 0.46, weak: 0.56 }
+                : { duration: 85, strong: 0.28, weak: 0.36 }
+            );
           }
           break;
         case 'throw_in':
@@ -719,6 +746,9 @@ async function bootstrap() {
         run: fortressRun,
         clubs: CLUBS,
         getClub,
+        world,
+        engine,
+        startQuickMatch: () => beginMatch({ ...draftScreen.getSettings(), redSquad: draftScreen.squads.red.slice(0, 6), blueSquad: draftScreen.squads.blue.slice(0, 6) }),
         get appMode() {
           return appMode;
         },

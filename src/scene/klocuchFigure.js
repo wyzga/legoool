@@ -307,37 +307,48 @@ const REF_W = 0.66;
 const REF_H = 0.54;
 const REF_D = 0.58;
 
+function faceMetrics(width = FACE_CANVAS_W, height = FACE_CANVAS_H) {
+  const sidePx = Math.round(width * (FACE_SIDE_PX / FACE_CANVAS_W));
+  const fx0 = sidePx;
+  const fpw = width - 2 * sidePx;
+  return {
+    width,
+    height,
+    sidePx,
+    fx0,
+    fpw,
+    X: (x) => fx0 + (x / REF_W + 0.5) * fpw,
+    Y: (y) => (0.5 - y / REF_H) * height,
+    SX: (dx) => (dx / REF_W) * fpw,
+    SY: (dy) => (dy / REF_H) * height,
+    sideX: (z, plusX) => {
+      const k = z / REF_D + 0.5;
+      return plusX ? width - sidePx + (1 - k) * sidePx : k * sidePx;
+    },
+  };
+}
+
+function shadeHex(hex, k) {
+  const c = new THREE.Color(hex);
+  c.multiplyScalar(k);
+  return `#${c.getHexString()}`;
+}
+
 /**
- * Draws a cartoon face for the Klocuch head. `look` mirrors the roster fields:
- * skinHex, browHex, beard ('none' | 'stubble_very_light' | 'short_beard' | 'full_beard' |
- * 'mustache_*' | 'goatee_*' ...), beardHex, browStyle ('stern' | ...), expr.
+ * Renders the static base of a Klocuch face (skin, painted hairline, cheeks, beard/stubble/moustache,
+ * nose) onto an offscreen canvas so dynamic blinks & expressions can repaint cheaply on top.
  */
-export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
+export function createKlocuchFaceBase(look = {}, { width = FACE_CANVAS_W, height = FACE_CANVAS_H } = {}) {
   const cv = document.createElement('canvas');
-  cv.width = FACE_CANVAS_W;
-  cv.height = FACE_CANVAS_H;
+  cv.width = width;
+  cv.height = height;
   const g = cv.getContext('2d');
   const skin = look.skinHex || '#E7B78C';
   g.fillStyle = skin;
-  g.fillRect(0, 0, cv.width, cv.height);
+  g.fillRect(0, 0, width, height);
 
-  // front face mapping: face units (x right, y up, origin at the face centre) -> px
-  const fx0 = FACE_SIDE_PX;
-  const fpw = FACE_CANVAS_W - 2 * FACE_SIDE_PX;
-  const X = (x) => fx0 + (x / REF_W + 0.5) * fpw;
-  const Y = (y) => (0.5 - y / REF_H) * FACE_CANVAS_H;
-  const SX = (dx) => (dx / REF_W) * fpw;
-  const SY = (dy) => (dy / REF_H) * FACE_CANVAS_H;
-  // side strips: z from back (-d/2) to front (+d/2) for the -X side (left strip), mirrored for +X
-  const sideX = (z, plusX) => {
-    const k = z / REF_D + 0.5; // 0 back .. 1 front
-    return plusX ? FACE_CANVAS_W - FACE_SIDE_PX + (1 - k) * FACE_SIDE_PX : k * FACE_SIDE_PX;
-  };
-  const shade = (hex, k) => {
-    const c = new THREE.Color(hex);
-    c.multiplyScalar(k);
-    return `#${c.getHexString()}`;
-  };
+  const { X, Y, SX, SY, sideX } = faceMetrics(width, height);
+  const resScale = width / FACE_CANVAS_W;
   let seed = 1234567;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
@@ -346,11 +357,11 @@ export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
   if (look.hairHex && !/bald/.test(String(look.hairStyle || ''))) {
     g.save();
     g.fillStyle = look.hairHex;
-    g.filter = 'blur(2px)';
+    g.filter = `blur(${Math.max(1, 2 * resScale).toFixed(1)}px)`;
     g.beginPath();
     g.moveTo(0, 0);
-    g.lineTo(FACE_CANVAS_W, 0);
-    g.lineTo(FACE_CANVAS_W, Y(0.05));
+    g.lineTo(width, 0);
+    g.lineTo(width, Y(0.05));
     g.lineTo(sideX(0.12, true), Y(0.05));
     g.lineTo(sideX(0.27, true), Y(0.12));
     g.lineTo(X(0.33), Y(0.17));
@@ -367,8 +378,8 @@ export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
 
   // soft cheeks so a large face does not look empty
   g.save();
-  g.fillStyle = shade(skin, 0.93);
-  g.filter = 'blur(10px)';
+  g.fillStyle = shadeHex(skin, 0.93);
+  g.filter = `blur(${Math.max(2, 10 * resScale).toFixed(1)}px)`;
   for (const sx of [-1, 1]) {
     g.beginPath();
     g.ellipse(X(sx * 0.19), Y(-0.06), SX(0.05), SY(0.035), 0, 0, Math.PI * 2);
@@ -383,11 +394,13 @@ export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
   const hasMoustache = /mustache|moustache|beard/.test(beard) && !/very_light/.test(beard);
   const hasGoatee = /goatee/.test(beard);
   const heavy = /full|short_beard|thick|black/.test(beard);
+  const speckleCount = Math.round(2600 * resScale);
+  const speckleSize = Math.max(1.2, 2.4 * resScale);
   const fillSoft = (pathFn, alpha, speckle) => {
     g.save();
     g.globalAlpha = alpha;
     g.fillStyle = col;
-    g.filter = 'blur(3px)'; // soft edge, reads as stubble rather than a mask
+    g.filter = `blur(${Math.max(1, 3 * resScale).toFixed(1)}px)`;
     pathFn();
     g.fill();
     g.restore();
@@ -396,7 +409,9 @@ export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
     g.clip();
     g.fillStyle = col;
     g.globalAlpha = speckle;
-    for (let i = 0; i < 2600; i++) g.fillRect(rnd() * FACE_CANVAS_W, FACE_CANVAS_H * 0.25 + rnd() * FACE_CANVAS_H * 0.75, 2.4, 2.4);
+    for (let i = 0; i < speckleCount; i++) {
+      g.fillRect(rnd() * width, height * 0.25 + rnd() * height * 0.75, speckleSize, speckleSize);
+    }
     g.restore();
   };
   if (hasJaw) {
@@ -406,8 +421,8 @@ export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
         g.beginPath();
         g.moveTo(X(-0.34), Y(top));
         g.lineTo(X(-0.3), Y(top));
-        g.bezierCurveTo(X(-0.28), Y(-0.02), X(-0.22), Y(-0.07), X(-0.13), Y(-0.075)); // cheek line
-        g.bezierCurveTo(X(-0.06), Y(-0.06), X(0.06), Y(-0.06), X(0.13), Y(-0.075)); // over the moustache
+        g.bezierCurveTo(X(-0.28), Y(-0.02), X(-0.22), Y(-0.07), X(-0.13), Y(-0.075));
+        g.bezierCurveTo(X(-0.06), Y(-0.06), X(0.06), Y(-0.06), X(0.13), Y(-0.075));
         g.bezierCurveTo(X(0.22), Y(-0.07), X(0.28), Y(-0.02), X(0.3), Y(top));
         g.lineTo(X(0.34), Y(top));
         g.lineTo(X(0.34), Y(-0.3));
@@ -437,81 +452,339 @@ export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
     );
   }
 
-  // --- mouth
+  // --- nose (soft shade)
   g.save();
-  g.lineCap = 'round';
-  g.strokeStyle = '#2a1712';
-  g.lineWidth = SY(0.018);
-  g.beginPath();
-  const expr = String(look.expr || 'neutral');
-  if (/cheer|shout/.test(expr)) {
-    // open mouth (crowd faces): a wide 'D' when cheering, an 'O' when shouting
-    g.fillStyle = '#3a0f0f';
-    if (/shout/.test(expr)) g.ellipse(X(0), Y(-0.14), SX(0.04), SY(0.05), 0, 0, Math.PI * 2);
-    else {
-      g.moveTo(X(-0.09), Y(-0.11));
-      g.quadraticCurveTo(X(0), Y(-0.125), X(0.09), Y(-0.11));
-      g.quadraticCurveTo(X(0.07), Y(-0.205), X(0), Y(-0.205));
-      g.quadraticCurveTo(X(-0.07), Y(-0.205), X(-0.09), Y(-0.11));
-    }
-    g.fill();
-    g.beginPath();
-    g.fillStyle = '#c4505c';
-    g.ellipse(X(0), Y(/shout/.test(expr) ? -0.17 : -0.185), SX(0.035), SY(0.016), 0, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-  } else if (/smile|happy|grin/.test(expr)) {
-    g.moveTo(X(-0.08), Y(-0.12));
-    g.quadraticCurveTo(X(0), Y(-0.175), X(0.08), Y(-0.12));
-  } else {
-    // confident half smile
-    g.moveTo(X(-0.075), Y(-0.137));
-    g.quadraticCurveTo(X(0.01), Y(-0.153), X(0.082), Y(-0.118));
-  }
-  g.stroke();
-  g.restore();
-
-  // --- nose (soft shade + small highlight)
-  g.save();
-  g.fillStyle = shade(skin, 0.84);
+  g.fillStyle = shadeHex(skin, 0.84);
   g.beginPath();
   g.ellipse(X(0), Y(-0.045), SX(0.036), SY(0.023), 0, 0, Math.PI * 2);
   g.fill();
   g.restore();
 
-  // --- eyes: tall rounded rectangles with a highlight
+  return cv;
+}
+
+/**
+ * Draws dynamic mouth, eyes (with blink & subtle gaze) and eyebrows onto a Klocuch face canvas.
+ * Expressions: 'neutral' | 'focused' | 'effort' | 'joy' | 'cheer' | 'shock' | 'wince' | 'dejected' | 'shout' | 'smile'.
+ * Blink: 0 = open, 1 = half-closed eyelid, 2 = fully closed blink.
+ * gazeX: -1 | 0 | 1 (subtle glance toward the ball/heading).
+ */
+export function drawKlocuchFaceFeatures(
+  g,
+  look = {},
+  { expr = 'neutral', blink = 0, gazeX = 0 } = {},
+  width = FACE_CANVAS_W,
+  height = FACE_CANVAS_H
+) {
+  const { X, Y, SX, SY } = faceMetrics(width, height);
+  const skin = look.skinHex || '#E7B78C';
+  const e = String(expr || look.expr || 'neutral').toLowerCase();
+  const isJoy = e === 'joy';
+  const isCheer = e === 'cheer';
+  const isShout = e === 'shout';
+  const isEffort = e === 'effort';
+  const isFocused = e === 'focused';
+  const isShock = e === 'shock';
+  const isWince = e === 'wince';
+  const isDejected = e === 'dejected';
+  const isSmile = /smile|happy|grin/.test(e);
+
+  // Subtle rosy flush on joyful celebrations / intense effort
+  if (isJoy || isCheer || isEffort) {
+    g.save();
+    g.fillStyle = isEffort ? 'rgba(215, 72, 62, 0.14)' : 'rgba(235, 92, 92, 0.18)';
+    for (const sx of [-1, 1]) {
+      g.beginPath();
+      g.ellipse(X(sx * 0.185), Y(-0.055), SX(0.052), SY(0.032), 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  // --- MOUTH ---
+  g.save();
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.strokeStyle = '#2a1712';
+  g.lineWidth = SY(0.018);
+
+  if (isJoy || isCheer) {
+    // Big beaming open 'D' grin with bright white top teeth & pink tongue
+    g.fillStyle = '#3a0f0f';
+    g.beginPath();
+    const mw = isJoy ? 0.102 : 0.092;
+    const myTop = isJoy ? -0.104 : -0.11;
+    const myBot = isJoy ? -0.214 : -0.204;
+    g.moveTo(X(-mw), Y(myTop));
+    g.quadraticCurveTo(X(0), Y(myTop - 0.014), X(mw), Y(myTop));
+    g.quadraticCurveTo(X(mw * 0.8), Y(myBot), X(0), Y(myBot));
+    g.quadraticCurveTo(X(-mw * 0.8), Y(myBot), X(-mw), Y(myTop));
+    g.closePath();
+    g.fill();
+    g.save();
+    g.clip();
+    // White top teeth strip
+    g.fillStyle = '#fbfbfc';
+    g.fillRect(X(-mw), Y(myTop), SX(mw * 2), SY(0.03));
+    // Pink tongue at bottom
+    g.fillStyle = '#d85a68';
+    g.beginPath();
+    g.ellipse(X(0), Y(myBot + 0.014), SX(0.045), SY(0.022), 0, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+    g.stroke();
+  } else if (isShout) {
+    g.fillStyle = '#3a0f0f';
+    g.beginPath();
+    g.ellipse(X(0), Y(-0.145), SX(0.044), SY(0.052), 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#c4505c';
+    g.beginPath();
+    g.ellipse(X(0), Y(-0.175), SX(0.032), SY(0.016), 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  } else if (isEffort) {
+    // Gritted teeth clenched determination! Reads super clearly from camera distance.
+    const gw = SX(0.146);
+    const gh = SY(0.058);
+    const gx = X(0) - gw / 2;
+    const gy = Y(-0.148) - gh / 2;
+    g.fillStyle = '#f8f9fb';
+    g.beginPath();
+    g.roundRect(gx, gy, gw, gh, gh * 0.36);
+    g.fill();
+    g.lineWidth = SY(0.014);
+    g.stroke();
+    // Crisp bite line + vertical tooth notches
+    g.lineWidth = SY(0.009);
+    g.beginPath();
+    g.moveTo(gx + gw * 0.1, gy + gh * 0.52);
+    g.lineTo(gx + gw * 0.9, gy + gh * 0.52);
+    for (const frac of [0.33, 0.5, 0.67]) {
+      g.moveTo(gx + gw * frac, gy + gh * 0.14);
+      g.lineTo(gx + gw * frac, gy + gh * 0.88);
+    }
+    g.stroke();
+  } else if (isShock) {
+    // Wide surprised 'O' mouth
+    g.fillStyle = '#3a0f0f';
+    g.beginPath();
+    g.ellipse(X(0), Y(-0.15), SX(0.046), SY(0.056), 0, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = SY(0.016);
+    g.stroke();
+  } else if (isWince) {
+    // Cartoon wavy grimace
+    g.lineWidth = SY(0.019);
+    g.beginPath();
+    g.moveTo(X(-0.088), Y(-0.155));
+    g.quadraticCurveTo(X(-0.045), Y(-0.122), X(0), Y(-0.154));
+    g.quadraticCurveTo(X(0.045), Y(-0.184), X(0.088), Y(-0.145));
+    g.stroke();
+  } else if (isDejected) {
+    // Clear downturned sad frown
+    g.lineWidth = SY(0.019);
+    g.beginPath();
+    g.moveTo(X(-0.082), Y(-0.168));
+    g.quadraticCurveTo(X(0), Y(-0.118), X(0.082), Y(-0.168));
+    g.stroke();
+  } else if (isFocused) {
+    // Tight determined line
+    g.lineWidth = SY(0.019);
+    g.beginPath();
+    g.moveTo(X(-0.068), Y(-0.142));
+    g.quadraticCurveTo(X(0.005), Y(-0.136), X(0.072), Y(-0.138));
+    g.stroke();
+  } else if (isSmile) {
+    g.beginPath();
+    g.moveTo(X(-0.084), Y(-0.12));
+    g.quadraticCurveTo(X(0), Y(-0.18), X(0.084), Y(-0.12));
+    g.stroke();
+  } else {
+    // Confident half-smile
+    g.beginPath();
+    g.moveTo(X(-0.075), Y(-0.137));
+    g.quadraticCurveTo(X(0.01), Y(-0.153), X(0.082), Y(-0.118));
+    g.stroke();
+  }
+  g.restore();
+
+  // --- EYES ---
   const eyeW = 0.072;
   const eyeH = 0.104;
   const eyeY = 0.045;
   const eyeX = 0.118;
+  const gazeShift = !isShock && !isWince && !isJoy && blink === 0 ? gazeX * 0.014 : 0;
+
   for (const sx of [-1, 1]) {
-    const cx = X(sx * eyeX);
+    const cx = X(sx * eyeX + gazeShift);
     const cy = Y(eyeY);
     const w = SX(eyeW);
     const h = SY(eyeH);
+
+    if (isWince) {
+      // Classic cartoon > < tight scrunched wincing eyes
+      g.save();
+      g.strokeStyle = '#1a1411';
+      g.lineWidth = SY(0.024);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      const dir = sx < 0 ? 1 : -1; // left eye points right '>', right eye points left '<'
+      g.beginPath();
+      g.moveTo(cx - dir * w * 0.55, cy - h * 0.34);
+      g.lineTo(cx + dir * w * 0.45, cy);
+      g.lineTo(cx - dir * w * 0.55, cy + h * 0.34);
+      g.stroke();
+      g.restore();
+      continue;
+    }
+
+    if (isJoy) {
+      // Happy smiling ^ ^ eyes!
+      g.save();
+      g.strokeStyle = '#1a1411';
+      g.lineWidth = SY(0.026);
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(cx - w * 0.62, cy + h * 0.16);
+      g.quadraticCurveTo(cx, cy - h * 0.48, cx + w * 0.62, cy + h * 0.16);
+      g.stroke();
+      g.restore();
+      continue;
+    }
+
+    if (blink >= 2) {
+      // Fully closed blink eyelid!
+      g.save();
+      g.strokeStyle = '#1a1411';
+      g.lineWidth = SY(0.022);
+      g.lineCap = 'round';
+      g.beginPath();
+      const curveY = isCheer || isSmile ? -h * 0.16 : h * 0.22;
+      g.moveTo(cx - w * 0.62, cy + h * 0.06);
+      g.quadraticCurveTo(cx, cy + curveY, cx + w * 0.62, cy + h * 0.06);
+      g.stroke();
+      g.restore();
+      continue;
+    }
+
+    if (isShock) {
+      // Wide white sclera + crisp dark pupil + bright glint
+      const rx = w * 0.68;
+      const ry = h * 0.56;
+      g.save();
+      g.fillStyle = '#ffffff';
+      g.strokeStyle = '#1a1411';
+      g.lineWidth = SY(0.014);
+      g.beginPath();
+      g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#1a1411';
+      g.beginPath();
+      g.arc(cx, cy, rx * 0.48, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(cx + rx * 0.16, cy - ry * 0.18, rx * 0.17, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+      continue;
+    }
+
+    // Standard / focused / effort / cheer / dejected eye capsule
+    const effH = isEffort ? h * 0.78 : isFocused ? h * 0.9 : isCheer ? h * 1.06 : h;
+    const effCy = isEffort ? cy + h * 0.08 : cy;
+    g.save();
     g.fillStyle = '#1a1411';
     g.beginPath();
-    g.roundRect(cx - w / 2, cy - h / 2, w, h, w * 0.45);
+    g.roundRect(cx - w / 2, effCy - effH / 2, w, effH, w * 0.45);
     g.fill();
+
+    // Bright specular catchlight (plus secondary micro-glint on cheer/neutral)
     g.fillStyle = '#ffffff';
     g.beginPath();
-    g.arc(cx + w * 0.14, cy - h * 0.2, w * 0.24, 0, Math.PI * 2);
+    g.arc(cx + w * 0.14 + gazeX * w * 0.08, effCy - effH * 0.2, w * (isCheer ? 0.28 : 0.24), 0, Math.PI * 2);
     g.fill();
+    if (isCheer || e === 'neutral') {
+      g.beginPath();
+      g.arc(cx - w * 0.14, effCy + effH * 0.2, w * 0.11, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // Half-blink upper eyelid OR dejected/effort upper lid clip
+    if (blink === 1) {
+      const lidY = effCy - effH * 0.02;
+      g.fillStyle = skin;
+      g.fillRect(cx - w * 0.72, effCy - effH * 0.65, w * 1.44, lidY - (effCy - effH * 0.65));
+      g.strokeStyle = '#1a1411';
+      g.lineWidth = SY(0.018);
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(cx - w * 0.58, lidY);
+      g.quadraticCurveTo(cx, lidY + h * 0.08, cx + w * 0.58, lidY);
+      g.stroke();
+    } else if (isDejected) {
+      // Droopy sad eyelid angled down on outer edge
+      g.fillStyle = skin;
+      g.beginPath();
+      g.moveTo(cx - w * 0.75, effCy - effH * 0.7);
+      g.lineTo(cx + w * 0.75, effCy - effH * 0.7);
+      g.lineTo(cx + w * 0.75, effCy - effH * (sx < 0 ? 0.02 : 0.34));
+      g.lineTo(cx - w * 0.75, effCy - effH * (sx < 0 ? 0.34 : 0.02));
+      g.closePath();
+      g.fill();
+    } else if (isEffort) {
+      // Fierce angled upper lid sloping down inward toward the nose (\ /)
+      g.fillStyle = skin;
+      g.beginPath();
+      g.moveTo(cx - w * 0.75, effCy - effH * 0.7);
+      g.lineTo(cx + w * 0.75, effCy - effH * 0.7);
+      g.lineTo(cx + w * 0.75, effCy - effH * (sx < 0 ? 0.04 : 0.42));
+      g.lineTo(cx - w * 0.75, effCy - effH * (sx < 0 ? 0.42 : 0.04));
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
   }
 
-  // --- brows
+  // --- EYEBROWS ---
+  // In canvas 2D (+X right, +Y down): for left brow (sx=-1) positive rotation tilts inner/nose end DOWN (\);
+  // for right brow (sx=+1) negative rotation tilts inner/nose end DOWN (/). So angle = -sx * browTilt
+  // makes positive browTilt = fierce inward furrow (\ /), negative browTilt = raised/sad (/ \).
   const browCol = look.browHex || '#2a1a11';
   const stern = /stern|angry|focus/.test(String(look.browStyle || ''));
+  let browY = 0.138;
+  let browTilt = stern ? 0.18 : -0.05;
+  if (isEffort) {
+    browY = 0.116;
+    browTilt = 0.34;
+  } else if (isFocused) {
+    browY = 0.126;
+    browTilt = 0.2;
+  } else if (isJoy || isCheer) {
+    browY = 0.16;
+    browTilt = -0.14;
+  } else if (isShock) {
+    browY = 0.172;
+    browTilt = -0.16;
+  } else if (isWince) {
+    browY = 0.118;
+    browTilt = 0.28;
+  } else if (isDejected) {
+    browY = 0.148;
+    browTilt = -0.28;
+  }
+
   g.fillStyle = browCol;
   for (const sx of [-1, 1]) {
     g.save();
-    g.translate(X(sx * 0.12), Y(0.138));
-    g.rotate(sx * (stern ? 0.2 : -0.06));
+    g.translate(X(sx * 0.12), Y(browY));
+    g.rotate(-sx * browTilt);
     if (sx > 0) g.scale(-1, 1);
     const bw = SX(0.14);
     const bh = SY(0.04);
     g.beginPath();
-    // thicker towards the nose
     g.moveTo(-bw / 2, -bh * 0.35);
     g.quadraticCurveTo(0, -bh * 0.75, bw / 2, -bh * 0.5);
     g.lineTo(bw / 2, bh * 0.5);
@@ -520,7 +793,73 @@ export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
     g.fill();
     g.restore();
   }
+}
 
+/**
+ * Live animated face controller for a Klocuch figure. Reuses a pre-rendered static base canvas
+ * and repaints ONLY the front-face rect when (expr, blink, gazeX) changes -> zero per-frame cost!
+ */
+export function createKlocuchFaceController(
+  look = {},
+  { maxAnisotropy = 8, width = FACE_CANVAS_W, height = FACE_CANVAS_H, baseCanvas = null } = {}
+) {
+  const base = baseCanvas || createKlocuchFaceBase(look, { width, height });
+  const cv = document.createElement('canvas');
+  cv.width = width;
+  cv.height = height;
+  const g = cv.getContext('2d');
+  g.drawImage(base, 0, 0, width, height);
+
+  const { fx0, fpw } = faceMetrics(width, height);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+
+  let curExpr = String(look.expr || 'neutral');
+  let curBlink = 0;
+  let curGazeX = 0;
+  let lastKey = '';
+
+  const setState = ({ expr = curExpr, blink = curBlink, gazeX = curGazeX } = {}) => {
+    const ne = String(expr || 'neutral');
+    const nb = blink === 2 ? 2 : blink === 1 ? 1 : 0;
+    const ng = gazeX > 0 ? 1 : gazeX < 0 ? -1 : 0;
+    const key = `${ne}|${nb}|${ng}`;
+    if (key === lastKey) return false;
+    lastKey = key;
+    curExpr = ne;
+    curBlink = nb;
+    curGazeX = ng;
+    // Restore only the front-face strip from the cached static base, then paint dynamic features
+    g.drawImage(base, fx0, 0, fpw, height, fx0, 0, fpw, height);
+    drawKlocuchFaceFeatures(g, look, { expr: ne, blink: nb, gazeX: ng }, width, height);
+    tex.needsUpdate = true;
+    return true;
+  };
+
+  setState({ expr: curExpr, blink: 0, gazeX: 0 });
+
+  return {
+    texture: tex,
+    baseCanvas: base,
+    setState,
+    getState: () => ({ expr: curExpr, blink: curBlink, gazeX: curGazeX }),
+    dispose: () => {
+      tex.dispose();
+    },
+  };
+}
+
+/**
+ * Draws a cartoon face for the Klocuch head. `look` mirrors the roster fields:
+ * skinHex, browHex, beard ('none' | 'stubble_very_light' | 'short_beard' | 'full_beard' |
+ * 'mustache_*' | 'goatee_*' ...), beardHex, browStyle ('stern' | ...), expr.
+ */
+export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
+  const cv = createKlocuchFaceBase(look, { width: FACE_CANVAS_W, height: FACE_CANVAS_H });
+  const g = cv.getContext('2d');
+  drawKlocuchFaceFeatures(g, look, { expr: look.expr || 'neutral', blink: 0, gazeX: 0 }, FACE_CANVAS_W, FACE_CANVAS_H);
   const tex = new THREE.CanvasTexture(cv);
   tex.flipY = false;
   tex.colorSpace = THREE.SRGBColorSpace;
