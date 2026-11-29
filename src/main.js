@@ -11,6 +11,8 @@ import { initLiveMinifigs } from './ui/liveMinifig.js';
 import { TouchControls } from './game/touchControls.js';
 import { GoalCelebrations } from './scene/celebrations.js';
 import { IntroCinematic } from './scene/introCinematic.js';
+import { attachCapo } from './scene/capo.js';
+import { attachReferee } from './scene/refereeVisual.js';
 import { SuperShot } from './game/superShot.js';
 import { HyperShot } from './game/hyperShot.js';
 import { RivalSuperShot } from './game/rivalSuperShot.js';
@@ -77,6 +79,7 @@ async function bootstrap() {
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
+  let referee = null; // the referee on the pitch (game/referee.js + scene/refereeVisual.js), visual only
   let rafId = 0;
   let appMode = 'draft';
   let lastMatchConfig = null;
@@ -173,6 +176,7 @@ async function bootstrap() {
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
+      referee?.handleEvent(eventObj); // whistle gesture, runs to fouls, cards, points to the spot / centre
       switch (type) {
         case 'kickoff':
           matchHud?.showToast('Pierwszy gwizdek', 1400);
@@ -437,6 +441,9 @@ async function bootstrap() {
     celebrations = new GoalCelebrations({ world, engine, onSkip: () => matchHud?.hideGoalBanner?.() });
 
     intro = new IntroCinematic({ world, audio, roster });
+    // Capo with a megaphone on the Młyn nest (rides on the stadium clock + goal banner)
+    attachCapo(world, { engine });
+    referee = attachReferee({ world, roster });
 
     superShot = new SuperShot({ engine, world, audio, onToast: (text, ms) => matchHud?.showToast(text, ms) });
     hyperShot = new HyperShot({ engine, world, audio, isBusy: () => Boolean(superShot?.active || rivalShot?.active) });
@@ -517,6 +524,7 @@ async function bootstrap() {
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
         if (!replay?.preUpdate(simDt, dt)) engine.update(simDt);
         const state = engine.getState();
+        referee?.update(state, simDt); // -> state.referee (recorded by the replay like the players)
         replay?.record(state, simDt);
         matchStats?.update(state, simDt);
         superShot?.update(state, fxDt);

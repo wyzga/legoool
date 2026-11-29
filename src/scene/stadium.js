@@ -3,6 +3,8 @@ import { StadiumCrowd } from './crowd.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.js';
 import { applyBrickCorners } from './brickCorners.js';
+import { createBrickPitchMaterial } from './brickPitch.js';
+import { LedBoards } from './ledBoards.js';
 
 const PITCH_LEN = 60;
 const PITCH_WID = 38;
@@ -160,147 +162,6 @@ function createLampFlareTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
-}
-
-function createPitchTexture(maxAnisotropy = 8) {
-  // Fits strictly inside LEGO stadium pitchTileBounds (X[-31.61, +31.61], Z[-20.57, +20.57])
-  // with zero overhang into brick LED boards or team dugouts!
-  const PLANE_W = 63.1;
-  const PLANE_H = 40.9;
-  const W = 2048;
-  const H = 1328;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-
-  const toX = (wx) => ((wx + PLANE_W / 2) / PLANE_W) * W;
-  const toY = (wz) => ((wz + PLANE_H / 2) / PLANE_H) * H;
-  const scaleX = W / PLANE_W;
-  const scaleY = H / PLANE_H;
-
-  // Base apron emerald turf
-  ctx.fillStyle = '#15622c';
-  ctx.fillRect(0, 0, W, H);
-
-  // 12 crisp alternating mowed night grass stripes across pitch length [-30, +30]
-  const stripes = 12;
-  const stripeW = PITCH_LEN / stripes;
-  for (let i = 0; i < stripes; i++) {
-    const x0 = -HALF_X + i * stripeW;
-    ctx.fillStyle = i % 2 === 0 ? '#1b7a37' : '#166a2f';
-    ctx.fillRect(toX(x0), toY(-HALF_Z), stripeW * scaleX + 1, PITCH_WID * scaleY);
-  }
-
-  // Subtle darker mowed apron outside touchlines
-  ctx.fillStyle = 'rgba(7, 36, 17, 0.24)';
-  ctx.fillRect(0, 0, W, toY(-HALF_Z));
-  ctx.fillRect(0, toY(HALF_Z), W, H - toY(HALF_Z));
-  ctx.fillRect(0, toY(-HALF_Z), toX(-HALF_X), PITCH_WID * scaleY);
-  ctx.fillRect(toX(HALF_X), toY(-HALF_Z), W - toX(HALF_X), PITCH_WID * scaleY);
-
-  // Subtle LEGO 6x6 pitch tile seam grid (6 cols x 4 rows across playing area!)
-  ctx.strokeStyle = 'rgba(7, 38, 18, 0.20)';
-  ctx.lineWidth = 2.0;
-  for (let ix = 0; ix <= 6; ix++) {
-    const gx = -32.4 + ix * (64.8 / 6);
-    ctx.beginPath();
-    ctx.moveTo(toX(gx), 0);
-    ctx.lineTo(toX(gx), H);
-    ctx.stroke();
-  }
-  for (let iz = 0; iz <= 4; iz++) {
-    const gz = -20.6 + iz * (41.2 / 4);
-    ctx.beginPath();
-    ctx.moveTo(0, toY(gz));
-    ctx.lineTo(W, toY(gz));
-    ctx.stroke();
-  }
-
-  // Subtle turf specular highlight in the center under floodlights
-  const centerGlow = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.48);
-  centerGlow.addColorStop(0, 'rgba(135, 255, 165, 0.08)');
-  centerGlow.addColorStop(0.7, 'rgba(60, 160, 90, 0.02)');
-  centerGlow.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
-  ctx.fillStyle = centerGlow;
-  ctx.fillRect(0, 0, W, H);
-
-  // Crisp pure white pitch lines matching exact physics contract X[-30,30], Z[-19,19]
-  ctx.strokeStyle = '#f6f8fa';
-  ctx.fillStyle = '#f6f8fa';
-  ctx.lineWidth = Math.max(4.5, 0.17 * scaleX);
-  ctx.lineCap = 'square';
-  ctx.lineJoin = 'miter';
-
-  // Touchlines & goal lines
-  ctx.strokeRect(toX(-HALF_X), toY(-HALF_Z), PITCH_LEN * scaleX, PITCH_WID * scaleY);
-
-  // Halfway line
-  ctx.beginPath();
-  ctx.moveTo(toX(0), toY(-HALF_Z));
-  ctx.lineTo(toX(0), toY(HALF_Z));
-  ctx.stroke();
-
-  // Center circle & spot
-  ctx.beginPath();
-  ctx.arc(toX(0), toY(0), 5.8 * scaleX, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(toX(0), toY(0), 0.36 * scaleX, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Penalty boxes, 6-yard boxes, penalty spots, and arcs
-  const penDepth = 10.5;
-  const penHalfW = 9.5;
-  const sixDepth = 3.8;
-  const sixHalfW = 5.4;
-  const penSpotDist = 7.4;
-
-  for (const side of [-1, 1]) {
-    const gx = side * HALF_X;
-    const bx0 = side < 0 ? gx : gx - penDepth;
-    ctx.strokeRect(toX(bx0), toY(-penHalfW), penDepth * scaleX, penHalfW * 2 * scaleY);
-
-    const sx0 = side < 0 ? gx : gx - sixDepth;
-    ctx.strokeRect(toX(sx0), toY(-sixHalfW), sixDepth * scaleX, sixHalfW * 2 * scaleY);
-
-    const spotX = gx - side * penSpotDist;
-    ctx.beginPath();
-    ctx.arc(toX(spotX), toY(0), 0.28 * scaleX, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Penalty arc protruding outside penalty box
-    const arcR = 5.2;
-    const dxBox = penDepth - penSpotDist;
-    const halfAngle = Math.acos(Math.min(1, dxBox / arcR));
-    ctx.beginPath();
-    if (side < 0) {
-      ctx.arc(toX(spotX), toY(0), arcR * scaleX, -halfAngle, halfAngle);
-    } else {
-      ctx.arc(toX(spotX), toY(0), arcR * scaleX, Math.PI - halfAngle, Math.PI + halfAngle);
-    }
-    ctx.stroke();
-  }
-
-  // 4 corner arcs
-  const cornerR = 1.15 * scaleX;
-  const corners = [
-    [-HALF_X, -HALF_Z, 0, Math.PI / 2],
-    [HALF_X, -HALF_Z, Math.PI / 2, Math.PI],
-    [HALF_X, HALF_Z, Math.PI, Math.PI * 1.5],
-    [-HALF_X, HALF_Z, Math.PI * 1.5, Math.PI * 2],
-  ];
-  for (const [cx, cz, a0, a1] of corners) {
-    ctx.beginPath();
-    ctx.arc(toX(cx), toY(cz), cornerR, a0, a1);
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  return { tex, width: PLANE_W, height: PLANE_H };
 }
 
 function createNetTexture() {
@@ -696,9 +557,8 @@ export class NightStadium {
           }
 
           if (mname.includes('print_led_board')) {
-            m.emissiveIntensity = Math.max(m.emissiveIntensity || 0, 1.25);
-            this.nativeLedMats.push(m);
-            node.receiveShadow = false;
+            // the printed GLB boards are replaced by the animated LED ring (ledBoards.js)
+            node.visible = false;
             return;
           }
 
@@ -763,36 +623,27 @@ export class NightStadium {
     tableFloor.receiveShadow = true;
     this.group.add(tableFloor);
 
-    // 4. Crisp 6v6 emerald night grass pitch & razor-sharp markings at Y = 0
-    const { tex: pitchTex, width: pw, height: ph } = createPitchTexture(maxAnisotropy);
-    this.pitchTex = pitchTex;
-    const pitchMat = new THREE.MeshStandardMaterial({
-      map: pitchTex,
-      roughness: 0.76,
-      metalness: 0.02,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-    const pitchMesh = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), pitchMat);
+    // 4. LEGO baseplate pitch: green 32x32-stud plates + white tile markings at Y = 0 (brickPitch.js)
+    //    PLANE 63.1 x 40.9 fits strictly inside the GLB pitchTileBounds (X[-31.61, +31.61], Z[-20.57, +20.57])
+    //    with zero overhang into the LED boards or dugouts; weather.js patches this mesh by name.
+    const PLANE_W = 63.1;
+    const PLANE_H = 40.9;
+    const brickPitch = createBrickPitchMaterial({ maxAnisotropy });
+    this.pitchTex = brickPitch.texture;
+    this.pitchUniforms = brickPitch.uniforms;
+    const pitchMat = brickPitch.material;
+    const pitchMesh = new THREE.Mesh(new THREE.PlaneGeometry(PLANE_W, PLANE_H), pitchMat);
     pitchMesh.rotation.x = -Math.PI / 2;
     pitchMesh.position.y = 0.004;
     pitchMesh.receiveShadow = true;
     pitchMesh.name = 'PlayablePitchOverlay';
     this.group.add(pitchMesh);
 
-    // Clean emerald turf carpet inside both goal pockets (X in [-32.45, -30] & [+30, +32.45])
-    const goalTurfMat = new THREE.MeshStandardMaterial({
-      color: 0x135927,
-      roughness: 0.8,
-      metalness: 0.02,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
+    // Same studded baseplate inside both goal pockets (X in [-32.45, -30] & [+30, +32.45]); the shader
+    // works in world space, so the plates and stud rows continue seamlessly under the nets
     const goalTurfGeo = new THREE.PlaneGeometry(GOAL_DEPTH + 0.1, GOAL_HALF_W * 2 + 0.2);
     for (const side of [-1, 1]) {
-      const gt = new THREE.Mesh(goalTurfGeo, goalTurfMat);
+      const gt = new THREE.Mesh(goalTurfGeo, pitchMat);
       gt.rotation.x = -Math.PI / 2;
       gt.position.set(side * (HALF_X + GOAL_DEPTH * 0.5), 0.003, 0);
       gt.receiveShadow = true;
@@ -804,6 +655,15 @@ export class NightStadium {
     const rightGoal = new AnimatedGoal(+1, this.netTex);
     this.goals.push(leftGoal, rightGoal);
     this.group.add(leftGoal.group, rightGoal.group);
+
+    // 5b. Animated LED advertising boards round all four sides (one atlas, 2 draw calls)
+    try {
+      this.ledBoards = await new LedBoards({ maxAnisotropy }).init();
+      this.group.add(this.ledBoards.group);
+    } catch (err) {
+      console.warn('[NightStadium] LED boards unavailable:', err);
+      this.ledBoards = null;
+    }
 
     // 6. If GLB didn't expose Scoreboard_Main material, mount twin clean stadium LED scoreboards
     if (!hookedNativeScoreboard) {
@@ -1308,6 +1168,7 @@ export class NightStadium {
     this.goalFlashTimer = 3.0;
     this.sbLastKey = '';
     this.crowd.triggerGoal(team);
+    this.ledBoards?.triggerGoal(team);
   }
 
   triggerCrowdExcitement(level = 0.85) {
@@ -1317,6 +1178,8 @@ export class NightStadium {
   update(dt) {
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
     this.elapsed += step;
+
+    this.ledBoards?.update(step);
 
     if (this.skyDome?.material?.uniforms?.uTime) {
       this.skyDome.material.uniforms.uTime.value = this.elapsed;
@@ -1372,6 +1235,7 @@ export class NightStadium {
     this.netTex?.dispose();
     this.flareTex?.dispose();
     this.pitchTex?.dispose();
+    this.ledBoards?.dispose();
     this.coneMat?.dispose();
 
     this.group.traverse((c) => {

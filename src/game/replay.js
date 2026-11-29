@@ -108,6 +108,8 @@ const SKIP_MATCH = new Set(['players', 'ball', 'stats', 'scorers', 'lastGoal', '
 const SKIP_BALL = new Set(['lastTouchPlayer', 'path']);
 const SKIP_PLAYER = new Set(['data']);
 const INTERP_KEYS = new Set(['pos', 'vel', 'speed', 'gkDiveElapsed']);
+// state.referee (game/referee.js): position / motion / gesture clock interpolated, yaw + pointing as angles
+const REF_INTERP = new Set(['x', 'z', 'vx', 'vz', 'yaw', 'speed', 'gT', 'gDir']);
 // hyper sequence frame (hyperShot.replayFrame): stage, u, runPhase, postT, trail, ignite, seq, swirl
 const HF = 8;
 const HYPER_NAMES = {
@@ -195,7 +197,13 @@ class SnapshotRecorder {
         for (const sub in v) {
           const sv = v[sub];
           if (sv && typeof sv === 'object') continue;
-          list.push({ key, sub, interp: INTERP_KEYS.has(key), angle: false });
+          const ref = key === 'referee';
+          list.push({
+            key,
+            sub,
+            interp: INTERP_KEYS.has(key) || (ref && REF_INTERP.has(sub)),
+            angle: ref && (sub === 'yaw' || sub === 'gDir'),
+          });
         }
       } else {
         list.push({ key, sub: null, interp: INTERP_KEYS.has(key), angle: key === 'yaw' });

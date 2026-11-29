@@ -22,6 +22,7 @@ import {
 } from './introShots.js';
 import { GateFans } from './introFans.js';
 import { createInflatableTunnel } from './introProps.js';
+import { dressReferee, pickRefereeData } from './refereeVisual.js';
 
 const ANTHEM_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.mp3`;
 const CUES_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.json`;
@@ -32,8 +33,6 @@ const CUT_FADE = 0.32; // walkout → lineup dip to black (each way)
 const END_FADE = 0.6; // lineup → black
 const POST_FADE = 0.6; // black → match
 const SKIP_FADE = 0.35;
-const WALK_ANIM_SPEED = 4.2; // anim speed fed to the minifig rig (amplitude); stride is distance-locked
-const STRIDE_LEN = 1.75; // ground covered per full leg cycle
 
 const isHtmlResponse = (res) => /text\/html/i.test(res.headers.get('content-type') || '');
 
@@ -368,37 +367,12 @@ export class IntroCinematic {
   }
 
   _refereeData(red, blue) {
-    const used = new Set([...red, ...blue].map((p) => p?.slug).filter(Boolean));
-    const pool = this.roster.filter((p) => p && !used.has(p.slug) && p.pos !== 'Bramkarze');
-    const base = pool[Math.floor(pool.length / 2)] || this.roster[0] || {};
-    return { ...base, display: 'Sędzia', surname: 'SĘDZIA', num: '', hairStyle: base.hairStyle };
+    // same face / hair as the match referee (scene/refereeVisual.js), who takes over at the kick-off
+    return pickRefereeData(this.roster, red, blue);
   }
 
   _dressReferee(visual) {
-    // Black referee kit: replace every non-head, non-skin material on the rig
-    const head = visual.nodes?.head;
-    let skinMat = null;
-    visual.nodes?.handR?.traverse((c) => {
-      if (!skinMat && c.isMesh) skinMat = c.material;
-    });
-    const shirt = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.32, metalness: 0.02 });
-    const shorts = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.36, metalness: 0.02 });
-    visual.ownedMaterials.push(shirt, shorts);
-    const legNodes = [visual.nodes?.legL, visual.nodes?.legR, visual.nodes?.hips].filter(Boolean);
-    const under = (node, anc) => {
-      for (let p = node; p; p = p.parent) if (p === anc) return true;
-      return false;
-    };
-    visual.root.traverse((c) => {
-      if (!c.isMesh || c === visual.shadowMesh) return;
-      if (head && under(c, head)) return;
-      if (!under(c, visual.modelAlign)) return;
-      if (c.material === skinMat) return;
-      if (/^(Boot|Sole)/.test(c.name)) return; // keep the boots
-      const isLeg = legNodes.some((n) => under(c, n));
-      c.material = isLeg ? shorts : shirt;
-    });
-    if (visual.nodes?.polo) visual.nodes.polo.visible = false;
+    dressReferee(visual);
   }
 
   _teardownScene() {
@@ -512,13 +486,9 @@ export class IntroCinematic {
       s.pos.z = st.z;
       s.yaw = st.yaw;
       const moving = st.speed > 0.01;
-      s.speed = moving ? WALK_ANIM_SPEED : 0;
+      // the real walking pace: the gait in playerMesh.js locks the stride to it (no skating boots)
+      s.speed = moving ? st.speed : 0;
       s.animState = moving ? 'run' : 'idle';
-      if (moving) {
-        // Lock the stride to distance travelled so boots never skate
-        const cadence = THREE.MathUtils.clamp(WALK_ANIM_SPEED * 1.18, 4.5, 16.5);
-        v.stridePhase = (w.dist / STRIDE_LEN) * Math.PI * 2 - step * cadence;
-      }
       v.sync(s, step, { elapsed: t, yawConvention: 'z_forward' });
       if (v.teamRingMesh) v.teamRingMesh.visible = false;
       // Standing in line: arms relaxed straight down at the sides (blended in from the walk

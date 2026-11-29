@@ -1,0 +1,293 @@
+// The match referee's Klocuch (logic: game/referee.js). Built by PlayerMeshFactory like the players and
+// dressed like the intro referee (black kit, no prints, own boots), with the same face. It runs the
+// players' procedural gait; its signals go through PlayerVisual.gesture (an upper-body layer over the
+// gait): whistle to the mouth, an arm pointing (free-kick direction, penalty spot, centre after a goal),
+// a yellow / red card held up above the head. No ring, arrow or name tag (never controlled).
+//
+// attachReferee({ world, roster }) wraps world.spawnMatchTeams (new mesh per match), world.syncState
+// (pose / position before the frame renders; nothing while paused, slow motion like the players) and
+// world.dispose, so scene/world.js itself is untouched. main.js feeds the logic: update(state, simDt)
+// after engine.update and handleEvent(evt) for every match event.
+import * as THREE from 'three';
+import { Referee } from '../game/referee.js';
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smooth = (a, b, x) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+function wrapAngle(a) {
+  a = (a + Math.PI) % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a - Math.PI;
+}
+
+/** The referee's face / hair: a roster player who is in neither squad (same pick as the intro). */
+export function pickRefereeData(roster = [], red = [], blue = []) {
+  const used = new Set([...(red || []), ...(blue || [])].map((p) => p?.slug).filter(Boolean));
+  const pool = (roster || []).filter((p) => p && !used.has(p.slug) && p.pos !== 'Bramkarze');
+  const base = pool[Math.floor(pool.length / 2)] || roster?.[0] || {};
+  return { ...base, display: 'Sędzia', surname: 'SĘDZIA', num: '', hairStyle: base.hairStyle };
+}
+
+/** Black referee kit: every non-head, non-skin material on the rig (boots and soles stay). */
+export function dressReferee(visual) {
+  const head = visual.nodes?.head;
+  let skinMat = null;
+  visual.nodes?.handR?.traverse((c) => {
+    if (!skinMat && c.isMesh) skinMat = c.material;
+  });
+  const shirt = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.32, metalness: 0.02 });
+  const shorts = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.36, metalness: 0.02 });
+  visual.ownedMaterials.push(shirt, shorts);
+  const legNodes = [visual.nodes?.legL, visual.nodes?.legR, visual.nodes?.hips].filter(Boolean);
+  const under = (node, anc) => {
+    for (let p = node; p; p = p.parent) if (p === anc) return true;
+    return false;
+  };
+  visual.root.traverse((c) => {
+    if (!c.isMesh || c === visual.shadowMesh) return;
+    if (head && under(c, head)) return;
+    if (!under(c, visual.modelAlign)) return;
+    if (c.material === skinMat) return;
+    if (/^(Boot|Sole)/.test(c.name)) return; // keep the boots
+    const isLeg = legNodes.some((n) => under(c, n));
+    c.material = isLeg ? shorts : shirt;
+  });
+  if (visual.nodes?.polo) visual.nodes.polo.visible = false;
+}
+
+// gesture poses (PlayerVisual channels; arms: x < 0 forward / up, spr = out to the side)
+// (the torso turns the right shoulder in so the fist reaches the mouth in front of the big head)
+const WHISTLE_POSE = { armR: -1.62, sprR: 0.4, elbR: 1.0, twist: 0.42, armL: 0.08, sprL: 0.12, elbL: 0.25 };
+const CARD_POSE = { armR: -3.0, sprR: -0.1, elbR: 0.04, armL: 0.05, sprL: 0.1, elbL: 0.2, nod: -0.1, twist: 0 };
+const CARD_COLORS = { yellow: 0xffd21a, red: 0xe01822 };
+const T_OCC_DIST = 6.5; // cinematic / replay cameras: hidden when this close in front of the lens
+
+export class RefereeVisual {
+  constructor(factory, playerData) {
+    const v = factory.createPlayerVisual({ id: 'referee', team: 'red', slot: 3, isGK: false, playerData });
+    dressReferee(v);
+    v.official = true;
+    v.controlRingGroup.visible = false;
+    v.passRingMesh.visible = false;
+    v.teamRingMesh.visible = false;
+    v.nametagSprite.visible = false;
+    this.visual = v;
+    this.root = v.root;
+    this.root.name = 'Referee';
+
+    // the card, held in the right mitten (sticks out past the fingertips)
+    this.cardMat = new THREE.MeshStandardMaterial({ color: CARD_COLORS.yellow, roughness: 0.4, metalness: 0, emissive: CARD_COLORS.yellow, emissiveIntensity: 0.4 });
+    this.cardGeo = new THREE.BoxGeometry(0.24, 0.33, 0.018);
+    this.card = new THREE.Mesh(this.cardGeo, this.cardMat);
+    this.card.name = 'RefereeCard';
+    this.card.castShadow = true;
+    this.card.position.set(0, -0.33, 0.01);
+    this.card.visible = false;
+    v.nodes?.handR?.add(this.card);
+
+    this.gesture = { pose: {}, w: 0 };
+    v.gesture = this.gesture;
+    this.state = {
+      id: 'referee',
+      team: 'ref',
+      pos: { x: 0, y: 0, z: 0 },
+      vel: { x: 0, y: 0, z: 0 },
+      yaw: 0,
+      speed: 0,
+      animState: 'idle',
+      isControlled: false,
+      hasBall: false,
+      isPassTarget: false,
+    };
+    this._tp = null;
+    this._replay = false;
+    this._pointSide = 0;
+    this._gKey = null;
+    this.noOcclude = false; // debug / capture: never hidden by the occluder check
+  }
+
+  /** snap: matchState.referee (live or replayed). */
+  sync(snap, step, { ballPos = null, match = null, elapsed = 0, camera = null, cinematic = false } = {}) {
+    const v = this.visual;
+    if (!snap) {
+      this.root.visible = false;
+      return;
+    }
+    const replay = Boolean(match?.replay);
+    if (snap.tp !== this._tp || replay !== this._replay) {
+      // kick-off reset / cut into or out of a replay: snap, no slide across the pitch
+      v.hasSynced = false;
+      this._tp = snap.tp;
+      this._replay = replay;
+    }
+    const s = this.state;
+    s.pos.x = snap.x;
+    s.pos.z = snap.z;
+    s.vel.x = snap.vx;
+    s.vel.z = snap.vz;
+    s.yaw = snap.yaw;
+    s.speed = snap.speed;
+    s.animState = snap.anim || 'idle';
+    this._gesturePose(snap);
+    v.sync(s, step, { ballPos, elapsed, match, yawConvention: 'z_forward' });
+    v.controlRingGroup.visible = false;
+    v.passRingMesh.visible = false;
+    v.teamRingMesh.visible = false;
+    v.nametagSprite.visible = false;
+    this.root.visible = !(camera && (cinematic || replay) && !this.noOcclude && this._occludes(camera));
+  }
+
+  /** Close-up / replay cameras: out of the picture while he stands right in front of the lens. */
+  _occludes(camera) {
+    const e = camera.matrixWorld.elements; // camera looks down its -Z
+    let fx = -e[8];
+    let fz = -e[10];
+    const fl = Math.hypot(fx, fz);
+    if (fl < 0.2) return false; // looking straight down: nothing to block
+    fx /= fl;
+    fz /= fl;
+    const rx = this.root.position.x - camera.position.x;
+    const rz = this.root.position.z - camera.position.z;
+    const along = rx * fx + rz * fz;
+    if (along < -0.3) return false;
+    if (along < 0.6) return Math.hypot(rx, rz) < 1.4; // at the lens
+    if (along > T_OCC_DIST) return false;
+    return Math.abs(rx * fz - rz * fx) < 0.85 + 0.1 * along;
+  }
+
+  _gesturePose(snap) {
+    const g = this.gesture;
+    const kind = snap.g;
+    const t = snap.gT || 0;
+    const dur = snap.gDur || 0;
+    const key = kind ? `${kind}:${snap.tp}` : null;
+    if (!kind || dur <= 0) {
+      g.w = 0;
+      this.card.visible = false;
+      this._gKey = null;
+      return;
+    }
+    const pose = g.pose;
+    for (const k in pose) delete pose[k];
+    if (kind === 'whistle') {
+      // hand at the mouth fast (the sound plays on the event), down again after
+      g.w = smooth(0, 0.1, t) * (1 - smooth(dur - 0.25, dur, t));
+      Object.assign(pose, WHISTLE_POSE);
+      this.card.visible = false;
+    } else if (kind === 'card') {
+      g.w = smooth(0, 0.28, t) * (1 - smooth(dur - 0.3, dur, t));
+      Object.assign(pose, CARD_POSE);
+      const col = CARD_COLORS[snap.card] || CARD_COLORS.yellow;
+      this.cardMat.color.setHex(col);
+      this.cardMat.emissive.setHex(col);
+      this.card.visible = g.w > 0.35;
+    } else if (kind === 'point') {
+      g.w = smooth(0.05, 0.3, t) * (1 - smooth(dur - 0.3, dur, t));
+      const rel = wrapAngle((snap.gDir || 0) - this.visual.curYaw);
+      // which arm: picked when the signal starts (no swapping arms mid-signal)
+      if (this._gKey !== key || t < 0.06) this._pointSide = rel > 0.15 ? 1 : -1;
+      const phi = clamp(Math.abs(rel), 0, 1.7);
+      const arm = -Math.PI / 2 - (snap.gElev || 0);
+      if (this._pointSide > 0) {
+        pose.armL = arm;
+        pose.sprL = rel > 0 ? phi : 0;
+        pose.elbL = 0.04;
+        pose.armR = 0.06;
+        pose.sprR = -0.1;
+        pose.elbR = 0.25;
+      } else {
+        pose.armR = arm;
+        pose.sprR = rel < 0 ? -phi : 0;
+        pose.elbR = 0.04;
+        pose.armL = 0.06;
+        pose.sprL = 0.1;
+        pose.elbL = 0.25;
+      }
+      pose.head = clamp(rel, -0.7, 0.7);
+      this.card.visible = false;
+    }
+    this._gKey = key;
+  }
+
+  dispose() {
+    this.root.parent?.remove(this.root);
+    this.card.parent?.remove(this.card);
+    this.cardGeo.dispose();
+    this.cardMat.dispose();
+    this.visual.dispose();
+  }
+}
+
+/** Hooks the referee into the world (see the header); returns { referee, update, handleEvent, visual }. */
+export function attachReferee({ world, roster = [] } = {}) {
+  if (!world) return null;
+  const referee = new Referee({
+    getCameraSide: () => world.cameraController?.side ?? 1,
+    getCameraPos: () => world.cameraController?.camera?.position || null,
+  });
+  let rv = null;
+
+  const spawn = world.spawnMatchTeams;
+  world.spawnMatchTeams = function refereeSpawn(redSquad = [], blueSquad = [], ...rest) {
+    const r = spawn.call(this, redSquad, blueSquad, ...rest);
+    try {
+      rv?.dispose();
+      rv = null;
+      if (this.playerFactory?.ready !== false) {
+        rv = new RefereeVisual(this.playerFactory, pickRefereeData(roster, redSquad, blueSquad));
+        rv.root.visible = false; // until the first referee snapshot
+        this.playersGroup.add(rv.root);
+      }
+    } catch (err) {
+      console.warn('[referee] mesh not built:', err);
+      rv = null;
+    }
+    this.refereeVisual = rv;
+    return r;
+  };
+
+  const sync = world.syncState;
+  world.syncState = function refereeSync(matchState, dt = 0.016, ...rest) {
+    if (rv && !this.disposed && matchState && !this.draftMode) {
+      // same clocks as the players in world.syncState: frozen while paused, slow motion at timeScale
+      const frozen = Boolean(this.frozen);
+      if (!frozen) {
+        const realStep = clamp(dt || 0.016, 0.001, 0.05);
+        const ts = Number.isFinite(this.timeScale) ? clamp(this.timeScale, 0, 1) : 1;
+        const cc = this.cameraController;
+        rv.sync(matchState.referee, Math.max(realStep * ts, 0.0001), {
+          ballPos: matchState.ball?.pos || null,
+          match: matchState,
+          elapsed: this.elapsed,
+          camera: cc?.camera || null,
+          cinematic: Boolean(cc?.cinematic) || Boolean(this.hideDecor),
+        });
+      }
+    }
+    return sync.call(this, matchState, dt, ...rest);
+  };
+
+  const disp = world.dispose;
+  world.dispose = function refereeDispose(...args) {
+    rv?.dispose();
+    rv = null;
+    return disp.call(this, ...args);
+  };
+
+  const api = {
+    referee,
+    update: (state, simDt) => referee.update(state, simDt),
+    handleEvent: (evt) => referee.handleEvent(evt),
+    get visual() {
+      return rv;
+    },
+  };
+  try {
+    if (new URLSearchParams(window.location.search).get('debug') === '1') window.__referee = api;
+  } catch {
+    // no window
+  }
+  return api;
+}
