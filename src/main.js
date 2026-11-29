@@ -22,6 +22,12 @@ import { SetPieceHud } from './ui/setPieceHud.js';
 import { installMobileFullscreen } from './game/mobileFullscreen.js';
 import { WEATHER_RULES, WEATHER_CAPTIONS, resolveWeather, setWeatherRules } from './game/weatherRules.js';
 import { WeatherAmbience } from './game/weatherAudio.js';
+import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
+import { getSurname } from './ui/playerHelpers.js';
+import { CLUBS, getClub } from './fortress/clubs.js';
+import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
+import { FortressScreen } from './fortress/fortressScreen.js';
+import { releaseKitTextures } from './fortress/kitTextures.js';
 
 installMobileFullscreen();
 
@@ -81,8 +87,11 @@ async function bootstrap() {
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
   let referee = null; // the referee on the pitch (game/referee.js + scene/refereeVisual.js), visual only
   let rafId = 0;
-  let appMode = 'draft';
+  let appMode = 'draft'; // 'draft' | 'fortress' (Twierdza ladder / triumph) | 'intro' | 'match'
   let lastMatchConfig = null;
+  let fortressRun = null; // Twierdza Reymonta progress (localStorage)
+  let fortressScreen = null;
+  let fortressRecorded = false; // the current fortress match result is stored (once, at full time)
   let disposed = false;
 
   try {
@@ -139,6 +148,7 @@ async function bootstrap() {
       }
       matchHud?.setMuted(Boolean(muted));
       draftScreen?.setMuted(Boolean(muted));
+      fortressScreen?.setMuted(Boolean(muted));
     };
 
     const handleGoal = (goalInfo) => {
@@ -151,6 +161,8 @@ async function bootstrap() {
       matchHud?.showGoalBanner(enriched);
       engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
       announceGoal(enriched, { audio, engine }); // PA "GOOOL DLA WISŁY KRAKÓW!" ~2.5 s later
+      // Twierdza: the stored "match in progress" keeps the score (a refresh while losing keeps it)
+      if (lastMatchConfig?.mode === 'fortress' && !fortressRecorded) fortressRun?.updatePending(enriched.score);
       // scorer close-up + celebration pick (S / D / A); after a super shot once its camera hands back
       const startCelebration = () => celebrations?.start(enriched);
       if (
@@ -182,10 +194,18 @@ async function bootstrap() {
           matchHud?.showToast('Pierwszy gwizdek', 1400);
           break;
         case 'halftime':
-          matchHud?.showToast('Przerwa', 2000);
+          // Twierdza Reymonta: a level score after 90 min (or an extra-time period) -> golden goal
+          if (eventObj.extraTime) matchHud?.showToast('Remis! Dogrywka: złota bramka', 2600);
+          else matchHud?.showToast('Przerwa', 2000);
           break;
-        case 'second_half':
-          matchHud?.showToast('Druga połowa — zmiana stron', 2200);
+        case 'second_half': {
+          const half = engine?.half || 2;
+          if (half >= 3) matchHud?.showToast(half > 3 ? `Dogrywka ${half - 2}: złota bramka` : 'Dogrywka: kto pierwszy, ten lepszy', 2200);
+          else matchHud?.showToast('Druga połowa — zmiana stron', 2200);
+          break;
+        }
+        case 'fulltime':
+          recordFortressResult(eventObj);
           break;
         case 'stoppage':
           matchHud?.showToast('Doliczony czas gry', 1600);
@@ -231,6 +251,7 @@ async function bootstrap() {
 
     const handleGamepadChange = (info) => {
       draftScreen?.setGamepadStatus?.(info);
+      fortressScreen?.setGamepadStatus?.(info);
       matchHud?.setGamepadStatus?.(info);
       if (info?.connected) {
         const label = info.shortName || 'Gamepad';
@@ -244,6 +265,8 @@ async function bootstrap() {
       audio?.unlock?.();
       if (appMode === 'draft') {
         draftScreen?.handleGamepadNav?.(nav);
+      } else if (appMode === 'fortress') {
+        fortressScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'match') {
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.());
       }
@@ -284,8 +307,19 @@ async function bootstrap() {
     };
 
     // Every match start runs the intro first; the real kickoff happens at its final black frame
-    const startMatchWithConfig = (config) => {
+    const startMatchWithConfig = (rawConfig) => {
+      const config = rawConfig?.mode === 'fortress' ? fortressConfig(rawConfig) : { ...rawConfig, mode: 'friendly' };
+      if (!config) return;
       lastMatchConfig = config;
+      fortressRecorded = false;
+      if (config.mode === 'fortress') {
+        setOpponentClub(config.fortress.club);
+        releaseKitTextures([`${config.fortress.club.id}-`]); // earlier opponents' kits
+        matchHud.setMatchContext({ fortress: config.fortress });
+      } else {
+        clearOpponentClub();
+        matchHud.setMatchContext(null);
+      }
       audio?.unlock?.();
       applyWeather(config);
       menuMusic?.stop();
@@ -296,9 +330,83 @@ async function bootstrap() {
       }
       appMode = 'intro';
       intro.play(config, {
-        onStart: () => draftScreen.hide(),
+        onStart: () => {
+          draftScreen.hide();
+          fortressScreen?.hide();
+        },
         onCut: () => beginMatch(config),
       });
+    };
+
+    // Twierdza Reymonta match config: Wisła (the draft's fortress squad) v the next club of the run,
+    // difficulty from the menu level + club strength + progress, golden goal on a draw
+    const fortressConfig = (raw) => {
+      const run = fortressRun.ensureRun();
+      const club = fortressRun.currentClub();
+      if (!club || run.status !== 'active') return null;
+      const matchIndex = fortressRun.index;
+      return {
+        ...raw,
+        mode: 'fortress',
+        blueSquad: club.squad.slice(0, 6),
+        difficulty: fortressDifficulty(raw.difficulty || 'normal', club.strength, matchIndex),
+        goldenGoal: true,
+        fortress: { club, clubId: club.id, matchIndex, matchNo: matchIndex + 1, total: FORTRESS_LENGTH, runId: run.id },
+      };
+    };
+
+    const fortressScorers = (list) =>
+      (list || []).map((s) => ({
+        team: s.team,
+        own: Boolean(s.isOwnGoal),
+        name: s.player ? String(s.player.display || getSurname(s.player)) : '',
+        num: s.player?.num ?? '',
+      }));
+
+    // Twierdza: the match was abandoned (pause menu "Przerwij i przegraj"): a defeat, the current score
+    // if Wisła is behind, otherwise a 0:3 walkover; then the ladder shows "Twierdza padła"
+    const forfeitFortressMatch = () => {
+      const cfg = lastMatchConfig;
+      if (cfg?.mode === 'fortress' && !fortressRecorded && fortressRun.run?.id === cfg.fortress.runId && fortressRun.index === cfg.fortress.matchIndex) {
+        fortressRecorded = true;
+        const s = forfeitScore(engine.score);
+        fortressRun.recordResult({
+          red: s.red,
+          blue: s.blue,
+          forfeit: 'quit',
+          walkover: s.walkover,
+          extraTime: engine.inExtraTime,
+          scorers: s.walkover ? [] : fortressScorers(engine.scorers),
+        });
+      }
+      leaveMatch();
+      menuMusic?.start();
+      showFortress('hub', { highlight: { index: cfg?.fortress?.matchIndex ?? fortressRun.index - 1, kind: 'loss' } });
+    };
+
+    const recordFortressResult = (evt) => {
+      const cfg = lastMatchConfig;
+      if (cfg?.mode !== 'fortress' || fortressRecorded) return;
+      if (fortressRun.run?.id !== cfg.fortress.runId || fortressRun.index !== cfg.fortress.matchIndex) return;
+      fortressRecorded = true;
+      const state = engine.getState();
+      let xg = { red: 0, blue: 0 };
+      try {
+        const summary = matchStats?.getSummary(state);
+        xg = { red: summary?.teams?.red?.xg || 0, blue: summary?.teams?.blue?.xg || 0 };
+      } catch {
+        // no summary: xG stays 0
+      }
+      const scorers = fortressScorers(evt?.scorers || engine.scorers);
+      const score = evt?.score || state.score;
+      const outcome = fortressRun.recordResult({
+        red: score.red,
+        blue: score.blue,
+        extraTime: (state.extraTime || 0) > 0,
+        xg,
+        scorers,
+      });
+      matchHud.setFortressOutcome(outcome);
     };
 
     const beginMatch = (config) => {
@@ -329,7 +437,10 @@ async function bootstrap() {
         blueSquad: config.blueSquad,
         difficulty: config.difficulty,
         halfDurationSec: config.halfDurationSec,
+        goldenGoal: Boolean(config.goldenGoal),
       });
+      // Twierdza: from the kickoff on, leaving the match (pause menu, refresh, closing the page) is a defeat
+      if (config.mode === 'fortress') fortressRun.markInProgress();
 
       appMode = 'match';
       if (WEATHER_TOASTS[config.weather]) {
@@ -388,7 +499,109 @@ async function bootstrap() {
       matchHud.showToast('Rewanż', 1500);
     };
 
+    // Leave a running / finished match for a menu screen (no result is stored here)
+    const leaveMatch = () => {
+      replay?.cancel();
+      celebrations?.cancel();
+      superShot?.cancel();
+      hyperShot?.cancel();
+      rivalShot?.cancel();
+      setPieceHud?.reset();
+      engine?.returnToDraft?.();
+      audio?.stopAmbient?.();
+      clearWeather();
+      matchHud.resetMatchUi();
+      matchHud.hide();
+      world.setDraftMode(true);
+    };
+
+    // ---------------------------------------------------------------------------------------------
+    // Twierdza Reymonta: ladder / triumph screen, Wisła squad in the draft, back to the friendly
+    // ---------------------------------------------------------------------------------------------
+    const fortressBadge = () => {
+      const run = fortressRun?.run;
+      return run && run.status === 'active' && run.results.length ? `${run.results.length}/${FORTRESS_LENGTH}` : '';
+    };
+
+    const showFortress = (view = 'hub', opts = {}) => {
+      fortressRun.ensureRun();
+      const club = fortressRun.currentClub();
+      if (club) setOpponentClub(club);
+      draftScreen.hide();
+      fortressScreen.setMuted(Boolean(audio?.muted));
+      fortressScreen.show(view, opts);
+      appMode = 'fortress';
+    };
+
+    const exitFortressToFriendly = () => {
+      fortressScreen.hide();
+      draftScreen.setFriendlyMode();
+      clearOpponentClub();
+      draftScreen.fortressBadge = fortressBadge();
+      draftScreen.show();
+      appMode = 'draft';
+    };
+
+    const fortressDraftMode = () => {
+      const club = fortressRun.currentClub();
+      if (!club) return null;
+      draftScreen.setFortressMode({ club, matchNo: fortressRun.index + 1, total: FORTRESS_LENGTH });
+      setOpponentClub(club);
+      return club;
+    };
+
+    const playFortressMatch = () => {
+      if (!fortressDraftMode()) return;
+      const { red } = draftScreen.squads;
+      if (red.filter(Boolean).length < 6) {
+        editFortressSquad();
+        return;
+      }
+      startMatchWithConfig({ ...draftScreen.getSettings(), mode: 'fortress', redSquad: red.slice(0, 6) });
+    };
+
+    const editFortressSquad = () => {
+      if (!fortressDraftMode()) return;
+      fortressScreen.hide();
+      draftScreen.show();
+      appMode = 'draft';
+    };
+
+    const handleFortressAction = (action) => {
+      const cfg = lastMatchConfig;
+      if (action === 'next') {
+        leaveMatch();
+        menuMusic?.start();
+        if (fortressRun.run?.status === 'won') showFortress('triumph');
+        else showFortress('hub', { highlight: { index: (cfg?.fortress?.matchIndex ?? fortressRun.index - 1), kind: 'win' } });
+      } else if (action === 'retry') {
+        leaveMatch();
+        menuMusic?.start();
+        fortressRun.newRun();
+        showFortress('hub');
+      } else if (action === 'forfeit') {
+        forfeitFortressMatch();
+      } else if (action === 'menu') {
+        leaveMatch();
+        menuMusic?.start();
+        exitFortressToFriendly();
+      }
+    };
+
     const handleReturnToDraft = () => {
+      // Twierdza: leaving a match in progress is a defeat (the HUD asks first); after full time -> ladder
+      if (lastMatchConfig?.mode === 'fortress' && appMode === 'match') {
+        const finished = fortressRecorded;
+        if (!finished) {
+          forfeitFortressMatch();
+          return;
+        }
+        leaveMatch();
+        menuMusic?.start();
+        if (finished && fortressRun.run?.status === 'won') showFortress('triumph');
+        else showFortress('hub');
+        return;
+      }
       replay?.cancel();
       celebrations?.cancel();
       superShot?.cancel();
@@ -415,7 +628,30 @@ async function bootstrap() {
       pickAutoSquads,
       onStartMatch: startMatchWithConfig,
       onToggleMute: toggleMute,
+      onOpenFortress: () => showFortress('hub'),
+      onFortressBack: () => showFortress('hub'),
       muted: Boolean(audio?.muted),
+    });
+
+    fortressRun = new FortressRun();
+    draftScreen.fortressBadge = fortressBadge();
+    if (draftScreen.fortressBadge) draftScreen.render();
+    fortressScreen = new FortressScreen(document.getElementById('ui-root') || document.body, {
+      run: fortressRun,
+      onPlay: playFortressMatch,
+      onEditSquad: editFortressSquad,
+      onExit: exitFortressToFriendly,
+      onRetry: () => {
+        fortressRun.newRun();
+        showFortress('hub');
+      },
+      onAbandon: () => {
+        fortressRun.abandon();
+        exitFortressToFriendly();
+      },
+      onToggleMute: toggleMute,
+      muted: Boolean(audio?.muted),
+      getSettings: () => draftScreen.getSettings(),
     });
 
     matchHud = new MatchHud(hudLayer, {
@@ -432,6 +668,7 @@ async function bootstrap() {
       onRematch: handleRematch,
       onReturnToDraft: handleReturnToDraft,
       getMatchSummary: (state) => matchStats?.getSummary(state) ?? null,
+      onFortressAction: (action) => handleFortressAction(action),
     });
 
     // Phone / tablet: floating joystick + action buttons feeding the same InputController
@@ -476,8 +713,90 @@ async function bootstrap() {
     menuMusic = new MenuMusic({ audio });
     menuMusic.start();
 
+    // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests
+    if (new URLSearchParams(window.location.search).get('debug') === '1') {
+      window.__fortress = {
+        run: fortressRun,
+        clubs: CLUBS,
+        getClub,
+        get appMode() {
+          return appMode;
+        },
+        open: () => showFortress('hub'),
+        /** Canvases of the stadium scoreboard and the LED board atlas (checks of the printed names). */
+        scoreboardPng: () => world.stadium?.sbCanvas?.toDataURL?.() || null,
+        ledAtlasPng: () => world.stadium?.ledBoards?.atlas?.image?.toDataURL?.() || null,
+        /** Silence after a rival goal: doping gain, crowd / capo state (tests). */
+        silence: () => ({
+          crowdLevel: audio?.getCrowdLevel?.() ?? null,
+          crowdFull: audio?.ambientVolume ?? null,
+          audioState: audio?.ctx?.state || null,
+          murmur: Boolean(audio?.murmur),
+          gloom: world.stadium?.crowd?.gloomTimer ?? null,
+          celebration: world.stadium?.crowd?.celebrationTimer ?? null,
+          capo: world.stadium?.capo?.mode || window.__capo?.mode || null,
+          flash: world.stadium?.goalFlashTeam || null,
+        }),
+        /** Put a club next in the current run (tests). */
+        setNext(id) {
+          const run = fortressRun.ensureRun();
+          const i = run.order.indexOf(id);
+          const k = run.results.length;
+          if (i < k || run.status !== 'active') return false;
+          [run.order[i], run.order[k]] = [run.order[k], run.order[i]];
+          fortressRun.save();
+          if (appMode === 'fortress') showFortress('hub');
+          return true;
+        },
+        /** Fortress draft against any club (club sheet / screenshots). */
+        draftFor(id) {
+          const club = getClub(id);
+          if (!club) return false;
+          draftScreen.setFortressMode({ club, matchNo: 1, total: FORTRESS_LENGTH });
+          setOpponentClub(club);
+          fortressScreen.hide();
+          draftScreen.show();
+          appMode = 'draft';
+          return true;
+        },
+        play: () => playFortressMatch(),
+        /** Store a result for the current match without playing it (then refresh the ladder). */
+        force(red, blue, extraTime = false) {
+          const out = fortressRun.recordResult({ red, blue, extraTime, xg: { red: red * 0.8, blue: blue * 0.7 }, scorers: Array.from({ length: red }, (_, i) => ({ team: 'red', name: ['M. Kuziemka', 'A. Duarte'][i % 2], num: 9 })) });
+          if (appMode === 'fortress') showFortress(fortressRun.run?.status === 'won' ? 'triumph' : 'hub');
+          return out;
+        },
+        /** Win every remaining match and show the triumph screen. */
+        triumph() {
+          while (fortressRun.run?.status === 'active') this.force(2 + (fortressRun.index % 3), fortressRun.index % 2);
+          showFortress('triumph');
+        },
+        /** During a match: jump to a few tenths of a second before the end of the current period. */
+        skip(sec = 0.3) {
+          if (appMode !== 'match' || engine.phase !== 'playing') return false;
+          engine.clockSec = Math.max(engine.clockSec, engine._halfEndSec() - sec);
+          return true;
+        },
+        /** During a match: score for a team (as if the ball went in). */
+        goal(team = 'red') {
+          if (appMode !== 'match' || engine.phase !== 'playing') return false;
+          engine._handleGoalScored(team);
+          return true;
+        },
+        state: () => {
+          const s = engine.getState();
+          return { phase: s.phase, half: s.half, clock: s.clockSec, extraTime: s.extraTime, score: s.score, windDown: s.whistleWindDown };
+        },
+      };
+    }
+
     setLoadingProgress(100, 'Gotowe');
     setTimeout(hideLoadingOverlay, 220);
+    // Twierdza: the page went away during a fortress match -> it was lost; show the ladder with the reason
+    if (fortressRun.resolvedForfeit) {
+      const lost = fortressRun.resolvedForfeit;
+      showFortress('hub', { highlight: { index: (lost.matchNo || 1) - 1, kind: 'loss' } });
+    }
 
     const onResize = () => {
       world?.resize?.();

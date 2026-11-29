@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { attackDir } from '../game/sides.js';
 import { applyKlocuchPose, buildKlocuchFigure, createKlocuchFaceTexture, klocuchDims, klocuchRig } from './klocuchFigure.js';
+import { getKitTextures } from '../fortress/kitTextures.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 
@@ -71,7 +72,8 @@ function createNametagSprite(playerData, team, isGkKit) {
   ctx.fillStyle = 'rgba(4, 7, 16, 0.94)';
   ctx.fill();
 
-  const accent = team === 'red' ? '#f21f3d' : '#2e86ff';
+  // Twierdza Reymonta: a fictional club's accent (playerData.kit.accent) instead of the friendly blue
+  const accent = playerData?.kit?.accent || (team === 'red' ? '#f21f3d' : '#2e86ff');
   ctx.strokeStyle = isGkKit ? '#ff46aa' : accent;
   ctx.lineWidth = 3.0;
   ctx.stroke();
@@ -754,7 +756,7 @@ export class LegoPlayerVisual {
     const teamGeo = new THREE.RingGeometry(0.84, 1.0, 28);
     teamGeo.rotateX(-Math.PI / 2);
     this.teamRingMat = new THREE.MeshBasicMaterial({
-      color: team === 'red' ? 0xe51937 : 0x267dff,
+      color: playerData?.kit?.accent ? new THREE.Color(playerData.kit.accent) : team === 'red' ? 0xe51937 : 0x267dff,
       transparent: true,
       opacity: this.isGkKit ? 0.72 : 0.0,
       side: THREE.DoubleSide,
@@ -2054,6 +2056,8 @@ export class PlayerMeshFactory {
 
   createPlayerVisual({ id, team, slot, isGK, playerData }) {
     const isGkKit = Boolean(isGK || slot === 0 || playerData?.pos === 'Bramkarze');
+    // Twierdza Reymonta clubs: kit prints drawn at runtime for any colours (src/fortress/kitTextures.js)
+    if (playerData?.kit) return this._createProceduralKitVisual({ id, team, slot, isGK, isGkKit, playerData });
     const kit = isGkKit ? 'gk' : team === 'blue' ? 'blue' : 'red';
     const ext = isGkKit
       ? (this.gkManifest?.texExt || this.gkManifest?.ext || 'png').replace(/^\./, '')
@@ -2116,6 +2120,50 @@ export class PlayerMeshFactory {
     });
     visual.ownedMaterials = fig.materials;
     visual.kitColor = new THREE.Color(baseHex); // sleeve / jersey colour (super shot arm debris)
+    return visual;
+  }
+
+  _createProceduralKitVisual({ id, team, slot, isGK, isGkKit, playerData }) {
+    const kit = playerData.kit;
+    const skinKey = playerData.skin || 'light_nougat';
+    const skinHex = playerData.skinHex || SKIN_HEX_FALLBACK[skinKey] || '#F2C89E';
+    const hairHex = playerData.hairHex || '#2A1810';
+    const texKey = getTexKey(playerData);
+    const textures = getKitTextures(kit, { ...playerData, texKey }, this.maxAnisotropy);
+    const look = { ...playerData, texKey, skinHex, hairHex };
+    textures.face = this._faceTexture(look);
+    const fig = buildKlocuchFigure({
+      textures,
+      colors: {
+        skin: skinHex,
+        hair: hairHex,
+        jersey: kit.jersey,
+        glove: kit.glove,
+        boot: kit.boot,
+        bootStripe: kit.bootAccent,
+        collar: !isGkKit && kit.collar === 'polo' ? kit.trim : null,
+      },
+      look,
+      preset: 'standard',
+      height: TARGET_MINIFIG_HEIGHT,
+      gloves: isGkKit,
+      longSleeves: isGkKit,
+      maxAnisotropy: this.maxAnisotropy,
+    });
+    const visual = new LegoPlayerVisual({
+      id,
+      team,
+      slot,
+      isGK,
+      playerData,
+      modelRoot: fig.root,
+      rigNodes: fig.nodes,
+      modelFacingYawOffset: this.modelFacingYawOffset,
+      limbSwingSign: this.limbSwingSign,
+      shadowTex: this.shadowTex,
+    });
+    visual.ownedMaterials = fig.materials;
+    visual.kitColor = new THREE.Color(kit.sleeve || kit.jersey);
     return visual;
   }
 

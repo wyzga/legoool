@@ -1,0 +1,1146 @@
+/* ==========================================================================
+   Twierdza Reymonta: series ladder, "fortress fell" and the triumph screen.
+   Same broadcast package as the draft: navy ink panels, Wisła red, condensed italic Archivo.
+   ========================================================================== */
+
+#fortress-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+#fortress-layer.hidden {
+  display: none;
+}
+
+.fx-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+  animation: fadeIn 0.35s var(--ease-out);
+}
+
+.fx-hub {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background:
+    radial-gradient(120% 90% at 70% 0%, rgba(200, 16, 46, 0.18) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(4, 12, 29, 0.62) 0%, rgba(4, 12, 29, 0.86) 100%);
+}
+
+/* Display type */
+.fx-h1,
+.fx-chip b,
+.fx-chip i,
+.fx-tile-no,
+.fx-tile-name b,
+.fx-tile-score,
+.fx-tile-now,
+.fx-next-kicker,
+.fx-next-vs,
+.fx-next-name,
+.fx-fell,
+.fx-fell-score,
+.fx-btn,
+.fx-kicker,
+.fx-tri-title,
+.fx-tri-stats dt,
+.fx-tri-stats dd,
+.fx-next-facts dt,
+.fx-next-facts dd b {
+  font-stretch: 68%;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.005em;
+}
+
+/* --- Top bar --- */
+.fx-top {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 64px;
+  padding: 8px 16px 8px 20px;
+  background: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+
+.fx-top-crest .crest {
+  height: 44px;
+}
+
+.fx-title {
+  display: flex;
+  flex-direction: column;
+  line-height: 0.9;
+  min-width: 0;
+}
+
+.fx-kicker {
+  font-size: 13px;
+  font-weight: 800;
+  font-style: italic;
+  color: var(--text-2);
+}
+
+.fx-h1 {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  color: var(--white);
+  white-space: nowrap;
+}
+
+.fx-chips {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.fx-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 44px;
+  padding: 0 14px 0 18px;
+  background: var(--ink-800);
+  border: 1px solid var(--line);
+  clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%);
+  line-height: 44px;
+}
+
+.fx-chip i {
+  font-style: italic;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.fx-chip b {
+  font-size: 26px;
+  font-style: italic;
+  color: var(--white);
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-chip em {
+  font-style: normal;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.fx-chip-best b {
+  color: var(--amber);
+}
+
+.fx-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--white);
+  cursor: pointer;
+}
+
+.fx-icon-btn:hover {
+  background: var(--ink-700);
+}
+
+/* --- Buttons --- */
+.fx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--white);
+  font-size: 19px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s;
+}
+
+.fx-btn:hover {
+  background: var(--ink-700);
+}
+
+.fx-btn:focus-visible,
+.fx-btn.is-pad-focus,
+.fx-icon-btn:focus-visible {
+  outline: 3px solid var(--white);
+  outline-offset: 3px;
+}
+
+.fx-btn-primary {
+  height: 56px;
+  padding: 0 30px 0 34px;
+  border: 0;
+  background: var(--red);
+  font-size: 24px;
+  font-weight: 900;
+  font-style: italic;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.fx-btn-primary:hover {
+  background: var(--red-hover);
+}
+
+.fx-btn-primary.is-pad-focus,
+.fx-btn-primary:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 3px var(--white);
+}
+
+.fx-btn-quiet {
+  border-color: transparent;
+  color: var(--text-2);
+  font-size: 16px;
+}
+
+.fx-btn-quiet:hover {
+  color: var(--white);
+}
+
+.fx-btn-danger {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.fx-btn-exit {
+  height: 44px;
+  font-size: 16px;
+}
+
+.fx-pad {
+  display: none;
+  margin-left: 4px;
+}
+
+#fortress-layer.has-pad .fx-pad {
+  display: inline-flex;
+}
+
+/* --- Body --- */
+.fx-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px 20px 18px;
+}
+
+.fx-ladder {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fx-tiles {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fx-tile {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  justify-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 8px 6px 8px;
+  background: rgba(10, 31, 68, 0.88);
+  border: 1px solid var(--line);
+  text-align: center;
+  animation: fxTileIn 0.42s var(--ease-out) both;
+  animation-delay: calc(var(--i) * 22ms);
+}
+
+@keyframes fxTileIn {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+.fx-tile-no {
+  justify-self: start;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--text-3);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-crest {
+  display: block;
+  width: auto;
+  height: 100%;
+  max-height: 64px;
+  min-height: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+}
+
+.fx-tile-crest {
+  margin-top: -12px;
+}
+
+.fx-tile-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fx-tile-name b {
+  font-size: 18px;
+  font-style: italic;
+  color: var(--white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-tile-name i {
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-tile-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.fx-tile-score {
+  padding: 1px 8px;
+  font-size: 18px;
+  font-style: italic;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  color: var(--white);
+}
+
+.fx-tile-et {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--amber);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fx-tile-now {
+  padding: 1px 10px;
+  background: var(--red);
+  font-size: 15px;
+  font-style: italic;
+  line-height: 20px;
+  color: var(--white);
+}
+
+.fx-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.fx-dots i {
+  width: 7px;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.18);
+  transform: skewX(-12deg);
+}
+
+.fx-dots i.is-on {
+  background: var(--amber);
+}
+
+.fx-tile.is-won {
+  background: rgba(9, 54, 38, 0.9);
+  border-color: rgba(95, 212, 138, 0.45);
+}
+
+.fx-tile.is-won .fx-tile-score {
+  background: rgba(95, 212, 138, 0.22);
+}
+
+.fx-tile.is-won::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 12px;
+  height: 7px;
+  border-left: 2.5px solid var(--ok);
+  border-bottom: 2.5px solid var(--ok);
+  rotate: -45deg;
+}
+
+.fx-tile.is-lost {
+  background: rgba(90, 10, 24, 0.92);
+  border-color: var(--red);
+}
+
+.fx-tile.is-lost .fx-tile-score {
+  background: var(--red);
+}
+
+.fx-tile.is-current {
+  background: var(--ink-700);
+  border-color: var(--white);
+  box-shadow: 0 0 0 2px var(--red), 0 10px 28px rgba(0, 0, 0, 0.45);
+  z-index: 1;
+}
+
+.fx-tile.is-void {
+  opacity: 0.45;
+}
+
+.fx-tile.is-just-win {
+  animation: fxJustWin 0.9s var(--ease-out) both;
+}
+
+.fx-tile.is-just-loss {
+  animation: fxJustLoss 0.7s ease-in-out both;
+}
+
+@keyframes fxJustWin {
+  0% {
+    scale: 0.8;
+    box-shadow: 0 0 0 0 rgba(95, 212, 138, 0.8);
+  }
+  55% {
+    scale: 1.06;
+  }
+  100% {
+    scale: 1;
+    box-shadow: 0 0 0 14px rgba(95, 212, 138, 0);
+  }
+}
+
+@keyframes fxJustLoss {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  20% {
+    translate: -6px 0;
+  }
+  40% {
+    translate: 6px 0;
+  }
+  60% {
+    translate: -4px 0;
+  }
+  80% {
+    translate: 3px 0;
+  }
+}
+
+.fx-legend {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* --- Next opponent / result panel --- */
+.fx-next {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px 18px 18px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--club, var(--red));
+  overflow: auto;
+}
+
+.fx-next-kicker {
+  font-size: 14px;
+  font-style: italic;
+  color: var(--text-2);
+}
+
+.fx-next-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.fx-next-crest {
+  height: 96px;
+  max-height: none;
+  flex: none;
+}
+
+.fx-next-names {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fx-next-vs {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--text-3);
+}
+
+.fx-next-name {
+  margin: 0;
+  font-size: 34px;
+  font-style: italic;
+  line-height: 0.92;
+  color: var(--white);
+}
+
+.fx-next-strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fx-next-strength em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--club-ink, var(--text-2));
+}
+
+.fx-next-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.fx-next-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--ink-800);
+}
+
+.fx-next-facts dt {
+  font-size: 12px;
+  font-style: italic;
+  color: var(--text-3);
+}
+
+.fx-next-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-height: 30px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.fx-next-facts dd b {
+  font-size: 22px;
+  font-style: italic;
+  color: var(--white);
+  line-height: 1;
+}
+
+.fx-kit {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.fx-rules {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.fx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.fx-btn-play {
+  flex: 1 1 100%;
+  justify-content: center;
+}
+
+.fx-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(200, 16, 46, 0.16);
+  border: 1px solid var(--red);
+  font-size: 14px;
+}
+
+.fx-confirm span {
+  flex: 1 1 100%;
+}
+
+.fx-confirm .fx-btn {
+  height: 40px;
+  font-size: 16px;
+}
+
+/* lost / won */
+.fx-next-lost {
+  border-top-color: var(--red);
+}
+
+.fx-next-won {
+  border-top-color: var(--amber);
+}
+
+.fx-fell {
+  margin: 0;
+  font-size: 44px;
+  font-style: italic;
+  line-height: 0.9;
+  color: var(--white);
+}
+
+.fx-next-won .fx-fell {
+  color: var(--amber);
+}
+
+.fx-fell-sub {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.fx-fell-score {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--ink-800);
+  font-size: 26px;
+  font-style: italic;
+  color: var(--white);
+}
+
+.fx-fell-crest {
+  height: 54px;
+}
+
+.fx-fell-meta {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.fx-fell-meta b {
+  color: var(--white);
+}
+
+.fx-next-lost .fx-actions .fx-btn-primary,
+.fx-next-won .fx-actions .fx-btn-primary {
+  flex: 1 1 100%;
+  justify-content: center;
+}
+
+/* --- Triumph --- */
+.fx-triumph {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background:
+    radial-gradient(80% 70% at 50% 35%, rgba(200, 16, 46, 0.32) 0%, transparent 70%),
+    linear-gradient(180deg, rgba(4, 12, 29, 0.7) 0%, rgba(4, 12, 29, 0.92) 100%);
+}
+
+.fx-fireworks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.fx-tri-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(820px, calc(100% - 32px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 22px 28px 24px;
+  background: rgba(10, 31, 68, 0.9);
+  border: 1px solid var(--line-strong);
+  border-top: 4px solid var(--amber);
+  text-align: center;
+  animation: fxTriIn 0.7s var(--ease-out) both;
+}
+
+@keyframes fxTriIn {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+}
+
+.fx-tri-crest-main .crest {
+  height: 84px;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.5));
+}
+
+.fx-tri-title {
+  margin: 0;
+  font-size: 56px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 0.88;
+  color: var(--white);
+}
+
+.fx-tri-title em {
+  font-style: italic;
+  color: var(--amber);
+}
+
+.fx-tri-crests {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 6px;
+}
+
+.fx-tri-crest .fx-crest {
+  height: 34px;
+  animation: fxTileIn 0.4s var(--ease-out) both;
+  animation-delay: calc(0.4s + var(--i) * 40ms);
+}
+
+.fx-tri-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin: 4px 0 0;
+}
+
+.fx-tri-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 8px;
+  background: var(--ink-800);
+}
+
+.fx-tri-stats dt {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--text-3);
+}
+
+.fx-tri-stats dd {
+  margin: 0;
+  font-size: 30px;
+  font-style: italic;
+  color: var(--white);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-tri-stats dd span {
+  margin: 0 2px;
+  color: var(--text-3);
+}
+
+.fx-tri-top dd {
+  font-size: 22px;
+}
+
+.fx-tri-goals {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--amber) !important;
+}
+
+.fx-tri-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* --- HUD: fortress tag in the scorebug and the club crest --- */
+.scorebug {
+  position: relative;
+}
+
+.sb-fortress-tag {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 10px 0 6px;
+  background: var(--ink-950);
+  font-size: 12px;
+  font-weight: 800;
+  font-stretch: 68%;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 100%, 0 100%);
+}
+
+.sb-fortress-tag .ico {
+  width: 13px;
+  height: 13px;
+  color: var(--amber);
+}
+
+.sb-fortress-tag b {
+  color: var(--amber);
+}
+
+
+/* Fulltime modal: Twierdza strip */
+.ft-fortress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 2px 0 4px;
+  padding: 8px 14px;
+  background: var(--ink-800);
+  border-left: 4px solid var(--ok);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.ft-fortress.is-lost {
+  border-left-color: var(--red);
+  background: rgba(200, 16, 46, 0.18);
+}
+
+.ft-fortress b {
+  color: var(--white);
+}
+
+.ft-fortress .ico {
+  color: var(--amber);
+}
+
+/* --- Responsive --- */
+@media (max-width: 1100px) {
+  .fx-tiles {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .fx-body {
+    grid-template-columns: minmax(0, 1fr) 330px;
+  }
+  .fx-h1 {
+    font-size: 28px;
+  }
+}
+
+@media (max-width: 860px), (max-height: 560px) {
+  .fx-hub {
+    display: block;
+    overflow-y: auto;
+  }
+  .fx-top {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 16px;
+  }
+  .fx-chips {
+    margin-left: 0;
+    order: 3;
+    flex: 1 1 100%;
+  }
+  .fx-btn-exit span {
+    display: none;
+  }
+  .fx-body {
+    display: flex;
+    flex-direction: column-reverse;
+    padding: 12px 16px 20px;
+  }
+  .fx-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    grid-auto-rows: 118px;
+  }
+  .fx-tri-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fx-tri-title {
+    font-size: 40px;
+  }
+}
+
+@media (max-width: 480px) {
+  .fx-top-crest {
+    display: none;
+  }
+  .fx-h1 {
+    font-size: 24px;
+  }
+  .fx-chip {
+    padding: 0 10px 0 14px;
+  }
+  .fx-chip b {
+    font-size: 20px;
+  }
+  .fx-next-name {
+    font-size: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-tile,
+  .fx-tri-card,
+  .fx-tri-crest .fx-crest,
+  .fx-shell {
+    animation: none;
+  }
+}
+
+/* --- Draft: Twierdza entry button, visitors' bench --- */
+.fortress-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 20px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--white);
+  font-size: 19px;
+  font-weight: 800;
+  font-stretch: 68%;
+  font-style: italic;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.fortress-entry-btn .ico {
+  color: var(--amber);
+}
+
+.fortress-entry-btn:hover {
+  background: var(--ink-700);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.fortress-entry-btn:focus-visible {
+  outline: 3px solid var(--white);
+  outline-offset: 2px;
+}
+
+.bench-club-crest {
+  align-self: center;
+  height: 30px;
+  width: auto;
+  margin: -4px 0;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
+
+.team-bench.is-visitors .bench-slot,
+.team-bench.is-visitors {
+  cursor: default;
+}
+
+.team-switcher.is-fortress .team-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+
+@media (max-width: 860px) {
+  .fortress-entry-btn {
+    height: 48px;
+    padding: 0 14px;
+    font-size: 16px;
+  }
+}
+
+.team-bench.is-visitors .bench-plate {
+  background: var(--blue);
+}
+
+.fortress-entry-badge {
+  padding: 2px 7px;
+  background: var(--amber);
+  color: var(--ink-950);
+  font-size: 15px;
+  font-style: normal;
+  line-height: 1.1;
+}
+
+.fx-next-facts .fx-fact-star {
+  min-width: 0;
+}
+
+.fx-fact-star dd b {
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Abandoned match (forfeit) --- */
+.fx-tile-wo {
+  color: var(--red-ink);
+}
+
+.fx-forfeit-note {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  background: rgba(200, 16, 46, 0.16);
+  border-left: 4px solid var(--red);
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.fx-forfeit-note .ico {
+  flex: none;
+  color: var(--amber);
+}
+
+/* Pause menu: "abandon = defeat" confirmation (Twierdza Reymonta) */
+.pause-forfeit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 14px 16px 16px;
+  background: rgba(200, 16, 46, 0.16);
+  border: 1px solid var(--red);
+  border-left-width: 4px;
+  text-align: left;
+}
+
+.pause-forfeit-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  font-stretch: 68%;
+  font-style: italic;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--white);
+}
+
+.pause-forfeit-title .ico {
+  color: var(--amber);
+}
+
+.pause-forfeit-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.pause-forfeit-text b {
+  color: var(--white);
+}
+
+.pause-forfeit-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.pause-forfeit-actions .modal-btn {
+  width: 100%;
+}
+
+/* destructive: outlined in red, the safe "Wróć do gry" stays the filled primary */
+.modal-btn.modal-btn-danger {
+  background: transparent;
+  border-color: var(--red);
+  color: var(--red-ink);
+}
+
+.modal-btn.modal-btn-danger:hover {
+  background: rgba(200, 16, 46, 0.28);
+  color: var(--white);
+}
+
+/* Twierdza: the visitors' goal gets a quiet strip, no wipe, no shouting */
+.goal-banner.is-subdued .gb-inner {
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.35));
+  animation: gbSubduedIn 0.45s ease-out both;
+}
+.goal-banner.is-subdued .gb-word {
+  font-size: 40px;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  animation: none;
+}
+.goal-banner.is-subdued .gb-flag {
+  padding: 0 30px 0 22px;
+}
+@keyframes gbSubduedIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .goal-banner.is-subdued .gb-inner {
+    animation: none;
+  }
+}

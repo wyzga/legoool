@@ -5,6 +5,8 @@ import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.j
 import { applyBrickCorners } from './brickCorners.js';
 import { createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
+import { TEAM_IDENTITY } from '../game/teamIdentity.js';
+import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 
 const PITCH_LEN = 60;
 const PITCH_WID = 38;
@@ -1071,8 +1073,12 @@ export class NightStadium {
     const b = score?.blue ?? 0;
     const secInt = Math.max(0, Math.floor(clockSec || 0));
     const added = stoppageSec > 0 ? Math.floor(stoppageSec) : -1; // stoppage time: "02:00 +7"
-    const flash = goalFlashTeam || (this.goalFlashTimer > 0 ? this.goalFlashTeam : null);
-    const key = `${r}:${b}:${secInt}:${added}:${half}:${flash || ''}`;
+    // Twierdza Reymonta: no "GOOOOL!" for the visitors, the board just shows the new score
+    const liveFlash = goalFlashTeam && !isRivalGoalSilence(goalFlashTeam) ? goalFlashTeam : null;
+    const flash = liveFlash || (this.goalFlashTimer > 0 ? this.goalFlashTeam : null);
+    const idRed = TEAM_IDENTITY.red;
+    const idBlue = TEAM_IDENTITY.blue;
+    const key = `${r}:${b}:${secInt}:${added}:${half}:${flash || ''}:${idRed.code}:${idBlue.code}`;
     if (key === this.sbLastKey) return;
     this.sbLastKey = key;
 
@@ -1093,41 +1099,49 @@ export class NightStadium {
     ctx.fillRect((W * 2) / 3, 0, W / 3, 18);
 
     if (flash) {
-      ctx.fillStyle = flash === 'red' ? '#c8102e' : '#0a4bc4';
+      const fid = flash === 'red' ? idRed : idBlue;
+      ctx.fillStyle = fid.boardColor;
       ctx.fillRect(14, 30, W - 28, H - 44);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = fid.boardInk || '#ffffff';
       ctx.font = '900 84px "Arial Black", Impact, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('GOOOOL!', W / 2, H * 0.44);
-      ctx.fillStyle = '#ffe156';
+      ctx.fillStyle = fid.boardSub || '#ffe156';
       ctx.font = '800 38px Arial, sans-serif';
-      ctx.fillText(
-        flash === 'red' ? 'WISŁA CZERWONI' : 'WISŁA NIEBIESCY',
-        W / 2,
-        H * 0.72
-      );
+      ctx.fillText(fid.boardLong, W / 2, H * 0.72, W - 60);
     } else {
       // Header
       ctx.fillStyle = '#a9c4ee';
       ctx.font = '700 26px Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`WISŁA KRAKÓW  •  ${half}. POŁOWA`, W / 2, 58);
+      // golden-goal extra time (Twierdza Reymonta): half 3, 4, ... = "DOGRYWKA"
+      const period = half > 2 ? (half > 3 ? `DOGRYWKA ${half - 2}` : 'DOGRYWKA') : `${half}. POŁOWA`;
+      ctx.fillText(`WISŁA KRAKÓW  •  ${period}`, W / 2, 58);
 
       // Red badge + Blue badge
-      ctx.fillStyle = '#c8102e';
+      ctx.fillStyle = idRed.boardColor;
       ctx.fillRect(24, 102, 186, 152);
-      ctx.fillStyle = '#0a4bc4';
+      ctx.fillStyle = idBlue.boardColor;
       ctx.fillRect(W - 210, 102, 186, 152);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 24px "Arial Black", Arial, sans-serif';
-      ctx.fillText('CZERWONI', 117, 136);
-      ctx.fillText('NIEBIESCY', W - 117, 136);
+      // badge names shrink to fit the 186 px badge (club names are longer than CZERWONI / NIEBIESCY)
+      for (const [name, x, id] of [[idRed.board, 117, idRed], [idBlue.board, W - 117, idBlue]]) {
+        ctx.fillStyle = id.boardInk || '#ffffff';
+        let px = 24;
+        ctx.font = `900 ${px}px "Arial Black", Arial, sans-serif`;
+        while (px > 15 && ctx.measureText(name).width > 172) {
+          px -= 1;
+          ctx.font = `900 ${px}px "Arial Black", Arial, sans-serif`;
+        }
+        ctx.fillText(name, x, 136);
+      }
 
       ctx.font = '900 84px "Arial Black", Arial, sans-serif';
+      ctx.fillStyle = idRed.boardInk || '#ffffff';
       ctx.fillText(String(r), 117, 206);
+      ctx.fillStyle = idBlue.boardInk || '#ffffff';
       ctx.fillText(String(b), W - 117, 206);
 
       ctx.fillStyle = '#ffd24c';
@@ -1164,6 +1178,12 @@ export class NightStadium {
   }
 
   triggerGoalBanner(team) {
+    if (isRivalGoalSilence(team)) {
+      // Twierdza Reymonta, the visitors score: score update only, LED boards keep rotating, the stands go quiet
+      this.sbLastKey = '';
+      this.crowd.triggerSilence(SILENCE_TOTAL, RIVAL_GOAL_SILENCE.returnSec);
+      return;
+    }
     this.goalFlashTeam = team;
     this.goalFlashTimer = 3.0;
     this.sbLastKey = '';
@@ -1188,7 +1208,7 @@ export class NightStadium {
     if (this.goalFlashTimer > 0) {
       this.goalFlashTimer = Math.max(0, this.goalFlashTimer - step);
       const pulse = 0.65 + 0.35 * Math.sin(this.elapsed * 18);
-      const flashHex = this.goalFlashTeam === 'red' ? 0xff2a44 : 0x2684ff;
+      const flashHex = (this.goalFlashTeam === 'red' ? TEAM_IDENTITY.red : TEAM_IDENTITY.blue).flash;
       for (const lm of this.nativeLedMats) {
         lm.emissive.setHex(flashHex);
         lm.emissiveIntensity = 1.4 + pulse * 1.1;

@@ -3,6 +3,8 @@
 // The match crowd loop is `doping` (Wisła fans' chant); `ambient` is only the fallback if it fails to decode.
 // Auto-unlocks cleanly on first user gesture with zero unhandled promise rejections.
 
+import { RIVAL_GOAL_SILENCE, isRivalGoalSilence } from './rivalGoalSilence.js';
+
 const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle'];
 
 // doping.mp3 = 0.1 s of wrap-around padding + seamless loop + 0.1 s padding (hides MP3 encoder delay)
@@ -29,6 +31,8 @@ export class MatchAudio {
     this.ambientWanted = false;
     this.ambientVolume = CROWD_VOLUME;
     this.duckTimer = null;
+    this.silenceTimers = [];
+    this.murmur = null; // quiet crowd murmur under the silence after a rival goal (Twierdza)
     this.loaded = false;
 
     this.muted = false;
@@ -233,6 +237,7 @@ export class MatchAudio {
   stopAmbient() {
     this.ambientWanted = false;
     clearTimeout(this.duckTimer);
+    this._clearSilence();
     if (this.ambientSource) {
       try {
         this.ambientSource.stop();
@@ -282,6 +287,112 @@ export class MatchAudio {
         if (this.ambientHtml) this.ambientHtml.volume = full;
       }, (DUCK_HOLD_SEC + DUCK_RELEASE_SEC) * 1000);
     }
+  }
+
+  _clearSilence() {
+    for (const id of this.silenceTimers) clearTimeout(id);
+    this.silenceTimers.length = 0;
+    if (this.murmur) {
+      try {
+        this.murmur.src.stop();
+        this.murmur.src.disconnect();
+        this.murmur.gain.disconnect();
+      } catch {
+        // already stopped
+      }
+      this.murmur = null;
+    }
+  }
+
+  /**
+   * Twierdza Reymonta, the visitors score: the doping fades to almost nothing (~0.5 s), a few seconds
+   * of murmur with a groan, then the chant comes back over ~2.5 s. No cheer, no fanfare.
+   */
+  playRivalGoalSilence() {
+    if (this.disposed) return;
+    const { fadeSec, holdSec, returnSec, floor } = RIVAL_GOAL_SILENCE;
+    const full = this.ambientVolume;
+    const low = full * floor;
+    this._clearSilence();
+    clearTimeout(this.duckTimer);
+    // neutral: the referee's whistle and a low groan from the stands
+    this.play('whistle', { volume: 0.22, rate: 0.97 });
+    this.silenceTimers.push(
+      setTimeout(() => {
+        if (!this.disposed) this.play('ooh', { volume: 0.42, rate: 0.8 });
+      }, 260)
+    );
+    if (this.ambientGain && this.ctx) {
+      try {
+        const g = this.ambientGain.gain;
+        const t = this.ctx.currentTime;
+        const now = g.value;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(now, t);
+        g.linearRampToValueAtTime(low, t + fadeSec);
+        g.setValueAtTime(low, t + fadeSec + holdSec);
+        g.linearRampToValueAtTime(full, t + fadeSec + holdSec + returnSec);
+      } catch {
+        // cosmetic
+      }
+      this._startMurmur(fadeSec + holdSec + returnSec * 0.6);
+      return;
+    }
+    if (this.ambientHtml) {
+      // HTMLAudio fallback: stepped fade
+      const el = this.ambientHtml;
+      const steps = 10;
+      for (let i = 1; i <= steps; i++) {
+        this.silenceTimers.push(
+          setTimeout(() => {
+            if (this.ambientHtml === el) el.volume = full + (low - full) * (i / steps);
+          }, (fadeSec * 1000 * i) / steps),
+          setTimeout(() => {
+            if (this.ambientHtml === el) el.volume = low + (full - low) * (i / steps);
+          }, (fadeSec + holdSec) * 1000 + (returnSec * 1000 * i) / steps)
+        );
+      }
+    }
+  }
+
+  /** Quiet stadium murmur (ambient.mp3) under the silence, faded in and out. Web Audio only. */
+  _startMurmur(durSec) {
+    const buf = this.buffers.get('ambient');
+    const ctx = this.ctx;
+    if (!buf || !ctx || !this.masterGain || this.muted) return;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      const t = ctx.currentTime;
+      const vol = this.ambientVolume * 0.35;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(vol, t + 0.8);
+      gain.gain.setValueAtTime(vol, t + Math.max(1, durSec - 1.5));
+      gain.gain.linearRampToValueAtTime(0.0001, t + durSec);
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(0, Math.random() * Math.max(0, buf.duration - durSec - 1));
+      src.stop(t + durSec + 0.05);
+      const m = { src, gain };
+      src.onended = () => {
+        try {
+          gain.disconnect();
+        } catch {}
+        if (this.murmur === m) this.murmur = null;
+      };
+      this.murmur = m;
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** Debug / tests: current doping gain (Web Audio) or HTMLAudio volume, null without a crowd loop. */
+  getCrowdLevel() {
+    if (this.ambientGain) return this.ambientGain.gain.value;
+    if (this.ambientHtml) return this.ambientHtml.volume;
+    return null;
   }
 
   play(name, { volume = 0.75, rate = 1.0 } = {}) {
@@ -363,6 +474,7 @@ export class MatchAudio {
   }
 
   playCheer() {
+    this._clearSilence();
     this._duckAmbient();
     this.play('cheer', { volume: 1.3, rate: 1.0 });
   }
@@ -458,7 +570,9 @@ export class MatchAudio {
         this.playWhistle('short');
         break;
       case 'goal':
-        this.playCheer();
+        // Twierdza Reymonta: a goal for the visitors silences the stadium
+        if (isRivalGoalSilence(evt.team)) this.playRivalGoalSilence();
+        else this.playCheer();
         break;
       case 'halftime':
         this.playWhistle('halftime');

@@ -1,0 +1,457 @@
+// Twierdza Reymonta screens: the series ladder (17 tiles in the drawn order, current match, results,
+// record) with the next opponent, the "fortress fell" state and the 17/17 triumph (fireworks + confetti).
+import './fortress.css';
+import { WISLA_CREST_IMG, escapeHtml, icon, padGlyph } from '../ui/playerHelpers.js';
+import { CLUBS, getClub, strengthLabel } from './clubs.js';
+import { FORTRESS_LENGTH } from './fortressRun.js';
+
+const crestImg = (club, cls = '') =>
+  `<img class="fx-crest ${cls}" src="${club.crestUrl}" alt="" width="100" height="120" decoding="async" />`;
+
+const strengthDots = (s) =>
+  `<span class="fx-dots" aria-label="Siła ${s} z 5">${[1, 2, 3, 4, 5]
+    .map((i) => `<i class="${i <= s ? 'is-on' : ''}"></i>`)
+    .join('')}</span>`;
+
+const resultText = (r) => `${r.red}:${r.blue}`;
+
+/** Kit swatch (shirt silhouette in the match kit) for the next-opponent card. */
+function kitSwatch(kit) {
+  const id = `ks${kit.id.replace(/[^a-z0-9]/gi, '')}`;
+  const p2 = kit.pattern2;
+  let pattern = '';
+  switch (kit.pattern) {
+    case 'stripes':
+      pattern = [12, 28, 44].map((x) => `<rect x="${x}" y="0" width="8" height="64" fill="${p2}"/>`).join('');
+      break;
+    case 'pinstripes':
+      pattern = [10, 18, 26, 34, 42, 50].map((x) => `<rect x="${x}" y="0" width="1.6" height="64" fill="${p2}"/>`).join('');
+      break;
+    case 'hoops':
+      pattern = [14, 30, 46].map((y) => `<rect x="0" y="${y}" width="64" height="8" fill="${p2}"/>`).join('');
+      break;
+    case 'halves':
+      pattern = `<rect x="32" y="0" width="32" height="64" fill="${p2}"/>`;
+      break;
+    case 'sash':
+      pattern = `<polygon points="44,0 56,0 20,64 8,64" fill="${p2}"/>`;
+      break;
+    case 'band':
+      pattern = `<rect x="0" y="22" width="64" height="8" fill="${p2}"/>${kit.pattern3 ? `<rect x="0" y="20" width="64" height="2" fill="${kit.pattern3}"/><rect x="0" y="30" width="64" height="2" fill="${kit.pattern3}"/>` : ''}`;
+      break;
+    case 'vstripe':
+      pattern = `<rect x="27" y="0" width="10" height="64" fill="${p2}"/>`;
+      break;
+    default:
+      break;
+  }
+  const sleeve = kit.sleeve || kit.jersey;
+  return `<svg class="fx-kit" viewBox="0 0 64 64" aria-hidden="true">
+    <defs><clipPath id="${id}"><path d="M20 6 L26 4 Q32 9 38 4 L44 6 L58 14 L54 26 L48 23 L48 60 L16 60 L16 23 L10 26 L6 14 Z"/></clipPath></defs>
+    <g clip-path="url(#${id})"><rect width="64" height="64" fill="${kit.jersey}"/>${pattern}
+      <path d="M6 14 L20 6 L16 23 L10 26 Z" fill="${sleeve}"/><path d="M58 14 L44 6 L48 23 L54 26 Z" fill="${sleeve}"/>
+    </g>
+    <path d="M20 6 L26 4 Q32 9 38 4 L44 6 L58 14 L54 26 L48 23 L48 60 L16 60 L16 23 L10 26 L6 14 Z" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width="1.2"/>
+    <path d="M26 4 Q32 9 38 4" fill="none" stroke="${kit.trim}" stroke-width="2.4"/>
+  </svg>`;
+}
+
+export class FortressScreen {
+  /**
+   * @param {HTMLElement} parent  element to mount into (#ui-root)
+   * @param {object} o
+   * @param {import('./fortressRun.js').FortressRun} o.run
+   */
+  constructor(parent, { run, onPlay, onEditSquad, onExit, onRetry, onAbandon, onToggleMute, muted = false, getSettings = null }) {
+    this.run = run;
+    this.onPlay = onPlay;
+    this.onEditSquad = onEditSquad;
+    this.onExit = onExit;
+    this.onRetry = onRetry;
+    this.onAbandon = onAbandon;
+    this.onToggleMute = onToggleMute;
+    this.getSettings = getSettings;
+    this.muted = Boolean(muted);
+    this.view = 'hub';
+    this.visible = false;
+    this.confirmAbandon = false;
+    this.padIndex = 0;
+    this.isPlayStation = false;
+    this.highlight = null; // { index, kind: 'win' | 'loss' } for the tile animation after a match
+
+    this.el = document.createElement('div');
+    this.el.id = 'fortress-layer';
+    this.el.className = 'fx-layer hidden';
+    this.el.addEventListener('click', (e) => this._onClick(e));
+    parent.appendChild(this.el);
+
+    this.fw = null; // triumph fireworks
+  }
+
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+    const ico = this.el.querySelector('.fx-sound-ico');
+    if (ico) ico.innerHTML = icon(this.muted ? 'mute' : 'sound');
+  }
+
+  setGamepadStatus(info) {
+    this.isPlayStation = Boolean(info?.isPlayStation);
+    this.el.classList.toggle('has-pad', Boolean(info?.connected));
+    if (this.visible) this.render();
+  }
+
+  show(view = 'hub', opts = {}) {
+    this.view = view;
+    this.visible = true;
+    this.confirmAbandon = false;
+    this.highlight = opts.highlight || null;
+    this.padIndex = 0;
+    this.el.classList.remove('hidden');
+    this.render();
+  }
+
+  hide() {
+    this.visible = false;
+    this.el.classList.add('hidden');
+    this._stopFireworks();
+  }
+
+  _onClick(e) {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    btn.blur?.();
+    const a = btn.dataset.action;
+    if (a === 'play') this.onPlay?.();
+    else if (a === 'squad') this.onEditSquad?.();
+    else if (a === 'exit') this.onExit?.();
+    else if (a === 'retry') this.onRetry?.();
+    else if (a === 'mute') this.onToggleMute?.();
+    else if (a === 'triumph') this.show('triumph');
+    else if (a === 'hub') this.show('hub');
+    else if (a === 'abandon') {
+      if (!this.confirmAbandon) {
+        this.confirmAbandon = true;
+        this.render();
+        return;
+      }
+      this.confirmAbandon = false;
+      this.onAbandon?.();
+    } else if (a === 'abandon-cancel') {
+      this.confirmAbandon = false;
+      this.render();
+    }
+  }
+
+  // Pad: left / right / up / down walk the buttons, A clicks, B goes back
+  handleGamepadNav(nav) {
+    if (!nav || !this.visible) return;
+    const btns = Array.from(this.el.querySelectorAll('.fx-actions [data-action], .fx-tri-actions [data-action]'));
+    if (!btns.length) return;
+    if (nav.dx || nav.dy) {
+      const step = Math.sign(nav.dx || nav.dy);
+      this.padIndex = (this.padIndex + step + btns.length) % btns.length;
+    } else if (nav.confirm || nav.start) {
+      (btns[this.padIndex] || btns[0]).click();
+      return;
+    } else if (nav.cancel) {
+      if (this.confirmAbandon) {
+        this.confirmAbandon = false;
+        this.render();
+      } else if (this.view === 'triumph') this.show('hub');
+      else this.onExit?.();
+      return;
+    }
+    btns.forEach((b, i) => b.classList.toggle('is-pad-focus', i === this.padIndex));
+  }
+
+  render() {
+    if (!this.visible) return;
+    if (this.view === 'triumph') this._renderTriumph();
+    else this._renderHub();
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Hub: ladder + next opponent
+  // -------------------------------------------------------------------------------------------
+  _renderHub() {
+    this._stopFireworks();
+    const run = this.run.ensureRun();
+    const results = run.results;
+    const idx = results.length;
+    const status = run.status;
+    const club = this.run.currentClub();
+    const lastClub = results.length ? getClub(results[results.length - 1].clubId) : null;
+    const lost = status === 'lost';
+    const won = status === 'won';
+    const pad = (b) => `<span class="fx-pad">${padGlyph(b, this.isPlayStation)}</span>`;
+    const settings = this.getSettings?.() || {};
+
+    const tiles = run.order
+      .map((id, i) => {
+        const c = getClub(id);
+        const r = results[i];
+        let cls = 'is-upcoming';
+        let st = strengthDots(c.strength);
+        if (r) {
+          cls = r.win ? 'is-won' : 'is-lost';
+          st = `<span class="fx-tile-score">${resultText(r)}</span>${r.forfeit ? `<span class="fx-tile-et fx-tile-wo" title="Mecz przerwany: liczy się jako porażka">${r.walkover ? 'wo.' : 'przerw.'}</span>` : r.extraTime ? '<span class="fx-tile-et" title="Złota bramka w dogrywce">dogr.</span>' : ''}`;
+        } else if (i === idx && !lost && !won) {
+          cls = 'is-current';
+          st = `<span class="fx-tile-now">Teraz</span>`;
+        }
+        if (lost && !r) cls += ' is-void';
+        const hl = this.highlight && this.highlight.index === i ? ` is-just-${this.highlight.kind}` : '';
+        return `<li class="fx-tile ${cls}${hl}" style="--i:${i}">
+          <span class="fx-tile-no">${String(i + 1).padStart(2, '0')}</span>
+          ${crestImg(c, 'fx-tile-crest')}
+          <span class="fx-tile-name"><b>${escapeHtml(c.short)}</b><i>${escapeHtml(c.city)}</i></span>
+          <span class="fx-tile-status">${st}</span>
+        </li>`;
+      })
+      .join('');
+
+    const wins = this.run.wins;
+    const best = this.run.best;
+    const chips = `
+      <span class="fx-chip"><i>Mecz</i><b>${Math.min(FORTRESS_LENGTH, won ? FORTRESS_LENGTH : lost ? idx : idx + 1)}</b><em>/ ${FORTRESS_LENGTH}</em></span>
+      <span class="fx-chip"><i>Seria</i><b>${wins}</b></span>
+      <span class="fx-chip fx-chip-best"><i>Rekord</i><b>${best}</b></span>`;
+
+    let side = '';
+    if (lost) {
+      const r = results[results.length - 1];
+      // an abandoned match (pause menu / page refreshed or closed mid-match) explains itself
+      const forfeitNote = r.forfeit
+        ? `<p class="fx-forfeit-note">${icon('warn')}<span>${
+            r.forfeit === 'reload'
+              ? 'Strona została odświeżona lub zamknięta w trakcie meczu.'
+              : 'Mecz przerwano z menu pauzy.'
+          } Przerwany mecz liczy się jak porażka: ${r.walkover ? 'walkower 0:3' : `wynik z chwili przerwania (${r.red}:${r.blue})`}.</span></p>`
+        : '';
+      side = `
+        <aside class="fx-next fx-next-lost">
+          <span class="fx-next-kicker">${r.forfeit ? 'Mecz przerwany' : 'Koniec podejścia'}</span>
+          <h2 class="fx-fell">Twierdza padła</h2>
+          <p class="fx-fell-sub">w meczu ${results.length}/${FORTRESS_LENGTH} z ${escapeHtml(lastClub?.name || '')}</p>
+          <div class="fx-fell-score">${lastClub ? crestImg(lastClub, 'fx-fell-crest') : ''}<span>Wisła ${r.red}:${r.blue} ${escapeHtml(lastClub?.short || '')}${r.walkover ? ' (wo.)' : ''}</span></div>
+          ${forfeitNote}
+          <p class="fx-fell-meta">Seria zwycięstw: <b>${wins}</b> · Rekord: <b>${best}</b></p>
+          <div class="fx-actions">
+            <button type="button" class="fx-btn fx-btn-primary" data-action="retry">${icon('rematch')}<span>Spróbuj ponownie</span>${pad('a')}</button>
+            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>Menu</span></button>
+          </div>
+        </aside>`;
+    } else if (won) {
+      side = `
+        <aside class="fx-next fx-next-won">
+          <span class="fx-next-kicker">${FORTRESS_LENGTH} / ${FORTRESS_LENGTH}</span>
+          <h2 class="fx-fell">Niezdobyta!</h2>
+          <p class="fx-fell-sub">Wszystkie mecze przy Reymonta wygrane.</p>
+          <div class="fx-actions">
+            <button type="button" class="fx-btn fx-btn-primary" data-action="triumph">${icon('trophy')}<span>Triumf</span>${pad('a')}</button>
+            <button type="button" class="fx-btn" data-action="retry">${icon('rematch')}<span>Nowa seria</span></button>
+            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>Menu</span></button>
+          </div>
+        </aside>`;
+    } else if (club) {
+      const kit = club.matchKit;
+      const star = club.squad.slice(1).reduce((a, p) => (p.ovr > a.ovr ? p : a), club.squad[1]);
+      const abandon = this.confirmAbandon
+        ? `<div class="fx-confirm" role="alert"><span>Porzucić serię? Wyniki tego podejścia przepadną.</span>
+             <button type="button" class="fx-btn fx-btn-danger" data-action="abandon">Porzuć</button>
+             <button type="button" class="fx-btn" data-action="abandon-cancel">Anuluj</button></div>`
+        : '';
+      side = `
+        <aside class="fx-next" style="--club:${club.ui.color};--club-ink:${club.ui.ink}">
+          <span class="fx-next-kicker">Mecz ${idx + 1} / ${FORTRESS_LENGTH} · ul. Reymonta 22</span>
+          <div class="fx-next-head">
+            ${crestImg(club, 'fx-next-crest')}
+            <div class="fx-next-names">
+              <span class="fx-next-vs">Wisła Kraków podejmuje</span>
+              <h2 class="fx-next-name">${escapeHtml(club.name)}</h2>
+              <span class="fx-next-strength">${strengthDots(club.strength)}<em>${escapeHtml(strengthLabel(club.strength))}</em></span>
+            </div>
+          </div>
+          <dl class="fx-next-facts">
+            <div><dt>Strój</dt><dd>${kitSwatch(kit)}<span>${club.homeClashes ? 'wyjazdowy' : 'domowy'}</span></dd></div>
+            <div><dt>Średnia</dt><dd><b>${club.avgOvr}</b></dd></div>
+            <div class="fx-fact-star"><dt>Gwiazda · ${star.ovr}</dt><dd><b>${escapeHtml(star.surname)}</b></dd></div>
+          </dl>
+          <p class="fx-rules">Remis po 90 minutach rozstrzyga dogrywka ze złotą bramką (okresy po 15 min, do skutku). Połowa: ${escapeHtml(settings.halfLabel || '')} · Poziom: ${escapeHtml(settings.levelLabel || '')}</p>
+          ${abandon}
+          <div class="fx-actions">
+            <button type="button" class="fx-btn fx-btn-primary fx-btn-play" data-action="play">${icon('play')}<span>Graj mecz</span>${pad('a')}</button>
+            <button type="button" class="fx-btn" data-action="squad">${icon('shirt')}<span>Skład Wisły</span></button>
+            ${this.confirmAbandon ? '' : `<button type="button" class="fx-btn fx-btn-quiet" data-action="abandon">${icon('clear')}<span>Porzuć serię</span></button>`}
+          </div>
+        </aside>`;
+    }
+
+    this.el.innerHTML = `
+      <div class="fx-shell fx-hub ${lost ? 'is-lost' : ''} ${won ? 'is-won' : ''}">
+        <header class="fx-top">
+          <span class="fx-top-crest">${WISLA_CREST_IMG}</span>
+          <div class="fx-title">
+            <span class="fx-kicker">Wyzwanie · 17 meczów u siebie</span>
+            <h1 class="fx-h1">Twierdza Reymonta</h1>
+          </div>
+          <div class="fx-chips">${chips}</div>
+          <button type="button" class="fx-icon-btn" data-action="mute" aria-label="Dźwięk" title="Wycisz / włącz dźwięk (M)"><span class="fx-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span></button>
+          <button type="button" class="fx-btn fx-btn-exit" data-action="exit">${icon('back')}<span>Mecz towarzyski</span></button>
+        </header>
+        <div class="fx-body">
+          <section class="fx-ladder" aria-label="Kolejność meczów">
+            <ol class="fx-tiles">${tiles}</ol>
+            <p class="fx-legend">Kolejność wylosowana dla tego podejścia. Jedna porażka kończy serię.</p>
+          </section>
+          ${side}
+        </div>
+      </div>`;
+    this.handleGamepadNav({});
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Triumph: 17 / 17
+  // -------------------------------------------------------------------------------------------
+  _renderTriumph() {
+    const t = this.run.totals();
+    const top = t.top;
+    const pad = (b) => `<span class="fx-pad">${padGlyph(b, this.isPlayStation)}</span>`;
+    const crestRow = (this.run.run?.order || CLUBS.map((c) => c.id))
+      .map((id, i) => {
+        const c = getClub(id);
+        return `<span class="fx-tri-crest" style="--i:${i}" title="${escapeHtml(c.name)}">${crestImg(c)}</span>`;
+      })
+      .join('');
+    this.el.innerHTML = `
+      <div class="fx-shell fx-triumph">
+        <canvas class="fx-fireworks" aria-hidden="true"></canvas>
+        <div class="fx-tri-card" role="dialog" aria-label="Twierdza Reymonta niezdobyta">
+          <span class="fx-tri-crest-main">${WISLA_CREST_IMG}</span>
+          <span class="fx-kicker">${t.wins} / ${FORTRESS_LENGTH} zwycięstw przy Reymonta</span>
+          <h1 class="fx-tri-title">Twierdza Reymonta<br /><em>niezdobyta!</em></h1>
+          <div class="fx-tri-crests">${crestRow}</div>
+          <dl class="fx-tri-stats">
+            <div><dt>Bramki</dt><dd>${t.gf}<span>:</span>${t.ga}</dd></div>
+            <div><dt>xG łącznie</dt><dd>${t.xgFor.toFixed(1)}<span>:</span>${t.xgAgainst.toFixed(1)}</dd></div>
+            <div><dt>Po dogrywce</dt><dd>${t.extraTime}</dd></div>
+            <div class="fx-tri-top"><dt>Najlepszy strzelec</dt><dd>${top ? `${escapeHtml(top.name)}<span class="fx-tri-goals">${top.goals} ${top.goals === 1 ? 'gol' : top.goals < 5 ? 'gole' : 'goli'}</span>` : '—'}</dd></div>
+          </dl>
+          <div class="fx-tri-actions">
+            <button type="button" class="fx-btn fx-btn-primary" data-action="retry">${icon('rematch')}<span>Nowa seria</span>${pad('a')}</button>
+            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>Menu</span></button>
+          </div>
+        </div>
+      </div>`;
+    this._startFireworks(this.el.querySelector('.fx-fireworks'));
+    this.handleGamepadNav({});
+  }
+
+  // Fireworks + confetti on a 2D canvas (stops when hidden; reduced motion: confetti only, no bursts)
+  _startFireworks(canvas) {
+    this._stopFireworks();
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const COLORS = ['#c8102e', '#ffffff', '#0b48b8', '#f5b833', '#ff6b7e', '#8fb4ff'];
+    const parts = [];
+    const confetti = [];
+    let w = 0;
+    let h = 0;
+    const resize = () => {
+      w = canvas.clientWidth;
+      h = canvas.clientHeight;
+      canvas.width = Math.max(1, Math.round(w * dpr));
+      canvas.height = Math.max(1, Math.round(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    for (let i = 0; i < (reduce ? 60 : 160); i++) {
+      confetti.push({
+        x: Math.random() * w,
+        y: -Math.random() * h,
+        vy: 40 + Math.random() * 70,
+        vx: -20 + Math.random() * 40,
+        r: Math.random() * Math.PI,
+        vr: -4 + Math.random() * 8,
+        s: 5 + Math.random() * 6,
+        c: COLORS[i % COLORS.length],
+      });
+    }
+    const burst = () => {
+      const x = w * (0.12 + Math.random() * 0.76);
+      const y = h * (0.1 + Math.random() * 0.35);
+      const c = COLORS[Math.floor(Math.random() * COLORS.length)];
+      const n = 70;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const sp = 90 + Math.random() * 150;
+        parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1.3 + Math.random() * 0.6, age: 0, c });
+      }
+    };
+    let last = performance.now();
+    let nextBurst = 0;
+    let elapsed = 0;
+    const tick = (now) => {
+      if (!this.fw) return;
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      elapsed += dt;
+      if (canvas.clientWidth !== w || canvas.clientHeight !== h) resize();
+      ctx.clearRect(0, 0, w, h);
+      if (!reduce && elapsed >= nextBurst) {
+        burst();
+        nextBurst = elapsed + 0.45 + Math.random() * 0.7;
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i];
+        p.age += dt;
+        if (p.age >= p.life) {
+          parts.splice(i, 1);
+          continue;
+        }
+        p.vx *= 1 - 1.6 * dt;
+        p.vy = p.vy * (1 - 1.6 * dt) + 70 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        const a = 1 - p.age / p.life;
+        ctx.globalAlpha = a;
+        ctx.fillStyle = p.c;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.4 * (0.5 + a), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      for (const c of confetti) {
+        c.y += c.vy * dt;
+        c.x += (c.vx + Math.sin(elapsed * 2 + c.r) * 30) * dt;
+        c.r += c.vr * dt;
+        if (c.y > h + 20) {
+          c.y = -20;
+          c.x = Math.random() * w;
+        }
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.r);
+        ctx.fillStyle = c.c;
+        ctx.fillRect(-c.s / 2, -c.s / 4, c.s, c.s / 2);
+        ctx.restore();
+      }
+      this.fw = requestAnimationFrame(tick);
+    };
+    this.fw = requestAnimationFrame(tick);
+  }
+
+  _stopFireworks() {
+    if (this.fw) cancelAnimationFrame(this.fw);
+    this.fw = null;
+  }
+
+  dispose() {
+    this._stopFireworks();
+    this.el.remove();
+  }
+}

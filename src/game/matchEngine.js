@@ -65,6 +65,9 @@ import { WEATHER_RULES } from './weatherRules.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
+// Golden-goal extra time (Twierdza Reymonta: a draw cannot end the match): periods of this many
+// seconds of match clock, each one 15 "minutes" on the broadcast clock, repeated until somebody scores
+export const GOLDEN_GOAL_PERIOD_SEC = 60;
 
 function gaussianRand() {
   const u = Math.max(1e-6, Math.random());
@@ -291,11 +294,23 @@ export class MatchEngine {
     });
   }
 
-  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120 } = {}) {
+  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false } = {}) {
     this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
     this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, 6) : [];
-    this.difficultyKey = DIFFICULTY[difficulty] ? difficulty : 'normal';
-    this.difficulty = DIFFICULTY[this.difficultyKey];
+    // difficulty: a preset key ('easy' | 'normal' | 'hard') or a full tuning object (Twierdza Reymonta
+    // blends the presets per opponent; its id names the nearest preset for the per-level lookups)
+    if (difficulty && typeof difficulty === 'object') {
+      this.customDifficulty = difficulty;
+      this.difficultyKey = DIFFICULTY[difficulty.id] ? difficulty.id : 'normal';
+      this.difficulty = difficulty;
+    } else {
+      this.customDifficulty = null;
+      this.difficultyKey = DIFFICULTY[difficulty] ? difficulty : 'normal';
+      this.difficulty = DIFFICULTY[this.difficultyKey];
+    }
+    // golden goal: a level score at full time goes to extra time (GOLDEN_GOAL_PERIOD_SEC periods), the
+    // first goal in it ends the match
+    this.goldenGoal = Boolean(goldenGoal);
     // Adaptive AI (adaptiveAi.js): this.difficulty becomes the base pick blended with blue's intensity
     this.baseDifficulty = this.difficulty;
     this.adaptive = createAdaptiveAi();
@@ -335,8 +350,9 @@ export class MatchEngine {
     this.startMatch({
       redSquad: this.redSquadData,
       blueSquad: this.blueSquadData,
-      difficulty: this.difficultyKey,
+      difficulty: this.customDifficulty || this.difficultyKey,
       halfDurationSec: this.halfDurationSec,
+      goldenGoal: this.goldenGoal,
     });
   }
 
@@ -1776,8 +1792,7 @@ export class MatchEngine {
       scorerData = fwd ? fwd.data : null;
     }
 
-    const totalMatchSec = this.halfDurationSec * 2;
-    const minute = clamp(Math.ceil((Math.max(1, this.clockSec) / totalMatchSec) * 90), 1, 90);
+    const minute = this.matchMinute();
 
     const goalRecord = {
       team: scoringTeam,
@@ -1823,9 +1838,40 @@ export class MatchEngine {
     this._emitStateChange();
   }
 
-  /** Match clock at which the current half's regular time ends. */
+  /** Match clock at which the current half's regular time ends (extra-time periods after the 2nd half). */
   _halfEndSec() {
-    return this.halfDurationSec * (this.half || 1);
+    const half = this.half || 1;
+    if (half <= 2) return this.halfDurationSec * half;
+    return this.halfDurationSec * 2 + GOLDEN_GOAL_PERIOD_SEC * (half - 2);
+  }
+
+  /** True during golden-goal extra time (half 3, 4, ...). */
+  get inExtraTime() {
+    return (this.half || 1) > 2;
+  }
+
+  /** Broadcast minute: 1..90 in normal time, 91..105, 106..120... in extra time (15 per period). */
+  matchMinute() {
+    const H = this.halfDurationSec;
+    if (!this.inExtraTime || this.clockSec <= H * 2) {
+      return clamp(Math.ceil((Math.max(1, this.clockSec) / (H * 2)) * 90), 1, 90);
+    }
+    const n = this.half - 2;
+    const into = this.clockSec - H * 2;
+    return clamp(90 + Math.ceil((into / GOLDEN_GOAL_PERIOD_SEC) * 15), 91, 90 + 15 * n);
+  }
+
+  /**
+   * Clock shown by the HUD and the stadium scoreboard: the match clock in normal time; in golden-goal
+   * extra time the broadcast clock from 90:00 (each GOLDEN_GOAL_PERIOD_SEC period = 15 minutes:
+   * 90:00-105:00, 105:00-120:00...), so it agrees with matchMinute() (goals, cards, summary).
+   */
+  displayClockSec() {
+    // the break before extra time already reads 90:00 (level after the 2nd half, golden goal next)
+    if (this.goldenGoal && this.half === 2 && this.phase === 'halftime') return 90 * 60;
+    if (!this.inExtraTime) return this.clockSec;
+    const into = Math.max(0, this.clockSec - this.halfDurationSec * 2);
+    return 90 * 60 + into * ((15 * 60) / GOLDEN_GOAL_PERIOD_SEC);
   }
 
   /** Stoppage time: may the referee end the half now? Ball around the centre, nothing in flight. */
@@ -1839,20 +1885,28 @@ export class MatchEngine {
     return Math.abs(this.ball.pos.x) < MATCH_TIMINGS.WHISTLE_ZONE_X;
   }
 
-  /** Half-time or full-time whistle. */
-  _endHalf() {
-    this.clockSec = this._halfEndSec();
+  /** Half-time or full-time whistle (golden = a golden goal just ended extra time: the clock stays). */
+  _endHalf(golden = false) {
+    if (!golden) this.clockSec = this._halfEndSec();
     this.stoppageSec = 0;
     this.setPiece = null;
     clearLiveSetPiece(this);
     this._resetShotCharge();
     // no freeze: the ball runs on and the players wind down until the half-time / full-time handoff
-    beginWindDown(this, this.half === 1 ? 'halftime' : 'fulltime');
+    const toExtraTime = this.half >= 2 && this.goldenGoal && this.score.red === this.score.blue;
+    beginWindDown(this, this.half === 1 || toExtraTime ? 'halftime' : 'fulltime');
     for (const p of this.players) p.hasBall = false;
     if (this.half === 1) {
       this.phase = 'halftime';
       this.phaseTimer = MATCH_TIMINGS.HALFTIME_PAUSE_SEC;
       this._emitEvent({ type: 'halftime', score: { ...this.score } });
+      return;
+    }
+    // Twierdza Reymonta: level after full time (or after an extra-time period) -> golden-goal extra time
+    if (this.goldenGoal && this.score.red === this.score.blue) {
+      this.phase = 'halftime';
+      this.phaseTimer = MATCH_TIMINGS.HALFTIME_PAUSE_SEC;
+      this._emitEvent({ type: 'halftime', score: { ...this.score }, extraTime: this.half - 1 });
       return;
     }
     this.phase = 'fulltime';
@@ -1991,8 +2045,10 @@ export class MatchEngine {
       }
 
       if (this.phaseTimer <= 0) {
+        // Golden goal: the first goal of extra time ends the match at once
+        if (this.inExtraTime) this._endHalf(true);
         // Goal in stoppage time: the referee ends the half right after it (no extra kickoff)
-        if (this.clockSec >= this._halfEndSec()) this._endHalf();
+        else if (this.clockSec >= this._halfEndSec()) this._endHalf();
         else this._setupKickoff(this.kickoffTeam, 'whistle');
         this._emitStateChange();
       }
@@ -2008,6 +2064,14 @@ export class MatchEngine {
       stepWindDown(this, dt);
       if (this.phaseTimer <= 0) {
         this.windDown = null;
+        if (this.half >= 2) {
+          // golden-goal extra time: a new period, ends changed again, the kickoff alternates (red first)
+          this.half += 1;
+          setSidesSwapped(this.half % 2 === 0);
+          this._setupKickoff(this.half % 2 === 1 ? 'red' : 'blue', 'second_half');
+          this._emitStateChange();
+          return;
+        }
         this.half = 2;
         // Change of ends: red now attacks −X, blue +X (keepers swap goals); blue kicks off the 2nd half
         setSidesSwapped(true);
@@ -2155,10 +2219,13 @@ export class MatchEngine {
       setPieceTeam: this.setPiece ? this.setPiece.team : null,
       setPiece: setPieceSnapshot(this.setPiece), // { type, team, takerId, stage, takerSet, ready } | null
       clockSec: this.clockSec,
+      displayClockSec: this.displayClockSec(), // HUD / scoreboard clock (extra time: 90:00+)
       // seconds of stoppage time played (clockSec stays at the end of the half meanwhile)
       stoppageSec: this.clockSec >= this._halfEndSec() ? this.stoppageSec : 0,
       half: this.half,
       halfDurationSec: this.halfDurationSec,
+      extraTime: this.inExtraTime ? this.half - 2 : 0, // golden-goal period (1, 2, ...) or 0
+      goldenGoal: Boolean(this.goldenGoal),
       ...sidesSnapshot(), // sidesSwapped + attackDir { red, blue } (ends change at half time)
       score: { red: this.score.red, blue: this.score.blue },
       ball: {

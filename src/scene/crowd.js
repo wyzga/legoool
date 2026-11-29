@@ -1016,6 +1016,13 @@ export class StadiumCrowd {
     this.elapsed = 0;
     this.celebrationTimer = 0;
     this.excitementTimer = 0;
+    // Twierdza Reymonta, rival goal: the stands go still (triggerSilence)
+    this.gloomTimer = 0;
+    this.gloomTotal = 1;
+    this.gloomReturn = 1;
+    this._flagPivot = new THREE.Matrix4();
+    this._flagTilt = new THREE.Matrix4();
+    this._flagUnpivot = new THREE.Matrix4();
     this.nextWaveIn = 11.0;
     this.waveTimer = 0;
     this.matchCutawayActive = false;
@@ -1155,9 +1162,34 @@ export class StadiumCrowd {
   triggerGoal() {
     this.celebrationTimer = 4.2;
     this.excitementTimer = 0;
+    this.gloomTimer = 0;
+  }
+
+  /**
+   * Twierdza Reymonta, the visitors score: nobody celebrates. Fans freeze with arms down or hands on
+   * their heads, flags and raised scarves come down; after totalSec - returnSec they pick it up again
+   * (blended back over returnSec, with the doping, rivalGoalSilence.js).
+   */
+  triggerSilence(totalSec = 8, returnSec = 2.5) {
+    this.celebrationTimer = 0;
+    this.excitementTimer = 0;
+    this.waveTimer = 0;
+    this.gloomTotal = Math.max(0.1, totalSec);
+    this.gloomReturn = Math.min(Math.max(0.1, returnSec), this.gloomTotal);
+    this.gloomTimer = this.gloomTotal;
+  }
+
+  /** 0..1 blend of the silent pose (eased in over 0.7 s, out over the return). */
+  _gloomWeight() {
+    if (!(this.gloomTimer > 0)) return 0;
+    const into = this.gloomTotal - this.gloomTimer;
+    const w = Math.min(1, into / 0.7, this.gloomTimer / this.gloomReturn);
+    return w * w * (3 - 2 * w);
   }
 
   triggerExcitement(level = 0.85) {
+    // a near miss during the silence after a rival goal does not lift the stands
+    if (this.gloomTimer > this.gloomReturn) return;
     this.excitementTimer = Math.max(this.excitementTimer, 1.55 * Math.min(1.2, level));
   }
 
@@ -1177,9 +1209,12 @@ export class StadiumCrowd {
     if (this.excitementTimer > 0) {
       this.excitementTimer = Math.max(0, this.excitementTimer - step);
     }
+    if (this.gloomTimer > 0) {
+      this.gloomTimer = Math.max(0, this.gloomTimer - step);
+    }
 
     // Periodic Mexican stadium wave every ~22s
-    if (this.celebrationTimer <= 0 && !this.anthemMode) {
+    if (this.celebrationTimer <= 0 && this.gloomTimer <= 0 && !this.anthemMode) {
       if (this.waveTimer > 0) {
         this.waveTimer = Math.max(0, this.waveTimer - step);
       } else {
@@ -1191,7 +1226,8 @@ export class StadiumCrowd {
       }
     }
 
-    this._flagTime.value += step * (this.celebrationTimer > 0 ? 1.9 : this.excitementTimer > 0 ? 1.4 : 1);
+    const flagRate = this.celebrationTimer > 0 ? 1.9 : this.excitementTimer > 0 ? 1.4 : 1;
+    this._flagTime.value += step * flagRate * (1 - 0.9 * this._gloomWeight()); // lowered flags hang still
 
     for (const bucket of this.buckets) {
       if (!bucket.group.visible) continue;
@@ -1208,6 +1244,7 @@ export class StadiumCrowd {
     const goalFade = isGoal ? Math.min(1, this.celebrationTimer / 0.8) : 0;
     const excFade = isExcited ? Math.min(1, this.excitementTimer / 0.6) : 0;
     const waveAngleHead = isWave ? (5.5 - this.waveTimer) * 1.45 : 0;
+    const gW = this._gloomWeight();
 
     const obj = this._tmpObj;
     const armPivotY = this._shoulderPivotY;
@@ -1260,6 +1297,16 @@ export class StadiumCrowd {
         armRotX = THREE.MathUtils.lerp(armRotX, -2.42 - Math.sin(t * 11 + s.phase) * 0.28, goalFade);
         leanX = Math.sin(t * 9.8 + s.phase) * 0.1 * goalFade;
         swayZ = Math.cos(t * 7.5 + s.phase) * 0.09 * goalFade;
+      }
+
+      if (gW > 0) {
+        // rival goal: still, arms down (flag poles dipped, scarves lowered) or hands on heads
+        const onHead = !s.flagHolder && !s.hasRaisedScarf && ((s.phase * 1.1637) % 1) < 0.3;
+        const gArm = onHead ? -2.95 : s.flagHolder ? -1.35 : s.hasRaisedScarf ? -0.45 : 0.04;
+        dy = dy * (1 - gW) - 0.015 * gW;
+        armRotX = THREE.MathUtils.lerp(armRotX, gArm, gW);
+        leanX = THREE.MathUtils.lerp(leanX, onHead ? -0.05 : 0.13, gW);
+        swayZ *= 1 - gW;
       }
 
       fanDy[i] = dy;
@@ -1339,7 +1386,9 @@ export class StadiumCrowd {
         const i = idxs[k];
         const s = seats[i];
         obj.position.set(s.x, s.bodyY + fanDy[i] + scarfPivotY * s.scale, s.z);
-        obj.rotation.set(Math.sin(t * 3.1 + s.phase) * 0.1, s.yaw, fanSwayZ[i] * 1.4, 'YXZ');
+        // lowered with the hands during the silence after a rival goal (raised pose: arms at -2.38)
+        const drop = gW > 0 ? gW * (fanArmRotX[i] + 2.38) : 0;
+        obj.rotation.set(Math.sin(t * 3.1 + s.phase) * 0.1 * (1 - gW) + drop, s.yaw, fanSwayZ[i] * 1.4, 'YXZ');
         obj.scale.setScalar(s.scale);
         obj.updateMatrix();
         im.setMatrixAt(k, obj.matrix);
@@ -1354,9 +1403,16 @@ export class StadiumCrowd {
         const i = holders[k];
         const s = seats[i];
         obj.position.set(s.x, s.bodyY + fanDy[i], s.z);
-        obj.rotation.set(0, s.yaw, Math.sin(t * 1.7 + s.phase) * 0.09, 'YXZ');
+        obj.rotation.set(0, s.yaw, Math.sin(t * 1.7 + s.phase) * 0.09 * (1 - gW), 'YXZ');
         obj.scale.set(s.scale * mirror[k], s.scale, s.scale);
         obj.updateMatrix();
+        if (gW > 0) {
+          // rival goal: the pole dips forward around the bearer's hands
+          this._flagPivot.makeTranslation(0, 1.0, 0.42);
+          this._flagTilt.makeRotationX(gW * 1.05);
+          this._flagUnpivot.makeTranslation(0, -1.0, -0.42);
+          obj.matrix.multiply(this._flagPivot).multiply(this._flagTilt).multiply(this._flagUnpivot);
+        }
         im.setMatrixAt(k, obj.matrix);
       }
       im.instanceMatrix.needsUpdate = true;

@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import '../ui/celebrations.css';
 import { keyCap, padGlyph, escapeHtml } from '../ui/playerHelpers.js';
 import { attackDir, oppGoalX } from '../game/sides.js';
+import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 
 export const CELEBRATIONS = Object.freeze([
   Object.freeze({ id: 'slide', name: 'Ślizg na kolanach', key: 'S', pad: 'a', action: 'passPressed', duration: 4.5 }),
@@ -413,7 +414,7 @@ const SCRIPTS = {
       t.spreadL = 1.2;
       t.spreadR = -1.2;
       t.headY = Math.sin(tau * 5.5) * 0.22;
-      if (a.speed > 0.8) {
+      if (a.speed > 0.8 && !ctl.noTurf) {
         ctl.turf.emit(a.x, a.z, Math.sin(a.yaw), Math.cos(a.yaw), a.speed, 26 + a.speed * 9, dt);
       }
     } else {
@@ -599,6 +600,7 @@ export class GoalCelebrations {
     const controlled = players.find((p) => p.id === state.controlledId);
     this.humanTeam = controlled?.team || 'red';
     this.goal = { team, x: goalInfo?.pos?.x ?? oppGoalX(team) }; // ends change at half time
+    this.noTurf = isRivalGoalSilence(team); // Twierdza: no flying bricks for the visitors' goals
     this.goalSign = Math.sign(this.goal.x) || attackDir(team);
 
     this.scorer = new Actor(visual, scorerState);

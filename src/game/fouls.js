@@ -55,6 +55,7 @@ const COS_BEHIND = Math.cos((F.BEHIND_ANGLE_DEG * Math.PI) / 180);
 
 /** Match minute 1..90 for the current clock (same formula as goals). */
 export function matchMinute(engine) {
+  if (typeof engine.matchMinute === 'function') return engine.matchMinute(); // incl. extra time
   const total = engine.halfDurationSec * 2;
   return clamp(Math.ceil((Math.max(1, engine.clockSec) / total) * 90), 1, 90);
 }

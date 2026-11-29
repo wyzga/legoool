@@ -112,7 +112,7 @@
   color: #ff6b7e;
 }
 .intro-lt-title .t-blue {
-  color: #8fb4ff;
+  color: var(--blue-ink, #8fb4ff);
 }
 .intro-lt-sub {
   padding: 5px 26px 5px 14px;

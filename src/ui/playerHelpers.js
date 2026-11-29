@@ -1,3 +1,5 @@
+import { TEAM_IDENTITY } from '../game/teamIdentity.js';
+
 // Official TS Wisła crest (1200×1706, taller than wide). Loaded as an image so the
 // 70 KB of traced path data is fetched once and cached, never inlined per use.
 export const WISLA_CREST_URL = `${import.meta.env.BASE_URL}assets/brand/wisla-crest.svg`;
@@ -26,6 +28,8 @@ const ICON_PATHS = {
   close: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
   check: '<path d="M4 10.5l3.75 3.75L16 6"/>',
   warn: '<path d="M10 3.25l7.5 13H2.5z"/><path d="M10 8.25v3.5M10 14h.01"/>',
+  tower: '<path d="M4.5 17V8.5h11V17z"/><path d="M4.5 8.5V4h2v2h2V4h3v2h2V4h2v4.5"/><path d="M8.5 17v-3.5a1.5 1.5 0 0 1 3 0V17"/>',
+  trophy: '<path d="M6 3.5h8v4a4 4 0 0 1-8 0z"/><path d="M6 5H3.5c0 2.2 1.2 3.5 3 3.6M14 5h2.5c0 2.2-1.2 3.5-3 3.6"/><path d="M10 11.5v3M7 16.5h6"/>',
 };
 
 export function icon(name, cls = '') {
@@ -101,10 +105,9 @@ export function padGlyph(btn, isPlayStation = false) {
   return `<span class="pb">${escapeHtml(btn)}</span>`;
 }
 
-export const TEAM_NAMES = {
-  red: { full: 'Czerwoni', code: 'CZE' },
-  blue: { full: 'Niebiescy', code: 'NIE' },
-};
+// Live team names ({ full, short, code, ... }): "Czerwoni" / "Niebiescy" in a friendly, Wisła and the
+// visiting club in Twierdza Reymonta (src/game/teamIdentity.js mutates the objects in place)
+export const TEAM_NAMES = TEAM_IDENTITY;
 
 export const SLOT_ROLES = [
   { index: 0, code: 'BR', label: 'Bramkarz', isGK: true },

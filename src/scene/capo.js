@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import * as KF from './klocuchFigure.js';
 import * as SL from './sectorLamps.js';
+import { SILENCE_RETURN_AT, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 
 // The nest (game units, measured from the GLB): round plate (r ≈ 0.5) on top of the platform,
 // pitch-side posts at x ≈ 36.21, z ≈ -0.97 / 0.92 (tops at y ≈ 3.82).
@@ -31,6 +32,9 @@ const FACE_STAND = Math.PI / 2; // Klocuch +Z forward -> +X (toward the East sta
 const MOUTH_HEAD_YAW = -0.18; // head turned toward the megaphone fist (relative to the torso)
 const FRENZY_SEC = 7.0;
 const URGE_SEC = 4.0;
+// Twierdza Reymonta, rival goal: head down, a hand on the head while the stadium is silent, then the
+// "dawaj!" urging starts exactly when the doping comes back (rivalGoalSilence.js)
+const GLOOM_SEC = SILENCE_RETURN_AT;
 
 const KIT_RED = '#A60615';
 const WHITE = '#F4F5F7';
@@ -41,7 +45,7 @@ const CHANNELS = [
   'armL', 'armR', 'sprL', 'sprR', 'elbL', 'elbR', 'hipYaw', 'twist', 'lean', 'head', 'nod',
   'lift', 'yaw', 'mega', // mega: 0 = megaphone aimed as at the mouth, 1 = raised (horn up)
 ];
-const MODES = ['lead', 'frenzy', 'urge', 'anthem', 'rest'];
+const MODES = ['lead', 'frenzy', 'urge', 'anthem', 'rest', 'gloom'];
 const SUBS = ['pump', 'wave', 'point', 'both'];
 // Lead phrases (8 s each): what the free hand does; the last 2 bars of every 3rd phrase = both hands up
 const PHRASES = ['pump', 'wave', 'pump', 'point', 'pump', 'wave', 'point', 'pump'];
@@ -204,6 +208,7 @@ export class CapoFan {
     this.beat = 0; // beats since start
     this.frenzyT = 0;
     this.urgeT = 0;
+    this.gloomT = 0;
     this.yawOff = 0;
     this.weights = Object.fromEntries(MODES.map((m) => [m, m === 'lead' ? 1 : 0]));
     this.subW = Object.fromEntries(SUBS.map((m) => [m, m === 'pump' ? 1 : 0]));
@@ -460,6 +465,10 @@ export class CapoFan {
     if (team === 'red') {
       this.frenzyT = FRENZY_SEC;
       this.urgeT = 0;
+      this.gloomT = 0;
+    } else if (isRivalGoalSilence(team)) {
+      this.gloomT = GLOOM_SEC;
+      this.urgeT = 0;
     } else {
       this.urgeT = URGE_SEC;
     }
@@ -610,6 +619,20 @@ export class CapoFan {
     p.yaw = 0.25 * Math.sin(t * 0.18);
   }
 
+  _gloomPose(p, t) {
+    for (const c of CHANNELS) p[c] = 0;
+    // megaphone hanging by the leg, free hand on the head, looking down at the pitch
+    p.armR = -0.12;
+    p.sprR = 0.12;
+    p.elbR = 0.2;
+    p.armL = -2.55;
+    p.sprL = 0.35;
+    p.elbL = 1.75;
+    p.nod = 0.32;
+    p.lean = 0.07;
+    p.twist = 0.02 * Math.sin(t * 0.5);
+  }
+
   _restPose(p, t) {
     for (const c of CHANNELS) p[c] = 0;
     this._megaphoneAtChest(p);
@@ -623,6 +646,7 @@ export class CapoFan {
 
   _pickMode() {
     if (this.frenzyT > 0) return 'frenzy';
+    if (this.gloomT > 0) return 'gloom';
     if (this.urgeT > 0) return 'urge';
     if (this.world?.stadium?.crowd?.anthemMode) return 'anthem';
     const e = this.engine;
@@ -637,6 +661,10 @@ export class CapoFan {
     this.beat += dt * (CAPO_BPM / 60);
     if (this.frenzyT > 0) this.frenzyT = Math.max(0, this.frenzyT - dt);
     if (this.urgeT > 0) this.urgeT = Math.max(0, this.urgeT - dt);
+    if (this.gloomT > 0) {
+      this.gloomT = Math.max(0, this.gloomT - dt);
+      if (this.gloomT === 0) this.urgeT = URGE_SEC; // the doping is coming back: "dawaj!"
+    }
 
     const mode = this._pickMode();
     this.mode = mode;
@@ -657,6 +685,7 @@ export class CapoFan {
     if (W.urge > 1e-3) this._urgePose(this.modePose.urge, b);
     if (W.anthem > 1e-3) this._anthemPose(this.modePose.anthem, t);
     if (W.rest > 1e-3) this._restPose(this.modePose.rest, t);
+    if (W.gloom > 1e-3) this._gloomPose(this.modePose.gloom, t);
 
     const p = this.pose;
     for (const c of CHANNELS) p[c] = 0;

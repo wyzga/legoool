@@ -14,6 +14,20 @@ import {
   padGlyph,
 } from './playerHelpers.js';
 import { renderMatchSummary, mountMatchSummary } from './matchSummary.js';
+import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
+import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
+
+/** Crest of a side: the Wisła crest, or the visiting club's procedural crest (Twierdza Reymonta). */
+function teamCrestImg(team) {
+  const url = TEAM_IDENTITY[team]?.crestUrl;
+  return url ? `<img class="crest" src="${url}" alt="" width="100" height="120" decoding="async" />` : WISLA_CREST_IMG;
+}
+
+/** "Wygrywają Czerwoni" / "Wygrywa Wisła" / "Wygrywają Żubry". */
+function winnerHeadline(team) {
+  if (isClubMatch() && team === 'red') return 'Wygrywa Wisła';
+  return `Wygrywają ${TEAM_NAMES[team].short || TEAM_NAMES[team].full}`;
+}
 import { mountLiveMinifig } from './liveMinifig.js';
 
 const CAMERA_LABELS = {
@@ -181,8 +195,12 @@ export class MatchHud {
       onRematch,
       onReturnToDraft,
       getMatchSummary = null, // full-time stats / ratings (src/game/matchStats.js getSummary)
+      onFortressAction = null, // Twierdza Reymonta full-time buttons: ('next' | 'retry' | 'menu')
     }
   ) {
+    this.onFortressAction = onFortressAction;
+    this._fortress = null; // { matchNo, total, club } during a Twierdza Reymonta match
+    this._fortressOutcome = null; // FortressRun.recordResult() of the match that just ended
     this.containerEl = containerEl;
     this.gkManifest = gkManifest;
     this.getMatchSummary = typeof getMatchSummary === 'function' ? getMatchSummary : null;
@@ -221,10 +239,11 @@ export class MatchHud {
       <div class="hud-root">
         <div class="hud-top">
           <div class="scorebug" role="region" aria-label="Wynik meczu">
+            <span class="sb-fortress-tag hidden" data-el="fortress-tag"></span>
             <span class="sb-crest">${WISLA_CREST_IMG}</span>
             <span class="sb-team sb-team-red">
-              <span class="sb-name-full">${TEAM_NAMES.red.full}</span>
-              <span class="sb-name-code" aria-hidden="true">${TEAM_NAMES.red.code}</span>
+              <span class="sb-name-full" data-el="name-full-red">${TEAM_NAMES.red.full}</span>
+              <span class="sb-name-code" aria-hidden="true" data-el="name-code-red">${TEAM_NAMES.red.code}</span>
               <span class="sb-reds" data-el="reds-red"></span>
             </span>
             <span class="sb-score">
@@ -233,11 +252,11 @@ export class MatchHud {
               <span class="sb-digit" data-el="score-blue">0</span>
             </span>
             <span class="sb-team sb-team-blue">
-              <span class="sb-name-full">${TEAM_NAMES.blue.full}</span>
-              <span class="sb-name-code" aria-hidden="true">${TEAM_NAMES.blue.code}</span>
+              <span class="sb-name-full" data-el="name-full-blue">${TEAM_NAMES.blue.full}</span>
+              <span class="sb-name-code" aria-hidden="true" data-el="name-code-blue">${TEAM_NAMES.blue.code}</span>
               <span class="sb-reds" data-el="reds-blue"></span>
             </span>
-            <span class="sb-crest sb-crest-blue">${WISLA_CREST_IMG}</span>
+            <span class="sb-crest sb-crest-blue" data-el="crest-blue">${WISLA_CREST_IMG}</span>
             <span class="sb-clock">
               <span class="sb-time" data-el="clock">00:00</span>
               <span class="sb-half" data-el="half">1. połowa</span>
@@ -322,20 +341,32 @@ export class MatchHud {
               <span class="pause-crest">${WISLA_CREST_IMG}</span>
               <h2 class="pause-title" id="hud-pause-title">Pauza</h2>
               <div class="pause-score">
-                <span class="ps-team ps-team-red">${TEAM_NAMES.red.full}</span>
+                <span class="ps-team ps-team-red" data-el="pause-name-red">${TEAM_NAMES.red.full}</span>
                 <span class="ps-digits" data-el="pause-score">0 – 0</span>
-                <span class="ps-team ps-team-blue">${TEAM_NAMES.blue.full}</span>
+                <span class="ps-team ps-team-blue" data-el="pause-name-blue">${TEAM_NAMES.blue.full}</span>
               </div>
               <div class="pause-meta" data-el="pause-meta">00:00 · 1. połowa</div>
-              <div class="modal-actions modal-actions-stack">
+              <div class="pause-forfeit hidden" data-el="pause-forfeit" role="alertdialog" aria-labelledby="hud-forfeit-title">
+                <h3 class="pause-forfeit-title" id="hud-forfeit-title">${icon('warn')}<span>Przerwanie meczu = porażka</span></h3>
+                <p class="pause-forfeit-text" data-el="pause-forfeit-text"></p>
+                <div class="pause-forfeit-actions">
+                  <button type="button" class="modal-btn modal-btn-primary" data-action="forfeit-cancel">
+                    ${icon('play')}<span>Wróć do gry</span>
+                  </button>
+                  <button type="button" class="modal-btn modal-btn-danger" data-action="fortress-forfeit">
+                    ${icon('close')}<span>Przerwij i przegraj</span>
+                  </button>
+                </div>
+              </div>
+              <div class="modal-actions modal-actions-stack" data-el="pause-actions">
                 <button type="button" class="modal-btn modal-btn-primary" data-action="resume">
                   ${icon('play')}<span>Wznów grę</span><span class="modal-btn-key" data-el="resume-glyph"></span>
                 </button>
-                <button type="button" class="modal-btn" data-action="rematch">
+                <button type="button" class="modal-btn" data-action="rematch" data-el="pause-rematch">
                   ${icon('rematch')}<span>Zacznij od nowa</span>
                 </button>
                 <button type="button" class="modal-btn" data-action="to-draft">
-                  ${icon('shirt')}<span>Zmień składy</span>
+                  ${icon('shirt')}<span data-el="pause-to-draft-label">Zmień składy</span>
                 </button>
               </div>
             </div>
@@ -381,7 +412,73 @@ export class MatchHud {
     else if (action === 'toggle-pause') this.onTogglePause?.();
     else if (action === 'resume') this.onResume?.();
     else if (action === 'rematch') this.onRematch?.();
-    else if (action === 'to-draft') this.onReturnToDraft?.();
+    else if (action === 'to-draft') {
+      // Twierdza Reymonta: leaving a match in progress is a defeat, ask first
+      if (this._fortress && !this._lastFulltime) this._showForfeitConfirm(true);
+      else this.onReturnToDraft?.();
+    } else if (action === 'forfeit-cancel') {
+      this._showForfeitConfirm(false);
+      this.onResume?.();
+    } else if (action.startsWith('fortress-')) this.onFortressAction?.(action.slice(9));
+  }
+
+  /** Pause menu: "Przerwanie meczu = porażka" warning instead of the regular buttons (Twierdza). */
+  _showForfeitConfirm(on) {
+    const box = this._els['pause-forfeit'];
+    if (!box) return;
+    this._forfeitConfirm = Boolean(on);
+    if (on) {
+      const f = this._fortress;
+      const [red, blue] = (this._lastScoreKey || '0:0').split(':').map(Number);
+      const rule = blue > red
+        ? `Zostanie zapisany obecny wynik <b>${red}:${blue}</b>.`
+        : 'Zostanie zapisany walkower <b>0:3</b>.';
+      this._els['pause-forfeit-text'].innerHTML = `Twierdza padnie w meczu <b>${f.matchNo}/${f.total}</b> z ${escapeHtml(f.club?.name || '')}. ${rule} Na pewno?`;
+    }
+    box.classList.toggle('hidden', !on);
+    this._els['pause-actions']?.classList.toggle('hidden', Boolean(on));
+    // pad focus: "Wróć do gry" first in the warning (the safe choice)
+    const btns = this._getActiveModalButtons().btns.filter((b) => !b.closest('.hidden'));
+    this._modalBtnIndex = on ? Math.max(0, btns.findIndex((b) => b.dataset.action === 'forfeit-cancel')) : 0;
+    this._updateModalFocus();
+  }
+
+  /**
+   * Match context: null = friendly; { fortress: { matchNo, total, club } } = Twierdza Reymonta.
+   * Refreshes the names / crests from the team identity (src/game/teamIdentity.js).
+   */
+  setMatchContext(ctx = null) {
+    this._fortress = ctx?.fortress || null;
+    this._fortressOutcome = null;
+    this.applyTeamIdentity();
+  }
+
+  /** Result of the Twierdza match that just ended (shown in the full-time card). */
+  setFortressOutcome(outcome) {
+    this._fortressOutcome = outcome || null;
+  }
+
+  applyTeamIdentity() {
+    const set = (key, text) => {
+      if (this._els[key]) this._els[key].textContent = text;
+    };
+    set('name-full-red', TEAM_NAMES.red.full);
+    set('name-code-red', TEAM_NAMES.red.code);
+    set('name-full-blue', TEAM_NAMES.blue.full);
+    set('name-code-blue', TEAM_NAMES.blue.code);
+    set('pause-name-red', TEAM_NAMES.red.full);
+    set('pause-name-blue', TEAM_NAMES.blue.full);
+    if (this._els['crest-blue']) this._els['crest-blue'].innerHTML = teamCrestImg('blue');
+    const tag = this._els['fortress-tag'];
+    if (tag) {
+      const f = this._fortress;
+      tag.classList.toggle('hidden', !f);
+      tag.innerHTML = f ? `${icon('tower')}<span>Twierdza</span><b>${f.matchNo}/${f.total}</b>` : '';
+    }
+    // pause menu: no restart from 0:0 in the fortress; "Zmień składy" leaves to the ladder
+    this._els['pause-rematch']?.classList.toggle('hidden', Boolean(this._fortress));
+    set('pause-to-draft-label', this._fortress ? 'Przerwij mecz' : 'Zmień składy');
+    if (this._forfeitConfirm) this._showForfeitConfirm(false);
   }
 
   _pad(btn) {
@@ -534,7 +631,7 @@ export class MatchHud {
     const allBtns = this.containerEl?.querySelectorAll('.modal-btn') || [];
     allBtns.forEach((b) => b.classList.remove('is-pad-focus'));
     if (!this.gamepadInfo.connected) return;
-    const { btns } = this._getActiveModalButtons();
+    const btns = this._getActiveModalButtons().btns.filter((b) => !b.closest('.hidden'));
     if (btns.length === 0) return;
     this._modalBtnIndex = ((this._modalBtnIndex % btns.length) + btns.length) % btns.length;
     btns[this._modalBtnIndex].classList.add('is-pad-focus');
@@ -548,9 +645,14 @@ export class MatchHud {
       this.setGamepadStatus(this.gamepadInfo);
     }
 
-    const { kind, btns } = this._getActiveModalButtons();
+    const { kind, btns: allBtns } = this._getActiveModalButtons();
+    const btns = allBtns.filter((b) => !b.closest('.hidden'));
     if (!kind || btns.length === 0) return;
 
+    if (kind === 'pause' && nav.cancel && this._forfeitConfirm) {
+      this._showForfeitConfirm(false);
+      return;
+    }
     if (kind === 'pause' && nav.cancel) {
       this.onResume?.();
       return;
@@ -602,6 +704,11 @@ export class MatchHud {
     const score = goalInfo.score || null;
 
     banner.classList.toggle('is-blue', team === 'blue');
+    // Twierdza Reymonta: a goal for the visitors gets a quiet strip ("Gol", club colour, no party)
+    const subdued = isRivalGoalSilence(team);
+    banner.classList.toggle('is-subdued', subdued);
+    const word = banner.querySelector('.gb-word');
+    if (word) word.textContent = subdued ? 'Gol' : 'Gooool!';
     this._els['goal-team-kicker'].textContent = TEAM_NAMES[team].full;
 
     const img = this._els['goal-portrait'];
@@ -613,7 +720,7 @@ export class MatchHud {
       const kitTeam = goalInfo.isOwnGoal ? (team === 'red' ? 'blue' : 'red') : team;
       this._goalMinifig ??= mountLiveMinifig(img, { framing: 'bust', fps: 0 });
       this._goalMinifig?.setPlayer(player, kitTeam);
-      if (!goalInfo.isOwnGoal) this._goalMinifig?.celebrate(undefined, { sound: false });
+      if (!goalInfo.isOwnGoal && !subdued) this._goalMinifig?.celebrate(undefined, { sound: false });
       img.parentElement?.classList.remove('hidden');
       const num = getShirtNumber(player);
       const ogTag = goalInfo.isOwnGoal ? ' (sam.)' : '';
@@ -652,6 +759,7 @@ export class MatchHud {
   }
 
   resetMatchUi() {
+    if (this._forfeitConfirm) this._showForfeitConfirm(false);
     this._lastControlledId = null;
     this._lastScoreKey = '';
     this._lastClockText = '';
@@ -698,10 +806,12 @@ export class MatchHud {
     // 2. Clock & Half
     // stoppage time: the clock holds at the end of the half and the added seconds count up, e.g. "02:00 +7"
     const added = Math.floor(state.stoppageSec || 0);
-    const clockText = formatClock(state.clockSec ?? 0) + (state.stoppageSec > 0 ? ` +${added}` : '');
+    // extra time (Twierdza Reymonta): the broadcast clock 90:00-105:00, 105:00-120:00... (engine displayClockSec)
+    const clockText = formatClock(state.displayClockSec ?? state.clockSec ?? 0) + (state.stoppageSec > 0 ? ` +${added}` : '');
     let halfText = state.half === 2 ? '2. połowa' : '1. połowa';
-    if (state.phase === 'halftime') halfText = 'Przerwa';
-    else if (state.phase === 'fulltime') halfText = 'Koniec';
+    if (state.extraTime > 0) halfText = state.extraTime > 1 ? `Dogrywka ${state.extraTime}` : 'Dogrywka';
+    if (state.phase === 'halftime') halfText = state.half >= 3 ? `Przed dogrywką ${state.half - 1}` : state.half === 2 ? 'Przed dogrywką' : 'Przerwa';
+    else if (state.phase === 'fulltime') halfText = state.extraTime > 0 ? 'Koniec · dogr.' : 'Koniec';
     if (clockText !== this._lastClockText || halfText !== this._lastHalfText) {
       const halfChanged = Boolean(this._lastHalfText) && halfText !== this._lastHalfText;
       this._lastClockText = clockText;
@@ -770,7 +880,7 @@ export class MatchHud {
 
     // Adaptive AI (adaptiveAi.js): short cue when blue turns up the heat
     const heatSeq = Number(state.aiHeatSeq) || 0;
-    if (this._lastAiHeatSeq != null && heatSeq > this._lastAiHeatSeq) this.showToast('Niebiescy podkręcają tempo!', 2200);
+    if (this._lastAiHeatSeq != null && heatSeq > this._lastAiHeatSeq) this.showToast(`${TEAM_NAMES.blue.short || TEAM_NAMES.blue.full} podkręcają tempo!`, 2200);
     this._lastAiHeatSeq = heatSeq;
 
     const charge = Math.max(0, Math.min(1, Number(state.shotCharge ?? 0)));
@@ -787,6 +897,7 @@ export class MatchHud {
     if (isPaused !== this._lastPaused) {
       this._lastPaused = isPaused;
       this._els['pause-modal'].classList.toggle('hidden', !isPaused);
+      if (!isPaused && this._forfeitConfirm) this._showForfeitConfirm(false);
       // celebration / replay overlays sit above the HUD: step them aside so the menu is clickable
       document.body.classList.toggle('match-paused', isPaused);
       if (isPaused) {
@@ -801,7 +912,7 @@ export class MatchHud {
         this._renderFulltimeModal(state);
         this._els['fulltime-modal'].classList.remove('hidden');
         // pad focus starts on Rewanż (summary tabs come earlier in the DOM)
-        const ftBtns = this._getActiveModalButtons().btns;
+        const ftBtns = this._getActiveModalButtons().btns.filter((b) => !b.closest('.hidden'));
         this._modalBtnIndex = Math.max(0, ftBtns.findIndex((b) => b.classList.contains('modal-btn-primary')));
         this._updateModalFocus();
       } else {
@@ -819,10 +930,10 @@ export class MatchHud {
     let headline = 'Remis';
     let winner = '';
     if (red > blue) {
-      headline = 'Wygrywają Czerwoni';
+      headline = winnerHeadline('red');
       winner = 'red';
     } else if (blue > red) {
-      headline = 'Wygrywają Niebiescy';
+      headline = winnerHeadline('blue');
       winner = 'blue';
     }
 
@@ -891,21 +1002,53 @@ export class MatchHud {
       `;
     };
 
+    // Twierdza Reymonta: the series strip and its own buttons instead of Rewanż / Nowe składy
+    const f = this._fortress;
+    const o = this._fortressOutcome;
+    let fortressStrip = '';
+    let actions = `
+        <button type="button" class="modal-btn modal-btn-primary" data-action="rematch">
+          ${icon('rematch')}<span>Rewanż</span><span class="pad-only-hud">${this._pad('a')}</span>
+        </button>
+        <button type="button" class="modal-btn" data-action="to-draft">
+          ${icon('shirt')}<span>Nowe składy</span>
+        </button>`;
+    if (f && o) {
+      const et = state.extraTime > 0 ? ' po dogrywce' : '';
+      if (o.completed) {
+        fortressStrip = `<p class="ft-fortress">${icon('trophy')}<span><b>${o.matchNo}/${f.total}!</b> Twierdza Reymonta niezdobyta${et ? ` (ostatni mecz${et})` : ''}.</span></p>`;
+      } else if (o.win) {
+        fortressStrip = `<p class="ft-fortress">${icon('tower')}<span><b>Mecz ${o.matchNo}/${f.total} wygrany${et}.</b> Seria: ${o.streak}${o.newBest ? ' · nowy rekord!' : ''}</span></p>`;
+      } else {
+        fortressStrip = `<p class="ft-fortress is-lost">${icon('tower')}<span><b>Twierdza padła</b> w meczu ${o.matchNo}/${f.total} z ${escapeHtml(f.club?.name || '')}.</span></p>`;
+      }
+      actions = o.win
+        ? `<button type="button" class="modal-btn modal-btn-primary" data-action="fortress-next">
+            ${icon(o.completed ? 'trophy' : 'play')}<span>${o.completed ? 'Triumf' : 'Dalej'}</span><span class="pad-only-hud">${this._pad('a')}</span>
+          </button>
+          <button type="button" class="modal-btn" data-action="fortress-menu">${icon('back')}<span>Menu</span></button>`
+        : `<button type="button" class="modal-btn modal-btn-primary" data-action="fortress-retry">
+            ${icon('rematch')}<span>Spróbuj ponownie</span><span class="pad-only-hud">${this._pad('a')}</span>
+          </button>
+          <button type="button" class="modal-btn" data-action="fortress-menu">${icon('back')}<span>Menu</span></button>`;
+    }
+
     this._els['fulltime-content'].innerHTML = `
       <h2 class="ft-headline ${winner ? `is-${winner}` : ''}">${headline}</h2>
+      ${fortressStrip}
       <div class="ft-board">
         <span class="ft-tab">Koniec meczu</span>
         <div class="ft-board-row">
           <span class="ft-crest">${WISLA_CREST_IMG}</span>
-          <span class="ft-team ft-team-red">${TEAM_NAMES.red.full}</span>
+          <span class="ft-team ft-team-red">${escapeHtml(TEAM_NAMES.red.full)}</span>
           <span class="ft-score"><span>${red}</span><span class="ft-dash" aria-label="do">–</span><span>${blue}</span></span>
-          <span class="ft-team ft-team-blue">${TEAM_NAMES.blue.full}</span>
-          <span class="ft-crest">${WISLA_CREST_IMG}</span>
+          <span class="ft-team ft-team-blue">${escapeHtml(TEAM_NAMES.blue.full)}</span>
+          <span class="ft-crest">${teamCrestImg('blue')}</span>
         </div>
       </div>
       <div class="ft-scorers">
-        <ul class="ft-scorers-col ft-scorers-red" aria-label="Strzelcy: Czerwoni">${formatScorerList(redScorers)}</ul>
-        <ul class="ft-scorers-col ft-scorers-blue" aria-label="Strzelcy: Niebiescy">${formatScorerList(blueScorers)}</ul>
+        <ul class="ft-scorers-col ft-scorers-red" aria-label="Strzelcy: ${escapeHtml(TEAM_NAMES.red.full)}">${formatScorerList(redScorers)}</ul>
+        <ul class="ft-scorers-col ft-scorers-blue" aria-label="Strzelcy: ${escapeHtml(TEAM_NAMES.blue.full)}">${formatScorerList(blueScorers)}</ul>
       </div>
       ${
         summary
@@ -920,13 +1063,7 @@ export class MatchHud {
         ${statRow('Czerwone kartki', stats.redCards?.red ?? 0, stats.redCards?.blue ?? 0)}
       </div>`
       }
-      <div class="modal-actions ft-actions">
-        <button type="button" class="modal-btn modal-btn-primary" data-action="rematch">
-          ${icon('rematch')}<span>Rewanż</span><span class="pad-only-hud">${this._pad('a')}</span>
-        </button>
-        <button type="button" class="modal-btn" data-action="to-draft">
-          ${icon('shirt')}<span>Nowe składy</span>
-        </button>
+      <div class="modal-actions ft-actions">${actions}
       </div>
     `;
     // Post-match summary (src/ui/matchSummary.js): player of the match, stats / ratings tabs
@@ -990,11 +1127,13 @@ export class MatchHud {
     // Goal pockets: red defends world −X, blue +X — swapped after the change of ends at half time
     const goalH = (7.6 / 38) * ph;
     const redGoalOnLeft = toX(-30 * (state.attackDir?.red ?? 1)) < midX;
-    ctx.fillStyle = redGoalOnLeft ? '#C8102E' : '#2F6FE4';
+    const blueGoal = isClubMatch() ? TEAM_IDENTITY.blue.ui : '#2F6FE4';
+    ctx.fillStyle = redGoalOnLeft ? '#C8102E' : blueGoal;
     ctx.fillRect(padX - 4, midY - goalH / 2, 4, goalH);
-    ctx.fillStyle = redGoalOnLeft ? '#2F6FE4' : '#C8102E';
+    ctx.fillStyle = redGoalOnLeft ? blueGoal : '#C8102E';
     ctx.fillRect(padX + pw, midY - goalH / 2, 4, goalH);
 
+    const blueDot = isClubMatch() ? TEAM_IDENTITY.blue.uiInk : '#3D7BFF';
     const players = Array.isArray(state.players) ? state.players : [];
     for (const p of players) {
       if (!p.pos || p.sentOff || p.hidden) continue; // sent off (fouls.js): walking off / gone
@@ -1021,7 +1160,7 @@ export class MatchHud {
 
       ctx.beginPath();
       ctx.arc(x, y, isControlled ? 4.2 : 3.6, 0, Math.PI * 2);
-      ctx.fillStyle = p.isGK ? '#FF3D9A' : isRed ? '#E0243F' : '#3D7BFF';
+      ctx.fillStyle = p.isGK ? '#FF3D9A' : isRed ? '#E0243F' : blueDot;
       ctx.fill();
       ctx.lineWidth = 1.1;
       ctx.strokeStyle = '#FFFFFF';

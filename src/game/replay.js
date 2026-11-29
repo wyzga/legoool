@@ -897,6 +897,7 @@ export class GoalReplay {
     }
     if (live) {
       snap.clockSec = live.clockSec;
+      snap.displayClockSec = typeof live.displayClockSec === 'function' ? live.displayClockSec() : live.clockSec;
       snap.half = live.half;
     }
     if (this._snapVisuals) {

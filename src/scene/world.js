@@ -8,6 +8,7 @@ import { StadiumCameraController } from './camera.js';
 import { PostFX } from './postfx.js';
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
+import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 
 export class LegoNightWorld {
   constructor(containerEl) {
@@ -258,7 +259,7 @@ export class LegoNightWorld {
       const flashTeam = matchState.phase === 'goal' ? matchState.lastGoal?.team || null : null;
       this.stadium.updateScoreboard(
         matchState.score,
-        matchState.clockSec,
+        matchState.displayClockSec ?? matchState.clockSec,
         matchState.half || 1,
         flashTeam,
         matchState.stoppageSec || 0
@@ -285,9 +286,11 @@ export class LegoNightWorld {
 
     this.stadium.triggerNetRipple(side, pos);
     this.stadium.triggerGoalBanner(team);
-    this.ballVisual.triggerGoalBurst(team, pos);
+    // Twierdza Reymonta: a goal for the visitors gets no stud confetti and no flash
+    const silent = isRivalGoalSilence(team);
+    if (!silent) this.ballVisual.triggerGoalBurst(team, pos);
     this.cameraController.triggerGoalFocus(pos);
-    this.postfx?.pulse('goal');
+    if (!silent) this.postfx?.pulse('goal');
   }
 
   triggerPostFx(pos) {

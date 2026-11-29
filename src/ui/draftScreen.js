@@ -48,8 +48,16 @@ const TEAM_ROLE = {
 };
 
 export class DraftScreen {
-  constructor(containerEl, { roster = [], gkManifest = null, pickAutoSquads, onStartMatch, onToggleMute, muted = false }) {
+  constructor(containerEl, { roster = [], gkManifest = null, pickAutoSquads, onStartMatch, onToggleMute, onOpenFortress = null, onFortressBack = null, muted = false }) {
     this.containerEl = containerEl;
+    // 'friendly' (Czerwoni vs Niebiescy, both squads editable) or 'fortress' (Twierdza Reymonta: only
+    // Wisła is picked, the right bench shows the visiting club; see setFortressMode)
+    this.mode = 'friendly';
+    this.fortress = null; // { club, matchNo, total }
+    this.onOpenFortress = onOpenFortress;
+    this.onFortressBack = onFortressBack;
+    this._friendlySquads = null;
+    this._fortressRed = null;
     this.roster = Array.isArray(roster) ? roster : [];
     this.gkManifest = gkManifest;
     this.pickAutoSquadsFn = pickAutoSquads;
@@ -134,7 +142,62 @@ export class DraftScreen {
     this.containerEl.appendChild(this.rootEl);
   }
 
+  /**
+   * Twierdza Reymonta: pick only Wisła's six; the right bench shows the visitors (club.squad).
+   * The friendly squads are kept aside and come back with setFriendlyMode().
+   */
+  setFortressMode({ club, matchNo = 1, total = 17 } = {}) {
+    if (!club) return;
+    if (this.mode !== 'fortress') {
+      this._friendlySquads = { red: this.squads.red.slice(), blue: this.squads.blue.slice() };
+    }
+    this.mode = 'fortress';
+    this.fortress = { club, matchNo, total };
+    const red = this._fortressRed && this._fortressRed.filter(Boolean).length ? this._fortressRed : this._strongestSix();
+    this.squads = { red: red.slice(0, 6), blue: club.squad.slice(0, 6) };
+    while (this.squads.red.length < 6) this.squads.red.push(null);
+    this.activeTeam = 'red';
+    this.noticeText = '';
+    this.noticeTone = '';
+  }
+
+  setFriendlyMode() {
+    if (this.mode !== 'fortress') return;
+    this._fortressRed = this.squads.red.slice();
+    this.mode = 'friendly';
+    this.fortress = null;
+    if (this._friendlySquads) this.squads = this._friendlySquads;
+    this._friendlySquads = null;
+    this.activeTeam = 'red';
+    this.noticeText = '';
+    this.noticeTone = '';
+  }
+
+  get isFortress() {
+    return this.mode === 'fortress';
+  }
+
+  /** Strongest Wisła six by position: best keeper, 2 defenders, 2 midfielders, 1 forward. */
+  _strongestSix() {
+    const byOvr = this.roster.slice().sort((a, b) => getOverallRating(b) - getOverallRating(a));
+    const used = new Set();
+    const take = (pred) => {
+      const p = byOvr.find((x) => !used.has(getPlayerKey(x)) && pred(x));
+      if (p) used.add(getPlayerKey(p));
+      return p || null;
+    };
+    const gk = take((p) => isGoalkeeperPlayer(p));
+    const plan = ['Obrońcy', 'Obrońcy', 'Pomocnicy', 'Pomocnicy', 'Napastnicy'];
+    const out = plan.map((pos) => take((p) => p.pos === pos) || take((p) => !isGoalkeeperPlayer(p)));
+    return [gk, ...out];
+  }
+
   applyAutoSquads(showNotice = true) {
+    if (this.isFortress) {
+      this.squads.red = this._strongestSix();
+      if (showNotice) this._setNotice('Auto-skład: najmocniejsza szóstka Wisły.', 'ready');
+      return;
+    }
     let pair = null;
     if (typeof this.pickAutoSquadsFn === 'function' && this.roster.length > 0) {
       try {
@@ -153,11 +216,21 @@ export class DraftScreen {
   }
 
   applyRandomSquads() {
+    if (this.isFortress) {
+      this.squads.red = pickRandomBalancedSquads(this.roster).red;
+      this._setNotice('Wylosowano nowy skład Wisły.', 'ready');
+      return;
+    }
     this.squads = pickRandomBalancedSquads(this.roster);
     this._setNotice('Wylosowano nowe składy.', 'ready');
   }
 
   clearSquads() {
+    if (this.isFortress) {
+      this.squads.red = Array(6).fill(null);
+      this._setNotice('Skład wyczyszczony. Dobierz sześciu zawodników Wisły.', 'warn');
+      return;
+    }
     this.squads = {
       red: Array(6).fill(null),
       blue: Array(6).fill(null),
@@ -229,7 +302,9 @@ export class DraftScreen {
     if (targetSlot === -1) {
       const teamLabel = this.activeTeam === 'red' ? 'Czerwoni mają' : 'Niebiescy mają';
       this._setNotice(
-        `${teamLabel} komplet. Zdejmij kogoś ze składu albo przełącz drużynę.`,
+        this.isFortress
+          ? 'Wisła ma komplet. Zdejmij kogoś ze składu.'
+          : `${teamLabel} komplet. Zdejmij kogoś ze składu albo przełącz drużynę.`,
         'warn'
       );
       this._updateFooterStatus();
@@ -331,15 +406,29 @@ export class DraftScreen {
       this.render();
     }
 
-    if (isReady) {
-      this.onStartMatch?.({
-        redSquad: this.squads.red.slice(0, 6),
-        blueSquad: this.squads.blue.slice(0, 6),
-        difficulty: this.difficulty,
-        halfDurationSec: this.halfDurationSec,
-        weatherChoice: this.weatherChoice,
-      });
-    }
+    if (isReady) this._emitStart();
+  }
+
+  _emitStart() {
+    this.onStartMatch?.({
+      mode: this.mode,
+      redSquad: this.squads.red.slice(0, 6),
+      blueSquad: this.squads.blue.slice(0, 6),
+      difficulty: this.difficulty,
+      halfDurationSec: this.halfDurationSec,
+      weatherChoice: this.weatherChoice,
+    });
+  }
+
+  /** Current menu settings (Twierdza hub shows them). */
+  getSettings() {
+    return {
+      difficulty: this.difficulty,
+      halfDurationSec: this.halfDurationSec,
+      weatherChoice: this.weatherChoice,
+      halfLabel: HALF_DURATIONS.find((h) => h.sec === this.halfDurationSec)?.label || '',
+      levelLabel: DIFFICULTIES.find((d) => d.key === this.difficulty)?.label || '',
+    };
   }
 
   _getGridColumns() {
@@ -383,6 +472,8 @@ export class DraftScreen {
       this._fillRemainingAndStart();
       return;
     }
+
+    if (this.isFortress && (nav.lb || nav.rb)) return;
 
     if (nav.lb) {
       if (this.activeTeam !== 'red') {
@@ -505,7 +596,18 @@ export class DraftScreen {
       return;
     }
 
+    if (action === 'open-fortress') {
+      this.onOpenFortress?.();
+      return;
+    }
+
+    if (action === 'fortress-back') {
+      this.onFortressBack?.();
+      return;
+    }
+
     if (action === 'select-team') {
+      if (this.isFortress) return;
       const nextTeam = target.dataset.team === 'blue' ? 'blue' : 'red';
       if (this.activeTeam !== nextTeam) {
         this.activeTeam = nextTeam;
@@ -548,6 +650,7 @@ export class DraftScreen {
 
     if (action === 'slot-click') {
       const team = target.dataset.team === 'blue' ? 'blue' : 'red';
+      if (this.isFortress && team === 'blue') return;
       const slotIndex = Number(target.dataset.slot);
       if (this.squads[team][slotIndex]) {
         this._removeFromSlot(team, slotIndex);
@@ -570,21 +673,16 @@ export class DraftScreen {
     if (action === 'start-match') {
       const { isReady } = this._getCounts();
       if (!isReady) {
-        this._setNotice('Każda drużyna potrzebuje sześciu zawodników.', 'warn');
+        this._setNotice(this.isFortress ? 'Wisła potrzebuje sześciu zawodników.' : 'Każda drużyna potrzebuje sześciu zawodników.', 'warn');
         this._updateFooterStatus();
         return;
       }
-      this.onStartMatch?.({
-        redSquad: this.squads.red.slice(0, 6),
-        blueSquad: this.squads.blue.slice(0, 6),
-        difficulty: this.difficulty,
-        halfDurationSec: this.halfDurationSec,
-        weatherChoice: this.weatherChoice,
-      });
+      this._emitStart();
       return;
     }
 
     if (target.classList.contains('team-bench')) {
+      if (this.isFortress) return;
       const nextTeam = target.dataset.team === 'blue' ? 'blue' : 'red';
       if (this.activeTeam !== nextTeam) {
         this.activeTeam = nextTeam;
@@ -604,6 +702,13 @@ export class DraftScreen {
     if (this.noticeText) {
       text = this.noticeText;
       tone = this.noticeTone;
+    } else if (this.isFortress && isReady) {
+      const f = this.fortress;
+      text = `Mecz ${f.matchNo}/${f.total}: Wisła podejmuje ${f.club.name}. Kliknij zawodnika w składzie, żeby go zdjąć.`;
+      tone = 'ready';
+    } else if (this.isFortress) {
+      text = `Brakuje: Wiśle ${6 - redCount}. Dobierz z kadry albo użyj Auto-składu.`;
+      tone = 'warn';
     } else if (isReady) {
       text = 'Składy gotowe. Kliknij zawodnika w składzie, żeby go zdjąć.';
       tone = 'ready';
@@ -632,7 +737,9 @@ export class DraftScreen {
     const avgOvr = count
       ? Math.round(filled.reduce((sum, p) => sum + getOverallRating(p), 0) / count)
       : null;
-    const teamName = TEAM_NAMES[team].full;
+    const teamName = this.isFortress ? TEAM_NAMES[team].short || TEAM_NAMES[team].full : TEAM_NAMES[team].full;
+    const visitors = this.isFortress && team === 'blue';
+    const roleLabel = this.isFortress ? (visitors ? 'Goście' : 'Ty') : TEAM_ROLE[team];
 
     const slotsHtml = SLOT_ROLES.map((role) => {
       const player = list[role.index];
@@ -672,11 +779,11 @@ export class DraftScreen {
         <li>
           <button
             type="button"
-            class="${slotClasses}"
-            data-action="slot-click"
+            class="${slotClasses}${visitors ? ' is-visitor' : ''}"
+            ${visitors ? '' : 'data-action="slot-click"'}
             data-team="${team}"
             data-slot="${role.index}"
-            title="${escapeHtml(player.display)}: kliknij, żeby zdjąć ze składu"
+            title="${escapeHtml(visitors ? `${player.display}, ${player.pos}` : `${player.display}: kliknij, żeby zdjąć ze składu`)}"
           >
             <span class="slot-role-tag">${role.code}</span>
             <img
@@ -689,7 +796,7 @@ export class DraftScreen {
             <span class="slot-num-tag">${escapeHtml(getShirtNumber(player))}</span>
             <span class="slot-name">${escapeHtml(getSurname(player))}</span>
             <span class="slot-ovr">${getOverallRating(player)}</span>
-            <span class="slot-remove-x" aria-hidden="true">${icon('close')}</span>
+            ${visitors ? '' : `<span class="slot-remove-x" aria-hidden="true">${icon('close')}</span>`}
           </button>
         </li>
       `;
@@ -697,15 +804,16 @@ export class DraftScreen {
 
     return `
       <section
-        class="team-bench ${isRed ? 'team-bench-red' : 'team-bench-blue'} ${isActive ? 'is-active-team' : ''}"
+        class="team-bench ${isRed ? 'team-bench-red' : 'team-bench-blue'} ${isActive ? 'is-active-team' : ''}${visitors ? ' is-visitors' : ''}"
         data-team="${team}"
-        aria-label="${escapeHtml(`${teamName}: ${TEAM_ROLE[team]}`)}"
+        aria-label="${escapeHtml(`${teamName}: ${roleLabel}`)}"
       >
         <header class="bench-header">
           <div class="bench-plate">
-            <span class="bench-title">${teamName}</span>
-            <span class="bench-role">${TEAM_ROLE[team]}</span>
-            <span class="pad-only">${this._pad(isRed ? 'lb' : 'rb')}</span>
+            ${visitors ? `<img class="bench-club-crest" src="${this.fortress.club.crestUrl}" alt="" width="100" height="120" />` : ''}
+            <span class="bench-title">${escapeHtml(teamName)}</span>
+            <span class="bench-role">${escapeHtml(roleLabel)}</span>
+            ${this.isFortress ? '' : `<span class="pad-only">${this._pad(isRed ? 'lb' : 'rb')}</span>`}
           </div>
           <div class="bench-meta">
             <span class="bench-count ${count === 6 ? 'is-full' : ''}"><b>${count}</b>/6</span>
@@ -715,7 +823,9 @@ export class DraftScreen {
         <ol class="bench-slots">${slotsHtml}</ol>
         <div class="bench-foot">
           ${
-            isActive
+            visitors
+              ? `<span class="bench-inactive-hint">${escapeHtml(this.fortress.club.sponsor)} · śr. ${this.fortress.club.avgOvr}</span>`
+              : isActive
               ? `<span class="bench-active-pill">Dobierasz do tej drużyny</span>`
               : `<span class="bench-inactive-hint">Kliknij, żeby dobierać tutaj</span>`
           }
@@ -882,7 +992,7 @@ export class DraftScreen {
           <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
           <img class="wordmark-logo" src="${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool.webp" alt="" width="1600" height="925" decoding="async" />
         </div>
-        <h1 class="draft-heading">Wybór składów</h1>
+        <h1 class="draft-heading">${this.isFortress ? `Twierdza · mecz ${this.fortress.matchNo}/${this.fortress.total}` : 'Wybór składów'}</h1>
 
         <div class="draft-settings">
           <div class="setting-group">
@@ -922,7 +1032,8 @@ export class DraftScreen {
 
         <section class="draft-roster-panel" aria-label="Kadra Wisły Kraków">
           <div class="roster-toolbar">
-            <div class="team-switcher" role="group" aria-label="Dobierasz do drużyny">
+            ${this.isFortress ? `<div class="team-switcher is-fortress"><span class="team-tab-btn is-active" data-team="red">Skład Wisły</span></div>` : ''}
+            <div class="team-switcher${this.isFortress ? ' hidden' : ''}" role="group" aria-label="Dobierasz do drużyny">
               ${pg('lb')}
               <button
                 type="button"
@@ -971,13 +1082,20 @@ export class DraftScreen {
           <span class="hint-item">${this._pad('a')}<span>Dodaj</span></span>
           <span class="hint-item">${this._pad('b')}<span>Zdejmij ostatniego</span></span>
         </div>
+        ${
+          this.isFortress
+            ? `<button type="button" class="fortress-entry-btn" data-action="fortress-back">${icon('back')}<span>Drabinka</span></button>`
+            : this.onOpenFortress
+            ? `<button type="button" class="fortress-entry-btn" data-action="open-fortress" title="17 meczów u siebie, jedna porażka kończy serię">${icon('tower')}<span>Twierdza Reymonta</span>${this.fortressBadge ? `<b class="fortress-entry-badge" title="Seria w toku">${escapeHtml(this.fortressBadge)}</b>` : ''}</button>`
+            : ''
+        }
         <button
           type="button"
           class="start-match-cta ${isReady ? 'is-ready' : ''} ${isReady && this._wasReady === false ? 'is-ready-pop' : ''}"
           data-action="start-match"
           ${isReady ? '' : 'disabled'}
         >
-          <span>Rozpocznij mecz</span>${pg('start')}
+          <span>${this.isFortress ? 'Graj mecz' : 'Rozpocznij mecz'}</span>${pg('start')}
         </button>
       </footer>
     `;

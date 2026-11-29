@@ -23,6 +23,7 @@ import {
 import { GateFans } from './introFans.js';
 import { createInflatableTunnel } from './introProps.js';
 import { dressReferee, pickRefereeData } from './refereeVisual.js';
+import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 
 const ANTHEM_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.mp3`;
 const CUES_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.json`;
@@ -562,8 +563,7 @@ export class IntroCinematic {
         from: tl.walk0 + 2.4,
         to: tl.walk0 + 8.6,
         kicker: 'Wyjście drużyn',
-        titleHtml:
-          '<span class="t-red">Wisła Czerwoni</span><span class="vs">vs</span><span class="t-blue">Wisła Niebiescy</span>',
+        titleHtml: `<span class="t-red">${TEAM_IDENTITY.red.title}</span><span class="vs">vs</span><span class="t-blue">${TEAM_IDENTITY.blue.title}</span>`,
         sub: gkR && gkB ? `Na czele bramkarze: ${gkR} i ${gkB}` : 'Na czele sędzia i bramkarze',
       },
       {
