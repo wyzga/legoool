@@ -29,9 +29,12 @@ const MAX_LIGHTS = 10;
 const MAX_MB_SAMPLES = 16;
 const MAX_DOF_SAMPLES = 32;
 
+// pixelRatioCap: the scene (4x MSAA, half float) renders at most at this device-pixel ratio and the
+// final pass upscales it to the canvas. 1.5 instead of 2 on Retina / 4K screens shades ~44% fewer
+// pixels; under bloom, grading and MSAA the difference is hard to spot.
 const QUALITY = Object.freeze({
-  high: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 24, pixelRatioCap: 2 },
-  medium: { samples: 4, bloomLevels: 5, mbSamples: 8, dofSamples: 16, pixelRatioCap: 1.5 },
+  high: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 24, pixelRatioCap: 1.5 },
+  medium: { samples: 4, bloomLevels: 5, mbSamples: 8, dofSamples: 16, pixelRatioCap: 1.35 },
   low: { samples: 2, bloomLevels: 4, mbSamples: 6, dofSamples: 12, pixelRatioCap: 1.25 },
 });
 const QUALITY_ORDER = ['high', 'medium', 'low', 'off'];
@@ -397,6 +400,25 @@ function detectMobile() {
     if (navigator.userAgentData?.mobile) return true;
     if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) return true;
     return Boolean(window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether PostFX will draw the frame (WebGL2 + renderable half/float targets, not ?postfx=off).
+ * Probed on a throwaway context before the game's renderer exists: when PostFX runs, it does its
+ * own MSAA on the scene target, so the canvas itself needs no antialiasing (saves a full-size
+ * multisampled back buffer and its resolve every frame).
+ */
+export function postfxWillRender() {
+  try {
+    if ((new URLSearchParams(window.location.search).get('postfx') || '') === 'off') return false;
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return false;
+    const ok = Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return ok;
   } catch {
     return false;
   }

@@ -1960,6 +1960,10 @@ export class LegoPlayerVisual {
       m?.dispose?.();
     }
     this.ownedMaterials.length = 0;
+    // merged figure parts own their geometry (klocuchFigure mergeRigidParts)
+    this.modelAlign?.traverse((o) => {
+      if (o.isMesh && o.userData.ownGeometry) o.geometry.dispose();
+    });
   }
 }
 

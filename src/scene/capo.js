@@ -312,6 +312,10 @@ export class CapoFan {
     this.nodes.torso?.traverse((o) => {
       if (o.isMesh && o.name === 'CapoScarf') this.disposables.push(o.geometry);
     });
+    // merged body parts own their geometry (klocuchFigure mergeRigidParts)
+    fig.root.traverse((o) => {
+      if (o.isMesh && o.userData.ownGeometry) this.disposables.push(o.geometry);
+    });
     this.world?.scene?.add(this.group);
     this._update(0);
   }

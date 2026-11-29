@@ -111,11 +111,11 @@ async function bootstrap() {
 
     setLoadingProgress(82, 'Wpuszczam kibiców na trybuny…');
 
+    // Match sounds (doping loop etc.) are only needed once a match starts: load them in the
+    // background instead of holding the loading screen (MatchAudio starts the crowd loop as soon
+    // as it is decoded if the match already asked for it).
     audio = new MatchAudio();
-    const audioReady = audio.init?.();
-    if (audioReady && typeof audioReady.then === 'function') {
-      await audioReady.catch(() => {});
-    }
+    audio.init?.()?.catch?.(() => {});
 
     const cycleCamera = () => {
       if (!world || typeof world.cycleCamera !== 'function') return;

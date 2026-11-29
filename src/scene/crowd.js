@@ -659,6 +659,7 @@ function handMaterial() {
 export class FanKit {
   constructor() {
     this.parts = {}; // key -> { geometry, material, pivotY }
+    this.farParts = {}; // key -> far-LOD geometry (same material / pivot as parts[key])
     this.hairKeys = [];
     this.faceCount = 16;
     this.lift = FAN_RIG.lift; // standing hips - seated hips (fan units)
@@ -730,6 +731,11 @@ export class FanKit {
       kit.owned.push(part.geometry);
       kit.parts[key] = { geometry: part.geometry, material: matFor(key), pivotY: part.pivotY };
     }
+    // distant-fan LOD: same keys / pivots / UVs / materials, ~1/4 of the triangles
+    for (const [key, part] of Object.entries(buildKlocuchFanParts({ far: true }).parts)) {
+      kit.owned.push(part.geometry);
+      kit.farParts[key] = part.geometry;
+    }
     return kit;
   }
 
@@ -768,11 +774,11 @@ export class FanKit {
    * InstancedMesh for one part over the given looks (own geometry clone carrying the instanced
    * aCell / aSkin attributes; material shared). Caller owns + disposes mesh and mesh.geometry.
    */
-  makeMesh(key, looks, name) {
+  makeMesh(key, looks, name, { far = false } = {}) {
     const part = this.parts[key];
     const n = looks.length;
     if (!part || n === 0) return null;
-    const geometry = part.geometry.clone();
+    const geometry = ((far && this.farParts[key]) || part.geometry).clone();
     const im = new THREE.InstancedMesh(geometry, part.material, n);
     im.name = name;
     im.frustumCulled = false;
@@ -820,6 +826,7 @@ export class FanKit {
     for (const d of this.owned) d?.dispose?.();
     this.owned.length = 0;
     this.parts = {};
+    this.farParts = {};
   }
 }
 
@@ -994,6 +1001,57 @@ const BODY_KEYS = ['torso', 'head', 'cap', 'beanie', 'hoodUp', 'hoodDown', 'neck
 // Standing fans: walker hips (ride with the body) + legs (instead of the seated legs)
 const STANDING_KEYS = ['hips', 'legL', 'legR'];
 
+// ---------------------------------------------------------------------------------------------
+// Per-frame view culling + LOD (StadiumCrowd.prepareRender)
+// ---------------------------------------------------------------------------------------------
+// A fan gets the near (full) figure while it stands at least LOD_NEAR_PX tall in the drawing
+// buffer, the far figure (klocuchFan far LOD) below that; fans outside the view frustum are not
+// drawn at all. Visible fans are packed into the front of each part's near / far InstancedMesh
+// (an empty one is hidden, so a part costs a second draw only while both LODs are on screen) and
+// only the used instance range is uploaded.
+const FAN_SCREEN_H = 1.7; // standing fan height (fan units, scale 1)
+const LOD_NEAR_PX = 80;
+const LOD_HYSTERESIS = 1.12;
+// cull sphere around the seat: covers raised arms / scarves, goal jumps and the seated legs
+const FAN_CULL_CY = 1.0;
+const FAN_CULL_R = 2.0;
+
+/** Copy fan `k` (part order) with matrix src[off..off+16] into the next free slot of its LOD mesh. */
+function packInstance(e, k, lod, src, off) {
+  const near = lod === 1;
+  const j = near ? e.nNear++ : e.nFar++;
+  const dst = (near ? e.near : e.far).instanceMatrix.array;
+  const o = j * 16;
+  for (let c = 0; c < 16; c++) dst[o + c] = src[off + c];
+  const attrs = e.attrs;
+  for (let a = 0; a < attrs.length; a++) {
+    const at = attrs[a];
+    const n = at.size;
+    const t = (near ? at.near : at.far).array;
+    for (let c = 0; c < n; c++) t[j * n + c] = at.src[k * n + c];
+  }
+}
+
+function flagRange(attr, n) {
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(0, n * attr.itemSize);
+  attr.needsUpdate = true;
+}
+
+/** Instance counts + upload ranges of both LOD meshes after packing. */
+function commitPacked(e) {
+  for (let lod = 1; lod <= 2; lod++) {
+    const near = lod === 1;
+    const im = near ? e.near : e.far;
+    const n = near ? e.nNear : e.nFar;
+    im.count = n;
+    im.visible = n > 0;
+    if (!n) continue;
+    flagRange(im.instanceMatrix, n);
+    for (const at of e.attrs) flagRange(near ? at.near : at.far, n);
+  }
+}
+
 export class StadiumCrowd {
   /**
    * @param {{ cutawaySide?: number, density?: 'high' | 'low' }} [opts] cutawaySide: long side (-1 North,
@@ -1036,6 +1094,9 @@ export class StadiumCrowd {
 
     // Reusable scratch transform objects (zero per-frame GC churn!)
     this._tmpObj = new THREE.Object3D();
+    this._cullMatrix = new THREE.Matrix4();
+    this._frustum = new THREE.Frustum();
+    this._camLocal = new THREE.Vector3();
   }
 
   async init(parentGroup, gltfLoader, manifest) {
@@ -1061,8 +1122,8 @@ export class StadiumCrowd {
     this._buildFlags(this.buckets[0]);
 
     this.setMatchCutaway(this.matchCutawayActive);
-    this._updateBucketTransforms(this.buckets[0], 0);
-    this._updateBucketTransforms(this.buckets[1], 0);
+    // every fan near LOD until the first prepareRender() with a camera
+    for (const bucket of this.buckets) this._updateBucketTransforms(bucket, 0);
   }
 
   /** Flags held overhead by standing ultras spread over the Młyn (East stand). */
@@ -1131,11 +1192,22 @@ export class StadiumCrowd {
         if (key === 'legsSeated' ? s.standing : STANDING_KEYS.includes(key) && !s.standing) continue;
         if (kit.hasPart(s.look, key)) indices.push(i);
       }
-      const im = kit.makeMesh(key, indices.map((i) => seats[i].look), `${targetGroup.name}_${key}`);
-      if (!im) continue;
-      targetGroup.add(im);
-      this.disposables.push(im, im.geometry);
-      meshes[key] = { mesh: im, indices };
+      const looks = indices.map((i) => seats[i].look);
+      const near = kit.makeMesh(key, looks, `${targetGroup.name}_${key}`);
+      if (!near) continue;
+      const far = kit.makeMesh(key, looks, `${targetGroup.name}_${key}_far`, { far: true });
+      targetGroup.add(near, far);
+      this.disposables.push(near, near.geometry, far, far.geometry);
+      // Per-frame packing (see _updateBucketTransforms): each visible fan goes into the near or the
+      // far mesh at the next free slot, so the per-instance attributes are copied from these
+      // part-order source arrays along with the matrix.
+      const attrs = [];
+      if (near.instanceColor) attrs.push({ src: near.instanceColor.array.slice(), size: 3, near: near.instanceColor, far: far.instanceColor });
+      for (const a of ['aCell', 'aSkin']) {
+        const na = near.geometry.getAttribute(a);
+        if (na) attrs.push({ src: na.array.slice(), size: na.itemSize, near: na, far: far.geometry.getAttribute(a) });
+      }
+      meshes[key] = { near, far, indices, attrs, nNear: 0, nFar: 0 };
     }
     const bodyKeys = [...BODY_KEYS, 'hips', ...kit.hairKeys].filter((k) => meshes[k]);
 
@@ -1145,6 +1217,8 @@ export class StadiumCrowd {
       count,
       meshes,
       bodyKeys,
+      // per fan: 0 = outside the view, 1 = near LOD, 2 = far LOD (set in prepareRender)
+      vis: new Uint8Array(count).fill(1),
       // Per-fan computed animation buffers to map into subset InstancedMeshes effortlessly
       fanDy: new Float32Array(count),
       fanArmRotX: new Float32Array(count),
@@ -1228,15 +1302,65 @@ export class StadiumCrowd {
 
     const flagRate = this.celebrationTimer > 0 ? 1.9 : this.excitementTimer > 0 ? 1.4 : 1;
     this._flagTime.value += step * flagRate * (1 - 0.9 * this._gloomWeight()); // lowered flags hang still
+    // instance data is written in prepareRender(), once the frame's camera is known
+  }
 
+  /**
+   * Once per rendered frame, after the camera moved: drops fans outside the view, gives each
+   * visible fan the near or the far LOD by its on-screen height, and writes the instance data.
+   * @param {THREE.Camera | null} camera null: every fan, near LOD
+   * @param {number} viewHeightPx drawing-buffer height the LOD threshold is measured against
+   */
+  prepareRender(camera, viewHeightPx = 1080) {
     for (const bucket of this.buckets) {
       if (!bucket.group.visible) continue;
+      this._classifyFans(bucket, camera, viewHeightPx);
       this._updateBucketTransforms(bucket, this.elapsed);
     }
   }
 
+  _classifyFans(bucket, camera, viewH) {
+    const { vis, seats, count } = bucket;
+    if (!camera?.isPerspectiveCamera) {
+      vis.fill(1);
+      return;
+    }
+    const g = bucket.group;
+    g.updateWorldMatrix(true, false);
+    // frustum + camera position in the crowd group's space (seat coordinates)
+    const m = this._cullMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(g.matrixWorld);
+    const planes = this._frustum.setFromProjectionMatrix(m).planes;
+    const cam = g.worldToLocal(this._camLocal.setFromMatrixPosition(camera.matrixWorld));
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) / (camera.zoom || 1);
+    // distance at which a scale-1 fan stands LOD_NEAR_PX tall on screen
+    const nearDist = (FAN_SCREEN_H * Math.max(1, viewH)) / (2 * tanHalf * LOD_NEAR_PX);
+    for (let i = 0; i < count; i++) {
+      const s = seats[i];
+      const cy = s.bodyY + FAN_CULL_CY * s.scale;
+      const r = FAN_CULL_R * s.scale;
+      let inside = true;
+      for (let p = 0; p < 6; p++) {
+        const pl = planes[p];
+        if (pl.normal.x * s.x + pl.normal.y * cy + pl.normal.z * s.z + pl.constant < -r) {
+          inside = false;
+          break;
+        }
+      }
+      if (!inside) {
+        vis[i] = 0;
+        continue;
+      }
+      const dx = s.x - cam.x;
+      const dy = cy - cam.y;
+      const dz = s.z - cam.z;
+      // a near fan stays near a bit longer (no LOD flicker at the threshold)
+      const lim = nearDist * s.scale * (vis[i] === 1 ? LOD_HYSTERESIS : 1);
+      vis[i] = dx * dx + dy * dy + dz * dz < lim * lim ? 1 : 2;
+    }
+  }
+
   _updateBucketTransforms(bucket, t) {
-    const { seats, count, meshes, fanDy, fanArmRotX, fanLeanX, fanSwayZ, bodyMatrices } = bucket;
+    const { seats, count, meshes, vis, fanDy, fanArmRotX, fanLeanX, fanSwayZ, bodyMatrices } = bucket;
     const isGoal = this.celebrationTimer > 0;
     const isExcited = !isGoal && this.excitementTimer > 0;
     const isWave = !isGoal && this.waveTimer > 0;
@@ -1313,6 +1437,7 @@ export class StadiumCrowd {
       fanArmRotX[i] = armRotX;
       fanLeanX[i] = leanX;
       fanSwayZ[i] = swayZ;
+      if (!vis[i]) continue; // off screen: no matrices (flags still read fanDy)
 
       // Upper-body matrix, shared by torso / head / hair / hats / hoods / neck scarf
       obj.position.set(s.x, s.bodyY + dy, s.z);
@@ -1322,68 +1447,72 @@ export class StadiumCrowd {
       obj.matrix.toArray(bodyMatrices, i * 16);
     }
 
-    // 2. Write transforms per InstancedMesh
+    // 2. Pack every visible fan into its part meshes (near or far LOD)
+    for (const key in meshes) {
+      meshes[key].nNear = 0;
+      meshes[key].nFar = 0;
+    }
+    const el = obj.matrix.elements;
     // Legs stay grounded on seat (tiny lift when jumping for goals)
     if (meshes.legsSeated) {
-      const { mesh: im, indices } = meshes.legsSeated;
-      for (let k = 0; k < indices.length; k++) {
-        const i = indices[k];
+      const e = meshes.legsSeated;
+      for (let k = 0; k < e.indices.length; k++) {
+        const i = e.indices[k];
+        if (!vis[i]) continue;
         const s = seats[i];
         obj.position.set(s.x, s.y + Math.max(0, fanDy[i]) * 0.35, s.z);
         obj.rotation.set(0, s.yaw, 0, 'YXZ');
         obj.scale.setScalar(s.scale);
         obj.updateMatrix();
-        im.setMatrixAt(k, obj.matrix);
+        packInstance(e, k, vis[i], el, 0);
       }
-      im.instanceMatrix.needsUpdate = true;
     }
     // Standing ultras: legs hang from the hip pivot and jump with the body
     for (const key of ['legL', 'legR']) {
       if (!meshes[key]) continue;
-      const { mesh: im, indices } = meshes[key];
+      const e = meshes[key];
       const pivot = this.kit.parts[key]?.pivotY || 0;
-      for (let k = 0; k < indices.length; k++) {
-        const i = indices[k];
+      for (let k = 0; k < e.indices.length; k++) {
+        const i = e.indices[k];
+        if (!vis[i]) continue;
         const s = seats[i];
         obj.position.set(s.x, s.y + Math.max(0, fanDy[i]) + pivot * s.scale, s.z);
         obj.rotation.set(0, s.yaw, 0, 'YXZ');
         obj.scale.setScalar(s.scale);
         obj.updateMatrix();
-        im.setMatrixAt(k, obj.matrix);
+        packInstance(e, k, vis[i], el, 0);
       }
-      im.instanceMatrix.needsUpdate = true;
     }
 
     for (const key of bucket.bodyKeys) {
-      const { mesh, indices } = meshes[key];
-      const arr = mesh.instanceMatrix.array;
-      for (let k = 0; k < indices.length; k++) {
-        const o = indices[k] * 16;
-        arr.set(bodyMatrices.subarray(o, o + 16), k * 16);
+      const e = meshes[key];
+      for (let k = 0; k < e.indices.length; k++) {
+        const i = e.indices[k];
+        if (vis[i]) packInstance(e, k, vis[i], bodyMatrices, i * 16);
       }
-      mesh.instanceMatrix.needsUpdate = true;
     }
 
     // Arms rotate around the shoulder axle pivot
     if (meshes.arms) {
-      const im = meshes.arms.mesh;
-      for (let i = 0; i < count; i++) {
+      const e = meshes.arms;
+      for (let k = 0; k < e.indices.length; k++) {
+        const i = e.indices[k];
+        if (!vis[i]) continue;
         const s = seats[i];
         obj.position.set(s.x, s.bodyY + fanDy[i] + armPivotY * s.scale, s.z);
         obj.rotation.set(fanArmRotX[i], s.yaw, 0, 'YXZ');
         obj.scale.setScalar(s.scale);
         obj.updateMatrix();
-        im.setMatrixAt(i, obj.matrix);
+        packInstance(e, k, vis[i], el, 0);
       }
-      im.instanceMatrix.needsUpdate = true;
     }
 
     // Raised Wisla scarves sway gently overhead between hands
     if (meshes.raisedScarf) {
-      const im = meshes.raisedScarf.mesh;
-      const idxs = meshes.raisedScarf.indices;
-      for (let k = 0; k < idxs.length; k++) {
-        const i = idxs[k];
+      const e = meshes.raisedScarf;
+      for (let k = 0; k < e.indices.length; k++) {
+        const i = e.indices[k];
+        if (!vis[i]) continue;
         const s = seats[i];
         obj.position.set(s.x, s.bodyY + fanDy[i] + scarfPivotY * s.scale, s.z);
         // lowered with the hands during the silence after a rival goal (raised pose: arms at -2.38)
@@ -1391,10 +1520,11 @@ export class StadiumCrowd {
         obj.rotation.set(Math.sin(t * 3.1 + s.phase) * 0.1 * (1 - gW) + drop, s.yaw, fanSwayZ[i] * 1.4, 'YXZ');
         obj.scale.setScalar(s.scale);
         obj.updateMatrix();
-        im.setMatrixAt(k, obj.matrix);
+        packInstance(e, k, vis[i], el, 0);
       }
-      im.instanceMatrix.needsUpdate = true;
     }
+
+    for (const key in meshes) commitPacked(meshes[key]);
 
     // Młyn flags ride on their bearers, poles rocking side to side
     if (bucket.flags) {

@@ -1,0 +1,60 @@
+name: Deploy test web.wyzga.com/hejwislagoool-test
+
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-legoool-test
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npx vite build --base=/hejwislagoool-test/
+
+      - name: Oznacz wersje testowa (noindex + znacznik TEST)
+        run: |
+          SHORT="${GITHUB_SHA::7}"
+          sed -i 's|</head>|<meta name="robots" content="noindex, nofollow"></head>|' dist/index.html
+          sed -i "s|</body>|<div style=\"position:fixed;left:50%;bottom:6px;transform:translateX(-50%);z-index:2147483647;pointer-events:none;padding:2px 10px;border-radius:999px;background:rgba(240,180,0,.9);color:#111;font:700 11px/1.4 system-ui,sans-serif;letter-spacing:.12em\">TEST · ${SHORT}</div></body>|" dist/index.html
+          grep -q 'noindex' dist/index.html
+          grep -q 'TEST · ' dist/index.html
+
+      - name: Sprawdz wynik budowania
+        run: |
+          test -s dist/index.html
+          grep -q "/hejwislagoool-test/assets/" dist/index.html
+          echo "plikow w dist: $(find dist -type f | wc -l)"
+
+      - name: Wdroz na serwer testowy
+        env:
+          DEPLOY_KEY: ${{ secrets.LEGOOOL_TEST_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          echo 'web.wyzga.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINy7geb3GzHmpIIT2nzwnL46AJDAR4ttwsYtpEUzw9E8' > ~/.ssh/known_hosts
+          tar -czf - -C dist . | ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes legoool-test-deploy@web.wyzga.com
+          rm -f ~/.ssh/id_deploy
+
+      - name: Sprawdz publiczny adres testowy
+        run: |
+          sleep 3
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://web.wyzga.com/hejwislagoool-test/)
+          echo "https://web.wyzga.com/hejwislagoool-test/ -> $code"
+          test "$code" = "200"
+          curl -s https://web.wyzga.com/hejwislagoool-test/ | grep -q 'GOOOL'

@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { oppGoalX } from '../game/sides.js';
 import { NightStadium } from './stadium.js';
 import { PlayerMeshFactory } from './playerMesh.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
-import { PostFX } from './postfx.js';
+import { PostFX, postfxWillRender } from './postfx.js';
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
+
+// |z| (towards the camera side) beyond which a cinematic camera is inside the cut stand (rows start ~25)
+const CUTAWAY_CAMERA_Z = 24;
 
 export class LegoNightWorld {
   constructor(containerEl) {
@@ -22,7 +26,8 @@ export class LegoNightWorld {
     const height = containerEl?.clientHeight || window.innerHeight || 720;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      // PostFX antialiases its own scene target; the canvas only gets MSAA for the direct-render fallback
+      antialias: !postfxWillRender(),
       powerPreference: 'high-performance',
       alpha: false,
     });
@@ -45,6 +50,8 @@ export class LegoNightWorld {
 
     this.scene = new THREE.Scene();
     this.gltfLoader = new GLTFLoader();
+    // stadium-night.glb ships meshopt-compressed + quantized (scripts/optimize_assets.mjs)
+    this.gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy() || 4);
     this.cameraController = new StadiumCameraController(width / Math.max(height, 1));
@@ -114,7 +121,7 @@ export class LegoNightWorld {
     this.cameraController.update(null, 0.016);
     this.weather.attach();
     this.weather.prewarm(this.renderer, this.cameraController.camera);
-    this.postfx.render(this.scene, this.cameraController.camera, 0.016);
+    this._render(0.016);
   }
 
   setDraftMode(enabled) {
@@ -196,7 +203,7 @@ export class LegoNightWorld {
     const frozen = Boolean(this.frozen) && Boolean(matchState) && !this.draftMode;
     this.postfx.frozen = frozen;
     if (frozen) {
-      this.postfx.render(this.scene, this.cameraController.camera, realStep);
+      this._render(realStep);
       return;
     }
     // Slow motion (super shot): minifigs, ball, crowd & stadium run at timeScale; camera + post FX stay real time
@@ -272,7 +279,30 @@ export class LegoNightWorld {
 
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
     this.weather?.update(realStep, step, this.cameraController.camera);
-    this.postfx.render(this.scene, this.cameraController.camera, realStep);
+    this._render(realStep);
+  }
+
+  /** Final per-frame view work (camera already placed), then the post-processed render. */
+  _render(dt) {
+    const camera = this.cameraController.camera;
+    camera.updateMatrixWorld();
+    this._syncCutaway(camera);
+    // crowd: view culling + near/far LOD against this frame's camera
+    this.stadium?.crowd?.prepareRender(camera, this.renderer.domElement.height);
+    this.postfx.render(this.scene, camera, dt);
+  }
+
+  /**
+   * The camera-side upper tier, roof and lamps are cut away only while they could block the view:
+   * on the match camera, or on a cinematic camera standing in / behind that stand. Every other
+   * cinematic shot (replays, special shots, set pieces) sees the whole main stand.
+   */
+  _syncCutaway(camera) {
+    const stadium = this.stadium;
+    if (!stadium) return;
+    const blocked = !this.cameraController.cinematic || camera.position.z * stadium.cutawaySide > CUTAWAY_CAMERA_Z;
+    const want = !this.draftMode && blocked;
+    if (want !== stadium.matchCutawayActive) stadium.setMatchCutaway(want);
   }
 
   // Convenience alias for draft-mode loops that call world.render(dt)
