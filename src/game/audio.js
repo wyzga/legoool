@@ -7,7 +7,7 @@ const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whi
 
 // doping.mp3 = 0.1 s of wrap-around padding + seamless loop + 0.1 s padding (hides MP3 encoder delay)
 const DOPING_LOOP_START = 0.1;
-const DOPING_LOOP_LENGTH = 234.437007; // 10338672 samples @ 44.1 kHz
+const DOPING_LOOP_LENGTH = 169.127007; // 7458501 samples @ 44.1 kHz
 const CROWD_VOLUME = 0.32;
 // Goal duck: the chant drops under the cheer SFX, then comes back
 const DUCK_LEVEL = 0.45;
