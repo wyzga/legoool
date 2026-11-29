@@ -25,6 +25,11 @@
 //
 // Debug: ?supershot=fill keeps the stars full; ?debug=1 exposes window.__superShot
 // (fill(), status(), aimAt(y, z), fire()).
+//
+// The class is also the base of the rival's (blue AI) super shot at our goal — rivalSuperShot.js:
+// constructed with team 'blue' (+ the red instance's fx / sfx / hud shared), it overrides the stars,
+// the trigger, the non-interactive aim and the keeper contact (SUPER OBRONA), via the small hooks
+// _idleUpdate / _activeHud / _flightScale / _extraScale / _extraUpdate below.
 import * as THREE from 'three';
 import { PITCH, BALL_RADIUS, MATCH_TIMINGS, GK_TUNING, FEEL_TUNING } from './constants.js';
 import { launchBall, predictBallCrossing, AIR_DRAG, GRAVITY } from './physics.js';
@@ -97,14 +102,17 @@ const CORNERS = [
 const PRE_GOAL = new Set(['aim', 'windup', 'strike', 'freeze', 'flight']);
 
 export class SuperShot {
-  constructor({ engine, world, audio = null, onToast = null } = {}) {
+  constructor({ engine, world, audio = null, onToast = null, team = 'red', fx = null, sfx = null, hud = null } = {}) {
     this.engine = engine;
     this.world = world;
     this.onToast = onToast;
-    this.sfx = new SuperShotAudio(audio);
+    this.team = team; // the shooting side ('red' = the human; 'blue' = rivalSuperShot.js)
+    this.opp = team === 'red' ? 'blue' : 'red';
+    const human = team === 'red';
+    this.sfx = sfx || new SuperShotAudio(audio);
     this.matchAudio = audio;
-    this.fx = new SuperShotFx(world);
-    this.hud = new SuperShotHud({ maxStars: T.STARS });
+    this.fx = fx || new SuperShotFx(world);
+    this.hud = hud || new SuperShotHud({ maxStars: T.STARS });
 
     let params = null;
     try {
@@ -112,8 +120,8 @@ export class SuperShot {
     } catch {
       params = null;
     }
-    this.debugFill = params?.get('supershot') === 'fill';
-    if (this.debugFill || params?.get('debug') === '1') window.__superShot = this;
+    this.debugFill = human && params?.get('supershot') === 'fill';
+    if (human && (this.debugFill || params?.get('debug') === '1')) window.__superShot = this;
 
     this.stars = this.debugFill ? T.STARS : 0;
     this.phase = 'idle';
@@ -133,8 +141,10 @@ export class SuperShot {
     this._path = Array.from({ length: 64 }, () => new THREE.Vector3());
     this._focus = new THREE.Vector3();
 
-    engine.onFullCharge = (player) => this._tryEngage(player);
-    this.hud.setStars(this.stars, this.stars >= T.STARS);
+    if (human) {
+      engine.onFullCharge = (player) => this._tryEngage(player);
+      this.hud.setStars(this.stars, this.stars >= T.STARS);
+    }
   }
 
   // ===========================================================================
@@ -144,9 +154,9 @@ export class SuperShot {
     return this.phase !== 'idle';
   }
 
-  /** +1 / −1: the end red attacks (live while idle, fixed for the length of one sequence). */
+  /** +1 / −1: the end this.team attacks (live while idle, fixed for the length of one sequence). */
   get D() {
-    return this.phase === 'idle' || this._dir == null ? attackDir('red') : this._dir;
+    return this.phase === 'idle' || this._dir == null ? attackDir(this.team) : this._dir;
   }
 
   /** x of the goal line red shoots at. */
@@ -281,6 +291,8 @@ export class SuperShot {
     const e = this.engine;
     const w = this.world;
     this._dir = attackDir('red'); // ends can't change mid-sequence (whistle held while it runs, cancel on phase change)
+    this.hud.theme?.(null); // the rival's sequence may have left a blue / SUPER OBRONA title theme
+    this.fx.setTheme?.('red');
     this.stars = 0;
     this.shooter = p;
     this.gk = gk;
@@ -582,9 +594,9 @@ export class SuperShot {
     b.superShot = true;
     s.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     s.animState = 'kick';
-    e.stats.shots.red += 1;
-    e.stats.onTarget.red += 1;
-    e._emitEvent?.({ type: 'shot', kind: 'super', team: 'red', power: 1, playerId: s.id, pos: { ...s.pos } });
+    e.stats.shots[this.team] += 1;
+    e.stats.onTarget[this.team] += 1;
+    e._emitEvent?.({ type: 'shot', kind: 'super', team: this.team, power: 1, playerId: s.id, pos: { ...s.pos } });
     e.rumble?.({ duration: 520, strong: 1, weak: 1 });
 
     // keeper plan: where the ball passes his plane -> dive so the gloves meet it
@@ -994,15 +1006,9 @@ export class SuperShot {
         }
         break;
       case 'flight': {
-        e.input.consumeActions();
+        const acts = e.input.consumeActions();
         this.flightReal += d;
-        if (!this.contacted) {
-          const p = this._progress();
-          ts = p < T.CUT_TO_REVERSE ? T.CHASE_TIME_SCALE : lerp(T.CHASE_TIME_SCALE, T.CONTACT_TIME_SCALE, smooth(T.CUT_TO_REVERSE, 1, p));
-        } else {
-          this.contactT += d;
-          ts = this.contactT < T.CONTACT_FREEZE ? 0 : lerp(T.CONTACT_TIME_SCALE, T.NET_TIME_SCALE, smooth(T.CONTACT_FREEZE, T.CONTACT_FREEZE + 0.55, this.contactT));
-        }
+        ts = this._flightScale(d, acts);
         break;
       }
       case 'hold':
@@ -1010,7 +1016,7 @@ export class SuperShot {
         ts = lerp(T.NET_TIME_SCALE, 0.85, smooth(0, T.HOLD_AFTER_GOAL, this.t));
         break;
       default:
-        ts = 1;
+        ts = this._extraScale(d);
     }
     const simDt = d * ts;
     if (this.phase === 'windup' || this.phase === 'strike' || this.phase === 'freeze' || this.phase === 'flight') {
@@ -1020,6 +1026,24 @@ export class SuperShot {
     this.timeScale = ts;
     return ts;
   }
+
+  /** Time scale during the ball flight (rivalSuperShot.js adds its save QTE here; acts = this frame's presses). */
+  _flightScale(d) {
+    if (!this.contacted) {
+      const p = this._progress();
+      return p < T.CUT_TO_REVERSE ? T.CHASE_TIME_SCALE : lerp(T.CHASE_TIME_SCALE, T.CONTACT_TIME_SCALE, smooth(T.CUT_TO_REVERSE, 1, p));
+    }
+    this.contactT += d;
+    return this.contactT < T.CONTACT_FREEZE ? 0 : lerp(T.CONTACT_TIME_SCALE, T.NET_TIME_SCALE, smooth(T.CONTACT_FREEZE, T.CONTACT_FREEZE + 0.55, this.contactT));
+  }
+
+  /** Time scale of a subclass's own phases (the base class has none). */
+  _extraScale() {
+    return 1;
+  }
+
+  /** Per-frame logic of a subclass's own phases. */
+  _extraUpdate() {}
 
   _progress() {
     const b = this.engine.ball;
@@ -1038,19 +1062,10 @@ export class SuperShot {
   update(state, dt) {
     const d = Math.min(Math.max(dt || 0, 0), 0.05);
     if (this.phase === 'idle') {
-      this._trackPossession(state);
-      this._lastCtrl = this.engine.controlledId;
-      const ready = this._ready(state);
-      this.hud.setStars(this.stars, this.stars >= T.STARS);
-      this.hud.setArmed(Boolean(ready && this.engine.chargingShot));
-      if (this._fxLinger) {
-        this.fx.update(d, d, null);
-        this._fxLinger = Math.max(0, this._fxLinger - d);
-      }
+      this._idleUpdate(state, d);
       return;
     }
-    this.hud.setStars(this.stars, false);
-    this.hud.setArmed(false);
+    this._activeHud();
     const e = this.engine;
     const paused = e.paused;
     const simDt = paused ? 0 : d * this.timeScale;
@@ -1058,7 +1073,9 @@ export class SuperShot {
     if (!paused) {
       if (this.phase === 'flight') {
         if (!this.contacted && this.plan && (e.ball.pos.x - this.gkX) * this.D >= -0.35) this._contact();
-        if (e.phase === 'goal') this._onGoal();
+        if (this.phase !== 'flight') {
+          // resolved by the contact (rival super shot: SUPER OBRONA)
+        } else if (e.phase === 'goal') this._onGoal();
         else if (this.flightSim > (this.plan?.tContact ?? 0.5) + 0.8 && e.phase === 'playing') this._forceGoal();
       } else if (this.phase === 'hold') {
         if (this.t >= T.HOLD_AFTER_GOAL) this._release();
@@ -1067,6 +1084,8 @@ export class SuperShot {
           this._finish();
           return;
         }
+      } else {
+        this._extraUpdate(state, d, simDt);
       }
       if (this.phase === 'hold' || this.phase === 'outro') this._settleBallInNet();
       if (this.knock) {
@@ -1079,6 +1098,23 @@ export class SuperShot {
     const fxScale = this.phase === 'freeze' ? 0.08 : Math.max(this.timeScale, 0.05);
     this.fx.update(d, paused ? 0 : d * fxScale, this._ballPos());
     this.sfx.update(d);
+  }
+
+  _idleUpdate(state, d) {
+    this._trackPossession(state);
+    this._lastCtrl = this.engine.controlledId;
+    const ready = this._ready(state);
+    this.hud.setStars(this.stars, this.stars >= T.STARS);
+    this.hud.setArmed(Boolean(ready && this.engine.chargingShot));
+    if (this._fxLinger) {
+      this.fx.update(d, d, null);
+      this._fxLinger = Math.max(0, this._fxLinger - d);
+    }
+  }
+
+  _activeHud() {
+    this.hud.setStars(this.stars, false);
+    this.hud.setArmed(false);
   }
 
   /** Keep the ball in the net after the goal (no bounce back out onto the pitch). */
@@ -1098,7 +1134,7 @@ export class SuperShot {
     b.pos.x = this.D * (HL + 0.7);
     b.pos.y = this.target.y;
     b.pos.z = this.target.z;
-    e._handleGoalScored?.('red');
+    e._handleGoalScored?.(this.team);
     this._onGoal();
   }
 

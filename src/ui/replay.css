@@ -60,6 +60,15 @@
   clip-path: polygon(var(--cut, 12px) 0, 100% 0, 100% 100%, 0 100%);
 }
 
+/* HIPER STRZAŁ replay: the gold of its QTE ring / trail on the mark */
+.replay-layer[data-kind='hyper'] .replay-bug-mark {
+  background: #ffd23f;
+}
+
+.replay-layer[data-kind='hyper'] .replay-bug-mark i {
+  border-right-color: var(--ink-900, #06142e);
+}
+
 /* rewind glyph: two left-pointing triangles */
 .replay-bug-mark i {
   width: 0;

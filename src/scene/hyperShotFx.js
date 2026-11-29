@@ -148,6 +148,7 @@ export class HyperShotFx {
     this.sampleCount = 0;
     this.trailOn = false;
     this.trailIntensity = 0;
+    this.trailGain = 1; // < 1: toned-down ribbon (goal replay)
     this.ribbons = [
       new Ribbon(this.root, this.trailMax, { width: 0.9, color: new THREE.Color(1.0, 0.62, 0.08), power: 1.15 }),
       new Ribbon(this.root, this.trailMax, { width: 0.4, color: new THREE.Color(1, 1, 0.92), power: 1.6 }),
@@ -185,7 +186,7 @@ export class HyperShotFx {
       if (this.trailIntensity < 0.01) this.sampleCount = 0;
     }
     const cam = this.camera?.position || this._v.set(0, 20, -30);
-    for (const r of this.ribbons) r.update(this.samples, this.sampleCount, cam, this.time, this.trailIntensity);
+    for (const r of this.ribbons) r.update(this.samples, this.sampleCount, cam, this.time, this.trailIntensity * this.trailGain);
   }
 
   // ---------------------------------------------------------------- shock rings

@@ -1,4 +1,4 @@
-// Pre-match intro cinematic ("WISŁA LEGOOOL!").
+// Pre-match intro cinematic ("HEJ WISŁA GOOOL!").
 //   A  establishing orbit over the night stadium (fans streaming to the main gate below)
 //   B  FPV drone dive: main gate → past the Okrąglak → over its roof → corner gap → pitch → tunnel
 //   C  walkout: referee + both drafted sixes walk out of the inflatable tunnel in two columns

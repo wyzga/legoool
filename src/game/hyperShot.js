@@ -8,7 +8,7 @@
 // over the receiver (shoot: D / Space, pad X, touch STRZAŁ). Cooldown between triggers; never during
 // set-piece setup, while the super shot runs, or for blue.
 //
-// Press: graded perfect / good / early / late -> goal odds P_GOAL (≈85 / 70 / 40 %). The shot type comes
+// Press: graded perfect / good / early / late -> goal odds P_GOAL (≈85 / 20 / 20 %). The shot type comes
 // from the meeting height and how the receiver stands to the goal (back to goal: PRZEWROTKA, side-on:
 // NOŻYCE or STRZAŁ GŁOWĄ, facing: WOLEJ / STRZAŁ GŁOWĄ / GŁOWĄ SZCZUPAKIEM). Cinematic: 360° camera orbit
 // while he runs in, takes off and meets the ball (time scale solved so ball and pose meet exactly), a
@@ -60,7 +60,7 @@ export const HYPER_TUNING = Object.freeze({
   RESUME_RAMP: 0.3, // no press: back to full speed
 
   // --- odds
-  P_GOAL: { perfect: 0.85, good: 0.7, early: 0.4, late: 0.4 },
+  P_GOAL: { perfect: 0.85, good: 0.2, early: 0.2, late: 0.2 }, // only a perfect press is a real chance
   MISS_SPLIT: { save: 0.55, woodwork: 0.25, wide: 0.2 },
 
   // --- cinematic (real seconds)
@@ -261,6 +261,8 @@ export class HyperShot {
     this._forceOutcome = null;
     this._autoPress = null;
     this._fxLinger = 0;
+    this._fxLent = false; // goal replay (replay.js) drives this.fx while it plays
+    this.seq = 0; // +1 per QTE: ties the goal replay's recorded frames to one sequence
     this.lastResult = null;
     this.history = [];
 
@@ -273,6 +275,7 @@ export class HyperShot {
     this._center = new THREE.Vector3();
     this._pose = { ...NEUTRAL };
     this._pose2 = { ...NEUTRAL };
+    this._poseOut = { x: 0, z: 0, lift: 0, yaw: 0, touchdown: false };
     this._euler = new THREE.Euler();
     this._probe = { pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, curve: 0 };
     this._calib = new WeakMap();
@@ -569,6 +572,7 @@ export class HyperShot {
     const e = this.engine;
     const w = this.world;
     this._dir = attackDir('red');
+    this.seq++;
     this.phase = 'qte';
     this.t = 0;
     this.receiver = r;
@@ -1366,7 +1370,7 @@ export class HyperShot {
     const e = this.engine;
     if (this.phase === 'idle') {
       if (state && !e.paused) this._scan();
-      if (this._fxLinger) {
+      if (this._fxLinger && !this._fxLent) {
         this.fx.update(d, d, null);
         this._fxLinger = Math.max(0, this._fxLinger - d);
       }
@@ -1403,7 +1407,7 @@ export class HyperShot {
     if (this.phase !== 'outro' && this.phase !== 'resume') this._updateCamera(d);
     const fxScale = this.phase === 'strike' ? 0.05 : Math.max(this.timeScale, 0.05);
     const showBall = this.phase !== 'qte' && this.phase !== 'resume' && this.phase !== 'outro';
-    this.fx.update(d, paused ? 0 : d * fxScale, showBall ? this._ballPos() : null);
+    if (!this._fxLent) this.fx.update(d, paused ? 0 : d * fxScale, showBall ? this._ballPos() : null);
     this.sfx.update(d);
   }
 
@@ -1472,10 +1476,12 @@ export class HyperShot {
   // ===========================================================================
   // Striker pose (LegoPlayerVisual.poseOverride)
   // ===========================================================================
-  _kickNode(v) {
+  // k: the sequence context (kind / gs / nod / yaws / contact plan) — `this` live, a recorded clip in
+  // the goal replay (replayClip()), so both run through exactly the same rig code.
+  _kickNode(v, k = this) {
     const n = v.nodes || {};
-    if (this.kind === 'header_jump' || this.kind === 'header_dive') return n.head || null;
-    const left = this.kind === 'scissors' ? this.gs > 0 : Boolean(v.leftFooted);
+    if (k.kind === 'header_jump' || k.kind === 'header_dive') return n.head || null;
+    const left = k.kind === 'scissors' ? k.gs > 0 : Boolean(v.leftFooted);
     return (left ? n.legL : n.legR) || n.legR || n.legL || null;
   }
 
@@ -1526,26 +1532,26 @@ export class HyperShot {
   }
 
   /** Strike point (world) of the current pose. */
-  _strikePoint(v, c, out) {
-    const node = this._kickNode(v);
-    const isHead = this.kind === 'header_jump' || this.kind === 'header_dive';
-    const nl = this.visual?.nodes || {};
+  _strikePoint(v, c, out, k = this) {
+    const node = this._kickNode(v, k);
+    const isHead = k.kind === 'header_jump' || k.kind === 'header_dive';
+    const nl = v.nodes || {};
     const loc = isHead ? c.head : node === nl.legL ? c.legL : c.legR;
     if (!node || !loc) return out.set(v.root.position.x, 2, v.root.position.z);
     return node.localToWorld(out.copy(loc));
   }
 
   /** Apply a pose (channels in `p`) + root xz + body lift; rotation about the body centre. */
-  _applyPose(v, c, p, yaw, x, z, lift) {
+  _applyPose(v, c, p, yaw, x, z, lift, k = this) {
     const sign = v.limbSwingSign || 1;
     const n = v.nodes || {};
-    const swap = this.kind === 'scissors' ? this.gs > 0 : Boolean(v.leftFooted) && this.kind !== 'header_jump' && this.kind !== 'header_dive';
+    const swap = k.kind === 'scissors' ? k.gs > 0 : Boolean(v.leftFooted) && k.kind !== 'header_jump' && k.kind !== 'header_dive';
     const legKick = p.legR;
     const legOther = p.legL;
     const legL = swap ? legKick : legOther;
     const legR = swap ? legOther : legKick;
-    const roll = p.roll * (this.kind === 'scissors' ? this.gs : 1);
-    const spinScale = this.kind === 'scissors' ? this.gs : this.kind === 'header_jump' || this.kind === 'header_dive' || this.kind === 'volley' ? this.nod : 1;
+    const roll = p.roll * (k.kind === 'scissors' ? k.gs : 1);
+    const spinScale = k.kind === 'scissors' ? k.gs : k.kind === 'header_jump' || k.kind === 'header_dive' || k.kind === 'volley' ? k.nod : 1;
     const spin = p.spin * spinScale;
     if (n.legL) n.legL.rotation.x = legL * sign;
     if (n.legR) n.legR.rotation.x = legR * sign;
@@ -1590,87 +1596,79 @@ export class HyperShot {
     if (v.passRingMesh) v.passRingMesh.visible = false;
   }
 
-  _poseStriker(v) {
-    const c = this._calibrate(v);
-    const K = POSES[this.kind] || POSES.bicycle;
-    const ph = this.phase;
+  /** Contact plan: where the root must be for the strike point to sit on the meeting point. */
+  _contactRoot(v, c, k) {
     const pose = this._pose;
-    const r = this.receiver;
-    if (!r) return;
+    sampleKeys((POSES[k.kind] || POSES.bicycle).pre, 1, pose);
+    this._applyPose(v, c, pose, k.kindYaw, 0, 0, 0, k);
+    v.root.updateWorldMatrix(true, true);
+    const s = this._strikePoint(v, c, this._v, k);
+    const m = k.meet;
+    return { x: m.x - s.x, z: m.z - s.z, lift: m.y - s.y };
+  }
 
-    // contact plan (first frame): where the root must be for the strike point to sit on the ball
-    if (!this.contactRoot) {
-      sampleKeys(K.pre, 1, pose);
-      this._applyPose(v, c, pose, this.kindYaw, 0, 0, 0);
+  /** Run-in / take-off / contact at u (0..1), stride phase runPhase, strike point glued onto ballPos. */
+  _poseCine(v, c, k, u, runPhase, ballPos) {
+    const K = POSES[k.kind] || POSES.bicycle;
+    const pose = this._pose;
+    const CR = k.contactRoot;
+    sampleKeys(K.pre, u, pose);
+    // running stride before the take-off
+    const run = 1 - smooth(K.takeoff - 0.15, K.takeoff, u);
+    if (run > 0) {
+      const sw = Math.sin(runPhase);
+      pose.legL += sw * 0.7 * run;
+      pose.legR -= sw * 0.7 * run;
+      pose.armL -= sw * 0.5 * run;
+      pose.armR += sw * 0.5 * run;
+    }
+    const yaw = k.yaw0 + wrap(k.kindYaw - k.yaw0) * smooth(0.05, K.takeoff, u);
+    const kx = smooth(0, 0.92, u);
+    let x = lerp(k.start.x, CR.x, kx);
+    let z = lerp(k.start.z, CR.z, kx);
+    const s = clamp((u - K.takeoff) / (1 - K.takeoff), 0, 1);
+    let lift = u < K.takeoff ? 0.04 * Math.abs(Math.sin(runPhase)) * run : CR.lift * easeOut(s);
+    this._applyPose(v, c, pose, yaw, x, z, lift, k);
+    // last stretch: glue the strike point onto the ball
+    const kc = smooth(0.6, 0.985, u);
+    if (kc > 0 && ballPos) {
       v.root.updateWorldMatrix(true, true);
-      const s = this._strikePoint(v, c, this._v);
-      const m = this.meet;
-      this.contactRoot = { x: m.x - s.x, z: m.z - s.z, lift: m.y - s.y };
+      const sp = this._strikePoint(v, c, this._v, k);
+      const bp = ballPos;
+      const dx = bp.x - sp.x;
+      const dy = bp.y - sp.y;
+      const dz = bp.z - sp.z;
+      const dl = Math.hypot(dx, dy, dz) || 1;
+      const gap = Math.min(dl, BALL_RADIUS * 0.8);
+      x += (dx - (dx / dl) * gap) * kc;
+      z += (dz - (dz / dl) * gap) * kc;
+      lift += (dy - (dy / dl) * gap) * kc;
+      this._applyPose(v, c, pose, yaw, x, z, lift, k);
     }
-    const CR = this.contactRoot;
+    const o = this._poseOut;
+    o.x = x;
+    o.z = z;
+    o.lift = lift;
+    o.yaw = yaw;
+    o.touchdown = false;
+    return o;
+  }
 
-    if (ph === 'cine') {
-      const u = clamp(this.t / T.CINE_SEC, 0, 1);
-      sampleKeys(K.pre, u, pose);
-      // running stride before the take-off
-      const run = 1 - smooth(K.takeoff - 0.15, K.takeoff, u);
-      if (run > 0) {
-        const sw = Math.sin(this._runPhase);
-        pose.legL += sw * 0.7 * run;
-        pose.legR -= sw * 0.7 * run;
-        pose.armL -= sw * 0.5 * run;
-        pose.armR += sw * 0.5 * run;
-      }
-      const yaw = this.yaw0 + wrap(this.kindYaw - this.yaw0) * smooth(0.05, K.takeoff, u);
-      const kx = smooth(0, 0.92, u);
-      let x = lerp(this.start.x, CR.x, kx);
-      let z = lerp(this.start.z, CR.z, kx);
-      const s = clamp((u - K.takeoff) / (1 - K.takeoff), 0, 1);
-      let lift = u < K.takeoff ? 0.04 * Math.abs(Math.sin(this._runPhase)) * run : CR.lift * easeOut(s);
-      this._applyPose(v, c, pose, yaw, x, z, lift);
-      // last stretch: glue the strike point onto the ball
-      const kc = smooth(0.6, 0.985, u);
-      if (kc > 0) {
-        v.root.updateWorldMatrix(true, true);
-        const sp = this._strikePoint(v, c, this._v);
-        const bp = this.engine.ball.pos;
-        const dx = bp.x - sp.x;
-        const dy = bp.y - sp.y;
-        const dz = bp.z - sp.z;
-        const dl = Math.hypot(dx, dy, dz) || 1;
-        const gap = Math.min(dl, BALL_RADIUS * 0.8);
-        x += (dx - (dx / dl) * gap) * kc;
-        z += (dz - (dz / dl) * gap) * kc;
-        lift += (dy - (dy / dl) * gap) * kc;
-        this._applyPose(v, c, pose, yaw, x, z, lift);
-      }
-      this.contactActual = { x, z, lift, yaw };
-      r.pos.x = v.root.position.x;
-      r.pos.z = v.root.position.z;
-      this._center.set(v.root.position.x, c.center + lift + 0.2, v.root.position.z);
-      return;
-    }
-
-    // after the strike: follow-through, fall, land, get up
-    const A = this.contactActual || { x: CR.x, z: CR.z, lift: CR.lift, yaw: this.kindYaw };
-    const t = ph === 'strike' ? 0 : this.postSim;
+  /** After the strike, t s of game time on: follow-through, fall, land, get up. */
+  _posePost(v, c, k, t) {
+    const K = POSES[k.kind] || POSES.bicycle;
+    const pose = this._pose;
+    const CR = k.contactRoot;
+    const A = k.contactActual || { x: CR.x, z: CR.z, lift: CR.lift, yaw: k.kindYaw };
     const w = clamp(t / T.POST_SEC, 0, 1);
     sampleKeys(K.post, w, pose);
     const landLift = K.lie ? 0.42 - c.center : 0;
     // ballistic fall from the contact height
     const fall = A.lift + 1.2 * t + 0.5 * GRAVITY * t * t;
     let lift = Math.max(landLift, fall);
-    if (fall <= landLift && !this.landed && t > 0) {
-      this.landed = true;
-      const rx = v.root.position.x;
-      const rz = v.root.position.z;
-      this.fx.landing(rx, rz);
-      this.world.brickFx?._burst?.({ x: rx, z: rz, y: 0.1, count: 12, speed: [2, 5], up: [2.5, 5], palette: [[0x1b7a37, 0x166a2f, 0x2a8f45], [0xf4f5f7]] });
-      this.fx.shake(0.15);
-    }
     // drift while airborne / sliding
-    const g = this.g;
-    const drift = { bicycle: [0.6, 0], scissors: [0.2, 0], volley: [-0.4, 0], header_jump: [0.35, 0], header_dive: [0, 1.5] }[this.kind] || [0, 0];
+    const g = k.g;
+    const drift = { bicycle: [0.6, 0], scissors: [0.2, 0], volley: [-0.4, 0], header_jump: [0.35, 0], header_dive: [0, 1.5] }[k.kind] || [0, 0];
     const fy = Math.sin(A.yaw);
     const fz = Math.cos(A.yaw);
     const kd = easeOut(clamp(t / (T.POST_SEC * 1.3), 0, 1));
@@ -1682,10 +1680,114 @@ export class HyperShot {
       for (const ch of CHANNELS) pose[ch] = lerp(pose[ch], NEUTRAL[ch], up);
       lift = lerp(lift, 0, up);
     }
-    this._applyPose(v, c, pose, A.yaw, x, z, lift);
+    this._applyPose(v, c, pose, A.yaw, x, z, lift, k);
+    const o = this._poseOut;
+    o.x = x;
+    o.z = z;
+    o.lift = lift;
+    o.yaw = A.yaw;
+    o.touchdown = fall <= landLift && t > 0;
+    return o;
+  }
+
+  _poseStriker(v) {
+    const c = this._calibrate(v);
+    const ph = this.phase;
+    const r = this.receiver;
+    if (!r) return;
+
+    // contact plan (first frame): where the root must be for the strike point to sit on the ball
+    if (!this.contactRoot) this.contactRoot = this._contactRoot(v, c, this);
+
+    if (ph === 'cine') {
+      const u = clamp(this.t / T.CINE_SEC, 0, 1);
+      const o = this._poseCine(v, c, this, u, this._runPhase, this.engine.ball.pos);
+      this.contactActual = { x: o.x, z: o.z, lift: o.lift, yaw: o.yaw };
+      r.pos.x = v.root.position.x;
+      r.pos.z = v.root.position.z;
+      this._center.set(v.root.position.x, c.center + o.lift + 0.2, v.root.position.z);
+      return;
+    }
+
+    // after the strike: follow-through, fall, land, get up
+    const t = ph === 'strike' ? 0 : this.postSim;
+    const o = this._posePost(v, c, this, t);
+    if (o.touchdown && !this.landed) {
+      this.landed = true;
+      const rx = v.root.position.x;
+      const rz = v.root.position.z;
+      this.fx.landing(rx, rz);
+      this.world.brickFx?._burst?.({ x: rx, z: rz, y: 0.1, count: 12, speed: [2, 5], up: [2.5, 5], palette: [[0x1b7a37, 0x166a2f, 0x2a8f45], [0xf4f5f7]] });
+      this.fx.shake(0.15);
+    }
     r.pos.x = v.root.position.x;
     r.pos.z = v.root.position.z;
-    this._center.set(v.root.position.x, c.center + lift, v.root.position.z);
+    this._center.set(v.root.position.x, c.center + o.lift, v.root.position.z);
+  }
+
+  // ===========================================================================
+  // Goal replay hooks (replay.js records these frames with its snapshots and re-poses the striker
+  // through the same rig code above, deterministically from the recorded phase)
+  // ===========================================================================
+  /**
+   * This frame's sequence state into out (Float32Array, REPLAY_FRAME_LEN): [stage, u, runPhase, postT,
+   * trail, ignite, seq, swirl]. stage: 0 off / striker procedural, 1 QTE (procedural run-in), 2 cine
+   * (keyframed run-in -> contact at u), 3 after the strike (follow-through at postT s game time).
+   */
+  replayFrame(out) {
+    const ph = this.phase;
+    const stage = ph === 'qte' ? 1 : ph === 'cine' ? 2 : ph === 'strike' || ph === 'launch' || ph === 'flight' || ph === 'result' ? 3 : 0;
+    out[0] = stage;
+    out[1] = stage === 2 ? clamp(this.t / T.CINE_SEC, 0, 1) : stage === 3 ? 1 : 0;
+    out[2] = this._runPhase || 0;
+    out[3] = stage === 3 && ph !== 'strike' ? this.postSim || 0 : 0;
+    out[4] = this.fx.trailOn ? 1 : 0;
+    out[5] = this.fx.igniteTarget || 0;
+    out[6] = this.seq;
+    out[7] = this.fx.swirlAmount || 0;
+    return stage;
+  }
+
+  /** Constants of the running sequence (after the strike; null before): kind, actors, contact plan. */
+  replayClip() {
+    if (!this.kind || !this.meet || !this.receiver || !this.contactRoot) return null;
+    const cp = (o) => (o ? { ...o } : null);
+    return {
+      seq: this.seq,
+      kind: this.kind,
+      name: SHOT_NAMES[this.kind] || '',
+      receiverId: this.receiver.id,
+      gkId: this.gk?.id ?? null,
+      outcome: this.outcome,
+      D: this.D,
+      gs: this.gs,
+      nod: this.nod,
+      kindYaw: this.kindYaw,
+      yaw0: this.yaw0,
+      start: cp(this.start),
+      g: cp(this.g),
+      meet: { x: this.meet.x, y: this.meet.y, z: this.meet.z },
+      target: cp(this.target),
+      contactRoot: cp(this.contactRoot),
+      contactActual: cp(this.contactActual),
+    };
+  }
+
+  /** Re-pose visual v from a recorded frame (stage 2: u / runPhase, ballPos for the contact glue; 3: postT). */
+  poseReplay(v, clip, stage, u, runPhase, postT, ballPos) {
+    if (!v || !clip || (stage !== 2 && stage !== 3)) return false;
+    const c = this._calibrate(v);
+    if (!clip.contactRoot) clip.contactRoot = this._contactRoot(v, c, clip);
+    if (stage === 2) this._poseCine(v, c, clip, clamp(u, 0, 1), runPhase, ballPos);
+    else this._posePost(v, c, clip, Math.max(0, postT));
+    return true;
+  }
+
+  /** The goal replay borrows this.fx (trail / aura / rings) while it plays; false hands it back cleared. */
+  lendFx(on) {
+    this._fxLent = Boolean(on);
+    if (!on) this.fx.clear();
+    return this.fx;
   }
 
   // ===========================================================================

@@ -660,6 +660,7 @@ export class MatchHud {
     this._lastFulltime = false;
     this.hideGoalBanner();
     this._els['pause-modal']?.classList.add('hidden');
+    document.body.classList.remove('match-paused');
     this._els['fulltime-modal']?.classList.add('hidden');
     this._els.toast?.classList.remove('is-visible');
     this._summaryApi?.dispose();
@@ -779,12 +780,15 @@ export class MatchHud {
     this._els['power-row'].classList.toggle('is-charging', chargePct > 0);
 
     // 4. Pause & Full-Time Modals
-    const isFulltime = state.phase === 'fulltime';
-    const isPaused = Boolean(state.paused) && !isFulltime;
+    // the summary waits for the full-time whistle wind-down (ball rolling on, players easing off)
+    const isFulltime = state.phase === 'fulltime' && !(state.whistleWindDown > 0);
+    const isPaused = Boolean(state.paused) && state.phase !== 'fulltime';
 
     if (isPaused !== this._lastPaused) {
       this._lastPaused = isPaused;
       this._els['pause-modal'].classList.toggle('hidden', !isPaused);
+      // celebration / replay overlays sit above the HUD: step them aside so the menu is clickable
+      document.body.classList.toggle('match-paused', isPaused);
       if (isPaused) {
         this._modalBtnIndex = 0;
         this._updateModalFocus();

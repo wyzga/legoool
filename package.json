@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "WISŁA LEGOOOL! — nocny mecz 6v6 (Three.js)",
+  "description": "HEJ WISŁA GOOOL! — nocny mecz 6v6 (Three.js)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

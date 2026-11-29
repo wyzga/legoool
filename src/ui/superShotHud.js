@@ -147,6 +147,19 @@ export class SuperShotHud {
     this.layer.classList.toggle('show-title', on);
   }
 
+  /**
+   * Title card theme for the rival's super shot (rivalSuperShot.js): { word, team: 'blue' | 'red', sub }
+   * — blue flag "SUPER STRZAŁ!" + the rival's name, or "SUPER OBRONA!" + our keeper's name; the
+   * name line stays visible in the cinematic. null = the red SUPER STRZAŁ card.
+   */
+  theme(opts = null) {
+    const word = this.layer.querySelector('.ss-title-word');
+    if (word) word.textContent = opts?.word || 'Super strzał!';
+    this.layer.classList.toggle('ss-t-blue', opts?.team === 'blue');
+    this.layer.classList.toggle('ss-t-sub', Boolean(opts?.sub));
+    if (opts?.sub) this.el['title-sub'].textContent = opts.sub;
+  }
+
   // ---------------------------------------------------------------- cinematic
   cine(on) {
     document.body.classList.toggle('ss-cine', on);
@@ -223,6 +236,7 @@ export class SuperShotHud {
   reset() {
     this.hideAim();
     this.title(false);
+    this.theme(null);
     this.cine(false);
     this.speedLines(0);
     this.setArmed(false);

@@ -684,13 +684,14 @@ export class PostFX {
 
   render(scene, camera, dt = 1 / 60) {
     const renderer = this.renderer;
-    const step = clamp(Number.isFinite(dt) ? dt : 1 / 60, 1 / 240, 0.1);
+    // frozen (pause, world.js): grain, flashes, grade and DOF hold still; same picture every frame
+    const step = this.frozen ? 0 : clamp(Number.isFinite(dt) ? dt : 1 / 60, 1 / 240, 0.1);
     this.time += step;
     camera.updateMatrixWorld();
     this._vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
 
     this._updateDrive(camera, step);
-    this._watchPerf(step);
+    if (step > 0) this._watchPerf(step);
 
     if (!this.enabled || this.quality === 'off' || !this.supported) {
       renderer.setRenderTarget(null);
@@ -1004,7 +1005,7 @@ export class PostFX {
         }
       }
       if (!Number.isFinite(maxD) || maxD > 0.2) cut = true;
-      else this.motionMetric = (maxD * (1 / 60)) / step;
+      else if (step > 0) this.motionMetric = (maxD * (1 / 60)) / step;
     }
     // Hard camera cut: big jump in position or view (celebration -> kickoff TV cut, intro end,
     // snapNext) or a cinematic context being released. Snap DOF / cinematic off instantly

@@ -7,7 +7,7 @@
 //   ball carrier while 1 covers and others mark), progressive passing upfield, dribbling around tackles,
 //   and accurate shooting inside range scaled by difficulty!
 
-import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING } from './constants.js';
+import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING } from './constants.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
 import { WEATHER_RULES } from './weatherRules.js';
@@ -48,7 +48,7 @@ export function findBestPassTarget(
   opponents,
   aimX,
   aimZ,
-  { allowGK = false, preferForward = false, isLob = false, minDist = 3.2, maxDist = 38.0 } = {}
+  { allowGK = false, preferForward = false, isLob = false, minDist = 3.2, maxDist = 38.0, avoidBlocked = false } = {}
 ) {
   const aimLen = Math.hypot(aimX, aimZ);
   const dirX = aimLen > 1e-4 ? aimX / aimLen : Math.sin(passer.yaw);
@@ -105,6 +105,12 @@ export function findBestPassTarget(
       );
       if (dLane < 2.2) {
         laneRisk += (2.2 - dLane) * (isLob ? 4.0 : 13.5);
+      }
+      // AI passers (avoidBlocked): a ground pass straight through a man standing in the lane is a give-away
+      // (PRESS_TUNING.PASS_BLOCK_*), so build up around him instead
+      if (avoidBlocked && !isLob && dLane < PRESS_TUNING.PASS_BLOCK_RADIUS) {
+        const dOpp = Math.hypot(opp.pos.x - passer.pos.x, opp.pos.z - passer.pos.z);
+        if (dOpp < dist) laneRisk += PRESS_TUNING.PASS_BLOCK_PENALTY * (1 - dLane / PRESS_TUNING.PASS_BLOCK_RADIUS);
       }
       const dMate = Math.hypot(opp.pos.x - mate.pos.x, opp.pos.z - mate.pos.z);
       if (dMate < 3.4) {
@@ -167,12 +173,14 @@ export function movePlayerToward(
 
   const canSprint = sprint && !player.sprintExhausted && player.stamina > 0.02 && dist > arrivalRadius * 1.4;
 
-  // Base speeds calibrated to 60x38 pitch + player pace stat (60..95)
+  // Base speeds calibrated to 60x38 pitch + player pace stat (60..95) — PACE_TUNING (constants.js)
+  const P = PACE_TUNING;
   const paceNorm = clamp((player.stats.pac - 60) / 35, 0, 1);
-  const jogSpeed = (7.6 + paceNorm * 1.35) * speedMult;
-  const sprintSpeed = (11.1 + paceNorm * 1.85) * speedMult;
+  const gkMult = player.isGK ? P.GK_SPEED_MULT : 1.0;
+  const jogSpeed = (P.JOG_BASE + paceNorm * P.JOG_PACE) * speedMult * gkMult;
+  const sprintSpeed = (P.SPRINT_BASE + paceNorm * P.SPRINT_PACE) * speedMult * gkMult;
   // Running with the ball is slower than without it (more so flat-out) so defenders can recover
-  const dribbleFactor = player.hasBall ? (canSprint ? 0.86 : 0.92) : 1.0;
+  const dribbleFactor = player.hasBall ? (canSprint ? P.DRIBBLE_SPRINT : P.DRIBBLE_JOG) : 1.0;
 
   let desiredVx = 0;
   let desiredVz = 0;
@@ -189,7 +197,7 @@ export function movePlayerToward(
   }
 
   // Responsive arcade-sim acceleration
-  const accel = (isControlled ? 38.0 : 28.0) * WEATHER_RULES.accel; // snow: slower to get going
+  const accel = (isControlled ? P.ACCEL_CONTROLLED : P.ACCEL_AI) * gkMult * WEATHER_RULES.accel; // snow: slower to get going
   const blend = 1 - Math.exp(-accel * dt * 0.45);
   player.vel.x += (desiredVx - player.vel.x) * blend;
   player.vel.z += (desiredVz - player.vel.z) * blend;
@@ -235,7 +243,7 @@ export function movePlayerToward(
 /**
  * Assigns non-overlapping tactical roles for AI players once per frame so teams NEVER clump!
  */
-export function assignTeamAIRoles(players, ball, controlledId) {
+export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null) {
   const redOutfield = [];
   const blueOutfield = [];
 
@@ -246,15 +254,29 @@ export function assignTeamAIRoles(players, ball, controlledId) {
   }
 
   const distToBall = (p) => Math.hypot(p.pos.x - ball.pos.x, p.pos.z - ball.pos.z);
+  // Sticky: the previous presser keeps the job until someone is PRESSER_SWAP_MARGIN nearer the ball
+  // A beaten presser (stumbling / backing off after a failed lunge) hands the job to the next man (the cover steps up)
+  const beaten = (p) => p.stunTimer > 0 || (p.pressRecover || 0) > 0;
+  const sticky = (sorted, prevId) => {
+    if (sorted.length >= 2 && beaten(sorted[0]) && !beaten(sorted[1])) {
+      sorted = [sorted[1], sorted[0], ...sorted.slice(2)];
+    }
+    if (!prevId || sorted.length < 2 || sorted[0].id === prevId) return sorted;
+    const prev = sorted.find((p) => p.id === prevId);
+    if (!prev || beaten(prev) || distToBall(prev) > distToBall(sorted[0]) + PRESS_TUNING.PRESSER_SWAP_MARGIN) return sorted;
+    return [prev, ...sorted.filter((p) => p !== prev)];
+  };
 
   blueOutfield.sort((a, b) => distToBall(a) - distToBall(b));
-  const bluePresserId = blueOutfield[0]?.id || null;
-  const blueCoverId = blueOutfield[1]?.id || null;
+  const blueOrder = sticky(blueOutfield, prevRoles?.bluePresserId);
+  const bluePresserId = blueOrder[0]?.id || null;
+  const blueCoverId = blueOrder[1]?.id || null;
 
   // Among non-controlled Red outfielders, designate at most one nearby helper to chase loose ball / press
-  const redNonControlled = redOutfield
-    .filter((p) => p.id !== controlledId)
-    .sort((a, b) => distToBall(a) - distToBall(b));
+  const redNonControlled = sticky(
+    redOutfield.filter((p) => p.id !== controlledId).sort((a, b) => distToBall(a) - distToBall(b)),
+    prevRoles?.redClosestAiId
+  );
   const redClosestAiId = redNonControlled[0]?.id || null;
 
   return {
@@ -810,6 +832,90 @@ export function evaluateShotChance(player, goalX, opponents) {
   return clamp(0.55 * distF + 0.45 * angleF - blockers * 0.3, 0, 1);
 }
 
+const COS_LUNGE_MAX = Math.cos((PRESS_TUNING.LUNGE_MAX_ANGLE_DEG * Math.PI) / 180);
+
+/**
+ * One AI defender pressing the ball carrier (blue's presser / red's helper), PRESS_TUNING:
+ * closes down goal-side, jockeys at JOCKEY_DIST (JOCKEY_DIST_CLOSE once engaged for cfg.engageSec) and
+ * lunges only when engaged long enough, within cfg.range, from the front / side of the carrier's run, with
+ * cfg.chance per check. Near his own goal a defender who has been beaten may still lunge from behind
+ * (DESPERATE_CHANCE: fouls / penalties). After a failed lunge (player.pressRecover, set by the engine) he
+ * just jockeys. cfg: { range, chance, engageSec, cooldown, pressRange, speedMult, lateral? } (lateral: second
+ * presser's sideways offset). Returns true if it lunged.
+ */
+function aiPressCarrier(player, owner, dt, actions, cfg) {
+  const T = PRESS_TUNING;
+  const dx = owner.pos.x - player.pos.x;
+  const dz = owner.pos.z - player.pos.z;
+  const distToCarrier = Math.hypot(dx, dz);
+
+  // Engage clock: time spent shadowing this carrier up close
+  if (player.pressTargetId !== owner.id) {
+    player.pressTargetId = owner.id;
+    player.pressEngage = 0;
+  }
+  if (distToCarrier <= T.ENGAGE_RANGE) player.pressEngage = (player.pressEngage || 0) + dt;
+  else player.pressEngage = Math.max(0, (player.pressEngage || 0) - T.ENGAGE_DECAY * dt);
+  const recovering = (player.pressRecover || 0) > 0;
+  const nearBox = Math.hypot(owner.pos.x - ownGoalX(player.team), owner.pos.z) < T.SECOND_PRESS_ZONE;
+  const engaged = player.pressEngage >= cfg.engageSec * (nearBox ? T.BOX_ENGAGE_MULT : 1); // commits sooner near his goal
+
+  // Angle vs the carrier's run: 1 = straight in front of him, -1 = right behind
+  const sp = Math.hypot(owner.vel.x, owner.vel.z);
+  const fx = sp > 1.5 ? owner.vel.x / sp : Math.sin(owner.yaw);
+  const fz = sp > 1.5 ? owner.vel.z / sp : Math.cos(owner.yaw);
+  const cosFront = distToCarrier > 1e-3 ? -(dx * fx + dz * fz) / distToCarrier : 1;
+  const myGoalX = ownGoalX(player.team);
+
+  if (!owner.isGK && owner.stealImmuneTimer <= 0 && (owner.pressGuardTimer || 0) <= 0 && player.tackleCooldown <= 0 && !recovering && distToCarrier <= cfg.range) {
+    const goodAngle = cosFront >= COS_LUNGE_MAX;
+    const desperate = !goodAngle && Math.abs(owner.pos.x - myGoalX) < T.DESPERATE_ZONE;
+    if ((engaged && goodAngle) || desperate) {
+      player.aiTackleCheckTimer = Math.max(0, (player.aiTackleCheckTimer || 0) - dt);
+      if (player.aiTackleCheckTimer <= 0) {
+        player.aiTackleCheckTimer = T.LUNGE_CHECK_SEC * (0.8 + Math.random() * 0.4);
+        const chance = desperate
+          ? T.DESPERATE_CHANCE
+          : cfg.chance + (owner.animState === 'sprint' ? T.SPRINT_TOUCH_BONUS : 0);
+        if (Math.random() < chance) {
+          actions.tackle(player, dx, dz, cfg.cooldown);
+          return true;
+        }
+      }
+    }
+  }
+
+  // Goal-side shadow point (between the carrier and our goal), a touch ahead of his run
+  let gx = myGoalX - owner.pos.x;
+  let gz = -owner.pos.z;
+  const gl = Math.hypot(gx, gz) || 1;
+  gx /= gl;
+  gz /= gl;
+  let stand = engaged && !recovering ? T.JOCKEY_DIST_CLOSE : T.JOCKEY_DIST;
+  if (!recovering && nearBox) stand = Math.min(stand, T.JOCKEY_DIST_BOX);
+  // A second presser (cfg.lateral) shadows off the goal line on the side he already is, so the two never stack
+  let lx = 0;
+  let lz = 0;
+  if (cfg.lateral) {
+    const side = Math.sign(dx * gz - dz * gx) || 1; // (player - carrier) . perp(g), perp(g) = (-gz, gx)
+    lx = -gz * side * cfg.lateral;
+    lz = gx * side * cfg.lateral;
+  }
+  const lead = engaged && !recovering ? 0 : T.JOCKEY_LEAD_SEC; // engaged: holds his line, the carrier has to come to him
+  const tx = clamp(owner.pos.x + gx * stand + lx + owner.vel.x * lead, -PITCH.HALF_LENGTH + 0.5, PITCH.HALF_LENGTH - 0.5);
+  const tz = clamp(owner.pos.z + gz * stand + lz + owner.vel.z * lead, -PITCH.HALF_WIDTH + 0.5, PITCH.HALF_WIDTH - 0.5);
+  const close = distToCarrier <= T.ENGAGE_RANGE;
+  // A carrier running at him at pace: drop off at pace too (stays goal-side instead of being run over)
+  const carrierFast = sp > T.MATCH_PACE_SPEED;
+  movePlayerToward(player, tx, tz, dt, {
+    sprint: ((!close && distToCarrier < cfg.pressRange) || (close && carrierFast)) && player.stamina > 0.22,
+    speedMult: cfg.speedMult * (close && !carrierFast ? T.JOCKEY_SPEED_MULT : 1),
+    arrivalRadius: 0.35,
+    facePoint: owner.pos,
+  });
+  return false;
+}
+
 /**
  * Outfield AI for BOTH the 5 Red teammates and the 5 Blue outfield opponents.
  */
@@ -922,6 +1028,7 @@ export function updateOutfieldAI(player, ctx, dt) {
       const passTarget = findBestPassTarget(player, teammates, opponents, attackDir, 0, {
         allowGK: false,
         preferForward: true,
+        avoidBlocked: true,
         minDist: 4.2,
         maxDist: 30.0,
       });
@@ -1023,40 +1130,34 @@ export function updateOutfieldAI(player, ctx, dt) {
   // =========================================================================
   if (isBlue && owner && owner.team === 'red') {
     if (roles.bluePresserId === player.id) {
-      // Single designated presser closes down Red carrier with goal-side angle
-      const goalSideX = owner.pos.x - attackDir * 1.15; // slightly toward Blue's own goal
-      const goalSideZ = owner.pos.z * 0.96;
-      const distToCarrier = Math.hypot(owner.pos.x - player.pos.x, owner.pos.z - player.pos.z);
-
-      // Attempt timed tackle lunge if within range and cooldown ready
-      if (
-        !owner.isGK &&
-        distToCarrier <= difficulty.aiTackleRange &&
-        player.tackleCooldown <= 0 &&
-        owner.stealImmuneTimer <= 0
-      ) {
-        player.aiTackleCheckTimer = Math.max(0, (player.aiTackleCheckTimer || 0) - dt);
-        if (player.aiTackleCheckTimer <= 0) {
-          player.aiTackleCheckTimer = 0.22;
-          if (Math.random() < difficulty.aiTackleChance) {
-            const tx = owner.pos.x - player.pos.x;
-            const tz = owner.pos.z - player.pos.z;
-            actions.tackle(player, tx, tz, difficulty.aiTackleCooldown);
-            return;
-          }
-        }
-      }
-
-      movePlayerToward(player, goalSideX, goalSideZ, dt, {
-        sprint: distToCarrier > 3.2 && distToCarrier < difficulty.aiPressRange && player.stamina > 0.22,
+      // Single designated presser: closes down goal-side, jockeys, and lunges only when it's on (PRESS_TUNING)
+      aiPressCarrier(player, owner, dt, actions, {
+        range: difficulty.aiTackleRange,
+        chance: difficulty.aiLungeChance ?? 0.36,
+        engageSec: difficulty.aiEngageSec ?? 1.0,
+        cooldown: difficulty.aiTackleCooldown,
+        pressRange: difficulty.aiPressRange,
         speedMult: aiSpeedMult,
-        arrivalRadius: 0.45,
-        facePoint: owner.pos,
       });
       return;
     }
 
     if (roles.blueCoverId === player.id) {
+      // Near our box the cover becomes a second presser (the only time two close the carrier down), a bit
+      // more patient than the first one (PRESS_TUNING.SECOND_*)
+      const distOwnGoal = Math.hypot(owner.pos.x - ownGoalX(player.team), owner.pos.z);
+      if (!owner.isGK && distOwnGoal < PRESS_TUNING.SECOND_PRESS_ZONE) {
+        aiPressCarrier(player, owner, dt, actions, {
+          range: difficulty.aiTackleRange,
+          chance: (difficulty.aiLungeChance ?? 0.4) * PRESS_TUNING.SECOND_LUNGE_MULT,
+          engageSec: (difficulty.aiEngageSec ?? 0.6) * PRESS_TUNING.SECOND_ENGAGE_MULT,
+          cooldown: difficulty.aiTackleCooldown,
+          pressRange: difficulty.aiPressRange,
+          speedMult: aiSpeedMult * 0.96,
+          lateral: PRESS_TUNING.SECOND_LATERAL,
+        });
+        return;
+      }
       // Second defender holds covering lane 6.5 units goal-side to cut off shot/through-ball!
       // (authored for Blue defending +X: work in that frame, s = +1 in the 1st half)
       const s = -attackDir;
@@ -1083,25 +1184,15 @@ export function updateOutfieldAI(player, ctx, dt) {
     const myDist = Math.hypot(player.pos.x - owner.pos.x, player.pos.z - owner.pos.z);
 
     // If user is far away, nearest Red teammate steps in to contain/slow Blue carrier — and nicks it when he can
-    if (userDist > 7.5 && myDist < 12.5) {
-      if (myDist <= 2.1 && player.tackleCooldown <= 0 && owner.stealImmuneTimer <= 0 && !owner.isGK) {
-        player.aiTackleCheckTimer = Math.max(0, (player.aiTackleCheckTimer || 0) - dt);
-        if (player.aiTackleCheckTimer <= 0) {
-          player.aiTackleCheckTimer = 0.3;
-          if (Math.random() < 0.42) {
-            actions.tackle(player, owner.pos.x - player.pos.x, owner.pos.z - player.pos.z, 1.6);
-            return;
-          }
-        }
-      }
-      // (authored for Red defending −X: attackDir = +1 in the 1st half)
-      const containX = attackDir * clamp(attackDir * owner.pos.x - 2.2, -PITCH.HALF_LENGTH + 4.5, 22);
-      const containZ = owner.pos.z * 0.95;
-      movePlayerToward(player, containX, containZ, dt, {
-        sprint: myDist > 4.5 && player.stamina > 0.3,
+    // (calmer than blue's presser: PRESS_TUNING.RED_*)
+    if (userDist > PRESS_TUNING.RED_HELP_USER_DIST && myDist < PRESS_TUNING.RED_HELP_RANGE) {
+      aiPressCarrier(player, owner, dt, actions, {
+        range: PRESS_TUNING.RED_TACKLE_RANGE,
+        chance: PRESS_TUNING.RED_LUNGE_CHANCE,
+        engageSec: PRESS_TUNING.RED_ENGAGE_SEC,
+        cooldown: PRESS_TUNING.RED_TACKLE_COOLDOWN,
+        pressRange: PRESS_TUNING.RED_HELP_RANGE,
         speedMult: 0.95,
-        arrivalRadius: 0.65,
-        facePoint: owner.pos,
       });
       return;
     }

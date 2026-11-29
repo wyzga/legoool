@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WISŁA LEGOOOL! — broadcast-package UI
+   HEJ WISŁA GOOOL! — broadcast-package UI
    Navy ink panels, Wisła red, white type. One slant angle for "live" graphics.
    ========================================================================== */
 
@@ -426,9 +426,9 @@ img[hidden] {
 
 .wordmark-logo {
   display: block;
-  height: 52px;
+  height: 62px;
   width: auto;
-  margin: -6px 0;
+  margin: -9px 0;
 }
 
 .draft-heading {
@@ -1170,6 +1170,21 @@ img[hidden] {
   pointer-events: none;
 }
 
+/* Paused during a goal celebration / replay: their overlays (z 35–37, above the HUD) step aside so
+   the pause menu is visible and clickable; they come back as they were on resume */
+body.match-paused .celeb-layer,
+body.match-paused .replay-layer,
+body.match-paused .replay-wipe {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+body.match-paused .celeb-layer *,
+body.match-paused .replay-layer *,
+body.match-paused .replay-wipe * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 .hud-root {
   position: absolute;
   inset: 0;
@@ -1625,10 +1640,12 @@ img[hidden] {
 
 .gb-score {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 12px;
   padding: 0 24px;
   background: var(--ink);
+  white-space: nowrap;
 }
 
 .gb-code {
@@ -1639,6 +1656,9 @@ img[hidden] {
 }
 
 .gb-digits {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
   font-size: 44px;
   font-weight: 900;
   font-stretch: 62%;
@@ -2278,7 +2298,8 @@ img[hidden] {
   }
 
   .wordmark-logo {
-    height: 44px;
+    height: 54px;
+    margin: -7px 0;
   }
 
   .draft-settings {
@@ -2827,8 +2848,8 @@ body.is-touch .pause-controls {
   }
 
   .wordmark-logo {
-    height: 34px;
-    margin: -4px 0;
+    height: 46px;
+    margin: -8px 0;
   }
 
   .draft-heading,

@@ -19,6 +19,14 @@ const COL = {
   white: new THREE.Color('#ffffff'),
   blue: new THREE.Color('#3d8bff'),
   gold: new THREE.Color('#ffd76a'),
+  cyan: new THREE.Color('#9fe3ff'),
+};
+
+// Trail strands per theme (outer, white, core, spiral A, spiral B): red = Wisła (the human's super
+// shot), blue = the rival's super shot at our goal (rivalSuperShot.js)
+const TRAIL_THEMES = {
+  red: [[1.0, 0.1, 0.2], [1, 1, 1], [0.25, 0.55, 1.6], [1.2, 0.25, 0.3], [1, 1, 1]],
+  blue: [[0.12, 0.38, 1.25], [1, 1, 1], [0.7, 1.25, 1.6], [0.3, 0.6, 1.5], [1, 1, 1]],
 };
 
 export function makeGlowTexture() {
@@ -499,6 +507,19 @@ export class SuperShotFx {
     this.igniteTarget = clamp(v, 0, 1.6);
   }
 
+  /** 'red' (default) or 'blue': trail / aura / impact-ring colours. */
+  setTheme(team = 'red') {
+    const key = team === 'blue' ? 'blue' : 'red';
+    if (this._theme === key) return;
+    this._theme = key;
+    TRAIL_THEMES[key].forEach((c, i) => this.ribbons[i]?.color.setRGB(c[0], c[1], c[2]));
+    const blue = key === 'blue';
+    this.auraOuter.material.color.set(blue ? 0x2f6bff : 0xff2440);
+    this.auraCore.material.color.set(blue ? 0xbfe8ff : 0x4a90ff);
+    this._accA = blue ? COL.blue : COL.red;
+    this._accB = blue ? COL.cyan : COL.blue;
+  }
+
   _updateBall(dt, ballPos) {
     this.ignite += (this.igniteTarget - this.ignite) * (1 - Math.exp(-10 * dt));
     const on = this.ignite > 0.01 && ballPos;
@@ -681,9 +702,11 @@ export class SuperShotFx {
   impact(pos, dir) {
     const ground = this._v3.set(pos.x, 0.06, pos.z);
     this.ring(ground, UP, { from: 0.4, to: 8.5, dur: 0.75, color: COL.white });
-    this.ring(ground, UP, { from: 0.3, to: 5.5, dur: 0.6, color: COL.red, delay: 0.06 });
-    this.ring(pos, dir, { from: 0.3, to: 3.6, dur: 0.45, color: COL.blue });
-    this.ring(this._v.copy(pos).addScaledVector(dir, 1.6), dir, { from: 0.2, to: 2.6, dur: 0.5, color: COL.red, delay: 0.05 });
+    const accA = this._accA || COL.red;
+    const accB = this._accB || COL.blue;
+    this.ring(ground, UP, { from: 0.3, to: 5.5, dur: 0.6, color: accA, delay: 0.06 });
+    this.ring(pos, dir, { from: 0.3, to: 3.6, dur: 0.45, color: accB });
+    this.ring(this._v.copy(pos).addScaledVector(dir, 1.6), dir, { from: 0.2, to: 2.6, dur: 0.5, color: accA, delay: 0.05 });
     // turf bricks ripped out of the pitch, thrown forward / outward
     const greens = ['#2f7d32', '#3f9a3a', '#276b2a', '#4f8f3a', '#6b4a2b', '#f4f6f9'];
     const side = this._v2.crossVectors(dir, UP).normalize();

@@ -17,10 +17,23 @@
 // rising edges such as kickTimer still trigger the minifig kick timelines) and rendered through
 // world.syncState with world.timeScale = playback speed, so the procedural animation is the real one.
 //
-// Not replayed: goals scored by the super shot / hyper shot (their cinematic is the replay and their
-// outro owns the keeper pose / camera until the kickoff), and when "Powtórki" is off (pause menu
-// toggle, localStorage 'legoool.replays'). Skip: D / S / Space / Enter / Esc, pad A / X / B / Start,
-// touch tap — or any action button while it plays.
+// HIPER STRZAŁ goals get their own replay. While a hyper sequence runs the snapshots keep going (at up
+// to HYPER_HZ, plus a forced frame on the strike, which is a freeze in game time) and every frame also
+// stores the sequence state from hyperShot.replayFrame(): stage (QTE / keyframed run-in at u / after
+// the strike at postT), stride phase, trail on / off, ball glow, sequence id; replayClip() gives the
+// constants (kind, receiver, keeper, contact plan). The keeper's scripted dive is plain engine state
+// (gkPose / diveDir / gkDiveElapsed…) so the snapshots carry it. Playback re-poses the striker through
+// hyperShot.poseReplay() — the same keyframes and rig code as the live cinematic — and borrows its FX
+// (toned-down ribbon trail, small ring flash on contact, net ripple on the goal):
+//   wipe -> A "z boku": low side-on broadcast angle, cross / lob to the net, near real speed (eases
+//   down through the take-off and contact) -> flash cut -> B "super zwolnienie" at ~H_B_SLOW: a low
+//   camera looking up at a bicycle / scissor kick / volley, or behind the header, following the ball
+//   into the net (a near-freeze on contact) -> wipe out -> kickoff / half time / full time as usual.
+//
+// Not replayed: super shot goals (their cinematic is the replay and their outro owns the keeper pose /
+// camera until the kickoff), and when "Powtórki" is off (pause menu toggle, localStorage
+// 'legoool.replays'). Skip: D / S / Space / Enter / Esc, pad A / X / B / Start, touch tap — or any
+// action button while it plays.
 //
 // main.js: preUpdate(simDt) -> true = hold the engine this frame; record(state, simDt) after
 // engine.update; view(state, dt) -> snapshot to render instead of the live one (or null);
@@ -56,6 +69,25 @@ export const REPLAY_TUNING = Object.freeze({
 
   WIPE_SEC: 0.56, // brick wipe in / out (the scene cuts when the last band covers the screen)
   SKIP_GRACE: 0.25, // s of replay before skip presses count (a double tap that skipped the celebration)
+
+  // --- HIPER STRZAŁ goal replay (game seconds unless noted)
+  HYPER_HZ: 180, // recording rate while a hyper sequence runs (its slow motion: ~1 frame / real frame)
+  HYPER_EXTRA: 360, // extra ring slots for those dense frames
+  H_A_LEAD: 1.15, // angle A starts this long before the QTE (the cross / lob on its way in)…
+  H_A_POST: 0.6, // …and ends this long after the goal (net bulge)
+  H_A_SLOW: 0.62, // A eases down to this speed from the run-in through the contact
+  H_A_HEIGHT: 2.3, // A camera: low on the near touchline…
+  H_A_OFFSET: 1.6, // …this far beyond it
+  H_B_PRE: 0.34, // angle B starts this long before the contact…
+  H_B_POST: 0.28, // …and ends this long after the goal (behind the header)…
+  H_B_LAND: 0.5, // …or this long after the contact (low angle on a bicycle / scissor kick / volley)
+  H_B_SLOW: 0.25, // super slow motion
+  H_B_ENTRY: 0.5, // B eases from this speed into H_B_SLOW over H_B_RAMP
+  H_B_RAMP: 0.1,
+  H_B_HIT: 0.07, // speed at the instant of contact (a near-freeze)…
+  H_B_HIT_W: 0.024, // …gaussian width around it
+  H_TRAIL_GAIN: 0.5, // replayed ribbon trail / ball glow, toned down
+  H_IGNITE: 0.45,
 });
 
 const T = REPLAY_TUNING;
@@ -75,7 +107,19 @@ const MAX_STRINGS = 4000;
 const SKIP_MATCH = new Set(['players', 'ball', 'stats', 'scorers', 'lastGoal', 'setPiece', 'fx']);
 const SKIP_BALL = new Set(['lastTouchPlayer', 'path']);
 const SKIP_PLAYER = new Set(['data']);
-const INTERP_KEYS = new Set(['pos', 'vel', 'speed']);
+const INTERP_KEYS = new Set(['pos', 'vel', 'speed', 'gkDiveElapsed']);
+// hyper sequence frame (hyperShot.replayFrame): stage, u, runPhase, postT, trail, ignite, seq, swirl
+const HF = 8;
+const HYPER_NAMES = {
+  bicycle: 'Przewrotka',
+  scissors: 'Nożyce',
+  volley: 'Wolej',
+  header_jump: 'Strzał głową',
+  header_dive: 'Szczupak',
+};
+
+const RING_WHITE = new THREE.Color(0.55, 0.55, 0.55); // additive: dimmer = toned-down flash
+const RING_GOLD = new THREE.Color(0.6, 0.47, 0.12);
 
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
@@ -112,8 +156,9 @@ function writeEnabled(on) {
 // ===========================================================================
 class SnapshotRecorder {
   constructor() {
-    this.cap = Math.ceil(T.BUFFER_SEC * T.SAMPLE_HZ) + 8;
+    this.cap = Math.ceil(T.BUFFER_SEC * T.SAMPLE_HZ) + 8 + T.HYPER_EXTRA;
     this.times = new Float64Array(this.cap);
+    this.hyF = new Float32Array(this.cap * HF); // hyper sequence frame per snapshot (zeros = none)
     this.start = 0; // physical index of the oldest frame
     this.count = 0;
     this.stride = 0;
@@ -282,8 +327,8 @@ class SnapshotRecorder {
     }
   }
 
-  /** Append one snapshot at game time t (seconds, monotonic). */
-  push(state, t) {
+  /** Append one snapshot at game time t (seconds, monotonic); hy: hyper frame (HF floats) or null. */
+  push(state, t, hy = null) {
     if (this._schemaStale(state)) this._buildSchema(state);
     const s = this.schema;
     let phys;
@@ -300,6 +345,8 @@ class SnapshotRecorder {
       this.count--;
     }
     this.times[phys] = t;
+    const hb = phys * HF;
+    for (let i = 0; i < HF; i++) this.hyF[hb + i] = hy ? hy[i] : 0;
     const base = phys * this.stride;
     this._writeGroup(s.m, state, base);
     if (state.ball) this._writeGroup(s.b, state.ball, base + s.bOff);
@@ -398,6 +445,39 @@ class SnapshotRecorder {
     return out.set(this.value(sx, t), this.value(sx + 1, t), this.value(sx + 2, t));
   }
 
+  /** Hyper frame at time t into out: u / runPhase / postT interpolated within one stage, the rest held. */
+  hyperAt(t, out) {
+    if (!this.count) {
+      out.fill(0);
+      return out;
+    }
+    const la = this._floor(t);
+    const lb = Math.min(la + 1, this.count - 1);
+    const pa = this._phys(la);
+    const pb = this._phys(lb);
+    const ta = this.times[pa];
+    const tb = this.times[pb];
+    const k = tb > ta ? clamp((t - ta) / (tb - ta), 0, 1) : 0;
+    const A = pa * HF;
+    const B = pb * HF;
+    const h = this.hyF;
+    for (let i = 0; i < HF; i++) out[i] = h[A + i];
+    if (k > 0 && h[A] === h[B] && h[A + 6] === h[B + 6]) {
+      for (let i = 1; i <= 3; i++) out[i] = h[A + i] + (h[B + i] - h[A + i]) * k;
+    }
+    return out;
+  }
+
+  /** Game time of the first frame of hyper sequence seq at stage (or -1). */
+  firstStage(seq, stage) {
+    const h = this.hyF;
+    for (let l = 0; l < this.count; l++) {
+      const p = this._phys(l);
+      if (h[p * HF] === stage && h[p * HF + 6] === seq) return this.times[p];
+    }
+    return -1;
+  }
+
   /** Game time of the last rising edge of ball.shotInFlight before tEnd (or -1). */
   lastShotStart(tEnd) {
     const slot = this.slots?.ballShot ?? -1;
@@ -440,6 +520,7 @@ class ReplayHud {
     document.body.appendChild(this.wipe);
     this.bands = [...this.wipe.querySelectorAll('.rw-band')];
     this.angleEl = this.root.querySelector('.replay-bug-angle');
+    this.titleEl = this.root.querySelector('.replay-bug-text');
     this.progressEl = this.root.querySelector('.replay-bug-progress > i');
     this.keysEl = this.root.querySelector('.replay-skip-keys');
     this._progress = -1;
@@ -499,6 +580,13 @@ class ReplayHud {
     this.angleEl.textContent = label;
   }
 
+  /** Bug title ("Powtórka", "Przewrotka — powtórka") + kind ('hyper' = gold mark) */
+  setTitle(text, kind = '') {
+    this.titleEl.textContent = text;
+    if (kind) this.root.dataset.kind = kind;
+    else delete this.root.dataset.kind;
+  }
+
   setProgress(p) {
     const v = Math.round(clamp(p, 0, 1) * 200) / 200;
     if (v === this._progress) return;
@@ -551,12 +639,27 @@ export class GoalReplay {
    * @param {() => boolean} [opts.isBusy] super / hyper shot running -> no replay
    * @param {HTMLElement} [opts.hudRoot] match HUD layer (pause menu toggle)
    * @param {() => void} [opts.onStart] replay takes the screen (hide the goal banner…)
+   * @param {import('./hyperShot.js').HyperShot} [opts.hyperShot] its goals get the hyper replay
+   * @param {{ active: boolean }} [opts.superShot]
    */
-  constructor({ world, engine, celebrations = null, isBusy = null, hudRoot = null, onStart = null } = {}) {
+  constructor({ world, engine, celebrations = null, isBusy = null, hudRoot = null, onStart = null, hyperShot = null, superShot = null } = {}) {
     this.world = world;
     this.engine = engine;
     this.celebrations = celebrations;
     this.isBusy = isBusy || (() => false);
+    this.hyper = hyperShot;
+    this.superShot = superShot;
+    this._hyRec = new Float32Array(HF); // this frame's hyper state (recording)
+    this._hyF = new Float32Array(HF); // hyper state at the play head (playback)
+    this._hyClip = null; // replayClip() of the last hyper sequence that reached the strike
+    this._hyStrikeSeq = -1;
+    this.hy = null; // hyper replay plan while one plays
+    this._hyPoseFn = (v) => this._poseHyperStriker(v);
+    this._hyPosed = false;
+    this._hyVisual = null;
+    this._hyFx = null;
+    this._hidden = [];
+    this._ballV = new THREE.Vector3();
     this.onStart = onStart;
     this.enabled = readEnabled();
     this.rec = new SnapshotRecorder();
@@ -617,8 +720,10 @@ export class GoalReplay {
       timeScale: +this.timeScale.toFixed(3),
       buffered: +(this.rec.newest - this.rec.oldest).toFixed(2),
       frames: this.rec.count,
-      goal: this.goal ? { t: +this.goal.t.toFixed(2), cinematic: this.goal.cinematic } : null,
+      goal: this.goal ? { t: +this.goal.t.toFixed(2), cinematic: this.goal.cinematic, hyper: this.goal.hyper } : null,
       replays: this.replays,
+      hyper: this.hy ? { kind: this.hy.clip.kind, tS: +this.hy.tS.toFixed(3), tg: +this.hy.tg.toFixed(3), stage: this._hyF[0], u: +this._hyF[1].toFixed(3), post: +this._hyF[3].toFixed(3), posed: this._hyPosed } : null,
+      hyperClip: this._hyClip ? { seq: this._hyClip.seq, kind: this._hyClip.kind } : null,
     };
   }
 
@@ -648,17 +753,50 @@ export class GoalReplay {
     if (phase === 'kickoff' && prev !== 'kickoff') {
       this.rec.clear();
       this.goal = null;
+      this._hyClip = null;
     }
     if (state.paused) return;
     const step = Math.min(Math.max(Number(simDt) || 0, 0), 0.05);
+    const hy = this._hyperFrame();
     if (phase === 'goal' && prev !== 'goal') {
-      this.goal = { t: this.simTime + step, cinematic: Boolean(this.isBusy()), sign: 0 };
+      this.goal = { t: this.simTime + step, cinematic: Boolean(this.isBusy()), sign: 0, hyper: this._hyperGoal() };
     }
-    if (step <= 0) return;
+    if (step <= 0) {
+      // the hyper strike is a freeze in game time: still record the contact frame (once)
+      if (hy === 3 && this._hyStrikeSeq !== this._hyRec[6] && this.rec.count) {
+        this._captureHyperClip();
+        this.simTime += 1e-4;
+        this.rec.push(state, this.simTime, this._hyRec);
+      }
+      return;
+    }
     this.simTime += step;
     if (phase === 'goal' && this.goal && this.simTime - this.goal.t > T.POST_GOAL_SEC) return;
-    if (this.rec.count && this.simTime - this.rec.newest < 1 / T.SAMPLE_HZ - 1e-6) return;
-    this.rec.push(state, this.simTime);
+    const hz = hy ? T.HYPER_HZ : T.SAMPLE_HZ;
+    if (this.rec.count && this.simTime - this.rec.newest < 1 / hz - 1e-6) return;
+    if (hy === 3 && this._hyStrikeSeq !== this._hyRec[6]) this._captureHyperClip();
+    this.rec.push(state, this.simTime, hy ? this._hyRec : null);
+  }
+
+  /** This frame's hyper sequence state into _hyRec; returns its stage (0 = none). */
+  _hyperFrame() {
+    const h = this.hyper;
+    if (!h || h.phase === 'idle' || typeof h.replayFrame !== 'function') return 0;
+    return h.replayFrame(this._hyRec);
+  }
+
+  _captureHyperClip() {
+    this._hyStrikeSeq = this._hyRec[6];
+    const clip = this.hyper?.replayClip?.();
+    if (clip) this._hyClip = clip;
+  }
+
+  /** At the goal: scored by the hyper shot that is still in flight (its clip recorded)? */
+  _hyperGoal() {
+    const h = this.hyper;
+    const c = this._hyClip;
+    if (!h || !c || c.seq !== h.seq) return false;
+    return h.phase === 'launch' || h.phase === 'flight' || h.phase === 'result';
   }
 
   // -------------------------------------------------------------------------
@@ -677,7 +815,12 @@ export class GoalReplay {
       // the goal phase ends this frame: replay instead (or let it go)
       const goal = this.goal;
       this.goal = null;
-      if (!this.enabled || goal.cinematic || this.isBusy() || !this._plan(goal)) return false;
+      if (!this.enabled) return false;
+      // a hyper shot goal: its own replay (the hyper shot idles in its outro until the kickoff)
+      const hyper = Boolean(goal.hyper && this.hyper?.lastResult === 'goal' && !this.superShot?.active);
+      if (hyper) {
+        if (!this._planHyper(goal)) return false;
+      } else if (goal.cinematic || this.isBusy() || !this._plan(goal)) return false;
       this._begin();
       return true;
     }
@@ -752,8 +895,11 @@ export class GoalReplay {
       this._snapVisuals = false;
       this._snapTo(snap);
     }
-    this._updateCamera(live?.paused ? 0 : dt);
+    const frameDt = live?.paused ? 0 : dt;
+    if (this.hy) this.rec.hyperAt(this.head, this._hyF);
+    this._updateCamera(frameDt);
     if (live?.paused) this.timeScale = 0;
+    if (this.hy) this._updateHyperView(snap, frameDt);
     return snap;
   }
 
@@ -761,6 +907,7 @@ export class GoalReplay {
   // Plan / phases
   // -------------------------------------------------------------------------
   _plan(goal) {
+    this.hy = null;
     const rec = this.rec;
     if (rec.count < 4) return false;
     const tg = Math.min(goal.t, rec.newest);
@@ -790,6 +937,59 @@ export class GoalReplay {
     return true;
   }
 
+  /** HIPER STRZAŁ goal: side-on broadcast angle, then a super slow-mo close angle of the contact. */
+  _planHyper(goal) {
+    this.hy = null;
+    const rec = this.rec;
+    const clip = this._hyClip;
+    if (!clip || rec.count < 4) return false;
+    const tg = Math.min(goal.t, rec.newest);
+    const tS = rec.firstStage(clip.seq, 3);
+    if (tS < 0 || tS > tg) return false;
+    const t0 = rec.oldest;
+    const tEnd = rec.newest;
+    let tC = rec.firstStage(clip.seq, 2);
+    if (tC < 0 || tC > tS) tC = Math.max(t0, tS - 0.4);
+    let tQ = rec.firstStage(clip.seq, 1);
+    if (tQ < 0 || tQ > tC) tQ = Math.max(t0, tC - 0.25);
+    const ballG = rec.ballAt(tg, this._v);
+    this.sign = clip.D || Math.sign(ballG.x) || 1;
+    this.goalPos = new THREE.Vector3(ballG.x, ballG.y, ballG.z);
+    this.tg = tg;
+    this.shotPos = rec.ballAt(tS, new THREE.Vector3()); // the contact point
+    const g = clip.g || { x: this.sign, z: 0 };
+    const kind = clip.kind;
+    this.hy = {
+      clip,
+      tS,
+      tC,
+      tQ,
+      tg,
+      g: new THREE.Vector2(g.x, g.z),
+      mode: kind === 'header_jump' || kind === 'header_dive' ? 'behind' : 'low',
+      lastHead: -1,
+    };
+    const aStart = Math.max(t0, tQ - T.H_A_LEAD);
+    const aEnd = Math.min(tEnd, tg + T.H_A_POST);
+    const bStart = Math.max(t0, tS - T.H_B_PRE);
+    // B: the low angle stays on the striker until he has landed; behind the header it runs to the net
+    const bEnd = Math.min(tEnd, this.hy.mode === 'low' ? Math.max(tS + T.H_B_LAND, tg) : tg + T.H_B_POST);
+    if (aEnd - aStart < 0.3 || bEnd - bStart < 0.15) {
+      this.hy = null;
+      return false;
+    }
+    this.shots = [
+      { id: 'hyperSide', label: 'Z boku', t0: aStart, t1: aEnd },
+      { id: 'hyperClose', label: 'Super zwolnienie', t0: bStart, t1: bEnd },
+    ];
+    // progress bar: integrate the speed curves
+    let real = 0;
+    const dt = 1 / 240;
+    for (const s of this.shots) for (let h = s.t0; h < s.t1; h += dt) real += dt / Math.max(this._speedAt(s, h), 0.02);
+    this.totalReal = real;
+    return true;
+  }
+
   _enter(phase, t = 0) {
     this.phase = phase;
     this.t = t;
@@ -814,6 +1014,19 @@ export class GoalReplay {
     w.postfx?.setGrade({ saturation: 0.9, tint: [0.97, 1.0, 1.05] }, { rate: 8 });
     w.postfx?.setFocus(this._focus, 0.75);
     w.cameraController?.setCinematic(this.cam);
+    const hy = this.hy;
+    if (hy) {
+      this.hud.setTitle(`${HYPER_NAMES[hy.clip.kind] || 'Hiper strzał'} — powtórka`, 'hyper');
+      // the striker: re-posed from the recorded sequence (after the procedural animator each frame)
+      const v = w.playerById?.get(hy.clip.receiverId) || null;
+      this._hyVisual = v;
+      this._hyPosed = false;
+      if (v) v.poseOverride = this._hyPoseFn;
+      this._hyFx = this.hyper?.lendFx?.(true) || null;
+      if (this._hyFx) this._hyFx.trailGain = T.H_TRAIL_GAIN;
+    } else {
+      this.hud.setTitle('Powtórka');
+    }
     this.hud.show(this.engine?.input);
     this._consumeActions();
     this._startShot(0);
@@ -834,10 +1047,25 @@ export class GoalReplay {
       this.world.postfx?.pulse('cut', 1);
     }
     this._clearBallTrail();
+    if (this.hy) {
+      this.hy.lastHead = -1;
+      this._hyFx?.clear();
+    }
   }
 
   _speedAt(shot, head) {
     if (shot.id === 'behind') return 1;
+    const hy = this.hy;
+    if (shot.id === 'hyperSide') {
+      // near real speed; eases down from the run-in through the contact, back up as the ball flies
+      const k = smoothstep(hy.tC - 0.12, hy.tC + 0.08, head) * (1 - smoothstep(hy.tS + 0.04, hy.tS + 0.22, head));
+      return lerp(1, T.H_A_SLOW, k);
+    }
+    if (shot.id === 'hyperClose') {
+      const base = lerp(T.H_B_ENTRY, T.H_B_SLOW, smoothstep(shot.t0, shot.t0 + T.H_B_RAMP, head));
+      const x = (head - hy.tS) / T.H_B_HIT_W;
+      return lerp(base, T.H_B_HIT, Math.exp(-x * x));
+    }
     const e = smoothstep(shot.t0, shot.t0 + T.B_RAMP, head);
     return lerp(T.B_ENTRY_SPEED, T.SLOW, e);
   }
@@ -883,6 +1111,8 @@ export class GoalReplay {
     // live poses snap back (players are teleported to the kickoff spots by the engine anyway)
     for (const v of w.playerVisuals || []) v.hasSynced = false;
     this._clearBallTrail();
+    this._endHyper();
+    this.hud.setTitle('Powtórka');
     this.shots = [];
     this.shotIdx = -1;
     this.skipRequested = false;
@@ -915,6 +1145,10 @@ export class GoalReplay {
   _updateCamera(dt) {
     const s = this.shots[this.shotIdx];
     if (!s) return;
+    if (this.hy) {
+      this._hyperCamera(s, dt);
+      return;
+    }
     const rec = this.rec;
     const head = this.head;
     const sign = this.sign;
@@ -978,6 +1212,207 @@ export class GoalReplay {
       cam.lookAt.lerp(wantLook, damp(rate * 1.6, real));
       cam.fov += (fov - cam.fov) * damp(2.5, real);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // HIPER STRZAŁ replay
+  // -------------------------------------------------------------------------
+  _fovFor(width, d, aspect, lo, hi) {
+    const hfov = 2 * Math.atan(width / 2 / Math.max(d, 1));
+    return clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect)), lo, hi);
+  }
+
+  _hyperCamera(s, dt) {
+    const hy = this.hy;
+    const rec = this.rec;
+    const head = this.head;
+    const D = this.sign;
+    const real = Math.min(Math.max(Number(dt) || 0, 0), 0.05);
+    const aspect = this.world.cameraController?.camera?.aspect || 16 / 9;
+    const side = this.world.cameraController?.side ?? -1;
+    const M = this.shotPos; // contact point
+    const G = this.goalPos; // where the ball crossed the line
+    const g = hy.g; // (x, z) toward the goal at the contact
+    const ball = rec.ballAt(head, this._v);
+    const ahead = rec.ballAt(Math.min(head + 0.12, rec.newest), this._v2);
+    this._focus.copy(ball);
+    const wantPos = this._wantPos;
+    const wantLook = this._wantLook;
+    let fov;
+    let rate;
+    let lookRate;
+    if (s.id === 'hyperSide') {
+      // low on the near touchline, side-on: the cross comes in, the frame tightens on the striker for
+      // the take-off and contact, then opens up to take in the ball hitting the net
+      const behind = rec.ballAt(Math.max(head - 0.25, rec.oldest), this._v3);
+      const bx = ball.x * 0.5 + ahead.x * 0.3 + behind.x * 0.2;
+      const bz = ball.z * 0.5 + ahead.z * 0.3 + behind.z * 0.2;
+      const post = smoothstep(hy.tS, hy.tS + 0.25, head);
+      const pre = smoothstep(hy.tQ - 0.3, hy.tC, head) * (1 - post);
+      let fx = lerp(bx, M.x, pre * 0.8);
+      let fz = lerp(bz, M.z, pre * 0.8);
+      fx = lerp(fx, (M.x + G.x) * 0.5, post);
+      fz = lerp(fz, (M.z + G.z) * 0.5, post);
+      let fy = lerp(clamp(ball.y * 0.4 + 0.9, 0.9, 2.2), clamp(M.y * 0.6 + 0.2, 0.9, 2), pre);
+      fy = lerp(fy, 1.35, post);
+      wantPos.set(clamp(fx - D * 1.2, -HL - 1, HL + 1), T.H_A_HEIGHT, side * (PITCH.HALF_WIDTH + T.H_A_OFFSET));
+      wantLook.set(fx, fy, fz);
+      const d = Math.hypot(wantLook.x - wantPos.x, wantLook.z - wantPos.z);
+      const spanPre = Math.hypot(ball.x - M.x, ball.z - M.z) * (1 - pre * 0.5) + 8 - pre * 1.5;
+      const spanPost = Math.hypot(G.x - M.x, G.z - M.z) + 8;
+      fov = this._fovFor(clamp(lerp(spanPre, spanPost, post), 9, 28), d, aspect, 9, 40);
+      rate = 3;
+      lookRate = 4.5;
+    } else {
+      // close, super slow motion: low looking up at the acrobatic contact, or behind the header,
+      // then the camera turns to follow the ball into the net
+      const px = -g.y;
+      let pz = g.x;
+      let pxx = px;
+      if (pz * side < 0) {
+        pxx = -px;
+        pz = -pz;
+      }
+      const low = hy.mode === 'low';
+      const post = smoothstep(hy.tS, hy.tS + (low ? 0.45 : 0.3), head);
+      const ay = clamp(ahead.y, 0.6, 2.4);
+      if (low) {
+        // stays on the striker: the ball rockets out of frame with its trail, he falls and lands
+        // (a whip pan after a 29 m/s ball would only smear); the side angle already showed the net
+        const fwd = 0.9 + 0.7 * post;
+        const fol = post * 0.3;
+        const dist = 3.3 + 0.7 * post;
+        wantPos.set(M.x + pxx * dist + g.x * fwd, 0.42 + 0.3 * post, M.z + pz * dist + g.y * fwd);
+        wantLook.set(lerp(M.x - g.x * 0.25, ahead.x, fol), lerp(M.y * 0.8, Math.min(ay, M.y * 0.8), fol) - 0.45 * post, lerp(M.z - g.y * 0.25, ahead.z, fol));
+        // …and keeps him in frame as he falls and lands (posed root from the last frame)
+        const sv = this._hyVisual?.root?.position;
+        if (sv && post > 0) wantLook.lerp(this._v3.set(sv.x, 0.75, sv.z), post * 0.6);
+        if (sv && post > 0.3) this._focus.set(sv.x, 0.8, sv.z); // depth of field on him, not the gone ball
+        fov = lerp(46, 50, post);
+      } else {
+        // a diving header flies on toward the goal: keep the camera back (never through the striker)
+        const dive = hy.clip.kind === 'header_dive';
+        // (the body lies out flat behind the head: from higher up and further back, looking down the dive)
+        const back = dive ? 4.9 - 0.5 * post : 3.1 - 1.0 * post;
+        const off = dive ? 2.0 : 1.15;
+        wantPos.set(M.x - g.x * back + pxx * off, M.y + (dive ? 1.25 : 0.3) - 0.25 * post, M.z - g.y * back + pz * off);
+        wantLook.set(lerp(M.x + g.x * 2, ahead.x, post * 0.8), lerp(M.y * 0.75 + 0.4, ay, post * 0.8), lerp(M.z + g.y * 2, ahead.z, post * 0.8));
+        fov = lerp(44, 38, post);
+      }
+      rate = 5;
+      lookRate = 7;
+    }
+    const cam = this.cam;
+    cam.roll = 0;
+    if (this._snapCam) {
+      this._snapCam = false;
+      cam.position.copy(wantPos);
+      cam.lookAt.copy(wantLook);
+      cam.fov = fov;
+    } else {
+      cam.position.lerp(wantPos, damp(rate, real));
+      cam.lookAt.lerp(wantLook, damp(lookRate, real));
+      cam.fov += (fov - cam.fov) * damp(3, real);
+    }
+  }
+
+  /** Per frame while a hyper replay shows: play-head events, borrowed FX, occluders. */
+  _updateHyperView(snap, dt) {
+    const hy = this.hy;
+    const f = this._hyF;
+    const fx = this._hyFx;
+    const head = this.head;
+    const mine = f[6] === hy.clip.seq;
+    const b = snap.ball?.pos || null;
+    this._hyBall = b;
+    const bp = b ? this._ballV.set(b.x, b.y, b.z) : null;
+    // events crossed by the play head this frame (it only moves forward within an angle)
+    const prev = hy.lastHead;
+    if (prev >= 0 && prev < hy.tS && head >= hy.tS && fx) {
+      const n = this._v.subVectors(this.cam.position, this.shotPos);
+      fx.ring(this.shotPos, n, { from: 0.2, to: 1.5, dur: 0.42, color: RING_WHITE });
+      fx.ring(this.shotPos, n, { from: 0.2, to: 2.1, dur: 0.58, color: RING_GOLD, delay: 0.03 });
+      this.world.postfx?.pulse('flash', 0.22);
+    }
+    if (prev >= 0 && prev < hy.tg && head >= hy.tg) {
+      const D = this.sign;
+      this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.goalPos.y, z: this.goalPos.z }, 2.2);
+    }
+    hy.lastHead = head;
+    if (fx) {
+      const trail = mine && f[4] > 0.5;
+      if (trail && !fx.trailOn && bp) fx.startTrail(bp);
+      else if (!trail && fx.trailOn) fx.stopTrail();
+      fx.setIgnite(mine ? f[5] * T.H_IGNITE : 0);
+      fx.update(dt, dt * this.timeScale, bp);
+    }
+    this._hideOccluders(this.cam.position, this.cam.lookAt, snap);
+  }
+
+  /** Hide anyone (but the striker / keepers) standing between the replay camera and what it frames. */
+  _hideOccluders(from, to, snap) {
+    for (const v of this._hidden) if (v.root) v.root.visible = true;
+    this._hidden.length = 0;
+    const map = this.world.playerById;
+    if (!map || !snap?.players) return;
+    const vx = to.x - from.x;
+    const vz = to.z - from.z;
+    const vv = vx * vx + vz * vz || 1;
+    const len = Math.sqrt(vv);
+    const rid = this.hy?.clip.receiverId;
+    const wide = this.shots[this.shotIdx]?.id === 'hyperClose' ? 1.35 : 0.9; // close camera: a wider corridor
+    for (const p of snap.players) {
+      if (p.id === rid || p.isGK || p.hidden || !p.pos) continue;
+      const t = ((p.pos.x - from.x) * vx + (p.pos.z - from.z) * vz) / vv;
+      const d = Math.hypot(from.x + vx * t - p.pos.x, from.z + vz * t - p.pos.z);
+      const near = Math.hypot(p.pos.x - from.x, p.pos.z - from.z) < 2.2; // right at the lens
+      if (!near && (t < 0 || t > 0.9 || d > wide + 0.06 * len * t)) continue;
+      const v = map.get(p.id);
+      if (v?.root?.visible) {
+        v.root.visible = false;
+        this._hidden.push(v);
+      }
+    }
+  }
+
+  /** poseOverride of the striker during a hyper replay (runs after the procedural animator). */
+  _poseHyperStriker(v) {
+    const hy = this.hy;
+    const f = this._hyF;
+    const stage = hy && f[6] === hy.clip.seq ? f[0] : 0;
+    if ((stage === 2 || stage === 3) && this.hyper?.poseReplay(v, hy.clip, stage, f[1], f[2], f[3], this._hyBall)) {
+      this._hyPosed = true;
+      return;
+    }
+    if (this._hyPosed) {
+      // back to the procedural animator (it eases on from the hand-back values the pose left)
+      this._hyPosed = false;
+      v.bodyPivot.rotation.y = 0;
+      v.bodyPivot.position.x = 0;
+      v.bodyPivot.position.z = 0;
+    }
+  }
+
+  _endHyper() {
+    for (const v of this._hidden) if (v.root) v.root.visible = true;
+    this._hidden.length = 0;
+    const v = this._hyVisual;
+    if (v) {
+      if (v.poseOverride === this._hyPoseFn) v.poseOverride = null;
+      v.bodyPivot.rotation.y = 0;
+      v.bodyPivot.position.x = 0;
+      v.bodyPivot.position.z = 0;
+    }
+    this._hyVisual = null;
+    this._hyPosed = false;
+    this._hyBall = null;
+    if (this._hyFx) {
+      this._hyFx.trailGain = 1;
+      this.hyper?.lendFx?.(false);
+      this._hyFx = null;
+    }
+    this.hy = null;
+    this._hyF.fill(0);
   }
 
   // -------------------------------------------------------------------------

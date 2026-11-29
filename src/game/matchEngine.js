@@ -14,6 +14,8 @@ import {
   SHOT_TUNING,
   PASS_TUNING,
   FEEL_TUNING,
+  PACE_TUNING,
+  PRESS_TUNING,
   getPlayerStats,
 } from './constants.js';
 import {
@@ -54,6 +56,7 @@ import {
 } from './sides.js';
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece } from './setPieces.js';
 import { checkTackleFoul, awardFoul, stepSentOff } from './fouls.js';
+import { beginWindDown, stepWindDown } from './whistleWindDown.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
@@ -116,6 +119,7 @@ export class MatchEngine {
     this.phase = 'idle'; // 'idle' | 'kickoff' | 'playing' | 'set_piece' | 'goal' | 'halftime' | 'fulltime'
     this.phaseTimer = 0;
     this.paused = false;
+    this.windDown = null; // half / full-time whistle: play over, motion winds down (whistleWindDown.js)
 
     this.difficultyKey = 'normal';
     this.difficulty = DIFFICULTY.normal;
@@ -265,6 +269,10 @@ export class MatchEngine {
         aiDecisionTimer: 0.15 + Math.random() * 0.15,
         aiTackleCheckTimer: 0,
         challengeTimer: 0,
+        pressRecover: 0, // AI backs off after a failed lunge (PRESS_TUNING.FAIL_RECOVER_SEC)
+        pressEngage: 0,
+        interceptMissTimer: 0,
+        pressGuardTimer: 0, // carrier protected from AI challenges only (PRESS_TUNING.WINNER_GUARD_SEC / RECEIVE_GUARD_SEC)
         gkThreatKey: null,
         gkReadErr: 0,
         gkDownTimer: 0,
@@ -302,6 +310,7 @@ export class MatchEngine {
     this.lastGoal = null;
     this.stats = this._createEmptyStats();
     this.paused = false;
+    this.windDown = null;
     this.setPiece = null;
     this.setPieceLive = null;
     this.cards = [];
@@ -335,6 +344,7 @@ export class MatchEngine {
     setSidesSwapped(false);
     this.phase = 'idle';
     this.paused = false;
+    this.windDown = null;
     this.setPiece = null;
     this._resetShotCharge();
     this.input.setInMatch(false);
@@ -500,6 +510,10 @@ export class MatchEngine {
       p.tackleCooldown = 0;
       p.stunTimer = 0;
       p.stealImmuneTimer = 0;
+      p.pressRecover = 0;
+      p.pressEngage = 0;
+      p.interceptMissTimer = 0;
+      p.pressGuardTimer = 0;
       p.diveTimer = 0;
       p.diveDir = 0;
       p.gkHoldTimer = 0;
@@ -790,7 +804,7 @@ export class MatchEngine {
       nearestOpp = Math.min(nearestOpp, Math.hypot(o.pos.x - shooter.pos.x, o.pos.z - shooter.pos.z));
     }
     pressured = nearestOpp < S.PRESSURE_RANGE;
-    const moving = shooter.speed > 10.0;
+    const moving = shooter.speed > 8.6; // [10.0] flat-out with the ball (scaled with PACE_TUNING)
 
     let sigma =
       S.ERR_BASE +
@@ -997,7 +1011,7 @@ export class MatchEngine {
     const nx = len > 1e-4 ? dirX / len : Math.sin(player.yaw);
     const nz = len > 1e-4 ? dirZ / len : Math.cos(player.yaw);
 
-    const lungeSpeed = 14.5 + clamp((player.stats.def - 60) / 35, 0, 1) * 2.2;
+    const lungeSpeed = PACE_TUNING.LUNGE_SPEED + clamp((player.stats.def - 60) / 35, 0, 1) * PACE_TUNING.LUNGE_SPEED_DEF;
     player.vel.x = nx * lungeSpeed;
     player.vel.z = nz * lungeSpeed;
     player.yaw = yawFromDir(nx, nz, player.yaw);
@@ -1547,6 +1561,9 @@ export class MatchEngine {
             continue;
           }
 
+          // Fresh ball winner / first touch of a pass: AI defenders leave him be for a moment (the human may still tackle)
+          if (currentOwner.pressGuardTimer > 0 && p.id !== this.controlledId) continue;
+
           const isTackling = p.tackleTimer > 0.06;
           if (isTackling) {
             // Lunge reaching the ball wins it; reaching only the carrier is a 50/50-ish body tackle
@@ -1560,26 +1577,76 @@ export class MatchEngine {
               awardFoul(this, p, currentOwner, foul);
               return;
             }
+            const humanTackler = p.id === this.controlledId;
+            if (wonBall) {
+              // Reaching the ball is not winning it (PRESS_TUNING.WIN_*): better from the front, harder against a
+              // carrier jogging with close control; the human's timed tackles stay reliable
+              const P = PRESS_TUNING;
+              const csp = Math.hypot(currentOwner.vel.x, currentOwner.vel.z);
+              const cfx = csp > 1.5 ? currentOwner.vel.x / csp : Math.sin(currentOwner.yaw);
+              const cfz = csp > 1.5 ? currentOwner.vel.z / csp : Math.cos(currentOwner.yaw);
+              const front =
+                distToCarrier > 1e-3
+                  ? ((p.pos.x - currentOwner.pos.x) * cfx + (p.pos.z - currentOwner.pos.z) * cfz) / distToCarrier
+                  : 0;
+              const shield = humanTackler || currentOwner.animState === 'sprint' ? 0 : P.WIN_SHIELD; // shielding beats the AI
+              const winP = clamp(
+                (humanTackler ? P.WIN_USER : P.WIN_AI) +
+                  (p.stats.def - currentOwner.stats.pac) * P.WIN_DEF_K +
+                  Math.max(0, front) * P.WIN_FRONT_K -
+                  shield,
+                P.WIN_MIN,
+                P.WIN_MAX
+              );
+              if (Math.random() >= winP) {
+                // The carrier rides it: the tackler stumbles (AI: backs off for a while), the carrier gets a breath
+                p.tackleTimer = 0;
+                p.stunTimer = P.MISS_STUN_SEC;
+                currentOwner.stealImmuneTimer = Math.max(currentOwner.stealImmuneTimer, P.MISS_CARRIER_IMMUNE);
+                if (!humanTackler) {
+                  p.pressRecover = P.FAIL_RECOVER_SEC;
+                  p.tackleCooldown *= P.FAIL_COOLDOWN_MULT;
+                }
+                this._emitEvent({ type: 'tackle_fail', team: p.team, playerId: p.id, pos: { ...currentOwner.pos } }); // brick puff
+                return;
+              }
+            }
             if (bodyHit) {
               p.tackleTimer = 0; // the challenge is spent either way
               if (Math.random() > FEEL_TUNING.BODY_TACKLE_WIN + (p.stats.def - currentOwner.stats.pac) * 0.006) {
                 p.stunTimer = 0.25;
                 currentOwner.stealImmuneTimer = 0.3;
+                if (!humanTackler) {
+                  p.pressRecover = PRESS_TUNING.FAIL_RECOVER_SEC;
+                  p.tackleCooldown *= PRESS_TUNING.FAIL_COOLDOWN_MULT;
+                }
                 this._emitEvent({ type: 'tackle_fail', team: p.team, playerId: p.id, pos: { ...currentOwner.pos } }); // brick puff
                 continue;
               }
             }
           } else {
-            // Passive body contact: a challenge roll at most every CHALLENGE_INTERVAL per defender
-            if (distToBall > 1.05 || p.challengeTimer > 0) continue;
-            p.challengeTimer = FEEL_TUNING.CHALLENGE_INTERVAL;
-            const defEdge = (p.stats.def - currentOwner.stats.pac) * 0.008;
-            if (Math.random() >= clamp(FEEL_TUNING.PASSIVE_STEAL_BASE + defEdge, 0.12, 0.6)) continue;
+            // Passive body contact: a challenge roll at most every PASSIVE_INTERVAL_* per defender (PRESS_TUNING)
+            const P = PRESS_TUNING;
+            // (the human's contain-and-press keeps the original numbers: PASSIVE_*_USER)
+            const human = p.id === this.controlledId;
+            if (distToBall > (human ? P.PASSIVE_REACH_USER : P.PASSIVE_REACH) || p.challengeTimer > 0) continue;
+            p.challengeTimer = human ? P.PASSIVE_INTERVAL_USER : P.PASSIVE_INTERVAL_AI;
+            const stealP = human
+              ? clamp(P.PASSIVE_BASE_USER + (p.stats.def - currentOwner.stats.pac) * P.PASSIVE_DEF_K_USER, P.PASSIVE_MIN_USER, P.PASSIVE_MAX_USER)
+              : clamp(
+                  P.PASSIVE_BASE_AI +
+                    (p.stats.def - currentOwner.stats.pac) * P.PASSIVE_DEF_K +
+                    (currentOwner.animState === 'sprint' ? P.PASSIVE_SPRINT_BONUS : 0),
+                  P.PASSIVE_MIN,
+                  P.PASSIVE_MAX
+                );
+            if (Math.random() >= stealP) continue;
           }
 
           currentOwner.hasBall = false;
           currentOwner.stunTimer = MATCH_TIMINGS.TACKLE_STUN_SEC;
-          p.stealImmuneTimer = 0.42;
+          p.stealImmuneTimer = PRESS_TUNING.WINNER_IMMUNE_SEC;
+          p.pressGuardTimer = PRESS_TUNING.WINNER_GUARD_SEC;
           this._giveBallTo(p, { isGKCatch: p.isGK });
 
           this._emitEvent({
@@ -1609,7 +1676,10 @@ export class MatchEngine {
 
         const dist = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
         const isPassTarget = ball.passTargetId === p.id;
-        const reach = isPassTarget ? 1.48 : p.tackleTimer > 0 ? 1.65 : 1.15;
+        // An opponent's live pass: a slightly shorter reach, and no second try right after a miss (PRESS_TUNING)
+        const oppPass = ball.passTargetId != null && ball.lastTouchTeam && ball.lastTouchTeam !== p.team;
+        if (oppPass && p.interceptMissTimer > 0) continue;
+        const reach = isPassTarget ? 1.48 : p.tackleTimer > 0 ? 1.65 : oppPass ? PRESS_TUNING.INTERCEPT_REACH : 1.15;
 
         if (dist <= reach) {
           const score = dist - (isPassTarget ? 0.55 : 0);
@@ -1642,8 +1712,27 @@ export class MatchEngine {
         } else {
           // A pass / shot of the other team cut out -> 'interception' (brick FX)
           const cutOut = ball.lastTouchTeam && ball.lastTouchTeam !== bestPicker.team && (ball.passTargetId != null || ball.shotInFlight);
+          if (cutOut && ball.passTargetId != null && !ball.shotInFlight) {
+            // Cutting out a pass: sure on a slow ball, a real chance on a firm one (PRESS_TUNING.INTERCEPT_*)
+            const P = PRESS_TUNING;
+            const base =
+              bestPicker.id === this.controlledId
+                ? P.USER_INTERCEPT
+                : bestPicker.team === 'blue'
+                  ? (this.difficulty.aiInterceptChance ?? 0.62)
+                  : P.RED_INTERCEPT;
+            const slowK = clamp((P.INTERCEPT_FAST_SPEED - ballSpeed) / (P.INTERCEPT_FAST_SPEED - P.INTERCEPT_SLOW_SPEED), 0, 1);
+            // struck from a yard away: an AI defender has little time to react (the human's blocks stay as they were)
+            const early = ball.pickupCooldown > 0 && bestPicker.id !== this.controlledId ? P.INTERCEPT_EARLY_MULT : 1;
+            if (Math.random() >= (base + (1 - base) * slowK) * early) {
+              bestPicker.interceptMissTimer = P.INTERCEPT_MISS_SEC; // it runs past his boot
+              return;
+            }
+          }
+          const received = !cutOut && ball.passTargetId === bestPicker.id;
           const cutVel = cutOut ? { x: ball.vel.x, z: ball.vel.z } : null;
           this._giveBallTo(bestPicker);
+          if (received) bestPicker.pressGuardTimer = Math.max(bestPicker.pressGuardTimer || 0, PRESS_TUNING.RECEIVE_GUARD_SEC);
           if (cutOut) this._emitEvent({ type: 'interception', team: bestPicker.team, playerId: bestPicker.id, pos: { ...ball.pos }, ballVel: cutVel });
         }
       }
@@ -1757,14 +1846,9 @@ export class MatchEngine {
     this.setPiece = null;
     clearLiveSetPiece(this);
     this._resetShotCharge();
-    this.ball.ownerId = null;
-    for (const p of this.players) {
-      p.hasBall = false;
-      p.vel.x = 0;
-      p.vel.z = 0;
-      p.speed = 0;
-      p.animState = 'idle';
-    }
+    // no freeze: the ball runs on and the players wind down until the half-time / full-time handoff
+    beginWindDown(this, this.half === 1 ? 'halftime' : 'fulltime');
+    for (const p of this.players) p.hasBall = false;
     if (this.half === 1) {
       this.phase = 'halftime';
       this.phaseTimer = MATCH_TIMINGS.HALFTIME_PAUSE_SEC;
@@ -1822,12 +1906,16 @@ export class MatchEngine {
       if (p.stealImmuneTimer > 0) p.stealImmuneTimer = Math.max(0, p.stealImmuneTimer - dt);
       if (p.gkSaveCooldown > 0) p.gkSaveCooldown = Math.max(0, p.gkSaveCooldown - dt);
       if (p.challengeTimer > 0) p.challengeTimer = Math.max(0, p.challengeTimer - dt);
+      if (p.pressRecover > 0) p.pressRecover = Math.max(0, p.pressRecover - dt);
+      if (p.interceptMissTimer > 0) p.interceptMissTimer = Math.max(0, p.interceptMissTimer - dt);
+      if (p.pressGuardTimer > 0) p.pressGuardTimer = Math.max(0, p.pressGuardTimer - dt);
       if (p.skillMove || p.skillCd) tickSkillMove(p, dt); // zwody (skillMoves.js)
     }
   }
 
   update(rawDt) {
-    if (this.phase === 'idle' || this.phase === 'fulltime' || this.paused) {
+    // full time: still runs while the whistle wind-down plays out (then the summary opens)
+    if (this.phase === 'idle' || (this.phase === 'fulltime' && !(this.windDown?.left > 0)) || this.paused) {
       return;
     }
 
@@ -1916,13 +2004,26 @@ export class MatchEngine {
     // -----------------------------------------------------------------------
     if (this.phase === 'halftime') {
       this.phaseTimer -= dt;
+      this.input.consumeActions(); // the user has no control after the whistle
+      stepWindDown(this, dt);
       if (this.phaseTimer <= 0) {
+        this.windDown = null;
         this.half = 2;
         // Change of ends: red now attacks −X, blue +X (keepers swap goals); blue kicks off the 2nd half
         setSidesSwapped(true);
         this._setupKickoff('blue', 'second_half');
         this._emitStateChange();
       }
+      return;
+    }
+
+    // -----------------------------------------------------------------------
+    // PHASE: FULLTIME wind-down (WINDDOWN_FULLTIME_SEC, then the summary screen; matchHud.js)
+    // -----------------------------------------------------------------------
+    if (this.phase === 'fulltime') {
+      this.input.consumeActions();
+      stepWindDown(this, dt);
+      if (!(this.windDown?.left > 0)) this._emitStateChange();
       return;
     }
 
@@ -1955,7 +2056,8 @@ export class MatchEngine {
 
     // Assign non-overlapping team AI roles once per frame
     const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
-    const roles = assignTeamAIRoles(this.players, this.ball, this.controlledId);
+    const roles = assignTeamAIRoles(this.players, this.ball, this.controlledId, this._aiRoles);
+    this._aiRoles = roles; // sticky presser (PRESS_TUNING.PRESSER_SWAP_MARGIN)
     // Team possession clock (AI builds up instead of shooting the instant it wins the ball)
     if (owner && owner.team !== this._possTeam) {
       this._possTeam = owner.team;
@@ -2113,6 +2215,8 @@ export class MatchEngine {
       stats: this._cloneStats(),
       lastGoal: this.lastGoal ? { ...this.lastGoal, pos: { ...this.lastGoal.pos }, score: { ...this.lastGoal.score } } : null,
       paused: this.paused,
+      // full time: seconds of whistle wind-down left before the summary opens (whistleWindDown.js)
+      whistleWindDown: this.phase === 'fulltime' && this.windDown ? this.windDown.left : 0,
       difficulty: this.difficultyKey,
       ...adaptiveSnapshot(this), // aiIntensity (-1..1), aiTarget, aiDominance, aiHeatSeq (HUD cue)
       fx: { shakeSeq: this.fx.shakeSeq, shake: this.fx.shake, hitStop: this.hitStopTimer > 0 },

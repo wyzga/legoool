@@ -49,4 +49,4 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' https://web.wyzga.com/legoool/)
           echo "https://web.wyzga.com/legoool/ -> $code"
           test "$code" = "200"
-          curl -s https://web.wyzga.com/legoool/ | grep -q 'LEGOOOL'
+          curl -s https://web.wyzga.com/legoool/ | grep -q 'WISŁA GOOOL!'

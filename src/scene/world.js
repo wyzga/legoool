@@ -190,6 +190,14 @@ export class LegoNightWorld {
   syncState(matchState, dt = 0.016) {
     if (this.disposed) return;
     const realStep = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+    // Pause (main.js sets world.frozen): nothing in the 3D scene advances (players, ball, crowd,
+    // FX, camera drift, weather, film grain); the frame is just re-rendered under the pause menu
+    const frozen = Boolean(this.frozen) && Boolean(matchState) && !this.draftMode;
+    this.postfx.frozen = frozen;
+    if (frozen) {
+      this.postfx.render(this.scene, this.cameraController.camera, realStep);
+      return;
+    }
     // Slow motion (super shot): minifigs, ball, crowd & stadium run at timeScale; camera + post FX stay real time
     const ts = Number.isFinite(this.timeScale) ? Math.min(Math.max(this.timeScale, 0), 1) : 1;
     const step = Math.max(realStep * ts, 0.0001);

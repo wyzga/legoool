@@ -111,15 +111,22 @@ export const DIFFICULTY = Object.freeze({
     aiPassAccuracy: 0.78,
     aiShotAccuracy: 0.56,
     aiShotPowerMult: 0.84,
-    aiPressRange: 11.5,
-    aiTackleRange: 1.9,
-    aiTackleCooldown: 2.35,
+    // Pressing / tackling (ai.js aiPressCarrier, see PRESS_TUNING): sprint-to-press range, lunge range
+    // (to the carrier), cooldown after a lunge, chance per lunge check, time the presser must jockey
+    // the carrier before he may lunge, and the chance to cut out a fast pass he reaches.
+    // aiTackleChance is only the defender's "reading" of a feint now (skillMoves.js wrong-foot chance).
+    aiPressRange: 10.0,
+    aiTackleRange: 1.75,
+    aiTackleCooldown: 3.0,
     aiTackleChance: 0.50,
+    aiLungeChance: 0.6,
+    aiEngageSec: 1.0,
+    aiInterceptChance: 0.42,
     gkReactionMult: 0.86, // Blue GK reaction speed multiplier (higher = faster)
     gkSkillBonus: -0.3, // added to Blue GK normalized rating (0..1)
     redGkSkillBonus: 0.06, // user's own keeper gets a small helping hand on easy
     aiShotSelectivity: 0.62, // min chance quality for AI to shoot (higher = fewer, better shots)
-    aiPatienceSec: 1.6, // team possession time before AI accepts ordinary chances
+    aiPatienceSec: 2.4, // team possession time before AI accepts ordinary chances
   }),
   normal: Object.freeze({
     id: 'normal',
@@ -131,15 +138,18 @@ export const DIFFICULTY = Object.freeze({
     aiPassAccuracy: 0.88,
     aiShotAccuracy: 0.68,
     aiShotPowerMult: 0.94,
-    aiPressRange: 15.0,
-    aiTackleRange: 2.15,
-    aiTackleCooldown: 1.65,
+    aiPressRange: 13.0,
+    aiTackleRange: 1.95,
+    aiTackleCooldown: 2.3,
     aiTackleChance: 0.72,
+    aiLungeChance: 0.8,
+    aiEngageSec: 0.65,
+    aiInterceptChance: 0.52,
     gkReactionMult: 0.92,
     gkSkillBonus: -0.18,
     redGkSkillBonus: 0.0,
     aiShotSelectivity: 0.62,
-    aiPatienceSec: 2.4,
+    aiPatienceSec: 3.4, // [2.4] calmer build-up: longer possessions, so the "settled" shot threshold comes later
   }),
   hard: Object.freeze({
     id: 'hard',
@@ -151,15 +161,18 @@ export const DIFFICULTY = Object.freeze({
     aiPassAccuracy: 0.95,
     aiShotAccuracy: 0.8,
     aiShotPowerMult: 1.04,
-    aiPressRange: 19.5,
-    aiTackleRange: 2.45,
-    aiTackleCooldown: 1.05,
+    aiPressRange: 17.0,
+    aiTackleRange: 2.2,
+    aiTackleCooldown: 1.6,
     aiTackleChance: 0.92,
+    aiLungeChance: 0.9,
+    aiEngageSec: 0.35,
+    aiInterceptChance: 0.68,
     gkReactionMult: 1.1,
     gkSkillBonus: 0.04,
     redGkSkillBonus: 0.0,
     aiShotSelectivity: 0.48,
-    aiPatienceSec: 1.1,
+    aiPatienceSec: 1.8,
   }),
 });
 
@@ -290,13 +303,14 @@ export const SHOT_TUNING = Object.freeze({
   HIT_STOP_POWER: 0.84, // shots above this power get a tiny hit-stop
 });
 
+// Ground / through pass speeds (~13 % calmer than the first release: 9.5 / 15 / 34 / 7.5 / 33)
 export const PASS_TUNING = Object.freeze({
-  ARRIVE_SPEED: 9.5, // ground pass speed when it reaches the receiver
-  ARRIVE_PER_UNIT: 0.12,
-  MIN_SPEED: 15.0,
-  MAX_SPEED: 34.0,
-  THROUGH_ARRIVE_SPEED: 7.5,
-  THROUGH_MAX_SPEED: 33.0,
+  ARRIVE_SPEED: 8.3, // ground pass speed when it reaches the receiver
+  ARRIVE_PER_UNIT: 0.11,
+  MIN_SPEED: 13.0,
+  MAX_SPEED: 29.5,
+  THROUGH_ARRIVE_SPEED: 6.6,
+  THROUGH_MAX_SPEED: 28.5,
   LEAD_MULT: 0.9, // receiver velocity lead * travel time
   THROUGH_LEAD_EXTRA: 2.6, // extra space ahead of the runner
 });
@@ -310,11 +324,127 @@ export const FEEL_TUNING = Object.freeze({
   SHAKE_SAVE_CATCH: 0.16,
   SHAKE_SHOT: 0.1,
   SHAKE_POST: 0.3,
-  // Passive body-contact steals are rolled at most every CHALLENGE_INTERVAL per defender
+  // (unused now: passive body-contact steals are tuned in PRESS_TUNING.PASSIVE_* — kept for reference)
   CHALLENGE_INTERVAL: 0.3,
   PASSIVE_STEAL_BASE: 0.3,
   BODY_TACKLE_WIN: 0.6, // lunge that reaches the carrier but not the ball
   CURVE_DECAY: 0.9,
+});
+
+// ---------------------------------------------------------------------------
+// PACE_TUNING: how fast the match plays. ~15 % calmer than the first release (old values in brackets).
+// Outfield run speed (u/s) = BASE + paceNorm * PACE, paceNorm = clamp((pac - 60) / 35, 0, 1).
+// Shots (SHOT_TUNING / SHOT_STYLE_TUNING) are deliberately left punchy.
+// ---------------------------------------------------------------------------
+export const PACE_TUNING = Object.freeze({
+  JOG_BASE: 6.45, // [7.6]
+  JOG_PACE: 1.15, // [1.35]
+  SPRINT_BASE: 9.45, // [11.1]
+  SPRINT_PACE: 1.6, // [1.85]
+  DRIBBLE_JOG: 0.92, // running with the ball is slower than without it (x this at a jog...)
+  DRIBBLE_SPRINT: 0.86, // ...and x this flat out) so defenders can recover
+  ACCEL_CONTROLLED: 32, // [38] the human's player (blend rate, see ai.movePlayerToward)
+  ACCEL_AI: 23.5, // [28]
+  GK_SPEED_MULT: 1.17, // keepers keep their old footwork (set position, rush, smother approach)
+  LUNGE_SPEED: 12.6, // [14.5] tackle / slide burst = LUNGE_SPEED + defNorm * LUNGE_SPEED_DEF
+  LUNGE_SPEED_DEF: 1.9, // [2.2]
+});
+
+// ---------------------------------------------------------------------------
+// PRESS_TUNING: pressing, tackling and interceptions (calmer, more readable duels).
+// Per-difficulty values (aiPressRange, aiTackleRange, aiTackleCooldown, aiLungeChance, aiEngageSec,
+// aiInterceptChance) live in DIFFICULTY; adaptiveAi.js nudges them when blue trails.
+// ---------------------------------------------------------------------------
+export const PRESS_TUNING = Object.freeze({
+  // Presser: the blue outfielder nearest the ball. He keeps the job until another one is this much nearer
+  // (no two players taking turns to charge in). Everyone else holds shape / covers / marks lanes.
+  PRESSER_SWAP_MARGIN: 1.6,
+  // Near his own box (carrier within SECOND_PRESS_ZONE of the goal) the cover man becomes a second presser:
+  // lunge chance x SECOND_LUNGE_MULT, engage wait x SECOND_ENGAGE_MULT, shadowing SECOND_LATERAL off the goal line
+  SECOND_PRESS_ZONE: 22,
+  SECOND_LUNGE_MULT: 0.8,
+  SECOND_ENGAGE_MULT: 1.0,
+  SECOND_LATERAL: 1.7,
+  BOX_ENGAGE_MULT: 0.6, // inside SECOND_PRESS_ZONE every presser's engage wait is x this (defenders commit sooner near goal)
+  // Jockeying: the presser shadows the carrier goal-side at JOCKEY_DIST, closing to JOCKEY_DIST_CLOSE once
+  // he has been engaged (within ENGAGE_RANGE) for aiEngageSec. Out of range the engage clock runs back down.
+  JOCKEY_DIST: 2.2,
+  JOCKEY_DIST_CLOSE: 1.5,
+  JOCKEY_DIST_BOX: 1.45, // ...and never further than this once the carrier is inside SECOND_PRESS_ZONE (shots get pressured)
+  JOCKEY_LEAD_SEC: 0.22, // aims this far ahead of the carrier's run while closing down (no lead once engaged)
+  JOCKEY_SPEED_MULT: 0.94, // speed while within ENGAGE_RANGE (steady, not charging)
+  MATCH_PACE_SPEED: 6.6, // ...unless the carrier runs faster than this: then he drops off at a sprint (no running him over)
+  ENGAGE_RANGE: 3.6,
+  ENGAGE_DECAY: 1.5, // engage clock falls this many s per s when out of range
+  // Lunge decision (AI): rolled every LUNGE_CHECK_SEC once engaged long enough and within aiTackleRange,
+  // only from the front / side of the carrier's run (angle from his run direction <= LUNGE_MAX_ANGLE_DEG)
+  LUNGE_CHECK_SEC: 0.28,
+  LUNGE_MAX_ANGLE_DEG: 125,
+  SPRINT_TOUCH_BONUS: 0.08, // + lunge chance when the carrier sprints (heavier touches)
+  // Desperation: a defender chasing a carrier into his own final third may still lunge from behind
+  // (that's where the fouls / penalties come from) — no engage wait, its own small chance
+  DESPERATE_ZONE: 20, // carrier within this of the defender's goal line
+  DESPERATE_CHANCE: 0.3,
+  // After a lunge that did not win the ball the AI backs off (jockeys at JOCKEY_DIST, no lunge) for
+  // FAIL_RECOVER_SEC and its tackle cooldown is FAIL_COOLDOWN_MULT longer
+  FAIL_RECOVER_SEC: 1.4,
+  FAIL_COOLDOWN_MULT: 1.5,
+  // Lunge resolution (every tackler, matchEngine._resolveBallInteractions): a lunge that reaches the ball wins
+  // it with WIN_(AI|USER) + (def - carrier pac) * WIN_DEF_K + frontness * WIN_FRONT_K - shield, where shield =
+  // WIN_SHIELD when the carrier is jogging with close control (not sprinting; vs AI tacklers only — the human's
+  // timing is his skill). Clamped to WIN_MIN..WIN_MAX.
+  WIN_AI: 0.32,
+  WIN_USER: 0.88,
+  WIN_DEF_K: 0.006,
+  WIN_FRONT_K: 0.1,
+  WIN_SHIELD: 0.15,
+  WIN_MIN: 0.2,
+  WIN_MAX: 0.95,
+  MISS_STUN_SEC: 0.3, // beaten tackler stumbles...
+  MISS_CARRIER_IMMUNE: 0.5, // ...and the carrier is safe from the next challenge this long
+  // Passive body contact (no lunge), AI defenders: within PASSIVE_REACH of the ball a challenge roll every
+  // PASSIVE_INTERVAL_AI s with chance BASE + (def - pac) * PASSIVE_DEF_K (+ SPRINT bonus), clamped MIN..MAX
+  PASSIVE_REACH: 1.0, // [1.05]
+  PASSIVE_INTERVAL_AI: 0.45, // [0.3]
+  PASSIVE_BASE_AI: 0.14, // [0.3]
+  PASSIVE_SPRINT_BONUS: 0.05,
+  PASSIVE_DEF_K: 0.006,
+  PASSIVE_MIN: 0.04,
+  PASSIVE_MAX: 0.45,
+  // ...the human's controlled player keeps the original contain-and-press numbers
+  PASSIVE_REACH_USER: 1.05,
+  PASSIVE_INTERVAL_USER: 0.3,
+  PASSIVE_BASE_USER: 0.3,
+  PASSIVE_DEF_K_USER: 0.008,
+  PASSIVE_MIN_USER: 0.12,
+  PASSIVE_MAX_USER: 0.6,
+  // Ball winner can't be robbed straight back by anyone for WINNER_IMMUNE_SEC (as before); AI defenders also
+  // leave a fresh ball winner (WINNER_GUARD_SEC) and the first touch of a pass (RECEIVE_GUARD_SEC) alone
+  WINNER_IMMUNE_SEC: 0.42,
+  WINNER_GUARD_SEC: 0.85,
+  RECEIVE_GUARD_SEC: 0.3,
+  // Interceptions: an opponent of the passer reaching a live pass controls it with chance
+  //   base (AI blue: difficulty.aiInterceptChance, red AI: RED_INTERCEPT, the human: USER_INTERCEPT),
+  //   rising to 1 as the ball slows from INTERCEPT_FAST_SPEED to INTERCEPT_SLOW_SPEED; a miss lets it run on
+  //   and he can't try again for INTERCEPT_MISS_SEC
+  INTERCEPT_REACH: 1.0, // [1.15] (the pass target keeps 1.48)
+  INTERCEPT_FAST_SPEED: 17,
+  INTERCEPT_SLOW_SPEED: 6,
+  INTERCEPT_MISS_SEC: 0.45,
+  INTERCEPT_EARLY_MULT: 0.5, // AI x this while the pass is fresh off the boot (ball.pickupCooldown, first 0.24 s)
+  USER_INTERCEPT: 0.92,
+  RED_INTERCEPT: 0.5,
+  // AI pass choice (ai.findBestPassTarget avoidBlocked): an opponent within PASS_BLOCK_RADIUS of the lane, between
+  // passer and receiver, costs the option up to PASS_BLOCK_PENALTY score (the human's aimed passes are unaffected)
+  PASS_BLOCK_RADIUS: 1.3,
+  PASS_BLOCK_PENALTY: 45,
+  // Red AI team-mates: one helper steps in only while the human is far from the carrier
+  RED_HELP_USER_DIST: 7.5,
+  RED_HELP_RANGE: 12.5,
+  RED_TACKLE_RANGE: 1.85, // [2.1]
+  RED_LUNGE_CHANCE: 0.34, // [0.42 per 0.3 s]
+  RED_ENGAGE_SEC: 0.45,
+  RED_TACKLE_COOLDOWN: 2.4, // [1.6]
 });
 
 // Position matching helpers for Polish squad_roster.json labels

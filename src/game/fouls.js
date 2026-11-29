@@ -29,17 +29,17 @@ export const FOUL_TUNING = Object.freeze({
   CLUMSY_FOUL_P: 0.22, // reaches the carrier, not the ball, not from behind
   SLIDE_MULT: 1.2,
   POKE_MULT: 0.75,
-  AI_FOUL_MULT: 0.27, // AI tacklers are more disciplined than a human hammering the tackle key
+  AI_FOUL_MULT: 0.6, // [0.27] AI tacklers are more disciplined than a human hammering the tackle key (they lunge far less often now: PRESS_TUNING)
   BOOKED_AI_MULT: 0.5, // ...and a booked AI player even more so
   BOX_AI_MULT: 0.75, // ...and so is an AI defender in his own penalty area
   DEF_SKILL_K: 0.006, // chance * (1 - (def - 70) * K): good defenders foul a little less
   // Cards
-  RECKLESS_SPEED: 10.5, // reckless (yellow) = a slide from behind at >= this speed...
+  RECKLESS_SPEED: 9.2, // reckless (yellow) = a slide from behind at >= this speed... [10.5; scaled with PACE_TUNING.LUNGE_SPEED]
   RECKLESS_LATE: 0.6, // ...that gets the man at least this much before the ball
   YELLOW_RECKLESS_P: 0.5,
   YELLOW_REPEAT_P: Object.freeze([0, 0, 0.35, 1.0]), // by the player's foul count (index = count, last repeats)
   SECOND_YELLOW_P: 0.1, // a booked player's non-reckless foul -> second yellow (+ the repeat chance above)
-  VERY_LATE_SPEED: 12.0, // straight red: a slide from behind at this speed...
+  VERY_LATE_SPEED: 10.5, // straight red: a slide from behind at this speed... [12.0; scaled with the lunge speed]
   VERY_LATE_MARGIN: 0.82, // ...that goes clean through the man (lateBy tops out ~0.85: ball at his feet)
   STRAIGHT_RED_P: 0.1,
   // Restart

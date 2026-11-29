@@ -32,7 +32,11 @@
  *            rasterised with headless Chrome) + logo with blurred drop shadows
  *   presentation = wide + the same scrim/crest/logo overlay, upper-left
  *
- * Logo (public/assets/brand/logo-wisla-legoool.{png,webp}):
+ * 2026-11-29: the game was renamed to "HEJ WISŁA GOOOL!". The logo below was
+ *   replaced by public/assets/brand/logo-hej-wisla-gooool.{png,webp}; cover and
+ *   presentation were recomposited from the clean bases with the new logo.
+ *
+ * Old logo (public/assets/brand/logo-wisla-legoool.{png,webp}, removed):
  *   --logo C --tag _r2 (style C = studded banner) -> logo_C_r2_v1, then two
  *   --edit passes making every stud top blank (the model embosses a brand
  *   wordmark on studs otherwise), chroma-keyed off #00FF00 with ffmpeg

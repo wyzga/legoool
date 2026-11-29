@@ -451,6 +451,7 @@ const DEJECTED = {
   knees: { pitch: 0.5, legL: -0.42, legR: -0.46, armL: -0.6, armR: -0.6, sprL: 0.1, sprR: -0.1 }, // hands on knees
   hips: { armL: 0.38, sprL: 0.62, armR: 0.38, sprR: -0.62, pitch: 0.04 }, // hands on hips
   sit: { legL: -1.45, legR: -1.32, pitch: -0.42, armL: 0.85, sprL: 0.32, armR: 0.85, sprR: -0.32 }, // keeper sits down
+  shrug: { armL: -0.55, sprL: 0.85, armR: -0.55, sprR: -0.85, pitch: -0.03, lift: 0.015 }, // half-time whistle: palms out
 };
 
 const A_ZERO = newPose();
@@ -943,6 +944,7 @@ export class LegoPlayerVisual {
     if (gkPose === 'down' && this._prevGkPose !== 'down') this._thudT = 0;
 
     // Goal: the conceding side slumps (the scorer's side runs the 'celebrate' state / celebrations.js)
+    const whistle = phase === 'halftime' || phase === 'fulltime';
     if (phase === 'goal' && this._prevPhase !== 'goal' && match?.lastGoal) {
       if (match.lastGoal.team !== this.team) {
         const n = (match.score?.red || 0) + (match.score?.blue || 0);
@@ -952,7 +954,20 @@ export class LegoPlayerVisual {
       } else {
         this._react = null;
       }
-    } else if (phase !== 'goal') {
+    } else if (whistle && this._prevPhase !== phase && this._prevPhase != null) {
+      // Half / full-time whistle (whistleWindDown.js): once he has eased off, hands on hips, a shrug,
+      // or (losers at full time) hands on head / knees
+      const r = hashStr(`${this.id}:${phase}${(match?.score?.red || 0) * 7 + (match?.score?.blue || 0)}`);
+      const sc = match?.score || {};
+      const mine = (this.team === 'red' ? sc.red : sc.blue) || 0;
+      const theirs = (this.team === 'red' ? sc.blue : sc.red) || 0;
+      let kind = null;
+      if (phase === 'fulltime' && mine < theirs) kind = this.isGK ? 'knees' : r < 0.4 ? 'head' : r < 0.7 ? 'knees' : 'hips';
+      else if (this.isGK) kind = 'hips';
+      else if (phase === 'fulltime' && mine > theirs) kind = r < 0.5 ? 'hips' : null;
+      else kind = r < 0.45 ? 'hips' : r < 0.75 ? 'shrug' : null;
+      this._react = kind ? { kind, t: 0, delay: 0.55 + ((this._seed * 7.3) % 1) * 0.7 } : null;
+    } else if (phase !== 'goal' && !whistle) {
       this._react = null;
     }
 
@@ -987,13 +1002,15 @@ export class LegoPlayerVisual {
     } else if (anim === 'celebrate' || anim === 'celebration') {
       this._joyPose(P, clk);
       layers = false;
-    } else if (this._react && phase === 'goal') {
+    } else if (this._react && (phase === 'goal' || whistle) && !(whistle && (kickT > 0 || tackleT > 0 || stunT > 0))) {
       const rc = this._react;
       rc.t += step;
       if (speed > 1.2) this._locomotion(P, speed, vf, vs, step, state, anim);
       else this._idlePose(P, step, Infinity, null);
       this._dejectedPose(act, rc.kind, clk);
-      blendPose(P, act, smoothstep(rc.delay, rc.delay + 0.4, rc.t) * (speed > 1.2 && rc.kind !== 'head' ? 0.35 : 1));
+      let w = smoothstep(rc.delay, rc.delay + 0.4, rc.t);
+      if (rc.kind === 'shrug') w *= 1 - smoothstep(rc.delay + 0.9, rc.delay + 1.4, rc.t); // a short one
+      blendPose(P, act, w * (speed > 1.2 && rc.kind !== 'head' ? 0.35 : 1));
       layers = speed > 1.2;
     } else if (gkPose === 'set' || gkPose === 'block') {
       this._gkSetPose(P, gkPose, speed, vs, step);

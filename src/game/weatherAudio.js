@@ -5,7 +5,8 @@
 // Routed through MatchAudio.masterGain, so the M / mute button silences it like everything else.
 const LOOP_SEC = 4;
 const XFADE_SEC = 0.25;
-const LEVELS = { rain: 0.34, snow: 0.2, mist: 0.1 };
+// bed levels under the crowd / commentary (rain was 0.34 and drowned everything out)
+const LEVELS = { rain: 0.085, snow: 0.11, mist: 0.07 };
 
 function makeLoop(ctx, kind) {
   const sr = ctx.sampleRate;
@@ -84,7 +85,7 @@ export class WeatherAmbience {
       hp.frequency.value = kind === 'rain' ? 120 : 60;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = kind === 'rain' ? 7000 : kind === 'snow' ? 900 : 500;
+      lp.frequency.value = kind === 'rain' ? 4200 : kind === 'snow' ? 900 : 500;
       lp.Q.value = kind === 'rain' ? 0.5 : 1.4;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, t);

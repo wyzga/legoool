@@ -13,6 +13,7 @@ import { GoalCelebrations } from './scene/celebrations.js';
 import { IntroCinematic } from './scene/introCinematic.js';
 import { SuperShot } from './game/superShot.js';
 import { HyperShot } from './game/hyperShot.js';
+import { RivalSuperShot } from './game/rivalSuperShot.js';
 import { MatchStats } from './game/matchStats.js';
 import { GoalReplay } from './game/replay.js';
 import { SetPieceHud } from './ui/setPieceHud.js';
@@ -72,6 +73,7 @@ async function bootstrap() {
   let intro = null; // pre-match cinematic (plays before every kickoff, skippable)
   let superShot = null; // SUPER STRZAŁ: stars meter, slow-mo aim, cinematic unstoppable shot
   let hyperShot = null; // HIPER STRZAŁ: QTE on a high ball into the box, acrobatic cinematic finish
+  let rivalShot = null; // blue's SUPER STRZAŁ at our goal + our keeper's SUPER OBRONA (QTE)
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
@@ -148,7 +150,12 @@ async function bootstrap() {
       announceGoal(enriched, { audio, engine }); // PA "GOOOL DLA WISŁY KRAKÓW!" ~2.5 s later
       // scorer close-up + celebration pick (S / D / A); after a super shot once its camera hands back
       const startCelebration = () => celebrations?.start(enriched);
-      if (!superShot?.deferCelebration(startCelebration) && !hyperShot?.deferCelebration(startCelebration)) startCelebration();
+      if (
+        !superShot?.deferCelebration(startCelebration) &&
+        !hyperShot?.deferCelebration(startCelebration) &&
+        !rivalShot?.deferCelebration(startCelebration)
+      )
+        startCelebration();
     };
 
     const handleMatchEvent = (evt) => {
@@ -162,6 +169,7 @@ async function bootstrap() {
       }
       superShot?.handleEvent(eventObj); // SUPER stars for ball wins
       hyperShot?.handleEvent(eventObj); // HIPER: new ball flights, woodwork during its cinematic
+      rivalShot?.handleEvent(eventObj); // blue SUPER stars (ball wins), keeper stars (our saves)
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
@@ -309,6 +317,7 @@ async function bootstrap() {
 
       superShot?.resetMatch();
       hyperShot?.resetMatch();
+      rivalShot?.resetMatch();
       matchStats?.reset();
       setPieceHud?.reset();
       engine.startMatch({
@@ -362,6 +371,7 @@ async function bootstrap() {
       celebrations?.cancel();
       superShot?.resetMatch();
       hyperShot?.resetMatch();
+      rivalShot?.resetMatch();
       matchStats?.reset();
       setPieceHud?.reset();
       if (typeof engine.rematch === 'function') {
@@ -379,6 +389,7 @@ async function bootstrap() {
       celebrations?.cancel();
       superShot?.cancel();
       hyperShot?.cancel();
+      rivalShot?.cancel();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
@@ -428,15 +439,28 @@ async function bootstrap() {
     intro = new IntroCinematic({ world, audio, roster });
 
     superShot = new SuperShot({ engine, world, audio, onToast: (text, ms) => matchHud?.showToast(text, ms) });
-    hyperShot = new HyperShot({ engine, world, audio, isBusy: () => Boolean(superShot?.active) });
-    // Goal replay after the celebration (not for super / hiper shot goals: their cinematic is the replay)
+    hyperShot = new HyperShot({ engine, world, audio, isBusy: () => Boolean(superShot?.active || rivalShot?.active) });
+    // Goal replay after the celebration (hiper shot goals get their own re-posed replay; super shot
+    // goals none: their cinematic is the replay)
     replay = new GoalReplay({
       world,
       engine,
       celebrations,
       hudRoot: hudLayer,
-      isBusy: () => Boolean(superShot?.active || hyperShot?.active),
+      hyperShot,
+      superShot,
+      isBusy: () => Boolean(superShot?.active || hyperShot?.active || rivalShot?.active),
       onStart: () => matchHud?.hideGoalBanner?.(),
+    });
+    // Blue's super shot (shares the red one's fx / audio / title HUD): never during a red super / hiper
+    // shot, a replay or a celebration (set pieces are checked on the engine)
+    rivalShot = new RivalSuperShot({
+      engine,
+      world,
+      audio,
+      superShot,
+      isBusy: () => Boolean(superShot?.active || hyperShot?.active || replay?.active || celebrations?.active),
+      onToast: (text, ms) => matchHud?.showToast(text, ms),
     });
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
     setPieceHud = new SetPieceHud({ engine, world, audio, hud: matchHud, container: hudLayer });
@@ -485,24 +509,32 @@ async function bootstrap() {
         // super / hiper shot slow motion: the engine and the minifigs run at their time scale
         const ssScale = superShot ? superShot.preUpdate(dt) : 1;
         const hsScale = hyperShot ? hyperShot.preUpdate(dt) : 1;
-        const simDt = dt * ssScale * hsScale;
+        const rsScale = rivalShot ? rivalShot.preUpdate(dt) : 1;
+        // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
+        const paused = Boolean(engine.paused);
+        const fxDt = paused ? 0 : dt;
+        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale;
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
         if (!replay?.preUpdate(simDt, dt)) engine.update(simDt);
         const state = engine.getState();
         replay?.record(state, simDt);
         matchStats?.update(state, simDt);
-        superShot?.update(state, dt);
-        hyperShot?.update(state, dt);
-        celebrations?.update(state, dt);
-        world.timeScale = (superShot ? superShot.timeScale : 1) * (hyperShot ? hyperShot.timeScale : 1);
-        const replayView = replay?.view(dt);
+        superShot?.update(state, fxDt);
+        hyperShot?.update(state, fxDt);
+        rivalShot?.update(state, fxDt);
+        celebrations?.update(state, fxDt);
+        world.timeScale =
+          (superShot ? superShot.timeScale : 1) * (hyperShot ? hyperShot.timeScale : 1) * (rivalShot ? rivalShot.timeScale : 1);
+        const replayView = replay?.view(fxDt);
         if (replayView) world.timeScale = replay.timeScale;
+        world.frozen = paused;
         world.syncState(replayView || state, dt);
-        if (!replayView) setPieceHud?.update(state, dt);
+        if (!replayView) setPieceHud?.update(state, fxDt);
         matchHud.update(state);
         touchControls?.update(state);
       } else {
         world.timeScale = 1;
+        world.frozen = false;
         world.syncState(null, dt);
         touchControls?.update(null);
       }
@@ -524,13 +556,14 @@ async function bootstrap() {
       celebrations?.dispose?.();
       superShot?.dispose?.();
       hyperShot?.dispose?.();
+      rivalShot?.dispose?.();
       setPieceHud?.dispose?.();
       replay?.dispose?.();
       intro?.dispose?.();
       weatherAmbience.dispose();
     });
   } catch (err) {
-    console.error('[LEGO Wisła Kraków 6v6] Błąd uruchamiania gry:', err);
+    console.error('[HEJ WISŁA GOOOL!] Błąd uruchamiania gry:', err);
     document.getElementById('loading-overlay')?.classList.add('is-error');
     setLoadingProgress(100, `Nie udało się uruchomić gry: ${err?.message || err}`);
   }

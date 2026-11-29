@@ -42,18 +42,23 @@ export const ADAPTIVE_AI_TUNING = Object.freeze({
 
 // Effect at full heat (+1) and full ease (-1) for each difficulty field.
 // mul: base * (1 + v * |intensity|), add: base + v * |intensity|. Results are clamped to [min, max].
+// The pace / pressing entries are scaled down with the calmer gameplay (PRESS_TUNING in constants.js):
+// a trailing blue presses a bit sooner and harder, but never back to the old rush (old values in brackets).
 const EFFECTS = {
-  aiReactionSec: { mode: 'mul', heat: -0.22, ease: 0.15, min: 0.06, max: 0.5 },
-  aiDecisionInterval: { mode: 'mul', heat: -0.28, ease: 0.22, min: 0.1, max: 0.6 },
-  aiSpeedMult: { mode: 'mul', heat: 0.05, ease: -0.03, min: 0.75, max: 1.12 },
-  aiSprintChance: { mode: 'add', heat: 0.2, ease: -0.15, min: 0.1, max: 0.95 },
+  aiReactionSec: { mode: 'mul', heat: -0.16, ease: 0.15, min: 0.06, max: 0.5 }, // [-0.22]
+  aiDecisionInterval: { mode: 'mul', heat: -0.18, ease: 0.22, min: 0.1, max: 0.6 }, // [-0.28]
+  aiSpeedMult: { mode: 'mul', heat: 0.03, ease: -0.03, min: 0.75, max: 1.12 }, // [0.05]
+  aiSprintChance: { mode: 'add', heat: 0.12, ease: -0.15, min: 0.1, max: 0.95 }, // [0.2]
   aiPassAccuracy: { mode: 'add', heat: 0.03, ease: 0, min: 0.6, max: 0.97 },
   aiShotAccuracy: { mode: 'add', heat: 0.07, ease: -0.03, min: 0.4, max: 0.9 },
   aiShotPowerMult: { mode: 'mul', heat: 0.03, ease: 0, min: 0.7, max: 1.1 },
-  aiPressRange: { mode: 'add', heat: 3.5, ease: -3.0, min: 8, max: 23 },
-  aiTackleRange: { mode: 'add', heat: 0.15, ease: -0.1, min: 1.7, max: 2.6 },
-  aiTackleCooldown: { mode: 'mul', heat: -0.18, ease: 0.15, min: 0.85, max: 2.8 },
-  aiTackleChance: { mode: 'add', heat: 0.1, ease: -0.12, min: 0.3, max: 0.95 },
+  aiPressRange: { mode: 'add', heat: 2.0, ease: -2.5, min: 8, max: 20 }, // [3.5 / -3.0]
+  aiTackleRange: { mode: 'add', heat: 0.08, ease: -0.1, min: 1.6, max: 2.35 }, // [0.15]
+  aiTackleCooldown: { mode: 'mul', heat: -0.1, ease: 0.15, min: 1.3, max: 3.6 }, // [-0.18]
+  aiTackleChance: { mode: 'add', heat: 0.06, ease: -0.12, min: 0.3, max: 0.95 }, // [0.1] feint reading only
+  aiLungeChance: { mode: 'add', heat: 0.06, ease: -0.1, min: 0.2, max: 0.96 },
+  aiEngageSec: { mode: 'mul', heat: -0.2, ease: 0.2, min: 0.45, max: 2.0 },
+  aiInterceptChance: { mode: 'add', heat: 0.05, ease: -0.06, min: 0.4, max: 0.82 },
   gkReactionMult: { mode: 'mul', heat: 0.06, ease: 0, min: 0.8, max: 1.2 },
   gkSkillBonus: { mode: 'add', heat: 0.06, ease: 0, min: -0.4, max: 0.12 },
   aiShotSelectivity: { mode: 'add', heat: -0.08, ease: 0.05, min: 0.36, max: 0.72 },
