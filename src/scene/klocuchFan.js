@@ -38,9 +38,14 @@ const FACES = [
   { n: [2, -1], s: [0, -1], t: [1, -1] },
 ];
 
-function chamferBox(w, h, d, r, uvRects = null, skip = null) {
+// Far LOD (buildKlocuchFanParts({ far: true })): chamfered blocks collapse to plain boxes
+// (6 faces, 24 verts, 12 tris) with the same face UV rects, spheres get fewer segments.
+let FLAT = false;
+const sphere = (r, w, h) => (FLAT ? new THREE.SphereGeometry(r, 4, 3) : new THREE.SphereGeometry(r, w, h));
+
+function chamferBox(w, h, d, r, uvRects = null, skip = null, flat = FLAT) {
   const half = [w / 2, h / 2, d / 2];
-  const rad = Math.min(r, ...half.map((v) => v * 0.98));
+  const rad = flat ? 0 : Math.min(r, ...half.map((v) => v * 0.98));
   const inner = half.map((v) => v - rad);
   const pos = [];
   const nor = [];
@@ -94,7 +99,7 @@ function chamferBox(w, h, d, r, uvRects = null, skip = null) {
     quad(c(-1, -1), c(1, -1), c(1, 1), c(-1, 1));
   });
   // bevel strips along the 12 edges
-  for (let e = 0; e < 3; e++) {
+  for (let e = 0; e < 3 && !flat; e++) {
     const [a, b] = [0, 1, 2].filter((x) => x !== e);
     for (const ca of [-1, 1]) {
       for (const cb of [-1, 1]) {
@@ -113,7 +118,7 @@ function chamferBox(w, h, d, r, uvRects = null, skip = null) {
     }
   }
   // corner triangles
-  for (const cx of [-1, 1]) {
+  for (const cx of flat ? [] : [-1, 1]) {
     for (const cy of [-1, 1]) {
       for (const cz of [-1, 1]) {
         const c = [cx, cy, cz];
@@ -187,17 +192,21 @@ function headGeometry() {
   // face atlas cell: [ -X side 0.25 | front 0.5 | +X side 0.25 ], inset from the cell edges
   const v0 = 0.03;
   const v1 = 0.97;
-  const head = roundedBox(HW, D.headH, HD, D.headRad, [
+  const rects = [
     [0.75, v0, 0.996, v1],
     [0.004, v0, 0.25, v1],
     [0.5, 0.05, 0.5, 0.05],
     [0.5, 0.95, 0.5, 0.95],
     [0.25, v0, 0.75, v1],
     [0.008, v0, 0.012, v1],
-  ], 1).clone();
+  ];
+  // far LOD: one chamfered block (44 tris) keeps the round-headed silhouette, ears dropped
+  const head = FLAT
+    ? chamferBox(HW, D.headH, HD, D.headRad * 0.75, rects, null, false)
+    : roundedBox(HW, D.headH, HD, D.headRad, rects, 1).clone();
   head.translate(0, HEAD_CY, 0);
   const parts = [head];
-  for (const sx of [-1, 1]) {
+  for (const sx of FLAT ? [] : [-1, 1]) {
     // small ears (skin texel from the middle of a side strip)
     const ear = flatUv(chamferBox(0.07, 0.13, 0.11, 0.03), sx > 0 ? 0.9 : 0.1, 0.55);
     parts.push(at(ear, sx * (HW / 2 + 0.01), HEAD_BOTTOM + D.headH * 0.43, -0.03));
@@ -276,7 +285,7 @@ const HAIR_STYLES = [
     const p = [crown(0.17), shell(0.42)];
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.3;
-      const c = new THREE.SphereGeometry(0.12, 6, 4).scale(1, 0.8, 1);
+      const c = sphere(0.12, 6, 4).scale(1, 0.8, 1);
       p.push(at(c, Math.cos(a) * HW * 0.26, HEAD_TOP + 0.08, Math.sin(a) * HD * 0.24));
     }
     return p;
@@ -298,7 +307,7 @@ function capGeometry() {
 function beanieGeometry() {
   const top = at(chamferBox(HW + 0.06, 0.3, HD + 0.06, 0.13), 0, HEAD_TOP - 0.02, -0.005);
   const band = at(chamferBox(HW + 0.09, 0.11, HD + 0.09, 0.05), 0, HEAD_TOP - 0.16, -0.005);
-  const pom = at(new THREE.SphereGeometry(0.085, 6, 4), 0, HEAD_TOP + 0.15, -0.01);
+  const pom = at(sphere(0.085, 6, 4), 0, HEAD_TOP + 0.15, -0.01);
   return finish([top, band, pom], DROP);
 }
 
@@ -342,8 +351,20 @@ function raisedScarfGeometry() {
   return finish([at(g, 0, 0.68, 0.38)], 0);
 }
 
-/** All FanKit parts: key -> { geometry, pivotY } (fan units) + hair keys. */
-export function buildKlocuchFanParts() {
+/**
+ * All FanKit parts: key -> { geometry, pivotY } (fan units) + hair keys.
+ * far: the distant-fan LOD (same keys, pivots, UVs and silhouettes; ~1/4 of the triangles).
+ */
+export function buildKlocuchFanParts({ far = false } = {}) {
+  FLAT = far;
+  try {
+    return buildParts();
+  } finally {
+    FLAT = false;
+  }
+}
+
+function buildParts() {
   const parts = {
     legsSeated: { geometry: legsSeatedGeometry(), pivotY: 0 },
     hips: { geometry: hipsGeometry(), pivotY: 0 },

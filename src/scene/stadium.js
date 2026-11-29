@@ -952,13 +952,11 @@ export class NightStadium {
     this.cutawayEntries.length = 0;
     const side = this.cutawaySide;
 
+    // World (= game) space through each node's matrix: the shipped GLB is quantized
+    // (KHR_mesh_quantization), so raw attribute values carry a per-node dequantization transform.
+    // The model has no parent yet, so matrixWorld = model scale/offset * node transform.
     model.updateMatrixWorld(true);
-    const sx = scaleVec.x;
-    const sy = scaleVec.y;
-    const sz = scaleVec.z;
-    const ox = offset.x;
-    const oy = offset.y;
-    const oz = offset.z;
+    const wp = new THREE.Vector3();
 
     model.traverse((node) => {
       if (!node.isMesh || !node.geometry) return;
@@ -999,6 +997,15 @@ export class NightStadium {
       const src = fullIndex.array;
       const kept = [];
       let culledAny = false;
+      const mw = node.matrixWorld;
+      // per-vertex world positions once (getX/Y/Z also dequantize normalized attributes)
+      const world = new Float32Array(posAttr.count * 3);
+      for (let v = 0; v < posAttr.count; v++) {
+        wp.fromBufferAttribute(posAttr, v).applyMatrix4(mw);
+        world[v * 3] = wp.x;
+        world[v * 3 + 1] = wp.y;
+        world[v * 3 + 2] = wp.z;
+      }
 
       for (let i = 0; i < src.length; i += 3) {
         const i0 = src[i];
@@ -1006,9 +1013,9 @@ export class NightStadium {
         const i2 = src[i + 2];
 
         // Z measured toward the camera side (positive = camera-side stand)
-        const z0 = (posAttr.getZ(i0) * sz + oz) * side;
-        const z1 = (posAttr.getZ(i1) * sz + oz) * side;
-        const z2 = (posAttr.getZ(i2) * sz + oz) * side;
+        const z0 = world[i0 * 3 + 2] * side;
+        const z1 = world[i1 * 3 + 2] * side;
+        const z2 = world[i2 * 3 + 2] * side;
         const avgZ = (z0 + z1 + z2) / 3;
         const maxZ = Math.max(z0, z1, z2);
 
@@ -1018,13 +1025,10 @@ export class NightStadium {
           cull = avgZ > 17.2 || maxZ > 18.2;
         } else {
           // Cut only camera-side upper stand/facade walls behind camera sightlines, keeping pitchside lower stand intact
-          const y0 = posAttr.getY(i0) * sy + oy;
-          const y1 = posAttr.getY(i1) * sy + oy;
-          const y2 = posAttr.getY(i2) * sy + oy;
-          const maxY = Math.max(y0, y1, y2);
-          const x0 = posAttr.getX(i0) * sx + ox;
-          const x1 = posAttr.getX(i1) * sx + ox;
-          const x2 = posAttr.getX(i2) * sx + ox;
+          const maxY = Math.max(world[i0 * 3 + 1], world[i1 * 3 + 1], world[i2 * 3 + 1]);
+          const x0 = world[i0 * 3];
+          const x1 = world[i1 * 3];
+          const x2 = world[i2 * 3];
           const avgX = (x0 + x1 + x2) / 3;
           cull = avgZ > 22.8 && maxY > 6.8 && Math.abs(avgX) < 58.0;
         }
