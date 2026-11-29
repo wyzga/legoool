@@ -1,6 +1,6 @@
 // GoalAnnouncer — stadium PA call "GOOOOOL DLA WISŁY KRAKÓW!" played a moment after a goal.
 //
-// Plays /assets/audio/announcer_goal.mp3 (~9.46 s: long "GOOOL", crowd, "dla Wisły Kraków" — cut right after "Kraków", before "a strzelcem…")
+// Plays /assets/audio/announcer_goal.mp3 (~8.0 s: long "GOOOL", "dla Wisły Kraków", crowd — faded out before "a strzelcem…", which starts at 8.1 s in the long take)
 // ANNOUNCE_DELAY_SEC after the goal. Reuses MatchAudio's AudioContext + masterGain when available, so the
 // game's mute switch applies; falls back to an HTMLAudioElement otherwise.
 //
