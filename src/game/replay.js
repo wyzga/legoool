@@ -1019,7 +1019,6 @@ export class GoalReplay {
     this.celebrations?.cancel?.();
     this.onStart?.();
     w.hideDecor = true;
-    if (!w.draftMode) w.stadium?.setMatchCutaway?.(false); // full stadium: replay angles look across it
     w.postfx?.setGrade({ saturation: 0.9, tint: [0.97, 1.0, 1.05] }, { rate: 8 });
     w.postfx?.setFocus(this._focus, 0.75);
     w.cameraController?.setCinematic(this.cam);
@@ -1110,7 +1109,6 @@ export class GoalReplay {
     const w = this.world;
     w.hideDecor = false;
     w.cameraController?.setCinematic(null);
-    if (!w.draftMode) w.stadium?.setMatchCutaway?.(true);
     w.postfx?.setFocus(null);
     w.postfx?.setGrade(null, { rate: 8 });
     w.postfx?.pulse('cut', 1);
