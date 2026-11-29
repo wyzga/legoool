@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { attackDir } from '../game/sides.js';
-import { buildKlocuchFigure, createKlocuchFaceTexture, klocuchDims, klocuchRig } from './klocuchFigure.js';
+import { applyKlocuchPose, buildKlocuchFigure, createKlocuchFaceTexture, klocuchDims, klocuchRig } from './klocuchFigure.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 
@@ -162,37 +162,76 @@ function wrapAngleDiff(target, current) {
 // ---------------------------------------------------------------------------
 // Pose channels (radians / game units):
 //   legL/legR, armL/armR  hip / shoulder pin rotation.x (negative = swing forward / up)
+//   legZL/legZR           hip abduction rotation.z (+ = foot toward the figure's left, +X)
+//   kneeL/kneeR           knee flex (+ = shin swings back), footL/footR ankle (+ = toe down)
+//   elbL/elbR             elbow flex (+ = forearm forward / up; keepers' long sleeves stay straight)
 //   sprL/sprR             shoulder splay rotation.z (sprL > 0 and sprR < 0 = arms out)
 //   lift                  extra body height on top of the ground lock
 //   pitch                 whole-body lean about the feet (+ = forward)
 //   roll                  whole-body tip (+ = toward the player's right)
+//   lean                  upper-body lean at the waist (+ = forward), nod = head pitch (+ = down)
 //   head                  neck yaw relative to the hips (+ = look left)
-//   twist                 torso yaw on the hip pin (small; + = right shoulder forward)
+//   twist                 shoulder yaw (small; + = right shoulder forward), hipYaw = pelvis yaw (same sign)
 //   spin                  whole-body yaw (stumble pirouettes; applied unsmoothed)
 //   lock                  0..1: drop / raise the body so the lowest boot / hip touches the turf
 // Every timing below runs on the (slow-motion scaled) step that world.js hands to sync().
+//
+// Locomotion is a stride-locked gait (_gait): per leg a stance phase in which the boot's ground point
+// moves back at exactly the body speed (heel-to-toe roll, knee / ankle by 2-bone IK) and a swing phase
+// (heel kick, knee drive, sweep back before the touchdown). Cadence, stride length, duty factor, flight
+// time, swing height, bob, arm swing, elbow bend, pelvis / shoulder counter-rotation and lean all follow
+// the speed (walk -> jog -> run -> sprint). The gait part of the pose bypasses the pose smoothing (it
+// would blur the foot plant); everything layered on top of it, and every switch between modes, is
+// smoothed (see _animate: per-channel gait weight + smoothed residual).
 export const ANIM_TUNING = {
   POSE_RATE: 18, // smoothing toward the target pose (1/s)
   ACTION_RATE: 34, // ...while a kick / tackle / stumble drives the pose
   DIVE_RATE: 30,
-  // Run cycle
-  CADENCE_BASE: 4.6, // stride phase speed (rad/s) = BASE + speed * PER_SPEED
-  CADENCE_PER_SPEED: 1.12,
-  CADENCE_MAX: 19,
-  SPRINT_SPEED: 10.4, // u/s: above this (or animState 'sprint') the sprint pose blends in
-  LEG_AMP: 0.84,
-  SPRINT_LEG_BOOST: 1.22,
-  ARM_AMP: 0.62,
+  // Gait
+  SPRINT_SPEED: 10.4, // u/s: above this (or animState 'sprint') the sprint style blends in
+  CAD_BASE: 1.3, // stride frequency (full cycles / s) = BASE + speed * PER_SPEED
+  CAD_PER_SPEED: 0.22,
+  CAD_MAX: 3.45,
+  WALK_RUN_LO: 1.9, // u/s: walk below, run above (blended)
+  WALK_RUN_HI: 3.6,
+  DUTY_WALK: 0.6, // fraction of the cycle a boot is on the turf
+  DUTY_RUN: 0.32,
+  DUTY_SPRINT: 0.27,
+  STRIDE_MAX: 0.76, // longest ground contact (u) the short legs can cover; beyond it a little slip
+  STRIDE_FRONT: 0.3, // share of the contact in front of the hip (touchdown) vs behind (push-off)
+  SWING_H_WALK: 0.05, // swing clearance (u) at the top of the swing
+  SWING_H_RUN: 0.16,
+  SWING_H_SPRINT: 0.3,
+  HIP_DROP_RUN: 0.055, // lower hips when running (u)
+  HIP_DROP_SPRINT: 0.03,
+  BOB_RUN: 0.028, // vertical hip bob, twice per cycle (lowest at mid-stance)
+  BOB_WALK: 0.012, // walking: highest at mid-stance
+  TOE_OFF: 0.65, // foot pitch at push-off (rad, toe down)
+  ARM_FWD: 0.66, // forward / back arm swing at a run
+  ARM_BACK: 0.5,
   SPRINT_ARM_BOOST: 1.45,
-  RUN_LEAN: 0.1,
-  SPRINT_LEAN: 0.26,
-  RUN_BOB: 0.13, // flight lift at full stride split
-  RUN_LOCK: 0.6, // how much the ground lock pulls the hips down at stride split
-  TURN_LEAN_K: 0.012, // roll = -turnRate (velocity heading, rad/s) * speed * K
-  TURN_LEAN_MAX: 0.42,
+  ELBOW_WALK: 0.28,
+  ELBOW_RUN: 1.22,
+  ELBOW_SPRINT: 1.45,
+  RUN_LEAN: 0.06, // whole-body lean (pitch about the feet)
+  SPRINT_LEAN: 0.15,
+  TORSO_LEAN_RUN: 0.06, // extra lean at the waist
+  TORSO_LEAN_SPRINT: 0.12,
+  TWIST_RUN: 0.13, // shoulder counter-rotation (pelvis turns the other way)
+  HIP_YAW_RUN: 0.1,
+  TURN_LEAN_K: 0.011, // roll = -turnRate (velocity heading, rad/s) * speed * K
+  TURN_LEAN_MAX: 0.36,
   ACCEL_LEAN_K: 0.006,
   BRAKE_DECEL: 22, // u/s^2 deceleration that triggers the plant-and-stop pose
-  DRIBBLE_TOUCH: 0.42, // extra forward poke of the strong foot once per stride while carrying
+  DRIBBLE_TOUCH: 0.32, // extra forward poke of the strong foot once per stride while carrying
+  // Facing: critically damped spring toward the engine yaw, with a turn-rate cap
+  YAW_OMEGA: 20, // spring stiffness (1/s): ~0.1 s settle, no overshoot
+  YAW_MAX_RATE: 12, // rad/s
+  YAW_OMEGA_CUT: 28, // ...during a sharp cut
+  YAW_MAX_CUT: 20,
+  CUT_ANGLE: 1.95, // rad between the facing and the new heading that triggers a plant-and-cut
+  CUT_MIN_SPEED: 4.2, // u/s (peak speed just before)
+  HEAD_LEAD: 0.75, // the head turns ahead of the body by this share of the remaining turn
   // Head tracking
   HEAD_LOOK_IDLE: 1.25,
   HEAD_LOOK_RUN: 0.55,
@@ -218,11 +257,26 @@ const RIG = {
   HIP_X: KLOCUCH_RIG.HIP_X,
   TOE_Z: KLOCUCH_RIG.TOE_Z,
   HEEL_Z: KLOCUCH_RIG.HEEL_Z,
+  KNEE_Y: KLOCUCH_RIG.KNEE_Y,
+  ANKLE_Y: KLOCUCH_RIG.ANKLE_Y,
+  TORSO_Y: KLOCUCH_RIG.TORSO_Y,
 };
+RIG.L1 = RIG.HIP_Y - RIG.KNEE_Y; // thigh (hip -> knee pivot)
+RIG.L2 = RIG.KNEE_Y - RIG.ANKLE_Y; // shin (knee -> ankle pivot)
 const BODY_PTS = KLOCUCH_RIG.BODY_PTS;
+const UPPER_FROM = BODY_PTS.length - KLOCUCH_RIG.UPPER_PTS; // shoulders + head top lean with the torso
 
-const POSE_KEYS = ['legL', 'legR', 'armL', 'armR', 'sprL', 'sprR', 'lift', 'pitch', 'roll', 'head', 'twist', 'spin', 'lock'];
-const newPose = () => ({ legL: 0, legR: 0, armL: 0, armR: 0, sprL: 0, sprR: 0, lift: 0, pitch: 0, roll: 0, head: 0, twist: 0, spin: 0, lock: 1 });
+const POSE_KEYS = [
+  'legL', 'legR', 'legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR',
+  'armL', 'armR', 'sprL', 'sprR', 'elbL', 'elbR',
+  'lift', 'pitch', 'roll', 'lean', 'nod', 'head', 'twist', 'hipYaw', 'spin', 'lock',
+];
+const newPose = () => {
+  const p = {};
+  for (const k of POSE_KEYS) p[k] = 0;
+  p.lock = 1;
+  return p;
+};
 function setPose(out, src) {
   for (const k of POSE_KEYS) out[k] = src[k] ?? (k === 'lock' ? 1 : 0);
   return out;
@@ -234,19 +288,35 @@ function blendPose(out, b, w) {
   return out;
 }
 function mirrorPose(p) {
-  let t = p.legL;
-  p.legL = p.legR;
-  p.legR = t;
-  t = p.armL;
-  p.armL = p.armR;
-  p.armR = t;
-  t = p.sprL;
-  p.sprL = -p.sprR;
-  p.sprR = -t;
+  const swap = (a, b, neg) => {
+    const t = p[a];
+    p[a] = neg ? -p[b] : p[b];
+    p[b] = neg ? -t : t;
+  };
+  swap('legL', 'legR');
+  swap('kneeL', 'kneeR');
+  swap('footL', 'footR');
+  swap('armL', 'armR');
+  swap('elbL', 'elbR');
+  swap('sprL', 'sprR', true);
+  swap('legZL', 'legZR', true);
   p.roll = -p.roll;
   p.head = -p.head;
   p.twist = -p.twist;
+  p.hipYaw = -p.hipYaw;
   p.spin = -p.spin;
+  return p;
+}
+/**
+ * Keyframed actions authored without knees / ankles: a leg swung back folds at the knee (wind-up,
+ * push-off), a leg swung far forward points the toe (strike). Only fills channels the keys left at 0.
+ */
+function autoKnees(p) {
+  for (const s of ['L', 'R']) {
+    const leg = p['leg' + s];
+    if (!p['knee' + s] && leg > 0.05) p['knee' + s] = Math.min(1.55, leg * 1.35);
+    if (!p['foot' + s] && leg < -0.7) p['foot' + s] = 0.45 * smoothstep(-0.7, -1.3, leg);
+  }
   return p;
 }
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -371,8 +441,8 @@ const TACKLES = {
     fade: 0.5,
     keys: [
       K(0, { pitch: 0.2, legR: -0.4, legL: 0.38, armL: -0.45, sprL: 0.5, armR: -0.45, sprR: -0.5 }),
-      K(0.09, { pitch: -1.02, legR: -0.52, legL: 0.1, armL: 1.0, sprL: 0.75, armR: -1.25, sprR: -1.0, roll: 0.16, twist: 0.12 }, 'out'),
-      K(0.31, { pitch: -0.96, legR: -0.62, legL: 0.08, armL: 1.05, sprL: 0.8, armR: -1.35, sprR: -1.05, roll: 0.13, twist: 0.1 }),
+      K(0.09, { pitch: -1.02, legR: -0.52, legL: 0.1, kneeL: 1.25, footR: 0.35, nod: 0.35, elbR: 0.4, armL: 1.0, sprL: 0.75, armR: -1.25, sprR: -1.0, roll: 0.16, twist: 0.12 }, 'out'),
+      K(0.31, { pitch: -0.96, legR: -0.62, legL: 0.08, kneeL: 1.3, footR: 0.35, nod: 0.35, elbR: 0.4, armL: 1.05, sprL: 0.8, armR: -1.35, sprR: -1.05, roll: 0.13, twist: 0.1 }),
       K(0.47, { pitch: -0.1, legR: -0.25, legL: 0.48, armL: -0.45, sprL: 0.55, armR: -0.75, sprR: -0.6, lift: 0.08 }, 'out'),
       K(0.7, { pitch: 0.06, armL: -0.15, sprL: 0.12, armR: -0.15, sprR: -0.12 }),
     ],
@@ -444,23 +514,82 @@ const FALL_KEYS = [
 // Conceded a goal
 const DEJECTED = {
   head: { armL: -2.92, armR: -2.92, sprL: -0.17, sprR: 0.17, pitch: -0.05 }, // hands on head (resting on the hair, Klocuch head is wide)
-  knees: { pitch: 0.5, legL: -0.42, legR: -0.46, armL: -0.6, armR: -0.6, sprL: 0.1, sprR: -0.1 }, // hands on knees
-  hips: { armL: 0.38, sprL: 0.62, armR: 0.38, sprR: -0.62, pitch: 0.04 }, // hands on hips
-  sit: { legL: -1.45, legR: -1.32, pitch: -0.42, armL: 0.85, sprL: 0.32, armR: 0.85, sprR: -0.32 }, // keeper sits down
-  shrug: { armL: -0.55, sprL: 0.85, armR: -0.55, sprR: -0.85, pitch: -0.03, lift: 0.015 }, // half-time whistle: palms out
+  knees: { pitch: 0.42, legL: -0.62, legR: -0.66, kneeL: 0.62, kneeR: 0.66, footL: -0.4, footR: -0.4, armL: -0.6, armR: -0.6, sprL: 0.1, sprR: -0.1, elbL: 0.25, elbR: 0.25, nod: -0.2 }, // hands on knees
+  hips: { armL: 0.38, sprL: 0.62, armR: 0.38, sprR: -0.62, elbL: 0.9, elbR: 0.9, pitch: 0.04 }, // hands on hips
+  sit: { legL: -1.45, legR: -1.32, kneeL: 0.75, kneeR: 0.55, footL: -0.25, footR: -0.2, pitch: -0.42, armL: 0.85, sprL: 0.32, armR: 0.85, sprR: -0.32 }, // keeper sits down
+  shrug: { armL: -0.55, sprL: 0.85, armR: -0.55, sprR: -0.85, elbL: 0.6, elbR: 0.6, pitch: -0.03, lift: 0.015 }, // half-time whistle: palms out
 };
+
+// Plant-and-cut (turn sharper than ~110 degrees at speed), authored for a turn to the LEFT (mirrored for
+// the right): the outside boot plants wide in the old direction, hips drop, the body leans into the turn,
+// then pushes off into the new direction with the inside knee driving.
+const CUT_KEYS = [
+  K(0, {}),
+  K(0.1, { legR: -0.7, kneeR: 0.45, footR: -0.12, legZR: -0.26, legL: 0.3, kneeL: 1.0, footL: 0.3, pitch: -0.16, lean: -0.04, roll: -0.16, armL: -0.95, sprL: 0.75, elbL: 0.55, armR: 0.35, sprR: -0.55, elbR: 0.95, twist: 0.32, hipYaw: 0.2, head: 0.7, nod: 0.05, lift: -0.02 }, 'out'),
+  K(0.22, { legR: 0.5, kneeR: 0.25, footR: 0.55, legZR: -0.08, legL: -1.05, kneeL: 1.55, footL: -0.15, pitch: 0.2, lean: 0.1, roll: -0.12, armL: 0.55, sprL: 0.3, elbL: 1.25, armR: -0.95, sprR: -0.3, elbR: 1.45, twist: -0.12, hipYaw: 0.08, head: 0.45, nod: -0.1 }),
+  K(0.4, { legR: 0.2, kneeR: 0.6, legL: -0.4, kneeL: 0.7, pitch: 0.12, lean: 0.08, armL: 0.2, elbL: 1.2, armR: -0.5, elbR: 1.2, sprL: 0.15, sprR: -0.15, head: 0.15 }),
+];
+const CUT_DUR = 0.4;
 
 const A_ZERO = newPose();
 
+// Gait styles (see _gait)
+const GAIT_RUN = {};
+const GAIT_JOCKEY = { crouch: 0.075, wide: 0.06, stagger: 0.05, shuffle: true, cadence: 1.2, swingK: 0.7, pitch: 0.12, lean: 0.08, armK: 0 };
+const GAIT_GK_SET = { crouch: 0.09, wide: 0.075, shuffle: true, cadence: 1.25, swingK: 0.55, pitch: 0.16, lean: 0.1, armK: 0 };
+const GAIT_GK_BLOCK = { crouch: 0.12, wide: 0.1, shuffle: true, cadence: 1.25, swingK: 0.5, pitch: 0.18, lean: 0.12, armK: 0 };
+// Pose channel -> legacy LegoPlayerVisual field (read / written by celebrations, super shots, the GUI)
+const LEGACY = [
+  ['legL', 'curLegL'], ['legR', 'curLegR'], ['armL', 'curArmL'], ['armR', 'curArmR'],
+  ['sprL', 'curArmSpreadL'], ['sprR', 'curArmSpreadR'], ['lift', 'curBodyY'], ['pitch', 'curBodyPitch'],
+  ['roll', 'curBodyRoll'], ['head', 'curHeadYaw'], ['twist', 'curTwist'], ['lock', 'curLock'],
+];
+// Joints the external poses (poseOverride) do not drive: back to neutral while they run
+const OVERRIDE_NEUTRAL = ['legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR', 'elbL', 'elbR', 'hipYaw', 'lean', 'nod'];
+
+/**
+ * Boot sole point (toe or heel) in the figure frame for one leg chain: hip pin (flex `leg`, abduction
+ * `legZ`), knee, ankle, pelvis yaw. Writes into `o` ({ x, y, z }).
+ */
+function solePoint(o, xs, leg, legZ, knee, foot, hipYaw, zSole) {
+  // ankle-frame point -> knee frame -> leg frame (rotations about X only)
+  const kf = knee + foot;
+  const ck = Math.cos(knee);
+  const sk = Math.sin(knee);
+  const cf = Math.cos(kf);
+  const sf = Math.sin(kf);
+  const ay = -RIG.ANKLE_Y;
+  let y = -RIG.L1 - RIG.L2 * ck + ay * cf - zSole * sf;
+  let z = -RIG.L2 * sk + ay * sf + zSole * cf;
+  // abduction (Rz) then flex (Rx) at the hip pin
+  const ca = Math.cos(legZ);
+  const sa = Math.sin(legZ);
+  const x = -y * sa;
+  y *= ca;
+  const cl = Math.cos(leg);
+  const sl = Math.sin(leg);
+  const y2 = y * cl - z * sl;
+  const z2 = y * sl + z * cl;
+  // pelvis yaw about the hips centre
+  const px = xs + x;
+  const cy = Math.cos(hipYaw);
+  const sy = Math.sin(hipYaw);
+  o.x = px * cy + z2 * sy;
+  o.y = y2 + RIG.HIP_Y;
+  o.z = -px * sy + z2 * cy;
+  return o;
+}
+const _sp = { x: 0, y: 0, z: 0 };
+
 /**
  * Ground lock: how far to move the body pivot up (or down) so the lowest boot, hip or shoulder
- * point sits on the turf, for the given hip angles and whole-body pitch / roll.
+ * point sits on the turf, for the given joint angles and whole-body pitch / roll.
  */
-function groundLift(legL, legR, pitch, roll) {
-  const cp = Math.cos(pitch);
-  const sp = Math.sin(pitch);
-  const cr = Math.cos(roll);
-  const sr = Math.sin(roll);
+function groundLift(p) {
+  const cp = Math.cos(p.pitch);
+  const sp = Math.sin(p.pitch);
+  const cr = Math.cos(p.roll);
+  const sr = Math.sin(p.roll);
   let minY = Infinity;
   const test = (x, y, z) => {
     const y1 = x * sr + y * cr; // roll about Z, then pitch about X (Euler XYZ)
@@ -468,18 +597,55 @@ function groundLift(legL, legR, pitch, roll) {
     if (y2 < minY) minY = y2;
   };
   for (let i = 0; i < 2; i++) {
-    const ang = i === 0 ? legL : legR;
-    const xs = i === 0 ? RIG.HIP_X : -RIG.HIP_X;
-    const ca = Math.cos(ang);
-    const sa = Math.sin(ang);
+    const L = i === 0;
     for (const z of [RIG.TOE_Z, RIG.HEEL_Z]) {
-      const ly = -RIG.HIP_Y;
-      test(xs, ly * ca - z * sa + RIG.HIP_Y, ly * sa + z * ca);
+      solePoint(_sp, L ? RIG.HIP_X : -RIG.HIP_X, L ? p.legL : p.legR, L ? p.legZL : p.legZR, L ? p.kneeL : p.kneeR, L ? p.footL : p.footR, p.hipYaw, z);
+      test(_sp.x, _sp.y, _sp.z);
     }
   }
-  for (const p of BODY_PTS) test(p[0], p[1], p[2]);
+  const cl = Math.cos(p.lean);
+  const sl = Math.sin(p.lean);
+  for (let i = 0; i < BODY_PTS.length; i++) {
+    const b = BODY_PTS[i];
+    if (i >= UPPER_FROM && p.lean) {
+      const dy = b[1] - RIG.TORSO_Y;
+      test(b[0], RIG.TORSO_Y + dy * cl - b[2] * sl, dy * sl + b[2] * cl);
+    } else test(b[0], b[1], b[2]);
+  }
   return -minY;
 }
+
+/**
+ * 2-bone leg IK: hip pin flex / abduction and knee flex that put the ankle pivot at (tx, ty, tz)
+ * relative to the hip pin (figure frame, before the whole-body pitch). Writes leg / legZ / knee of side s.
+ */
+function legIK(out, s, tx, ty, tz) {
+  const L1 = RIG.L1;
+  const L2 = RIG.L2;
+  let d = Math.hypot(tx, ty, tz);
+  d = Math.min(Math.max(d, Math.abs(L1 - L2) + 0.05), (L1 + L2) * 0.9995);
+  const ab = Math.max(-0.55, Math.min(0.55, Math.asin(Math.max(-1, Math.min(1, tx / d)))));
+  const line = Math.atan2(-tz, -ty);
+  const cosK = (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2);
+  const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, cosK)));
+  const cosA = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d);
+  const alpha = Math.acos(Math.max(-1, Math.min(1, cosA)));
+  out['leg' + s] = line - alpha;
+  out['legZ' + s] = ab;
+  out['knee' + s] = knee;
+}
+
+/** Ankle pivot over a boot whose ground point is `zg` and pitch `psi` (+ = toe down; rolls on toe / heel). */
+function ankleOverGround(psi, zg, o) {
+  const P = psi >= 0 ? RIG.TOE_Z : RIG.HEEL_Z; // rolling point (toe / heel), relative to the ankle
+  const c = Math.cos(psi);
+  const s = Math.sin(psi);
+  o.y = RIG.ANKLE_Y * c + P * s;
+  o.z = zg + P * (1 - c) + RIG.ANKLE_Y * s;
+  return o;
+}
+const _ank = { y: 0, z: 0 };
+const _ank2 = { y: 0, z: 0 };
 
 // Shared between the 12 visuals: the last near miss (shooter's team + world time)
 const SHARED = { nearMissTeam: null, nearMissT: -1 };
@@ -610,6 +776,10 @@ export class LegoPlayerVisual {
     // Smoothed animation state
     this.curYaw = team === 'red' ? Math.PI / 2 : -Math.PI / 2;
     this.hasSynced = false;
+    // match official (referee.js): no goal / whistle / near-miss reactions of a team
+    this.official = false;
+    // optional upper-body gesture layer { pose: { channel: value }, w } (referee signals), see _animate
+    this.gesture = null;
     this.stridePhase = Math.random() * Math.PI * 2;
     this.curLegL = 0;
     this.curLegR = 0;
@@ -626,8 +796,20 @@ export class LegoPlayerVisual {
     this.curLock = 1;
     this.ownedMaterials = [];
 
-    // Procedural animation state (see _animate)
-    this._anim = { base: newPose(), act: newPose(), zero: newPose() };
+    // Procedural animation state (see _animate). _cur = the applied pose (all channels; the legacy
+    // cur* fields above mirror it for celebrations / super shots / GUI, which may also write them).
+    const gait = newPose();
+    gait.lock = 0;
+    this._anim = { base: newPose(), act: newPose(), zero: newPose(), gait, cw: newPose(), tmp: newPose() };
+    this._cur = newPose();
+    this._res = newPose(); // smoothed residual: cur = gaitWeight * gait + res
+    this._gw = newPose(); // smoothed per-channel gait weight
+    for (const k of POSE_KEYS) this._gw[k] = 0;
+    this._out = newPose(); // legacy values written last frame (external writes are absorbed)
+    this._yawVel = 0;
+    this._yawErr = 0;
+    this._cut = null;
+    this._gaitPh = 0; // last gait phase (cycles) for the dribble touch
     this._seed = hashStr(id ?? `${team}_${slot}`);
     this.leftFooted = hashStr(`${id}:foot`) < ANIM_TUNING.LEFT_FOOTED_ODDS;
     this._clock = this._seed * 10;
@@ -726,8 +908,31 @@ export class LegoPlayerVisual {
     const rawYaw = Number.isFinite(state.yaw) ? state.yaw : 0;
     const targetRotY = yawConvention === 'z_forward' ? rawYaw : Math.PI / 2 - rawYaw;
 
+    // Facing: critically damped spring (no overshoot, no floating) with a turn-rate cap; a plant-and-cut
+    // (see _animate) lets it whip round faster
     const diff = wrapAngleDiff(targetRotY, this.curYaw);
-    this.curYaw += diff * (1 - Math.exp(-18 * step));
+    if (teleported) {
+      this.curYaw = targetRotY;
+      this._yawVel = 0;
+    } else {
+      const T = ANIM_TUNING;
+      const omega = this._cut ? T.YAW_OMEGA_CUT : T.YAW_OMEGA;
+      const maxRate = this._cut ? T.YAW_MAX_CUT : T.YAW_MAX_RATE;
+      const goal = this.curYaw + diff;
+      const maxChange = (maxRate * 2) / omega;
+      const change = THREE.MathUtils.clamp(-diff, -maxChange, maxChange);
+      const x = omega * step;
+      const ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const temp = (this._yawVel + omega * change) * step;
+      this._yawVel = (this._yawVel - omega * temp) * ex;
+      let yaw = this.curYaw - change + (change + temp) * ex;
+      if (goal - this.curYaw > 0 === yaw > goal) {
+        yaw = goal;
+        this._yawVel = 0;
+      }
+      this.curYaw = wrapAngleDiff(yaw, 0);
+    }
+    this._yawErr = wrapAngleDiff(targetRotY, this.curYaw);
     this.yawGroup.rotation.y = this.curYaw;
 
     if (teleported) this._prevHeading = null; // kickoff resets etc. are not turns
@@ -782,7 +987,8 @@ export class LegoPlayerVisual {
     // Optional external pose (goal celebrations, see celebrations.js): runs last, may replace the above
     if (typeof this.poseOverride === 'function') {
       // Channels the external poses don't drive go back to neutral first
-      if (this.nodes.torso) this.nodes.torso.rotation.y = 0;
+      // (knees, elbows, ankles, pelvis yaw and the waist lean ease back to neutral in _animate)
+      if (this.nodes.torso) this.nodes.torso.rotation.y = -this._cur.hipYaw;
       if (this.nodes.head) this.nodes.head.rotation.y = this.curHeadYaw;
       this.bodyPivot.rotation.y = 0;
       this.curTwist = 0;
@@ -801,6 +1007,8 @@ export class LegoPlayerVisual {
     const A = this._anim;
     const P = setPose(A.base, A.zero);
     const act = A.act;
+    const cw = A.cw; // per channel: share of the (unsmoothed) gait pose in P
+    for (const k of POSE_KEYS) cw[k] = 0;
     this._clock += step;
     const clk = this._clock;
 
@@ -868,7 +1076,9 @@ export class LegoPlayerVisual {
 
     // Goal: the conceding side slumps (the scorer's side runs the 'celebrate' state / celebrations.js)
     const whistle = phase === 'halftime' || phase === 'fulltime';
-    if (phase === 'goal' && this._prevPhase !== 'goal' && match?.lastGoal) {
+    if (this.official) {
+      this._react = null;
+    } else if (phase === 'goal' && this._prevPhase !== 'goal' && match?.lastGoal) {
       if (match.lastGoal.team !== this.team) {
         const n = (match.score?.red || 0) + (match.score?.blue || 0);
         const r = hashStr(`${this.id}:goal${n}`);
@@ -907,7 +1117,7 @@ export class LegoPlayerVisual {
         this._shotWatchT = -1;
       }
     }
-    if (SHARED.nearMissTeam === this.team && SHARED.nearMissT > this._nearMissSeen) {
+    if (!this.official && SHARED.nearMissTeam === this.team && SHARED.nearMissT > this._nearMissSeen) {
       this._nearMissSeen = SHARED.nearMissT;
       if (!this.isGK) this._agony = { t: -((this._seed * 13.1) % 1) * 0.3, dur: T.NEAR_MISS_SEC };
     }
@@ -933,14 +1143,18 @@ export class LegoPlayerVisual {
       this._dejectedPose(act, rc.kind, clk);
       let w = smoothstep(rc.delay, rc.delay + 0.4, rc.t);
       if (rc.kind === 'shrug') w *= 1 - smoothstep(rc.delay + 0.9, rc.delay + 1.4, rc.t); // a short one
-      blendPose(P, act, w * (speed > 1.2 && rc.kind !== 'head' ? 0.35 : 1));
+      if (speed > 1.2 && rc.kind !== 'head') {
+        // still jogging: only the arms / head react, the legs keep their stride
+        const legs = ['legL', 'legR', 'legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR', 'lift', 'lock'];
+        for (const k of POSE_KEYS) if (!legs.includes(k)) this._mixCh(P, k, act[k], w * 0.35);
+      } else this._mix(P, act, w);
       layers = speed > 1.2;
     } else if (gkPose === 'set' || gkPose === 'block') {
-      this._gkSetPose(P, gkPose, speed, vs, step);
+      this._gkSetPose(P, gkPose, speed, vf, vs, step, state);
       lookW = 0.8;
       lookLim = 1.0;
     } else if (state.jockey && vf < 6.5) {
-      this._jockeyPose(P, speed, vs, step);
+      this._jockeyPose(P, speed, vf, vs, step, state);
       lookW = 1;
       lookLim = 0.9;
     } else if (speed > 0.45 || ((anim === 'run' || anim === 'sprint') && speed > 0.1)) {
@@ -958,65 +1172,112 @@ export class LegoPlayerVisual {
     }
     if (gkPose === 'hold' && hasBall && !diving) {
       // Cradling the ball after a catch
-      P.armL = -1.35;
-      P.armR = -1.35;
-      P.sprL = -0.14;
-      P.sprR = 0.14;
-      P.twist = 0;
+      this._mixCh(P, 'armL', -1.2, 1);
+      this._mixCh(P, 'armR', -1.2, 1);
+      this._mixCh(P, 'sprL', -0.14, 1);
+      this._mixCh(P, 'sprR', 0.14, 1);
+      this._mixCh(P, 'twist', 0, 1);
+      this._mixCh(P, 'nod', 0.2, 1);
     }
 
     // ---- Layers
     if (layers) {
-      // Shot charge wind-up: plant, draw the striking leg back, opposite arm out
+      // Shot charge wind-up: plant, draw the striking leg back (knee folding), opposite arm out
       const c = state.isControlled && hasBall ? clamp01(shotCharge) : 0;
       if (c > 0.02) {
         setPose(act, {
           legR: 0.45 + 0.65 * c,
           legL: -0.12,
+          kneeL: 0.18,
+          footL: -0.06,
           armL: -0.45 - 0.75 * c,
           sprL: 0.45 + 0.3 * c,
+          elbL: 0.35,
           armR: 0.3 + 0.45 * c,
           sprR: -0.3 - 0.3 * c,
+          elbR: 0.5,
           twist: 0.18 + 0.3 * c,
           pitch: -0.04 - 0.08 * c,
           head: -0.1,
+          nod: 0.12,
         });
+        autoKnees(act);
         if (this.leftFooted) mirrorPose(act);
-        blendPose(P, act, smoothstep(0.02, 0.3, c) * 0.9);
+        this._mix(P, act, smoothstep(0.02, 0.3, c) * 0.9);
       }
-      // Lean into curves (yaw rate x speed) and let the head lead the turn
+      // Lean into curves (centripetal: heading rate x speed); the head leads the turn of the body
       const turnK = smoothstep(3.5, 8, speed);
       P.roll += THREE.MathUtils.clamp(-this._turnRate * speed * T.TURN_LEAN_K, -T.TURN_LEAN_MAX, T.TURN_LEAN_MAX) * turnK;
       P.head += THREE.MathUtils.clamp(this._turnRate * 0.07, -0.45, 0.45) * turnK;
       // Lean into acceleration, back when braking
-      if (live) P.pitch += THREE.MathUtils.clamp(this._accel * T.ACCEL_LEAN_K, -0.16, 0.12);
-      // Hard stop: plant the lead boot, arms out
-      if (live && this._accel < -T.BRAKE_DECEL && speed < 7 && speed > 0.3 && this._peakSpeed > 5.5 && this._brakeT <= 0) {
-        this._brakeT = 0.32;
+      if (live) {
+        P.pitch += THREE.MathUtils.clamp(this._accel * T.ACCEL_LEAN_K, -0.16, 0.12);
+        P.lean += THREE.MathUtils.clamp(this._accel * 0.004, -0.06, 0.08);
+      }
+      // Sharp change of direction at speed: plant-and-cut (also speeds up the facing spring)
+      const velErr = speed > 1 ? wrapAngleDiff(Math.atan2(vx, vz), this.curYaw) : 0;
+      if (
+        live &&
+        !this._cut &&
+        !this._kick &&
+        !this._tackle &&
+        !this._stun &&
+        !state.skillMove &&
+        !state.jockey &&
+        gkPose !== 'set' &&
+        gkPose !== 'block' &&
+        this._peakSpeed > T.CUT_MIN_SPEED &&
+        (Math.abs(this._yawErr) > T.CUT_ANGLE || Math.abs(velErr) > T.CUT_ANGLE)
+      ) {
+        const d = Math.abs(this._yawErr) > 0.3 ? this._yawErr : velErr;
+        this._cut = { t: 0, dir: d >= 0 ? 1 : -1 };
+        this._brakeT = 0;
+      }
+      if (this._cut) {
+        const ct = this._cut;
+        ct.t += step;
+        if (ct.t >= CUT_DUR) this._cut = null;
+        else {
+          sampleKeys(act, CUT_KEYS, ct.t);
+          if (ct.dir < 0) mirrorPose(act);
+          this._mix(P, act, smoothstep(0, 0.06, ct.t) * (1 - smoothstep(0.24, CUT_DUR, ct.t)));
+        }
+      }
+      // Hard stop: plant the lead boot, sit into the trailing knee, arms out
+      if (live && !this._cut && this._accel < -T.BRAKE_DECEL && speed < 7 && speed > 0.3 && this._peakSpeed > 5.5 && this._brakeT <= 0) {
+        this._brakeT = 0.36;
       }
       if (this._brakeT > 0) {
         this._brakeT -= step;
-        setPose(act, { legR: -0.62, legL: 0.34, pitch: -0.2, armL: -0.6, sprL: 0.55, armR: -0.5, sprR: -0.5, twist: 0.1 });
+        setPose(act, {
+          legR: -0.66, kneeR: 0.22, footR: -0.2, legL: 0.3, kneeL: 0.95, footL: 0.32,
+          pitch: -0.16, lean: -0.05, nod: 0.05,
+          armL: -0.6, sprL: 0.55, elbL: 0.45, armR: -0.5, sprR: -0.5, elbR: 0.55, twist: 0.1, hipYaw: 0.08,
+        });
         if (this.leftFooted) mirrorPose(act);
-        blendPose(P, act, smoothstep(0, 0.14, this._brakeT) * 0.85);
+        this._mix(P, act, smoothstep(0, 0.14, this._brakeT) * 0.85);
       }
       // Explosive first step out of a standstill
       if (live && this._prevSpeed < 1.5 && speed >= 1.5 && this._accel > 10) this._burstT = 0.26;
       if (this._burstT > 0) {
         this._burstT -= step;
         const w = Math.sin(clamp01(this._burstT / 0.26) * Math.PI);
-        P.pitch += 0.12 * w;
+        P.pitch += 0.1 * w;
+        P.lean += 0.08 * w;
         P.armL -= 0.5 * w;
         P.armR += 0.4 * w;
       }
       // Watch the ball
       if (lookW > 0 && ballPos) {
         const rel = THREE.MathUtils.clamp(ballRel, -lookLim, lookLim);
-        P.head += (rel - P.head) * lookW;
+        this._mixCh(P, 'head', rel, lookW);
       }
+      // ...and turn the head ahead of the body while it swings round
+      P.head = THREE.MathUtils.clamp(P.head + THREE.MathUtils.clamp(this._yawErr * T.HEAD_LEAD, -0.9, 0.9), -1.35, 1.35);
     } else {
       this._brakeT = 0;
       this._burstT = 0;
+      this._cut = null;
     }
 
     // ---- Action timelines (blend over the base pose)
@@ -1033,7 +1294,7 @@ export class LegoPlayerVisual {
       } else {
         sampleKeys(act, g.keys, g.t);
         const w = 1 - smoothstep(0.2, 0.44, g.t);
-        blendPose(P, act, w);
+        this._mix(P, act, w);
         actW = Math.max(actW, w);
       }
     }
@@ -1045,56 +1306,76 @@ export class LegoPlayerVisual {
         this._agony = null;
       } else if (g.t > 0) {
         const w = smoothstep(0, 0.2, g.t) * (1 - smoothstep(g.dur - 0.35, g.dur, g.t)) * (1 - actW);
-        P.armL += (-2.92 - P.armL) * w;
-        P.armR += (-2.92 - P.armR) * w;
-        P.sprL += (-0.34 - P.sprL) * w;
-        P.sprR += (0.34 - P.sprR) * w;
-        P.head += (Math.sin(g.t * 4.5) * 0.35 - P.head) * w;
+        this._mixCh(P, 'armL', -2.92, w);
+        this._mixCh(P, 'armR', -2.92, w);
+        this._mixCh(P, 'sprL', -0.34, w);
+        this._mixCh(P, 'sprR', 0.34, w);
+        this._mixCh(P, 'elbL', 0, w);
+        this._mixCh(P, 'elbR', 0, w);
+        this._mixCh(P, 'head', Math.sin(g.t * 4.5) * 0.35, w);
+        this._mixCh(P, 'twist', 0, w);
         P.pitch -= 0.06 * w;
-        P.twist *= 1 - w;
       }
     }
 
+    // External gesture (referee signals, scene/refereeVisual.js): its channels over whatever runs underneath
+    const gst = this.gesture;
+    if (gst?.pose && gst.w > 0.001) {
+      const w = Math.min(1, gst.w) * (1 - actW);
+      for (const k in gst.pose) this._mixCh(P, k, gst.pose[k], w);
+      if (w > 0.3) rate = Math.max(rate, T.ACTION_RATE);
+    }
+
     // ---- Smooth toward the target and apply
+    // cur = gaitWeight * gait + residual: the stride-locked gait part passes straight through (no lag on
+    // the planted boot), whatever is layered on or blended over it is smoothed, and so is every switch
+    // (gait weight and residual both ease at the same rate).
     const r = actW > 0.3 ? Math.max(rate, T.ACTION_RATE) : rate;
     const a = 1 - Math.exp(-r * step);
-    this.curLegL += (P.legL - this.curLegL) * a;
-    this.curLegR += (P.legR - this.curLegR) * a;
-    this.curArmL += (P.armL - this.curArmL) * a;
-    this.curArmR += (P.armR - this.curArmR) * a;
-    this.curArmSpreadL += (P.sprL - this.curArmSpreadL) * a;
-    this.curArmSpreadR += (P.sprR - this.curArmSpreadR) * a;
-    this.curBodyY += (P.lift - this.curBodyY) * a;
-    this.curBodyPitch += (P.pitch - this.curBodyPitch) * a;
-    this.curBodyRoll += (P.roll - this.curBodyRoll) * a;
-    this.curHeadYaw += (P.head - this.curHeadYaw) * a;
-    this.curTwist += (P.twist - this.curTwist) * a;
-    this.curLock += (P.lock - this.curLock) * (1 - Math.exp(-Math.max(14, r) * step));
-    this.curSpin = P.spin; // pirouettes wrap through 2*PI: never smoothed
-
-    const lockLift = groundLift(this.curLegL, this.curLegR, this.curBodyPitch, this.curBodyRoll);
-    const bodyY = this.curBodyY + lockLift * this.curLock;
-
-    const sign = this.limbSwingSign;
-    const n = this.nodes;
-    if (n.legL) n.legL.rotation.x = this.curLegL * sign;
-    if (n.legR) n.legR.rotation.x = this.curLegR * sign;
-    if (n.armL) {
-      n.armL.rotation.x = this.curArmL * sign;
-      n.armL.rotation.z = this.curArmSpreadL * sign;
+    const G = A.gait;
+    const C = this._cur;
+    const R = this._res;
+    const GW = this._gw;
+    const O = this._out;
+    // values written into the legacy fields by someone else (celebrations, super shots, GUI) since the
+    // last frame were on screen: continue from them
+    for (let i = 0; i < LEGACY.length; i++) {
+      const [k, f] = LEGACY[i];
+      const v = this[f];
+      if (v !== O[k] && Number.isFinite(v)) R[k] += v - O[k];
     }
-    if (n.armR) {
-      n.armR.rotation.x = this.curArmR * sign;
-      n.armR.rotation.z = this.curArmSpreadR * sign;
+    if (typeof this.poseOverride === 'function') {
+      // an external pose drives the limbs: the extra joints ease back to neutral underneath it
+      for (const k of OVERRIDE_NEUTRAL) {
+        P[k] = 0;
+        cw[k] = 0;
+      }
     }
-    if (n.torso) n.torso.rotation.y = this.curTwist;
-    // The head sits on the torso: counter the twist so it keeps looking where we want
-    if (n.head) n.head.rotation.y = this.curHeadYaw - (n.torso ? this.curTwist : 0);
+    for (let i = 0; i < POSE_KEYS.length; i++) {
+      const k = POSE_KEYS[i];
+      if (k === 'spin') continue;
+      const g = G[k];
+      GW[k] += (cw[k] - GW[k]) * a;
+      R[k] += (P[k] - cw[k] * g - R[k]) * a;
+      C[k] = GW[k] * g + R[k];
+    }
+    C.spin = P.spin; // pirouettes wrap through 2*PI: never smoothed
+    this.curSpin = C.spin;
+    for (let i = 0; i < LEGACY.length; i++) {
+      const [k, f] = LEGACY[i];
+      this[f] = C[k];
+      O[k] = C[k];
+    }
+
+    const lockLift = groundLift(C);
+    const bodyY = C.lift + lockLift * C.lock;
+
+    applyKlocuchPose(this.nodes, C);
 
     this.bodyPivot.position.y = bodyY;
-    this.bodyPivot.rotation.x = this.curBodyPitch;
-    this.bodyPivot.rotation.z = this.curBodyRoll;
-    this.bodyPivot.rotation.y = this.curSpin;
+    this.bodyPivot.rotation.x = C.pitch;
+    this.bodyPivot.rotation.z = C.roll;
+    this.bodyPivot.rotation.y = C.spin;
 
     this._prevKickT = kickT;
     this._prevTackleT = tackleT;
@@ -1105,6 +1386,23 @@ export class LegoPlayerVisual {
     this._prevSpeed = speed;
     this._wasHolding = gkPose === 'hold' || (this.isGK && hasBall);
     return bodyY;
+  }
+
+  /** Blend a whole pose over P (weight w); the blended share of every channel is no longer gait-driven. */
+  _mix(P, o, w) {
+    if (!(w > 0)) return;
+    const t = Math.min(1, w);
+    blendPose(P, o, t);
+    const cw = this._anim.cw;
+    for (let i = 0; i < POSE_KEYS.length; i++) cw[POSE_KEYS[i]] *= 1 - t;
+  }
+
+  /** Blend one channel of P toward v (weight w). */
+  _mixCh(P, k, v, w) {
+    if (!(w > 0)) return;
+    const t = Math.min(1, w);
+    P[k] += (v - P[k]) * t;
+    this._anim.cw[k] *= 1 - t;
   }
 
   _startKick(match) {
@@ -1164,6 +1462,7 @@ export class LegoPlayerVisual {
     }
     const act = this._anim.act;
     sampleKeys(act, def.keys, tl.t);
+    autoKnees(act);
     if (tl.kind === 'shot' || tl.kind === 'clear') {
       const p = tl.kind === 'clear' ? 0.8 : tl.power;
       act.legR *= 0.8 + 0.28 * p;
@@ -1174,7 +1473,7 @@ export class LegoPlayerVisual {
     }
     if (tl.mirror) mirrorPose(act);
     const w = 1 - smoothstep(def.fade, def.dur, tl.t);
-    blendPose(P, act, w);
+    this._mix(P, act, w);
     return w;
   }
 
@@ -1187,6 +1486,7 @@ export class LegoPlayerVisual {
     if (t >= dur) return 0;
     const act = this._anim.act;
     sampleKeys(act, def.keys, t);
+    autoKnees(act);
     if (def.spin) {
       // full turn toward the move side; ends exactly on 2*PI (= 0) before the fade starts
       const u = clamp01((t - def.spin.from) / (def.spin.to - def.spin.from));
@@ -1194,7 +1494,7 @@ export class LegoPlayerVisual {
     }
     if ((sm.side || 1) < 0) mirrorPose(act);
     const w = smoothstep(0, 0.05, t) * (1 - smoothstep(def.fade, dur, t));
-    blendPose(P, act, w);
+    this._mix(P, act, w);
     return w;
   }
 
@@ -1249,7 +1549,7 @@ export class LegoPlayerVisual {
     }
     if (s.mirror) mirrorPose(o);
     const w = 1 - smoothstep(s.dur - 0.22, s.dur, t);
-    blendPose(P, o, w);
+    this._mix(P, o, w);
     return w;
   }
 
@@ -1257,86 +1557,202 @@ export class LegoPlayerVisual {
     const T = ANIM_TUNING;
     const sprinting = anim === 'sprint' || speed > T.SPRINT_SPEED;
     this._sprintW += ((sprinting ? 1 : 0) - this._sprintW) * (1 - Math.exp(-5 * step));
-    const sw = this._sprintW;
-    const back = speed > 0.6 && vf < -0.35 * speed ? -1 : 1; // backpedal
-    const strafe = speed > 0.3 ? clamp01(Math.abs(vs) / speed) : 0;
-    const cadence = Math.min(T.CADENCE_MAX, T.CADENCE_BASE + speed * T.CADENCE_PER_SPEED);
-    this.stridePhase += step * cadence * back;
-    const s = Math.sin(this.stridePhase);
-    const sh = Math.sign(s) * Math.pow(Math.abs(s), 0.72); // snappier: more time near the extremes
-    const sp01 = clamp01(speed / 9);
-    const amp = Math.max(0.22, sp01) * (1 + (T.SPRINT_LEG_BOOST - 1) * sw) * (1 - 0.4 * strafe);
+    this._gait(P, speed, vf, vs, step, state, GAIT_RUN);
+  }
 
-    P.legL = sh * T.LEG_AMP * amp;
-    P.legR = -P.legL;
-    // the swing-through reaches further than the push-off when sprinting
-    const reach = 1 + 0.18 * sw;
-    if (P.legL < 0) P.legL *= reach;
-    if (P.legR < 0) P.legR *= reach;
-    const armAmp = T.ARM_AMP * amp * (1 + (T.SPRINT_ARM_BOOST - 1) * sw);
-    P.armL = -0.2 - 0.12 * sw - sh * armAmp;
-    P.armR = -0.2 - 0.12 * sw + sh * armAmp;
-    P.sprL = 0.1 + 0.14 * sw;
-    P.sprR = -P.sprL;
-    P.pitch = sp01 * (T.RUN_LEAN + (T.SPRINT_LEAN - T.RUN_LEAN) * sw) * (back < 0 ? -0.5 : 1) * (1 - 0.6 * strafe);
-    P.lock = T.RUN_LOCK;
-    P.lift = Math.abs(sh) * T.RUN_BOB * amp;
-    P.twist = -sh * 0.13 * amp; // shoulders counter the hips
-    P.roll = s * 0.035 * amp - THREE.MathUtils.clamp(vs * 0.022, -0.14, 0.14);
-    P.head = 0;
+  /**
+   * Stride-locked gait written into P (and kept as the gait pose, see _animate).
+   * Per leg: stance = the boot's ground point slides back at the ground speed (heel strike / flat /
+   * forefoot touchdown, roll onto the toe for the push-off), swing = Hermite path forward with the heel
+   * kick early and the knee drive late, sweeping back into the touchdown. Knees / hips by 2-bone IK.
+   * o: { crouch, wide, stagger, shuffle (side-steps, no crossing), cadence, swingK, pitch, lean }
+   */
+  _gait(P, speed, vf, vs, step, state, o) {
+    const T = ANIM_TUNING;
+    const G = this._anim.gait;
+    const v = speed;
+    const mv = smoothstep(0.06, 1.3, v); // stride amplitude fades in from a standstill
+    const dn = Math.hypot(vf, vs);
+    const dz = dn > 0.05 ? vf / dn : 1; // travel direction in the body frame (+z forward, +x = left)
+    const dx = dn > 0.05 ? vs / dn : 0;
+    const fwd = clamp01(dz);
+    const runW = smoothstep(T.WALK_RUN_LO, T.WALK_RUN_HI, v) * (o.shuffle ? 0.3 : 1);
+    const walkW = 1 - runW;
+    const sw = this._sprintW * runW;
 
-    // Dribbling: the strong foot pokes the ball once per stride as it swings through
-    if (state.hasBall && !this.isGK && speed > 1.5) {
-      const strong = this.leftFooted ? -s : s;
-      const pulse = Math.pow(Math.max(0, strong), 8);
-      const poke = T.DRIBBLE_TOUCH * pulse * smoothstep(1.5, 5, speed);
-      if (this.leftFooted) P.legL -= poke;
-      else P.legR -= poke;
-      P.pitch += 0.05 * pulse;
-      P.sprL += 0.08;
-      P.sprR -= 0.08;
+    // cadence, duty factor, contact length (= ground speed x contact time, capped by what the legs reach)
+    const f = Math.min(T.CAD_MAX, T.CAD_BASE + T.CAD_PER_SPEED * v) * (o.cadence || 1);
+    const duty = o.shuffle ? 0.62 : T.DUTY_WALK + (T.DUTY_RUN + (T.DUTY_SPRINT - T.DUTY_RUN) * sw - T.DUTY_WALK) * runW;
+    this.stridePhase += step * f * Math.PI * 2;
+    if (this.stridePhase > 2e4) this.stridePhase -= Math.PI * 2 * 3000;
+    const ph = this.stridePhase / (Math.PI * 2);
+    const C = Math.min((v * duty) / f, T.STRIDE_MAX * (o.shuffle ? 0.55 : 1));
+    const front = C * (dz < 0 ? 0.5 : T.STRIDE_FRONT);
+    const back = C - front;
+    const vg = (C * f) / duty; // speed of the planted boot relative to the hips
+    const Tsw = (1 - duty) / f;
+
+    // hips: lower when running, bob twice per cycle (running: lowest at mid-stance; walking: highest)
+    const sig = ph * 2 - Math.floor(ph * 2);
+    const bobPh = Math.cos(Math.PI * 2 * (sig - duty));
+    const H =
+      RIG.HIP_Y -
+      (0.006 + T.HIP_DROP_RUN * runW + T.HIP_DROP_SPRINT * sw) * mv -
+      (o.crouch || 0) -
+      (T.BOB_RUN * runW - T.BOB_WALK * walkW) * mv * bobPh;
+    // whole-body lean about the feet (backpedalling: a little back)
+    const pitch = (T.RUN_LEAN * runW + (T.SPRINT_LEAN - T.RUN_LEAN) * sw) * mv * (dz >= 0 ? dz : 0.6 * dz) + (o.pitch || 0);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    // boot pitch at the touchdown (heel walking, flat jogging, forefoot sprinting) and the push-off
+    const land = ((runW * (0.05 + 0.24 * sw) - walkW * 0.16) * fwd + 0.12 * (1 - fwd)) * mv;
+    const toeOff = (T.TOE_OFF * (0.45 + 0.55 * runW) * fwd + 0.15 * (1 - fwd)) * mv;
+    const peel = toeOff + (0.12 + 0.38 * runW) * mv * fwd; // the trailing toe keeps peeling after it leaves
+    const hs = (T.SWING_H_WALK * walkW + (T.SWING_H_RUN + (T.SWING_H_SPRINT - T.SWING_H_RUN) * sw) * runW) * mv * (o.swingK ?? 1);
+    const wide = o.wide || 0;
+    const narrow = 0.035 * runW * fwd; // running boots land close to the line under the body
+    let inAir = 2;
+    for (let i = 0; i < 2; i++) {
+      const s = i === 0 ? 'L' : 'R';
+      const side = i === 0 ? 1 : -1;
+      let phi = ph + i * 0.5;
+      phi -= Math.floor(phi);
+      let zg;
+      let psi;
+      let ay;
+      let rollZ;
+      if (phi < duty) {
+        inAir--;
+        const u = phi / duty;
+        zg = front - C * u;
+        psi = u < 0.3 ? land * (1 - smoothstep(0, 0.3, u)) : u > 0.45 ? toeOff * smoothstep(0.45, 1, u) : 0;
+        ankleOverGround(psi, zg, _ank);
+        ay = _ank.y;
+        rollZ = _ank.z - zg;
+      } else {
+        const sN = (phi - duty) / (1 - duty);
+        const s2 = sN * sN;
+        const s3 = s2 * sN;
+        const m0 = -vg * Tsw * 0.5; // keep moving back off the push-off...
+        const m1 = -vg * Tsw * 0.18; // ...and sweep back into the touchdown
+        zg = (2 * s3 - 3 * s2 + 1) * -back + (s3 - 2 * s2 + sN) * m0 + (-2 * s3 + 3 * s2) * front + (s3 - s2) * m1;
+        psi = sN < 0.3 ? toeOff + (peel - toeOff) * smoothstep(0, 0.3, sN) : peel + (land - peel) * smoothstep(0.3, 0.92, sN);
+        const e = smoothstep(0, 1, sN);
+        ankleOverGround(toeOff, 0, _ank);
+        ankleOverGround(land, 0, _ank2);
+        const bump = Math.pow(Math.sin(Math.PI * Math.pow(sN, 0.8)), 1.3);
+        ay = _ank.y + (_ank2.y - _ank.y) * e + hs * bump;
+        rollZ = _ank.z + (_ank2.z - _ank.z) * e;
+      }
+      // ankle relative to the hip pin: world-aligned axes, then into the pitched body frame
+      let ax = dx * zg + side * (wide - narrow);
+      ax = side > 0 ? Math.max(ax, 0.07 - RIG.HIP_X) : Math.min(ax, RIG.HIP_X - 0.07); // never cross the midline
+      const az = dz * zg + rollZ + side * (o.stagger || 0);
+      const yy = ay - H;
+      legIK(G, s, ax, yy * cp + az * sp, -yy * sp + az * cp);
+      const kf = G['leg' + s] + G['knee' + s];
+      G['foot' + s] = THREE.MathUtils.clamp(psi - kf - pitch, -0.5, 0.85);
+    }
+
+    // arms: opposite to the legs, forward swing longer than the back swing, elbows bent at a run
+    const peak = duty + 0.06;
+    const cL = Math.cos(Math.PI * 2 * (ph - peak));
+    const cR = -cL;
+    const boost = 1 + (T.SPRINT_ARM_BOOST - 1) * sw;
+    const af = (0.2 * walkW + T.ARM_FWD * runW) * boost * mv * (o.armK ?? 1);
+    const ab = (0.2 * walkW + T.ARM_BACK * runW) * boost * mv * (o.armK ?? 1);
+    const armBase = -0.06 * runW - 0.08 * sw;
+    G.armL = armBase - (cL > 0 ? af : ab) * cL;
+    G.armR = armBase - (cR > 0 ? af : ab) * cR;
+    const eb = 0.12 + (T.ELBOW_WALK - 0.12) * walkW * mv + (T.ELBOW_RUN + (T.ELBOW_SPRINT - T.ELBOW_RUN) * sw - 0.12) * runW;
+    G.elbL = eb + 0.24 * cL * runW;
+    G.elbR = eb + 0.24 * cR * runW;
+    const spr = 0.09 + 0.05 * runW + 0.05 * sw;
+    G.sprL = spr + 0.04 * Math.max(0, -cL) * runW;
+    G.sprR = -(spr + 0.04 * Math.max(0, -cR) * runW);
+    // shoulders and pelvis counter-rotate with the stride (+1 = left arm / right leg forward)
+    const ct = cL;
+    G.twist = -(0.05 * walkW + T.TWIST_RUN * runW * (1 + 0.25 * sw)) * mv * ct * fwd;
+    G.hipYaw = (0.05 * walkW + T.HIP_YAW_RUN * runW) * mv * ct * fwd;
+    G.pitch = pitch;
+    G.lean = ((T.TORSO_LEAN_RUN * runW + (T.TORSO_LEAN_SPRINT - T.TORSO_LEAN_RUN) * sw) * fwd + 0.025 * runW * bobPh) * mv + (o.lean || 0);
+    G.nod = -(pitch + G.lean) * 0.55; // eyes stay on the play
+    // weight shift over the stance boot; side-steps lean into the step
+    G.roll = -(0.022 * walkW + 0.014 * runW) * mv * Math.sin(Math.PI * 2 * ph) - THREE.MathUtils.clamp(vs * (o.shuffle ? 0.03 : 0.012), -0.14, 0.14);
+    G.head = 0;
+    G.spin = 0;
+    G.lock = 1;
+    G.lift = 0;
+
+    // Dribbling: the strong boot nudges the ball as it swings through, eyes down on it
+    if (state?.hasBall && !this.isGK && v > 1.5) {
+      const s = this.leftFooted ? 'L' : 'R';
+      let phi = ph + (this.leftFooted ? 0 : 0.5);
+      phi -= Math.floor(phi);
+      if (phi > duty) {
+        const sN = (phi - duty) / (1 - duty);
+        const pulse = smoothstep(0.55, 0.82, sN) * (1 - smoothstep(0.88, 1, sN)) * smoothstep(1.5, 5, v);
+        G['leg' + s] -= T.DRIBBLE_TOUCH * pulse;
+        G['knee' + s] *= 1 - 0.55 * pulse;
+        G['foot' + s] += 0.12 * pulse;
+      }
+      G.nod += 0.16;
+      G.sprL += 0.05;
+      G.sprR -= 0.05;
+    }
+
+    // flight: both boots off the turf by design -> lift the body to the designed hip height
+    if (inAir === 2) G.lift = Math.max(0, H - RIG.HIP_Y * cp - groundLift(G));
+
+    for (let i = 0; i < POSE_KEYS.length; i++) {
+      const k = POSE_KEYS[i];
+      P[k] = G[k];
+      this._anim.cw[k] = 1;
     }
   }
 
-  /** Contain / jockey: low, side-on shuffle, arms out, eyes on the carrier. */
-  _jockeyPose(P, speed, vs, step) {
+  /** Feet planted under the hips with the knees bent by `crouch` (flat boots), written into o. */
+  _stance(o, crouch, wide, stagger, pitch) {
+    const H = RIG.HIP_Y - crouch;
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    for (let i = 0; i < 2; i++) {
+      const s = i === 0 ? 'L' : 'R';
+      const side = i === 0 ? 1 : -1;
+      const yy = RIG.ANKLE_Y - H;
+      const az = side * stagger;
+      legIK(o, s, side * wide, yy * cp + az * sp, -yy * sp + az * cp);
+      o['foot' + s] = THREE.MathUtils.clamp(-(o['leg' + s] + o['knee' + s]) - pitch, -0.5, 0.85);
+    }
+    return o;
+  }
+
+  /** Contain / jockey: low, side-on shuffle (no crossing), arms out, eyes on the carrier. */
+  _jockeyPose(P, speed, vf, vs, step, state) {
+    this._sprintW *= Math.exp(-5 * step);
+    this._gait(P, speed, vf, vs, step, state, GAIT_JOCKEY);
     const mv = clamp01(speed / 4);
-    if (speed > 0.4) this._shuffle += step * (7 + speed * 2.4);
-    const s = Math.sin(this._shuffle);
-    const a = 0.26 * mv;
-    P.legL = -0.3 + s * a;
-    P.legR = 0.24 - s * a;
-    P.pitch = 0.2;
-    P.lift = Math.abs(s) * 0.07 * mv + (1 - mv) * 0.02 * Math.abs(Math.sin(this._clock * 7));
-    P.armL = -0.5 + s * 0.08 * mv;
-    P.armR = -0.5 - s * 0.08 * mv;
-    P.sprL = 0.62;
-    P.sprR = -0.62;
-    P.roll = s * 0.05 * mv - THREE.MathUtils.clamp(vs * 0.035, -0.18, 0.18);
+    this._mixCh(P, 'armL', -0.5, 1);
+    this._mixCh(P, 'armR', -0.5, 1);
+    this._mixCh(P, 'sprL', 0.62, 1);
+    this._mixCh(P, 'sprR', -0.62, 1);
+    this._mixCh(P, 'elbL', 0.55, 1);
+    this._mixCh(P, 'elbR', 0.55, 1);
+    P.lift += (1 - mv) * 0.015 * Math.abs(Math.sin(this._clock * 7)); // on the toes
   }
 
-  _gkSetPose(P, gkPose, speed, vs, step) {
+  /** Keeper set / block: crouched ready stance, side-steps along the line (lead boot out, trail boot in). */
+  _gkSetPose(P, gkPose, speed, vf, vs, step, state) {
     const block = gkPose === 'block';
-    const spread = block ? 0.95 : 0.62;
-    P.legL = -0.3;
-    P.legR = 0.3;
-    P.pitch = 0.2;
-    P.armL = block ? -0.95 : -0.72;
-    P.armR = P.armL;
-    P.sprL = spread;
-    P.sprR = -spread;
-    if (speed > 0.6) {
-      // set-shuffle across the goal
-      this._shuffle += step * (9 + speed * 2);
-      const s = Math.sin(this._shuffle);
-      const mv = clamp01(speed / 4);
-      P.legL += s * 0.22 * mv;
-      P.legR -= s * 0.22 * mv;
-      P.lift = Math.abs(s) * 0.06 * mv;
-      P.roll = -THREE.MathUtils.clamp(vs * 0.03, -0.15, 0.15);
-    } else {
-      P.lift = 0.012 * Math.sin(this._clock * 11); // tense on the toes
-    }
+    this._sprintW *= Math.exp(-5 * step);
+    this._gait(P, speed, vf, vs, step, state, block ? GAIT_GK_BLOCK : GAIT_GK_SET);
+    this._mixCh(P, 'armL', block ? -0.95 : -0.72, 1);
+    this._mixCh(P, 'armR', block ? -0.95 : -0.72, 1);
+    this._mixCh(P, 'sprL', block ? 0.95 : 0.62, 1);
+    this._mixCh(P, 'sprR', block ? -0.95 : -0.62, 1);
+    this._mixCh(P, 'elbL', block ? 0.25 : 0.55, 1);
+    this._mixCh(P, 'elbR', block ? 0.25 : 0.55, 1);
+    if (speed <= 0.6) P.lift += 0.012 * Math.sin(this._clock * 11); // tense on the toes
   }
 
   _divePose(P, state, diveDir, gkPose, step) {
@@ -1437,19 +1853,28 @@ export class LegoPlayerVisual {
     P.roll = shift * 0.022; // weight shifting foot to foot
     P.legL = shift * 0.025;
     P.legR = -shift * 0.025;
+    // relaxed arms, slightly bent; the chest rises and falls with the breath
+    P.elbL = 0.14 + breath * 0.03;
+    P.elbR = 0.14 - breath * 0.03;
+    P.lean = 0.012 + breath * 0.012;
+    P.nod = -breath * 0.01;
 
-    // Keeper on his toes when the ball is coming his way
+    // Keeper on his toes when the ball is coming his way: knees bent, weight forward, gloves up
     const ready = this.isGK && phase === 'playing' && ballDist < 24;
     this._gkReadyW += ((ready ? 1 : 0) - this._gkReadyW) * (1 - Math.exp(-5 * step));
     const gw = this._gkReadyW;
     if (gw > 0.01) {
-      P.legL += (-0.24 - P.legL) * gw;
-      P.legR += (0.24 - P.legR) * gw;
+      const st = this._stance(this._anim.tmp, 0.075, 0.06, 0.03, P.pitch + 0.14 * gw);
+      for (const k of ['legL', 'legR', 'legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR']) P[k] += (st[k] - P[k]) * gw;
       P.pitch += 0.14 * gw;
+      P.lean += 0.08 * gw;
+      P.nod -= 0.12 * gw;
       P.armL += (-0.62 - P.armL) * gw;
       P.armR += (-0.62 - P.armR) * gw;
       P.sprL += (0.55 - P.sprL) * gw;
       P.sprR += (-0.55 - P.sprR) * gw;
+      P.elbL += (0.5 - P.elbL) * gw;
+      P.elbR += (0.5 - P.elbR) * gw;
       P.lift += 0.045 * Math.abs(Math.sin(clk * 7.8)) * gw;
       P.roll += Math.sin(clk * 3.9) * 0.03 * gw;
     }

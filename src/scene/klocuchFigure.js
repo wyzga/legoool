@@ -14,10 +14,18 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  *
  * Units are game units, +Z = forward, +Y = up, soles at y = 0.
  * Rig nodes follow the conventions of playerMesh.js so the existing pose system can drive it:
- *   legL / legR, armL / armR   rotation.x (negative = swing forward / up), arms also rotation.z (spread)
- *   torso                      rotation.y (twist)
- *   head                       rotation.y (yaw)
+ *   legL / legR, armL / armR   rotation.x (negative = swing forward / up), arms also rotation.z (spread),
+ *                              legs also rotation.z (abduction, + = toward +X)
+ *   kneeL / kneeR              rotation.x (+ = flex: the shin swings back); shin, knee cap and boot hang on it
+ *   ankleL / ankleR            rotation.x (+ = toe down); the boot hangs on it
+ *   elbowL / elbowR            rotation.x (negative = flex: the forearm swings forward / up), rotation.z
+ *                              (forearm in / out); null with long sleeves (keepers keep a straight arm)
+ *   hips                       rotation.y (pelvis yaw; legs and torso ride on it)
+ *   torso                      rotation.y (twist), rotation.x (+ = lean forward at the waist)
+ *   head                       rotation.y (yaw), rotation.x (nod)
  *   handL / handR              wrist pivots (free for future use)
+ * In the rest pose every joint is 0 and the figure looks exactly as a single-piece limb would: the knee
+ * cap and the elbow ball sit fully inside the overlapping limb blocks until the joint bends.
  * "L" = the figure's own left = +X.
  *
  * Proportions are a parameter: `preset: 'standard' | 'bighead'` and / or `headScale` plus any
@@ -111,6 +119,10 @@ export function klocuchDims(preset = 'standard', overrides = {}) {
   D.shoulderX = D.torsoW / 2 + D.shoulderGap;
   D.headY = D.torsoTopY + 0.004;
   D.height = D.headY + D.headH + 0.1;
+  // joints: knee pivot in the thigh / shin overlap, ankle inside the boot, elbow in the sleeve / forearm overlap
+  D.kneePivotY = D.kneeY + 0.005;
+  D.ankleY = D.soleH + D.bootH * 0.65;
+  D.elbowY = -0.04 - D.sleeveH + 0.025; // relative to the shoulder pivot
   return D;
 }
 
@@ -131,6 +143,12 @@ export function klocuchRig(D, scale = 1) {
       [0, D.height, 0],
     ],
     HEIGHT: D.height,
+    // leg chain (knee / ankle pivots, boot centre z) and the torso pivot (upper-body lean)
+    KNEE_Y: D.kneePivotY,
+    ANKLE_Y: D.ankleY,
+    BOOT_Z: D.bootZ,
+    TORSO_Y: D.torsoBottomY,
+    UPPER_PTS: 3, // the last 3 BODY_PTS (shoulders, head top) ride on the torso
   };
   if (scale === 1) return r;
   return {
@@ -140,6 +158,11 @@ export function klocuchRig(D, scale = 1) {
     HEEL_Z: r.HEEL_Z * scale,
     BODY_PTS: r.BODY_PTS.map((p) => p.map((v) => v * scale)),
     HEIGHT: r.HEIGHT * scale,
+    KNEE_Y: r.KNEE_Y * scale,
+    ANKLE_Y: r.ANKLE_Y * scale,
+    BOOT_Z: r.BOOT_Z * scale,
+    TORSO_Y: r.TORSO_Y * scale,
+    UPPER_PTS: r.UPPER_PTS,
   };
 }
 
@@ -752,15 +775,38 @@ export function buildKlocuchFigure({
     const thigh = mesh(roundedBox(D.thighW, thighTop - thighBottom, D.thighD, 0.07, rects(vThighTop, vKnee, 0)), mats, leg.name + '_Thigh');
     thigh.position.y = (thighTop + thighBottom) / 2 - D.hipY;
     leg.add(thigh);
+    // knee: pivot in the thigh / shin overlap; the shin, the knee cap and the boot hang on it
+    const knee = new THREE.Group();
+    knee.name = leg.name + '_Knee';
+    knee.position.y = D.kneePivotY - D.hipY;
+    leg.add(knee);
     const shin = mesh(roundedBox(D.shinW, shinTop - D.legBottomY, D.shinD, 0.075, rects(vKnee + 0.005, vSock, 0.03)), mats, leg.name + '_Shin');
-    shin.position.y = (shinTop + D.legBottomY) / 2 - D.hipY;
-    leg.add(shin);
+    shin.position.y = (shinTop + D.legBottomY) / 2 - D.kneePivotY;
+    knee.add(shin);
+    // knee cap: a skin roller (colour from the knee band of the legs print) hidden inside the thigh /
+    // shin overlap while the leg is straight, it fills the front of the knee as it bends
+    const capR = Math.min(D.shinD, D.thighD) / 2 - 0.025;
+    const kneeCap = mesh(
+      cachedGeo(`k_knee|${capR}|${D.shinW}|${side}`, () => {
+        const c = new THREE.CylinderGeometry(capR, capR, D.shinW - 0.08, 20, 1);
+        c.rotateZ(Math.PI / 2);
+        return solidUv(c, side > 0 ? 0.9 : 0.1, 0.45);
+      }),
+      mLegsF,
+      leg.name + '_KneeCap'
+    );
+    knee.add(kneeCap);
+    // ankle: inside the boot shaft; the boot hangs on it
+    const ankle = new THREE.Group();
+    ankle.name = leg.name + '_Ankle';
+    ankle.position.y = D.ankleY - D.kneePivotY;
+    knee.add(ankle);
 
     // boot
     const boot = new THREE.Group();
     boot.name = leg.name + '_Boot';
-    boot.position.set(0, -D.hipY, D.bootZ);
-    leg.add(boot);
+    boot.position.set(0, -D.ankleY, D.bootZ);
+    ankle.add(boot);
     const sole = mesh(roundedBox(D.bootW - 0.02, D.soleH, D.bootD - 0.035, 0.022), mSole, 'Sole');
     sole.position.y = D.soleH / 2;
     boot.add(sole);
@@ -772,10 +818,10 @@ export function buildKlocuchFigure({
     collar.position.set(0, D.soleH + D.bootH - 0.02, -D.bootZ);
     boot.add(collar);
     hips.add(leg);
-    return leg;
+    return { leg, knee, ankle };
   };
-  const legL = makeLeg(1);
-  const legR = makeLeg(-1);
+  const { leg: legL, knee: kneeL, ankle: ankleL } = makeLeg(1);
+  const { leg: legR, knee: kneeR, ankle: ankleR } = makeLeg(-1);
 
   // ---- torso
   const torso = new THREE.Group();
@@ -839,16 +885,31 @@ export function buildKlocuchFigure({
     sleeve.position.y = -0.04 - sleeveH / 2;
     inner.add(sleeve);
     const wristY = -0.04 - D.sleeveH - D.foreH + 0.07;
+    // elbow (short sleeves only): pivot in the sleeve / forearm overlap; forearm, elbow ball and hand
+    // hang on it. A long keeper sleeve stays one straight piece (no elbow node).
+    let elbow = null;
+    let elbowY = 0;
     if (!longSleeves) {
+      elbow = new THREE.Group();
+      elbow.name = arm.name + '_Elbow';
+      elbowY = D.elbowY;
+      elbow.position.y = elbowY;
+      inner.add(elbow);
       const fore = mesh(roundedBox(D.foreW, D.foreH, D.foreD, 0.075), mSkin, arm.name + '_Forearm');
-      fore.position.y = -0.04 - D.sleeveH - D.foreH / 2 + 0.06;
-      inner.add(fore);
+      fore.position.y = -0.04 - D.sleeveH - D.foreH / 2 + 0.06 - elbowY;
+      elbow.add(fore);
+      const ball = mesh(
+        cachedGeo('k_elbow', () => new THREE.SphereGeometry(0.082, 16, 12)),
+        mSkin,
+        arm.name + '_ElbowBall'
+      );
+      elbow.add(ball);
     }
     // wrist pivot at the bottom of the forearm; the mitten hangs from it with the palm toward the
     // body and the thumb pointing forward
     const hand = new THREE.Group();
     hand.name = side > 0 ? 'Hand_L' : 'Hand_R';
-    hand.position.y = wristY;
+    hand.position.y = wristY - elbowY;
     const palm = mesh(
       cachedGeo(`k_mitten|${D.mitW}|${D.mitH}|${D.mitD}`, () => roundedBox(D.mitW, D.mitH, D.mitD, 0.072, null, 4)),
       mHand,
@@ -865,17 +926,18 @@ export function buildKlocuchFigure({
     thumb.position.set(-side * 0.015, -0.085, D.mitD / 2 - 0.005);
     thumb.rotation.set(0.6, 0, side * 0.22);
     hand.add(thumb);
-    inner.add(hand);
+    (elbow || inner).add(hand);
     torso.add(arm);
-    return { arm, hand };
+    return { arm, hand, elbow };
   };
-  const { arm: armL, hand: handL } = makeArm(1);
-  const { arm: armR, hand: handR } = makeArm(-1);
+  const { arm: armL, hand: handL, elbow: elbowL } = makeArm(1);
+  const { arm: armR, hand: handR, elbow: elbowR } = makeArm(-1);
 
   // ---- head
   const head = new THREE.Group();
   head.name = 'Head';
   head.position.y = D.headY - D.torsoBottomY;
+  head.rotation.order = 'YXZ'; // nod about the head's own side axis after the yaw
   torso.add(head);
   const sideU = FACE_SIDE_PX / FACE_CANVAS_W;
   const hGeo = roundedBox(D.headW, D.headH, D.headD, D.headRad, [
@@ -900,8 +962,10 @@ export function buildKlocuchFigure({
   }
   addHair(head, D, look.hairStyle, mHair, castShadow);
 
-  const nodes = { hips, legL, legR, torso, polo, armL, armR, handL, handR, head };
-  if (merge) mergeRigidParts(root, [root, hips, legL, legR, torso, armL, armR, handL, handR, head], [polo]);
+  const nodes = { hips, legL, legR, kneeL, kneeR, ankleL, ankleR, torso, polo, armL, armR, elbowL, elbowR, handL, handR, head };
+  // every rig node is a pivot of its own (anything the poses rotate); polo stays a separate mesh
+  // (the intro hides it on the referee)
+  if (merge) mergeRigidParts(root, [root, ...Object.values(nodes).filter((n) => n && n !== polo)], [polo]);
 
   return {
     root,
@@ -916,10 +980,10 @@ export function buildKlocuchFigure({
 
 // ---------------------------------------------------------------------------------------------
 // Draw-call merge: the figure is ~75 meshes / material groups (each a draw call, twice with the
-// shadow pass). Everything that moves rigidly with one pivot (root, hips, legs, torso, arms,
-// hands, head) is baked into one mesh per material under that pivot: same triangles, materials,
-// node hierarchy and names the game code looks at (Boot*, Sole*, the hand / skin material),
-// ~26 draws per figure.
+// shadow pass). Everything that moves rigidly with one pivot (root + every rig node: hips, legs,
+// knees, ankles, torso, arms, elbows, hands, head) is baked into one mesh per material under that
+// pivot: same triangles, materials, node hierarchy and names the game code looks at (Boot*,
+// Sole*, the hand / skin material).
 // ---------------------------------------------------------------------------------------------
 const MERGE_ATTRS = ['position', 'normal', 'uv'];
 
@@ -999,16 +1063,31 @@ function mergeRigidParts(root, pivotList, keep = []) {
 }
 
 /**
- * Apply a playerMesh.js style pose (legL, legR, armL, armR, sprL, sprR, twist, head) to the rig.
+ * Apply a playerMesh.js style pose to the rig: legL / legR, legZL / legZR (abduction), kneeL / kneeR,
+ * footL / footR (ankle, + = toe down), armL / armR, sprL / sprR, elbL / elbR (+ = flex), hipYaw (pelvis),
+ * twist (shoulders), lean (waist), head, nod. Missing channels are 0 (= rest pose).
  * Whole-body pitch / roll / lift / spin belong to the parent body pivot, as in LegoPlayerVisual.
  */
 export function applyKlocuchPose(nodes, p) {
-  nodes.legL.rotation.x = p.legL || 0;
-  nodes.legR.rotation.x = p.legR || 0;
+  const hipYaw = p.hipYaw || 0;
+  const twist = p.twist || 0;
+  const lean = p.lean || 0;
+  nodes.legL.rotation.set(p.legL || 0, 0, p.legZL || 0);
+  nodes.legR.rotation.set(p.legR || 0, 0, p.legZR || 0);
+  if (nodes.kneeL) nodes.kneeL.rotation.x = p.kneeL || 0;
+  if (nodes.kneeR) nodes.kneeR.rotation.x = p.kneeR || 0;
+  if (nodes.ankleL) nodes.ankleL.rotation.x = p.footL || 0;
+  if (nodes.ankleR) nodes.ankleR.rotation.x = p.footR || 0;
   nodes.armL.rotation.x = p.armL || 0;
   nodes.armL.rotation.z = p.sprL || 0;
   nodes.armR.rotation.x = p.armR || 0;
   nodes.armR.rotation.z = p.sprR || 0;
-  nodes.torso.rotation.y = p.twist || 0;
-  nodes.head.rotation.y = (p.head || 0) - (p.twist || 0);
+  const eL = p.elbL || 0;
+  const eR = p.elbR || 0;
+  // a bent forearm also turns a little in toward the chest (running arms)
+  if (nodes.elbowL) nodes.elbowL.rotation.set(-eL, 0, -0.16 * Math.min(1, eL));
+  if (nodes.elbowR) nodes.elbowR.rotation.set(-eR, 0, 0.16 * Math.min(1, eR));
+  if (nodes.hips) nodes.hips.rotation.y = hipYaw;
+  nodes.torso.rotation.set(lean, twist - hipYaw, 0);
+  nodes.head.rotation.set(p.nod || 0, (p.head || 0) - twist, 0);
 }
