@@ -1,0 +1,743 @@
+/* ==========================================================================
+   Full-time summary (src/ui/matchSummary.js): player of the match, team stats,
+   line-ups with ratings. Same broadcast package as the rest of the HUD:
+   navy panels, solid team blocks, white score boxes, one slant.
+   ========================================================================== */
+
+.ft-card.has-summary {
+  width: min(1040px, 100%);
+  padding: 26px 32px 0;
+}
+
+.ft-card.has-summary .ft-headline {
+  font-size: 42px;
+}
+
+.ft-card.has-summary .ft-board {
+  margin-top: 14px;
+}
+
+.ft-card.has-summary .ft-board-row {
+  height: 60px;
+}
+
+.ft-card.has-summary .ft-score {
+  font-size: 50px;
+}
+
+.ft-card.has-summary .ft-team {
+  font-size: 27px;
+}
+
+.ft-card.has-summary .ft-crest .crest {
+  height: 46px;
+}
+
+.ft-card.has-summary .ft-scorers {
+  margin-top: 10px;
+}
+
+/* Buttons stay reachable when the card scrolls (phones) */
+.ft-card.has-summary .ft-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 18px -32px 0;
+  padding: 14px 32px 16px;
+  background: var(--ink);
+  border-top: 1px solid var(--line);
+}
+
+/* --------------------------------------------------------------------------
+   Layout
+   -------------------------------------------------------------------------- */
+.ms-body {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 18px;
+}
+
+.ms-main {
+  min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Player of the match
+   -------------------------------------------------------------------------- */
+.ms-motm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.ms-motm-body {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  background: var(--ink-900);
+}
+
+.ms-portrait {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  background: var(--photo-bg);
+}
+
+/* live 3D minifig (src/ui/liveMinifig.js) sits over the photo slot */
+.ms-portrait > .lm-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* touch controls are gone at full time: the player of the match may be tapped to celebrate */
+body.is-touch #hud-layer .hud-fulltime .ms-portrait > .lm-canvas.is-clickable {
+  pointer-events: auto;
+}
+
+.ms-portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 12%;
+}
+
+.ms-motm-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 14px;
+}
+
+.ms-motm-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--white);
+  overflow-wrap: anywhere;
+}
+
+.ms-motm-num {
+  font-size: 22px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-motm-red .ms-motm-num { color: var(--red-ink); }
+.ms-motm-blue .ms-motm-num { color: var(--blue-ink); }
+
+.ms-motm-team {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+}
+
+.ms-motm-rating-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ms-motm-rating-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+}
+
+.ms-motm-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ms-motm-stats li {
+  white-space: nowrap;
+}
+
+.ms-motm-stats li:not(:last-child)::after {
+  content: '·';
+  margin: 0 7px;
+  color: var(--text-3);
+}
+
+/* --------------------------------------------------------------------------
+   Ratings (bands: top ≥ 8, good ≥ 7, mid ≥ 6, low < 6)
+   -------------------------------------------------------------------------- */
+.ms-rating {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 17px;
+  font-weight: 800;
+  font-stretch: 68%;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.ms-rating-xl {
+  min-width: 72px;
+  height: 46px;
+  font-size: 34px;
+  font-weight: 900;
+  font-stretch: 62%;
+}
+
+.ms-band-top { background: var(--ok); color: var(--ink-950); }
+.ms-band-good { background: #2c8a52; color: var(--white); }
+.ms-band-mid { background: var(--ink-600); color: var(--white); }
+.ms-band-low { background: var(--amber); color: var(--ink-950); }
+
+/* --------------------------------------------------------------------------
+   Tabs (also .modal-btn so pad navigation reaches them)
+   -------------------------------------------------------------------------- */
+.ms-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.ms-tabs .ms-tab {
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  font-size: 17px;
+  color: var(--text-3);
+  background: transparent;
+}
+
+.ms-tabs .ms-tab:hover {
+  color: var(--white);
+  background: var(--ink-800);
+}
+
+.ms-tabs .ms-tab[aria-selected='true'] {
+  color: var(--ink);
+  background: var(--white);
+}
+
+.ms-tabs .ms-tab:focus-visible,
+.ms-tabs .ms-tab.is-pad-focus {
+  outline-offset: -3px;
+  outline-color: var(--red);
+}
+
+.ms-panel[hidden] {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Team stats: compact rows in two columns
+   -------------------------------------------------------------------------- */
+.ms-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+}
+
+.ms-stats .ms-stat-row {
+  grid-template-columns: minmax(58px, auto) 1fr minmax(58px, auto);
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.ms-stats .ft-stat-val {
+  font-size: 22px;
+  white-space: nowrap;
+}
+
+.ms-stats .ft-stat-name {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ms-sub {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.ms-v2 {
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.ms-cards {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ms-card {
+  display: inline-block;
+  width: 9px;
+  height: 13px;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+
+.ms-card-y { background: #f8d33a; }
+.ms-card-r { background: #e5202f; }
+
+/* --------------------------------------------------------------------------
+   Line-ups
+   -------------------------------------------------------------------------- */
+.ms-lineups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 8px 24px;
+  padding-top: 10px;
+}
+
+.ms-lineup {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-lineup caption {
+  padding: 0;
+}
+
+.ms-lineup-cap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 17px;
+  font-weight: 800;
+  font-stretch: 68%;
+  text-transform: uppercase;
+  color: var(--white);
+  text-align: left;
+}
+
+.ms-lineup-red .ms-lineup-cap { background: var(--red); }
+.ms-lineup-blue .ms-lineup-cap { background: var(--blue); }
+
+.ms-lineup-avg {
+  font-size: 13px;
+  font-weight: 700;
+  font-stretch: 100%;
+  text-transform: none;
+}
+
+.ms-lineup thead th {
+  padding: 6px 4px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.ms-lineup abbr {
+  text-decoration: none;
+}
+
+.ms-lineup td,
+.ms-lineup tbody th {
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.ms-lineup .ms-c-num {
+  width: 26px;
+  color: var(--text-3);
+}
+
+.ms-lineup .ms-c-name {
+  white-space: nowrap;
+  text-align: left;
+  font-weight: 700;
+  color: var(--white);
+}
+
+.ms-lineup thead .ms-c-name {
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+.ms-name {
+  font-size: 16px;
+  font-weight: 800;
+  font-stretch: 68%;
+  text-transform: uppercase;
+}
+
+.ms-role {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  text-decoration: none;
+}
+
+.ms-lineup .ms-c-n {
+  width: 28px;
+}
+
+.ms-lineup .ms-c-pass {
+  width: 42px;
+}
+
+.ms-lineup td.has {
+  color: var(--white);
+  font-weight: 800;
+}
+
+.ms-lineup .ms-c-rating {
+  width: 48px;
+  text-align: right;
+}
+
+.ms-lineup tr.is-motm .ms-c-name,
+.ms-lineup tr.is-motm .ms-c-num {
+  color: var(--white);
+}
+
+.ms-motm-mark {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  vertical-align: 2px;
+  background: var(--white);
+  color: var(--ink);
+}
+
+.ms-lineup .ms-card {
+  margin: 0 0 0 6px;
+}
+
+.ms-og {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* --------------------------------------------------------------------------
+   Motion: joins the full-time build (styles.css), then each tab reveals in a stagger
+   -------------------------------------------------------------------------- */
+.hud-fulltime .ms-motm-tab {
+  animation: mFromLeft 0.3s var(--ease-out) 0.62s backwards;
+}
+
+.hud-fulltime .ms-motm-body {
+  animation: mWipeUp 0.5s var(--ease-out) 0.66s backwards;
+}
+
+.hud-fulltime .ms-motm-rating-row,
+.hud-fulltime .ms-motm-stats {
+  animation: mRise 0.34s var(--ease-out) 0.9s backwards;
+}
+
+.hud-fulltime .ms-tabs {
+  animation: mRise 0.32s var(--ease-out) 0.72s backwards;
+}
+
+.hud-fulltime .ms-stats .ms-stat-row {
+  animation: mRise 0.32s var(--ease-out) backwards;
+  animation-delay: calc(0.8s + var(--i, 0) * 0.05s);
+}
+
+.hud-fulltime .ms-stats .ms-stat-row .ft-stat-bar {
+  animation: mGrowX 0.56s var(--ease-out) backwards;
+  animation-delay: calc(0.86s + var(--i, 0) * 0.05s);
+}
+
+/* after a tab switch the panel builds again, quicker */
+.hud-fulltime .ms-panel.is-revealing .ms-stat-row {
+  animation-delay: calc(var(--i, 0) * 0.035s);
+}
+
+.hud-fulltime .ms-panel.is-revealing .ms-stat-row .ft-stat-bar {
+  animation-delay: calc(0.04s + var(--i, 0) * 0.035s);
+}
+
+.hud-fulltime .ms-lineup-cap {
+  animation: mWipeRight 0.36s var(--ease-out) backwards;
+}
+
+.hud-fulltime .ms-lineup tbody tr {
+  animation: mRise 0.28s var(--ease-out) backwards;
+  animation-delay: calc(0.08s + var(--i, 0) * 0.04s);
+}
+
+.hud-fulltime .ms-lineup-blue tbody tr {
+  animation-delay: calc(0.14s + var(--i, 0) * 0.04s);
+}
+
+.hud-fulltime .ft-card.has-summary .ft-actions .modal-btn:nth-child(1) { animation-delay: 0.5s; }
+.hud-fulltime .ft-card.has-summary .ft-actions .modal-btn:nth-child(2) { animation-delay: 0.56s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-fulltime .ms-stats .ms-stat-row,
+  .hud-fulltime .ms-stats .ms-stat-row .ft-stat-bar,
+  .hud-fulltime .ms-lineup tbody tr {
+    animation-delay: 0s !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Narrow / short screens
+   -------------------------------------------------------------------------- */
+@media (max-width: 900px) {
+  .ms-body {
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .ms-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Phone portrait: player of the match as a horizontal card, everything stacks */
+@media (max-width: 720px) {
+  .ft-card.has-summary {
+    padding: 20px 16px 0;
+  }
+
+  .ft-card.has-summary .ft-headline {
+    font-size: 32px;
+  }
+
+  .ft-card.has-summary .ft-board-row {
+    height: 50px;
+  }
+
+  .ft-card.has-summary .ft-score {
+    font-size: 38px;
+  }
+
+  .ft-card.has-summary .ft-board-row {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  }
+
+  .ft-card.has-summary .ft-team {
+    min-width: 0;
+    padding: 0 8px;
+    font-size: 16px;
+  }
+
+  .ft-card.has-summary .ft-crest {
+    width: 34px;
+  }
+
+  .ft-card.has-summary .ft-crest .crest {
+    height: 30px;
+  }
+
+  .ft-card.has-summary .ft-actions {
+    margin: 14px -16px 0;
+    padding: 10px 16px max(14px, env(safe-area-inset-bottom));
+    flex-direction: row;
+  }
+
+  .ft-card.has-summary .ft-actions .modal-btn {
+    flex: 1;
+    width: auto;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 10px;
+    font-size: 17px;
+    white-space: nowrap;
+  }
+
+  .ms-lineup .ms-c-n {
+    width: 24px;
+  }
+
+  .ms-lineup .ms-c-num {
+    width: 24px;
+  }
+
+  .ms-body {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-top: 14px;
+  }
+
+  .ms-motm-body {
+    flex-direction: row;
+  }
+
+  .ms-portrait {
+    flex: none;
+    width: 112px;
+    aspect-ratio: 4 / 5;
+  }
+
+  .ms-motm-name {
+    font-size: 26px;
+  }
+
+  .ms-rating-xl {
+    min-width: 60px;
+    height: 38px;
+    font-size: 28px;
+  }
+
+  .ms-motm-stats {
+    font-size: 14px;
+  }
+
+  .ms-tabs .ms-tab {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .ms-stats .ms-stat-row {
+    grid-template-columns: minmax(52px, auto) 1fr minmax(52px, auto);
+    gap: 8px;
+  }
+
+  .ms-lineups {
+    grid-template-columns: 1fr;
+  }
+
+  .ms-lineup .ms-c-pass {
+    width: 42px;
+  }
+}
+
+/* Phone landscape: short; header tightens, player of the match beside the tabs */
+@media (max-height: 520px) and (min-width: 600px) {
+  .ft-card.has-summary {
+    padding: 14px 22px 0;
+  }
+
+  .ft-card.has-summary .ft-headline {
+    font-size: 24px;
+  }
+
+  .ft-card.has-summary .ft-board {
+    margin-top: 8px;
+  }
+
+  .ft-card.has-summary .ft-board-row {
+    height: 40px;
+  }
+
+  .ft-card.has-summary .ft-score {
+    font-size: 34px;
+  }
+
+  .ft-card.has-summary .ft-team {
+    font-size: 18px;
+  }
+
+  .ft-card.has-summary .ft-crest .crest {
+    height: 32px;
+  }
+
+  .ft-card.has-summary .ft-scorer-item {
+    font-size: 13px;
+    padding: 1px 0;
+  }
+
+  .ft-card.has-summary .ft-actions {
+    margin: 12px -22px 0;
+    padding: 8px 22px max(10px, env(safe-area-inset-bottom));
+    flex-direction: row;
+  }
+
+  .ft-card.has-summary .ft-actions .modal-btn {
+    width: auto;
+    height: 42px;
+    font-size: 17px;
+  }
+
+  .ms-body {
+    grid-template-columns: 190px minmax(0, 1fr);
+    gap: 16px;
+    margin-top: 12px;
+  }
+
+  .ms-portrait {
+    aspect-ratio: 16 / 11;
+  }
+
+  .ms-motm-info {
+    padding: 8px 10px 10px;
+    gap: 4px;
+  }
+
+  .ms-motm-name {
+    font-size: 24px;
+  }
+
+  .ms-rating-xl {
+    min-width: 58px;
+    height: 36px;
+    font-size: 26px;
+  }
+
+  .ms-motm-stats {
+    font-size: 13px;
+  }
+
+  .ms-tabs .ms-tab {
+    height: 34px;
+    font-size: 15px;
+  }
+
+  .ms-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18px;
+  }
+
+  .ms-stats .ms-stat-row {
+    padding: 5px 0;
+    gap: 8px;
+    grid-template-columns: minmax(48px, auto) 1fr minmax(48px, auto);
+  }
+
+  .ms-stats .ft-stat-val {
+    font-size: 18px;
+  }
+
+  .ms-v2 {
+    font-size: 13px;
+  }
+
+  .ms-lineup td,
+  .ms-lineup tbody th {
+    padding: 3px 4px;
+  }
+
+
+}

@@ -505,3 +505,34 @@ export function pickRandomSquads(roster) {
   }
   return { red, blue };
 }
+
+// ---------------------------------------------------------------------------
+// Human shot styles (matchEngine._executeShot): finesse curler (Shift / pad RB + shoot) and the
+// chip over an advancing keeper (hold shoot, then tap lob: D then A / pad X then B).
+// ---------------------------------------------------------------------------
+export const SHOT_STYLE_TUNING = Object.freeze({
+  // Finesse: placed, curling, far corner. Kick power = MIN + (MAX - MIN) * charge (normal shots use the charge 1:1)
+  FINESSE_POWER_MIN: 0.4,
+  FINESSE_POWER_MAX: 0.7,
+  FINESSE_ERR_MULT: 0.62, // placement error x this (no over-hit error: the kick power stays under POWER_SAFE)
+  FINESSE_TARGET_Z: 3.1, // aim |z| (post at 3.8): stick picks the side, no stick = far post
+  FINESSE_Z_MIN: 2.5,
+  FINESSE_Z_MAX: 3.3,
+  FINESSE_CURVE: 13, // lateral curl accel (u/s^2) * (0.8 + 0.3 * shooting skill)
+  FINESSE_HEIGHT: 1.05, // crossing height at the goal = HEIGHT + kick power * HEIGHT_POWER (+ noise)
+  FINESSE_HEIGHT_POWER: 0.9,
+  FINESSE_HEIGHT_ERR: 0.22,
+  FINESSE_GK_CURVE_READ: 0.6, // keepers read this share of their usual curve read on a finesse curler
+  FINESSE_GK_REACT_EXTRA: 0.05, // ...and react this much later (s): it starts outside the post
+  // Chip: apex height = APEX_MIN + (APEX_MAX - APEX_MIN) * charge; the speed is solved so the ball drops
+  // through GOAL_Y at the goal line (length error grows with distance and over-charge)
+  CHIP_APEX_MIN: 4.6,
+  CHIP_APEX_MAX: 6.2,
+  CHIP_GOAL_Y: 1.55,
+  CHIP_Y_ERR: 0.3,
+  CHIP_LEN_ERR: 0.05, // relative horizontal speed error (std-dev) ...
+  CHIP_LEN_ERR_DIST: 0.035, // ... + this per 10 units of distance
+  CHIP_OVERCHARGE_FROM: 0.85, // charge above this floats it long (over the bar)
+  CHIP_OVERCHARGE_LEN: 0.18,
+  CHIP_DEFAULT_POWER: 0.3, // A and D pressed in the same frame (no charge yet)
+});

@@ -491,6 +491,51 @@ img[hidden] {
   color: var(--ink);
 }
 
+/* Pogoda: icon segments; the active one also spells out its name */
+.pill-btn-weather {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 34px;
+  padding: 0 8px;
+}
+
+.pill-btn-weather .ico {
+  flex: none;
+}
+
+/* Laptop / tablet widths: the three setting groups + Stadion no longer fit with their captions */
+@media (max-width: 1440px) and (min-width: 721px) and (min-height: 521px) {
+  .draft-topbar .setting-label {
+    display: none;
+  }
+
+  .draft-topbar .draft-settings {
+    gap: 14px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}
+
+/* Phones in landscape: Pogoda collapses to the active segment, tapping it cycles (draftScreen.js) */
+@media (max-height: 520px) {
+  .pill-btn-weather:not(.is-active) {
+    display: none;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 860px) {
+  .pill-weather-name {
+    display: none;
+  }
+
+  .pill-btn.pill-btn-weather {
+    min-width: 30px;
+    padding: 0 6px;
+  }
+}
+
 .stadium-peek-btn,
 .action-btn {
   display: inline-flex;
@@ -1444,6 +1489,13 @@ img[hidden] {
   font-size: 13px;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.88);
+}
+
+/* 1280-wide screens: keep the 6-key attack bar clear of the centred minimap */
+@media (max-width: 1440px) {
+  .hud-controls-hint {
+    gap: 12px;
+  }
 }
 
 /* Red set piece (corner / throw-in / goal kick): title in front of its keys, dimmed while players regroup */

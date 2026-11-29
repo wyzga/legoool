@@ -394,6 +394,47 @@ const TACKLES = {
   },
 };
 
+// Skill moves / zwody (engine: src/game/skillMoves.js, snapshot `skillMove: { kind, t, dur, side }`).
+// Authored for side = +1 (the move goes to the player's LEFT); side = -1 is mirrored. Times = engine seconds.
+const SKILLS = {
+  // Przerzutka: the right boot circles over the ball (body dips right), then he explodes off it to the left
+  stepover: {
+    fade: 0.4,
+    keys: [
+      K(0, { legR: 0.1, legL: 0.05, armL: -0.25, sprL: 0.3, armR: -0.2, sprR: -0.3 }),
+      K(0.07, { legR: -0.85, legL: 0.18, roll: 0.16, twist: -0.32, sprL: 0.75, sprR: -0.55, armL: -0.4, armR: 0.25, pitch: 0.04, head: -0.2, lift: 0.05 }, 'out'),
+      K(0.15, { legR: -0.35, legL: 0.25, roll: 0.24, twist: -0.42, sprL: 0.85, sprR: -0.45, armL: -0.55, armR: 0.35, pitch: 0.06, head: -0.25, lift: 0.02 }),
+      K(0.21, { legR: 0.2, legL: -0.15, roll: 0.06, twist: 0.1, sprL: 0.55, sprR: -0.7, armL: 0.2, armR: -0.6, pitch: 0.12, head: 0.25 }, 'in'),
+      K(0.3, { legR: 0.62, legL: -0.7, roll: -0.24, twist: 0.3, sprL: 0.45, sprR: -0.75, armL: 0.55, armR: -0.85, pitch: 0.24, head: 0.35, lift: 0.08 }, 'snap'),
+      K(0.5, { legR: 0.2, legL: -0.25, roll: -0.08, twist: 0.08, sprL: 0.2, sprR: -0.25, armL: 0.15, armR: -0.3, pitch: 0.12 }),
+    ],
+  },
+  // Ruleta Marsylijska: sole on the ball, a full turn on the spot of the standing leg, arms out wide
+  roulette: {
+    fade: 0.5,
+    keys: [
+      K(0, { legR: 0.05, armL: -0.2, sprL: 0.3, armR: -0.2, sprR: -0.3 }),
+      K(0.08, { legR: -0.55, legL: 0.12, sprL: 0.95, sprR: -0.95, armL: -0.35, armR: -0.35, pitch: -0.08, lift: 0.04 }, 'out'),
+      K(0.22, { legR: 0.05, legL: -0.45, sprL: 1.05, sprR: -1.05, armL: -0.5, armR: -0.5, pitch: -0.04, lift: 0.07 }),
+      K(0.36, { legR: -0.5, legL: 0.2, sprL: 0.95, sprR: -0.95, armL: -0.35, armR: -0.35, pitch: 0.0, lift: 0.04 }),
+      K(0.5, { legR: 0.25, legL: -0.35, sprL: 0.6, sprR: -0.6, armL: 0.0, armR: -0.2, pitch: 0.12 }),
+      K(0.62, { legR: 0.1, legL: -0.1, sprL: 0.25, sprR: -0.25, pitch: 0.08 }),
+    ],
+    spin: { from: 0.06, to: 0.5 }, // full turn (applied unsmoothed via the 'spin' channel)
+  },
+  // Cofnięcie: lean back, sole on top of the ball, drag it back under the body, then turn away
+  dragback: {
+    fade: 0.34,
+    keys: [
+      K(0, { legR: -0.2, armL: -0.3, sprL: 0.4, armR: -0.2, sprR: -0.4 }),
+      K(0.08, { legR: -0.95, legL: 0.12, pitch: -0.2, sprL: 0.8, sprR: -0.75, armL: -0.55, armR: -0.4, lift: 0.06, head: 0.05 }, 'out'),
+      K(0.22, { legR: -0.55, legL: 0.2, pitch: -0.24, sprL: 0.85, sprR: -0.8, armL: -0.5, armR: -0.45, lift: 0.04 }),
+      K(0.3, { legR: 0.35, legL: -0.2, pitch: -0.05, sprL: 0.6, sprR: -0.65, armL: -0.2, armR: 0.1, twist: 0.35, head: 0.4 }, 'in'),
+      K(0.46, { legR: 0.15, legL: -0.15, pitch: 0.12, sprL: 0.3, sprR: -0.3, twist: 0.1, head: 0.15 }),
+    ],
+  },
+};
+
 // Pratfall after losing the ball: feet go out, flump onto the backside, bounce back up
 const FALL_KEYS = [
   K(0, { pitch: -0.1, legL: -0.3, legR: -0.4, armL: -1.2, sprL: 0.6, armR: -1.0, sprR: -0.6, lift: 0.05 }),
@@ -1043,6 +1084,7 @@ export class LegoPlayerVisual {
     if (this._stun) actW = this._runStun(P, step, speed);
     if (this._tackle) actW = Math.max(actW, this._runTimeline(P, this._tackle, TACKLES[this._tackle.kind], step));
     if (this._kick) actW = Math.max(actW, this._runTimeline(P, this._kick, KICKS[this._kick.kind], step));
+    if (state.skillMove && !this._kick && !this._stun) actW = Math.max(actW, this._runSkill(P, state.skillMove));
     if (this._gkUp) {
       const g = this._gkUp;
       g.t += step;
@@ -1192,6 +1234,26 @@ export class LegoPlayerVisual {
     }
     if (tl.mirror) mirrorPose(act);
     const w = 1 - smoothstep(def.fade, def.dur, tl.t);
+    blendPose(P, act, w);
+    return w;
+  }
+
+  /** Skill move pose from the engine's { kind, t, dur, side } (time-driven by the engine, no own clock). */
+  _runSkill(P, sm) {
+    const def = SKILLS[sm.kind];
+    if (!def) return 0;
+    const t = Math.max(0, Number(sm.t) || 0);
+    const dur = Number(sm.dur) || def.keys[def.keys.length - 1].t;
+    if (t >= dur) return 0;
+    const act = this._anim.act;
+    sampleKeys(act, def.keys, t);
+    if (def.spin) {
+      // full turn toward the move side; ends exactly on 2*PI (= 0) before the fade starts
+      const u = clamp01((t - def.spin.from) / (def.spin.to - def.spin.from));
+      act.spin = u >= 1 ? 0 : EASE.io(u) * Math.PI * 2;
+    }
+    if ((sm.side || 1) < 0) mirrorPose(act);
+    const w = smoothstep(0, 0.05, t) * (1 - smoothstep(def.fade, dur, t));
     blendPose(P, act, w);
     return w;
   }

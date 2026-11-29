@@ -17,7 +17,7 @@ export class StadiumCameraController {
 
     // Heavy, inertial follow: the framing focus is a critically damped spring that
     // trails the ball/player instead of snapping to every touch.
-    this.focus = { x: 0, z: 0, vx: 0, vz: 0, lead: 0, init: false };
+    this.focus = { x: 0, z: 0, ax: 0, az: 0, vx: 0, vz: 0, lead: 0, init: false };
     this.orbitAngle = -2.35;
     this.elapsed = 0;
 
@@ -210,16 +210,27 @@ export class StadiumCameraController {
         f.vx = 0;
         f.vz = 0;
         f.lead = 0;
+        f.ax = focusX;
+        f.az = focusZ;
         f.init = true;
       } else {
-        const omega = mode === 'tactical' ? 1.5 : mode === 'action' ? 1.9 : 1.7;
+        // Dead zone: small touches / jostling inside it don't move the camera at all (no idle drift);
+        // beyond it the anchor is dragged along by the excess only.
+        const DZX = 1.4;
+        const DZZ = 0.9;
+        const ex = focusX - f.ax;
+        const ez = focusZ - f.az;
+        if (Math.abs(ex) > DZX) f.ax += ex - Math.sign(ex) * DZX;
+        if (Math.abs(ez) > DZZ) f.az += ez - Math.sign(ez) * DZZ;
+        // Critically damped spring toward the anchor: still weighty, but settles quickly (no float)
+        const omega = mode === 'tactical' ? 2.6 : mode === 'action' ? 3.2 : 2.9;
         const k = omega * omega;
         const c = 2 * omega;
-        f.vx += (k * (focusX - f.x) - c * f.vx) * step;
-        f.vz += (k * (focusZ - f.z) - c * f.vz) * step;
+        f.vx += (k * (f.ax - f.x) - c * f.vx) * step;
+        f.vz += (k * (f.az - f.z) - c * f.vz) * step;
         f.x += f.vx * step;
         f.z += f.vz * step;
-        f.lead += ((controlled?.vel?.x || 0) * 0.22 - f.lead) * (1 - Math.exp(-1.2 * step));
+        f.lead += ((controlled?.vel?.x || 0) * 0.18 - f.lead) * (1 - Math.exp(-2.4 * step));
       }
       focusX = f.x;
       focusZ = f.z;
@@ -279,8 +290,8 @@ export class StadiumCameraController {
         this.desiredLook.copy(shot.look);
       }
 
-      const posRate = shot?.posRate ?? (this.goalFocusTimer > 0 ? 3.6 : mode === 'action' ? 3.4 : 3.0);
-      const lookRate = shot?.lookRate ?? (this.goalFocusTimer > 0 ? 5.0 : 4.2);
+      const posRate = shot?.posRate ?? (this.goalFocusTimer > 0 ? 4.2 : mode === 'action' ? 5.2 : 4.6);
+      const lookRate = shot?.lookRate ?? (this.goalFocusTimer > 0 ? 6.0 : 6.8);
       const posAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-posRate * step);
       const lookAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-lookRate * step);
 

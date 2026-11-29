@@ -13,6 +13,8 @@ import {
   arrowKeys,
   padGlyph,
 } from './playerHelpers.js';
+import { renderMatchSummary, mountMatchSummary } from './matchSummary.js';
+import { mountLiveMinifig } from './liveMinifig.js';
 
 const CAMERA_LABELS = {
   broadcast: 'Transmisja',
@@ -49,29 +51,32 @@ const MINIMAP_W = 180;
 const MINIMAP_H = 114;
 
 // Full control reference shown in the pause menu.
-// kb: keyboard keys, pad: logical (Xbox-layout) pad buttons.
+// kb: keyboard keys, pad: logical (Xbox-layout) pad buttons; 'a+b' = combo (hold the first, press the second).
 const CONTROL_GROUPS = [
   {
     title: 'Ruch',
     rows: [
       { label: 'Bieg', kb: ['@arrows'], pad: ['ls', 'dpad'] },
-      { label: 'Sprint', kb: ['E', 'Shift'], pad: ['rt', 'rb'] },
+      { label: 'Sprint', kb: ['E'], pad: ['rt'] },
     ],
   },
   {
     title: 'Z piłką',
     rows: [
       { label: 'Podanie', kb: ['S'], pad: ['a'] },
-      { label: 'Strzał (przytrzymaj)', kb: ['D', 'Spacja'], pad: ['b'] },
-      { label: 'Lob / wrzutka', kb: ['A'], pad: ['x'] },
+      { label: 'Strzał (przytrzymaj)', kb: ['D', 'Spacja'], pad: ['x'] },
+      { label: 'Strzał podkręcony (w dalszy róg)', kb: ['Shift+D'], pad: ['rb+x'] },
+      { label: 'Podcinka (strzał, potem lob)', kb: ['D+A'], pad: ['x+b'] },
+      { label: 'Lob / wrzutka', kb: ['A'], pad: ['b'] },
       { label: 'Podanie na dobieg', kb: ['W'], pad: ['y'] },
+      { label: 'Zwód: w bok przerzutka, przód ruleta, tył cofnięcie', kb: ['R'], pad: ['rs'] },
     ],
   },
   {
     title: 'Bez piłki',
     rows: [
-      { label: 'Odbiór', kb: ['D', 'Spacja'], pad: ['b'] },
-      { label: 'Wślizg', kb: ['A'], pad: ['x'] },
+      { label: 'Odbiór', kb: ['D', 'Spacja'], pad: ['x'] },
+      { label: 'Wślizg', kb: ['A'], pad: ['b'] },
       { label: 'Krycie / doskok (przytrzymaj)', kb: ['S'], pad: ['a'] },
       { label: 'Zmiana zawodnika', kb: ['Q', 'Tab'], pad: ['lb'] },
     ],
@@ -93,6 +98,7 @@ const HINTS = {
       ['S', 'Podanie'],
       ['W', 'Na dobieg'],
       ['A', 'Lob'],
+      ['R', 'Zwód'],
       ['E', 'Sprint'],
     ],
     defend: [
@@ -105,15 +111,16 @@ const HINTS = {
   },
   pad: {
     attack: [
-      ['b', 'Strzał'],
+      ['x', 'Strzał'],
       ['a', 'Podanie'],
       ['y', 'Na dobieg'],
-      ['x', 'Lob'],
+      ['b', 'Lob'],
+      ['rs', 'Zwód'],
       ['rt', 'Sprint'],
     ],
     defend: [
-      ['b', 'Odbiór'],
-      ['x', 'Wślizg'],
+      ['x', 'Odbiór'],
+      ['b', 'Wślizg'],
       ['a', 'Krycie'],
       ['lb', 'Zmiana'],
       ['rt', 'Sprint'],
@@ -126,17 +133,38 @@ const SET_PIECE_HINTS = {
   corner: {
     title: { kb: 'Rzut rożny — dośrodkuj (A/D)', pad: 'Rzut rożny — dośrodkuj' },
     kb: [['A', 'Dośrodkowanie'], ['S', 'Krótko'], ['W', 'Na dobieg']],
-    pad: [['x', 'Dośrodkowanie'], ['a', 'Krótko'], ['y', 'Na dobieg']],
+    pad: [['b', 'Dośrodkowanie'], ['a', 'Krótko'], ['y', 'Na dobieg']],
   },
   throw_in: {
     title: { kb: 'Aut — podaj (S/A)', pad: 'Aut — podaj' },
     kb: [['S', 'Krótko'], ['A', 'Daleko'], ['W', 'Na dobieg']],
-    pad: [['a', 'Krótko'], ['x', 'Daleko'], ['y', 'Na dobieg']],
+    pad: [['a', 'Krótko'], ['b', 'Daleko'], ['y', 'Na dobieg']],
   },
   goal_kick: {
     title: { kb: 'Rzut od bramki (S/A)', pad: 'Rzut od bramki' },
     kb: [['S', 'Krótko'], ['A', 'Daleko']],
-    pad: [['a', 'Krótko'], ['x', 'Daleko']],
+    pad: [['a', 'Krótko'], ['b', 'Daleko']],
+  },
+  // fouls (fouls.js + setPieces.js): penalty / direct free kick = aim, hold shoot, release in the green
+  penalty: {
+    title: { kb: 'Rzut karny — celuj, przytrzymaj D', pad: 'Rzut karny — celuj, przytrzymaj' },
+    kb: [['@arrows', 'Celuj'], ['D', 'Siła (puść w zielonym)']],
+    pad: [['ls', 'Celuj'], ['x', 'Siła (puść w zielonym)']],
+  },
+  free_kick: {
+    title: { kb: 'Rzut wolny — celuj, podkręć, strzel', pad: 'Rzut wolny — celuj, podkręć, strzel' },
+    kb: [['@arrows', 'Celuj'], ['Q', '◀ Podkręć'], ['E', 'Podkręć ▶'], ['D', 'Strzał'], ['S', 'Krótko'], ['A', 'Wrzutka']],
+    pad: [['ls', 'Celuj'], ['lb', '◀ Podkręć'], ['rt', 'Podkręć ▶'], ['x', 'Strzał'], ['a', 'Krótko'], ['b', 'Wrzutka']],
+  },
+  free_kick_quick: {
+    title: { kb: 'Rzut wolny (S/A)', pad: 'Rzut wolny' },
+    kb: [['S', 'Krótko'], ['A', 'Daleko'], ['W', 'Na dobieg']],
+    pad: [['a', 'Krótko'], ['b', 'Daleko'], ['y', 'Na dobieg']],
+  },
+  penalty_keeper: {
+    title: { kb: 'Karny dla rywali — wybierz stronę bramkarza', pad: 'Karny dla rywali — wybierz stronę' },
+    kb: [['left', 'Lewo'], ['up', 'Środek'], ['right', 'Prawo']],
+    pad: [['ls', 'Lewo / środek / prawo']],
   },
 };
 
@@ -152,10 +180,13 @@ export class MatchHud {
       onResume,
       onRematch,
       onReturnToDraft,
+      getMatchSummary = null, // full-time stats / ratings (src/game/matchStats.js getSummary)
     }
   ) {
     this.containerEl = containerEl;
     this.gkManifest = gkManifest;
+    this.getMatchSummary = typeof getMatchSummary === 'function' ? getMatchSummary : null;
+    this._summaryApi = null;
     this.getScreenBasis = typeof getScreenBasis === 'function' ? getScreenBasis : null;
     this.onToggleMute = onToggleMute;
     this.onCycleCamera = onCycleCamera;
@@ -194,6 +225,7 @@ export class MatchHud {
             <span class="sb-team sb-team-red">
               <span class="sb-name-full">${TEAM_NAMES.red.full}</span>
               <span class="sb-name-code" aria-hidden="true">${TEAM_NAMES.red.code}</span>
+              <span class="sb-reds" data-el="reds-red"></span>
             </span>
             <span class="sb-score">
               <span class="sb-digit" data-el="score-red">0</span>
@@ -203,6 +235,7 @@ export class MatchHud {
             <span class="sb-team sb-team-blue">
               <span class="sb-name-full">${TEAM_NAMES.blue.full}</span>
               <span class="sb-name-code" aria-hidden="true">${TEAM_NAMES.blue.code}</span>
+              <span class="sb-reds" data-el="reds-blue"></span>
             </span>
             <span class="sb-crest sb-crest-blue">${WISLA_CREST_IMG}</span>
             <span class="sb-clock">
@@ -352,7 +385,26 @@ export class MatchHud {
   }
 
   _pad(btn) {
+    // 'rb+x' = combo: hold the first button, press the second
+    if (String(btn).includes('+')) {
+      return String(btn)
+        .split('+')
+        .map((b) => padGlyph(b, this.gamepadInfo.isPlayStation))
+        .join('<span class="or">+</span>');
+    }
     return padGlyph(btn, this.gamepadInfo.isPlayStation);
+  }
+
+  /** Keyboard key cap; 'Shift+D' = combo of caps. */
+  _kb(key) {
+    const k = String(key);
+    if (k.length > 1 && k.includes('+')) {
+      return k
+        .split('+')
+        .map((part) => keyCap(part))
+        .join('<span class="or">+</span>');
+    }
+    return keyCap(k);
   }
 
   _renderControlsTable() {
@@ -360,7 +412,7 @@ export class MatchHud {
     if (!el) return;
     const padActive = this.gamepadInfo.connected;
     const kbCell = (keys) =>
-      keys.map((k) => (k === '@arrows' ? arrowKeys() : keyCap(k))).join('<span class="or">/</span>');
+      keys.map((k) => (k === '@arrows' ? arrowKeys() : this._kb(k))).join('<span class="or">/</span>');
     const padCell = (btns) => btns.map((b) => this._pad(b)).join('<span class="or">/</span>');
 
     const groups = CONTROL_GROUPS.map(
@@ -412,7 +464,7 @@ export class MatchHud {
     const items = (def ? def[device] : HINTS[device][ctx])
       .map(
         ([btn, label]) =>
-          `<span class="hint-item">${device === 'pad' ? this._pad(btn) : keyCap(btn)}<span>${label}</span></span>`
+          `<span class="hint-item">${device === 'pad' ? this._pad(btn) : btn === '@arrows' ? arrowKeys() : this._kb(btn)}<span>${label}</span></span>`
       )
       .join('');
     el.innerHTML = title + items;
@@ -486,6 +538,7 @@ export class MatchHud {
     if (btns.length === 0) return;
     this._modalBtnIndex = ((this._modalBtnIndex % btns.length) + btns.length) % btns.length;
     btns[this._modalBtnIndex].classList.add('is-pad-focus');
+    btns[this._modalBtnIndex].scrollIntoView?.({ block: 'nearest' }); // full-time card scrolls on phones
   }
 
   handleGamepadNav(nav) {
@@ -500,6 +553,16 @@ export class MatchHud {
 
     if (kind === 'pause' && nav.cancel) {
       this.onResume?.();
+      return;
+    }
+
+    // Full time: LB / RB flip the summary tabs (Statystyki / Oceny), Start = rematch
+    if (kind === 'fulltime' && (nav.lb || nav.rb) && this._summaryApi) {
+      this._summaryApi.cycleTab(nav.rb ? 1 : -1);
+      return;
+    }
+    if (kind === 'fulltime' && nav.start) {
+      (btns.find((b) => b.classList.contains('modal-btn-primary')) || btns[0])?.click();
       return;
     }
 
@@ -546,6 +609,11 @@ export class MatchHud {
       const portrait = getPlayerPortraitUrl(player, team, this.gkManifest);
       const fallback = getTeamPortraitUrl(player, team);
       loadPortrait(img, portrait, fallback);
+      // live minifig: the scorer celebrates in the pop-up (an own goal just stands there)
+      const kitTeam = goalInfo.isOwnGoal ? (team === 'red' ? 'blue' : 'red') : team;
+      this._goalMinifig ??= mountLiveMinifig(img, { framing: 'bust', fps: 0 });
+      this._goalMinifig?.setPlayer(player, kitTeam);
+      if (!goalInfo.isOwnGoal) this._goalMinifig?.celebrate(undefined, { sound: false });
       img.parentElement?.classList.remove('hidden');
       const num = getShirtNumber(player);
       const ogTag = goalInfo.isOwnGoal ? ' (sam.)' : '';
@@ -594,6 +662,8 @@ export class MatchHud {
     this._els['pause-modal']?.classList.add('hidden');
     this._els['fulltime-modal']?.classList.add('hidden');
     this._els.toast?.classList.remove('is-visible');
+    this._summaryApi?.dispose();
+    this._summaryApi = null;
   }
 
   update(state) {
@@ -609,6 +679,19 @@ export class MatchHud {
       this._setScoreDigit(this._els['score-red'], String(redScore), 'red', animate);
       this._setScoreDigit(this._els['score-blue'], String(blueScore), 'blue', animate);
       this._els['pause-score'].textContent = `${redScore} – ${blueScore}`;
+    }
+
+    // 1b. Red cards next to the team names (fouls.js: a sent-off player is gone for the match)
+    const redsKey = `${state.sentOffCount?.red ?? 0}:${state.sentOffCount?.blue ?? 0}`;
+    if (redsKey !== this._lastRedsKey) {
+      this._lastRedsKey = redsKey;
+      for (const team of ['red', 'blue']) {
+        const n = state.sentOffCount?.[team] ?? 0;
+        const el = this._els[`reds-${team}`];
+        if (!el) continue;
+        el.innerHTML = '<span class="sb-red-card"></span>'.repeat(n);
+        el.setAttribute('aria-label', n ? `Czerwone kartki: ${n}` : '');
+      }
     }
 
     // 2. Clock & Half
@@ -651,6 +734,9 @@ export class MatchHud {
         const portrait = getPlayerPortraitUrl(data, 'red', this.gkManifest);
         const fallback = getTeamPortraitUrl(data, 'red');
         loadPortrait(img, portrait, fallback);
+        // live minifig over the photo (src/ui/liveMinifig.js); click it and he celebrates
+        this._cardMinifig ??= mountLiveMinifig(img, { framing: 'bust', fps: 0, clickable: true });
+        this._cardMinifig?.setPlayer(data, active.team || 'red', { isGK: isGk });
       }
 
       const hasBall = Boolean(active.hasBall);
@@ -661,11 +747,14 @@ export class MatchHud {
         this._renderHints(hasBall);
       }
       // red set piece: title + keys that play it (dimmed until the set piece is ready)
-      const sp = state.phase === 'set_piece' && state.setPiece?.team === 'red' ? state.setPiece : null;
-      const spKey = sp ? `${sp.type}:${sp.ready ? 1 : 0}` : '';
+      // (a blue penalty too: the human picks the red keeper's dive)
+      const spAny = state.phase === 'set_piece' ? state.setPiece : null;
+      const sp = spAny?.team === 'red' || spAny?.type === 'penalty' ? spAny : null;
+      const spType = sp && sp.team !== 'red' ? 'penalty_keeper' : sp?.type;
+      const spKey = sp ? `${spType}:${sp.ready ? 1 : 0}` : '';
       if (spKey !== (this._setPieceHintKey || '')) {
         this._setPieceHintKey = spKey;
-        this._setPieceHint = sp ? { type: sp.type, ready: Boolean(sp.ready) } : null;
+        this._setPieceHint = sp ? { type: spType, ready: Boolean(sp.ready) } : null;
         this._renderHints(hasBall);
       }
 
@@ -677,6 +766,11 @@ export class MatchHud {
       stEl.classList.toggle('is-low', stamina < 0.28);
       stEl.classList.toggle('is-mid', stamina >= 0.28 && stamina < 0.6);
     }
+
+    // Adaptive AI (adaptiveAi.js): short cue when blue turns up the heat
+    const heatSeq = Number(state.aiHeatSeq) || 0;
+    if (this._lastAiHeatSeq != null && heatSeq > this._lastAiHeatSeq) this.showToast('Niebiescy podkręcają tempo!', 2200);
+    this._lastAiHeatSeq = heatSeq;
 
     const charge = Math.max(0, Math.min(1, Number(state.shotCharge ?? 0)));
     const chargePct = Math.round(charge * 100);
@@ -702,7 +796,9 @@ export class MatchHud {
       if (isFulltime) {
         this._renderFulltimeModal(state);
         this._els['fulltime-modal'].classList.remove('hidden');
-        this._modalBtnIndex = 0;
+        // pad focus starts on Rewanż (summary tabs come earlier in the DOM)
+        const ftBtns = this._getActiveModalButtons().btns;
+        this._modalBtnIndex = Math.max(0, ftBtns.findIndex((b) => b.classList.contains('modal-btn-primary')));
         this._updateModalFocus();
       } else {
         this._els['fulltime-modal'].classList.add('hidden');
@@ -748,6 +844,15 @@ export class MatchHud {
         )
         .join('');
     };
+
+    this._summaryApi?.dispose();
+    this._summaryApi = null;
+    let summary = null;
+    try {
+      summary = this.getMatchSummary ? this.getMatchSummary(state) : null;
+    } catch (err) {
+      console.warn('[matchHud] match summary unavailable', err);
+    }
 
     const stats = state.stats || {};
     const shotsR = stats.shots?.red ?? 0;
@@ -798,12 +903,19 @@ export class MatchHud {
         <ul class="ft-scorers-col ft-scorers-red" aria-label="Strzelcy: Czerwoni">${formatScorerList(redScorers)}</ul>
         <ul class="ft-scorers-col ft-scorers-blue" aria-label="Strzelcy: Niebiescy">${formatScorerList(blueScorers)}</ul>
       </div>
-      <div class="ft-stats">
+      ${
+        summary
+          ? renderMatchSummary(summary)
+          : `<div class="ft-stats">
         ${statRow('Strzały', shotsR, shotsB)}
         ${statRow('Celne', onTargetR, onTargetB)}
         ${statRow('Posiadanie piłki', possR, possB, '%')}
         ${statRow('Obrony bramkarza', savesR, savesB)}
-      </div>
+        ${statRow('Faule', stats.fouls?.red ?? 0, stats.fouls?.blue ?? 0)}
+        ${statRow('Żółte kartki', stats.yellowCards?.red ?? 0, stats.yellowCards?.blue ?? 0)}
+        ${statRow('Czerwone kartki', stats.redCards?.red ?? 0, stats.redCards?.blue ?? 0)}
+      </div>`
+      }
       <div class="modal-actions ft-actions">
         <button type="button" class="modal-btn modal-btn-primary" data-action="rematch">
           ${icon('rematch')}<span>Rewanż</span><span class="pad-only-hud">${this._pad('a')}</span>
@@ -813,6 +925,10 @@ export class MatchHud {
         </button>
       </div>
     `;
+    // Post-match summary (src/ui/matchSummary.js): player of the match, stats / ratings tabs
+    const card = this._els['fulltime-content'];
+    card.classList.toggle('has-summary', Boolean(summary));
+    if (summary) this._summaryApi = mountMatchSummary(card, summary, { gkManifest: this.gkManifest });
   }
 
   _drawMinimap(state) {
@@ -877,7 +993,7 @@ export class MatchHud {
 
     const players = Array.isArray(state.players) ? state.players : [];
     for (const p of players) {
-      if (!p.pos) continue;
+      if (!p.pos || p.sentOff || p.hidden) continue; // sent off (fouls.js): walking off / gone
       const x = toX(p.pos.x ?? 0);
       const y = toY(p.pos.z ?? 0);
       const isRed = p.team === 'red';

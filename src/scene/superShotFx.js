@@ -21,7 +21,7 @@ const COL = {
   gold: new THREE.Color('#ffd76a'),
 };
 
-function makeGlowTexture() {
+export function makeGlowTexture() {
   const s = 64;
   const c = document.createElement('canvas');
   c.width = s;
@@ -40,7 +40,7 @@ function makeGlowTexture() {
 }
 
 /** Unit 1x1 LEGO brick (one stud) for debris / turf shards. */
-function makeBrickGeometry() {
+export function makeBrickGeometry() {
   const box = new THREE.BoxGeometry(1, 0.62, 1);
   const stud = new THREE.CylinderGeometry(0.3, 0.3, 0.2, 12);
   stud.translate(0, 0.41, 0);
@@ -61,7 +61,7 @@ function makeHandGeometry() {
 // ----------------------------------------------------------------------------
 // Pooled instanced debris with simple rigid-body-ish motion
 // ----------------------------------------------------------------------------
-class BrickPool {
+export class BrickPool {
   constructor(parent, geometry, material, max, name) {
     this.max = max;
     this.mesh = new THREE.InstancedMesh(geometry, material, max);
@@ -180,7 +180,7 @@ class BrickPool {
 // ----------------------------------------------------------------------------
 // Camera-facing ribbon strand following the ball samples
 // ----------------------------------------------------------------------------
-class Ribbon {
+export class Ribbon {
   constructor(parent, max, { width, color, spiral = 0, phase = 0, power = 1.4 }) {
     this.max = max;
     this.width = width;

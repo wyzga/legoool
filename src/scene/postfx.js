@@ -442,6 +442,8 @@ export class PostFX {
     this._cinOverride = null; // { amount, until }
     this._focusOverride = null; // { target, strength }
     this._grade = { sat: 1, tint: new THREE.Vector3(1, 1, 1), wantSat: 1, wantTint: new THREE.Vector3(1, 1, 1), rate: 6 };
+    // Weather base grade (scene/weather.js): stacks under setGrade(), which super / hyper shots reset
+    this.weatherGrade = { sat: 1, tint: new THREE.Vector3(1, 1, 1), exposure: 1, bloom: 1 };
     this._forced = {}; // debug: { motion, dof, flare, cinematic }
     this._lastMode = null;
     this._lastDraft = null;
@@ -820,11 +822,12 @@ export class PostFX {
     fu.uMotion.value = fx.motion;
     fu.uMaxVel.value = fx.maxVel;
     fu.uMbSamples.value = cfg.mbSamples;
-    fu.uBloom.value = fx.bloom;
+    const wg = this.weatherGrade;
+    fu.uBloom.value = fx.bloom * wg.bloom;
     fu.uFlareOn.value = flareOn;
     fu.uCA.value = fx.ca;
     fu.uVignette.value = fx.vignette;
-    fu.uExposure.value = fx.exposure;
+    fu.uExposure.value = fx.exposure * wg.exposure;
     fu.uLift.value = fx.lift;
     fu.uGrain.value = fx.grain;
     const gr = this._grade;
@@ -833,8 +836,8 @@ export class PostFX {
     gr.tint.lerp(gr.wantTint, ga);
     if (gr.wantSat === 1 && Math.abs(gr.sat - 1) < 2e-3) gr.sat = 1;
     if (gr.tint.distanceToSquared(gr.wantTint) < 1e-6) gr.tint.copy(gr.wantTint);
-    fu.uSat.value = gr.sat;
-    fu.uTint.value.copy(gr.tint);
+    fu.uSat.value = gr.sat * wg.sat;
+    fu.uTint.value.copy(gr.tint).multiply(wg.tint);
     fu.uTime.value = this.time;
     fu.uAces.value = renderer.toneMapping === THREE.ACESFilmicToneMapping ? 1 : 0;
     fu.toneMappingExposure.value = renderer.toneMappingExposure;

@@ -1,7 +1,8 @@
-// Set pieces (throw-ins, corners, goal kicks) without a hard cut.
+// Set pieces (throw-ins, corners, goal kicks, free kicks, penalties) without a hard cut.
 //
-// When the ball goes out, MatchEngine switches to phase 'set_piece' and calls beginSetPiece(). From then on
-// updateSetPiece() runs every frame until the ball is played:
+// When the ball goes out (or the referee whistles a foul, see fouls.js), MatchEngine switches to phase
+// 'set_piece' and calls beginSetPiece(). From then on updateSetPiece() runs every frame until the ball is
+// played:
 //   1. 'out'    — the dead ball keeps rolling / flying for a moment (physics without the rules), the players
 //                 coast on their momentum for a short reaction beat;
 //   2. 'toss'   — a ball-boy style toss carries it in an arc to the restart spot;
@@ -14,10 +15,34 @@
 // HUMAN_AUTO_TAKE_SEC of inactivity); blue (AI): takes it after AI_TAKE_MIN..MAX. The ball is live from
 // that touch (phase 'playing').
 //
+// Fouls (fouls.js) add three restarts:
+//   'free_kick_quick' — far from goal: plays exactly like the other set pieces (a pass, opponents 6 m off);
+//   'free_kick'       — direct, within DIRECT_FK_RANGE of goal: a wall of 2–3 defenders WALL_DIST from the
+//                       ball, the keeper sets up. Red: aim reticle on the goal mouth (stick), curl Q / E
+//                       (pad LB / RT, touch "Przez" / "Sprint"), hold-and-release shoot for power, or play
+//                       it short (S) / cross it (A). Blue AI: picks a shot that clears the wall, or a cross;
+//   'penalty'         — ball on the spot, keeper on his line, everyone else outside the box and the arc.
+//                       Red shoots: reticle + hold-and-release power with a sweet spot (too much = over the
+//                       bar); the AI keeper guesses a side. Blue shoots: the human picks the red keeper's
+//                       dive (left / centre / right) before the kick.
+// Shots from these set pieces get a short run-up, are real shots (ball.lastShotTeam / Player = the taker,
+// so a deflected goal still credits him) and leave a small "live" state behind (updateLiveSetPiece): the
+// wall jumps and can block the ball, and the referee holds the final whistle until the shot is over.
+//
 // Ends change at half time: every spot here is derived from attackDir / ownGoalX / oppGoalX (sides.js).
 
-import { PITCH, BALL_RADIUS } from './constants.js';
-import { clamp, stepBallPhysics, resolvePlayerCollisions } from './physics.js';
+import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS } from './constants.js';
+import {
+  clamp,
+  stepBallPhysics,
+  resolvePlayerCollisions,
+  launchBall,
+  setBallTouch,
+  predictBallCrossing,
+  segmentSegmentDistance,
+  GRAVITY,
+  AIR_DRAG,
+} from './physics.js';
 import {
   lerpAngle,
   yawFromDir,
@@ -26,6 +51,7 @@ import {
   computeKeeperSetPosition,
   computeTacticalTarget,
   resetGoalkeeperState,
+  gkSkillNorm,
 } from './ai.js';
 import { attackDir, ownGoalX, oppGoalX } from './sides.js';
 
@@ -64,11 +90,78 @@ export const SET_PIECE_TUNING = Object.freeze({
   TAKER_BEHIND: 0.9, // taker stands this far behind a ball on the ground (corner / goal kick)
   THROW_HOLD_Y: 1.18, // ball at chest height in the taker's hands (same cradle as a keeper's catch)
   THROW_HOLD_FWD: 0.82,
+
+  // ---- Fouls: free kicks & penalties (pitch units; the pitch is ~0.6 of a real one)
+  FOUL_ROLL_SEC: 0.3, // the dead ball rolls this long after the whistle, then it is placed at the spot
+  FK_MIN_DIST: 6.0, // opponents keep this far from a free kick ("9.15 m")
+  DIRECT_FK_RANGE: 22.0, // direct free kick (wall + shot) within this distance of the goal centre...
+  DIRECT_FK_MIN_DEPTH: 5.0, // ...and at least this far out from the goal line
+  WALL_DIST: 6.0, // wall this far from the ball, between the ball and the near half of the goal
+  WALL_SPACING: 1.58, // centre-to-centre (players never overlap closer than ~1.55)
+  WALL_THREE_DIST: 14.5, // 3 in the wall this close and central, else 2
+  WALL_AIM_NEAR: 0.85, // the wall lines up on this share of the near half-goal (the keeper takes the rest)
+  WALL_BODY_R: 0.42, // wall player's collision capsule radius
+  WALL_BODY_BOTTOM: 0.3,
+  WALL_TOP: 1.95, // capsule top standing (+ radius = head top ~ PLAYER_HEIGHT)...
+  WALL_JUMP_H: 0.45, // ...plus this when they jump at the kick
+  WALL_JUMP_DELAY: 0.08,
+  WALL_JUMP_SEC: 0.5,
+  WALL_RESTITUTION: 0.38,
+  FK_RUNUP: 1.8, // run-up distance behind the ball (direct free kick)
+  PEN_RUNUP: 2.4, // run-up distance behind the ball (penalty)
+  RUNUP_SEC: 0.4,
+  PEN_ARC_R: 6.2, // nobody inside this radius of the spot ("the arc")
+  PEN_BOX_CLEAR: 1.2, // ... or this close to the box edge
+  // Aim reticle on the goal mouth (posts at ±3.8, bar 3.0, ball r 0.44)
+  AIM_Z_MAX: 3.35,
+  AIM_Y_MIN: 0.45,
+  AIM_Y_MAX: 2.75,
+  AIM_RATE: 4.0, // u/s at full stick
+  AIM_Y_RATE: 2.6,
+  // Power: hold shoot, release in the sweet spot
+  CHARGE_SEC: 1.1, // 0 -> 100 %
+  OVERHOLD_SEC: 0.15, // held at 100 % this long -> it goes anyway
+  PEN_SWEET: Object.freeze([0.5, 0.8]),
+  FK_SWEET: Object.freeze([0.45, 0.78]),
+  OVER_FROM: 0.9, // above this the shot climbs: + OVER_LIFT at 100 % (over the bar)
+  OVER_LIFT: 1.9,
+  PEN_SPEED: Object.freeze([15, 31]), // u/s at power 0 / 1
+  FK_SPEED: Object.freeze([16, 30]),
+  KICK_ERR_BASE: 0.1, // placement error std-dev (goal-plane units) in the sweet spot...
+  KICK_ERR_DEV: 2.6, // ... + this per unit of power outside it
+  KICK_ERR_AI: 0.28, // extra for the AI taker (scaled by difficulty accuracy)
+  CURL_STEP: 9.0, // lateral accel (u/s^2) per curl level
+  CURL_MAX: 2,
+  // Keepers
+  PEN_GK_READ: Object.freeze({ easy: 0.04, normal: 0.08, hard: 0.15 }), // AI keeper reads the kick
+  PEN_GK_CENTRE_P: 0.22, // a guessing AI keeper stays in the middle
+  PEN_GUESS_SPOT: 1.8, // a guessing keeper dives toward |z| = this
+  PEN_GUESS_READ_ERR: 0.22, // keeper on the right side (human guess / AI read): error on the crossing
+  PEN_DIVE_SPEED: 9.2,
+  PEN_GUESS_DIVE_MULT: 0.85, // a pure guess (right side, no read) dives slower / shorter than a read...
+  PEN_GUESS_DELAY: 0.17, // ...and commits this long after the strike
+  PEN_HUMAN_READ_P: 0.65, // human keeper on the right side: goes straight to the ball (else a late guess)
+  FK_GK_SCREEN_REACT: 0.24, // keeper's view blocked by the wall: extra reaction time
+  FK_GK_SHADE: 0.3, // keeper shades this far toward the side the wall does not cover
+  // AI takers
+  PEN_AI_WAIT: Object.freeze([1.8, 2.6]), // after ready (time for the human keeper to pick a side)
+  FK_AI_WAIT: Object.freeze([1.1, 1.8]),
+  FK_AI_SHOT_RANGE: 22.0,
+  HUMAN_SHOT_AUTO_SEC: 10.0, // red penalty / free kick: no input for this long -> AI takes it for him
+  HUMAN_SHOT_MAX_WAIT: 16.0,
+  // After the kick
+  LIVE_MAX_SEC: 3.0,
+  WHISTLE_HOLD_SEC: 2.6, // the referee does not end the half while a penalty / free kick shot is on
 });
 
 const T = SET_PIECE_TUNING;
 
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function gauss() {
+  const u = Math.max(1e-6, Math.random());
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
+}
 
 function norm(x, z, fx = 1, fz = 0) {
   const l = Math.hypot(x, z);
@@ -136,17 +229,40 @@ function markSpot(spot, goalX, gap) {
   return { x: spot.x + n.x * gap, z: spot.z + n.z * gap, label: 'mark' };
 }
 
+/** Penalties and direct free kicks: aimed at the goal with the reticle, struck after a run-up. */
+export function isShotSetPiece(sp) {
+  return Boolean(sp && (sp.type === 'penalty' || sp.type === 'free_kick'));
+}
+
+/** Direct free kick (wall + shot) or a quick one, by distance / angle to the goal `team` attacks. */
+function freeKickKind(team, pos) {
+  const gx = oppGoalX(team);
+  const a = attackDir(team);
+  const depth = (gx - pos.x) * a;
+  const d = Math.hypot(gx - pos.x, pos.z);
+  return d <= T.DIRECT_FK_RANGE && depth >= T.DIRECT_FK_MIN_DEPTH ? 'free_kick' : 'free_kick_quick';
+}
+
+const shoNorm = (p) => clamp(((p?.stats?.sho ?? 70) - 60) / 35, 0, 1);
+
 /** Pick the set-piece taker: keeper on goal kicks, otherwise the outfielder closest to the restart spot. */
 export function pickSetPieceTaker(players, oob) {
   if (oob.type === 'goal_kick') return players.find((p) => p.team === oob.team && p.isGK) || null;
   const cands = players.filter((p) => p.team === oob.team && !p.isGK);
+  if (oob.type === 'penalty' || oob.type === 'free_kick') {
+    // the specialist: best finisher (penalty) / finisher + passer (free kick), a little favouring the near ones
+    const score = (p) =>
+      (oob.type === 'penalty' ? p.stats.sho : p.stats.sho * 0.6 + p.stats.pas * 0.4) - dist2(p.pos, oob.pos) * 0.25;
+    cands.sort((a, b) => score(b) - score(a));
+    return cands[0] || players.find((p) => p.team === oob.team) || null;
+  }
   cands.sort((a, b) => dist2(a.pos, oob.pos) - dist2(b.pos, oob.pos));
   return cands[0] || players.find((p) => p.team === oob.team) || null;
 }
 
 /**
  * Restart geometry for a set piece: where the ball rests, the taker's spot and default aim.
- * oob = { type, team, pos } from physics.js (pos = the restart point it computed).
+ * oob = { type, team, pos } from physics.js (pos = the restart point it computed) or fouls.js.
  */
 function restartGeometry(oob) {
   const team = oob.team;
@@ -163,11 +279,64 @@ function restartGeometry(oob) {
     const aim = norm(gx - a * (PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X) - ball.x, -ball.z);
     return { ball, aim, taker: { x: ball.x - aim.x * T.TAKER_BEHIND, z: ball.z - aim.z * T.TAKER_BEHIND } };
   }
+  if (oob.type === 'penalty') {
+    const gx = oppGoalX(team);
+    const ball = { x: gx - a * (PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X), z: 0 };
+    const aim = { x: a, z: 0 };
+    return { ball, aim, taker: { x: ball.x - a * T.PEN_RUNUP, z: -0.45 }, runup: T.PEN_RUNUP };
+  }
+  if (oob.type === 'free_kick' || oob.type === 'free_kick_quick') {
+    const ball = clampToPitch({ x: oob.pos.x, z: oob.pos.z }, 1.2);
+    if (oob.type === 'free_kick') {
+      const gx = oppGoalX(team);
+      const aim = norm(gx - ball.x, -ball.z);
+      return { ball, aim, taker: { x: ball.x - aim.x * T.FK_RUNUP, z: ball.z - aim.z * T.FK_RUNUP }, runup: T.FK_RUNUP };
+    }
+    const aim = norm(a, -ball.z * 0.03);
+    return { ball, aim, taker: { x: ball.x - aim.x * T.TAKER_BEHIND, z: ball.z - aim.z * T.TAKER_BEHIND } };
+  }
   // throw-in: the taker stands just outside the touchline, facing in (and a little up the pitch)
   const s = Math.sign(oob.pos.z) || 1;
   const ball = { x: oob.pos.x, z: oob.pos.z };
   const aim = norm(a * 0.55, -s);
   return { ball, aim, taker: { x: oob.pos.x, z: s * (PITCH.HALF_WIDTH + 0.25) } };
+}
+
+/**
+ * Direct free kick wall: `n` defenders WALL_DIST from the ball on the line to the near half of the goal
+ * (the keeper covers the far side). Returns { spots, side, center, dir, perp }.
+ */
+function computeWall(team, ball, nDefenders) {
+  const gx = oppGoalX(team);
+  const a = attackDir(team);
+  const side = Math.sign(ball.z) || (Math.random() < 0.5 ? -1 : 1); // near-post side (world z sign)
+  const aimPt = { x: gx, z: side * PITCH.GOAL_HALF_WIDTH * T.WALL_AIM_NEAR };
+  const dir = norm(aimPt.x - ball.x, aimPt.z - ball.z);
+  const depth = (gx - ball.x) * a;
+  const wd = Math.min(T.WALL_DIST, Math.max(2.5, (depth - 1.5) / Math.max(0.2, Math.abs(dir.x))));
+  const center = { x: ball.x + dir.x * wd, z: ball.z + dir.z * wd };
+  const perp = { x: -dir.z, z: dir.x };
+  const dist = Math.hypot(gx - ball.x, ball.z);
+  let n = dist <= T.WALL_THREE_DIST && Math.abs(ball.z) < 6 ? 3 : 2;
+  n = Math.max(1, Math.min(n, nDefenders - 1));
+  const spots = [];
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * T.WALL_SPACING;
+    spots.push({ x: center.x + perp.x * o, z: center.z + perp.z * o, label: 'wall' });
+  }
+  return { spots, side, center, dir, perp, n };
+}
+
+/** Penalty: spots outside the box and the arc, `count` of them, interleaved for the two teams. */
+function penaltyRingSpots(team, zs) {
+  const gx = oppGoalX(team);
+  const a = attackDir(team);
+  const spotDepth = PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X;
+  return zs.map((z) => {
+    const arc = spotDepth + Math.sqrt(Math.max(0, T.PEN_ARC_R * T.PEN_ARC_R - z * z)) + 0.4;
+    const depth = Math.max(PITCH.PENALTY_DEPTH + T.PEN_BOX_CLEAR, arc);
+    return { x: gx - a * depth, z, label: 'edge' };
+  });
 }
 
 /**
@@ -245,6 +414,86 @@ export function computeSetPieceLayout(players, sp, taker) {
       const k = computeKeeperSetPosition(gk, ball.x, ball.z);
       spots.set(gk.id, { x: k.x, z: k.z, label: 'gk' });
     }
+  } else if (sp.type === 'penalty') {
+    // keeper on his line, everybody else outside the box and the arc (attackers / defenders interleaved)
+    const attackZ = [-1.2, 3.0, -5.2, 7.0, -9.0];
+    const defendZ = [1.0, -3.2, 5.2, -7.2, 9.2, -11.0];
+    const att = assignSpots(mates, penaltyRingSpots(team, attackZ.slice(0, Math.max(1, mates.length))));
+    att.forEach((v, k) => spots.set(k, v));
+    const def = assignSpots(opps, penaltyRingSpots(team, defendZ.slice(0, Math.max(1, opps.length))));
+    def.forEach((v, k) => spots.set(k, v));
+    if (oppGK) spots.set(oppGK.id, { x: gx - a * 0.4, z: 0, label: 'gk_line' });
+    if (myGK) {
+      const k = computeKeeperSetPosition(myGK, ball.x, ball.z);
+      spots.set(myGK.id, { x: k.x, z: k.z, label: 'gk' });
+    }
+  } else if (sp.type === 'free_kick') {
+    // the wall: the defenders nearest to its spots; the rest mark the box runners goal-side
+    const wall = sp.wall;
+    const wallMap = assignSpots(opps, wall.spots);
+    wallMap.forEach((v, k) => spots.set(k, v));
+    sp.wallIds = Array.from(wallMap.keys());
+    const s = wall.side;
+    const perpShort = norm(-sp.defaultAim.z, sp.defaultAim.x);
+    const shortSide = Math.sign(perpShort.z * -ball.z) || 1; // the short option stands infield
+    const attackSpots = [
+      { x: X(3.6), z: -s * 2.2, label: 'far_post' },
+      { x: X(PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X), z: -s * 0.4, label: 'spot' },
+      { x: X(4.2), z: s * 1.4, label: 'near_post' },
+      {
+        x: clamp(ball.x + perpShort.x * shortSide * 3.2 - a * 0.8, -PITCH.HALF_LENGTH + 1.5, PITCH.HALF_LENGTH - 1.5),
+        z: clamp(ball.z + perpShort.z * shortSide * 3.2, -PITCH.HALF_WIDTH + 1.5, PITCH.HALF_WIDTH - 1.5),
+        label: 'short',
+      },
+      { x: X(PITCH.PENALTY_DEPTH + 2.0), z: -s * 5.0, label: 'edge' },
+    ];
+    const att = assignSpots(mates, attackSpots);
+    att.forEach((v, k) => spots.set(k, v));
+    const rest = opps.filter((o) => !wallMap.has(o.id));
+    const marks = assignSpots(
+      rest,
+      attackSpots.filter((x) => x.label !== 'short').map((x) => markSpot(x, gx, 1.1))
+    );
+    for (const o of rest) {
+      const t = marks.get(o.id) || { x: X(2.0), z: -s * 1.0, label: 'post' };
+      spots.set(o.id, keepAway(t, ball.x, ball.z, T.FK_MIN_DIST));
+    }
+    if (oppGK) {
+      const k = computeKeeperSetPosition(oppGK, ball.x, ball.z);
+      // shade toward the side the wall does not cover
+      spots.set(oppGK.id, { x: k.x, z: clamp(k.z - s * T.FK_GK_SHADE, -2.8, 2.8), label: 'gk' });
+    }
+    if (myGK) {
+      const k = computeKeeperSetPosition(myGK, ball.x, ball.z);
+      spots.set(myGK.id, { x: k.x, z: k.z, label: 'gk' });
+    }
+  } else if (sp.type === 'free_kick_quick') {
+    // a quick restart: both teams keep their shape, a short option offers himself, opponents 6 m off
+    const pseudoBall = { pos: { x: ball.x, y: BALL_RADIUS, z: ball.z } };
+    const pseudoOwner = { id: taker?.id ?? null, team, pos: { x: sp.takerSpot.x, z: sp.takerSpot.z } };
+    const allMates = players.filter((p) => p.team === team);
+    const allOpps = players.filter((p) => p.team !== team);
+    const lim = PITCH.HALF_LENGTH - 2.5;
+    const sz = ball.z > 0 ? -1 : 1;
+    const short = [
+      { x: clamp(ball.x + a * 4.5, -lim, lim), z: clamp(ball.z + sz * 6.5, -PITCH.HALF_WIDTH + 2, PITCH.HALF_WIDTH - 2), label: 'short' },
+    ];
+    const sm = assignSpots(mates, short);
+    sm.forEach((v, k) => spots.set(k, v));
+    for (const m of mates) {
+      if (spots.has(m.id)) continue;
+      const t = computeTacticalTarget(m, pseudoBall, pseudoOwner, allMates, allOpps);
+      spots.set(m.id, { x: t.x, z: t.z, label: 'shape' });
+    }
+    for (const o of opps) {
+      const tt = computeTacticalTarget(o, pseudoBall, pseudoOwner, allOpps, allMates);
+      spots.set(o.id, keepAway({ x: tt.x, z: tt.z, label: 'shape' }, ball.x, ball.z, T.FK_MIN_DIST));
+    }
+    for (const gk of [myGK, oppGK]) {
+      if (!gk) continue;
+      const k = computeKeeperSetPosition(gk, ball.x, ball.z);
+      spots.set(gk.id, { x: k.x, z: k.z, label: 'gk' });
+    }
   } else {
     // goal kick: the team spreads out wide / high, the opponents leave the penalty area
     const D = (d) => og + a * d; // depth d out from the taking team's own goal line
@@ -290,7 +539,10 @@ export function computeSetPieceLayout(players, sp, taker) {
  * returns the engine's this.setPiece object.
  */
 export function beginSetPiece(engine, oob) {
+  clearLiveSetPiece(engine);
   const players = engine.players;
+  // a foul far from goal is a quick free kick (plays like the other set pieces)
+  if (oob.type === 'free_kick') oob = { ...oob, type: freeKickKind(oob.team, oob.pos) };
   const taker = pickSetPieceTaker(players, oob);
   const geo = restartGeometry(oob);
   const ball = engine.ball;
@@ -318,9 +570,12 @@ export function beginSetPiece(engine, oob) {
     pos: { x: geo.ball.x, z: geo.ball.z }, // restart spot (where the ball will rest)
     restPos: { x: geo.ball.x, z: geo.ball.z },
     takerSpot: geo.taker,
+    runupDist: geo.runup || 0, // penalty / direct free kick: the taker waits this far behind the ball
     defaultAim: geo.aim,
     aim: { ...geo.aim },
     elapsed: 0,
+    outRoll: oob.foul ? T.FOUL_ROLL_SEC : T.OUT_ROLL_SEC,
+    foul: oob.foul || null,
     stage: 'out', // 'out' -> 'toss' -> 'placed'
     toss: null,
     takerSet: false,
@@ -331,7 +586,35 @@ export function beginSetPiece(engine, oob) {
     aiPlan: null,
     react: new Map(),
     spots: null,
+    wall: null,
+    wallIds: [],
+    // penalty / direct free kick (isShotSetPiece)
+    goalX: oppGoalX(oob.team),
+    kick: null,
+    dive: 0, // blue penalty: the red keeper's pick (world z sign, 0 = stay in the middle)
+    diveScreen: 0, // same, as seen on screen (-1 left, +1 right)
+    runup: null,
+    preview: null,
+    previewKey: '',
   };
+  if (sp.type === 'free_kick') {
+    sp.wall = computeWall(sp.team, sp.restPos, players.filter((p) => p.team !== sp.team && !p.isGK).length);
+  }
+  if (isShotSetPiece(sp)) {
+    const [lo, hi] = sp.type === 'penalty' ? T.PEN_SWEET : T.FK_SWEET;
+    sp.kick = {
+      z: sp.type === 'penalty' ? 0 : -(sp.wall?.side || 1) * 1.9, // free kick: start on the side the wall leaves open
+      y: sp.type === 'penalty' ? 0.9 : 1.6,
+      curl: 0,
+      charging: false,
+      power: 0,
+      overT: 0,
+      sweet: [lo, hi],
+      sprintHeld: true, // a sprint key still held from open play is not a curl press
+    };
+    const wait = sp.type === 'penalty' ? T.PEN_AI_WAIT : T.FK_AI_WAIT;
+    sp.aiTakeAt = wait[0] + Math.random() * (wait[1] - wait[0]);
+  }
   sp.spots = computeSetPieceLayout(players, sp, taker);
 
   for (const p of players) {
@@ -369,7 +652,7 @@ function stepSetPieceBall(engine, sp, taker, dt) {
     const damp = Math.exp(-T.OUT_EXTRA_DAMP * dt);
     ball.vel.x *= damp;
     ball.vel.z *= damp;
-    if (sp.elapsed >= T.OUT_ROLL_SEC) startToss(sp, ball);
+    if (sp.elapsed >= sp.outRoll) startToss(sp, ball);
     return;
   }
   if (sp.stage === 'toss') {
@@ -462,7 +745,7 @@ function movePlayers(engine, sp, taker, dt) {
       coast(p, dt);
       continue;
     }
-    if (isTaker && sp.takerSet) continue; // driven by the aim code
+    if (isTaker && (sp.takerSet || sp.runup)) continue; // driven by the aim / run-up code
     const spot = sp.spots.get(p.id);
     if (!spot) continue;
     const d = Math.hypot(spot.x - p.pos.x, spot.z - p.pos.z);
@@ -496,11 +779,11 @@ function pickTarget(engine, taker, aim, kind) {
   });
 }
 
-/** Aim must point into the pitch (throw-in / corner); goal kick: anywhere forward-ish. */
+/** Aim must point into the pitch (throw-in / corner); goal kick: anywhere forward-ish; quick free kick: any. */
 function constrainAim(sp, x, z) {
   const n = norm(x, z, sp.defaultAim.x, sp.defaultAim.z);
   const d = n.x * sp.defaultAim.x + n.z * sp.defaultAim.z;
-  const minDot = sp.type === 'corner' ? 0.05 : sp.type === 'throw_in' ? 0.0 : -0.2;
+  const minDot = sp.type === 'corner' ? 0.05 : sp.type === 'throw_in' ? 0.0 : sp.type === 'free_kick_quick' ? -1.01 : -0.2;
   if (d >= minDot) return n;
   // fold back onto the edge of the allowed cone
   const px = n.x - sp.defaultAim.x * (d - minDot);
@@ -512,8 +795,9 @@ function constrainAim(sp, x, z) {
 function aimTaker(sp, taker, aim, dt) {
   taker.yaw = lerpAngle(taker.yaw, yawFromDir(aim.x, aim.z, taker.yaw), 1 - Math.exp(-10 * dt));
   if (sp.type !== 'throw_in') {
-    const tx = sp.restPos.x - aim.x * T.TAKER_BEHIND;
-    const tz = sp.restPos.z - aim.z * T.TAKER_BEHIND;
+    const behind = sp.runupDist || T.TAKER_BEHIND;
+    const tx = sp.restPos.x - aim.x * behind;
+    const tz = sp.restPos.z - aim.z * behind;
     const k = 1 - Math.exp(-7 * dt);
     const nx = taker.pos.x + (tx - taker.pos.x) * k;
     const nz = taker.pos.z + (tz - taker.pos.z) * k;
@@ -567,6 +851,21 @@ function planAiTake(engine, sp, taker) {
   return { kind: far ? 'lob' : 'ground', target };
 }
 
+/** The AI hands the human the red player best placed to defend (never a wall player mid-jump). */
+function handControlToDefender(engine, ref, exclude = []) {
+  let best = null;
+  let bestD = Infinity;
+  for (const p of engine.players) {
+    if (p.team !== 'red' || p.isGK || exclude.includes(p.id)) continue;
+    const d = dist2(p.pos, ref);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  if (best) engine._setControlled(best.id);
+}
+
 /** Play the ball: the set piece ends and the ball is live from this touch. */
 function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
   engine.setPiece = null;
@@ -587,7 +886,7 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
   if (kind === 'lob') {
     engine._executeLobPass(taker, target, {
       accuracy: acc,
-      isCorner: sp.type === 'corner',
+      isCorner: sp.type === 'corner' || sp.type === 'free_kick',
       isGKDistribution: isGK,
     });
   } else if (kind === 'through') {
@@ -596,21 +895,551 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
     engine._executeGroundPass(taker, target, { accuracy: human ? 0.96 : acc, isGKDistribution: isGK });
   }
   // the AI played it: hand the human the red player best placed to defend the delivery
-  if (taker.team !== 'red') {
-    const ref = target ? target.pos : ball.pos;
-    let best = null;
-    let bestD = Infinity;
-    for (const p of engine.players) {
-      if (p.team !== 'red' || p.isGK) continue;
-      const d = dist2(p.pos, ref);
-      if (d < bestD) {
-        bestD = d;
-        best = p;
+  if (taker.team !== 'red') handControlToDefender(engine, target ? target.pos : ball.pos);
+  engine._emitEvent({ type: 'set_piece_taken', setPieceType: sp.type, team: sp.team, kind, playerId: taker.id });
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Penalties & direct free kicks: reticle, curl, power, run-up, the kick, keepers, the wall
+// ---------------------------------------------------------------------------------------------------
+
+/** Screen-space stick (x right, y down) from the engine's world move vector (orthonormal screen basis). */
+function screenStick(engine, move) {
+  const b = engine.input.screenBasis || { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
+  return {
+    x: move.x * b.right.x + move.z * b.right.z,
+    y: move.x * b.down.x + move.z * b.down.z,
+    mag: Number.isFinite(move.magnitude) ? move.magnitude : 1,
+  };
+}
+
+/**
+ * Ball flight sampler (same integrator as predictBallCrossing / stepBallPhysics, no frame / players):
+ * points until it reaches the goal plane `gx`, every `every` steps.
+ */
+function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 2 } = {}) {
+  let x = start.x;
+  let y = start.y;
+  let z = start.z;
+  let vx = vel.x;
+  let vy = vel.y;
+  let vz = vel.z;
+  let c = curve;
+  const side = Math.sign(gx - x) || 1;
+  const air = Math.exp(-AIR_DRAG * step);
+  const pts = [{ x, y, z, t: 0 }];
+  let i = 0;
+  for (let t = step; t <= maxT; t += step) {
+    vy += GRAVITY * step;
+    vx *= air;
+    vz *= air;
+    if (c) {
+      const h = Math.hypot(vx, vz);
+      if (h > 3) {
+        const ox = vx;
+        vx += (vz / h) * c * step;
+        vz += (-ox / h) * c * step;
+        c *= Math.exp(-0.9 * step);
       }
     }
-    if (best) engine._setControlled(best.id);
+    x += vx * step;
+    y += vy * step;
+    z += vz * step;
+    if (y <= BALL_RADIUS) {
+      y = BALL_RADIUS;
+      vy = vy < -1.15 ? -vy * 0.55 : 0;
+      c *= 0.5;
+    }
+    i++;
+    if ((x - gx) * side >= 0) {
+      pts.push({ x, y, z, t });
+      break;
+    }
+    if (i % every === 0) pts.push({ x, y, z, t });
   }
-  engine._emitEvent({ type: 'set_piece_taken', setPieceType: sp.type, team: sp.team, kind, playerId: taker.id });
+  return pts;
+}
+
+/**
+ * Launch velocity so the ball (with `curve`) crosses the goal plane at (tz, ty).
+ * h = horizontal speed. Iterative: aim point / vertical speed corrected from predictBallCrossing.
+ */
+function solveLaunch(start, gx, tz, ty, h, curve) {
+  let aimZ = tz;
+  let dir = norm(gx - start.x, aimZ - start.z);
+  const dist = Math.hypot(gx - start.x, aimZ - start.z);
+  let T0 = dist / Math.max(6, h * 0.93);
+  let vy = (ty - start.y - 0.5 * GRAVITY * T0 * T0) / T0;
+  for (let i = 0; i < 9; i++) {
+    const fake = { pos: { ...start }, vel: { x: dir.x * h, y: vy, z: dir.z * h }, curve };
+    const c = predictBallCrossing(fake, gx, 3.2);
+    if (!c) {
+      vy += 1.5;
+      continue;
+    }
+    const ez = tz - c.z;
+    const ey = ty - c.y;
+    if (Math.abs(ez) < 0.02 && Math.abs(ey) < 0.02) break;
+    aimZ += ez * 0.95;
+    dir = norm(gx - start.x, aimZ - start.z);
+    vy += (ey / Math.max(0.12, c.t)) * 0.95;
+  }
+  vy = clamp(vy, -4, 16);
+  return { x: dir.x * h, y: vy, z: dir.z * h };
+}
+
+/** Where the ball is launched from (launchBall puts it 0.85 in front of the taker = the rest spot). */
+const kickStart = (sp) => ({ x: sp.restPos.x, y: BALL_RADIUS, z: sp.restPos.z });
+
+/**
+ * Kick parameters -> realised flight. shot = { z, y, curl, power } (curl: + bends to the right as seen from
+ * behind the ball); errors from power outside the sweet spot, the taker's rating and (AI) difficulty.
+ */
+function computeKick(engine, sp, taker, shot, { ai = false, exact = false } = {}) {
+  const pen = sp.type === 'penalty';
+  const [lo, hi] = pen ? T.PEN_SWEET : T.FK_SWEET;
+  const spd = pen ? T.PEN_SPEED : T.FK_SPEED;
+  const p = clamp(shot.power, 0, 1);
+  const sho = shoNorm(taker);
+  const start = kickStart(sp);
+  const gx = sp.goalX;
+  let tz = shot.z;
+  let ty = shot.y;
+  if (!exact) {
+    const dev = p < lo ? lo - p : p > hi ? p - hi : 0;
+    const dist = Math.hypot(gx - start.x, start.z);
+    let sigma = (T.KICK_ERR_BASE + dev * T.KICK_ERR_DEV) * (1.2 - sho * 0.4) * (pen ? 1 : 0.75 + dist / 40);
+    if (ai) sigma += T.KICK_ERR_AI * (1.15 - (engine.difficulty?.aiShotAccuracy ?? 0.85));
+    tz += gauss() * sigma;
+    ty += gauss() * sigma * 0.6;
+    if (p > T.OVER_FROM) ty += ((p - T.OVER_FROM) / (1 - T.OVER_FROM)) * T.OVER_LIFT * (0.75 + Math.random() * 0.5);
+  }
+  ty = Math.max(BALL_RADIUS, ty);
+  const h = (spd[0] + (spd[1] - spd[0]) * p) * (0.96 + sho * 0.08);
+  const curve = pen ? 0 : -clamp(shot.curl || 0, -T.CURL_MAX, T.CURL_MAX) * T.CURL_STEP;
+  const vel = solveLaunch(start, gx, tz, ty, h, curve);
+  return { start, vel, curve, target: { z: tz, y: ty }, power: p };
+}
+
+/** Wall capsules at time t after the kick (they jump): [{ id, a, b, r }]. */
+function wallCapsules(engine, ids, t) {
+  const out = [];
+  const jump = wallJumpHeight(t);
+  for (const id of ids) {
+    const p = engine.players.find((q) => q.id === id);
+    if (!p) continue;
+    out.push({
+      id,
+      a: { x: p.pos.x, y: T.WALL_BODY_BOTTOM + jump, z: p.pos.z },
+      b: { x: p.pos.x, y: T.WALL_TOP + jump, z: p.pos.z },
+      r: T.WALL_BODY_R,
+    });
+  }
+  return out;
+}
+
+function wallJumpHeight(t) {
+  const u = clamp((t - T.WALL_JUMP_DELAY) / T.WALL_JUMP_SEC, 0, 1);
+  return T.WALL_JUMP_H * Math.sin(Math.PI * u);
+}
+
+/** Smallest clearance of a sampled flight past the wall (negative = it hits the wall). */
+function wallClearance(engine, sp, pts) {
+  if (!sp.wallIds?.length) return Infinity;
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const p0 = pts[i - 1];
+    const p1 = pts[i];
+    for (const c of wallCapsules(engine, sp.wallIds, p1.t)) {
+      const d = segmentSegmentDistance(p0, p1, c.a, c.b).dist - c.r - BALL_RADIUS;
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** AI penalty: a corner most of the time, sometimes down the middle. */
+function aiPenaltyPlan() {
+  if (Math.random() < 0.12) return { kind: 'shot', z: (Math.random() - 0.5) * 1.0, y: 0.6 + Math.random() * 1.2, power: 0.6 + Math.random() * 0.15 };
+  const s = Math.random() < 0.5 ? -1 : 1;
+  return { kind: 'shot', z: s * (1.9 + Math.random() * 1.3), y: 0.5 + Math.random() * 1.7, power: 0.52 + Math.random() * 0.26 };
+}
+
+/** AI direct free kick: a shot that clears the wall (tries a few), or a cross into the box. */
+function aiFreeKickPlan(engine, sp, taker) {
+  const ball = sp.restPos;
+  const dist = Math.hypot(sp.goalX - ball.x, ball.z);
+  const depth = Math.abs(sp.goalX - ball.x);
+  const central = Math.abs(ball.z) / Math.max(1, depth) < 1.1;
+  const shootP = dist <= T.FK_AI_SHOT_RANGE && central ? 0.78 : 0.22;
+  if (Math.random() < shootP) {
+    const s = sp.wall?.side || 1;
+    for (let i = 0; i < 16; i++) {
+      const far = Math.random() < 0.62;
+      const shot = {
+        z: far ? -s * (2.2 + Math.random() * 1.0) : s * (1.5 + Math.random() * 1.7),
+        y: 1.0 + Math.random() * 1.6,
+        // far side: curled back in round the wall (curve > 0 bends left of travel); else any curl
+        curl: far && Math.random() < 0.75 ? s * attackDir(sp.team) * (Math.random() < 0.5 ? 1 : 2) : Math.round((Math.random() * 2 - 1) * T.CURL_MAX),
+        power: 0.5 + Math.random() * 0.24,
+      };
+      const k = computeKick(engine, sp, taker, shot, { exact: true });
+      const pts = samplePath(k.start, k.vel, k.curve, sp.goalX);
+      const last = pts[pts.length - 1];
+      if ((last.x - sp.goalX) * Math.sign(sp.goalX - ball.x) < -0.1) continue; // never got there
+      if (wallClearance(engine, sp, pts) > 0.12) return { kind: 'shot', ...shot };
+    }
+  }
+  const target = pickTarget(engine, taker, norm(sp.goalX - ball.x, -ball.z), 'lob');
+  return { kind: 'lob', target };
+}
+
+/** The defending keeper on a penalty: commits at the strike. side: -1 / 0 / +1 (world z sign). */
+function penaltyKeeperAct(engine, sp, keeper, side, exactRead) {
+  const ball = engine.ball;
+  const G = GK_TUNING;
+  const cross = predictBallCrossing(ball, keeper.pos.x, 2.0) || predictBallCrossing(ball, sp.goalX, 2.0);
+  keeper.gkThreatKey = `s${ball.shotSeq}`; // the AI must not re-decide this shot
+  keeper.gkReactTimer = 0;
+  keeper.trackingShot = true;
+  if (!cross) return { side, right: false };
+  const right =
+    side === 0 ? Math.abs(cross.z) < 1.0 : Math.sign(cross.z) === side && Math.abs(cross.z) >= 0.35;
+  if (side === 0) {
+    // stays big in the middle: frozen in the set stance (block capsule) for this shot
+    keeper.gkPose = 'set';
+    keeper.gkReactTimer = 0.8;
+    keeper.vel.x = 0;
+    keeper.vel.z = 0;
+    return { side, right };
+  }
+  const fwdX = attackDir(keeper.team);
+  const onIt = right && exactRead;
+  const tz = onIt ? cross.z + gauss() * T.PEN_GUESS_READ_ERR : side * T.PEN_GUESS_SPOT;
+  const ty = onIt ? cross.y : 0.9 + Math.random() * 0.8;
+  const tLeft = Math.max(0.12, cross.t);
+  const L = G.BODY_REACH;
+  const lift = clamp(ty - 1.55, 0, 0.95);
+  const cosT = clamp((ty - lift - 0.25) / L, Math.cos(1.45), Math.cos(0.68));
+  const theta = Math.acos(cosT);
+  const stretch = 0.3 + 0.7 * clamp(tLeft / G.DIVE_STRETCH_SEC, 0, 1);
+  const lateral = Math.sin(theta * stretch) * L;
+  const dz = tz - keeper.pos.z;
+  const need = Math.abs(dz) - lateral * 0.8;
+  const k = G.DIVE_DECAY;
+  let v = need > 0 ? (need * k) / (1 - Math.exp(-k * Math.min(tLeft, G.DIVE_DURATION))) : 0;
+  const vMax = T.PEN_DIVE_SPEED * (onIt ? 1 : T.PEN_GUESS_DIVE_MULT);
+  v = clamp(v, vMax * 0.45, vMax);
+  keeper.diveDir = side;
+  keeper.diveTimer = G.DIVE_DURATION;
+  keeper.gkDiveElapsed = 0;
+  keeper.gkDiveTheta = theta;
+  keeper.gkDiveLift = lift;
+  keeper.gkDiveKind = 'dive';
+  keeper.gkPose = 'dive';
+  keeper.animState = 'dive';
+  keeper.vel.x = fwdX * 0.5;
+  keeper.vel.z = side * v;
+  keeper.yaw = yawFromDir(fwdX, 0, keeper.yaw);
+  return { side, right };
+}
+
+/** Direct free kick: the keeper reacts normally, a beat late (the wall screens the strike). */
+function freeKickKeeperAct(engine, keeper) {
+  const ball = engine.ball;
+  const G = GK_TUNING;
+  const n = gkSkillNorm(keeper, engine.difficulty);
+  const reactMult = keeper.team === 'red' ? 1 : engine.difficulty?.gkReactionMult ?? 1;
+  keeper.gkThreatKey = `s${ball.shotSeq}`;
+  keeper.gkReactTimer =
+    (G.REACT_SLOW + (G.REACT_FAST - G.REACT_SLOW) * n) / Math.max(0.5, reactMult) +
+    T.FK_GK_SCREEN_REACT +
+    (Math.random() * 2 - 1) * G.REACT_JITTER;
+  keeper.gkReadErr = gauss() * G.READ_ERROR * (1.15 - 0.75 * n) * 0.8;
+  keeper.trackingShot = true;
+}
+
+/** The kick itself (end of the run-up): penalty / direct free kick shot. */
+function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
+  const k = computeKick(engine, sp, taker, shot, { ai });
+  const ball = engine.ball;
+  const keeper = engine.players.find((p) => p.team !== sp.team && p.isGK) || null;
+  const wallIds = sp.wallIds.slice();
+
+  engine.setPiece = null;
+  engine.phase = 'playing';
+  engine.passTargetId = null;
+  for (const p of engine.players) {
+    p.hasBall = false;
+    p.isPassTarget = false;
+    if (p.isGK && p !== keeper) p.gkPose = null;
+  }
+  // the taker on the ball: launchBall puts it 0.85 ahead of him = the spot
+  const dir = norm(k.vel.x, k.vel.z);
+  taker.pos.x = k.start.x - dir.x * 0.85;
+  taker.pos.z = k.start.z - dir.z * 0.85;
+  taker.vel.x = dir.x * 3;
+  taker.vel.z = dir.z * 3;
+  taker.hasBall = false;
+  taker.gkHoldTimer = 0;
+  taker.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
+  taker.animState = 'kick';
+  taker.yaw = yawFromDir(dir.x, dir.z, taker.yaw);
+  ball.pos.x = k.start.x;
+  ball.pos.y = BALL_RADIUS;
+  ball.pos.z = k.start.z;
+  launchBall(ball, taker, k.vel.x, k.vel.y, k.vel.z, {
+    isShot: true,
+    passTargetId: null,
+    pickupCooldown: 0.3,
+    curve: k.curve,
+    shotPower: k.power,
+  });
+
+  // stats like any shot
+  engine.stats.shots[taker.team] += 1;
+  const cross = predictBallCrossing(ball, sp.goalX, 3.0);
+  if (cross && Math.abs(cross.z) <= PITCH.GOAL_HALF_WIDTH - 0.05 && cross.y <= PITCH.GOAL_HEIGHT) {
+    engine.stats.onTarget[taker.team] += 1;
+  }
+
+  let keeperInfo = null;
+  let pendingDive = null;
+  if (keeper) {
+    if (sp.type === 'penalty') {
+      let side;
+      let exact;
+      if (keeper.team === 'red') {
+        side = sp.dive; // the human's pick
+        exact = Math.random() < T.PEN_HUMAN_READ_P; // right side: usually on the ball, sometimes a beat late
+      } else {
+        const readP = T.PEN_GK_READ[engine.difficultyKey] ?? T.PEN_GK_READ.normal;
+        const read = Math.random() < readP;
+        const cz = cross ? cross.z : shot.z;
+        if (read) side = Math.abs(cz) < 0.9 ? 0 : Math.sign(cz);
+        else {
+          const r = Math.random();
+          side = r < T.PEN_GK_CENTRE_P ? 0 : r < (1 + T.PEN_GK_CENTRE_P) / 2 ? -1 : 1;
+        }
+        exact = read;
+      }
+      if (!exact && side !== 0) {
+        // a pure guess: he commits a beat after the strike (well-placed corners beat him)
+        keeperInfo = penaltyKeeperAct(engine, sp, keeper, 0, false); // set, frozen until the dive
+        const cr = predictBallCrossing(ball, sp.goalX, 2.0);
+        keeperInfo = { side, right: cr ? Math.sign(cr.z) === side && Math.abs(cr.z) >= 0.35 : false };
+        pendingDive = { at: T.PEN_GUESS_DELAY, side, exact: false, goalX: sp.goalX };
+      } else {
+        keeperInfo = penaltyKeeperAct(engine, sp, keeper, side, exact);
+      }
+    } else {
+      freeKickKeeperAct(engine, keeper);
+    }
+  }
+
+  // the wall jumps (scripted for a moment) and can block it (updateLiveSetPiece)
+  for (const id of wallIds) {
+    const p = engine.players.find((q) => q.id === id);
+    if (!p) continue;
+    p.scripted = true;
+    p.vel.x = 0;
+    p.vel.z = 0;
+    p.speed = 0;
+    p.animState = 'idle';
+  }
+  engine.setPieceLive = {
+    type: sp.type,
+    team: sp.team,
+    takerId: taker.id,
+    keeperId: keeper ? keeper.id : null,
+    wallIds,
+    wallActive: wallIds.length > 0,
+    blocked: false,
+    t: 0,
+    holdWhistle: true,
+    shotSeq: ball.shotSeq,
+    pendingDive,
+  };
+
+  if (k.power >= 0.84) engine._hitStop?.(0.05);
+  if (taker.team === 'red') engine._requestShake?.(0.18);
+  if (taker.team !== 'red') handControlToDefender(engine, { x: sp.goalX, z: 0 }, wallIds);
+
+  engine._emitEvent({
+    type: 'shot',
+    kind: sp.type === 'penalty' ? 'penalty' : 'free_kick',
+    team: taker.team,
+    power: Math.max(0.6, k.power),
+    playerId: taker.id,
+    pos: { ...taker.pos },
+  });
+  engine._emitEvent({
+    type: 'set_piece_taken',
+    setPieceType: sp.type,
+    team: sp.team,
+    kind: 'shot',
+    playerId: taker.id,
+    keeper: keeperInfo,
+    target: k.target,
+    curl: shot.curl || 0,
+    power: k.power,
+  });
+}
+
+/** Start the run-up; `go` is called on the ball. */
+function startRunup(sp, taker, aimDir, go) {
+  const to = { x: sp.restPos.x - aimDir.x * 0.85, z: sp.restPos.z - aimDir.z * 0.85 };
+  const from = { x: taker.pos.x, z: taker.pos.z };
+  const d = dist2(from, to);
+  sp.runup = { t: 0, dur: T.RUNUP_SEC * clamp(d / 2, 0.6, 1.3), from, to, dir: aimDir, go };
+  if (sp.kick) sp.kick.charging = false;
+}
+
+function stepRunup(engine, sp, taker, dt) {
+  const r = sp.runup;
+  r.t += dt;
+  const u = clamp(r.t / r.dur, 0, 1);
+  const e = u * u * (3 - 2 * u);
+  const nx = r.from.x + (r.to.x - r.from.x) * e;
+  const nz = r.from.z + (r.to.z - r.from.z) * e;
+  taker.vel.x = (nx - taker.pos.x) / Math.max(dt, 1e-4);
+  taker.vel.z = (nz - taker.pos.z) / Math.max(dt, 1e-4);
+  taker.pos.x = nx;
+  taker.pos.z = nz;
+  taker.speed = Math.hypot(taker.vel.x, taker.vel.z);
+  taker.yaw = lerpAngle(taker.yaw, yawFromDir(r.dir.x, r.dir.z, taker.yaw), 1 - Math.exp(-14 * dt));
+  taker.animState = 'run';
+  if (u >= 1) {
+    const go = r.go;
+    sp.runup = null;
+    go();
+  }
+}
+
+/** Ground direction from the ball to a goal-mouth point. */
+const aimDirTo = (sp, z) => norm(sp.goalX - sp.restPos.x, z - sp.restPos.z);
+
+/** Aim preview (free kick): flight path at the current (or sweet-spot) power, no errors. */
+function updatePreview(engine, sp, taker) {
+  const k = sp.kick;
+  const p = k.charging ? k.power : (k.sweet[0] + k.sweet[1]) / 2;
+  const key = `${k.z.toFixed(2)}|${k.y.toFixed(2)}|${k.curl}|${p.toFixed(2)}`;
+  if (key === sp.previewKey) return;
+  sp.previewKey = key;
+  const kk = computeKick(engine, sp, taker, { z: k.z, y: k.y, curl: k.curl, power: p }, { exact: true });
+  sp.preview = samplePath(kk.start, kk.vel, kk.curve, sp.goalX, { every: 3 }).map((q) => [q.x, q.y, q.z]);
+}
+
+/** Red's reticle (penalty / free kick) and curl while lining it up. */
+function humanAim(engine, sp, dt, actions) {
+  const k = sp.kick;
+  const move = engine.input.getMoveVector();
+  const a = attackDir(sp.team);
+  if (move.active) {
+    const s = screenStick(engine, move);
+    const rate = k.charging ? 0.55 : 1; // finer while charging
+    // camera behind the ball looking at goal: screen right = world +z * attackDir
+    k.z = clamp(k.z + s.x * a * T.AIM_RATE * s.mag * rate * dt, -T.AIM_Z_MAX, T.AIM_Z_MAX);
+    k.y = clamp(k.y - s.y * T.AIM_Y_RATE * s.mag * rate * dt, T.AIM_Y_MIN, T.AIM_Y_MAX);
+    sp.idleSec = 0;
+  }
+  if (sp.type === 'free_kick') {
+    // curl: Q / pad LB / touch "Przez" one step left, E / pad RT / touch "Sprint" one step right
+    if (actions.switchPressed || actions.throughPressed) {
+      k.curl = Math.max(-T.CURL_MAX, k.curl - 1);
+      sp.idleSec = 0;
+    }
+    const spr = engine.input.isSprinting();
+    if (spr && !k.sprintHeld) {
+      k.curl = Math.min(T.CURL_MAX, k.curl + 1);
+      sp.idleSec = 0;
+    }
+    k.sprintHeld = spr;
+  }
+}
+
+/** Blue penalty: the human picks the red keeper's dive (screen left / right; up or down = stay). */
+function humanKeeperPick(engine, sp) {
+  const move = engine.input.getMoveVector();
+  if (!move.active) return;
+  const s = screenStick(engine, move);
+  // camera behind the red keeper looking out at the taker: screen right = world +z * attackDir(red)
+  const aRed = attackDir('red');
+  if (Math.abs(s.x) > 0.45 && Math.abs(s.x) >= Math.abs(s.y) * 0.8) {
+    sp.diveScreen = Math.sign(s.x);
+    sp.dive = Math.sign(s.x) * aRed;
+  } else if (Math.abs(s.y) > 0.6) {
+    sp.diveScreen = 0;
+    sp.dive = 0;
+  }
+}
+
+/** Fire the current plan: run-up, then the shot (or a pass / cross for a free kick). */
+function executePlan(engine, sp, taker, plan, { ai }) {
+  if (plan.kind === 'shot') {
+    const dir = aimDirTo(sp, plan.z);
+    sp.aim = dir;
+    startRunup(sp, taker, dir, () => takeShotPiece(engine, sp, taker, plan, { ai }));
+    return;
+  }
+  // free kick played short / crossed: an ordinary set-piece pass
+  takeSetPiece(engine, sp, taker, plan.kind, plan.target, { human: !ai });
+}
+
+/** One frame of a penalty / direct free kick once the taker is on the ball. Returns true when handled. */
+function updateShotSetPiece(engine, sp, taker, dt, actions) {
+  const human = taker.team === 'red';
+  const k = sp.kick;
+  if (human) humanAim(engine, sp, dt, actions);
+  else if (sp.type === 'penalty') humanKeeperPick(engine, sp);
+
+  // line up behind the ball along the aim
+  if (human) sp.aim = aimDirTo(sp, k.z);
+  else if (sp.aiPlan?.kind === 'shot') sp.aim = aimDirTo(sp, sp.aiPlan.z);
+  aimTaker(sp, taker, sp.aim, dt);
+  if (human && sp.type === 'free_kick') updatePreview(engine, sp, taker);
+
+  // keeper crouched on his line once it is on
+  if (sp.ready && sp.type === 'penalty') {
+    const gk = engine.players.find((p) => p.team !== sp.team && p.isGK);
+    if (gk && !gk.diveTimer) gk.gkPose = 'set';
+  }
+  if (!sp.ready) return;
+  sp.readyElapsed += dt;
+  sp.idleSec += dt;
+
+  if (human) {
+    if (!k.charging && actions.shootPressed) {
+      k.charging = true;
+      k.power = 0;
+      k.overT = 0;
+      sp.idleSec = 0;
+    }
+    if (k.charging) {
+      k.power = Math.min(1, k.power + dt / T.CHARGE_SEC);
+      if (k.power >= 1) k.overT += dt;
+      const release = actions.shootReleased || !engine.input.isShootHeld() || k.overT >= T.OVERHOLD_SEC;
+      if (release) {
+        executePlan(engine, sp, taker, { kind: 'shot', z: k.z, y: k.y, curl: k.curl, power: k.power }, { ai: false });
+      }
+      return;
+    }
+    if (sp.type === 'free_kick' && (actions.passPressed || actions.lobPressed)) {
+      const kind = actions.passPressed ? 'ground' : 'lob';
+      const short = engine.players.find((p) => p.team === taker.team && sp.spots.get(p.id)?.label === 'short');
+      const target = kind === 'ground' && short ? short : pickTarget(engine, taker, sp.aim, kind);
+      executePlan(engine, sp, taker, { kind, target }, { ai: false });
+      return;
+    }
+    if (sp.idleSec >= T.HUMAN_SHOT_AUTO_SEC || sp.readyElapsed >= T.HUMAN_SHOT_MAX_WAIT) {
+      const plan = sp.type === 'penalty' ? aiPenaltyPlan() : aiFreeKickPlan(engine, sp, taker);
+      executePlan(engine, sp, taker, plan, { ai: true });
+    }
+    return;
+  }
+
+  if (!sp.aiPlan) sp.aiPlan = sp.type === 'penalty' ? aiPenaltyPlan() : aiFreeKickPlan(engine, sp, taker);
+  if (sp.readyElapsed >= sp.aiTakeAt) executePlan(engine, sp, taker, sp.aiPlan, { ai: true });
 }
 
 /**
@@ -642,10 +1471,23 @@ export function updateSetPiece(engine, dt, actions) {
 
   stepSetPieceBall(engine, sp, taker, dt);
 
+  // run-up to a penalty / free kick: nothing else moves the taker
+  if (sp.runup) {
+    stepRunup(engine, sp, taker, dt);
+    if (engine.setPiece) {
+      for (const p of engine.players) {
+        p.isControlled = p.id === engine.controlledId;
+        p.isPassTarget = false;
+      }
+    }
+    return;
+  }
+
   const human = taker.team === 'red';
+  const shotPiece = isShotSetPiece(sp);
   let aim = sp.aim;
-  if (sp.takerSet && !human && !sp.aiPlan) sp.aiPlan = planAiTake(engine, sp, taker); // lines up on his pick
-  if (sp.takerSet) {
+  if (sp.takerSet && !shotPiece && !human && !sp.aiPlan) sp.aiPlan = planAiTake(engine, sp, taker); // lines up on his pick
+  if (sp.takerSet && !shotPiece) {
     if (human) {
       const move = engine.input.getMoveVector();
       if (move.active) {
@@ -690,6 +1532,12 @@ export function updateSetPiece(engine, dt, actions) {
     p.isPassTarget = p.id === engine.passTargetId;
   }
 
+  if (shotPiece) {
+    if (sp.takerSet) updateShotSetPiece(engine, sp, taker, dt, actions);
+    else if (!human && sp.type === 'penalty') humanKeeperPick(engine, sp); // pick a side early
+    return;
+  }
+
   if (!sp.ready) return;
   sp.readyElapsed += dt;
   sp.idleSec += dt;
@@ -714,10 +1562,126 @@ export function updateSetPiece(engine, dt, actions) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------
+// After the kick (phase 'playing'): the wall jumps / blocks, the whistle waits for the shot
+// ---------------------------------------------------------------------------------------------------
+
+/** Restore everything the live state touched (wall players scripted / in the air). */
+export function clearLiveSetPiece(engine) {
+  const live = engine.setPieceLive;
+  if (!live) return;
+  for (const id of live.wallIds || []) {
+    const p = engine.players.find((q) => q.id === id);
+    if (p) {
+      p.scripted = false;
+      p.airY = 0;
+    }
+  }
+  engine.setPieceLive = null;
+}
+
+/** Ball vs the jumping wall this frame (swept, before the keeper contact test). */
+function wallContact(engine, live, dt) {
+  const ball = engine.ball;
+  if (ball.ownerId || ball.superShot || ball.hyperShot) return;
+  const p0 = { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z };
+  const p1 = {
+    x: ball.pos.x + ball.vel.x * dt,
+    y: Math.max(BALL_RADIUS, ball.pos.y + ball.vel.y * dt + 0.5 * GRAVITY * dt * dt),
+    z: ball.pos.z + ball.vel.z * dt,
+  };
+  for (const c of wallCapsules(engine, live.wallIds, live.t)) {
+    const hit = segmentSegmentDistance(p0, p1, c.a, c.b);
+    if (hit.dist > c.r + BALL_RADIUS) continue;
+    const p = engine.players.find((q) => q.id === c.id);
+    const contact = { x: p0.x + (p1.x - p0.x) * hit.s, y: p0.y + (p1.y - p0.y) * hit.s, z: p0.z + (p1.z - p0.z) * hit.s };
+    const onAxis = { x: c.a.x, y: c.a.y + (c.b.y - c.a.y) * hit.t, z: c.a.z };
+    let nx = contact.x - onAxis.x;
+    let ny = contact.y - onAxis.y;
+    let nz = contact.z - onAxis.z;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl;
+    ny /= nl;
+    nz /= nl;
+    const v = ball.vel;
+    const vn = v.x * nx + v.y * ny + v.z * nz;
+    if (vn < 0) {
+      const e = 1 + T.WALL_RESTITUTION;
+      v.x -= e * vn * nx;
+      v.y -= e * vn * ny;
+      v.z -= e * vn * nz;
+    }
+    v.x *= 0.62;
+    v.z *= 0.62;
+    v.y = Math.max(v.y * 0.6, 1.5 + Math.random() * 2.5);
+    v.z += (Math.random() - 0.5) * 4;
+    const sep = c.r + BALL_RADIUS + 0.03;
+    ball.pos.x = onAxis.x + nx * sep;
+    ball.pos.y = Math.max(BALL_RADIUS, onAxis.y + ny * sep);
+    ball.pos.z = onAxis.z + nz * sep;
+    ball.curve = 0;
+    ball.shotInFlight = false;
+    ball.shotTeam = null;
+    ball.passTargetId = null;
+    if (p) setBallTouch(ball, p); // a block: the shooter keeps lastShot* (a deflected goal is still his)
+    ball.pickupIgnoreId = c.id;
+    ball.pickupCooldown = 0.25;
+    live.blocked = true;
+    live.wallActive = false;
+    engine._emitEvent({ type: 'kick', kind: 'block', team: p ? p.team : null, power: 0.5, playerId: c.id, pos: { ...ball.pos } });
+    engine._emitEvent({ type: 'wall_block', team: p ? p.team : null, playerId: c.id, pos: { ...ball.pos } });
+    return;
+  }
+}
+
+/** Called every 'playing' frame before the keeper contacts while a penalty / free kick shot is on. */
+export function updateLiveSetPiece(engine, dt) {
+  const live = engine.setPieceLive;
+  if (!live) return;
+  live.t += dt;
+  const ball = engine.ball;
+  // the wall: in the air for WALL_JUMP_SEC, then the players are free again
+  const jump = wallJumpHeight(live.t);
+  const jumpOver = live.t >= T.WALL_JUMP_DELAY + T.WALL_JUMP_SEC;
+  for (const id of live.wallIds) {
+    const p = engine.players.find((q) => q.id === id);
+    if (!p) continue;
+    if (jumpOver) {
+      p.scripted = false;
+      p.airY = 0;
+    } else {
+      p.airY = jump;
+      p.vel.x = 0;
+      p.vel.z = 0;
+      p.speed = 0;
+    }
+  }
+  if (live.wallActive) {
+    // only while the ball has not passed the wall line yet
+    const anyAhead = live.wallIds.some((id) => {
+      const p = engine.players.find((q) => q.id === id);
+      return p && (p.pos.x - ball.pos.x) * Math.sign(ball.vel.x || 1) > -0.8;
+    });
+    if (!anyAhead || ball.ownerId) live.wallActive = false;
+    else wallContact(engine, live, dt);
+  }
+  // penalty: a guessing keeper commits a beat after the strike
+  if (live.pendingDive && live.t >= live.pendingDive.at) {
+    const pd = live.pendingDive;
+    live.pendingDive = null;
+    const keeper = engine.players.find((q) => q.id === live.keeperId);
+    if (keeper && !ball.ownerId && ball.shotSeq === live.shotSeq) {
+      penaltyKeeperAct(engine, { goalX: pd.goalX }, keeper, pd.side, pd.exact);
+    }
+  }
+  if (live.holdWhistle && (live.t >= T.WHISTLE_HOLD_SEC || ball.ownerId)) live.holdWhistle = false;
+  if (live.t >= T.LIVE_MAX_SEC && jumpOver) clearLiveSetPiece(engine);
+}
+
 /** Snapshot block for HUD / touch controls. */
 export function setPieceSnapshot(sp) {
   if (!sp) return null;
-  return {
+  const snap = {
     type: sp.type,
     team: sp.team,
     takerId: sp.takerId,
@@ -725,4 +1689,25 @@ export function setPieceSnapshot(sp) {
     takerSet: sp.takerSet,
     ready: sp.ready,
   };
+  if (isShotSetPiece(sp)) {
+    const k = sp.kick;
+    snap.shot = {
+      goalX: sp.goalX,
+      restPos: { x: sp.restPos.x, z: sp.restPos.z },
+      aim: { z: k.z, y: k.y },
+      curl: k.curl,
+      curlMax: T.CURL_MAX,
+      charging: k.charging,
+      power: k.power,
+      sweet: k.sweet.slice(),
+      over: T.OVER_FROM,
+      runup: Boolean(sp.runup),
+      dive: sp.dive,
+      diveScreen: sp.diveScreen,
+      preview: sp.preview,
+      wallIds: sp.wallIds.slice(),
+      wallSide: sp.wall ? sp.wall.side : 0,
+    };
+  }
+  return snap;
 }

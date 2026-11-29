@@ -1,0 +1,290 @@
+/* ==========================================================================
+   Goal replay ("Powtórka") — see src/game/replay.js
+   Broadcast tokens from styles.css: navy ink panels, Wisła red, Archivo condensed italic,
+   the one --cut slant; .kc / .pb input glyphs from playerHelpers.js.
+   ========================================================================== */
+
+.replay-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 36; /* above the celebration layer (35) and the touch layer (30) */
+  pointer-events: none;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+}
+
+.replay-layer.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.18s ease, visibility 0s;
+}
+
+/* Tap / click anywhere below the HUD top bar skips */
+.replay-catch {
+  position: absolute;
+  inset: 72px 0 0 0;
+}
+
+.replay-layer.is-on .replay-catch {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* --- POWTÓRKA bug (top right, under the HUD tool buttons) ------------------- */
+.replay-bug {
+  position: absolute;
+  top: 78px;
+  right: 24px;
+  display: flex;
+  align-items: stretch;
+  height: 34px;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.4));
+  transform: translateX(14px);
+  transition: transform 0.38s var(--ease-out, ease-out);
+}
+
+.replay-layer.is-on .replay-bug {
+  transform: none;
+}
+
+.replay-bug-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 44px;
+  padding-left: 6px;
+  background: var(--red, #c8102e);
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* rewind glyph: two left-pointing triangles */
+.replay-bug-mark i {
+  width: 0;
+  height: 0;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-right: 9px solid var(--white, #fff);
+}
+
+.replay-bug-text,
+.replay-bug-angle {
+  display: flex;
+  align-items: center;
+  font-stretch: 68%;
+  font-weight: 800;
+  font-style: italic;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.replay-bug-text {
+  padding: 0 12px 0 10px;
+  background: var(--white, #fff);
+  color: var(--ink-900, #06142e);
+  font-size: 19px;
+  letter-spacing: 0.02em;
+}
+
+.replay-bug-angle {
+  padding: 0 14px 0 12px;
+  background: rgba(6, 20, 46, 0.9);
+  color: var(--text-2, #b4c1d9);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.replay-bug-angle:empty {
+  display: none;
+}
+
+/* playback progress: a hairline under the whole bug */
+.replay-bug-progress {
+  position: absolute;
+  left: 8px;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.replay-bug-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--white, #fff);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+
+/* --- Skip hint (bottom right, like the intro's) ---------------------------- */
+.replay-skip {
+  position: absolute;
+  right: clamp(16px, 3.2vw, 44px);
+  bottom: clamp(18px, 5vh, 44px);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin: 0;
+  padding: 0 14px 0 24px;
+  border: 0;
+  border-radius: 0;
+  background: rgba(4, 12, 29, 0.8);
+  color: var(--white, #fff);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, 100% 100%, 0 100%);
+  touch-action: manipulation;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.25s ease 0.15s, transform 0.3s var(--ease-out, ease-out) 0.15s, background-color 0.15s;
+}
+
+.replay-layer.is-on .replay-skip {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.replay-skip:hover,
+.replay-skip:focus-visible {
+  background: var(--red, #c8102e);
+  outline: none;
+}
+
+.replay-skip-arrow {
+  font-style: normal;
+  font-size: 12px;
+}
+
+.replay-skip-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
+}
+
+.replay-skip-touch {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: none;
+  color: var(--text-2, #b4c1d9);
+}
+
+.replay-layer[data-device='touch'] .replay-skip {
+  height: 44px;
+}
+
+/* --- Brick wipe: red / white / navy bands sweep across, studs on top -------- */
+.replay-wipe {
+  position: fixed;
+  inset: 0;
+  z-index: 37;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.replay-wipe.is-on {
+  visibility: visible;
+}
+
+.rw-band {
+  position: absolute;
+  top: -10vh;
+  bottom: -10vh;
+  left: -15vw;
+  width: 130vw;
+  transform: translate3d(-130vw, 0, 0) skewX(-14deg);
+  will-change: transform;
+  /* LEGO studs: soft round highlights on a 26px grid */
+  background-image: radial-gradient(circle at 50% 46%, rgba(255, 255, 255, 0.2) 0 5px, rgba(0, 0, 0, 0.14) 5.5px 6.5px, transparent 7px);
+  background-size: 26px 26px;
+}
+
+.rw-red {
+  background-color: var(--red, #c8102e);
+}
+
+.rw-white {
+  background-color: #f2f4f8;
+  background-image: radial-gradient(circle at 50% 46%, rgba(255, 255, 255, 0.9) 0 5px, rgba(6, 20, 46, 0.1) 5.5px 6.5px, transparent 7px);
+}
+
+.rw-navy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--ink, #0a1f44);
+}
+
+.rw-navy span {
+  transform: skewX(14deg);
+  color: var(--white, #fff);
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  font-stretch: 68%;
+  font-weight: 900;
+  font-style: italic;
+  font-size: clamp(30px, 5.2vw, 64px);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* --- HUD during the replay: clean picture, scorebug stays ------------------- */
+body.replay-on .hud-player-card,
+body.replay-on .hud-minimap-wrap,
+body.replay-on .hud-controls-hint,
+body.replay-on .celeb-layer,
+body.replay-on .goal-banner {
+  opacity: 0 !important;
+  visibility: hidden;
+  transition: opacity 0.15s;
+}
+
+/* --- Pause menu toggle ------------------------------------------------------ */
+.modal-btn.replay-toggle .replay-toggle-state {
+  margin-left: auto;
+  padding-left: 18px;
+  color: var(--ok, #5fd48a);
+}
+
+.modal-btn.replay-toggle.is-off .replay-toggle-state {
+  color: var(--text-3, #8192b3);
+}
+
+@media (max-width: 760px), (max-height: 460px) {
+  .replay-bug {
+    top: 56px;
+    right: 10px;
+    height: 28px;
+  }
+
+  .replay-bug-mark {
+    width: 36px;
+  }
+
+  .replay-bug-text {
+    font-size: 15px;
+  }
+
+  .replay-bug-angle {
+    font-size: 11px;
+  }
+
+  .replay-skip {
+    bottom: 14px;
+    right: 12px;
+  }
+
+  .replay-skip-keys {
+    display: none;
+  }
+}

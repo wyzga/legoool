@@ -2,10 +2,12 @@
 // Keyboard (Classic FIFA PC):
 // - Arrow keys: 8-way SCREEN-RELATIVE movement (Right/Left/Up/Down on screen; converted to
 //   world XZ through the match camera's screen basis — see setScreenBasis())
-// - E / Shift: Sprint
+// - E: Sprint
 // - S: Ground Pass (with possession) / Switch to nearest defender (without possession)
 // - D / Space: Hold to charge Shot (with possession) / Standing Tackle (without possession)
+//   + hold Shift: finesse curler into the far corner · tap A while D is held: chip (podcinka)
 // - A: Cross / Lob Pass (with possession) / Slide Tackle lunge (without possession)
+// - R (+ direction): skill move / zwód while dribbling (src/game/skillMoves.js)
 // - W: Through-Ball / Na dobieg (with possession) / Switch to nearest defender (without possession)
 // - Q / Tab: Manual switch to nearest Red outfielder to ball
 // - C: Camera cycle callback
@@ -13,13 +15,15 @@
 //
 // Standard Gamepad (Xbox / PlayStation DualSense / DualShock / USB):
 // - Left Stick (analog 360°) / D-Pad: Movement & Menu navigation
-// - RT (7) / R2 or RB (5) / R1: Sprint
+// - RT (7) / R2: Sprint
 // - A (0) / Cross: Ground Pass (on pitch) | Confirm (in menus)
-// - B (1) / Circle: Hold to charge Shot / Tackle (on pitch) | Cancel / Remove / Resume (in menus)
-// - X (2) / Square: Lob / Cross / Slide Tackle (on pitch) | Randomize (in Draft)
+// - X (2) / Square: Hold to charge Shot / Tackle (on pitch) | Randomize (in Draft)
+//   + hold RB: finesse curler · tap B while X is held: chip (podcinka)
+// - B (1) / Circle: Lob / Cross / Slide Tackle (on pitch) | Cancel / Remove / Resume (in menus)
 // - Y (3) / Triangle: Through-Ball (on pitch) | Auto-Squad (in Draft)
 // - LB (4) / L1: Switch Player (on pitch) | Switch Team Red/Blue (in Draft)
-// - RB (5) / R1: Switch Team Blue (in Draft)
+// - RB (5) / R1: Finesse modifier (on pitch) | Switch Team Blue (in Draft)
+// - Right stick flick (axes 2/3): skill move / zwód in the flick direction while dribbling
 // - Back/View (8) or R3 (11): Camera toggle (on pitch) | Stadium 3D preview (in Draft)
 // - Start/Options (9): Pause / Resume (on pitch) | Start Match (in Draft)
 //
@@ -31,7 +35,10 @@ const UP_CODES = new Set(['ArrowUp']);
 const DOWN_CODES = new Set(['ArrowDown']);
 const LEFT_CODES = new Set(['ArrowLeft']);
 const RIGHT_CODES = new Set(['ArrowRight']);
-const SPRINT_CODES = new Set(['KeyE', 'ShiftLeft', 'ShiftRight']);
+const SPRINT_CODES = new Set(['KeyE']);
+// Shift = finesse modifier while shooting (no longer a second sprint key)
+const FINESSE_CODES = new Set(['ShiftLeft', 'ShiftRight']);
+const SKILL_CODES = new Set(['KeyR']);
 const PASS_CODES = new Set(['KeyS']);
 const SHOOT_CODES = new Set(['KeyD', 'Space']);
 const LOB_CODES = new Set(['KeyA']);
@@ -51,6 +58,9 @@ const PREVENT_DEFAULT_CODES = new Set([
 
 const STICK_DEADZONE = 0.18;
 const STICK_MAX = 0.95;
+// Right-stick flick = skill move: fires when the stick goes past FLICK_ON, re-armed under FLICK_OFF
+const FLICK_ON = 0.72;
+const FLICK_OFF = 0.35;
 const UI_REPEAT_INITIAL = 0.26;
 const UI_REPEAT_RATE = 0.13;
 
@@ -104,6 +114,8 @@ export class InputController {
       lobPressed: false,
       throughPressed: false,
       switchPressed: false,
+      skillPressed: false,
+      skillDir: null, // world XZ from a right-stick flick (null = use the move stick)
     };
 
     // Gamepad state
@@ -118,7 +130,11 @@ export class InputController {
     this.padSprint = false;
     this.padShootHeld = false;
     this.padPassHeld = false;
+    this.padFinesse = false; // RB held
+    this._rsFlickArmed = true;
     this._padPrevBtns = new Array(18).fill(false);
+    // Touch finesse toggle (TouchControls "PODKRĘĆ")
+    this.touchFinesse = false;
 
     // Touch state (screen-space joystick + held on-screen buttons), fed by TouchControls
     this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
@@ -180,6 +196,7 @@ export class InputController {
       };
       this.padMove = { x: 0, z: 0, magnitude: 0, active: false };
       this.padSprint = false;
+      this.padFinesse = false;
       const wasShoot = this.padShootHeld;
       this.padShootHeld = false;
     this.padPassHeld = false;
@@ -291,8 +308,9 @@ export class InputController {
       if (rising[9]) {
         // Start / Options toggles pause cleanly
         this.padSprint = false;
+        this.padFinesse = false;
         this.padShootHeld = false;
-    this.padPassHeld = false;
+        this.padPassHeld = false;
         if (typeof this.onPauseToggle === 'function') {
           this.onPauseToggle();
         }
@@ -303,19 +321,35 @@ export class InputController {
         this.onCameraToggle();
       }
 
-      this.padSprint = Boolean(nowBtns[7] || nowBtns[5]);
+      // RT sprints; RB is the finesse-shot modifier
+      this.padSprint = Boolean(nowBtns[7]);
+      this.padFinesse = Boolean(nowBtns[5]);
+
+      // Right-stick flick -> skill move in the flick direction (screen space -> world like the left stick)
+      const rsX = Number.isFinite(axes[2]) ? axes[2] : 0;
+      const rsY = Number.isFinite(axes[3]) ? axes[3] : 0;
+      const rsLen = Math.hypot(rsX, rsY);
+      if (rsLen >= FLICK_ON && this._rsFlickArmed) {
+        this._rsFlickArmed = false;
+        this.pending.skillPressed = true;
+        this.pending.skillDir = this._screenToWorld(rsX / rsLen, rsY / rsLen, 1);
+        this.lastInputSource = 'gamepad';
+      } else if (rsLen <= FLICK_OFF) {
+        this._rsFlickArmed = true;
+      }
 
       if (rising[0]) this.pending.passPressed = true;
-      if (rising[2]) this.pending.lobPressed = true;
+      // Pad layout: A(✕) pass · X(□) shoot · B(○) lob / cross · Y(△) through ball
+      if (rising[1]) this.pending.lobPressed = true;
       if (rising[3]) this.pending.throughPressed = true;
       if (rising[4]) this.pending.switchPressed = true;
 
       const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');
-      this.padShootHeld = Boolean(nowBtns[1]);
+      this.padShootHeld = Boolean(nowBtns[2]);
       this.padPassHeld = Boolean(nowBtns[0]);
-      if (rising[1]) {
+      if (rising[2]) {
         this.pending.shootPressed = true;
-      } else if (falling[1] && !otherShootHeld) {
+      } else if (falling[2] && !otherShootHeld) {
         this.pending.shootReleased = true;
       }
       return;
@@ -323,6 +357,7 @@ export class InputController {
 
     // Menu / Draft / Pause / Fulltime navigation
     this.padSprint = false;
+    this.padFinesse = false;
     this.padShootHeld = false;
     this.padPassHeld = false;
 
@@ -420,6 +455,7 @@ export class InputController {
     this.padSprint = false;
     this.padShootHeld = false;
     this.padPassHeld = false;
+    this.padFinesse = false;
     this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
     this.touchHeld.clear();
     this._uiNavDir = { dx: 0, dy: 0 };
@@ -430,6 +466,8 @@ export class InputController {
     this.pending.lobPressed = false;
     this.pending.throughPressed = false;
     this.pending.switchPressed = false;
+    this.pending.skillPressed = false;
+    this.pending.skillDir = null;
   }
 
   _normalizeCode(e) {
@@ -450,6 +488,7 @@ export class InputController {
       z: 'KeyZ',
       c: 'KeyC',
       p: 'KeyP',
+      r: 'KeyR',
       ' ': 'Space',
       tab: 'Tab',
       escape: 'Escape',
@@ -507,6 +546,9 @@ export class InputController {
         this.pending.throughPressed = true;
       } else if (SWITCH_CODES.has(code)) {
         this.pending.switchPressed = true;
+      } else if (SKILL_CODES.has(code)) {
+        this.pending.skillPressed = true;
+        this.pending.skillDir = null;
       }
     }
   }
@@ -547,7 +589,10 @@ export class InputController {
         else if (LOB_CODES.has(code)) this.pending.lobPressed = true;
         else if (THROUGH_CODES.has(code)) this.pending.throughPressed = true;
         else if (SWITCH_CODES.has(code)) this.pending.switchPressed = true;
-        else if (CAMERA_CODES.has(code) && typeof this.onCameraToggle === 'function') this.onCameraToggle();
+        else if (SKILL_CODES.has(code)) {
+          this.pending.skillPressed = true;
+          this.pending.skillDir = null;
+        } else if (CAMERA_CODES.has(code) && typeof this.onCameraToggle === 'function') this.onCameraToggle();
         else if (PAUSE_CODES.has(code) && typeof this.onPauseToggle === 'function') this.onPauseToggle();
       }
     } else {
@@ -592,6 +637,10 @@ export class InputController {
       else if (name === 'lob') this.pending.lobPressed = true;
       else if (name === 'through') this.pending.throughPressed = true;
       else if (name === 'switch') this.pending.switchPressed = true;
+      else if (name === 'skill') {
+        this.pending.skillPressed = true;
+        this.pending.skillDir = null;
+      }
       return;
     }
     if (!wasHeld) return;
@@ -599,6 +648,12 @@ export class InputController {
     if (name === 'shoot' && !this._anyHeld(SHOOT_CODES) && !this.padShootHeld) {
       this.pending.shootReleased = true;
     }
+  }
+
+  /** Touch "PODKRĘĆ" toggle: while on, every shot is a finesse curler. */
+  setTouchFinesse(on) {
+    this.touchFinesse = Boolean(on);
+    if (on) this.lastInputSource = 'touch';
   }
 
   /** Release every touch input (e.g. the touch layer was hidden mid-gesture). */
@@ -684,6 +739,11 @@ export class InputController {
     return this.inMatch && !this.paused && (this._anyHeld(SHOOT_CODES) || this.padShootHeld || this.touchHeld.has('shoot'));
   }
 
+  /** Finesse modifier: Shift (keyboard), RB (pad) or the touch PODKRĘĆ toggle. */
+  isFinesseHeld() {
+    return this.inMatch && !this.paused && (this._anyHeld(FINESSE_CODES) || this.padFinesse || this.touchFinesse);
+  }
+
   hasAnyActiveInput() {
     return (
       this.getMoveVector().active ||
@@ -702,6 +762,8 @@ export class InputController {
       lobPressed: this.pending.lobPressed,
       throughPressed: this.pending.throughPressed,
       switchPressed: this.pending.switchPressed,
+      skillPressed: this.pending.skillPressed,
+      skillDir: this.pending.skillDir,
     };
     this.pending.shootPressed = false;
     this.pending.shootReleased = false;
@@ -709,6 +771,8 @@ export class InputController {
     this.pending.lobPressed = false;
     this.pending.throughPressed = false;
     this.pending.switchPressed = false;
+    this.pending.skillPressed = false;
+    this.pending.skillDir = null;
     return out;
   }
 

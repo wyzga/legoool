@@ -1,0 +1,41 @@
+/* Live minifigs (src/ui/liveMinifig.js): a canvas next to each portrait <img>.
+   Until the minifig's first frame is ready the canvas keeps its layout box but stays invisible
+   and the photo shows; then the photo is taken out and the canvas takes its place. */
+.lm-canvas {
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.lm-canvas.is-live {
+  visibility: visible;
+}
+
+img.lm-replaced {
+  display: none !important;
+}
+
+/* Containers that only style their <img> */
+.gb-portrait > .lm-canvas,
+.hud-player-portrait-box > .lm-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.lm-canvas.is-clickable {
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Phones / tablets: the HUD sits under the touch controls, never steal a joystick touch */
+body.is-touch #hud-layer .lm-canvas.is-clickable {
+  pointer-events: none;
+}
+
+/* Draft: a picked player's card is dimmed like its photo (styles.css .is-picked .player-card-img),
+   from the first frame of the pick celebration on */
+.player-card.is-picked .lm-canvas {
+  filter: grayscale(0.55) brightness(0.86);
+}

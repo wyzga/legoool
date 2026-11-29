@@ -7,6 +7,7 @@ import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX } from './postfx.js';
 import { BrickBurst } from './brickBurst.js';
+import { WeatherFx } from './weather.js';
 
 export class LegoNightWorld {
   constructor(containerEl) {
@@ -55,6 +56,8 @@ export class LegoNightWorld {
     this.postfx = new PostFX(this.renderer);
     this.postfx.attachCamera(this.cameraController);
     this.postfx.setFlareSources(() => this.stadium.floodlightSprites);
+    // Rain / snow / floodlight mist (world.setWeather); attached once the stadium has loaded
+    this.weather = new WeatherFx(this);
 
     this.matchGroup = new THREE.Group();
     this.matchGroup.name = 'MatchEntities';
@@ -108,6 +111,8 @@ export class LegoNightWorld {
     this.setDraftMode(true);
     this.resize();
     this.cameraController.update(null, 0.016);
+    this.weather.attach();
+    this.weather.prewarm(this.renderer, this.cameraController.camera);
     this.postfx.render(this.scene, this.cameraController.camera, 0.016);
   }
 
@@ -207,6 +212,16 @@ export class LegoNightWorld {
       for (let i = 0; i < players.length; i++) {
         const pState = players[i];
         const visual = this._findVisualForState(pState);
+        // sent off (fouls.js) and gone down the tunnel: hidden until the next match
+        if (visual && pState.hidden) {
+          visual.root.visible = false;
+          visual._offPitch = true;
+          continue;
+        }
+        if (visual?._offPitch) {
+          visual.root.visible = true;
+          visual._offPitch = false;
+        }
         if (visual) {
           visual.sync(pState, step, {
             shotCharge: pState.isControlled ? shotCharge : 0,
@@ -217,6 +232,13 @@ export class LegoNightWorld {
             yawConvention: this.yawConvention,
             match: matchState,
           });
+          if (this.hideDecor) {
+            // goal replay (replay.js): clean TV picture, no rings / name tags
+            visual.controlRingGroup.visible = false;
+            visual.passRingMesh.visible = false;
+            visual.teamRingMesh.visible = false;
+            visual.nametagSprite.visible = false;
+          }
         }
       }
 
@@ -240,6 +262,7 @@ export class LegoNightWorld {
     }
 
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
+    this.weather?.update(realStep, step, this.cameraController.camera);
     this.postfx.render(this.scene, this.cameraController.camera, realStep);
   }
 
@@ -281,6 +304,11 @@ export class LegoNightWorld {
     this.stadium.triggerCrowdExcitement(level);
   }
 
+  /** 'clear' | 'rain' | 'snow' | 'mist' (visuals only; gameplay: game/weatherRules.js) */
+  setWeather(kind) {
+    return this.weather?.set(kind) || 'clear';
+  }
+
   cycleCamera() {
     return this.cameraController.cycleMode();
   }
@@ -311,6 +339,7 @@ export class LegoNightWorld {
     this.brickFx.dispose();
     this.playerFactory.dispose();
     this.stadium.dispose(this.scene);
+    this.weather?.dispose();
     this.postfx?.dispose();
     this.renderer.dispose();
     const dom = this.renderer.domElement;

@@ -52,7 +52,13 @@ import {
   setSidesSwapped,
   sidesSnapshot,
 } from './sides.js';
-import { beginSetPiece, updateSetPiece, setPieceSnapshot } from './setPieces.js';
+import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece } from './setPieces.js';
+import { checkTackleFoul, awardFoul, stepSentOff } from './fouls.js';
+import { SHOT_STYLE_TUNING } from './constants.js';
+import { AIR_DRAG } from './physics.js';
+import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
+import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot } from './skillMoves.js';
+import { WEATHER_RULES } from './weatherRules.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -134,6 +140,11 @@ export class MatchEngine {
 
     // Set piece state (quick 0.8s reset for throw_in, corner, goal_kick)
     this.setPiece = null;
+    // After a penalty / direct free kick shot: wall jump + block, whistle hold (setPieces.js)
+    this.setPieceLive = null;
+    // Fouls & cards (fouls.js): bookings this match, players sent off (walk off, then hidden)
+    this.cards = [];
+    this.sentOff = [];
 
     this.score = { red: 0, blue: 0 };
     this.scorers = [];
@@ -177,6 +188,9 @@ export class MatchEngine {
       onTarget: { red: 0, blue: 0 },
       possessionSec: { red: 0, blue: 0 },
       saves: { red: 0, blue: 0 },
+      fouls: { red: 0, blue: 0 },
+      yellowCards: { red: 0, blue: 0 },
+      redCards: { red: 0, blue: 0 },
     };
   }
 
@@ -274,6 +288,9 @@ export class MatchEngine {
     this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, 6) : [];
     this.difficultyKey = DIFFICULTY[difficulty] ? difficulty : 'normal';
     this.difficulty = DIFFICULTY[this.difficultyKey];
+    // Adaptive AI (adaptiveAi.js): this.difficulty becomes the base pick blended with blue's intensity
+    this.baseDifficulty = this.difficulty;
+    this.adaptive = createAdaptiveAi();
     this.halfDurationSec = Math.max(30, Number(halfDurationSec) || 120);
 
     this.half = 1;
@@ -286,6 +303,9 @@ export class MatchEngine {
     this.stats = this._createEmptyStats();
     this.paused = false;
     this.setPiece = null;
+    this.setPieceLive = null;
+    this.cards = [];
+    this.sentOff = [];
     this._resetShotCharge();
 
     this.players = [
@@ -442,6 +462,13 @@ export class MatchEngine {
     this.chargingShot = false;
     this.shotChargeTime = 0;
     this.shotCharge = 0;
+    this._finesseLatched = false;
+  }
+
+  /** Chip aim across the goal mouth: stick side (a little inside the post), else the middle third. */
+  _userChipTargetZ(active, move) {
+    if (move?.active && Math.abs(move.z) > 0.3) return Math.sign(move.z) * 1.9;
+    return clamp(active.pos.z * 0.25, -1.2, 1.2);
   }
 
   _setupKickoff(team, kickoffKind = 'kickoff') {
@@ -453,6 +480,7 @@ export class MatchEngine {
     this._kickoffAiDelay =
       MATCH_TIMINGS.KICKOFF_AI_PASS_MIN + Math.random() * (MATCH_TIMINGS.KICKOFF_AI_PASS_MAX - MATCH_TIMINGS.KICKOFF_AI_PASS_MIN);
     this.setPiece = null;
+    clearLiveSetPiece(this);
     this._resetShotCharge();
 
     const layout = team === 'red' ? KICKOFF_POSITIONS_6V6.redKickoff : KICKOFF_POSITIONS_6V6.blueKickoff;
@@ -488,7 +516,9 @@ export class MatchEngine {
     resetBallAt(this.ball, 0, 0, BALL_RADIUS);
 
     // Control Red striker on kickoff
-    const redFwd = this.players.find((p) => p.team === 'red' && p.slot === 'FWD');
+    const redFwd =
+      this.players.find((p) => p.team === 'red' && p.slot === 'FWD') ||
+      this.players.find((p) => p.team === 'red' && !p.isGK); // a man short (red card)
     this._setControlled(redFwd ? redFwd.id : 'red_5');
 
     this._emitEvent({ type: kickoffKind, half: this.half, team });
@@ -507,9 +537,11 @@ export class MatchEngine {
     this.passTargetId = null;
     this.setPiece = beginSetPiece(this, oob);
 
+    // (a foul's 'free_kick' may become 'free_kick_quick' far from goal: report the real restart)
     this._emitEvent({
-      type: oob.type,
-      setPieceType: oob.type,
+      type: this.setPiece.type,
+      setPieceType: this.setPiece.type,
+      foul: Boolean(oob.foul),
       team: oob.team,
       pos: { x: this.setPiece.pos.x, y: BALL_RADIUS, z: this.setPiece.pos.z },
     });
@@ -546,7 +578,8 @@ export class MatchEngine {
   _passLaunchSpeed(dist, arrive, maxSpeed) {
     const vArr = arrive + dist * PASS_TUNING.ARRIVE_PER_UNIT;
     const v0 = vArr + GROUND_FRICTION * dist + (GROUND_COULOMB * dist) / Math.max(vArr, 6);
-    return clamp(v0, PASS_TUNING.MIN_SPEED, maxSpeed);
+    const w = WEATHER_RULES.passSpeed; // weather: crisper passes on a wet / snowy pitch
+    return clamp(v0 * w, PASS_TUNING.MIN_SPEED, maxSpeed * w);
   }
 
   _rollTime(v0, dist) {
@@ -733,13 +766,19 @@ export class MatchEngine {
   /**
    * Shot model: power (charge) sets pace + lift, aim sets placement. Placement error grows with distance,
    * over-hit power, pressure and sprinting; placed side-foot shots curl in from outside the post.
-   * Options: accuracy (0..1, user ~0.95), chip (lofted finish over a rushing keeper).
+   * Options: accuracy (0..1, user ~0.95), chip (lofted finish over a rushing keeper; the human chip
+   * solves a high arc that drops under the bar, see SHOT_STYLE_TUNING), finesse (human placed curler:
+   * less pace, less error, strong bend into the corner).
    */
-  _executeShot(shooter, targetZ, power, { accuracy = 0.92, chip = false, ai = false } = {}) {
+  _executeShot(shooter, targetZ, power, { accuracy = 0.92, chip = false, ai = false, finesse = false } = {}) {
     if (!shooter) return;
     const S = SHOT_TUNING;
+    const FS = SHOT_STYLE_TUNING;
 
-    const p = clamp(power, 0.08, 1.0);
+    const charge = clamp(power, 0.08, 1.0);
+    // kick power: a finesse shot maps the whole charge bar onto a softer, placed range
+    const p = finesse ? FS.FINESSE_POWER_MIN + (FS.FINESSE_POWER_MAX - FS.FINESSE_POWER_MIN) * charge : charge;
+    const userChip = chip && !ai;
     const goalX = teamOppGoalX(shooter.team);
     const shoNorm = clamp((shooter.stats.sho - 60) / 35, 0, 1);
     const distToGoal = Math.hypot(goalX - shooter.pos.x, shooter.pos.z);
@@ -775,8 +814,11 @@ export class MatchEngine {
     }
     sigma *= 1.2 - shoNorm * S.ERR_SHO_SKILL;
     if (chip) sigma *= 0.8;
+    if (finesse) sigma *= FS.FINESSE_ERR_MULT;
 
-    const wantedZ = clamp(targetZ, -3.4, 3.4);
+    const wantedZ = finesse
+      ? (Math.sign(targetZ) || 1) * clamp(Math.abs(targetZ), FS.FINESSE_Z_MIN, FS.FINESSE_Z_MAX)
+      : clamp(targetZ, -3.4, 3.4);
     const aimZ = wantedZ + gaussianRand() * sigma;
 
     // Pace
@@ -787,7 +829,13 @@ export class MatchEngine {
     let curve = 0;
     let curlOffset = 0;
     const T0 = distToGoal / Math.max(8, hSpeed * 0.96);
-    if (!chip && p < S.FINESSE_MAX_POWER && Math.abs(wantedZ) > 1.3) {
+    if (finesse) {
+      // deliberate curler: launched outside the post, it bends back in late into the corner (aim refined below)
+      const amount = FS.FINESSE_CURVE * (0.8 + shoNorm * 0.3);
+      const dirX = Math.sign(goalX - shooter.pos.x) || 1;
+      curve = Math.sign(wantedZ) * dirX * amount;
+      curlOffset = Math.sign(wantedZ) * 0.5 * amount * T0 * T0 * Math.exp(-FEEL_TUNING.CURVE_DECAY * T0 * 0.4);
+    } else if (!chip && p < S.FINESSE_MAX_POWER && Math.abs(wantedZ) > 1.3) {
       const amount = S.FINESSE_CURVE * (1 - (p / S.FINESSE_MAX_POWER) * 0.55) * (0.75 + shoNorm * 0.35);
       const dirX = Math.sign(goalX - shooter.pos.x) || 1;
       curve = Math.sign(wantedZ) * dirX * amount;
@@ -806,6 +854,8 @@ export class MatchEngine {
     let ty;
     if (chip) {
       ty = 1.7 + gaussianRand() * 0.35;
+    } else if (finesse) {
+      ty = FS.FINESSE_HEIGHT + p * FS.FINESSE_HEIGHT_POWER + gaussianRand() * FS.FINESSE_HEIGHT_ERR;
     } else {
       ty = S.HEIGHT_LOW + p * S.HEIGHT_POWER_LIFT + gaussianRand() * S.HEIGHT_ERR * (0.6 + p);
       if (p > S.OVERCHARGE_FROM) {
@@ -815,10 +865,52 @@ export class MatchEngine {
     ty = Math.max(BALL_RADIUS, ty);
     const flightT = Math.max(0.12, (dist - 0.85) / (hSpeed * 0.95));
     const y0 = Math.max(BALL_RADIUS, this.ball.pos.y);
-    const vy = clamp((ty - y0 - 0.5 * GRAVITY * flightT * flightT) / flightT, -3.0, 14.0);
+    let vy = clamp((ty - y0 - 0.5 * GRAVITY * flightT * flightT) / flightT, -3.0, 14.0);
 
-    const vx = nx * hSpeed;
-    const vz = nz * hSpeed;
+    let vx = nx * hSpeed;
+    let vz = nz * hSpeed;
+
+    if (finesse) {
+      // Aim the curler on its full predicted flight (drag, dip, decaying curl): nudge the launch line and
+      // the lift until it crosses the goal line at (aimZ, ty)
+      let lz = launchZ;
+      for (let it = 0; it < 4; it++) {
+        const ddx = goalX - shooter.pos.x;
+        const ddz = lz - shooter.pos.z;
+        const dd = Math.hypot(ddx, ddz) || 1;
+        vx = (ddx / dd) * hSpeed;
+        vz = (ddz / dd) * hSpeed;
+        const probe = {
+          pos: { x: shooter.pos.x + (ddx / dd) * 0.85, y: y0, z: shooter.pos.z + (ddz / dd) * 0.85 },
+          vel: { x: vx, y: vy, z: vz },
+          curve,
+        };
+        const c = predictBallCrossing(probe, goalX, 3.0);
+        if (!c) break;
+        lz -= c.z - aimZ;
+        vy = clamp(vy + (ty - c.y) / Math.max(0.15, c.t), -3.0, 14.0);
+      }
+    }
+
+    if (userChip) {
+      // Human chip: the charge sets the apex; the pace is solved so the ball drops through CHIP_GOAL_Y at
+      // the goal line (no-drag vertical, exponential horizontal air drag). Length error grows with range.
+      const g = -GRAVITY;
+      const apex = FS.CHIP_APEX_MIN + (FS.CHIP_APEX_MAX - FS.CHIP_APEX_MIN) * charge;
+      const vy0 = Math.sqrt(2 * g * Math.max(0.6, apex - y0));
+      const yGoal = clamp(FS.CHIP_GOAL_Y + gaussianRand() * FS.CHIP_Y_ERR, 0.6, apex - 0.3);
+      const tDown = (vy0 + Math.sqrt(Math.max(0, vy0 * vy0 - 2 * g * (yGoal - y0)))) / g;
+      const run = Math.max(2, dist - 0.85);
+      let hs = (run * AIR_DRAG) / Math.max(1e-3, 1 - Math.exp(-AIR_DRAG * tDown));
+      const lenErr = FS.CHIP_LEN_ERR + FS.CHIP_LEN_ERR_DIST * (distToGoal / 10);
+      hs *= 1 + gaussianRand() * lenErr * (1.15 - shoNorm * 0.3);
+      if (charge > FS.CHIP_OVERCHARGE_FROM) {
+        hs *= 1 + ((charge - FS.CHIP_OVERCHARGE_FROM) / (1 - FS.CHIP_OVERCHARGE_FROM)) * FS.CHIP_OVERCHARGE_LEN;
+      }
+      vx = nx * hs;
+      vz = nz * hs;
+      vy = vy0;
+    }
 
     shooter.hasBall = false;
     shooter.gkHoldTimer = 0;
@@ -833,6 +925,8 @@ export class MatchEngine {
       curve,
       shotPower: p,
     });
+    // keepers read a deliberate curler a little late (ai.js readIncomingThreat curve read)
+    this.ball.finesseSeq = finesse ? this.ball.shotSeq : -1;
 
     // Update match stats: shots & shots on target (full trajectory prediction incl. curl & dip)
     this.stats.shots[shooter.team] += 1;
@@ -849,6 +943,7 @@ export class MatchEngine {
     this._emitEvent({
       type: 'shot',
       kind: chip ? 'chip' : curve ? 'finesse' : 'shot',
+      style: chip ? 'chip' : finesse ? 'finesse' : 'normal', // human shot style (finesse = Shift / RB)
       team: shooter.team,
       power: Math.max(0.55, p),
       playerId: shooter.id,
@@ -1003,7 +1098,11 @@ export class MatchEngine {
     const containTarget =
       !active.hasBall && owner && owner.team !== active.team && this.input.isPassHeld?.() ? owner : null;
     active.jockey = Boolean(containTarget);
-    if (containTarget) {
+    // Zwód (R / right-stick flick / touch): a running skill move owns the movement (skillMoves.js)
+    const skilling = active.hasBall && updateUserSkillMove(this, active, move, actions, dt);
+    if (skilling) {
+      // moved by stepSkillMove
+    } else if (containTarget) {
       this._containStep(active, containTarget, move, sprinting, dt);
     } else if (move.active) {
       const stickScale = Number.isFinite(move.magnitude) ? 0.48 + 0.52 * move.magnitude : 1.0;
@@ -1069,7 +1168,18 @@ export class MatchEngine {
         return;
       }
 
-      // A / Pad X(Square) -> Lob / Cross
+      // Shoot held + A / Pad B (or both together) -> CHIP over the keeper (podcinka); charge = loft
+      if (actions.lobPressed && (this.chargingShot || actions.shootPressed || this.input.isShootHeld())) {
+        const power = this.chargingShot ? this.shotCharge : SHOT_STYLE_TUNING.CHIP_DEFAULT_POWER;
+        this._resetShotCharge();
+        this._executeShot(active, this._userChipTargetZ(active, move), power, {
+          accuracy: SHOT_TUNING.USER_ACCURACY,
+          chip: true,
+        });
+        return;
+      }
+
+      // A / Pad B(Circle) -> Lob / Cross
       if (actions.lobPressed) {
         this._resetShotCharge();
         const aimX = move.active ? move.x : Math.sin(active.yaw);
@@ -1082,11 +1192,12 @@ export class MatchEngine {
         return;
       }
 
-      // D / Space / Pad B(Circle) -> Charge Shot on hold, release to shoot!
+      // D / Space / Pad X(Square) -> Charge Shot on hold, release to shoot!
       if (actions.shootPressed || (this.input.isShootHeld() && !this.chargingShot)) {
         this.chargingShot = true;
         this.shotChargeTime = 0;
         this.shotCharge = 0.08;
+        this._finesseLatched = this.input.isFinesseHeld?.() || false; // Shift / RB at the press...
       }
 
       if (this.chargingShot) {
@@ -1112,12 +1223,18 @@ export class MatchEngine {
           const goalX = teamOppGoalX('red');
           const facingZ = fx * teamAttackDir('red') > 0.2 ? active.pos.z + ((goalX - active.pos.x) * fz) / fx : 0;
           const naturalZ = clamp(facingZ, -2.2, 2.2) * 0.7;
-          const targetZ = move.active
+          let targetZ = move.active
             ? clamp(move.z * SHOT_TUNING.USER_AIM_Z + naturalZ * 0.2, -3.4, 3.4)
             : naturalZ;
+          // ...or at the release: FINESSE curler. Stick picks the side, no stick = the far post
+          const finesse = Boolean(this._finesseLatched || this.input.isFinesseHeld?.());
+          if (finesse) {
+            const side = move.active && Math.abs(move.z) > 0.3 ? Math.sign(move.z) : -(Math.sign(active.pos.z) || 1);
+            targetZ = side * SHOT_STYLE_TUNING.FINESSE_TARGET_Z;
+          }
           const power = this.shotCharge;
           this._resetShotCharge();
-          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY });
+          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse });
           return;
         }
       }
@@ -1143,7 +1260,7 @@ export class MatchEngine {
       return;
     }
 
-    // D / A / Space / Pad B(Circle) / Pad X(Square) -> Tackle / Slide Steal Lunge!
+    // D / A / Space / Pad X(Square) / Pad B(Circle) -> Tackle / Slide Steal Lunge!
     if ((actions.shootPressed || actions.lobPressed) && active.tackleCooldown <= 0) {
       let dirX = move.active ? move.x : Math.sin(active.yaw);
       let dirZ = move.active ? move.z : Math.cos(active.yaw);
@@ -1218,7 +1335,7 @@ export class MatchEngine {
    */
   _resolveGoalkeeperContacts(dt) {
     const ball = this.ball;
-    if (ball.ownerId || ball.superShot) return; // super shot: unstoppable, the keeper is scripted
+    if (ball.ownerId || ball.superShot || ball.hyperShot) return; // super / hiper shot: the keeper is scripted
     const T = GK_TUNING;
 
     const p0 ={ x: ball.pos.x, y: ball.pos.y, z: ball.pos.z };
@@ -1334,6 +1451,7 @@ export class MatchEngine {
       catchP = Math.min(1, catchP * (0.75 + 0.3 * norm) + 0.2);
     }
     if (ball.pos.y > 2.3) catchP *= 0.5;
+    catchP *= WEATHER_RULES.gkCatch; // wet / cold ball: more parries
 
     const spectacular = diving && (fingertip || speed > 30);
     const emitSave = (caught, kind) => {
@@ -1435,6 +1553,13 @@ export class MatchEngine {
             const wonBall = distToBall <= 1.85;
             const bodyHit = !wonBall && distToCarrier <= 1.75;
             if (!wonBall && !bodyHit) continue;
+            // Foul? From behind and the man before the ball, or a clumsy lunge (fouls.js) -> whistle
+            const foul = checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });
+            if (foul) {
+              this._emitEvent({ type: 'tackle_fail', team: p.team, playerId: p.id, pos: { ...currentOwner.pos } }); // contact puff
+              awardFoul(this, p, currentOwner, foul);
+              return;
+            }
             if (bodyHit) {
               p.tackleTimer = 0; // the challenge is spent either way
               if (Math.random() > FEEL_TUNING.BODY_TACKLE_WIN + (p.stats.def - currentOwner.stats.pac) * 0.006) {
@@ -1474,7 +1599,7 @@ export class MatchEngine {
 
     // 3. Free Ball Pickup / First-Touch Reception by Outfield Players
     // (a ball still climbing out of a kick/punt cannot be plucked out of the air)
-    if (!currentOwner && !ball.superShot && ball.pos.y <= 1.85 && !(ball.vel.y > 3.5 && ball.pos.y > 0.95)) {
+    if (!currentOwner && !ball.superShot && !ball.hyperShot && ball.pos.y <= 1.85 &&!(ball.vel.y > 3.5 && ball.pos.y > 0.95)) {
       let bestPicker = null;
       let bestScore = Infinity;
 
@@ -1530,6 +1655,7 @@ export class MatchEngine {
     this.phase = 'goal';
     this.phaseTimer = MATCH_TIMINGS.GOAL_CELEBRATION_SEC;
     this._resetShotCharge();
+    clearLiveSetPiece(this); // a free kick / penalty went in: the wall comes down
 
     // Release ball ownership so it settles naturally in the net
     this.ball.ownerId = null;
@@ -1616,7 +1742,9 @@ export class MatchEngine {
   /** Stoppage time: may the referee end the half now? Ball around the centre, nothing in flight. */
   _whistleDue() {
     // never in the middle of the super shot (its cinematic always ends in a goal; the whistle follows that)
-    if (this.userControlLock || this.ball.superShot) return false;
+    if (this.userControlLock || this.ball.superShot || this.ball.hyperShot) return false;
+    // a penalty / free kick shot is still on (setPieces.js): it is always played out
+    if (this.setPieceLive?.holdWhistle) return false;
     if (this.stoppageSec >= MATCH_TIMINGS.STOPPAGE_MAX_SEC) return true;
     if (this.setPiece || this.ball.shotInFlight) return false;
     return Math.abs(this.ball.pos.x) < MATCH_TIMINGS.WHISTLE_ZONE_X;
@@ -1627,6 +1755,7 @@ export class MatchEngine {
     this.clockSec = this._halfEndSec();
     this.stoppageSec = 0;
     this.setPiece = null;
+    clearLiveSetPiece(this);
     this._resetShotCharge();
     this.ball.ownerId = null;
     for (const p of this.players) {
@@ -1659,7 +1788,12 @@ export class MatchEngine {
   _kickoffPass(taker, aim, kind = 'pass') {
     const mates = this.players.filter((p) => p.team === taker.team);
     const opps = this.players.filter((p) => p.team !== taker.team);
-    const partner = this.players.find((p) => p.team === taker.team && p.slotIndex === KICKOFF_PARTNER_SLOT);
+    const partner =
+      this.players.find((p) => p.team === taker.team && p.slotIndex === KICKOFF_PARTNER_SLOT) ||
+      // a man short (red card): the nearest team-mate
+      mates
+        .filter((p) => p.id !== taker.id && !p.isGK)
+        .sort((a, b) => Math.hypot(a.pos.x - taker.pos.x, a.pos.z - taker.pos.z) - Math.hypot(b.pos.x - taker.pos.x, b.pos.z - taker.pos.z))[0];
     let target = partner || null;
     if (aim) {
       target =
@@ -1688,6 +1822,7 @@ export class MatchEngine {
       if (p.stealImmuneTimer > 0) p.stealImmuneTimer = Math.max(0, p.stealImmuneTimer - dt);
       if (p.gkSaveCooldown > 0) p.gkSaveCooldown = Math.max(0, p.gkSaveCooldown - dt);
       if (p.challengeTimer > 0) p.challengeTimer = Math.max(0, p.challengeTimer - dt);
+      if (p.skillMove || p.skillCd) tickSkillMove(p, dt); // zwody (skillMoves.js)
     }
   }
 
@@ -1707,6 +1842,7 @@ export class MatchEngine {
     }
 
     this._tickPlayerTimers(dt);
+    if (this.sentOff.length) stepSentOff(this, dt); // red card: the walk off (fouls.js)
 
     // -----------------------------------------------------------------------
     // PHASE: KICKOFF (brief anticipation -> instant break on Red input or timer)
@@ -1827,6 +1963,8 @@ export class MatchEngine {
     } else if (owner) {
       this._possSec = (this._possSec || 0) + dt;
     }
+    // Adaptive AI: blue's rubber-band intensity eases with the score / red dominance (adaptiveAi.js)
+    updateAdaptiveAi(this, dt);
     const aiCtx = {
       ball: this.ball,
       players: this.players,
@@ -1852,6 +1990,8 @@ export class MatchEngine {
 
     // Step 3D ball physics (dribble magnetism or free 3D trajectory + posts + nets + OOB)
     // Keepers get first touch on this frame's ball path (swept test, before goal-line detection)
+    // (a penalty / free kick shot first meets the jumping wall — setPieces.js)
+    if (this.setPieceLive) updateLiveSetPiece(this, dt);
     this._resolveGoalkeeperContacts(dt);
 
     const currentOwner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
@@ -1900,6 +2040,9 @@ export class MatchEngine {
         blue: Math.round(this.stats.possessionSec.blue * 10) / 10,
       },
       saves: { ...this.stats.saves },
+      fouls: { ...this.stats.fouls },
+      yellowCards: { ...this.stats.yellowCards },
+      redCards: { ...this.stats.redCards },
     };
   }
 
@@ -1926,18 +2069,23 @@ export class MatchEngine {
         curve: this.ball.curve || 0,
         shotInFlight: Boolean(this.ball.shotInFlight),
       },
-      players: this.players.map((p) => ({
+      // + players sent off (fouls.js): walking off (sentOff), then gone (hidden: the scene hides them)
+      players: [...this.players, ...this.sentOff].map((p) => ({
         id: p.id,
         team: p.team,
         slot: p.slot,
         isGK: p.isGK,
         data: p.data,
-        pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z },
+        sentOff: Boolean(p.sentOff),
+        hidden: Boolean(p.offPitch),
+        yellowCards: p.yellowCards || 0,
+        pos: { x: p.pos.x, y: p.pos.y + (p.airY || 0), z: p.pos.z }, // airY: free-kick wall jump
         vel: { x: p.vel.x, y: p.vel.y, z: p.vel.z },
         yaw: p.yaw,
         speed: p.speed,
         animState: p.animState,
         jockey: Boolean(p.jockey),
+        skillMove: skillMoveSnapshot(p), // { kind, t, dur, side } while a zwód runs (playerMesh.js poses)
         animTime: p.animTime,
         kickTimer: p.kickTimer,
         tackleTimer: p.tackleTimer,
@@ -1957,10 +2105,16 @@ export class MatchEngine {
       controlledId: this.controlledId,
       shotCharge: this.shotCharge,
       scorers: this.scorers.map((s) => ({ ...s })),
+      cards: this.cards.map((c) => ({ ...c })), // bookings: { team, playerId, player, card, secondYellow, minute }
+      sentOffCount: {
+        red: this.sentOff.filter((p) => p.team === 'red').length,
+        blue: this.sentOff.filter((p) => p.team === 'blue').length,
+      },
       stats: this._cloneStats(),
       lastGoal: this.lastGoal ? { ...this.lastGoal, pos: { ...this.lastGoal.pos }, score: { ...this.lastGoal.score } } : null,
       paused: this.paused,
       difficulty: this.difficultyKey,
+      ...adaptiveSnapshot(this), // aiIntensity (-1..1), aiTarget, aiDominance, aiHeatSeq (HUD cue)
       fx: { shakeSeq: this.fx.shakeSeq, shake: this.fx.shake, hitStop: this.hitStopTimer > 0 },
     };
   }

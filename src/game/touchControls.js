@@ -17,13 +17,19 @@ const STICK_EDGE = 72; // keep the floating base this far from the screen edges
 const STICK_ZONE_WIDTH = 0.45; // left share of the screen that spawns the joystick
 const TOP_RESERVED = 72; // keep the HUD scorebug / top buttons tappable
 
+// skill (ZWÓD: feint in the joystick direction) and finesse (PODKRĘĆ: toggle, every shot curls into the
+// far corner while on) only show in attack; hold STRZAŁ and tap LOB for a chip
 const LABELS = {
-  attack: { shoot: 'Strzał', pass: 'Podanie', through: 'Przez', lob: 'Lob', sprint: 'Sprint' },
-  defend: { shoot: 'Odbiór', pass: 'Krycie', through: 'Zmiana', lob: 'Wślizg', sprint: 'Sprint' },
+  attack: { shoot: 'Strzał', pass: 'Podanie', through: 'Przez', lob: 'Lob', sprint: 'Sprint', skill: 'Zwód', finesse: 'Podkręć' },
+  defend: { shoot: 'Odbiór', pass: 'Krycie', through: 'Zmiana', lob: 'Wślizg', sprint: 'Sprint', skill: '', finesse: '' },
   // red set pieces (setPieces.js): shoot / lob cross or kick long, pass plays it short
-  'sp-corner': { shoot: 'Dośrodkuj', pass: 'Krótko', through: 'Przez', lob: 'Dośrodkuj', sprint: 'Sprint' },
-  'sp-throw_in': { shoot: 'Daleko', pass: 'Wrzut', through: 'Przez', lob: 'Daleko', sprint: 'Sprint' },
-  'sp-goal_kick': { shoot: 'Daleko', pass: 'Krótko', through: 'Przez', lob: 'Daleko', sprint: 'Sprint' },
+  'sp-corner': { shoot: 'Dośrodkuj', pass: 'Krótko', through: 'Przez', lob: 'Dośrodkuj', sprint: 'Sprint', skill: '', finesse: '' },
+  'sp-throw_in': { shoot: 'Daleko', pass: 'Wrzut', through: 'Przez', lob: 'Daleko', sprint: 'Sprint', skill: '', finesse: '' },
+  'sp-goal_kick': { shoot: 'Daleko', pass: 'Krótko', through: 'Przez', lob: 'Daleko', sprint: 'Sprint', skill: '', finesse: '' },
+  // fouls: penalty / direct free kick = joystick aims, hold STRZAŁ for power; free kick curl ◀ / ▶ steps
+  'sp-penalty': { shoot: 'Strzał', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  'sp-free_kick': { shoot: 'Strzał', pass: 'Krótko', through: '◀ Podkręć', lob: 'Wrzutka', sprint: 'Podkręć ▶', skill: '', finesse: '' },
+  'sp-free_kick_quick': { shoot: 'Daleko', pass: 'Krótko', through: 'Przez', lob: 'Daleko', sprint: 'Sprint', skill: '', finesse: '' },
 };
 
 const ACTION_BUTTONS = [
@@ -33,6 +39,8 @@ const ACTION_BUTTONS = [
   ['through', 'tc-btn-md'],
   ['lob', 'tc-btn-md'],
   ['sprint', 'tc-btn-md'],
+  ['skill', 'tc-btn-sm'],
+  ['finesse', 'tc-btn-sm'],
 ];
 
 const ICONS = {
@@ -270,6 +278,7 @@ export class TouchControls {
     if (ctx !== this.context) {
       this.context = ctx;
       this.rootEl.dataset.context = sp ? 'attack' : ctx; // CSS only knows attack / defend
+      this.rootEl.classList.toggle('tc-sp', Boolean(sp)); // set piece: no ZWÓD / PODKRĘĆ
       for (const [name, el] of Object.entries(this.labelEls)) {
         el.textContent = LABELS[ctx][name];
       }
@@ -362,6 +371,15 @@ export class TouchControls {
     const btn = e.currentTarget;
     const name = btn.dataset.btn;
     e.preventDefault();
+    if (name === 'finesse') {
+      // toggle, not a held button
+      const on = !this.input?.touchFinesse;
+      this.input?.setTouchFinesse(on);
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      vibrate(8);
+      return;
+    }
     try {
       btn.setPointerCapture(e.pointerId);
     } catch {

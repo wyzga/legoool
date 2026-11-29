@@ -17,6 +17,8 @@ import {
   icon,
   padGlyph,
 } from './playerHelpers.js';
+import { WEATHER_CHOICES } from '../game/weatherRules.js';
+import { getLiveMinifigs, mountLiveMinifig } from './liveMinifig.js';
 
 const DIFFICULTIES = [
   { key: 'easy', label: 'Łatwy' },
@@ -29,6 +31,16 @@ const HALF_DURATIONS = [
   { sec: 120, label: '2 min' },
   { sec: 180, label: '3 min' },
 ];
+
+// Pogoda: icon segments, the active one also shows its name (keeps the top bar narrow)
+const WEATHER_ICONS = {
+  clear: '<circle cx="10" cy="10" r="3.4"/><path d="M10 2.75v1.8M10 15.45v1.8M2.75 10h1.8M15.45 10h1.8M4.9 4.9l1.25 1.25M13.85 13.85l1.25 1.25M4.9 15.1l1.25-1.25M13.85 6.15l1.25-1.25"/>',
+  rain: '<path d="M6 12.25h7.5a3.25 3.25 0 0 0 .4-6.48A4.5 4.5 0 0 0 5.4 6.9 2.7 2.7 0 0 0 6 12.25z"/><path d="M7.25 14.5l-.75 2M10.5 14.5l-.75 2M13.75 14.5l-.75 2"/>',
+  snow: '<path d="M10 2.75v14.5M3.72 6.38l12.56 7.24M3.72 13.62l12.56-7.24"/><path d="M8.25 3.9L10 5.4l1.75-1.5M8.25 16.1L10 14.6l1.75 1.5"/>',
+  mist: '<path d="M3 6.5h10.5M5.5 10h11.5M3 13.5h9M14.5 13.5h2.5"/>',
+  random: '<rect x="3.25" y="3.25" width="13.5" height="13.5" rx="2.5"/><path d="M7 7h.01M13 7h.01M10 10h.01M7 13h.01M13 13h.01" stroke-width="2.4"/>',
+};
+const WEATHER_OPTIONS = WEATHER_CHOICES;
 
 const TEAM_ROLE = {
   red: 'Ty',
@@ -55,6 +67,7 @@ export class DraftScreen {
     this.positionFilter = 'Wszyscy';
     this.difficulty = 'normal';
     this.halfDurationSec = 120;
+    this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | random (resolved at kickoff)
     this.minimized = false;
     this.noticeText = '';
     this.noticeTone = '';
@@ -324,6 +337,7 @@ export class DraftScreen {
         blueSquad: this.squads.blue.slice(0, 6),
         difficulty: this.difficulty,
         halfDurationSec: this.halfDurationSec,
+        weatherChoice: this.weatherChoice,
       });
     }
   }
@@ -478,6 +492,19 @@ export class DraftScreen {
       return;
     }
 
+    if (action === 'set-weather') {
+      let key = target.dataset.value;
+      // Collapsed control (short landscape screens show only the active segment): tap cycles
+      const collapsed = target.parentElement?.querySelector('.pill-btn-weather:not(.is-active)')?.offsetParent === null;
+      if (collapsed && key === this.weatherChoice) {
+        const i = WEATHER_OPTIONS.findIndex((w) => w.key === key);
+        key = WEATHER_OPTIONS[(i + 1) % WEATHER_OPTIONS.length].key;
+      }
+      this.weatherChoice = WEATHER_OPTIONS.some((w) => w.key === key) ? key : 'random';
+      this.render();
+      return;
+    }
+
     if (action === 'select-team') {
       const nextTeam = target.dataset.team === 'blue' ? 'blue' : 'red';
       if (this.activeTeam !== nextTeam) {
@@ -552,6 +579,7 @@ export class DraftScreen {
         blueSquad: this.squads.blue.slice(0, 6),
         difficulty: this.difficulty,
         halfDurationSec: this.halfDurationSec,
+        weatherChoice: this.weatherChoice,
       });
       return;
     }
@@ -828,6 +856,19 @@ export class DraftScreen {
 
     const difficultyHtml = segButtons(DIFFICULTIES, 'set-difficulty', (d) => this.difficulty === d.key, (d) => d.key);
     const halfHtml = segButtons(HALF_DURATIONS, 'set-half', (h) => this.halfDurationSec === h.sec, (h) => h.sec);
+    const weatherHtml = WEATHER_OPTIONS.map((w) => {
+      const on = this.weatherChoice === w.key;
+      return `
+        <button
+          type="button"
+          class="pill-btn pill-btn-weather ${on ? 'is-active' : ''}"
+          data-action="set-weather"
+          data-value="${w.key}"
+          aria-pressed="${on}"
+          aria-label="${w.label}"
+          title="${w.label}"
+        ><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WEATHER_ICONS[w.key]}</svg>${on ? `<span class="pill-weather-name">${w.label}</span>` : ''}</button>`;
+    }).join('');
 
     const pg = (btn) => `<span class="pad-only">${this._pad(btn)}</span>`;
 
@@ -851,6 +892,10 @@ export class DraftScreen {
           <div class="setting-group">
             <span class="setting-label" id="draft-lbl-half">Połowa</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-half">${halfHtml}</div>
+          </div>
+          <div class="setting-group">
+            <span class="setting-label" id="draft-lbl-weather">Pogoda</span>
+            <div class="pill-group" role="group" aria-labelledby="draft-lbl-weather">${weatherHtml}</div>
           </div>
           <button
             type="button"
@@ -962,6 +1007,7 @@ export class DraftScreen {
 
     this._updateFooterStatus();
     this._syncGamepadUi(false);
+    this._mountLiveMinifigs();
     this._runRenderMotion(prevFilter, prevChipRect);
     this._wasReady = isReady;
     this._anim = { enter: false, roster: false, filled: null, picked: null };
@@ -1010,6 +1056,30 @@ export class DraftScreen {
     for (const team of ['red', 'blue']) {
       if (!this.rootEl.querySelector(`[data-avg-team="${team}"]`)) this._prevAvg[team] = null;
     }
+  }
+
+  // Live minifigs over the card photos and bench slots (src/ui/liveMinifig.js); a just-picked
+  // player celebrates in his card and in his new slot. No WebGL / low-end: the photos stay.
+  _mountLiveMinifigs() {
+    if (!getLiveMinifigs()) return;
+    const byKey = new Map(this.roster.map((p) => [getPlayerKey(p), p]));
+    const picked = this._anim.picked;
+    this.rootEl.querySelectorAll('.roster-grid .player-card').forEach((card) => {
+      const player = byKey.get(card.dataset.playerKey);
+      const img = card.querySelector('.player-card-img');
+      if (!player || !img) return;
+      const team = this._findAssignedInfo(card.dataset.playerKey)?.team || this.activeTeam;
+      const lm = mountLiveMinifig(img, { player, team, isGK: isGoalkeeperPlayer(player), framing: 'full' });
+      if (picked && card.dataset.playerKey === picked) lm?.celebrate();
+    });
+    this.rootEl.querySelectorAll('.bench-slot.is-filled').forEach((slot) => {
+      const team = slot.dataset.team === 'blue' ? 'blue' : 'red';
+      const player = this.squads[team]?.[Number(slot.dataset.slot)];
+      const img = slot.querySelector('img.slot-portrait');
+      if (!player || !img) return;
+      const lm = mountLiveMinifig(img, { player, team, isGK: isGoalkeeperPlayer(player), framing: 'bust' });
+      if (picked && getPlayerKey(player) === picked) lm?.celebrate();
+    });
   }
 
   show() {

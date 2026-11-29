@@ -1,0 +1,400 @@
+/* Fouls, cards, penalties, direct free kicks (src/ui/setPieceHud.js) */
+
+.spk-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font);
+}
+
+/* --- aim reticle (projected onto the goal mouth) --- */
+.spk-reticle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  transition: opacity 0.2s;
+  will-change: transform;
+}
+
+.spk-root.is-aiming .spk-reticle {
+  opacity: 1;
+}
+
+.spk-ret-ring,
+.spk-ret-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.spk-ret-ring {
+  width: 38px;
+  height: 38px;
+  border: 3px solid var(--white);
+  box-shadow:
+    0 0 0 2px rgba(10, 31, 68, 0.55),
+    inset 0 0 0 2px rgba(10, 31, 68, 0.35);
+  transition:
+    width 0.15s var(--ease-out),
+    height 0.15s var(--ease-out),
+    border-color 0.15s;
+}
+
+.spk-ret-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--red);
+  box-shadow: 0 0 0 2px var(--white);
+}
+
+.spk-reticle.is-charging .spk-ret-ring {
+  width: 28px;
+  height: 28px;
+  border-color: var(--amber);
+}
+
+/* --- free kick flight preview --- */
+.spk-path {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: var(--white);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.spk-root.is-aiming.is-fk .spk-path {
+  opacity: 0.9;
+}
+
+/* --- power + curl panel --- */
+.spk-panel {
+  position: absolute;
+  left: 24px;
+  bottom: 140px; /* above the player card, clear of the ball and the goal mouth */
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(320px, calc(100vw - 32px));
+  padding: 10px 16px 12px 14px;
+  background: rgba(6, 20, 46, 0.86);
+  border-left: 4px solid var(--red);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
+  transform: translateY(12px);
+  opacity: 0;
+  transition:
+    opacity 0.2s,
+    transform 0.3s var(--ease-out);
+}
+
+.spk-root.is-aiming .spk-panel {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.spk-power,
+.spk-curl {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.spk-curl {
+  display: none;
+}
+
+.spk-root.is-fk .spk-curl {
+  display: grid;
+}
+
+.spk-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 800;
+  font-stretch: 68%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.spk-track {
+  position: relative;
+  height: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.spk-sweet,
+.spk-over,
+.spk-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.spk-sweet {
+  background: rgba(95, 212, 138, 0.42);
+  box-shadow:
+    inset 2px 0 0 var(--ok),
+    inset -2px 0 0 var(--ok);
+}
+
+.spk-over {
+  background: repeating-linear-gradient(-45deg, rgba(200, 16, 46, 0.55) 0 4px, rgba(200, 16, 46, 0.25) 4px 8px);
+}
+
+.spk-fill {
+  left: 0;
+  width: 100%;
+  background: var(--white);
+  transform-origin: left center;
+  transform: scaleX(0);
+  mix-blend-mode: screen;
+}
+
+.spk-power[data-zone='sweet'] .spk-fill {
+  background: var(--ok);
+}
+
+.spk-power[data-zone='over'] .spk-fill {
+  background: var(--red-ink);
+}
+
+.spk-pips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.spk-pip {
+  width: 16px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  transform: skewX(-14deg);
+}
+
+.spk-pip.is-mid {
+  width: 8px;
+}
+
+.spk-pip.is-on {
+  background: var(--amber);
+}
+
+.spk-pip.is-mid.is-on {
+  background: var(--white);
+}
+
+.spk-arrow {
+  padding: 0 2px;
+}
+
+/* --- blue penalty: the red keeper's side --- */
+.spk-dive {
+  position: absolute;
+  left: 50%;
+  bottom: 160px; /* above the minimap */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translate(-50%, 12px);
+  opacity: 0;
+  transition:
+    opacity 0.2s,
+    transform 0.3s var(--ease-out);
+}
+
+.spk-root.is-keeper .spk-dive {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.spk-dive-title {
+  padding: 4px 12px;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+  font-stretch: 68%;
+  text-transform: uppercase;
+}
+
+.spk-dive-opts {
+  display: flex;
+  gap: 6px;
+}
+
+.spk-dive-opt {
+  min-width: 96px;
+  padding: 9px 14px;
+  background: rgba(6, 20, 46, 0.86);
+  color: var(--text-2);
+  font-size: 16px;
+  font-weight: 800;
+  font-stretch: 68%;
+  text-align: center;
+  text-transform: uppercase;
+  border-bottom: 3px solid transparent;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+
+.spk-dive-opt.is-on {
+  background: var(--red);
+  color: var(--white);
+  border-bottom-color: var(--white);
+}
+
+/* --- card pop --- */
+.spk-card {
+  position: absolute;
+  top: 116px; /* under the scorebug + its event toast */
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 26px 8px 10px;
+  background: var(--white);
+  color: var(--ink);
+  clip-path: inset(0 100% 0 0);
+  opacity: 0;
+  transition:
+    clip-path 0.4s var(--ease-out),
+    opacity 0.2s;
+}
+
+.spk-card.is-visible {
+  clip-path: inset(0 0 0 0);
+  opacity: 1;
+}
+
+.spk-card-shape {
+  position: relative;
+  width: 26px;
+  height: 36px;
+  flex: none;
+  background: var(--amber);
+  border-radius: 2px;
+  box-shadow: 0 1px 0 rgba(10, 31, 68, 0.3);
+  transform: rotate(-8deg);
+}
+
+.spk-card.is-visible .spk-card-shape {
+  animation: spk-card-raise 0.5s var(--ease-out) both;
+}
+
+.spk-card.is-red .spk-card-shape {
+  background: var(--red);
+}
+
+.spk-card.is-second .spk-card-shape {
+  margin-left: 8px;
+  box-shadow: -9px 3px 0 var(--amber); /* the second yellow tucked behind the red */
+}
+
+.spk-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spk-card-kind {
+  font-size: 12px;
+  font-weight: 800;
+  font-stretch: 68%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-600);
+}
+
+.spk-card-name {
+  font-size: 20px;
+  font-weight: 800;
+  font-stretch: 68%;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.spk-card-num {
+  margin-right: 6px;
+  color: var(--red);
+}
+
+.spk-card.is-blue-team .spk-card-num {
+  color: var(--blue);
+}
+
+@keyframes spk-card-raise {
+  from {
+    transform: translateY(14px) rotate(6deg);
+  }
+  to {
+    transform: translateY(0) rotate(-8deg);
+  }
+}
+
+@media (max-width: 720px) {
+  .spk-panel {
+    left: 16px;
+    top: 112px; /* phones: the thumbs own the bottom of the screen */
+    bottom: auto;
+  }
+
+  .spk-dive {
+    bottom: 168px; /* clear of the touch buttons */
+  }
+
+  .spk-dive-opt {
+    min-width: 76px;
+    font-size: 14px;
+  }
+
+  .spk-card {
+    top: 96px;
+    left: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spk-card,
+  .spk-panel,
+  .spk-dive,
+  .spk-ret-ring {
+    transition: none;
+  }
+
+  .spk-card.is-visible .spk-card-shape {
+    animation: none;
+  }
+}
+
+/* --- scorebug: red cards next to the team name --- */
+.sb-reds {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 8px;
+}
+
+.sb-reds:empty {
+  display: none;
+}
+
+.sb-red-card {
+  width: 9px;
+  height: 13px;
+  background: var(--red);
+  border-radius: 1px;
+  box-shadow: 0 0 0 1.5px var(--white);
+  transform: rotate(-6deg);
+}

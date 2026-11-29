@@ -66,13 +66,13 @@ const PS_FACE_SVG = {
 };
 
 const PAD_LABELS = {
-  xbox: { lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Start', back: 'Back', ls: 'L', r3: 'R3' },
-  ps: { lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', back: 'Share', ls: 'L', r3: 'R3' },
+  xbox: { lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Start', back: 'Back', ls: 'L', rs: 'R', r3: 'R3' },
+  ps: { lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', back: 'Share', ls: 'L', rs: 'R', r3: 'R3' },
 };
 
 /**
  * Gamepad button glyph. `btn` is the logical (Xbox-layout) name:
- * a, b, x, y, lb, rb, lt, rt, start, back, ls, r3, dpad.
+ * a, b, x, y, lb, rb, lt, rt, start, back, ls, rs (right stick), r3, dpad.
  */
 export function padGlyph(btn, isPlayStation = false) {
   const b = String(btn).toLowerCase();
@@ -87,8 +87,9 @@ export function padGlyph(btn, isPlayStation = false) {
   if (b === 'dpad') {
     return `<span class="pb pb-dpad" role="img" aria-label="Krzyżak"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M6.5 1.5h5v5h5v5h-5v5h-5v-5h-5v-5h5z" fill="currentColor"/></svg></span>`;
   }
-  if (b === 'ls' || b === 'r3') {
-    return `<span class="pb pb-stick" role="img" aria-label="${b === 'ls' ? 'Lewy drążek' : 'R3'}">${PAD_LABELS[family][b]}</span>`;
+  if (b === 'ls' || b === 'rs' || b === 'r3') {
+    const aria = b === 'ls' ? 'Lewy drążek' : b === 'rs' ? 'Prawy drążek' : 'R3';
+    return `<span class="pb pb-stick" role="img" aria-label="${aria}">${PAD_LABELS[family][b]}</span>`;
   }
   if (['lb', 'rb', 'lt', 'rt'].includes(b)) {
     const trig = b === 'lt' || b === 'rt' ? ' pb-trigger' : '';

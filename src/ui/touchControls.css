@@ -255,6 +255,40 @@ body.tc-playing {
   background: rgba(245, 184, 51, 0.6);
 }
 
+/* Small attack-only extras: ZWÓD (skill move) left of the arc, PODKRĘĆ (finesse toggle) above it */
+.tc-btn-sm {
+  width: 46px;
+  height: 46px;
+  font-size: 11px;
+}
+
+.tc-btn-skill {
+  right: 176px;
+  bottom: 80px;
+  background: rgba(10, 31, 68, 0.66);
+}
+
+.tc-btn-finesse {
+  right: 152px;
+  bottom: 136px;
+  border-style: dashed;
+}
+
+.tc-btn-finesse.is-on {
+  border-style: solid;
+  border-color: var(--tc-amber);
+  background: rgba(245, 184, 51, 0.5);
+  color: var(--tc-white);
+}
+
+.tc-root[data-context='defend'] .tc-btn-skill,
+.tc-root[data-context='defend'] .tc-btn-finesse,
+.tc-root.tc-sp .tc-btn-skill,
+.tc-root.tc-sp .tc-btn-finesse {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Defence: through ball has no defensive role of its own (pass already switches) */
 .tc-root[data-context='defend'] .tc-btn-through {
   opacity: 0;

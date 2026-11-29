@@ -584,7 +584,7 @@ export class IntroCinematic {
         to: Math.min(6.4, tl.fpv0 - 0.4),
         kicker: 'Kraków · ul. Reymonta 22',
         title: 'Stadion Miejski im. Henryka Reymana',
-        sub: 'Mecz nocny · 6 na 6',
+        sub: this.config.weatherCaption || 'Mecz nocny · 6 na 6', // e.g. 'Deszczowy wieczór przy Reymonta'
       },
       {
         key: 'teams',

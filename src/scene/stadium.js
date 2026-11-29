@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { StadiumCrowd } from './crowd.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
+import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.js';
+import { applyBrickCorners } from './brickCorners.js';
 
 const PITCH_LEN = 60;
 const PITCH_WID = 38;
@@ -727,6 +729,12 @@ export class NightStadium {
         });
       });
 
+      // Stands a bit darker than the pitch (+ warm pools under the sector lamps)
+      this._gradeStandMaterials(model);
+
+      // NE / SE / SW corner stands re-skinned as Wisła-blue bricks (shader patch, region-masked)
+      applyBrickCorners(model);
+
       // Build zero-cost index-swap camera-side cutaway buffers for unobstructed Match cameras
       this._prepareCameraSideCutaway(model, scaleVec, offset);
 
@@ -807,8 +815,47 @@ export class NightStadium {
     // 7. Blazing night stadium lights & 10 volumetric floodlight cones using exact meta positions
     this._buildLightingAndFloodlights(scene, alignedFloodlights, meta);
 
-    // 8. GPU-instanced sculpted LEGO Wisla fans seated across stadium stands & corners
+    // 8. Sodium-yellow lamps above every stand sector (camera-side ones hide with the cutaway)
+    const lamps = buildSectorLamps({ cutawaySide: this.cutawaySide });
+    this.sectorLamps = lamps;
+    this.group.add(lamps.main, lamps.cutaway);
+    lamps.cutaway.visible = !this.matchCutawayActive;
+    this.cutawayObjects.push(lamps.cutaway);
+
+    // 9. GPU-instanced sculpted LEGO Wisla fans seated across stadium stands & corners
     await this.crowd.init(this.group, gltfLoader, manifest);
+    // Fans share the stand grade (masked to the bowl, so the intro gate walkers keep full brightness)
+    const fanMats = new Set(Object.values(this.crowd.kit?.parts || {}).map((p) => p.material));
+    for (const m of fanMats) applyStandGrade(m, SECTOR_LAMPS.crowdDim);
+  }
+
+  _gradeStandMaterials(model) {
+    // Material-level dimming of the stand bowl, its walls and the roof decks only: pitch, LED
+    // boards, scoreboards, floodlights, glass and the Okrąglak keep their brightness.
+    const dimFor = (lname) => {
+      if (lname.startsWith('03_stands_bowl')) return SECTOR_LAMPS.standDim;
+      if (lname.startsWith('04_facades')) return SECTOR_LAMPS.facadeDim;
+      if (lname.startsWith('06_roof_deck')) return SECTOR_LAMPS.roofDim;
+      return null;
+    };
+    const graded = new Map(); // `${uuid}:${dim}` -> graded clone
+    this.gradedSourceMats = [];
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      const dim = dimFor((node.name || '').toLowerCase());
+      if (dim == null) return;
+      const swap = (m) => {
+        const mname = (m?.name || '').toLowerCase();
+        if (!m || !m.isMeshStandardMaterial || mname.includes('trans') || mname.includes('led') || mname.includes('scoreboard')) return m;
+        const key = `${m.uuid}:${dim}`;
+        if (!graded.has(key)) {
+          graded.set(key, applyStandGrade(m.clone(), dim));
+          this.gradedSourceMats.push(m);
+        }
+        return graded.get(key);
+      };
+      node.material = Array.isArray(node.material) ? node.material.map(swap) : swap(node.material);
+    });
   }
 
   _alignStadiumModel(model, meta) {
@@ -1320,6 +1367,7 @@ export class NightStadium {
 
     this.crowd.dispose();
 
+    for (const m of this.gradedSourceMats || []) m.dispose();
     this.sbTexture?.dispose();
     this.netTex?.dispose();
     this.flareTex?.dispose();

@@ -123,7 +123,7 @@ export class SuperShotHud {
     if (d === 'touch') {
       html = `<span>Przeciągnij, by celować</span><span class="ss-dot">·</span><span>Zatwierdź</span><span class="ss-touch-btn">Strzał</span>`;
     } else if (d === 'gamepad') {
-      html = `<span>Celuj</span>${padGlyph('ls', isPlayStation)}<span class="ss-dot">·</span><span>Zatwierdź strzał</span>${padGlyph('b', isPlayStation)}`;
+      html = `<span>Celuj</span>${padGlyph('ls', isPlayStation)}<span class="ss-dot">·</span><span>Zatwierdź strzał</span>${padGlyph('x', isPlayStation)}`;
     } else {
       html = `<span>Celuj</span>${arrowKeys()}<span class="ss-dot">·</span><span>Zatwierdź strzał</span>${keyCap('D')}`;
     }

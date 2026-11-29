@@ -1,12 +1,14 @@
-// Stadium crowd: ~1.3k Wisła fans built from the players' own minifig (fans.glb is exported from
+// Stadium crowd: ~2k Wisła fans (~1.3k at low density) built from the players' own minifig (fans.glb is exported from
 // minifig-base.glb + hairs.glb by scripts/export_fans.py), drawn with a handful of InstancedMeshes.
 // Every fan gets a seeded random look: Wisła home / away / blue shirts, black hoodies (hood up or
 // down), the odd jacket or ultras tee, jeans / dark trousers, players' faces & hairstyles, caps and
 // beanies. Shirt prints and faces come from two small runtime canvas atlases; the cell is chosen per
 // instance through an instanced `aCell` attribute (onBeforeCompile UV offset), hands are tinted with
 // the instance skin colour through an instanced `aSkin` attribute. FanKit is shared with the intro
-// gate walkers (introFans.js).
+// gate walkers (introFans.js). Most of the Młyn ultras stand (walker legs, body lifted by kit.lift);
+// the corner fans sit on the corner tiers' own seat bricks.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 
 function createRng(seed = 190606) {
@@ -540,6 +542,159 @@ function buildScarfTexture() {
   return tex;
 }
 
+// Młyn flags: 3 designs stacked in one canvas (cell v = FLAG_CELL_V), white strip at the bottom
+// for the poles. Generic red-white-blue club colours, no crests.
+const FLAG_W = 512;
+const FLAG_H = 1024;
+const FLAG_CELL = 336;
+const FLAG_CELL_V = FLAG_CELL / FLAG_H;
+const FLAG_POLE_V = 1016 / FLAG_H;
+
+function buildFlagTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = FLAG_W;
+  canvas.height = FLAG_H;
+  const ctx = canvas.getContext('2d');
+  const W = FLAG_W;
+  const C = FLAG_CELL;
+  // 0: red / white / blue stripes, white star on the red
+  ctx.fillStyle = '#C8102E';
+  ctx.fillRect(0, 0, W, C / 3);
+  ctx.fillStyle = '#F1F3F6';
+  ctx.fillRect(0, C / 3, W, C / 3);
+  ctx.fillStyle = '#0A3FB0';
+  ctx.fillRect(0, (2 * C) / 3, W, C - (2 * C) / 3);
+  ctx.fillStyle = '#F1F3F6';
+  starPath(ctx, 86, C / 6, 40);
+  ctx.fill();
+  // 1: blue field, big white star, red + white edge bands
+  {
+    const y = C;
+    ctx.fillStyle = '#0A3FB0';
+    ctx.fillRect(0, y, W, C);
+    ctx.fillStyle = '#F1F3F6';
+    ctx.fillRect(0, y + C - 62, W, 18);
+    ctx.fillStyle = '#C8102E';
+    ctx.fillRect(0, y + C - 44, W, 44);
+    ctx.fillStyle = '#F1F3F6';
+    starPath(ctx, W / 2, y + C * 0.42, 96);
+    ctx.fill();
+  }
+  // 2: white field, red WISŁA, blue 1906 band
+  {
+    const y = 2 * C;
+    ctx.fillStyle = '#F1F3F6';
+    ctx.fillRect(0, y, W, C);
+    ctx.fillStyle = '#0A3FB0';
+    ctx.fillRect(0, y + C - 86, W, 86);
+    fitText(ctx, 'WISŁA', W / 2, y + 116, 460, `900 132px ${FONT}`, '#C8102E');
+    fitText(ctx, '1906', W / 2, y + C - 43, 300, `900 60px ${FONT}`, '#F1F3F6');
+  }
+  // pole strip
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, FLAG_H - 16, W, 16);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = false; // v = 0 at the canvas top
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Flag on a pole in the bearer's local frame (+z forward, body base at y = 0): pole held in front
+ * of the raised hands, cloth hanging from its top toward -x. aWave: 0 at the pole .. 1 at the
+ * fly end, -1 on the pole.
+ */
+function createFlagGeometry() {
+  const FW = 2.2;
+  const FH = 1.45;
+  const SEG = 12;
+  const pos = [];
+  const nrm = [];
+  const uv = [];
+  const col = [];
+  const wave = [];
+  const idx = [];
+  const zc = 0.42;
+  const top = 3.72;
+  for (let j = 0; j <= 4; j++) {
+    for (let i = 0; i <= SEG; i++) {
+      const u = i / SEG;
+      const v = j / 4;
+      pos.push(-0.04 - u * FW, top - v * FH, zc);
+      nrm.push(0, 0, 1);
+      uv.push(u, v * FLAG_CELL_V);
+      col.push(1, 1, 1);
+      wave.push(u);
+    }
+  }
+  for (let j = 0; j < 4; j++) {
+    for (let i = 0; i < SEG; i++) {
+      const a = j * (SEG + 1) + i;
+      idx.push(a, a + SEG + 1, a + 1, a + 1, a + SEG + 1, a + SEG + 2);
+    }
+  }
+  const base = new THREE.BufferGeometry();
+  base.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  base.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  base.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  base.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  base.setAttribute('aWave', new THREE.Float32BufferAttribute(wave, 1));
+  base.setIndex(idx);
+  // pole (+ round knob on top)
+  const pole = new THREE.CylinderGeometry(0.045, 0.045, 3.45, 6).translate(0, 0.42 + 3.45 / 2, zc);
+  const knob = new THREE.SphereGeometry(0.1, 8, 6).translate(0, 3.9, zc);
+  const parts = [base];
+  for (const g of [pole, knob]) {
+    const ng = g.toNonIndexed();
+    const n = ng.attributes.position.count;
+    ng.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(n * 2).fill(0).map((_, k) => (k % 2 ? FLAG_POLE_V : 0.5)), 2));
+    ng.setAttribute('color', new THREE.Float32BufferAttribute(new Array(n * 3).fill(g === knob ? 0.85 : 0.42), 3));
+    ng.setAttribute('aWave', new THREE.Float32BufferAttribute(new Array(n).fill(-1), 1));
+    parts.push(ng);
+    g.dispose();
+  }
+  const merged = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+  parts.forEach((p) => p.dispose());
+  return merged;
+}
+
+function flagMaterial(map, timeUniform) {
+  const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uFlagTime = timeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aWave;\nattribute float aFlagPhase;\nattribute float aFlagDesign;\nattribute float aFlagMirror;\nuniform float uFlagTime;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+  float flagW = max( aWave, 0.0 );
+  float flagS = -position.x;
+  float flagPh = uFlagTime * 5.2 + aFlagPhase - flagS * 2.3;
+  float flagAmp = ( 0.12 + 0.16 * flagW ) * flagW;
+  if ( aWave > -0.5 ) objectNormal = normalize( vec3( flagAmp * 2.3 * cos( flagPh ), 0.0, 1.0 ) );`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+  if ( aWave > -0.5 ) {
+    transformed.z += flagAmp * sin( flagPh );
+    transformed.y -= flagW * flagW * 0.16 * ( 0.7 + 0.3 * sin( flagPh * 0.5 ) );
+  }`
+      )
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+#ifdef USE_MAP
+  if ( aWave > -0.5 && aFlagMirror < 0.0 ) vMapUv.x = 1.0 - vMapUv.x; // mirrored flags still read right
+  if ( aWave > -0.5 ) vMapUv.y += aFlagDesign * ${f6(FLAG_CELL_V)};
+#endif`
+      );
+  };
+  m.customProgramCacheKey = () => 'fanFlags1';
+  return m;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Materials with per-instance atlas cell / skin
 // ---------------------------------------------------------------------------------------------
@@ -810,18 +965,59 @@ export class FanKit {
 // Seat placement
 // ---------------------------------------------------------------------------------------------
 
-function generateSeatPlacements(lookRand, kit) {
+// Corner seats (NE / SE / SW; the NW corner is the Okrąglak): the round 1x1 seat bricks of the
+// corner tiers, extracted from stadium-night.glb (03_Stands_Bowl_Blue) in folded |x|, |z|
+// coordinates, one row per tier step [stud-top y, [x, z, x, z, ...]] ordered along the row
+// (long-side run, 45° chamfer, end-side run). Every corner is a mirror of the SE one.
+const CORNER_SEAT_ROWS = [
+  [1.89, [32.45, 24.83, 34.02, 24.83, 35.6, 24.83]],
+  [2.73, [32.58, 26.48, 34.41, 26.48, 36.23, 26.48, 37.87, 25.8]],
+  [3.56, [32.45, 28.12, 34.01, 28.12, 35.56, 28.12, 37.12, 28.13, 38.52, 27.55, 39.66, 26.43]],
+  [4.39, [32.54, 29.77, 34.29, 29.77, 36.04, 29.77, 37.79, 29.77, 39.24, 29.23, 40.31, 28.19, 41.38, 27.14]],
+  [5.23, [32.64, 31.42, 34.58, 31.42, 36.51, 31.42, 38.45, 31.42, 40.16, 30.73, 41.54, 29.38, 42.92, 28.03, 43.63, 26.53]],
+  [10.54, [32.56, 34.1, 34.36, 34.1, 36.16, 34.1, 37.96, 34.1, 39.76, 34.1, 41.27, 33.53, 42.4, 32.42, 43.53, 31.32, 44.66, 30.22, 45.78, 29.12, 46.37, 27.66, 46.37, 25.93, 46.37, 24.21]],
+  [11.69, [32.48, 35.75, 34.1, 35.75, 35.73, 35.75, 37.35, 35.75, 38.98, 35.75, 40.6, 35.75, 42.12, 35.09, 43.44, 33.8, 44.75, 32.52, 46.06, 31.23, 47.38, 29.95, 48.06, 28.27, 48.06, 26.3, 48.05, 24.33]],
+  [12.84, [32.54, 37.39, 34.29, 37.39, 36.05, 37.39, 37.8, 37.39, 39.55, 37.39, 41.3, 37.39, 42.85, 36.76, 44.1, 35.54, 45.35, 34.32, 46.6, 33.1, 47.85, 31.88, 49.1, 30.66, 49.74, 29.17, 49.74, 27.51, 49.74, 25.84, 49.74, 24.18]],
+  [13.98, [32.61, 39.04, 34.48, 39.04, 36.36, 39.04, 38.24, 39.04, 40.12, 39.04, 41.99, 39.04, 43.58, 38.43, 44.79, 37.26, 45.99, 36.08, 47.2, 34.91, 48.4, 33.73, 49.6, 32.55, 50.81, 31.38, 51.43, 29.82, 51.43, 27.97, 51.43, 26.12, 51.43, 24.27]],
+  [15.13, [32.53, 40.69, 34.24, 40.69, 35.96, 40.69, 37.68, 40.69, 39.4, 40.69, 41.12, 40.69, 42.83, 40.69, 44.33, 40.1, 45.49, 38.96, 46.66, 37.81, 47.83, 36.67, 49.0, 35.53, 50.17, 34.39, 51.34, 33.24, 52.51, 32.1, 53.12, 30.67, 53.12, 29.04, 53.12, 27.41, 53.12, 25.79, 53.12, 24.16]],
+  [16.28, [32.58, 42.34, 34.41, 42.34, 36.23, 42.34, 38.06, 42.34, 39.89, 42.34, 41.71, 42.34, 43.54, 42.34, 45.14, 41.69, 46.43, 40.44, 47.71, 39.18, 49.0, 37.92, 50.28, 36.67, 51.57, 35.41, 52.86, 34.16, 54.14, 32.9, 54.8, 31.34, 54.8, 29.56, 54.8, 27.79, 54.8, 26.01, 54.8, 24.23]],
+];
+
+/**
+ * Crowd density: 'high' (packed derby night, ~2k fans) or 'low' (~1.3k, phones / ?postfx=off|low).
+ * URL ?crowd=low|high overrides.
+ */
+export function detectCrowdDensity() {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const c = q.get('crowd');
+    if (c === 'low' || c === 'high') return c;
+    const pf = q.get('postfx');
+    if (pf === 'off' || pf === 'low') return 'low';
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches;
+    if (coarse && Math.min(window.screen.width, window.screen.height) < 820) return 'low';
+  } catch {
+    // no window (tests): full crowd
+  }
+  return 'high';
+}
+
+const LOW_DENSITY_KEEP = 0.64;
+
+function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
   const rand = createRng(19062026);
   const seats = [];
   const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
+  const keep = density === 'low' ? LOW_DENSITY_KEEP : 1;
 
   // upperSide: -1 = North upper tier (AU + NE upper corner), +1 = South upper tier (EU + SE/SW
   // upper corners), 0 = never cut. Fans on the match-camera side's upper tier are hidden in
   // Match mode together with the stadium cutaway.
-  const addFan = (x, y, z, yaw, { upperSide = 0, isUltra = false } = {}) => {
+  // standing: Młyn ultras on their feet (standing legs, body lifted by kit.lift).
+  const addFan = (x, y, z, yaw, { upperSide = 0, isUltra = false, standing = false, jitter = 1 } = {}) => {
     // Micro-jitter so crowd feels organic like hand-placed LEGO minifigures
-    const jx = (rand() - 0.5) * 0.14;
-    const jz = (rand() - 0.5) * 0.12;
+    const jx = (rand() - 0.5) * 0.14 * jitter;
+    const jz = (rand() - 0.5) * 0.12 * jitter;
     const jy = (rand() - 0.5) * 0.14;
     const scale = 0.95 + rand() * 0.1;
     const look = createFanLook(lookRand, { ...lookOpts, isUltra });
@@ -833,6 +1029,7 @@ function generateSeatPlacements(lookRand, kit) {
       scale,
       upperSide,
       isUltra,
+      standing,
       phase: lookRand() * Math.PI * 2,
       bobSpeed: 1.9 + lookRand() * 1.6,
       jumpAmp: 0.34 + lookRand() * 0.26,
@@ -840,38 +1037,44 @@ function generateSeatPlacements(lookRand, kit) {
       hasRaisedScarf: look.hasRaisedScarf,
     });
   };
+  // One draw per candidate (always, so both densities share the same seeded sequence):
+  // ~4% random empty seats, plus the low-density thinning.
+  const take = (empty) => {
+    const r = rand();
+    const lod = rand();
+    return r >= empty && lod < keep;
+  };
 
-  // North Lower (AL): 5 rows
-  for (let r = 0; r < 5; r++) {
-    const z = -25.15 - r * 1.715;
-    const y = 1.28 + r * 0.835;
-    for (let x = -29.6; x <= 29.65; x += 1.54) {
-      if (Math.abs(x) < 0.85 || Math.abs(Math.abs(x) - 15.2) < 0.85) continue; // stairways
-      if (rand() > 0.88) continue;
-      addFan(x, y, z, 0);
+  // Long stands: 5 lower rows (AL / EL) + 6 upper rows (AU / EU) on the printed seat ramps,
+  // stairways at x = 0, ±15.2; rows staggered by half a seat. The upper tier stops a bit short
+  // of its end walls.
+  const SEAT = 1.3;
+  const longStand = (sz, { rows, z0, y0, dz, dy, upperSide, xMax = 30.9 }) => {
+    for (let r = 0; r < rows; r++) {
+      const z = sz * (z0 + r * dz);
+      const y = y0 + r * dy;
+      for (let x = -xMax + (r % 2) * SEAT * 0.5; x <= xMax; x += SEAT) {
+        if (Math.abs(x) < 0.85 || Math.abs(Math.abs(x) - 15.2) < 0.85) continue; // stairways
+        if (!take(0.04)) continue;
+        addFan(x, y, z, sz < 0 ? 0 : Math.PI, { upperSide });
+      }
     }
-  }
+  };
+  longStand(-1, { rows: 5, z0: 25.15, y0: 1.28, dz: 1.715, dy: 0.835, upperSide: 0 }); // North lower (AL)
+  longStand(-1, { rows: 6, z0: 34.05, y0: 9.95, dz: 1.716, dy: 1.274, upperSide: -1, xMax: 30.3 }); // North upper (AU)
+  longStand(1, { rows: 5, z0: 25.15, y0: 1.28, dz: 1.715, dy: 0.835, upperSide: 0 }); // South lower (EL)
+  longStand(1, { rows: 6, z0: 34.05, y0: 9.95, dz: 1.716, dy: 1.274, upperSide: 1, xMax: 30.3 }); // South upper (EU)
 
-  // North Upper (AU): 6 rows (hidden in match mode when cameras sit on the North side)
-  for (let r = 0; r < 6; r++) {
-    const z = -34.05 - r * 1.716;
-    const y = 9.95 + r * 1.274;
-    for (let x = -29.6; x <= 29.65; x += 1.58) {
-      if (Math.abs(x) < 0.85 || Math.abs(Math.abs(x) - 15.2) < 0.85) continue;
-      if (rand() > 0.84) continue;
-      addFan(x, y, z, 0, { upperSide: -1 });
-    }
-  }
-
-  // East Stand (C — Młyn / Ultras!): 11 rows
+  // East Stand (C — Młyn / Ultras!): 11 rows packed tight, most of the first 9 rows on their feet
   for (let r = 0; r < 11; r++) {
     const x = 37.05 + r * 1.76;
     const y = 1.65 + r * 1.34;
-    for (let z = -20.8; z <= 20.85; z += 1.52) {
+    const step = 1.24;
+    for (let z = -22.35 + (r % 2) * step * 0.5; z <= 22.4; z += step) {
       if (r <= 1 && Math.abs(z) < 2.2) continue; // players tunnel arch!
       if (Math.abs(Math.abs(z) - 10.5) < 0.82) continue; // stairways
-      if (rand() > 0.92) continue;
-      addFan(x, y, z, -Math.PI / 2, { isUltra: true });
+      if (!take(0.025)) continue;
+      addFan(x, y, z, -Math.PI / 2, { isUltra: true, standing: r <= 8 && rand() < 0.72 });
     }
   }
 
@@ -879,73 +1082,44 @@ function generateSeatPlacements(lookRand, kit) {
   for (let r = 0; r < 11; r++) {
     const x = -37.05 - r * 1.76;
     const y = 1.63 + r * 1.315;
-    for (let z = -20.8; z <= 20.85; z += 1.58) {
+    for (let z = -22.35 + (r % 2) * SEAT * 0.5; z <= 22.4; z += SEAT) {
       if (Math.abs(Math.abs(z) - 10.5) < 0.82) continue;
-      if (rand() > 0.82) continue;
+      if (!take(0.04)) continue;
       addFan(x, y, z, Math.PI / 2);
     }
   }
 
-  // South Lower (EL): 5 rows (below match cutaway threshold)
-  for (let r = 0; r < 5; r++) {
-    const z = 25.15 + r * 1.715;
-    const y = 1.28 + r * 0.835;
-    for (let x = -29.6; x <= 29.65; x += 1.66) {
-      if (Math.abs(x) < 0.85 || Math.abs(Math.abs(x) - 15.2) < 0.85) continue;
-      if (rand() > 0.77) continue;
-      addFan(x, y, z, Math.PI);
-    }
-  }
-
-  // South Upper (EU): 6 rows (hidden in match mode when cameras sit on the South side)
-  for (let r = 0; r < 6; r++) {
-    const z = 34.05 + r * 1.716;
-    const y = 9.95 + r * 1.274;
-    for (let x = -29.6; x <= 29.65; x += 1.72) {
-      if (Math.abs(x) < 0.85 || Math.abs(Math.abs(x) - 15.2) < 0.85) continue;
-      if (rand() > 0.78) continue;
-      addFan(x, y, z, Math.PI, { upperSide: 1 });
-    }
-  }
-
-  // 3 Open Corners (NE [+1,-1], SE [+1,+1], SW [-1,+1]; NW [-1,-1] hosts Okraglak!)
+  // 3 open corners (NE [+1,-1], SE [+1,+1], SW [-1,+1]; NW [-1,-1] hosts the Okrąglak!): one fan
+  // on every corner seat brick, facing the pitch square to its row. Upper tier (y > 8) on the
+  // match-camera side is cut together with the stadium cutaway.
   const corners = [
     { sx: 1, sz: -1 }, // NE
     { sx: 1, sz: 1 }, // SE
     { sx: -1, sz: 1 }, // SW
   ];
   for (const { sx, sz } of corners) {
-    // Lower corner rows (4 tiers matching blue seats Y=1.89, 2.73, 3.56, 4.40)
-    for (let r = 0; r < 4; r++) {
-      const y = 1.89 + r * 0.84;
-      const p0x = sx * (35.8 + r * 1.65);
-      const p0z = sz * (24.5 + r * 0.45);
-      const p1x = sx * (33.4 + r * 0.45);
-      const p1z = sz * (25.6 + r * 1.65);
-      const count = 6 + r;
-      for (let i = 0; i <= count; i++) {
-        const t = i / count;
-        if (rand() > 0.84) continue;
-        const fx = THREE.MathUtils.lerp(p0x, p1x, t);
-        const fz = THREE.MathUtils.lerp(p0z, p1z, t);
-        addFan(fx, y, fz, Math.atan2(-fx, -fz));
-      }
-    }
-
-    // Upper corner rows (5 tiers Y=10.54..15.13; camera-side corners cut cleanly in match mode)
-    for (let r = 0; r < 5; r++) {
-      const y = 10.54 + r * 1.15;
-      const p0x = sx * (43.6 + r * 1.68);
-      const p0z = sz * (28.4 + r * 1.35);
-      const p1x = sx * (34.4 + r * 1.35);
-      const p1z = sz * (34.4 + r * 1.68);
-      const count = 8 + r * 2;
-      for (let i = 0; i <= count; i++) {
-        const t = i / count;
-        if (rand() > 0.82) continue;
-        const fx = THREE.MathUtils.lerp(p0x, p1x, t);
-        const fz = THREE.MathUtils.lerp(p0z, p1z, t);
-        addFan(fx, y, fz, Math.atan2(-fx, -fz), { upperSide: sz });
+    for (const [y, pts] of CORNER_SEAT_ROWS) {
+      const n = pts.length / 2;
+      for (let i = 0; i < n; i++) {
+        // row tangent from the neighbouring seats; face along its normal toward the pitch
+        const a = Math.max(0, i - 1);
+        const b = Math.min(n - 1, i + 1);
+        const tx = pts[b * 2] - pts[a * 2];
+        const tz = pts[b * 2 + 1] - pts[a * 2 + 1];
+        const len = Math.hypot(tx, tz) || 1;
+        let nx = -tz / len;
+        let nz = tx / len;
+        if (nx + nz > 0) {
+          nx = -nx;
+          nz = -nz;
+        }
+        if (!take(0.04)) continue;
+        // seats buried in the solid back block of the chamfer
+        if (pts[i * 2] > 46.9 && pts[i * 2 + 1] > 32.9 && y < 16) continue;
+        addFan(sx * pts[i * 2], y, sz * pts[i * 2 + 1], Math.atan2(sx * nx, sz * nz), {
+          upperSide: y > 8 ? sz : 0,
+          jitter: 0.4,
+        });
       }
     }
   }
@@ -955,11 +1129,17 @@ function generateSeatPlacements(lookRand, kit) {
 
 // Parts that ride on the (bobbing, leaning) upper body
 const BODY_KEYS = ['torso', 'head', 'cap', 'beanie', 'hoodUp', 'hoodDown', 'neckScarf'];
+// Standing fans: walker hips (ride with the body) + legs (instead of the seated legs)
+const STANDING_KEYS = ['hips', 'legL', 'legR'];
 
 export class StadiumCrowd {
-  /** @param {{ cutawaySide?: number }} [opts] long side (-1 North, +1 South) whose upper tier hides in Match mode */
-  constructor({ cutawaySide = MATCH_CAMERA_SIDE } = {}) {
+  /**
+   * @param {{ cutawaySide?: number, density?: 'high' | 'low' }} [opts] cutawaySide: long side (-1 North,
+   *   +1 South) whose upper tier hides in Match mode; density: see detectCrowdDensity()
+   */
+  constructor({ cutawaySide = MATCH_CAMERA_SIDE, density = detectCrowdDensity() } = {}) {
     this.cutawaySide = cutawaySide < 0 ? -1 : 1;
+    this.density = density === 'low' ? 'low' : 'high';
     this.mainGroup = new THREE.Group();
     this.mainGroup.name = 'StadiumCrowdMain';
 
@@ -981,6 +1161,10 @@ export class StadiumCrowd {
     this._shoulderPivotY = 0.827;
     this._scarfPivotY = 0.827;
 
+    // Młyn flags (main bucket)
+    this.flags = null;
+    this._flagTime = { value: 0 };
+
     // Reusable scratch transform objects (zero per-frame GC churn!)
     this._tmpObj = new THREE.Object3D();
   }
@@ -993,7 +1177,9 @@ export class StadiumCrowd {
     this._shoulderPivotY = this.kit.shoulderY;
     this._scarfPivotY = this.kit.parts.raisedScarf?.pivotY || this.kit.shoulderY;
 
-    const seats = generateSeatPlacements(createRng(1906), this.kit);
+    const seats = generateSeatPlacements(createRng(1906), this.kit, { density: this.density });
+    // Upper body base: standing fans carry the seated-pose torso on the walker legs
+    for (const s of seats) s.bodyY = s.y + (s.standing ? this.kit.lift * s.scale : 0);
     const mainSeats = [];
     const cutawaySeats = [];
     for (const s of seats) {
@@ -1003,27 +1189,86 @@ export class StadiumCrowd {
 
     this.buckets.push(this._buildBucket(mainSeats, this.mainGroup));
     this.buckets.push(this._buildBucket(cutawaySeats, this.cutawayGroup));
+    this._buildFlags(this.buckets[0]);
 
     this.setMatchCutaway(this.matchCutawayActive);
     this._updateBucketTransforms(this.buckets[0], 0);
     this._updateBucketTransforms(this.buckets[1], 0);
   }
 
+  /** Flags held overhead by standing ultras spread over the Młyn (East stand). */
+  _buildFlags(bucket) {
+    const { seats } = bucket;
+    // [row, z] targets (rows 1..7 of the 11-row Młyn), nearest free standing ultra takes the flag
+    const targets = [
+      [1, -19.0], [3, -14.2], [1, -5.6], [5, -17.6], [3, 4.6], [5, -1.0],
+      [1, 8.2], [7, 6.2], [3, 16.2], [5, 12.6], [1, 19.6], [7, -8.6], [7, 18.4],
+    ];
+    const holders = [];
+    for (const [r, z] of targets) {
+      const x = 37.05 + r * 1.76;
+      let best = -1;
+      let bestD = 1.6;
+      for (let i = 0; i < seats.length; i++) {
+        const st = seats[i];
+        if (!st.isUltra || !st.standing || st.hasRaisedScarf || st.flagHolder) continue;
+        const d = Math.hypot(st.x - x, st.z - z);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      if (best >= 0) {
+        seats[best].flagHolder = true;
+        holders.push(best);
+      }
+    }
+    if (!holders.length) return;
+    const tex = buildFlagTexture();
+    const geometry = createFlagGeometry();
+    const material = flagMaterial(tex, this._flagTime);
+    const n = holders.length;
+    const phase = new Float32Array(n);
+    const design = new Float32Array(n);
+    const mirror = holders.map((_, k) => (k % 2 ? -1 : 1));
+    for (let k = 0; k < n; k++) {
+      phase[k] = seats[holders[k]].phase * 3.7;
+      design[k] = k % 3;
+    }
+    geometry.setAttribute('aFlagPhase', new THREE.InstancedBufferAttribute(phase, 1));
+    geometry.setAttribute('aFlagDesign', new THREE.InstancedBufferAttribute(design, 1));
+    geometry.setAttribute('aFlagMirror', new THREE.InstancedBufferAttribute(new Float32Array(mirror), 1));
+    const im = new THREE.InstancedMesh(geometry, material, n);
+    im.name = 'StadiumCrowdMain_flags';
+    im.frustumCulled = false;
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    bucket.group.add(im);
+    this.disposables.push(im, geometry, material, tex);
+    // registered as a kit part so the stadium applies the stand grade to it like the fans
+    this.kit.parts.flag = { geometry, material, pivotY: 0 };
+    this.flags = { mesh: im, holders, mirror };
+    bucket.flags = this.flags;
+  }
+
   _buildBucket(seats, targetGroup) {
     const kit = this.kit;
     const count = seats.length;
     const meshes = {};
-    const keys = ['legsSeated', 'torso', 'arms', 'head', ...kit.hairKeys, ...BODY_KEYS.slice(2), 'raisedScarf'];
+    const keys = ['legsSeated', ...STANDING_KEYS, 'torso', 'arms', 'head', ...kit.hairKeys, ...BODY_KEYS.slice(2), 'raisedScarf'];
     for (const key of keys) {
       const indices = [];
-      for (let i = 0; i < count; i++) if (kit.hasPart(seats[i].look, key)) indices.push(i);
+      for (let i = 0; i < count; i++) {
+        const s = seats[i];
+        if (key === 'legsSeated' ? s.standing : STANDING_KEYS.includes(key) && !s.standing) continue;
+        if (kit.hasPart(s.look, key)) indices.push(i);
+      }
       const im = kit.makeMesh(key, indices.map((i) => seats[i].look), `${targetGroup.name}_${key}`);
       if (!im) continue;
       targetGroup.add(im);
       this.disposables.push(im, im.geometry);
       meshes[key] = { mesh: im, indices };
     }
-    const bodyKeys = [...BODY_KEYS, ...kit.hairKeys].filter((k) => meshes[k]);
+    const bodyKeys = [...BODY_KEYS, 'hips', ...kit.hairKeys].filter((k) => meshes[k]);
 
     return {
       group: targetGroup,
@@ -1084,6 +1329,8 @@ export class StadiumCrowd {
       }
     }
 
+    this._flagTime.value += step * (this.celebrationTimer > 0 ? 1.9 : this.excitementTimer > 0 ? 1.4 : 1);
+
     for (const bucket of this.buckets) {
       if (!bucket.group.visible) continue;
       this._updateBucketTransforms(bucket, this.elapsed);
@@ -1124,6 +1371,8 @@ export class StadiumCrowd {
         dy += Math.abs(Math.sin(t * 5.2 + s.phase)) * 0.09;
       }
 
+      if (s.flagHolder) armRotX = -1.95 + Math.sin(t * 1.3 + s.phase) * 0.05; // both hands on the pole
+
       if (isWave) {
         const theta = Math.atan2(s.z, s.x);
         let delta = theta - (waveAngleHead - Math.PI);
@@ -1157,7 +1406,7 @@ export class StadiumCrowd {
       fanSwayZ[i] = swayZ;
 
       // Upper-body matrix, shared by torso / head / hair / hats / hoods / neck scarf
-      obj.position.set(s.x, s.y + dy, s.z);
+      obj.position.set(s.x, s.bodyY + dy, s.z);
       obj.rotation.set(leanX, s.yaw, swayZ * 0.5, 'YXZ');
       obj.scale.setScalar(s.scale);
       obj.updateMatrix();
@@ -1167,14 +1416,31 @@ export class StadiumCrowd {
     // 2. Write transforms per InstancedMesh
     // Legs stay grounded on seat (tiny lift when jumping for goals)
     if (meshes.legsSeated) {
-      const im = meshes.legsSeated.mesh;
-      for (let i = 0; i < count; i++) {
+      const { mesh: im, indices } = meshes.legsSeated;
+      for (let k = 0; k < indices.length; k++) {
+        const i = indices[k];
         const s = seats[i];
         obj.position.set(s.x, s.y + Math.max(0, fanDy[i]) * 0.35, s.z);
         obj.rotation.set(0, s.yaw, 0, 'YXZ');
         obj.scale.setScalar(s.scale);
         obj.updateMatrix();
-        im.setMatrixAt(i, obj.matrix);
+        im.setMatrixAt(k, obj.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+    }
+    // Standing ultras: legs hang from the hip pivot and jump with the body
+    for (const key of ['legL', 'legR']) {
+      if (!meshes[key]) continue;
+      const { mesh: im, indices } = meshes[key];
+      const pivot = this.kit.parts[key]?.pivotY || 0;
+      for (let k = 0; k < indices.length; k++) {
+        const i = indices[k];
+        const s = seats[i];
+        obj.position.set(s.x, s.y + Math.max(0, fanDy[i]) + pivot * s.scale, s.z);
+        obj.rotation.set(0, s.yaw, 0, 'YXZ');
+        obj.scale.setScalar(s.scale);
+        obj.updateMatrix();
+        im.setMatrixAt(k, obj.matrix);
       }
       im.instanceMatrix.needsUpdate = true;
     }
@@ -1194,7 +1460,7 @@ export class StadiumCrowd {
       const im = meshes.arms.mesh;
       for (let i = 0; i < count; i++) {
         const s = seats[i];
-        obj.position.set(s.x, s.y + fanDy[i] + armPivotY * s.scale, s.z);
+        obj.position.set(s.x, s.bodyY + fanDy[i] + armPivotY * s.scale, s.z);
         obj.rotation.set(fanArmRotX[i], s.yaw, 0, 'YXZ');
         obj.scale.setScalar(s.scale);
         obj.updateMatrix();
@@ -1210,9 +1476,24 @@ export class StadiumCrowd {
       for (let k = 0; k < idxs.length; k++) {
         const i = idxs[k];
         const s = seats[i];
-        obj.position.set(s.x, s.y + fanDy[i] + scarfPivotY * s.scale, s.z);
+        obj.position.set(s.x, s.bodyY + fanDy[i] + scarfPivotY * s.scale, s.z);
         obj.rotation.set(Math.sin(t * 3.1 + s.phase) * 0.1, s.yaw, fanSwayZ[i] * 1.4, 'YXZ');
         obj.scale.setScalar(s.scale);
+        obj.updateMatrix();
+        im.setMatrixAt(k, obj.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+    }
+
+    // Młyn flags ride on their bearers, poles rocking side to side
+    if (bucket.flags) {
+      const { mesh: im, holders, mirror } = bucket.flags;
+      for (let k = 0; k < holders.length; k++) {
+        const i = holders[k];
+        const s = seats[i];
+        obj.position.set(s.x, s.bodyY + fanDy[i], s.z);
+        obj.rotation.set(0, s.yaw, Math.sin(t * 1.7 + s.phase) * 0.09, 'YXZ');
+        obj.scale.set(s.scale * mirror[k], s.scale, s.scale);
         obj.updateMatrix();
         im.setMatrixAt(k, obj.matrix);
       }
@@ -1226,6 +1507,8 @@ export class StadiumCrowd {
     }
     this.disposables.length = 0;
     this.buckets.length = 0;
+    this.flags = null;
+    if (this.kit?.parts) delete this.kit.parts.flag;
     this.kit?.dispose();
     this.kit = null;
     this.mainGroup.parent?.remove(this.mainGroup);

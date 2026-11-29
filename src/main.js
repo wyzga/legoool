@@ -7,11 +7,18 @@ import { announceGoal } from './game/announcer.js';
 import { pickAutoSquads } from './game/constants.js';
 import { DraftScreen } from './ui/draftScreen.js';
 import { MatchHud } from './ui/matchHud.js';
+import { initLiveMinifigs } from './ui/liveMinifig.js';
 import { TouchControls } from './game/touchControls.js';
 import { GoalCelebrations } from './scene/celebrations.js';
 import { IntroCinematic } from './scene/introCinematic.js';
 import { SuperShot } from './game/superShot.js';
+import { HyperShot } from './game/hyperShot.js';
+import { MatchStats } from './game/matchStats.js';
+import { GoalReplay } from './game/replay.js';
+import { SetPieceHud } from './ui/setPieceHud.js';
 import { installMobileFullscreen } from './game/mobileFullscreen.js';
+import { WEATHER_RULES, WEATHER_CAPTIONS, resolveWeather, setWeatherRules } from './game/weatherRules.js';
+import { WeatherAmbience } from './game/weatherAudio.js';
 
 installMobileFullscreen();
 
@@ -64,6 +71,10 @@ async function bootstrap() {
   let celebrations = null;
   let intro = null; // pre-match cinematic (plays before every kickoff, skippable)
   let superShot = null; // SUPER STRZAŁ: stars meter, slow-mo aim, cinematic unstoppable shot
+  let hyperShot = null; // HIPER STRZAŁ: QTE on a high ball into the box, acrobatic cinematic finish
+  let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
+  let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
+  let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
   let rafId = 0;
   let appMode = 'draft';
   let lastMatchConfig = null;
@@ -107,6 +118,7 @@ async function bootstrap() {
     };
     // Esc / P / Start: skip a running goal celebration, otherwise pause
     const pauseOrSkip = () => {
+      if (appMode === 'match' && replay?.handlePauseRequest()) return; // goal replay: skip it
       if (appMode === 'match' && celebrations?.handlePauseRequest()) return;
       togglePause();
     };
@@ -136,7 +148,7 @@ async function bootstrap() {
       announceGoal(enriched, { audio, engine }); // PA "GOOOL DLA WISŁY KRAKÓW!" ~2.5 s later
       // scorer close-up + celebration pick (S / D / A); after a super shot once its camera hands back
       const startCelebration = () => celebrations?.start(enriched);
-      if (!superShot?.deferCelebration(startCelebration)) startCelebration();
+      if (!superShot?.deferCelebration(startCelebration) && !hyperShot?.deferCelebration(startCelebration)) startCelebration();
     };
 
     const handleMatchEvent = (evt) => {
@@ -149,7 +161,10 @@ async function bootstrap() {
         audio.handleMatchEvent(eventObj);
       }
       superShot?.handleEvent(eventObj); // SUPER stars for ball wins
+      hyperShot?.handleEvent(eventObj); // HIPER: new ball flights, woodwork during its cinematic
+      matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
+      setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
       switch (type) {
         case 'kickoff':
           matchHud?.showToast('Pierwszy gwizdek', 1400);
@@ -233,11 +248,34 @@ async function bootstrap() {
     });
     // Arrows / stick stay screen-relative whichever pitch side the match camera is on
     engine.setScreenBasis?.(world.getScreenBasis?.());
+    matchStats = new MatchStats({ engine });
+    // Weather multipliers (wet pitch = faster ball, snow = slower...) read by physics / AI / engine
+    engine.weather = WEATHER_RULES;
+    const weatherAmbience = new WeatherAmbience({ audio });
+    const WEATHER_TOASTS = {
+      rain: 'Deszcz: mokra murawa, piłka szybciej się toczy',
+      snow: 'Śnieg: piłka zwalnia, trudniej przyspieszyć',
+      mist: 'Mgła nad Reymonta: słabsza widoczność',
+    };
+    // 'Losowa' is rolled once per config, so a rematch keeps the same evening
+    const applyWeather = (config) => {
+      if (!config.weather) config.weather = resolveWeather(config.weatherChoice);
+      config.weatherCaption = WEATHER_CAPTIONS[config.weather];
+      setWeatherRules(config.weather);
+      world.setWeather?.(config.weather);
+      weatherAmbience.start(config.weather);
+    };
+    const clearWeather = () => {
+      setWeatherRules('clear');
+      world.setWeather?.('clear');
+      weatherAmbience.stop();
+    };
 
     // Every match start runs the intro first; the real kickoff happens at its final black frame
     const startMatchWithConfig = (config) => {
       lastMatchConfig = config;
       audio?.unlock?.();
+      applyWeather(config);
       menuMusic?.stop();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       if (!intro) {
@@ -270,6 +308,9 @@ async function bootstrap() {
       }
 
       superShot?.resetMatch();
+      hyperShot?.resetMatch();
+      matchStats?.reset();
+      setPieceHud?.reset();
       engine.startMatch({
         redSquad: config.redSquad,
         blueSquad: config.blueSquad,
@@ -278,6 +319,9 @@ async function bootstrap() {
       });
 
       appMode = 'match';
+      if (WEATHER_TOASTS[config.weather]) {
+        setTimeout(() => appMode === 'match' && matchHud?.showToast(WEATHER_TOASTS[config.weather], 2600), 1800);
+      }
     };
 
     const handleRematch = () => {
@@ -291,6 +335,7 @@ async function bootstrap() {
       appMode = 'intro';
       intro.play(lastMatchConfig, {
         onStart: () => {
+          replay?.cancel();
           celebrations?.cancel();
           audio?.stopAmbient?.();
           matchHud.resetMatchUi();
@@ -313,8 +358,12 @@ async function bootstrap() {
         document.activeElement.blur();
       }
 
+      replay?.cancel();
       celebrations?.cancel();
       superShot?.resetMatch();
+      hyperShot?.resetMatch();
+      matchStats?.reset();
+      setPieceHud?.reset();
       if (typeof engine.rematch === 'function') {
         engine.rematch();
       } else {
@@ -326,10 +375,14 @@ async function bootstrap() {
     };
 
     const handleReturnToDraft = () => {
+      replay?.cancel();
       celebrations?.cancel();
       superShot?.cancel();
+      hyperShot?.cancel();
+      setPieceHud?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
+      clearWeather();
       matchHud.resetMatchUi();
       matchHud.hide();
       world.setDraftMode(true);
@@ -337,6 +390,9 @@ async function bootstrap() {
       appMode = 'draft';
       menuMusic?.start();
     };
+
+    // Live 3D minifigs instead of the portrait photos (draft, HUD, goal pop-up); null = photos stay
+    initLiveMinifigs({ factory: world.playerFactory, audio, ballModel: world.ballVisual?.ballModel });
 
     draftScreen = new DraftScreen(draftLayer, {
       roster,
@@ -360,6 +416,7 @@ async function bootstrap() {
       },
       onRematch: handleRematch,
       onReturnToDraft: handleReturnToDraft,
+      getMatchSummary: (state) => matchStats?.getSummary(state) ?? null,
     });
 
     // Phone / tablet: floating joystick + action buttons feeding the same InputController
@@ -371,6 +428,18 @@ async function bootstrap() {
     intro = new IntroCinematic({ world, audio, roster });
 
     superShot = new SuperShot({ engine, world, audio, onToast: (text, ms) => matchHud?.showToast(text, ms) });
+    hyperShot = new HyperShot({ engine, world, audio, isBusy: () => Boolean(superShot?.active) });
+    // Goal replay after the celebration (not for super / hiper shot goals: their cinematic is the replay)
+    replay = new GoalReplay({
+      world,
+      engine,
+      celebrations,
+      hudRoot: hudLayer,
+      isBusy: () => Boolean(superShot?.active || hyperShot?.active),
+      onStart: () => matchHud?.hideGoalBanner?.(),
+    });
+    // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
+    setPieceHud = new SetPieceHud({ engine, world, audio, hud: matchHud, container: hudLayer });
 
     // Draft music: scheduled now, audible once the first gesture unlocks the AudioContext
     menuMusic = new MenuMusic({ audio });
@@ -413,13 +482,23 @@ async function bootstrap() {
       intro?.update(dt);
 
       if (appMode === 'match') {
-        // super shot slow motion: the engine and the minifigs run at its time scale
-        engine.update(dt * (superShot ? superShot.preUpdate(dt) : 1));
+        // super / hiper shot slow motion: the engine and the minifigs run at their time scale
+        const ssScale = superShot ? superShot.preUpdate(dt) : 1;
+        const hsScale = hyperShot ? hyperShot.preUpdate(dt) : 1;
+        const simDt = dt * ssScale * hsScale;
+        // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
+        if (!replay?.preUpdate(simDt, dt)) engine.update(simDt);
         const state = engine.getState();
+        replay?.record(state, simDt);
+        matchStats?.update(state, simDt);
         superShot?.update(state, dt);
+        hyperShot?.update(state, dt);
         celebrations?.update(state, dt);
-        world.timeScale = superShot ? superShot.timeScale : 1;
-        world.syncState(state, dt);
+        world.timeScale = (superShot ? superShot.timeScale : 1) * (hyperShot ? hyperShot.timeScale : 1);
+        const replayView = replay?.view(dt);
+        if (replayView) world.timeScale = replay.timeScale;
+        world.syncState(replayView || state, dt);
+        if (!replayView) setPieceHud?.update(state, dt);
         matchHud.update(state);
         touchControls?.update(state);
       } else {
@@ -444,7 +523,11 @@ async function bootstrap() {
       touchControls?.dispose?.();
       celebrations?.dispose?.();
       superShot?.dispose?.();
+      hyperShot?.dispose?.();
+      setPieceHud?.dispose?.();
+      replay?.dispose?.();
       intro?.dispose?.();
+      weatherAmbience.dispose();
     });
   } catch (err) {
     console.error('[LEGO Wisła Kraków 6v6] Błąd uruchamiania gry:', err);

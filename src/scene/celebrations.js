@@ -28,8 +28,8 @@ import { attackDir, oppGoalX } from '../game/sides.js';
 
 export const CELEBRATIONS = Object.freeze([
   Object.freeze({ id: 'slide', name: 'Ślizg na kolanach', key: 'S', pad: 'a', action: 'passPressed', duration: 4.5 }),
-  Object.freeze({ id: 'plane', name: 'Samolot', key: 'D', pad: 'b', action: 'shootPressed', duration: 4.6 }),
-  Object.freeze({ id: 'kiss', name: 'Całus herbu', key: 'A', pad: 'x', action: 'lobPressed', duration: 4.8 }),
+  Object.freeze({ id: 'plane', name: 'Samolot', key: 'D', pad: 'x', action: 'shootPressed', duration: 4.6 }),
+  Object.freeze({ id: 'kiss', name: 'Całus herbu', key: 'A', pad: 'b', action: 'lobPressed', duration: 4.8 }),
 ]);
 
 const TIMING = Object.freeze({

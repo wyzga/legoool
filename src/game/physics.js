@@ -7,6 +7,7 @@
 
 import { PITCH, BALL_RADIUS, PLAYER_RADIUS, FEEL_TUNING } from './constants.js';
 import { teamAttackingEnd, teamDefendingEnd, forwardYaw } from './sides.js';
+import { WEATHER_RULES as WX } from './weatherRules.js'; // wet / snowy pitch multipliers
 
 export const GRAVITY = -24.0;
 // Rolling resistance: exponential (per s) + constant deceleration (u/s^2). Lower = passes roll truer.
@@ -395,19 +396,21 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
       if (ball.pos.y <= BALL_RADIUS) {
         ball.pos.y = BALL_RADIUS;
         if (ball.vel.y < -1.15) {
-          ball.vel.y = -ball.vel.y * BOUNCE_RESTITUTION;
+          ball.vel.y = -ball.vel.y * BOUNCE_RESTITUTION * WX.bounce;
+          ball.vel.x *= WX.skid;
+          ball.vel.z *= WX.skid;
           ball.curve *= 0.5;
         } else {
           ball.vel.y = 0;
         }
 
-        const groundFactor = Math.exp(-GROUND_FRICTION * subDt);
+        const groundFactor = Math.exp(-GROUND_FRICTION * WX.friction * subDt);
         ball.vel.x *= groundFactor;
         ball.vel.z *= groundFactor;
 
         const hSpeed = Math.hypot(ball.vel.x, ball.vel.z);
         if (hSpeed > 0.001) {
-          const drop = Math.min(hSpeed, GROUND_COULOMB * subDt);
+          const drop = Math.min(hSpeed, GROUND_COULOMB * WX.coulomb * subDt);
           const scale = (hSpeed - drop) / hSpeed;
           ball.vel.x *= scale;
           ball.vel.z *= scale;
@@ -712,8 +715,8 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
     z = nz;
     if (y <= BALL_RADIUS) {
       y = BALL_RADIUS;
-      vy = vy < -1.15 ? -vy * BOUNCE_RESTITUTION : 0;
-      const g = Math.exp(-GROUND_FRICTION * step);
+      vy = vy < -1.15 ? -vy * BOUNCE_RESTITUTION * WX.bounce : 0;
+      const g = Math.exp(-GROUND_FRICTION * WX.friction * step);
       vx *= g;
       vz *= g;
       curve *= vy > 0 ? 0.5 : 1;

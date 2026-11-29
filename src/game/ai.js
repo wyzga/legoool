@@ -7,9 +7,10 @@
 //   ball carrier while 1 covers and others mark), progressive passing upfield, dribbling around tackles,
 //   and accurate shooting inside range scaled by difficulty!
 
-import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING } from './constants.js';
+import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING } from './constants.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
+import { WEATHER_RULES } from './weatherRules.js';
 
 export function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -188,7 +189,7 @@ export function movePlayerToward(
   }
 
   // Responsive arcade-sim acceleration
-  const accel = isControlled ? 38.0 : 28.0;
+  const accel = (isControlled ? 38.0 : 28.0) * WEATHER_RULES.accel; // snow: slower to get going
   const blend = 1 - Math.exp(-accel * dt * 0.45);
   player.vel.x += (desiredVx - player.vel.x) * blend;
   player.vel.z += (desiredVz - player.vel.z) * blend;
@@ -468,7 +469,10 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   }
 
   // 4. Shot stopping: reaction delay -> read -> block or dive
-  const curveScale = T.CURVE_READ_MIN + (T.CURVE_READ_MAX - T.CURVE_READ_MIN) * norm;
+  // a deliberate finesse curler (matchEngine ball.finesseSeq) is read a little late
+  const finesseShot = ball.shotInFlight && ball.finesseSeq != null && ball.finesseSeq === ball.shotSeq;
+  const curveScale =
+    (T.CURVE_READ_MIN + (T.CURVE_READ_MAX - T.CURVE_READ_MIN) * norm) * (finesseShot ? SHOT_STYLE_TUNING.FINESSE_GK_CURVE_READ : 1);
   const threat = readIncomingThreat(ball, gk, curveScale);
   if (threat) {
     const key = ball.shotInFlight ? `s${ball.shotSeq}` : `t${ball.lastTouchPlayerId}`;
@@ -480,6 +484,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       if (Math.random() < T.READ_CHANCE_BASE + T.READ_CHANCE_SKILL * norm) react = T.READ_REACT;
       react += (Math.random() * 2 - 1) * T.REACT_JITTER;
       if (unset) react += T.UNSET_REACT_PENALTY;
+      if (finesseShot) react += SHOT_STYLE_TUNING.FINESSE_GK_REACT_EXTRA; // the curler from outside the post freezes him
       let err = gaussian() * T.READ_ERROR * (1.15 - 0.75 * norm) * clamp(threat.speed / 35, 0.5, 1.4);
       if (Math.random() < T.MISTAKE_CHANCE * (1.4 - norm)) {
         react += T.MISTAKE_EXTRA_REACT;
@@ -512,7 +517,9 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     const dz = readZ - gk.pos.z;
     const tLeft = Math.max(0.05, cross.t);
 
-    if (Math.abs(dz) <= T.BLOCK_REACH && cross.y < T.STAND_TOP - 0.15) {
+    // a slow lob / chip dropping onto me (still within a stretch of the arms): stand tall and claim it
+    const loopingAtMe = cross.y < T.STAND_TOP + 0.9 && Math.hypot(ball.vel.x, ball.vel.z) < 22;
+    if (Math.abs(dz) <= T.BLOCK_REACH && (cross.y < T.STAND_TOP - 0.15 || loopingAtMe)) {
       // Ball is (nearly) at me: spread / shuffle into its path
       const vz = clamp(dz / tLeft, -T.BLOCK_SHUFFLE_SPEED, T.BLOCK_SHUFFLE_SPEED);
       gk.vel.x *= Math.exp(-10 * dt);
