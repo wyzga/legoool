@@ -1,7 +1,7 @@
 // Intro-only: Wisła fans streaming across the main-gate plaza (ul. Reymonta, north side)
-// and queueing at the glass turnstile doors. Same minifig fans as the stands: geometry, materials
-// and atlases come from the shared FanKit loaded by StadiumCrowd (fans.glb = the players'
-// minifig), looks from createFanLook; the walkers add standing minifig legs with a walk cycle.
+// and queueing at the glass turnstile doors. Same Klocuch fans as the stands: geometry, materials
+// and atlases come from the shared FanKit built by StadiumCrowd (klocuchFan.js = a low-poly
+// version of the players' figure), looks from createFanLook; the walkers add standing legs with a walk cycle.
 // Owns only its InstancedMeshes (+ their geometry clones) and disposes them with the intro.
 import * as THREE from 'three';
 import { createFanLook } from './crowd.js';
@@ -83,7 +83,7 @@ export class GateFans {
         phase: rand(),
         side: slab ? 0 : Math.sign(doorX),
         jx: (rand() - 0.5) * 0.5,
-        // players are 59.3 x the minifig, fans.glb is 42 x -> same size as the players
+        // fan-scale Klocuch (klocuchFan.js) scaled up to the size of the players
         scale: 1.3 + rand() * 0.12,
         stride: rand() * Math.PI * 2,
         look,

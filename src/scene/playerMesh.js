@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { attackDir } from '../game/sides.js';
+import { buildKlocuchFigure, createKlocuchFaceTexture, klocuchDims, klocuchRig } from './klocuchFigure.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 
@@ -207,23 +208,18 @@ export const ANIM_TUNING = {
   NEAR_MISS_SEC: 1.6,
 };
 
-// Rig dimensions in game units (minifig-base.glb scaled to 2.35 tall)
+// Rig dimensions in game units: the Klocuch figure (klocuchFigure.js, 'standard' preset, scaled to
+// TARGET_MINIFIG_HEIGHT incl. hair). Hip / boot points + hips, shoulders and head top (BODY_PTS)
+// feed the ground lock.
+const KLOCUCH_DIMS = klocuchDims('standard');
+const KLOCUCH_RIG = klocuchRig(KLOCUCH_DIMS, TARGET_MINIFIG_HEIGHT / KLOCUCH_DIMS.height);
 const RIG = {
-  HIP_Y: 0.5875,
-  HIP_X: 0.2516,
-  TOE_Z: 0.326,
-  HEEL_Z: -0.224,
+  HIP_Y: KLOCUCH_RIG.HIP_Y,
+  HIP_X: KLOCUCH_RIG.HIP_X,
+  TOE_Z: KLOCUCH_RIG.TOE_Z,
+  HEEL_Z: KLOCUCH_RIG.HEEL_Z,
 };
-const BODY_PTS = [
-  // hip block corners, shoulders, head top (used by the ground lock)
-  [0.455, RIG.HIP_Y - 0.065, 0.234],
-  [-0.455, RIG.HIP_Y - 0.065, 0.234],
-  [0.455, RIG.HIP_Y - 0.065, -0.234],
-  [-0.455, RIG.HIP_Y - 0.065, -0.234],
-  [0.46, 1.5, 0],
-  [-0.46, 1.5, 0],
-  [0, 2.3, 0],
-];
+const BODY_PTS = KLOCUCH_RIG.BODY_PTS;
 
 const POSE_KEYS = ['legL', 'legR', 'armL', 'armR', 'sprL', 'sprR', 'lift', 'pitch', 'roll', 'head', 'twist', 'spin', 'lock'];
 const newPose = () => ({ legL: 0, legR: 0, armL: 0, armR: 0, sprL: 0, sprR: 0, lift: 0, pitch: 0, roll: 0, head: 0, twist: 0, spin: 0, lock: 1 });
@@ -447,7 +443,7 @@ const FALL_KEYS = [
 
 // Conceded a goal
 const DEJECTED = {
-  head: { armL: -2.92, armR: -2.92, sprL: -0.34, sprR: 0.34, pitch: -0.05 }, // hands on head
+  head: { armL: -2.92, armR: -2.92, sprL: -0.17, sprR: 0.17, pitch: -0.05 }, // hands on head (resting on the hair, Klocuch head is wide)
   knees: { pitch: 0.5, legL: -0.42, legR: -0.46, armL: -0.6, armR: -0.6, sprL: 0.1, sprR: -0.1 }, // hands on knees
   hips: { armL: 0.38, sprL: 0.62, armR: 0.38, sprR: -0.62, pitch: 0.04 }, // hands on hips
   sit: { legL: -1.45, legR: -1.32, pitch: -0.42, armL: 0.85, sprL: 0.32, armR: 0.85, sprR: -0.32 }, // keeper sits down
@@ -492,79 +488,6 @@ function getTexKey(playerData) {
   if (playerData?.texKey) return playerData.texKey;
   const idxStr = String(playerData?.idx ?? 1).padStart(2, '0');
   return `${idxStr}_${playerData?.slug || 'player'}`;
-}
-
-function buildFallbackMinifigRig() {
-  const root = new THREE.Group();
-  root.name = 'FallbackMinifig';
-
-  const makeBox = (name, w, h, d, color) => {
-    const m = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.22 })
-    );
-    m.name = name;
-    return m;
-  };
-
-  const hips = makeBox('Hips', 0.015, 0.004, 0.008, 0xf4f5f7);
-  hips.position.y = 0.014;
-  root.add(hips);
-
-  const legL = new THREE.Group();
-  legL.name = 'Leg_L';
-  legL.position.set(0.004, 0.01, 0);
-  const legLM = makeBox('Leg_L_Mesh', 0.0068, 0.013, 0.008, 0xf4f5f7);
-  legLM.position.y = -0.0035;
-  legL.add(legLM);
-  root.add(legL);
-
-  const legR = new THREE.Group();
-  legR.name = 'Leg_R';
-  legR.position.set(-0.004, 0.01, 0);
-  const legRM = makeBox('Leg_R_Mesh', 0.0068, 0.013, 0.008, 0xf4f5f7);
-  legRM.position.y = -0.0035;
-  legR.add(legRM);
-  root.add(legR);
-
-  const torso = makeBox('Torso', 0.0145, 0.0126, 0.008, 0xa60615);
-  torso.position.y = 0.022;
-  root.add(torso);
-
-  const armL = new THREE.Group();
-  armL.name = 'Arm_L';
-  armL.position.set(0.009, 0.0265, 0);
-  const armLM = makeBox('Arm_L_Mesh', 0.0042, 0.011, 0.0042, 0xa60615);
-  armLM.position.y = -0.005;
-  armL.add(armLM);
-  const handL = makeBox('Hand_L', 0.0035, 0.0035, 0.0035, 0xf2c89e);
-  handL.position.y = -0.011;
-  armL.add(handL);
-  root.add(armL);
-
-  const armR = new THREE.Group();
-  armR.name = 'Arm_R';
-  armR.position.set(-0.009, 0.0265, 0);
-  const armRM = makeBox('Arm_R_Mesh', 0.0042, 0.011, 0.0042, 0xa60615);
-  armRM.position.y = -0.005;
-  armR.add(armRM);
-  const handR = makeBox('Hand_R', 0.0035, 0.0035, 0.0035, 0xf2c89e);
-  handR.position.y = -0.011;
-  armR.add(handR);
-  root.add(armR);
-
-  const head = new THREE.Group();
-  head.name = 'Head';
-  head.position.set(0, 0.0293, 0);
-  const headM = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0051, 0.0051, 0.009, 20),
-    new THREE.MeshStandardMaterial({ color: 0xf2c89e, roughness: 0.22 })
-  );
-  headM.position.y = 0.0045;
-  head.add(headM);
-  root.add(head);
-
-  return root;
 }
 
 export class LegoPlayerVisual {
@@ -1618,116 +1541,23 @@ export class PlayerMeshFactory {
     this.maxAnisotropy = maxAnisotropy;
     this.texLoader = new THREE.TextureLoader();
     this.texCache = new Map();
+    this.faceCache = new Map(); // painted Klocuch faces, one per player look
 
-    this.baseMinifig = null;
-    this.hairLibrary = new Map();
-    this.defaultHairName = null;
-
+    this.ready = false;
     this.manifest = null;
     this.gkManifest = null;
     this.shadowTex = createSoftShadowTex();
 
-    this.scaleFactor = 58.0;
-    this.soleOffsetY = 0;
+    // Klocuch faces +Z and swings its limbs like the old rig: no axis fix-up needed
     this.modelFacingYawOffset = 0;
     this.limbSwingSign = 1;
   }
 
   async init(gltfLoader, manifest, gkManifest = null) {
+    // gltfLoader is unused since the Klocuch figure is built in code (kept for the call signature)
     this.manifest = manifest || {};
     this.gkManifest = gkManifest || null;
-
-    const minifigPath =
-      manifest?.paths?.minifigBase ||
-      manifest?.paths?.minifig ||
-      manifest?.minifig?.path ||
-      `${import.meta.env.BASE_URL}assets/minifig-base.glb`;
-    const hairsPath =
-      manifest?.paths?.hairs ||
-      manifest?.hairs?.path ||
-      `${import.meta.env.BASE_URL}assets/hairs.glb`;
-
-    // Determine facing offset so local +Z is ALWAYS player's forward facing direction
-    const facing = String(
-      manifest?.minifig?.facingAxis ||
-        manifest?.minifig?.facing ||
-        manifest?.minifigFacing ||
-        '+Z'
-    )
-      .trim()
-      .toUpperCase();
-
-    if (facing === '+Z' || facing === 'Z') {
-      this.modelFacingYawOffset = 0;
-      this.limbSwingSign = 1;
-    } else if (facing === '-Z') {
-      this.modelFacingYawOffset = Math.PI;
-      this.limbSwingSign = -1;
-    } else if (facing === '+X' || facing === 'X') {
-      this.modelFacingYawOffset = -Math.PI / 2;
-      this.limbSwingSign = 1;
-    } else if (facing === '-X') {
-      this.modelFacingYawOffset = Math.PI / 2;
-      this.limbSwingSign = -1;
-    }
-
-    // Load minifig-base.glb and hairs.glb in parallel
-    const [minifigRes, hairsRes] = await Promise.allSettled([
-      gltfLoader.loadAsync(minifigPath),
-      gltfLoader.loadAsync(hairsPath),
-    ]);
-
-    if (minifigRes.status === 'fulfilled') {
-      this.baseMinifig = minifigRes.value.scene;
-      this.baseMinifig.updateMatrixWorld(true);
-
-      const box = new THREE.Box3().setFromObject(this.baseMinifig);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-
-      if (Number.isFinite(manifest?.minifig?.scaleToGame235) && manifest.minifig.scaleToGame235 > 0) {
-        this.scaleFactor = manifest.minifig.scaleToGame235;
-      } else {
-        const measuredH =
-          manifest?.minifig?.height ||
-          manifest?.minifigHeight ||
-          (size.y > 0.001 ? size.y : 0.0396);
-        this.scaleFactor = TARGET_MINIFIG_HEIGHT / measuredH;
-      }
-      this.soleOffsetY = -box.min.y * this.scaleFactor;
-    } else {
-      console.warn('[PlayerMeshFactory] Failed to load minifig-base.glb, using fallback rig:', minifigRes.reason);
-      this.baseMinifig = buildFallbackMinifigRig();
-      this.scaleFactor = TARGET_MINIFIG_HEIGHT / 0.0396;
-      this.soleOffsetY = 0;
-    }
-
-    if (hairsRes.status === 'fulfilled') {
-      const hairScene = hairsRes.value.scene;
-      hairScene.updateMatrixWorld(true);
-      hairScene.children.forEach((child) => {
-        const key = (child.name || '').trim();
-        if (key) {
-          this.hairLibrary.set(key, child);
-          this.hairLibrary.set(key.toLowerCase(), child);
-          if (!this.defaultHairName) this.defaultHairName = key;
-        }
-      });
-      if (this.hairLibrary.size === 0) {
-        hairScene.traverse((node) => {
-          if (node !== hairScene && (node.isMesh || node.children.length > 0) && node.name) {
-            const k = node.name.trim();
-            if (!this.hairLibrary.has(k)) {
-              this.hairLibrary.set(k, node);
-              this.hairLibrary.set(k.toLowerCase(), node);
-              if (!this.defaultHairName) this.defaultHairName = k;
-            }
-          }
-        });
-      }
-    } else {
-      console.warn('[PlayerMeshFactory] Failed to load hairs.glb:', hairsRes.reason);
-    }
+    this.ready = true;
   }
 
   _getTextureExt() {
@@ -1777,7 +1607,7 @@ export class PlayerMeshFactory {
         // Silent fallback if an optional texture is missing
       }
     );
-    // CRITICAL for Blender glTF UVs: glTF uses flipY = false!
+    // Kit prints use image-space UVs (v = 0 at the top), as the old glTF rig did
     tex.flipY = false;
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = this.maxAnisotropy;
@@ -1787,40 +1617,23 @@ export class PlayerMeshFactory {
     return tex;
   }
 
-  _findNode(root, candidates) {
-    const lowerSet = candidates.map((c) => c.toLowerCase());
-    let exactMatch = null;
-    let partialMatch = null;
-    root.traverse((n) => {
-      if (exactMatch) return;
-      const ln = (n.name || '').toLowerCase();
-      for (const c of lowerSet) {
-        if (ln === c) {
-          exactMatch = n;
-          return;
-        }
-        if (!partialMatch && ln.includes(c)) {
-          partialMatch = n;
-        }
-      }
-    });
-    return exactMatch || partialMatch;
+  _faceTexture(look) {
+    const key = [look.texKey, look.skinHex, look.hairHex, look.hairStyle, look.beard, look.beardHex, look.browHex, look.browStyle, look.expr].join('|');
+    let tex = this.faceCache.get(key);
+    if (!tex) {
+      tex = createKlocuchFaceTexture(look, this.maxAnisotropy);
+      this.faceCache.set(key, tex);
+    }
+    return tex;
   }
 
   createPlayerVisual({ id, team, slot, isGK, playerData }) {
-    const clone = this.baseMinifig.clone(true);
-    clone.scale.setScalar(this.scaleFactor);
-    clone.position.y = this.soleOffsetY;
-
     const isGkKit = Boolean(isGK || slot === 0 || playerData?.pos === 'Bramkarze');
     const kit = isGkKit ? 'gk' : team === 'blue' ? 'blue' : 'red';
     const ext = isGkKit
       ? (this.gkManifest?.texExt || this.gkManifest?.ext || 'png').replace(/^\./, '')
       : this._getTextureExt();
-    const faceExt = this._getTextureExt();
-
     const kitDir = this._getTexBaseDir(kit);
-    const faceDir = this._getTexBaseDir('red');
 
     const skinKey = playerData?.skin || 'light_nougat';
     const skinHex = playerData?.skinHex || SKIN_HEX_FALLBACK[skinKey] || '#F2C89E';
@@ -1830,139 +1643,39 @@ export class PlayerMeshFactory {
       : this.manifest?.kits?.[kit]?.jerseyHex || KIT_BASE_HEX[kit];
     const gloveHex =
       this.gkManifest?.gloveHex || this.manifest?.kits?.gk?.gloveHex || GK_GLOVE_HEX;
+    const stripeHex = isGkKit ? this.gkManifest?.colors?.accentLimeHex || '#D4FF28' : KIT_BASE_HEX[kit];
     const texKey = getTexKey(playerData);
 
-    // Cached textures
-    const texFace = this._loadTexture(`${faceDir}/face_${texKey}.${faceExt}`, true);
-    const texTorsoFront = this._loadTexture(`${kitDir}/torso_front_${skinKey}.${ext}`, false);
-    const texTorsoBack = this._loadTexture(`${kitDir}/torso_back_${texKey}.${ext}`, false);
-    const texLegsFront = this._loadTexture(`${kitDir}/legs_front_${texKey}.${ext}`, false);
-    const texLegsBack = this._loadTexture(`${kitDir}/legs_back_${skinKey}.${ext}`, false);
-    const texSleeveL = this._loadTexture(`${kitDir}/sleeve_left.${ext}`, true);
-    const texSleeveR = this._loadTexture(`${kitDir}/sleeve_right.${ext}`, true);
-
-    const ownedMaterials = [];
-    const makeAbsMat = (hex, roughness = 0.22, metalness = 0.03) => {
-      const m = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(hex),
-        roughness,
-        metalness,
-      });
-      ownedMaterials.push(m);
-      return m;
+    // Cached kit prints (same files as before: numbers, names, stars, sponsors)
+    const textures = {
+      torsoFront: this._loadTexture(`${kitDir}/torso_front_${skinKey}.${ext}`, false),
+      torsoBack: this._loadTexture(`${kitDir}/torso_back_${texKey}.${ext}`, false),
+      legsFront: this._loadTexture(`${kitDir}/legs_front_${texKey}.${ext}`, false),
+      legsBack: this._loadTexture(`${kitDir}/legs_back_${skinKey}.${ext}`, false),
+      sleeveL: this._loadTexture(`${kitDir}/sleeve_left.${ext}`, true),
+      sleeveR: this._loadTexture(`${kitDir}/sleeve_right.${ext}`, true),
     };
-    const makePrintMat = (tex, roughness = 0.2) => {
-      const m = new THREE.MeshStandardMaterial({
-        map: tex,
-        color: 0xffffff,
-        roughness,
-        metalness: 0.02,
-      });
-      ownedMaterials.push(m);
-      return m;
-    };
+    const look = { ...(playerData || {}), texKey, skinHex, hairHex };
+    textures.face = this._faceTexture(look);
 
-    const matSkin = makeAbsMat(skinHex, 0.24);
-    const matHand = isGkKit ? makeAbsMat(gloveHex, 0.34, 0.06) : matSkin;
-    const matJerseyBase = makeAbsMat(baseHex, 0.2);
-    const matPoloWhite = makeAbsMat('#F4F6F9', 0.22);
-    const matFace = makePrintMat(texFace, 0.22);
-    const matTorsoFront = makePrintMat(texTorsoFront, 0.2);
-    const matTorsoBack = makePrintMat(texTorsoBack, 0.2);
-    const matLegsFront = makePrintMat(texLegsFront, 0.2);
-    const matLegsBack = makePrintMat(texLegsBack, 0.2);
-    const matSleeveL = makePrintMat(texSleeveL, 0.2);
-    const matSleeveR = makePrintMat(texSleeveR, 0.2);
-
-    // Exact material-slot lookup table matching minifig-base.glb & manifest.json!
-    const byMatName = {
-      mat_legs_front: matLegsFront,
-      mat_legs_back: matLegsBack,
-      mat_torso_base: matJerseyBase,
-      mat_torso_front: matTorsoFront,
-      mat_torso_back: matTorsoBack,
-      mat_sleeve_left: matSleeveL,
-      mat_sleeve_right: matSleeveR,
-      mat_skin: matSkin,
-      mat_head_face: matFace,
-      mat_hand: matHand,
-      mat_polo_collar: matPoloWhite,
-    };
-
-    // Locate articulated rig nodes
-    const nodeHips = this._findNode(clone, ['Hips', 'Minifig_Hips']);
-    const nodeLegL = this._findNode(clone, ['Leg_L', 'Minifig_Leg_Left', 'Leg_Left']);
-    const nodeLegR = this._findNode(clone, ['Leg_R', 'Minifig_Leg_Right', 'Leg_Right']);
-    const nodeTorso = this._findNode(clone, ['Torso', 'Minifig_Torso']);
-    const nodePolo = this._findNode(clone, ['PoloCollar', 'Minifig_Polo_Collar', 'Polo_Collar']);
-    const nodeArmL = this._findNode(clone, ['Arm_L', 'Minifig_Arm_Left', 'Arm_Left']);
-    const nodeArmR = this._findNode(clone, ['Arm_R', 'Minifig_Arm_Right', 'Arm_Right']);
-    const nodeHandL = this._findNode(clone, ['Hand_L', 'Minifig_Hand_Left', 'Hand_Left']);
-    const nodeHandR = this._findNode(clone, ['Hand_R', 'Minifig_Hand_Right', 'Hand_Right']);
-    const nodeHead = this._findNode(clone, ['Head', 'Minifig_Head']);
-
-    // Show 3D PoloCollar ONLY on Blue outfield kit (never Red or Pink GK!)
-    if (nodePolo) {
-      nodePolo.visible = !isGkKit && team === 'blue';
-    }
-
-    // Single exact material-slot assignment pass across all glTF primitives!
-    const resolveMaterial = (origMat, meshName) => {
-      const mname = (origMat?.name || '').toLowerCase();
-      if (byMatName[mname]) return byMatName[mname];
-
-      const nlow = (meshName || '').toLowerCase();
-      if (mname.includes('head_face') || mname.includes('face')) return matFace;
-      if (mname.includes('torso_front')) return matTorsoFront;
-      if (mname.includes('torso_back')) return matTorsoBack;
-      if (mname.includes('torso_base')) return matJerseyBase;
-      if (mname.includes('legs_front')) return matLegsFront;
-      if (mname.includes('legs_back')) return matLegsBack;
-      if (mname.includes('sleeve_left')) return matSleeveL;
-      if (mname.includes('sleeve_right')) return matSleeveR;
-      if (mname.includes('polo')) return matPoloWhite;
-      if (mname.includes('hand') || nlow.includes('hand')) return matHand;
-      if (mname.includes('skin') || nlow.includes('neck') || nlow.includes('head')) return matSkin;
-      if (nlow.includes('leg') || nlow.includes('hip')) return matLegsFront;
-      return matJerseyBase;
-    };
-
-    clone.traverse((child) => {
-      if (!child.isMesh) return;
-      child.castShadow = true;
-      child.receiveShadow = true;
-      if (Array.isArray(child.material)) {
-        child.material = child.material.map((m) => resolveMaterial(m, child.name));
-      } else {
-        child.material = resolveMaterial(child.material, child.name);
-      }
+    const fig = buildKlocuchFigure({
+      textures,
+      colors: {
+        skin: skinHex,
+        hair: hairHex,
+        jersey: baseHex,
+        glove: gloveHex,
+        bootStripe: stripeHex,
+        // white polo collar only on the blue outfield kit (as the old PoloCollar node)
+        collar: !isGkKit && team === 'blue' ? '#F4F6F9' : null,
+      },
+      look,
+      preset: 'standard',
+      height: TARGET_MINIFIG_HEIGHT,
+      gloves: isGkKit,
+      longSleeves: isGkKit,
+      maxAnisotropy: this.maxAnisotropy,
     });
-
-    // Attach sculpted 3D LEGO hairpiece directly to Head node in Head_local space!
-    if (nodeHead && this.hairLibrary.size > 0) {
-      const styleKey = playerData?.hairStyle || this.defaultHairName;
-      const hairTemplate =
-        this.hairLibrary.get(styleKey) ||
-        this.hairLibrary.get((styleKey || '').toLowerCase()) ||
-        this.hairLibrary.get(this.defaultHairName);
-
-      if (hairTemplate) {
-        const hairClone = hairTemplate.clone(true);
-        hairClone.position.set(0, 0, 0);
-        hairClone.rotation.set(0, 0, 0);
-        hairClone.scale.set(1, 1, 1);
-
-        const matHair = makeAbsMat(hairHex, 0.34, 0.02);
-        hairClone.traverse((c) => {
-          if (c.isMesh) {
-            c.material = matHair;
-            c.castShadow = true;
-            c.receiveShadow = true;
-          }
-        });
-        nodeHead.add(hairClone);
-      }
-    }
 
     const visual = new LegoPlayerVisual({
       id,
@@ -1970,24 +1683,14 @@ export class PlayerMeshFactory {
       slot,
       isGK,
       playerData,
-      modelRoot: clone,
-      rigNodes: {
-        hips: nodeHips,
-        legL: nodeLegL,
-        legR: nodeLegR,
-        torso: nodeTorso,
-        polo: nodePolo,
-        armL: nodeArmL,
-        armR: nodeArmR,
-        handL: nodeHandL,
-        handR: nodeHandR,
-        head: nodeHead,
-      },
+      modelRoot: fig.root,
+      rigNodes: fig.nodes,
       modelFacingYawOffset: this.modelFacingYawOffset,
       limbSwingSign: this.limbSwingSign,
       shadowTex: this.shadowTex,
     });
-    visual.ownedMaterials = ownedMaterials;
+    visual.ownedMaterials = fig.materials;
+    visual.kitColor = new THREE.Color(baseHex); // sleeve / jersey colour (super shot arm debris)
     return visual;
   }
 
@@ -2006,5 +1709,7 @@ export class PlayerMeshFactory {
       tex?.dispose?.();
     }
     this.texCache.clear();
+    for (const tex of this.faceCache.values()) tex?.dispose?.();
+    this.faceCache.clear();
   }
 }

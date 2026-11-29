@@ -326,7 +326,7 @@ export class IntroCinematic {
   _spawnWalkers() {
     const factory = this.world.playerFactory;
     this.walkers = [];
-    if (!factory?.baseMinifig) return;
+    if (!factory?.ready) return;
     const red = Array.isArray(this.config.redSquad) ? this.config.redSquad : [];
     const blue = Array.isArray(this.config.blueSquad) ? this.config.blueSquad : [];
     const plans = buildWalkPlans();
@@ -394,6 +394,7 @@ export class IntroCinematic {
       if (head && under(c, head)) return;
       if (!under(c, visual.modelAlign)) return;
       if (c.material === skinMat) return;
+      if (/^(Boot|Sole)/.test(c.name)) return; // keep the boots
       const isLeg = legNodes.some((n) => under(c, n));
       c.material = isLeg ? shorts : shirt;
     });

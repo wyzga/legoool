@@ -50,15 +50,15 @@ const FAKE_MATCH = Object.freeze({ phase: 'kickoff', players: Object.freeze([]) 
 const BRICK_COLORS = [0xc8102e, 0xf4f6f9, 0x0a1f44, 0x2563d9, 0xc8102e, 0xf4f6f9];
 const CONFETTI_N = 22;
 
-// Vertical framing in game units (minifig 2.35 tall, ~2.6 with hair): the frame spans
+// Vertical framing in game units (Klocuch figure 2.35 tall incl. hair, big head from ~1.55 up): the frame spans
 // bottom..top, the camera follows the body pivot's lift by `follow` (jumps, kneeling).
 // full: head to toe (a wide box, aspect >= 1.3, gets the 'half' crop instead); half: knees up;
 // bust: head and torso for small boxes. kinds = celebrations that read well in that crop.
 const ALL_KINDS = ['jump', 'plane', 'knee', 'kiss'];
 const FRAMING = {
-  full: { top: 2.95, bottom: -0.1, rise: 0.55, follow: 0.6, minWidth: 2.2, shadow: true, kinds: ALL_KINDS },
-  half: { top: 2.98, bottom: 0.5, rise: 0.4, follow: 0.75, minWidth: 1.9, shadow: false, kinds: ALL_KINDS },
-  bust: { top: 2.8, bottom: 1.02, rise: 0.22, follow: 0.92, minWidth: 1.5, shadow: false, kinds: ['jump', 'kiss', 'knee'] },
+  full: { top: 2.7, bottom: -0.1, rise: 0.55, follow: 0.6, minWidth: 2.2, shadow: true, kinds: ALL_KINDS },
+  half: { top: 2.72, bottom: 0.4, rise: 0.4, follow: 0.75, minWidth: 1.9, shadow: false, kinds: ALL_KINDS },
+  bust: { top: 2.7, bottom: 1.0, rise: 0.22, follow: 0.92, minWidth: 1.5, shadow: false, kinds: ['jump', 'kiss', 'knee'] },
 };
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -138,7 +138,7 @@ function forcedOn() {
 
 function disabledReason(factory) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return 'no DOM';
-  if (!factory?.baseMinifig) return 'no minifig assets';
+  if (!factory?.ready) return 'no minifig assets';
   if (typeof IntersectionObserver === 'undefined' || typeof ResizeObserver === 'undefined') return 'old browser';
   let q;
   try {
@@ -425,8 +425,8 @@ class Entry {
           smoothstep(0.3, 0.52, t) * (1 - smoothstep(0.68, 0.86, t)),
           smoothstep(0.9, 1.1, t) * (1 - smoothstep(1.22, 1.4, t))
         );
-        C.armR = -1.05 - 0.8 * k;
-        C.sprR = 1.0 + 0.12 * k;
+        C.armR = -1.05 - 0.55 * k; // crest to the mouth, mitten clear of the big head
+        C.sprR = 1.0;
         C.armL = -0.15;
         C.sprL = 0.12;
         C.pitch = 0.06 + 0.3 * k;

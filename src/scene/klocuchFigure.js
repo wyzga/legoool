@@ -1,0 +1,924 @@
+import * as THREE from 'three';
+
+/*
+ * "Klocuch" - the game's own block-figure (replacement for the minifig-style body).
+ *
+ * Shape language (deliberately NOT a minifigure):
+ *   - big head: a wide, soft-cornered cube (wider than tall), no stud on top, hair as soft blocks
+ *   - torso: a straight rounded box with a slight waist and a hem over the shorts (no trapezoid)
+ *   - arms: round shoulder pads standing a little off the torso, chunky sleeve + forearm,
+ *     cartoon mitten hands with a separate thumb (no "C" grip)
+ *   - legs: short and stocky, thigh + narrower shin with a knee, round hip joint, chunky boots
+ *     that stick out in front
+ *
+ * Units are game units, +Z = forward, +Y = up, soles at y = 0.
+ * Rig nodes follow the conventions of playerMesh.js so the existing pose system can drive it:
+ *   legL / legR, armL / armR   rotation.x (negative = swing forward / up), arms also rotation.z (spread)
+ *   torso                      rotation.y (twist)
+ *   head                       rotation.y (yaw)
+ *   handL / handR              wrist pivots (free for future use)
+ * "L" = the figure's own left = +X.
+ *
+ * Proportions are a parameter: `preset: 'standard' | 'bighead'` and / or `headScale` plus any
+ * dimension override (see KLOCUCH_PRESETS / klocuchDims).
+ *
+ * Textures are the kit prints already used by the game (torso_front_*, torso_back_*, legs_front_*,
+ * legs_back_*, sleeve_left / right). UVs here use image space (v = 0 at the top of the image),
+ * i.e. the textures must have flipY = false, exactly as the game already loads them.
+ */
+
+// ---------------------------------------------------------------------------------------------
+// Dimensions
+// ---------------------------------------------------------------------------------------------
+const BASE = {
+  // boots
+  bootW: 0.33,
+  bootH: 0.17,
+  bootD: 0.52,
+  bootZ: 0.075, // boot centre z (sticks out in front)
+  soleH: 0.05,
+  // legs (leg node = hip joint)
+  hipY: 0.64,
+  hipX: 0.185,
+  thighW: 0.32,
+  thighD: 0.33,
+  kneeY: 0.37,
+  shinW: 0.28,
+  shinD: 0.29,
+  legBottomY: 0.15, // shin bottom (inside the boot)
+  // shorts waist block
+  hipsW: 0.72,
+  hipsH: 0.2,
+  hipsD: 0.38,
+  // torso
+  torsoW: 0.82,
+  torsoH: 0.74,
+  torsoD: 0.45,
+  waistPinch: 0.08, // how much narrower the waist is than chest / hem
+  // arms
+  shoulderGap: 0.115, // torso side -> shoulder pivot
+  shoulderDrop: 0.11, // torso top -> shoulder pivot
+  armSplay: 0.09, // rest angle: arms stand a little off the body
+  padW: 0.27,
+  padH: 0.25,
+  padD: 0.3,
+  sleeveW: 0.23,
+  sleeveH: 0.25,
+  sleeveD: 0.25,
+  foreW: 0.19,
+  foreH: 0.27,
+  foreD: 0.21,
+  // cartoon mitten hand (palm block + separate thumb), pivot at the wrist
+  mitW: 0.15, // thickness across the palm (x)
+  mitH: 0.23, // wrist -> fingertips (y)
+  mitD: 0.25, // width of the hand (z)
+  // head (before headScale)
+  headW: 0.78,
+  headH: 0.64,
+  headD: 0.68,
+  headRad: 0.17,
+  headScale: 1,
+};
+
+export const KLOCUCH_PRESETS = {
+  standard: {},
+  // chibi: head about a third of the height, shorter torso and legs, shoulders a bit wider
+  bighead: {
+    headScale: 1.32,
+    hipY: 0.6,
+    kneeY: 0.35,
+    torsoH: 0.64,
+    torsoW: 0.86,
+    shoulderGap: 0.13,
+    shoulderDrop: 0.1,
+    armSplay: 0.13,
+  },
+};
+
+/** All dimensions for a preset (+ overrides), including derived positions. */
+export function klocuchDims(preset = 'standard', overrides = {}) {
+  const D = { ...BASE, ...(KLOCUCH_PRESETS[preset] || {}), ...overrides };
+  const k = D.headScale;
+  D.headW *= k;
+  D.headH *= k;
+  D.headD *= k;
+  D.headRad *= k;
+  D.hipsY = D.hipY + 0.02; // shorts block centre
+  D.torsoBottomY = D.hipY + 0.04; // the hem overlaps the shorts
+  D.torsoTopY = D.torsoBottomY + D.torsoH;
+  D.shoulderY = D.torsoTopY - D.shoulderDrop;
+  D.shoulderX = D.torsoW / 2 + D.shoulderGap;
+  D.headY = D.torsoTopY + 0.004;
+  D.height = D.headY + D.headH + 0.1;
+  return D;
+}
+
+/** Ground-lock helper data in the same shape as RIG / BODY_PTS of playerMesh.js. */
+export function klocuchRig(D, scale = 1) {
+  const r = {
+    HIP_Y: D.hipY,
+    HIP_X: D.hipX,
+    TOE_Z: D.bootZ + D.bootD / 2,
+    HEEL_Z: D.bootZ - D.bootD / 2,
+    BODY_PTS: [
+      [D.hipsW / 2, D.hipsY - D.hipsH / 2, D.hipsD / 2],
+      [-D.hipsW / 2, D.hipsY - D.hipsH / 2, D.hipsD / 2],
+      [D.hipsW / 2, D.hipsY - D.hipsH / 2, -D.hipsD / 2],
+      [-D.hipsW / 2, D.hipsY - D.hipsH / 2, -D.hipsD / 2],
+      [D.shoulderX + D.padW / 2, D.shoulderY, 0],
+      [-D.shoulderX - D.padW / 2, D.shoulderY, 0],
+      [0, D.height, 0],
+    ],
+    HEIGHT: D.height,
+  };
+  if (scale === 1) return r;
+  return {
+    HIP_Y: r.HIP_Y * scale,
+    HIP_X: r.HIP_X * scale,
+    TOE_Z: r.TOE_Z * scale,
+    HEEL_Z: r.HEEL_Z * scale,
+    BODY_PTS: r.BODY_PTS.map((p) => p.map((v) => v * scale)),
+    HEIGHT: r.HEIGHT * scale,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rounded box with per-face UV rectangles (material groups: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z)
+// ---------------------------------------------------------------------------------------------
+const FACES = [
+  // n: normal axis/sign; s: axis + direction of image-left -> image-right; t: axis + direction top -> bottom
+  { n: [0, 1], s: [2, -1], t: [1, -1] }, // +X (seen from +X: left = front)
+  { n: [0, -1], s: [2, 1], t: [1, -1] }, // -X
+  { n: [1, 1], s: [0, 1], t: [2, 1] }, // +Y (top: image top = back)
+  { n: [1, -1], s: [0, 1], t: [2, -1] }, // -Y
+  { n: [2, 1], s: [0, 1], t: [1, -1] }, // +Z front (image left = figure's right = -X)
+  { n: [2, -1], s: [0, -1], t: [1, -1] }, // -Z back
+];
+
+function edgeStops(len, r, seg, mid) {
+  const h = len / 2;
+  const rr = Math.min(r, h * 0.999);
+  const out = [];
+  for (let i = 0; i <= seg; i++) out.push(-h + (rr * i) / seg);
+  for (let i = 1; i < mid; i++) out.push(-h + rr + ((len - 2 * rr) * i) / mid);
+  for (let i = 0; i <= seg; i++) out.push(h - rr + (rr * i) / seg);
+  return out;
+}
+
+const _geoCache = new Map();
+
+/**
+ * @param {number} w @param {number} h @param {number} d @param {number} r corner radius
+ * @param {Array<null|number[]>} [uvRects] per face [u0, v0, u1, v1] in image space (v down)
+ * @param {number} [seg] segments per rounded edge
+ * @param {number} [mid] segments across the flat middle (more = can be deformed smoothly)
+ */
+export function roundedBox(w, h, d, r, uvRects = null, seg = 4, mid = 1) {
+  const key = [w, h, d, r, seg, mid, JSON.stringify(uvRects)].join('|');
+  const hit = _geoCache.get(key);
+  if (hit) return hit;
+
+  const size = [w, h, d];
+  const half = size.map((v) => v / 2);
+  const rad = Math.min(r, ...half.map((v) => v * 0.999));
+  const inner = half.map((v) => v - rad);
+  const pos = [];
+  const nor = [];
+  const uv = [];
+  const idx = [];
+  const geo = new THREE.BufferGeometry();
+  let vbase = 0;
+  let ibase = 0;
+  const p = [0, 0, 0];
+  const c = [0, 0, 0];
+
+  FACES.forEach((f, fi) => {
+    const [na, ns] = f.n;
+    const [sa, sd] = f.s;
+    const [ta, td] = f.t;
+    const sStops = edgeStops(size[sa], rad, seg, mid);
+    const tStops = edgeStops(size[ta], rad, seg, mid);
+    const rect = uvRects?.[fi] || [0, 0, 1, 1];
+    for (let j = 0; j < tStops.length; j++) {
+      for (let i = 0; i < sStops.length; i++) {
+        p[na] = ns * half[na];
+        p[sa] = sd * sStops[i];
+        p[ta] = td * tStops[j];
+        for (let k = 0; k < 3; k++) c[k] = Math.max(-inner[k], Math.min(inner[k], p[k]));
+        let nx = p[0] - c[0];
+        let ny = p[1] - c[1];
+        let nz = p[2] - c[2];
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl;
+        ny /= nl;
+        nz /= nl;
+        pos.push(c[0] + nx * rad, c[1] + ny * rad, c[2] + nz * rad);
+        nor.push(nx, ny, nz);
+        const s = (sStops[i] + half[sa]) / size[sa];
+        const t = (tStops[j] + half[ta]) / size[ta];
+        uv.push(rect[0] + s * (rect[2] - rect[0]), rect[1] + t * (rect[3] - rect[1]));
+      }
+    }
+    const ns2 = sStops.length;
+    for (let j = 0; j < tStops.length - 1; j++) {
+      for (let i = 0; i < ns2 - 1; i++) {
+        const a = vbase + j * ns2 + i;
+        const b = a + ns2;
+        const cc = b + 1;
+        const dd = a + 1;
+        idx.push(a, b, cc, a, cc, dd);
+      }
+    }
+    const count = (tStops.length - 1) * (ns2 - 1) * 6;
+    geo.addGroup(ibase, count, fi);
+    ibase += count;
+    vbase += sStops.length * tStops.length;
+  });
+
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  _geoCache.set(key, geo);
+  return geo;
+}
+
+function cachedGeo(key, make) {
+  let g = _geoCache.get(key);
+  if (!g) {
+    g = make();
+    _geoCache.set(key, g);
+  }
+  return g;
+}
+
+/** Torso: rounded box with a soft waist (narrowest about a third up) and full-width hem. */
+function torsoGeometry(D, uvRects) {
+  const key = `torso|${D.torsoW}|${D.torsoH}|${D.torsoD}|${D.waistPinch}`;
+  return cachedGeo(key, () => {
+    const g = roundedBox(D.torsoW, D.torsoH, D.torsoD, 0.08, uvRects, 4, 8).clone();
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const yn = (p.getY(i) + D.torsoH / 2) / D.torsoH;
+      const w = Math.exp(-(((yn - 0.3) / 0.17) ** 2));
+      const f = 1 - D.waistPinch * w;
+      p.setX(i, p.getX(i) * f);
+      p.setZ(i, p.getZ(i) * (1 - D.waistPinch * 0.5 * w));
+    }
+    g.computeBoundingSphere();
+    return g;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Face print (canvas) - wraps the front and both sides of the head
+// ---------------------------------------------------------------------------------------------
+const FACE_CANVAS_W = 1024;
+const FACE_CANVAS_H = 512;
+// canvas layout: [ -X side | front | +X side ], side strips 256 px each
+const FACE_SIDE_PX = 256;
+// The face is authored on a reference head of these proportions; the print scales with the head.
+const REF_W = 0.66;
+const REF_H = 0.54;
+const REF_D = 0.58;
+
+/**
+ * Draws a cartoon face for the Klocuch head. `look` mirrors the roster fields:
+ * skinHex, browHex, beard ('none' | 'stubble_very_light' | 'short_beard' | 'full_beard' |
+ * 'mustache_*' | 'goatee_*' ...), beardHex, browStyle ('stern' | ...), expr.
+ */
+export function createKlocuchFaceTexture(look = {}, maxAnisotropy = 8) {
+  const cv = document.createElement('canvas');
+  cv.width = FACE_CANVAS_W;
+  cv.height = FACE_CANVAS_H;
+  const g = cv.getContext('2d');
+  const skin = look.skinHex || '#E7B78C';
+  g.fillStyle = skin;
+  g.fillRect(0, 0, cv.width, cv.height);
+
+  // front face mapping: face units (x right, y up, origin at the face centre) -> px
+  const fx0 = FACE_SIDE_PX;
+  const fpw = FACE_CANVAS_W - 2 * FACE_SIDE_PX;
+  const X = (x) => fx0 + (x / REF_W + 0.5) * fpw;
+  const Y = (y) => (0.5 - y / REF_H) * FACE_CANVAS_H;
+  const SX = (dx) => (dx / REF_W) * fpw;
+  const SY = (dy) => (dy / REF_H) * FACE_CANVAS_H;
+  // side strips: z from back (-d/2) to front (+d/2) for the -X side (left strip), mirrored for +X
+  const sideX = (z, plusX) => {
+    const k = z / REF_D + 0.5; // 0 back .. 1 front
+    return plusX ? FACE_CANVAS_W - FACE_SIDE_PX + (1 - k) * FACE_SIDE_PX : k * FACE_SIDE_PX;
+  };
+  const shade = (hex, k) => {
+    const c = new THREE.Color(hex);
+    c.multiplyScalar(k);
+    return `#${c.getHexString()}`;
+  };
+  let seed = 1234567;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  // painted hairline: the 3D hair then sits on hair-coloured skin instead of a bare rim
+  // (also colours the top / back of the head, which sample the top-centre texel)
+  if (look.hairHex && !/bald/.test(String(look.hairStyle || ''))) {
+    g.save();
+    g.fillStyle = look.hairHex;
+    g.filter = 'blur(2px)';
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(FACE_CANVAS_W, 0);
+    g.lineTo(FACE_CANVAS_W, Y(0.05));
+    g.lineTo(sideX(0.12, true), Y(0.05));
+    g.lineTo(sideX(0.27, true), Y(0.12));
+    g.lineTo(X(0.33), Y(0.17));
+    g.quadraticCurveTo(X(0.3), Y(0.2), X(0.22), Y(0.215));
+    g.quadraticCurveTo(X(0), Y(0.235), X(-0.22), Y(0.215));
+    g.quadraticCurveTo(X(-0.3), Y(0.2), X(-0.33), Y(0.17));
+    g.lineTo(sideX(0.27, false), Y(0.12));
+    g.lineTo(sideX(0.12, false), Y(0.05));
+    g.lineTo(0, Y(0.05));
+    g.closePath();
+    g.fill();
+    g.restore();
+  }
+
+  // soft cheeks so a large face does not look empty
+  g.save();
+  g.fillStyle = shade(skin, 0.93);
+  g.filter = 'blur(10px)';
+  for (const sx of [-1, 1]) {
+    g.beginPath();
+    g.ellipse(X(sx * 0.19), Y(-0.06), SX(0.05), SY(0.035), 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.restore();
+
+  // --- beard / moustache / goatee
+  const beard = String(look.beard || 'none');
+  const col = look.beardHex || look.hairHex || '#4a3626';
+  const hasJaw = /beard|stubble/.test(beard) && !/^goatee/.test(beard);
+  const hasMoustache = /mustache|moustache|beard/.test(beard) && !/very_light/.test(beard);
+  const hasGoatee = /goatee/.test(beard);
+  const heavy = /full|short_beard|thick|black/.test(beard);
+  const fillSoft = (pathFn, alpha, speckle) => {
+    g.save();
+    g.globalAlpha = alpha;
+    g.fillStyle = col;
+    g.filter = 'blur(3px)'; // soft edge, reads as stubble rather than a mask
+    pathFn();
+    g.fill();
+    g.restore();
+    g.save();
+    pathFn();
+    g.clip();
+    g.fillStyle = col;
+    g.globalAlpha = speckle;
+    for (let i = 0; i < 2600; i++) g.fillRect(rnd() * FACE_CANVAS_W, FACE_CANVAS_H * 0.25 + rnd() * FACE_CANVAS_H * 0.75, 2.4, 2.4);
+    g.restore();
+  };
+  if (hasJaw) {
+    const top = 0.1;
+    fillSoft(
+      () => {
+        g.beginPath();
+        g.moveTo(X(-0.34), Y(top));
+        g.lineTo(X(-0.3), Y(top));
+        g.bezierCurveTo(X(-0.28), Y(-0.02), X(-0.22), Y(-0.07), X(-0.13), Y(-0.075)); // cheek line
+        g.bezierCurveTo(X(-0.06), Y(-0.06), X(0.06), Y(-0.06), X(0.13), Y(-0.075)); // over the moustache
+        g.bezierCurveTo(X(0.22), Y(-0.07), X(0.28), Y(-0.02), X(0.3), Y(top));
+        g.lineTo(X(0.34), Y(top));
+        g.lineTo(X(0.34), Y(-0.3));
+        g.lineTo(X(-0.34), Y(-0.3));
+        g.closePath();
+        for (const plusX of [false, true]) {
+          g.moveTo(sideX(0.3, plusX), Y(top));
+          g.lineTo(sideX(0.2, plusX), Y(top));
+          g.lineTo(sideX(0.02, plusX), Y(-0.3));
+          g.lineTo(sideX(0.3, plusX), Y(-0.3));
+          g.closePath();
+        }
+      },
+      heavy ? 0.85 : /very_light/.test(beard) ? 0.5 : 0.62,
+      heavy ? 0.4 : 0.3
+    );
+  }
+  if (hasMoustache || hasGoatee) {
+    fillSoft(
+      () => {
+        g.beginPath();
+        if (hasMoustache) g.ellipse(X(0.0), Y(-0.088), SX(0.085), SY(0.022), 0, 0, Math.PI * 2);
+        if (hasGoatee) g.ellipse(X(0.0), Y(-0.2), SX(0.06), SY(0.05), 0, 0, Math.PI * 2);
+      },
+      0.75,
+      0.35
+    );
+  }
+
+  // --- mouth
+  g.save();
+  g.lineCap = 'round';
+  g.strokeStyle = '#2a1712';
+  g.lineWidth = SY(0.018);
+  g.beginPath();
+  const expr = String(look.expr || 'neutral');
+  if (/cheer|shout/.test(expr)) {
+    // open mouth (crowd faces): a wide 'D' when cheering, an 'O' when shouting
+    g.fillStyle = '#3a0f0f';
+    if (/shout/.test(expr)) g.ellipse(X(0), Y(-0.14), SX(0.04), SY(0.05), 0, 0, Math.PI * 2);
+    else {
+      g.moveTo(X(-0.09), Y(-0.11));
+      g.quadraticCurveTo(X(0), Y(-0.125), X(0.09), Y(-0.11));
+      g.quadraticCurveTo(X(0.07), Y(-0.205), X(0), Y(-0.205));
+      g.quadraticCurveTo(X(-0.07), Y(-0.205), X(-0.09), Y(-0.11));
+    }
+    g.fill();
+    g.beginPath();
+    g.fillStyle = '#c4505c';
+    g.ellipse(X(0), Y(/shout/.test(expr) ? -0.17 : -0.185), SX(0.035), SY(0.016), 0, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+  } else if (/smile|happy|grin/.test(expr)) {
+    g.moveTo(X(-0.08), Y(-0.12));
+    g.quadraticCurveTo(X(0), Y(-0.175), X(0.08), Y(-0.12));
+  } else {
+    // confident half smile
+    g.moveTo(X(-0.075), Y(-0.137));
+    g.quadraticCurveTo(X(0.01), Y(-0.153), X(0.082), Y(-0.118));
+  }
+  g.stroke();
+  g.restore();
+
+  // --- nose (soft shade + small highlight)
+  g.save();
+  g.fillStyle = shade(skin, 0.84);
+  g.beginPath();
+  g.ellipse(X(0), Y(-0.045), SX(0.036), SY(0.023), 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+
+  // --- eyes: tall rounded rectangles with a highlight
+  const eyeW = 0.072;
+  const eyeH = 0.104;
+  const eyeY = 0.045;
+  const eyeX = 0.118;
+  for (const sx of [-1, 1]) {
+    const cx = X(sx * eyeX);
+    const cy = Y(eyeY);
+    const w = SX(eyeW);
+    const h = SY(eyeH);
+    g.fillStyle = '#1a1411';
+    g.beginPath();
+    g.roundRect(cx - w / 2, cy - h / 2, w, h, w * 0.45);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(cx + w * 0.14, cy - h * 0.2, w * 0.24, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // --- brows
+  const browCol = look.browHex || '#2a1a11';
+  const stern = /stern|angry|focus/.test(String(look.browStyle || ''));
+  g.fillStyle = browCol;
+  for (const sx of [-1, 1]) {
+    g.save();
+    g.translate(X(sx * 0.12), Y(0.138));
+    g.rotate(sx * (stern ? 0.2 : -0.06));
+    if (sx > 0) g.scale(-1, 1);
+    const bw = SX(0.14);
+    const bh = SY(0.04);
+    g.beginPath();
+    // thicker towards the nose
+    g.moveTo(-bw / 2, -bh * 0.35);
+    g.quadraticCurveTo(0, -bh * 0.75, bw / 2, -bh * 0.5);
+    g.lineTo(bw / 2, bh * 0.5);
+    g.quadraticCurveTo(0, bh * 0.35, -bw / 2, bh * 0.25);
+    g.closePath();
+    g.fill();
+    g.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hair styles - soft blocky pieces in head-local space (head bottom at y = 0, top at headH)
+// ---------------------------------------------------------------------------------------------
+function addHair(head, D, style, mat, shadows) {
+  const hw = D.headW;
+  const hh = D.headH;
+  const hd = D.headD;
+  const k = D.headScale * (BASE.headW / REF_W); // thickness scale vs the reference head
+  const parts = [];
+  // sy < 1 squashes the piece vertically: the corners seen from above keep the head's roundness
+  const add = (w, h, d, r, x, y, z, rx = 0, sy = 1) => {
+    const m = new THREE.Mesh(roundedBox(w, h / sy, d, r, null, 4), mat);
+    m.scale.y = sy;
+    m.position.set(x, y, z);
+    m.rotation.x = rx;
+    m.castShadow = shadows;
+    m.name = 'Hair';
+    head.add(m);
+    parts.push(m);
+    return m;
+  };
+  const s = String(style || 'short_crop');
+  const hr = D.headRad + 0.02 * k;
+  const buzz = /buzz/.test(s);
+
+  const curls = (y0, n, r) => {
+    // a few soft lumps on top read as curls even from the match camera
+    const geo = cachedGeo('k_curl', () => new THREE.SphereGeometry(1, 14, 10));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + 0.4;
+      const c = new THREE.Mesh(geo, mat);
+      c.scale.set(r, r * 0.75, r);
+      c.position.set(Math.cos(a) * hw * 0.26, y0, Math.sin(a) * hd * 0.24 - 0.02 * k);
+      c.castShadow = shadows;
+      c.name = 'Hair';
+      head.add(c);
+      parts.push(c);
+    }
+  };
+  if (/high_top/.test(s)) {
+    // rounded high-top: one soft tall block, a bit narrower than the head
+    add(hw + 0.03 * k, 0.2 * k, hd + 0.03 * k, hr, 0, hh - 0.04 * k, -0.004, 0, 0.6);
+    add(hw * 0.94, 0.36 * k, hd * 0.9, 0.17 * k, 0, hh + 0.12 * k, -0.02 * k);
+    curls(hh + 0.3 * k, 6, 0.075 * k);
+    return parts;
+  }
+  if (/afro|curly_top|thick_curly/.test(s)) {
+    add(hw + 0.1 * k, 0.26 * k, hd + 0.08 * k, hr + 0.04 * k, 0, hh + 0.0, -0.02 * k, 0, 0.7);
+    add(hw + 0.06 * k, hh * 0.42, hd * 0.6, hr, 0, hh * 0.72, -hd * 0.2);
+    if (/fringe/.test(s)) add(hw * 0.9, 0.12 * k, 0.14 * k, 0.05 * k, 0, hh - 0.04 * k, hd / 2 - 0.02 * k, 0.15);
+    curls(hh + 0.1 * k, 7, 0.085 * k);
+    return parts;
+  }
+  // crown: follows the soft head shape, a little bigger than the head
+  const crownH = (buzz ? 0.1 : 0.15) * k;
+  add(hw + 0.025 * k, crownH, hd + 0.025 * k, hr, 0, hh - crownH / 2 + (buzz ? 0.03 : 0.045) * k, -0.004, 0, 0.5);
+  // shell over the back and the sides (stops before the ears and the face)
+  const shellH = buzz ? hh * 0.36 : hh * 0.46;
+  add(hw + 0.03 * k, shellH, hd * 0.78, hr, 0, hh - shellH / 2 + 0.02 * k, -hd * 0.11 - 0.02 * k);
+  if (/quiff|fauxhawk|spiky/.test(s)) {
+    // swept tuft on one side of the parting
+    const q = add(hw * 0.6, 0.15 * k, 0.36 * k, 0.12 * k, 0.07 * k, hh + 0.065 * k, hd / 2 - 0.18 * k, -0.24, 0.6);
+    q.rotation.z = -0.1;
+  } else if (/fringe/.test(s)) {
+    add(hw + 0.03 * k, 0.1 * k, 0.14 * k, 0.045 * k, 0, hh - 0.02 * k, hd / 2 - 0.04 * k, 0.15);
+  } else if (/part|swept|slick|wavy/.test(s)) {
+    add(hw * 0.62, 0.08 * k, hd * 0.75, 0.04 * k, 0.08 * k, hh + 0.06 * k, 0.0);
+  }
+  if (/long/.test(s)) add(hw + 0.04 * k, 0.42 * k, 0.18 * k, 0.06 * k, 0, hh - 0.3 * k, -hd / 2 + 0.05 * k);
+  return parts;
+}
+
+const _bootTexCache = new Map();
+function bootSideTexture(base, s1, s2) {
+  const key = base + s1 + s2;
+  if (_bootTexCache.has(key)) return _bootTexCache.get(key);
+  const cv = document.createElement('canvas');
+  cv.width = 256;
+  cv.height = 96;
+  const g = cv.getContext('2d');
+  g.fillStyle = base;
+  g.fillRect(0, 0, 256, 96);
+  // two slanted stripes (image left = toe), like the boot print of the kit textures
+  g.lineCap = 'round';
+  g.lineWidth = 20;
+  g.strokeStyle = s1;
+  g.beginPath();
+  g.moveTo(84, 84);
+  g.lineTo(136, 16);
+  g.stroke();
+  g.strokeStyle = s2;
+  g.beginPath();
+  g.moveTo(128, 84);
+  g.lineTo(180, 16);
+  g.stroke();
+  const t = new THREE.CanvasTexture(cv);
+  t.flipY = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  _bootTexCache.set(key, t);
+  return t;
+}
+
+/** Geometry with every UV pinned to one texel (solid colour sampled from a kit print). */
+function solidUv(geo, u, v) {
+  const g = geo.clone();
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u, v);
+  return g;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Figure
+// ---------------------------------------------------------------------------------------------
+/**
+ * @param {object} o
+ * @param {object} o.textures  { torsoFront, torsoBack, legsFront, legsBack, sleeveL, sleeveR, face? }
+ * @param {object} o.colors    { skin, hair, jersey, glove?, boot?, bootStripe?, sole?, collar? }
+ * @param {object} o.look      roster entry fields: hairStyle, beard, beardHex, browHex, browStyle, expr, skinHex
+ * @param {'standard'|'bighead'} [o.preset]
+ * @param {object} [o.dims]    dimension overrides, e.g. { headScale: 1.2 }
+ * @param {boolean} [o.gloves] goalkeeper gloves on the mitten hands
+ * @param {boolean} [o.longSleeves] jersey down to the wrists (goalkeepers)
+ * @returns {{ root: THREE.Group, nodes: object, materials: THREE.Material[], dims: object, rig: object }}
+ */
+export function buildKlocuchFigure({
+  textures = {},
+  colors = {},
+  look = {},
+  preset = 'standard',
+  dims = {},
+  gloves = false,
+  longSleeves = false,
+  castShadow = true,
+  maxAnisotropy = 8,
+  height = 2.35, // final height incl. hair (game units); null = natural size
+} = {}) {
+  const D = klocuchDims(preset, dims);
+  const scale = height ? height / D.height : 1;
+  const materials = [];
+  const mat = (opts) => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.02, ...opts });
+    materials.push(m);
+    return m;
+  };
+  const skinHex = colors.skin || look.skinHex || '#E7B78C';
+  const jerseyHex = colors.jersey || '#A60615';
+  const mSkin = mat({ color: skinHex, roughness: 0.42 });
+  const mJersey = mat({ color: jerseyHex, roughness: 0.4 });
+  const mHair = mat({ color: colors.hair || look.hairHex || '#2a1a10', roughness: 0.6 });
+  const mHand = gloves ? mat({ color: colors.glove || '#1B2028', roughness: 0.55 }) : mSkin;
+  const mBoot = mat({ color: colors.boot || '#F4F5F7', roughness: 0.3 });
+  const mCollar = mat({ color: colors.bootStripe2 || '#2B2F36', roughness: 0.35 });
+  const mSole = mat({ color: colors.sole || '#15171c', roughness: 0.6 });
+  const mBootSide = mat({
+    map: bootSideTexture(colors.boot || '#F4F5F7', colors.bootStripe || '#A60615', colors.bootStripe2 || '#2B2F36'),
+    color: 0xffffff,
+    roughness: 0.3,
+  });
+  const tmat = (map, fallback) => (map ? mat({ map, color: 0xffffff, roughness: 0.38 }) : fallback);
+  const mTorsoF = tmat(textures.torsoFront, mJersey);
+  const mTorsoB = tmat(textures.torsoBack, mJersey);
+  const mLegsF = tmat(textures.legsFront, mBoot);
+  const mLegsB = tmat(textures.legsBack, mBoot);
+  const mSleeveL = tmat(textures.sleeveL, mJersey);
+  const mSleeveR = tmat(textures.sleeveR, mJersey);
+  const faceTex =
+    textures.face || createKlocuchFaceTexture({ ...look, skinHex, hairHex: colors.hair || look.hairHex }, maxAnisotropy);
+  const mFace = mat({ map: faceTex, color: 0xffffff, roughness: 0.42 });
+
+  const mesh = (geo, m, name) => {
+    const o = new THREE.Mesh(geo, m);
+    o.name = name;
+    o.castShadow = castShadow;
+    o.receiveShadow = true;
+    return o;
+  };
+
+  const root = new THREE.Group();
+  root.name = 'KlocuchRoot';
+  root.scale.setScalar(scale);
+
+  // ---- hips (waist of the shorts): front/back print = top band of the legs texture
+  const hips = new THREE.Group();
+  hips.name = 'Hips';
+  hips.position.y = D.hipY;
+  root.add(hips);
+  const hv1 = 0.17;
+  const hipsGeo = roundedBox(D.hipsW, D.hipsH, D.hipsD, 0.07, [
+    [0.985, 0.03, 1.0, hv1], // +X side: strip at the right edge
+    [0.0, 0.03, 0.015, hv1], // -X side
+    [0.47, 0.2, 0.53, 0.3], // top (hidden)
+    [0.47, 0.2, 0.53, 0.3], // bottom: plain shorts
+    [0.0, 0.0, 1.0, hv1], // front
+    [1.0, 0.0, 0.0, hv1], // back (mirrored so it lines up with the legs)
+  ]);
+  const hipsMesh = mesh(hipsGeo, [mLegsF, mLegsF, mLegsF, mLegsF, mLegsF, mLegsB], 'HipsMesh');
+  hipsMesh.position.y = D.hipsY - D.hipY;
+  hips.add(hipsMesh);
+
+  // ---- legs: round hip joint + thigh (shorts) + narrower shin (knee, sock) + boot
+  const hipsBottom = D.hipsY - D.hipsH / 2;
+  const thighTop = D.hipY;
+  const thighBottom = D.kneeY - 0.02;
+  const vKnee = 0.4; // bottom of the shorts in the legs print
+  // choose the top v so the print runs on from the bottom of the hips block (v = hv1)
+  const fr = (thighTop - hipsBottom) / (thighTop - thighBottom);
+  const vThighTop = (hv1 - fr * vKnee) / (1 - fr);
+  const shinTop = D.kneeY + 0.03;
+  const vSock = 0.71;
+  const makeLeg = (side) => {
+    // side: +1 = figure's left (+X, right half of the texture), -1 = right
+    const leg = new THREE.Group();
+    leg.name = side > 0 ? 'Leg_L' : 'Leg_R';
+    leg.position.set(side * D.hipX, 0, 0);
+    const u0 = side > 0 ? 0.552 : 0.0;
+    const u1 = side > 0 ? 1.0 : 0.448;
+    const outerEdge = side > 0 ? [0.985, 1.0] : [0.0, 0.015];
+    const innerEdge = side > 0 ? [0.552, 0.567] : [0.433, 0.448];
+    const pxEdge = side > 0 ? outerEdge : innerEdge;
+    const nxEdge = side > 0 ? innerEdge : outerEdge;
+    const bu0 = side > 0 ? 0.448 : 1.0;
+    const bu1 = side > 0 ? 0.0 : 0.552;
+    const rects = (v0, v1, du) => [
+      [pxEdge[0], v0, pxEdge[1], v1],
+      [nxEdge[0], v0, nxEdge[1], v1],
+      [u0 + 0.1, v0, u1 - 0.1, v0 + 0.02],
+      [u0 + 0.1, v1 - 0.02, u1 - 0.1, v1],
+      [u0 + du, v0, u1 - du, v1],
+      [bu0 - (side > 0 ? du : -du), v0, bu1 + (side > 0 ? du : -du), v1],
+    ];
+    const mats = [mLegsF, mLegsF, mLegsF, mLegsF, mLegsF, mLegsB];
+    // hip joint: a shorts-coloured roller centred on the pivot, so the thigh never pokes out
+    const joint = mesh(
+      cachedGeo(`k_hipjoint|${D.thighW}|${D.thighD}`, () => {
+        const c = new THREE.CylinderGeometry(D.thighD / 2, D.thighD / 2, D.thighW - 0.03, 24, 1);
+        c.rotateZ(Math.PI / 2);
+        return solidUv(c, 0.5, 0.25);
+      }),
+      mLegsF,
+      leg.name + '_Hip'
+    );
+    leg.add(joint);
+    const thigh = mesh(roundedBox(D.thighW, thighTop - thighBottom, D.thighD, 0.07, rects(vThighTop, vKnee, 0)), mats, leg.name + '_Thigh');
+    thigh.position.y = (thighTop + thighBottom) / 2 - D.hipY;
+    leg.add(thigh);
+    const shin = mesh(roundedBox(D.shinW, shinTop - D.legBottomY, D.shinD, 0.075, rects(vKnee + 0.005, vSock, 0.03)), mats, leg.name + '_Shin');
+    shin.position.y = (shinTop + D.legBottomY) / 2 - D.hipY;
+    leg.add(shin);
+
+    // boot
+    const boot = new THREE.Group();
+    boot.name = leg.name + '_Boot';
+    boot.position.set(0, -D.hipY, D.bootZ);
+    leg.add(boot);
+    const sole = mesh(roundedBox(D.bootW - 0.02, D.soleH, D.bootD - 0.035, 0.022), mSole, 'Sole');
+    sole.position.y = D.soleH / 2;
+    boot.add(sole);
+    const bootGeo = roundedBox(D.bootW, D.bootH, D.bootD, 0.065, [[0, 0, 1, 1], [1, 0, 0, 1], null, null, null, null]);
+    const body = mesh(bootGeo, [mBootSide, mBootSide, mBoot, mBoot, mBoot, mBoot], 'Boot');
+    body.position.y = D.soleH - 0.012 + D.bootH / 2;
+    boot.add(body);
+    const collar = mesh(roundedBox(D.shinW + 0.025, 0.045, D.shinD + 0.025, 0.022), mCollar, 'BootCollar');
+    collar.position.set(0, D.soleH + D.bootH - 0.02, -D.bootZ);
+    boot.add(collar);
+    hips.add(leg);
+    return leg;
+  };
+  const legL = makeLeg(1);
+  const legR = makeLeg(-1);
+
+  // ---- torso
+  const torso = new THREE.Group();
+  torso.name = 'Torso';
+  torso.position.y = D.torsoBottomY - D.hipY;
+  hips.add(torso);
+  const tGeo = torsoGeometry(D, [null, null, null, null, [0.03, 0.0, 0.97, 0.95], [0.03, 0.0, 0.97, 0.93]]);
+  const torsoMesh = mesh(tGeo, [mJersey, mJersey, mJersey, mJersey, mTorsoF, mTorsoB], 'TorsoMesh');
+  torsoMesh.position.y = D.torsoH / 2;
+  torso.add(torsoMesh);
+  // optional polo collar: a thin band on the shoulders line that peeks out under the head
+  let polo = null;
+  if (colors.collar) {
+    polo = mesh(
+      roundedBox(D.headW * 0.86, 0.06, D.torsoD + 0.03, 0.028),
+      mat({ color: colors.collar, roughness: 0.38 }),
+      'PoloCollar'
+    );
+    polo.position.y = D.torsoH - 0.012;
+    torso.add(polo);
+  }
+
+  // ---- arms
+  const makeArm = (side) => {
+    const arm = new THREE.Group();
+    arm.name = side > 0 ? 'Arm_L' : 'Arm_R';
+    arm.position.set(side * D.shoulderX, D.shoulderY - D.torsoBottomY, 0);
+    // rest splay lives on an inner group so poses (rotation.z on the arm node) add on top of it
+    const inner = new THREE.Group();
+    inner.rotation.z = side * D.armSplay;
+    arm.add(inner);
+    const sm = side > 0 ? mSleeveL : mSleeveR;
+    const plain = side > 0 ? [0.8, 0.0, 0.97, 0.85] : [0.03, 0.0, 0.2, 0.85];
+    const cuff = side > 0 ? [0.8, 0.0, 0.97, 1.0] : [0.03, 0.0, 0.2, 1.0];
+    const outer = side > 0 ? [0.12, 0.0, 0.74, 1.0] : [0.26, 0.0, 0.88, 1.0];
+    // round shoulder pad (carries the sleeve badge on its outer face)
+    const pad = mesh(
+      roundedBox(D.padW, D.padH, D.padD, 0.11, [
+        side > 0 ? [outer[0], 0.0, outer[2], 0.55] : plain,
+        side > 0 ? plain : [outer[0], 0.0, outer[2], 0.55],
+        plain,
+        plain,
+        plain,
+        plain,
+      ]),
+      sm,
+      arm.name + '_Shoulder'
+    );
+    pad.position.y = 0.02;
+    inner.add(pad);
+    const sleeveH = longSleeves ? D.sleeveH + D.foreH - 0.02 : D.sleeveH;
+    const sGeo = roundedBox(D.sleeveW, sleeveH, D.sleeveD, 0.065, [
+      side > 0 ? [outer[0], 0.45, outer[2], 1.0] : cuff,
+      side > 0 ? cuff : [outer[0], 0.45, outer[2], 1.0],
+      plain,
+      [plain[0], 0.95, plain[2], 1.0],
+      cuff,
+      cuff,
+    ]);
+    const sleeve = mesh(sGeo, sm, arm.name + '_Sleeve');
+    sleeve.position.y = -0.04 - sleeveH / 2;
+    inner.add(sleeve);
+    const wristY = -0.04 - D.sleeveH - D.foreH + 0.07;
+    if (!longSleeves) {
+      const fore = mesh(roundedBox(D.foreW, D.foreH, D.foreD, 0.075), mSkin, arm.name + '_Forearm');
+      fore.position.y = -0.04 - D.sleeveH - D.foreH / 2 + 0.06;
+      inner.add(fore);
+    }
+    // wrist pivot at the bottom of the forearm; the mitten hangs from it with the palm toward the
+    // body and the thumb pointing forward
+    const hand = new THREE.Group();
+    hand.name = side > 0 ? 'Hand_L' : 'Hand_R';
+    hand.position.y = wristY;
+    const palm = mesh(
+      cachedGeo(`k_mitten|${D.mitW}|${D.mitH}|${D.mitD}`, () => roundedBox(D.mitW, D.mitH, D.mitD, 0.072, null, 4)),
+      mHand,
+      hand.name + '_Mitten'
+    );
+    palm.position.set(-side * 0.005, -D.mitH / 2 + 0.035, -0.01);
+    palm.rotation.x = 0.08;
+    hand.add(palm);
+    const thumb = mesh(
+      cachedGeo('k_thumb', () => new THREE.CapsuleGeometry(0.05, 0.06, 6, 12)),
+      mHand,
+      hand.name + '_Thumb'
+    );
+    thumb.position.set(-side * 0.015, -0.085, D.mitD / 2 - 0.005);
+    thumb.rotation.set(0.6, 0, side * 0.22);
+    hand.add(thumb);
+    inner.add(hand);
+    torso.add(arm);
+    return { arm, hand };
+  };
+  const { arm: armL, hand: handL } = makeArm(1);
+  const { arm: armR, hand: handR } = makeArm(-1);
+
+  // ---- head
+  const head = new THREE.Group();
+  head.name = 'Head';
+  head.position.y = D.headY - D.torsoBottomY;
+  torso.add(head);
+  const sideU = FACE_SIDE_PX / FACE_CANVAS_W;
+  const hGeo = roundedBox(D.headW, D.headH, D.headD, D.headRad, [
+    [1 - sideU, 0, 1, 1], // +X side (figure's left): image-left = front
+    [0, 0, sideU, 1], // -X side: image-right = front
+    [0.5, 0.02, 0.5, 0.02], // top: hair colour (painted hairline area)
+    [0.5, 0.98, 0.5, 0.98],
+    [sideU, 0, 1 - sideU, 1], // front
+    [0.004, 0, 0.008, 1], // back: thin strip from the back edge of a side (hair on top, skin at the nape)
+  ], 5);
+  const headMesh = mesh(hGeo, mFace, 'HeadMesh');
+  headMesh.position.y = D.headH / 2 + 0.005;
+  head.add(headMesh);
+  // small rounded ears, half sunk into the head
+  const ek = D.headScale;
+  const earGeo = cachedGeo('k_ear', () => new THREE.SphereGeometry(1, 16, 12));
+  for (const sx of [-1, 1]) {
+    const ear = mesh(earGeo, mSkin, 'Ear');
+    ear.scale.set(0.04 * ek, 0.072 * ek, 0.058 * ek);
+    ear.position.set(sx * (D.headW / 2 - 0.006), D.headH * 0.43, -0.03 * ek);
+    head.add(ear);
+  }
+  addHair(head, D, look.hairStyle, mHair, castShadow);
+
+  return {
+    root,
+    nodes: { hips, legL, legR, torso, polo, armL, armR, handL, handR, head },
+    materials,
+    faceTexture: textures.face ? null : faceTex,
+    dims: D,
+    scale,
+    rig: klocuchRig(D, scale), // final (scaled) units, same shape as RIG / BODY_PTS in playerMesh.js
+  };
+}
+
+/**
+ * Apply a playerMesh.js style pose (legL, legR, armL, armR, sprL, sprR, twist, head) to the rig.
+ * Whole-body pitch / roll / lift / spin belong to the parent body pivot, as in LegoPlayerVisual.
+ */
+export function applyKlocuchPose(nodes, p) {
+  nodes.legL.rotation.x = p.legL || 0;
+  nodes.legR.rotation.x = p.legR || 0;
+  nodes.armL.rotation.x = p.armL || 0;
+  nodes.armL.rotation.z = p.sprL || 0;
+  nodes.armR.rotation.x = p.armR || 0;
+  nodes.armR.rotation.z = p.sprR || 0;
+  nodes.torso.rotation.y = p.twist || 0;
+  nodes.head.rotation.y = (p.head || 0) - (p.twist || 0);
+}

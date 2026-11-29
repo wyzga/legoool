@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 /**
- * Build all web-optimized textures (512px PNG), player portraits (240x300 WebP),
- * audio copies, enriched roster.json, and complete manifest.json for the
- * LEGO Wisła Kraków 6v6 Night Football game.
+ * Build the web-optimized kit textures (512px PNG), audio copies, enriched roster.json
+ * and manifest.json for HEJ WISŁA GOOOL! (Wisła Kraków 6v6 night football).
  *
- * Also inspects exported GLB files to verify nodes, materials, UVs, and file sizes!
+ * The players are the code-built Klocuch figure (src/scene/klocuchFigure.js): no figure,
+ * hair or fan GLBs and no face textures (faces are painted at runtime). Inputs that stay:
+ *   - stadium-night.glb + stadium-meta.json (scripts/export_stadium.py)
+ *   - ball.glb (static asset in public/assets; its metadata is BALL_META below)
+ *   - player portraits 240x300 WebP: scripts/render_portraits.mjs (browser render)
+ *
+ * Also inspects the GLB files (stadium, ball) and checks every referenced texture,
+ * portrait and audio file exists.
  */
 
 import fs from "node:fs";
@@ -21,6 +27,15 @@ const AUDIO_SRC_DIR = "C:/GitHub/R22/stadion-wisla/audio";
 const ASSETS_DIR = "C:/GitHub/R22/lego-wisla-gra/public/assets";
 const ROSTER_SRC = path.join(BLENDER_DIR, "squad_roster.json");
 const TEX_GEN_SCRIPT = path.join(BLENDER_DIR, "generate_squad_textures.mjs");
+
+// ball.glb is a static asset (32-panel ball with an embedded normal map, radius 0.44)
+const BALL_META = {
+  path: "./assets/ball.glb",
+  nodeName: "LEGO_Soccer_Ball",
+  materialName: "Mat_Soccer_Ball",
+  center: [0, 0, 0],
+  radius: 0.44,
+};
 
 const SKIN_HEX = {
   fair_nougat:     "#F6D0AE",
@@ -92,22 +107,17 @@ async function generateAndOptimizeTextures() {
         stdio: "inherit",
       });
 
-      const files = fs.readdirSync(tmpDir).filter((f) => f.endsWith(".png"));
+      // face_*.png belonged to the old figure (Klocuch faces are painted at runtime): not copied
+      const files = fs.readdirSync(tmpDir).filter((f) => f.endsWith(".png") && !f.startsWith("face_"));
       const batchSize = 12;
       for (let i = 0; i < files.length; i += batchSize) {
         await Promise.all(
           files.slice(i, i + batchSize).map(async (fname) => {
             const srcPath = path.join(tmpDir, fname);
             const dstPath = path.join(outDir, fname);
-            // Preserve exact aspect ratios from generate_squad_textures.mjs!
-            // Faces wrap 360deg (3204x860 -> 1024x275 keeps front face super crisp!);
-            // all kit prints resized cleanly to width=512!
-            let targetWidth = 512;
-            if (fname.startsWith("face_")) {
-              targetWidth = 1024;
-            }
+            // Kit prints keep the aspect ratio of generate_squad_textures.mjs, width 512
             await sharp(srcPath)
-              .resize({ width: targetWidth, kernel: "lanczos3" })
+              .resize({ width: 512, kernel: "lanczos3" })
               .png({ compressionLevel: 9, palette: true, quality: 92, effort: 8 })
               .toFile(dstPath);
           })
@@ -117,33 +127,6 @@ async function generateAndOptimizeTextures() {
     }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
-}
-
-async function convertPortraits() {
-  const pairs = [
-    ["czerwona", "red"],
-    ["niebieska", "blue"],
-  ];
-  for (const [srcSub, dstSub] of pairs) {
-    const srcDir = path.join(BLENDER_DIR, "druzyna", srcSub);
-    const dstDir = path.join(ASSETS_DIR, "portraits", dstSub);
-    fs.mkdirSync(dstDir, { recursive: true });
-
-    const files = fs.readdirSync(srcDir).filter((f) => f.endsWith(".png"));
-    const batchSize = 12;
-    for (let i = 0; i < files.length; i += batchSize) {
-      await Promise.all(
-        files.slice(i, i + batchSize).map(async (fname) => {
-          const outName = fname.replace(/\.png$/i, ".webp");
-          await sharp(path.join(srcDir, fname))
-            .resize(240, 300, { fit: "cover", kernel: "lanczos3" })
-            .webp({ quality: 86, effort: 5 })
-            .toFile(path.join(dstDir, outName));
-        })
-      );
-    }
-    console.log(`Converted ${files.length} portraits -> ${dstDir}`);
   }
 }
 
@@ -179,9 +162,9 @@ function buildRoster() {
       texKey,
       isGK,
       skinHex: SKIN_HEX[p.skin],
-      portraitRed: `/assets/portraits/red/${cardFile}`,
-      portraitBlue: `/assets/portraits/blue/${cardFile}`,
-      portraitGk: isGK ? `/assets/gk/portraits/${cardFile}` : null,
+      portraitRed: `./assets/portraits/red/${cardFile}`,
+      portraitBlue: `./assets/portraits/blue/${cardFile}`,
+      portraitGk: isGK ? `./assets/gk/portraits/${cardFile}` : null,
       stats,
       ovr: computeOvr(p.pos, stats),
     };
@@ -195,92 +178,73 @@ function buildRoster() {
 
 function buildManifest(audioFiles) {
   const stadiumMetaPath = path.join(ASSETS_DIR, "stadium-meta.json");
-  const rigMetaPath = path.join(ASSETS_DIR, "_rig_meta.tmp.json");
   if (!fs.existsSync(stadiumMetaPath)) throw new Error("Run export_stadium.py first!");
-  if (!fs.existsSync(rigMetaPath)) throw new Error("Run export_minifig_and_hairs.py first!");
+  if (!fs.existsSync(path.join(ASSETS_DIR, "ball.glb"))) throw new Error("Missing static asset public/assets/ball.glb");
 
   const stadiumMeta = JSON.parse(fs.readFileSync(stadiumMetaPath, "utf8"));
-  const rigMeta = JSON.parse(fs.readFileSync(rigMetaPath, "utf8"));
 
   const audioMap = {};
   for (const f of audioFiles) {
-    audioMap[f.replace(/\.mp3$/i, "")] = `/assets/audio/${f}`;
+    audioMap[f.replace(/\.mp3$/i, "")] = `./assets/audio/${f}`;
   }
 
   const manifest = {
     version: "1.0.0",
     basePath: "/assets",
+    // relative paths: the build is served under a base path (/hejwislagoool/)
     paths: {
-      stadium: "/assets/stadium-night.glb",
-      stadiumMeta: "/assets/stadium-meta.json",
-      minifigBase: "/assets/minifig-base.glb",
-      hairs: "/assets/hairs.glb",
-      ball: "/assets/ball.glb",
-      roster: "/assets/roster.json",
-      gkManifest: "/assets/gk/gk-manifest.json",
-      texRedDir: "/assets/tex/red",
-      texBlueDir: "/assets/tex/blue",
-      texGkDir: "/assets/gk",
-      portraitsRedDir: "/assets/portraits/red",
-      portraitsBlueDir: "/assets/portraits/blue",
-      portraitsGkDir: "/assets/gk/portraits",
-      audioDir: "/assets/audio",
+      stadium: "./assets/stadium-night.glb",
+      stadiumMeta: "./assets/stadium-meta.json",
+      ball: "./assets/ball.glb",
+      roster: "./assets/roster.json",
+      gkManifest: "./assets/gk/gk-manifest.json",
+      texRedDir: "./assets/tex/red",
+      texBlueDir: "./assets/tex/blue",
+      texGkDir: "./assets/gk",
+      portraitsRedDir: "./assets/portraits/red",
+      portraitsBlueDir: "./assets/portraits/blue",
+      portraitsGkDir: "./assets/gk/portraits",
+      audioDir: "./assets/audio",
     },
     texExtension: "png",
     portraitExtension: "webp",
-    textureSettings: {
-      flipY: false,
-      colorSpace: "srgb",
-      repeatMaterials: ["Mat_Head_Face", "Mat_Sleeve_Left", "Mat_Sleeve_Right"],
-      clampMaterials: ["Mat_Torso_Front", "Mat_Torso_Back", "Mat_Legs_Front", "Mat_Legs_Back"],
-    },
     texPatterns: {
       sleeveLeft:  "sleeve_left.png",
       sleeveRight: "sleeve_right.png",
       torsoFront:  "torso_front_{skin}.png",
       legsBack:    "legs_back_{skin}.png",
-      face:        "face_{texKey}.png",
       torsoBack:   "torso_back_{texKey}.png",
       legsFront:   "legs_front_{texKey}.png",
     },
     kits: {
       red: {
-        texDir: "/assets/tex/red",
+        texDir: "./assets/tex/red",
         jerseyHex: "#A60615",
         shortsHex: "#F4F5F7",
         poloCollar: false,
       },
       blue: {
-        texDir: "/assets/tex/blue",
+        texDir: "./assets/tex/blue",
         jerseyHex: "#0340A8",
         shortsHex: "#0340A8",
         poloCollar: true,
       },
       gk: {
-        texDir: "/assets/gk",
-        manifest: "/assets/gk/gk-manifest.json",
+        texDir: "./assets/gk",
+        manifest: "./assets/gk/gk-manifest.json",
         jerseyHex: "#FF1B8D",
         shortsHex: "#FF1B8D",
         gloveHex: "#1B2028",
         poloCollar: false,
       },
     },
-    minifig: rigMeta.minifig,
-    hairs: {
-      path: "/assets/hairs.glb",
-      ...rigMeta.hairs,
-    },
-    ball: {
-      path: "/assets/ball.glb",
-      ...rigMeta.ball,
-    },
+    ball: BALL_META,
     audio: audioMap,
     stadium: stadiumMeta,
   };
 
   const outPath = path.join(ASSETS_DIR, "manifest.json");
   fs.writeFileSync(outPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
-  fs.unlinkSync(rigMetaPath);
   console.log(`Wrote manifest.json -> ${outPath}`);
   return manifest;
 }
@@ -313,7 +277,7 @@ function inspectGlb(glbPath) {
 
 function verifyAll(roster, manifest) {
   console.log("\n=== VERIFICATION AUDIT ===");
-  const glbFiles = ["stadium-night.glb", "minifig-base.glb", "hairs.glb", "ball.glb"];
+  const glbFiles = ["stadium-night.glb", "ball.glb"];
   for (const f of glbFiles) {
     const p = path.join(ASSETS_DIR, f);
     if (!fs.existsSync(p)) throw new Error(`Missing GLB: ${p}`);
@@ -329,22 +293,6 @@ function verifyAll(roster, manifest) {
       console.log(`  Emissive stadium materials (${emMats.length}):`, emMats.map((m) => `${m.name}(str=${m.emissiveStrength ?? 1})`).join(", "));
       const alphaMats = info.materials.filter((m) => m.alphaMode !== "OPAQUE");
       console.log(`  Alpha materials (${alphaMats.length}):`, alphaMats.map((m) => `${m.name}(${m.alphaMode})`).join(", "));
-    }
-    if (f === "minifig-base.glb") {
-      console.log("  Minifig nodes:", info.nodes.join(", "));
-      console.log("  Minifig mats:", info.materials.map((m) => m.name).join(", "));
-      const uvCheck = info.meshes.map((m) => `${m.name}:uv=${m.anyUV0}`).join(", ");
-      console.log("  Minifig UVs:", uvCheck);
-      for (const reqNode of ["Hips", "Leg_R", "Leg_L", "Torso", "PoloCollar", "Arm_R", "Hand_R", "Arm_L", "Hand_L", "Head"]) {
-        if (!info.nodes.includes(reqNode)) throw new Error(`Missing required minifig node: ${reqNode}`);
-      }
-    }
-    if (f === "hairs.glb") {
-      const rosterStyles = [...new Set(roster.map((p) => p.hairStyle))];
-      for (const st of rosterStyles) {
-        if (!info.nodes.includes(st)) throw new Error(`Missing hairStyle in hairs.glb: ${st}`);
-      }
-      console.log(`  Verified all ${rosterStyles.length} roster hairStyles present in hairs.glb!`);
     }
     if (f === "ball.glb") {
       console.log("  Ball mats:", JSON.stringify(info.materials));
@@ -365,7 +313,6 @@ function verifyAll(roster, manifest) {
       const reqs = [
         `torso_front_${p.skin}.png`,
         `legs_back_${p.skin}.png`,
-        `face_${p.texKey}.png`,
         `torso_back_${p.texKey}.png`,
         `legs_front_${p.texKey}.png`,
       ];
@@ -384,7 +331,7 @@ function verifyAll(roster, manifest) {
   let portBytes = 0;
   for (const p of roster) {
     for (const rel of [p.portraitRed, p.portraitBlue]) {
-      const fp = path.join("C:/GitHub/R22/lego-wisla-gra/public", rel.replace(/^\//, ""));
+      const fp = path.join("C:/GitHub/R22/lego-wisla-gra/public", rel.replace(/^\.?\//, ""));
       if (!fs.existsSync(fp)) throw new Error(`Missing portrait: ${fp}`);
       portCount++;
       portBytes += fs.statSync(fp).size;
@@ -394,7 +341,7 @@ function verifyAll(roster, manifest) {
 
   let audioBytes = 0;
   for (const [k, rel] of Object.entries(manifest.audio)) {
-    const fp = path.join("C:/GitHub/R22/lego-wisla-gra/public", rel.replace(/^\//, ""));
+    const fp = path.join("C:/GitHub/R22/lego-wisla-gra/public", rel.replace(/^\.?\//, ""));
     if (!fs.existsSync(fp)) throw new Error(`Missing audio: ${fp}`);
     audioBytes += fs.statSync(fp).size;
   }
@@ -405,7 +352,6 @@ function verifyAll(roster, manifest) {
 async function main() {
   fs.mkdirSync(ASSETS_DIR, { recursive: true });
   await generateAndOptimizeTextures();
-  await convertPortraits();
   const audioFiles = copyAudio();
   const roster = buildRoster();
   const manifest = buildManifest(audioFiles);

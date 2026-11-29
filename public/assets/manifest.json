@@ -4,9 +4,6 @@
   "paths": {
     "stadium": "./assets/stadium-night.glb",
     "stadiumMeta": "./assets/stadium-meta.json",
-    "minifigBase": "./assets/minifig-base.glb",
-    "hairs": "./assets/hairs.glb",
-    "fans": "./assets/fans.glb",
     "ball": "./assets/ball.glb",
     "roster": "./assets/roster.json",
     "gkManifest": "./assets/gk/gk-manifest.json",
@@ -20,27 +17,11 @@
   },
   "texExtension": "png",
   "portraitExtension": "webp",
-  "textureSettings": {
-    "flipY": false,
-    "colorSpace": "srgb",
-    "repeatMaterials": [
-      "Mat_Head_Face",
-      "Mat_Sleeve_Left",
-      "Mat_Sleeve_Right"
-    ],
-    "clampMaterials": [
-      "Mat_Torso_Front",
-      "Mat_Torso_Back",
-      "Mat_Legs_Front",
-      "Mat_Legs_Back"
-    ]
-  },
   "texPatterns": {
     "sleeveLeft": "sleeve_left.png",
     "sleeveRight": "sleeve_right.png",
     "torsoFront": "torso_front_{skin}.png",
     "legsBack": "legs_back_{skin}.png",
-    "face": "face_{texKey}.png",
     "torsoBack": "torso_back_{texKey}.png",
     "legsFront": "legs_front_{texKey}.png"
   },
@@ -65,157 +46,6 @@
       "gloveHex": "#1B2028",
       "poloCollar": false
     }
-  },
-  "minifig": {
-    "facingAxis": "+Z",
-    "upAxis": "+Y",
-    "feetSoleY": 0,
-    "headStudTopY": 0.0396,
-    "height": 0.0396,
-    "heightWithAvgHair": 0.04035,
-    "scaleToGame235": 59.3434,
-    "limbSwingConvention": "negative rotation.x swings Leg_R/Leg_L and Arm_R/Arm_L FORWARD (+Z); positive rotation.x swings BACKWARD (-Z)",
-    "nodes": {
-      "root": "MinifigRoot",
-      "hips": "Hips",
-      "legR": "Leg_R",
-      "legL": "Leg_L",
-      "torso": "Torso",
-      "neckPeg": "NeckPeg",
-      "poloCollar": "PoloCollar",
-      "armR": "Arm_R",
-      "handR": "Hand_R",
-      "armL": "Arm_L",
-      "handL": "Hand_L",
-      "head": "Head"
-    },
-    "pivotsYUp": {
-      "Hips": [
-        0,
-        0.0099,
-        0
-      ],
-      "Leg_R": [
-        -0.00424,
-        0.0099,
-        0
-      ],
-      "Leg_L": [
-        0.00424,
-        0.0099,
-        0
-      ],
-      "Torso": [
-        0,
-        0.0159,
-        0
-      ],
-      "NeckPeg": [
-        0,
-        0.0285,
-        0
-      ],
-      "PoloCollar": [
-        0,
-        0.0285,
-        0
-      ],
-      "Arm_R": [
-        -0.0063,
-        0.0258,
-        0
-      ],
-      "Hand_R": [
-        -0.01078,
-        0.01675,
-        0.0019
-      ],
-      "Arm_L": [
-        0.0063,
-        0.0258,
-        0
-      ],
-      "Hand_L": [
-        0.01078,
-        0.01675,
-        0.0019
-      ],
-      "Head": [
-        0,
-        0.0293,
-        0
-      ]
-    },
-    "materials": {
-      "Hips": [
-        "Mat_Legs_Front",
-        "Mat_Legs_Back"
-      ],
-      "Leg_R": [
-        "Mat_Legs_Front",
-        "Mat_Legs_Back"
-      ],
-      "Leg_L": [
-        "Mat_Legs_Front",
-        "Mat_Legs_Back"
-      ],
-      "Torso": [
-        "Mat_Torso_Base",
-        "Mat_Torso_Front",
-        "Mat_Torso_Back"
-      ],
-      "NeckPeg": [
-        "Mat_Skin"
-      ],
-      "PoloCollar": [
-        "Mat_Polo_Collar"
-      ],
-      "Arm_R": [
-        "Mat_Sleeve_Right"
-      ],
-      "Hand_R": [
-        "Mat_Hand"
-      ],
-      "Arm_L": [
-        "Mat_Sleeve_Left"
-      ],
-      "Hand_L": [
-        "Mat_Hand"
-      ],
-      "Head": [
-        "Mat_Skin",
-        "Mat_Head_Face"
-      ]
-    }
-  },
-  "hairs": {
-    "path": "./assets/hairs.glb",
-    "space": "Head_local",
-    "attachToNode": "Head",
-    "materialName": "Mat_Hair",
-    "styles": [
-      "messy_fluffy_top",
-      "curly_top_fade",
-      "short_side_slick",
-      "curly_afro_blond",
-      "short_fauxhawk",
-      "receding_short_buzz",
-      "short_crop",
-      "parted_wavy",
-      "slicked_back_long",
-      "side_part_swept",
-      "short_quiff",
-      "wavy_quiff",
-      "fringe_straight",
-      "fringe_messy_blond",
-      "high_part_swept",
-      "tight_afro_buzz",
-      "short_textured_crop",
-      "thick_curly_fringe",
-      "spiky_fringe",
-      "parted_wavy_dark",
-      "high_top_afro"
-    ]
   },
   "ball": {
     "path": "./assets/ball.glb",

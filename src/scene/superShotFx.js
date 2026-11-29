@@ -8,6 +8,7 @@
 // Geometry / materials are created once and reused; bursts write into pooled InstancedMeshes.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { roundedBox } from './klocuchFigure.js';
 
 const GOAL_X = 30;
 const GRAV = -24;
@@ -59,10 +60,16 @@ export function makeBrickGeometry() {
   return g;
 }
 
-/** Minifig "C" hand. */
+/** Klocuch mitten hand (rounded block + thumb), about 1 unit tall. */
 function makeHandGeometry() {
-  const g = new THREE.TorusGeometry(0.5, 0.24, 8, 14, Math.PI * 1.45);
-  g.rotateZ(-Math.PI * 0.22);
+  const palm = roundedBox(0.62, 0.95, 1.0, 0.3, null, 3).toNonIndexed(); // copy: roundedBox geometries are cached
+  palm.clearGroups();
+  const thumb = new THREE.CapsuleGeometry(0.2, 0.26, 4, 10);
+  thumb.rotateX(0.6);
+  thumb.translate(0, -0.08, 0.5);
+  const g = mergeGeometries([palm, thumb.toNonIndexed()]);
+  palm.dispose();
+  thumb.dispose();
   return g;
 }
 
@@ -734,9 +741,8 @@ export class SuperShotFx {
     if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
     dir.normalize();
 
-    // colours: sleeve / jersey and glove / hand of this minifig
-    const noMap = (visual.ownedMaterials || []).filter((m) => m && !m.map && m.color);
-    const kitCol = (visual.isGkKit ? noMap[2] : noMap[1])?.color?.clone() || new THREE.Color('#FF1B8D');
+    // colours: sleeve / jersey and glove / hand of this figure
+    const kitCol = visual.kitColor?.clone() || new THREE.Color('#FF1B8D');
     const handMat = this._firstMaterial(n.handL) || this._firstMaterial(n.handR);
     const handCol = handMat?.color?.clone() || new THREE.Color('#F2C89E');
 

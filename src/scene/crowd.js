@@ -1,5 +1,5 @@
-// Stadium crowd: ~2k Wisła fans (~1.3k at low density) built from the players' own minifig (fans.glb is exported from
-// minifig-base.glb + hairs.glb by scripts/export_fans.py), drawn with a handful of InstancedMeshes.
+// Stadium crowd: ~2k Wisła fans (~1.3k at low density) built from a low-poly version of the players' Klocuch
+// figure (klocuchFan.js, procedural, no GLB), drawn with a handful of InstancedMeshes.
 // Every fan gets a seeded random look: Wisła home / away / blue shirts, black hoodies (hood up or
 // down), the odd jacket or ultras tee, jeans / dark trousers, players' faces & hairstyles, caps and
 // beanies. Shirt prints and faces come from two small runtime canvas atlases; the cell is chosen per
@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
+import { FAN_RIG, buildKlocuchFanParts, drawKlocuchFanFace } from './klocuchFan.js';
 
 function createRng(seed = 190606) {
   let s = seed >>> 0;
@@ -395,110 +396,32 @@ const FACE_ROWS = 8;
 const FACE_W = 512;
 const FACE_H = 128;
 
-function drawCheerFace(ctx, x, y, variant) {
-  // white base (tinted by the instance skin colour), drawn in the player-face style
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(x, y, FACE_W, FACE_H);
-  const cx = x + FACE_W / 2;
-  const eyeY = y + 54;
-  const eyeDx = variant === 2 ? 26 : 28;
-  ctx.fillStyle = '#121212';
-  for (const s of [-1, 1]) {
-    ctx.beginPath();
-    ctx.ellipse(cx + s * eyeDx, eyeY, 8.5, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = '#ffffff';
-  for (const s of [-1, 1]) {
-    ctx.beginPath();
-    ctx.arc(cx + s * eyeDx - 2, eyeY - 4, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // brows (raised when cheering, angled when shouting)
-  ctx.strokeStyle = '#3B2618';
-  ctx.lineWidth = 5;
-  ctx.lineCap = 'round';
-  for (const s of [-1, 1]) {
-    ctx.beginPath();
-    const tilt = variant === 1 ? 7 : -3;
-    ctx.moveTo(cx + s * (eyeDx - 12), eyeY - 20 + (variant === 1 ? 4 : 0));
-    ctx.lineTo(cx + s * (eyeDx + 12), eyeY - 20 - tilt + (variant === 1 ? 4 : 0));
-    ctx.stroke();
-  }
-  // mouth
-  const my = y + 84;
-  ctx.fillStyle = '#2A0B0B';
-  ctx.beginPath();
-  if (variant === 0) {
-    // big open cheering smile
-    ctx.moveTo(cx - 30, my - 6);
-    ctx.quadraticCurveTo(cx, my - 2, cx + 30, my - 6);
-    ctx.quadraticCurveTo(cx + 26, my + 30, cx, my + 32);
-    ctx.quadraticCurveTo(cx - 26, my + 30, cx - 30, my - 6);
-  } else if (variant === 1) {
-    // shouting "O"
-    ctx.ellipse(cx, my + 10, 15, 19, 0, 0, Math.PI * 2);
-  } else {
-    // wide grin
-    ctx.moveTo(cx - 34, my - 4);
-    ctx.quadraticCurveTo(cx, my + 4, cx + 34, my - 4);
-    ctx.quadraticCurveTo(cx, my + 26, cx - 34, my - 4);
-  }
-  ctx.fill();
-  if (variant !== 1) {
-    ctx.fillStyle = '#F7F7F7';
-    ctx.fillRect(cx - 20, my - 3, 40, 6);
-  }
-  ctx.fillStyle = '#B23A48';
-  ctx.beginPath();
-  ctx.ellipse(cx, my + (variant === 1 ? 22 : 20), 11, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (variant === 3) {
-    // stubble shadow
-    ctx.fillStyle = 'rgba(70,50,40,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(cx, my + 18, 54, 26, 0, 0, Math.PI);
-    ctx.fill();
-  }
-}
+// cheering / shouting crowd faces (white skin, tinted per instance)
+const CHEER_LOOKS = [
+  { expr: 'cheer', browStyle: 'raised' },
+  { expr: 'shout', browStyle: 'stern', browHex: '#3B2618' },
+  { expr: 'grin', beard: 'stubble_very_light', beardHex: '#5a4030' },
+  { expr: 'cheer', beard: 'short_beard', beardHex: '#3a2a1e' },
+];
 
-function hexToRgb(hex) {
-  const n = parseInt(String(hex || '#F2C89E').replace('#', ''), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-/** Face atlas: 1024 x 1024, 2 x 8 cells of 512 x 128 (full cylinder wrap, front at u = 0.5). */
-async function buildFaceAtlas(manifest, players) {
-  const faceDir = manifest?.kits?.red?.texDir || manifest?.paths?.texRedDir || `${import.meta.env.BASE_URL}assets/tex/red`;
-  const ext = manifest?.texExtension || 'png';
-  const imgs = await Promise.all(players.map((p) => loadImage(`${faceDir}/face_${p.texKey}.${ext}`)));
+/** Face atlas: 1024 x 1024, 2 x 8 cells of 512 x 128, each [ -X side | front | +X side ] (Klocuch head). */
+async function buildFaceAtlas(players) {
   const canvas = document.createElement('canvas');
   canvas.width = FACE_W * FACE_COLS;
   canvas.height = FACE_H * FACE_ROWS;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const ctx = canvas.getContext('2d');
   const total = FACE_COLS * FACE_ROWS;
   let n = 0;
   const cellXY = (i) => [(i % FACE_COLS) * FACE_W, Math.floor(i / FACE_COLS) * FACE_H];
-  // players' faces with the skin divided out (-> white skin, tinted per instance)
+  // players' faces (brows, beards) on white skin
   for (let k = 0; k < players.length && n < total - 4; k++) {
-    const img = imgs[k];
-    if (!img) continue;
     const [x, y] = cellXY(n++);
-    ctx.drawImage(img, x, y, FACE_W, FACE_H);
-    const [sr, sg, sb] = hexToRgb(players[k].skinHex);
-    const data = ctx.getImageData(x, y, FACE_W, FACE_H);
-    const d = data.data;
-    for (let p = 0; p < d.length; p += 4) {
-      d[p] = Math.min(255, (d[p] * 255) / sr);
-      d[p + 1] = Math.min(255, (d[p + 1] * 255) / sg);
-      d[p + 2] = Math.min(255, (d[p + 2] * 255) / sb);
-    }
-    ctx.putImageData(data, x, y);
+    drawKlocuchFanFace(ctx, x, y, FACE_W, FACE_H, players[k]);
   }
   // cheering / shouting fan faces fill the rest
   for (let v = 0; n < total; v++) {
     const [x, y] = cellXY(n++);
-    drawCheerFace(ctx, x, y, v % 4);
+    drawKlocuchFanFace(ctx, x, y, FACE_W, FACE_H, CHEER_LOOKS[v % CHEER_LOOKS.length]);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -733,68 +656,28 @@ function handMaterial() {
 // FanKit: geometries + materials + atlases shared by the stands and the intro walkers
 // ---------------------------------------------------------------------------------------------
 
-const GLB_PARTS = {
-  Fan_LegsSeated: 'legsSeated',
-  Fan_Hips: 'hips',
-  Fan_Leg_L: 'legL',
-  Fan_Leg_R: 'legR',
-  Fan_Torso: 'torso',
-  Fan_Arms: 'arms',
-  Fan_Head: 'head',
-  Fan_Cap: 'cap',
-  Fan_Beanie: 'beanie',
-  Fan_Hood_Up: 'hoodUp',
-  Fan_Hood_Down: 'hoodDown',
-  Fan_Scarf_Neck: 'neckScarf',
-  Fan_Raised_Scarf: 'raisedScarf',
-};
-
-function fallbackGeometry(key) {
-  const box = (w, h, d, y, z = 0) => new THREE.BoxGeometry(w, h, d).translate(0, y, z);
-  switch (key) {
-    case 'legsSeated': return box(0.62, 0.3, 0.6, 0.15, 0.12);
-    case 'hips': return box(0.62, 0.28, 0.33, 0.27);
-    case 'legL': return box(0.28, 0.42, 0.3, -0.21).translate(0.17, 0, 0);
-    case 'legR': return box(0.28, 0.42, 0.3, -0.21).translate(-0.17, 0, 0);
-    case 'torso': return box(0.6, 0.53, 0.32, 0.68);
-    case 'arms': return box(0.86, 0.5, 0.18, -0.24);
-    case 'head': return new THREE.CylinderGeometry(0.216, 0.216, 0.46, 14).translate(0, 1.18, 0);
-    case 'cap':
-    case 'beanie':
-    case 'hoodUp':
-    case 'hair0': return new THREE.SphereGeometry(0.235, 12, 8).translate(0, 1.35, 0);
-    case 'hoodDown': return box(0.5, 0.14, 0.16, 0.92, 0.16);
-    case 'neckScarf': return new THREE.CylinderGeometry(0.24, 0.26, 0.1, 12).translate(0, 0.96, 0);
-    case 'raisedScarf': return box(1.2, 0.24, 0.04, 0.47, 0.2);
-    default: return box(0.3, 0.3, 0.3, 1.2);
-  }
-}
-
 export class FanKit {
   constructor() {
     this.parts = {}; // key -> { geometry, material, pivotY }
     this.hairKeys = [];
     this.faceCount = 16;
-    this.lift = 0.257; // standing hips - seated hips (fan units)
-    this.hipStandY = 0.416;
-    this.shoulderY = 0.827;
+    this.lift = FAN_RIG.lift; // standing hips - seated hips (fan units)
+    this.hipStandY = FAN_RIG.hipStandY;
+    this.shoulderY = FAN_RIG.shoulderY;
     this.owned = [];
   }
 
   /** @returns {Promise<FanKit>} */
   static async load(gltfLoader, manifest) {
+    // gltfLoader is unused since the fan figure is built in code (kept for the call signature)
     const kit = new FanKit();
-    const glbPath = manifest?.paths?.fans || `${import.meta.env.BASE_URL}assets/fans.glb`;
     const rosterPath = manifest?.paths?.roster || `${import.meta.env.BASE_URL}assets/roster.json`;
-    const [gltfRes, rosterRes] = await Promise.allSettled([
-      gltfLoader.loadAsync(glbPath),
-      fetch(rosterPath).then((r) => (r.ok ? r.json() : [])),
-    ]);
-    const roster = rosterRes.status === 'fulfilled' && Array.isArray(rosterRes.value) ? rosterRes.value : [];
-    if (gltfRes.status === 'rejected') console.warn('[StadiumCrowd] fans.glb failed, using box fallback:', gltfRes.reason);
+    const roster = await fetch(rosterPath)
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => []);
 
     // Shirt backs (names / numbers) + faces from the squad
-    const named = roster.filter((p) => p?.surname && p?.num);
+    const named = Array.isArray(roster) ? roster.filter((p) => p?.surname && p?.num) : [];
     const backPick = (i, fallback) => {
       const p = named.length ? named[(i * 7 + 3) % named.length] : null;
       return p ? { name: p.surname, num: String(p.num) } : fallback;
@@ -806,13 +689,13 @@ export class FanKit {
       backPick(3, { name: 'WISŁA', num: '19' }),
     ];
     const facePlayers = [];
-    const withFaces = roster.filter((p) => p?.texKey && p?.skinHex);
+    const withFaces = Array.isArray(roster) ? roster.filter((p) => p?.texKey && p?.skinHex) : [];
     const step = Math.max(1, Math.floor(withFaces.length / 12));
     for (let i = 0; i < withFaces.length && facePlayers.length < 12; i += step) facePlayers.push(withFaces[i]);
 
     const [torsoTex, face, scarfTex] = await Promise.all([
       buildTorsoAtlas(manifest, backs),
-      buildFaceAtlas(manifest, facePlayers),
+      buildFaceAtlas(facePlayers),
       Promise.resolve(buildScarfTexture()),
     ]);
     kit.faceCount = face.count;
@@ -841,33 +724,12 @@ export class FanKit {
       return mats.body;
     };
 
-    if (gltfRes.status === 'fulfilled') {
-      const root = gltfRes.value.scene;
-      root.updateMatrixWorld(true);
-      root.traverse((node) => {
-        if (!node.isMesh) return;
-        let key = GLB_PARTS[node.name];
-        if (!key && node.name.startsWith('Fan_Hair_')) key = `hair${kit.hairKeys.length}`;
-        if (!key) return;
-        if (key.startsWith('hair')) kit.hairKeys.push(key);
-        const geometry = node.geometry;
-        geometry.computeBoundingSphere();
-        kit.owned.push(geometry);
-        kit.parts[key] = { geometry, material: matFor(key), pivotY: node.position.y || 0 };
-        if (key === 'hips' && Number.isFinite(node.userData?.lift)) kit.lift = node.userData.lift;
-      });
+    const built = buildKlocuchFanParts();
+    kit.hairKeys = built.hairKeys;
+    for (const [key, part] of Object.entries(built.parts)) {
+      kit.owned.push(part.geometry);
+      kit.parts[key] = { geometry: part.geometry, material: matFor(key), pivotY: part.pivotY };
     }
-    // Fill whatever is missing from the fallback boxes
-    if (!kit.hairKeys.length) kit.hairKeys.push('hair0');
-    for (const key of [...Object.values(GLB_PARTS), ...kit.hairKeys]) {
-      if (kit.parts[key]) continue;
-      const geometry = fallbackGeometry(key);
-      kit.owned.push(geometry);
-      const pivotY = key === 'arms' || key === 'raisedScarf' ? 0.827 : key === 'legL' || key === 'legR' ? 0.416 : 0;
-      kit.parts[key] = { geometry, material: matFor(key), pivotY };
-    }
-    kit.shoulderY = kit.parts.arms.pivotY || kit.shoulderY;
-    kit.hipStandY = kit.parts.legL.pivotY || kit.hipStandY;
     return kit;
   }
 

@@ -7,30 +7,25 @@
  *     - sleeve_left.png, sleeve_right.png
  *     - torso_front_<skin>.png & legs_back_<skin>.png (all 5 skin tones)
  *     - torso_back_<idx>_<slug>.png & legs_front_<idx>_<slug>.png (all 4 GKs + all 24 outfielders for slot-0 safety)
- *  2. 4 Blender 5.2 Cycles-rendered high-res pink GK LEGO minifigure portrait cards (480x600 PNG)
- *     in C:\GitHub\R22\blender\druzyna\bramkarze\ with dark charcoal GK glove hands (#1B2028)
- *  3. 4 web-optimized 240x300 WebP thumbnails in public/assets/gk/portraits/
- *  4. gk-manifest.json in public/assets/gk/gk-manifest.json
+ *  2. gk-manifest.json in public/assets/gk/gk-manifest.json
+ * The 4 pink GK portraits (public/assets/gk/portraits/*.webp) come from scripts/render_portraits.mjs
+ * (browser render of the in-game Klocuch figure).
  *
  * Usage:
- *   node scripts/build_gk_kit.mjs [--skipBlender] [--samples 24] [--debugPreview <dir>]
+ *   node scripts/build_gk_kit.mjs
  */
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const sharp = require("C:/GitHub/R22/R22-resto/_build/node_modules/sharp");
 
-const BLENDER_EXE = "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe";
 const BLENDER_DIR = "C:\\GitHub\\R22\\blender";
 const ROSTER_PATH = path.join(BLENDER_DIR, "squad_roster.json");
 const OUT_GK_DIR = "C:\\GitHub\\R22\\lego-wisla-gra\\public\\assets\\gk";
 const OUT_PORTRAITS_DIR = path.join(OUT_GK_DIR, "portraits");
-const OUT_HIRES_CARDS_DIR = path.join(BLENDER_DIR, "druzyna", "bramkarze");
 
 const GK_COLORS = {
   baseHex: "#FF1B8D",
@@ -61,19 +56,6 @@ const SKIN_PALETTE = {
   deep_brown:      { base: "#6A3F28", shade: "#4E2B19", line: "#3E2012" },
   very_deep_brown: { base: "#52301E", shade: "#391F12", line: "#2C160C" },
 };
-
-function parseArgs() {
-  const args = process.argv.slice(2);
-  let skipBlender = false;
-  let samples = 24;
-  let debugPreview = null;
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--skipBlender") skipBlender = true;
-    if (args[i] === "--samples" && args[i + 1]) samples = parseInt(args[++i], 10);
-    if (args[i] === "--debugPreview" && args[i + 1]) debugPreview = args[++i];
-  }
-  return { skipBlender, samples, debugPreview };
-}
 
 // ---------------------------------------------------------------------------
 // Exact geometric SVG helpers matching generate_squad_textures.mjs
@@ -538,263 +520,15 @@ function makeGkLegsBackSvg(skin) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. FACE SVG (for Blender GK portrait renders — identical to generate_squad_textures.mjs)
-// ---------------------------------------------------------------------------
-function makePlayerFaceSvg(player, skin) {
-  const W = 3204, H = 860;
-  const cx = W / 2;
-  const eyeDX = 166;
-  const eyeY = 398;
-  const bCol = player.beardHex || player.browHex;
-
-  let beardBlock = "";
-  switch (player.beard) {
-    case "thin_mustache_goatee":
-      beardBlock = `<g>
-        <path d="M ${cx - 148},558 Q ${cx - 56},522 ${cx},538 Q ${cx + 56},522 ${cx + 148},558 Q ${cx + 136},580 ${cx},564 Q ${cx - 136},580 ${cx - 148},558 Z" fill="${bCol}" opacity="0.72"/>
-        <path d="M ${cx - 108},708 Q ${cx},774 ${cx + 108},708 Q ${cx + 76},746 ${cx},748 Q ${cx - 76},746 ${cx - 108},708 Z" fill="${bCol}" opacity="0.65"/>
-      </g>`;
-      break;
-    case "mustache_stubble":
-      beardBlock = `<g>
-        <path d="M ${cx - 405},482 C ${cx - 398},660 ${cx - 255},774 ${cx},780 C ${cx + 255},774 ${cx + 398},660 ${cx + 405},482 L ${cx + 354},482 C ${cx + 340},592 ${cx + 266},658 ${cx + 195},664 C ${cx + 178},596 ${cx + 114},552 ${cx},552 C ${cx - 114},552 ${cx - 178},596 ${cx - 195},664 C ${cx - 266},658 ${cx - 340},592 ${cx - 354},482 Z" fill="${bCol}" opacity="0.34"/>
-        <path d="M ${cx - 152},558 Q ${cx - 56},518 ${cx},536 Q ${cx + 56},518 ${cx + 152},558 Q ${cx + 140},584 ${cx},566 Q ${cx - 140},584 ${cx - 152},558 Z" fill="${bCol}" opacity="0.82"/>
-      </g>`;
-      break;
-    default:
-      beardBlock = "";
-  }
-
-  let brows = "";
-  if (player.browStyle === "thick") {
-    brows = `<g fill="${player.browHex}">
-      <path d="M ${cx - 290},284 Q ${cx - 176},238 ${cx - 66},276 Q ${cx - 72},318 ${cx - 178},290 Q ${cx - 246},304 ${cx - 288},316 Z"/>
-      <path d="M ${cx + 290},284 Q ${cx + 176},238 ${cx + 66},276 Q ${cx + 72},318 ${cx + 178},290 Q ${cx + 246},304 ${cx + 288},316 Z"/>
-    </g>`;
-  } else if (player.browStyle === "straight") {
-    brows = `<g fill="${player.browHex}">
-      <path d="M ${cx - 278},280 Q ${cx - 172},264 ${cx - 74},282 Q ${cx - 78},308 ${cx - 174},294 Q ${cx - 242},300 ${cx - 276},304 Z"/>
-      <path d="M ${cx + 278},280 Q ${cx + 172},264 ${cx + 74},282 Q ${cx + 78},308 ${cx + 174},294 Q ${cx + 242},300 ${cx + 276},304 Z"/>
-    </g>`;
-  } else {
-    brows = `<g fill="${player.browHex}">
-      <path d="M ${cx - 276},292 Q ${cx - 172},242 ${cx - 74},284 Q ${cx - 78},310 ${cx - 174},284 Q ${cx - 240},298 ${cx - 274},312 Z"/>
-      <path d="M ${cx + 276},292 Q ${cx + 172},242 ${cx + 74},284 Q ${cx + 78},310 ${cx + 174},284 Q ${cx + 240},298 ${cx + 274},312 Z"/>
-    </g>`;
-  }
-
-  function legoEye(ex, ey) {
-    return `<g>
-      <ellipse cx="${ex}" cy="${ey}" rx="54" ry="66" fill="#0D0F13"/>
-      <circle cx="${ex - 16}" cy="${ey - 21}" r="19.5" fill="#FFFFFF"/>
-      <circle cx="${ex + 15}" cy="${ey + 21}" r="7.5" fill="#FFFFFF" opacity="0.85"/>
-      <path d="M ${ex - 44},${ey + 76} Q ${ex},${ey + 88} ${ex + 44},${ey + 76}" fill="none" stroke="${skin.line}" stroke-width="5.5" stroke-linecap="round" opacity="0.58"/>
-    </g>`;
-  }
-
-  let mouth = "";
-  if (player.expr === "slight_smile") {
-    mouth = `<g>
-      <path d="M ${cx - 126},606 Q ${cx},664 ${cx + 126},606" fill="none" stroke="#161416" stroke-width="16" stroke-linecap="round"/>
-      <path d="M ${cx - 56},680 Q ${cx},696 ${cx + 56},680" fill="none" stroke="${skin.line}" stroke-width="7.5" stroke-linecap="round" opacity="0.72"/>
-      <path d="M ${cx - 154},596 Q ${cx - 144},614 ${cx - 134},626" fill="none" stroke="${skin.line}" stroke-width="6" stroke-linecap="round" opacity="0.55"/>
-      <path d="M ${cx + 154},596 Q ${cx + 144},614 ${cx + 134},626" fill="none" stroke="${skin.line}" stroke-width="6" stroke-linecap="round" opacity="0.55"/>
-    </g>`;
-  } else {
-    mouth = `<g>
-      <path d="M ${cx - 118},622 Q ${cx + 12},648 ${cx + 126},604" fill="none" stroke="#161416" stroke-width="16" stroke-linecap="round"/>
-      <path d="M ${cx - 52},678 Q ${cx},692 ${cx + 52},678" fill="none" stroke="${skin.line}" stroke-width="7.5" stroke-linecap="round" opacity="0.7"/>
-    </g>`;
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <rect width="${W}" height="${H}" fill="${skin.base}"/>
-  ${beardBlock}
-  ${brows}
-  ${legoEye(cx - eyeDX, eyeY)}
-  ${legoEye(cx + eyeDX, eyeY)}
-  ${mouth}
-</svg>`;
-}
-
-// ---------------------------------------------------------------------------
-// Embedded Blender 5.2 Python renderer for the 4 Pink GK Cards (w/ GK Gloves!)
-// ---------------------------------------------------------------------------
-function makeBlenderGkPythonScript() {
-  return `
-import os
-import sys
-import json
-import math
-import argparse
-import bpy
-from mathutils import Vector
-
-BLENDER_DIR = r"${BLENDER_DIR}"
-if BLENDER_DIR not in sys.path:
-    sys.path.insert(0, BLENDER_DIR)
-
-import build_lego_player as base
-import build_lego_squad as squad
-
-
-def parse_args():
-    argv = sys.argv
-    if "--" in argv:
-        argv = argv[argv.index("--") + 1:]
-    else:
-        argv = []
-    p = argparse.ArgumentParser()
-    p.add_argument("--roster", required=True)
-    p.add_argument("--texDir", required=True)
-    p.add_argument("--outCardsDir", required=True)
-    p.add_argument("--samples", type=int, default=24)
-    p.add_argument("--cardW", type=int, default=480)
-    p.add_argument("--cardH", type=int, default=600)
-    p.add_argument("--debugPreview", default="")
-    return p.parse_args(argv)
-
-
-def build_gk_player(player, mat_lib, parent_col):
-    skin_key = player["skin"]
-    skin_hex = squad.SKIN_HEX[skin_key]
-    pkey = f"{player['idx']:02d}_{player['slug']}"
-    col_name = f"{player['idx']:02d}_{player['num'] or '00'}_{player['slug']}_gk"
-
-    pcol = bpy.data.collections.new(col_name)
-    parent_col.children.link(pcol)
-
-    class GkMatProxy:
-        def make_abs(self, name, hex_col, **kw):
-            key = f"ABS_GK_{name}_{hex_col.lstrip('#')}"
-            return mat_lib.make_abs(key, hex_col, **kw)
-
-        def make_printed(self, name, png_file, **kw):
-            if png_file == "torso_front.png":
-                real_png = f"torso_front_{skin_key}.png"
-                mname = f"PRT_GK_TF_{skin_key}"
-            elif png_file == "legs_back.png":
-                real_png = f"legs_back_{skin_key}.png"
-                mname = f"PRT_GK_LB_{skin_key}"
-            elif png_file in ("sleeve_left.png", "sleeve_right.png"):
-                real_png = png_file
-                mname = f"PRT_GK_{png_file}"
-            elif png_file == "torso_back.png":
-                real_png = f"torso_back_{pkey}.png"
-                mname = f"PRT_GK_TB_{pkey}"
-            elif png_file == "legs_front.png":
-                real_png = f"legs_front_{pkey}.png"
-                mname = f"PRT_GK_LF_{pkey}"
-            elif png_file == "head_face.png":
-                real_png = f"face_{pkey}.png"
-                mname = f"PRT_GK_FACE_{pkey}"
-            else:
-                real_png = png_file
-                mname = f"PRT_GK_{pkey}_{name}"
-            return mat_lib.make_printed(mname, real_png, **kw)
-
-    proxy = GkMatProxy()
-    colors = {
-        "jersey": "${GK_COLORS.baseHex}",
-        "shorts": "${GK_COLORS.shortsHex}",
-        "skin":   skin_hex,
-        "hair":   player["hairHex"],
-        "hair_style": player["hairStyle"],
-        "has_3d_polo_collar": False,
-    }
-
-    mat_glove = mat_lib.make_abs(
-        "LEGO_GK_Glove", "${GK_COLORS.gloveHex}",
-        roughness=0.26, coat=0.14, bevel_r=0.00018, sss=0.0
-    )
-
-    base.build_hips(pcol, proxy, colors)
-    base.build_leg(f"{pkey}_Leg_R", -1, pcol, proxy, colors)
-    base.build_leg(f"{pkey}_Leg_L", +1, pcol, proxy, colors)
-    base.build_torso(pcol, proxy, colors)
-    _, hand_r = base.build_arm_and_hand(-1, pcol, proxy, colors)
-    _, hand_l = base.build_arm_and_hand(+1, pcol, proxy, colors)
-    # Apply dark charcoal GK gloves to both C-claw hands!
-    hand_r.data.materials[0] = mat_glove
-    hand_l.data.materials[0] = mat_glove
-
-    base.build_head(pcol, proxy, colors)
-    squad.build_custom_hairpiece(pcol, mat_lib, player["hairStyle"], player["hairHex"], name=f"{pkey}_Hair")
-
-    root = bpy.data.objects.new(f"Root_{pkey}", None)
-    pcol.objects.link(root)
-    for o in list(pcol.objects):
-        if o is not root:
-            o.parent = root
-    return pcol, root
-
-
-def main():
-    args = parse_args()
-    with open(args.roster, "r", encoding="utf-8") as f:
-        roster = json.load(f)
-    gks = [p for p in roster if p.get("pos") == "Bramkarze"]
-
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    mat_lib = base.LegoMaterialLib(args.texDir)
-
-    gk_col = bpy.data.collections.new("Wisla_GK_Pink")
-    bpy.context.scene.collection.children.link(gk_col)
-
-    built = []
-    for p in gks:
-        pcol, root = build_gk_player(p, mat_lib, gk_col)
-        pcol.hide_render = True
-        built.append((p, pcol, root))
-
-    scene, scol, _, cam_card = squad.setup_squad_studio(samples=args.samples)
-    scene.view_settings.exposure = -0.34
-    scene.camera = cam_card
-    scene.cycles.samples = args.samples
-    scene.render.resolution_x = args.cardW
-    scene.render.resolution_y = args.cardH
-
-    os.makedirs(args.outCardsDir, exist_ok=True)
-    for idx, (p, pcol, root) in enumerate(built):
-        pcol.hide_render = False
-        root.location = (0.0, 0.0, 0.0)
-        root.rotation_euler = (0.0, 0.0, 0.0)
-        fname = f"{p['idx']:02d}_{p['num'] or '00'}_{p['slug']}.png"
-        out_card = os.path.join(args.outCardsDir, fname)
-        scene.render.filepath = out_card
-        bpy.ops.render.render(write_still=True)
-        print(f"  [GK {idx + 1}/{len(built)}] Rendered pink GK card -> {out_card}", flush=True)
-
-        # Optional back-view preview of #28 Letkiewicz for visual QA!
-        if args.debugPreview and idx == 0:
-            os.makedirs(args.debugPreview, exist_ok=True)
-            root.rotation_euler = (0.0, 0.0, math.radians(180.0))
-            back_path = os.path.join(args.debugPreview, f"{p['idx']:02d}_{p['num'] or '00'}_{p['slug']}_back.png")
-            scene.render.filepath = back_path
-            bpy.ops.render.render(write_still=True)
-            print(f"  [GK QA] Rendered back preview -> {back_path}", flush=True)
-            root.rotation_euler = (0.0, 0.0, 0.0)
-
-        pcol.hide_render = True
-
-
-if __name__ == "__main__":
-    main()
-`;
-}
-
-// ---------------------------------------------------------------------------
 // Main pipeline
 // ---------------------------------------------------------------------------
 async function main() {
-  const { skipBlender, samples, debugPreview } = parseArgs();
   const roster = JSON.parse(fs.readFileSync(ROSTER_PATH, "utf8"));
   const gks = roster.filter((p) => p.pos === "Bramkarze");
   const allSkins = Object.keys(SKIN_PALETTE);
 
   fs.mkdirSync(OUT_GK_DIR, { recursive: true });
   fs.mkdirSync(OUT_PORTRAITS_DIR, { recursive: true });
-  fs.mkdirSync(OUT_HIRES_CARDS_DIR, { recursive: true });
 
   console.log(`Building Pink GK Kit textures for ${gks.length} GKs (+ all ${roster.length} players for slot-0 safety)...`);
 
@@ -829,72 +563,10 @@ async function main() {
   }
   console.log(`Generated ${webTasks.length} web PNG textures (<=512px) -> ${OUT_GK_DIR}`);
 
-  // 2. Render 4 Blender pink GK portraits + convert to 240x300 WebP!
-  if (!skipBlender) {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wisla-gk-"));
-    const tmpTexDir = path.join(tmpDir, "tex");
-    const tmpPyPath = path.join(tmpDir, "render_gk_cards.py");
-    fs.mkdirSync(tmpTexDir, { recursive: true });
+  // GK portraits (public/assets/gk/portraits/*.webp) are rendered in the browser with the
+  //    in-game Klocuch figure: scripts/render_portraits.mjs (no Blender step any more).
 
-    try {
-      // Write full-res textures for the 4 GKs so Cycles renders razor-sharp!
-      const hiResTasks = [];
-      hiResTasks.push(["sleeve_left.png", makeGkSleeveSvg("left")]);
-      hiResTasks.push(["sleeve_right.png", makeGkSleeveSvg("right")]);
-      const gkSkins = [...new Set(gks.map((p) => p.skin))];
-      for (const sk of gkSkins) {
-        const skin = SKIN_PALETTE[sk];
-        hiResTasks.push([`torso_front_${sk}.png`, makeGkTorsoFrontSvg(skin)]);
-        hiResTasks.push([`legs_back_${sk}.png`, makeGkLegsBackSvg(skin)]);
-      }
-      for (const p of gks) {
-        const skin = SKIN_PALETTE[p.skin];
-        const key = `${String(p.idx).padStart(2, "0")}_${p.slug}`;
-        hiResTasks.push([`face_${key}.png`, makePlayerFaceSvg(p, skin)]);
-        hiResTasks.push([`torso_back_${key}.png`, makeGkTorsoBackSvg(p)]);
-        hiResTasks.push([`legs_front_${key}.png`, makeGkLegsFrontSvg(p, skin)]);
-      }
-      await Promise.all(
-        hiResTasks.map(([fname, svg]) =>
-          sharp(Buffer.from(svg)).png({ compressionLevel: 4 }).toFile(path.join(tmpTexDir, fname))
-        )
-      );
-
-      fs.writeFileSync(tmpPyPath, makeBlenderGkPythonScript(), "utf8");
-      console.log(`Launching Blender 5.2 Cycles (${samples} samples) to render ${gks.length} pink GK cards...`);
-      const blenderArgs = [
-        "--background",
-        "--python", tmpPyPath,
-        "--",
-        "--roster", ROSTER_PATH,
-        "--texDir", tmpTexDir,
-        "--outCardsDir", OUT_HIRES_CARDS_DIR,
-        "--samples", String(samples),
-        "--cardW", "480",
-        "--cardH", "600",
-      ];
-      if (debugPreview) {
-        blenderArgs.push("--debugPreview", debugPreview);
-      }
-      execFileSync(BLENDER_EXE, blenderArgs, { stdio: "inherit" });
-
-      // Convert high-res 480x600 PNGs -> crisp 240x300 WebP thumbnails!
-      for (const p of gks) {
-        const baseName = `${String(p.idx).padStart(2, "0")}_${p.num || "00"}_${p.slug}`;
-        const srcPng = path.join(OUT_HIRES_CARDS_DIR, `${baseName}.png`);
-        const dstWebp = path.join(OUT_PORTRAITS_DIR, `${baseName}.webp`);
-        await sharp(srcPng)
-          .resize(240, 300, { fit: "cover" })
-          .webp({ quality: 90 })
-          .toFile(dstWebp);
-        console.log(`  Converted WebP portrait -> ${dstWebp}`);
-      }
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  }
-
-  // 3. Write gk-manifest.json
+  // 2. Write gk-manifest.json
   const torsoFrontMap = {};
   const legsBackMap = {};
   for (const sk of allSkins) {
@@ -949,7 +621,6 @@ async function main() {
     rules: {
       appliesWhen: "slot === 0 (isGK) || player.pos === 'Bramkarze'",
       blueTeamGkUsesPink: true,
-      faceTextureSource: "/assets/tex/red/",
     },
     textures: {
       sleeveLeft: "/assets/gk/sleeve_left.png",

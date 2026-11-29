@@ -27,7 +27,7 @@ export const MAIN_GATE = new THREE.Vector3(-5.0, 0.5, -49.0);
 // Players' tunnel arch in Stand A sits at x≈0, z≈-23.3 (only ~2 high, minifigs are 2.35),
 // so the intro rolls out a Wisła inflatable walkout tunnel over it onto the apron.
 export const TUNNEL = Object.freeze({ x: 0, zBack: -23.9, zMouth: -18.7, radius: 1.95, wallH: 1.25 }); // arch ~3.2 m: clears 2.35 m minifigs walking two abreast
-export const LINEUP = Object.freeze({ z: -8.5, inner: 1.55, spacing: 1.45 });
+export const LINEUP = Object.freeze({ z: -8.5, inner: 1.65, spacing: 1.6 }); // Klocuch shoulders ~1.45 wide
 export const WALK_SPEED = 2.5;
 const PAIR_GAP_SEC = 0.78;
 const REF_LEAD_SEC = 0.9;

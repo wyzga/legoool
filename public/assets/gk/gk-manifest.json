@@ -20,8 +20,7 @@
   },
   "rules": {
     "appliesWhen": "slot === 0 (isGK) || player.pos === 'Bramkarze'",
-    "blueTeamGkUsesPink": true,
-    "faceTextureSource": "./assets/tex/red/"
+    "blueTeamGkUsesPink": true
   },
   "textures": {
     "sleeveLeft": "./assets/gk/sleeve_left.png",
