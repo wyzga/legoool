@@ -74,6 +74,7 @@ function renderTeamStats(sum) {
   const B = sum.teams.blue;
   const rows = [];
   let i = 0;
+  rows.push(statRow(i++, 'xG <span class="ms-sub">oczekiwane gole</span>', R.xg || 0, B.xg || 0, { dec: 2 }));
   rows.push(statRow(i++, 'Posiadanie piłki', R.possession, B.possession, { suffix: '%' }));
   rows.push(statRow(i++, 'Strzały <span class="ms-sub">/ celne</span>', R.shots, B.shots, { r2: ` / ${R.onTarget}`, b2: ` / ${B.onTarget}` }));
   rows.push(

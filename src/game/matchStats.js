@@ -3,6 +3,34 @@
 // so matchEngine.js stays untouched. Read-only peeks at engine.stats keep shots on target / saves identical
 // to the engine's own team counters (the engine bumps them right before it emits the event).
 
+import { PITCH } from './constants.js';
+import { oppGoalX } from './sides.js';
+
+// --------------------------------------------------------------------------------------------------
+// xG (expected goals): logistic model on distance to the goal centre and the visible goal-mouth angle,
+// tuned for this pitch (goal ≈ real size, distances ≈ metres). Set pieces / special shots get fixed floors.
+// 6 m central ≈ 0.53 · 8 m ≈ 0.36 · 11 m ≈ 0.21 · 20 m ≈ 0.07 · 30 m ≈ 0.03
+// --------------------------------------------------------------------------------------------------
+export const XG = { B0: -2.0, ANGLE: 2.2, DIST: -0.07, PENALTY: 0.76, FREE_KICK_MULT: 0.8, SUPER_MIN: 0.45, HYPER_MIN: 0.35, MAX: 0.95 };
+
+export function shotXg(team, pos, kind) {
+  if (kind === 'penalty') return XG.PENALTY;
+  let xg = 0.05;
+  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z)) {
+    const gx = oppGoalX(team);
+    const dx = Math.abs(gx - pos.x);
+    const dist = Math.hypot(dx, pos.z);
+    const hw = PITCH.GOAL_HALF_WIDTH;
+    // angle subtended by the goal mouth from the shot position
+    const angle = Math.abs(Math.atan2(pos.z + hw, Math.max(dx, 0.01)) - Math.atan2(pos.z - hw, Math.max(dx, 0.01)));
+    xg = 1 / (1 + Math.exp(-(XG.B0 + XG.ANGLE * angle + XG.DIST * dist)));
+  }
+  if (kind === 'free_kick') xg *= XG.FREE_KICK_MULT;
+  if (kind === 'super') xg = Math.max(xg, XG.SUPER_MIN);
+  if (kind === 'hyper') xg = Math.max(xg, XG.HYPER_MIN);
+  return Math.min(XG.MAX, Math.max(0.01, xg));
+}
+
 // --------------------------------------------------------------------------------------------------
 // Rating table: every weight in one place. Base 6.0, clamped 1.0–10.0, shown with one decimal.
 // --------------------------------------------------------------------------------------------------
@@ -77,6 +105,7 @@ function emptyPlayerStats() {
     keyPasses: 0,
     shots: 0,
     onTarget: 0,
+    xg: 0, // expected goals summed over shots
     superShots: 0,
     hyperShots: 0,
     specialGoals: 0,
@@ -263,6 +292,7 @@ export class MatchStats {
         this._resolvePending(pid);
         this.pending = null;
         rec.s.shots += 1;
+        rec.s.xg += shotXg(rec.team, evt.pos, evt.kind);
         if (this._engineDelta('onTarget', rec.team) > 0) rec.s.onTarget += 1;
         if (evt.kind === 'super') rec.s.superShots += 1;
         if (evt.kind === 'hyper') rec.s.hyperShots += 1;
@@ -536,6 +566,7 @@ export class MatchStats {
         possession: team === 'red' ? possRed : 100 - possRed,
         shots: sum('shots'),
         onTarget: sum('onTarget'),
+        xg: Math.round(sum('xg') * 100) / 100,
         passes,
         passesCompleted: completed,
         passAcc: passes > 0 ? Math.round((completed / passes) * 100) : 0,
