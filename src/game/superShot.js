@@ -144,6 +144,10 @@ export class SuperShot {
     if (human) {
       engine.onFullCharge = (player) => this._tryEngage(player);
       this.hud.setStars(this.stars, this.stars >= T.STARS);
+    if (this.team === 'red') {
+      this.world.superShotReady = false;
+      this.hud.setInZone(false);
+    }
     }
   }
 
@@ -171,6 +175,10 @@ export class SuperShot {
     this._bluePass = false;
     this._prevOwnerId = null;
     this.hud.setStars(this.stars, this.stars >= T.STARS);
+    if (this.team === 'red') {
+      this.world.superShotReady = false;
+      this.hud.setInZone(false);
+    }
   }
 
   /** Engine events (main.js forwards onEvent): stars for ball wins. */
@@ -1104,7 +1112,14 @@ export class SuperShot {
     this._trackPossession(state);
     this._lastCtrl = this.engine.controlledId;
     const ready = this._ready(state);
+    const info = ready ? this.engine.getGamepadInfo?.() : null;
+    this.world.superShotReady = Boolean(ready);
     this.hud.setStars(this.stars, this.stars >= T.STARS);
+    this.hud.setInZone(
+      Boolean(ready),
+      this.engine.input?.lastInputSource || 'keyboard',
+      Boolean(info?.isPlayStation)
+    );
     this.hud.setArmed(Boolean(ready && this.engine.chargingShot));
     if (this._fxLinger) {
       this.fx.update(d, d, null);
@@ -1113,6 +1128,10 @@ export class SuperShot {
   }
 
   _activeHud() {
+    if (this.team === 'red') {
+      this.world.superShotReady = false;
+      this.hud.setInZone(false);
+    }
     this.hud.setStars(this.stars, false);
     this.hud.setArmed(false);
   }
@@ -1219,6 +1238,10 @@ export class SuperShot {
 
   /** Abort without finishing (rematch, back to the draft, half time mid-aim). */
   cancel() {
+    if (this.team === 'red') {
+      this.world.superShotReady = false;
+      this.hud.setInZone(false);
+    }
     if (this.phase === 'idle') return;
     const w = this.world;
     if (w.cameraController?.cinematic === this.fx.pose) w.cameraController.setCinematic(null);

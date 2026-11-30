@@ -19,6 +19,7 @@ export class LegoNightWorld {
     this.containerEl = containerEl;
     this.disposed = false;
     this.draftMode = true;
+    this.superShotReady = false;
     this.elapsed = 0;
     this.yawConvention = 'z_forward'; // matches MatchEngine yawFromDir = atan2(dx, dz) & minifig +Z facing!
 
@@ -243,6 +244,7 @@ export class LegoNightWorld {
             shotCharge: pState.isControlled ? shotCharge : 0,
             incomingPass:
               passTargetId != null && pState.id === passTargetId && pState.team === humanTeam,
+            superReady: Boolean(this.superShotReady && pState.isControlled && pState.hasBall),
             ballPos,
             elapsed: this.elapsed,
             yawConvention: this.yawConvention,
@@ -251,6 +253,8 @@ export class LegoNightWorld {
           if (this.hideDecor) {
             // goal replay (replay.js): clean TV picture, no rings / name tags
             visual.controlRingGroup.visible = false;
+            if (visual.superAuraMesh) visual.superAuraMesh.visible = false;
+            if (visual.superPulseMesh) visual.superPulseMesh.visible = false;
             visual.passRingMesh.visible = false;
             visual.teamRingMesh.visible = false;
             visual.nametagSprite.visible = false;

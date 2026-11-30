@@ -495,7 +495,7 @@ export class MatchEngine {
   }
 
   _setControlled(playerId) {
-    const target = this.players.find((p) => p.id === playerId && p.team === 'red' && !p.isGK);
+    const target = this.players.find((p) => p.id === playerId && p.team === 'red');
     if (!target) return;
     this.controlledId = target.id;
     for (const p of this.players) {
@@ -613,12 +613,15 @@ export class MatchEngine {
 
     if (player.isGK && isGKCatch) {
       player.gkHoldTimer = MATCH_TIMINGS.GK_HOLD_SEC;
-    } else if (player.isGK && player.gkHoldTimer <= 0) {
-      player.gkHoldTimer = MATCH_TIMINGS.GK_HOLD_SEC * 0.75;
+      player.gkPose = 'hold';
+    } else if (player.isGK) {
+      // Received a pass or loose ball with feet: play out normally like a sweeper-keeper!
+      player.gkHoldTimer = 0;
+      player.gkPose = null;
     }
 
-    // Auto-switch control to whichever Red outfielder receives/intercepts the ball!
-    if (player.team === 'red' && !player.isGK) {
+    // Auto-switch control to whichever Red player (including GK!) receives/catches the ball
+    if (player.team === 'red') {
       this._setControlled(player.id);
     }
   }
@@ -673,6 +676,7 @@ export class MatchEngine {
 
     passer.hasBall = false;
     passer.gkHoldTimer = 0;
+    if (passer.isGK) passer.gkPose = null;
     passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     passer.animState = 'kick';
     passer.yaw = yawFromDir(fx, fz, passer.yaw);
@@ -683,8 +687,8 @@ export class MatchEngine {
       pickupCooldown: 0.24,
     });
 
-    // Immediately switch user control to target Red receiver so passing feels snappy & fluid!
-    if (passer.team === 'red' && target && !target.isGK) {
+    // Immediately switch user control to target Red receiver (including GK!) so passing feels snappy & fluid
+    if (passer.team === 'red' && target) {
       this._setControlled(target.id);
     }
 
@@ -739,6 +743,7 @@ export class MatchEngine {
 
     passer.hasBall = false;
     passer.gkHoldTimer = 0;
+    if (passer.isGK) passer.gkPose = null;
     passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     passer.animState = 'kick';
     passer.yaw = yawFromDir(fx, fz, passer.yaw);
@@ -788,6 +793,7 @@ export class MatchEngine {
 
     passer.hasBall = false;
     passer.gkHoldTimer = 0;
+    if (passer.isGK) passer.gkPose = null;
     passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     passer.animState = 'kick';
     passer.yaw = yawFromDir(vx, vz, passer.yaw);
@@ -798,7 +804,7 @@ export class MatchEngine {
       pickupCooldown: 0.26,
     });
 
-    if (passer.team === 'red' && target && !target.isGK) {
+    if (passer.team === 'red' && target) {
       this._setControlled(target.id);
     }
 
@@ -1089,8 +1095,22 @@ export class MatchEngine {
     }
 
     // Re-fetch controlled in case Q switched it
-    const active = this.players.find((p) => p.id === this.controlledId);
+    let active = this.players.find((p) => p.id === this.controlledId);
     if (!active) return;
+
+    // Auto-release GK control once he no longer has the ball and isn't receiving a friendly pass,
+    // so AI shot-stopping takes over immediately on defense!
+    const gkReceiving =
+      active.isGK &&
+      !active.hasBall &&
+      this.ball.ownerId === null &&
+      this.ball.passTargetId === active.id &&
+      this.ball.lastTouchTeam === 'red';
+    if (active.isGK && !active.hasBall && !gkReceiving) {
+      this._switchToNearest();
+      active = this.players.find((p) => p.id === this.controlledId);
+      if (!active) return;
+    }
 
     // Live pass target computation for visual ring when Red has possession
     const redTeammates = this.players.filter((p) => p.team === 'red');
@@ -1099,30 +1119,51 @@ export class MatchEngine {
       const aimX = move.active ? move.x : Math.sin(active.yaw);
       const aimZ = move.active ? move.z : Math.cos(active.yaw);
       const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
-        allowGK: false,
+        allowGK: !active.isGK,
       });
       this.passTargetId = target ? target.id : null;
     } else {
       this.passTargetId = null;
     }
 
-    // If Red GK is holding ball and user presses Pass/Through/Lob/Shoot, distribute immediately!
-    if (owner && owner.team === 'red' && owner.isGK) {
+    // Red GK cradling ball in hands after a catch/save: tick timer, allow gentle step/aim,
+    // press Pass/Through/Lob/Shoot to distribute; when timer expires he drops it to his feet to play normally!
+    if (active.isGK && active.hasBall && active.gkHoldTimer > 0) {
+      active.gkHoldTimer = Math.max(0, active.gkHoldTimer - dt);
+      active.gkPose = active.gkHoldTimer > 0 ? 'hold' : null;
       if (actions.passPressed || actions.throughPressed || actions.lobPressed || actions.shootPressed) {
         const aimX = move.active ? move.x : teamAttackDir('red');
         const aimZ = move.active ? move.z : 0;
-        const target = findBestPassTarget(owner, redTeammates, blueOpponents, aimX, aimZ, {
+        const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
           allowGK: false,
           preferForward: true,
         });
         if (actions.lobPressed || actions.shootPressed) {
-          this._executeLobPass(owner, target, { isGKDistribution: true });
+          this._executeLobPass(active, target, { isGKDistribution: true });
         } else if (actions.throughPressed) {
-          this._executeThroughPass(owner, target, { accuracy: 0.95 });
+          this._executeThroughPass(active, target, { accuracy: 0.95 });
         } else {
-          this._executeGroundPass(owner, target, { isGKDistribution: true });
+          this._executeGroundPass(active, target, { isGKDistribution: true });
         }
+        return;
       }
+      if (move.active) {
+        movePlayerToward(active, active.pos.x + move.x * 3.5, active.pos.z + move.z * 3.5, dt, {
+          sprint: false,
+          speedMult: 0.62,
+          arrivalRadius: 0.1,
+          isControlled: true,
+        });
+      } else {
+        const brake = Math.exp(-14 * dt);
+        active.vel.x *= brake;
+        active.vel.z *= brake;
+        active.pos.x += active.vel.x * dt;
+        active.pos.z += active.vel.z * dt;
+        active.speed = Math.hypot(active.vel.x, active.vel.z);
+        active.animState = active.speed < 0.4 ? 'idle' : 'run';
+      }
+      return;
     }
 
     // Handle active player movement (unless mid-tackle or stunned)
@@ -1217,7 +1258,7 @@ export class MatchEngine {
         const aimZ = move.active ? move.z : buf.aimZ;
         if (buf.kind === 'pass') {
           this._resetShotCharge();
-          const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, { allowGK: false });
+          const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, { allowGK: !active.isGK });
           this._executeGroundPass(active, target, { accuracy: 0.97 });
           return;
         }
@@ -1233,7 +1274,7 @@ export class MatchEngine {
         if (buf.kind === 'lob') {
           this._resetShotCharge();
           const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
-            allowGK: false,
+            allowGK: !active.isGK,
             isLob: true,
           });
           this._executeLobPass(active, target, { accuracy: 0.96 });
@@ -1266,7 +1307,7 @@ export class MatchEngine {
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
         const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
-          allowGK: false,
+          allowGK: !active.isGK,
         });
         this._executeGroundPass(active, target, { accuracy: 0.96 });
         return;
@@ -1302,7 +1343,7 @@ export class MatchEngine {
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
         const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
-          allowGK: false,
+          allowGK: !active.isGK,
           isLob: true,
         });
         this._executeLobPass(active, target, { accuracy: 0.95 });
@@ -1870,7 +1911,16 @@ export class MatchEngine {
       let bestScore = Infinity;
 
       for (const p of this.players) {
-        if (p.isGK || p.stunTimer > 0) continue;
+        if (p.stunTimer > 0) continue;
+        if (p.isGK) {
+          // Goalkeeper can receive friendly back-passes or pick up balls with feet when targeted/controlled
+          if (p.diveTimer > 0 || p.gkDownTimer > 0) continue;
+          const gkFeetEligible =
+            ball.passTargetId === p.id ||
+            p.id === this.controlledId ||
+            (ball.lastTouchTeam === p.team && !ball.shotInFlight && ball.pos.y <= 1.2);
+          if (!gkFeetEligible) continue;
+        }
         if (ball.pickupCooldown > 0 && ball.pickupIgnoreId === p.id) continue;
 
         const dist = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);

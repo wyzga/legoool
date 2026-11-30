@@ -15,6 +15,8 @@ export class SuperShotHud {
     this.maxStars = maxStars;
     this._stars = -1;
     this._ready = null;
+    this._inZone = false;
+    this._zoneDevice = '';
     this._armed = false;
     this._device = '';
     this.drag = { id: null, x: 0, y: 0, dx: 0, dy: 0, active: false };
@@ -28,6 +30,11 @@ export class SuperShotHud {
       <div class="ss-title" data-ss="title" aria-live="assertive">
         <div class="ss-title-flag"><span class="ss-title-word">Super strzał!</span></div>
         <div class="ss-title-sub" data-ss="title-sub">Wybierz miejsce</div>
+      </div>
+      <div class="ss-zone-pill" data-ss="zone-pill" aria-live="polite">
+        <span class="ss-zone-star">${starSvg()}</span>
+        <span class="ss-zone-text">Super strzał gotowy</span>
+        <span class="ss-zone-prompt" data-ss="zone-prompt"></span>
       </div>
       <div class="ss-hint" data-ss="hint">
         <div class="ss-hint-row" data-ss="hint-row"></div>
@@ -85,6 +92,33 @@ export class SuperShotHud {
       this._ready = ready;
       this.starsEl.classList.toggle('is-ready', Boolean(ready));
     }
+  }
+
+  /** Player has 3 stars AND ball inside valid Super Shot firing range -> unmistakable live signal! */
+  setInZone(on, device = 'keyboard', isPlayStation = false) {
+    const active = Boolean(on);
+    if (active) {
+      const d = device || 'keyboard';
+      const key = `${d}:${isPlayStation}`;
+      if (key !== this._zoneDevice) {
+        this._zoneDevice = key;
+        const prompt = this.el['zone-prompt'];
+        if (prompt) {
+          if (d === 'touch') {
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>Przytrzymaj <span class="ss-touch-btn">Strzał</span>`;
+          } else if (d === 'gamepad') {
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>Przytrzymaj ${padGlyph('x', isPlayStation)}`;
+          } else {
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>Przytrzymaj ${keyCap('D')}`;
+          }
+        }
+      }
+    }
+    if (active === this._inZone) return;
+    this._inZone = active;
+    document.body.classList.toggle('ss-in-zone', active);
+    this.starsEl.classList.toggle('is-in-zone', active);
+    this.el['zone-pill']?.classList.toggle('is-on', active);
   }
 
   /** Shot-power bar shows the super state (meter full + in range while charging). */
@@ -239,6 +273,7 @@ export class SuperShotHud {
     this.theme(null);
     this.cine(false);
     this.speedLines(0);
+    this.setInZone(false);
     this.setArmed(false);
   }
 

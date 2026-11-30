@@ -247,6 +247,34 @@ body.tc-playing {
   background: var(--tc-red-hot);
 }
 
+/* Super Shot charged & in range: fiery golden-crimson pulse on the mobile Shoot button */
+body.ss-in-zone .tc-btn-shoot {
+  background: linear-gradient(145deg, #f5b82e 0%, #e0183c 55%, #b80c2c 100%);
+  border-color: #ffe89e;
+  box-shadow:
+    0 0 0 3px rgba(255, 224, 102, 0.45),
+    0 0 22px rgba(255, 198, 60, 0.85),
+    0 4px 14px rgba(0, 0, 0, 0.35);
+  animation: tcSuperShootPulse 0.95s ease-in-out infinite;
+}
+
+@keyframes tcSuperShootPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow:
+      0 0 0 2px rgba(255, 224, 102, 0.4),
+      0 0 18px rgba(255, 198, 60, 0.72),
+      0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  50% {
+    transform: scale(1.07);
+    box-shadow:
+      0 0 0 5px rgba(255, 224, 102, 0.7),
+      0 0 28px rgba(255, 215, 96, 1),
+      0 4px 16px rgba(0, 0, 0, 0.4);
+  }
+}
+
 .tc-btn-pass.is-pressed {
   background: var(--tc-white);
 }

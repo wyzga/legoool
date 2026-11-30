@@ -60,7 +60,7 @@ export function findBestPassTarget(
 
   for (const mate of teammates) {
     if (mate.id === passer.id) continue;
-    if (mate.isGK && !allowGK) continue;
+    if (mate.isGK && (!allowGK || mate.diveTimer > 0 || mate.gkDownTimer > 0 || mate.stunTimer > 0)) continue;
 
     const dx = mate.pos.x - passer.pos.x;
     const dz = mate.pos.z - passer.pos.z;
@@ -119,8 +119,8 @@ export function findBestPassTarget(
     }
     score -= laneRisk + markerRisk;
 
-    // Slight penalty for passing back to GK unless intentional
-    if (mate.isGK) score -= 18;
+    // Passing back to GK: natural when aiming clearly at him, penalized when aiming elsewhere
+    if (mate.isGK) score -= dot > 0.78 ? 5 : 22;
 
     if (score > bestScore) {
       bestScore = score;
@@ -661,7 +661,36 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     }
   }
 
-  // 7. Angle-narrowing positioning (ball carrier preferred over ball while dribbling)
+  // 7. Sweeper-keeper build-up support when own team has the ball, else angle-narrowing set position
+  if (owner && owner.team === gk.team && !owner.isGK) {
+    const ownerFromGoal = (owner.pos.x - goalX) * fwdX;
+    const out = clamp(4.2 + ownerFromGoal * 0.14, 4.2, 8.2);
+    let supportZ = clamp(owner.pos.z * 0.35, -4.8, 4.8);
+    // Gently shift away from a close pressing attacker so the back-pass lane stays clean
+    let nearestOpp = null;
+    let nearestOppD = Infinity;
+    for (const o of opponents) {
+      const d = Math.hypot(o.pos.x - gk.pos.x, o.pos.z - gk.pos.z);
+      if (d < nearestOppD) {
+        nearestOppD = d;
+        nearestOpp = o;
+      }
+    }
+    if (nearestOpp && nearestOppD < 11) {
+      supportZ = clamp(supportZ + (gk.pos.z >= nearestOpp.pos.z ? 1.4 : -1.4), -5.2, 5.2);
+    }
+    const supportX = goalX + fwdX * out;
+    const dSup = Math.hypot(supportX - gk.pos.x, supportZ - gk.pos.z);
+    movePlayerToward(gk, supportX, supportZ, dt, {
+      sprint: dSup > 4.0,
+      speedMult: 0.88,
+      arrivalRadius: 0.35,
+      facePoint: owner.pos,
+    });
+    gk.gkPose = null;
+    return;
+  }
+
   const ref = owner && owner.team !== gk.team ? owner.pos : ball.pos;
   const set = computeKeeperSetPosition(gk, ref.x, ref.z);
   const distToSet = Math.hypot(set.x - gk.pos.x, set.z - gk.pos.z);

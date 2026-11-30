@@ -155,6 +155,50 @@ function createShotArcMesh() {
   return mesh;
 }
 
+// Shared lightweight 128x128 golden-crimson star aura texture for Super Shot in-zone indicator (created once)
+let SHARED_SUPER_AURA_TEX = null;
+function getSuperAuraTexture() {
+  if (SHARED_SUPER_AURA_TEX) return SHARED_SUPER_AURA_TEX;
+  const cv = document.createElement('canvas');
+  cv.width = 128;
+  cv.height = 128;
+  const g = cv.getContext('2d');
+  const cx = 64;
+  const cy = 64;
+
+  const grad = g.createRadialGradient(cx, cy, 24, cx, cy, 62);
+  grad.addColorStop(0, 'rgba(200, 16, 46, 0)');
+  grad.addColorStop(0.42, 'rgba(200, 16, 46, 0.52)');
+  grad.addColorStop(0.68, 'rgba(255, 42, 74, 0.85)');
+  grad.addColorStop(0.84, 'rgba(255, 212, 60, 0.72)');
+  grad.addColorStop(1, 'rgba(255, 42, 74, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+
+  g.save();
+  g.translate(cx, cy);
+  g.beginPath();
+  for (let i = 0; i < 20; i++) {
+    const a = (i * Math.PI) / 10;
+    const r = i % 2 === 0 ? 61 : 40;
+    if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g.closePath();
+  g.strokeStyle = '#ffe15a';
+  g.lineWidth = 3.6;
+  g.stroke();
+  g.restore();
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  SHARED_SUPER_AURA_TEX = tex;
+  return tex;
+}
+
 function createFacingArrow() {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0.52);
@@ -765,6 +809,40 @@ export class LegoPlayerVisual {
     this.controlRingGroup.add(this.shotArcMesh);
     this._lastShotCharge = -1;
 
+    // Super Shot in-range ground aura (spinning golden-crimson star ring + expanding shockwave pulse, Red only)
+    this.superAuraMesh = null;
+    this.superPulseMesh = null;
+    if (team === 'red') {
+      const auraGeo = new THREE.PlaneGeometry(3.55, 3.55);
+      auraGeo.rotateX(-Math.PI / 2);
+      this.superAuraMat = new THREE.MeshBasicMaterial({
+        map: getSuperAuraTexture(),
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      });
+      this.superAuraMesh = new THREE.Mesh(auraGeo, this.superAuraMat);
+      this.superAuraMesh.position.y = 0.035;
+      this.superAuraMesh.visible = false;
+      this.superAuraMesh.renderOrder = 3;
+      this.root.add(this.superAuraMesh);
+
+      const pulseGeo = new THREE.RingGeometry(1.06, 1.3, 32);
+      pulseGeo.rotateX(-Math.PI / 2);
+      this.superPulseMat = new THREE.MeshBasicMaterial({
+        color: 0xffe066,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.superPulseMesh = new THREE.Mesh(pulseGeo, this.superPulseMat);
+      this.superPulseMesh.position.y = 0.037;
+      this.superPulseMesh.visible = false;
+      this.superPulseMesh.renderOrder = 3;
+      this.root.add(this.superPulseMesh);
+    }
+
     // Teammate pass-target ring
     const passGeo = new THREE.RingGeometry(0.9, 1.1, 32);
     passGeo.rotateX(-Math.PI / 2);
@@ -929,6 +1007,7 @@ export class LegoPlayerVisual {
     {
       shotCharge = 0,
       incomingPass = false,
+      superReady = false,
       ballPos = null,
       elapsed = 0,
       yawConvention = 'z_forward',
@@ -999,13 +1078,36 @@ export class LegoPlayerVisual {
     this.shadowMesh.scale.set(shScale, shScale, 1);
     this.shadowMat.opacity = 0.52 / (1 + lift * 0.55);
 
-    // Controlled player indicator ring + shot-power arc
+    // Controlled player indicator ring + shot-power arc + Super Shot in-range aura
     const isCtrl = Boolean(state.isControlled);
     this.controlRingGroup.visible = isCtrl;
+    const showSuperAura = Boolean(isCtrl && superReady && this.superAuraMesh);
     if (isCtrl) {
-      const pulse = 1 + Math.sin(elapsed * 6.5) * 0.045;
+      const pulse = showSuperAura ? 1.06 + Math.sin(elapsed * 9.5) * 0.07 : 1 + Math.sin(elapsed * 6.5) * 0.045;
       this.controlRingMesh.scale.set(pulse, pulse, 1);
+      if (showSuperAura) {
+        const mix = 0.5 + 0.5 * Math.sin(elapsed * 10);
+        this.controlRingMat.color.setHex(mix > 0.45 ? 0xffe066 : 0xff3b58);
+      } else {
+        this.controlRingMat.color.setHex(0xffd54a);
+      }
       this._updateShotArc(shotCharge);
+    }
+    if (this.superAuraMesh) {
+      this.superAuraMesh.visible = showSuperAura;
+      this.superPulseMesh.visible = showSuperAura;
+      if (showSuperAura) {
+        this.superAuraMesh.rotation.y = elapsed * 1.55;
+        const sc = 0.96 + Math.sin(elapsed * 7.5) * 0.1;
+        this.superAuraMesh.scale.set(sc, 1, sc);
+        this.superAuraMat.opacity = 0.72 + Math.sin(elapsed * 7.5) * 0.2;
+
+        const u = (elapsed * 1.1) % 1;
+        const pScale = 0.95 + u * 0.95;
+        this.superPulseMesh.scale.set(pScale, 1, pScale);
+        this.superPulseMat.opacity = (1 - u) * (1 - u) * 0.82;
+        this.superPulseMat.color.setHex(u < 0.45 ? 0xffe478 : 0xff3b58);
+      }
     }
 
     // Teammate pass-target ring
@@ -2167,6 +2269,14 @@ export class LegoPlayerVisual {
     this.facingArrow.material.dispose();
     this.shotArcMesh.geometry.dispose();
     this.shotArcMesh.material.dispose();
+    if (this.superAuraMesh) {
+      this.superAuraMesh.geometry.dispose();
+      this.superAuraMat.dispose();
+    }
+    if (this.superPulseMesh) {
+      this.superPulseMesh.geometry.dispose();
+      this.superPulseMat.dispose();
+    }
     this.passRingMesh.geometry.dispose();
     this.passRingMat.dispose();
     this.teamRingMesh.geometry.dispose();
