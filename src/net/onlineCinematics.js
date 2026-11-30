@@ -1,0 +1,914 @@
+// Online (PvP) cinematics for the SUPER STRZAŁ and HIPER STRZAŁ — both players see the same film.
+//
+// The server (server/superDirector.js) owns the sequence: phases, slow motion, ball flight, keeper.
+// This module only stages it on the client from the snapshot's `super.seq` (kind / phase / shooterId /
+// gkId / dir / aim / outcome) plus the director's events, reusing the offline renderers:
+//   - SuperShotFx (3D reticle, gather sparks, impact rings + turf, rocket trail, keeper arm bricks)
+//   - HyperShotFx (swirl, strike rings + bricks, trail, landing ring)
+//   - SuperShotHud / HyperShotHud (letterbox, title cards, flash, speed lines, outcome line)
+// and drives the camera with StadiumCameraController.setCinematic(fx.pose).
+//
+// Super shot:  aim (over the shoulder, 3D reticle for the shooter) -> strike (side-on wind-up, pose)
+//              -> freeze-frame punch-in -> chase cam -> reverse shot from the goal (SUPER OBRONA QTE
+//              is played here too) -> net shot after a goal / hold after a save -> hand back.
+// Hyper shot:  QTE (slow push-in to a low side-on view, swirl) -> strike (rings, title, acrobatic
+//              pose) -> pan after the ball -> cut to beside the goal for the outcome -> hand back.
+//
+// main.js: update(state, dt) before world.syncState (after OnlineSuperFx.sync), handleEvent(evt),
+// startMatch(myTeam), stop().
+import * as THREE from 'three';
+import { PITCH } from '../game/constants.js';
+
+const HL = PITCH.HALF_LENGTH;
+const HW = PITCH.GOAL_HALF_WIDTH;
+const clamp = THREE.MathUtils.clamp;
+const lerp = THREE.MathUtils.lerp;
+const smooth = (a, b, x) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+const easeInOut = (t) => {
+  const x = clamp(t, 0, 1);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+
+// Must match server/superDirector.js PVP_SUPER_TUNING
+const SS_STRIKE_SEC = 0.6;
+const SS_FREEZE_SEC = 0.24;
+const HS_QTE_SEC = 1.25;
+
+const AIM_SWING = 0.7; // s real: match camera -> over the shoulder
+const CUT_TO_REVERSE = 0.5; // fraction of the flight before the reverse shot from the goal
+const HOLD_GOAL = 1.5; // s real on the net shot after a goal
+const HOLD_SAVE = 1.0;
+const HOLD_MISS = 0.45;
+const FX_LINGER = 2.2; // s particles keep falling after the camera is handed back
+
+const RETICLE_CORNERS = [
+  { y: 2.28, z: 3.0 },
+  { y: 2.28, z: -3.0 },
+  { y: 0.6, z: 3.0 },
+  { y: 0.6, z: -3.0 },
+];
+
+// Acrobatic strike poses per hyper style: limb / body targets at the contact (see _poseHyper)
+const HYPER_POSES = {
+  volley: { legR: -1.75, legL: 0.2, armL: 0.9, armR: -1.2, spreadL: 1.1, spreadR: -0.9, pitch: 0.12, roll: 0.42, lift: 0.18 },
+  bicycle: { legR: -2.7, legL: -1.1, armL: -0.6, armR: -0.6, spreadL: 1.4, spreadR: -1.4, pitch: -1.35, roll: 0.1, lift: 1.05 },
+  scorpion: { legR: 2.5, legL: 0.6, armL: -1.2, armR: -1.2, spreadL: 1.2, spreadR: -1.2, pitch: 1.2, roll: 0, lift: 0.55 },
+  flying_volley: { legR: -1.9, legL: -0.4, armL: 1.2, armR: -0.8, spreadL: 1.3, spreadR: -1.0, pitch: 0.1, roll: 1.2, lift: 0.85 },
+  heel_volley: { legR: 1.5, legL: -0.15, armL: 0.5, armR: 0.5, spreadL: 0.8, spreadR: -0.8, pitch: 0.28, roll: -0.15, lift: 0.22 },
+};
+
+export class OnlineCinematics {
+  constructor({ world, superShot, hyperShot, sfx = null }) {
+    this.world = world;
+    this.ssFx = superShot?.fx || null;
+    this.ssHud = superShot?.hud || null;
+    this.hsFx = hyperShot?.fx || null;
+    this.hsHud = hyperShot?.hud || null;
+    this.sfx = sfx;
+    this.myTeam = 'red';
+    this.active = false;
+    this.cur = null; // the sequence being staged (see _begin)
+    this._linger = 0;
+    this._lingerFx = null;
+    this._hidden = [];
+    this._camPos = new THREE.Vector3();
+    this._camLook = new THREE.Vector3();
+    this._ball = new THREE.Vector3();
+    this._v = new THREE.Vector3();
+    this._focus = new THREE.Vector3();
+    this._path = Array.from({ length: 14 }, () => new THREE.Vector3());
+  }
+
+  get busy() {
+    return Boolean(this.cur);
+  }
+
+  startMatch(myTeam = 'red') {
+    this.stop();
+    this.myTeam = myTeam;
+    this.active = true;
+  }
+
+  stop() {
+    if (this.cur) this._release(true);
+    this.ssFx?.clear();
+    this.hsFx?.clear();
+    this.ssHud?.reset?.();
+    this.hsHud?.reset?.();
+    this._linger = 0;
+    this._lingerFx = null;
+    this.active = false;
+  }
+
+  // ===========================================================================
+  // Events (exact moments the 25 Hz snapshots would smear)
+  // ===========================================================================
+  handleEvent(evt) {
+    if (!this.active || !evt) return;
+    const c = this.cur;
+    switch (evt.type) {
+      case 'super_shot_strike':
+        if (c?.kind === 'super_shot') this._superLaunch(evt);
+        break;
+      case 'super_save_qte_result':
+        if (c?.kind === 'super_shot') c.saveGrade = evt.grade;
+        break;
+      case 'save':
+        if (c && (evt.superSave || evt.hyperSave)) {
+          c.saved = true;
+          c.fx?.shake?.(0.4);
+          c.hud?.flash?.(0.7);
+          this.world.postfx?.pulse?.('hit', 1.1);
+        }
+        break;
+      case 'hyper_shot_strike':
+        if (c?.kind === 'hyper_shot') this._hyperStrike(evt);
+        break;
+      case 'hyper_qte_miss':
+        if (c?.kind === 'hyper_shot') {
+          c.missed = true;
+          this._release(false);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ===========================================================================
+  // Frame
+  // ===========================================================================
+  update(state, dt, timeScale = 1) {
+    if (!this.active) return;
+    const d = clamp(dt || 0, 0, 0.05);
+    // sequence clocks run on the wall clock (the server is real time; main.js caps dt at 0.05 s,
+    // which would make the film lag behind it on a slow device)
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const rt = this._lastNow ? clamp((now - this._lastNow) / 1000, 0, 0.25) : d;
+    this._lastNow = now;
+    const seq = state?.super?.seq || null;
+    const cinematic = seq && (seq.kind === 'super_shot' || seq.kind === 'hyper_shot');
+
+    if (cinematic && (!this.cur || this.cur.id !== seq.id) && !this._ended?.has(seq.id)) {
+      if (this.cur) this._release(true);
+      this._begin(seq, state);
+    }
+
+    const c = this.cur;
+    if (c) {
+      if (seq && seq.id === c.id) {
+        if (seq.phase !== c.phase) {
+          c.prevPhase = c.phase;
+          c.phase = seq.phase;
+          c.phaseT = 0;
+          this._onPhase(c, state);
+        }
+        c.seq = seq;
+      } else if (!c.ended) {
+        c.ended = true;
+        c.holdT = 0;
+        c.goal = state?.phase === 'goal';
+        c.hold = c.goal ? HOLD_GOAL : c.saved ? HOLD_SAVE : HOLD_MISS;
+        this._onEnd(c, state);
+      }
+      c.t += rt;
+      c.phaseT += rt;
+      if (c.ended) {
+        c.holdT += rt;
+        if (c.holdT >= c.hold) this._release(false);
+      }
+    }
+
+    const cc = this.cur;
+    const ballPos = this._ballPos(state);
+    const fxScale = cc?.phase === 'flight' && cc.kind === 'super_shot' && cc.phaseT < SS_FREEZE_SEC ? 0.06 : Math.max(timeScale, 0.05);
+    if (cc) {
+      this._bindVisuals(cc);
+      if (cc.kind === 'super_shot') this._superCamera(cc, state, rt);
+      else this._hyperCamera(cc, state, rt);
+      this._hideNearCamera(cc);
+      cc.fx.update(d, d * fxScale, ballPos);
+      this.sfx?.update?.(d);
+    } else if (this._linger > 0 && this._lingerFx) {
+      this._linger -= d;
+      this._lingerFx.update(d, d, null);
+      if (this._linger <= 0) {
+        this._lingerFx.clear();
+        this._lingerFx = null;
+      }
+    }
+  }
+
+  // ===========================================================================
+  // Sequence lifecycle
+  // ===========================================================================
+  _begin(seq, state) {
+    const isSuper = seq.kind === 'super_shot';
+    const fx = isSuper ? this.ssFx : this.hsFx;
+    const hud = isSuper ? this.ssHud : this.hsHud;
+    if (!fx || !hud) return;
+    const other = isSuper ? this.hsFx : this.ssFx;
+    other?.clear();
+    if (this._lingerFx) {
+      this._lingerFx.clear();
+      this._lingerFx = null;
+      this._linger = 0;
+    }
+    fx.clear();
+
+    const w = this.world;
+    const cc = w.cameraController;
+    const dir = seq.dir || 1;
+    const shooter = this._player(state, seq.shooterId);
+    const c = {
+      id: seq.id,
+      kind: seq.kind,
+      seq,
+      team: seq.team,
+      mine: seq.team === this.myTeam,
+      phase: seq.phase,
+      prevPhase: null,
+      phaseT: 0,
+      t: 0,
+      dir,
+      GX: dir * HL,
+      fx,
+      hud,
+      ended: false,
+      saved: false,
+      goal: false,
+      hold: 0,
+      holdT: 0,
+      camStart: {
+        pos: cc.camera.position.clone(),
+        look: (cc.currentLook || this._v.set(shooter?.pos.x || 0, 1, shooter?.pos.z || 0)).clone(),
+        fov: cc.camera.fov,
+      },
+      camSide: { x: 0, z: -1 },
+      shooterVisual: null,
+      gkVisual: null,
+      shooterRef: { x: shooter?.pos.x ?? 0, z: shooter?.pos.z ?? 0 },
+      x0: null,
+      cut: false,
+      armsBroken: false,
+      strikeT: -1,
+      style: seq.style || 'volley',
+      outcome: null,
+    };
+    this.cur = c;
+    if (!this._ended) this._ended = new Set();
+
+    fx.setCamera(c.camStart.pos, c.camStart.look, c.camStart.fov, 0);
+    fx.update(0, 0, null);
+    cc.setCinematic(fx.pose);
+    c.camSide = this._cameraSide(c, shooter, seq.aim?.z ?? 0);
+
+    const pf = w.postfx;
+    if (isSuper) {
+      fx.setTheme?.(seq.team === 'blue' ? 'blue' : 'red');
+      fx.setGoalDir?.(dir);
+      hud.theme?.(seq.team === 'blue' ? { word: 'Super strzał!', team: 'blue', sub: seq.shooterName || '' } : null);
+      if (c.mine) fx.showReticle(true, RETICLE_CORNERS);
+      fx.setIgnite(0.35);
+      pf?.setGrade({ saturation: 0.32, tint: [0.94, 1.0, 1.14] }, { rate: 5 });
+      pf?.setCinematic(0.9);
+      this.sfx?.setMuffle?.(1, 0.12);
+      this.sfx?.setHeartbeat?.(true);
+    } else {
+      hud.cine(true);
+      hud.vignette?.(true);
+      fx.setIgnite(0.45);
+      pf?.setGrade({ saturation: 0.5, tint: [1.08, 0.98, 0.9] }, { rate: 4 });
+      pf?.setCinematic(0.8);
+      this.sfx?.setMuffle?.(0.7, 0.12);
+      this.sfx?.whoosh?.(0.5, { from: 300, to: 2600, vol: 0.16 });
+    }
+    this._onPhase(c, state);
+  }
+
+  _onPhase(c, state) {
+    const pf = this.world.postfx;
+    if (c.kind === 'super_shot') {
+      if (c.phase === 'strike') {
+        c.fx.showReticle(false);
+        c.hud.cine(true);
+        const shooter = this._player(state, c.seq.shooterId);
+        c.camSide = this._cameraSide(c, shooter, c.seq.aim?.z ?? 0);
+        if (shooter) c.shooterRef = { x: shooter.pos.x, z: shooter.pos.z };
+        this.sfx?.setHeartbeat?.(false);
+        this.sfx?.setMuffle?.(0.55, 0.2);
+        this.sfx?.chargeUp?.(SS_STRIKE_SEC);
+        pf?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
+      } else if (c.phase === 'save_qte') {
+        pf?.setGrade({ saturation: 0.4, tint: [0.9, 1.0, 1.18] }, { rate: 6 });
+        c.hud.speedLines(0);
+      } else if (c.phase === 'flight' && c.prevPhase === 'save_qte') {
+        pf?.setGrade({ saturation: 1.2, tint: [1.0, 1.0, 1.05] }, { rate: 4 });
+      }
+    }
+  }
+
+  _onEnd(c, state) {
+    const pf = this.world.postfx;
+    if (c.goal) {
+      const b = this._ballPos(state);
+      const D = c.dir;
+      c.netShot = { x0: D * (HL - 7.4), z: (c.camSide.z < 0 ? -1 : 1) * 4.6 + b.z * 0.25 };
+      c.fx.stopTrail();
+      c.fx.setIgnite(0.5);
+      c.fx.shake(0.3);
+      c.hud.speedLines?.(0);
+      if (c.kind === 'super_shot') c.hud.title(false);
+      pf?.setGrade({ saturation: 1.15, tint: [1.04, 1.0, 1.02] }, { rate: 2 });
+    } else {
+      c.fx.stopTrail();
+      c.fx.setIgnite(0);
+      c.hud.speedLines?.(0);
+      if (c.kind === 'hyper_shot') c.hud.outcome?.(c.saved ? 'Obronił!' : c.outcome === 'wide' ? 'Obok bramki!' : '');
+      pf?.setGrade(null, { rate: 3 });
+    }
+  }
+
+  _release(immediate) {
+    const c = this.cur;
+    if (!c) return;
+    this._ended?.add(c.id);
+    if (this._ended && this._ended.size > 24) this._ended = new Set([c.id]);
+    const w = this.world;
+    const cc = w.cameraController;
+    if (cc?.cinematic === c.fx.pose) cc.setCinematic(null);
+    const pf = w.postfx;
+    pf?.setCinematic(null);
+    pf?.setFocus(null);
+    pf?.setGrade(null, { rate: 2.5 });
+    c.hud.cine(false);
+    c.hud.title(false);
+    c.hud.speedLines?.(0);
+    c.hud.vignette?.(false);
+    c.hud.outcome?.('');
+    c.hud.theme?.(null);
+    c.fx.showReticle?.(false);
+    c.fx.stopTrail();
+    c.fx.setIgnite(0);
+    c.fx.setSwirl?.(0);
+    c.fx.setGather?.(0);
+    this.sfx?.setHeartbeat?.(false);
+    this.sfx?.release?.();
+    this._showHidden();
+    for (const v of [c.shooterVisual, c.gkVisual]) {
+      if (v && v.poseOverride === c.poseFn) v.poseOverride = null;
+      if (v?.bodyPivot) {
+        v.bodyPivot.rotation.set(0, 0, 0);
+        v.bodyPivot.position.y = 0;
+      }
+    }
+    this.cur = null;
+    if (immediate) {
+      c.fx.clear();
+      this._lingerFx = null;
+      this._linger = 0;
+    } else {
+      // debris / rings keep falling for a moment; the keeper's arms come back with the clear
+      this._lingerFx = c.fx;
+      this._linger = FX_LINGER;
+    }
+  }
+
+  // ===========================================================================
+  // SUPER STRZAŁ
+  // ===========================================================================
+  _superLaunch(evt) {
+    const c = this.cur;
+    const fx = c.fx;
+    const b = this._ballPos(this._lastState);
+    const aimZ = evt.aim?.z ?? c.seq.aim?.z ?? 0;
+    const dir3 = this._v.set(c.GX - b.x, 0, aimZ - b.z).normalize();
+    c.x0 = b.x;
+    c.strikeT = c.t;
+    fx.setGather?.(0);
+    fx.impact(b, dir3);
+    fx.startTrail(b);
+    fx.setIgnite(1.0);
+    fx.shake(0.45);
+    c.hud.flash(1);
+    c.hud.title(true, evt.shooterName || c.seq.shooterName || '');
+    const pf = this.world.postfx;
+    pf?.pulse('flash', 1.3);
+    pf?.setGrade({ saturation: 1.35, tint: [1.05, 1.0, 1.08] }, { rate: 3 });
+    this.sfx?.setMuffle?.(0, 0.03);
+    this.sfx?.whoosh?.(1.4, { from: 3200, to: 500, vol: 0.32, delay: 0.25 });
+  }
+
+  _superCamera(c, state, dt) {
+    const fx = c.fx;
+    const pf = this.world.postfx;
+    const seq = c.seq;
+    const shooter = this._player(state, seq.shooterId);
+    const sx = shooter?.pos.x ?? c.shooterRef.x;
+    const sz = shooter?.pos.z ?? c.shooterRef.z;
+    const aim = seq.aim || { y: 1.5, z: 0 };
+    const D = c.dir;
+    const GX = c.GX;
+    const pos = this._camPos;
+    const look = this._camLook;
+    const L = c.camSide;
+
+    if (c.ended) {
+      if (c.goal && c.netShot) {
+        const n = c.netShot;
+        const k = easeOut(c.holdT / HOLD_GOAL);
+        pos.set(n.x0 + k * 1.3 * D, 1.75 - k * 0.2, n.z);
+        look.set(GX + 0.9 * D, 1.15, aim.z * 0.6);
+        fx.setCamera(pos, look, 46 - k * 4, 0);
+        this._focus.set(GX + 0.6 * D, 1.2, aim.z * 0.6);
+        pf?.setFocus(this._focus, 0.4);
+      } else {
+        this._reverseShot(c, aim.z, dt);
+      }
+      this._breakArmsIfPast(c, state);
+      return;
+    }
+
+    if (c.phase === 'aim') {
+      const ox = GX - sx;
+      const oz = aim.z * 0.35 - sz;
+      const ol = Math.hypot(ox, oz) || 1;
+      const dx = ox / ol;
+      const dz = oz / ol;
+      const rx = -dz;
+      const rz = dx;
+      const dGoal = Math.hypot(GX - sx, sz);
+      pos.set(sx - dx * 4.6 + rx * 1.75, 3.35, sz - dz * 4.6 + rz * 1.75);
+      look.set(GX, 1.15 + (aim.y - 1.45) * 0.2, aim.z * 0.35);
+      const fov = clamp((2 * Math.atan(4.8 / (dGoal + 4.6)) * 180) / Math.PI, 24, 46);
+      const k = easeInOut(c.phaseT / AIM_SWING);
+      if (k < 1) {
+        const st = c.camStart;
+        pos.lerpVectors(st.pos, pos, k);
+        look.lerpVectors(st.look, look, k);
+        fx.setCamera(pos, look, lerp(st.fov, fov, k), 0);
+      } else {
+        fx.setCamera(pos, look, fov, 0);
+      }
+      if (c.mine) {
+        const hot = Math.max(...RETICLE_CORNERS.map((q) => clamp(1 - Math.hypot(q.y - aim.y, q.z - aim.z) / 1.3, 0, 1)));
+        fx.setReticle(aim.y, aim.z, hot, this._aimPath(state, c, aim));
+      }
+      this._focus.set(GX, aim.y, aim.z);
+      pf?.setFocus(this._focus, 0.4);
+      return;
+    }
+
+    if (c.phase === 'strike') {
+      // side-on profile of the wind-up, slow push-in
+      const f = this._fwd(c, sx, sz, aim.z);
+      const k = easeInOut(c.phaseT / SS_STRIKE_SEC);
+      const dist = lerp(6.8, 5.7, k);
+      pos.set(sx + L.x * dist + f.x * 1.2, lerp(1.5, 1.2, k), sz + L.z * dist + f.z * 1.2);
+      look.set(sx + f.x * 0.75, 1.15, sz + f.z * 0.75);
+      fx.setCamera(pos, look, 40, 0);
+      fx.setGather?.(smooth(0, 0.3, c.phaseT), this._ballPos(state));
+      pf?.setFocus(c.shooterVisual?.root || look, 0.85);
+      return;
+    }
+
+    // flight / save_qte
+    if (c.x0 == null) c.x0 = this._ballPos(state).x;
+    const freeze = c.phase === 'flight' && c.strikeT >= 0 && c.t - c.strikeT < SS_FREEZE_SEC;
+    if (freeze) {
+      // freeze-frame: hard punch-in on the strike, slight roll
+      const f = this._fwd(c, sx, sz, aim.z);
+      pos.set(sx + L.x * 5.7 + f.x * 1.2, 1.2, sz + L.z * 5.7 + f.z * 1.2);
+      look.set(sx + f.x * 0.75, 1.15, sz + f.z * 0.75);
+      fx.setCamera(pos, look, 30, 0.07 * (L.z * D < 0 ? 1 : -1));
+      return;
+    }
+    if (c.strikeT >= 0 && !c.titleOff && c.t - c.strikeT > SS_FREEZE_SEC + 0.55) {
+      c.titleOff = true;
+      c.hud.title(false);
+    }
+    const b = this._ballPos(state);
+    const gk = this._player(state, seq.gkId);
+    const gkX = gk ? gk.pos.x : D * (HL - 1);
+    const p = clamp(((b.x - c.x0) * D) / Math.max(0.5, (gkX - c.x0) * D), 0, 1.2);
+    if (!c.cut && (p >= CUT_TO_REVERSE || c.phase === 'save_qte')) {
+      c.cut = true;
+      pf?.pulse('cut', 0.6);
+      this._releaseShooterPose(c);
+      fx.setIgnite(0.8);
+    }
+    if (!c.cut) {
+      const bv = state?.ball?.vel || { x: D, z: 0 };
+      const h = Math.hypot(bv.x, bv.z) || 1;
+      const vx = h > 0.5 ? bv.x / h : D;
+      const vz = h > 0.5 ? bv.z / h : 0;
+      pos.set(b.x - vx * 4.8 + L.x * 1.9, b.y + 1.95, b.z - vz * 4.8 + L.z * 1.9);
+      look.set(b.x + vx * 9, b.y * 0.6 + 0.1, b.z + vz * 9);
+      fx.setCamera(pos, look, 54, 0);
+      pf?.setFocus(this.world.ballVisual?.ballPivot || b, 0.45);
+      c.hud.speedLines(0.85);
+    } else {
+      this._reverseShot(c, aim.z, dt, gkX, gk?.pos.z ?? 0);
+      c.hud.speedLines(c.phase === 'save_qte' ? 0 : 0.5);
+    }
+    this._breakArmsIfPast(c, state);
+  }
+
+  /** Reverse shot from inside the goal, low, beside the far post of the shot. */
+  _reverseShot(c, tz, dt, gkX = null, gkZ = 0) {
+    const D = c.dir;
+    const fx = c.fx;
+    const pos = this._camPos;
+    const look = this._camLook;
+    if (gkX == null) gkX = c.lastGkX ?? D * (HL - 1);
+    c.lastGkX = gkX;
+    c.revT = (c.revT || 0) + dt;
+    const push = smooth(0, 1.4, c.revT);
+    // Behind the keeper's shoulder, on the side away from the shot: the keeper fills one side of the
+    // frame and the ball flies in across it (the PvP keeper stands wherever the play left him, so the
+    // offline fixed spot could put the lens inside him)
+    if (c.revSide == null) {
+      c.revSide = tz >= gkZ ? -1 : 1;
+      // no room between the keeper and that post: the other side
+      if (Math.abs(clamp(gkZ + c.revSide * 2.5, -HW + 0.35, HW - 0.35) - gkZ) < 1.6) c.revSide = -c.revSide;
+    }
+    const camX = D * Math.min(HL + 1.4, D * gkX + 2.8);
+    const camZ = clamp(gkZ + c.revSide * 2.5, -HW + 0.35, HW - 0.35);
+    pos.set(camX - push * 0.2 * D, 1.3, camZ);
+    look.set(gkX - 7 * D, 1.15, lerp(gkZ, tz, 0.65));
+    fx.setCamera(pos, look, 54 - push * 4, 0);
+    this.world.postfx?.setFocus(c.gkVisual?.root || look, 0.5);
+  }
+
+  /** The ball beat the keeper: his arms break into bricks (offline look), unless he saved it. */
+  _breakArmsIfPast(c, state) {
+    if (c.armsBroken || c.saved || !c.gkVisual || c.x0 == null) return;
+    const b = state?.ball?.pos;
+    const gk = this._player(state, c.seq.gkId);
+    if (!b || !gk) return;
+    if ((b.x - gk.pos.x) * c.dir < -0.2) return;
+    if (Math.abs(b.z - gk.pos.z) > 3.2 || b.y > 3.2) return;
+    c.armsBroken = true;
+    const v = state.ball.vel || { x: c.dir * 30, y: 0, z: 0 };
+    c.fx.breakArms(c.gkVisual, this._v.set(v.x || c.dir * 30, v.y || 0, v.z || 0));
+    c.fx.shake(0.35);
+    this.sfx?.crunch?.();
+  }
+
+  _aimPath(state, c, aim) {
+    const b = this._ballPos(state);
+    const n = this._path.length;
+    const ex = c.GX;
+    const dist = Math.hypot(ex - b.x, aim.z - b.z);
+    const arc = Math.min(1.2, dist * 0.02);
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      this._path[i].set(lerp(b.x, ex, u), lerp(Math.max(0.3, b.y), aim.y, u) + Math.sin(u * Math.PI) * arc, lerp(b.z, aim.z, u));
+    }
+    return this._path;
+  }
+
+  // ===========================================================================
+  // HIPER STRZAŁ
+  // ===========================================================================
+  _hyperStrike(evt) {
+    const c = this.cur;
+    const fx = c.fx;
+    const st = this._lastState;
+    const b = this._ballPos(st);
+    const aimZ = evt.aim?.z ?? 0;
+    const dir3 = this._v.set(c.GX - b.x, 0, aimZ - b.z).normalize();
+    c.strikeT = c.t;
+    c.outcome = evt.outcome || null;
+    c.aimZ = aimZ;
+    c.style = evt.style || c.style;
+    c.x0 = b.x;
+    fx.setSwirl?.(0);
+    fx.strike(b.clone(), dir3.clone(), this.world.cameraController?.camera?.position || null);
+    fx.startTrail(b);
+    fx.setIgnite(1.1);
+    fx.shake(0.4);
+    c.hud.flash(1);
+    c.hud.title(true, evt.styleLabel || c.seq.styleLabel || 'Hiper strzał!', evt.shooterName || c.seq.shooterName || '');
+    const pf = this.world.postfx;
+    pf?.pulse('flash', 1.2);
+    pf?.setGrade({ saturation: 1.3, tint: [1.06, 1.0, 1.04] }, { rate: 3 });
+    this.sfx?.setMuffle?.(0, 0.03);
+    this.sfx?.whoosh?.(1.1, { from: 2800, to: 420, vol: 0.28, delay: 0.12 });
+    // camera: pan after the ball, then cut beside the goal
+    const s = aimZ >= 0 ? 1 : -1;
+    const D = c.dir;
+    const wide = c.outcome === 'wide';
+    c.goalCam = {
+      x: c.GX - D * (wide ? 4.4 : 5.6),
+      z: s * (HW + (wide ? 6.4 : 4.4)),
+      y: wide ? 2.0 : 1.45,
+      lookX: c.GX + D * 0.3,
+      lookZ: aimZ * 0.35,
+    };
+    if (c.shooterVisual) this._installHyperPose(c);
+  }
+
+  _hyperCamera(c, state, dt) {
+    const fx = c.fx;
+    const pf = this.world.postfx;
+    const seq = c.seq;
+    const shooter = this._player(state, seq.shooterId);
+    const b = this._ballPos(state);
+    const pos = this._camPos;
+    const look = this._camLook;
+    const D = c.dir;
+    const sx = shooter?.pos.x ?? b.x;
+    const sz = shooter?.pos.z ?? b.z;
+
+    if (c.phase === 'qte' && !c.ended) {
+      // slow push-in from the match camera to a low side-on view of the striker under the ball
+      const ctr = this._focus.set((sx + b.x) / 2, clamp(b.y * 0.6 + 0.6, 1.0, 2.4), (sz + b.z) / 2);
+      const L = c.camSide;
+      const u = clamp(c.phaseT / HS_QTE_SEC, 0, 1);
+      const k = easeInOut(clamp(c.phaseT / 0.9, 0, 1));
+      const ang = Math.sin(u * Math.PI * 0.5) * 0.55;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      // rotate the side vector a little toward the goal while the ring closes
+      const ox = L.x * ca - L.z * sa * -D;
+      const oz = L.z * ca + L.x * sa * -D;
+      const R = lerp(9.5, 7.2, u);
+      pos.set(ctr.x + ox * R - D * 1.2, 1.6 + u * 0.4, ctr.z + oz * R);
+      look.set(ctr.x + D * 0.8, ctr.y, ctr.z);
+      const st = c.camStart;
+      if (k < 1) {
+        pos.lerpVectors(st.pos, pos, k);
+        look.lerpVectors(st.look, look, k);
+      }
+      fx.setCamera(pos, look, lerp(st.fov, 42, k), 0);
+      fx.setSwirl?.(smooth(0, 0.4, c.phaseT), ctr);
+      pf?.setFocus(c.shooterVisual?.root || look, 0.8);
+      return;
+    }
+
+    const since = c.strikeT >= 0 ? c.t - c.strikeT : 0;
+    if (since < 0.42 && !c.ended) {
+      // launch: hold side-on, pan after the ball as it leaves
+      const L = c.camSide;
+      const k = easeOut(since / 0.42);
+      pos.set(sx + L.x * 7.2 - D * 1.2, 2.0 + k * 0.4, sz + L.z * 7.2);
+      look.set(sx + D * 0.8, 1.4, sz);
+      look.lerp(b, k * 0.75);
+      fx.setCamera(pos, look, lerp(38, 46, k), 0);
+      pf?.setFocus(c.shooterVisual?.root || look, 0.4);
+      return;
+    }
+    if (!c.goalCam) {
+      // no strike seen (late join): frame the goal mouth from the pitch
+      const s = (seq.aim?.z ?? 0) >= 0 ? 1 : -1;
+      c.goalCam = { x: c.GX - D * 5.6, z: s * (HW + 4.4), y: 1.45, lookX: c.GX + D * 0.3, lookZ: 0 };
+    }
+    if (!c.cut) {
+      c.cut = true;
+      c.camT = 0;
+      pf?.pulse('cut', 0.7);
+      fx.setIgnite(0.9);
+    }
+    if (!c.titleOff && since > 1.4) {
+      c.titleOff = true;
+      if (!c.ended) c.hud.title(false);
+    }
+    const gc = c.goalCam;
+    c.camT += dt;
+    const k = easeOut(clamp(c.camT / 3, 0, 1));
+    pos.set(gc.x + D * k * 1.1, gc.y + k * 0.15, gc.z * (1 - k * 0.1));
+    look.set(gc.lookX, 1.35, gc.lookZ);
+    const chase = !c.ended || c.goal || c.saved;
+    const far = chase ? (c.camFar = clamp((D * (c.GX - b.x) - 2) / 10, 0, 1)) : c.camFar || 0;
+    if (chase || !c.camBall) c.camBall = (c.camBall || new THREE.Vector3()).set(b.x, b.y, b.z);
+    look.lerp(c.camBall, far * 0.55);
+    fx.setCamera(pos, look, 46 - k * 5, 0);
+    this._focus.set(c.GX, 1.3, gc.lookZ);
+    pf?.setFocus(this._focus, 0.35);
+  }
+
+  _installHyperPose(c) {
+    const v = c.shooterVisual;
+    const target = HYPER_POSES[c.style] || HYPER_POSES.volley;
+    c.poseFn = (vv) => this._poseHyper(c, vv, target);
+    v.poseOverride = c.poseFn;
+  }
+
+  /** Acrobatic strike: snap into the style's contact pose, hold, ease back over ~1 s real. */
+  _poseHyper(c, v, P) {
+    const since = Math.max(0, c.t - c.strikeT);
+    if (since > 1.25) {
+      this._releaseShooterPose(c);
+      return;
+    }
+    const kin = smooth(0, 0.1, since);
+    const kout = 1 - smooth(0.55, 1.2, since);
+    const k = kin * kout;
+    const sign = v.limbSwingSign || 1;
+    const set = (node, x, z) => {
+      if (!node) return;
+      node.rotation.x = x * sign;
+      if (z != null) node.rotation.z = z * sign;
+    };
+    const n = v.nodes || {};
+    set(n.legR, P.legR * k);
+    set(n.legL, P.legL * k);
+    set(n.armL, P.armL * k, P.spreadL * k);
+    set(n.armR, P.armR * k, P.spreadR * k);
+    v.curLegR = P.legR * k;
+    v.curLegL = P.legL * k;
+    v.curArmL = P.armL * k;
+    v.curArmR = P.armR * k;
+    v.curBodyPitch = P.pitch * k;
+    v.curBodyRoll = P.roll * k;
+    v.curBodyY = P.lift * k;
+    v.bodyPivot.rotation.x = P.pitch * k;
+    v.bodyPivot.rotation.z = P.roll * k;
+    v.bodyPivot.position.y = P.lift * k;
+    if (v.controlRingGroup) v.controlRingGroup.visible = false;
+  }
+
+  // ===========================================================================
+  // Super shot shooter pose (wind-up -> strike -> follow-through), offline rig values
+  // ===========================================================================
+  _installSuperPose(c) {
+    const v = c.shooterVisual;
+    if (!v || c.poseFn) return;
+    c.poseFn = (vv) => this._poseSuper(c, vv);
+    v.poseOverride = c.poseFn;
+  }
+
+  _poseSuper(c, v) {
+    let legR = 0;
+    let legL = 0;
+    let armL = -0.14;
+    let armR = -0.14;
+    let spreadL = 0.1;
+    let spreadR = -0.1;
+    let twist = 0;
+    let pitch = 0;
+    let roll = 0;
+    let lift = 0;
+    const ph = c.phase;
+    if (ph === 'aim') {
+      const k = smooth(0, 0.7, c.phaseT);
+      legR = 0.35 * k;
+      armL = -0.45 * k;
+      armR = 0.2 * k;
+      spreadL = 0.1 + 0.35 * k;
+      spreadR = -0.1 - 0.25 * k;
+      twist = 0.12 * k;
+      pitch = -0.05 * k;
+    } else if (ph === 'strike' && c.strikeT < 0) {
+      // wind-up across the strike phase, the swing lands on the launch event
+      const k = easeInOut(c.phaseT / (SS_STRIKE_SEC * 0.85));
+      const tremble = Math.sin(c.t * 70) * 0.025 * k;
+      legR = lerp(0.35, 1.5, k);
+      legL = -0.18 * k;
+      armL = lerp(-0.45, -1.6, k);
+      armR = lerp(0.2, 0.95, k);
+      spreadL = lerp(0.45, 0.85, k);
+      spreadR = lerp(-0.35, -0.75, k);
+      twist = lerp(0.12, 0.6, k) + tremble;
+      pitch = lerp(-0.05, -0.22, k);
+      roll = -0.08 * k + tremble;
+      lift = 0.12 * k;
+    } else {
+      const since = c.strikeT >= 0 ? c.t - c.strikeT : 0;
+      const s = smooth(0, 0.07, since); // the swing itself
+      const r = smooth(SS_FREEZE_SEC + 0.05, SS_FREEZE_SEC + 1.2, since); // relax after the freeze
+      legR = lerp(lerp(1.5, -1.7, s), -0.3, r);
+      legL = lerp(lerp(-0.18, 0.25, s), 0, r);
+      armL = lerp(lerp(-1.6, 0.7, s), -0.2, r);
+      armR = lerp(lerp(0.95, -1.5, s), -0.2, r);
+      spreadL = lerp(0.85, 0.2, r);
+      spreadR = lerp(-0.75, -0.2, r);
+      twist = lerp(lerp(0.6, -0.45, s), 0, r);
+      pitch = lerp(lerp(-0.22, 0.32, s), 0.05, r);
+      roll = lerp(lerp(-0.08, 0.06, s), 0, r);
+      lift = lerp(lerp(0.12, 0.25, s), 0, r);
+    }
+    const sign = v.limbSwingSign || 1;
+    v.curLegL = legL;
+    v.curLegR = legR;
+    v.curArmL = armL;
+    v.curArmR = armR;
+    v.curArmSpreadL = spreadL;
+    v.curArmSpreadR = spreadR;
+    v.curBodyPitch = pitch;
+    v.curBodyRoll = roll;
+    v.curBodyY = lift;
+    const n = v.nodes || {};
+    if (n.legL) n.legL.rotation.x = legL * sign;
+    if (n.legR) n.legR.rotation.x = legR * sign;
+    if (n.armL) {
+      n.armL.rotation.x = armL * sign;
+      n.armL.rotation.z = spreadL * sign;
+    }
+    if (n.armR) {
+      n.armR.rotation.x = armR * sign;
+      n.armR.rotation.z = spreadR * sign;
+    }
+    v.bodyPivot.rotation.x = pitch;
+    v.bodyPivot.rotation.z = roll;
+    v.bodyPivot.rotation.y = twist;
+    v.bodyPivot.position.y = lift;
+    if (v.controlRingGroup) v.controlRingGroup.visible = false;
+    if (v.nametagSprite) v.nametagSprite.visible = false;
+  }
+
+  _releaseShooterPose(c) {
+    const v = c.shooterVisual;
+    if (v && v.poseOverride === c.poseFn) {
+      v.poseOverride = null;
+      v.bodyPivot.rotation.set(0, 0, 0);
+      v.bodyPivot.position.y = 0;
+    }
+    c.poseFn = null;
+    c.poseDone = true;
+  }
+
+  // ===========================================================================
+  // Helpers
+  // ===========================================================================
+  _bindVisuals(c) {
+    const map = this.world.playerById;
+    if (!map) return;
+    if (!c.shooterVisual && c.seq.shooterId != null) c.shooterVisual = map.get(c.seq.shooterId) || null;
+    if (!c.gkVisual && c.seq.gkId != null) c.gkVisual = map.get(c.seq.gkId) || null;
+    if (c.kind === 'super_shot' && c.shooterVisual && !c.poseFn && !c.poseDone && !c.ended) this._installSuperPose(c);
+  }
+
+  _player(state, id) {
+    if (!state?.players || id == null) return null;
+    for (const p of state.players) if (p.id === id) return p;
+    return null;
+  }
+
+  _ballPos(state) {
+    if (state) this._lastState = state;
+    const b = state?.ball?.pos || this._lastState?.ball?.pos;
+    if (!b) return this._ball.set(0, 0.22, 0);
+    return this._ball.set(b.x, Math.max(0.22, b.y), b.z);
+  }
+
+  _fwd(c, sx, sz, tz) {
+    const fx = c.GX - sx;
+    const fz = tz - sz;
+    const l = Math.hypot(fx, fz) || 1;
+    return { x: fx / l, z: fz / l };
+  }
+
+  /** Side-on shots sit on the match-camera side of the shot line (never shoot into the cutaway). */
+  _cameraSide(c, shooter, tz) {
+    const sx = shooter?.pos.x ?? 0;
+    const sz = shooter?.pos.z ?? 0;
+    const f = this._fwd(c, sx, sz, tz);
+    const rx = -f.z;
+    const rz = f.x;
+    const camSideZ = this.world.cameraController?.side ?? -1;
+    return rz * camSideZ >= 0 ? { x: rx, z: rz } : { x: -rx, z: -rz };
+  }
+
+  /** Hide figures standing right in front of the lens (anyone but the shooter / keeper). */
+  _hideNearCamera(c) {
+    const map = this.world.playerById;
+    const cam = c.fx.pose?.position;
+    const look = c.fx.pose?.lookAt;
+    if (!map || !cam || !look) return;
+    const vx = look.x - cam.x;
+    const vz = look.z - cam.z;
+    const vl = Math.hypot(vx, vz) || 1;
+    const keep = new Set([c.seq.shooterId, c.seq.gkId]);
+    for (const [id, v] of map) {
+      if (keep.has(id) || !v?.root) continue;
+      const p = v.root.position;
+      const dx = p.x - cam.x;
+      const dz = p.z - cam.z;
+      const along = (dx * vx + dz * vz) / vl;
+      const across = Math.abs((dx * -vz + dz * vx) / vl);
+      const block = along > -0.6 && along < 4.2 && across < 1.1 + along * 0.25;
+      if (block && v.root.visible) {
+        v.root.visible = false;
+        this._hidden.push(v);
+      } else if (!block && !v.root.visible && this._hidden.includes(v)) {
+        v.root.visible = true;
+        this._hidden = this._hidden.filter((h) => h !== v);
+      }
+    }
+  }
+
+  _showHidden() {
+    for (const v of this._hidden) if (v?.root) v.root.visible = true;
+    this._hidden = [];
+  }
+
+  dispose() {
+    this.stop();
+  }
+}

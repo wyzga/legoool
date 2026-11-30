@@ -292,6 +292,11 @@ export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null)
   };
 }
 
+// Long-range keeper assist ramps in from LONG_SHOT_FROM to LONG_SHOT_FROM + LONG_SHOT_SPAN units from goal
+const LONG_SHOT_FROM = 16;
+const LONG_SHOT_SPAN = 10;
+const LONG_SHOT_DIVE_WINDOW = 0.42; // s before the ball reaches him: when a long-shot dive is thrown
+
 /**
  * Normalized keeper quality 0..1 from the roster gk stat plus the difficulty bonus.
  */
@@ -322,6 +327,7 @@ export function resetGoalkeeperState(p) {
   p.gkDiveKind = null;
   p.gkPose = null;
   p.gkSmotherRolled = false;
+  p.gkLongShot = 0;
 }
 
 /**
@@ -500,22 +506,34 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   // 4. Shot stopping: reaction delay -> read -> block or dive
   // a deliberate finesse curler (matchEngine ball.finesseSeq) is read a little late
   const finesseShot = ball.shotInFlight && ball.finesseSeq != null && ball.finesseSeq === ball.shotSeq;
+  // Long-range assist (difficulty.gkLongShotAssist, offline presets and PvP): a shot from distance gives the keeper time to see it,
+  // so the further out it was struck the quicker / truer his read (gk.gkLongShot is fixed per threat).
+  const longShot = gk.gkLongShot || 0;
+  const normEff = clamp(norm + 0.35 * longShot, 0, 1);
   const curveScale =
-    (T.CURVE_READ_MIN + (T.CURVE_READ_MAX - T.CURVE_READ_MIN) * norm) * (finesseShot ? SHOT_STYLE_TUNING.FINESSE_GK_CURVE_READ : 1);
+    (T.CURVE_READ_MIN + (T.CURVE_READ_MAX - T.CURVE_READ_MIN) * normEff) *
+    (finesseShot ? SHOT_STYLE_TUNING.FINESSE_GK_CURVE_READ + (1 - SHOT_STYLE_TUNING.FINESSE_GK_CURVE_READ) * longShot : 1);
   const threat = readIncomingThreat(ball, gk, curveScale);
   if (threat) {
     const key = ball.shotInFlight ? `s${ball.shotSeq}` : `t${ball.lastTouchPlayerId}`;
     if (gk.gkThreatKey !== key) {
       gk.gkThreatKey = key;
+      const assist = difficulty?.gkLongShotAssist ?? 0;
+      const shotDist = Math.hypot(ball.pos.x - goalX, ball.pos.z);
+      gk.gkLongShot = assist > 0 ? assist * clamp((shotDist - LONG_SHOT_FROM) / LONG_SHOT_SPAN, 0, 1) : 0;
+      const ls = gk.gkLongShot;
+      const nRead = clamp(norm + 0.35 * ls, 0, 1);
       const reactMult = isRed ? 1 : difficulty?.gkReactionMult ?? 1;
       const unset = Math.hypot(gk.vel.x, gk.vel.z) > T.UNSET_SPEED;
-      let react = (T.REACT_SLOW + (T.REACT_FAST - T.REACT_SLOW) * norm) / Math.max(0.5, reactMult);
-      if (Math.random() < T.READ_CHANCE_BASE + T.READ_CHANCE_SKILL * norm) react = T.READ_REACT;
+      let react = (T.REACT_SLOW + (T.REACT_FAST - T.REACT_SLOW) * nRead) / Math.max(0.5, reactMult);
+      if (Math.random() < T.READ_CHANCE_BASE + T.READ_CHANCE_SKILL * nRead) react = T.READ_REACT;
       react += (Math.random() * 2 - 1) * T.REACT_JITTER;
-      if (unset) react += T.UNSET_REACT_PENALTY;
-      if (finesseShot) react += SHOT_STYLE_TUNING.FINESSE_GK_REACT_EXTRA; // the curler from outside the post freezes him
-      let err = gaussian() * T.READ_ERROR * (1.15 - 0.75 * norm) * clamp(threat.speed / 35, 0.5, 1.4);
-      if (Math.random() < T.MISTAKE_CHANCE * (1.4 - norm)) {
+      if (unset) react += T.UNSET_REACT_PENALTY * (1 - ls);
+      if (finesseShot) react += SHOT_STYLE_TUNING.FINESSE_GK_REACT_EXTRA * (1 - ls); // the curler from outside the post freezes him
+      react *= 1 - 0.4 * ls;
+      let err =
+        gaussian() * T.READ_ERROR * (1.15 - 0.75 * nRead) * clamp(threat.speed / 35, 0.5, 1.4) * (1 - 0.55 * ls);
+      if (Math.random() < T.MISTAKE_CHANCE * (1.4 - nRead) * (1 - 0.7 * ls)) {
         react += T.MISTAKE_EXTRA_REACT;
         err += (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.6);
       }
@@ -562,6 +580,22 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       return;
     }
 
+    // Long shot still far off: don't throw the dive yet (it would be over before the ball arrives).
+    // Shuffle across toward the read point on the toes and only dive inside the last moment.
+    if (longShot > 0 && tLeft > LONG_SHOT_DIVE_WINDOW) {
+      const shuffle = T.BLOCK_SHUFFLE_SPEED * 0.85;
+      const vz = clamp(dz / Math.max(0.15, tLeft - LONG_SHOT_DIVE_WINDOW * 0.6), -shuffle, shuffle);
+      gk.vel.x *= Math.exp(-8 * dt);
+      gk.vel.z += (vz - gk.vel.z) * (1 - Math.exp(-14 * dt));
+      gk.pos.x += gk.vel.x * dt;
+      gk.pos.z = clamp(gk.pos.z + gk.vel.z * dt, -PITCH.GOAL_HALF_WIDTH - 0.6, PITCH.GOAL_HALF_WIDTH + 0.6);
+      gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
+      gk.yaw = lerpAngle(gk.yaw, yawFromDir(fwdX, 0, gk.yaw), 1 - Math.exp(-12 * dt));
+      gk.animState = gk.speed > 0.8 ? 'run' : 'idle';
+      gk.gkPose = 'set';
+      return;
+    }
+
     // Dive: choose stretch angle so the hands meet the ball height, then the lateral burst
     const L = T.BODY_REACH;
     const lift = clamp(cross.y - 1.2, 0.16, 1.05);
@@ -572,12 +606,23 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     const lateralReach = Math.sin(theta * stretchAtArrival) * L;
     const need = Math.abs(dz) - lateralReach * 0.78;
     const k = T.DIVE_DECAY;
-    const vmax = T.DIVE_SPEED_MIN + (T.DIVE_SPEED_MAX - T.DIVE_SPEED_MIN) * norm;
+    const vmax = T.DIVE_SPEED_MIN + (T.DIVE_SPEED_MAX - T.DIVE_SPEED_MIN) * normEff;
     let v = need > 0 ? (need * k) / (1 - Math.exp(-k * Math.min(tLeft, T.DIVE_DURATION))) : 0;
     // Keepers explode off the mark: never a lazy dive
     v = clamp(v, vmax * 0.58, vmax);
+    const diveDir = Math.sign(dz) || 1;
+    if (longShot > 0) {
+      // Long shot: he has seen it all the way, so time the burst to put the gloves (not the hip) on the ball;
+      // a ball coming at him high gets a short sideways push-off instead of a dive past it.
+      const prog = 0.28 + 0.72 * clamp(tLeft / T.DIVE_STRETCH_SEC, 0, 1);
+      const handOff = Math.sin(theta * prog) * L * 0.86;
+      const disp = dz - diveDir * handOff;
+      const travel = (1 - Math.exp(-k * Math.min(tLeft, T.DIVE_DURATION))) / k;
+      const vExact = clamp(disp / travel, -vmax, vmax) * diveDir; // along diveDir (may be a small step back)
+      v = v + (vExact - v) * longShot;
+    }
 
-    gk.diveDir = Math.sign(dz) || 1;
+    gk.diveDir = diveDir;
     gk.diveTimer = T.DIVE_DURATION;
     gk.gkDiveDuration = T.DIVE_DURATION;
     gk.gkDiveElapsed = 0;

@@ -63,6 +63,10 @@ export class RemoteInput {
     this.move = { x: 0, z: 0, magnitude: 0, active: false };
     this.hold = 0;
     this.latchedEdge = 0;
+    // Second, independent latch for the server super-power director (QTE / aim confirm presses):
+    // MatchEngine.update consumes latchedEdge every tick before the director runs, so without its own
+    // copy the director never saw a press (hyper QTE never fired, SUPER OBRONA always missed).
+    this.superEdge = 0;
     this.skillDir = null;
     this.screenBasis = { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
     this.lastInputSource = 'keyboard';
@@ -93,6 +97,7 @@ export class RemoteInput {
     this.hold = (pkt.hold | 0) & 0xff;
     const edge = (pkt.edge | 0) & 0xff;
     this.latchedEdge |= edge;
+    this.superEdge |= edge;
     if ((edge & EDGE_SKILL_PRESS) && Number.isFinite(pkt.sdx) && Number.isFinite(pkt.sdz)) {
       const sl = Math.hypot(pkt.sdx, pkt.sdz) || 1;
       this.skillDir = { x: pkt.sdx / sl, z: pkt.sdz / sl };
@@ -142,10 +147,23 @@ export class RemoteInput {
     };
   }
 
+  /** Presses since the last call, for ServerSuperDirector only (independent of consumeActions). */
+  consumeSuperActions() {
+    const e = this.superEdge;
+    this.superEdge = 0;
+    return {
+      shootPressed: Boolean(e & EDGE_SHOOT_PRESS),
+      shootReleased: Boolean(e & EDGE_SHOOT_RELEASE),
+      passPressed: Boolean(e & EDGE_PASS_PRESS),
+      lobPressed: Boolean(e & EDGE_LOB_PRESS),
+    };
+  }
+
   reset() {
     this.move = { x: 0, z: 0, magnitude: 0, active: false };
     this.hold = 0;
     this.latchedEdge = 0;
+    this.superEdge = 0;
     this.skillDir = null;
   }
 

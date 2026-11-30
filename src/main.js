@@ -21,6 +21,7 @@ import { SuperTackle } from './game/superTackle.js';
 import { OnlineClient } from './net/onlineClient.js';
 import { StateInterpolator } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
+import { OnlineCinematics } from './net/onlineCinematics.js';
 import { OnlineScreen } from './ui/onlineScreen.js';
 import { packInputFrame } from './game/remoteInput.js';
 import { MatchStats } from './game/matchStats.js';
@@ -104,6 +105,7 @@ async function bootstrap() {
   let onlineClient = null;
   let onlineScreen = null;
   let onlineSuperFx = null;
+  let onlineCine = null; // PvP super / hyper shot camera + FX (both players see the film)
   const onlineInterp = new StateInterpolator();
   let onlineMatchActive = false;
   let onlineMyTeam = 'red';
@@ -621,6 +623,7 @@ async function bootstrap() {
       onlineMenuOpen = false;
       onlineSummary = null;
       onlineSuperFx?.stop();
+      onlineCine?.stop();
       pingBadgeEl?.classList.remove('is-on');
       dcBannerEl?.classList.remove('is-on');
       onlineClient?.leaveRoom();
@@ -890,6 +893,7 @@ async function bootstrap() {
       rivalShot,
       onToast: (text, ms) => matchHud?.showToast(text, ms),
     });
+    onlineCine = new OnlineCinematics({ world, superShot, hyperShot, sfx: onlineSuperFx.sfx });
 
     const handleOnlineServerEvents = (events) => {
       if (!Array.isArray(events)) return;
@@ -913,6 +917,7 @@ async function bootstrap() {
         referee?.handleEvent?.(ev);
         setPieceHud?.handleEvent?.(ev);
         onlineSuperFx?.handleServerEvent(ev);
+        onlineCine?.handleEvent(ev);
         if (ev.type === 'post' || ev.type === 'crossbar') {
           world?.triggerPostFx?.(ev.pos);
           matchHud?.showToast(ev.type === 'crossbar' ? 'Poprzeczka!' : 'Słupek!', 1300);
@@ -969,6 +974,7 @@ async function bootstrap() {
       superTackle?.cancel();
       setPieceHud?.reset();
       onlineSuperFx.startMatch(onlineMyTeam);
+      onlineCine?.startMatch(onlineMyTeam);
 
       matchHud.setMatchContext(null);
       matchHud.resetMatchUi();
@@ -1230,6 +1236,7 @@ async function bootstrap() {
           referee?.update(state, dt * (onlineSuperFx?.timeScale ?? 1));
           const gInfo = engine.getGamepadInfo?.();
           onlineSuperFx?.sync(state, engine.input?.lastInputSource || 'keyboard', Boolean(gInfo?.isPlayStation));
+          onlineCine?.update(state, dt, onlineSuperFx?.timeScale ?? 1);
           world.timeScale = onlineSuperFx?.timeScale ?? 1;
           world.frozen = Boolean(state.paused);
           world.syncState(state, dt);
@@ -1310,6 +1317,7 @@ async function bootstrap() {
       matchHud?.dispose?.();
       touchControls?.dispose?.();
       celebrations?.dispose?.();
+      onlineCine?.dispose?.();
       superShot?.dispose?.();
       hyperShot?.dispose?.();
       rivalShot?.dispose?.();

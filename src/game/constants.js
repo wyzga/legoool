@@ -125,6 +125,7 @@ export const DIFFICULTY = Object.freeze({
     gkReactionMult: 0.86, // Blue GK reaction speed multiplier (higher = faster)
     gkSkillBonus: -0.3, // added to Blue GK normalized rating (0..1)
     redGkSkillBonus: 0.06, // user's own keeper gets a small helping hand on easy
+    gkLongShotAssist: 0.5, // both keepers: shots from 16+ m are read early, no premature dive (ai.js)
     aiShotSelectivity: 0.62, // min chance quality for AI to shoot (higher = fewer, better shots)
     aiPatienceSec: 2.4, // team possession time before AI accepts ordinary chances
   }),
@@ -148,6 +149,7 @@ export const DIFFICULTY = Object.freeze({
     gkReactionMult: 0.92,
     gkSkillBonus: -0.18,
     redGkSkillBonus: 0.0,
+    gkLongShotAssist: 0.5,
     aiShotSelectivity: 0.62,
     aiPatienceSec: 3.4, // [2.4] calmer build-up: longer possessions, so the "settled" shot threshold comes later
   }),
@@ -171,6 +173,7 @@ export const DIFFICULTY = Object.freeze({
     gkReactionMult: 1.1,
     gkSkillBonus: 0.04,
     redGkSkillBonus: 0.0,
+    gkLongShotAssist: 0.5,
     aiShotSelectivity: 0.48,
     aiPatienceSec: 1.8,
   }),

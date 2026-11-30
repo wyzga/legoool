@@ -27,10 +27,7 @@ export class OnlineSuperFx {
     root.innerHTML = `
       <div class="ol-aim-box" data-ol="aim">
         <div class="ol-aim-title" data-ol="aim-title">SUPER STRZAŁ — CELUJ!</div>
-        <div class="ol-aim-goal">
-          <div class="ol-aim-cross" data-ol="aim-cross"></div>
-        </div>
-        <div class="ol-aim-hint" data-ol="aim-hint">Strzałki / Joystick: cel · D / Spacja: strzał</div>
+        <div class="ol-aim-hint" data-ol="aim-hint">Strzałki / joystick: celownik na bramce · D / Spacja: uderz</div>
       </div>
 
       <div class="ol-warn-pill" data-ol="warn">UWAGA · SUPER STRZAŁ RYWALA!</div>
@@ -109,14 +106,12 @@ export class OnlineSuperFx {
         break;
 
       case 'super_shot_start':
+        // the camera / title card are staged by OnlineCinematics
         this.sfx.enter();
-        this.showBanner('SUPER STRZAŁ!', evt.shooterName || '', 'gold', 1100);
         break;
 
       case 'super_shot_strike':
         this.sfx.impact();
-        this.world.cameraController?.addShake?.(0.5);
-        this.world.postfx?.pulse?.('hit', 1.0);
         break;
 
       case 'super_save_qte_start':
@@ -126,7 +121,6 @@ export class OnlineSuperFx {
       case 'super_save_qte_result':
         if (evt.saved) {
           this.sfx.impact();
-          this.world.cameraController?.addShake?.(0.42);
           this.showBanner('SUPER OBRONA!', evt.gkName || 'Fenomenalna parada!', 'save', 1400);
         }
         break;
@@ -148,8 +142,15 @@ export class OnlineSuperFx {
 
       case 'hyper_shot_strike':
         this.sfx.impact();
-        this.world.cameraController?.addShake?.(0.45);
-        this.showBanner(evt.styleLabel || 'HIPER STRZAŁ!', evt.shooterName || '', 'gold', 1200);
+        break;
+
+      case 'hyper_qte_miss':
+        this.showBanner(
+          evt.grade === 'early' ? 'ZA WCZEŚNIE!' : evt.grade === 'late' ? 'ZA PÓŹNO!' : 'HIPER STRZAŁ PRZEPADŁ',
+          isMine ? 'Trafiaj w złoty pierścień' : 'Rywal nie trafił w rytm',
+          'cyan',
+          1100
+        );
         break;
     }
   }
@@ -189,20 +190,26 @@ export class OnlineSuperFx {
     // 3. Active PvP cinematic overlays (Reticle / Warning / Super Save QTE / Hyper QTE)
     const seq = sup.seq;
     const showAim = Boolean(seq && seq.kind === 'super_shot' && seq.phase === 'aim' && seq.team === my);
-    const showWarn = Boolean(seq && seq.kind === 'super_shot' && (seq.phase === 'aim' || seq.phase === 'strike') && seq.team !== my);
+    const showWarn = Boolean(
+      seq &&
+        seq.team !== my &&
+        ((seq.kind === 'super_shot' && (seq.phase === 'aim' || seq.phase === 'strike')) || (seq.kind === 'hyper_shot' && seq.phase === 'qte'))
+    );
     const showSaveQte = Boolean(seq && seq.kind === 'super_shot' && seq.phase === 'save_qte' && seq.defTeam === my);
     const showHyperQte = Boolean(seq && seq.kind === 'hyper_shot' && seq.phase === 'qte' && seq.team === my);
 
+    // the reticle itself is 3D on the real goal mouth (OnlineCinematics); this is the hint strip
     this.el.aim?.classList.toggle('is-on', showAim);
-    if (showAim && seq.aim) {
-      // Map goal mouth z (-3.2..+3.2) and y (0.25..2.4) onto the mini-goal reticle box
-      const dir = state.attackDir?.[my] || 1;
-      const nx = clamp(0.5 + (seq.aim.z * dir) / 6.8, 0.06, 0.94);
-      const ny = clamp(1 - (seq.aim.y - 0.2) / 2.35, 0.06, 0.94);
-      this.el['aim-cross'].style.left = `${(nx * 100).toFixed(1)}%`;
-      this.el['aim-cross'].style.top = `${(ny * 100).toFixed(1)}%`;
+    if (showAim) {
+      this.el['aim-hint'].textContent =
+        inputSource === 'touch'
+          ? 'Przeciągnij: celownik na bramce · STRZAŁ: uderz'
+          : 'Strzałki / joystick: celownik na bramce · D / Spacja: uderz';
     }
 
+    if (showWarn && this.el.warn) {
+      this.el.warn.textContent = seq.kind === 'hyper_shot' ? 'UWAGA · HIPER STRZAŁ RYWALA!' : 'UWAGA · SUPER STRZAŁ RYWALA!';
+    }
     this.el.warn?.classList.toggle('is-on', showWarn);
 
     const qteOn = showSaveQte || showHyperQte;

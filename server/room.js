@@ -27,6 +27,7 @@ const PVP_DIFFICULTY = Object.freeze({
   redGkSkillBonus: 0,
   gkReactionMult: 1.0,
   aiSpeedMult: 1.0,
+  gkLongShotAssist: 0.5, // both humans shoot from range all match: keepers read long shots (ai.js)
 });
 
 function sanitizePlayer(p, fallback) {

@@ -45,9 +45,10 @@ export const PVP_SUPER_TUNING = Object.freeze({
   SHOT_COOLDOWN: 2.0,
   SS_ZONE_MAX_DIST: 26,
   SS_ZONE_MIN_DX: 4.5,
-  SS_AIM_SEC: 1.55,
+  SS_AIM_SEC: 3.2, // max real s to aim; a fresh shoot press (after releasing the charge) fires earlier
   SS_AIM_SCALE: 0.05,
-  SS_STRIKE_SEC: 0.34,
+  SS_STRIKE_SEC: 0.6, // real s of the side-on wind-up (clients pose the shooter)
+  SS_FREEZE_SEC: 0.24, // real s freeze-frame right after the strike
   SS_STRIKE_SCALE: 0.22,
   SS_QTE_SEC: 1.05,
   SS_QTE_SCALE: 0.04,
@@ -60,13 +61,19 @@ export const PVP_SUPER_TUNING = Object.freeze({
   ST_BURST_SEC: 0.34,
   ST_COUNTER_BOOST_SEC: 2.4,
   ST_CARRIER_STUN_SEC: 1.25,
-  HS_QTE_SEC: 0.92,
+  HS_QTE_SEC: 1.25,
   HS_QTE_SCALE: 0.14,
+  HS_CROSS_MAX_SEC: 4.0, // a high ball stays a hyper candidate for its whole flight (long lobs take 2-3 s)
+  HS_PICK_RANGE: 7.5, // attacker within this of the ball when it drops into the zone
+  HS_FLIGHT_MAX_SEC: 1.4, // sim s the strike may take to reach the goal line
+  HS_P_GOAL: { perfect: 0.85, good: 0.4, early: 0, late: 0, miss: 0 },
   HS_QTE_SWEET: 0.76,
   HS_COOLDOWN: 6.0,
 });
 
 const T = PVP_SUPER_TUNING;
+// Presses for the director: RemoteInput keeps a latch MatchEngine.update does not consume (see remoteInput.js)
+const superActs = (inp) => (inp?.consumeSuperActions ? inp.consumeSuperActions() : inp?.consumeActions?.() || {});
 const oppTeam = (team) => (team === 'red' ? 'blue' : 'red');
 
 export class ServerSuperDirector {
@@ -192,7 +199,7 @@ export class ServerSuperDirector {
 
     // Track high cross / lob for HIPER STRZAŁ QTE opportunity
     if (evt.type === 'kick' && evt.kind === 'lob' && (team === 'red' || team === 'blue')) {
-      this._pendingCross = { team, at: this._clock, armed: false };
+      this._pendingCross = { team, at: this._clock, armed: false, passerId: evt.playerId || null };
     }
   }
 
@@ -266,6 +273,7 @@ export class ServerSuperDirector {
       launchReleased: false,
     };
     this.timeScale = T.SS_AIM_SCALE;
+    superActs(this.engine.getInput(team));
 
     this._emit({
       type: 'super_shot_start',
@@ -273,6 +281,9 @@ export class ServerSuperDirector {
       shooterId: player.id,
       shooterName: this.seq.shooterName,
       hasSaveQte: this.seq.hasSaveQte,
+      gkId: this.seq.gkId,
+      dir,
+      aim: { ...this.seq.aim },
     });
     return true;
   }
@@ -328,30 +339,36 @@ export class ServerSuperDirector {
   _checkHyperCrossOpportunity() {
     if (this.seq || !this._pendingCross || this._pendingCross.armed) return;
     if (this._clock - this._lastHyperTime < T.HS_COOLDOWN) return;
-    if (this._clock - this._pendingCross.at > 1.8) {
-      this._pendingCross = null;
-      return;
-    }
     const e = this.engine;
     const ball = e.ball;
-    if (ball.ownerId !== null) {
+    const pc = this._pendingCross;
+    // The candidate lives as long as the high ball is in the air and nobody has touched it since
+    if (
+      this._clock - pc.at > T.HS_CROSS_MAX_SEC ||
+      ball.ownerId !== null ||
+      (ball.lastTouchPlayerId && ball.lastTouchPlayerId !== pc.passerId) ||
+      (ball.pos.y < 0.35 && Math.abs(ball.vel.y) < 1.5)
+    ) {
       this._pendingCross = null;
       return;
     }
-    const team = this._pendingCross.team;
+    const team = pc.team;
     setSidesSwapped(e.sidesSwapped);
     const dir = attackDir(team);
     const gx = dir * PITCH.HALF_LENGTH;
     const dxGoal = (gx - ball.pos.x) * dir;
-    if (dxGoal > 18 || dxGoal < 3.5 || Math.abs(ball.pos.z) > 13.5 || ball.pos.y < 1.15) return;
+    // Coming down into the attacking zone at volley / header height
+    if (dxGoal > 20 || dxGoal < 2.5 || Math.abs(ball.pos.z) > 14.5) return;
+    if (ball.pos.y < 0.95 || ball.pos.y > 3.4 || ball.vel.y > 1.5) return;
 
-    // Find best attacker of `team` near ball landing
+    // Best attacker of `team` near the dropping ball (the pass target first)
     let best = null;
-    let bestD = 5.6;
+    let bestD = T.HS_PICK_RANGE;
     for (const p of e.players) {
-      if (p.team !== team || p.isGK || p.stunTimer > 0) continue;
-      if (p.id === ball.lastTouchPlayer) continue;
-      const d = Math.hypot(p.pos.x - ball.pos.x, p.pos.z - ball.pos.z);
+      if (p.team !== team || p.isGK || p.stunTimer > 0 || p.sentOff) continue;
+      if (p.id === pc.passerId) continue;
+      let d = Math.hypot(p.pos.x - ball.pos.x, p.pos.z - ball.pos.z);
+      if (p.id === ball.passTargetId) d -= 1.5;
       if (d < bestD) {
         bestD = d;
         best = p;
@@ -359,9 +376,12 @@ export class ServerSuperDirector {
     }
     if (!best) return;
 
-    this._pendingCross.armed = true;
+    pc.armed = true;
     this._lastHyperTime = this._clock;
     e._setControlled(best.id, team);
+    e.userControlLocks[team] = true; // the QTE owns this human's buttons until the strike
+    best.scripted = true;
+    superActs(e.getInput(team)); // drop presses from before the ring opened
     const style = HYPER_STYLES[Math.floor(Math.random() * HYPER_STYLES.length)];
 
     this.seq = {
@@ -379,6 +399,9 @@ export class ServerSuperDirector {
       goalX: gx,
       qteProgress: 0,
       qteGrade: null,
+      outcome: null, // 'goal' | 'save' | 'wide' after the strike
+      flightT: 0,
+      gkId: e.players.find((p) => p.team !== team && p.isGK)?.id || null,
     };
     this.timeScale = T.HS_QTE_SCALE;
 
@@ -389,6 +412,8 @@ export class ServerSuperDirector {
       shooterName: this.seq.shooterName,
       style: style.id,
       styleLabel: style.label,
+      dir,
+      gkId: this.seq.gkId,
     });
   }
 
@@ -573,7 +598,7 @@ export class ServerSuperDirector {
 
     if (s.phase === 'aim') {
       const move = shooterInput.getMoveVector();
-      const actions = shooterInput.consumeActions();
+      const actions = superActs(shooterInput);
       if (move.active) {
         // Screen-space aim: move.z steers across goal mouth, -move.x (or screen up/down) lifts height
         const b = shooterInput.screenBasis || { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
@@ -583,7 +608,8 @@ export class ServerSuperDirector {
         s.aim.y = clamp(s.aim.y - sy * 2.2 * dt, 0.35, 2.28);
       }
       if (!shooterInput.isShootHeld()) s.launchReleased = true;
-      const fireEarly = (s.launchReleased && actions.shootPressed) || (s.t > 0.35 && actions.shootReleased);
+      // Like offline: releasing the charged shot only arms the confirm, the NEXT shoot press fires
+      const fireEarly = s.launchReleased && actions.shootPressed && s.t > 0.35;
       if (s.t >= T.SS_AIM_SEC || fireEarly) {
         s.phase = 'strike';
         s.t = 0;
@@ -620,7 +646,8 @@ export class ServerSuperDirector {
         s.flightTime = 0;
         s.phase = 'flight';
         s.t = 0;
-        this.timeScale = 0.58;
+        s.freezeDone = false;
+        this.timeScale = 0.02; // freeze-frame on the strike (clients punch the camera in)
         this._emit({
           type: 'super_shot_strike',
           team: s.team,
@@ -634,6 +661,11 @@ export class ServerSuperDirector {
     }
 
     if (s.phase === 'flight') {
+      if (!s.freezeDone) {
+        if (s.t < T.SS_FREEZE_SEC) return;
+        s.freezeDone = true;
+        this.timeScale = 0.58;
+      }
       s.flightTime += dt * this.timeScale;
       const progress = clamp(s.flightTime / Math.max(0.2, s.flightDur), 0, 1);
 
@@ -645,7 +677,7 @@ export class ServerSuperDirector {
         s.t = 0;
         s.qteProgress = 0;
         this.timeScale = T.SS_QTE_SCALE;
-        defInput.consumeActions(); // clear stale presses before QTE opens
+        superActs(defInput); // clear stale presses before QTE opens
         this._emit({
           type: 'super_save_qte_start',
           team: s.defTeam,
@@ -663,9 +695,14 @@ export class ServerSuperDirector {
       return;
     }
 
+    if (s.phase === 'net') {
+      if (s.t >= 1.4 || e.ball.ownerId) this._finish();
+      return;
+    }
+
     if (s.phase === 'save_qte') {
       s.qteProgress = clamp(s.t / T.SS_QTE_SEC, 0, 1);
-      const actions = defInput.consumeActions();
+      const actions = superActs(defInput);
       const pressed = actions.shootPressed || actions.passPressed || actions.lobPressed;
       if (pressed || s.qteProgress >= 1) {
         let grade = 'miss';
@@ -681,6 +718,7 @@ export class ServerSuperDirector {
         s.saveOutcome = saved ? (grade === 'perfect' && Math.random() < 0.4 ? 'catch' : 'parry') : 'goal';
         s.phase = 'flight';
         s.t = 0;
+        s.freezeDone = true;
         this.timeScale = 0.65;
         this._emit({
           type: 'super_save_qte_result',
@@ -735,7 +773,13 @@ export class ServerSuperDirector {
       gk.gkPose = 'dive';
       gk.gkSaveCooldown = 1.0;
     }
-    this._finish();
+    // Into the net in slow motion: the ball keeps its no-keeper-contact flag until the goal is given
+    // (update() finishes the sequence as soon as the match leaves 'playing')
+    s.phase = 'net';
+    s.t = 0;
+    s.saveOutcome = 'goal';
+    e.ball.superShot = true;
+    this.timeScale = 0.45;
   }
 
   _stepHyperShot(s, dt) {
@@ -745,55 +789,143 @@ export class ServerSuperDirector {
       this._finish();
       return;
     }
-    const inp = e.getInput(s.team);
-    s.qteProgress = clamp(s.t / T.HS_QTE_SEC, 0, 1);
-    const actions = inp.consumeActions();
-    const pressed = actions.shootPressed || actions.lobPressed;
+    const ball = e.ball;
 
-    if (pressed || s.qteProgress >= 1) {
+    if (s.phase === 'qte') {
+      // Run in under the dropping ball (smooth in real time while the world is in slow motion)
+      const tx = ball.pos.x - s.dir * 0.55;
+      const tz = ball.pos.z;
+      const k = 1 - Math.exp(-5 * dt);
+      shooter.vel.x = 0;
+      shooter.vel.z = 0;
+      shooter.pos.x += (tx - shooter.pos.x) * k;
+      shooter.pos.z += (tz - shooter.pos.z) * k;
+      shooter.yaw = yawFromDir(s.goalX - shooter.pos.x, -shooter.pos.z, shooter.yaw);
+      shooter.animState = 'run';
+      shooter.speed = 6;
+
+      const inp = e.getInput(s.team);
+      s.qteProgress = clamp(s.t / T.HS_QTE_SEC, 0, 1);
+      const actions = superActs(inp);
+      const pressed = s.t > 0.1 && Boolean(actions.shootPressed || actions.lobPressed);
+      if (!pressed && s.qteProgress < 1) return;
+
       let grade = 'miss';
       if (pressed) {
-        const err = Math.abs(s.qteProgress - T.HS_QTE_SWEET);
-        if (err <= 0.1) grade = 'perfect';
-        else if (err <= 0.2) grade = 'good';
-        else grade = 'early';
+        const err = s.qteProgress - T.HS_QTE_SWEET;
+        if (Math.abs(err) <= 0.08) grade = 'perfect';
+        else if (Math.abs(err) <= 0.2) grade = 'good';
+        else grade = err < 0 ? 'early' : 'late';
       }
-      if (grade === 'perfect' || grade === 'good') {
-        const move = inp.getMoveVector();
-        const aimZ = move.active ? clamp(move.z * 2.9, -2.9, 2.9) : (Math.random() < 0.5 ? -2.3 : 2.3);
-        const aimY = grade === 'perfect' ? 1.85 : 1.35;
-        const spd = grade === 'perfect' ? 35 : 29;
-        const dx = s.goalX - e.ball.pos.x;
-        const dz = aimZ - e.ball.pos.z;
-        const dist = Math.hypot(dx, dz) || 1;
-        const ft = clamp(dist / spd, 0.22, 0.85);
-        const vy = (aimY - e.ball.pos.y - 0.5 * GRAVITY * ft * ft) / ft;
-
-        shooter.pos.x = e.ball.pos.x - s.dir * 0.6;
-        shooter.pos.z = e.ball.pos.z;
-        shooter.yaw = yawFromDir(dx, dz, shooter.yaw);
-        shooter.animState = 'kick';
-        shooter.kickTimer = 0.48;
-        e.stats.shots[s.team] += 1;
-        e.stats.onTarget[s.team] += 1;
-
-        launchBall(e.ball, shooter, (dx / dist) * spd, vy, (dz / dist) * spd, {
-          isShot: true,
-          pickupCooldown: 0.28,
-        });
-        this._emit({
-          type: 'hyper_shot_strike',
-          team: s.team,
-          shooterId: shooter.id,
-          shooterName: s.shooterName,
-          style: s.style,
-          styleLabel: s.styleLabel,
-          grade,
-          pos: { ...e.ball.pos },
-        });
+      s.qteGrade = grade;
+      if (grade !== 'perfect' && grade !== 'good') {
+        this._emit({ type: 'hyper_qte_miss', team: s.team, shooterId: shooter.id, grade });
+        this._finish();
+        return;
       }
-      this._finish();
+
+      const roll = Math.random();
+      const pGoal = T.HS_P_GOAL[grade] ?? 0;
+      s.outcome = roll < pGoal ? 'goal' : Math.random() < 0.6 ? 'save' : 'wide';
+
+      const move = inp.getMoveVector();
+      const side = move.active && Math.abs(move.z) > 0.2 ? Math.sign(move.z) : Math.random() < 0.5 ? -1 : 1;
+      let aimZ = side * (1.7 + Math.random() * 1.3);
+      let aimY = 0.7 + Math.random() * 1.6;
+      if (s.outcome === 'wide') {
+        if (Math.random() < 0.5) aimZ = side * (PITCH.GOAL_HALF_WIDTH + 0.6 + Math.random() * 1.2);
+        else aimY = PITCH.GOAL_HEIGHT + 0.5 + Math.random() * 0.8;
+      }
+      const spd = grade === 'perfect' ? 34 : 29;
+      const dx = s.goalX - ball.pos.x;
+      const dz = aimZ - ball.pos.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const ft = clamp(dist / spd, 0.22, 0.95);
+      const vy = (aimY - ball.pos.y - 0.5 * GRAVITY * ft * ft) / ft;
+
+      shooter.pos.x = ball.pos.x - s.dir * 0.55;
+      shooter.pos.z = ball.pos.z;
+      shooter.yaw = yawFromDir(dx, dz, shooter.yaw);
+      shooter.animState = 'kick';
+      shooter.kickTimer = 0.48;
+      e.stats.shots[s.team] += 1;
+      if (s.outcome !== 'wide') e.stats.onTarget[s.team] += 1;
+
+      launchBall(ball, shooter, (dx / dist) * spd, vy, (dz / dist) * spd, { isShot: true, pickupCooldown: 0.3 });
+      ball.hyperShot = s.outcome !== 'wide'; // goal / save are scripted: no keeper contact, no pickups
+      s.aim = { y: aimY, z: aimZ };
+      s.phase = 'flight';
+      s.t = 0;
+      s.flightT = 0;
+      this.timeScale = 0.3;
+      e.userControlLocks[s.team] = false;
+      shooter.scripted = false;
+      this._emit({
+        type: 'hyper_shot_strike',
+        team: s.team,
+        shooterId: shooter.id,
+        shooterName: s.shooterName,
+        style: s.style,
+        styleLabel: s.styleLabel,
+        grade,
+        outcome: s.outcome,
+        aim: { ...s.aim },
+        pos: { ...ball.pos },
+      });
+      return;
     }
+
+    if (s.phase === 'flight') {
+      s.flightT += dt * this.timeScale;
+      this.timeScale = Math.min(1, this.timeScale + dt * 0.9);
+      const distToGoal = (s.goalX - ball.pos.x) * s.dir;
+      const gk = e.players.find((x) => x.id === s.gkId);
+      if (s.outcome === 'save' && gk && distToGoal <= 1.7) {
+        this._scriptedSave(gk, s.defTeam, s.dir, s.aim.z, s.gkName || gk.data?.surname || '', { hyper: true });
+        this._finish();
+        return;
+      }
+      if (s.outcome === 'goal' && gk && !s.gkBeaten && distToGoal <= 3.2) {
+        // the keeper goes the right way but can't get there
+        s.gkBeaten = true;
+        gk.diveDir = Math.sign(s.aim.z - gk.pos.z) || 1;
+        gk.diveTimer = 0.6;
+        gk.gkDiveKind = 'dive';
+        gk.gkDiveElapsed = 0.1;
+        gk.gkPose = 'dive';
+      }
+      if (ball.ownerId || s.flightT > T.HS_FLIGHT_MAX_SEC || distToGoal < -1.5) this._finish();
+    }
+  }
+
+  /** Scripted parry / catch at the goal (SUPER OBRONA and a saved hyper shot). */
+  _scriptedSave(gk, defTeam, dir, aimZ, gkName, { catchIt = false, hyper = false, superSave = false } = {}) {
+    const e = this.engine;
+    const diveSign = Math.sign(aimZ - gk.pos.z) || 1;
+    gk.diveDir = diveSign;
+    gk.diveTimer = 0.72;
+    gk.gkDiveKind = 'dive';
+    gk.gkDiveElapsed = 0.15;
+    gk.gkDiveDuration = 0.72;
+    gk.gkPose = 'dive';
+    e.stats.saves[defTeam] += 1;
+    e.ball.superShot = false;
+    e.ball.hyperShot = false;
+    if (catchIt) {
+      e._giveBallTo(gk, { isGKCatch: true });
+    } else {
+      launchBall(e.ball, gk, -dir * 8.5, 5.2, diveSign * 13.0, { isShot: false, pickupCooldown: 0.25 });
+    }
+    this._emit({
+      type: 'save',
+      team: defTeam,
+      playerId: gk.id,
+      spectacular: true,
+      superSave,
+      hyperSave: hyper,
+      gkName,
+      pos: { ...e.ball.pos },
+    });
   }
 
   _finish() {
@@ -841,6 +973,10 @@ export class ServerSuperDirector {
             style: s.style || null,
             styleLabel: s.styleLabel || null,
             hasSaveQte: Boolean(s.hasSaveQte),
+            gkId: s.gkId || null,
+            dir: s.dir || null,
+            outcome: s.outcome || s.saveOutcome || null,
+            t: +s.t.toFixed(3),
           }
         : null,
     };
