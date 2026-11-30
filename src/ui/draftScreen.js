@@ -1189,8 +1189,17 @@ export class DraftScreen {
 
   // Live minifigs over the card photos and bench slots (src/ui/liveMinifig.js); a just-picked
   // player celebrates in his card and in his new slot. No WebGL / low-end: the photos stay.
+  _clearLiveMinifigs() {
+    if (this._liveMounts?.length) {
+      for (const h of this._liveMounts) h?.destroy?.();
+      this._liveMounts.length = 0;
+    }
+    getLiveMinifigs()?.purgeUnused?.();
+  }
+
   _mountLiveMinifigs() {
-    if (!getLiveMinifigs()) return;
+    if (!getLiveMinifigs() || this.containerEl.classList.contains('hidden')) return;
+    const mounts = [];
     const byKey = new Map(this.roster.map((p) => [getPlayerKey(p), p]));
     const picked = this._anim.picked;
     this.rootEl.querySelectorAll('.roster-grid .player-card').forEach((card) => {
@@ -1199,6 +1208,7 @@ export class DraftScreen {
       if (!player || !img) return;
       const team = this._findAssignedInfo(card.dataset.playerKey)?.team || this.activeTeam;
       const lm = mountLiveMinifig(img, { player, team, isGK: isGoalkeeperPlayer(player), framing: 'full' });
+      if (lm) mounts.push(lm);
       if (picked && card.dataset.playerKey === picked) lm?.celebrate();
     });
     this.rootEl.querySelectorAll('.bench-slot.is-filled').forEach((slot) => {
@@ -1207,8 +1217,10 @@ export class DraftScreen {
       const img = slot.querySelector('img.slot-portrait');
       if (!player || !img) return;
       const lm = mountLiveMinifig(img, { player, team, isGK: isGoalkeeperPlayer(player), framing: 'bust' });
+      if (lm) mounts.push(lm);
       if (picked && getPlayerKey(player) === picked) lm?.celebrate();
     });
+    this._liveMounts = mounts;
   }
 
   show() {
@@ -1221,9 +1233,11 @@ export class DraftScreen {
 
   hide() {
     this.containerEl.classList.add('hidden');
+    this._clearLiveMinifigs();
   }
 
   dispose() {
+    this._clearLiveMinifigs();
     if (this._noticeTimer) clearTimeout(this._noticeTimer);
     clearTimeout(this._enterTimer);
     this._preloaderObs?.disconnect();

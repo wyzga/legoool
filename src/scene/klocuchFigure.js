@@ -814,7 +814,11 @@ export function createKlocuchFaceController(
   const tex = new THREE.CanvasTexture(cv);
   tex.flipY = false;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
+  // Dynamic face textures re-upload on blinks/expressions; skipping mipmaps avoids GPU gl.generateMipmap() stalls on mobile.
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 1;
 
   let curExpr = String(look.expr || 'neutral');
   let curBlink = 0;

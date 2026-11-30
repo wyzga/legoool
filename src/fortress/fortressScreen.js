@@ -129,11 +129,15 @@ export class FortressScreen {
   _clearTileStars() {
     for (const h of this._starMounts) h?.destroy?.();
     this._starMounts.length = 0;
+    getLiveMinifigs()?.purgeUnused?.();
   }
 
   _mountTileStars() {
     this._clearTileStars();
     if (!getLiveMinifigs()) return;
+    const isMobile =
+      typeof navigator !== 'undefined' &&
+      (navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
     this.el.querySelectorAll('.fx-tile-stage[data-club-id]').forEach((stageEl) => {
       const club = getClub(stageEl.dataset.clubId);
       const star = clubStar(club);
@@ -143,8 +147,8 @@ export class FortressScreen {
         team: 'blue',
         isGK: false,
         framing: 'full',
-        idleFps: 8,
-        fps: 24,
+        idleFps: isMobile ? 3 : 8,
+        fps: isMobile ? 14 : 24,
         clickable: true,
         label: `${star.display} (${club.name})`,
       });

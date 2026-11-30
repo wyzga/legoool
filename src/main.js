@@ -8,7 +8,7 @@ import { pickAutoSquads } from './game/constants.js';
 import { DraftScreen } from './ui/draftScreen.js';
 import { StartScreen } from './ui/startScreen.js';
 import { MatchHud } from './ui/matchHud.js';
-import { initLiveMinifigs } from './ui/liveMinifig.js';
+import { getLiveMinifigs, initLiveMinifigs } from './ui/liveMinifig.js';
 import { TouchControls } from './game/touchControls.js';
 import { GoalCelebrations } from './scene/celebrations.js';
 import { IntroCinematic } from './scene/introCinematic.js';
@@ -347,10 +347,13 @@ async function bootstrap() {
       fortressRecorded = false;
       if (config.mode === 'fortress') {
         setOpponentClub(config.fortress.club);
+        getLiveMinifigs()?.purgeUnused?.();
         releaseKitTextures([`${config.fortress.club.id}-`]); // earlier opponents' kits
         matchHud.setMatchContext({ fortress: config.fortress });
       } else {
         clearOpponentClub();
+        getLiveMinifigs()?.purgeUnused?.();
+        releaseKitTextures([]); // free any Twierdza club textures before friendly match
         matchHud.setMatchContext(null);
       }
       audio?.unlock?.();
@@ -903,6 +906,10 @@ async function bootstrap() {
     };
     window.addEventListener('keydown', onMuteKey);
 
+    const isMobileBg =
+      typeof navigator !== 'undefined' &&
+      (navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+    let bgMenuAcc = 0;
     let lastTime = performance.now();
     const tick = (now) => {
       if (disposed) return;
@@ -945,7 +952,23 @@ async function bootstrap() {
       } else {
         world.timeScale = 1;
         world.frozen = false;
-        world.syncState(null, dt);
+        // Skip hidden 3D stadium rendering behind the opaque Start Screen splash art (prevents mobile GPU heat/throttling)
+        const opaqueMenu = appMode === 'menu' && startScreen?.visible && !startScreen.stadiumPeek;
+        const overlayMenu =
+          isMobileBg && ((appMode === 'draft' && !draftScreen?.minimized) || appMode === 'fortress');
+        if (!opaqueMenu) {
+          if (overlayMenu) {
+            // Behind Draft / Twierdza overlays on mobile (where liveMinifig also runs), throttle background stadium to ~15fps
+            bgMenuAcc += dt;
+            if (bgMenuAcc >= 0.066) {
+              world.syncState(null, Math.min(bgMenuAcc, 0.1));
+              bgMenuAcc = 0;
+            }
+          } else {
+            bgMenuAcc = 0;
+            world.syncState(null, dt);
+          }
+        }
         touchControls?.update(null);
       }
     };

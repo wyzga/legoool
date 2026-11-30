@@ -37,11 +37,21 @@
 import * as THREE from 'three';
 import './liveMinifig.css';
 
-const DPR_CAP = 2;
-const MAX_TILE = 640; // device px per side
-const ATLAS_MIN = 1024;
-const ATLAS_MAX = 2048;
-const MAX_ENTRIES = 64; // cached player + kit visuals
+const IS_MOBILE = (() => {
+  try {
+    if (typeof navigator === 'undefined') return false;
+    if (navigator.userAgentData?.mobile) return true;
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  } catch {
+    return false;
+  }
+})();
+
+const DPR_CAP = IS_MOBILE ? 1.25 : 2;
+const MAX_TILE = IS_MOBILE ? 320 : 640; // device px per side
+const ATLAS_MIN = IS_MOBILE ? 512 : 1024;
+const ATLAS_MAX = IS_MOBILE ? 1024 : 2048;
+const MAX_ENTRIES = IS_MOBILE ? 18 : 64; // cached player + kit visuals
 const TEX_TIMEOUT_MS = 4500; // show the minifig even if a texture never arrives
 const FOV = 18;
 const CELEB_DUR = { jump: 2.1, plane: 2.2, knee: 2.35, kiss: 2.4, subtle: 1.4 };
@@ -1022,6 +1032,7 @@ class MinifigStage {
   _warmUp(e) {
     if (this._compiling) return;
     this._compiling = true;
+    this._warmUpEntry = e;
     const extras = [];
     const ball = this.makeBall();
     ball.visible = true;
@@ -1031,7 +1042,13 @@ class MinifigStage {
     extras.push(bricks);
     this.scene.add(e.root, ...extras);
     const done = () => {
+      this._warmUpEntry = null;
       this.compiled = true;
+      bricks.dispose();
+      if (this._pendingPurge) {
+        this._pendingPurge = false;
+        this.purgeUnused();
+      }
       this.wake();
     };
     try {
@@ -1045,12 +1062,12 @@ class MinifigStage {
       done();
     }
     this.scene.remove(e.root, ...extras);
-    bricks.dispose();
   }
 
   _evict() {
     if (this.entries.size <= MAX_ENTRIES) return;
     const used = new Set();
+    if (this._warmUpEntry) used.add(this._warmUpEntry);
     for (const m of this.mounts) {
       if (m.entry) used.add(m.entry);
       if (m.pending) used.add(this.entries.get(m.pending.key));
@@ -1060,6 +1077,35 @@ class MinifigStage {
       const e = victims.shift();
       this.entries.delete(e.key);
       e.dispose();
+    }
+  }
+
+  /** Immediately release all cached 3D minifig entries not currently mounted (frees VRAM on screen transitions). */
+  purgeUnused() {
+    if (this.disabled) return;
+    const used = new Set();
+    if (this._warmUpEntry) {
+      used.add(this._warmUpEntry);
+      this._pendingPurge = true;
+    }
+    for (const m of this.mounts) {
+      if (m.destroyed) continue;
+      if (m.entry) used.add(m.entry);
+      if (m.pending) {
+        const pe = this.entries.get(m.pending.key);
+        if (pe) used.add(pe);
+      }
+    }
+    for (const [key, e] of this.entries) {
+      if (used.has(e)) continue;
+      this.entries.delete(key);
+      e.dispose();
+    }
+    // Shrink oversized atlas back down once big grids (draft / Twierdza) close
+    if (this.mounts.length <= 2 && (this.atlasW > ATLAS_MIN || this.atlasH > ATLAS_MIN)) {
+      this.atlasW = ATLAS_MIN;
+      this.atlasH = ATLAS_MIN;
+      this.renderer.setSize(this.atlasW, this.atlasH, false);
     }
   }
 
@@ -1086,7 +1132,9 @@ class MinifigStage {
       if (m.pending) m._resolve();
       if (!m.entry || m.pxW < 2 || m.pxH < 2) continue;
       if (!m.entry.isReady(now)) continue;
-      const fps = m.entry.isBusy() ? m.fps : m.idleFps;
+      const rawFps = m.entry.isBusy() ? m.fps : m.idleFps;
+      // On mobile, cap uncapped HUD/live cards (fps: 0) at 20 fps to avoid 60fps second-WebGL GPU readbacks during matches
+      const fps = IS_MOBILE && rawFps === 0 ? 20 : rawFps;
       const interval = fps > 0 ? 1000 / (fps * this.fpsScale) : 0;
       m.acc += frameMs;
       if (m.hasFrame && m.acc + 0.5 < interval) continue;

@@ -22,7 +22,16 @@ export const SKIN_PALETTE = {
   very_deep_brown: { base: '#52301E', shade: '#391F12', line: '#2C160C' },
 };
 
-const TEX_W = 512;
+const IS_MOBILE = (() => {
+  try {
+    if (typeof navigator === 'undefined') return false;
+    if (navigator.userAgentData?.mobile) return true;
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  } catch {
+    return false;
+  }
+})();
+const TEX_W = IS_MOBILE ? 256 : 512;
 const FONT_NUM = '"Arial Narrow", "Archivo", "Roboto Condensed", Arial, sans-serif';
 const FONT_BLACK = '"Arial Black", "Archivo", Arial, sans-serif';
 

@@ -12,6 +12,27 @@ import { getKitTextures } from '../fortress/kitTextures.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 
+const IS_MOBILE_DEVICE = (() => {
+  try {
+    if (typeof navigator === 'undefined') return false;
+    if (navigator.userAgentData?.mobile) return true;
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  } catch {
+    return false;
+  }
+})();
+
+// Global upload budget for dynamic face textures: at most 1 GPU texImage2D upload per frame
+// (and spaced >= 48ms on mobile) so multiple players blinking/reacting never stall mobile GPUs.
+const FACE_UPLOAD_BUDGET = { lastMs: 0 };
+function takeFaceUploadSlot(urgent = false) {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const minGap = IS_MOBILE_DEVICE ? (urgent ? 18 : 48) : (urgent ? 10 : 16);
+  if (now - FACE_UPLOAD_BUDGET.lastMs < minGap) return false;
+  FACE_UPLOAD_BUDGET.lastMs = now;
+  return true;
+}
+
 const SKIN_HEX_FALLBACK = {
   fair_nougat: '#F6D0AE',
   light_nougat: '#F2C89E',
@@ -859,11 +880,13 @@ export class LegoPlayerVisual {
     this._face = {
       holdExpr: null,
       holdTimer: 0,
-      blinkTimer: 1.4 + this._seed * 3.6,
+      blinkTimer: (IS_MOBILE_DEVICE ? 2.4 : 1.4) + this._seed * (IS_MOBILE_DEVICE ? 4.8 : 3.6),
       blinkPhase: 0, // > 0 while blinking
       doubleBlink: false,
       lastExpr: 'neutral',
       lastBlink: 0,
+      lastGazeX: 0,
+      speedFocused: false,
     };
   }
 
@@ -1444,6 +1467,9 @@ export class LegoPlayerVisual {
     const myScore = score ? (this.team === 'red' ? score.red : score.blue) : 0;
     const oppScore = score ? (this.team === 'red' ? score.blue : score.red) : 0;
 
+    if (speed > 8.6) f.speedFocused = true;
+    else if (speed < 6.8) f.speedFocused = false;
+
     let expr = 'neutral';
     if (this.faceExprOverride) {
       expr = this.faceExprOverride;
@@ -1475,50 +1501,75 @@ export class LegoPlayerVisual {
       this._burstT > 0
     ) {
       expr = 'effort';
-    } else if (state.hasBall || state.jockey || gkPose === 'set' || gkPose === 'block' || speed > 8.2) {
+    } else if (state.hasBall || state.jockey || gkPose === 'set' || gkPose === 'block' || f.speedFocused) {
       expr = 'focused';
     } else if (whistle) {
       expr = 'neutral';
     }
 
-    // 2. Natural staggered eye-blinking state machine (open -> half -> closed -> half -> open)
+    // 2. Natural staggered eye-blinking state machine
+    // On mobile: 2-step blink (open -> closed -> open) and skip background blinks on off-ball pitch players
     const suppressBlink = expr === 'wince' || expr === 'joy' || expr === 'shock';
+    const allowBlink =
+      !suppressBlink &&
+      (!IS_MOBILE_DEVICE ||
+        this.id?.startsWith('lm_') ||
+        state.isControlled ||
+        state.hasBall ||
+        phase === 'goal' ||
+        phase === 'kickoff' ||
+        phase === 'fulltime');
     let blink = 0;
-    if (suppressBlink) {
+    if (!allowBlink) {
       f.blinkPhase = 0;
       f.doubleBlink = false;
     } else if (f.blinkPhase > 0) {
       f.blinkPhase -= dt;
       const elapsed = 0.145 - f.blinkPhase;
-      if (elapsed < 0.032 || elapsed > 0.112) blink = 1;
-      else blink = 2;
+      if (IS_MOBILE_DEVICE) {
+        blink = 2;
+      } else {
+        blink = elapsed < 0.032 || elapsed > 0.112 ? 1 : 2;
+      }
       if (f.blinkPhase <= 0) {
         f.blinkPhase = 0;
-        if (f.doubleBlink) {
+        if (!IS_MOBILE_DEVICE && f.doubleBlink) {
           f.doubleBlink = false;
           f.blinkTimer = 0.14; // quick second blink!
         } else {
-          f.blinkTimer = 2.3 + Math.random() * 3.4;
+          f.blinkTimer = (IS_MOBILE_DEVICE ? 3.6 : 2.3) + Math.random() * (IS_MOBILE_DEVICE ? 4.2 : 3.4);
         }
       }
     } else {
       f.blinkTimer -= dt;
       if (f.blinkTimer <= 0) {
-        f.blinkPhase = 0.145;
-        f.doubleBlink = Math.random() < 0.18;
-        blink = 1;
+        f.blinkPhase = IS_MOBILE_DEVICE ? 0.11 : 0.145;
+        f.doubleBlink = !IS_MOBILE_DEVICE && Math.random() < 0.18;
+        blink = IS_MOBILE_DEVICE ? 2 : 1;
       }
     }
 
-    // 3. Quantized subtle eye glance toward the ball (-1 / 0 / 1)
+    // 3. Quantized eye glance toward the ball (-1 / 0 / 1) with hysteresis (desktop only: imperceptible on small phone screens)
     let gazeX = 0;
-    if (blink === 0 && !suppressBlink && !diving) {
-      if (ballRel > 0.36) gazeX = 1;
-      else if (ballRel < -0.36) gazeX = -1;
+    if (!IS_MOBILE_DEVICE && blink === 0 && !suppressBlink && !diving) {
+      const prevG = f.lastGazeX || 0;
+      if (prevG === 0) {
+        if (ballRel > 0.5) gazeX = 1;
+        else if (ballRel < -0.5) gazeX = -1;
+      } else if (prevG > 0) {
+        gazeX = ballRel > 0.24 ? 1 : ballRel < -0.5 ? -1 : 0;
+      } else {
+        gazeX = ballRel < -0.24 ? -1 : ballRel > 0.5 ? 1 : 0;
+      }
     }
+
+    if (expr === f.lastExpr && blink === f.lastBlink && gazeX === f.lastGazeX) return;
+    const urgent = expr !== f.lastExpr && (expr === 'joy' || expr === 'cheer' || expr === 'shock' || expr === 'wince');
+    if (!takeFaceUploadSlot(urgent)) return;
 
     f.lastExpr = expr;
     f.lastBlink = blink;
+    f.lastGazeX = gazeX;
     fc.setState({ expr, blink, gazeX });
   }
 
@@ -2217,10 +2268,10 @@ export class PlayerMeshFactory {
   }
 
   _createFaceController(look, id) {
-    // Match players & referee get crisp 1024x512; GUI portrait cards ('lm_*') get lightweight 512x256
-    const compact = typeof id === 'string' && id.startsWith('lm_');
-    const width = compact ? 512 : 1024;
-    const height = compact ? 256 : 512;
+    // Match players: 512x256 on desktop, 256x128 on mobile (16x lighter GPU uploads!); GUI cards ('lm_*'): 256x128
+    const compact = IS_MOBILE_DEVICE || (typeof id === 'string' && id.startsWith('lm_'));
+    const width = compact ? 256 : 512;
+    const height = compact ? 128 : 256;
     const key = [
       width,
       look.texKey,

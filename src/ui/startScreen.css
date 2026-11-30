@@ -709,6 +709,24 @@
   }
 }
 
+@media (pointer: coarse), (max-width: 900px) {
+  .sm-art img {
+    animation: none;
+  }
+
+  .sm-tool-btn,
+  .sm-item,
+  .sm-controls-backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .sm-tool-btn,
+  .sm-item {
+    background: rgba(6, 20, 46, 0.92);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sm-art img,
   .sm-layer.is-entering .sm-brand,
