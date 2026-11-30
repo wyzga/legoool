@@ -26,11 +26,17 @@ export class OnlineSuperFx {
     root.className = 'ol-super-layer';
     root.innerHTML = `
       <div class="ol-aim-box" data-ol="aim">
-        <div class="ol-aim-title" data-ol="aim-title">SUPER STRZAŁ — CELUJ!</div>
+        <div class="ol-aim-title" data-ol="aim-title">Super strzał · celuj!</div>
         <div class="ol-aim-hint" data-ol="aim-hint">Strzałki / joystick: celownik na bramce · D / Spacja: uderz</div>
       </div>
 
-      <div class="ol-warn-pill" data-ol="warn">UWAGA · SUPER STRZAŁ RYWALA!</div>
+      <div class="ol-warn" data-ol="warn" role="status">
+        <div class="ol-warn-row">
+          <span class="ol-warn-tag">Uwaga</span>
+          <span class="ol-warn-flag"><span class="ol-warn-word" data-ol="warn-word">Hiper strzał rywala</span></span>
+        </div>
+        <span class="ol-warn-sub" data-ol="warn-sub"></span>
+      </div>
 
       <div class="ol-qte-box" data-ol="qte">
         <div class="ol-qte-label" data-ol="qte-label">SUPER OBRONA!</div>
@@ -190,16 +196,14 @@ export class OnlineSuperFx {
     // 3. Active PvP cinematic overlays (Reticle / Warning / Super Save QTE / Hyper QTE)
     const seq = sup.seq;
     const showAim = Boolean(seq && seq.kind === 'super_shot' && seq.phase === 'aim' && seq.team === my);
-    const showWarn = Boolean(
-      seq &&
-        seq.team !== my &&
-        ((seq.kind === 'super_shot' && (seq.phase === 'aim' || seq.phase === 'strike')) || (seq.kind === 'hyper_shot' && seq.phase === 'qte'))
-    );
+    // rival's super shot: the title card + letterbox (OnlineCinematics, like offline); this is the hyper one
+    const showWarn = Boolean(seq && seq.team !== my && seq.kind === 'hyper_shot' && seq.phase === 'qte');
     const showSaveQte = Boolean(seq && seq.kind === 'super_shot' && seq.phase === 'save_qte' && seq.defTeam === my);
     const showHyperQte = Boolean(seq && seq.kind === 'hyper_shot' && seq.phase === 'qte' && seq.team === my);
 
     // the reticle itself is 3D on the real goal mouth (OnlineCinematics); this is the hint strip
     this.el.aim?.classList.toggle('is-on', showAim);
+    this.el.aim?.classList.toggle('is-blue', my === 'blue');
     if (showAim) {
       this.el['aim-hint'].textContent =
         inputSource === 'touch'
@@ -208,7 +212,9 @@ export class OnlineSuperFx {
     }
 
     if (showWarn && this.el.warn) {
-      this.el.warn.textContent = seq.kind === 'hyper_shot' ? 'UWAGA · HIPER STRZAŁ RYWALA!' : 'UWAGA · SUPER STRZAŁ RYWALA!';
+      this.el['warn-word'].textContent = 'Hiper strzał rywala';
+      this.el['warn-sub'].textContent = seq.shooterName || '';
+      this.el.warn.classList.toggle('is-blue', seq.team === 'blue');
     }
     this.el.warn?.classList.toggle('is-on', showWarn);
 
@@ -216,7 +222,7 @@ export class OnlineSuperFx {
     this.el.qte?.classList.toggle('is-on', qteOn);
     this.el.qte?.classList.toggle('is-hyper', showHyperQte);
     if (qteOn) {
-      this.el['qte-label'].textContent = showSaveQte ? 'SUPER OBRONA!' : seq.styleLabel || 'HIPER STRZAŁ!';
+      this.el['qte-label'].textContent = showSaveQte ? 'Super obrona!' : seq.styleLabel || 'Hiper strzał!';
       this.el['qte-hint'].textContent =
         inputSource === 'touch'
           ? showSaveQte

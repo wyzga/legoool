@@ -271,8 +271,15 @@ export class OnlineCinematics {
     if (isSuper) {
       fx.setTheme?.(seq.team === 'blue' ? 'blue' : 'red');
       fx.setGoalDir?.(dir);
-      hud.theme?.(seq.team === 'blue' ? { word: 'Super strzał!', team: 'blue', sub: seq.shooterName || '' } : null);
-      if (c.mine) fx.showReticle(true, RETICLE_CORNERS);
+      // flag in the shooter's colours + the name line (rivalSuperShot.js look)
+      hud.theme?.({ word: 'Super strzał!', team: seq.team === 'blue' ? 'blue' : 'red', sub: seq.shooterName || '' });
+      if (c.mine) {
+        fx.showReticle(true, RETICLE_CORNERS);
+      } else {
+        // the defender: the offline rival super shot warning — title card + letterbox while the rival aims
+        hud.cine(true);
+        hud.title(true, seq.shooterName || '');
+      }
       fx.setIgnite(0.35);
       pf?.setGrade({ saturation: 0.32, tint: [0.94, 1.0, 1.14] }, { rate: 5 });
       pf?.setCinematic(0.9);
@@ -296,6 +303,7 @@ export class OnlineCinematics {
       if (c.phase === 'strike') {
         c.fx.showReticle(false);
         c.hud.cine(true);
+        if (!c.mine) c.hud.title(false); // back with the flash on the strike
         const shooter = this._player(state, c.seq.shooterId);
         c.camSide = this._cameraSide(c, shooter, c.seq.aim?.z ?? 0);
         if (shooter) c.shooterRef = { x: shooter.pos.x, z: shooter.pos.z };
