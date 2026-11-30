@@ -6,7 +6,8 @@
 // within ZONE_MAX_DIST of the goal red attacks at a decent angle. When the ball is TRIGGER_LEAD s (game
 // time) from that point the world drops into slow motion and a QTE ring closes in on a gold sweet spot
 // over the receiver (shoot: D / Space, pad X, touch STRZAŁ). Cooldown between triggers; never during
-// set-piece setup, while the super shot runs, or for blue.
+// set-piece setup, while the super shot runs, or for blue. It costs the same as the super shot: only
+// with all SUPER stars lit (hasCharge), and the press spends them (spendCharge); no press keeps them.
 //
 // Press: graded perfect / good / early / late -> goal odds P_GOAL (≈85 / 20 / 20 %). The shot type comes
 // from the meeting height and how the receiver stands to the goal (back to goal: PRZEWROTKA, side-on:
@@ -338,10 +339,12 @@ const PRE_RESULT = new Set(['cine', 'strike', 'launch', 'flight']);
 const NET_TEAR_CHANCE = 0.45;
 
 export class HyperShot {
-  constructor({ engine, world, audio = null, isBusy = null } = {}) {
+  constructor({ engine, world, audio = null, isBusy = null, hasCharge = null, spendCharge = null } = {}) {
     this.engine = engine;
     this.world = world;
     this.isBusy = isBusy;
+    this.hasCharge = hasCharge; // the super shot's stars are full (superShot.js): the only way in
+    this.spendCharge = spendCharge;
     this.sfx = new SuperShotAudio(audio);
     this.matchAudio = audio;
     this.fx = new HyperShotFx(world);
@@ -664,6 +667,7 @@ export class HyperShot {
     const b = e.ball;
     if (this.cooldown > 0 || e.phase !== 'playing' || e.paused || e.setPiece || e.userControlLock) return;
     if (this.isBusy?.()) return;
+    if (this.hasCharge && !this.hasCharge()) return; // no SUPER stars, no hiper strzał
     if (!b || b.ownerId || b.superShot || b.shotInFlight || b.lastTouchTeam !== 'red') return;
     if (b.pos.y < 0.7 && b.vel.y <= 0.5) return;
     let r = b.passTargetId ? e.players.find((p) => p.id === b.passTargetId) : null;
@@ -772,6 +776,7 @@ export class HyperShot {
     const grade = a <= T.PERFECT ? 'perfect' : a <= T.GOOD ? 'good' : err < 0 ? 'early' : 'late';
     this.grade = grade;
     this.hud.grade(grade);
+    this.spendCharge?.(); // the strike uses up the SUPER stars, whatever the timing
     let outcome;
     if (this._forceOutcome) {
       outcome = this._forceOutcome;

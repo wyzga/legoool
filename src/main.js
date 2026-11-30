@@ -926,6 +926,9 @@ async function bootstrap() {
       world,
       audio,
       isBusy: () => Boolean(superShot?.active || rivalShot?.active || superTackle?.active),
+      // the hiper strzał needs (and spends) the super shot's stars: one charge, two ways to use it
+      hasCharge: () => Boolean(superShot?.hasCharge?.()),
+      spendCharge: () => superShot?.spendCharge?.(),
     });
     // Goal replay after the celebration (hiper shot goals get their own re-posed replay; super shot
     // goals none: their cinematic is the replay)

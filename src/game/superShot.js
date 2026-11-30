@@ -207,6 +207,18 @@ export class SuperShot {
     return true;
   }
 
+  /** The stars are full: the super shot or the hiper strzał (hyperShot.js) may go. */
+  hasCharge() {
+    return this.stars >= T.STARS && this.phase === 'idle';
+  }
+
+  /** The hiper strzał was taken: it costs all the stars, like the super shot. */
+  spendCharge() {
+    if (this.debugFill) return;
+    this.stars = 0;
+    this.hud.setStars(0, false);
+  }
+
   fill() {
     this.stars = T.STARS;
     this.hud.setStars(this.stars, true);
@@ -247,7 +259,7 @@ export class SuperShot {
     if (this.stars >= T.STARS) return;
     this.stars += 1;
     if (this.stars >= T.STARS) {
-      this.onToast?.('Super strzał gotowy!', 2000);
+      this.onToast?.('Super i hiper strzał gotowe!', 2000);
       this.sfx.whoosh(0.5, { from: 600, to: 5000, vol: 0.12 });
     }
   }
