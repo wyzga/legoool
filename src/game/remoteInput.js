@@ -14,6 +14,7 @@ export const EDGE_LOB_PRESS = 1 << 3;
 export const EDGE_THROUGH_PRESS = 1 << 4;
 export const EDGE_SWITCH_PRESS = 1 << 5;
 export const EDGE_SKILL_PRESS = 1 << 6;
+export const EDGE_TACTIC_PRESS = 1 << 7;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -38,6 +39,7 @@ export function packInputFrame(input) {
   if (actions.throughPressed) edge |= EDGE_THROUGH_PRESS;
   if (actions.switchPressed) edge |= EDGE_SWITCH_PRESS;
   if (actions.skillPressed) edge |= EDGE_SKILL_PRESS;
+  if (actions.tacticPressed) edge |= EDGE_TACTIC_PRESS;
 
   const pkt = {
     mx: move.active ? Math.round(clamp(move.x, -1, 1) * 1000) / 1000 : 0,
@@ -144,6 +146,7 @@ export class RemoteInput {
       switchPressed: Boolean(e & EDGE_SWITCH_PRESS),
       skillPressed: Boolean(e & EDGE_SKILL_PRESS),
       skillDir: sd,
+      tacticPressed: Boolean(e & EDGE_TACTIC_PRESS),
     };
   }
 

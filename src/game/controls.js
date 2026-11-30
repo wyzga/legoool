@@ -45,6 +45,7 @@ const LOB_CODES = new Set(['KeyA']);
 const THROUGH_CODES = new Set(['KeyW']);
 const SWITCH_CODES = new Set(['KeyQ', 'Tab']);
 const CAMERA_CODES = new Set(['KeyC']);
+const TACTIC_CODES = new Set(['KeyT']); // in-match tactics (tactics.js): next plan
 const PAUSE_CODES = new Set(['Escape', 'KeyP']);
 
 const PREVENT_DEFAULT_CODES = new Set([
@@ -116,6 +117,7 @@ export class InputController {
       switchPressed: false,
       skillPressed: false,
       skillDir: null, // world XZ from a right-stick flick (null = use the move stick)
+      tacticPressed: false, // T / pad LT / HUD chip: cycle the team's plan
     };
 
     // Gamepad state
@@ -343,6 +345,7 @@ export class InputController {
       if (rising[1]) this.pending.lobPressed = true;
       if (rising[3]) this.pending.throughPressed = true;
       if (rising[4]) this.pending.switchPressed = true;
+      if (rising[6]) this.pending.tacticPressed = true; // LT: next tactic
 
       const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');
       this.padShootHeld = Boolean(nowBtns[2]);
@@ -549,8 +552,16 @@ export class InputController {
       } else if (SKILL_CODES.has(code)) {
         this.pending.skillPressed = true;
         this.pending.skillDir = null;
+      } else if (TACTIC_CODES.has(code)) {
+        this.pending.tacticPressed = true;
       }
     }
+  }
+
+  /** HUD tactic chip (and other UI): ask for the next plan, like T. */
+  pressTactic() {
+    if (!this.inMatch || this.paused) return;
+    this.pending.tacticPressed = true;
   }
 
   _handleKeyUp(e) {
@@ -764,7 +775,9 @@ export class InputController {
       switchPressed: this.pending.switchPressed,
       skillPressed: this.pending.skillPressed,
       skillDir: this.pending.skillDir,
+      tacticPressed: this.pending.tacticPressed,
     };
+    this.pending.tacticPressed = false;
     this.pending.shootPressed = false;
     this.pending.shootReleased = false;
     this.pending.passPressed = false;

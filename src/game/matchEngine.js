@@ -63,6 +63,7 @@ import { beginWindDown, stepWindDown } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
 import { traitOf, TRAIT_TUNING } from './traits.js';
+import { resetTactics, cycleTactic, stepAiTactics } from './tactics.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
@@ -359,6 +360,7 @@ export class MatchEngine {
     this.shootout = null;
     this._pendingShootout = false;
     resetMomentum(this); // doping meters (momentum.js)
+    resetTactics(this); // in-match plans (tactics.js)
     // Adaptive AI (adaptiveAi.js): this.difficulty becomes the base pick blended with blue's intensity
     this.baseDifficulty = this.difficulty;
     this.adaptive = createAdaptiveAi();
@@ -2447,6 +2449,7 @@ export class MatchEngine {
 
     this._tickPlayerTimers(dt);
     stepMomentum(this, dt);
+    stepAiTactics(this, dt);
     if (this.sentOff.length) stepSentOff(this, dt); // red card: the walk off (fouls.js)
 
     const consumeAllActions = () => {
@@ -2454,6 +2457,7 @@ export class MatchEngine {
       for (const t of this.humanTeams) {
         const inp = this.getInput(t);
         out[t] = inp ? inp.consumeActions() : {};
+        if (out[t].tacticPressed) cycleTactic(this, t); // T / LT / HUD chip: next plan (tactics.js)
       }
       return out;
     };
@@ -2719,6 +2723,7 @@ export class MatchEngine {
       goldenGoal: Boolean(this.goldenGoal),
       shootout: shootoutSnapshot(this.shootout), // penalty shootout: { kicks, red, blue, next, done, winner } | null
       shootoutNext: Boolean(this._pendingShootout), // the break before it
+      tactics: this.tactics ? { ...this.tactics } : null, // { red, blue } plan keys (tactics.js)
       momentum: momentumSnapshot(this), // doping meters { red, blue, boost: { red, blue } (sec left) }
       ...sidesSnapshot(), // sidesSwapped + attackDir { red, blue } (ends change at half time)
       score: { red: this.score.red, blue: this.score.blue },

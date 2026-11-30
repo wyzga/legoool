@@ -8,6 +8,7 @@
 //   and accurate shooting inside range scaled by difficulty!
 
 import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING } from './constants.js';
+import { tacticOf, TACTIC_PRESS } from './tactics.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
 import { WEATHER_RULES } from './weatherRules.js';
@@ -819,6 +820,7 @@ export function computeTacticalTarget(player, ball, owner, teammates, opponents)
 
   let tx = home.x;
   let tz = home.z;
+  const tac = tacticOf(player); // the team's plan (tactics.js): line height / width
 
   if (teamHasBall) {
     // Dynamic attacking movement: push upfield, stretch lanes, make overlapping runs!
@@ -871,6 +873,7 @@ export function computeTacticalTarget(player, ball, owner, teammates, opponents)
         tz = owner.pos.z + Math.sin(pushAngle) * 7.2;
       }
     }
+    tx += attackDir * (tac.attShift[player.role] || 0);
   } else if (oppHasBall) {
     // Compact defensive shape shifted toward ball without bunching
     const dropShift =
@@ -881,6 +884,13 @@ export function computeTacticalTarget(player, ball, owner, teammates, opponents)
           : -5.5;
     tx = home.x + attackDir * (dropShift + ballProg * 7.5);
     tz = home.z * 0.78 + ball.pos.z * 0.42;
+    // the plan: higher / deeper line, narrower, squeezed towards the ball
+    tx += attackDir * (tac.defShift[player.role] || 0);
+    tz = tz * tac.defNarrow + (ball.pos.z - tz) * tac.ballPull;
+    {
+      const ownX = -attackDir * PITCH.HALF_LENGTH;
+      if ((tx - ownX) * attackDir < 6.2) tx = ownX + attackDir * 6.2; // a deep block stays out of the 6-yard box
+    }
 
     // Defenders never push behind own ball when opponents attack deep
     if (player.role === 'DEF') {
@@ -1302,7 +1312,12 @@ export function updateOutfieldAI(player, ctx, dt) {
   // =========================================================================
   // CASE 3: AI-ONLY TEAM DEFENDING (offline Blue vs Red — Zero-Clumping Roles!)
   // =========================================================================
-  if (!isHumanTeam && owner && owner.team !== player.team) {
+  const plan = player.tactic || 'balanced';
+  const carrierToOwnGoal = owner ? Math.hypot(owner.pos.x - ownGoalX(player.team), owner.pos.z) : 99;
+  // 'bus': nobody steps out to the carrier until he is near our box (CASE 5 keeps the block instead)
+  const holdBlock = plan === 'bus' && carrierToOwnGoal > TACTIC_PRESS.BUS_PRESS_ZONE;
+  if (!isHumanTeam && owner && owner.team !== player.team && !holdBlock) {
+    const pressRange = difficulty.aiPressRange * (plan === 'press' ? TACTIC_PRESS.PRESS_RANGE_MULT : 1);
     if (roles.bluePresserId === player.id) {
       // Single designated presser: closes down goal-side, jockeys, and lunges only when it's on (PRESS_TUNING)
       aiPressCarrier(player, owner, dt, actions, {
@@ -1310,7 +1325,7 @@ export function updateOutfieldAI(player, ctx, dt) {
         chance: difficulty.aiLungeChance ?? 0.36,
         engageSec: difficulty.aiEngageSec ?? 1.0,
         cooldown: difficulty.aiTackleCooldown,
-        pressRange: difficulty.aiPressRange,
+        pressRange,
         speedMult: aiSpeedMult,
       });
       return;
@@ -1319,14 +1334,15 @@ export function updateOutfieldAI(player, ctx, dt) {
     if (roles.blueCoverId === player.id) {
       // Near our box the cover becomes a second presser (the only time two close the carrier down), a bit
       // more patient than the first one (PRESS_TUNING.SECOND_*)
-      const distOwnGoal = Math.hypot(owner.pos.x - ownGoalX(player.team), owner.pos.z);
-      if (!owner.isGK && distOwnGoal < PRESS_TUNING.SECOND_PRESS_ZONE) {
+      const distOwnGoal = carrierToOwnGoal;
+      // high press: the second man hunts too, anywhere on the pitch
+      if (!owner.isGK && (distOwnGoal < PRESS_TUNING.SECOND_PRESS_ZONE || plan === 'press')) {
         aiPressCarrier(player, owner, dt, actions, {
           range: difficulty.aiTackleRange,
           chance: (difficulty.aiLungeChance ?? 0.4) * PRESS_TUNING.SECOND_LUNGE_MULT,
           engageSec: (difficulty.aiEngageSec ?? 0.6) * PRESS_TUNING.SECOND_ENGAGE_MULT,
           cooldown: difficulty.aiTackleCooldown,
-          pressRange: difficulty.aiPressRange,
+          pressRange,
           speedMult: aiSpeedMult * 0.96,
           lateral: PRESS_TUNING.SECOND_LATERAL,
         });
@@ -1358,13 +1374,16 @@ export function updateOutfieldAI(player, ctx, dt) {
     const myDist = Math.hypot(player.pos.x - owner.pos.x, player.pos.z - owner.pos.z);
 
     // If user is far away, nearest teammate steps in to contain/slow opponent carrier — and nicks it when he can
-    if (userDist > PRESS_TUNING.RED_HELP_USER_DIST && myDist < PRESS_TUNING.RED_HELP_RANGE) {
+    // (high press: he joins in from further and even next to the user; the bus: only near our box)
+    const helpRange = PRESS_TUNING.RED_HELP_RANGE * (plan === 'press' ? TACTIC_PRESS.HUMAN_HELP_RANGE_MULT : 1);
+    const userFar = plan === 'press' ? userDist > 2.2 : userDist > PRESS_TUNING.RED_HELP_USER_DIST;
+    if (userFar && myDist < helpRange && !holdBlock) {
       aiPressCarrier(player, owner, dt, actions, {
         range: PRESS_TUNING.RED_TACKLE_RANGE,
         chance: PRESS_TUNING.RED_LUNGE_CHANCE,
         engageSec: PRESS_TUNING.RED_ENGAGE_SEC,
         cooldown: PRESS_TUNING.RED_TACKLE_COOLDOWN,
-        pressRange: PRESS_TUNING.RED_HELP_RANGE,
+        pressRange: helpRange,
         speedMult: 0.95,
       });
       return;

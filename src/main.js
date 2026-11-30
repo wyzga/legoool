@@ -231,6 +231,12 @@ async function bootstrap() {
       if (mine) engine?.rumble?.({ duration: 160, strong: 0.25, weak: 0.4 });
     };
 
+    // Tactics (tactics.js): ours on every change, the rival's when it switches to something
+    const tacticFeedback = (ev, myTeam) => {
+      if (ev.team === myTeam) matchHud?.showToast(`Taktyka: ${ev.label}`, 1500);
+      else if (ev.tactic !== 'balanced') matchHud?.showToast(`Rywale: ${ev.label}`, 1800);
+    };
+
     const handleMatchEvent = (evt) => {
       const eventObj = typeof evt === 'string' ? { type: evt } : evt;
       const type = eventObj?.type;
@@ -284,6 +290,9 @@ async function bootstrap() {
           break;
         case 'doping':
           dopingFeedback(eventObj, 'red');
+          break;
+        case 'tactic':
+          tacticFeedback(eventObj, 'red');
           break;
         case 'shootout_start':
         case 'shootout_kick':
@@ -533,6 +542,7 @@ async function bootstrap() {
     };
 
     const beginMatch = (config) => {
+      matchHud?.setMyTeam?.('red');
       audio?.unlock?.();
       audio?.startAmbient?.();
 
@@ -871,6 +881,7 @@ async function bootstrap() {
       getScreenBasis: () => world?.getScreenBasis?.(),
       onToggleMute: toggleMute,
       onCycleCamera: cycleCamera,
+      onTactic: () => engine?.input?.pressTactic?.(),
       onTogglePause: togglePause,
       onResume: () => {
         if (onlineMatchActive) {
@@ -1004,6 +1015,8 @@ async function bootstrap() {
           matchHud?.showToast('Klepka!', 1200);
         } else if (ev.type === 'doping') {
           dopingFeedback(ev, onlineMyTeam);
+        } else if (ev.type === 'tactic') {
+          tacticFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'halftime') {
           matchHud?.showToast(ev.shootout ? 'Remis! Rzuty karne' : ev.extraTime ? 'Remis! Dogrywka: złota bramka' : 'Przerwa', 2000);
         } else if (ev.type === 'second_half') {
@@ -1042,6 +1055,7 @@ async function bootstrap() {
       world.spawnMatchTeams(redSquad, blueSquad);
 
       onlineMyTeam = onlineClient.team || 'red';
+      matchHud?.setMyTeam?.(onlineMyTeam);
       onlineMatchActive = true;
       onlineMenuOpen = false;
       onlineSummary = null;

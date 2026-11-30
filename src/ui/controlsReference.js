@@ -36,6 +36,7 @@ export const CONTROL_GROUPS = [
   {
     title: 'Mecz',
     rows: [
+      { label: 'Taktyka: normalnie, pressing, kontra, autobus', kb: ['T'], pad: ['lt'] },
       { label: 'Kamera', kb: ['C'], pad: ['back', 'r3'] },
       { label: 'Dźwięk wycisz / włącz', kb: ['M'], pad: [] },
       { label: 'Pauza', kb: ['Esc', 'P'], pad: ['start'] },

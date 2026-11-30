@@ -1345,6 +1345,15 @@ body.match-paused .replay-wipe * {
 }
 
 /* Penalty shootout strip under the scorebug (matchHud._renderShootout) */
+/* Tactic chip (tools row): gold edge when a plan other than "Normalnie" is set */
+.hud-tactic-btn.is-set {
+  box-shadow: inset 0 -3px 0 #ffd24a;
+}
+
+.hud-tactic-btn.is-set .hud-tool-ico {
+  color: #ffd24a;
+}
+
 /* Doping meter: a thin strip along the bottom of the team block, gold and shimmering while the crowd carries the team */
 .sb-doping {
   position: absolute;

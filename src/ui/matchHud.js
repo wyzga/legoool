@@ -17,6 +17,7 @@ import { renderMatchSummary, mountMatchSummary } from './matchSummary.js';
 import { renderControlsTableHtml } from './controlsReference.js';
 import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
+import { TACTIC_META } from '../game/tactics.js';
 
 /** Crest of a side: the Wisła crest, or the visiting club's procedural crest (Twierdza Reymonta). */
 function teamCrestImg(team) {
@@ -157,6 +158,7 @@ export class MatchHud {
       onResume,
       onRematch,
       onReturnToDraft,
+      onTactic = null, // the tactic chip: ask for the next plan (tactics.js)
       getMatchSummary = null, // full-time stats / ratings (src/game/matchStats.js getSummary)
       onFortressAction = null, // Twierdza Reymonta full-time buttons: ('next' | 'retry' | 'menu')
     }
@@ -175,6 +177,8 @@ export class MatchHud {
     this.onResume = onResume;
     this.onRematch = onRematch;
     this.onReturnToDraft = onReturnToDraft;
+    this.onTactic = onTactic;
+    this._myTeam = 'red'; // whose plan the tactic chip shows (online: setMyTeam)
 
     this._lastControlledId = null;
     this._lastScoreKey = '';
@@ -237,6 +241,11 @@ export class MatchHud {
           </span>
           <button type="button" class="hud-tool-btn" data-action="toggle-mute" data-el="mute-btn" title="Wycisz / włącz dźwięk (M)" aria-label="Dźwięk">
             <span class="hud-tool-ico" data-el="mute-icon">${icon('sound')}</span>
+          </button>
+          <button type="button" class="hud-tool-btn hud-tool-wide hud-tactic-btn" data-action="tactic" data-el="tactic-btn" title="Taktyka drużyny: kliknij, żeby zmienić" aria-label="Taktyka">
+            <span class="hud-tool-ico">${icon('bolt')}</span>
+            <span class="hud-tool-label" data-el="tactic-label">Normalnie</span>
+            <span class="hud-tool-key" data-el="tactic-key">${keyCap('T')}</span>
           </button>
           <button type="button" class="hud-tool-btn hud-tool-wide" data-action="cycle-camera" title="Zmień kamerę" aria-label="Kamera">
             <span class="hud-tool-ico">${icon('camera')}</span>
@@ -375,6 +384,7 @@ export class MatchHud {
     const action = btn.dataset.action;
     if (action === 'toggle-mute') this.onToggleMute?.();
     else if (action === 'cycle-camera') this.onCycleCamera?.();
+    else if (action === 'tactic') this.onTactic?.();
     else if (action === 'toggle-pause') this.onTogglePause?.();
     else if (action === 'resume') this.onResume?.();
     else if (action === 'rematch') this.onRematch?.();
@@ -545,6 +555,7 @@ export class MatchHud {
     this.containerEl.querySelector('.hud-root')?.classList.toggle('has-pad', connected);
 
     if (this._els['camera-key']) this._els['camera-key'].innerHTML = connected ? this._pad('back') : keyCap('C');
+    if (this._els['tactic-key']) this._els['tactic-key'].innerHTML = connected ? this._pad('lt') : keyCap('T');
     if (this._els['pause-key']) this._els['pause-key'].innerHTML = connected ? this._pad('start') : keyCap('Esc');
 
     this._renderControlsTable();
@@ -716,6 +727,22 @@ export class MatchHud {
     }
   }
 
+  setMyTeam(team) {
+    this._myTeam = team === 'blue' ? 'blue' : 'red';
+    this._lastTactic = null;
+  }
+
+  /** Tactic chip in the tools row: the plan of the user's team (tactics.js). */
+  _renderTactic(tactics) {
+    const key = tactics?.[this._myTeam] || 'balanced';
+    if (key === this._lastTactic) return;
+    this._lastTactic = key;
+    const meta = TACTIC_META[key] || TACTIC_META.balanced;
+    if (this._els['tactic-label']) this._els['tactic-label'].textContent = meta.short;
+    this._els['tactic-btn']?.classList.toggle('is-set', key !== 'balanced');
+    this._els['tactic-btn']?.setAttribute('aria-label', `Taktyka: ${meta.label}`);
+  }
+
   /** Penalty shootout strip under the scorebug: one row per team, a dot per kick (scored / missed / next). */
   _renderShootout(so) {
     const el = this._els.shootout;
@@ -752,6 +779,8 @@ export class MatchHud {
     this._renderShootout(null);
     this._lastDoping = null;
     this._renderDoping(null);
+    this._lastTactic = null;
+    this._renderTactic(null);
     this._lastControlledId = null;
     this._lastScoreKey = '';
     this._lastClockText = '';
@@ -815,6 +844,7 @@ export class MatchHud {
     } else if (state.shootout) halfText = 'Rzuty karne';
     this._renderShootout(state.shootout || null);
     this._renderDoping(state.shootout ? null : state.momentum || null);
+    this._renderTactic(state.tactics || null);
     if (clockText !== this._lastClockText || halfText !== this._lastHalfText) {
       const halfChanged = Boolean(this._lastHalfText) && halfText !== this._lastHalfText;
       this._lastClockText = clockText;
