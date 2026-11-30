@@ -404,6 +404,7 @@
             else requestAnimationFrame(tick);
           }
           requestAnimationFrame(tick);
+          setTimeout(hide, 5000); // a slow device still gets to the loading progress
           s.addEventListener('pointerdown', hide);
           window.addEventListener('keydown', hide, { once: true });
         })();
