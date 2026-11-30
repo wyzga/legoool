@@ -316,6 +316,50 @@ function gaussian() {
 }
 
 /** Clears every transient keeper action (kickoffs, set pieces). */
+/**
+ * No AI running (goal celebration, after a cutscene): a keeper still in the air finishes his dive, lands,
+ * lies for a beat and gets up. Returns true while he is busy with that.
+ */
+export function settleGoalkeeperFall(gk, dt) {
+  const T = GK_TUNING;
+  if (gk.diveTimer > 0) {
+    gk.diveTimer = Math.max(0, gk.diveTimer - dt);
+    gk.gkDiveElapsed = (gk.gkDiveElapsed || 0) + dt;
+    gk.animState = 'dive';
+    gk.pos.x += gk.vel.x * dt;
+    gk.pos.z += gk.vel.z * dt;
+    const decay = gk.gkDiveKind === 'smother' ? 3.6 : T.DIVE_DECAY;
+    gk.vel.x *= Math.exp(-decay * dt);
+    gk.vel.z *= Math.exp(-decay * dt);
+    gk.pos.z = clamp(gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
+    gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
+    if (gk.diveTimer === 0) {
+      gk.gkDownTimer = T.DIVE_DOWN_SEC * 1.4;
+      gk.vel.x = 0;
+      gk.vel.z = 0;
+      gk.speed = 0;
+      gk.gkPose = gk.gkDiveKind === 'smother' ? 'smother' : 'down';
+    }
+    return true;
+  }
+  if (gk.gkDownTimer > 0) {
+    gk.gkDownTimer = Math.max(0, gk.gkDownTimer - dt);
+    gk.animState = 'dive';
+    gk.vel.x = 0;
+    gk.vel.z = 0;
+    gk.speed = 0;
+    if (gk.gkDownTimer === 0) {
+      gk.diveDir = 0;
+      gk.gkDiveKind = null;
+      gk.gkDiveLift = 0;
+      gk.gkPose = null;
+      gk.animState = 'idle';
+    }
+    return true;
+  }
+  return false;
+}
+
 export function resetGoalkeeperState(p) {
   p.diveTimer = 0;
   p.diveDir = 0;

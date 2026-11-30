@@ -46,6 +46,7 @@ import {
   updateOutfieldAI,
   gkSkillNorm,
   resetGoalkeeperState,
+  settleGoalkeeperFall,
 } from './ai.js';
 import {
   attackDir as teamAttackDir,
@@ -2514,6 +2515,8 @@ export class MatchEngine {
         if (p.team === scoringTeam) {
           p.animState = 'celebrate';
           p.speed = 0;
+        } else if (p.isGK && !p.scripted) {
+          settleGoalkeeperFall(p, dt); // a beaten keeper lands from his dive and gets up
         }
       }
 

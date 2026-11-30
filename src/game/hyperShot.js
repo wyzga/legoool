@@ -1236,6 +1236,13 @@ export class HyperShot {
       }
     } else {
       this.goalSeen = true;
+      // the keeper is no longer scripted: he finishes the dive he was in, lands and gets up (the engine's
+      // goal phase settles him, ai.settleGoalkeeperFall) instead of hanging in the air through the celebration
+      const gk = this.gk;
+      if (gk) {
+        gk.scripted = false;
+        if (gk.diveTimer > 0) gk.diveTimer = clamp(GK_TUNING.DIVE_DURATION - (gk.gkDiveElapsed || 0), 0.12, 0.45);
+      }
       const D = this.D;
       const b = e.ball.pos;
       this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: b.y, z: b.z }, 2.6);
