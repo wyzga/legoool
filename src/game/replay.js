@@ -1055,6 +1055,8 @@ export class GoalReplay {
       this.world.postfx?.pulse('cut', 1);
     }
     this._clearBallTrail();
+    // a net the shot tore: whole again while the angle runs up to the shot (the hyper angle tears it again)
+    this.world.stadium?.setNetTearHidden?.(true);
     if (this.hy) {
       this.hy.lastHead = -1;
       this._hyFx?.clear();
@@ -1087,7 +1089,14 @@ export class GoalReplay {
       this.head = Math.min(s.t1, this.head + real * speed);
       return;
     }
+    const headBefore = this.head;
     this.head += real * speed;
+    // the ball hits the net again in this angle: ripple it (and tear it again if the shot tore it)
+    if (!this.hy && this.goalPos && headBefore < this.tg && this.head >= this.tg) {
+      const D = this.sign;
+      const torn = this.world.stadium?.goals?.some((g) => g.tear);
+      this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', this.goalPos, torn ? 2.4 : 1.2, { tear: 'replay' });
+    }
     this.playT += real;
     this._shotT += real;
     this.hud.setProgress(this.playT / Math.max(this.totalReal, 0.1));
@@ -1119,6 +1128,7 @@ export class GoalReplay {
     for (const v of w.playerVisuals || []) v.hasSynced = false;
     this._clearBallTrail();
     this._endHyper();
+    w.stadium?.setNetTearHidden?.(false);
     this.hud.setTitle('Powtórka');
     this.shots = [];
     this.shotIdx = -1;
@@ -1343,7 +1353,7 @@ export class GoalReplay {
     }
     if (prev >= 0 && prev < hy.tg && head >= hy.tg) {
       const D = this.sign;
-      this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.goalPos.y, z: this.goalPos.z }, 2.2);
+      this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.goalPos.y, z: this.goalPos.z }, 2.2, { tear: 'replay' });
     }
     hy.lastHead = head;
     if (fx) {

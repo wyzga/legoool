@@ -15,6 +15,7 @@ const HALF_Z = PITCH_WID / 2; // 19
 const GOAL_HALF_W = 3.8;
 const GOAL_H = 3.0;
 const GOAL_DEPTH = 2.4;
+const NET_RIPPLE_SEC = 2.8; // a goal's net ripple (AnimatedGoal.update)
 
 function createNightSkyDome() {
   const geo = new THREE.SphereGeometry(310, 40, 28);
@@ -282,10 +283,14 @@ class AnimatedGoal {
     addBar(pBotL, bBotL, 0.07, backSupportMat, false);
     addBar(pBotR, bBotR, 0.07, backSupportMat, false);
 
-    // Animated dynamic net panels
+    // Animated dynamic net panels (ripple: triggerRipple / update; torn by some super shots: _startTear)
     this.netPanels = [];
     this.rippleTimer = 0;
+    this.rippleAge = 0;
+    this.rippleGain = 1;
     this.rippleImpact = new THREE.Vector3(bx, GOAL_H * 0.5, 0);
+    this.tear = null; // { cx, cy, rMax, seed, age, hidden } on the back net (its local plane coords)
+    this._netDirty = false;
 
     const makeNetPanel = (w, h, segW, segH, repeatX, repeatY, pos, rotY, rotX, normalDir) => {
       const geo = new THREE.PlaneGeometry(w, h, segW, segH);
@@ -302,20 +307,72 @@ class AnimatedGoal {
         side: THREE.DoubleSide,
         depthWrite: false,
       });
+      // torn net: a ragged hole cut in the fragment shader (x, y = centre in the panel plane, z = radius, w = seed)
+      const hole = { value: new THREE.Vector4(0, 0, 0, 0) };
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uNetHole = hole;
+        shader.vertexShader = `varying vec2 vNetUv;\n${shader.vertexShader}`.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\n  vNetUv = position.xy;'
+        );
+        shader.fragmentShader = `uniform vec4 uNetHole;
+varying vec2 vNetUv;
+float netHoleEdge(vec2 hd) {
+  float ha = atan(hd.y, hd.x);
+  float hr = uNetHole.z * (1.0 + 0.24 * sin(ha * 5.0 + uNetHole.w) + 0.13 * sin(ha * 11.0 + uNetHole.w * 1.7) + 0.07 * sin(ha * 23.0 + uNetHole.w * 3.1));
+  return length(hd) - hr;
+}
+${shader.fragmentShader}`
+          .replace(
+            '#include <clipping_planes_fragment>',
+            `#include <clipping_planes_fragment>
+  float netHoleD = uNetHole.z > 0.0 ? netHoleEdge(vNetUv - uNetHole.xy) : 1.0;
+  if (netHoleD < 0.0) discard;`
+          )
+          .replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+  if (netHoleD < 0.2) {
+    // the torn rim: mesh bunched into thick white tufts (broken up round the edge)
+    vec2 hdir = vNetUv - uNetHole.xy;
+    float tuft = fract(sin(floor(atan(hdir.y, hdir.x) * 9.0) * 12.9898 + uNetHole.w) * 43758.5453);
+    float band = 1.0 - smoothstep(0.03 + 0.08 * tuft, 0.2, netHoleD);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.97, 1.0), band * 0.7);
+    diffuseColor.a = max(diffuseColor.a, band * mix(0.45, 0.92, tuft));
+  }`
+          );
+      };
+      mat.customProgramCacheKey = () => 'net-hole';
 
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(pos);
       mesh.rotation.set(rotX, rotY, 0);
+      mesh.updateMatrix();
       this.group.add(mesh);
 
       const posAttr = geo.getAttribute('position');
       const rest = new Float32Array(posAttr.array.length);
       rest.set(posAttr.array);
+      // rest positions in goal space (= world: the goal group sits at the origin) for the impact distances
+      const world = new Float32Array(rest.length);
+      const v = new THREE.Vector3();
+      for (let i = 0; i < posAttr.count; i++) {
+        v.set(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2]).applyMatrix4(mesh.matrix);
+        world[i * 3] = v.x;
+        world[i * 3 + 1] = v.y;
+        world[i * 3 + 2] = v.z;
+      }
+      // local +z bulges outward (away from the goal mouth) when this is +1
+      const localZ = new THREE.Vector3(0, 0, 1).applyEuler(mesh.rotation);
+      const outSign = localZ.dot(normalDir) >= 0 ? 1 : -1;
 
       this.netPanels.push({
         mesh,
         geo,
         rest,
+        world,
+        outSign,
+        hole,
         tex: texClone,
         halfW: w * 0.5,
         halfH: h * 0.5,
@@ -326,12 +383,12 @@ class AnimatedGoal {
     const goalW = GOAL_HALF_W * 2;
     const midX = 0.5 * (gx + bx);
 
-    // Back net
+    // Back net (index 0: the one a shot tears)
     makeNetPanel(
       goalW,
       GOAL_H * 0.94,
+      30,
       14,
-      8,
       7.5,
       3.2,
       new THREE.Vector3(bx, GOAL_H * 0.47, 0),
@@ -343,8 +400,8 @@ class AnimatedGoal {
     makeNetPanel(
       GOAL_DEPTH,
       GOAL_H * 0.96,
-      7,
-      8,
+      10,
+      12,
       2.6,
       3.2,
       new THREE.Vector3(midX, GOAL_H * 0.48, -GOAL_HALF_W),
@@ -355,8 +412,8 @@ class AnimatedGoal {
     makeNetPanel(
       GOAL_DEPTH,
       GOAL_H * 0.96,
-      7,
-      8,
+      10,
+      12,
       2.6,
       3.2,
       new THREE.Vector3(midX, GOAL_H * 0.48, GOAL_HALF_W),
@@ -368,8 +425,8 @@ class AnimatedGoal {
     makeNetPanel(
       GOAL_DEPTH,
       goalW,
-      7,
-      12,
+      10,
+      24,
       2.6,
       7.5,
       new THREE.Vector3(midX, GOAL_H * 0.96, 0),
@@ -377,29 +434,247 @@ class AnimatedGoal {
       -Math.PI / 2,
       new THREE.Vector3(0, 1, 0)
     );
+
+    // strands of a torn net flying off (instanced thin boxes)
+    this.strandMax = 56;
+    const strandMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.6 });
+    this.strands = new THREE.InstancedMesh(new THREE.BoxGeometry(0.04, 0.04, 1), strandMat, this.strandMax);
+    this.strands.frustumCulled = false;
+    this.strands.visible = false;
+    this.strands.count = 0;
+    this.group.add(this.strands);
+    this.strandState = [];
+    // torn ends hanging from the rim of the hole (sway, stay until the net is repaired)
+    this.fringeMax = 26;
+    const fringeGeo = new THREE.BoxGeometry(0.035, 1, 0.035);
+    fringeGeo.translate(0, -0.5, 0); // hangs from its top end
+    this.fringe = new THREE.InstancedMesh(fringeGeo, strandMat, this.fringeMax);
+    this.fringe.frustumCulled = false;
+    this.fringe.visible = false;
+    this.group.add(this.fringe);
+    this.fringeState = [];
+    this._e = new THREE.Euler();
+    this._m4 = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._s = new THREE.Vector3();
+    this._p = new THREE.Vector3();
   }
 
-  triggerRipple(worldPos, gain = 1) {
-    this.rippleTimer = 2.1;
-    this.rippleGain = Number.isFinite(gain) ? gain : 1; // >1: super shot rips the net
-    if (worldPos) {
-      this.rippleImpact.set(worldPos.x ?? this.side * HALF_X, worldPos.y ?? 1.4, worldPos.z ?? 0);
-    } else {
-      this.rippleImpact.set(this.side * (HALF_X + GOAL_DEPTH), 1.4, 0);
+  /**
+   * Ball in the net. gain: 1 = an ordinary goal, ~2-3 = a super / hyper shot. opts.tear: true = this shot
+   * rips a hole in the back net (stays until repairNet at the next kickoff); 'replay' = tear it again
+   * (the replay hid it before the shot came in).
+   */
+  triggerRipple(worldPos, gain = 1, opts = {}) {
+    const g = Number.isFinite(gain) ? gain : 1;
+    // two triggers for one goal (the goal fx + the super shot): keep the stronger, don't restart the wave
+    const sameHit = this.rippleTimer > 0 && this.rippleAge < 0.3;
+    this.rippleGain = sameHit ? Math.max(this.rippleGain, g) : g;
+    if (!sameHit) {
+      this.rippleAge = 0;
+      // the ball ends up in the back of the net: the pocket is there (a goal event gives the spot on the line)
+      this.rippleImpact.set(
+        this.side * (HALF_X + GOAL_DEPTH - 0.05),
+        Math.max(0.25, Math.min(GOAL_H - 0.3, worldPos?.y ?? 1.2)),
+        Math.max(-GOAL_HALF_W + 0.3, Math.min(GOAL_HALF_W - 0.3, worldPos?.z ?? 0))
+      );
     }
+    this.rippleTimer = NET_RIPPLE_SEC;
+    if (opts.tear === 'replay' && this.tear) {
+      this.tear.age = 0;
+      this.tear.hidden = false;
+      this._spawnStrands();
+    } else if (opts.tear === true) {
+      this._startTear(worldPos);
+    }
+    this._netDirty = true;
+  }
+
+  _startTear(worldPos) {
+    const back = this.netPanels[0];
+    const p = new THREE.Vector3(
+      worldPos?.x ?? this.side * (HALF_X + GOAL_DEPTH),
+      worldPos?.y ?? 1.4,
+      worldPos?.z ?? 0
+    ).applyMatrix4(new THREE.Matrix4().copy(back.mesh.matrix).invert());
+    this.tear = {
+      cx: Math.max(-back.halfW + 1.1, Math.min(back.halfW - 1.1, p.x)),
+      cy: Math.max(-back.halfH + 0.75, Math.min(back.halfH - 0.7, p.y)),
+      rMax: 1.1 + Math.random() * 0.35,
+      seed: Math.random() * Math.PI * 2,
+      age: 0,
+      hidden: false,
+    };
+    this._spawnStrands();
+  }
+
+  _spawnStrands() {
+    const t = this.tear;
+    if (!t) return;
+    const back = this.netPanels[0];
+    const out = back.normalDir;
+    const m = back.mesh.matrix;
+    this.strandState = [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < this.strandMax; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = t.rMax * (0.7 + Math.random() * 0.5);
+      v.set(t.cx + Math.cos(a) * r, t.cy + Math.sin(a) * r, 0).applyMatrix4(m);
+      // in the plane of the net, radially out from the hole
+      const radial = new THREE.Vector3(Math.cos(a), Math.sin(a), 0).transformDirection(m);
+      const speedOut = 4 + Math.random() * 9;
+      this.strandState.push({
+        pos: v.clone(),
+        vel: new THREE.Vector3(
+          out.x * speedOut + radial.x * (1.5 + Math.random() * 3.5),
+          1.2 + Math.random() * 3.6 + radial.y * 2,
+          out.z * speedOut + radial.z * (1.5 + Math.random() * 3.5)
+        ),
+        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+        ang: Math.random() * Math.PI,
+        spin: (Math.random() - 0.5) * 18,
+        len: 0.18 + Math.random() * 0.42,
+        rest: false,
+      });
+    }
+    this.strands.count = this.strandMax;
+    this.strands.visible = true;
+    // the fringe: tufts on the rim, hanging and swinging out
+    this.fringeState = [];
+    for (let i = 0; i < this.fringeMax; i++) {
+      const a = (i / this.fringeMax) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+      this.fringeState.push({
+        a,
+        len: (0.22 + Math.random() * 0.5) * (Math.sin(a) < 0 ? 1.3 : 0.8), // longer ends hang from the lower rim
+        ph: Math.random() * Math.PI * 2,
+        kick: 0.9 + Math.random() * 0.9,
+        pos: new THREE.Vector3(),
+      });
+    }
+    this.fringe.visible = true;
+  }
+
+  _stepFringe(elapsed) {
+    const t = this.tear;
+    if (!t) return;
+    const back = this.netPanels[0];
+    const m = back.mesh.matrix;
+    const out = back.normalDir;
+    const open = Math.min(1, t.age / 0.16);
+    const swing = Math.exp(-0.9 * t.age);
+    for (let i = 0; i < this.fringeState.length; i++) {
+      const f = this.fringeState[i];
+      const r = t.rMax * open * (1.0 + 0.24 * Math.sin(f.a * 5 + t.seed) + 0.13 * Math.sin(f.a * 11 + t.seed * 1.7));
+      f.pos.set(t.cx + Math.cos(f.a) * r, t.cy + Math.sin(f.a) * r, 0).applyMatrix4(m);
+      f.pos.addScaledVector(out, 0.08 + 0.25 * swing);
+      // hangs down, flung outward at first, then swaying
+      const sway = Math.sin(elapsed * (2.2 + f.kick) + f.ph);
+      const outTilt = f.kick * 1.2 * swing + 0.12 * sway;
+      const sideTilt = 0.18 * sway + Math.cos(f.a) * 0.35 * swing;
+      // tilt about the axis across the net (the back net faces x): the free end swings outward
+      this._e.set(-out.z * outTilt + sideTilt * 0.3, 0, out.x * outTilt + sideTilt * 0.3);
+      this._q.setFromEuler(this._e);
+      this._s.set(1, f.len * open, 1);
+      this._m4.compose(f.pos, this._q, this._s);
+      this.fringe.setMatrixAt(i, this._m4);
+    }
+    this.fringe.count = this.fringeState.length;
+    this.fringe.instanceMatrix.needsUpdate = true;
+  }
+
+  _stepStrands(dt) {
+    if (!this.strands.visible) return;
+    let moving = false;
+    for (let i = 0; i < this.strandState.length; i++) {
+      const s = this.strandState[i];
+      if (!s.rest) {
+        s.vel.y -= 13 * dt;
+        s.vel.multiplyScalar(Math.exp(-1.6 * dt)); // light strands: lots of drag
+        s.pos.addScaledVector(s.vel, dt);
+        s.ang += s.spin * dt;
+        if (s.pos.y <= 0.03) {
+          s.pos.y = 0.03;
+          s.rest = true;
+          s.axis.set(0, 1, 0); // lies flat on the grass
+        }
+        moving = true;
+      }
+      this._q.setFromAxisAngle(s.axis, s.ang);
+      this._s.set(1, 1, s.len);
+      this._m4.compose(s.pos, this._q, this._s);
+      this.strands.setMatrixAt(i, this._m4);
+    }
+    this.strands.instanceMatrix.needsUpdate = true;
+    return moving;
+  }
+
+  /** Kickoff: a fresh net (the groundsman's quick fix) and no strands on the grass. */
+  repairNet() {
+    if (!this.tear && !this.strands.visible) return;
+    this.tear = null;
+    this.strands.visible = false;
+    this.strands.count = 0;
+    this.strandState = [];
+    this.fringe.visible = false;
+    this.fringeState = [];
+    for (const panel of this.netPanels) panel.hole.value.z = 0;
+    this._netDirty = true;
+  }
+
+  /** Replays: show the net as it was before the shot (hidden = true) or as it is now. */
+  setTearHidden(hidden) {
+    if (!this.tear) return;
+    this.tear.hidden = Boolean(hidden);
+    this.strands.visible = !hidden && this.strandState.length > 0;
+    this.fringe.visible = !hidden && this.fringeState.length > 0;
+    this._netDirty = true;
   }
 
   update(dt, elapsed) {
-    if (this.rippleTimer <= 0) return;
-    this.rippleTimer = Math.max(0, this.rippleTimer - dt);
-    const amp = (this.rippleTimer / 2.1) * (this.rippleTimer / 2.1);
+    const tear = this.tear && !this.tear.hidden ? this.tear : null;
+    if (tear) tear.age += dt;
+    const tearOpening = tear && tear.age < 0.8;
+    if (this.strands.visible) this._stepStrands(dt);
+    if (tear && this.fringe.visible) this._stepFringe(elapsed);
+    if (this.rippleTimer <= 0 && !tearOpening && !this._netDirty) return;
+    this._netDirty = false;
+    if (this.rippleTimer > 0) {
+      this.rippleTimer = Math.max(0, this.rippleTimer - dt);
+      this.rippleAge += dt;
+    }
+    const t = this.rippleAge;
+    const live = this.rippleTimer > 0;
+    const G = this.rippleGain ?? 1;
+    const ix0 = this.rippleImpact.x;
+    const iy0 = this.rippleImpact.y;
+    const iz0 = this.rippleImpact.z;
+    // the pocket: snaps out with the ball, then springs back and forth, dying away
+    const T0 = 0.07;
+    const spring = t < T0 ? t / T0 : Math.exp(-3.1 * (t - T0)) * Math.cos(12.5 * (t - T0));
+    const pocketA = 0.5 * Math.min(G, 3.2);
+    const sigma2 = (0.85 + 0.22 * Math.min(G, 3)) ** 2;
+    // the ring running out across the mesh (and round the corners onto the side / roof nets)
+    const ringA = 0.13 * Math.min(G, 3.2) * Math.exp(-1.5 * t);
+    const front = t * 8.5;
+    const swayA = 0.05 * Math.min(G, 3) * Math.exp(-1.1 * t);
+    // torn hole: opens fast (a little overshoot), the frayed rim folds out
+    let holeR = 0;
+    if (tear) {
+      const u = Math.min(1, tear.age / 0.16);
+      const back = 1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2;
+      holeR = tear.rMax * Math.max(0, back);
+    }
 
-    for (const panel of this.netPanels) {
+    for (let pi = 0; pi < this.netPanels.length; pi++) {
+      const panel = this.netPanels[pi];
       const posAttr = panel.geo.getAttribute('position');
       const arr = posAttr.array;
       const rest = panel.rest;
+      const world = panel.world;
       const invW = 1 / Math.max(panel.halfW, 0.01);
       const invH = 1 / Math.max(panel.halfH, 0.01);
+      const tornPanel = pi === 0 && tear;
+      panel.hole.value.set(tornPanel ? tear.cx : 0, tornPanel ? tear.cy : 0, tornPanel ? holeR : 0, tornPanel ? tear.seed : 0);
 
       for (let i = 0; i < posAttr.count; i++) {
         const ix = i * 3;
@@ -412,21 +687,44 @@ class AnimatedGoal {
         const v = 1 - Math.abs(ry) * invH;
         const pin = Math.max(0, Math.min(1, u * 2.2)) * Math.max(0, Math.min(1, v * 2.2));
 
-        if (amp <= 0.001) {
-          arr[ix + 2] = rz;
-        } else {
-          const wave =
-            Math.sin(rx * 2.1 + elapsed * 18.0) * 0.55 +
-            Math.cos(ry * 2.7 - elapsed * 14.0) * 0.45;
-          const bulge = (0.52 * amp + wave * 0.28 * amp) * (this.rippleGain ?? 1);
-          arr[ix + 2] = rz + bulge * pin;
+        let d = 0;
+        let sag = 0;
+        if (live) {
+          const dx = world[ix] - ix0;
+          const dy = world[ix + 1] - iy0;
+          const dz = world[ix + 2] - iz0;
+          const r2 = dx * dx + dy * dy + dz * dz;
+          const r = Math.sqrt(r2);
+          const pocket = pocketA * Math.exp(-r2 / sigma2) * spring;
+          const ring = r < front ? ringA * Math.sin(r * 4.2 - t * 21) * Math.exp(-0.32 * r) : 0;
+          const sway = swayA * Math.sin(elapsed * 7.5 + rx * 0.9 + ry * 0.6);
+          d = pocket + ring + sway;
         }
+        if (tornPanel) {
+          // the frayed rim: folded out and hanging, more the closer to the hole
+          const hx = rx - tear.cx;
+          const hy = ry - tear.cy;
+          const dl = Math.sqrt(hx * hx + hy * hy);
+          const reach = tear.rMax * 1.9;
+          if (dl < reach) {
+            const k = 1 - dl / reach;
+            const open = Math.min(1, tear.age / 0.22);
+            d += 0.8 * k * k * open;
+            if (hy < 0) sag = 0.34 * k * open; // the lower flaps droop
+          }
+        }
+        arr[ix + 1] = ry - sag * pin;
+        arr[ix + 2] = rz + d * pin * panel.outSign;
       }
       posAttr.needsUpdate = true;
     }
+    if (this.rippleTimer <= 0 && !tearOpening) this._netDirty = false;
   }
 
   dispose() {
+    this.strands?.geometry?.dispose();
+    this.strands?.material?.dispose();
+    this.fringe?.geometry?.dispose();
     this.netPanels.forEach((p) => {
       p.tex.dispose();
     });
@@ -1175,10 +1473,21 @@ export class NightStadium {
     this.sbTexture.needsUpdate = true;
   }
 
-  triggerNetRipple(side, impactPos, gain = 1) {
+  /** opts.tear: true rips the back net (some super shots), 'replay' tears it again in a replay. */
+  triggerNetRipple(side, impactPos, gain = 1, opts = {}) {
     const targetSide = side === 'left' || side === -1 ? -1 : 1;
     const goal = this.goals.find((g) => g.side === targetSide);
-    if (goal) goal.triggerRipple(impactPos, gain);
+    if (goal) goal.triggerRipple(impactPos, gain, opts);
+  }
+
+  /** Kickoff: torn nets are whole again. */
+  repairNets() {
+    for (const g of this.goals) g.repairNet();
+  }
+
+  /** Replay: hide a torn net's hole while the play runs up to the shot (setTearHidden(false) after). */
+  setNetTearHidden(hidden) {
+    for (const g of this.goals) g.setTearHidden(hidden);
   }
 
   triggerGoalBanner(team) {

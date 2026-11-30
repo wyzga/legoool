@@ -101,6 +101,9 @@ const CORNERS = [
 
 const PRE_GOAL = new Set(['aim', 'windup', 'strike', 'freeze', 'flight']);
 
+// share of super shot goals that rip a hole in the net (stadium AnimatedGoal._startTear)
+const NET_TEAR_CHANCE = 0.38;
+
 export class SuperShot {
   constructor({ engine, world, audio = null, onToast = null, team = 'red', fx = null, sfx = null, hud = null } = {}) {
     this.engine = engine;
@@ -1165,7 +1168,7 @@ export class SuperShot {
     this.t = 0;
     const b = this.engine.ball.pos;
     const D = this.D;
-    this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.target.y, z: this.target.z }, 2.8);
+    this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.target.y, z: this.target.z }, 2.8, { tear: Math.random() < NET_TEAR_CHANCE });
     this.fx.stopTrail();
     this.fx.setIgnite(0.5);
     this.fx.shake(0.3);

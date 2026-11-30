@@ -39,6 +39,9 @@ import { releaseKitTextures } from './fortress/kitTextures.js';
 
 installMobileFullscreen();
 
+// engine events of a restart: a net a super shot tore is whole again (stadium.repairNets)
+const NET_REPAIR_EVENTS = new Set(['whistle', 'kickoff', 'second_half', 'shootout_start']);
+
 const CAMERA_TOASTS = {
   broadcast: 'Kamera: transmisja',
   action: 'Kamera: akcja',
@@ -235,6 +238,7 @@ async function bootstrap() {
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
       referee?.handleEvent(eventObj); // whistle gesture, runs to fouls, cards, points to the spot / centre
+      if (NET_REPAIR_EVENTS.has(type)) world?.stadium?.repairNets?.(); // a torn net is whole for the restart
       switch (type) {
         case 'kickoff':
           matchHud?.showToast('Pierwszy gwizdek', 1400);
@@ -943,6 +947,7 @@ async function bootstrap() {
       if (!Array.isArray(events)) return;
       for (const ev of events) {
         if (!ev || !ev.type) continue;
+        if (NET_REPAIR_EVENTS.has(ev.type)) world?.stadium?.repairNets?.();
         if (ev.type === 'goal_scored') {
           const cur = onlineInterp.sample(performance.now());
           const enriched = { ...ev, score: ev.score || cur?.score };

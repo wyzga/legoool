@@ -334,6 +334,9 @@ function sampleKeys(keys, u, out) {
 
 const PRE_RESULT = new Set(['cine', 'strike', 'launch', 'flight']);
 
+// share of hyper shot goals that rip a hole in the net (stadium AnimatedGoal._startTear)
+const NET_TEAR_CHANCE = 0.45;
+
 export class HyperShot {
   constructor({ engine, world, audio = null, isBusy = null } = {}) {
     this.engine = engine;
@@ -1245,7 +1248,7 @@ export class HyperShot {
       }
       const D = this.D;
       const b = e.ball.pos;
-      this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: b.y, z: b.z }, 2.6);
+      this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: b.y, z: b.z }, 2.6, { tear: Math.random() < NET_TEAR_CHANCE });
       this.fx.stopTrail();
       this.fx.setIgnite(0.5);
       this.fx.shake(0.3);
