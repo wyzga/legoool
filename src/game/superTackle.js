@@ -110,7 +110,6 @@ export class SuperTackle {
     this.shields = Math.min(T.SHIELDS, this.shields + 1);
     if (this.shields >= T.SHIELDS) {
       this.passStreak = 0;
-      this.onToast?.('Super Odbiór gotowy!', 2000);
       this.sfx.whoosh(0.45, { from: 480, to: 3800, vol: 0.1 });
     }
     this.hud.setShields(this.shields, this.shields >= T.SHIELDS, this.passStreak);

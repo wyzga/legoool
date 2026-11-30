@@ -106,7 +106,6 @@ export class OnlineSuperFx {
       case 'super_ready':
         if (!isMine) return;
         if (evt.kind === 'super_shot') this.onToast?.('Super Strzał gotowy! Przytrzymaj D w strefie', 2200);
-        if (evt.kind === 'super_tackle') this.onToast?.('Super Odbiór gotowy!', 2000);
         if (evt.kind === 'super_save') this.onToast?.('Super Obrona bramkarza gotowa!', 2200);
         this.sfx.whoosh(0.45, { from: 480, to: 3800, vol: 0.1 });
         break;
