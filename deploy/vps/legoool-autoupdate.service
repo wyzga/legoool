@@ -1,0 +1,12 @@
+[Unit]
+Description=HEJ WISLA GOOOL! Online: update WebSocket servers from GitHub (test / main)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Environment=HOME=/root
+ExecStart=/usr/local/sbin/legoool-autoupdate
+TimeoutStartSec=900
+Nice=10

@@ -7,6 +7,9 @@
 # The services run as www-data, which cannot reach a Node installed under /root (nvm, /root/.hermes, ...):
 # the script copies the current Node binary to /usr/local/bin/node-www (world-executable) and the units
 # start that. Re-run the script after upgrading Node to refresh the copy.
+#
+# It also installs legoool-autoupdate.timer: every minute both installed environments follow their
+# branch on their own (deploy/vps/auto-update.sh; log: journalctl -u legoool-autoupdate).
 set -euo pipefail
 
 ENV_NAME="${1:-test}"
@@ -49,13 +52,22 @@ if ! runuser -u www-data -- "$NODE_WWW" -v > /dev/null; then
 fi
 
 install -m 644 "$DIR/deploy/vps/${SVC}.service" "/etc/systemd/system/${SVC}.service"
+
+# Automatic updates (every minute, both environments): installed as a copy, swapped in atomically so a
+# running update never has its own script rewritten under it
+install -m 755 "$DIR/deploy/vps/auto-update.sh" /usr/local/sbin/.legoool-autoupdate.new
+mv -f /usr/local/sbin/.legoool-autoupdate.new /usr/local/sbin/legoool-autoupdate
+install -m 644 "$DIR/deploy/vps/legoool-autoupdate.service" /etc/systemd/system/legoool-autoupdate.service
+install -m 644 "$DIR/deploy/vps/legoool-autoupdate.timer" /etc/systemd/system/legoool-autoupdate.timer
+
 systemctl daemon-reload
 systemctl enable "$SVC"
 systemctl restart "$SVC"
+systemctl enable --now legoool-autoupdate.timer > /dev/null
 
 echo "==> Health check (127.0.0.1:${PORT}/health):"
 for _ in $(seq 1 15); do
-  if curl -fsS "http://127.0.0.1:${PORT}/health"; then
+  if curl -fs "http://127.0.0.1:${PORT}/health"; then
     echo ""
     echo "==> Done!"
     exit 0

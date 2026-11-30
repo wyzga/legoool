@@ -1,0 +1,11 @@
+[Unit]
+Description=HEJ WISLA GOOOL! Online: check GitHub for server updates every minute
+
+[Timer]
+OnActiveSec=30s
+OnBootSec=2min
+OnUnitInactiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
