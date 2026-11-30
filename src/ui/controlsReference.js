@@ -14,6 +14,7 @@ export const CONTROL_GROUPS = [
     title: 'Z piłką',
     rows: [
       { label: 'Podanie (również z pierwszej piłki)', kb: ['S'], pad: ['a'] },
+      { label: 'Klepka: podanie w sprincie, podający wybiega po zwrotną piłkę', kb: ['E+S'], pad: ['rt+a'] },
       { label: 'Strzał (przytrzymaj · wolej przed odbiorem)', kb: ['D', 'Spacja'], pad: ['x'] },
       { label: 'Strzał podkręcony (w dalszy róg)', kb: ['Shift+D'], pad: ['rb+x'] },
       { label: 'Podcinka (strzał, potem lob)', kb: ['D+A'], pad: ['x+b'] },

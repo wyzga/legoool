@@ -7,7 +7,7 @@
 //   ball carrier while 1 covers and others mark), progressive passing upfield, dribbling around tackles,
 //   and accurate shooting inside range scaled by difficulty!
 
-import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING } from './constants.js';
+import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING, ONE_TWO_TUNING } from './constants.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
 import { WEATHER_RULES } from './weatherRules.js';
@@ -48,7 +48,7 @@ export function findBestPassTarget(
   opponents,
   aimX,
   aimZ,
-  { allowGK = false, preferForward = false, isLob = false, minDist = 3.2, maxDist = 38.0, avoidBlocked = false } = {}
+  { allowGK = false, preferForward = false, isLob = false, minDist = 3.2, maxDist = 38.0, avoidBlocked = false, favorId = null } = {}
 ) {
   const aimLen = Math.hypot(aimX, aimZ);
   const dirX = aimLen > 1e-4 ? aimX / aimLen : Math.sin(passer.yaw);
@@ -121,6 +121,9 @@ export function findBestPassTarget(
 
     // Passing back to GK: natural when aiming clearly at him, penalized when aiming elsewhere
     if (mate.isGK) score -= dot > 0.78 ? 5 : 22;
+
+    // Klepka: the mate who just played it to us is running for the return
+    if (favorId && mate.id === favorId && dot > ONE_TWO_TUNING.FAVOR_MIN_DOT) score += ONE_TWO_TUNING.FAVOR_BONUS;
 
     if (score > bestScore) {
       bestScore = score;
@@ -1039,6 +1042,24 @@ export function updateOutfieldAI(player, ctx, dt) {
 
   const aiSpeedMult = isBlue ? difficulty.aiSpeedMult : 0.98;
 
+  // KLEPKA RUN: just played a give-and-go pass (matchEngine sets player.oneTwo) -> sprint into the space
+  // for the return ball; a pass already rolling to him is picked up by CASE 2 instead
+  const oneTwo = player.oneTwo;
+  if (oneTwo && oneTwo.t > 0 && !player.hasBall) {
+    if (owner && owner.team !== player.team) {
+      player.oneTwo = null;
+    } else if (!(ball.ownerId === null && ball.passTargetId === player.id)) {
+      const d = Math.hypot(oneTwo.tx - player.pos.x, oneTwo.tz - player.pos.z);
+      movePlayerToward(player, oneTwo.tx, oneTwo.tz, dt, {
+        sprint: d > 1.6 && player.stamina > 0.1,
+        speedMult: aiSpeedMult,
+        arrivalRadius: 0.6,
+        facePoint: ball.pos,
+      });
+      return;
+    }
+  }
+
   // =========================================================================
   // CASE 1: THIS AI PLAYER HAS THE BALL (primarily Blue outfielders, or Red
   // briefly if control hasn't switched yet)
@@ -1096,6 +1117,22 @@ export function updateOutfieldAI(player, ctx, dt) {
         }
       }
 
+      // 1A'. KLEPKA: the mate who just gave it to us is sprinting into space -> play it back into his run
+      if (actions.throughPass) {
+        const runner = teammates.find((m) => m.oneTwo && m.oneTwo.t > 0 && m.oneTwo.receiverId === player.id);
+        if (runner && (runner.pos.x - player.pos.x) * attackDir > ONE_TWO_TUNING.AI_RETURN_MIN_GAIN) {
+          const laneClear = opponents.every(
+            (o) =>
+              distPointToSegment(o.pos.x, o.pos.z, player.pos.x, player.pos.z, runner.pos.x, runner.pos.z) >
+              ONE_TWO_TUNING.AI_LANE_CLEAR
+          );
+          if (laneClear) {
+            actions.throughPass(player, runner, { accuracy: difficulty.aiPassAccuracy });
+            return;
+          }
+        }
+      }
+
       // 1B. CROSS / LOB from wide attacking wing into the box
       const inCrossZone =
         distToGoal < 22 && Math.abs(player.pos.z) > 10.5 && (player.pos.x * attackDir) > 10;
@@ -1127,7 +1164,13 @@ export function updateOutfieldAI(player, ctx, dt) {
           (player.role === 'DEF' && forwardGain > 3.5 && Math.random() < 0.68);
 
         if (passTrigger) {
-          actions.groundPass(player, passTarget, { accuracy: difficulty.aiPassAccuracy });
+          // sometimes a give-and-go: pass and go past the man (not from our own third, not to a long ball)
+          const oneTwo =
+            !player.isGK &&
+            player.pos.x * attackDir > -PITCH.HALF_LENGTH / 3 &&
+            Math.hypot(passTarget.pos.x - player.pos.x, passTarget.pos.z - player.pos.z) < 16 &&
+            Math.random() < ONE_TWO_TUNING.AI_CHANCE;
+          actions.groundPass(player, passTarget, { accuracy: difficulty.aiPassAccuracy, oneTwo });
           return;
         }
       }

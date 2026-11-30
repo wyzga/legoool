@@ -244,6 +244,10 @@ async function bootstrap() {
           engine?.rumble?.({ duration: 210, strong: 0.65, weak: 0.85 });
           matchHud?.showToast(eventObj?.type === 'crossbar' ? 'Poprzeczka!' : 'Słupek!', 1300);
           break;
+        case 'one_two':
+          world?.triggerCrowdExcitement?.(0.55);
+          matchHud?.showToast('Klepka!', 1200);
+          break;
         case 'near_miss':
           world?.triggerCrowdExcitement?.(0.8);
           matchHud?.showToast('Minimalnie obok', 1300);
@@ -936,6 +940,9 @@ async function bootstrap() {
         } else if (ev.type === 'save') {
           world?.triggerCrowdExcitement?.(ev.spectacular ? 1.1 : 0.95);
           world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
+        } else if (ev.type === 'one_two') {
+          world?.triggerCrowdExcitement?.(0.55);
+          matchHud?.showToast('Klepka!', 1200);
         } else if (ev.type === 'halftime') {
           matchHud?.showToast(ev.extraTime ? 'Remis! Dogrywka: złota bramka' : 'Przerwa', 2000);
         } else if (ev.type === 'second_half') {

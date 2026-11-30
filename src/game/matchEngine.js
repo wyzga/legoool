@@ -13,6 +13,7 @@ import {
   GK_TUNING,
   SHOT_TUNING,
   PASS_TUNING,
+  ONE_TWO_TUNING,
   TACKLE_TUNING,
   FEEL_TUNING,
   PACE_TUNING,
@@ -177,6 +178,7 @@ export class MatchEngine {
     // Reusable AI action bridge
     this._aiActions = {
       groundPass: (passer, target, opts) => this._executeGroundPass(passer, target, opts),
+      throughPass: (passer, target, opts) => this._executeThroughPass(passer, target, opts),
       lobPass: (passer, target, opts) => this._executeLobPass(passer, target, opts),
       shoot: (shooter, targetZ, power, opts) => this._executeShot(shooter, targetZ, power, opts),
       tackle: (player, dx, dz, cd) => this._executeTackle(player, dx, dz, cd),
@@ -636,6 +638,7 @@ export class MatchEngine {
       resetGoalkeeperState(p);
       p.hasBall = false;
       p.isPassTarget = false;
+      p.oneTwo = null;
       p.stamina = Math.max(p.stamina, 0.85);
       p.sprintExhausted = false;
     }
@@ -694,6 +697,15 @@ export class MatchEngine {
     this.ball.reservedFor = null;
     this.ball.reservedTimer = 0;
     this.ball.reservedAlt = null;
+    const prevToucherId = this.ball.lastTouchPlayerId;
+    // Klepka: the runner gets the ball back from the man he gave it to; the other side winning it ends all runs
+    for (const p of this.players) if (p.oneTwo && p.team !== player.team) p.oneTwo = null;
+    if (player.oneTwo) {
+      if (!isGKCatch && player.oneTwo.receiverId === prevToucherId) {
+        this._emitEvent({ type: 'one_two', team: player.team, playerId: player.id, passerId: prevToucherId, pos: { ...player.pos } });
+      }
+      player.oneTwo = null;
+    }
     setBallTouch(this.ball, player);
 
     if (player.isGK && isGKCatch) {
@@ -724,7 +736,7 @@ export class MatchEngine {
     return dist / ((v0 + vArr) * 0.5);
   }
 
-  _executeGroundPass(passer, target, { accuracy = 0.96, isGKDistribution = false } = {}) {
+  _executeGroundPass(passer, target, { accuracy = 0.96, isGKDistribution = false, oneTwo = false } = {}) {
     if (!passer) return;
     const T = PASS_TUNING;
 
@@ -772,6 +784,8 @@ export class MatchEngine {
       pickupCooldown: 0.24,
     });
 
+    if (oneTwo && target && !passer.isGK) this._startOneTwo(passer, target);
+
     // Immediately switch user control to target receiver (including GK!) so passing feels snappy & fluid
     if (this.isHumanTeam(passer.team) && target) {
       this._setControlled(target.id, passer.team);
@@ -780,11 +794,34 @@ export class MatchEngine {
     this._emitEvent({
       type: 'pass',
       kind: 'pass',
+      oneTwo: Boolean(passer.oneTwo),
       team: passer.team,
       power: clamp(dist / 30, 0.25, 0.65),
       playerId: passer.id,
       pos: { ...passer.pos },
     });
+  }
+
+  /** Klepka: the passer runs on into space ahead (attack direction, keeping his drift) for the return. */
+  _startOneTwo(passer, receiver) {
+    const T = ONE_TWO_TUNING;
+    const dir = teamAttackDir(passer.team);
+    const side = clamp((passer.vel?.z || 0) * 0.5, -T.RUN_SIDE_MAX, T.RUN_SIDE_MAX);
+    const maxX = PITCH.HALF_LENGTH - 4;
+    passer.oneTwo = {
+      t: T.RUN_SEC,
+      tx: clamp(passer.pos.x + dir * T.RUN_FWD, -maxX, maxX),
+      tz: clamp(passer.pos.z + side, -PITCH.HALF_WIDTH + 2.5, PITCH.HALF_WIDTH - 2.5),
+      receiverId: receiver.id,
+    };
+  }
+
+  /** The team-mate making a give-and-go run for `receiver` (his next pass prefers him), or null. */
+  _oneTwoRunnerId(receiver) {
+    for (const p of this.players) {
+      if (p.oneTwo && p.oneTwo.t > 0 && p.oneTwo.receiverId === receiver.id && p.team === receiver.team) return p.id;
+    }
+    return null;
   }
 
   _executeThroughPass(passer, target, { accuracy = 0.95 } = {}) {
@@ -1202,10 +1239,11 @@ export class MatchEngine {
     // Live pass target computation for visual ring when team has possession
     const myTeammates = this.players.filter((p) => p.team === team);
     const oppPlayers = this.players.filter((p) => p.team !== team);
+    const favorId = active.hasBall ? this._oneTwoRunnerId(active) : null; // klepka: the return pass
     if (active.hasBall) {
       const aimX = move.active ? move.x : Math.sin(active.yaw);
       const aimZ = move.active ? move.z : Math.cos(active.yaw);
-      const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
+      const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
         allowGK: !active.isGK,
       });
       this.passTargetIds[team] = target ? target.id : null;
@@ -1221,7 +1259,7 @@ export class MatchEngine {
       if (actions.passPressed || actions.throughPressed || actions.lobPressed || actions.shootPressed) {
         const aimX = move.active ? move.x : teamAttackDir(team);
         const aimZ = move.active ? move.z : 0;
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
           allowGK: false,
           preferForward: true,
         });
@@ -1310,6 +1348,21 @@ export class MatchEngine {
         arrivalRadius: 0.1,
         isControlled: true,
       });
+    } else if (
+      active.oneTwo &&
+      !active.hasBall &&
+      this.ball.ownerId === null &&
+      this.ball.passTargetId === active.id
+    ) {
+      // Klepka: the return ball is coming back to the runner; with the stick at rest he keeps his run onto it
+      const lead = clamp(Math.hypot(this.ball.pos.x - active.pos.x, this.ball.pos.z - active.pos.z) / 18, 0.05, 0.45);
+      movePlayerToward(active, this.ball.pos.x + this.ball.vel.x * lead, this.ball.pos.z + this.ball.vel.z * lead, dt, {
+        sprint: active.stamina > 0.1,
+        speedMult: 1.0,
+        arrivalRadius: 0.3,
+        facePoint: this.ball.pos,
+        isControlled: true,
+      });
     } else {
       // Crisp stop & face ball when idle
       const brake = Math.exp(-16 * dt);
@@ -1349,13 +1402,13 @@ export class MatchEngine {
         const aimZ = move.active ? move.z : buf.aimZ;
         if (buf.kind === 'pass') {
           this._resetShotCharge(team);
-          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { allowGK: !active.isGK });
-          this._executeGroundPass(active, target, { accuracy: 0.97 });
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, allowGK: !active.isGK });
+          this._executeGroundPass(active, target, { accuracy: 0.97, oneTwo: sprinting && !active.isGK });
           return;
         }
         if (buf.kind === 'through') {
           this._resetShotCharge(team);
-          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
             allowGK: false,
             preferForward: true,
           });
@@ -1364,7 +1417,7 @@ export class MatchEngine {
         }
         if (buf.kind === 'lob') {
           this._resetShotCharge(team);
-          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
             allowGK: !active.isGK,
             isLob: true,
           });
@@ -1397,10 +1450,11 @@ export class MatchEngine {
         this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
           allowGK: !active.isGK,
         });
-        this._executeGroundPass(active, target, { accuracy: 0.96 });
+        // sprint held while passing = klepka: he runs on for the return
+        this._executeGroundPass(active, target, { accuracy: 0.96, oneTwo: sprinting && !active.isGK });
         return;
       }
 
@@ -1409,7 +1463,7 @@ export class MatchEngine {
         this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
           allowGK: false,
           preferForward: true,
         });
@@ -1433,7 +1487,7 @@ export class MatchEngine {
         this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
           allowGK: !active.isGK,
           isLob: true,
         });
@@ -2326,6 +2380,12 @@ export class MatchEngine {
       if (p.pressGuardTimer > 0) p.pressGuardTimer = Math.max(0, p.pressGuardTimer - dt);
       if (p.superCounterBoost > 0) p.superCounterBoost = Math.max(0, p.superCounterBoost - dt);
       if (p.skillMove || p.skillCd) tickSkillMove(p, dt); // zwody (skillMoves.js)
+      if (p.oneTwo) {
+        // the window runs while the receiver is on the ball, not while the pass (or the return) is rolling
+        const rolling = this.ball.ownerId === null && (this.ball.passTargetId === p.oneTwo.receiverId || this.ball.passTargetId === p.id);
+        if (!rolling) p.oneTwo.t -= dt;
+        if (p.oneTwo.t <= 0 || this.phase !== 'playing') p.oneTwo = null;
+      }
     }
   }
 

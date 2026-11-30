@@ -318,6 +318,19 @@ export const PASS_TUNING = Object.freeze({
   THROUGH_LEAD_EXTRA: 2.6, // extra space ahead of the runner
 });
 
+// Klepka (give-and-go): a ground pass played while sprinting sends the passer on a run into space and the
+// receiver's next pass prefers him (matchEngine oneTwo, ai.js runner + AI return pass)
+export const ONE_TWO_TUNING = Object.freeze({
+  RUN_SEC: 2.6, // how long the run waits for the return once the receiver has it (paused while a pass rolls)
+  RUN_FWD: 10.5, // run target ahead of where he passed from (attack direction)
+  RUN_SIDE_MAX: 3.2, // keeps his lateral drift (velocity), capped
+  FAVOR_BONUS: 26, // findBestPassTarget score bonus for the runner (the receiver's next pass)
+  FAVOR_MIN_DOT: -0.15, // ... while the stick points roughly his way
+  AI_CHANCE: 0.2, // AI forward ground pass outside its own third -> give-and-go
+  AI_RETURN_MIN_GAIN: 2.0, // AI receiver gives it back only when the runner is that far ahead of him
+  AI_LANE_CLEAR: 1.5, // ... and no opponent within this of the passing lane
+});
+
 export const TACKLE_TUNING = Object.freeze({
   // Standing tackle (poke: D / Pad X): quick, controlled stab with fast recovery
   POKE_DURATION: 0.24,
