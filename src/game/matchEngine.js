@@ -61,6 +61,7 @@ import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, cl
 import { checkTackleFoul, awardFoul, stepSentOff } from './fouls.js';
 import { beginWindDown, stepWindDown } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
+import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
@@ -262,6 +263,7 @@ export class MatchEngine {
     if (typeof this.callbacks.onEvent === 'function') {
       this.callbacks.onEvent(evt);
     }
+    momentumOnEvent(this, evt); // doping meter (may emit 'doping' right after this event)
   }
 
   _emitStateChange() {
@@ -354,6 +356,7 @@ export class MatchEngine {
     this.shootoutEnabled = Boolean(shootout);
     this.shootout = null;
     this._pendingShootout = false;
+    resetMomentum(this); // doping meters (momentum.js)
     // Adaptive AI (adaptiveAi.js): this.difficulty becomes the base pick blended with blue's intensity
     this.baseDifficulty = this.difficulty;
     this.adaptive = createAdaptiveAi();
@@ -2440,6 +2443,7 @@ export class MatchEngine {
     }
 
     this._tickPlayerTimers(dt);
+    stepMomentum(this, dt);
     if (this.sentOff.length) stepSentOff(this, dt); // red card: the walk off (fouls.js)
 
     const consumeAllActions = () => {
@@ -2712,6 +2716,7 @@ export class MatchEngine {
       goldenGoal: Boolean(this.goldenGoal),
       shootout: shootoutSnapshot(this.shootout), // penalty shootout: { kicks, red, blue, next, done, winner } | null
       shootoutNext: Boolean(this._pendingShootout), // the break before it
+      momentum: momentumSnapshot(this), // doping meters { red, blue, boost: { red, blue } (sec left) }
       ...sidesSnapshot(), // sidesSwapped + attackDir { red, blue } (ends change at half time)
       score: { red: this.score.red, blue: this.score.blue },
       ball: {

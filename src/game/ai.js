@@ -7,7 +7,7 @@
 //   ball carrier while 1 covers and others mark), progressive passing upfield, dribbling around tackles,
 //   and accurate shooting inside range scaled by difficulty!
 
-import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING, ONE_TWO_TUNING } from './constants.js';
+import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING } from './constants.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
 import { WEATHER_RULES } from './weatherRules.js';
@@ -180,7 +180,7 @@ export function movePlayerToward(
   const P = PACE_TUNING;
   const paceNorm = clamp((player.stats.pac - 60) / 35, 0, 1);
   const gkMult = player.isGK ? P.GK_SPEED_MULT : 1.0;
-  const counterBoost = player.superCounterBoost > 0 ? 1.22 : 1.0;
+  const counterBoost = (player.superCounterBoost > 0 ? 1.22 : 1.0) * (player.dopingBoost ? MOMENTUM_TUNING.SPEED_MULT : 1.0);
   const jogSpeed = (P.JOG_BASE + paceNorm * P.JOG_PACE) * speedMult * gkMult * counterBoost;
   const sprintSpeed = (P.SPRINT_BASE + paceNorm * P.SPRINT_PACE) * speedMult * gkMult * counterBoost;
   // Running with the ball is slower than without it (more so flat-out) so defenders can recover
@@ -213,10 +213,10 @@ export function movePlayerToward(
 
   // Stamina drain / recovery
   if (isSprintingNow && player.speed > jogSpeed * 0.95) {
-    const drain = isControlled ? 0.23 : 0.18;
+    const drain = (isControlled ? 0.23 : 0.18) * (player.dopingBoost ? MOMENTUM_TUNING.DRAIN_MULT : 1);
     player.stamina = clamp(player.stamina - drain * dt, 0, 1);
   } else {
-    const regen = player.speed < 0.8 ? 0.31 : isControlled ? 0.21 : 0.27;
+    const regen = (player.speed < 0.8 ? 0.31 : isControlled ? 0.21 : 0.27) * (player.dopingBoost ? MOMENTUM_TUNING.REGEN_MULT : 1);
     player.stamina = clamp(player.stamina + regen * dt, 0, 1);
   }
 

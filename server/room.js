@@ -75,6 +75,7 @@ function compactState(state, superSnap, tick) {
     goldenGoal: state.goldenGoal,
     shootout: state.shootout,
     shootoutNext: state.shootoutNext,
+    momentum: state.momentum,
     sidesSwapped: state.sidesSwapped,
     attackDir: state.attackDir,
     score: state.score,

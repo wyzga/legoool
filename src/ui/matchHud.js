@@ -208,6 +208,7 @@ export class MatchHud {
               <span class="sb-name-full" data-el="name-full-red">${TEAM_NAMES.red.full}</span>
               <span class="sb-name-code" aria-hidden="true" data-el="name-code-red">${TEAM_NAMES.red.code}</span>
               <span class="sb-reds" data-el="reds-red"></span>
+              <span class="sb-doping" data-el="doping-red" title="Doping: pełny pasek = kibice niosą drużynę"><i class="sb-doping-fill" data-el="doping-fill-red"></i></span>
             </span>
             <span class="sb-score">
               <span class="sb-digit" data-el="score-red">0</span>
@@ -218,6 +219,7 @@ export class MatchHud {
               <span class="sb-name-full" data-el="name-full-blue">${TEAM_NAMES.blue.full}</span>
               <span class="sb-name-code" aria-hidden="true" data-el="name-code-blue">${TEAM_NAMES.blue.code}</span>
               <span class="sb-reds" data-el="reds-blue"></span>
+              <span class="sb-doping" data-el="doping-blue" title="Doping: pełny pasek = kibice niosą drużynę"><i class="sb-doping-fill" data-el="doping-fill-blue"></i></span>
             </span>
             <span class="sb-crest sb-crest-blue" data-el="crest-blue">${WISLA_CREST_IMG}</span>
             <span class="sb-clock">
@@ -693,6 +695,27 @@ export class MatchHud {
     this._els['goal-banner']?.classList.remove('is-visible');
   }
 
+  /**
+   * Doping meters along the bottom edge of the team blocks (momentum.js): fills with good moments, a full
+   * one turns gold and runs down while the team is carried by the crowd.
+   */
+  _renderDoping(m) {
+    for (const team of ['red', 'blue']) {
+      const box = this._els[`doping-${team}`];
+      const fill = this._els[`doping-fill-${team}`];
+      if (!box || !fill) continue;
+      const boost = m?.boost?.[team] || 0;
+      const v = boost > 0 ? boost / (m.boostSec || 7) : m ? m[team] || 0 : 0;
+      const pct = Math.round(Math.max(0, Math.min(1, v)) * 100);
+      const key = `${pct}|${boost > 0}`;
+      if (this._lastDoping?.[team] === key) continue;
+      (this._lastDoping ||= {})[team] = key;
+      fill.style.transform = `scaleX(${pct / 100})`;
+      box.classList.toggle('is-boost', boost > 0);
+      box.classList.toggle('is-near', boost <= 0 && pct >= 75);
+    }
+  }
+
   /** Penalty shootout strip under the scorebug: one row per team, a dot per kick (scored / missed / next). */
   _renderShootout(so) {
     const el = this._els.shootout;
@@ -727,6 +750,8 @@ export class MatchHud {
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
     this._lastShootoutKey = null;
     this._renderShootout(null);
+    this._lastDoping = null;
+    this._renderDoping(null);
     this._lastControlledId = null;
     this._lastScoreKey = '';
     this._lastClockText = '';
@@ -789,6 +814,7 @@ export class MatchHud {
       halfText = state.shootout ? 'Koniec · karne' : state.extraTime > 0 ? 'Koniec · dogr.' : 'Koniec';
     } else if (state.shootout) halfText = 'Rzuty karne';
     this._renderShootout(state.shootout || null);
+    this._renderDoping(state.shootout ? null : state.momentum || null);
     if (clockText !== this._lastClockText || halfText !== this._lastHalfText) {
       const halfChanged = Boolean(this._lastHalfText) && halfText !== this._lastHalfText;
       this._lastClockText = clockText;

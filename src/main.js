@@ -221,6 +221,14 @@ async function bootstrap() {
       }
     };
 
+    // Doping (momentum.js): the meter is full, the stands carry a team for a few seconds
+    const dopingFeedback = (ev, myTeam) => {
+      const mine = ev.team === myTeam;
+      world?.triggerCrowdExcitement?.(mine ? 0.95 : 0.5);
+      matchHud?.showToast(mine ? 'Doping! Trybuny niosą twoją drużynę' : 'Doping dla rywali', 1800);
+      if (mine) engine?.rumble?.({ duration: 160, strong: 0.25, weak: 0.4 });
+    };
+
     const handleMatchEvent = (evt) => {
       const eventObj = typeof evt === 'string' ? { type: evt } : evt;
       const type = eventObj?.type;
@@ -270,6 +278,9 @@ async function bootstrap() {
         case 'one_two':
           world?.triggerCrowdExcitement?.(0.55);
           matchHud?.showToast('Klepka!', 1200);
+          break;
+        case 'doping':
+          dopingFeedback(eventObj, 'red');
           break;
         case 'shootout_start':
         case 'shootout_kick':
@@ -978,6 +989,8 @@ async function bootstrap() {
         } else if (ev.type === 'one_two') {
           world?.triggerCrowdExcitement?.(0.55);
           matchHud?.showToast('Klepka!', 1200);
+        } else if (ev.type === 'doping') {
+          dopingFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'halftime') {
           matchHud?.showToast(ev.shootout ? 'Remis! Rzuty karne' : ev.extraTime ? 'Remis! Dogrywka: złota bramka' : 'Przerwa', 2000);
         } else if (ev.type === 'second_half') {

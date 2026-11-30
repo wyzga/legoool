@@ -331,6 +331,28 @@ export const ONE_TWO_TUNING = Object.freeze({
   AI_LANE_CLEAR: 1.5, // ... and no opponent within this of the passing lane
 });
 
+// Doping (momentum.js): good moments fill the team's meter, a full one gives the team a short boost
+export const MOMENTUM_TUNING = Object.freeze({
+  GAIN: Object.freeze({
+    SKILL_BEAT: 0.13, // a zwód that wrong-foots a defender
+    TACKLE: 0.11, // ball won in a tackle
+    INTERCEPTION: 0.07,
+    SAVE: 0.12,
+    SAVE_SPECTACULAR: 0.2,
+    SHOT: 0.04,
+    SHOT_HARD: 0.07, // power >= 0.8
+    ONE_TWO: 0.15, // klepka completed
+    GOAL: 0.3,
+  }),
+  OPP_DRAIN: 0.3, // the other team's meter drops by this share of the gain
+  GOAL_DRAIN: 1.2, // ... a goal silences them more
+  DECAY_PER_SEC: 0.012, // meter drains while play runs
+  BOOST_SEC: 7,
+  SPEED_MULT: 1.06, // jog / sprint speed while roaring
+  REGEN_MULT: 1.6, // stamina recovery
+  DRAIN_MULT: 0.8, // sprint stamina drain
+});
+
 export const TACKLE_TUNING = Object.freeze({
   // Standing tackle (poke: D / Pad X): quick, controlled stab with fast recovery
   POKE_DURATION: 0.24,
