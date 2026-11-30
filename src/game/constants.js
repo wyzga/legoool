@@ -226,14 +226,14 @@ export const GK_TUNING = Object.freeze({
   CURVE_READ_MIN: 0.45,
   CURVE_READ_MAX: 0.9,
   // Dive: lateral burst speed lerp by rating, exponential decay; body length feet->fingertips when stretched
-  DIVE_SPEED_MIN: 6.6,
-  DIVE_SPEED_MAX: 8.6,
-  DIVE_DECAY: 2.4,
-  DIVE_STRETCH_SEC: 0.3, // time to reach full horizontal stretch
-  DIVE_DURATION: 0.6,
-  DIVE_DOWN_SEC: 0.42, // lying on the grass after a dive (rebound window)
-  BODY_REACH: 1.9,
-  HAND_RADIUS: 0.3,
+  DIVE_SPEED_MIN: 7.4,
+  DIVE_SPEED_MAX: 9.8,
+  DIVE_DECAY: 2.15,
+  DIVE_STRETCH_SEC: 0.24, // time to reach full horizontal stretch (snappy fingertip extension)
+  DIVE_DURATION: 0.64,
+  DIVE_DOWN_SEC: 0.38, // lying on the grass after a dive (rebound window)
+  BODY_REACH: 2.02,
+  HAND_RADIUS: 0.33,
   // Standing / set keeper body capsule
   STAND_RADIUS: 0.5,
   STAND_TOP: 2.45,
@@ -315,19 +315,49 @@ export const PASS_TUNING = Object.freeze({
   THROUGH_LEAD_EXTRA: 2.6, // extra space ahead of the runner
 });
 
+export const TACKLE_TUNING = Object.freeze({
+  // Standing tackle (poke: D / Pad X): quick, controlled stab with fast recovery
+  POKE_DURATION: 0.24,
+  POKE_COOLDOWN: 0.5,
+  POKE_SPEED_MULT: 0.94,
+  POKE_REACH: 1.9,
+  POKE_DECAY: 6.2,
+  POKE_STAMINA: 0.05,
+  // Slide tackle (slide: A / Pad B): sweeping, explosive, longer-reach committed slide across the grass
+  SLIDE_DURATION: 0.42,
+  SLIDE_COOLDOWN: 0.84,
+  SLIDE_SPEED_MULT: 1.24,
+  SLIDE_REACH: 2.18,
+  SLIDE_DECAY: 3.3,
+  SLIDE_STAMINA: 0.11,
+  // First-touch / one-touch input buffering when a friendly pass is travelling toward the controlled player
+  FIRST_TOUCH_BUFFER_SEC: 0.38,
+  FIRST_TOUCH_MAX_DIST: 10.5,
+});
+
 export const FEEL_TUNING = Object.freeze({
   HIT_STOP_SHOT: 0.045,
   HIT_STOP_SAVE: 0.085,
+  HIT_STOP_SAVE_SPEC: 0.105,
   HIT_STOP_POST: 0.06,
+  HIT_STOP_SLIDE: 0.052,
+  HIT_STOP_TACKLE: 0.028,
+  HIT_STOP_INTERCEPT: 0.026,
+  HIT_STOP_BLOCK: 0.036,
   HIT_STOP_TIMESCALE: 0.07,
-  SHAKE_SAVE_DIVE: 0.34,
-  SHAKE_SAVE_CATCH: 0.16,
-  SHAKE_SHOT: 0.1,
+  SHAKE_SAVE_DIVE: 0.36,
+  SHAKE_SAVE_SPEC: 0.44,
+  SHAKE_SAVE_CATCH: 0.17,
+  SHAKE_SHOT: 0.11,
   SHAKE_POST: 0.3,
+  SHAKE_SLIDE: 0.25,
+  SHAKE_TACKLE: 0.14,
+  SHAKE_INTERCEPT: 0.12,
+  SHAKE_BLOCK: 0.19,
   // (unused now: passive body-contact steals are tuned in PRESS_TUNING.PASSIVE_* — kept for reference)
   CHALLENGE_INTERVAL: 0.3,
   PASSIVE_STEAL_BASE: 0.3,
-  BODY_TACKLE_WIN: 0.6, // lunge that reaches the carrier but not the ball
+  BODY_TACKLE_WIN: 0.62, // lunge that reaches the carrier but not the ball
   CURVE_DECAY: 0.9,
 });
 

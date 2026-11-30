@@ -43,6 +43,11 @@
   border-left-color: var(--blue, #2563d9);
 }
 
+.bfx-pop.is-gk .bfx-pop-word {
+  border-left-color: #ff2e93;
+  background: linear-gradient(90deg, #fff 0%, #fff0f7 100%);
+}
+
 .bfx-pop.is-on .bfx-pop-word {
   animation: bfx-pop 1.15s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }

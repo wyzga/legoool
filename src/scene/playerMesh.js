@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { attackDir } from '../game/sides.js';
-import { applyKlocuchPose, buildKlocuchFigure, createKlocuchFaceTexture, klocuchDims, klocuchRig } from './klocuchFigure.js';
+import {
+  applyKlocuchPose,
+  buildKlocuchFigure,
+  createKlocuchFaceBase,
+  createKlocuchFaceController,
+  klocuchDims,
+  klocuchRig,
+} from './klocuchFigure.js';
 import { getKitTextures } from '../fortress/kitTextures.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
@@ -437,27 +444,27 @@ const KICKS = {
 KICKS.clear = KICKS.shot;
 
 const TACKLES = {
-  // Slide: drop on the hip, leading leg out, arms out for balance, then spring back up
+  // Slide: explosive low-skimming sweep on the hip, extended leading boot, tucked trail knee, dynamic arm flare & spring-up
   slide: {
-    dur: 0.7,
-    fade: 0.5,
+    dur: 0.72,
+    fade: 0.52,
     keys: [
-      K(0, { pitch: 0.2, legR: -0.4, legL: 0.38, armL: -0.45, sprL: 0.5, armR: -0.45, sprR: -0.5 }),
-      K(0.09, { pitch: -1.02, legR: -0.52, legL: 0.1, kneeL: 1.25, footR: 0.35, nod: 0.35, elbR: 0.4, armL: 1.0, sprL: 0.75, armR: -1.25, sprR: -1.0, roll: 0.16, twist: 0.12 }, 'out'),
-      K(0.31, { pitch: -0.96, legR: -0.62, legL: 0.08, kneeL: 1.3, footR: 0.35, nod: 0.35, elbR: 0.4, armL: 1.05, sprL: 0.8, armR: -1.35, sprR: -1.05, roll: 0.13, twist: 0.1 }),
-      K(0.47, { pitch: -0.1, legR: -0.25, legL: 0.48, armL: -0.45, sprL: 0.55, armR: -0.75, sprR: -0.6, lift: 0.08 }, 'out'),
-      K(0.7, { pitch: 0.06, armL: -0.15, sprL: 0.12, armR: -0.15, sprR: -0.12 }),
+      K(0, { pitch: 0.24, legR: -0.45, legL: 0.42, armL: -0.5, sprL: 0.55, armR: -0.5, sprR: -0.55 }),
+      K(0.08, { pitch: -1.16, legR: -0.78, legL: 0.14, kneeL: 1.38, footR: 0.45, nod: 0.42, elbR: 0.35, armL: 1.08, sprL: 0.85, armR: -1.45, sprR: -1.12, roll: 0.22, twist: 0.18 }, 'out'),
+      K(0.36, { pitch: -1.08, legR: -0.84, legL: 0.12, kneeL: 1.42, footR: 0.48, nod: 0.4, elbR: 0.35, armL: 1.12, sprL: 0.9, armR: -1.5, sprR: -1.15, roll: 0.18, twist: 0.15 }),
+      K(0.5, { pitch: -0.14, legR: -0.28, legL: 0.52, armL: -0.5, sprL: 0.62, armR: -0.82, sprR: -0.68, lift: 0.12 }, 'out'),
+      K(0.72, { pitch: 0.06, armL: -0.15, sprL: 0.12, armR: -0.15, sprR: -0.12 }),
     ],
   },
-  // Standing poke: lunge with the leading boot stabbing at the ball
+  // Standing poke: crisp, rapid lunge stabbing the leading boot at the ball with instant recovery
   poke: {
-    dur: 0.52,
-    fade: 0.3,
+    dur: 0.44,
+    fade: 0.24,
     keys: [
-      K(0, { pitch: 0.06, legR: 0.3, legL: -0.12, armL: -0.3, sprL: 0.3, armR: 0.2, sprR: -0.3 }),
-      K(0.075, { pitch: 0.3, legR: -1.25, legL: 0.62, armL: -0.95, sprL: 0.6, armR: 0.65, sprR: -0.65, twist: -0.22 }, 'snap'),
-      K(0.27, { pitch: 0.27, legR: -1.12, legL: 0.6, armL: -0.85, sprL: 0.55, armR: 0.6, sprR: -0.6, twist: -0.2 }),
-      K(0.52, { pitch: 0.08, legR: -0.2, legL: 0.15, armL: -0.2, sprL: 0.15, sprR: -0.15 }),
+      K(0, { pitch: 0.08, legR: 0.35, legL: -0.14, armL: -0.35, sprL: 0.35, armR: 0.25, sprR: -0.35 }),
+      K(0.06, { pitch: 0.34, legR: -1.36, legL: 0.68, kneeL: 0.72, footR: 0.35, armL: -1.05, sprL: 0.68, armR: 0.72, sprR: -0.72, twist: -0.28, hipYaw: -0.2 }, 'snap'),
+      K(0.2, { pitch: 0.28, legR: -1.18, legL: 0.62, kneeL: 0.62, footR: 0.28, armL: -0.9, sprL: 0.58, armR: 0.62, sprR: -0.62, twist: -0.22, hipYaw: -0.14 }),
+      K(0.44, { pitch: 0.06, legR: -0.15, legL: 0.12, armL: -0.18, sprL: 0.14, armR: -0.15, sprR: -0.14 }),
     ],
   },
 };
@@ -670,6 +677,7 @@ export class LegoPlayerVisual {
     modelFacingYawOffset,
     limbSwingSign,
     shadowTex,
+    faceController = null,
   }) {
     this.id = id;
     this.team = team;
@@ -844,6 +852,26 @@ export class LegoPlayerVisual {
     this._react = null;
     this._shotWatchT = -1;
     this._nearMissSeen = SHARED.nearMissT;
+
+    // Live blinking & facial expressions (klocuchFigure.createKlocuchFaceController)
+    this.faceController = faceController;
+    this.faceExprOverride = null;
+    this._face = {
+      holdExpr: null,
+      holdTimer: 0,
+      blinkTimer: 1.4 + this._seed * 3.6,
+      blinkPhase: 0, // > 0 while blinking
+      doubleBlink: false,
+      lastExpr: 'neutral',
+      lastBlink: 0,
+    };
+  }
+
+  /** Briefly hold a reactive facial expression (e.g. 'joy' on a big tackle/save, 'shock' on near-miss). */
+  triggerExpression(expr, sec = 1.0) {
+    if (!this._face || !expr) return;
+    this._face.holdExpr = expr;
+    this._face.holdTimer = Math.max(this._face.holdTimer, sec);
   }
 
   _updateShotArc(charge) {
@@ -1379,6 +1407,8 @@ export class LegoPlayerVisual {
     this.bodyPivot.rotation.z = C.roll;
     this.bodyPivot.rotation.y = C.spin;
 
+    this._updateFace(state, step, { shotCharge, ballRel, match, diving, gkPose, speed });
+
     this._prevKickT = kickT;
     this._prevTackleT = tackleT;
     this._prevStunT = stunT;
@@ -1388,6 +1418,108 @@ export class LegoPlayerVisual {
     this._prevSpeed = speed;
     this._wasHolding = gkPose === 'hold' || (this.isGK && hasBall);
     return bodyY;
+  }
+
+  /**
+   * Drives live blinking eyes (natural staggered intervals + occasional double-blink) and
+   * context-sensitive cartoon facial expressions on the player's Klocuch head texture.
+   */
+  _updateFace(state, step, { shotCharge = 0, ballRel = 0, match = null, diving = false, gkPose = null, speed = 0 }) {
+    const fc = this.faceController;
+    const f = this._face;
+    if (!fc || !f) return;
+
+    const dt = Math.min(Math.max(step || 0.016, 0), 0.1);
+    if (f.holdTimer > 0) {
+      f.holdTimer = Math.max(0, f.holdTimer - dt);
+      if (f.holdTimer === 0) f.holdExpr = null;
+    }
+
+    // 1. Determine expression from priority context
+    const anim = (state.animState || 'idle').toLowerCase();
+    const phase = match?.phase || null;
+    const score = match?.score;
+    const scorerTeam = match?.lastGoal?.team || null;
+    const whistle = phase === 'halftime' || phase === 'fulltime';
+    const myScore = score ? (this.team === 'red' ? score.red : score.blue) : 0;
+    const oppScore = score ? (this.team === 'red' ? score.blue : score.red) : 0;
+
+    let expr = 'neutral';
+    if (this.faceExprOverride) {
+      expr = this.faceExprOverride;
+    } else if (f.holdExpr && f.holdTimer > 0) {
+      expr = f.holdExpr;
+    } else if (this._stun || (state.stunTimer || 0) > 0.02) {
+      expr = this._stun && (this._stun.kind === 'fall' || this._stun.kind === 'spin') ? 'wince' : 'shock';
+    } else if (!this.official && (anim === 'celebrate' || (phase === 'goal' && scorerTeam === this.team))) {
+      // Alternate beaming joy (^ ^) and open cheer with the celebration hop rhythm!
+      expr = Math.sin(this._clock * 4.2 + this._seed * 6) > -0.25 ? 'joy' : 'cheer';
+    } else if (!this.official && phase === 'fulltime' && myScore > oppScore) {
+      expr = 'joy';
+    } else if (!this.official && this._agony && this._agony.t > 0) {
+      expr = this._agony.t < 0.45 ? 'shock' : 'dejected';
+    } else if (!this.official && ((phase === 'goal' && scorerTeam && scorerTeam !== this.team) || (phase === 'fulltime' && myScore < oppScore))) {
+      expr = this._react && this._react.t < 0.35 ? 'shock' : 'dejected';
+    } else if (state.sentOff) {
+      expr = 'dejected';
+    } else if (gkPose === 'down') {
+      expr = this._thudT >= 0 && this._thudT < 0.22 ? 'wince' : 'focused';
+    } else if (
+      diving ||
+      this._tackle ||
+      (state.tackleTimer || 0) > 0.02 ||
+      this._kick ||
+      shotCharge > 0.12 ||
+      state.skillMove ||
+      this._cut ||
+      this._burstT > 0
+    ) {
+      expr = 'effort';
+    } else if (state.hasBall || state.jockey || gkPose === 'set' || gkPose === 'block' || speed > 8.2) {
+      expr = 'focused';
+    } else if (whistle) {
+      expr = 'neutral';
+    }
+
+    // 2. Natural staggered eye-blinking state machine (open -> half -> closed -> half -> open)
+    const suppressBlink = expr === 'wince' || expr === 'joy' || expr === 'shock';
+    let blink = 0;
+    if (suppressBlink) {
+      f.blinkPhase = 0;
+      f.doubleBlink = false;
+    } else if (f.blinkPhase > 0) {
+      f.blinkPhase -= dt;
+      const elapsed = 0.145 - f.blinkPhase;
+      if (elapsed < 0.032 || elapsed > 0.112) blink = 1;
+      else blink = 2;
+      if (f.blinkPhase <= 0) {
+        f.blinkPhase = 0;
+        if (f.doubleBlink) {
+          f.doubleBlink = false;
+          f.blinkTimer = 0.14; // quick second blink!
+        } else {
+          f.blinkTimer = 2.3 + Math.random() * 3.4;
+        }
+      }
+    } else {
+      f.blinkTimer -= dt;
+      if (f.blinkTimer <= 0) {
+        f.blinkPhase = 0.145;
+        f.doubleBlink = Math.random() < 0.18;
+        blink = 1;
+      }
+    }
+
+    // 3. Quantized subtle eye glance toward the ball (-1 / 0 / 1)
+    let gazeX = 0;
+    if (blink === 0 && !suppressBlink && !diving) {
+      if (ballRel > 0.36) gazeX = 1;
+      else if (ballRel < -0.36) gazeX = -1;
+    }
+
+    f.lastExpr = expr;
+    f.lastBlink = blink;
+    fc.setState({ expr, blink, gazeX });
   }
 
   /** Blend a whole pose over P (weight w); the blended share of every channel is no longer gait-driven. */
@@ -1759,15 +1891,18 @@ export class LegoPlayerVisual {
 
   _divePose(P, state, diveDir, gkPose, step) {
     if (gkPose === 'smother') {
-      // Spread at the attacker's feet: thrown forward, arms out low
-      P.lift = 0.12;
-      P.pitch = 1.32;
-      P.armL = -2.7;
-      P.armR = -2.7;
-      P.sprL = 0.55;
-      P.sprR = -0.55;
-      P.legL = 0.25;
-      P.legR = 0.1;
+      // Spread at the attacker's feet: explosive low forward launch, arms sweeping wide
+      const smProg = clamp01((state.gkDiveElapsed || 0) / 0.18);
+      const smArc = Math.sin(clamp01((state.gkDiveElapsed || 0) / 0.42) * Math.PI);
+      P.lift = 0.08 + 0.16 * smArc;
+      P.pitch = 1.36;
+      P.armL = -2.75;
+      P.armR = -2.75;
+      P.sprL = 0.62 * smProg;
+      P.sprR = -0.62 * smProg;
+      P.legL = 0.28;
+      P.legR = -0.15;
+      P.kneeL = 0.55;
       P.lock = 0;
       return true;
     }
@@ -1776,31 +1911,62 @@ export class LegoPlayerVisual {
     const s = Math.sin(this.curYaw);
     const rollSign = Math.abs(s) > 0.2 ? Math.sign(s * dir) : attackDir(this.team) > 0 ? dir : -dir;
     const lying = gkPose === 'down';
-    // Engine stretch angle (rad from vertical) ramps over the first part of the dive
-    const theta = lying ? 1.5 : Math.max(0.7, state.gkDiveTheta || 1.25);
-    const prog = lying ? 1 : Math.min(1, (state.gkDiveElapsed || 0) / 0.3);
-    P.roll = rollSign * theta * (0.35 + 0.65 * prog);
-    P.lift = lying ? 0.08 : 0.12 + (state.gkDiveLift || 0) * prog;
-    P.pitch = 0.08;
-    // Fully stretched: both gloves leading past the head toward the ball, legs scissoring
-    P.armL = -2.95;
-    P.armR = -2.95;
-    P.sprL = 0.12;
-    P.sprR = -0.12;
-    P.legL = 0.22 + (lying ? 0 : Math.sin(this._clock * 17) * 0.14 * prog);
-    P.legR = -0.18 - (lying ? 0 : Math.sin(this._clock * 17) * 0.14 * prog);
+    const dur = Math.max(0.35, state.gkDiveDuration || 0.64);
+    const elapsed = state.gkDiveElapsed || 0;
+    const u = lying ? 1 : clamp01(elapsed / dur);
+    // Snappy initial launch extension + true parabolic airborne arc!
+    const stretch = lying ? 1 : EASE.out(clamp01(elapsed / 0.22));
+    const arc = lying ? 0 : Math.pow(Math.sin(u * Math.PI), 0.82);
+
+    // Engine stretch angle (rad from vertical) snaps quickly into a horizontal superhero flight
+    const theta = lying ? 1.52 : Math.max(0.82, state.gkDiveTheta || 1.32);
+    P.roll = rollSign * theta * (0.28 + 0.72 * stretch);
+    // True parabolic flight: even low dives leap off the turf cleanly; top-corner dives soar high!
+    P.lift = lying ? 0.06 : 0.09 + (0.28 + (state.gkDiveLift || 0) * 0.88) * arc;
+    P.pitch = lying ? 0.06 : 0.12 * stretch;
+    // Athletic back-arch + chest twist facing the pitch so the dive reads dramatically from broadcast/action cams
+    P.lean = lying ? 0.04 : -0.14 * arc;
+    P.twist = -rollSign * (lying ? 0.14 : 0.26 * stretch);
+    P.nod = lying ? 0.1 : -0.2 * stretch;
+
+    // Asymmetric pro goalkeeper arms: top/leading glove hyper-extended for fingertip reach, bottom arm bracing!
+    const topLeft = rollSign > 0;
+    if (topLeft) {
+      P.armL = -3.08;
+      P.sprL = 0.06;
+      P.armR = lying ? -2.45 : -2.66;
+      P.sprR = lying ? -0.35 : -0.26;
+      // Trailing (bottom) leg extended, top knee athletically tucked during flight
+      P.legL = lying ? 0.14 : -0.18 * stretch;
+      P.kneeL = lying ? 0.28 : 0.72 * stretch;
+      P.legR = lying ? -0.12 : 0.28 * stretch;
+      P.kneeR = lying ? 0.18 : 0.14 * stretch;
+    } else {
+      P.armR = -3.08;
+      P.sprR = -0.06;
+      P.armL = lying ? -2.45 : -2.66;
+      P.sprL = lying ? 0.35 : 0.26;
+      P.legR = lying ? 0.14 : -0.18 * stretch;
+      P.kneeR = lying ? 0.28 : 0.72 * stretch;
+      P.legL = lying ? -0.12 : 0.28 * stretch;
+      P.kneeL = lying ? 0.18 : 0.14 * stretch;
+    }
+    P.footL = lying ? 0.15 : 0.42 * stretch;
+    P.footR = lying ? 0.15 : 0.42 * stretch;
     P.lock = 0;
+
     if (lying && this._thudT >= 0) {
-      // Landing thud: a little bounce off the turf, gloves slapping down
+      // Landing thud: crisp turf impact bounce, gloves bracing & legs rebounding slightly
       this._thudT += step;
       const tt = this._thudT;
-      if (tt < 0.3) {
-        const b = Math.sin((tt / 0.3) * Math.PI) * Math.exp(-tt * 4);
-        P.lift += 0.13 * b;
-        P.armL += 0.45 * b;
-        P.armR += 0.35 * b;
-        P.legL -= 0.3 * b;
-        P.legR += 0.25 * b;
+      if (tt < 0.32) {
+        const b = Math.sin((tt / 0.32) * Math.PI) * Math.exp(-tt * 3.8);
+        P.lift += 0.16 * b;
+        P.armL += 0.5 * b;
+        P.armR += 0.42 * b;
+        P.legL -= 0.32 * b;
+        P.legR += 0.28 * b;
+        P.roll -= rollSign * 0.08 * b;
       } else {
         this._thudT = -1;
       }
@@ -1956,6 +2122,8 @@ export class LegoPlayerVisual {
     this.teamRingMat.dispose();
     this.nametagTex.dispose();
     this.nametagMat.dispose();
+    this.faceController?.dispose?.();
+    this.faceController = null;
     for (const m of this.ownedMaterials) {
       m?.dispose?.();
     }
@@ -1972,7 +2140,7 @@ export class PlayerMeshFactory {
     this.maxAnisotropy = maxAnisotropy;
     this.texLoader = new THREE.TextureLoader();
     this.texCache = new Map();
-    this.faceCache = new Map(); // painted Klocuch faces, one per player look
+    this.faceBaseCache = new Map(); // cached static base face canvases (skin + hair + beard + nose)
 
     this.ready = false;
     this.manifest = null;
@@ -2048,14 +2216,31 @@ export class PlayerMeshFactory {
     return tex;
   }
 
-  _faceTexture(look) {
-    const key = [look.texKey, look.skinHex, look.hairHex, look.hairStyle, look.beard, look.beardHex, look.browHex, look.browStyle, look.expr].join('|');
-    let tex = this.faceCache.get(key);
-    if (!tex) {
-      tex = createKlocuchFaceTexture(look, this.maxAnisotropy);
-      this.faceCache.set(key, tex);
+  _createFaceController(look, id) {
+    // Match players & referee get crisp 1024x512; GUI portrait cards ('lm_*') get lightweight 512x256
+    const compact = typeof id === 'string' && id.startsWith('lm_');
+    const width = compact ? 512 : 1024;
+    const height = compact ? 256 : 512;
+    const key = [
+      width,
+      look.texKey,
+      look.skinHex,
+      look.hairHex,
+      look.hairStyle,
+      look.beard,
+      look.beardHex,
+    ].join('|');
+    let baseCanvas = this.faceBaseCache.get(key);
+    if (!baseCanvas) {
+      baseCanvas = createKlocuchFaceBase(look, { width, height });
+      this.faceBaseCache.set(key, baseCanvas);
     }
-    return tex;
+    return createKlocuchFaceController(look, {
+      maxAnisotropy: this.maxAnisotropy,
+      width,
+      height,
+      baseCanvas,
+    });
   }
 
   createPlayerVisual({ id, team, slot, isGK, playerData }) {
@@ -2089,7 +2274,8 @@ export class PlayerMeshFactory {
       sleeveR: this._loadTexture(`${kitDir}/sleeve_right.${ext}`, true),
     };
     const look = { ...(playerData || {}), texKey, skinHex, hairHex };
-    textures.face = this._faceTexture(look);
+    const faceController = this._createFaceController(look, id);
+    textures.face = faceController.texture;
 
     const fig = buildKlocuchFigure({
       textures,
@@ -2121,6 +2307,7 @@ export class PlayerMeshFactory {
       modelFacingYawOffset: this.modelFacingYawOffset,
       limbSwingSign: this.limbSwingSign,
       shadowTex: this.shadowTex,
+      faceController,
     });
     visual.ownedMaterials = fig.materials;
     visual.kitColor = new THREE.Color(baseHex); // sleeve / jersey colour (super shot arm debris)
@@ -2135,7 +2322,8 @@ export class PlayerMeshFactory {
     const texKey = getTexKey(playerData);
     const textures = getKitTextures(kit, { ...playerData, texKey }, this.maxAnisotropy);
     const look = { ...playerData, texKey, skinHex, hairHex };
-    textures.face = this._faceTexture(look);
+    const faceController = this._createFaceController(look, id);
+    textures.face = faceController.texture;
     const fig = buildKlocuchFigure({
       textures,
       colors: {
@@ -2165,6 +2353,7 @@ export class PlayerMeshFactory {
       modelFacingYawOffset: this.modelFacingYawOffset,
       limbSwingSign: this.limbSwingSign,
       shadowTex: this.shadowTex,
+      faceController,
     });
     visual.ownedMaterials = fig.materials;
     visual.kitColor = new THREE.Color(kit.sleeve || kit.jersey);
@@ -2186,7 +2375,6 @@ export class PlayerMeshFactory {
       tex?.dispose?.();
     }
     this.texCache.clear();
-    for (const tex of this.faceCache.values()) tex?.dispose?.();
-    this.faceCache.clear();
+    this.faceBaseCache.clear();
   }
 }

@@ -330,6 +330,21 @@ export class LegoNightWorld {
     this.stadium.triggerCrowdExcitement(0.95);
   }
 
+  triggerSaveFx(pos, team = 'red', spectacular = false) {
+    this.ballVisual.triggerSaveSpark(pos, team, spectacular);
+    if (spectacular) {
+      this.cameraController.addShake(0.34);
+      this.postfx?.pulse('hit', 0.55);
+    }
+  }
+
+  /** Briefly trigger a facial expression on a pitch player (e.g. 'joy' on a big save or steal). */
+  triggerPlayerExpression(playerId, expr, sec = 1.0) {
+    if (!playerId) return;
+    const visual = this.playerById.get(playerId);
+    visual?.triggerExpression?.(expr, sec);
+  }
+
   /** Engine events -> brick debris; won balls also get a small shake + 'hit' pulse. */
   handleBrickFxEvent(evt) {
     const k = this.brickFx?.handleEvent(evt) || 0;

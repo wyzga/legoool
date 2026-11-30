@@ -13,6 +13,7 @@ import {
   GK_TUNING,
   SHOT_TUNING,
   PASS_TUNING,
+  TACKLE_TUNING,
   FEEL_TUNING,
   PACE_TUNING,
   PRESS_TUNING,
@@ -144,6 +145,7 @@ export class MatchEngine {
     this.chargingShot = false;
     this.shotChargeTime = 0;
     this.shotCharge = 0;
+    this.firstTouchBuffer = null; // queued one-touch pass / volley while a friendly pass arrives
 
     // Set piece state (quick 0.8s reset for throw_in, corner, goal_kick)
     this.setPiece = null;
@@ -169,6 +171,23 @@ export class MatchEngine {
       shoot: (shooter, targetZ, power, opts) => this._executeShot(shooter, targetZ, power, opts),
       tackle: (player, dx, dz, cd) => this._executeTackle(player, dx, dz, cd),
       clearBall: (player, dx, dz) => this._executeClearance(player, dx, dz),
+      gkDive: (gk, high) =>
+        this._emitEvent({
+          type: 'gk_dive',
+          team: gk.team,
+          playerId: gk.id,
+          pos: { ...gk.pos },
+          dir: gk.diveDir || 1,
+          high: Boolean(high),
+        }),
+      gkLand: (gk) =>
+        this._emitEvent({
+          type: 'gk_land',
+          team: gk.team,
+          playerId: gk.id,
+          pos: { ...gk.pos },
+          dir: gk.diveDir || 1,
+        }),
     };
   }
 
@@ -1017,29 +1036,35 @@ export class MatchEngine {
     });
   }
 
-  _executeTackle(player, dirX, dirZ, cooldown = MATCH_TIMINGS.TACKLE_COOLDOWN, kind = null) {
+  _executeTackle(player, dirX, dirZ, cooldown = null, kind = null) {
     if (!player || player.tackleCooldown > 0 || player.tackleTimer > 0) return;
-    // Visual style only (playerMesh.js): 'slide' or standing 'poke'; AI lunges from range slide in
-    player.tackleKind =
-      kind || (Math.hypot(this.ball.pos.x - player.pos.x, this.ball.pos.z - player.pos.z) > 2.3 ? 'slide' : 'poke');
+    // Distinct mechanics & silhouettes: 'slide' (sweeping long-reach slide) vs 'poke' (rapid standing stab)
+    const resolvedKind =
+      kind || (Math.hypot(this.ball.pos.x - player.pos.x, this.ball.pos.z - player.pos.z) > 2.25 ? 'slide' : 'poke');
+    player.tackleKind = resolvedKind;
+    const isSlide = resolvedKind === 'slide';
+    const TT = TACKLE_TUNING;
 
     const len = Math.hypot(dirX, dirZ);
     const nx = len > 1e-4 ? dirX / len : Math.sin(player.yaw);
     const nz = len > 1e-4 ? dirZ / len : Math.cos(player.yaw);
 
-    const lungeSpeed = PACE_TUNING.LUNGE_SPEED + clamp((player.stats.def - 60) / 35, 0, 1) * PACE_TUNING.LUNGE_SPEED_DEF;
+    const baseLunge = PACE_TUNING.LUNGE_SPEED + clamp((player.stats.def - 60) / 35, 0, 1) * PACE_TUNING.LUNGE_SPEED_DEF;
+    const lungeSpeed = baseLunge * (isSlide ? TT.SLIDE_SPEED_MULT : TT.POKE_SPEED_MULT);
     player.vel.x = nx * lungeSpeed;
     player.vel.z = nz * lungeSpeed;
     player.yaw = yawFromDir(nx, nz, player.yaw);
-    player.tackleTimer = MATCH_TIMINGS.TACKLE_DURATION;
-    player.tackleCooldown = cooldown;
+    player.tackleTimer = isSlide ? TT.SLIDE_DURATION : TT.POKE_DURATION;
+    player.tackleCooldown = cooldown != null ? cooldown : isSlide ? TT.SLIDE_COOLDOWN : TT.POKE_COOLDOWN;
     player.animState = 'tackle';
-    player.stamina = clamp(player.stamina - 0.08, 0, 1);
+    player.stamina = clamp(player.stamina - (isSlide ? TT.SLIDE_STAMINA : TT.POKE_STAMINA), 0, 1);
 
     this._emitEvent({
       type: 'tackle',
       team: player.team,
       success: false,
+      slide: isSlide,
+      tackleKind: resolvedKind,
       playerId: player.id,
       pos: { ...player.pos },
     });
@@ -1115,11 +1140,22 @@ export class MatchEngine {
     if (active.tackleTimer > 0) {
       active.pos.x += active.vel.x * dt;
       active.pos.z += active.vel.z * dt;
-      active.vel.x *= Math.exp(-4.5 * dt);
-      active.vel.z *= Math.exp(-4.5 * dt);
+      const decay = active.tackleKind === 'poke' ? TACKLE_TUNING.POKE_DECAY : TACKLE_TUNING.SLIDE_DECAY;
+      active.vel.x *= Math.exp(-decay * dt);
+      active.vel.z *= Math.exp(-decay * dt);
       active.speed = Math.hypot(active.vel.x, active.vel.z);
       active.animState = 'tackle';
       return;
+    }
+
+    // Tick down queued one-touch buffer (expires cleanly if pass misses or another player takes the ball)
+    if (this.firstTouchBuffer) {
+      this.firstTouchBuffer.timer -= dt;
+      const bufInvalid =
+        this.firstTouchBuffer.timer <= 0 ||
+        this.firstTouchBuffer.playerId !== active.id ||
+        (this.ball.ownerId !== null && this.ball.ownerId !== active.id);
+      if (bufInvalid) this.firstTouchBuffer = null;
     }
 
     // CONTAIN (hold pass while the opponent has the ball): the controlled player squares up to the
@@ -1173,6 +1209,57 @@ export class MatchEngine {
     // OFFENSIVE ACTIONS (when active Red player has ball)
     // =========================================================================
     if (active.hasBall) {
+      // Execute queued first-touch / one-touch action the instant a pass reaches the controlled player!
+      if (this.firstTouchBuffer && this.firstTouchBuffer.playerId === active.id) {
+        const buf = this.firstTouchBuffer;
+        this.firstTouchBuffer = null;
+        const aimX = move.active ? move.x : buf.aimX;
+        const aimZ = move.active ? move.z : buf.aimZ;
+        if (buf.kind === 'pass') {
+          this._resetShotCharge();
+          const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, { allowGK: false });
+          this._executeGroundPass(active, target, { accuracy: 0.97 });
+          return;
+        }
+        if (buf.kind === 'through') {
+          this._resetShotCharge();
+          const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+            allowGK: false,
+            preferForward: true,
+          });
+          this._executeThroughPass(active, target, { accuracy: 0.96 });
+          return;
+        }
+        if (buf.kind === 'lob') {
+          this._resetShotCharge();
+          const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+            allowGK: false,
+            isLob: true,
+          });
+          this._executeLobPass(active, target, { accuracy: 0.96 });
+          return;
+        }
+        if (buf.kind === 'shoot') {
+          const power = clamp(buf.charge || 0.56, 0.35, 0.96);
+          const fx = Math.sin(active.yaw);
+          const fz = Math.cos(active.yaw);
+          const goalX = teamOppGoalX('red');
+          const facingZ = fx * teamAttackDir('red') > 0.2 ? active.pos.z + ((goalX - active.pos.x) * fz) / fx : 0;
+          const naturalZ = clamp(facingZ, -2.2, 2.2) * 0.7;
+          let targetZ = move.active
+            ? clamp(move.z * SHOT_TUNING.USER_AIM_Z + naturalZ * 0.2, -3.4, 3.4)
+            : naturalZ;
+          const finesse = Boolean(buf.finesse || this.input.isFinesseHeld?.());
+          if (finesse) {
+            const side = move.active && Math.abs(move.z) > 0.3 ? Math.sign(move.z) : -(Math.sign(active.pos.z) || 1);
+            targetZ = side * SHOT_STYLE_TUNING.FINESSE_TARGET_Z;
+          }
+          this._resetShotCharge();
+          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse });
+          return;
+        }
+      }
+
       // S / Pad A(X) -> Ground Pass
       if (actions.passPressed) {
         this._resetShotCharge();
@@ -1271,6 +1358,61 @@ export class MatchEngine {
       return;
     }
 
+    // =========================================================================
+    // FIRST-TOUCH BUFFERING (friendly pass travelling toward controlled Red player)
+    // =========================================================================
+    const incomingToActive =
+      this.ball.ownerId === null &&
+      this.ball.passTargetId === active.id &&
+      this.ball.lastTouchTeam === 'red' &&
+      Math.hypot(this.ball.pos.x - active.pos.x, this.ball.pos.z - active.pos.z) <= TACKLE_TUNING.FIRST_TOUCH_MAX_DIST;
+
+    if (incomingToActive) {
+      const aimX = move.active ? move.x : Math.sin(active.yaw);
+      const aimZ = move.active ? move.z : Math.cos(active.yaw);
+      const bufSec = TACKLE_TUNING.FIRST_TOUCH_BUFFER_SEC;
+      if (actions.passPressed) {
+        this.firstTouchBuffer = { playerId: active.id, kind: 'pass', aimX, aimZ, timer: bufSec };
+        this._resetShotCharge();
+        return;
+      }
+      if (actions.throughPressed) {
+        this.firstTouchBuffer = { playerId: active.id, kind: 'through', aimX, aimZ, timer: bufSec };
+        this._resetShotCharge();
+        return;
+      }
+      if (actions.lobPressed) {
+        this.firstTouchBuffer = { playerId: active.id, kind: 'lob', aimX, aimZ, timer: bufSec };
+        this._resetShotCharge();
+        return;
+      }
+      if (actions.shootPressed || (this.input.isShootHeld() && !this.chargingShot)) {
+        this.chargingShot = true;
+        this.shotChargeTime = 0;
+        this.shotCharge = 0.25;
+        this._finesseLatched = this.input.isFinesseHeld?.() || false;
+      }
+      if (this.chargingShot) {
+        this.shotChargeTime += dt;
+        this.shotCharge = clamp(0.25 + (this.shotChargeTime / MATCH_TIMINGS.SHOT_CHARGE_DURATION) * 0.75, 0.25, 0.96);
+        this.firstTouchBuffer = {
+          playerId: active.id,
+          kind: 'shoot',
+          aimX,
+          aimZ,
+          charge: this.shotCharge,
+          finesse: Boolean(this._finesseLatched || this.input.isFinesseHeld?.()),
+          timer: bufSec,
+        };
+        if (actions.shootReleased || !this.input.isShootHeld()) {
+          // Keep the charged shot queued until the ball arrives at his boot!
+          this.chargingShot = false;
+        }
+        return;
+      }
+      return;
+    }
+
     // Lost ball while charging -> cancel charge cleanly
     if (this.chargingShot) {
       this._resetShotCharge();
@@ -1290,25 +1432,34 @@ export class MatchEngine {
       return;
     }
 
-    // D / A / Space / Pad X(Square) / Pad B(Circle) -> Tackle / Slide Steal Lunge!
+    // D / Space / Pad X(Square) -> Rapid Standing Tackle (poke); A / Pad B(Circle) -> Sweeping Slide Tackle!
     if ((actions.shootPressed || actions.lobPressed) && active.tackleCooldown <= 0) {
+      const wantSlide = Boolean(actions.lobPressed);
       let dirX = move.active ? move.x : Math.sin(active.yaw);
       let dirZ = move.active ? move.z : Math.cos(active.yaw);
 
-      // Subtle magnetic lunge assist toward ball if close!
-      const toBallX = this.ball.pos.x - active.pos.x;
-      const toBallZ = this.ball.pos.z - active.pos.z;
+      // Magnetic lunge assist toward ball (or slight lead on moving carrier!) so tackles connect crisply
+      const leadT = wantSlide ? 0.14 : 0.07;
+      const toBallX = this.ball.pos.x + this.ball.vel.x * leadT - active.pos.x;
+      const toBallZ = this.ball.pos.z + this.ball.vel.z * leadT - active.pos.z;
       const ballDist = Math.hypot(toBallX, toBallZ);
-      if (ballDist < 4.8 && ballDist > 0.1) {
+      const assistRange = wantSlide ? 5.6 : 4.6;
+      if (ballDist < assistRange && ballDist > 0.1) {
         const bnx = toBallX / ballDist;
         const bnz = toBallZ / ballDist;
         const dot = bnx * dirX + bnz * dirZ;
-        if (!move.active || dot > 0.25) {
+        if (!move.active || dot > 0.2) {
           dirX = bnx;
           dirZ = bnz;
         }
       }
-      this._executeTackle(active, dirX, dirZ, MATCH_TIMINGS.TACKLE_COOLDOWN, actions.lobPressed ? 'slide' : 'poke');
+      this._executeTackle(
+        active,
+        dirX,
+        dirZ,
+        wantSlide ? TACKLE_TUNING.SLIDE_COOLDOWN : TACKLE_TUNING.POKE_COOLDOWN,
+        wantSlide ? 'slide' : 'poke'
+      );
     }
   }
 
@@ -1323,8 +1474,10 @@ export class MatchEngine {
     const z = gk.pos.z;
     if (gk.diveTimer > 0 && gk.gkDiveKind === 'dive') {
       const prog = clamp(gk.gkDiveElapsed / T.DIVE_STRETCH_SEC, 0, 1);
-      const theta = gk.gkDiveTheta * (0.3 + 0.7 * prog);
-      const lift = gk.gkDiveLift * prog;
+      const u = clamp(gk.gkDiveElapsed / Math.max(0.35, gk.gkDiveDuration || T.DIVE_DURATION), 0, 1);
+      const arc = Math.pow(Math.sin(u * Math.PI), 0.82);
+      const theta = gk.gkDiveTheta * (0.28 + 0.72 * prog);
+      const lift = (0.24 + gk.gkDiveLift * 0.88) * arc;
       const ay = 0.25 + lift;
       return {
         a: { x, y: ay, z },
@@ -1483,7 +1636,7 @@ export class MatchEngine {
     if (ball.pos.y > 2.3) catchP *= 0.5;
     catchP *= WEATHER_RULES.gkCatch; // wet / cold ball: more parries
 
-    const spectacular = diving && (fingertip || speed > 30);
+    const spectacular = diving && (fingertip || speed > 28);
     const emitSave = (caught, kind) => {
       this._emitEvent({
         type: 'save',
@@ -1492,6 +1645,7 @@ export class MatchEngine {
         pos: { ...contact },
         caught,
         kind,
+        diving: Boolean(diving),
         spectacular,
         shotSpeed: speed,
       });
@@ -1535,8 +1689,8 @@ export class MatchEngine {
       kind = 'parry';
     }
     gk.gkSaveCooldown = T.SAVE_COOLDOWN;
-    this._hitStop(F.HIT_STOP_SAVE);
-    this._requestShake(diving ? F.SHAKE_SAVE_DIVE : F.SHAKE_SAVE_CATCH * 1.4);
+    this._hitStop(spectacular ? F.HIT_STOP_SAVE_SPEC : F.HIT_STOP_SAVE);
+    this._requestShake(spectacular ? F.SHAKE_SAVE_SPEC : diving ? F.SHAKE_SAVE_DIVE : F.SHAKE_SAVE_CATCH * 1.4);
     emitSave(false, kind);
   }
 
@@ -1580,11 +1734,13 @@ export class MatchEngine {
           // Fresh ball winner / first touch of a pass: AI defenders leave him be for a moment (the human may still tackle)
           if (currentOwner.pressGuardTimer > 0 && p.id !== this.controlledId) continue;
 
-          const isTackling = p.tackleTimer > 0.06;
+          const isTackling = p.tackleTimer > 0.05;
+          const isSlide = isTackling && p.tackleKind === 'slide';
           if (isTackling) {
-            // Lunge reaching the ball wins it; reaching only the carrier is a 50/50-ish body tackle
-            const wonBall = distToBall <= 1.85;
-            const bodyHit = !wonBall && distToCarrier <= 1.75;
+            // Sweeping slide tackle reaches wider than a rapid standing poke!
+            const reach = isSlide ? TACKLE_TUNING.SLIDE_REACH : TACKLE_TUNING.POKE_REACH;
+            const wonBall = distToBall <= reach;
+            const bodyHit = !wonBall && distToCarrier <= (isSlide ? 1.85 : 1.72);
             if (!wonBall && !bodyHit) continue;
             // Foul? From behind and the man before the ball, or a clumsy lunge (fouls.js) -> whistle
             const foul = checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });
@@ -1606,8 +1762,10 @@ export class MatchEngine {
                   ? ((p.pos.x - currentOwner.pos.x) * cfx + (p.pos.z - currentOwner.pos.z) * cfz) / distToCarrier
                   : 0;
               const shield = humanTackler || currentOwner.animState === 'sprint' ? 0 : P.WIN_SHIELD; // shielding beats the AI
+              const slideBonus = isSlide && humanTackler ? 0.08 : 0;
               const winP = clamp(
                 (humanTackler ? P.WIN_USER : P.WIN_AI) +
+                  slideBonus +
                   (p.stats.def - currentOwner.stats.pac) * P.WIN_DEF_K +
                   Math.max(0, front) * P.WIN_FRONT_K -
                   shield,
@@ -1660,7 +1818,30 @@ export class MatchEngine {
           }
 
           currentOwner.hasBall = false;
-          currentOwner.stunTimer = MATCH_TIMINGS.TACKLE_STUN_SEC;
+          currentOwner.stunTimer = isSlide ? MATCH_TIMINGS.TACKLE_STUN_SEC * 1.25 : MATCH_TIMINGS.TACKLE_STUN_SEC;
+          // Kinetic knockback on the beaten carrier so their tumble/stumble sells the tackle impact!
+          const kbDx = currentOwner.pos.x - p.pos.x;
+          const kbDz = currentOwner.pos.z - p.pos.z;
+          const kbL = Math.hypot(kbDx, kbDz) || 1;
+          const kbSpd = isSlide ? 4.4 : isTackling ? 2.6 : 1.6;
+          currentOwner.vel.x = (kbDx / kbL) * kbSpd;
+          currentOwner.vel.z = (kbDz / kbL) * kbSpd;
+
+          // Smooth ball-winner counter-attack carry (exit lunge cleanly into dribble!)
+          if (isTackling) {
+            p.tackleTimer = Math.min(p.tackleTimer, isSlide ? 0.1 : 0.04);
+            const curSp = Math.hypot(p.vel.x, p.vel.z);
+            if (curSp > 8.5) {
+              const s = 8.5 / curSp;
+              p.vel.x *= s;
+              p.vel.z *= s;
+            }
+            this._hitStop(isSlide ? FEEL_TUNING.HIT_STOP_SLIDE : FEEL_TUNING.HIT_STOP_TACKLE);
+            this._requestShake(isSlide ? FEEL_TUNING.SHAKE_SLIDE : FEEL_TUNING.SHAKE_TACKLE);
+          } else {
+            this._requestShake(0.08);
+          }
+
           p.stealImmuneTimer = PRESS_TUNING.WINNER_IMMUNE_SEC;
           p.pressGuardTimer = PRESS_TUNING.WINNER_GUARD_SEC;
           this._giveBallTo(p, { isGKCatch: p.isGK });
@@ -1672,7 +1853,9 @@ export class MatchEngine {
             playerId: p.id,
             pos: { ...ball.pos },
             fromId: currentOwner.id, // brick FX: who lost it, and was it a slide
-            slide: isTackling,
+            slide: isSlide,
+            tackleKind: isTackling ? p.tackleKind : 'body',
+            human: p.id === this.controlledId,
           });
           return;
         }
@@ -1695,7 +1878,15 @@ export class MatchEngine {
         // An opponent's live pass: a slightly shorter reach, and no second try right after a miss (PRESS_TUNING)
         const oppPass = ball.passTargetId != null && ball.lastTouchTeam && ball.lastTouchTeam !== p.team;
         if (oppPass && p.interceptMissTimer > 0) continue;
-        const reach = isPassTarget ? 1.48 : p.tackleTimer > 0 ? 1.65 : oppPass ? PRESS_TUNING.INTERCEPT_REACH : 1.15;
+        const reach = isPassTarget
+          ? 1.62
+          : p.tackleTimer > 0
+            ? p.tackleKind === 'slide'
+              ? 1.92
+              : 1.7
+            : oppPass
+              ? PRESS_TUNING.INTERCEPT_REACH
+              : 1.2;
 
         if (dist <= reach) {
           const score = dist - (isPassTarget ? 0.55 : 0);
@@ -1717,11 +1908,14 @@ export class MatchEngine {
             isShot: false,
             pickupCooldown: 0.22,
           });
+          this._hitStop(FEEL_TUNING.HIT_STOP_BLOCK);
+          this._requestShake(FEEL_TUNING.SHAKE_BLOCK);
           this._emitEvent({
             type: 'kick',
             kind: 'block',
+            block: true,
             team: bestPicker.team,
-            power: 0.48,
+            power: 0.58,
             playerId: bestPicker.id,
             pos: { ...ball.pos },
           });
@@ -1747,9 +1941,30 @@ export class MatchEngine {
           }
           const received = !cutOut && ball.passTargetId === bestPicker.id;
           const cutVel = cutOut ? { x: ball.vel.x, z: ball.vel.z } : null;
+          const slidingIntercept = Boolean(cutOut && bestPicker.tackleTimer > 0 && bestPicker.tackleKind === 'slide');
+          if (received && ballSpeed > 4) {
+            // Silky first-touch carry: keep forward flow instead of dead-stopping on pass reception
+            bestPicker.vel.x += ball.vel.x * 0.14;
+            bestPicker.vel.z += ball.vel.z * 0.14;
+          }
           this._giveBallTo(bestPicker);
           if (received) bestPicker.pressGuardTimer = Math.max(bestPicker.pressGuardTimer || 0, PRESS_TUNING.RECEIVE_GUARD_SEC);
-          if (cutOut) this._emitEvent({ type: 'interception', team: bestPicker.team, playerId: bestPicker.id, pos: { ...ball.pos }, ballVel: cutVel });
+          if (cutOut) {
+            if (slidingIntercept || ballSpeed > 13) {
+              this._hitStop(slidingIntercept ? FEEL_TUNING.HIT_STOP_SLIDE : FEEL_TUNING.HIT_STOP_INTERCEPT);
+              this._requestShake(slidingIntercept ? FEEL_TUNING.SHAKE_SLIDE : FEEL_TUNING.SHAKE_INTERCEPT);
+            }
+            if (slidingIntercept) bestPicker.tackleTimer = Math.min(bestPicker.tackleTimer, 0.1);
+            this._emitEvent({
+              type: 'interception',
+              team: bestPicker.team,
+              playerId: bestPicker.id,
+              pos: { ...ball.pos },
+              ballVel: cutVel,
+              sliding: slidingIntercept,
+              ballSpeed,
+            });
+          }
         }
       }
     }
@@ -2266,6 +2481,7 @@ export class MatchEngine {
         gkDiveLift: p.gkDiveLift || 0,
         gkDiveTheta: p.gkDiveTheta || 0,
         gkDiveElapsed: p.gkDiveElapsed || 0,
+        gkDiveDuration: p.gkDiveDuration || GK_TUNING.DIVE_DURATION,
         stamina: p.stamina,
         hasBall: p.hasBall,
         isControlled: p.isControlled,

@@ -253,6 +253,7 @@ class Entry {
       }
     }
 
+    v.faceExprOverride = this.celeb ? 'joy' : this.juggle ? 'focused' : null;
     v.poseOverride = this.celeb || this.juggle ? this._overlay : null;
     v.sync(this.state, dt, { elapsed: this.clock, match: FAKE_MATCH, yawConvention: 'z_forward' });
     if (v.controlRingGroup) v.controlRingGroup.visible = false;

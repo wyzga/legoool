@@ -23,17 +23,23 @@ export const BRICK_FX = {
   GROUND_FRICTION: 0.55, // horizontal speed kept per bounce
   SHRINK_SEC: 0.32, // shrink-out at end of life
   // slide tackle spray
-  SPRAY_RATE: 85, // bricks / s per sliding player at full slide speed
-  SPRAY_MIN_SPEED: 4,
-  SLIDE_START_COUNT: 10,
-  SKID_STOP_COUNT: 7, // unsuccessful slide comes to rest
-  // ball won
-  TACKLE_COUNT: 36,
-  TACKLE_SLIDE_BONUS: 14,
-  INTERCEPT_COUNT: 30,
+  SPRAY_RATE: 118, // bricks / s per sliding player at full slide speed
+  SPRAY_MIN_SPEED: 3.6,
+  SLIDE_START_COUNT: 14,
+  POKE_START_COUNT: 6,
+  SKID_STOP_COUNT: 9, // unsuccessful slide comes to rest
+  // ball won & saves
+  TACKLE_COUNT: 42,
+  TACKLE_SLIDE_BONUS: 20,
+  INTERCEPT_COUNT: 34,
+  BLOCK_COUNT: 24,
+  SAVE_COUNT: 20,
+  SAVE_SPEC_COUNT: 34,
   FAIL_COUNT: 14, // body tackle that bounced off
   RING_RADIUS_TACKLE: 4.6,
-  RING_RADIUS_INTERCEPT: 3.4,
+  RING_RADIUS_SLIDE: 5.4,
+  RING_RADIUS_INTERCEPT: 3.8,
+  RING_RADIUS_SAVE: 4.8,
   RING_SEC: 0.5,
   POP_SEC: 1.15,
   LOW_QUALITY_MULT: 0.55, // ?postfx=low / off and mobile auto
@@ -44,6 +50,7 @@ const PALETTE = {
   line: [0xf4f5f7],
   red: [0xd9102e, 0xd9102e, 0xa60615, 0xf4f5f7, 0x0a3c9c], // Wisła: red, white, navy-blue stripe
   blue: [0x0340a8, 0x267dff, 0xf4f5f7, 0x0a2a6e],
+  gk: [0xff2e93, 0xd4ff28, 0xffffff, 0xff7ec4], // Pink Wisła GK gloves + neon-lime flash
 };
 
 const KINDS = [
@@ -368,6 +375,7 @@ export class BrickBurst {
     p.z = z;
     p.inner.textContent = text;
     p.el.classList.toggle('is-blue', team === 'blue');
+    p.el.classList.toggle('is-gk', team === 'gk');
     p.el.classList.remove('is-on');
     void p.el.offsetWidth; // restart the CSS animation
     p.el.classList.add('is-on');
@@ -401,28 +409,31 @@ export class BrickBurst {
     if (!evt || !evt.type) return 0;
     const type = evt.type;
     if (type === 'tackle' && !evt.success) {
-      // slide / lunge starts: a kick-up of turf at the feet
+      // slide / poke lunge starts: explosive turf wake for slides, crisp boot puff for standing pokes
       const p = this._player(evt.playerId);
       const pos = evt.pos || p?.pos;
       if (!pos) return 0;
       const yaw = p?.yaw ?? 0;
       const dx = Math.sin(yaw);
       const dz = Math.cos(yaw);
-      const s = this._slider(evt.playerId, true);
-      if (s) s.won = false;
+      const isSlide = evt.slide !== false && evt.tackleKind !== 'poke';
+      if (isSlide) {
+        const s = this._slider(evt.playerId, true);
+        if (s) s.won = false;
+      }
       this._burst({
         x: pos.x + dx * 0.5,
         z: pos.z + dz * 0.5,
         y: 0.1,
         dx,
         dz,
-        fwd: 0.55,
-        count: BRICK_FX.SLIDE_START_COUNT,
-        speed: [2.5, 6],
-        up: [3, 6.5],
+        fwd: isSlide ? 0.6 : 0.35,
+        count: isSlide ? BRICK_FX.SLIDE_START_COUNT : BRICK_FX.POKE_START_COUNT,
+        speed: isSlide ? [3, 7] : [2, 4.5],
+        up: isSlide ? [3.2, 7.2] : [2.2, 5.0],
         palette: [PALETTE.turf, PALETTE.turf, PALETTE.line],
-        scale: [0.6, 0.95],
-        life: [0.6, 1.0],
+        scale: [0.6, 0.98],
+        life: [0.6, 1.05],
       });
       return 0;
     }
@@ -446,23 +457,29 @@ export class BrickBurst {
       }
       const team = evt.team === 'blue' ? 'blue' : 'red';
       const other = team === 'red' ? 'blue' : 'red';
-      const slide = evt.slide !== false;
+      const slide = Boolean(evt.slide);
       this._burst({
         x: pos.x,
         z: pos.z,
-        y: 0.3,
+        y: 0.32,
         dx,
         dz,
-        fwd: 0.45,
+        fwd: slide ? 0.52 : 0.38,
         count: BRICK_FX.TACKLE_COUNT + (slide ? BRICK_FX.TACKLE_SLIDE_BONUS : 0),
-        speed: [4, 11],
-        up: [5.5, 12],
+        speed: slide ? [4.8, 12.8] : [3.8, 10.2],
+        up: slide ? [6.2, 13.5] : [5.2, 11.2],
         // the carrier's kit gets knocked off, plus turf and a bit of the winner
         palette: [PALETTE[loser?.team || other], PALETTE[loser?.team || other], PALETTE.turf, PALETTE[team], PALETTE.line],
         carry: p?.vel || null,
       });
-      this._ring(pos.x, pos.z, BRICK_FX.RING_RADIUS_TACKLE, team === 'red' ? 0xff7488 : 0x8ab8ff, 1);
-      if (team === 'red') this._pop('Odbiór!', pos.x, 3.4, pos.z, team);
+      this._ring(
+        pos.x,
+        pos.z,
+        slide ? BRICK_FX.RING_RADIUS_SLIDE : BRICK_FX.RING_RADIUS_TACKLE,
+        team === 'red' ? (slide ? 0xff4664 : 0xff7488) : 0x8ab8ff,
+        slide ? 1.25 : 0.95
+      );
+      if (team === 'red') this._pop(slide ? 'Wślizg!' : 'Odbiór!', pos.x, 3.5, pos.z, team);
       return slide ? 1 : 0.8;
     }
 
@@ -482,22 +499,143 @@ export class BrickBurst {
       }
       const team = evt.team === 'blue' ? 'blue' : 'red';
       const other = team === 'red' ? 'blue' : 'red';
+      const sliding = Boolean(evt.sliding || (p?.tackleTimer > 0 && p?.tackleKind === 'slide'));
       this._burst({
         x: pos.x,
         z: pos.z,
         y: Math.max(0.3, Math.min(1.6, pos.y ?? 0.3)),
         dx,
         dz,
-        fwd: l > 0.5 ? 0.4 : 0,
-        count: BRICK_FX.INTERCEPT_COUNT + (p?.tackleTimer > 0 ? BRICK_FX.TACKLE_SLIDE_BONUS : 0),
-        speed: [3.5, 9],
-        up: [4.5, 10],
+        fwd: l > 0.5 ? 0.45 : 0,
+        count: BRICK_FX.INTERCEPT_COUNT + (sliding ? BRICK_FX.TACKLE_SLIDE_BONUS : 0),
+        speed: sliding ? [4.5, 11.5] : [3.8, 9.8],
+        up: sliding ? [5.5, 12.2] : [4.6, 10.5],
         palette: [PALETTE[team], PALETTE[team], PALETTE[other], PALETTE.turf, PALETTE.line],
         carry: p?.vel || null,
       });
-      this._ring(pos.x, pos.z, BRICK_FX.RING_RADIUS_INTERCEPT, team === 'red' ? 0xff7488 : 0x8ab8ff, 0.7);
-      if (team === 'red') this._pop('Przechwyt!', pos.x, 3.4, pos.z, team);
+      this._ring(
+        pos.x,
+        pos.z,
+        sliding ? BRICK_FX.RING_RADIUS_SLIDE * 0.92 : BRICK_FX.RING_RADIUS_INTERCEPT,
+        team === 'red' ? 0xff6b82 : 0x8ab8ff,
+        sliding ? 1.05 : 0.78
+      );
+      if (team === 'red') this._pop(sliding ? 'Wślizg!' : 'Przechwyt!', pos.x, 3.45, pos.z, team);
+      return sliding ? 0.9 : 0.7;
+    }
+
+    if (type === 'kick' && evt.block) {
+      const pos = evt.pos || this._player(evt.playerId)?.pos;
+      if (!pos) return 0;
+      const team = evt.team === 'blue' ? 'blue' : 'red';
+      this._burst({
+        x: pos.x,
+        z: pos.z,
+        y: Math.max(0.5, pos.y ?? 0.8),
+        count: BRICK_FX.BLOCK_COUNT,
+        speed: [4, 10],
+        up: [5, 11],
+        palette: [PALETTE[team], PALETTE.line, PALETTE.turf],
+      });
+      this._ring(pos.x, pos.z, 3.8, team === 'red' ? 0xff7488 : 0x8ab8ff, 0.85);
+      if (team === 'red') this._pop('Blok!', pos.x, 3.4, pos.z, team);
       return 0.65;
+    }
+
+    if (type === 'shot' && (evt.power ?? 0) >= 0.72) {
+      // Crisp boot turf kick-up on heavy thunderbolt strikes
+      const p = this._player(evt.playerId);
+      const pos = evt.pos || p?.pos;
+      if (!pos) return 0;
+      const yaw = p?.yaw ?? 0;
+      this._burst({
+        x: pos.x + Math.sin(yaw) * 0.45,
+        z: pos.z + Math.cos(yaw) * 0.45,
+        y: 0.1,
+        dx: Math.sin(yaw),
+        dz: Math.cos(yaw),
+        fwd: 0.5,
+        count: evt.power >= 0.88 ? 10 : 6,
+        speed: [2.5, 6.2],
+        up: [3, 6.8],
+        palette: [PALETTE.turf, PALETTE.turf, PALETTE.line],
+        scale: [0.55, 0.85],
+        life: [0.55, 0.9],
+      });
+      return 0;
+    }
+
+    if (type === 'gk_dive') {
+      // Goalkeeper explosive push-off turf kick-up
+      const pos = evt.pos || this._player(evt.playerId)?.pos;
+      if (!pos) return 0;
+      const dir = Math.sign(evt.dir || 1);
+      this._burst({
+        x: pos.x,
+        z: pos.z - dir * 0.35,
+        y: 0.1,
+        dx: 0,
+        dz: -dir,
+        fwd: 0.55,
+        count: evt.high ? 11 : 8,
+        speed: [2.5, 6.0],
+        up: [2.8, 6.4],
+        palette: [PALETTE.turf, PALETTE.turf, PALETTE.line],
+        scale: [0.58, 0.9],
+        life: [0.55, 0.9],
+      });
+      return 0;
+    }
+
+    if (type === 'gk_land') {
+      // Goalkeeper dramatic grass skid splash on dive landing!
+      const pos = evt.pos || this._player(evt.playerId)?.pos;
+      if (!pos) return 0;
+      const dir = Math.sign(evt.dir || 1);
+      this._burst({
+        x: pos.x,
+        z: pos.z + dir * 0.45,
+        y: 0.1,
+        dx: 0,
+        dz: dir,
+        fwd: 0.5,
+        count: 13,
+        speed: [2.4, 6.5],
+        up: [3.0, 7.0],
+        palette: [PALETTE.turf, PALETTE.turf, PALETTE.line, PALETTE.gk],
+        scale: [0.6, 0.95],
+        life: [0.6, 1.0],
+      });
+      return 0.2;
+    }
+
+    if (type === 'save') {
+      // Goalkeeper save glove burst, neon shockwave ring & pop!
+      const pos = evt.pos || this._player(evt.playerId)?.pos;
+      if (!pos) return 0;
+      const spec = Boolean(evt.spectacular);
+      const diving = Boolean(evt.diving || spec || evt.kind === 'smother');
+      const team = evt.team === 'blue' ? 'blue' : 'red';
+      this._burst({
+        x: pos.x,
+        z: pos.z,
+        y: Math.max(0.45, pos.y ?? 1.2),
+        count: spec ? BRICK_FX.SAVE_SPEC_COUNT : diving ? BRICK_FX.SAVE_COUNT : 12,
+        speed: spec ? [5.0, 13.5] : [3.5, 9.5],
+        up: spec ? [5.5, 13.0] : [4.0, 9.0],
+        palette: [PALETTE.gk, PALETTE.gk, PALETTE.line, PALETTE[team]],
+        scale: spec ? [0.75, 1.15] : [0.6, 0.95],
+        life: [0.7, 1.25],
+      });
+      if (diving || spec) {
+        this._ring(pos.x, pos.z, spec ? BRICK_FX.RING_RADIUS_SAVE : 3.5, spec ? 0xff4fa8 : 0xd4ff28, spec ? 1.2 : 0.8);
+      }
+      if (spec) {
+        this._pop('Co za parada!', pos.x, Math.max(3.5, (pos.y ?? 1.4) + 1.9), pos.z, 'gk');
+      } else if (diving) {
+        this._pop(evt.kind === 'smother' ? 'Pewny chwyt!' : 'Parada!', pos.x, Math.max(3.3, (pos.y ?? 1.2) + 1.8), pos.z, 'gk');
+      }
+      return spec ? 0.95 : diving ? 0.55 : 0.2;
     }
 
     if (type === 'tackle_fail') {
@@ -554,11 +692,11 @@ export class BrickBurst {
     }
     if (!players || step <= 0) return;
 
-    // turf spray along the slide path
+    // turf spray along the slide path (sweeping slides only — standing pokes get a crisp boot kick-up)
     const mult = this._qualityMult();
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
-      if (!(p.tackleTimer > 0.02) || p.isGK) continue;
+      if (!(p.tackleTimer > 0.02) || p.isGK || p.tackleKind === 'poke') continue;
       const vx = p.vel?.x || 0;
       const vz = p.vel?.z || 0;
       const sp = Math.hypot(vx, vz);

@@ -509,14 +509,120 @@ export class MatchAudio {
         g.connect(this.masterGain);
         src.start(at, Math.random() * 0.15, dur + 0.02);
       };
+      // tight low-end impact thump so clean steals & slide tackles feel weighty
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145 + v * 35, t0);
+      osc.frequency.exponentialRampToValueAtTime(48, t0 + 0.085);
+      og.gain.setValueAtTime(0.0001, t0);
+      og.gain.exponentialRampToValueAtTime(0.32 * v, t0 + 0.006);
+      og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.095);
+      osc.connect(og);
+      og.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.11);
+
       // the crunch, then bricks clattering down
-      burst(t0, 0.13, 0.5 * v, 'bandpass', 2100, 0.8);
-      burst(t0, 0.07, 0.35 * v, 'lowpass', 520, 0.7);
-      const clicks = 3 + Math.round(v * 4);
+      burst(t0, 0.13, 0.52 * v, 'bandpass', 2100, 0.8);
+      burst(t0, 0.075, 0.38 * v, 'lowpass', 520, 0.7);
+      const clicks = 3 + Math.round(v * 5);
       for (let i = 0; i < clicks; i++) {
         const at = t0 + 0.03 + Math.random() * 0.24 + i * 0.02;
-        burst(at, 0.025 + Math.random() * 0.02, (0.12 + Math.random() * 0.14) * v, 'bandpass', 2800 + Math.random() * 2600, 6, 0.8 + Math.random() * 0.6);
+        burst(at, 0.025 + Math.random() * 0.02, (0.12 + Math.random() * 0.15) * v, 'bandpass', 2800 + Math.random() * 2600, 6, 0.8 + Math.random() * 0.6);
       }
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** Crisp turf-skid swoosh when launching a slide tackle. Web Audio only. */
+  playSlideTurf() {
+    const ctx = this.ctx;
+    if (this.disposed || this.muted || !ctx || !this.masterGain || ctx.state !== 'running') return;
+    try {
+      if (!this._noiseBuf) {
+        const len = Math.floor(ctx.sampleRate * 0.3);
+        this._noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = this._noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const t0 = ctx.currentTime + 0.005;
+      const src = ctx.createBufferSource();
+      src.buffer = this._noiseBuf;
+      src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(1650, t0);
+      f.frequency.exponentialRampToValueAtTime(620, t0 + 0.26);
+      f.Q.value = 1.1;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.28, t0 + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+      src.connect(f);
+      f.connect(g);
+      g.connect(this.masterGain);
+      src.start(t0);
+      src.stop(t0 + 0.3);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** Quick athletic leap whoosh on goalkeeper dive launch. Web Audio only. */
+  playDiveWhoosh() {
+    const ctx = this.ctx;
+    if (this.disposed || this.muted || !ctx || !this.masterGain || ctx.state !== 'running') return;
+    try {
+      if (!this._noiseBuf) {
+        const len = Math.floor(ctx.sampleRate * 0.3);
+        this._noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = this._noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const t0 = ctx.currentTime + 0.005;
+      const src = ctx.createBufferSource();
+      src.buffer = this._noiseBuf;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(520, t0);
+      f.frequency.exponentialRampToValueAtTime(1350, t0 + 0.14);
+      f.frequency.exponentialRampToValueAtTime(420, t0 + 0.26);
+      f.Q.value = 1.6;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.22, t0 + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.27);
+      src.connect(f);
+      f.connect(g);
+      g.connect(this.masterGain);
+      src.start(t0, 0, 0.29);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** Punchy glove slap + thump on goalkeeper saves (extra punch on spectacular fingertip parries). */
+  playGloveSave(spectacular = false) {
+    const ctx = this.ctx;
+    if (this.disposed || this.muted || !ctx || !this.masterGain || ctx.state !== 'running') return;
+    try {
+      const t0 = ctx.currentTime + 0.004;
+      const v = spectacular ? 1.0 : 0.72;
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(spectacular ? 220 : 175, t0);
+      osc.frequency.exponentialRampToValueAtTime(62, t0 + 0.1);
+      og.gain.setValueAtTime(0.0001, t0);
+      og.gain.exponentialRampToValueAtTime(0.4 * v, t0 + 0.005);
+      og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+      osc.connect(og);
+      og.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.12);
+      if (spectacular) this.playBrickCrunch(0.55);
     } catch {
       // cosmetic
     }
@@ -541,17 +647,25 @@ export class MatchAudio {
       case 'pass':
       case 'shot':
         this.playKick(evt.power ?? (evt.type === 'shot' ? 0.9 : 0.45));
+        if (evt.block) this.playBrickCrunch(0.75);
         break;
       case 'tackle':
-        if (evt.success) this.playKick(0.35);
-        if (evt.success) this.playBrickCrunch(evt.slide === false ? 0.7 : 0.9);
+        if (evt.success) {
+          this.playKick(evt.slide ? 0.5 : 0.36);
+          this.playBrickCrunch(evt.slide ? 1.0 : 0.72);
+        } else if (evt.slide !== false && evt.tackleKind !== 'poke') {
+          this.playSlideTurf();
+        }
         break;
       case 'interception':
-        this.playKick(0.3);
-        this.playBrickCrunch(0.6);
+        this.playKick(evt.sliding ? 0.45 : 0.34);
+        this.playBrickCrunch(evt.sliding ? 0.92 : 0.68);
         break;
       case 'tackle_fail':
-        this.playBrickCrunch(0.3);
+        this.playBrickCrunch(0.32);
+        break;
+      case 'gk_dive':
+        this.playDiveWhoosh();
         break;
       case 'post':
       case 'crossbar':
@@ -560,7 +674,8 @@ export class MatchAudio {
         this.playOoh();
         break;
       case 'save':
-        this.playKick(0.45);
+        this.playKick(evt.spectacular ? 0.62 : 0.46);
+        this.playGloveSave(Boolean(evt.spectacular));
         this.playOoh();
         break;
       case 'setPiece':

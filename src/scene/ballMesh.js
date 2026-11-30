@@ -326,6 +326,27 @@ export class BallVisual {
     this._spawnSparks(origin, inwardX, 24, [0xffffff, 0xffe484, 0xffaa33], 10);
   }
 
+  /** Bright glove impact spark burst on goalkeeper diving & spectacular saves. */
+  triggerSaveSpark(pos, team = 'red', spectacular = false) {
+    const origin = new THREE.Vector3(pos?.x ?? 0, Math.max(0.5, pos?.y ?? 1.3), pos?.z ?? 0);
+    const inwardX = origin.x >= 0 ? -1 : 1;
+    const palette = spectacular
+      ? [0xffffff, 0xff4fa8, 0xd4ff28, 0xffe878]
+      : team === 'red'
+        ? [0xffffff, 0xff62b0, 0xd4ff28]
+        : [0xffffff, 0x70c8ff, 0xd4ff28];
+    this._spawnSparks(origin, inwardX, spectacular ? 36 : 20, palette, spectacular ? 13.5 : 9.5);
+  }
+
+  /** Crisp boot-strike sparks on powerful shots & one-touch volleys. */
+  triggerKickSpark(pos, power = 0.8, team = 'red') {
+    const origin = new THREE.Vector3(pos?.x ?? 0, Math.max(0.35, pos?.y ?? 0.45), pos?.z ?? 0);
+    const inwardX = team === 'red' ? 1 : -1;
+    const count = power >= 0.85 ? 18 : 11;
+    const palette = team === 'red' ? [0xffffff, 0xffe066, 0xff5a4f] : [0xffffff, 0x99d8ff, 0xffe066];
+    this._spawnSparks(origin, inwardX, count, palette, 7.5 + power * 4.5);
+  }
+
   _spawnSparks(origin, inwardX, count, palette, speedScale) {
     let spawned = 0;
     for (let i = 0; i < SPARK_POOL && spawned < count; i++) {
@@ -393,8 +414,8 @@ export class BallVisual {
       this.shadowMesh.scale.set(shadowScale, shadowScale, 1);
       this.shadowMat.opacity = 0.64 / (1 + altitude * 0.34);
 
-      // Glowing shot streak trail for high-speed shots/passes
-      if (totalSpeed > 15.5) {
+      // Glowing shot streak trail for crisp passes and scorching shots
+      if (totalSpeed > 13.5) {
         const tint =
           ballState.lastTouchTeam === 'red'
             ? 0xff7052
@@ -405,10 +426,10 @@ export class BallVisual {
           x: bx,
           y: by,
           z: bz,
-          life: 0.24,
-          maxLife: 0.24,
+          life: 0.25,
+          maxLife: 0.25,
           color: tint,
-          intensity: Math.min(1, (totalSpeed - 15) / 14),
+          intensity: Math.min(1, (totalSpeed - 13) / 13),
         });
         if (this.trailSamples.length > TRAIL_COUNT) {
           this.trailSamples.length = TRAIL_COUNT;

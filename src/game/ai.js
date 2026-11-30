@@ -469,6 +469,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       gk.vel.z = 0;
       gk.speed = 0;
       gk.gkPose = gk.gkDiveKind === 'smother' ? 'smother' : 'down';
+      actions?.gkLand?.(gk);
     }
     return;
   }
@@ -557,30 +558,32 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
 
     // Dive: choose stretch angle so the hands meet the ball height, then the lateral burst
     const L = T.BODY_REACH;
-    const lift = clamp(cross.y - 1.55, 0, 0.95);
-    const cosT = clamp((cross.y - lift - 0.25) / L, Math.cos(1.45), Math.cos(0.68));
+    const lift = clamp(cross.y - 1.2, 0.16, 1.05);
+    const cosT = clamp((cross.y - lift * 0.85 - 0.25) / L, Math.cos(1.48), Math.cos(0.62));
     const theta = Math.acos(cosT);
     // Arms are only partly out if the ball arrives before the full stretch
-    const stretchAtArrival = 0.3 + 0.7 * clamp(tLeft / T.DIVE_STRETCH_SEC, 0, 1);
+    const stretchAtArrival = 0.32 + 0.68 * clamp(tLeft / T.DIVE_STRETCH_SEC, 0, 1);
     const lateralReach = Math.sin(theta * stretchAtArrival) * L;
-    const need = Math.abs(dz) - lateralReach * 0.8;
+    const need = Math.abs(dz) - lateralReach * 0.78;
     const k = T.DIVE_DECAY;
     const vmax = T.DIVE_SPEED_MIN + (T.DIVE_SPEED_MAX - T.DIVE_SPEED_MIN) * norm;
     let v = need > 0 ? (need * k) / (1 - Math.exp(-k * Math.min(tLeft, T.DIVE_DURATION))) : 0;
     // Keepers explode off the mark: never a lazy dive
-    v = clamp(v, vmax * 0.5, vmax);
+    v = clamp(v, vmax * 0.58, vmax);
 
     gk.diveDir = Math.sign(dz) || 1;
     gk.diveTimer = T.DIVE_DURATION;
+    gk.gkDiveDuration = T.DIVE_DURATION;
     gk.gkDiveElapsed = 0;
     gk.gkDiveTheta = theta;
     gk.gkDiveLift = lift;
     gk.gkDiveKind = 'dive';
     gk.gkPose = 'dive';
     gk.animState = 'dive';
-    gk.vel.x = fwdX * 0.7;
+    gk.vel.x = fwdX * 0.9;
     gk.vel.z = gk.diveDir * v;
     gk.yaw = yawFromDir(fwdX, 0, gk.yaw);
+    actions?.gkDive?.(gk, cross.y > 1.65);
     return;
   }
   gk.trackingShot = false;
@@ -603,6 +606,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
           const nz = (ball.pos.z - gk.pos.z) / (dBall || 1);
           gk.diveDir = Math.sign(nz) || 1;
           gk.diveTimer = 0.42;
+          gk.gkDiveDuration = 0.42;
           gk.gkDiveElapsed = 0;
           gk.gkDiveKind = 'smother';
           gk.gkPose = 'smother';
@@ -614,6 +618,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
           gk.vel.z = nz * T.SMOTHER_SPEED;
           gk.yaw = yawFromDir(nx, nz, gk.yaw);
           gk.tackleCooldown = 1.4;
+          actions?.gkDive?.(gk, false);
           return;
         }
         const out = clamp(dGoal - 2.3, 1.5, T.RUSH_MAX_OUT);
@@ -940,12 +945,13 @@ export function updateOutfieldAI(player, ctx, dt) {
     return;
   }
 
-  // Active tackle lunge motion
+    // Active tackle lunge motion (distinct slide vs poke drag)
   if (player.tackleTimer > 0) {
     player.pos.x += player.vel.x * dt;
     player.pos.z += player.vel.z * dt;
-    player.vel.x *= Math.exp(-4.5 * dt);
-    player.vel.z *= Math.exp(-4.5 * dt);
+    const decay = player.tackleKind === 'poke' ? 6.2 : 3.3;
+    player.vel.x *= Math.exp(-decay * dt);
+    player.vel.z *= Math.exp(-decay * dt);
     player.speed = Math.hypot(player.vel.x, player.vel.z);
     player.animState = 'tackle';
     return;
