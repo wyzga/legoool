@@ -1327,6 +1327,147 @@ body.match-paused .replay-wipe * {
   color: var(--text-2);
 }
 
+/* Penalty shootout strip under the scorebug (matchHud._renderShootout) */
+.sb-shootout {
+  display: flex;
+  align-items: stretch;
+  margin: 4px 0 0 40px;
+  background: rgba(4, 12, 29, 0.92);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+}
+
+.sb-shootout.hidden {
+  display: none;
+}
+
+.sbs-tab {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sbs-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 10px 5px 8px;
+}
+
+.sbs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 14px;
+}
+
+.sbs-code {
+  width: 30px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.sbs-row.is-red .sbs-code { color: var(--red-ink); }
+.sbs-row.is-blue .sbs-code { color: var(--blue-ink); }
+
+.sbs-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.sbs-dot {
+  position: relative;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+}
+
+.sbs-dot.is-goal {
+  border-color: #3ddc84;
+  background: #3ddc84;
+}
+
+.sbs-dot.is-miss {
+  border-color: #ff5b6e;
+}
+
+.sbs-dot.is-miss::before,
+.sbs-dot.is-miss::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 1.5px;
+  background: #ff5b6e;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.sbs-dot.is-miss::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.sbs-dot.is-next {
+  border-color: var(--white);
+  animation: sbsNext 1s ease-in-out infinite;
+}
+
+@keyframes sbsNext {
+  50% { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22); }
+}
+
+.sbs-n {
+  min-width: 12px;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--white);
+  text-align: right;
+}
+
+.sbs-row.is-winner .sbs-n {
+  color: #ffc93c;
+}
+
+.ft-pens {
+  display: block;
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--text-2);
+}
+
+@media (max-height: 500px) {
+  .sb-shootout {
+    margin-left: 0;
+  }
+  .sbs-dot {
+    width: 9px;
+    height: 9px;
+  }
+  .sbs-row {
+    height: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sbs-dot.is-next {
+    animation: none;
+  }
+}
+
 /* Event flag that drops out of the scorebug */
 .hud-event-toast {
   margin-left: 40px;

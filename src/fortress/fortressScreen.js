@@ -235,7 +235,7 @@ export class FortressScreen {
         let st = strengthDots(c.strength);
         if (r) {
           cls = r.win ? 'is-won' : 'is-lost';
-          st = `<span class="fx-tile-score">${resultText(r)}</span>${r.forfeit ? `<span class="fx-tile-et fx-tile-wo" title="Mecz przerwany: liczy się jako porażka">${r.walkover ? 'wo.' : 'przerw.'}</span>` : r.extraTime ? '<span class="fx-tile-et" title="Złota bramka w dogrywce">dogr.</span>' : ''}`;
+          st = `<span class="fx-tile-score">${resultText(r)}</span>${r.forfeit ? `<span class="fx-tile-et fx-tile-wo" title="Mecz przerwany: liczy się jako porażka">${r.walkover ? 'wo.' : 'przerw.'}</span>` : r.pens ? `<span class="fx-tile-et" title="Rzuty karne ${r.pens.red}:${r.pens.blue}">k. ${r.pens.red}:${r.pens.blue}</span>` : r.extraTime ? '<span class="fx-tile-et" title="Złota bramka w dogrywce">dogr.</span>' : ''}`;
         } else if (i === idx && !lost && !won) {
           cls = 'is-current';
           st = `<span class="fx-tile-now">Teraz</span>`;
@@ -321,7 +321,7 @@ export class FortressScreen {
             <div><dt>Średnia</dt><dd><b>${club.avgOvr}</b></dd></div>
             <div class="fx-fact-star"><dt>Gwiazda · ${star.ovr}</dt><dd><b>${escapeHtml(star.surname)}</b></dd></div>
           </dl>
-          <p class="fx-rules">Remis po 90 minutach rozstrzyga dogrywka ze złotą bramką (okresy po 15 min, do skutku). Połowa: ${escapeHtml(settings.halfLabel || '')} · Poziom: ${escapeHtml(settings.levelLabel || '')}</p>
+          <p class="fx-rules">Remis po 90 minutach: dogrywka ze złotą bramką (15 min), a jeśli dalej remis, rzuty karne. Połowa: ${escapeHtml(settings.halfLabel || '')} · Poziom: ${escapeHtml(settings.levelLabel || '')}</p>
           ${abandon}
           <div class="fx-actions">
             <button type="button" class="fx-btn fx-btn-primary fx-btn-play" data-action="play">${icon('play')}<span>Graj mecz</span>${pad('a')}</button>

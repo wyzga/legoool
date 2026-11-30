@@ -684,6 +684,10 @@ export class MatchAudio {
       case 'goal_kick':
         this.playWhistle('short');
         break;
+      case 'shootout_next':
+        this.playWhistle('short'); // the referee whistles every kick of the shootout
+        break;
+      case 'shootout_goal':
       case 'goal':
         // Twierdza Reymonta: a goal for the visitors silences the stadium
         if (isRivalGoalSilence(evt.team)) this.playRivalGoalSilence();

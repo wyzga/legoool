@@ -1,6 +1,7 @@
 // Twierdza Reymonta: one attempt ("podejście") = the 17 clubs in a fresh random order, all at Reymonta.
 // A win moves on, any defeat ends the attempt (sudden death); 17 wins = the fortress stands.
-// Draws never happen: the engine plays golden-goal extra time (matchEngine.js, goldenGoal option).
+// Draws never happen: the engine plays one golden-goal extra-time period, then a penalty shootout
+// (matchEngine.js goldenGoal + shootout options, shootout.js).
 //
 // Progress lives in localStorage (every access in try/catch: the game works without it):
 //   run    { id, order[17], results[], status: 'active' | 'lost' | 'won', startedAt }
@@ -146,7 +147,7 @@ export class FortressRun {
   }
 
   /**
-   * Record a finished match. result: { red, blue, extraTime, xg: { red, blue }, scorers: [{ team, name, num, own }] }
+   * Record a finished match. result: { red, blue, pens: { red, blue, winner } | null, extraTime, xg: { red, blue }, scorers: [{ team, name, num, own }] }
    * Returns { win, completed, matchNo, club, newBest }.
    */
   recordResult(result) {
@@ -157,12 +158,16 @@ export class FortressRun {
       return null;
     }
     const club = this.currentClub();
-    const win = !result.forfeit && (result.red ?? 0) > (result.blue ?? 0);
+    // a level score is decided on penalties (shootout.js)
+    const win =
+      !result.forfeit &&
+      ((result.red ?? 0) > (result.blue ?? 0) || ((result.red ?? 0) === (result.blue ?? 0) && result.pens?.winner === 'red'));
     const entry = {
       clubId: club?.id,
       red: result.red ?? 0,
       blue: result.blue ?? 0,
       extraTime: Boolean(result.extraTime),
+      pens: result.pens ? { red: result.pens.red | 0, blue: result.pens.blue | 0 } : null,
       win,
       forfeit: result.forfeit || null, // 'quit' (pause menu) | 'reload' (page left mid-match) | null
       walkover: Boolean(result.walkover),

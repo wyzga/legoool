@@ -77,6 +77,7 @@ export class DraftScreen {
     this.difficulty = 'normal';
     this.halfDurationSec = 120;
     this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | random (resolved at kickoff)
+    this.drawRule = 'pens'; // Remis (friendly): 'draw' stays a draw | 'pens' penalty shootout (shootout.js)
     this.minimized = false;
     this.noticeText = '';
     this.noticeTone = '';
@@ -418,6 +419,7 @@ export class DraftScreen {
       difficulty: this.difficulty,
       halfDurationSec: this.halfDurationSec,
       weatherChoice: this.weatherChoice,
+      shootout: this.drawRule === 'pens',
     });
   }
 
@@ -427,6 +429,7 @@ export class DraftScreen {
       difficulty: this.difficulty,
       halfDurationSec: this.halfDurationSec,
       weatherChoice: this.weatherChoice,
+      shootout: this.drawRule === 'pens',
       halfLabel: HALF_DURATIONS.find((h) => h.sec === this.halfDurationSec)?.label || '',
       levelLabel: DIFFICULTIES.find((d) => d.key === this.difficulty)?.label || '',
     };
@@ -574,6 +577,12 @@ export class DraftScreen {
 
     if (action === 'set-difficulty') {
       this.difficulty = target.dataset.value || 'normal';
+      this.render();
+      return;
+    }
+
+    if (action === 'set-draw') {
+      this.drawRule = target.dataset.value === 'draw' ? 'draw' : 'pens';
       this.render();
       return;
     }
@@ -972,6 +981,11 @@ export class DraftScreen {
 
     const difficultyHtml = segButtons(DIFFICULTIES, 'set-difficulty', (d) => this.difficulty === d.key, (d) => d.key);
     const halfHtml = segButtons(HALF_DURATIONS, 'set-half', (h) => this.halfDurationSec === h.sec, (h) => h.sec);
+    // a level friendly: penalty shootout or a draw (one toggle in the footer, beside the start button)
+    const pensOn = this.drawRule === 'pens';
+    const drawHtml = this.isFortress
+      ? ''
+      : `<button type="button" class="fortress-entry-btn draft-pens-btn ${pensOn ? 'is-on' : ''}" data-action="set-draw" data-value="${pensOn ? 'draw' : 'pens'}" aria-pressed="${pensOn}" title="${pensOn ? 'Remis rozstrzygną rzuty karne (kliknij: remis zostaje)' : 'Remis zostaje remisem (kliknij: rzuty karne)'}"><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pensOn ? '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>' : '<path d="M5 10h10"/>'}</svg><span>${pensOn ? 'Remis: karne' : 'Remis: bez karnych'}</span></button>`;
     const weatherHtml = WEATHER_OPTIONS.map((w) => {
       const on = this.weatherChoice === w.key;
       return `
@@ -1093,6 +1107,7 @@ export class DraftScreen {
           <span class="hint-item">${this._pad('a')}<span>Dodaj</span></span>
           <span class="hint-item">${this._pad('b')}<span>Zdejmij ostatniego</span></span>
         </div>
+        ${drawHtml}
         ${
           this.isFortress
             ? `<button type="button" class="fortress-entry-btn" data-action="fortress-back">${icon('back')}<span>Drabinka</span></button>`

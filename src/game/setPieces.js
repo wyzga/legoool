@@ -247,6 +247,11 @@ const shoNorm = (p) => clamp(((p?.stats?.sho ?? 70) - 60) / 35, 0, 1);
 
 /** Pick the set-piece taker: keeper on goal kicks, otherwise the outfielder closest to the restart spot. */
 export function pickSetPieceTaker(players, oob) {
+  if (oob.takerId) {
+    // named taker (the penalty shootout order, shootout.js)
+    const named = players.find((p) => p.id === oob.takerId);
+    if (named) return named;
+  }
   if (oob.type === 'goal_kick') return players.find((p) => p.team === oob.team && p.isGK) || null;
   const cands = players.filter((p) => p.team === oob.team && !p.isGK);
   if (oob.type === 'penalty' || oob.type === 'free_kick') {
@@ -1204,11 +1209,13 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     shotPower: k.power,
   });
 
-  // stats like any shot
-  engine.stats.shots[taker.team] += 1;
+  // stats like any shot (not the shootout kicks: they are not part of the match)
   const cross = predictBallCrossing(ball, sp.goalX, 3.0);
-  if (cross && Math.abs(cross.z) <= PITCH.GOAL_HALF_WIDTH - 0.05 && cross.y <= PITCH.GOAL_HEIGHT) {
-    engine.stats.onTarget[taker.team] += 1;
+  if (!sp.shootout) {
+    engine.stats.shots[taker.team] += 1;
+    if (cross && Math.abs(cross.z) <= PITCH.GOAL_HALF_WIDTH - 0.05 && cross.y <= PITCH.GOAL_HEIGHT) {
+      engine.stats.onTarget[taker.team] += 1;
+    }
   }
 
   let keeperInfo = null;

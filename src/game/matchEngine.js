@@ -59,6 +59,7 @@ import {
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece } from './setPieces.js';
 import { checkTackleFoul, awardFoul, stepSentOff } from './fouls.js';
 import { beginWindDown, stepWindDown } from './whistleWindDown.js';
+import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
@@ -255,6 +256,8 @@ export class MatchEngine {
   }
 
   _emitEvent(evt) {
+    // events of the penalty shootout are tagged: stats and the like leave them out
+    if (this.shootout && !this.shootout.done && evt && typeof evt === 'object') evt.shootout = true;
     if (typeof this.callbacks.onEvent === 'function') {
       this.callbacks.onEvent(evt);
     }
@@ -329,7 +332,7 @@ export class MatchEngine {
     });
   }
 
-  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false } = {}) {
+  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false } = {}) {
     this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
     this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, 6) : [];
     // difficulty: a preset key ('easy' | 'normal' | 'hard') or a full tuning object (Twierdza Reymonta
@@ -346,6 +349,10 @@ export class MatchEngine {
     // golden goal: a level score at full time goes to extra time (GOLDEN_GOAL_PERIOD_SEC periods), the
     // first goal in it ends the match
     this.goldenGoal = Boolean(goldenGoal);
+    // penalty shootout (shootout.js): level at full time (with golden goal: after one extra-time period)
+    this.shootoutEnabled = Boolean(shootout);
+    this.shootout = null;
+    this._pendingShootout = false;
     // Adaptive AI (adaptiveAi.js): this.difficulty becomes the base pick blended with blue's intensity
     this.baseDifficulty = this.difficulty;
     this.adaptive = createAdaptiveAi();
@@ -395,6 +402,7 @@ export class MatchEngine {
       difficulty: this.customDifficulty || this.difficultyKey,
       halfDurationSec: this.halfDurationSec,
       goldenGoal: this.goldenGoal,
+      shootout: this.shootoutEnabled,
     });
   }
 
@@ -2308,8 +2316,11 @@ export class MatchEngine {
     clearLiveSetPiece(this);
     this._resetShotCharge();
     // no freeze: the ball runs on and the players wind down until the half-time / full-time handoff
-    const toExtraTime = this.half >= 2 && this.goldenGoal && this.score.red === this.score.blue;
-    beginWindDown(this, this.half === 1 || toExtraTime ? 'halftime' : 'fulltime');
+    const level = this.score.red === this.score.blue;
+    // penalties: level after 90 min, or (golden goal on) after the one extra-time period
+    const toShootout = !golden && this.half >= 2 && level && this.shootoutEnabled && (!this.goldenGoal || this.half >= 3);
+    const toExtraTime = this.half >= 2 && this.goldenGoal && level && !toShootout;
+    beginWindDown(this, this.half === 1 || toExtraTime || toShootout ? 'halftime' : 'fulltime');
     for (const p of this.players) p.hasBall = false;
     if (this.half === 1) {
       this.phase = 'halftime';
@@ -2317,21 +2328,41 @@ export class MatchEngine {
       this._emitEvent({ type: 'halftime', score: { ...this.score } });
       return;
     }
+    if (toShootout) {
+      this.phase = 'halftime';
+      this.phaseTimer = MATCH_TIMINGS.HALFTIME_PAUSE_SEC;
+      this._pendingShootout = true;
+      this._emitEvent({ type: 'halftime', score: { ...this.score }, shootout: true });
+      return;
+    }
     // Twierdza Reymonta: level after full time (or after an extra-time period) -> golden-goal extra time
-    if (this.goldenGoal && this.score.red === this.score.blue) {
+    if (toExtraTime) {
       this.phase = 'halftime';
       this.phaseTimer = MATCH_TIMINGS.HALFTIME_PAUSE_SEC;
       this._emitEvent({ type: 'halftime', score: { ...this.score }, extraTime: this.half - 1 });
       return;
     }
+    this._finishMatch();
+  }
+
+  /** Full time (after the last whistle or the penalty shootout): the summary follows. */
+  _finishMatch() {
     this.phase = 'fulltime';
     this.input.setInMatch(false);
+    const so = shootoutSnapshot(this.shootout);
     this._emitEvent({
       type: 'fulltime',
       score: { ...this.score },
       stats: this._cloneStats(),
       scorers: this.scorers.slice(),
+      ...(so ? { shootout: { red: so.red, blue: so.blue, winner: so.winner } } : {}),
     });
+  }
+
+  /** Winner of the match: more goals, or the penalty shootout; null = a draw. */
+  winner() {
+    if (this.score.red !== this.score.blue) return this.score.red > this.score.blue ? 'red' : 'blue';
+    return this.shootout?.winner || null;
   }
 
   /**
@@ -2460,6 +2491,15 @@ export class MatchEngine {
     }
 
     // -----------------------------------------------------------------------
+    // PENALTY SHOOTOUT (shootout.js): between kicks ('shootout') and the struck ball ('playing')
+    // -----------------------------------------------------------------------
+    if (this.shootout && !this.shootout.done) {
+      consumeAllActions();
+      stepShootout(this, dt);
+      return;
+    }
+
+    // -----------------------------------------------------------------------
     // PHASE: GOAL CELEBRATION (2.8s)
     // -----------------------------------------------------------------------
     if (this.phase === 'goal') {
@@ -2497,6 +2537,12 @@ export class MatchEngine {
       stepWindDown(this, dt);
       if (this.phaseTimer <= 0) {
         this.windDown = null;
+        if (this._pendingShootout) {
+          this._pendingShootout = false;
+          beginShootout(this);
+          this._emitStateChange();
+          return;
+        }
         if (this.half >= 2) {
           // golden-goal extra time: a new period, ends changed again, the kickoff alternates (red first)
           this.half += 1;
@@ -2661,6 +2707,8 @@ export class MatchEngine {
       halfDurationSec: this.halfDurationSec,
       extraTime: this.inExtraTime ? this.half - 2 : 0, // golden-goal period (1, 2, ...) or 0
       goldenGoal: Boolean(this.goldenGoal),
+      shootout: shootoutSnapshot(this.shootout), // penalty shootout: { kicks, red, blue, next, done, winner } | null
+      shootoutNext: Boolean(this._pendingShootout), // the break before it
       ...sidesSnapshot(), // sidesSwapped + attackDir { red, blue } (ends change at half time)
       score: { red: this.score.red, blue: this.score.blue },
       ball: {

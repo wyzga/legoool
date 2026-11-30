@@ -260,7 +260,7 @@ export class MatchStats {
   // --------------------------------------------------------------------------------------------
   handleEvent(evt) {
     const type = evt?.type;
-    if (!type) return;
+    if (!type || evt.shootout) return; // penalty shootout kicks are not match stats
     const pid = evt.playerId ?? null;
 
     switch (type) {

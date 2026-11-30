@@ -200,6 +200,24 @@ async function bootstrap() {
         startCelebration();
     };
 
+    // Penalty shootout (shootout.js): toasts + crowd for the start, every kick and the result
+    const shootoutFeedback = (ev, myTeam) => {
+      if (ev.type === 'shootout_start') {
+        matchHud?.showToast('Rzuty karne!', 2200);
+      } else if (ev.type === 'shootout_kick') {
+        if (ev.scored) {
+          world?.triggerCrowdExcitement?.(ev.team === myTeam ? 1.0 : 0.5);
+          engine?.rumble?.({ duration: 220, strong: 0.5, weak: 0.5 });
+        } else {
+          world?.triggerCrowdExcitement?.(ev.team === myTeam ? 0.4 : 0.95);
+        }
+        matchHud?.showToast(ev.scored ? 'Gol!' : ev.saved ? 'Obronił!' : 'Pudło!', 1500);
+      } else if (ev.type === 'shootout_end') {
+        world?.triggerCrowdExcitement?.(ev.winner === myTeam ? 1.2 : 0.6);
+        matchHud?.showToast(ev.winner === myTeam ? 'Wygrana w rzutach karnych!' : 'Przegrana w rzutach karnych', 2800);
+      }
+    };
+
     const handleMatchEvent = (evt) => {
       const eventObj = typeof evt === 'string' ? { type: evt } : evt;
       const type = eventObj?.type;
@@ -223,7 +241,8 @@ async function bootstrap() {
           break;
         case 'halftime':
           // Twierdza Reymonta: a level score after 90 min (or an extra-time period) -> golden goal
-          if (eventObj.extraTime) matchHud?.showToast('Remis! Dogrywka: złota bramka', 2600);
+          if (eventObj.shootout) matchHud?.showToast('Remis! Rzuty karne', 2600);
+          else if (eventObj.extraTime) matchHud?.showToast('Remis! Dogrywka: złota bramka', 2600);
           else matchHud?.showToast('Przerwa', 2000);
           break;
         case 'second_half': {
@@ -247,6 +266,11 @@ async function bootstrap() {
         case 'one_two':
           world?.triggerCrowdExcitement?.(0.55);
           matchHud?.showToast('Klepka!', 1200);
+          break;
+        case 'shootout_start':
+        case 'shootout_kick':
+        case 'shootout_end':
+          shootoutFeedback(eventObj, 'red');
           break;
         case 'near_miss':
           world?.triggerCrowdExcitement?.(0.8);
@@ -429,6 +453,7 @@ async function bootstrap() {
         blueSquad: club.squad.slice(0, 6),
         difficulty: fortressDifficulty(raw.difficulty || 'normal', club.strength, matchIndex),
         goldenGoal: true,
+        shootout: true, // still level after one extra-time period: penalties
         fortress: { club, clubId: club.id, matchIndex, matchNo: matchIndex + 1, total: FORTRESS_LENGTH, runId: run.id },
       };
     };
@@ -477,9 +502,11 @@ async function bootstrap() {
       }
       const scorers = fortressScorers(evt?.scorers || engine.scorers);
       const score = evt?.score || state.score;
+      const pens = state.shootout?.done ? state.shootout : null;
       const outcome = fortressRun.recordResult({
         red: score.red,
         blue: score.blue,
+        pens: pens ? { red: pens.red, blue: pens.blue, winner: pens.winner } : null,
         extraTime: (state.extraTime || 0) > 0,
         xg,
         scorers,
@@ -519,6 +546,7 @@ async function bootstrap() {
         difficulty: config.difficulty,
         halfDurationSec: config.halfDurationSec,
         goldenGoal: Boolean(config.goldenGoal),
+        shootout: Boolean(config.shootout),
       });
       // Twierdza: from the kickoff on, leaving the match (pause menu, refresh, closing the page) is a defeat
       if (config.mode === 'fortress') fortressRun.markInProgress();
@@ -940,11 +968,13 @@ async function bootstrap() {
         } else if (ev.type === 'save') {
           world?.triggerCrowdExcitement?.(ev.spectacular ? 1.1 : 0.95);
           world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
+        } else if (ev.type === 'shootout_start' || ev.type === 'shootout_kick' || ev.type === 'shootout_end') {
+          shootoutFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'one_two') {
           world?.triggerCrowdExcitement?.(0.55);
           matchHud?.showToast('Klepka!', 1200);
         } else if (ev.type === 'halftime') {
-          matchHud?.showToast(ev.extraTime ? 'Remis! Dogrywka: złota bramka' : 'Przerwa', 2000);
+          matchHud?.showToast(ev.shootout ? 'Remis! Rzuty karne' : ev.extraTime ? 'Remis! Dogrywka: złota bramka' : 'Przerwa', 2000);
         } else if (ev.type === 'second_half') {
           matchHud?.showToast('Druga połowa — zmiana stron', 2000);
         }

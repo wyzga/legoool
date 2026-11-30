@@ -273,6 +273,11 @@ export class OnlineScreen {
       this.client.updateLobby({ goldenGoal: !this.lobby?.settings?.goldenGoal, ready: false });
       return;
     }
+
+    if (action === 'toggle-pens' && this.client.team === 'red') {
+      this.client.updateLobby({ shootout: this.lobby?.settings?.shootout === false, ready: false });
+      return;
+    }
   }
 
   _onInput(e) {
@@ -659,6 +664,13 @@ export class OnlineScreen {
           <div class="pill-group">
             <button type="button" class="pill-btn ${!s.goldenGoal ? 'is-active' : ''}" data-action="toggle-gg" ${isHost && s.goldenGoal ? '' : 'disabled'} aria-pressed="${!s.goldenGoal}">Nie</button>
             <button type="button" class="pill-btn ${s.goldenGoal ? 'is-active' : ''}" data-action="toggle-gg" ${isHost && !s.goldenGoal ? '' : 'disabled'} aria-pressed="${Boolean(s.goldenGoal)}">Tak</button>
+          </div>
+        </div>
+        <div class="ol-set-row">
+          <span class="setting-label">Karne po remisie</span>
+          <div class="pill-group">
+            <button type="button" class="pill-btn ${s.shootout === false ? 'is-active' : ''}" data-action="toggle-pens" ${isHost && s.shootout !== false ? '' : 'disabled'} aria-pressed="${s.shootout === false}">Nie</button>
+            <button type="button" class="pill-btn ${s.shootout !== false ? 'is-active' : ''}" data-action="toggle-pens" ${isHost && s.shootout === false ? '' : 'disabled'} aria-pressed="${s.shootout !== false}">Tak</button>
           </div>
         </div>
         ${isHost ? '' : `<p class="ol-note">Ustawienia meczu wybiera gospodarz.</p>`}

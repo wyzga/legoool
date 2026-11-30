@@ -1029,6 +1029,24 @@
   outline-offset: 2px;
 }
 
+/* Friendly: a level score goes to penalties (on) or stays a draw (off) — draftScreen set-draw */
+.draft-pens-btn {
+  font-size: 16px;
+  color: var(--text-2);
+}
+
+.draft-pens-btn .ico {
+  color: var(--text-3);
+}
+
+.draft-pens-btn.is-on {
+  color: var(--white);
+}
+
+.draft-pens-btn.is-on .ico {
+  color: #3ddc84;
+}
+
 .bench-club-crest {
   align-self: center;
   height: 30px;

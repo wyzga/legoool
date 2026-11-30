@@ -73,6 +73,8 @@ function compactState(state, superSnap, tick) {
     halfDurationSec: state.halfDurationSec,
     extraTime: state.extraTime,
     goldenGoal: state.goldenGoal,
+    shootout: state.shootout,
+    shootoutNext: state.shootoutNext,
     sidesSwapped: state.sidesSwapped,
     attackDir: state.attackDir,
     score: state.score,
@@ -149,6 +151,7 @@ export class MatchRoom {
       halfDurationSec: 120,
       weather: 'clear',
       goldenGoal: false,
+      shootout: true, // level at the end (after the golden-goal period when that is on): penalties
       blueClubId: null, // null = Wisła Niebiescy (away), else club id from Twierdza Reymonta
     };
 
@@ -350,7 +353,7 @@ export class MatchRoom {
     if (Array.isArray(msg.squad) && msg.squad.length >= 6) {
       slot.squad = sanitizeSquad(msg.squad, this.defaultSquads[team]);
     }
-    // Host (red) controls match settings (duration, weather, goldenGoal)
+    // Host (red) controls match settings (duration, weather, goldenGoal, shootout)
     if (team === 'red') {
       if ([60, 120, 180].includes(Number(msg.halfDurationSec))) {
         this.settings.halfDurationSec = Number(msg.halfDurationSec);
@@ -360,6 +363,9 @@ export class MatchRoom {
       }
       if (typeof msg.goldenGoal === 'boolean') {
         this.settings.goldenGoal = msg.goldenGoal;
+      }
+      if (typeof msg.shootout === 'boolean') {
+        this.settings.shootout = msg.shootout;
       }
     }
     // Guest (blue) can choose Wisła Niebiescy (null) OR any Twierdza club id
@@ -465,6 +471,7 @@ export class MatchRoom {
       difficulty: PVP_DIFFICULTY,
       halfDurationSec: this.settings.halfDurationSec,
       goldenGoal: this.settings.goldenGoal,
+      shootout: this.settings.shootout !== false,
     });
 
     this.broadcast({

@@ -225,6 +225,7 @@ export class MatchHud {
               <span class="sb-half" data-el="half">1. połowa</span>
             </span>
           </div>
+          <div class="sb-shootout hidden" data-el="shootout" role="img" aria-label="Rzuty karne"></div>
           <div class="hud-event-toast" data-el="toast" role="status" aria-live="polite"></div>
         </div>
 
@@ -692,8 +693,40 @@ export class MatchHud {
     this._els['goal-banner']?.classList.remove('is-visible');
   }
 
+  /** Penalty shootout strip under the scorebug: one row per team, a dot per kick (scored / missed / next). */
+  _renderShootout(so) {
+    const el = this._els.shootout;
+    if (!el) return;
+    const key = so ? `${so.kicks.length}|${so.next}|${so.done}` : '';
+    if (key === this._lastShootoutKey) return;
+    this._lastShootoutKey = key;
+    if (!so) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    const taken = (team) => so.kicks.filter((k) => k.team === team);
+    const slots = Math.max(so.rounds || 5, taken('red').length + (so.next === 'red' ? 1 : 0), taken('blue').length + (so.next === 'blue' ? 1 : 0));
+    const row = (team) => {
+      const ks = taken(team);
+      let dots = '';
+      for (let i = 0; i < slots; i++) {
+        const k = ks[i];
+        const cls = k ? (k.scored ? 'is-goal' : 'is-miss') : i === ks.length && so.next === team ? 'is-next' : '';
+        dots += `<i class="sbs-dot ${cls}"></i>`;
+      }
+      const code = escapeHtml(TEAM_NAMES[team].code || team);
+      return `<span class="sbs-row is-${team}${so.winner === team ? ' is-winner' : ''}"><b class="sbs-code">${code}</b><span class="sbs-dots">${dots}</span><b class="sbs-n">${team === 'red' ? so.red : so.blue}</b></span>`;
+    };
+    el.innerHTML = `<span class="sbs-tab">Karne</span><span class="sbs-rows">${row('red')}${row('blue')}</span>`;
+    el.setAttribute('aria-label', `Rzuty karne ${so.red}:${so.blue}`);
+    el.classList.remove('hidden');
+  }
+
   resetMatchUi() {
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
+    this._lastShootoutKey = null;
+    this._renderShootout(null);
     this._lastControlledId = null;
     this._lastScoreKey = '';
     this._lastClockText = '';
@@ -744,8 +777,18 @@ export class MatchHud {
     const clockText = formatClock(state.displayClockSec ?? state.clockSec ?? 0) + (state.stoppageSec > 0 ? ` +${added}` : '');
     let halfText = state.half === 2 ? '2. połowa' : '1. połowa';
     if (state.extraTime > 0) halfText = state.extraTime > 1 ? `Dogrywka ${state.extraTime}` : 'Dogrywka';
-    if (state.phase === 'halftime') halfText = state.half >= 3 ? `Przed dogrywką ${state.half - 1}` : state.half === 2 ? 'Przed dogrywką' : 'Przerwa';
-    else if (state.phase === 'fulltime') halfText = state.extraTime > 0 ? 'Koniec · dogr.' : 'Koniec';
+    if (state.phase === 'halftime') {
+      halfText = state.shootoutNext
+        ? 'Przed karnymi'
+        : state.half >= 3
+          ? `Przed dogrywką ${state.half - 1}`
+          : state.half === 2
+            ? 'Przed dogrywką'
+            : 'Przerwa';
+    } else if (state.phase === 'fulltime') {
+      halfText = state.shootout ? 'Koniec · karne' : state.extraTime > 0 ? 'Koniec · dogr.' : 'Koniec';
+    } else if (state.shootout) halfText = 'Rzuty karne';
+    this._renderShootout(state.shootout || null);
     if (clockText !== this._lastClockText || halfText !== this._lastHalfText) {
       const halfChanged = Boolean(this._lastHalfText) && halfText !== this._lastHalfText;
       this._lastClockText = clockText;
@@ -863,12 +906,16 @@ export class MatchHud {
     const blue = state.score?.blue ?? 0;
     let headline = 'Remis';
     let winner = '';
+    const pens = state.shootout?.done ? state.shootout : null;
     if (red > blue) {
       headline = winnerHeadline('red');
       winner = 'red';
     } else if (blue > red) {
       headline = winnerHeadline('blue');
       winner = 'blue';
+    } else if (pens?.winner) {
+      winner = pens.winner;
+      headline = `${winnerHeadline(winner)} po karnych`;
     }
 
     const scorers = Array.isArray(state.scorers) ? state.scorers : [];
@@ -979,6 +1026,7 @@ export class MatchHud {
           <span class="ft-team ft-team-blue">${escapeHtml(TEAM_NAMES.blue.full)}</span>
           <span class="ft-crest">${teamCrestImg('blue')}</span>
         </div>
+        ${pens ? `<span class="ft-pens">Rzuty karne ${pens.red}–${pens.blue}</span>` : ''}
       </div>
       <div class="ft-scorers">
         <ul class="ft-scorers-col ft-scorers-red" aria-label="Strzelcy: ${escapeHtml(TEAM_NAMES.red.full)}">${formatScorerList(redScorers)}</ul>
