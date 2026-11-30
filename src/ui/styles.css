@@ -3951,19 +3951,19 @@ body.is-touch .draft-sound-key {
   }
 }
 
-/* --- Phone held sideways: the game runs upright (src/game/mobileFullscreen.js) ------------------- */
+/* --- Phone held upright: the game runs sideways (src/game/mobileFullscreen.js) ------------------- */
 .wl-rotate {
   display: none;
 }
 
-@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+@media (orientation: portrait) and (max-width: 540px) and (pointer: coarse) {
   .wl-rotate {
     position: fixed;
     inset: 0;
     z-index: 100000;
     display: grid;
     place-items: center;
-    padding: 20px max(24px, env(safe-area-inset-right)) 20px max(24px, env(safe-area-inset-left));
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
     background: #040c1d;
     color: #fff;
     font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
@@ -4011,7 +4011,7 @@ body.is-touch .draft-sound-key {
 }
 
 .wl-rotate-ico .wl-rot-phone {
-  transform-origin: 30px 32px;
+  transform-origin: 32px 30px;
   animation: wl-rotate-phone 2.4s ease-out infinite;
 }
 

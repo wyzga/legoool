@@ -1,9 +1,9 @@
-// Mobile: full screen + portrait, in the menus and in the match.
+// Mobile: full screen + landscape, in the menus and in the match.
 // Browsers only allow requestFullscreen() inside a user gesture, so we ask on the very first tap
 // (and on every later one while the page isn't full screen, e.g. after a swipe out of it), then lock
-// the screen upright. Where the lock is not available (iPhone Safari, browsers without the API) a phone
-// held sideways gets a full-screen "Obróć telefon pionowo" card instead (CSS, .wl-rotate) and an offline
-// match pauses (onPhoneLandscape). Tablets keep both orientations.
+// the screen sideways. Where the lock is not available (iPhone Safari, browsers without the API) a phone
+// held upright gets a full-screen "Obróć telefon poziomo" card instead (CSS, .wl-rotate) and an offline
+// match pauses (onPhonePortrait). Tablets keep both orientations.
 // iPhone Safari has no element Fullscreen API: there we show a one-time hint to add the game to the
 // home screen (manifest.webmanifest + apple-mobile-web-app-capable give a chrome-less app from there).
 
@@ -17,8 +17,8 @@ const isStandalone = () =>
 
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 
-/** A phone held sideways (the short side under ~540 px): the layouts are made for portrait. */
-export const PHONE_LANDSCAPE_MQ = '(orientation: landscape) and (max-height: 540px) and (pointer: coarse)';
+/** A phone held upright (the short side under ~540 px): the game is played sideways. */
+export const PHONE_PORTRAIT_MQ = '(orientation: portrait) and (max-width: 540px) and (pointer: coarse)';
 
 function requestFs() {
   const el = document.documentElement;
@@ -32,17 +32,17 @@ function requestFs() {
   }
 }
 
-function lockPortrait() {
+function lockLandscape() {
   try {
-    const p = screen.orientation?.lock?.('portrait');
+    const p = screen.orientation?.lock?.('landscape');
     if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch {
-    /* not supported (iOS): the rotate card covers a sideways phone instead */
+    /* not supported (iOS): the rotate card covers an upright phone instead */
   }
 }
 
 const ROTATE_ICON =
-  '<svg viewBox="0 0 64 64" aria-hidden="true"><rect class="wl-rot-phone" x="8" y="20" width="44" height="24" rx="4"/><path class="wl-rot-arrow" d="M40 6a20 20 0 0 1 14 14" /><path class="wl-rot-arrow" d="M50 10l4 10 -9 -2"/></svg>';
+  '<svg viewBox="0 0 64 64" aria-hidden="true"><rect class="wl-rot-phone" x="20" y="8" width="24" height="44" rx="4"/><path class="wl-rot-arrow" d="M50 40a20 20 0 0 1-14 14" /><path class="wl-rot-arrow" d="M36 50l0 5 5 -1"/></svg>';
 
 function installRotateCard() {
   const el = document.createElement('div');
@@ -51,8 +51,8 @@ function installRotateCard() {
   el.innerHTML = `
     <div class="wl-rotate-card">
       <span class="wl-rotate-ico">${ROTATE_ICON}</span>
-      <strong>Obróć telefon pionowo</strong>
-      <span class="wl-rotate-sub">Gra na telefonie działa w pionie</span>
+      <strong>Obróć telefon poziomo</strong>
+      <span class="wl-rotate-sub">Gra na telefonie działa w poziomie</span>
     </div>`;
   document.body.appendChild(el);
   return el;
@@ -88,9 +88,54 @@ function showHomeScreenHint() {
   setTimeout(() => el.remove(), 9000);
 }
 
-/** cb(true) when a phone turns sideways (the rotate card is up), cb(false) when it is upright again. */
-export function onPhoneLandscape(cb) {
-  const mq = window.matchMedia?.(PHONE_LANDSCAPE_MQ);
+// ---------------------------------------------------------------------------------------------------
+// Menus on a phone held sideways: the screens are laid out for a window at least ~600 px tall (start,
+// draft, Twierdza, online lobby, modals). Below that their compact rules stack everything into one tall
+// scrolling column with desktop-sized type. Instead, while a menu is up, the page lays itself out as a
+// MENU_VIEWPORT_H px tall window (meta viewport width) and the browser scales it down to the screen:
+// the same landscape layout as on a laptop, just smaller. The match keeps width=device-width (HUD and
+// touch controls are sized for the phone).
+// ---------------------------------------------------------------------------------------------------
+const DEFAULT_VIEWPORT = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
+const MENU_VIEWPORT_H = 600;
+const vp = { content: DEFAULT_VIEWPORT, scale: 1, inMenu: null };
+
+function applyViewport() {
+  const meta = document.querySelector('meta[name="viewport"]');
+  if (!meta || !isTouchDevice()) return;
+  // visible size in device-width CSS px (undo our own scale)
+  const dw = window.innerWidth * vp.scale;
+  const dh = window.innerHeight * vp.scale;
+  let content = DEFAULT_VIEWPORT;
+  let scale = 1;
+  if (vp.inMenu && dw > dh && dh > 0 && dh < MENU_VIEWPORT_H - 20) {
+    const w = Math.round(Math.min(1500, Math.max(1100, (MENU_VIEWPORT_H * dw) / dh)) / 10) * 10;
+    scale = Math.round((dw / w) * 10000) / 10000;
+    content = `width=${w}, initial-scale=${scale}, minimum-scale=${scale}, maximum-scale=${scale}, user-scalable=no, viewport-fit=cover`;
+  }
+  if (content === vp.content) return;
+  vp.content = content;
+  vp.scale = scale;
+  meta.setAttribute('content', content);
+}
+
+/**
+ * Call every frame (cheap): inMenu = a menu screen is up (not the match / intro). Switches the layout
+ * viewport when that changes; window resizes (rotation, URL bar) re-check on their own.
+ */
+export function syncMenuViewport(inMenu) {
+  if (vp.inMenu === inMenu) return;
+  if (vp.inMenu === null && isTouchDevice()) {
+    window.addEventListener('resize', applyViewport, { passive: true });
+    window.addEventListener('orientationchange', applyViewport, { passive: true });
+  }
+  vp.inMenu = inMenu;
+  applyViewport();
+}
+
+/** cb(true) when a phone is turned upright (the rotate card is up), cb(false) when it is sideways again. */
+export function onPhonePortrait(cb) {
+  const mq = window.matchMedia?.(PHONE_PORTRAIT_MQ);
   if (!mq) return () => {};
   const h = () => cb(mq.matches);
   mq.addEventListener?.('change', h);
@@ -103,7 +148,7 @@ export function installMobileFullscreen() {
   const cleanups = [() => card.remove()];
 
   if (isStandalone()) {
-    lockPortrait(); // installed app: the manifest asks for portrait already; the lock covers older Androids
+    lockLandscape(); // installed app: the manifest asks for landscape already; the lock covers older Androids
     return () => cleanups.forEach((f) => f());
   }
 
@@ -123,7 +168,7 @@ export function installMobileFullscreen() {
     if (fsElement() || busy) return;
     busy = true;
     requestFs()
-      .then(lockPortrait)
+      .then(lockLandscape)
       .catch(() => {})
       .finally(() => {
         busy = false;

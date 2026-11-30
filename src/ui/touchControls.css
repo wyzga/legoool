@@ -407,7 +407,7 @@ body.ss-in-zone .tc-btn-shoot {
   }
 }
 
-/* Portrait (phones always play upright): sit above the HUD's bottom row (player card / minimap) */
+/* Portrait (tablets held upright): sit above the HUD's bottom row (player card / minimap) */
 @media (orientation: portrait) {
   .tc-actions {
     bottom: calc(112px + var(--tc-safe-b));

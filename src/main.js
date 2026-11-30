@@ -27,7 +27,7 @@ import { packInputFrame } from './game/remoteInput.js';
 import { MatchStats } from './game/matchStats.js';
 import { GoalReplay } from './game/replay.js';
 import { SetPieceHud } from './ui/setPieceHud.js';
-import { installMobileFullscreen, onPhoneLandscape } from './game/mobileFullscreen.js';
+import { installMobileFullscreen, onPhonePortrait, syncMenuViewport } from './game/mobileFullscreen.js';
 import { WEATHER_RULES, WEATHER_CAPTIONS, resolveWeather, setWeatherRules } from './game/weatherRules.js';
 import { WeatherAmbience } from './game/weatherAudio.js';
 import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
@@ -335,9 +335,9 @@ async function bootstrap() {
       }
     };
 
-    // Phone turned sideways (the rotate card covers the screen): an offline match waits on the pause menu
-    onPhoneLandscape((sideways) => {
-      if (!sideways || appMode !== 'match' || !engine) return;
+    // Phone turned upright (the rotate card covers the screen): an offline match waits on the pause menu
+    onPhonePortrait((upright) => {
+      if (!upright || appMode !== 'match' || !engine) return;
       const st = engine.getState?.();
       if (st && !st.paused && st.phase !== 'fulltime' && st.phase !== 'idle') engine.togglePause();
     });
@@ -1233,6 +1233,8 @@ async function bootstrap() {
 
       engine?.pollInput?.(dt);
       intro?.update(dt);
+      // phone held sideways: menus lay out as a taller window, scaled to the screen (mobileFullscreen.js)
+      syncMenuViewport(appMode !== 'match' && appMode !== 'online_match' && appMode !== 'intro');
 
       if (appMode === 'online_match') {
         const basis = world.getScreenBasis?.();
