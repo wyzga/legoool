@@ -84,6 +84,8 @@ export class MatchEngine {
     onPauseToggle = null,
     onGamepadChange = null,
     onUiNav = null,
+    inputs = null,
+    humanTeams = ['red'],
   } = {}) {
     this.callbacks = {
       onGoal,
@@ -95,30 +97,37 @@ export class MatchEngine {
       onUiNav,
     };
 
-    this.input = new InputController({
-      onCameraToggle: () => {
-        if (typeof this.callbacks.onCameraToggle === 'function') {
-          this.callbacks.onCameraToggle();
-        }
-      },
-      onPauseToggle: () => {
-        if (typeof this.callbacks.onPauseToggle === 'function') {
-          this.callbacks.onPauseToggle();
-        } else {
-          this.togglePause();
-        }
-      },
-      onGamepadChange: (info) => {
-        if (typeof this.callbacks.onGamepadChange === 'function') {
-          this.callbacks.onGamepadChange(info);
-        }
-      },
-      onUiNav: (nav) => {
-        if (typeof this.callbacks.onUiNav === 'function') {
-          this.callbacks.onUiNav(nav);
-        }
-      },
-    });
+    this.humanTeams = Array.isArray(humanTeams) && humanTeams.length ? humanTeams.slice() : ['red'];
+    this.input =
+      inputs?.red ||
+      new InputController({
+        onCameraToggle: () => {
+          if (typeof this.callbacks.onCameraToggle === 'function') {
+            this.callbacks.onCameraToggle();
+          }
+        },
+        onPauseToggle: () => {
+          if (typeof this.callbacks.onPauseToggle === 'function') {
+            this.callbacks.onPauseToggle();
+          } else {
+            this.togglePause();
+          }
+        },
+        onGamepadChange: (info) => {
+          if (typeof this.callbacks.onGamepadChange === 'function') {
+            this.callbacks.onGamepadChange(info);
+          }
+        },
+        onUiNav: (nav) => {
+          if (typeof this.callbacks.onUiNav === 'function') {
+            this.callbacks.onUiNav(nav);
+          }
+        },
+      });
+    this.inputs = {
+      red: this.input,
+      blue: inputs?.blue || null,
+    };
 
     this.phase = 'idle'; // 'idle' | 'kickoff' | 'playing' | 'set_piece' | 'goal' | 'halftime' | 'fulltime'
     this.phaseTimer = 0;
@@ -129,6 +138,7 @@ export class MatchEngine {
     this.difficulty = DIFFICULTY.normal;
     this.halfDurationSec = 120;
     this.half = 1;
+    this.sidesSwapped = false;
     this.clockSec = 0;
     this.stoppageSec = 0; // added time played past the end of the current half
     this.kickoffTeam = 'red';
@@ -138,14 +148,14 @@ export class MatchEngine {
     this.players = [];
     this.ball = createBallState();
 
-    this.controlledId = null;
-    this.passTargetId = null;
-
-    // Shot charge state for Red user
-    this.chargingShot = false;
-    this.shotChargeTime = 0;
-    this.shotCharge = 0;
-    this.firstTouchBuffer = null; // queued one-touch pass / volley while a friendly pass arrives
+    this.controlledIds = { red: null, blue: null };
+    this.passTargetIds = { red: null, blue: null };
+    this._charge = {
+      red: { charging: false, time: 0, value: 0, finesse: false },
+      blue: { charging: false, time: 0, value: 0, finesse: false },
+    };
+    this._firstTouchBuffers = { red: null, blue: null };
+    this.userControlLocks = { red: false, blue: false };
 
     // Set piece state (quick 0.8s reset for throw_in, corner, goal_kick)
     this.setPiece = null;
@@ -236,7 +246,10 @@ export class MatchEngine {
   }
 
   get sidesSwapped() {
-    return sidesSnapshot().sidesSwapped;
+    return Boolean(this._sidesSwapped);
+  }
+  set sidesSwapped(v) {
+    this._sidesSwapped = Boolean(v);
   }
 
   _emitEvent(evt) {
@@ -337,6 +350,7 @@ export class MatchEngine {
     this.halfDurationSec = Math.max(30, Number(halfDurationSec) || 120);
 
     this.half = 1;
+    this.sidesSwapped = false;
     setSidesSwapped(false); // every new match / rematch starts with red attacking +X
     this.clockSec = 0;
     this.stoppageSec = 0;
@@ -350,16 +364,22 @@ export class MatchEngine {
     this.setPieceLive = null;
     this.cards = [];
     this.sentOff = [];
-    this._resetShotCharge();
+    this._resetShotCharge('red');
+    this._resetShotCharge('blue');
+    this._firstTouchBuffers.red = null;
+    this._firstTouchBuffers.blue = null;
 
     this.players = [
       ...this._createTeamPlayers('red', this.redSquadData),
       ...this._createTeamPlayers('blue', this.blueSquadData),
     ];
 
-    this.input.setInMatch(true);
-    this.input.setPaused(false);
-    this.input.reset();
+    for (const team of this.humanTeams) {
+      const inp = this.getInput(team);
+      inp?.setInMatch?.(true);
+      inp?.setPaused?.(false);
+      inp?.reset?.();
+    }
 
     this._setupKickoff('red');
     this._emitStateChange();
@@ -377,14 +397,19 @@ export class MatchEngine {
   }
 
   returnToDraft() {
+    this.sidesSwapped = false;
     setSidesSwapped(false);
     this.phase = 'idle';
     this.paused = false;
     this.windDown = null;
     this.setPiece = null;
-    this._resetShotCharge();
-    this.input.setInMatch(false);
-    this.input.setPaused(false);
+    this._resetShotCharge('red');
+    this._resetShotCharge('blue');
+    for (const team of this.humanTeams) {
+      const inp = this.getInput(team);
+      inp?.setInMatch?.(false);
+      inp?.setPaused?.(false);
+    }
     this._emitStateChange();
   }
 
@@ -408,45 +433,94 @@ export class MatchEngine {
     return true;
   }
 
-  switchPlayer() {
+  get controlledId() {
+    return this.controlledIds.red;
+  }
+  set controlledId(v) {
+    this.controlledIds.red = v;
+  }
+  get passTargetId() {
+    return this.passTargetIds.red;
+  }
+  set passTargetId(v) {
+    this.passTargetIds.red = v;
+  }
+  get shotCharge() {
+    return this._charge.red.value;
+  }
+  set shotCharge(v) {
+    this._charge.red.value = v;
+  }
+  get chargingShot() {
+    return this._charge.red.charging;
+  }
+  set chargingShot(v) {
+    this._charge.red.charging = Boolean(v);
+  }
+  get userControlLock() {
+    return this.userControlLocks.red;
+  }
+  set userControlLock(v) {
+    const b = Boolean(v);
+    this.userControlLocks.red = b;
+    this.userControlLocks.blue = b;
+  }
+
+  isHumanTeam(team) {
+    return this.humanTeams.includes(team);
+  }
+
+  getInput(team = 'red') {
+    return this.inputs[team] || this.input;
+  }
+
+  getControlledId(team = 'red') {
+    return this.controlledIds[team] ?? null;
+  }
+
+  isControlledId(id) {
+    return Boolean(id && (id === this.controlledIds.red || id === this.controlledIds.blue));
+  }
+
+  switchPlayer(team = 'red') {
     if (this.phase !== 'playing' && this.phase !== 'kickoff') return null;
-    const redOutfield = this.players.filter((p) => p.team === 'red' && !p.isGK);
-    if (redOutfield.length === 0) return null;
+    const outfield = this.players.filter((p) => p.team === team && !p.isGK);
+    if (outfield.length === 0) return null;
 
     // Sort by proximity to ball
-    redOutfield.sort(
+    outfield.sort(
       (a, b) =>
         Math.hypot(a.pos.x - this.ball.pos.x, a.pos.z - this.ball.pos.z) -
         Math.hypot(b.pos.x - this.ball.pos.x, b.pos.z - this.ball.pos.z)
     );
 
     // Pick closest; if already controlling closest, cycle to 2nd closest so Q always feels responsive
-    let chosen = redOutfield[0];
-    if (chosen.id === this.controlledId && redOutfield.length > 1) {
-      chosen = redOutfield[1];
+    let chosen = outfield[0];
+    if (chosen.id === this.controlledIds[team] && outfield.length > 1) {
+      chosen = outfield[1];
     }
 
-    this._setControlled(chosen.id);
-    this._resetShotCharge();
+    this._setControlled(chosen.id, team);
+    this._resetShotCharge(team);
     return chosen.id;
   }
 
-  /** Control the Red outfielder nearest the ball; stays on the current one if he already is. */
-  _switchToNearest() {
+  /** Control the team's outfielder nearest the ball; stays on the current one if he already is. */
+  _switchToNearest(team = 'red') {
     if (this.phase !== 'playing' && this.phase !== 'kickoff') return null;
     let best = null;
     let bestD = Infinity;
     for (const p of this.players) {
-      if (p.team !== 'red' || p.isGK) continue;
+      if (p.team !== team || p.isGK) continue;
       const d = Math.hypot(p.pos.x - this.ball.pos.x, p.pos.z - this.ball.pos.z);
       if (d < bestD) {
         bestD = d;
         best = p;
       }
     }
-    if (best && best.id !== this.controlledId) {
-      this._setControlled(best.id);
-      this._resetShotCharge();
+    if (best && best.id !== this.controlledIds[team]) {
+      this._setControlled(best.id, team);
+      this._resetShotCharge(team);
     }
     return best?.id ?? null;
   }
@@ -495,20 +569,22 @@ export class MatchEngine {
     if (active.kickTimer <= 0) active.animState = active.speed < 0.5 ? 'idle' : 'run';
   }
 
-  _setControlled(playerId) {
-    const target = this.players.find((p) => p.id === playerId && p.team === 'red');
+  _setControlled(playerId, team = null) {
+    const target = this.players.find((p) => p.id === playerId && (team ? p.team === team : this.isHumanTeam(p.team)));
     if (!target) return;
-    this.controlledId = target.id;
+    this.controlledIds[target.team] = target.id;
     for (const p of this.players) {
-      p.isControlled = p.id === this.controlledId;
+      p.isControlled = this.isControlledId(p.id);
     }
   }
 
-  _resetShotCharge() {
-    this.chargingShot = false;
-    this.shotChargeTime = 0;
-    this.shotCharge = 0;
-    this._finesseLatched = false;
+  _resetShotCharge(team = 'red') {
+    const c = this._charge[team];
+    if (!c) return;
+    c.charging = false;
+    c.time = 0;
+    c.value = 0;
+    c.finesse = false;
   }
 
   /** Chip aim across the goal mouth: stick side (a little inside the post), else the middle third. */
@@ -566,11 +642,13 @@ export class MatchEngine {
 
     resetBallAt(this.ball, 0, 0, BALL_RADIUS);
 
-    // Control Red striker on kickoff
-    const redFwd =
-      this.players.find((p) => p.team === 'red' && p.slot === 'FWD') ||
-      this.players.find((p) => p.team === 'red' && !p.isGK); // a man short (red card)
-    this._setControlled(redFwd ? redFwd.id : 'red_5');
+    // Control striker on kickoff for each human-controlled team
+    for (const hTeam of this.humanTeams) {
+      const fwd =
+        this.players.find((p) => p.team === hTeam && p.slot === 'FWD') ||
+        this.players.find((p) => p.team === hTeam && !p.isGK); // a man short (red card)
+      this._setControlled(fwd ? fwd.id : `${hTeam}_5`, hTeam);
+    }
 
     this._emitEvent({ type: kickoffKind, half: this.half, team });
   }
@@ -578,14 +656,16 @@ export class MatchEngine {
   /**
    * Ball out: throw-in / corner / goal kick. No hard cut any more (src/game/setPieces.js): the dead ball
    * rolls on briefly and is tossed to the restart spot while everybody runs to set-piece positions; the
-   * taker then plays it (human aims + pass keys for red, AI after a short beat for blue).
+   * taker then plays it (human aims + pass keys, AI after a short beat).
    */
   _setupSetPiece(oob) {
     this.phase = 'set_piece';
     this.phaseTimer = 0;
-    this._resetShotCharge();
+    this._resetShotCharge('red');
+    this._resetShotCharge('blue');
     this.hitStopTimer = 0;
-    this.passTargetId = null;
+    this.passTargetIds.red = null;
+    this.passTargetIds.blue = null;
     this.setPiece = beginSetPiece(this, oob);
 
     // (a foul's 'free_kick' may become 'free_kick_quick' far from goal: report the real restart)
@@ -622,9 +702,9 @@ export class MatchEngine {
       player.gkPose = null;
     }
 
-    // Auto-switch control to whichever Red player (including GK!) receives/catches the ball
-    if (player.team === 'red') {
-      this._setControlled(player.id);
+    // Auto-switch control to whichever human-team player (including GK!) receives/catches the ball
+    if (this.isHumanTeam(player.team)) {
+      this._setControlled(player.id, player.team);
     }
   }
 
@@ -689,9 +769,9 @@ export class MatchEngine {
       pickupCooldown: 0.24,
     });
 
-    // Immediately switch user control to target Red receiver (including GK!) so passing feels snappy & fluid
-    if (passer.team === 'red' && target) {
-      this._setControlled(target.id);
+    // Immediately switch user control to target receiver (including GK!) so passing feels snappy & fluid
+    if (this.isHumanTeam(passer.team) && target) {
+      this._setControlled(target.id, passer.team);
     }
 
     this._emitEvent({
@@ -756,8 +836,8 @@ export class MatchEngine {
       pickupCooldown: 0.24,
     });
 
-    if (passer.team === 'red' && target && !target.isGK) {
-      this._setControlled(target.id);
+    if (this.isHumanTeam(passer.team) && target && !target.isGK) {
+      this._setControlled(target.id, passer.team);
     }
 
     this._emitEvent({
@@ -806,8 +886,8 @@ export class MatchEngine {
       pickupCooldown: 0.26,
     });
 
-    if (passer.team === 'red' && target) {
-      this._setControlled(target.id);
+    if (this.isHumanTeam(passer.team) && target) {
+      this._setControlled(target.id, passer.team);
     }
 
     this._emitEvent({
@@ -1078,26 +1158,28 @@ export class MatchEngine {
     });
   }
 
-  _handleUserControls(dt, actions) {
-    const controlled = this.players.find((p) => p.id === this.controlledId);
-    if (!controlled) return;
-    // Super shot (src/game/superShot.js) owns the input while aiming / during its cinematic
-    if (this.userControlLock) {
-      this.passTargetId = null;
+  _handleUserControls(dt, actions, team = 'red') {
+    const inp = this.getInput(team);
+    const ch = this._charge[team];
+    const controlled = this.players.find((p) => p.id === this.controlledIds[team]);
+    if (!controlled || !inp) return;
+    // Super shot / super tackle owns the input while aiming / during its cinematic
+    if (this.userControlLocks[team]) {
+      this.passTargetIds[team] = null;
       return;
     }
 
-    const move = this.input.getMoveVector();
-    const sprinting = this.input.isSprinting();
+    const move = inp.getMoveVector();
+    const sprinting = inp.isSprinting();
     const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
 
-    // Q / Tab always manually switches controlled Red outfielder
+    // Q / Tab always manually switches controlled outfielder
     if (actions.switchPressed) {
-      this.switchPlayer();
+      this.switchPlayer(team);
     }
 
     // Re-fetch controlled in case Q switched it
-    let active = this.players.find((p) => p.id === this.controlledId);
+    let active = this.players.find((p) => p.id === this.controlledIds[team]);
     if (!active) return;
 
     // Auto-release GK control once he no longer has the ball and isn't receiving a friendly pass,
@@ -1107,36 +1189,36 @@ export class MatchEngine {
       !active.hasBall &&
       this.ball.ownerId === null &&
       this.ball.passTargetId === active.id &&
-      this.ball.lastTouchTeam === 'red';
+      this.ball.lastTouchTeam === team;
     if (active.isGK && !active.hasBall && !gkReceiving) {
-      this._switchToNearest();
-      active = this.players.find((p) => p.id === this.controlledId);
+      this._switchToNearest(team);
+      active = this.players.find((p) => p.id === this.controlledIds[team]);
       if (!active) return;
     }
 
-    // Live pass target computation for visual ring when Red has possession
-    const redTeammates = this.players.filter((p) => p.team === 'red');
-    const blueOpponents = this.players.filter((p) => p.team === 'blue');
+    // Live pass target computation for visual ring when team has possession
+    const myTeammates = this.players.filter((p) => p.team === team);
+    const oppPlayers = this.players.filter((p) => p.team !== team);
     if (active.hasBall) {
       const aimX = move.active ? move.x : Math.sin(active.yaw);
       const aimZ = move.active ? move.z : Math.cos(active.yaw);
-      const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+      const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
         allowGK: !active.isGK,
       });
-      this.passTargetId = target ? target.id : null;
+      this.passTargetIds[team] = target ? target.id : null;
     } else {
-      this.passTargetId = null;
+      this.passTargetIds[team] = null;
     }
 
-    // Red GK cradling ball in hands after a catch/save: tick timer, allow gentle step/aim,
+    // GK cradling ball in hands after a catch/save: tick timer, allow gentle step/aim,
     // press Pass/Through/Lob/Shoot to distribute; when timer expires he drops it to his feet to play normally!
     if (active.isGK && active.hasBall && active.gkHoldTimer > 0) {
       active.gkHoldTimer = Math.max(0, active.gkHoldTimer - dt);
       active.gkPose = active.gkHoldTimer > 0 ? 'hold' : null;
       if (actions.passPressed || actions.throughPressed || actions.lobPressed || actions.shootPressed) {
-        const aimX = move.active ? move.x : teamAttackDir('red');
+        const aimX = move.active ? move.x : teamAttackDir(team);
         const aimZ = move.active ? move.z : 0;
-        const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
           allowGK: false,
           preferForward: true,
         });
@@ -1176,7 +1258,7 @@ export class MatchEngine {
       active.pos.z += active.vel.z * dt;
       active.speed = Math.hypot(active.vel.x, active.vel.z);
       active.animState = 'idle';
-      this._resetShotCharge();
+      this._resetShotCharge(team);
       return;
     }
 
@@ -1192,20 +1274,22 @@ export class MatchEngine {
     }
 
     // Tick down queued one-touch buffer (expires cleanly if pass misses or another player takes the ball)
-    if (this.firstTouchBuffer) {
-      this.firstTouchBuffer.timer -= dt;
+    let ftBuf = this._firstTouchBuffers[team];
+    if (ftBuf) {
+      ftBuf.timer -= dt;
       const bufInvalid =
-        this.firstTouchBuffer.timer <= 0 ||
-        this.firstTouchBuffer.playerId !== active.id ||
+        ftBuf.timer <= 0 ||
+        ftBuf.playerId !== active.id ||
         (this.ball.ownerId !== null && this.ball.ownerId !== active.id);
-      if (bufInvalid) this.firstTouchBuffer = null;
+      if (bufInvalid) {
+        this._firstTouchBuffers[team] = null;
+        ftBuf = null;
+      }
     }
 
-    // CONTAIN (hold pass while the opponent has the ball): the controlled player squares up to the
-    // ball carrier, always facing him, and closes in to a jockeying distance goal-side of him.
-    // The stick still steers (side-steps); sprint turns it into hard pressure.
+    // CONTAIN (hold pass while the opponent has the ball)
     const containTarget =
-      !active.hasBall && owner && owner.team !== active.team && this.input.isPassHeld?.() ? owner : null;
+      !active.hasBall && owner && owner.team !== active.team && inp.isPassHeld?.() ? owner : null;
     active.jockey = Boolean(containTarget);
     // Zwód (R / right-stick flick / touch): a running skill move owns the movement (skillMoves.js)
     const skilling = active.hasBall && updateUserSkillMove(this, active, move, actions, dt);
@@ -1249,24 +1333,24 @@ export class MatchEngine {
     }
 
     // =========================================================================
-    // OFFENSIVE ACTIONS (when active Red player has ball)
+    // OFFENSIVE ACTIONS (when active human player has ball)
     // =========================================================================
     if (active.hasBall) {
       // Execute queued first-touch / one-touch action the instant a pass reaches the controlled player!
-      if (this.firstTouchBuffer && this.firstTouchBuffer.playerId === active.id) {
-        const buf = this.firstTouchBuffer;
-        this.firstTouchBuffer = null;
+      if (ftBuf && ftBuf.playerId === active.id) {
+        const buf = ftBuf;
+        this._firstTouchBuffers[team] = null;
         const aimX = move.active ? move.x : buf.aimX;
         const aimZ = move.active ? move.z : buf.aimZ;
         if (buf.kind === 'pass') {
-          this._resetShotCharge();
-          const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, { allowGK: !active.isGK });
+          this._resetShotCharge(team);
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { allowGK: !active.isGK });
           this._executeGroundPass(active, target, { accuracy: 0.97 });
           return;
         }
         if (buf.kind === 'through') {
-          this._resetShotCharge();
-          const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+          this._resetShotCharge(team);
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
             allowGK: false,
             preferForward: true,
           });
@@ -1274,8 +1358,8 @@ export class MatchEngine {
           return;
         }
         if (buf.kind === 'lob') {
-          this._resetShotCharge();
-          const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+          this._resetShotCharge(team);
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
             allowGK: !active.isGK,
             isLob: true,
           });
@@ -1286,18 +1370,18 @@ export class MatchEngine {
           const power = clamp(buf.charge || 0.56, 0.35, 0.96);
           const fx = Math.sin(active.yaw);
           const fz = Math.cos(active.yaw);
-          const goalX = teamOppGoalX('red');
-          const facingZ = fx * teamAttackDir('red') > 0.2 ? active.pos.z + ((goalX - active.pos.x) * fz) / fx : 0;
+          const goalX = teamOppGoalX(team);
+          const facingZ = fx * teamAttackDir(team) > 0.2 ? active.pos.z + ((goalX - active.pos.x) * fz) / fx : 0;
           const naturalZ = clamp(facingZ, -2.2, 2.2) * 0.7;
           let targetZ = move.active
             ? clamp(move.z * SHOT_TUNING.USER_AIM_Z + naturalZ * 0.2, -3.4, 3.4)
             : naturalZ;
-          const finesse = Boolean(buf.finesse || this.input.isFinesseHeld?.());
+          const finesse = Boolean(buf.finesse || inp.isFinesseHeld?.());
           if (finesse) {
             const side = move.active && Math.abs(move.z) > 0.3 ? Math.sign(move.z) : -(Math.sign(active.pos.z) || 1);
             targetZ = side * SHOT_STYLE_TUNING.FINESSE_TARGET_Z;
           }
-          this._resetShotCharge();
+          this._resetShotCharge(team);
           this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse });
           return;
         }
@@ -1305,10 +1389,10 @@ export class MatchEngine {
 
       // S / Pad A(X) -> Ground Pass
       if (actions.passPressed) {
-        this._resetShotCharge();
+        this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
           allowGK: !active.isGK,
         });
         this._executeGroundPass(active, target, { accuracy: 0.96 });
@@ -1317,10 +1401,10 @@ export class MatchEngine {
 
       // W / Pad Y(Triangle) -> Through-Ball (Podanie na dobieg)
       if (actions.throughPressed) {
-        this._resetShotCharge();
+        this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
           allowGK: false,
           preferForward: true,
         });
@@ -1329,9 +1413,9 @@ export class MatchEngine {
       }
 
       // Shoot held + A / Pad B (or both together) -> CHIP over the keeper (podcinka); charge = loft
-      if (actions.lobPressed && (this.chargingShot || actions.shootPressed || this.input.isShootHeld())) {
-        const power = this.chargingShot ? this.shotCharge : SHOT_STYLE_TUNING.CHIP_DEFAULT_POWER;
-        this._resetShotCharge();
+      if (actions.lobPressed && (ch.charging || actions.shootPressed || inp.isShootHeld())) {
+        const power = ch.charging ? ch.value : SHOT_STYLE_TUNING.CHIP_DEFAULT_POWER;
+        this._resetShotCharge(team);
         this._executeShot(active, this._userChipTargetZ(active, move), power, {
           accuracy: SHOT_TUNING.USER_ACCURACY,
           chip: true,
@@ -1341,10 +1425,10 @@ export class MatchEngine {
 
       // A / Pad B(Circle) -> Lob / Cross
       if (actions.lobPressed) {
-        this._resetShotCharge();
+        this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, redTeammates, blueOpponents, aimX, aimZ, {
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, {
           allowGK: !active.isGK,
           isLob: true,
         });
@@ -1353,47 +1437,44 @@ export class MatchEngine {
       }
 
       // D / Space / Pad X(Square) -> Charge Shot on hold, release to shoot!
-      if (actions.shootPressed || (this.input.isShootHeld() && !this.chargingShot)) {
-        this.chargingShot = true;
-        this.shotChargeTime = 0;
-        this.shotCharge = 0.08;
-        this._finesseLatched = this.input.isFinesseHeld?.() || false; // Shift / RB at the press...
+      if (actions.shootPressed || (inp.isShootHeld() && !ch.charging)) {
+        ch.charging = true;
+        ch.time = 0;
+        ch.value = 0.08;
+        ch.finesse = inp.isFinesseHeld?.() || false; // Shift / RB at the press...
       }
 
-      if (this.chargingShot) {
-        this.shotChargeTime += dt;
-        this.shotCharge = clamp(this.shotChargeTime / MATCH_TIMINGS.SHOT_CHARGE_DURATION, 0.08, 1.0);
+      if (ch.charging) {
+        ch.time += dt;
+        ch.value = clamp(ch.time / MATCH_TIMINGS.SHOT_CHARGE_DURATION, 0.08, 1.0);
 
         // Full charge near the box with a full SUPER meter -> the super shot takes over (human only)
-        if (this.shotCharge >= 1 && this.input.isShootHeld() && this.onFullCharge?.(active)) {
-          this._resetShotCharge();
+        if (ch.value >= 1 && inp.isShootHeld() && this.onFullCharge?.(active)) {
+          this._resetShotCharge(team);
           return;
         }
 
         const shouldFire =
           actions.shootReleased ||
-          !this.input.isShootHeld() ||
-          this.shotChargeTime >= MATCH_TIMINGS.SHOT_AUTO_RELEASE_DURATION;
+          !inp.isShootHeld() ||
+          ch.time >= MATCH_TIMINGS.SHOT_AUTO_RELEASE_DURATION;
 
         if (shouldFire) {
-          // Aim toward the goal red attacks (+30 in the 1st half, −30 in the 2nd) with natural stick Z bias for top/bottom corners!
-          // Aim: stick picks the side of the goal (full up/down = inside of the post); no stick = where he faces
           const fx = Math.sin(active.yaw);
           const fz = Math.cos(active.yaw);
-          const goalX = teamOppGoalX('red');
-          const facingZ = fx * teamAttackDir('red') > 0.2 ? active.pos.z + ((goalX - active.pos.x) * fz) / fx : 0;
+          const goalX = teamOppGoalX(team);
+          const facingZ = fx * teamAttackDir(team) > 0.2 ? active.pos.z + ((goalX - active.pos.x) * fz) / fx : 0;
           const naturalZ = clamp(facingZ, -2.2, 2.2) * 0.7;
           let targetZ = move.active
             ? clamp(move.z * SHOT_TUNING.USER_AIM_Z + naturalZ * 0.2, -3.4, 3.4)
             : naturalZ;
-          // ...or at the release: FINESSE curler. Stick picks the side, no stick = the far post
-          const finesse = Boolean(this._finesseLatched || this.input.isFinesseHeld?.());
+          const finesse = Boolean(ch.finesse || inp.isFinesseHeld?.());
           if (finesse) {
             const side = move.active && Math.abs(move.z) > 0.3 ? Math.sign(move.z) : -(Math.sign(active.pos.z) || 1);
             targetZ = side * SHOT_STYLE_TUNING.FINESSE_TARGET_Z;
           }
-          const power = this.shotCharge;
-          this._resetShotCharge();
+          const power = ch.value;
+          this._resetShotCharge(team);
           this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse });
           return;
         }
@@ -1402,12 +1483,12 @@ export class MatchEngine {
     }
 
     // =========================================================================
-    // FIRST-TOUCH BUFFERING (friendly pass travelling toward controlled Red player)
+    // FIRST-TOUCH BUFFERING (friendly pass travelling toward controlled player)
     // =========================================================================
     const incomingToActive =
       this.ball.ownerId === null &&
       this.ball.passTargetId === active.id &&
-      this.ball.lastTouchTeam === 'red' &&
+      this.ball.lastTouchTeam === team &&
       Math.hypot(this.ball.pos.x - active.pos.x, this.ball.pos.z - active.pos.z) <= TACKLE_TUNING.FIRST_TOUCH_MAX_DIST;
 
     if (incomingToActive) {
@@ -1415,41 +1496,41 @@ export class MatchEngine {
       const aimZ = move.active ? move.z : Math.cos(active.yaw);
       const bufSec = TACKLE_TUNING.FIRST_TOUCH_BUFFER_SEC;
       if (actions.passPressed) {
-        this.firstTouchBuffer = { playerId: active.id, kind: 'pass', aimX, aimZ, timer: bufSec };
-        this._resetShotCharge();
+        this._firstTouchBuffers[team] = { playerId: active.id, kind: 'pass', aimX, aimZ, timer: bufSec };
+        this._resetShotCharge(team);
         return;
       }
       if (actions.throughPressed) {
-        this.firstTouchBuffer = { playerId: active.id, kind: 'through', aimX, aimZ, timer: bufSec };
-        this._resetShotCharge();
+        this._firstTouchBuffers[team] = { playerId: active.id, kind: 'through', aimX, aimZ, timer: bufSec };
+        this._resetShotCharge(team);
         return;
       }
       if (actions.lobPressed) {
-        this.firstTouchBuffer = { playerId: active.id, kind: 'lob', aimX, aimZ, timer: bufSec };
-        this._resetShotCharge();
+        this._firstTouchBuffers[team] = { playerId: active.id, kind: 'lob', aimX, aimZ, timer: bufSec };
+        this._resetShotCharge(team);
         return;
       }
-      if (actions.shootPressed || (this.input.isShootHeld() && !this.chargingShot)) {
-        this.chargingShot = true;
-        this.shotChargeTime = 0;
-        this.shotCharge = 0.25;
-        this._finesseLatched = this.input.isFinesseHeld?.() || false;
+      if (actions.shootPressed || (inp.isShootHeld() && !ch.charging)) {
+        ch.charging = true;
+        ch.time = 0;
+        ch.value = 0.25;
+        ch.finesse = inp.isFinesseHeld?.() || false;
       }
-      if (this.chargingShot) {
-        this.shotChargeTime += dt;
-        this.shotCharge = clamp(0.25 + (this.shotChargeTime / MATCH_TIMINGS.SHOT_CHARGE_DURATION) * 0.75, 0.25, 0.96);
-        this.firstTouchBuffer = {
+      if (ch.charging) {
+        ch.time += dt;
+        ch.value = clamp(0.25 + (ch.time / MATCH_TIMINGS.SHOT_CHARGE_DURATION) * 0.75, 0.25, 0.96);
+        this._firstTouchBuffers[team] = {
           playerId: active.id,
           kind: 'shoot',
           aimX,
           aimZ,
-          charge: this.shotCharge,
-          finesse: Boolean(this._finesseLatched || this.input.isFinesseHeld?.()),
+          charge: ch.value,
+          finesse: Boolean(ch.finesse || inp.isFinesseHeld?.()),
           timer: bufSec,
         };
-        if (actions.shootReleased || !this.input.isShootHeld()) {
+        if (actions.shootReleased || !inp.isShootHeld()) {
           // Keep the charged shot queued until the ball arrives at his boot!
-          this.chargingShot = false;
+          ch.charging = false;
         }
         return;
       }
@@ -1457,21 +1538,19 @@ export class MatchEngine {
     }
 
     // Lost ball while charging -> cancel charge cleanly
-    if (this.chargingShot) {
-      this._resetShotCharge();
+    if (ch.charging) {
+      this._resetShotCharge(team);
     }
 
     // =========================================================================
-    // DEFENSIVE ACTIONS (when Red active player does NOT have ball)
+    // DEFENSIVE ACTIONS (when active player does NOT have ball)
     // =========================================================================
-    // S / Pad A(X): jump to the Red outfielder nearest the ball (no cycling, so holding S right
-    // after keeps containing with him). W / Pad Y(Triangle): switch like Q (cycles).
     if (actions.passPressed) {
-      this._switchToNearest();
+      this._switchToNearest(team);
       return;
     }
     if (actions.throughPressed) {
-      this.switchPlayer();
+      this.switchPlayer(team);
       return;
     }
 
@@ -1779,7 +1858,7 @@ export class MatchEngine {
           }
 
           // Fresh ball winner / first touch of a pass: AI defenders leave him be for a moment (the human may still tackle)
-          if (currentOwner.pressGuardTimer > 0 && p.id !== this.controlledId) continue;
+          if (currentOwner.pressGuardTimer > 0 && !this.isControlledId(p.id)) continue;
 
           const isTackling = p.tackleTimer > 0.05;
           const isSlide = isTackling && p.tackleKind === 'slide';
@@ -1796,7 +1875,7 @@ export class MatchEngine {
               awardFoul(this, p, currentOwner, foul);
               return;
             }
-            const humanTackler = p.id === this.controlledId;
+            const humanTackler = this.isControlledId(p.id);
             if (wonBall) {
               // Reaching the ball is not winning it (PRESS_TUNING.WIN_*): better from the front, harder against a
               // carrier jogging with close control; the human's timed tackles stay reliable
@@ -1849,7 +1928,7 @@ export class MatchEngine {
             // Passive body contact: a challenge roll at most every PASSIVE_INTERVAL_* per defender (PRESS_TUNING)
             const P = PRESS_TUNING;
             // (the human's contain-and-press keeps the original numbers: PASSIVE_*_USER)
-            const human = p.id === this.controlledId;
+            const human = this.isControlledId(p.id);
             if (distToBall > (human ? P.PASSIVE_REACH_USER : P.PASSIVE_REACH) || p.challengeTimer > 0) continue;
             p.challengeTimer = human ? P.PASSIVE_INTERVAL_USER : P.PASSIVE_INTERVAL_AI;
             const stealP = human
@@ -1902,7 +1981,7 @@ export class MatchEngine {
             fromId: currentOwner.id, // brick FX: who lost it, and was it a slide
             slide: isSlide,
             tackleKind: isTackling ? p.tackleKind : 'body',
-            human: p.id === this.controlledId,
+            human: this.isControlledId(p.id),
           });
           return;
         }
@@ -1923,7 +2002,7 @@ export class MatchEngine {
           if (p.diveTimer > 0 || p.gkDownTimer > 0) continue;
           const gkFeetEligible =
             ball.passTargetId === p.id ||
-            p.id === this.controlledId ||
+            this.isControlledId(p.id) ||
             (ball.lastTouchTeam === p.team && !ball.shotInFlight && ball.pos.y <= 1.2);
           if (!gkFeetEligible) continue;
         }
@@ -1982,14 +2061,14 @@ export class MatchEngine {
             // Cutting out a pass: sure on a slow ball, a real chance on a firm one (PRESS_TUNING.INTERCEPT_*)
             const P = PRESS_TUNING;
             const base =
-              bestPicker.id === this.controlledId
+              this.isControlledId(bestPicker.id)
                 ? P.USER_INTERCEPT
-                : bestPicker.team === 'blue'
+                : !this.isHumanTeam(bestPicker.team)
                   ? (this.difficulty.aiInterceptChance ?? 0.62)
                   : P.RED_INTERCEPT;
             const slowK = clamp((P.INTERCEPT_FAST_SPEED - ballSpeed) / (P.INTERCEPT_FAST_SPEED - P.INTERCEPT_SLOW_SPEED), 0, 1);
             // struck from a yard away: an AI defender has little time to react (the human's blocks stay as they were)
-            const early = ball.pickupCooldown > 0 && bestPicker.id !== this.controlledId ? P.INTERCEPT_EARLY_MULT : 1;
+            const early = ball.pickupCooldown > 0 && !this.isControlledId(bestPicker.id) ? P.INTERCEPT_EARLY_MULT : 1;
             if (Math.random() >= (base + (1 - base) * slowK) * early) {
               bestPicker.interceptMissTimer = P.INTERCEPT_MISS_SEC; // it runs past his boot
               return;
@@ -2240,6 +2319,8 @@ export class MatchEngine {
   }
 
   update(rawDt) {
+    // Sync per-instance sides state (safe for multi-room Node.js server running many matches in parallel)
+    setSidesSwapped(this.sidesSwapped);
     // full time: still runs while the whistle wind-down plays out (then the summary opens)
     if (this.phase === 'idle' || (this.phase === 'fulltime' && !(this.windDown?.left > 0)) || this.paused) {
       return;
@@ -2258,24 +2339,32 @@ export class MatchEngine {
     this._tickPlayerTimers(dt);
     if (this.sentOff.length) stepSentOff(this, dt); // red card: the walk off (fouls.js)
 
+    const consumeAllActions = () => {
+      const out = {};
+      for (const t of this.humanTeams) {
+        const inp = this.getInput(t);
+        out[t] = inp ? inp.consumeActions() : {};
+      }
+      return out;
+    };
+
     // -----------------------------------------------------------------------
-    // PHASE: KICKOFF (brief anticipation -> instant break on Red input or timer)
+    // PHASE: KICKOFF (brief anticipation -> instant break on taker's human input or AI timer)
     // -----------------------------------------------------------------------
-    // The ball goes live only with a pass from the striker on the centre spot to a team-mate. Nobody
-    // moves before that (so the opponents stay outside the centre circle); the human's stick only aims.
     if (this.phase === 'kickoff') {
       this.phaseTimer -= dt;
       this._kickoffElapsed = (this._kickoffElapsed || 0) + dt;
-      const actions = this.input.consumeActions(); // presses during the kickoff never leak into play
+      const allActions = consumeAllActions();
       const taker = this.players.find((p) => p.team === this.kickoffTeam && p.slot === 'FWD');
       if (!taker) {
         this.phase = 'playing';
         return;
       }
-      if (this.kickoffTeam === 'red') {
-        const move = this.input.getMoveVector();
+      if (this.isHumanTeam(this.kickoffTeam)) {
+        const inp = this.getInput(this.kickoffTeam);
+        const actions = allActions[this.kickoffTeam] || {};
+        const move = inp.getMoveVector();
         if (move.active) {
-          // aim only: he turns toward the stick but stays on the spot
           taker.yaw = lerpAngle(taker.yaw, yawFromDir(move.x, move.z, taker.yaw), 1 - Math.exp(-12 * dt));
         }
         const pressed = actions.passPressed || actions.throughPressed || actions.lobPressed || actions.shootPressed;
@@ -2294,8 +2383,8 @@ export class MatchEngine {
     // PHASE: SET PIECE (ball tossed back, players regroup, then the taker plays it — see setPieces.js)
     // -----------------------------------------------------------------------
     if (this.phase === 'set_piece') {
-      const actions = this.input.consumeActions(); // presses before the set piece is ready never leak
-      updateSetPiece(this, dt, actions);
+      const allActions = consumeAllActions();
+      updateSetPiece(this, dt, allActions);
       return;
     }
 
@@ -2304,6 +2393,7 @@ export class MatchEngine {
     // -----------------------------------------------------------------------
     if (this.phase === 'goal') {
       this.phaseTimer -= dt;
+      consumeAllActions();
       // Keep ball physics rolling inside goal net during celebration!
       stepBallPhysics(this.ball, dt, { checkRules: false, owner: null });
 
@@ -2332,20 +2422,22 @@ export class MatchEngine {
     // -----------------------------------------------------------------------
     if (this.phase === 'halftime') {
       this.phaseTimer -= dt;
-      this.input.consumeActions(); // the user has no control after the whistle
+      consumeAllActions(); // the user has no control after the whistle
       stepWindDown(this, dt);
       if (this.phaseTimer <= 0) {
         this.windDown = null;
         if (this.half >= 2) {
           // golden-goal extra time: a new period, ends changed again, the kickoff alternates (red first)
           this.half += 1;
-          setSidesSwapped(this.half % 2 === 0);
+          this.sidesSwapped = this.half % 2 === 0;
+          setSidesSwapped(this.sidesSwapped);
           this._setupKickoff(this.half % 2 === 1 ? 'red' : 'blue', 'second_half');
           this._emitStateChange();
           return;
         }
         this.half = 2;
         // Change of ends: red now attacks −X, blue +X (keepers swap goals); blue kicks off the 2nd half
+        this.sidesSwapped = true;
         setSidesSwapped(true);
         this._setupKickoff('blue', 'second_half');
         this._emitStateChange();
@@ -2357,7 +2449,7 @@ export class MatchEngine {
     // PHASE: FULLTIME wind-down (WINDDOWN_FULLTIME_SEC, then the summary screen; matchHud.js)
     // -----------------------------------------------------------------------
     if (this.phase === 'fulltime') {
-      this.input.consumeActions();
+      consumeAllActions();
       stepWindDown(this, dt);
       if (!(this.windDown?.left > 0)) this._emitStateChange();
       return;
@@ -2366,8 +2458,6 @@ export class MatchEngine {
     // -----------------------------------------------------------------------
     // PHASE: PLAYING (Live 6v6 Football!)
     // -----------------------------------------------------------------------
-    // Clock stops at the end of the half; then stoppage time runs until the ball is back around the
-    // centre (the referee never whistles during an attack near either box), capped at STOPPAGE_MAX_SEC.
     const halfEnd = this._halfEndSec();
     if (this.clockSec < halfEnd) {
       this.clockSec = Math.min(halfEnd, this.clockSec + dt);
@@ -2384,15 +2474,17 @@ export class MatchEngine {
       return;
     }
 
-    // Consume keyboard edge events for this tick
-    const actions = this.input.consumeActions();
+    // Consume input edge events for all human teams on this tick
+    const allActions = consumeAllActions();
 
-    // Update Red user controlled player
-    this._handleUserControls(dt, actions);
+    // Update human-controlled players (Red offline; Red + Blue online!)
+    for (const hTeam of this.humanTeams) {
+      this._handleUserControls(dt, allActions[hTeam] || {}, hTeam);
+    }
 
     // Assign non-overlapping team AI roles once per frame
     const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
-    const roles = assignTeamAIRoles(this.players, this.ball, this.controlledId, this._aiRoles);
+    const roles = assignTeamAIRoles(this.players, this.ball, this.controlledIds, this._aiRoles);
     this._aiRoles = roles; // sticky presser (PRESS_TUNING.PRESSER_SWAP_MARGIN)
     // Team possession clock (AI builds up instead of shooting the instant it wins the ball)
     if (owner && owner.team !== this._possTeam) {
@@ -2401,21 +2493,22 @@ export class MatchEngine {
     } else if (owner) {
       this._possSec = (this._possSec || 0) + dt;
     }
-    // Adaptive AI: blue's rubber-band intensity eases with the score / red dominance (adaptiveAi.js)
-    updateAdaptiveAi(this, dt);
+    // Adaptive AI: only in single-player vs AI (fair symmetric play in 2P PvP!)
+    if (this.humanTeams.length <= 1) updateAdaptiveAi(this, dt);
     const aiCtx = {
       ball: this.ball,
       players: this.players,
       owner,
       roles,
+      humanTeams: this.humanTeams,
       possessionSec: owner ? this._possSec || 0 : 0,
       difficulty: this.difficulty,
       actions: this._aiActions,
     };
 
-    // Update all 11 AI-driven players (both GKs + 5 Red teammates + 5 Blue outfielders)
+    // Update all AI-driven players (skipping human-controlled and scripted players)
     for (const p of this.players) {
-      if (p.id === this.controlledId || p.scripted) continue; // scripted: posed by the super shot
+      if (this.isControlledId(p.id) || p.scripted) continue;
       if (p.isGK) {
         updateGoalkeeperAI(p, aiCtx, dt);
       } else {
@@ -2427,8 +2520,6 @@ export class MatchEngine {
     resolvePlayerCollisions(this.players);
 
     // Step 3D ball physics (dribble magnetism or free 3D trajectory + posts + nets + OOB)
-    // Keepers get first touch on this frame's ball path (swept test, before goal-line detection)
-    // (a penalty / free kick shot first meets the jumping wall — setPieces.js)
     if (this.setPieceLive) updateLiveSetPiece(this, dt);
     this._resolveGoalkeeperContacts(dt);
 
@@ -2464,8 +2555,8 @@ export class MatchEngine {
     // Refresh per-player flags cleanly for snapshot
     for (const p of this.players) {
       p.hasBall = this.ball.ownerId === p.id;
-      p.isControlled = p.id === this.controlledId;
-      p.isPassTarget = p.id === this.passTargetId;
+      p.isControlled = this.isControlledId(p.id);
+      p.isPassTarget = p.id === this.passTargetIds[p.team];
     }
   }
 
@@ -2485,6 +2576,7 @@ export class MatchEngine {
   }
 
   getState() {
+    setSidesSwapped(this.sidesSwapped);
     return {
       phase: this.phase,
       setPieceType: this.setPiece ? this.setPiece.type : null,
@@ -2544,8 +2636,11 @@ export class MatchEngine {
         isControlled: p.isControlled,
         isPassTarget: p.isPassTarget,
       })),
-      controlledId: this.controlledId,
-      shotCharge: this.shotCharge,
+      controlledId: this.controlledIds.red,
+      controlledIds: { red: this.controlledIds.red, blue: this.controlledIds.blue },
+      passTargetIds: { red: this.passTargetIds.red, blue: this.passTargetIds.blue },
+      shotCharge: this._charge.red.value,
+      shotCharges: { red: this._charge.red.value, blue: this._charge.blue.value },
       scorers: this.scorers.map((s) => ({ ...s })),
       cards: this.cards.map((c) => ({ ...c })), // bookings: { team, playerId, player, card, secondYellow, minute }
       sentOffCount: {

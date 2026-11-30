@@ -27,12 +27,12 @@ const MENU_ITEMS = [
   {
     id: 'online',
     label: 'GRA ONLINE',
-    sub: 'Mecze sieciowe ze znajomymi',
-    badge: 'Wkrótce',
-    badgeCls: 'is-soon',
+    sub: 'Mecze 1v1 przez internet · pokoje na link, szybki mecz i Super Moce PvP',
+    badge: '1v1 PvP',
+    badgeCls: 'is-online',
     icon: 'globe',
-    cls: 'is-disabled',
-    disabled: true,
+    cls: 'is-online',
+    disabled: false,
   },
   {
     id: 'controls',
@@ -50,6 +50,7 @@ export class StartScreen {
     {
       onFriendly,
       onFortress,
+      onOnline,
       onToggleMute,
       muted = false,
       fortressBadge = '',
@@ -59,6 +60,7 @@ export class StartScreen {
     this.parent = parent;
     this.onFriendly = onFriendly;
     this.onFortress = onFortress;
+    this.onOnline = onOnline;
     this.onToggleMute = onToggleMute;
     this.muted = Boolean(muted);
     this.fortressBadge = fortressBadge || '';
@@ -152,6 +154,8 @@ export class StartScreen {
       this.onFriendly?.();
     } else if (id === 'fortress') {
       this.onFortress?.();
+    } else if (id === 'online') {
+      this.onOnline?.();
     } else if (id === 'controls') {
       this.openControls();
     }

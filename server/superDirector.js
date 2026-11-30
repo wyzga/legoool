@@ -1,0 +1,848 @@
+// Server-authoritative PvP Super Powers director for HEJ WISŁA GOOOL! Online (1v1):
+//   - Symmetrical meters for BOTH human teams ('red' & 'blue'):
+//       * superStars:    0..3 (controlled tackle or interception -> +1 star)
+//       * keeperStars:   0..3 (GK save -> +1 star)
+//       * tackleShields: 0..3 + passStreak 0..2 (Option A: 3 passes / skill move / shot -> +1 shield)
+//   - Live PvP Cinematics (synchronized timeScale, aim reticle, and QTE windows for both clients):
+//       1) SUPER STRZAŁ vs SUPER OBRONA QTE:
+//            - Shooter holds D to full charge inside the shooting zone with 3 superStars.
+//            - 'aim' (1.55 s @ 0.05x): shooter steers reticle { y, z } with stick/arrows; early D tap locks.
+//            - 'strike' (0.34 s @ 0.22x): wind-up -> rocket curved shot toward { y, z }.
+//            - 'save_qte' (only if defender has 3 keeperStars): spends defender's 3 stars, drops to
+//              0.04x slow-mo for 1.05 s with shrinking ring; defender presses D/Space/Touch!
+//              Perfect timing -> 95% save (catch or acrobatic parry), Good -> 62% save!
+//            - 'flight': ball rockets to goal -> goal or SUPER OBRONA save!
+//       2) SUPER ODBIÓR:
+//            - Defender presses D/A within 6.8 m of opponent ball carrier with 3 tackleShields.
+//            - 'lunge' (0.28 s @ 0.26x) -> 'impact' (0.14 s @ 0.04x) -> clean steal (0 foul!),
+//              opponent stun (1.25 s), counter boost (2.4 s, +22% speed), +1 superStar, 'burst' ramp.
+//       3) HIPER STRZAŁ:
+//            - High cross/lob into opponent box toward a human attacker -> 0.95 s QTE @ 0.14x slow-mo;
+//              attacker presses D/Space/Touch -> random acrobatic finish (Wolej / Przewrotka / Skorpion /
+//              Latający wolej / Piętka z powietrza)!
+import { PITCH, BALL_RADIUS } from '../src/game/constants.js';
+import { launchBall, GRAVITY } from '../src/game/physics.js';
+import { yawFromDir } from '../src/game/ai.js';
+import { attackDir, setSidesSwapped } from '../src/game/sides.js';
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+const HYPER_STYLES = [
+  { id: 'volley', label: 'Wolej!' },
+  { id: 'bicycle', label: 'Przewrotka!' },
+  { id: 'scorpion', label: 'Skorpion!' },
+  { id: 'flying_volley', label: 'Latający wolej!' },
+  { id: 'heel_volley', label: 'Piętka z powietrza!' },
+];
+
+export const PVP_SUPER_TUNING = Object.freeze({
+  STARS: 3,
+  SHIELDS: 3,
+  PASS_COMBO: 3,
+  TACKLE_RANGE: 6.8,
+  SKILL_OPP_DIST: 7.8,
+  SKILL_COOLDOWN: 2.2,
+  SHOT_COOLDOWN: 2.0,
+  SS_ZONE_MAX_DIST: 26,
+  SS_ZONE_MIN_DX: 4.5,
+  SS_AIM_SEC: 1.55,
+  SS_AIM_SCALE: 0.05,
+  SS_STRIKE_SEC: 0.34,
+  SS_STRIKE_SCALE: 0.22,
+  SS_QTE_SEC: 1.05,
+  SS_QTE_SCALE: 0.04,
+  SS_QTE_SWEET: 0.78,
+  SS_FLIGHT_SPEED: 40,
+  ST_LUNGE_SEC: 0.28,
+  ST_LUNGE_SCALE: 0.26,
+  ST_IMPACT_SEC: 0.14,
+  ST_IMPACT_SCALE: 0.04,
+  ST_BURST_SEC: 0.34,
+  ST_COUNTER_BOOST_SEC: 2.4,
+  ST_CARRIER_STUN_SEC: 1.25,
+  HS_QTE_SEC: 0.92,
+  HS_QTE_SCALE: 0.14,
+  HS_QTE_SWEET: 0.76,
+  HS_COOLDOWN: 6.0,
+});
+
+const T = PVP_SUPER_TUNING;
+const oppTeam = (team) => (team === 'red' ? 'blue' : 'red');
+
+export class ServerSuperDirector {
+  /** @param {{ engine: import('../src/game/matchEngine.js').MatchEngine, onEvent?: (evt: any) => void }} opts */
+  constructor({ engine, onEvent = null }) {
+    this.engine = engine;
+    this.onEvent = onEvent;
+    this._resetState();
+
+    engine.onFullCharge = (player) => this.tryEngageSuperShot(player);
+    engine.onSuperTackle = (active, owner) => this.tryEngageSuperTackle(active, owner);
+  }
+
+  _resetState() {
+    this.superStars = { red: 0, blue: 0 };
+    this.keeperStars = { red: 0, blue: 0 };
+    this.tackleShields = { red: 0, blue: 0 };
+    this.passStreak = { red: 0, blue: 0 };
+    this.ready = {
+      red: { superShot: false, superTackle: false },
+      blue: { superShot: false, superTackle: false },
+    };
+    this._prevOwnerId = null;
+    this._prevOwnerTeam = null;
+    this._lastSkillAward = { red: -99, blue: -99 };
+    this._lastShotAward = { red: -99, blue: -99 };
+    this._lastHyperTime = -99;
+    this._bluePassFlag = { red: false, blue: false };
+    this._clock = 0;
+
+    // Active cinematic sequence (only one at a time)
+    this.seq = null; // null | { kind, team, phase, t, ... }
+    this.timeScale = 1;
+    this._seqId = 0;
+  }
+
+  resetMatch() {
+    this.cancel();
+    this._resetState();
+  }
+
+  get active() {
+    return Boolean(this.seq);
+  }
+
+  _emit(evt) {
+    this.onEvent?.(evt);
+  }
+
+  _awardStar(team) {
+    if (this.superStars[team] >= T.STARS) return;
+    this.superStars[team] = Math.min(T.STARS, this.superStars[team] + 1);
+    if (this.superStars[team] >= T.STARS) {
+      this._emit({ type: 'super_ready', kind: 'super_shot', team });
+    }
+  }
+
+  _awardKeeperStar(team) {
+    if (this.keeperStars[team] >= T.STARS) return;
+    this.keeperStars[team] = Math.min(T.STARS, this.keeperStars[team] + 1);
+    if (this.keeperStars[team] >= T.STARS) {
+      this._emit({ type: 'super_ready', kind: 'super_save', team });
+    }
+  }
+
+  _awardShield(team) {
+    if (this.tackleShields[team] >= T.SHIELDS) return;
+    this.tackleShields[team] = Math.min(T.SHIELDS, this.tackleShields[team] + 1);
+    if (this.tackleShields[team] >= T.SHIELDS) {
+      this.passStreak[team] = 0;
+      this._emit({ type: 'super_ready', kind: 'super_tackle', team });
+    }
+  }
+
+  handleEvent(evt) {
+    if (!evt || !evt.type) return;
+    const team = evt.team;
+    const e = this.engine;
+
+    if (evt.type === 'save' && (team === 'red' || team === 'blue')) {
+      this._awardKeeperStar(team);
+      return;
+    }
+
+    if (evt.type === 'tackle' && evt.success && (team === 'red' || team === 'blue')) {
+      if (evt.human || evt.playerId === e.getControlledId(team)) {
+        this._awardStar(team);
+      }
+      return;
+    }
+
+    if (evt.type === 'interception' && (team === 'red' || team === 'blue')) {
+      if (evt.playerId === e.getControlledId(team)) {
+        this._awardStar(team);
+      }
+      return;
+    }
+
+    if (this.seq) return;
+
+    if (evt.type === 'skill_move' && (team === 'red' || team === 'blue')) {
+      if (this._clock - this._lastSkillAward[team] < T.SKILL_COOLDOWN) return;
+      const p = e.players.find((x) => x.id === evt.playerId);
+      const nearOpp =
+        Boolean(evt.beatId) ||
+        (p &&
+          e.players.some(
+            (o) => o.team !== team && !o.isGK && Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) <= T.SKILL_OPP_DIST
+          ));
+      if (nearOpp) {
+        this._lastSkillAward[team] = this._clock;
+        this._awardShield(team);
+      }
+      return;
+    }
+
+    if (evt.type === 'shot' && (team === 'red' || team === 'blue') && (evt.power ?? 0) >= 0.35) {
+      if (this._clock - this._lastShotAward[team] < T.SHOT_COOLDOWN) return;
+      this._lastShotAward[team] = this._clock;
+      this._awardShield(team);
+      return;
+    }
+
+    // Track high cross / lob for HIPER STRZAŁ QTE opportunity
+    if (evt.type === 'kick' && evt.kind === 'lob' && (team === 'red' || team === 'blue')) {
+      this._pendingCross = { team, at: this._clock, armed: false };
+    }
+  }
+
+  _inSuperShotZone(player) {
+    if (!player || player.isGK || !player.hasBall) return false;
+    setSidesSwapped(this.engine.sidesSwapped);
+    const dir = attackDir(player.team);
+    const gx = dir * PITCH.HALF_LENGTH;
+    const dx = (gx - player.pos.x) * dir;
+    if (dx < T.SS_ZONE_MIN_DX) return false;
+    const dist = Math.hypot(gx - player.pos.x, player.pos.z);
+    return dist <= T.SS_ZONE_MAX_DIST;
+  }
+
+  _inSuperTackleRange(team) {
+    if (this.tackleShields[team] < T.SHIELDS) return null;
+    const e = this.engine;
+    const active = e.players.find((p) => p.id === e.getControlledId(team));
+    if (!active || active.isGK || active.hasBall || active.stunTimer > 0) return null;
+    const carrier = e.ball?.ownerId ? e.players.find((p) => p.id === e.ball.ownerId) : null;
+    if (!carrier || carrier.team === team || carrier.isGK) return null;
+    if (Math.hypot(carrier.pos.x - active.pos.x, carrier.pos.z - active.pos.z) > T.TACKLE_RANGE) return null;
+    return { active, carrier };
+  }
+
+  // ===========================================================================
+  // 1) SUPER STRZAŁ + SUPER OBRONA QTE (PvP)
+  // ===========================================================================
+  tryEngageSuperShot(player) {
+    if (this.seq || !player || player.isGK) return false;
+    const team = player.team;
+    if (this.engine.phase !== 'playing') return false;
+    if (this.superStars[team] < T.STARS) return false;
+    if (!this._inSuperShotZone(player)) return false;
+
+    setSidesSwapped(this.engine.sidesSwapped);
+    const dir = attackDir(team);
+    const defTeam = oppTeam(team);
+    const gk = this.engine.players.find((p) => p.team === defTeam && p.isGK) || null;
+
+    this.superStars[team] = 0;
+    this.engine.userControlLock = true;
+    player.scripted = true;
+    player.vel.x = 0;
+    player.vel.z = 0;
+    player.yaw = yawFromDir(dir * PITCH.HALF_LENGTH - player.pos.x, -player.pos.z, player.yaw);
+
+    this.seq = {
+      id: ++this._seqId,
+      kind: 'super_shot',
+      team,
+      defTeam,
+      phase: 'aim',
+      t: 0,
+      shooterId: player.id,
+      shooterName: player.data?.surname || player.data?.display || '',
+      gkId: gk?.id || null,
+      gkName: gk?.data?.surname || gk?.data?.display || '',
+      dir,
+      goalX: dir * PITCH.HALF_LENGTH,
+      aim: { y: 1.55, z: clamp(-player.pos.z * 0.2, -2.2, 2.2) },
+      hasSaveQte: this.keeperStars[defTeam] >= T.STARS,
+      qteTriggered: false,
+      qteGrade: null,
+      qteProgress: 0,
+      saveOutcome: null, // 'catch' | 'parry' | 'goal'
+      flightTime: 0,
+      flightDur: 0.65,
+      flightStart: null,
+      flightEnd: null,
+      launchReleased: false,
+    };
+    this.timeScale = T.SS_AIM_SCALE;
+
+    this._emit({
+      type: 'super_shot_start',
+      team,
+      shooterId: player.id,
+      shooterName: this.seq.shooterName,
+      hasSaveQte: this.seq.hasSaveQte,
+    });
+    return true;
+  }
+
+  // ===========================================================================
+  // 2) SUPER ODBIÓR (Option A)
+  // ===========================================================================
+  tryEngageSuperTackle(active, owner) {
+    if (this.seq || !active || !owner) return false;
+    const team = active.team;
+    if (this.engine.phase !== 'playing') return false;
+    if (this.tackleShields[team] < T.SHIELDS) return false;
+    if (active.isGK || active.hasBall || active.stunTimer > 0) return false;
+    if (owner.team === team || owner.isGK) return false;
+    if (Math.hypot(owner.pos.x - active.pos.x, owner.pos.z - active.pos.z) > T.TACKLE_RANGE) return false;
+
+    this.tackleShields[team] = 0;
+    this.passStreak[team] = 0;
+    this.engine.userControlLock = true;
+    owner.stunTimer = Math.max(owner.stunTimer || 0, 0.24);
+    owner.stealImmuneTimer = Math.max(owner.stealImmuneTimer || 0, 0.3);
+
+    const dx = owner.pos.x - active.pos.x;
+    const dz = owner.pos.z - active.pos.z;
+    const l = Math.hypot(dx, dz) || 1;
+    active.yaw = yawFromDir(dx / l, dz / l, active.yaw);
+    active.tackleKind = 'slide';
+    active.tackleTimer = 0.65;
+    active.tackleCooldown = 0.7;
+    active.animState = 'tackle';
+
+    this.seq = {
+      id: ++this._seqId,
+      kind: 'super_tackle',
+      team,
+      defTeam: oppTeam(team),
+      phase: 'lunge',
+      t: 0,
+      tacklerId: active.id,
+      tacklerName: active.data?.surname || active.data?.display || '',
+      carrierId: owner.id,
+      startPos: { x: active.pos.x, z: active.pos.z },
+    };
+    this.timeScale = T.ST_LUNGE_SCALE;
+
+    this._emit({ type: 'super_tackle_start', team, playerId: active.id });
+    return true;
+  }
+
+  // ===========================================================================
+  // 3) HIPER STRZAŁ QTE (Volley / Bicycle / Scorpion / Flying Volley / Heel)
+  // ===========================================================================
+  _checkHyperCrossOpportunity() {
+    if (this.seq || !this._pendingCross || this._pendingCross.armed) return;
+    if (this._clock - this._lastHyperTime < T.HS_COOLDOWN) return;
+    if (this._clock - this._pendingCross.at > 1.8) {
+      this._pendingCross = null;
+      return;
+    }
+    const e = this.engine;
+    const ball = e.ball;
+    if (ball.ownerId !== null) {
+      this._pendingCross = null;
+      return;
+    }
+    const team = this._pendingCross.team;
+    setSidesSwapped(e.sidesSwapped);
+    const dir = attackDir(team);
+    const gx = dir * PITCH.HALF_LENGTH;
+    const dxGoal = (gx - ball.pos.x) * dir;
+    if (dxGoal > 18 || dxGoal < 3.5 || Math.abs(ball.pos.z) > 13.5 || ball.pos.y < 1.15) return;
+
+    // Find best attacker of `team` near ball landing
+    let best = null;
+    let bestD = 5.6;
+    for (const p of e.players) {
+      if (p.team !== team || p.isGK || p.stunTimer > 0) continue;
+      if (p.id === ball.lastTouchPlayer) continue;
+      const d = Math.hypot(p.pos.x - ball.pos.x, p.pos.z - ball.pos.z);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    if (!best) return;
+
+    this._pendingCross.armed = true;
+    this._lastHyperTime = this._clock;
+    e._setControlled(best.id, team);
+    const style = HYPER_STYLES[Math.floor(Math.random() * HYPER_STYLES.length)];
+
+    this.seq = {
+      id: ++this._seqId,
+      kind: 'hyper_shot',
+      team,
+      defTeam: oppTeam(team),
+      phase: 'qte',
+      t: 0,
+      shooterId: best.id,
+      shooterName: best.data?.surname || best.data?.display || '',
+      style: style.id,
+      styleLabel: style.label,
+      dir,
+      goalX: gx,
+      qteProgress: 0,
+      qteGrade: null,
+    };
+    this.timeScale = T.HS_QTE_SCALE;
+
+    this._emit({
+      type: 'hyper_qte_start',
+      team,
+      shooterId: best.id,
+      shooterName: this.seq.shooterName,
+      style: style.id,
+      styleLabel: style.label,
+    });
+  }
+
+  preUpdate() {
+    return this.seq ? this.timeScale : 1;
+  }
+
+  _trackPassStreaks() {
+    const e = this.engine;
+    if (e.phase !== 'playing') {
+      this._prevOwnerId = null;
+      this._prevOwnerTeam = null;
+      this.passStreak.red = 0;
+      this.passStreak.blue = 0;
+      return;
+    }
+    const owner = e.ball.ownerId ? e.players.find((p) => p.id === e.ball.ownerId) : null;
+    if (!owner || owner.id === this._prevOwnerId) return;
+
+    const team = owner.team;
+    const other = oppTeam(team);
+    this.passStreak[other] = 0;
+
+    if (this._prevOwnerTeam === team && this._prevOwnerId && this._prevOwnerId !== owner.id) {
+      this.passStreak[team] += 1;
+      if (this.passStreak[team] >= T.PASS_COMBO) {
+        this.passStreak[team] = 0;
+        this._awardShield(team);
+      }
+    }
+    this._prevOwnerId = owner.id;
+    this._prevOwnerTeam = team;
+  }
+
+  update(realDt) {
+    const dt = clamp(realDt || 0, 0, 0.05);
+    this._clock += dt;
+    const e = this.engine;
+
+    if (!this.seq) {
+      if (e.phase === 'playing') {
+        this._trackPassStreaks();
+        this._checkHyperCrossOpportunity();
+        for (const team of ['red', 'blue']) {
+          const ctrl = e.players.find((p) => p.id === e.getControlledId(team));
+          this.ready[team].superShot = this.superStars[team] >= T.STARS && this._inSuperShotZone(ctrl);
+          this.ready[team].superTackle = Boolean(this._inSuperTackleRange(team));
+        }
+      } else {
+        this.ready.red.superShot = false;
+        this.ready.red.superTackle = false;
+        this.ready.blue.superShot = false;
+        this.ready.blue.superTackle = false;
+      }
+      return;
+    }
+
+    // Abort cleanly if match left 'playing' (goal scored, halftime, set piece)
+    if (e.phase !== 'playing') {
+      this._finish();
+      return;
+    }
+
+    this.ready.red.superShot = false;
+    this.ready.red.superTackle = false;
+    this.ready.blue.superShot = false;
+    this.ready.blue.superTackle = false;
+
+    const s = this.seq;
+    s.t += dt;
+
+    if (s.kind === 'super_tackle') {
+      this._stepSuperTackle(s, dt);
+    } else if (s.kind === 'super_shot') {
+      this._stepSuperShot(s, dt);
+    } else if (s.kind === 'hyper_shot') {
+      this._stepHyperShot(s, dt);
+    }
+  }
+
+  _stepSuperTackle(s, dt) {
+    const e = this.engine;
+    const p = e.players.find((x) => x.id === s.tacklerId);
+    const c = e.players.find((x) => x.id === s.carrierId);
+    if (!p || !c) {
+      this._finish();
+      return;
+    }
+
+    if (s.phase === 'lunge') {
+      const u = clamp(s.t / T.ST_LUNGE_SEC, 0, 1);
+      const ease = 1 - Math.pow(1 - u, 2.2);
+      const bx = e.ball.pos.x;
+      const bz = e.ball.pos.z;
+      const dx = bx - s.startPos.x;
+      const dz = bz - s.startPos.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const stop = Math.min(0.9, l * 0.35);
+      const tx = bx - (dx / l) * stop;
+      const tz = bz - (dz / l) * stop;
+      p.pos.x = s.startPos.x + (tx - s.startPos.x) * ease;
+      p.pos.z = s.startPos.z + (tz - s.startPos.z) * ease;
+      p.yaw = yawFromDir(dx / l, dz / l, p.yaw);
+      p.animState = 'tackle';
+      p.tackleTimer = Math.max(0.25, p.tackleTimer);
+
+      if (u >= 1) {
+        s.phase = 'impact';
+        s.t = 0;
+        this.timeScale = T.ST_IMPACT_SCALE;
+
+        const ix = c.pos.x - p.pos.x;
+        const iz = c.pos.z - p.pos.z;
+        const il = Math.hypot(ix, iz) || 1;
+        const nx = ix / il;
+        const nz = iz / il;
+
+        c.hasBall = false;
+        c.stealImmuneTimer = 0;
+        c.stunTimer = T.ST_CARRIER_STUN_SEC;
+        c.vel.x = nx * 6.5;
+        c.vel.z = nz * 6.5;
+        c.animState = 'idle';
+
+        p.tackleTimer = 0.14;
+        p.vel.x = nx * 5.2;
+        p.vel.z = nz * 5.2;
+        p.stamina = 1.0;
+        p.sprintExhausted = false;
+        p.stealImmuneTimer = 1.35;
+        p.pressGuardTimer = 0.9;
+        p.superCounterBoost = T.ST_COUNTER_BOOST_SEC;
+
+        e._giveBallTo(p);
+        this._awardStar(s.team);
+
+        const evt = {
+          type: 'tackle',
+          team: s.team,
+          success: true,
+          superTackle: true,
+          slide: true,
+          tackleKind: 'slide',
+          playerId: p.id,
+          playerName: s.tacklerName,
+          fromId: c.id,
+          pos: { x: e.ball.pos.x, y: 0.35, z: e.ball.pos.z },
+          human: true,
+        };
+        this._emit(evt);
+        this._emit({ type: 'super_tackle_impact', team: s.team, playerId: p.id, playerName: s.tacklerName });
+      }
+      return;
+    }
+
+    if (s.phase === 'impact') {
+      if (s.t >= T.ST_IMPACT_SEC) {
+        s.phase = 'burst';
+        s.t = 0;
+        this.engine.userControlLock = false;
+      }
+      return;
+    }
+
+    if (s.phase === 'burst') {
+      const u = clamp(s.t / T.ST_BURST_SEC, 0, 1);
+      this.timeScale = T.ST_IMPACT_SCALE + (1 - T.ST_IMPACT_SCALE) * u * u;
+      if (u >= 1) this._finish();
+    }
+  }
+
+  _stepSuperShot(s, dt) {
+    const e = this.engine;
+    const shooter = e.players.find((x) => x.id === s.shooterId);
+    const gk = e.players.find((x) => x.id === s.gkId);
+    if (!shooter) {
+      this._finish();
+      return;
+    }
+    const shooterInput = e.getInput(s.team);
+    const defInput = e.getInput(s.defTeam);
+
+    if (s.phase === 'aim') {
+      const move = shooterInput.getMoveVector();
+      const actions = shooterInput.consumeActions();
+      if (move.active) {
+        // Screen-space aim: move.z steers across goal mouth, -move.x (or screen up/down) lifts height
+        const b = shooterInput.screenBasis || { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
+        const sx = move.x * b.right.x + move.z * b.right.z;
+        const sy = move.x * b.down.x + move.z * b.down.z;
+        s.aim.z = clamp(s.aim.z + sx * s.dir * 3.8 * dt, -3.1, 3.1);
+        s.aim.y = clamp(s.aim.y - sy * 2.2 * dt, 0.35, 2.28);
+      }
+      if (!shooterInput.isShootHeld()) s.launchReleased = true;
+      const fireEarly = (s.launchReleased && actions.shootPressed) || (s.t > 0.35 && actions.shootReleased);
+      if (s.t >= T.SS_AIM_SEC || fireEarly) {
+        s.phase = 'strike';
+        s.t = 0;
+        this.timeScale = T.SS_STRIKE_SCALE;
+        shooter.animState = 'kick';
+        shooter.kickTimer = 0.45;
+      }
+      return;
+    }
+
+    if (s.phase === 'strike') {
+      if (s.t >= T.SS_STRIKE_SEC) {
+        // Launch rocket Super Shot toward aimed { y, z }
+        const dx = s.goalX - shooter.pos.x;
+        const dz = s.aim.z - shooter.pos.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const spd = T.SS_FLIGHT_SPEED;
+        const flightDur = clamp(dist / spd, 0.25, 0.95);
+        const y0 = Math.max(BALL_RADIUS, e.ball.pos.y);
+        const vy = (s.aim.y - y0 - 0.5 * GRAVITY * flightDur * flightDur) / flightDur;
+
+        shooter.hasBall = false;
+        shooter.scripted = false;
+        e.stats.shots[s.team] += 1;
+        e.stats.onTarget[s.team] += 1;
+
+        launchBall(e.ball, shooter, (dx / dist) * spd, vy, (dz / dist) * spd, {
+          isShot: true,
+          pickupCooldown: 0.35,
+        });
+        e.ball.superShot = true;
+
+        s.flightDur = flightDur;
+        s.flightTime = 0;
+        s.phase = 'flight';
+        s.t = 0;
+        this.timeScale = 0.58;
+        this._emit({
+          type: 'super_shot_strike',
+          team: s.team,
+          shooterId: shooter.id,
+          shooterName: s.shooterName,
+          aim: { ...s.aim },
+          pos: { ...shooter.pos },
+        });
+      }
+      return;
+    }
+
+    if (s.phase === 'flight') {
+      s.flightTime += dt * this.timeScale;
+      const progress = clamp(s.flightTime / Math.max(0.2, s.flightDur), 0, 1);
+
+      // Mid-flight SUPER OBRONA QTE for defending human if they have 3 Keeper Stars!
+      if (s.hasSaveQte && !s.qteTriggered && progress >= 0.42) {
+        s.qteTriggered = true;
+        this.keeperStars[s.defTeam] = 0;
+        s.phase = 'save_qte';
+        s.t = 0;
+        s.qteProgress = 0;
+        this.timeScale = T.SS_QTE_SCALE;
+        defInput.consumeActions(); // clear stale presses before QTE opens
+        this._emit({
+          type: 'super_save_qte_start',
+          team: s.defTeam,
+          shooterTeam: s.team,
+          gkName: s.gkName,
+        });
+        return;
+      }
+
+      // Check arrival near goal line -> resolve keeper dive/save vs unstoppable goal!
+      const distToGoal = (s.goalX - e.ball.pos.x) * s.dir;
+      if (distToGoal <= 1.85 || s.t >= 1.6) {
+        this._resolveSuperShotArrival(s, gk);
+      }
+      return;
+    }
+
+    if (s.phase === 'save_qte') {
+      s.qteProgress = clamp(s.t / T.SS_QTE_SEC, 0, 1);
+      const actions = defInput.consumeActions();
+      const pressed = actions.shootPressed || actions.passPressed || actions.lobPressed;
+      if (pressed || s.qteProgress >= 1) {
+        let grade = 'miss';
+        if (pressed) {
+          const err = Math.abs(s.qteProgress - T.SS_QTE_SWEET);
+          if (err <= 0.085) grade = 'perfect';
+          else if (err <= 0.175) grade = 'good';
+          else grade = s.qteProgress < T.SS_QTE_SWEET ? 'early' : 'late';
+        }
+        s.qteGrade = grade;
+        const saveOdds = { perfect: 0.95, good: 0.62, early: 0.15, late: 0.15, miss: 0 }[grade];
+        const saved = Math.random() < saveOdds;
+        s.saveOutcome = saved ? (grade === 'perfect' && Math.random() < 0.4 ? 'catch' : 'parry') : 'goal';
+        s.phase = 'flight';
+        s.t = 0;
+        this.timeScale = 0.65;
+        this._emit({
+          type: 'super_save_qte_result',
+          team: s.defTeam,
+          grade,
+          saved,
+          gkName: s.gkName,
+        });
+      }
+    }
+  }
+
+  _resolveSuperShotArrival(s, gk) {
+    const e = this.engine;
+    const saved = s.saveOutcome === 'catch' || s.saveOutcome === 'parry' || (!s.qteTriggered && Math.random() < 0.06);
+    e.ball.superShot = false;
+
+    if (saved && gk) {
+      const diveSign = Math.sign(s.aim.z - gk.pos.z) || 1;
+      gk.diveDir = diveSign;
+      gk.diveTimer = 0.72;
+      gk.gkDiveKind = 'dive';
+      gk.gkDiveElapsed = 0.15;
+      gk.gkDiveDuration = 0.72;
+      gk.gkPose = 'dive';
+      e.stats.saves[s.defTeam] += 1;
+
+      if (s.saveOutcome === 'catch') {
+        e._giveBallTo(gk, { isGKCatch: true });
+      } else {
+        launchBall(e.ball, gk, -s.dir * 8.5, 5.2, diveSign * 13.0, { isShot: false, pickupCooldown: 0.25 });
+      }
+      this._emit({
+        type: 'save',
+        team: s.defTeam,
+        playerId: gk.id,
+        spectacular: true,
+        superSave: true,
+        gkName: s.gkName,
+        pos: { ...e.ball.pos },
+      });
+      this._finish();
+      return;
+    }
+
+    // Unstoppable goal -> let ball cross cleanly into net (or dive miss)
+    if (gk) {
+      gk.diveDir = Math.sign(s.aim.z - gk.pos.z) || 1;
+      gk.diveTimer = 0.65;
+      gk.gkDiveKind = 'dive';
+      gk.gkDiveElapsed = 0.2;
+      gk.gkPose = 'dive';
+      gk.gkSaveCooldown = 1.0;
+    }
+    this._finish();
+  }
+
+  _stepHyperShot(s, dt) {
+    const e = this.engine;
+    const shooter = e.players.find((x) => x.id === s.shooterId);
+    if (!shooter) {
+      this._finish();
+      return;
+    }
+    const inp = e.getInput(s.team);
+    s.qteProgress = clamp(s.t / T.HS_QTE_SEC, 0, 1);
+    const actions = inp.consumeActions();
+    const pressed = actions.shootPressed || actions.lobPressed;
+
+    if (pressed || s.qteProgress >= 1) {
+      let grade = 'miss';
+      if (pressed) {
+        const err = Math.abs(s.qteProgress - T.HS_QTE_SWEET);
+        if (err <= 0.1) grade = 'perfect';
+        else if (err <= 0.2) grade = 'good';
+        else grade = 'early';
+      }
+      if (grade === 'perfect' || grade === 'good') {
+        const move = inp.getMoveVector();
+        const aimZ = move.active ? clamp(move.z * 2.9, -2.9, 2.9) : (Math.random() < 0.5 ? -2.3 : 2.3);
+        const aimY = grade === 'perfect' ? 1.85 : 1.35;
+        const spd = grade === 'perfect' ? 35 : 29;
+        const dx = s.goalX - e.ball.pos.x;
+        const dz = aimZ - e.ball.pos.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const ft = clamp(dist / spd, 0.22, 0.85);
+        const vy = (aimY - e.ball.pos.y - 0.5 * GRAVITY * ft * ft) / ft;
+
+        shooter.pos.x = e.ball.pos.x - s.dir * 0.6;
+        shooter.pos.z = e.ball.pos.z;
+        shooter.yaw = yawFromDir(dx, dz, shooter.yaw);
+        shooter.animState = 'kick';
+        shooter.kickTimer = 0.48;
+        e.stats.shots[s.team] += 1;
+        e.stats.onTarget[s.team] += 1;
+
+        launchBall(e.ball, shooter, (dx / dist) * spd, vy, (dz / dist) * spd, {
+          isShot: true,
+          pickupCooldown: 0.28,
+        });
+        this._emit({
+          type: 'hyper_shot_strike',
+          team: s.team,
+          shooterId: shooter.id,
+          shooterName: s.shooterName,
+          style: s.style,
+          styleLabel: s.styleLabel,
+          grade,
+          pos: { ...e.ball.pos },
+        });
+      }
+      this._finish();
+    }
+  }
+
+  _finish() {
+    const e = this.engine;
+    if (this.seq?.shooterId) {
+      const p = e.players.find((x) => x.id === this.seq.shooterId);
+      if (p) p.scripted = false;
+    }
+    e.ball.superShot = false;
+    e.ball.hyperShot = false;
+    e.userControlLock = false;
+    this.seq = null;
+    this.timeScale = 1;
+  }
+
+  cancel() {
+    this._finish();
+  }
+
+  getSnapshot() {
+    const s = this.seq;
+    return {
+      superStars: { ...this.superStars },
+      keeperStars: { ...this.keeperStars },
+      tackleShields: { ...this.tackleShields },
+      passStreak: { ...this.passStreak },
+      ready: {
+        red: { ...this.ready.red },
+        blue: { ...this.ready.blue },
+      },
+      timeScale: +this.timeScale.toFixed(3),
+      seq: s
+        ? {
+            id: s.id,
+            kind: s.kind,
+            team: s.team,
+            defTeam: s.defTeam,
+            phase: s.phase,
+            shooterId: s.shooterId || s.tacklerId || null,
+            shooterName: s.shooterName || s.tacklerName || '',
+            gkName: s.gkName || '',
+            aim: s.aim ? { y: +s.aim.y.toFixed(2), z: +s.aim.z.toFixed(2) } : null,
+            qteProgress: s.qteProgress != null ? +s.qteProgress.toFixed(3) : 0,
+            qteGrade: s.qteGrade || null,
+            style: s.style || null,
+            styleLabel: s.styleLabel || null,
+            hasSaveQte: Boolean(s.hasSaveQte),
+          }
+        : null,
+    };
+  }
+}

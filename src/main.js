@@ -18,6 +18,11 @@ import { SuperShot } from './game/superShot.js';
 import { HyperShot } from './game/hyperShot.js';
 import { RivalSuperShot } from './game/rivalSuperShot.js';
 import { SuperTackle } from './game/superTackle.js';
+import { OnlineClient } from './net/onlineClient.js';
+import { StateInterpolator } from './net/stateInterpolator.js';
+import { OnlineSuperFx } from './net/onlineSuperFx.js';
+import { OnlineScreen } from './ui/onlineScreen.js';
+import { packInputFrame } from './game/remoteInput.js';
 import { MatchStats } from './game/matchStats.js';
 import { GoalReplay } from './game/replay.js';
 import { SetPieceHud } from './ui/setPieceHud.js';
@@ -96,6 +101,17 @@ async function bootstrap() {
   let fortressRun = null; // Twierdza Reymonta progress (localStorage)
   let fortressScreen = null;
   let fortressRecorded = false; // the current fortress match result is stored (once, at full time)
+  let onlineClient = null;
+  let onlineScreen = null;
+  let onlineSuperFx = null;
+  const onlineInterp = new StateInterpolator();
+  let onlineMatchActive = false;
+  let onlineMyTeam = 'red';
+  let onlineSummary = null;
+  let onlineMenuOpen = false;
+  let onlineLastInputMs = 0;
+  let pingBadgeEl = null;
+  let dcBannerEl = null;
   let disposed = false;
 
   try {
@@ -131,6 +147,10 @@ async function bootstrap() {
     };
 
     const togglePause = () => {
+      if (appMode === 'online_match') {
+        onlineMenuOpen = !onlineMenuOpen;
+        return;
+      }
       if (appMode !== 'match' || !engine) return;
       engine.togglePause();
     };
@@ -492,6 +512,11 @@ async function bootstrap() {
     };
 
     const handleRematch = () => {
+      if (onlineMatchActive && onlineClient) {
+        onlineClient.voteRematch();
+        matchHud?.showToast('Propozycja rewanżu wysłana — czekam na rywala…', 2400);
+        return;
+      }
       if (!lastMatchConfig) return;
       audio?.unlock?.();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -571,6 +596,7 @@ async function bootstrap() {
     const showStartMenu = ({ animate = true } = {}) => {
       draftScreen?.hide();
       fortressScreen?.hide();
+      onlineScreen?.hide();
       clearOpponentClub();
       startScreen?.setFortressMeta({
         badge: fortressBadge(),
@@ -579,6 +605,42 @@ async function bootstrap() {
       startScreen?.setMuted(Boolean(audio?.muted));
       startScreen?.show({ animate });
       appMode = 'menu';
+    };
+
+    const openOnlineHub = (opts = {}) => {
+      startScreen?.hide();
+      draftScreen?.hide();
+      fortressScreen?.hide();
+      clearOpponentClub();
+      onlineScreen?.show(opts);
+      appMode = 'online_lobby';
+    };
+
+    const leaveOnlineMatch = ({ toHub = true } = {}) => {
+      onlineMatchActive = false;
+      onlineMenuOpen = false;
+      onlineSummary = null;
+      onlineSuperFx?.stop();
+      pingBadgeEl?.classList.remove('is-on');
+      dcBannerEl?.classList.remove('is-on');
+      onlineClient?.leaveRoom();
+      engine?.input?.setInMatch?.(false);
+      engine?.input?.setPaused?.(false);
+      setPieceHud?.reset();
+      audio?.stopAmbient?.();
+      clearWeather();
+      clearOpponentClub();
+      matchHud.resetMatchUi();
+      matchHud.hide();
+      world.setDraftMode(true);
+      menuMusic?.start();
+      if (toHub) {
+        onlineScreen?.setLobby(null);
+        onlineScreen?.show();
+        appMode = 'online_lobby';
+      } else {
+        showStartMenu({ animate: false });
+      }
     };
 
     const openFriendlyDraft = () => {
@@ -653,6 +715,10 @@ async function bootstrap() {
     };
 
     const handleReturnToDraft = () => {
+      if (onlineMatchActive) {
+        leaveOnlineMatch({ toHub: true });
+        return;
+      }
       // Twierdza: leaving a match in progress is a defeat (the HUD asks first); after full time -> ladder
       if (lastMatchConfig?.mode === 'fortress' && appMode === 'match') {
         const finished = fortressRecorded;
@@ -707,6 +773,7 @@ async function bootstrap() {
     startScreen = new StartScreen(document.getElementById('ui-root') || document.body, {
       onFriendly: openFriendlyDraft,
       onFortress: () => showFortress('hub'),
+      onOnline: () => openOnlineHub(),
       onToggleMute: toggleMute,
       muted: Boolean(audio?.muted),
       fortressBadge: fortressBadge(),
@@ -737,13 +804,17 @@ async function bootstrap() {
       onCycleCamera: cycleCamera,
       onTogglePause: togglePause,
       onResume: () => {
+        if (onlineMatchActive) {
+          onlineMenuOpen = false;
+          return;
+        }
         if (engine?.getState?.()?.paused) {
           engine.togglePause();
         }
       },
       onRematch: handleRematch,
       onReturnToDraft: handleReturnToDraft,
-      getMatchSummary: (state) => matchStats?.getSummary(state) ?? null,
+      getMatchSummary: (state) => (onlineMatchActive ? onlineSummary : matchStats?.getSummary(state) ?? null),
       onFortressAction: (action) => handleFortressAction(action),
     });
 
@@ -797,6 +868,207 @@ async function bootstrap() {
     });
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
     setPieceHud = new SetPieceHud({ engine, world, audio, hud: matchHud, container: hudLayer });
+
+    // ---------------------------------------------------------------------------------------------
+    // Online 1v1 Multiplayer (WebSocket client, Lobby UI, PvP Super FX, Ping & Disconnect badges)
+    // ---------------------------------------------------------------------------------------------
+    pingBadgeEl = document.createElement('div');
+    pingBadgeEl.className = 'ol-ping-badge';
+    pingBadgeEl.textContent = 'ONLINE · -- ms';
+    document.body.appendChild(pingBadgeEl);
+
+    dcBannerEl = document.createElement('div');
+    dcBannerEl.className = 'ol-dc-banner';
+    dcBannerEl.innerHTML = '<strong>Rywal stracił połączenie</strong><span>Oczekiwanie na powrót…</span>';
+    document.body.appendChild(dcBannerEl);
+
+    onlineSuperFx = new OnlineSuperFx({
+      world,
+      audio,
+      superShot,
+      superTackle,
+      rivalShot,
+      onToast: (text, ms) => matchHud?.showToast(text, ms),
+    });
+
+    const handleOnlineServerEvents = (events) => {
+      if (!Array.isArray(events)) return;
+      for (const ev of events) {
+        if (!ev || !ev.type) continue;
+        if (ev.type === 'goal_scored') {
+          const cur = onlineInterp.sample(performance.now());
+          const enriched = { ...ev, score: ev.score || cur?.score };
+          world?.triggerGoalFx?.(enriched.team, enriched.goalPos || enriched.pos || cur?.ball?.pos);
+          matchHud?.showGoalBanner(enriched);
+          engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
+          announceGoal(enriched, { audio, engine });
+          continue;
+        }
+        if (ev.type === 'match_complete') {
+          onlineSummary = ev.summary || null;
+          continue;
+        }
+        audio?.handleMatchEvent?.(ev);
+        world?.handleBrickFxEvent?.(ev);
+        referee?.handleEvent?.(ev);
+        setPieceHud?.handleEvent?.(ev);
+        onlineSuperFx?.handleServerEvent(ev);
+        if (ev.type === 'post' || ev.type === 'crossbar') {
+          world?.triggerPostFx?.(ev.pos);
+          matchHud?.showToast(ev.type === 'crossbar' ? 'Poprzeczka!' : 'Słupek!', 1300);
+        } else if (ev.type === 'save') {
+          world?.triggerCrowdExcitement?.(ev.spectacular ? 1.1 : 0.95);
+          world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
+        } else if (ev.type === 'halftime') {
+          matchHud?.showToast(ev.extraTime ? 'Remis! Dogrywka: złota bramka' : 'Przerwa', 2000);
+        } else if (ev.type === 'second_half') {
+          matchHud?.showToast('Druga połowa — zmiana stron', 2000);
+        }
+      }
+    };
+
+    const startOnlineMatch = (msg) => {
+      audio?.unlock?.();
+      audio?.startAmbient?.();
+      menuMusic?.stop();
+
+      startScreen?.hide();
+      draftScreen?.hide();
+      fortressScreen?.hide();
+      onlineScreen?.hide();
+      dcBannerEl?.classList.remove('is-on');
+
+      const blueClub = msg.settings?.blueClubId ? getClub(msg.settings.blueClubId) : null;
+      if (blueClub) {
+        setOpponentClub(blueClub);
+        releaseKitTextures([`${blueClub.id}-`]);
+      } else {
+        clearOpponentClub();
+        releaseKitTextures([]);
+      }
+      getLiveMinifigs()?.purgeUnused?.();
+
+      const weather = msg.settings?.weather || 'clear';
+      applyWeather({ weather });
+
+      const redSquad = msg.players?.red?.squad || [];
+      const blueSquad = msg.players?.blue?.squad || [];
+      world.setDraftMode(false);
+      world.spawnMatchTeams(redSquad, blueSquad);
+
+      onlineMyTeam = onlineClient.team || 'red';
+      onlineMatchActive = true;
+      onlineMenuOpen = false;
+      onlineSummary = null;
+      onlineInterp.reset({ myTeam: onlineMyTeam, redSquad, blueSquad });
+      if (msg.state) onlineInterp.push(msg.state, performance.now());
+
+      superShot?.cancel();
+      hyperShot?.cancel();
+      rivalShot?.cancel();
+      superTackle?.cancel();
+      setPieceHud?.reset();
+      onlineSuperFx.startMatch(onlineMyTeam);
+
+      matchHud.setMatchContext(null);
+      matchHud.resetMatchUi();
+      matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
+      matchHud.setGamepadStatus?.(engine?.getGamepadInfo?.());
+      matchHud.show();
+      pingBadgeEl?.classList.add('is-on');
+
+      engine.input.setInMatch(true);
+      engine.input.setPaused(false);
+      engine.input.reset();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+
+      appMode = 'online_match';
+      const sideLabel = onlineMyTeam === 'red' ? 'Czerwoni (Gospodarz)' : 'Niebiescy (Gość)';
+      matchHud.showToast(`Mecz Online! Grasz: ${sideLabel}`, 2400);
+    };
+
+    onlineClient = new OnlineClient({
+      onConnectionChange: (ok) => {
+        onlineScreen?.setConnection(ok);
+        if (!ok && onlineMatchActive) {
+          matchHud?.showToast('Utracono połączenie — próbuję połączyć ponownie…', 2600);
+        }
+      },
+      onWelcome: (m) => onlineScreen?.setMeta({ onlinePlayers: m.onlinePlayers || 1 }),
+      onPing: (ms, online) => {
+        onlineScreen?.setMeta({ pingMs: ms, onlinePlayers: online });
+        if (pingBadgeEl) pingBadgeEl.textContent = `ONLINE · ${ms} ms`;
+      },
+      onQueueStatus: (m) => onlineScreen?.setQueueStatus(m),
+      onRoomJoined: (m) => onlineScreen?.setLobby(m.lobby),
+      onReconnected: (m) => {
+        dcBannerEl?.classList.remove('is-on');
+        if (m.status === 'playing') {
+          matchHud?.showToast('Połączono ponownie z meczem!', 1800);
+        } else {
+          onlineScreen?.setLobby(m.lobby);
+        }
+      },
+      onTeamAssigned: () => onlineScreen?.render(),
+      onLobby: (lobby) => onlineScreen?.setLobby(lobby),
+      onCountdown: (sec) => onlineScreen?.setCountdown(sec),
+      onMatchStart: (msg) => startOnlineMatch(msg),
+      onState: (state, events) => {
+        onlineInterp.push(state, performance.now());
+        if (events) handleOnlineServerEvents(events);
+      },
+      onPeerDisconnected: (m) => {
+        if (dcBannerEl) {
+          dcBannerEl.querySelector('span').textContent = `${m.name || 'Rywal'} rozłączony — czekam ${m.graceSec || 15} s na powrót…`;
+          dcBannerEl.classList.add('is-on');
+        }
+      },
+      onPeerReconnected: () => {
+        dcBannerEl?.classList.remove('is-on');
+        matchHud?.showToast('Rywal wrócił do meczu!', 1800);
+      },
+      onMatchForfeit: (m) => {
+        dcBannerEl?.classList.remove('is-on');
+        onlineSummary = m.summary || null;
+        const won = m.winner === onlineMyTeam;
+        matchHud?.showToast(won ? 'Rywal opuścił mecz — wygrana walkowerem!' : 'Mecz zakończony walkowerem.', 3200);
+        const cur = onlineInterp.sample(performance.now());
+        if (cur) {
+          onlineInterp.push({ ...cur, phase: 'fulltime', whistleWindDown: 0, score: m.score || cur.score }, performance.now());
+        }
+      },
+      onRematchStatus: (votes) => {
+        const opp = onlineMyTeam === 'red' ? 'blue' : 'red';
+        if (votes?.[opp] && !votes?.[onlineMyTeam]) {
+          matchHud?.showToast('Rywal chce rewanżu! Kliknij Rewanż.', 2800);
+        }
+      },
+      onError: (message) => {
+        if (onlineMatchActive) matchHud?.showToast(message, 2600);
+        else onlineScreen?.setError(message);
+      },
+    });
+
+    onlineScreen = new OnlineScreen(document.getElementById('ui-root') || document.body, {
+      roster,
+      client: onlineClient,
+      onBack: () => showStartMenu({ animate: true }),
+    });
+
+    if (new URLSearchParams(window.location.search).get('debug') === '1') {
+      window.__online = {
+        client: onlineClient,
+        screen: onlineScreen,
+        open: (opts) => openOnlineHub(opts),
+        get active() {
+          return onlineMatchActive;
+        },
+        get team() {
+          return onlineMyTeam;
+        },
+        sample: () => onlineInterp.sample(performance.now()),
+      };
+    }
 
     // Draft music: scheduled now, audible once the first gesture unlocks the AudioContext
     menuMusic = new MenuMusic({ audio });
@@ -890,7 +1162,10 @@ async function bootstrap() {
 
     setLoadingProgress(100, 'Gotowe');
     // Twierdza: the page went away during a fortress match -> it was lost; show the ladder with the reason
-    if (fortressRun.resolvedForfeit) {
+    const inviteRoomCode = new URLSearchParams(window.location.search).get('room');
+    if (inviteRoomCode) {
+      openOnlineHub({ autoJoinCode: inviteRoomCode });
+    } else if (fortressRun.resolvedForfeit) {
       const lost = fortressRun.resolvedForfeit;
       showFortress('hub', { highlight: { index: (lost.matchNo || 1) - 1, kind: 'loss' } });
     } else {
@@ -941,7 +1216,28 @@ async function bootstrap() {
       engine?.pollInput?.(dt);
       intro?.update(dt);
 
-      if (appMode === 'match') {
+      if (appMode === 'online_match') {
+        const basis = world.getScreenBasis?.();
+        if (basis) engine.setScreenBasis?.(basis);
+        const pkt = packInputFrame(engine.input);
+        const hasEdge = (pkt.edge | 0) !== 0;
+        if (hasEdge || now - onlineLastInputMs >= 25) {
+          onlineLastInputMs = now;
+          onlineClient?.sendInput(pkt, basis);
+        }
+        const state = onlineInterp.sample(now);
+        if (state) {
+          referee?.update(state, dt * (onlineSuperFx?.timeScale ?? 1));
+          const gInfo = engine.getGamepadInfo?.();
+          onlineSuperFx?.sync(state, engine.input?.lastInputSource || 'keyboard', Boolean(gInfo?.isPlayStation));
+          world.timeScale = onlineSuperFx?.timeScale ?? 1;
+          world.frozen = Boolean(state.paused);
+          world.syncState(state, dt);
+          setPieceHud?.update(state, dt);
+          matchHud.update(onlineMenuOpen ? { ...state, paused: true } : state);
+          touchControls?.update(state);
+        }
+      } else if (appMode === 'match') {
         // super / hiper shot & super tackle slow motion: the engine and the minifigs run at their time scale
         const ssScale = superShot ? superShot.preUpdate(dt) : 1;
         const hsScale = hyperShot ? hyperShot.preUpdate(dt) : 1;
@@ -977,8 +1273,10 @@ async function bootstrap() {
       } else {
         world.timeScale = 1;
         world.frozen = false;
-        // Skip hidden 3D stadium rendering behind the opaque Start Screen splash art (prevents mobile GPU heat/throttling)
-        const opaqueMenu = appMode === 'menu' && startScreen?.visible && !startScreen.stadiumPeek;
+        // Skip hidden 3D stadium rendering behind opaque full-screen menus (prevents mobile GPU heat/throttling)
+        const opaqueMenu =
+          (appMode === 'menu' && startScreen?.visible && !startScreen.stadiumPeek) ||
+          (appMode === 'online_lobby' && onlineScreen?.visible);
         const overlayMenu =
           isMobileBg && ((appMode === 'draft' && !draftScreen?.minimized) || appMode === 'fortress');
         if (!opaqueMenu) {
@@ -1016,6 +1314,11 @@ async function bootstrap() {
       hyperShot?.dispose?.();
       rivalShot?.dispose?.();
       superTackle?.dispose?.();
+      onlineClient?.disconnect?.();
+      onlineScreen?.dispose?.();
+      onlineSuperFx?.dispose?.();
+      pingBadgeEl?.remove();
+      dcBannerEl?.remove();
       setPieceHud?.dispose?.();
       replay?.dispose?.();
       intro?.dispose?.();

@@ -625,7 +625,8 @@ export function beginSetPiece(engine, oob) {
     sp.react.set(p.id, r);
   }
 
-  if (taker && taker.team === 'red' && !taker.isGK) engine._setControlled(taker.id);
+  const isHuman = (team) => (engine.isHumanTeam ? engine.isHumanTeam(team) : team === 'red');
+  if (taker && isHuman(taker.team) && !taker.isGK) engine._setControlled(taker.id, taker.team);
   return sp;
 }
 
@@ -851,19 +852,20 @@ function planAiTake(engine, sp, taker) {
   return { kind: far ? 'lob' : 'ground', target };
 }
 
-/** The AI hands the human the red player best placed to defend (never a wall player mid-jump). */
-function handControlToDefender(engine, ref, exclude = []) {
+/** Hands the defending human the outfielder best placed to defend (never a wall player mid-jump). */
+function handControlToDefender(engine, ref, exclude = [], team = 'red') {
+  if (engine.isHumanTeam && !engine.isHumanTeam(team)) return;
   let best = null;
   let bestD = Infinity;
   for (const p of engine.players) {
-    if (p.team !== 'red' || p.isGK || exclude.includes(p.id)) continue;
+    if (p.team !== team || p.isGK || exclude.includes(p.id)) continue;
     const d = dist2(p.pos, ref);
     if (d < bestD) {
       bestD = d;
       best = p;
     }
   }
-  if (best) engine._setControlled(best.id);
+  if (best) engine._setControlled(best.id, team);
 }
 
 /** Play the ball: the set piece ends and the ball is live from this touch. */
@@ -871,6 +873,10 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
   engine.setPiece = null;
   engine.phase = 'playing';
   engine.passTargetId = null;
+  if (engine.passTargetIds) {
+    engine.passTargetIds.red = null;
+    engine.passTargetIds.blue = null;
+  }
   taker.gkPose = null;
   for (const p of engine.players) {
     p.hasBall = false;
@@ -894,8 +900,9 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
   } else {
     engine._executeGroundPass(taker, target, { accuracy: human ? 0.96 : acc, isGKDistribution: isGK });
   }
-  // the AI played it: hand the human the red player best placed to defend the delivery
-  if (taker.team !== 'red') handControlToDefender(engine, target ? target.pos : ball.pos);
+  // Hand the defending human(s) the defender best placed for the delivery
+  const defTeam = taker.team === 'red' ? 'blue' : 'red';
+  handControlToDefender(engine, target ? target.pos : ball.pos, [], defTeam);
   engine._emitEvent({ type: 'set_piece_taken', setPieceType: sp.type, team: sp.team, kind, playerId: taker.id });
 }
 
@@ -903,9 +910,10 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
 // Penalties & direct free kicks: reticle, curl, power, run-up, the kick, keepers, the wall
 // ---------------------------------------------------------------------------------------------------
 
-/** Screen-space stick (x right, y down) from the engine's world move vector (orthonormal screen basis). */
-function screenStick(engine, move) {
-  const b = engine.input.screenBasis || { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
+/** Screen-space stick (x right, y down) from the team's world move vector (orthonormal screen basis). */
+function screenStick(engine, move, team = 'red') {
+  const inp = engine.getInput ? engine.getInput(team) : engine.input;
+  const b = inp?.screenBasis || { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
   return {
     x: move.x * b.right.x + move.z * b.right.z,
     y: move.x * b.down.x + move.z * b.down.z,
@@ -1209,8 +1217,9 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     if (sp.type === 'penalty') {
       let side;
       let exact;
-      if (keeper.team === 'red') {
-        side = sp.dive; // the human's pick
+      const keeperHuman = engine.isHumanTeam ? engine.isHumanTeam(keeper.team) : keeper.team === 'red';
+      if (keeperHuman) {
+        side = sp.dive; // the defending human's pick
         exact = Math.random() < T.PEN_HUMAN_READ_P; // right side: usually on the ball, sometimes a beat late
       } else {
         const readP = T.PEN_GK_READ[engine.difficultyKey] ?? T.PEN_GK_READ.normal;
@@ -1262,8 +1271,10 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
   };
 
   if (k.power >= 0.84) engine._hitStop?.(0.05);
-  if (taker.team === 'red') engine._requestShake?.(0.18);
-  if (taker.team !== 'red') handControlToDefender(engine, { x: sp.goalX, z: 0 }, wallIds);
+  const takerHuman = engine.isHumanTeam ? engine.isHumanTeam(taker.team) : taker.team === 'red';
+  if (takerHuman) engine._requestShake?.(0.18);
+  const defTeam = taker.team === 'red' ? 'blue' : 'red';
+  handControlToDefender(engine, { x: sp.goalX, z: 0 }, wallIds, defTeam);
 
   engine._emitEvent({
     type: 'shot',
@@ -1330,13 +1341,14 @@ function updatePreview(engine, sp, taker) {
   sp.preview = samplePath(kk.start, kk.vel, kk.curve, sp.goalX, { every: 3 }).map((q) => [q.x, q.y, q.z]);
 }
 
-/** Red's reticle (penalty / free kick) and curl while lining it up. */
+/** Taker's reticle (penalty / free kick) and curl while lining it up. */
 function humanAim(engine, sp, dt, actions) {
   const k = sp.kick;
-  const move = engine.input.getMoveVector();
+  const inp = engine.getInput ? engine.getInput(sp.team) : engine.input;
+  const move = inp.getMoveVector();
   const a = attackDir(sp.team);
   if (move.active) {
-    const s = screenStick(engine, move);
+    const s = screenStick(engine, move, sp.team);
     const rate = k.charging ? 0.55 : 1; // finer while charging
     // camera behind the ball looking at goal: screen right = world +z * attackDir
     k.z = clamp(k.z + s.x * a * T.AIM_RATE * s.mag * rate * dt, -T.AIM_Z_MAX, T.AIM_Z_MAX);
@@ -1349,7 +1361,7 @@ function humanAim(engine, sp, dt, actions) {
       k.curl = Math.max(-T.CURL_MAX, k.curl - 1);
       sp.idleSec = 0;
     }
-    const spr = engine.input.isSprinting();
+    const spr = inp.isSprinting();
     if (spr && !k.sprintHeld) {
       k.curl = Math.min(T.CURL_MAX, k.curl + 1);
       sp.idleSec = 0;
@@ -1358,16 +1370,17 @@ function humanAim(engine, sp, dt, actions) {
   }
 }
 
-/** Blue penalty: the human picks the red keeper's dive (screen left / right; up or down = stay). */
-function humanKeeperPick(engine, sp) {
-  const move = engine.input.getMoveVector();
-  if (!move.active) return;
-  const s = screenStick(engine, move);
-  // camera behind the red keeper looking out at the taker: screen right = world +z * attackDir(red)
-  const aRed = attackDir('red');
+/** Penalty defense: the defending human picks their keeper's dive (screen left / right; up or down = stay). */
+function humanKeeperPick(engine, sp, defTeam = 'red') {
+  const inp = engine.getInput ? engine.getInput(defTeam) : engine.input;
+  const move = inp?.getMoveVector?.();
+  if (!move?.active) return;
+  const s = screenStick(engine, move, defTeam);
+  // camera behind the defending keeper looking out at the taker: screen right = world +z * attackDir(defTeam)
+  const aDef = attackDir(defTeam);
   if (Math.abs(s.x) > 0.45 && Math.abs(s.x) >= Math.abs(s.y) * 0.8) {
     sp.diveScreen = Math.sign(s.x);
-    sp.dive = Math.sign(s.x) * aRed;
+    sp.dive = Math.sign(s.x) * aDef;
   } else if (Math.abs(s.y) > 0.6) {
     sp.diveScreen = 0;
     sp.dive = 0;
@@ -1388,10 +1401,14 @@ function executePlan(engine, sp, taker, plan, { ai }) {
 
 /** One frame of a penalty / direct free kick once the taker is on the ball. Returns true when handled. */
 function updateShotSetPiece(engine, sp, taker, dt, actions) {
-  const human = taker.team === 'red';
+  const isHumanTeam = (team) => (engine.isHumanTeam ? engine.isHumanTeam(team) : team === 'red');
+  const human = isHumanTeam(taker.team);
+  const defTeam = taker.team === 'red' ? 'blue' : 'red';
+  const defHuman = isHumanTeam(defTeam);
+  const takerInp = engine.getInput ? engine.getInput(taker.team) : engine.input;
   const k = sp.kick;
   if (human) humanAim(engine, sp, dt, actions);
-  else if (sp.type === 'penalty') humanKeeperPick(engine, sp);
+  if (defHuman && sp.type === 'penalty') humanKeeperPick(engine, sp, defTeam);
 
   // line up behind the ball along the aim
   if (human) sp.aim = aimDirTo(sp, k.z);
@@ -1418,7 +1435,7 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
     if (k.charging) {
       k.power = Math.min(1, k.power + dt / T.CHARGE_SEC);
       if (k.power >= 1) k.overT += dt;
-      const release = actions.shootReleased || !engine.input.isShootHeld() || k.overT >= T.OVERHOLD_SEC;
+      const release = actions.shootReleased || !takerInp.isShootHeld() || k.overT >= T.OVERHOLD_SEC;
       if (release) {
         executePlan(engine, sp, taker, { kind: 'shot', z: k.z, y: k.y, curl: k.curl, power: k.power }, { ai: false });
       }
@@ -1443,7 +1460,7 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
 }
 
 /**
- * One frame of the 'set_piece' phase. `actions` = this frame's consumed input edges.
+ * One frame of the 'set_piece' phase. `actions` = this frame's consumed input edges (for taker's team).
  */
 export function updateSetPiece(engine, dt, actions) {
   const sp = engine.setPiece;
@@ -1458,6 +1475,11 @@ export function updateSetPiece(engine, dt, actions) {
     engine.phase = 'playing';
     return;
   }
+
+  const isHumanTeam = (team) => (engine.isHumanTeam ? engine.isHumanTeam(team) : team === 'red');
+  const isCtrl = (id) => (engine.isControlledId ? engine.isControlledId(id) : id === engine.controlledId);
+  const takerActions = actions && (actions.red || actions.blue) ? actions[taker.team] || actions.red : actions;
+  const takerInp = engine.getInput ? engine.getInput(taker.team) : engine.input;
 
   movePlayers(engine, sp, taker, dt);
   resolvePlayerCollisions(engine.players);
@@ -1476,20 +1498,22 @@ export function updateSetPiece(engine, dt, actions) {
     stepRunup(engine, sp, taker, dt);
     if (engine.setPiece) {
       for (const p of engine.players) {
-        p.isControlled = p.id === engine.controlledId;
+        p.isControlled = isCtrl(p.id);
         p.isPassTarget = false;
       }
     }
     return;
   }
 
-  const human = taker.team === 'red';
+  const human = isHumanTeam(taker.team);
+  const defTeam = taker.team === 'red' ? 'blue' : 'red';
+  const defHuman = isHumanTeam(defTeam);
   const shotPiece = isShotSetPiece(sp);
   let aim = sp.aim;
   if (sp.takerSet && !shotPiece && !human && !sp.aiPlan) sp.aiPlan = planAiTake(engine, sp, taker); // lines up on his pick
   if (sp.takerSet && !shotPiece) {
     if (human) {
-      const move = engine.input.getMoveVector();
+      const move = takerInp.getMoveVector();
       if (move.active) {
         aim = constrainAim(sp, move.x, move.z);
         sp.idleSec = 0;
@@ -1499,7 +1523,8 @@ export function updateSetPiece(engine, dt, actions) {
       sp.aim = aim;
       const primary = sp.type === 'corner' ? 'lob' : 'ground';
       const target = pickTarget(engine, taker, aim, primary);
-      engine.passTargetId = target ? target.id : null;
+      if (engine.passTargetIds) engine.passTargetIds[taker.team] = target ? target.id : null;
+      if (taker.team === 'red') engine.passTargetId = target ? target.id : null;
     } else if (sp.aiPlan?.target) {
       const t = sp.aiPlan.target;
       aim = constrainAim(sp, t.pos.x - sp.restPos.x, t.pos.z - sp.restPos.z);
@@ -1528,13 +1553,15 @@ export function updateSetPiece(engine, dt, actions) {
 
   // flags for the snapshot (pass-target ring, controlled marker)
   for (const p of engine.players) {
-    p.isControlled = p.id === engine.controlledId;
-    p.isPassTarget = p.id === engine.passTargetId;
+    p.isControlled = isCtrl(p.id);
+    p.isPassTarget = engine.passTargetIds
+      ? p.id === engine.passTargetIds[p.team]
+      : p.id === engine.passTargetId;
   }
 
   if (shotPiece) {
-    if (sp.takerSet) updateShotSetPiece(engine, sp, taker, dt, actions);
-    else if (!human && sp.type === 'penalty') humanKeeperPick(engine, sp); // pick a side early
+    if (sp.takerSet) updateShotSetPiece(engine, sp, taker, dt, takerActions);
+    else if (defHuman && sp.type === 'penalty') humanKeeperPick(engine, sp, defTeam); // pick a side early
     return;
   }
 
@@ -1543,9 +1570,9 @@ export function updateSetPiece(engine, dt, actions) {
   sp.idleSec += dt;
 
   if (human) {
-    const pressed = actions.passPressed || actions.throughPressed || actions.lobPressed || actions.shootPressed;
+    const pressed = takerActions.passPressed || takerActions.throughPressed || takerActions.lobPressed || takerActions.shootPressed;
     if (pressed) {
-      const kind = actions.passPressed ? 'ground' : actions.throughPressed ? 'through' : 'lob';
+      const kind = takerActions.passPressed ? 'ground' : takerActions.throughPressed ? 'through' : 'lob';
       takeSetPiece(engine, sp, taker, kind, pickTarget(engine, taker, sp.aim, kind), { human: true });
       return;
     }

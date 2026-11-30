@@ -97,7 +97,7 @@ export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCa
   if (p <= 0) return null;
   p *= slide ? F.SLIDE_MULT : F.POKE_MULT;
   p *= clamp(1 - ((tackler.stats?.def ?? 70) - 70) * F.DEF_SKILL_K, 0.75, 1.25);
-  const human = tackler.id === engine.controlledId;
+  const human = engine.isControlledId ? engine.isControlledId(tackler.id) : tackler.id === engine.controlledId;
   if (!human) {
     p *= F.AI_FOUL_MULT * ((tackler.yellowCards || 0) > 0 ? F.BOOKED_AI_MULT : 1);
     if (foulRestartType(tackler.team, carrier.pos) === 'penalty') p *= F.BOX_AI_MULT;
@@ -271,19 +271,25 @@ export function sendOffPlayer(engine, p) {
   if (ball.ownerId === p.id) ball.ownerId = null;
   if (ball.passTargetId === p.id) ball.passTargetId = null;
   if (engine.passTargetId === p.id) engine.passTargetId = null;
-  if (engine.controlledId === p.id) {
-    engine.controlledId = null;
+  if (engine.passTargetIds) {
+    if (engine.passTargetIds.red === p.id) engine.passTargetIds.red = null;
+    if (engine.passTargetIds.blue === p.id) engine.passTargetIds.blue = null;
+  }
+  const teamCtrl = engine.getControlledId ? engine.getControlledId(p.team) : p.team === 'red' ? engine.controlledId : null;
+  if (teamCtrl === p.id) {
     let best = null;
     let bestD = Infinity;
     for (const q of engine.players) {
-      if (q.team !== 'red' || q.isGK) continue;
+      if (q.team !== p.team || q.isGK) continue;
       const d = Math.hypot(q.pos.x - ball.pos.x, q.pos.z - ball.pos.z);
       if (d < bestD) {
         bestD = d;
         best = q;
       }
     }
-    if (best) engine._setControlled(best.id);
+    if (best) engine._setControlled(best.id, p.team);
+    else if (engine.controlledIds) engine.controlledIds[p.team] = null;
+    else engine.controlledId = null;
   }
   reshapeTeam(engine, p.team);
 }

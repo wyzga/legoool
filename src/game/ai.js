@@ -247,6 +247,8 @@ export function movePlayerToward(
 export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null) {
   const redOutfield = [];
   const blueOutfield = [];
+  const redCtrl = typeof controlledId === 'object' && controlledId !== null ? controlledId.red : controlledId;
+  const blueCtrl = typeof controlledId === 'object' && controlledId !== null ? controlledId.blue : null;
 
   for (const p of players) {
     if (p.isGK) continue;
@@ -268,14 +270,16 @@ export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null)
     return [prev, ...sorted.filter((p) => p !== prev)];
   };
 
-  blueOutfield.sort((a, b) => distToBall(a) - distToBall(b));
-  const blueOrder = sticky(blueOutfield, prevRoles?.bluePresserId);
+  const blueCandidates = blueCtrl ? blueOutfield.filter((p) => p.id !== blueCtrl) : blueOutfield;
+  blueCandidates.sort((a, b) => distToBall(a) - distToBall(b));
+  const blueOrder = sticky(blueCandidates, prevRoles?.bluePresserId);
   const bluePresserId = blueOrder[0]?.id || null;
   const blueCoverId = blueOrder[1]?.id || null;
+  const blueClosestAiId = bluePresserId;
 
   // Among non-controlled Red outfielders, designate at most one nearby helper to chase loose ball / press
   const redNonControlled = sticky(
-    redOutfield.filter((p) => p.id !== controlledId).sort((a, b) => distToBall(a) - distToBall(b)),
+    redOutfield.filter((p) => p.id !== redCtrl).sort((a, b) => distToBall(a) - distToBall(b)),
     prevRoles?.redClosestAiId
   );
   const redClosestAiId = redNonControlled[0]?.id || null;
@@ -283,6 +287,7 @@ export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null)
   return {
     bluePresserId,
     blueCoverId,
+    blueClosestAiId,
     redClosestAiId,
   };
 }
@@ -1139,18 +1144,19 @@ export function updateOutfieldAI(player, ctx, dt) {
   // =========================================================================
   // CASE 2: LOOSE BALL CHASE (only pass target OR single closest player per team)
   // =========================================================================
+  const isHumanTeam = ctx.humanTeams ? ctx.humanTeams.includes(player.team) : !isBlue;
+  const myClosestAiId = isBlue ? roles.blueClosestAiId ?? roles.bluePresserId : roles.redClosestAiId;
+
   if (ball.ownerId === null) {
     const isDesignatedReceiver = ball.passTargetId === player.id;
-    const isTeamChaser = isBlue
-      ? roles.bluePresserId === player.id
-      : roles.redClosestAiId === player.id;
+    const isTeamChaser = isHumanTeam ? myClosestAiId === player.id : roles.bluePresserId === player.id;
 
     // Predict loose ball slightly ahead so interception feels athletic and intelligent
     const leadT = clamp(Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z) / 20, 0.05, 0.35);
     const interceptX = clamp(ball.pos.x + ball.vel.x * leadT, -PITCH.HALF_LENGTH + 1, PITCH.HALF_LENGTH - 1);
     const interceptZ = clamp(ball.pos.z + ball.vel.z * leadT, -PITCH.HALF_WIDTH + 1, PITCH.HALF_WIDTH - 1);
 
-    if (isDesignatedReceiver || (isTeamChaser && (isBlue || Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z) < 13.0))) {
+    if (isDesignatedReceiver || (isTeamChaser && (!isHumanTeam || Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z) < 13.0))) {
       movePlayerToward(player, interceptX, interceptZ, dt, {
         sprint: player.stamina > 0.22,
         speedMult: aiSpeedMult,
@@ -1162,9 +1168,9 @@ export function updateOutfieldAI(player, ctx, dt) {
   }
 
   // =========================================================================
-  // CASE 3: BLUE DEFENDING AGAINST RED BALL CARRIER (Zero-Clumping Roles!)
+  // CASE 3: AI-ONLY TEAM DEFENDING (offline Blue vs Red — Zero-Clumping Roles!)
   // =========================================================================
-  if (isBlue && owner && owner.team === 'red') {
+  if (!isHumanTeam && owner && owner.team !== player.team) {
     if (roles.bluePresserId === player.id) {
       // Single designated presser: closes down goal-side, jockeys, and lunges only when it's on (PRESS_TUNING)
       aiPressCarrier(player, owner, dt, actions, {
@@ -1210,17 +1216,16 @@ export function updateOutfieldAI(player, ctx, dt) {
   }
 
   // =========================================================================
-  // CASE 4: RED AI TEAMMATE DEFENDING (supportive shadow if user is far)
+  // CASE 4: HUMAN TEAM AI TEAMMATE DEFENDING (supportive shadow if human is far)
   // =========================================================================
-  if (!isBlue && owner && owner.team === 'blue' && roles.redClosestAiId === player.id) {
-    const controlled = players.find((p) => p.isControlled);
+  if (isHumanTeam && owner && owner.team !== player.team && myClosestAiId === player.id) {
+    const controlled = players.find((p) => p.team === player.team && p.isControlled);
     const userDist = controlled
       ? Math.hypot(controlled.pos.x - owner.pos.x, controlled.pos.z - owner.pos.z)
       : 99;
     const myDist = Math.hypot(player.pos.x - owner.pos.x, player.pos.z - owner.pos.z);
 
-    // If user is far away, nearest Red teammate steps in to contain/slow Blue carrier — and nicks it when he can
-    // (calmer than blue's presser: PRESS_TUNING.RED_*)
+    // If user is far away, nearest teammate steps in to contain/slow opponent carrier — and nicks it when he can
     if (userDist > PRESS_TUNING.RED_HELP_USER_DIST && myDist < PRESS_TUNING.RED_HELP_RANGE) {
       aiPressCarrier(player, owner, dt, actions, {
         range: PRESS_TUNING.RED_TACKLE_RANGE,

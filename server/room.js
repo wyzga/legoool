@@ -1,0 +1,622 @@
+// Authoritative 1v1 Match Room for HEJ WISŁA GOOOL! Online (Node.js):
+//   - Fixed 60 Hz MatchEngine + ServerSuperDirector simulation
+//   - 25 Hz compact state snapshots + immediate event broadcasts
+//   - Supports Wisła vs Wisła (home/away) AND Wisła vs any Twierdza club
+//   - 15 s reconnect grace window if a player temporarily drops connection
+import crypto from 'node:crypto';
+import { MatchEngine } from '../src/game/matchEngine.js';
+import { RemoteInput } from '../src/game/remoteInput.js';
+import { MatchStats } from '../src/game/matchStats.js';
+import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
+import { ServerSuperDirector } from './superDirector.js';
+
+const SIM_HZ = 60;
+const SIM_DT = 1 / SIM_HZ;
+const SNAPSHOT_INTERVAL_MS = 40; // 25 Hz snapshots
+const RECONNECT_GRACE_MS = 15000;
+const COUNTDOWN_SEC = 2.4;
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/** Symmetrical balanced difficulty for fair PvP (both keepers equal, no AI rubber-banding). */
+const PVP_DIFFICULTY = Object.freeze({
+  ...DIFFICULTY.normal,
+  id: 'normal',
+  gkSkillBonus: 0,
+  redGkSkillBonus: 0,
+  gkReactionMult: 1.0,
+  aiSpeedMult: 1.0,
+});
+
+function sanitizePlayer(p, fallback) {
+  if (!p || typeof p !== 'object') return fallback;
+  const st = p.stats || fallback?.stats || {};
+  return {
+    id: String(p.id || fallback?.id || 'p'),
+    name: String(p.name || fallback?.name || 'Zawodnik').slice(0, 32),
+    display: String(p.display || p.name || fallback?.display || 'Zawodnik').slice(0, 28),
+    surname: String(p.surname || fallback?.surname || 'WISŁA').slice(0, 20),
+    number: clamp(Number(p.number ?? fallback?.number ?? 9) || 9, 1, 99),
+    position: String(p.position || fallback?.position || 'Pomocnicy'),
+    rating: clamp(Number(p.rating ?? fallback?.rating ?? 80) || 80, 55, 92),
+    stats: {
+      pac: clamp(Number(st.pac ?? 76) || 76, 50, 92),
+      sho: clamp(Number(st.sho ?? 76) || 76, 50, 92),
+      pas: clamp(Number(st.pas ?? 76) || 76, 50, 92),
+      def: clamp(Number(st.def ?? 76) || 76, 50, 92),
+      gk: clamp(Number(st.gk ?? 78) || 78, 50, 92),
+    },
+    ...(p.look ? { look: p.look } : {}),
+    ...(p.portrait ? { portrait: p.portrait } : {}),
+    ...(p.kit ? { kit: p.kit } : {}),
+  };
+}
+
+function sanitizeSquad(squad, fallbackSquad) {
+  if (!Array.isArray(squad) || squad.length < 6) return fallbackSquad.slice(0, 6);
+  return fallbackSquad.slice(0, 6).map((fb, idx) => sanitizePlayer(squad[idx], fb));
+}
+
+function compactState(state, superSnap, tick) {
+  return {
+    tick,
+    phase: state.phase,
+    setPieceType: state.setPieceType,
+    setPieceTeam: state.setPieceTeam,
+    setPiece: state.setPiece,
+    clockSec: r2(state.clockSec),
+    displayClockSec: r2(state.displayClockSec),
+    stoppageSec: r2(state.stoppageSec),
+    half: state.half,
+    halfDurationSec: state.halfDurationSec,
+    extraTime: state.extraTime,
+    goldenGoal: state.goldenGoal,
+    sidesSwapped: state.sidesSwapped,
+    attackDir: state.attackDir,
+    score: state.score,
+    ball: {
+      pos: { x: r2(state.ball.pos.x), y: r2(state.ball.pos.y), z: r2(state.ball.pos.z) },
+      vel: { x: r2(state.ball.vel.x), y: r2(state.ball.vel.y), z: r2(state.ball.vel.z) },
+      radius: state.ball.radius,
+      lastTouchTeam: state.ball.lastTouchTeam,
+      lastTouchPlayer: state.ball.lastTouchPlayer,
+      passTargetId: state.ball.passTargetId,
+      curve: r2(state.ball.curve),
+      shotInFlight: state.ball.shotInFlight,
+    },
+    players: state.players.map((p) => ({
+      id: p.id,
+      team: p.team,
+      slot: p.slot,
+      isGK: p.isGK,
+      sentOff: p.sentOff,
+      hidden: p.hidden,
+      yellowCards: p.yellowCards,
+      pos: { x: r2(p.pos.x), y: r2(p.pos.y), z: r2(p.pos.z) },
+      vel: { x: r2(p.vel.x), y: r2(p.vel.y), z: r2(p.vel.z) },
+      yaw: r2(p.yaw),
+      speed: r2(p.speed),
+      animState: p.animState,
+      jockey: p.jockey,
+      skillMove: p.skillMove,
+      animTime: r2(p.animTime),
+      kickTimer: r2(p.kickTimer),
+      tackleTimer: r2(p.tackleTimer),
+      tackleKind: p.tackleKind,
+      stunTimer: r2(p.stunTimer),
+      diveDir: p.diveDir,
+      diveTimer: r2(p.diveTimer),
+      gkPose: p.gkPose,
+      gkDiveLift: r2(p.gkDiveLift),
+      gkDiveTheta: r2(p.gkDiveTheta),
+      gkDiveElapsed: r2(p.gkDiveElapsed),
+      gkDiveDuration: r2(p.gkDiveDuration),
+      stamina: r2(p.stamina),
+      hasBall: p.hasBall,
+      isControlled: p.isControlled,
+      isPassTarget: p.isPassTarget,
+    })),
+    controlledIds: state.controlledIds,
+    passTargetIds: state.passTargetIds,
+    shotCharges: state.shotCharges,
+    scorers: state.scorers,
+    cards: state.cards,
+    sentOffCount: state.sentOffCount,
+    stats: state.stats,
+    lastGoal: state.lastGoal,
+    paused: state.paused,
+    whistleWindDown: r2(state.whistleWindDown),
+    fx: state.fx,
+    super: superSnap,
+  };
+}
+
+export class MatchRoom {
+  constructor({ code, roster, isQuickMatch = false, onEmpty = null }) {
+    this.code = code;
+    this.roster = roster;
+    this.isQuickMatch = isQuickMatch;
+    this.onEmpty = onEmpty;
+    this.createdAt = Date.now();
+    this.lastActivity = Date.now();
+
+    const defaults = pickAutoSquads(roster);
+    this.defaultSquads = defaults;
+
+    this.settings = {
+      halfDurationSec: 120,
+      weather: 'clear',
+      goldenGoal: false,
+      blueClubId: null, // null = Wisła Niebiescy (away), else club id from Twierdza Reymonta
+    };
+
+    this.slots = {
+      red: null,
+      blue: null,
+    };
+
+    this.status = 'lobby'; // 'lobby' | 'countdown' | 'playing' | 'fulltime'
+    this.countdownLeft = 0;
+    this.tick = 0;
+    this._loopTimer = null;
+    this._lastStepMs = 0;
+    this._accum = 0;
+    this._lastSnapshotMs = 0;
+    this._pendingEvents = [];
+
+    this.engine = null;
+    this.superDirector = null;
+    this.matchStats = new MatchStats();
+    this._forfeitTimer = null;
+    this._disconnectedTeam = null;
+    this._summarySent = false;
+  }
+
+  get playerCount() {
+    return (this.slots.red ? 1 : 0) + (this.slots.blue ? 1 : 0);
+  }
+
+  get connectedCount() {
+    return (this.slots.red?.connected ? 1 : 0) + (this.slots.blue?.connected ? 1 : 0);
+  }
+
+  addPlayer({ ws, name = 'Kibic', preferredTeam = null }) {
+    let team = preferredTeam;
+    if (!team || this.slots[team]) {
+      team = !this.slots.red ? 'red' : !this.slots.blue ? 'blue' : null;
+    }
+    if (!team) return null;
+
+    const token = crypto.randomBytes(12).toString('hex');
+    const slot = {
+      team,
+      token,
+      name: String(name || (team === 'red' ? 'Gospodarz' : 'Gość')).trim().slice(0, 18) || 'Kibic',
+      ws,
+      connected: true,
+      ready: false,
+      rematchVote: false,
+      squad: this.defaultSquads[team].slice(0, 6),
+      input: new RemoteInput(),
+      pingMs: 0,
+    };
+    this.slots[team] = slot;
+    this.lastActivity = Date.now();
+    this.broadcastLobby();
+    return slot;
+  }
+
+  reconnectPlayer({ ws, token }) {
+    for (const team of ['red', 'blue']) {
+      const slot = this.slots[team];
+      if (slot && slot.token === token) {
+        slot.ws = ws;
+        slot.connected = true;
+        slot.input.reset();
+        this.lastActivity = Date.now();
+        if (this._disconnectedTeam === team) {
+          this._clearDisconnectPause();
+        }
+        this._send(slot, {
+          type: 'reconnected',
+          code: this.code,
+          team,
+          token,
+          status: this.status,
+          lobby: this.getLobbySnapshot(),
+          squads: { red: this.slots.red?.squad || null, blue: this.slots.blue?.squad || null },
+        });
+        this.broadcast({ type: 'peer_reconnected', team, name: slot.name });
+        return slot;
+      }
+    }
+    return null;
+  }
+
+  handleDisconnect(team) {
+    const slot = this.slots[team];
+    if (!slot) return;
+    slot.connected = false;
+    slot.ws = null;
+    slot.input.reset();
+
+    if (this.status === 'lobby' || this.status === 'countdown') {
+      this.slots[team] = null;
+      if (this.status === 'countdown') {
+        this.status = 'lobby';
+        this._stopLoop();
+      }
+      // If host leaves lobby and guest remains, promote guest to red so room stays alive
+      if (!this.slots.red && this.slots.blue) {
+        this.slots.red = this.slots.blue;
+        this.slots.red.team = 'red';
+        this.slots.red.ready = false;
+        this.slots.blue = null;
+        this._send(this.slots.red, { type: 'team_assigned', team: 'red' });
+      }
+      if (this.playerCount === 0) {
+        this.dispose();
+        this.onEmpty?.(this.code);
+        return;
+      }
+      this.broadcastLobby();
+      return;
+    }
+
+    if (this.status === 'playing' && this.engine) {
+      if (this.connectedCount === 0) {
+        this.dispose();
+        this.onEmpty?.(this.code);
+        return;
+      }
+      this._disconnectedTeam = team;
+      this.engine.paused = true;
+      const deadlineMs = Date.now() + RECONNECT_GRACE_MS;
+      this.broadcast({
+        type: 'peer_disconnected',
+        team,
+        name: slot.name,
+        graceSec: Math.round(RECONNECT_GRACE_MS / 1000),
+        deadlineMs,
+      });
+      clearTimeout(this._forfeitTimer);
+      this._forfeitTimer = setTimeout(() => this._awardForfeit(team), RECONNECT_GRACE_MS);
+      return;
+    }
+
+    if (this.status === 'fulltime') {
+      this.broadcast({ type: 'peer_left', team, name: slot.name });
+      if (this.connectedCount === 0) {
+        this.dispose();
+        this.onEmpty?.(this.code);
+      }
+    }
+  }
+
+  _clearDisconnectPause() {
+    clearTimeout(this._forfeitTimer);
+    this._forfeitTimer = null;
+    this._disconnectedTeam = null;
+    if (this.engine && this.status === 'playing') {
+      this.engine.paused = false;
+    }
+  }
+
+  _awardForfeit(droppedTeam) {
+    if (this.status !== 'playing' || !this.engine) return;
+    const winner = droppedTeam === 'red' ? 'blue' : 'red';
+    this._clearDisconnectPause();
+    this.engine.phase = 'fulltime';
+    this.engine.windDown = null;
+    this.engine.paused = false;
+    if (this.engine.score[winner] <= this.engine.score[droppedTeam]) {
+      this.engine.score[winner] = Math.max(3, this.engine.score[droppedTeam] + 3);
+    }
+    this.status = 'fulltime';
+    const state = this.engine.getState();
+    this.broadcast({
+      type: 'match_forfeit',
+      droppedTeam,
+      winner,
+      score: state.score,
+      summary: this.matchStats.getSummary(state),
+    });
+    this._stopLoop();
+  }
+
+  leavePlayer(team) {
+    const slot = this.slots[team];
+    if (!slot) return;
+    if (this.status === 'playing') {
+      slot.connected = false;
+      slot.ws = null;
+      this._awardForfeit(team);
+      this.slots[team] = null;
+    } else {
+      this.handleDisconnect(team);
+    }
+  }
+
+  updateLobby(team, msg) {
+    const slot = this.slots[team];
+    if (!slot || (this.status !== 'lobby' && this.status !== 'countdown')) return;
+    this.lastActivity = Date.now();
+
+    if (typeof msg.name === 'string' && msg.name.trim()) {
+      slot.name = msg.name.trim().slice(0, 18);
+    }
+    if (Array.isArray(msg.squad) && msg.squad.length >= 6) {
+      slot.squad = sanitizeSquad(msg.squad, this.defaultSquads[team]);
+    }
+    // Host (red) controls match settings (duration, weather, goldenGoal)
+    if (team === 'red') {
+      if ([60, 120, 180].includes(Number(msg.halfDurationSec))) {
+        this.settings.halfDurationSec = Number(msg.halfDurationSec);
+      }
+      if (['clear', 'rain', 'snow', 'mist'].includes(msg.weather)) {
+        this.settings.weather = msg.weather;
+      }
+      if (typeof msg.goldenGoal === 'boolean') {
+        this.settings.goldenGoal = msg.goldenGoal;
+      }
+    }
+    // Guest (blue) can choose Wisła Niebiescy (null) OR any Twierdza club id
+    if (team === 'blue' && 'blueClubId' in msg) {
+      this.settings.blueClubId = typeof msg.blueClubId === 'string' && msg.blueClubId ? msg.blueClubId.slice(0, 32) : null;
+    }
+    if (typeof msg.ready === 'boolean') {
+      slot.ready = msg.ready;
+    }
+
+    if (this.slots.red?.ready && this.slots.blue?.ready) {
+      if (this.status !== 'countdown') {
+        this.status = 'countdown';
+        this.countdownLeft = COUNTDOWN_SEC;
+        this._startCountdown();
+      }
+    } else if (this.status === 'countdown') {
+      this.status = 'lobby';
+      this._stopLoop();
+    }
+
+    this.broadcastLobby();
+  }
+
+  voteRematch(team) {
+    const slot = this.slots[team];
+    if (!slot || this.status !== 'fulltime') return;
+    slot.rematchVote = true;
+    this.broadcast({
+      type: 'rematch_status',
+      votes: {
+        red: Boolean(this.slots.red?.rematchVote),
+        blue: Boolean(this.slots.blue?.rematchVote),
+      },
+    });
+    if (this.slots.red?.rematchVote && this.slots.blue?.rematchVote) {
+      this.slots.red.rematchVote = false;
+      this.slots.blue.rematchVote = false;
+      this._beginMatch();
+    }
+  }
+
+  applyInput(team, pkt) {
+    const slot = this.slots[team];
+    if (!slot) return;
+    slot.input.applyPacket(pkt);
+    this.lastActivity = Date.now();
+  }
+
+  _startCountdown() {
+    this._stopLoop();
+    this.broadcast({ type: 'countdown', sec: Math.ceil(this.countdownLeft) });
+    this._loopTimer = setInterval(() => {
+      this.countdownLeft -= 0.2;
+      if (this.countdownLeft <= 0) {
+        this._stopLoop();
+        this._beginMatch();
+      }
+    }, 200);
+  }
+
+  _beginMatch() {
+    this._stopLoop();
+    this._clearDisconnectPause();
+    if (!this.slots.red || !this.slots.blue) {
+      this.status = 'lobby';
+      this.broadcastLobby();
+      return;
+    }
+
+    this.status = 'playing';
+    this.tick = 0;
+    this._pendingEvents = [];
+    this._summarySent = false;
+    this.slots.red.input.reset();
+    this.slots.blue.input.reset();
+    this.matchStats.reset();
+
+    this.engine = new MatchEngine({
+      inputs: { red: this.slots.red.input, blue: this.slots.blue.input },
+      humanTeams: ['red', 'blue'],
+      onEvent: (evt) => {
+        this.matchStats.handleEvent(evt);
+        this.superDirector?.handleEvent(evt);
+        this._pendingEvents.push(evt);
+      },
+      onGoal: (goalInfo) => {
+        this._pendingEvents.push({ type: 'goal_scored', ...goalInfo });
+      },
+    });
+
+    this.superDirector = new ServerSuperDirector({
+      engine: this.engine,
+      onEvent: (evt) => {
+        this.matchStats.handleEvent(evt);
+        this._pendingEvents.push(evt);
+      },
+    });
+
+    this.engine.startMatch({
+      redSquad: this.slots.red.squad,
+      blueSquad: this.slots.blue.squad,
+      difficulty: PVP_DIFFICULTY,
+      halfDurationSec: this.settings.halfDurationSec,
+      goldenGoal: this.settings.goldenGoal,
+    });
+
+    this.broadcast({
+      type: 'match_start',
+      code: this.code,
+      settings: { ...this.settings },
+      players: {
+        red: { name: this.slots.red.name, squad: this.slots.red.squad },
+        blue: { name: this.slots.blue.name, squad: this.slots.blue.squad },
+      },
+      state: compactState(this.engine.getState(), this.superDirector.getSnapshot(), 0),
+    });
+
+    this._lastStepMs = Date.now();
+    this._lastSnapshotMs = this._lastStepMs;
+    this._accum = 0;
+    this._loopTimer = setInterval(() => this._tickLoop(), 16);
+  }
+
+  _tickLoop() {
+    if (!this.engine || this.status !== 'playing') return;
+    const now = Date.now();
+    const elapsed = Math.min((now - this._lastStepMs) / 1000, 0.08);
+    this._lastStepMs = now;
+    this._accum += elapsed;
+
+    let stepped = false;
+    let urgent = false;
+
+    while (this._accum >= SIM_DT) {
+      this._accum -= SIM_DT;
+      stepped = true;
+      this.tick += 1;
+
+      if (!this.engine.paused) {
+        const scale = this.superDirector.preUpdate();
+        const simDt = SIM_DT * scale;
+        this.engine.update(simDt);
+        this.superDirector.update(SIM_DT);
+        const st = this.engine.getState();
+        this.matchStats.update(st, simDt);
+        if (st.phase === 'fulltime' && !(st.whistleWindDown > 0) && !this._summarySent) {
+          this._summarySent = true;
+          this.status = 'fulltime';
+          urgent = true;
+          this._pendingEvents.push({
+            type: 'match_complete',
+            score: st.score,
+            summary: this.matchStats.getSummary(st),
+          });
+          break;
+        }
+      }
+    }
+
+    if (!stepped) return;
+    if (this._pendingEvents.length > 0) {
+      for (const ev of this._pendingEvents) {
+        if (
+          ev.type === 'goal_scored' ||
+          ev.type === 'goal' ||
+          ev.type === 'super_shot_start' ||
+          ev.type === 'super_save_qte_start' ||
+          ev.type === 'super_tackle_impact' ||
+          ev.type === 'hyper_qte_start' ||
+          ev.type === 'match_complete'
+        ) {
+          urgent = true;
+          break;
+        }
+      }
+    }
+
+    if (urgent || now - this._lastSnapshotMs >= SNAPSHOT_INTERVAL_MS) {
+      this._lastSnapshotMs = now;
+      const state = compactState(this.engine.getState(), this.superDirector.getSnapshot(), this.tick);
+      const events = this._pendingEvents.length ? this._pendingEvents.splice(0) : undefined;
+      this.broadcast({
+        type: 'state',
+        t: now,
+        s: state,
+        ...(events ? { e: events } : {}),
+      });
+      if (this.status === 'fulltime') {
+        this._stopLoop();
+      }
+    }
+  }
+
+  getLobbySnapshot() {
+    return {
+      code: this.code,
+      status: this.status,
+      isQuickMatch: this.isQuickMatch,
+      settings: { ...this.settings },
+      red: this.slots.red
+        ? {
+            name: this.slots.red.name,
+            connected: this.slots.red.connected,
+            ready: this.slots.red.ready,
+            squad: this.slots.red.squad,
+          }
+        : null,
+      blue: this.slots.blue
+        ? {
+            name: this.slots.blue.name,
+            connected: this.slots.blue.connected,
+            ready: this.slots.blue.ready,
+            squad: this.slots.blue.squad,
+          }
+        : null,
+    };
+  }
+
+  broadcastLobby() {
+    this.broadcast({ type: 'lobby', lobby: this.getLobbySnapshot() });
+  }
+
+  _send(slot, payload) {
+    if (!slot?.ws || slot.ws.readyState !== 1) return;
+    try {
+      slot.ws.send(JSON.stringify(payload));
+    } catch {
+      /* socket closing */
+    }
+  }
+
+  broadcast(payload) {
+    const raw = JSON.stringify(payload);
+    for (const team of ['red', 'blue']) {
+      const ws = this.slots[team]?.ws;
+      if (ws && ws.readyState === 1) {
+        try {
+          ws.send(raw);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  _stopLoop() {
+    if (this._loopTimer) {
+      clearInterval(this._loopTimer);
+      this._loopTimer = null;
+    }
+  }
+
+  dispose() {
+    this._stopLoop();
+    clearTimeout(this._forfeitTimer);
+    this._forfeitTimer = null;
+    this.superDirector?.cancel();
+    this.engine = null;
+  }
+}

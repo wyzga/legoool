@@ -1,0 +1,19 @@
+[Unit]
+Description=HEJ WISLA GOOOL! Online 1v1 WebSocket Server (TEST)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/legoool-test
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3223
+ExecStart=/usr/bin/node /opt/legoool-test/server/index.js
+Restart=always
+RestartSec=2
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
