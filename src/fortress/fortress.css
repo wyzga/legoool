@@ -260,7 +260,7 @@
 .fx-tile {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   justify-items: center;
   gap: 3px;
   min-height: 0;
@@ -283,21 +283,17 @@
   }
 }
 
-.fx-tile-top {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 0 2px;
-}
-
 .fx-tile-no {
+  position: absolute;
+  top: 7px;
+  left: 8px;
+  z-index: 2;
   font-size: 13px;
   font-style: italic;
   color: var(--text-3);
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 
 .fx-crest {
@@ -311,17 +307,22 @@
 }
 
 .fx-tile-crest {
-  height: 26px;
-  max-height: 26px;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  height: 44px;
+  max-height: 44px;
   width: auto;
-  flex: none;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
 }
 
 .fx-tile-stage {
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 68px;
+  min-height: 84px;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -351,40 +352,6 @@
 .fx-tile-stage:has(.lm-canvas.is-live) .fx-tile-fallback {
   opacity: 0;
   pointer-events: none;
-}
-
-.fx-tile-star-tag {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  z-index: 2;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  max-width: 96%;
-  padding: 1px 6px;
-  background: rgba(4, 12, 29, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 2px;
-  font-size: 10px;
-  line-height: 1.35;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.fx-tile-star-tag b {
-  font-weight: 800;
-  color: var(--white);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.fx-tile-star-tag i {
-  font-style: normal;
-  font-weight: 800;
-  color: var(--amber);
-  font-variant-numeric: tabular-nums;
 }
 
 .fx-tile-name {

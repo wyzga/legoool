@@ -239,13 +239,10 @@ export class FortressScreen {
         if (lost && !r) cls += ' is-void';
         const hl = this.highlight && this.highlight.index === i ? ` is-just-${this.highlight.kind}` : '';
         return `<li class="fx-tile ${cls}${hl}" style="--i:${i};--club:${c.ui.color}">
-          <div class="fx-tile-top">
-            <span class="fx-tile-no">${String(i + 1).padStart(2, '0')}</span>
-            ${crestImg(c, 'fx-tile-crest')}
-          </div>
+          <span class="fx-tile-no">${String(i + 1).padStart(2, '0')}</span>
+          ${crestImg(c, 'fx-tile-crest')}
           <div class="fx-tile-stage" data-club-id="${c.id}" title="${escapeHtml(star ? `${star.display} · ocena ${star.ovr}` : c.name)}">
             <span class="fx-tile-fallback" aria-hidden="true">${kitSwatch(c.matchKit)}</span>
-            ${star ? `<span class="fx-tile-star-tag"><b>${escapeHtml(star.surname)}</b><i>${star.ovr}</i></span>` : ''}
           </div>
           <span class="fx-tile-name"><b>${escapeHtml(c.short)}</b><i>${escapeHtml(c.city)}</i></span>
           <span class="fx-tile-status">${st}</span>
