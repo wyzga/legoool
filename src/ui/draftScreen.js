@@ -48,7 +48,7 @@ const TEAM_ROLE = {
 };
 
 export class DraftScreen {
-  constructor(containerEl, { roster = [], gkManifest = null, pickAutoSquads, onStartMatch, onToggleMute, onOpenFortress = null, onFortressBack = null, muted = false }) {
+  constructor(containerEl, { roster = [], gkManifest = null, pickAutoSquads, onStartMatch, onToggleMute, onOpenFortress = null, onFortressBack = null, onBackToMenu = null, muted = false }) {
     this.containerEl = containerEl;
     // 'friendly' (Czerwoni vs Niebiescy, both squads editable) or 'fortress' (Twierdza Reymonta: only
     // Wisła is picked, the right bench shows the visiting club; see setFortressMode)
@@ -56,6 +56,7 @@ export class DraftScreen {
     this.fortress = null; // { club, matchNo, total }
     this.onOpenFortress = onOpenFortress;
     this.onFortressBack = onFortressBack;
+    this.onBackToMenu = onBackToMenu;
     this._friendlySquads = null;
     this._fortressRed = null;
     this.roster = Array.isArray(roster) ? roster : [];
@@ -117,7 +118,7 @@ export class DraftScreen {
   }
 
   playEntrance() {
-    if (!this.rootEl) return;
+    if (!this.rootEl || this.containerEl?.classList.contains('hidden')) return;
     this._anim.enter = true;
     this._anim.roster = true;
     this.render();
@@ -606,6 +607,11 @@ export class DraftScreen {
       return;
     }
 
+    if (action === 'back-to-menu') {
+      this.onBackToMenu?.();
+      return;
+    }
+
     if (action === 'select-team') {
       if (this.isFortress) return;
       const nextTeam = target.dataset.team === 'blue' ? 'blue' : 'red';
@@ -988,11 +994,16 @@ export class DraftScreen {
       </button>
 
       <header class="draft-topbar">
+        ${
+          !this.isFortress && this.onBackToMenu
+            ? `<button type="button" class="draft-menu-back-btn" data-action="back-to-menu" title="Wróć do menu głównego">${icon('back')}<span>Menu</span></button>`
+            : ''
+        }
         <div class="wordmark" aria-label="Hej Wisła GOOOL!">
           <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
           <img class="wordmark-logo" src="${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool.webp" alt="" width="1600" height="925" decoding="async" />
         </div>
-        <h1 class="draft-heading">${this.isFortress ? `Twierdza · mecz ${this.fortress.matchNo}/${this.fortress.total}` : 'Wybór składów'}</h1>
+        <h1 class="draft-heading">${this.isFortress ? `Twierdza · mecz ${this.fortress.matchNo}/${this.fortress.total}` : 'Wiślacki mecz'}</h1>
 
         <div class="draft-settings">
           <div class="setting-group">

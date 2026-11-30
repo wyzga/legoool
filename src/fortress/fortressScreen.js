@@ -297,7 +297,7 @@ export class FortressScreen {
           </div>
           <div class="fx-chips">${chips}</div>
           <button type="button" class="fx-icon-btn" data-action="mute" aria-label="Dźwięk" title="Wycisz / włącz dźwięk (M)"><span class="fx-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span></button>
-          <button type="button" class="fx-btn fx-btn-exit" data-action="exit">${icon('back')}<span>Mecz towarzyski</span></button>
+          <button type="button" class="fx-btn fx-btn-exit" data-action="exit">${icon('back')}<span>Menu główne</span></button>
         </header>
         <div class="fx-body">
           <section class="fx-ladder" aria-label="Kolejność meczów">

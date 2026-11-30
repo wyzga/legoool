@@ -30,6 +30,7 @@ const ICON_PATHS = {
   warn: '<path d="M10 3.25l7.5 13H2.5z"/><path d="M10 8.25v3.5M10 14h.01"/>',
   tower: '<path d="M4.5 17V8.5h11V17z"/><path d="M4.5 8.5V4h2v2h2V4h3v2h2V4h2v4.5"/><path d="M8.5 17v-3.5a1.5 1.5 0 0 1 3 0V17"/>',
   trophy: '<path d="M6 3.5h8v4a4 4 0 0 1-8 0z"/><path d="M6 5H3.5c0 2.2 1.2 3.5 3 3.6M14 5h2.5c0 2.2-1.2 3.5-3 3.6"/><path d="M10 11.5v3M7 16.5h6"/>',
+  globe: '<circle cx="10" cy="10" r="7.25"/><path d="M2.75 10h14.5M10 2.75a10.5 10.5 0 0 1 0 14.5M10 2.75a10.5 10.5 0 0 0 0 14.5"/>',
 };
 
 export function icon(name, cls = '') {

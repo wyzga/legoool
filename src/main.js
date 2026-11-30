@@ -6,6 +6,7 @@ import { MenuMusic } from './game/menuMusic.js';
 import { announceGoal } from './game/announcer.js';
 import { pickAutoSquads } from './game/constants.js';
 import { DraftScreen } from './ui/draftScreen.js';
+import { StartScreen } from './ui/startScreen.js';
 import { MatchHud } from './ui/matchHud.js';
 import { initLiveMinifigs } from './ui/liveMinifig.js';
 import { TouchControls } from './game/touchControls.js';
@@ -73,7 +74,8 @@ async function bootstrap() {
   let world = null;
   let engine = null;
   let audio = null;
-  let menuMusic = null; // squad-selection music (draft + stadium peek), fades out for the intro
+  let menuMusic = null; // squad-selection music (start menu + draft + stadium peek), fades out for the intro
+  let startScreen = null;
   let draftScreen = null;
   let matchHud = null;
   let touchControls = null;
@@ -87,7 +89,7 @@ async function bootstrap() {
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
   let referee = null; // the referee on the pitch (game/referee.js + scene/refereeVisual.js), visual only
   let rafId = 0;
-  let appMode = 'draft'; // 'draft' | 'fortress' (Twierdza ladder / triumph) | 'intro' | 'match'
+  let appMode = 'menu'; // 'menu' (plansza startowa) | 'draft' | 'fortress' (Twierdza ladder / triumph) | 'intro' | 'match'
   let lastMatchConfig = null;
   let fortressRun = null; // Twierdza Reymonta progress (localStorage)
   let fortressScreen = null;
@@ -147,6 +149,7 @@ async function bootstrap() {
         audio.setMuted(muted);
       }
       matchHud?.setMuted(Boolean(muted));
+      startScreen?.setMuted(Boolean(muted));
       draftScreen?.setMuted(Boolean(muted));
       fortressScreen?.setMuted(Boolean(muted));
     };
@@ -277,6 +280,7 @@ async function bootstrap() {
     };
 
     const handleGamepadChange = (info) => {
+      startScreen?.setGamepadStatus?.(info);
       draftScreen?.setGamepadStatus?.(info);
       fortressScreen?.setGamepadStatus?.(info);
       matchHud?.setGamepadStatus?.(info);
@@ -290,7 +294,9 @@ async function bootstrap() {
 
     const handleUiNav = (nav) => {
       audio?.unlock?.();
-      if (appMode === 'draft') {
+      if (appMode === 'menu') {
+        startScreen?.handleGamepadNav?.(nav);
+      } else if (appMode === 'draft') {
         draftScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'fortress') {
         fortressScreen?.handleGamepadNav?.(nav);
@@ -358,6 +364,7 @@ async function bootstrap() {
       appMode = 'intro';
       intro.play(config, {
         onStart: () => {
+          startScreen?.hide();
           draftScreen.hide();
           fortressScreen?.hide();
         },
@@ -440,7 +447,9 @@ async function bootstrap() {
       audio?.unlock?.();
       audio?.startAmbient?.();
 
+      startScreen?.hide();
       draftScreen.hide();
+      fortressScreen?.hide();
       matchHud.resetMatchUi();
       matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
       matchHud.setGamepadStatus?.(engine?.getGamepadInfo?.());
@@ -550,10 +559,34 @@ async function bootstrap() {
       return run && run.status === 'active' && run.results.length ? `${run.results.length}/${FORTRESS_LENGTH}` : '';
     };
 
+    const showStartMenu = ({ animate = true } = {}) => {
+      draftScreen?.hide();
+      fortressScreen?.hide();
+      clearOpponentClub();
+      startScreen?.setFortressMeta({
+        badge: fortressBadge(),
+        record: fortressRun?.best || 0,
+      });
+      startScreen?.setMuted(Boolean(audio?.muted));
+      startScreen?.show({ animate });
+      appMode = 'menu';
+    };
+
+    const openFriendlyDraft = () => {
+      startScreen?.hide();
+      fortressScreen?.hide();
+      draftScreen.setFriendlyMode();
+      clearOpponentClub();
+      draftScreen.fortressBadge = fortressBadge();
+      draftScreen.show();
+      appMode = 'draft';
+    };
+
     const showFortress = (view = 'hub', opts = {}) => {
       fortressRun.ensureRun();
       const club = fortressRun.currentClub();
       if (club) setOpponentClub(club);
+      startScreen?.hide();
       draftScreen.hide();
       fortressScreen.setMuted(Boolean(audio?.muted));
       fortressScreen.show(view, opts);
@@ -561,12 +594,7 @@ async function bootstrap() {
     };
 
     const exitFortressToFriendly = () => {
-      fortressScreen.hide();
-      draftScreen.setFriendlyMode();
-      clearOpponentClub();
-      draftScreen.fortressBadge = fortressBadge();
-      draftScreen.show();
-      appMode = 'draft';
+      showStartMenu({ animate: true });
     };
 
     const fortressDraftMode = () => {
@@ -657,12 +685,23 @@ async function bootstrap() {
       onToggleMute: toggleMute,
       onOpenFortress: () => showFortress('hub'),
       onFortressBack: () => showFortress('hub'),
+      onBackToMenu: () => showStartMenu({ animate: true }),
       muted: Boolean(audio?.muted),
     });
+    draftScreen.hide();
 
     fortressRun = new FortressRun();
     draftScreen.fortressBadge = fortressBadge();
     if (draftScreen.fortressBadge) draftScreen.render();
+
+    startScreen = new StartScreen(document.getElementById('ui-root') || document.body, {
+      onFriendly: openFriendlyDraft,
+      onFortress: () => showFortress('hub'),
+      onToggleMute: toggleMute,
+      muted: Boolean(audio?.muted),
+      fortressBadge: fortressBadge(),
+      fortressRecord: fortressRun.best || 0,
+    });
     fortressScreen = new FortressScreen(document.getElementById('ui-root') || document.body, {
       run: fortressRun,
       onPlay: playFortressMatch,
@@ -752,6 +791,12 @@ async function bootstrap() {
         get appMode() {
           return appMode;
         },
+        menu: () => showStartMenu({ animate: false }),
+        openFriendly: () => openFriendlyDraft(),
+        openControls: () => {
+          showStartMenu({ animate: false });
+          startScreen?.openControls();
+        },
         open: () => showFortress('hub'),
         /** Canvases of the stadium scoreboard and the LED board atlas (checks of the printed names). */
         scoreboardPng: () => world.stadium?.sbCanvas?.toDataURL?.() || null,
@@ -821,12 +866,20 @@ async function bootstrap() {
     }
 
     setLoadingProgress(100, 'Gotowe');
-    setTimeout(hideLoadingOverlay, 220);
     // Twierdza: the page went away during a fortress match -> it was lost; show the ladder with the reason
     if (fortressRun.resolvedForfeit) {
       const lost = fortressRun.resolvedForfeit;
       showFortress('hub', { highlight: { index: (lost.matchNo || 1) - 1, kind: 'loss' } });
+    } else {
+      showStartMenu({ animate: false });
     }
+    setTimeout(() => {
+      hideLoadingOverlay();
+      if (appMode === 'menu') {
+        startScreen?.el?.classList.add('is-entering');
+        setTimeout(() => startScreen?.el?.classList.remove('is-entering'), 900);
+      }
+    }, 220);
 
     const onResize = () => {
       world?.resize?.();

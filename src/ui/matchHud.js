@@ -14,6 +14,7 @@ import {
   padGlyph,
 } from './playerHelpers.js';
 import { renderMatchSummary, mountMatchSummary } from './matchSummary.js';
+import { renderControlsTableHtml } from './controlsReference.js';
 import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 
@@ -64,45 +65,7 @@ const EASE_IN = 'cubic-bezier(0.7, 0, 0.84, 0)';
 const MINIMAP_W = 180;
 const MINIMAP_H = 114;
 
-// Full control reference shown in the pause menu.
-// kb: keyboard keys, pad: logical (Xbox-layout) pad buttons; 'a+b' = combo (hold the first, press the second).
-const CONTROL_GROUPS = [
-  {
-    title: 'Ruch',
-    rows: [
-      { label: 'Bieg', kb: ['@arrows'], pad: ['ls', 'dpad'] },
-      { label: 'Sprint', kb: ['E'], pad: ['rt'] },
-    ],
-  },
-  {
-    title: 'Z piłką',
-    rows: [
-      { label: 'Podanie', kb: ['S'], pad: ['a'] },
-      { label: 'Strzał (przytrzymaj)', kb: ['D', 'Spacja'], pad: ['x'] },
-      { label: 'Strzał podkręcony (w dalszy róg)', kb: ['Shift+D'], pad: ['rb+x'] },
-      { label: 'Podcinka (strzał, potem lob)', kb: ['D+A'], pad: ['x+b'] },
-      { label: 'Lob / wrzutka', kb: ['A'], pad: ['b'] },
-      { label: 'Podanie na dobieg', kb: ['W'], pad: ['y'] },
-      { label: 'Zwód: w bok przerzutka, przód ruleta, tył cofnięcie', kb: ['R'], pad: ['rs'] },
-    ],
-  },
-  {
-    title: 'Bez piłki',
-    rows: [
-      { label: 'Odbiór', kb: ['D', 'Spacja'], pad: ['x'] },
-      { label: 'Wślizg', kb: ['A'], pad: ['b'] },
-      { label: 'Krycie / doskok (przytrzymaj)', kb: ['S'], pad: ['a'] },
-      { label: 'Zmiana zawodnika', kb: ['Q', 'Tab'], pad: ['lb'] },
-    ],
-  },
-  {
-    title: 'Mecz',
-    rows: [
-      { label: 'Kamera', kb: ['C'], pad: ['back', 'r3'] },
-      { label: 'Pauza', kb: ['Esc', 'P'], pad: ['start'] },
-    ],
-  },
-];
+// Full control reference lives in src/ui/controlsReference.js (shared with StartScreen).
 
 // Compact, contextual hints for the bottom-right corner
 const HINTS = {
@@ -508,39 +471,10 @@ export class MatchHud {
     const el = this._els['pause-controls'];
     if (!el) return;
     const padActive = this.gamepadInfo.connected;
-    const kbCell = (keys) =>
-      keys.map((k) => (k === '@arrows' ? arrowKeys() : this._kb(k))).join('<span class="or">/</span>');
-    const padCell = (btns) => btns.map((b) => this._pad(b)).join('<span class="or">/</span>');
-
-    const groups = CONTROL_GROUPS.map(
-      (group) => `
-        <tbody>
-          <tr class="ctl-group"><th colspan="3" scope="rowgroup">${group.title}</th></tr>
-          ${group.rows
-            .map(
-              (row) => `
-            <tr>
-              <th scope="row">${row.label}</th>
-              <td class="ctl-kb">${kbCell(row.kb)}</td>
-              <td class="ctl-pad">${padCell(row.pad)}</td>
-            </tr>`
-            )
-            .join('')}
-        </tbody>`
-    ).join('');
-
-    el.innerHTML = `
-      <table class="ctl-table ${padActive ? 'is-pad-active' : 'is-kb-active'}">
-        <thead>
-          <tr>
-            <th scope="col"><span class="sr-only">Akcja</span></th>
-            <th scope="col" class="ctl-kb">Klawiatura</th>
-            <th scope="col" class="ctl-pad">${padActive && this.gamepadInfo.isPlayStation ? 'PlayStation' : 'Pad'}</th>
-          </tr>
-        </thead>
-        ${groups}
-      </table>
-    `;
+    el.innerHTML = renderControlsTableHtml({
+      padActive,
+      isPlayStation: this.gamepadInfo.isPlayStation,
+    });
 
     const resumeGlyph = this._els['resume-glyph'];
     if (resumeGlyph) resumeGlyph.innerHTML = padActive ? this._pad('b') : keyCap('Esc');

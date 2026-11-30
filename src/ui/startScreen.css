@@ -1,0 +1,720 @@
+/* ==========================================================================
+   Plansza startowa (StartScreen) — full-bleed key art + duże menu po lewej
+   Broadcast-package Wisła Kraków: navy ink, Wisła red, white condensed italic.
+   ========================================================================== */
+
+.sm-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: auto;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font);
+  background: transparent;
+}
+
+/* Full-bleed splash art (identical composition to preloader for seamless reveal) */
+.sm-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 0.45s var(--ease-out);
+}
+
+.sm-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 72% 48%;
+  transform-origin: 68% 48%;
+  animation: sm-kenburns 26s ease-in-out infinite alternate;
+}
+
+@keyframes sm-kenburns {
+  0% {
+    transform: scale(1.0);
+  }
+  100% {
+    transform: scale(1.055);
+  }
+}
+
+.sm-layer.is-stadium-peek .sm-art {
+  opacity: 0;
+}
+
+/* Broadcast scrim: rich deep navy on the left for bold menu legibility, clear over Rodado on the right */
+.sm-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(64% 85% at 0% 100%, rgba(4, 12, 29, 0.85) 0%, rgba(4, 12, 29, 0) 70%),
+    linear-gradient(
+      96deg,
+      rgba(4, 12, 29, 0.96) 0%,
+      rgba(4, 12, 29, 0.91) 28%,
+      rgba(6, 20, 46, 0.68) 46%,
+      rgba(6, 20, 46, 0.18) 66%,
+      rgba(4, 12, 29, 0.08) 100%
+    ),
+    linear-gradient(0deg, rgba(4, 12, 29, 0.72) 0%, rgba(4, 12, 29, 0) 28%);
+  transition: opacity 0.4s var(--ease-out);
+}
+
+.sm-layer.is-stadium-peek .sm-scrim {
+  opacity: 0.78;
+}
+
+/* Subtle diagonal red accent stripe on the far left edge */
+.sm-edge-stripe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  background: linear-gradient(180deg, var(--red) 0%, var(--red) 62%, var(--white) 62%, var(--white) 76%, var(--blue) 76%, var(--blue) 100%);
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Top-right utility bar (stadium peek, sound, gamepad badge) */
+.sm-tools {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  right: max(22px, env(safe-area-inset-right));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sm-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  background: rgba(6, 20, 46, 0.8);
+  backdrop-filter: blur(8px);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s var(--ease-out), border-color 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.sm-tool-btn:hover {
+  background: rgba(14, 39, 83, 0.94);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.sm-tool-btn.is-active {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--white);
+}
+
+.sm-tool-btn.is-muted {
+  color: var(--text-3);
+}
+
+/* Left rail: brand identity + large menu stack + footer hints */
+.sm-rail {
+  position: relative;
+  z-index: 4;
+  height: 100%;
+  width: min(560px, 52vw);
+  min-width: 340px;
+  padding: max(28px, env(safe-area-inset-top)) clamp(22px, 3vw, 44px) max(22px, env(safe-area-inset-bottom)) clamp(28px, 4.4vw, 68px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.sm-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sm-brand-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.sm-crest {
+  display: block;
+  height: clamp(54px, 7.6vh, 84px);
+  width: auto;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
+}
+
+.sm-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 10px;
+  border-left: 3px solid var(--red);
+  background: rgba(10, 31, 68, 0.72);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sm-logo {
+  display: block;
+  width: min(100%, 400px);
+  max-height: clamp(88px, 16vh, 172px);
+  height: auto;
+  object-fit: contain;
+  object-position: left center;
+  margin-left: -4px;
+  filter: drop-shadow(0 10px 26px rgba(0, 0, 0, 0.58));
+}
+
+/* ==========================================================================
+   LARGE LEFT MENU
+   ========================================================================== */
+.sm-nav {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.5vh, 16px);
+  margin: auto 0;
+  width: 100%;
+}
+
+.sm-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: clamp(66px, 9.2vh, 86px);
+  padding: 14px 24px 14px 20px;
+  border: 0;
+  border-left: 6px solid rgba(255, 255, 255, 0.24);
+  background: rgba(8, 24, 54, 0.82);
+  backdrop-filter: blur(10px);
+  color: var(--white);
+  text-align: left;
+  cursor: pointer;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+  box-shadow: 0 10px 28px rgba(4, 12, 29, 0.42);
+  transition:
+    transform 0.22s var(--ease-out),
+    background 0.22s var(--ease-out),
+    border-color 0.22s var(--ease-out),
+    box-shadow 0.22s var(--ease-out),
+    color 0.2s var(--ease-out);
+}
+
+.sm-item::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(95deg, rgba(200, 16, 46, 0.24) 0%, rgba(200, 16, 46, 0) 65%);
+  opacity: 0;
+  transition: opacity 0.22s var(--ease-out);
+  pointer-events: none;
+}
+
+.sm-item-ico {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--white);
+  transition: background 0.2s var(--ease-out), color 0.2s var(--ease-out), transform 0.2s var(--ease-out);
+}
+
+.sm-item-ico .ico {
+  width: 24px;
+  height: 24px;
+}
+
+.sm-item-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sm-item-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-stretch: 66%;
+  font-style: italic;
+  font-weight: 900;
+  font-size: clamp(24px, 2.5vw, 38px);
+  line-height: 0.96;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sm-item-sub {
+  font-size: clamp(12px, 0.95vw, 13.5px);
+  font-weight: 500;
+  color: var(--text-2);
+  line-height: 1.25;
+  transition: color 0.2s var(--ease-out);
+}
+
+.sm-item-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  background: var(--amber);
+  color: var(--ink-950);
+  font-style: normal;
+  font-stretch: 100%;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 2px;
+}
+
+.sm-item-badge.is-soon {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-2);
+}
+
+.sm-item-arrow {
+  position: relative;
+  z-index: 1;
+  font-size: 20px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.42);
+  transform: translateX(0);
+  transition: transform 0.22s var(--ease-out), color 0.2s var(--ease-out);
+  margin-right: 4px;
+}
+
+/* Active / Hover / Keyboard / Gamepad focused state */
+.sm-item:not(:disabled):hover,
+.sm-item:not(:disabled).is-focused {
+  transform: translateX(10px);
+  border-left-color: var(--red);
+  background: linear-gradient(96deg, rgba(200, 16, 46, 0.96) 0%, rgba(162, 10, 36, 0.94) 100%);
+  box-shadow: 0 14px 36px rgba(200, 16, 46, 0.34), 0 6px 18px rgba(4, 12, 29, 0.5);
+}
+
+.sm-item:not(:disabled):hover::before,
+.sm-item:not(:disabled).is-focused::before {
+  opacity: 1;
+}
+
+.sm-item:not(:disabled):hover .sm-item-ico,
+.sm-item:not(:disabled).is-focused .sm-item-ico {
+  background: rgba(255, 255, 255, 0.2);
+  transform: scale(1.06);
+}
+
+.sm-item:not(:disabled):hover .sm-item-sub,
+.sm-item:not(:disabled).is-focused .sm-item-sub {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.sm-item:not(:disabled):hover .sm-item-arrow,
+.sm-item:not(:disabled).is-focused .sm-item-arrow {
+  color: var(--white);
+  transform: translateX(5px);
+}
+
+.sm-item:not(:disabled):active {
+  transform: translateX(6px) scale(0.992);
+}
+
+/* Primary item subtle accent when not focused */
+.sm-item.is-primary {
+  border-left-color: var(--red);
+}
+
+/* Twierdza Reymonta subtle gold/amber border accent when not focused */
+.sm-item.is-fortress:not(:hover):not(.is-focused) {
+  border-left-color: var(--amber);
+}
+
+/* GRA ONLINE — disabled / dimmed ("na razie wygaszone") */
+.sm-item.is-disabled,
+.sm-item:disabled {
+  opacity: 0.42;
+  border-left-color: rgba(255, 255, 255, 0.12);
+  background: rgba(6, 18, 42, 0.56);
+  color: var(--text-3);
+  cursor: not-allowed;
+  box-shadow: none;
+  filter: grayscale(0.45);
+}
+
+.sm-item.is-disabled .sm-item-ico {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-3);
+}
+
+.sm-item.is-disabled .sm-item-sub {
+  color: var(--text-3);
+}
+
+/* Entrance stagger */
+.sm-layer.is-entering .sm-brand {
+  animation: sm-slide-in 0.5s var(--ease-out) both;
+}
+
+.sm-layer.is-entering .sm-item {
+  animation: sm-slide-in 0.52s var(--ease-out) calc(70ms + var(--i, 0) * 65ms) both;
+}
+
+@keyframes sm-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Footer hints */
+.sm-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.sm-foot-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sm-pad-only {
+  display: none;
+}
+
+.sm-layer.has-pad .sm-pad-only {
+  display: inline-flex;
+}
+
+.sm-layer.has-pad .sm-kb-only {
+  display: none;
+}
+
+/* ==========================================================================
+   STEROWANIE — Modal / Drawer Overlay
+   ========================================================================== */
+.sm-controls-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 3vw, 40px);
+  background: rgba(4, 12, 29, 0.78);
+  backdrop-filter: blur(10px);
+  animation: sm-fade-in 0.22s var(--ease-out) both;
+}
+
+@keyframes sm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sm-controls-card {
+  width: min(820px, 100%);
+  max-height: min(88vh, 760px);
+  display: flex;
+  flex-direction: column;
+  background: var(--ink-900);
+  border: 1px solid var(--line-strong);
+  border-top: 4px solid var(--red);
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.65);
+  animation: sm-pop-in 0.28s var(--ease-out) both;
+}
+
+@keyframes sm-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sm-controls-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(10, 31, 68, 0.6);
+}
+
+.sm-controls-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sm-controls-title-wrap .ico {
+  width: 24px;
+  height: 24px;
+  color: var(--red-ink);
+}
+
+.sm-controls-title {
+  margin: 0;
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  font-size: clamp(22px, 2.4vw, 30px);
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.sm-controls-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-800);
+  color: var(--white);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.16s var(--ease-out), border-color 0.16s var(--ease-out);
+}
+
+.sm-controls-close:hover {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.sm-controls-body {
+  padding: 14px 24px 18px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.sm-controls-body .ctl-table tbody tr:not(.ctl-group) th,
+.sm-controls-body .ctl-table tbody td {
+  padding: 7px 6px;
+}
+
+.sm-controls-body .ctl-table .ctl-group th {
+  padding-top: 12px;
+  padding-bottom: 5px;
+}
+
+.sm-controls-tip {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--amber);
+  background: rgba(245, 184, 51, 0.08);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.sm-controls-tip b {
+  color: var(--white);
+}
+
+.ctl-dash {
+  color: var(--text-3);
+}
+
+/* ==========================================================================
+   Draft topbar Back-to-Menu button (friendly mode)
+   ========================================================================== */
+.draft-menu-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  background: rgba(14, 39, 83, 0.72);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s var(--ease-out), border-color 0.16s var(--ease-out);
+  flex: none;
+}
+
+.draft-menu-back-btn:hover {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--white);
+}
+
+/* ==========================================================================
+   Portrait / Mobile & Compact Landscape Responsiveness
+   ========================================================================== */
+@media (orientation: portrait), (max-width: 820px) {
+  .sm-art img {
+    object-position: 56% 36%;
+  }
+
+  .sm-scrim {
+    background:
+      linear-gradient(180deg, rgba(4, 12, 29, 0.88) 0%, rgba(4, 12, 29, 0.34) 36%, rgba(4, 12, 29, 0.92) 72%, rgba(4, 12, 29, 0.98) 100%);
+  }
+
+  .sm-rail {
+    width: 100%;
+    min-width: 0;
+    padding: max(20px, env(safe-area-inset-top)) 18px max(20px, env(safe-area-inset-bottom)) 22px;
+  }
+
+  .sm-crest {
+    height: 48px;
+  }
+
+  .sm-kicker {
+    display: none;
+  }
+
+  .sm-tools {
+    top: max(18px, env(safe-area-inset-top));
+    right: 16px;
+    gap: 6px;
+  }
+
+  .sm-tool-btn {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .sm-tool-btn .kc {
+    display: none;
+  }
+
+  .sm-logo {
+    width: min(76%, 270px);
+  }
+
+  .sm-nav {
+    margin: auto 0 6px;
+    gap: 10px;
+  }
+
+  .sm-item {
+    min-height: 58px;
+    padding: 10px 18px 10px 14px;
+    gap: 12px;
+  }
+
+  .sm-item-ico {
+    width: 36px;
+    height: 36px;
+  }
+
+  .sm-item-ico .ico {
+    width: 20px;
+    height: 20px;
+  }
+
+  .sm-item-label {
+    font-size: clamp(20px, 5.8vw, 28px);
+  }
+
+  .sm-item-sub {
+    font-size: 12px;
+  }
+
+  .sm-foot {
+    display: none;
+  }
+
+  .sm-controls-card {
+    max-height: 92vh;
+  }
+
+  .sm-controls-head {
+    padding: 14px 16px;
+  }
+
+  .sm-controls-body {
+    padding: 12px 14px 16px;
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .sm-rail {
+    padding-top: 12px;
+    padding-bottom: 12px;
+    gap: 8px;
+  }
+
+  .sm-crest {
+    height: 40px;
+  }
+
+  .sm-logo {
+    max-height: 68px;
+  }
+
+  .sm-nav {
+    gap: 7px;
+  }
+
+  .sm-item {
+    min-height: 46px;
+    padding: 8px 18px 8px 14px;
+  }
+
+  .sm-item-label {
+    font-size: 21px;
+  }
+
+  .sm-item-sub {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-art img,
+  .sm-layer.is-entering .sm-brand,
+  .sm-layer.is-entering .sm-item,
+  .sm-controls-backdrop,
+  .sm-controls-card {
+    animation: none;
+  }
+}
