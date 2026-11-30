@@ -607,6 +607,34 @@ const SKILLS = {
     ],
     spin: { from: 0.06, to: 0.5 }, // full turn (applied unsmoothed via the 'spin' channel)
   },
+  // Elastico: outside of the right boot shows the ball out to the right (body follows), the inside snaps it
+  // back across, and he is gone to the left
+  elastico: {
+    fade: 0.4,
+    keys: [
+      K(0, { legR: 0.1, legL: 0.05, armL: -0.25, sprL: 0.3, armR: -0.2, sprR: -0.3 }),
+      K(0.08, { legR: -0.72, legZR: -0.38, legL: 0.22, roll: 0.22, twist: -0.4, hipYaw: -0.3, sprL: 0.85, sprR: -0.45, armL: -0.5, armR: 0.25, pitch: 0.05, head: -0.3, lift: 0.04 }, 'out'),
+      K(0.13, { legR: -0.62, legZR: -0.05, legL: 0.2, roll: 0.12, twist: -0.1, hipYaw: 0.1, sprL: 0.75, sprR: -0.6, armL: -0.2, armR: 0.05, pitch: 0.07, head: -0.1 }, 'snap'),
+      K(0.18, { legR: -0.35, legZR: 0.3, legL: 0.05, roll: -0.08, twist: 0.3, hipYaw: 0.38, sprL: 0.55, sprR: -0.75, armL: 0.2, armR: -0.5, pitch: 0.12, head: 0.25 }, 'snap'),
+      K(0.27, { legR: 0.6, legL: -0.72, roll: -0.26, twist: 0.32, sprL: 0.45, sprR: -0.8, armL: 0.6, armR: -0.85, pitch: 0.26, head: 0.35, lift: 0.08 }, 'snap'),
+      K(0.5, { legR: 0.2, legL: -0.25, roll: -0.08, twist: 0.08, sprL: 0.2, sprR: -0.25, armL: 0.15, armR: -0.3, pitch: 0.12 }),
+    ],
+  },
+  // Tęcza: ball clamped between the feet, the right heel kicks up behind and flips it over his head, he looks
+  // up after it and sets off (the normal run takes over for the chase: `end` < the move length)
+  rainbow: {
+    fade: 0.42,
+    end: 0.62,
+    keys: [
+      K(0, { legR: 0.1, legL: -0.1, armL: -0.2, sprL: 0.3, armR: -0.2, sprR: -0.3 }),
+      K(0.1, { legL: -0.32, legR: 0.3, kneeR: 0.5, pitch: 0.12, sprL: 0.5, sprR: -0.5, armL: -0.3, armR: -0.25, head: -0.25, lift: 0.0 }, 'out'),
+      K(0.17, { legL: -0.12, legR: 0.45, kneeR: 1.0, pitch: 0.26, sprL: 0.65, sprR: -0.65, armL: -0.55, armR: -0.45, head: -0.3, lift: 0.04 }),
+      K(0.24, { legL: 0.05, legR: 0.75, kneeR: 2.05, footR: 0.5, pitch: 0.42, sprL: 0.9, sprR: -0.9, armL: -0.9, armR: -0.75, head: -0.1, lift: 0.12 }, 'snap'),
+      K(0.34, { legL: -0.15, legR: 0.4, kneeR: 1.35, pitch: 0.2, sprL: 0.7, sprR: -0.7, armL: -0.5, armR: -0.4, head: 0.45, nod: 0.3, lift: 0.08 }, 'out'),
+      K(0.46, { legL: 0.45, legR: -0.5, pitch: 0.2, sprL: 0.3, sprR: -0.3, armL: -0.55, armR: 0.45, head: 0.35, nod: 0.2 }),
+      K(0.62, { legL: -0.45, legR: 0.45, pitch: 0.18, sprL: 0.2, sprR: -0.2, armL: 0.45, armR: -0.5, head: 0.2 }),
+    ],
+  },
   // Cofnięcie: lean back, sole on top of the ball, drag it back under the body, then turn away
   dragback: {
     fade: 0.34,
@@ -1829,7 +1857,7 @@ export class LegoPlayerVisual {
     const def = SKILLS[sm.kind];
     if (!def) return 0;
     const t = Math.max(0, Number(sm.t) || 0);
-    const dur = Number(sm.dur) || def.keys[def.keys.length - 1].t;
+    const dur = def.end ?? (Number(sm.dur) || def.keys[def.keys.length - 1].t);
     if (t >= dur) return 0;
     const act = this._anim.act;
     sampleKeys(act, def.keys, t);

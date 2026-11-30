@@ -61,7 +61,7 @@ import { beginWindDown, stepWindDown } from './whistleWindDown.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
-import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot } from './skillMoves.js';
+import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying } from './skillMoves.js';
 import { WEATHER_RULES } from './weatherRules.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
@@ -691,6 +691,9 @@ export class MatchEngine {
       this.ball.lastShotPlayer = null;
     }
     this.ball.passTargetId = null;
+    this.ball.reservedFor = null;
+    this.ball.reservedTimer = 0;
+    this.ball.reservedAlt = null;
     setBallTouch(this.ball, player);
 
     if (player.isGK && isGKCatch) {
@@ -1292,7 +1295,9 @@ export class MatchEngine {
       !active.hasBall && owner && owner.team !== active.team && inp.isPassHeld?.() ? owner : null;
     active.jockey = Boolean(containTarget);
     // Zwód (R / right-stick flick / touch): a running skill move owns the movement (skillMoves.js)
-    const skilling = active.hasBall && updateUserSkillMove(this, active, move, actions, dt);
+    // (a rainbow flick keeps running while the ball is in the air: he chases it without having it)
+    const skilling =
+      (active.hasBall || isRainbowFlying(active)) && updateUserSkillMove(this, active, move, actions, dt, sprinting);
     if (skilling) {
       // moved by stepSkillMove
     } else if (containTarget) {
@@ -1545,6 +1550,8 @@ export class MatchEngine {
     // =========================================================================
     // DEFENSIVE ACTIONS (when active player does NOT have ball)
     // =========================================================================
+    // ...not while his own rainbow flick is in the air: the buttons wait until he meets it
+    if (skilling) return;
     if (actions.passPressed) {
       this._switchToNearest(team);
       return;
@@ -2007,9 +2014,13 @@ export class MatchEngine {
           if (!gkFeetEligible) continue;
         }
         if (ball.pickupCooldown > 0 && ball.pickupIgnoreId === p.id) continue;
+        // Rainbow flick in the air: it is the flicker's ball (skillMoves.js)
+        if (ball.reservedTimer > 0 && ball.reservedFor !== p.id && ball.reservedAlt !== p.id) continue;
 
         const dist = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
-        const isPassTarget = ball.passTargetId === p.id;
+        // (the flicker of a rainbow gets a pass receiver's reach for his own ball, unless a defender read it: a fair race)
+        const isPassTarget =
+          ball.passTargetId === p.id || (ball.reservedTimer > 0 && ball.reservedFor === p.id && !ball.reservedAlt);
         // An opponent's live pass: a slightly shorter reach, and no second try right after a miss (PRESS_TUNING)
         const oppPass = ball.passTargetId != null && ball.lastTouchTeam && ball.lastTouchTeam !== p.team;
         if (oppPass && p.interceptMissTimer > 0) continue;

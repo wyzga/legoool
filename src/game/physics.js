@@ -43,6 +43,9 @@ export function createBallState() {
     passTargetId: null,
     pickupCooldown: 0,
     pickupIgnoreId: null,
+    reservedFor: null, // rainbow flick (skillMoves.js): only this player may pick the ball up...
+    reservedTimer: 0, // ...for this long
+    reservedAlt: null, // (and this one: the defender who read it)
     postHitCooldown: 0,
     nearMissReported: false,
     netRippled: false,
@@ -67,6 +70,9 @@ export function resetBallAt(ball, x, z, y = BALL_RADIUS) {
   ball.passTargetId = null;
   ball.pickupCooldown = 0;
   ball.pickupIgnoreId = null;
+  ball.reservedFor = null;
+  ball.reservedTimer = 0;
+  ball.reservedAlt = null;
   ball.postHitCooldown = 0;
   ball.nearMissReported = false;
   ball.netRippled = false;
@@ -127,6 +133,9 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
   }
   ball.passTargetId = passTargetId;
   ball.pickupCooldown = pickupCooldown;
+  ball.reservedFor = null;
+  ball.reservedTimer = 0;
+  ball.reservedAlt = null;
   ball.nearMissReported = false;
   ball.netRippled = false;
   ball.curve = sanitizeNum(curve, 0);
@@ -163,7 +172,9 @@ export function updateDribbleMagnetism(ball, owner, dt) {
 
   // Outfield smooth responsive dribble magnetism
   const speedRatio = clamp(owner.speed / 12.0, 0, 1);
-  const offset = DRIBBLE_OFFSET + speedRatio * 0.14;
+  // owner.dribbleHold { fwd, y }: a skill move holds the ball somewhere else (rainbow: up the back of the heel)
+  const hold = owner.dribbleHold;
+  const offset = hold ? hold.fwd : DRIBBLE_OFFSET + speedRatio * 0.14;
   const tx = owner.pos.x + fx * offset;
   const tz = owner.pos.z + fz * offset;
 
@@ -171,7 +182,7 @@ export function updateDribbleMagnetism(ball, owner, dt) {
   const alpha = 1 - Math.exp(-24 * dt);
   ball.pos.x += (tx - ball.pos.x) * alpha;
   ball.pos.z += (tz - ball.pos.z) * alpha;
-  ball.pos.y += (BALL_RADIUS - ball.pos.y) * Math.min(1, 22 * dt);
+  ball.pos.y += ((hold ? Math.max(BALL_RADIUS, hold.y) : BALL_RADIUS) - ball.pos.y) * Math.min(1, 22 * dt);
 
   // Sync ball velocity for natural visual spin in ballMesh.js
   ball.vel.x = owner.vel.x;
@@ -353,6 +364,13 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
   if (ball.pickupCooldown > 0) {
     ball.pickupCooldown = Math.max(0, ball.pickupCooldown - dt);
     if (ball.pickupCooldown === 0) ball.pickupIgnoreId = null;
+  }
+  if (ball.reservedTimer > 0) {
+    ball.reservedTimer = Math.max(0, ball.reservedTimer - dt);
+    if (ball.reservedTimer === 0) {
+      ball.reservedFor = null;
+      ball.reservedAlt = null;
+    }
   }
   if (ball.postHitCooldown > 0) {
     ball.postHitCooldown = Math.max(0, ball.postHitCooldown - dt);

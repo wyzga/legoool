@@ -20,6 +20,7 @@ export const CONTROL_GROUPS = [
       { label: 'Lob / wrzutka', kb: ['A'], pad: ['b'] },
       { label: 'Podanie na dobieg', kb: ['W'], pad: ['y'] },
       { label: 'Zwód: w bok przerzutka, przód ruleta, tył cofnięcie', kb: ['R'], pad: ['rs'] },
+      { label: 'Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem', kb: ['E+R'], pad: ['rt+rs'] },
     ],
   },
   {
