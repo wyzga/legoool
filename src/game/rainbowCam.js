@@ -8,13 +8,16 @@ export const RAINBOW_CAM_TUNING = Object.freeze({
   WAIT_MAX_SEC: 0.9, // event -> ball launched (the heel flick wind-up), else give up
   SLOW_SCALE: 0.3, // match time scale while the ball flies
   EASE_IN_SEC: 0.14, // real seconds into the slow motion
-  EASE_OUT_SEC: 0.32, // ... and back to full speed
+  LAND_SEC: 0.5, // real seconds still in slow motion after he meets the ball (the ball settles at his feet)
+  EASE_OUT_SEC: 0.55, // ... then back to full speed while the camera rises and pulls back
   MAX_SEC: 2.8, // real seconds of slow motion at most
   SIDE_DIST: 7.4, // camera off to the side of the flick line
   HEIGHT: 1.35, // low, about head height
   ORBIT_RAD: 0.5, // camera swings this far round the move during the shot
   FOV: 34,
   CLEAR_R: 1.3, // a body this close to the camera -> focus line blocks the shot
+  PULL_BACK: 6, // exit: the camera backs off this much further ...
+  RISE: 5.5, // ... and climbs this much, then the game camera glides on from there
 });
 
 const T = RAINBOW_CAM_TUNING;
@@ -26,7 +29,7 @@ export class RainbowCam {
     this.isBusy = isBusy;
     this.onToast = onToast;
     this.onSuccess = onSuccess;
-    this.phase = 'idle'; // 'idle' | 'wait' | 'slow' | 'out'
+    this.phase = 'idle'; // 'idle' | 'wait' | 'slow' | 'land' | 'out'
     this.t = 0;
     this.timeScale = 1;
     this.playerId = null;
@@ -44,7 +47,7 @@ export class RainbowCam {
   }
 
   get active() {
-    return this.phase === 'slow' || this.phase === 'out';
+    return this.phase === 'slow' || this.phase === 'land' || this.phase === 'out';
   }
 
   handleEvent(evt) {
@@ -92,6 +95,7 @@ export class RainbowCam {
       // the side with fewer bodies between the camera and the move (ties: away from the nearer touchline)
       this._side = this._pickSide(p);
       this._camSet = false;
+      this._slowT = 0;
       this.world.hideDecor = true; // clean picture: no rings / name tags
       this.world.postfx?.setCinematic?.(1, { duration: 0.25 });
       this.world.postfx?.setGrade?.({ saturation: 1.12, tint: [1.04, 1.0, 1.06] }, { rate: 8 });
@@ -104,9 +108,10 @@ export class RainbowCam {
       this._aim(p, ball);
       const caught = p.hasBall;
       const lost = (ball.ownerId && ball.ownerId !== p.id) || !p.skillMove;
-      if (caught || lost || this.t > T.MAX_SEC) {
+      if (caught || lost || this._slowT > T.MAX_SEC) {
         this.success = Boolean(caught);
-        this.phase = 'out';
+        // met it: hold the slow motion a beat longer (the ball drops to his feet, he runs on); lost: leave now
+        this.phase = this.success ? 'land' : 'out';
         this.t = 0;
         if (this.success) {
           this.onToast?.('Tęcza!', 1400);
@@ -114,14 +119,25 @@ export class RainbowCam {
           this.onSuccess?.(p);
         }
       }
+      this._slowT += d;
+      return;
+    }
+
+    if (this.phase === 'land') {
+      this.timeScale = T.SLOW_SCALE;
+      this._aim(p, ball);
+      if (this.t >= T.LAND_SEC) {
+        this.phase = 'out';
+        this.t = 0;
+      }
       return;
     }
 
     if (this.phase === 'out') {
       const u = Math.min(1, this.t / T.EASE_OUT_SEC);
       this.timeScale = T.SLOW_SCALE + (1 - T.SLOW_SCALE) * u * u;
-      this._aim(p, ball);
-      if (u >= 1) this._finish();
+      this._aim(p, ball, u);
+      if (u >= 1) this._finish(true);
     }
   }
 
@@ -151,26 +167,39 @@ export class RainbowCam {
     return p.pos.z * nz + p.pos.x * nx > 0 ? -1 : 1;
   }
 
-  /** Side-on, low, slowly swinging round: frames the player and the ball over the defender. */
-  _aim(p, ball) {
+  /**
+   * Side-on, low, slowly swinging round: frames the player and the ball over the defender. exit 0..1: the
+   * camera backs off and climbs, the lens widens towards the game camera's (the hand-back is a glide).
+   */
+  _aim(p, ball, exit = 0) {
     const nx = -this._dir.y * this._side;
     const nz = this._dir.x * this._side;
     // focus between the player and the ball, leaning to the ball while it is high
     const bx = ball.pos.x;
     const by = ball.pos.y;
     const bz = ball.pos.z;
-    const fx = p.pos.x * 0.45 + bx * 0.55;
-    const fz = p.pos.z * 0.45 + bz * 0.55;
+    // after the catch the shot is about him: the focus slides onto the player
+    const wp = this.phase === 'slow' ? 0.45 : 0.8;
+    const fx = p.pos.x * wp + bx * (1 - wp);
+    const fz = p.pos.z * wp + bz * (1 - wp);
     const fy = Math.max(0.9, 0.7 + by * 0.55);
-    const swing = (this.phase === 'out' ? 1 : Math.min(1, this.t / T.MAX_SEC)) * T.ORBIT_RAD - T.ORBIT_RAD * 0.5;
+    const swing = Math.min(1, (this._slowT || 0) / T.MAX_SEC) * T.ORBIT_RAD - T.ORBIT_RAD * 0.5;
     const c = Math.cos(swing);
     const s = Math.sin(swing);
     // rotate the side offset round the vertical by `swing`
+    const pose = this._pose;
     const ox = nx * c - nz * s;
     const oz = nx * s + nz * c;
     const target = this._look.set(fx, fy, fz);
-    const pose = this._pose;
-    const want = new THREE.Vector3(fx + ox * T.SIDE_DIST - this._dir.x * 1.2, T.HEIGHT + by * 0.18, fz + oz * T.SIDE_DIST - this._dir.y * 1.2);
+    const e = exit * exit * (3 - 2 * exit);
+    const dist = T.SIDE_DIST + T.PULL_BACK * e;
+    const want = (this._want ||= new THREE.Vector3()).set(
+      fx + ox * dist - this._dir.x * (1.2 + 2 * e),
+      T.HEIGHT + by * 0.18 + T.RISE * e,
+      fz + oz * dist - this._dir.y * (1.2 + 2 * e)
+    );
+    const gameFov = this.world.cameraController?._preCinematicFov ?? 44;
+    pose.fov = T.FOV + (gameFov - T.FOV) * e;
     if (!this._camSet) {
       pose.position.copy(want);
       pose.lookAt.copy(target);
@@ -183,13 +212,22 @@ export class RainbowCam {
     this.world.postfx?.setFocus?.(target, 1);
   }
 
-  _finish() {
+  /** glide: the game camera carries on from where the film camera is (no cut) */
+  _finish(glide = false) {
     this.phase = 'idle';
     this.t = 0;
     this.timeScale = 1;
     this.playerId = null;
     this.world.hideDecor = false;
-    if (this._camSet) this.world.cameraController?.setCinematic?.(null);
+    const cc = this.world.cameraController;
+    if (this._camSet && cc) {
+      cc.setCinematic?.(null);
+      if (glide && cc.currentPos && cc.currentLook) {
+        cc.currentPos.copy(this._pose.position);
+        cc.currentLook.copy(this._pose.lookAt);
+        cc.snapNext = false;
+      }
+    }
     this._camSet = false;
     this.world.postfx?.setCinematic?.(null, { duration: 0.3 });
     this.world.postfx?.setGrade?.(null, { rate: 6 });
