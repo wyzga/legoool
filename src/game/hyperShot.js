@@ -38,8 +38,8 @@ export const HYPER_TUNING = Object.freeze({
   ZONE_MAX_DIST: 14, // from the goal centre (outside the box)
   ZONE_MAX_ANGLE_DEG: 58, // from the goal's centre line (outside the box)
   ZONE_MIN_DX: 1.6, // not on the goal line itself
-  MEET_Y_MIN: 1.35, // ball centre at the meeting point: about chest height or above...
-  MEET_Y_MAX: 3.15, // ...up to a leaping header
+  MEET_Y_MIN: 0.88, // ball centre at the meeting point: grounded volley height (~1.0 m) up to...
+  MEET_Y_MAX: 3.15, // ...a leaping header
   REACH: 1.4, // + RUN_SPEED * t: can he get there in time
   RUN_SPEED: 7.0,
   PREDICT_SEC: 1.8,
@@ -79,7 +79,17 @@ export const HYPER_TUNING = Object.freeze({
   GETUP_DELAY: 0.35,
   GETUP_SEC: 0.6,
 
-  SHOT_SPEED: { bicycle: 29, scissors: 30, volley: 31, header_jump: 24, header_dive: 25 },
+  SHOT_SPEED: {
+    bicycle: 29,
+    scissors: 30,
+    volley: 31,
+    volley_ground: 33,
+    scorpion: 28,
+    kungfu: 31,
+    backheel_air: 27,
+    header_jump: 24,
+    header_dive: 25,
+  },
 });
 
 const T = HYPER_TUNING;
@@ -108,8 +118,30 @@ export const SHOT_NAMES = Object.freeze({
   bicycle: 'Przewrotka!',
   scissors: 'Nożyce!',
   volley: 'Wolej z powietrza!',
+  volley_ground: 'Wolej!',
+  scorpion: 'Skorpion!',
+  kungfu: 'Latający wolej!',
+  backheel_air: 'Piętka z powietrza!',
   header_jump: 'Strzał głową!',
   header_dive: 'Szczupak!',
+});
+
+const PREF_Y = Object.freeze({
+  bicycle: 2.15,
+  scissors: 1.95,
+  volley: 2.0,
+  volley_ground: 1.05,
+  scorpion: 1.55,
+  kungfu: 2.05,
+  backheel_air: 1.75,
+  header_jump: 2.75,
+  header_dive: 1.55,
+});
+
+const KIND_POOLS = Object.freeze({
+  back: ['bicycle', 'scorpion', 'backheel_air', 'scissors', 'volley_ground'],
+  side: ['volley_ground', 'volley_ground', 'scissors', 'kungfu', 'volley', 'backheel_air', 'header_jump', 'header_dive'],
+  front: ['volley_ground', 'volley_ground', 'kungfu', 'volley', 'scorpion', 'header_jump', 'header_dive'],
 });
 
 const OUTCOME_TEXT = {
@@ -177,6 +209,76 @@ const POSES = {
       P(0, { legL: 0.4, legR: -1.75, armL: -0.8, armR: 0.6, sprL: 1.3, sprR: -1.2, pitch: -0.75, roll: -0.7, spin: 0.2 }),
       P(0.3, { legL: 0.5, legR: -2.1, armL: -0.6, armR: 0.7, sprL: 1.3, sprR: -1.2, pitch: -0.9, roll: -0.75, spin: 0.3 }),
       P(1, { legL: -0.3, legR: -0.8, armL: 0.3, armR: 0.3, sprL: 1.2, sprR: -1.2, pitch: -1.45, roll: -0.35, spin: 0.2 }),
+    ],
+  },
+  // Grounded standing volley: plants standing foot firmly on the turf (NO jump!), cocks kicking leg back and lashes cleanly through the descending ball
+  volley_ground: {
+    takeoff: 0.56,
+    grounded: true,
+    lie: false,
+    pre: [
+      P(0, { legL: 0.25, legR: -0.25, armL: 0.25, armR: -0.25, pitch: 0.08 }),
+      P(0.45, { legL: 0.14, legR: 0.42, armL: -0.2, armR: 0.28, sprL: 0.6, sprR: -0.5, pitch: -0.06, roll: -0.1 }),
+      P(0.76, { legL: 0.1, legR: 1.28, armL: -0.65, armR: 0.5, sprL: 1.15, sprR: -0.95, pitch: -0.24, roll: -0.32, spin: -0.36 }),
+      P(0.92, { legL: 0.08, legR: -0.75, armL: -0.35, armR: 0.6, sprL: 1.25, sprR: -1.1, pitch: -0.26, roll: -0.3, spin: 0.16 }),
+      P(1, { legL: 0.08, legR: -1.9, armL: 0.3, armR: 0.72, sprL: 1.32, sprR: -1.2, pitch: -0.26, roll: -0.28, spin: 0.48 }),
+    ],
+    post: [
+      P(0, { legL: 0.08, legR: -1.9, armL: 0.3, armR: 0.72, sprL: 1.32, sprR: -1.2, pitch: -0.26, roll: -0.28, spin: 0.48 }),
+      P(0.32, { legL: 0.14, legR: -2.2, armL: 0.5, armR: 0.78, sprL: 1.2, sprR: -1.1, pitch: -0.3, roll: -0.2, spin: 0.66 }),
+      P(0.72, { legL: 0.1, legR: -0.55, armL: 0.2, armR: 0.25, sprL: 0.55, sprR: -0.55, pitch: 0.06, roll: -0.04, spin: 0.25 }),
+      P(1, { legL: 0.08, legR: -0.12, armL: 0.08, armR: -0.08, sprL: 0.22, sprR: -0.22, pitch: 0.04, roll: 0, spin: 0 }),
+    ],
+  },
+  // Scorpion kick: forward dive with arched back and twin heels snapping up overhead
+  scorpion: {
+    takeoff: 0.54,
+    lie: true,
+    pre: [
+      P(0, { legL: 0.28, legR: -0.28, armL: 0.25, armR: -0.25, pitch: 0.12 }),
+      P(0.42, { legL: 0.4, legR: -0.3, armL: 0.5, armR: 0.5, pitch: 0.35 }),
+      P(0.66, { legL: 0.55, legR: 0.75, armL: -0.75, armR: -0.75, sprL: 0.8, sprR: -0.8, pitch: 0.95 }),
+      P(0.86, { legL: 1.15, legR: 1.45, armL: -1.25, armR: -1.25, sprL: 1.05, sprR: -1.05, pitch: 1.28 }),
+      P(1, { legL: 1.42, legR: 2.02, armL: -1.45, armR: -1.45, sprL: 1.15, sprR: -1.15, pitch: 1.38 }),
+    ],
+    post: [
+      P(0, { legL: 1.42, legR: 2.02, armL: -1.45, armR: -1.45, sprL: 1.15, sprR: -1.15, pitch: 1.38 }),
+      P(0.32, { legL: 1.55, legR: 2.25, armL: -1.7, armR: -1.7, sprL: 1.0, sprR: -1.0, pitch: 1.48 }),
+      P(1, { legL: 0.35, legR: 0.45, armL: -2.4, armR: -2.4, sprL: 0.45, sprR: -0.45, pitch: 1.56 }),
+    ],
+  },
+  // Zlatan-style flying karate side-volley: leaps high, snaps extended boot through ball and lands on his feet
+  kungfu: {
+    takeoff: 0.5,
+    lie: false,
+    pre: [
+      P(0, { legL: 0.3, legR: -0.3, armL: 0.3, armR: -0.3, pitch: 0.1 }),
+      P(0.38, { legL: 0.45, legR: -0.25, armL: -0.3, armR: 0.3, sprL: 0.55, sprR: -0.55 }),
+      P(0.6, { legL: 0.35, legR: -0.85, armL: -0.8, armR: 0.2, sprL: 1.0, sprR: -0.9, pitch: -0.14, roll: 0.32, spin: 0.25 }),
+      P(0.84, { legL: 0.55, legR: -1.65, armL: -0.95, armR: 0.45, sprL: 1.35, sprR: -1.15, pitch: -0.24, roll: 0.56, spin: 0.55 }),
+      P(1, { legL: 0.48, legR: -2.18, armL: -0.85, armR: 0.65, sprL: 1.45, sprR: -1.3, pitch: -0.22, roll: 0.64, spin: 0.78 }),
+    ],
+    post: [
+      P(0, { legL: 0.48, legR: -2.18, armL: -0.85, armR: 0.65, sprL: 1.45, sprR: -1.3, pitch: -0.22, roll: 0.64, spin: 0.78 }),
+      P(0.32, { legL: 0.35, legR: -2.35, armL: -0.6, armR: 0.55, sprL: 1.3, sprR: -1.2, pitch: -0.18, roll: 0.55, spin: 0.85 }),
+      P(1, { legL: 0.12, legR: -0.18, armL: 0.1, armR: -0.1, sprL: 0.35, sprR: -0.35, pitch: 0.08, roll: 0.06, spin: 0.25 }),
+    ],
+  },
+  // Mid-air 180-degree spinning backheel flick: leaps, twists around and snaps heel back into the corner
+  backheel_air: {
+    takeoff: 0.5,
+    lie: false,
+    pre: [
+      P(0, { legL: 0.28, legR: -0.28, armL: 0.28, armR: -0.28, pitch: 0.1 }),
+      P(0.4, { legL: 0.45, legR: -0.2, armL: -0.35, armR: -0.35, sprL: 0.55, sprR: -0.55, pitch: 0.08 }),
+      P(0.65, { legL: -0.55, legR: 0.45, armL: -0.6, armR: 0.4, sprL: 1.1, sprR: -1.1, pitch: 0.16, spin: 1.15 }),
+      P(0.86, { legL: -0.35, legR: 1.08, armL: 0.3, armR: -0.5, sprL: 1.3, sprR: -1.3, pitch: 0.22, spin: 2.1 }),
+      P(1, { legL: -0.2, legR: 1.54, armL: 0.55, armR: -0.6, sprL: 1.35, sprR: -1.35, pitch: 0.26, spin: 2.65 }),
+    ],
+    post: [
+      P(0, { legL: -0.2, legR: 1.54, armL: 0.55, armR: -0.6, sprL: 1.35, sprR: -1.35, pitch: 0.26, spin: 2.65 }),
+      P(0.35, { legL: -0.15, legR: 1.75, armL: 0.4, armR: -0.4, sprL: 1.15, sprR: -1.15, pitch: 0.22, spin: 2.95 }),
+      P(1, { legL: 0.1, legR: -0.12, armL: 0.08, armR: -0.08, sprL: 0.3, sprR: -0.3, pitch: 0.05, spin: 3.14 }),
     ],
   },
   header_jump: {
@@ -257,6 +359,7 @@ export class HyperShot {
     this.deferred = null;
     this._realDt = 1 / 60;
     this._flightRand = Math.random();
+    this._lastKind = null;
     this._forceKind = null;
     this._forceOutcome = null;
     this._autoPress = null;
@@ -379,6 +482,10 @@ export class HyperShot {
       bicycle: { m: [7.5, 0.8 * s, 2.15], from: [24, -2 * s] },
       scissors: { m: [7.5, -1.2 * s, 1.95], from: [6, 15 * s] },
       volley: { m: [9.5, 0.5 * s, 2.0], from: [1.8, 11 * s] },
+      volley_ground: { m: [9.0, 0.4 * s, 1.05], from: [3.5, 12.5 * s] },
+      scorpion: { m: [8.0, 0.5 * s, 1.55], from: [16, 8 * s] },
+      kungfu: { m: [8.0, -0.9 * s, 2.05], from: [5, 14 * s] },
+      backheel_air: { m: [7.5, 0.6 * s, 1.75], from: [11, 12 * s] },
       header_jump: { m: [6.5, -0.8 * s, 2.75], from: [10, 16 * s] },
       header_dive: { m: [8.5, 0.6 * s, 1.55], from: [1.6, 10 * s] },
     }[kind] || { m: [7.5, 0.8 * s, 2.15], from: [24, -2 * s] };
@@ -501,13 +608,20 @@ export class HyperShot {
     return alpha > 112 ? 'back' : alpha >= 55 ? 'side' : 'front';
   }
 
-  _prefY(orient) {
+  _plannedKindForOrient(orient) {
     const k = this._forceKind || this._stageKind;
-    if (k) return { bicycle: 2.15, scissors: 1.95, volley: 2.0, header_jump: 2.75, header_dive: 1.55 }[k];
-    const r = this._flightRand;
-    if (orient === 'back') return 2.15;
-    if (orient === 'side') return r < 0.5 ? 1.95 : 2.75;
-    return r < 0.34 ? 1.55 : r < 0.67 ? 2.0 : 2.75;
+    if (k && POSES[k]) return k;
+    const rawPool = KIND_POOLS[orient] || KIND_POOLS.front;
+    // Avoid repeating the exact same animation twice in a row so every cross feels fresh!
+    const pool = this._lastKind ? rawPool.filter((x) => x !== this._lastKind) : rawPool;
+    const list = pool.length ? pool : rawPool;
+    const idx = Math.min(list.length - 1, Math.floor(this._flightRand * list.length));
+    return list[idx];
+  }
+
+  _prefY(orient) {
+    const k = this._plannedKindForOrient(orient);
+    return PREF_Y[k] ?? 1.95;
   }
 
   /** Where / when the receiver can meet the ball in the air (null = no hyper chance). */
@@ -713,10 +827,15 @@ export class HyperShot {
     const k = this._forceKind || this._stageKind;
     if (k && POSES[k]) return k;
     const m = this.meet;
-    const o = m.orient;
-    if (o === 'back') return m.y >= 1.75 ? 'bicycle' : 'scissors';
-    if (o === 'side') return m.y >= 2.35 ? 'header_jump' : 'scissors';
-    return m.y >= 2.35 ? 'header_jump' : m.y >= 1.8 ? 'volley' : 'header_dive';
+    const planned = this._plannedKindForOrient(m.orient);
+    // If ball meeting height matches the planned move (or is close), use it; else fall back cleanly by height
+    if (planned && POSES[planned]) {
+      if (planned === 'volley_ground' && m.y > 1.5) return 'volley';
+      if (planned === 'header_jump' && m.y < 2.0) return 'volley_ground';
+      return planned;
+    }
+    if (m.y <= 1.45) return 'volley_ground';
+    return m.orient === 'back' ? 'bicycle' : 'scissors';
   }
 
   _startCine() {
@@ -725,6 +844,7 @@ export class HyperShot {
     const r = this.receiver;
     const m = this.meet;
     this.kind = this._pickKind();
+    this._lastKind = this.kind;
     this.phase = 'cine';
     this.t = 0;
     this.hud.hideQte();
@@ -746,7 +866,8 @@ export class HyperShot {
       case 'bicycle':
         yaw = yawFromDir(-g.x, -g.z);
         break;
-      case 'scissors': {
+      case 'scissors':
+      case 'kungfu': {
         const p1 = { x: -g.z, z: g.x };
         const p = p1.x * face.x + p1.z * face.z >= 0 ? p1 : { x: g.z, z: -g.x };
         yaw = yawFromDir(p.x, p.z);
@@ -754,6 +875,15 @@ export class HyperShot {
         gs = Math.sign(Math.cos(yaw) * g.x - Math.sin(yaw) * g.z) || 1;
         break;
       }
+      case 'scorpion':
+        yaw = yawFromDir(g.x, g.z);
+        break;
+      case 'volley_ground':
+        yaw = yawFromDir(g.x * 0.9 + face.x * 0.1, g.z * 0.9 + face.z * 0.1);
+        break;
+      case 'backheel_air':
+        yaw = yawFromDir(g.x * 0.8 + face.x * 0.2, g.z * 0.8 + face.z * 0.2);
+        break;
       case 'header_jump':
         yaw = yawFromDir(g.x * 0.62 + face.x * 0.38, g.z * 0.62 + face.z * 0.38);
         break;
@@ -1481,7 +1611,8 @@ export class HyperShot {
   _kickNode(v, k = this) {
     const n = v.nodes || {};
     if (k.kind === 'header_jump' || k.kind === 'header_dive') return n.head || null;
-    const left = k.kind === 'scissors' ? k.gs > 0 : Boolean(v.leftFooted);
+    const sideKick = k.kind === 'scissors' || k.kind === 'kungfu';
+    const left = sideKick ? k.gs > 0 : Boolean(v.leftFooted);
     return (left ? n.legL : n.legR) || n.legR || n.legL || null;
   }
 
@@ -1545,13 +1676,20 @@ export class HyperShot {
   _applyPose(v, c, p, yaw, x, z, lift, k = this) {
     const sign = v.limbSwingSign || 1;
     const n = v.nodes || {};
-    const swap = k.kind === 'scissors' ? k.gs > 0 : Boolean(v.leftFooted) && k.kind !== 'header_jump' && k.kind !== 'header_dive';
+    const sideKick = k.kind === 'scissors' || k.kind === 'kungfu';
+    const swap = sideKick ? k.gs > 0 : Boolean(v.leftFooted) && k.kind !== 'header_jump' && k.kind !== 'header_dive';
     const legKick = p.legR;
     const legOther = p.legL;
     const legL = swap ? legKick : legOther;
     const legR = swap ? legOther : legKick;
-    const roll = p.roll * (k.kind === 'scissors' ? k.gs : 1);
-    const spinScale = k.kind === 'scissors' ? k.gs : k.kind === 'header_jump' || k.kind === 'header_dive' || k.kind === 'volley' ? k.nod : 1;
+    const roll = p.roll * (sideKick ? k.gs : swap ? -1 : 1);
+    const spinScale = sideKick
+      ? k.gs
+      : k.kind === 'header_jump' || k.kind === 'header_dive' || k.kind === 'volley'
+        ? k.nod
+        : swap && k.kind === 'volley_ground'
+          ? -1
+          : 1;
     const spin = p.spin * spinScale;
     if (n.legL) n.legL.rotation.x = legL * sign;
     if (n.legR) n.legR.rotation.x = legR * sign;
@@ -1598,13 +1736,14 @@ export class HyperShot {
 
   /** Contact plan: where the root must be for the strike point to sit on the meeting point. */
   _contactRoot(v, c, k) {
+    const K = POSES[k.kind] || POSES.bicycle;
     const pose = this._pose;
-    sampleKeys((POSES[k.kind] || POSES.bicycle).pre, 1, pose);
+    sampleKeys(K.pre, 1, pose);
     this._applyPose(v, c, pose, k.kindYaw, 0, 0, 0, k);
     v.root.updateWorldMatrix(true, true);
     const s = this._strikePoint(v, c, this._v, k);
     const m = k.meet;
-    return { x: m.x - s.x, z: m.z - s.z, lift: m.y - s.y };
+    return { x: m.x - s.x, z: m.z - s.z, lift: K.grounded ? 0 : m.y - s.y };
   }
 
   /** Run-in / take-off / contact at u (0..1), stride phase runPhase, strike point glued onto ballPos. */
@@ -1627,9 +1766,15 @@ export class HyperShot {
     let x = lerp(k.start.x, CR.x, kx);
     let z = lerp(k.start.z, CR.z, kx);
     const s = clamp((u - K.takeoff) / (1 - K.takeoff), 0, 1);
-    let lift = u < K.takeoff ? 0.04 * Math.abs(Math.sin(runPhase)) * run : CR.lift * easeOut(s);
+    let lift = K.grounded
+      ? u < K.takeoff
+        ? 0.03 * Math.abs(Math.sin(runPhase)) * run
+        : 0
+      : u < K.takeoff
+        ? 0.04 * Math.abs(Math.sin(runPhase)) * run
+        : CR.lift * easeOut(s);
     this._applyPose(v, c, pose, yaw, x, z, lift, k);
-    // last stretch: glue the strike point onto the ball
+    // last stretch: glue the strike point onto the ball (grounded volley aligns XZ only so the player stays on the grass!)
     const kc = smooth(0.6, 0.985, u);
     if (kc > 0 && ballPos) {
       v.root.updateWorldMatrix(true, true);
@@ -1642,7 +1787,7 @@ export class HyperShot {
       const gap = Math.min(dl, BALL_RADIUS * 0.8);
       x += (dx - (dx / dl) * gap) * kc;
       z += (dz - (dz / dl) * gap) * kc;
-      lift += (dy - (dy / dl) * gap) * kc;
+      if (!K.grounded) lift += (dy - (dy / dl) * gap) * kc;
       this._applyPose(v, c, pose, yaw, x, z, lift, k);
     }
     const o = this._poseOut;
@@ -1663,12 +1808,22 @@ export class HyperShot {
     const w = clamp(t / T.POST_SEC, 0, 1);
     sampleKeys(K.post, w, pose);
     const landLift = K.lie ? 0.42 - c.center : 0;
-    // ballistic fall from the contact height
-    const fall = A.lift + 1.2 * t + 0.5 * GRAVITY * t * t;
-    let lift = Math.max(landLift, fall);
+    // ballistic fall from the contact height (grounded volley stays planted on the turf!)
+    const fall = K.grounded ? 0 : A.lift + 1.2 * t + 0.5 * GRAVITY * t * t;
+    let lift = K.grounded ? 0 : Math.max(landLift, fall);
     // drift while airborne / sliding
     const g = k.g;
-    const drift = { bicycle: [0.6, 0], scissors: [0.2, 0], volley: [-0.4, 0], header_jump: [0.35, 0], header_dive: [0, 1.5] }[k.kind] || [0, 0];
+    const drift = {
+      bicycle: [0.6, 0],
+      scissors: [0.2, 0],
+      volley: [-0.4, 0],
+      volley_ground: [0.35, 0],
+      scorpion: [1.1, 0],
+      kungfu: [0.45, 0],
+      backheel_air: [0.3, 0],
+      header_jump: [0.35, 0],
+      header_dive: [0, 1.5],
+    }[k.kind] || [0, 0];
     const fy = Math.sin(A.yaw);
     const fz = Math.cos(A.yaw);
     const kd = easeOut(clamp(t / (T.POST_SEC * 1.3), 0, 1));
@@ -1686,7 +1841,7 @@ export class HyperShot {
     o.z = z;
     o.lift = lift;
     o.yaw = A.yaw;
-    o.touchdown = fall <= landLift && t > 0;
+    o.touchdown = !K.grounded && fall <= landLift && t > 0;
     return o;
   }
 
