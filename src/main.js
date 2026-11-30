@@ -18,6 +18,7 @@ import { SuperShot } from './game/superShot.js';
 import { HyperShot } from './game/hyperShot.js';
 import { RivalSuperShot } from './game/rivalSuperShot.js';
 import { SuperTackle } from './game/superTackle.js';
+import { RainbowCam } from './game/rainbowCam.js';
 import { OnlineClient } from './net/onlineClient.js';
 import { StateInterpolator } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
@@ -95,6 +96,7 @@ async function bootstrap() {
   let hyperShot = null; // HIPER STRZAŁ: QTE on a high ball into the box, acrobatic cinematic finish
   let rivalShot = null; // blue's SUPER STRZAŁ at our goal + our keeper's SUPER OBRONA (QTE)
   let superTackle = null; // SUPER ODBIÓR: attack-charged cyan shields, clean slow-mo steal + counter boost
+  let rainbowCam = null; // TĘCZA that beats a defender: slow motion in a side-on film camera
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
@@ -242,6 +244,7 @@ async function bootstrap() {
       hyperShot?.handleEvent(eventObj); // HIPER: new ball flights, woodwork during its cinematic
       rivalShot?.handleEvent(eventObj); // blue SUPER stars (ball wins), keeper stars (our saves)
       superTackle?.handleEvent(eventObj); // SUPER ODBIÓR: cyan shields for attacking play (skills, shots)
+      rainbowCam?.handleEvent(eventObj); // a tęcza that wrong-foots the defender -> film camera slow motion
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
@@ -553,6 +556,7 @@ async function bootstrap() {
       hyperShot?.resetMatch();
       rivalShot?.resetMatch();
       superTackle?.resetMatch();
+      rainbowCam?.cancel();
       matchStats?.reset();
       setPieceHud?.reset();
       engine.startMatch({
@@ -617,6 +621,7 @@ async function bootstrap() {
       hyperShot?.resetMatch();
       rivalShot?.resetMatch();
       superTackle?.resetMatch();
+      rainbowCam?.cancel();
       matchStats?.reset();
       setPieceHud?.reset();
       if (typeof engine.rematch === 'function') {
@@ -637,6 +642,7 @@ async function bootstrap() {
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
+      rainbowCam?.cancel();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
@@ -800,6 +806,7 @@ async function bootstrap() {
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
+      rainbowCam?.cancel();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
@@ -928,6 +935,12 @@ async function bootstrap() {
       isBusy: () => Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || replay?.active || celebrations?.active),
       onToast: (text, ms) => matchHud?.showToast(text, ms),
     });
+    rainbowCam = new RainbowCam({
+      engine,
+      world,
+      isBusy: () => Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || replay?.active || celebrations?.active),
+      onToast: (text, ms) => matchHud?.showToast(text, ms),
+    });
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
     setPieceHud = new SetPieceHud({ engine, world, audio, hud: matchHud, container: hudLayer });
 
@@ -1039,6 +1052,7 @@ async function bootstrap() {
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
+      rainbowCam?.cancel();
       setPieceHud?.reset();
       onlineSuperFx.startMatch(onlineMyTeam);
       onlineCine?.startMatch(onlineMyTeam);
@@ -1318,7 +1332,7 @@ async function bootstrap() {
         const ssScale = superShot ? superShot.preUpdate(dt) : 1;
         const hsScale = hyperShot ? hyperShot.preUpdate(dt) : 1;
         const rsScale = rivalShot ? rivalShot.preUpdate(dt) : 1;
-        const stScale = superTackle ? superTackle.preUpdate(dt) : 1;
+        const stScale = (superTackle ? superTackle.preUpdate(dt) : 1) * (rainbowCam ? rainbowCam.preUpdate(dt) : 1);
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
         const paused = Boolean(engine.paused);
         const fxDt = paused ? 0 : dt;
@@ -1333,12 +1347,14 @@ async function bootstrap() {
         hyperShot?.update(state, fxDt);
         rivalShot?.update(state, fxDt);
         superTackle?.update(state, fxDt);
+        rainbowCam?.update(state, fxDt);
         celebrations?.update(state, fxDt);
         world.timeScale =
           (superShot ? superShot.timeScale : 1) *
           (hyperShot ? hyperShot.timeScale : 1) *
           (rivalShot ? rivalShot.timeScale : 1) *
-          (superTackle ? superTackle.timeScale : 1);
+          (superTackle ? superTackle.timeScale : 1) *
+          (rainbowCam ? rainbowCam.preUpdate() : 1);
         const replayView = replay?.view(fxDt);
         if (replayView) world.timeScale = replay.timeScale;
         world.frozen = paused;
