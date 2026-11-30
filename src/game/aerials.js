@@ -1,0 +1,595 @@
+// Główki i woleje w zwykłej grze (outside the HIPER STRZAŁ QTE): a cross, a corner or a long ball coming
+// down through head height can now be played in the air.
+//
+// - Header (wyskok do główki): ball centre HEAD_BAND_MIN..HEAD_BAND_MAX when it passes a player. He takes
+//   off CONTACT_T before the predicted meeting point (the leap height is solved so his forehead meets the
+//   ball at the top of the jump) and nods it: at goal in the attacking zone, clear upfield in his own half,
+//   a flick on to a team-mate elsewhere. Two players going up for the same ball: a duel (stats + luck).
+// - Szczupak (diving header): a lower ball (DIVE_Y_*) just out of reach in the attacking zone: he dives
+//   full length at it.
+// - Wolej: a dropping ball at VOLLEY_Y_* within reach in the attacking zone, struck first time (before the
+//   normal pickup would take it down).
+//
+// Who goes for it: AI players decide themselves (attackers in the zone at goal, defenders clear their
+// lines). The human's controlled player: D / pad X (shoot) or S / A while the ball is in the air arms the
+// attempt (aerialIntent, or the first-touch buffer when it is his pass): shoot = at goal, pass = header
+// pass to a team-mate in the stick direction. Without a press he still heads the opponents' crosses away
+// (defensive instinct) and otherwise controls the ball as before.
+//
+// Engine hooks (matchEngine.js): stepAerials(engine, dt) before the ball pickup each 'playing' frame,
+// players with p.aerial are skipped by the AI and the user controls (the jump moves them), snapshot
+// `aerial: { kind, t, contactT, side }` (playerMesh.js AERIALS poses) and pos.y += airY.
+import { PITCH, MATCH_TIMINGS, FEEL_TUNING } from './constants.js';
+import { launchBall, predictBallCrossing, clamp, GRAVITY, AIR_DRAG } from './physics.js';
+import { attackDir, oppGoalX, ownGoalX } from './sides.js';
+import { yawFromDir } from './ai.js';
+import { TRAIT_TUNING } from './traits.js';
+
+export const AERIAL_TUNING = Object.freeze({
+  HEAD_Y: 2.15, // ball centre at a standing header (forehead of the big brick head; the ball is 0.44 radius)
+  JUMP_MAX: 0.9, // + the leap
+  JUMP_MIN: 0.28,
+  HEAD_BAND_MIN: 1.86, // below this the normal pickup (chest / feet) takes it
+  HEAD_BAND_MAX: 3.1,
+  HEAD_REACH: 1.1, // predicted horizontal miss (ball centre to his axis) he can still head
+  CONTACT_R: 1.2, // 3D ball-centre-to-forehead distance that counts as a touch
+  CONTACT_T: 0.24, // s from take-off to the top of the jump (= the contact)
+  LAND_SEC: 0.14, // after touching down, before he runs again
+  VOLLEY_Y_MIN: 0.55,
+  VOLLEY_Y_MAX: 1.85, // up to the pickup height (a chest-high ball struck on the full)
+  VOLLEY_REACH: 1.7, // >= the pass receiver's pickup reach (1.62): the volley comes first
+  DIVE_Y_MIN: 0.5,
+  DIVE_Y_MAX: 1.6,
+  DIVE_REACH_MIN: 1.2,
+  DIVE_REACH: 3.0,
+  DIVE_HEAD: 1.45, // body horizontal (pivots at the boots): his head is this far in front of his feet
+  DIVE_CONTACT_T: 0.26,
+  DIVE_SEC: 1.05, // whole dive incl. the landing on his front and getting up
+  LOOKAHEAD: 0.55, // s of ball flight predicted
+  MIN_BALL_SPEED: 4.5, // horizontal: a real cross / long ball, not a bobble
+  ZONE_X: 16, // attacking zone: this close to the goal line ...
+  ZONE_Z: 10.5, // ... and this central
+  // shots
+  HEADER_SPEED: 14, // + SPEED_SHO * shooting, + SPEED_IN * incoming ball pace
+  HEADER_SPEED_SHO: 5,
+  VOLLEY_SPEED: 17,
+  VOLLEY_SPEED_SHO: 6,
+  SPEED_IN: 0.18,
+  HEADER_ERR: 0.95, // placement std-dev (m) at 10 m, worst finisher x1.3, best x0.7
+  VOLLEY_ERR: 1.7, // first time on the drop: harder to place than a settled shot
+  DIVE_ERR: 1.25,
+  // other headers
+  CLEAR_SPEED: 15,
+  CLEAR_VY: 6.8,
+  FLICK_VY: 3.4,
+  FLICK_RANGE: 20,
+  KNOCK_SPEED: 3.2, // no team-mate: knocked down in front of him
+  // who goes for it
+  AI_ATT_HEADER: 0.85, // AI attacker in the zone, own team's ball
+  AI_DEF_HEADER: 0.62, // + DEF_STAT * (def - 60) / 35: AI defending a cross
+  AI_DEF_STAT: 0.3,
+  AI_VOLLEY: 0.65,
+  AI_DIVE: 0.55,
+  INTENT_SEC: 1.1, // a press arms the attempt this long
+  INTENT_RANGE: 10, // ball within this (horizontal) for a press to count as an aerial attempt
+  CD_SEC: 0.4,
+});
+
+const T = AERIAL_TUNING;
+const PRED_STEP = 1 / 60;
+const pred = []; // ball flight samples this frame: { t, x, y, z }
+
+function gauss() {
+  let u = 0;
+  let v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function predictFlight(ball) {
+  pred.length = 0;
+  let x = ball.pos.x;
+  let y = ball.pos.y;
+  let z = ball.pos.z;
+  let vx = ball.vel.x;
+  let vy = ball.vel.y;
+  let vz = ball.vel.z;
+  const air = Math.exp(-AIR_DRAG * PRED_STEP);
+  for (let t = PRED_STEP; t <= T.LOOKAHEAD + 1e-6; t += PRED_STEP) {
+    vy += GRAVITY * PRED_STEP;
+    vx *= air;
+    vz *= air;
+    x += vx * PRED_STEP;
+    y += vy * PRED_STEP;
+    z += vz * PRED_STEP;
+    if (y < 0.1) break;
+    pred.push({ t, x, y, z });
+  }
+}
+
+/** Where his body will be after t s of the airborne carry (velocity decays, see stepBody). */
+function bodyAt(p, t, k = 2.5) {
+  const f = (1 - Math.exp(-k * t)) / k;
+  return { x: p.pos.x + p.vel.x * f, z: p.pos.z + p.vel.z * f };
+}
+
+/** Closest predicted pass of the ball by this player (first local minimum of the horizontal distance). */
+function closestPass(p) {
+  let best = null;
+  for (const s of pred) {
+    const b = bodyAt(p, s.t);
+    const d = Math.hypot(s.x - b.x, s.z - b.z);
+    if (!best || d < best.d) best = { d, t: s.t, x: s.x, y: s.y, z: s.z, bx: b.x, bz: b.z };
+    else if (d > best.d + 0.4) break;
+  }
+  return best;
+}
+
+function inAttackZone(p) {
+  const gx = oppGoalX(p.team);
+  return Math.abs(gx - p.pos.x) <= T.ZONE_X && Math.abs(p.pos.z) <= T.ZONE_Z;
+}
+
+function inOwnHalf(p) {
+  return (p.pos.x - ownGoalX(p.team)) * attackDir(p.team) < PITCH.HALF_LENGTH;
+}
+
+function shoNorm(p) {
+  return clamp(((p.stats?.sho ?? 70) - 60) / 35, 0, 1);
+}
+
+/** One roll per player per ball flight: the AI does not re-decide every frame. */
+function roll(p, ball, kind) {
+  const seq = ball.flightSeq || 0;
+  if (!p._aerRoll || p._aerRoll.seq !== seq) p._aerRoll = { seq };
+  if (p._aerRoll[kind] === undefined) p._aerRoll[kind] = Math.random(); // header / volley / dive: separate calls
+  return p._aerRoll[kind];
+}
+
+/** The human's armed attempt: an explicit press, or his first-touch buffer when the ball is his pass. */
+function humanIntent(engine, p) {
+  if (p.aerialIntent) return p.aerialIntent;
+  const buf = engine._firstTouchBuffers?.[p.team];
+  if (buf && buf.playerId === p.id) {
+    const kind = buf.kind === 'shoot' ? 'shoot' : 'pass';
+    return { kind, aimX: buf.aimX, aimZ: buf.aimZ, stick: Boolean(buf.stick), charge: buf.charge, fromBuffer: true };
+  }
+  return null;
+}
+
+function canAct(engine, p, ball) {
+  if (p.isGK || p.scripted || p.sentOff || p.offPitch) return false;
+  if (p.aerial || p.aerialCd > 0) return false;
+  if (p.stunTimer > 0 || p.tackleTimer > 0 || p.kickTimer > 0.12 || p.skillMove) return false;
+  if (ball.pickupCooldown > 0 && ball.pickupIgnoreId === p.id) return false;
+  return true;
+}
+
+/**
+ * What this player would do with a ball of this kind ('header' | 'dive' | 'volley'), or null if he lets it
+ * be. Returns { action: 'goal' | 'clear' | 'flick', intent }.
+ */
+function decide(engine, p, ball, kind) {
+  const ownBall = ball.lastTouchTeam === p.team;
+  const zone = inAttackZone(p);
+  const human = engine.isControlledId(p.id);
+  if (human) {
+    const intent = humanIntent(engine, p);
+    if (intent) {
+      if (kind === 'header') {
+        if (intent.kind === 'shoot') return { action: zone ? 'goal' : !ownBall && inOwnHalf(p) ? 'clear' : 'flick', intent };
+        return { action: 'flick', intent };
+      }
+      if (intent.kind !== 'shoot') return null; // a pass press on a low ball: the normal first touch
+      const distGoal = Math.hypot(oppGoalX(p.team) - p.pos.x, p.pos.z);
+      if (kind === 'volley' && distGoal < 24) return { action: 'goal', intent };
+      if (kind === 'dive' && zone) return { action: 'goal', intent };
+      return null;
+    }
+    // no press: head the opponents' high balls away, take your own ones down as before
+    if (kind === 'header' && !ownBall) return { action: inOwnHalf(p) ? 'clear' : 'flick', intent: null };
+    return null;
+  }
+  const r = roll(p, ball, kind);
+  if (ownBall) {
+    if (!zone) return null; // a team-mate's ball outside the zone: control it
+    if (kind === 'header') return r < T.AI_ATT_HEADER ? { action: 'goal', intent: null } : null;
+    if (kind === 'volley') return r < T.AI_VOLLEY ? { action: 'goal', intent: null } : null;
+    if (kind === 'dive') return r < T.AI_DIVE ? { action: 'goal', intent: null } : null;
+    return null;
+  }
+  if (kind !== 'header') return null;
+  const defK = clamp(((p.stats?.def ?? 70) - 60) / 35, 0, 1);
+  if (r >= T.AI_DEF_HEADER + T.AI_DEF_STAT * defK) return null;
+  return { action: inOwnHalf(p) ? 'clear' : 'flick', intent: null };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The airborne body
+// ---------------------------------------------------------------------------------------------------
+
+function startAerial(engine, p, kind, pass, plan) {
+  const ball = engine.ball;
+  const contactT = Math.max(0.12, pass.t);
+  const dx = pass.x - pass.bx;
+  const dz = pass.z - pass.bz;
+  // which side of him the ball comes past (the pose leans into it)
+  const fx = Math.sin(p.yaw);
+  const fz = Math.cos(p.yaw);
+  const side = dx * fz - dz * fx >= 0 ? 1 : -1;
+  const a = {
+    kind,
+    t: 0,
+    contactT,
+    side,
+    action: plan.action,
+    intent: plan.intent,
+    done: false,
+    seq: ball.flightSeq || 0,
+    H: 0,
+    headY: pass.y,
+    airSec: 2 * contactT,
+    dur: 2 * contactT + T.LAND_SEC,
+  };
+  p.yaw = yawFromDir(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z, p.yaw);
+  if (kind === 'header') {
+    // always a real leap (a header is never flat-footed); the touch radius covers the extra height
+    a.H = clamp(pass.y - T.HEAD_Y + 0.15, T.JUMP_MIN, T.JUMP_MAX);
+  } else {
+    // the dive: he launches himself at where the ball will be, head first
+    const d = Math.hypot(dx, dz) || 1;
+    const reach = Math.max(0, d - T.DIVE_HEAD);
+    const sp = reach / contactT;
+    p.vel.x = (dx / d) * sp * 0.92 + p.vel.x * 0.08;
+    p.vel.z = (dz / d) * sp * 0.92 + p.vel.z * 0.08;
+    p.yaw = yawFromDir(dx, dz, p.yaw);
+    a.H = clamp(pass.y - 0.55, 0.05, 0.85);
+    a.dur = T.DIVE_SEC;
+    a.airSec = contactT + 0.18;
+  }
+  p.aerial = a;
+  p.kickTimer = 0;
+  p.animState = 'run';
+  if (engine.isControlledId(p.id)) {
+    p.aerialIntent = null;
+    if (engine._firstTouchBuffers?.[p.team]?.playerId === p.id) engine._firstTouchBuffers[p.team] = null;
+    engine._resetShotCharge?.(p.team);
+  }
+}
+
+function stepBody(p, dt) {
+  const a = p.aerial;
+  a.t += dt;
+  const k = a.kind === 'dive' ? (a.t < a.airSec ? 0.4 : 7) : 2.5;
+  const decay = Math.exp(-k * dt);
+  p.vel.x *= decay;
+  p.vel.z *= decay;
+  p.pos.x += p.vel.x * dt;
+  p.pos.z += p.vel.z * dt;
+  p.speed = Math.hypot(p.vel.x, p.vel.z);
+  if (a.kind === 'dive') {
+    const u = clamp(a.t / a.airSec, 0, 1);
+    p.airY = u < 1 ? a.H * Math.sin(u * Math.PI * 0.5 + u * Math.PI * 0.5) * (1 - u * 0.35) : 0;
+  } else {
+    const u = clamp(a.t / a.airSec, 0, 1);
+    p.airY = u < 1 ? a.H * Math.sin(u * Math.PI) : 0;
+  }
+  if (a.t >= a.dur) {
+    p.aerial = null;
+    p.airY = 0;
+    p.aerialCd = T.CD_SEC;
+  }
+}
+
+/** His forehead now (header: above his axis, dive: out in front of him). */
+function headPoint(p) {
+  const a = p.aerial;
+  const fx = Math.sin(p.yaw);
+  const fz = Math.cos(p.yaw);
+  if (a.kind === 'dive') return { x: p.pos.x + fx * T.DIVE_HEAD, y: a.headY, z: p.pos.z + fz * T.DIVE_HEAD };
+  return { x: p.pos.x + fx * 0.12, y: T.HEAD_Y + (p.airY || 0), z: p.pos.z + fz * 0.12 };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The touch
+// ---------------------------------------------------------------------------------------------------
+
+function duelScore(engine, p, ball) {
+  const s = p.stats || {};
+  const ownBall = ball.lastTouchTeam === p.team;
+  const stat = ownBall ? (s.sho ?? 70) * 0.6 + (s.pac ?? 70) * 0.4 : (s.def ?? 70);
+  const human = engine.isControlledId(p.id) ? 0.06 : 0;
+  return (stat - 60) / 35 * 0.45 + Math.random() * 0.8 + human;
+}
+
+function aimAtGoal(engine, p, intent, errBase) {
+  const gx = oppGoalX(p.team);
+  const dist = Math.hypot(gx - p.pos.x, p.pos.z);
+  let z;
+  if (intent?.stick && Number.isFinite(intent.aimZ) && Math.abs(intent.aimZ) > 0.3) {
+    // aimed with the stick: towards that post (the harder he pushes, the closer to it)
+    z = Math.sign(intent.aimZ) * (1.2 + Math.min(1, Math.abs(intent.aimZ)) * 1.3);
+  } else {
+    const gk = engine.players.find((q) => q.isGK && q.team !== p.team);
+    const gz = gk ? gk.pos.z : 0;
+    const sign = Math.abs(gz) < 0.25 ? (Math.random() < 0.5 ? -1 : 1) : gz > 0 ? -1 : 1;
+    z = sign * (1.3 + Math.random() * 1.6);
+  }
+  const fin = 1.3 - 0.6 * shoNorm(p);
+  const trait = p.trait === 'snajper' ? TRAIT_TUNING.SNAJPER_ERR_MULT : 1;
+  z += gauss() * errBase * (0.55 + dist / 22) * fin * trait;
+  return { gx, z, dist, fin: fin * trait };
+}
+
+function launchFrom(ball, p, vx, vy, vz, opts) {
+  // keep the ball where he met it (launchBall puts it at startOffset along the new direction)
+  const off = clamp(Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z), 0.25, 1.1);
+  const y = ball.pos.y;
+  launchBall(ball, p, vx, vy, vz, { startOffset: off, ...opts });
+  ball.pos.y = y;
+}
+
+function shotAtGoal(engine, p, kind, intent) {
+  const ball = engine.ball;
+  const inSpeed = Math.hypot(ball.vel.x, ball.vel.z);
+  const header = kind !== 'volley';
+  const errBase = kind === 'volley' ? T.VOLLEY_ERR : kind === 'dive' ? T.DIVE_ERR : T.HEADER_ERR;
+  const { gx, z, dist, fin } = aimAtGoal(engine, p, intent, errBase);
+  let hs = header
+    ? T.HEADER_SPEED + T.HEADER_SPEED_SHO * shoNorm(p) + T.SPEED_IN * inSpeed
+    : T.VOLLEY_SPEED + T.VOLLEY_SPEED_SHO * shoNorm(p) + T.SPEED_IN * inSpeed * 0.5;
+  if (kind === 'dive') hs *= 0.82;
+  if (intent?.charge) hs *= 0.9 + 0.2 * clamp(intent.charge, 0, 1);
+  // headers are aimed down (bounce in front of the keeper), volleys anywhere under the bar
+  let ty = header ? 0.35 + Math.random() * 1.1 : 0.5 + Math.random() * 1.7;
+  ty += gauss() * (header ? 0.3 : 0.45) * fin;
+  ty = Math.max(0.15, ty);
+  const dx = gx - p.pos.x;
+  const dz = z - p.pos.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const nx = dx / d;
+  const nz = dz / d;
+  const flightT = Math.max(0.12, (d - 0.6) / (hs * 0.95));
+  const y0 = ball.pos.y;
+  const vy = clamp((ty - y0 - 0.5 * GRAVITY * flightT * flightT) / flightT, -9, header ? 6 : 9);
+  const vx = nx * hs;
+  const vz = nz * hs;
+  p.yaw = yawFromDir(vx, vz, p.yaw);
+  if (kind === 'volley') {
+    p.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
+    p.animState = 'kick';
+  }
+  launchFrom(ball, p, vx, vy, vz, { isShot: true, pickupCooldown: 0.25, shotPower: kind === 'volley' ? 0.85 : 0.6 });
+  ball.aerialShot = { seq: ball.shotSeq, kind };
+  engine.stats.shots[p.team] += 1;
+  const cross = predictBallCrossing(ball, gx, 3.0);
+  if (cross && Math.abs(cross.z) <= PITCH.GOAL_HALF_WIDTH - 0.05 && cross.y <= PITCH.GOAL_HEIGHT) {
+    engine.stats.onTarget[p.team] += 1;
+  }
+  engine._hitStop(FEEL_TUNING.HIT_STOP_SHOT * (kind === 'volley' ? 1 : 0.7));
+  if (engine.isHumanTeam(p.team)) engine._requestShake(FEEL_TUNING.SHAKE_SHOT * 0.8);
+  engine._emitEvent({
+    type: 'shot',
+    kind, // 'header' | 'dive' | 'volley'
+    style: kind,
+    team: p.team,
+    power: kind === 'volley' ? 0.9 : 0.72,
+    playerId: p.id,
+    pos: { ...p.pos },
+    dist,
+  });
+}
+
+function clearHeader(engine, p) {
+  const ball = engine.ball;
+  const ax = attackDir(p.team);
+  const zs = Math.abs(ball.pos.z) > 1 ? Math.sign(ball.pos.z) : Math.random() < 0.5 ? -1 : 1;
+  let dx = ax * (0.8 + Math.random() * 0.25);
+  let dz = zs * (0.45 + Math.random() * 0.4);
+  const d = Math.hypot(dx, dz);
+  dx /= d;
+  dz /= d;
+  const hs = T.CLEAR_SPEED + Math.random() * 2.5;
+  launchFrom(ball, p, dx * hs, T.CLEAR_VY + Math.random() * 1.5, dz * hs, { pickupCooldown: 0.3 });
+  p.yaw = yawFromDir(dx, dz, p.yaw);
+  engine._emitEvent({ type: 'kick', kind: 'header', clear: true, team: p.team, power: 0.55, playerId: p.id, pos: { ...ball.pos } });
+}
+
+function flickHeader(engine, p, intent) {
+  const ball = engine.ball;
+  const ax = attackDir(p.team);
+  let wx = intent && Number.isFinite(intent.aimX) ? intent.aimX : ax;
+  let wz = intent && Number.isFinite(intent.aimZ) ? intent.aimZ : 0;
+  const wl = Math.hypot(wx, wz) || 1;
+  wx /= wl;
+  wz /= wl;
+  let best = null;
+  let bestScore = -Infinity;
+  for (const q of engine.players) {
+    if (q.team !== p.team || q === p || q.isGK || q.sentOff || q.offPitch) continue;
+    const dx = q.pos.x - p.pos.x;
+    const dz = q.pos.z - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 3.5 || d > T.FLICK_RANGE) continue;
+    const dot = (dx * wx + dz * wz) / d;
+    if (dot < 0.35) continue;
+    let near = 99;
+    for (const o of engine.players) if (o.team !== p.team && !o.offPitch) near = Math.min(near, Math.hypot(o.pos.x - q.pos.x, o.pos.z - q.pos.z));
+    const score = dot * 2 + Math.min(near, 5) * 0.35 - d * 0.04 + (dx * ax > 0 ? 0.3 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = q;
+    }
+  }
+  const y0 = ball.pos.y;
+  if (best) {
+    const tx = best.pos.x + best.vel.x * 0.5;
+    const tz = best.pos.z + best.vel.z * 0.5;
+    const vy = T.FLICK_VY;
+    const g = -GRAVITY;
+    const t = (vy + Math.sqrt(vy * vy + 2 * g * Math.max(0.1, y0 - 0.6))) / g;
+    const boost = 1 + AIR_DRAG * t * 0.5;
+    const vx = ((tx - p.pos.x) / t) * boost;
+    const vz = ((tz - p.pos.z) / t) * boost;
+    launchFrom(ball, p, vx, vy, vz, { passTargetId: best.id, pickupCooldown: 0.22 });
+    p.yaw = yawFromDir(vx, vz, p.yaw);
+    if (engine.isHumanTeam(p.team) && engine.isControlledId(p.id)) engine._setControlled(best.id, p.team);
+  } else {
+    launchFrom(ball, p, wx * T.KNOCK_SPEED, 1.8, wz * T.KNOCK_SPEED, { pickupCooldown: 0.12 });
+    ball.pickupIgnoreId = null; // he can run onto his own knock-down
+  }
+  engine._emitEvent({ type: 'kick', kind: 'header', team: p.team, power: 0.45, playerId: p.id, pos: { ...ball.pos } });
+}
+
+function touch(engine, p) {
+  const a = p.aerial;
+  a.done = true;
+  if (a.action === 'goal') shotAtGoal(engine, p, a.kind, a.intent);
+  else if (a.action === 'clear') clearHeader(engine, p);
+  else flickHeader(engine, p, a.intent);
+  engine._emitEvent({ type: 'aerial', kind: a.kind, action: a.action, team: p.team, playerId: p.id, pos: { ...engine.ball.pos } });
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Per frame
+// ---------------------------------------------------------------------------------------------------
+
+/** Called every 'playing' frame after the ball physics and the keeper, before the normal pickup. */
+export function stepAerials(engine, dt) {
+  const ball = engine.ball;
+  for (const p of engine.players) {
+    if (p.aerialCd > 0) p.aerialCd = Math.max(0, p.aerialCd - dt);
+    if (p.aerialIntent) {
+      p.aerialIntent.t -= dt;
+      if (p.aerialIntent.t <= 0 || ball.ownerId) p.aerialIntent = null;
+    }
+    if (p.aerial) stepBody(p, dt);
+  }
+  if (ball.ownerId || ball.superShot || ball.hyperShot || engine.shootout || engine.setPiece) return;
+  if (ball.reservedTimer > 0) return; // a rainbow flick in the air is the flicker's ball
+
+  // 1. players in the air: the touch (a duel when two meet it in the same moment)
+  let contenders = null;
+  for (const p of engine.players) {
+    const a = p.aerial;
+    if (!a || a.done) continue;
+    if (a.seq !== (ball.flightSeq || 0)) {
+      a.done = true; // someone else touched it: he jumps at nothing
+      continue;
+    }
+    if (a.t < a.contactT - 0.12) continue;
+    if (a.t > a.contactT + 0.12) {
+      a.done = true; // missed it
+      continue;
+    }
+    const h = headPoint(p);
+    const d = Math.hypot(ball.pos.x - h.x, ball.pos.y - h.y, ball.pos.z - h.z);
+    if (d <= T.CONTACT_R) (contenders ||= []).push(p);
+  }
+  if (contenders) {
+    let winner = contenders[0];
+    if (contenders.length > 1) {
+      let best = -Infinity;
+      for (const p of contenders) {
+        const s = duelScore(engine, p, ball);
+        if (s > best) {
+          best = s;
+          winner = p;
+        }
+      }
+      for (const p of contenders) if (p !== winner) p.aerial.done = true;
+      engine._emitEvent({ type: 'aerial_duel', team: winner.team, playerId: winner.id, pos: { ...ball.pos } });
+    }
+    touch(engine, winner);
+    return;
+  }
+
+  // 2. take-offs and first-time volleys
+  const hs = Math.hypot(ball.vel.x, ball.vel.z);
+  if (hs < T.MIN_BALL_SPEED || ball.pos.y < T.VOLLEY_Y_MIN - 0.1) return;
+  if (ball.shotInFlight && hs > 24) return; // a hard shot: blocks are the pickup's job
+  predictFlight(ball);
+  if (!pred.length) return;
+  for (const p of engine.players) {
+    if (!canAct(engine, p, ball)) continue;
+    const near = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
+    if (near > 12) continue;
+
+    // volley: the ball is dropping into his reach right now
+    if (
+      near <= T.VOLLEY_REACH &&
+      ball.pos.y >= T.VOLLEY_Y_MIN &&
+      ball.pos.y <= T.VOLLEY_Y_MAX &&
+      ball.vel.y < 1.0 &&
+      !ball.shotInFlight
+    ) {
+      const plan = decide(engine, p, ball, 'volley');
+      if (plan) {
+        if (engine.isControlledId(p.id)) {
+          p.aerialIntent = null;
+          if (engine._firstTouchBuffers?.[p.team]?.playerId === p.id) engine._firstTouchBuffers[p.team] = null;
+          engine._resetShotCharge?.(p.team);
+        }
+        shotAtGoal(engine, p, 'volley', plan.intent);
+        p.aerialCd = T.CD_SEC;
+        engine._emitEvent({ type: 'aerial', kind: 'volley', action: 'goal', team: p.team, playerId: p.id, pos: { ...ball.pos } });
+        return;
+      }
+    }
+
+    const pass = closestPass(p);
+    if (!pass) continue;
+    // header: the ball comes past his head in CONTACT_T
+    if (
+      pass.d <= T.HEAD_REACH &&
+      pass.y >= T.HEAD_BAND_MIN &&
+      pass.y <= T.HEAD_BAND_MAX &&
+      pass.t <= T.CONTACT_T + dt * 0.5
+    ) {
+      const plan = decide(engine, p, ball, 'header');
+      if (plan) startAerial(engine, p, 'header', pass, plan);
+      continue;
+    }
+    // diving header: lower and just out of reach, in the attacking zone
+    if (
+      pass.d >= T.DIVE_REACH_MIN &&
+      pass.d <= T.DIVE_REACH &&
+      pass.y >= T.DIVE_Y_MIN &&
+      pass.y <= T.DIVE_Y_MAX &&
+      pass.t <= T.DIVE_CONTACT_T + dt * 0.5 &&
+      !ball.shotInFlight &&
+      inAttackZone(p)
+    ) {
+      const plan = decide(engine, p, ball, 'dive');
+      if (plan) startAerial(engine, p, 'dive', pass, plan);
+    }
+  }
+}
+
+/**
+ * The human pressed shoot / lob without the ball while it is in the air near him: arm an aerial attempt
+ * instead of a tackle into thin air. Returns true when the press was taken.
+ */
+export function armAerialIntent(engine, p, kind, aimX, aimZ, stick = false) {
+  const ball = engine.ball;
+  if (ball.ownerId || p.isGK) return false;
+  const airborne = ball.pos.y > 0.9 || ball.vel.y > 2;
+  if (!airborne) return false;
+  if (Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z) > T.INTENT_RANGE) return false;
+  p.aerialIntent = { kind, aimX, aimZ, stick, t: T.INTENT_SEC };
+  return true;
+}
+
+export function resetAerial(p) {
+  p.aerial = null;
+  p.aerialIntent = null;
+  p.aerialCd = 0;
+  p.airY = 0;
+}
+
+export function aerialSnapshot(p) {
+  const a = p.aerial;
+  if (!a) return null;
+  return { kind: a.kind, t: Math.round(a.t * 100) / 100, contactT: Math.round(a.contactT * 100) / 100, side: a.side };
+}

@@ -237,6 +237,14 @@ async function bootstrap() {
       else if (ev.tactic !== 'balanced') matchHud?.showToast(`Rywale: ${ev.label}`, 1800);
     };
 
+    // Headers / diving headers / volleys at goal in open play (aerials.js): a short call for our side
+    const AERIAL_CALLS = { header: 'Główka!', dive: 'Szczupak!', volley: 'Wolej!' };
+    const aerialFeedback = (ev, myTeam) => {
+      if (ev.action !== 'goal' || ev.team !== myTeam) return;
+      const call = AERIAL_CALLS[ev.kind];
+      if (call) matchHud?.showToast(call, 1100);
+    };
+
     const handleMatchEvent = (evt) => {
       const eventObj = typeof evt === 'string' ? { type: evt } : evt;
       const type = eventObj?.type;
@@ -293,6 +301,9 @@ async function bootstrap() {
           break;
         case 'tactic':
           tacticFeedback(eventObj, 'red');
+          break;
+        case 'aerial':
+          aerialFeedback(eventObj, 'red');
           break;
         case 'shootout_start':
         case 'shootout_kick':
@@ -1017,6 +1028,8 @@ async function bootstrap() {
           dopingFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'tactic') {
           tacticFeedback(ev, onlineMyTeam);
+        } else if (ev.type === 'aerial') {
+          aerialFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'halftime') {
           matchHud?.showToast(ev.shootout ? 'Remis! Rzuty karne' : ev.extraTime ? 'Remis! Dogrywka: złota bramka' : 'Przerwa', 2000);
         } else if (ev.type === 'second_half') {

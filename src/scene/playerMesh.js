@@ -648,6 +648,41 @@ const SKILLS = {
   },
 };
 
+// Headers in open play (engine: src/game/aerials.js, snapshot `aerial: { kind, t, contactT, side }`).
+// Times in seconds with the contact at `contact`; the engine's real contact time is mapped onto it (the
+// run-up part is stretched, everything after the touch plays at real speed). The engine lifts the body
+// (pos.y += airY), these are the limbs: arched back and eyes on the ball, then the nod through it.
+const AERIALS = {
+  header: {
+    contact: 0.24,
+    end: 0.62,
+    fade: 0.44,
+    keys: [
+      K(0, { legL: -0.15, legR: 0.1, kneeL: 0.7, kneeR: 0.6, armL: -0.9, armR: -0.8, sprL: 0.4, sprR: -0.4, pitch: 0.14, nod: 0.25 }),
+      K(0.1, { legL: -0.55, legR: 0.25, kneeL: 1.3, kneeR: 0.9, footL: 0.3, footR: 0.3, armL: -2.3, armR: -1.9, sprL: 0.55, sprR: -0.55, elbL: 0.4, elbR: 0.4, pitch: -0.26, nod: 0.55 }, 'out'),
+      K(0.21, { legL: -0.5, legR: 0.3, kneeL: 1.2, kneeR: 1.0, armL: -2.0, armR: -1.7, sprL: 0.6, sprR: -0.6, elbL: 0.3, elbR: 0.3, pitch: -0.32, nod: 0.5 }),
+      K(0.27, { legL: -0.2, legR: 0.45, kneeL: 0.8, kneeR: 1.1, armL: -0.7, armR: -0.5, sprL: 0.75, sprR: -0.75, pitch: 0.36, nod: -0.62 }, 'snap'),
+      K(0.4, { legL: -0.25, legR: 0.12, kneeL: 0.8, kneeR: 0.7, armL: -0.5, armR: -0.4, sprL: 0.45, sprR: -0.45, pitch: 0.22, nod: -0.25 }),
+      K(0.62, { kneeL: 0.25, kneeR: 0.25, armL: -0.2, armR: -0.2, sprL: 0.15, sprR: -0.15, pitch: 0.06 }),
+    ],
+  },
+  // Szczupak: full length, head first, arms forward, a belly flop and back up
+  dive: {
+    contact: 0.26,
+    end: 1.05,
+    fade: 0.86,
+    keys: [
+      K(0, { pitch: 0.25, legL: -0.4, legR: 0.3, kneeL: 0.9, armL: -0.6, armR: -0.6, sprL: 0.4, sprR: -0.4, nod: 0.3 }),
+      K(0.14, { pitch: 1.22, legL: 0.35, legR: 0.55, kneeL: 0.3, kneeR: 0.5, armL: -2.6, armR: -2.6, sprL: 0.35, sprR: -0.35, nod: 0.95 }, 'out'),
+      K(0.26, { pitch: 1.36, legL: 0.4, legR: 0.6, kneeL: 0.35, kneeR: 0.5, armL: -2.1, armR: -2.1, sprL: 0.7, sprR: -0.7, nod: 0.55 }, 'snap'),
+      K(0.44, { pitch: 1.48, legL: 0.3, legR: 0.35, kneeL: 0.2, kneeR: 0.3, armL: -1.6, armR: -1.6, sprL: 0.85, sprR: -0.85, nod: 0.85 }),
+      K(0.72, { pitch: 1.44, legL: 0.25, legR: 0.3, kneeL: 0.25, kneeR: 0.3, armL: -1.2, armR: -1.2, sprL: 0.7, sprR: -0.7, nod: 0.75 }),
+      K(0.9, { pitch: 0.35, legL: -0.6, legR: 0.2, kneeL: 1.2, kneeR: 0.4, armL: -0.4, armR: -0.4, sprL: 0.3, sprR: -0.3, nod: 0.1, lift: 0.05 }, 'out'),
+      K(1.05, { pitch: 0.05 }),
+    ],
+  },
+};
+
 // Pratfall after losing the ball: feet go out, flump onto the backside, bounce back up
 const FALL_KEYS = [
   K(0, { pitch: -0.1, legL: -0.3, legR: -0.4, armL: -1.2, sprL: 0.6, armR: -1.0, sprR: -0.6, lift: 0.05 }),
@@ -1529,6 +1564,7 @@ export class LegoPlayerVisual {
     if (this._tackle) actW = Math.max(actW, this._runTimeline(P, this._tackle, TACKLES[this._tackle.kind], step));
     if (this._kick) actW = Math.max(actW, this._runTimeline(P, this._kick, KICKS[this._kick.kind], step));
     if (state.skillMove && !this._kick && !this._stun) actW = Math.max(actW, this._runSkill(P, state.skillMove));
+    if (state.aerial && !this._stun) actW = Math.max(actW, this._runAerial(P, state.aerial));
     if (this._gkUp) {
       const g = this._gkUp;
       g.t += step;
@@ -1870,6 +1906,23 @@ export class LegoPlayerVisual {
     if ((sm.side || 1) < 0) mirrorPose(act);
     const w = smoothstep(0, 0.05, t) * (1 - smoothstep(def.fade, dur, t));
     this._mix(P, act, w);
+    return w;
+  }
+
+  /** Header / diving header from the engine's { kind, t, contactT, side } (aerials.js). */
+  _runAerial(P, a) {
+    const def = AERIALS[a.kind];
+    if (!def) return 0;
+    const t = Math.max(0, Number(a.t) || 0);
+    const c = Math.max(0.05, Number(a.contactT) || def.contact);
+    const ta = t < c ? (t / c) * def.contact : def.contact + (t - c);
+    if (ta >= def.end) return 0;
+    const act = this._anim.act;
+    sampleKeys(act, def.keys, ta);
+    if ((a.side || 1) < 0) mirrorPose(act);
+    const w = smoothstep(0, 0.05, ta) * (1 - smoothstep(def.fade, def.end, ta));
+    this._mix(P, act, w);
+    this._kick = null;
     return w;
   }
 

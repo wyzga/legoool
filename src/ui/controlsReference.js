@@ -29,6 +29,8 @@ export const CONTROL_GROUPS = [
     rows: [
       { label: 'Odbiór stojący (szybki wypad)', kb: ['D', 'Spacja'], pad: ['x'] },
       { label: 'Wślizg (dłuższy zasięg)', kb: ['A'], pad: ['b'] },
+      { label: 'Górna piłka: strzał głową, szczupak lub wolej', kb: ['D', 'Spacja'], pad: ['x'] },
+      { label: 'Górna piłka: zgranie głową do partnera', kb: ['A'], pad: ['b'] },
       { label: 'Krycie / doskok (przytrzymaj)', kb: ['S'], pad: ['a'] },
       { label: 'Zmiana zawodnika', kb: ['Q', 'Tab'], pad: ['lb'] },
     ],

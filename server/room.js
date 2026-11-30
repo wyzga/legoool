@@ -105,6 +105,7 @@ function compactState(state, superSnap, tick) {
       animState: p.animState,
       jockey: p.jockey,
       skillMove: p.skillMove,
+      aerial: p.aerial,
       animTime: r2(p.animTime),
       kickTimer: r2(p.kickTimer),
       tackleTimer: r2(p.tackleTimer),

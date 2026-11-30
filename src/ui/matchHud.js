@@ -680,7 +680,9 @@ export class MatchHud {
       this._els['goal-scorer-name'].textContent = TEAM_NAMES[team].full;
     }
 
-    this._els['goal-minute'].textContent = minute;
+    // how it went in (aerials.js): "57' · głową"
+    const how = { header: 'głową', dive: 'szczupakiem', volley: 'z woleja' }[goalInfo.style] || '';
+    this._els['goal-minute'].textContent = how && minute ? `${minute} · ${how}` : minute;
     this._els['goal-minute'].classList.toggle('hidden', !minute);
     if (score) {
       this._els['goal-score-sub'].innerHTML = `

@@ -120,6 +120,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
   }
 
   ball.ownerId = null;
+  ball.flightSeq = (ball.flightSeq || 0) + 1; // every new flight (aerials.js: one decision per ball)
   ball.vel.x = sx;
   ball.vel.y = sy;
   ball.vel.z = sz;

@@ -64,6 +64,7 @@ import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
 import { traitOf, TRAIT_TUNING } from './traits.js';
 import { resetTactics, cycleTactic, stepAiTactics } from './tactics.js';
+import { stepAerials, armAerialIntent, resetAerial, aerialSnapshot } from './aerials.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
@@ -636,6 +637,7 @@ export class MatchEngine {
       p.yaw = forwardYaw(p.team);
       p.animState = 'idle';
       p.kickTimer = 0;
+      resetAerial(p); // główki (aerials.js)
       p.tackleTimer = 0;
       p.tackleCooldown = 0;
       p.stunTimer = 0;
@@ -685,6 +687,7 @@ export class MatchEngine {
     this.hitStopTimer = 0;
     this.passTargetIds.red = null;
     this.passTargetIds.blue = null;
+    for (const p of this.players) resetAerial(p); // nobody left hanging in a header jump
     this.setPiece = beginSetPiece(this, oob);
 
     // (a foul's 'free_kick' may become 'free_kick_quick' far from goal: report the real restart)
@@ -1308,6 +1311,12 @@ export class MatchEngine {
       return;
     }
 
+    // In the air for a header / diving header (aerials.js): the jump carries him
+    if (active.aerial) {
+      this._resetShotCharge(team);
+      return;
+    }
+
     // Handle active player movement (unless mid-tackle or stunned)
     if (active.stunTimer > 0) {
       active.vel.x *= Math.exp(-8 * dt);
@@ -1600,6 +1609,7 @@ export class MatchEngine {
           kind: 'shoot',
           aimX,
           aimZ,
+          stick: move.active, // aerials.js: an aimed header / volley
           charge: ch.value,
           finesse: Boolean(ch.finesse || inp.isFinesseHeld?.()),
           timer: bufSec,
@@ -1634,6 +1644,12 @@ export class MatchEngine {
 
     // D / Space / Pad X(Square) -> Rapid Standing Tackle (poke); A / Pad B(Circle) -> Sweeping Slide Tackle!
     // When SUPER ODBIÓR is charged & in range of the opponent carrier, either button triggers it cleanly!
+    // a ball in the air near him (cross, corner, long ball): the press goes for it with the head / a volley
+    if ((actions.shootPressed || actions.lobPressed) && !owner) {
+      const ax = move.active ? move.x : Math.sin(active.yaw);
+      const az = move.active ? move.z : Math.cos(active.yaw);
+      if (armAerialIntent(this, active, actions.shootPressed ? 'shoot' : 'pass', ax, az, move.active)) return;
+    }
     if ((actions.shootPressed || actions.lobPressed) && active.tackleCooldown <= 0) {
       if (owner && owner.team !== active.team && this.onSuperTackle?.(active, owner)) {
         return;
@@ -2192,6 +2208,7 @@ export class MatchEngine {
     this.phase = 'goal';
     this.phaseTimer = MATCH_TIMINGS.GOAL_CELEBRATION_SEC;
     this._resetShotCharge();
+    for (const p of this.players) resetAerial(p);
     clearLiveSetPiece(this); // a free kick / penalty went in: the wall comes down
 
     // Release ball ownership so it settles naturally in the net
@@ -2233,6 +2250,11 @@ export class MatchEngine {
       isOwnGoal,
       pos: { x: this.ball.pos.x, y: this.ball.pos.y, z: this.ball.pos.z },
       score: { ...this.score },
+      // a header / diving header / volley that went in (aerials.js): the banner says how
+      style:
+        !isOwnGoal && this.ball.aerialShot && this.ball.aerialShot.seq === this.ball.shotSeq && this.ball.lastShotTeam === scoringTeam
+          ? this.ball.aerialShot.kind
+          : null,
     };
 
     this.scorers.push({
@@ -2639,7 +2661,7 @@ export class MatchEngine {
 
     // Update all AI-driven players (skipping human-controlled and scripted players)
     for (const p of this.players) {
-      if (this.isControlledId(p.id) || p.scripted) continue;
+      if (this.isControlledId(p.id) || p.scripted || p.aerial) continue;
       if (p.isGK) {
         updateGoalkeeperAI(p, aiCtx, dt);
       } else {
@@ -2671,6 +2693,9 @@ export class MatchEngine {
       this._setupSetPiece(phys.outOfBounds);
       return;
     }
+
+    // Headers, diving headers and first-time volleys (aerials.js), before the normal pickup
+    stepAerials(this, dt);
 
     // Resolve GK saves, tackle steals, and free ball pickups
     this._resolveBallInteractions();
@@ -2754,6 +2779,7 @@ export class MatchEngine {
         animState: p.animState,
         jockey: Boolean(p.jockey),
         skillMove: skillMoveSnapshot(p), // { kind, t, dur, side } while a zwód runs (playerMesh.js poses)
+        aerial: aerialSnapshot(p), // { kind, t, contactT, side } header / diving header (aerials.js)
         animTime: p.animTime,
         kickTimer: p.kickTimer,
         tackleTimer: p.tackleTimer,
