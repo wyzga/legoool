@@ -4,8 +4,7 @@
    Own tokens (fallbacks) so this file works even if styles.css changes.
    ========================================================================== */
 
-.tc-root,
-.tc-rotate {
+.tc-root {
   --tc-red: var(--red, #c8102e);
   --tc-red-hot: var(--red-hover, #dc1a3a);
   --tc-ink: var(--ink, #0a1f44);
@@ -401,93 +400,14 @@ body.ss-in-zone .tc-btn-shoot {
   stroke: none;
 }
 
-/* --- Portrait: ask to rotate -------------------------------------------- */
-
-.tc-rotate {
-  display: none;
-}
-
-@media (orientation: portrait) {
-  .tc-rotate.is-active:not(.is-dismissed) {
-    position: fixed;
-    inset: 0;
-    z-index: 60;
-    display: grid;
-    place-items: center;
-    padding: calc(24px + var(--tc-safe-t)) 24px calc(24px + var(--tc-safe-b));
-    background: rgba(4, 12, 29, 0.84);
-    color: var(--tc-white);
-    font-family: var(--tc-font);
-    text-align: center;
-    touch-action: manipulation;
-  }
-}
-
-.tc-rotate-card {
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  padding: 28px 30px 24px;
-  background: var(--tc-ink);
-  border-top: 4px solid var(--tc-red);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
-}
-
-.tc-rotate-card strong {
-  font-size: 30px;
-  font-weight: 900;
-  font-style: italic;
-  font-stretch: 62%;
-  line-height: 0.95;
-  text-transform: uppercase;
-}
-
-.tc-rotate-sub {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.tc-rotate-ico svg {
-  width: 64px;
-  height: 64px;
-  fill: none;
-  stroke: var(--tc-white);
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.tc-rotate-ico .tc-rot-arrow {
-  stroke: var(--tc-red);
-}
-
-.tc-rotate-ico .tc-rot-phone {
-  transform-origin: 32px 30px;
-  animation: tc-rotate-phone 2.4s var(--ease-out, ease-out) infinite;
-}
-
-@keyframes tc-rotate-phone {
-  0%,
-  20% {
-    transform: rotate(0deg);
-  }
-  55%,
-  100% {
-    transform: rotate(-90deg);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .tc-btn,
   .tc-stick-ghost {
     transition: none;
   }
-  .tc-rotate-ico .tc-rot-phone {
-    animation: none;
-  }
 }
 
-/* Portrait (after "graj w pionie"): sit above the HUD's bottom row (player card / minimap) */
+/* Portrait (phones always play upright): sit above the HUD's bottom row (player card / minimap) */
 @media (orientation: portrait) {
   .tc-actions {
     bottom: calc(112px + var(--tc-safe-b));

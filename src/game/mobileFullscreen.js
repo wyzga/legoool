@@ -1,9 +1,11 @@
-// Mobile: force full screen + landscape.
-// Browsers only allow requestFullscreen() inside a user gesture, so we ask on every tap
-// while the page isn't full screen (also after the player swipes out of it).
-// iPhone Safari has no element Fullscreen API: there we show a one-time hint to add the
-// game to the home screen (manifest.webmanifest + apple-mobile-web-app-capable give a
-// chrome-less full-screen app from there).
+// Mobile: full screen + portrait, in the menus and in the match.
+// Browsers only allow requestFullscreen() inside a user gesture, so we ask on the very first tap
+// (and on every later one while the page isn't full screen, e.g. after a swipe out of it), then lock
+// the screen upright. Where the lock is not available (iPhone Safari, browsers without the API) a phone
+// held sideways gets a full-screen "Obróć telefon pionowo" card instead (CSS, .wl-rotate) and an offline
+// match pauses (onPhoneLandscape). Tablets keep both orientations.
+// iPhone Safari has no element Fullscreen API: there we show a one-time hint to add the game to the
+// home screen (manifest.webmanifest + apple-mobile-web-app-capable give a chrome-less app from there).
 
 const isTouchDevice = () =>
   (navigator.maxTouchPoints || 0) > 0 && window.matchMedia?.('(pointer: coarse)').matches;
@@ -14,6 +16,9 @@ const isStandalone = () =>
   window.navigator.standalone === true;
 
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+
+/** A phone held sideways (the short side under ~540 px): the layouts are made for portrait. */
+export const PHONE_LANDSCAPE_MQ = '(orientation: landscape) and (max-height: 540px) and (pointer: coarse)';
 
 function requestFs() {
   const el = document.documentElement;
@@ -27,13 +32,30 @@ function requestFs() {
   }
 }
 
-function lockLandscape() {
+function lockPortrait() {
   try {
-    const p = screen.orientation?.lock?.('landscape');
+    const p = screen.orientation?.lock?.('portrait');
     if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch {
-    /* not supported (iOS) — the touch layer shows the rotate hint instead */
+    /* not supported (iOS): the rotate card covers a sideways phone instead */
   }
+}
+
+const ROTATE_ICON =
+  '<svg viewBox="0 0 64 64" aria-hidden="true"><rect class="wl-rot-phone" x="8" y="20" width="44" height="24" rx="4"/><path class="wl-rot-arrow" d="M40 6a20 20 0 0 1 14 14" /><path class="wl-rot-arrow" d="M50 10l4 10 -9 -2"/></svg>';
+
+function installRotateCard() {
+  const el = document.createElement('div');
+  el.className = 'wl-rotate';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `
+    <div class="wl-rotate-card">
+      <span class="wl-rotate-ico">${ROTATE_ICON}</span>
+      <strong>Obróć telefon pionowo</strong>
+      <span class="wl-rotate-sub">Gra na telefonie działa w pionie</span>
+    </div>`;
+  document.body.appendChild(el);
+  return el;
 }
 
 function showHomeScreenHint() {
@@ -66,8 +88,24 @@ function showHomeScreenHint() {
   setTimeout(() => el.remove(), 9000);
 }
 
+/** cb(true) when a phone turns sideways (the rotate card is up), cb(false) when it is upright again. */
+export function onPhoneLandscape(cb) {
+  const mq = window.matchMedia?.(PHONE_LANDSCAPE_MQ);
+  if (!mq) return () => {};
+  const h = () => cb(mq.matches);
+  mq.addEventListener?.('change', h);
+  return () => mq.removeEventListener?.('change', h);
+}
+
 export function installMobileFullscreen() {
-  if (!isTouchDevice() || isStandalone()) return () => {};
+  if (!isTouchDevice()) return () => {};
+  const card = installRotateCard();
+  const cleanups = [() => card.remove()];
+
+  if (isStandalone()) {
+    lockPortrait(); // installed app: the manifest asks for portrait already; the lock covers older Androids
+    return () => cleanups.forEach((f) => f());
+  }
 
   const hasApi = Boolean(
     document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen
@@ -76,7 +114,8 @@ export function installMobileFullscreen() {
     // iPhone Safari: no API — one-time hint on the first tap
     const once = () => showHomeScreenHint();
     window.addEventListener('pointerup', once, { once: true, capture: true });
-    return () => window.removeEventListener('pointerup', once, { capture: true });
+    cleanups.push(() => window.removeEventListener('pointerup', once, { capture: true }));
+    return () => cleanups.forEach((f) => f());
   }
 
   let busy = false;
@@ -84,17 +123,16 @@ export function installMobileFullscreen() {
     if (fsElement() || busy) return;
     busy = true;
     requestFs()
-      .then(lockLandscape)
+      .then(lockPortrait)
       .catch(() => {})
       .finally(() => {
         busy = false;
       });
   };
-  // pointerup/touchend count as user activation in all mobile browsers
-  window.addEventListener('pointerup', onGesture, { capture: true, passive: true });
-  window.addEventListener('touchend', onGesture, { capture: true, passive: true });
-  return () => {
-    window.removeEventListener('pointerup', onGesture, { capture: true });
-    window.removeEventListener('touchend', onGesture, { capture: true });
-  };
+  // pointerup/touchend/click count as user activation in all mobile browsers: the first tap anywhere
+  for (const type of ['pointerup', 'touchend', 'click']) {
+    window.addEventListener(type, onGesture, { capture: true, passive: true });
+    cleanups.push(() => window.removeEventListener(type, onGesture, { capture: true }));
+  }
+  return () => cleanups.forEach((f) => f());
 }

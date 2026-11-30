@@ -48,8 +48,6 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
   camera:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h10A1.5 1.5 0 0 1 16 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 16.5z"/><path d="M17 10.2 21 8v8l-4-2.2z"/></svg>',
-  rotate:
-    '<svg viewBox="0 0 64 64" aria-hidden="true"><rect class="tc-rot-phone" x="20" y="8" width="24" height="44" rx="4"/><path class="tc-rot-arrow" d="M50 40a20 20 0 0 1-14 14" /><path class="tc-rot-arrow" d="M36 50l0 5 5 -1"/></svg>',
 };
 
 function vibrate(pattern) {
@@ -96,7 +94,6 @@ export class TouchControls {
     this._onBtnDown = this._handleBtnDown.bind(this);
     this._onBtnUp = this._handleBtnUp.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
-    this._onRotateTap = () => this.rotateEl.classList.add('is-dismissed');
     this._onTopClick = this._handleTopClick.bind(this);
 
     window.addEventListener('pointerdown', this._onWindowPointerDown, { capture: true, passive: true });
@@ -113,7 +110,6 @@ export class TouchControls {
     }
     this.topEl.addEventListener('click', this._onTopClick);
     this.rootEl.addEventListener('contextmenu', this._onContextMenu);
-    this.rotateEl.addEventListener('click', this._onRotateTap);
 
     this._applyTouchMode();
   }
@@ -145,21 +141,9 @@ export class TouchControls {
         <button type="button" tabindex="-1" class="tc-top-btn" data-top="pause" aria-label="Pauza">${ICONS.pause}</button>
       </div>`;
 
-    const rotate = document.createElement('div');
-    rotate.className = 'tc-rotate';
-    rotate.setAttribute('role', 'status');
-    rotate.innerHTML = `
-      <div class="tc-rotate-card">
-        <span class="tc-rotate-ico">${ICONS.rotate}</span>
-        <strong>Obróć telefon poziomo</strong>
-        <span class="tc-rotate-sub">Dotknij, aby grać w pionie</span>
-      </div>`;
-
     parent.appendChild(root);
-    parent.appendChild(rotate);
 
     this.rootEl = root;
-    this.rotateEl = rotate;
     this.zoneEl = root.querySelector('[data-tc="zone"]');
     this.stickEl = root.querySelector('[data-tc="stick"]');
     this.knobEl = root.querySelector('[data-tc="knob"]');
@@ -218,9 +202,6 @@ export class TouchControls {
     const phase = state?.phase;
     const live = Boolean(state) && !state.paused && phase !== 'fulltime' && phase !== 'idle';
     this._setVisible(this.touchMode && live);
-    // Rotate hint (CSS shows it in portrait only): live play only, never over draft / menus
-    this.rotateEl.classList.toggle('is-active', this.visible);
-    if (!state) this.rotateEl.classList.remove('is-dismissed');
   }
 
   _hudHasTopButtons() {
@@ -423,7 +404,6 @@ export class TouchControls {
     this._releaseAll();
     window.removeEventListener('pointerdown', this._onWindowPointerDown, { capture: true });
     this.rootEl.remove();
-    this.rotateEl.remove();
     document.body.classList.remove('is-touch', 'tc-playing');
   }
 }

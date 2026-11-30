@@ -1394,3 +1394,14 @@
     font-size: 34px;
   }
 }
+
+/* Gamepad focus ring (OnlineScreen.handleGamepadNav) */
+.ol-layer.has-pad .is-pad-focus {
+  outline: 3px solid #ffc93c;
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+.ol-layer.has-pad .ol-club.is-pad-focus {
+  outline-offset: 1px;
+}

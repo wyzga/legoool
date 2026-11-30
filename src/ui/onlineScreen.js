@@ -44,6 +44,7 @@ export class OnlineScreen {
     this.connected = false;
     this.onlinePlayers = 0;
     this.pingMs = null;
+    this._padKey = null; // pad focus that survives re-renders: 'action|val' or 'field|name'
 
     let savedNick = '';
     try {
@@ -330,6 +331,113 @@ export class OnlineScreen {
         if (caret != null && typeof el.setSelectionRange === 'function') el.setSelectionRange(caret, caret);
       }
     }
+    this._applyPadFocus();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Gamepad: stick / d-pad moves a focus ring to the nearest control in that direction, A presses it,
+  // B goes back (cancel the search / leave the room / main menu), Start = "Gotowy do gry" in the room.
+  // ---------------------------------------------------------------------------------------------
+  handleGamepadNav(nav) {
+    if (!nav || !this.visible) return;
+    this.el.classList.add('has-pad');
+    const items = this._padItems();
+    let cur = items.find((el) => this._keyOf(el) === this._padKey) || null;
+
+    if (nav.cancel) {
+      const back = this.queued
+        ? this.el.querySelector('[data-action="cancel-queue"]')
+        : this.el.querySelector('[data-action="leave-room"], [data-action="back"]');
+      back?.click();
+      return;
+    }
+    if (nav.start && this.view === 'lobby') {
+      const ready = this.el.querySelector('[data-action="toggle-ready"]:not([disabled])');
+      if (ready) {
+        this._padKey = this._keyOf(ready);
+        ready.click();
+      }
+      return;
+    }
+    if (!items.length) return;
+    if (nav.dx || nav.dy) {
+      cur = cur ? this._padStep(items, cur, Math.sign(nav.dx || 0), Math.sign(nav.dy || 0)) : this._padDefault(items);
+    } else if (nav.confirm || nav.start) {
+      if (!cur) {
+        cur = this._padDefault(items);
+      } else {
+        if (cur.tagName === 'INPUT') cur.focus();
+        else cur.click();
+        return;
+      }
+    } else if (!cur) {
+      cur = this._padDefault(items);
+    }
+    this._padKey = cur ? this._keyOf(cur) : null;
+    this._applyPadFocus(true);
+  }
+
+  _padItems() {
+    return Array.from(this.el.querySelectorAll('button[data-action]:not([disabled]), input[data-field]')).filter(
+      (el) => el.getClientRects().length > 0
+    );
+  }
+
+  _keyOf(el) {
+    if (!el) return null;
+    return el.dataset.action ? `${el.dataset.action}|${el.dataset.val ?? ''}` : `field|${el.dataset.field}`;
+  }
+
+  _padDefault(items) {
+    const pick = (sel) => items.find((el) => el.matches(sel));
+    return (
+      pick('[data-action="toggle-ready"]') ||
+      pick('[data-action="quick"], [data-action="cancel-queue"]') ||
+      pick('.ol-club.is-on') ||
+      items[0]
+    );
+  }
+
+  /** Nearest control from cur in direction (dx, dy) on screen (stays put when there is none). */
+  _padStep(items, cur, dx, dy) {
+    const r0 = cur.getBoundingClientRect();
+    const cx = r0.left + r0.width / 2;
+    const cy = r0.top + r0.height / 2;
+    let best = null;
+    let bestScore = Infinity;
+    for (const el of items) {
+      if (el === cur) continue;
+      const r = el.getBoundingClientRect();
+      const ex = r.left + r.width / 2;
+      const ey = r.top + r.height / 2;
+      // how far ahead in the pressed direction, the gap between the edges, and how far off the line it sits
+      const along = dx ? (ex - cx) * dx : (ey - cy) * dy;
+      const gap = dx ? (dx > 0 ? r.left - r0.right : r0.left - r.right) : dy > 0 ? r.top - r0.bottom : r0.top - r.bottom;
+      if (along <= 4 || gap < -Math.min(r.width, r.height) * 0.5) continue;
+      const off = dx ? Math.abs(ey - cy) : Math.abs(ex - cx);
+      if (off > along * 1.6 + 48) continue; // roughly in that direction, not across the screen
+      const score = Math.max(0, gap) + along * 0.25 + off * 2.2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    return best || cur;
+  }
+
+  _applyPadFocus(scroll = false) {
+    if (!this.el.classList.contains('has-pad')) return;
+    for (const el of this.el.querySelectorAll('.is-pad-focus')) el.classList.remove('is-pad-focus');
+    const items = this._padItems();
+    let target = this._padKey ? items.find((el) => this._keyOf(el) === this._padKey) || null : null;
+    if (!target && this._padKey) {
+      // the focused control is gone (view changed, button disabled): fall back to the main one
+      target = items.length ? this._padDefault(items) : null;
+      this._padKey = target ? this._keyOf(target) : null;
+    }
+    if (!target) return;
+    target.classList.add('is-pad-focus');
+    if (scroll) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   _renderTop(inLobby) {

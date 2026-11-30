@@ -3950,3 +3950,84 @@ body.is-touch .draft-sound-key {
     animation-delay: 0s !important;
   }
 }
+
+/* --- Phone held sideways: the game runs upright (src/game/mobileFullscreen.js) ------------------- */
+.wl-rotate {
+  display: none;
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  .wl-rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: grid;
+    place-items: center;
+    padding: 20px max(24px, env(safe-area-inset-right)) 20px max(24px, env(safe-area-inset-left));
+    background: #040c1d;
+    color: #fff;
+    font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+    text-align: center;
+    touch-action: none;
+  }
+}
+
+.wl-rotate-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 26px 34px 22px;
+  background: var(--ink, #0a1f44);
+  border-top: 4px solid var(--red, #c8102e);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+
+.wl-rotate-card strong {
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+
+.wl-rotate-sub {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.wl-rotate-ico svg {
+  width: 64px;
+  height: 64px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wl-rotate-ico .wl-rot-arrow {
+  stroke: var(--red, #c8102e);
+}
+
+.wl-rotate-ico .wl-rot-phone {
+  transform-origin: 30px 32px;
+  animation: wl-rotate-phone 2.4s ease-out infinite;
+}
+
+@keyframes wl-rotate-phone {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  55%,
+  100% {
+    transform: rotate(-90deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-rotate-ico .wl-rot-phone {
+    animation: none;
+  }
+}

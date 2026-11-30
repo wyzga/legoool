@@ -27,7 +27,7 @@ import { packInputFrame } from './game/remoteInput.js';
 import { MatchStats } from './game/matchStats.js';
 import { GoalReplay } from './game/replay.js';
 import { SetPieceHud } from './ui/setPieceHud.js';
-import { installMobileFullscreen } from './game/mobileFullscreen.js';
+import { installMobileFullscreen, onPhoneLandscape } from './game/mobileFullscreen.js';
 import { WEATHER_RULES, WEATHER_CAPTIONS, resolveWeather, setWeatherRules } from './game/weatherRules.js';
 import { WeatherAmbience } from './game/weatherAudio.js';
 import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
@@ -327,8 +327,20 @@ async function bootstrap() {
         fortressScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'match') {
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.());
+      } else if (appMode === 'online_lobby') {
+        onlineScreen?.handleGamepadNav?.(nav);
+      } else if (appMode === 'online_match') {
+        // in-match menu / full-time card (matchHud acts only while one of its modals is open)
+        matchHud?.handleGamepadNav?.(nav);
       }
     };
+
+    // Phone turned sideways (the rotate card covers the screen): an offline match waits on the pause menu
+    onPhoneLandscape((sideways) => {
+      if (!sideways || appMode !== 'match' || !engine) return;
+      const st = engine.getState?.();
+      if (st && !st.paused && st.phase !== 'fulltime' && st.phase !== 'idle') engine.togglePause();
+    });
 
     engine = new MatchEngine({
       onGoal: handleGoal,
