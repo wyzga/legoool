@@ -19,6 +19,7 @@
 
 import { clamp, launchBall, GRAVITY, AIR_DRAG } from './physics.js';
 import { lerpAngle, yawFromDir } from './ai.js';
+import { TRAIT_TUNING } from './traits.js';
 
 export const SKILL_MOVE_TUNING = Object.freeze({
   MIN_STAMINA: 0.1, // too tired: no move
@@ -225,8 +226,9 @@ export function startSkillMove(engine, player, dir, sprint = false) {
     v0: Math.max(3.5, player.speed || 0),
   };
   player.stealImmuneTimer = Math.max(player.stealImmuneTimer || 0, C.immune);
-  player.stamina = clamp(player.stamina - C.stamina, 0, 1);
-  cd[pick.kind] = C.dur + C.cooldown;
+  const drybler = player.trait === 'drybler'; // cechy gwiazd (traits.js): cheaper, quicker zwody
+  player.stamina = clamp(player.stamina - C.stamina * (drybler ? TRAIT_TUNING.DRYBLER_STAMINA_MULT : 1), 0, 1);
+  cd[pick.kind] = C.dur + C.cooldown * (drybler ? TRAIT_TUNING.DRYBLER_COOLDOWN_MULT : 1);
   cd.lock = C.dur + T.GLOBAL_LOCK;
 
   // The man in front may buy it (wrong-footed: a short stumble) or read it
@@ -236,7 +238,11 @@ export function startSkillMove(engine, player, dir, sprint = false) {
   if (opp && opp.dist < T.WRONG_FOOT_RANGE && opp.fwd > -0.3 && opp.p.tackleTimer <= 0 && opp.p.stunTimer <= 0) {
     const aiChance = engine.difficulty?.aiTackleChance ?? 0.72;
     const paceEdge = ((player.stats?.pac ?? 75) - (opp.p.stats?.def ?? 75)) * T.WRONG_FOOT_PACE_K;
-    const pBeat = clamp(C.wrongFoot * (T.WRONG_FOOT_AI_K - aiChance * T.WRONG_FOOT_AI_READ) + paceEdge, 0.1, 0.85);
+    const pBeat = clamp(
+      C.wrongFoot * (T.WRONG_FOOT_AI_K - aiChance * T.WRONG_FOOT_AI_READ) + paceEdge + (drybler ? TRAIT_TUNING.DRYBLER_BEAT_BONUS : 0),
+      0.1,
+      0.9
+    );
     if (Math.random() < pBeat) {
       opp.p.stunTimer = Math.max(opp.p.stunTimer || 0, C.wrongFootStun ?? T.WRONG_FOOT_STUN);
       beat = opp.p.id;

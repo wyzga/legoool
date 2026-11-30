@@ -62,6 +62,7 @@ import { checkTackleFoul, awardFoul, stepSentOff } from './fouls.js';
 import { beginWindDown, stepWindDown } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
+import { traitOf, TRAIT_TUNING } from './traits.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
@@ -292,6 +293,7 @@ export class MatchEngine {
         isGK: anchor.slot === 'GK',
         data,
         stats: getPlayerStats(data),
+        trait: traitOf(data), // cechy gwiazd: 'snajper' | 'drybler' | 'lider' | null (traits.js)
         pos: { ...mirrorSpot(anchor), y: 0 },
         vel: { x: 0, y: 0, z: 0 },
         yaw: forwardYaw(team),
@@ -1002,6 +1004,7 @@ export class MatchEngine {
       }
     }
     sigma *= 1.2 - shoNorm * S.ERR_SHO_SKILL;
+    if (shooter.trait === 'snajper') sigma *= TRAIT_TUNING.SNAJPER_ERR_MULT; // cechy gwiazd (traits.js)
     if (chip) sigma *= 0.8;
     if (finesse) sigma *= FS.FINESSE_ERR_MULT;
 

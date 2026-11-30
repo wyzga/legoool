@@ -2,6 +2,7 @@
 // gol); a full meter sets the stands roaring: ~7 s of a little more pace and quicker stamina for the whole
 // team. The meter drains slowly while play runs. Engine side, so the online server runs it the same way.
 import { MOMENTUM_TUNING } from './constants.js';
+import { liderGainMult } from './traits.js';
 
 const TEAMS = ['red', 'blue'];
 const other = (t) => (t === 'red' ? 'blue' : 'red');
@@ -40,8 +41,9 @@ export function momentumOnEvent(engine, evt) {
   if (!engine.momentum || !evt || evt.shootout || engine.shootout) return;
   const team = evt.team;
   if (team !== 'red' && team !== 'blue') return;
-  const gain = gainFor(evt);
-  if (gain <= 0) return;
+  const base = gainFor(evt);
+  if (base <= 0) return;
+  const gain = base * liderGainMult(engine, team); // liders on the pitch lift the stands faster (traits.js)
   const T = MOMENTUM_TUNING;
   const opp = other(team);
   // the other end goes a little quieter

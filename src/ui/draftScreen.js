@@ -18,6 +18,7 @@ import {
   padGlyph,
 } from './playerHelpers.js';
 import { WEATHER_CHOICES } from '../game/weatherRules.js';
+import { TRAITS, traitOf } from '../game/traits.js';
 import { getLiveMinifigs, mountLiveMinifig } from './liveMinifig.js';
 
 const DIFFICULTIES = [
@@ -889,6 +890,11 @@ export class DraftScreen {
       .join(' ');
 
     const pickedLabel = assigned ? `, w składzie: ${TEAM_NAMES[assigned.team].full}` : '';
+    // cechy gwiazd (traits.js): a gold chip under the rating
+    const trait = TRAITS[traitOf(player)] || null;
+    const traitHtml = trait
+      ? `<span class="pc-trait is-${trait.key}" title="${escapeHtml(`${trait.label}: ${trait.desc}`)}">${escapeHtml(trait.label)}</span>`
+      : '';
 
     return `
       <button
@@ -897,7 +903,7 @@ export class DraftScreen {
         data-action="pick-player"
         data-player-key="${escapeHtml(key)}"
         style="--i:${Math.min(index, 14)}"
-        aria-label="${escapeHtml(`${player.display}, ${posMeta.label}, ocena ${ovr}${pickedLabel}`)}"
+        aria-label="${escapeHtml(`${player.display}, ${posMeta.label}, ocena ${ovr}${trait ? `, ${trait.label}: ${trait.desc}` : ''}${pickedLabel}`)}"
       >
         <span class="pc-photo">
           <img
@@ -909,6 +915,7 @@ export class DraftScreen {
           />
           <span class="pc-rating"><b>${ovr}</b><i>${posMeta.code}</i></span>
           <span class="pc-num">${escapeHtml(getShirtNumber(player))}</span>
+          ${traitHtml}
           ${
             assigned
               ? `<span class="card-picked-ribbon ${assigned.team === 'red' ? 'is-red' : 'is-blue'}">${
