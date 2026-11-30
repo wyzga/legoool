@@ -30,7 +30,9 @@
   --amber: #f5b833;
   --ok: #5fd48a;
 
-  --photo-bg: #e3e6ea;
+  --photo-bg:
+    radial-gradient(85% 65% at 50% 44%, rgba(200, 16, 46, 0.24) 0%, transparent 74%),
+    rgba(10, 31, 68, 0.9);
 
   --cut: 12px; /* the one slant used by live graphics */
 
@@ -704,7 +706,23 @@ img[hidden] {
   aspect-ratio: 4 / 5;
   object-fit: cover;
   object-position: 50% 12%;
-  background: var(--photo-bg);
+  background:
+    radial-gradient(85% 65% at 50% 44%, color-mix(in srgb, var(--stage-glow, #c8102e) 24%, transparent) 0%, transparent 74%),
+    rgba(10, 31, 68, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.team-bench-red .slot-portrait {
+  --stage-glow: var(--red);
+}
+
+.team-bench-blue .slot-portrait {
+  --stage-glow: var(--blue);
+}
+
+.is-gk-slot .slot-portrait {
+  --stage-glow: var(--gk);
 }
 
 .slot-portrait-empty {
@@ -929,22 +947,33 @@ img[hidden] {
   padding: 16px;
 }
 
-/* Player card: sticker-album photo over a broadcast info block */
+/* Player card: Twierdza-style dark studio backdrop over a broadcast info block */
 .player-card {
   position: relative;
   display: flex;
   flex-direction: column;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
   background: var(--ink-800);
   text-align: left;
   cursor: pointer;
-  transition: transform 0.18s var(--ease-out), background-color 0.18s;
+  --stage-glow: var(--red);
+  transition: transform 0.18s var(--ease-out), background-color 0.18s, border-color 0.18s;
+}
+
+.player-card.is-picked-blue {
+  --stage-glow: var(--blue);
+}
+
+.player-card.is-gk-card {
+  --stage-glow: var(--gk);
 }
 
 .player-card:hover {
   transform: translateY(-3px);
   background: var(--ink-700);
+  border-color: var(--line-strong);
 }
 
 .player-card:focus-visible,
@@ -957,10 +986,16 @@ img[hidden] {
 
 .pc-photo {
   position: relative;
+  flex: none;
   display: block;
+  width: 100%;
   aspect-ratio: 4 / 5;
   overflow: hidden;
-  background: var(--photo-bg);
+  border-radius: 2px 2px 0 0;
+  background:
+    radial-gradient(85% 65% at 50% 44%, color-mix(in srgb, var(--stage-glow, #c8102e) 24%, transparent) 0%, transparent 74%),
+    rgba(10, 31, 68, 0.9);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .player-card-img {
@@ -980,7 +1015,9 @@ img[hidden] {
   align-items: center;
   min-width: 40px;
   padding: 5px 6px 5px;
-  background: var(--ink);
+  background: rgba(6, 20, 46, 0.86);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--white);
   line-height: 1;
 }
@@ -1006,13 +1043,13 @@ img[hidden] {
 
 .pc-num {
   position: absolute;
-  top: 4px;
-  right: 7px;
+  top: 5px;
+  right: 8px;
   font-size: 20px;
   font-weight: 900;
-  color: var(--ink);
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
   font-variant-numeric: tabular-nums;
-  opacity: 0.85;
 }
 
 .card-picked-ribbon {
@@ -1371,6 +1408,7 @@ body.match-paused .replay-wipe * {
   width: 80px;
   height: 100px;
   background: var(--photo-bg);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
   overflow: hidden;
 }
 

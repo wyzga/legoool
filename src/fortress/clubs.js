@@ -131,10 +131,10 @@ const CLUB_DATA = [
   },
   {
     id: 'miedziowi', name: 'Miedziowi Lubin', code: 'MIE', board: 'MIEDZIOWI', strength: 2,
-    ui: { color: '#d45a12', ink: '#ffb27a' },
-    crest: { shape: 'round', field: 'plain', colors: ['#0F6B3B'], motif: 'crystal', motifColor: '#F06A1C', detail: '#FFFFFF', rim: '#F06A1C' },
-    home: { jersey: '#F06A1C', pattern: 'pinstripes', pattern2: '#DD5816', trim: '#0F6B3B', ink: '#FFFFFF', shorts: '#FFFFFF', shortsInk: '#F06A1C', shortsTrim: '#0F6B3B', socks: '#F06A1C', sockStripe: '#0F6B3B', sockStripe2: '#FFFFFF', boot: '#F2F3F5', bootAccent: '#0F6B3B', collar: 'polo', sponsor: 'Miedziak Bank' },
-    away: { jersey: '#0F6B3B', trim: '#F06A1C', ink: '#FFFFFF', shorts: '#0F6B3B', socks: '#0F6B3B', sockStripe: '#F06A1C', collar: 'polo', sponsor: 'Miedziak Bank' },
+    ui: { color: '#138246', ink: '#8af0b5' },
+    crest: { shape: 'round', field: 'plain', colors: ['#0F6B3B'], motif: 'crystal', motifColor: '#F5821F', detail: '#FFFFFF', rim: '#F5821F' },
+    home: { jersey: '#0F7A3F', pattern: 'halves', pattern2: '#F5821F', sleeve: '#0F7A3F', sleeveInk: '#FFFFFF', trim: '#0F7A3F', ink: '#FFFFFF', inkStroke: '#094B26', shorts: '#0F7A3F', shortsInk: '#F5821F', shortsTrim: '#F5821F', socks: '#0F7A3F', sockStripe: '#F5821F', sockStripe2: '#FFFFFF', boot: '#151821', bootAccent: '#F5821F', collar: 'polo', sponsor: 'Miedziak Bank' },
+    away: { jersey: '#F3F5F2', pattern: 'band', pattern2: '#0F7A3F', pattern3: '#F5821F', trim: '#0F7A3F', ink: '#0F6B3B', shorts: '#0F7A3F', shortsInk: '#F5821F', socks: '#F3F5F2', sockStripe: '#0F7A3F', sockStripe2: '#F5821F', collar: 'polo', sponsor: 'Miedziak Bank' },
     gk: { jersey: '#2D7DD2', trim: '#F2F4F7', glove: '#15171C' },
     squad: [
       ['Łukasz', 'Kruszec', 'l', 12], ['Alan', 'Miedźwiecki', 'f', 4], ['Pedro', 'Cobreiro', 'w', 15],
