@@ -295,6 +295,7 @@ export class MatchEngine {
         pressEngage: 0,
         interceptMissTimer: 0,
         pressGuardTimer: 0, // carrier protected from AI challenges only (PRESS_TUNING.WINNER_GUARD_SEC / RECEIVE_GUARD_SEC)
+        superCounterBoost: 0, // brief sprint speed boost after a SUPER ODBIÓR!
         gkThreatKey: null,
         gkReadErr: 0,
         gkDownTimer: 0,
@@ -549,6 +550,7 @@ export class MatchEngine {
       p.pressEngage = 0;
       p.interceptMissTimer = 0;
       p.pressGuardTimer = 0;
+      p.superCounterBoost = 0;
       p.diveTimer = 0;
       p.diveDir = 0;
       p.gkHoldTimer = 0;
@@ -1474,7 +1476,11 @@ export class MatchEngine {
     }
 
     // D / Space / Pad X(Square) -> Rapid Standing Tackle (poke); A / Pad B(Circle) -> Sweeping Slide Tackle!
+    // When SUPER ODBIÓR is charged & in range of the opponent carrier, either button triggers it cleanly!
     if ((actions.shootPressed || actions.lobPressed) && active.tackleCooldown <= 0) {
+      if (owner && owner.team !== active.team && this.onSuperTackle?.(active, owner)) {
+        return;
+      }
       const wantSlide = Boolean(actions.lobPressed);
       let dirX = move.active ? move.x : Math.sin(active.yaw);
       let dirZ = move.active ? move.z : Math.cos(active.yaw);
@@ -2228,6 +2234,7 @@ export class MatchEngine {
       if (p.pressRecover > 0) p.pressRecover = Math.max(0, p.pressRecover - dt);
       if (p.interceptMissTimer > 0) p.interceptMissTimer = Math.max(0, p.interceptMissTimer - dt);
       if (p.pressGuardTimer > 0) p.pressGuardTimer = Math.max(0, p.pressGuardTimer - dt);
+      if (p.superCounterBoost > 0) p.superCounterBoost = Math.max(0, p.superCounterBoost - dt);
       if (p.skillMove || p.skillCd) tickSkillMove(p, dt); // zwody (skillMoves.js)
     }
   }

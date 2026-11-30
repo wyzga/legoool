@@ -199,6 +199,51 @@ function getSuperAuraTexture() {
   return tex;
 }
 
+// Shared lightweight 128x128 electric cyan-white shield aura texture for Super Odbiór in-range indicator
+let SHARED_SUPER_TACKLE_TEX = null;
+function getSuperTackleAuraTexture() {
+  if (SHARED_SUPER_TACKLE_TEX) return SHARED_SUPER_TACKLE_TEX;
+  const cv = document.createElement('canvas');
+  cv.width = 128;
+  cv.height = 128;
+  const g = cv.getContext('2d');
+  const cx = 64;
+  const cy = 64;
+
+  const grad = g.createRadialGradient(cx, cy, 24, cx, cy, 62);
+  grad.addColorStop(0, 'rgba(10, 110, 195, 0)');
+  grad.addColorStop(0.45, 'rgba(14, 142, 224, 0.56)');
+  grad.addColorStop(0.72, 'rgba(72, 226, 255, 0.86)');
+  grad.addColorStop(0.88, 'rgba(215, 252, 255, 0.72)');
+  grad.addColorStop(1, 'rgba(20, 160, 240, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+
+  // Crisp 8-point shield-chevron ring
+  g.save();
+  g.translate(cx, cy);
+  g.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    const r = i % 2 === 0 ? 60 : 44;
+    if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g.closePath();
+  g.strokeStyle = '#c8f8ff';
+  g.lineWidth = 3.4;
+  g.stroke();
+  g.restore();
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  SHARED_SUPER_TACKLE_TEX = tex;
+  return tex;
+}
+
 function createFacingArrow() {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0.52);
@@ -1008,6 +1053,7 @@ export class LegoPlayerVisual {
       shotCharge = 0,
       incomingPass = false,
       superReady = false,
+      superTackleReady = false,
       ballPos = null,
       elapsed = 0,
       yawConvention = 'z_forward',
@@ -1078,35 +1124,49 @@ export class LegoPlayerVisual {
     this.shadowMesh.scale.set(shScale, shScale, 1);
     this.shadowMat.opacity = 0.52 / (1 + lift * 0.55);
 
-    // Controlled player indicator ring + shot-power arc + Super Shot in-range aura
+    // Controlled player indicator ring + shot-power arc + Super Shot / Super Odbiór in-range aura
     const isCtrl = Boolean(state.isControlled);
     this.controlRingGroup.visible = isCtrl;
-    const showSuperAura = Boolean(isCtrl && superReady && this.superAuraMesh);
+    const auraKind =
+      isCtrl && this.superAuraMesh ? (superReady ? 'shot' : superTackleReady ? 'tackle' : null) : null;
     if (isCtrl) {
-      const pulse = showSuperAura ? 1.06 + Math.sin(elapsed * 9.5) * 0.07 : 1 + Math.sin(elapsed * 6.5) * 0.045;
+      const pulse = auraKind ? 1.06 + Math.sin(elapsed * 9.5) * 0.07 : 1 + Math.sin(elapsed * 6.5) * 0.045;
       this.controlRingMesh.scale.set(pulse, pulse, 1);
-      if (showSuperAura) {
+      if (auraKind === 'shot') {
         const mix = 0.5 + 0.5 * Math.sin(elapsed * 10);
         this.controlRingMat.color.setHex(mix > 0.45 ? 0xffe066 : 0xff3b58);
+      } else if (auraKind === 'tackle') {
+        const mix = 0.5 + 0.5 * Math.sin(elapsed * 10);
+        this.controlRingMat.color.setHex(mix > 0.45 ? 0x72ecff : 0x1e88ff);
       } else {
         this.controlRingMat.color.setHex(0xffd54a);
       }
       this._updateShotArc(shotCharge);
     }
     if (this.superAuraMesh) {
-      this.superAuraMesh.visible = showSuperAura;
-      this.superPulseMesh.visible = showSuperAura;
-      if (showSuperAura) {
-        this.superAuraMesh.rotation.y = elapsed * 1.55;
+      const showAura = Boolean(auraKind);
+      this.superAuraMesh.visible = showAura;
+      this.superPulseMesh.visible = showAura;
+      if (showAura) {
+        const targetMap = auraKind === 'tackle' ? getSuperTackleAuraTexture() : getSuperAuraTexture();
+        if (this.superAuraMat.map !== targetMap) {
+          this.superAuraMat.map = targetMap;
+          this.superAuraMat.needsUpdate = true;
+        }
+        this.superAuraMesh.rotation.y = elapsed * (auraKind === 'tackle' ? -1.7 : 1.55);
         const sc = 0.96 + Math.sin(elapsed * 7.5) * 0.1;
         this.superAuraMesh.scale.set(sc, 1, sc);
-        this.superAuraMat.opacity = 0.72 + Math.sin(elapsed * 7.5) * 0.2;
+        this.superAuraMat.opacity = 0.76 + Math.sin(elapsed * 7.5) * 0.18;
 
         const u = (elapsed * 1.1) % 1;
         const pScale = 0.95 + u * 0.95;
         this.superPulseMesh.scale.set(pScale, 1, pScale);
         this.superPulseMat.opacity = (1 - u) * (1 - u) * 0.82;
-        this.superPulseMat.color.setHex(u < 0.45 ? 0xffe478 : 0xff3b58);
+        if (auraKind === 'tackle') {
+          this.superPulseMat.color.setHex(u < 0.45 ? 0x9ef4ff : 0x1b96ff);
+        } else {
+          this.superPulseMat.color.setHex(u < 0.45 ? 0xffe478 : 0xff3b58);
+        }
       }
     }
 

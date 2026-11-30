@@ -20,6 +20,7 @@ export class LegoNightWorld {
     this.disposed = false;
     this.draftMode = true;
     this.superShotReady = false;
+    this.superTackleReady = false;
     this.elapsed = 0;
     this.yawConvention = 'z_forward'; // matches MatchEngine yawFromDir = atan2(dx, dz) & minifig +Z facing!
 
@@ -245,6 +246,7 @@ export class LegoNightWorld {
             incomingPass:
               passTargetId != null && pState.id === passTargetId && pState.team === humanTeam,
             superReady: Boolean(this.superShotReady && pState.isControlled && pState.hasBall),
+            superTackleReady: Boolean(this.superTackleReady && pState.isControlled && !pState.hasBall),
             ballPos,
             elapsed: this.elapsed,
             yawConvention: this.yawConvention,
