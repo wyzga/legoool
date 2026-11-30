@@ -2,8 +2,16 @@
 // record) with the next opponent, the "fortress fell" state and the 17/17 triumph (fireworks + confetti).
 import './fortress.css';
 import { WISLA_CREST_IMG, escapeHtml, icon, padGlyph } from '../ui/playerHelpers.js';
+import { getLiveMinifigs, mountLiveMinifig } from '../ui/liveMinifig.js';
 import { CLUBS, getClub, strengthLabel } from './clubs.js';
 import { FORTRESS_LENGTH } from './fortressRun.js';
+
+function clubStar(club) {
+  if (!club?.squad?.length) return null;
+  const outfield = club.squad.slice(1);
+  if (!outfield.length) return club.squad[0];
+  return outfield.reduce((a, p) => (p.ovr > a.ovr ? p : a), outfield[0]);
+}
 
 const crestImg = (club, cls = '') =>
   `<img class="fx-crest ${cls}" src="${club.crestUrl}" alt="" width="100" height="120" decoding="async" />`;
@@ -86,6 +94,7 @@ export class FortressScreen {
     parent.appendChild(this.el);
 
     this.fw = null; // triumph fireworks
+    this._starMounts = [];
   }
 
   setMuted(muted) {
@@ -113,7 +122,34 @@ export class FortressScreen {
   hide() {
     this.visible = false;
     this.el.classList.add('hidden');
+    this._clearTileStars();
     this._stopFireworks();
+  }
+
+  _clearTileStars() {
+    for (const h of this._starMounts) h?.destroy?.();
+    this._starMounts.length = 0;
+  }
+
+  _mountTileStars() {
+    this._clearTileStars();
+    if (!getLiveMinifigs()) return;
+    this.el.querySelectorAll('.fx-tile-stage[data-club-id]').forEach((stageEl) => {
+      const club = getClub(stageEl.dataset.clubId);
+      const star = clubStar(club);
+      if (!star) return;
+      const handle = mountLiveMinifig(stageEl, {
+        player: star,
+        team: 'blue',
+        isGK: false,
+        framing: 'full',
+        idleFps: 8,
+        fps: 24,
+        clickable: true,
+        label: `${star.display} (${club.name})`,
+      });
+      if (handle) this._starMounts.push(handle);
+    });
   }
 
   _onClick(e) {
@@ -190,6 +226,7 @@ export class FortressScreen {
       .map((id, i) => {
         const c = getClub(id);
         const r = results[i];
+        const star = clubStar(c);
         let cls = 'is-upcoming';
         let st = strengthDots(c.strength);
         if (r) {
@@ -201,9 +238,15 @@ export class FortressScreen {
         }
         if (lost && !r) cls += ' is-void';
         const hl = this.highlight && this.highlight.index === i ? ` is-just-${this.highlight.kind}` : '';
-        return `<li class="fx-tile ${cls}${hl}" style="--i:${i}">
-          <span class="fx-tile-no">${String(i + 1).padStart(2, '0')}</span>
-          ${crestImg(c, 'fx-tile-crest')}
+        return `<li class="fx-tile ${cls}${hl}" style="--i:${i};--club:${c.ui.color}">
+          <div class="fx-tile-top">
+            <span class="fx-tile-no">${String(i + 1).padStart(2, '0')}</span>
+            ${crestImg(c, 'fx-tile-crest')}
+          </div>
+          <div class="fx-tile-stage" data-club-id="${c.id}" title="${escapeHtml(star ? `${star.display} · ocena ${star.ovr}` : c.name)}">
+            <span class="fx-tile-fallback" aria-hidden="true">${kitSwatch(c.matchKit)}</span>
+            ${star ? `<span class="fx-tile-star-tag"><b>${escapeHtml(star.surname)}</b><i>${star.ovr}</i></span>` : ''}
+          </div>
           <span class="fx-tile-name"><b>${escapeHtml(c.short)}</b><i>${escapeHtml(c.city)}</i></span>
           <span class="fx-tile-status">${st}</span>
         </li>`;
@@ -307,6 +350,7 @@ export class FortressScreen {
           ${side}
         </div>
       </div>`;
+    this._mountTileStars();
     this.handleGamepadNav({});
   }
 
@@ -314,6 +358,7 @@ export class FortressScreen {
   // Triumph: 17 / 17
   // -------------------------------------------------------------------------------------------
   _renderTriumph() {
+    this._clearTileStars();
     const t = this.run.totals();
     const top = t.top;
     const pad = (b) => `<span class="fx-pad">${padGlyph(b, this.isPlayStation)}</span>`;
