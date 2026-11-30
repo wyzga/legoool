@@ -1344,10 +1344,9 @@ body.match-paused .replay-wipe * {
   color: var(--text-2);
 }
 
-/* Penalty shootout strip under the scorebug (matchHud._renderShootout) */
-/* Tactic chip (tools row): gold edge when a plan other than "Normalnie" is set */
+/* Tactic chip (tools row): a gold icon and a faint gold ring when a plan other than "Normalnie" is set */
 .hud-tactic-btn.is-set {
-  box-shadow: inset 0 -3px 0 #ffd24a;
+  box-shadow: inset 0 0 0 1px rgba(255, 210, 74, 0.5);
 }
 
 .hud-tactic-btn.is-set .hud-tool-ico {
@@ -1414,6 +1413,7 @@ body.match-paused .replay-wipe * {
   }
 }
 
+/* Penalty shootout strip under the scorebug (matchHud._renderShootout) */
 .sb-shootout {
   display: flex;
   align-items: stretch;
