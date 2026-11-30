@@ -276,7 +276,7 @@ export class SuperShot {
   _ready(state) {
     if (this.stars < T.STARS || this.phase !== 'idle' || state?.phase !== 'playing') return false;
     const p = this.engine.players.find((x) => x.id === this.engine.controlledId);
-    return Boolean(p && p.team === 'red' && p.hasBall && this._inZone(p));
+    return Boolean(p && p.team === 'red' && !p.isGK && p.hasBall && this._inZone(p));
   }
 
   // ===========================================================================
