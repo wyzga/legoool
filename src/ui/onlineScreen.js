@@ -4,8 +4,18 @@
 //   - Private Room by 4-char code + 1-click Copy Invite Link (?room=XXXX)
 //   - Squad & Club selection: Wisła vs Wisła (home/away) OR Wisła vs any Twierdza club
 //   - Host match settings (1/2/3 min half, weather, golden goal) + Ready countdown
+import '../fortress/fortress.css';
 import './online.css';
-import { escapeHtml } from './playerHelpers.js';
+import {
+  WISLA_CREST_IMG,
+  escapeHtml,
+  getOverallRating,
+  getPlayerPortraitUrl,
+  getShirtNumber,
+  getSurname,
+  getTeamPortraitUrl,
+  icon,
+} from './playerHelpers.js';
 import { CLUBS, getClub } from '../fortress/clubs.js';
 import { pickAutoSquads } from '../game/constants.js';
 
@@ -54,9 +64,11 @@ export class OnlineScreen {
     this._onClick = this._onClick.bind(this);
     this._onChange = this._onChange.bind(this);
     this._onInput = this._onInput.bind(this);
+    this._onImgError = this._onImgError.bind(this);
     this.el.addEventListener('click', this._onClick);
     this.el.addEventListener('change', this._onChange);
     this.el.addEventListener('input', this._onInput);
+    this.el.addEventListener('error', this._onImgError, true);
   }
 
   show({ autoJoinCode = null } = {}) {
@@ -91,6 +103,8 @@ export class OnlineScreen {
     if (this.visible) {
       const pill = this.el.querySelector('[data-ol-status]');
       if (pill) pill.innerHTML = this._statusHtml();
+      const long = this.el.querySelector('[data-ol-status-long]');
+      if (long) long.innerHTML = this._statusLongHtml();
     }
   }
 
@@ -140,9 +154,9 @@ export class OnlineScreen {
 
   _statusHtml() {
     const dot = `<span class="ol-dot ${this.connected ? 'is-ok' : ''}"></span>`;
-    if (!this.connected) return `${dot} Łączenie…`;
-    const ping = this.pingMs != null ? ` · ${this.pingMs} ms` : '';
-    return `${dot} Online: ${Math.max(1, this.onlinePlayers)}${ping}`;
+    if (!this.connected) return `${dot}<i>Serwer</i><em>łączę…</em>`;
+    const ping = this.pingMs != null ? `<em>${this.pingMs} ms</em>` : '';
+    return `${dot}<i>Online</i><b>${Math.max(1, this.onlinePlayers)}</b>${ping}`;
   }
 
   async _onClick(e) {
@@ -239,6 +253,11 @@ export class OnlineScreen {
       return;
     }
 
+    if (action === 'pick-club' && this.lobby && this.client.team === 'blue') {
+      this._pickClub(btn.dataset.val || null);
+      return;
+    }
+
     if (action === 'set-half' && this.client.team === 'red') {
       this.client.updateLobby({ halfDurationSec: Number(btn.dataset.val) || 120, ready: false });
       return;
@@ -266,90 +285,235 @@ export class OnlineScreen {
 
   _onChange(e) {
     const t = e.target;
-    if (t.dataset.field === 'blue-club' && this.client.team === 'blue') {
-      const clubId = t.value || null;
-      if (!clubId) {
-        const squad = this._randomWislaSquad();
-        this.client.updateLobby({ blueClubId: null, squad, ready: false });
-      } else {
-        const club = getClub(clubId);
-        if (club) {
-          this.client.updateLobby({ blueClubId: club.id, squad: club.squad.slice(0, 6), ready: false });
-        }
-      }
+    if (t.dataset.field === 'blue-club' && this.client.team === 'blue') this._pickClub(t.value || null);
+  }
+
+  _pickClub(clubId) {
+    if (!clubId) {
+      this.client.updateLobby({ blueClubId: null, squad: this._randomWislaSquad(), ready: false });
+      return;
+    }
+    const club = getClub(clubId);
+    if (club) this.client.updateLobby({ blueClubId: club.id, squad: club.squad.slice(0, 6), ready: false });
+  }
+
+  _onImgError(e) {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const fb = img.dataset.fallback;
+    if (fb && !img.dataset.triedFallback) {
+      img.dataset.triedFallback = '1';
+      img.src = fb;
+    } else {
+      img.classList.add('is-broken');
     }
   }
 
   render() {
     if (!this.visible) return;
-    const errHtml = this.errorMsg ? `<div class="ol-error">${escapeHtml(this.errorMsg)}</div>` : '';
+    const active = document.activeElement;
+    const focusField = active && this.el.contains(active) ? active.dataset?.field : null;
+    const caret = focusField && typeof active.selectionStart === 'number' ? active.selectionStart : null;
 
+    const inLobby = this.view === 'lobby' && this.lobby;
     this.el.innerHTML = `
-      <div class="ol-topbar">
-        <div class="ol-brand">
-          <button type="button" class="ol-btn is-sm" data-action="back">← Menu</button>
-          <div class="ol-title">GRA <span>ONLINE</span> 1v1</div>
-        </div>
-        <div class="ol-top-actions">
-          <div class="ol-status-pill" data-ol-status>${this._statusHtml()}</div>
-        </div>
-      </div>
-      <div class="ol-body">
-        ${errHtml}
-        ${this.view === 'lobby' && this.lobby ? this._renderLobby() : this._renderHub()}
+      <div class="ol-shell ${inLobby ? 'is-lobby' : 'is-hub'}">
+        ${this._renderTop(inLobby)}
+        ${inLobby ? this._renderLobby() : this._renderHub()}
       </div>
     `;
+
+    if (focusField) {
+      const el = this.el.querySelector(`[data-field="${focusField}"]`);
+      if (el) {
+        el.focus({ preventScroll: true });
+        if (caret != null && typeof el.setSelectionRange === 'function') el.setSelectionRange(caret, caret);
+      }
+    }
+  }
+
+  _renderTop(inLobby) {
+    const roomChip = inLobby
+      ? `<div class="fx-chip ol-room-chip"><i>Pokój</i><b>${escapeHtml(this.lobby.code)}</b></div>
+         <button type="button" class="fx-btn ol-copy-btn ${this.copied ? 'is-done' : ''}" data-action="copy-link">
+           ${icon(this.copied ? 'check' : 'globe')}<span>${this.copied ? 'Skopiowano' : 'Kopiuj link'}</span>
+         </button>`
+      : '';
+    return `
+      <header class="fx-top ol-top">
+        <span class="fx-top-crest">${WISLA_CREST_IMG}</span>
+        <div class="fx-title">
+          <span class="fx-kicker">1 na 1 · przez internet</span>
+          <h1 class="fx-h1">Gra online</h1>
+        </div>
+        <div class="fx-chips">
+          ${roomChip}
+          <div class="fx-chip ol-net-chip" data-ol-status>${this._statusHtml()}</div>
+        </div>
+        ${
+          inLobby
+            ? `<button type="button" class="fx-btn fx-btn-exit" data-action="leave-room">${icon('back')}<span>Opuść pokój</span></button>`
+            : `<button type="button" class="fx-btn fx-btn-exit" data-action="back">${icon('back')}<span>Menu główne</span></button>`
+        }
+      </header>
+    `;
+  }
+
+  _errorHtml() {
+    return this.errorMsg
+      ? `<div class="ol-error" role="alert">${icon('warn')}<span>${escapeHtml(this.errorMsg)}</span></div>`
+      : '';
   }
 
   _renderHub() {
+    const off = this.connected ? '' : 'disabled';
+    const quick = this.queued
+      ? `<div class="ol-queue">
+           <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+           <span class="ol-queue-txt">Szukam rywala…</span>
+           <button type="button" class="fx-btn" data-action="cancel-queue">${icon('close')}<span>Anuluj</span></button>
+         </div>`
+      : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>Szukaj rywala</span></button>`;
+
     return `
-      <div class="ol-nick-row">
-        <label for="ol-nick-inp">Twój nick</label>
-        <input id="ol-nick-inp" class="ol-input" data-field="nick" maxlength="18" value="${escapeHtml(this.nick)}" placeholder="Kibic R22" />
-      </div>
-      <div class="ol-hub-grid">
-        <div class="ol-card">
-          <h3>Szybki mecz 1v1</h3>
-          <p>Dołącz do kolejki — serwer automatycznie połączy Cię z pierwszym wolnym rywalem. Pełne Super Moce PvP włączone!</p>
-          ${
-            this.queued
-              ? `<button type="button" class="ol-btn" data-action="cancel-queue">Szukam rywala… (Anuluj)</button>`
-              : `<button type="button" class="ol-btn is-primary" data-action="quick">Szukaj rywala</button>`
-          }
-        </div>
-        <div class="ol-card">
-          <h3>Stwórz pokój</h3>
-          <p>Załóż prywatny pokój z 4-znakowym kodem i wyślij link znajomemu. Ty wybierasz długość meczu i pogodę.</p>
-          <button type="button" class="ol-btn is-cyan" data-action="create">Stwórz pokój</button>
-        </div>
-        <div class="ol-card">
-          <h3>Dołącz kodem</h3>
-          <p>Masz kod od znajomego? Wpisz go poniżej i wybierz Wisłę wyjazdową albo dowolny klub z Twierdzy Reymonta.</p>
-          <div class="ol-join-row">
-            <input class="ol-input is-code" data-field="join-code" maxlength="6" value="${escapeHtml(this.joinCodeInput)}" placeholder="R22K" />
-            <button type="button" class="ol-btn is-cyan" data-action="join">Wejdź</button>
-          </div>
-        </div>
+      <div class="ol-body ol-hub-body">
+        <section class="ol-modes" aria-label="Tryby gry online">
+          ${this._errorHtml()}
+          <article class="ol-mode is-quick" style="--i:0">
+            <span class="ol-mode-ico">${icon('bolt')}</span>
+            <div class="ol-mode-copy">
+              <h2 class="ol-mode-title">Szybki mecz</h2>
+              <p class="ol-mode-sub">Serwer dobierze pierwszego wolnego rywala. Super moce PvP włączone.</p>
+            </div>
+            <div class="ol-mode-act">${quick}</div>
+          </article>
+          <article class="ol-mode is-room" style="--i:1">
+            <span class="ol-mode-ico">${icon('tower')}</span>
+            <div class="ol-mode-copy">
+              <h2 class="ol-mode-title">Prywatny pokój</h2>
+              <p class="ol-mode-sub">Załóż pokój i wyślij link znajomemu. Ty ustawiasz długość meczu i pogodę.</p>
+            </div>
+            <div class="ol-mode-act">
+              <button type="button" class="fx-btn ol-btn-strong" data-action="create" ${off}>${icon('shirt')}<span>Stwórz pokój</span></button>
+            </div>
+          </article>
+          <article class="ol-mode is-join" style="--i:2">
+            <span class="ol-mode-ico">${icon('globe')}</span>
+            <div class="ol-mode-copy">
+              <h2 class="ol-mode-title">Dołącz kodem</h2>
+              <p class="ol-mode-sub">Masz kod od znajomego? Wpisz go i zagraj Wisłą na wyjeździe albo klubem z Twierdzy.</p>
+            </div>
+            <div class="ol-mode-act ol-join">
+              <input class="ol-code-input" data-field="join-code" maxlength="6" value="${escapeHtml(this.joinCodeInput)}"
+                placeholder="KOD" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Kod pokoju" />
+              <button type="button" class="fx-btn ol-btn-strong" data-action="join" ${off}>${icon('right')}<span>Wejdź</span></button>
+            </div>
+          </article>
+        </section>
+
+        <aside class="fx-next ol-side">
+          <span class="fx-next-kicker">Twój profil kibica</span>
+          <label class="ol-field">
+            <span class="ol-field-label">Nick widoczny dla rywala</span>
+            <input id="ol-nick-inp" class="ol-text-input" data-field="nick" maxlength="18" value="${escapeHtml(this.nick)}"
+              placeholder="Kibic R22" autocomplete="nickname" spellcheck="false" />
+          </label>
+          <dl class="fx-next-facts ol-facts">
+            <div><dt>Tryb</dt><dd><b>1 na 1</b></dd></div>
+            <div><dt>Na boisku</dt><dd><b>6 na 6</b></dd></div>
+            <div><dt>Drużyny</dt><dd><b>18</b></dd></div>
+          </dl>
+          <p class="fx-rules">Gospodarz gra Wisłą w domowych strojach. Gość wybiera Wisłę w strojach wyjazdowych albo jeden z 17 klubów Twierdzy Reymonta. Obaj mają super strzały, obrony i wślizgi.</p>
+          <p class="fx-rules ol-side-net" data-ol-status-long>${this._statusLongHtml()}</p>
+        </aside>
       </div>
     `;
   }
 
-  _renderSquad(squad = []) {
-    const slots = ['BR', 'OBR', 'OBR', 'POM', 'POM', 'NAP'];
+  _statusLongHtml() {
+    if (!this.connected) return `<span class="ol-dot"></span><span>Łączę z serwerem meczowym…</span>`;
+    const ping = this.pingMs != null ? ` · ping ${this.pingMs} ms` : '';
+    return `<span class="ol-dot is-ok"></span><span>Serwer meczowy działa · w grze: ${Math.max(1, this.onlinePlayers)}${ping}</span>`;
+  }
+
+  // Lobby squads arrive sanitized by the server (no portrait slug / idx / ovr): match them back to the
+  // local Wisła roster or a Twierdza club squad so the lobby shows the same portraits and ratings as the draft.
+  _lookupPlayer(p) {
+    if (!p) return null;
+    if (!this._playerIndex) {
+      const idx = new Map();
+      const add = (pl) => {
+        if (!pl) return;
+        const key = `${pl.display}|${pl.surname}`.toUpperCase();
+        if (!idx.has(key)) idx.set(key, pl);
+      };
+      this.roster.forEach(add);
+      CLUBS.forEach((c) => c.squad.forEach(add));
+      this._playerIndex = idx;
+    }
+    return this._playerIndex.get(`${p.display}|${p.surname}`.toUpperCase()) || null;
+  }
+
+  _renderBench(team, slot, { club = null, isMe = false } = {}) {
+    const roles = ['BR', 'OBR', 'OBR', 'POM', 'POM', 'NAP'];
+    const local = (slot?.squad || []).slice(0, 6).map((p) => this._lookupPlayer(p) || p);
+    const avg = local.length ? Math.round(local.reduce((a, p) => a + getOverallRating(p), 0) / local.length) : null;
+    const teamLabel = team === 'red' ? 'Czerwoni' : 'Niebiescy';
+    const clubLabel = team === 'red' ? 'Wisła Kraków · domowe' : club ? club.name : 'Wisła Kraków · wyjazdowe';
+    const crest = club
+      ? `<img class="ol-bench-crest" src="${club.crestUrl}" alt="" width="100" height="120" />`
+      : `<span class="ol-bench-crest">${WISLA_CREST_IMG}</span>`;
+    const state = !slot ? 'Wolne' : slot.ready ? 'Gotowy' : 'Wybiera';
+
+    const rows = slot
+      ? local
+          .map((p, i) => {
+            const src = getPlayerPortraitUrl(p, team);
+            const fb = getTeamPortraitUrl(p, team);
+            return `
+              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}">
+                <span class="ol-slot-role">${roles[i]}</span>
+                <img class="ol-slot-portrait" src="${escapeHtml(src)}" alt="" data-fallback="${escapeHtml(fb)}" />
+                <span class="ol-slot-num">${escapeHtml(getShirtNumber(p))}</span>
+                <span class="ol-slot-name">${escapeHtml(getSurname(p))}</span>
+                <span class="ol-slot-ovr">${getOverallRating(p)}</span>
+              </li>`;
+          })
+          .join('')
+      : `<li class="ol-slot-empty">
+           <span class="ol-wait-ring" aria-hidden="true"></span>
+           <span>${team === 'blue' ? 'Czekam na rywala. Wyślij mu link albo kod pokoju.' : 'Czekam na gospodarza…'}</span>
+         </li>`;
+
+    const canShuffle = isMe && slot && (team === 'red' || !club);
     return `
-      <div class="ol-squad-list">
-        ${squad
-          .slice(0, 6)
-          .map(
-            (p, idx) => `
-          <div class="ol-squad-item">
-            <div><span>${slots[idx] || ''}</span>${escapeHtml(p?.surname || p?.display || 'Zawodnik')}</div>
-            <div class="ol-squad-ovr">${p?.rating ?? 80}</div>
+      <section class="ol-bench is-${team}${isMe ? ' is-me' : ''}${slot?.ready ? ' is-ready' : ''}" aria-label="${teamLabel}">
+        <header class="ol-bench-head">
+          <div class="ol-bench-plate">
+            <span class="ol-bench-title">${teamLabel}</span>
+            <span class="ol-bench-role">${isMe ? 'Ty' : 'Rywal'}</span>
           </div>
-        `
-          )
-          .join('')}
-      </div>
+          <div class="ol-bench-meta">
+            <span class="ol-ready-tag${slot?.ready ? ' is-on' : ''}">${slot?.ready ? icon('check') : ''}${state}</span>
+            ${avg != null ? `<span>śr. <b>${avg}</b></span>` : ''}
+          </div>
+        </header>
+        <div class="ol-bench-who">
+          ${crest}
+          <div class="ol-bench-who-txt">
+            <b>${escapeHtml(slot?.name || (team === 'blue' ? 'Wolne miejsce' : '—'))}</b>
+            <span>${escapeHtml(clubLabel)}</span>
+          </div>
+        </div>
+        <ol class="ol-slots">${rows}</ol>
+        <div class="ol-bench-foot">
+          ${
+            canShuffle
+              ? `<button type="button" class="fx-btn ol-btn-sm" data-action="shuffle-squad">${icon('shuffle')}<span>Losuj skład Wisły</span></button>`
+              : `<span>${slot ? (club ? `${escapeHtml(club.sponsor)} · śr. ${club.avgOvr}` : 'Kadra Wisły Kraków') : ''}</span>`
+          }
+        </div>
+      </section>
     `;
   }
 
@@ -357,96 +521,115 @@ export class OnlineScreen {
     const l = this.lobby;
     const myTeam = this.client.team;
     const me = l[myTeam];
+    const rival = l[myTeam === 'red' ? 'blue' : 'red'];
     const isHost = myTeam === 'red';
-    const clubId = l.settings?.blueClubId || '';
+    const s = l.settings || {};
+    const clubId = s.blueClubId || '';
     const blueClub = clubId ? getClub(clubId) : null;
-    const blueLabel = blueClub ? blueClub.name : 'Wisła Niebiescy (wyjazdowe)';
+    const bothIn = Boolean(l.red && l.blue);
 
-    const clubOptions = [
-      `<option value="" ${!clubId ? 'selected' : ''}>Wisła Niebiescy (wyjazdowe)</option>`,
+    const pills = (action, items, current) =>
+      items
+        .map(
+          (it) =>
+            `<button type="button" class="pill-btn ${current === it.val ? 'is-active' : ''}" data-action="${action}" data-val="${it.val}" ${isHost ? '' : 'disabled'} aria-pressed="${current === it.val}">${it.label}</button>`
+        )
+        .join('');
+
+    const settingsHtml = `
+      <div class="ol-settings">
+        <div class="ol-set-row">
+          <span class="setting-label">Połowa</span>
+          <div class="pill-group">${pills('set-half', [60, 120, 180].map((v) => ({ val: v, label: `${v / 60} min` })), s.halfDurationSec)}</div>
+        </div>
+        <div class="ol-set-row">
+          <span class="setting-label">Pogoda</span>
+          <div class="pill-group">${pills('set-weather', WEATHERS.map((w) => ({ val: w.id, label: w.label })), s.weather)}</div>
+        </div>
+        <div class="ol-set-row">
+          <span class="setting-label">Złota bramka</span>
+          <div class="pill-group">
+            <button type="button" class="pill-btn ${!s.goldenGoal ? 'is-active' : ''}" data-action="toggle-gg" ${isHost && s.goldenGoal ? '' : 'disabled'} aria-pressed="${!s.goldenGoal}">Nie</button>
+            <button type="button" class="pill-btn ${s.goldenGoal ? 'is-active' : ''}" data-action="toggle-gg" ${isHost && !s.goldenGoal ? '' : 'disabled'} aria-pressed="${Boolean(s.goldenGoal)}">Tak</button>
+          </div>
+        </div>
+        ${isHost ? '' : `<p class="ol-note">Ustawienia meczu wybiera gospodarz.</p>`}
+      </div>`;
+
+    const clubTiles = [
+      `<button type="button" class="ol-club ${!clubId ? 'is-on' : ''}" data-action="pick-club" data-val="" title="Wisła Kraków (stroje wyjazdowe)" aria-pressed="${!clubId}">
+         <span class="ol-club-crest">${WISLA_CREST_IMG}</span><span class="ol-club-name">Wisła</span>
+       </button>`,
       ...CLUBS.map(
-        (c) => `<option value="${escapeHtml(c.id)}" ${clubId === c.id ? 'selected' : ''}>${escapeHtml(c.name)} (Twierdza)</option>`
+        (c) => `<button type="button" class="ol-club ${clubId === c.id ? 'is-on' : ''}" data-action="pick-club" data-val="${escapeHtml(c.id)}" title="${escapeHtml(c.name)}" aria-pressed="${clubId === c.id}" style="--club:${c.ui.color}">
+           <img class="ol-club-crest" src="${c.crestUrl}" alt="" width="100" height="120" /><span class="ol-club-name">${escapeHtml(c.code)}</span>
+         </button>`
       ),
     ].join('');
 
+    const blueName = blueClub ? blueClub.name : 'Wisła Kraków · wyjazdowe';
+    const pickHtml =
+      myTeam === 'blue'
+        ? `<div class="ol-panel-head"><span class="fx-next-kicker">Twoja drużyna</span><b>${escapeHtml(blueName)}</b></div>
+           <div class="ol-clubs">${clubTiles}</div>`
+        : `<div class="ol-panel-head"><span class="fx-next-kicker">Rywal</span><b>${escapeHtml(l.blue ? blueName : 'Jeszcze nikt nie dołączył')}</b></div>
+           <p class="ol-note">${l.blue ? 'Gość wybiera drużynę: Wisłę w strojach wyjazdowych albo klub z Twierdzy Reymonta.' : 'Wyślij znajomemu link z przycisku „Kopiuj link” albo podyktuj mu kod pokoju.'}</p>`;
+
+    const codeChars = String(l.code || '')
+      .split('')
+      .map((ch, i) => `<span style="--i:${i}">${escapeHtml(ch)}</span>`)
+      .join('');
+
+    let statusIco = 'warn';
+    let statusCls = 'is-warn';
+    let statusTxt = 'Czekam na drugiego gracza…';
+    if (this.countdownSec > 0) {
+      statusIco = 'play';
+      statusCls = 'is-go';
+      statusTxt = `Mecz startuje za ${this.countdownSec}…`;
+    } else if (bothIn && me?.ready) {
+      statusIco = 'check';
+      statusCls = 'is-ready';
+      statusTxt = rival?.ready ? 'Obaj gotowi!' : 'Jesteś gotowy. Czekam na rywala…';
+    } else if (bothIn) {
+      statusIco = 'check';
+      statusCls = 'is-ready';
+      statusTxt = rival?.ready
+        ? 'Rywal jest gotowy. Kliknij „Gotowy do gry”.'
+        : 'Obaj gracze w pokoju. Kliknij „Gotowy do gry”, gdy skończysz wybierać.';
+    }
+
     return `
-      <div class="ol-room-header">
-        <div class="ol-code-wrap">
-          <span style="font-size:12px;font-weight:800;color:#9cb4dc;text-transform:uppercase">Kod pokoju</span>
-          <span class="ol-code-badge">${escapeHtml(l.code)}</span>
-          <button type="button" class="ol-btn is-sm is-cyan" data-action="copy-link">
-            ${this.copied ? 'Skopiowano link!' : 'Kopiuj link'}
-          </button>
-        </div>
-        <button type="button" class="ol-btn is-sm" data-action="leave-room">Opuść pokój</button>
+      <div class="ol-body ol-lobby-body">
+        ${this._renderBench('red', l.red, { isMe: myTeam === 'red' })}
+        <section class="ol-center" aria-label="Pokój meczowy">
+          ${this._errorHtml()}
+          <div class="ol-code-block">
+            <span class="fx-next-kicker">Kod pokoju</span>
+            <div class="ol-code-tiles" aria-label="Kod pokoju ${escapeHtml(l.code)}">${codeChars}</div>
+            ${
+              this.countdownSec > 0
+                ? `<div class="ol-countdown" aria-live="assertive"><span>Start za</span><b>${this.countdownSec}</b></div>`
+                : isHost
+                  ? `<p class="ol-note">Link z kodem otwiera pokój od razu, także na telefonie.</p>`
+                  : ''
+            }
+          </div>
+          <div class="ol-panel">
+            <div class="ol-panel-head"><span class="fx-next-kicker">Ustawienia meczu</span></div>
+            ${settingsHtml}
+          </div>
+          <div class="ol-panel ol-pick">${pickHtml}</div>
+        </section>
+        ${this._renderBench('blue', l.blue, { club: blueClub, isMe: myTeam === 'blue' })}
       </div>
 
-      <div class="ol-teams-grid">
-        <div class="ol-team-card is-red">
-          <div class="ol-team-head">
-            <div class="ol-team-name">Czerwoni · ${escapeHtml(l.red?.name || 'Oczekiwanie…')} ${myTeam === 'red' ? '(Ty)' : ''}</div>
-            <div class="ol-ready-tag ${l.red?.ready ? 'is-on' : ''}">${l.red?.ready ? 'Gotowy' : 'Wybiera'}</div>
-          </div>
-          <div style="font-size:12px;color:#a9bee3;font-weight:700">Wisła Kraków (domowe)</div>
-          ${l.red ? this._renderSquad(l.red.squad) : '<p style="color:#8da4cc">Czekam na gospodarza…</p>'}
-          ${
-            myTeam === 'red'
-              ? `<div><button type="button" class="ol-btn is-sm" data-action="shuffle-squad">Losuj skład Wisły</button></div>`
-              : ''
-          }
-        </div>
-
-        <div class="ol-team-card is-blue">
-          <div class="ol-team-head">
-            <div class="ol-team-name">Niebiescy · ${escapeHtml(l.blue?.name || 'Czekam na rywala…')} ${myTeam === 'blue' ? '(Ty)' : ''}</div>
-            <div class="ol-ready-tag ${l.blue?.ready ? 'is-on' : ''}">${l.blue ? (l.blue.ready ? 'Gotowy' : 'Wybiera') : 'Wolne'}</div>
-          </div>
-          ${
-            myTeam === 'blue'
-              ? `<select class="ol-select" data-field="blue-club">${clubOptions}</select>`
-              : `<div style="font-size:12px;color:#a9bee3;font-weight:700">${escapeHtml(blueLabel)}</div>`
-          }
-          ${l.blue ? this._renderSquad(l.blue.squad) : '<p style="color:#8da4cc">Wyślij kod lub link znajomemu, aby dołączył do meczu.</p>'}
-          ${
-            myTeam === 'blue' && !clubId
-              ? `<div><button type="button" class="ol-btn is-sm" data-action="shuffle-squad">Losuj skład Wisły</button></div>`
-              : ''
-          }
-        </div>
-      </div>
-
-      <div class="ol-settings-bar">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span style="font-size:11px;font-weight:800;color:#9cb4dc;text-transform:uppercase">Połowa:</span>
-          <div class="ol-seg">
-            ${[60, 120, 180]
-              .map(
-                (sec) =>
-                  `<button type="button" ${!isHost ? 'disabled' : ''} data-action="set-half" data-val="${sec}" class="${l.settings?.halfDurationSec === sec ? 'is-on' : ''}">${sec / 60} min</button>`
-              )
-              .join('')}
-          </div>
-          <span style="font-size:11px;font-weight:800;color:#9cb4dc;text-transform:uppercase;margin-left:8px">Pogoda:</span>
-          <div class="ol-seg">
-            ${WEATHERS.map(
-              (w) =>
-                `<button type="button" ${!isHost ? 'disabled' : ''} data-action="set-weather" data-val="${w.id}" class="${l.settings?.weather === w.id ? 'is-on' : ''}">${w.label}</button>`
-            ).join('')}
-          </div>
-        </div>
-        <button type="button" ${!isHost ? 'disabled' : ''} class="ol-btn is-sm ${l.settings?.goldenGoal ? 'is-cyan' : ''}" data-action="toggle-gg">
-          Złota bramka: ${l.settings?.goldenGoal ? 'TAK' : 'NIE'}
+      <footer class="ol-footer">
+        <div class="draft-status-msg ${statusCls}" role="status" aria-live="polite">${icon(statusIco)}<span>${escapeHtml(statusTxt)}</span></div>
+        <button type="button" class="start-match-cta ol-ready-cta${me?.ready ? ' is-armed' : bothIn ? ' is-ready' : ''}" data-action="toggle-ready" ${bothIn ? '' : 'disabled'}>
+          ${me?.ready ? `${icon('check')}<span>Gotowy<span class="ol-cta-extra"> · cofnij</span></span>` : '<span>Gotowy do gry</span>'}
         </button>
-      </div>
-
-      <div class="ol-footer-bar">
-        <div class="ol-countdown">
-          ${this.countdownSec > 0 ? `Mecz startuje za ${this.countdownSec}…` : l.red && l.blue ? 'Obaj gracze w pokoju — kliknij Gotowy!' : 'Oczekiwanie na drugiego gracza…'}
-        </div>
-        <button type="button" class="ol-btn ${me?.ready ? 'is-ready' : 'is-primary'}" data-action="toggle-ready" ${!(l.red && l.blue) ? 'disabled' : ''}>
-          ${me?.ready ? '✓ Gotowy (Anuluj)' : 'Gotowy do gry'}
-        </button>
-      </div>
+      </footer>
     `;
   }
 
@@ -454,6 +637,7 @@ export class OnlineScreen {
     this.el.removeEventListener('click', this._onClick);
     this.el.removeEventListener('change', this._onChange);
     this.el.removeEventListener('input', this._onInput);
+    this.el.removeEventListener('error', this._onImgError, true);
     this.el.remove();
   }
 }
