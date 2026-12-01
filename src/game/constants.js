@@ -303,7 +303,7 @@ export const SHOT_TUNING = Object.freeze({
   // User aim: stick Z -> target Z across the goal mouth
   USER_AIM_Z: 3.05,
   USER_ACCURACY: 0.95,
-  HIT_STOP_POWER: 0.84, // shots above this power get a tiny hit-stop
+  HIT_STOP_POWER: 0.84, // shots from this power up get the full hit-stop / shake (FEEL_TUNING.HIT_STOP_SHOT_MAX)
 });
 
 // Ground / through pass speeds (~13 % calmer than the first release: 9.5 / 15 / 34 / 7.5 / 33)
@@ -316,6 +316,50 @@ export const PASS_TUNING = Object.freeze({
   THROUGH_MAX_SPEED: 28.5,
   LEAD_MULT: 0.9, // receiver velocity lead * travel time
   THROUGH_LEAD_EXTRA: 2.6, // extra space ahead of the runner
+  // Driven long pass: when the pass needs more than MAX_SPEED the launch gets lift, up to DRIVEN_VY once it is
+  // DRIVEN_SPAN u/s short (kept under the volley height of aerials.js: a low skimming ball, not a lob)
+  DRIVEN_VY: 2.2,
+  DRIVEN_SPAN: 6,
+  // A pass rolling faster than this is left to the man it was played to: his team-mates neither pick it up
+  // when it passes them nor (the human's side) chase it. Slower than this it is anybody's ball again.
+  LET_RUN_SPEED: 4.5,
+});
+
+// Who the human's pass goes to (ai.findBestPassTarget with `aimed`): score = -(angle off the stick, deg) *
+// ANGLE_W, then smaller terms that only decide between team-mates in about the same direction.
+export const PASS_AIM_TUNING = Object.freeze({
+  ANGLE_W: 1.0, // per degree off the aim
+  CONE_DEG: 60, // beyond this a man is only picked when nobody is nearer the aim...
+  OUT_OF_CONE_W: 1.5, // ...extra per degree
+  IDEAL_DIST: 12.5, // ground / through: no cost up to here, then DIST_W per unit
+  LOB_IDEAL_DIST: 19, // lob: DIST_W per unit either side
+  DIST_W: 0.5,
+  GROUND_REACH: 21, // a rolling pass is spent about here (PASS_TUNING.MAX_SPEED)...
+  OVERREACH_W: 3, // ...so a man further away costs this much more per unit
+  FWD_W: 0.1, // forward gain (units up the pitch, clamped to +-FWD_CLAMP): ground pass
+  FWD_LOB_W: 0.3,
+  FWD_THROUGH_W: 0.5, // through ball: the runner further up the pitch
+  FWD_CLAMP: 20,
+  RISK_W: 0.35, // share of the AI's lane / marker risk (see findBestPassTarget)
+  RISK_MAX: 14, // an opponent in the lane never outweighs more than this many degrees of aim
+  GK_AIM_DEG: 38, // back to the keeper only when pointing at him
+  STICKY: 5, // the ringed man keeps the pass against anyone less than this much better (no flicker between two)
+});
+
+// Receiver assist (matchEngine._receiveStep): the human's player a team-mate's pass is travelling to runs
+// onto the ball by himself (control switches to him the moment the pass is struck, and the stick is still
+// pointing wherever the pass was aimed). He takes the first point of the ball's path he can be at in time;
+// a fresh held stick only shifts that choice (along the stick = take it in his stride a little later).
+export const RECEIVE_TUNING = Object.freeze({
+  PRED_SEC: 2.6, // how far ahead the ball's path is walked
+  PRED_STEP: 1 / 30,
+  REACH: 0.9, // he counts as "there" this far from the ball (the pass target's pickup reach is 1.62)
+  REACT_SEC: 0.1, // getting going
+  RUN_SPEED_K: 0.92, // share of his top speed the plan relies on
+  MAX_Y: 1.7, // ball centre low enough to take down (pickup height is 1.85)
+  STICK_BIAS_SEC: 0.12, // a point straight along the held stick may be this much later than the earliest one
+  THROUGH_BIAS_SEC: 0.3, // through ball with the stick at rest: the same pull towards the opponents' goal
+  SPRINT_DIST: 2.2, // further than this from the meeting point he sprints for it
 });
 
 // Klepka (give-and-go): a ground pass played while sprinting sends the passer on a run into space and the
@@ -368,13 +412,45 @@ export const TACKLE_TUNING = Object.freeze({
   SLIDE_REACH: 2.18,
   SLIDE_DECAY: 3.3,
   SLIDE_STAMINA: 0.11,
-  // First-touch / one-touch input buffering when a friendly pass is travelling toward the controlled player
-  FIRST_TOUCH_BUFFER_SEC: 0.38,
-  FIRST_TOUCH_MAX_DIST: 10.5,
+  // First-touch / one-touch input buffering when a friendly pass is travelling toward the controlled player:
+  // the press is kept until that pass arrives (or is lost), this long at most
+  FIRST_TOUCH_BUFFER_SEC: 1.6,
+});
+
+// ---------------------------------------------------------------------------
+// CONTROL_TUNING: how the human's input is read (not how strong his player is).
+// ---------------------------------------------------------------------------
+export const CONTROL_TUNING = Object.freeze({
+  // Stale stick: the direction still held when control jumps to another player (a pass switches to the
+  // receiver while the thumb is still pushing the passer's way). Until the stick moves by more than this
+  // angle (cos; 8-way keys change by 45 deg) or is let go, _receiveStep treats it as resting instead of
+  // biasing the reception back toward the passer.
+  STALE_STICK_COS: 0.766, // 40 deg
+  // Presses made a moment too early are remembered instead of swallowed:
+  TACKLE_BUFFER_SEC: 0.18, // tackle pressed while stumbling / in the last moments of the tackle cooldown
+  EARLY_PASS_SEC: 0.3, // pass pressed just before a loose ball reaches his feet (he is the nearest man)...
+  EARLY_PASS_DIST: 3.2, // ...and the ball is within this of him
+  // Player switch (MatchEngine._switchOrder): seconds until a man could meet the ball, running straight at
+  // SWITCH_RUN_SPEED with SWITCH_REACH of reach, the ball followed along its current velocity in
+  // SWITCH_STEP_SEC steps up to SWITCH_HORIZON_SEC; plus SWITCH_UPFIELD_K x the units he is upfield of that
+  // meeting point while the other side has the ball (he would be chasing it), as running time
+  SWITCH_RUN_SPEED: 9.6,
+  SWITCH_REACH: 1.4,
+  SWITCH_STEP_SEC: 0.1,
+  SWITCH_HORIZON_SEC: 1.5,
+  SWITCH_UPFIELD_K: 0.5,
 });
 
 export const FEEL_TUNING = Object.freeze({
-  HIT_STOP_SHOT: 0.045,
+  HIT_STOP_SHOT: 0.045, // headers / volleys (aerials.js)
+  // Ordinary shots (matchEngine._executeShot): the strike freezes and shakes in proportion to the kick
+  // power, from SHOT_FEEL_FROM (taps stay instant) up to SHOT_TUNING.HIT_STOP_POWER (a thunderbolt)
+  SHOT_FEEL_FROM: 0.3,
+  HIT_STOP_SHOT_MIN: 0.016,
+  HIT_STOP_SHOT_MAX: 0.06,
+  SHAKE_SHOT_MIN: 0.05,
+  SHAKE_SHOT_MAX: 0.2,
+  SHOT_FEEL_AI: 0.6, // an AI shooter's strike gets this share (it is not the player's moment)
   HIT_STOP_SAVE: 0.085,
   HIT_STOP_SAVE_SPEC: 0.105,
   HIT_STOP_POST: 0.06,

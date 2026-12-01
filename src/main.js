@@ -330,7 +330,11 @@ async function bootstrap() {
             world?.ballVisual?.triggerKickSpark?.(eventObj?.pos, eventObj.power, eventObj.team);
           }
           if (eventObj?.team === 'red' && (eventObj?.power ?? 0) >= 0.45) {
-            engine?.rumble?.({ duration: 110, strong: 0.42, weak: 0.35 });
+            // the pad kicks with the strike: a placed shot taps, a thunderbolt thumps (the event's power
+            // starts at 0.55; super / hyper shots keep their own rumble)
+            const k =
+              eventObj.kind === 'super' || eventObj.kind === 'hyper' ? 0.27 : Math.min(1, Math.max(0, (eventObj.power - 0.55) / 0.4));
+            engine?.rumble?.({ duration: 80 + 110 * k, strong: 0.28 + 0.52 * k, weak: 0.26 + 0.34 * k });
           }
           break;
         case 'tackle':

@@ -7,9 +7,20 @@ const MODES = ['broadcast', 'action', 'tactical'];
 // +1 = South stand side (positive Z, looking toward -Z / North stand).
 export const MATCH_CAMERA_SIDE = -1;
 
+const MATCH_FOV = 44;
+// Camera kick when a shot is struck (StadiumCameraController._updateShotKick)
+const SHOT_KICK = Object.freeze({
+  FROM_SPEED: 21, // ball pace (u/s) where the kick starts: a tap shot leaves at ~22...
+  FULL_SPEED: 45, // ...a thunderbolt at ~46
+  PUSH: 1.5, // peak shove along the shot (pitch units)
+  PUNCH_FOV: 1.3, // peak punch-in (degrees of FOV)
+  OMEGA: 10.5, // spring rate: peaks 1 / OMEGA s after the strike, gone in ~0.6 s
+  OTHER_SIDE: 0.5, // share for a shot by the team the viewer does not control
+});
+
 export class StadiumCameraController {
   constructor(aspect = 16 / 9, { side = MATCH_CAMERA_SIDE } = {}) {
-    this.camera = new THREE.PerspectiveCamera(44, aspect, 0.25, 650);
+    this.camera = new THREE.PerspectiveCamera(MATCH_FOV, aspect, 0.25, 650);
     this.camera.position.set(-64, 57, -64);
 
     this.modeIndex = 1; // default: 'action' (Akcja) — the user's favourite
@@ -31,6 +42,9 @@ export class StadiumCameraController {
 
     this.shakeIntensity = 0;
     this.shakeTime = 0;
+    // shot kick: offset o (units along dx, dz), time since the strike t (< 0 = at rest), strength 0..1
+    this.kick = { o: 0, t: -1, dx: 0, dz: 0, gain: 0, wasShot: false };
+    this._baseFov = MATCH_FOV;
 
     this.snapNext = true;
     this.side = side < 0 ? -1 : 1;
@@ -119,7 +133,12 @@ export class StadiumCameraController {
    */
   setCinematic(pose) {
     if (pose) {
-      if (!this.cinematic) this._preCinematicFov = this.camera.fov;
+      if (!this.cinematic) {
+        // a shot kick still ringing must not leak its punch-in into the film camera (or come back after it)
+        this.kick.o = 0;
+        this.kick.t = -1;
+        this._preCinematicFov = this._baseFov;
+      }
       this.cinematic = pose;
       return;
     }
@@ -147,6 +166,8 @@ export class StadiumCameraController {
   update(matchState, dt) {
     if (this.cinematic) {
       this._applyCinematic();
+      // a shot struck under the film camera is not a new strike when the match camera comes back
+      this.kick.wasShot = Boolean(matchState?.ball?.shotInFlight);
       return;
     }
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
@@ -162,6 +183,8 @@ export class StadiumCameraController {
         this.addShake(fx.shake || 0.2);
       }
     }
+
+    this._updateShotKick(this.draftMode ? null : matchState, step);
 
     if (this.goalFocusTimer > 0) {
       this.goalFocusTimer = Math.max(0, this.goalFocusTimer - step);
@@ -314,15 +337,58 @@ export class StadiumCameraController {
       this.shakeIntensity = 0;
     }
 
+    // Shot kick: the whole view is thrown along the shot and springs back (see _updateShotKick)
+    const kx = this.kick.dx * this.kick.o;
+    const kz = this.kick.dz * this.kick.o;
+
     this.camera.position.set(
-      this.currentPos.x + sx,
+      this.currentPos.x + sx + kx,
       this.currentPos.y + sy,
-      this.currentPos.z + sz
+      this.currentPos.z + sz + kz
     );
     this.camera.lookAt(
-      this.currentLook.x + sx * 0.35,
+      this.currentLook.x + sx * 0.35 + kx,
       this.currentLook.y + sy * 0.25,
-      this.currentLook.z
+      this.currentLook.z + kz
     );
+  }
+
+  /**
+   * Camera kick on a struck shot: the instant the engine ball goes shotInFlight (offline state, online
+   * snapshot alike) the view is pushed along the shot by up to SHOT_KICK.PUSH units with a small punch-in,
+   * then springs back within ~0.5 s. Scales with the ball's pace; half as strong for the other side's shots.
+   * An impulse on top of the framing: the follow logic never sees it.
+   */
+  _updateShotKick(matchState, step) {
+    const k = this.kick;
+    const ball = matchState?.ball;
+    const shot = Boolean(ball?.shotInFlight);
+    if (shot && !k.wasShot && ball.vel) {
+      const hs = Math.hypot(ball.vel.x, ball.vel.z);
+      const u = THREE.MathUtils.smoothstep(hs, SHOT_KICK.FROM_SPEED, SHOT_KICK.FULL_SPEED);
+      if (u > 0.02) {
+        const players = matchState.players || [];
+        const mine = players.find((p) => p.isControlled || p.id === matchState.controlledId)?.team;
+        const gain = u * (mine && ball.lastTouchTeam && ball.lastTouchTeam !== mine ? SHOT_KICK.OTHER_SIDE : 1);
+        k.dx = ball.vel.x / hs;
+        k.dz = ball.vel.z / hs;
+        k.gain = gain;
+        k.t = 0;
+      }
+    }
+    k.wasShot = shot;
+    if (k.t < 0) return;
+    // a critically damped spring struck from rest, in closed form (frame-rate independent):
+    // shape = s * e^(1 - s), s = OMEGA * t: 0 -> 1 at t = 1 / OMEGA -> 0
+    k.t += step;
+    const s = SHOT_KICK.OMEGA * k.t;
+    const shape = s < 9 ? s * Math.exp(1 - s) : 0;
+    if (shape === 0) k.t = -1;
+    k.o = SHOT_KICK.PUSH * k.gain * shape;
+    const fov = this._baseFov - SHOT_KICK.PUNCH_FOV * k.gain * shape; // the punch-in rides the same curve
+    if (Math.abs(fov - this.camera.fov) > 1e-3) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 }

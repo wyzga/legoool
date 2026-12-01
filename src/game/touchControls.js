@@ -13,6 +13,9 @@ import '../ui/touchControls.css';
 
 const STICK_RADIUS = 60; // px, max knob travel
 const STICK_DEADZONE = 0.14; // fraction of the radius
+// Full speed from this fraction of the radius outwards: a thumb rarely sits exactly on the rim, and
+// anything short of it would run slower than a held arrow key
+const STICK_FULL = 0.75;
 const STICK_EDGE = 72; // keep the floating base this far from the screen edges
 const STICK_ZONE_WIDTH = 0.45; // left share of the screen that spawns the joystick
 const TOP_RESERVED = 72; // keep the HUD scorebug / top buttons tappable
@@ -255,7 +258,10 @@ export class TouchControls {
     const players = Array.isArray(state.players) ? state.players : [];
     const active = players.find((p) => p.id === state.controlledId) || players.find((p) => p.isControlled);
     const sp = state.phase === 'set_piece' && state.setPiece?.team === 'red' ? state.setPiece : null;
-    const ctx = sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : active?.hasBall ? 'attack' : 'defend';
+    // (a pass on its way to him counts as having it: the buttons queue his first-time action, and the labels
+    // no longer flip to the defensive set for the half second every pass takes)
+    const onBall = Boolean(active?.hasBall || (active && state.ball?.passTargetId != null && state.ball.passTargetId === active.id));
+    const ctx = sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : onBall ? 'attack' : 'defend';
     if (ctx !== this.context) {
       this.context = ctx;
       this.rootEl.dataset.context = sp ? 'attack' : ctx; // CSS only knows attack / defend
@@ -316,14 +322,32 @@ export class TouchControls {
   _moveStick(x, y) {
     let dx = x - this.stick.baseX;
     let dy = y - this.stick.baseY;
-    const dist = Math.hypot(dx, dy);
+    let dist = Math.hypot(dx, dy);
     if (dist > STICK_RADIUS) {
-      dx = (dx / dist) * STICK_RADIUS;
-      dy = (dy / dist) * STICK_RADIUS;
+      // The base follows a thumb that slides past the rim, so the thumb is never more than one radius
+      // from the centre: turning back takes the same short move wherever the thumb has drifted to
+      // (with a fixed base it first had to travel all the way back across the overshoot).
+      const pull = (dist - STICK_RADIUS) / dist;
+      const bx = Math.max(STICK_EDGE, Math.min(window.innerWidth - STICK_EDGE, this.stick.baseX + dx * pull));
+      const by = Math.max(STICK_EDGE, Math.min(window.innerHeight - STICK_EDGE, this.stick.baseY + dy * pull));
+      if (bx !== this.stick.baseX || by !== this.stick.baseY) {
+        this.stick.baseX = bx;
+        this.stick.baseY = by;
+        this.stickEl.style.transform = `translate3d(${bx}px, ${by}px, 0)`;
+        dx = x - bx;
+        dy = y - by;
+        dist = Math.hypot(dx, dy);
+      }
+      // (base held by the screen edge: the knob still stops at the rim)
+      if (dist > STICK_RADIUS) {
+        dx = (dx / dist) * STICK_RADIUS;
+        dy = (dy / dist) * STICK_RADIUS;
+      }
     }
     this.knobEl.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
     const norm = Math.min(dist, STICK_RADIUS) / STICK_RADIUS;
-    const magnitude = norm <= STICK_DEADZONE ? 0 : (norm - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+    const magnitude =
+      norm <= STICK_DEADZONE ? 0 : Math.min(1, (norm - STICK_DEADZONE) / (STICK_FULL - STICK_DEADZONE));
     this.input?.setTouchMove(dx, dy, magnitude);
   }
 

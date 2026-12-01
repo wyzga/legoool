@@ -2,10 +2,53 @@ import * as THREE from 'three';
 import { oppGoalX } from '../game/sides.js';
 
 const TARGET_BALL_RADIUS = 0.44;
-const TRAIL_COUNT = 16;
+const TRAIL_COUNT = 18; // samples of the streak behind a fast ball (one ribbon mesh, one draw call)
 const STUD_POOL = 84;
 const SPARK_POOL = 90;
 const UP = new THREE.Vector3(0, 1, 0);
+const FWD = new THREE.Vector3(0, 0, 1);
+
+// How a struck ball reads on screen. Speeds in pitch units / s (a tap shot leaves at ~22, a thunderbolt at ~46,
+// a firm pass at ~25).
+const BALL_FEEL = Object.freeze({
+  TRAIL_MIN_SPEED: 13.5, // slower balls leave no streak
+  TRAIL_LIFE: 0.26, // s
+  TRAIL_HALF_WIDTH_SHOT: 0.4, // at the ball; tapers to a point (ball radius 0.44)
+  TRAIL_HALF_WIDTH_PASS: 0.25,
+  SHOT_HOT_FROM: 22, // shots: the streak's head goes white-hot between these speeds
+  SHOT_HOT_FULL: 44,
+  STRETCH_FROM: 20, // the ball stretches along its flight between these speeds (volume kept)...
+  STRETCH_FULL: 46,
+  STRETCH_MAX: 0.36, // ...up to this much longer
+  FLASH_SEC: 0.13, // boot-on-ball flash when a shot is struck
+  FLASH_MIN_SPEED: 21,
+  FLASH_SIZE: 2.0, // + FLASH_SIZE_POWER at full pace
+  FLASH_SIZE_POWER: 2.6,
+});
+
+function smooth01(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Soft-edged strip for the ball streak: opaque along the middle, fading to both long edges (u across). */
+function createStreakTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 4;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 32, 0);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  grad.addColorStop(0.32, 'rgba(255, 255, 255, 0.55)');
+  grad.addColorStop(0.5, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.68, 'rgba(255, 255, 255, 0.55)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 32, 4);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 function createSoftShadowTexture() {
   const size = 128;
@@ -38,6 +81,38 @@ function createGlowTexture() {
   grad.addColorStop(1.0, 'rgba(255, 150, 40, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Impact star for the strike flash: a hot core with eight rays (four long, four short). */
+function createImpactTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  const core = ctx.createRadialGradient(c, c, 1, c, c, c * 0.5);
+  core.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  core.addColorStop(0.4, 'rgba(255, 244, 210, 0.7)');
+  core.addColorStop(1.0, 'rgba(255, 220, 150, 0.0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+  ctx.translate(c, c);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+  for (let k = 0; k < 8; k++) {
+    const len = k % 2 === 0 ? c * 0.98 : c * 0.6;
+    const w = k % 2 === 0 ? 5.5 : 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -w);
+    ctx.lineTo(len, 0);
+    ctx.lineTo(0, w);
+    ctx.closePath();
+    ctx.fill();
+    ctx.rotate(Math.PI / 4);
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -88,20 +163,31 @@ export class BallVisual {
     this.group = new THREE.Group();
     this.group.name = 'BallAndFxGroup';
 
+    // ballPivot: the ball's position; at speed it also turns to face the flight and stretches along it.
+    // ballSpin (inside): the model and its rolling / side-spin rotation, kept in world terms (_spin).
     this.ballPivot = new THREE.Group();
     this.ballPivot.position.set(0, TARGET_BALL_RADIUS, 0);
     this.group.add(this.ballPivot);
+    this.ballSpin = new THREE.Group();
+    this.ballPivot.add(this.ballSpin);
 
     this.radius = TARGET_BALL_RADIUS;
     this.ballModel = null;
     this.prevPos = new THREE.Vector3(0, TARGET_BALL_RADIUS, 0);
     this.hasPrev = false;
+    this.speed = 0; // last synced ball speed (u/s): the net ripple scales with it (world.triggerGoalFx)
 
     this._rollAxis = new THREE.Vector3();
     this._deltaQuat = new THREE.Quaternion();
+    this._spin = new THREE.Quaternion();
     this._velVec = new THREE.Vector3();
+    this._dir = new THREE.Vector3();
+    this._side = new THREE.Vector3();
+    this._toCam = new THREE.Vector3();
     this._dummy = new THREE.Object3D();
     this._color = new THREE.Color();
+    this._stretch = 1;
+    this._wasShot = false;
 
     // Grounded soft shadow blob
     this.shadowTex = createSoftShadowTexture();
@@ -116,26 +202,69 @@ export class BallVisual {
     this.shadowMesh.position.set(0, 0.024, 0);
     this.group.add(this.shadowMesh);
 
-    // Shot glow streak sprites
+    // Streak behind a fast ball: one camera-facing ribbon through the last TRAIL_COUNT positions, tapering
+    // and fading toward the tail (shots: wide, white-hot at the ball; firm passes: a thin team-coloured line).
+    // trailSamples[0] is the newest; replay.js clears the streak with trailSamples.length = 0.
     this.glowTex = createGlowTexture();
+    this.streakTex = createStreakTexture();
     this.trailSamples = [];
-    this.trailMeshes = [];
-    const trailGeo = new THREE.PlaneGeometry(1, 1);
-    for (let i = 0; i < TRAIL_COUNT; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: this.glowTex,
-        color: 0xffdf7a,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(trailGeo, mat);
-      mesh.visible = false;
-      this.group.add(mesh);
-      this.trailMeshes.push(mesh);
+    this._trailPool = [];
+    for (let i = 0; i < TRAIL_COUNT + 2; i++) {
+      this._trailPool.push({ x: 0, y: 0, z: 0, life: 0, r: 1, g: 1, b: 1, intensity: 0, half: 0, hot: 0 });
     }
+    this._trailNext = 0;
+    const rows = TRAIL_COUNT + 1; // + the ball itself
+    this._trailPos = new Float32Array(rows * 2 * 3);
+    this._trailCol = new Float32Array(rows * 2 * 3);
+    const trailUv = new Float32Array(rows * 2 * 2);
+    const trailIdx = [];
+    for (let i = 0; i < rows; i++) {
+      trailUv[i * 4] = 0;
+      trailUv[i * 4 + 1] = 0.5;
+      trailUv[i * 4 + 2] = 1;
+      trailUv[i * 4 + 3] = 0.5;
+      if (i < rows - 1) {
+        const a = i * 2;
+        trailIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    this.trailGeo = new THREE.BufferGeometry();
+    this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this._trailPos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.trailGeo.setAttribute('color', new THREE.BufferAttribute(this._trailCol, 3).setUsage(THREE.DynamicDrawUsage));
+    this.trailGeo.setAttribute('uv', new THREE.BufferAttribute(trailUv, 2));
+    this.trailGeo.setIndex(trailIdx);
+    this.trailGeo.setDrawRange(0, 0);
+    this.trailMat = new THREE.MeshBasicMaterial({
+      map: this.streakTex,
+      vertexColors: true,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.trailMesh = new THREE.Mesh(this.trailGeo, this.trailMat);
+    this.trailMesh.frustumCulled = false;
+    this.trailMesh.visible = false;
+    this.group.add(this.trailMesh);
+
+    // Boot-on-ball flash: one additive impact star at the strike point, gone in a few frames
+    this.impactTex = createImpactTexture();
+    this.flashMat = new THREE.MeshBasicMaterial({
+      map: this.impactTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.flashMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.flashMat);
+    this.flashMesh.visible = false;
+    this.flashMesh.renderOrder = 5;
+    this.group.add(this.flashMesh);
+    this._flashT = 0;
+    this._flashSize = 1;
 
     // Celebratory 3D LEGO studs (InstancedMesh)
     this.studs = [];
@@ -252,11 +381,11 @@ export class BallVisual {
       });
 
       this.ballModel = wrapper;
-      this.ballPivot.add(wrapper);
+      this.ballSpin.add(wrapper);
     } catch (err) {
       console.warn('[BallVisual] Failed to load ball.glb, using procedural soccer ball:', err);
       this.ballModel = createFallbackSoccerBall();
-      this.ballPivot.add(this.ballModel);
+      this.ballSpin.add(this.ballModel);
     }
   }
 
@@ -265,8 +394,20 @@ export class BallVisual {
     this.shadowMesh.visible = visible;
     if (!visible) {
       this.trailSamples.length = 0;
-      for (const m of this.trailMeshes) m.visible = false;
+      this.trailMesh.visible = false;
+      this.flashMesh.visible = false;
+      this._flashT = 0;
     }
+  }
+
+  /** Boot-on-ball flash at pos; power 0..1 sets its size and brightness. */
+  triggerStrikeFlash(pos, power = 0.6, tint = 0xffffff) {
+    const p = Math.min(1, Math.max(0, power));
+    this.flashMesh.position.set(pos?.x ?? 0, Math.max(0.3, pos?.y ?? TARGET_BALL_RADIUS), pos?.z ?? 0);
+    this.flashMat.color.setHex(tint).lerp(this._color.setHex(0xffffff), 0.55);
+    this._flashSize = BALL_FEEL.FLASH_SIZE + BALL_FEEL.FLASH_SIZE_POWER * p;
+    this._flashPeak = 0.7 + 0.3 * p;
+    this._flashT = BALL_FEEL.FLASH_SEC;
   }
 
   triggerGoalBurst(team, goalPos) {
@@ -372,8 +513,62 @@ export class BallVisual {
     }
   }
 
-  update(ballState, dt, camera) {
+  /**
+   * Camera-facing ribbon through the ball (while it is still fast enough to leave a streak) and the trail
+   * samples, newest first: full width and brightness at the ball, a dim point at the tail.
+   */
+  _buildTrail(camera, withBall) {
+    const samples = this.trailSamples;
+    const n = samples.length;
+    const lead = withBall ? 1 : 0;
+    const rows = n + lead;
+    if (!camera || !this.ballPivot.visible || n === 0 || rows < 2) {
+      if (this.trailMesh.visible) this.trailMesh.visible = false;
+      return;
+    }
+    const pos = this._trailPos;
+    const col = this._trailCol;
+    const cam = camera.position;
+    const ball = this.ballPivot.position;
+    const side = this._side;
+    side.set(0, 1, 0);
+    for (let k = 0; k < rows; k++) {
+      const s = samples[Math.max(0, k - lead)];
+      const p = k < lead ? ball : s;
+      const a = k - 1 < lead ? (k === 0 ? p : ball) : samples[k - 1 - lead];
+      const b = k + 1 < rows ? samples[k + 1 - lead] : p;
+      // side = tangent x view direction (kept from the previous row where the two are parallel)
+      this._dir.set(a.x - b.x, a.y - b.y, a.z - b.z);
+      this._toCam.set(cam.x - p.x, cam.y - p.y, cam.z - p.z);
+      this._dir.cross(this._toCam);
+      const len = this._dir.length();
+      if (len > 1e-5) side.copy(this._dir).multiplyScalar(1 / len);
+      const t = k < lead ? 1 : Math.max(0, s.life / BALL_FEEL.TRAIL_LIFE);
+      const half = s.half * (0.1 + 0.9 * t);
+      const fade = Math.min(1, t * Math.sqrt(t) * s.intensity * (1 + 0.35 * s.hot));
+      const hot = s.hot * t * t * t * t; // white only right behind the ball, the team colour after it
+      const o = k * 6;
+      pos[o] = p.x - side.x * half;
+      pos[o + 1] = p.y - side.y * half;
+      pos[o + 2] = p.z - side.z * half;
+      pos[o + 3] = p.x + side.x * half;
+      pos[o + 4] = p.y + side.y * half;
+      pos[o + 5] = p.z + side.z * half;
+      col[o] = col[o + 3] = (s.r + (1 - s.r) * hot) * fade;
+      col[o + 1] = col[o + 4] = (s.g + (1 - s.g) * hot) * fade;
+      col[o + 2] = col[o + 5] = (s.b + (1 - s.b) * hot) * fade;
+    }
+    this.trailGeo.attributes.position.needsUpdate = true;
+    this.trailGeo.attributes.color.needsUpdate = true;
+    this.trailGeo.setDrawRange(0, (rows - 1) * 6);
+    this.trailMesh.visible = true;
+  }
+
+  /** cinematic: a film camera is running (super shots, replays...): no stretch / strike flash / hot streak. */
+  update(ballState, dt, camera, { cinematic = false } = {}) {
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+    const F = BALL_FEEL;
+    let trailHead = false; // the streak starts at the ball itself this frame
 
     if (ballState?.pos) {
       const r = ballState.radius || this.radius;
@@ -390,19 +585,52 @@ export class BallVisual {
       this._velVec.set(vx, 0, vz);
       const horizSpeed = this._velVec.length();
       const totalSpeed = Math.hypot(vx, vy, vz);
+      this.speed = totalSpeed;
 
       if (horizSpeed > 0.05) {
         this._rollAxis.crossVectors(UP, this._velVec).normalize();
         const angle = (horizSpeed * step) / Math.max(r, 0.1);
         this._deltaQuat.setFromAxisAngle(this._rollAxis, angle);
-        this.ballPivot.quaternion.premultiply(this._deltaQuat);
+        this._spin.premultiply(this._deltaQuat);
       }
       // Side-spin on curling shots (engine ball.curve = lateral accel): visible whirl around the vertical axis
       const curve = ballState.curve || 0;
       if (Math.abs(curve) > 0.2) {
         this._deltaQuat.setFromAxisAngle(UP, curve * step * 2.2);
-        this.ballPivot.quaternion.premultiply(this._deltaQuat);
+        this._spin.premultiply(this._deltaQuat);
       }
+
+      // A hard-hit ball stretches along its flight (and thins, keeping its volume): at match-camera distance
+      // it is the smear that tells a 45 u/s drive from a 25 u/s pass. The spin stays in world terms inside.
+      const stretchTo =
+        !cinematic && totalSpeed > F.STRETCH_FROM ? 1 + F.STRETCH_MAX * smooth01(F.STRETCH_FROM, F.STRETCH_FULL, totalSpeed) : 1;
+      this._stretch += (stretchTo - this._stretch) * (1 - Math.exp(-26 * step));
+      if (this._stretch > 1.01 && totalSpeed > 1) {
+        this._dir.set(vx, vy, vz).multiplyScalar(1 / totalSpeed);
+        this.ballPivot.quaternion.setFromUnitVectors(FWD, this._dir);
+        const thin = 1 / Math.sqrt(this._stretch);
+        this.ballPivot.scale.set(thin, thin, this._stretch);
+        this.ballSpin.quaternion.copy(this.ballPivot.quaternion).invert().multiply(this._spin);
+      } else {
+        this._stretch = stretchTo > 1 ? this._stretch : 1;
+        this.ballPivot.quaternion.identity();
+        this.ballPivot.scale.set(1, 1, 1);
+        this.ballSpin.quaternion.copy(this._spin);
+      }
+
+      // A shot has just been struck (engine ball.shotInFlight goes up; also true for online snapshots and
+      // replays): flash where the boot met the ball
+      const shot = Boolean(ballState.shotInFlight);
+      // (a kickoff / set-piece reset or a replay cut moves the ball at once: no streak across the pitch)
+      const jumped = this.hasPrev && Math.hypot(bx - this.prevPos.x, bz - this.prevPos.z) > 6;
+      if (jumped) this.trailSamples.length = 0;
+      if (shot && !this._wasShot && !cinematic && !jumped && this.hasPrev && totalSpeed >= F.FLASH_MIN_SPEED) {
+        const tintHex = ballState.lastTouchTeam === 'blue' ? 0x8fd4ff : 0xffb08a;
+        // just behind the ball, which hangs there for the frames of the engine's hit-stop
+        this.flashMesh.position.set(bx - (vx / totalSpeed) * 0.3, by - (vy / totalSpeed) * 0.3, bz - (vz / totalSpeed) * 0.3);
+        this.triggerStrikeFlash(this.flashMesh.position, smooth01(F.FLASH_MIN_SPEED, F.SHOT_HOT_FULL, totalSpeed), tintHex);
+      }
+      this._wasShot = shot;
 
       this.prevPos.set(bx, by, bz);
       this.hasPrev = true;
@@ -414,51 +642,52 @@ export class BallVisual {
       this.shadowMesh.scale.set(shadowScale, shadowScale, 1);
       this.shadowMat.opacity = 0.64 / (1 + altitude * 0.34);
 
-      // Glowing shot streak trail for crisp passes and scorching shots
-      if (totalSpeed > 13.5) {
-        const tint =
-          ballState.lastTouchTeam === 'red'
-            ? 0xff7052
-            : ballState.lastTouchTeam === 'blue'
-              ? 0x5cc4ff
-              : 0xffe488;
-        this.trailSamples.unshift({
-          x: bx,
-          y: by,
-          z: bz,
-          life: 0.25,
-          maxLife: 0.25,
-          color: tint,
-          intensity: Math.min(1, (totalSpeed - 13) / 13),
-        });
-        if (this.trailSamples.length > TRAIL_COUNT) {
-          this.trailSamples.length = TRAIL_COUNT;
+      // Streak behind crisp passes and shots: one sample every TRAIL_LIFE / TRAIL_COUNT s (frame-rate
+      // independent), taken from a fixed pool
+      this._trailAcc = (this._trailAcc || 0) + step;
+      if (totalSpeed > F.TRAIL_MIN_SPEED) {
+        trailHead = true;
+        const every = F.TRAIL_LIFE / (TRAIL_COUNT - 1);
+        if (this._trailAcc >= every || this.trailSamples.length === 0) {
+          this._trailAcc = 0;
+          const s = this._trailPool[this._trailNext];
+          this._trailNext = (this._trailNext + 1) % this._trailPool.length;
+          this._color.setHex(
+            ballState.lastTouchTeam === 'red' ? 0xff7052 : ballState.lastTouchTeam === 'blue' ? 0x5cc4ff : 0xffe488
+          );
+          s.x = bx;
+          s.y = by;
+          s.z = bz;
+          s.life = F.TRAIL_LIFE;
+          s.r = this._color.r;
+          s.g = this._color.g;
+          s.b = this._color.b;
+          s.intensity = Math.min(1, (totalSpeed - 13) / 13);
+          s.half = shot ? F.TRAIL_HALF_WIDTH_SHOT : F.TRAIL_HALF_WIDTH_PASS;
+          s.hot = shot && !cinematic ? smooth01(F.SHOT_HOT_FROM, F.SHOT_HOT_FULL, totalSpeed) : 0;
+          this.trailSamples.unshift(s);
+          if (this.trailSamples.length > TRAIL_COUNT) this.trailSamples.length = TRAIL_COUNT;
         }
       }
     }
 
-    // Update trail sprites
-    for (let i = this.trailSamples.length - 1; i >= 0; i--) {
-      this.trailSamples[i].life -= step;
-      if (this.trailSamples[i].life <= 0) {
-        this.trailSamples.splice(i, 1);
-      }
-    }
-    for (let i = 0; i < TRAIL_COUNT; i++) {
-      const mesh = this.trailMeshes[i];
-      const sample = this.trailSamples[i];
-      if (sample && this.ballPivot.visible) {
-        const t = sample.life / sample.maxLife;
-        const size = (0.35 + t * 0.95) * (0.7 + sample.intensity * 0.5);
-        mesh.visible = true;
-        mesh.position.set(sample.x, sample.y, sample.z);
-        mesh.scale.set(size, size, 1);
-        if (camera) mesh.quaternion.copy(camera.quaternion);
-        mesh.material.color.setHex(sample.color);
-        mesh.material.opacity = t * t * 0.52 * sample.intensity;
-      } else {
-        mesh.visible = false;
-      }
+    // Age the streak (oldest samples are last) and rebuild the ribbon
+    const samples = this.trailSamples;
+    for (let i = 0; i < samples.length; i++) samples[i].life -= step;
+    while (samples.length && samples[samples.length - 1].life <= 0) samples.length -= 1;
+    this._buildTrail(camera, trailHead);
+
+    // Strike flash: pops to full size in a frame, then fades
+    if (this._flashT > 0) {
+      this._flashT -= step;
+      const u = Math.max(0, this._flashT / F.FLASH_SEC);
+      const size = this._flashSize * (1.2 - 0.45 * u);
+      this.flashMesh.visible = this.ballPivot.visible && u > 0;
+      this.flashMesh.scale.set(size, size, 1);
+      if (camera) this.flashMesh.quaternion.copy(camera.quaternion);
+      this.flashMat.opacity = this._flashPeak * u * u;
+    } else if (this.flashMesh.visible) {
+      this.flashMesh.visible = false;
     }
 
     // Update LEGO stud celebratory burst
@@ -540,10 +769,12 @@ export class BallVisual {
     this.glowTex.dispose();
     this.shadowMesh.geometry.dispose();
     this.shadowMat.dispose();
-    if (this.trailMeshes.length > 0) {
-      this.trailMeshes[0].geometry.dispose();
-      this.trailMeshes.forEach((m) => m.material.dispose());
-    }
+    this.streakTex.dispose();
+    this.impactTex.dispose();
+    this.trailGeo.dispose();
+    this.trailMat.dispose();
+    this.flashMesh.geometry.dispose();
+    this.flashMat.dispose();
     this.studInstanced.geometry.dispose();
     this.studInstanced.material.dispose();
     this.sparkGeo.dispose();

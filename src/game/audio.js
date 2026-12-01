@@ -16,6 +16,8 @@ const DUCK_LEVEL = 0.45;
 const DUCK_ATTACK_SEC = 0.15;
 const DUCK_HOLD_SEC = 4.5;
 const DUCK_RELEASE_SEC = 2.0;
+// 'shot' event kinds struck with the boot in open play or from a set piece (playShotImpact)
+const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'penalty', 'free_kick']);
 
 export class MatchAudio {
   constructor(basePath = `${import.meta.env.BASE_URL}assets/audio`) {
@@ -446,8 +448,24 @@ export class MatchAudio {
     this.play(sound, { volume, rate });
   }
 
-  playPass() {
-    this.playKick(0.32);
+  /**
+   * A pass is heard for what it is (the kick samples used to be picked with a random pitch, so a 6 m lay-off
+   * and a 20 m ball sounded alike): a short ground pass is a light, sharp tap whose pitch drops as the pass
+   * gets longer, a long / driven one the fuller kick2 thud, a through ball a firmer strike, a lob a deeper
+   * scooped one. `power` is the engine's pass event power (distance-based).
+   */
+  playPass(kind = 'pass', power = 0.32) {
+    const p = Math.max(0, Math.min(1, power));
+    const jitter = (Math.random() - 0.5) * 0.05;
+    if (kind === 'lob') {
+      this.play('kick2', { volume: 0.5 + p * 0.36, rate: 0.9 + jitter });
+    } else if (kind === 'through') {
+      this.play(p >= 0.55 ? 'kick2' : 'kick1', { volume: 0.54 + p * 0.4, rate: 1.03 + jitter });
+    } else if (p >= 0.55) {
+      this.play('kick2', { volume: 0.48 + p * 0.42, rate: 1.0 + jitter });
+    } else {
+      this.play('kick1', { volume: 0.44 + p * 0.5, rate: 1.2 - (p - 0.25) * 0.55 + jitter });
+    }
   }
 
   playShot(power = 0.8) {
@@ -632,6 +650,109 @@ export class MatchAudio {
     this.play('ooh', { volume: 0.76, rate: 0.96 + Math.random() * 0.08 });
   }
 
+  /** Web Audio context ready for a synth one-shot, or null (muted, locked, HTMLAudio fallback). */
+  _synthCtx() {
+    const ctx = this.ctx;
+    if (this.disposed || this.muted || !ctx || !this.masterGain || ctx.state !== 'running') return null;
+    if (!this._noiseBuf) {
+      const len = Math.floor(ctx.sampleRate * 0.3);
+      this._noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = this._noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    return ctx;
+  }
+
+  /** One filtered noise burst (shot smack, whoosh, net): band sweeps f0 -> f1 over dur, peak vol after attack. */
+  _noiseBurst(ctx, at, dur, vol, f0, f1, q = 1, attack = 0.004) {
+    const src = ctx.createBufferSource();
+    src.buffer = this._noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(f0, at);
+    if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, at + dur);
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), at + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.masterGain);
+    src.start(at, Math.random() * 0.2);
+    src.stop(at + dur + 0.02);
+  }
+
+  /** One decaying sine (thud, post ring): f0 gliding to f1, peak vol, gone after dur. */
+  _tone(ctx, at, dur, vol, f0, f1 = f0, type = 'sine') {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, at);
+    if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, at + Math.min(dur, 0.09));
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), at + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(at);
+    osc.stop(at + dur + 0.02);
+  }
+
+  /**
+   * Weight of a struck shot on top of the kick sample (which barely changes with power): a boot thud and a
+   * leather smack that grow with the kick power, and a short whoosh as a hard one leaves. power 0..1 as
+   * carried by the 'shot' event (0.55 = a placed shot or less: sample only; 1 = full blast). Web Audio only.
+   */
+  playShotImpact(power = 0.8) {
+    const w = Math.pow(Math.max(0, Math.min(1, (power - 0.5) / 0.5)), 1.2);
+    if (w < 0.06) return;
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.004;
+      // (levels sit under the kick sample, which peaks at ~0.7-0.9: the two together must not clip)
+      this._tone(ctx, t0, 0.11 + 0.05 * w, 0.1 + 0.32 * w, 150 + 50 * w, 50);
+      this._noiseBurst(ctx, t0, 0.05, 0.07 + 0.3 * w, 2300, 1500, 0.9, 0.002);
+      if (w > 0.4) this._noiseBurst(ctx, t0 + 0.015, 0.2 + 0.1 * w, 0.18 * w, 900, 2600, 1.4, 0.05);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** Ball on the woodwork: a hollow metal ring (three partials) over a thud, louder with the impact speed (u/s). */
+  playPostClang(speed = 25) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = 0.8 * Math.max(0.35, Math.min(1, speed / 34));
+      const t0 = ctx.currentTime + 0.004;
+      const det = 0.97 + Math.random() * 0.06;
+      this._tone(ctx, t0, 0.1, 0.42 * v, 190, 70);
+      this._tone(ctx, t0, 0.5, 0.2 * v, 587 * det);
+      this._tone(ctx, t0, 0.34, 0.15 * v, 1318 * det, 1318 * det, 'triangle');
+      this._tone(ctx, t0, 0.2, 0.09 * v, 2710 * det);
+      this._noiseBurst(ctx, t0, 0.03, 0.3 * v, 3200, 2200, 1.2, 0.002);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** Ball into the net: a soft rush of mesh and the thump of the ball dropping in, under the cheer. */
+  playNetSwish(strength = 0.8) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = Math.max(0.3, Math.min(1, strength));
+      const t0 = ctx.currentTime + 0.004;
+      this._noiseBurst(ctx, t0, 0.3, 0.3 * v, 3400, 800, 0.8, 0.012);
+      this._tone(ctx, t0 + 0.02, 0.12, 0.22 * v, 120, 55);
+    } catch {
+      // cosmetic
+    }
+  }
+
   /**
    * Optional convenience bridge: pass directly to MatchEngine's `onEvent` callback.
    */
@@ -643,10 +764,22 @@ export class MatchAudio {
       case 'whistle':
         this.playWhistle('kickoff');
         break;
-      case 'kick':
       case 'pass':
+        this.playPass(evt.kind, evt.power ?? 0.32);
+        this._filmShot = false;
+        break;
+      case 'kick':
       case 'shot':
+        if (evt.type === 'kick' && evt.kind === 'lob') {
+          this.playPass('lob', evt.power ?? 0.62);
+          this._filmShot = false;
+          break;
+        }
         this.playKick(evt.power ?? (evt.type === 'shot' ? 0.9 : 0.45));
+        // a boot through the ball (not chips, headers or the super / hyper shots with their own sound)
+        if (evt.type === 'shot' && SHOT_IMPACT_KINDS.has(evt.kind)) this.playShotImpact(evt.power ?? 0.9);
+        // until the next kick, woodwork and net belong to the super / hyper shot's own soundtrack
+        this._filmShot = evt.type === 'shot' && (evt.kind === 'super' || evt.kind === 'hyper');
         if (evt.block) this.playBrickCrunch(0.75);
         break;
       case 'tackle':
@@ -669,6 +802,9 @@ export class MatchAudio {
         break;
       case 'post':
       case 'crossbar':
+        if (!this._filmShot) this.playPostClang(evt.speed);
+        this.playOoh();
+        break;
       case 'near_miss':
       case 'nearMiss':
         this.playOoh();
@@ -689,6 +825,7 @@ export class MatchAudio {
         break;
       case 'shootout_goal':
       case 'goal':
+        if (!this._filmShot) this.playNetSwish(0.85); // the ball in the net is heard before the stands react
         // Twierdza Reymonta: a goal for the visitors silences the stadium
         if (isRivalGoalSilence(evt.team)) this.playRivalGoalSilence();
         else this.playCheer();

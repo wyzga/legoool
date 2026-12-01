@@ -18,6 +18,7 @@ import { renderControlsTableHtml } from './controlsReference.js';
 import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { TACTIC_META } from '../game/tactics.js';
+import { SHOT_TUNING } from '../game/constants.js';
 
 /** Crest of a side: the Wisła crest, or the visiting club's procedural crest (Twierdza Reymonta). */
 function teamCrestImg(team) {
@@ -890,7 +891,13 @@ export class MatchHud {
         this._lastHasBall = hasBall;
         this._els['ball-pill'].classList.toggle('is-active', hasBall);
         this._els['player-card'].classList.toggle('has-ball', hasBall);
-        this._renderHints(hasBall);
+      }
+      // a pass on its way to him: the buttons already queue his first-time action (matchEngine first-touch
+      // buffer), so the hints stay on the attacking set instead of flipping to tackles for half a second
+      const onBall = hasBall || (state.ball?.passTargetId != null && state.ball.passTargetId === active.id);
+      if (onBall !== this._lastOnBall) {
+        this._lastOnBall = onBall;
+        this._renderHints(onBall);
       }
       // red set piece: title + keys that play it (dimmed until the set piece is ready)
       // (a blue penalty too: the human picks the red keeper's dive)
@@ -901,7 +908,7 @@ export class MatchHud {
       if (spKey !== (this._setPieceHintKey || '')) {
         this._setPieceHintKey = spKey;
         this._setPieceHint = sp ? { type: spType, ready: Boolean(sp.ready) } : null;
-        this._renderHints(hasBall);
+        this._renderHints(onBall);
       }
 
       const stamina = Math.max(0, Math.min(1, Number(active.stamina ?? 1)));
@@ -918,11 +925,19 @@ export class MatchHud {
     if (this._lastAiHeatSeq != null && heatSeq > this._lastAiHeatSeq) this.showToast(`${TEAM_NAMES.blue.short || TEAM_NAMES.blue.full} podkręcają tempo!`, 2200);
     this._lastAiHeatSeq = heatSeq;
 
+    // Shot power: the bar's colour says what the shot will be (same zones as the gauge over the player,
+    // playerMesh._updateShotArc): placed, then harder but less accurate, then over-hit
     const charge = Math.max(0, Math.min(1, Number(state.shotCharge ?? 0)));
     const chargePct = Math.round(charge * 100);
-    this._els['power-pct'].textContent = `${chargePct}%`;
-    this._els['power-fill'].style.width = `${chargePct}%`;
-    this._els['power-row'].classList.toggle('is-charging', chargePct > 0);
+    if (chargePct !== this._lastChargePct) {
+      this._lastChargePct = chargePct;
+      this._els['power-pct'].textContent = `${chargePct}%`;
+      this._els['power-fill'].style.width = `${chargePct}%`;
+      const row = this._els['power-row'];
+      row.classList.toggle('is-charging', chargePct > 0);
+      row.dataset.zone =
+        chargePct <= 0 ? 'idle' : charge >= SHOT_TUNING.OVERCHARGE_FROM ? 'over' : charge >= SHOT_TUNING.POWER_SAFE ? 'power' : 'place';
+    }
 
     // 4. Pause & Full-Time Modals
     // the summary waits for the full-time whistle wind-down (ball rolling on, players easing off)

@@ -9,8 +9,12 @@ import {
   klocuchRig,
 } from './klocuchFigure.js';
 import { getKitTextures } from '../fortress/kitTextures.js';
+import { SHOT_TUNING } from '../game/constants.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
+// Control ring on the receiver of a pass just struck: starts this much wider and settles in this time
+const RING_POP_SEC = 0.22;
+const RING_POP_SCALE = 0.7;
 
 const IS_MOBILE_DEVICE = (() => {
   try {
@@ -137,22 +141,90 @@ function createNametagSprite(playerData, team, isGkKit) {
   return { sprite, tex, mat };
 }
 
+// Shot power arc on the grass round the controlled player: one full-span ring, revealed by draw range
+// (no geometry rebuilt while charging) and turned so it always opens around his facing direction.
+const SHOT_ARC_SEGS = 36;
+const SHOT_ARC_SPAN = Math.PI * 1.65;
 function createShotArcMesh() {
-  const segs = 32;
-  const geo = new THREE.RingGeometry(1.18, 1.44, segs, 1, 0, Math.PI * 1.4);
+  const geo = new THREE.RingGeometry(1.2, 1.58, SHOT_ARC_SEGS, 1, -Math.PI / 2 - SHOT_ARC_SPAN / 2, SHOT_ARC_SPAN);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({
     color: 0xffe045,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.95,
     side: THREE.DoubleSide,
     depthWrite: false,
+    // the baseplate pitch is drawn with a polygon offset of its own (brickPitch.js), which swallows a
+    // decal lying 3 cm above it at match-camera angles: pull the arc further toward the camera
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = 0.036;
   mesh.visible = false;
   mesh.renderOrder = 4;
   return mesh;
+}
+
+// Shot power gauge over the controlled player's head (where the eyes are while shooting; the HUD bar sits
+// in a corner and a thumb covers the touch button's ring). A dark track sprite with the two limits marked
+// (SHOT_TUNING.POWER_SAFE: harder from here, less accurate; OVERCHARGE_FROM: skied) and a fill sprite.
+const POWER_BAR = Object.freeze({ W: 3.1, H: 0.52, FILL_W: 2.9, FILL_H: 0.34, Y: TARGET_MINIFIG_HEIGHT + 1.44 });
+const POWER_COLORS = Object.freeze({ place: 0xffd54a, power: 0xff8a1c, over: 0xff2a3d, flash: 0xffffff });
+let SHARED_POWER_TRACK_TEX = null;
+function getPowerTrackTexture() {
+  if (SHARED_POWER_TRACK_TEX) return SHARED_POWER_TRACK_TEX;
+  const W = 128;
+  const H = 18;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d');
+  g.fillStyle = 'rgba(4, 7, 16, 0.9)';
+  g.fillRect(0, 0, W, H);
+  // inner field = the fill sprite's area
+  const x0 = (W * (POWER_BAR.W - POWER_BAR.FILL_W)) / 2 / POWER_BAR.W;
+  const y0 = (H * (POWER_BAR.H - POWER_BAR.FILL_H)) / 2 / POWER_BAR.H;
+  const iw = W - 2 * x0;
+  const ih = H - 2 * y0;
+  g.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  g.fillRect(x0, y0, iw, ih);
+  g.fillStyle = 'rgba(255, 138, 28, 0.42)';
+  g.fillRect(x0 + iw * SHOT_TUNING.POWER_SAFE, y0, iw * (SHOT_TUNING.OVERCHARGE_FROM - SHOT_TUNING.POWER_SAFE), ih);
+  g.fillStyle = 'rgba(255, 42, 61, 0.9)';
+  g.fillRect(x0 + iw * SHOT_TUNING.OVERCHARGE_FROM, y0, iw * (1 - SHOT_TUNING.OVERCHARGE_FROM), ih);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  SHARED_POWER_TRACK_TEX = tex;
+  return tex;
+}
+function createPowerBar() {
+  const trackMat = new THREE.SpriteMaterial({
+    map: getPowerTrackTexture(),
+    transparent: true,
+    opacity: 0.95,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const track = new THREE.Sprite(trackMat);
+  track.scale.set(POWER_BAR.W, POWER_BAR.H, 1);
+  track.position.set(0, POWER_BAR.Y, 0);
+  track.renderOrder = 11;
+  track.visible = false;
+  const fillMat = new THREE.SpriteMaterial({
+    color: POWER_COLORS.place,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const fill = new THREE.Sprite(fillMat);
+  fill.position.set(0, POWER_BAR.Y, 0);
+  fill.renderOrder = 12;
+  fill.visible = false;
+  return { track, trackMat, fill, fillMat };
 }
 
 // Shared lightweight 128x128 golden-crimson star aura texture for Super Shot in-zone indicator (created once)
@@ -915,7 +987,10 @@ export class LegoPlayerVisual {
 
     this.shotArcMesh = createShotArcMesh();
     this.controlRingGroup.add(this.shotArcMesh);
-    this._lastShotCharge = -1;
+    this._lastShotSegs = -1;
+    // (in the ring group: hidden with it in replays / cinematics; sprites ignore the group's yaw)
+    this.powerBar = createPowerBar();
+    this.controlRingGroup.add(this.powerBar.track, this.powerBar.fill);
 
     // Super Shot in-range ground aura (spinning golden-crimson star ring + expanding shockwave pulse, Red only)
     this.superAuraMesh = null;
@@ -993,6 +1068,8 @@ export class LegoPlayerVisual {
     // Smoothed animation state
     this.curYaw = team === 'red' ? Math.PI / 2 : -Math.PI / 2;
     this.hasSynced = false;
+    this._wasCtrl = false; // control ring pop on a pass receiver (sync)
+    this._ringPop = 0;
     // match official (referee.js): no goal / whistle / near-miss reactions of a team
     this.official = false;
     // optional upper-body gesture layer { pose: { channel: value }, w } (referee signals), see _animate
@@ -1083,30 +1160,45 @@ export class LegoPlayerVisual {
     this._face.holdTimer = Math.max(this._face.holdTimer, sec);
   }
 
-  _updateShotArc(charge) {
+  /**
+   * Shot charge read-out: the arc on the grass and the gauge over the head. Colour = what the shot will be:
+   * gold, a placed shot; orange, harder but less accurate (from SHOT_TUNING.POWER_SAFE); flashing red,
+   * over-hit (from OVERCHARGE_FROM: it flies over the bar).
+   */
+  _updateShotArc(charge, elapsed = 0, superReady = false) {
     const c = Math.max(0, Math.min(1, charge || 0));
+    const bar = this.powerBar;
     if (c < 0.02) {
       this.shotArcMesh.visible = false;
-      this._lastShotCharge = 0;
+      bar.track.visible = false;
+      bar.fill.visible = false;
       return;
     }
+    const hex =
+      c >= SHOT_TUNING.OVERCHARGE_FROM
+        ? Math.sin(elapsed * 34) > 0
+          ? POWER_COLORS.flash
+          : superReady
+            ? POWER_COLORS.place // a full bar is what fires the super shot: nothing to warn about
+            : POWER_COLORS.over
+        : c >= SHOT_TUNING.POWER_SAFE
+          ? POWER_COLORS.power
+          : POWER_COLORS.place;
+
     this.shotArcMesh.visible = true;
-    if (Math.abs(c - this._lastShotCharge) > 0.025) {
-      this._lastShotCharge = c;
-      this.shotArcMesh.geometry.dispose();
-      const span = Math.max(0.15, c * Math.PI * 1.65);
-      const startAngle = -Math.PI / 2 - span * 0.5;
-      const geo = new THREE.RingGeometry(1.18, 1.48, 28, 1, startAngle, span);
-      geo.rotateX(-Math.PI / 2);
-      this.shotArcMesh.geometry = geo;
+    const segs = Math.max(2, Math.round(c * SHOT_ARC_SEGS));
+    if (segs !== this._lastShotSegs) {
+      this._lastShotSegs = segs;
+      this.shotArcMesh.geometry.setDrawRange(0, segs * 6);
+      this.shotArcMesh.rotation.y = (SHOT_ARC_SPAN * (1 - segs / SHOT_ARC_SEGS)) / 2;
     }
-    // Shift gold -> orange -> blazing crimson as shot power fills
-    if (c < 0.55) {
-      this.shotArcMesh.material.color.setRGB(1.0, 0.88 - c * 0.6, 0.25 - c * 0.3);
-    } else {
-      const t = (c - 0.55) / 0.45;
-      this.shotArcMesh.material.color.setRGB(1.0, 0.55 * (1 - t), 0.12);
-    }
+    this.shotArcMesh.material.color.setHex(hex);
+
+    bar.track.visible = true;
+    bar.fill.visible = true;
+    bar.fill.scale.set(POWER_BAR.FILL_W * c, POWER_BAR.FILL_H, 1);
+    bar.fill.center.set(0.5 / c, 0.5); // keeps the fill's left end on the track's left end
+    bar.fillMat.color.setHex(hex);
   }
 
   sync(
@@ -1192,8 +1284,17 @@ export class LegoPlayerVisual {
     this.controlRingGroup.visible = isCtrl;
     const auraKind =
       isCtrl && this.superAuraMesh ? (superReady ? 'shot' : superTackleReady ? 'tackle' : null) : null;
+    // Pass struck to him: control jumps to the receiver in that frame, and the ring lands on him with a quick
+    // pop (wide, settling in RING_POP_SEC) so the eye finds the new man before the ball gets there
+    if (isCtrl && incomingPass && !this._wasCtrl) this._ringPop = RING_POP_SEC;
+    this._wasCtrl = isCtrl;
     if (isCtrl) {
-      const pulse = auraKind ? 1.06 + Math.sin(elapsed * 9.5) * 0.07 : 1 + Math.sin(elapsed * 6.5) * 0.045;
+      let pulse = auraKind ? 1.06 + Math.sin(elapsed * 9.5) * 0.07 : 1 + Math.sin(elapsed * 6.5) * 0.045;
+      if (this._ringPop > 0) {
+        this._ringPop -= step;
+        const k = Math.max(0, this._ringPop / RING_POP_SEC);
+        pulse *= 1 + RING_POP_SCALE * k * k;
+      }
       this.controlRingMesh.scale.set(pulse, pulse, 1);
       if (auraKind === 'shot') {
         const mix = 0.5 + 0.5 * Math.sin(elapsed * 10);
@@ -1204,7 +1305,7 @@ export class LegoPlayerVisual {
       } else {
         this.controlRingMat.color.setHex(0xffd54a);
       }
-      this._updateShotArc(shotCharge);
+      this._updateShotArc(shotCharge, elapsed, superReady);
     }
     if (this.superAuraMesh) {
       const showAura = Boolean(auraKind);
@@ -2410,6 +2511,8 @@ export class LegoPlayerVisual {
     this.facingArrow.material.dispose();
     this.shotArcMesh.geometry.dispose();
     this.shotArcMesh.material.dispose();
+    this.powerBar.trackMat.dispose(); // (its texture is shared)
+    this.powerBar.fillMat.dispose();
     if (this.superAuraMesh) {
       this.superAuraMesh.geometry.dispose();
       this.superAuraMat.dispose();

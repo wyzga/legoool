@@ -13,8 +13,10 @@ import {
   GK_TUNING,
   SHOT_TUNING,
   PASS_TUNING,
+  RECEIVE_TUNING,
   ONE_TWO_TUNING,
   TACKLE_TUNING,
+  CONTROL_TUNING,
   FEEL_TUNING,
   PACE_TUNING,
   PRESS_TUNING,
@@ -33,6 +35,7 @@ import {
   segmentSegmentDistance,
   GROUND_FRICTION,
   GROUND_COULOMB,
+  BOUNCE_RESTITUTION,
   GRAVITY,
 } from './physics.js';
 import { InputController } from './controls.js';
@@ -64,7 +67,7 @@ import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
 import { traitOf, TRAIT_TUNING } from './traits.js';
 import { resetTactics, cycleTactic, stepAiTactics } from './tactics.js';
-import { stepAerials, armAerialIntent, resetAerial, aerialSnapshot } from './aerials.js';
+import { stepAerials, armAerialIntent, resetAerial, aerialSnapshot, AERIAL_TUNING } from './aerials.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
@@ -162,6 +165,8 @@ export class MatchEngine {
       blue: { charging: false, time: 0, value: 0, finesse: false },
     };
     this._firstTouchBuffers = { red: null, blue: null };
+    this._receivePt = { x: 0, z: 0, t: 0 }; // receiver assist scratch (_receivePoint)
+    this._passKind = { seq: -1, kind: null }; // what the pass in flight is (ball.flightSeq), for the receiver assist
     this.userControlLocks = { red: false, blue: false };
 
     // Set piece state (quick 0.8s reset for throw_in, corner, goal_kick)
@@ -501,19 +506,52 @@ export class MatchEngine {
     return Boolean(id && (id === this.controlledIds.red || id === this.controlledIds.blue));
   }
 
+  /**
+   * The team's outfielders, best switch target first: the man who can get to the ball soonest, not the
+   * one who is nearest to it right now (CONTROL_TUNING.SWITCH_*). The ball is followed along the carrier's
+   * run / its own roll, so a pass in flight picks a man near where it is going and a ball rolling at a man
+   * picks him; while the other side has it, a man it has already gone past (upfield of it, chasing) ranks
+   * behind one who is still goal-side; a stumbling player loses the time he cannot move.
+   */
+  _switchOrder(team) {
+    const C = CONTROL_TUNING;
+    const ball = this.ball;
+    const owner = ball.ownerId ? this.players.find((p) => p.id === ball.ownerId) : null;
+    const vx = owner ? owner.vel.x : ball.vel.x;
+    const vz = owner ? owner.vel.z : ball.vel.z;
+    const theirs = owner ? owner.team !== team : Boolean(ball.lastTouchTeam) && ball.lastTouchTeam !== team;
+    const dir = this.attackDir(team);
+    // seconds until he could meet the ball (straight run at SWITCH_RUN_SPEED), sampled along its path
+    const score = (p) => {
+      let t = 0;
+      let bx = ball.pos.x;
+      let bz = ball.pos.z;
+      for (; ; t += C.SWITCH_STEP_SEC) {
+        bx = clamp(ball.pos.x + vx * t, -PITCH.HALF_LENGTH, PITCH.HALF_LENGTH);
+        bz = clamp(ball.pos.z + vz * t, -PITCH.HALF_WIDTH, PITCH.HALF_WIDTH);
+        const gap = Math.hypot(p.pos.x - bx, p.pos.z - bz) - C.SWITCH_REACH - C.SWITCH_RUN_SPEED * t;
+        if (gap <= 0) break;
+        if (t >= C.SWITCH_HORIZON_SEC) {
+          t += gap / C.SWITCH_RUN_SPEED; // not within the horizon: the ground still to make up
+          break;
+        }
+      }
+      const upfield = theirs ? Math.max(0, (p.pos.x - bx) * dir) : 0;
+      return t + (C.SWITCH_UPFIELD_K * upfield) / C.SWITCH_RUN_SPEED + Math.max(0, p.stunTimer || 0);
+    };
+    return this.players
+      .filter((p) => p.team === team && !p.isGK)
+      .map((p) => ({ p, s: score(p) }))
+      .sort((a, b) => a.s - b.s)
+      .map((e) => e.p);
+  }
+
   switchPlayer(team = 'red') {
     if (this.phase !== 'playing' && this.phase !== 'kickoff') return null;
-    const outfield = this.players.filter((p) => p.team === team && !p.isGK);
+    const outfield = this._switchOrder(team);
     if (outfield.length === 0) return null;
 
-    // Sort by proximity to ball
-    outfield.sort(
-      (a, b) =>
-        Math.hypot(a.pos.x - this.ball.pos.x, a.pos.z - this.ball.pos.z) -
-        Math.hypot(b.pos.x - this.ball.pos.x, b.pos.z - this.ball.pos.z)
-    );
-
-    // Pick closest; if already controlling closest, cycle to 2nd closest so Q always feels responsive
+    // Pick the best placed; if already controlling him, cycle to the 2nd so Q always feels responsive
     let chosen = outfield[0];
     if (chosen.id === this.controlledIds[team] && outfield.length > 1) {
       chosen = outfield[1];
@@ -524,19 +562,10 @@ export class MatchEngine {
     return chosen.id;
   }
 
-  /** Control the team's outfielder nearest the ball; stays on the current one if he already is. */
+  /** Control the team's outfielder best placed to get the ball (_switchOrder); stays on the current one if he already is. */
   _switchToNearest(team = 'red') {
     if (this.phase !== 'playing' && this.phase !== 'kickoff') return null;
-    let best = null;
-    let bestD = Infinity;
-    for (const p of this.players) {
-      if (p.team !== team || p.isGK) continue;
-      const d = Math.hypot(p.pos.x - this.ball.pos.x, p.pos.z - this.ball.pos.z);
-      if (d < bestD) {
-        bestD = d;
-        best = p;
-      }
-    }
+    const best = this._switchOrder(team)[0] || null;
     if (best && best.id !== this.controlledIds[team]) {
       this._setControlled(best.id, team);
       this._resetShotCharge(team);
@@ -591,10 +620,21 @@ export class MatchEngine {
   _setControlled(playerId, team = null) {
     const target = this.players.find((p) => p.id === playerId && (team ? p.team === team : this.isHumanTeam(p.team)));
     if (!target) return;
+    // control moved to another player: whatever the stick holds right now was meant for the previous one
+    // (_handleUserControls reads it as a stale direction, CONTROL_TUNING.STALE_STICK_COS)
+    if (this.controlledIds[target.team] !== target.id) this._controlTrack(target.team).fresh = true;
     this.controlledIds[target.team] = target.id;
     for (const p of this.players) {
       p.isControlled = this.isControlledId(p.id);
     }
+  }
+
+  /** Per-team input bookkeeping for the human's player: { fresh, stale: {x, z} | null, tackle }. */
+  _controlTrack(team) {
+    if (!this._ctrlTrack) {
+      this._ctrlTrack = { red: { fresh: false, stale: null, tackle: null }, blue: { fresh: false, stale: null, tackle: null } };
+    }
+    return this._ctrlTrack[team] || this._ctrlTrack.red;
   }
 
   _resetShotCharge(team = 'red') {
@@ -744,10 +784,15 @@ export class MatchEngine {
 
   // Launch speed so a rolling pass still arrives with `arrive` (+ a bit per unit) after `dist` units of grass
   _passLaunchSpeed(dist, arrive, maxSpeed) {
+    const w = WEATHER_RULES.passSpeed; // weather: crisper passes on a wet / snowy pitch
+    return clamp(this._passSpeedNeeded(dist, arrive), PASS_TUNING.MIN_SPEED, maxSpeed * w);
+  }
+
+  /** The uncapped launch speed of _passLaunchSpeed (how much a long pass is short of what it needs). */
+  _passSpeedNeeded(dist, arrive) {
     const vArr = arrive + dist * PASS_TUNING.ARRIVE_PER_UNIT;
     const v0 = vArr + GROUND_FRICTION * dist + (GROUND_COULOMB * dist) / Math.max(vArr, 6);
-    const w = WEATHER_RULES.passSpeed; // weather: crisper passes on a wet / snowy pitch
-    return clamp(v0 * w, PASS_TUNING.MIN_SPEED, maxSpeed * w);
+    return v0 * WEATHER_RULES.passSpeed;
   }
 
   _rollTime(v0, dist) {
@@ -788,7 +833,10 @@ export class MatchEngine {
     const fz = dx * sinE + dz * cosE;
 
     const passSpeed = this._passLaunchSpeed(dist, T.ARRIVE_SPEED, T.MAX_SPEED);
-    const vy = isGKDistribution ? 2.4 : 0.6;
+    // A long pass the speed cap leaves short is driven: struck a little off the grass it skims the first
+    // metres (no rolling friction in the air) and still gets to a man 22+ units away instead of dying
+    const short = this._passSpeedNeeded(dist, T.ARRIVE_SPEED) - T.MAX_SPEED * WEATHER_RULES.passSpeed;
+    const vy = isGKDistribution ? 2.4 : 0.6 + clamp(short / T.DRIVEN_SPAN, 0, 1) * (T.DRIVEN_VY - 0.6);
 
     passer.hasBall = false;
     passer.gkHoldTimer = 0;
@@ -802,6 +850,7 @@ export class MatchEngine {
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.24,
     });
+    this._markPass('pass');
 
     if (oneTwo && target && !passer.isGK) this._startOneTwo(passer, target);
 
@@ -841,6 +890,139 @@ export class MatchEngine {
       if (p.oneTwo && p.oneTwo.t > 0 && p.oneTwo.receiverId === receiver.id && p.team === receiver.team) return p.id;
     }
     return null;
+  }
+
+  /** Remembers what kind of pass is in flight ('pass' | 'through' | 'lob'); any later launch outdates it. */
+  _markPass(kind) {
+    this._passKind.seq = this.ball.flightSeq || 0;
+    this._passKind.kind = kind;
+  }
+
+  /**
+   * Receiver assist: the point of the ball's path where `player` takes the pass. Walks the flight ahead
+   * (the stepBallPhysics integrator: drag, bounce, rolling friction) and scores every point he can be at in
+   * time: the earliest wins, a point along (biasX, biasZ) may be up to biasSec later. `headers`: a ball
+   * dropping through head height counts too (he has a header / volley armed). Writes `out` { x, z, t } and
+   * returns false when he cannot make any point in time (out = the one he is least late for).
+   */
+  _receivePoint(player, out, biasX = 0, biasZ = 0, biasSec = 0, headers = false) {
+    const R = RECEIVE_TUNING;
+    const ball = this.ball;
+    const h = R.PRED_STEP;
+    let x = ball.pos.x;
+    let y = ball.pos.y;
+    let z = ball.pos.z;
+    let vx = ball.vel.x;
+    let vy = ball.vel.y;
+    let vz = ball.vel.z;
+    const air = Math.exp(-AIR_DRAG * h);
+    const roll = Math.exp(-GROUND_FRICTION * WEATHER_RULES.friction * h);
+    const drop = GROUND_COULOMB * WEATHER_RULES.coulomb * h;
+    const paceNorm = clamp((player.stats.pac - 60) / 35, 0, 1);
+    const tired = player.sprintExhausted || player.stamina < 0.1;
+    const top = tired
+      ? PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE
+      : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
+    const run = top * (player.isGK ? PACE_TUNING.GK_SPEED_MULT : 1) * R.RUN_SPEED_K;
+    const maxX = PITCH.HALF_LENGTH - 0.4;
+    const maxZ = PITCH.HALF_WIDTH - 0.4;
+    let found = false;
+    let bestScore = Infinity;
+    let leastLate = Infinity;
+    out.x = clamp(x, -maxX, maxX);
+    out.z = clamp(z, -maxZ, maxZ);
+    out.t = 0;
+    for (let t = h; t <= R.PRED_SEC; t += h) {
+      vy += GRAVITY * h;
+      vx *= air;
+      vz *= air;
+      x += vx * h;
+      y += vy * h;
+      z += vz * h;
+      if (y <= BALL_RADIUS) {
+        y = BALL_RADIUS;
+        if (vy < -1.15) {
+          vy = -vy * BOUNCE_RESTITUTION * WEATHER_RULES.bounce;
+          vx *= WEATHER_RULES.skid;
+          vz *= WEATHER_RULES.skid;
+        } else {
+          vy = 0;
+        }
+        vx *= roll;
+        vz *= roll;
+        const hs = Math.hypot(vx, vz);
+        if (hs > drop) {
+          const k = (hs - drop) / hs;
+          vx *= k;
+          vz *= k;
+        } else {
+          vx = 0;
+          vz = 0;
+        }
+      }
+      if (Math.abs(x) > maxX || Math.abs(z) > maxZ) break; // running out of play: the last point inside stands
+      const low = y <= R.MAX_Y && !(vy > 3.5 && y > 0.95);
+      const head = headers && vy < 0 && y >= AERIAL_TUNING.HEAD_BAND_MIN + 0.1 && y <= AERIAL_TUNING.HEAD_BAND_MAX - 0.2;
+      if (low || head) {
+        const dx = x - player.pos.x;
+        const dz = z - player.pos.z;
+        const d = Math.hypot(dx, dz);
+        const late = Math.max(0, d - R.REACH) / run + R.REACT_SEC - t;
+        if (late <= 0) {
+          const along = d > 0.5 ? (dx * biasX + dz * biasZ) / d : 0;
+          const score = t - biasSec * along;
+          if (score < bestScore) {
+            bestScore = score;
+            found = true;
+            out.x = x;
+            out.z = z;
+            out.t = t;
+          } else if (t - bestScore > 2 * biasSec) {
+            break; // nothing later can beat it
+          }
+        } else if (!found && late < leastLate) {
+          leastLate = late;
+          out.x = x;
+          out.z = z;
+          out.t = t;
+        }
+      }
+      if (vx === 0 && vz === 0 && vy === 0) break; // at rest
+    }
+    return found;
+  }
+
+  /**
+   * Receiver assist, one frame: the human's player a pass is travelling to runs onto it (see RECEIVE_TUNING).
+   * The stick does not steer him until he has the ball (it is still held wherever the pass was aimed, which
+   * used to send him running away from his own pass); it picks where on the ball's path he takes it.
+   */
+  _receiveStep(active, move, sprinting, dt, team) {
+    const R = RECEIVE_TUNING;
+    const ball = this.ball;
+    let bx = 0;
+    let bz = 0;
+    let bias = 0;
+    if (move.active) {
+      const ml = Math.hypot(move.x, move.z) || 1;
+      bx = move.x / ml;
+      bz = move.z / ml;
+      bias = R.STICK_BIAS_SEC;
+    } else if (this._passKind.kind === 'through' && this._passKind.seq === (ball.flightSeq || 0)) {
+      bx = teamAttackDir(team);
+      bias = R.THROUGH_BIAS_SEC;
+    }
+    const armed = Boolean(active.aerialIntent || this._firstTouchBuffers[team]?.playerId === active.id);
+    const pt = this._receivePt;
+    const inTime = this._receivePoint(active, pt, bx, bz, bias, armed);
+    const d = Math.hypot(pt.x - active.pos.x, pt.z - active.pos.z);
+    movePlayerToward(active, pt.x, pt.z, dt, {
+      sprint: (sprinting || !inTime || d > R.SPRINT_DIST) && active.stamina > 0.1,
+      speedMult: 1.02,
+      arrivalRadius: 0.3,
+      facePoint: ball.pos,
+      isControlled: true,
+    });
   }
 
   _executeThroughPass(passer, target, { accuracy = 0.95 } = {}) {
@@ -894,6 +1076,7 @@ export class MatchEngine {
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.24,
     });
+    this._markPass('through');
 
     if (this.isHumanTeam(passer.team) && target && !target.isGK) {
       this._setControlled(target.id, passer.team);
@@ -944,6 +1127,7 @@ export class MatchEngine {
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.26,
     });
+    this._markPass('lob');
 
     if (this.isHumanTeam(passer.team) && target) {
       this._setControlled(target.id, passer.team);
@@ -953,7 +1137,7 @@ export class MatchEngine {
       type: 'kick',
       kind: 'lob',
       team: passer.team,
-      power: 0.62,
+      power: clamp(dist / 32, 0.45, 0.75), // (the sound: a longer ball is a fuller strike)
       playerId: passer.id,
       pos: { ...passer.pos },
     });
@@ -1132,9 +1316,14 @@ export class MatchEngine {
       this.stats.onTarget[shooter.team] += 1;
     }
 
-    if (p >= S.HIT_STOP_POWER && !chip) {
-      this._hitStop(FEEL_TUNING.HIT_STOP_SHOT);
-      if (shooter.team === 'red') this._requestShake(FEEL_TUNING.SHAKE_SHOT);
+    // Impact: every real strike freezes for a frame or three and shakes the camera, growing with the kick
+    // power (a tap or a chip stays instant); without it the ball just appears in front of the boot
+    const F = FEEL_TUNING;
+    if (p >= F.SHOT_FEEL_FROM && !chip) {
+      const u = clamp((p - F.SHOT_FEEL_FROM) / (S.HIT_STOP_POWER - F.SHOT_FEEL_FROM), 0, 1);
+      const k = u * u * (3 - 2 * u) * (this.isHumanTeam(shooter.team) && !ai ? 1 : F.SHOT_FEEL_AI);
+      this._hitStop(F.HIT_STOP_SHOT_MIN + (F.HIT_STOP_SHOT_MAX - F.HIT_STOP_SHOT_MIN) * k);
+      this._requestShake(F.SHAKE_SHOT_MIN + (F.SHAKE_SHOT_MAX - F.SHAKE_SHOT_MIN) * k);
     }
 
     this._emitEvent({
@@ -1256,18 +1445,42 @@ export class MatchEngine {
       if (!active) return;
     }
 
+    // Stale stick: the direction that was already held when control jumped to this player. It counts as
+    // "not meant for him" until the stick is let go or moves to another direction (CONTROL_TUNING).
+    const track = this._controlTrack(team);
+    if (track.fresh) {
+      track.fresh = false;
+      track.stale = move.active ? { x: move.x, z: move.z } : null;
+    } else if (
+      track.stale &&
+      !(move.active && move.x * track.stale.x + move.z * track.stale.z >= CONTROL_TUNING.STALE_STICK_COS)
+    ) {
+      track.stale = null;
+    }
+    // Tackle pressed a moment too early (still stumbling, or the last tackle's cooldown not quite over):
+    // remembered for TACKLE_BUFFER_SEC and played the instant he can, instead of being swallowed
+    if (track.tackle) {
+      track.tackle.t -= dt;
+      if (track.tackle.t <= 0 || track.tackle.id !== active.id || active.hasBall) track.tackle = null;
+    }
+
     // Live pass target computation for visual ring when team has possession
     const myTeammates = this.players.filter((p) => p.team === team);
     const oppPlayers = this.players.filter((p) => p.team !== team);
     const favorId = active.hasBall ? this._oneTwoRunnerId(active) : null; // klepka: the return pass
+    // the ringed man: he keeps the ring (and gets the pass, whichever pass button it is) unless another
+    // team-mate is clearly nearer the aim (PASS_AIM_TUNING.STICKY)
+    let ringId = this.passTargetIds[team];
     if (active.hasBall) {
       const aimX = move.active ? move.x : Math.sin(active.yaw);
       const aimZ = move.active ? move.z : Math.cos(active.yaw);
-      const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
+      const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
         allowGK: !active.isGK,
       });
-      this.passTargetIds[team] = target ? target.id : null;
+      ringId = target ? target.id : null;
+      this.passTargetIds[team] = ringId;
     } else {
+      ringId = null;
       this.passTargetIds[team] = null;
     }
 
@@ -1279,7 +1492,7 @@ export class MatchEngine {
       if (actions.passPressed || actions.throughPressed || actions.lobPressed || actions.shootPressed) {
         const aimX = move.active ? move.x : teamAttackDir(team);
         const aimZ = move.active ? move.z : 0;
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
           allowGK: false,
           preferForward: true,
         });
@@ -1326,6 +1539,9 @@ export class MatchEngine {
       active.speed = Math.hypot(active.vel.x, active.vel.z);
       active.animState = 'idle';
       this._resetShotCharge(team);
+      if (!active.hasBall && (actions.shootPressed || actions.lobPressed)) {
+        track.tackle = { id: active.id, slide: Boolean(actions.lobPressed), t: CONTROL_TUNING.TACKLE_BUFFER_SEC };
+      }
       return;
     }
 
@@ -1340,14 +1556,20 @@ export class MatchEngine {
       return;
     }
 
-    // Tick down queued one-touch buffer (expires cleanly if pass misses or another player takes the ball)
+    // A team-mate's pass is on its way to him (control switched to him when it was struck)
+    const receiving =
+      !active.hasBall && this.ball.ownerId === null && this.ball.passTargetId === active.id && this.ball.lastTouchTeam === team;
+
+    // Queued one-touch action: it waits for the pass it was pressed for, however far that still has to
+    // travel, and is dropped the moment that pass is no longer his (cut out, taken by somebody else, out of
+    // play) or after FIRST_TOUCH_BUFFER_SEC at the latest
     let ftBuf = this._firstTouchBuffers[team];
     if (ftBuf) {
       ftBuf.timer -= dt;
       const bufInvalid =
         ftBuf.timer <= 0 ||
         ftBuf.playerId !== active.id ||
-        (this.ball.ownerId !== null && this.ball.ownerId !== active.id);
+        !(active.hasBall || receiving || (ftBuf.loose && this.ball.ownerId === null));
       if (bufInvalid) {
         this._firstTouchBuffers[team] = null;
         ftBuf = null;
@@ -1366,27 +1588,17 @@ export class MatchEngine {
       // moved by stepSkillMove
     } else if (containTarget) {
       this._containStep(active, containTarget, move, sprinting, dt);
+    } else if (receiving) {
+      // Receiver assist: he runs onto the pass by himself, the stick takes over on his first touch;
+      // ignore a stale stick still held from the pass so it does not pull the stride bias backwards
+      const freshMove = track.stale ? { active: false, x: 0, z: 0 } : move;
+      this._receiveStep(active, freshMove, sprinting, dt, team);
     } else if (move.active) {
       const stickScale = Number.isFinite(move.magnitude) ? 0.48 + 0.52 * move.magnitude : 1.0;
       movePlayerToward(active, active.pos.x + move.x * 5.0, active.pos.z + move.z * 5.0, dt, {
         sprint: sprinting,
         speedMult: 1.02 * stickScale,
         arrivalRadius: 0.1,
-        isControlled: true,
-      });
-    } else if (
-      active.oneTwo &&
-      !active.hasBall &&
-      this.ball.ownerId === null &&
-      this.ball.passTargetId === active.id
-    ) {
-      // Klepka: the return ball is coming back to the runner; with the stick at rest he keeps his run onto it
-      const lead = clamp(Math.hypot(this.ball.pos.x - active.pos.x, this.ball.pos.z - active.pos.z) / 18, 0.05, 0.45);
-      movePlayerToward(active, this.ball.pos.x + this.ball.vel.x * lead, this.ball.pos.z + this.ball.vel.z * lead, dt, {
-        sprint: active.stamina > 0.1,
-        speedMult: 1.0,
-        arrivalRadius: 0.3,
-        facePoint: this.ball.pos,
         isControlled: true,
       });
     } else {
@@ -1428,13 +1640,13 @@ export class MatchEngine {
         const aimZ = move.active ? move.z : buf.aimZ;
         if (buf.kind === 'pass') {
           this._resetShotCharge(team);
-          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, allowGK: !active.isGK });
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId, allowGK: !active.isGK });
           this._executeGroundPass(active, target, { accuracy: 0.97, oneTwo: sprinting && !active.isGK });
           return;
         }
         if (buf.kind === 'through') {
           this._resetShotCharge(team);
-          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
             allowGK: false,
             preferForward: true,
           });
@@ -1443,7 +1655,7 @@ export class MatchEngine {
         }
         if (buf.kind === 'lob') {
           this._resetShotCharge(team);
-          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
+          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
             allowGK: !active.isGK,
             isLob: true,
           });
@@ -1476,7 +1688,7 @@ export class MatchEngine {
         this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
           allowGK: !active.isGK,
         });
         // sprint held while passing = klepka: he runs on for the return
@@ -1489,7 +1701,7 @@ export class MatchEngine {
         this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
           allowGK: false,
           preferForward: true,
         });
@@ -1513,7 +1725,7 @@ export class MatchEngine {
         this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId,
+        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
           allowGK: !active.isGK,
           isLob: true,
         });
@@ -1570,13 +1782,9 @@ export class MatchEngine {
     // =========================================================================
     // FIRST-TOUCH BUFFERING (friendly pass travelling toward controlled player)
     // =========================================================================
-    const incomingToActive =
-      this.ball.ownerId === null &&
-      this.ball.passTargetId === active.id &&
-      this.ball.lastTouchTeam === team &&
-      Math.hypot(this.ball.pos.x - active.pos.x, this.ball.pos.z - active.pos.z) <= TACKLE_TUNING.FIRST_TOUCH_MAX_DIST;
-
-    if (incomingToActive) {
+    // (any distance: a press early in a long pass used to fall through to the defensive buttons below, which
+    // switched player or threw a tackle at thin air)
+    if (receiving) {
       const aimX = move.active ? move.x : Math.sin(active.yaw);
       const aimZ = move.active ? move.z : Math.cos(active.yaw);
       const bufSec = TACKLE_TUNING.FIRST_TOUCH_BUFFER_SEC;
@@ -1634,7 +1842,23 @@ export class MatchEngine {
     // ...not while his own rainbow flick is in the air: the buttons wait until he meets it
     if (skilling) return;
     if (actions.passPressed) {
-      this._switchToNearest(team);
+      const nearestId = this._switchToNearest(team);
+      // Already the nearest man and a loose ball is about to reach his feet: the press was a pass played a
+      // moment too early, not a switch -> queue it like a first-time pass (played when he gets the ball)
+      if (
+        nearestId === active.id &&
+        !owner &&
+        Math.hypot(this.ball.pos.x - active.pos.x, this.ball.pos.z - active.pos.z) <= CONTROL_TUNING.EARLY_PASS_DIST
+      ) {
+        this._firstTouchBuffers[team] = {
+          playerId: active.id,
+          kind: 'pass',
+          loose: true,
+          aimX: move.active ? move.x : Math.sin(active.yaw),
+          aimZ: move.active ? move.z : Math.cos(active.yaw),
+          timer: CONTROL_TUNING.EARLY_PASS_SEC,
+        };
+      }
       return;
     }
     if (actions.throughPressed) {
@@ -1650,11 +1874,17 @@ export class MatchEngine {
       const az = move.active ? move.z : Math.cos(active.yaw);
       if (armAerialIntent(this, active, actions.shootPressed ? 'shoot' : 'pass', ax, az, move.active)) return;
     }
-    if ((actions.shootPressed || actions.lobPressed) && active.tackleCooldown <= 0) {
+    const tacklePressed = actions.shootPressed || actions.lobPressed;
+    if (tacklePressed && active.tackleCooldown > 0) {
+      track.tackle = { id: active.id, slide: Boolean(actions.lobPressed), t: CONTROL_TUNING.TACKLE_BUFFER_SEC };
+    }
+    if ((tacklePressed || track.tackle) && active.tackleCooldown <= 0) {
+      // (a fresh press wins over a remembered one)
+      const wantSlide = tacklePressed ? Boolean(actions.lobPressed) : track.tackle.slide;
+      track.tackle = null;
       if (owner && owner.team !== active.team && this.onSuperTackle?.(active, owner)) {
         return;
       }
-      const wantSlide = Boolean(actions.lobPressed);
       let dirX = move.active ? move.x : Math.sin(active.yaw);
       let dirZ = move.active ? move.z : Math.cos(active.yaw);
 
@@ -2088,9 +2318,20 @@ export class MatchEngine {
     if (!currentOwner && !ball.superShot && !ball.hyperShot && ball.pos.y <= 1.85 &&!(ball.vel.y > 3.5 && ball.pos.y > 0.95)) {
       let bestPicker = null;
       let bestScore = Infinity;
+      // The human's side: a live pass belongs to the man it was played to, his team-mates let it run past them
+      // (it used to stop at whoever stood nearest the lane, and control jumped to a player he had not picked).
+      // AI teams keep taking it with the nearest man, as they were balanced.
+      const passLive =
+        ball.passTargetId != null &&
+        !ball.shotInFlight &&
+        this.isHumanTeam(ball.lastTouchTeam) &&
+        this._passKind.kind !== 'lob' && // a dropping lob is still for whoever is under it
+        this._passKind.seq === (ball.flightSeq || 0) &&
+        Math.hypot(ball.vel.x, ball.vel.z) > PASS_TUNING.LET_RUN_SPEED;
 
       for (const p of this.players) {
         if (p.stunTimer > 0) continue;
+        if (passLive && ball.passTargetId !== p.id && ball.lastTouchTeam === p.team) continue;
         if (p.isGK) {
           // Goalkeeper can receive friendly back-passes or pick up balls with feet when targeted/controlled
           if (p.diveTimer > 0 || p.gkDownTimer > 0) continue;

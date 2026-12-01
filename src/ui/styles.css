@@ -1738,6 +1738,40 @@ body.match-paused .replay-wipe * {
   color: var(--white);
 }
 
+/* Shot power zones (SHOT_TUNING.POWER_SAFE 72 %, OVERCHARGE_FROM 95 %): marked on the track, and the fill
+   takes the colour of the zone it has reached: placed, harder but less accurate, over-hit (not while the
+   super shot is armed: superShot.css styles that bar, and a full bar is what fires it) */
+.hud-power-track {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.14) 0 72%,
+    rgba(255, 138, 28, 0.4) 72% 95%,
+    rgba(255, 42, 61, 0.85) 95% 100%
+  );
+}
+
+.hud-power-row[data-zone='place']:not(.ss-armed) .hud-power-fill {
+  background: var(--amber);
+}
+
+.hud-power-row[data-zone='power']:not(.ss-armed) .hud-power-fill {
+  background: #ff8a1c;
+}
+
+.hud-power-row[data-zone='over']:not(.ss-armed) .hud-power-fill {
+  background: #ff2a3d;
+  animation: hudPowerOver 0.18s steps(2, jump-none) infinite;
+}
+
+.hud-power-row[data-zone='over']:not(.ss-armed) .hud-meter-label {
+  color: var(--red-ink);
+}
+
+@keyframes hudPowerOver {
+  from { background: #ff2a3d; }
+  to { background: var(--white); }
+}
+
 /* --- Minimap --- */
 .hud-minimap-wrap {
   position: absolute;

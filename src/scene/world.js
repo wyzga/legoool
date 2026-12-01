@@ -267,7 +267,9 @@ export class LegoNightWorld {
       }
 
       // Sync soccer ball, shadow, shot streak & goal particles
-      this.ballVisual.update(matchState.ball, step, this.cameraController.camera);
+      this.ballVisual.update(matchState.ball, step, this.cameraController.camera, {
+        cinematic: Boolean(this.cameraController.cinematic),
+      });
       this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
 
       // Update live night stadium LED scoreboard
@@ -341,7 +343,12 @@ export class LegoNightWorld {
     const pos = goalPos || { x: Math.sign(oppGoalX(team)) * 30.5, y: 1.5, z: 0 };
     const side = pos.x >= 0 ? 'right' : 'left';
 
-    this.stadium.triggerNetRipple(side, pos);
+    // the net takes the pace of the ball: a tap-in stirs it (0.75), a thunderbolt punches a deep pocket (1.9);
+    // under a film camera (super / hyper shots ripple the net themselves) it stays the plain 1
+    const netGain = this.cameraController.cinematic
+      ? 1
+      : THREE.MathUtils.clamp(0.75 + ((this.ballVisual.speed || 0) - 20) / 22, 0.75, 1.9);
+    this.stadium.triggerNetRipple(side, pos, netGain);
     this.stadium.triggerGoalBanner(team);
     // Twierdza Reymonta: a goal for the visitors gets no stud confetti and no flash
     const silent = isRivalGoalSilence(team);

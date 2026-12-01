@@ -7,7 +7,7 @@
 //   ball carrier while 1 covers and others mark), progressive passing upfield, dribbling around tackles,
 //   and accurate shooting inside range scaled by difficulty!
 
-import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING } from './constants.js';
+import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
 import { tacticOf, TACTIC_PRESS } from './tactics.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
@@ -49,7 +49,17 @@ export function findBestPassTarget(
   opponents,
   aimX,
   aimZ,
-  { allowGK = false, preferForward = false, isLob = false, minDist = 3.2, maxDist = 38.0, avoidBlocked = false, favorId = null } = {}
+  {
+    allowGK = false,
+    preferForward = false,
+    isLob = false,
+    minDist = 3.2,
+    maxDist = 38.0,
+    avoidBlocked = false,
+    favorId = null,
+    aimed = false, // the human's stick / facing picks the man (PASS_AIM_TUNING); the AI keeps the risk-first scoring
+    stickyId = null, // aimed: the man already ringed keeps the pass unless somebody is clearly better
+  } = {}
 ) {
   const aimLen = Math.hypot(aimX, aimZ);
   const dirX = aimLen > 1e-4 ? aimX / aimLen : Math.sin(passer.yaw);
@@ -71,6 +81,39 @@ export function findBestPassTarget(
     const nx = dx / dist;
     const nz = dz / dist;
     const dot = nx * dirX + nz * dirZ;
+
+    if (aimed) {
+      // The human's pass goes where he points: the angle off the aim decides (in degrees: a cosine is flat
+      // near the aim and cannot tell 5 deg from 20), and distance, forward gain and how open the man is
+      // only separate team-mates in about the same direction.
+      const A = PASS_AIM_TUNING;
+      const ang = Math.acos(clamp(dot, -1, 1)) * (180 / Math.PI);
+      let score = -ang * A.ANGLE_W - Math.max(0, ang - A.CONE_DEG) * A.OUT_OF_CONE_W;
+      score -= (isLob ? Math.abs(dist - A.LOB_IDEAL_DIST) : Math.max(0, dist - A.IDEAL_DIST)) * A.DIST_W;
+      // a rolling pass that would die before it gets there
+      if (!isLob && dist > A.GROUND_REACH) score -= (dist - A.GROUND_REACH) * A.OVERREACH_W;
+      const gain = clamp((mate.pos.x - passer.pos.x) * attackDir, -A.FWD_CLAMP, A.FWD_CLAMP);
+      score += gain * (preferForward ? A.FWD_THROUGH_W : isLob ? A.FWD_LOB_W : A.FWD_W);
+
+      let risk = 0;
+      for (const opp of opponents) {
+        const dLane = distPointToSegment(opp.pos.x, opp.pos.z, passer.pos.x, passer.pos.z, mate.pos.x, mate.pos.z);
+        if (dLane < 2.2) risk += (2.2 - dLane) * (isLob ? 4.0 : 13.5);
+        const dMate = Math.hypot(opp.pos.x - mate.pos.x, opp.pos.z - mate.pos.z);
+        if (dMate < 3.4) risk += (3.4 - dMate) * 5.2;
+      }
+      score -= Math.min(risk * A.RISK_W, A.RISK_MAX);
+
+      if (mate.isGK) score -= ang < A.GK_AIM_DEG ? 5 : 22;
+      if (favorId && mate.id === favorId && dot > ONE_TWO_TUNING.FAVOR_MIN_DOT) score += ONE_TWO_TUNING.FAVOR_BONUS;
+      if (stickyId && mate.id === stickyId) score += A.STICKY;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = mate;
+      }
+      continue;
+    }
 
     // For directional ground/lob passes, strongly prefer teammates in facing/stick cone
     if (!preferForward && dot < -0.25 && teammates.length > 2) continue;
@@ -1298,7 +1341,16 @@ export function updateOutfieldAI(player, ctx, dt) {
     const interceptX = clamp(ball.pos.x + ball.vel.x * leadT, -PITCH.HALF_LENGTH + 1, PITCH.HALF_LENGTH - 1);
     const interceptZ = clamp(ball.pos.z + ball.vel.z * leadT, -PITCH.HALF_WIDTH + 1, PITCH.HALF_WIDTH - 1);
 
-    if (isDesignatedReceiver || (isTeamChaser && (!isHumanTeam || Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z) < 13.0))) {
+    // The human's side: a pass on its way to a team-mate is his (the passer used to run after his own pass
+    // and race the receiver for it); the helper only goes once it has all but stopped
+    const matesPass =
+      isHumanTeam &&
+      !isDesignatedReceiver &&
+      ball.passTargetId != null &&
+      ball.lastTouchTeam === player.team &&
+      Math.hypot(ball.vel.x, ball.vel.z) > PASS_TUNING.LET_RUN_SPEED;
+
+    if (isDesignatedReceiver || (isTeamChaser && !matesPass && (!isHumanTeam || Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z) < 13.0))) {
       movePlayerToward(player, interceptX, interceptZ, dt, {
         sprint: player.stamina > 0.22,
         speedMult: aiSpeedMult,
