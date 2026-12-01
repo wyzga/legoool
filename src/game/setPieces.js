@@ -92,7 +92,7 @@ export const SET_PIECE_TUNING = Object.freeze({
   THROW_HOLD_FWD: 0.82,
 
   // ---- Fouls: free kicks & penalties (pitch units; the pitch is ~0.6 of a real one)
-  FOUL_ROLL_SEC: 0.3, // the dead ball rolls this long after the whistle, then it is placed at the spot
+  FOUL_ROLL_SEC: 0.45, // the dead ball rolls this long after the whistle, then it is placed at the spot
   FK_MIN_DIST: 6.0, // opponents keep this far from a free kick ("9.15 m")
   DIRECT_FK_RANGE: 22.0, // direct free kick (wall + shot) within this distance of the goal centre...
   DIRECT_FK_MIN_DEPTH: 5.0, // ...and at least this far out from the goal line
@@ -1383,11 +1383,12 @@ function humanKeeperPick(engine, sp, defTeam = 'red') {
   const move = inp?.getMoveVector?.();
   if (!move?.active) return;
   const s = screenStick(engine, move, defTeam);
-  // camera behind the defending keeper looking out at the taker: screen right = world +z * attackDir(defTeam)
-  const aDef = attackDir(defTeam);
+  // camera sits behind the penalty taker looking at goal (same framing as shooting):
+  // screen right = world +z * attackDir(sp.team)
+  const aTaker = attackDir(sp.team);
   if (Math.abs(s.x) > 0.45 && Math.abs(s.x) >= Math.abs(s.y) * 0.8) {
     sp.diveScreen = Math.sign(s.x);
-    sp.dive = Math.sign(s.x) * aDef;
+    sp.dive = Math.sign(s.x) * aTaker;
   } else if (Math.abs(s.y) > 0.6) {
     sp.diveScreen = 0;
     sp.dive = 0;

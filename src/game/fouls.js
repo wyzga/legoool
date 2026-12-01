@@ -21,17 +21,20 @@ import { ownGoalX } from './sides.js';
 
 export const FOUL_TUNING = Object.freeze({
   // Geometry
-  BEHIND_ANGLE_DEG: 120, // angle between the carrier's facing / run and the carrier->tackler direction
-  MAN_FIRST_MARGIN: 0.2, // tackler this much closer to the carrier than to the ball = "man before ball"
+  BEHIND_ANGLE_DEG: 102, // angle between the carrier's facing / run and the carrier->tackler direction
+  MAN_FIRST_MARGIN: 0.04, // tackler this much closer to the carrier than to the ball = "man before ball"
   CARRIER_RUN_SPEED: 1.5, // above this the carrier's velocity defines "facing", below it his yaw
   // Foul chances (per lunge that reaches the carrier)
-  BEHIND_FOUL_P: 0.8,
-  CLUMSY_FOUL_P: 0.22, // reaches the carrier, not the ball, not from behind
-  SLIDE_MULT: 1.2,
-  POKE_MULT: 0.75,
-  AI_FOUL_MULT: 0.6, // [0.27] AI tacklers are more disciplined than a human hammering the tackle key (they lunge far less often now: PRESS_TUNING)
+  BEHIND_FOUL_P: 0.86,
+  BEHIND_SLIDE_CLIP_P: 0.56, // slide from behind even when grazing the ball (through the legs)
+  CLUMSY_FOUL_P: 0.58, // reaches the carrier, not the ball, not from behind (slides scale up via SLIDE_MULT)
+  SLIDE_RECKLESS_P: 0.34, // side / diagonal slide that scythes into the carrier's body while reaching the ball
+  SLIDE_RECKLESS_DIST: 1.55, // max tackler->carrier distance to count as scything into the legs
+  SLIDE_MULT: 1.35,
+  POKE_MULT: 0.55,
+  AI_FOUL_MULT: 0.72, // AI tacklers stay slightly more disciplined than a human spamming slide
   BOOKED_AI_MULT: 0.5, // ...and a booked AI player even more so
-  BOX_AI_MULT: 0.75, // ...and so is an AI defender in his own penalty area
+  BOX_AI_MULT: 0.78, // ...and so is an AI defender in his own penalty area
   DEF_SKILL_K: 0.006, // chance * (1 - (def - 70) * K): good defenders foul a little less
   // Cards
   RECKLESS_SPEED: 9.2, // reckless (yellow) = a slide from behind at >= this speed... [10.5; scaled with PACE_TUNING.LUNGE_SPEED]
@@ -92,6 +95,14 @@ export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCa
     kind = 'behind';
   } else if (bodyHit) {
     p = F.CLUMSY_FOUL_P;
+    kind = 'clumsy';
+  } else if (slide && fromBehind && lateBy > -0.18) {
+    // Sliding from behind through the carrier's legs — even a slight touch on the ball is risky
+    p = F.BEHIND_SLIDE_CLIP_P;
+    kind = 'behind';
+  } else if (slide && distToCarrier <= F.SLIDE_RECKLESS_DIST && lateBy > -0.14 && cosA < 0.35) {
+    // Reckless side / diagonal slide crashing into the player's body (clean front ball-first slides stay 0%)
+    p = F.SLIDE_RECKLESS_P * clamp(speed / 9.0, 0.75, 1.3);
     kind = 'clumsy';
   }
   if (p <= 0) return null;

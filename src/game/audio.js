@@ -797,6 +797,12 @@ export class MatchAudio {
       case 'tackle_fail':
         this.playBrickCrunch(0.32);
         break;
+      case 'foul': {
+        const hard = Boolean(evt.booking === 'red' || evt.booking === 'yellow' || evt.slide || evt.fromBehind);
+        this.playKick(hard ? 0.88 : 0.68);
+        this.playBrickCrunch(evt.booking === 'red' ? 1.2 : hard ? 1.05 : 0.88);
+        break;
+      }
       case 'gk_dive':
         this.playDiveWhoosh();
         break;

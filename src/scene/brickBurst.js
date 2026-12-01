@@ -31,6 +31,8 @@ export const BRICK_FX = {
   // ball won & saves
   TACKLE_COUNT: 42,
   TACKLE_SLIDE_BONUS: 20,
+  FOUL_COUNT: 56,
+  FOUL_HARD_BONUS: 24,
   INTERCEPT_COUNT: 34,
   BLOCK_COUNT: 24,
   SAVE_COUNT: 20,
@@ -38,6 +40,7 @@ export const BRICK_FX = {
   FAIL_COUNT: 14, // body tackle that bounced off
   RING_RADIUS_TACKLE: 4.6,
   RING_RADIUS_SLIDE: 5.4,
+  RING_RADIUS_FOUL: 5.8,
   RING_RADIUS_INTERCEPT: 3.8,
   RING_RADIUS_SAVE: 4.8,
   RING_SEC: 0.5,
@@ -636,6 +639,85 @@ export class BrickBurst {
         this._pop(evt.kind === 'smother' ? 'Pewny chwyt!' : 'Parada!', pos.x, Math.max(3.3, (pos.y ?? 1.2) + 1.8), pos.z, 'gk');
       }
       return spec ? 0.95 : diving ? 0.55 : 0.2;
+    }
+
+    if (type === 'foul') {
+      const victim = this._player(evt.victimId);
+      const fouler = this._player(evt.playerId);
+      const pos = victim?.pos || evt.pos || fouler?.pos;
+      if (!pos) return 0;
+      const foulerTeam = evt.team === 'blue' ? 'blue' : 'red';
+      const victimTeam = evt.victimTeam === 'blue' ? 'blue' : 'red';
+      const isRed = evt.booking === 'red';
+      const isYellow = evt.booking === 'yellow';
+      const isHard = Boolean(isRed || isYellow || evt.slide || evt.fromBehind || evt.restart === 'penalty');
+      const count = BRICK_FX.FOUL_COUNT + (isHard ? BRICK_FX.FOUL_HARD_BONUS : 0) + (isRed ? 14 : 0);
+
+      // Directional splash pushing bricks outward from the fouler through the victim
+      let dx = 0;
+      let dz = 0;
+      if (victim?.pos && fouler?.pos) {
+        dx = victim.pos.x - fouler.pos.x;
+        dz = victim.pos.z - fouler.pos.z;
+        const l = Math.hypot(dx, dz);
+        if (l > 0.05) {
+          dx /= l;
+          dz /= l;
+        } else {
+          dx = 0;
+          dz = 0;
+        }
+      }
+
+      // Main torso/kit LEGO brick explosion
+      this._burst({
+        x: pos.x,
+        z: pos.z,
+        y: 0.72,
+        dx,
+        dz,
+        fwd: 0.35,
+        count,
+        speed: isHard ? [4.6, 12.8] : [3.8, 10.6],
+        up: isHard ? [6.2, 14.2] : [5.2, 12.0],
+        palette: [PALETTE[victimTeam], PALETTE[victimTeam], PALETTE[foulerTeam], PALETTE.line, PALETTE.turf],
+        scale: [0.78, 1.24],
+        life: [1.05, 1.85],
+        carry: victim?.vel || fouler?.vel || null,
+      });
+
+      // Low turf splash from the collision / cleats ripping up grass studs
+      this._burst({
+        x: pos.x,
+        z: pos.z,
+        y: 0.14,
+        dx,
+        dz,
+        fwd: 0.45,
+        count: isHard ? 22 : 14,
+        speed: [3.0, 8.2],
+        up: [3.4, 8.4],
+        palette: [PALETTE.turf, PALETTE.turf, PALETTE.line],
+        scale: [0.6, 1.0],
+        life: [0.75, 1.35],
+      });
+
+      const ringColor = isRed ? 0xff1e38 : isYellow ? 0xffb81c : 0xff5a2a;
+      this._ring(pos.x, pos.z, BRICK_FX.RING_RADIUS_FOUL + (isHard ? 0.9 : 0), ringColor, isHard ? 1.35 : 1.05);
+      this._ring(pos.x, pos.z, 3.2, 0xffffff, 0.9);
+
+      const label =
+        evt.restart === 'penalty'
+          ? 'Karny!'
+          : isRed
+            ? 'Czerwona!'
+            : isYellow
+              ? 'Żółta kartka!'
+              : evt.slide && evt.fromBehind
+                ? 'Brutalny faul!'
+                : 'Faul!';
+      this._pop(label, pos.x, 3.65, pos.z, victimTeam);
+      return isHard ? 1.0 : 0.85;
     }
 
     if (type === 'tackle_fail') {

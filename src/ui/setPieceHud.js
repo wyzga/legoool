@@ -37,12 +37,13 @@ const H = SET_PIECE_HUD_TUNING;
 const SHOT_TYPES = new Set(['penalty', 'free_kick']);
 
 export class SetPieceHud {
-  constructor({ engine, world, audio = null, hud = null, container }) {
+  constructor({ engine, world, audio = null, hud = null, container, isBusy = null }) {
     this.engine = engine;
     this.world = world;
     this.audio = audio;
     this.hud = hud;
     this.container = container;
+    this.isBusy = typeof isBusy === 'function' ? isBusy : null;
     this.pose = { position: new THREE.Vector3(), lookAt: new THREE.Vector3(), fov: 42 };
     this.camMode = null; // null | 'taker' | 'keeper' | 'follow'
     this.followT = 0;
@@ -181,38 +182,35 @@ export class SetPieceHud {
     const rest = shot.restPos;
     const gx = shot.goalX;
     const pose = this.pose;
-    if (sp.team === 'red') {
-      const pen = sp.type === 'penalty';
-      const back = pen ? H.PEN_CAM_BACK : H.FK_CAM_BACK;
-      const up = pen ? H.PEN_CAM_UP : H.FK_CAM_UP;
-      const side = pen ? H.PEN_CAM_SIDE : H.FK_CAM_SIDE;
-      let dx = gx - rest.x;
-      let dz = -rest.z;
-      const l = Math.hypot(dx, dz) || 1;
-      dx /= l;
-      dz /= l;
-      // off to the side the taker is not on (he lines up on the aim)
-      const s = Math.sign(shot.aim.z - rest.z) || 1;
-      pose.position.set(rest.x - dx * back - dz * side * -s, up, rest.z - dz * back + dx * side * -s);
-      // a point just in front of the goal mouth, on the ball-goal line
-      const k = pen ? 1.2 : 3.0;
-      pose.lookAt.set(gx - dx * k, pen ? 1.05 : 1.25, -dz * k);
-      pose.fov = pen ? H.PEN_FOV : H.FK_FOV;
-      this._hold('taker');
-    } else {
-      // blue penalty: from inside the red goal, behind the keeper (the human picks his dive)
-      const aRed = state.attackDir?.red ?? 1;
-      const ogx = -aRed * 30;
-      pose.position.set(ogx - aRed * H.KEEPER_CAM_BEHIND, H.KEEPER_CAM_UP, 0);
-      pose.lookAt.set(rest.x, 0.85, rest.z);
-      pose.fov = H.KEEPER_FOV;
-      this._hold('keeper');
-    }
+    const pen = sp.type === 'penalty';
+    const back = pen ? H.PEN_CAM_BACK : H.FK_CAM_BACK;
+    const up = pen ? H.PEN_CAM_UP : H.FK_CAM_UP;
+    const side = pen ? H.PEN_CAM_SIDE : H.FK_CAM_SIDE;
+    let dx = gx - rest.x;
+    let dz = -rest.z;
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l;
+    dz /= l;
+    // Behind the striker looking at goal for both attacking and defending penalties so the striker,
+    // ball, and goalkeeper are all in frame. Keep a fixed side offset when defending so the camera
+    // never telegraphs the AI taker's corner.
+    const s = sp.team === 'red' ? Math.sign(shot.aim.z - rest.z) || 1 : 1;
+    pose.position.set(rest.x - dx * back - dz * side * -s, up, rest.z - dz * back + dx * side * -s);
+    // a point just in front of the goal mouth, on the ball-goal line
+    const k = pen ? 1.2 : 3.0;
+    pose.lookAt.set(gx - dx * k, pen ? 1.05 : 1.25, -dz * k);
+    pose.fov = pen ? H.PEN_FOV : H.FK_FOV;
+    this._hold(sp.team === 'red' ? 'taker' : 'keeper');
   }
 
   // ------------------------------------------------------------------ per frame
   update(state, dt) {
     if (!state) return;
+    if (this.isBusy?.()) {
+      if (this.camMode) this._release();
+      this._drawOverlay(state, null, null);
+      return;
+    }
     const sp = state.phase === 'set_piece' ? state.setPiece : null;
     const shotPiece = sp && SHOT_TYPES.has(sp.type) && sp.shot;
     const framed = shotPiece && sp.takerSet && (sp.type === 'penalty' || sp.team === 'red');

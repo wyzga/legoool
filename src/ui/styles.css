@@ -1789,8 +1789,9 @@ body.match-paused .replay-wipe * {
   height: 114px;
 }
 
-/* --- Contextual controls --- */
+/* --- Contextual controls (hidden during live play; full controls stay in Pause) --- */
 .hud-controls-hint {
+  display: none !important;
   position: absolute;
   right: 24px;
   bottom: 22px;

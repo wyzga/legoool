@@ -1160,6 +1160,21 @@ export class LegoPlayerVisual {
     this._face.holdTimer = Math.max(this._face.holdTimer, sec);
   }
 
+  /** Force a dramatic cartoon LEGO pratfall + wince expression on a foul impact. */
+  triggerFoulFall(dur = 1.25) {
+    this._stun = {
+      kind: 'fall',
+      t: 0,
+      dur,
+      dir: Math.random() < 0.5 ? -1 : 1,
+      mirror: Math.random() < 0.5,
+    };
+    this._tackle = null;
+    this._kick = null;
+    this._fidget = null;
+    this.triggerExpression('wince', dur + 0.35);
+  }
+
   /**
    * Shot charge read-out: the arc on the grass and the gauge over the head. Colour = what the shot will be:
    * gold, a placed shot; orange, harder but less accurate (from SHOT_TUNING.POWER_SAFE); flashing red,
@@ -2716,6 +2731,17 @@ export class PlayerMeshFactory {
     });
     visual.ownedMaterials = fig.materials;
     visual.kitColor = new THREE.Color(baseHex); // sleeve / jersey colour (super shot arm debris)
+    visual.partColors = {
+      jersey: baseHex,
+      shorts: isGkKit ? baseHex : team === 'red' ? '#F4F6F9' : '#0A2C6B',
+      socks: isGkKit ? baseHex : team === 'red' ? '#A60615' : '#0340A8',
+      skin: skinHex,
+      hair: hairHex,
+      boot: '#181C22',
+      bootStripe: stripeHex,
+      glove: isGkKit ? gloveHex : null,
+      longSleeves: Boolean(isGkKit),
+    };
     return visual;
   }
 
@@ -2762,6 +2788,17 @@ export class PlayerMeshFactory {
     });
     visual.ownedMaterials = fig.materials;
     visual.kitColor = new THREE.Color(kit.sleeve || kit.jersey);
+    visual.partColors = {
+      jersey: kit.sleeve || kit.jersey,
+      shorts: kit.shorts || kit.jersey,
+      socks: kit.socks || kit.jersey,
+      skin: skinHex,
+      hair: hairHex,
+      boot: kit.boot || '#181C22',
+      bootStripe: kit.bootAccent || '#F4F6F9',
+      glove: isGkKit ? kit.glove || '#1B2028' : null,
+      longSleeves: Boolean(isGkKit),
+    };
     return visual;
   }
 

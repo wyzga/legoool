@@ -2226,12 +2226,23 @@ export class MatchEngine {
           const isTackling = p.tackleTimer > 0.05;
           const isSlide = isTackling && p.tackleKind === 'slide';
           if (isTackling) {
-            // Sweeping slide tackle reaches wider than a rapid standing poke!
+            // Sweeping slide tackle requires real aim & timing: ball must be in front of the slide path,
+            // and crashing into the carrier's body substantially before the ball counts as a bodyHit!
             const reach = isSlide ? TACKLE_TUNING.SLIDE_REACH : TACKLE_TUNING.POKE_REACH;
-            const wonBall = distToBall <= reach;
-            const bodyHit = !wonBall && distToCarrier <= (isSlide ? 1.85 : 1.72);
+            let slideAligned = true;
+            if (isSlide && distToBall > 0.85) {
+              const sv = Math.hypot(p.vel.x, p.vel.z);
+              const sfx = sv > 0.5 ? p.vel.x / sv : Math.sin(p.yaw);
+              const sfz = sv > 0.5 ? p.vel.z / sv : Math.cos(p.yaw);
+              const bdx = (ball.pos.x - p.pos.x) / Math.max(distToBall, 1e-3);
+              const bdz = (ball.pos.z - p.pos.z) / Math.max(distToBall, 1e-3);
+              slideAligned = sfx * bdx + sfz * bdz >= -0.05;
+            }
+            const manClearlyFirst = isSlide && distToCarrier <= 1.65 && distToBall - distToCarrier > 0.14;
+            const wonBall = slideAligned && !manClearlyFirst && distToBall <= reach;
+            const bodyHit = !wonBall && distToCarrier <= (isSlide ? 1.8 : 1.68);
             if (!wonBall && !bodyHit) continue;
-            // Foul? From behind and the man before the ball, or a clumsy lunge (fouls.js) -> whistle
+            // Foul? From behind, man-first, clumsy body hit, or reckless side slide (fouls.js) -> whistle
             const foul = checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });
             if (foul) {
               this._emitEvent({ type: 'tackle_fail', team: p.team, playerId: p.id, pos: { ...currentOwner.pos } }); // contact puff
@@ -2240,8 +2251,8 @@ export class MatchEngine {
             }
             const humanTackler = this.isControlledId(p.id);
             if (wonBall) {
-              // Reaching the ball is not winning it (PRESS_TUNING.WIN_*): better from the front, harder against a
-              // carrier jogging with close control; the human's timed tackles stay reliable
+              // Reaching the ball is not winning it (PRESS_TUNING.WIN_*): standing pokes stay reliable,
+              // while slides reward clean front timing and can be ridden/skipped when attempted from bad angles
               const P = PRESS_TUNING;
               const csp = Math.hypot(currentOwner.vel.x, currentOwner.vel.z);
               const cfx = csp > 1.5 ? currentOwner.vel.x / csp : Math.sin(currentOwner.yaw);
@@ -2251,12 +2262,12 @@ export class MatchEngine {
                   ? ((p.pos.x - currentOwner.pos.x) * cfx + (p.pos.z - currentOwner.pos.z) * cfz) / distToCarrier
                   : 0;
               const shield = humanTackler || currentOwner.animState === 'sprint' ? 0 : P.WIN_SHIELD; // shielding beats the AI
-              const slideBonus = isSlide && humanTackler ? 0.08 : 0;
+              const baseWin = humanTackler ? (isSlide ? P.WIN_SLIDE_USER : P.WIN_USER) : P.WIN_AI;
+              const angleAdj = isSlide ? front * P.WIN_SLIDE_FRONT_K : Math.max(0, front) * P.WIN_FRONT_K;
               const winP = clamp(
-                (humanTackler ? P.WIN_USER : P.WIN_AI) +
-                  slideBonus +
+                baseWin +
                   (p.stats.def - currentOwner.stats.pac) * P.WIN_DEF_K +
-                  Math.max(0, front) * P.WIN_FRONT_K -
+                  angleAdj -
                   shield,
                 P.WIN_MIN,
                 P.WIN_MAX
@@ -2264,7 +2275,7 @@ export class MatchEngine {
               if (Math.random() >= winP) {
                 // The carrier rides it: the tackler stumbles (AI: backs off for a while), the carrier gets a breath
                 p.tackleTimer = 0;
-                p.stunTimer = P.MISS_STUN_SEC;
+                p.stunTimer = isSlide ? P.MISS_SLIDE_STUN_SEC : P.MISS_STUN_SEC;
                 currentOwner.stealImmuneTimer = Math.max(currentOwner.stealImmuneTimer, P.MISS_CARRIER_IMMUNE);
                 if (!humanTackler) {
                   p.pressRecover = P.FAIL_RECOVER_SEC;
@@ -2276,9 +2287,10 @@ export class MatchEngine {
             }
             if (bodyHit) {
               p.tackleTimer = 0; // the challenge is spent either way
-              if (Math.random() > FEEL_TUNING.BODY_TACKLE_WIN + (p.stats.def - currentOwner.stats.pac) * 0.006) {
-                p.stunTimer = 0.25;
-                currentOwner.stealImmuneTimer = 0.3;
+              const bodyWinBase = isSlide ? FEEL_TUNING.SLIDE_BODY_WIN : FEEL_TUNING.BODY_TACKLE_WIN;
+              if (Math.random() > bodyWinBase + (p.stats.def - currentOwner.stats.pac) * 0.006) {
+                p.stunTimer = isSlide ? 0.45 : 0.25;
+                currentOwner.stealImmuneTimer = isSlide ? 0.45 : 0.3;
                 if (!humanTackler) {
                   p.pressRecover = PRESS_TUNING.FAIL_RECOVER_SEC;
                   p.tackleCooldown *= PRESS_TUNING.FAIL_COOLDOWN_MULT;

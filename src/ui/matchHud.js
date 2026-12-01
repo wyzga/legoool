@@ -294,7 +294,7 @@ export class MatchHud {
           <canvas class="hud-minimap-canvas" data-el="minimap" width="${MINIMAP_W}" height="${MINIMAP_H}"></canvas>
         </div>
 
-        <div class="hud-controls-hint" data-el="controls-hint" aria-label="Sterowanie"></div>
+        <div class="hud-controls-hint hidden" data-el="controls-hint" aria-label="Sterowanie" hidden></div>
 
         <div class="goal-banner" data-el="goal-banner" aria-live="assertive">
           <div class="gb-inner">
@@ -497,25 +497,11 @@ export class MatchHud {
   _renderHints(hasBall, force = false) {
     const el = this._els['controls-hint'];
     if (!el) return;
-    const device = this.gamepadInfo.connected ? 'pad' : 'kb';
-    // red set piece (this._setPieceHint = { type, ready } from update()): its own title + keys
-    const sp = this._setPieceHint && SET_PIECE_HINTS[this._setPieceHint.type] ? this._setPieceHint : null;
-    const ctx = sp ? `sp-${sp.type}` : hasBall ? 'attack' : 'defend';
-    const key = `${device}:${ctx}:${sp?.ready ? 1 : 0}:${this.gamepadInfo.isPlayStation ? 'ps' : 'xb'}`;
-    if (!force && key === this._lastHintKey) return;
-    this._lastHintKey = key;
-    const def = sp ? SET_PIECE_HINTS[sp.type] : null;
-    const title = def ? `<span class="hint-title">${def.title[device]}</span>` : '';
-    const items = (def ? def[device] : HINTS[device][ctx])
-      .map(
-        ([btn, label]) =>
-          `<span class="hint-item">${device === 'pad' ? this._pad(btn) : btn === '@arrows' ? arrowKeys() : this._kb(btn)}<span>${label}</span></span>`
-      )
-      .join('');
-    el.innerHTML = title + items;
-    el.dataset.context = ctx;
-    el.classList.toggle('is-set-piece', Boolean(sp));
-    el.classList.toggle('is-waiting', Boolean(sp && !sp.ready));
+    // Live-play control legend is hidden on screen during matches (full controls stay in the Pause menu)
+    el.hidden = true;
+    el.classList.add('hidden');
+    if (el.innerHTML) el.innerHTML = '';
+    return;
   }
 
   setMuted(muted) {

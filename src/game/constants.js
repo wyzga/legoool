@@ -405,16 +405,16 @@ export const TACKLE_TUNING = Object.freeze({
   POKE_DURATION: 0.24,
   POKE_COOLDOWN: 0.5,
   POKE_SPEED_MULT: 0.94,
-  POKE_REACH: 1.9,
+  POKE_REACH: 1.72,
   POKE_DECAY: 6.2,
   POKE_STAMINA: 0.05,
-  // Slide tackle (slide: A / Pad B): sweeping, explosive, longer-reach committed slide across the grass
+  // Slide tackle (slide: A / Pad B): high-commitment sweeping slide — tighter reach, longer recovery, real foul risk
   SLIDE_DURATION: 0.42,
-  SLIDE_COOLDOWN: 0.84,
-  SLIDE_SPEED_MULT: 1.24,
-  SLIDE_REACH: 2.18,
+  SLIDE_COOLDOWN: 1.05,
+  SLIDE_SPEED_MULT: 1.2,
+  SLIDE_REACH: 1.78,
   SLIDE_DECAY: 3.3,
-  SLIDE_STAMINA: 0.11,
+  SLIDE_STAMINA: 0.12,
   // First-touch / one-touch input buffering when a friendly pass is travelling toward the controlled player:
   // the press is kept until that pass arrives (or is lost), this long at most
   FIRST_TOUCH_BUFFER_SEC: 1.6,
@@ -474,7 +474,8 @@ export const FEEL_TUNING = Object.freeze({
   // (unused now: passive body-contact steals are tuned in PRESS_TUNING.PASSIVE_* — kept for reference)
   CHALLENGE_INTERVAL: 0.3,
   PASSIVE_STEAL_BASE: 0.3,
-  BODY_TACKLE_WIN: 0.62, // lunge that reaches the carrier but not the ball
+  BODY_TACKLE_WIN: 0.42, // standing lunge that reaches the carrier but not the ball
+  SLIDE_BODY_WIN: 0.22, // missed slide that hits the carrier instead of the ball
   CURVE_DECAY: 0.9,
 });
 
@@ -541,14 +542,17 @@ export const PRESS_TUNING = Object.freeze({
   // WIN_SHIELD when the carrier is jogging with close control (not sprinting; vs AI tacklers only — the human's
   // timing is his skill). Clamped to WIN_MIN..WIN_MAX.
   WIN_AI: 0.32,
-  WIN_USER: 0.88,
+  WIN_USER: 0.78,
+  WIN_SLIDE_USER: 0.58, // slides require front/clean timing; reckless side/back slides lose reliability & risk fouls
+  WIN_SLIDE_FRONT_K: 0.24, // bonus for clean head-on slide, penalty when chasing from behind
   WIN_DEF_K: 0.006,
   WIN_FRONT_K: 0.1,
   WIN_SHIELD: 0.15,
-  WIN_MIN: 0.2,
-  WIN_MAX: 0.95,
-  MISS_STUN_SEC: 0.3, // beaten tackler stumbles...
-  MISS_CARRIER_IMMUNE: 0.5, // ...and the carrier is safe from the next challenge this long
+  WIN_MIN: 0.18,
+  WIN_MAX: 0.9,
+  MISS_STUN_SEC: 0.38, // beaten tackler stumbles...
+  MISS_SLIDE_STUN_SEC: 0.52, // ...a missed slide leaves you briefly sprawled on the turf
+  MISS_CARRIER_IMMUNE: 0.55, // ...and the carrier is safe from the next challenge this long
   // Passive body contact (no lunge), AI defenders: within PASSIVE_REACH of the ball a challenge roll every
   // PASSIVE_INTERVAL_AI s with chance BASE + (def - pac) * PASSIVE_DEF_K (+ SPRINT bonus), clamped MIN..MAX
   PASSIVE_REACH: 1.0, // [1.05]
