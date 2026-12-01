@@ -315,6 +315,7 @@ export const PASS_TUNING = Object.freeze({
   THROUGH_ARRIVE_SPEED: 6.6,
   THROUGH_MAX_SPEED: 28.5,
   LEAD_MULT: 0.9, // receiver velocity lead * travel time
+  THROUGH_MIN_RUN_SPEED: 8.0, // runner will sprint onto a through ball even if jogging when it is struck
   THROUGH_LEAD_EXTRA: 2.6, // extra space ahead of the runner
   // Driven long pass: when the pass needs more than MAX_SPEED the launch gets lift, up to DRIVEN_VY once it is
   // DRIVEN_SPAN u/s short (kept under the volley height of aerials.js: a low skimming ball, not a lob)
@@ -335,6 +336,7 @@ export const PASS_AIM_TUNING = Object.freeze({
   LOB_IDEAL_DIST: 19, // lob: DIST_W per unit either side
   DIST_W: 0.5,
   GROUND_REACH: 21, // a rolling pass is spent about here (PASS_TUNING.MAX_SPEED)...
+  THROUGH_REACH: 27, // ...while a through ball is struck harder (PASS_TUNING.THROUGH_MAX_SPEED)
   OVERREACH_W: 3, // ...so a man further away costs this much more per unit
   FWD_W: 0.1, // forward gain (units up the pitch, clamped to +-FWD_CLAMP): ground pass
   FWD_LOB_W: 0.3,
@@ -358,7 +360,8 @@ export const RECEIVE_TUNING = Object.freeze({
   RUN_SPEED_K: 0.92, // share of his top speed the plan relies on
   MAX_Y: 1.7, // ball centre low enough to take down (pickup height is 1.85)
   STICK_BIAS_SEC: 0.12, // a point straight along the held stick may be this much later than the earliest one
-  THROUGH_BIAS_SEC: 0.3, // through ball with the stick at rest: the same pull towards the opponents' goal
+  THROUGH_BIAS_SEC: 0.3, // fallback through-ball bias when no explicit target spot is stored
+  THROUGH_STICK_SHIFT: 3.5, // fresh stick shifts a through ball's meeting spot earlier / deeper along its path
   SPRINT_DIST: 2.2, // further than this from the meeting point he sprints for it
 });
 

@@ -166,7 +166,7 @@ export class MatchEngine {
     };
     this._firstTouchBuffers = { red: null, blue: null };
     this._receivePt = { x: 0, z: 0, t: 0 }; // receiver assist scratch (_receivePoint)
-    this._passKind = { seq: -1, kind: null }; // what the pass in flight is (ball.flightSeq), for the receiver assist
+    this._passKind = { seq: -1, kind: null, toX: null, toZ: null }; // what the pass in flight is (ball.flightSeq), for the receiver assist
     this.userControlLocks = { red: false, blue: false };
 
     // Set piece state (quick 0.8s reset for throw_in, corner, goal_kick)
@@ -892,20 +892,24 @@ export class MatchEngine {
     return null;
   }
 
-  /** Remembers what kind of pass is in flight ('pass' | 'through' | 'lob'); any later launch outdates it. */
-  _markPass(kind) {
+  /** Remembers what kind of pass is in flight ('pass' | 'through' | 'lob') and its intended space spot. */
+  _markPass(kind, toX = null, toZ = null) {
     this._passKind.seq = this.ball.flightSeq || 0;
     this._passKind.kind = kind;
+    this._passKind.toX = Number.isFinite(toX) ? toX : null;
+    this._passKind.toZ = Number.isFinite(toZ) ? toZ : null;
   }
 
   /**
    * Receiver assist: the point of the ball's path where `player` takes the pass. Walks the flight ahead
    * (the stepBallPhysics integrator: drag, bounce, rolling friction) and scores every point he can be at in
-   * time: the earliest wins, a point along (biasX, biasZ) may be up to biasSec later. `headers`: a ball
-   * dropping through head height counts too (he has a header / volley armed). Writes `out` { x, z, t } and
-   * returns false when he cannot make any point in time (out = the one he is least late for).
+   * time. For ground / lob passes the earliest reachable point wins (shifted by biasX/biasZ); for a through
+   * ball with `throughTarget`, the reachable point closest to that space ahead wins so the runner sprints
+   * into space instead of braking or cutting back toward the passer. `headers`: a ball dropping through head
+   * height counts too (he has a header / volley armed). Writes `out` { x, z, t } and returns false when he
+   * cannot make any point in time (out = the one he is least late for).
    */
-  _receivePoint(player, out, biasX = 0, biasZ = 0, biasSec = 0, headers = false) {
+  _receivePoint(player, out, biasX = 0, biasZ = 0, biasSec = 0, headers = false, throughTarget = null) {
     const R = RECEIVE_TUNING;
     const ball = this.ball;
     const h = R.PRED_STEP;
@@ -926,6 +930,9 @@ export class MatchEngine {
     const run = top * (player.isGK ? PACE_TUNING.GK_SPEED_MULT : 1) * R.RUN_SPEED_K;
     const maxX = PITCH.HALF_LENGTH - 0.4;
     const maxZ = PITCH.HALF_WIDTH - 0.4;
+    const hasGoal = Boolean(throughTarget);
+    const goalX = hasGoal ? clamp(throughTarget.x + biasX * R.THROUGH_STICK_SHIFT, -maxX, maxX) : 0;
+    const goalZ = hasGoal ? clamp(throughTarget.z + biasZ * R.THROUGH_STICK_SHIFT, -maxZ, maxZ) : 0;
     let found = false;
     let bestScore = Infinity;
     let leastLate = Infinity;
@@ -969,16 +976,27 @@ export class MatchEngine {
         const d = Math.hypot(dx, dz);
         const late = Math.max(0, d - R.REACH) / run + R.REACT_SEC - t;
         if (late <= 0) {
-          const along = d > 0.5 ? (dx * biasX + dz * biasZ) / d : 0;
-          const score = t - biasSec * along;
-          if (score < bestScore) {
-            bestScore = score;
-            found = true;
-            out.x = x;
-            out.z = z;
-            out.t = t;
-          } else if (t - bestScore > 2 * biasSec) {
-            break; // nothing later can beat it
+          if (hasGoal) {
+            const score = Math.hypot(x - goalX, z - goalZ) + t * 0.15;
+            if (score < bestScore) {
+              bestScore = score;
+              found = true;
+              out.x = x;
+              out.z = z;
+              out.t = t;
+            }
+          } else {
+            const along = d > 0.5 ? (dx * biasX + dz * biasZ) / d : 0;
+            const score = t - biasSec * along;
+            if (score < bestScore) {
+              bestScore = score;
+              found = true;
+              out.x = x;
+              out.z = z;
+              out.t = t;
+            } else if (t - bestScore > 2 * biasSec) {
+              break; // nothing later can beat it
+            }
           }
         } else if (!found && late < leastLate) {
           leastLate = late;
@@ -1000,6 +1018,11 @@ export class MatchEngine {
   _receiveStep(active, move, sprinting, dt, team) {
     const R = RECEIVE_TUNING;
     const ball = this.ball;
+    const isThrough =
+      this._passKind.kind === 'through' &&
+      this._passKind.seq === (ball.flightSeq || 0) &&
+      Number.isFinite(this._passKind.toX) &&
+      Number.isFinite(this._passKind.toZ);
     let bx = 0;
     let bz = 0;
     let bias = 0;
@@ -1014,10 +1037,11 @@ export class MatchEngine {
     }
     const armed = Boolean(active.aerialIntent || this._firstTouchBuffers[team]?.playerId === active.id);
     const pt = this._receivePt;
-    const inTime = this._receivePoint(active, pt, bx, bz, bias, armed);
+    const throughTarget = isThrough ? { x: this._passKind.toX, z: this._passKind.toZ } : null;
+    const inTime = this._receivePoint(active, pt, bx, bz, bias, armed, throughTarget);
     const d = Math.hypot(pt.x - active.pos.x, pt.z - active.pos.z);
     movePlayerToward(active, pt.x, pt.z, dt, {
-      sprint: (sprinting || !inTime || d > R.SPRINT_DIST) && active.stamina > 0.1,
+      sprint: (sprinting || isThrough || !inTime || d > R.SPRINT_DIST) && active.stamina > 0.1,
       speedMult: 1.02,
       arrivalRadius: 0.3,
       facePoint: ball.pos,
@@ -1040,7 +1064,8 @@ export class MatchEngine {
       const rvx = runFwd ? target.vel.x : attackDir * 9.0;
       const rvz = runFwd ? target.vel.z : 0;
       const rl = Math.hypot(rvx, rvz) || 1;
-      const runDist = Math.min(rl * tt * T.LEAD_MULT, 9.5) + T.THROUGH_LEAD_EXTRA;
+      const runSpeed = Math.max(rl, T.THROUGH_MIN_RUN_SPEED);
+      const runDist = Math.min(runSpeed * tt * T.LEAD_MULT, 10.5) + T.THROUGH_LEAD_EXTRA;
       toX = clamp(target.pos.x + (rvx / rl) * runDist, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
       toZ = clamp(target.pos.z + (rvz / rl) * runDist, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
     } else {
@@ -1063,6 +1088,8 @@ export class MatchEngine {
     const fz = dx * sinE + dz * cosE;
 
     const throughSpeed = this._passLaunchSpeed(dist, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED);
+    const short = this._passSpeedNeeded(dist, T.THROUGH_ARRIVE_SPEED) - T.THROUGH_MAX_SPEED * WEATHER_RULES.passSpeed;
+    const vy = 0.6 + clamp(short / T.DRIVEN_SPAN, 0, 1) * (T.DRIVEN_VY - 0.6);
 
     passer.hasBall = false;
     passer.gkHoldTimer = 0;
@@ -1071,12 +1098,12 @@ export class MatchEngine {
     passer.animState = 'kick';
     passer.yaw = yawFromDir(fx, fz, passer.yaw);
 
-    launchBall(this.ball, passer, fx * throughSpeed, 0.6, fz * throughSpeed, {
+    launchBall(this.ball, passer, fx * throughSpeed, vy, fz * throughSpeed, {
       isShot: false,
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.24,
     });
-    this._markPass('through');
+    this._markPass('through', toX, toZ);
 
     if (this.isHumanTeam(passer.team) && target && !target.isGK) {
       this._setControlled(target.id, passer.team);

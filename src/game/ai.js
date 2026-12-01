@@ -91,7 +91,8 @@ export function findBestPassTarget(
       let score = -ang * A.ANGLE_W - Math.max(0, ang - A.CONE_DEG) * A.OUT_OF_CONE_W;
       score -= (isLob ? Math.abs(dist - A.LOB_IDEAL_DIST) : Math.max(0, dist - A.IDEAL_DIST)) * A.DIST_W;
       // a rolling pass that would die before it gets there
-      if (!isLob && dist > A.GROUND_REACH) score -= (dist - A.GROUND_REACH) * A.OVERREACH_W;
+      const reach = preferForward ? A.THROUGH_REACH : A.GROUND_REACH;
+      if (!isLob && dist > reach) score -= (dist - reach) * A.OVERREACH_W;
       const gain = clamp((mate.pos.x - passer.pos.x) * attackDir, -A.FWD_CLAMP, A.FWD_CLAMP);
       score += gain * (preferForward ? A.FWD_THROUGH_W : isLob ? A.FWD_LOB_W : A.FWD_W);
 
