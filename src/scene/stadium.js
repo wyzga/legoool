@@ -5,7 +5,7 @@ import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.j
 import { applyBrickCorners } from './brickCorners.js';
 import { createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
-import { LOW_END } from './perfTier.js';
+import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 
@@ -760,6 +760,10 @@ export class NightStadium {
     this.matchCutawayActive = false;
     this.nativeLedMats = [];
     this.lights = [];
+    this.hemiLight = null;
+    this.keyLight = null;
+    this.accentLights = [];
+    this._lowLighting = LOW_END;
     this.crowd = new StadiumCrowd({ cutawaySide: this.cutawaySide });
     this.elapsed = 0;
 
@@ -1244,17 +1248,20 @@ export class NightStadium {
 
   _buildLightingAndFloodlights(scene, alignedFloodlights, meta) {
     // Deep dramatic night sky ambient + dark emerald ground bounce so stadium exterior reads true NIGHT!
-    // phones: no decorative point lights (below), the ambient sky makes up a little of their light
+    // Low-end / integrated GPUs: no decorative point lights (below), ambient sky makes up a little of their light
+    this._lowLighting = LOW_END;
     const hemi = new THREE.HemisphereLight(0x5a82c4, 0x0c1b11, LOW_END ? 0.44 : 0.36);
     scene.add(hemi);
+    this.hemiLight = hemi;
     this.lights.push(hemi);
 
     // Primary crisp floodlight shadow caster
     const keyLight = new THREE.DirectionalLight(0xf2f7ff, 1.48);
     keyLight.position.set(16, 46, 22);
     keyLight.castShadow = true;
-    // phones: 1024 (a quarter of the shadow-map pixels; the pass is filled every frame)
-    keyLight.shadow.mapSize.setScalar(LOW_END ? 1024 : 2048);
+    // phones / integrated GPUs: 1024 (a quarter of the shadow-map pixels; the pass is filled every frame)
+    const shadowSize = SOFTWARE_GPU ? 512 : LOW_END ? 1024 : 2048;
+    keyLight.shadow.mapSize.setScalar(shadowSize);
     keyLight.shadow.camera.near = 10;
     keyLight.shadow.camera.far = 115;
     keyLight.shadow.camera.left = -38;
@@ -1265,6 +1272,7 @@ export class NightStadium {
     keyLight.shadow.normalBias = 0.035;
     scene.add(keyLight);
     scene.add(keyLight.target);
+    this.keyLight = keyLight;
     this.lights.push(keyLight);
 
     // Subtle cool night moonlight / opposite-stand rim fill
@@ -1315,12 +1323,15 @@ export class NightStadium {
       const rp = roofList[i];
       accentSpecs.push({ pos: rp, color: 0xffb142, intensity: 58, dist: 56 });
     }
-    // Every point light is shaded for every lit pixel of the stadium, players and crowd: phones skip
-    // these six accents (warm roof / Okrąglak / canopy glow) and keep the key, fill and pitch spots
+    // Every point light is shaded for every lit pixel of the stadium, players and crowd: phones and
+    // integrated GPUs skip these six accents (warm roof / Okrąglak / canopy glow) and keep the key,
+    // fill and pitch spots.
+    this.accentLights = [];
     for (const spec of LOW_END ? [] : accentSpecs) {
       const pl = new THREE.PointLight(spec.color, spec.intensity, spec.dist, 1.45);
       pl.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
       scene.add(pl);
+      this.accentLights.push(pl);
       this.lights.push(pl);
     }
 
@@ -1556,12 +1567,56 @@ export class NightStadium {
     this.crowd.update(step);
   }
 
+  /**
+   * Runtime lighting & shadow downgrade (called by world.js when FPS drops on an unrecognised weak GPU).
+   * Hiding the 6 decorative PointLights removes them from Three.js's active light list (NUM_POINT_LIGHTS -> 0),
+   * and disposing keyLight.shadow.map lets Three.js reallocate a smaller 1024x1024 shadow target next frame.
+   */
+  setLowEndLighting(enabled) {
+    const low = Boolean(enabled);
+    let lightsChanged = false;
+    let shadowResized = false;
+
+    if (this.accentLights.length > 0) {
+      for (const pl of this.accentLights) {
+        if (pl.visible === low) {
+          pl.visible = !low;
+          lightsChanged = true;
+        }
+      }
+    }
+    if (this.hemiLight) {
+      const wantIntensity = low ? 0.44 : 0.36;
+      if (this.hemiLight.intensity !== wantIntensity) {
+        this.hemiLight.intensity = wantIntensity;
+      }
+    }
+    if (this.keyLight?.shadow) {
+      const targetSize = SOFTWARE_GPU ? 512 : low ? 1024 : 2048;
+      if (this.keyLight.shadow.mapSize.x !== targetSize || this.keyLight.shadow.mapSize.y !== targetSize) {
+        this.keyLight.shadow.mapSize.setScalar(targetSize);
+        if (this.keyLight.shadow.map) {
+          this.keyLight.shadow.map.dispose();
+          this.keyLight.shadow.map = null;
+        }
+        shadowResized = true;
+      }
+    }
+
+    const changed = low !== this._lowLighting || lightsChanged || shadowResized;
+    this._lowLighting = low;
+    return { changed, lightsChanged, shadowResized };
+  }
+
   dispose(scene) {
     for (const l of this.lights) {
       scene?.remove(l);
       if (l.target) scene?.remove(l.target);
     }
     this.lights.length = 0;
+    this.accentLights.length = 0;
+    this.hemiLight = null;
+    this.keyLight = null;
 
     for (const g of this.goals) g.dispose();
     this.goals.length = 0;

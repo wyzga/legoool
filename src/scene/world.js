@@ -7,7 +7,7 @@ import { PlayerMeshFactory } from './playerMesh.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender } from './postfx.js';
-import { LOW_END, MAX_PIXEL_RATIO } from './perfTier.js';
+import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
@@ -34,8 +34,11 @@ export class LegoNightWorld {
       powerPreference: 'high-performance',
       alpha: false,
     });
-    // phones: the canvas (and the post FX final pass) at the scene target's 1.25 DPR, not the screen's 2-3
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+    // Inspect the actual WebGL context GPU before sizing the canvas or building stadium / PostFX
+    this.perfTier = initPerfTier(this.renderer.getContext());
+    this._pixelRatioCap = MAX_PIXEL_RATIO;
+    // phones / weak GPUs: canvas at the post-FX scene target's lower DPR, not full screen DPR
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._pixelRatioCap));
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -68,6 +71,7 @@ export class LegoNightWorld {
     this.postfx = new PostFX(this.renderer);
     this.postfx.attachCamera(this.cameraController);
     this.postfx.setFlareSources(() => this.stadium.floodlightSprites);
+    this.postfx.onQualityChange = (quality, prev, meta) => this._onPostfxQualityChange(quality, prev, meta);
     // Rain / snow / floodlight mist (world.setWeather); attached once the stadium has loaded
     this.weather = new WeatherFx(this);
 
@@ -412,10 +416,58 @@ export class LegoNightWorld {
     return this.cameraController.getScreenBasis();
   }
 
+  /**
+   * When PostFX auto-quality steps down to 'low', 'lite' or 'off', also step down heavy scene
+   * settings (2048 PCFSoft shadows -> 1024 PCF, hide the 6 decorative PointLights, cap canvas DPR)
+   * unless ?perf=high explicitly locked desktop high settings.
+   */
+  _onPostfxQualityChange(quality, _prev, meta) {
+    if (!meta?.auto || getPerfOverride() === 'high') return;
+    if (quality !== 'low' && quality !== 'lite' && quality !== 'off') return;
+    this._applyRuntimeLowEnd(quality);
+  }
+
+  _applyRuntimeLowEnd(quality) {
+    const notes = [];
+    const targetCap = quality === 'lite' || quality === 'off' ? 1 : 1.25;
+    if (targetCap < this._pixelRatioCap) {
+      this._pixelRatioCap = targetCap;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._pixelRatioCap));
+      this.resize();
+      notes.push(`DPR <= ${targetCap}`);
+    }
+
+    const lightRes = this.stadium?.setLowEndLighting?.(true);
+    if (lightRes?.lightsChanged) notes.push('accent point lights off');
+    if (lightRes?.shadowResized) notes.push('shadow map 1024');
+
+    if (this.renderer.shadowMap.type !== THREE.PCFShadowMap) {
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      // Flag lit/shadow-receiving materials once so Three.js recompiles with SHADOWMAP_TYPE_PCF
+      const seen = new Set();
+      this.scene.traverse((o) => {
+        if (!o.material) return;
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (!m || seen.has(m)) continue;
+          seen.add(m);
+          if (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial) {
+            m.needsUpdate = true;
+          }
+        }
+      });
+      notes.push('PCF shadows');
+    }
+
+    if (notes.length > 0) {
+      console.info(`[perf] low FPS (${quality}) -> ${notes.join(', ')}`);
+    }
+  }
+
   resize() {
     if (this.disposed || !this.containerEl) return;
     const width = Math.max(1, this.containerEl.clientWidth || window.innerWidth || 1280);
     const height = Math.max(1, this.containerEl.clientHeight || window.innerHeight || 720);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._pixelRatioCap));
     this.renderer.setSize(width, height, false);
     this.cameraController.setAspect(width / height);
     this.postfx?.setSize();

@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { FAN_RIG, buildKlocuchFanParts, drawKlocuchFanFace } from './klocuchFan.js';
+import { LOW_END } from './perfTier.js';
 
 function createRng(seed = 190606) {
   let s = seed >>> 0;
@@ -863,6 +864,7 @@ export function detectCrowdDensity() {
     if (c === 'low' || c === 'high') return c;
     const pf = q.get('postfx');
     if (pf === 'off' || pf === 'low') return 'low';
+    if (LOW_END) return 'low';
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
     if (coarse && Math.min(window.screen.width, window.screen.height) < 820) return 'low';
   } catch {

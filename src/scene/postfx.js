@@ -24,7 +24,7 @@
 // camera-mode switches and the draft orbit, and derives cinematic amount, focus and DOF.
 // Motion blur always follows the real camera velocity (reprojected through depth).
 import * as THREE from 'three';
-import { LOW_END } from './perfTier.js';
+import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 
 const MAX_LIGHTS = 10;
 const MAX_MB_SAMPLES = 16;
@@ -439,8 +439,9 @@ export class PostFX {
       /* no location */
     }
     this.autoQuality = q === 'auto';
-    this.quality = q === 'auto' ? (LOW_END ? 'low' : 'high') : q;
+    this.quality = q === 'auto' ? (SOFTWARE_GPU ? 'off' : LOW_END ? 'low' : 'high') : q;
     if (!this.supported) this.quality = 'off';
+    this.onQualityChange = null;
 
     // driving state
     this.cameraController = null;
@@ -651,15 +652,19 @@ export class PostFX {
   }
 
   setQuality(q) {
+    const prev = this.quality;
     if (q === 'auto') {
       this.autoQuality = true;
-      this.quality = LOW_END ? 'low' : 'high';
+      this.quality = SOFTWARE_GPU ? 'off' : LOW_END ? 'low' : 'high';
     } else if (QUALITY_ORDER.includes(q)) {
       this.autoQuality = false;
       this.quality = q;
     }
     if (!this.supported) this.quality = 'off';
     this._perf.warm = 2;
+    if (this.quality !== prev) {
+      this.onQualityChange?.(this.quality, prev, { auto: false });
+    }
     return this.quality;
   }
 
@@ -1141,7 +1146,7 @@ export class PostFX {
 
   _watchPerf(step) {
     const p = this._perf;
-    if (!this.autoQuality || this.quality === 'off' || this.quality === 'lite') return;
+    if (!this.autoQuality || this.quality === 'off') return;
     if (typeof document !== 'undefined' && document.hidden) return;
     if (p.warm > 0) {
       p.warm -= step;
@@ -1153,16 +1158,25 @@ export class PostFX {
     const avg = p.acc / p.n;
     p.acc = 0;
     p.n = 0;
-    // ~42 fps or worse for two windows in a row -> step down one level
-    if (avg > 0.024) p.bad += 1;
+    // On 'lite', only drop to 'off' when severely slow (< ~22 fps); higher tiers step down below ~42 fps.
+    const threshold = this.quality === 'lite' ? 0.045 : 0.024;
+    if (avg > threshold) p.bad += 1;
     else p.bad = 0;
     if (p.bad >= 2) {
       p.bad = 0;
-      const i = QUALITY_ORDER.indexOf(this.quality);
-      // floor at 'lite': it is cheaper than the direct render on high-DPR screens; 'off' only by request
-      this.quality = QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf('lite'), i + 1)];
+      const prev = this.quality;
+      const i = QUALITY_ORDER.indexOf(prev);
+      // Severe slowdown on 'high' (< ~28 fps): jump straight to 'low' so scene shadows/lights step down too.
+      const nextIdx =
+        prev === 'high' && avg > 0.036
+          ? QUALITY_ORDER.indexOf('low')
+          : Math.min(QUALITY_ORDER.length - 1, i + 1);
+      this.quality = QUALITY_ORDER[nextIdx];
       p.warm = 2.5;
-      console.info(`[postfx] slow frames (${(avg * 1000).toFixed(1)} ms) -> quality ${this.quality}`);
+      if (this.quality !== prev) {
+        console.info(`[postfx] slow frames (${(avg * 1000).toFixed(1)} ms) -> quality ${this.quality}`);
+        this.onQualityChange?.(this.quality, prev, { avgFrameMs: avg * 1000, auto: true });
+      }
     }
   }
 

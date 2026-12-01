@@ -16,6 +16,7 @@
 // Drops are lit from the 10 floodlight masts (cone falloff + forward scattering toward the
 // camera), so the rain reads mostly where the beams cut through it.
 import * as THREE from 'three';
+import { LOW_END } from './perfTier.js';
 
 const MAX_MASTS = 10;
 const MAX_INSTANCES = 10000;
@@ -272,16 +273,6 @@ float wxNoise(vec2 p) {
 }
 `;
 
-function detectMobile() {
-  try {
-    if (navigator.userAgentData?.mobile) return true;
-    if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) return true;
-    return Boolean(window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820);
-  } catch {
-    return false;
-  }
-}
-
 export class WeatherFx {
   constructor(world) {
     this.world = world;
@@ -289,7 +280,6 @@ export class WeatherFx {
     this.look = WEATHER_LOOKS.clear;
     this.time = 0;
     this.age = 0;
-    this.mobile = detectMobile();
     this._attached = false;
     this._v = new THREE.Vector3();
     this._fwd = new THREE.Vector3();
@@ -498,7 +488,7 @@ export class WeatherFx {
     if (!L.particles) return 0;
     const q = this.world.postfx?.quality || 'high';
     let f = QUALITY_SCALE[q] ?? 1;
-    if (this.mobile) f = Math.min(f, 0.42);
+    if (LOW_END) f = Math.min(f, 0.42);
     return Math.min(MAX_INSTANCES, Math.round(L.particles * f));
   }
 
