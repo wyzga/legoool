@@ -1829,12 +1829,13 @@ body.match-paused .replay-wipe * {
   transition: opacity 0.2s ease;
 }
 
-/* --- Goal banner --- */
+/* --- Goal banner (lower-third at the bottom so the pitch & scorer stay unobstructed) --- */
 .goal-banner {
   position: absolute;
   left: 50%;
-  top: 62%;
-  transform: translate(-50%, -50%);
+  top: auto;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
   display: none;
   pointer-events: none;
 }
@@ -2922,7 +2923,9 @@ body.match-paused .replay-wipe * {
   }
 
   .goal-banner {
-    top: 50%;
+    top: auto;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
     width: calc(100% - 20px);
   }
 
@@ -3646,10 +3649,12 @@ body.is-touch .pause-controls {
   }
 }
 
-/* Goal banner on short screens: compact 54px row, raised above the touch buttons */
+/* Goal banner on short screens: compact 54px lower-third at the bottom */
 @media (max-height: 500px) {
   .goal-banner {
-    top: 38%;
+    top: auto;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
     width: auto;
     max-width: calc(100vw - 20px);
   }

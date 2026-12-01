@@ -34,7 +34,7 @@ export const CELEBRATIONS = Object.freeze([
 ]);
 
 const TIMING = Object.freeze({
-  CHOICE_WINDOW: 1.2, // human pick window (s) from the goal
+  CHOICE_WINDOW: 3.0, // human pick window (s) from the goal
   AI_PICK_AT: 0.5, // AI goals / no input: run off for a moment, then celebrate
   CAMERA_HOLD: 0.3, // keep the net-bulge goal shot this long before swooping to the scorer
   TEAMMATES_AT: 0.4, // teammates set off toward the scorer this long after the goal

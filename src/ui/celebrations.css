@@ -149,7 +149,7 @@
 
 .celeb-layer.is-choosing .celeb-timer i {
   animation: celebDrain linear both;
-  animation-duration: 1.2s;
+  animation-duration: 3.0s;
 }
 
 .celeb-layer.is-done .celeb-timer i {
@@ -165,11 +165,11 @@
   }
 }
 
-/* --- Skip hint --- */
+/* --- Skip hint (bottom-right, clear of the bottom-centred goal banner) --- */
 .celeb-skip {
   position: absolute;
-  left: 50%;
-  bottom: 9%;
+  right: max(22px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   gap: 8px;
@@ -187,14 +187,14 @@
   cursor: pointer;
   pointer-events: none;
   opacity: 0;
-  transform: translate(-50%, 6px);
+  transform: translateY(6px);
   transition: opacity 0.25s ease, transform 0.3s var(--ease-out, ease-out);
   touch-action: manipulation;
 }
 
 .celeb-layer.can-skip .celeb-skip {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translateY(0);
   pointer-events: auto;
 }
 
@@ -226,10 +226,12 @@
 
   .celeb-skip,
   .celeb-layer[data-device='touch'] .celeb-skip {
-    bottom: max(10px, env(safe-area-inset-bottom));
-    height: 32px;
-    padding: 0 14px;
-    font-size: 12px;
+    top: calc(max(6px, env(safe-area-inset-top)) + 36px);
+    right: max(8px, env(safe-area-inset-right));
+    bottom: auto;
+    height: 30px;
+    padding: 0 12px;
+    font-size: 11px;
   }
 }
 
