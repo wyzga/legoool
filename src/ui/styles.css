@@ -3128,30 +3128,50 @@ body.is-touch .pause-controls {
 }
 
 /* ==========================================================================
-   Short screens (phones in landscape, up to 520px tall)
-   Draft scrolls as one page, the pause menu fits without scrolling, and the
-   HUD keeps both bottom corners clear for the touch stick and action buttons.
+   Short screens (phones in landscape, up to 540px tall)
+   Native 3-column Draft (both benches + roster visible at once), centered
+   no-scroll Pause menu, pinned Full-Time summary actions, and clean HUD.
    ========================================================================== */
-@media (max-height: 520px) {
-  /* --- Draft: one compact top bar --- */
+@media (max-height: 540px) and (orientation: landscape) {
+  .draft-shell {
+    height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+
+  /* --- Draft: one compact top bar (horizontally scrollable on very narrow phones, never clipped) --- */
   .draft-topbar {
     flex-wrap: nowrap;
-    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
     min-height: 0;
-    padding: 4px max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
+    padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
+  }
+
+  .draft-topbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .draft-menu-back-btn {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 11px;
+    gap: 4px;
   }
 
   .wordmark {
-    gap: 6px;
+    gap: 4px;
+    flex: none;
   }
 
-  .wordmark-crest .crest {
-    height: 24px;
+  .wordmark-crest {
+    display: none;
   }
 
   .wordmark-logo {
-    height: 36px;
-    margin: -6px 0;
+    height: 26px;
+    margin: 0;
   }
 
   .draft-heading,
@@ -3162,8 +3182,10 @@ body.is-touch .pause-controls {
 
   .draft-settings {
     display: flex;
+    flex-wrap: nowrap;
     margin-left: auto;
-    gap: 6px;
+    gap: 5px;
+    flex: none;
     min-width: 0;
   }
 
@@ -3180,52 +3202,299 @@ body.is-touch .pause-controls {
   }
 
   .pill-btn {
-    height: 26px;
-    padding: 0 7px;
-    font-size: 11px;
+    height: 24px;
+    padding: 0 6px;
+    font-size: 10.5px;
   }
 
   .stadium-peek-btn {
     order: 0;
     margin-left: 0;
-    height: 28px;
-    padding: 0 8px;
+    height: 26px;
+    padding: 0 7px;
     font-size: 11px;
+    gap: 4px;
   }
 
-  /* Benches: slim plates */
+  /* --- Draft body: true 3-column horizontal layout (Red bench | Roster | Blue bench) --- */
+  .draft-body {
+    display: grid;
+    grid-template-columns: minmax(144px, 21vw) minmax(0, 1fr) minmax(144px, 21vw);
+    grid-template-rows: minmax(0, 1fr);
+    align-content: stretch;
+    gap: 6px;
+    padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  .team-bench,
+  .draft-roster-panel {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .team-bench-red {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .draft-roster-panel {
+    grid-column: 2;
+    grid-row: 1;
+    order: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .team-bench-blue {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  /* Benches: 6 ultra-slim rows fit vertically with zero scrolling */
   .bench-plate {
-    padding: 3px 16px 3px 8px;
+    padding: 3px 14px 3px 7px;
+    gap: 5px;
   }
 
   .bench-title {
-    font-size: 14px;
+    font-size: 12px;
+  }
+
+  .bench-role,
+  .bench-foot {
+    display: none;
   }
 
   .bench-meta {
     flex-direction: row;
     align-items: center;
-    gap: 6px;
-    padding: 0 8px;
+    gap: 5px;
+    padding: 0 6px;
+    font-size: 10px;
   }
 
-  .bench-foot {
+  .bench-slots {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    gap: 0;
+    padding: 2px 0;
+  }
+
+  .bench-slots > li {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 28px;
+    max-height: none;
+  }
+
+  .bench-slots li + li .bench-slot {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .bench-slot,
+  .bench-slot.is-filled {
+    display: grid;
+    grid-template-columns: 22px 22px minmax(0, 1fr) auto;
+    grid-template-rows: 1fr;
+    flex-direction: row;
+    align-items: center;
+    column-gap: 5px;
+    row-gap: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 2px 6px;
+  }
+
+  .bench-slot .slot-role-tag {
+    grid-column: 1;
+    grid-row: 1;
+    order: 0;
+    font-size: 9px;
+  }
+
+  .slot-portrait {
+    grid-column: 2;
+    grid-row: 1;
+    order: 0;
+    width: 22px;
+    height: 25px;
+    min-height: 0;
+    aspect-ratio: auto;
+  }
+
+  .slot-num-tag {
     display: none;
   }
 
-  /* --- Draft footer: one row --- */
+  .slot-name,
+  .slot-empty-label {
+    grid-column: 3;
+    grid-row: 1;
+    order: 0;
+    align-self: center;
+    font-size: 11px;
+  }
+
+  .slot-ovr {
+    display: block;
+    grid-column: 4;
+    grid-row: 1;
+    font-size: 13px;
+  }
+
+  /* Roster toolbar & compact card grid */
+  .roster-toolbar {
+    position: static;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 4px 6px;
+    flex: none;
+  }
+
+  .roster-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .team-switcher {
+    display: flex;
+    flex: none;
+  }
+
+  .team-switcher .team-tab-btn {
+    flex: none;
+  }
+
+  .team-tab-btn,
+  .action-btn {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
+
+  .filter-chips {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .filter-chip {
+    height: 24px;
+    padding: 4px 5px 0;
+    font-size: 10.5px;
+  }
+
+  .filter-chip::after {
+    left: 5px;
+    right: 5px;
+  }
+
+  .filter-chip-count {
+    display: none;
+  }
+
+  .toolbar-actions {
+    flex: none;
+    margin-left: auto;
+    gap: 4px;
+  }
+
+  .toolbar-actions .action-btn {
+    flex: none;
+  }
+
+  .draft-roster-panel .roster-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 5px;
+    padding: 6px;
+  }
+
+  .pc-photo {
+    aspect-ratio: 1 / 1;
+  }
+
+  .pc-rating {
+    min-width: 24px;
+    padding: 2px 4px;
+  }
+
+  .pc-rating b {
+    font-size: 13px;
+  }
+
+  .pc-rating i {
+    font-size: 8px;
+    margin-top: 1px;
+  }
+
+  .pc-trait {
+    top: 28px;
+    padding: 1px 4px;
+    font-size: 8px;
+  }
+
+  .pc-num {
+    top: 2px;
+    right: 4px;
+    font-size: 12px;
+  }
+
+  .card-picked-ribbon {
+    padding: 2px 4px;
+    font-size: 8.5px;
+  }
+
+  .pc-body {
+    padding: 4px 5px 5px;
+  }
+
+  .pc-first {
+    display: none;
+  }
+
+  .pc-name {
+    font-size: 11.5px;
+  }
+
+  .pc-stats {
+    gap: 2px;
+    margin-top: 3px;
+    padding-top: 3px;
+  }
+
+  .pc-stat i {
+    font-size: 7.5px;
+  }
+
+  .pc-stat b {
+    font-size: 10.5px;
+  }
+
+  /* --- Draft footer: one slim row --- */
   .draft-footer {
     flex-wrap: nowrap;
     gap: 8px;
     min-height: 0;
-    padding: 4px max(10px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom))
-      max(10px, env(safe-area-inset-left));
+    padding: 4px max(8px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
   }
 
   .draft-status-msg {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: 12px;
+    font-size: 11px;
   }
 
   .draft-pad-hint {
@@ -3235,17 +3504,69 @@ body.is-touch .pause-controls {
   .start-match-cta {
     flex: none;
     width: auto;
-    height: 36px;
-    padding: 0 18px 0 22px;
-    font-size: 16px;
+    height: 32px;
+    padding: 0 14px 0 18px;
+    font-size: 14px;
   }
 
-  /* --- Pause: compact menu on the left fits without scrolling, table scrolls beside it --- */
+  /* --- Pause: compact menu on desktop short screens, centered 2-col card on touch phones --- */
   .pause-layout {
     display: grid;
     grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
     height: 100%;
     overflow: hidden;
+  }
+
+  body.is-touch .pause-layout {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+
+  body.is-touch .pause-menu {
+    width: min(560px, 100%);
+    max-height: 100%;
+    display: grid;
+    grid-template-columns: minmax(170px, 1fr) minmax(210px, 1.15fr);
+    grid-template-rows: auto auto auto;
+    align-content: center;
+    column-gap: 18px;
+    row-gap: 4px;
+    padding: 14px 18px;
+    border: 1px solid var(--line-strong);
+    border-top: 3px solid var(--red);
+  }
+
+  body.is-touch .pause-crest {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+  }
+
+  body.is-touch .pause-title {
+    grid-column: 1;
+    grid-row: 1;
+    padding-left: 38px;
+  }
+
+  body.is-touch .pause-score {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 8px;
+  }
+
+  body.is-touch .pause-meta {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  body.is-touch .modal-actions-stack {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    margin-top: 0;
+    align-self: center;
   }
 
   .pause-menu {
@@ -3258,18 +3579,18 @@ body.is-touch .pause-controls {
       max(14px, env(safe-area-inset-left));
   }
 
-  .pause-menu > :not(.pause-crest):not(.pause-title) {
+  body:not(.is-touch) .pause-menu > :not(.pause-crest):not(.pause-title) {
     grid-column: 1 / -1;
   }
 
   .pause-crest .crest {
-    height: 28px;
+    height: 26px;
     margin: 0;
   }
 
   .pause-title {
     align-self: center;
-    font-size: 30px;
+    font-size: 26px;
   }
 
   .pause-score {
@@ -3295,9 +3616,9 @@ body.is-touch .pause-controls {
   }
 
   .modal-btn {
-    height: 34px;
+    height: 32px;
     padding: 0 12px;
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .pause-controls {
@@ -3305,169 +3626,48 @@ body.is-touch .pause-controls {
     font-size: 12px;
   }
 
-  /* --- Full time: tighter card, the backdrop scrolls if it still overflows --- */
+  /* --- Full time: tighter card pinned inside viewport --- */
   .hud-fulltime {
     padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
   }
 
   .ft-card {
-    padding: 12px 16px;
+    padding: 10px 14px;
   }
 
   .ft-headline {
-    font-size: 24px;
+    font-size: 22px;
   }
 
   .ft-board {
-    margin-top: 8px;
+    margin-top: 6px;
   }
 
   .ft-board-row {
-    height: 36px;
+    height: 34px;
   }
 
   .ft-score {
-    font-size: 26px;
+    font-size: 24px;
   }
 
   .ft-team {
-    font-size: 15px;
+    font-size: 14px;
   }
 
   .ft-crest .crest {
-    height: 26px;
+    height: 24px;
   }
 }
 
-/* Draft body on phones in landscape: benches side by side, then the roster; it all scrolls */
-@media (max-height: 520px) and (max-width: 1100px) {
-  .draft-body {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: max-content max-content;
-    align-content: start;
-    gap: 8px;
-    padding: 8px max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  /* rows size to content (the body scrolls), so nothing may shrink to zero */
-  .team-bench,
-  .draft-roster-panel {
-    min-height: min-content;
-  }
-
-  .team-bench-red {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .team-bench-blue {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .draft-roster-panel {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    min-height: auto;
-  }
-
-  /* filters and Auto-skład stay in reach while scrolling the cards */
-  .roster-toolbar {
-    position: sticky;
-    top: -8px;
-    z-index: 2;
-    gap: 6px 14px;
-    padding: 6px 10px;
-    background: var(--ink-900);
-  }
-
-  .team-tab-btn,
-  .action-btn {
-    height: 32px;
-    padding: 0 11px;
-    font-size: 13px;
-  }
-
-  .filter-chip {
-    height: 32px;
-    padding: 7px 7px 0;
-    font-size: 13px;
-  }
-
-  .filter-chip::after {
-    left: 7px;
-    right: 7px;
-  }
-
-  .filter-chip-count {
-    display: none;
-  }
-
-  /* undo the phone stacking: switcher, filters and actions share rows */
-  .team-switcher {
-    flex: none;
-  }
-
-  .team-switcher .team-tab-btn {
-    flex: none;
-  }
-
-  .filter-chips {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow-x: auto;
-  }
-
-  .toolbar-actions {
-    flex: none;
-    margin-left: auto;
-  }
-
-  .toolbar-actions .action-btn {
-    flex: none;
-  }
-
-  .draft-roster-panel .roster-grid {
-    flex: none;
-    overflow: visible;
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
-    gap: 8px;
-    padding: 8px;
-  }
-
-  .bench-slots {
-    flex: none;
-    gap: 4px;
-    padding: 5px 6px 6px;
-  }
-
-  .bench-slot,
-  .bench-slot.is-filled {
-    height: auto;
-  }
-
-  .slot-portrait {
-    aspect-ratio: auto;
-    height: 44px;
-    min-height: 0;
-  }
-
-  .slot-name {
-    font-size: 11px;
-  }
-
-  .bench-slot .slot-role-tag {
-    font-size: 9px;
-  }
-}
-
-/* Very narrow landscape (iPhone SE): the Stadion button goes icon-only */
-@media (max-height: 520px) and (max-width: 620px) {
+/* Very narrow landscape (iPhone SE / small phones): Stadion button goes icon-only */
+@media (max-height: 540px) and (max-width: 700px) and (orientation: landscape) {
   .stadium-peek-btn > span:not([class]) {
     display: none;
+  }
+
+  .draft-body {
+    grid-template-columns: minmax(126px, 21vw) minmax(0, 1fr) minmax(126px, 21vw);
   }
 }
 
@@ -3525,12 +3725,19 @@ body.is-touch .pause-controls {
     font-size: 7px;
   }
 
-  /* the toast drops below the player strip */
+  /* Top-center toast so it never collides with player card / super stars / shields */
   .hud-event-toast {
-    margin-top: 38px;
-    margin-left: 20px;
-    padding: 4px 16px 4px 10px;
-    font-size: 12px;
+    position: fixed;
+    top: max(6px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 4px 14px;
+    font-size: 11.5px;
+    max-width: min(46vw, 280px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .hud-icon-controls {
@@ -3614,8 +3821,8 @@ body.is-touch .pause-controls {
   }
 
   .hud-minimap-canvas {
-    width: 98px;
-    height: 62px;
+    width: 90px;
+    height: 56px;
   }
 
   /* Goal banner sizes (layout in the block below) */

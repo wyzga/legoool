@@ -677,22 +677,56 @@
 }
 
 @media (max-height: 540px) and (orientation: landscape) {
+  .sm-art img {
+    object-position: 72% 45%;
+  }
+
+  .sm-scrim {
+    background:
+      linear-gradient(
+        96deg,
+        rgba(4, 12, 29, 0.96) 0%,
+        rgba(4, 12, 29, 0.9) 34%,
+        rgba(6, 20, 46, 0.6) 54%,
+        rgba(6, 20, 46, 0.14) 76%,
+        rgba(4, 12, 29, 0.08) 100%
+      );
+  }
+
   .sm-rail {
-    width: min(48vw, 340px);
-    min-width: 240px;
+    width: min(48vw, 330px);
+    min-width: 230px;
+    justify-content: center;
+    overflow-y: auto;
     padding: max(8px, env(safe-area-inset-top)) 14px max(8px, env(safe-area-inset-bottom))
-      max(16px, env(safe-area-inset-left));
+      max(14px, env(safe-area-inset-left));
+    gap: 8px;
+  }
+
+  .sm-brand {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sm-brand-top {
     gap: 6px;
+    flex: none;
   }
 
   .sm-crest {
     height: 30px;
   }
 
+  .sm-kicker {
+    display: none;
+  }
+
   .sm-logo {
     width: auto;
-    max-width: 210px;
-    max-height: 50px;
+    max-width: 175px;
+    max-height: 36px;
+    margin-left: 0;
   }
 
   .sm-tools {
@@ -708,14 +742,15 @@
   }
 
   .sm-nav {
-    margin: auto 0 2px;
+    margin: 0;
     gap: 5px;
   }
 
   .sm-item {
     min-height: 36px;
-    padding: 5px 12px 5px 10px;
-    gap: 9px;
+    padding: 5px 12px 5px 9px;
+    gap: 8px;
+    border-left-width: 4px;
   }
 
   .sm-item-ico {
@@ -730,6 +765,16 @@
 
   .sm-item-label {
     font-size: 16px;
+    gap: 6px;
+  }
+
+  .sm-item-badge {
+    font-size: 9px;
+    padding: 2px 5px;
+  }
+
+  .sm-item-arrow {
+    font-size: 14px;
   }
 
   .sm-item-sub,
@@ -737,16 +782,42 @@
     display: none;
   }
 
+  .sm-controls-backdrop {
+    padding: 8px;
+  }
+
   .sm-controls-card {
-    max-height: 92vh;
+    max-height: calc(100dvh - 16px);
   }
 
   .sm-controls-head {
-    padding: 10px 14px;
+    padding: 8px 12px;
+  }
+
+  .sm-controls-title {
+    font-size: 18px;
+  }
+
+  .sm-controls-close {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 11px;
   }
 
   .sm-controls-body {
-    padding: 8px 12px 12px;
+    padding: 6px 12px 10px;
+  }
+
+  .sm-controls-body .ctl-table tbody tr:not(.ctl-group) th,
+  .sm-controls-body .ctl-table tbody td {
+    padding: 4px 5px;
+    font-size: 11px;
+  }
+
+  .sm-controls-tip {
+    margin-top: 8px;
+    padding: 6px 10px;
+    font-size: 11px;
   }
 }
 

@@ -445,7 +445,7 @@ body.ss-in-zone .tc-btn-shoot {
   .tc-actions {
     right: calc(8px + var(--tc-safe-r));
     bottom: calc(6px + var(--tc-safe-b));
-    transform: scale(0.8);
+    transform: scale(0.76);
     transform-origin: 100% 100%;
   }
   .tc-top {
@@ -466,12 +466,12 @@ body.ss-in-zone .tc-btn-shoot {
 /* Very short landscape phones (< 390px tall): tighten the arc further */
 @media (max-height: 390px) and (orientation: landscape) {
   .tc-actions {
-    transform: scale(0.72);
+    transform: scale(0.68);
     transform-origin: 100% 100%;
   }
   .tc-stick-ghost {
-    bottom: calc(44px + var(--tc-safe-b));
-    width: 64px;
-    height: 64px;
+    bottom: calc(40px + var(--tc-safe-b));
+    width: 62px;
+    height: 62px;
   }
 }

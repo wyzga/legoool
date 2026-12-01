@@ -1066,6 +1066,243 @@
   }
 }
 
+/* Phone landscape: true 2-col Hub (modes + profile) & 3-col Lobby (both benches + room panel) */
+@media (max-height: 540px) and (orientation: landscape) {
+  .ol-shell {
+    display: grid;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .ol-shell.is-hub {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .ol-shell.is-lobby {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .ol-hub-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 32vw);
+    gap: 8px;
+    padding: 6px max(10px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ol-modes {
+    gap: 6px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .ol-mode {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    column-gap: 10px;
+    row-gap: 0;
+    min-height: 0;
+    padding: 8px 10px;
+  }
+  .ol-mode-ico {
+    width: 36px;
+    height: 36px;
+  }
+  .ol-mode-ico .ico {
+    width: 18px;
+    height: 18px;
+  }
+  .ol-mode-title {
+    font-size: 17px;
+  }
+  .ol-mode-sub {
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  .ol-mode-act {
+    grid-column: auto;
+    gap: 6px;
+  }
+  .ol-mode-act .fx-btn {
+    flex: none;
+    min-width: 108px;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .ol-code-input {
+    width: 84px;
+    height: 32px;
+    font-size: 18px;
+    letter-spacing: 0.1em;
+  }
+  .ol-text-input {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 16px;
+  }
+  .ol-queue-txt {
+    font-size: 14px;
+  }
+  .ol-lobby-body {
+    display: grid;
+    grid-template-columns: minmax(146px, 23vw) minmax(0, 1fr) minmax(146px, 23vw);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 6px;
+    padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ol-center {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 0;
+    overflow-y: auto;
+    gap: 6px;
+  }
+  .ol-bench {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ol-bench-plate {
+    padding: 4px 12px 3px 8px;
+    gap: 5px;
+  }
+  .ol-bench-title {
+    font-size: 13px;
+  }
+  .ol-bench-role {
+    display: none;
+  }
+  .ol-bench-meta {
+    padding: 0 6px;
+    font-size: 10px;
+  }
+  .ol-bench-who {
+    padding: 4px 8px;
+    gap: 6px;
+  }
+  .ol-bench-crest,
+  .ol-bench-crest .crest {
+    height: 22px;
+  }
+  .ol-bench-who-txt b {
+    font-size: 13px;
+  }
+  .ol-bench-who-txt span {
+    font-size: 10px;
+  }
+  .ol-slots {
+    overflow-y: auto;
+    padding: 1px 0;
+  }
+  .ol-slot {
+    flex: 1 1 0;
+    min-height: 26px;
+    max-height: none;
+    grid-template-columns: 22px 20px minmax(0, 1fr) auto;
+    column-gap: 5px;
+    padding: 2px 6px;
+  }
+  .ol-slot-role {
+    font-size: 9px;
+  }
+  .ol-slot-portrait {
+    height: 22px;
+    min-height: 0;
+  }
+  .ol-slot-num {
+    display: none;
+  }
+  .ol-slot-name {
+    grid-row: 1 / span 2;
+    align-self: center;
+    font-size: 11px;
+  }
+  .ol-slot-ovr {
+    font-size: 13px;
+  }
+  .ol-bench-foot {
+    min-height: 24px;
+    padding: 3px 8px;
+    font-size: 10px;
+  }
+  .ol-code-block,
+  .ol-panel {
+    padding: 6px 10px 8px;
+    gap: 5px;
+  }
+  .ol-code-tiles {
+    gap: 5px;
+  }
+  .ol-code-tiles span {
+    width: 30px;
+    height: 36px;
+    font-size: 24px;
+  }
+  .ol-countdown span {
+    font-size: 13px;
+  }
+  .ol-countdown b {
+    font-size: 28px;
+  }
+  .ol-panel-head b {
+    font-size: 14px;
+  }
+  .ol-settings {
+    gap: 6px 10px;
+  }
+  .ol-clubs {
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+    gap: 4px;
+  }
+  .ol-club {
+    grid-template-rows: 22px auto;
+    padding: 3px 2px;
+  }
+  .ol-club-crest,
+  .ol-club-crest .crest {
+    height: 20px;
+  }
+  .ol-club-name {
+    font-size: 9px;
+  }
+  .ol-copy-btn {
+    height: 28px;
+    font-size: 12px;
+  }
+  .ol-footer {
+    position: static;
+    min-height: 0;
+    padding: 4px max(10px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+    gap: 8px;
+  }
+  .ol-footer .draft-status-msg {
+    font-size: 11px;
+  }
+  .ol-footer .start-match-cta {
+    height: 32px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .ol-ping-badge {
+    top: max(6px, env(safe-area-inset-top));
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .ol-dc-banner {
+    min-width: 240px;
+    max-width: calc(100vw - 24px);
+    padding: 12px 18px;
+    font-size: 12px;
+  }
+  .ol-dc-banner strong {
+    font-size: 20px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ol-shell,
   .ol-mode,

@@ -89,48 +89,21 @@ function showHomeScreenHint() {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Menus on a phone held sideways: the screens are laid out for a window at least ~600 px tall (start,
-// draft, Twierdza, online lobby, modals). Below that their compact rules stack everything into one tall
-// scrolling column with desktop-sized type. Instead, while a menu is up, the page lays itself out as a
-// MENU_VIEWPORT_H px tall window (meta viewport width) and the browser scales it down to the screen:
-// the same landscape layout as on a laptop, just smaller. The match keeps width=device-width (HUD and
-// touch controls are sized for the phone).
+// Mobile landscape menus: always keep the native `width=device-width` viewport so mobile browsers
+// never zoom / clip menus on dynamic viewport mutations and all `@media (max-height: 540px)` rules
+// apply consistently across Start, Draft, Twierdza, Online, Pause, Summary and Match HUD.
 // ---------------------------------------------------------------------------------------------------
 const DEFAULT_VIEWPORT = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
-const MENU_VIEWPORT_H = 720;
-const vp = { content: DEFAULT_VIEWPORT, scale: 1, inMenu: null };
+let viewportEnsured = false;
 
-function applyViewport() {
+/** Kept for callers (main.js): guarantees native device-width viewport on touch devices. */
+export function syncMenuViewport(_inMenu) {
+  if (viewportEnsured || !isTouchDevice()) return;
+  viewportEnsured = true;
   const meta = document.querySelector('meta[name="viewport"]');
-  if (!meta || !isTouchDevice()) return;
-  // visible size in device-width CSS px (undo our own scale)
-  const dw = window.innerWidth * vp.scale;
-  const dh = window.innerHeight * vp.scale;
-  let content = DEFAULT_VIEWPORT;
-  let scale = 1;
-  if (vp.inMenu && dw > dh && dh > 0 && dh < MENU_VIEWPORT_H - 20) {
-    const w = Math.round(Math.min(1680, Math.max(1180, (MENU_VIEWPORT_H * dw) / dh)) / 10) * 10;
-    scale = Math.round((dw / w) * 10000) / 10000;
-    content = `width=${w}, initial-scale=${scale}, minimum-scale=${scale}, maximum-scale=${scale}, user-scalable=no, viewport-fit=cover`;
+  if (meta && meta.getAttribute('content') !== DEFAULT_VIEWPORT) {
+    meta.setAttribute('content', DEFAULT_VIEWPORT);
   }
-  if (content === vp.content) return;
-  vp.content = content;
-  vp.scale = scale;
-  meta.setAttribute('content', content);
-}
-
-/**
- * Call every frame (cheap): inMenu = a menu screen is up (not the match / intro). Switches the layout
- * viewport when that changes; window resizes (rotation, URL bar) re-check on their own.
- */
-export function syncMenuViewport(inMenu) {
-  if (vp.inMenu === inMenu) return;
-  if (vp.inMenu === null && isTouchDevice()) {
-    window.addEventListener('resize', applyViewport, { passive: true });
-    window.addEventListener('orientationchange', applyViewport, { passive: true });
-  }
-  vp.inMenu = inMenu;
-  applyViewport();
 }
 
 /** cb(true) when a phone is turned upright (the rotate card is up), cb(false) when it is sideways again. */
