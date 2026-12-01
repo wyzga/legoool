@@ -97,7 +97,7 @@ function showHomeScreenHint() {
 // touch controls are sized for the phone).
 // ---------------------------------------------------------------------------------------------------
 const DEFAULT_VIEWPORT = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
-const MENU_VIEWPORT_H = 600;
+const MENU_VIEWPORT_H = 720;
 const vp = { content: DEFAULT_VIEWPORT, scale: 1, inMenu: null };
 
 function applyViewport() {
@@ -109,7 +109,7 @@ function applyViewport() {
   let content = DEFAULT_VIEWPORT;
   let scale = 1;
   if (vp.inMenu && dw > dh && dh > 0 && dh < MENU_VIEWPORT_H - 20) {
-    const w = Math.round(Math.min(1500, Math.max(1100, (MENU_VIEWPORT_H * dw) / dh)) / 10) * 10;
+    const w = Math.round(Math.min(1680, Math.max(1180, (MENU_VIEWPORT_H * dw) / dh)) / 10) * 10;
     scale = Math.round((dw / w) * 10000) / 10000;
     content = `width=${w}, initial-scale=${scale}, minimum-scale=${scale}, maximum-scale=${scale}, user-scalable=no, viewport-fit=cover`;
   }

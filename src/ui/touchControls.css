@@ -417,13 +417,61 @@ body.ss-in-zone .tc-btn-shoot {
   }
 }
 
-/* Short landscape phones: tighten the arc a little */
-@media (max-height: 340px) {
+/* Landscape phones: scale down the right thumb arc & floating stick so they never collide with HUD / minimap */
+@media (max-height: 500px) and (orientation: landscape) {
+  .tc-zone {
+    top: calc(56px + var(--tc-safe-t));
+  }
+  .tc-stick {
+    width: 96px;
+    height: 96px;
+    margin: -48px 0 0 -48px;
+  }
+  .tc-stick-knob {
+    width: 42px;
+    height: 42px;
+    margin: -21px 0 0 -21px;
+  }
+  .tc-stick-knob::after {
+    inset: 14px;
+  }
+  .tc-stick-ghost {
+    left: calc(24px + var(--tc-safe-l));
+    bottom: calc(64px + var(--tc-safe-b));
+    width: 72px;
+    height: 72px;
+    font-size: 10px;
+  }
   .tc-actions {
-    transform: scale(0.9);
+    right: calc(8px + var(--tc-safe-r));
+    bottom: calc(6px + var(--tc-safe-b));
+    transform: scale(0.8);
+    transform-origin: 100% 100%;
+  }
+  .tc-top {
+    top: calc(6px + var(--tc-safe-t));
+    right: calc(8px + var(--tc-safe-r));
+    gap: 5px;
+  }
+  .tc-top-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .tc-top-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Very short landscape phones (< 390px tall): tighten the arc further */
+@media (max-height: 390px) and (orientation: landscape) {
+  .tc-actions {
+    transform: scale(0.72);
     transform-origin: 100% 100%;
   }
   .tc-stick-ghost {
-    bottom: calc(110px + var(--tc-safe-b));
+    bottom: calc(44px + var(--tc-safe-b));
+    width: 64px;
+    height: 64px;
   }
 }

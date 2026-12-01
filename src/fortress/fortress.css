@@ -940,13 +940,23 @@
   }
   .fx-top {
     flex-wrap: wrap;
-    gap: 10px;
-    padding: 8px 16px;
+    gap: 8px;
+    padding: 6px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+  }
+  .fx-h1 {
+    font-size: 22px;
   }
   .fx-chips {
     margin-left: 0;
     order: 3;
     flex: 1 1 100%;
+    gap: 6px;
+  }
+  .fx-chip {
+    padding: 0 10px 0 12px;
+  }
+  .fx-chip b {
+    font-size: 18px;
   }
   .fx-btn-exit span {
     display: none;
@@ -954,17 +964,22 @@
   .fx-body {
     display: flex;
     flex-direction: column-reverse;
-    padding: 12px 16px 20px;
+    gap: 10px;
+    padding: 8px max(12px, env(safe-area-inset-right)) 14px max(12px, env(safe-area-inset-left));
   }
   .fx-tiles {
-    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-    grid-auto-rows: 118px;
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    grid-auto-rows: 96px;
+    gap: 6px;
+  }
+  .fx-next-name {
+    font-size: 24px;
   }
   .fx-tri-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .fx-tri-title {
-    font-size: 40px;
+    font-size: 30px;
   }
 }
 

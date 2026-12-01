@@ -3133,22 +3133,22 @@ body.is-touch .pause-controls {
   /* --- Draft: one compact top bar --- */
   .draft-topbar {
     flex-wrap: nowrap;
-    gap: 12px;
+    gap: 8px;
     min-height: 0;
-    padding: 6px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left));
+    padding: 4px max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
   }
 
   .wordmark {
-    gap: 8px;
+    gap: 6px;
   }
 
   .wordmark-crest .crest {
-    height: 30px;
+    height: 24px;
   }
 
   .wordmark-logo {
-    height: 46px;
-    margin: -8px 0;
+    height: 36px;
+    margin: -6px 0;
   }
 
   .draft-heading,
@@ -3160,7 +3160,7 @@ body.is-touch .pause-controls {
   .draft-settings {
     display: flex;
     margin-left: auto;
-    gap: 10px;
+    gap: 6px;
     min-width: 0;
   }
 
@@ -3177,32 +3177,33 @@ body.is-touch .pause-controls {
   }
 
   .pill-btn {
-    height: 30px;
-    padding: 0 9px;
-    font-size: 13px;
+    height: 26px;
+    padding: 0 7px;
+    font-size: 11px;
   }
 
   .stadium-peek-btn {
     order: 0;
     margin-left: 0;
-    height: 34px;
-    padding: 0 10px;
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11px;
   }
 
   /* Benches: slim plates */
   .bench-plate {
-    padding: 5px 22px 4px 10px;
+    padding: 3px 16px 3px 8px;
   }
 
   .bench-title {
-    font-size: 17px;
+    font-size: 14px;
   }
 
   .bench-meta {
     flex-direction: row;
     align-items: center;
-    gap: 8px;
-    padding: 0 10px;
+    gap: 6px;
+    padding: 0 8px;
   }
 
   .bench-foot {
@@ -3212,16 +3213,16 @@ body.is-touch .pause-controls {
   /* --- Draft footer: one row --- */
   .draft-footer {
     flex-wrap: nowrap;
-    gap: 12px;
+    gap: 8px;
     min-height: 0;
-    padding: 6px max(12px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom))
-      max(12px, env(safe-area-inset-left));
+    padding: 4px max(10px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
   }
 
   .draft-status-msg {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: 13px;
+    font-size: 12px;
   }
 
   .draft-pad-hint {
@@ -3231,15 +3232,15 @@ body.is-touch .pause-controls {
   .start-match-cta {
     flex: none;
     width: auto;
-    height: 44px;
-    padding: 0 24px 0 30px;
-    font-size: 19px;
+    height: 36px;
+    padding: 0 18px 0 22px;
+    font-size: 16px;
   }
 
-  /* --- Pause: menu on the left fits the height, table scrolls beside it --- */
+  /* --- Pause: compact menu on the left fits without scrolling, table scrolls beside it --- */
   .pause-layout {
     display: grid;
-    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
     height: 100%;
     overflow: hidden;
   }
@@ -3248,10 +3249,10 @@ body.is-touch .pause-controls {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-content: start;
-    column-gap: 12px;
+    column-gap: 10px;
     overflow-y: auto;
-    padding: max(16px, env(safe-area-inset-top)) 22px max(16px, env(safe-area-inset-bottom))
-      max(22px, env(safe-area-inset-left));
+    padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom))
+      max(14px, env(safe-area-inset-left));
   }
 
   .pause-menu > :not(.pause-crest):not(.pause-title) {
@@ -3259,78 +3260,79 @@ body.is-touch .pause-controls {
   }
 
   .pause-crest .crest {
-    height: 40px;
+    height: 28px;
     margin: 0;
   }
 
   .pause-title {
     align-self: center;
-    font-size: 46px;
+    font-size: 30px;
   }
 
   .pause-score {
-    margin-top: 10px;
-    gap: 10px;
-  }
-
-  .ps-team {
-    font-size: 15px;
-  }
-
-  .ps-digits {
-    font-size: 28px;
-  }
-
-  .pause-meta {
-    font-size: 12px;
-  }
-
-  .modal-actions-stack {
-    margin-top: 14px;
+    margin-top: 6px;
     gap: 8px;
   }
 
+  .ps-team {
+    font-size: 13px;
+  }
+
+  .ps-digits {
+    font-size: 22px;
+  }
+
+  .pause-meta {
+    font-size: 11px;
+  }
+
+  .modal-actions-stack {
+    margin-top: 8px;
+    gap: 5px;
+  }
+
   .modal-btn {
-    height: 44px;
-    padding: 0 16px;
-    font-size: 18px;
+    height: 34px;
+    padding: 0 12px;
+    font-size: 14px;
   }
 
   .pause-controls {
-    padding: max(16px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 20px 24px;
+    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 12px 14px;
+    font-size: 12px;
   }
 
   /* --- Full time: tighter card, the backdrop scrolls if it still overflows --- */
   .hud-fulltime {
-    padding: 10px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+    padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
   }
 
   .ft-card {
-    padding: 18px 24px;
+    padding: 12px 16px;
   }
 
   .ft-headline {
-    font-size: 34px;
+    font-size: 24px;
   }
 
   .ft-board {
-    margin-top: 12px;
+    margin-top: 8px;
   }
 
   .ft-board-row {
-    height: 48px;
+    height: 36px;
   }
 
   .ft-score {
-    font-size: 36px;
+    font-size: 26px;
   }
 
   .ft-team {
-    font-size: 19px;
+    font-size: 15px;
   }
 
   .ft-crest .crest {
-    height: 36px;
+    height: 26px;
   }
 }
 
@@ -3466,23 +3468,23 @@ body.is-touch .pause-controls {
   }
 }
 
-/* --- Match HUD on short screens --- */
+/* --- Match HUD on short screens (phones in landscape) --- */
 @media (max-height: 500px) {
   .hud-top {
-    top: max(8px, env(safe-area-inset-top));
-    left: max(10px, env(safe-area-inset-left));
+    top: max(6px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
   }
 
   .scorebug {
-    height: 34px;
+    height: 28px;
   }
 
   .sb-crest {
-    width: 30px;
+    width: 24px;
   }
 
   .sb-crest .crest {
-    height: 26px;
+    height: 21px;
   }
 
   .sb-crest-blue,
@@ -3496,41 +3498,41 @@ body.is-touch .pause-controls {
 
   .sb-team {
     min-width: 0;
-    padding: 0 9px;
-    font-size: 16px;
+    padding: 0 7px;
+    font-size: 13px;
   }
 
   .sb-score {
-    font-size: 23px;
+    font-size: 19px;
   }
 
   .sb-digit {
-    min-width: 22px;
+    min-width: 18px;
   }
 
   .sb-clock {
-    padding: 0 20px 0 9px;
+    padding: 0 15px 0 7px;
   }
 
   .sb-time {
-    font-size: 17px;
+    font-size: 14px;
   }
 
   .sb-half {
-    font-size: 8px;
+    font-size: 7px;
   }
 
   /* the toast drops below the player strip */
   .hud-event-toast {
-    margin-top: 48px;
-    margin-left: 30px;
-    padding: 5px 20px 5px 12px;
-    font-size: 14px;
+    margin-top: 38px;
+    margin-left: 20px;
+    padding: 4px 16px 4px 10px;
+    font-size: 12px;
   }
 
   .hud-icon-controls {
-    top: max(8px, env(safe-area-inset-top));
-    right: max(10px, env(safe-area-inset-right));
+    top: max(6px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
     gap: 4px;
   }
 
@@ -3545,17 +3547,22 @@ body.is-touch .pause-controls {
   }
 
   .hud-tool-btn {
-    min-width: 40px;
-    height: 40px;
-    padding: 0 8px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0 6px;
   }
 
-  /* Player: slim strip under the scorebug, bottom-left stays free for the stick */
+  .hud-tool-btn .ico {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Player: compact strip under the scorebug, bottom-left stays free for the stick */
   .hud-player-card {
-    top: calc(max(8px, env(safe-area-inset-top)) + 40px);
-    left: max(10px, env(safe-area-inset-left));
+    top: calc(max(6px, env(safe-area-inset-top)) + 32px);
+    left: max(8px, env(safe-area-inset-left));
     bottom: auto;
-    width: 196px;
+    width: 162px;
     height: auto;
   }
 
@@ -3564,21 +3571,21 @@ body.is-touch .pause-controls {
   }
 
   .hud-player-meta {
-    gap: 4px;
-    padding: 5px 10px 7px;
+    gap: 3px;
+    padding: 4px 8px 5px;
   }
 
   .hud-player-num {
-    font-size: 14px;
+    font-size: 12px;
   }
 
   .hud-player-name {
-    font-size: 15px;
+    font-size: 13px;
   }
 
   .hud-ball-pill .ico {
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
   }
 
   .hud-meter-row {
@@ -3593,37 +3600,37 @@ body.is-touch .pause-controls {
     height: 3px;
   }
 
-  /* Minimap: top-right under the tool buttons, clear of the action arc */
+  /* Minimap: compact top-right under the tool buttons, clear of the action arc */
   .hud-minimap-wrap {
-    top: calc(max(8px, env(safe-area-inset-top)) + 46px);
-    right: max(10px, env(safe-area-inset-right));
+    top: calc(max(6px, env(safe-area-inset-top)) + 36px);
+    right: max(8px, env(safe-area-inset-right));
     left: auto;
     bottom: auto;
     transform: none;
-    padding: 3px;
+    padding: 2px;
   }
 
   .hud-minimap-canvas {
-    width: 126px;
-    height: 80px;
+    width: 98px;
+    height: 62px;
   }
 
   /* Goal banner sizes (layout in the block below) */
   .gb-word {
-    font-size: 48px;
+    font-size: 34px;
   }
 
   .gb-portrait {
-    width: 58px;
-    height: 72px;
+    width: 42px;
+    height: 54px;
   }
 
   .gb-name {
-    font-size: 26px;
+    font-size: 19px;
   }
 
   .gb-digits {
-    font-size: 34px;
+    font-size: 25px;
   }
 }
 
@@ -3639,43 +3646,44 @@ body.is-touch .pause-controls {
   }
 }
 
-/* Goal banner on short screens: always one 72px row, raised above the touch buttons */
+/* Goal banner on short screens: compact 54px row, raised above the touch buttons */
 @media (max-height: 500px) {
   .goal-banner {
-    top: 40%;
+    top: 38%;
     width: auto;
+    max-width: calc(100vw - 20px);
   }
 
   .gb-inner {
     flex-wrap: nowrap;
-    height: 72px;
+    height: 54px;
   }
 
   .gb-flag {
     flex: none;
-    margin-right: calc(var(--cut) * -1.6);
-    padding: 0 28px 0 18px;
-    clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut) * 1.6) 100%, 0 100%);
+    margin-right: calc(var(--cut) * -1.4);
+    padding: 0 22px 0 14px;
+    clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut) * 1.4) 100%, 0 100%);
   }
 
   .gb-scorer {
     flex: none;
-    gap: 10px;
-    padding: 0 16px 0 calc(var(--cut) * 1.6 + 10px);
+    gap: 8px;
+    padding: 0 12px 0 calc(var(--cut) * 1.4 + 8px);
   }
 
   .gb-team {
-    font-size: 11px;
+    font-size: 10px;
   }
 
   .gb-minute {
-    font-size: 22px;
+    font-size: 16px;
   }
 
   .gb-score {
     flex: none;
-    gap: 6px;
-    padding: 0 14px;
+    gap: 5px;
+    padding: 0 10px;
     white-space: nowrap;
   }
 

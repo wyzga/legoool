@@ -209,6 +209,39 @@
           margin-top: auto;
         }
       }
+      @media (max-height: 500px) and (orientation: landscape) {
+        .loading-copy {
+          left: max(20px, env(safe-area-inset-left));
+          bottom: max(16px, env(safe-area-inset-bottom));
+          width: min(42vw, 340px);
+          min-width: 220px;
+        }
+        .loading-crest {
+          height: 40px;
+          margin-bottom: 8px;
+        }
+        .loading-logo {
+          width: 78%;
+          max-width: 240px;
+        }
+        .loading-bar-track {
+          margin-top: 14px;
+        }
+        .loading-status {
+          margin-top: 6px;
+          font-size: 12px;
+        }
+        .splash-crest {
+          height: min(48vh, 210px);
+        }
+        .splash-caption {
+          bottom: max(18px, env(safe-area-inset-bottom));
+        }
+        .splash-plate {
+          padding: 0.55em 0.9em 0.55em calc(0.9em + 0.34em);
+          font-size: 13px;
+        }
+      }
       /* Start card (first thing on launch, over the loading screen): the crest on claret, gold trim */
       .splash {
         position: fixed;

@@ -269,28 +269,31 @@ body.replay-on .goal-banner {
   color: var(--text-3, #8192b3);
 }
 
-@media (max-width: 760px), (max-height: 460px) {
+@media (max-width: 760px), (max-height: 500px) {
   .replay-bug {
-    top: 56px;
-    right: 10px;
-    height: 28px;
+    top: calc(max(6px, env(safe-area-inset-top)) + 36px);
+    right: max(8px, env(safe-area-inset-right));
+    height: 24px;
   }
 
   .replay-bug-mark {
-    width: 36px;
+    width: 30px;
   }
 
   .replay-bug-text {
-    font-size: 15px;
+    font-size: 13px;
   }
 
   .replay-bug-angle {
-    font-size: 11px;
+    font-size: 10px;
   }
 
   .replay-skip {
-    bottom: 14px;
-    right: 12px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    right: max(10px, env(safe-area-inset-right));
+    height: 32px;
+    padding: 0 12px 0 18px;
+    font-size: 12px;
   }
 
   .replay-skip-keys {

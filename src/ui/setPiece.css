@@ -344,25 +344,69 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) {
   .spk-panel {
-    left: 16px;
-    top: 112px; /* phones: the thumbs own the bottom of the screen */
+    left: max(10px, env(safe-area-inset-left));
+    top: calc(max(6px, env(safe-area-inset-top)) + 74px);
     bottom: auto;
+    width: min(230px, calc(100vw - 20px));
+    padding: 6px 12px 7px 10px;
+    gap: 5px;
+  }
+
+  .spk-power,
+  .spk-curl {
+    grid-template-columns: 70px 1fr;
+    gap: 6px;
+  }
+
+  .spk-label {
+    font-size: 10px;
+  }
+
+  .spk-track {
+    height: 9px;
+  }
+
+  .spk-pip {
+    width: 12px;
+    height: 6px;
   }
 
   .spk-dive {
-    bottom: 168px; /* clear of the touch buttons */
+    bottom: max(14px, env(safe-area-inset-bottom));
+    gap: 5px;
+  }
+
+  .spk-dive-title {
+    padding: 3px 9px;
+    font-size: 11px;
   }
 
   .spk-dive-opt {
-    min-width: 76px;
-    font-size: 14px;
+    min-width: 68px;
+    padding: 6px 10px;
+    font-size: 13px;
   }
 
   .spk-card {
-    top: 96px;
-    left: 16px;
+    top: calc(max(6px, env(safe-area-inset-top)) + 74px);
+    left: max(10px, env(safe-area-inset-left));
+    gap: 8px;
+    padding: 5px 18px 5px 8px;
+  }
+
+  .spk-card-shape {
+    width: 18px;
+    height: 25px;
+  }
+
+  .spk-card-kind {
+    font-size: 10px;
+  }
+
+  .spk-card-name {
+    font-size: 15px;
   }
 }
 

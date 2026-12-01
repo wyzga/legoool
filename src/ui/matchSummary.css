@@ -634,110 +634,109 @@ body.is-touch #hud-layer .hud-fulltime .ms-portrait > .lm-canvas.is-clickable {
   }
 }
 
-/* Phone landscape: short; header tightens, player of the match beside the tabs */
-@media (max-height: 520px) and (min-width: 600px) {
+/* Phone landscape: short; compact header, MOTM beside the tabs so actions never get clipped */
+@media (max-height: 520px) and (min-width: 560px) {
   .ft-card.has-summary {
-    padding: 14px 22px 0;
+    padding: 10px 14px 0;
   }
 
   .ft-card.has-summary .ft-headline {
-    font-size: 24px;
+    font-size: 19px;
   }
 
   .ft-card.has-summary .ft-board {
-    margin-top: 8px;
+    margin-top: 6px;
   }
 
   .ft-card.has-summary .ft-board-row {
-    height: 40px;
-  }
-
-  .ft-card.has-summary .ft-score {
-    font-size: 34px;
-  }
-
-  .ft-card.has-summary .ft-team {
-    font-size: 18px;
-  }
-
-  .ft-card.has-summary .ft-crest .crest {
     height: 32px;
   }
 
+  .ft-card.has-summary .ft-score {
+    font-size: 26px;
+  }
+
+  .ft-card.has-summary .ft-team {
+    font-size: 14px;
+  }
+
+  .ft-card.has-summary .ft-crest .crest {
+    height: 24px;
+  }
+
   .ft-card.has-summary .ft-scorer-item {
-    font-size: 13px;
+    font-size: 11px;
     padding: 1px 0;
   }
 
   .ft-card.has-summary .ft-actions {
-    margin: 12px -22px 0;
-    padding: 8px 22px max(10px, env(safe-area-inset-bottom));
+    margin: 8px -14px 0;
+    padding: 6px 14px max(6px, env(safe-area-inset-bottom));
     flex-direction: row;
   }
 
   .ft-card.has-summary .ft-actions .modal-btn {
     width: auto;
-    height: 42px;
-    font-size: 17px;
+    height: 34px;
+    font-size: 14px;
   }
 
   .ms-body {
-    grid-template-columns: 190px minmax(0, 1fr);
-    gap: 16px;
-    margin-top: 12px;
+    grid-template-columns: 148px minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 8px;
   }
 
   .ms-portrait {
-    aspect-ratio: 16 / 11;
+    aspect-ratio: 16 / 10;
   }
 
   .ms-motm-info {
-    padding: 8px 10px 10px;
-    gap: 4px;
+    padding: 6px 8px 7px;
+    gap: 3px;
   }
 
   .ms-motm-name {
-    font-size: 24px;
+    font-size: 18px;
   }
 
   .ms-rating-xl {
-    min-width: 58px;
-    height: 36px;
-    font-size: 26px;
+    min-width: 44px;
+    height: 28px;
+    font-size: 20px;
   }
 
   .ms-motm-stats {
-    font-size: 13px;
+    font-size: 11px;
   }
 
   .ms-tabs .ms-tab {
-    height: 34px;
-    font-size: 15px;
+    height: 28px;
+    font-size: 13px;
   }
 
   .ms-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 18px;
+    column-gap: 12px;
   }
 
   .ms-stats .ms-stat-row {
-    padding: 5px 0;
-    gap: 8px;
-    grid-template-columns: minmax(48px, auto) 1fr minmax(48px, auto);
+    padding: 3px 0;
+    gap: 6px;
+    grid-template-columns: minmax(40px, auto) 1fr minmax(40px, auto);
   }
 
   .ms-stats .ft-stat-val {
-    font-size: 18px;
+    font-size: 15px;
   }
 
   .ms-v2 {
-    font-size: 13px;
+    font-size: 11px;
   }
 
   .ms-lineup td,
   .ms-lineup tbody th {
-    padding: 3px 4px;
+    padding: 2px 4px;
+    font-size: 11px;
   }
-
-
 }

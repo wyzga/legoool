@@ -678,34 +678,75 @@
 
 @media (max-height: 540px) and (orientation: landscape) {
   .sm-rail {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    gap: 8px;
+    width: min(48vw, 340px);
+    min-width: 240px;
+    padding: max(8px, env(safe-area-inset-top)) 14px max(8px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+    gap: 6px;
   }
 
   .sm-crest {
-    height: 40px;
+    height: 30px;
   }
 
   .sm-logo {
-    max-height: 68px;
+    width: auto;
+    max-width: 210px;
+    max-height: 50px;
+  }
+
+  .sm-tools {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    gap: 5px;
+  }
+
+  .sm-tool-btn {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11px;
   }
 
   .sm-nav {
-    gap: 7px;
+    margin: auto 0 2px;
+    gap: 5px;
   }
 
   .sm-item {
-    min-height: 46px;
-    padding: 8px 18px 8px 14px;
+    min-height: 36px;
+    padding: 5px 12px 5px 10px;
+    gap: 9px;
+  }
+
+  .sm-item-ico {
+    width: 26px;
+    height: 26px;
+  }
+
+  .sm-item-ico .ico {
+    width: 15px;
+    height: 15px;
   }
 
   .sm-item-label {
-    font-size: 21px;
+    font-size: 16px;
   }
 
-  .sm-item-sub {
+  .sm-item-sub,
+  .sm-foot {
     display: none;
+  }
+
+  .sm-controls-card {
+    max-height: 92vh;
+  }
+
+  .sm-controls-head {
+    padding: 10px 14px;
+  }
+
+  .sm-controls-body {
+    padding: 8px 12px 12px;
   }
 }
 

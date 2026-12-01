@@ -368,53 +368,53 @@ body.hs-cine .tc-root {
 @media (max-width: 720px), (max-height: 520px) {
   .hs-title {
     left: 4vw;
-    bottom: calc(10vh + 12px);
+    bottom: calc(9vh + 8px);
   }
 
   .hs-title-word {
-    font-size: 42px;
+    font-size: 30px;
   }
 
   .hs-title-flag {
-    padding: 0 30px 0 16px;
+    padding: 0 22px 0 12px;
   }
 
   .hs-title-tag {
-    font-size: 12px;
+    font-size: 10px;
   }
 
   .hs-title-sub {
-    font-size: 13px;
-    line-height: 24px;
+    font-size: 11px;
+    line-height: 20px;
   }
 
   .hs-layer.has-outcome .hs-title-sub {
-    max-height: 24px;
+    max-height: 20px;
   }
 
   .hs-qte-target,
   .hs-qte-closer {
-    width: 72px;
-    height: 72px;
+    width: 56px;
+    height: 56px;
   }
 
   .hs-qte-tag {
-    top: -66px;
-    font-size: 12px;
+    top: -48px;
+    font-size: 10px;
   }
 
   .hs-qte-hint {
-    top: 46px;
-    font-size: 11px;
+    top: 36px;
+    font-size: 10px;
   }
 
   .hs-qte-grade {
-    top: 46px;
-    font-size: 22px;
+    top: 36px;
+    font-size: 18px;
   }
 
   .hs-grade-pop {
-    font-size: 36px;
+    font-size: 28px;
   }
 }
 

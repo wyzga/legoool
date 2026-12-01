@@ -209,17 +209,27 @@
   padding: 0 18px;
 }
 
-@media (max-width: 760px), (max-height: 460px) {
+@media (max-width: 760px), (max-height: 500px) {
   .celeb-prompt {
-    top: 84px;
+    top: calc(max(6px, env(safe-area-inset-top)) + 36px);
   }
 
   .celeb-name {
-    font-size: 16px;
+    font-size: 13px;
   }
 
-  .celeb-opt {
-    padding: 0 12px;
+  .celeb-opt,
+  .celeb-layer[data-device='touch'] .celeb-opt {
+    height: 36px;
+    padding: 0 10px;
+  }
+
+  .celeb-skip,
+  .celeb-layer[data-device='touch'] .celeb-skip {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    height: 32px;
+    padding: 0 14px;
+    font-size: 12px;
   }
 }
 
