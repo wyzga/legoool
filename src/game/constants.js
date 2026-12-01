@@ -306,16 +306,16 @@ export const SHOT_TUNING = Object.freeze({
   HIT_STOP_POWER: 0.84, // shots from this power up get the full hit-stop / shake (FEEL_TUNING.HIT_STOP_SHOT_MAX)
 });
 
-// Ground / through pass speeds (~13 % calmer than the first release: 9.5 / 15 / 34 / 7.5 / 33)
+// Ground / through pass speeds (~19 % calmer than the first release: 9.5 / 15 / 34 / 7.5 / 33)
 export const PASS_TUNING = Object.freeze({
-  ARRIVE_SPEED: 8.3, // ground pass speed when it reaches the receiver
+  ARRIVE_SPEED: 7.8, // ground pass speed when it reaches the receiver
   ARRIVE_PER_UNIT: 0.11,
-  MIN_SPEED: 13.0,
-  MAX_SPEED: 29.5,
-  THROUGH_ARRIVE_SPEED: 6.6,
-  THROUGH_MAX_SPEED: 28.5,
+  MIN_SPEED: 12.2,
+  MAX_SPEED: 27.6,
+  THROUGH_ARRIVE_SPEED: 6.2,
+  THROUGH_MAX_SPEED: 26.8,
   LEAD_MULT: 0.9, // receiver velocity lead * travel time
-  THROUGH_MIN_RUN_SPEED: 8.0, // runner will sprint onto a through ball even if jogging when it is struck
+  THROUGH_MIN_RUN_SPEED: 7.0, // runner will sprint onto a through ball even if jogging when it is struck
   THROUGH_LEAD_EXTRA: 2.6, // extra space ahead of the runner
   // Driven long pass: when the pass needs more than MAX_SPEED the launch gets lift, up to DRIVEN_VY once it is
   // DRIVEN_SPAN u/s short (kept under the volley height of aerials.js: a low skimming ball, not a lob)
@@ -335,8 +335,8 @@ export const PASS_AIM_TUNING = Object.freeze({
   IDEAL_DIST: 12.5, // ground / through: no cost up to here, then DIST_W per unit
   LOB_IDEAL_DIST: 19, // lob: DIST_W per unit either side
   DIST_W: 0.5,
-  GROUND_REACH: 21, // a rolling pass is spent about here (PASS_TUNING.MAX_SPEED)...
-  THROUGH_REACH: 27, // ...while a through ball is struck harder (PASS_TUNING.THROUGH_MAX_SPEED)
+  GROUND_REACH: 19.5, // a rolling pass is spent about here (PASS_TUNING.MAX_SPEED)...
+  THROUGH_REACH: 25, // ...while a through ball is struck harder (PASS_TUNING.THROUGH_MAX_SPEED)
   OVERREACH_W: 3, // ...so a man further away costs this much more per unit
   FWD_W: 0.1, // forward gain (units up the pitch, clamped to +-FWD_CLAMP): ground pass
   FWD_LOB_W: 0.3,
@@ -437,7 +437,7 @@ export const CONTROL_TUNING = Object.freeze({
   // SWITCH_RUN_SPEED with SWITCH_REACH of reach, the ball followed along its current velocity in
   // SWITCH_STEP_SEC steps up to SWITCH_HORIZON_SEC; plus SWITCH_UPFIELD_K x the units he is upfield of that
   // meeting point while the other side has the ball (he would be chasing it), as running time
-  SWITCH_RUN_SPEED: 9.6,
+  SWITCH_RUN_SPEED: 8.5,
   SWITCH_REACH: 1.4,
   SWITCH_STEP_SEC: 0.1,
   SWITCH_HORIZON_SEC: 1.5,
@@ -480,22 +480,23 @@ export const FEEL_TUNING = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
-// PACE_TUNING: how fast the match plays. ~15 % calmer than the first release (old values in brackets).
+// PACE_TUNING: how fast the match plays. ~25 % calmer than the first release (first-release values in brackets;
+// the second pass took another ~12 % off the run speeds and acceleration).
 // Outfield run speed (u/s) = BASE + paceNorm * PACE, paceNorm = clamp((pac - 60) / 35, 0, 1).
 // Shots (SHOT_TUNING / SHOT_STYLE_TUNING) are deliberately left punchy.
 // ---------------------------------------------------------------------------
 export const PACE_TUNING = Object.freeze({
-  JOG_BASE: 6.45, // [7.6]
-  JOG_PACE: 1.15, // [1.35]
-  SPRINT_BASE: 9.45, // [11.1]
-  SPRINT_PACE: 1.6, // [1.85]
+  JOG_BASE: 5.7, // [7.6]
+  JOG_PACE: 1.0, // [1.35]
+  SPRINT_BASE: 8.3, // [11.1]
+  SPRINT_PACE: 1.4, // [1.85]
   DRIBBLE_JOG: 0.92, // running with the ball is slower than without it (x this at a jog...)
   DRIBBLE_SPRINT: 0.86, // ...and x this flat out) so defenders can recover
-  ACCEL_CONTROLLED: 32, // [38] the human's player (blend rate, see ai.movePlayerToward)
-  ACCEL_AI: 23.5, // [28]
+  ACCEL_CONTROLLED: 27, // [38] the human's player (blend rate, see ai.movePlayerToward)
+  ACCEL_AI: 20, // [28]
   GK_SPEED_MULT: 1.17, // keepers keep their old footwork (set position, rush, smother approach)
-  LUNGE_SPEED: 12.6, // [14.5] tackle / slide burst = LUNGE_SPEED + defNorm * LUNGE_SPEED_DEF
-  LUNGE_SPEED_DEF: 1.9, // [2.2]
+  LUNGE_SPEED: 11.3, // [14.5] tackle / slide burst = LUNGE_SPEED + defNorm * LUNGE_SPEED_DEF
+  LUNGE_SPEED_DEF: 1.7, // [2.2]
 });
 
 // ---------------------------------------------------------------------------
@@ -521,7 +522,7 @@ export const PRESS_TUNING = Object.freeze({
   JOCKEY_DIST_BOX: 1.45, // ...and never further than this once the carrier is inside SECOND_PRESS_ZONE (shots get pressured)
   JOCKEY_LEAD_SEC: 0.22, // aims this far ahead of the carrier's run while closing down (no lead once engaged)
   JOCKEY_SPEED_MULT: 0.94, // speed while within ENGAGE_RANGE (steady, not charging)
-  MATCH_PACE_SPEED: 6.6, // ...unless the carrier runs faster than this: then he drops off at a sprint (no running him over)
+  MATCH_PACE_SPEED: 5.8, // ...unless the carrier runs faster than this: then he drops off at a sprint (no running him over)
   ENGAGE_RANGE: 3.6,
   ENGAGE_DECAY: 1.5, // engage clock falls this many s per s when out of range
   // Lunge decision (AI): rolled every LUNGE_CHECK_SEC once engaged long enough and within aiTackleRange,

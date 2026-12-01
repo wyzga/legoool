@@ -2332,8 +2332,8 @@ export class MatchEngine {
           if (isTackling) {
             p.tackleTimer = Math.min(p.tackleTimer, isSlide ? 0.1 : 0.04);
             const curSp = Math.hypot(p.vel.x, p.vel.z);
-            if (curSp > 8.5) {
-              const s = 8.5 / curSp;
+            if (curSp > 7.5) {
+              const s = 7.5 / curSp;
               p.vel.x *= s;
               p.vel.z *= s;
             }

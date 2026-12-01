@@ -375,14 +375,14 @@ function wrapAngleDiff(target, current) {
 // would blur the foot plant); everything layered on top of it, and every switch between modes, is
 // smoothed (see _animate: per-channel gait weight + smoothed residual).
 export const ANIM_TUNING = {
-  POSE_RATE: 18, // smoothing toward the target pose (1/s)
+  POSE_RATE: 14, // smoothing toward the target pose (1/s): a little weight / inertia, no robotic snaps
   ACTION_RATE: 34, // ...while a kick / tackle / stumble drives the pose
   DIVE_RATE: 30,
   // Gait
-  SPRINT_SPEED: 10.4, // u/s: above this (or animState 'sprint') the sprint style blends in
-  CAD_BASE: 1.3, // stride frequency (full cycles / s) = BASE + speed * PER_SPEED
-  CAD_PER_SPEED: 0.22,
-  CAD_MAX: 3.45,
+  SPRINT_SPEED: 9.0, // u/s: above this (or animState 'sprint') the sprint style blends in
+  CAD_BASE: 1.25, // stride frequency (full cycles / s) = BASE + speed * PER_SPEED
+  CAD_PER_SPEED: 0.215,
+  CAD_MAX: 3.2,
   WALK_RUN_LO: 1.9, // u/s: walk below, run above (blended)
   WALK_RUN_HI: 3.6,
   DUTY_WALK: 0.6, // fraction of the cycle a boot is on the turf
@@ -398,8 +398,9 @@ export const ANIM_TUNING = {
   BOB_RUN: 0.028, // vertical hip bob, twice per cycle (lowest at mid-stance)
   BOB_WALK: 0.012, // walking: highest at mid-stance
   TOE_OFF: 0.65, // foot pitch at push-off (rad, toe down)
-  ARM_FWD: 0.66, // forward / back arm swing at a run
-  ARM_BACK: 0.5,
+  ARM_FWD: 0.62, // forward / back arm swing at a run
+  ARM_BACK: 0.46,
+  ARM_ACROSS: 0.07, // the forward-swinging hand comes in toward the chest (no stiff pendulum arms)
   SPRINT_ARM_BOOST: 1.45,
   ELBOW_WALK: 0.28,
   ELBOW_RUN: 1.22,
@@ -416,13 +417,20 @@ export const ANIM_TUNING = {
   BRAKE_DECEL: 22, // u/s^2 deceleration that triggers the plant-and-stop pose
   DRIBBLE_TOUCH: 0.32, // extra forward poke of the strong foot once per stride while carrying
   // Facing: critically damped spring toward the engine yaw, with a turn-rate cap
-  YAW_OMEGA: 20, // spring stiffness (1/s): ~0.1 s settle, no overshoot
-  YAW_MAX_RATE: 12, // rad/s
+  YAW_OMEGA: 15, // spring stiffness (1/s): ~0.13 s settle, no overshoot
+  YAW_MAX_RATE: 9, // rad/s
   YAW_OMEGA_CUT: 28, // ...during a sharp cut
   YAW_MAX_CUT: 20,
   CUT_ANGLE: 1.95, // rad between the facing and the new heading that triggers a plant-and-cut
-  CUT_MIN_SPEED: 4.2, // u/s (peak speed just before)
+  CUT_MIN_SPEED: 3.8, // u/s (peak speed just before)
   HEAD_LEAD: 0.75, // the head turns ahead of the body by this share of the remaining turn
+  // Turning on the spot: above this facing turn rate (rad/s) a standing player steps round instead of
+  // pivoting on locked boots (keeps stepping until it drops under TURN_STEP_OFF)
+  TURN_STEP_ON: 2.2,
+  TURN_STEP_OFF: 0.9,
+  // Individual style: every player's gait differs a little (seeded per player): cadence, arm swing,
+  // elbow carriage, lean, shoulder roll, bounce. 0 = everybody runs alike.
+  STYLE_VAR: 1,
   // Head tracking
   HEAD_LOOK_IDLE: 1.25,
   HEAD_LOOK_RUN: 0.55,
@@ -562,24 +570,26 @@ function hashStr(s) {
 // dur = total, fade = when the blend back to locomotion starts.
 const KICKS = {
   pass: {
-    dur: 0.42,
-    fade: 0.22,
+    dur: 0.5,
+    fade: 0.26,
     keys: [
       K(0, { legR: 0.55, legL: -0.08, armL: -0.45, sprL: 0.45, armR: 0.3, sprR: -0.25, twist: 0.22, pitch: 0.05, head: -0.1 }),
       K(0.07, { legR: -0.95, legL: 0.16, armL: 0.08, sprL: 0.6, armR: -0.45, sprR: -0.32, twist: -0.18, pitch: 0.1 }, 'in'),
       K(0.17, { legR: -1.08, legL: 0.18, armL: 0.12, sprL: 0.55, armR: -0.5, sprR: -0.3, twist: -0.2, pitch: 0.08 }, 'out'),
-      K(0.42, { legR: -0.15, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
+      K(0.3, { legR: -0.5, legL: 0.12, kneeL: 0.25, armL: 0.02, sprL: 0.38, armR: -0.3, sprR: -0.22, twist: -0.1, pitch: 0.06, nod: 0.08 }),
+      K(0.5, { legR: -0.12, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
     ],
   },
   shot: {
-    dur: 0.64,
-    fade: 0.4,
+    dur: 0.74,
+    fade: 0.46,
     keys: [
       K(0, { legR: 1.05, legL: -0.15, armL: -1.15, sprL: 0.75, armR: 0.75, sprR: -0.6, twist: 0.45, pitch: -0.12, lift: 0.03 }),
       K(0.075, { legR: -1.6, legL: 0.3, armL: 0.6, sprL: 0.85, armR: -1.3, sprR: -0.75, twist: -0.42, pitch: 0.2, lift: 0.14 }, 'in'),
       K(0.22, { legR: -1.4, legL: 0.38, armL: 0.55, sprL: 0.8, armR: -1.2, sprR: -0.7, twist: -0.38, pitch: 0.24, lift: 0.22 }, 'out'),
-      K(0.38, { legR: -0.25, legL: 0.45, armL: 0.15, sprL: 0.5, armR: -0.55, sprR: -0.45, twist: -0.15, pitch: 0.14, lift: 0.0 }),
-      K(0.64, { legR: 0, legL: 0.05, armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.06 }),
+      K(0.4, { legR: -0.25, legL: 0.45, kneeL: 0.5, armL: 0.15, sprL: 0.5, armR: -0.55, sprR: -0.45, twist: -0.15, pitch: 0.14, lift: 0.0 }),
+      K(0.54, { legR: 0.3, legL: 0.1, kneeR: 0.55, kneeL: 0.3, armL: -0.05, sprL: 0.32, armR: -0.32, sprR: -0.28, twist: -0.05, pitch: 0.1 }),
+      K(0.74, { legR: 0, legL: 0.05, armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.06 }),
     ],
   },
   lob: {
@@ -789,6 +799,7 @@ const A_ZERO = newPose();
 
 // Gait styles (see _gait)
 const GAIT_RUN = {};
+const GAIT_TURN = { shuffle: true, inPlace: true, cadence: 1.55, swingK: 1.4, armK: 0.25 };
 const GAIT_JOCKEY = { crouch: 0.075, wide: 0.06, stagger: 0.05, shuffle: true, cadence: 1.2, swingK: 0.7, pitch: 0.12, lean: 0.08, armK: 0 };
 const GAIT_GK_SET = { crouch: 0.09, wide: 0.075, shuffle: true, cadence: 1.25, swingK: 0.55, pitch: 0.16, lean: 0.1, armK: 0 };
 const GAIT_GK_BLOCK = { crouch: 0.12, wide: 0.1, shuffle: true, cadence: 1.25, swingK: 0.5, pitch: 0.18, lean: 0.12, armK: 0 };
@@ -1106,6 +1117,21 @@ export class LegoPlayerVisual {
     this._gaitPh = 0; // last gait phase (cycles) for the dribble touch
     this._seed = hashStr(id ?? `${team}_${slot}`);
     this.leftFooted = hashStr(`${id}:foot`) < ANIM_TUNING.LEFT_FOOTED_ODDS;
+    // Individual running style (seeded): nobody runs like a clone of his team-mates
+    {
+      const v = ANIM_TUNING.STYLE_VAR;
+      const h = (k) => (hashStr(`${id}:style:${k}`) - 0.5) * 2 * v; // -1..1
+      this._style = {
+        cad: 1 + 0.06 * h('cad'), // stride frequency (longer / shorter strides at the same speed)
+        arm: 1 + 0.18 * h('arm'), // arm swing amplitude
+        elb: 0.16 * h('elb'), // elbow carriage (rad)
+        lean: 0.025 * h('lean'), // forward lean (rad)
+        twist: 1 + 0.25 * h('twist'), // shoulder roll
+        bob: 1 + 0.3 * h('bob'), // vertical bounce
+        idleW: hashStr(`${id}:style:idle`) < 0.5 ? -1 : 1, // the leg he likes to stand on
+      };
+    }
+    this._turnStepping = false;
     this._clock = this._seed * 10;
     this._turnRate = 0;
     this._prevHeading = null;
@@ -1555,7 +1581,14 @@ export class LegoPlayerVisual {
       this._locomotion(P, speed, vf, vs, step, state, anim);
       lookW = hasBall ? 0.15 : 0.75;
       lookLim = T.HEAD_LOOK_RUN;
+    } else if (live && !this.isGK && Math.abs(this._yawVel) > (this._turnStepping ? T.TURN_STEP_OFF : T.TURN_STEP_ON)) {
+      // Turning round on the spot: little steps instead of a pivot on locked boots
+      this._turnStepping = true;
+      this._sprintW *= Math.exp(-5 * step);
+      this._gait(P, 1.25, 0, 0, step, state, GAIT_TURN);
+      lookW = 1;
     } else {
+      this._turnStepping = false;
       this._idlePose(P, step, ballDist, phase);
       idling = true;
       lookW = 1;
@@ -2115,6 +2148,7 @@ export class LegoPlayerVisual {
     const T = ANIM_TUNING;
     const G = this._anim.gait;
     const v = speed;
+    const sty = this._style;
     const mv = smoothstep(0.06, 1.3, v); // stride amplitude fades in from a standstill
     const dn = Math.hypot(vf, vs);
     const dz = dn > 0.05 ? vf / dn : 1; // travel direction in the body frame (+z forward, +x = left)
@@ -2125,12 +2159,12 @@ export class LegoPlayerVisual {
     const sw = this._sprintW * runW;
 
     // cadence, duty factor, contact length (= ground speed x contact time, capped by what the legs reach)
-    const f = Math.min(T.CAD_MAX, T.CAD_BASE + T.CAD_PER_SPEED * v) * (o.cadence || 1);
+    const f = Math.min(T.CAD_MAX, T.CAD_BASE + T.CAD_PER_SPEED * v) * (o.cadence || 1) * sty.cad;
     const duty = o.shuffle ? 0.62 : T.DUTY_WALK + (T.DUTY_RUN + (T.DUTY_SPRINT - T.DUTY_RUN) * sw - T.DUTY_WALK) * runW;
     this.stridePhase += step * f * Math.PI * 2;
     if (this.stridePhase > 2e4) this.stridePhase -= Math.PI * 2 * 3000;
     const ph = this.stridePhase / (Math.PI * 2);
-    const C = Math.min((v * duty) / f, T.STRIDE_MAX * (o.shuffle ? 0.55 : 1));
+    const C = o.inPlace ? 0.06 : Math.min((v * duty) / f, T.STRIDE_MAX * (o.shuffle ? 0.55 : 1));
     const front = C * (dz < 0 ? 0.5 : T.STRIDE_FRONT);
     const back = C - front;
     const vg = (C * f) / duty; // speed of the planted boot relative to the hips
@@ -2143,9 +2177,9 @@ export class LegoPlayerVisual {
       RIG.HIP_Y -
       (0.006 + T.HIP_DROP_RUN * runW + T.HIP_DROP_SPRINT * sw) * mv -
       (o.crouch || 0) -
-      (T.BOB_RUN * runW - T.BOB_WALK * walkW) * mv * bobPh;
+      (T.BOB_RUN * runW - T.BOB_WALK * walkW) * mv * bobPh * sty.bob;
     // whole-body lean about the feet (backpedalling: a little back)
-    const pitch = (T.RUN_LEAN * runW + (T.SPRINT_LEAN - T.RUN_LEAN) * sw) * mv * (dz >= 0 ? dz : 0.6 * dz) + (o.pitch || 0);
+    const pitch = (T.RUN_LEAN * runW + (T.SPRINT_LEAN - T.RUN_LEAN) * sw + sty.lean * runW) * mv * (dz >= 0 ? dz : 0.6 * dz) + (o.pitch || 0);
     const cp = Math.cos(pitch);
     const sp = Math.sin(pitch);
     // boot pitch at the touchdown (heel walking, flat jogging, forefoot sprinting) and the push-off
@@ -2203,20 +2237,21 @@ export class LegoPlayerVisual {
     const cL = Math.cos(Math.PI * 2 * (ph - peak));
     const cR = -cL;
     const boost = 1 + (T.SPRINT_ARM_BOOST - 1) * sw;
-    const af = (0.2 * walkW + T.ARM_FWD * runW) * boost * mv * (o.armK ?? 1);
-    const ab = (0.2 * walkW + T.ARM_BACK * runW) * boost * mv * (o.armK ?? 1);
+    const af = (0.2 * walkW + T.ARM_FWD * runW) * boost * mv * (o.armK ?? 1) * sty.arm;
+    const ab = (0.2 * walkW + T.ARM_BACK * runW) * boost * mv * (o.armK ?? 1) * sty.arm;
     const armBase = -0.06 * runW - 0.08 * sw;
     G.armL = armBase - (cL > 0 ? af : ab) * cL;
     G.armR = armBase - (cR > 0 ? af : ab) * cR;
-    const eb = 0.12 + (T.ELBOW_WALK - 0.12) * walkW * mv + (T.ELBOW_RUN + (T.ELBOW_SPRINT - T.ELBOW_RUN) * sw - 0.12) * runW;
+    const eb = 0.12 + (T.ELBOW_WALK - 0.12) * walkW * mv + (T.ELBOW_RUN + (T.ELBOW_SPRINT - T.ELBOW_RUN) * sw + sty.elb - 0.12) * runW;
     G.elbL = eb + 0.24 * cL * runW;
     G.elbR = eb + 0.24 * cR * runW;
     const spr = 0.09 + 0.05 * runW + 0.05 * sw;
-    G.sprL = spr + 0.04 * Math.max(0, -cL) * runW;
-    G.sprR = -(spr + 0.04 * Math.max(0, -cR) * runW);
+    // out a little on the back swing, in toward the chest on the forward swing
+    G.sprL = spr + (0.04 * Math.max(0, -cL) - T.ARM_ACROSS * Math.max(0, cL)) * runW * mv;
+    G.sprR = -(spr + (0.04 * Math.max(0, -cR) - T.ARM_ACROSS * Math.max(0, cR)) * runW * mv);
     // shoulders and pelvis counter-rotate with the stride (+1 = left arm / right leg forward)
     const ct = cL;
-    G.twist = -(0.05 * walkW + T.TWIST_RUN * runW * (1 + 0.25 * sw)) * mv * ct * fwd;
+    G.twist = -(0.05 * walkW + T.TWIST_RUN * runW * (1 + 0.25 * sw)) * mv * ct * fwd * sty.twist;
     G.hipYaw = (0.05 * walkW + T.HIP_YAW_RUN * runW) * mv * ct * fwd;
     G.pitch = pitch;
     G.lean = ((T.TORSO_LEAN_RUN * runW + (T.TORSO_LEAN_SPRINT - T.TORSO_LEAN_RUN) * sw) * fwd + 0.025 * runW * bobPh) * mv + (o.lean || 0);
@@ -2426,11 +2461,23 @@ export class LegoPlayerVisual {
     P.armR = -0.12 - breath * 0.035;
     P.sprL = this.isGK ? 0.22 : 0.09;
     P.sprR = -P.sprL;
-    P.lift = breath * 0.012;
-    const shift = Math.sin(clk * 0.8 + sd);
-    P.roll = shift * 0.022; // weight shifting foot to foot
-    P.legL = shift * 0.025;
-    P.legR = -shift * 0.025;
+    // Soft knees (nobody stands with locked legs), boots a little apart and staggered, the weight resting
+    // on his favourite leg and slowly moving across now and then
+    const shift = Math.sin(clk * 0.55 + sd) * 0.6 + this._style.idleW * 0.4;
+    const st = this._stance(this._anim.tmp, 0.022 + 0.008 * (0.5 + 0.5 * breath), 0.045, 0.035 * this._style.idleW, 0);
+    for (const k of ['legL', 'legR', 'legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR']) P[k] = st[k];
+    const relaxR = 0.12 * Math.max(0, shift); // the unweighted knee bends a little more
+    const relaxL = 0.12 * Math.max(0, -shift);
+    P.kneeR += relaxR;
+    P.legR -= relaxR * 0.35;
+    P.footR -= relaxR * 0.5;
+    P.kneeL += relaxL;
+    P.legL -= relaxL * 0.35;
+    P.footL -= relaxL * 0.5;
+    P.lift = breath * 0.008;
+    P.roll = shift * 0.03; // weight shifting foot to foot
+    P.twist = shift * 0.04;
+    P.hipYaw = -shift * 0.03;
     // relaxed arms, slightly bent; the chest rises and falls with the breath
     P.elbL = 0.14 + breath * 0.03;
     P.elbR = 0.14 - breath * 0.03;
