@@ -141,10 +141,14 @@ export function decideCard(fouler, info) {
   return { card: 'yellow', secondYellow: false, reason };
 }
 
-/** Restart for a foul at `pos` by `foulingTeam`: 'penalty' inside its own penalty area, else a free kick. */
+/** Restart for a foul at `pos` by `foulingTeam`: 'penalty' inside or on the line of its own penalty area, else a free kick. */
 export function foulRestartType(foulingTeam, pos) {
   const og = ownGoalX(foulingTeam);
-  const inBox = Math.abs(pos.x - og) <= PITCH.PENALTY_DEPTH && Math.abs(pos.z) <= PITCH.PENALTY_HALF_WIDTH;
+  // The white penalty-area line (1 stud = 0.25 wide, centered on PENALTY_DEPTH / PENALTY_HALF_WIDTH) is part of the box.
+  const linePad = 0.15;
+  const inBox =
+    Math.abs(pos.x - og) <= PITCH.PENALTY_DEPTH + linePad &&
+    Math.abs(pos.z) <= PITCH.PENALTY_HALF_WIDTH + linePad;
   return inBox ? 'penalty' : 'free_kick';
 }
 
@@ -156,7 +160,11 @@ export function awardFoul(engine, fouler, victim, info) {
   const ball = engine.ball;
   const minute = matchMinute(engine);
   const pos = { x: victim.pos.x, z: victim.pos.z };
-  const restart = foulRestartType(fouler.team, pos);
+  const contactPos = { x: (victim.pos.x + fouler.pos.x) * 0.5, z: (victim.pos.z + fouler.pos.z) * 0.5 };
+  const restart =
+    foulRestartType(fouler.team, pos) === 'penalty' || foulRestartType(fouler.team, contactPos) === 'penalty'
+      ? 'penalty'
+      : 'free_kick';
 
   fouler.fouls = (fouler.fouls || 0) + 1;
   engine.stats.fouls[fouler.team] += 1;

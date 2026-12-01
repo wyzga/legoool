@@ -16,8 +16,8 @@ export const PITCH = Object.freeze({
   GOAL_HEIGHT: 3.0,
   GOAL_DEPTH: 2.4,
   POST_RADIUS: 0.14,
-  PENALTY_DEPTH: 9.5,
-  PENALTY_HALF_WIDTH: 9.2,
+  PENALTY_DEPTH: 10.5, // matches painted pitch lines in scene/brickPitch.js (PEN_DEPTH)
+  PENALTY_HALF_WIDTH: 9.5, // matches painted pitch lines in scene/brickPitch.js (PEN_HALF_W)
   GOAL_AREA_DEPTH: 4.0,
   GOAL_AREA_HALF_WIDTH: 5.4,
   CENTER_CIRCLE_RADIUS: 5.5,

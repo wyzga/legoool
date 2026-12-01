@@ -2830,7 +2830,16 @@ export class MatchEngine {
     // -----------------------------------------------------------------------
     if (this.phase === 'goal') {
       this.phaseTimer -= dt;
-      consumeAllActions();
+      // Leave pass/shoot/lob presses intact so GoalCelebrations._readInput() (which runs right after
+      // engine.update in main.js) can read the player's celebration pick (S/D/A or pad A/X/B).
+      // Still allow tactic cycling without consuming the celebration actions.
+      for (const t of this.humanTeams) {
+        const inp = this.getInput(t);
+        if (inp?.pending?.tacticPressed) {
+          inp.pending.tacticPressed = false;
+          cycleTactic(this, t);
+        }
+      }
       // Keep ball physics rolling inside goal net during celebration!
       stepBallPhysics(this.ball, dt, { checkRules: false, owner: null });
 
@@ -2846,6 +2855,7 @@ export class MatchEngine {
       }
 
       if (this.phaseTimer <= 0) {
+        consumeAllActions(); // flush any unconsumed presses before kickoff / halftime
         // Golden goal: the first goal of extra time ends the match at once
         if (this.inExtraTime) this._endHalf(true);
         // Goal in stoppage time: the referee ends the half right after it (no extra kickoff)
