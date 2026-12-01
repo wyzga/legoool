@@ -51,7 +51,7 @@ export const WEATHER_LOOKS = Object.freeze({
   },
 });
 
-const QUALITY_SCALE = { high: 1, medium: 0.75, low: 0.42, off: 0.32 };
+const QUALITY_SCALE = { high: 1, medium: 0.75, low: 0.42, lite: 0.32, off: 0.32 };
 const SNOW_START = 0.25; // dusting at kickoff (0..1), grows to full over SNOW_FULL_SEC of play
 const SNOW_FULL_SEC = 300;
 

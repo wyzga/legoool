@@ -7,6 +7,7 @@ import { PlayerMeshFactory } from './playerMesh.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender } from './postfx.js';
+import { LOW_END, MAX_PIXEL_RATIO } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
@@ -33,13 +34,14 @@ export class LegoNightWorld {
       powerPreference: 'high-performance',
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // phones: the canvas (and the post FX final pass) at the scene target's 1.25 DPR, not the screen's 2-3
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.98;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = LOW_END ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
     const canvas = this.renderer.domElement;
     canvas.style.width = '100%';
@@ -291,11 +293,30 @@ export class LegoNightWorld {
   /** Final per-frame view work (camera already placed), then the post-processed render. */
   _render(dt) {
     const camera = this.cameraController.camera;
+    // ~once a second: FX and players are created during play
+    this._singlePassFrame = ((this._singlePassFrame || 0) + 1) % 60;
+    if (this._singlePassFrame === 1) this._singlePassTransparent();
     camera.updateMatrixWorld();
     this._syncCutaway(camera);
     // crowd: view culling + near/far LOD against this frame's camera
     this.stadium?.crowd?.prepareRender(camera, this.renderer.domElement.height);
     this.postfx.render(this.scene, camera, dt);
+  }
+
+  /**
+   * three draws a transparent DoubleSide material in two passes (back faces, then front faces) and
+   * flags it needsUpdate before each one: two draw calls and two shader-program lookups per object,
+   * every frame. Here those are thin shells (goal nets, rings, trails, light cones, glass) that look
+   * the same drawn in one pass.
+   */
+  _singlePassTransparent() {
+    this.scene.traverse((o) => {
+      const m = o.material;
+      if (!m) return;
+      for (const x of Array.isArray(m) ? m : [m]) {
+        if (x.transparent && x.side === THREE.DoubleSide && !x.forceSinglePass) x.forceSinglePass = true;
+      }
+    });
   }
 
   /**

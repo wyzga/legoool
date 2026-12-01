@@ -17,13 +17,14 @@
 //   postfx.setFocus(Vector3 | Object3D | {x,y,z} | distance | null, strength = 1)  DOF focus
 //   postfx.pulse('goal' | 'hit' | 'flash' | 'cut', strength = 1)
 //   postfx.setGrade({ saturation, tint: [r, g, b] } | null, { rate })  colour grade (super shot)
-//   postfx.setQuality('auto' | 'high' | 'medium' | 'low' | 'off')
+//   postfx.setQuality('auto' | 'high' | 'medium' | 'low' | 'lite' | 'off')
 //   postfx.getStatus()
 // Without any calls it reads the camera controller every frame: intro cinematic pose
 // (cameraController.cinematic, optional .shot), goal-celebration shot provider, goal focus,
 // camera-mode switches and the draft orbit, and derives cinematic amount, focus and DOF.
 // Motion blur always follows the real camera velocity (reprojected through depth).
 import * as THREE from 'three';
+import { LOW_END } from './perfTier.js';
 
 const MAX_LIGHTS = 10;
 const MAX_MB_SAMPLES = 16;
@@ -36,8 +37,10 @@ const QUALITY = Object.freeze({
   high: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 24, pixelRatioCap: 1.5 },
   medium: { samples: 4, bloomLevels: 5, mbSamples: 8, dofSamples: 16, pixelRatioCap: 1.35 },
   low: { samples: 2, bloomLevels: 4, mbSamples: 6, dofSamples: 12, pixelRatioCap: 1.25 },
+  // last automatic step (phones still slow on 'low'): the scene at 1x DPR, a shorter bloom chain
+  lite: { samples: 2, bloomLevels: 3, mbSamples: 4, dofSamples: 8, pixelRatioCap: 1.0 },
 });
-const QUALITY_ORDER = ['high', 'medium', 'low', 'off'];
+const QUALITY_ORDER = ['high', 'medium', 'low', 'lite', 'off'];
 
 const clamp = THREE.MathUtils.clamp;
 const smoothstep = (a, b, x) => {
@@ -395,16 +398,6 @@ function makeTarget(w, h, { samples = 0, depth = false, type = THREE.HalfFloatTy
   return rt;
 }
 
-function detectMobile() {
-  try {
-    if (navigator.userAgentData?.mobile) return true;
-    if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) return true;
-    return Boolean(window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Whether PostFX will draw the frame (WebGL2 + renderable half/float targets, not ?postfx=off).
  * Probed on a throwaway context before the game's renderer exists: when PostFX runs, it does its
@@ -427,7 +420,7 @@ export function postfxWillRender() {
 export class PostFX {
   /**
    * @param {THREE.WebGLRenderer} renderer
-   * @param {{ quality?: string }} [opts] quality: 'auto' (default) | 'high' | 'medium' | 'low' | 'off'.
+   * @param {{ quality?: string }} [opts] quality: 'auto' (default) | 'high' | 'medium' | 'low' | 'lite' | 'off'.
    *   URL ?postfx=<quality> overrides it and disables auto-lowering.
    */
   constructor(renderer, { quality = 'auto' } = {}) {
@@ -446,7 +439,7 @@ export class PostFX {
       /* no location */
     }
     this.autoQuality = q === 'auto';
-    this.quality = q === 'auto' ? (detectMobile() ? 'low' : 'high') : q;
+    this.quality = q === 'auto' ? (LOW_END ? 'low' : 'high') : q;
     if (!this.supported) this.quality = 'off';
 
     // driving state
@@ -660,7 +653,7 @@ export class PostFX {
   setQuality(q) {
     if (q === 'auto') {
       this.autoQuality = true;
-      this.quality = detectMobile() ? 'low' : 'high';
+      this.quality = LOW_END ? 'low' : 'high';
     } else if (QUALITY_ORDER.includes(q)) {
       this.autoQuality = false;
       this.quality = q;
@@ -1148,7 +1141,7 @@ export class PostFX {
 
   _watchPerf(step) {
     const p = this._perf;
-    if (!this.autoQuality || this.quality === 'off' || this.quality === 'low') return;
+    if (!this.autoQuality || this.quality === 'off' || this.quality === 'lite') return;
     if (typeof document !== 'undefined' && document.hidden) return;
     if (p.warm > 0) {
       p.warm -= step;
@@ -1166,8 +1159,8 @@ export class PostFX {
     if (p.bad >= 2) {
       p.bad = 0;
       const i = QUALITY_ORDER.indexOf(this.quality);
-      // floor at 'low': it is cheaper than the direct render on high-DPR screens; 'off' only by request
-      this.quality = QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf('low'), i + 1)];
+      // floor at 'lite': it is cheaper than the direct render on high-DPR screens; 'off' only by request
+      this.quality = QUALITY_ORDER[Math.min(QUALITY_ORDER.indexOf('lite'), i + 1)];
       p.warm = 2.5;
       console.info(`[postfx] slow frames (${(avg * 1000).toFixed(1)} ms) -> quality ${this.quality}`);
     }

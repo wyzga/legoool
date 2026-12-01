@@ -994,6 +994,10 @@ function solidUv(geo, u, v) {
  * @param {boolean} [o.gloves] goalkeeper gloves on the mitten hands
  * @param {boolean} [o.longSleeves] jersey down to the wrists (goalkeepers)
  * @param {boolean} [o.merge] bake each rigid body part into one mesh per material (default true)
+ * @param {boolean} [o.skin] draw the merged parts as one rigidly skinned mesh per material across
+ *   the whole figure (default true, needs merge; see skinFigureParts)
+ * @param {boolean} [o.shadowProxy] with skin: cast the whole figure's shadow from one skinned mesh
+ *   instead of every part (default true; see addShadowProxy)
  * @returns {{ root: THREE.Group, nodes: object, materials: THREE.Material[], dims: object, rig: object }}
  */
 export function buildKlocuchFigure({
@@ -1006,6 +1010,8 @@ export function buildKlocuchFigure({
   longSleeves = false,
   castShadow = true,
   merge = true,
+  skin = true,
+  shadowProxy = true,
   maxAnisotropy = 8,
   height = 2.35, // final height incl. hair (game units); null = natural size
 } = {}) {
@@ -1308,7 +1314,13 @@ export function buildKlocuchFigure({
   const nodes = { hips, legL, legR, kneeL, kneeR, ankleL, ankleR, torso, polo, armL, armR, elbowL, elbowR, handL, handR, head };
   // every rig node is a pivot of its own (anything the poses rotate); polo stays a separate mesh
   // (the intro hides it on the referee)
-  if (merge) mergeRigidParts(root, [root, ...Object.values(nodes).filter((n) => n && n !== polo)], [polo]);
+  const pivots = [root, ...Object.values(nodes).filter((n) => n && n !== polo)];
+  if (merge) mergeRigidParts(root, pivots, [polo]);
+  if (merge && skin) {
+    const rig = figureSkeleton(root, pivots);
+    if (castShadow && shadowProxy) addShadowProxy(rig);
+    skinFigureParts(rig, [polo], D.height);
+  }
 
   return {
     root,
@@ -1403,6 +1415,187 @@ function mergeRigidParts(root, pivotList, keep = []) {
       pivot.add(mesh);
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rigid skinning: even merged per pivot, a figure is ~30 meshes (one per pivot and material), each
+// a draw call, and every one was drawn a second time into the shadow map: ~750 draw calls for 12
+// players, the biggest cost on phones. The pivots the poses rotate become the bones of one
+// skeleton (weight 1 per vertex, so it follows every pose with no animation changes):
+//   - skinFigureParts: one skinned mesh per material across the whole figure (~14 instead of ~30).
+//     The per-pivot meshes stay in the tree, hidden, as the source: code that reads them (hand
+//     colour, Boot* / Sole* names) still works, and code that re-dresses them (refereeVisual) calls
+//     refreshKlocuchSkin(root) to rebuild the skinned meshes from their current materials.
+//   - addShadowProxy: ONE skinned mesh of every shadow-casting part that only draws into the
+//     shadow map (its draw range is emptied for the camera pass in onBeforeRender and restored in
+//     onBeforeShadow).
+// A hidden pivot (keeper arms broken off by the super shot) collapses to a point in the skeleton,
+// so its parts and their shadow disappear with it.
+// ---------------------------------------------------------------------------------------------
+const SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+SHADOW_PROXY_MAT.name = 'KlocuchShadowProxy';
+const _zeroBone = new THREE.Matrix4().makeScale(0, 0, 0);
+
+/**
+ * Skeleton over the rig pivots in the current (rest) pose. Also records, for every mesh under the
+ * root, its rest transform relative to the root (so the skinned geometry can be rebuilt later in
+ * any pose) and the root's rest world matrix (the bind matrix).
+ */
+function figureSkeleton(root, pivotList) {
+  const bones = [...new Set(pivotList.filter(Boolean))];
+  root.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones); // bone inverses from bone.matrixWorld now
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const rest = new Map();
+  root.traverse((o) => {
+    if (o.isMesh) rest.set(o, new THREE.Matrix4().multiplyMatrices(rootInv, o.matrixWorld));
+  });
+  const update = skeleton.update.bind(skeleton);
+  skeleton.update = () => {
+    update();
+    for (let i = 0; i < bones.length; i++) {
+      for (let b = bones[i]; b && b !== root; b = b.parent) {
+        if (!b.visible) {
+          _zeroBone.toArray(skeleton.boneMatrices, i * 16);
+          break;
+        }
+      }
+    }
+  };
+  return { skeleton, root, rest, bindMatrix: root.matrixWorld.clone(), boneIndex: new Map(bones.map((b, i) => [b, i])) };
+}
+
+/**
+ * Bake `meshes` (each rigid under one bone) into one root-space geometry in the rest pose with
+ * skinIndex = that bone. withSurface: also normals + uvs (visible parts); else positions only.
+ */
+function bakeSkinnedGeometry(rig, meshes, withSurface) {
+  const nm = new THREE.Matrix3();
+  const v = new THREE.Vector3();
+  const pos = [];
+  const nor = [];
+  const uv = [];
+  const skinIdx = [];
+  const idx = [];
+  for (const o of meshes) {
+    let pivot = o.parent;
+    while (pivot && !rig.boneIndex.has(pivot)) pivot = pivot.parent;
+    const m = rig.rest.get(o);
+    if (!pivot || !m) continue;
+    const bi = rig.boneIndex.get(pivot);
+    nm.getNormalMatrix(m);
+    const g = o.geometry;
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    const t = g.getAttribute('uv');
+    const base = pos.length / 3;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m);
+      pos.push(v.x, v.y, v.z);
+      skinIdx.push(bi, 0, 0, 0);
+      if (withSurface) {
+        if (n) v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();
+        else v.set(0, 1, 0);
+        nor.push(v.x, v.y, v.z);
+        uv.push(t ? t.getX(i) : 0, t ? t.getY(i) : 0);
+      }
+    }
+    const index = g.index;
+    if (index) for (let i = 0; i < index.count; i++) idx.push(base + index.getX(i));
+    else for (let i = 0; i < p.count; i++) idx.push(base + i);
+  }
+  if (!idx.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  if (withSurface) {
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIdx, 4));
+  const w = new Float32Array((pos.length / 3) * 4);
+  for (let i = 0; i < w.length; i += 4) w[i] = 1;
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
+  geo.setIndex(idx);
+  return geo;
+}
+
+function attachSkinned(rig, geo, material, name) {
+  const mesh = new THREE.SkinnedMesh(geo, material);
+  mesh.name = name;
+  mesh.userData.ownGeometry = true; // disposed with the figure (playerMesh / capo dispose)
+  rig.root.add(mesh);
+  // geometry is in root space at rest: bound at the root's rest world matrix
+  mesh.bind(rig.skeleton, rig.bindMatrix);
+  return mesh;
+}
+
+function addShadowProxy(rig) {
+  const casters = [];
+  rig.root.traverse((o) => {
+    if (o.isMesh && !o.isSkinnedMesh && o.castShadow && o.geometry?.getAttribute('position')) casters.push(o);
+  });
+  const geo = casters.length ? bakeSkinnedGeometry(rig, casters, false) : null;
+  if (!geo) return null;
+  const proxy = attachSkinned(rig, geo, SHADOW_PROXY_MAT, 'ShadowProxy');
+  proxy.castShadow = true;
+  proxy.receiveShadow = false;
+  proxy.frustumCulled = false; // poses (dives, bicycle kicks) leave the rest-pose bounds
+  proxy.userData.shadowProxy = true;
+  proxy.onBeforeShadow = () => {
+    geo.drawRange.count = Infinity;
+  };
+  proxy.onBeforeRender = () => {
+    geo.drawRange.count = 0;
+  };
+  for (const o of casters) o.castShadow = false;
+  return proxy;
+}
+
+function skinFigureParts(rig, keep, height) {
+  const skip = new Set(keep.filter(Boolean));
+  const sources = [];
+  rig.root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || skip.has(o) || Array.isArray(o.material) || !rig.rest.has(o)) return;
+    if (!o.geometry?.getAttribute('position')) return;
+    sources.push(o);
+  });
+  // around the figure in its own (unscaled) units: generous enough for dives and kicks
+  const bounds = new THREE.Sphere(new THREE.Vector3(0, height * 0.5, 0), height * 1.05);
+  let meshes = [];
+  const build = () => {
+    for (const s of meshes) {
+      s.parent?.remove(s);
+      s.geometry.dispose();
+    }
+    meshes = [];
+    const byMat = new Map();
+    for (const o of sources) {
+      if (!byMat.has(o.material)) byMat.set(o.material, []);
+      byMat.get(o.material).push(o);
+    }
+    for (const [mat, list] of byMat) {
+      const geo = bakeSkinnedGeometry(rig, list, true);
+      if (!geo) continue;
+      const mesh = attachSkinned(rig, geo, mat, 'Skinned:' + [...new Set(list.map((o) => o.name))].join('+'));
+      mesh.userData.klocuchSkinned = true;
+      mesh.castShadow = false; // the shadow proxy casts for the figure
+      mesh.receiveShadow = list.some((o) => o.receiveShadow);
+      mesh.boundingSphere = bounds.clone();
+      meshes.push(mesh);
+    }
+    for (const o of sources) o.visible = false;
+  };
+  build();
+  rig.root.userData.klocuchSkin = { rebuild: build };
+}
+
+/** After changing the materials of a figure's parts (refereeVisual): rebuild its skinned meshes. */
+export function refreshKlocuchSkin(root) {
+  let skin = null;
+  root?.traverse((o) => {
+    if (!skin && o.userData?.klocuchSkin) skin = o.userData.klocuchSkin;
+  });
+  skin?.rebuild();
 }
 
 /**

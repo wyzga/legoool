@@ -10,6 +10,7 @@
 // after engine.update and handleEvent(evt) for every match event.
 import * as THREE from 'three';
 import { Referee } from '../game/referee.js';
+import { refreshKlocuchSkin } from './klocuchFigure.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -46,7 +47,8 @@ export function dressReferee(visual) {
     return false;
   };
   visual.root.traverse((c) => {
-    if (!c.isMesh || c === visual.shadowMesh) return;
+    // the figure's parts (skinned meshes are rebuilt from them below)
+    if (!c.isMesh || c.isSkinnedMesh || c === visual.shadowMesh) return;
     if (head && under(c, head)) return;
     if (!under(c, visual.modelAlign)) return;
     if (c.material === skinMat) return;
@@ -54,6 +56,7 @@ export function dressReferee(visual) {
     const isLeg = legNodes.some((n) => under(c, n));
     c.material = isLeg ? shorts : shirt;
   });
+  refreshKlocuchSkin(visual.modelAlign || visual.root);
   if (visual.nodes?.polo) visual.nodes.polo.visible = false;
 }
 

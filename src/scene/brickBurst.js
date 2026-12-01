@@ -269,7 +269,7 @@ export class BrickBurst {
   // ===========================================================================
   _qualityMult() {
     const q = typeof this.getQuality === 'function' ? this.getQuality() : 'high';
-    return q === 'low' || q === 'off' ? BRICK_FX.LOW_QUALITY_MULT : 1;
+    return q === 'low' || q === 'lite' || q === 'off' ? BRICK_FX.LOW_QUALITY_MULT : 1;
   }
 
   _alloc(kind) {
