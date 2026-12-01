@@ -515,6 +515,10 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     gk.diveTimer = 0;
     gk.diveDir = 0;
     gk.gkDownTimer = 0;
+    gk.gkDiveKind = null;
+    gk.gkDiveLift = 0;
+    gk.gkDiveAngle = 0;
+    gk.gkDiveElapsed = 0;
     gk.gkPose = 'hold';
     gk.gkHoldTimer = Math.max(0, gk.gkHoldTimer - dt);
 

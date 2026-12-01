@@ -767,13 +767,25 @@ export class MatchEngine {
     }
     setBallTouch(this.ball, player);
 
-    if (player.isGK && isGKCatch) {
-      player.gkHoldTimer = MATCH_TIMINGS.GK_HOLD_SEC;
-      player.gkPose = 'hold';
-    } else if (player.isGK) {
-      // Received a pass or loose ball with feet: play out normally like a sweeper-keeper!
-      player.gkHoldTimer = 0;
-      player.gkPose = null;
+    if (player.isGK) {
+      // Clear any active dive / smother / ground-recovery state so a user-controlled GK
+      // never walks around holding the ball stuck in a horizontal dive pose.
+      player.diveTimer = 0;
+      player.diveDir = 0;
+      player.gkDownTimer = 0;
+      player.gkDiveKind = null;
+      player.gkDiveLift = 0;
+      player.gkDiveAngle = 0;
+      player.gkDiveElapsed = 0;
+      if (player.animState === 'dive') player.animState = 'idle';
+      if (isGKCatch) {
+        player.gkHoldTimer = MATCH_TIMINGS.GK_HOLD_SEC;
+        player.gkPose = 'hold';
+      } else {
+        // Received a pass or loose ball with feet: play out normally like a sweeper-keeper!
+        player.gkHoldTimer = 0;
+        player.gkPose = null;
+      }
     }
 
     // Auto-switch control to whichever human-team player (including GK!) receives/catches the ball

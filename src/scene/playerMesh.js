@@ -1400,7 +1400,7 @@ export class LegoPlayerVisual {
     const gkPose = state.gkPose || null;
     const phase = match?.phase || null;
     const hasBall = Boolean(state.hasBall);
-    const diving = gkPose === 'smother' || anim === 'dive' || Math.abs(diveDir) > 0.1;
+    const diving = gkPose !== 'hold' && (gkPose === 'smother' || anim === 'dive' || Math.abs(diveDir) > 0.1);
 
     // Velocity in the body frame: vf forward, vs toward the player's left
     const fX = Math.sin(this.curYaw);
