@@ -454,7 +454,8 @@ export class CapoFan {
     const hand = this.nodes.handR;
     const torso = this.nodes.torso;
     if (!this.megaMouthQ || !hand || !torso || this.megaphone.parent !== hand) return;
-    this.group.updateMatrixWorld(true);
+    // getWorldQuaternion() brings the torso's and the hand's chains up to date by itself (a handful
+    // of nodes instead of the whole ~80-node figure every frame)
     const q = this._qa || (this._qa = new THREE.Quaternion());
     const h = this._qb || (this._qb = new THREE.Quaternion());
     q.slerpQuaternions(this.megaMouthQ, this.megaUpQ, THREE.MathUtils.clamp(k, 0, 1));

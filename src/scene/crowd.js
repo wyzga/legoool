@@ -1018,6 +1018,11 @@ const LOD_HYSTERESIS = 1.12;
 const FAN_CULL_CY = 1.0;
 const FAN_CULL_R = 2.0;
 
+// The per-instance attributes (colour, cell, skin) only move when the set of visible fans or their
+// LOD changes (the packing order follows vis[]): while it holds they are neither re-packed nor
+// re-uploaded, only the matrices are (set per bucket in _updateBucketTransforms).
+let packAttrs = true;
+
 /** Copy fan `k` (part order) with matrix src[off..off+16] into the next free slot of its LOD mesh. */
 function packInstance(e, k, lod, src, off) {
   const near = lod === 1;
@@ -1025,6 +1030,7 @@ function packInstance(e, k, lod, src, off) {
   const dst = (near ? e.near : e.far).instanceMatrix.array;
   const o = j * 16;
   for (let c = 0; c < 16; c++) dst[o + c] = src[off + c];
+  if (!packAttrs) return;
   const attrs = e.attrs;
   for (let a = 0; a < attrs.length; a++) {
     const at = attrs[a];
@@ -1032,6 +1038,38 @@ function packInstance(e, k, lod, src, off) {
     const t = (near ? at.near : at.far).array;
     for (let c = 0; c < n; c++) t[j * n + c] = at.src[k * n + c];
   }
+}
+
+/**
+ * out[o..o+15] = what Object3D.updateMatrix() gives for position (x, y, z), Euler (rx, yaw, rz)
+ * in 'YXZ' order and uniform scale s, with the seat's yaw cosine / sine precomputed: the stands
+ * build ~4k of these per update, without the Euler -> quaternion -> compose round trip.
+ */
+function composeFan(out, o, x, y, z, rx, cosYaw, sinYaw, rz, s) {
+  const a = rx === 0 ? 1 : Math.cos(rx);
+  const b = rx === 0 ? 0 : Math.sin(rx);
+  const e = rz === 0 ? 1 : Math.cos(rz);
+  const f = rz === 0 ? 0 : Math.sin(rz);
+  const ce = cosYaw * e;
+  const cf = cosYaw * f;
+  const de = sinYaw * e;
+  const df = sinYaw * f;
+  out[o] = (ce + df * b) * s;
+  out[o + 1] = a * f * s;
+  out[o + 2] = (cf * b - de) * s;
+  out[o + 3] = 0;
+  out[o + 4] = (de * b - cf) * s;
+  out[o + 5] = a * e * s;
+  out[o + 6] = (df + ce * b) * s;
+  out[o + 7] = 0;
+  out[o + 8] = a * sinYaw * s;
+  out[o + 9] = -b * s;
+  out[o + 10] = a * cosYaw * s;
+  out[o + 11] = 0;
+  out[o + 12] = x;
+  out[o + 13] = y;
+  out[o + 14] = z;
+  out[o + 15] = 1;
 }
 
 function flagRange(attr, n) {
@@ -1050,7 +1088,7 @@ function commitPacked(e) {
     im.visible = n > 0;
     if (!n) continue;
     flagRange(im.instanceMatrix, n);
-    for (const at of e.attrs) flagRange(near ? at.near : at.far, n);
+    if (packAttrs) for (const at of e.attrs) flagRange(near ? at.near : at.far, n);
   }
 }
 
@@ -1096,9 +1134,16 @@ export class StadiumCrowd {
 
     // Reusable scratch transform objects (zero per-frame GC churn!)
     this._tmpObj = new THREE.Object3D();
+    this._fanMatrix = new Float64Array(16);
     this._cullMatrix = new THREE.Matrix4();
     this._frustum = new THREE.Frustum();
     this._camLocal = new THREE.Vector3();
+
+    // phones / weak GPUs: the fans' bobbing is sampled at <= ~45 Hz (see prepareRender)
+    this.throttle = LOW_END;
+    this._lastPrepMs = -1;
+    this._lastCamWorld = new THREE.Matrix4();
+    this._lastCamProj = new THREE.Matrix4();
   }
 
   async init(parentGroup, gltfLoader, manifest) {
@@ -1111,7 +1156,11 @@ export class StadiumCrowd {
 
     const seats = generateSeatPlacements(createRng(1906), this.kit, { density: this.density });
     // Upper body base: standing fans carry the seated-pose torso on the walker legs
-    for (const s of seats) s.bodyY = s.y + (s.standing ? this.kit.lift * s.scale : 0);
+    for (const s of seats) {
+      s.bodyY = s.y + (s.standing ? this.kit.lift * s.scale : 0);
+      s.cosYaw = Math.cos(s.yaw);
+      s.sinYaw = Math.sin(s.yaw);
+    }
     const mainSeats = [];
     const cutawaySeats = [];
     for (const s of seats) {
@@ -1221,6 +1270,7 @@ export class StadiumCrowd {
       bodyKeys,
       // per fan: 0 = outside the view, 1 = near LOD, 2 = far LOD (set in prepareRender)
       vis: new Uint8Array(count).fill(1),
+      layoutDirty: true, // vis[] changed since the last packing: per-instance attributes re-packed
       // Per-fan computed animation buffers to map into subset InstancedMeshes effortlessly
       fanDy: new Float32Array(count),
       fanArmRotX: new Float32Array(count),
@@ -1314,6 +1364,7 @@ export class StadiumCrowd {
    * @param {number} viewHeightPx drawing-buffer height the LOD threshold is measured against
    */
   prepareRender(camera, viewHeightPx = 1080) {
+    if (this.throttle && this._reuseLastFrame(camera)) return;
     for (const bucket of this.buckets) {
       if (!bucket.group.visible) continue;
       this._classifyFans(bucket, camera, viewHeightPx);
@@ -1321,9 +1372,48 @@ export class StadiumCrowd {
     }
   }
 
+  /**
+   * Low tier: a frame that comes < 1/45 s after the last crowd update keeps its instance data (at
+   * 60 fps the stands animate at 30 Hz; the camera still moves every frame, the fans' small bob
+   * does not need it). Never across a camera cut, a fast whip or a zoom: the view culling stays
+   * that of the frame it is drawn in (the cull spheres' margin covers a slow pan's one frame).
+   */
+  _reuseLastFrame(camera) {
+    const now = performance.now();
+    if (!camera?.isPerspectiveCamera || this._lastPrepMs < 0 || now - this._lastPrepMs >= 1000 / 45) {
+      this._markPrepared(camera, now);
+      return false;
+    }
+    const a = this._lastCamWorld.elements;
+    const b = camera.matrixWorld.elements;
+    // moved > 0.25 units, or turned > ~1.5 deg (column dot products of the rotation part)
+    const dx = a[12] - b[12];
+    const dy = a[13] - b[13];
+    const dz = a[14] - b[14];
+    const turn = Math.min(
+      a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+      a[4] * b[4] + a[5] * b[5] + a[6] * b[6],
+      a[8] * b[8] + a[9] * b[9] + a[10] * b[10]
+    );
+    if (dx * dx + dy * dy + dz * dz > 0.0625 || turn < 0.99966 || !this._lastCamProj.equals(camera.projectionMatrix)) {
+      this._markPrepared(camera, now);
+      return false;
+    }
+    return true;
+  }
+
+  _markPrepared(camera, now) {
+    this._lastPrepMs = now;
+    if (camera?.isPerspectiveCamera) {
+      this._lastCamWorld.copy(camera.matrixWorld);
+      this._lastCamProj.copy(camera.projectionMatrix);
+    }
+  }
+
   _classifyFans(bucket, camera, viewH) {
     const { vis, seats, count } = bucket;
     if (!camera?.isPerspectiveCamera) {
+      for (let i = 0; i < count && !bucket.layoutDirty; i++) if (vis[i] !== 1) bucket.layoutDirty = true;
       vis.fill(1);
       return;
     }
@@ -1349,7 +1439,10 @@ export class StadiumCrowd {
         }
       }
       if (!inside) {
-        vis[i] = 0;
+        if (vis[i] !== 0) {
+          vis[i] = 0;
+          bucket.layoutDirty = true;
+        }
         continue;
       }
       const dx = s.x - cam.x;
@@ -1357,7 +1450,11 @@ export class StadiumCrowd {
       const dz = s.z - cam.z;
       // a near fan stays near a bit longer (no LOD flicker at the threshold)
       const lim = nearDist * s.scale * (vis[i] === 1 ? LOD_HYSTERESIS : 1);
-      vis[i] = dx * dx + dy * dy + dz * dz < lim * lim ? 1 : 2;
+      const v = dx * dx + dy * dy + dz * dz < lim * lim ? 1 : 2;
+      if (v !== vis[i]) {
+        vis[i] = v;
+        bucket.layoutDirty = true;
+      }
     }
   }
 
@@ -1367,6 +1464,8 @@ export class StadiumCrowd {
     const isExcited = !isGoal && this.excitementTimer > 0;
     const isWave = !isGoal && this.waveTimer > 0;
 
+    packAttrs = bucket.layoutDirty !== false;
+    bucket.layoutDirty = false;
     const goalFade = isGoal ? Math.min(1, this.celebrationTimer / 0.8) : 0;
     const excFade = isExcited ? Math.min(1, this.excitementTimer / 0.6) : 0;
     const waveAngleHead = isWave ? (5.5 - this.waveTimer) * 1.45 : 0;
@@ -1442,11 +1541,7 @@ export class StadiumCrowd {
       if (!vis[i]) continue; // off screen: no matrices (flags still read fanDy)
 
       // Upper-body matrix, shared by torso / head / hair / hats / hoods / neck scarf
-      obj.position.set(s.x, s.bodyY + dy, s.z);
-      obj.rotation.set(leanX, s.yaw, swayZ * 0.5, 'YXZ');
-      obj.scale.setScalar(s.scale);
-      obj.updateMatrix();
-      obj.matrix.toArray(bodyMatrices, i * 16);
+      composeFan(bodyMatrices, i * 16, s.x, s.bodyY + dy, s.z, leanX, s.cosYaw, s.sinYaw, swayZ * 0.5, s.scale);
     }
 
     // 2. Pack every visible fan into its part meshes (near or far LOD)
@@ -1454,7 +1549,7 @@ export class StadiumCrowd {
       meshes[key].nNear = 0;
       meshes[key].nFar = 0;
     }
-    const el = obj.matrix.elements;
+    const el = this._fanMatrix;
     // Legs stay grounded on seat (tiny lift when jumping for goals)
     if (meshes.legsSeated) {
       const e = meshes.legsSeated;
@@ -1462,10 +1557,7 @@ export class StadiumCrowd {
         const i = e.indices[k];
         if (!vis[i]) continue;
         const s = seats[i];
-        obj.position.set(s.x, s.y + Math.max(0, fanDy[i]) * 0.35, s.z);
-        obj.rotation.set(0, s.yaw, 0, 'YXZ');
-        obj.scale.setScalar(s.scale);
-        obj.updateMatrix();
+        composeFan(el, 0, s.x, s.y + Math.max(0, fanDy[i]) * 0.35, s.z, 0, s.cosYaw, s.sinYaw, 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
@@ -1478,10 +1570,7 @@ export class StadiumCrowd {
         const i = e.indices[k];
         if (!vis[i]) continue;
         const s = seats[i];
-        obj.position.set(s.x, s.y + Math.max(0, fanDy[i]) + pivot * s.scale, s.z);
-        obj.rotation.set(0, s.yaw, 0, 'YXZ');
-        obj.scale.setScalar(s.scale);
-        obj.updateMatrix();
+        composeFan(el, 0, s.x, s.y + Math.max(0, fanDy[i]) + pivot * s.scale, s.z, 0, s.cosYaw, s.sinYaw, 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
@@ -1501,10 +1590,7 @@ export class StadiumCrowd {
         const i = e.indices[k];
         if (!vis[i]) continue;
         const s = seats[i];
-        obj.position.set(s.x, s.bodyY + fanDy[i] + armPivotY * s.scale, s.z);
-        obj.rotation.set(fanArmRotX[i], s.yaw, 0, 'YXZ');
-        obj.scale.setScalar(s.scale);
-        obj.updateMatrix();
+        composeFan(el, 0, s.x, s.bodyY + fanDy[i] + armPivotY * s.scale, s.z, fanArmRotX[i], s.cosYaw, s.sinYaw, 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
@@ -1516,12 +1602,10 @@ export class StadiumCrowd {
         const i = e.indices[k];
         if (!vis[i]) continue;
         const s = seats[i];
-        obj.position.set(s.x, s.bodyY + fanDy[i] + scarfPivotY * s.scale, s.z);
         // lowered with the hands during the silence after a rival goal (raised pose: arms at -2.38)
         const drop = gW > 0 ? gW * (fanArmRotX[i] + 2.38) : 0;
-        obj.rotation.set(Math.sin(t * 3.1 + s.phase) * 0.1 * (1 - gW) + drop, s.yaw, fanSwayZ[i] * 1.4, 'YXZ');
-        obj.scale.setScalar(s.scale);
-        obj.updateMatrix();
+        const rx = Math.sin(t * 3.1 + s.phase) * 0.1 * (1 - gW) + drop;
+        composeFan(el, 0, s.x, s.bodyY + fanDy[i] + scarfPivotY * s.scale, s.z, rx, s.cosYaw, s.sinYaw, fanSwayZ[i] * 1.4, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }

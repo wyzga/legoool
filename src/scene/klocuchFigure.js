@@ -1318,7 +1318,7 @@ export function buildKlocuchFigure({
   if (merge) mergeRigidParts(root, pivots, [polo]);
   if (merge && skin) {
     const rig = figureSkeleton(root, pivots);
-    if (castShadow && shadowProxy) addShadowProxy(rig);
+    if (castShadow && shadowProxy) addShadowProxy(rig, D.height);
     skinFigureParts(rig, [polo], D.height);
   }
 
@@ -1434,6 +1434,16 @@ function mergeRigidParts(root, pivotList, keep = []) {
 // ---------------------------------------------------------------------------------------------
 const SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 SHADOW_PROXY_MAT.name = 'KlocuchShadowProxy';
+
+/**
+ * The game renderer (world.js) turns the proxies' material off for its camera passes and back on
+ * for the shadow map only: three then leaves them out of the render list instead of binding their
+ * skinned program for an empty draw (one per figure, every frame). Other renderers keep the
+ * empty-draw-range fallback (onBeforeRender below).
+ */
+export function setKlocuchShadowProxyVisible(visible) {
+  SHADOW_PROXY_MAT.visible = visible;
+}
 const _zeroBone = new THREE.Matrix4().makeScale(0, 0, 0);
 
 /**
@@ -1468,8 +1478,10 @@ function figureSkeleton(root, pivotList) {
 /**
  * Bake `meshes` (each rigid under one bone) into one root-space geometry in the rest pose with
  * skinIndex = that bone. withSurface: also normals + uvs (visible parts); else positions only.
+ * withColor (with withSurface): also each part's material colour and roughness per vertex (the
+ * shared vertex-colour material, see klocuchVertexColorMaterial).
  */
-function bakeSkinnedGeometry(rig, meshes, withSurface) {
+function bakeSkinnedGeometry(rig, meshes, withSurface, withColor = false) {
   const nm = new THREE.Matrix3();
   const v = new THREE.Vector3();
   const pos = [];
@@ -1477,6 +1489,8 @@ function bakeSkinnedGeometry(rig, meshes, withSurface) {
   const uv = [];
   const skinIdx = [];
   const idx = [];
+  const col = [];
+  const rough = [];
   for (const o of meshes) {
     let pivot = o.parent;
     while (pivot && !rig.boneIndex.has(pivot)) pivot = pivot.parent;
@@ -1499,6 +1513,11 @@ function bakeSkinnedGeometry(rig, meshes, withSurface) {
         nor.push(v.x, v.y, v.z);
         uv.push(t ? t.getX(i) : 0, t ? t.getY(i) : 0);
       }
+      if (withColor) {
+        const c = o.material.color;
+        col.push(c.r, c.g, c.b);
+        rough.push(o.material.roughness);
+      }
     }
     const index = g.index;
     if (index) for (let i = 0; i < index.count; i++) idx.push(base + index.getX(i));
@@ -1510,6 +1529,10 @@ function bakeSkinnedGeometry(rig, meshes, withSurface) {
   if (withSurface) {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  }
+  if (withColor) {
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('kRough', new THREE.Float32BufferAttribute(rough, 1));
   }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIdx, 4));
   const w = new Float32Array((pos.length / 3) * 4);
@@ -1529,13 +1552,90 @@ function attachSkinned(rig, geo, material, name) {
   return mesh;
 }
 
-function addShadowProxy(rig) {
+/**
+ * Vertex clustering of a rigidly skinned, positions-only geometry: vertices of the same bone that
+ * fall into the same `cell` (root units) merge into their average, collapsed triangles go. The
+ * shadow proxy keeps ~1/5 of its triangles (28k -> 5.7k per figure). With cell = height / 44
+ * (~0.05 units) a vertex moves well under a shadow-map texel at 1024 (76 units / 1024 = 0.074)
+ * and about one at 2048, so the cast and self shadows look the same.
+ */
+function clusterSkinnedGeometry(geo, cell) {
+  const pos = geo.getAttribute('position').array;
+  const bone = geo.getAttribute('skinIndex').array;
+  const index = geo.index.array;
+  const n = pos.length / 3;
+  const inv = 1 / cell;
+  const ids = new Map();
+  const remap = new Uint32Array(n);
+  const sum = [];
+  const cnt = [];
+  const bones = [];
+  for (let i = 0; i < n; i++) {
+    const x = pos[i * 3];
+    const y = pos[i * 3 + 1];
+    const z = pos[i * 3 + 2];
+    const b = bone[i * 4];
+    const key = `${b}|${Math.floor(x * inv)}|${Math.floor(y * inv)}|${Math.floor(z * inv)}`;
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = cnt.length;
+      ids.set(key, id);
+      sum.push(0, 0, 0);
+      cnt.push(0);
+      bones.push(b);
+    }
+    sum[id * 3] += x;
+    sum[id * 3 + 1] += y;
+    sum[id * 3 + 2] += z;
+    cnt[id]++;
+    remap[i] = id;
+  }
+  const idx = [];
+  const seen = new Set();
+  for (let t = 0; t < index.length; t += 3) {
+    const a = remap[index[t]];
+    const b = remap[index[t + 1]];
+    const c = remap[index[t + 2]];
+    if (a === b || b === c || a === c) continue;
+    // the same triangle twice with the same winding (bevel strips of a rounded box collapsing
+    // together); opposite windings both stay (a flattened thin part still casts from both sides)
+    const [p, q, r] = a < b && a < c ? [a, b, c] : b < c ? [b, c, a] : [c, a, b];
+    const key = p * 4294967296 + q * 65536 + r;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    idx.push(a, b, c);
+  }
+  const m = cnt.length;
+  const outPos = new Float32Array(m * 3);
+  const outIdx = new Uint16Array(m * 4);
+  const outW = new Float32Array(m * 4);
+  for (let i = 0; i < m; i++) {
+    outPos[i * 3] = sum[i * 3] / cnt[i];
+    outPos[i * 3 + 1] = sum[i * 3 + 1] / cnt[i];
+    outPos[i * 3 + 2] = sum[i * 3 + 2] / cnt[i];
+    outIdx[i * 4] = bones[i];
+    outW[i * 4] = 1;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+  out.setAttribute('skinIndex', new THREE.BufferAttribute(outIdx, 4));
+  out.setAttribute('skinWeight', new THREE.BufferAttribute(outW, 4));
+  out.setIndex(idx);
+  return out;
+}
+
+function addShadowProxy(rig, height) {
   const casters = [];
   rig.root.traverse((o) => {
     if (o.isMesh && !o.isSkinnedMesh && o.castShadow && o.geometry?.getAttribute('position')) casters.push(o);
   });
-  const geo = casters.length ? bakeSkinnedGeometry(rig, casters, false) : null;
+  let geo = casters.length ? bakeSkinnedGeometry(rig, casters, false) : null;
   if (!geo) return null;
+  if (height > 0) {
+    const full = geo;
+    geo = clusterSkinnedGeometry(full, height / 44);
+    full.dispose();
+  }
   const proxy = attachSkinned(rig, geo, SHADOW_PROXY_MAT, 'ShadowProxy');
   proxy.castShadow = true;
   proxy.receiveShadow = false;
@@ -1549,6 +1649,48 @@ function addShadowProxy(rig) {
   };
   for (const o of casters) o.castShadow = false;
   return proxy;
+}
+
+// Plain colour parts (skin, hair, boots, soles, collars, a print-less jersey) differ only in colour
+// and roughness: they bake into ONE skinned mesh with both per vertex, drawn with a material shared
+// by every figure (5-6 fewer draw calls per figure and no material switches between figures).
+const VC_MATERIALS = new Map();
+const PLAIN_MAPS = [
+  'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'lightMap',
+  'alphaMap', 'bumpMap', 'displacementMap', 'envMap',
+];
+
+/** Key of the shared vertex-colour material a part's material can bake into, or null. */
+function vertexColorKey(m, receiveShadow) {
+  if (!m || m.type !== 'MeshStandardMaterial' || m.vertexColors || m.transparent || m.opacity !== 1) return null;
+  if (m.alphaTest > 0 || m.wireframe || !m.visible || m.blending !== THREE.NormalBlending || m.clippingPlanes) return null;
+  if (m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile || m.emissive.getHex() !== 0) return null;
+  for (const k of PLAIN_MAPS) if (m[k]) return null;
+  return [
+    m.side, m.metalness, m.envMapIntensity, m.flatShading, m.fog, m.toneMapped, m.dithering,
+    m.depthTest, m.depthWrite, m.colorWrite, m.polygonOffset, m.shadowSide, receiveShadow,
+  ].join('|');
+}
+
+function klocuchVertexColorMaterial(key, like) {
+  let m = VC_MATERIALS.get(key);
+  if (m) return m;
+  m = like.clone();
+  m.name = 'KlocuchVertexColor';
+  m.color.set(0xffffff);
+  m.vertexColors = true;
+  m.roughness = 1;
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float kRough;\nvarying float vKRough;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvKRough = kRough;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vKRough;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKRough;');
+  };
+  m.customProgramCacheKey = () => 'klocuchVertexColor';
+  VC_MATERIALS.set(key, m);
+  return m;
 }
 
 function skinFigureParts(rig, keep, height) {
@@ -1569,12 +1711,25 @@ function skinFigureParts(rig, keep, height) {
     }
     meshes = [];
     const byMat = new Map();
+    const byKey = new Map(); // vertex-colour key -> Map(material -> parts)
     for (const o of sources) {
-      if (!byMat.has(o.material)) byMat.set(o.material, []);
-      byMat.get(o.material).push(o);
+      const key = vertexColorKey(o.material, o.receiveShadow);
+      const groups = key ? byKey.get(key) || byKey.set(key, new Map()).get(key) : byMat;
+      if (!groups.has(o.material)) groups.set(o.material, []);
+      groups.get(o.material).push(o);
     }
-    for (const [mat, list] of byMat) {
-      const geo = bakeSkinnedGeometry(rig, list, true);
+    const batches = [];
+    for (const [key, mats] of byKey) {
+      if (mats.size < 2) {
+        for (const [mat, list] of mats) byMat.set(mat, list);
+        continue;
+      }
+      const list = [...mats.values()].flat();
+      batches.push([klocuchVertexColorMaterial(key, list[0].material), list, true]);
+    }
+    for (const [mat, list] of byMat) batches.push([mat, list, false]);
+    for (const [mat, list, withColor] of batches) {
+      const geo = bakeSkinnedGeometry(rig, list, true, withColor);
       if (!geo) continue;
       const mesh = attachSkinned(rig, geo, mat, 'Skinned:' + [...new Set(list.map((o) => o.name))].join('+'));
       mesh.userData.klocuchSkinned = true;
