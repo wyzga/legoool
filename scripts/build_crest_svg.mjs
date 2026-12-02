@@ -156,25 +156,25 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
     <clipPath id="shield"><path d="${shield}"/></clipPath>
   </defs>
   <!-- top star -->
-  <path d="${star(600, 96, 80, 33)}" fill="url(#g)"/>
+  <path class="cr-topstar" d="${star(600, 96, 80, 33)}" fill="url(#g)"/>
   <!-- crown band -->
-  <path d="${band}" fill="none" stroke="url(#g)" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="cr-crown" d="${band}" fill="none" stroke="url(#g)" stroke-width="25" stroke-linecap="round" stroke-linejoin="round"/>
   <!-- shield: red field, 28-unit gold rim inside the outline -->
-  <path d="${shield}" fill="url(#r)"/>
-  <path d="${shield}" fill="none" stroke="url(#g)" stroke-width="56" stroke-linejoin="miter" stroke-miterlimit="8" clip-path="url(#shield)"/>
+  <path class="cr-field" d="${shield}" fill="url(#r)"/>
+  <path d="${shield}" class="cr-rim" fill="none" stroke="url(#g)" stroke-width="56" stroke-linejoin="miter" stroke-miterlimit="8" clip-path="url(#shield)"/>
   <!-- TS WISŁA -->
-  <path d="${arcText('TS WISŁA', [216, 620], [600, 494], [984, 620], 176, 772)}" fill="url(#g)"/>
+  <path class="cr-name" d="${arcText('TS WISŁA', [216, 620], [600, 494], [984, 620], 176, 772)}" fill="url(#g)"/>
   <!-- the star -->
-  <path d="${star(600, 946, 300, 125)}" fill="#FFFFFF" stroke="url(#g)" stroke-width="24" stroke-linejoin="miter" stroke-miterlimit="12"/>
+  <path class="cr-star" d="${star(600, 946, 300, 125)}" fill="#FFFFFF" stroke="url(#g)" stroke-width="24" stroke-linejoin="miter" stroke-miterlimit="12"/>
   <!-- • 1906 • -->
-  <circle cx="342" cy="1300" r="22" fill="url(#g)"/>
-  <circle cx="858" cy="1300" r="22" fill="url(#g)"/>
-  <path d="${lineText('1906', 600, 1372, 150, 318)}" fill="url(#g)"/>
+  <circle class="cr-year" cx="342" cy="1300" r="22" fill="url(#g)"/>
+  <circle class="cr-year" cx="858" cy="1300" r="22" fill="url(#g)"/>
+  <path class="cr-year" d="${lineText('1906', 600, 1372, 150, 318)}" fill="url(#g)"/>
   <!-- side sweeps -->
-  <path d="${sweepD(sweep)}" fill="none" stroke="url(#g)" stroke-width="27" stroke-linecap="round"/>
-  <path d="${sweepD(sweep.map(mir))}" fill="none" stroke="url(#g)" stroke-width="27" stroke-linecap="round"/>
+  <path class="cr-sweep" d="${sweepD(sweep)}" fill="none" stroke="url(#g)" stroke-width="27" stroke-linecap="round"/>
+  <path class="cr-sweep" d="${sweepD(sweep.map(mir))}" fill="none" stroke="url(#g)" stroke-width="27" stroke-linecap="round"/>
   <!-- 120 -->
-  <path d="${lineText('120', 600, 1696, 150, 214)}" fill="url(#g)"/>
+  <path class="cr-120" d="${lineText('120', 600, 1696, 150, 214)}" fill="url(#g)"/>
 </svg>
 `;
 fs.writeFileSync(OUT, svg);

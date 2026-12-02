@@ -373,6 +373,109 @@
         visibility: hidden;
         pointer-events: none;
       }
+      /* The crest draws itself (inline SVG put in place of the <img> by the script below): the gold outline
+         runs down both sides from the top, then the colours come in, the star and "120" land last.
+         The <img> is only a fallback, shown when the SVG cannot be fetched in time. */
+      #splash .splash-crest-wrap > img.splash-crest {
+        opacity: 0;
+        transition: opacity 0.4s;
+      }
+      #splash.crest-fallback .splash-crest-wrap > img.splash-crest {
+        opacity: 1;
+      }
+      svg.splash-crest {
+        aspect-ratio: 1200 / 1706;
+        overflow: visible;
+      }
+      .splash-crest-svg .cr-outline {
+        stroke-dasharray: 0.5 1;
+        animation:
+          cr-outline 0.95s cubic-bezier(0.55, 0, 0.25, 1) 0.1s both,
+          cr-fade-out 0.35s ease-in 1.4s forwards;
+      }
+      .splash-crest-svg .cr-crown,
+      .splash-crest-svg .cr-sweep {
+        stroke-dasharray: 1 2;
+        animation: cr-draw 0.7s cubic-bezier(0.55, 0, 0.25, 1) 0.3s both;
+      }
+      .splash-crest-svg .cr-field {
+        animation: cr-fade-in 0.5s ease-out 0.95s both;
+      }
+      .splash-crest-svg .cr-rim {
+        animation: cr-fade-in 0.45s ease-out 1.05s both;
+      }
+      .splash-crest-svg .cr-name,
+      .splash-crest-svg .cr-year,
+      .splash-crest-svg .cr-120 {
+        transform-box: fill-box;
+        transform-origin: 50% 50%;
+        animation: cr-rise 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) 1.3s both;
+      }
+      .splash-crest-svg .cr-year {
+        animation-delay: 1.45s;
+      }
+      .splash-crest-svg .cr-star,
+      .splash-crest-svg .cr-topstar {
+        transform-box: fill-box;
+        transform-origin: 50% 50%;
+        animation: cr-star 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.25) 1.7s both;
+      }
+      .splash-crest-svg .cr-topstar {
+        animation-duration: 0.45s;
+        animation-delay: 1.95s;
+      }
+      .splash-crest-svg .cr-sweep {
+        animation-delay: 2.05s;
+        animation-duration: 0.5s;
+      }
+      .splash-crest-svg .cr-120 {
+        animation-delay: 2.2s;
+      }
+      @keyframes cr-outline {
+        from {
+          stroke-dashoffset: 0.5;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes cr-draw {
+        from {
+          stroke-dashoffset: 1;
+          opacity: 0;
+        }
+        6% {
+          opacity: 1;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes cr-fade-in {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes cr-fade-out {
+        to {
+          opacity: 0;
+        }
+      }
+      @keyframes cr-rise {
+        from {
+          opacity: 0;
+          transform: translateY(24px) scale(0.92);
+        }
+      }
+      @keyframes cr-star {
+        from {
+          opacity: 0;
+          transform: scale(0.1) rotate(-144deg);
+        }
+        65% {
+          opacity: 1;
+        }
+      }
       @keyframes splash-crest-in {
         from {
           transform: scale(0.9);
@@ -631,6 +734,7 @@
       @media (prefers-reduced-motion: reduce) {
         .splash,
         .splash-crest-wrap,
+        .splash-crest-svg *,
         .splash-caption,
         .pad-copy,
         .pad-svg,
@@ -638,6 +742,9 @@
         .pad-svg * {
           animation: none !important;
           transition: none;
+        }
+        .splash-crest-svg .cr-outline {
+          display: none;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -743,9 +850,64 @@
           var crest = document.getElementById('splash');
           var pad = document.getElementById('splash-pad');
           var cards = [];
-          if (crest) cards.push({ el: crest, ms: 2600, cap: 5000, img: crest.querySelector('.splash-crest') });
+          if (crest) cards.push({ el: crest, ms: 3700, cap: 7000, img: crest.querySelector('.splash-crest') });
           if (pad) cards.push({ el: pad, ms: 2400, cap: 4000, img: null });
           if (!cards.length) return;
+          // the crest draws itself: swap the <img> for the same SVG inline (its parts carry cr-* classes the CSS
+          // animates); not here within 1.5 s or failing -> the plain <img> fades in instead
+          if (crest) {
+            var cimg = crest.querySelector('img.splash-crest');
+            var settled = false;
+            var fallback = function () {
+              if (settled) return;
+              settled = true;
+              crest.classList.add('crest-fallback');
+            };
+            var fbTimer = setTimeout(fallback, 1500);
+            try {
+              fetch(cimg.getAttribute('src'))
+                .then(function (r) {
+                  if (!r.ok) throw new Error('crest');
+                  return r.text();
+                })
+                .then(function (txt) {
+                  if (settled) return;
+                  // page-unique ids (the pad card has gradients of its own)
+                  txt = txt.replace(/id="(g|r|shield)"/g, 'id="cr-$1"').replace(/url\(#(g|r|shield)\)/g, 'url(#cr-$1)');
+                  var doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
+                  var svg = doc.documentElement;
+                  var rim = svg && svg.querySelector('.cr-rim');
+                  var clip = svg && svg.querySelector('clipPath path');
+                  if (!rim || !clip) throw new Error('crest');
+                  svg.removeAttribute('width');
+                  svg.removeAttribute('height');
+                  svg.setAttribute('class', 'splash-crest splash-crest-svg');
+                  svg.setAttribute('role', 'img');
+                  svg.setAttribute('aria-label', cimg.alt);
+                  // the outline: two copies of the shield edge (one mirrored) that run from the top down to the point
+                  [false, true].forEach(function (mirror) {
+                    var p = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    p.setAttribute('d', clip.getAttribute('d'));
+                    p.setAttribute('class', 'cr-outline');
+                    p.setAttribute('fill', 'none');
+                    p.setAttribute('stroke', 'url(#cr-g)');
+                    p.setAttribute('stroke-width', '16');
+                    p.setAttribute('stroke-linejoin', 'round');
+                    p.setAttribute('pathLength', '1');
+                    if (mirror) p.setAttribute('transform', 'matrix(-1 0 0 1 1200 0)');
+                    rim.parentNode.insertBefore(p, rim.nextSibling);
+                  });
+                  var strokes = svg.querySelectorAll('.cr-crown, .cr-sweep');
+                  for (var i = 0; i < strokes.length; i++) strokes[i].setAttribute('pathLength', '1');
+                  clearTimeout(fbTimer);
+                  settled = true;
+                  cimg.parentNode.replaceChild(document.importNode(svg, true), cimg);
+                })
+                .catch(fallback);
+            } catch (e) {
+              fallback();
+            }
+          }
           var cur = -1;
           var timer = 0;
           function onKey() {
