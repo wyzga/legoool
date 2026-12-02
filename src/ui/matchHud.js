@@ -15,6 +15,9 @@ import {
 } from './playerHelpers.js';
 import { renderMatchSummary, mountMatchSummary } from './matchSummary.js';
 import { renderControlsTableHtml } from './controlsReference.js';
+
+/** A count shown in HUD markup: only a real number gets in (online state is data from the network). */
+const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0);
 import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { TACTIC_META } from '../game/tactics.js';
@@ -674,7 +677,7 @@ export class MatchHud {
     if (score) {
       this._els['goal-score-sub'].innerHTML = `
         <span class="gb-code gb-code-red">${TEAM_NAMES.red.code}</span>
-        <span class="gb-digits">${score.red ?? 0}<span class="gb-dash">–</span>${score.blue ?? 0}</span>
+        <span class="gb-digits">${n0(score.red)}<span class="gb-dash">–</span>${n0(score.blue)}</span>
         <span class="gb-code gb-code-blue">${TEAM_NAMES.blue.code}</span>`;
     }
 
@@ -755,10 +758,10 @@ export class MatchHud {
         dots += `<i class="sbs-dot ${cls}"></i>`;
       }
       const code = escapeHtml(TEAM_NAMES[team].code || team);
-      return `<span class="sbs-row is-${team}${so.winner === team ? ' is-winner' : ''}"><b class="sbs-code">${code}</b><span class="sbs-dots">${dots}</span><b class="sbs-n">${team === 'red' ? so.red : so.blue}</b></span>`;
+      return `<span class="sbs-row is-${team}${so.winner === team ? ' is-winner' : ''}"><b class="sbs-code">${code}</b><span class="sbs-dots">${dots}</span><b class="sbs-n">${n0(team === 'red' ? so.red : so.blue)}</b></span>`;
     };
     el.innerHTML = `<span class="sbs-tab">Karne</span><span class="sbs-rows">${row('red')}${row('blue')}</span>`;
-    el.setAttribute('aria-label', `Rzuty karne ${so.red}:${so.blue}`);
+    el.setAttribute('aria-label', `Rzuty karne ${n0(so.red)}:${n0(so.blue)}`);
     el.classList.remove('hidden');
   }
 
@@ -963,8 +966,8 @@ export class MatchHud {
   }
 
   _renderFulltimeModal(state) {
-    const red = state.score?.red ?? 0;
-    const blue = state.score?.blue ?? 0;
+    const red = n0(state.score?.red);
+    const blue = n0(state.score?.blue);
     let headline = 'Remis';
     let winner = '';
     const pens = state.shootout?.done ? state.shootout : null;
@@ -1087,7 +1090,7 @@ export class MatchHud {
           <span class="ft-team ft-team-blue">${escapeHtml(TEAM_NAMES.blue.full)}</span>
           <span class="ft-crest">${teamCrestImg('blue')}</span>
         </div>
-        ${pens ? `<span class="ft-pens">Rzuty karne ${pens.red}–${pens.blue}</span>` : ''}
+        ${pens ? `<span class="ft-pens">Rzuty karne ${n0(pens.red)}–${n0(pens.blue)}</span>` : ''}
       </div>
       <div class="ft-scorers">
         <ul class="ft-scorers-col ft-scorers-red" aria-label="Strzelcy: ${escapeHtml(TEAM_NAMES.red.full)}">${formatScorerList(redScorers)}</ul>

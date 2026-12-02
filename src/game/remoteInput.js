@@ -17,6 +17,8 @@ export const EDGE_SKILL_PRESS = 1 << 6;
 export const EDGE_TACTIC_PRESS = 1 << 7;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+/** A finite plain number, or null (strings, objects, NaN, Infinity). */
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /**
  * Extract a tiny wire packet from a local InputController once per client frame.
@@ -78,36 +80,45 @@ export class RemoteInput {
   }
 
   applyPacket(pkt) {
+    // a packet from the network: only finite plain numbers get in (no NaN / Infinity / objects)
     if (!pkt || typeof pkt !== 'object') return;
-    if (typeof pkt.seq === 'number') {
+    if (num(pkt.seq) !== null) {
       if (pkt.seq < this.lastSeq && this.lastSeq - pkt.seq < 10000) return;
       this.lastSeq = pkt.seq;
     }
-    const mx = Number(pkt.mx) || 0;
-    const mz = Number(pkt.mz) || 0;
+    const mx = clamp(num(pkt.mx) ?? 0, -1, 1);
+    const mz = clamp(num(pkt.mz) ?? 0, -1, 1);
     const len = Math.hypot(mx, mz);
     if (len > 0.04) {
       this.move = {
         x: mx / len,
         z: mz / len,
-        magnitude: clamp(Number(pkt.mag) || Math.min(1, len), 0, 1),
+        magnitude: clamp(num(pkt.mag) || Math.min(1, len), 0, 1),
         active: true,
       };
     } else {
       this.move = { x: 0, z: 0, magnitude: 0, active: false };
     }
-    this.hold = (pkt.hold | 0) & 0xff;
-    const edge = (pkt.edge | 0) & 0xff;
+    this.hold = (num(pkt.hold) ?? 0) & 0xff;
+    const edge = (num(pkt.edge) ?? 0) & 0xff;
     this.latchedEdge |= edge;
     this.superEdge |= edge;
-    if ((edge & EDGE_SKILL_PRESS) && Number.isFinite(pkt.sdx) && Number.isFinite(pkt.sdz)) {
-      const sl = Math.hypot(pkt.sdx, pkt.sdz) || 1;
-      this.skillDir = { x: pkt.sdx / sl, z: pkt.sdz / sl };
+    const sdx = num(pkt.sdx);
+    const sdz = num(pkt.sdz);
+    if ((edge & EDGE_SKILL_PRESS) && sdx !== null && sdz !== null) {
+      const sl = Math.hypot(sdx, sdz);
+      if (sl > 1e-6 && Number.isFinite(sl)) this.skillDir = { x: sdx / sl, z: sdz / sl };
     }
-    if (pkt.basis && pkt.basis.rx != null) {
+    const b = pkt.basis;
+    if (b && typeof b === 'object' && b.rx != null) {
+      // the camera's screen axes are unit vectors: keep the direction, never a scaled-up basis
+      const unit = (x, z, dx, dz) => {
+        const l = Math.hypot(x ?? 0, z ?? 0);
+        return l > 1e-6 && Number.isFinite(l) ? { x: x / l, z: z / l } : { x: dx, z: dz };
+      };
       this.screenBasis = {
-        right: { x: Number(pkt.basis.rx) || 1, z: Number(pkt.basis.rz) || 0 },
-        down: { x: Number(pkt.basis.dx) || 0, z: Number(pkt.basis.dz) || 1 },
+        right: unit(num(b.rx), num(b.rz), 1, 0),
+        down: unit(num(b.dx), num(b.dz), 0, 1),
       };
     }
   }

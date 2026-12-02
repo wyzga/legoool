@@ -3,9 +3,12 @@
 //   - Manages room lifecycle, quick-match queue, 2.5 s ping measurement, and mid-match reconnect
 export function resolveOnlineWsUrl() {
   try {
+    // ?ws= (another game server) only for development: on the real site a crafted link must not
+    // point a player's game at someone else's server (whose data then lands in the page)
     const params = new URLSearchParams(window.location.search);
     const custom = params.get('ws');
-    if (custom) return custom;
+    const local = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    if (custom && (import.meta.env.DEV || local)) return custom;
   } catch {
     /* ignore */
   }

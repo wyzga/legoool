@@ -31,27 +31,55 @@ const PVP_DIFFICULTY = Object.freeze({
   gkLongShotAssist: 0.5, // both humans shoot from range all match: keepers read long shots (ai.js)
 });
 
+// Network values: only plain strings / finite numbers are read (String() / Number() on a crafted
+// object with a non-function toString / valueOf would throw and take the whole process down).
+const txt = (...vals) => {
+  for (const v of vals) {
+    if (typeof v === 'string' && v) return v;
+    if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  }
+  return '';
+};
+const numOr = (v, d) => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() && Number.isFinite(Number(v))) return Number(v);
+  return d;
+};
+/** A plain JSON object of at most `max` characters (look / portrait / kit), else undefined. */
+const smallObject = (v, max = 4096) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  try {
+    return JSON.stringify(v).length <= max ? v : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 function sanitizePlayer(p, fallback) {
   if (!p || typeof p !== 'object') return fallback;
-  const st = p.stats || fallback?.stats || {};
+  const fst = fallback?.stats || {};
+  const st = p.stats && typeof p.stats === 'object' ? p.stats : fst;
+  const look = smallObject(p.look);
+  const portrait = smallObject(p.portrait);
+  const kit = smallObject(p.kit);
   return {
-    id: String(p.id || fallback?.id || 'p'),
-    name: String(p.name || fallback?.name || 'Zawodnik').slice(0, 32),
-    display: String(p.display || p.name || fallback?.display || 'Zawodnik').slice(0, 28),
-    surname: String(p.surname || fallback?.surname || 'WISŁA').slice(0, 20),
-    number: clamp(Number(p.number ?? fallback?.number ?? 9) || 9, 1, 99),
-    position: String(p.position || fallback?.position || 'Pomocnicy'),
-    rating: clamp(Number(p.rating ?? fallback?.rating ?? 80) || 80, 55, 92),
+    id: txt(p.id, fallback?.id, 'p').slice(0, 48),
+    name: txt(p.name, fallback?.name, 'Zawodnik').slice(0, 32),
+    display: txt(p.display, p.name, fallback?.display, 'Zawodnik').slice(0, 28),
+    surname: txt(p.surname, fallback?.surname, 'WISŁA').slice(0, 20),
+    number: clamp(numOr(p.number, numOr(fallback?.number, 9)) || 9, 1, 99),
+    position: txt(p.position, fallback?.position, 'Pomocnicy').slice(0, 24),
+    rating: clamp(numOr(p.rating, numOr(fallback?.rating, 80)) || 80, 55, 92),
     stats: {
-      pac: clamp(Number(st.pac ?? 76) || 76, 50, 92),
-      sho: clamp(Number(st.sho ?? 76) || 76, 50, 92),
-      pas: clamp(Number(st.pas ?? 76) || 76, 50, 92),
-      def: clamp(Number(st.def ?? 76) || 76, 50, 92),
-      gk: clamp(Number(st.gk ?? 78) || 78, 50, 92),
+      pac: clamp(numOr(st.pac, 76) || 76, 50, 92),
+      sho: clamp(numOr(st.sho, 76) || 76, 50, 92),
+      pas: clamp(numOr(st.pas, 76) || 76, 50, 92),
+      def: clamp(numOr(st.def, 76) || 76, 50, 92),
+      gk: clamp(numOr(st.gk, 78) || 78, 50, 92),
     },
-    ...(p.look ? { look: p.look } : {}),
-    ...(p.portrait ? { portrait: p.portrait } : {}),
-    ...(p.kit ? { kit: p.kit } : {}),
+    ...(look ? { look } : {}),
+    ...(portrait ? { portrait } : {}),
+    ...(kit ? { kit } : {}),
   };
 }
 
@@ -188,6 +216,29 @@ export class MatchRoom {
 
   get connectedCount() {
     return (this.slots.red?.connected ? 1 : 0) + (this.slots.blue?.connected ? 1 : 0);
+  }
+
+  /**
+   * The team whose seat this socket holds right now, or null. index.js resolves every message
+   * through this, never a remembered team: seats move (the guest becomes the host when the host
+   * leaves the lobby) and a socket that left must not steer whoever takes its old seat.
+   */
+  teamOf(ws) {
+    if (!ws) return null;
+    if (this.slots.red?.ws === ws) return 'red';
+    if (this.slots.blue?.ws === ws) return 'blue';
+    return null;
+  }
+
+  /** Idle for too long (lobby / after the match): tell whoever is still here, then close. */
+  expire() {
+    for (const team of ['red', 'blue']) {
+      const slot = this.slots[team];
+      if (!slot?.ws) continue;
+      this._send(slot, { type: 'error', code: 'ROOM_EXPIRED', message: 'Pokój wygasł po dłuższej bezczynności.' });
+      if (slot.ws._ctx?.room === this) slot.ws._ctx = null;
+    }
+    this.dispose();
   }
 
   addPlayer({ ws, name = 'Kibic', preferredTeam = null }) {

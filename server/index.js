@@ -3,6 +3,7 @@
 //   - test: HOST=127.0.0.1 PORT=3223 (proxied at wss://web.wyzga.com/hejwislagoool-test/ws)
 //   - prod: HOST=127.0.0.1 PORT=3222 (proxied at wss://web.wyzga.com/hejwislagoool/ws)
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,11 +33,104 @@ const rooms = new Map(); // code -> MatchRoom
 const quickQueue = []; // [{ ws, name, joinedAt }]
 const startedAt = Date.now();
 
+// ---------------------------------------------------------------- abuse limits
+// One Node process hosts every match, so: no single packet may throw, nobody may flood it, and a
+// socket only ever acts for the seat it holds right now (MatchRoom.teamOf).
+const MAX_CONNECTIONS = 3000; // LimitNOFILE=4096 in the systemd unit
+const MAX_CONN_PER_IP = 16; // a household / school behind one IP still fits
+const MAX_ROOMS = 400;
+const MAX_QUEUE = 300;
+const MSG_RATE = 150; // every message, per socket per s (input ~40/s + presses, ping every 2.5 s)
+const MSG_BURST = 300;
+const CMD_RATE = 4; // room / lobby commands per socket per s
+const CMD_BURST = 12;
+const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
+const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
+const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
+const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'update_lobby', 'rematch', 'leave_room']);
+// Browsers send Origin: only the game's own pages may open a socket (other tools send none)
+const ALLOWED_ORIGINS = new Set([
+  'https://web.wyzga.com',
+  ...String(process.env.HWG_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+]);
+const connPerIp = new Map(); // ip -> open sockets
+const joinFails = new Map(); // ip -> { n, since }
+
+function clientIp(req) {
+  const peer = req.socket?.remoteAddress || '';
+  const fwd = req.headers['x-real-ip'];
+  // behind nginx (a loopback peer) the client is X-Real-IP, which nginx sets itself
+  const viaProxy = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
+  return viaProxy && typeof fwd === 'string' && fwd ? fwd.trim().slice(0, 64) : peer;
+}
+
+function originAllowed(origin) {
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  try {
+    const host = new URL(origin).hostname;
+    return host === 'localhost' || host === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+/** Token bucket: true = this message may pass. */
+function take(bucket, rate, burst, now) {
+  bucket.tokens = Math.min(burst, bucket.tokens + ((now - bucket.at) / 1000) * rate);
+  bucket.at = now;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
+}
+
+function joinBlocked(ip, now) {
+  const f = joinFails.get(ip);
+  if (!f) return false;
+  if (now - f.since > JOIN_FAILS_WINDOW_MS) {
+    joinFails.delete(ip);
+    return false;
+  }
+  return f.n >= JOIN_FAILS_MAX;
+}
+
+function noteJoinFail(ip, now) {
+  const f = joinFails.get(ip);
+  if (!f || now - f.since > JOIN_FAILS_WINDOW_MS) joinFails.set(ip, { n: 1, since: now });
+  else f.n++;
+}
+
+/** A player name / room code / token from the wire: a string or nothing. */
+const wireText = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+/** The seat this socket holds right now ({ room, team }), or null (and its stale context dropped). */
+function seatOf(ws) {
+  const room = ws._ctx?.room;
+  if (!room) return null;
+  const team = room.teamOf(ws);
+  if (!team) {
+    ws._ctx = null;
+    return null;
+  }
+  ws._ctx.team = team;
+  return { room, team };
+}
+
+/** Give up whatever seat this socket holds (it always ends with no room). */
+function leaveSeat(ws) {
+  const seat = seatOf(ws);
+  if (seat) seat.room.leavePlayer(seat.team);
+  ws._ctx = null;
+}
+
 function generateRoomCode() {
   for (let tries = 0; tries < 50; tries++) {
     let code = '';
     for (let i = 0; i < 4; i++) {
-      code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+      code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
     }
     if (!rooms.has(code)) return code;
   }
@@ -62,7 +156,7 @@ function pairQuickQueue() {
   for (let i = quickQueue.length - 1; i >= 0; i--) {
     if (quickQueue[i].ws.readyState !== 1) quickQueue.splice(i, 1);
   }
-  while (quickQueue.length >= 2) {
+  while (quickQueue.length >= 2 && rooms.size < MAX_ROOMS) {
     const a = quickQueue.shift();
     const b = quickQueue.shift();
     const code = generateRoomCode();
@@ -133,6 +227,12 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({
   server,
   maxPayload: 64 * 1024,
+  verifyClient: ({ origin, req }, done) => {
+    if (!originAllowed(origin)) return done(false, 403, 'Forbidden');
+    if (wss.clients.size >= MAX_CONNECTIONS) return done(false, 503, 'Server busy');
+    if ((connPerIp.get(clientIp(req)) || 0) >= MAX_CONN_PER_IP) return done(false, 429, 'Too many connections');
+    return done(true);
+  },
   perMessageDeflate: {
     zlibDeflateOptions: { level: 1, memLevel: 7 },
     serverMaxWindowBits: 14,
@@ -141,10 +241,19 @@ const wss = new WebSocketServer({
   },
 });
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
   ws.isAlive = true;
-  ws._ctx = null; // { room, team, token }
+  ws._ctx = null; // { room, team, token } (team re-resolved per message: seatOf)
   ws._name = 'Kibic';
+  ws._ip = clientIp(req);
+  ws._msgBucket = { tokens: MSG_BURST, at: Date.now() };
+  ws._cmdBucket = { tokens: CMD_BURST, at: Date.now() };
+  ws._dropped = 0;
+  connPerIp.set(ws._ip, (connPerIp.get(ws._ip) || 0) + 1);
+
+  // a bad frame (over maxPayload, broken deflate / UTF-8) is an 'error' on the socket: drop that
+  // socket; without a listener it would be thrown and stop the whole server
+  ws.on('error', () => ws.terminate());
 
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -157,145 +266,190 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('message', (raw) => {
+    const now = Date.now();
+    if (!take(ws._msgBucket, MSG_RATE, MSG_BURST, now)) {
+      // flooding: drop; far over the limit: cut the socket
+      if (++ws._dropped > MSG_BURST * 2) ws.terminate();
+      return;
+    }
     let msg;
     try {
       msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8'));
     } catch {
       return;
     }
-    if (!msg || typeof msg.type !== 'string') return;
-
-    switch (msg.type) {
-      case 'ping':
-        sendJson(ws, { type: 'pong', t: msg.t || Date.now(), online: wss.clients.size });
-        return;
-
-      case 'hello':
-        if (typeof msg.name === 'string' && msg.name.trim()) {
-          ws._name = msg.name.trim().slice(0, 18);
-        }
-        if (msg.code && msg.token) {
-          const room = rooms.get(String(msg.code).toUpperCase());
-          if (room) {
-            const slot = room.reconnectPlayer({ ws, token: String(msg.token) });
-            if (slot) {
-              ws._ctx = { room, team: slot.team, token: slot.token };
-              return;
-            }
-          }
-          sendJson(ws, { type: 'reconnect_failed' });
-        }
-        return;
-
-      case 'create_room': {
-        removeFromQueue(ws);
-        if (ws._ctx?.room) ws._ctx.room.leavePlayer(ws._ctx.team);
-        const name = (typeof msg.name === 'string' && msg.name.trim()) || ws._name;
-        ws._name = name.slice(0, 18);
-        const code = generateRoomCode();
-        const room = new MatchRoom({
-          code,
-          roster,
-          isQuickMatch: false,
-          onEmpty: (c) => rooms.delete(c),
-        });
-        rooms.set(code, room);
-        const slot = room.addPlayer({ ws, name: ws._name, preferredTeam: 'red' });
-        ws._ctx = { room, team: 'red', token: slot.token };
-        sendJson(ws, {
-          type: 'room_joined',
-          code,
-          team: 'red',
-          token: slot.token,
-          lobby: room.getLobbySnapshot(),
-        });
-        return;
-      }
-
-      case 'join_room': {
-        removeFromQueue(ws);
-        if (ws._ctx?.room) ws._ctx.room.leavePlayer(ws._ctx.team);
-        const code = String(msg.code || '').trim().toUpperCase();
-        const room = rooms.get(code);
-        if (!room) {
-          sendJson(ws, { type: 'error', code: 'ROOM_NOT_FOUND', message: `Nie znaleziono pokoju ${code}.` });
-          return;
-        }
-        if (room.status !== 'lobby') {
-          sendJson(ws, { type: 'error', code: 'ROOM_IN_PROGRESS', message: 'Mecz w tym pokoju już trwa.' });
-          return;
-        }
-        const name = (typeof msg.name === 'string' && msg.name.trim()) || ws._name;
-        ws._name = name.slice(0, 18);
-        const slot = room.addPlayer({ ws, name: ws._name });
-        if (!slot) {
-          sendJson(ws, { type: 'error', code: 'ROOM_FULL', message: 'Ten pokój jest już pełny (2/2).' });
-          return;
-        }
-        ws._ctx = { room, team: slot.team, token: slot.token };
-        sendJson(ws, {
-          type: 'room_joined',
-          code,
-          team: slot.team,
-          token: slot.token,
-          lobby: room.getLobbySnapshot(),
-        });
-        return;
-      }
-
-      case 'quick_match': {
-        if (ws._ctx?.room) {
-          ws._ctx.room.leavePlayer(ws._ctx.team);
-          ws._ctx = null;
-        }
-        removeFromQueue(ws);
-        const name = (typeof msg.name === 'string' && msg.name.trim()) || ws._name;
-        ws._name = name.slice(0, 18);
-        quickQueue.push({ ws, name: ws._name, joinedAt: Date.now() });
-        sendJson(ws, { type: 'queue_status', queued: true, position: quickQueue.length });
-        pairQuickQueue();
-        return;
-      }
-
-      case 'cancel_queue':
-        removeFromQueue(ws);
-        sendJson(ws, { type: 'queue_status', queued: false, position: 0 });
-        return;
-
-      case 'update_lobby':
-        if (ws._ctx?.room) ws._ctx.room.updateLobby(ws._ctx.team, msg);
-        return;
-
-      case 'input':
-        if (ws._ctx?.room) ws._ctx.room.applyInput(ws._ctx.team, msg.p || msg);
-        return;
-
-      case 'rematch':
-        if (ws._ctx?.room) ws._ctx.room.voteRematch(ws._ctx.team);
-        return;
-
-      case 'leave_room':
-        removeFromQueue(ws);
-        if (ws._ctx?.room) {
-          ws._ctx.room.leavePlayer(ws._ctx.team);
-          ws._ctx = null;
-        }
-        return;
+    if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
+    if (COMMANDS.has(msg.type) && !take(ws._cmdBucket, CMD_RATE, CMD_BURST, now)) return;
+    try {
+      handleMessage(ws, msg, now);
+    } catch (err) {
+      // a message we could not handle never takes the other matches down
+      logHandlerError(err, msg.type);
     }
   });
 
   ws.on('close', () => {
     removeFromQueue(ws);
-    if (ws._ctx?.room) {
-      ws._ctx.room.handleDisconnect(ws._ctx.team);
-      ws._ctx = null;
-    }
+    const seat = seatOf(ws);
+    if (seat) seat.room.handleDisconnect(seat.team);
+    ws._ctx = null;
+    const n = (connPerIp.get(ws._ip) || 1) - 1;
+    if (n > 0) connPerIp.set(ws._ip, n);
+    else connPerIp.delete(ws._ip);
   });
 });
+
+let handlerErrors = 0;
+function logHandlerError(err, type) {
+  handlerErrors++;
+  // a burst of bad packets must not flood the journal either
+  if (handlerErrors <= 20 || handlerErrors % 1000 === 0) {
+    console.warn(`[online] message '${String(type).slice(0, 24)}' failed (${handlerErrors}):`, err?.message || err);
+  }
+}
+
+function handleMessage(ws, msg, now) {
+  switch (msg.type) {
+    case 'ping':
+      sendJson(ws, {
+        type: 'pong',
+        t: typeof msg.t === 'number' && Number.isFinite(msg.t) ? msg.t : now,
+        online: wss.clients.size,
+      });
+      return;
+
+    case 'hello': {
+      const name = wireText(msg.name, 18);
+      if (name) ws._name = name;
+      const code = wireText(msg.code, 8).toUpperCase();
+      const token = wireText(msg.token, 64);
+      if (code && token) {
+        const room = rooms.get(code);
+        // back into a seat: first give up any other seat this socket holds
+        if (ws._ctx?.room && ws._ctx.room !== room) leaveSeat(ws);
+        if (room) {
+          const slot = room.reconnectPlayer({ ws, token });
+          if (slot) {
+            ws._ctx = { room, team: slot.team, token: slot.token };
+            return;
+          }
+        }
+        sendJson(ws, { type: 'reconnect_failed' });
+      }
+      return;
+    }
+
+    case 'create_room': {
+      removeFromQueue(ws);
+      leaveSeat(ws);
+      if (rooms.size >= MAX_ROOMS) {
+        sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
+        return;
+      }
+      ws._name = wireText(msg.name, 18) || ws._name;
+      const code = generateRoomCode();
+      const room = new MatchRoom({
+        code,
+        roster,
+        isQuickMatch: false,
+        onEmpty: (c) => rooms.delete(c),
+      });
+      rooms.set(code, room);
+      const slot = room.addPlayer({ ws, name: ws._name, preferredTeam: 'red' });
+      ws._ctx = { room, team: 'red', token: slot.token };
+      sendJson(ws, {
+        type: 'room_joined',
+        code,
+        team: 'red',
+        token: slot.token,
+        lobby: room.getLobbySnapshot(),
+      });
+      return;
+    }
+
+    case 'join_room': {
+      removeFromQueue(ws);
+      leaveSeat(ws);
+      if (joinBlocked(ws._ip, now)) {
+        sendJson(ws, { type: 'error', code: 'TOO_MANY_ATTEMPTS', message: 'Za dużo prób. Odczekaj minutę.' });
+        return;
+      }
+      const code = wireText(msg.code, 8).toUpperCase();
+      const room = rooms.get(code);
+      if (!room) {
+        noteJoinFail(ws._ip, now);
+        sendJson(ws, { type: 'error', code: 'ROOM_NOT_FOUND', message: `Nie znaleziono pokoju ${code}.` });
+        return;
+      }
+      if (room.status !== 'lobby') {
+        sendJson(ws, { type: 'error', code: 'ROOM_IN_PROGRESS', message: 'Mecz w tym pokoju już trwa.' });
+        return;
+      }
+      ws._name = wireText(msg.name, 18) || ws._name;
+      const slot = room.addPlayer({ ws, name: ws._name });
+      if (!slot) {
+        sendJson(ws, { type: 'error', code: 'ROOM_FULL', message: 'Ten pokój jest już pełny (2/2).' });
+        return;
+      }
+      ws._ctx = { room, team: slot.team, token: slot.token };
+      sendJson(ws, {
+        type: 'room_joined',
+        code,
+        team: slot.team,
+        token: slot.token,
+        lobby: room.getLobbySnapshot(),
+      });
+      return;
+    }
+
+    case 'quick_match': {
+      leaveSeat(ws);
+      removeFromQueue(ws);
+      if (quickQueue.length >= MAX_QUEUE) {
+        sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
+        return;
+      }
+      ws._name = wireText(msg.name, 18) || ws._name;
+      quickQueue.push({ ws, name: ws._name, joinedAt: now });
+      sendJson(ws, { type: 'queue_status', queued: true, position: quickQueue.length });
+      pairQuickQueue();
+      return;
+    }
+
+    case 'cancel_queue':
+      removeFromQueue(ws);
+      sendJson(ws, { type: 'queue_status', queued: false, position: 0 });
+      return;
+
+    case 'update_lobby': {
+      const seat = seatOf(ws);
+      if (seat) seat.room.updateLobby(seat.team, msg);
+      return;
+    }
+
+    case 'input': {
+      const seat = seatOf(ws);
+      if (seat) seat.room.applyInput(seat.team, msg.p || msg);
+      return;
+    }
+
+    case 'rematch': {
+      const seat = seatOf(ws);
+      if (seat) seat.room.voteRematch(seat.team);
+      return;
+    }
+
+    case 'leave_room':
+      removeFromQueue(ws);
+      leaveSeat(ws);
+      return;
+  }
+}
 
 // Keepalive ping & idle room garbage collection
 const heartbeatTimer = setInterval(() => {
   for (const ws of wss.clients) {
+    ws._dropped = 0;
     if (ws.isAlive === false) {
       ws.terminate();
       continue;
@@ -308,8 +462,12 @@ const heartbeatTimer = setInterval(() => {
     if (room.connectedCount === 0 && now - room.lastActivity > 60000) {
       room.dispose();
       rooms.delete(code);
+    } else if (room.status !== 'playing' && room.status !== 'countdown' && now - room.lastActivity > IDLE_ROOM_MS) {
+      room.expire();
+      rooms.delete(code);
     }
   }
+  for (const [ip, f] of joinFails) if (now - f.since > JOIN_FAILS_WINDOW_MS) joinFails.delete(ip);
 }, 20000);
 
 wss.on('close', () => clearInterval(heartbeatTimer));

@@ -34,10 +34,13 @@ export function ratingBand(r) {
 const km = (units) => (units / 1000).toFixed(1).replace('.', ',');
 
 // A number that counts up on reveal (data-count); the text already holds the final value
-const num = (value, { dec = 0, suffix = '' } = {}) =>
-  `<span class="ms-num" data-count="${value}" data-dec="${dec}" data-suffix="${escapeHtml(suffix)}">${
-    dec ? Number(value).toFixed(dec).replace('.', ',') : value
+const num = (raw, { dec = 0, suffix = '' } = {}) => {
+  // online the summary comes over the network: only a real number goes into the markup
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+  return `<span class="ms-num" data-count="${value}" data-dec="${dec}" data-suffix="${escapeHtml(suffix)}">${
+    dec ? value.toFixed(dec).replace('.', ',') : value
   }${escapeHtml(suffix)}</span>`;
+};
 
 function statRow(i, label, r, b, { suffix = '', dec = 0, r2 = null, b2 = null, bar = true, valR = null, valB = null } = {}) {
   const total = r + b;
