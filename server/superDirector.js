@@ -128,7 +128,9 @@ export class ServerSuperDirector {
     // Active cinematic sequence (only one at a time)
     this.seq = null; // null | { kind, team, phase, t, ... }
     this.timeScale = 1;
-    this._seqId = 0;
+    // random base: a client that kept the ids of the last match (rematch, reconnect) never mistakes a new
+    // sequence for one it already played
+    this._seqId = Math.floor(Math.random() * 1e6);
   }
 
   resetMatch() {

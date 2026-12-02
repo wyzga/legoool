@@ -113,6 +113,8 @@ export class OnlineCinematics {
   startMatch(myTeam = 'red') {
     this.stop();
     this.myTeam = myTeam;
+    // a new match starts its sequence ids over: what the last one played must not block them
+    this._ended = new Set();
     this.active = true;
   }
 
