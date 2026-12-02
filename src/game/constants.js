@@ -250,6 +250,13 @@ export const GK_TUNING = Object.freeze({
   HOWLER_CHANCE: 0.012, // * (1.3 - norm): ball squirms through the gloves
   SAFE_PARRY_BASE: 0.55, // chance a parry goes wide/over (to safety) = base + norm * SAFE_PARRY_SKILL
   SAFE_PARRY_SKILL: 0.3,
+  // Parry straight back to the shooter's feet for a first-time rebound: chance = base + (1 - norm) * weak,
+  // only with the shooter 2.5..18 units from the save; the ball is his for REBOUND_RESERVE_SEC
+  REBOUND_TO_SHOOTER: 0.2,
+  REBOUND_TO_SHOOTER_WEAK: 0.12,
+  REBOUND_MIN_DIST: 2.5,
+  REBOUND_MAX_DIST: 18,
+  REBOUND_RESERVE_SEC: 0.7,
   SAVE_COOLDOWN: 0.38,
   // Positioning (angle narrowing on the ball-goal centre line)
   OUT_DIST_FAR: 1.5, // ball far away

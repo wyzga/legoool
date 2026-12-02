@@ -2163,8 +2163,25 @@ export class MatchEngine {
     // Parry: good keepers push it wide / over, weaker ones back into the danger zone
     const safe = Math.random() < T.SAFE_PARRY_BASE + norm * T.SAFE_PARRY_SKILL;
     const sideSign = Math.sign(contact.z - gk.pos.z) || gk.diveDir || Math.sign(contact.z) || 1;
+    // ...and now and then it pops straight back to the shooter's feet: bury the rebound first time
+    const shooter = isEnemyShot && contact.y < 2.1 ? this._reboundShooter(gk, contact, goalX, fwdX) : null;
+    const toShooter = shooter && Math.random() < T.REBOUND_TO_SHOOTER + (1 - norm) * T.REBOUND_TO_SHOOTER_WEAK;
     let kind;
-    if (safe && contact.y > 2.1) {
+    if (toShooter) {
+      // aim where he will be in a moment (a little off his feet, he still has to take it)
+      const tx = shooter.pos.x + shooter.vel.x * 0.45;
+      const tz = shooter.pos.z + shooter.vel.z * 0.45 + (Math.random() - 0.5) * 1.1;
+      const dx = tx - contact.x;
+      const dz = tz - contact.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const sp = clamp(5 + d * 1.05, 7, 18);
+      setBallFree((dx / d) * sp, 2.2 + Math.random() * 1.2, (dz / d) * sp, 0.45);
+      // his ball until it has had time to reach him (ground friction slows the roll)
+      ball.reservedFor = shooter.id;
+      ball.reservedAlt = null;
+      ball.reservedTimer = clamp(T.REBOUND_RESERVE_SEC + (d / sp) * 0.9, T.REBOUND_RESERVE_SEC, 1.6);
+      kind = 'parry';
+    } else if (safe && contact.y > 2.1) {
       // Tipped over the bar
       setBallFree(ball.vel.x * 0.32, 8.0 + Math.random() * 2.0, ball.vel.z * 0.4);
       kind = 'tip';
@@ -2181,6 +2198,24 @@ export class MatchEngine {
     this._hitStop(spectacular ? F.HIT_STOP_SAVE_SPEC : F.HIT_STOP_SAVE);
     this._requestShake(spectacular ? F.SHAKE_SAVE_SPEC : diving ? F.SHAKE_SAVE_DIVE : F.SHAKE_SAVE_CATCH * 1.4);
     emitSave(false, kind);
+  }
+
+  /**
+   * The player whose shot the keeper just parried, when he is placed for a rebound: on his feet, in
+   * front of goal (not beside or behind the keeper), REBOUND_MIN_DIST..REBOUND_MAX_DIST from the save.
+   */
+  _reboundShooter(gk, contact, goalX, fwdX) {
+    const T = GK_TUNING;
+    const data = this.ball.lastShotPlayer;
+    const team = this.ball.shotTeam;
+    if (!data || !team) return null;
+    const p = this.players.find((q) => q.data === data && q.team === team);
+    if (!p || p.isGK || p.stunTimer > 0) return null;
+    const d = Math.hypot(p.pos.x - contact.x, p.pos.z - contact.z);
+    if (d < T.REBOUND_MIN_DIST || d > T.REBOUND_MAX_DIST) return null;
+    // fwdX = the keeper's attacking direction: the field side of his goal line
+    if ((p.pos.x - goalX) * fwdX < 2) return null;
+    return p;
   }
 
   _resolveBallInteractions() {
