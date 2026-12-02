@@ -334,6 +334,8 @@ img[hidden] {
   height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  /* one column no wider than the window: a long top bar wraps instead of pushing the right side off-screen */
+  grid-template-columns: minmax(0, 1fr);
   background: linear-gradient(180deg, rgba(4, 12, 29, 0.5) 0%, rgba(4, 12, 29, 0.72) 100%);
   pointer-events: auto;
 }
@@ -446,8 +448,11 @@ img[hidden] {
 .draft-settings {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 20px;
+  gap: 8px 20px;
+  min-width: 0;
 }
 
 .setting-group {
@@ -508,7 +513,7 @@ img[hidden] {
 }
 
 /* Laptop / tablet widths: the three setting groups + Stadion no longer fit with their captions */
-@media (max-width: 1440px) and (min-width: 721px) and (min-height: 521px) {
+@media (max-width: 1700px) and (min-width: 721px) and (min-height: 521px) {
   .draft-topbar .setting-label {
     display: none;
   }
