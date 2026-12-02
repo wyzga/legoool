@@ -869,6 +869,40 @@ export class PostFX {
     this._hasPrev = true;
   }
 
+  /**
+   * Compile every pass shader now (in the background with KHR_parallel_shader_compile): DOF and
+   * the cinematic passes otherwise compile on their first use, i.e. mid goal celebration. Each one
+   * against the kind of target it draws into (only the final pass draws to the canvas).
+   */
+  prewarm() {
+    if (!this.enabled || this.quality === 'off' || !this.supported) return;
+    const renderer = this.renderer;
+    this._ensureTargets();
+    const prevTarget = renderer.getRenderTarget();
+    const prevMat = this._quad.material;
+    try {
+      for (const [name, m] of Object.entries(this.mat)) {
+        this._quad.material = m;
+        renderer.setRenderTarget(name === 'final' ? null : this.targets.comp);
+        if (typeof renderer.compileAsync === 'function') {
+          renderer.compileAsync(this._quad, this._quadCam).catch(() => {});
+        } else {
+          renderer.compile(this._quad, this._quadCam);
+        }
+      }
+    } finally {
+      this._quad.material = prevMat;
+      renderer.setRenderTarget(prevTarget);
+    }
+  }
+
+  /** Render target the scene is drawn into this frame (null = straight to the canvas). */
+  sceneTarget() {
+    if (!this.enabled || this.quality === 'off' || !this.supported) return null;
+    this._ensureTargets();
+    return this.targets.scene;
+  }
+
   _pass(material, target) {
     this._quad.material = material;
     this.renderer.setRenderTarget(target);

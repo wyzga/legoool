@@ -910,6 +910,17 @@ export class NightStadium {
       });
       for (const node of plaqueNodes) node.parent?.remove(node);
 
+      // The GLB meshes all sit at the model origin, so three's front-to-back sort cannot order
+      // them: the plaza baseplates and the pitch field under the brick pitch overlay were often
+      // shaded first and then painted over. Opaque ground goes last (renderOrder only reorders
+      // opaque draws here; depth testing keeps the picture identical), so the depth test rejects
+      // whatever the pitch and the stands cover (~10-15 % of the scene pass on the GPU).
+      model.traverse((node) => {
+        if (!node.isMesh || !/^0?[12]_(baseplate|pitch_field)/i.test(node.name || '')) return;
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        if (mats.every((m) => m && !m.transparent)) node.renderOrder = 1;
+      });
+
       this.stadiumModel = model;
       this.group.add(model);
     } catch (err) {
@@ -926,6 +937,7 @@ export class NightStadium {
     tableFloor.rotation.x = -Math.PI / 2;
     tableFloor.position.y = Math.min(-1.0, stadiumBaseY - 0.15);
     tableFloor.receiveShadow = true;
+    tableFloor.renderOrder = 1; // below everything: drawn last, behind the depth of what covers it
     this.group.add(tableFloor);
 
     // 4. LEGO baseplate pitch: green 32x32-stud plates + white tile markings at Y = 0 (brickPitch.js)

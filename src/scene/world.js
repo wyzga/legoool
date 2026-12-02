@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { oppGoalX } from '../game/sides.js';
 import { NightStadium } from './stadium.js';
 import { PlayerMeshFactory } from './playerMesh.js';
+import { setKlocuchShadowProxyVisible } from './klocuchFigure.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender } from './postfx.js';
@@ -45,6 +46,7 @@ export class LegoNightWorld {
     this.renderer.toneMappingExposure = 0.98;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = LOW_END ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this._shadowProxiesInShadowPassOnly();
 
     const canvas = this.renderer.domElement;
     canvas.style.width = '100%';
@@ -184,6 +186,33 @@ export class LegoNightWorld {
     spawnSide(blueSquad, 'blue');
 
     this.setDraftMode(false);
+    this._prewarmPrograms();
+  }
+
+  /**
+   * Compile the shader of every material now in the scene, hidden ones too (brick bursts, ball
+   * sparks, rings, slow-mo FX), in the background (KHR_parallel_shader_compile). Without it each
+   * one compiles the first time it shows up mid-match: a 15-180 ms freeze on a desktop GPU and
+   * several times that on a phone. Compiled for the post FX scene target (linear, no tone
+   * mapping), the same program variant the frame renders with.
+   */
+  _prewarmPrograms() {
+    const renderer = this.renderer;
+    if (this.disposed || typeof renderer.compileAsync !== 'function') return;
+    const prev = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(this.postfx?.sceneTarget?.() ?? null);
+      renderer.compileAsync(this.scene, this.cameraController.camera).catch(() => {});
+    } catch {
+      /* a warm-up only: the frame compiles whatever is missing */
+    } finally {
+      renderer.setRenderTarget(prev);
+    }
+    try {
+      this.postfx?.prewarm?.();
+    } catch {
+      /* same: compiled on first use instead */
+    }
   }
 
   _findVisualForState(pState) {
@@ -294,6 +323,34 @@ export class LegoNightWorld {
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
     this.weather?.update(realStep, step, this.cameraController.camera);
     this._render(realStep);
+  }
+
+  /**
+   * Figure shadow proxies (klocuchFigure.js) only ever draw into the shadow map. Inside every
+   * render() the render list is built before the shadow pass, so the proxy material is off for the
+   * whole call and on only while the shadow map renders: 13+ fewer (empty) skinned draws a frame.
+   */
+  _shadowProxiesInShadowPassOnly() {
+    const renderer = this.renderer;
+    const shadowMap = renderer.shadowMap;
+    const render = renderer.render.bind(renderer);
+    const renderShadows = shadowMap.render.bind(shadowMap);
+    renderer.render = (scene, camera) => {
+      setKlocuchShadowProxyVisible(false);
+      try {
+        render(scene, camera);
+      } finally {
+        setKlocuchShadowProxyVisible(true);
+      }
+    };
+    shadowMap.render = (lights, scene, camera) => {
+      setKlocuchShadowProxyVisible(true);
+      try {
+        renderShadows(lights, scene, camera);
+      } finally {
+        setKlocuchShadowProxyVisible(false);
+      }
+    };
   }
 
   /** Final per-frame view work (camera already placed), then the post-processed render. */
@@ -435,6 +492,12 @@ export class LegoNightWorld {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._pixelRatioCap));
       this.resize();
       notes.push(`DPR <= ${targetCap}`);
+    }
+
+    const crowd = this.stadium?.crowd;
+    if (crowd && !crowd.throttle) {
+      crowd.throttle = true;
+      notes.push('crowd animation <= 45 Hz');
     }
 
     const lightRes = this.stadium?.setLowEndLighting?.(true);
