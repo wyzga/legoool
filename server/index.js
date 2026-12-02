@@ -127,7 +127,19 @@ const server = http.createServer((req, res) => {
   res.end('HEJ WISLA GOOOL! Online Server OK\n');
 });
 
-const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
+// permessage-deflate: a ~7.7 KB state snapshot goes 25x/s to each player; with the zlib context kept
+// between messages it shrinks ~20x (~350 B), ~90 MB -> ~4 MB of data per match on a phone.
+// Window 2^14 (16 KB) holds the previous snapshot; ~100 KB of zlib memory per connection.
+const wss = new WebSocketServer({
+  server,
+  maxPayload: 64 * 1024,
+  perMessageDeflate: {
+    zlibDeflateOptions: { level: 1, memLevel: 7 },
+    serverMaxWindowBits: 14,
+    clientMaxWindowBits: 14,
+    threshold: 256, // input packets / pings stay uncompressed
+  },
+});
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;
