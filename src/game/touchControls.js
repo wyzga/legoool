@@ -33,6 +33,11 @@ const LABELS = {
   'sp-penalty': { shoot: 'Strzał', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
   'sp-free_kick': { shoot: 'Strzał', pass: 'Krótko', through: '◀ Podkręć', lob: 'Wrzutka', sprint: 'Podkręć ▶', skill: '', finesse: '' },
   'sp-free_kick_quick': { shoot: 'Daleko', pass: 'Krótko', through: 'Przez', lob: 'Daleko', sprint: 'Sprint', skill: '', finesse: '' },
+  // goal sequence (celebrations.js / replay.js): the human side picks a cieszynka with the same buttons
+  // as the keyboard (S = pass, D = shoot, A = lob); once it plays, PODANIE skips it / the replay
+  'seq-pick': { shoot: 'Samolot', pass: 'Ślizg', through: '', lob: 'Całus', sprint: '', skill: '', finesse: '' },
+  'seq-skip': { shoot: '', pass: 'Pomiń', through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  'seq-wait': { shoot: '', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
 };
 
 const ACTION_BUTTONS = [
@@ -69,10 +74,12 @@ export class TouchControls {
    * @param {import('./controls.js').InputController} opts.input  shared input controller (engine.input)
    * @param {() => void} [opts.onPause]   opens the existing pause menu
    * @param {() => void} [opts.onCamera]  cycles the match camera
+   * @param {() => ('pick' | 'skip' | 'wait' | null)} [opts.getSequence]  goal celebration / replay state
    * @param {HTMLElement} [opts.parent]
    */
-  constructor({ input, onPause = null, onCamera = null, parent = document.body } = {}) {
+  constructor({ input, onPause = null, onCamera = null, getSequence = null, parent = document.body } = {}) {
     this.input = input;
+    this.getSequence = getSequence;
     this.onPause = onPause;
     this.onCamera = onCamera;
 
@@ -261,13 +268,18 @@ export class TouchControls {
     // (a pass on its way to him counts as having it: the buttons queue his first-time action, and the labels
     // no longer flip to the defensive set for the half second every pass takes)
     const onBall = Boolean(active?.hasBall || (active && state.ball?.passTargetId != null && state.ball.passTargetId === active.id));
-    const ctx = sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : onBall ? 'attack' : 'defend';
+    const seq = this.getSequence?.() || null;
+    const ctx = seq && LABELS[`seq-${seq}`]
+      ? `seq-${seq}`
+      : sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : onBall ? 'attack' : 'defend';
     if (ctx !== this.context) {
       this.context = ctx;
-      this.rootEl.dataset.context = sp ? 'attack' : ctx; // CSS only knows attack / defend
-      this.rootEl.classList.toggle('tc-sp', Boolean(sp)); // set piece: no ZWÓD / PODKRĘĆ
+      // CSS knows attack / defend / seq (goal sequence: only the labelled buttons stay)
+      this.rootEl.dataset.context = seq ? 'seq' : sp ? 'attack' : ctx;
+      this.rootEl.classList.toggle('tc-sp', Boolean(sp) && !seq); // set piece: no ZWÓD / PODKRĘĆ
       for (const [name, el] of Object.entries(this.labelEls)) {
         el.textContent = LABELS[ctx][name];
+        this.btnEls[name]?.classList.toggle('is-blank', !LABELS[ctx][name]);
       }
     }
 

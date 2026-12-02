@@ -922,7 +922,21 @@ async function bootstrap() {
     });
 
     // Phone / tablet: floating joystick + action buttons feeding the same InputController
-    touchControls = new TouchControls({ input: engine.input, onPause: togglePause, onCamera: cycleCamera });
+    touchControls = new TouchControls({
+      input: engine.input,
+      onPause: togglePause,
+      onCamera: cycleCamera,
+      // goal sequence: cieszynka pick (S / D / A on the touch buttons), then PODANIE skips it / the replay
+      getSequence: () => {
+        // replay: skippable while it plays; blank under the closing wipe; the 'reveal' tail is live play
+        const rp = replay?.phase;
+        if (rp === 'in' || rp === 'play') return 'skip';
+        if (rp === 'out') return 'wait';
+        const c = celebrations?.getStatus?.();
+        if (!c?.active) return null;
+        return c.choosing ? 'pick' : c.celebration ? 'skip' : 'wait';
+      },
+    });
 
     // Goal celebrations: scorer close-up, S / D / A (pad A / B / X, touch prompt) picks, skippable
     celebrations = new GoalCelebrations({ world, engine, onSkip: () => matchHud?.hideGoalBanner?.() });

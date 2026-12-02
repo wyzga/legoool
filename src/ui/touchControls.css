@@ -316,6 +316,16 @@ body.ss-in-zone .tc-btn-shoot {
   pointer-events: none;
 }
 
+/* Goal sequence (cieszynka pick / skip): only the buttons that do something stay */
+.tc-root[data-context='seq'] .tc-btn.is-blank {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tc-root[data-context='seq'] .tc-btn:not(.is-blank) {
+  border-color: var(--tc-amber);
+}
+
 /* Defence: through ball has no defensive role of its own (pass already switches) */
 .tc-root[data-context='defend'] .tc-btn-through {
   opacity: 0;
