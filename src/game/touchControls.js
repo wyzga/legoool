@@ -191,8 +191,17 @@ export class TouchControls {
   }
 
   _applyTouchMode() {
-    document.body.classList.toggle('is-touch', this.touchMode);
+    this._syncBodyClass();
     this._refreshVisibility();
+  }
+
+  // `is-touch` reshapes the menus (the pause menu drops its keyboard / pad table and shrinks to a card).
+  // While paused, a device switch must not move the layout under the finger: the first touch on the
+  // table (to scroll it) would otherwise collapse it and the lifted finger would land on WZNÓW GRĘ.
+  // The switch is applied once the game runs again.
+  _syncBodyClass() {
+    if (this._lastState?.paused) return;
+    document.body.classList.toggle('is-touch', this.touchMode);
   }
 
   _setVisible(visible) {
@@ -241,9 +250,9 @@ export class TouchControls {
       const wantTouch = src === 'touch';
       if ((src === 'keyboard' || src === 'gamepad' || wantTouch) && wantTouch !== this.touchMode) {
         this.touchMode = wantTouch;
-        document.body.classList.toggle('is-touch', this.touchMode);
       }
     }
+    this._syncBodyClass();
 
     this._refreshVisibility(state);
 
