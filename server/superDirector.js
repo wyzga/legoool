@@ -7,7 +7,9 @@
 //       1) SUPER STRZAŁ vs SUPER OBRONA QTE:
 //            - Shooter holds D to full charge inside the shooting zone with 3 superStars.
 //            - 'aim' (1.55 s @ 0.05x): shooter steers reticle { y, z } with stick/arrows; early D tap locks.
-//            - 'strike' (0.34 s @ 0.22x): wind-up -> rocket curved shot toward { y, z }.
+//            - 'strike' (0.34 s @ 0.22x): wind-up -> rocket curved shot toward { y, z }; or instead one of
+//              the looks from superShotPaths.js ('juggle' ATOMOWE UDERZENIE / 'one2' KLEPKA Z WOLEJA):
+//              ball, shooter (and team-mate) placed here in real time @ 0.03x, struck from the air.
 //            - 'save_qte' (only if defender has 3 keeperStars): spends defender's 3 stars, drops to
 //              0.04x slow-mo for 1.05 s with shrinking ring; defender presses D/Space/Touch!
 //              Perfect timing -> 95% save (catch or acrobatic parry), Good -> 62% save!
@@ -24,6 +26,15 @@ import { PITCH, BALL_RADIUS } from '../src/game/constants.js';
 import { launchBall, GRAVITY } from '../src/game/physics.js';
 import { yawFromDir } from '../src/game/ai.js';
 import { attackDir, setSidesSwapped } from '../src/game/sides.js';
+import {
+  variantKinds,
+  pickFrom,
+  findVariantMate,
+  variantDuration,
+  variantGeometry,
+  variantFrame,
+  variantFallY,
+} from '../src/game/superShotPaths.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -50,6 +61,7 @@ export const PVP_SUPER_TUNING = Object.freeze({
   SS_STRIKE_SEC: 0.6, // real s of the side-on wind-up (clients pose the shooter)
   SS_FREEZE_SEC: 0.24, // real s freeze-frame right after the strike
   SS_STRIKE_SCALE: 0.22,
+  SS_VARIANT_SCALE: 0.03, // the world while a variant plays (offline WINDUP_TIME_SCALE)
   SS_QTE_SEC: 1.05,
   SS_QTE_SCALE: 0.04,
   SS_QTE_SWEET: 0.78,
@@ -72,6 +84,14 @@ export const PVP_SUPER_TUNING = Object.freeze({
 });
 
 const T = PVP_SUPER_TUNING;
+const SIM_STEP = 1 / 60; // room.js SIM_DT: real s between two director updates
+const r2 = (v) => Math.round(v * 100) / 100;
+/** A variant's layout for the clients' camera (onlineCinematics.js): p0, f, M (team-mate), Vp (volley spot). */
+function packGeo(st) {
+  if (!st) return null;
+  const pt = (p) => (p ? { x: r2(p.x), z: r2(p.z) } : null);
+  return { kind: st.kind, p0: pt(st.p0), f: { x: +st.f.x.toFixed(3), z: +st.f.z.toFixed(3) }, M: pt(st.M), Vp: pt(st.Vp) };
+}
 // Presses for the director: RemoteInput keeps a latch MatchEngine.update does not consume (see remoteInput.js)
 const superActs = (inp) => (inp?.consumeSuperActions ? inp.consumeSuperActions() : inp?.consumeActions?.() || {});
 const oppTeam = (team) => (team === 'red' ? 'blue' : 'red');
@@ -103,6 +123,7 @@ export class ServerSuperDirector {
     this._lastHyperTime = -99;
     this._bluePassFlag = { red: false, blue: false };
     this._clock = 0;
+    this._lastVariant = { red: null, blue: null };
 
     // Active cinematic sequence (only one at a time)
     this.seq = null; // null | { kind, team, phase, t, ... }
@@ -611,6 +632,11 @@ export class ServerSuperDirector {
       // Like offline: releasing the charged shot only arms the confirm, the NEXT shoot press fires
       const fireEarly = s.launchReleased && actions.shootPressed && s.t > 0.35;
       if (s.t >= T.SS_AIM_SEC || fireEarly) {
+        const kind = this._pickVariant(s, shooter);
+        if (kind !== 'classic') {
+          this._startVariant(s, shooter, kind);
+          return;
+        }
         s.phase = 'strike';
         s.t = 0;
         this.timeScale = T.SS_STRIKE_SCALE;
@@ -620,47 +646,22 @@ export class ServerSuperDirector {
       return;
     }
 
+    if (s.phase === 'juggle' || s.phase === 'one2') {
+      this._stepVariant(s, shooter);
+      return;
+    }
+
     if (s.phase === 'strike') {
-      if (s.t >= T.SS_STRIKE_SEC) {
-        // Launch rocket Super Shot toward aimed { y, z }
-        const dx = s.goalX - shooter.pos.x;
-        const dz = s.aim.z - shooter.pos.z;
-        const dist = Math.hypot(dx, dz) || 1;
-        const spd = T.SS_FLIGHT_SPEED;
-        const flightDur = clamp(dist / spd, 0.25, 0.95);
-        const y0 = Math.max(BALL_RADIUS, e.ball.pos.y);
-        const vy = (s.aim.y - y0 - 0.5 * GRAVITY * flightDur * flightDur) / flightDur;
-
-        shooter.hasBall = false;
-        shooter.scripted = false;
-        e.stats.shots[s.team] += 1;
-        e.stats.onTarget[s.team] += 1;
-
-        launchBall(e.ball, shooter, (dx / dist) * spd, vy, (dz / dist) * spd, {
-          isShot: true,
-          pickupCooldown: 0.35,
-        });
-        e.ball.superShot = true;
-
-        s.flightDur = flightDur;
-        s.flightTime = 0;
-        s.phase = 'flight';
-        s.t = 0;
-        s.freezeDone = false;
-        this.timeScale = 0.02; // freeze-frame on the strike (clients punch the camera in)
-        this._emit({
-          type: 'super_shot_strike',
-          team: s.team,
-          shooterId: shooter.id,
-          shooterName: s.shooterName,
-          aim: { ...s.aim },
-          pos: { ...shooter.pos },
-        });
-      }
+      if (s.t >= T.SS_STRIKE_SEC) this._launchSuperShot(s, shooter, null);
       return;
     }
 
     if (s.phase === 'flight') {
+      // the juggler comes back down to earth (real time)
+      if (s.variant === 'juggle' && s.apexY > 0) {
+        s.fall = (s.fall || 0) + dt;
+        shooter.airY = variantFallY(s.apexY, s.fall);
+      }
       if (!s.freezeDone) {
         if (s.t < T.SS_FREEZE_SEC) return;
         s.freezeDone = true;
@@ -729,6 +730,152 @@ export class ServerSuperDirector {
         });
       }
     }
+  }
+
+  /** Rocket super shot toward the aimed { y, z }: off the grass (from = null) or from where a variant meets it. */
+  _launchSuperShot(s, shooter, from) {
+    const e = this.engine;
+    const x0 = from ? from.x : shooter.pos.x;
+    const z0 = from ? from.z : shooter.pos.z;
+    const dx = s.goalX - x0;
+    const dz = s.aim.z - z0;
+    const dist = Math.hypot(dx, dz) || 1;
+    const spd = T.SS_FLIGHT_SPEED;
+    const flightDur = clamp(dist / spd, 0.25, 0.95);
+    const y0 = Math.max(BALL_RADIUS, from ? from.y : e.ball.pos.y);
+    const vy = (s.aim.y - y0 - 0.5 * GRAVITY * flightDur * flightDur) / flightDur;
+
+    shooter.hasBall = false;
+    shooter.scripted = false;
+    e.stats.shots[s.team] += 1;
+    e.stats.onTarget[s.team] += 1;
+
+    launchBall(e.ball, shooter, (dx / dist) * spd, vy, (dz / dist) * spd, {
+      isShot: true,
+      pickupCooldown: 0.35,
+    });
+    if (from) {
+      // struck where the look met it (up in the air), not off his feet
+      e.ball.pos.x = from.x;
+      e.ball.pos.y = y0;
+      e.ball.pos.z = from.z;
+      shooter.animState = 'kick';
+      shooter.kickTimer = 0.45;
+    }
+    e.ball.superShot = true;
+
+    s.flightDur = flightDur;
+    s.flightTime = 0;
+    s.phase = 'flight';
+    s.t = 0;
+    s.freezeDone = false;
+    this.timeScale = 0.02; // freeze-frame on the strike (clients punch the camera in)
+    this._emit({
+      type: 'super_shot_strike',
+      team: s.team,
+      shooterId: shooter.id,
+      shooterName: s.shooterName,
+      variant: s.variant || 'classic',
+      aim: { ...s.aim },
+      pos: { ...shooter.pos },
+      ballPos: { x: e.ball.pos.x, y: e.ball.pos.y, z: e.ball.pos.z },
+    });
+  }
+
+  /** classic / juggle / one2: never the same look twice in a row for a side while there is a choice. */
+  _pickVariant(s, shooter) {
+    const list = variantKinds(this.engine.players, shooter, s.dir);
+    const forced = typeof process !== 'undefined' ? process.env?.HWG_SS_VARIANT : null; // local testing
+    if (forced && list.includes(forced)) return forced;
+    const k = pickFrom(list, this._lastVariant[s.team]);
+    this._lastVariant[s.team] = k;
+    return k;
+  }
+
+  _startVariant(s, shooter, kind) {
+    const e = this.engine;
+    const b = e.ball;
+    const mate = kind === 'one2' ? findVariantMate(e.players, shooter) : null;
+    s.variant = kind;
+    s.phase = kind;
+    s.t = 0;
+    s.vst = variantGeometry(kind, shooter.pos, s.goalX, s.aim.z, s.dir, mate);
+    s.vgeo = packGeo(s.vst);
+    s.mateId = mate?.id ?? null;
+    s.apexY = 0;
+    s.fall = 0;
+    s.vlast = null;
+    this.timeScale = T.SS_VARIANT_SCALE;
+    // the ball leaves his feet: free (no pickups, no keeper) and placed here until the strike
+    shooter.hasBall = false;
+    shooter.airY = 0;
+    b.ownerId = null;
+    b.superShot = true;
+    b.pickupCooldown = 9;
+    b.vel.x = 0;
+    b.vel.y = 0;
+    b.vel.z = 0;
+    if (mate) {
+      mate.scripted = true;
+      mate.hasBall = false;
+    }
+    this._emit({
+      type: 'super_shot_variant',
+      team: s.team,
+      variant: kind,
+      shooterId: shooter.id,
+      mateId: s.mateId,
+      dur: variantDuration(kind),
+    });
+    this._placeVariant(s, shooter);
+  }
+
+  _stepVariant(s, shooter) {
+    if (s.t >= variantDuration(s.variant)) {
+      this._launchSuperShot(s, shooter, s.vlast || this.engine.ball.pos);
+      return;
+    }
+    this._placeVariant(s, shooter);
+  }
+
+  /** Ball / shooter / team-mate where the look puts them at the sequence's real time (after the engine step). */
+  _placeVariant(s, shooter) {
+    const e = this.engine;
+    const b = e.ball;
+    const fr = variantFrame(s.vst, s.t, s.goalX, s.aim.z);
+    shooter.pos.x = fr.shooter.x;
+    shooter.pos.z = fr.shooter.z;
+    shooter.airY = fr.shooter.airY;
+    if (s.variant === 'juggle') s.apexY = fr.shooter.airY;
+    shooter.yaw = yawFromDir(fr.shooter.face.x, fr.shooter.face.z, shooter.yaw);
+    shooter.vel.x = 0;
+    shooter.vel.z = 0;
+    shooter.speed = 0;
+    shooter.stealImmuneTimer = 9;
+    shooter.animState = 'idle';
+    const m = s.mateId != null ? e.players.find((p) => p.id === s.mateId) : null;
+    if (m && fr.mate) {
+      m.pos.x = fr.mate.x;
+      m.pos.z = fr.mate.z;
+      m.vel.x = 0;
+      m.vel.z = 0;
+      m.speed = 0;
+      m.animState = 'idle';
+      m.yaw = yawFromDir(fr.mate.face.x, fr.mate.face.z, m.yaw);
+    }
+    const { x, y, z } = fr.ball;
+    if (s.vlast) {
+      // the scripted path's velocity (ball spin / trail on the clients)
+      b.vel.x = (x - s.vlast.x) / SIM_STEP;
+      b.vel.y = (y - s.vlast.y) / SIM_STEP;
+      b.vel.z = (z - s.vlast.z) / SIM_STEP;
+    }
+    s.vlast = { x, y, z };
+    b.pos.x = x;
+    b.pos.y = y;
+    b.pos.z = z;
+    b.ownerId = null;
+    b.superShot = true;
   }
 
   _resolveSuperShotArrival(s, gk) {
@@ -932,7 +1079,14 @@ export class ServerSuperDirector {
     const e = this.engine;
     if (this.seq?.shooterId) {
       const p = e.players.find((x) => x.id === this.seq.shooterId);
-      if (p) p.scripted = false;
+      if (p) {
+        p.scripted = false;
+        if (this.seq.variant) p.airY = 0;
+      }
+    }
+    if (this.seq?.mateId != null) {
+      const m = e.players.find((x) => x.id === this.seq.mateId);
+      if (m) m.scripted = false;
     }
     e.ball.superShot = false;
     e.ball.hyperShot = false;
@@ -977,6 +1131,7 @@ export class ServerSuperDirector {
             dir: s.dir || null,
             outcome: s.outcome || s.saveOutcome || null,
             t: +s.t.toFixed(3),
+            ...(s.variant ? { variant: s.variant, mateId: s.mateId ?? null, vgeo: s.vgeo || null } : {}),
           }
         : null,
     };

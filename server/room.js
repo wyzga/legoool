@@ -9,6 +9,7 @@ import { RemoteInput } from '../src/game/remoteInput.js';
 import { MatchStats } from '../src/game/matchStats.js';
 import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
 import { ServerSuperDirector } from './superDirector.js';
+import { ServerScuffleDirector } from './scuffleDirector.js';
 
 const SIM_HZ = 60;
 const SIM_DT = 1 / SIM_HZ;
@@ -59,7 +60,7 @@ function sanitizeSquad(squad, fallbackSquad) {
   return fallbackSquad.slice(0, 6).map((fb, idx) => sanitizePlayer(squad[idx], fb));
 }
 
-function compactState(state, superSnap, tick) {
+function compactState(state, superSnap, tick, scuffleSnap = null) {
   return {
     tick,
     phase: state.phase,
@@ -135,6 +136,7 @@ function compactState(state, superSnap, tick) {
     whistleWindDown: r2(state.whistleWindDown),
     fx: state.fx,
     super: superSnap,
+    scuffle: scuffleSnap,
   };
 }
 
@@ -453,6 +455,7 @@ export class MatchRoom {
       onEvent: (evt) => {
         this.matchStats.handleEvent(evt);
         this.superDirector?.handleEvent(evt);
+        this.scuffleDirector?.handleEvent(evt);
         this._pendingEvents.push(evt);
       },
       onGoal: (goalInfo) => {
@@ -466,6 +469,14 @@ export class MatchRoom {
         this.matchStats.handleEvent(evt);
         this._pendingEvents.push(evt);
       },
+    });
+
+    // ZWARCIE after a hard foul: both players get USPOKÓJ / ODEPCHNIJ (HWG_SCUFFLE_ALWAYS=1: every foul)
+    this.scuffleDirector = new ServerScuffleDirector({
+      engine: this.engine,
+      superDirector: this.superDirector,
+      always: process.env.HWG_SCUFFLE_ALWAYS === '1',
+      onEvent: (evt) => this._pendingEvents.push(evt),
     });
 
     this.engine.startMatch({
@@ -510,6 +521,7 @@ export class MatchRoom {
       this.tick += 1;
 
       if (!this.engine.paused) {
+        this.scuffleDirector?.preStep(SIM_DT); // places the scuffling players before the engine step
         const scale = this.superDirector.preUpdate();
         const simDt = SIM_DT * scale;
         this.engine.update(simDt);
@@ -550,7 +562,12 @@ export class MatchRoom {
 
     if (urgent || now - this._lastSnapshotMs >= SNAPSHOT_INTERVAL_MS) {
       this._lastSnapshotMs = now;
-      const state = compactState(this.engine.getState(), this.superDirector.getSnapshot(), this.tick);
+      const state = compactState(
+        this.engine.getState(),
+        this.superDirector.getSnapshot(),
+        this.tick,
+        this.scuffleDirector?.snapshot() ?? null
+      );
       const events = this._pendingEvents.length ? this._pendingEvents.splice(0) : undefined;
       this.broadcast({
         type: 'state',
@@ -628,6 +645,7 @@ export class MatchRoom {
     clearTimeout(this._forfeitTimer);
     this._forfeitTimer = null;
     this.superDirector?.cancel();
+    this.scuffleDirector?.cancel();
     this.engine = null;
   }
 }

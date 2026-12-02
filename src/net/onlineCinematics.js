@@ -9,6 +9,10 @@
 // and drives the camera with StadiumCameraController.setCinematic(fx.pose).
 //
 // Super shot:  aim (over the shoulder, 3D reticle for the shooter) -> strike (side-on wind-up, pose)
+//              or one of the looks from superShotPaths.js instead of the wind-up: 'juggle' (ATOMOWE
+//              UDERZENIE, keepy-ups and a volley at the top of a leap) / 'one2' (KLEPKA Z WOLEJA, a pass to
+//              a team-mate and a volley of his chip back): the server places everybody, here the poses,
+//              the camera and the sounds
 //              -> freeze-frame punch-in -> chase cam -> reverse shot from the goal (SUPER OBRONA QTE
 //              is played here too) -> net shot after a goal / hold after a save -> hand back.
 // Hyper shot:  QTE (slow push-in to a low side-on view, swirl) -> strike (rings, title, acrobatic
@@ -18,6 +22,14 @@
 // startMatch(myTeam), stop().
 import * as THREE from 'three';
 import { PITCH } from '../game/constants.js';
+import {
+  VARIANT_TUNING as VT,
+  VARIANT_WORDS,
+  variantDuration,
+  variantShooterLimbs,
+  variantMateLimbs,
+  goalDirXZ,
+} from '../game/superShotPaths.js';
 
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.GOAL_HALF_WIDTH;
@@ -44,6 +56,16 @@ const HOLD_GOAL = 1.5; // s real on the net shot after a goal
 const HOLD_SAVE = 1.0;
 const HOLD_MISS = 0.45;
 const FX_LINGER = 2.2; // s particles keep falling after the camera is handed back
+const UP = new THREE.Vector3(0, 1, 0);
+const GOLD = new THREE.Color('#ffd76a');
+const ORANGE = new THREE.Color('#ff8a1f');
+const isVariantPhase = (ph) => ph === 'juggle' || ph === 'one2';
+const wrapAngle = (a) => {
+  let r = a;
+  while (r > Math.PI) r -= Math.PI * 2;
+  while (r < -Math.PI) r += Math.PI * 2;
+  return r;
+};
 
 const RETICLE_CORNERS = [
   { y: 2.28, z: 3.0 },
@@ -62,8 +84,9 @@ const HYPER_POSES = {
 };
 
 export class OnlineCinematics {
-  constructor({ world, superShot, hyperShot, sfx = null }) {
+  constructor({ world, superShot, hyperShot, sfx = null, audio = null }) {
     this.world = world;
+    this.audio = audio;
     this.ssFx = superShot?.fx || null;
     this.ssHud = superShot?.hud || null;
     this.hsFx = hyperShot?.fx || null;
@@ -150,6 +173,7 @@ export class OnlineCinematics {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const rt = this._lastNow ? clamp((now - this._lastNow) / 1000, 0, 0.25) : d;
     this._lastNow = now;
+    this._frameDt = rt;
     const seq = state?.super?.seq || null;
     const cinematic = seq && (seq.kind === 'super_shot' || seq.kind === 'hyper_shot');
 
@@ -311,6 +335,28 @@ export class OnlineCinematics {
         this.sfx?.setMuffle?.(0.55, 0.2);
         this.sfx?.chargeUp?.(SS_STRIKE_SEC);
         pf?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
+      } else if (isVariantPhase(c.phase)) {
+        c.variant = c.phase;
+        c.vgeo = c.seq.vgeo || null;
+        c.mateId = c.seq.mateId ?? null;
+        c.vSounds = 0;
+        c.fx.showReticle(false);
+        c.hud.cine(true);
+        if (!c.mine) c.hud.title(false);
+        c.hud.theme?.({ word: VARIANT_WORDS[c.variant], team: c.team === 'blue' ? 'blue' : 'red', sub: c.seq.shooterName || '' });
+        const shooter = this._player(state, c.seq.shooterId);
+        c.camSide = this._cameraSide(c, shooter, c.seq.aim?.z ?? 0);
+        if (shooter) c.shooterRef = { x: shooter.pos.x, z: shooter.pos.z };
+        c.camFrom = {
+          pos: this.world.cameraController.camera.position.clone(),
+          look: (this.world.cameraController.currentLook || this._v.set(c.shooterRef.x, 1, c.shooterRef.z)).clone(),
+        };
+        if (c.fx.pose?.position) c.camFrom.pos.copy(c.fx.pose.position);
+        if (c.fx.pose?.lookAt) c.camFrom.look.copy(c.fx.pose.lookAt);
+        this.sfx?.setHeartbeat?.(false);
+        this.sfx?.setMuffle?.(0.55, 0.2);
+        this.sfx?.chargeUp?.(variantDuration(c.variant));
+        pf?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
       } else if (c.phase === 'save_qte') {
         pf?.setGrade({ saturation: 0.4, tint: [0.9, 1.0, 1.18] }, { rate: 6 });
         c.hud.speedLines(0);
@@ -367,6 +413,11 @@ export class OnlineCinematics {
     this.sfx?.setHeartbeat?.(false);
     this.sfx?.release?.();
     this._showHidden();
+    if (c.mateVisual && c.mateVisual.poseOverride === c.matePoseFn) {
+      c.mateVisual.poseOverride = null;
+      c.mateVisual.bodyPivot?.rotation.set(0, 0, 0);
+      if (c.mateVisual.bodyPivot) c.mateVisual.bodyPivot.position.y = 0;
+    }
     for (const v of [c.shooterVisual, c.gkVisual]) {
       if (v && v.poseOverride === c.poseFn) v.poseOverride = null;
       if (v?.bodyPivot) {
@@ -393,6 +444,7 @@ export class OnlineCinematics {
     const c = this.cur;
     const fx = c.fx;
     const b = this._ballPos(this._lastState);
+    if (evt.ballPos) b.set(evt.ballPos.x, Math.max(0.22, evt.ballPos.y), evt.ballPos.z);
     const aimZ = evt.aim?.z ?? c.seq.aim?.z ?? 0;
     const dir3 = this._v.set(c.GX - b.x, 0, aimZ - b.z).normalize();
     c.x0 = b.x;
@@ -409,6 +461,132 @@ export class OnlineCinematics {
     pf?.setGrade({ saturation: 1.35, tint: [1.05, 1.0, 1.08] }, { rate: 3 });
     this.sfx?.setMuffle?.(0, 0.03);
     this.sfx?.whoosh?.(1.4, { from: 3200, to: 500, vol: 0.32, delay: 0.25 });
+    if (evt.variant && evt.variant !== 'classic') c.variant = evt.variant;
+    if (c.variant === 'juggle') {
+      // ATOMOWE UDERZENIE: a shock wave in the air round the ball and a wide one on the grass under him
+      const shooter = this._player(this._lastState, c.seq.shooterId);
+      const sx = evt.pos?.x ?? shooter?.pos.x ?? b.x;
+      const sz = evt.pos?.z ?? shooter?.pos.z ?? b.z;
+      const d3 = new THREE.Vector3(c.GX - b.x, (c.seq.aim?.y ?? 1.5) - b.y, aimZ - b.z).normalize();
+      fx.ring?.(b.clone(), d3, { from: 0.5, to: 9, dur: 0.9, color: GOLD, delay: 0.05 });
+      fx.ring?.(new THREE.Vector3(sx, 0.06, sz), UP, { from: 1, to: 15, dur: 1.15, color: ORANGE, delay: 0.1 });
+      fx.shake(0.95);
+      pf?.pulse('flash', 1.9);
+      this.sfx?.whoosh?.(1.8, { from: 120, to: 900, vol: 0.4, delay: 0.05 });
+    }
+  }
+
+  /** Sounds and sparks of a variant's own phase (the server moves everybody). */
+  _variantStep(c, state) {
+    const t = c.phaseT;
+    const a = this.audio;
+    const fx = c.fx;
+    const b = this._ballPos(state);
+    if (c.variant === 'juggle') {
+      if (c.vSounds === 0) {
+        c.vSounds = 1;
+        a?.playKick?.(0.22);
+      } else if (c.vSounds === 1 && t >= VT.J_HOP1) {
+        c.vSounds = 2;
+        a?.playKick?.(0.42);
+        this.sfx?.whoosh?.(0.9, { from: 400, to: 2600, vol: 0.16 });
+      } else if (c.vSounds === 2 && t >= VT.J_TAKEOFF - 0.05) {
+        c.vSounds = 3;
+        const s = this._player(state, c.seq.shooterId);
+        this.sfx?.whoosh?.(0.7, { from: 260, to: 1800, vol: 0.22 });
+        if (s) fx.ring?.(new THREE.Vector3(s.pos.x, 0.06, s.pos.z), UP, { from: 0.3, to: 3.2, dur: 0.5, color: GOLD });
+        fx.shake(0.12);
+      }
+      fx.setGather?.(smooth(VT.J_TAKEOFF - 0.2, VT.J_STRIKE, t), b);
+      return;
+    }
+    const t2 = VT.O_PASS_AT + VT.O_PASS_SEC;
+    if (c.vSounds === 0 && t >= VT.O_PASS_AT) {
+      c.vSounds = 1;
+      a?.playPass?.('pass', 0.36);
+    } else if (c.vSounds === 1 && t >= t2) {
+      c.vSounds = 2;
+      a?.playPass?.('lob', 0.42);
+      this.sfx?.whoosh?.(1.0, { from: 500, to: 2200, vol: 0.14 });
+    }
+    const strikeAt = t2 + VT.O_CHIP_SEC;
+    fx.setGather?.(smooth(strikeAt - 0.45, strikeAt, t), b);
+  }
+
+  /** Camera for a variant's own phase and its freeze-frame (offline superShotVariants.cameraVariant). */
+  _variantCamera(c, state, freeze) {
+    const fx = c.fx;
+    const pf = this.world.postfx;
+    const seq = c.seq;
+    const s = this._player(state, seq.shooterId);
+    const sx = s?.pos.x ?? c.shooterRef.x;
+    const sz = s?.pos.z ?? c.shooterRef.z;
+    const ay = Math.max(0, s?.pos.y ?? 0);
+    const aimZ = seq.aim?.z ?? 0;
+    const L = c.camSide;
+    const D = c.dir;
+    const f = goalDirXZ(c.GX, aimZ, sx, sz);
+    const b = this._ballPos(state);
+    const t = c.phaseT;
+    const pos = this._camPos;
+    const look = this._camLook;
+    const roll = 0.08 * (L.z * D < 0 ? 1 : -1);
+    if (c.variant === 'juggle') {
+      if (freeze) {
+        // punch-in on the strike, up in the air, looking slightly up at him
+        pos.set(sx + L.x * 5.4 + f.x * 1.3, ay + 0.6, sz + L.z * 5.4 + f.z * 1.3);
+        look.set(sx + f.x * 0.7, ay + 1.15, sz + f.z * 0.7);
+        fx.setCamera(pos, look, 32, roll);
+        pf?.setFocus(c.shooterVisual?.root || look, 0.85);
+        return;
+      }
+      // side-on, wide enough for the keepy-ups, then rising with the leap and the ball
+      const rise = smooth(VT.J_HOP1, VT.J_STRIKE, t);
+      const midY = clamp((b.y + ay + 1.0) * 0.5, 1.1, 4.6);
+      const dist = lerp(6.6, 9.4, smooth(0.5, VT.J_TAKEOFF, t)) - 1.6 * smooth(VT.J_TAKEOFF + 0.2, VT.J_STRIKE, t);
+      pos.set(sx + L.x * dist + f.x * 1.1, lerp(1.35, 2.2 + ay * 0.55, rise), sz + L.z * dist + f.z * 1.1);
+      look.set(sx + f.x * 0.6, midY, sz + f.z * 0.6);
+      this._blendFrom(c, pos, look, lerp(42, 48, rise));
+      pf?.setFocus(c.shooterVisual?.root || look, 0.7);
+      return;
+    }
+    if (freeze) {
+      // the volley's freeze-frame: further out and lower than the classic one, the ball is up at his hip
+      pos.set(sx + L.x * 7 + f.x * 1.8, 1.05, sz + L.z * 7 + f.z * 1.8);
+      look.set(sx + f.x * 0.9, 1.05, sz + f.z * 0.9);
+      fx.setCamera(pos, look, 34, roll * 0.9);
+      pf?.setFocus(c.shooterVisual?.root || look, 0.85);
+      return;
+    }
+    const g = c.vgeo;
+    const t3 = VT.O_PASS_AT + VT.O_PASS_SEC + VT.O_CHIP_SEC;
+    const p0 = g?.p0 || c.shooterRef;
+    const M = g?.M || p0;
+    const Vp = g?.Vp || p0;
+    const f0 = g?.f || f;
+    // high and wide behind the play: both men and the ball's trip out and back...
+    const mx = (p0.x + M.x + Vp.x) / 3;
+    const mz = (p0.z + M.z + Vp.z) / 3;
+    const wx = mx - f0.x * 9 + L.x * 5.5;
+    const wz = mz - f0.z * 9 + L.z * 5.5;
+    // ...then down into the side-on profile of the volley
+    const k = easeInOut(smooth(t3 - 0.6, t3 - 0.05, t));
+    const vx = sx + L.x * 6.2 + f.x * 1.2;
+    const vz = sz + L.z * 6.2 + f.z * 1.2;
+    pos.set(lerp(wx, vx, k), lerp(5.4, 1.45, k), lerp(wz, vz, k));
+    look.set(lerp(mx + f0.x * 3, sx + f.x * 0.75, k), lerp(0.9, 1.2, k), lerp(mz + f0.z * 3, sz + f.z * 0.75, k));
+    this._blendFrom(c, pos, look, lerp(50, 40, k));
+    pf?.setFocus(k > 0.5 ? c.shooterVisual?.root || look : this.world.ballVisual?.ballPivot || b, 0.6);
+  }
+
+  /** Swing from wherever the aim camera was into the variant's framing over the first 0.45 s. */
+  _blendFrom(c, pos, look, fov) {
+    const k = easeInOut(c.phaseT / 0.45);
+    if (k < 1 && c.camFrom) {
+      pos.lerpVectors(c.camFrom.pos, pos, k);
+      look.lerpVectors(c.camFrom.look, look, k);
+    }
+    c.fx.setCamera(pos, look, fov, 0);
   }
 
   _superCamera(c, state, dt) {
@@ -471,6 +649,12 @@ export class OnlineCinematics {
       return;
     }
 
+    if (isVariantPhase(c.phase)) {
+      this._variantStep(c, state);
+      this._variantCamera(c, state, false);
+      return;
+    }
+
     if (c.phase === 'strike') {
       // side-on profile of the wind-up, slow push-in
       const f = this._fwd(c, sx, sz, aim.z);
@@ -487,6 +671,10 @@ export class OnlineCinematics {
     // flight / save_qte
     if (c.x0 == null) c.x0 = this._ballPos(state).x;
     const freeze = c.phase === 'flight' && c.strikeT >= 0 && c.t - c.strikeT < SS_FREEZE_SEC;
+    if (freeze && c.variant) {
+      this._variantCamera(c, state, true);
+      return;
+    }
     if (freeze) {
       // freeze-frame: hard punch-in on the strike, slight roll
       const f = this._fwd(c, sx, sz, aim.z);
@@ -763,6 +951,11 @@ export class OnlineCinematics {
     let roll = 0;
     let lift = 0;
     const ph = c.phase;
+    if (c.variant) this._pinToState(c, v, c.seq.shooterId);
+    if (isVariantPhase(ph) && c.strikeT < 0) {
+      this._applyLimbs(v, variantShooterLimbs(c.variant, c.phaseT, c.t));
+      return;
+    }
     if (ph === 'aim') {
       const k = smooth(0, 0.7, c.phaseT);
       legR = 0.35 * k;
@@ -788,7 +981,7 @@ export class OnlineCinematics {
       lift = 0.12 * k;
     } else {
       const since = c.strikeT >= 0 ? c.t - c.strikeT : 0;
-      const s = smooth(0, 0.07, since); // the swing itself
+      const s = c.variant ? 1 : smooth(0, 0.07, since); // the swing itself (a variant is already through it)
       const r = smooth(SS_FREEZE_SEC + 0.05, SS_FREEZE_SEC + 1.2, since); // relax after the freeze
       legR = lerp(lerp(1.5, -1.7, s), -0.3, r);
       legL = lerp(lerp(-0.18, 0.25, s), 0, r);
@@ -830,6 +1023,55 @@ export class OnlineCinematics {
     if (v.nametagSprite) v.nametagSprite.visible = false;
   }
 
+  /** The team-mate in the one-two: waits, chips it back first time, watches. */
+  _poseMate(c, v) {
+    const t = isVariantPhase(c.phase) ? c.phaseT : 9;
+    this._applyLimbs(v, variantMateLimbs(t));
+    this._pinToState(c, v, c.mateId);
+  }
+
+  /** Root and facing straight from the (interpolated) server state: the renderer's smoothing runs slowed. */
+  _pinToState(c, v, id) {
+    const p = this._player(this._lastState, id);
+    if (!p || !v?.root) return;
+    v.root.position.set(p.pos.x, Math.max(0, p.pos.y || 0), p.pos.z);
+    if (Number.isFinite(p.yaw) && v.yawGroup) {
+      const rt = clamp(this._frameDt || 1 / 60, 0, 0.1);
+      v.curYaw += wrapAngle(p.yaw - v.curYaw) * (1 - Math.exp(-14 * rt));
+      v.yawGroup.rotation.y = v.curYaw;
+    }
+  }
+
+  _applyLimbs(v, o) {
+    const sign = v.limbSwingSign || 1;
+    v.curLegL = o.legL;
+    v.curLegR = o.legR;
+    v.curArmL = o.armL;
+    v.curArmR = o.armR;
+    v.curArmSpreadL = o.spreadL;
+    v.curArmSpreadR = o.spreadR;
+    v.curBodyPitch = o.pitch;
+    v.curBodyRoll = o.roll;
+    v.curBodyY = o.lift;
+    const n = v.nodes || {};
+    if (n.legL) n.legL.rotation.x = o.legL * sign;
+    if (n.legR) n.legR.rotation.x = o.legR * sign;
+    if (n.armL) {
+      n.armL.rotation.x = o.armL * sign;
+      n.armL.rotation.z = o.spreadL * sign;
+    }
+    if (n.armR) {
+      n.armR.rotation.x = o.armR * sign;
+      n.armR.rotation.z = o.spreadR * sign;
+    }
+    v.bodyPivot.rotation.x = o.pitch;
+    v.bodyPivot.rotation.z = o.roll;
+    v.bodyPivot.rotation.y = o.twist;
+    v.bodyPivot.position.y = o.lift;
+    if (v.controlRingGroup) v.controlRingGroup.visible = false;
+    if (v.nametagSprite) v.nametagSprite.visible = false;
+  }
+
   _releaseShooterPose(c) {
     const v = c.shooterVisual;
     if (v && v.poseOverride === c.poseFn) {
@@ -850,6 +1092,15 @@ export class OnlineCinematics {
     if (!c.shooterVisual && c.seq.shooterId != null) c.shooterVisual = map.get(c.seq.shooterId) || null;
     if (!c.gkVisual && c.seq.gkId != null) c.gkVisual = map.get(c.seq.gkId) || null;
     if (c.kind === 'super_shot' && c.shooterVisual && !c.poseFn && !c.poseDone && !c.ended) this._installSuperPose(c);
+    if (c.variant === 'one2' && c.mateId != null && !c.mateVisual && !c.ended) {
+      const mv = map.get(c.mateId) || null;
+      if (mv) {
+        c.mateVisual = mv;
+        mv.root.visible = true;
+        c.matePoseFn = (vv) => this._poseMate(c, vv);
+        mv.poseOverride = c.matePoseFn;
+      }
+    }
   }
 
   _player(state, id) {
@@ -892,7 +1143,11 @@ export class OnlineCinematics {
     const vx = look.x - cam.x;
     const vz = look.z - cam.z;
     const vl = Math.hypot(vx, vz) || 1;
-    const keep = new Set([c.seq.shooterId, c.seq.gkId]);
+    const keep = new Set([c.seq.gkId]);
+    // the juggler is still up in the air in front of the ball-chase camera (offline hides him too)
+    const hideJuggler = c.variant === 'juggle' && !c.cut && c.phase === 'flight' && c.strikeT >= 0 && c.t - c.strikeT > SS_FREEZE_SEC;
+    if (!hideJuggler) keep.add(c.seq.shooterId);
+    if (c.mateId != null && isVariantPhase(c.phase)) keep.add(c.mateId);
     for (const [id, v] of map) {
       if (keep.has(id) || !v?.root) continue;
       const p = v.root.position;
@@ -900,7 +1155,7 @@ export class OnlineCinematics {
       const dz = p.z - cam.z;
       const along = (dx * vx + dz * vz) / vl;
       const across = Math.abs((dx * -vz + dz * vx) / vl);
-      const block = along > -0.6 && along < 4.2 && across < 1.1 + along * 0.25;
+      const block = (hideJuggler && id === c.seq.shooterId) || (along > -0.6 && along < 4.2 && across < 1.1 + along * 0.25);
       if (block && v.root.visible) {
         v.root.visible = false;
         this._hidden.push(v);

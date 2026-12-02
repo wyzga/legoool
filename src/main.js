@@ -26,6 +26,7 @@ import { OnlineClient } from './net/onlineClient.js';
 import { StateInterpolator } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
 import { OnlineCinematics } from './net/onlineCinematics.js';
+import { OnlineScuffle } from './net/onlineScuffle.js';
 import { OnlineScreen } from './ui/onlineScreen.js';
 import { packInputFrame } from './game/remoteInput.js';
 import { MatchStats } from './game/matchStats.js';
@@ -117,6 +118,7 @@ async function bootstrap() {
   let onlineScreen = null;
   let onlineSuperFx = null;
   let onlineCine = null; // PvP super / hyper shot camera + FX (both players see the film)
+  let onlineScuffle = null; // PvP ZWARCIE: panel, camera and poses of the server-run scuffle
   const onlineInterp = new StateInterpolator();
   let onlineMatchActive = false;
   let onlineMyTeam = 'red';
@@ -732,6 +734,7 @@ async function bootstrap() {
       onlineSummary = null;
       onlineSuperFx?.stop();
       onlineCine?.stop();
+      onlineScuffle?.stop();
       pingBadgeEl?.classList.remove('is-on');
       dcBannerEl?.classList.remove('is-on');
       onlineClient?.leaveRoom();
@@ -942,7 +945,7 @@ async function bootstrap() {
       // goal sequence: cieszynka pick (S / D / A on the touch buttons), then PODANIE skips it / the replay
       getSequence: () => {
         // replay: skippable while it plays; blank under the closing wipe; the 'reveal' tail is live play
-        if (scuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
+        if (scuffle?.choosing || onlineScuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
         const rp = replay?.phase;
         if (rp === 'in' || rp === 'play') return 'skip';
         if (rp === 'out') return 'wait';
@@ -1054,7 +1057,13 @@ async function bootstrap() {
       rivalShot,
       onToast: (text, ms) => matchHud?.showToast(text, ms),
     });
-    onlineCine = new OnlineCinematics({ world, superShot, hyperShot, sfx: onlineSuperFx.sfx });
+    onlineCine = new OnlineCinematics({ world, superShot, hyperShot, sfx: onlineSuperFx.sfx, audio });
+    onlineScuffle = new OnlineScuffle({
+      world,
+      audio,
+      input: () => engine?.input,
+      onToast: (text, ms) => matchHud?.showToast(text, ms),
+    });
 
     const handleOnlineServerEvents = (events) => {
       if (!Array.isArray(events)) return;
@@ -1081,6 +1090,7 @@ async function bootstrap() {
         setPieceHud?.handleEvent?.(ev);
         onlineSuperFx?.handleServerEvent(ev);
         onlineCine?.handleEvent(ev);
+        onlineScuffle?.handleEvent(ev);
         if (ev.type === 'post' || ev.type === 'crossbar') {
           world?.triggerPostFx?.(ev.pos);
           matchHud?.showToast(ev.type === 'crossbar' ? 'Poprzeczka!' : 'Słupek!', 1300);
@@ -1154,6 +1164,7 @@ async function bootstrap() {
       setPieceHud?.reset();
       onlineSuperFx.startMatch(onlineMyTeam);
       onlineCine?.startMatch(onlineMyTeam);
+      onlineScuffle?.startMatch(onlineMyTeam);
 
       matchHud.setMatchContext(null);
       matchHud.resetMatchUi();
@@ -1414,6 +1425,7 @@ async function bootstrap() {
           const gInfo = engine.getGamepadInfo?.();
           onlineSuperFx?.sync(state, engine.input?.lastInputSource || 'keyboard', Boolean(gInfo?.isPlayStation));
           onlineCine?.update(state, dt, onlineSuperFx?.timeScale ?? 1);
+          onlineScuffle?.update(state, state.paused ? 0 : dt);
           foulCam?.preUpdate(state.paused ? 0 : dt);
           foulCam?.update(state, state.paused ? 0 : dt);
           audio?.updateMatch?.(state, onlineMyTeam || 'red'); // "Che sera sera" late in 2nd half when leading online too
@@ -1507,6 +1519,7 @@ async function bootstrap() {
       touchControls?.dispose?.();
       celebrations?.dispose?.();
       onlineCine?.dispose?.();
+      onlineScuffle?.dispose?.();
       superShot?.dispose?.();
       hyperShot?.dispose?.();
       rivalShot?.dispose?.();
