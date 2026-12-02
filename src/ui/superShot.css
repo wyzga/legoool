@@ -540,3 +540,19 @@ body.ss-cine .tc-root {
     animation: none;
   }
 }
+
+/* Mobile landscape polish: the stars strip label stays legible */
+@media (max-height: 500px) {
+  .ss-stars {
+    height: 20px;
+  }
+
+  .ss-stars-label {
+    font-size: 10.5px;
+  }
+
+  .ss-star {
+    width: 12px;
+    height: 12px;
+  }
+}

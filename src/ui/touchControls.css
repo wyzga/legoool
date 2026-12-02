@@ -475,3 +475,46 @@ body.ss-in-zone .tc-btn-shoot {
     height: 62px;
   }
 }
+
+/* Mobile landscape polish: bigger thumb arc (smallest button ~40px on a 390px-tall phone), solid
+   contrast over bright grass, labels that stay legible after the scale-down */
+@media (max-height: 500px) and (orientation: landscape) {
+  .tc-actions {
+    transform: scale(0.9);
+  }
+  .tc-btn {
+    background: rgba(8, 24, 54, 0.74);
+    border-color: rgba(255, 255, 255, 0.92);
+    font-size: 14px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+  }
+  .tc-btn-xl {
+    font-size: 17px;
+  }
+  .tc-btn-lg {
+    font-size: 15px;
+  }
+  .tc-btn-sm {
+    font-size: 12.5px;
+  }
+  .tc-btn-shoot {
+    background: rgba(200, 16, 46, 0.9);
+  }
+  .tc-btn-pass {
+    background: rgba(255, 255, 255, 0.92);
+  }
+  .tc-stick-ghost {
+    width: 78px;
+    height: 78px;
+    font-size: 11px;
+  }
+}
+@media (max-height: 390px) and (orientation: landscape) {
+  .tc-actions {
+    transform: scale(0.84);
+  }
+  .tc-stick-ghost {
+    width: 70px;
+    height: 70px;
+  }
+}

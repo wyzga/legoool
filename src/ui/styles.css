@@ -4513,3 +4513,184 @@ body.is-touch .draft-sound-key {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   Mobile landscape polish (phones held sideways): thumb-sized targets
+   (>= 28px in dense toolbars, 36-40px elsewhere), no text under 8.5px,
+   every roster filter reachable without hidden horizontal scrolling
+   ========================================================================== */
+@media (max-height: 540px) and (orientation: landscape) {
+  /* Draft top bar */
+  .draft-menu-back-btn,
+  .stadium-peek-btn {
+    height: 30px;
+    font-size: 12px;
+  }
+
+  .pill-btn {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  /* Roster toolbar: row 1 = team tabs + actions, row 2 = the position filters across the full width */
+  .roster-toolbar {
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 2px;
+    padding: 4px 6px 2px;
+  }
+
+  .team-tab-btn,
+  .action-btn {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+
+  .filter-chips {
+    order: 5;
+    flex: 1 1 100%;
+    overflow: visible;
+    gap: 0;
+  }
+
+  .filter-chip {
+    flex: 1 1 0;
+    justify-content: center;
+    height: 28px;
+    padding: 6px 4px 0;
+    font-size: 11.5px;
+  }
+
+  .filter-chip::after {
+    left: 8%;
+    right: 8%;
+  }
+
+  /* Player cards */
+  .pc-rating i {
+    font-size: 9px;
+  }
+
+  .pc-trait {
+    font-size: 9px;
+  }
+
+  .card-picked-ribbon {
+    font-size: 9.5px;
+  }
+
+  .pc-name {
+    font-size: 12px;
+  }
+
+  .pc-stat i {
+    font-size: 8.5px;
+    letter-spacing: 0.02em;
+  }
+
+  .pc-stat b {
+    font-size: 11px;
+  }
+
+  /* Benches */
+  .bench-meta {
+    font-size: 11px;
+  }
+
+  .bench-slot .slot-role-tag {
+    font-size: 10px;
+  }
+
+  .slot-name,
+  .slot-empty-label {
+    font-size: 12px;
+  }
+
+  /* Footer: one even row of 40px buttons */
+  .draft-status-msg {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .draft-footer .fortress-entry-btn,
+  .start-match-cta {
+    height: 40px;
+  }
+
+  .start-match-cta {
+    padding: 0 16px 0 20px;
+    font-size: 15px;
+  }
+
+  /* Pause on touch phones: 40px buttons, roomier card */
+  body.is-touch .pause-menu {
+    padding: 16px 20px;
+    row-gap: 6px;
+  }
+
+  body.is-touch .modal-actions-stack {
+    gap: 7px;
+  }
+
+  body.is-touch .modal-btn {
+    height: 40px;
+    font-size: 14px;
+  }
+
+  body.is-touch .pause-meta {
+    font-size: 12px;
+  }
+}
+
+/* Match HUD on phones in landscape: legible scorebug, 36px tool buttons */
+@media (max-height: 500px) {
+  .scorebug {
+    height: 30px;
+  }
+
+  .sb-half {
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+
+  .sb-time {
+    font-size: 15px;
+  }
+
+  .hud-tool-btn {
+    min-width: 36px;
+    height: 36px;
+  }
+
+  .hud-tool-btn .ico {
+    width: 18px;
+    height: 18px;
+  }
+
+  .hud-minimap-wrap {
+    top: calc(max(6px, env(safe-area-inset-top)) + 41px);
+  }
+
+  .hud-player-card {
+    top: calc(max(6px, env(safe-area-inset-top)) + 34px);
+  }
+
+  .hud-player-num {
+    font-size: 13px;
+  }
+
+  .hud-player-name {
+    font-size: 14px;
+  }
+
+  .hud-meter-track {
+    height: 4px;
+  }
+
+  .hud-event-toast {
+    padding: 5px 16px;
+    font-size: 12.5px;
+  }
+}
