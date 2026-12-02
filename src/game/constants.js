@@ -257,6 +257,23 @@ export const GK_TUNING = Object.freeze({
   OUT_DIST_WIDE_SHRINK: 0.55, // shrink when ball is at a tight angle (hug near post)
   POST_INSET: 0.55,
   SHUFFLE_SPEED_MULT: 0.95,
+  // Positioning feel: the set spot is low-pass filtered (TARGET_SMOOTH 1/s) so the carrier's touches and
+  // possession flips do not jerk him about; within FACE_LOCK_ON of the spot he shuffles / backpedals facing the
+  // ball, beyond FACE_LOCK_OFF he turns and runs. Velocity changes are capped at MOVE_MAX_ACCEL, yaw at TURN_RATE.
+  TARGET_SMOOTH: 20,
+  LEAD_MAX: 4.5, // u/s: cap on the spot's drift speed that he follows without lag
+  FACE_LOCK_ON: 3.2,
+  FACE_LOCK_OFF: 4.6,
+  MOVE_MAX_ACCEL: 50,
+  TURN_RATE: 9,
+  SET_EXIT_DIST: 0.95, // 'set' stance on within 0.6 of the spot, off beyond this
+  SET_LATCH_SEC: 0.5, // a threat keeps him set this long through a pass / loose touch
+  SUPPORT_LATCH_SEC: 0.8, // own team's possession is remembered this long through a pass (no dash back and forth)
+  READY_BALL_DIST: 34, // ball within this of his goal: on his toes ('ready' stance) while shuffling
+  RECOVER_SEC: 0.32, // after getting up from a dive: speed ramps from RECOVER_SPEED back to full
+  RECOVER_SPEED: 0.45,
+  LAND_SLIDE_DECAY: 9, // after a dive he slides on the grass to a stop (1/s) instead of halting dead
+  BLOCK_VEL_RATE: 26, // block shuffle: velocity eases to the intercept speed at this rate (1/s)
   // 1v1: come off the line and smother at the attacker's feet
   RUSH_TRIGGER_DIST: 11.5, // carrier distance to goal centre
   RUSH_MAX_OUT: 6.2,
@@ -497,6 +514,16 @@ export const PACE_TUNING = Object.freeze({
   GK_SPEED_MULT: 1.17, // keepers keep their old footwork (set position, rush, smother approach)
   LUNGE_SPEED: 11.3, // [14.5] tackle / slide burst = LUNGE_SPEED + defNorm * LUNGE_SPEED_DEF
   LUNGE_SPEED_DEF: 1.7, // [2.2]
+  // Movement smoothing (ai.movePlayerToward)
+  SPRINT_ROLL_SEC: 0.35, // a dribbling AI re-rolls its random burst (difficulty.aiSprintChance) this often, not every frame
+  STAMINA_REST: 0.1, // an AI player under the stamina gate of a sprint call waits for this much more before sprinting again
+  FACE_MOVE_ON: 2.6, // u/s: off-ball players turn to face their run above this...
+  FACE_MOVE_OFF: 1.9, // ...and back to the ball / point of interest below this
+  // smoothArrive (keepers): speed <= sqrt(2 * ARRIVE_DECEL * dist) and <= dist * ARRIVE_GAIN, still at ARRIVE_STOP
+  ARRIVE_DECEL: 13,
+  ARRIVE_GAIN: 8,
+  ARRIVE_STOP: 0.03,
+  BACKPEDAL_SLOW: 0.18, // faceLock: stepping straight backwards is this much slower than running forwards
 });
 
 // ---------------------------------------------------------------------------

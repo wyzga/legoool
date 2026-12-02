@@ -206,6 +206,14 @@ export function movePlayerToward(
     arrivalRadius = 0.45,
     facePoint = null,
     isControlled = false,
+    // Eased arrival (keepers): speed follows sqrt(2 * decel * dist) down to a gentle proportional catch-up,
+    // instead of the 0.3 floor + dead stop inside arrivalRadius (stop-start stutter on a drifting target)
+    smoothArrive = false,
+    // Keep facing facePoint whatever the speed: side-step / backpedal instead of turning to run
+    faceLock = false,
+    turnRate = 0, // max yaw change (rad/s); 0 = uncapped
+    maxAccel = 0, // max velocity change (u/s^2) on top of the blend; 0 = uncapped
+    leadVel = null, // smoothArrive: the target's own velocity { x, z }, fed forward so a drifting spot is tracked without lag
   } = {}
 ) {
   const dx = targetX - player.pos.x;
@@ -235,7 +243,35 @@ export function movePlayerToward(
   let desiredVz = 0;
   let isSprintingNow = false;
 
-  if (dist > arrivalRadius) {
+  if (smoothArrive) {
+    let top = (canSprint ? sprintSpeed : jogSpeed) * dribbleFactor;
+    if (faceLock && facePoint && dist > P.ARRIVE_STOP) {
+      // stepping backwards / sideways (facing the ball) is slower than running forwards: no sprinting backwards
+      const fx = facePoint.x - player.pos.x;
+      const fz = facePoint.z - player.pos.z;
+      const fl = Math.hypot(fx, fz);
+      const fwd = fl > 0.3 ? (dx * fx + dz * fz) / (dist * fl) : 1;
+      if (fwd < 0.3) top = Math.min(top, jogSpeed * dribbleFactor);
+      top *= 1 - P.BACKPEDAL_SLOW * clamp(-fwd, 0, 1);
+    }
+    if (leadVel) {
+      desiredVx = leadVel.x;
+      desiredVz = leadVel.z;
+    }
+    if (dist > P.ARRIVE_STOP) {
+      const nx = dx / dist;
+      const nz = dz / dist;
+      const maxSpeed = Math.min(top, Math.sqrt(2 * P.ARRIVE_DECEL * gkMult * dist), dist * P.ARRIVE_GAIN);
+      desiredVx += nx * maxSpeed;
+      desiredVz += nz * maxSpeed;
+    }
+    const dl = Math.hypot(desiredVx, desiredVz);
+    if (dl > top) {
+      desiredVx *= top / dl;
+      desiredVz *= top / dl;
+    }
+    isSprintingNow = canSprint && Math.min(dl, top) > jogSpeed * 1.02;
+  } else if (dist > arrivalRadius) {
     const nx = dx / dist;
     const nz = dz / dist;
     const slowDown = dist < arrivalRadius * 3.0 ? clamp(dist / (arrivalRadius * 3.0), 0.3, 1.0) : 1.0;
@@ -248,8 +284,19 @@ export function movePlayerToward(
   // Responsive arcade-sim acceleration
   const accel = (isControlled ? P.ACCEL_CONTROLLED : P.ACCEL_AI) * gkMult * WEATHER_RULES.accel; // snow: slower to get going
   const blend = 1 - Math.exp(-accel * dt * 0.45);
-  player.vel.x += (desiredVx - player.vel.x) * blend;
-  player.vel.z += (desiredVz - player.vel.z) * blend;
+  let dvx = (desiredVx - player.vel.x) * blend;
+  let dvz = (desiredVz - player.vel.z) * blend;
+  if (maxAccel > 0) {
+    // no instant velocity snaps (a keeper re-setting his feet, not a hovercraft)
+    const dv = Math.hypot(dvx, dvz);
+    const cap = maxAccel * WEATHER_RULES.accel * dt;
+    if (dv > cap) {
+      dvx *= cap / dv;
+      dvz *= cap / dv;
+    }
+  }
+  player.vel.x += dvx;
+  player.vel.z += dvz;
 
   // Integrate position
   player.pos.x += player.vel.x * dt;
@@ -265,8 +312,20 @@ export function movePlayerToward(
     player.stamina = clamp(player.stamina + regen * dt, 0, 1);
   }
 
-  // Smooth facing orientation
-  if (facePoint && player.speed < 2.2) {
+  // Smooth facing orientation. Facing the point of interest vs the run direction switches with a little
+  // hysteresis on the speed (no turning sideways and back while jogging around FACE_MOVE_*); the ball carrier
+  // keeps the old crisp switch (his facing places the ball).
+  const yaw0 = player.yaw;
+  let faceTarget = !!facePoint;
+  if (facePoint && !faceLock) {
+    if (player.hasBall) faceTarget = player.speed < 2.2;
+    else {
+      if (player.speed > P.FACE_MOVE_ON) player.faceMoving = true;
+      else if (player.speed < P.FACE_MOVE_OFF) player.faceMoving = false;
+      faceTarget = !player.faceMoving;
+    }
+  }
+  if (facePoint && faceTarget && (faceLock || player.speed < 2.6)) {
     const fy = yawFromDir(facePoint.x - player.pos.x, facePoint.z - player.pos.z, player.yaw);
     player.yaw = lerpAngle(player.yaw, fy, 1 - Math.exp(-12 * dt));
   } else if (player.speed > 0.35) {
@@ -276,17 +335,41 @@ export function movePlayerToward(
     const fy = yawFromDir(facePoint.x - player.pos.x, facePoint.z - player.pos.z, player.yaw);
     player.yaw = lerpAngle(player.yaw, fy, 1 - Math.exp(-10 * dt));
   }
+  if (turnRate > 0) {
+    const maxTurn = turnRate * dt;
+    player.yaw = normalizeAngle(yaw0 + clamp(normalizeAngle(player.yaw - yaw0), -maxTurn, maxTurn));
+  }
 
-  // Animation state (unless overridden by kick/tackle/dive/celebrate)
+  // Animation state (unless overridden by kick/tackle/dive/celebrate), with hysteresis on the thresholds so
+  // the gait does not flick idle / run / sprint every other frame around them
   if (player.kickTimer <= 0 && player.tackleTimer <= 0 && player.diveTimer <= 0) {
-    if (player.speed < 0.55) {
+    const prev = player.animState;
+    if (player.speed < (prev === 'idle' ? 0.7 : 0.45)) {
       player.animState = 'idle';
-    } else if (isSprintingNow && player.speed > jogSpeed * 0.96) {
+    } else if (
+      (isSprintingNow && player.speed > jogSpeed * (prev === 'sprint' ? 0.9 : 0.97)) ||
+      (prev === 'sprint' && player.speed > jogSpeed * 1.03)
+    ) {
       player.animState = 'sprint';
     } else {
       player.animState = 'run';
     }
   }
+}
+
+/**
+ * Stamina gate for an AI sprint call, with a little hysteresis: once a player drops under `min` he gets his
+ * breath back (PACE_TUNING.STAMINA_REST) before he sprints again, instead of sprint / jog / sprint every few
+ * frames right at the threshold.
+ */
+function staminaOk(player, min) {
+  if (player.stamina < min) {
+    player.staminaRest = true;
+    return false;
+  }
+  if (player.staminaRest && player.stamina < min + PACE_TUNING.STAMINA_REST) return false;
+  player.staminaRest = false;
+  return true;
 }
 
 /**
@@ -420,6 +503,67 @@ export function resetGoalkeeperState(p) {
   p.gkPose = null;
   p.gkSmotherRolled = false;
   p.gkLongShot = 0;
+  p.gkPositioning = false;
+  p.gkTgtX = NaN;
+  p.gkTgtZ = NaN;
+  p.gkFaceRun = false;
+  p.gkSetLatch = 0;
+  p.gkSupportT = 0;
+  p.gkRecoverT = 0;
+  p.gkRushT = 0;
+  p.gkHoldSpot = null;
+}
+
+/**
+ * Keeper footwork toward a positioning spot: the spot is low-pass filtered (no jerks from the carrier's touches or
+ * possession flips), he arrives with an eased stop, faces the ball while side-stepping / backpedalling near the spot
+ * and only turns to run when it is far, with capped acceleration and turn rate. Returns his distance to the spot.
+ */
+function keeperMoveTo(gk, tx, tz, dt, wasPositioning, { sprintFrom = 2.4, speedMult = 1, facePoint = null, arrivalRadius = 0.16 } = {}) {
+  const T = GK_TUNING;
+  if (!wasPositioning || !Number.isFinite(gk.gkTgtX) || !Number.isFinite(gk.gkTgtZ)) {
+    // (re)start from where he is going right now: no snap toward a spot he was not heading for
+    gk.gkTgtX = gk.pos.x + gk.vel.x * 0.12;
+    gk.gkTgtZ = gk.pos.z + gk.vel.z * 0.12;
+  }
+  if (!wasPositioning || !Number.isFinite(gk.gkTgtVx)) {
+    gk.gkTgtVx = 0;
+    gk.gkTgtVz = 0;
+  }
+  const a = 1 - Math.exp(-T.TARGET_SMOOTH * dt);
+  const ox = gk.gkTgtX;
+  const oz = gk.gkTgtZ;
+  gk.gkTgtX += (tx - gk.gkTgtX) * a;
+  gk.gkTgtZ += (tz - gk.gkTgtZ) * a;
+  // how fast the spot itself drifts (fed forward: he moves with it instead of trailing it)
+  let lvx = (gk.gkTgtX - ox) / Math.max(dt, 1e-3);
+  let lvz = (gk.gkTgtZ - oz) / Math.max(dt, 1e-3);
+  const ll = Math.hypot(lvx, lvz);
+  if (ll > T.LEAD_MAX) {
+    lvx *= T.LEAD_MAX / ll;
+    lvz *= T.LEAD_MAX / ll;
+  }
+  gk.gkTgtVx += (lvx - gk.gkTgtVx) * a;
+  gk.gkTgtVz += (lvz - gk.gkTgtVz) * a;
+  gk.gkPositioning = true;
+  const d = Math.hypot(gk.gkTgtX - gk.pos.x, gk.gkTgtZ - gk.pos.z);
+  if (gk.gkFaceRun) {
+    if (d < T.FACE_LOCK_ON) gk.gkFaceRun = false;
+  } else if (d > T.FACE_LOCK_OFF) gk.gkFaceRun = true;
+  // just up off the grass: the first steps are slower
+  const rec = gk.gkRecoverT > 0 ? T.RECOVER_SPEED + (1 - T.RECOVER_SPEED) * (1 - gk.gkRecoverT / T.RECOVER_SEC) : 1;
+  movePlayerToward(gk, gk.gkTgtX, gk.gkTgtZ, dt, {
+    sprint: d > sprintFrom,
+    speedMult: speedMult * rec,
+    arrivalRadius,
+    facePoint,
+    smoothArrive: true,
+    faceLock: !gk.gkFaceRun && !!facePoint,
+    turnRate: T.TURN_RATE,
+    maxAccel: T.MOVE_MAX_ACCEL,
+    leadVel: { x: gk.gkTgtVx, z: gk.gkTgtVz },
+  });
+  return d;
 }
 
 /**
@@ -509,6 +653,14 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   const opponents = players.filter((p) => p.team !== gk.team);
   const norm = gkSkillNorm(gk, difficulty);
   if (gk.gkDownTimer === undefined) resetGoalkeeperState(gk);
+  const wasPositioning = gk.gkPositioning;
+  const prevPose = gk.gkPose;
+  gk.gkPositioning = false;
+  if (gk.gkRushT > 0) gk.gkRushT = Math.max(0, gk.gkRushT - dt);
+  if (gk.gkRecoverT > 0) gk.gkRecoverT = Math.max(0, gk.gkRecoverT - dt);
+  if (gk.gkSetLatch > 0) gk.gkSetLatch = Math.max(0, gk.gkSetLatch - dt);
+  if (gk.gkSupportT > 0) gk.gkSupportT = Math.max(0, gk.gkSupportT - dt);
+  if (!gk.hasBall) gk.gkHoldSpot = null;
 
   // 1. Holding the ball after a catch/pickup -> hold briefly then distribute safely
   if (gk.hasBall) {
@@ -529,13 +681,23 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       maxDist: 36.0,
     });
 
-    const holdX = goalX + fwdX * 3.4;
-    const holdZ = clamp(gk.pos.z * 0.5, -2.5, 2.5);
-    movePlayerToward(gk, holdX, holdZ, dt, {
+    // Absorb the catch: let the momentum run out over a step or two (never turn his back and trot back towards
+    // his goal), stepping up a little if he caught it deep, facing the pass he is about to play
+    if (!gk.gkHoldSpot) {
+      // picked once, at the catch
+      const fromGoal = (gk.pos.x - goalX) * fwdX;
+      const stepUp = fromGoal < 2.2 ? 2.2 - fromGoal : 0;
+      gk.gkHoldSpot = { x: gk.pos.x + gk.vel.x * 0.12 + fwdX * stepUp, z: gk.pos.z + gk.vel.z * 0.12 };
+    }
+    movePlayerToward(gk, gk.gkHoldSpot.x, gk.gkHoldSpot.z, dt, {
       sprint: false,
-      speedMult: 0.65,
-      arrivalRadius: 0.4,
+      speedMult: 0.5,
+      arrivalRadius: 0.2,
       facePoint: target ? target.pos : { x: 0, z: 0 },
+      smoothArrive: true,
+      faceLock: true,
+      turnRate: T.TURN_RATE,
+      maxAccel: T.MOVE_MAX_ACCEL * 0.6,
     });
 
     if (gk.gkHoldTimer <= 0) {
@@ -573,9 +735,10 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
     if (gk.diveTimer === 0) {
       gk.gkDownTimer = T.DIVE_DOWN_SEC * (gk.gkDiveKind === 'smother' ? 0.75 : 1) * (1.15 - norm * 0.3);
-      gk.vel.x = 0;
-      gk.vel.z = 0;
-      gk.speed = 0;
+      // lands and slides on (step 3 bleeds the speed off) instead of stopping dead
+      gk.vel.x *= 0.7;
+      gk.vel.z *= 0.7;
+      gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
       gk.gkPose = gk.gkDiveKind === 'smother' ? 'smother' : 'down';
       actions?.gkLand?.(gk);
     }
@@ -586,15 +749,24 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   if (gk.gkDownTimer > 0) {
     gk.gkDownTimer = Math.max(0, gk.gkDownTimer - dt);
     gk.animState = 'dive';
-    gk.vel.x = 0;
-    gk.vel.z = 0;
-    gk.speed = 0;
+    const slide = Math.exp(-T.LAND_SLIDE_DECAY * dt);
+    gk.vel.x *= slide;
+    gk.vel.z *= slide;
+    const inX = goalX + fwdX * 0.3;
+    const outX = goalX + fwdX * PITCH.PENALTY_DEPTH;
+    gk.pos.x = clamp(gk.pos.x + gk.vel.x * dt, Math.min(inX, outX), Math.max(inX, outX));
+    gk.pos.z = clamp(gk.pos.z + gk.vel.z * dt, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
+    gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
     if (gk.gkDownTimer === 0) {
+      gk.vel.x = 0;
+      gk.vel.z = 0;
+      gk.speed = 0;
       gk.diveDir = 0;
       gk.gkDiveKind = null;
       gk.gkDiveLift = 0;
       gk.gkPose = null;
       gk.animState = 'idle';
+      gk.gkRecoverT = T.RECOVER_SEC;
     }
     return;
   }
@@ -666,7 +838,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       // Ball is (nearly) at me: spread / shuffle into its path
       const vz = clamp(dz / tLeft, -T.BLOCK_SHUFFLE_SPEED, T.BLOCK_SHUFFLE_SPEED);
       gk.vel.x *= Math.exp(-10 * dt);
-      gk.vel.z = vz;
+      gk.vel.z += (vz - gk.vel.z) * (1 - Math.exp(-T.BLOCK_VEL_RATE * dt)); // a quick side-step, not a snap
       gk.pos.x += gk.vel.x * dt;
       gk.pos.z += gk.vel.z * dt;
       gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
@@ -746,7 +918,9 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
         const ahead = (owner.pos.x - m.pos.x) * fwdX > 0.4; // between carrier and goal
         return ahead && distPointToSegment(m.pos.x, m.pos.z, owner.pos.x, owner.pos.z, goalX, 0) < 1.4;
       });
-      if (!covered) {
+      // once he has committed to come out he does not dither back to his line as a defender flickers across
+      if (!covered) gk.gkRushT = 0.4;
+      if (gk.gkRushT > 0) {
         const dBall = Math.hypot(ball.pos.x - gk.pos.x, ball.pos.z - gk.pos.z);
         if (dBall < T.SMOTHER_RANGE && gk.tackleCooldown <= 0) {
           const nx = (ball.pos.x - gk.pos.x) / (dBall || 1);
@@ -776,12 +950,15 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
           speedMult: 0.98 + norm * 0.08,
           arrivalRadius: 0.2,
           facePoint: ball.pos,
+          smoothArrive: true,
+          faceLock: Math.hypot(goalX + ux * out - gk.pos.x, uz * out - gk.pos.z) < T.FACE_LOCK_ON,
+          turnRate: T.TURN_RATE * 1.3,
         });
         gk.gkPose = null;
         return;
       }
-    }
-  }
+    } else gk.gkRushT = 0;
+  } else gk.gkRushT = 0;
 
   // 6. Collect a loose ball inside own box when clearly first to it
   const ballInOwnBox =
@@ -803,16 +980,23 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
         speedMult: 0.98,
         arrivalRadius: 0.25,
         facePoint: ball.pos,
+        turnRate: T.TURN_RATE * 1.3,
       });
+      gk.gkPose = null;
       return;
     }
   }
 
-  // 7. Sweeper-keeper build-up support when own team has the ball, else angle-narrowing set position
-  if (owner && owner.team === gk.team && !owner.isGK) {
-    const ownerFromGoal = (owner.pos.x - goalX) * fwdX;
+  // 7. Sweeper-keeper build-up support when own team has the ball, else angle-narrowing set position.
+  // Own possession is remembered through a pass (SUPPORT_LATCH_SEC): no dash back to the line and out again
+  // every time his team plays it.
+  if (owner && owner.team === gk.team && !owner.isGK) gk.gkSupportT = T.SUPPORT_LATCH_SEC;
+  else if (owner || (ball.shotInFlight && ball.shotTeam !== gk.team)) gk.gkSupportT = 0;
+  if (gk.gkSupportT > 0) {
+    const sref = owner && owner.team === gk.team ? owner.pos : ball.pos;
+    const ownerFromGoal = (sref.x - goalX) * fwdX;
     const out = clamp(4.2 + ownerFromGoal * 0.14, 4.2, 8.2);
-    let supportZ = clamp(owner.pos.z * 0.35, -4.8, 4.8);
+    let supportZ = clamp(sref.z * 0.35, -4.8, 4.8);
     // Gently shift away from a close pressing attacker so the back-pass lane stays clean
     let nearestOpp = null;
     let nearestOppD = Infinity;
@@ -827,12 +1011,11 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       supportZ = clamp(supportZ + (gk.pos.z >= nearestOpp.pos.z ? 1.4 : -1.4), -5.2, 5.2);
     }
     const supportX = goalX + fwdX * out;
-    const dSup = Math.hypot(supportX - gk.pos.x, supportZ - gk.pos.z);
-    movePlayerToward(gk, supportX, supportZ, dt, {
-      sprint: dSup > 4.0,
+    keeperMoveTo(gk, supportX, supportZ, dt, wasPositioning, {
+      sprintFrom: 4.0,
       speedMult: 0.88,
       arrivalRadius: 0.35,
-      facePoint: owner.pos,
+      facePoint: sref,
     });
     gk.gkPose = null;
     return;
@@ -840,15 +1023,20 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
 
   const ref = owner && owner.team !== gk.team ? owner.pos : ball.pos;
   const set = computeKeeperSetPosition(gk, ref.x, ref.z);
-  const distToSet = Math.hypot(set.x - gk.pos.x, set.z - gk.pos.z);
+  const rawDist = Math.hypot(set.x - gk.pos.x, set.z - gk.pos.z);
   const threatClose = owner && owner.team !== gk.team && Math.hypot(owner.pos.x - goalX, owner.pos.z) < 24;
-  movePlayerToward(gk, set.x, set.z, dt, {
-    sprint: distToSet > 2.4,
-    speedMult: T.SHUFFLE_SPEED_MULT * (threatClose && distToSet < 1.2 ? 0.8 : 1),
+  if (threatClose) gk.gkSetLatch = T.SET_LATCH_SEC; // stays set through a pass / loose touch near his box
+  const distToSet = keeperMoveTo(gk, set.x, set.z, dt, wasPositioning, {
+    sprintFrom: 2.4,
+    speedMult: T.SHUFFLE_SPEED_MULT * (gk.gkSetLatch > 0 && rawDist < 1.2 ? 0.8 : 1),
     arrivalRadius: 0.16,
     facePoint: ball.pos,
   });
-  gk.gkPose = threatClose && distToSet < 0.6 ? 'set' : null;
+  // 'set' (ready to react, gameplay stance) with hysteresis; 'ready' = on his toes while the ball is in his
+  // half (visual only: a light crouch and side-steps instead of an upright jog)
+  if (gk.gkSetLatch > 0 && distToSet < (prevPose === 'set' ? T.SET_EXIT_DIST : 0.6)) gk.gkPose = 'set';
+  else if (!gk.gkFaceRun && Math.hypot(ball.pos.x - goalX, ball.pos.z) < T.READY_BALL_DIST) gk.gkPose = 'ready';
+  else gk.gkPose = null;
 }
 
 /**
@@ -1098,7 +1286,7 @@ function aiPressCarrier(player, owner, dt, actions, cfg) {
   // A carrier running at him at pace: drop off at pace too (stays goal-side instead of being run over)
   const carrierFast = sp > T.MATCH_PACE_SPEED;
   movePlayerToward(player, tx, tz, dt, {
-    sprint: ((!close && distToCarrier < cfg.pressRange) || (close && carrierFast)) && player.stamina > 0.22,
+    sprint: ((!close && distToCarrier < cfg.pressRange) || (close && carrierFast)) && staminaOk(player, 0.22),
     speedMult: cfg.speedMult * (close && !carrierFast ? T.JOCKEY_SPEED_MULT : 1),
     arrivalRadius: 0.35,
     facePoint: owner.pos,
@@ -1153,7 +1341,7 @@ export function updateOutfieldAI(player, ctx, dt) {
     } else if (!(ball.ownerId === null && ball.passTargetId === player.id)) {
       const d = Math.hypot(oneTwo.tx - player.pos.x, oneTwo.tz - player.pos.z);
       movePlayerToward(player, oneTwo.tx, oneTwo.tz, dt, {
-        sprint: d > 1.6 && player.stamina > 0.1,
+        sprint: d > 1.6 && staminaOk(player, 0.1),
         speedMult: aiSpeedMult,
         arrivalRadius: 0.6,
         facePoint: ball.pos,
@@ -1297,7 +1485,13 @@ export function updateOutfieldAI(player, ctx, dt) {
       steerZ += lateralZ * avoidStrength * 0.95;
     }
 
-    const wantSprint = player.stamina > 0.28 && (nearestThreatDist > 4.2 || Math.random() < difficulty.aiSprintChance);
+    // the burst-past-a-defender coin is flipped a few times a second, not every frame (no sprint / jog flicker)
+    if (player.aiSprintRollT > 0) player.aiSprintRollT -= dt;
+    else {
+      player.aiSprintRollT = PACE_TUNING.SPRINT_ROLL_SEC;
+      player.aiSprintRoll = Math.random() < difficulty.aiSprintChance;
+    }
+    const wantSprint = staminaOk(player, 0.28) && (nearestThreatDist > 4.2 || player.aiSprintRoll);
     movePlayerToward(player, player.pos.x + steerX * 6.0, player.pos.z + steerZ * 6.0, dt, {
       sprint: wantSprint,
       speedMult: aiSpeedMult,
@@ -1357,7 +1551,7 @@ export function updateOutfieldAI(player, ctx, dt) {
 
     if (isDesignatedReceiver || (isTeamChaser && !matesPass && (!isHumanTeam || Math.hypot(ball.pos.x - player.pos.x, ball.pos.z - player.pos.z) < 13.0))) {
       movePlayerToward(player, interceptX, interceptZ, dt, {
-        sprint: player.stamina > 0.22,
+        sprint: staminaOk(player, 0.22),
         speedMult: aiSpeedMult,
         arrivalRadius: 0.3,
         facePoint: ball.pos,
@@ -1411,7 +1605,7 @@ export function updateOutfieldAI(player, ctx, dt) {
       const coverX = s * clamp(s * owner.pos.x + 6.8, -18, PITCH.HALF_LENGTH - 5.2);
       const coverZ = clamp(owner.pos.z * 0.65, -12.5, 12.5);
       movePlayerToward(player, coverX, coverZ, dt, {
-        sprint: Math.hypot(coverX - player.pos.x, coverZ - player.pos.z) > 6.0 && player.stamina > 0.35,
+        sprint: Math.hypot(coverX - player.pos.x, coverZ - player.pos.z) > 6.0 && staminaOk(player, 0.35),
         speedMult: aiSpeedMult * 0.96,
         arrivalRadius: 0.7,
         facePoint: owner.pos,
@@ -1455,7 +1649,7 @@ export function updateOutfieldAI(player, ctx, dt) {
 
   movePlayerToward(player, tactical.x, tactical.z, dt, {
     // Recovery runs: when the opponent has the ball, get back into shape at pace
-    sprint: (owner && owner.team !== player.team ? distToTarget > 3.5 : distToTarget > 7.5) && player.stamina > 0.3,
+    sprint: (owner && owner.team !== player.team ? distToTarget > 3.5 : distToTarget > 7.5) && staminaOk(player, 0.3),
     speedMult: aiSpeedMult * 0.96,
     arrivalRadius: 0.85,
     facePoint: ball.pos,

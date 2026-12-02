@@ -428,6 +428,14 @@ export const ANIM_TUNING = {
   // pivoting on locked boots (keeps stepping until it drops under TURN_STEP_OFF)
   TURN_STEP_ON: 2.2,
   TURN_STEP_OFF: 0.9,
+  // Keeper in his stance ('set' / 'ready'): side-step footwork below GK_SHUFFLE_ON u/s, an upright run only
+  // above GK_SHUFFLE_OFF (hysteresis)
+  GK_SHUFFLE_ON: 4.2,
+  GK_SHUFFLE_OFF: 5.4,
+  // Dive: pose smoothing ramps from DIVE_RATE_START (the push-off: load the near leg, then explode) to DIVE_RATE
+  // over the first DIVE_PUSH_SEC
+  DIVE_RATE_START: 13,
+  DIVE_PUSH_SEC: 0.14,
   // Individual style: every player's gait differs a little (seeded per player): cadence, arm swing,
   // elbow carriage, lean, shoulder roll, bounce. 0 = everybody runs alike.
   STYLE_VAR: 1,
@@ -803,6 +811,8 @@ const GAIT_TURN = { shuffle: true, inPlace: true, cadence: 1.55, swingK: 1.4, ar
 const GAIT_JOCKEY = { crouch: 0.075, wide: 0.06, stagger: 0.05, shuffle: true, cadence: 1.2, swingK: 0.7, pitch: 0.12, lean: 0.08, armK: 0 };
 const GAIT_GK_SET = { crouch: 0.09, wide: 0.075, shuffle: true, cadence: 1.25, swingK: 0.55, pitch: 0.16, lean: 0.1, armK: 0 };
 const GAIT_GK_BLOCK = { crouch: 0.12, wide: 0.1, shuffle: true, cadence: 1.25, swingK: 0.5, pitch: 0.18, lean: 0.12, armK: 0 };
+// keeper on his toes while the ball is in his half (engine gkPose 'ready'): a lighter crouch than 'set'
+const GAIT_GK_READY = { crouch: 0.07, wide: 0.065, shuffle: true, cadence: 1.2, swingK: 0.6, pitch: 0.13, lean: 0.08, armK: 0 };
 // Pose channel -> legacy LegoPlayerVisual field (read / written by celebrations, super shots, the GUI)
 const LEGACY = [
   ['legL', 'curLegL'], ['legR', 'curLegR'], ['armL', 'curArmL'], ['armR', 'curArmR'],
@@ -1141,6 +1151,7 @@ export class LegoPlayerVisual {
     this._sprintW = 0;
     this._shuffle = 0;
     this._gkReadyW = 0;
+    this._gkShuffling = false; // keeper stance footwork on (see _gkShuffleOn)
     this._brakeT = 0;
     this._burstT = 0;
     this._thudT = -1;
@@ -1550,7 +1561,11 @@ export class LegoPlayerVisual {
     let lookLim = T.HEAD_LOOK_IDLE;
     let idling = false;
     if (diving) {
-      rate = this._divePose(P, state, diveDir, gkPose, step) ? T.DIVE_RATE : T.POSE_RATE;
+      if (this._divePose(P, state, diveDir, gkPose, step)) {
+        // push-off: the body follows a little softer out of the stance, then the flight snaps to the stretch
+        const push = clamp01((state.gkDiveElapsed || 0) / T.DIVE_PUSH_SEC);
+        rate = T.DIVE_RATE_START + (T.DIVE_RATE - T.DIVE_RATE_START) * push;
+      } else rate = T.POSE_RATE;
       layers = false;
     } else if (anim === 'celebrate' || anim === 'celebration') {
       this._joyPose(P, clk);
@@ -1569,7 +1584,8 @@ export class LegoPlayerVisual {
         for (const k of POSE_KEYS) if (!legs.includes(k)) this._mixCh(P, k, act[k], w * 0.35);
       } else this._mix(P, act, w);
       layers = speed > 1.2;
-    } else if (gkPose === 'set' || gkPose === 'block') {
+    } else if (gkPose === 'block' || ((gkPose === 'set' || gkPose === 'ready') && this._gkShuffleOn(speed))) {
+      // keeper footwork: side-steps in his stance (an upright jog only once he really has to run)
       this._gkSetPose(P, gkPose, speed, vf, vs, step, state);
       lookW = 0.8;
       lookLim = 1.0;
@@ -1653,6 +1669,7 @@ export class LegoPlayerVisual {
         !state.jockey &&
         gkPose !== 'set' &&
         gkPose !== 'block' &&
+        gkPose !== 'ready' &&
         this._peakSpeed > T.CUT_MIN_SPEED &&
         (Math.abs(this._yawErr) > T.CUT_ANGLE || Math.abs(velErr) > T.CUT_ANGLE)
       ) {
@@ -1876,7 +1893,7 @@ export class LegoPlayerVisual {
       this._burstT > 0
     ) {
       expr = 'effort';
-    } else if (state.hasBall || state.jockey || gkPose === 'set' || gkPose === 'block' || f.speedFocused) {
+    } else if (state.hasBall || state.jockey || gkPose === 'set' || gkPose === 'block' || gkPose === 'ready' || f.speedFocused) {
       expr = 'focused';
     } else if (whistle) {
       expr = 'neutral';
@@ -2320,18 +2337,37 @@ export class LegoPlayerVisual {
     P.lift += (1 - mv) * 0.015 * Math.abs(Math.sin(this._clock * 7)); // on the toes
   }
 
-  /** Keeper set / block: crouched ready stance, side-steps along the line (lead boot out, trail boot in). */
+  /** Keeper stance footwork wanted at this speed? (hysteresis: no stance / jog flicker around the threshold) */
+  _gkShuffleOn(speed) {
+    const T = ANIM_TUNING;
+    if (this._gkShuffling) {
+      if (speed > T.GK_SHUFFLE_OFF) this._gkShuffling = false;
+    } else if (speed < T.GK_SHUFFLE_ON) this._gkShuffling = true;
+    return this._gkShuffling;
+  }
+
+  /** Keeper set / block / ready: crouched stance, side-steps along the line (lead boot out, trail boot in). */
   _gkSetPose(P, gkPose, speed, vf, vs, step, state) {
     const block = gkPose === 'block';
+    const ready = gkPose === 'ready';
     this._sprintW *= Math.exp(-5 * step);
-    this._gait(P, speed, vf, vs, step, state, block ? GAIT_GK_BLOCK : GAIT_GK_SET);
-    this._mixCh(P, 'armL', block ? -0.95 : -0.72, 1);
-    this._mixCh(P, 'armR', block ? -0.95 : -0.72, 1);
-    this._mixCh(P, 'sprL', block ? 0.95 : 0.62, 1);
-    this._mixCh(P, 'sprR', block ? -0.95 : -0.62, 1);
-    this._mixCh(P, 'elbL', block ? 0.25 : 0.55, 1);
-    this._mixCh(P, 'elbR', block ? 0.25 : 0.55, 1);
-    if (speed <= 0.6) P.lift += 0.012 * Math.sin(this._clock * 11); // tense on the toes
+    this._gait(P, speed, vf, vs, step, state, block ? GAIT_GK_BLOCK : ready ? GAIT_GK_READY : GAIT_GK_SET);
+    const arm = block ? -0.95 : ready ? -0.6 : -0.72;
+    const spr = block ? 0.95 : ready ? 0.52 : 0.62;
+    const elb = block ? 0.25 : ready ? 0.5 : 0.55;
+    // gloves up and out; a touch of rhythm in them while he side-steps
+    const sway = ready ? Math.sin(this._clock * 3.9 + this._seed * 5) * 0.05 : 0;
+    this._mixCh(P, 'armL', arm + sway, 1);
+    this._mixCh(P, 'armR', arm - sway, 1);
+    this._mixCh(P, 'sprL', spr, 1);
+    this._mixCh(P, 'sprR', -spr, 1);
+    this._mixCh(P, 'elbL', elb, 1);
+    this._mixCh(P, 'elbR', elb, 1);
+    if (speed <= 0.6) P.lift += (ready ? 0.03 * Math.abs(Math.sin(this._clock * 7.8)) : 0.012 * Math.sin(this._clock * 11)); // on the toes
+    // set the feet before the shot: as he slows into his stance the weight drops a little lower
+    const settle = clamp01(1 - speed / 2.5) * (block ? 0 : 1);
+    P.pitch += 0.03 * settle;
+    P.nod -= 0.06 * settle;
   }
 
   _divePose(P, state, diveDir, gkPose, step) {
@@ -2365,7 +2401,7 @@ export class LegoPlayerVisual {
 
     // Engine stretch angle (rad from vertical) snaps quickly into a horizontal superhero flight
     const theta = lying ? 1.52 : Math.max(0.82, state.gkDiveTheta || 1.32);
-    P.roll = rollSign * theta * (0.28 + 0.72 * stretch);
+    P.roll = rollSign * theta * (0.14 + 0.86 * stretch);
     // True parabolic flight: even low dives leap off the turf cleanly; top-corner dives soar high!
     P.lift = lying ? 0.06 : 0.09 + (0.28 + (state.gkDiveLift || 0) * 0.88) * arc;
     P.pitch = lying ? 0.06 : 0.12 * stretch;
@@ -2399,6 +2435,17 @@ export class LegoPlayerVisual {
     P.footL = lying ? 0.15 : 0.42 * stretch;
     P.footR = lying ? 0.15 : 0.42 * stretch;
     P.lock = 0;
+    if (!lying) {
+      // explode out of the crouch: knees still loaded for the first instant, extending as he leaves the turf
+      const load = 1 - smoothstep(0.02, 0.16, elapsed);
+      if (load > 0) {
+        P.kneeL += 0.55 * load;
+        P.kneeR += 0.55 * load;
+        P.legL -= 0.25 * load;
+        P.legR -= 0.25 * load;
+        P.lift -= 0.06 * load;
+      }
+    }
 
     if (lying && this._thudT >= 0) {
       // Landing thud: crisp turf impact bounce, gloves bracing & legs rebounding slightly
