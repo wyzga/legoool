@@ -31,6 +31,9 @@ const VICTORY_CHANT = Object.freeze({
 // 'shot' event kinds struck with the boot in open play or from a set piece (playShotImpact)
 const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'penalty', 'free_kick']);
 
+// gestures that may (re)start Web Audio (see MatchAudio._bindUnlockListeners)
+const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown'];
+
 export class MatchAudio {
   constructor(basePath = `${import.meta.env.BASE_URL}assets/audio`) {
     this.basePath = basePath.replace(/\/+$/, '');
@@ -61,18 +64,19 @@ export class MatchAudio {
     this._bindUnlockListeners();
   }
 
+  // Browsers only let a page start audio from an "activating" gesture: keydown, mousedown, a mouse
+  // pointerdown, or on touch screens pointerup / touchend / click (a touchstart or a touch pointerdown is
+  // NOT one). So listen to all of them, and stay bound until the context really runs: the first touch
+  // used to unbind everything with the context still suspended, and the menu music stayed silent on
+  // phones until a match started.
   _bindUnlockListeners() {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
-    window.addEventListener('pointerdown', this._onGesture, { passive: true });
-    window.addEventListener('keydown', this._onGesture, { passive: true });
-    window.addEventListener('touchstart', this._onGesture, { passive: true });
+    for (const type of UNLOCK_EVENTS) window.addEventListener(type, this._onGesture, { passive: true, capture: true });
   }
 
   _unbindUnlockListeners() {
     if (typeof window === 'undefined' || typeof window.removeEventListener !== 'function') return;
-    window.removeEventListener('pointerdown', this._onGesture);
-    window.removeEventListener('keydown', this._onGesture);
-    window.removeEventListener('touchstart', this._onGesture);
+    for (const type of UNLOCK_EVENTS) window.removeEventListener(type, this._onGesture, { capture: true });
   }
 
   _handleFirstGesture() {
@@ -88,6 +92,11 @@ export class MatchAudio {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : 1;
       this.masterGain.connect(this.ctx.destination);
+      // iOS suspends / interrupts the context (call, app switch): the next gesture resumes it
+      const ctx = this.ctx;
+      ctx.addEventListener?.('statechange', () => {
+        if (!this.disposed && ctx.state !== 'running' && ctx.state !== 'closed') this._bindUnlockListeners();
+      });
     } catch {
       this.ctx = null;
       this.masterGain = null;
@@ -98,11 +107,18 @@ export class MatchAudio {
   unlock() {
     if (this.disposed) return;
     const ctx = this._ensureContext();
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+    if (ctx && ctx.state !== 'running') {
+      // without a real gesture this stays suspended: the listeners stay on for the next one
+      ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === 'running') this._unbindUnlockListeners();
+        })
+        .catch(() => {});
+    } else {
+      this._unbindUnlockListeners();
     }
     this.unlocked = true;
-    this._unbindUnlockListeners();
 
     // Start ambient seamlessly if match already requested it before user gesture
     if (this.ambientWanted && !this.ambientSource && !this.ambientHtml) {

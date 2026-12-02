@@ -1345,14 +1345,7 @@ async function bootstrap() {
     };
     window.addEventListener('resize', onResize);
 
-    // Unlock Web Audio smoothly on first user interaction
-    const unlockOnce = () => {
-      audio?.unlock?.();
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('keydown', unlockOnce);
-    };
-    window.addEventListener('pointerdown', unlockOnce, { passive: true });
-    window.addEventListener('keydown', unlockOnce, { passive: true });
+    // Web Audio unlocks itself on the first real gesture (MatchAudio._bindUnlockListeners)
 
     // M: sound on/off in the draft and in the match (keeps both buttons in sync)
     const onMuteKey = (e) => {
