@@ -1194,7 +1194,7 @@ img[hidden] {
   height: 56px;
   padding: 0 36px;
   border: 0;
-  border-radius: 3px;
+  border-radius: 0;
   background: var(--red);
   color: var(--white);
   font-size: 24px;

@@ -7,6 +7,10 @@ import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { renderControlsTableHtml } from './controlsReference.js';
 
+// game version, bottom-right (vite.config.js: package.json "version" + the commit it was built from)
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
+const APP_BUILD = typeof __APP_BUILD__ !== 'undefined' ? __APP_BUILD__ : '';
+
 const MENU_ITEMS = [
   {
     id: 'friendly',
@@ -380,6 +384,10 @@ export class StartScreen {
           <span class="sm-foot-hint sm-pad-only">${padGlyph('a', isPS)}<span>Wybierz</span></span>
         </footer>
       </aside>
+
+      <div class="sm-version" title="${escapeHtml(APP_BUILD ? `Wersja ${APP_VERSION} (build ${APP_BUILD})` : `Wersja ${APP_VERSION}`)}">v${escapeHtml(APP_VERSION)}${
+        APP_BUILD ? `<span class="sm-version-build">${escapeHtml(APP_BUILD)}</span>` : ''
+      }</div>
 
       ${controlsHtml}
     `;

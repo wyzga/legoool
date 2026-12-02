@@ -941,3 +941,29 @@
     font-size: 17px;
   }
 }
+
+/* Game version, bottom-right (package.json "version" + the build's commit) */
+.sm-version {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 6;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 9px;
+  background: rgba(6, 20, 46, 0.62);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.sm-version-build {
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.6;
+}
