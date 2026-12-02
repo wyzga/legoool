@@ -1051,6 +1051,7 @@ export function buildKlocuchFigure({
       envMapIntensity: PLASTIC_ENV_INTENSITY,
       ...opts,
     });
+    m.onBeforeCompile = patchKlocuchWeather; // raindrops / settling snow (KLOCUCH_WEATHER)
     materials.push(m);
     return m;
   };
@@ -1468,6 +1469,96 @@ function mergeRigidParts(root, pivotList, keep = []) {
 // ---------------------------------------------------------------------------------------------
 const SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
+// ---------------------------------------------------------------- weather on the plastic
+// Rain: water drops sit on every face (they ride along with the figure: placed in the mesh's own
+// space), each one a darker refracting bead with a bright glint and a lit lower rim; they come and
+// go, and on the upright faces they are taller. Snow: settles on whatever faces up in the world
+// (hair, shoulders, arms, boot tops) with a broken edge, plus stray flakes stuck to the sides.
+// One shared set of uniforms (scene/weather.js drives them), patched into every figure material
+// once, so changing the weather never recompiles anything.
+export const KLOCUCH_WEATHER = {
+  uKfWet: { value: 0 },
+  uKfSnow: { value: 0 },
+  uKfTime: { value: 0 },
+};
+const KF_WX_VERT = /* glsl */ `
+varying vec3 vKfP;
+varying vec3 vKfN;`;
+const KF_WX_FRAG_PARS = /* glsl */ `
+uniform float uKfWet;
+uniform float uKfSnow;
+uniform float uKfTime;
+varying vec3 vKfP;
+varying vec3 vKfN;
+float kfHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float kfHash2(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float kfNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(kfHash(i), kfHash(i + vec3(1, 0, 0)), f.x), mix(kfHash(i + vec3(0, 1, 0)), kfHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(kfHash(i + vec3(0, 0, 1)), kfHash(i + vec3(1, 0, 1)), f.x), mix(kfHash(i + vec3(0, 1, 1)), kfHash(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
+}`;
+const KF_WX_FRAG = /* glsl */ `
+if (uKfWet > 0.001 || uKfSnow > 0.001) {
+  vec3 kfNw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); // world-space normal
+  if (uKfWet > 0.001) {
+    // the face plane in the mesh's own space; upright faces get taller drops
+    vec3 an = abs(vKfN);
+    float kfSide = step(an.y, max(an.x, an.z));
+    vec2 uv = kfSide > 0.5 ? (an.x > an.z ? vKfP.zy : vKfP.xy) : vKfP.xz;
+    uv *= 13.0;
+    // far away a drop is a pixel or two: fade them out instead of a speckled face
+    float kfNear = 1.0 - smoothstep(0.12, 0.3, length(fwidth(uv)));
+    vec2 id = floor(uv);
+    vec2 f = fract(uv) - 0.5;
+    float h1 = kfHash2(id);
+    float h2 = kfHash2(id + 17.3);
+    float h3 = kfHash2(id + 41.9);
+    vec2 o = (vec2(h1, h2) - 0.5) * 0.45;
+    float r = 0.13 + 0.17 * h3;
+    vec2 q = (f - o) / r;
+    q.y *= mix(1.0, 0.72, kfSide);
+    float d = length(q);
+    // each drop forms, sits, runs off; about half the cells hold one at a time
+    float life = fract(uKfTime * (0.05 + 0.06 * h2) + h1 * 7.0);
+    float there = smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.82, 1.0, life)) * step(h3, 0.62);
+    float bead = (1.0 - smoothstep(0.78, 1.0, d)) * there * uKfWet * kfNear;
+    float glint = (1.0 - smoothstep(0.0, 0.34, length(q - vec2(-0.32, 0.36)))) * bead;
+    float rim = smoothstep(0.45, 0.9, d) * smoothstep(0.1, -0.7, q.y) * bead;
+    diffuseColor.rgb *= 1.0 - 0.32 * bead;
+    diffuseColor.rgb += vec3(0.16, 0.18, 0.2) * rim;
+    roughnessFactor = mix(roughnessFactor, 0.04, bead);
+    totalEmissiveRadiance += vec3(0.85, 0.9, 1.0) * glint * 0.75;
+    // the whole surface is wet: a touch darker, slicker
+    diffuseColor.rgb *= 1.0 - 0.06 * uKfWet;
+    roughnessFactor *= 1.0 - 0.35 * uKfWet;
+  }
+  if (uKfSnow > 0.001) {
+    float n = kfNoise(vKfP * 9.0) * 0.6 + kfNoise(vKfP * 23.0) * 0.4;
+    float up = kfNw.y + (n - 0.5) * 0.55;
+    float cover = smoothstep(0.62 - 0.3 * uKfSnow, 0.8 - 0.25 * uKfSnow, up) * min(1.0, 0.45 + uKfSnow);
+    float kfFl = kfNoise(vKfP * 60.0);
+    float flakes = smoothstep(0.935 - 0.03 * uKfSnow, 0.96 - 0.03 * uKfSnow, kfFl) * smoothstep(-0.4, 0.3, kfNw.y) * 0.85;
+    flakes *= 1.0 - smoothstep(0.2, 0.5, length(fwidth(vKfP * 60.0)));
+    float s = clamp(max(cover, flakes * uKfSnow), 0.0, 1.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96), s);
+    roughnessFactor = mix(roughnessFactor, 0.8, s);
+  }
+}`;
+
+/** onBeforeCompile of every figure material: the weather term above (shared uniforms). */
+function patchKlocuchWeather(sh) {
+  Object.assign(sh.uniforms, KLOCUCH_WEATHER);
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>\n${KF_WX_VERT}`)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvKfP = position;\n\tvKfN = normal;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>\n${KF_WX_FRAG_PARS}`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${KF_WX_FRAG}`);
+}
+
 // ---------------------------------------------------------------- plastic shine
 // What the minifigs' glossy plastic reflects: a night stadium (dark sky, a ring of bright floodlight
 // banks, lit stands, the green pitch below). A small float equirect, not a PMREM target, so every
@@ -1764,18 +1855,21 @@ function addShadowProxy(rig, height) {
 const VC_MATERIALS = new Map();
 const PLAIN_MAPS = [
   'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'lightMap',
-  'alphaMap', 'bumpMap', 'displacementMap', 'envMap',
+  'alphaMap', 'bumpMap', 'displacementMap',
 ];
 
 /** Key of the shared vertex-colour material a part's material can bake into, or null. */
 function vertexColorKey(m, receiveShadow) {
   if (!m || m.type !== 'MeshStandardMaterial' || m.vertexColors || m.transparent || m.opacity !== 1) return null;
   if (m.alphaTest > 0 || m.wireframe || !m.visible || m.blending !== THREE.NormalBlending || m.clippingPlanes) return null;
-  if (m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile || m.emissive.getHex() !== 0) return null;
+  const obc = m.onBeforeCompile;
+  if ((obc !== THREE.Material.prototype.onBeforeCompile && obc !== patchKlocuchWeather) || m.emissive.getHex() !== 0) return null;
   for (const k of PLAIN_MAPS) if (m[k]) return null;
+  // the shared plastic env (klocuchPlasticEnv) is fine: the baked material keeps it
+  if (m.envMap && m.envMap !== PLASTIC_ENV) return null;
   return [
-    m.side, m.metalness, m.envMapIntensity, m.flatShading, m.fog, m.toneMapped, m.dithering,
-    m.depthTest, m.depthWrite, m.colorWrite, m.polygonOffset, m.shadowSide, receiveShadow,
+    m.side, m.metalness, m.envMapIntensity, m.envMap ? 'env' : '', m.flatShading, m.fog, m.toneMapped,
+    m.dithering, m.depthTest, m.depthWrite, m.colorWrite, m.polygonOffset, m.shadowSide, receiveShadow,
   ].join('|');
 }
 
@@ -1794,8 +1888,9 @@ function klocuchVertexColorMaterial(key, like) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vKRough;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKRough;');
+    patchKlocuchWeather(sh);
   };
-  m.customProgramCacheKey = () => 'klocuchVertexColor';
+  m.customProgramCacheKey = () => 'klocuchVertexColor|wx1';
   VC_MATERIALS.set(key, m);
   return m;
 }

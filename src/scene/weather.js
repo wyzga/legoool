@@ -17,6 +17,7 @@
 // camera), so the rain reads mostly where the beams cut through it.
 import * as THREE from 'three';
 import { LOW_END } from './perfTier.js';
+import { KLOCUCH_WEATHER } from './klocuchFigure.js';
 
 const MAX_MASTS = 10;
 const MAX_INSTANCES = 10000;
@@ -55,6 +56,7 @@ export const WEATHER_LOOKS = Object.freeze({
 const QUALITY_SCALE = { high: 1, medium: 0.75, low: 0.42, lite: 0.32, off: 0.32 };
 const SNOW_START = 0.25; // dusting at kickoff (0..1), grows to full over SNOW_FULL_SEC of play
 const SNOW_FULL_SEC = 300;
+const FIG_SNOW_START = 0.3; // snow on the minifigs at kickoff (0..1), grows with the pitch's
 const SNOW_LINE_COLOR = new THREE.Color('#ff7a14'); // pitch markings in the snow (sRGB, stored linear)
 
 // ---------------------------------------------------------------------------
@@ -548,6 +550,10 @@ export class WeatherFx {
     this.pitchU.uWxWet.value = L.wet;
     this.pitchU.uWxSnow.value = L.snow ? Math.min(1, SNOW_START + this.age / SNOW_FULL_SEC) : 0;
 
+    // the minifigs: raindrops on the plastic / snow settling on them (klocuchFigure.js)
+    KLOCUCH_WEATHER.uKfWet.value = this.kind === 'rain' ? 1 : 0;
+    KLOCUCH_WEATHER.uKfSnow.value = L.snow ? Math.min(1, FIG_SNOW_START + this.age / SNOW_FULL_SEC) : 0;
+
     // orange pitch markings in the snow (white ones vanish in the drifts along the touchlines)
     if (this._lineU) this._lineU.value.copy(this.kind === 'snow' ? SNOW_LINE_COLOR : this._lineWhite);
 
@@ -598,7 +604,9 @@ export class WeatherFx {
     // snow slowly settles from the touchlines in over the match
     if (this.look.snow) {
       this.pitchU.uWxSnow.value = Math.min(1, SNOW_START + this.age / SNOW_FULL_SEC);
+      KLOCUCH_WEATHER.uKfSnow.value = Math.min(1, FIG_SNOW_START + this.age / SNOW_FULL_SEC);
     }
+    KLOCUCH_WEATHER.uKfTime.value = this.time;
   }
 
   /** Compile the particle / dome programs now (call under a black frame). */
@@ -625,6 +633,8 @@ export class WeatherFx {
       fog: this.world.scene.fog?.density,
       wet: this.pitchU.uWxWet.value,
       snow: +this.pitchU.uWxSnow.value.toFixed(3),
+      figWet: KLOCUCH_WEATHER.uKfWet.value,
+      figSnow: +KLOCUCH_WEATHER.uKfSnow.value.toFixed(3),
     };
   }
 
