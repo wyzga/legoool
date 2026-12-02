@@ -152,6 +152,7 @@ function buildLineMask(maxAnisotropy) {
 }
 
 const PITCH_PARS = /* glsl */ `
+#define BP_LINES 1
 uniform sampler2D uBpCells;
 uniform vec2 uBpOrigin;
 uniform vec2 uBpRes;
@@ -212,6 +213,7 @@ vec3 bpPlateColor(vec2 id) {
 const PITCH_MAIN = /* glsl */ `
 vec3 bpCol;
 float bpAO;
+float bpLineK; // 1 on a marking tile (the weather patch keeps the snow off the lines)
 vec3 bpN;
 float bpRoughK;
 {
@@ -225,6 +227,7 @@ float bpRoughK;
   float lineF = texture(uBpCells, (u - uBpOrigin + 0.5) / uBpRes).r;
   float seamF = smoothstep(-BP_SEAM - fw, -BP_SEAM + fw, psd);
   bpCol = mix(bpPlateColor(pid), uBpWhite, lineF);
+  bpLineK = lineF;
   bpAO = mix(0.9, 0.97, lineF) * (1.0 - 0.5 * seamF);
   bpN = vec3(0.0, 1.0, 0.0);
   bpRoughK = 1.0;
@@ -316,6 +319,7 @@ float bpRoughK;
       dAO *= 1.0 - 0.72 * seam;
     }
     bpCol = mix(bpCol, dCol, detail);
+    bpLineK = mix(bpLineK, isLine, detail);
     bpAO = mix(bpAO, dAO, detail);
     bpN = normalize(mix(bpN, dN, detail));
     bpRoughK = mix(1.0, dRough, detail);

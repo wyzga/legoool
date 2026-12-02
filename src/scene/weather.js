@@ -55,6 +55,7 @@ export const WEATHER_LOOKS = Object.freeze({
 const QUALITY_SCALE = { high: 1, medium: 0.75, low: 0.42, lite: 0.32, off: 0.32 };
 const SNOW_START = 0.25; // dusting at kickoff (0..1), grows to full over SNOW_FULL_SEC of play
 const SNOW_FULL_SEC = 300;
+const SNOW_LINE_COLOR = new THREE.Color('#ff7a14'); // pitch markings in the snow (sRGB, stored linear)
 
 // ---------------------------------------------------------------------------
 // Particle shader (rain streaks / splash flecks / snow flakes / mist motes)
@@ -441,6 +442,9 @@ export class WeatherFx {
               float wxN = wxNoise(wxP * 0.7) * 0.55 + wxNoise(wxP * 2.3) * 0.3 + wxNoise(wxP * 7.0) * 0.15;
               float wxCover = 1.0 - smoothstep(0.0, 2.0 + 9.0 * uWxSnow, wxEdge + (wxN - 0.5) * 5.0);
               wxCover = max(wxCover, smoothstep(0.74, 0.92, wxN) * 0.35 * uWxSnow);
+              #ifdef BP_LINES
+              wxCover *= 1.0 - bpLineK; // swept lines: the (orange) markings stay readable in the drifts
+              #endif
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), clamp(wxCover, 0.0, 0.92) * step(0.001, uWxSnow));
             }`
           )
@@ -454,9 +458,13 @@ export class WeatherFx {
           );
       };
       const prevKey = pm.customProgramCacheKey?.bind(pm);
-      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx2`;
+      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx3`;
       pm.needsUpdate = true;
     }
+
+    // Pitch markings: white tiles, orange in the snow (stadium.pitchUniforms from brickPitch.js)
+    this._lineU = world.stadium?.pitchUniforms?.uBpWhite || null;
+    this._lineWhite = this._lineU ? this._lineU.value.clone() : null;
 
     // Ball: remember its colours for the hi-vis orange snow ball
     const ball = world.ballVisual?.ballModel;
@@ -539,6 +547,9 @@ export class WeatherFx {
     // pitch surface
     this.pitchU.uWxWet.value = L.wet;
     this.pitchU.uWxSnow.value = L.snow ? Math.min(1, SNOW_START + this.age / SNOW_FULL_SEC) : 0;
+
+    // orange pitch markings in the snow (white ones vanish in the drifts along the touchlines)
+    if (this._lineU) this._lineU.value.copy(this.kind === 'snow' ? SNOW_LINE_COLOR : this._lineWhite);
 
     // hi-vis orange ball in the snow
     for (const b of this._ballMats) {
