@@ -1,0 +1,369 @@
+/* ==========================================================================
+   ZWARCIE (post-foul scuffle, src/ui/scuffleHud.js) and KRAKOWSKA PIŁKA (7 passes in a row,
+   src/ui/passComboHud.js). Same broadcast tokens as styles.css: navy ink, Wisła red, condensed italic,
+   the one --cut slant, square buttons.
+   ========================================================================== */
+
+.sc-layer {
+  position: fixed;
+  left: 50%;
+  top: 15%;
+  z-index: 34;
+  transform: translate(-50%, -12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease-out, transform 0.24s var(--ease-out, ease-out);
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+}
+
+.sc-layer.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.sc-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.sc-flag {
+  padding: 4px 30px;
+  background: linear-gradient(95deg, #8e0a20 0%, var(--red, #c8102e) 50%, #8e0a20 100%);
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+}
+
+.sc-flag span {
+  display: block;
+  font-size: 34px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+}
+
+.sc-layer.is-hot .sc-flag {
+  animation: scShake 0.18s linear infinite;
+}
+
+@keyframes scShake {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-2px, 1px); }
+  75% { transform: translate(2px, -1px); }
+}
+
+/* heat bar */
+.sc-heat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  background: rgba(4, 12, 29, 0.9);
+}
+
+.sc-heat-label {
+  font-size: 12px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-2, #b4c1d9);
+}
+
+.sc-bar {
+  position: relative;
+  width: 220px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.sc-bar i {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(0.5);
+  background: linear-gradient(90deg, var(--amber, #f5b833) 0%, #ff7a1f 55%, var(--red, #c8102e) 100%);
+  background-size: 220px 100%;
+  transition: transform 0.12s linear;
+}
+
+.sc-layer.is-hot .sc-bar i {
+  box-shadow: 0 0 12px rgba(255, 80, 40, 0.9);
+}
+
+/* the two choices */
+.sc-choices {
+  display: flex;
+  gap: 8px;
+}
+
+.sc-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 196px;
+  height: 58px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  background: rgba(4, 12, 29, 0.92);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: inset 0 -3px 0 var(--sc-accent, #fff), 0 8px 24px rgba(0, 0, 0, 0.45);
+  transition: background-color 0.12s, opacity 0.2s;
+}
+
+.sc-calm {
+  --sc-accent: #7ce8ff;
+}
+
+.sc-shove {
+  --sc-accent: var(--red, #c8102e);
+}
+
+.sc-choice:hover {
+  background: var(--ink-700, #153266);
+}
+
+.sc-choice:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.sc-choice.is-hit {
+  animation: scHit 0.22s var(--ease-out, ease-out);
+}
+
+@keyframes scHit {
+  0% { transform: scale(0.94); background: var(--ink-600, #1e4181); }
+  100% { transform: scale(1); }
+}
+
+.sc-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+
+.sc-copy b {
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sc-copy small {
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2, #b4c1d9);
+}
+
+.sc-key {
+  display: inline-flex;
+  flex: none;
+}
+
+/* on touch the relabelled action buttons are the controls: no key glyphs */
+.sc-layer[data-device='touch'] .sc-key {
+  display: none;
+}
+
+.sc-layer.is-locked .sc-choice {
+  pointer-events: none;
+}
+
+.sc-layer.is-locked.is-shove .sc-calm {
+  opacity: 0.3;
+}
+
+/* outcome word over the panel */
+.sc-result {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.8);
+  opacity: 0;
+  padding: 6px 26px;
+  background: #fff;
+  color: var(--ink, #0a1f44);
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+  font-size: 36px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.14s, transform 0.22s var(--ease-out, ease-out);
+}
+
+.sc-layer.is-result .sc-result {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.sc-layer.is-result.is-shove .sc-result,
+.sc-layer.is-result.is-ref .sc-result {
+  background: var(--amber, #f5b833);
+}
+
+.sc-layer.is-result .sc-choices,
+.sc-layer.is-result .sc-heat {
+  opacity: 0.25;
+}
+
+/* ---------- KRAKOWSKA PIŁKA (7 passes in a row) ---------- */
+.kp-layer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 26%;
+  z-index: 33;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+}
+
+.kp-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+}
+
+.kp-layer.is-on .kp-banner {
+  animation: kpIn 2.6s var(--ease-out, ease-out) both;
+}
+
+@keyframes kpIn {
+  0% { opacity: 0; transform: translateX(-60px) skewX(-8deg); }
+  12% { opacity: 1; transform: translateX(6px) skewX(0); }
+  18% { transform: translateX(0); }
+  84% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(50px); }
+}
+
+.kp-flag {
+  position: relative;
+  padding: 6px 34px 7px;
+  background:
+    linear-gradient(180deg, #fff 0 14%, var(--red, #c8102e) 14% 86%, var(--ink, #0a1f44) 86%);
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+/* a light sweep across the flag */
+.kp-flag::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  width: 30%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: skewX(-18deg);
+}
+
+.kp-layer.is-on .kp-flag::after {
+  animation: kpSweep 0.9s 0.25s ease-out both;
+}
+
+@keyframes kpSweep {
+  to { left: 120%; }
+}
+
+.kp-word {
+  display: block;
+  font-size: 44px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.kp-sub {
+  padding: 2px 12px;
+  background: rgba(4, 12, 29, 0.9);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text, #f4f7fc);
+}
+
+.kp-sub b {
+  color: var(--amber, #f5b833);
+}
+
+/* Compact / phone landscape */
+@media (max-width: 720px), (max-height: 520px) {
+  .sc-layer {
+    top: 10%;
+  }
+  .sc-flag span {
+    font-size: 24px;
+  }
+  .sc-bar {
+    width: 150px;
+  }
+  .sc-choice {
+    min-width: 150px;
+    height: 46px;
+  }
+  .sc-copy b {
+    font-size: 17px;
+  }
+  .sc-copy small {
+    font-size: 9px;
+  }
+  .sc-result {
+    font-size: 26px;
+  }
+  .kp-layer {
+    top: 20%;
+  }
+  .kp-word {
+    font-size: 30px;
+  }
+  .kp-sub {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-layer.is-hot .sc-flag {
+    animation: none;
+  }
+  .kp-layer.is-on .kp-banner {
+    animation: kpFade 2.6s both;
+  }
+  .kp-layer.is-on .kp-flag::after {
+    animation: none;
+  }
+  @keyframes kpFade {
+    0%, 100% { opacity: 0; }
+    10%, 85% { opacity: 1; }
+  }
+}

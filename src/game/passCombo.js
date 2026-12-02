@@ -1,0 +1,79 @@
+// KRAKOSKA PIŁKA (spelled like that on purpose) — 7 completed passes in a row by our side: a banner across the screen and a cheer.
+// Counted from the match state like SUPER ODBIÓR's pass combo: the ball goes from one of ours to another
+// of ours; the rivals touching it, or any stoppage (out, foul, goal), starts the count again.
+// Again at 14, 21... passes in the same move.
+import '../ui/scuffle.css';
+
+export const PASS_COMBO_TUNING = Object.freeze({
+  PASSES: 7,
+  SHOW_MS: 2600,
+});
+
+const T = PASS_COMBO_TUNING;
+
+export class PassCombo {
+  constructor({ audio = null } = {}) {
+    this.audio = audio;
+    this.reset();
+    const el = document.createElement('div');
+    el.className = 'kp-layer';
+    el.setAttribute('aria-live', 'polite');
+    el.innerHTML = `<div class="kp-banner"><div class="kp-flag"><span class="kp-word">Krakoska piłka!</span></div><div class="kp-sub" data-kp="sub"></div></div>`;
+    document.body.appendChild(el);
+    this.el = el;
+    this.subEl = el.querySelector('[data-kp="sub"]');
+    this._timer = null;
+    try {
+      if (new URLSearchParams(window.location.search).get('debug') === '1') window.__passCombo = this;
+    } catch {
+      // no URL: no debug hook
+    }
+  }
+
+  reset() {
+    this.streak = 0;
+    this._prevId = null;
+    this._prevTeam = null;
+  }
+
+  /** Per frame with the match state; `team` is the human side ('red' offline, our side online). */
+  update(state, team = 'red') {
+    if (!state || state.phase !== 'playing') {
+      this.reset();
+      return;
+    }
+    const owner = state.players?.find((p) => p.hasBall) || null;
+    if (!owner || owner.id === this._prevId) return;
+    if (owner.team === team && this._prevTeam === team && this._prevId != null) {
+      this.streak += 1;
+      if (this.streak % T.PASSES === 0) this._show(this.streak);
+    } else if (owner.team !== team) {
+      this.streak = 0;
+    }
+    this._prevId = owner.id;
+    this._prevTeam = owner.team;
+  }
+
+  _show(n) {
+    const d = n % 10;
+    const few = d >= 2 && d <= 4 && (n % 100 < 12 || n % 100 > 14);
+    this.subEl.innerHTML = `<b>${n}</b> ${few ? 'podania' : 'podań'} z rzędu`;
+    this.el.classList.remove('is-on');
+    void this.el.offsetWidth;
+    this.el.classList.add('is-on');
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this.el.classList.remove('is-on'), T.SHOW_MS);
+    this.audio?.playCheer?.();
+  }
+
+  hide() {
+    clearTimeout(this._timer);
+    this.el.classList.remove('is-on');
+    this.reset();
+  }
+
+  dispose() {
+    clearTimeout(this._timer);
+    this.el.remove();
+  }
+}

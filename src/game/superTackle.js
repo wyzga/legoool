@@ -105,6 +105,12 @@ export class SuperTackle {
     };
   }
 
+  /** +1 shield from outside the attack combo (scuffle.js: ODEPCHNIJ). */
+  awardShield(reason = '') {
+    if (this.phase !== 'idle') return;
+    this._award(reason);
+  }
+
   _award(reason = '') {
     if (this.shields >= T.SHIELDS) return;
     this.shields = Math.min(T.SHIELDS, this.shields + 1);

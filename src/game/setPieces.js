@@ -1470,6 +1470,26 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
 /**
  * One frame of the 'set_piece' phase. `actions` = this frame's consumed input edges (for taker's team).
  */
+/**
+ * A post-foul scuffle (scuffle.js) holds the restart: the ball still rolls out / is tossed back to the
+ * spot, nobody else moves (the scuffle places the players itself) and the regroup clock waits.
+ */
+export function holdSetPiece(engine, dt) {
+  const sp = engine.setPiece;
+  if (!sp) return;
+  if (sp.stage === 'out') sp.elapsed += dt; // only the roll-out timer runs (it starts the toss)
+  const taker = engine.players.find((p) => p.id === sp.takerId) || null;
+  stepSetPieceBall(engine, sp, taker, dt);
+}
+
+/** The scuffle is over: everybody heads for his restart spot after a short, staggered beat. */
+export function releaseSetPieceHold(engine) {
+  const sp = engine.setPiece;
+  if (!sp) return;
+  for (const p of engine.players) sp.react.set(p.id, 0.1 + Math.random() * 0.45);
+  sp.idleSec = 0;
+}
+
 export function updateSetPiece(engine, dt, actions) {
   const sp = engine.setPiece;
   if (!sp) {

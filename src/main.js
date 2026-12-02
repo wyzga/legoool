@@ -20,6 +20,8 @@ import { RivalSuperShot } from './game/rivalSuperShot.js';
 import { SuperTackle } from './game/superTackle.js';
 import { RainbowCam } from './game/rainbowCam.js';
 import { FoulCam } from './game/foulCam.js';
+import { Scuffle } from './game/scuffle.js';
+import { PassCombo } from './game/passCombo.js';
 import { OnlineClient } from './net/onlineClient.js';
 import { StateInterpolator } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
@@ -99,6 +101,8 @@ async function bootstrap() {
   let superTackle = null; // SUPER ODBIÓR: attack-charged cyan shields, clean slow-mo steal + counter boost
   let rainbowCam = null; // TĘCZA that beats a defender: slow motion in a side-on film camera
   let foulCam = null; // Spectacular foul slow-mo close-up + popped-off LEGO limb FX
+  let scuffle = null; // ZWARCIE: both teams square up after a hard foul (USPOKÓJ / ODEPCHNIJ)
+  let passCombo = null; // KRAKOSKA PIŁKA: 7 passes in a row
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
@@ -263,6 +267,7 @@ async function bootstrap() {
       rainbowCam?.handleEvent(eventObj); // a tęcza that wrong-foots the defender -> film camera slow motion
       if (eventObj?.type === 'foul') rainbowCam?.cancel?.();
       foulCam?.handleEvent(eventObj); // slow-mo close-up + popped-off LEGO limb on fouls
+      scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
@@ -587,6 +592,8 @@ async function bootstrap() {
       superTackle?.resetMatch();
       rainbowCam?.cancel();
       foulCam?.cancel();
+      scuffle?.cancel();
+      passCombo?.hide();
       matchStats?.reset();
       setPieceHud?.reset();
       engine.startMatch({
@@ -653,6 +660,8 @@ async function bootstrap() {
       superTackle?.resetMatch();
       rainbowCam?.cancel();
       foulCam?.cancel();
+      scuffle?.cancel();
+      passCombo?.hide();
       matchStats?.reset();
       setPieceHud?.reset();
       if (typeof engine.rematch === 'function') {
@@ -675,6 +684,8 @@ async function bootstrap() {
       superTackle?.cancel();
       rainbowCam?.cancel();
       foulCam?.cancel();
+      scuffle?.cancel();
+      passCombo?.hide();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
@@ -840,6 +851,8 @@ async function bootstrap() {
       superTackle?.cancel();
       rainbowCam?.cancel();
       foulCam?.cancel();
+      scuffle?.cancel();
+      passCombo?.hide();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
@@ -929,6 +942,7 @@ async function bootstrap() {
       // goal sequence: cieszynka pick (S / D / A on the touch buttons), then PODANIE skips it / the replay
       getSequence: () => {
         // replay: skippable while it plays; blank under the closing wipe; the 'reveal' tail is live play
+        if (scuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
         const rp = replay?.phase;
         if (rp === 'in' || rp === 'play') return 'skip';
         if (rp === 'out') return 'wait';
@@ -998,6 +1012,17 @@ async function bootstrap() {
       audio,
       isBusy: () => Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || replay?.active || celebrations?.active),
     });
+    // ZWARCIE after a hard foul: waits for the close-up, holds the restart; ODEPCHNIJ pays a SUPER ODBIÓR shield
+    scuffle = new Scuffle({
+      engine,
+      world,
+      audio,
+      isBusy: () => Boolean(foulCam?.active || superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || replay?.active),
+      onShield: () => superTackle?.awardShield?.('scuffle'),
+      onToast: (text, ms) => matchHud?.showToast(text, ms),
+    });
+    passCombo = new PassCombo({ audio });
+
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
     setPieceHud = new SetPieceHud({
       engine,
@@ -1124,6 +1149,8 @@ async function bootstrap() {
       superTackle?.cancel();
       rainbowCam?.cancel();
       foulCam?.cancel();
+      scuffle?.cancel();
+      passCombo?.hide();
       setPieceHud?.reset();
       onlineSuperFx.startMatch(onlineMyTeam);
       onlineCine?.startMatch(onlineMyTeam);
@@ -1394,6 +1421,7 @@ async function bootstrap() {
           world.frozen = Boolean(state.paused);
           world.syncState(state, dt);
           setPieceHud?.update(state, dt);
+          passCombo?.update(state, onlineMyTeam || 'red');
           matchHud.update(onlineMenuOpen ? { ...state, paused: true } : state);
           touchControls?.update(state);
         }
@@ -1408,6 +1436,7 @@ async function bootstrap() {
         const stScale = (superTackle ? superTackle.preUpdate(dt) : 1) * (rainbowCam ? rainbowCam.preUpdate(dt) : 1) * fcScale;
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
         const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale;
+        scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
         if (!replay?.preUpdate(simDt, dt)) engine.update(simDt);
         const state = engine.getState();
@@ -1420,6 +1449,7 @@ async function bootstrap() {
         superTackle?.update(state, fxDt);
         rainbowCam?.update(state, fxDt);
         foulCam?.update(state, fxDt);
+        passCombo?.update(state, 'red');
         celebrations?.update(state, fxDt);
         audio?.updateMatch?.(state, 'red'); // "Che sera sera" late in the second half when we lead
         world.timeScale =
@@ -1482,6 +1512,8 @@ async function bootstrap() {
       rivalShot?.dispose?.();
       superTackle?.dispose?.();
       foulCam?.dispose?.();
+      scuffle?.dispose?.();
+      passCombo?.dispose?.();
       onlineClient?.disconnect?.();
       onlineScreen?.dispose?.();
       onlineSuperFx?.dispose?.();

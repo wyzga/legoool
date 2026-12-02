@@ -62,7 +62,7 @@ import {
   setSidesSwapped,
   sidesSnapshot,
 } from './sides.js';
-import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece } from './setPieces.js';
+import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
 import { checkTackleFoul, awardFoul, stepSentOff } from './fouls.js';
 import { beginWindDown, stepWindDown } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
@@ -175,6 +175,8 @@ export class MatchEngine {
     this.setPiece = null;
     // After a penalty / direct free kick shot: wall jump + block, whistle hold (setPieces.js)
     this.setPieceLive = null;
+    // A post-foul scuffle holds the restart (scuffle.js)
+    this.scuffleHold = false;
     // Fouls & cards (fouls.js): bookings this match, players sent off (walk off, then hidden)
     this.cards = [];
     this.sentOff = [];
@@ -663,6 +665,7 @@ export class MatchEngine {
     this._kickoffAiDelay =
       MATCH_TIMINGS.KICKOFF_AI_PASS_MIN + Math.random() * (MATCH_TIMINGS.KICKOFF_AI_PASS_MAX - MATCH_TIMINGS.KICKOFF_AI_PASS_MIN);
     this.setPiece = null;
+    this.scuffleHold = false;
     clearLiveSetPiece(this);
     this._resetShotCharge();
 
@@ -2958,6 +2961,11 @@ export class MatchEngine {
     // PHASE: SET PIECE (ball tossed back, players regroup, then the taker plays it — see setPieces.js)
     // -----------------------------------------------------------------------
     if (this.phase === 'set_piece') {
+      // a post-foul scuffle (scuffle.js) holds the restart and reads the buttons itself
+      if (this.scuffleHold) {
+        holdSetPiece(this, dt);
+        return;
+      }
       const allActions = consumeAllActions();
       updateSetPiece(this, dt, allActions);
       return;

@@ -199,32 +199,44 @@ export function awardFoul(engine, fouler, victim, info) {
     minute,
   });
 
-  if (card.card) {
-    if (card.card === 'yellow') {
-      fouler.yellowCards = (fouler.yellowCards || 0) + 1;
-      engine.stats.yellowCards[fouler.team] += 1;
-    } else {
-      if (card.secondYellow) {
-        fouler.yellowCards = (fouler.yellowCards || 0) + 1;
-        engine.stats.yellowCards[fouler.team] += 1;
-      }
-      engine.stats.redCards[fouler.team] += 1;
-    }
-    const booking = {
-      team: fouler.team,
-      playerId: fouler.id,
-      player: fouler.data,
-      card: card.card,
-      secondYellow: card.secondYellow,
-      reason: card.reason,
-      minute,
-    };
-    engine.cards.push(booking);
-    engine._emitEvent({ type: 'card', ...booking });
-    if (card.card === 'red') sendOffPlayer(engine, fouler);
-  }
+  if (card.card) bookPlayer(engine, fouler, card.card, card.reason, card.secondYellow);
 
   engine._setupSetPiece({ type: restart, team: victim.team, pos, foul: { foulerId: fouler.id, victimId: victim.id } });
+}
+
+/**
+ * Show a card: stats, the 'card' event, and a red sends him off. A yellow for a player already booked is
+ * a second yellow = red. Also used by the post-foul scuffle (scuffle.js).
+ */
+export function bookPlayer(engine, p, card, reason = null, secondYellow = false) {
+  if (!p || (card !== 'yellow' && card !== 'red')) return null;
+  if (card === 'yellow' && (p.yellowCards || 0) > 0) {
+    card = 'red';
+    secondYellow = true;
+  }
+  if (card === 'yellow') {
+    p.yellowCards = (p.yellowCards || 0) + 1;
+    engine.stats.yellowCards[p.team] += 1;
+  } else {
+    if (secondYellow) {
+      p.yellowCards = (p.yellowCards || 0) + 1;
+      engine.stats.yellowCards[p.team] += 1;
+    }
+    engine.stats.redCards[p.team] += 1;
+  }
+  const booking = {
+    team: p.team,
+    playerId: p.id,
+    player: p.data,
+    card,
+    secondYellow,
+    reason,
+    minute: matchMinute(engine),
+  };
+  engine.cards.push(booking);
+  engine._emitEvent({ type: 'card', ...booking });
+  if (card === 'red') sendOffPlayer(engine, p);
+  return booking;
 }
 
 // ---------------------------------------------------------------------------------------------------
