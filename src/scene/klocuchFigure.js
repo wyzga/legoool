@@ -1045,7 +1045,7 @@ export function buildKlocuchFigure({
   const envMap = klocuchPlasticEnv();
   const mat = (opts) => {
     const m = new THREE.MeshStandardMaterial({
-      roughness: 0.2,
+      roughness: 0.13,
       metalness: 0.02,
       envMap,
       envMapIntensity: PLASTIC_ENV_INTENSITY,
@@ -1057,11 +1057,11 @@ export function buildKlocuchFigure({
   const skinHex = colors.skin || look.skinHex || '#E7B78C';
   const jerseyHex = colors.jersey || '#A60615';
   // moulded ABS: low roughness everywhere, the stadium lights glint off it (klocuchPlasticEnv)
-  const mSkin = mat({ color: skinHex, roughness: 0.2 });
-  const mJersey = mat({ color: jerseyHex, roughness: 0.2 });
-  const mHair = mat({ color: colors.hair || look.hairHex || '#2a1a10', roughness: 0.28 });
+  const mSkin = mat({ color: skinHex, roughness: 0.14 });
+  const mJersey = mat({ color: jerseyHex, roughness: 0.13 });
+  const mHair = mat({ color: colors.hair || look.hairHex || '#2a1a10', roughness: 0.2 });
   const mHand = gloves ? mat({ color: colors.glove || '#1B2028', roughness: 0.4 }) : mSkin;
-  const mBoot = mat({ color: colors.boot || '#F4F5F7', roughness: 0.18 });
+  const mBoot = mat({ color: colors.boot || '#F4F5F7', roughness: 0.12 });
   const mCollar = mat({ color: colors.bootStripe2 || '#2B2F36', roughness: 0.26 });
   const mSole = mat({ color: colors.sole || '#15171c', roughness: 0.45 });
   const mBootSide = mat({
@@ -1069,7 +1069,7 @@ export function buildKlocuchFigure({
     color: 0xffffff,
     roughness: 0.22,
   });
-  const tmat = (map, fallback) => (map ? mat({ map, color: 0xffffff, roughness: 0.2 }) : fallback);
+  const tmat = (map, fallback) => (map ? mat({ map, color: 0xffffff, roughness: 0.13 }) : fallback);
   const mTorsoF = tmat(textures.torsoFront, mJersey);
   const mTorsoB = tmat(textures.torsoBack, mJersey);
   const mLegsF = tmat(textures.legsFront, mBoot);
@@ -1078,7 +1078,7 @@ export function buildKlocuchFigure({
   const mSleeveR = tmat(textures.sleeveR, mJersey);
   const faceTex =
     textures.face || createKlocuchFaceTexture({ ...look, skinHex, hairHex: colors.hair || look.hairHex }, maxAnisotropy);
-  const mFace = mat({ map: faceTex, color: 0xffffff, roughness: 0.22 });
+  const mFace = mat({ map: faceTex, color: 0xffffff, roughness: 0.16 });
 
   const mesh = (geo, m, name) => {
     const o = new THREE.Mesh(geo, m);
@@ -1472,7 +1472,7 @@ const SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthW
 // What the minifigs' glossy plastic reflects: a night stadium (dark sky, a ring of bright floodlight
 // banks, lit stands, the green pitch below). A small float equirect, not a PMREM target, so every
 // renderer (pitch, the menu's live minifigs) prefilters it itself; built once, shared by all figures.
-const PLASTIC_ENV_INTENSITY = 0.9;
+const PLASTIC_ENV_INTENSITY = 1.05;
 let PLASTIC_ENV = null;
 function klocuchPlasticEnv() {
   if (PLASTIC_ENV) return PLASTIC_ENV;
@@ -1507,15 +1507,15 @@ function klocuchPlasticEnv() {
           d = Math.min(d, Math.PI * 2 - d);
           const e = Math.abs(el - 0.62);
           const f = Math.exp(-(d * d) / 0.012 - (e * e) / 0.006);
-          r += 16 * f;
-          g += 16.4 * f;
-          b += 17 * f;
+          r += 26 * f;
+          g += 26.6 * f;
+          b += 27.5 * f;
         }
         // a soft roof-light strip running round the stadium
         const strip = Math.exp(-((el - 0.45) ** 2) / 0.004);
-        r += 1.2 * strip;
-        g += 1.25 * strip;
-        b += 1.35 * strip;
+        r += 1.8 * strip;
+        g += 1.9 * strip;
+        b += 2.0 * strip;
       } else {
         // the pitch: dark green, brighter near the horizon
         const t = Math.min(1, -el / 0.8);
