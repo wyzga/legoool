@@ -108,6 +108,7 @@ export class OnlineCinematics {
     this._v = new THREE.Vector3();
     this._focus = new THREE.Vector3();
     this._path = Array.from({ length: 14 }, () => new THREE.Vector3());
+    this._legendMorphs = []; // LEGENDA looks waiting for the end of the goal to be reverted
   }
 
   get busy() {
@@ -124,6 +125,7 @@ export class OnlineCinematics {
 
   stop() {
     if (this.cur) this._release(true);
+    this._revertLegends();
     this.ssFx?.clear();
     this.hsFx?.clear();
     this.ssHud?.reset?.();
@@ -182,6 +184,8 @@ export class OnlineCinematics {
     this._frameDt = rt;
     const seq = state?.super?.seq || null;
     const cinematic = seq && (seq.kind === 'super_shot' || seq.kind === 'hyper_shot');
+    // the goal (and its celebration) is over: the legend goes back to being the man he was
+    if (this._legendMorphs.length && !this.cur && state?.phase && state.phase !== 'goal') this._revertLegends();
 
     if (cinematic && (!this.cur || this.cur.id !== seq.id) && !this._ended?.has(seq.id)) {
       if (this.cur) this._release(true);
@@ -424,7 +428,8 @@ export class OnlineCinematics {
     if (!c) return;
     this._ended?.add(c.id);
     if (this._ended && this._ended.size > 24) this._ended = new Set([c.id]);
-    c.morph?.finish();
+    // Kmiecik stays through the goal and the celebration; update() brings the man back after them
+    if (c.morph) this._legendMorphs.push(c.morph);
     const w = this.world;
     const cc = w.cameraController;
     if (cc?.cinematic === c.fx.pose) cc.setCinematic(null);
@@ -1152,6 +1157,11 @@ export class OnlineCinematics {
         mv.poseOverride = c.matePoseFn;
       }
     }
+  }
+
+  _revertLegends() {
+    for (const m of this._legendMorphs) m.revert();
+    this._legendMorphs = [];
   }
 
   /** Real s of the freeze-frame after the strike (the LEGENDA's is long: three cameras). */

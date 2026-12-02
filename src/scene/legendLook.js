@@ -1,7 +1,7 @@
-// LEGENDA (game/legendPaths.js): the shooter's minifig turns into Kazimierz Kmiecik, in place, for the
-// rest of the match. The back print rewrites itself into 10 KMIECIK behind a golden scan line (wipe(k)),
-// then swap(): the 1970s mop (long, straight, brown, a fringe swept to one side), the face, fair skin,
-// the nametag. Works on both kinds of kit: the baked prints (the old name / number painted over in the
+// LEGENDA (game/legendPaths.js): the shooter's minifig turns into Kazimierz Kmiecik, in place, until the
+// goal and its celebration are over (revert() at the kickoff). The back print rewrites itself into
+// 10 KMIECIK behind a golden scan line (wipe(k)), then swap(): the 1970s mop (long, straight, brown, a
+// fringe swept to one side), the face, fair skin, the nametag. Works on both kinds of kit: the baked prints (the old name / number painted over in the
 // jersey colour, the sponsor kept) and the Twierdza procedural kits (fortress/kitTextures.js redraws it).
 import * as THREE from 'three';
 import { restyleKlocuchHair } from './klocuchFigure.js';
@@ -180,6 +180,16 @@ class LegendMorph {
     const fig = this.fig;
     const parts = fig.parts;
     const look = { ...(v.playerData || {}), ...LEGEND_LOOK, num: LEGEND.num, surname: LEGEND.surname };
+    // what revert() puts back
+    this._orig = {
+      skinHex: parts.mSkin ? `#${parts.mSkin.color.getHexString()}` : null,
+      torsoF: parts.mTorsoF?.map || null,
+      legsB: parts.mLegsB?.map || null,
+      hairHex: parts.mHair ? `#${parts.mHair.color.getHexString()}` : null,
+      hairStyle: v.playerData?.hairStyle,
+      face: null,
+      partColors: v.partColors ? { hair: v.partColors.hair, skin: v.partColors.skin } : null,
+    };
     // skin + prints that show it
     if (this._skinTex) {
       parts.mSkin?.color.set(LEGEND_LOOK.skinHex);
@@ -191,28 +201,12 @@ class LegendMorph {
     // face
     if (this.factory?._createFaceController && parts.mFace) {
       const fc = this.factory._createFaceController({ ...look, texKey: `legend_${v.id}` }, v.id);
-      const old = v.faceController;
+      this._orig.face = v.faceController; // kept for revert()
       parts.mFace.map = fc.texture;
       v.faceController = fc;
       if (v._face) v._face.lastExpr = null;
-      old?.dispose?.();
     }
-    // nametag
-    if (v.nametagSprite) {
-      const tag = createNametagSprite(look, v.team, v.isGkKit);
-      const o = v.nametagSprite;
-      tag.sprite.position.copy(o.position);
-      tag.sprite.scale.copy(o.scale);
-      tag.sprite.visible = o.visible;
-      tag.mat.opacity = v.nametagMat?.opacity ?? tag.mat.opacity;
-      o.parent?.add(tag.sprite);
-      o.parent?.remove(o);
-      v.nametagTex?.dispose?.();
-      v.nametagMat?.dispose?.();
-      v.nametagSprite = tag.sprite;
-      v.nametagTex = tag.tex;
-      v.nametagMat = tag.mat;
-    }
+    setNametag(v, look);
     v._legendOrig = v.playerData || null;
     v.playerData = { ...(v.playerData || {}), ...LEGEND_LOOK, num: LEGEND.num, surname: LEGEND.surname, display: 'K. Kmiecik', legend: true };
     if (v.partColors) {
@@ -222,9 +216,60 @@ class LegendMorph {
   }
 
   finish() {
+    if (this.reverted) return;
     this.wipe(1);
     this.swap();
   }
+
+  /** Back to the man he was (after the goal and the celebration: the kickoff; or a shot cut short). */
+  revert() {
+    if (this.reverted) return;
+    this.reverted = true;
+    const v = this.v;
+    const fig = this.fig;
+    const parts = fig.parts;
+    if (this.oldBack) parts.mTorsoB.map = this.oldBack;
+    this.tex.dispose();
+    const o = this._orig;
+    if (this.swapped && o) {
+      if (this._skinTex) {
+        if (o.skinHex) parts.mSkin?.color.set(o.skinHex);
+        if (o.torsoF && parts.mTorsoF) parts.mTorsoF.map = o.torsoF;
+        if (o.legsB && parts.mLegsB) parts.mLegsB.map = o.legsB;
+      }
+      restyleKlocuchHair(fig.root, fig.head, fig.dims, o.hairStyle, o.hairHex);
+      if (o.face && parts.mFace) {
+        const legendFace = v.faceController;
+        parts.mFace.map = o.face.texture;
+        v.faceController = o.face;
+        if (v._face) v._face.lastExpr = null;
+        if (legendFace !== o.face) legendFace?.dispose?.();
+      }
+      if (v._legendOrig) v.playerData = v._legendOrig;
+      setNametag(v, v.playerData || {});
+      if (v.partColors && o.partColors) Object.assign(v.partColors, o.partColors);
+    }
+    v._legendOrig = null;
+    if (v._legend === this) v._legend = null;
+  }
+}
+
+/** A fresh nametag sprite for `data` in place of the visual's current one. */
+function setNametag(v, data) {
+  if (!v.nametagSprite) return;
+  const tag = createNametagSprite(data, v.team, v.isGkKit);
+  const o = v.nametagSprite;
+  tag.sprite.position.copy(o.position);
+  tag.sprite.scale.copy(o.scale);
+  tag.sprite.visible = o.visible;
+  tag.mat.opacity = v.nametagMat?.opacity ?? tag.mat.opacity;
+  o.parent?.add(tag.sprite);
+  o.parent?.remove(o);
+  v.nametagTex?.dispose?.();
+  v.nametagMat?.dispose?.();
+  v.nametagSprite = tag.sprite;
+  v.nametagTex = tag.tex;
+  v.nametagMat = tag.mat;
 }
 
 /**

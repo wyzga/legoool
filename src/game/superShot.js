@@ -25,7 +25,8 @@
 //
 // LEGENDA: the 3rd super shot of a match (superCount) first turns the shooter into Kazimierz Kmiecik (10
 // KMIECIK on his back, the 1970s mop, the face: scene/legendLook.js), then the ATOMOWE UDERZENIE volley,
-// its freeze-frame seen from three cameras (game/legendPaths.js: timings, poses, cameras).
+// its freeze-frame seen from three cameras (game/legendPaths.js: timings, poses, cameras). He stays
+// Kmiecik through the goal, the replay and the celebration; the kickoff (_finish) brings the man back.
 //
 // Debug: ?supershot=fill keeps the stars full; ?debug=1 exposes window.__superShot
 // (fill(), status(), aimAt(y, z), fire(), forceVariant('classic' | 'juggle' | 'one2' | 'legend')).
@@ -1428,8 +1429,8 @@ export class SuperShot {
       gv.bodyPivot.rotation.y = 0;
     }
     this._releaseShooterPose();
-    // a LEGENDA cut short still ends as Kmiecik
-    if (this._legendMorph) this._legendMorph.finish();
+    // the kickoff after the goal and its celebration (or a shot cut short): Kmiecik goes, the man he was is back
+    if (this._legendMorph) this._legendMorph.revert();
     this._legendMorph = null;
     if (this.engine.ball) this.engine.ball.superShot = false;
     this.engine.userControlLock = false;
