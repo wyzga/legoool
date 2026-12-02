@@ -1240,6 +1240,9 @@ async function bootstrap() {
         getClub,
         world,
         engine,
+        get audio() {
+          return audio;
+        },
         startQuickMatch: () => beginMatch({ ...draftScreen.getSettings(), redSquad: draftScreen.squads.red.slice(0, 6), blueSquad: draftScreen.squads.blue.slice(0, 6) }),
         get appMode() {
           return appMode;
@@ -1393,6 +1396,7 @@ async function bootstrap() {
           onlineCine?.update(state, dt, onlineSuperFx?.timeScale ?? 1);
           foulCam?.preUpdate(state.paused ? 0 : dt);
           foulCam?.update(state, state.paused ? 0 : dt);
+          audio?.updateMatch?.(state, onlineMyTeam || 'red'); // "Che sera sera" late in 2nd half when leading online too
           world.timeScale = onlineSuperFx?.timeScale ?? 1;
           world.frozen = Boolean(state.paused);
           world.syncState(state, dt);
@@ -1424,6 +1428,7 @@ async function bootstrap() {
         rainbowCam?.update(state, fxDt);
         foulCam?.update(state, fxDt);
         celebrations?.update(state, fxDt);
+        audio?.updateMatch?.(state, 'red'); // "Che sera sera" late in the second half when we lead
         world.timeScale =
           (superShot ? superShot.timeScale : 1) *
           (hyperShot ? hyperShot.timeScale : 1) *

@@ -1,21 +1,33 @@
 // MatchAudio — Web Audio API controller with HTMLAudio fallback for the Night LEGO Stadium match.
-// Loads /assets/audio/{ambient,doping,cheer,kick1,kick2,ooh,whistle}.mp3
+// Loads /assets/audio/{ambient,doping,cheer,kick1,kick2,ooh,whistle,che_sera}.mp3
 // The match crowd loop is `doping` (Wisła fans' chant); `ambient` is only the fallback if it fails to decode.
 // Auto-unlocks cleanly on first user gesture with zero unhandled promise rejections.
 
 import { RIVAL_GOAL_SILENCE, isRivalGoalSilence } from './rivalGoalSilence.js';
 
-const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle'];
+const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera'];
 
 // doping.mp3 = 0.1 s of wrap-around padding + seamless loop + 0.1 s padding (hides MP3 encoder delay)
 const DOPING_LOOP_START = 0.1;
-const DOPING_LOOP_LENGTH = 169.127007; // 7458501 samples @ 44.1 kHz
+const DOPING_LOOP_LENGTH = 226.427007; // 9985431 samples @ 44.1 kHz
 const CROWD_VOLUME = 0.32;
 // Goal duck: the chant drops under the cheer SFX, then comes back
 const DUCK_LEVEL = 0.45;
 const DUCK_ATTACK_SEC = 0.15;
 const DUCK_HOLD_SEC = 4.5;
 const DUCK_RELEASE_SEC = 2.0;
+// Victory chant ("Che sera sera, Wisełka 3 punkty ma"): once per match, late in the second half with
+// our side ahead, the stands sing it over the doping (which drops to `bed` under it). An equaliser or
+// a rival goal cuts it. che_sera.mp3 is optional: without it nothing happens.
+const VICTORY_CHANT = Object.freeze({
+  name: 'che_sera',
+  volume: 0.46, // che_sera.mp3 is matched to doping's -18.4 LUFS, so 0.46 sits cleanly proud over CROWD_VOLUME (0.32)
+  bed: 0.3, // doping level (fraction of the crowd volume) while it plays
+  fadeIn: 1.2,
+  fadeOut: 1.5,
+  restoreSec: 2.5, // doping back up afterwards
+  remainingFrac: 0.2, // starts in the last 20% of the second half (~the last 9 match minutes)
+});
 // 'shot' event kinds struck with the boot in open play or from a set piece (playShotImpact)
 const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'penalty', 'free_kick']);
 
@@ -35,6 +47,9 @@ export class MatchAudio {
     this.duckTimer = null;
     this.silenceTimers = [];
     this.murmur = null; // quiet crowd murmur under the silence after a rival goal (Twierdza)
+    this.chant = null; // victory chant playing: { src, gain }
+    this._chantDone = false; // sung (or cut) this match
+    this._chantClock = null; // last match clock seen (a drop = new match / restart)
     this.loaded = false;
 
     this.muted = false;
@@ -240,6 +255,7 @@ export class MatchAudio {
     this.ambientWanted = false;
     clearTimeout(this.duckTimer);
     this._clearSilence();
+    this.stopVictoryChant(0.3, false);
     if (this.ambientSource) {
       try {
         this.ambientSource.stop();
@@ -264,8 +280,109 @@ export class MatchAudio {
     }
   }
 
+  /** Doping level the crowd returns to: lower while the victory chant is sung over it. */
+  _crowdFull() {
+    return this.ambientVolume * (this.chant ? VICTORY_CHANT.bed : 1);
+  }
+
+  _rampAmbient(target, sec) {
+    if (this.ambientGain && this.ctx) {
+      try {
+        const g = this.ambientGain.gain;
+        const t = this.ctx.currentTime;
+        const now = g.value;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(now, t);
+        g.linearRampToValueAtTime(target, t + sec);
+      } catch {
+        // cosmetic
+      }
+    } else if (this.ambientHtml) {
+      this.ambientHtml.volume = target;
+    }
+  }
+
+  /**
+   * Per frame during an offline match: starts the victory chant once, late in the second half with
+   * `myTeam` ahead; cuts it if the lead is gone.
+   */
+  updateMatch(state, myTeam = 'red') {
+    if (!state || this.disposed) return;
+    const clock = Number(state.clockSec) || 0;
+    if (this._chantClock != null && clock + 1 < this._chantClock) this._chantDone = false; // new match / restart
+    this._chantClock = clock;
+    const opp = myTeam === 'red' ? 'blue' : 'red';
+    const lead = (state.score?.[myTeam] ?? 0) - (state.score?.[opp] ?? 0);
+    if (this.chant && lead <= 0) {
+      this.stopVictoryChant();
+      return;
+    }
+    if (this._chantDone || this.chant || lead <= 0) return;
+    if (state.half !== 2 || state.extraTime || state.paused || state.phase !== 'playing') return;
+    const H = Number(state.halfDurationSec) || 0;
+    if (H <= 0 || H * 2 - clock > H * VICTORY_CHANT.remainingFrac) return;
+    this._chantDone = this.playVictoryChant();
+  }
+
+  /** Starts che_sera.mp3 over the lowered doping. Web Audio only; false when it cannot play. */
+  playVictoryChant() {
+    const C = VICTORY_CHANT;
+    const buf = this.buffers.get(C.name);
+    const ctx = this.ctx;
+    if (this.disposed || this.chant || !buf || !ctx || !this.masterGain) return false;
+    try {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      const t = ctx.currentTime;
+      const out = Math.max(0.1, Math.min(C.fadeOut, buf.duration / 4));
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(C.volume, t + C.fadeIn);
+      gain.gain.setValueAtTime(C.volume, t + Math.max(C.fadeIn, buf.duration - out));
+      gain.gain.linearRampToValueAtTime(0.0001, t + buf.duration);
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(t);
+      const chant = { src, gain };
+      src.onended = () => {
+        try {
+          gain.disconnect();
+        } catch {}
+        if (this.chant === chant) {
+          this.chant = null;
+          if (this.ambientWanted) this._rampAmbient(this.ambientVolume, C.restoreSec);
+        }
+      };
+      this.chant = chant;
+      this._rampAmbient(this.ambientVolume * C.bed, C.fadeIn);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Fades the victory chant out (equaliser, rival goal, leaving the match). */
+  stopVictoryChant(fadeSec = VICTORY_CHANT.fadeOut, restore = true) {
+    const chant = this.chant;
+    if (!chant) return;
+    this.chant = null;
+    this._chantDone = true;
+    try {
+      const t = this.ctx.currentTime;
+      const g = chant.gain.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(0.0001, t + fadeSec);
+      chant.src.stop(t + fadeSec + 0.05);
+    } catch {
+      // already stopped
+    }
+    if (restore && this.ambientWanted) this._rampAmbient(this.ambientVolume, VICTORY_CHANT.restoreSec);
+  }
+
   _duckAmbient() {
-    const full = this.ambientVolume;
+    const full = this._crowdFull();
     const low = full * DUCK_LEVEL;
     if (this.ambientGain && this.ctx) {
       try {
@@ -313,6 +430,7 @@ export class MatchAudio {
   playRivalGoalSilence() {
     if (this.disposed) return;
     const { fadeSec, holdSec, returnSec, floor } = RIVAL_GOAL_SILENCE;
+    this.stopVictoryChant(0.4, false); // the stands go quiet: no "3 punkty" any more
     const full = this.ambientVolume;
     const low = full * floor;
     this._clearSilence();
