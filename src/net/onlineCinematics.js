@@ -12,7 +12,9 @@
 //              or one of the looks from superShotPaths.js instead of the wind-up: 'juggle' (ATOMOWE
 //              UDERZENIE, keepy-ups and a volley at the top of a leap) / 'one2' (KLEPKA Z WOLEJA, a pass to
 //              a team-mate and a volley of his chip back): the server places everybody, here the poses,
-//              the camera and the sounds
+//              the camera and the sounds; a side's 3rd super shot is the LEGENDA ('legend' phase first:
+//              the shooter turns into Kmiecik, game/legendPaths.js + scene/legendLook.js, then the juggle,
+//              struck in a long freeze-frame seen from three cameras)
 //              -> freeze-frame punch-in -> chase cam -> reverse shot from the goal (SUPER OBRONA QTE
 //              is played here too) -> net shot after a goal / hold after a save -> hand back.
 // Hyper shot:  QTE (slow push-in to a low side-on view, swirl) -> strike (rings, title, acrobatic
@@ -30,6 +32,8 @@ import {
   variantMateLimbs,
   goalDirXZ,
 } from '../game/superShotPaths.js';
+import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from '../game/legendPaths.js';
+import { startLegendMorph } from '../scene/legendLook.js';
 
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.GOAL_HALF_WIDTH;
@@ -194,6 +198,7 @@ export class OnlineCinematics {
           this._onPhase(c, state);
         }
         c.seq = seq;
+        if (seq.legend) c.legend = true; // (also when the intro was missed)
       } else if (!c.ended) {
         c.ended = true;
         c.holdT = 0;
@@ -211,7 +216,8 @@ export class OnlineCinematics {
 
     const cc = this.cur;
     const ballPos = this._ballPos(state);
-    const fxScale = cc?.phase === 'flight' && cc.kind === 'super_shot' && cc.phaseT < SS_FREEZE_SEC ? 0.06 : Math.max(timeScale, 0.05);
+    const inFreeze = cc?.phase === 'flight' && cc.kind === 'super_shot' && cc.phaseT < this._freezeSec(cc);
+    const fxScale = inFreeze ? (cc.legend ? LT.FX_SCALE : 0.06) : cc?.phase === 'legend' ? 0.6 : Math.max(timeScale, 0.05);
     if (cc) {
       this._bindVisuals(cc);
       if (cc.kind === 'super_shot') this._superCamera(cc, state, rt);
@@ -337,7 +343,31 @@ export class OnlineCinematics {
         this.sfx?.setMuffle?.(0.55, 0.2);
         this.sfx?.chargeUp?.(SS_STRIKE_SEC);
         pf?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
+      } else if (c.phase === 'legend') {
+        c.legend = true;
+        c.legendStage = 0;
+        c.legendCut = -1;
+        c.fx.showReticle(false);
+        c.hud.cine(true);
+        c.hud.title(false);
+        c.hud.theme?.({ word: LEGEND.word, team: c.team === 'blue' ? 'blue' : 'red', sub: LEGEND.name });
+        const shooter = this._player(state, c.seq.shooterId);
+        c.camSide = this._cameraSide(c, shooter, c.seq.aim?.z ?? 0);
+        if (shooter) c.shooterRef = { x: shooter.pos.x, z: shooter.pos.z };
+        const pose = c.fx.pose;
+        c.legendFrom = pose?.position
+          ? { pos: pose.position.clone(), look: pose.lookAt.clone(), fov: pose.fov ?? 40 }
+          : null;
+        this.sfx?.setHeartbeat?.(false);
+        this.sfx?.setMuffle?.(0.55, 0.2);
+        this.sfx?.chargeUp?.(LT.SWAP_AT);
+        pf?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
       } else if (isVariantPhase(c.phase)) {
+        if (c.legend) {
+          c.morph?.finish();
+          c.hud.title(false);
+          this.world.postfx?.pulse?.('cut', 0.6);
+        }
         c.variant = c.phase;
         c.vgeo = c.seq.vgeo || null;
         c.mateId = c.seq.mateId ?? null;
@@ -345,7 +375,7 @@ export class OnlineCinematics {
         c.fx.showReticle(false);
         c.hud.cine(true);
         if (!c.mine) c.hud.title(false);
-        c.hud.theme?.({ word: VARIANT_WORDS[c.variant], team: c.team === 'blue' ? 'blue' : 'red', sub: c.seq.shooterName || '' });
+        c.hud.theme?.({ word: VARIANT_WORDS[c.variant], team: c.team === 'blue' ? 'blue' : 'red', sub: c.legend ? LEGEND.name : c.seq.shooterName || '' });
         const shooter = this._player(state, c.seq.shooterId);
         c.camSide = this._cameraSide(c, shooter, c.seq.aim?.z ?? 0);
         if (shooter) c.shooterRef = { x: shooter.pos.x, z: shooter.pos.z };
@@ -394,6 +424,7 @@ export class OnlineCinematics {
     if (!c) return;
     this._ended?.add(c.id);
     if (this._ended && this._ended.size > 24) this._ended = new Set([c.id]);
+    c.morph?.finish();
     const w = this.world;
     const cc = w.cameraController;
     if (cc?.cinematic === c.fx.pose) cc.setCinematic(null);
@@ -457,7 +488,7 @@ export class OnlineCinematics {
     fx.setIgnite(1.0);
     fx.shake(0.45);
     c.hud.flash(1);
-    c.hud.title(true, evt.shooterName || c.seq.shooterName || '');
+    c.hud.title(true, c.legend ? LEGEND.name : evt.shooterName || c.seq.shooterName || '');
     const pf = this.world.postfx;
     pf?.pulse('flash', 1.3);
     pf?.setGrade({ saturation: 1.35, tint: [1.05, 1.0, 1.08] }, { rate: 3 });
@@ -651,6 +682,15 @@ export class OnlineCinematics {
       return;
     }
 
+    if (c.phase === 'legend') {
+      this._legendStep(c, state);
+      const f = this._fwd(c, sx, sz, aim.z);
+      const cam = legendIntroCamera(c.phaseT, { x: sx, z: sz }, f, L, { pos, look }, c.legendFrom);
+      fx.setCamera(pos, look, cam.fov, cam.roll);
+      pf?.setFocus(c.shooterVisual?.root || look, 0.6);
+      return;
+    }
+
     if (isVariantPhase(c.phase)) {
       this._variantStep(c, state);
       this._variantCamera(c, state, false);
@@ -672,7 +712,11 @@ export class OnlineCinematics {
 
     // flight / save_qte
     if (c.x0 == null) c.x0 = this._ballPos(state).x;
-    const freeze = c.phase === 'flight' && c.strikeT >= 0 && c.t - c.strikeT < SS_FREEZE_SEC;
+    const freeze = c.phase === 'flight' && c.strikeT >= 0 && c.t - c.strikeT < this._freezeSec(c);
+    if (freeze && c.legend) {
+      this._legendFreeze(c, state, sx, sz);
+      return;
+    }
     if (freeze && c.variant) {
       this._variantCamera(c, state, true);
       return;
@@ -685,7 +729,7 @@ export class OnlineCinematics {
       fx.setCamera(pos, look, 30, 0.07 * (L.z * D < 0 ? 1 : -1));
       return;
     }
-    if (c.strikeT >= 0 && !c.titleOff && c.t - c.strikeT > SS_FREEZE_SEC + 0.55) {
+    if (c.strikeT >= 0 && !c.titleOff && c.t - c.strikeT > this._freezeSec(c) + 0.55) {
       c.titleOff = true;
       c.hud.title(false);
     }
@@ -954,6 +998,10 @@ export class OnlineCinematics {
     let lift = 0;
     const ph = c.phase;
     if (c.variant) this._pinToState(c, v, c.seq.shooterId);
+    if (ph === 'legend') {
+      this._applyLimbs(v, legendIntroLimbs(c.phaseT, c.t));
+      return;
+    }
     if (isVariantPhase(ph) && c.strikeT < 0) {
       this._applyLimbs(v, variantShooterLimbs(c.variant, c.phaseT, c.t));
       return;
@@ -984,7 +1032,8 @@ export class OnlineCinematics {
     } else {
       const since = c.strikeT >= 0 ? c.t - c.strikeT : 0;
       const s = c.variant ? 1 : smooth(0, 0.07, since); // the swing itself (a variant is already through it)
-      const r = smooth(SS_FREEZE_SEC + 0.05, SS_FREEZE_SEC + 1.2, since); // relax after the freeze
+      const fz = this._freezeSec(c);
+      const r = smooth(fz + 0.05, fz + 1.2, since); // relax after the freeze
       legR = lerp(lerp(1.5, -1.7, s), -0.3, r);
       legL = lerp(lerp(-0.18, 0.25, s), 0, r);
       armL = lerp(lerp(-1.6, 0.7, s), -0.2, r);
@@ -1105,6 +1154,76 @@ export class OnlineCinematics {
     }
   }
 
+  /** Real s of the freeze-frame after the strike (the LEGENDA's is long: three cameras). */
+  _freezeSec(c) {
+    return c?.legend ? LT.FREEZE_SEC : SS_FREEZE_SEC;
+  }
+
+  /** LEGENDA intro: the back print rewrites itself, the flash (hair + face), the title (the server holds him). */
+  _legendStep(c, state) {
+    const t = c.phaseT;
+    const fx = c.fx;
+    const s = this._player(state, c.seq.shooterId);
+    if (!c.morph && c.shooterVisual) c.morph = startLegendMorph(c.shooterVisual, this.world.playerFactory);
+    const chest = this._v.set(s?.pos.x ?? c.shooterRef.x, 1.45, s?.pos.z ?? c.shooterRef.z);
+    fx.setGather?.(t < LT.SWAP_AT ? smooth(0.1, LT.SWAP_AT - 0.2, t) : 0, chest);
+    if (c.legendStage === 0 && t >= LT.WIPE_AT) {
+      c.legendStage = 1;
+      this.sfx?.whoosh?.(LT.WIPE_SEC + 0.2, { from: 500, to: 4200, vol: 0.2, q: 2.2 });
+    }
+    if (c.legendStage === 1) {
+      c.morph?.wipe((t - LT.WIPE_AT) / LT.WIPE_SEC);
+      if (t >= LT.SWAP_AT) {
+        c.legendStage = 2;
+        c.morph?.swap();
+        c.hud.flash(1);
+        this.world.postfx?.pulse?.('flash', 1.6);
+        fx.ring?.(chest.clone(), UP, { from: 0.4, to: 6, dur: 0.8, color: GOLD });
+        fx.ring?.(new THREE.Vector3(chest.x, 0.06, chest.z), UP, { from: 0.6, to: 11, dur: 1.1, color: ORANGE, delay: 0.06 });
+        fx.shake(0.35);
+        this.sfx?.impact?.();
+        this.audio?.playCheer?.();
+      }
+    }
+    if (c.legendStage === 2 && t >= LT.TITLE_AT) {
+      c.legendStage = 3;
+      c.hud.title(true, LEGEND.name);
+    }
+    if (c.legendStage === 3 && t >= LT.TITLE_OFF) {
+      c.legendStage = 4;
+      c.hud.title(false);
+    }
+  }
+
+  /** The LEGENDA's freeze-frame: three cameras, each cut re-firing the rings / flash / bang. */
+  _legendFreeze(c, state, sx, sz) {
+    const fx = c.fx;
+    const pf = this.world.postfx;
+    const s = this._player(state, c.seq.shooterId);
+    const ay = Math.max(0, s?.pos.y ?? 0);
+    const aimZ = c.seq.aim?.z ?? 0;
+    const f = goalDirXZ(c.GX, aimZ, sx, sz);
+    const b = this._ballPos(state);
+    const t = c.t - c.strikeT;
+    const cut = legendCut(t);
+    if (cut !== c.legendCut) {
+      c.legendCut = cut;
+      if (cut > 0) {
+        const d3 = new THREE.Vector3(c.GX - b.x, (c.seq.aim?.y ?? 1.5) - b.y, aimZ - b.z).normalize();
+        pf?.pulse?.('cut', 0.7);
+        pf?.pulse?.('flash', 0.35);
+        c.hud.flash(0.3);
+        fx.ring?.(b.clone(), d3, { from: 0.5, to: 8, dur: 0.7, color: GOLD });
+        fx.ring?.(new THREE.Vector3(sx, 0.06, sz), UP, { from: 1, to: 13, dur: 0.8, color: ORANGE });
+        fx.shake(0.6);
+        this.sfx?.impact?.();
+      }
+    }
+    const cam = legendFreezeCamera(t, { x: sx, z: sz }, ay, b, f, c.camSide, { pos: this._camPos, look: this._camLook }, c.dir);
+    fx.setCamera(this._camPos, this._camLook, cam.fov, cam.roll);
+    pf?.setFocus(c.shooterVisual?.root || this._camLook, 0.85);
+  }
+
   _player(state, id) {
     if (!state?.players || id == null) return null;
     for (const p of state.players) if (p.id === id) return p;
@@ -1147,7 +1266,7 @@ export class OnlineCinematics {
     const vl = Math.hypot(vx, vz) || 1;
     const keep = new Set([c.seq.gkId]);
     // the juggler is still up in the air in front of the ball-chase camera (offline hides him too)
-    const hideJuggler = c.variant === 'juggle' && !c.cut && c.phase === 'flight' && c.strikeT >= 0 && c.t - c.strikeT > SS_FREEZE_SEC;
+    const hideJuggler = c.variant === 'juggle' && !c.cut && c.phase === 'flight' && c.strikeT >= 0 && c.t - c.strikeT > this._freezeSec(c);
     if (!hideJuggler) keep.add(c.seq.shooterId);
     if (c.mateId != null && isVariantPhase(c.phase)) keep.add(c.mateId);
     for (const [id, v] of map) {

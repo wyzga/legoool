@@ -23,8 +23,12 @@
 // main.js: preUpdate(dt) -> time scale for engine.update, update(state, dt) before world.syncState,
 // world.timeScale = superShot.timeScale, handleEvent(evt), deferCelebration(fn), resetMatch(), cancel().
 //
+// LEGENDA: the 3rd super shot of a match (superCount) first turns the shooter into Kazimierz Kmiecik (10
+// KMIECIK on his back, the 1970s mop, the face: scene/legendLook.js), then the ATOMOWE UDERZENIE volley,
+// its freeze-frame seen from three cameras (game/legendPaths.js: timings, poses, cameras).
+//
 // Debug: ?supershot=fill keeps the stars full; ?debug=1 exposes window.__superShot
-// (fill(), status(), aimAt(y, z), fire()).
+// (fill(), status(), aimAt(y, z), fire(), forceVariant('classic' | 'juggle' | 'one2' | 'legend')).
 //
 // The class is also the base of the rival's (blue AI) super shot at our goal — rivalSuperShot.js:
 // constructed with team 'blue' (+ the red instance's fx / sfx / hud shared), it overrides the stars,
@@ -39,6 +43,8 @@ import { SuperShotAudio } from './superShotAudio.js';
 import { SuperShotFx } from '../scene/superShotFx.js';
 import { SuperShotHud } from '../ui/superShotHud.js';
 import { pickVariant, variantDuration, startVariant, stepVariant, variantFlight, poseVariant, cameraVariant, releaseVariant } from './superShotVariants.js';
+import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from './legendPaths.js';
+import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
 
 export const SUPER_TUNING = Object.freeze({
   STARS: 3, // ball wins needed
@@ -100,9 +106,12 @@ const CORNERS = [
   { y: T.TARGET_Y_MIN, z: -T.TARGET_Z_MAX },
 ];
 
-const PRE_GOAL = new Set(['aim', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2']);
+const PRE_GOAL = new Set(['aim', 'legend', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2']);
 // the shot's own build-up phases (classic wind-up, superShotVariants.js juggle / one-two): keeper scripted, world slowed
-const BUILD_UP = new Set(['windup', 'strike', 'juggle', 'one2']);
+const BUILD_UP = new Set(['legend', 'windup', 'strike', 'juggle', 'one2']);
+
+const LEGEND_GOLD = new THREE.Color('#ffd76a');
+const LEGEND_ORANGE = new THREE.Color('#ff8a1f');
 
 // share of super shot goals that rip a hole in the net (stadium AnimatedGoal._startTear)
 const NET_TEAR_CHANCE = 0.38;
@@ -130,6 +139,8 @@ export class SuperShot {
     if (human && (this.debugFill || params?.get('debug') === '1')) window.__superShot = this;
 
     this.stars = this.debugFill ? T.STARS : 0;
+    this.superCount = 0; // super shots fired this match (the LEGEND.AT-th one: game/legendPaths.js)
+    this.legend = false;
     this.phase = 'idle';
     this.timeScale = 1;
     this.t = 0;
@@ -178,6 +189,7 @@ export class SuperShot {
   resetMatch() {
     this.cancel();
     this.stars = this.debugFill ? T.STARS : 0;
+    this.superCount = 0;
     this._bluePass = false;
     this._prevOwnerId = null;
     this.hud.setStars(this.stars, this.stars >= T.STARS);
@@ -232,6 +244,8 @@ export class SuperShot {
     return {
       phase: this.phase,
       variant: this.variant || null,
+      legend: Boolean(this.legend),
+      superCount: this.superCount,
       t: +this.t.toFixed(3),
       stars: this.stars,
       timeScale: +this.timeScale.toFixed(3),
@@ -258,7 +272,9 @@ export class SuperShot {
 
   /** Debug: next super shot's look ('classic' | 'juggle' | 'one2'; null = random). */
   forceVariant(k = null) {
-    this._forcedVariant = k;
+    // 'legend': the next one is the LEGENDA whatever the count
+    this._forcedLegend = k === 'legend';
+    this._forcedVariant = k === 'legend' ? null : k;
     return k;
   }
 
@@ -587,16 +603,147 @@ export class SuperShot {
     if (rushed) gk.pos.x = this.gkX;
     this._hideOccluders(s);
 
-    // the look of this one (red only): classic wind-up, keepy-ups + leap, or a one-two and a volley
-    this.variant = this.team === 'red' ? pickVariant(this) : 'classic';
-    if (this.variant !== 'classic') startVariant(this);
+    // the look of this one (red only): classic wind-up, keepy-ups + leap, or a one-two and a volley;
+    // the 3rd of the match: the LEGENDA (he becomes Kmiecik first, then the atomic volley)
+    if (this.team === 'red') this.superCount += 1;
+    const v = this.shooterVisual;
+    this.legend =
+      this.team === 'red' && (this._forcedLegend || this.superCount === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
+    this._forcedLegend = false;
+    if (this.legend) {
+      this.variant = 'juggle';
+      this._lastVariant = 'juggle';
+      this._legendStart();
+    } else {
+      this.variant = this.team === 'red' ? pickVariant(this) : 'classic';
+      if (this.variant !== 'classic') startVariant(this);
+    }
 
     this.sfx.setHeartbeat(false);
     this.sfx.setMuffle(0.55, 0.2);
-    this.sfx.chargeUp(this.variant === 'classic' ? T.WINDUP_SEC + T.STRIKE_SEC : variantDuration(this.variant));
+    this.sfx.chargeUp(this.legend ? LT.SWAP_AT : this.variant === 'classic' ? T.WINDUP_SEC + T.STRIKE_SEC : variantDuration(this.variant));
     this.world.postfx?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
     e.rumble?.({ duration: 900, strong: 0.15, weak: 0.45 });
     e.input.consumeActions();
+  }
+
+  // ===========================================================================
+  // LEGENDA (game/legendPaths.js, scene/legendLook.js)
+  // ===========================================================================
+  _legendStart() {
+    this.phase = 'legend';
+    this.t = 0;
+    this._legendMorph = startLegendMorph(this.shooterVisual, this.world.playerFactory);
+    this._legendStage = 0;
+    this._legendCut = -1;
+    this._legendHidCut = -1;
+    const fx = this.fx;
+    this._legendFrom = { pos: fx.basePos.clone(), look: fx.baseLook.clone(), fov: fx.baseFov };
+    this._hideNear(this.shooter, 4.6);
+    this.hud.theme?.({ word: LEGEND.word, sub: LEGEND.name });
+  }
+
+  /** One real-time frame of the intro (preUpdate): the print, the flash, the title, then the keepy-ups. */
+  _legendStep() {
+    const t = this.t;
+    const s = this.shooter;
+    const m = this._legendMorph;
+    const chest = this._v3 || (this._v3 = new THREE.Vector3());
+    chest.set(s.pos.x, 1.45, s.pos.z);
+    this.fx.setGather(t < LT.SWAP_AT ? smooth(0.1, LT.SWAP_AT - 0.2, t) : 0, chest);
+    if (this._legendStage === 0 && t >= LT.WIPE_AT) {
+      this._legendStage = 1;
+      this.sfx.whoosh(LT.WIPE_SEC + 0.2, { from: 500, to: 4200, vol: 0.2, q: 2.2 });
+    }
+    if (this._legendStage === 1) {
+      m?.wipe((t - LT.WIPE_AT) / LT.WIPE_SEC);
+      if (t >= LT.SWAP_AT) {
+        this._legendStage = 2;
+        m?.swap();
+        this.hud.flash(1);
+        this.world.postfx?.pulse('flash', 1.6);
+        this.fx.ring(chest, this._v.set(0, 1, 0), { from: 0.4, to: 6, dur: 0.8, color: LEGEND_GOLD });
+        this.fx.ring(this._v2.set(s.pos.x, 0.06, s.pos.z), this._v.set(0, 1, 0), { from: 0.6, to: 11, dur: 1.1, color: LEGEND_ORANGE, delay: 0.06 });
+        this.fx.shake(0.35);
+        this.sfx.impact();
+        this.matchAudio?.playCheer?.();
+        this.engine.rumble?.({ duration: 600, strong: 0.8, weak: 0.8 });
+      }
+    }
+    if (this._legendStage === 2 && t >= LT.TITLE_AT) {
+      this._legendStage = 3;
+      this.hud.title(true);
+    }
+    if (this._legendStage === 3 && t >= LT.TITLE_OFF) {
+      this._legendStage = 4;
+      this.hud.title(false);
+    }
+    if (t >= LT.INTRO_SEC) {
+      m?.finish();
+      this.world.postfx?.pulse('cut', 0.6);
+      this._hideOccluders(s); // the side-on keepy-up camera's own
+      startVariant(this); // phase 'juggle', t = 0
+      this.hud.theme?.({ word: 'Atomowe uderzenie!', sub: LEGEND.name });
+      this.sfx.chargeUp(variantDuration('juggle'));
+    }
+  }
+
+  /** The freeze-frame from three cameras: every cut re-fires the strike's rings / flash / bang. */
+  _legendFreezeStep() {
+    const cut = legendCut(this.t);
+    if (cut === this._legendCut) return;
+    this._legendCut = cut;
+    if (cut === 0) return; // the strike itself just fired them
+    const b = this._ballPos();
+    const bv = this.engine.ball.vel;
+    const dir = this._v2.set(bv.x, bv.y, bv.z).normalize();
+    this.world.postfx?.pulse('cut', 0.7);
+    this.world.postfx?.pulse('flash', 0.35);
+    this.hud.flash(0.3);
+    this.fx.ring(b, dir, { from: 0.5, to: 8, dur: 0.7, color: LEGEND_GOLD });
+    const up = this._v3 || (this._v3 = new THREE.Vector3());
+    this.fx.ring(this._v.set(this.shooter.pos.x, 0.06, this.shooter.pos.z), up.set(0, 1, 0), { from: 1, to: 13, dur: 0.8, color: LEGEND_ORANGE });
+    this.fx.shake(0.6);
+    this.sfx.impact();
+    this.engine.rumble?.({ duration: 300, strong: 0.9, weak: 0.9 });
+  }
+
+  /** Anyone standing right in front of a camera at pos looking at look (not the shooter / keeper). */
+  _hideFromCamera(pos, look) {
+    this._showOccluders();
+    this._hidden = [];
+    const map = this.world.playerById;
+    const vx = look.x - pos.x;
+    const vz = look.z - pos.z;
+    const vl = Math.hypot(vx, vz) || 1;
+    for (const p of this.engine.players) {
+      if (p === this.shooter || p === this.gk) continue;
+      const dx = p.pos.x - pos.x;
+      const dz = p.pos.z - pos.z;
+      const along = (dx * vx + dz * vz) / vl;
+      const across = Math.abs((dx * -vz + dz * vx) / vl);
+      if (!(along > -1.5 && along < 4.5 && across < 1.6 + along * 0.3)) continue;
+      const v = map?.get(p.id);
+      if (v?.root?.visible) {
+        v.root.visible = false;
+        this._hidden.push(v);
+      }
+    }
+  }
+
+  /** The close intro cameras circle him: anyone within r of him is hidden until the keepy-ups. */
+  _hideNear(s, r) {
+    this._showOccluders();
+    this._hidden = [];
+    const map = this.world.playerById;
+    for (const p of this.engine.players) {
+      if (p === s || Math.hypot(p.pos.x - s.pos.x, p.pos.z - s.pos.z) > r) continue;
+      const v = map?.get(p.id);
+      if (v?.root?.visible) {
+        v.root.visible = false;
+        this._hidden.push(v);
+      }
+    }
   }
 
   _holdBall() {
@@ -868,6 +1015,8 @@ export class SuperShot {
       pitch = lerp(-0.22, 0.32, e);
       roll = lerp(-0.08, 0.06, e);
       lift = lerp(0.12, 0.25, e);
+    } else if (ph === 'legend') {
+      ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = legendIntroLimbs(t, this.fx.time));
     } else if (ph === 'juggle' || ph === 'one2') {
       const o = poseVariant(this);
       if (o) ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = o);
@@ -1039,6 +1188,12 @@ export class SuperShot {
           ts = 0;
         }
         break;
+      case 'legend':
+        this._holdBall();
+        e.input.consumeActions();
+        ts = T.WINDUP_TIME_SCALE;
+        this._legendStep();
+        break;
       case 'juggle':
       case 'one2':
         e.input.consumeActions();
@@ -1049,7 +1204,8 @@ export class SuperShot {
       case 'freeze':
         e.input.consumeActions();
         ts = 0;
-        if (this.t >= T.FREEZE_SEC) {
+        if (this.legend) this._legendFreezeStep();
+        if (this.t >= (this.legend ? LT.FREEZE_SEC : T.FREEZE_SEC)) {
           this.phase = 'flight';
           this.t = 0;
           this.flightReal = 0;
@@ -1152,7 +1308,7 @@ export class SuperShot {
     }
 
     this._updateCamera(d);
-    const fxScale = this.phase === 'freeze' ? 0.08 : Math.max(this.timeScale, 0.05);
+    const fxScale = this.phase === 'freeze' ? (this.legend ? LT.FX_SCALE : 0.08) : this.phase === 'legend' ? 0.6 : Math.max(this.timeScale, 0.05);
     this.fx.update(d, paused ? 0 : d * fxScale, this._ballPos());
     this.sfx.update(d);
   }
@@ -1272,6 +1428,9 @@ export class SuperShot {
       gv.bodyPivot.rotation.y = 0;
     }
     this._releaseShooterPose();
+    // a LEGENDA cut short still ends as Kmiecik
+    if (this._legendMorph) this._legendMorph.finish();
+    this._legendMorph = null;
     if (this.engine.ball) this.engine.ball.superShot = false;
     this.engine.userControlLock = false;
     this.knock = null;
@@ -1304,6 +1463,7 @@ export class SuperShot {
     this._resetActors();
     this.deferred = null;
     this.phase = 'idle';
+    this.legend = false;
     this.timeScale = 1;
   }
 
@@ -1329,7 +1489,19 @@ export class SuperShot {
     const pos = this._camPos;
     const look = this._camLook;
 
-    if (this.variant && this.variant !== 'classic' && (ph === 'juggle' || ph === 'one2' || ph === 'freeze') && cameraVariant(this, pos, look)) {
+    if (ph === 'legend') {
+      const c = legendIntroCamera(this.t, s.pos, f, L, { pos, look }, this._legendFrom);
+      fx.setCamera(pos, look, c.fov, c.roll);
+      pf?.setFocus(this.shooterVisual?.root || look, 0.6);
+    } else if (ph === 'freeze' && this.legend) {
+      const c = legendFreezeCamera(this.t, s.pos, s.airY || 0, this._ballPos(), f, L, { pos, look }, dir);
+      if (c.cut !== this._legendHidCut) {
+        this._legendHidCut = c.cut;
+        this._hideFromCamera(pos, look);
+      }
+      fx.setCamera(pos, look, c.fov, c.roll);
+      pf?.setFocus(this.shooterVisual?.root || look, 0.85);
+    } else if (this.variant && this.variant !== 'classic' && (ph === 'juggle' || ph === 'one2' || ph === 'freeze') && cameraVariant(this, pos, look)) {
       // superShotVariants.js placed the camera
     } else if (ph === 'aim') {
       // over the shoulder (right shoulder), looking at the goal mouth

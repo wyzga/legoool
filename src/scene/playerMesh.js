@@ -70,7 +70,7 @@ function createSoftShadowTex() {
   return tex;
 }
 
-function createNametagSprite(playerData, team, isGkKit) {
+export function createNametagSprite(playerData, team, isGkKit) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 64;
@@ -2824,6 +2824,8 @@ export class PlayerMeshFactory {
       faceController,
     });
     visual.ownedMaterials = fig.materials;
+    // what a re-dress needs (game/legend.js): the figure's dims, its swappable materials, the kit
+    visual.figure = { dims: fig.dims, parts: fig.parts, head: fig.nodes.head, root: fig.root, kit: null, jerseyHex: baseHex, isGkKit };
     visual.kitColor = new THREE.Color(baseHex); // sleeve / jersey colour (super shot arm debris)
     visual.partColors = {
       jersey: baseHex,
@@ -2881,6 +2883,7 @@ export class PlayerMeshFactory {
       faceController,
     });
     visual.ownedMaterials = fig.materials;
+    visual.figure = { dims: fig.dims, parts: fig.parts, head: fig.nodes.head, root: fig.root, kit, jerseyHex: kit.jersey, isGkKit };
     visual.kitColor = new THREE.Color(kit.sleeve || kit.jersey);
     visual.partColors = {
       jersey: kit.sleeve || kit.jersey,

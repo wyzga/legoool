@@ -364,9 +364,20 @@ function drawTorsoBack(ctx, kit, player) {
   ctx.stroke();
   ctx.restore();
 
-  const stroke = kit.inkStroke || null;
+  drawBackPrint(ctx, { surname: player.surname, num: player.num, ink: kit.ink, stroke: kit.inkStroke || null, polo: kit.collar === 'polo' });
+  if (kit.backSponsor) {
+    const stroke = kit.inkStroke || null;
+    fitText(ctx, kit.backSponsor, 770, 1090, 120, 760, { fill: kit.ink, stroke, strokeW: stroke ? 16 : 0, sx: 0.9 });
+  }
+}
+
+/**
+ * The arched surname and the number of a shirt back, in the 1540 x 1280 print space (auto-fit like the
+ * baked prints). Also the LEGEND's 10 KMIECIK printed over a baked back (game/legend.js).
+ */
+export function drawBackPrint(ctx, { surname = '', num = '', ink = '#ffffff', stroke = null, polo = false } = {}) {
   // arched surname (auto-fit like the baked prints)
-  const chars = [...String(player.surname || '').toUpperCase()];
+  const chars = [...String(surname || '').toUpperCase()];
   const n = chars.length;
   let fontSize = 170;
   let stepDeg = 6.6;
@@ -387,7 +398,7 @@ function drawTorsoBack(ctx, kit, player) {
     fontSize = 176;
     stepDeg = 7.0;
   }
-  const cy0 = kit.collar === 'polo' ? 268 : 246;
+  const cy0 = polo ? 268 : 246;
   ctx.save();
   ctx.font = `900 ${fontSize}px ${FONT_NUM}`;
   ctx.textAlign = 'center';
@@ -405,25 +416,22 @@ function drawTorsoBack(ctx, kit, player) {
       ctx.strokeStyle = stroke;
       ctx.strokeText(chars[i], 0, 0);
     }
-    ctx.fillStyle = kit.ink;
+    ctx.fillStyle = ink;
     ctx.fillText(chars[i], 0, 0);
     ctx.restore();
   }
   ctx.restore();
 
-  const num = String(player.num || '');
-  if (num) {
-    fitText(ctx, num, 770, 660, num.length > 1 ? 550 : 585, 1100, {
+  const numText = String(num || '');
+  if (numText) {
+    fitText(ctx, numText, 770, 660, numText.length > 1 ? 550 : 585, 1100, {
       font: FONT_NUM,
-      fill: kit.ink,
+      fill: ink,
       stroke,
       strokeW: stroke ? 34 : 0,
-      sx: num.length > 1 ? 0.78 : 0.88,
+      sx: numText.length > 1 ? 0.78 : 0.88,
       sy: 1.08,
     });
-  }
-  if (kit.backSponsor) {
-    fitText(ctx, kit.backSponsor, 770, 1090, 120, 760, { fill: kit.ink, stroke, strokeW: stroke ? 16 : 0, sx: 0.9 });
   }
 }
 

@@ -853,11 +853,13 @@ export class MatchHud {
       players[0];
 
     if (active) {
-      if (active.id !== this._lastControlledId) {
+      // resolvePlayerData (main.js): the LEGENDA's Kmiecik in place of the man he was (scene/legendLook.js)
+      const data = (this.resolvePlayerData ? this.resolvePlayerData(active.data) : active.data) || {};
+      const cardKey = data.legend ? `${active.id}:legend` : active.id;
+      if (cardKey !== this._lastControlledId) {
         const swapped = this._lastControlledId != null;
-        this._lastControlledId = active.id;
+        this._lastControlledId = cardKey;
         if (swapped) this._animateCardSwap();
-        const data = active.data || {};
         this._els['player-num'].textContent = getShirtNumber(data);
         this._els['player-name'].textContent = getSurname(data) || 'ZAWODNIK';
 

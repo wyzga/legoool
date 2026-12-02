@@ -881,11 +881,12 @@ function addHair(head, D, style, mat, shadows) {
   const k = D.headScale * (BASE.headW / REF_W); // thickness scale vs the reference head
   const parts = [];
   // sy < 1 squashes the piece vertically: the corners seen from above keep the head's roundness
-  const add = (w, h, d, r, x, y, z, rx = 0, sy = 1) => {
+  const add = (w, h, d, r, x, y, z, rx = 0, sy = 1, rz = 0) => {
     const m = new THREE.Mesh(roundedBox(w, h / sy, d, r, null, 4), mat);
     m.scale.y = sy;
     m.position.set(x, y, z);
     m.rotation.x = rx;
+    m.rotation.z = rz;
     m.castShadow = shadows;
     m.name = 'Hair';
     head.add(m);
@@ -922,6 +923,29 @@ function addHair(head, D, style, mat, shadows) {
     add(hw + 0.06 * k, hh * 0.42, hd * 0.6, hr, 0, hh * 0.72, -hd * 0.2);
     if (/fringe/.test(s)) add(hw * 0.9, 0.12 * k, 0.14 * k, 0.05 * k, 0, hh - 0.04 * k, hd / 2 - 0.02 * k, 0.15);
     curls(hh + 0.1 * k, 7, 0.085 * k);
+    return parts;
+  }
+  if (/seventies/.test(s)) {
+    // 1970s mop (the LEGEND, game/legend.js): straight hair over the ears down to the jaw, a heavy
+    // fringe swept to one side over the forehead, a little volume on top
+    const sideW = hw + 0.085 * k;
+    // crown over the whole top (its lower edge sinks into the sides block)
+    add(sideW - 0.06 * k, 0.15 * k, hd + 0.02 * k, hr + 0.04 * k, 0, hh + 0.025 * k, -0.01 * k, 0, 0.55);
+    // back and sides in one block: covers the ears, ends at the jaw (a bit lower at the nape)
+    const zf = 0.2 * k;
+    const zb = -hd / 2 - 0.04 * k;
+    const y0 = -0.05 * k;
+    const yt = hh + 0.05 * k;
+    add(sideW, yt - y0, zf - zb, hr, 0, (yt + y0) / 2, (zf + zb) / 2);
+    // curtains framing the face (flush with the sides), flaring out a touch at the bottom
+    for (const sx of [-1, 1]) {
+      add(0.08 * k, hh - 0.12 * k, 0.24 * k, 0.04 * k, sx * (sideW / 2 - 0.04 * k), hh / 2 + 0.05 * k, hd / 2 - 0.15 * k, 0, 1, sx * 0.04);
+    }
+    // the fringe swept across the forehead: a long lock coming down on one side, a shorter one from
+    // the parting, both tucked in along the head at the top
+    add(hw * 0.68, 0.15 * k, 0.09 * k, 0.045 * k, 0.1 * k, hh - 0.1 * k, hd / 2 - 0.005 * k, -0.15, 1, -0.22);
+    add(hw * 0.46, 0.12 * k, 0.085 * k, 0.04 * k, -0.19 * k, hh - 0.045 * k, hd / 2 - 0.01 * k, -0.18, 1, -0.12);
+    add(hw * 0.55, 0.09 * k, hd * 0.62, 0.045 * k, -0.12 * k, hh + 0.05 * k, hd * 0.1, 0.06, 1, 0.1);
     return parts;
   }
   // crown: follows the soft head shape, a little bigger than the head
@@ -1326,6 +1350,8 @@ export function buildKlocuchFigure({
     root,
     nodes,
     materials,
+    // the materials a re-dress swaps (game/legend.js): skin, hair, the kit prints, the face
+    parts: { mSkin, mHair, mTorsoF, mTorsoB, mLegsF, mLegsB, mFace },
     faceTexture: textures.face ? null : faceTex,
     dims: D,
     scale,
@@ -1742,6 +1768,42 @@ function skinFigureParts(rig, keep, height) {
   };
   build();
   rig.root.userData.klocuchSkin = { rebuild: build };
+}
+
+/**
+ * A new haircut on a built figure (the LEGEND's 1970s mop): the hair pieces under `head` are replaced by
+ * `style` in `hairHex`. Merged figures swap the merged hair mesh's geometry (same material and rest
+ * transform), then the skinned meshes are rebuilt. `root` = buildKlocuchFigure's root, `D` = its dims.
+ */
+export function restyleKlocuchHair(root, head, D, style, hairHex = null) {
+  const isHair = (o) => o.isMesh && !o.isSkinnedMesh && String(o.name).split('+').includes('Hair');
+  const olds = head.children.filter(isHair);
+  const src = olds[0];
+  if (!src) return false;
+  const mat = Array.isArray(src.material) ? src.material[0] : src.material;
+  if (hairHex) mat.color.set(hairHex);
+  const merged = Boolean(src.userData.ownGeometry);
+  if (!merged) {
+    for (const o of olds) head.remove(o);
+    addHair(head, D, style, mat, src.castShadow);
+    return true;
+  }
+  const tmp = new THREE.Group();
+  addHair(tmp, D, style, mat, false);
+  tmp.updateMatrixWorld(true);
+  const geos = tmp.children.map((m) => {
+    const g = m.geometry;
+    const total = g.index ? g.index.count : g.getAttribute('position').count;
+    return extractRange(g, 0, total).applyMatrix4(m.matrix);
+  });
+  const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos);
+  if (geos.length > 1) geos.forEach((g) => g.dispose());
+  geo.computeBoundingSphere();
+  src.geometry.dispose();
+  src.geometry = geo;
+  for (const o of olds.slice(1)) head.remove(o);
+  refreshKlocuchSkin(root);
+  return true;
 }
 
 /** After changing the materials of a figure's parts (refereeVisual): rebuild its skinned meshes. */

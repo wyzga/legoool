@@ -26,6 +26,7 @@ import { PITCH, BALL_RADIUS } from '../src/game/constants.js';
 import { launchBall, GRAVITY } from '../src/game/physics.js';
 import { yawFromDir } from '../src/game/ai.js';
 import { attackDir, setSidesSwapped } from '../src/game/sides.js';
+import { LEGEND, LEGEND_TUNING as LT } from '../src/game/legendPaths.js';
 import {
   variantKinds,
   pickFrom,
@@ -124,6 +125,7 @@ export class ServerSuperDirector {
     this._bluePassFlag = { red: false, blue: false };
     this._clock = 0;
     this._lastVariant = { red: null, blue: null };
+    this._superCount = { red: 0, blue: 0 }; // super shots fired per side (the LEGEND.AT-th: LEGENDA)
 
     // Active cinematic sequence (only one at a time)
     this.seq = null; // null | { kind, team, phase, t, ... }
@@ -634,6 +636,13 @@ export class ServerSuperDirector {
       // Like offline: releasing the charged shot only arms the confirm, the NEXT shoot press fires
       const fireEarly = s.launchReleased && actions.shootPressed && s.t > 0.35;
       if (s.t >= T.SS_AIM_SEC || fireEarly) {
+        // the side's 3rd super shot: he becomes Kmiecik first (game/legendPaths.js), then the atomic volley
+        this._superCount[s.team] += 1;
+        const forceLegend = typeof process !== 'undefined' && process.env?.HWG_SS_LEGEND === '1'; // local testing
+        if (forceLegend || this._superCount[s.team] === LEGEND.AT) {
+          this._startLegend(s, shooter);
+          return;
+        }
         const kind = this._pickVariant(s, shooter);
         if (kind !== 'classic') {
           this._startVariant(s, shooter, kind);
@@ -644,6 +653,19 @@ export class ServerSuperDirector {
         this.timeScale = T.SS_STRIKE_SCALE;
         shooter.animState = 'kick';
         shooter.kickTimer = 0.45;
+      }
+      return;
+    }
+
+    if (s.phase === 'legend') {
+      // he stands with the ball at his feet while the clients play the transformation
+      shooter.vel.x = 0;
+      shooter.vel.z = 0;
+      shooter.speed = 0;
+      shooter.stealImmuneTimer = 9;
+      if (s.t >= LT.INTRO_SEC) {
+        this._lastVariant[s.team] = 'juggle';
+        this._startVariant(s, shooter, 'juggle');
       }
       return;
     }
@@ -659,13 +681,14 @@ export class ServerSuperDirector {
     }
 
     if (s.phase === 'flight') {
-      // the juggler comes back down to earth (real time)
-      if (s.variant === 'juggle' && s.apexY > 0) {
+      // the juggler comes back down to earth (real time; the legend hangs there through his long freeze)
+      const freezeSec = s.legend ? LT.FREEZE_SEC : T.SS_FREEZE_SEC;
+      if (s.variant === 'juggle' && s.apexY > 0 && (!s.legend || s.freezeDone)) {
         s.fall = (s.fall || 0) + dt;
         shooter.airY = variantFallY(s.apexY, s.fall);
       }
       if (!s.freezeDone) {
-        if (s.t < T.SS_FREEZE_SEC) return;
+        if (s.t < freezeSec) return;
         s.freezeDone = true;
         this.timeScale = 0.58;
       }
@@ -771,7 +794,7 @@ export class ServerSuperDirector {
     s.phase = 'flight';
     s.t = 0;
     s.freezeDone = false;
-    this.timeScale = 0.02; // freeze-frame on the strike (clients punch the camera in)
+    this.timeScale = s.legend ? 0.002 : 0.02; // freeze-frame on the strike (clients punch the camera in; the legend's three cameras)
     this._emit({
       type: 'super_shot_strike',
       team: s.team,
@@ -782,6 +805,19 @@ export class ServerSuperDirector {
       pos: { ...shooter.pos },
       ballPos: { x: e.ball.pos.x, y: e.ball.pos.y, z: e.ball.pos.z },
     });
+  }
+
+  /** LEGENDA: the intro phase (the clients turn him into Kmiecik), then the juggle (_startVariant). */
+  _startLegend(s, shooter) {
+    s.legend = true;
+    s.phase = 'legend';
+    s.t = 0;
+    this.timeScale = T.SS_VARIANT_SCALE;
+    shooter.vel.x = 0;
+    shooter.vel.z = 0;
+    shooter.speed = 0;
+    shooter.animState = 'idle';
+    this._emit({ type: 'super_shot_legend', team: s.team, shooterId: shooter.id, shooterName: s.shooterName, dur: LT.INTRO_SEC });
   }
 
   /** classic / juggle / one2: never the same look twice in a row for a side while there is a choice. */
@@ -1133,6 +1169,7 @@ export class ServerSuperDirector {
             dir: s.dir || null,
             outcome: s.outcome || s.saveOutcome || null,
             t: +s.t.toFixed(3),
+            ...(s.legend ? { legend: true } : {}),
             ...(s.variant ? { variant: s.variant, mateId: s.mateId ?? null, vgeo: s.vgeo || null } : {}),
           }
         : null,

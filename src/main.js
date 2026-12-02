@@ -15,6 +15,7 @@ import { IntroCinematic } from './scene/introCinematic.js';
 import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
 import { SuperShot } from './game/superShot.js';
+import { legendDataFor } from './scene/legendLook.js';
 import { HyperShot } from './game/hyperShot.js';
 import { RivalSuperShot } from './game/rivalSuperShot.js';
 import { SuperTackle } from './game/superTackle.js';
@@ -195,6 +196,7 @@ async function bootstrap() {
       const state = engine?.getState?.();
       const enriched = {
         ...goalInfo,
+        player: legendDataFor(world, goalInfo?.player),
         score: goalInfo?.score || state?.score,
       };
       world?.triggerGoalFx?.(enriched.team, enriched.goalPos || enriched.pos || state?.ball?.pos);
@@ -936,6 +938,7 @@ async function bootstrap() {
       getMatchSummary: (state) => (onlineMatchActive ? onlineSummary : matchStats?.getSummary(state) ?? null),
       onFortressAction: (action) => handleFortressAction(action),
     });
+    matchHud.resolvePlayerData = (data) => legendDataFor(world, data);
 
     // Phone / tablet: floating joystick + action buttons feeding the same InputController
     touchControls = new TouchControls({
@@ -1072,7 +1075,7 @@ async function bootstrap() {
         if (NET_REPAIR_EVENTS.has(ev.type)) world?.stadium?.repairNets?.();
         if (ev.type === 'goal_scored') {
           const cur = onlineInterp.sample(performance.now());
-          const enriched = { ...ev, score: ev.score || cur?.score };
+          const enriched = { ...ev, player: legendDataFor(world, ev.player), score: ev.score || cur?.score };
           world?.triggerGoalFx?.(enriched.team, enriched.goalPos || enriched.pos || cur?.ball?.pos);
           matchHud?.showGoalBanner(enriched);
           engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
