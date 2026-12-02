@@ -1,3 +1,4 @@
+import './debugGate.js'; // first: drops ?debug / ?supershot on the real site before anything reads them
 import './ui/styles.css';
 import { LegoNightWorld } from './scene/world.js';
 import { MatchEngine } from './game/matchEngine.js';

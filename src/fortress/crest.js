@@ -218,10 +218,24 @@ export function crestDataUrl(spec) {
   return url;
 }
 
+/**
+ * Crests are generated SVG data URLs or the game's own files. Online, a kit comes from the other
+ * player: never let it make this browser fetch some other site (it would learn the player's IP).
+ */
+function isOwnImageUrl(url) {
+  if (typeof url !== 'string') return false;
+  if (url.startsWith('data:image/')) return true;
+  try {
+    return new URL(url, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 /** Decoded crest image for canvas drawing (null until it has loaded). */
 const imgCache = new Map();
 export function crestImage(url) {
-  if (!url || typeof Image === 'undefined') return Promise.resolve(null);
+  if (!url || typeof Image === 'undefined' || !isOwnImageUrl(url)) return Promise.resolve(null);
   if (imgCache.has(url)) return imgCache.get(url);
   const p = new Promise((resolve) => {
     const img = new Image();

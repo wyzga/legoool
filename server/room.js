@@ -10,6 +10,9 @@ import { MatchStats } from '../src/game/matchStats.js';
 import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
 import { ServerSuperDirector } from './superDirector.js';
 import { ServerScuffleDirector } from './scuffleDirector.js';
+import { CLUBS } from '../src/fortress/clubs.js';
+
+const CLUB_BY_ID = new Map(CLUBS.map((c) => [c.id, c]));
 
 const SIM_HZ = 60;
 const SIM_DT = 1 / SIM_HZ;
@@ -61,7 +64,13 @@ function sanitizePlayer(p, fallback) {
   const st = p.stats && typeof p.stats === 'object' ? p.stats : fst;
   const look = smallObject(p.look);
   const portrait = smallObject(p.portrait);
-  const kit = smallObject(p.kit);
+  let kit = smallObject(p.kit, 16384);
+  if (kit) {
+    // a kit's crest is a generated SVG data URL: anything else would make the rival's browser
+    // fetch an address of this player's choosing
+    kit = { ...kit, id: txt(kit.id, 'kit').slice(0, 48) };
+    if (typeof kit.crestUrl !== 'string' || !kit.crestUrl.startsWith('data:image/')) delete kit.crestUrl;
+  }
   return {
     id: txt(p.id, fallback?.id, 'p').slice(0, 48),
     name: txt(p.name, fallback?.name, 'Zawodnik').slice(0, 32),
@@ -83,10 +92,32 @@ function sanitizePlayer(p, fallback) {
   };
 }
 
-function sanitizeSquad(squad, fallbackSquad) {
-  if (!Array.isArray(squad) || squad.length < 6) return fallbackSquad.slice(0, 6);
-  return fallbackSquad.slice(0, 6).map((fb, idx) => sanitizePlayer(squad[idx], fb));
+/**
+ * A squad from the lobby: six different real players of the pool (the Wisła roster, or the chosen
+ * Twierdza club's squad), picked by slug. Their stats, rating, look and kit come from the server's
+ * own data, never from the client (no 92-everything squads); null = refused (the old squad stays).
+ */
+function sanitizeSquad(squad, fallbackSquad, pool) {
+  if (!Array.isArray(squad) || squad.length < 6) return null;
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < 6; i++) {
+    const p = squad[i];
+    const slug = p && typeof p === 'object' && typeof p.slug === 'string' ? p.slug : '';
+    const canon = slug ? pool.get(slug) : null;
+    if (!canon || seen.has(slug)) return null;
+    seen.add(slug);
+    out.push(
+      sanitizePlayer(
+        { ...p, stats: canon.stats, rating: canon.ovr, look: canon.look, kit: canon.kit, portrait: undefined },
+        fallbackSquad[i]
+      )
+    );
+  }
+  return out;
 }
+
+const poolOf = (players) => new Map((players || []).filter((p) => p?.slug).map((p) => [p.slug, p]));
 
 function compactState(state, superSnap, tick, scuffleSnap = null) {
   return {
@@ -179,6 +210,7 @@ export class MatchRoom {
 
     const defaults = pickAutoSquads(roster);
     this.defaultSquads = defaults;
+    this._wislaPool = poolOf(roster);
 
     this.settings = {
       halfDurationSec: 120,
@@ -406,8 +438,15 @@ export class MatchRoom {
     if (typeof msg.name === 'string' && msg.name.trim()) {
       slot.name = msg.name.trim().slice(0, 18);
     }
+    // Guest (blue) can choose Wisła Niebiescy (null) OR any Twierdza club id (before the squad: they come together)
+    if (team === 'blue' && 'blueClubId' in msg) {
+      this.settings.blueClubId = typeof msg.blueClubId === 'string' && CLUB_BY_ID.has(msg.blueClubId) ? msg.blueClubId : null;
+    }
     if (Array.isArray(msg.squad) && msg.squad.length >= 6) {
-      slot.squad = sanitizeSquad(msg.squad, this.defaultSquads[team]);
+      const club = team === 'blue' && this.settings.blueClubId ? CLUB_BY_ID.get(this.settings.blueClubId) : null;
+      const pool = club ? (club._pool ||= poolOf(club.squad)) : this._wislaPool;
+      const squad = sanitizeSquad(msg.squad, this.defaultSquads[team], pool);
+      if (squad) slot.squad = squad;
     }
     // Host (red) controls match settings (duration, weather, goldenGoal, shootout)
     if (team === 'red') {
@@ -423,10 +462,6 @@ export class MatchRoom {
       if (typeof msg.shootout === 'boolean') {
         this.settings.shootout = msg.shootout;
       }
-    }
-    // Guest (blue) can choose Wisła Niebiescy (null) OR any Twierdza club id
-    if (team === 'blue' && 'blueClubId' in msg) {
-      this.settings.blueClubId = typeof msg.blueClubId === 'string' && msg.blueClubId ? msg.blueClubId.slice(0, 32) : null;
     }
     if (typeof msg.ready === 'boolean') {
       slot.ready = msg.ready;

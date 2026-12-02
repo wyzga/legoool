@@ -5,7 +5,7 @@
 #
 # For each installed environment (/opt/legoool-test -> branch test, /opt/legoool-prod -> branch main):
 #   - fetch the branch; nothing new -> nothing to do
-#   - new commits that touch the server (server/, src/game/, roster, packages, deploy/vps/) -> run that
+#   - new commits that touch the server (server/, src/game/, src/fortress/, roster, packages, deploy/vps/) -> run that
 #     commit's setup-vps.sh (checkout, npm ci, unit files, restart, health check)
 #   - new commits that don't -> just move the checkout forward (no restart, no dropped matches)
 #   - prod waits for activeMatches == 0 before a restart, at most PROD_MAX_WAIT seconds
@@ -13,7 +13,7 @@ set -uo pipefail
 
 PROD_MAX_WAIT="${PROD_MAX_WAIT:-1800}"
 STATE_DIR="${STATE_DIR:-/var/lib/legoool-autoupdate}"
-SERVER_PATHS=(server src/game public/assets/roster.json package.json package-lock.json deploy/vps)
+SERVER_PATHS=(server src/game src/fortress public/assets/roster.json package.json package-lock.json deploy/vps)
 
 # systemd's PATH has no user-installed Node / npm: put the directory of the real node binary first
 if NODE_REAL="$(readlink -f "$(command -v node 2>/dev/null)" 2>/dev/null)" && [ -x "$NODE_REAL" ]; then
@@ -29,7 +29,9 @@ log() { echo "[$1] $2"; }
 update_env() {
   local env="$1" dir="$2" branch="$3" port="$4"
   [ -d "$dir/.git" ] || return 0
-  local git=(git -c "safe.directory=$dir" -C "$dir")
+  # root runs git here: the checkout (and .git) belong to root, never to the service user
+  local git=(git -C "$dir")
+  [ "$(stat -c %U "$dir/.git")" = "root" ] || chown -R root:root "$dir"
   if ! "${git[@]}" fetch -q origin "$branch"; then
     log "$env" "git fetch failed"
     return 1
@@ -47,7 +49,6 @@ update_env() {
   changed="$("${git[@]}" diff --name-only "$local_sha" "$remote_sha" -- "${SERVER_PATHS[@]}" 2>/dev/null || echo "?")"
   if [ -z "$changed" ]; then
     "${git[@]}" reset -q --hard "$remote_sha"
-    chown -R www-data:www-data "$dir"
     rm -f "$pending"
     log "$env" "${local_sha:0:7} -> ${remote_sha:0:7}: no server changes, checkout updated without a restart"
     return 0
