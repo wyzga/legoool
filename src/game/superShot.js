@@ -38,6 +38,7 @@ import { attackDir } from './sides.js';
 import { SuperShotAudio } from './superShotAudio.js';
 import { SuperShotFx } from '../scene/superShotFx.js';
 import { SuperShotHud } from '../ui/superShotHud.js';
+import { pickVariant, variantDuration, startVariant, stepVariant, variantFlight, poseVariant, cameraVariant, releaseVariant } from './superShotVariants.js';
 
 export const SUPER_TUNING = Object.freeze({
   STARS: 3, // ball wins needed
@@ -99,7 +100,9 @@ const CORNERS = [
   { y: T.TARGET_Y_MIN, z: -T.TARGET_Z_MAX },
 ];
 
-const PRE_GOAL = new Set(['aim', 'windup', 'strike', 'freeze', 'flight']);
+const PRE_GOAL = new Set(['aim', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2']);
+// the shot's own build-up phases (classic wind-up, superShotVariants.js juggle / one-two): keeper scripted, world slowed
+const BUILD_UP = new Set(['windup', 'strike', 'juggle', 'one2']);
 
 // share of super shot goals that rip a hole in the net (stadium AnimatedGoal._startTear)
 const NET_TEAR_CHANCE = 0.38;
@@ -228,6 +231,7 @@ export class SuperShot {
   status() {
     return {
       phase: this.phase,
+      variant: this.variant || null,
       t: +this.t.toFixed(3),
       stars: this.stars,
       timeScale: +this.timeScale.toFixed(3),
@@ -250,6 +254,12 @@ export class SuperShot {
 
   fire() {
     if (this.phase === 'aim') this._fire();
+  }
+
+  /** Debug: next super shot's look ('classic' | 'juggle' | 'one2'; null = random). */
+  forceVariant(k = null) {
+    this._forcedVariant = k;
+    return k;
   }
 
   // ===========================================================================
@@ -326,6 +336,8 @@ export class SuperShot {
     this.deferred = null;
     this.plan = null;
     this.knock = null;
+    this.variant = null;
+    this._var = null;
     this.releasedHold = false;
     this._releaseHandled = false;
     this._fxLinger = 0;
@@ -575,9 +587,13 @@ export class SuperShot {
     if (rushed) gk.pos.x = this.gkX;
     this._hideOccluders(s);
 
+    // the look of this one (red only): classic wind-up, keepy-ups + leap, or a one-two and a volley
+    this.variant = this.team === 'red' ? pickVariant(this) : 'classic';
+    if (this.variant !== 'classic') startVariant(this);
+
     this.sfx.setHeartbeat(false);
     this.sfx.setMuffle(0.55, 0.2);
-    this.sfx.chargeUp(T.WINDUP_SEC + T.STRIKE_SEC);
+    this.sfx.chargeUp(this.variant === 'classic' ? T.WINDUP_SEC + T.STRIKE_SEC : variantDuration(this.variant));
     this.world.postfx?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
     e.rumble?.({ duration: 900, strong: 0.15, weak: 0.45 });
     e.input.consumeActions();
@@ -601,12 +617,13 @@ export class SuperShot {
     }
   }
 
-  _launch() {
+  /** The strike. fromAir: where a variant meets the ball in the air (default: off the grass at his feet). */
+  _launch(fromAir = null) {
     const e = this.engine;
     const s = this.shooter;
     const b = e.ball;
-    const from = this._ballFrom({ x: 0, y: 0, z: 0 });
-    from.y = BALL_RADIUS;
+    const from = fromAir ? { x: fromAir.x, y: Math.max(BALL_RADIUS, fromAir.y), z: fromAir.z } : this._ballFrom({ x: 0, y: 0, z: 0 });
+    if (!fromAir) from.y = BALL_RADIUS;
     const sol = this._solve(from, this.target.y, this.target.z);
     s.hasBall = false;
     s.gkHoldTimer = 0;
@@ -851,6 +868,9 @@ export class SuperShot {
       pitch = lerp(-0.22, 0.32, e);
       roll = lerp(-0.08, 0.06, e);
       lift = lerp(0.12, 0.25, e);
+    } else if (ph === 'juggle' || ph === 'one2') {
+      const o = poseVariant(this);
+      if (o) ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = o);
     } else {
       // follow-through held through the freeze-frame, relaxing during the flight
       const r = ph === 'freeze' ? 0 : smooth(0, 1.2, this.flightReal || 0);
@@ -895,6 +915,9 @@ export class SuperShot {
     v.yawGroup.rotation.y = v.curYaw;
     if (v.controlRingGroup) v.controlRingGroup.visible = false;
     if (v.nametagSprite) v.nametagSprite.visible = false;
+    // variants move him in real time (run-up, leap): pin the root, the renderer's smoothing runs slowed
+    const s = this.shooter;
+    if (s && this.variant && this.variant !== 'classic') v.root.position.set(s.pos.x, s.airY || 0, s.pos.z);
   }
 
   /** Side-on wind-up shot: temporarily hide anyone standing between that camera and the shooter. */
@@ -939,8 +962,10 @@ export class SuperShot {
     const cz = b.pos.z - vz * 4.8 + L.z * 1.9;
     const len = 4.8 + Math.max(0, (this.gkX - b.pos.x) * this.D) * T.CUT_TO_REVERSE;
     this._hidden = [];
+    // (the juggler is still up in the air in front of this camera: he goes too)
+    const hideShooter = this.variant === 'juggle';
     for (const p of this.engine.players) {
-      if (p === this.shooter || p === this.gk) continue;
+      if ((p === this.shooter && !hideShooter) || p === this.gk) continue;
       const u = (p.pos.x - cx) * vx + (p.pos.z - cz) * vz;
       if (u < -1 || u > len) continue;
       const d = Math.abs((p.pos.x - cx) * -vz + (p.pos.z - cz) * vx);
@@ -960,6 +985,7 @@ export class SuperShot {
   }
 
   _releaseShooterPose() {
+    releaseVariant(this);
     const v = this.shooterVisual;
     if (!v) return;
     if (v.poseOverride && !v.poseOverride._ssChained) v.poseOverride = null;
@@ -1013,6 +1039,13 @@ export class SuperShot {
           ts = 0;
         }
         break;
+      case 'juggle':
+      case 'one2':
+        e.input.consumeActions();
+        ts = T.WINDUP_TIME_SCALE;
+        stepVariant(this);
+        if (this.phase === 'freeze') ts = 0; // met the ball: the freeze-frame
+        break;
       case 'freeze':
         e.input.consumeActions();
         ts = 0;
@@ -1031,6 +1064,7 @@ export class SuperShot {
       case 'flight': {
         const acts = e.input.consumeActions();
         this.flightReal += d;
+        if (this.variant && this.variant !== 'classic') variantFlight(this, d);
         ts = this._flightScale(d, acts);
         break;
       }
@@ -1042,7 +1076,7 @@ export class SuperShot {
         ts = this._extraScale(d);
     }
     const simDt = d * ts;
-    if (this.phase === 'windup' || this.phase === 'strike' || this.phase === 'freeze' || this.phase === 'flight') {
+    if (BUILD_UP.has(this.phase) || this.phase === 'freeze' || this.phase === 'flight') {
       this._scriptKeeper(simDt);
     }
     if (this.phase === 'flight') this.flightSim += Math.min(simDt, MATCH_TIMINGS.MAX_DT);
@@ -1295,7 +1329,9 @@ export class SuperShot {
     const pos = this._camPos;
     const look = this._camLook;
 
-    if (ph === 'aim') {
+    if (this.variant && this.variant !== 'classic' && (ph === 'juggle' || ph === 'one2' || ph === 'freeze') && cameraVariant(this, pos, look)) {
+      // superShotVariants.js placed the camera
+    } else if (ph === 'aim') {
       // over the shoulder (right shoulder), looking at the goal mouth
       const a = this.aim;
       const ox = GX - sx;
