@@ -350,6 +350,25 @@ export const PASS_TUNING = Object.freeze({
   LET_RUN_SPEED: 4.5,
 });
 
+// How a pass leaves the foot (matchEngine._passFeel / _playPass). It is not a laser on a string: a little
+// direction spread and pace variation (less for a good passer) and usually a touch of side-spin, aimed off so
+// it bends back onto the man. And it is only struck where he faces: with his back (or side) to the target he
+// turns onto it with the ball first.
+export const PASS_FEEL_TUNING = Object.freeze({
+  SPREAD: 0.06, // direction error, full width (rad) at 16 units for an average passer (x0.55 best, x1.15 worst)
+  SPEED_VAR: 0.08, // launch pace varies +- half this (same skill scale)
+  CURVE_CHANCE: 0.7, // share of passes struck with side-spin...
+  CURVE_MIN: 1.2, // ...lateral accel u/s^2 (physics applyCurve), decaying with FEEL_TUNING.CURVE_DECAY
+  CURVE_MAX: 3.4,
+  CURVE_MIN_DIST: 7, // a short pass is side-footed straight
+  FACE_DEG: 55, // he plays the pass only within this angle of where he faces...
+  FIRST_TIME_FACE_DEG: 100, // ...a first-time ball off a moving pass can be redirected further
+  TURN_RATE: 11, // rad/s while he turns onto the pass with the ball (180 deg -> ~0.2 s)
+  TURN_MAX_SEC: 0.45,
+  TURN_BRAKE: 7, // he slows into the turn
+  TURN_SPREAD: 0.05, // extra direction error (rad, full width) for a pass played out of a half-turn or more
+});
+
 // Who the human's pass goes to (ai.findBestPassTarget with `aimed`): score = -(angle off the stick, deg) *
 // ANGLE_W, then smaller terms that only decide between team-mates in about the same direction.
 export const PASS_AIM_TUNING = Object.freeze({

@@ -13,6 +13,7 @@ import {
   GK_TUNING,
   SHOT_TUNING,
   PASS_TUNING,
+  PASS_FEEL_TUNING,
   RECEIVE_TUNING,
   ONE_TWO_TUNING,
   TACKLE_TUNING,
@@ -41,6 +42,7 @@ import {
 import { InputController } from './controls.js';
 import {
   lerpAngle,
+  normalizeAngle,
   yawFromDir,
   findBestPassTarget,
   movePlayerToward,
@@ -188,9 +190,9 @@ export class MatchEngine {
 
     // Reusable AI action bridge
     this._aiActions = {
-      groundPass: (passer, target, opts) => this._executeGroundPass(passer, target, opts),
-      throughPass: (passer, target, opts) => this._executeThroughPass(passer, target, opts),
-      lobPass: (passer, target, opts) => this._executeLobPass(passer, target, opts),
+      groundPass: (passer, target, opts) => this._playPass('pass', passer, target, opts),
+      throughPass: (passer, target, opts) => this._playPass('through', passer, target, opts),
+      lobPass: (passer, target, opts) => this._playPass('lob', passer, target, opts),
       shoot: (shooter, targetZ, power, opts) => this._executeShot(shooter, targetZ, power, opts),
       tackle: (player, dx, dz, cd) => this._executeTackle(player, dx, dz, cd),
       clearBall: (player, dx, dz) => this._executeClearance(player, dx, dz),
@@ -697,6 +699,7 @@ export class MatchEngine {
       p.hasBall = false;
       p.isPassTarget = false;
       p.oneTwo = null;
+      p.passTurn = null;
       p.stamina = Math.max(p.stamina, 0.85);
       p.sprintExhausted = false;
     }
@@ -727,7 +730,10 @@ export class MatchEngine {
     this.hitStopTimer = 0;
     this.passTargetIds.red = null;
     this.passTargetIds.blue = null;
-    for (const p of this.players) resetAerial(p); // nobody left hanging in a header jump
+    for (const p of this.players) {
+      resetAerial(p); // nobody left hanging in a header jump
+      p.passTurn = null;
+    }
     this.setPiece = beginSetPiece(this, oob);
 
     // (a foul's 'free_kick' may become 'free_kick_quick' far from goal: report the real restart)
@@ -744,6 +750,7 @@ export class MatchEngine {
     if (!player) return;
     for (const p of this.players) {
       p.hasBall = p.id === player.id;
+      p.passTurn = null;
     }
     this.ball.ownerId = player.id;
     this.ball.shotInFlight = false;
@@ -812,8 +819,108 @@ export class MatchEngine {
     return dist / ((v0 + vArr) * 0.5);
   }
 
-  _executeGroundPass(passer, target, { accuracy = 0.96, isGKDistribution = false, oneTwo = false } = {}) {
+  /**
+   * Where `kind` would send the ball from `passer` to `target` (yaw), close enough for the facing check: a
+   * through ball / lob goes into the space ahead of the man, a ground pass to his feet.
+   */
+  _passAimYaw(passer, target, kind) {
+    let tx = target.pos.x;
+    let tz = target.pos.z;
+    if (kind !== 'pass') tx += teamAttackDir(passer.team) * 4;
+    return yawFromDir(tx - passer.pos.x, tz - passer.pos.z, passer.yaw);
+  }
+
+  /**
+   * Every open-play pass (human and AI) goes through here: struck at once when he faces where it goes, else
+   * he first turns onto it with the ball (passTurn, stepped by _stepPassTurns) — nobody passes with his back
+   * to the target any more. GK distribution from the hands is always immediate.
+   */
+  _playPass(kind, passer, target, opts = {}, faceDeg = PASS_FEEL_TUNING.FACE_DEG) {
     if (!passer) return;
+    if (target && passer.hasBall && !opts.isGKDistribution && !(passer.gkHoldTimer > 0)) {
+      const gap = Math.abs(normalizeAngle(this._passAimYaw(passer, target, kind) - passer.yaw));
+      const face = (faceDeg * Math.PI) / 180;
+      if (gap > face) {
+        passer.passTurn = { kind, targetId: target.id, opts, t: 0, gap0: gap, face };
+        return;
+      }
+    }
+    this._firePass(kind, passer, target, opts);
+  }
+
+  _firePass(kind, passer, target, opts) {
+    if (kind === 'through') this._executeThroughPass(passer, target, opts);
+    else if (kind === 'lob') this._executeLobPass(passer, target, opts);
+    else this._executeGroundPass(passer, target, opts);
+  }
+
+  /** Players turning onto a pass with the ball: rotate, slow down, strike once facing it (or out of time). */
+  _stepPassTurns(dt) {
+    const F = PASS_FEEL_TUNING;
+    for (const p of this.players) {
+      const pt = p.passTurn;
+      if (!pt) continue;
+      const target = this.players.find((q) => q.id === pt.targetId);
+      const ok =
+        target && p.hasBall && this.ball.ownerId === p.id && !(p.stunTimer > 0) && !(p.tackleTimer > 0) && !p.aerial && !p.scripted;
+      if (!ok) {
+        p.passTurn = null;
+        continue;
+      }
+      const want = this._passAimYaw(p, target, pt.kind);
+      const diff = normalizeAngle(want - p.yaw);
+      const step = F.TURN_RATE * dt;
+      p.yaw = Math.abs(diff) <= step ? want : normalizeAngle(p.yaw + Math.sign(diff) * step);
+      const brake = Math.exp(-F.TURN_BRAKE * dt);
+      p.vel.x *= brake;
+      p.vel.z *= brake;
+      p.pos.x += p.vel.x * dt;
+      p.pos.z += p.vel.z * dt;
+      p.speed = Math.hypot(p.vel.x, p.vel.z);
+      if (p.kickTimer <= 0) p.animState = p.speed < 0.5 ? 'idle' : 'run';
+      pt.t += dt;
+      if (Math.abs(normalizeAngle(want - p.yaw)) <= pt.face || pt.t >= F.TURN_MAX_SEC) {
+        p.passTurn = null;
+        this._firePass(pt.kind, p, target, { ...pt.opts, turn: clamp(pt.gap0 / Math.PI, 0, 1) });
+      }
+    }
+  }
+
+  /**
+   * A struck pass is not a laser: direction spread (stat-based, wider for a long ball or one played out of a
+   * turn), pace +- a little and most of the time a touch of side-spin, aimed off so it bends back onto the line
+   * (PASS_FEEL_TUNING). (dx, dz) unit direction to the target, `rollSec` its travel time. Returns
+   * { fx, fz, speedK, curve }.
+   */
+  _passFeel(passer, dx, dz, dist, rollSec, accuracy, turn = 0, scale = 1) {
+    const F = PASS_FEEL_TUNING;
+    const pasNorm = clamp(((passer.stats?.pas ?? 75) - 60) / 35, 0, 1);
+    const skill = 1.15 - pasNorm * 0.6;
+    const tri = () => Math.random() + Math.random() - 1; // -1..1, mostly near 0
+    const spread =
+      ((1 - accuracy) * 0.24 + F.SPREAD * clamp(dist / 16, 0.6, 1.5)) * skill * scale + F.TURN_SPREAD * clamp(turn * 2, 0, 1);
+    let ang = tri() * spread * 0.5;
+    let curve = 0;
+    if (dist >= F.CURVE_MIN_DIST && Math.random() < F.CURVE_CHANCE) {
+      curve = (Math.random() < 0.5 ? -1 : 1) * (F.CURVE_MIN + Math.random() * (F.CURVE_MAX - F.CURVE_MIN)) * scale;
+      // lateral drift of a decaying accel over the roll; launched off the other way so it bends back in
+      const k = FEEL_TUNING.CURVE_DECAY;
+      const drift = (curve / (k * k)) * (k * rollSec - 1 + Math.exp(-k * rollSec)) * 0.9;
+      ang += Math.atan2(drift, dist);
+    }
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    return {
+      fx: dx * c - dz * s,
+      fz: dx * s + dz * c,
+      speedK: 1 + tri() * F.SPEED_VAR * 0.5 * skill * scale,
+      curve,
+    };
+  }
+
+  _executeGroundPass(passer, target, { accuracy = 0.96, isGKDistribution = false, oneTwo = false, turn = 0 } = {}) {
+    if (!passer) return;
+    passer.passTurn = null;
     const T = PASS_TUNING;
 
     let toX;
@@ -835,16 +942,14 @@ export class MatchEngine {
     dx /= dist;
     dz /= dist;
 
-    // Tiny stat-based spread
-    const pasNorm = clamp((passer.stats.pas - 60) / 35, 0, 1);
-    const maxAngleErr = (1 - accuracy) * 0.24 * (1.15 - pasNorm * 0.35);
-    const angleErr = (Math.random() - 0.5) * maxAngleErr;
-    const cosE = Math.cos(angleErr);
-    const sinE = Math.sin(angleErr);
-    const fx = dx * cosE - dz * sinE;
-    const fz = dx * sinE + dz * cosE;
-
-    const passSpeed = this._passLaunchSpeed(dist, T.ARRIVE_SPEED, T.MAX_SPEED);
+    const speed0 = this._passLaunchSpeed(dist, T.ARRIVE_SPEED, T.MAX_SPEED);
+    // natural spread / pace / side-spin (a keeper's throw from his hands stays clean)
+    const feel = isGKDistribution
+      ? { fx: dx, fz: dz, speedK: 1, curve: 0 }
+      : this._passFeel(passer, dx, dz, dist, this._rollTime(speed0, dist), accuracy, turn);
+    const fx = feel.fx;
+    const fz = feel.fz;
+    const passSpeed = speed0 * feel.speedK;
     // A long pass the speed cap leaves short is driven: struck a little off the grass it skims the first
     // metres (no rolling friction in the air) and still gets to a man 22+ units away instead of dying
     const short = this._passSpeedNeeded(dist, T.ARRIVE_SPEED) - T.MAX_SPEED * WEATHER_RULES.passSpeed;
@@ -861,6 +966,7 @@ export class MatchEngine {
       isShot: false,
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.24,
+      curve: feel.curve,
     });
     this._markPass('pass');
 
@@ -1061,8 +1167,9 @@ export class MatchEngine {
     });
   }
 
-  _executeThroughPass(passer, target, { accuracy = 0.95 } = {}) {
+  _executeThroughPass(passer, target, { accuracy = 0.95, turn = 0 } = {}) {
     if (!passer) return;
+    passer.passTurn = null;
     const T = PASS_TUNING;
 
     const attackDir = teamAttackDir(passer.team);
@@ -1091,15 +1198,12 @@ export class MatchEngine {
     dx /= dist;
     dz /= dist;
 
-    const pasNorm = clamp((passer.stats.pas - 60) / 35, 0, 1);
-    const maxAngleErr = (1 - accuracy) * 0.22 * (1.15 - pasNorm * 0.35);
-    const angleErr = (Math.random() - 0.5) * maxAngleErr;
-    const cosE = Math.cos(angleErr);
-    const sinE = Math.sin(angleErr);
-    const fx = dx * cosE - dz * sinE;
-    const fz = dx * sinE + dz * cosE;
-
-    const throughSpeed = this._passLaunchSpeed(dist, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED);
+    const speed0 = this._passLaunchSpeed(dist, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED);
+    // into space: a little less side-spin / spread than a pass to feet
+    const feel = this._passFeel(passer, dx, dz, dist, this._rollTime(speed0, dist), accuracy, turn, 0.7);
+    const fx = feel.fx;
+    const fz = feel.fz;
+    const throughSpeed = speed0 * feel.speedK;
     const short = this._passSpeedNeeded(dist, T.THROUGH_ARRIVE_SPEED) - T.THROUGH_MAX_SPEED * WEATHER_RULES.passSpeed;
     const vy = 0.6 + clamp(short / T.DRIVEN_SPAN, 0, 1) * (T.DRIVEN_VY - 0.6);
 
@@ -1114,6 +1218,7 @@ export class MatchEngine {
       isShot: false,
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.24,
+      curve: feel.curve,
     });
     this._markPass('through', toX, toZ);
 
@@ -1133,6 +1238,7 @@ export class MatchEngine {
 
   _executeLobPass(passer, target, { accuracy = 0.94, isGKDistribution = false, isCorner = false } = {}) {
     if (!passer) return;
+    passer.passTurn = null;
 
     const attackDir = teamAttackDir(passer.team);
     let toX, toZ;
@@ -1595,6 +1701,12 @@ export class MatchEngine {
       return;
     }
 
+    // Turning onto a pass with the ball (_stepPassTurns moves him and plays it)
+    if (active.passTurn) {
+      this._resetShotCharge(team);
+      return;
+    }
+
     // A team-mate's pass is on its way to him (control switched to him when it was struck)
     const receiving =
       !active.hasBall && this.ball.ownerId === null && this.ball.passTargetId === active.id && this.ball.lastTouchTeam === team;
@@ -1680,7 +1792,7 @@ export class MatchEngine {
         if (buf.kind === 'pass') {
           this._resetShotCharge(team);
           const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId, allowGK: !active.isGK });
-          this._executeGroundPass(active, target, { accuracy: 0.97, oneTwo: sprinting && !active.isGK });
+          this._playPass('pass', active, target, { accuracy: 0.97, oneTwo: sprinting && !active.isGK }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
           return;
         }
         if (buf.kind === 'through') {
@@ -1689,7 +1801,7 @@ export class MatchEngine {
             allowGK: false,
             preferForward: true,
           });
-          this._executeThroughPass(active, target, { accuracy: 0.96 });
+          this._playPass('through', active, target, { accuracy: 0.96 }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
           return;
         }
         if (buf.kind === 'lob') {
@@ -1698,7 +1810,7 @@ export class MatchEngine {
             allowGK: !active.isGK,
             isLob: true,
           });
-          this._executeLobPass(active, target, { accuracy: 0.96 });
+          this._playPass('lob', active, target, { accuracy: 0.96 }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
           return;
         }
         if (buf.kind === 'shoot') {
@@ -1731,7 +1843,7 @@ export class MatchEngine {
           allowGK: !active.isGK,
         });
         // sprint held while passing = klepka: he runs on for the return
-        this._executeGroundPass(active, target, { accuracy: 0.96, oneTwo: sprinting && !active.isGK });
+        this._playPass('pass', active, target, { accuracy: 0.96, oneTwo: sprinting && !active.isGK });
         return;
       }
 
@@ -1744,7 +1856,7 @@ export class MatchEngine {
           allowGK: false,
           preferForward: true,
         });
-        this._executeThroughPass(active, target, { accuracy: 0.95 });
+        this._playPass('through', active, target, { accuracy: 0.95 });
         return;
       }
 
@@ -1768,7 +1880,7 @@ export class MatchEngine {
           allowGK: !active.isGK,
           isLob: true,
         });
-        this._executeLobPass(active, target, { accuracy: 0.95 });
+        this._playPass('lob', active, target, { accuracy: 0.95 });
         return;
       }
 
@@ -2967,6 +3079,9 @@ export class MatchEngine {
     // Consume input edge events for all human teams on this tick
     const allActions = consumeAllActions();
 
+    // Players turning onto a pass with the ball (_playPass)
+    this._stepPassTurns(dt);
+
     // Update human-controlled players (Red offline; Red + Blue online!)
     for (const hTeam of this.humanTeams) {
       this._handleUserControls(dt, allActions[hTeam] || {}, hTeam);
@@ -2998,7 +3113,7 @@ export class MatchEngine {
 
     // Update all AI-driven players (skipping human-controlled and scripted players)
     for (const p of this.players) {
-      if (this.isControlledId(p.id) || p.scripted || p.aerial) continue;
+      if (this.isControlledId(p.id) || p.scripted || p.aerial || p.passTurn) continue;
       if (p.isGK) {
         updateGoalkeeperAI(p, aiCtx, dt);
       } else {
