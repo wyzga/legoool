@@ -78,7 +78,7 @@ function mkPlasticMat(hex, roughness = 0.28) {
   });
 }
 
-function buildDetachedLeg(colors) {
+export function buildDetachedLeg(colors) {
   const G = getLimbGeos();
   const group = new THREE.Group();
   group.name = 'FoulDetachedLeg';
@@ -153,7 +153,7 @@ function buildDetachedArm(colors, side = 1) {
   return { group, mats, radius: 0.17 };
 }
 
-function defaultPartColors(visual, team) {
+export function defaultPartColors(visual, team) {
   if (visual?.partColors) return visual.partColors;
   const isRed = team === 'red';
   return {

@@ -27,6 +27,7 @@ import { launchBall, GRAVITY } from '../src/game/physics.js';
 import { yawFromDir } from '../src/game/ai.js';
 import { attackDir, setSidesSwapped } from '../src/game/sides.js';
 import { LEGEND, LEGEND_TUNING as LT } from '../src/game/legendPaths.js';
+import { rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame } from '../src/game/legendRun.js';
 import {
   variantKinds,
   pickFrom,
@@ -637,6 +638,7 @@ export class ServerSuperDirector {
       const fireEarly = s.launchReleased && actions.shootPressed && s.t > 0.35;
       if (s.t >= T.SS_AIM_SEC || fireEarly) {
         // the side's 3rd super shot: he becomes Kmiecik first (game/legendPaths.js), then the atomic volley
+        // or (half the time, chosen here) the RAJD LEGENDY slalom through the whole team (game/legendRun.js)
         this._superCount[s.team] += 1;
         const forceLegend = typeof process !== 'undefined' && process.env?.HWG_SS_LEGEND === '1'; // local testing
         if (forceLegend || this._superCount[s.team] === LEGEND.AT) {
@@ -663,10 +665,22 @@ export class ServerSuperDirector {
       shooter.vel.z = 0;
       shooter.speed = 0;
       shooter.stealImmuneTimer = 9;
-      if (s.t >= LT.INTRO_SEC) {
+      if (s.t >= LT.INTRO_SEC && s.rajd) {
+        this._startRajd(s, shooter);
+      } else if (s.t >= LT.INTRO_SEC) {
         this._lastVariant[s.team] = 'juggle';
         this._startVariant(s, shooter, 'juggle');
       }
+      return;
+    }
+
+    if (s.phase === 'rajd') {
+      if (s.t >= s.rplan.strikeAt) {
+        const b = e.ball.pos;
+        this._launchSuperShot(s, shooter, { x: b.x, y: BALL_RADIUS, z: b.z });
+        return;
+      }
+      this._placeRajd(s, shooter);
       return;
     }
 
@@ -807,8 +821,13 @@ export class ServerSuperDirector {
     });
   }
 
-  /** LEGENDA: the intro phase (the clients turn him into Kmiecik), then the juggle (_startVariant). */
+  /**
+   * LEGENDA: the intro phase (the clients turn him into Kmiecik), then the juggle (_startVariant) or, about
+   * half the time, the RAJD LEGENDY (game/legendRun.js): the layout is picked here and sent to both clients
+   * (seq.rajd), he is moved back to where the run starts (deep: it needs the room) for the intro.
+   */
   _startLegend(s, shooter) {
+    const e = this.engine;
     s.legend = true;
     s.phase = 'legend';
     s.t = 0;
@@ -817,7 +836,94 @@ export class ServerSuperDirector {
     shooter.vel.z = 0;
     shooter.speed = 0;
     shooter.animState = 'idle';
-    this._emit({ type: 'super_shot_legend', team: s.team, shooterId: shooter.id, shooterName: s.shooterName, dur: LT.INTRO_SEC });
+    const forced = typeof process !== 'undefined' ? process.env?.HWG_SS_LEGEND_KIND : null; // local testing: rajd / atom
+    const want = forced === 'rajd' || forced === 'atom' ? forced : Math.random() < 0.5 ? 'rajd' : 'atom';
+    s.rajd =
+      want === 'rajd'
+        ? legendRunLayout({
+            p0: shooter.pos,
+            D: s.dir,
+            aimZ: s.aim.z,
+            opponents: rajdOpponents(e.players, s.team),
+            seed: Math.floor(Math.random() * 1e9),
+          })
+        : null;
+    if (s.rajd) {
+      shooter.pos.x = s.dir * s.rajd.uS;
+      shooter.pos.z = s.rajd.zS;
+      shooter.yaw = yawFromDir(s.goalX - shooter.pos.x, s.aim.z - shooter.pos.z, shooter.yaw);
+      if (e.ball.ownerId === shooter.id) {
+        e.ball.pos.x = shooter.pos.x + s.dir * 0.6;
+        e.ball.pos.z = shooter.pos.z;
+        e.ball.vel.x = 0;
+        e.ball.vel.z = 0;
+      }
+    }
+    this._emit({ type: 'super_shot_legend', team: s.team, shooterId: shooter.id, shooterName: s.shooterName, dur: LT.INTRO_SEC, rajd: s.rajd || null });
+  }
+
+  /** RAJD LEGENDY: the slalom through the defenders (everybody placed here from the shared plan). */
+  _startRajd(s, shooter) {
+    const e = this.engine;
+    const b = e.ball;
+    s.variant = 'rajd';
+    s.phase = 'rajd';
+    s.t = 0;
+    s.rplan = legendRunPlan(s.rajd);
+    s.rajdIds = [];
+    s.vlast = null;
+    this.timeScale = T.SS_VARIANT_SCALE;
+    shooter.hasBall = false;
+    shooter.airY = 0;
+    b.ownerId = null;
+    b.superShot = true;
+    b.pickupCooldown = 9;
+    for (const d of s.rplan.defs) {
+      const p = e.players.find((x) => x.id === d.id);
+      if (!p) continue;
+      p.scripted = true;
+      p.hasBall = false;
+      s.rajdIds.push(p.id);
+    }
+    this._placeRajd(s, shooter);
+  }
+
+  _placeRajd(s, shooter) {
+    const e = this.engine;
+    const b = e.ball;
+    const fr = legendRunFrame(s.rplan, s.t);
+    shooter.pos.x = fr.shooter.x;
+    shooter.pos.z = fr.shooter.z;
+    shooter.airY = fr.shooter.airY;
+    shooter.yaw = yawFromDir(fr.shooter.face.x, fr.shooter.face.z, shooter.yaw);
+    shooter.vel.x = 0;
+    shooter.vel.z = 0;
+    shooter.speed = 0;
+    shooter.stealImmuneTimer = 9;
+    shooter.animState = 'idle';
+    for (const df of fr.defs) {
+      const p = e.players.find((x) => x.id === df.id);
+      if (!p) continue;
+      p.pos.x = df.x;
+      p.pos.z = df.z;
+      p.vel.x = 0;
+      p.vel.z = 0;
+      p.speed = 0;
+      p.animState = 'idle';
+      p.yaw = yawFromDir(df.face.x, df.face.z, p.yaw);
+    }
+    const { x, y, z } = fr.ball;
+    if (s.vlast) {
+      b.vel.x = (x - s.vlast.x) / SIM_STEP;
+      b.vel.y = (y - s.vlast.y) / SIM_STEP;
+      b.vel.z = (z - s.vlast.z) / SIM_STEP;
+    }
+    s.vlast = { x, y, z };
+    b.pos.x = x;
+    b.pos.y = y;
+    b.pos.z = z;
+    b.ownerId = null;
+    b.superShot = true;
   }
 
   /** classic / juggle / one2: never the same look twice in a row for a side while there is a choice. */
@@ -1126,6 +1232,10 @@ export class ServerSuperDirector {
       const m = e.players.find((x) => x.id === this.seq.mateId);
       if (m) m.scripted = false;
     }
+    for (const id of this.seq?.rajdIds || []) {
+      const m = e.players.find((x) => x.id === id);
+      if (m) m.scripted = false;
+    }
     e.ball.superShot = false;
     e.ball.hyperShot = false;
     e.userControlLock = false;
@@ -1170,6 +1280,8 @@ export class ServerSuperDirector {
             outcome: s.outcome || s.saveOutcome || null,
             t: +s.t.toFixed(3),
             ...(s.legend ? { legend: true } : {}),
+            // the RAJD LEGENDY's layout (both clients rebuild the same plan from it: game/legendRun.js)
+            ...(s.rajd && (s.phase === 'legend' || s.phase === 'rajd') ? { rajd: s.rajd } : {}),
             ...(s.variant ? { variant: s.variant, mateId: s.mateId ?? null, vgeo: s.vgeo || null } : {}),
           }
         : null,
