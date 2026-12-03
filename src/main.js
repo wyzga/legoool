@@ -30,6 +30,8 @@ import { StateInterpolator } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
 import { OnlineCinematics } from './net/onlineCinematics.js';
 import { OnlineScuffle } from './net/onlineScuffle.js';
+import { Duels } from './game/duels.js';
+import { OnlineDuels } from './net/onlineDuels.js';
 import { OnlineScreen } from './ui/onlineScreen.js';
 import { packInputFrame } from './game/remoteInput.js';
 import { MatchStats } from './game/matchStats.js';
@@ -121,6 +123,7 @@ async function bootstrap() {
   let scuffle = null; // ZWARCIE: both teams square up after a hard foul (USPOKÓJ / ODEPCHNIJ)
   let varReview = null; // KLOCKOWY VAR: about one penalty in three gets a (comic) video review
   let onlineVar = null; // PvP: the same review, run by the server
+  let duels = null; // SAM NA SAM (through on goal: finish vs the keeper) + RATUNEK NA LINII (line clearance ring)
   let passCombo = null; // KRAKOSKA PIŁKA: 7 passes in a row
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
@@ -137,6 +140,7 @@ async function bootstrap() {
   let onlineSuperFx = null;
   let onlineCine = null; // PvP super / hyper shot camera + FX (both players see the film)
   let onlineScuffle = null; // PvP ZWARCIE: panel, camera and poses of the server-run scuffle
+  let onlineDuels = null; // PvP SAM NA SAM / RATUNEK NA LINII: panel, ring and slow motion of the server-run duels
   const onlineInterp = new StateInterpolator();
   let onlineMatchActive = false;
   let onlineMyTeam = 'red';
@@ -649,6 +653,7 @@ async function bootstrap() {
       foulCam?.cancel();
       scuffle?.cancel();
       varReview?.resetMatch();
+      duels?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
       matchStats?.reset();
@@ -722,6 +727,7 @@ async function bootstrap() {
       foulCam?.cancel();
       scuffle?.cancel();
       varReview?.resetMatch();
+      duels?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
       matchStats?.reset();
@@ -748,6 +754,7 @@ async function bootstrap() {
       foulCam?.cancel();
       scuffle?.cancel();
       varReview?.resetMatch();
+      duels?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
       setPieceHud?.reset();
@@ -797,6 +804,7 @@ async function bootstrap() {
       onlineSuperFx?.stop();
       onlineCine?.stop();
       onlineScuffle?.stop();
+      onlineDuels?.stop();
       onlineVar?.cancel();
       pingBadgeEl?.classList.remove('is-on');
       dcBannerEl?.classList.remove('is-on');
@@ -919,6 +927,7 @@ async function bootstrap() {
       foulCam?.cancel();
       scuffle?.cancel();
       varReview?.resetMatch();
+      duels?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
       setPieceHud?.reset();
@@ -1011,6 +1020,8 @@ async function bootstrap() {
       // goal sequence: cieszynka pick (S / D / A on the touch buttons), then PODANIE skips it / the replay
       getSequence: () => {
         // replay: skippable while it plays; blank under the closing wipe; the 'reveal' tail is live play
+        const duelSeq = duels?.touchSequence || onlineDuels?.touchSequence; // SAM NA SAM picks / RATUNEK NA LINII
+        if (duelSeq) return duelSeq;
         if (scuffle?.choosing || onlineScuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
         if (varReview?.skippable || onlineVar?.skippable) return 'skip'; // VAR review: PODANIE skips it
         const rp = replay?.phase;
@@ -1099,6 +1110,18 @@ async function bootstrap() {
       isBusy: () => Boolean(foulCam?.active || superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || replay?.active),
     });
     passCombo = new PassCombo({ audio });
+    // SAM NA SAM + RATUNEK NA LINII: never during another sequence (the engine side checks set pieces / locks)
+    duels = new Duels({
+      engine,
+      world,
+      audio,
+      isBusy: () =>
+        Boolean(
+          superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || foulCam?.active ||
+            replay?.active || celebrations?.active || scuffle?.active || varReview?.active || rainbowCam?.active
+        ),
+      onToast: (text, ms) => matchHud?.showToast(text, ms),
+    });
 
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
     setPieceHud = new SetPieceHud({
@@ -1141,6 +1164,12 @@ async function bootstrap() {
       getPadInfo: () => engine?.getGamepadInfo?.(),
     });
     onlineVar = new VarReview({ world, audio, online: true, getInput: () => engine?.input });
+    onlineDuels = new OnlineDuels({
+      world,
+      audio,
+      getInput: () => engine?.input,
+      getPadInfo: () => engine?.getGamepadInfo?.(),
+    });
     onlineScuffle = new OnlineScuffle({
       world,
       audio,
@@ -1174,6 +1203,7 @@ async function bootstrap() {
         onlineSuperFx?.handleServerEvent(ev);
         onlineCine?.handleEvent(ev);
         onlineScuffle?.handleEvent(ev);
+        onlineDuels?.handleEvent(ev);
         onlineVar?.handleEvent(ev);
         if (ev.type === 'post' || ev.type === 'crossbar') {
           world?.triggerPostFx?.(ev.pos);
@@ -1247,12 +1277,14 @@ async function bootstrap() {
       foulCam?.cancel();
       scuffle?.cancel();
       varReview?.resetMatch();
+      duels?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
       setPieceHud?.reset();
       onlineSuperFx.startMatch(onlineMyTeam);
       onlineCine?.startMatch(onlineMyTeam);
       onlineScuffle?.startMatch(onlineMyTeam);
+      onlineDuels?.startMatch(onlineMyTeam);
 
       matchHud.setMatchContext(null);
       matchHud.resetMatchUi();
@@ -1531,6 +1563,7 @@ async function bootstrap() {
         const basis = world.getScreenBasis?.();
         if (basis) engine.setScreenBasis?.(basis);
         const pkt = packInputFrame(engine.input);
+        onlineDuels?.notePacket(pkt);
         const hasEdge = (pkt.edge | 0) !== 0;
         if (hasEdge || now - onlineLastInputMs >= 25) {
           onlineLastInputMs = now;
@@ -1544,11 +1577,12 @@ async function bootstrap() {
           onlineSuperFx?.sync(state, engine.input?.lastInputSource || 'keyboard', Boolean(gInfo?.isPlayStation));
           onlineCine?.update(state, dt, onlineSuperFx?.timeScale ?? 1);
           onlineScuffle?.update(state, state.paused ? 0 : dt);
+          onlineDuels?.update(state, state.paused ? 0 : dt);
           foulCam?.preUpdate(state.paused ? 0 : dt);
           foulCam?.update(state, state.paused ? 0 : dt);
           audio?.updateMatch?.(state, onlineMyTeam || 'red'); // "Che sera sera" late in 2nd half when leading online too
           weatherShift.update(state, state.paused ? 0 : dt); // Zmienna: the server's plan on the server's clock
-          world.timeScale = onlineSuperFx?.timeScale ?? 1;
+          world.timeScale = (onlineSuperFx?.timeScale ?? 1) * (onlineDuels?.timeScale ?? 1);
           world.frozen = Boolean(state.paused);
           onlineVar?.update(state, state.paused ? 0 : dt);
           const varView = onlineVar?.view(state.paused ? 0 : dt); // VAR feed: the foul again
@@ -1568,8 +1602,9 @@ async function bootstrap() {
         const rsScale = rivalShot ? rivalShot.preUpdate(dt) : 1;
         const fcScale = foulCam ? foulCam.preUpdate(fxDt) : 1;
         const stScale = (superTackle ? superTackle.preUpdate(dt) : 1) * (rainbowCam ? rainbowCam.preUpdate(dt) : 1) * fcScale;
+        const duScale = duels ? duels.preUpdate(fxDt) : 1; // SAM NA SAM / RATUNEK NA LINII slow motion
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
-        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale;
+        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale;
         scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
         varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
@@ -1584,6 +1619,7 @@ async function bootstrap() {
         rivalShot?.update(state, fxDt);
         superTackle?.update(state, fxDt);
         rainbowCam?.update(state, fxDt);
+        duels?.update(state, fxDt, simDt);
         foulCam?.update(state, fxDt);
         passCombo?.update(state, 'red');
         celebrations?.update(state, fxDt);
@@ -1595,7 +1631,8 @@ async function bootstrap() {
           (rivalShot ? rivalShot.timeScale : 1) *
           (superTackle ? superTackle.timeScale : 1) *
           (rainbowCam ? rainbowCam.preUpdate() : 1) *
-          (foulCam ? foulCam.timeScale : 1);
+          (foulCam ? foulCam.timeScale : 1) *
+          (duels ? duels.timeScale : 1);
         varReview?.update(state, fxDt);
         const replayView = replay?.view(fxDt);
         if (replayView) world.timeScale = replay.timeScale;
@@ -1648,6 +1685,8 @@ async function bootstrap() {
       celebrations?.dispose?.();
       onlineCine?.dispose?.();
       onlineScuffle?.dispose?.();
+      onlineDuels?.dispose?.();
+      duels?.dispose?.();
       superShot?.dispose?.();
       hyperShot?.dispose?.();
       rivalShot?.dispose?.();
