@@ -667,6 +667,7 @@ export class HyperShot {
     const b = e.ball;
     if (this.cooldown > 0 || e.phase !== 'playing' || e.paused || e.setPiece || e.userControlLock) return;
     if (this.isBusy?.()) return;
+    if (e.spQte?.kind === 'header' && !e.spQte.done) return; // a set-piece header duel owns this ball
     if (this.hasCharge && !this.hasCharge()) return; // no SUPER stars, no hiper strzał
     if (!b || b.ownerId || b.superShot || b.shotInFlight || b.lastTouchTeam !== 'red') return;
     if (b.pos.y < 0.7 && b.vel.y <= 0.5) return;

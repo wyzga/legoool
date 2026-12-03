@@ -5,7 +5,12 @@
 //    behind the red keeper) through world.cameraController.setCinematic(pose), released ~1.5 s after the
 //    kick (at once on a goal so the celebration camera takes over);
 //  - overlay: the aim reticle projected onto the goal mouth, the dotted flight preview (free kick), the
-//    power bar with its sweet spot, the curl pips and — on a blue penalty — the keeper's side picker.
+//    power bar with its sweet spot, the curl pips and — on a blue penalty — the keeper's side picker;
+//  - routines (schematy, setPieces.js SET_PIECE_ROUTINES): the local human's corner / direct free kick
+//    shows its options with the keys (tappable on touch: the same press as the key);
+//  - the set-piece QTEs (header duel / wall jump): SetPieceQteHud (setPieceQteHud.js), owned here.
+// "The local human" = offline red, online state.myTeam (the defending human's free kick is framed too:
+// the wall jump is timed from behind the taker).
 //
 // main.js: new SetPieceHud({ engine, world, audio, hud, container }), handleEvent(evt) for every match
 // event, update(state, dt) once per frame AFTER world.syncState (the overlay projects with the camera the
@@ -13,7 +18,14 @@
 
 import * as THREE from 'three';
 import './setPiece.css';
-import { escapeHtml, getShirtNumber, getSurname, TEAM_NAMES } from './playerHelpers.js';
+import { escapeHtml, getShirtNumber, getSurname, TEAM_NAMES, keyCap, padGlyph } from './playerHelpers.js';
+import { SET_PIECE_ROUTINES } from '../game/setPieces.js';
+import { SetPieceQteHud } from './setPieceQteHud.js';
+
+const RT_KEYS = { pass: 'S', lob: 'A', through: 'W', shoot: 'D' };
+const RT_PAD = { pass: 'a', lob: 'b', through: 'y', shoot: 'x' };
+// corner: D still crosses it to the team-mate picked with the stick
+const CORNER_AIM = Object.freeze({ id: 'aim', label: 'Do wskazanego', key: 'shoot' });
 
 export const SET_PIECE_HUD_TUNING = Object.freeze({
   PEN_CAM_BACK: 6.2, // red penalty: camera this far behind the ball...
@@ -49,7 +61,9 @@ export class SetPieceHud {
     this.followT = 0;
     this._tmp = new THREE.Vector3();
     this._cardTimer = null;
+    this._me = 'red';
     this._mount();
+    this.qteHud = new SetPieceQteHud({ container, engine, hud });
   }
 
   _mount() {
@@ -80,6 +94,10 @@ export class SetPieceHud {
           <span class="spk-dive-opt" data-side="1">Prawo ▶</span>
         </span>
       </div>
+      <div class="spk-rt" data-el="rt">
+        <span class="spk-rt-title" data-el="rt-title">Schemat</span>
+        <span class="spk-rt-opts" data-el="rt-opts"></span>
+      </div>
       <div class="spk-card" data-el="card" role="status" aria-live="assertive">
         <span class="spk-card-shape" data-el="card-shape"></span>
         <span class="spk-card-text">
@@ -95,6 +113,28 @@ export class SetPieceHud {
     });
     this.diveOpts = Array.from(root.querySelectorAll('.spk-dive-opt'));
     this._curlShown = null;
+    this._rtKey = '';
+    // routine buttons: press on pointer down, release on up (D on a free kick is hold-and-release power)
+    this._rtHeld = null;
+    const release = () => {
+      const k = this._rtHeld;
+      this._rtHeld = null;
+      if (k) this.engine?.input?.setTouchButton?.(k, false);
+    };
+    this.els['rt-opts'].addEventListener('pointerdown', (e) => {
+      const btn = e.target?.closest?.('[data-key]');
+      const input = this.engine?.input;
+      if (!btn || !input?.setTouchButton) return;
+      e.preventDefault();
+      release();
+      const prev = input.lastInputSource;
+      this._rtHeld = btn.dataset.key;
+      input.setTouchButton(btn.dataset.key, true);
+      if (e.pointerType === 'mouse') input.lastInputSource = prev;
+    });
+    this._onRtUp = release;
+    window.addEventListener('pointerup', this._onRtUp);
+    window.addEventListener('pointercancel', this._onRtUp);
   }
 
   // ------------------------------------------------------------------ events
@@ -114,6 +154,9 @@ export class SetPieceHud {
         break;
       case 'wall_block':
         this.hud?.showToast('Zablokowane przez mur', 1200);
+        break;
+      case 'set_piece_routine':
+        if (evt.team === this._me && evt.label) this.hud?.showToast(`Schemat: ${evt.label}`, 1300);
         break;
       case 'goal':
       case 'kickoff':
@@ -194,26 +237,32 @@ export class SetPieceHud {
     // Behind the striker looking at goal for both attacking and defending penalties so the striker,
     // ball, and goalkeeper are all in frame. Keep a fixed side offset when defending so the camera
     // never telegraphs the AI taker's corner.
-    const s = sp.team === 'red' ? Math.sign(shot.aim.z - rest.z) || 1 : 1;
+    const me = state.myTeam || 'red';
+    const s = sp.team === me ? Math.sign(shot.aim.z - rest.z) || 1 : 1;
     pose.position.set(rest.x - dx * back - dz * side * -s, up, rest.z - dz * back + dx * side * -s);
     // a point just in front of the goal mouth, on the ball-goal line
     const k = pen ? 1.2 : 3.0;
     pose.lookAt.set(gx - dx * k, pen ? 1.05 : 1.25, -dz * k);
     pose.fov = pen ? H.PEN_FOV : H.FK_FOV;
-    this._hold(sp.team === 'red' ? 'taker' : 'keeper');
+    this._hold(sp.team === me ? 'taker' : 'keeper');
   }
 
   // ------------------------------------------------------------------ per frame
   update(state, dt) {
     if (!state) return;
+    const me = state.myTeam || 'red';
+    this._me = me;
     if (this.isBusy?.()) {
       if (this.camMode) this._release();
       this._drawOverlay(state, null, null);
+      this._drawRoutines(null, me);
+      this.qteHud.update(state, dt, (x, y, z) => this._project(x, y, z), true);
       return;
     }
     const sp = state.phase === 'set_piece' ? state.setPiece : null;
     const shotPiece = sp && SHOT_TYPES.has(sp.type) && sp.shot;
-    const framed = shotPiece && sp.takerSet && (sp.type === 'penalty' || sp.team === 'red');
+    // our penalty / free kick, a penalty against us, and a direct free kick at our wall (the jump is ours to time)
+    const framed = shotPiece && sp.takerSet && (sp.type === 'penalty' || sp.team === me || sp.type === 'free_kick');
 
     if (framed) {
       this._framePiece(state, sp);
@@ -240,6 +289,39 @@ export class SetPieceHud {
     }
 
     this._drawOverlay(state, sp, framed ? sp : null);
+    this._drawRoutines(sp, me);
+    this.qteHud.update(state, dt, (x, y, z) => this._project(x, y, z), false);
+  }
+
+  /** Routine options for the local human's corner / direct free kick (before it is played). */
+  _drawRoutines(sp, me) {
+    const el = this.els.rt;
+    const open =
+      sp &&
+      sp.team === me &&
+      (sp.type === 'corner' || sp.type === 'free_kick') &&
+      sp.takerSet &&
+      sp.ready &&
+      !sp.rt &&
+      !sp.shot?.runup &&
+      !sp.shot?.charging;
+    el.classList.toggle('is-on', Boolean(open));
+    if (!open) return;
+    const input = this.engine?.input;
+    const device = input?.lastInputSource || 'keyboard';
+    const ps = Boolean(this.engine?.getGamepadInfo?.()?.isPlayStation);
+    const key = `${sp.type}:${device}:${ps}`;
+    if (key === this._rtKey) return;
+    this._rtKey = key;
+    const list = sp.type === 'corner' ? [...SET_PIECE_ROUTINES.corner, CORNER_AIM] : SET_PIECE_ROUTINES.free_kick;
+    const glyph = (k) => (device === 'touch' ? '' : device === 'gamepad' ? padGlyph(RT_PAD[k], ps) : keyCap(RT_KEYS[k]));
+    this.els['rt-title'].textContent = sp.type === 'corner' ? 'Rzut rożny — schemat' : 'Rzut wolny — schemat';
+    this.els['rt-opts'].innerHTML = list
+      .map(
+        (r) =>
+          `<button type="button" class="spk-rt-opt${r.id === 'aim' ? ' is-minor' : ''}" data-key="${r.key}">${glyph(r.key)}<span class="spk-rt-label">${escapeHtml(r.label)}</span></button>`
+      )
+      .join('');
   }
 
   _project(x, y, z) {
@@ -254,8 +336,9 @@ export class SetPieceHud {
 
   _drawOverlay(state, sp, framed) {
     const shot = framed?.shot || null;
-    const humanTaker = Boolean(shot && framed.team === 'red');
-    const keeperPick = Boolean(shot && framed.team === 'blue' && framed.type === 'penalty');
+    const me = state?.myTeam || 'red';
+    const humanTaker = Boolean(shot && framed.team === me);
+    const keeperPick = Boolean(shot && framed.team !== me && framed.type === 'penalty');
     this.root.classList.toggle('is-aiming', humanTaker && !shot.runup);
     this.root.classList.toggle('is-ready', Boolean(framed?.ready));
     this.root.classList.toggle('is-fk', framed?.type === 'free_kick');
@@ -319,6 +402,10 @@ export class SetPieceHud {
 
   reset() {
     this._release();
+    this.qteHud?.reset();
+    this.els.rt?.classList.remove('is-on');
+    this._rtKey = '';
+    if (this._rtHeld) this._onRtUp?.();
     clearTimeout(this._cardTimer);
     this.els.card?.classList.remove('is-visible');
     this.root.classList.remove('is-aiming', 'is-ready', 'is-fk', 'is-keeper');
@@ -328,6 +415,9 @@ export class SetPieceHud {
 
   dispose() {
     this.reset();
+    window.removeEventListener('pointerup', this._onRtUp);
+    window.removeEventListener('pointercancel', this._onRtUp);
+    this.qteHud?.dispose();
     this.root?.remove();
   }
 }

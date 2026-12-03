@@ -163,6 +163,9 @@ function canAct(engine, p, ball) {
   if (p.aerial || p.aerialCd > 0) return false;
   if (p.stunTimer > 0 || p.tackleTimer > 0 || p.kickTimer > 0.12 || p.skillMove) return false;
   if (ball.pickupCooldown > 0 && ball.pickupIgnoreId === p.id) return false;
+  // a corner header duel is on for this ball (setPieceQte.js): the two duellists meet it, nobody else
+  const duel = engine.spQte;
+  if (duel?.kind === 'header' && !duel.done && duel.seq === (ball.flightSeq || 0)) return false;
   return true;
 }
 
@@ -318,7 +321,8 @@ function aimAtGoal(engine, p, intent, errBase) {
   }
   const fin = 1.3 - 0.6 * shoNorm(p);
   const trait = p.trait === 'snajper' ? TRAIT_TUNING.SNAJPER_ERR_MULT : 1;
-  z += gauss() * errBase * (0.55 + dist / 22) * fin * trait;
+  const timing = Number.isFinite(intent?.errMult) ? intent.errMult : 1; // corner header duel: the press timing (setPieceQte.js)
+  z += gauss() * errBase * (0.55 + dist / 22) * fin * trait * timing;
   return { gx, z, dist, fin: fin * trait };
 }
 
@@ -473,7 +477,7 @@ export function stepAerials(engine, dt) {
   let contenders = null;
   for (const p of engine.players) {
     const a = p.aerial;
-    if (!a || a.done) continue;
+    if (!a || a.done || a.duel) continue; // a corner header duel is resolved by setPieceQte.js
     if (a.seq !== (ball.flightSeq || 0)) {
       a.done = true; // someone else touched it: he jumps at nothing
       continue;
@@ -581,7 +585,13 @@ export function armAerialIntent(engine, p, kind, aimX, aimZ, stick = false) {
   return true;
 }
 
+/** setPieceQte.js: the winner of a corner header duel meets the ball now (his p.aerial is set up). */
+export function aerialDuelTouch(engine, p) {
+  if (p?.aerial) touch(engine, p);
+}
+
 export function resetAerial(p) {
+  p.hdDuel = false;
   p.aerial = null;
   p.aerialIntent = null;
   p.aerialCd = 0;
