@@ -1,0 +1,466 @@
+/* ==========================================================================
+   The super shot's own QTEs (src/ui/superQteHud.js): the ATOMOWE UDERZENIE timing ring and the RAJD
+   LEGENDY direction prompts. Same broadcast tokens as the super shot HUD: dark navy panels, Archivo
+   uppercase bold, red accents, gold for the sweet spot; buttons are square.
+   ========================================================================== */
+
+.sq-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 34; /* with the super shot HUD: above the touch layer (30), below the celebration prompt (35) */
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  --sq-gold: #ffd23f;
+  --sq-red: var(--red, #c8102e);
+  --sq-panel: rgba(4, 12, 29, 0.86);
+}
+
+/* --- ATOMOWE UDERZENIE: closing ring over the ball --- */
+.sq-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s, visibility 0s linear 0.15s;
+}
+
+.sq-layer.is-ring .sq-ring {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.12s, visibility 0s;
+}
+
+.sq-ring-rings {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.sq-ring-target,
+.sq-ring-closer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+}
+
+.sq-ring-target {
+  border: 5px solid var(--sq-gold);
+  background: radial-gradient(circle, rgba(4, 12, 29, 0.55) 0 52%, rgba(4, 12, 29, 0) 70%);
+  box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.6), 0 0 18px rgba(255, 210, 63, 0.55), inset 0 0 0 2px rgba(4, 12, 29, 0.6);
+}
+
+.sq-ring-closer {
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.45);
+  will-change: transform;
+}
+
+.sq-layer.is-hot .sq-ring-closer {
+  border-color: var(--sq-gold);
+  box-shadow: 0 0 14px rgba(255, 210, 63, 0.9), 0 0 0 2px rgba(4, 12, 29, 0.45);
+}
+
+.sq-layer.is-hot .sq-ring-target {
+  animation: sqHot 0.22s ease-in-out infinite alternate;
+}
+
+@keyframes sqHot {
+  from { box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.6), 0 0 14px rgba(255, 210, 63, 0.5); }
+  to { box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.6), 0 0 30px rgba(255, 210, 63, 1); }
+}
+
+/* the key / pad glyph in the middle; on touch the whole ring is the (square-edged) button */
+.sq-ring-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%) scale(1.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  color: var(--white, #fff);
+  cursor: default;
+}
+
+/* the whole ring takes a tap / click (also a first tap before the HUD knows it is a touch screen) */
+.sq-layer.is-ring:not(.ring-watch) .sq-ring-btn {
+  width: 96px;
+  height: 96px;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.sq-layer.is-touch.is-ring:not(.ring-watch) .sq-ring-btn {
+  transform: translate(-50%, -50%);
+}
+
+.sq-touch-btn,
+.sq-layer .sq-dir-hint > span {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sq-touch-btn {
+  padding: 5px 12px;
+  border-radius: 0;
+  background: var(--sq-red);
+  color: var(--white, #fff);
+  box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.55);
+}
+
+.sq-ring-tag,
+.sq-ring-hint,
+.sq-dir-tag {
+  position: absolute;
+  left: 0;
+  white-space: nowrap;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--white, #fff);
+  background: var(--sq-panel);
+}
+
+.sq-ring-tag {
+  top: -86px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  font-size: 13px;
+  border-bottom: 3px solid var(--sq-red);
+  font-style: italic;
+}
+
+.sq-ring-hint {
+  top: 62px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--text-2, #c9d3e6);
+}
+
+.sq-layer.ring-watch .sq-ring-hint,
+.sq-layer.ring-watch .sq-ring-btn {
+  display: none;
+}
+
+/* --- grade / result pop, outcome banner --- */
+.sq-pop {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  padding: 6px 18px;
+  background: var(--sq-panel);
+  font-size: 26px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--white, #fff);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.sq-pop.is-on {
+  animation: sqPop 1s var(--ease-out, ease-out) both;
+}
+
+.sq-pop.g-perfect {
+  color: #1a1200;
+  background: var(--sq-gold);
+  box-shadow: 0 0 26px rgba(255, 210, 63, 0.75);
+}
+
+.sq-pop.g-good {
+  border-left: 5px solid var(--sq-gold);
+}
+
+.sq-pop.g-weak {
+  border-left: 5px solid var(--sq-red);
+  color: #ffd1d8;
+}
+
+@keyframes sqPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.5); }
+  14% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  72% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(0.98); }
+}
+
+.sq-banner {
+  position: absolute;
+  left: 50%;
+  top: 19%;
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sq-banner span {
+  display: block;
+  padding: 8px 26px;
+  font-size: 40px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--white, #fff);
+  background: var(--sq-panel);
+  border-bottom: 4px solid var(--sq-red);
+}
+
+.sq-banner.b-gold span {
+  color: #1a1200;
+  background: linear-gradient(100deg, #ffe58a, var(--sq-gold) 45%, #ffb21f);
+  border-bottom-color: var(--sq-red);
+  box-shadow: 0 0 34px rgba(255, 210, 63, 0.6);
+}
+
+.sq-banner.b-grey span {
+  color: var(--text-2, #c9d3e6);
+}
+
+.sq-banner.is-on {
+  animation: sqBanner 2.4s var(--ease-out, ease-out) both;
+}
+
+@keyframes sqBanner {
+  0% { opacity: 0; transform: translateX(-50%) scale(1.35) skewX(-8deg); }
+  10% { opacity: 1; transform: translateX(-50%) scale(1) skewX(-8deg); }
+  80% { opacity: 1; transform: translateX(-50%) scale(1) skewX(-8deg); }
+  100% { opacity: 0; transform: translateX(-50%) scale(1) skewX(-8deg); }
+}
+
+/* --- RAJD LEGENDY: the arrow prompt --- */
+.sq-dir {
+  position: absolute;
+  left: 50%;
+  bottom: calc(10vh + 18px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transform: translate(-50%, 14px);
+  opacity: 0;
+  transition: opacity 0.18s, transform 0.25s var(--ease-out, ease-out);
+}
+
+.sq-layer.is-dirs .sq-dir {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.sq-dir-tag {
+  position: static;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-style: italic;
+  border-bottom: 2px solid var(--sq-red);
+}
+
+.sq-dir-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 92px;
+  height: 92px;
+  margin: 0;
+  padding: 0;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-radius: 0;
+  background: var(--sq-panel);
+  color: var(--white, #fff);
+  font: inherit;
+  opacity: 0.35;
+  transition: opacity 0.12s, border-color 0.12s, background-color 0.12s;
+  touch-action: none;
+}
+
+.sq-dir-tile svg {
+  width: 62px;
+  height: 62px;
+  fill: currentColor;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
+}
+
+.sq-layer.is-prompt .sq-dir-tile {
+  opacity: 1;
+  border-color: var(--sq-gold);
+  color: var(--sq-gold);
+}
+
+.sq-layer.is-prompt:not(.dir-watch) .sq-dir-tile {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.sq-dir-tile.is-new {
+  animation: sqTile 0.32s var(--ease-out, ease-out) both;
+}
+
+.sq-dir-tile.is-hit,
+.sq-dir-tile.is-miss {
+  opacity: 1;
+}
+
+.sq-dir-tile.is-hit {
+  border-color: var(--sq-gold);
+  background: rgba(255, 210, 63, 0.92);
+  color: #1a1200;
+}
+
+.sq-dir-tile.is-miss {
+  border-color: var(--sq-red);
+  background: rgba(200, 16, 46, 0.9);
+  color: var(--white, #fff);
+}
+
+@keyframes sqTile {
+  0% { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
+
+.sq-dir-track {
+  width: 92px;
+  height: 5px;
+  background: rgba(4, 12, 29, 0.75);
+}
+
+.sq-dir-track i {
+  display: block;
+  height: 100%;
+  background: var(--sq-gold);
+  transform-origin: left center;
+}
+
+.sq-layer:not(.is-prompt) .sq-dir-track i {
+  transform: scaleX(0) !important;
+}
+
+.sq-dir-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  background: var(--sq-panel);
+  color: var(--white, #fff);
+  white-space: nowrap;
+}
+
+.sq-dir-hint:empty {
+  display: none;
+}
+
+.sq-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.sq-pip {
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: rgba(4, 12, 29, 0.8);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+
+.sq-pip.is-hit {
+  background: var(--sq-gold);
+  border-color: var(--sq-gold);
+}
+
+.sq-pip.is-miss {
+  background: var(--sq-red);
+  border-color: var(--sq-red);
+}
+
+/* Phone landscape */
+@media (max-height: 500px) {
+  .sq-ring-target,
+  .sq-ring-closer,
+  .sq-layer.is-ring:not(.ring-watch) .sq-ring-btn {
+    width: 74px;
+    height: 74px;
+  }
+
+  .sq-ring-tag {
+    top: -70px;
+    font-size: 11px;
+  }
+
+  .sq-ring-hint {
+    top: 50px;
+    font-size: 10px;
+  }
+
+  .sq-pop {
+    top: 42%;
+    font-size: 19px;
+  }
+
+  .sq-banner {
+    top: 14%;
+  }
+
+  .sq-banner span {
+    font-size: 27px;
+    padding: 5px 18px;
+  }
+
+  .sq-dir {
+    bottom: calc(10vh + 6px);
+    gap: 4px;
+  }
+
+  .sq-dir-tile {
+    width: 70px;
+    height: 70px;
+  }
+
+  .sq-dir-tile svg {
+    width: 46px;
+    height: 46px;
+  }
+
+  .sq-dir-track {
+    width: 70px;
+  }
+
+  .sq-dir-hint {
+    min-height: 24px;
+    font-size: 10px;
+  }
+
+  .sq-dir-hint > span {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-layer.is-hot .sq-ring-target,
+  .sq-dir-tile.is-new {
+    animation: none;
+  }
+}

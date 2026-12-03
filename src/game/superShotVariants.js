@@ -14,6 +14,12 @@
 // on player.airY (the engine zeroes pos.y every step). After the strike the shot is the classic one: the same
 // freeze-frame, ball flight, scripted keeper and goal (superShot.js _launch with the ball's real position).
 // The geometry, the timings and the limb poses are superShotPaths.js (shared with the online server/client).
+//
+// The juggle's timing QTE (game/superQte.js): the variant runs on atomClock(t) — it slows down once he is in
+// the air and hangs at the top of the leap — and a ring closes on the sweet spot (the top). The volley goes
+// off at the shoot press (or LATE_SEC after the sweet spot: 'late'); the grade sets the outcome: perfect =
+// "Nie do obrony!" with extra rings, good = as before, early / late = a P_GOAL chance, else the post / the
+// bar / the keeper's save (superShot.js _atomMissStep). ss._autoAtom / ss._forcedAtomOut: debug hooks.
 import * as THREE from 'three';
 import { yawFromDir } from './ai.js';
 import {
@@ -32,6 +38,7 @@ import {
   smooth,
   easeInOut,
 } from './superShotPaths.js';
+import { ATOM_QTE, ATOM_OPEN, ATOM_SWEET, ATOM_END, atomClock, atomGrade, atomOutcome, atomRing, woodworkTarget } from './superQte.js';
 
 export { VARIANT_TUNING, variantDuration };
 
@@ -40,6 +47,7 @@ const lerp = THREE.MathUtils.lerp;
 const UP = new THREE.Vector3(0, 1, 0);
 const GOLD = new THREE.Color('#ffd76a');
 const ORANGE = new THREE.Color('#ff8a1f');
+const WHITE = new THREE.Color('#ffffff');
 const V = VARIANT_TUNING;
 
 /** Unit direction from (x, z) to the aimed spot on the goal line. */
@@ -69,6 +77,9 @@ export function startVariant(ss) {
     fall: 0,
     apexY: 0,
     sounds: 0,
+    vt: 0,
+    // the timing QTE (the human's atomic volley only; the rival's super shot is always the classic one)
+    atom: kind === 'juggle' && ss.qteHud ? { shown: false, grade: null, outcome: null, autoFired: false, ring: null } : null,
   };
   ss._var = st;
   // the ball leaves his feet: free (no pickups, no keeper) and placed by us until the strike
@@ -114,7 +125,8 @@ function placeActors(ss) {
   const st = ss._var;
   const s = ss.shooter;
   const b = ss.engine.ball;
-  const fr = variantFrame(st, ss.t, ss.GX, ss.target?.z ?? 0);
+  st.vt = st.atom ? atomClock(ss.t) : ss.t;
+  const fr = variantFrame(st, st.vt, ss.GX, ss.target?.z ?? 0);
   s.pos.x = fr.shooter.x;
   s.pos.z = fr.shooter.z;
   if (st.kind === 'juggle') {
@@ -150,10 +162,10 @@ function placeActors(ss) {
 }
 
 /** One real-time frame of a variant's own phase (preUpdate). Fires the shot when the ball is met. */
-export function stepVariant(ss) {
+export function stepVariant(ss, acts = null) {
   const st = ss._var;
   if (!st || st.launched) return;
-  const t = ss.t;
+  const t = st.atom ? atomClock(ss.t) : ss.t; // the variant clock (the atomic volley hangs at the top)
   const audio = ss.matchAudio;
   const s = ss.shooter;
   if (st.kind === 'juggle') {
@@ -172,7 +184,10 @@ export function stepVariant(ss) {
       ss.fx.shake(0.12);
     }
     ss.fx.setGather(smooth(V.J_TAKEOFF - 0.2, strikeAt, t), ss._ballPos());
-    if (t >= strikeAt) launch(ss, true);
+    if (st.atom) {
+      if (atomStep(ss, st, acts)) launch(ss, true);
+      else placeActors(ss);
+    } else if (t >= strikeAt) launch(ss, true);
     else placeActors(ss);
   } else {
     const t2 = V.O_PASS_AT + V.O_PASS_SEC;
@@ -191,23 +206,69 @@ export function stepVariant(ss) {
   }
 }
 
+/** The ring (real time ss.t of the juggle): true when the volley goes off in this frame. */
+function atomStep(ss, st, acts) {
+  const q = st.atom;
+  const rt = ss.t;
+  const e = ss.engine;
+  if (!q.shown && rt >= ATOM_OPEN) {
+    q.shown = true;
+    const info = e.getGamepadInfo?.();
+    ss.qteHud?.showRing(e.input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
+    ss.sfx.setHeartbeat?.(true);
+    ss.sfx.setMuffle?.(0.8, 0.1);
+    e.rumble?.({ duration: 140, strong: 0.2, weak: 0.45 });
+  }
+  if (!q.shown) return false;
+  q.ring = atomRing(rt);
+  let pressed = Boolean(acts?.shootPressed) && rt >= ATOM_OPEN + ATOM_QTE.ARM;
+  if (ss._autoAtom != null && !q.autoFired && rt >= ATOM_SWEET + ss._autoAtom) {
+    q.autoFired = true;
+    pressed = true;
+  }
+  if (!pressed && rt < ATOM_END) return false;
+  q.grade = atomGrade(pressed ? rt - ATOM_SWEET : null);
+  q.outcome = ss._forcedAtomOut || atomOutcome(q.grade);
+  ss._atomGrade = q.grade;
+  ss._atomOut = q.outcome;
+  ss.qteHud?.hideRing();
+  ss.qteHud?.grade(q.grade);
+  ss.sfx.setHeartbeat?.(false);
+  ss.sfx.setMuffle?.(0.3, 0.06);
+  // the volley meets the ball where it is now (a late one: lower, dropping past his boot)
+  placeActors(ss);
+  return true;
+}
+
 function launch(ss, atomic) {
   const st = ss._var;
   st.launched = true;
   const b = ss.engine.ball;
   const from = { x: st.last?.x ?? b.pos.x, y: st.last?.y ?? b.pos.y, z: st.last?.z ?? b.pos.z };
+  const q = st.atom;
+  // a mistimed volley sent at the woodwork: the post / bar on the aimed side
+  if (q && (q.outcome === 'post' || q.outcome === 'bar')) ss.target = woodworkTarget(q.outcome, ss.target);
   ss._launch(from);
   ss.phase = 'freeze';
   ss.t = 0;
   if (!atomic) return;
   // ATOMOWE UDERZENIE: a shock wave in the air round the ball and a wide one on the grass under him
+  // (timed: perfect = a bigger bang and one more ring, early / late = a smaller one)
+  const g = q?.grade || 'good';
+  const k = g === 'perfect' ? 1.3 : g === 'good' ? 1 : 0.7;
   const dir = ss._v2.set(b.vel.x, b.vel.y, b.vel.z).normalize();
-  ss.fx.ring(ss._ballPos(), dir, { from: 0.5, to: 9, dur: 0.9, color: GOLD, delay: 0.05 });
-  ss.fx.ring(ss._v.set(ss.shooter.pos.x, 0.06, ss.shooter.pos.z), UP, { from: 1, to: 15, dur: 1.15, color: ORANGE, delay: 0.1 });
-  ss.fx.shake(0.95);
-  ss.world.postfx?.pulse('flash', 1.9);
-  ss.sfx.whoosh(1.8, { from: 120, to: 900, vol: 0.4, delay: 0.05 });
-  ss.engine.rumble?.({ duration: 800, strong: 1, weak: 1 });
+  ss.fx.ring(ss._ballPos(), dir, { from: 0.5, to: 9 * k, dur: 0.9, color: GOLD, delay: 0.05 });
+  ss.fx.ring(ss._v.set(ss.shooter.pos.x, 0.06, ss.shooter.pos.z), UP, { from: 1, to: 15 * k, dur: 1.15, color: ORANGE, delay: 0.1 });
+  if (g === 'perfect') {
+    ss.fx.ring(ss._ballPos(), dir, { from: 0.3, to: 13, dur: 1.1, color: WHITE, delay: 0.18 });
+    ss.fx.setIgnite(1.4);
+    ss.hud.speedLines(1);
+    ss.qteHud?.banner('Nie do obrony!', 'gold');
+  }
+  ss.fx.shake(0.95 * k);
+  ss.world.postfx?.pulse('flash', 1.9 * k);
+  ss.sfx.whoosh(1.8, { from: 120, to: 900, vol: 0.4 * Math.min(1, k), delay: 0.05 });
+  ss.engine.rumble?.({ duration: Math.round(800 * k), strong: Math.min(1, k), weak: 1 });
 }
 
 /** During the ball flight: the juggler comes back down to earth. */
@@ -224,7 +285,9 @@ export function poseVariant(ss) {
   const st = ss._var;
   const ph = ss.phase;
   if (!st || (ph !== 'juggle' && ph !== 'one2')) return null;
-  return variantShooterLimbs(st.kind, ss.t, ss.fx.time);
+  // the atomic volley: cocked at the top until the press (the swing itself is the strike's freeze-frame)
+  const t = st.atom ? Math.min(atomClock(ss.t), V.J_STRIKE - 0.09) : ss.t;
+  return variantShooterLimbs(st.kind, t, ss.fx.time);
 }
 
 /** The team-mate's limbs: waits, takes the pass and chips it back first time, then watches. */
@@ -291,7 +354,7 @@ export function cameraVariant(ss, pos, look) {
   const L = ss.camSide || { x: 0, z: -1 };
   const f = goalDir(ss, s.pos.x, s.pos.z);
   const b = ss._ballPos();
-  const t = ss.t;
+  const t = st.atom && ph === 'juggle' ? atomClock(ss.t) : ss.t;
   if (st.kind === 'juggle' && (ph === 'juggle' || ph === 'freeze')) {
     const ay = s.airY || 0;
     if (ph === 'freeze') {

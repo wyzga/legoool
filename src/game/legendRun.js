@@ -43,6 +43,23 @@ export const RAJD_TUNING = Object.freeze({
   STRIKE_SEC: 0.11, // real s: the leg comes through
   WHIP_SEC: 0.24, // real s: the whip pan between two camera set-ups
   STEP: 1 / 240, // real s per entry of the story-clock table
+  // the direction prompt before each defender (game/superQte.js RajdJudge): the story clock crawls at Q_SLOW
+  // from Q_LEAD story s before the beat (easing in over Q_EASE), so the arrow is up for about 0.9 s real
+  Q_LEAD: 0.24,
+  Q_SLOW: 0.3,
+  Q_EASE: 0.07,
+  // a missed prompt: Kmiecik stumbles from ST_A to ST_B story s after the beat (he keeps going)
+  ST_A: 0.1,
+  ST_B: 0.38,
+});
+
+// the arrow asked for before each trick: over (up), through the legs (down), round him (left / right, seeded)
+const DIR_OF = Object.freeze({ nutmeg: 'down', sombrero: 'up', slide: 'up' });
+// the finale after the run: all prompts hit / at most one stumble / more (game/superShot.js, the server)
+export const RAJD_FINALE = Object.freeze({
+  perfect: Object.freeze({ freeze: 1.3, fx: 1.35, word: 'Rajd idealny!' }),
+  ok: Object.freeze({ freeze: 1, fx: 1, word: null }),
+  weak: Object.freeze({ freeze: 0.6, fx: 0.55, word: null }),
 });
 
 const RT = RAJD_TUNING;
@@ -123,6 +140,7 @@ export function legendRunLayout({ p0, D, aimZ = 0, opponents, seed = 1 }) {
     const kind = kinds[i % kinds.length];
     return { id: p.id, kind, side: i % 2 ? -s0 : s0, legs: LEGS[kind], leg: rnd() < 0.5 ? 'legL' : 'legR' };
   });
+  for (const d of defs) d.dir = DIR_OF[d.kind] || (rnd() < 0.5 ? 'left' : 'right');
   return { D, uS: +uS.toFixed(3), zS: +zS.toFixed(3), uF: +uF.toFixed(3), zF: +zF.toFixed(3), defs, seed };
 }
 
@@ -130,11 +148,12 @@ export function legendRunLayout({ p0, D, aimZ = 0, opponents, seed = 1 }) {
 export function legendRunPlan(lay) {
   const { D, uS, zS, uF, zF } = lay;
   const V = RT.V_RUN;
-  const plan = { D, uS, zS, uF, zF, defs: [], tab: null, tauEnd: 0, runEnd: 0, windEnd: 0, strikeAt: 0 };
+  const plan = { D, uS, zS, uF, zF, defs: [], tab: null, tauEnd: 0, runEnd: 0, windEnd: 0, strikeAt: 0, res: null };
   plan.defs = lay.defs.map((d, i) => {
     const u = uS + RT.LEAD + i * RT.GAP;
-    return { ...d, i, u, z: 0, tau: (u - uS) / V + RT.GO_SEC / 2, t: 0, tPop: 0, tWord: 0 };
+    return { ...d, dir: d.dir || 'up', i, u, z: 0, tau: (u - uS) / V + RT.GO_SEC / 2, t: 0, tPop: 0, tWord: 0, qOpen: 0, qClose: 0 };
   });
+  plan.res = plan.defs.map(() => null);
   for (const d of plan.defs) d.z = baseZ(plan, d.u);
   plan.tauEnd = (uF - uS) / V + (RT.GO_SEC + RT.STOP_SEC) / 2;
   // story clock, integrated in real time steps: it crawls round every beat
@@ -152,6 +171,9 @@ export function legendRunPlan(lay) {
     d.t = realAt(plan, d.tau);
     d.tPop = realAt(plan, d.tau + POP[d.kind]);
     d.tWord = realAt(plan, d.tau - 0.05);
+    // the direction prompt: up from Q_LEAD story s before the beat to the beat itself
+    d.qOpen = realAt(plan, d.tau - RT.Q_LEAD);
+    d.qClose = d.t;
   }
   // camera set-ups: the opening, one per defender (from a little before his beat), the last stretch
   const shots = [{ kind: 'open', i: -1, t0: 0 }];
@@ -165,8 +187,41 @@ export function legendRunPlan(lay) {
 
 function storyRate(plan, tau) {
   let w = 0;
-  for (const d of plan.defs) w = Math.max(w, win((tau - d.tau) / RT.SLOW_W));
-  return 1 - (1 - RT.SLOW) * w;
+  let q = 0;
+  for (const d of plan.defs) {
+    const r = tau - d.tau;
+    w = Math.max(w, win(r / RT.SLOW_W));
+    // the prompt's crawl before the beat (the beat's own slow motion takes over round it)
+    q = Math.max(q, smooth(-RT.Q_LEAD - RT.Q_EASE, -RT.Q_LEAD, r) * (1 - smooth(0, 0.1, r)));
+  }
+  return Math.min(1 - (1 - RT.SLOW) * w, 1 - (1 - RT.Q_SLOW) * q);
+}
+
+/**
+ * The prompts' results (game/superQte.js RajdJudge / the server's seq.rajdRes): res[i] = 1 clean, 0 stumble,
+ * null not yet. legendRunFrame / legendRunLimbs stagger him after a 0.
+ */
+export function setLegendRunResults(plan, res) {
+  if (!plan || !Array.isArray(res)) return;
+  for (let i = 0; i < plan.defs.length; i++) {
+    const v = res[i];
+    plan.res[i] = v === 1 || v === true ? 1 : v === 0 || v === false ? 0 : null;
+  }
+}
+
+/** The finale the results earn: 'perfect' (all clean), 'ok' (at most one stumble) or 'weak'. */
+export function legendRunFinale(plan) {
+  const n = plan?.defs?.length || 0;
+  let miss = 0;
+  for (let i = 0; i < n; i++) if (plan.res?.[i] !== 1) miss += 1;
+  const tier = n > 0 && miss === 0 ? 'perfect' : miss <= 1 ? 'ok' : 'weak';
+  return { tier, hits: n - miss, misses: miss, n, ...RAJD_FINALE[tier] };
+}
+
+/** How far into his stumble after defender d he is at story time tau (0: none). */
+function stumbleAt(plan, d, tau) {
+  if (plan.res?.[d.i] !== 0) return 0;
+  return bump(tau - d.tau, RT.ST_A, RT.ST_B);
 }
 
 /** Real s from the start of the run at which the story clock reaches tau. */
@@ -292,6 +347,21 @@ export function legendRunFrame(plan, t) {
     }
   }
   if (tau >= plan.tauEnd - RT.STOP_SEC) lead = lerp(lead, 0.95, smooth(plan.tauEnd - RT.STOP_SEC, plan.tauEnd, tau));
+  // a missed prompt: he stumbles out of the trick — lurches off his line, the ball runs away from him, his
+  // shoulders swing round (only z / the ball / the facing: x stays on the run, online clocks read it)
+  let sz = z;
+  for (const d of plan.defs) {
+    const s = stumbleAt(plan, d, tau);
+    if (s <= 0) continue;
+    sz += -d.side * 0.55 * s;
+    lead += 1.0 * s;
+    const a = 0.5 * s * -d.side * D;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const nx = fx * c - fz * sn;
+    fz = fx * sn + fz * c;
+    fx = nx;
+  }
   const ub = u + lead;
   for (const d of plan.defs) {
     if (d.kind === 'sombrero') by += 2.7 * bump(ub, d.u - 1.5, d.u + 1.7);
@@ -306,7 +376,7 @@ export function legendRunFrame(plan, t) {
   return {
     tau,
     stage: t < plan.runEnd ? 'run' : t < plan.windEnd ? 'wind' : t < plan.strikeAt ? 'strike' : 'done',
-    shooter: { x: xOf(plan, u), z, airY, face: { x: fx, z: fz } },
+    shooter: { x: xOf(plan, u), z: sz, airY, face: { x: fx, z: fz } },
     ball: { x: xOf(plan, ub), y: by, z: ballZ(plan, ub) },
     defs,
   };
@@ -481,6 +551,26 @@ export function legendRunLimbs(plan, t, time = 0) {
         o.legR *= 1 - 0.5 * b;
         o.pitch -= 0.1 * b;
       }
+    }
+    // a missed prompt: the stagger — pitched forward, a knee buckling, arms windmilling for balance
+    for (const d of plan.defs) {
+      const s = stumbleAt(plan, d, tau);
+      if (s <= 0) continue;
+      const wm = Math.sin(tau * 38 + d.i);
+      o.pitch += 0.6 * s;
+      o.roll += 0.32 * s * -d.side * plan.D;
+      o.lift -= 0.12 * s;
+      o.kneeL = lerp(o.kneeL, 1.25, s);
+      o.legL = lerp(o.legL, -0.55, s);
+      o.legR = lerp(o.legR, 0.6, s);
+      o.kneeR = lerp(o.kneeR, 0.35, s);
+      o.armL = lerp(o.armL, -1.9 + 0.9 * wm, s);
+      o.armR = lerp(o.armR, -1.3 - 0.9 * wm, s);
+      o.sprL += 0.95 * s;
+      o.sprR -= 0.95 * s;
+      o.elbL = lerp(o.elbL, 0.2, s);
+      o.elbR = lerp(o.elbR, 0.2, s);
+      o.nod = (o.nod || 0) - 0.35 * s;
     }
     return o;
   }

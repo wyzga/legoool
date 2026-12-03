@@ -22,12 +22,33 @@
 //            - High cross/lob into opponent box toward a human attacker -> 0.95 s QTE @ 0.14x slow-mo;
 //              attacker presses D/Space/Touch -> random acrobatic finish (Wolej / Przewrotka / Skorpion /
 //              Latający wolej / Piętka z powietrza)!
+//   - The super shot's own QTEs (src/game/superQte.js), judged here and sent in the snapshot:
+//       * RAJD LEGENDY: an arrow before each defender, read off the shooter's move vector through his own
+//         screenBasis (RajdJudge, NET_GRACE for the trip); seq.rajdRes = per-defender 1 clean / 0 stumble /
+//         null, both clients feed it into the plan (identical stumbles); the finale (legendRunFinale) sets the
+//         legend's freeze length (seq.rajdFin, 'super_shot_strike'.finale).
+//       * ATOMOWE UDERZENIE timing (the 'juggle', also the LEGENDA's 'atom'): the variant clock hangs at the
+//         top (atomClock), the shooter's shoot press is graded against ATOM_SWEET + NET_LAG; seq.atom =
+//         { g: grade, o: outcome }. perfect: no fluke save, SUPER OBRONA odds x PERFECT_SAVE_MULT; early /
+//         late: P_GOAL else the post / bar ('wood' phase: it rings off the woodwork, no goal) or a save.
 import { PITCH, BALL_RADIUS } from '../src/game/constants.js';
-import { launchBall, GRAVITY } from '../src/game/physics.js';
+import { launchBall, predictBallCrossing, GRAVITY } from '../src/game/physics.js';
 import { yawFromDir } from '../src/game/ai.js';
 import { attackDir, setSidesSwapped } from '../src/game/sides.js';
 import { LEGEND, LEGEND_TUNING as LT } from '../src/game/legendPaths.js';
-import { rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame } from '../src/game/legendRun.js';
+import { rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, setLegendRunResults, legendRunFinale } from '../src/game/legendRun.js';
+import {
+  ATOM_QTE,
+  ATOM_OPEN,
+  ATOM_SWEET,
+  atomClock,
+  atomGrade,
+  atomOutcome,
+  woodworkTarget,
+  RajdJudge,
+  RAJD_QTE,
+  screenDir,
+} from '../src/game/superQte.js';
 import {
   variantKinds,
   pickFrom,
@@ -99,6 +120,15 @@ function packGeo(st) {
 // Presses for the director: RemoteInput keeps a latch MatchEngine.update does not consume (see remoteInput.js)
 const superActs = (inp) => (inp?.consumeSuperActions ? inp.consumeSuperActions() : inp?.consumeActions?.() || {});
 const oppTeam = (team) => (team === 'red' ? 'blue' : 'red');
+// local testing: HWG_ATOM_AUTO = s after the sweet spot the atomic volley presses itself, HWG_ATOM_OUT forces its
+// outcome, HWG_RAJD_AUTO = 'hit' | 'miss' | '1,0,1' answers the rajd's arrows
+const env = (k) => (typeof process !== 'undefined' ? process.env?.[k] : undefined);
+function rajdAuto() {
+  const v = env('HWG_RAJD_AUTO');
+  if (!v) return null;
+  if (v === 'hit' || v === 'miss') return v;
+  return v.split(',').map((x) => x.trim() === '1');
+}
 
 export class ServerSuperDirector {
   /** @param {{ engine: import('../src/game/matchEngine.js').MatchEngine, onEvent?: (evt: any) => void }} opts */
@@ -682,10 +712,16 @@ export class ServerSuperDirector {
 
     if (s.phase === 'rajd') {
       if (s.t >= s.rplan.strikeAt) {
+        // the finale the arrows earned (the legend's freeze length on both clients)
+        s.rjudge.closeAll();
+        s.rajdRes = s.rjudge.res.slice();
+        setLegendRunResults(s.rplan, s.rajdRes);
+        s.rajdFin = legendRunFinale(s.rplan);
         const b = e.ball.pos;
         this._launchSuperShot(s, shooter, { x: b.x, y: BALL_RADIUS, z: b.z });
         return;
       }
+      this._rajdQte(s, shooterInput);
       this._placeRajd(s, shooter);
       return;
     }
@@ -702,7 +738,7 @@ export class ServerSuperDirector {
 
     if (s.phase === 'flight') {
       // the juggler comes back down to earth (real time; the legend hangs there through his long freeze)
-      const freezeSec = s.legend ? LT.FREEZE_SEC : T.SS_FREEZE_SEC;
+      const freezeSec = s.legend ? LT.FREEZE_SEC * (s.rajdFin?.freeze ?? 1) : T.SS_FREEZE_SEC;
       if (s.variant === 'juggle' && s.apexY > 0 && (!s.legend || s.freezeDone)) {
         s.fall = (s.fall || 0) + dt;
         shooter.airY = variantFallY(s.apexY, s.fall);
@@ -716,7 +752,8 @@ export class ServerSuperDirector {
       const progress = clamp(s.flightTime / Math.max(0.2, s.flightDur), 0, 1);
 
       // Mid-flight SUPER OBRONA QTE for defending human if they have 3 Keeper Stars!
-      if (s.hasSaveQte && !s.qteTriggered && progress >= 0.42) {
+      const atomMiss = s.atom && s.atom.outcome !== 'goal'; // the mistimed atomic volley: decided already
+      if (s.hasSaveQte && !s.qteTriggered && !atomMiss && progress >= 0.42) {
         s.qteTriggered = true;
         this.keeperStars[s.defTeam] = 0;
         s.phase = 'save_qte';
@@ -735,9 +772,29 @@ export class ServerSuperDirector {
 
       // Check arrival near goal line -> resolve keeper dive/save vs unstoppable goal!
       const distToGoal = (s.goalX - e.ball.pos.x) * s.dir;
+      if (s.atom && (s.atom.outcome === 'post' || s.atom.outcome === 'bar')) {
+        // on its way to the woodwork: the keeper goes the right way but it is past him; the physics rings it
+        // off the post / bar ('wood' once it comes back out)
+        if (gk && !s.gkBeaten && distToGoal <= 3.2) {
+          s.gkBeaten = true;
+          gk.diveDir = Math.sign(s.aim.z - gk.pos.z) || 1;
+          gk.diveTimer = 0.65;
+          gk.gkDiveKind = 'dive';
+          gk.gkDiveElapsed = 0.2;
+          gk.gkPose = 'dive';
+        }
+        if (e.ball.vel.x * s.dir < 0 || distToGoal < -1 || s.t >= 1.8) this._woodwork(s);
+        return;
+      }
       if (distToGoal <= 1.85 || s.t >= 1.6) {
         this._resolveSuperShotArrival(s, gk);
       }
+      return;
+    }
+
+    if (s.phase === 'wood') {
+      this.timeScale = Math.min(0.85, 0.3 + s.t * 0.5);
+      if (s.t >= ATOM_QTE.HOLD_MISS - 0.3 || e.ball.ownerId) this._finish();
       return;
     }
 
@@ -759,7 +816,8 @@ export class ServerSuperDirector {
           else grade = s.qteProgress < T.SS_QTE_SWEET ? 'early' : 'late';
         }
         s.qteGrade = grade;
-        const saveOdds = { perfect: 0.95, good: 0.62, early: 0.15, late: 0.15, miss: 0 }[grade];
+        let saveOdds = { perfect: 0.95, good: 0.62, early: 0.15, late: 0.15, miss: 0 }[grade];
+        if (s.atom?.grade === 'perfect') saveOdds *= ATOM_QTE.PERFECT_SAVE_MULT; // a perfectly timed atomic volley
         const saved = Math.random() < saveOdds;
         s.saveOutcome = saved ? (grade === 'perfect' && Math.random() < 0.4 ? 'catch' : 'parry') : 'goal';
         s.phase = 'flight';
@@ -780,22 +838,29 @@ export class ServerSuperDirector {
   /** Rocket super shot toward the aimed { y, z }: off the grass (from = null) or from where a variant meets it. */
   _launchSuperShot(s, shooter, from) {
     const e = this.engine;
+    // the mistimed atomic volley: at the woodwork (aimed precisely: it must ring off it) or at the keeper
+    const wood = s.atom && (s.atom.outcome === 'post' || s.atom.outcome === 'bar');
+    if (wood) s.aim = woodworkTarget(s.atom.outcome, s.aim);
+    if (s.atom?.outcome === 'save') s.saveOutcome = 'parry';
     const x0 = from ? from.x : shooter.pos.x;
     const z0 = from ? from.z : shooter.pos.z;
     const dx = s.goalX - x0;
-    const dz = s.aim.z - z0;
-    const dist = Math.hypot(dx, dz) || 1;
+    let dz = s.aim.z - z0;
+    let dist = Math.hypot(dx, dz) || 1;
     const spd = T.SS_FLIGHT_SPEED;
     const flightDur = clamp(dist / spd, 0.25, 0.95);
     const y0 = Math.max(BALL_RADIUS, from ? from.y : e.ball.pos.y);
-    const vy = (s.aim.y - y0 - 0.5 * GRAVITY * flightDur * flightDur) / flightDur;
+    let vy = (s.aim.y - y0 - 0.5 * GRAVITY * flightDur * flightDur) / flightDur;
+    let vz = (dz / dist) * spd;
+    let vx = (dx / dist) * spd;
+    if (wood) ({ vx, vy, vz } = this._solveAt({ x: x0, y: y0, z: z0 }, s.goalX, s.aim, vx, vy, vz));
 
     shooter.hasBall = false;
     shooter.scripted = false;
     e.stats.shots[s.team] += 1;
     e.stats.onTarget[s.team] += 1;
 
-    launchBall(e.ball, shooter, (dx / dist) * spd, vy, (dz / dist) * spd, {
+    launchBall(e.ball, shooter, vx, vy, vz, {
       isShot: true,
       pickupCooldown: 0.35,
     });
@@ -821,10 +886,58 @@ export class ServerSuperDirector {
       shooterId: shooter.id,
       shooterName: s.shooterName,
       variant: s.variant || 'classic',
+      ...(s.atom ? { atom: { grade: s.atom.grade, outcome: s.atom.outcome } } : {}),
+      ...(s.rajdFin ? { finale: s.rajdFin.tier } : {}),
       aim: { ...s.aim },
       pos: { ...shooter.pos },
       ballPos: { x: e.ball.pos.x, y: e.ball.pos.y, z: e.ball.pos.z },
     });
+  }
+
+  /** A launch that crosses the goal line (planeX) at aim {y, z} through the real flight (drag): the woodwork. */
+  _solveAt(from, planeX, aim, vx, vy, vz) {
+    const probe = { pos: { ...from }, vel: { x: vx, y: vy, z: vz }, curve: 0 };
+    for (let i = 0; i < 12; i++) {
+      probe.pos.x = from.x;
+      probe.pos.y = from.y;
+      probe.pos.z = from.z;
+      probe.vel.x = vx;
+      probe.vel.y = vy;
+      probe.vel.z = vz;
+      const c = predictBallCrossing(probe, planeX, 3.0);
+      if (!c) {
+        vy += 2;
+        continue;
+      }
+      const ez = aim.z - c.z;
+      const ey = aim.y - c.y;
+      if (Math.abs(ez) < 0.01 && Math.abs(ey) < 0.01) break;
+      vz += (ez / c.t) * 0.95;
+      vy += (ey / c.t) * 0.95;
+    }
+    return { vx, vy, vz };
+  }
+
+  /** The atomic volley rang off the post / bar: no goal, a short hold for the clients, then play on. */
+  _woodwork(s) {
+    if (s.phase === 'wood') return;
+    s.phase = 'wood';
+    s.t = 0;
+    this.engine.ball.superShot = false; // the rebound is live (nobody picks it up before the hold ends: slow)
+    this.timeScale = 0.3;
+    this._emit({ type: 'super_shot_woodwork', team: s.team, kind: s.atom?.outcome || 'post' });
+  }
+
+  /** RAJD LEGENDY: the shooter's push for the defender whose arrow is up (game/superQte.js RajdJudge). */
+  _rajdQte(s, inp) {
+    const j = s.rjudge;
+    if (!j) return;
+    const dir = screenDir(inp?.getMoveVector?.(), inp?.screenBasis);
+    const i = j.step(s.t, dir);
+    if (i < 0) return;
+    s.rajdRes = j.res.slice();
+    setLegendRunResults(s.rplan, s.rajdRes);
+    this._emit({ type: 'rajd_prompt', team: s.team, index: i, ok: j.res[i] === 1 });
   }
 
   /**
@@ -877,6 +990,9 @@ export class ServerSuperDirector {
     s.phase = 'rajd';
     s.t = 0;
     s.rplan = legendRunPlan(s.rajd);
+    s.rjudge = new RajdJudge(s.rplan, { grace: RAJD_QTE.NET_GRACE, auto: rajdAuto() });
+    s.rajdRes = s.rjudge.res.slice();
+    s.rajdFin = null;
     s.rajdIds = [];
     s.vlast = null;
     this.timeScale = T.SS_VARIANT_SCALE;
@@ -969,6 +1085,9 @@ export class ServerSuperDirector {
     s.apexY = 0;
     s.fall = 0;
     s.vlast = null;
+    // the atomic volley's timing ring (game/superQte.js): graded on the server clock
+    s.atom = kind === 'juggle' ? { grade: null, outcome: null } : null;
+    superActs(e.getInput(s.team)); // presses from before the ring do not count
     this.timeScale = T.SS_VARIANT_SCALE;
     // the ball leaves his feet: free (no pickups, no keeper) and placed here until the strike
     shooter.hasBall = false;
@@ -995,6 +1114,25 @@ export class ServerSuperDirector {
   }
 
   _stepVariant(s, shooter) {
+    if (s.atom) {
+      // ATOMOWE UDERZENIE: the shooter's press at the top of the leap (the clients see the ring a little
+      // later than this clock: the sweet spot is NET_LAG later here)
+      const acts = superActs(this.engine.getInput(s.team));
+      const sweet = ATOM_SWEET + ATOM_QTE.NET_LAG;
+      const autoOff = env('HWG_ATOM_AUTO');
+      let pressed = Boolean(acts.shootPressed) && s.t >= ATOM_OPEN + ATOM_QTE.ARM;
+      if (autoOff != null && autoOff !== '' && s.t >= sweet + Number(autoOff)) pressed = true;
+      if (pressed || s.t >= sweet + ATOM_QTE.LATE_SEC) {
+        s.atom.grade = atomGrade(pressed ? s.t - sweet : null);
+        const forced = env('HWG_ATOM_OUT');
+        s.atom.outcome = ['goal', 'post', 'bar', 'save'].includes(forced) ? forced : atomOutcome(s.atom.grade);
+        this._placeVariant(s, shooter);
+        this._launchSuperShot(s, shooter, s.vlast || this.engine.ball.pos);
+        return;
+      }
+      this._placeVariant(s, shooter);
+      return;
+    }
     if (s.t >= variantDuration(s.variant)) {
       this._launchSuperShot(s, shooter, s.vlast || this.engine.ball.pos);
       return;
@@ -1006,7 +1144,7 @@ export class ServerSuperDirector {
   _placeVariant(s, shooter) {
     const e = this.engine;
     const b = e.ball;
-    const fr = variantFrame(s.vst, s.t, s.goalX, s.aim.z);
+    const fr = variantFrame(s.vst, s.atom ? atomClock(s.t) : s.t, s.goalX, s.aim.z);
     shooter.pos.x = fr.shooter.x;
     shooter.pos.z = fr.shooter.z;
     shooter.airY = fr.shooter.airY;
@@ -1044,7 +1182,8 @@ export class ServerSuperDirector {
 
   _resolveSuperShotArrival(s, gk) {
     const e = this.engine;
-    const saved = s.saveOutcome === 'catch' || s.saveOutcome === 'parry' || (!s.qteTriggered && Math.random() < 0.06);
+    const fluke = !s.qteTriggered && s.atom?.grade !== 'perfect' && Math.random() < 0.06; // perfect: nie do obrony
+    const saved = s.saveOutcome === 'catch' || s.saveOutcome === 'parry' || fluke;
     e.ball.superShot = false;
 
     if (saved && gk) {
@@ -1303,6 +1442,9 @@ export class ServerSuperDirector {
             ...(s.legend ? { legend: true } : {}),
             // the RAJD LEGENDY's layout (both clients rebuild the same plan from it: game/legendRun.js)
             ...(s.rajd && (s.phase === 'legend' || s.phase === 'rajd') ? { rajd: s.rajd } : {}),
+            ...(s.rajdRes ? { rajdRes: s.rajdRes } : {}),
+            ...(s.rajdFin ? { rajdFin: s.rajdFin.tier } : {}),
+            ...(s.atom ? { atom: { g: s.atom.grade, o: s.atom.outcome } } : {}),
             ...(s.variant ? { variant: s.variant, mateId: s.mateId ?? null, vgeo: s.vgeo || null } : {}),
           }
         : null,
