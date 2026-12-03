@@ -332,6 +332,8 @@ export class SuperShotFx {
     this.hands = new BrickPool(this.root, this.handGeo, this.debrisMat, 6, 'SuperShotHands');
 
     this.broken = null; // { visual, nodes: [...] }
+    this.headOff = null; // { node, holder, v, w, r, rest }: the keeper's popped head (popHead)
+    this._q = new THREE.Quaternion();
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
     this._v3 = new THREE.Vector3();
@@ -731,8 +733,11 @@ export class SuperShotFx {
   }
 
   // ---------------------------------------------------------------- keeper arms
-  /** Hide the keeper's arms / hands and spawn them as flying bricks. vel = ball velocity. */
-  breakArms(visual, vel) {
+  /**
+   * Hide the keeper's arms / hands and spawn them as flying bricks. vel = ball velocity.
+   * opts.head: his head pops off the neck too (popHead).
+   */
+  breakArms(visual, vel, opts = {}) {
     if (!visual?.nodes) return;
     this.restoreArms();
     const n = visual.nodes;
@@ -782,6 +787,87 @@ export class SuperShotFx {
     }
     for (const p of parts) p.visible = false;
     this.broken = { visual, parts };
+    if (opts.head) this.popHead(visual, dir);
+  }
+
+  /**
+   * The keeper's own head (face print, ears, hair: a copy of the figure's head pivot) pops off the
+   * neck, flies up and tumbles / rolls on the turf until restoreArms() (the kickoff) puts it back.
+   * dir = unit horizontal shot direction.
+   */
+  popHead(visual, dir) {
+    const node = visual?.nodes?.head;
+    if (!node || this.headOff) return false;
+    node.updateWorldMatrix(true, true);
+    // the per-pivot meshes stay in the tree (hidden) as the source of the skinned figure: copy them
+    const copy = node.clone(true);
+    copy.position.set(0, 0, 0);
+    copy.quaternion.identity();
+    copy.scale.set(1, 1, 1);
+    let cy = 0.2;
+    copy.traverse((o) => {
+      if (o.name === 'HeadMesh') cy = o.position.y;
+      if (o.isMesh) {
+        o.visible = true;
+        o.castShadow = true;
+        o.frustumCulled = false;
+      }
+    });
+    copy.position.y = -cy; // spin about the middle of the head, not the neck pin
+    const holder = new THREE.Group();
+    holder.name = 'SuperShotKeeperHead';
+    holder.add(copy);
+    const pos = new THREE.Vector3(0, cy, 0).applyMatrix4(node.matrixWorld);
+    const ws = this._v2.setFromMatrixScale(node.matrixWorld);
+    node.getWorldQuaternion(holder.quaternion);
+    holder.scale.copy(ws);
+    this.root.worldToLocal(holder.position.copy(pos));
+    this.root.add(holder);
+    node.visible = false;
+
+    const side = this._v3.set(-dir.z, 0, dir.x);
+    const v = new THREE.Vector3()
+      .addScaledVector(dir, 2.6 + Math.random() * 1.6)
+      .addScaledVector(side, (Math.random() - 0.5) * 3);
+    v.y = 6 + Math.random() * 1.8;
+    const w = new THREE.Vector3((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 16);
+    this.headOff = { node, holder, v, w, r: Math.max(0.12, cy * ws.y), rest: false };
+    // a puff of plastic at the neck
+    for (let i = 0; i < 6; i++) {
+      const pv = this._v.set((Math.random() - 0.5) * 3, 3 + Math.random() * 3, (Math.random() - 0.5) * 3).addScaledVector(dir, 1.5);
+      this.debris.spawn(pos, pv, 0.07 + Math.random() * 0.05, i % 2 ? COL.white : COL.gold, { life: 30, spin: 30 });
+    }
+    return true;
+  }
+
+  _updateHead(dt) {
+    const h = this.headOff;
+    if (!h || h.rest || dt <= 0) return;
+    const p = h.holder.position;
+    h.v.y += GRAV * dt;
+    p.addScaledVector(h.v, dt);
+    if (p.y < h.r) {
+      p.y = h.r;
+      if (h.v.y < -1.4) {
+        // bounce: loses height and speed, the spin dies down
+        h.v.y = -h.v.y * 0.45;
+        h.v.x *= 0.7;
+        h.v.z *= 0.7;
+        h.w.multiplyScalar(0.55);
+      } else {
+        // rolling on the turf: spin about (up x velocity) / radius
+        h.v.y = 0;
+        h.v.x *= Math.exp(-2.2 * dt);
+        h.v.z *= Math.exp(-2.2 * dt);
+        h.w.set(h.v.z, 0, -h.v.x).divideScalar(h.r);
+        if (h.v.x * h.v.x + h.v.z * h.v.z < 0.01) h.rest = true;
+      }
+    }
+    const wl = h.w.length();
+    if (wl > 1e-4) {
+      this._q.setFromAxisAngle(this._v.copy(h.w).divideScalar(wl), wl * dt);
+      h.holder.quaternion.premultiply(this._q);
+    }
   }
 
   _firstMaterial(node) {
@@ -793,6 +879,12 @@ export class SuperShotFx {
   }
 
   restoreArms() {
+    if (this.headOff) {
+      // the copy shares the figure's geometry and materials: just drop it
+      this.headOff.node.visible = true;
+      this.headOff.holder.removeFromParent();
+      this.headOff = null;
+    }
     if (!this.broken) return;
     for (const p of this.broken.parts) p.visible = true;
     this.broken = null;
@@ -841,6 +933,7 @@ export class SuperShotFx {
     this.turf.update(fxDt);
     this.debris.update(fxDt);
     this.hands.update(fxDt);
+    this._updateHead(fxDt);
     this._updateCamera(realDt);
   }
 

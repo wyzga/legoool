@@ -47,6 +47,21 @@ const V = VARIANT_TUNING;
 
 export const VARIANT_WORDS = Object.freeze({ juggle: 'Atomowe uderzenie!', one2: 'Klepka z woleja!' });
 
+// The ball beats the keeper: his arms always break into bricks, this often his head pops off too
+// (scene/superShotFx.js popHead). Offline it is a dice roll; online both clients derive it from the
+// server's super-shot id (headPopFor), so both see the same keeper.
+export const HEAD_POP_P = 0.3;
+
+export function headPopFor(id) {
+  const s = String(id ?? '');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 1000) / 1000 < HEAD_POP_P;
+}
+
 /** Unit direction from (x, z) to the aimed spot (GX, tz) on the goal line. */
 export function goalDirXZ(GX, tz, x, z) {
   const fx = GX - x;

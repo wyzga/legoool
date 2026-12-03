@@ -50,6 +50,7 @@ import { SuperShotFx } from '../scene/superShotFx.js';
 import { SuperShotHud } from '../ui/superShotHud.js';
 import { pickVariant, variantDuration, startVariant, stepVariant, variantFlight, poseVariant, cameraVariant, releaseVariant } from './superShotVariants.js';
 import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from './legendPaths.js';
+import { HEAD_POP_P } from './superShotPaths.js';
 import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
 import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt } from './legendRun.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
@@ -266,6 +267,7 @@ export class SuperShot {
       aim: this.aim ? { y: +this.aim.y.toFixed(2), z: +this.aim.z.toFixed(2) } : null,
       contact: Boolean(this.contacted),
       armsBroken: Boolean(this.fx.broken),
+      headOff: Boolean(this.fx.headOff),
       shooterId: this.shooter?.id || null,
       gkId: this.gk?.id || null,
       gkX: this.gkX != null ? +this.gkX.toFixed(2) : null,
@@ -292,6 +294,12 @@ export class SuperShot {
     this._forcedLegendKind = k === 'legend-atom' ? 'atom' : k === 'legend-rajd' ? 'rajd' : null;
     this._forcedVariant = legend ? null : k;
     return k;
+  }
+
+  /** Debug: the keeper's head on the next contact (true = it pops off, false = it stays, null = chance). */
+  forceHeadPop(on = true) {
+    this._forcedHead = on;
+    return on;
   }
 
   // ===========================================================================
@@ -1091,7 +1099,10 @@ export class SuperShot {
     const b = e.ball;
     this.contacted = true;
     this.contactT = 0;
-    if (this.gkVisual) this.fx.breakArms(this.gkVisual, b.vel);
+    // sometimes his head goes with the arms (superShotFx.popHead)
+    const head = this._forcedHead ?? Math.random() < HEAD_POP_P;
+    this._forcedHead = null;
+    if (this.gkVisual) this.fx.breakArms(this.gkVisual, b.vel, { head });
     b.vel.x *= 0.95;
     b.vel.z *= 0.95;
     gk.diveTimer = 0;

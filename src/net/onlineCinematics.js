@@ -34,6 +34,7 @@ import {
   variantShooterLimbs,
   variantMateLimbs,
   goalDirXZ,
+  headPopFor,
 } from '../game/superShotPaths.js';
 import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from '../game/legendPaths.js';
 import { startLegendMorph } from '../scene/legendLook.js';
@@ -859,7 +860,8 @@ export class OnlineCinematics {
     if (Math.abs(b.z - gk.pos.z) > 3.2 || b.y > 3.2) return;
     c.armsBroken = true;
     const v = state.ball.vel || { x: c.dir * 30, y: 0, z: 0 };
-    c.fx.breakArms(c.gkVisual, this._v.set(v.x || c.dir * 30, v.y || 0, v.z || 0));
+    // the head too on some shots: decided by the shot's id, the same on both clients
+    c.fx.breakArms(c.gkVisual, this._v.set(v.x || c.dir * 30, v.y || 0, v.z || 0), { head: headPopFor(c.id) });
     c.fx.shake(0.35);
     this.sfx?.crunch?.();
   }
