@@ -1398,7 +1398,73 @@ export class NightStadium {
     }
   }
 
+  /**
+   * Klockowy VAR (game/varCore.js): the LED ring and the hung scoreboards show the check, then the call.
+   * mode: 'check' | 'stands' | 'cancelled' | 'dive' | null (back to the score).
+   */
+  setVar(mode) {
+    this.ledBoards?.setVar(mode);
+    const m = mode || null;
+    if ((this.varBoard?.mode || null) === m) return;
+    this.varBoard = m ? { mode: m, t0: this.elapsed } : null;
+    this.sbLastKey = '';
+  }
+
+  _drawVarBoard() {
+    const vb = this.varBoard;
+    const age = this.elapsed - vb.t0;
+    const tick = Math.floor(age * 3);
+    const key = `var:${vb.mode}:${vb.mode === 'check' ? tick % 4 : Math.min(tick, 4) % 2}`;
+    if (key === this.sbLastKey) return;
+    this.sbLastKey = key;
+    const ctx = this.sbCtx;
+    const W = this.sbCanvas.width;
+    const H = this.sbCanvas.height;
+    const look = {
+      check: { bg: '#0a1226', brick: '#19d3e6', ink: '#ffffff', title: 'SPRAWDZANIE', sub: 'ANALIZA WIDEO' },
+      stands: { bg: '#c8102e', brick: '#ffffff', ink: '#ffffff', title: 'RZUT KARNY', sub: 'PODTRZYMANY' },
+      cancelled: { bg: '#0b2a8c', brick: '#ffffff', ink: '#ffffff', title: 'BRAK', sub: 'RZUTU KARNEGO' },
+      dive: { bg: '#ffd21a', brick: '#111318', ink: '#111318', title: 'SYMULACJA', sub: 'ŻÓŁTA KARTKA' },
+    }[vb.mode];
+    ctx.fillStyle = look.bg;
+    ctx.fillRect(0, 0, W, H);
+    // scan lines
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    for (let y = 0; y < H; y += 6) ctx.fillRect(0, y, W, 2);
+    // the VAR brick (4 studs)
+    const bw = 300;
+    const bh = 130;
+    const bx = (W - bw) / 2;
+    const by = 70;
+    ctx.fillStyle = look.brick;
+    for (let i = 0; i < 4; i++) ctx.fillRect(bx + 24 + i * 70, by - 26, 46, 28);
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+    ctx.fillRect(bx, by + bh - 14, bw, 14);
+    ctx.fillStyle = look.bg;
+    ctx.font = 'italic 900 112px "Arial Black", Impact, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('VAR', W / 2, by + bh / 2 + 2);
+    ctx.fillStyle = look.ink;
+    const dots = vb.mode === 'check' ? '.'.repeat(tick % 4) : '';
+    ctx.font = '900 54px "Arial Black", Arial, sans-serif';
+    ctx.fillText(look.title + dots, W / 2, 270, W - 40);
+    ctx.font = '800 32px Arial, sans-serif';
+    ctx.fillText(look.sub, W / 2, 330, W - 40);
+    if (vb.mode !== 'check' && tick % 2 === 0 && tick < 5) {
+      ctx.strokeStyle = look.ink;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(10, 10, W - 20, H - 20);
+    }
+    this.sbTexture.needsUpdate = true;
+  }
+
   updateScoreboard(score = { red: 0, blue: 0 }, clockSec = 0, half = 1, goalFlashTeam = null, stoppageSec = 0) {
+    if (this.varBoard) {
+      this._drawVarBoard();
+      return;
+    }
     const r = score?.red ?? 0;
     const b = score?.blue ?? 0;
     const secInt = Math.max(0, Math.floor(clockSec || 0));

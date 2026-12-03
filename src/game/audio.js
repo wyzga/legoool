@@ -784,6 +784,102 @@ export class MatchAudio {
     this.play('ooh', { volume: 0.76, rate: 0.96 + Math.random() * 0.08 });
   }
 
+  /**
+   * Klockowy VAR (game/varCore.js) starts: a broadcast chime (two plastic-y square blips) and the stands
+   * drop to a murmur for the review (the doping ducks under it).
+   */
+  playVarCheck(durSec = 5.5) {
+    if (this.disposed || this.muted) return;
+    this.play('ooh', { volume: 0.34, rate: 0.78 });
+    const ctx = this._synthCtx();
+    if (ctx) {
+      try {
+        const t0 = ctx.currentTime + 0.01;
+        this._tone(ctx, t0, 0.16, 0.12, 880, 880, 'square');
+        this._tone(ctx, t0 + 0.17, 0.3, 0.12, 1318, 1318, 'square');
+        this._tone(ctx, t0 + 0.17, 0.32, 0.06, 659, 659, 'triangle');
+      } catch {
+        // cosmetic
+      }
+    }
+    if (this.ambientGain && this.ctx) {
+      try {
+        const g = this.ambientGain.gain;
+        const t = this.ctx.currentTime;
+        const full = this._crowdFull();
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(g.value, t);
+        g.linearRampToValueAtTime(full * 0.35, t + 0.5);
+        g.setValueAtTime(full * 0.35, t + Math.max(0.6, durSec - 0.6));
+        g.linearRampToValueAtTime(full, t + durSec + 0.8);
+      } catch {
+        // cosmetic
+      }
+      this._clearSilence();
+      this._startMurmur(durSec + 0.6);
+    }
+  }
+
+  /** The VAR's call on the monitor: a short "pling" (the referee's verdict lands). */
+  playVarDecision() {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      this._tone(ctx, t0, 0.12, 0.13, 1046, 1046, 'square');
+      this._tone(ctx, t0 + 0.1, 0.12, 0.13, 1318, 1318, 'square');
+      this._tone(ctx, t0 + 0.2, 0.42, 0.13, 1568, 1568, 'square');
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
+   * The stands whistle a decision they hate: dozens of finger whistles (glides around 2-3.4 kHz with a
+   * wobble) over a low groan. strength 0..1. Web Audio only (the groan is the ooh sample).
+   */
+  playCrowdWhistles(strength = 0.8) {
+    if (this.disposed || this.muted) return;
+    const v = Math.max(0.2, Math.min(1, strength));
+    this.play('ooh', { volume: 0.5 * v, rate: 0.7 });
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.02;
+      const n = Math.round(14 + 14 * v);
+      for (let i = 0; i < n; i++) {
+        const at = t0 + Math.random() * 1.1;
+        const dur = 0.35 + Math.random() * 0.9;
+        const f0 = 2000 + Math.random() * 1400;
+        const osc = ctx.createOscillator();
+        const lfo = ctx.createOscillator();
+        const lfoGain = ctx.createGain();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f0 * 0.9, at);
+        osc.frequency.linearRampToValueAtTime(f0, at + 0.08);
+        osc.frequency.linearRampToValueAtTime(f0 * (0.92 + Math.random() * 0.16), at + dur);
+        lfo.frequency.value = 5 + Math.random() * 6;
+        lfoGain.gain.value = 25 + Math.random() * 60;
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+        const vol = (0.012 + Math.random() * 0.02) * v;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(vol, at + 0.05);
+        g.gain.setValueAtTime(vol, at + dur * 0.7);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(at);
+        lfo.start(at);
+        osc.stop(at + dur + 0.02);
+        lfo.stop(at + dur + 0.02);
+      }
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** Web Audio context ready for a synth one-shot, or null (muted, locked, HTMLAudio fallback). */
   _synthCtx() {
     const ctx = this.ctx;

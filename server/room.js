@@ -10,6 +10,7 @@ import { MatchStats } from '../src/game/matchStats.js';
 import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
 import { ServerSuperDirector } from './superDirector.js';
 import { ServerScuffleDirector } from './scuffleDirector.js';
+import { ServerVarDirector } from './varDirector.js';
 import { CLUBS } from '../src/fortress/clubs.js';
 
 const CLUB_BY_ID = new Map(CLUBS.map((c) => [c.id, c]));
@@ -541,6 +542,7 @@ export class MatchRoom {
       onEvent: (evt) => {
         this.matchStats.handleEvent(evt);
         this.superDirector?.handleEvent(evt);
+        this.varDirector?.handleEvent(evt); // before the scuffle: a reviewed penalty gets none
         this.scuffleDirector?.handleEvent(evt);
         this._pendingEvents.push(evt);
       },
@@ -563,6 +565,13 @@ export class MatchRoom {
       superDirector: this.superDirector,
       always: process.env.HWG_SCUFFLE_ALWAYS === '1',
       onEvent: (evt) => this._pendingEvents.push(evt),
+    });
+
+    // KLOCKOWY VAR: the server reviews some penalties (HWG_VAR_ALWAYS=1: every one)
+    this.varDirector = new ServerVarDirector({
+      engine: this.engine,
+      superDirector: this.superDirector,
+      chance: process.env.HWG_VAR_ALWAYS === '1' ? 1 : undefined,
     });
 
     this.engine.startMatch({
@@ -608,6 +617,7 @@ export class MatchRoom {
 
       if (!this.engine.paused) {
         this.scuffleDirector?.preStep(SIM_DT); // places the scuffling players before the engine step
+        this.varDirector?.preStep(SIM_DT); // the VAR review's clock (holds the penalty meanwhile)
         const scale = this.superDirector.preUpdate();
         const simDt = SIM_DT * scale;
         this.engine.update(simDt);
@@ -732,6 +742,7 @@ export class MatchRoom {
     this._forfeitTimer = null;
     this.superDirector?.cancel();
     this.scuffleDirector?.cancel();
+    this.varDirector?.cancel();
     this.engine = null;
   }
 }

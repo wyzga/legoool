@@ -23,6 +23,7 @@ import { SuperTackle } from './game/superTackle.js';
 import { RainbowCam } from './game/rainbowCam.js';
 import { FoulCam } from './game/foulCam.js';
 import { Scuffle } from './game/scuffle.js';
+import { VarReview } from './game/varReview.js';
 import { PassCombo } from './game/passCombo.js';
 import { OnlineClient } from './net/onlineClient.js';
 import { StateInterpolator } from './net/stateInterpolator.js';
@@ -105,6 +106,8 @@ async function bootstrap() {
   let rainbowCam = null; // TĘCZA that beats a defender: slow motion in a side-on film camera
   let foulCam = null; // Spectacular foul slow-mo close-up + popped-off LEGO limb FX
   let scuffle = null; // ZWARCIE: both teams square up after a hard foul (USPOKÓJ / ODEPCHNIJ)
+  let varReview = null; // KLOCKOWY VAR: about one penalty in three gets a (comic) video review
+  let onlineVar = null; // PvP: the same review, run by the server
   let passCombo = null; // KRAKOSKA PIŁKA: 7 passes in a row
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
@@ -174,6 +177,7 @@ async function bootstrap() {
     // Esc / P / Start: skip a running goal celebration, otherwise pause
     const pauseOrSkip = () => {
       if (appMode === 'match' && replay?.handlePauseRequest()) return; // goal replay: skip it
+      if (appMode === 'match' && varReview?.handlePauseRequest()) return; // VAR review: skip it
       if (appMode === 'match' && celebrations?.handlePauseRequest()) return;
       togglePause();
     };
@@ -272,7 +276,9 @@ async function bootstrap() {
       rainbowCam?.handleEvent(eventObj); // a tęcza that wrong-foots the defender -> film camera slow motion
       if (eventObj?.type === 'foul') rainbowCam?.cancel?.();
       foulCam?.handleEvent(eventObj); // slow-mo close-up + popped-off LEGO limb on fouls
-      scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
+      // a penalty foul may go to the VAR (then no scuffle: the restart is held for the review)
+      const varTook = varReview?.handleEvent(eventObj);
+      if (!varTook) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
@@ -598,6 +604,8 @@ async function bootstrap() {
       rainbowCam?.cancel();
       foulCam?.cancel();
       scuffle?.cancel();
+      varReview?.resetMatch();
+      onlineVar?.cancel();
       passCombo?.hide();
       matchStats?.reset();
       setPieceHud?.reset();
@@ -666,6 +674,8 @@ async function bootstrap() {
       rainbowCam?.cancel();
       foulCam?.cancel();
       scuffle?.cancel();
+      varReview?.resetMatch();
+      onlineVar?.cancel();
       passCombo?.hide();
       matchStats?.reset();
       setPieceHud?.reset();
@@ -690,6 +700,8 @@ async function bootstrap() {
       rainbowCam?.cancel();
       foulCam?.cancel();
       scuffle?.cancel();
+      varReview?.resetMatch();
+      onlineVar?.cancel();
       passCombo?.hide();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
@@ -738,6 +750,7 @@ async function bootstrap() {
       onlineSuperFx?.stop();
       onlineCine?.stop();
       onlineScuffle?.stop();
+      onlineVar?.cancel();
       pingBadgeEl?.classList.remove('is-on');
       dcBannerEl?.classList.remove('is-on');
       onlineClient?.leaveRoom();
@@ -858,6 +871,8 @@ async function bootstrap() {
       rainbowCam?.cancel();
       foulCam?.cancel();
       scuffle?.cancel();
+      varReview?.resetMatch();
+      onlineVar?.cancel();
       passCombo?.hide();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
@@ -950,6 +965,7 @@ async function bootstrap() {
       getSequence: () => {
         // replay: skippable while it plays; blank under the closing wipe; the 'reveal' tail is live play
         if (scuffle?.choosing || onlineScuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
+        if (varReview?.skippable || onlineVar?.skippable) return 'skip'; // VAR review: PODANIE skips it
         const rp = replay?.phase;
         if (rp === 'in' || rp === 'play') return 'skip';
         if (rp === 'out') return 'wait';
@@ -1028,6 +1044,13 @@ async function bootstrap() {
       onShield: () => superTackle?.awardShield?.('scuffle'),
       onToast: (text, ms) => matchHud?.showToast(text, ms),
     });
+    // KLOCKOWY VAR: holds the penalty, the referee goes to the monitor, the call (after the foul close-up)
+    varReview = new VarReview({
+      world,
+      engine,
+      audio,
+      isBusy: () => Boolean(foulCam?.active || superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || replay?.active),
+    });
     passCombo = new PassCombo({ audio });
 
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
@@ -1037,7 +1060,7 @@ async function bootstrap() {
       audio,
       hud: matchHud,
       container: hudLayer,
-      isBusy: () => Boolean(foulCam?.active),
+      isBusy: () => Boolean(foulCam?.active || varReview?.active || onlineVar?.active),
     });
 
     // ---------------------------------------------------------------------------------------------
@@ -1062,6 +1085,7 @@ async function bootstrap() {
       onToast: (text, ms) => matchHud?.showToast(text, ms),
     });
     onlineCine = new OnlineCinematics({ world, superShot, hyperShot, sfx: onlineSuperFx.sfx, audio });
+    onlineVar = new VarReview({ world, audio, online: true, getInput: () => engine?.input });
     onlineScuffle = new OnlineScuffle({
       world,
       audio,
@@ -1095,6 +1119,7 @@ async function bootstrap() {
         onlineSuperFx?.handleServerEvent(ev);
         onlineCine?.handleEvent(ev);
         onlineScuffle?.handleEvent(ev);
+        onlineVar?.handleEvent(ev);
         if (ev.type === 'post' || ev.type === 'crossbar') {
           world?.triggerPostFx?.(ev.pos);
           matchHud?.showToast(ev.type === 'crossbar' ? 'Poprzeczka!' : 'Słupek!', 1300);
@@ -1164,6 +1189,8 @@ async function bootstrap() {
       rainbowCam?.cancel();
       foulCam?.cancel();
       scuffle?.cancel();
+      varReview?.resetMatch();
+      onlineVar?.cancel();
       passCombo?.hide();
       setPieceHud?.reset();
       onlineSuperFx.startMatch(onlineMyTeam);
@@ -1426,6 +1453,7 @@ async function bootstrap() {
         const state = onlineInterp.sample(now);
         if (state) {
           referee?.update(state, dt * (onlineSuperFx?.timeScale ?? 1));
+          onlineVar?.record(state, state.paused ? 0 : dt * (onlineSuperFx?.timeScale ?? 1));
           const gInfo = engine.getGamepadInfo?.();
           onlineSuperFx?.sync(state, engine.input?.lastInputSource || 'keyboard', Boolean(gInfo?.isPlayStation));
           onlineCine?.update(state, dt, onlineSuperFx?.timeScale ?? 1);
@@ -1435,8 +1463,11 @@ async function bootstrap() {
           audio?.updateMatch?.(state, onlineMyTeam || 'red'); // "Che sera sera" late in 2nd half when leading online too
           world.timeScale = onlineSuperFx?.timeScale ?? 1;
           world.frozen = Boolean(state.paused);
-          world.syncState(state, dt);
-          setPieceHud?.update(state, dt);
+          onlineVar?.update(state, state.paused ? 0 : dt);
+          const varView = onlineVar?.view(state.paused ? 0 : dt); // VAR feed: the foul again
+          if (varView) world.timeScale = onlineVar.timeScale;
+          world.syncState(varView || state, dt);
+          if (!varView) setPieceHud?.update(state, dt);
           passCombo?.update(state, onlineMyTeam || 'red');
           matchHud.update(onlineMenuOpen ? { ...state, paused: true } : state);
           touchControls?.update(state);
@@ -1453,11 +1484,13 @@ async function bootstrap() {
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
         const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale;
         scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
+        varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
         if (!replay?.preUpdate(simDt, dt)) engine.update(simDt);
         const state = engine.getState();
         referee?.update(state, simDt); // -> state.referee (recorded by the replay like the players)
         replay?.record(state, simDt);
+        varReview?.record(state, simDt);
         matchStats?.update(state, simDt);
         superShot?.update(state, fxDt);
         hyperShot?.update(state, fxDt);
@@ -1475,11 +1508,14 @@ async function bootstrap() {
           (superTackle ? superTackle.timeScale : 1) *
           (rainbowCam ? rainbowCam.preUpdate() : 1) *
           (foulCam ? foulCam.timeScale : 1);
+        varReview?.update(state, fxDt);
         const replayView = replay?.view(fxDt);
         if (replayView) world.timeScale = replay.timeScale;
+        const varView = replayView ? null : varReview?.view(fxDt); // VAR feed: the foul again
+        if (varView) world.timeScale = varReview.timeScale;
         world.frozen = paused;
-        world.syncState(replayView || state, dt);
-        if (!replayView) setPieceHud?.update(state, fxDt);
+        world.syncState(replayView || varView || state, dt);
+        if (!replayView && !varView) setPieceHud?.update(state, fxDt);
         matchHud.update(state);
         touchControls?.update(state);
       } else {
@@ -1530,6 +1566,8 @@ async function bootstrap() {
       superTackle?.dispose?.();
       foulCam?.dispose?.();
       scuffle?.dispose?.();
+      varReview?.dispose?.();
+      onlineVar?.dispose?.();
       passCombo?.dispose?.();
       onlineClient?.disconnect?.();
       onlineScreen?.dispose?.();

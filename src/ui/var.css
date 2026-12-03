@@ -1,0 +1,573 @@
+/* ==========================================================================
+   Klockowy VAR — see src/ui/varHud.js (logic: src/game/varCore.js, presenter: src/game/varReview.js)
+   Broadcast tokens from styles.css (navy ink, Wisła red, Archivo condensed italic) + the VAR cyan.
+   Everything is a LEGO brick: the VAR bug has studs, the call is a plate slammed onto the screen.
+   ========================================================================== */
+
+.var-layer {
+  --var: #19d3e6;
+  --var-ink: #04202a;
+  position: fixed;
+  inset: 0;
+  z-index: 36; /* the goal replay's layer: never on screen together */
+  pointer-events: none;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+}
+
+.var-layer.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.18s ease, visibility 0s;
+}
+
+/* --- the VAR brick (bug, chip): a 1x3 brick with studs on top ---------------- */
+.var-brick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--var);
+  color: var(--var-ink);
+  box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.22), inset 0 2px 0 rgba(255, 255, 255, 0.45);
+}
+
+.var-brick::before {
+  /* three studs */
+  content: '';
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: -6px;
+  height: 7px;
+  background:
+    linear-gradient(var(--var), var(--var)) 0 0 / 12px 7px no-repeat,
+    linear-gradient(var(--var), var(--var)) 50% 0 / 12px 7px no-repeat,
+    linear-gradient(var(--var), var(--var)) 100% 0 / 12px 7px no-repeat;
+  filter: brightness(1.12);
+}
+
+.var-brick b {
+  font-size: 21px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+/* --- caption chip (check / monitor) --------------------------------------- */
+.var-chip {
+  position: absolute;
+  top: 86px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 40px;
+  padding-right: 16px;
+  background: rgba(4, 12, 29, 0.92);
+  color: var(--white, #fff);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -14px);
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.35s var(--ease-out, ease-out);
+}
+
+.var-chip .var-brick {
+  height: 40px;
+  padding: 0 14px;
+}
+
+.var-chip .var-brick b {
+  font-size: 25px;
+}
+
+.var-layer.is-on:not(.is-feed) .var-chip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.var-layer[data-stage='decision'] .var-chip {
+  opacity: 0 !important;
+}
+
+.var-chip-text {
+  padding: 0 12px 0 14px;
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.var-chip-dot {
+  width: 10px;
+  height: 10px;
+  background: var(--var);
+  animation: var-blink 0.8s steps(2, jump-none) infinite;
+}
+
+@keyframes var-blink {
+  0% { opacity: 1; }
+  100% { opacity: 0.15; }
+}
+
+/* --- VAR feed frame over the replay --------------------------------------- */
+.var-feed {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.var-layer.is-feed .var-feed {
+  opacity: 1;
+}
+
+.var-scan {
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(0deg, rgba(25, 211, 230, 0.05) 0 2px, transparent 2px 5px),
+    radial-gradient(ellipse at center, transparent 52%, rgba(2, 10, 24, 0.55) 100%);
+  mix-blend-mode: normal;
+}
+
+.var-scan::after {
+  /* a slow scan bar rolling down the feed */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 18vh;
+  background: linear-gradient(transparent, rgba(25, 211, 230, 0.08), transparent);
+  animation: var-roll 2.4s linear infinite;
+}
+
+@keyframes var-roll {
+  from { transform: translateY(-20vh); }
+  to { transform: translateY(105vh); }
+}
+
+.var-corner {
+  position: absolute;
+  width: clamp(34px, 5vw, 64px);
+  height: clamp(34px, 5vw, 64px);
+  border: 0 solid var(--var);
+}
+
+.var-corner.is-tl { top: 18px; left: 18px; border-top-width: 6px; border-left-width: 6px; }
+.var-corner.is-tr { top: 18px; right: 18px; border-top-width: 6px; border-right-width: 6px; }
+.var-corner.is-bl { bottom: 18px; left: 18px; border-bottom-width: 6px; border-left-width: 6px; }
+.var-corner.is-br { bottom: 18px; right: 18px; border-bottom-width: 6px; border-right-width: 6px; }
+
+.var-feed-bug {
+  position: absolute;
+  top: 84px;
+  left: clamp(30px, 4vw, 52px);
+  display: flex;
+  align-items: stretch;
+  height: 36px;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
+}
+
+.var-feed-bug .var-brick {
+  height: 36px;
+}
+
+.var-feed-title,
+.var-feed-cam {
+  display: flex;
+  align-items: center;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 70%;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.var-feed-title {
+  padding: 0 12px;
+  background: var(--white, #fff);
+  color: var(--ink-900, #06142e);
+  font-size: 20px;
+}
+
+.var-feed-cam {
+  padding: 0 12px;
+  background: rgba(4, 12, 29, 0.9);
+  color: var(--var);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+.var-feed-cam:empty {
+  display: none;
+}
+
+.var-feed-rec {
+  position: absolute;
+  top: 88px;
+  right: clamp(30px, 4vw, 52px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  background: rgba(4, 12, 29, 0.85);
+  color: var(--white, #fff);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.var-rec-dot {
+  width: 11px;
+  height: 11px;
+  background: #ff2a3d;
+  animation: var-blink 0.9s steps(2, jump-none) infinite;
+}
+
+.var-tc {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, 'Consolas', monospace;
+  color: var(--var);
+}
+
+.var-feed-strap {
+  position: absolute;
+  left: clamp(30px, 4vw, 52px);
+  bottom: clamp(36px, 7vh, 60px);
+  display: flex;
+  align-items: stretch;
+  height: 38px;
+  max-width: calc(100vw - 60px);
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  font-stretch: 72%;
+  white-space: nowrap;
+}
+
+.var-strap-k {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: var(--var);
+  color: var(--var-ink);
+  font-size: 17px;
+}
+
+.var-strap-v {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  background: rgba(4, 12, 29, 0.92);
+  color: var(--white, #fff);
+  font-size: 19px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.var-freeze {
+  position: absolute;
+  top: 136px;
+  left: 50%;
+  padding: 6px 16px;
+  background: var(--white, #fff);
+  color: var(--ink-900, #06142e);
+  font-size: 18px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: translate(-50%, -6px);
+  opacity: 0;
+  transition: opacity 0.1s, transform 0.2s var(--ease-out, ease-out);
+}
+
+.var-layer.is-freeze .var-freeze {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.var-layer.is-freeze .var-scan {
+  background:
+    repeating-linear-gradient(0deg, rgba(25, 211, 230, 0.09) 0 2px, transparent 2px 5px),
+    radial-gradient(ellipse at center, transparent 45%, rgba(2, 10, 24, 0.62) 100%);
+}
+
+/* contact tag pinned in the 3D view (translate set by varHud.setTag) */
+.var-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.var-tag.is-on {
+  opacity: 1;
+}
+
+.var-tag span {
+  position: absolute;
+  left: 18px;
+  bottom: 22px;
+  padding: 5px 10px;
+  background: #ffd21a;
+  color: #111318;
+  font-size: 18px;
+  font-weight: 900;
+  font-style: italic;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+  animation: var-pop 0.28s var(--ease-out, ease-out);
+}
+
+.var-tag span::after {
+  /* the leader line down to the contact point */
+  content: '';
+  position: absolute;
+  left: -14px;
+  bottom: -20px;
+  width: 3px;
+  height: 34px;
+  background: #ffd21a;
+  transform: rotate(-38deg);
+  transform-origin: bottom;
+}
+
+@keyframes var-pop {
+  from { transform: scale(0.4); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* --- the call: a LEGO plate slammed onto the screen ------------------------- */
+.var-call {
+  --plate: var(--ink-800, #0e2753);
+  --plate-ink: var(--white, #fff);
+  position: absolute;
+  left: 50%;
+  top: 25%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: min(620px, 86vw);
+  max-width: 92vw;
+  padding: 16px 34px 20px;
+  background: var(--plate);
+  color: var(--plate-ink);
+  box-shadow: inset 0 -10px 0 rgba(0, 0, 0, 0.22), inset 0 3px 0 rgba(255, 255, 255, 0.3), 0 24px 50px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%) scale(0.4) rotate(-6deg);
+  opacity: 0;
+  text-align: center;
+}
+
+.var-call[data-outcome='stands'].is-good,
+.var-call[data-outcome='cancelled'].is-good {
+  --plate: var(--red, #c8102e);
+}
+
+.var-call[data-outcome='dive'] {
+  --plate: #ffd21a;
+  --plate-ink: #111318;
+}
+
+.var-call.is-on {
+  animation: var-slam 1.9s var(--ease-out, ease-out) forwards;
+}
+
+@keyframes var-slam {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(2.4) rotate(-8deg); }
+  14% { opacity: 1; transform: translate(-50%, -50%) scale(0.94) rotate(-2.5deg); }
+  20% { transform: translate(-50%, -50%) scale(1.04) rotate(-2deg); }
+  26%, 88% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-2deg); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-2deg); }
+}
+
+.var-call-studs {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: -12px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.var-call-studs i {
+  width: 34px;
+  height: 13px;
+  background: var(--plate);
+  filter: brightness(1.12);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.3);
+}
+
+.var-call-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  background: var(--var);
+  color: var(--var-ink);
+  font-size: 16px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.var-call-title {
+  margin-top: 6px;
+  font-size: clamp(34px, 6.2vw, 72px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 68%;
+  line-height: 0.98;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+}
+
+.var-call-sub {
+  margin-top: 8px;
+  font-size: clamp(15px, 1.7vw, 20px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  opacity: 0.92;
+}
+
+/* --- cut: cyan bars sweep over a flash -------------------------------------- */
+.var-cut {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+}
+
+.var-cut i {
+  flex: 1;
+  background: var(--var);
+  transform: scaleX(0);
+}
+
+.var-cut i:nth-child(even) {
+  background: var(--ink-900, #06142e);
+}
+
+.var-cut.is-on {
+  animation: var-cut-fade 0.42s linear forwards;
+}
+
+.var-cut.is-on i {
+  animation: var-cut-bar 0.42s cubic-bezier(0.7, 0, 0.3, 1) forwards;
+}
+
+.var-cut.is-on i:nth-child(2) { animation-delay: 0.03s; }
+.var-cut.is-on i:nth-child(3) { animation-delay: 0.06s; }
+.var-cut.is-on i:nth-child(4) { animation-delay: 0.02s; }
+.var-cut.is-on i:nth-child(5) { animation-delay: 0.05s; }
+
+@keyframes var-cut-fade {
+  0%, 80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes var-cut-bar {
+  0% { transform: scaleX(0); transform-origin: left; }
+  45% { transform: scaleX(1); transform-origin: left; }
+  55% { transform: scaleX(1); transform-origin: right; }
+  100% { transform: scaleX(0); transform-origin: right; }
+}
+
+/* --- skip (square, bottom right) -------------------------------------------- */
+.var-skip {
+  position: absolute;
+  right: clamp(16px, 3.2vw, 44px);
+  bottom: clamp(18px, 5vh, 44px);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin: 0;
+  padding: 0 14px 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: rgba(4, 12, 29, 0.82);
+  color: var(--white, #fff);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease 0.15s, background-color 0.15s;
+}
+
+.var-layer.is-on.can-skip .var-skip {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.var-skip:hover,
+.var-skip:focus-visible {
+  background: var(--red, #c8102e);
+  outline: none;
+}
+
+.var-skip-arrow {
+  font-style: normal;
+  font-size: 12px;
+}
+
+.var-skip-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
+}
+
+.var-skip-keys:empty {
+  display: none;
+}
+
+.var-layer[data-device='touch'] .var-skip {
+  height: 44px;
+}
+
+@media (max-width: 640px) {
+  .var-chip { top: 70px; }
+  .var-chip-text { font-size: 18px; }
+  .var-feed-bug { top: 70px; left: 24px; }
+  .var-feed-rec { top: 112px; left: 24px; right: auto; }
+  .var-feed-strap { bottom: 84px; left: 24px; }
+  .var-strap-v { font-size: 15px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .var-scan::after,
+  .var-chip-dot,
+  .var-rec-dot { animation: none; }
+}
+
+/* the review owns the screen: no player card / minimap / hints under it (as in the goal replay) */
+body.var-on .hud-player-card,
+body.var-on .hud-minimap-wrap,
+body.var-on .hud-controls-hint {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
