@@ -63,7 +63,7 @@ import {
   sidesSnapshot,
 } from './sides.js';
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
-import { checkTackleFoul, awardFoul, stepSentOff } from './fouls.js';
+import { checkTackleFoul, awardFoul, stepSentOff, slideThroughFromBehind } from './fouls.js';
 import { stepVarHold } from './varCore.js';
 import { beginWindDown, stepWindDown } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
@@ -76,6 +76,8 @@ import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
 import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying } from './skillMoves.js';
 import { WEATHER_RULES } from './weatherRules.js';
+import { updateSweetSpot, isSweetRelease, sweetSnapshot, SWEET_SPOT_TUNING } from './shotSweetSpot.js';
+import { armKlepkaHold, stepKlepkaHold } from './klepkaCall.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -164,8 +166,8 @@ export class MatchEngine {
     this.controlledIds = { red: null, blue: null };
     this.passTargetIds = { red: null, blue: null };
     this._charge = {
-      red: { charging: false, time: 0, value: 0, finesse: false },
-      blue: { charging: false, time: 0, value: 0, finesse: false },
+      red: { charging: false, time: 0, value: 0, finesse: false, sweet: null },
+      blue: { charging: false, time: 0, value: 0, finesse: false, sweet: null },
     };
     this._firstTouchBuffers = { red: null, blue: null };
     this._receivePt = { x: 0, z: 0, t: 0 }; // receiver assist scratch (_receivePoint)
@@ -651,6 +653,7 @@ export class MatchEngine {
     c.time = 0;
     c.value = 0;
     c.finesse = false;
+    c.sweet = null; // IDEALNY MOMENT STRZAŁU window (shotSweetSpot.js)
   }
 
   /** Chip aim across the goal mouth: stick side (a little inside the post), else the middle third. */
@@ -1302,7 +1305,7 @@ export class MatchEngine {
    * solves a high arc that drops under the bar, see SHOT_STYLE_TUNING), finesse (human placed curler:
    * less pace, less error, strong bend into the corner).
    */
-  _executeShot(shooter, targetZ, power, { accuracy = 0.92, chip = false, ai = false, finesse = false } = {}) {
+  _executeShot(shooter, targetZ, power, { accuracy = 0.92, chip = false, ai = false, finesse = false, perfect = false } = {}) {
     if (!shooter) return;
     const S = SHOT_TUNING;
     const FS = SHOT_STYLE_TUNING;
@@ -1348,6 +1351,8 @@ export class MatchEngine {
     if (shooter.trait === 'snajper') sigma *= TRAIT_TUNING.SNAJPER_ERR_MULT; // cechy gwiazd (traits.js)
     if (chip) sigma *= 0.8;
     if (finesse) sigma *= FS.FINESSE_ERR_MULT;
+    const SW = SWEET_SPOT_TUNING;
+    if (perfect) sigma *= SW.ERR_MULT; // IDEALNIE: released in the sweet spot (shotSweetSpot.js)
 
     const wantedZ = finesse
       ? (Math.sign(targetZ) || 1) * clamp(Math.abs(targetZ), FS.FINESSE_Z_MIN, FS.FINESSE_Z_MAX)
@@ -1357,6 +1362,7 @@ export class MatchEngine {
     // Pace
     let hSpeed = (S.SPEED_MIN + (S.SPEED_MAX - S.SPEED_MIN) * p) * (0.93 + shoNorm * S.SHO_SPEED_SPREAD);
     if (chip) hSpeed = clamp(10 + distToGoal * 0.55, 13, 19);
+    else if (perfect) hSpeed *= SW.SPEED_MULT;
 
     // Finesse curl for placed shots aimed at a side: launched outside the target, bends back in
     let curve = 0;
@@ -1388,9 +1394,9 @@ export class MatchEngine {
     if (chip) {
       ty = 1.7 + gaussianRand() * 0.35;
     } else if (finesse) {
-      ty = FS.FINESSE_HEIGHT + p * FS.FINESSE_HEIGHT_POWER + gaussianRand() * FS.FINESSE_HEIGHT_ERR;
+      ty = FS.FINESSE_HEIGHT + p * FS.FINESSE_HEIGHT_POWER + gaussianRand() * FS.FINESSE_HEIGHT_ERR * (perfect ? SW.HEIGHT_ERR_MULT : 1);
     } else {
-      ty = S.HEIGHT_LOW + p * S.HEIGHT_POWER_LIFT + gaussianRand() * S.HEIGHT_ERR * (0.6 + p);
+      ty = S.HEIGHT_LOW + p * S.HEIGHT_POWER_LIFT + gaussianRand() * S.HEIGHT_ERR * (0.6 + p) * (perfect ? SW.HEIGHT_ERR_MULT : 1);
       if (p > S.OVERCHARGE_FROM) {
         ty += ((p - S.OVERCHARGE_FROM) / (1 - S.OVERCHARGE_FROM)) * S.OVERCHARGE_LIFT * (0.4 + Math.random() * 0.9);
       }
@@ -1482,6 +1488,7 @@ export class MatchEngine {
       type: 'shot',
       kind: chip ? 'chip' : curve ? 'finesse' : 'shot',
       style: chip ? 'chip' : finesse ? 'finesse' : 'normal', // human shot style (finesse = Shift / RB)
+      perfect: Boolean(perfect && !chip), // IDEALNIE: released in the sweet spot (HUD flash + chime)
       team: shooter.team,
       power: Math.max(0.55, p),
       playerId: shooter.id,
@@ -1564,6 +1571,7 @@ export class MatchEngine {
     const ch = this._charge[team];
     const controlled = this.players.find((p) => p.id === this.controlledIds[team]);
     if (!controlled || !inp) return;
+    stepKlepkaHold(this, team, inp, dt); // RĘCZNA KLEPKA: pass held a moment longer (klepkaCall.js)
     // Super shot / super tackle owns the input while aiming / during its cinematic
     if (this.userControlLocks[team]) {
       this.passTargetIds[team] = null;
@@ -1620,6 +1628,8 @@ export class MatchEngine {
     const myTeammates = this.players.filter((p) => p.team === team);
     const oppPlayers = this.players.filter((p) => p.team !== team);
     const favorId = active.hasBall ? this._oneTwoRunnerId(active) : null; // klepka: the return pass
+    // ...with the stick left alone, pass simply gives it back to the runner (klepkaCall.js)
+    const klepkaRunner = favorId && !move.active ? myTeammates.find((p) => p.id === favorId) || null : null;
     // the ringed man: he keeps the ring (and gets the pass, whichever pass button it is) unless another
     // team-mate is clearly nearer the aim (PASS_AIM_TUNING.STICKY)
     let ringId = this.passTargetIds[team];
@@ -1629,7 +1639,7 @@ export class MatchEngine {
       const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
         allowGK: !active.isGK,
       });
-      ringId = target ? target.id : null;
+      ringId = klepkaRunner ? klepkaRunner.id : target ? target.id : null;
       this.passTargetIds[team] = ringId;
     } else {
       ringId = null;
@@ -1798,8 +1808,16 @@ export class MatchEngine {
         const aimZ = move.active ? move.z : buf.aimZ;
         if (buf.kind === 'pass') {
           this._resetShotCharge(team);
-          const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId, allowGK: !active.isGK });
+          const target =
+            klepkaRunner ||
+            findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId, allowGK: !active.isGK });
+          // klepka: the return to the runner goes first-time into his path
+          if (target && target.id === favorId) {
+            this._playPass('through', active, target, { accuracy: 0.97 }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
+            return;
+          }
           this._playPass('pass', active, target, { accuracy: 0.97, oneTwo: sprinting && !active.isGK }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
+          armKlepkaHold(this, team, active, target);
           return;
         }
         if (buf.kind === 'through') {
@@ -1846,11 +1864,19 @@ export class MatchEngine {
         this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
-          allowGK: !active.isGK,
-        });
-        // sprint held while passing = klepka: he runs on for the return
+        const target =
+          klepkaRunner ||
+          findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
+            allowGK: !active.isGK,
+          });
+        // the receiver of a klepka gives it back: into the runner's path
+        if (target && target.id === favorId) {
+          this._playPass('through', active, target, { accuracy: 0.97 }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
+          return;
+        }
+        // sprint held while passing = klepka: he runs on for the return (or: pass held a moment, klepkaCall.js)
         this._playPass('pass', active, target, { accuracy: 0.96, oneTwo: sprinting && !active.isGK });
+        armKlepkaHold(this, team, active, target);
         return;
       }
 
@@ -1902,6 +1928,7 @@ export class MatchEngine {
       if (ch.charging) {
         ch.time += dt;
         ch.value = clamp(ch.time / MATCH_TIMINGS.SHOT_CHARGE_DURATION, 0.08, 1.0);
+        updateSweetSpot(ch, active, inp.isFinesseHeld?.()); // IDEALNY MOMENT STRZAŁU (shotSweetSpot.js)
 
         // Full charge near the box with a full SUPER meter -> the super shot takes over (human only)
         if (ch.value >= 1 && inp.isShootHeld() && this.onFullCharge?.(active)) {
@@ -1929,8 +1956,10 @@ export class MatchEngine {
             targetZ = side * SHOT_STYLE_TUNING.FINESSE_TARGET_Z;
           }
           const power = ch.value;
+          // released inside the green window (not the auto-release at the end of the bar)
+          const perfect = ch.time < MATCH_TIMINGS.SHOT_AUTO_RELEASE_DURATION && isSweetRelease(ch, power);
           this._resetShotCharge(team);
-          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse });
+          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse, perfect });
           return;
         }
       }
@@ -2394,7 +2423,10 @@ export class MatchEngine {
             }
             const manClearlyFirst = isSlide && distToCarrier <= TACKLE_TUNING.SLIDE_MAN_FIRST && distToBall - distToCarrier > 0.14;
             const wonBall = slideAligned && !manClearlyFirst && distToBall <= reach;
-            const bodyHit = !wonBall && distToCarrier <= (isSlide ? TACKLE_TUNING.SLIDE_BODY_REACH : 1.68);
+            // (a slide from behind meets the legs at the collision gap, fouls.js slideThroughFromBehind)
+            const bodyHit =
+              !wonBall &&
+              (distToCarrier <= (isSlide ? TACKLE_TUNING.SLIDE_BODY_REACH : 1.68) || (isSlide && slideThroughFromBehind(p, currentOwner, distToCarrier)));
             if (!wonBall && !bodyHit) continue;
             // Foul? From behind, man-first, clumsy body hit, or reckless side slide (fouls.js) -> whistle
             const foul = checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });
@@ -3262,12 +3294,16 @@ export class MatchEngine {
         hasBall: p.hasBall,
         isControlled: p.isControlled,
         isPassTarget: p.isPassTarget,
+        oneTwoFor: p.oneTwo && p.oneTwo.t > 0 ? p.oneTwo.receiverId : null, // klepka run: for whom (playCues.js)
       })),
       controlledId: this.controlledIds.red,
       controlledIds: { red: this.controlledIds.red, blue: this.controlledIds.blue },
       passTargetIds: { red: this.passTargetIds.red, blue: this.passTargetIds.blue },
       shotCharge: this._charge.red.value,
       shotCharges: { red: this._charge.red.value, blue: this._charge.blue.value },
+      // IDEALNY MOMENT STRZAŁU: the green window on the power bar while charging ({ lo, hi } | null)
+      shotSweet: sweetSnapshot(this._charge.red),
+      shotSweets: { red: sweetSnapshot(this._charge.red), blue: sweetSnapshot(this._charge.blue) },
       scorers: this.scorers.map((s) => ({ ...s })),
       cards: this.cards.map((c) => ({ ...c })), // bookings: { team, playerId, player, card, secondYellow, minute }
       sentOffCount: {

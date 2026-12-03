@@ -834,6 +834,19 @@ export class MatchAudio {
     }
   }
 
+  /** IDEALNIE! (a shot released in the power bar's sweet spot): a quick bright two-note chime over the strike. */
+  playPerfectChime() {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.02;
+      this._tone(ctx, t0, 0.14, 0.07, 1318, 1318, 'triangle');
+      this._tone(ctx, t0 + 0.07, 0.26, 0.08, 1976, 1976, 'triangle');
+    } catch {
+      // cosmetic
+    }
+  }
+
   /**
    * The stands whistle a decision they hate: dozens of finger whistles (glides around 2-3.4 kHz with a
    * wobble) over a low groan. strength 0..1. Web Audio only (the groan is the ooh sample).
