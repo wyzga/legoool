@@ -619,6 +619,29 @@ export class MatchHud {
     }
   }
 
+  /**
+   * Zmienna pogoda: "Pogoda · Zaczyna padać" on the event toast. Waits while another toast or a
+   * super / hiper shot film holds the screen (a weather change is never urgent), then shows it.
+   */
+  showWeatherCaption(text, durationMs = 3400) {
+    clearTimeout(this._wxCaptionTimer);
+    let tries = 0;
+    const show = () => {
+      this._wxCaptionTimer = null;
+      const el = this._els.toast;
+      if (!el || !text) return;
+      const cls = document.body.classList;
+      const busy = el.classList.contains('is-visible') || cls.contains('ss-cine') || cls.contains('hs-cine');
+      if (busy && tries++ < 24) {
+        this._wxCaptionTimer = setTimeout(show, 600);
+        return;
+      }
+      this.showToast(text, durationMs);
+      el.innerHTML = `<span class="hud-toast-kicker">Pogoda</span>${escapeHtml(text)}`;
+    };
+    show();
+  }
+
   showToast(text, durationMs = 1700) {
     const el = this._els.toast;
     if (!el || !text) return;
@@ -784,6 +807,8 @@ export class MatchHud {
     document.body.classList.remove('match-paused');
     this._els['fulltime-modal']?.classList.add('hidden');
     this._els.toast?.classList.remove('is-visible');
+    clearTimeout(this._wxCaptionTimer);
+    this._wxCaptionTimer = null;
     this._summaryApi?.dispose();
     this._summaryApi = null;
   }
@@ -1328,6 +1353,7 @@ export class MatchHud {
     if (this._goalTimer) clearTimeout(this._goalTimer);
     clearTimeout(this._enterTimer);
     if (this._toastTimer) clearTimeout(this._toastTimer);
+    clearTimeout(this._wxCaptionTimer);
     this.containerEl.removeEventListener('click', this._handleClick);
     this.containerEl.innerHTML = '';
   }

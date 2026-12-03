@@ -11,6 +11,7 @@ import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
 import { ServerSuperDirector } from './superDirector.js';
 import { ServerScuffleDirector } from './scuffleDirector.js';
 import { CLUBS } from '../src/fortress/clubs.js';
+import { ONLINE_WEATHER_CHOICES, rollWeatherPlan } from '../src/game/weatherRules.js';
 
 const CLUB_BY_ID = new Map(CLUBS.map((c) => [c.id, c]));
 
@@ -453,7 +454,7 @@ export class MatchRoom {
       if ([60, 120, 180].includes(Number(msg.halfDurationSec))) {
         this.settings.halfDurationSec = Number(msg.halfDurationSec);
       }
-      if (['clear', 'rain', 'snow', 'mist'].includes(msg.weather)) {
+      if (ONLINE_WEATHER_CHOICES.includes(msg.weather)) {
         this.settings.weather = msg.weather;
       }
       if (typeof msg.goldenGoal === 'boolean') {
@@ -574,10 +575,15 @@ export class MatchRoom {
       shootout: this.settings.shootout !== false,
     });
 
+    // Zmienna pogoda: the server rolls when the weather turns (match clock), so both clients change
+    // together; a rematch rolls a new evening. The simulation itself plays every weather alike.
+    this.weatherPlan = this.settings.weather === 'variable' ? rollWeatherPlan(this.settings.halfDurationSec) : null;
+
     this.broadcast({
       type: 'match_start',
       code: this.code,
       settings: { ...this.settings },
+      weatherPlan: this.weatherPlan,
       players: {
         red: { name: this.slots.red.name, squad: this.slots.red.squad },
         blue: { name: this.slots.blue.name, squad: this.slots.blue.squad },

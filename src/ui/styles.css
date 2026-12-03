@@ -1577,6 +1577,19 @@ body.match-paused .replay-wipe * {
   opacity: 1;
 }
 
+/* Zmienna pogoda: red kicker in front of the toast text ("POGODA  Zaczyna padać") */
+.hud-toast-kicker {
+  display: inline-block;
+  margin-right: 0.55em;
+  padding: 0.12em 0.45em 0.08em;
+  font-size: 0.8em;
+  vertical-align: 0.08em;
+  background: var(--red);
+  color: var(--white);
+  font-style: italic;
+  letter-spacing: 0.08em;
+}
+
 /* --- Tool buttons --- */
 .hud-icon-controls {
   position: absolute;

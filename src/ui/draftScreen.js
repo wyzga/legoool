@@ -39,6 +39,8 @@ const WEATHER_ICONS = {
   rain: '<path d="M6 12.25h7.5a3.25 3.25 0 0 0 .4-6.48A4.5 4.5 0 0 0 5.4 6.9 2.7 2.7 0 0 0 6 12.25z"/><path d="M7.25 14.5l-.75 2M10.5 14.5l-.75 2M13.75 14.5l-.75 2"/>',
   snow: '<path d="M10 2.75v14.5M3.72 6.38l12.56 7.24M3.72 13.62l12.56-7.24"/><path d="M8.25 3.9L10 5.4l1.75-1.5M8.25 16.1L10 14.6l1.75 1.5"/>',
   mist: '<path d="M3 6.5h10.5M5.5 10h11.5M3 13.5h9M14.5 13.5h2.5"/>',
+  // Zmienna: the sun going behind a cloud
+  variable: '<path d="M6.17 10.02A3 3 0 1 1 10.1 6.42"/><path d="M7.2 1.4v1.2M1.4 7.2h1.2M3.1 3.1l.85.85M11.3 3.1l-.85.85M3.1 11.3l.85-.85"/><path d="M8.2 16.75h7.5a3.25 3.25 0 0 0 .4-6.48A4.5 4.5 0 0 0 7.6 11.4 2.7 2.7 0 0 0 8.2 16.75z"/>',
   random: '<rect x="3.25" y="3.25" width="13.5" height="13.5" rx="2.5"/><path d="M7 7h.01M13 7h.01M10 10h.01M7 13h.01M13 13h.01" stroke-width="2.4"/>',
 };
 const WEATHER_OPTIONS = WEATHER_CHOICES;
@@ -77,7 +79,7 @@ export class DraftScreen {
     this.positionFilter = 'Wszyscy';
     this.difficulty = 'normal';
     this.halfDurationSec = 120;
-    this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | random (resolved at kickoff)
+    this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | variable | random (resolved at kickoff)
     this.drawRule = 'pens'; // Remis (friendly): 'draw' stays a draw | 'pens' penalty shootout (shootout.js)
     this.minimized = false;
     this.noticeText = '';

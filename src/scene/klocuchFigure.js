@@ -1538,7 +1538,8 @@ if (uKfWet > 0.001 || uKfSnow > 0.001) {
   if (uKfSnow > 0.001) {
     float n = kfNoise(vKfP * 9.0) * 0.6 + kfNoise(vKfP * 23.0) * 0.4;
     float up = kfNw.y + (n - 0.5) * 0.55;
-    float cover = smoothstep(0.62 - 0.3 * uKfSnow, 0.8 - 0.25 * uKfSnow, up) * min(1.0, 0.45 + uKfSnow);
+    // the first snow fades in (Zmienna: a snowfall that starts mid-match)
+    float cover = smoothstep(0.62 - 0.3 * uKfSnow, 0.8 - 0.25 * uKfSnow, up) * min(1.0, 0.45 + uKfSnow) * smoothstep(0.0, 0.3, uKfSnow);
     float kfFl = kfNoise(vKfP * 60.0);
     float flakes = smoothstep(0.935 - 0.03 * uKfSnow, 0.96 - 0.03 * uKfSnow, kfFl) * smoothstep(-0.4, 0.3, kfNw.y) * 0.85;
     flakes *= 1.0 - smoothstep(0.2, 0.5, length(fwidth(vKfP * 60.0)));

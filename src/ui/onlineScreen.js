@@ -25,6 +25,7 @@ const WEATHERS = [
   { id: 'rain', label: 'Deszcz' },
   { id: 'snow', label: 'Śnieg' },
   { id: 'mist', label: 'Mgła' },
+  { id: 'variable', label: 'Zmienna' }, // the server rolls when it changes (same moment for both players)
 ];
 
 export class OnlineScreen {
