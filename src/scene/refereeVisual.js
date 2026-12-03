@@ -267,6 +267,8 @@ export function attachReferee({ world, roster = [] } = {}) {
           camera: cc?.camera || null,
           cinematic: Boolean(cc?.cinematic) || Boolean(this.hideDecor),
         });
+        // a film that runs right through his spot (the legend's run, game/superShot.js) sends him off screen
+        if (this.hideReferee) rv.root.visible = false;
       }
     }
     return sync.call(this, matchState, dt, ...rest);

@@ -27,9 +27,14 @@
 // KMIECIK on his back, the 1970s mop, the face: scene/legendLook.js), then the ATOMOWE UDERZENIE volley,
 // its freeze-frame seen from three cameras (game/legendPaths.js: timings, poses, cameras). He stays
 // Kmiecik through the goal, the replay and the celebration; the kickoff (_finish) brings the man back.
+// About half the time the LEGENDA is instead the RAJD LEGENDY (game/legendRun.js, scene/legendRunFx.js):
+// the same transformation (deep, at the start of the run), then a slalom dribble through every opposing
+// outfield player (each one misses, falls over and loses a leg or two), a huge wind-up at the edge of the
+// box and the strike off the grass, with the same three-camera freeze-frame.
 //
 // Debug: ?supershot=fill keeps the stars full; ?debug=1 exposes window.__superShot
-// (fill(), status(), aimAt(y, z), fire(), forceVariant('classic' | 'juggle' | 'one2' | 'legend')).
+// (fill(), status(), aimAt(y, z), fire(), forceVariant('classic' | 'juggle' | 'one2' | 'legend' |
+// 'legend-atom' | 'legend-rajd')).
 //
 // The class is also the base of the rival's (blue AI) super shot at our goal — rivalSuperShot.js:
 // constructed with team 'blue' (+ the red instance's fx / sfx / hud shared), it overrides the stars,
@@ -46,6 +51,8 @@ import { SuperShotHud } from '../ui/superShotHud.js';
 import { pickVariant, variantDuration, startVariant, stepVariant, variantFlight, poseVariant, cameraVariant, releaseVariant } from './superShotVariants.js';
 import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from './legendPaths.js';
 import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
+import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt } from './legendRun.js';
+import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 
 export const SUPER_TUNING = Object.freeze({
   STARS: 3, // ball wins needed
@@ -107,12 +114,16 @@ const CORNERS = [
   { y: T.TARGET_Y_MIN, z: -T.TARGET_Z_MAX },
 ];
 
-const PRE_GOAL = new Set(['aim', 'legend', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2']);
-// the shot's own build-up phases (classic wind-up, superShotVariants.js juggle / one-two): keeper scripted, world slowed
-const BUILD_UP = new Set(['legend', 'windup', 'strike', 'juggle', 'one2']);
+const PRE_GOAL = new Set(['aim', 'legend', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2', 'rajd']);
+// the shot's own build-up phases (classic wind-up, superShotVariants.js juggle / one-two, the legend's run):
+// keeper scripted, world slowed
+const BUILD_UP = new Set(['legend', 'windup', 'strike', 'juggle', 'one2', 'rajd']);
+// share of LEGENDA shots that are the RAJD LEGENDY instead of the ATOMOWE UDERZENIE
+const RAJD_CHANCE = 0.5;
 
 const LEGEND_GOLD = new THREE.Color('#ffd76a');
 const LEGEND_ORANGE = new THREE.Color('#ff8a1f');
+const LEGEND_WHITE = new THREE.Color('#ffffff');
 
 // share of super shot goals that rip a hole in the net (stadium AnimatedGoal._startTear)
 const NET_TEAR_CHANCE = 0.38;
@@ -149,6 +160,7 @@ export class SuperShot {
     this._bluePass = false;
     this._prevOwnerId = null;
     this._realDt = 1 / 60;
+    this.rajdFx = new LegendRunFx({ world, fx: this.fx, sfx: this.sfx, audio });
 
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
@@ -246,6 +258,7 @@ export class SuperShot {
       phase: this.phase,
       variant: this.variant || null,
       legend: Boolean(this.legend),
+      legendKind: this.legend ? this.legendKind || 'atom' : null,
       superCount: this.superCount,
       t: +this.t.toFixed(3),
       stars: this.stars,
@@ -273,9 +286,11 @@ export class SuperShot {
 
   /** Debug: next super shot's look ('classic' | 'juggle' | 'one2'; null = random). */
   forceVariant(k = null) {
-    // 'legend': the next one is the LEGENDA whatever the count
-    this._forcedLegend = k === 'legend';
-    this._forcedVariant = k === 'legend' ? null : k;
+    // 'legend': the next one is the LEGENDA whatever the count ('legend-atom' / 'legend-rajd': that look of it)
+    const legend = k === 'legend' || k === 'legend-atom' || k === 'legend-rajd';
+    this._forcedLegend = legend;
+    this._forcedLegendKind = k === 'legend-atom' ? 'atom' : k === 'legend-rajd' ? 'rajd' : null;
+    this._forcedVariant = legend ? null : k;
     return k;
   }
 
@@ -612,8 +627,23 @@ export class SuperShot {
       this.team === 'red' && (this._forcedLegend || this.superCount === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
     this._forcedLegend = false;
     if (this.legend) {
-      this.variant = 'juggle';
-      this._lastVariant = 'juggle';
+      // the ATOMOWE UDERZENIE or the RAJD LEGENDY (needs somebody to beat)
+      const want = this._forcedLegendKind || (Math.random() < RAJD_CHANCE ? 'rajd' : 'atom');
+      this._forcedLegendKind = null;
+      this._rajdPlan = null;
+      if (want === 'rajd') {
+        const lay = legendRunLayout({
+          p0: s.pos,
+          D,
+          aimZ: this.target.z,
+          opponents: rajdOpponents(e.players, this.team),
+          seed: Math.floor(Math.random() * 1e9),
+        });
+        if (lay) this._rajdPlan = legendRunPlan(lay);
+      }
+      this.legendKind = this._rajdPlan ? 'rajd' : 'atom';
+      this.variant = this._rajdPlan ? 'rajd' : 'juggle';
+      if (!this._rajdPlan) this._lastVariant = 'juggle';
       this._legendStart();
     } else {
       this.variant = this.team === 'red' ? pickVariant(this) : 'classic';
@@ -640,6 +670,22 @@ export class SuperShot {
     this._legendHidCut = -1;
     const fx = this.fx;
     this._legendFrom = { pos: fx.basePos.clone(), look: fx.baseLook.clone(), fov: fx.baseFov };
+    const plan = this._rajdPlan;
+    if (plan) {
+      // the run needs the room: a flash cut, and he stands deep with the ball where it will start
+      const s = this.shooter;
+      s.pos.x = plan.D * plan.uS;
+      s.pos.z = plan.zS;
+      s.vel.x = 0;
+      s.vel.z = 0;
+      s.yaw = yawFromDir(this.GX - s.pos.x, this.target.z - s.pos.z, s.yaw);
+      this._holdBall();
+      this.camSide = this._cameraSide(s);
+      this._legendFrom = null;
+      this.world.hideReferee = true;
+      this.world.postfx?.pulse('cut', 0.9);
+      this.hud.flash(0.6);
+    }
     this._hideNear(this.shooter, 4.6);
     this.hud.theme?.({ word: LEGEND.word, sub: LEGEND.name });
   }
@@ -679,7 +725,10 @@ export class SuperShot {
       this._legendStage = 4;
       this.hud.title(false);
     }
-    if (t >= LT.INTRO_SEC) {
+    if (t >= LT.INTRO_SEC && this._rajdPlan) {
+      m?.finish();
+      this._rajdStart();
+    } else if (t >= LT.INTRO_SEC) {
       m?.finish();
       this.world.postfx?.pulse('cut', 0.6);
       this._hideOccluders(s); // the side-on keepy-up camera's own
@@ -687,6 +736,176 @@ export class SuperShot {
       this.hud.theme?.({ word: 'Atomowe uderzenie!', sub: LEGEND.name });
       this.sfx.chargeUp(variantDuration('juggle'));
     }
+  }
+
+  // ===========================================================================
+  // RAJD LEGENDY (game/legendRun.js, scene/legendRunFx.js)
+  // ===========================================================================
+  _rajdStart() {
+    const plan = this._rajdPlan;
+    const e = this.engine;
+    const s = this.shooter;
+    const b = e.ball;
+    this.phase = 'rajd';
+    this.t = 0;
+    this._rajdStage = 0;
+    this._rajdShot = -1;
+    this._rajdTouch = 0;
+    this._rajdRate = 1;
+    this._rajdTau = 0;
+    this._rajdLast = null;
+    this.world.postfx?.pulse('cut', 0.6);
+    // the ball leaves his feet: free (no pickups, no keeper) and placed by us until the strike
+    s.hasBall = false;
+    s.airY = 0;
+    b.ownerId = null;
+    b.superShot = true;
+    b.pickupCooldown = 9;
+    // the defenders are ours until the camera hands back
+    this._rajdDefs = [];
+    for (const d of plan.defs) {
+      const p = e.players.find((x) => x.id === d.id);
+      if (!p) continue;
+      p.scripted = true;
+      p.hasBall = false;
+      p.vel.x = 0;
+      p.vel.z = 0;
+      p.speed = 0;
+      p.animState = 'idle';
+      this._rajdDefs.push(p);
+    }
+    this._hideRajdPath();
+    this.rajdFx.start(plan, (id) => this.world.playerById?.get(id) || null);
+    this.hud.theme?.({ word: RAJD.word, sub: LEGEND.name });
+    this.hud.title(true);
+    this.matchAudio?.playCheer?.();
+    this.sfx.whoosh(0.8, { from: 300, to: 2200, vol: 0.2 });
+    this._rajdPlace();
+  }
+
+  /** Team-mates in his way (and any spare opponents) step out of the film. */
+  _hideRajdPath() {
+    this._showOccluders();
+    this._hidden = [];
+    const plan = this._rajdPlan;
+    const map = this.world.playerById;
+    const ids = new Set(plan.defs.map((d) => d.id));
+    for (const p of this.engine.players) {
+      if (p === this.shooter || p === this.gk || ids.has(p.id)) continue;
+      const u = p.pos.x * plan.D;
+      const zc = plan.zS + ((plan.zF - plan.zS) * (u - plan.uS)) / Math.max(1, plan.uF - plan.uS);
+      if (u < plan.uS - 6 || u > plan.uF + 3 || Math.abs(p.pos.z - zc) > 7.5) continue;
+      const v = map?.get(p.id);
+      if (v?.root?.visible) {
+        v.root.visible = false;
+        this._hidden.push(v);
+      }
+    }
+  }
+
+  /** One real-time frame of the run (preUpdate): everybody where the plan says, the strike at its end. */
+  _rajdStep() {
+    const plan = this._rajdPlan;
+    const t = this.t;
+    if (t >= plan.strikeAt) {
+      this._rajdStrike();
+      return;
+    }
+    const tau = storyAt(plan, t);
+    const d = Math.max(this._realDt, 1e-3);
+    // the story clock's pace: the effects slow down round the beats with everything else
+    this._rajdRate = t < plan.runEnd ? clamp((tau - this._rajdTau) / d, 0.1, 1) : 0.6;
+    this._rajdTau = tau;
+    if (this._rajdStage === 0 && t >= 1.15) {
+      this._rajdStage = 1;
+      this.hud.title(false);
+    }
+    // a touch of the ball every few strides
+    const touch = Math.floor(tau / RJ.TOUCH);
+    if (t < plan.runEnd - 0.3 && touch !== this._rajdTouch) {
+      this._rajdTouch = touch;
+      this.matchAudio?.playKick?.(0.14);
+    }
+    if (this._rajdStage === 1 && t >= plan.runEnd) {
+      // the plant at the edge of the box: the big wind-up
+      this._rajdStage = 2;
+      this.sfx.chargeUp(plan.strikeAt - plan.runEnd);
+      this.sfx.whoosh(RJ.WIND_SEC, { from: 200, to: 1600, vol: 0.18 });
+      this.engine.rumble?.({ duration: 900, strong: 0.3, weak: 0.6 });
+    }
+    this.fx.setGather(smooth(plan.runEnd, plan.strikeAt, t), this._ballPos());
+    this._rajdPlace();
+  }
+
+  _rajdPlace() {
+    const plan = this._rajdPlan;
+    const s = this.shooter;
+    const b = this.engine.ball;
+    const fr = legendRunFrame(plan, this.t);
+    this._rajdFrame = fr;
+    s.pos.x = fr.shooter.x;
+    s.pos.z = fr.shooter.z;
+    s.airY = fr.shooter.airY;
+    s.yaw = yawFromDir(fr.shooter.face.x, fr.shooter.face.z, s.yaw);
+    s.vel.x = 0;
+    s.vel.z = 0;
+    s.speed = 0;
+    s.stealImmuneTimer = 9;
+    for (const df of fr.defs) {
+      const p = this._rajdDefs.find((x) => x.id === df.id);
+      if (!p) continue;
+      p.pos.x = df.x;
+      p.pos.z = df.z;
+      p.vel.x = 0;
+      p.vel.z = 0;
+      p.speed = 0;
+      p.yaw = yawFromDir(df.face.x, df.face.z, p.yaw);
+    }
+    // ball velocity = the scripted path's (spin / trail look right; the slowed engine barely moves it)
+    const { x: bx, y: by, z: bz } = fr.ball;
+    const rd = Math.max(this._realDt || 1 / 60, 1 / 240);
+    const last = this._rajdLast;
+    if (last) {
+      b.vel.x = (bx - last.x) / rd;
+      b.vel.y = (by - last.y) / rd;
+      b.vel.z = (bz - last.z) / rd;
+    }
+    this._rajdLast = { x: bx, y: by, z: bz };
+    b.pos.x = bx;
+    b.pos.y = by;
+    b.pos.z = bz;
+    b.ownerId = null;
+  }
+
+  /** The bomb from the edge of the box: the strike plus the atomic rings, a bigger flash, the crowd. */
+  _rajdStrike() {
+    const b = this.engine.ball;
+    const s = this.shooter;
+    this.rajdFx.unocclude();
+    this._launch({ x: b.pos.x, y: BALL_RADIUS, z: b.pos.z });
+    this.phase = 'freeze';
+    this.t = 0;
+    this.hud.theme?.({ word: LEGEND.word, sub: LEGEND.name });
+    this.hud.title(true, LEGEND.name);
+    const dir = this._v2.set(b.vel.x, b.vel.y, b.vel.z).normalize();
+    const up = this._v3 || (this._v3 = new THREE.Vector3());
+    up.set(0, 1, 0);
+    this.fx.ring(this._ballPos(), dir, { from: 0.5, to: 10, dur: 0.9, color: LEGEND_GOLD, delay: 0.04 });
+    this.fx.ring(this._v.set(s.pos.x, 0.06, s.pos.z), up, { from: 1, to: 17, dur: 1.2, color: LEGEND_ORANGE, delay: 0.08 });
+    this.fx.ring(this._v.set(s.pos.x, 0.07, s.pos.z), up, { from: 0.5, to: 24, dur: 1.5, color: LEGEND_WHITE, delay: 0.16 });
+    this.fx.shake(1.1);
+    this.world.postfx?.pulse('flash', 2.2);
+    this.sfx.whoosh(1.8, { from: 110, to: 900, vol: 0.42, delay: 0.05 });
+    this.matchAudio?.playShotImpact?.(1);
+    this.matchAudio?.playCheer?.();
+    this.engine.rumble?.({ duration: 900, strong: 1, weak: 1 });
+  }
+
+  /** The camera hands back / kickoff: the beaten defenders are players again. */
+  _rajdRelease() {
+    this.world.hideReferee = false;
+    for (const p of this._rajdDefs || []) p.scripted = false;
+    this._rajdDefs = null;
   }
 
   /** The freeze-frame from three cameras: every cut re-fires the strike's rings / flash / bang. */
@@ -1016,6 +1235,9 @@ export class SuperShot {
       pitch = lerp(-0.22, 0.32, e);
       roll = lerp(-0.08, 0.06, e);
       lift = lerp(0.12, 0.25, e);
+    } else if (ph === 'rajd') {
+      this._poseRajdShooter(v);
+      return;
     } else if (ph === 'legend') {
       ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = legendIntroLimbs(t, this.fx.time));
     } else if (ph === 'juggle' || ph === 'one2') {
@@ -1068,6 +1290,17 @@ export class SuperShot {
     // variants move him in real time (run-up, leap): pin the root, the renderer's smoothing runs slowed
     const s = this.shooter;
     if (s && this.variant && this.variant !== 'classic') v.root.position.set(s.pos.x, s.airY || 0, s.pos.z);
+  }
+
+  /** The run: the full Klocuch pose (knees, elbows), the facing exact (the ruletka turns him right round). */
+  _poseRajdShooter(v) {
+    const s = this.shooter;
+    applyRajdPose(v, legendRunLimbs(this._rajdPlan, this.t, this.fx.time));
+    v.curYaw = s.yaw;
+    v.yawGroup.rotation.y = s.yaw;
+    v.root.position.set(s.pos.x, s.airY || 0, s.pos.z);
+    if (v.controlRingGroup) v.controlRingGroup.visible = false;
+    if (v.nametagSprite) v.nametagSprite.visible = false;
   }
 
   /** Side-on wind-up shot: temporarily hide anyone standing between that camera and the shooter. */
@@ -1195,6 +1428,12 @@ export class SuperShot {
         ts = T.WINDUP_TIME_SCALE;
         this._legendStep();
         break;
+      case 'rajd':
+        e.input.consumeActions();
+        ts = T.WINDUP_TIME_SCALE;
+        this._rajdStep();
+        if (this.phase === 'freeze') ts = 0; // the strike: the freeze-frame
+        break;
       case 'juggle':
       case 'one2':
         e.input.consumeActions();
@@ -1308,8 +1547,11 @@ export class SuperShot {
       }
     }
 
+    // the run's defenders / legs (they lie there through the shot; reattach() at the hand-back)
+    if (this.rajdFx.active && !paused) this.rajdFx.update(this.phase === 'rajd' ? this.t : this.rajdFx.t + d, d);
     this._updateCamera(d);
-    const fxScale = this.phase === 'freeze' ? (this.legend ? LT.FX_SCALE : 0.08) : this.phase === 'legend' ? 0.6 : Math.max(this.timeScale, 0.05);
+    let fxScale = this.phase === 'freeze' ? (this.legend ? LT.FX_SCALE : 0.08) : this.phase === 'legend' ? 0.6 : Math.max(this.timeScale, 0.05);
+    if (this.phase === 'rajd') fxScale = this._rajdRate;
     this.fx.update(d, paused ? 0 : d * fxScale, this._ballPos());
     this.sfx.update(d);
   }
@@ -1371,7 +1613,15 @@ export class SuperShot {
     this.t = 0;
     const b = this.engine.ball.pos;
     const D = this.D;
-    this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.target.y, z: this.target.z }, 2.8, { tear: Math.random() < NET_TEAR_CHANCE });
+    // (the legend's run ends in a bomb: the net always tears)
+    const rajd = this.variant === 'rajd';
+    const gain = rajd ? 3.6 : 2.8;
+    this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.target.y, z: this.target.z }, gain, { tear: rajd || Math.random() < NET_TEAR_CHANCE });
+    if (rajd) {
+      this.matchAudio?.playNetSwish?.(1);
+      this.fx.shake(0.6);
+      this.world.postfx?.pulse('flash', 0.8);
+    }
     this.fx.stopTrail();
     this.fx.setIgnite(0.5);
     this.fx.shake(0.3);
@@ -1397,6 +1647,9 @@ export class SuperShot {
     this.engine.userControlLock = false;
     this.fx.setIgnite(0);
     this._releaseShooterPose();
+    // the run's beaten defenders get up, their legs zip back into the sockets
+    this.rajdFx.reattach();
+    this._rajdRelease();
     this.phase = 'outro';
     this.timeScale = 1;
     const fn = this.deferred;
@@ -1429,6 +1682,9 @@ export class SuperShot {
       gv.bodyPivot.rotation.y = 0;
     }
     this._releaseShooterPose();
+    this.rajdFx.clear();
+    this._rajdRelease();
+    this._rajdPlan = null;
     // the kickoff after the goal and its celebration (or a shot cut short): Kmiecik goes, the man he was is back
     if (this._legendMorph) this._legendMorph.revert();
     this._legendMorph = null;
@@ -1490,7 +1746,18 @@ export class SuperShot {
     const pos = this._camPos;
     const look = this._camLook;
 
-    if (ph === 'legend') {
+    if (ph === 'rajd') {
+      const plan = this._rajdPlan;
+      const c = legendRunCamera(plan, this.t, this._rajdFrame || legendRunFrame(plan, this.t), L, { pos, look });
+      if (c.shot !== this._rajdShot) {
+        // a whip pan to the next defender
+        if (this._rajdShot >= 0) this.world.postfx?.pulse('cut', 0.3);
+        this._rajdShot = c.shot;
+      }
+      fx.setCamera(pos, look, c.fov, c.roll);
+      pf?.setFocus(this.shooterVisual?.root || look, 0.6);
+      this.rajdFx.occlude(pos, look, legendRunKeep(plan, c.shot));
+    } else if (ph === 'legend') {
       const c = legendIntroCamera(this.t, s.pos, f, L, { pos, look }, this._legendFrom);
       fx.setCamera(pos, look, c.fov, c.roll);
       pf?.setFocus(this.shooterVisual?.root || look, 0.6);
