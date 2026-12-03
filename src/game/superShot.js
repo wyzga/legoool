@@ -50,7 +50,7 @@ import { SuperShotFx } from '../scene/superShotFx.js';
 import { SuperShotHud } from '../ui/superShotHud.js';
 import { pickVariant, variantDuration, startVariant, stepVariant, variantFlight, poseVariant, cameraVariant, releaseVariant } from './superShotVariants.js';
 import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from './legendPaths.js';
-import { HEAD_POP_P } from './superShotPaths.js';
+import { HEAD_POP_P, shotChoices, choicePressed, variantKinds, pickFrom } from './superShotPaths.js';
 import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
 import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt } from './legendRun.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
@@ -424,6 +424,26 @@ export class SuperShot {
     this.shooterVisual = w.playerById?.get(p.id) || null;
     if (this.shooterVisual) this.shooterVisual.poseOverride = (v) => this._poseShooter(v);
     this.gkVisual = w.playerById?.get(gk.id) || null;
+    this._offerChoices(p);
+  }
+
+  /**
+   * The looks the player can pick while aiming (S / A / W, pad A / B / Y, or a tap on the option):
+   * the LEGENDA's two when this one will be the LEGEND.AT-th, else the super shot's. The preselected
+   * one is what the game would have rolled on its own. The rival's (blue) shot keeps its classic look.
+   */
+  _offerChoices(p) {
+    this._choice = null;
+    if (this.team !== 'red') return;
+    const v = this.shooterVisual;
+    const legend =
+      (this._forcedLegend || this.superCount + 1 === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
+    const list = shotChoices(this.engine.players, p, this.D, legend);
+    let def;
+    if (legend) def = this._forcedLegendKind || (Math.random() < RAJD_CHANCE ? 'rajd' : 'atom');
+    else def = this._forcedVariant && list.includes(this._forcedVariant) ? this._forcedVariant : pickFrom(list, this._lastVariant);
+    this._choice = { legend, list, idx: Math.max(0, list.indexOf(def)) };
+    this.hud.setChoices(list, this._choice.idx, this.engine.input);
   }
 
   /** Which side the side-on camera shots sit on: the match-camera side (never faces the cutaway). */
@@ -448,6 +468,13 @@ export class SuperShot {
     // the shot goes on the NEXT shoot press (D / Space / pad B / touch STRZAŁ).
     if (acts.shootPressed && this.t > T.AIM_CONFIRM_DELAY && this.releasedHold) fire = true;
     if (this.t >= T.AIM_AUTO_FIRE) fire = true;
+    const ch = this._choice;
+    const pick = ch ? choicePressed(acts, ch.list.length) : -1;
+    if (pick >= 0 && pick !== ch.idx) {
+      ch.idx = pick;
+      this.hud.setChoices(ch.list, pick, input);
+      this.sfx.whoosh?.(0.12, { from: 900, to: 2200, vol: 0.06 });
+    }
 
     // reticle: touch drag (position-like) or arrows / stick / touch joystick (rate)
     const a = this.aim;
@@ -484,6 +511,7 @@ export class SuperShot {
     this.fx.setReticle(a.y, a.z, hot, path);
     const info = this.engine.getGamepadInfo?.();
     this.hud.setDevice(input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
+    if (ch) this.hud.setChoices(ch.list, ch.idx, input); // rebuilt only when the device changes
     this.hud.updateAim(1 - this.t / T.AIM_AUTO_FIRE, hot > 0.55);
     if (this.t > 1.3) this.hud.title(false);
 
@@ -634,9 +662,12 @@ export class SuperShot {
     this.legend =
       this.team === 'red' && (this._forcedLegend || this.superCount === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
     this._forcedLegend = false;
+    const chosen = this._choice ? this._choice.list[this._choice.idx] : null;
+    const chosenLegend = this._choice?.legend ? chosen : null;
+    this._choice = null;
     if (this.legend) {
-      // the ATOMOWE UDERZENIE or the RAJD LEGENDY (needs somebody to beat)
-      const want = this._forcedLegendKind || (Math.random() < RAJD_CHANCE ? 'rajd' : 'atom');
+      // the ATOMOWE UDERZENIE or the RAJD LEGENDY (needs somebody to beat): the player's pick
+      const want = chosenLegend || this._forcedLegendKind || (Math.random() < RAJD_CHANCE ? 'rajd' : 'atom');
       this._forcedLegendKind = null;
       this._rajdPlan = null;
       if (want === 'rajd') {
@@ -654,7 +685,9 @@ export class SuperShot {
       if (!this._rajdPlan) this._lastVariant = 'juggle';
       this._legendStart();
     } else {
-      this.variant = this.team === 'red' ? pickVariant(this) : 'classic';
+      const pickable = chosen && !chosenLegend && variantKinds(e.players, s, D).includes(chosen);
+      if (pickable) this._lastVariant = chosen;
+      this.variant = this.team !== 'red' ? 'classic' : pickable ? chosen : pickVariant(this);
       if (this.variant !== 'classic') startVariant(this);
     }
 

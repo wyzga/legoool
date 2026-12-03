@@ -36,6 +36,8 @@ import {
   variantGeometry,
   variantFrame,
   variantFallY,
+  shotChoices,
+  choicePressed,
 } from '../src/game/superShotPaths.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -298,6 +300,7 @@ export class ServerSuperDirector {
       flightEnd: null,
       launchReleased: false,
     };
+    this._offerChoices(this.seq, player);
     this.timeScale = T.SS_AIM_SCALE;
     superActs(this.engine.getInput(team));
 
@@ -633,6 +636,8 @@ export class ServerSuperDirector {
         s.aim.z = clamp(s.aim.z + sx * s.dir * 3.8 * dt, -3.1, 3.1);
         s.aim.y = clamp(s.aim.y - sy * 2.2 * dt, 0.35, 2.28);
       }
+      const pick = s.choices ? choicePressed(actions, s.choices.length) : -1;
+      if (pick >= 0) s.choice = pick;
       if (!shooterInput.isShootHeld()) s.launchReleased = true;
       // Like offline: releasing the charged shot only arms the confirm, the NEXT shoot press fires
       const fireEarly = s.launchReleased && actions.shootPressed && s.t > 0.35;
@@ -641,11 +646,12 @@ export class ServerSuperDirector {
         // or (half the time, chosen here) the RAJD LEGENDY slalom through the whole team (game/legendRun.js)
         this._superCount[s.team] += 1;
         const forceLegend = typeof process !== 'undefined' && process.env?.HWG_SS_LEGEND === '1'; // local testing
+        const chosen = s.choices?.[s.choice] ?? null;
         if (forceLegend || this._superCount[s.team] === LEGEND.AT) {
-          this._startLegend(s, shooter);
+          this._startLegend(s, shooter, s.legendNext ? chosen : null);
           return;
         }
-        const kind = this._pickVariant(s, shooter);
+        const kind = this._pickVariant(s, shooter, s.legendNext ? null : chosen);
         if (kind !== 'classic') {
           this._startVariant(s, shooter, kind);
           return;
@@ -826,7 +832,7 @@ export class ServerSuperDirector {
    * half the time, the RAJD LEGENDY (game/legendRun.js): the layout is picked here and sent to both clients
    * (seq.rajd), he is moved back to where the run starts (deep: it needs the room) for the intro.
    */
-  _startLegend(s, shooter) {
+  _startLegend(s, shooter, chosen = null) {
     const e = this.engine;
     s.legend = true;
     s.phase = 'legend';
@@ -837,7 +843,8 @@ export class ServerSuperDirector {
     shooter.speed = 0;
     shooter.animState = 'idle';
     const forced = typeof process !== 'undefined' ? process.env?.HWG_SS_LEGEND_KIND : null; // local testing: rajd / atom
-    const want = forced === 'rajd' || forced === 'atom' ? forced : Math.random() < 0.5 ? 'rajd' : 'atom';
+    const want =
+      forced === 'rajd' || forced === 'atom' ? forced : chosen === 'rajd' || chosen === 'atom' ? chosen : Math.random() < 0.5 ? 'rajd' : 'atom';
     s.rajd =
       want === 'rajd'
         ? legendRunLayout({
@@ -926,12 +933,25 @@ export class ServerSuperDirector {
     b.superShot = true;
   }
 
-  /** classic / juggle / one2: never the same look twice in a row for a side while there is a choice. */
-  _pickVariant(s, shooter) {
+  /**
+   * The looks the shooter can pick while he aims (S / A / W, pad A / B / Y: presses the clients send
+   * anyway): the LEGENDA's two when this one will be his side's LEGEND.AT-th, else the super shot's.
+   * The preselected one is what the game would have rolled on its own.
+   */
+  _offerChoices(s, shooter) {
+    const forceLegend = typeof process !== 'undefined' && process.env?.HWG_SS_LEGEND === '1'; // local testing
+    s.legendNext = forceLegend || this._superCount[s.team] + 1 === LEGEND.AT;
+    s.choices = shotChoices(this.engine.players, shooter, s.dir, s.legendNext);
+    const def = s.legendNext ? (Math.random() < 0.5 ? 'rajd' : 'atom') : pickFrom(s.choices, this._lastVariant[s.team]);
+    s.choice = Math.max(0, s.choices.indexOf(def));
+  }
+
+  /** classic / juggle / one2 (chosen: the shooter's pick, kept while it is still possible). */
+  _pickVariant(s, shooter, chosen = null) {
     const list = variantKinds(this.engine.players, shooter, s.dir);
     const forced = typeof process !== 'undefined' ? process.env?.HWG_SS_VARIANT : null; // local testing
     if (forced && list.includes(forced)) return forced;
-    const k = pickFrom(list, this._lastVariant[s.team]);
+    const k = chosen && list.includes(chosen) ? chosen : pickFrom(list, this._lastVariant[s.team]);
     this._lastVariant[s.team] = k;
     return k;
   }
@@ -1270,6 +1290,7 @@ export class ServerSuperDirector {
             shooterName: s.shooterName || s.tacklerName || '',
             gkName: s.gkName || '',
             aim: s.aim ? { y: +s.aim.y.toFixed(2), z: +s.aim.z.toFixed(2) } : null,
+            ...(s.phase === 'aim' && s.choices ? { choices: s.choices, choice: s.choice } : {}),
             qteProgress: s.qteProgress != null ? +s.qteProgress.toFixed(3) : 0,
             qteGrade: s.qteGrade || null,
             style: s.style || null,

@@ -170,6 +170,7 @@ export class RemoteInput {
       shootReleased: Boolean(e & EDGE_SHOOT_RELEASE),
       passPressed: Boolean(e & EDGE_PASS_PRESS),
       lobPressed: Boolean(e & EDGE_LOB_PRESS),
+      throughPressed: Boolean(e & EDGE_THROUGH_PRESS),
     };
   }
 

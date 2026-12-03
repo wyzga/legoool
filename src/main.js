@@ -1131,7 +1131,15 @@ async function bootstrap() {
       rivalShot,
       onToast: (text, ms) => matchHud?.showToast(text, ms),
     });
-    onlineCine = new OnlineCinematics({ world, superShot, hyperShot, sfx: onlineSuperFx.sfx, audio });
+    onlineCine = new OnlineCinematics({
+      world,
+      superShot,
+      hyperShot,
+      sfx: onlineSuperFx.sfx,
+      audio,
+      getInput: () => engine?.input,
+      getPadInfo: () => engine?.getGamepadInfo?.(),
+    });
     onlineVar = new VarReview({ world, audio, online: true, getInput: () => engine?.input });
     onlineScuffle = new OnlineScuffle({
       world,

@@ -52,6 +52,35 @@ export const VARIANT_WORDS = Object.freeze({ juggle: 'Atomowe uderzenie!', one2:
 // server's super-shot id (headPopFor), so both see the same keeper.
 export const HEAD_POP_P = 0.3;
 
+// The shooter picks the look while he aims (the keys of the goal-celebration chooser; the shot itself
+// stays on D / Space / pad X): option i is pressed with SHOT_CHOICE_KEYS[i]. Shared by the offline
+// super shot (game/superShot.js) and the server (server/superDirector.js), which reads the same presses.
+export const SHOT_CHOICE_KEYS = Object.freeze([
+  Object.freeze({ action: 'passPressed', key: 'S', pad: 'a', touch: 'pass' }),
+  Object.freeze({ action: 'lobPressed', key: 'A', pad: 'b', touch: 'lob' }),
+  Object.freeze({ action: 'throughPressed', key: 'W', pad: 'y', touch: 'through' }),
+]);
+
+export const SHOT_CHOICE_NAMES = Object.freeze({
+  classic: 'Klasyczny',
+  juggle: 'Atomowe uderzenie',
+  one2: 'Klepka z woleja',
+  atom: 'Atomowe uderzenie',
+  rajd: 'Rajd legendy',
+});
+
+/** The looks on offer: the LEGENDA's two, or the super shot's (one2 only with a team-mate around). */
+export function shotChoices(players, shooter, D, legend) {
+  return legend ? ['atom', 'rajd'] : variantKinds(players, shooter, D);
+}
+
+/** Index of the option pressed in this frame's actions (-1: none). */
+export function choicePressed(acts, n) {
+  if (!acts) return -1;
+  for (let i = 0; i < Math.min(n, SHOT_CHOICE_KEYS.length); i++) if (acts[SHOT_CHOICE_KEYS[i].action]) return i;
+  return -1;
+}
+
 export function headPopFor(id) {
   const s = String(id ?? '');
   let h = 2166136261;

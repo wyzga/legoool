@@ -4,6 +4,7 @@
 // Touch: while aiming, a drag anywhere on screen (except the action buttons) moves the reticle.
 import './superShot.css';
 import { keyCap, padGlyph, arrowKeys } from './playerHelpers.js';
+import { SHOT_CHOICE_KEYS, SHOT_CHOICE_NAMES } from '../game/superShotPaths.js';
 
 const STAR_PATH =
   'M12 1.8l2.95 6.6 7.2.72-5.42 4.8 1.56 7.08L12 17.36 5.71 21l1.56-7.08L1.85 9.12l7.2-.72z';
@@ -37,6 +38,7 @@ export class SuperShotHud {
         <span class="ss-zone-prompt" data-ss="zone-prompt"></span>
       </div>
       <div class="ss-hint" data-ss="hint">
+        <div class="ss-choices" data-ss="choices" role="group" aria-label="Wybierz strzał" hidden></div>
         <div class="ss-hint-row" data-ss="hint-row"></div>
         <div class="ss-hint-track"><i data-ss="hint-fill"></i></div>
       </div>`;
@@ -61,6 +63,22 @@ export class SuperShotHud {
     this._onMove = this._handleMove.bind(this);
     this._onUp = this._handleUp.bind(this);
     this._dragOn = false;
+
+    this._choiceKey = '';
+    this._choiceInput = null;
+    // a tap / click on an option = that option's button (the same press keyboard and pad send, so the
+    // online server sees it too)
+    this.el.choices.addEventListener('pointerdown', (e) => {
+      const btn = e.target?.closest?.('[data-choice]');
+      const k = btn && SHOT_CHOICE_KEYS[Number(btn.dataset.choice)];
+      const input = this._choiceInput;
+      if (!k || !input?.setTouchButton) return;
+      e.preventDefault();
+      const prev = input.lastInputSource;
+      input.setTouchButton(k.touch, true);
+      input.setTouchButton(k.touch, false);
+      if (e.pointerType === 'mouse') input.lastInputSource = prev; // keep the keyboard / pad hints
+    });
   }
 
   _mountStars() {
@@ -170,7 +188,51 @@ export class SuperShotHud {
     this.layer.classList.toggle('is-corner', Boolean(corner));
   }
 
+  /**
+   * The shot looks on offer while aiming (game/superShotPaths.js SHOT_CHOICE_NAMES), the selected one lit;
+   * list null / shorter than 2 hides them. input: the controller a tap presses the option's button on.
+   */
+  setChoices(list, idx = 0, input = null) {
+    const box = this.el.choices;
+    if (input) this._choiceInput = input;
+    if (!list || list.length < 2) {
+      if (this._choiceKey) {
+        box.hidden = true;
+        box.innerHTML = '';
+        this._choiceKey = '';
+        this.layer.classList.remove('is-choose');
+      }
+      return;
+    }
+    this.layer.classList.add('is-choose');
+    const key = `${list.join(',')}|${this._device}`;
+    if (key !== this._choiceKey) {
+      this._choiceKey = key;
+      const [device, ps] = (this._device || 'keyboard:false').split(':');
+      const isPS = ps === 'true';
+      box.innerHTML = list
+        .slice(0, SHOT_CHOICE_KEYS.length)
+        .map((kind, i) => {
+          const k = SHOT_CHOICE_KEYS[i];
+          const glyph = device === 'touch' ? '' : device === 'gamepad' ? padGlyph(k.pad, isPS) : keyCap(k.key);
+          return `<button type="button" class="ss-choice" data-choice="${i}">${glyph}<span>${SHOT_CHOICE_NAMES[kind] || kind}</span></button>`;
+        })
+        .join('');
+      box.hidden = false;
+      this._choiceIdx = -1;
+    }
+    if (idx !== this._choiceIdx) {
+      this._choiceIdx = idx;
+      box.querySelectorAll('.ss-choice').forEach((b, i) => {
+        const on = i === idx;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
+  }
+
   hideAim() {
+    this.setChoices(null);
     document.body.classList.remove('ss-aim');
     this.layer.classList.remove('is-aim', 'is-corner');
     this._enableDrag(false);

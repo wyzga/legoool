@@ -95,8 +95,10 @@ const HYPER_POSES = {
 };
 
 export class OnlineCinematics {
-  constructor({ world, superShot, hyperShot, sfx = null, audio = null }) {
+  constructor({ world, superShot, hyperShot, sfx = null, audio = null, getInput = null, getPadInfo = null }) {
     this.world = world;
+    this.getInput = getInput; // the local controller: shot-look chooser taps + its key / pad glyphs
+    this.getPadInfo = getPadInfo;
     this.audio = audio;
     this.ssFx = superShot?.fx || null;
     this.ssHud = superShot?.hud || null;
@@ -212,6 +214,7 @@ export class OnlineCinematics {
           this._onPhase(c, state);
         }
         c.seq = seq;
+        this._choices(c, seq);
         if (seq.legend) c.legend = true; // (also when the intro was missed)
         if (seq.rajd && !c.rajdPlan) c.rajdPlan = legendRunPlan(seq.rajd);
       } else if (!c.ended) {
@@ -351,6 +354,22 @@ export class OnlineCinematics {
     this._onPhase(c, state);
   }
 
+  /** My super shot's aim: the shot looks the server offers (seq.choices, picked with S / A / W or a tap). */
+  _choices(c, seq) {
+    const hud = c.hud;
+    if (!hud?.setChoices) return;
+    const show = c.kind === 'super_shot' && c.mine && seq.phase === 'aim' && Array.isArray(seq.choices);
+    if (!show) {
+      if (c.choosing) hud.setChoices(null);
+      c.choosing = false;
+      return;
+    }
+    c.choosing = true;
+    const input = this.getInput?.() || null;
+    hud.setDevice?.(input?.lastInputSource || 'keyboard', Boolean(this.getPadInfo?.()?.isPlayStation));
+    hud.setChoices(seq.choices, seq.choice | 0, input);
+  }
+
   _onPhase(c, state) {
     const pf = this.world.postfx;
     if (c.kind === 'super_shot') {
@@ -465,6 +484,7 @@ export class OnlineCinematics {
     pf?.setCinematic(null);
     pf?.setFocus(null);
     pf?.setGrade(null, { rate: 2.5 });
+    c.hud.setChoices?.(null);
     c.hud.cine(false);
     c.hud.title(false);
     c.hud.speedLines?.(0);

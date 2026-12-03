@@ -378,9 +378,62 @@
   transition: opacity 0.2s, transform 0.3s var(--ease-out, ease-out);
 }
 
-.ss-layer.is-aim .ss-hint {
+.ss-layer.is-aim .ss-hint,
+.ss-layer.is-choose .ss-hint {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* online: the chooser alone (the server takes the aim, no countdown hint) */
+.ss-layer.is-choose:not(.is-aim) .ss-hint-row,
+.ss-layer.is-choose:not(.is-aim) .ss-hint-track {
+  display: none;
+}
+
+/* shot look chooser (above the hint): S / A / W, pad A / B / Y, or a tap */
+.ss-choices {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.ss-choices[hidden] {
+  display: none;
+}
+
+.ss-choice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px 0 8px;
+  border: 2px solid transparent;
+  border-radius: 0;
+  background: rgba(4, 12, 29, 0.86);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2, #c9d3e6);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.ss-layer.is-choose .ss-choice {
+  pointer-events: auto;
+}
+
+.ss-choice:not(:has(kbd, .pb)) {
+  padding-left: 14px;
+}
+
+.ss-choice.is-on {
+  background: var(--red, #c8102e);
+  border-color: #ffd76a;
+  color: var(--white, #fff);
 }
 
 .ss-hint-row {
@@ -465,6 +518,13 @@ body.ss-cine .tc-root {
     font-size: 12px;
     gap: 6px;
   }
+
+  .ss-choice {
+    height: 34px;
+    padding: 0 10px 0 6px;
+    font-size: 11px;
+    gap: 5px;
+  }
 }
 
 /* Phone landscape: the player card is a strip under the scorebug -> stars hang below it */
@@ -515,6 +575,16 @@ body.ss-cine .tc-root {
     padding: 0 10px;
     font-size: 11px;
     gap: 5px;
+  }
+
+  .ss-choices {
+    margin-bottom: 4px;
+  }
+
+  .ss-choice {
+    height: 32px;
+    padding: 0 10px 0 6px;
+    font-size: 10px;
   }
 
   .ss-zone-pill {
