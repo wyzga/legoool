@@ -2392,9 +2392,9 @@ export class MatchEngine {
               const bdz = (ball.pos.z - p.pos.z) / Math.max(distToBall, 1e-3);
               slideAligned = sfx * bdx + sfz * bdz >= -0.05;
             }
-            const manClearlyFirst = isSlide && distToCarrier <= 1.65 && distToBall - distToCarrier > 0.14;
+            const manClearlyFirst = isSlide && distToCarrier <= TACKLE_TUNING.SLIDE_MAN_FIRST && distToBall - distToCarrier > 0.14;
             const wonBall = slideAligned && !manClearlyFirst && distToBall <= reach;
-            const bodyHit = !wonBall && distToCarrier <= (isSlide ? 1.8 : 1.68);
+            const bodyHit = !wonBall && distToCarrier <= (isSlide ? TACKLE_TUNING.SLIDE_BODY_REACH : 1.68);
             if (!wonBall && !bodyHit) continue;
             // Foul? From behind, man-first, clumsy body hit, or reckless side slide (fouls.js) -> whistle
             const foul = checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });

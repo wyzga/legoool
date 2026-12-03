@@ -855,6 +855,8 @@ function solePoint(o, xs, leg, legZ, knee, foot, hipYaw, zSole) {
   return o;
 }
 const _sp = { x: 0, y: 0, z: 0 };
+const _turfBox = new THREE.Box3();
+const _turfScale = new THREE.Vector3();
 
 /**
  * Ground lock: how far to move the body pivot up (or down) so the lowest boot, hip or shoulder
@@ -1821,6 +1823,10 @@ export class LegoPlayerVisual {
     this.bodyPivot.rotation.x = C.pitch;
     this.bodyPivot.rotation.z = C.roll;
     this.bodyPivot.rotation.y = C.spin;
+    // A dive drops the ground lock (lock 0): at take-off, on landing, lying after a save and while he gets
+    // back up (_gkUp blends out of the roll) the body / a glove / a boot could sink up to 0.6 into the
+    // turf. Keep the real figure above the grass.
+    if (this.isGK && (diving || this._gkUp || C.lock < 0.98)) this._keepAboveTurf();
 
     this._updateFace(state, step, { shotCharge, ballRel, match, diving, gkPose, speed });
 
@@ -2368,6 +2374,35 @@ export class LegoPlayerVisual {
     const settle = clamp01(1 - speed / 2.5) * (block ? 0 : 1);
     P.pitch += 0.03 * settle;
     P.nod -= 0.06 * settle;
+  }
+
+  /**
+   * Lifts the body pivot so the lowest point of the posed figure (its per-pivot part meshes: the source
+   * of the skinned mesh, posed with the rig) stays on the turf. Diving keepers only: a couple of
+   * figures, a few dozen boxes.
+   */
+  _keepAboveTurf() {
+    if (!this._turfParts) {
+      this._turfParts = [];
+      this.modelAlign.traverse((o) => {
+        if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && o.geometry) {
+          if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+          this._turfParts.push(o);
+        }
+      });
+    }
+    if (!this._turfParts.length) return;
+    this.root.updateMatrixWorld(true);
+    let minY = Infinity;
+    for (const m of this._turfParts) {
+      _turfBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+      if (_turfBox.min.y < minY) minY = _turfBox.min.y;
+    }
+    // the pitch surface is world y 0; a touch of clearance for the studs
+    const under = 0.012 - minY;
+    if (!(under > 0)) return;
+    const sy = this.root.getWorldScale(_turfScale).y || 1;
+    this.bodyPivot.position.y += Math.min(under, 1.5) / sy;
   }
 
   _divePose(P, state, diveDir, gkPose, step) {

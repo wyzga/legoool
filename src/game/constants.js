@@ -454,9 +454,13 @@ export const TACKLE_TUNING = Object.freeze({
   // Slide tackle (slide: A / Pad B): high-commitment sweeping slide — tighter reach, longer recovery, real foul risk
   SLIDE_DURATION: 0.42,
   SLIDE_COOLDOWN: 1.05,
-  SLIDE_SPEED_MULT: 1.2,
-  SLIDE_REACH: 1.78,
-  SLIDE_DECAY: 3.3,
+  // the slide travels ~2.1 m (was ~3.3: speed x1.2, decay 3.3) and wins the ball within 1.05 m of the
+  // slider (was 1.78): the ball can be taken from ~3.5 m at most (it was 5.5 m+)
+  SLIDE_SPEED_MULT: 1.0,
+  SLIDE_REACH: 1.05,
+  SLIDE_DECAY: 5.0,
+  SLIDE_BODY_REACH: 1.2, // a missed slide still takes the man (body hit / foul) this close
+  SLIDE_MAN_FIRST: 1.1, // ...and gets the man before the ball within this distance
   SLIDE_STAMINA: 0.12,
   // First-touch / one-touch input buffering when a friendly pass is travelling toward the controlled player:
   // the press is kept until that pass arrives (or is lost), this long at most
