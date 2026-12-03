@@ -19,19 +19,19 @@
 // a fresh press.
 
 export const RHYTHM_TUNING = Object.freeze({
-  BEAT_SEC: 0.6, // 100 BPM
-  FIRST_BEAT: 0.9, // s after the scuffle starts (the players are still running in)
-  PERFECT: 0.065, // ± s around a beat
-  GOOD: 0.135,
+  BEAT_SEC: 0.5, // 120 BPM
+  FIRST_BEAT: 0.6, // s after the scuffle starts (the players are still running in)
+  PERFECT: 0.045, // ± s around a beat
+  GOOD: 0.09,
   LATE_BIAS: 0.03, // presses land a little late (display + input lag): the window sits this much later
   NET_SLACK: 0.04, // online: the window is this much wider (jitter)
   NET_LAT_DEFAULT: 0.06, // one-way latency when the client did not report one (s)
   NET_LAT_MAX: 0.16, // a reported one-way latency is capped here
-  HIT_PERFECT: 0.3, // 4 perfect beats fill the shove meter (~2.7 s in)...
-  HIT_GOOD: 0.2, // ...or 5 good ones (~3.3 s)
-  MISS_DRAIN: 0.12,
+  HIT_PERFECT: 0.4, // 3 perfect beats fill the shove meter (~1.6 s in)...
+  HIT_GOOD: 0.26, // ...or 4 good ones (~2.1 s)
+  MISS_DRAIN: 0.18,
   METER_MAX: 1.3, // overflow kept for the tie-break
-  HOLD_SEC: 2.5, // a steady hold fills the composure meter in this long
+  HOLD_SEC: 1.8, // a steady hold fills the composure meter in this long
   HOLD_DECAY: 0.9, // per s while not held
   MASH_GAP: 0.45, // a new press this soon after the previous one is mashing...
   MASH_COST: 0.12, // ...and costs this much composure

@@ -57,11 +57,11 @@ export const ONE_ON_ONE_TUNING = Object.freeze({
 
   // --- choice window (real seconds)
   RAMP_IN: 0.22,
-  CHOOSE_SEC: 1.5,
+  CHOOSE_SEC: 0.95,
   CHOOSE_SCALE: 0.08,
   MIN_CHOOSE: 0.4, // both picked: the panel still stays this long
   ARM: 0.1, // presses before this are ignored (a mashed / held button)
-  REVEAL_SEC: 0.6,
+  REVEAL_SEC: 0.4,
   REVEAL_SCALE: 0.2,
   PLAY_SCALE: 0.45, // the finish starts in slow motion...
   PLAY_RAMP: 1.0, // ...and is back to full speed after this many real s

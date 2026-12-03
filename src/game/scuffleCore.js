@@ -37,7 +37,7 @@ export const SCUFFLE_TUNING = Object.freeze({
   ]), // [radius, players] around the foul spot
   // Heat (0..1): starts here and rises on its own (the duel's clock); composure shows as it cooling down
   HEAT_START: 0.55,
-  HEAT_RATE: 0.1, // per s of the brawl: 4.5 s (+ the run-in, up to GATHER_MAX) until the referee steps in
+  HEAT_RATE: 0.14, // per s of the brawl: ~3.2 s (+ the run-in, up to GATHER_MAX) until the referee steps in
   SPREAD_MAX: 1.8, // rings widen by this much as the heat drops to zero
   JOSTLE: 0.17, // back-and-forth shoving amplitude (m)
   BUMP_EVERY: [0.35, 0.8], // a random push inside the pack every this many s (faster when hot)

@@ -28,11 +28,11 @@ import { VARIANT_TUNING as V } from './superShotPaths.js';
 export const ATOM_QTE = Object.freeze({
   FROM: V.J_TAKEOFF + 0.12, // variant s: he is off the grass — the hang (slow motion) and the ring begin
   RAMP: 0.18, // real s for the variant clock to slow down
-  RATE: 0.36, // variant s per real s while he hangs
+  RATE: 0.6, // variant s per real s while he hangs
   ARM: 0.1, // real s after the ring opens before a press counts (a mashed button)
-  PERFECT: 0.085, // |press − sweet spot| (real s)
-  GOOD: 0.2,
-  LATE_SEC: 0.3, // after the sweet spot: then it is struck anyway ('late')
+  PERFECT: 0.05, // |press − sweet spot| (real s)
+  GOOD: 0.11,
+  LATE_SEC: 0.18, // after the sweet spot: then it is struck anyway ('late')
   RING_START: 2.9, // closing ring scale when it opens (1 = on the sweet spot)
   NET_LAG: 0.12, // server: its sweet spot this much later (display delay + the press's trip)
   P_GOAL: Object.freeze({ perfect: 1, good: 1, early: 0.4, late: 0.4 }),
@@ -115,8 +115,8 @@ export function woodworkTarget(kind, aim) {
 export const RAJD_QTE = Object.freeze({
   MIN_MAG: 0.5, // stick / swipe strength that counts as a push
   MIN_AXIS: 0.55, // the dominant screen axis must be at least this (a diagonal = the stronger axis)
-  GRACE: 0.1, // real s after the beat a push still counts (offline)
-  NET_GRACE: 0.3, // the same on the server (the client sees the prompt later, the push travels)
+  GRACE: 0.05, // real s after the beat a push still counts (offline)
+  NET_GRACE: 0.2, // the same on the server (the client sees the prompt later, the push travels)
   AUTO_AT: 0.3, // debug auto-press: real s after the prompt opens
 });
 

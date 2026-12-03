@@ -44,9 +44,9 @@ export const RAJD_TUNING = Object.freeze({
   WHIP_SEC: 0.24, // real s: the whip pan between two camera set-ups
   STEP: 1 / 240, // real s per entry of the story-clock table
   // the direction prompt before each defender (game/superQte.js RajdJudge): the story clock crawls at Q_SLOW
-  // from Q_LEAD story s before the beat (easing in over Q_EASE), so the arrow is up for about 0.9 s real
-  Q_LEAD: 0.24,
-  Q_SLOW: 0.3,
+  // from Q_LEAD story s before the beat (easing in over Q_EASE), so the arrow is up for about 0.55 s real
+  Q_LEAD: 0.2,
+  Q_SLOW: 0.38,
   Q_EASE: 0.07,
   // a missed prompt: Kmiecik stumbles from ST_A to ST_B story s after the beat (he keeps going)
   ST_A: 0.1,

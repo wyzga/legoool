@@ -87,7 +87,7 @@ export const PVP_SUPER_TUNING = Object.freeze({
   SS_FREEZE_SEC: 0.24, // real s freeze-frame right after the strike
   SS_STRIKE_SCALE: 0.22,
   SS_VARIANT_SCALE: 0.03, // the world while a variant plays (offline WINDUP_TIME_SCALE)
-  SS_QTE_SEC: 1.05,
+  SS_QTE_SEC: 0.8,
   SS_QTE_SCALE: 0.04,
   SS_QTE_SWEET: 0.78,
   SS_FLIGHT_SPEED: 40,
@@ -98,7 +98,7 @@ export const PVP_SUPER_TUNING = Object.freeze({
   ST_BURST_SEC: 0.34,
   ST_COUNTER_BOOST_SEC: 2.4,
   ST_CARRIER_STUN_SEC: 1.25,
-  HS_QTE_SEC: 1.25,
+  HS_QTE_SEC: 0.9,
   HS_QTE_SCALE: 0.14,
   HS_CROSS_MAX_SEC: 4.0, // a high ball stays a hyper candidate for its whole flight (long lobs take 2-3 s)
   HS_PICK_RANGE: 7.5, // attacker within this of the ball when it drops into the zone
@@ -812,8 +812,8 @@ export class ServerSuperDirector {
         let grade = 'miss';
         if (pressed) {
           const err = Math.abs(s.qteProgress - T.SS_QTE_SWEET);
-          if (err <= 0.085) grade = 'perfect';
-          else if (err <= 0.175) grade = 'good';
+          if (err <= 0.065) grade = 'perfect'; // of the ring's progress (x SS_QTE_SEC: ±52 / ±104 ms)
+          else if (err <= 0.13) grade = 'good';
           else grade = s.qteProgress < T.SS_QTE_SWEET ? 'early' : 'late';
         }
         s.qteGrade = grade;
@@ -1264,8 +1264,8 @@ export class ServerSuperDirector {
       let grade = 'miss';
       if (pressed) {
         const err = s.qteProgress - T.HS_QTE_SWEET;
-        if (Math.abs(err) <= 0.08) grade = 'perfect';
-        else if (Math.abs(err) <= 0.2) grade = 'good';
+        if (Math.abs(err) <= 0.06) grade = 'perfect'; // of the ring's progress (x HS_QTE_SEC: ±54 / ±117 ms)
+        else if (Math.abs(err) <= 0.13) grade = 'good';
         else grade = err < 0 ? 'early' : 'late';
       }
       s.qteGrade = grade;

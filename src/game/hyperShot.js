@@ -52,11 +52,11 @@ export const HYPER_TUNING = Object.freeze({
   // --- QTE (real seconds)
   QTE_TIME_SCALE: 0.17,
   QTE_RAMP: 0.2,
-  QTE_SEC: 1.45, // ring closes on the sweet spot
+  QTE_SEC: 0.9, // ring closes on the sweet spot
   QTE_ARM: 0.12, // presses before this are ignored (a held / mashed button)
-  LATE_SEC: 0.32, // window after the sweet spot
-  PERFECT: 0.075, // |error| <= -> perfect
-  GOOD: 0.2, // |error| <= -> good (else early / late)
+  LATE_SEC: 0.2, // window after the sweet spot
+  PERFECT: 0.045, // |error| <= -> perfect
+  GOOD: 0.11, // |error| <= -> good (else early / late)
   RING_START: 2.9, // closing ring scale at the start (1 = sweet spot)
   RESUME_RAMP: 0.3, // no press: back to full speed
 

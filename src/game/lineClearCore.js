@@ -45,11 +45,11 @@ export const LINE_CLEAR_TUNING = Object.freeze({
   // --- QTE (real seconds)
   QTE_SCALE: 0.05, // at most (solved lower when the ball is very close to him)
   RAMP: 0.12,
-  QTE_SEC: 1.0, // the ring closes on the sweet spot
+  QTE_SEC: 0.65, // the ring closes on the sweet spot
   ARM: 0.1,
-  LATE_SEC: 0.3,
-  PERFECT: 0.09, // |error| <=
-  GOOD: 0.22,
+  LATE_SEC: 0.18,
+  PERFECT: 0.05, // |error| <=
+  GOOD: 0.12,
   RING_START: 2.8,
   RESOLVE_SCALE: 0.3,
   RESOLVE_RAMP: 0.9,

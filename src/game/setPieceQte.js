@@ -39,9 +39,9 @@ export const SP_QTE_TUNING = Object.freeze({
   HD_TOUCH_R: 2.0, // ball-to-forehead distance at the contact that still counts (else no duel, play on)
   HD_SLOW_LEAD: 0.24, // slow motion from this long before the take-off moment...
   HD_SLOW_AFTER: 0.06, // ...to this long after the contact
-  HD_SLOW: 0.25,
-  HD_PERFECT: 0.045, // |press - take-off moment|
-  HD_GOOD: 0.11,
+  HD_SLOW: 0.4, // (the windows below are sim s: real = sim / HD_SLOW -> ±75 / ±175 ms)
+  HD_PERFECT: 0.03, // |press - take-off moment|
+  HD_GOOD: 0.07,
   HD_JUMP_CLAMP: 0.12, // a human's take-off follows his press within this of the right moment
   HD_LATE_JUMP: 0.1, // no press yet this long after the moment: he goes up anyway (instinct, graded late / miss)
   HD_BONUS: Object.freeze({ perfect: 0.8, good: 0.35, early: -0.12, late: -0.12, miss: -0.5 }),
@@ -52,11 +52,11 @@ export const SP_QTE_TUNING = Object.freeze({
   HD_LINGER: 0.35, // the result stays in the snapshot this long (sim s) for the HUD
   // --- wall jump (sim seconds)
   WJ_RUNUP_MIN: 0.48, // the AI taker's run-up is at least this long while a human runs the wall
-  WJ_SLOW: 0.33,
+  WJ_SLOW: 0.5, // (windows in sim s: real = sim / WJ_SLOW -> ±60 / ±140 ms)
   WJ_SLOW_AFTER: 0.36, // after the strike (the ball has passed the wall by then)
   WJ_ARM: 0.06, // presses this early in the run-up are ignored (a mashed button)
-  WJ_PERFECT: 0.05,
-  WJ_GOOD: 0.12,
+  WJ_PERFECT: 0.03,
+  WJ_GOOD: 0.07,
   WJ_LATE_MAX: 0.34, // no press this long after the strike: 'miss' (the wall stood still)
   WJ_DUR: 0.6, // the human-timed jump (visual): up and down
   WJ_H: 0.6,

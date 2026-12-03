@@ -16,7 +16,7 @@ import { choicePressed } from '../src/game/superShotPaths.js';
 
 export const NET_TUNING = Object.freeze({
   PRESS_LAG: 0.1, // s: snapshot interpolation (~55 ms) + the press's trip to the server
-  EXTRA_CHOOSE: 0.15, // s more for the SAM NA SAM picks online
+  EXTRA_CHOOSE: 0.1, // s more for the SAM NA SAM picks online
 });
 
 const TEAMS = ['red', 'blue'];

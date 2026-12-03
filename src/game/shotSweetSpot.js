@@ -32,8 +32,8 @@ export const SWEET_SPOT_TUNING = Object.freeze({
   FINESSE_CENTER_FAR: 0.74,
   // Width of the window: WIDTH + WIDTH_SHO * shooting skill (SHO 60..95 -> 0..1). The bar fills in
   // MATCH_TIMINGS.SHOT_CHARGE_DURATION (0.65 s): 0.11 ~ 72 ms, 0.15 ~ 98 ms
-  WIDTH: 0.11,
-  WIDTH_SHO: 0.04,
+  WIDTH: 0.075,
+  WIDTH_SHO: 0.03,
   // A perfect strike: placement error * ERR_MULT, height error * HEIGHT_ERR_MULT, pace * SPEED_MULT
   ERR_MULT: 0.42,
   HEIGHT_ERR_MULT: 0.5,
