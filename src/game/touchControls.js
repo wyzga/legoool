@@ -41,6 +41,11 @@ const LABELS = {
   // post-foul scuffle (scuffle.js, RYTMICZNA PRZEPYCHANKA): HOLD PODANIE to calm it down, tap STRZAŁ on
   // the beat to shove a rival (a card)
   'seq-scuffle': { shoot: 'Odepchnij', pass: 'Uspokój', through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  // SAM NA SAM (oneOnOneCore.js): the attacker's finish / the keeper's answer (S / A / W); RATUNEK NA LINII
+  // (lineClearCore.js): either tackle button clears it
+  'seq-duel': { shoot: '', pass: 'Płasko', through: 'Minięcie', lob: 'Lob', sprint: '', skill: '', finesse: '' },
+  'seq-duelgk': { shoot: '', pass: 'Wyjście', through: 'Rzut', lob: 'Czekaj', sprint: '', skill: '', finesse: '' },
+  'seq-clear': { shoot: 'Wybij', pass: '', through: '', lob: 'Wślizg', sprint: '', skill: '', finesse: '' },
 };
 
 const ACTION_BUTTONS = [

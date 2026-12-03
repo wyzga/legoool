@@ -11,6 +11,7 @@ import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
 import { ServerSuperDirector } from './superDirector.js';
 import { ServerScuffleDirector } from './scuffleDirector.js';
 import { ServerVarDirector } from './varDirector.js';
+import { ServerDuelDirector } from './duelDirector.js';
 import { CLUBS } from '../src/fortress/clubs.js';
 import { ONLINE_WEATHER_CHOICES, rollWeatherPlan } from '../src/game/weatherRules.js';
 
@@ -121,7 +122,7 @@ function sanitizeSquad(squad, fallbackSquad, pool) {
 
 const poolOf = (players) => new Map((players || []).filter((p) => p?.slug).map((p) => [p.slug, p]));
 
-function compactState(state, superSnap, tick, scuffleSnap = null) {
+function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = null) {
   return {
     tick,
     phase: state.phase,
@@ -200,6 +201,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null) {
     fx: state.fx,
     super: superSnap,
     scuffle: scuffleSnap,
+    duel: duelSnap, // SAM NA SAM / RATUNEK NA LINII (duelDirector.js)
   };
 }
 
@@ -577,6 +579,12 @@ export class MatchRoom {
       chance: process.env.HWG_VAR_ALWAYS === '1' ? 1 : undefined,
     });
 
+    // SAM NA SAM (through on goal: finish vs keeper pick) + RATUNEK NA LINII (ring for the defender)
+    this.duelDirector = new ServerDuelDirector({
+      engine: this.engine,
+      onEvent: (evt) => this._pendingEvents.push(evt),
+    });
+
     this.engine.startMatch({
       redSquad: this.slots.red.squad,
       blueSquad: this.slots.blue.squad,
@@ -626,10 +634,12 @@ export class MatchRoom {
       if (!this.engine.paused) {
         this.scuffleDirector?.preStep(SIM_DT); // places the scuffling players before the engine step
         this.varDirector?.preStep(SIM_DT); // the VAR review's clock (holds the penalty meanwhile)
-        const scale = this.superDirector.preUpdate();
+        const busy = Boolean(this.superDirector.active || this.scuffleDirector?.active || this.varDirector?.active);
+        const scale = this.superDirector.preUpdate() * (this.duelDirector ? this.duelDirector.preStep(SIM_DT, busy) : 1);
         const simDt = SIM_DT * scale;
         this.engine.update(simDt);
         this.superDirector.update(SIM_DT);
+        this.duelDirector?.postStep(SIM_DT, simDt);
         const st = this.engine.getState();
         this.matchStats.update(st, simDt);
         if (st.phase === 'fulltime' && !(st.whistleWindDown > 0) && !this._summarySent) {
@@ -656,6 +666,10 @@ export class MatchRoom {
           ev.type === 'super_save_qte_start' ||
           ev.type === 'super_tackle_impact' ||
           ev.type === 'hyper_qte_start' ||
+          ev.type === 'duel_start' ||
+          ev.type === 'duel_reveal' ||
+          ev.type === 'line_clear_start' ||
+          ev.type === 'line_clear_grade' ||
           ev.type === 'match_complete'
         ) {
           urgent = true;
@@ -670,7 +684,8 @@ export class MatchRoom {
         this.engine.getState(),
         this.superDirector.getSnapshot(),
         this.tick,
-        this.scuffleDirector?.snapshot() ?? null
+        this.scuffleDirector?.snapshot() ?? null,
+        this.duelDirector?.snapshot() ?? null
       );
       const events = this._pendingEvents.length ? this._pendingEvents.splice(0) : undefined;
       this.broadcast({
@@ -751,6 +766,7 @@ export class MatchRoom {
     this.superDirector?.cancel();
     this.scuffleDirector?.cancel();
     this.varDirector?.cancel();
+    this.duelDirector?.cancel();
     this.engine = null;
   }
 }

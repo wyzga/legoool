@@ -1,0 +1,572 @@
+/* ==========================================================================
+   SAM NA SAM (one-on-one choice panel) and RATUNEK NA LINII (line-clearance ring), src/ui/duelHud.js.
+   Same broadcast tokens as styles.css: navy ink, Wisła red, condensed italic, the one --cut slant,
+   square buttons.
+   ========================================================================== */
+
+.du-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 34; /* above the touch layer (30), below the celebration prompt (35) */
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+}
+
+/* slow-motion vignette */
+.du-vignette {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 55%, transparent 0 44%, rgba(40, 4, 12, 0.45) 76%, rgba(10, 2, 8, 0.82) 100%);
+  transition: opacity 0.25s;
+}
+
+.du-layer.is-vignette .du-vignette {
+  opacity: 1;
+}
+
+/* ---------- SAM NA SAM panel ---------- */
+.du-panel {
+  position: absolute;
+  left: 50%;
+  top: 13%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  transform: translate(-50%, -12px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.16s ease-out, transform 0.22s var(--ease-out, ease-out), visibility 0s linear 0.2s;
+}
+
+.du-layer.is-choosing .du-panel,
+.du-layer.is-revealed .du-panel {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity 0.12s ease-out, transform 0.2s var(--ease-out, ease-out), visibility 0s;
+}
+
+.du-flag {
+  padding: 4px 34px;
+  background: linear-gradient(95deg, #8e0a20 0%, var(--red, #c8102e) 50%, #8e0a20 100%);
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+}
+
+.du-flag span {
+  display: block;
+  font-size: 36px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+
+.du-layer.is-choosing .du-flag span {
+  animation: duSlam 0.36s var(--ease-out, ease-out) both;
+}
+
+@keyframes duSlam {
+  0% { transform: scale(1.6) skewX(-12deg); opacity: 0; }
+  60% { transform: scale(0.97); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+
+.du-sub {
+  padding: 3px 14px 4px;
+  background: rgba(4, 12, 29, 0.86);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text, #f4f7fc);
+  white-space: nowrap;
+}
+
+.du-layer.role-keep .du-sub {
+  color: #7ce8ff;
+}
+
+.du-timer {
+  width: 300px;
+  height: 6px;
+  background: rgba(4, 12, 29, 0.86);
+  overflow: hidden;
+}
+
+.du-timer i {
+  display: block;
+  height: 100%;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--red, #c8102e), var(--amber, #f5b833));
+}
+
+.du-layer.is-revealed .du-timer {
+  opacity: 0;
+}
+
+.du-choices {
+  display: flex;
+  gap: 8px;
+}
+
+.du-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 170px;
+  height: 56px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: rgba(4, 12, 29, 0.92);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: none; /* clickable only while the choice is open (below) */
+  box-shadow: inset 0 -3px 0 var(--red, #c8102e), 0 8px 24px rgba(0, 0, 0, 0.45);
+  transition: background-color 0.12s, opacity 0.2s, transform 0.12s;
+  touch-action: none;
+}
+
+.du-layer.role-keep .du-choice {
+  box-shadow: inset 0 -3px 0 #7ce8ff, 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.du-layer.is-choosing:not(.is-locked):not(.role-watch) .du-choice {
+  pointer-events: auto;
+}
+
+.du-choice:hover {
+  background: var(--ink-700, #153266);
+}
+
+.du-name {
+  font-size: 20px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.03em;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+.du-key {
+  display: inline-flex;
+  flex: none;
+}
+
+.du-layer[data-device='touch'] .du-key {
+  display: none;
+}
+
+.du-layer[data-device='touch'] .du-choice {
+  justify-content: center;
+  text-align: center;
+}
+
+.du-layer.role-watch .du-choices {
+  opacity: 0.45;
+}
+
+.du-layer.is-locked .du-choice:not(.is-picked) {
+  opacity: 0.28;
+}
+
+.du-choice.is-picked {
+  background: var(--red, #c8102e);
+  transform: scale(1.04);
+}
+
+.du-layer.role-keep .du-choice.is-picked {
+  background: #1747c9;
+}
+
+/* both picks */
+.du-reveal {
+  display: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.du-layer.is-revealed .du-choices {
+  display: none;
+}
+
+.du-layer.is-revealed .du-reveal {
+  display: flex;
+  animation: duSlam 0.3s var(--ease-out, ease-out) both;
+}
+
+.du-rv {
+  padding: 8px 18px;
+  background: rgba(4, 12, 29, 0.92);
+  font-size: 24px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.du-rv-a {
+  box-shadow: inset 0 -3px 0 var(--red, #c8102e);
+}
+
+.du-rv-k {
+  box-shadow: inset 0 -3px 0 #7ce8ff;
+}
+
+.du-rv.is-mine {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+.du-rv-x {
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--amber, #f5b833);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+}
+
+/* ---------- RATUNEK NA LINII ring ---------- */
+.du-qte {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s, visibility 0s linear 0.15s;
+}
+
+.du-layer.is-ring .du-qte {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.12s, visibility 0s;
+}
+
+.du-qte-rings {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.du-qte-target,
+.du-qte-closer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+}
+
+.du-qte-target {
+  border: 5px solid var(--red, #c8102e);
+  background: radial-gradient(circle, rgba(4, 12, 29, 0.55) 0 52%, rgba(4, 12, 29, 0) 70%);
+  box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.6), 0 0 18px rgba(200, 16, 46, 0.55), inset 0 0 0 2px rgba(4, 12, 29, 0.6);
+}
+
+.du-qte-closer {
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.45);
+  will-change: transform;
+}
+
+.du-layer.is-hot .du-qte-closer {
+  border-color: #fff;
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.9), 0 0 0 2px rgba(4, 12, 29, 0.45);
+}
+
+.du-layer.is-hot .du-qte-target {
+  border-color: #ff3d5a;
+  animation: duHot 0.22s ease-in-out infinite alternate;
+}
+
+@keyframes duHot {
+  from { box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.6), 0 0 12px rgba(255, 61, 90, 0.5); }
+  to { box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.6), 0 0 30px rgba(255, 61, 90, 1); }
+}
+
+.du-qte-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 64px;
+  min-height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  transform: translate(-50%, -50%) scale(1.15);
+  pointer-events: none;
+  touch-action: none;
+}
+
+.du-layer.is-ring:not(.ring-watch):not(.is-graded) .du-qte-btn {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.du-layer.ring-watch .du-qte-btn {
+  visibility: hidden;
+}
+
+.du-or {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-2, #b4c1d9);
+}
+
+.du-touch-btn {
+  padding: 4px 10px;
+  background: var(--red, #c8102e);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.du-qte-tag {
+  position: absolute;
+  left: 0;
+  top: -84px;
+  transform: translateX(-50%);
+  padding: 3px 18px 4px 12px;
+  background: var(--red, #c8102e);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+  font-size: 16px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.du-qte-hint {
+  position: absolute;
+  left: 0;
+  top: 60px;
+  transform: translateX(-50%);
+  padding: 3px 12px 4px;
+  background: rgba(4, 12, 29, 0.86);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text, #f4f7fc);
+  white-space: nowrap;
+  transition: opacity 0.12s;
+}
+
+.du-layer.is-graded .du-qte-hint {
+  opacity: 0;
+}
+
+/* grade pop, mid-screen */
+.du-pop {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  transform: translateX(-50%);
+  font-size: 56px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 3px 0 rgba(4, 12, 29, 0.9), 0 0 22px rgba(4, 12, 29, 0.75);
+  opacity: 0;
+}
+
+.du-pop.is-on {
+  animation: duPop 1.1s var(--ease-out, ease-out) both;
+}
+
+.du-pop.g-perfect {
+  color: var(--amber, #f5b833);
+}
+
+.du-pop.g-weak {
+  color: var(--text-2, #b4c1d9);
+}
+
+@keyframes duPop {
+  0% { opacity: 0; transform: translateX(-50%) scale(1.8); }
+  14% { opacity: 1; transform: translateX(-50%) scale(1); }
+  72% { opacity: 1; transform: translateX(-50%) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-14px) scale(0.96); }
+}
+
+/* ---------- result banner ---------- */
+.du-banner {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transform: translateX(-50%);
+  opacity: 0;
+}
+
+.du-banner.is-on {
+  animation: duBanner 1.9s var(--ease-out, ease-out) both;
+}
+
+@keyframes duBanner {
+  0% { opacity: 0; transform: translateX(calc(-50% - 60px)) skewX(-8deg); }
+  12% { opacity: 1; transform: translateX(calc(-50% + 6px)) skewX(0); }
+  18% { transform: translateX(-50%); }
+  84% { opacity: 1; transform: translateX(-50%); }
+  100% { opacity: 0; transform: translateX(calc(-50% + 50px)); }
+}
+
+.du-banner-flag {
+  padding: 6px 36px 7px;
+  background: linear-gradient(180deg, #fff 0 14%, var(--red, #c8102e) 14% 86%, var(--ink, #0a1f44) 86%);
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+}
+
+.du-banner.tone-bad .du-banner-flag {
+  background: linear-gradient(180deg, #7ce8ff 0 14%, var(--ink-700, #153266) 14% 86%, var(--ink-950, #040c1d) 86%);
+}
+
+.du-banner.tone-gold .du-banner-flag {
+  background: linear-gradient(180deg, #fff 0 14%, var(--amber, #f5b833) 14% 86%, var(--ink, #0a1f44) 86%);
+}
+
+.du-banner-flag span {
+  display: block;
+  font-size: 46px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 72%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.du-banner.tone-gold .du-banner-flag span {
+  color: var(--ink, #0a1f44);
+  text-shadow: none;
+}
+
+.du-banner-sub {
+  padding: 2px 12px;
+  background: rgba(4, 12, 29, 0.9);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text, #f4f7fc);
+  white-space: nowrap;
+}
+
+/* ---------- compact / phone landscape ---------- */
+@media (max-width: 720px), (max-height: 500px) {
+  .du-panel {
+    top: 6%;
+    gap: 5px;
+  }
+  .du-flag {
+    padding: 2px 24px;
+  }
+  .du-flag span {
+    font-size: 24px;
+  }
+  .du-sub {
+    font-size: 11px;
+    padding: 2px 10px 3px;
+  }
+  .du-timer {
+    width: 220px;
+    height: 5px;
+  }
+  .du-choice {
+    min-width: 0;
+    height: 48px;
+    padding: 0 12px 0 9px;
+    gap: 7px;
+  }
+  .du-name {
+    font-size: 16px;
+  }
+  .du-rv {
+    font-size: 18px;
+    padding: 6px 12px;
+  }
+  .du-qte-target,
+  .du-qte-closer {
+    width: 74px;
+    height: 74px;
+  }
+  .du-qte-tag {
+    top: -70px;
+    font-size: 13px;
+  }
+  .du-qte-hint {
+    top: 48px;
+    font-size: 11px;
+  }
+  .du-pop {
+    font-size: 40px;
+    top: 20%;
+  }
+  .du-banner {
+    top: 24%;
+  }
+  .du-banner-flag span {
+    font-size: 30px;
+  }
+  .du-banner-sub {
+    font-size: 11px;
+  }
+}
+
+/* touch phones: the choices are the buttons — make them big thumbs */
+@media (max-height: 500px) and (pointer: coarse) {
+  .du-choice {
+    height: 54px;
+    min-width: 128px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .du-flag span,
+  .du-reveal,
+  .du-layer.is-hot .du-qte-target {
+    animation-duration: 0.01s;
+  }
+}
