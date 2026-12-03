@@ -158,6 +158,7 @@ export class ScuffleCore {
     if (!evt || evt.type !== 'foul' || this.phase !== 'idle') return false;
     const e = this.engine;
     if (e.shootout && !e.shootout.done) return false;
+    if (e.varHold) return false; // the VAR reviews this one (varCore.js handles the foul first)
     const cooldown = (e.halfDurationSec || 180) * T.COOLDOWN_HALF_SHARE;
     if (!this.always && (e.clockSec || 0) - this._lastClock < cooldown) return false;
     if (!this.always && !this._isHard(evt)) return false;

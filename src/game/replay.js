@@ -154,9 +154,9 @@ function writeEnabled(on) {
 }
 
 // ===========================================================================
-// Ring buffer of compact snapshots
+// Ring buffer of compact snapshots (also the Klockowy VAR's replay, varReview.js)
 // ===========================================================================
-class SnapshotRecorder {
+export class SnapshotRecorder {
   constructor() {
     this.cap = Math.ceil(T.BUFFER_SEC * T.SAMPLE_HZ) + 8 + T.HYPER_EXTRA;
     this.times = new Float64Array(this.cap);

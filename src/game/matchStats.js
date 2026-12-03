@@ -376,6 +376,11 @@ export class MatchStats {
         this._foul(evt);
         break;
 
+      case 'var_decision':
+        // the VAR took the foul back (varCore.js): no foul for him after all
+        if (evt.outcome !== 'stands') this._unfoul(evt);
+        break;
+
       case 'card':
       case 'yellow_card':
       case 'red_card':
@@ -401,6 +406,14 @@ export class MatchStats {
     this.team[team].fouls += 1;
     if (rec) rec.s.fouls += 1;
     if (evt.card) this._card({ ...evt, playerId: rec?.id ?? evt.playerId }, 'card');
+  }
+
+  _unfoul(evt) {
+    const rec = this._rec(evt.foulerId);
+    const team = rec?.team || (evt.foulTeam === 'red' || evt.foulTeam === 'blue' ? evt.foulTeam : null);
+    if (!team) return;
+    this.team[team].fouls = Math.max(0, this.team[team].fouls - 1);
+    if (rec) rec.s.fouls = Math.max(0, rec.s.fouls - 1);
   }
 
   _card(evt, type) {

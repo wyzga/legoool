@@ -64,6 +64,7 @@ import {
 } from './sides.js';
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
 import { checkTackleFoul, awardFoul, stepSentOff } from './fouls.js';
+import { stepVarHold } from './varCore.js';
 import { beginWindDown, stepWindDown } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
@@ -177,6 +178,8 @@ export class MatchEngine {
     this.setPieceLive = null;
     // A post-foul scuffle holds the restart (scuffle.js)
     this.scuffleHold = false;
+    // Klockowy VAR reviews a penalty: the restart waits for the decision (varCore.js)
+    this.varHold = false;
     // Fouls & cards (fouls.js): bookings this match, players sent off (walk off, then hidden)
     this.cards = [];
     this.sentOff = [];
@@ -666,6 +669,7 @@ export class MatchEngine {
       MATCH_TIMINGS.KICKOFF_AI_PASS_MIN + Math.random() * (MATCH_TIMINGS.KICKOFF_AI_PASS_MAX - MATCH_TIMINGS.KICKOFF_AI_PASS_MIN);
     this.setPiece = null;
     this.scuffleHold = false;
+    this.varHold = false;
     clearLiveSetPiece(this);
     this._resetShotCharge();
 
@@ -2962,8 +2966,10 @@ export class MatchEngine {
     // -----------------------------------------------------------------------
     if (this.phase === 'set_piece') {
       // a post-foul scuffle (scuffle.js) holds the restart and reads the buttons itself
-      if (this.scuffleHold) {
+      // (a VAR review holds it the same way, varCore.js)
+      if (this.scuffleHold || this.varHold) {
         holdSetPiece(this, dt);
+        if (this.varHold) stepVarHold(this, dt);
         return;
       }
       const allActions = consumeAllActions();

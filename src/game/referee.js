@@ -15,8 +15,12 @@
 // the free-kick direction / at the penalty spot; a goal: points to the centre and jogs to the centre
 // circle; kick-off: stands at the centre circle. Pause = simDt 0 (frozen), half / full time: he brakes
 // and strolls like the players (whistleWindDown.js).
+// Klockowy VAR (varCore.js): 'var_check' — he stops, hand to his ear; 'var_replay' — off to the pitch-side
+// monitor, bent over it; 'var_signal' — turns to the pitch and draws the TV rectangle; 'var_decision' —
+// points to the spot / waves it off (the booking for a dive comes as a 'card' event).
 import { PITCH } from './constants.js';
 import { attackDir } from './sides.js';
+import { varMonitorSpot } from './varCore.js';
 
 export const REFEREE_TUNING = Object.freeze({
   WALK: 1.5,
@@ -54,6 +58,10 @@ export const REFEREE_TUNING = Object.freeze({
   PEN_POINT_SEC: 2.4,
   GOAL_POINT_DELAY: 0.6,
   GOAL_POINT_SEC: 1.5,
+  VAR_HOLD_SEC: 30, // VAR gestures run until the next VAR event replaces them
+  VAR_NO_SEC: 1.7,
+  VAR_POINT_SEC: 1.7,
+  VAR_TELEPORT: 3.0, // at the TV signal: still this far from the monitor -> he is simply there (a cut)
   WIND_BRAKE: 2.3, // half / full time: same braking as the players (whistleWindDown.js)
   WIND_STROLL_DELAY: 1.1,
 });
@@ -183,6 +191,12 @@ export class Referee {
       case 'foul':
         this._onFoul(evt);
         break;
+      case 'var_check':
+      case 'var_replay':
+      case 'var_signal':
+      case 'var_decision':
+        this._onVar(evt);
+        break;
       case 'card':
         this._onCard(evt);
         break;
@@ -219,6 +233,41 @@ export class Referee {
     }
     if (evt.booking) {
       this.plan.push({ kind: 'card', t: 0, dur: T.CARD_SEC, card: evt.booking === 'red' ? 'red' : 'yellow', playerId: evt.playerId, show: false, approachT: 0 });
+    }
+  }
+
+  _onVar(evt) {
+    const type = evt.type;
+    const cam = this._camSide();
+    const toCam = cam > 0 ? 0 : Math.PI; // square on to the broadcast camera
+    const mon = varMonitorSpot(evt.pos?.x ?? this.pos.x, cam);
+    this.plan.length = 0;
+    if (type === 'var_check') {
+      // stop, hand to the ear, half turned to the TV camera
+      this._whistle('short');
+      const foul = evt.pos || this.pos;
+      const fy = Math.atan2(foul.x - this.pos.x, foul.z - this.pos.z);
+      this.plan.push({ kind: 'var', g: 'ear', t: 0, dur: T.VAR_HOLD_SEC, faceYaw: toCam + wrapAngle(fy - toCam) * 0.25 });
+    } else if (type === 'var_replay') {
+      // off to the monitor (the screen shows the replay meanwhile), then bent over it
+      this.plan.push({ kind: 'move', x: mon.refX, z: mon.refZ, tol: 0.4, t: 0, maxT: 6, sprint: true });
+      this.plan.push({ kind: 'var', g: 'watch', t: 0, dur: T.VAR_HOLD_SEC, faceYaw: Math.atan2(mon.x - mon.refX, mon.z - mon.refZ) });
+    } else if (type === 'var_signal') {
+      if (Math.hypot(this.pos.x - mon.refX, this.pos.z - mon.refZ) > T.VAR_TELEPORT) this._teleport(mon.refX, mon.refZ, toCam);
+      this.plan.push({ kind: 'move', x: mon.refX, z: mon.refZ, tol: 0.4, t: 0, maxT: 1.5, sprint: false });
+      this.plan.push({ kind: 'var', g: 'tv', t: 0, dur: T.VAR_HOLD_SEC, faceYaw: toCam });
+    } else if (type === 'var_decision') {
+      if (Math.hypot(this.pos.x - mon.refX, this.pos.z - mon.refZ) > T.VAR_TELEPORT) this._teleport(mon.refX, mon.refZ, toCam);
+      if (evt.outcome === 'stands') {
+        const gx = attackDir(evt.team || 'red') * PITCH.PENALTY_SPOT_X;
+        this.plan.push({ kind: 'point', t: 0, dur: T.VAR_POINT_SEC, at: { x: gx, z: 0 }, elev: -0.2, offset: 0.35, penalty: true });
+      } else if (evt.outcome === 'cancelled') {
+        this.plan.push({ kind: 'var', g: 'no', t: 0, dur: T.VAR_NO_SEC, faceYaw: toCam });
+      } else if (evt.outcome === 'dive' && evt.victimId) {
+        // the diver is booked from right here, card held up across the pitch at him (the 'card' event that
+        // follows finds this step)
+        this.plan.push({ kind: 'card', t: 0, dur: T.CARD_SEC + 0.4, card: 'yellow', playerId: evt.victimId, show: true, approachT: 0 });
+      }
     }
   }
 
@@ -349,6 +398,13 @@ export class Referee {
         cur.show = true;
       }
       if (cur.show && cur.t >= cur.dur) this.plan.shift();
+    } else if (cur && cur.kind === 'var') {
+      // VAR gestures: standing still
+      tx = this.pos.x;
+      tz = this.pos.z;
+      cap = 0;
+      faceYaw = cur.faceYaw ?? null;
+      if (cur.t >= cur.dur) this.plan.shift();
     } else if (cur && (cur.kind === 'point' || cur.kind === 'wait')) {
       tx = this.pos.x;
       tz = this.pos.z;
@@ -634,6 +690,10 @@ export class Referee {
       s.g = 'whistle';
       s.gT = this.whistle.t;
       s.gDur = this.whistle.dur;
+    } else if (cur && cur.kind === 'var') {
+      s.g = cur.g;
+      s.gT = cur.t;
+      s.gDur = cur.dur;
     } else if (cur && ((cur.kind === 'point' && cur.active !== false) || (cur.kind === 'card' && cur.show))) {
       s.g = cur.kind;
       s.gT = cur.t;

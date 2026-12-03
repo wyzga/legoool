@@ -65,6 +65,56 @@ export function dressReferee(visual) {
 const WHISTLE_POSE = { armR: -1.62, sprR: 0.4, elbR: 1.0, twist: 0.42, armL: 0.08, sprL: 0.12, elbL: 0.25 };
 const CARD_POSE = { armR: -3.0, sprR: -0.1, elbR: 0.04, armL: 0.05, sprL: 0.1, elbL: 0.2, nod: -0.1, twist: 0 };
 const CARD_COLORS = { yellow: 0xffd21a, red: 0xe01822 };
+// Klockowy VAR (game/varCore.js): hand cupped at the ear (listening to the VAR room), hands behind the back
+// bent over the monitor, the TV rectangle drawn with both hands, arms crossing to wave a penalty off
+const EAR_POSE = { armR: -1.75, sprR: -0.62, elbR: 2.15, twist: -0.12, head: -0.22, nod: 0.08, armL: 0.12, sprL: 0.3, elbL: 0.9 };
+const WATCH_POSE = { armL: 0.55, armR: 0.55, sprL: 0.12, sprR: -0.12, elbL: 1.1, elbR: 1.1, nod: 0.32, lean: 0.2 };
+const TV_PERIOD = 1.05;
+const VAR_GESTURES = new Set(['ear', 'watch', 'tv', 'no']);
+
+/**
+ * Klockowy VAR gesture channels into pose (PlayerVisual.gesture), t = seconds into it, dur = its length;
+ * returns the layer weight. Also used on the players (game/varReview.js: appeals for the TV, waving it off).
+ */
+export function varGesturePose(kind, t, dur, pose) {
+  if (kind === 'ear' || kind === 'watch') {
+    Object.assign(pose, kind === 'ear' ? EAR_POSE : WATCH_POSE);
+    if (kind === 'ear') pose.head += Math.sin(t * 2.2) * 0.08; // listening, a little nod along
+    else pose.head = Math.sin(t * 1.3) * 0.12;
+    return smooth(0, 0.22, t);
+  }
+  if (kind === 'tv') {
+    // index fingers trace the screen: top edge out, down the sides, bottom edge in, up again
+    const u = (t % TV_PERIOD) / TV_PERIOD;
+    const hi = -1.95;
+    const lo = -1.2;
+    const wide = 0.62;
+    let arm;
+    let spr;
+    if (u < 0.3) {
+      arm = hi;
+      spr = wide * smooth(0, 0.3, u);
+    } else if (u < 0.5) {
+      arm = hi + (lo - hi) * smooth(0.3, 0.5, u);
+      spr = wide;
+    } else if (u < 0.8) {
+      arm = lo;
+      spr = wide * (1 - smooth(0.5, 0.8, u));
+    } else {
+      arm = lo + (hi - lo) * smooth(0.8, 1, u);
+      spr = 0;
+    }
+    Object.assign(pose, { armL: arm, armR: arm, sprL: 0.1 + spr, sprR: -0.1 - spr, elbL: 0.12, elbR: 0.12, nod: -0.06, twist: 0 });
+    return smooth(0, 0.2, t);
+  }
+  if (kind === 'no') {
+    // waving it off: straight arms swinging across each other in front of the hips, head shaking
+    const sw = Math.sin(t * 9);
+    Object.assign(pose, { armL: -1.05, armR: -1.05, sprL: 0.6 * sw, sprR: -0.6 * sw, elbL: 0.06, elbR: 0.06, head: Math.sin(t * 9 + 1.2) * 0.3, twist: 0 });
+    return smooth(0, 0.2, t) * (1 - smooth(dur - 0.3, dur, t));
+  }
+  return 0;
+}
 const T_OCC_DIST = 6.5; // cinematic / replay cameras: hidden when this close in front of the lens
 
 export class RefereeVisual {
@@ -109,6 +159,7 @@ export class RefereeVisual {
     this._pointSide = 0;
     this._gKey = null;
     this.noOcclude = false; // debug / capture: never hidden by the occluder check
+    this.featured = false; // a shot about him (VAR review): never hidden either
   }
 
   /** snap: matchState.referee (live or replayed). */
@@ -139,7 +190,7 @@ export class RefereeVisual {
     v.passRingMesh.visible = false;
     v.teamRingMesh.visible = false;
     v.nametagSprite.visible = false;
-    this.root.visible = !(camera && (cinematic || replay) && !this.noOcclude && this._occludes(camera));
+    this.root.visible = !(camera && (cinematic || replay) && !this.noOcclude && !this.featured && this._occludes(camera));
   }
 
   /** Close-up / replay cameras: out of the picture while he stands right in front of the lens. */
@@ -186,6 +237,9 @@ export class RefereeVisual {
       this.cardMat.color.setHex(col);
       this.cardMat.emissive.setHex(col);
       this.card.visible = g.w > 0.35;
+    } else if (VAR_GESTURES.has(kind)) {
+      g.w = varGesturePose(kind, t, dur, pose);
+      this.card.visible = false;
     } else if (kind === 'point') {
       g.w = smooth(0.05, 0.3, t) * (1 - smooth(dur - 0.3, dur, t));
       const rel = wrapAngle((snap.gDir || 0) - this.visual.curYaw);

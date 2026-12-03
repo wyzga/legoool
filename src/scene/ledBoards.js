@@ -8,7 +8,8 @@
 // - Rendering: 2 draw calls in total. All LED faces are one mesh with an unlit, fogged shader that
 //   samples one canvas atlas (2 × 8 cells, 1024 × 166 each) by shifting UVs: the whole ring shows the
 //   same campaign in sync, rolls to the next one every ~8 s with a wave travelling round the bowl,
-//   club slogans scroll; on a goal the ring flashes a scrolling "GOOOL!" in Wisła colours.
+//   club slogans scroll; on a goal the ring flashes a scrolling "GOOOL!" in Wisła colours; during a
+//   Klockowy VAR review (game/varCore.js) it shows "VAR · SPRAWDZANIE", then the call (setVar).
 //   Close up, the content is quantised to an LED pixel grid with dark gaps; further away the grid
 //   fades into its average so it never shimmers. The housings are one merged lit mesh.
 // - Sponsor marks are cut out of the kit textures in public/assets/tex (SUPERBET, WIENKRA, Kappa
@@ -42,7 +43,17 @@ export const LED_CELLS = Object.freeze({
   GOAL_RED: 8,
   GOAL_BLUE: 9,
   GOAL_WHITE: 10,
+  VAR_CHECK: 11,
+  VAR_STANDS: 12,
+  VAR_CANCELLED: 13,
+  VAR_DIVE: 14,
 });
+const VAR_CELLS = {
+  check: LED_CELLS.VAR_CHECK,
+  stands: LED_CELLS.VAR_STANDS,
+  cancelled: LED_CELLS.VAR_CANCELLED,
+  dive: LED_CELLS.VAR_DIVE,
+};
 
 // Campaign loop (all boards in sync); scroll in m/s
 const PLAYLIST = [
@@ -258,6 +269,37 @@ async function buildAtlas(maxAnisotropy) {
       fitText(ctx, 'GOOOL!', cx, cy + 5, 780, `italic 900 134px ${F}`, fg, { spacing: 4 });
     });
   };
+  // Klockowy VAR: a LEGO brick with VAR on it, then the message
+  const varBrick = (x, cy, color, ink) => {
+    const w = 196;
+    const h = 92;
+    const top = cy - h / 2 + 10;
+    ctx.fillStyle = color;
+    for (let i = 0; i < 3; i++) {
+      const sx = x + 33 + i * 65;
+      ctx.fillRect(sx - 20, top - 18, 40, 20); // studs
+    }
+    ctx.fillRect(x, top, w, h);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(x, top + h - 10, w, 10);
+    fitText(ctx, 'VAR', x + w / 2, top + h / 2 + 2, w - 24, `italic 900 80px ${F}`, ink, { spacing: 3 });
+  };
+  const varCell = (idx, bg, band, brick, brickInk, text, ink, sub = null) => {
+    cell(idx, bg, (x, y, cx, cy) => {
+      ctx.fillStyle = band;
+      ctx.fillRect(x, y, CELL_W, 12);
+      ctx.fillRect(x, y + CELL_H - 12, CELL_W, 12);
+      varBrick(x + 40, cy, brick, brickInk);
+      varBrick(x + CELL_W - 236, cy, brick, brickInk);
+      fitText(ctx, text, cx, cy + (sub ? -14 : 5), 520, `italic 900 ${sub ? 84 : 100}px ${F}`, ink, { stretch: 'condensed' });
+      if (sub) fitText(ctx, sub, cx, cy + 50, 500, `800 34px ${F}`, ink, { spacing: 4 });
+    });
+  };
+  varCell(LED_CELLS.VAR_CHECK, '#0a1226', '#19d3e6', '#19d3e6', '#0a1226', 'SPRAWDZANIE', '#ffffff', 'ANALIZA WIDEO');
+  varCell(LED_CELLS.VAR_STANDS, '#c8102e', '#ffffff', '#ffffff', '#c8102e', 'RZUT KARNY!', '#ffffff', 'DECYZJA PODTRZYMANA');
+  varCell(LED_CELLS.VAR_CANCELLED, '#0b2a8c', '#ffffff', '#ffffff', '#0b2a8c', 'BRAK KARNEGO', '#ffffff', 'DECYZJA ZMIENIONA');
+  varCell(LED_CELLS.VAR_DIVE, '#ffd21a', '#111318', '#111318', '#ffd21a', 'SYMULACJA!', '#111318', 'ŻÓŁTA KARTKA');
+
   goal(LED_CELLS.GOAL_RED, '#c8102e', '#ffffff', '#0b2a8c');
   goal(LED_CELLS.GOAL_BLUE, '#0b3aa8', '#ffffff', '#c8102e');
   goal(LED_CELLS.GOAL_WHITE, '#ffffff', '#c8102e', '#0b2a8c');
@@ -374,6 +416,9 @@ export class LedBoards {
     this.goalT = 0;
     this.goalTeam = 'red';
     this.goalAge = 0;
+    this.varMode = null; // Klockowy VAR takeover: 'check' | 'stands' | 'cancelled' | 'dive' | null
+    this.varAge = 0;
+    this.varFade = 0;
   }
 
   async init() {
@@ -424,6 +469,15 @@ export class LedBoards {
     this.goalAge = 0;
   }
 
+  /** Klockowy VAR: the whole ring shows the check / the call ('check' | 'stands' | 'cancelled' | 'dive'), null = back to the ads. */
+  setVar(mode) {
+    const m = VAR_CELLS[mode] != null ? mode : null;
+    if (m === this.varMode) return;
+    if (m) this.varAge = 0;
+    this.varMode = m;
+    if (m) this._varCell = VAR_CELLS[m];
+  }
+
   update(dt) {
     const U = this.uniforms;
     if (!U) return;
@@ -467,6 +521,18 @@ export class LedBoards {
     } else {
       U.uGoal.value = 0;
       U.uBright.value = 1.45;
+    }
+
+    // VAR: snaps in over the ads, the check scrolls slowly, the call pulses; fades back out
+    this.varFade = this.varMode ? Math.min(1, this.varFade + step / 0.18) : Math.max(0, this.varFade - step / 0.5);
+    if (this.varFade > 0 && this.goalT <= 0) {
+      this.varAge += step;
+      U.uGoal.value = this.varFade;
+      U.uGoalCell.value = this._varCell ?? LED_CELLS.VAR_CHECK;
+      const check = this._varCell === LED_CELLS.VAR_CHECK;
+      U.uGoalScroll.value = (this.varAge * (check ? 1.6 : 4.5)) % 1000;
+      const blink = check ? 0.5 + 0.5 * Math.sin(this.varAge * 6) : 0.6 + 0.4 * Math.sin(this.varAge * 18);
+      U.uBright.value = 1.45 + 0.35 * this.varFade * blink;
     }
   }
 
