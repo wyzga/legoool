@@ -57,6 +57,16 @@ function pwaServiceWorker() {
       // a function as the replacement: no $-patterns read out of file names
       const source = template.replace(slot, () => `const SW_CONFIG = ${JSON.stringify(config)};`);
       this.emitFile({ type: 'asset', fileName: 'sw.js', source });
+
+      // hejwislagoool.pl serves the same build at the site root ("/") while its files stay under the
+      // base path: there the installed app must own "/" (manifest.webmanifest's scope "./" = the base
+      // path, which that domain redirects to "/" -> out of scope -> Chrome shows its URL bar). index.html
+      // switches to this copy when the page is not under the base path.
+      if (publicDir) {
+        const m = JSON.parse(readFileSync(path.join(publicDir, 'manifest.webmanifest'), 'utf8'));
+        Object.assign(m, { id: '/', start_url: '/', scope: '/' });
+        this.emitFile({ type: 'asset', fileName: 'manifest-root.webmanifest', source: `${JSON.stringify(m, null, 2)}\n` });
+      }
     },
   };
 }

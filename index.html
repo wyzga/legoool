@@ -5,6 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#06142e" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Served at a site root while the build lives under a base path (hejwislagoool.pl): the installed
+      // app needs a manifest whose scope is "/" (vite.config.js writes manifest-root.webmanifest next to
+      // the usual one), else every launch lands outside the app's scope and Chrome shows its URL bar.
+      (function () {
+        var link = document.querySelector('link[rel="manifest"]');
+        if (!link) return;
+        var dir = new URL('.', link.href).pathname;
+        if (dir !== '/' && location.pathname.indexOf(dir) !== 0) link.href = dir + 'manifest-root.webmanifest';
+      })();
+    </script>
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -852,6 +863,25 @@
           var cards = [];
           if (crest) cards.push({ el: crest, ms: 3700, cap: 7000, img: crest.querySelector('.splash-crest') });
           if (pad) cards.push({ el: pad, ms: 2400, cap: 4000, img: null });
+          // The game's WebGL start (stadium upload, textures, shader compiles) keeps a phone's GPU busy for
+          // seconds and the drawing crest stutters: main.js waits for this before it builds the 3D world
+          // (the drawing has ended, the crest card was skipped, the plain <img> fallback, or 4.5 s at most).
+          var crestDoneFn = null;
+          window.__splashCrestDone = new Promise(function (resolve) {
+            crestDoneFn = resolve;
+          });
+          var crestDone = function () {
+            if (crestDoneFn) crestDoneFn();
+            crestDoneFn = null;
+          };
+          setTimeout(crestDone, 4500);
+          var reduced = false;
+          try {
+            reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          } catch (e) {
+            /* draws as usual */
+          }
+          if (!crest || reduced) crestDone();
           if (!cards.length) return;
           // the crest draws itself: swap the <img> for the same SVG inline (its parts carry cr-* classes the CSS
           // animates); not here within 1.5 s or failing -> the plain <img> fades in instead
@@ -862,6 +892,7 @@
               if (settled) return;
               settled = true;
               crest.classList.add('crest-fallback');
+              crestDone();
             };
             var fbTimer = setTimeout(fallback, 1500);
             try {
@@ -902,6 +933,7 @@
                   clearTimeout(fbTimer);
                   settled = true;
                   cimg.parentNode.replaceChild(document.importNode(svg, true), cimg);
+                  setTimeout(crestDone, 2700); // "120", the last part, lands at ~2.65 s
                 })
                 .catch(fallback);
             } catch (e) {
@@ -915,6 +947,7 @@
           }
           function next() {
             clearTimeout(timer);
+            if (cur >= 0 && cards[cur].el === crest) crestDone(); // the crest card is leaving: the game may start
             if (cur >= 0) {
               var old = cards[cur].el;
               old.classList.add('is-out');
