@@ -50,6 +50,19 @@ export const SP_QTE_TUNING = Object.freeze({
   HD_AI_GOOD: 0.4,
   HD_AI_DIFF: Object.freeze({ easy: -0.1, normal: 0, hard: 0.08 }),
   HD_LINGER: 0.35, // the result stays in the snapshot this long (sim s) for the HUD
+  // the duellists' leap: always a big, readable jump (the forced touch covers the extra height), and a
+  // late jumper is still in the air for a proper leap (his top comes after the contact: he was late)
+  HD_JUMP_MIN: 0.85,
+  HD_JUMP_MAX: 1.2,
+  HD_MIN_AIR: 0.56, // sim s in the air at least
+  // the others under the ball go up too (visual only: airY, no header of their own)
+  HOP_RADIUS: 4.2, // outfielders this close to the contact point (horizontal)...
+  HOP_MAX: 4, // ...the nearest few
+  HOP_H_MIN: 0.6,
+  HOP_H_MAX: 0.95,
+  HOP_SEC: 0.52, // sim s up and down
+  HOP_LEAD: 0.2, // they take off this long before the contact (± HOP_JITTER)
+  HOP_JITTER: 0.08,
   // --- wall jump (sim seconds)
   WJ_RUNUP_MIN: 0.48, // the AI taker's run-up is at least this long while a human runs the wall
   WJ_SLOW: 0.5, // (windows in sim s: real = sim / WJ_SLOW -> ±60 / ±140 ms)
@@ -59,8 +72,8 @@ export const SP_QTE_TUNING = Object.freeze({
   WJ_GOOD: 0.07,
   WJ_LATE_MAX: 0.34, // no press this long after the strike: 'miss' (the wall stood still)
   WJ_DUR: 0.6, // the human-timed jump (visual): up and down
-  WJ_H: 0.6,
-  WJ_H_EARLY: 0.9, // an early press: a big leap that is already coming down when the ball gets there
+  WJ_H: 0.95, // (visual: what it covers is WJ_COVER, by grade)
+  WJ_H_EARLY: 1.2, // an early press: a big leap that is already coming down when the ball gets there
   // what the wall covers when the ball reaches it, by grade: capsule axis bottom / top (+ radius)
   WJ_COVER: Object.freeze({
     perfect: Object.freeze({ bottom: 0.3, top: 2.57, r: 0.47 }),
@@ -289,10 +302,10 @@ function takeOff(engine, q, p, team) {
     done: false,
     duel: true, // aerials.js: this jump is resolved here, not by its contact test
     seq: q.seq,
-    H: clamp(q.point.y - A.HEAD_Y + 0.15, A.JUMP_MIN, A.JUMP_MAX),
+    H: clamp(q.point.y - A.HEAD_Y + 0.15, Q.HD_JUMP_MIN, Q.HD_JUMP_MAX),
     headY: q.point.y,
-    airSec: 2 * contactT,
-    dur: 2 * contactT + A.LAND_SEC,
+    airSec: Math.max(2 * contactT, Q.HD_MIN_AIR),
+    dur: Math.max(2 * contactT, Q.HD_MIN_AIR) + A.LAND_SEC,
   };
   // a little carry toward the ball for the leap
   const spot = q.spots[p.id];
@@ -310,6 +323,51 @@ function wantsTakeOff(q, team) {
   const pt = q.pressT[team];
   if (pt !== null) return q.t >= clamp(pt, q.sweetT - Q.HD_JUMP_CLAMP, q.sweetT + Q.HD_JUMP_CLAMP);
   return q.t >= q.sweetT + Q.HD_LATE_JUMP;
+}
+
+/** The players around the duel go up for the ball too (visual hops, engine.spHops; synced via airY). */
+function startHops(engine, q) {
+  const near = [];
+  for (const p of engine.players) {
+    if (p.id === q.attId || p.id === q.defId || p.isGK || p.sentOff || p.offPitch || p.scripted || p.aerial) continue;
+    if (p.stunTimer > 0 || p.tackleTimer > 0) continue;
+    const d = Math.hypot(p.pos.x - q.point.x, p.pos.z - q.point.z);
+    if (d <= Q.HOP_RADIUS) near.push({ p, d });
+  }
+  near.sort((a, b) => a.d - b.d);
+  const lead = Math.max(0, q.contactT - q.t);
+  engine.spHops = near.slice(0, Q.HOP_MAX).map(({ p, d }) => ({
+    id: p.id,
+    t: -Math.max(0, lead - Q.HOP_LEAD + (Math.random() * 2 - 1) * Q.HOP_JITTER), // < 0: not up yet
+    H: Q.HOP_H_MIN + (Q.HOP_H_MAX - Q.HOP_H_MIN) * clamp(1 - d / Q.HOP_RADIUS + Math.random() * 0.3, 0, 1),
+  }));
+}
+
+function stepHops(engine, dt) {
+  const hops = engine.spHops;
+  if (!hops?.length) return;
+  let live = 0;
+  for (const h of hops) {
+    if (h.t >= Q.HOP_SEC) continue;
+    const p = byId(engine, h.id);
+    if (!p || p.aerial || p.scripted) {
+      h.t = Q.HOP_SEC; // a real header / a script took him over
+      continue;
+    }
+    h.t += dt;
+    const u = h.t / Q.HOP_SEC;
+    p.airY = u > 0 && u < 1 ? h.H * Math.sin(Math.PI * u) : 0;
+    if (u < 1) live++;
+  }
+  if (!live) engine.spHops = null;
+}
+
+function clearHops(engine) {
+  for (const h of engine.spHops || []) {
+    const p = byId(engine, h.id);
+    if (p && !p.aerial) p.airY = 0;
+  }
+  engine.spHops = null;
 }
 
 function stepHeaderDuel(engine, q, dt) {
@@ -334,6 +392,11 @@ function stepHeaderDuel(engine, q, dt) {
   ) {
     abortDuel(engine, q);
     return;
+  }
+
+  if (!q.hopsOn && q.t >= q.contactT - Q.HOP_LEAD - Q.HOP_JITTER - 0.05) {
+    q.hopsOn = true;
+    startHops(engine, q);
   }
 
   for (const [p, team] of [
@@ -592,6 +655,7 @@ export function stepSpQteSetPiece(engine, dt) {
 /** End of a 'playing' frame: the duel (runs, take-offs, the contact), the wall clock, the first-time shot. */
 export function postSpQte(engine, dt) {
   stepFollow(engine, dt);
+  stepHops(engine, dt);
   const q = engine.spQte;
   if (!q) return;
   if (q.kind === 'header') stepHeaderDuel(engine, q, dt);
@@ -623,6 +687,7 @@ export function spQteTimeScale(engine) {
 
 /** Drop any QTE (restart, goal, reset): players handed back. */
 export function cancelSpQte(engine) {
+  clearHops(engine);
   const q = engine.spQte;
   if (q?.kind === 'header' && !q.done) {
     releaseDuellist(engine, q, q.attId);

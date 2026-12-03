@@ -123,7 +123,8 @@ export const SET_PIECE_TUNING = Object.freeze({
   WALL_BODY_R: 0.42, // wall player's collision capsule radius
   WALL_BODY_BOTTOM: 0.3,
   WALL_TOP: 1.95, // capsule top standing (+ radius = head top ~ PLAYER_HEIGHT)...
-  WALL_JUMP_H: 0.45, // ...plus this when they jump at the kick
+  WALL_JUMP_H: 0.45, // ...plus this when they jump at the kick (what blocks; the leap shown: x WALL_JUMP_SHOW)
+  WALL_JUMP_SHOW: 1.8,
   WALL_JUMP_DELAY: 0.08,
   WALL_JUMP_SEC: 0.5,
   WALL_RESTITUTION: 0.38,
@@ -1999,7 +2000,7 @@ export function updateLiveSetPiece(engine, dt) {
       p.scripted = false;
       p.airY = 0;
     } else {
-      p.airY = jump;
+      p.airY = live.wallQte ? jump : jump * T.WALL_JUMP_SHOW;
       p.vel.x = 0;
       p.vel.z = 0;
       p.speed = 0;
