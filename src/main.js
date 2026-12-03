@@ -35,8 +35,19 @@ import { MatchStats } from './game/matchStats.js';
 import { GoalReplay } from './game/replay.js';
 import { SetPieceHud } from './ui/setPieceHud.js';
 import { installMobileFullscreen, onPhonePortrait, syncMenuViewport } from './game/mobileFullscreen.js';
-import { WEATHER_RULES, WEATHER_CAPTIONS, resolveWeather, setWeatherRules } from './game/weatherRules.js';
+import {
+  WEATHER_RULES,
+  WEATHER_CAPTIONS,
+  WEATHER_CHANGE_CAPTIONS,
+  resolveWeatherPlan,
+  normalizeWeather,
+  normalizeWeatherPlan,
+  rollWeatherChange,
+  setWeatherRules,
+  blendWeatherRules,
+} from './game/weatherRules.js';
 import { WeatherAmbience } from './game/weatherAudio.js';
+import { WeatherShift } from './game/weatherShift.js';
 import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
 import { getSurname } from './ui/playerHelpers.js';
 import { CLUBS, getClub } from './fortress/clubs.js';
@@ -447,16 +458,35 @@ async function bootstrap() {
       rain: 'Deszcz: mokra murawa, piłka szybciej się toczy',
       snow: 'Śnieg: piłka zwalnia, trudniej przyspieszyć',
       mist: 'Mgła nad Reymonta: słabsza widoczność',
+      variable: 'Zmienna pogoda: aura zmieni się w trakcie meczu',
     };
-    // 'Losowa' is rolled once per config, so a rematch keeps the same evening
+    // Zmienna pogoda: the plan's changes blend the gameplay rules, the scene and the ambience mid-match
+    const weatherShift = new WeatherShift({
+      onBlend: (from, to, p) => {
+        blendWeatherRules(from, to, p * p * (3 - 2 * p)); // the rules follow the fog / clouds (smoothstep)
+        world.weather?.blend(from, to, p);
+      },
+      onChange: (c) => {
+        weatherAmbience.crossfade(c.to, c.dur);
+        matchHud?.showWeatherCaption(WEATHER_CHANGE_CAPTIONS[`${c.from}>${c.to}`] || 'Zmienia się pogoda');
+      },
+    });
+    // 'Losowa' / 'Zmienna' are rolled once per config, so a rematch keeps the same evening (and its changes)
     const applyWeather = (config) => {
-      if (!config.weather) config.weather = resolveWeather(config.weatherChoice);
-      config.weatherCaption = WEATHER_CAPTIONS[config.weather];
+      if (!config.weatherPlan) {
+        config.weatherPlan = config.weather
+          ? { start: normalizeWeather(config.weather), changes: [], variable: false }
+          : resolveWeatherPlan(config.weatherChoice, config.halfDurationSec);
+      }
+      config.weather = config.weatherPlan.start;
+      config.weatherCaption = WEATHER_CAPTIONS[config.weatherPlan.variable ? 'variable' : config.weather];
       setWeatherRules(config.weather);
       world.setWeather?.(config.weather);
       weatherAmbience.start(config.weather);
+      weatherShift.start(config.weatherPlan);
     };
     const clearWeather = () => {
+      weatherShift.stop();
       setWeatherRules('clear');
       world.setWeather?.('clear');
       weatherAmbience.stop();
@@ -615,8 +645,9 @@ async function bootstrap() {
       if (config.mode === 'fortress') fortressRun.markInProgress();
 
       appMode = 'match';
-      if (WEATHER_TOASTS[config.weather]) {
-        setTimeout(() => appMode === 'match' && matchHud?.showToast(WEATHER_TOASTS[config.weather], 2600), 1800);
+      const wxToast = WEATHER_TOASTS[config.weatherPlan?.variable ? 'variable' : config.weather];
+      if (wxToast) {
+        setTimeout(() => appMode === 'match' && matchHud?.showToast(wxToast, 2600), 1800);
       }
     };
 
@@ -628,6 +659,8 @@ async function bootstrap() {
       }
       if (!lastMatchConfig) return;
       audio?.unlock?.();
+      // Zmienna: the rematch starts in the evening's first weather again, with the same changes
+      if (lastMatchConfig.weatherPlan?.changes?.length) applyWeather(lastMatchConfig);
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       if (!intro) {
         beginRematch();
@@ -1143,8 +1176,10 @@ async function bootstrap() {
       }
       getLiveMinifigs()?.purgeUnused?.();
 
-      const weather = msg.settings?.weather || 'clear';
-      applyWeather({ weather });
+      // Zmienna: the server rolled the plan, so both players' weather turns at the same match clock
+      const wxPlan = normalizeWeatherPlan(msg.weatherPlan);
+      if (wxPlan?.changes.length) applyWeather({ weatherPlan: { ...wxPlan, variable: true } });
+      else applyWeather({ weather: normalizeWeather(msg.settings?.weather) });
 
       const redSquad = msg.players?.red?.squad || [];
       const blueSquad = msg.players?.blue?.squad || [];
@@ -1269,6 +1304,35 @@ async function bootstrap() {
           return onlineMyTeam;
         },
         sample: () => onlineInterp.sample(performance.now()),
+      };
+    }
+
+    // Debug (?debug=1): window.__weather — Zmienna pogoda tests (start a change now, read the blend)
+    if (new URLSearchParams(window.location.search).get('debug') === '1') {
+      window.__weather = {
+        /** Start a weather change right now: to 'clear' | 'rain' | 'snow' | 'mist' (default: a likely one). */
+        change(to = null, dur = null) {
+          const c = rollWeatherChange(weatherShift.current, Math.random, to);
+          if (Number(dur) > 0) c.dur = Number(dur);
+          weatherShift.trigger(c);
+          return c;
+        },
+        /** Re-arm the running match with a plan ({ start, changes: [{ at, ht, to, dur }] }), from the current weather. */
+        setPlan(plan) {
+          const p = normalizeWeatherPlan({ ...plan, start: weatherShift.current });
+          if (p) weatherShift.start({ ...p, variable: true });
+          return weatherShift.getStatus();
+        },
+        /** Jump to the end of the change being blended. */
+        finish() {
+          const a = weatherShift.active;
+          if (a) weatherShift.update(null, a.dur);
+          return weatherShift.getStatus();
+        },
+        get plan() {
+          return weatherShift.plan;
+        },
+        status: () => ({ shift: weatherShift.getStatus(), fx: world.weather?.getStatus?.(), rules: { ...WEATHER_RULES }, audio: weatherAmbience.kind }),
       };
     }
 
@@ -1435,6 +1499,7 @@ async function bootstrap() {
           foulCam?.preUpdate(state.paused ? 0 : dt);
           foulCam?.update(state, state.paused ? 0 : dt);
           audio?.updateMatch?.(state, onlineMyTeam || 'red'); // "Che sera sera" late in 2nd half when leading online too
+          weatherShift.update(state, state.paused ? 0 : dt); // Zmienna: the server's plan on the server's clock
           world.timeScale = onlineSuperFx?.timeScale ?? 1;
           world.frozen = Boolean(state.paused);
           world.syncState(state, dt);
@@ -1470,6 +1535,7 @@ async function bootstrap() {
         passCombo?.update(state, 'red');
         celebrations?.update(state, fxDt);
         audio?.updateMatch?.(state, 'red'); // "Che sera sera" late in the second half when we lead
+        weatherShift.update(state, fxDt); // Zmienna pogoda: changes start on the match clock, blend over seconds of play
         world.timeScale =
           (superShot ? superShot.timeScale : 1) *
           (hyperShot ? hyperShot.timeScale : 1) *

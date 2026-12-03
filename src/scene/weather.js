@@ -1,9 +1,11 @@
 // Match weather visuals: rain, snow and floodlight mist for the night stadium.
 //
 //   world.weather.set('clear' | 'rain' | 'snow' | 'mist')
+//   world.weather.blend(from, to, p)   Zmienna: part way (p 0..1) through a change (game/weatherShift.js)
 //
 // Cost budget (all additive, nothing changes while 'clear'):
-//   - ONE instanced draw call for every particle: rain streaks + splash flecks on the pitch,
+//   - ONE instanced draw call for every particle (two only while a Zmienna change crosses from one
+//     particle weather to another, e.g. rain -> snow): rain streaks + splash flecks on the pitch,
 //     snow flakes, or mist motes. Positions are generated in the vertex shader (seed + time,
 //     wrapped inside two boxes that follow the camera: a wide one for the pitch, a small one
 //     around the lens for close-ups), so the CPU only writes a few uniforms per frame.
@@ -56,8 +58,18 @@ export const WEATHER_LOOKS = Object.freeze({
 const QUALITY_SCALE = { high: 1, medium: 0.75, low: 0.42, lite: 0.32, off: 0.32 };
 const SNOW_START = 0.25; // dusting at kickoff (0..1), grows to full over SNOW_FULL_SEC of play
 const SNOW_FULL_SEC = 300;
+const SNOW_DUST_SEC = 40; // a snowfall that starts mid-match (Zmienna) dusts the pitch up to SNOW_START this fast
+const SNOW_MELT_SEC = 260; // once it stops the snow melts away slowly (rain washes it off twice as fast)
 const FIG_SNOW_START = 0.3; // snow on the minifigs at kickoff (0..1), grows with the pitch's
 const SNOW_LINE_COLOR = new THREE.Color('#ff7a14'); // pitch markings in the snow (sRGB, stored linear)
+const SNOW_BALL_COLOR = new THREE.Color().setRGB(1.0, 0.28, 0.015); // hi-vis ball in the snow (linear)
+
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const smooth01 = (x) => {
+  const t = clamp01(x);
+  return t * t * (3 - 2 * t);
+};
+const lerp = (a, b, t) => a + (b - a) * t;
 
 // ---------------------------------------------------------------------------
 // Particle shader (rain streaks / splash flecks / snow flakes / mist motes)
@@ -276,21 +288,93 @@ float wxNoise(vec2 p) {
 }
 `;
 
+// map_fragment patch: puddles darken the turf, snow drifts in from the touchlines
+const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
+{
+  vec2 wxP = vWxPos;
+  float wxPud = smoothstep(0.52, 0.8, wxNoise(wxP * 0.16) * 0.7 + wxNoise(wxP * 0.55) * 0.3);
+  diffuseColor.rgb *= mix(1.0, 0.86 - 0.06 * wxPud, uWxWet);
+  // snow settles in from the pitch edges, broken into drifts, plus a few clumps inside
+  vec2 wxE = uWxSize * 0.5 - abs(wxP);
+  float wxEdge = min(wxE.x, wxE.y);
+  float wxN = wxNoise(wxP * 0.7) * 0.55 + wxNoise(wxP * 2.3) * 0.3 + wxNoise(wxP * 7.0) * 0.15;
+  float wxCover = 1.0 - smoothstep(0.0, 2.0 + 9.0 * uWxSnow, wxEdge + (wxN - 0.5) * 5.0);
+  wxCover = max(wxCover, smoothstep(0.74, 0.92, wxN) * 0.35 * uWxSnow);
+  #ifdef BP_LINES
+  wxCover *= 1.0 - bpLineK; // swept lines: the (orange) markings stay readable in the drifts
+  #endif
+  // the first dusting fades in (a snowfall starting mid-match never pops a white edge in)
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), clamp(wxCover, 0.0, 0.92) * smoothstep(0.0, ${SNOW_START.toFixed(2)}, uWxSnow));
+}`;
+
+// One particle field: the steady weather uses one; a change between two particle weathers (rain ->
+// snow, mist -> rain...) briefly draws a second one, which fades out while the first fades in.
+function makeParticleLayer(geo, name) {
+  const mastPos = Array.from({ length: MAX_MASTS }, () => new THREE.Vector3(0, -999, 0));
+  const mastDir = Array.from({ length: MAX_MASTS }, () => new THREE.Vector3(0, -1, 0));
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: PARTICLE_VERT,
+    fragmentShader: PARTICLE_FRAG,
+    uniforms: {
+      uTime: { value: 0 },
+      uTimeScale: { value: 1 },
+      uMode: { value: 0 },
+      uFall: { value: 17 },
+      uWind: { value: new THREE.Vector2() },
+      uStreak: { value: 0.034 },
+      uWidth: { value: 0.016 },
+      uFlake: { value: 0.08 },
+      uAlpha: { value: 0.5 },
+      uFogK: { value: 0.006 },
+      uPixelK: { value: 0.001 },
+      uCamPos: { value: new THREE.Vector3() },
+      uFarCenter: { value: new THREE.Vector3() },
+      uFarSize: { value: new THREE.Vector3(84, 40, 84) },
+      uNearCenter: { value: new THREE.Vector3() },
+      uNearSize: { value: new THREE.Vector3(16, 11, 16) },
+      uMastPos: { value: mastPos },
+      uMastDir: { value: mastDir },
+      uMastCount: { value: 0 },
+      uColor: { value: new THREE.Color(0.75, 0.82, 0.95) },
+    },
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  mesh.visible = false;
+  return { mesh, geo, mat, look: WEATHER_LOOKS.clear, k: 0 };
+}
+
 export class WeatherFx {
   constructor(world) {
     this.world = world;
+    // steady weather: from === to, p = 1; a Zmienna change blends from -> to as p goes 0..1
     this.kind = 'clear';
+    this.from = 'clear';
+    this.to = 'clear';
+    this.p = 1;
     this.look = WEATHER_LOOKS.clear;
     this.time = 0;
-    this.age = 0;
+    this.snowCover = 0; // settled snow on the pitch (0..1, uWxSnow)
+    this._snowfall = 0; // how hard it snows now (0..1), set by _apply
+    this._rainfall = 0;
+    this._active = false; // anything to animate (particles, clouds, wet plastic, snow on the pitch)
     this._attached = false;
     this._v = new THREE.Vector3();
     this._fwd = new THREE.Vector3();
+    this._c1 = new THREE.Color();
+    this._c2 = new THREE.Color();
 
     this.group = new THREE.Group();
     this.group.name = 'Weather';
 
-    // --- particles: one instanced quad field ---
+    // --- particles: instanced quad fields sharing one set of seeds ---
     const geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
@@ -315,47 +399,20 @@ export class WeatherFx {
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
     geo.setAttribute('aKind', new THREE.InstancedBufferAttribute(kinds, 1));
     geo.instanceCount = 0;
-    this.particleGeo = geo;
+    // the second field shares every buffer (only its instanceCount differs)
+    const geo2 = new THREE.InstancedBufferGeometry();
+    geo2.setAttribute('position', geo.getAttribute('position'));
+    geo2.setIndex(geo.getIndex());
+    geo2.setAttribute('aSeed', geo.getAttribute('aSeed'));
+    geo2.setAttribute('aKind', geo.getAttribute('aKind'));
+    geo2.instanceCount = 0;
 
-    const mastPos = Array.from({ length: MAX_MASTS }, () => new THREE.Vector3(0, -999, 0));
-    const mastDir = Array.from({ length: MAX_MASTS }, () => new THREE.Vector3(0, -1, 0));
-    this.particleMat = new THREE.ShaderMaterial({
-      vertexShader: PARTICLE_VERT,
-      fragmentShader: PARTICLE_FRAG,
-      uniforms: {
-        uTime: { value: 0 },
-        uTimeScale: { value: 1 },
-        uMode: { value: 0 },
-        uFall: { value: 17 },
-        uWind: { value: new THREE.Vector2() },
-        uStreak: { value: 0.034 },
-        uWidth: { value: 0.016 },
-        uFlake: { value: 0.08 },
-        uAlpha: { value: 0.5 },
-        uFogK: { value: 0.006 },
-        uPixelK: { value: 0.001 },
-        uCamPos: { value: new THREE.Vector3() },
-        uFarCenter: { value: new THREE.Vector3() },
-        uFarSize: { value: new THREE.Vector3(84, 40, 84) },
-        uNearCenter: { value: new THREE.Vector3() },
-        uNearSize: { value: new THREE.Vector3(16, 11, 16) },
-        uMastPos: { value: mastPos },
-        uMastDir: { value: mastDir },
-        uMastCount: { value: 0 },
-        uColor: { value: new THREE.Color(0.75, 0.82, 0.95) },
-      },
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      blending: THREE.AdditiveBlending,
-      fog: false,
-    });
-    this.particles = new THREE.Mesh(geo, this.particleMat);
-    this.particles.name = 'WeatherParticles';
-    this.particles.frustumCulled = false;
-    this.particles.renderOrder = 3;
-    this.particles.visible = false;
-    this.group.add(this.particles);
+    this.layers = [makeParticleLayer(geo, 'WeatherParticles'), makeParticleLayer(geo2, 'WeatherParticlesOut')];
+    for (const l of this.layers) this.group.add(l.mesh);
+    // kept for older callers (status / tests): the main field
+    this.particleGeo = geo;
+    this.particleMat = this.layers[0].mat;
+    this.particles = this.layers[0].mesh;
 
     // --- overcast dome ---
     this.cloudMat = new THREE.ShaderMaterial({
@@ -383,6 +440,7 @@ export class WeatherFx {
     this._ballMats = [];
     this._sprites = [];
     this._base = null;
+    this._fogCols = null;
   }
 
   /** After world.init(): read the stadium (masts, fog, pitch, cones) and patch the pitch shader once. */
@@ -395,23 +453,31 @@ export class WeatherFx {
 
     const cones = stadium?.floodlightCones || [];
     const q = new THREE.Quaternion();
-    const U = this.particleMat.uniforms;
-    let n = 0;
-    for (const cone of cones) {
-      if (n >= MAX_MASTS) break;
-      cone.updateWorldMatrix(true, false);
-      cone.getWorldPosition(U.uMastPos.value[n]);
-      cone.getWorldQuaternion(q);
-      U.uMastDir.value[n].set(0, -1, 0).applyQuaternion(q).normalize();
-      n++;
+    for (const layer of this.layers) {
+      const U = layer.mat.uniforms;
+      let n = 0;
+      for (const cone of cones) {
+        if (n >= MAX_MASTS) break;
+        cone.updateWorldMatrix(true, false);
+        cone.getWorldPosition(U.uMastPos.value[n]);
+        cone.getWorldQuaternion(q);
+        U.uMastDir.value[n].set(0, -1, 0).applyQuaternion(q).normalize();
+        n++;
+      }
+      U.uMastCount.value = n;
     }
-    U.uMastCount.value = n;
 
     this._base = {
       fogDensity: scene.fog?.density ?? 0.0021,
       fogColor: scene.fog?.color?.clone() ?? new THREE.Color(0x050a18),
       cone: stadium?.coneMat?.uniforms?.uOpacity?.value ?? 0.072,
     };
+    // fog colour per weather (the clear night keeps the stadium's own)
+    this._fogCols = {};
+    for (const k of Object.keys(WEATHER_LOOKS)) {
+      const fc = WEATHER_LOOKS[k].fogColor;
+      this._fogCols[k] = fc != null ? new THREE.Color(fc) : this._base.fogColor;
+    }
     this._sprites = (stadium?.floodlightSprites || []).map((fs) => ({ fs, base: fs.baseScale }));
 
     // Pitch: wet sheen + snow dusting (patched once; weather changes only move uniforms)
@@ -431,25 +497,7 @@ export class WeatherFx {
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWxPos = (modelMatrix * vec4(transformed, 1.0)).xz;');
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', `#include <common>\nvarying vec2 vWxPos;\n${PITCH_PARS}`)
-          .replace(
-            '#include <map_fragment>',
-            `#include <map_fragment>
-            {
-              vec2 wxP = vWxPos;
-              float wxPud = smoothstep(0.52, 0.8, wxNoise(wxP * 0.16) * 0.7 + wxNoise(wxP * 0.55) * 0.3);
-              diffuseColor.rgb *= mix(1.0, 0.86 - 0.06 * wxPud, uWxWet);
-              // snow settles in from the pitch edges, broken into drifts, plus a few clumps inside
-              vec2 wxE = uWxSize * 0.5 - abs(wxP);
-              float wxEdge = min(wxE.x, wxE.y);
-              float wxN = wxNoise(wxP * 0.7) * 0.55 + wxNoise(wxP * 2.3) * 0.3 + wxNoise(wxP * 7.0) * 0.15;
-              float wxCover = 1.0 - smoothstep(0.0, 2.0 + 9.0 * uWxSnow, wxEdge + (wxN - 0.5) * 5.0);
-              wxCover = max(wxCover, smoothstep(0.74, 0.92, wxN) * 0.35 * uWxSnow);
-              #ifdef BP_LINES
-              wxCover *= 1.0 - bpLineK; // swept lines: the (orange) markings stay readable in the drifts
-              #endif
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), clamp(wxCover, 0.0, 0.92) * step(0.001, uWxSnow));
-            }`
-          )
+          .replace('#include <map_fragment>', PITCH_MAP_FRAG)
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
@@ -460,7 +508,7 @@ export class WeatherFx {
           );
       };
       const prevKey = pm.customProgramCacheKey?.bind(pm);
-      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx3`;
+      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx4`;
       pm.needsUpdate = true;
     }
 
@@ -479,120 +527,182 @@ export class WeatherFx {
 
     this._attached = true;
     this._apply();
+    this._applySnow();
   }
 
-  /** 'clear' | 'rain' | 'snow' | 'mist' */
+  /** 'clear' | 'rain' | 'snow' | 'mist': straight into a steady weather (kickoff, leaving a match). */
   set(kind) {
     const k = WEATHER_LOOKS[kind] ? kind : 'clear';
-    if (k !== this.kind) {
-      this.kind = k;
-      this.age = 0;
-    }
+    const changed = k !== this.to || this.from !== this.to;
+    this.kind = this.from = this.to = k;
+    this.p = 1;
+    // a steady snowy evening keeps its drifts (rematch); anything else starts from a clean pitch
+    // (also clears snow still melting after a Zmienna snowfall)
+    if (changed || k !== 'snow') this.snowCover = k === 'snow' ? SNOW_START : 0;
     this.look = WEATHER_LOOKS[k];
     this._apply();
+    this._applySnow();
     return k;
   }
 
-  _particleCount() {
-    const L = this.look;
-    if (!L.particles) return 0;
+  /**
+   * Zmienna: the scene part way (p 0..1) from one weather to another. Particles of the new
+   * weather thicken (light rain first), the old ones thin out, fog / clouds / grade / wet pitch
+   * follow; settled snow keeps its own pace (it settles while it snows and melts afterwards).
+   */
+  blend(from, to, p) {
+    const f = WEATHER_LOOKS[from] ? from : 'clear';
+    const t = WEATHER_LOOKS[to] ? to : 'clear';
+    this.p = clamp01(p);
+    this.from = this.p >= 1 ? t : f;
+    this.to = t;
+    this.kind = this.p < 0.5 ? f : t;
+    this.look = WEATHER_LOOKS[this.kind];
+    this._apply();
+  }
+
+  _particleCount(look, k) {
+    if (!look.particles || !(k > 0)) return 0;
     const q = this.world.postfx?.quality || 'high';
     let f = QUALITY_SCALE[q] ?? 1;
     if (LOW_END) f = Math.min(f, 0.42);
-    return Math.min(MAX_INSTANCES, Math.round(L.particles * f));
+    return Math.min(MAX_INSTANCES, Math.round(look.particles * f * k));
+  }
+
+  _applyLayer(layer, look, k) {
+    layer.look = look;
+    layer.k = k;
+    const count = this._particleCount(look, k);
+    layer.geo.instanceCount = count;
+    layer.mesh.visible = count > 0;
+    if (count <= 0) return;
+    const U = layer.mat.uniforms;
+    U.uMode.value = look.mode;
+    U.uFall.value = look.fall;
+    U.uWind.value.set(look.wind[0], look.wind[1]);
+    U.uStreak.value = look.streak ?? 0.03;
+    U.uWidth.value = look.width ?? 0.016;
+    U.uFlake.value = look.flake ?? 0.08;
+    U.uAlpha.value = look.alpha * (0.55 + 0.45 * k); // a drizzle is fewer and fainter drops
+    U.uFogK.value = look.fogK;
+    U.uColor.value.setRGB(look.color[0], look.color[1], look.color[2]);
   }
 
   _apply() {
     if (!this._attached) return;
-    const L = this.look;
+    const A = WEATHER_LOOKS[this.from];
+    const Z = WEATHER_LOOKS[this.to];
+    const p = this.p;
+    const steady = this.from === this.to;
+    const s = steady ? 1 : smooth01(p); // fog, clouds, grade, beams
+    const inK = steady ? 1 : Math.pow(p, 1.5); // the new weather's particles: light at first, then heavier
+    const outK = steady ? 0 : Math.pow(1 - p, 1.3);
+    // the pitch gets wet fast and dries slowly
+    const wk = steady ? 1 : Z.wet >= A.wet ? smooth01(p / 0.7) : p * p;
     const world = this.world;
     const scene = world.scene;
     const B = this._base;
-    const U = this.particleMat.uniforms;
 
-    // particles
-    const count = this._particleCount();
-    this.particleGeo.instanceCount = count;
-    this.particles.visible = count > 0;
-    if (count > 0) {
-      U.uMode.value = L.mode;
-      U.uFall.value = L.fall;
-      U.uWind.value.set(L.wind[0], L.wind[1]);
-      U.uStreak.value = L.streak ?? 0.03;
-      U.uWidth.value = L.width ?? 0.016;
-      U.uFlake.value = L.flake ?? 0.08;
-      U.uAlpha.value = L.alpha;
-      U.uFogK.value = L.fogK;
-      U.uColor.value.setRGB(L.color[0], L.color[1], L.color[2]);
-    }
+    // particles (the old weather's field only while a change between two particle weathers runs)
+    this._applyLayer(this.layers[0], Z, inK);
+    this._applyLayer(this.layers[1], A, steady ? 0 : outK);
+    this._snowfall = (this.to === 'snow' ? inK : 0) + (this.from === 'snow' && !steady ? outK : 0);
+    this._rainfall = (this.to === 'rain' ? inK : 0) + (this.from === 'rain' && !steady ? outK : 0);
 
-    // overcast
-    this.cloudDome.visible = L.cloud > 0;
-    this.cloudMat.uniforms.uCover.value = L.cloud;
-    if (L.cloud > 0) {
-      this.cloudMat.uniforms.uZenith.value.setRGB(...L.cloudZenith);
-      this.cloudMat.uniforms.uHorizon.value.setRGB(...L.cloudHorizon);
+    // overcast (a clear sky borrows the other side's colours while the deck rolls in / breaks up)
+    const cover = lerp(A.cloud, Z.cloud, s);
+    this.cloudDome.visible = cover > 0.002;
+    this.cloudMat.uniforms.uCover.value = cover;
+    if (cover > 0.002) {
+      const ca = A.cloud > 0 ? A : Z;
+      const cz = Z.cloud > 0 ? Z : A;
+      const zen = this.cloudMat.uniforms.uZenith.value;
+      zen.setRGB(ca.cloudZenith[0], ca.cloudZenith[1], ca.cloudZenith[2]);
+      this._c1.setRGB(cz.cloudZenith[0], cz.cloudZenith[1], cz.cloudZenith[2]);
+      zen.lerp(this._c1, s);
+      const hor = this.cloudMat.uniforms.uHorizon.value;
+      hor.setRGB(ca.cloudHorizon[0], ca.cloudHorizon[1], ca.cloudHorizon[2]);
+      this._c1.setRGB(cz.cloudHorizon[0], cz.cloudHorizon[1], cz.cloudHorizon[2]);
+      hor.lerp(this._c1, s);
     }
 
     // fog
     if (scene.fog && B) {
-      scene.fog.density = L.fogDensity ?? B.fogDensity;
-      if (L.fogColor != null) scene.fog.color.setHex(L.fogColor);
-      else scene.fog.color.copy(B.fogColor);
+      scene.fog.density = lerp(A.fogDensity ?? B.fogDensity, Z.fogDensity ?? B.fogDensity, s);
+      scene.fog.color.copy(this._fogCols[this.from]).lerp(this._fogCols[this.to], s);
     }
 
     // floodlight beams & lamp halos
     const cu = world.stadium?.coneMat?.uniforms?.uOpacity;
-    if (cu && B) cu.value = B.cone * L.cone;
-    for (const s of this._sprites) s.fs.baseScale = s.base * L.halo;
+    if (cu && B) cu.value = B.cone * lerp(A.cone, Z.cone, s);
+    const halo = lerp(A.halo, Z.halo, s);
+    for (const sp of this._sprites) sp.fs.baseScale = sp.base * halo;
 
     // pitch surface
-    this.pitchU.uWxWet.value = L.wet;
-    this.pitchU.uWxSnow.value = L.snow ? Math.min(1, SNOW_START + this.age / SNOW_FULL_SEC) : 0;
+    this.pitchU.uWxWet.value = lerp(A.wet, Z.wet, wk);
 
-    // the minifigs: raindrops on the plastic / snow settling on them (klocuchFigure.js)
-    KLOCUCH_WEATHER.uKfWet.value = this.kind === 'rain' ? 1 : 0;
-    KLOCUCH_WEATHER.uKfSnow.value = L.snow ? Math.min(1, FIG_SNOW_START + this.age / SNOW_FULL_SEC) : 0;
-
-    // orange pitch markings in the snow (white ones vanish in the drifts along the touchlines)
-    if (this._lineU) this._lineU.value.copy(this.kind === 'snow' ? SNOW_LINE_COLOR : this._lineWhite);
-
-    // hi-vis orange ball in the snow
-    for (const b of this._ballMats) {
-      if (this.kind === 'snow' && b.color.r + b.color.g + b.color.b > 1.5) b.m.color.setRGB(1.0, 0.28, 0.015);
-      else b.m.color.copy(b.color);
-    }
+    // the minifigs: raindrops on the plastic (klocuchFigure.js); snow follows the pitch (_applySnow)
+    KLOCUCH_WEATHER.uKfWet.value = lerp(this.from === 'rain' ? 1 : 0, this.to === 'rain' ? 1 : 0, wk);
 
     // postfx weather grade
     const wg = world.postfx?.weatherGrade;
     if (wg) {
-      wg.sat = L.grade.sat;
-      wg.tint.set(L.grade.tint[0], L.grade.tint[1], L.grade.tint[2]);
-      wg.exposure = L.grade.exposure;
-      wg.bloom = L.grade.bloom;
+      const ga = A.grade;
+      const gz = Z.grade;
+      wg.sat = lerp(ga.sat, gz.sat, s);
+      wg.tint.set(lerp(ga.tint[0], gz.tint[0], s), lerp(ga.tint[1], gz.tint[1], s), lerp(ga.tint[2], gz.tint[2], s));
+      wg.exposure = lerp(ga.exposure, gz.exposure, s);
+      wg.bloom = lerp(ga.bloom, gz.bloom, s);
     }
+
+    this._active =
+      this.layers[0].mesh.visible ||
+      this.layers[1].mesh.visible ||
+      this.cloudDome.visible ||
+      this.snowCover > 0 ||
+      KLOCUCH_WEATHER.uKfWet.value > 0;
+  }
+
+  /** Everything that follows the settled snow: pitch drifts, snow on the minifigs, orange lines / ball. */
+  _applySnow() {
+    if (!this._attached) return;
+    const c = this.snowCover;
+    this.pitchU.uWxSnow.value = c;
+    KLOCUCH_WEATHER.uKfSnow.value = c <= SNOW_START ? c * (FIG_SNOW_START / SNOW_START) : Math.min(1, c + FIG_SNOW_START - SNOW_START);
+    // orange pitch markings / hi-vis ball once the snow lies (white ones vanish in the drifts)
+    const o = smooth01((c - 0.02) / (SNOW_START - 0.02));
+    if (this._lineU) this._lineU.value.copy(this._lineWhite).lerp(SNOW_LINE_COLOR, o);
+    for (const b of this._ballMats) {
+      b.m.color.copy(b.color);
+      if (o > 0 && b.color.r + b.color.g + b.color.b > 1.5) b.m.color.lerp(SNOW_BALL_COLOR, o);
+    }
+    if (c > 0) this._active = true;
   }
 
   /** Per frame, after the camera moved. realStep: wall-clock dt, step: slow-mo scaled dt. */
   update(realStep, step, camera) {
-    if (!this._attached || this.kind === 'clear' || !camera) return;
+    if (!this._attached || !this._active || !camera) return;
     this.time += step;
-    this.age += step;
-    const U = this.particleMat.uniforms;
 
-    if (this.particles.visible) {
-      const want = this._particleCount();
-      if (want !== this.particleGeo.instanceCount) this.particleGeo.instanceCount = want;
+    let cam = null;
+    let fwd = null;
+    for (const layer of this.layers) {
+      if (!layer.mesh.visible) continue;
+      const U = layer.mat.uniforms;
+      const want = this._particleCount(layer.look, layer.k);
+      if (want !== layer.geo.instanceCount) layer.geo.instanceCount = want;
       U.uTime.value = this.time;
       U.uTimeScale.value = realStep > 0 ? Math.min(1, step / realStep) : 1;
-      const cam = camera.getWorldPosition(this._v);
+      if (!cam) {
+        cam = camera.getWorldPosition(this._v);
+        fwd = camera.getWorldDirection(this._fwd);
+      }
       U.uCamPos.value.copy(cam);
-      const fwd = camera.getWorldDirection(this._fwd);
       // wide box: centred ahead of the camera, vertically pinned from the plaza to above the masts
       const hx = fwd.x;
       const hz = fwd.z;
       const hl = Math.hypot(hx, hz) || 1;
-      const ahead = this.look.mode === 2 ? 26 : 30;
+      const ahead = layer.look.mode === 2 ? 26 : 30;
       U.uFarCenter.value.set(cam.x + (hx / hl) * ahead, 15, cam.z + (hz / hl) * ahead);
       // near box: around the lens, slightly ahead
       U.uNearCenter.value.set(cam.x + fwd.x * 5, cam.y + fwd.y * 5, cam.z + fwd.z * 5);
@@ -601,10 +711,17 @@ export class WeatherFx {
     }
     if (this.cloudDome.visible) this.cloudMat.uniforms.uTime.value = this.time;
 
-    // snow slowly settles from the touchlines in over the match
-    if (this.look.snow) {
-      this.pitchU.uWxSnow.value = Math.min(1, SNOW_START + this.age / SNOW_FULL_SEC);
-      KLOCUCH_WEATHER.uKfSnow.value = Math.min(1, FIG_SNOW_START + this.age / SNOW_FULL_SEC);
+    // snow slowly settles from the touchlines in while it snows, and melts once it has stopped
+    const c0 = this.snowCover;
+    if (this._snowfall > 0.001) {
+      const rate = c0 < SNOW_START ? 1 / SNOW_DUST_SEC : 1 / SNOW_FULL_SEC;
+      this.snowCover = Math.min(1, c0 + this._snowfall * rate * step);
+    } else if (c0 > 0) {
+      this.snowCover = Math.max(0, c0 - (step * (1 + this._rainfall)) / SNOW_MELT_SEC);
+    }
+    if (this.snowCover !== c0) {
+      this._applySnow();
+      if (this.snowCover <= 0) this._apply(); // melted away: maybe nothing left to animate
     }
     KLOCUCH_WEATHER.uKfTime.value = this.time;
   }
@@ -612,28 +729,37 @@ export class WeatherFx {
   /** Compile the particle / dome programs now (call under a black frame). */
   prewarm(renderer, camera) {
     if (!this._attached || !renderer || !camera) return;
-    const pv = this.particles.visible;
+    const vis = this.layers.map((l) => l.mesh.visible);
     const cv = this.cloudDome.visible;
-    this.particles.visible = true;
+    for (const l of this.layers) l.mesh.visible = true;
     this.cloudDome.visible = true;
     try {
       renderer.compile(this.group, camera, this.world.scene);
     } catch {
       // best effort
     }
-    this.particles.visible = pv;
+    this.layers.forEach((l, i) => {
+      l.mesh.visible = vis[i];
+    });
     this.cloudDome.visible = cv;
   }
 
   getStatus() {
+    const l0 = this.layers[0];
+    const l1 = this.layers[1];
     return {
       kind: this.kind,
-      particles: this.particles.visible ? this.particleGeo.instanceCount : 0,
+      from: this.from,
+      to: this.to,
+      p: +this.p.toFixed(3),
+      particles: l0.mesh.visible ? l0.geo.instanceCount : 0,
+      particlesOut: l1.mesh.visible ? l1.geo.instanceCount : 0,
       cloud: this.cloudDome.visible,
+      cover: +this.cloudMat.uniforms.uCover.value.toFixed(3),
       fog: this.world.scene.fog?.density,
-      wet: this.pitchU.uWxWet.value,
+      wet: +this.pitchU.uWxWet.value.toFixed(3),
       snow: +this.pitchU.uWxSnow.value.toFixed(3),
-      figWet: KLOCUCH_WEATHER.uKfWet.value,
+      figWet: +KLOCUCH_WEATHER.uKfWet.value.toFixed(3),
       figSnow: +KLOCUCH_WEATHER.uKfSnow.value.toFixed(3),
     };
   }
@@ -641,8 +767,10 @@ export class WeatherFx {
   dispose() {
     this.set('clear');
     this.group.parent?.remove(this.group);
-    this.particleGeo.dispose();
-    this.particleMat.dispose();
+    for (const l of this.layers) {
+      l.geo.dispose();
+      l.mat.dispose();
+    }
     this.cloudDome.geometry.dispose();
     this.cloudMat.dispose();
   }

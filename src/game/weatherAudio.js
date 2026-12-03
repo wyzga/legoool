@@ -3,6 +3,7 @@
 //   snow  soft gusting wind
 //   mist  a very quiet low breeze
 // Routed through MatchAudio.masterGain, so the M / mute button silences it like everything else.
+// Zmienna (variable weather) crossfades the beds over the whole change (crossfade()).
 const LOOP_SEC = 4;
 const XFADE_SEC = 0.25;
 // bed levels under the crowd / commentary (rain was 0.34 and drowned everything out)
@@ -62,8 +63,8 @@ export class WeatherAmbience {
   }
 
   /** Start (or switch to) the ambience for `kind`; 'clear' stops it. Call after a user gesture. */
-  start(kind = 'clear') {
-    this.stop(0.4);
+  start(kind = 'clear', { fadeIn = 2.5, fadeOut = 0.4 } = {}) {
+    this.stop(fadeOut);
     this.kind = kind;
     if (!LEVELS[kind]) return;
     const ctx = this.audio?.ctx;
@@ -89,7 +90,9 @@ export class WeatherAmbience {
       lp.Q.value = kind === 'rain' ? 0.5 : 1.4;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(LEVELS[kind], t + 2.5);
+      // a long fade (the weather turning) starts as a whisper: light rain first, then the full bed
+      if (fadeIn > 4) gain.gain.linearRampToValueAtTime(LEVELS[kind] * 0.25, t + fadeIn * 0.5);
+      gain.gain.linearRampToValueAtTime(LEVELS[kind], t + fadeIn);
       src.connect(hp);
       hp.connect(lp);
       lp.connect(gain);
@@ -118,6 +121,13 @@ export class WeatherAmbience {
     } catch {
       this.nodes = null; // cosmetic
     }
+  }
+
+  /** The weather turns over `sec` seconds: the old bed fades out while the new one fades in. */
+  crossfade(kind = 'clear', sec = 20) {
+    if (kind === this.kind) return;
+    const s = Math.max(1, Number(sec) || 1);
+    this.start(kind, { fadeIn: s, fadeOut: s * 0.9 });
   }
 
   stop(fadeSec = 1.2) {
