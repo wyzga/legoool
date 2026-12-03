@@ -188,7 +188,8 @@ export function variantFrame(st, t, GX, tz) {
       ball.z = st.foot.z;
       ball.y = lerp(0.22, 0.65, u) + 4 * 1.3 * u * (1 - u);
     } else {
-      const u = clamp((t - V.J_HOP1) / (V.J_STRIKE - V.J_HOP1), 0, 1);
+      // (past the strike time: a late volley meets it a little lower, dropping past his boot — superQte.js)
+      const u = clamp((t - V.J_HOP1) / (V.J_STRIKE - V.J_HOP1), 0, 1.2);
       const A = V.J_BALL_TOP - (0.65 + st.strike.y) / 2;
       ball.x = lerp(st.foot.x, st.strike.x, u);
       ball.z = lerp(st.foot.z, st.strike.z, u);

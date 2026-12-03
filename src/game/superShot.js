@@ -32,9 +32,20 @@
 // outfield player (each one misses, falls over and loses a leg or two), a huge wind-up at the edge of the
 // box and the strike off the grass, with the same three-camera freeze-frame.
 //
+// Interactive (game/superQte.js, HUD ui/superQteHud.js):
+//   - the RAJD LEGENDY asks for an arrow before every defender (RajdJudge): clean = the trick as it was, a
+//     wrong / missing push = Kmiecik stumbles after the beat (legendRun.js) and keeps going. The finale scales
+//     with the result (legendRunFinale): all clean = "Rajd idealny!", a longer freeze, more rings; two or more
+//     stumbles = a shorter freeze and less of everything.
+//   - the ATOMOWE UDERZENIE (the 'juggle' look, also the LEGENDA's 'atom') hangs at the top of the leap with a
+//     closing ring (superShotVariants.js): perfect = "Nie do obrony!" (extra FX), good = as before, early /
+//     late = ATOM_QTE.P_GOAL it still goes in, else the post / the bar / the keeper's save (_atomStop: no goal,
+//     the camera holds on it and hands back, play goes on). Otherwise the red super shot always scores.
+//
 // Debug: ?supershot=fill keeps the stars full; ?debug=1 exposes window.__superShot
 // (fill(), status(), aimAt(y, z), fire(), forceVariant('classic' | 'juggle' | 'one2' | 'legend' |
-// 'legend-atom' | 'legend-rajd')).
+// 'legend-atom' | 'legend-rajd'), autoAtom(offsetSec from the sweet spot | null), forceAtomOutcome('goal' |
+// 'post' | 'bar' | 'save' | null), autoRajd('hit' | 'miss' | [true, false, ...] | null)).
 //
 // The class is also the base of the rival's (blue AI) super shot at our goal — rivalSuperShot.js:
 // constructed with team 'blue' (+ the red instance's fx / sfx / hud shared), it overrides the stars,
@@ -42,7 +53,7 @@
 // _idleUpdate / _activeHud / _flightScale / _extraScale / _extraUpdate below.
 import * as THREE from 'three';
 import { PITCH, BALL_RADIUS, MATCH_TIMINGS, GK_TUNING, FEEL_TUNING } from './constants.js';
-import { launchBall, predictBallCrossing, AIR_DRAG, GRAVITY } from './physics.js';
+import { launchBall, predictBallCrossing, setBallTouch, AIR_DRAG, GRAVITY } from './physics.js';
 import { yawFromDir } from './ai.js';
 import { attackDir } from './sides.js';
 import { SuperShotAudio } from './superShotAudio.js';
@@ -52,7 +63,9 @@ import { pickVariant, variantDuration, startVariant, stepVariant, variantFlight,
 import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from './legendPaths.js';
 import { HEAD_POP_P, shotChoices, choicePressed, variantKinds, pickFrom } from './superShotPaths.js';
 import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
-import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt } from './legendRun.js';
+import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt, setLegendRunResults, legendRunFinale } from './legendRun.js';
+import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET } from './superQte.js';
+import { SuperQteHud } from '../ui/superQteHud.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 
 export const SUPER_TUNING = Object.freeze({
@@ -162,6 +175,14 @@ export class SuperShot {
     this._prevOwnerId = null;
     this._realDt = 1 / 60;
     this.rajdFx = new LegendRunFx({ world, fx: this.fx, sfx: this.sfx, audio });
+    // the interactive bits (rajd arrows, atomic timing ring): the human side only (online reuses it too)
+    this.qteHud = human ? new SuperQteHud() : null;
+    this.qteHud?.setInput(engine.input);
+    this._autoAtom = null;
+    this._forcedAtomOut = null;
+    this._autoRajd = null;
+    this._atomOut = null;
+    this._atomGrade = null;
 
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
@@ -215,6 +236,8 @@ export class SuperShot {
 
   /** Engine events (main.js forwards onEvent): stars for ball wins. */
   handleEvent(evt) {
+    // the atomic volley sent at the woodwork: it rang off the post / bar
+    if (evt?.type === 'post' && this.phase === 'flight' && (this._atomOut === 'post' || this._atomOut === 'bar')) this._woodHit = true;
     if (!evt || this.phase !== 'idle') return;
     const team = evt.team;
     // Only ball wins by the player the human controls count (AI teammates' tackles don't),
@@ -272,7 +295,31 @@ export class SuperShot {
       gkId: this.gk?.id || null,
       gkX: this.gkX != null ? +this.gkX.toFixed(2) : null,
       hidden: this._hidden ? this._hidden.length : 0,
+      atom: this._var?.atom ? { grade: this._var.atom.grade, outcome: this._var.atom.outcome, ring: Boolean(this._var.atom.shown && !this._var.atom.grade) } : null,
+      atomOut: this._atomOut,
+      rajdRes: this._rajdPlan ? this._rajdPlan.res.slice() : null,
+      rajdFinale: this._rajdFinale?.tier || null,
+      rajdPrompt: this._rajdJudge && this._rajdPlan ? this._rajdJudge.current(this.t) : -1,
     };
+  }
+
+  /** Debug: press the atomic volley automatically `off` s (real) after the sweet spot (negative = early); null = off. */
+  autoAtom(off) {
+    this._autoAtom = Number.isFinite(off) ? off : null;
+    return this._autoAtom;
+  }
+
+  /** Debug: the atomic volley's outcome whatever the timing ('goal' | 'post' | 'bar' | 'save'; null = rolled). */
+  forceAtomOutcome(o) {
+    this._forcedAtomOut = ['goal', 'post', 'bar', 'save'].includes(o) ? o : null;
+    return this._forcedAtomOut;
+  }
+
+  /** Debug: answer the rajd's arrows automatically: 'hit' | 'miss' | [true, false, ...] per defender | null. */
+  autoRajd(v) {
+    this._autoRajd = v === 'hit' || v === 'miss' || Array.isArray(v) ? v : null;
+    if (this._rajdJudge) this._rajdJudge.auto = this._autoRajd;
+    return this._autoRajd;
   }
 
   /** Debug: put the reticle somewhere. */
@@ -381,6 +428,13 @@ export class SuperShot {
     this.releasedHold = false;
     this._releaseHandled = false;
     this._fxLinger = 0;
+    this._atomOut = null;
+    this._atomGrade = null;
+    this._atomEnd = null;
+    this._woodHit = false;
+    this._rajdJudge = null;
+    this._rajdFinale = null;
+    this.qteHud?.reset();
 
     e.userControlLock = true;
     p.vel.x = 0;
@@ -693,7 +747,7 @@ export class SuperShot {
 
     this.sfx.setHeartbeat(false);
     this.sfx.setMuffle(0.55, 0.2);
-    this.sfx.chargeUp(this.legend ? LT.SWAP_AT : this.variant === 'classic' ? T.WINDUP_SEC + T.STRIKE_SEC : variantDuration(this.variant));
+    this.sfx.chargeUp(this.legend ? LT.SWAP_AT : this.variant === 'classic' ? T.WINDUP_SEC + T.STRIKE_SEC : this.variant === 'juggle' ? ATOM_SWEET : variantDuration(this.variant));
     this.world.postfx?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
     e.rumble?.({ duration: 900, strong: 0.15, weak: 0.45 });
     e.input.consumeActions();
@@ -775,7 +829,7 @@ export class SuperShot {
       this._hideOccluders(s); // the side-on keepy-up camera's own
       startVariant(this); // phase 'juggle', t = 0
       this.hud.theme?.({ word: 'Atomowe uderzenie!', sub: LEGEND.name });
-      this.sfx.chargeUp(variantDuration('juggle'));
+      this.sfx.chargeUp(ATOM_SWEET);
     }
   }
 
@@ -821,7 +875,40 @@ export class SuperShot {
     this.hud.title(true);
     this.matchAudio?.playCheer?.();
     this.sfx.whoosh(0.8, { from: 300, to: 2200, vol: 0.2 });
+    // the arrows: one per defender (game/superQte.js)
+    setLegendRunResults(plan, plan.defs.map(() => null));
+    this._rajdJudge = new RajdJudge(plan, { grace: RAJD_QTE.GRACE, auto: this._autoRajd });
+    const info = e.getGamepadInfo?.();
+    this.qteHud?.showDirs(plan.defs.length, e.input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
     this._rajdPlace();
+  }
+
+  /** The run's arrows (preUpdate, real time t of the run): read the push, decide, show it. */
+  _rajdQte(t) {
+    const j = this._rajdJudge;
+    const plan = this._rajdPlan;
+    if (!j || !plan) return;
+    const e = this.engine;
+    const input = e.input;
+    const dir = screenDir(input.getMoveVector(), input.screenBasis);
+    const i = j.step(t, dir);
+    if (i >= 0) {
+      const ok = j.res[i] === 1;
+      setLegendRunResults(plan, j.res);
+      this.qteHud?.result(i, ok);
+      if (ok) {
+        this.sfx.whoosh(0.3, { from: 900, to: 4200, vol: 0.14 });
+        e.rumble?.({ duration: 90, strong: 0.15, weak: 0.4 });
+      } else {
+        this.matchAudio?.playOoh?.();
+        e.rumble?.({ duration: 260, strong: 0.6, weak: 0.3 });
+      }
+    }
+    const cur = j.current(t);
+    const d = cur >= 0 ? plan.defs[cur] : null;
+    const info = e.getGamepadInfo?.();
+    this.qteHud?.setDevice(input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
+    this.qteHud?.prompt(d ? d.dir : null, d ? 1 - (t - d.qOpen) / Math.max(0.1, d.qClose - d.qOpen) : 0);
   }
 
   /** Team-mates in his way (and any spare opponents) step out of the film. */
@@ -857,6 +944,7 @@ export class SuperShot {
     // the story clock's pace: the effects slow down round the beats with everything else
     this._rajdRate = t < plan.runEnd ? clamp((tau - this._rajdTau) / d, 0.1, 1) : 0.6;
     this._rajdTau = tau;
+    this._rajdQte(t);
     if (this._rajdStage === 0 && t >= 1.15) {
       this._rajdStage = 1;
       this.hud.title(false);
@@ -923,23 +1011,41 @@ export class SuperShot {
     const b = this.engine.ball;
     const s = this.shooter;
     this.rajdFx.unocclude();
+    // the finale the arrows earned (legendRun.js RAJD_FINALE): freeze length and how big the bang is
+    this._rajdJudge?.closeAll();
+    if (this._rajdJudge) setLegendRunResults(this._rajdPlan, this._rajdJudge.res);
+    const fin = legendRunFinale(this._rajdPlan);
+    this._rajdFinale = fin;
+    this.qteHud?.hideDirs();
     this._launch({ x: b.pos.x, y: BALL_RADIUS, z: b.pos.z });
     this.phase = 'freeze';
     this.t = 0;
     this.hud.theme?.({ word: LEGEND.word, sub: LEGEND.name });
     this.hud.title(true, LEGEND.name);
+    if (fin.tier === 'perfect') this.qteHud?.banner(fin.word, 'gold');
+    const k = fin.fx;
     const dir = this._v2.set(b.vel.x, b.vel.y, b.vel.z).normalize();
     const up = this._v3 || (this._v3 = new THREE.Vector3());
     up.set(0, 1, 0);
-    this.fx.ring(this._ballPos(), dir, { from: 0.5, to: 10, dur: 0.9, color: LEGEND_GOLD, delay: 0.04 });
-    this.fx.ring(this._v.set(s.pos.x, 0.06, s.pos.z), up, { from: 1, to: 17, dur: 1.2, color: LEGEND_ORANGE, delay: 0.08 });
-    this.fx.ring(this._v.set(s.pos.x, 0.07, s.pos.z), up, { from: 0.5, to: 24, dur: 1.5, color: LEGEND_WHITE, delay: 0.16 });
-    this.fx.shake(1.1);
-    this.world.postfx?.pulse('flash', 2.2);
-    this.sfx.whoosh(1.8, { from: 110, to: 900, vol: 0.42, delay: 0.05 });
-    this.matchAudio?.playShotImpact?.(1);
+    this.fx.ring(this._ballPos(), dir, { from: 0.5, to: 10 * k, dur: 0.9, color: LEGEND_GOLD, delay: 0.04 });
+    this.fx.ring(this._v.set(s.pos.x, 0.06, s.pos.z), up, { from: 1, to: 17 * k, dur: 1.2, color: LEGEND_ORANGE, delay: 0.08 });
+    if (fin.tier !== 'weak') this.fx.ring(this._v.set(s.pos.x, 0.07, s.pos.z), up, { from: 0.5, to: 24 * k, dur: 1.5, color: LEGEND_WHITE, delay: 0.16 });
+    if (fin.tier === 'perfect') {
+      // the flourish: a second gold shock wave round the ball and one more wide white one on the grass
+      this.fx.ring(this._ballPos(), dir, { from: 0.3, to: 14, dur: 1.2, color: LEGEND_WHITE, delay: 0.22 });
+      this.fx.ring(this._v.set(s.pos.x, 0.08, s.pos.z), up, { from: 0.5, to: 34, dur: 1.9, color: LEGEND_GOLD, delay: 0.3 });
+    }
+    this.fx.shake(1.1 * k);
+    this.world.postfx?.pulse('flash', 2.2 * k);
+    this.sfx.whoosh(1.8, { from: 110, to: 900, vol: 0.42 * Math.min(1, k), delay: 0.05 });
+    this.matchAudio?.playShotImpact?.(Math.min(1, k));
     this.matchAudio?.playCheer?.();
-    this.engine.rumble?.({ duration: 900, strong: 1, weak: 1 });
+    this.engine.rumble?.({ duration: Math.round(900 * k), strong: Math.min(1, k), weak: 1 });
+  }
+
+  /** The LEGENDA's freeze-frame length multiplier (the rajd's finale; 1 otherwise). */
+  _freezeMult() {
+    return this.legend && this.variant === 'rajd' && this._rajdFinale ? this._rajdFinale.freeze : 1;
   }
 
   /** The camera hands back / kickoff: the beaten defenders are players again. */
@@ -951,7 +1057,7 @@ export class SuperShot {
 
   /** The freeze-frame from three cameras: every cut re-fires the strike's rings / flash / bang. */
   _legendFreezeStep() {
-    const cut = legendCut(this.t);
+    const cut = legendCut(this.t / this._freezeMult());
     if (cut === this._legendCut) return;
     this._legendCut = cut;
     if (cut === 0) return; // the strike itself just fired them
@@ -1480,16 +1586,15 @@ export class SuperShot {
         break;
       case 'juggle':
       case 'one2':
-        e.input.consumeActions();
         ts = T.WINDUP_TIME_SCALE;
-        stepVariant(this);
+        stepVariant(this, e.input.consumeActions()); // (the atomic volley's timing press)
         if (this.phase === 'freeze') ts = 0; // met the ball: the freeze-frame
         break;
       case 'freeze':
         e.input.consumeActions();
         ts = 0;
         if (this.legend) this._legendFreezeStep();
-        if (this.t >= (this.legend ? LT.FREEZE_SEC : T.FREEZE_SEC)) {
+        if (this.t >= (this.legend ? LT.FREEZE_SEC * this._freezeMult() : T.FREEZE_SEC)) {
           this.phase = 'flight';
           this.t = 0;
           this.flightReal = 0;
@@ -1568,7 +1673,9 @@ export class SuperShot {
     const simDt = paused ? 0 : d * this.timeScale;
 
     if (!paused) {
-      if (this.phase === 'flight') {
+      if (this.phase === 'flight' && this._atomOut && this._atomOut !== 'goal') {
+        this._atomMissStep(d);
+      } else if (this.phase === 'flight') {
         if (!this.contacted && this.plan && (e.ball.pos.x - this.gkX) * this.D >= -0.35) this._contact();
         if (this.phase !== 'flight') {
           // resolved by the contact (rival super shot: SUPER OBRONA)
@@ -1591,9 +1698,12 @@ export class SuperShot {
       }
     }
 
+    if (this.phase === 'idle') return; // the atomic volley stayed out: handed back already
+
     // the run's defenders / legs (they lie there through the shot; reattach() at the hand-back)
     if (this.rajdFx.active && !paused) this.rajdFx.update(this.phase === 'rajd' ? this.t : this.rajdFx.t + d, d);
     this._updateCamera(d);
+    if (this.phase === 'juggle') this._atomRingHud();
     let fxScale = this.phase === 'freeze' ? (this.legend ? LT.FX_SCALE : 0.08) : this.phase === 'legend' ? 0.6 : Math.max(this.timeScale, 0.05);
     if (this.phase === 'rajd') fxScale = this._rajdRate;
     this.fx.update(d, paused ? 0 : d * fxScale, this._ballPos());
@@ -1626,6 +1736,148 @@ export class SuperShot {
     }
     this.hud.setStars(this.stars, false);
     this.hud.setArmed(false);
+  }
+
+  // ===========================================================================
+  // ATOMOWE UDERZENIE timing (game/superQte.js; the ring itself: superShotVariants.js)
+  // ===========================================================================
+  /** The ring over the ball (screen px), while the juggle waits for the press. */
+  _atomRingHud() {
+    const q = this._var?.atom;
+    const hud = this.qteHud;
+    const cam = this.world.cameraController?.camera;
+    if (!q?.shown || q.grade || !hud || !cam) return;
+    const b = this.engine.ball.pos;
+    const p = this._v.set(b.x, Math.max(BALL_RADIUS, b.y), b.z).project(cam);
+    const rect = this.world.renderer?.domElement?.getBoundingClientRect?.();
+    const W = rect?.width || window.innerWidth;
+    const H = rect?.height || window.innerHeight;
+    const x = (rect?.left || 0) + ((p.x + 1) / 2) * W;
+    const y = (rect?.top || 0) + ((1 - p.y) / 2) * H;
+    const r = q.ring;
+    const info = this.engine.getGamepadInfo?.();
+    hud.setDevice(this.engine.input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
+    hud.updateRing(clamp(x, 70, W - 70), clamp(y, 120, H - 110), r?.k ?? 1, Boolean(r?.hot));
+  }
+
+  /**
+   * The atomic volley that stays out (post / bar / save): no goal. The keeper's gloves parry it (save) or the
+   * woodwork sends it back; the camera holds on it for ATOM_QTE.HOLD_MISS, then play goes on.
+   */
+  _atomMissStep(d) {
+    const e = this.engine;
+    const out = this._atomOut;
+    if (e.phase === 'goal') {
+      // it went in after all (a freak bounce): the usual goal flow
+      this._atomOut = 'goal';
+      this._onGoal();
+      return;
+    }
+    if (!this._atomEnd) {
+      const b = e.ball;
+      const atKeeper = this.plan && (b.pos.x - this.gkX) * this.D >= -0.35;
+      if (out === 'save' && atKeeper) this._atomSave();
+      else if (out !== 'save' && (this._woodHit || (this.plan && this.flightSim > this.plan.tContact + 0.5) || (this.flightSim > 0.15 && this.D * b.vel.x < 0))) {
+        this._atomStop(out === 'bar' ? 'Poprzeczka!' : 'Słupek!');
+      } else if (this.flightSim > (this.plan?.tContact ?? 0.5) + 1.2) {
+        this._atomStop('Obok!');
+      }
+      return;
+    }
+    this._atomEnd.t += d;
+    if (this._atomEnd.t >= ATOM_QTE.HOLD_MISS) this._atomRelease();
+  }
+
+  /** The keeper gets there: parried round the post / tipped over the bar (no arms breaking). */
+  _atomSave() {
+    const e = this.engine;
+    const b = e.ball;
+    const gk = this.gk;
+    const D = this.D;
+    const speed = Math.hypot(b.vel.x, b.vel.y, b.vel.z);
+    const side = Math.sign(b.pos.z) || this.plan?.dir || 1;
+    if (gk) setBallTouch(b, gk);
+    const dLine = Math.max(0.35, D * (D * HL - b.pos.x));
+    let kind;
+    if (b.pos.y > 1.95) {
+      b.vel.y = 10.5;
+      b.vel.x = D * clamp(dLine / 0.3, 2.5, 8);
+      b.vel.z = b.vel.z * 0.2 + side * 1.2;
+      kind = 'tip';
+    } else {
+      const need = Math.max(0.6, PITCH.GOAL_HALF_WIDTH + 1.3 - Math.abs(b.pos.z));
+      b.vel.z = side * 13;
+      b.vel.x = D * clamp(dLine / (need / 13), 2.2, 8);
+      b.vel.y = 2.8;
+      kind = 'parry_wide';
+    }
+    b.ownerId = null;
+    b.curve = 0;
+    b.shotInFlight = false;
+    b.shotTeam = null;
+    b.passTargetId = null;
+    b.pickupIgnoreId = gk?.id ?? null;
+    b.pickupCooldown = 0.8;
+    b.nearMissReported = true;
+    if (gk) {
+      gk.gkSaveCooldown = GK_TUNING.SAVE_COOLDOWN ?? 0.4;
+      e.stats.saves[this.opp] += 1;
+      e._emitEvent?.({ type: 'save', team: this.opp, playerId: gk.id, pos: { ...b.pos }, caught: false, kind, spectacular: true, shotSpeed: speed });
+    }
+    const pos = this._ballPos();
+    const n = this._v2.set(-D, 0, 0);
+    this.fx.ring(pos, n, { from: 0.2, to: 3.4, dur: 0.5, color: LEGEND_GOLD });
+    this.fx.ring(pos, n, { from: 0.2, to: 5.2, dur: 0.7, color: LEGEND_WHITE, delay: 0.05 });
+    this.sfx.crunch();
+    this.world.postfx?.pulse('hit', 1.2);
+    e.rumble?.({ duration: 300, strong: 0.8, weak: 0.6 });
+    this._atomStop('Obronił!');
+  }
+
+  /** The shot is over without a goal: hit-stop, the banner, then the hold (_atomMissStep). */
+  _atomStop(text) {
+    this.contacted = true;
+    this.contactT = 0;
+    this._atomEnd = { t: 0 };
+    this.fx.stopTrail();
+    this.fx.setIgnite(0.25);
+    this.fx.shake(0.4);
+    this.hud.flash(0.5);
+    this.hud.speedLines(0);
+    this.hud.title(false);
+    this.qteHud?.banner(text, 'red');
+    this.matchAudio?.playOoh?.();
+    this.world.triggerCrowdExcitement?.(0.8);
+    this.world.postfx?.setGrade({ saturation: 1.0, tint: [1.0, 1.0, 1.04] }, { rate: 3 });
+  }
+
+  /** Hand the camera and the controls back after a miss: the ball is live, Kmiecik (if he was) is the man again. */
+  _atomRelease() {
+    const w = this.world;
+    const e = this.engine;
+    const cc = w.cameraController;
+    if (cc?.cinematic === this.fx.pose) cc.setCinematic(null);
+    const pf = w.postfx;
+    pf?.setCinematic(null);
+    pf?.setFocus(null);
+    pf?.setGrade(null, { rate: 2.5 });
+    this.hud.cine(false);
+    this.hud.title(false);
+    this.hud.theme?.(null);
+    this.hud.speedLines(0);
+    this.sfx.release();
+    this.fx.setIgnite(0);
+    this._fxLinger = 1.5;
+    this._resetActors();
+    e.input.consumeActions();
+    this.deferred = null;
+    this.phase = 'idle';
+    this.legend = false;
+    this.timeScale = 1;
+    this._atomOut = null;
+    this._atomEnd = null;
+    this._woodHit = false;
+    if (this.debugFill) this.stars = T.STARS;
   }
 
   /** Keep the ball in the net after the goal (no bounce back out onto the pitch). */
@@ -1759,6 +2011,7 @@ export class SuperShot {
     pf?.setFocus(null);
     pf?.setGrade(null, { rate: 4 });
     this.hud.reset();
+    this.qteHud?.reset();
     this.sfx.release();
     this.fx.clear();
     this._resetActors();
@@ -1766,6 +2019,9 @@ export class SuperShot {
     this.phase = 'idle';
     this.legend = false;
     this.timeScale = 1;
+    this._atomOut = null;
+    this._atomEnd = null;
+    this._rajdJudge = null;
   }
 
   // ===========================================================================
@@ -1806,7 +2062,7 @@ export class SuperShot {
       fx.setCamera(pos, look, c.fov, c.roll);
       pf?.setFocus(this.shooterVisual?.root || look, 0.6);
     } else if (ph === 'freeze' && this.legend) {
-      const c = legendFreezeCamera(this.t, s.pos, s.airY || 0, this._ballPos(), f, L, { pos, look }, dir);
+      const c = legendFreezeCamera(this.t / this._freezeMult(), s.pos, s.airY || 0, this._ballPos(), f, L, { pos, look }, dir);
       if (c.cut !== this._legendHidCut) {
         this._legendHidCut = c.cut;
         this._hideFromCamera(pos, look);
@@ -1902,6 +2158,7 @@ export class SuperShot {
     if (this.engine.onFullCharge) this.engine.onFullCharge = null;
     this.fx.dispose();
     this.hud.dispose();
+    this.qteHud?.dispose();
     this.sfx.dispose();
     if (window.__superShot === this) delete window.__superShot;
   }

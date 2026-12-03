@@ -20,6 +20,14 @@
 //              cameras, scene/legendRunFx.js legs / words) and the bomb from the edge of the box)
 //              -> freeze-frame punch-in -> chase cam -> reverse shot from the goal (SUPER OBRONA QTE
 //              is played here too) -> net shot after a goal / hold after a save -> hand back.
+// The super shot's own QTEs (game/superQte.js, HUD ui/superQteHud.js — the offline SuperShot's instance):
+//   - RAJD LEGENDY: the arrow before each defender, on this client's run clock; the server judges the push and
+//     sends seq.rajdRes, fed into the plan here (the same stumbles on both screens) + the pips / "Czysto!";
+//     the finale (seq.rajdFin / the strike's 'finale') scales the legend's freeze and the bang.
+//   - ATOMOWE UDERZENIE timing: the juggle runs on atomClock(phaseT) (the hang at the top), the closing ring
+//     over the ball (tappable on touch); the server grades the press and sends the grade / outcome with the
+//     strike ('super_shot_strike'.atom): the pop, "Nie do obrony!", or the post / bar ('wood' phase) / save.
+//   The defending player sees the same prompts in 'watch' mode (no buttons).
 // Hyper shot:  QTE (slow push-in to a low side-on view, swirl) -> strike (rings, title, acrobatic
 //              pose) -> pan after the ball -> cut to beside the goal for the outcome -> hand back.
 //
@@ -40,6 +48,8 @@ import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legen
 import { startLegendMorph } from '../scene/legendLook.js';
 import { RAJD, RAJD_TUNING as RJ, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, legendRunClock, storyAt } from '../game/legendRun.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
+import { setLegendRunResults, RAJD_FINALE } from '../game/legendRun.js';
+import { atomClock, atomRing, RAJD_QTE } from '../game/superQte.js';
 
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.GOAL_HALF_WIDTH;
@@ -119,6 +129,7 @@ export class OnlineCinematics {
     this._path = Array.from({ length: 14 }, () => new THREE.Vector3());
     this._legendMorphs = []; // LEGENDA looks waiting for the end of the goal to be reverted
     this.rajdFx = this.ssFx ? new LegendRunFx({ world, fx: this.ssFx, sfx, audio }) : null; // RAJD LEGENDY
+    this.qHud = superShot?.qteHud || null; // the rajd's arrows, the atomic volley's ring
   }
 
   get busy() {
@@ -142,6 +153,7 @@ export class OnlineCinematics {
     this.hsFx?.clear();
     this.ssHud?.reset?.();
     this.hsHud?.reset?.();
+    this.qHud?.reset?.();
     this._linger = 0;
     this._lingerFx = null;
     this.active = false;
@@ -160,8 +172,15 @@ export class OnlineCinematics {
       case 'super_save_qte_result':
         if (c?.kind === 'super_shot') c.saveGrade = evt.grade;
         break;
+      case 'super_shot_woodwork':
+        if (c?.kind === 'super_shot' && !c.wood) {
+          c.wood = evt.kind || 'post';
+          this._atomMissFx(c, c.wood === 'bar' ? 'Poprzeczka!' : 'Słupek!');
+        }
+        break;
       case 'save':
         if (c && (evt.superSave || evt.hyperSave)) {
+          if (c.kind === 'super_shot' && c.atomOut === 'save' && !c.saved) this._atomMissFx(c, 'Obronił!');
           c.saved = true;
           c.fx?.shake?.(0.4);
           c.hud?.flash?.(0.7);
@@ -217,11 +236,18 @@ export class OnlineCinematics {
         this._choices(c, seq);
         if (seq.legend) c.legend = true; // (also when the intro was missed)
         if (seq.rajd && !c.rajdPlan) c.rajdPlan = legendRunPlan(seq.rajd);
+        if (seq.rajdRes && c.rajdPlan) this._rajdResults(c, seq.rajdRes);
+        if (seq.rajdFin && !c.rajdFin) this._setFinale(c, seq.rajdFin);
+        if (seq.atom?.o && !c.atomOut) c.atomOut = seq.atom.o;
+        if (seq.phase === 'wood' && !c.wood) {
+          c.wood = c.atomOut === 'bar' ? 'bar' : 'post';
+          this._atomMissFx(c, c.wood === 'bar' ? 'Poprzeczka!' : 'Słupek!');
+        }
       } else if (!c.ended) {
         c.ended = true;
         c.holdT = 0;
         c.goal = state?.phase === 'goal';
-        c.hold = c.goal ? HOLD_GOAL : c.saved ? HOLD_SAVE : HOLD_MISS;
+        c.hold = c.goal ? HOLD_GOAL : c.saved || c.wood ? HOLD_SAVE : HOLD_MISS;
         this._onEnd(c, state);
       }
       c.t += rt;
@@ -247,6 +273,7 @@ export class OnlineCinematics {
       this._bindVisuals(cc);
       if (cc.kind === 'super_shot') this._superCamera(cc, state, rt);
       else this._hyperCamera(cc, state, rt);
+      if (cc.kind === 'super_shot') this._atomRingStep(cc, state);
       this._hideNearCamera(cc);
       cc.fx.update(d, d * fxScale, ballPos);
       this.sfx?.update?.(d);
@@ -341,7 +368,7 @@ export class OnlineCinematics {
       pf?.setGrade({ saturation: 0.32, tint: [0.94, 1.0, 1.14] }, { rate: 5 });
       pf?.setCinematic(0.9);
       this.sfx?.setMuffle?.(1, 0.12);
-      this.sfx?.setHeartbeat?.(true);
+
     } else {
       hud.cine(true);
       hud.vignette?.(true);
@@ -485,6 +512,8 @@ export class OnlineCinematics {
     pf?.setFocus(null);
     pf?.setGrade(null, { rate: 2.5 });
     c.hud.setChoices?.(null);
+    this.qHud?.hideRing();
+    this.qHud?.hideDirs();
     c.hud.cine(false);
     c.hud.title(false);
     c.hud.speedLines?.(0);
@@ -558,18 +587,36 @@ export class OnlineCinematics {
     this.sfx?.setMuffle?.(0, 0.03);
     this.sfx?.whoosh?.(1.4, { from: 3200, to: 500, vol: 0.32, delay: 0.25 });
     if (evt.variant && evt.variant !== 'classic') c.variant = evt.variant;
+    if (evt.finale) this._setFinale(c, evt.finale);
+    const fin = c.variant === 'rajd' ? RAJD_FINALE[c.rajdFin || 'ok'] : null;
+    // the atomic volley's timing (graded on the server)
+    const ag = evt.atom?.grade || null;
+    if (evt.atom) {
+      c.atomOut = evt.atom.outcome || c.atomOut;
+      c.atomGrade = ag;
+      this.qHud?.hideRing();
+      this.qHud?.grade(ag);
+    }
+    const ak = ag === 'perfect' ? 1.3 : ag === 'early' || ag === 'late' ? 0.7 : 1;
     if (c.variant === 'rajd') {
+      this.qHud?.hideDirs();
+      if (c.rajdFin === 'perfect') this.qHud?.banner(fin.word, 'gold');
       // the bomb from the edge of the box: the atomic rings, a wider white one, a bigger flash, the crowd
       this.rajdFx?.unocclude();
       const shooter = this._player(this._lastState, c.seq.shooterId);
       const sx = evt.pos?.x ?? shooter?.pos.x ?? b.x;
       const sz = evt.pos?.z ?? shooter?.pos.z ?? b.z;
       const d3 = new THREE.Vector3(c.GX - b.x, (c.seq.aim?.y ?? 1.5) - b.y, aimZ - b.z).normalize();
-      fx.ring?.(b.clone(), d3, { from: 0.5, to: 10, dur: 0.9, color: GOLD, delay: 0.04 });
-      fx.ring?.(new THREE.Vector3(sx, 0.06, sz), UP, { from: 1, to: 17, dur: 1.2, color: ORANGE, delay: 0.08 });
-      fx.ring?.(new THREE.Vector3(sx, 0.07, sz), UP, { from: 0.5, to: 24, dur: 1.5, color: WHITE, delay: 0.16 });
-      fx.shake(1.1);
-      pf?.pulse('flash', 2.2);
+      const k = fin?.fx ?? 1;
+      fx.ring?.(b.clone(), d3, { from: 0.5, to: 10 * k, dur: 0.9, color: GOLD, delay: 0.04 });
+      fx.ring?.(new THREE.Vector3(sx, 0.06, sz), UP, { from: 1, to: 17 * k, dur: 1.2, color: ORANGE, delay: 0.08 });
+      if (c.rajdFin !== 'weak') fx.ring?.(new THREE.Vector3(sx, 0.07, sz), UP, { from: 0.5, to: 24 * k, dur: 1.5, color: WHITE, delay: 0.16 });
+      if (c.rajdFin === 'perfect') {
+        fx.ring?.(b.clone(), d3, { from: 0.3, to: 14, dur: 1.2, color: WHITE, delay: 0.22 });
+        fx.ring?.(new THREE.Vector3(sx, 0.08, sz), UP, { from: 0.5, to: 34, dur: 1.9, color: GOLD, delay: 0.3 });
+      }
+      fx.shake(1.1 * k);
+      pf?.pulse('flash', 2.2 * k);
       c.hud.theme?.({ word: LEGEND.word, team: c.team === 'blue' ? 'blue' : 'red', sub: LEGEND.name });
       this.sfx?.whoosh?.(1.8, { from: 110, to: 900, vol: 0.42, delay: 0.05 });
       this.audio?.playShotImpact?.(1);
@@ -580,17 +627,22 @@ export class OnlineCinematics {
       const sx = evt.pos?.x ?? shooter?.pos.x ?? b.x;
       const sz = evt.pos?.z ?? shooter?.pos.z ?? b.z;
       const d3 = new THREE.Vector3(c.GX - b.x, (c.seq.aim?.y ?? 1.5) - b.y, aimZ - b.z).normalize();
-      fx.ring?.(b.clone(), d3, { from: 0.5, to: 9, dur: 0.9, color: GOLD, delay: 0.05 });
-      fx.ring?.(new THREE.Vector3(sx, 0.06, sz), UP, { from: 1, to: 15, dur: 1.15, color: ORANGE, delay: 0.1 });
-      fx.shake(0.95);
-      pf?.pulse('flash', 1.9);
+      fx.ring?.(b.clone(), d3, { from: 0.5, to: 9 * ak, dur: 0.9, color: GOLD, delay: 0.05 });
+      fx.ring?.(new THREE.Vector3(sx, 0.06, sz), UP, { from: 1, to: 15 * ak, dur: 1.15, color: ORANGE, delay: 0.1 });
+      if (ag === 'perfect') {
+        fx.ring?.(b.clone(), d3, { from: 0.3, to: 13, dur: 1.1, color: WHITE, delay: 0.18 });
+        fx.setIgnite(1.4);
+        this.qHud?.banner('Nie do obrony!', 'gold');
+      }
+      fx.shake(0.95 * ak);
+      pf?.pulse('flash', 1.9 * ak);
       this.sfx?.whoosh?.(1.8, { from: 120, to: 900, vol: 0.4, delay: 0.05 });
     }
   }
 
   /** Sounds and sparks of a variant's own phase (the server moves everybody). */
   _variantStep(c, state) {
-    const t = c.phaseT;
+    const t = c.variant === 'juggle' ? atomClock(c.phaseT) : c.phaseT; // the atomic volley hangs at the top
     const a = this.audio;
     const fx = c.fx;
     const b = this._ballPos(state);
@@ -639,7 +691,7 @@ export class OnlineCinematics {
     const D = c.dir;
     const f = goalDirXZ(c.GX, aimZ, sx, sz);
     const b = this._ballPos(state);
-    const t = c.phaseT;
+    const t = c.variant === 'juggle' ? atomClock(c.phaseT) : c.phaseT;
     const pos = this._camPos;
     const look = this._camLook;
     const roll = 0.08 * (L.z * D < 0 ? 1 : -1);
@@ -1100,7 +1152,9 @@ export class OnlineCinematics {
       return;
     }
     if (isVariantPhase(ph) && c.strikeT < 0) {
-      this._applyLimbs(v, variantShooterLimbs(c.variant, c.phaseT, c.t));
+      // the atomic volley: cocked at the top until the server's strike (the swing is the freeze-frame)
+      const vt = c.variant === 'juggle' ? Math.min(atomClock(c.phaseT), VT.J_STRIKE - 0.09) : c.phaseT;
+      this._applyLimbs(v, variantShooterLimbs(c.variant, vt, c.t));
       return;
     }
     if (ph === 'aim') {
@@ -1258,7 +1312,75 @@ export class OnlineCinematics {
 
   /** Real s of the freeze-frame after the strike (the LEGENDA's is long: three cameras). */
   _freezeSec(c) {
-    return c?.legend ? LT.FREEZE_SEC : SS_FREEZE_SEC;
+    return c?.legend ? LT.FREEZE_SEC * (c.freezeMult || 1) : SS_FREEZE_SEC;
+  }
+
+  /** The rajd's finale tier ('perfect' | 'ok' | 'weak'): the legend's freeze length (server: the same). */
+  _setFinale(c, tier) {
+    if (!RAJD_FINALE[tier]) return;
+    c.rajdFin = tier;
+    c.freezeMult = RAJD_FINALE[tier].freeze;
+  }
+
+  /** The server's verdicts on the rajd's arrows: into the plan (the stumbles), the pips and the pop. */
+  _rajdResults(c, res) {
+    const plan = c.rajdPlan;
+    if (!plan || !Array.isArray(res)) return;
+    setLegendRunResults(plan, res);
+    if (!c.rajdShown) c.rajdShown = [];
+    for (let i = 0; i < res.length; i++) {
+      if (res[i] == null || c.rajdShown[i] != null) continue;
+      c.rajdShown[i] = res[i];
+      if (c.rajdOn) this.qHud?.result(i, res[i] === 1);
+      if (res[i] !== 1) this.audio?.playOoh?.();
+      else this.sfx?.whoosh?.(0.3, { from: 900, to: 4200, vol: 0.14 });
+    }
+  }
+
+  /** The atomic volley's ring over the ball while the juggle waits for the press (the shooter's: tappable). */
+  _atomRingStep(c, state) {
+    const q = this.qHud;
+    if (!q) return;
+    const on = c.phase === 'juggle' && c.variant === 'juggle' && c.strikeT < 0 && !c.ended;
+    const r = on ? atomRing(c.phaseT) : null;
+    if (!r?.on) {
+      if (c.ringOn) {
+        c.ringOn = false;
+        q.hideRing();
+      }
+      return;
+    }
+    const input = this.getInput?.() || null;
+    const ps = Boolean(this.getPadInfo?.()?.isPlayStation);
+    if (!c.ringOn) {
+      c.ringOn = true;
+      q.setInput(input);
+      q.showRing(input?.lastInputSource || 'keyboard', ps, { watch: !c.mine });
+
+    }
+    const cam = this.world.cameraController?.camera;
+    if (!cam) return;
+    const b = this._ballPos(state);
+    const p = this._v.set(b.x, b.y, b.z).project(cam);
+    const rect = this.world.renderer?.domElement?.getBoundingClientRect?.();
+    const W = rect?.width || window.innerWidth;
+    const H = rect?.height || window.innerHeight;
+    const x = (rect?.left || 0) + ((p.x + 1) / 2) * W;
+    const y = (rect?.top || 0) + ((1 - p.y) / 2) * H;
+    q.setDevice(input?.lastInputSource || 'keyboard', ps);
+    q.updateRing(clamp(x, 70, W - 70), clamp(y, 120, H - 110), r.k, r.hot);
+  }
+
+  /** The atomic volley stayed out (the post / the bar / the keeper): the banner and a beat on it. */
+  _atomMissFx(c, text) {
+    c.fx.stopTrail();
+    c.fx.setIgnite(0.25);
+    c.fx.shake(0.4);
+    c.hud.flash?.(0.5);
+    c.hud.speedLines?.(0);
+    c.hud.title(false);
+    this.qHud?.banner(text, 'red');
+    this.audio?.playOoh?.();
   }
 
   /** LEGENDA intro: the back print rewrites itself, the flash (hair + face), the title (the server holds him). */
@@ -1306,7 +1428,7 @@ export class OnlineCinematics {
     const aimZ = c.seq.aim?.z ?? 0;
     const f = goalDirXZ(c.GX, aimZ, sx, sz);
     const b = this._ballPos(state);
-    const t = c.t - c.strikeT;
+    const t = (c.t - c.strikeT) / (c.freezeMult || 1); // the rajd's finale stretches / shortens the freeze
     const cut = legendCut(t);
     if (cut !== c.legendCut) {
       c.legendCut = cut;
@@ -1399,6 +1521,11 @@ export class OnlineCinematics {
     this.rajdFx?.start(plan, (id) => map?.get(id) || null, {
       pinTo: (id) => this._player(this._lastState, id)?.pos || null,
     });
+    // the arrows (the shooter's to answer; the defender just watches how he does)
+    const input = this.getInput?.() || null;
+    this.qHud?.setInput(input);
+    this.qHud?.showDirs(plan.defs.length, input?.lastInputSource || 'keyboard', Boolean(this.getPadInfo?.()?.isPlayStation), { watch: !c.mine });
+    if (c.rajdShown) c.rajdShown.forEach((v, i) => v != null && this.qHud?.result(i, v === 1));
     this.audio?.playCheer?.();
     this.sfx?.whoosh?.(0.8, { from: 300, to: 2200, vol: 0.2 });
     this.sfx?.setMuffle?.(0.55, 0.2);
@@ -1428,6 +1555,16 @@ export class OnlineCinematics {
       c.rajdStage = 1;
       c.hud.title(false);
     }
+    // the arrow up on this client's clock (the server decides; its verdict comes back in seq.rajdRes)
+    let cur = null;
+    for (const d of plan.defs) {
+      if (plan.res[d.i] != null) continue;
+      if (t >= d.qOpen && t <= d.qClose + RAJD_QTE.NET_GRACE) cur = d;
+      break;
+    }
+    const input = this.getInput?.() || null;
+    this.qHud?.setDevice(input?.lastInputSource || 'keyboard', Boolean(this.getPadInfo?.()?.isPlayStation));
+    this.qHud?.prompt(cur ? cur.dir : null, cur ? 1 - (t - cur.qOpen) / Math.max(0.1, cur.qClose - cur.qOpen) : 0);
     const touch = Math.floor(tau / RJ.TOUCH);
     if (t < plan.runEnd - 0.3 && touch !== c.rajdTouch) {
       c.rajdTouch = touch;
