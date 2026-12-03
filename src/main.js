@@ -43,7 +43,9 @@ import { CLUBS, getClub } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
 import { releaseKitTextures } from './fortress/kitTextures.js';
+import { initPwa } from './pwa/pwa.js';
 
+initPwa(); // before the loading screen: the browser's install prompt can come at any moment
 installMobileFullscreen();
 
 // engine events of a restart: a net a super shot tore is whole again (stadium.repairNets)

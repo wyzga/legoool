@@ -6,6 +6,7 @@
 import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { renderControlsTableHtml } from './controlsReference.js';
+import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
 
 // game version, bottom-right (vite.config.js: package.json "version" + the commit it was built from)
 const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
@@ -88,6 +89,13 @@ export class StartScreen {
     this._onKeyDown = this._onKeyDown.bind(this);
     this.el.addEventListener('click', this._onClick);
     window.addEventListener('keydown', this._onKeyDown);
+
+    // installable app (src/pwa/pwa.js): "Zainstaluj grę", the iOS hint, "Nowa wersja – odśwież"
+    this.pwa = null;
+    this._unsubPwa = subscribePwa((s) => {
+      this.pwa = s;
+      this._syncPwa();
+    });
   }
 
   _enabledItems() {
@@ -203,6 +211,15 @@ export class StartScreen {
     }
     if (action === 'close-controls') {
       this.closeControls();
+      return;
+    }
+    if (action === 'install') {
+      promptInstall();
+      return;
+    }
+    if (action === 'update') {
+      target.disabled = true;
+      applyUpdate();
       return;
     }
 
@@ -340,6 +357,7 @@ export class StartScreen {
             ? `<span class="gamepad-pill" title="Pad podłączony">${icon('pad')}<span>${escapeHtml(this.gamepadInfo.shortName || 'Pad')}</span></span>`
             : ''
         }
+        <span class="sm-pwa-slot" data-pwa-slot="install"></span>
         <button
           type="button"
           class="sm-tool-btn ${this.stadiumPeek ? 'is-active' : ''}"
@@ -388,12 +406,43 @@ export class StartScreen {
       <div class="sm-version" title="${escapeHtml(APP_BUILD ? `Wersja ${APP_VERSION} (build ${APP_BUILD})` : `Wersja ${APP_VERSION}`)}">v${escapeHtml(APP_VERSION)}${
         APP_BUILD ? `<span class="sm-version-build">${escapeHtml(APP_BUILD)}</span>` : ''
       }</div>
+      <div class="sm-pwa-note" data-pwa-slot="note"></div>
 
       ${controlsHtml}
     `;
+    this._syncPwa();
+  }
+
+  /** Fills the PWA slots (tool bar + bottom-right) without re-rendering the whole screen. */
+  _syncPwa() {
+    if (!this.visible) return;
+    const { canInstall, iosHint, installed, updateReady } = this.pwa || {};
+    const installSlot = this.el.querySelector('[data-pwa-slot="install"]');
+    if (installSlot) {
+      installSlot.innerHTML =
+        canInstall && !installed
+          ? `<button type="button" class="sm-tool-btn sm-install-btn" data-action="install" title="Dodaj grę do ekranu początkowego / pulpitu">${icon('install')}<span>Zainstaluj grę</span></button>`
+          : '';
+    }
+    const noteSlot = this.el.querySelector('[data-pwa-slot="note"]');
+    if (noteSlot) {
+      const parts = [];
+      if (updateReady) {
+        parts.push(
+          `<button type="button" class="sm-update-btn" data-action="update" title="Wczytaj nową wersję gry">${icon('rematch')}<span>Nowa wersja – odśwież</span></button>`
+        );
+      }
+      if (iosHint && !installed && !canInstall) {
+        parts.push(
+          `<span class="sm-ios-hint" role="note">${icon('share')}<span><b>Zainstaluj grę:</b> Udostępnij → Do ekranu początkowego</span></span>`
+        );
+      }
+      noteSlot.innerHTML = parts.join('');
+    }
   }
 
   dispose() {
+    this._unsubPwa?.();
     clearTimeout(this._enterTimer);
     this.el.removeEventListener('click', this._onClick);
     window.removeEventListener('keydown', this._onKeyDown);
