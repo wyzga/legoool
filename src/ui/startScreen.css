@@ -967,3 +967,118 @@
   font-weight: 600;
   opacity: 0.6;
 }
+
+/* Installable app (src/pwa/pwa.js): "Zainstaluj grę" in the tool bar, the update notice and the iOS hint
+   stacked above the version, bottom-right */
+.sm-pwa-slot {
+  display: contents;
+}
+
+.sm-install-btn {
+  border-color: rgba(200, 16, 46, 0.9);
+  box-shadow: inset 3px 0 0 var(--red);
+}
+
+.sm-install-btn:hover {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--white);
+}
+
+.sm-pwa-note {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 34px);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: min(360px, 46vw);
+  pointer-events: none;
+}
+
+.sm-pwa-note:empty {
+  display: none;
+}
+
+.sm-update-btn,
+.sm-ios-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+  pointer-events: auto;
+  animation: sm-pwa-in 0.5s var(--ease-out) both;
+}
+
+.sm-update-btn .ico,
+.sm-ios-hint .ico {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.sm-update-btn {
+  border: 1px solid var(--red);
+  background: var(--red);
+  color: var(--white);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
+}
+
+.sm-update-btn:hover {
+  background: #a50d26;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.sm-update-btn:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.sm-ios-hint {
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--red);
+  background: rgba(6, 20, 46, 0.86);
+  font-weight: 600;
+}
+
+.sm-ios-hint b {
+  font-weight: 800;
+}
+
+@keyframes sm-pwa-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .sm-pwa-note {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 30px);
+  }
+
+  .sm-update-btn,
+  .sm-ios-hint {
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-update-btn,
+  .sm-ios-hint {
+    animation: none;
+  }
+}
