@@ -1548,7 +1548,8 @@ async function bootstrap() {
           foulCam?.update(state, state.paused ? 0 : dt);
           audio?.updateMatch?.(state, onlineMyTeam || 'red'); // "Che sera sera" late in 2nd half when leading online too
           weatherShift.update(state, state.paused ? 0 : dt); // Zmienna: the server's plan on the server's clock
-          world.timeScale = onlineSuperFx?.timeScale ?? 1;
+          // (× the set-piece QTE's slow motion: header duel / wall jump, setPieceQte.js)
+          world.timeScale = (onlineSuperFx?.timeScale ?? 1) * (state.spQte?.slow ?? 1);
           world.frozen = Boolean(state.paused);
           onlineVar?.update(state, state.paused ? 0 : dt);
           const varView = onlineVar?.view(state.paused ? 0 : dt); // VAR feed: the foul again
@@ -1595,7 +1596,8 @@ async function bootstrap() {
           (rivalShot ? rivalShot.timeScale : 1) *
           (superTackle ? superTackle.timeScale : 1) *
           (rainbowCam ? rainbowCam.preUpdate() : 1) *
-          (foulCam ? foulCam.timeScale : 1);
+          (foulCam ? foulCam.timeScale : 1) *
+          (state.spQte?.slow ?? 1); // set-piece QTE slow motion (the engine runs slowed itself)
         varReview?.update(state, fxDt);
         const replayView = replay?.view(fxDt);
         if (replayView) world.timeScale = replay.timeScale;

@@ -76,6 +76,7 @@ import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
 import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying } from './skillMoves.js';
 import { WEATHER_RULES } from './weatherRules.js';
+import { preSpQte, postSpQte, stepSpQteSetPiece, spQteTimeScale, cancelSpQte, spQteSnapshot } from './setPieceQte.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -176,6 +177,9 @@ export class MatchEngine {
     this.setPiece = null;
     // After a penalty / direct free kick shot: wall jump + block, whistle hold (setPieces.js)
     this.setPieceLive = null;
+    // Set-piece QTEs: corner header duel / human-run wall jump, + the short free kick's first-time shot (setPieceQte.js)
+    this.spQte = null;
+    this.spFollow = null;
     // A post-foul scuffle holds the restart (scuffle.js)
     this.scuffleHold = false;
     // Klockowy VAR reviews a penalty: the restart waits for the decision (varCore.js)
@@ -392,6 +396,7 @@ export class MatchEngine {
     this.windDown = null;
     this.setPiece = null;
     this.setPieceLive = null;
+    cancelSpQte(this);
     this.cards = [];
     this.sentOff = [];
     this._resetShotCharge('red');
@@ -671,6 +676,7 @@ export class MatchEngine {
     this.scuffleHold = false;
     this.varHold = false;
     clearLiveSetPiece(this);
+    cancelSpQte(this);
     this._resetShotCharge();
 
     const layout = team === 'red' ? KICKOFF_POSITIONS_6V6.redKickoff : KICKOFF_POSITIONS_6V6.blueKickoff;
@@ -737,6 +743,7 @@ export class MatchEngine {
     this.hitStopTimer = 0;
     this.passTargetIds.red = null;
     this.passTargetIds.blue = null;
+    cancelSpQte(this); // a header duel / wall jump left over (players handed back)
     for (const p of this.players) {
       resetAerial(p); // nobody left hanging in a header jump
       p.passTurn = null;
@@ -1243,7 +1250,7 @@ export class MatchEngine {
     });
   }
 
-  _executeLobPass(passer, target, { accuracy = 0.94, isGKDistribution = false, isCorner = false } = {}) {
+  _executeLobPass(passer, target, { accuracy = 0.94, isGKDistribution = false, isCorner = false, aimPoint = null } = {}) {
     if (!passer) return;
     passer.passTurn = null;
 
@@ -1259,6 +1266,11 @@ export class MatchEngine {
       toZ = clamp(passer.pos.z + Math.cos(passer.yaw) * 19, -PITCH.HALF_WIDTH + 2, PITCH.HALF_WIDTH - 2);
     }
 
+    if (aimPoint) {
+      // a set-piece routine (setPieces.js): played to where the runner will meet it
+      toX = aimPoint.x;
+      toZ = aimPoint.z;
+    }
     const spread = (1 - accuracy) * 3.0;
     toX += (Math.random() - 0.5) * spread;
     toZ += (Math.random() - 0.5) * spread;
@@ -2656,6 +2668,7 @@ export class MatchEngine {
     this._resetShotCharge();
     for (const p of this.players) resetAerial(p);
     clearLiveSetPiece(this); // a free kick / penalty went in: the wall comes down
+    cancelSpQte(this);
 
     // Release ball ownership so it settles naturally in the net
     this.ball.ownerId = null;
@@ -2791,6 +2804,7 @@ export class MatchEngine {
     this.stoppageSec = 0;
     this.setPiece = null;
     clearLiveSetPiece(this);
+    cancelSpQte(this);
     this._resetShotCharge();
     // no freeze: the ball runs on and the players wind down until the half-time / full-time handoff
     const level = this.score.red === this.score.blue;
@@ -2914,6 +2928,8 @@ export class MatchEngine {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
       dt *= FEEL_TUNING.HIT_STOP_TIMESCALE;
     }
+    // Set-piece QTE (corner header duel / wall jump): a short slow motion around the moment (setPieceQte.js)
+    dt *= spQteTimeScale(this);
 
     this._tickPlayerTimers(dt);
     stepMomentum(this, dt);
@@ -2973,7 +2989,9 @@ export class MatchEngine {
         return;
       }
       const allActions = consumeAllActions();
+      preSpQte(this, dt, allActions); // wall jump press (a human runs the wall)
       updateSetPiece(this, dt, allActions);
+      stepSpQteSetPiece(this, dt);
       return;
     }
 
@@ -3092,6 +3110,7 @@ export class MatchEngine {
 
     // Consume input edge events for all human teams on this tick
     const allActions = consumeAllActions();
+    preSpQte(this, dt, allActions); // set-piece QTE presses (header duel / wall jump) are taken first
 
     // Players turning onto a pass with the ball (_playPass)
     this._stepPassTurns(dt);
@@ -3166,6 +3185,9 @@ export class MatchEngine {
     // Resolve GK saves, tackle steals, and free ball pickups
     this._resolveBallInteractions();
 
+    // Corner header duel (runs, take-off, the contact), wall-jump clock, short free kick's first-time shot
+    postSpQte(this, dt);
+
     // Track possession time
     const posOwner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
     if (posOwner) {
@@ -3203,7 +3225,8 @@ export class MatchEngine {
       phase: this.phase,
       setPieceType: this.setPiece ? this.setPiece.type : null,
       setPieceTeam: this.setPiece ? this.setPiece.team : null,
-      setPiece: setPieceSnapshot(this.setPiece), // { type, team, takerId, stage, takerSet, ready } | null
+      setPiece: setPieceSnapshot(this.setPiece), // { type, team, takerId, stage, takerSet, ready, rt } | null
+      spQte: spQteSnapshot(this), // corner header duel / wall jump QTE (setPieceQte.js) | null
       clockSec: this.clockSec,
       displayClockSec: this.displayClockSec(), // HUD / scoreboard clock (extra time: 90:00+)
       // seconds of stoppage time played (clockSec stays at the end of the half meanwhile)

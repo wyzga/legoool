@@ -367,6 +367,7 @@ export class ServerSuperDirector {
   // ===========================================================================
   _checkHyperCrossOpportunity() {
     if (this.seq || !this._pendingCross || this._pendingCross.armed) return;
+    if (this.engine.spQte?.kind === 'header' && !this.engine.spQte.done) return; // a set-piece header duel owns this cross
     if (this._clock - this._lastHyperTime < T.HS_COOLDOWN) return;
     const e = this.engine;
     const ball = e.ball;

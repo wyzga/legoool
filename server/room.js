@@ -128,6 +128,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null) {
     setPieceType: state.setPieceType,
     setPieceTeam: state.setPieceTeam,
     setPiece: state.setPiece,
+    spQte: state.spQte, // corner header duel / wall jump QTE (src/game/setPieceQte.js)
     clockSec: r2(state.clockSec),
     displayClockSec: r2(state.displayClockSec),
     stoppageSec: r2(state.stoppageSec),

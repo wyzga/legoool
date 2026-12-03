@@ -1,0 +1,262 @@
+/* Set-piece QTE prompt: corner header duel / wall jump (src/ui/setPieceQteHud.js) */
+
+.spq-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font);
+}
+
+.spq-qte {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.15s,
+    visibility 0s linear 0.15s;
+  will-change: transform;
+}
+
+.spq-root.is-on .spq-qte {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.12s,
+    visibility 0s;
+}
+
+.spq-rings {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.spq-target,
+.spq-closer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+}
+
+.spq-target {
+  border: 5px solid var(--amber);
+  background: radial-gradient(circle, rgba(4, 12, 29, 0.55) 0 52%, rgba(4, 12, 29, 0) 70%);
+  box-shadow:
+    0 0 0 2px rgba(4, 12, 29, 0.6),
+    inset 0 0 0 2px rgba(4, 12, 29, 0.6);
+}
+
+.spq-closer {
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.45);
+  will-change: transform;
+}
+
+.spq-root.is-hot .spq-closer {
+  border-color: var(--amber);
+  box-shadow:
+    0 0 12px rgba(255, 196, 0, 0.85),
+    0 0 0 2px rgba(4, 12, 29, 0.45);
+}
+
+.spq-root.is-hot .spq-target {
+  animation: spq-hot 0.22s ease-in-out infinite alternate;
+}
+
+@keyframes spq-hot {
+  from {
+    box-shadow:
+      0 0 0 2px rgba(4, 12, 29, 0.6),
+      0 0 12px rgba(255, 196, 0, 0.45);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px rgba(4, 12, 29, 0.6),
+      0 0 28px rgba(255, 196, 0, 0.95);
+  }
+}
+
+/* the key glyph in the middle; on touch the whole prompt is the button */
+.spq-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--white);
+  transform: translate(-50%, -50%) scale(1.2);
+  pointer-events: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.spq-root.is-on .spq-btn {
+  pointer-events: auto;
+}
+
+.spq-root.is-touch .spq-btn {
+  width: 96px;
+  height: 96px;
+  transform: translate(-50%, -50%);
+}
+
+.spq-touch {
+  padding: 5px 10px;
+  background: var(--red);
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 0 0 2px rgba(4, 12, 29, 0.6);
+}
+
+.spq-tag {
+  position: absolute;
+  left: 0;
+  top: -78px;
+  transform: translateX(-50%);
+  padding: 3px 16px 4px 12px;
+  background: var(--red);
+  border-left: 4px solid var(--white);
+  font-size: 15px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--white);
+  white-space: nowrap;
+}
+
+.spq-hint {
+  position: absolute;
+  left: 0;
+  top: 56px;
+  transform: translateX(-50%);
+  padding: 3px 12px 4px;
+  background: rgba(4, 12, 29, 0.86);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--white);
+  white-space: nowrap;
+}
+
+/* grade pop, mid-screen */
+.spq-pop {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  padding: 4px 18px 6px;
+  background: rgba(4, 12, 29, 0.86);
+  border-bottom: 4px solid var(--red);
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--white);
+  white-space: nowrap;
+  transform: translate(-50%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.spq-pop.is-on {
+  animation: spq-pop 1.1s var(--ease-out) both;
+}
+
+.spq-pop.g-perfect {
+  color: var(--amber);
+  border-bottom-color: var(--amber);
+}
+
+.spq-pop.g-good {
+  color: var(--ok);
+  border-bottom-color: var(--ok);
+}
+
+.spq-pop.g-weak {
+  color: var(--text-2);
+}
+
+@keyframes spq-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.9);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.06);
+  }
+  26% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+
+@media (max-width: 720px), (max-height: 500px) {
+  .spq-target,
+  .spq-closer {
+    width: 66px;
+    height: 66px;
+  }
+
+  .spq-tag {
+    top: -62px;
+    font-size: 12px;
+    padding: 2px 12px 3px 9px;
+  }
+
+  .spq-hint {
+    top: 44px;
+    font-size: 10px;
+    padding: 2px 8px 3px;
+  }
+
+  .spq-root.is-touch .spq-btn {
+    width: 84px;
+    height: 84px;
+  }
+
+  .spq-pop {
+    top: 22%;
+    font-size: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spq-root.is-hot .spq-target {
+    animation: none;
+  }
+}

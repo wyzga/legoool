@@ -29,6 +29,16 @@
 // so a deflected goal still credits him) and leave a small "live" state behind (updateLiveSetPiece): the
 // wall jumps and can block the ball, and the referee holds the final whistle until the shot is over.
 //
+// Schematy (routines, SET_PIECE_ROUTINES): a human taking a corner picks one with S / A / W (pad A / B / Y,
+// touch: the routine buttons) — 'Bliższy słupek' / 'Dalszy słupek' (a runner attacks that post and the
+// cross is played to where he meets it) or 'Krótko' (a team-mate comes short for a one-two / cross); D (pad
+// X) still crosses it to the stick-aimed team-mate. Direct free kick: D = 'Strzał' (reticle / curl / power
+// as above), A = 'Dośrodkowanie na wbiegającego' (a late run into the box, crossed to him), S = 'Krótko i
+// strzał z dystansu' (square to the short man, who strikes it first time). AI takers pick routines too.
+// The runner's spot changes (he sprints, his marker follows), the taker plays it when the run is timed.
+// A corner / free kick crossed in the air starts the header-duel QTE, a human-run wall the wall-jump QTE
+// (setPieceQte.js).
+//
 // Ends change at half time: every spot here is derived from attackDir / ownGoalX / oppGoalX (sides.js).
 
 import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS } from './constants.js';
@@ -40,6 +50,7 @@ import {
   setBallTouch,
   predictBallCrossing,
   segmentSegmentDistance,
+  computeLobVelocity,
   GRAVITY,
   AIR_DRAG,
 } from './physics.js';
@@ -54,6 +65,15 @@ import {
   gkSkillNorm,
 } from './ai.js';
 import { attackDir, ownGoalX, oppGoalX } from './sides.js';
+import {
+  startHeaderDuel,
+  startWallQte,
+  wallQteStrike,
+  wallQteJump,
+  wallQteJumpOver,
+  wallCoverage,
+  armFirstTimeShot,
+} from './setPieceQte.js';
 
 export const SET_PIECE_TUNING = Object.freeze({
   // Dead ball after it crosses the line: keeps its flight / roll this long, with extra damping (1/s)
@@ -82,7 +102,7 @@ export const SET_PIECE_TUNING = Object.freeze({
   AI_TAKE_MAX: 1.2,
   HUMAN_AUTO_TAKE_SEC: 6.0, // red: no input for this long after ready -> auto-take
   HUMAN_MAX_WAIT_SEC: 12.0, // red: hard cap even while aiming
-  AI_CORNER_SHORT_CHANCE: 0.2,
+  AI_CORNER_ROUTINE: Object.freeze({ near: 0.4, far: 0.4, short: 0.2 }), // AI corner: routine weights
   // Distances the defending side keeps from the ball
   CORNER_MIN_DIST: 9.15,
   THROW_MIN_DIST: 3.8,
@@ -152,11 +172,25 @@ export const SET_PIECE_TUNING = Object.freeze({
   // After the kick
   LIVE_MAX_SEC: 3.0,
   WHISTLE_HOLD_SEC: 2.6, // the referee does not end the half while a penalty / free kick shot is on
+  // Routines (schematy)
+  ROUTINE_RUN_SPEED: 7.2, // run time estimate (u/s) for timing the delivery
+  ROUTINE_RUN_LEAD: 0.15, // the runner gets there this long before the ball
+  ROUTINE_MIN_DELAY: 0.3, // choice -> delivery (s)
+  ROUTINE_MAX_DELAY: 1.3,
+  ROUTINE_GROUND_SPEED: 14, // short pass speed estimate (u/s)
+  ROUTINE_CONTACT_Y: 2.55, // a lobbed routine is aimed so the ball meets the runner at this height
+  AI_FK_SHORT_SHOT: 0.18, // a direct free kick the AI would shoot: sometimes the short routine instead
+  AI_FK_CROSS_RUN: 0.62, // a direct free kick the AI does not shoot: cross to a runner (else short + shot)
+  // vs a human-run wall (setPieceQte.js) the AI mostly tests the jump: a low drive through the wall (goes
+  // under a wall that went up too early) or a shot over a standing wall (a well-timed jump blocks it)
+  AI_FK_LOW_UNDER: 0.3,
+  AI_FK_OVER: 0.5,
 });
 
 const T = SET_PIECE_TUNING;
 
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const humanTeam = (engine, team) => (engine.isHumanTeam ? engine.isHumanTeam(team) : team === 'red');
 
 function gauss() {
   const u = Math.max(1e-6, Math.random());
@@ -765,8 +799,8 @@ function movePlayers(engine, sp, taker, dt) {
     }
     const hurry = isTaker && sp.elapsed > T.TAKER_HURRY_SEC;
     movePlayerToward(p, spot.x, spot.z, dt, {
-      sprint: d > T.SPRINT_DIST || (isTaker && d > 2.5),
-      speedMult: hurry ? 1.35 : d < 3 ? 0.8 : isTaker ? 1.06 : 1.0,
+      sprint: d > T.SPRINT_DIST || spot.run || (isTaker && d > 2.5),
+      speedMult: hurry ? 1.35 : spot.run ? 1.05 : d < 3 ? 0.8 : isTaker ? 1.06 : 1.0,
       arrivalRadius: isTaker ? 0.25 : 0.4,
       facePoint: face,
     });
@@ -825,15 +859,11 @@ function planAiTake(engine, sp, taker) {
   const opps = engine.players.filter((p) => p.team !== taker.team);
   const a = attackDir(taker.team);
   if (sp.type === 'corner') {
-    const edge = mates.find((m) => sp.spots.get(m.id)?.label === 'edge');
-    if (edge && Math.random() < T.AI_CORNER_SHORT_CHANCE) return { kind: 'ground', target: edge };
-    const pen = { x: oppGoalX(taker.team) - a * (PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X), z: 0 };
-    const box = mates
-      .filter((m) => m !== edge)
-      .sort((m1, m2) => dist2(m1.pos, pen) - dist2(m2.pos, pen))
-      .slice(0, 3);
-    const target = box.length ? box[Math.floor(Math.random() * box.length)] : edge || null;
-    return { kind: 'lob', target };
+    // a routine (near post / far post / short): the human defending sees the variety
+    if (!mates.length) return { kind: 'lob', target: null };
+    const w = T.AI_CORNER_ROUTINE;
+    const r = Math.random() * (w.near + w.far + w.short);
+    return { kind: 'routine', id: r < w.near ? 'near' : r < w.near + w.far ? 'far' : 'short' };
   }
   if (sp.type === 'goal_kick') {
     const target = findBestPassTarget(taker, engine.players.filter((p) => p.team === taker.team), opps, a, 0, {
@@ -874,7 +904,7 @@ function handControlToDefender(engine, ref, exclude = [], team = 'red') {
 }
 
 /** Play the ball: the set piece ends and the ball is live from this touch. */
-function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
+function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint = null } = {}) {
   engine.setPiece = null;
   engine.phase = 'playing';
   engine.passTargetId = null;
@@ -899,6 +929,7 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
       accuracy: acc,
       isCorner: sp.type === 'corner' || sp.type === 'free_kick',
       isGKDistribution: isGK,
+      aimPoint, // a routine: where the runner meets it
     });
   } else if (kind === 'through') {
     engine._executeThroughPass(taker, target, { accuracy: acc });
@@ -908,7 +939,199 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false } = {}) {
   // Hand the defending human(s) the defender best placed for the delivery
   const defTeam = taker.team === 'red' ? 'blue' : 'red';
   handControlToDefender(engine, target ? target.pos : ball.pos, [], defTeam);
-  engine._emitEvent({ type: 'set_piece_taken', setPieceType: sp.type, team: sp.team, kind, playerId: taker.id });
+  engine._emitEvent({
+    type: 'set_piece_taken',
+    setPieceType: sp.type,
+    team: sp.team,
+    kind,
+    playerId: taker.id,
+    routine: sp.routine ? sp.routine.id : null,
+  });
+  // a corner / free kick into the box in the air: the header duel (timing QTE when a human is in it)
+  if (kind === 'lob' && (sp.type === 'corner' || sp.type === 'free_kick')) startHeaderDuel(engine, { setPieceType: sp.type });
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Routines (schematy): corners and direct free kicks
+// ---------------------------------------------------------------------------------------------------
+
+/** Routine menu per set-piece type; key = the action that picks it (S pass / A lob / W through / D shoot). */
+export const SET_PIECE_ROUTINES = Object.freeze({
+  corner: Object.freeze([
+    Object.freeze({ id: 'near', label: 'Bliższy słupek', key: 'pass' }),
+    Object.freeze({ id: 'far', label: 'Dalszy słupek', key: 'lob' }),
+    Object.freeze({ id: 'short', label: 'Krótko', key: 'through' }),
+  ]),
+  free_kick: Object.freeze([
+    Object.freeze({ id: 'shot', label: 'Strzał', key: 'shoot' }),
+    Object.freeze({ id: 'cross_run', label: 'Dośrodkowanie na wbiegającego', key: 'lob' }),
+    Object.freeze({ id: 'short_shot', label: 'Krótko i strzał z dystansu', key: 'pass' }),
+  ]),
+});
+
+export function routineLabel(type, id) {
+  return SET_PIECE_ROUTINES[type]?.find((r) => r.id === id)?.label || '';
+}
+
+/** A set-piece lob (corner loft) from `from` aimed at `to`: where it comes down through ROUTINE_CONTACT_Y. */
+function lobContact(from, to) {
+  const v = computeLobVelocity(from.x, from.z, to.x, to.z, 11.4);
+  const h = Math.hypot(v.vx, v.vz) || 1;
+  let x = from.x + (v.vx / h) * 0.85;
+  let z = from.z + (v.vz / h) * 0.85;
+  let y = BALL_RADIUS;
+  let vx = v.vx;
+  let vy = v.vy;
+  let vz = v.vz;
+  const step = 1 / 120;
+  const air = Math.exp(-AIR_DRAG * step);
+  for (let t = step; t < 2.5; t += step) {
+    vy += GRAVITY * step;
+    vx *= air;
+    vz *= air;
+    x += vx * step;
+    y += vy * step;
+    z += vz * step;
+    if (vy < 0 && y <= T.ROUTINE_CONTACT_Y) return { x, z, t };
+  }
+  return { x: to.x, z: to.z, t: 0.75 };
+}
+
+/** Aim point so the lob meets a runner at `dest` at heading height: { aim, contact }. */
+function lobAimFor(from, dest) {
+  let aim = { x: dest.x, z: dest.z };
+  let c = lobContact(from, aim);
+  for (let i = 0; i < 5; i++) {
+    aim = clampToPitch({ x: aim.x + (dest.x - c.x), z: aim.z + (dest.z - c.z) }, 0.3);
+    c = lobContact(from, aim);
+  }
+  return { aim, contact: c };
+}
+
+/** The team-mate who makes the run: about RUN_D away (a real run), preferring the given layout labels. */
+function pickRunner(sp, mates, dest, prefer, short) {
+  let best = null;
+  let bestS = Infinity;
+  for (const m of mates) {
+    const lab = sp.spots.get(m.id)?.label;
+    const d = dist2(m.pos, dest);
+    let s = short ? d : Math.abs(d - 6) + (d < 2.5 ? 4 : 0) + (d > 13 ? 6 : 0);
+    if (prefer.includes(lab)) s -= 2.5;
+    if (s < bestS) {
+      bestS = s;
+      best = m;
+    }
+  }
+  return best;
+}
+
+/** Start a routine: the runner (and his marker) set off, the taker plays it when the run is timed (stepRoutine). */
+function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
+  const team = sp.team;
+  const a = attackDir(team);
+  const gx = oppGoalX(team);
+  const X = (d) => gx - a * d;
+  const ball = sp.restPos;
+  const mates = engine.players.filter((p) => p.team === team && !p.isGK && p.id !== taker.id && !p.sentOff && !p.offPitch);
+  if (!mates.length) {
+    takeSetPiece(engine, sp, taker, 'lob', null, { human: !ai });
+    return;
+  }
+  const s = Math.sign(ball.z) || 1;
+  let dest;
+  let kind = 'lob';
+  let prefer;
+  let short = false;
+  if (id === 'near') {
+    dest = { x: X(2.1), z: s * 1.9 };
+    prefer = ['spot', 'edge'];
+  } else if (id === 'far') {
+    dest = { x: X(3.0), z: -s * 2.6 };
+    prefer = ['spot', 'edge'];
+  } else if (id === 'short') {
+    dest = clampToPitch({ x: ball.x - a * 3.2, z: ball.z - s * 3.8 }, 1.2);
+    kind = 'ground';
+    prefer = ['edge'];
+    short = true;
+  } else if (id === 'cross_run') {
+    const ws = sp.wall?.side || s;
+    dest = { x: X(3.4), z: -ws * 1.2 };
+    prefer = ['edge', 'spot', 'far_post'];
+  } else {
+    // 'short_shot': square to the short man, a step wider and back (room for the first-time strike)
+    let base = null;
+    for (const m of mates) if (sp.spots.get(m.id)?.label === 'short') base = sp.spots.get(m.id);
+    if (!base) base = { x: ball.x - a * 1.0, z: ball.z - s * 3.2 };
+    const side = norm(base.x - ball.x, base.z - ball.z, 0, -s);
+    dest = clampToPitch({ x: ball.x + side.x * 4.2 - a * 1.2, z: ball.z + side.z * 4.2 }, 1.5);
+    kind = 'ground';
+    prefer = ['short'];
+    short = true;
+  }
+  const runner = pickRunner(sp, mates, dest, prefer, short);
+  const dir = norm(dest.x - ball.x, dest.z - ball.z, sp.defaultAim.x, sp.defaultAim.z);
+  if (sp.type === 'free_kick') sp.runupDist = T.TAKER_BEHIND; // he steps up to the ball to play it
+  let aimPoint = null;
+  let runTo = dest;
+  let flightT;
+  if (kind === 'lob') {
+    const behind = sp.runupDist || T.TAKER_BEHIND;
+    const l = lobAimFor({ x: ball.x - dir.x * behind, z: ball.z - dir.z * behind }, dest);
+    aimPoint = l.aim;
+    runTo = clampToPitch({ x: l.contact.x, z: l.contact.z }, 1.0);
+    flightT = l.contact.t;
+  } else {
+    flightT = dist2(ball, dest) / T.ROUTINE_GROUND_SPEED;
+  }
+  sp.spots.set(runner.id, { x: runTo.x, z: runTo.z, label: 'run', run: true });
+  // his marker goes with him (goal-side; at a corner still off the ball)
+  let marker = null;
+  let md = Infinity;
+  for (const o of engine.players) {
+    if (o.team === team || o.isGK || o.sentOff || o.offPitch || sp.wallIds.includes(o.id)) continue;
+    const d = dist2(o.pos, runner.pos);
+    if (d < md) {
+      md = d;
+      marker = o;
+    }
+  }
+  if (marker && md < 7) {
+    const minD = sp.type === 'corner' ? T.CORNER_MIN_DIST : T.FK_MIN_DIST;
+    const ms = keepAway(markSpot(runTo, gx, short ? 1.6 : 0.9), ball.x, ball.z, minD);
+    sp.spots.set(marker.id, { ...clampToPitch(ms, 1.0), label: 'mark', run: true });
+  }
+  const runT = dist2(runner.pos, runTo) / T.ROUTINE_RUN_SPEED;
+  const delay = clamp(runT - flightT + (kind === 'lob' ? T.ROUTINE_RUN_LEAD : 0), T.ROUTINE_MIN_DELAY, T.ROUTINE_MAX_DELAY);
+  sp.routine = { id, kind, runnerId: runner.id, dest: runTo, aimPoint, t: 0, deliverAt: delay, ai };
+  sp.aim = sp.type === 'corner' ? constrainAim(sp, dir.x, dir.z) : dir;
+  if (sp.kick) sp.kick.charging = false;
+  if (engine.passTargetIds) engine.passTargetIds[team] = runner.id;
+  engine._emitEvent({
+    type: 'set_piece_routine',
+    team,
+    setPieceType: sp.type,
+    routine: id,
+    label: routineLabel(sp.type, id),
+    playerId: runner.id,
+    ai,
+  });
+}
+
+/** A routine under way: the taker lines up on the run and plays it on time. */
+function stepRoutine(engine, sp, taker, dt) {
+  const r = sp.routine;
+  r.t += dt;
+  const dir = norm(r.dest.x - sp.restPos.x, r.dest.z - sp.restPos.z, sp.aim.x, sp.aim.z);
+  sp.aim = sp.type === 'corner' ? constrainAim(sp, dir.x, dir.z) : dir;
+  aimTaker(sp, taker, sp.aim, dt);
+  if (r.t < r.deliverAt) return;
+  const runner = engine.players.find((p) => p.id === r.runnerId && !p.sentOff) || null;
+  if (r.kind === 'lob') {
+    takeSetPiece(engine, sp, taker, 'lob', runner, { human: !r.ai, aimPoint: r.aimPoint });
+  } else {
+    takeSetPiece(engine, sp, taker, 'ground', runner, { human: !r.ai });
+    if (r.id === 'short_shot' && runner) armFirstTimeShot(engine, runner, { human: humanTeam(engine, runner.team) });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1034,19 +1257,31 @@ function computeKick(engine, sp, taker, shot, { ai = false, exact = false } = {}
   return { start, vel, curve, target: { z: tz, y: ty }, power: p };
 }
 
-/** Wall capsules at time t after the kick (they jump): [{ id, a, b, r }]. */
-function wallCapsules(engine, ids, t) {
+/**
+ * Wall capsules at time t after the kick: [{ id, a, b, r }]. mode: null = the automatic jump (AI wall),
+ * 'stand' = no jump (the AI plans against a human-run wall), or the wall QTE (setPieceQte.js: what the
+ * wall covers follows the human's timing grade).
+ */
+function wallCapsules(engine, ids, t, mode = null) {
   const out = [];
-  const jump = wallJumpHeight(t);
+  let bottom;
+  let top;
+  let r;
+  if (mode && typeof mode === 'object') {
+    const c = wallCoverage(mode);
+    bottom = c.bottom;
+    top = c.top;
+    r = c.r;
+  } else {
+    const jump = mode === 'stand' ? 0 : wallJumpHeight(t);
+    bottom = T.WALL_BODY_BOTTOM + jump;
+    top = T.WALL_TOP + jump;
+    r = T.WALL_BODY_R;
+  }
   for (const id of ids) {
     const p = engine.players.find((q) => q.id === id);
     if (!p) continue;
-    out.push({
-      id,
-      a: { x: p.pos.x, y: T.WALL_BODY_BOTTOM + jump, z: p.pos.z },
-      b: { x: p.pos.x, y: T.WALL_TOP + jump, z: p.pos.z },
-      r: T.WALL_BODY_R,
-    });
+    out.push({ id, a: { x: p.pos.x, y: bottom, z: p.pos.z }, b: { x: p.pos.x, y: top, z: p.pos.z }, r });
   }
   return out;
 }
@@ -1057,13 +1292,13 @@ function wallJumpHeight(t) {
 }
 
 /** Smallest clearance of a sampled flight past the wall (negative = it hits the wall). */
-function wallClearance(engine, sp, pts) {
+function wallClearance(engine, sp, pts, mode = null) {
   if (!sp.wallIds?.length) return Infinity;
   let best = Infinity;
   for (let i = 1; i < pts.length; i++) {
     const p0 = pts[i - 1];
     const p1 = pts[i];
-    for (const c of wallCapsules(engine, sp.wallIds, p1.t)) {
+    for (const c of wallCapsules(engine, sp.wallIds, p1.t, mode)) {
       const d = segmentSegmentDistance(p0, p1, c.a, c.b).dist - c.r - BALL_RADIUS;
       if (d < best) best = d;
     }
@@ -1085,26 +1320,60 @@ function aiFreeKickPlan(engine, sp, taker) {
   const depth = Math.abs(sp.goalX - ball.x);
   const central = Math.abs(ball.z) / Math.max(1, depth) < 1.1;
   const shootP = dist <= T.FK_AI_SHOT_RANGE && central ? 0.78 : 0.22;
+  // a human runs the wall (setPieceQte.js): shots that clear it standing (a good jump blocks them) or a
+  // low drive at it (under a wall that went up too early)
+  const humanWall = humanTeam(engine, sp.team === 'red' ? 'blue' : 'red') && sp.wallIds?.length > 0;
   if (Math.random() < shootP) {
+    if (Math.random() < T.AI_FK_SHORT_SHOT) return { kind: 'routine', id: 'short_shot' };
     const s = sp.wall?.side || 1;
-    for (let i = 0; i < 16; i++) {
-      const far = Math.random() < 0.62;
-      const shot = {
-        z: far ? -s * (2.2 + Math.random() * 1.0) : s * (1.5 + Math.random() * 1.7),
-        y: 1.0 + Math.random() * 1.6,
-        // far side: curled back in round the wall (curve > 0 bends left of travel); else any curl
-        curl: far && Math.random() < 0.75 ? s * attackDir(sp.team) * (Math.random() < 0.5 ? 1 : 2) : Math.round((Math.random() * 2 - 1) * T.CURL_MAX),
-        power: 0.5 + Math.random() * 0.24,
-      };
-      const k = computeKick(engine, sp, taker, shot, { exact: true });
-      const pts = samplePath(k.start, k.vel, k.curve, sp.goalX);
-      const last = pts[pts.length - 1];
-      if ((last.x - sp.goalX) * Math.sign(sp.goalX - ball.x) < -0.1) continue; // never got there
-      if (wallClearance(engine, sp, pts) > 0.12) return { kind: 'shot', ...shot };
+    const tryShots = (gen, ok) => {
+      for (let i = 0; i < 18; i++) {
+        const shot = gen();
+        const k = computeKick(engine, sp, taker, shot, { exact: true });
+        const pts = samplePath(k.start, k.vel, k.curve, sp.goalX);
+        const last = pts[pts.length - 1];
+        if ((last.x - sp.goalX) * Math.sign(sp.goalX - ball.x) < -0.1) continue; // never got there
+        if (ok(pts)) return { kind: 'shot', ...shot };
+      }
+      return null;
+    };
+    if (humanWall) {
+      const r = Math.random();
+      let plan = null;
+      if (r < T.AI_FK_LOW_UNDER) {
+        plan = tryShots(
+          () => ({ z: s * (0.8 + Math.random() * 2.6), y: 0.3 + Math.random() * 0.3, curl: 0, power: 0.72 + Math.random() * 0.12 }),
+          (pts) => wallClearance(engine, sp, pts, 'stand') < 0 && wallClearance(engine, sp, pts, { grade: 'early' }) > 0.05
+        );
+      } else if (r < T.AI_FK_LOW_UNDER + T.AI_FK_OVER) {
+        plan = tryShots(
+          () => ({
+            z: s * (1.2 + Math.random() * 2.1),
+            y: 1.7 + Math.random() * 1.0,
+            curl: Math.round((Math.random() * 2 - 1) * T.CURL_MAX),
+            power: 0.5 + Math.random() * 0.25,
+          }),
+          (pts) => wallClearance(engine, sp, pts, 'stand') > 0.12 && wallClearance(engine, sp, pts, { grade: 'perfect' }) < 0
+        );
+      }
+      if (plan) return plan;
     }
+    const plan = tryShots(
+      () => {
+        const far = Math.random() < 0.62;
+        return {
+          z: far ? -s * (2.2 + Math.random() * 1.0) : s * (1.5 + Math.random() * 1.7),
+          y: 1.0 + Math.random() * 1.6,
+          // far side: curled back in round the wall (curve > 0 bends left of travel); else any curl
+          curl: far && Math.random() < 0.75 ? s * attackDir(sp.team) * (Math.random() < 0.5 ? 1 : 2) : Math.round((Math.random() * 2 - 1) * T.CURL_MAX),
+          power: 0.5 + Math.random() * 0.24,
+        };
+      },
+      (pts) => wallClearance(engine, sp, pts, humanWall ? 'stand' : null) > 0.12
+    );
+    if (plan) return plan;
   }
-  const target = pickTarget(engine, taker, norm(sp.goalX - ball.x, -ball.z), 'lob');
-  return { kind: 'lob', target };
+  return { kind: 'routine', id: Math.random() < T.AI_FK_CROSS_RUN ? 'cross_run' : 'short_shot' };
 }
 
 /** The defending keeper on a penalty: commits at the strike. side: -1 / 0 / +1 (world z sign). */
@@ -1178,6 +1447,7 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
   const ball = engine.ball;
   const keeper = engine.players.find((p) => p.team !== sp.team && p.isGK) || null;
   const wallIds = sp.wallIds.slice();
+  const wallQte = wallQteStrike(engine); // a human runs the wall: his timing decides what it covers
 
   engine.setPiece = null;
   engine.phase = 'playing';
@@ -1275,6 +1545,7 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     holdWhistle: true,
     shotSeq: ball.shotSeq,
     pendingDive,
+    wallQte,
   };
 
   if (k.power >= 0.84) engine._hitStop?.(0.05);
@@ -1401,6 +1672,11 @@ function executePlan(engine, sp, taker, plan, { ai }) {
     const dir = aimDirTo(sp, plan.z);
     sp.aim = dir;
     startRunup(sp, taker, dir, () => takeShotPiece(engine, sp, taker, plan, { ai }));
+    startWallQte(engine, sp); // a human runs the wall: the jump is his to time (stretches the run-up a little)
+    return;
+  }
+  if (plan.kind === 'routine') {
+    startRoutine(engine, sp, taker, plan.id, { ai });
     return;
   }
   // free kick played short / crossed: an ordinary set-piece pass
@@ -1450,10 +1726,8 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
       return;
     }
     if (sp.type === 'free_kick' && (actions.passPressed || actions.lobPressed)) {
-      const kind = actions.passPressed ? 'ground' : 'lob';
-      const short = engine.players.find((p) => p.team === taker.team && sp.spots.get(p.id)?.label === 'short');
-      const target = kind === 'ground' && short ? short : pickTarget(engine, taker, sp.aim, kind);
-      executePlan(engine, sp, taker, { kind, target }, { ai: false });
+      // routines: S 'Krótko i strzał z dystansu', A 'Dośrodkowanie na wbiegającego'
+      executePlan(engine, sp, taker, { kind: 'routine', id: actions.passPressed ? 'short_shot' : 'cross_run' }, { ai: false });
       return;
     }
     if (sp.idleSec >= T.HUMAN_SHOT_AUTO_SEC || sp.readyElapsed >= T.HUMAN_SHOT_MAX_WAIT) {
@@ -1520,6 +1794,18 @@ export function updateSetPiece(engine, dt, actions) {
   }
 
   stepSetPieceBall(engine, sp, taker, dt);
+
+  // a routine under way (schematy): the runs are on, the taker plays it on time
+  if (sp.routine) {
+    stepRoutine(engine, sp, taker, dt);
+    if (engine.setPiece) {
+      for (const p of engine.players) {
+        p.isControlled = isCtrl(p.id);
+        p.isPassTarget = engine.passTargetIds ? p.id === engine.passTargetIds[p.team] : p.id === engine.passTargetId;
+      }
+    }
+    return;
+  }
 
   // run-up to a penalty / free kick: nothing else moves the taker
   if (sp.runup) {
@@ -1598,6 +1884,12 @@ export function updateSetPiece(engine, dt, actions) {
   sp.idleSec += dt;
 
   if (human) {
+    // corner routines: S 'Bliższy słupek', A 'Dalszy słupek', W 'Krótko' (D: cross to the aimed team-mate)
+    if (sp.type === 'corner' && (takerActions.passPressed || takerActions.lobPressed || takerActions.throughPressed)) {
+      const id = takerActions.passPressed ? 'near' : takerActions.lobPressed ? 'far' : 'short';
+      startRoutine(engine, sp, taker, id, { ai: false });
+      return;
+    }
     const pressed = takerActions.passPressed || takerActions.throughPressed || takerActions.lobPressed || takerActions.shootPressed;
     if (pressed) {
       const kind = takerActions.passPressed ? 'ground' : takerActions.throughPressed ? 'through' : 'lob';
@@ -1606,14 +1898,16 @@ export function updateSetPiece(engine, dt, actions) {
     }
     if (sp.idleSec >= T.HUMAN_AUTO_TAKE_SEC || sp.readyElapsed >= T.HUMAN_MAX_WAIT_SEC) {
       const plan = planAiTake(engine, sp, taker);
-      takeSetPiece(engine, sp, taker, plan.kind, plan.target);
+      if (plan.kind === 'routine') startRoutine(engine, sp, taker, plan.id, { ai: true });
+      else takeSetPiece(engine, sp, taker, plan.kind, plan.target);
     }
     return;
   }
 
   if (!sp.aiPlan) sp.aiPlan = planAiTake(engine, sp, taker);
   if (sp.readyElapsed >= sp.aiTakeAt) {
-    takeSetPiece(engine, sp, taker, sp.aiPlan.kind, sp.aiPlan.target);
+    if (sp.aiPlan.kind === 'routine') startRoutine(engine, sp, taker, sp.aiPlan.id, { ai: true });
+    else takeSetPiece(engine, sp, taker, sp.aiPlan.kind, sp.aiPlan.target);
   }
 }
 
@@ -1645,7 +1939,7 @@ function wallContact(engine, live, dt) {
     y: Math.max(BALL_RADIUS, ball.pos.y + ball.vel.y * dt + 0.5 * GRAVITY * dt * dt),
     z: ball.pos.z + ball.vel.z * dt,
   };
-  for (const c of wallCapsules(engine, live.wallIds, live.t)) {
+  for (const c of wallCapsules(engine, live.wallIds, live.t, live.wallQte || null)) {
     const hit = segmentSegmentDistance(p0, p1, c.a, c.b);
     if (hit.dist > c.r + BALL_RADIUS) continue;
     const p = engine.players.find((q) => q.id === c.id);
@@ -1695,9 +1989,9 @@ export function updateLiveSetPiece(engine, dt) {
   if (!live) return;
   live.t += dt;
   const ball = engine.ball;
-  // the wall: in the air for WALL_JUMP_SEC, then the players are free again
-  const jump = wallJumpHeight(live.t);
-  const jumpOver = live.t >= T.WALL_JUMP_DELAY + T.WALL_JUMP_SEC;
+  // the wall: in the air for WALL_JUMP_SEC (a human-run wall: when he sent it up), then the players are free again
+  const jump = live.wallQte ? wallQteJump(live.wallQte, live.t) : wallJumpHeight(live.t);
+  const jumpOver = live.wallQte ? wallQteJumpOver(live.wallQte, live.t) : live.t >= T.WALL_JUMP_DELAY + T.WALL_JUMP_SEC;
   for (const id of live.wallIds) {
     const p = engine.players.find((q) => q.id === id);
     if (!p) continue;
@@ -1743,6 +2037,7 @@ export function setPieceSnapshot(sp) {
     stage: sp.stage,
     takerSet: sp.takerSet,
     ready: sp.ready,
+    rt: sp.routine ? sp.routine.id : null, // routine under way (schematy)
   };
   if (isShotSetPiece(sp)) {
     const k = sp.kick;
