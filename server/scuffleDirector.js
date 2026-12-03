@@ -1,12 +1,18 @@
-// ZWARCIE online (server-authoritative). The rules are scuffleCore.js (the same as offline); here both
-// sides are human and both get the choice:
-//   - USPOKÓJ (pass: S / pad A / touch): every press of either player cools the heat;
-//   - ODEPCHNIJ (shoot: D / Space / pad X / touch): that player's man shoves a rival — a yellow card for
-//     him and +1 SUPER ODBIÓR shield for that side (ServerSuperDirector). The first shove ends the choice.
+// ZWARCIE online (server-authoritative). The rules are scuffleCore.js + scuffleRhythm.js (the same as
+// offline); here both sides are human and play RYTMICZNA PRZEPYCHANKA against each other in real time:
+//   - USPOKÓJ (HOLD pass: S / pad A / touch / the panel; RemoteInput HOLD_PASS): the composure meter;
+//   - ODEPCHNIJ (shoot presses: D / Space / pad X / touch) on the beat: the shove meter; full: that
+//     player's man shoves a rival — a yellow card for him and +1 SUPER ODBIÓR shield for that side
+//     (ServerSuperDirector).
+// The beat runs on the server's clock (the core's t, in the snapshot as `bt`; the clients run their pulse
+// ahead of the snapshot by their one-way latency). A press is judged at its arrival time minus the
+// one-way latency the client reports in its input packets (`lat`, ms; capped) and with a slightly wider
+// window (NET_SLACK).
 // Online clients play the foul without the slow-mo close-up, so the scuffle starts a short beat after the
 // whistle. room.js: handleEvent(evt) for every engine event, preStep(realDt) before engine.update,
 // snapshot() into compactState as `scuffle`, events go out with the state.
 import { ScuffleCore } from '../src/game/scuffleCore.js';
+import { RHYTHM_TUNING } from '../src/game/scuffleRhythm.js';
 
 export const SCUFFLE_NET_TUNING = Object.freeze({
   START_DELAY: 1.1, // real s after the foul (the whistle and the referee's run)
@@ -33,7 +39,7 @@ export class ServerScuffleDirector {
           for (const team of TEAMS) this._presses(team);
           this._emit({ type: 'scuffle_start', center: { ...this.core.center } });
         },
-        onCalm: (team) => this._emit({ type: 'scuffle_calm', team }),
+        onBeat: (team, grade) => this._emit({ type: 'scuffle_beat', team, grade }),
         onShove: (team) => this._emit({ type: 'scuffle_shove', team }),
         onShoveHit: (team) => this._emit({ type: 'scuffle_hit', team }),
         onEnd: (info) => this._onEnd(info),
@@ -74,19 +80,31 @@ export class ServerScuffleDirector {
       return;
     }
     // the engine leaves the buttons alone while it holds the restart: read them here, both sides
-    const pressed = {};
-    for (const team of TEAMS) pressed[team] = this._presses(team);
-    if (core.choosing) {
-      // a shove beats any calming in the same tick; both shoving in the same tick: a coin toss
-      const shovers = TEAMS.filter((t) => pressed[t].shove);
-      if (shovers.length) {
-        if (shovers.length > 1) shovers.sort(() => Math.random() - 0.5);
-        core.shove(shovers[0]);
-      } else {
-        for (const team of TEAMS) if (pressed[team].calm) core.calm(team);
-      }
+    const step = Math.min(dt, 0.05);
+    let inputs = null;
+    if (core.choosing) inputs = {};
+    for (const team of TEAMS) {
+      const p = this._presses(team);
+      if (!inputs) continue;
+      const inp = this.engine.getInput?.(team);
+      inputs[team] = {
+        shove: p.shove,
+        // arrived during the last tick (half of it on average), sent one-way latency ago
+        lag: this._latency(inp) + step * 0.5,
+        slack: RHYTHM_TUNING.NET_SLACK,
+        calmEdge: p.calm,
+        held: Boolean(inp?.isPassHeld?.()),
+      };
     }
-    core.step(Math.min(dt, 0.05));
+    // the duel judges and decides (a full shove meter beats a full composure meter in the same tick)
+    core.step(step, inputs);
+  }
+
+  /** One-way latency (s) the side's client reports in its packets (`lat`, ms), capped. */
+  _latency(inp) {
+    const ms = inp?.latMs;
+    const s = typeof ms === 'number' && Number.isFinite(ms) ? ms / 1000 : RHYTHM_TUNING.NET_LAT_DEFAULT;
+    return Math.max(0, Math.min(RHYTHM_TUNING.NET_LAT_MAX, s));
   }
 
   _onEnd(info) {

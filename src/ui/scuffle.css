@@ -98,31 +98,39 @@
   box-shadow: 0 0 12px rgba(255, 80, 40, 0.9);
 }
 
-/* the two choices */
-.sc-choices {
+/* RYTMICZNA PRZEPYCHANKA: USPOKÓJ | beat ring | ODEPCHNIJ */
+.sc-duel {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
 }
 
 .sc-choice {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
   min-width: 196px;
   height: 58px;
-  padding: 0 16px 0 12px;
+  padding: 0 16px 6px 12px;
   border: 0;
+  border-radius: 0;
   background: rgba(4, 12, 29, 0.92);
   color: #fff;
   font: inherit;
   text-align: left;
   cursor: pointer;
   pointer-events: none; /* clickable only while the panel is up (below): never swallows clicks under it */
-  box-shadow: inset 0 -3px 0 var(--sc-accent, #fff), 0 8px 24px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   transition: background-color 0.12s, opacity 0.2s;
 }
 
-.sc-layer.is-visible .sc-choice {
+.sc-layer.is-visible .sc-choice,
+.sc-layer.is-visible .sc-beat {
   pointer-events: auto;
 }
 
@@ -132,13 +140,18 @@
 
 .sc-shove {
   --sc-accent: var(--red, #c8102e);
+  justify-content: flex-end;
+  text-align: right;
+  flex-direction: row-reverse;
+  padding: 0 12px 6px 16px;
 }
 
 .sc-choice:hover {
   background: var(--ink-700, #153266);
 }
 
-.sc-choice:focus-visible {
+.sc-choice:focus-visible,
+.sc-beat:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
@@ -150,6 +163,41 @@
 @keyframes scHit {
   0% { transform: scale(0.94); background: var(--ink-600, #1e4181); }
   100% { transform: scale(1); }
+}
+
+/* the meter along the bottom edge of each choice */
+.sc-meter {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.sc-meter i,
+.sc-mini i {
+  position: absolute;
+  inset: 0;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  background: var(--sc-accent, #fff);
+  transition: transform 0.1s linear;
+}
+
+.sc-shove .sc-meter i {
+  transform-origin: 100% 50%;
+}
+
+/* holding USPOKÓJ: the button glows calm-blue and breathes */
+.sc-layer.is-holding .sc-calm {
+  background: #0d2f4a;
+  box-shadow: inset 0 0 0 2px #7ce8ff, 0 0 22px rgba(124, 232, 255, 0.45);
+}
+
+.sc-layer.is-holding .sc-calm .sc-meter i {
+  box-shadow: 0 0 10px #7ce8ff;
 }
 
 .sc-copy {
@@ -174,6 +222,11 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-2, #b4c1d9);
+  white-space: nowrap;
+}
+
+.sc-shove .sc-copy small {
+  color: #ff8a9a;
 }
 
 .sc-key {
@@ -181,12 +234,164 @@
   flex: none;
 }
 
-/* on touch the relabelled action buttons are the controls: no key glyphs */
+/* the beat ring (also a tap target: ODEPCHNIJ) */
+.sc-beat {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgba(4, 12, 29, 0.86);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  font: inherit;
+  overflow: visible;
+}
+
+.sc-beat-target,
+.sc-beat-closer,
+.sc-beat-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.sc-beat-target {
+  width: 52px;
+  height: 52px;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  box-sizing: border-box;
+  transition: border-color 0.08s, box-shadow 0.08s;
+}
+
+.sc-beat-closer {
+  width: 52px;
+  height: 52px;
+  border: 2px solid var(--red, #c8102e);
+  box-sizing: border-box;
+  opacity: 0.9;
+}
+
+.sc-beat-core {
+  width: 30px;
+  height: 30px;
+  background: var(--red, #c8102e);
+  box-shadow: 0 0 14px rgba(200, 16, 46, 0.7);
+}
+
+.sc-layer.is-hot-beat .sc-beat-target {
+  border-color: var(--amber, #f5b833);
+  box-shadow: 0 0 16px rgba(245, 184, 51, 0.85), inset 0 0 10px rgba(245, 184, 51, 0.5);
+}
+
+/* the grade pops over the ring */
+.sc-beat-grade {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translate(-50%, 4px) scale(0.9);
+  padding: 2px 8px;
+  background: #fff;
+  color: var(--ink, #0a1f44);
+  font-size: 13px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s, transform 0.16s var(--ease-out, ease-out);
+}
+
+.sc-layer.g-pop .sc-beat-grade {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.sc-layer.g-good .sc-beat-grade {
+  background: var(--amber, #f5b833);
+}
+
+.sc-layer.g-miss .sc-beat-grade {
+  background: #4a5873;
+  color: #fff;
+}
+
+/* the rival's meters */
+.sc-rival {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
+  background: rgba(4, 12, 29, 0.86);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2, #b4c1d9);
+}
+
+.sc-rival-tag {
+  color: #fff;
+  font-style: italic;
+  font-weight: 900;
+}
+
+.sc-rival-m {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sc-rival-m em {
+  font-style: normal;
+}
+
+.sc-rival-calm {
+  --sc-accent: #7ce8ff;
+}
+
+.sc-rival-shove {
+  --sc-accent: var(--red, #c8102e);
+}
+
+.sc-mini {
+  position: relative;
+  display: inline-block;
+  width: 70px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.sc-rule {
+  padding: 2px 10px;
+  background: rgba(4, 12, 29, 0.7);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-2, #b4c1d9);
+}
+
+/* on touch / mouse the panel itself is the control: no key glyphs on touch */
 .sc-layer[data-device='touch'] .sc-key {
   display: none;
 }
 
-.sc-layer.is-locked .sc-choice {
+.sc-layer.is-locked .sc-choice,
+.sc-layer.is-locked .sc-beat {
   pointer-events: none;
 }
 
@@ -226,8 +431,10 @@
   background: var(--amber, #f5b833);
 }
 
-.sc-layer.is-result .sc-choices,
-.sc-layer.is-result .sc-heat {
+.sc-layer.is-result .sc-duel,
+.sc-layer.is-result .sc-heat,
+.sc-layer.is-result .sc-rival,
+.sc-layer.is-result .sc-rule {
   opacity: 0.25;
 }
 
@@ -333,8 +540,42 @@
     width: 150px;
   }
   .sc-choice {
-    min-width: 150px;
+    min-width: 0;
     height: 46px;
+    padding: 0 10px 5px 8px;
+    gap: 7px;
+  }
+  .sc-shove {
+    padding: 0 8px 5px 10px;
+  }
+  .sc-duel {
+    gap: 6px;
+  }
+  .sc-beat {
+    width: 62px;
+    height: 62px;
+  }
+  .sc-beat-target,
+  .sc-beat-closer {
+    width: 40px;
+    height: 40px;
+  }
+  .sc-beat-core {
+    width: 22px;
+    height: 22px;
+  }
+  .sc-rival {
+    padding: 2px 8px;
+    font-size: 9px;
+  }
+  .sc-mini {
+    width: 48px;
+  }
+  .sc-rule {
+    display: none;
+  }
+  .sc-panel {
+    gap: 5px;
   }
   .sc-copy b {
     font-size: 17px;

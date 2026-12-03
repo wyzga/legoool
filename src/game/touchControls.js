@@ -38,7 +38,8 @@ const LABELS = {
   'seq-pick': { shoot: 'Samolot', pass: 'Ślizg', through: '', lob: 'Całus', sprint: '', skill: '', finesse: '' },
   'seq-skip': { shoot: '', pass: 'Pomiń', through: '', lob: '', sprint: '', skill: '', finesse: '' },
   'seq-wait': { shoot: '', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
-  // post-foul scuffle (scuffle.js): mash PODANIE to calm it down, STRZAŁ shoves a rival (a card)
+  // post-foul scuffle (scuffle.js, RYTMICZNA PRZEPYCHANKA): HOLD PODANIE to calm it down, tap STRZAŁ on
+  // the beat to shove a rival (a card)
   'seq-scuffle': { shoot: 'Odepchnij', pass: 'Uspokój', through: '', lob: '', sprint: '', skill: '', finesse: '' },
 };
 

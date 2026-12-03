@@ -1,11 +1,19 @@
 // ZWARCIE online, client side. The server (server/scuffleDirector.js + game/scuffleCore.js) runs the
 // scuffle and moves the players; this only stages it from the snapshot's `scuffle` field plus the
-// scuffle_* events: the ZWARCIE panel (both players get USPOKÓJ / ODEPCHNIJ), the orbiting camera, the
-// shoving poses and the sounds. The buttons are the normal ones (pass = USPOKÓJ, shoot = ODEPCHNIJ, sent
-// to the server like any press); a click on the panel queues the same press.
+// scuffle_* events: the ZWARCIE panel with RYTMICZNA PRZEPYCHANKA (my meters, the rival's, the beat
+// ring), the beat drum, the orbiting camera, the shoving poses and the sounds. The buttons are the normal
+// ones (hold pass = USPOKÓJ: the HOLD_PASS bit; shoot = ODEPCHNIJ: a press), sent to the server like any
+// input; the panel queues the same (decoratePacket adds a panel hold and our one-way latency).
 //
-// main.js: update(state, dt) before world.syncState, handleEvent(evt), startMatch(myTeam), stop().
+// The beat: the server's duel clock arrives as snapshot `bt`; we run our pulse AHEAD of the snapshot by
+// the one-way latency (ping / 2), so the ring closes when the beat happens on the server's clock; the
+// server takes the same latency off the arrival time of our press (scuffleDirector.js).
+//
+// main.js: onSnapshot(rawState, recvMs) for every received state, update(state, dt) before
+// world.syncState, decoratePacket(pkt) on every input packet, handleEvent(evt), startMatch(myTeam), stop().
 import { scuffleLimbs } from '../game/scuffleCore.js';
+import { beatAt, RHYTHM_TUNING } from '../game/scuffleRhythm.js';
+import { HOLD_PASS } from '../game/remoteInput.js';
 import { ScuffleCamera, scuffleToast } from '../game/scuffle.js';
 import { applyLimbs } from '../game/superShotVariants.js';
 import { ScuffleHud } from '../ui/scuffleHud.js';
@@ -17,16 +25,26 @@ export class OnlineScuffle {
    * @param {object} [o.audio]
    * @param {() => object} [o.input]  the local InputController (panel clicks queue presses on it)
    * @param {(text: string, ms?: number) => void} [o.onToast]
+   * @param {() => (number | null)} [o.getPing]  round trip (ms) to the server
    */
-  constructor({ world, audio = null, input = null, onToast = null } = {}) {
+  constructor({ world, audio = null, input = null, onToast = null, getPing = null } = {}) {
     this.world = world;
     this.audio = audio;
     this._input = typeof input === 'function' ? input : () => input;
     this.onToast = onToast;
+    this.getPing = getPing;
     this.myTeam = 'red';
+    this.panelHeld = false;
+    this._anchor = null; // { bt, at }: the newest duel clock from the server and when it arrived
+    this.beatT = null; // our running estimate of the server's duel clock now
+    this._lastBeatIdx = -1;
     this.hud = new ScuffleHud({
-      onCalm: () => this._press('passPressed'),
-      onShove: () => this._press('shootPressed'),
+      onPress: (kind, down) => {
+        if (kind === 'calm') {
+          if (down && !this.panelHeld) this._press('passPressed');
+          this.panelHeld = Boolean(down) && this.choosing;
+        } else if (down) this._press('shootPressed');
+      },
     });
     this.cam = new ScuffleCamera(world);
     this.on = false;
@@ -34,6 +52,12 @@ export class OnlineScuffle {
     this.t = 0;
     this._actors = new Map(); // id -> { ph, w, pushT, hitT, visual, fn }
     this._locked = false;
+    try {
+      // Debug (?debug=1): window.__scuffleOnline — the presenter (beatT, snap, oneWay())
+      if (new URLSearchParams(window.location.search).get('debug') === '1') window.__scuffleOnline = this;
+    } catch {
+      // no window
+    }
   }
 
   /** Touch buttons: 'scuffle' while the choice is open. */
@@ -58,12 +82,36 @@ export class OnlineScuffle {
     inp.pending[key] = true;
   }
 
+  /** One-way latency (s) to the server: half the measured round trip. */
+  oneWay() {
+    const ping = this.getPing?.();
+    const ms = typeof ping === 'number' && Number.isFinite(ping) ? ping / 2 : RHYTHM_TUNING.NET_LAT_DEFAULT * 1000;
+    return Math.max(0, Math.min(250, ms)) / 1000;
+  }
+
+  /** Every received state (not the interpolated one): the duel clock's anchor. */
+  onSnapshot(state, recvMs = performance.now()) {
+    const s = state?.scuffle;
+    if (s && typeof s.bt === 'number') this._anchor = { bt: s.bt, at: recvMs };
+  }
+
+  /** Every input packet while the duel runs: our one-way latency and the panel's USPOKÓJ hold. */
+  decoratePacket(pkt) {
+    if (!pkt || !this.choosing) return pkt;
+    pkt.lat = Math.round(this.oneWay() * 1000);
+    if (this.panelHeld) pkt.hold = (pkt.hold | 0) | HOLD_PASS;
+    return pkt;
+  }
+
   handleEvent(ev) {
     if (!ev?.type?.startsWith?.('scuffle_')) return;
     const mine = ev.team === this.myTeam;
     switch (ev.type) {
-      case 'scuffle_calm':
-        if (mine) this.hud.pulse('calm');
+      case 'scuffle_beat':
+        if (mine) {
+          this.hud.grade(ev.grade);
+          if (ev.grade === 'perfect' || ev.grade === 'good') this.audio?.playScuffleBeat?.(ev.grade === 'perfect' ? 'perfect' : 'hit');
+        }
         break;
       case 'scuffle_shove':
         if (mine) this.hud.pulse('shove');
@@ -99,7 +147,28 @@ export class OnlineScuffle {
     }
     this.snap = snap;
     this.t += d;
-    if (this.choosing) this.hud.setHeat(snap.heat);
+    if (this.choosing) {
+      this.hud.setHeat(snap.heat);
+      this._stepBeat(d);
+      const inp = this._input();
+      this.hud.setDevice(inp?.lastInputSource || 'keyboard', Boolean(inp?.getGamepadInfo?.()?.isPlayStation));
+      const du = snap.duel;
+      if (du) {
+        const me = this.myTeam;
+        const foe = me === 'red' ? 'blue' : 'red';
+        // my hold shows at once (the server's meter follows a round trip later)
+        // (a hold already on when the scuffle started counts after a release, as on the server)
+        const held = Boolean(inp?.isPassHeld?.() || this.panelHeld);
+        if (!held) this._holdArmed = true;
+        this.hud.setMeters({
+          mine: { shove: du.sh?.[me], calm: du.co?.[me] },
+          rival: { shove: du.sh?.[foe], calm: du.co?.[foe] },
+          holding: held && (this._holdArmed || Boolean(du.ho?.[me])),
+        });
+      }
+    } else {
+      this.panelHeld = false;
+    }
     if (snap.shover && !this._locked) {
       this.hud.lock('shove');
       this._locked = true;
@@ -124,9 +193,33 @@ export class OnlineScuffle {
     this.cam.step(d);
   }
 
+  /** Our estimate of the server's duel clock: the newest anchor + its age + the one-way latency, smoothed. */
+  _stepBeat(d) {
+    const a = this._anchor;
+    if (!a) return;
+    const est = a.bt + (performance.now() - a.at) / 1000 + this.oneWay();
+    if (this.beatT == null || Math.abs(est - this.beatT) > 0.25) this.beatT = est;
+    else this.beatT += d + (est - this.beatT) * Math.min(1, d * 5);
+    this.hud.setBeat(this.beatT);
+    // the drum
+    const t = this.beatT;
+    if (t >= RHYTHM_TUNING.FIRST_BEAT - 0.02) {
+      const b = beatAt(t + 0.02);
+      const idx = b.off >= 0 ? b.idx : b.idx - 1;
+      if (idx > this._lastBeatIdx) {
+        this._lastBeatIdx = idx;
+        this.audio?.playScuffleBeat?.(idx % 4 === 0 ? 'accent' : 'beat');
+      }
+    }
+  }
+
   _begin(snap) {
     this.on = true;
     this.t = 0;
+    this.beatT = null;
+    this._lastBeatIdx = -1;
+    this.panelHeld = false;
+    this._holdArmed = false;
     this._locked = false;
     this._gotResult = false;
     this.snap = snap;
@@ -178,6 +271,9 @@ export class OnlineScuffle {
     this.cam.release();
     this.on = false;
     this.snap = null;
+    this._anchor = null;
+    this.beatT = null;
+    this.panelHeld = false;
   }
 
   dispose() {

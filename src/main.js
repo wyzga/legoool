@@ -1146,6 +1146,7 @@ async function bootstrap() {
       audio,
       input: () => engine?.input,
       onToast: (text, ms) => matchHud?.showToast(text, ms),
+      getPing: () => onlineClient?.pingMs ?? null,
     });
 
     const handleOnlineServerEvents = (events) => {
@@ -1299,6 +1300,7 @@ async function bootstrap() {
       onMatchStart: (msg) => startOnlineMatch(msg),
       onState: (state, events) => {
         onlineInterp.push(state, performance.now());
+        onlineScuffle?.onSnapshot(state, performance.now()); // the duel's beat clock
         if (events) handleOnlineServerEvents(events);
       },
       onPeerDisconnected: (m) => {
@@ -1531,6 +1533,7 @@ async function bootstrap() {
         const basis = world.getScreenBasis?.();
         if (basis) engine.setScreenBasis?.(basis);
         const pkt = packInputFrame(engine.input);
+        onlineScuffle?.decoratePacket(pkt); // ZWARCIE duel: our latency + the panel's USPOKÓJ hold
         const hasEdge = (pkt.edge | 0) !== 0;
         if (hasEdge || now - onlineLastInputMs >= 25) {
           onlineLastInputMs = now;
