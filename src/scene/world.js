@@ -12,6 +12,7 @@ import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfT
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
+import { PlayCues } from './playCues.js';
 
 // |z| (towards the camera side) beyond which a cinematic camera is inside the cut stand (rows start ~25)
 const CUTAWAY_CAMERA_Z = 24;
@@ -89,6 +90,8 @@ export class LegoNightWorld {
     this.playersGroup = new THREE.Group();
     this.playersGroup.name = 'PlayersGroup';
     this.matchGroup.add(this.playersGroup);
+    // KLEPKA / OD TYŁU! badges over players (playCues.js)
+    this.playCues = new PlayCues(this.matchGroup);
 
     // Maps for fast 1-to-1 sync regardless of exact player id format
     this.playerVisuals = [];
@@ -262,6 +265,9 @@ export class LegoNightWorld {
       // Name tags: only the human-controlled player, plus a teammate a pass is travelling to
       const humanTeam = players.find((p) => p.isControlled)?.team ?? null;
       const passTargetId = matchState.ball?.passTargetId ?? null;
+      // klepka runner badge + slide-from-behind warning (its result colours the control ring below)
+      this.playCues.update(matchState, humanTeam, this.elapsed, (ps) => this._findVisualForState(ps), Boolean(this.hideDecor));
+      const foulRiskId = this.playCues.risk?.defenderId ?? null;
       for (let i = 0; i < players.length; i++) {
         const pState = players[i];
         const visual = this._findVisualForState(pState);
@@ -278,6 +284,8 @@ export class LegoNightWorld {
         if (visual) {
           visual.sync(pState, step, {
             shotCharge: pState.isControlled ? shotCharge : 0,
+            shotSweet: pState.isControlled ? matchState.shotSweet || null : null,
+            foulRisk: foulRiskId != null && pState.id === foulRiskId,
             incomingPass:
               passTargetId != null && pState.id === passTargetId && pState.team === humanTeam,
             superReady: Boolean(this.superShotReady && pState.isControlled && pState.hasBall),
@@ -316,6 +324,7 @@ export class LegoNightWorld {
       );
     } else {
       // Keep celebratory particles decaying smoothly even if matchState is null
+      this.playCues.update(null, null, this.elapsed, () => null, true);
       this.ballVisual.update(null, step, this.cameraController.camera);
       this.brickFx.update(null, step, this.cameraController.camera, realStep);
     }
@@ -542,6 +551,7 @@ export class LegoNightWorld {
     this._clearPlayers();
     this.ballVisual.dispose();
     this.brickFx.dispose();
+    this.playCues?.dispose();
     this.playerFactory.dispose();
     this.stadium.dispose(this.scene);
     this.weather?.dispose();

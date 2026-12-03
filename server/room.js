@@ -184,10 +184,12 @@ function compactState(state, superSnap, tick, scuffleSnap = null) {
       hasBall: p.hasBall,
       isControlled: p.isControlled,
       isPassTarget: p.isPassTarget,
+      oneTwoFor: p.oneTwoFor ?? null, // klepka run for this receiver (playCues.js)
     })),
     controlledIds: state.controlledIds,
     passTargetIds: state.passTargetIds,
     shotCharges: state.shotCharges,
+    shotSweets: state.shotSweets, // IDEALNY MOMENT STRZAŁU window while charging (shotSweetSpot.js)
     scorers: state.scorers,
     cards: state.cards,
     sentOffCount: state.sentOffCount,

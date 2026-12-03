@@ -25,6 +25,8 @@ import { FoulCam } from './game/foulCam.js';
 import { Scuffle } from './game/scuffle.js';
 import { VarReview } from './game/varReview.js';
 import { PassCombo } from './game/passCombo.js';
+import { PlayCuesHud } from './ui/playCuesHud.js';
+import { ChargePredictor } from './net/chargePredictor.js';
 import { OnlineClient } from './net/onlineClient.js';
 import { StateInterpolator } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
@@ -122,6 +124,8 @@ async function bootstrap() {
   let varReview = null; // KLOCKOWY VAR: about one penalty in three gets a (comic) video review
   let onlineVar = null; // PvP: the same review, run by the server
   let passCombo = null; // KRAKOSKA PIŁKA: 7 passes in a row
+  let playCuesHud = null; // KLEPKA hint, OD TYŁU! slide warning, IDEALNIE! flash (ui/playCuesHud.js)
+  const chargePredictor = new ChargePredictor(); // online: our power bar from the local button (net/chargePredictor.js)
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
@@ -371,6 +375,7 @@ async function bootstrap() {
           matchHud?.showToast(eventObj?.spectacular ? 'Co za parada bramkarza!' : 'Parada bramkarza', 1450);
           break;
         case 'shot':
+          if (eventObj?.perfect && eventObj.team === 'red') perfectShotFeedback();
           if ((eventObj?.power ?? 0) >= 0.72) {
             world?.ballVisual?.triggerKickSpark?.(eventObj?.pos, eventObj.power, eventObj.team);
           }
@@ -651,6 +656,7 @@ async function bootstrap() {
       varReview?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
+      playCuesHud?.hide();
       matchStats?.reset();
       setPieceHud?.reset();
       engine.startMatch({
@@ -724,6 +730,7 @@ async function bootstrap() {
       varReview?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
+      playCuesHud?.hide();
       matchStats?.reset();
       setPieceHud?.reset();
       if (typeof engine.rematch === 'function') {
@@ -750,6 +757,7 @@ async function bootstrap() {
       varReview?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
+      playCuesHud?.hide();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
@@ -921,6 +929,7 @@ async function bootstrap() {
       varReview?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
+      playCuesHud?.hide();
       setPieceHud?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
@@ -1099,6 +1108,7 @@ async function bootstrap() {
       isBusy: () => Boolean(foulCam?.active || superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || replay?.active),
     });
     passCombo = new PassCombo({ audio });
+    playCuesHud = new PlayCuesHud();
 
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
     setPieceHud = new SetPieceHud({
@@ -1149,6 +1159,13 @@ async function bootstrap() {
       getPing: () => onlineClient?.pingMs ?? null,
     });
 
+    // IDEALNY MOMENT STRZAŁU: our shot released in the sweet spot (game/shotSweetSpot.js)
+    const perfectShotFeedback = () => {
+      playCuesHud?.flashPerfect();
+      matchHud?.flashPerfectShot?.();
+      audio?.playPerfectChime?.();
+    };
+
     const handleOnlineServerEvents = (events) => {
       if (!Array.isArray(events)) return;
       for (const ev of events) {
@@ -1184,6 +1201,8 @@ async function bootstrap() {
           world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
         } else if (ev.type === 'shootout_start' || ev.type === 'shootout_kick' || ev.type === 'shootout_end') {
           shootoutFeedback(ev, onlineMyTeam);
+        } else if (ev.type === 'shot') {
+          if (ev.perfect && ev.team === onlineMyTeam) perfectShotFeedback();
         } else if (ev.type === 'one_two') {
           world?.triggerCrowdExcitement?.(0.55);
           matchHud?.showToast('Klepka!', 1200);
@@ -1238,6 +1257,7 @@ async function bootstrap() {
       onlineMenuOpen = false;
       onlineSummary = null;
       onlineInterp.reset({ myTeam: onlineMyTeam, redSquad, blueSquad });
+      chargePredictor.reset();
       if (msg.state) onlineInterp.push(msg.state, performance.now());
 
       superShot?.cancel();
@@ -1250,6 +1270,7 @@ async function bootstrap() {
       varReview?.resetMatch();
       onlineVar?.cancel();
       passCombo?.hide();
+      playCuesHud?.hide();
       setPieceHud?.reset();
       onlineSuperFx.startMatch(onlineMyTeam);
       onlineCine?.startMatch(onlineMyTeam);
@@ -1541,6 +1562,7 @@ async function bootstrap() {
         }
         const state = onlineInterp.sample(now);
         if (state) {
+          chargePredictor.apply(state, engine.input, now); // our power bar from our own button timing
           referee?.update(state, dt * (onlineSuperFx?.timeScale ?? 1));
           onlineVar?.record(state, state.paused ? 0 : dt * (onlineSuperFx?.timeScale ?? 1));
           const gInfo = engine.getGamepadInfo?.();
@@ -1560,6 +1582,7 @@ async function bootstrap() {
           if (!varView) setPieceHud?.update(state, dt);
           passCombo?.update(state, onlineMyTeam || 'red');
           matchHud.update(onlineMenuOpen ? { ...state, paused: true } : state);
+          playCuesHud?.update(varView ? null : state, onlineMyTeam || 'red', engine.input?.lastInputSource, Boolean(gInfo?.isPlayStation));
           touchControls?.update(state);
         }
       } else if (appMode === 'match') {
@@ -1608,6 +1631,12 @@ async function bootstrap() {
         world.syncState(replayView || varView || state, dt);
         if (!replayView && !varView) setPieceHud?.update(state, fxDt);
         matchHud.update(state);
+        playCuesHud?.update(
+          replayView || varView || paused ? null : state,
+          'red',
+          engine.input?.lastInputSource,
+          Boolean(engine.getGamepadInfo?.()?.isPlayStation)
+        );
         touchControls?.update(state);
       } else {
         world.timeScale = 1;
@@ -1660,6 +1689,7 @@ async function bootstrap() {
       varReview?.dispose?.();
       onlineVar?.dispose?.();
       passCombo?.dispose?.();
+      playCuesHud?.dispose?.();
       onlineClient?.disconnect?.();
       onlineScreen?.dispose?.();
       onlineSuperFx?.dispose?.();

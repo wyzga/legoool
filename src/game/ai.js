@@ -1247,7 +1247,8 @@ function aiPressCarrier(player, owner, dt, actions, cfg) {
 
   if (!owner.isGK && owner.stealImmuneTimer <= 0 && (owner.pressGuardTimer || 0) <= 0 && player.tackleCooldown <= 0 && !recovering && distToCarrier <= cfg.range) {
     const goodAngle = cosFront >= COS_LUNGE_MAX;
-    const desperate = !goodAngle && Math.abs(owner.pos.x - myGoalX) < T.DESPERATE_ZONE;
+    // (a booked man does not risk the second yellow: a slide from behind is a card, fouls.js)
+    const desperate = !goodAngle && !((player.yellowCards || 0) > 0) && Math.abs(owner.pos.x - myGoalX) < T.DESPERATE_ZONE;
     if ((engaged && goodAngle) || desperate) {
       player.aiTackleCheckTimer = Math.max(0, (player.aiTackleCheckTimer || 0) - dt);
       if (player.aiTackleCheckTimer <= 0) {

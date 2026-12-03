@@ -118,6 +118,7 @@ export class StateInterpolator {
       players,
       controlledId: myCtrlId,
       shotCharge: myCharge,
+      shotSweet: src.shotSweets?.[myTeam] ?? null, // the green window on our power bar
       online: true,
       myTeam,
     };

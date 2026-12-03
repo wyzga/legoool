@@ -1,0 +1,164 @@
+/* HUD cues: KLEPKA hint, OD TYŁU! slide warning, IDEALNIE! flash (src/ui/playCuesHud.js) */
+.pc-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 33; /* above the touch layer (30), under the super-shot layer (34) */
+  pointer-events: none;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+}
+
+.pc-pill {
+  position: absolute;
+  left: 50%;
+  top: 114px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 10px;
+  border-radius: 0;
+  background: rgba(4, 12, 29, 0.92);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -8px);
+  transition: opacity 0.14s ease-out, transform 0.18s var(--ease-out, ease-out);
+}
+
+.pc-pill.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.pc-klepka {
+  border-left: 4px solid #3ddc6a;
+}
+
+.pc-behind {
+  top: 150px;
+  border-left: 4px solid #ff8a1c;
+}
+
+.pc-behind.is-on {
+  animation: pcBehindPulse 0.5s steps(2, jump-none) infinite;
+}
+
+.pc-tag {
+  font-style: italic;
+  font-weight: 900;
+}
+
+.pc-klepka .pc-tag {
+  color: #7dffa4;
+}
+
+.pc-behind .pc-tag {
+  color: #ffb25a;
+}
+
+.pc-card {
+  display: inline-block;
+  width: 11px;
+  height: 16px;
+  background: #ffd400;
+  transform: rotate(-8deg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+/* already booked: the second yellow is a red */
+.pc-card.is-second {
+  background: linear-gradient(135deg, #ffd400 0 50%, #e4002b 50% 100%);
+}
+
+.pc-touch {
+  padding: 2px 8px;
+  background: var(--red, #c8102e);
+  font-size: 11.5px;
+}
+
+@keyframes pcBehindPulse {
+  from { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(255, 138, 28, 0); }
+  to { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5), 0 0 14px 1px rgba(255, 138, 28, 0.7); }
+}
+
+/* IDEALNIE! (the shot released in the sweet spot): a short green pop over the play */
+.pc-perfect {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translateX(-50%);
+  opacity: 0;
+}
+
+.pc-perfect span {
+  display: block;
+  padding: 4px 16px;
+  background: #3ddc6a;
+  color: #04121d;
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), 0 0 26px rgba(61, 220, 106, 0.55);
+}
+
+.pc-perfect.is-on {
+  animation: pcPerfect 0.95s ease-out both;
+}
+
+@keyframes pcPerfect {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.6); }
+  14% { opacity: 1; transform: translateX(-50%) scale(1.12); }
+  26% { transform: translateX(-50%) scale(1); }
+  70% { opacity: 1; transform: translateX(-50%) translateY(0); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-14px); }
+}
+
+/* phone landscape: under the compact scoreboard / super pill, smaller */
+@media (max-height: 500px) {
+  .pc-pill {
+    top: 62px;
+    gap: 5px;
+    padding: 3px 9px 3px 7px;
+    font-size: 10px;
+  }
+
+  .pc-behind {
+    top: 86px;
+  }
+
+  .pc-card {
+    width: 8px;
+    height: 12px;
+  }
+
+  .pc-touch {
+    padding: 1px 6px;
+    font-size: 9.5px;
+  }
+
+  .pc-perfect {
+    top: 24%;
+  }
+
+  .pc-perfect span {
+    font-size: 16px;
+    padding: 3px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-behind.is-on,
+  .pc-perfect.is-on {
+    animation: none;
+  }
+
+  .pc-perfect.is-on {
+    opacity: 1;
+  }
+}

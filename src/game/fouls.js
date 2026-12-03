@@ -30,6 +30,10 @@ export const FOUL_TUNING = Object.freeze({
   CLUMSY_FOUL_P: 0.58, // reaches the carrier, not the ball, not from behind (slides scale up via SLIDE_MULT)
   SLIDE_RECKLESS_P: 0.34, // side / diagonal slide that scythes into the carrier's body while reaching the ball
   SLIDE_RECKLESS_DIST: 1.55, // max tackler->carrier distance to count as scything into the legs
+  // A slide from behind into the man: players never overlap (physics.js resolvePlayerCollisions keeps them
+  // ~1.55 apart, more than SLIDE_BODY_REACH), so going through his legs from behind is contact at that gap
+  SLIDE_BEHIND_CONTACT: 1.68, // tackler <-> carrier distance that counts as taking the man from behind
+  SLIDE_BEHIND_CLOSING: 2.0, // ...while the slide still closes on him at this speed (u/s), not sliding past
   SLIDE_MULT: 1.35,
   POKE_MULT: 0.55,
   AI_FOUL_MULT: 0.72, // AI tacklers stay slightly more disciplined than a human spamming slide
@@ -37,9 +41,11 @@ export const FOUL_TUNING = Object.freeze({
   BOX_AI_MULT: 0.78, // ...and so is an AI defender in his own penalty area
   DEF_SKILL_K: 0.006, // chance * (1 - (def - 70) * K): good defenders foul a little less
   // Cards
-  RECKLESS_SPEED: 8.25, // reckless (yellow) = a slide from behind at >= this speed... [10.5; scaled with PACE_TUNING.LUNGE_SPEED]
+  // reckless (yellow) = a slide from behind through the man at >= this speed (a slide meets the legs at
+  // ~5.5-8 u/s from 3+ m, ~12 from close in; was 8.25, when slides from behind could not reach the man)
+  RECKLESS_SPEED: 4.5,
   RECKLESS_LATE: 0.6, // ...that gets the man at least this much before the ball
-  YELLOW_RECKLESS_P: 0.5,
+  YELLOW_RECKLESS_P: 0.88, // a reckless slide through the man from behind: (almost) always booked
   YELLOW_REPEAT_P: Object.freeze([0, 0, 0.35, 1.0]), // by the player's foul count (index = count, last repeats)
   SECOND_YELLOW_P: 0.1, // a booked player's non-reckless foul -> second yellow (+ the repeat chance above)
   VERY_LATE_SPEED: 9.4, // straight red: a slide from behind at this speed... [12.0; scaled with the lunge speed]
@@ -63,11 +69,27 @@ export function matchMinute(engine) {
   return clamp(Math.ceil((Math.max(1, engine.clockSec) / total) * 90), 1, 90);
 }
 
-/** Carrier's facing: his run direction when moving, otherwise where he looks. */
-function carrierFacing(carrier) {
+/** Carrier's facing: his run direction when moving, otherwise where he looks (also foulRisk.js). */
+export function carrierFacing(carrier) {
   const sp = Math.hypot(carrier.vel.x, carrier.vel.z);
   if (sp > F.CARRIER_RUN_SPEED) return { x: carrier.vel.x / sp, z: carrier.vel.z / sp };
   return { x: Math.sin(carrier.yaw), z: Math.cos(carrier.yaw) };
+}
+
+/**
+ * A slide from behind (>= BEHIND_ANGLE_DEG off the carrier's facing) that has reached the man: within
+ * SLIDE_BEHIND_CONTACT and still closing on him. MatchEngine counts it as a body hit (the ball is beyond
+ * him), checkTackleFoul then judges it as a foul from behind (man before ball).
+ */
+export function slideThroughFromBehind(tackler, carrier, distToCarrier) {
+  if (!tackler || !carrier || tackler.tackleKind !== 'slide' || !(distToCarrier <= F.SLIDE_BEHIND_CONTACT)) return false;
+  const tx = tackler.pos.x - carrier.pos.x;
+  const tz = tackler.pos.z - carrier.pos.z;
+  const tl = Math.hypot(tx, tz) || 1;
+  const face = carrierFacing(carrier);
+  if ((face.x * tx + face.z * tz) / tl > COS_BEHIND) return false;
+  const closing = -((tackler.vel.x - carrier.vel.x) * tx + (tackler.vel.z - carrier.vel.z) * tz) / tl;
+  return closing >= F.SLIDE_BEHIND_CLOSING;
 }
 
 /**

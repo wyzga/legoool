@@ -14,8 +14,12 @@ export const CONTROL_GROUPS = [
     title: 'Z piłką',
     rows: [
       { label: 'Podanie (również z pierwszej piłki)', kb: ['S'], pad: ['a'] },
-      { label: 'Klepka: podanie w sprincie, podający wybiega po zwrotną piłkę', kb: ['E+S'], pad: ['rt+a'] },
-      { label: 'Strzał (przytrzymaj · wolej przed odbiorem)', kb: ['D', 'Spacja'], pad: ['x'] },
+      {
+        label: 'Klepka: przytrzymaj podanie chwilę dłużej (lub podaj w sprincie), podający wybiega; partner oddaje mu jednym podaniem',
+        kb: ['S', 'E+S'],
+        pad: ['a', 'rt+a'],
+      },
+      { label: 'Strzał (przytrzymaj, puść w zielonym polu paska = idealnie · wolej przed odbiorem)', kb: ['D', 'Spacja'], pad: ['x'] },
       { label: 'Strzał podkręcony (w dalszy róg)', kb: ['Shift+D'], pad: ['rb+x'] },
       { label: 'Podcinka (strzał, potem lob)', kb: ['D+A'], pad: ['x+b'] },
       { label: 'Lob / wrzutka', kb: ['A'], pad: ['b'] },
@@ -28,7 +32,7 @@ export const CONTROL_GROUPS = [
     title: 'Bez piłki',
     rows: [
       { label: 'Odbiór stojący (szybki wypad)', kb: ['D', 'Spacja'], pad: ['x'] },
-      { label: 'Wślizg (dłuższy zasięg)', kb: ['A'], pad: ['b'] },
+      { label: 'Wślizg (dłuższy zasięg; od tyłu w nogi = faul i kartka)', kb: ['A'], pad: ['b'] },
       { label: 'Górna piłka: strzał głową, szczupak lub wolej', kb: ['D', 'Spacja'], pad: ['x'] },
       { label: 'Górna piłka: zgranie głową do partnera', kb: ['A'], pad: ['b'] },
       { label: 'Krycie / doskok (przytrzymaj)', kb: ['S'], pad: ['a'] },

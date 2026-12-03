@@ -284,10 +284,12 @@ export class MatchHud {
             <div class="hud-meter-row hud-power-row" data-el="power-row">
               <div class="hud-meter-label">
                 <span>Siła strzału</span>
+                <span class="hud-power-perfect" data-el="power-perfect" aria-live="polite"></span>
                 <span data-el="power-pct">0%</span>
               </div>
               <div class="hud-meter-track hud-power-track">
                 <div class="hud-meter-fill hud-power-fill" data-el="power-fill" style="width: 0%"></div>
+                <div class="hud-power-sweet" data-el="power-sweet" hidden></div>
               </div>
             </div>
           </div>
@@ -642,6 +644,22 @@ export class MatchHud {
     show();
   }
 
+  /** IDEALNY MOMENT STRZAŁU: our shot was released in the sweet spot -> a short green flash on the power row. */
+  flashPerfectShot() {
+    const row = this._els['power-row'];
+    const tag = this._els['power-perfect'];
+    if (!row || !tag) return;
+    tag.textContent = 'Idealnie!';
+    row.classList.remove('is-perfect');
+    void row.offsetWidth; // restart the animation
+    row.classList.add('is-perfect');
+    clearTimeout(this._perfectTimer);
+    this._perfectTimer = setTimeout(() => {
+      row.classList.remove('is-perfect');
+      tag.textContent = '';
+    }, 1000);
+  }
+
   showToast(text, durationMs = 1700) {
     const el = this._els.toast;
     if (!el || !text) return;
@@ -943,8 +961,22 @@ export class MatchHud {
 
     // Shot power: the bar's colour says what the shot will be (same zones as the gauge over the player,
     // playerMesh._updateShotArc): placed, then harder but less accurate, then over-hit
+    // + IDEALNY MOMENT STRZAŁU: the green sweet window (state.shotSweet, shotSweetSpot.js); the fill turns
+    // green while it is inside it
     const charge = Math.max(0, Math.min(1, Number(state.shotCharge ?? 0)));
     const chargePct = Math.round(charge * 100);
+    const sweet = chargePct > 0 && state.shotSweet ? state.shotSweet : null;
+    const sweetKey = sweet ? `${sweet.lo}:${sweet.hi}` : '';
+    if (sweetKey !== this._lastSweetKey) {
+      this._lastSweetKey = sweetKey;
+      this._lastChargePct = -1; // re-evaluate the zone
+      const sw = this._els['power-sweet'];
+      sw.hidden = !sweet;
+      if (sweet) {
+        sw.style.left = `${(sweet.lo * 100).toFixed(1)}%`;
+        sw.style.width = `${((sweet.hi - sweet.lo) * 100).toFixed(1)}%`;
+      }
+    }
     if (chargePct !== this._lastChargePct) {
       this._lastChargePct = chargePct;
       this._els['power-pct'].textContent = `${chargePct}%`;
@@ -952,7 +984,15 @@ export class MatchHud {
       const row = this._els['power-row'];
       row.classList.toggle('is-charging', chargePct > 0);
       row.dataset.zone =
-        chargePct <= 0 ? 'idle' : charge >= SHOT_TUNING.OVERCHARGE_FROM ? 'over' : charge >= SHOT_TUNING.POWER_SAFE ? 'power' : 'place';
+        chargePct <= 0
+          ? 'idle'
+          : sweet && charge >= sweet.lo && charge <= sweet.hi
+            ? 'sweet'
+            : charge >= SHOT_TUNING.OVERCHARGE_FROM
+              ? 'over'
+              : charge >= SHOT_TUNING.POWER_SAFE
+                ? 'power'
+                : 'place';
     }
 
     // 4. Pause & Full-Time Modals

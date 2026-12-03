@@ -171,7 +171,9 @@ function createShotArcMesh() {
 // in a corner and a thumb covers the touch button's ring). A dark track sprite with the two limits marked
 // (SHOT_TUNING.POWER_SAFE: harder from here, less accurate; OVERCHARGE_FROM: skied) and a fill sprite.
 const POWER_BAR = Object.freeze({ W: 3.1, H: 0.52, FILL_W: 2.9, FILL_H: 0.34, Y: TARGET_MINIFIG_HEIGHT + 1.44 });
-const POWER_COLORS = Object.freeze({ place: 0xffd54a, power: 0xff8a1c, over: 0xff2a3d, flash: 0xffffff });
+const POWER_COLORS = Object.freeze({ place: 0xffd54a, power: 0xff8a1c, over: 0xff2a3d, flash: 0xffffff, sweet: 0x3ddc6a });
+// control ring while a slide now would be from behind through the man (foulRisk.js): orange / card yellow
+const FOUL_RISK_RING = Object.freeze([0xff8a1c, 0xffd400]);
 let SHARED_POWER_TRACK_TEX = null;
 function getPowerTrackTexture() {
   if (SHARED_POWER_TRACK_TEX) return SHARED_POWER_TRACK_TEX;
@@ -224,7 +226,19 @@ function createPowerBar() {
   fill.position.set(0, POWER_BAR.Y, 0);
   fill.renderOrder = 12;
   fill.visible = false;
-  return { track, trackMat, fill, fillMat };
+  // IDEALNY MOMENT STRZAŁU: the green sweet window, drawn over the fill (shotSweetSpot.js)
+  const sweetMat = new THREE.SpriteMaterial({
+    color: POWER_COLORS.sweet,
+    transparent: true,
+    opacity: 0.6,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sweet = new THREE.Sprite(sweetMat);
+  sweet.position.set(0, POWER_BAR.Y, 0);
+  sweet.renderOrder = 13;
+  sweet.visible = false;
+  return { track, trackMat, fill, fillMat, sweet, sweetMat };
 }
 
 // Shared lightweight 128x128 golden-crimson star aura texture for Super Shot in-zone indicator (created once)
@@ -1013,7 +1027,7 @@ export class LegoPlayerVisual {
     this._lastShotSegs = -1;
     // (in the ring group: hidden with it in replays / cinematics; sprites ignore the group's yaw)
     this.powerBar = createPowerBar();
-    this.controlRingGroup.add(this.powerBar.track, this.powerBar.fill);
+    this.controlRingGroup.add(this.powerBar.track, this.powerBar.fill, this.powerBar.sweet);
 
     // Super Shot in-range ground aura (spinning golden-crimson star ring + expanding shockwave pulse, Red only)
     this.superAuraMesh = null;
@@ -1219,17 +1233,20 @@ export class LegoPlayerVisual {
    * gold, a placed shot; orange, harder but less accurate (from SHOT_TUNING.POWER_SAFE); flashing red,
    * over-hit (from OVERCHARGE_FROM: it flies over the bar).
    */
-  _updateShotArc(charge, elapsed = 0, superReady = false) {
+  _updateShotArc(charge, elapsed = 0, superReady = false, sweet = null) {
     const c = Math.max(0, Math.min(1, charge || 0));
     const bar = this.powerBar;
     if (c < 0.02) {
       this.shotArcMesh.visible = false;
       bar.track.visible = false;
       bar.fill.visible = false;
+      bar.sweet.visible = false;
       return;
     }
-    const hex =
-      c >= SHOT_TUNING.OVERCHARGE_FROM
+    const inSweet = Boolean(sweet && c >= sweet.lo && c <= sweet.hi);
+    const hex = inSweet
+      ? POWER_COLORS.sweet
+      : c >= SHOT_TUNING.OVERCHARGE_FROM
         ? Math.sin(elapsed * 34) > 0
           ? POWER_COLORS.flash
           : superReady
@@ -1253,6 +1270,14 @@ export class LegoPlayerVisual {
     bar.fill.scale.set(POWER_BAR.FILL_W * c, POWER_BAR.FILL_H, 1);
     bar.fill.center.set(0.5 / c, 0.5); // keeps the fill's left end on the track's left end
     bar.fillMat.color.setHex(hex);
+    // the sweet window: left edge at lo on the track (sprite centre trick as the fill: they ignore the yaw)
+    bar.sweet.visible = Boolean(sweet);
+    if (sweet) {
+      const w = Math.max(0.02, sweet.hi - sweet.lo);
+      bar.sweet.scale.set(POWER_BAR.FILL_W * w, POWER_BAR.FILL_H + 0.1, 1);
+      bar.sweet.center.set((0.5 - sweet.lo) / w, 0.5);
+      bar.sweetMat.opacity = inSweet ? 0.25 : 0.6;
+    }
   }
 
   sync(
@@ -1263,6 +1288,8 @@ export class LegoPlayerVisual {
       incomingPass = false,
       superReady = false,
       superTackleReady = false,
+      shotSweet = null, // IDEALNY MOMENT STRZAŁU window { lo, hi } (controlled player, while charging)
+      foulRisk = false, // a slide now would be from behind through the man (foulRisk.js)
       ballPos = null,
       elapsed = 0,
       yawConvention = 'z_forward',
@@ -1356,10 +1383,14 @@ export class LegoPlayerVisual {
       } else if (auraKind === 'tackle') {
         const mix = 0.5 + 0.5 * Math.sin(elapsed * 10);
         this.controlRingMat.color.setHex(mix > 0.45 ? 0x72ecff : 0x1e88ff);
+      } else if (foulRisk) {
+        this.controlRingMat.color.setHex(FOUL_RISK_RING[Math.sin(elapsed * 14) > 0 ? 0 : 1]);
       } else {
         this.controlRingMat.color.setHex(0xffd54a);
       }
-      this._updateShotArc(shotCharge, elapsed, superReady);
+      // (the facing chevron too: it is the part of the indicator that always reads on the grass)
+      this.facingArrow.material.color.setHex(foulRisk ? FOUL_RISK_RING[Math.sin(elapsed * 14) > 0 ? 0 : 1] : 0xffdf4d);
+      this._updateShotArc(shotCharge, elapsed, superReady, shotSweet);
     }
     if (this.superAuraMesh) {
       const showAura = Boolean(auraKind);
