@@ -26,6 +26,10 @@ import '../ui/celebrations.css';
 import { keyCap, padGlyph, escapeHtml } from '../ui/playerHelpers.js';
 import { attackDir, oppGoalX } from '../game/sides.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
+import { SantaHat, wantsSantaHat } from './santaHat.js';
+
+// Świąteczne cieszynki (scene/santaHat.js): the hat pops on once the camera has found the scorer
+const SANTA_HAT_AT = 0.85;
 
 export const CELEBRATIONS = Object.freeze([
   Object.freeze({ id: 'slide', name: 'Ślizg na kolanach', key: 'S', pad: 'a', action: 'passPressed', duration: 4.5 }),
@@ -550,6 +554,8 @@ export class GoalCelebrations {
   }
 
   _resetRun() {
+    this.hat?.remove();
+    this.hat = null;
     this.active = false;
     this.t = 0;
     this.goal = null;
@@ -604,6 +610,8 @@ export class GoalCelebrations {
     this.goalSign = Math.sign(this.goal.x) || attackDir(team);
 
     this.scorer = new Actor(visual, scorerState);
+    // a snowy match in the Christmas season: he celebrates in a Santa hat
+    if (wantsSantaHat(world.weather?.kind) && visual.nodes?.head) this.hat = new SantaHat(visual.nodes.head);
     // Run-off target: toward the corner on the camera side of the scoring end
     const tx = this.goalSign * 22;
     const tz = this.side * 10.5;
@@ -718,6 +726,7 @@ export class GoalCelebrations {
     this.t += step;
     this._readInput();
     if (!this.active) return;
+    if (this.hat && this.t >= SANTA_HAT_AT) this.hat.update(step);
 
     // automatic pick: AI goal after a short run-off, human after the window
     if (this.pick < 0) {
