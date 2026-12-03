@@ -785,6 +785,29 @@ export class MatchAudio {
   }
 
   /**
+   * RYTMICZNA PRZEPYCHANKA (scuffleRhythm.js): the pack's drum. kind: 'beat' | 'accent' (every 4th beat)
+   * | 'hit' / 'perfect' (my shove landed on the beat: a slap on top). Web Audio only.
+   */
+  playScuffleBeat(kind = 'beat') {
+    if (this.disposed || this.muted) return;
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.005;
+      if (kind === 'hit' || kind === 'perfect') {
+        this._noiseBurst(ctx, t0, 0.09, kind === 'perfect' ? 0.22 : 0.15, 1800, 900, 1.4, 0.002);
+        this._tone(ctx, t0, 0.12, 0.12, 220, 140, 'triangle');
+        return;
+      }
+      const strong = kind === 'accent';
+      this._tone(ctx, t0, 0.2, strong ? 0.34 : 0.24, strong ? 140 : 120, 48, 'sine');
+      this._noiseBurst(ctx, t0, 0.04, strong ? 0.06 : 0.035, 3200, 1600, 1.1, 0.002);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
    * Klockowy VAR (game/varCore.js) starts: a broadcast chime (two plastic-y square blips) and the stands
    * drop to a murmur for the review (the doping ducks under it).
    */

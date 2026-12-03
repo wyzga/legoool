@@ -3,17 +3,21 @@
 //   - server/scuffleDirector.js  online: both sides are human, both get the choice.
 //
 // After a hard foul (a card, or a fast slide from behind) both teams' outfielders rush to the spot and
-// start shoving each other. The restart waits (engine.scuffleHold -> setPieces.holdSetPiece) while each
-// human side picks:
-//   USPOKÓJ   — mash it: every press cools the heat and that side's man steps in between them with his
-//               arms out; at zero everybody walks away, no cards (online both players' presses count);
-//   ODEPCHNIJ — that side's man shoves a rival over: a yellow card for him (a second yellow = red), but
-//               +1 SUPER ODBIÓR shield. The first shove ends the choice.
-// Doing nothing: the heat boils over and the referee books one player of each side.
+// start shoving each other. The restart waits (engine.scuffleHold -> setPieces.holdSetPiece) while the
+// two sides play RYTMICZNA PRZEPYCHANKA, a short rhythm duel (scuffleRhythm.js has the exact rules):
+//   USPOKÓJ   — HOLD pass steadily: the composure meter fills and that side's man steps in between them
+//               with his arms out; full: everybody walks away, no cards;
+//   ODEPCHNIJ — shove presses ON the beat fill the shove meter (off-beat ones drain it); full: that
+//               side's man shoves a rival over: a yellow card for him (a second yellow = red), but
+//               +1 SUPER ODBIÓR shield.
+// The first full meter decides (a shove beats calming in the same tick). Nobody in time: the heat boils
+// over and the referee books one player of each side. The wrappers feed both sides' buttons into
+// step(dt, inputs) (offline the blue side is ScuffleRhythmAi).
 import { PITCH } from './constants.js';
 import { yawFromDir, lerpAngle } from './ai.js';
 import { bookPlayer } from './fouls.js';
 import { releaseSetPieceHold } from './setPieces.js';
+import { RhythmDuel, RHYTHM_TUNING } from './scuffleRhythm.js';
 
 export const SCUFFLE_TUNING = Object.freeze({
   // When
@@ -31,10 +35,9 @@ export const SCUFFLE_TUNING = Object.freeze({
     [1.9, 6],
     [2.8, 99],
   ]), // [radius, players] around the foul spot
-  // Heat (0..1): starts here, rises on its own, every USPOKÓJ press cools it
+  // Heat (0..1): starts here and rises on its own (the duel's clock); composure shows as it cooling down
   HEAT_START: 0.55,
-  HEAT_RATE: 0.075, // per s: ~6 s of doing nothing until the referee steps in
-  CALM_STEP: 0.08,
+  HEAT_RATE: 0.1, // per s of the brawl: 4.5 s (+ the run-in, up to GATHER_MAX) until the referee steps in
   SPREAD_MAX: 1.8, // rings widen by this much as the heat drops to zero
   JOSTLE: 0.17, // back-and-forth shoving amplitude (m)
   BUMP_EVERY: [0.35, 0.8], // a random push inside the pack every this many s (faster when hot)
@@ -111,12 +114,12 @@ export class ScuffleCore {
   /**
    * @param {object} o
    * @param {import('./matchEngine.js').MatchEngine} o.engine
-   * @param {string[]} [o.humans]  sides that get the choice (offline ['red'], online ['red', 'blue'])
+   * @param {string[]} [o.humans]  sides in the duel (offline red = human + blue = AI, online both human)
    * @param {boolean} [o.always]  every foul starts one, no cooldown (testing)
-   * @param {object} [o.hooks]  onStart(), onArrive(actor), onCalm(team), onShove(team), onShoveHit(team),
-   *   onEnd({ outcome, team, booking, booked }), onRelease()
+   * @param {object} [o.hooks]  onStart(), onArrive(actor), onBeat(team, grade), onShove(team),
+   *   onShoveHit(team), onEnd({ outcome, team, booking, booked }), onRelease()
    */
-  constructor({ engine, humans = ['red'], always = false, hooks = {} } = {}) {
+  constructor({ engine, humans = ['red', 'blue'], always = false, hooks = {} } = {}) {
     this.engine = engine;
     this.humans = humans;
     this.always = always;
@@ -124,6 +127,9 @@ export class ScuffleCore {
     this.phase = 'idle'; // 'idle' | 'armed' | 'gather' | 'brawl' | 'shove'
     this.t = 0;
     this.heat = 0;
+    this.heatBase = 0; // the clock part of the heat (heat = this minus the composure cooling)
+    this.duel = null; // RhythmDuel while choosing
+    this._forceNext = false; // debug: the next foul starts one whatever it was
     this.actors = [];
     this.mes = {}; // team -> that side's actor (the peacemaker / the shover)
     this.peace = {}; // team -> stepped in to calm it
@@ -141,7 +147,13 @@ export class ScuffleCore {
   }
 
   status() {
-    return { phase: this.phase, heat: Math.round(this.heat * 100) / 100, t: this.t, actors: this.actors.length };
+    return {
+      phase: this.phase,
+      heat: Math.round(this.heat * 100) / 100,
+      t: this.t,
+      actors: this.actors.length,
+      duel: this.duel ? this.duel.snapshot() : null,
+    };
   }
 
   resetMatch() {
@@ -160,8 +172,10 @@ export class ScuffleCore {
     if (e.shootout && !e.shootout.done) return false;
     if (e.varHold) return false; // the VAR reviews this one (varCore.js handles the foul first)
     const cooldown = (e.halfDurationSec || 180) * T.COOLDOWN_HALF_SHARE;
-    if (!this.always && (e.clockSec || 0) - this._lastClock < cooldown) return false;
-    if (!this.always && !this._isHard(evt)) return false;
+    const forced = this.always || this._forceNext;
+    this._forceNext = false;
+    if (!forced && (e.clockSec || 0) - this._lastClock < cooldown) return false;
+    if (!forced && !this._isHard(evt)) return false;
     this.phase = 'armed';
     this.t = 0;
     this._wait = 0;
@@ -252,6 +266,8 @@ export class ScuffleCore {
     this.shoverTeam = null;
     this.victim = null;
     this.heat = T.HEAT_START;
+    this.heatBase = T.HEAT_START;
+    this.duel = new RhythmDuel(Object.keys(this.mes));
     this.t = 0;
     this._bumpIn = 0.4;
     this._oppIn = 0;
@@ -306,7 +322,12 @@ export class ScuffleCore {
     return best;
   }
 
-  step(dt) {
+  /**
+   * Per real frame / server tick. inputs: { [team]: { shove, lag, slack, calmEdge, held } } — what that
+   * side pressed since the last step (shove / calmEdge: a fresh press; held: pass held now; lag: s the
+   * shove press is older than now, e.g. the network one-way latency; slack: a wider beat window).
+   */
+  step(dt, inputs = null) {
     if (!this.active) return;
     const e = this.engine;
     if (e.phase !== 'set_piece' || !e.setPiece) {
@@ -317,9 +338,23 @@ export class ScuffleCore {
     this.actors = this.actors.filter((a) => e.players.includes(a.p));
 
     if (this.phase === 'gather' || this.phase === 'brawl') {
-      if (this.phase === 'brawl') this.heat += T.HEAT_RATE * dt;
-      if (this.heat <= 0) return this._end('calm');
-      if (this.heat >= 1 || this.t > T.MAX_SEC) return this._end('ref');
+      const duel = this.duel;
+      for (const team of Object.keys(this.mes)) {
+        const inp = inputs?.[team] || null;
+        if (inp?.calmEdge) duel.calmPress(team, this.t);
+        duel.hold(team, Boolean(inp?.held), dt);
+        this.peace[team] = duel.holding[team];
+        if (inp?.shove) {
+          const grade = duel.shove(team, this.t - Math.max(0, inp.lag || 0), inp.slack || 0);
+          this.hooks.onBeat?.(team, grade);
+        }
+      }
+      if (this.phase === 'brawl') this.heatBase += T.HEAT_RATE * dt;
+      this.heat = clamp(this.heatBase - RHYTHM_TUNING.COOL * duel.calmest, 0, 1);
+      const win = duel.winner();
+      if (win?.kind === 'shove') this.shove(win.team);
+      else if (win?.kind === 'calm') return this._end('calm');
+      else if (this.heatBase >= 1 || this.t > T.MAX_SEC) return this._end('ref');
     }
     if (this.phase === 'shove') {
       this._stepShove(dt);
@@ -422,14 +457,19 @@ export class ScuffleCore {
   }
 
   // -------------------------------------------------------------------------------------------------
-  // USPOKÓJ / ODEPCHNIJ
+  // USPOKÓJ / ODEPCHNIJ (decided by the duel in step(); also the debug shortcuts)
   // -------------------------------------------------------------------------------------------------
 
-  calm(team) {
-    if (!this.choosing || !this.mes[team]) return false;
-    this.heat = Math.max(0, this.heat - T.CALM_STEP);
-    this.peace[team] = true;
-    this.hooks.onCalm?.(team);
+  /** Debug: the next foul starts a scuffle (no hardness roll, no cooldown). */
+  forceNext() {
+    this._forceNext = true;
+  }
+
+  /** Debug: end the duel now as if that meter had filled: 'calm' | 'shove' (team) | 'ref'. */
+  force(outcome, team = 'red') {
+    if (!this.choosing) return false;
+    if (outcome === 'shove') return this.shove(team);
+    this._end(outcome === 'calm' ? 'calm' : 'ref');
     return true;
   }
 
@@ -561,6 +601,7 @@ export class ScuffleCore {
     this.actors = [];
     this.mes = {};
     this.peace = {};
+    this.duel = null;
     this.shoverTeam = null;
     this.victim = null;
     if (e.scuffleHold) {
@@ -590,6 +631,9 @@ export class ScuffleCore {
       peace: { ...this.peace },
       shover: this.shoverTeam,
       victimId: this.victim?.p.id ?? null,
+      // RYTMICZNA PRZEPYCHANKA: the duel clock (the beat is RHYTHM_TUNING on it) and the meters
+      bt: Math.round(this.t * 1000) / 1000,
+      duel: this.duel ? this.duel.snapshot() : null,
       // [id, ph, w, pushT, hitT, arrived]
       actors: this.actors.map((a) => [a.p.id, r2(a.ph), r2(a.w), r2(a.pushT), r2(a.hitT), a.arrived ? 1 : 0]),
     };

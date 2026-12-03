@@ -74,6 +74,9 @@ export class RemoteInput {
     this.skillDir = null;
     this.screenBasis = { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
     this.lastInputSource = 'keyboard';
+    // one-way latency (ms) the client reports while it times a press to the server's clock (the scuffle's
+    // beat, server/scuffleDirector.js); null until reported
+    this.latMs = null;
     this.inMatch = true;
     this.paused = false;
     this.lastSeq = 0;
@@ -100,6 +103,8 @@ export class RemoteInput {
       this.move = { x: 0, z: 0, magnitude: 0, active: false };
     }
     this.hold = (num(pkt.hold) ?? 0) & 0xff;
+    const lat = num(pkt.lat);
+    if (lat !== null) this.latMs = clamp(lat, 0, 400);
     const edge = (num(pkt.edge) ?? 0) & 0xff;
     this.latchedEdge |= edge;
     this.superEdge |= edge;
