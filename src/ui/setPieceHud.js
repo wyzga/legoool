@@ -21,11 +21,21 @@ import './setPiece.css';
 import { escapeHtml, getShirtNumber, getSurname, TEAM_NAMES, keyCap, padGlyph } from './playerHelpers.js';
 import { SET_PIECE_ROUTINES } from '../game/setPieces.js';
 import { SetPieceQteHud } from './setPieceQteHud.js';
+import { t } from '../i18n.js';
 
 const RT_KEYS = { pass: 'S', lob: 'A', through: 'W', shoot: 'D' };
 const RT_PAD = { pass: 'a', lob: 'b', through: 'y', shoot: 'x' };
 // corner: D still crosses it to the team-mate picked with the stick
-const CORNER_AIM = Object.freeze({ id: 'aim', label: 'Do wskazanego', key: 'shoot' });
+const CORNER_AIM = Object.freeze({ id: 'aim', label: t('Do wskazanego'), key: 'shoot' });
+// routine labels shown here, by routine id (setPieces.js keeps its Polish labels: it also runs on the server)
+const RT_LABELS = Object.freeze({
+  near: t('Bliższy słupek'),
+  far: t('Dalszy słupek'),
+  short: t('Krótko'),
+  shot: t('Strzał'),
+  cross_run: t('Dośrodkowanie na wbiegającego'),
+  short_shot: t('Krótko i strzał z dystansu'),
+});
 
 export const SET_PIECE_HUD_TUNING = Object.freeze({
   PEN_CAM_BACK: 6.2, // red penalty: camera this far behind the ball...
@@ -74,7 +84,7 @@ export class SetPieceHud {
       <div class="spk-reticle" data-el="reticle" aria-hidden="true"><span class="spk-ret-ring"></span><span class="spk-ret-dot"></span></div>
       <div class="spk-panel" data-el="panel" aria-hidden="true">
         <div class="spk-power" data-el="power">
-          <span class="spk-label">Siła</span>
+          <span class="spk-label">${t('Siła')}</span>
           <span class="spk-track">
             <span class="spk-sweet" data-el="sweet"></span>
             <span class="spk-over" data-el="over"></span>
@@ -82,20 +92,20 @@ export class SetPieceHud {
           </span>
         </div>
         <div class="spk-curl" data-el="curl">
-          <span class="spk-label">Podkręcenie</span>
+          <span class="spk-label">${t('Podkręcenie')}</span>
           <span class="spk-pips" data-el="pips"></span>
         </div>
       </div>
       <div class="spk-dive" data-el="dive" aria-live="polite">
-        <span class="spk-dive-title">Bronisz karnego — wybierz stronę</span>
+        <span class="spk-dive-title">${t('Bronisz karnego — wybierz stronę')}</span>
         <span class="spk-dive-opts">
-          <span class="spk-dive-opt" data-side="-1">◀ Lewo</span>
-          <span class="spk-dive-opt" data-side="0">Środek</span>
-          <span class="spk-dive-opt" data-side="1">Prawo ▶</span>
+          <span class="spk-dive-opt" data-side="-1">${t('◀ Lewo')}</span>
+          <span class="spk-dive-opt" data-side="0">${t('Środek')}</span>
+          <span class="spk-dive-opt" data-side="1">${t('Prawo ▶')}</span>
         </span>
       </div>
       <div class="spk-rt" data-el="rt">
-        <span class="spk-rt-title" data-el="rt-title">Schemat</span>
+        <span class="spk-rt-title" data-el="rt-title">${t('Schemat')}</span>
         <span class="spk-rt-opts" data-el="rt-opts"></span>
       </div>
       <div class="spk-card" data-el="card" role="status" aria-live="assertive">
@@ -143,8 +153,7 @@ export class SetPieceHud {
     switch (evt.type) {
       case 'foul': {
         this.audio?.playWhistle?.('kickoff');
-        const what = evt.restart === 'penalty' ? 'rzut karny!' : 'rzut wolny';
-        this.hud?.showToast(`Faul! — ${what}`, 1700);
+        this.hud?.showToast(evt.restart === 'penalty' ? t('Faul! — rzut karny!') : t('Faul! — rzut wolny'), 1700);
         if (evt.victimTeam === 'red') this.engine?.rumble?.({ duration: 160, strong: 0.5, weak: 0.3 });
         if (evt.restart === 'penalty') this.world?.triggerCrowdExcitement?.(0.9);
         break;
@@ -153,10 +162,10 @@ export class SetPieceHud {
         this.showCard(evt);
         break;
       case 'wall_block':
-        this.hud?.showToast('Zablokowane przez mur', 1200);
+        this.hud?.showToast(t('Zablokowane przez mur'), 1200);
         break;
       case 'set_piece_routine':
-        if (evt.team === this._me && evt.label) this.hud?.showToast(`Schemat: ${evt.label}`, 1300);
+        if (evt.team === this._me && evt.label) this.hud?.showToast(t('Schemat: {label}', { label: RT_LABELS[evt.routine] || evt.label }), 1300);
         break;
       case 'goal':
       case 'kickoff':
@@ -175,7 +184,7 @@ export class SetPieceHud {
     if (!el) return;
     const red = evt.card === 'red';
     const p = evt.player || null;
-    const kind = red ? (evt.secondYellow ? 'Druga żółta — czerwona kartka' : 'Czerwona kartka') : 'Żółta kartka';
+    const kind = red ? (evt.secondYellow ? t('Druga żółta — czerwona kartka') : t('Czerwona kartka')) : t('Żółta kartka');
     const num = p ? getShirtNumber(p) : '';
     const name = p ? getSurname(p) : TEAM_NAMES[evt.team]?.full || '';
     this.els['card-kind'].textContent = kind;
@@ -190,7 +199,7 @@ export class SetPieceHud {
     this._cardTimer = setTimeout(() => el.classList.remove('is-visible'), H.CARD_SEC * 1000 + (red ? 600 : 0));
     if (red) {
       this.audio?.playOoh?.();
-      setTimeout(() => this.hud?.showToast(`${TEAM_NAMES[evt.team]?.full || ''} w osłabieniu`, 1800), 900);
+      setTimeout(() => this.hud?.showToast(t('{team} w osłabieniu', { team: TEAM_NAMES[evt.team]?.full || '' }), 1800), 900);
     }
   }
 
@@ -315,11 +324,11 @@ export class SetPieceHud {
     this._rtKey = key;
     const list = sp.type === 'corner' ? [...SET_PIECE_ROUTINES.corner, CORNER_AIM] : SET_PIECE_ROUTINES.free_kick;
     const glyph = (k) => (device === 'touch' ? '' : device === 'gamepad' ? padGlyph(RT_PAD[k], ps) : keyCap(RT_KEYS[k]));
-    this.els['rt-title'].textContent = sp.type === 'corner' ? 'Rzut rożny — schemat' : 'Rzut wolny — schemat';
+    this.els['rt-title'].textContent = sp.type === 'corner' ? t('Rzut rożny — schemat') : t('Rzut wolny — schemat');
     this.els['rt-opts'].innerHTML = list
       .map(
         (r) =>
-          `<button type="button" class="spk-rt-opt${r.id === 'aim' ? ' is-minor' : ''}" data-key="${r.key}">${glyph(r.key)}<span class="spk-rt-label">${escapeHtml(r.label)}</span></button>`
+          `<button type="button" class="spk-rt-opt${r.id === 'aim' ? ' is-minor' : ''}" data-key="${r.key}">${glyph(r.key)}<span class="spk-rt-label">${escapeHtml(RT_LABELS[r.id] || r.label)}</span></button>`
       )
       .join('');
   }

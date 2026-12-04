@@ -9,11 +9,12 @@
 //  - the skip button (square, like every button here) with the device's keys.
 import './var.css';
 import { keyCap, padGlyph, escapeHtml } from './playerHelpers.js';
+import { t } from '../i18n.js';
 
 const CALLS = {
-  stands: { kicker: 'Decyzja VAR', title: 'Rzut karny podtrzymany', sub: 'Sędzia wskazuje na wapno' },
-  cancelled: { kicker: 'Decyzja VAR', title: 'Brak rzutu karnego', sub: 'Decyzja zmieniona — piłka dla bramkarza' },
-  dive: { kicker: 'Decyzja VAR', title: 'Symulacja!', sub: 'Żółta kartka za nurkowanie' },
+  stands: { kicker: t('Decyzja VAR'), title: t('Rzut karny podtrzymany'), sub: t('Sędzia wskazuje na wapno') },
+  cancelled: { kicker: t('Decyzja VAR'), title: t('Brak rzutu karnego'), sub: t('Decyzja zmieniona — piłka dla bramkarza') },
+  dive: { kicker: t('Decyzja VAR'), title: t('Symulacja!'), sub: t('Żółta kartka za nurkowanie') },
 };
 
 export class VarHud {
@@ -28,17 +29,17 @@ export class VarHud {
         <div class="var-scan"></div>
         <div class="var-feed-bug">
           <span class="var-brick"><b>VAR</b></span>
-          <span class="var-feed-title">Powtórka VAR</span>
+          <span class="var-feed-title">${t('Powtórka VAR')}</span>
           <span class="var-feed-cam" data-el="cam"></span>
         </div>
         <div class="var-feed-rec"><i class="var-rec-dot"></i><span>REC</span><span class="var-tc" data-el="tc">00:00:00:00</span></div>
-        <div class="var-feed-strap"><span class="var-strap-k">Sprawdzanie</span><span class="var-strap-v" data-el="strap">Rzut karny — możliwe przewinienie</span></div>
-        <div class="var-freeze" data-el="freeze">Stop-klatka</div>
-        <div class="var-tag" data-el="tag"><span>Kontakt?</span></div>
+        <div class="var-feed-strap"><span class="var-strap-k">${t('Sprawdzanie')}</span><span class="var-strap-v" data-el="strap">${t('Rzut karny — możliwe przewinienie')}</span></div>
+        <div class="var-freeze" data-el="freeze">${t('Stop-klatka')}</div>
+        <div class="var-tag" data-el="tag"><span>${t('Kontakt?')}</span></div>
       </div>
       <div class="var-chip" data-el="chip">
         <span class="var-brick"><b>VAR</b></span>
-        <span class="var-chip-text" data-el="chip-text">VAR sprawdza…</span>
+        <span class="var-chip-text" data-el="chip-text">${t('VAR sprawdza…')}</span>
         <i class="var-chip-dot"></i>
       </div>
       <div class="var-call" data-el="call" role="status">
@@ -48,8 +49,8 @@ export class VarHud {
         <span class="var-call-sub" data-el="call-sub"></span>
       </div>
       <div class="var-cut" data-el="cut" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <button type="button" class="var-skip" data-el="skip" aria-label="Pomiń analizę VAR">
-        <span>Pomiń</span><span class="var-skip-arrow" aria-hidden="true">▶▶</span>
+      <button type="button" class="var-skip" data-el="skip" aria-label="${t('Pomiń analizę VAR')}">
+        <span>${t('Pomiń')}</span><span class="var-skip-arrow" aria-hidden="true">▶▶</span>
         <span class="var-skip-keys" data-el="keys" aria-hidden="true"></span>
       </button>`;
     document.body.appendChild(root);
@@ -75,7 +76,7 @@ export class VarHud {
     const isPS = Boolean(input?.getGamepadInfo?.().isPlayStation);
     this.root.dataset.device = device;
     this.els.keys.innerHTML =
-      device === 'gamepad' ? `${padGlyph('a', isPS)}${padGlyph('start', isPS)}` : device === 'touch' ? '' : `${keyCap('Spacja')}${keyCap('Esc')}`;
+      device === 'gamepad' ? `${padGlyph('a', isPS)}${padGlyph('start', isPS)}` : device === 'touch' ? '' : `${keyCap(t('Spacja'))}${keyCap('Esc')}`;
     this.root.classList.add('is-on');
     this.root.classList.toggle('can-skip', Boolean(skippable));
     document.body.classList.add('var-on');
@@ -140,7 +141,7 @@ export class VarHud {
     const el = this.els.call;
     this.els['call-kicker'].textContent = c.kicker;
     this.els['call-title'].textContent = c.title;
-    this.els['call-sub'].innerHTML = outcome === 'dive' && player ? `Żółta kartka — ${escapeHtml(player)}` : escapeHtml(c.sub);
+    this.els['call-sub'].innerHTML = outcome === 'dive' && player ? t('Żółta kartka — {player}', { player: escapeHtml(player) }) : escapeHtml(c.sub);
     el.dataset.outcome = outcome;
     el.classList.toggle('is-good', Boolean(good));
     el.classList.remove('is-on');

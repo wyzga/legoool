@@ -7,6 +7,8 @@
 // iPhone Safari has no element Fullscreen API: there we show a one-time hint to add the game to the
 // home screen (manifest.webmanifest + apple-mobile-web-app-capable give a chrome-less app from there).
 
+import { t } from '../i18n.js';
+
 const isTouchDevice = () =>
   (navigator.maxTouchPoints || 0) > 0 && window.matchMedia?.('(pointer: coarse)').matches;
 
@@ -51,8 +53,8 @@ function installRotateCard() {
   el.innerHTML = `
     <div class="wl-rotate-card">
       <span class="wl-rotate-ico">${ROTATE_ICON}</span>
-      <strong>Obróć telefon poziomo</strong>
-      <span class="wl-rotate-sub">Gra na telefonie działa w poziomie</span>
+      <strong>${t('Obróć telefon poziomo')}</strong>
+      <span class="wl-rotate-sub">${t('Gra na telefonie działa w poziomie')}</span>
     </div>`;
   document.body.appendChild(el);
   return el;
@@ -82,7 +84,7 @@ function showHomeScreenHint() {
     'box-shadow:0 8px 24px rgba(0,0,0,.45)',
   ].join(';');
   el.textContent =
-    'Pełny ekran: stuknij „Udostępnij”, potem „Do ekranu początkowego” i uruchom grę z ikony.';
+    t('Pełny ekran: stuknij „Udostępnij”, potem „Do ekranu początkowego” i uruchom grę z ikony.');
   el.addEventListener('click', () => el.remove());
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 9000);

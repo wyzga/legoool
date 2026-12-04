@@ -11,13 +11,14 @@
 // (superShot.js), the server (server/superDirector.js: only the timings) and the online client
 // (net/onlineCinematics.js). The look itself (hair, face, back print) is scene/legendLook.js.
 import { smooth, easeInOut } from './superShotPaths.js';
+import { t } from '../i18n.js';
 
 export const LEGEND = Object.freeze({
   AT: 3, // the side's 3rd super shot in a match
   surname: 'KMIECIK',
   num: '10',
   name: 'Kazimierz Kmiecik',
-  word: 'LEGENDA!',
+  word: t('LEGENDA!'),
 });
 
 export const LEGEND_TUNING = Object.freeze({

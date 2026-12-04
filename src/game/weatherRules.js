@@ -14,6 +14,8 @@
 //   gkCatch   keeper's catch probability (the rest become parries / spills)
 //   accel     player acceleration (ai.movePlayerToward blend rate)
 //   passSpeed launch speed of ground / through passes
+import { t } from '../i18n.js';
+
 export const WEATHER_PRESETS = Object.freeze({
   clear: Object.freeze({ friction: 1, coulomb: 1, bounce: 1, skid: 1, gkCatch: 1, accel: 1, passSpeed: 1 }),
   rain: Object.freeze({ friction: 0.84, coulomb: 0.8, bounce: 0.85, skid: 1.0, gkCatch: 0.8, accel: 1, passSpeed: 1.02 }),
@@ -25,12 +27,12 @@ export const WEATHER_KINDS = Object.freeze(['clear', 'rain', 'snow', 'mist']);
 
 /** Draft choices (Pogoda), 'variable' / 'random' resolve at kickoff via resolveWeatherPlan(). */
 export const WEATHER_CHOICES = Object.freeze([
-  { key: 'clear', label: 'Bezchmurnie' },
-  { key: 'rain', label: 'Deszcz' },
-  { key: 'snow', label: 'Śnieg' },
-  { key: 'mist', label: 'Mgła' },
-  { key: 'variable', label: 'Zmienna' },
-  { key: 'random', label: 'Losowa' },
+  { key: 'clear', label: t('Bezchmurnie') },
+  { key: 'rain', label: t('Deszcz') },
+  { key: 'snow', label: t('Śnieg') },
+  { key: 'mist', label: t('Mgła') },
+  { key: 'variable', label: t('Zmienna') },
+  { key: 'random', label: t('Losowa') },
 ]);
 
 /** Online host choices (no 'random' there): the four kinds + 'variable'. The server validates against it. */
@@ -41,11 +43,11 @@ export const RANDOM_WEIGHTS = Object.freeze({ clear: 0.4, rain: 0.21, snow: 0.13
 
 // Intro lower third (stadium caption) per weather
 export const WEATHER_CAPTIONS = Object.freeze({
-  clear: 'Mecz nocny · 6 na 6',
-  rain: 'Deszczowy wieczór przy Reymonta · 6 na 6',
-  snow: 'Śnieżny wieczór przy Reymonta · 6 na 6',
-  mist: 'Mglisty wieczór przy Reymonta · 6 na 6',
-  variable: 'Zmienna aura nad Reymonta · 6 na 6',
+  clear: t('Mecz nocny · 6 na 6'),
+  rain: t('Deszczowy wieczór przy Reymonta · 6 na 6'),
+  snow: t('Śnieżny wieczór przy Reymonta · 6 na 6'),
+  mist: t('Mglisty wieczór przy Reymonta · 6 na 6'),
+  variable: t('Zmienna aura nad Reymonta · 6 na 6'),
 });
 
 /** Live multipliers (mutated in place by setWeatherRules / blendWeatherRules). */
@@ -108,15 +110,15 @@ const VARIABLE_NEXT = Object.freeze({
 
 /** Announcement when the weather starts to change (match HUD caption, kicker "Pogoda"). */
 export const WEATHER_CHANGE_CAPTIONS = Object.freeze({
-  'clear>rain': 'Zaczyna padać',
-  'clear>mist': 'Nad Reymonta wchodzi mgła',
-  'clear>snow': 'Zaczyna sypać śnieg',
-  'rain>clear': 'Przestaje padać',
-  'rain>mist': 'Deszcz ustaje, nad murawą mgła',
-  'rain>snow': 'Deszcz przechodzi w śnieg',
-  'mist>clear': 'Mgła się podnosi',
-  'mist>rain': 'Mgła ustępuje, zaczyna padać',
-  'snow>clear': 'Przestaje sypać',
+  'clear>rain': t('Zaczyna padać'),
+  'clear>mist': t('Nad Reymonta wchodzi mgła'),
+  'clear>snow': t('Zaczyna sypać śnieg'),
+  'rain>clear': t('Przestaje padać'),
+  'rain>mist': t('Deszcz ustaje, nad murawą mgła'),
+  'rain>snow': t('Deszcz przechodzi w śnieg'),
+  'mist>clear': t('Mgła się podnosi'),
+  'mist>rain': t('Mgła ustępuje, zaczyna padać'),
+  'snow>clear': t('Przestaje sypać'),
 });
 
 function pickWeighted(weights, rnd) {

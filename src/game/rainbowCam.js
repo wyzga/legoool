@@ -3,6 +3,7 @@
 // match back when the player meets the ball (or the flick is lost). Offline only: the client owns the time
 // scale here (online the server runs the clock).
 import * as THREE from 'three';
+import { t } from '../i18n.js';
 
 export const RAINBOW_CAM_TUNING = Object.freeze({
   WAIT_MAX_SEC: 0.9, // event -> ball launched (the heel flick wind-up), else give up
@@ -114,7 +115,7 @@ export class RainbowCam {
         this.phase = this.success ? 'land' : 'out';
         this.t = 0;
         if (this.success) {
-          this.onToast?.('Tęcza!', 1400);
+          this.onToast?.(t('Tęcza!'), 1400);
           this.world.triggerCrowdExcitement?.(0.8);
           this.onSuccess?.(p);
         }

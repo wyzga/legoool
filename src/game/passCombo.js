@@ -3,6 +3,7 @@
 // of ours; the rivals touching it, or any stoppage (out, foul, goal), starts the count again.
 // Again at 14, 21... passes in the same move.
 import '../ui/scuffle.css';
+import { t } from '../i18n.js';
 
 export const PASS_COMBO_TUNING = Object.freeze({
   PASSES: 7,
@@ -57,7 +58,7 @@ export class PassCombo {
   _show(n) {
     const d = n % 10;
     const few = d >= 2 && d <= 4 && (n % 100 < 12 || n % 100 > 14);
-    this.subEl.innerHTML = `<b>${n}</b> ${few ? 'podania' : 'podań'} z rzędu`;
+    this.subEl.innerHTML = few ? t('<b>{n}</b> podania z rzędu', { n }) : t('<b>{n}</b> podań z rzędu', { n });
     this.el.classList.remove('is-on');
     void this.el.offsetWidth;
     this.el.classList.add('is-on');

@@ -14,15 +14,16 @@
 // same way everywhere, and the positions, limb poses and cameras are functions of the plan and the real
 // time t from the start of the run. The detached legs and the defenders' poses are scene/legendRunFx.js.
 import { PITCH, BALL_RADIUS } from './constants.js';
+import { t } from '../i18n.js';
 
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.HALF_WIDTH;
 
 export const RAJD = Object.freeze({
-  word: 'Rajd legendy!',
+  word: t('Rajd legendy!'),
   kinds: Object.freeze(['feint', 'nutmeg', 'slide', 'sombrero', 'spin']),
   // the pop-up word over each beaten defender
-  words: Object.freeze({ feint: 'Zwód!', nutmeg: 'Siatka!', slide: 'Przeskok!', sombrero: 'Sombrero!', spin: 'Ruletka!' }),
+  words: Object.freeze({ feint: t('Zwód!'), nutmeg: t('Siatka!'), slide: t('Przeskok!'), sombrero: t('Sombrero!'), spin: t('Ruletka!') }),
 });
 
 export const RAJD_TUNING = Object.freeze({
@@ -57,7 +58,7 @@ export const RAJD_TUNING = Object.freeze({
 const DIR_OF = Object.freeze({ nutmeg: 'down', sombrero: 'up', slide: 'up' });
 // the finale after the run: all prompts hit / at most one stumble / more (game/superShot.js, the server)
 export const RAJD_FINALE = Object.freeze({
-  perfect: Object.freeze({ freeze: 1.3, fx: 1.35, word: 'Rajd idealny!' }),
+  perfect: Object.freeze({ freeze: 1.3, fx: 1.35, word: t('Rajd idealny!') }),
   ok: Object.freeze({ freeze: 1, fx: 1, word: null }),
   weak: Object.freeze({ freeze: 0.6, fx: 0.55, word: null }),
 });

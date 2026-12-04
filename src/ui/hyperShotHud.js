@@ -4,6 +4,7 @@
 // shot name such as "PRZEWROTKA!"), the outcome line, cinematic letterbox, impact flash, vignette.
 import './hyperShot.css';
 import { keyCap, padGlyph } from './playerHelpers.js';
+import { t } from '../i18n.js';
 
 export class HyperShotHud {
   constructor() {
@@ -15,19 +16,19 @@ export class HyperShotHud {
       <div class="hs-bars"><i class="hs-bar-top"></i><i class="hs-bar-bot"></i></div>
       <div class="hs-flash" data-hs="flash"></div>
       <div class="hs-qte" data-hs="qte" aria-live="assertive">
-        <div class="hs-qte-tag">Hiper strzał</div>
+        <div class="hs-qte-tag">${t('Hiper strzał')}</div>
         <div class="hs-qte-rings">
           <i class="hs-qte-target"></i>
           <i class="hs-qte-closer" data-hs="closer"></i>
           <span class="hs-qte-btn" data-hs="btn"></span>
         </div>
-        <div class="hs-qte-hint">Wciśnij, gdy kręgi się zejdą</div>
+        <div class="hs-qte-hint">${t('Wciśnij, gdy kręgi się zejdą')}</div>
         <div class="hs-qte-grade" data-hs="grade"></div>
       </div>
       <div class="hs-grade-pop" data-hs="pop" aria-live="assertive"></div>
       <div class="hs-title" data-hs="title">
-        <div class="hs-title-tag"><span>Hiper strzał</span></div>
-        <div class="hs-title-flag"><span class="hs-title-word" data-hs="word">Przewrotka!</span></div>
+        <div class="hs-title-tag"><span>${t('Hiper strzał')}</span></div>
+        <div class="hs-title-flag"><span class="hs-title-word" data-hs="word">${t('Przewrotka!')}</span></div>
         <div class="hs-title-sub" data-hs="sub"></div>
       </div>`;
     document.body.appendChild(layer);
@@ -53,7 +54,7 @@ export class HyperShotHud {
     if (key === this._device) return;
     this._device = key;
     let html;
-    if (d === 'touch') html = '<span class="hs-touch-btn">Strzał</span>';
+    if (d === 'touch') html = `<span class="hs-touch-btn">${t('Strzał')}</span>`;
     else if (d === 'gamepad') html = padGlyph('x', isPlayStation);
     else html = keyCap('D');
     this.el.btn.innerHTML = html;
@@ -72,7 +73,7 @@ export class HyperShotHud {
 
   /** grade: 'perfect' | 'good' | 'early' | 'late' | 'miss' (no press). */
   grade(g) {
-    const text = { perfect: 'Idealnie!', good: 'Dobrze!', early: 'Za wcześnie', late: 'Za późno', miss: '' }[g] ?? '';
+    const text = { perfect: t('Idealnie!'), good: t('Dobrze!'), early: t('Za wcześnie'), late: t('Za późno'), miss: '' }[g] ?? '';
     this.el.grade.textContent = text;
     this.layer.classList.remove('g-perfect', 'g-good', 'g-weak');
     const cls = g === 'perfect' ? 'g-perfect' : g === 'good' ? 'g-good' : 'g-weak';

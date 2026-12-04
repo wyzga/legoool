@@ -33,6 +33,7 @@ import { attackDir } from './sides.js';
 import { SuperShotAudio } from './superShotAudio.js';
 import { HyperShotFx } from '../scene/hyperShotFx.js';
 import { HyperShotHud } from '../ui/hyperShotHud.js';
+import { t } from '../i18n.js';
 
 export const HYPER_TUNING = Object.freeze({
   // --- trigger
@@ -116,15 +117,15 @@ const wrap = (a) => {
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export const SHOT_NAMES = Object.freeze({
-  bicycle: 'Przewrotka!',
-  scissors: 'Nożyce!',
-  volley: 'Wolej z powietrza!',
-  volley_ground: 'Wolej!',
-  scorpion: 'Skorpion!',
-  kungfu: 'Latający wolej!',
-  backheel_air: 'Piętka z powietrza!',
-  header_jump: 'Strzał głową!',
-  header_dive: 'Szczupak!',
+  bicycle: t('Przewrotka!'),
+  scissors: t('Nożyce!'),
+  volley: t('Wolej z powietrza!'),
+  volley_ground: t('Wolej!'),
+  scorpion: t('Skorpion!'),
+  kungfu: t('Latający wolej!'),
+  backheel_air: t('Piętka z powietrza!'),
+  header_jump: t('Strzał głową!'),
+  header_dive: t('Szczupak!'),
 });
 
 const PREF_Y = Object.freeze({
@@ -146,12 +147,12 @@ const KIND_POOLS = Object.freeze({
 });
 
 const OUTCOME_TEXT = {
-  goal: 'Gol!',
-  save: 'Fenomenalna parada!',
-  post: 'Słupek!',
-  bar: 'Poprzeczka!',
-  wide: 'Minimalnie obok!',
-  over: 'Tuż nad poprzeczką!',
+  goal: t('Gol!'),
+  save: t('Fenomenalna parada!'),
+  post: t('Słupek!'),
+  bar: t('Poprzeczka!'),
+  wide: t('Minimalnie obok!'),
+  over: t('Tuż nad poprzeczką!'),
 };
 
 // ---------------------------------------------------------------------------

@@ -10,6 +10,7 @@
 import './playCues.css';
 import { keyCap, padGlyph } from './playerHelpers.js';
 import { slideRiskFromBehind } from '../game/foulRisk.js';
+import { t } from '../i18n.js';
 
 const PERFECT_MS = 950;
 
@@ -20,7 +21,7 @@ export class PlayCuesHud {
     layer.innerHTML = `
       <div class="pc-pill pc-klepka" data-pc="klepka" role="status" aria-live="polite"></div>
       <div class="pc-pill pc-behind" data-pc="behind" role="status" aria-live="polite"></div>
-      <div class="pc-perfect" data-pc="perfect" aria-live="polite"><span>Idealnie!</span></div>`;
+      <div class="pc-perfect" data-pc="perfect" aria-live="polite"><span>${t('Idealnie!')}</span></div>`;
     document.body.appendChild(layer);
     this.layer = layer;
     this.el = {};
@@ -49,7 +50,7 @@ export class PlayCuesHud {
       this._klepkaKey = kKey;
       const el = this.el.klepka;
       if (klepka) {
-        el.innerHTML = `<span class="pc-tag">Klepka</span>${this._glyph(dev, isPlayStation, 'S', 'a', 'Podanie')}<span>— oddaj klepkę</span>`;
+        el.innerHTML = `<span class="pc-tag">${t('Klepka')}</span>${this._glyph(dev, isPlayStation, 'S', 'a', t('Podanie'))}<span>${t('— oddaj klepkę')}</span>`;
       }
       el.classList.toggle('is-on', klepka);
     }
@@ -58,13 +59,13 @@ export class PlayCuesHud {
       this._behindKey = bKey;
       const el = this.el.behind;
       if (risk) {
-        el.innerHTML = `<i class="pc-card${risk.booked ? ' is-second' : ''}" aria-hidden="true"></i><span class="pc-tag">Od tyłu!</span>${this._glyph(
+        el.innerHTML = `<i class="pc-card${risk.booked ? ' is-second' : ''}" aria-hidden="true"></i><span class="pc-tag">${t('Od tyłu!')}</span>${this._glyph(
           dev,
           isPlayStation,
           'A',
           'b',
-          'Wślizg'
-        )}<span>${risk.booked ? '= druga żółta' : '= kartka'}</span>`;
+          t('Wślizg')
+        )}<span>${risk.booked ? t('= druga żółta') : t('= kartka')}</span>`;
       }
       el.classList.toggle('is-on', Boolean(risk));
     }

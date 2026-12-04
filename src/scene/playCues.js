@@ -7,6 +7,7 @@
 // Square badges (canvas sprites), hidden in replays / cinematics with the rest of the decor (world.hideDecor).
 import * as THREE from 'three';
 import { slideRiskFromBehind } from '../game/foulRisk.js';
+import { t } from '../i18n.js';
 
 const Y = 3.85; // over the head, the height of the shot gauge (never on the same player at once)
 const FONT = "900 italic 44px 'Archivo', 'Arial Narrow', system-ui, sans-serif";
@@ -57,7 +58,7 @@ function klepkaTexture() {
       g.closePath();
       g.fill();
     },
-    'KLEPKA',
+    t('KLEPKA'),
     70,
     68
   );
@@ -79,7 +80,7 @@ function behindTexture() {
       g.fillRect(-13, -19, 26, 38);
       g.restore();
     },
-    'OD TYŁU!',
+    t('OD TYŁU!'),
     62,
     68
   );

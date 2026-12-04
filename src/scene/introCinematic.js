@@ -24,6 +24,7 @@ import { GateFans } from './introFans.js';
 import { createInflatableTunnel } from './introProps.js';
 import { dressReferee, pickRefereeData } from './refereeVisual.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
+import { t } from '../i18n.js';
 
 const ANTHEM_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.mp3`;
 const CUES_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.json`;
@@ -554,25 +555,25 @@ export class IntroCinematic {
         key: 'stadium',
         from: 1.0,
         to: Math.min(6.4, tl.fpv0 - 0.4),
-        kicker: 'Kraków · ul. Reymonta 22',
-        title: 'Stadion Miejski im. Henryka Reymana',
-        sub: this.config.weatherCaption || 'Mecz nocny · 6 na 6', // e.g. 'Deszczowy wieczór przy Reymonta'
+        kicker: t('Kraków · ul. Reymonta 22'),
+        title: t('Stadion Miejski im. Henryka Reymana'),
+        sub: this.config.weatherCaption || t('Mecz nocny · 6 na 6'), // e.g. 'Deszczowy wieczór przy Reymonta'
       },
       {
         key: 'teams',
         from: tl.walk0 + 2.4,
         to: tl.walk0 + 8.6,
-        kicker: 'Wyjście drużyn',
+        kicker: t('Wyjście drużyn'),
         titleHtml: `<span class="t-red">${TEAM_IDENTITY.red.title}</span><span class="vs">vs</span><span class="t-blue">${TEAM_IDENTITY.blue.title}</span>`,
-        sub: gkR && gkB ? `Na czele bramkarze: ${gkR} i ${gkB}` : 'Na czele sędzia i bramkarze',
+        sub: gkR && gkB ? t('Na czele bramkarze: {a} i {b}', { a: gkR, b: gkB }) : t('Na czele sędzia i bramkarze'),
       },
       {
         key: 'anthem',
         from: this._lineupCaptionAt,
         to: this._lineupCaptionAt + 6.2,
-        kicker: 'Przed pierwszym gwizdkiem',
-        title: 'Hymn Wisły Kraków',
-        sub: 'Szaliki w górę!',
+        kicker: t('Przed pierwszym gwizdkiem'),
+        title: t('Hymn Wisły Kraków'),
+        sub: t('Szaliki w górę!'),
       },
     ];
   }
@@ -618,14 +619,14 @@ export class IntroCinematic {
         <div class="intro-lt-sub"></div>
       </div>
       <div class="intro-progress"><span></span></div>
-      <button type="button" class="intro-skip" aria-label="Pomiń intro i przejdź do meczu">
-        <span>Pomiń intro</span><span class="intro-skip-arrow" aria-hidden="true">▶▶</span>
+      <button type="button" class="intro-skip" aria-label="${t('Pomiń intro i przejdź do meczu')}">
+        <span>${t('Pomiń intro')}</span><span class="intro-skip-arrow" aria-hidden="true">▶▶</span>
         <span class="intro-skip-keys" aria-hidden="true">
-          <kbd class="intro-kc">Spacja</kbd><kbd class="intro-kc">Enter</kbd><kbd class="intro-kc">Esc</kbd>
+          <kbd class="intro-kc">${t('Spacja')}</kbd><kbd class="intro-kc">Enter</kbd><kbd class="intro-kc">Esc</kbd>
           <span class="intro-skip-sep"></span>
           <kbd class="intro-kc intro-kc-pad is-a">A</kbd><kbd class="intro-kc intro-kc-pad is-start">START</kbd>
         </span>
-        <span class="intro-skip-touch" aria-hidden="true">dotknij ekranu</span>
+        <span class="intro-skip-touch" aria-hidden="true">${t('dotknij ekranu')}</span>
       </button>
       <div class="intro-fade" style="opacity:0"></div>`;
     document.body.appendChild(layer);

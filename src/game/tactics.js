@@ -2,14 +2,15 @@
 // own from the score and the clock. The plan reshapes the AI players of that team (ai.js
 // computeTacticalTarget: line height and width; pressing: who closes the carrier down). Engine side, so the
 // online server runs it for both humans the same way.
+import { t } from '../i18n.js';
 
 export const TACTIC_KEYS = Object.freeze(['balanced', 'press', 'counter', 'bus']);
 
 export const TACTIC_META = Object.freeze({
-  balanced: Object.freeze({ label: 'Normalnie', short: 'Normalnie' }),
-  press: Object.freeze({ label: 'Wysoki pressing', short: 'Pressing' }),
-  counter: Object.freeze({ label: 'Kontratak', short: 'Kontra' }),
-  bus: Object.freeze({ label: 'Autobus pod bramką', short: 'Autobus' }),
+  balanced: Object.freeze({ label: t('Normalnie'), short: t('Normalnie') }),
+  press: Object.freeze({ label: t('Wysoki pressing'), short: t('Pressing') }),
+  counter: Object.freeze({ label: t('Kontratak'), short: t('Kontra') }),
+  bus: Object.freeze({ label: t('Autobus pod bramką'), short: t('Autobus') }),
 });
 
 // Shape per plan. def* = while the other team has the ball, att* = while we have it; shifts in metres along

@@ -1,4 +1,5 @@
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
+import { t } from '../i18n.js';
 
 // Official TS Wisła crest (1200×1706, taller than wide). Loaded as an image so the
 // 70 KB of traced path data is fetched once and cached, never inlined per use.
@@ -54,7 +55,7 @@ export function keyCap(label) {
   const key = String(label);
   const lower = key.toLowerCase();
   if (ARROW_SVG[lower]) {
-    const names = { up: 'Strzałka w górę', down: 'Strzałka w dół', left: 'Strzałka w lewo', right: 'Strzałka w prawo' };
+    const names = { up: t('Strzałka w górę'), down: t('Strzałka w dół'), left: t('Strzałka w lewo'), right: t('Strzałka w prawo') };
     return `<kbd class="kc kc-arrow" aria-label="${names[lower]}"><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ARROW_SVG[lower]}</svg></kbd>`;
   }
   const wide = key.length > 2 ? ' kc-wide' : '';
@@ -62,7 +63,7 @@ export function keyCap(label) {
 }
 
 export function arrowKeys() {
-  return `<span class="kc-cluster" aria-label="Strzałki">${keyCap('left')}${keyCap('up')}${keyCap('down')}${keyCap('right')}</span>`;
+  return `<span class="kc-cluster" aria-label="${t('Strzałki')}">${keyCap('left')}${keyCap('up')}${keyCap('down')}${keyCap('right')}</span>`;
 }
 
 const PS_FACE_SVG = {
@@ -86,16 +87,16 @@ export function padGlyph(btn, isPlayStation = false) {
   const family = isPlayStation ? 'ps' : 'xbox';
   if (['a', 'b', 'x', 'y'].includes(b)) {
     if (isPlayStation) {
-      const psNames = { a: 'Krzyżyk', b: 'Kółko', x: 'Kwadrat', y: 'Trójkąt' };
+      const psNames = { a: t('Krzyżyk'), b: t('Kółko'), x: t('Kwadrat'), y: t('Trójkąt') };
       return `<span class="pb pb-face pb-ps-${b}" role="img" aria-label="${psNames[b]}"><svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${PS_FACE_SVG[b]}</svg></span>`;
     }
     return `<span class="pb pb-face pb-xb-${b}" role="img" aria-label="${b.toUpperCase()}">${b.toUpperCase()}</span>`;
   }
   if (b === 'dpad') {
-    return `<span class="pb pb-dpad" role="img" aria-label="Krzyżak"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M6.5 1.5h5v5h5v5h-5v5h-5v-5h-5v-5h5z" fill="currentColor"/></svg></span>`;
+    return `<span class="pb pb-dpad" role="img" aria-label="${t('Krzyżak')}"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M6.5 1.5h5v5h5v5h-5v5h-5v-5h-5v-5h5z" fill="currentColor"/></svg></span>`;
   }
   if (b === 'ls' || b === 'rs' || b === 'r3') {
-    const aria = b === 'ls' ? 'Lewy drążek' : b === 'rs' ? 'Prawy drążek' : 'R3';
+    const aria = b === 'ls' ? t('Lewy drążek') : b === 'rs' ? t('Prawy drążek') : 'R3';
     return `<span class="pb pb-stick" role="img" aria-label="${aria}">${PAD_LABELS[family][b]}</span>`;
   }
   if (['lb', 'rb', 'lt', 'rt'].includes(b)) {
@@ -113,20 +114,20 @@ export function padGlyph(btn, isPlayStation = false) {
 export const TEAM_NAMES = TEAM_IDENTITY;
 
 export const SLOT_ROLES = [
-  { index: 0, code: 'BR', label: 'Bramkarz', isGK: true },
-  { index: 1, code: 'OBR', label: 'Obrońca L', isGK: false },
-  { index: 2, code: 'OBR', label: 'Obrońca P', isGK: false },
-  { index: 3, code: 'POM', label: 'Pomocnik L', isGK: false },
-  { index: 4, code: 'POM', label: 'Pomocnik P', isGK: false },
-  { index: 5, code: 'NAP', label: 'Napastnik', isGK: false },
+  { index: 0, code: t('BR'), label: t('Bramkarz'), isGK: true },
+  { index: 1, code: t('OBR'), label: t('Obrońca L'), isGK: false },
+  { index: 2, code: t('OBR'), label: t('Obrońca P'), isGK: false },
+  { index: 3, code: t('POM'), label: t('Pomocnik L'), isGK: false },
+  { index: 4, code: t('POM'), label: t('Pomocnik P'), isGK: false },
+  { index: 5, code: t('NAP'), label: t('Napastnik'), isGK: false },
 ];
 
 export const POSITION_FILTERS = [
-  { key: 'Wszyscy', label: 'Wszyscy' },
-  { key: 'Bramkarze', label: 'Bramkarze' },
-  { key: 'Obrońcy', label: 'Obrońcy' },
-  { key: 'Pomocnicy', label: 'Pomocnicy' },
-  { key: 'Napastnicy', label: 'Napastnicy' },
+  { key: 'Wszyscy', label: t('Wszyscy') },
+  { key: 'Bramkarze', label: t('Bramkarze') },
+  { key: 'Obrońcy', label: t('Obrońcy') },
+  { key: 'Pomocnicy', label: t('Pomocnicy') },
+  { key: 'Napastnicy', label: t('Napastnicy') },
 ];
 
 export function escapeHtml(value) {
@@ -154,15 +155,15 @@ export function isGoalkeeperPlayer(player) {
 export function getPositionMeta(pos) {
   switch (pos) {
     case 'Bramkarze':
-      return { code: 'BR', cls: 'badge-gk', label: 'Bramkarz' };
+      return { code: t('BR'), cls: 'badge-gk', label: t('Bramkarz') };
     case 'Obrońcy':
-      return { code: 'OBR', cls: 'badge-def', label: 'Obrońca' };
+      return { code: t('OBR'), cls: 'badge-def', label: t('Obrońca') };
     case 'Pomocnicy':
-      return { code: 'POM', cls: 'badge-mid', label: 'Pomocnik' };
+      return { code: t('POM'), cls: 'badge-mid', label: t('Pomocnik') };
     case 'Napastnicy':
-      return { code: 'NAP', cls: 'badge-fwd', label: 'Napastnik' };
+      return { code: t('NAP'), cls: 'badge-fwd', label: t('Napastnik') };
     default:
-      return { code: 'ZAW', cls: 'badge-mid', label: 'Zawodnik' };
+      return { code: t('ZAW'), cls: 'badge-mid', label: t('Zawodnik') };
   }
 }
 

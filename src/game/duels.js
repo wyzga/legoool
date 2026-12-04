@@ -29,6 +29,7 @@ import {
 import { LineClearCore, LINE_CLEAR_TUNING } from './lineClearCore.js';
 import { DuelHud } from '../ui/duelHud.js';
 import { getSurname } from '../ui/playerHelpers.js';
+import { t } from '../i18n.js';
 
 const HL = PITCH.HALF_LENGTH;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -41,13 +42,13 @@ export function oneOnOneBanner(result, seq, myTeam, names = {}) {
   const att = names.att || '';
   switch (result) {
     case 'save':
-      return { word: 'Obronił!', sub: gk ? `${gk} wygrywa sam na sam` : '', tone: mineAttack ? 'bad' : 'good' };
+      return { word: t('Obronił!'), sub: gk ? t('{gk} wygrywa sam na sam', { gk }) : '', tone: mineAttack ? 'bad' : 'good' };
     case 'claim':
-      return { word: 'Bramkarz górą!', sub: gk ? `${gk} wybija mu piłkę spod nóg` : '', tone: mineAttack ? 'bad' : 'good' };
+      return { word: t('Bramkarz górą!'), sub: gk ? t('{gk} wybija mu piłkę spod nóg', { gk }) : '', tone: mineAttack ? 'bad' : 'good' };
     case 'wide':
-      return { word: seq.attack === 'lob' ? 'Obok bramki!' : 'Obok słupka!', sub: att, tone: mineAttack ? 'bad' : 'good' };
+      return { word: seq.attack === 'lob' ? t('Obok bramki!') : t('Obok słupka!'), sub: att, tone: mineAttack ? 'bad' : 'good' };
     case 'round':
-      return { word: 'Minął bramkarza!', sub: att, tone: mineAttack ? 'gold' : 'bad' };
+      return { word: t('Minął bramkarza!'), sub: att, tone: mineAttack ? 'gold' : 'bad' };
     default:
       return null;
   }
@@ -58,11 +59,11 @@ export function lineClearBanner(result, seq, myTeam, name = '') {
   const mine = seq.team === myTeam;
   switch (result) {
     case 'clear':
-      return { word: 'Wybite z linii!', sub: name, tone: mine ? 'good' : 'bad' };
+      return { word: t('Wybite z linii!'), sub: name, tone: mine ? 'good' : 'bad' };
     case 'deflect':
-      return { word: 'Zablokowane!', sub: 'Rzut rożny', tone: mine ? 'good' : 'bad' };
+      return { word: t('Zablokowane!'), sub: t('Rzut rożny'), tone: mine ? 'good' : 'bad' };
     case 'own':
-      return { word: 'Samobój!', sub: name, tone: mine ? 'bad' : 'gold' };
+      return { word: t('Samobój!'), sub: name, tone: mine ? 'bad' : 'gold' };
     default:
       return null;
   }

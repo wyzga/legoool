@@ -4,6 +4,8 @@
 //   - Renders live PvP Super Shot Aim Reticle, Super Save QTE ring, Hyper Shot QTE ring,
 //     and punchy broadcast impact banners synchronized across both players' screens!
 import { SuperShotAudio } from '../game/superShotAudio.js';
+import { t } from '../i18n.js';
+import { serverText } from './onlineClient.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -26,29 +28,29 @@ export class OnlineSuperFx {
     root.className = 'ol-super-layer';
     root.innerHTML = `
       <div class="ol-aim-box" data-ol="aim">
-        <div class="ol-aim-title" data-ol="aim-title">Super strzał · celuj!</div>
-        <div class="ol-aim-hint" data-ol="aim-hint">Strzałki / joystick: celownik na bramce · D / Spacja: uderz</div>
+        <div class="ol-aim-title" data-ol="aim-title">${t('Super strzał · celuj!')}</div>
+        <div class="ol-aim-hint" data-ol="aim-hint">${t('Strzałki / joystick: celownik na bramce · D / Spacja: uderz')}</div>
       </div>
 
       <div class="ol-warn" data-ol="warn" role="status">
         <div class="ol-warn-row">
-          <span class="ol-warn-tag">Uwaga</span>
-          <span class="ol-warn-flag"><span class="ol-warn-word" data-ol="warn-word">Hiper strzał rywala</span></span>
+          <span class="ol-warn-tag">${t('Uwaga')}</span>
+          <span class="ol-warn-flag"><span class="ol-warn-word" data-ol="warn-word">${t('Hiper strzał rywala')}</span></span>
         </div>
         <span class="ol-warn-sub" data-ol="warn-sub"></span>
       </div>
 
       <div class="ol-qte-box" data-ol="qte">
-        <div class="ol-qte-label" data-ol="qte-label">SUPER OBRONA!</div>
+        <div class="ol-qte-label" data-ol="qte-label">${t('SUPER OBRONA!')}</div>
         <div class="ol-qte-ring-wrap">
           <div class="ol-qte-target"></div>
           <div class="ol-qte-ring" data-ol="qte-ring"></div>
         </div>
-        <div class="ol-qte-hint" data-ol="qte-hint">Naciśnij [D] / Strzał w złotym pierścieniu!</div>
+        <div class="ol-qte-hint" data-ol="qte-hint">${t('Naciśnij [D] / Strzał w złotym pierścieniu!')}</div>
       </div>
 
       <div class="ol-banner" data-ol="banner">
-        <div class="ol-banner-main" data-ol="banner-main">SUPER ODBIÓR!</div>
+        <div class="ol-banner-main" data-ol="banner-main">${t('SUPER ODBIÓR!')}</div>
         <div class="ol-banner-sub" data-ol="banner-sub"></div>
       </div>
     `;
@@ -105,8 +107,8 @@ export class OnlineSuperFx {
     switch (evt.type) {
       case 'super_ready':
         if (!isMine) return;
-        if (evt.kind === 'super_shot') this.onToast?.('Super Strzał gotowy! Przytrzymaj D w strefie', 2200);
-        if (evt.kind === 'super_save') this.onToast?.('Super Obrona bramkarza gotowa!', 2200);
+        if (evt.kind === 'super_shot') this.onToast?.(t('Super Strzał gotowy! Przytrzymaj D w strefie'), 2200);
+        if (evt.kind === 'super_save') this.onToast?.(t('Super Obrona bramkarza gotowa!'), 2200);
         this.sfx.whoosh(0.45, { from: 480, to: 3800, vol: 0.1 });
         break;
 
@@ -126,7 +128,7 @@ export class OnlineSuperFx {
       case 'super_save_qte_result':
         if (evt.saved) {
           this.sfx.impact();
-          this.showBanner('SUPER OBRONA!', evt.gkName || 'Fenomenalna parada!', 'save', 1400);
+          this.showBanner(t('SUPER OBRONA!'), evt.gkName || t('Fenomenalna parada!'), 'save', 1400);
         }
         break;
 
@@ -138,7 +140,7 @@ export class OnlineSuperFx {
         this.sfx.impact();
         this.world.cameraController?.addShake?.(0.38);
         this.world.postfx?.pulse?.('hit', 0.9);
-        this.showBanner('SUPER ODBIÓR!', evt.playerName ? `${evt.playerName} · czysty odbiór!` : 'Czysty odbiór!', 'cyan', 1100);
+        this.showBanner(t('SUPER ODBIÓR!'), evt.playerName ? t('{name} · czysty odbiór!', { name: evt.playerName }) : t('Czysty odbiór!'), 'cyan', 1100);
         break;
 
       case 'hyper_qte_start':
@@ -151,8 +153,8 @@ export class OnlineSuperFx {
 
       case 'hyper_qte_miss':
         this.showBanner(
-          evt.grade === 'early' ? 'ZA WCZEŚNIE!' : evt.grade === 'late' ? 'ZA PÓŹNO!' : 'HIPER STRZAŁ PRZEPADŁ',
-          isMine ? 'Trafiaj w złoty pierścień' : 'Rywal nie trafił w rytm',
+          evt.grade === 'early' ? t('ZA WCZEŚNIE!') : evt.grade === 'late' ? t('ZA PÓŹNO!') : t('HIPER STRZAŁ PRZEPADŁ'),
+          isMine ? t('Trafiaj w złoty pierścień') : t('Rywal nie trafił w rytm'),
           'cyan',
           1100
         );
@@ -206,12 +208,12 @@ export class OnlineSuperFx {
     if (showAim) {
       this.el['aim-hint'].textContent =
         inputSource === 'touch'
-          ? 'Przeciągnij: celownik na bramce · STRZAŁ: uderz'
-          : 'Strzałki / joystick: celownik na bramce · D / Spacja: uderz';
+          ? t('Przeciągnij: celownik na bramce · STRZAŁ: uderz')
+          : t('Strzałki / joystick: celownik na bramce · D / Spacja: uderz');
     }
 
     if (showWarn && this.el.warn) {
-      this.el['warn-word'].textContent = 'Hiper strzał rywala';
+      this.el['warn-word'].textContent = t('Hiper strzał rywala');
       this.el['warn-sub'].textContent = seq.shooterName || '';
       this.el.warn.classList.toggle('is-blue', seq.team === 'blue');
     }
@@ -221,15 +223,15 @@ export class OnlineSuperFx {
     this.el.qte?.classList.toggle('is-on', qteOn);
     this.el.qte?.classList.toggle('is-hyper', showHyperQte);
     if (qteOn) {
-      this.el['qte-label'].textContent = showSaveQte ? 'Super obrona!' : seq.styleLabel || 'Hiper strzał!';
+      this.el['qte-label'].textContent = showSaveQte ? t('Super obrona!') : serverText(seq.styleLabel) || t('Hiper strzał!');
       this.el['qte-hint'].textContent =
         inputSource === 'touch'
           ? showSaveQte
-            ? 'Dotknij OBRONA w złotym pierścieniu!'
-            : 'Dotknij STRZAŁ w złotym pierścieniu!'
+            ? t('Dotknij OBRONA w złotym pierścieniu!')
+            : t('Dotknij STRZAŁ w złotym pierścieniu!')
           : showSaveQte
-            ? 'Naciśnij [D] / Spację w złotym pierścieniu!'
-            : 'Naciśnij [D] / Spację w złotym pierścieniu!';
+            ? t('Naciśnij [D] / Spację w złotym pierścieniu!')
+            : t('Naciśnij [D] / Spację w złotym pierścieniu!');
       const p = clamp(seq.qteProgress || 0, 0, 1);
       // Shrinking ring: starts at 2.1x scale, hits target 1.0x around sweet spot (~0.78)
       const scale = clamp(2.1 - (p / 0.78) * 1.1, 0.72, 2.1);

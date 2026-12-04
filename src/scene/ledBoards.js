@@ -15,6 +15,7 @@
 // - Sponsor marks are cut out of the kit textures in public/assets/tex (SUPERBET, WIENKRA, Kappa
 //   omini, JD roundel, synerise); the rest are clean canvas wordmarks.
 import * as THREE from 'three';
+import { t } from '../i18n.js';
 
 const BOARD_Y0 = 0.03;
 const BOARD_H = 0.85;
@@ -295,10 +296,10 @@ async function buildAtlas(maxAnisotropy) {
       if (sub) fitText(ctx, sub, cx, cy + 50, 500, `800 34px ${F}`, ink, { spacing: 4 });
     });
   };
-  varCell(LED_CELLS.VAR_CHECK, '#0a1226', '#19d3e6', '#19d3e6', '#0a1226', 'SPRAWDZANIE', '#ffffff', 'ANALIZA WIDEO');
-  varCell(LED_CELLS.VAR_STANDS, '#c8102e', '#ffffff', '#ffffff', '#c8102e', 'RZUT KARNY!', '#ffffff', 'DECYZJA PODTRZYMANA');
-  varCell(LED_CELLS.VAR_CANCELLED, '#0b2a8c', '#ffffff', '#ffffff', '#0b2a8c', 'BRAK KARNEGO', '#ffffff', 'DECYZJA ZMIENIONA');
-  varCell(LED_CELLS.VAR_DIVE, '#ffd21a', '#111318', '#111318', '#ffd21a', 'SYMULACJA!', '#111318', 'ŻÓŁTA KARTKA');
+  varCell(LED_CELLS.VAR_CHECK, '#0a1226', '#19d3e6', '#19d3e6', '#0a1226', t('SPRAWDZANIE'), '#ffffff', t('ANALIZA WIDEO'));
+  varCell(LED_CELLS.VAR_STANDS, '#c8102e', '#ffffff', '#ffffff', '#c8102e', t('RZUT KARNY!'), '#ffffff', t('DECYZJA PODTRZYMANA'));
+  varCell(LED_CELLS.VAR_CANCELLED, '#0b2a8c', '#ffffff', '#ffffff', '#0b2a8c', t('BRAK KARNEGO'), '#ffffff', t('DECYZJA ZMIENIONA'));
+  varCell(LED_CELLS.VAR_DIVE, '#ffd21a', '#111318', '#111318', '#ffd21a', t('SYMULACJA!'), '#111318', t('ŻÓŁTA KARTKA'));
 
   goal(LED_CELLS.GOAL_RED, '#c8102e', '#ffffff', '#0b2a8c');
   goal(LED_CELLS.GOAL_BLUE, '#0b3aa8', '#ffffff', '#c8102e');

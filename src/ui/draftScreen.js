@@ -20,11 +20,12 @@ import {
 import { WEATHER_CHOICES } from '../game/weatherRules.js';
 import { TRAITS, traitOf } from '../game/traits.js';
 import { getLiveMinifigs, mountLiveMinifig } from './liveMinifig.js';
+import { t, tl, isEn } from '../i18n.js';
 
 const DIFFICULTIES = [
-  { key: 'easy', label: 'Łatwy' },
-  { key: 'normal', label: 'Normalny' },
-  { key: 'hard', label: 'Trudny' },
+  { key: 'easy', label: t('Łatwy') },
+  { key: 'normal', label: t('Normalny') },
+  { key: 'hard', label: t('Trudny') },
 ];
 
 const HALF_DURATIONS = [
@@ -46,8 +47,8 @@ const WEATHER_ICONS = {
 const WEATHER_OPTIONS = WEATHER_CHOICES;
 
 const TEAM_ROLE = {
-  red: 'Ty',
-  blue: 'Komputer',
+  red: t('Ty'),
+  blue: t('Komputer'),
 };
 
 export class DraftScreen {
@@ -200,7 +201,7 @@ export class DraftScreen {
   applyAutoSquads(showNotice = true) {
     if (this.isFortress) {
       this.squads.red = this._strongestSix();
-      if (showNotice) this._setNotice('Auto-skład: najmocniejsza szóstka Wisły.', 'ready');
+      if (showNotice) this._setNotice(t('Auto-skład: najmocniejsza szóstka Wisły.'), 'ready');
       return;
     }
     let pair = null;
@@ -216,31 +217,31 @@ export class DraftScreen {
     }
     this.squads = pair;
     if (showNotice) {
-      this._setNotice('Auto-skład: oba zespoły zbalansowane pod względem pozycji.', 'ready');
+      this._setNotice(t('Auto-skład: oba zespoły zbalansowane pod względem pozycji.'), 'ready');
     }
   }
 
   applyRandomSquads() {
     if (this.isFortress) {
       this.squads.red = pickRandomBalancedSquads(this.roster).red;
-      this._setNotice('Wylosowano nowy skład Wisły.', 'ready');
+      this._setNotice(t('Wylosowano nowy skład Wisły.'), 'ready');
       return;
     }
     this.squads = pickRandomBalancedSquads(this.roster);
-    this._setNotice('Wylosowano nowe składy.', 'ready');
+    this._setNotice(t('Wylosowano nowe składy.'), 'ready');
   }
 
   clearSquads() {
     if (this.isFortress) {
       this.squads.red = Array(6).fill(null);
-      this._setNotice('Skład wyczyszczony. Dobierz sześciu zawodników Wisły.', 'warn');
+      this._setNotice(t('Skład wyczyszczony. Dobierz sześciu zawodników Wisły.'), 'warn');
       return;
     }
     this.squads = {
       red: Array(6).fill(null),
       blue: Array(6).fill(null),
     };
-    this._setNotice('Składy wyczyszczone. Dobierz po sześciu zawodników.', 'warn');
+    this._setNotice(t('Składy wyczyszczone. Dobierz po sześciu zawodników.'), 'warn');
   }
 
   _setNotice(text, tone = '') {
@@ -273,9 +274,9 @@ export class DraftScreen {
     const key = getPlayerKey(player);
     const existing = this._findAssignedInfo(key);
     if (existing) {
-      const teamLabel = existing.team === 'red' ? 'Czerwonych' : 'Niebieskich';
+      const teamLabel = existing.team === 'red' ? tl({ pl: 'Czerwonych', en: 'the Reds' }) : tl({ pl: 'Niebieskich', en: 'the Blues' });
       this._setNotice(
-        `${player.display} gra już u ${teamLabel}. Kliknij go w składzie, żeby go zdjąć.`,
+        t('{name} gra już u {team}. Kliknij go w składzie, żeby go zdjąć.', { name: player.display, team: teamLabel }),
         'warn'
       );
       this._updateFooterStatus();
@@ -305,11 +306,11 @@ export class DraftScreen {
     }
 
     if (targetSlot === -1) {
-      const teamLabel = this.activeTeam === 'red' ? 'Czerwoni mają' : 'Niebiescy mają';
+      const teamLabel = this.activeTeam === 'red' ? tl({ pl: 'Czerwoni mają', en: 'The Reds are' }) : tl({ pl: 'Niebiescy mają', en: 'The Blues are' });
       this._setNotice(
         this.isFortress
-          ? 'Wisła ma komplet. Zdejmij kogoś ze składu.'
-          : `${teamLabel} komplet. Zdejmij kogoś ze składu albo przełącz drużynę.`,
+          ? t('Wisła ma komplet. Zdejmij kogoś ze składu.')
+          : t('{team} komplet. Zdejmij kogoś ze składu albo przełącz drużynę.', { team: teamLabel }),
         'warn'
       );
       this._updateFooterStatus();
@@ -691,7 +692,7 @@ export class DraftScreen {
     if (action === 'start-match') {
       const { isReady } = this._getCounts();
       if (!isReady) {
-        this._setNotice(this.isFortress ? 'Wisła potrzebuje sześciu zawodników.' : 'Każda drużyna potrzebuje sześciu zawodników.', 'warn');
+        this._setNotice(this.isFortress ? t('Wisła potrzebuje sześciu zawodników.') : t('Każda drużyna potrzebuje sześciu zawodników.'), 'warn');
         this._updateFooterStatus();
         return;
       }
@@ -722,19 +723,19 @@ export class DraftScreen {
       tone = this.noticeTone;
     } else if (this.isFortress && isReady) {
       const f = this.fortress;
-      text = `Mecz ${f.matchNo}/${f.total}: Wisła podejmuje ${f.club.name}. Kliknij zawodnika w składzie, żeby go zdjąć.`;
+      text = t('Mecz {n}/{total}: Wisła podejmuje {club}. Kliknij zawodnika w składzie, żeby go zdjąć.', { n: f.matchNo, total: f.total, club: f.club.name });
       tone = 'ready';
     } else if (this.isFortress) {
-      text = `Brakuje: Wiśle ${6 - redCount}. Dobierz z kadry albo użyj Auto-składu.`;
+      text = t('Brakuje: Wiśle {n}. Dobierz z kadry albo użyj Auto-składu.', { n: 6 - redCount });
       tone = 'warn';
     } else if (isReady) {
-      text = 'Składy gotowe. Kliknij zawodnika w składzie, żeby go zdjąć.';
+      text = t('Składy gotowe. Kliknij zawodnika w składzie, żeby go zdjąć.');
       tone = 'ready';
     } else {
       const parts = [];
-      if (redCount < 6) parts.push(`Czerwonym ${6 - redCount}`);
-      if (blueCount < 6) parts.push(`Niebieskim ${6 - blueCount}`);
-      text = `Brakuje: ${parts.join(', ')}. Dobierz z kadry albo użyj Auto-składu.`;
+      if (redCount < 6) parts.push(t('Czerwonym {n}', { n: 6 - redCount }));
+      if (blueCount < 6) parts.push(t('Niebieskim {n}', { n: 6 - blueCount }));
+      text = t('Brakuje: {list}. Dobierz z kadry albo użyj Auto-składu.', { list: parts.join(', ') });
       tone = 'warn';
     }
     if (tone === 'warn') statusEl.classList.add('is-warn');
@@ -757,7 +758,7 @@ export class DraftScreen {
       : null;
     const teamName = this.isFortress ? TEAM_NAMES[team].short || TEAM_NAMES[team].full : TEAM_NAMES[team].full;
     const visitors = this.isFortress && team === 'blue';
-    const roleLabel = this.isFortress ? (visitors ? 'Goście' : 'Ty') : TEAM_ROLE[team];
+    const roleLabel = this.isFortress ? (visitors ? t('Goście') : t('Ty')) : TEAM_ROLE[team];
 
     const slotsHtml = SLOT_ROLES.map((role) => {
       const player = list[role.index];
@@ -780,11 +781,11 @@ export class DraftScreen {
               data-action="slot-click"
               data-team="${team}"
               data-slot="${role.index}"
-              title="Wolne miejsce: ${role.label}"
+              title="${t('Wolne miejsce: {role}', { role: role.label })}"
             >
               <span class="slot-role-tag">${role.code}</span>
               <span class="slot-portrait slot-portrait-empty" aria-hidden="true"></span>
-              <span class="slot-empty-label">${role.isGK ? 'Bramkarz' : 'Wolne'}</span>
+              <span class="slot-empty-label">${role.isGK ? t('Bramkarz') : t('Wolne')}</span>
             </button>
           </li>
         `;
@@ -801,7 +802,7 @@ export class DraftScreen {
             ${visitors ? '' : 'data-action="slot-click"'}
             data-team="${team}"
             data-slot="${role.index}"
-            title="${escapeHtml(visitors ? `${player.display}, ${player.pos}` : `${player.display}: kliknij, żeby zdjąć ze składu`)}"
+            title="${escapeHtml(visitors ? `${player.display}, ${isEn ? getPositionMeta(player.pos).label : player.pos}` : t('{name}: kliknij, żeby zdjąć ze składu', { name: player.display }))}"
           >
             <span class="slot-role-tag">${role.code}</span>
             <img
@@ -835,17 +836,17 @@ export class DraftScreen {
           </div>
           <div class="bench-meta">
             <span class="bench-count ${count === 6 ? 'is-full' : ''}"><b>${count}</b>/6</span>
-            ${avgOvr != null ? `<span class="bench-ovr">śr. <b data-avg-team="${team}" data-avg="${avgOvr}">${avgOvr}</b></span>` : ''}
+            ${avgOvr != null ? `<span class="bench-ovr">${t('śr.')} <b data-avg-team="${team}" data-avg="${avgOvr}">${avgOvr}</b></span>` : ''}
           </div>
         </header>
         <ol class="bench-slots">${slotsHtml}</ol>
         <div class="bench-foot">
           ${
             visitors
-              ? `<span class="bench-inactive-hint">${escapeHtml(this.fortress.club.sponsor)} · śr. ${this.fortress.club.avgOvr}</span>`
+              ? `<span class="bench-inactive-hint">${escapeHtml(this.fortress.club.sponsor)} · ${t('śr.')} ${this.fortress.club.avgOvr}</span>`
               : isActive
-              ? `<span class="bench-active-pill">Dobierasz do tej drużyny</span>`
-              : `<span class="bench-inactive-hint">Kliknij, żeby dobierać tutaj</span>`
+              ? `<span class="bench-active-pill">${t('Dobierasz do tej drużyny')}</span>`
+              : `<span class="bench-inactive-hint">${t('Kliknij, żeby dobierać tutaj')}</span>`
           }
         </div>
       </section>
@@ -867,14 +868,14 @@ export class DraftScreen {
     const s = player.stats || {};
     const stats = isGK
       ? [
-          ['BR', s.gk ?? ovr],
-          ['POD', s.pas ?? 70],
-          ['SZB', s.pac ?? 65],
+          [t('BR'), s.gk ?? ovr],
+          [t('POD'), s.pas ?? 70],
+          [t('SZB'), s.pac ?? 65],
         ]
       : [
-          ['SZB', s.pac ?? 72],
-          ['STR', s.sho ?? 70],
-          ['POD', s.pas ?? 72],
+          [t('SZB'), s.pac ?? 72],
+          [t('STR'), s.sho ?? 70],
+          [t('POD'), s.pas ?? 72],
         ];
     const statHtml = stats
       .map(([label, value]) => `<span class="pc-stat"><i>${label}</i><b>${escapeHtml(value)}</b></span>`)
@@ -891,7 +892,7 @@ export class DraftScreen {
       .filter(Boolean)
       .join(' ');
 
-    const pickedLabel = assigned ? `, w składzie: ${TEAM_NAMES[assigned.team].full}` : '';
+    const pickedLabel = assigned ? t(', w składzie: {team}', { team: TEAM_NAMES[assigned.team].full }) : '';
     // cechy gwiazd (traits.js): a gold chip under the rating
     const trait = TRAITS[traitOf(player)] || null;
     const traitHtml = trait
@@ -905,7 +906,7 @@ export class DraftScreen {
         data-action="pick-player"
         data-player-key="${escapeHtml(key)}"
         style="--i:${Math.min(index, 14)}"
-        aria-label="${escapeHtml(`${player.display}, ${posMeta.label}, ocena ${ovr}${trait ? `, ${trait.label}: ${trait.desc}` : ''}${pickedLabel}`)}"
+        aria-label="${escapeHtml(`${player.display}, ${posMeta.label}, ${t('ocena {n}', { n: ovr })}${trait ? `, ${trait.label}: ${trait.desc}` : ''}${pickedLabel}`)}"
       >
         <span class="pc-photo">
           <img
@@ -994,7 +995,7 @@ export class DraftScreen {
     const pensOn = this.drawRule === 'pens';
     const drawHtml = this.isFortress
       ? ''
-      : `<button type="button" class="fortress-entry-btn draft-pens-btn ${pensOn ? 'is-on' : ''}" data-action="set-draw" data-value="${pensOn ? 'draw' : 'pens'}" aria-pressed="${pensOn}" title="${pensOn ? 'Remis rozstrzygną rzuty karne (kliknij: remis zostaje)' : 'Remis zostaje remisem (kliknij: rzuty karne)'}"><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pensOn ? '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>' : '<path d="M5 10h10"/>'}</svg><span>${pensOn ? 'Remis: karne' : 'Remis: bez karnych'}</span></button>`;
+      : `<button type="button" class="fortress-entry-btn draft-pens-btn ${pensOn ? 'is-on' : ''}" data-action="set-draw" data-value="${pensOn ? 'draw' : 'pens'}" aria-pressed="${pensOn}" title="${pensOn ? t('Remis rozstrzygną rzuty karne (kliknij: remis zostaje)') : t('Remis zostaje remisem (kliknij: rzuty karne)')}"><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pensOn ? '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>' : '<path d="M5 10h10"/>'}</svg><span>${pensOn ? t('Remis: karne') : t('Remis: bez karnych')}</span></button>`;
     const weatherHtml = WEATHER_OPTIONS.map((w) => {
       const on = this.weatherChoice === w.key;
       return `
@@ -1013,49 +1014,49 @@ export class DraftScreen {
 
     this.rootEl.innerHTML = `
       <button type="button" class="draft-restore-btn" data-action="toggle-minimize">
-        ${icon('back')}<span>Wróć do składów</span>${pg('back')}
+        ${icon('back')}<span>${t('Wróć do składów')}</span>${pg('back')}
       </button>
 
       <header class="draft-topbar">
         ${
           !this.isFortress && this.onBackToMenu
-            ? `<button type="button" class="draft-menu-back-btn" data-action="back-to-menu" title="Wróć do menu głównego">${icon('back')}<span>Menu</span></button>`
+            ? `<button type="button" class="draft-menu-back-btn" data-action="back-to-menu" title="${t('Wróć do menu głównego')}">${icon('back')}<span>Menu</span></button>`
             : ''
         }
         <div class="wordmark" aria-label="Hej Wisła GOOOL!">
           <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
           <img class="wordmark-logo" src="${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool.webp" alt="" width="1600" height="925" decoding="async" />
         </div>
-        <h1 class="draft-heading">${this.isFortress ? `Twierdza · mecz ${this.fortress.matchNo}/${this.fortress.total}` : 'Wiślacki mecz'}</h1>
+        <h1 class="draft-heading">${this.isFortress ? t('Twierdza · mecz {n}/{total}', { n: this.fortress.matchNo, total: this.fortress.total }) : t('Wiślacki mecz')}</h1>
 
         <div class="draft-settings">
           <div class="setting-group">
-            <span class="setting-label" id="draft-lbl-level">Poziom</span>
+            <span class="setting-label" id="draft-lbl-level">${t('Poziom')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-level">${difficultyHtml}</div>
           </div>
           <div class="setting-group">
-            <span class="setting-label" id="draft-lbl-half">Połowa</span>
+            <span class="setting-label" id="draft-lbl-half">${t('Połowa')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-half">${halfHtml}</div>
           </div>
           <div class="setting-group">
-            <span class="setting-label" id="draft-lbl-weather">Pogoda</span>
+            <span class="setting-label" id="draft-lbl-weather">${t('Pogoda')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-weather">${weatherHtml}</div>
           </div>
           <button
             type="button"
             class="stadium-peek-btn"
             data-action="toggle-minimize"
-            title="Ukryj panel i obejrzyj stadion"
-          >${icon('eye')}<span>Stadion</span>${pg('back')}</button>
+            title="${t('Ukryj panel i obejrzyj stadion')}"
+          >${icon('eye')}<span>${t('Stadion')}</span>${pg('back')}</button>
           <button
             type="button"
             class="draft-sound-btn ${this.muted ? 'is-muted' : ''}"
             data-action="toggle-mute"
             aria-pressed="${this.muted}"
-            aria-label="Dźwięk"
-            title="Wycisz / włącz dźwięk (M)"
+            aria-label="${t('Dźwięk')}"
+            title="${t('Wycisz / włącz dźwięk (M)')}"
           ><span class="draft-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span><kbd class="kc draft-sound-key">M</kbd></button>
-          <span class="gamepad-pill hidden" data-role="draft-pad-pill" title="Pad podłączony">
+          <span class="gamepad-pill hidden" data-role="draft-pad-pill" title="${t('Pad podłączony')}">
             ${icon('pad')}<span data-role="draft-pad-name">${escapeHtml(this.gamepadInfo.shortName || 'Pad')}</span>
           </span>
         </div>
@@ -1064,10 +1065,10 @@ export class DraftScreen {
       <div class="draft-body">
         ${this._renderBench('red')}
 
-        <section class="draft-roster-panel" aria-label="Kadra Wisły Kraków">
+        <section class="draft-roster-panel" aria-label="${t('Kadra Wisły Kraków')}">
           <div class="roster-toolbar">
-            ${this.isFortress ? `<div class="team-switcher is-fortress"><span class="team-tab-btn is-active" data-team="red">Skład Wisły</span></div>` : ''}
-            <div class="team-switcher${this.isFortress ? ' hidden' : ''}" role="group" aria-label="Dobierasz do drużyny">
+            ${this.isFortress ? `<div class="team-switcher is-fortress"><span class="team-tab-btn is-active" data-team="red">${t('Skład Wisły')}</span></div>` : ''}
+            <div class="team-switcher${this.isFortress ? ' hidden' : ''}" role="group" aria-label="${t('Dobierasz do drużyny')}">
               ${pg('lb')}
               <button
                 type="button"
@@ -1075,28 +1076,28 @@ export class DraftScreen {
                 data-action="select-team"
                 data-team="red"
                 aria-pressed="${this.activeTeam === 'red'}"
-              >Czerwoni</button>
+              >${t('Czerwoni')}</button>
               <button
                 type="button"
                 class="team-tab-btn ${this.activeTeam === 'blue' ? 'is-active' : ''}"
                 data-action="select-team"
                 data-team="blue"
                 aria-pressed="${this.activeTeam === 'blue'}"
-              >Niebiescy</button>
+              >${t('Niebiescy')}</button>
               ${pg('rb')}
             </div>
 
-            <div class="filter-chips" role="group" aria-label="Pozycja">${filterButtonsHtml}</div>
+            <div class="filter-chips" role="group" aria-label="${t('Pozycja')}">${filterButtonsHtml}</div>
 
             <div class="toolbar-actions">
-              <button type="button" class="action-btn action-btn-auto" data-action="auto-squad" title="Zbalansowane składy z podziałem na pozycje">
-                ${icon('bolt')}<span>Auto-skład</span>${pg('y')}
+              <button type="button" class="action-btn action-btn-auto" data-action="auto-squad" title="${t('Zbalansowane składy z podziałem na pozycje')}">
+                ${icon('bolt')}<span>${t('Auto-skład')}</span>${pg('y')}
               </button>
               <button type="button" class="action-btn" data-action="random-squad">
-                ${icon('shuffle')}<span>Losuj</span>${pg('x')}
+                ${icon('shuffle')}<span>${t('Losuj')}</span>${pg('x')}
               </button>
               <button type="button" class="action-btn action-btn-clear" data-action="clear-squad">
-                ${icon('clear')}<span>Wyczyść</span>
+                ${icon('clear')}<span>${t('Wyczyść')}</span>
               </button>
             </div>
           </div>
@@ -1112,16 +1113,16 @@ export class DraftScreen {
       <footer class="draft-footer">
         <div class="draft-status-msg" data-role="draft-status" role="status" aria-live="polite"></div>
         <div class="draft-pad-hint hidden" data-role="draft-pad-hint">
-          <span class="hint-item">${this._pad('dpad')}<span>Wybór</span></span>
-          <span class="hint-item">${this._pad('a')}<span>Dodaj</span></span>
-          <span class="hint-item">${this._pad('b')}<span>Zdejmij ostatniego</span></span>
+          <span class="hint-item">${this._pad('dpad')}<span>${t('Wybór')}</span></span>
+          <span class="hint-item">${this._pad('a')}<span>${t('Dodaj')}</span></span>
+          <span class="hint-item">${this._pad('b')}<span>${t('Zdejmij ostatniego')}</span></span>
         </div>
         ${drawHtml}
         ${
           this.isFortress
-            ? `<button type="button" class="fortress-entry-btn" data-action="fortress-back">${icon('back')}<span>Drabinka</span></button>`
+            ? `<button type="button" class="fortress-entry-btn" data-action="fortress-back">${icon('back')}<span>${t('Drabinka')}</span></button>`
             : this.onOpenFortress
-            ? `<button type="button" class="fortress-entry-btn" data-action="open-fortress" title="17 meczów u siebie, jedna porażka kończy serię">${icon('tower')}<span>Twierdza Reymonta</span>${this.fortressBadge ? `<b class="fortress-entry-badge" title="Seria w toku">${escapeHtml(this.fortressBadge)}</b>` : ''}</button>`
+            ? `<button type="button" class="fortress-entry-btn" data-action="open-fortress" title="${t('17 meczów u siebie, jedna porażka kończy serię')}">${icon('tower')}<span>${t('Twierdza Reymonta')}</span>${this.fortressBadge ? `<b class="fortress-entry-badge" title="${t('Seria w toku')}">${escapeHtml(this.fortressBadge)}</b>` : ''}</button>`
             : ''
         }
         <button
@@ -1130,7 +1131,7 @@ export class DraftScreen {
           data-action="start-match"
           ${isReady ? '' : 'disabled'}
         >
-          <span>${this.isFortress ? 'Graj mecz' : 'Rozpocznij mecz'}</span>${pg('start')}
+          <span>${this.isFortress ? t('Graj mecz') : t('Rozpocznij mecz')}</span>${pg('start')}
         </button>
       </footer>
     `;

@@ -50,6 +50,8 @@ import { RAJD, RAJD_TUNING as RJ, legendRunPlan, legendRunFrame, legendRunLimbs,
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 import { setLegendRunResults, RAJD_FINALE } from '../game/legendRun.js';
 import { atomClock, atomRing, RAJD_QTE } from '../game/superQte.js';
+import { t } from '../i18n.js';
+import { serverText } from './onlineClient.js';
 
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.GOAL_HALF_WIDTH;
@@ -175,12 +177,12 @@ export class OnlineCinematics {
       case 'super_shot_woodwork':
         if (c?.kind === 'super_shot' && !c.wood) {
           c.wood = evt.kind || 'post';
-          this._atomMissFx(c, c.wood === 'bar' ? 'Poprzeczka!' : 'Słupek!');
+          this._atomMissFx(c, c.wood === 'bar' ? t('Poprzeczka!') : t('Słupek!'));
         }
         break;
       case 'save':
         if (c && (evt.superSave || evt.hyperSave)) {
-          if (c.kind === 'super_shot' && c.atomOut === 'save' && !c.saved) this._atomMissFx(c, 'Obronił!');
+          if (c.kind === 'super_shot' && c.atomOut === 'save' && !c.saved) this._atomMissFx(c, t('Obronił!'));
           c.saved = true;
           c.fx?.shake?.(0.4);
           c.hud?.flash?.(0.7);
@@ -241,7 +243,7 @@ export class OnlineCinematics {
         if (seq.atom?.o && !c.atomOut) c.atomOut = seq.atom.o;
         if (seq.phase === 'wood' && !c.wood) {
           c.wood = c.atomOut === 'bar' ? 'bar' : 'post';
-          this._atomMissFx(c, c.wood === 'bar' ? 'Poprzeczka!' : 'Słupek!');
+          this._atomMissFx(c, c.wood === 'bar' ? t('Poprzeczka!') : t('Słupek!'));
         }
       } else if (!c.ended) {
         c.ended = true;
@@ -356,7 +358,7 @@ export class OnlineCinematics {
       fx.setTheme?.(seq.team === 'blue' ? 'blue' : 'red');
       fx.setGoalDir?.(dir);
       // flag in the shooter's colours + the name line (rivalSuperShot.js look)
-      hud.theme?.({ word: 'Super strzał!', team: seq.team === 'blue' ? 'blue' : 'red', sub: seq.shooterName || '' });
+      hud.theme?.({ word: t('Super strzał!'), team: seq.team === 'blue' ? 'blue' : 'red', sub: seq.shooterName || '' });
       if (c.mine) {
         fx.showReticle(true, RETICLE_CORNERS);
       } else {
@@ -453,7 +455,7 @@ export class OnlineCinematics {
         c.fx.showReticle(false);
         c.hud.cine(true);
         if (!c.mine) c.hud.title(false);
-        c.hud.theme?.({ word: VARIANT_WORDS[c.variant], team: c.team === 'blue' ? 'blue' : 'red', sub: c.legend ? LEGEND.name : c.seq.shooterName || '' });
+        c.hud.theme?.({ word: t(VARIANT_WORDS[c.variant]), team: c.team === 'blue' ? 'blue' : 'red', sub: c.legend ? LEGEND.name : c.seq.shooterName || '' });
         const shooter = this._player(state, c.seq.shooterId);
         c.camSide = this._cameraSide(c, shooter, c.seq.aim?.z ?? 0);
         if (shooter) c.shooterRef = { x: shooter.pos.x, z: shooter.pos.z };
@@ -492,7 +494,7 @@ export class OnlineCinematics {
       c.fx.stopTrail();
       c.fx.setIgnite(0);
       c.hud.speedLines?.(0);
-      if (c.kind === 'hyper_shot') c.hud.outcome?.(c.saved ? 'Obronił!' : c.outcome === 'wide' ? 'Obok bramki!' : '');
+      if (c.kind === 'hyper_shot') c.hud.outcome?.(c.saved ? t('Obronił!') : c.outcome === 'wide' ? t('Obok bramki!') : '');
       pf?.setGrade(null, { rate: 3 });
     }
   }
@@ -632,7 +634,7 @@ export class OnlineCinematics {
       if (ag === 'perfect') {
         fx.ring?.(b.clone(), d3, { from: 0.3, to: 13, dur: 1.1, color: WHITE, delay: 0.18 });
         fx.setIgnite(1.4);
-        this.qHud?.banner('Nie do obrony!', 'gold');
+        this.qHud?.banner(t('Nie do obrony!'), 'gold');
       }
       fx.shake(0.95 * ak);
       pf?.pulse('flash', 1.9 * ak);
@@ -972,7 +974,7 @@ export class OnlineCinematics {
     fx.setIgnite(1.1);
     fx.shake(0.4);
     c.hud.flash(1);
-    c.hud.title(true, evt.styleLabel || c.seq.styleLabel || 'Hiper strzał!', evt.shooterName || c.seq.shooterName || '');
+    c.hud.title(true, serverText(evt.styleLabel || c.seq.styleLabel) || t('Hiper strzał!'), evt.shooterName || c.seq.shooterName || '');
     const pf = this.world.postfx;
     pf?.pulse('flash', 1.2);
     pf?.setGrade({ saturation: 1.3, tint: [1.06, 1.0, 1.04] }, { rate: 3 });

@@ -7,15 +7,16 @@
 //
 // The objects are mutated in place, so modules holding a reference (TEAM_NAMES in playerHelpers.js)
 // always read the current names.
+import { t } from '../i18n.js';
 
 const FRIENDLY = {
   red: {
-    full: 'Czerwoni',
-    short: 'Czerwoni',
-    code: 'CZE',
-    board: 'CZERWONI',
-    boardLong: 'WISŁA CZERWONI',
-    title: 'Wisła Czerwoni',
+    full: t('Czerwoni'),
+    short: t('Czerwoni'),
+    code: t('CZE'),
+    board: t('CZERWONI'),
+    boardLong: t('WISŁA CZERWONI'),
+    title: t('Wisła Czerwoni'),
     ui: '#c8102e',
     uiHover: '#dc1a3a',
     uiInk: '#ff6b7e',
@@ -26,12 +27,12 @@ const FRIENDLY = {
     flash: 0xff2a44,
   },
   blue: {
-    full: 'Niebiescy',
-    short: 'Niebiescy',
-    code: 'NIE',
-    board: 'NIEBIESCY',
-    boardLong: 'WISŁA NIEBIESCY',
-    title: 'Wisła Niebiescy',
+    full: t('Niebiescy'),
+    short: t('Niebiescy'),
+    code: t('NIE'),
+    board: t('NIEBIESCY'),
+    boardLong: t('WISŁA NIEBIESCY'),
+    title: t('Wisła Niebiescy'),
     ui: '#2563d9',
     uiHover: '#3271e6',
     uiInk: '#8fb4ff',

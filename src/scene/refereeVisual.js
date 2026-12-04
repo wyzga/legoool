@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { Referee } from '../game/referee.js';
 import { refreshKlocuchSkin } from './klocuchFigure.js';
+import { t } from '../i18n.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -28,7 +29,7 @@ export function pickRefereeData(roster = [], red = [], blue = []) {
   const used = new Set([...(red || []), ...(blue || [])].map((p) => p?.slug).filter(Boolean));
   const pool = (roster || []).filter((p) => p && !used.has(p.slug) && p.pos !== 'Bramkarze');
   const base = pool[Math.floor(pool.length / 2)] || roster?.[0] || {};
-  return { ...base, display: 'Sędzia', surname: 'SĘDZIA', num: '', hairStyle: base.hairStyle };
+  return { ...base, display: t('Sędzia'), surname: t('SĘDZIA'), num: '', hairStyle: base.hairStyle };
 }
 
 /** Black referee kit: every non-head, non-skin material on the rig (boots and soles stay). */

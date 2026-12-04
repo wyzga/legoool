@@ -199,7 +199,7 @@ body.sv-qte-on .tc-btn-shoot .tc-btn-label {
 }
 
 body.sv-qte-on .tc-btn-shoot .tc-btn-label::after {
-  content: 'Obrona';
+  content: var(--sv-btn-label);
   font-size: 13px;
 }
 

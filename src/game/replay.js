@@ -45,6 +45,7 @@ import '../ui/replay.css';
 import { PITCH } from './constants.js';
 import { attackDir } from './sides.js';
 import { keyCap, padGlyph, icon } from '../ui/playerHelpers.js';
+import { t } from '../i18n.js';
 
 export const REPLAY_TUNING = Object.freeze({
   BUFFER_SEC: 6.5, // game time kept in the ring buffer
@@ -113,11 +114,11 @@ const REF_INTERP = new Set(['x', 'z', 'vx', 'vz', 'yaw', 'speed', 'gT', 'gDir'])
 // hyper sequence frame (hyperShot.replayFrame): stage, u, runPhase, postT, trail, ignite, seq, swirl
 const HF = 8;
 const HYPER_NAMES = {
-  bicycle: 'Przewrotka',
-  scissors: 'Nożyce',
-  volley: 'Wolej',
-  header_jump: 'Strzał głową',
-  header_dive: 'Szczupak',
+  bicycle: t('Przewrotka'),
+  scissors: t('Nożyce'),
+  volley: t('Wolej'),
+  header_jump: t('Strzał głową'),
+  header_dive: t('Szczupak'),
 };
 
 const RING_WHITE = new THREE.Color(0.55, 0.55, 0.55); // additive: dimmer = toned-down flash
@@ -512,18 +513,18 @@ class ReplayHud {
       <div class="replay-catch" data-replay-skip></div>
       <div class="replay-bug" aria-live="polite">
         <span class="replay-bug-mark" aria-hidden="true"><i></i><i></i></span>
-        <span class="replay-bug-text">Powtórka</span>
+        <span class="replay-bug-text">${t('Powtórka')}</span>
         <span class="replay-bug-angle"></span>
         <span class="replay-bug-progress"><i></i></span>
       </div>
-      <button type="button" class="replay-skip" data-replay-skip aria-label="Pomiń powtórkę">
-        <span>Pomiń</span><span class="replay-skip-arrow" aria-hidden="true">▶▶</span>
+      <button type="button" class="replay-skip" data-replay-skip aria-label="${t('Pomiń powtórkę')}">
+        <span>${t('Pomiń')}</span><span class="replay-skip-arrow" aria-hidden="true">▶▶</span>
         <span class="replay-skip-keys" aria-hidden="true"></span>
       </button>`;
     this.wipe = document.createElement('div');
     this.wipe.className = 'replay-wipe';
     this.wipe.setAttribute('aria-hidden', 'true');
-    this.wipe.innerHTML = `<i class="rw-band rw-red"></i><i class="rw-band rw-white"></i><i class="rw-band rw-navy"><span>Powtórka</span></i>`;
+    this.wipe.innerHTML = `<i class="rw-band rw-red"></i><i class="rw-band rw-white"></i><i class="rw-band rw-navy"><span>${t('Powtórka')}</span></i>`;
     document.body.appendChild(this.root);
     document.body.appendChild(this.wipe);
     this.bands = [...this.wipe.querySelectorAll('.rw-band')];
@@ -550,7 +551,7 @@ class ReplayHud {
       btn.type = 'button';
       btn.className = 'modal-btn replay-toggle';
       btn.dataset.action = 'toggle-replays';
-      btn.innerHTML = `${icon('camera')}<span class="replay-toggle-label">Powtórki</span><span class="replay-toggle-state"></span>`;
+      btn.innerHTML = `${icon('camera')}<span class="replay-toggle-label">${t('Powtórki')}</span><span class="replay-toggle-state"></span>`;
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         onToggle?.();
@@ -565,7 +566,7 @@ class ReplayHud {
     if (!this.toggleBtn) return;
     this.toggleBtn.classList.toggle('is-off', !on);
     this.toggleBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    this.toggleStateEl.textContent = on ? 'wł.' : 'wył.';
+    this.toggleStateEl.textContent = on ? t('wł.') : t('wył.');
   }
 
   show(input) {
@@ -577,8 +578,8 @@ class ReplayHud {
       device === 'gamepad'
         ? `${padGlyph('a', isPS)}${padGlyph('start', isPS)}`
         : device === 'touch'
-          ? '<span class="replay-skip-touch">dotknij ekranu</span>'
-          : `${keyCap('Spacja')}${keyCap('Esc')}`;
+          ? `<span class="replay-skip-touch">${t('dotknij ekranu')}</span>`
+          : `${keyCap(t('Spacja'))}${keyCap('Esc')}`;
     this._progress = -1;
     this.root.classList.add('is-on');
     document.body.classList.add('replay-on');
@@ -938,8 +939,8 @@ export class GoalReplay {
     const bStart = Math.max(t0, clamp(tShot - T.B_LEAD, tg - T.B_MAX_PRE, tg - T.B_MIN_PRE));
     const bEnd = Math.min(tEnd, tg + T.B_POST);
     this.shots = [
-      { id: 'behind', label: 'Zza bramki', t0: aStart, t1: aEnd },
-      { id: 'reverse', label: 'Zwolnienie', t0: bStart, t1: bEnd },
+      { id: 'behind', label: t('Zza bramki'), t0: aStart, t1: aEnd },
+      { id: 'reverse', label: t('Zwolnienie'), t0: bStart, t1: bEnd },
     ];
     // total length (for the progress bar): A at 1x, B at ~SLOW
     this.totalReal = aEnd - aStart + (bEnd - bStart) / Math.max(T.SLOW, 0.05);
@@ -988,8 +989,8 @@ export class GoalReplay {
       return false;
     }
     this.shots = [
-      { id: 'hyperSide', label: 'Z boku', t0: aStart, t1: aEnd },
-      { id: 'hyperClose', label: 'Super zwolnienie', t0: bStart, t1: bEnd },
+      { id: 'hyperSide', label: t('Z boku'), t0: aStart, t1: aEnd },
+      { id: 'hyperClose', label: t('Super zwolnienie'), t0: bStart, t1: bEnd },
     ];
     // progress bar: integrate the speed curves
     let real = 0;
@@ -1024,7 +1025,7 @@ export class GoalReplay {
     w.cameraController?.setCinematic(this.cam);
     const hy = this.hy;
     if (hy) {
-      this.hud.setTitle(`${HYPER_NAMES[hy.clip.kind] || 'Hiper strzał'} — powtórka`, 'hyper');
+      this.hud.setTitle(t('{name} — powtórka', { name: HYPER_NAMES[hy.clip.kind] || t('Hiper strzał') }), 'hyper');
       // the striker: re-posed from the recorded sequence (after the procedural animator each frame)
       const v = w.playerById?.get(hy.clip.receiverId) || null;
       this._hyVisual = v;
@@ -1033,7 +1034,7 @@ export class GoalReplay {
       this._hyFx = this.hyper?.lendFx?.(true) || null;
       if (this._hyFx) this._hyFx.trailGain = T.H_TRAIL_GAIN;
     } else {
-      this.hud.setTitle('Powtórka');
+      this.hud.setTitle(t('Powtórka'));
     }
     this.hud.show(this.engine?.input);
     this._consumeActions();
@@ -1129,7 +1130,7 @@ export class GoalReplay {
     this._clearBallTrail();
     this._endHyper();
     w.stadium?.setNetTearHidden?.(false);
-    this.hud.setTitle('Powtórka');
+    this.hud.setTitle(t('Powtórka'));
     this.shots = [];
     this.shotIdx = -1;
     this.skipRequested = false;

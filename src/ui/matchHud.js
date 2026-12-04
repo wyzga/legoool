@@ -22,6 +22,7 @@ import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { TACTIC_META } from '../game/tactics.js';
 import { SHOT_TUNING } from '../game/constants.js';
+import { t } from '../i18n.js';
 
 /** Crest of a side: the Wisła crest, or the visiting club's procedural crest (Twierdza Reymonta). */
 function teamCrestImg(team) {
@@ -31,15 +32,15 @@ function teamCrestImg(team) {
 
 /** "Wygrywają Czerwoni" / "Wygrywa Wisła" / "Wygrywają Żubry". */
 function winnerHeadline(team) {
-  if (isClubMatch() && team === 'red') return 'Wygrywa Wisła';
-  return `Wygrywają ${TEAM_NAMES[team].short || TEAM_NAMES[team].full}`;
+  if (isClubMatch() && team === 'red') return t('Wygrywa Wisła');
+  return t('Wygrywają {team}', { team: TEAM_NAMES[team].short || TEAM_NAMES[team].full });
 }
 import { mountLiveMinifig } from './liveMinifig.js';
 
 const CAMERA_LABELS = {
-  broadcast: 'Transmisja',
-  action: 'Akcja',
-  tactical: 'Taktyczna',
+  broadcast: t('Transmisja'),
+  action: t('Akcja'),
+  tactical: t('Taktyczna'),
 };
 
 // Portraits start hidden and are revealed only once a real image has decoded,
@@ -76,35 +77,35 @@ const MINIMAP_H = 114;
 const HINTS = {
   kb: {
     attack: [
-      ['D', 'Strzał'],
-      ['S', 'Podanie'],
-      ['W', 'Na dobieg'],
+      ['D', t('Strzał')],
+      ['S', t('Podanie')],
+      ['W', t('Na dobieg')],
       ['A', 'Lob'],
-      ['R', 'Zwód'],
+      ['R', t('Zwód')],
       ['E', 'Sprint'],
     ],
     defend: [
-      ['D', 'Odbiór'],
-      ['A', 'Wślizg'],
-      ['S', 'Krycie'],
-      ['Q', 'Zmiana'],
+      ['D', t('Odbiór')],
+      ['A', t('Wślizg')],
+      ['S', t('Krycie')],
+      ['Q', t('Zmiana')],
       ['E', 'Sprint'],
     ],
   },
   pad: {
     attack: [
-      ['x', 'Strzał'],
-      ['a', 'Podanie'],
-      ['y', 'Na dobieg'],
+      ['x', t('Strzał')],
+      ['a', t('Podanie')],
+      ['y', t('Na dobieg')],
       ['b', 'Lob'],
-      ['rs', 'Zwód'],
+      ['rs', t('Zwód')],
       ['rt', 'Sprint'],
     ],
     defend: [
-      ['x', 'Odbiór'],
-      ['b', 'Wślizg'],
-      ['a', 'Krycie'],
-      ['lb', 'Zmiana'],
+      ['x', t('Odbiór')],
+      ['b', t('Wślizg')],
+      ['a', t('Krycie')],
+      ['lb', t('Zmiana')],
       ['rt', 'Sprint'],
     ],
   },
@@ -113,40 +114,40 @@ const HINTS = {
 // Red set pieces (setPieces.js): a short title + the keys that play it (A / D cross a corner, S short, ...)
 const SET_PIECE_HINTS = {
   corner: {
-    title: { kb: 'Rzut rożny — dośrodkuj (A/D)', pad: 'Rzut rożny — dośrodkuj' },
-    kb: [['A', 'Dośrodkowanie'], ['S', 'Krótko'], ['W', 'Na dobieg']],
-    pad: [['b', 'Dośrodkowanie'], ['a', 'Krótko'], ['y', 'Na dobieg']],
+    title: { kb: t('Rzut rożny — dośrodkuj (A/D)'), pad: t('Rzut rożny — dośrodkuj') },
+    kb: [['A', t('Dośrodkowanie')], ['S', t('Krótko')], ['W', t('Na dobieg')]],
+    pad: [['b', t('Dośrodkowanie')], ['a', t('Krótko')], ['y', t('Na dobieg')]],
   },
   throw_in: {
-    title: { kb: 'Aut — podaj (S/A)', pad: 'Aut — podaj' },
-    kb: [['S', 'Krótko'], ['A', 'Daleko'], ['W', 'Na dobieg']],
-    pad: [['a', 'Krótko'], ['b', 'Daleko'], ['y', 'Na dobieg']],
+    title: { kb: t('Aut — podaj (S/A)'), pad: t('Aut — podaj') },
+    kb: [['S', t('Krótko')], ['A', t('Daleko')], ['W', t('Na dobieg')]],
+    pad: [['a', t('Krótko')], ['b', t('Daleko')], ['y', t('Na dobieg')]],
   },
   goal_kick: {
-    title: { kb: 'Rzut od bramki (S/A)', pad: 'Rzut od bramki' },
-    kb: [['S', 'Krótko'], ['A', 'Daleko']],
-    pad: [['a', 'Krótko'], ['b', 'Daleko']],
+    title: { kb: t('Rzut od bramki (S/A)'), pad: t('Rzut od bramki') },
+    kb: [['S', t('Krótko')], ['A', t('Daleko')]],
+    pad: [['a', t('Krótko')], ['b', t('Daleko')]],
   },
   // fouls (fouls.js + setPieces.js): penalty / direct free kick = aim, hold shoot, release in the green
   penalty: {
-    title: { kb: 'Rzut karny — celuj, przytrzymaj D', pad: 'Rzut karny — celuj, przytrzymaj' },
-    kb: [['@arrows', 'Celuj'], ['D', 'Siła (puść w zielonym)']],
-    pad: [['ls', 'Celuj'], ['x', 'Siła (puść w zielonym)']],
+    title: { kb: t('Rzut karny — celuj, przytrzymaj D'), pad: t('Rzut karny — celuj, przytrzymaj') },
+    kb: [['@arrows', t('Celuj')], ['D', t('Siła (puść w zielonym)')]],
+    pad: [['ls', t('Celuj')], ['x', t('Siła (puść w zielonym)')]],
   },
   free_kick: {
-    title: { kb: 'Rzut wolny — celuj, podkręć, strzel', pad: 'Rzut wolny — celuj, podkręć, strzel' },
-    kb: [['@arrows', 'Celuj'], ['Q', '◀ Podkręć'], ['E', 'Podkręć ▶'], ['D', 'Strzał'], ['S', 'Krótko'], ['A', 'Wrzutka']],
-    pad: [['ls', 'Celuj'], ['lb', '◀ Podkręć'], ['rt', 'Podkręć ▶'], ['x', 'Strzał'], ['a', 'Krótko'], ['b', 'Wrzutka']],
+    title: { kb: t('Rzut wolny — celuj, podkręć, strzel'), pad: t('Rzut wolny — celuj, podkręć, strzel') },
+    kb: [['@arrows', t('Celuj')], ['Q', t('◀ Podkręć')], ['E', t('Podkręć ▶')], ['D', t('Strzał')], ['S', t('Krótko')], ['A', t('Wrzutka')]],
+    pad: [['ls', t('Celuj')], ['lb', t('◀ Podkręć')], ['rt', t('Podkręć ▶')], ['x', t('Strzał')], ['a', t('Krótko')], ['b', t('Wrzutka')]],
   },
   free_kick_quick: {
-    title: { kb: 'Rzut wolny (S/A)', pad: 'Rzut wolny' },
-    kb: [['S', 'Krótko'], ['A', 'Daleko'], ['W', 'Na dobieg']],
-    pad: [['a', 'Krótko'], ['b', 'Daleko'], ['y', 'Na dobieg']],
+    title: { kb: t('Rzut wolny (S/A)'), pad: t('Rzut wolny') },
+    kb: [['S', t('Krótko')], ['A', t('Daleko')], ['W', t('Na dobieg')]],
+    pad: [['a', t('Krótko')], ['b', t('Daleko')], ['y', t('Na dobieg')]],
   },
   penalty_keeper: {
-    title: { kb: 'Karny dla rywali — wybierz stronę bramkarza', pad: 'Karny dla rywali — wybierz stronę' },
-    kb: [['left', 'Lewo'], ['up', 'Środek'], ['right', 'Prawo']],
-    pad: [['ls', 'Lewo / środek / prawo']],
+    title: { kb: t('Karny dla rywali — wybierz stronę bramkarza'), pad: t('Karny dla rywali — wybierz stronę') },
+    kb: [['left', t('Lewo')], ['up', t('Środek')], ['right', t('Prawo')]],
+    pad: [['ls', t('Lewo / środek / prawo')]],
   },
 };
 
@@ -209,14 +210,14 @@ export class MatchHud {
     this.containerEl.innerHTML = `
       <div class="hud-root">
         <div class="hud-top">
-          <div class="scorebug" role="region" aria-label="Wynik meczu">
+          <div class="scorebug" role="region" aria-label="${t('Wynik meczu')}">
             <span class="sb-fortress-tag hidden" data-el="fortress-tag"></span>
             <span class="sb-crest">${WISLA_CREST_IMG}</span>
             <span class="sb-team sb-team-red">
               <span class="sb-name-full" data-el="name-full-red">${TEAM_NAMES.red.full}</span>
               <span class="sb-name-code" aria-hidden="true" data-el="name-code-red">${TEAM_NAMES.red.code}</span>
               <span class="sb-reds" data-el="reds-red"></span>
-              <span class="sb-doping" data-el="doping-red" title="Doping: pełny pasek = kibice niosą drużynę"><i class="sb-doping-fill" data-el="doping-fill-red"></i></span>
+              <span class="sb-doping" data-el="doping-red" title="${t('Doping: pełny pasek = kibice niosą drużynę')}"><i class="sb-doping-fill" data-el="doping-fill-red"></i></span>
             </span>
             <span class="sb-score">
               <span class="sb-digit" data-el="score-red">0</span>
@@ -227,36 +228,36 @@ export class MatchHud {
               <span class="sb-name-full" data-el="name-full-blue">${TEAM_NAMES.blue.full}</span>
               <span class="sb-name-code" aria-hidden="true" data-el="name-code-blue">${TEAM_NAMES.blue.code}</span>
               <span class="sb-reds" data-el="reds-blue"></span>
-              <span class="sb-doping" data-el="doping-blue" title="Doping: pełny pasek = kibice niosą drużynę"><i class="sb-doping-fill" data-el="doping-fill-blue"></i></span>
+              <span class="sb-doping" data-el="doping-blue" title="${t('Doping: pełny pasek = kibice niosą drużynę')}"><i class="sb-doping-fill" data-el="doping-fill-blue"></i></span>
             </span>
             <span class="sb-crest sb-crest-blue" data-el="crest-blue">${WISLA_CREST_IMG}</span>
             <span class="sb-clock">
               <span class="sb-time" data-el="clock">00:00</span>
-              <span class="sb-half" data-el="half">1. połowa</span>
+              <span class="sb-half" data-el="half">${t('1. połowa')}</span>
             </span>
           </div>
-          <div class="sb-shootout hidden" data-el="shootout" role="img" aria-label="Rzuty karne"></div>
+          <div class="sb-shootout hidden" data-el="shootout" role="img" aria-label="${t('Rzuty karne')}"></div>
           <div class="hud-event-toast" data-el="toast" role="status" aria-live="polite"></div>
         </div>
 
         <div class="hud-icon-controls">
-          <span class="gamepad-pill hidden" data-el="gamepad-pill" title="Sterowanie padem">
+          <span class="gamepad-pill hidden" data-el="gamepad-pill" title="${t('Sterowanie padem')}">
             ${icon('pad')}<span data-el="gamepad-name">Pad</span>
           </span>
-          <button type="button" class="hud-tool-btn" data-action="toggle-mute" data-el="mute-btn" title="Wycisz / włącz dźwięk (M)" aria-label="Dźwięk">
+          <button type="button" class="hud-tool-btn" data-action="toggle-mute" data-el="mute-btn" title="${t('Wycisz / włącz dźwięk (M)')}" aria-label="${t('Dźwięk')}">
             <span class="hud-tool-ico" data-el="mute-icon">${icon('sound')}</span>
           </button>
-          <button type="button" class="hud-tool-btn hud-tool-wide hud-tactic-btn" data-action="tactic" data-el="tactic-btn" title="Taktyka drużyny: kliknij, żeby zmienić" aria-label="Taktyka">
+          <button type="button" class="hud-tool-btn hud-tool-wide hud-tactic-btn" data-action="tactic" data-el="tactic-btn" title="${t('Taktyka drużyny: kliknij, żeby zmienić')}" aria-label="${t('Taktyka')}">
             <span class="hud-tool-ico">${icon('bolt')}</span>
-            <span class="hud-tool-label" data-el="tactic-label">Normalnie</span>
+            <span class="hud-tool-label" data-el="tactic-label">${t('Normalnie')}</span>
             <span class="hud-tool-key" data-el="tactic-key">${keyCap('T')}</span>
           </button>
-          <button type="button" class="hud-tool-btn hud-tool-wide" data-action="cycle-camera" title="Zmień kamerę" aria-label="Kamera">
+          <button type="button" class="hud-tool-btn hud-tool-wide" data-action="cycle-camera" title="${t('Zmień kamerę')}" aria-label="${t('Kamera')}">
             <span class="hud-tool-ico">${icon('camera')}</span>
-            <span class="hud-tool-label" data-el="camera-label">Transmisja</span>
+            <span class="hud-tool-label" data-el="camera-label">${t('Transmisja')}</span>
             <span class="hud-tool-key" data-el="camera-key">${keyCap('C')}</span>
           </button>
-          <button type="button" class="hud-tool-btn hud-tool-wide" data-action="toggle-pause" title="Pauza" aria-label="Pauza">
+          <button type="button" class="hud-tool-btn hud-tool-wide" data-action="toggle-pause" title="${t('Pauza')}" aria-label="${t('Pauza')}">
             <span class="hud-tool-ico">${icon('pause')}</span>
             <span class="hud-tool-key" data-el="pause-key">${keyCap('Esc')}</span>
           </button>
@@ -270,11 +271,11 @@ export class MatchHud {
             <div class="hud-player-header">
               <span class="hud-player-num" data-el="player-num">9</span>
               <span class="hud-player-name" data-el="player-name">RODADO</span>
-              <span class="hud-ball-pill" data-el="ball-pill" title="Przy piłce">${icon('ball')}</span>
+              <span class="hud-ball-pill" data-el="ball-pill" title="${t('Przy piłce')}">${icon('ball')}</span>
             </div>
             <div class="hud-meter-row">
               <div class="hud-meter-label">
-                <span>Kondycja</span>
+                <span>${t('Kondycja')}</span>
                 <span data-el="stamina-pct">100%</span>
               </div>
               <div class="hud-meter-track">
@@ -283,7 +284,7 @@ export class MatchHud {
             </div>
             <div class="hud-meter-row hud-power-row" data-el="power-row">
               <div class="hud-meter-label">
-                <span>Siła strzału</span>
+                <span>${t('Siła strzału')}</span>
                 <span class="hud-power-perfect" data-el="power-perfect" aria-live="polite"></span>
                 <span data-el="power-pct">0%</span>
               </div>
@@ -295,11 +296,11 @@ export class MatchHud {
           </div>
         </div>
 
-        <div class="hud-minimap-wrap" aria-label="Minimapa boiska">
+        <div class="hud-minimap-wrap" aria-label="${t('Minimapa boiska')}">
           <canvas class="hud-minimap-canvas" data-el="minimap" width="${MINIMAP_W}" height="${MINIMAP_H}"></canvas>
         </div>
 
-        <div class="hud-controls-hint hidden" data-el="controls-hint" aria-label="Sterowanie" hidden></div>
+        <div class="hud-controls-hint hidden" data-el="controls-hint" aria-label="${t('Sterowanie')}" hidden></div>
 
         <div class="goal-banner" data-el="goal-banner" aria-live="assertive">
           <div class="gb-inner">
@@ -308,7 +309,7 @@ export class MatchHud {
               <span class="gb-portrait"><img data-el="goal-portrait" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="" hidden /></span>
               <span class="gb-scorer-text">
                 <span class="gb-name" data-el="goal-scorer-name">RODADO</span>
-                <span class="gb-team" data-el="goal-team-kicker">Czerwoni</span>
+                <span class="gb-team" data-el="goal-team-kicker">${t('Czerwoni')}</span>
               </span>
               <span class="gb-minute" data-el="goal-minute">34'</span>
             </div>
@@ -320,34 +321,34 @@ export class MatchHud {
           <div class="pause-layout">
             <div class="pause-menu">
               <span class="pause-crest">${WISLA_CREST_IMG}</span>
-              <h2 class="pause-title" id="hud-pause-title">Pauza</h2>
+              <h2 class="pause-title" id="hud-pause-title">${t('Pauza')}</h2>
               <div class="pause-score">
                 <span class="ps-team ps-team-red" data-el="pause-name-red">${TEAM_NAMES.red.full}</span>
                 <span class="ps-digits" data-el="pause-score">0 – 0</span>
                 <span class="ps-team ps-team-blue" data-el="pause-name-blue">${TEAM_NAMES.blue.full}</span>
               </div>
-              <div class="pause-meta" data-el="pause-meta">00:00 · 1. połowa</div>
+              <div class="pause-meta" data-el="pause-meta">00:00 · ${t('1. połowa')}</div>
               <div class="pause-forfeit hidden" data-el="pause-forfeit" role="alertdialog" aria-labelledby="hud-forfeit-title">
-                <h3 class="pause-forfeit-title" id="hud-forfeit-title">${icon('warn')}<span>Przerwanie meczu = porażka</span></h3>
+                <h3 class="pause-forfeit-title" id="hud-forfeit-title">${icon('warn')}<span>${t('Przerwanie meczu = porażka')}</span></h3>
                 <p class="pause-forfeit-text" data-el="pause-forfeit-text"></p>
                 <div class="pause-forfeit-actions">
                   <button type="button" class="modal-btn modal-btn-primary" data-action="forfeit-cancel">
-                    ${icon('play')}<span>Wróć do gry</span>
+                    ${icon('play')}<span>${t('Wróć do gry')}</span>
                   </button>
                   <button type="button" class="modal-btn modal-btn-danger" data-action="fortress-forfeit">
-                    ${icon('close')}<span>Przerwij i przegraj</span>
+                    ${icon('close')}<span>${t('Przerwij i przegraj')}</span>
                   </button>
                 </div>
               </div>
               <div class="modal-actions modal-actions-stack" data-el="pause-actions">
                 <button type="button" class="modal-btn modal-btn-primary" data-action="resume">
-                  ${icon('play')}<span>Wznów grę</span><span class="modal-btn-key" data-el="resume-glyph"></span>
+                  ${icon('play')}<span>${t('Wznów grę')}</span><span class="modal-btn-key" data-el="resume-glyph"></span>
                 </button>
                 <button type="button" class="modal-btn" data-action="rematch" data-el="pause-rematch">
-                  ${icon('rematch')}<span>Zacznij od nowa</span>
+                  ${icon('rematch')}<span>${t('Zacznij od nowa')}</span>
                 </button>
                 <button type="button" class="modal-btn" data-action="to-draft">
-                  ${icon('shirt')}<span data-el="pause-to-draft-label">Zmień składy</span>
+                  ${icon('shirt')}<span data-el="pause-to-draft-label">${t('Zmień składy')}</span>
                 </button>
               </div>
             </div>
@@ -355,7 +356,7 @@ export class MatchHud {
           </div>
         </div>
 
-        <div class="hud-modal-backdrop hud-fulltime hidden" data-el="fulltime-modal" role="dialog" aria-modal="true" aria-label="Koniec meczu">
+        <div class="hud-modal-backdrop hud-fulltime hidden" data-el="fulltime-modal" role="dialog" aria-modal="true" aria-label="${t('Koniec meczu')}">
           <div class="hud-modal-card ft-card" data-el="fulltime-content"></div>
         </div>
       </div>
@@ -413,9 +414,14 @@ export class MatchHud {
       const f = this._fortress;
       const [red, blue] = (this._lastScoreKey || '0:0').split(':').map(Number);
       const rule = blue > red
-        ? `Zostanie zapisany obecny wynik <b>${red}:${blue}</b>.`
-        : 'Zostanie zapisany walkower <b>0:3</b>.';
-      this._els['pause-forfeit-text'].innerHTML = `Twierdza padnie w meczu <b>${f.matchNo}/${f.total}</b> z ${escapeHtml(f.club?.name || '')}. ${rule} Na pewno?`;
+        ? t('Zostanie zapisany obecny wynik <b>{score}</b>.', { score: `${red}:${blue}` })
+        : t('Zostanie zapisany walkower <b>0:3</b>.');
+      this._els['pause-forfeit-text'].innerHTML = t('Twierdza padnie w meczu <b>{no}/{total}</b> z {club}. {rule} Na pewno?', {
+        no: f.matchNo,
+        total: f.total,
+        club: escapeHtml(f.club?.name || ''),
+        rule,
+      });
     }
     box.classList.toggle('hidden', !on);
     this._els['pause-actions']?.classList.toggle('hidden', Boolean(on));
@@ -455,11 +461,11 @@ export class MatchHud {
     if (tag) {
       const f = this._fortress;
       tag.classList.toggle('hidden', !f);
-      tag.innerHTML = f ? `${icon('tower')}<span>Twierdza</span><b>${f.matchNo}/${f.total}</b>` : '';
+      tag.innerHTML = f ? `${icon('tower')}<span>${t('Twierdza')}</span><b>${f.matchNo}/${f.total}</b>` : '';
     }
     // pause menu: no restart from 0:0 in the fortress; "Zmień składy" leaves to the ladder
     this._els['pause-rematch']?.classList.toggle('hidden', Boolean(this._fortress));
-    set('pause-to-draft-label', this._fortress ? 'Przerwij mecz' : 'Zmień składy');
+    set('pause-to-draft-label', this._fortress ? t('Przerwij mecz') : t('Zmień składy'));
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
   }
 
@@ -639,7 +645,7 @@ export class MatchHud {
         return;
       }
       this.showToast(text, durationMs);
-      el.innerHTML = `<span class="hud-toast-kicker">Pogoda</span>${escapeHtml(text)}`;
+      el.innerHTML = `<span class="hud-toast-kicker">${t('Pogoda')}</span>${escapeHtml(text)}`;
     };
     show();
   }
@@ -649,7 +655,7 @@ export class MatchHud {
     const row = this._els['power-row'];
     const tag = this._els['power-perfect'];
     if (!row || !tag) return;
-    tag.textContent = 'Idealnie!';
+    tag.textContent = t('Idealnie!');
     row.classList.remove('is-perfect');
     void row.offsetWidth; // restart the animation
     row.classList.add('is-perfect');
@@ -687,7 +693,7 @@ export class MatchHud {
     const subdued = isRivalGoalSilence(team);
     banner.classList.toggle('is-subdued', subdued);
     const word = banner.querySelector('.gb-word');
-    if (word) word.textContent = subdued ? 'Gol' : 'Gooool!';
+    if (word) word.textContent = subdued ? t('Gol') : 'Gooool!';
     this._els['goal-team-kicker'].textContent = TEAM_NAMES[team].full;
 
     const img = this._els['goal-portrait'];
@@ -702,7 +708,7 @@ export class MatchHud {
       if (!goalInfo.isOwnGoal && !subdued) this._goalMinifig?.celebrate(undefined, { sound: false });
       img.parentElement?.classList.remove('hidden');
       const num = getShirtNumber(player);
-      const ogTag = goalInfo.isOwnGoal ? ' (sam.)' : '';
+      const ogTag = goalInfo.isOwnGoal ? ` ${t('(sam.)')}` : '';
       this._els['goal-scorer-name'].innerHTML = `<span class="gb-num">${escapeHtml(num)}</span>${escapeHtml(
         getSurname(player)
       )}${escapeHtml(ogTag)}`;
@@ -712,7 +718,7 @@ export class MatchHud {
     }
 
     // how it went in (aerials.js): "57' · głową"
-    const how = { header: 'głową', dive: 'szczupakiem', volley: 'z woleja' }[goalInfo.style] || '';
+    const how = { header: t('głową'), dive: t('szczupakiem'), volley: t('z woleja') }[goalInfo.style] || '';
     this._els['goal-minute'].textContent = how && minute ? `${minute} · ${how}` : minute;
     this._els['goal-minute'].classList.toggle('hidden', !minute);
     if (score) {
@@ -773,7 +779,7 @@ export class MatchHud {
     const meta = TACTIC_META[key] || TACTIC_META.balanced;
     if (this._els['tactic-label']) this._els['tactic-label'].textContent = meta.short;
     this._els['tactic-btn']?.classList.toggle('is-set', key !== 'balanced');
-    this._els['tactic-btn']?.setAttribute('aria-label', `Taktyka: ${meta.label}`);
+    this._els['tactic-btn']?.setAttribute('aria-label', t('Taktyka: {label}', { label: meta.label }));
   }
 
   /** Penalty shootout strip under the scorebug: one row per team, a dot per kick (scored / missed / next). */
@@ -801,8 +807,8 @@ export class MatchHud {
       const code = escapeHtml(TEAM_NAMES[team].code || team);
       return `<span class="sbs-row is-${team}${so.winner === team ? ' is-winner' : ''}"><b class="sbs-code">${code}</b><span class="sbs-dots">${dots}</span><b class="sbs-n">${n0(team === 'red' ? so.red : so.blue)}</b></span>`;
     };
-    el.innerHTML = `<span class="sbs-tab">Karne</span><span class="sbs-rows">${row('red')}${row('blue')}</span>`;
-    el.setAttribute('aria-label', `Rzuty karne ${n0(so.red)}:${n0(so.blue)}`);
+    el.innerHTML = `<span class="sbs-tab">${t('Karne')}</span><span class="sbs-rows">${row('red')}${row('blue')}</span>`;
+    el.setAttribute('aria-label', t('Rzuty karne {r}:{b}', { r: n0(so.red), b: n0(so.blue) }));
     el.classList.remove('hidden');
   }
 
@@ -855,7 +861,7 @@ export class MatchHud {
         const el = this._els[`reds-${team}`];
         if (!el) continue;
         el.innerHTML = '<span class="sb-red-card"></span>'.repeat(n);
-        el.setAttribute('aria-label', n ? `Czerwone kartki: ${n}` : '');
+        el.setAttribute('aria-label', n ? t('Czerwone kartki: {n}', { n }) : '');
       }
     }
 
@@ -864,19 +870,19 @@ export class MatchHud {
     const added = Math.floor(state.stoppageSec || 0);
     // extra time (Twierdza Reymonta): the broadcast clock 90:00-105:00, 105:00-120:00... (engine displayClockSec)
     const clockText = formatClock(state.displayClockSec ?? state.clockSec ?? 0) + (state.stoppageSec > 0 ? ` +${added}` : '');
-    let halfText = state.half === 2 ? '2. połowa' : '1. połowa';
-    if (state.extraTime > 0) halfText = state.extraTime > 1 ? `Dogrywka ${state.extraTime}` : 'Dogrywka';
+    let halfText = state.half === 2 ? t('2. połowa') : t('1. połowa');
+    if (state.extraTime > 0) halfText = state.extraTime > 1 ? t('Dogrywka {n}', { n: state.extraTime }) : t('Dogrywka');
     if (state.phase === 'halftime') {
       halfText = state.shootoutNext
-        ? 'Przed karnymi'
+        ? t('Przed karnymi')
         : state.half >= 3
-          ? `Przed dogrywką ${state.half - 1}`
+          ? t('Przed dogrywką {n}', { n: state.half - 1 })
           : state.half === 2
-            ? 'Przed dogrywką'
-            : 'Przerwa';
+            ? t('Przed dogrywką')
+            : t('Przerwa');
     } else if (state.phase === 'fulltime') {
-      halfText = state.shootout ? 'Koniec · karne' : state.extraTime > 0 ? 'Koniec · dogr.' : 'Koniec';
-    } else if (state.shootout) halfText = 'Rzuty karne';
+      halfText = state.shootout ? t('Koniec · karne') : state.extraTime > 0 ? t('Koniec · dogr.') : t('Koniec');
+    } else if (state.shootout) halfText = t('Rzuty karne');
     this._renderShootout(state.shootout || null);
     this._renderDoping(state.shootout ? null : state.momentum || null);
     this._renderTactic(state.tactics || null);
@@ -907,7 +913,7 @@ export class MatchHud {
         this._lastControlledId = cardKey;
         if (swapped) this._animateCardSwap();
         this._els['player-num'].textContent = getShirtNumber(data);
-        this._els['player-name'].textContent = getSurname(data) || 'ZAWODNIK';
+        this._els['player-name'].textContent = getSurname(data) || t('ZAWODNIK');
 
         const isGk = Boolean(active.isGK || isGoalkeeperPlayer(data));
         this._els['player-portrait-box'].classList.toggle('is-gk', isGk);
@@ -956,7 +962,7 @@ export class MatchHud {
 
     // Adaptive AI (adaptiveAi.js): short cue when blue turns up the heat
     const heatSeq = Number(state.aiHeatSeq) || 0;
-    if (this._lastAiHeatSeq != null && heatSeq > this._lastAiHeatSeq) this.showToast(`${TEAM_NAMES.blue.short || TEAM_NAMES.blue.full} podkręcają tempo!`, 2200);
+    if (this._lastAiHeatSeq != null && heatSeq > this._lastAiHeatSeq) this.showToast(t('{team} podkręcają tempo!', { team: TEAM_NAMES.blue.short || TEAM_NAMES.blue.full }), 2200);
     this._lastAiHeatSeq = heatSeq;
 
     // Shot power: the bar's colour says what the shot will be (same zones as the gauge over the player,
@@ -1033,7 +1039,7 @@ export class MatchHud {
   _renderFulltimeModal(state) {
     const red = n0(state.score?.red);
     const blue = n0(state.score?.blue);
-    let headline = 'Remis';
+    let headline = t('Remis');
     let winner = '';
     const pens = state.shootout?.done ? state.shootout : null;
     if (red > blue) {
@@ -1044,7 +1050,7 @@ export class MatchHud {
       winner = 'blue';
     } else if (pens?.winner) {
       winner = pens.winner;
-      headline = `${winnerHeadline(winner)} po karnych`;
+      headline = t('{winner} po karnych', { winner: winnerHeadline(winner) });
     }
 
     const scorers = Array.isArray(state.scorers) ? state.scorers : [];
@@ -1053,10 +1059,10 @@ export class MatchHud {
 
     // One line per scorer, minutes grouped like a broadcast caption: "DUARTE 3', 9', 18'"
     const formatScorerList = (list) => {
-      if (!list.length) return `<li class="ft-scorer-none">Bez bramki</li>`;
+      if (!list.length) return `<li class="ft-scorer-none">${t('Bez bramki')}</li>`;
       const groups = new Map();
       for (const s of list) {
-        const name = s.player ? getSurname(s.player) : 'Zawodnik';
+        const name = s.player ? getSurname(s.player) : t('Zawodnik');
         const key = `${name}|${s.isOwnGoal ? 1 : 0}`;
         if (!groups.has(key)) groups.set(key, { name, og: Boolean(s.isOwnGoal), minutes: [] });
         if (s.minute != null) groups.get(key).minutes.push(`${s.minute}'`);
@@ -1064,7 +1070,7 @@ export class MatchHud {
       return Array.from(groups.values())
         .map(
           (g) => `<li class="ft-scorer-item"><span class="ft-scorer-name">${escapeHtml(g.name)}${
-            g.og ? ' <span class="ft-scorer-og">(sam.)</span>' : ''
+            g.og ? ` <span class="ft-scorer-og">${t('(sam.)')}</span>` : ''
           }</span> <span class="ft-scorer-min">${escapeHtml(g.minutes.join(', '))}</span></li>`
         )
         .join('');
@@ -1118,27 +1124,41 @@ export class MatchHud {
     let fortressStrip = '';
     let actions = `
         <button type="button" class="modal-btn modal-btn-primary" data-action="rematch">
-          ${icon('rematch')}<span>Rewanż</span><span class="pad-only-hud">${this._pad('a')}</span>
+          ${icon('rematch')}<span>${t('Rewanż')}</span><span class="pad-only-hud">${this._pad('a')}</span>
         </button>
         <button type="button" class="modal-btn" data-action="to-draft">
-          ${icon('shirt')}<span>Nowe składy</span>
+          ${icon('shirt')}<span>${t('Nowe składy')}</span>
         </button>`;
     if (f && o) {
-      const et = state.extraTime > 0 ? ' po dogrywce' : '';
+      const et = state.extraTime > 0 ? t(' po dogrywce') : '';
       if (o.completed) {
-        fortressStrip = `<p class="ft-fortress">${icon('trophy')}<span><b>${o.matchNo}/${f.total}!</b> Twierdza Reymonta niezdobyta${et ? ` (ostatni mecz${et})` : ''}.</span></p>`;
+        fortressStrip = `<p class="ft-fortress">${icon('trophy')}<span>${t('<b>{no}/{total}!</b> Twierdza Reymonta niezdobyta{last}.', {
+          no: o.matchNo,
+          total: f.total,
+          last: et ? t(' (ostatni mecz po dogrywce)') : '',
+        })}</span></p>`;
       } else if (o.win) {
-        fortressStrip = `<p class="ft-fortress">${icon('tower')}<span><b>Mecz ${o.matchNo}/${f.total} wygrany${et}.</b> Seria: ${o.streak}${o.newBest ? ' · nowy rekord!' : ''}</span></p>`;
+        fortressStrip = `<p class="ft-fortress">${icon('tower')}<span>${t('<b>Mecz {no}/{total} wygrany{et}.</b> Seria: {streak}{best}', {
+          no: o.matchNo,
+          total: f.total,
+          et,
+          streak: o.streak,
+          best: o.newBest ? t(' · nowy rekord!') : '',
+        })}</span></p>`;
       } else {
-        fortressStrip = `<p class="ft-fortress is-lost">${icon('tower')}<span><b>Twierdza padła</b> w meczu ${o.matchNo}/${f.total} z ${escapeHtml(f.club?.name || '')}.</span></p>`;
+        fortressStrip = `<p class="ft-fortress is-lost">${icon('tower')}<span>${t('<b>Twierdza padła</b> w meczu {no}/{total} z {club}.', {
+          no: o.matchNo,
+          total: f.total,
+          club: escapeHtml(f.club?.name || ''),
+        })}</span></p>`;
       }
       actions = o.win
         ? `<button type="button" class="modal-btn modal-btn-primary" data-action="fortress-next">
-            ${icon(o.completed ? 'trophy' : 'play')}<span>${o.completed ? 'Triumf' : 'Dalej'}</span><span class="pad-only-hud">${this._pad('a')}</span>
+            ${icon(o.completed ? 'trophy' : 'play')}<span>${o.completed ? t('Triumf') : t('Dalej')}</span><span class="pad-only-hud">${this._pad('a')}</span>
           </button>
           <button type="button" class="modal-btn" data-action="fortress-menu">${icon('back')}<span>Menu</span></button>`
         : `<button type="button" class="modal-btn modal-btn-primary" data-action="fortress-retry">
-            ${icon('rematch')}<span>Spróbuj ponownie</span><span class="pad-only-hud">${this._pad('a')}</span>
+            ${icon('rematch')}<span>${t('Spróbuj ponownie')}</span><span class="pad-only-hud">${this._pad('a')}</span>
           </button>
           <button type="button" class="modal-btn" data-action="fortress-menu">${icon('back')}<span>Menu</span></button>`;
     }
@@ -1147,31 +1167,31 @@ export class MatchHud {
       <h2 class="ft-headline ${winner ? `is-${winner}` : ''}">${headline}</h2>
       ${fortressStrip}
       <div class="ft-board">
-        <span class="ft-tab">Koniec meczu</span>
+        <span class="ft-tab">${t('Koniec meczu')}</span>
         <div class="ft-board-row">
           <span class="ft-crest">${WISLA_CREST_IMG}</span>
           <span class="ft-team ft-team-red">${escapeHtml(TEAM_NAMES.red.full)}</span>
-          <span class="ft-score"><span>${red}</span><span class="ft-dash" aria-label="do">–</span><span>${blue}</span></span>
+          <span class="ft-score"><span>${red}</span><span class="ft-dash" aria-label="${t('do')}">–</span><span>${blue}</span></span>
           <span class="ft-team ft-team-blue">${escapeHtml(TEAM_NAMES.blue.full)}</span>
           <span class="ft-crest">${teamCrestImg('blue')}</span>
         </div>
-        ${pens ? `<span class="ft-pens">Rzuty karne ${n0(pens.red)}–${n0(pens.blue)}</span>` : ''}
+        ${pens ? `<span class="ft-pens">${t('Rzuty karne {r}–{b}', { r: n0(pens.red), b: n0(pens.blue) })}</span>` : ''}
       </div>
       <div class="ft-scorers">
-        <ul class="ft-scorers-col ft-scorers-red" aria-label="Strzelcy: ${escapeHtml(TEAM_NAMES.red.full)}">${formatScorerList(redScorers)}</ul>
-        <ul class="ft-scorers-col ft-scorers-blue" aria-label="Strzelcy: ${escapeHtml(TEAM_NAMES.blue.full)}">${formatScorerList(blueScorers)}</ul>
+        <ul class="ft-scorers-col ft-scorers-red" aria-label="${t('Strzelcy: {team}', { team: escapeHtml(TEAM_NAMES.red.full) })}">${formatScorerList(redScorers)}</ul>
+        <ul class="ft-scorers-col ft-scorers-blue" aria-label="${t('Strzelcy: {team}', { team: escapeHtml(TEAM_NAMES.blue.full) })}">${formatScorerList(blueScorers)}</ul>
       </div>
       ${
         summary
           ? renderMatchSummary(summary)
           : `<div class="ft-stats">
-        ${statRow('Strzały', shotsR, shotsB)}
-        ${statRow('Celne', onTargetR, onTargetB)}
-        ${statRow('Posiadanie piłki', possR, possB, '%')}
-        ${statRow('Obrony bramkarza', savesR, savesB)}
-        ${statRow('Faule', stats.fouls?.red ?? 0, stats.fouls?.blue ?? 0)}
-        ${statRow('Żółte kartki', stats.yellowCards?.red ?? 0, stats.yellowCards?.blue ?? 0)}
-        ${statRow('Czerwone kartki', stats.redCards?.red ?? 0, stats.redCards?.blue ?? 0)}
+        ${statRow(t('Strzały'), shotsR, shotsB)}
+        ${statRow(t('Celne'), onTargetR, onTargetB)}
+        ${statRow(t('Posiadanie piłki'), possR, possB, '%')}
+        ${statRow(t('Obrony bramkarza'), savesR, savesB)}
+        ${statRow(t('Faule'), stats.fouls?.red ?? 0, stats.fouls?.blue ?? 0)}
+        ${statRow(t('Żółte kartki'), stats.yellowCards?.red ?? 0, stats.yellowCards?.blue ?? 0)}
+        ${statRow(t('Czerwone kartki'), stats.redCards?.red ?? 0, stats.redCards?.blue ?? 0)}
       </div>`
       }
       <div class="modal-actions ft-actions">${actions}

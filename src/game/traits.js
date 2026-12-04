@@ -5,6 +5,7 @@
 //   DRYBLER (pac >= 84, not a defender / keeper) cheaper, quicker zwody that fool defenders more (skillMoves.js)
 //   LIDER   (pas >= 87 or def >= 88)             his team's doping meter fills faster (momentum.js)
 import { getPlayerStats, getPlayerRole } from './constants.js';
+import { t } from '../i18n.js';
 
 export const TRAIT_TUNING = Object.freeze({
   SNAJPER_MIN_SHO: 84,
@@ -20,9 +21,9 @@ export const TRAIT_TUNING = Object.freeze({
 });
 
 export const TRAITS = Object.freeze({
-  snajper: Object.freeze({ key: 'snajper', label: 'Snajper', desc: 'Celniejsze strzały' }),
-  drybler: Object.freeze({ key: 'drybler', label: 'Drybler', desc: 'Tańsze i skuteczniejsze zwody' }),
-  lider: Object.freeze({ key: 'lider', label: 'Lider', desc: 'Doping drużyny rośnie szybciej' }),
+  snajper: Object.freeze({ key: 'snajper', label: t('Snajper'), desc: t('Celniejsze strzały') }),
+  drybler: Object.freeze({ key: 'drybler', label: t('Drybler'), desc: t('Tańsze i skuteczniejsze zwody') }),
+  lider: Object.freeze({ key: 'lider', label: t('Lider'), desc: t('Doping drużyny rośnie szybciej') }),
 });
 
 /** Trait key of a roster player ('snajper' | 'drybler' | 'lider') or null. */

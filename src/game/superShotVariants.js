@@ -39,6 +39,7 @@ import {
   easeInOut,
 } from './superShotPaths.js';
 import { ATOM_QTE, ATOM_OPEN, ATOM_SWEET, ATOM_END, atomClock, atomGrade, atomOutcome, atomRing, woodworkTarget } from './superQte.js';
+import { t } from '../i18n.js';
 
 export { VARIANT_TUNING, variantDuration };
 
@@ -116,7 +117,7 @@ export function startVariant(ss) {
       mv.poseOverride = st.matePose;
     }
   }
-  ss.hud.theme?.({ word: VARIANT_WORDS[kind] });
+  ss.hud.theme?.({ word: t(VARIANT_WORDS[kind]) });
   placeActors(ss);
 }
 
@@ -263,7 +264,7 @@ function launch(ss, atomic) {
     ss.fx.ring(ss._ballPos(), dir, { from: 0.3, to: 13, dur: 1.1, color: WHITE, delay: 0.18 });
     ss.fx.setIgnite(1.4);
     ss.hud.speedLines(1);
-    ss.qteHud?.banner('Nie do obrony!', 'gold');
+    ss.qteHud?.banner(t('Nie do obrony!'), 'gold');
   }
   ss.fx.shake(0.95 * k);
   ss.world.postfx?.pulse('flash', 1.9 * k);

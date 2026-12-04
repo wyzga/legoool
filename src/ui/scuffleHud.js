@@ -7,15 +7,16 @@
 import './scuffle.css';
 import { keyCap, padGlyph } from './playerHelpers.js';
 import { RHYTHM_TUNING, beatAt } from '../game/scuffleRhythm.js';
+import { t } from '../i18n.js';
 
 const R = RHYTHM_TUNING;
 const GRADE_TEXT = {
-  perfect: 'Idealnie!',
-  good: 'W rytm!',
-  early: 'Za wcześnie',
-  late: 'Za późno',
-  double: 'Raz na takt!',
-  mash: 'Nie klikaj, trzymaj!',
+  perfect: t('Idealnie!'),
+  good: t('W rytm!'),
+  early: t('Za wcześnie'),
+  late: t('Za późno'),
+  double: t('Raz na takt!'),
+  mash: t('Nie klikaj, trzymaj!'),
 };
 
 export class ScuffleHud {
@@ -37,18 +38,18 @@ export class ScuffleHud {
     el.setAttribute('aria-live', 'polite');
     el.innerHTML = `
       <div class="sc-panel">
-        <div class="sc-flag"><span>Zwarcie!</span></div>
-        <div class="sc-heat" role="meter" aria-label="Napięcie" aria-valuemin="0" aria-valuemax="100">
-          <span class="sc-heat-label">Napięcie</span>
+        <div class="sc-flag"><span>${t('Zwarcie!')}</span></div>
+        <div class="sc-heat" role="meter" aria-label="${t('Napięcie')}" aria-valuemin="0" aria-valuemax="100">
+          <span class="sc-heat-label">${t('Napięcie')}</span>
           <span class="sc-bar"><i data-sc="fill"></i></span>
         </div>
         <div class="sc-duel">
           <button type="button" class="sc-choice sc-calm" data-sc="calm">
             <span class="sc-key" data-sc="key-calm"></span>
-            <span class="sc-copy"><b>Uspokój</b><small data-sc="calm-hint">Trzymaj, by ochłonąć</small></span>
+            <span class="sc-copy"><b>${t('Uspokój')}</b><small data-sc="calm-hint">${t('Trzymaj, by ochłonąć')}</small></span>
             <span class="sc-meter" aria-hidden="true"><i data-sc="m-calm"></i></span>
           </button>
-          <button type="button" class="sc-beat" data-sc="beat" aria-label="Odepchnij w rytm">
+          <button type="button" class="sc-beat" data-sc="beat" aria-label="${t('Odepchnij w rytm')}">
             <i class="sc-beat-target"></i>
             <i class="sc-beat-closer" data-sc="closer"></i>
             <i class="sc-beat-core" data-sc="core"></i>
@@ -56,16 +57,16 @@ export class ScuffleHud {
           </button>
           <button type="button" class="sc-choice sc-shove" data-sc="shove">
             <span class="sc-key" data-sc="key-shove"></span>
-            <span class="sc-copy"><b>Odepchnij</b><small>W rytm!</small></span>
+            <span class="sc-copy"><b>${t('Odepchnij')}</b><small>${t('W rytm!')}</small></span>
             <span class="sc-meter" aria-hidden="true"><i data-sc="m-shove"></i></span>
           </button>
         </div>
         <div class="sc-rival" aria-hidden="true">
-          <span class="sc-rival-tag">Rywal</span>
-          <span class="sc-rival-m sc-rival-calm"><em>Spokój</em><span class="sc-mini"><i data-sc="r-calm"></i></span></span>
-          <span class="sc-rival-m sc-rival-shove"><em>Pcha</em><span class="sc-mini"><i data-sc="r-shove"></i></span></span>
+          <span class="sc-rival-tag">${t('Rywal')}</span>
+          <span class="sc-rival-m sc-rival-calm"><em>${t('Spokój')}</em><span class="sc-mini"><i data-sc="r-calm"></i></span></span>
+          <span class="sc-rival-m sc-rival-shove"><em>${t('Pcha')}</em><span class="sc-mini"><i data-sc="r-shove"></i></span></span>
         </div>
-        <div class="sc-rule">Pierwszy pełny pasek decyduje</div>
+        <div class="sc-rule">${t('Pierwszy pełny pasek decyduje')}</div>
         <div class="sc-result" data-sc="result"></div>
       </div>`;
     document.body.appendChild(el);
@@ -164,7 +165,7 @@ export class ScuffleHud {
     this.$['r-calm'].style.transform = `scaleX(${m[2]})`;
     this.$['r-shove'].style.transform = `scaleX(${m[3]})`;
     this.el.classList.toggle('is-holding', Boolean(holding));
-    this.$['calm-hint'].textContent = holding ? 'Spokojnie… trzymaj' : 'Trzymaj, by ochłonąć';
+    this.$['calm-hint'].textContent = holding ? t('Spokojnie… trzymaj') : t('Trzymaj, by ochłonąć');
   }
 
   /** My press was graded: 'perfect' | 'good' | 'early' | 'late' | 'double' | 'mash'. */
@@ -197,7 +198,7 @@ export class ScuffleHud {
   }
 
   result(outcome) {
-    const text = { calm: 'Spokój!', shove: 'Odepchnięty!', ref: 'Sędzia!' }[outcome] || '';
+    const text = { calm: t('Spokój!'), shove: t('Odepchnięty!'), ref: t('Sędzia!') }[outcome] || '';
     this.$.result.textContent = text;
     this.el.classList.add('is-result', `is-${outcome}`);
     clearTimeout(this._hideTimer);

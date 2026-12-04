@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import '../ui/brickFx.css';
+import { t } from '../i18n.js';
 
 export const BRICK_FX = {
   MAX_BRICKS: 400, // live cap across all three meshes
@@ -482,7 +483,7 @@ export class BrickBurst {
         team === 'red' ? (slide ? 0xff4664 : 0xff7488) : 0x8ab8ff,
         slide ? 1.25 : 0.95
       );
-      if (team === 'red') this._pop(slide ? 'Wślizg!' : 'Odbiór!', pos.x, 3.5, pos.z, team);
+      if (team === 'red') this._pop(slide ? t('Wślizg!') : t('Odbiór!'), pos.x, 3.5, pos.z, team);
       return slide ? 1 : 0.8;
     }
 
@@ -523,7 +524,7 @@ export class BrickBurst {
         team === 'red' ? 0xff6b82 : 0x8ab8ff,
         sliding ? 1.05 : 0.78
       );
-      if (team === 'red') this._pop(sliding ? 'Wślizg!' : 'Przechwyt!', pos.x, 3.45, pos.z, team);
+      if (team === 'red') this._pop(sliding ? t('Wślizg!') : t('Przechwyt!'), pos.x, 3.45, pos.z, team);
       return sliding ? 0.9 : 0.7;
     }
 
@@ -541,7 +542,7 @@ export class BrickBurst {
         palette: [PALETTE[team], PALETTE.line, PALETTE.turf],
       });
       this._ring(pos.x, pos.z, 3.8, team === 'red' ? 0xff7488 : 0x8ab8ff, 0.85);
-      if (team === 'red') this._pop('Blok!', pos.x, 3.4, pos.z, team);
+      if (team === 'red') this._pop(t('Blok!'), pos.x, 3.4, pos.z, team);
       return 0.65;
     }
 
@@ -634,9 +635,9 @@ export class BrickBurst {
         this._ring(pos.x, pos.z, spec ? BRICK_FX.RING_RADIUS_SAVE : 3.5, spec ? 0xff4fa8 : 0xd4ff28, spec ? 1.2 : 0.8);
       }
       if (spec) {
-        this._pop('Co za parada!', pos.x, Math.max(3.5, (pos.y ?? 1.4) + 1.9), pos.z, 'gk');
+        this._pop(t('Co za parada!'), pos.x, Math.max(3.5, (pos.y ?? 1.4) + 1.9), pos.z, 'gk');
       } else if (diving) {
-        this._pop(evt.kind === 'smother' ? 'Pewny chwyt!' : 'Parada!', pos.x, Math.max(3.3, (pos.y ?? 1.2) + 1.8), pos.z, 'gk');
+        this._pop(evt.kind === 'smother' ? t('Pewny chwyt!') : t('Parada!'), pos.x, Math.max(3.3, (pos.y ?? 1.2) + 1.8), pos.z, 'gk');
       }
       return spec ? 0.95 : diving ? 0.55 : 0.2;
     }
@@ -708,14 +709,14 @@ export class BrickBurst {
 
       const label =
         evt.restart === 'penalty'
-          ? 'Karny!'
+          ? t('Karny!')
           : isRed
-            ? 'Czerwona!'
+            ? t('Czerwona!')
             : isYellow
-              ? 'Żółta kartka!'
+              ? t('Żółta kartka!')
               : evt.slide && evt.fromBehind
-                ? 'Brutalny faul!'
-                : 'Faul!';
+                ? t('Brutalny faul!')
+                : t('Faul!');
       this._pop(label, pos.x, 3.65, pos.z, victimTeam);
       return isHard ? 1.0 : 0.85;
     }

@@ -18,14 +18,16 @@ import {
 } from './playerHelpers.js';
 import { CLUBS, getClub } from '../fortress/clubs.js';
 import { pickAutoSquads } from '../game/constants.js';
+import { t } from '../i18n.js';
+import { serverText } from '../net/onlineClient.js';
 
 const NICK_KEY = 'r22_online_nick';
 const WEATHERS = [
-  { id: 'clear', label: 'Pogodnie' },
-  { id: 'rain', label: 'Deszcz' },
-  { id: 'snow', label: 'Śnieg' },
-  { id: 'mist', label: 'Mgła' },
-  { id: 'variable', label: 'Zmienna' }, // the server rolls when it changes (same moment for both players)
+  { id: 'clear', label: t('Pogodnie') },
+  { id: 'rain', label: t('Deszcz') },
+  { id: 'snow', label: t('Śnieg') },
+  { id: 'mist', label: t('Mgła') },
+  { id: 'variable', label: t('Zmienna') }, // the server rolls when it changes (same moment for both players)
 ];
 
 export class OnlineScreen {
@@ -53,14 +55,14 @@ export class OnlineScreen {
     } catch {
       savedNick = '';
     }
-    this.nick = savedNick || 'Kibic R22';
+    this.nick = savedNick || t('Kibic R22');
     this.joinCodeInput = '';
 
     this.el = document.createElement('div');
     this.el.id = 'online-layer';
     this.el.className = 'ol-layer hidden';
     this.el.setAttribute('role', 'region');
-    this.el.setAttribute('aria-label', 'Gra Online 1v1');
+    this.el.setAttribute('aria-label', t('Gra Online 1v1'));
     this.parent.appendChild(this.el);
 
     this._onClick = this._onClick.bind(this);
@@ -79,12 +81,12 @@ export class OnlineScreen {
     this.el.classList.remove('hidden');
     this.render();
     this.client.connect().catch((err) => {
-      this.setError(err?.message || 'Brak połączenia z serwerem online.');
+      this.setError(err?.message || t('Brak połączenia z serwerem online.'));
     });
     if (autoJoinCode) {
       this.joinCodeInput = String(autoJoinCode).trim().toUpperCase().slice(0, 6);
       this.client.joinRoom(this.joinCodeInput, this.nick).catch((err) => {
-        this.setError(err?.message || 'Nie udało się dołączyć do pokoju.');
+        this.setError(err?.message || t('Nie udało się dołączyć do pokoju.'));
       });
     }
   }
@@ -156,7 +158,7 @@ export class OnlineScreen {
 
   _statusHtml() {
     const dot = `<span class="ol-dot ${this.connected ? 'is-ok' : ''}"></span>`;
-    if (!this.connected) return `${dot}<i>Serwer</i><em>łączę…</em>`;
+    if (!this.connected) return `${dot}<i>${t('Serwer')}</i><em>${t('łączę…')}</em>`;
     const ping = this.pingMs != null ? `<em>${this.pingMs} ms</em>` : '';
     return `${dot}<i>Online</i><b>${Math.max(1, this.onlinePlayers)}</b>${ping}`;
   }
@@ -179,9 +181,9 @@ export class OnlineScreen {
     if (action === 'quick') {
       this.errorMsg = '';
       try {
-        await this.client.quickMatch(this.nick || 'Kibic R22');
+        await this.client.quickMatch(this.nick || t('Kibic R22'));
       } catch (err) {
-        this.setError(err?.message || 'Błąd połączenia.');
+        this.setError(err?.message || t('Błąd połączenia.'));
       }
       return;
     }
@@ -196,9 +198,9 @@ export class OnlineScreen {
     if (action === 'create') {
       this.errorMsg = '';
       try {
-        await this.client.createRoom(this.nick || 'Kibic R22');
+        await this.client.createRoom(this.nick || t('Kibic R22'));
       } catch (err) {
-        this.setError(err?.message || 'Błąd tworzenia pokoju.');
+        this.setError(err?.message || t('Błąd tworzenia pokoju.'));
       }
       return;
     }
@@ -206,14 +208,14 @@ export class OnlineScreen {
     if (action === 'join') {
       const code = this.joinCodeInput.trim().toUpperCase();
       if (code.length < 3) {
-        this.setError('Wpisz 4-znakowy kod pokoju.');
+        this.setError(t('Wpisz 4-znakowy kod pokoju.'));
         return;
       }
       this.errorMsg = '';
       try {
-        await this.client.joinRoom(code, this.nick || 'Kibic R22');
+        await this.client.joinRoom(code, this.nick || t('Kibic R22'));
       } catch (err) {
-        this.setError(err?.message || 'Nie udało się dołączyć.');
+        this.setError(err?.message || t('Nie udało się dołączyć.'));
       }
       return;
     }
@@ -229,7 +231,7 @@ export class OnlineScreen {
           if (this.visible) this.render();
         }, 2000);
       } catch {
-        this.setError(`Link do pokoju: ${link}`);
+        this.setError(t('Link do pokoju: {link}', { link }));
       }
       return;
     }
@@ -448,17 +450,17 @@ export class OnlineScreen {
 
   _renderTop(inLobby) {
     const roomChip = inLobby
-      ? `<div class="fx-chip ol-room-chip"><i>Pokój</i><b>${escapeHtml(this.lobby.code)}</b></div>
+      ? `<div class="fx-chip ol-room-chip"><i>${t('Pokój')}</i><b>${escapeHtml(this.lobby.code)}</b></div>
          <button type="button" class="fx-btn ol-copy-btn ${this.copied ? 'is-done' : ''}" data-action="copy-link">
-           ${icon(this.copied ? 'check' : 'globe')}<span>${this.copied ? 'Skopiowano' : 'Kopiuj link'}</span>
+           ${icon(this.copied ? 'check' : 'globe')}<span>${this.copied ? t('Skopiowano') : t('Kopiuj link')}</span>
          </button>`
       : '';
     return `
       <header class="fx-top ol-top">
         <span class="fx-top-crest">${WISLA_CREST_IMG}</span>
         <div class="fx-title">
-          <span class="fx-kicker">1 na 1 · przez internet</span>
-          <h1 class="fx-h1">Gra online</h1>
+          <span class="fx-kicker">${t('1 na 1 · przez internet')}</span>
+          <h1 class="fx-h1">${t('Gra online')}</h1>
         </div>
         <div class="fx-chips">
           ${roomChip}
@@ -466,8 +468,8 @@ export class OnlineScreen {
         </div>
         ${
           inLobby
-            ? `<button type="button" class="fx-btn fx-btn-exit" data-action="leave-room">${icon('back')}<span>Opuść pokój</span></button>`
-            : `<button type="button" class="fx-btn fx-btn-exit" data-action="back">${icon('back')}<span>Menu główne</span></button>`
+            ? `<button type="button" class="fx-btn fx-btn-exit" data-action="leave-room">${icon('back')}<span>${t('Opuść pokój')}</span></button>`
+            : `<button type="button" class="fx-btn fx-btn-exit" data-action="back">${icon('back')}<span>${t('Menu główne')}</span></button>`
         }
       </header>
     `;
@@ -484,60 +486,60 @@ export class OnlineScreen {
     const quick = this.queued
       ? `<div class="ol-queue">
            <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-           <span class="ol-queue-txt">Szukam rywala…</span>
-           <button type="button" class="fx-btn" data-action="cancel-queue">${icon('close')}<span>Anuluj</span></button>
+           <span class="ol-queue-txt">${t('Szukam rywala…')}</span>
+           <button type="button" class="fx-btn" data-action="cancel-queue">${icon('close')}<span>${t('Anuluj')}</span></button>
          </div>`
-      : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>Szukaj rywala</span></button>`;
+      : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>${t('Szukaj rywala')}</span></button>`;
 
     return `
       <div class="ol-body ol-hub-body">
-        <section class="ol-modes" aria-label="Tryby gry online">
+        <section class="ol-modes" aria-label="${t('Tryby gry online')}">
           ${this._errorHtml()}
           <article class="ol-mode is-quick" style="--i:0">
             <span class="ol-mode-ico">${icon('bolt')}</span>
             <div class="ol-mode-copy">
-              <h2 class="ol-mode-title">Szybki mecz</h2>
-              <p class="ol-mode-sub">Serwer dobierze pierwszego wolnego rywala. Super moce PvP włączone.</p>
+              <h2 class="ol-mode-title">${t('Szybki mecz')}</h2>
+              <p class="ol-mode-sub">${t('Serwer dobierze pierwszego wolnego rywala. Super moce PvP włączone.')}</p>
             </div>
             <div class="ol-mode-act">${quick}</div>
           </article>
           <article class="ol-mode is-room" style="--i:1">
             <span class="ol-mode-ico">${icon('tower')}</span>
             <div class="ol-mode-copy">
-              <h2 class="ol-mode-title">Prywatny pokój</h2>
-              <p class="ol-mode-sub">Załóż pokój i wyślij link znajomemu. Ty ustawiasz długość meczu i pogodę.</p>
+              <h2 class="ol-mode-title">${t('Prywatny pokój')}</h2>
+              <p class="ol-mode-sub">${t('Załóż pokój i wyślij link znajomemu. Ty ustawiasz długość meczu i pogodę.')}</p>
             </div>
             <div class="ol-mode-act">
-              <button type="button" class="fx-btn ol-btn-strong" data-action="create" ${off}>${icon('shirt')}<span>Stwórz pokój</span></button>
+              <button type="button" class="fx-btn ol-btn-strong" data-action="create" ${off}>${icon('shirt')}<span>${t('Stwórz pokój')}</span></button>
             </div>
           </article>
           <article class="ol-mode is-join" style="--i:2">
             <span class="ol-mode-ico">${icon('globe')}</span>
             <div class="ol-mode-copy">
-              <h2 class="ol-mode-title">Dołącz kodem</h2>
-              <p class="ol-mode-sub">Masz kod od znajomego? Wpisz go i zagraj Wisłą na wyjeździe albo klubem z Twierdzy.</p>
+              <h2 class="ol-mode-title">${t('Dołącz kodem')}</h2>
+              <p class="ol-mode-sub">${t('Masz kod od znajomego? Wpisz go i zagraj Wisłą na wyjeździe albo klubem z Twierdzy.')}</p>
             </div>
             <div class="ol-mode-act ol-join">
               <input class="ol-code-input" data-field="join-code" maxlength="6" value="${escapeHtml(this.joinCodeInput)}"
-                placeholder="KOD" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Kod pokoju" />
-              <button type="button" class="fx-btn ol-btn-strong" data-action="join" ${off}>${icon('right')}<span>Wejdź</span></button>
+                placeholder="${t('KOD')}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="${t('Kod pokoju')}" />
+              <button type="button" class="fx-btn ol-btn-strong" data-action="join" ${off}>${icon('right')}<span>${t('Wejdź')}</span></button>
             </div>
           </article>
         </section>
 
         <aside class="fx-next ol-side">
-          <span class="fx-next-kicker">Twój profil kibica</span>
+          <span class="fx-next-kicker">${t('Twój profil kibica')}</span>
           <label class="ol-field">
-            <span class="ol-field-label">Nick widoczny dla rywala</span>
+            <span class="ol-field-label">${t('Nick widoczny dla rywala')}</span>
             <input id="ol-nick-inp" class="ol-text-input" data-field="nick" maxlength="18" value="${escapeHtml(this.nick)}"
-              placeholder="Kibic R22" autocomplete="nickname" spellcheck="false" />
+              placeholder="${t('Kibic R22')}" autocomplete="nickname" spellcheck="false" />
           </label>
           <dl class="fx-next-facts ol-facts">
-            <div><dt>Tryb</dt><dd><b>1 na 1</b></dd></div>
-            <div><dt>Na boisku</dt><dd><b>6 na 6</b></dd></div>
-            <div><dt>Drużyny</dt><dd><b>18</b></dd></div>
+            <div><dt>${t('Tryb')}</dt><dd><b>${t('1 na 1')}</b></dd></div>
+            <div><dt>${t('Na boisku')}</dt><dd><b>${t('6 na 6')}</b></dd></div>
+            <div><dt>${t('Drużyny')}</dt><dd><b>18</b></dd></div>
           </dl>
-          <p class="fx-rules">Gospodarz gra Wisłą w domowych strojach. Gość wybiera Wisłę w strojach wyjazdowych albo jeden z 17 klubów Twierdzy Reymonta. Obaj mają super strzały, obrony i wślizgi.</p>
+          <p class="fx-rules">${t('Gospodarz gra Wisłą w domowych strojach. Gość wybiera Wisłę w strojach wyjazdowych albo jeden z 17 klubów Twierdzy Reymonta. Obaj mają super strzały, obrony i wślizgi.')}</p>
           <p class="fx-rules ol-side-net" data-ol-status-long>${this._statusLongHtml()}</p>
         </aside>
       </div>
@@ -545,9 +547,9 @@ export class OnlineScreen {
   }
 
   _statusLongHtml() {
-    if (!this.connected) return `<span class="ol-dot"></span><span>Łączę z serwerem meczowym…</span>`;
+    if (!this.connected) return `<span class="ol-dot"></span><span>${t('Łączę z serwerem meczowym…')}</span>`;
     const ping = this.pingMs != null ? ` · ping ${this.pingMs} ms` : '';
-    return `<span class="ol-dot is-ok"></span><span>Serwer meczowy działa · w grze: ${Math.max(1, this.onlinePlayers)}${ping}</span>`;
+    return `<span class="ol-dot is-ok"></span><span>${t('Serwer meczowy działa · w grze: {n}', { n: Math.max(1, this.onlinePlayers) })}${ping}</span>`;
   }
 
   // Lobby squads arrive sanitized by the server (no portrait slug / idx / ovr): match them back to the
@@ -569,15 +571,15 @@ export class OnlineScreen {
   }
 
   _renderBench(team, slot, { club = null, isMe = false } = {}) {
-    const roles = ['BR', 'OBR', 'OBR', 'POM', 'POM', 'NAP'];
+    const roles = [t('BR'), t('OBR'), t('OBR'), t('POM'), t('POM'), t('NAP')];
     const local = (slot?.squad || []).slice(0, 6).map((p) => this._lookupPlayer(p) || p);
     const avg = local.length ? Math.round(local.reduce((a, p) => a + getOverallRating(p), 0) / local.length) : null;
-    const teamLabel = team === 'red' ? 'Czerwoni' : 'Niebiescy';
-    const clubLabel = team === 'red' ? 'Wisła Kraków · domowe' : club ? club.name : 'Wisła Kraków · wyjazdowe';
+    const teamLabel = team === 'red' ? t('Czerwoni') : t('Niebiescy');
+    const clubLabel = team === 'red' ? t('Wisła Kraków · domowe') : club ? club.name : t('Wisła Kraków · wyjazdowe');
     const crest = club
       ? `<img class="ol-bench-crest" src="${club.crestUrl}" alt="" width="100" height="120" />`
       : `<span class="ol-bench-crest">${WISLA_CREST_IMG}</span>`;
-    const state = !slot ? 'Wolne' : slot.ready ? 'Gotowy' : 'Wybiera';
+    const state = !slot ? t('Wolne') : slot.ready ? t('Gotowy') : t('Wybiera');
 
     const rows = slot
       ? local
@@ -596,7 +598,7 @@ export class OnlineScreen {
           .join('')
       : `<li class="ol-slot-empty">
            <span class="ol-wait-ring" aria-hidden="true"></span>
-           <span>${team === 'blue' ? 'Czekam na rywala. Wyślij mu link albo kod pokoju.' : 'Czekam na gospodarza…'}</span>
+           <span>${team === 'blue' ? t('Czekam na rywala. Wyślij mu link albo kod pokoju.') : t('Czekam na gospodarza…')}</span>
          </li>`;
 
     const canShuffle = isMe && slot && (team === 'red' || !club);
@@ -605,17 +607,17 @@ export class OnlineScreen {
         <header class="ol-bench-head">
           <div class="ol-bench-plate">
             <span class="ol-bench-title">${teamLabel}</span>
-            <span class="ol-bench-role">${isMe ? 'Ty' : 'Rywal'}</span>
+            <span class="ol-bench-role">${isMe ? t('Ty') : t('Rywal')}</span>
           </div>
           <div class="ol-bench-meta">
             <span class="ol-ready-tag${slot?.ready ? ' is-on' : ''}">${slot?.ready ? icon('check') : ''}${state}</span>
-            ${avg != null ? `<span>śr. <b>${avg}</b></span>` : ''}
+            ${avg != null ? `<span>${t('śr.')} <b>${avg}</b></span>` : ''}
           </div>
         </header>
         <div class="ol-bench-who">
           ${crest}
           <div class="ol-bench-who-txt">
-            <b>${escapeHtml(slot?.name || (team === 'blue' ? 'Wolne miejsce' : '—'))}</b>
+            <b>${escapeHtml(serverText(slot?.name) || (team === 'blue' ? t('Wolne miejsce') : '—'))}</b>
             <span>${escapeHtml(clubLabel)}</span>
           </div>
         </div>
@@ -623,8 +625,8 @@ export class OnlineScreen {
         <div class="ol-bench-foot">
           ${
             canShuffle
-              ? `<button type="button" class="fx-btn ol-btn-sm" data-action="shuffle-squad">${icon('shuffle')}<span>Losuj skład Wisły</span></button>`
-              : `<span>${slot ? (club ? `${escapeHtml(club.sponsor)} · śr. ${club.avgOvr}` : 'Kadra Wisły Kraków') : ''}</span>`
+              ? `<button type="button" class="fx-btn ol-btn-sm" data-action="shuffle-squad">${icon('shuffle')}<span>${t('Losuj skład Wisły')}</span></button>`
+              : `<span>${slot ? (club ? `${escapeHtml(club.sponsor)} · ${t('śr.')} ${club.avgOvr}` : t('Kadra Wisły Kraków')) : ''}</span>`
           }
         </div>
       </section>
@@ -653,32 +655,32 @@ export class OnlineScreen {
     const settingsHtml = `
       <div class="ol-settings">
         <div class="ol-set-row">
-          <span class="setting-label">Połowa</span>
+          <span class="setting-label">${t('Połowa')}</span>
           <div class="pill-group">${pills('set-half', [60, 120, 180].map((v) => ({ val: v, label: `${v / 60} min` })), s.halfDurationSec)}</div>
         </div>
         <div class="ol-set-row">
-          <span class="setting-label">Pogoda</span>
+          <span class="setting-label">${t('Pogoda')}</span>
           <div class="pill-group">${pills('set-weather', WEATHERS.map((w) => ({ val: w.id, label: w.label })), s.weather)}</div>
         </div>
         <div class="ol-set-row">
-          <span class="setting-label">Złota bramka</span>
+          <span class="setting-label">${t('Złota bramka')}</span>
           <div class="pill-group">
-            <button type="button" class="pill-btn ${!s.goldenGoal ? 'is-active' : ''}" data-action="toggle-gg" ${isHost && s.goldenGoal ? '' : 'disabled'} aria-pressed="${!s.goldenGoal}">Nie</button>
-            <button type="button" class="pill-btn ${s.goldenGoal ? 'is-active' : ''}" data-action="toggle-gg" ${isHost && !s.goldenGoal ? '' : 'disabled'} aria-pressed="${Boolean(s.goldenGoal)}">Tak</button>
+            <button type="button" class="pill-btn ${!s.goldenGoal ? 'is-active' : ''}" data-action="toggle-gg" ${isHost && s.goldenGoal ? '' : 'disabled'} aria-pressed="${!s.goldenGoal}">${t('Nie')}</button>
+            <button type="button" class="pill-btn ${s.goldenGoal ? 'is-active' : ''}" data-action="toggle-gg" ${isHost && !s.goldenGoal ? '' : 'disabled'} aria-pressed="${Boolean(s.goldenGoal)}">${t('Tak')}</button>
           </div>
         </div>
         <div class="ol-set-row">
-          <span class="setting-label">Karne po remisie</span>
+          <span class="setting-label">${t('Karne po remisie')}</span>
           <div class="pill-group">
-            <button type="button" class="pill-btn ${s.shootout === false ? 'is-active' : ''}" data-action="toggle-pens" ${isHost && s.shootout !== false ? '' : 'disabled'} aria-pressed="${s.shootout === false}">Nie</button>
-            <button type="button" class="pill-btn ${s.shootout !== false ? 'is-active' : ''}" data-action="toggle-pens" ${isHost && s.shootout === false ? '' : 'disabled'} aria-pressed="${s.shootout !== false}">Tak</button>
+            <button type="button" class="pill-btn ${s.shootout === false ? 'is-active' : ''}" data-action="toggle-pens" ${isHost && s.shootout !== false ? '' : 'disabled'} aria-pressed="${s.shootout === false}">${t('Nie')}</button>
+            <button type="button" class="pill-btn ${s.shootout !== false ? 'is-active' : ''}" data-action="toggle-pens" ${isHost && s.shootout === false ? '' : 'disabled'} aria-pressed="${s.shootout !== false}">${t('Tak')}</button>
           </div>
         </div>
-        ${isHost ? '' : `<p class="ol-note">Ustawienia meczu wybiera gospodarz.</p>`}
+        ${isHost ? '' : `<p class="ol-note">${t('Ustawienia meczu wybiera gospodarz.')}</p>`}
       </div>`;
 
     const clubTiles = [
-      `<button type="button" class="ol-club ${!clubId ? 'is-on' : ''}" data-action="pick-club" data-val="" title="Wisła Kraków (stroje wyjazdowe)" aria-pressed="${!clubId}">
+      `<button type="button" class="ol-club ${!clubId ? 'is-on' : ''}" data-action="pick-club" data-val="" title="${t('Wisła Kraków (stroje wyjazdowe)')}" aria-pressed="${!clubId}">
          <span class="ol-club-crest">${WISLA_CREST_IMG}</span><span class="ol-club-name">Wisła</span>
        </button>`,
       ...CLUBS.map(
@@ -688,13 +690,13 @@ export class OnlineScreen {
       ),
     ].join('');
 
-    const blueName = blueClub ? blueClub.name : 'Wisła Kraków · wyjazdowe';
+    const blueName = blueClub ? blueClub.name : t('Wisła Kraków · wyjazdowe');
     const pickHtml =
       myTeam === 'blue'
-        ? `<div class="ol-panel-head"><span class="fx-next-kicker">Twoja drużyna</span><b>${escapeHtml(blueName)}</b></div>
+        ? `<div class="ol-panel-head"><span class="fx-next-kicker">${t('Twoja drużyna')}</span><b>${escapeHtml(blueName)}</b></div>
            <div class="ol-clubs">${clubTiles}</div>`
-        : `<div class="ol-panel-head"><span class="fx-next-kicker">Rywal</span><b>${escapeHtml(l.blue ? blueName : 'Jeszcze nikt nie dołączył')}</b></div>
-           <p class="ol-note">${l.blue ? 'Gość wybiera drużynę: Wisłę w strojach wyjazdowych albo klub z Twierdzy Reymonta.' : 'Wyślij znajomemu link z przycisku „Kopiuj link” albo podyktuj mu kod pokoju.'}</p>`;
+        : `<div class="ol-panel-head"><span class="fx-next-kicker">${t('Rywal')}</span><b>${escapeHtml(l.blue ? blueName : t('Jeszcze nikt nie dołączył'))}</b></div>
+           <p class="ol-note">${l.blue ? t('Gość wybiera drużynę: Wisłę w strojach wyjazdowych albo klub z Twierdzy Reymonta.') : t('Wyślij znajomemu link z przycisku „Kopiuj link” albo podyktuj mu kod pokoju.')}</p>`;
 
     const codeChars = String(l.code || '')
       .split('')
@@ -703,41 +705,41 @@ export class OnlineScreen {
 
     let statusIco = 'warn';
     let statusCls = 'is-warn';
-    let statusTxt = 'Czekam na drugiego gracza…';
+    let statusTxt = t('Czekam na drugiego gracza…');
     if (this.countdownSec > 0) {
       statusIco = 'play';
       statusCls = 'is-go';
-      statusTxt = `Mecz startuje za ${this.countdownSec}…`;
+      statusTxt = t('Mecz startuje za {n}…', { n: this.countdownSec });
     } else if (bothIn && me?.ready) {
       statusIco = 'check';
       statusCls = 'is-ready';
-      statusTxt = rival?.ready ? 'Obaj gotowi!' : 'Jesteś gotowy. Czekam na rywala…';
+      statusTxt = rival?.ready ? t('Obaj gotowi!') : t('Jesteś gotowy. Czekam na rywala…');
     } else if (bothIn) {
       statusIco = 'check';
       statusCls = 'is-ready';
       statusTxt = rival?.ready
-        ? 'Rywal jest gotowy. Kliknij „Gotowy do gry”.'
-        : 'Obaj gracze w pokoju. Kliknij „Gotowy do gry”, gdy skończysz wybierać.';
+        ? t('Rywal jest gotowy. Kliknij „Gotowy do gry”.')
+        : t('Obaj gracze w pokoju. Kliknij „Gotowy do gry”, gdy skończysz wybierać.');
     }
 
     return `
       <div class="ol-body ol-lobby-body">
         ${this._renderBench('red', l.red, { isMe: myTeam === 'red' })}
-        <section class="ol-center" aria-label="Pokój meczowy">
+        <section class="ol-center" aria-label="${t('Pokój meczowy')}">
           ${this._errorHtml()}
           <div class="ol-code-block">
-            <span class="fx-next-kicker">Kod pokoju</span>
-            <div class="ol-code-tiles" aria-label="Kod pokoju ${escapeHtml(l.code)}">${codeChars}</div>
+            <span class="fx-next-kicker">${t('Kod pokoju')}</span>
+            <div class="ol-code-tiles" aria-label="${t('Kod pokoju {code}', { code: escapeHtml(l.code) })}">${codeChars}</div>
             ${
               this.countdownSec > 0
-                ? `<div class="ol-countdown" aria-live="assertive"><span>Start za</span><b>${this.countdownSec}</b></div>`
+                ? `<div class="ol-countdown" aria-live="assertive"><span>${t('Start za')}</span><b>${this.countdownSec}</b></div>`
                 : isHost
-                  ? `<p class="ol-note">Link z kodem otwiera pokój od razu, także na telefonie.</p>`
+                  ? `<p class="ol-note">${t('Link z kodem otwiera pokój od razu, także na telefonie.')}</p>`
                   : ''
             }
           </div>
           <div class="ol-panel">
-            <div class="ol-panel-head"><span class="fx-next-kicker">Ustawienia meczu</span></div>
+            <div class="ol-panel-head"><span class="fx-next-kicker">${t('Ustawienia meczu')}</span></div>
             ${settingsHtml}
           </div>
           <div class="ol-panel ol-pick">${pickHtml}</div>
@@ -748,7 +750,7 @@ export class OnlineScreen {
       <footer class="ol-footer">
         <div class="draft-status-msg ${statusCls}" role="status" aria-live="polite">${icon(statusIco)}<span>${escapeHtml(statusTxt)}</span></div>
         <button type="button" class="start-match-cta ol-ready-cta${me?.ready ? ' is-armed' : bothIn ? ' is-ready' : ''}" data-action="toggle-ready" ${bothIn ? '' : 'disabled'}>
-          ${me?.ready ? `${icon('check')}<span>Gotowy<span class="ol-cta-extra"> · cofnij</span></span>` : '<span>Gotowy do gry</span>'}
+          ${me?.ready ? `${icon('check')}<span>${t('Gotowy')}<span class="ol-cta-extra"> · ${t('cofnij')}</span></span>` : `<span>${t('Gotowy do gry')}</span>`}
         </button>
       </footer>
     `;

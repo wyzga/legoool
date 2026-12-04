@@ -67,6 +67,7 @@ import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan,
 import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET } from './superQte.js';
 import { SuperQteHud } from '../ui/superQteHud.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
+import { t } from '../i18n.js';
 
 export const SUPER_TUNING = Object.freeze({
   STARS: 3, // ball wins needed
@@ -356,7 +357,7 @@ export class SuperShot {
     if (this.stars >= T.STARS) return;
     this.stars += 1;
     if (this.stars >= T.STARS) {
-      this.onToast?.('Super i hiper strzał gotowe!', 2000);
+      this.onToast?.(t('Super i hiper strzał gotowe!'), 2000);
       this.sfx.whoosh(0.5, { from: 600, to: 5000, vol: 0.12 });
     }
   }
@@ -828,7 +829,7 @@ export class SuperShot {
       this.world.postfx?.pulse('cut', 0.6);
       this._hideOccluders(s); // the side-on keepy-up camera's own
       startVariant(this); // phase 'juggle', t = 0
-      this.hud.theme?.({ word: 'Atomowe uderzenie!', sub: LEGEND.name });
+      this.hud.theme?.({ word: t('Atomowe uderzenie!'), sub: LEGEND.name });
       this.sfx.chargeUp(ATOM_SWEET);
     }
   }
@@ -1778,9 +1779,9 @@ export class SuperShot {
       const atKeeper = this.plan && (b.pos.x - this.gkX) * this.D >= -0.35;
       if (out === 'save' && atKeeper) this._atomSave();
       else if (out !== 'save' && (this._woodHit || (this.plan && this.flightSim > this.plan.tContact + 0.5) || (this.flightSim > 0.15 && this.D * b.vel.x < 0))) {
-        this._atomStop(out === 'bar' ? 'Poprzeczka!' : 'Słupek!');
+        this._atomStop(out === 'bar' ? t('Poprzeczka!') : t('Słupek!'));
       } else if (this.flightSim > (this.plan?.tContact ?? 0.5) + 1.2) {
-        this._atomStop('Obok!');
+        this._atomStop(t('Obok!'));
       }
       return;
     }
@@ -1831,7 +1832,7 @@ export class SuperShot {
     this.sfx.crunch();
     this.world.postfx?.pulse('hit', 1.2);
     e.rumble?.({ duration: 300, strong: 0.8, weak: 0.6 });
-    this._atomStop('Obronił!');
+    this._atomStop(t('Obronił!'));
   }
 
   /** The shot is over without a goal: hit-stop, the banner, then the hold (_atomMissStep). */

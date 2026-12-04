@@ -1,51 +1,52 @@
 import { keyCap, arrowKeys, padGlyph } from './playerHelpers.js';
+import { t } from '../i18n.js';
 
 // Shared control reference used by both the Start Screen ("STEROWANIE") and the in-match Pause menu.
 // kb: keyboard keys, pad: logical (Xbox-layout) pad buttons; 'a+b' = combo (hold first, press second).
 export const CONTROL_GROUPS = [
   {
-    title: 'Ruch',
+    title: t('Ruch'),
     rows: [
-      { label: 'Bieg', kb: ['@arrows'], pad: ['ls', 'dpad'] },
+      { label: t('Bieg'), kb: ['@arrows'], pad: ['ls', 'dpad'] },
       { label: 'Sprint', kb: ['E'], pad: ['rt'] },
     ],
   },
   {
-    title: 'Z piłką',
+    title: t('Z piłką'),
     rows: [
-      { label: 'Podanie (również z pierwszej piłki)', kb: ['S'], pad: ['a'] },
+      { label: t('Podanie (również z pierwszej piłki)'), kb: ['S'], pad: ['a'] },
       {
-        label: 'Klepka: przytrzymaj podanie chwilę dłużej (lub podaj w sprincie), podający wybiega; partner oddaje mu jednym podaniem',
+        label: t('Klepka: przytrzymaj podanie chwilę dłużej (lub podaj w sprincie), podający wybiega; partner oddaje mu jednym podaniem'),
         kb: ['S', 'E+S'],
         pad: ['a', 'rt+a'],
       },
-      { label: 'Strzał (przytrzymaj, puść w zielonym polu paska = idealnie · wolej przed odbiorem)', kb: ['D', 'Spacja'], pad: ['x'] },
-      { label: 'Strzał podkręcony (w dalszy róg)', kb: ['Shift+D'], pad: ['rb+x'] },
-      { label: 'Podcinka (strzał, potem lob)', kb: ['D+A'], pad: ['x+b'] },
-      { label: 'Lob / wrzutka', kb: ['A'], pad: ['b'] },
-      { label: 'Podanie na dobieg', kb: ['W'], pad: ['y'] },
-      { label: 'Zwód: w bok przerzutka, przód ruleta, tył cofnięcie', kb: ['R'], pad: ['rs'] },
-      { label: 'Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem', kb: ['E+R'], pad: ['rt+rs'] },
+      { label: t('Strzał (przytrzymaj, puść w zielonym polu paska = idealnie · wolej przed odbiorem)'), kb: ['D', t('Spacja')], pad: ['x'] },
+      { label: t('Strzał podkręcony (w dalszy róg)'), kb: ['Shift+D'], pad: ['rb+x'] },
+      { label: t('Podcinka (strzał, potem lob)'), kb: ['D+A'], pad: ['x+b'] },
+      { label: t('Lob / wrzutka'), kb: ['A'], pad: ['b'] },
+      { label: t('Podanie na dobieg'), kb: ['W'], pad: ['y'] },
+      { label: t('Zwód: w bok przerzutka, przód ruleta, tył cofnięcie'), kb: ['R'], pad: ['rs'] },
+      { label: t('Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem'), kb: ['E+R'], pad: ['rt+rs'] },
     ],
   },
   {
-    title: 'Bez piłki',
+    title: t('Bez piłki'),
     rows: [
-      { label: 'Odbiór stojący (szybki wypad)', kb: ['D', 'Spacja'], pad: ['x'] },
-      { label: 'Wślizg (dłuższy zasięg; od tyłu w nogi = faul i kartka)', kb: ['A'], pad: ['b'] },
-      { label: 'Górna piłka: strzał głową, szczupak lub wolej', kb: ['D', 'Spacja'], pad: ['x'] },
-      { label: 'Górna piłka: zgranie głową do partnera', kb: ['A'], pad: ['b'] },
-      { label: 'Krycie / doskok (przytrzymaj)', kb: ['S'], pad: ['a'] },
-      { label: 'Zmiana zawodnika', kb: ['Q', 'Tab'], pad: ['lb'] },
+      { label: t('Odbiór stojący (szybki wypad)'), kb: ['D', t('Spacja')], pad: ['x'] },
+      { label: t('Wślizg (dłuższy zasięg; od tyłu w nogi = faul i kartka)'), kb: ['A'], pad: ['b'] },
+      { label: t('Górna piłka: strzał głową, szczupak lub wolej'), kb: ['D', t('Spacja')], pad: ['x'] },
+      { label: t('Górna piłka: zgranie głową do partnera'), kb: ['A'], pad: ['b'] },
+      { label: t('Krycie / doskok (przytrzymaj)'), kb: ['S'], pad: ['a'] },
+      { label: t('Zmiana zawodnika'), kb: ['Q', 'Tab'], pad: ['lb'] },
     ],
   },
   {
-    title: 'Mecz',
+    title: t('Mecz'),
     rows: [
-      { label: 'Taktyka: normalnie, pressing, kontra, autobus', kb: ['T'], pad: ['lt'] },
-      { label: 'Kamera', kb: ['C'], pad: ['back', 'r3'] },
-      { label: 'Dźwięk wycisz / włącz', kb: ['M'], pad: [] },
-      { label: 'Pauza', kb: ['Esc', 'P'], pad: ['start'] },
+      { label: t('Taktyka: normalnie, pressing, kontra, autobus'), kb: ['T'], pad: ['lt'] },
+      { label: t('Kamera'), kb: ['C'], pad: ['back', 'r3'] },
+      { label: t('Dźwięk wycisz / włącz'), kb: ['M'], pad: [] },
+      { label: t('Pauza'), kb: ['Esc', 'P'], pad: ['start'] },
     ],
   },
 ];
@@ -99,8 +100,8 @@ export function renderControlsTableHtml({ padActive = false, isPlayStation = fal
     <table class="ctl-table ${padActive ? 'is-pad-active' : 'is-kb-active'}">
       <thead>
         <tr>
-          <th scope="col"><span class="sr-only">Akcja</span></th>
-          <th scope="col" class="ctl-kb">Klawiatura</th>
+          <th scope="col"><span class="sr-only">${t('Akcja')}</span></th>
+          <th scope="col" class="ctl-kb">${t('Klawiatura')}</th>
           <th scope="col" class="ctl-pad">${padActive && isPlayStation ? 'PlayStation' : 'Pad'}</th>
         </tr>
       </thead>

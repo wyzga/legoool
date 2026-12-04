@@ -12,6 +12,7 @@
 // that screen direction), so the online server reads them like any other press.
 import './superQte.css';
 import { keyCap, padGlyph } from './playerHelpers.js';
+import { t } from '../i18n.js';
 
 const ARROW_PATH = {
   up: 'M12 3 L21 13 H15.5 V21 H8.5 V13 H3 Z',
@@ -20,7 +21,7 @@ const ARROW_PATH = {
   right: 'M21 12 L11 21 V15.5 H3 V8.5 H11 V3 Z',
 };
 const DIR_VEC = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
-const DIR_NAME = { left: 'w lewo', right: 'w prawo', up: 'w górę', down: 'w dół' };
+const DIR_NAME = { left: t('w lewo'), right: t('w prawo'), up: t('w górę'), down: t('w dół') };
 const arrowSvg = (dir) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROW_PATH[dir] || ARROW_PATH.up}"/></svg>`;
 const SWIPE_MIN = 34; // px
@@ -43,17 +44,17 @@ export class SuperQteHud {
     layer.className = 'sq-layer';
     layer.innerHTML = `
       <div class="sq-ring" data-sq="ring" aria-live="assertive">
-        <div class="sq-ring-tag" data-sq="ring-tag">Atomowe uderzenie</div>
+        <div class="sq-ring-tag" data-sq="ring-tag">${t('Atomowe uderzenie')}</div>
         <div class="sq-ring-rings">
           <i class="sq-ring-target"></i>
           <i class="sq-ring-closer" data-sq="closer"></i>
-          <button type="button" class="sq-ring-btn" data-sq="ring-btn" aria-label="Strzał"></button>
+          <button type="button" class="sq-ring-btn" data-sq="ring-btn" aria-label="${t('Strzał')}"></button>
         </div>
-        <div class="sq-ring-hint" data-sq="ring-hint">Wciśnij, gdy kręgi się zejdą</div>
+        <div class="sq-ring-hint" data-sq="ring-hint">${t('Wciśnij, gdy kręgi się zejdą')}</div>
       </div>
       <div class="sq-dir" data-sq="dir" aria-live="assertive">
-        <div class="sq-dir-tag" data-sq="dir-tag">Rajd legendy</div>
-        <button type="button" class="sq-dir-tile" data-sq="tile" aria-label="Kierunek"></button>
+        <div class="sq-dir-tag" data-sq="dir-tag">${t('Rajd legendy')}</div>
+        <button type="button" class="sq-dir-tile" data-sq="tile" aria-label="${t('Kierunek')}"></button>
         <div class="sq-dir-track"><i data-sq="dir-fill"></i></div>
         <div class="sq-dir-hint" data-sq="dir-hint"></div>
         <div class="sq-pips" data-sq="pips"></div>
@@ -93,7 +94,7 @@ export class SuperQteHud {
     if (key === this._device) return;
     this._device = key;
     this.layer.classList.toggle('is-touch', d === 'touch');
-    this.el['ring-btn'].innerHTML = d === 'touch' ? '<span class="sq-touch-btn">Strzał</span>' : d === 'gamepad' ? padGlyph('x', isPlayStation) : keyCap('D');
+    this.el['ring-btn'].innerHTML = d === 'touch' ? `<span class="sq-touch-btn">${t('Strzał')}</span>` : d === 'gamepad' ? padGlyph('x', isPlayStation) : keyCap('D');
     this._dirHint();
   }
 
@@ -106,7 +107,7 @@ export class SuperQteHud {
     this.setDevice(device, isPlayStation);
     this._ringOn = true;
     this._ringWatch = Boolean(watch);
-    this.el['ring-tag'].textContent = watch ? 'Atomowe uderzenie rywala' : 'Atomowe uderzenie';
+    this.el['ring-tag'].textContent = watch ? t('Atomowe uderzenie rywala') : t('Atomowe uderzenie');
     this.layer.classList.toggle('ring-watch', this._ringWatch);
     this.layer.classList.add('is-ring');
     document.body.classList.add('sq-ring-on');
@@ -128,7 +129,7 @@ export class SuperQteHud {
 
   /** 'perfect' | 'good' | 'early' | 'late' — the pop mid-screen. */
   grade(g) {
-    const text = { perfect: 'Idealnie!', good: 'Dobrze!', early: 'Za wcześnie', late: 'Za późno' }[g] || '';
+    const text = { perfect: t('Idealnie!'), good: t('Dobrze!'), early: t('Za wcześnie'), late: t('Za późno') }[g] || '';
     this.pop(text, g === 'perfect' ? 'g-perfect' : g === 'good' ? 'g-good' : 'g-weak');
   }
 
@@ -160,7 +161,7 @@ export class SuperQteHud {
     this._dir = null;
     this._lastDir = null;
     this.el.pips.innerHTML = Array.from({ length: n }, (_, i) => `<i class="sq-pip" data-i="${i}"></i>`).join('');
-    this.el['dir-tag'].textContent = watch ? 'Rajd legendy rywala' : 'Rajd legendy';
+    this.el['dir-tag'].textContent = watch ? t('Rajd legendy rywala') : t('Rajd legendy');
     this.layer.classList.toggle('dir-watch', this._dirsWatch);
     this.layer.classList.add('is-dirs');
     this.layer.classList.remove('is-prompt');
@@ -175,7 +176,7 @@ export class SuperQteHud {
       if (dir) {
         this._lastDir = dir; // the hint keeps it while the tile shows its verdict
         this.el.tile.innerHTML = arrowSvg(dir);
-        this.el.tile.setAttribute('aria-label', `Kierunek ${DIR_NAME[dir]}`);
+        this.el.tile.setAttribute('aria-label', t('Kierunek {dir}', { dir: DIR_NAME[dir] }));
         this.el.tile.className = 'sq-dir-tile';
         void this.el.tile.offsetWidth;
         this.el.tile.classList.add('is-new');
@@ -192,7 +193,7 @@ export class SuperQteHud {
     if (pip) pip.className = `sq-pip ${ok ? 'is-hit' : 'is-miss'}`;
     this.el.tile.classList.remove('is-new');
     this.el.tile.classList.add(ok ? 'is-hit' : 'is-miss');
-    this.pop(ok ? 'Czysto!' : 'Potknięcie!', ok ? 'g-good' : 'g-weak');
+    this.pop(ok ? t('Czysto!') : t('Potknięcie!'), ok ? 'g-good' : 'g-weak');
   }
 
   hideDirs() {
@@ -208,9 +209,9 @@ export class SuperQteHud {
     const [d, ps] = this._devName();
     const dir = this._dir || this._lastDir; // none yet: no key to name
     if (this._dirsWatch) h.innerHTML = '';
-    else if (d === 'touch') h.innerHTML = '<span>Dotknij strzałki lub przesuń palcem</span>';
-    else if (d === 'gamepad') h.innerHTML = `<span>Wychyl</span>${padGlyph('ls', ps === 'true')}<span>lub</span>${padGlyph('dpad', ps === 'true')}`;
-    else h.innerHTML = dir ? `<span>Wciśnij</span>${keyCap(dir)}` : '';
+    else if (d === 'touch') h.innerHTML = `<span>${t('Dotknij strzałki lub przesuń palcem')}</span>`;
+    else if (d === 'gamepad') h.innerHTML = `<span>${t('Wychyl')}</span>${padGlyph('ls', ps === 'true')}<span>${t('lub')}</span>${padGlyph('dpad', ps === 'true')}`;
+    else h.innerHTML = dir ? `<span>${t('Wciśnij')}</span>${keyCap(dir)}` : '';
   }
 
   // ---------------------------------------------------------------- touch

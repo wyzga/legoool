@@ -27,14 +27,15 @@ import { keyCap, padGlyph, escapeHtml } from '../ui/playerHelpers.js';
 import { attackDir, oppGoalX } from '../game/sides.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { SantaHat, wantsSantaHat } from './santaHat.js';
+import { t } from '../i18n.js';
 
 // Świąteczne cieszynki (scene/santaHat.js): the hat pops on once the camera has found the scorer
 const SANTA_HAT_AT = 0.85;
 
 export const CELEBRATIONS = Object.freeze([
-  Object.freeze({ id: 'slide', name: 'Ślizg na kolanach', key: 'S', pad: 'a', action: 'passPressed', duration: 4.5 }),
-  Object.freeze({ id: 'plane', name: 'Samolot', key: 'D', pad: 'x', action: 'shootPressed', duration: 4.6 }),
-  Object.freeze({ id: 'kiss', name: 'Całus herbu', key: 'A', pad: 'b', action: 'lobPressed', duration: 4.8 }),
+  Object.freeze({ id: 'slide', name: t('Ślizg na kolanach'), key: 'S', pad: 'a', action: 'passPressed', duration: 4.5 }),
+  Object.freeze({ id: 'plane', name: t('Samolot'), key: 'D', pad: 'x', action: 'shootPressed', duration: 4.6 }),
+  Object.freeze({ id: 'kiss', name: t('Całus herbu'), key: 'A', pad: 'b', action: 'lobPressed', duration: 4.8 }),
 ]);
 
 const TIMING = Object.freeze({
@@ -289,8 +290,8 @@ class CelebrationPrompt {
     this.root.className = 'celeb-layer';
     this.root.innerHTML = `
       <div class="celeb-tapcatch" data-celeb-skip></div>
-      <div class="celeb-prompt" role="group" aria-label="Wybierz cieszynkę">
-        <div class="celeb-kicker"><span>Cieszynka</span></div>
+      <div class="celeb-prompt" role="group" aria-label="${t('Wybierz cieszynkę')}">
+        <div class="celeb-kicker"><span>${t('Cieszynka')}</span></div>
         <div class="celeb-opts">
           ${CELEBRATIONS.map(
             (c, i) => `<button type="button" class="celeb-opt" data-celeb="${i}">
@@ -300,7 +301,7 @@ class CelebrationPrompt {
         </div>
         <div class="celeb-timer"><i></i></div>
       </div>
-      <button type="button" class="celeb-skip" data-celeb-skip><span class="celeb-glyph"></span><span>Pomiń</span></button>`;
+      <button type="button" class="celeb-skip" data-celeb-skip><span class="celeb-glyph"></span><span>${t('Pomiń')}</span></button>`;
     document.body.appendChild(this.root);
 
     this.promptEl = this.root.querySelector('.celeb-prompt');

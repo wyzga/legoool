@@ -39,6 +39,7 @@ import { SuperShot, SUPER_TUNING } from './superShot.js';
 import { HYPER_TUNING } from './hyperShot.js';
 import { KeeperStarsChip, RivalStarsMeter, SuperSaveQteHud } from '../ui/superSaveHud.js';
 import { getSurname } from '../ui/playerHelpers.js';
+import { t } from '../i18n.js';
 
 export const KEEPER_STARS = Object.freeze({
   STARS: 3, // saves needed for a super save
@@ -313,14 +314,14 @@ export class RivalSuperShot extends SuperShot {
     if (this.wins < per) return;
     this.wins -= per;
     this.stars += 1;
-    if (this.stars >= AI.STARS) this.onToast?.('Uwaga: rywal ma super strzał!', 2200);
+    if (this.stars >= AI.STARS) this.onToast?.(t('Uwaga: rywal ma super strzał!'), 2200);
   }
 
   _awardKeeper() {
     if (this.kStars >= KEEPER_STARS.STARS) return;
     this.kStars = Math.min(KEEPER_STARS.STARS, this.kStars + KEEPER_STARS.PER_SAVE);
     if (this.kStars >= KEEPER_STARS.STARS) {
-      this.onToast?.('Bramkarz gotowy na super obronę!', 2200);
+      this.onToast?.(t('Bramkarz gotowy na super obronę!'), 2200);
       this.sfx.whoosh(0.5, { from: 600, to: 5000, vol: 0.1 });
     }
   }
@@ -456,7 +457,7 @@ export class RivalSuperShot extends SuperShot {
     e.rumble?.({ duration: 160, strong: 0.25, weak: 0.5 });
 
     this.hud.reset();
-    this.hud.theme({ word: 'Super strzał!', team: 'blue', sub: this._name(p) });
+    this.hud.theme({ word: t('Super strzał!'), team: 'blue', sub: this._name(p) });
     this.hud.cine(true);
     this.hud.title(true);
     this.fx.setGoalDir?.(this.D);
@@ -697,7 +698,7 @@ export class RivalSuperShot extends SuperShot {
     this.sfx.crunch();
     this.sfx.setMuffle(0, 0.05);
     e.rumble?.({ duration: 320, strong: 0.9, weak: 0.7 });
-    this.hud.theme({ word: heroic ? 'Super obrona!' : 'Fenomenalna parada!', team: 'red', sub: this._name(gk) });
+    this.hud.theme({ word: heroic ? t('Super obrona!') : t('Fenomenalna parada!'), team: 'red', sub: this._name(gk) });
     this.hud.title(true);
 
     // camera: from the reverse shot round to the front of the goal, on the keeper

@@ -5,6 +5,7 @@
 
 import { PITCH } from './constants.js';
 import { oppGoalX } from './sides.js';
+import { t, isEn } from '../i18n.js';
 
 // --------------------------------------------------------------------------------------------------
 // xG (expected goals): logistic model on distance to the goal centre and the visible goal-mouth angle,
@@ -637,20 +638,23 @@ export function plural(n, one, few, many) {
   return many;
 }
 
+// Polish plural, or the English one / other form
+const plu = (n, one, few, many, en1, enN) => (isEn ? (Math.abs(n) === 1 ? en1 : enN) : plural(n, one, few, many));
+
 export function headlineStats(p) {
   const s = p.stats;
   const out = [];
-  if (s.goals) out.push(`${s.goals} ${plural(s.goals, 'gol', 'gole', 'goli')}`);
-  if (s.assists) out.push(`${s.assists} ${plural(s.assists, 'asysta', 'asysty', 'asyst')}`);
-  if (s.saves) out.push(`${s.saves} ${plural(s.saves, 'obrona', 'obrony', 'obron')}`);
-  if (p.role === 'GK' && s.conceded === 0) out.push('czyste konto');
+  if (s.goals) out.push(`${s.goals} ${plu(s.goals, 'gol', 'gole', 'goli', 'goal', 'goals')}`);
+  if (s.assists) out.push(`${s.assists} ${plu(s.assists, 'asysta', 'asysty', 'asyst', 'assist', 'assists')}`);
+  if (s.saves) out.push(`${s.saves} ${plu(s.saves, 'obrona', 'obrony', 'obron', 'save', 'saves')}`);
+  if (p.role === 'GK' && s.conceded === 0) out.push(t('czyste konto'));
   const wins = s.tacklesWon + s.interceptions;
   if (out.length < 3 && wins >= 2) {
-    out.push(`${wins} ${plural(wins, 'odzyskana piłka', 'odzyskane piłki', 'odzyskanych piłek')}`);
+    out.push(`${wins} ${plu(wins, 'odzyskana piłka', 'odzyskane piłki', 'odzyskanych piłek', 'recovery', 'recoveries')}`);
   }
-  if (out.length < 3 && p.passAcc != null && s.passes >= 3) out.push(`${p.passAcc}% podań`);
-  if (out.length < 3 && s.keyPasses && !s.assists) out.push(`${s.keyPasses} ${plural(s.keyPasses, 'kluczowe podanie', 'kluczowe podania', 'kluczowych podań')}`);
-  if (out.length < 3 && s.onTarget) out.push(`${s.onTarget} ${plural(s.onTarget, 'celny strzał', 'celne strzały', 'celnych strzałów')}`);
-  if (out.length < 2 && s.distance > 0) out.push(`${s.distance} m przebiegnięte`);
+  if (out.length < 3 && p.passAcc != null && s.passes >= 3) out.push(t('{n}% podań', { n: p.passAcc }));
+  if (out.length < 3 && s.keyPasses && !s.assists) out.push(`${s.keyPasses} ${plu(s.keyPasses, 'kluczowe podanie', 'kluczowe podania', 'kluczowych podań', 'key pass', 'key passes')}`);
+  if (out.length < 3 && s.onTarget) out.push(`${s.onTarget} ${plu(s.onTarget, 'celny strzał', 'celne strzały', 'celnych strzałów', 'shot on target', 'shots on target')}`);
+  if (out.length < 2 && s.distance > 0) out.push(t('{n} m przebiegnięte', { n: s.distance }));
   return out.slice(0, 3);
 }

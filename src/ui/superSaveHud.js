@@ -9,6 +9,7 @@
 import './superSave.css';
 import { HyperShotHud } from './hyperShotHud.js';
 import { keyCap, padGlyph } from './playerHelpers.js';
+import { t } from '../i18n.js';
 
 const STAR_PATH =
   'M12 1.8l2.95 6.6 7.2.72-5.42 4.8 1.56 7.08L12 17.36 5.71 21l1.56-7.08L1.85 9.12l7.2-.72z';
@@ -55,12 +56,12 @@ export class KeeperStarsChip {
     const el = document.createElement('div');
     el.className = 'kg-stars';
     el.setAttribute('role', 'img');
-    el.innerHTML = `<span class="kg-ico">${GLOVE_SVG}</span><span class="kg-label">Bramkarz</span>${Array.from(
+    el.innerHTML = `<span class="kg-ico">${GLOVE_SVG}</span><span class="kg-label">${t('Bramkarz')}</span>${Array.from(
       { length: maxStars },
       (_, i) => `<span class="kg-star" data-i="${i}">${starSvg('kg-star-shape')}</span>`
     ).join('')}`;
     this.el = el;
-    this.row = new StarRow(el, [...el.querySelectorAll('.kg-star')], maxStars, (c, m) => `Super obrona bramkarza: ${c} z ${m} gwiazdek`);
+    this.row = new StarRow(el, [...el.querySelectorAll('.kg-star')], maxStars, (c, m) => t('Super obrona bramkarza: {c} z {max} gwiazdek', { c, max: m }));
     this._mount();
   }
 
@@ -87,12 +88,12 @@ export class RivalStarsMeter {
     const el = document.createElement('span');
     el.className = 'rs-meter';
     el.setAttribute('role', 'img');
-    el.innerHTML = `<span class="rs-label">Super</span>${Array.from(
+    el.innerHTML = `<span class="rs-label">${t('Super')}</span>${Array.from(
       { length: maxStars },
       (_, i) => `<span class="rs-star" data-i="${i}">${starSvg('rs-star-shape')}</span>`
     ).join('')}`;
     this.el = el;
-    this.row = new StarRow(el, [...el.querySelectorAll('.rs-star')], maxStars, (c, m) => `Super strzał rywala: ${c} z ${m} gwiazdek`);
+    this.row = new StarRow(el, [...el.querySelectorAll('.rs-star')], maxStars, (c, m) => t('Super strzał rywala: {c} z {max} gwiazdek', { c, max: m }));
     this._mount();
   }
 
@@ -119,7 +120,9 @@ export class SuperSaveQteHud extends HyperShotHud {
     super();
     this.layer.classList.add('sv-layer');
     const tag = this.layer.querySelector('.hs-qte-tag');
-    if (tag) tag.textContent = 'Super obrona';
+    if (tag) tag.textContent = t('Super obrona');
+    // the touch shoot button re-label while the save QTE runs (superSave.css: content: var(--sv-btn-label))
+    document.documentElement.style.setProperty('--sv-btn-label', JSON.stringify(t('Obrona')));
   }
 
   showQte(device, isPlayStation = false) {
@@ -138,7 +141,7 @@ export class SuperSaveQteHud extends HyperShotHud {
     if (key === this._device) return;
     this._device = key;
     let html;
-    if (d === 'touch') html = '<span class="hs-touch-btn">Obrona</span>';
+    if (d === 'touch') html = `<span class="hs-touch-btn">${t('Obrona')}</span>`;
     else if (d === 'gamepad') html = padGlyph('x', isPlayStation);
     else html = keyCap('D');
     this.el.btn.innerHTML = html;

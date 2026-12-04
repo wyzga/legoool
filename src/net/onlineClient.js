@@ -1,6 +1,35 @@
 // WebSocket client for HEJ WISŁA GOOOL! Online (1v1):
 //   - Auto-resolves WS URL: ?ws=... override -> localhost:3223 -> wss://web.wyzga.com/<base>ws
 //   - Manages room lifecycle, quick-match queue, 2.5 s ping measurement, and mid-match reconnect
+import { t } from '../i18n.js';
+
+// Server errors arrive with a Polish `message`: show the translated text by `code` (unknown codes: the server's text).
+const SERVER_ERRORS = {
+  SERVER_FULL: () => t('Serwer jest pełny, spróbuj za chwilę.'),
+  TOO_MANY_ATTEMPTS: () => t('Za dużo prób. Odczekaj minutę.'),
+  ROOM_NOT_FOUND: (code) => t('Nie znaleziono pokoju {code}.', { code }),
+  ROOM_IN_PROGRESS: () => t('Mecz w tym pokoju już trwa.'),
+  ROOM_FULL: () => t('Ten pokój jest już pełny (2/2).'),
+  ROOM_EXPIRED: () => t('Pokój wygasł po dłuższej bezczynności.'),
+};
+
+// Server-generated default names and hyper-shot style labels (Polish on the wire) -> display text.
+const SERVER_TEXTS = {
+  Gospodarz: t('Gospodarz'),
+  Gość: t('Gość'),
+  Kibic: t('Kibic'),
+  'Wolej!': t('Wolej!'),
+  'Przewrotka!': t('Przewrotka!'),
+  'Skorpion!': t('Skorpion!'),
+  'Latający wolej!': t('Latający wolej!'),
+  'Piętka z powietrza!': t('Piętka z powietrza!'),
+};
+
+/** Display text for a server-sent default name / style label (anything else is returned as is). */
+export function serverText(s) {
+  return (s && Object.prototype.hasOwnProperty.call(SERVER_TEXTS, s) && SERVER_TEXTS[s]) || s;
+}
+
 export function resolveOnlineWsUrl() {
   try {
     // ?ws= (another game server) only for development: on the real site a crafted link must not
@@ -90,7 +119,7 @@ export class OnlineClient {
           settled = true;
           this.connecting = false;
           this._connectPromise = null;
-          reject(new Error('Nie udało się połączyć z serwerem gry online.'));
+          reject(new Error(t('Nie udało się połączyć z serwerem gry online.')));
         }
       });
 
@@ -103,7 +132,7 @@ export class OnlineClient {
         this.handlers.onConnectionChange?.(false);
         if (!settled) {
           settled = true;
-          reject(new Error('Połączenie z serwerem zostało zamknięte.'));
+          reject(new Error(t('Połączenie z serwerem zostało zamknięte.')));
         }
         // Auto-reconnect if we dropped unexpectedly during an active room/match
         if (!this._intentionalClose && wasConnected && this.code && this.token) {
@@ -147,7 +176,7 @@ export class OnlineClient {
         this.code = null;
         this.team = null;
         this.token = null;
-        this.handlers.onError?.('Sesja meczu wygasła — wróć do lobby.');
+        this.handlers.onError?.(t('Sesja meczu wygasła — wróć do lobby.'));
         break;
       case 'team_assigned':
         this.team = msg.team;
@@ -184,7 +213,7 @@ export class OnlineClient {
         this.handlers.onRematchStatus?.(msg.votes);
         break;
       case 'error':
-        this.handlers.onError?.(msg.message || 'Błąd połączenia z pokojem.');
+        this.handlers.onError?.(SERVER_ERRORS[msg.code]?.(this._joinCode || '') || msg.message || t('Błąd połączenia z pokojem.'));
         break;
     }
   }
@@ -207,8 +236,9 @@ export class OnlineClient {
 
   async joinRoom(code, name) {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
+    this._joinCode = String(code || '').trim().toUpperCase();
     await this.connect();
-    this.send({ type: 'join_room', code: String(code || '').trim().toUpperCase(), name: this.name });
+    this.send({ type: 'join_room', code: this._joinCode, name: this.name });
   }
 
   async quickMatch(name) {

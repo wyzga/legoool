@@ -14,6 +14,7 @@ import { ScuffleRhythmAi, beatAt, RHYTHM_TUNING } from './scuffleRhythm.js';
 import { awardFoul } from './fouls.js';
 import { applyLimbs } from './superShotVariants.js';
 import { ScuffleHud } from '../ui/scuffleHud.js';
+import { t } from '../i18n.js';
 
 export { SCUFFLE_TUNING };
 
@@ -75,11 +76,11 @@ export class ScuffleCamera {
 /** Toast line after the scuffle, from one side's point of view. */
 export function scuffleToast({ outcome, team, card, booked }, myTeam = 'red') {
   if (outcome === 'shove') {
-    if (team === myTeam) return card === 'red' ? 'Druga żółta! Czerwona kartka' : 'Kartka, ale +1 Super odbiór';
-    return card === 'red' ? 'Rywal z czerwoną kartką!' : 'Rywal odepchnął: kartka dla niego';
+    if (team === myTeam) return card === 'red' ? t('Druga żółta! Czerwona kartka') : t('Kartka, ale +1 Super odbiór');
+    return card === 'red' ? t('Rywal z czerwoną kartką!') : t('Rywal odepchnął: kartka dla niego');
   }
-  if (outcome === 'ref') return booked ? 'Sędzia stracił cierpliwość: kartki dla obu stron' : 'Sędzia rozdziela zawodników';
-  return 'Spokój! Gramy dalej';
+  if (outcome === 'ref') return booked ? t('Sędzia stracił cierpliwość: kartki dla obu stron') : t('Sędzia rozdziela zawodników');
+  return t('Spokój! Gramy dalej');
 }
 
 export class Scuffle {

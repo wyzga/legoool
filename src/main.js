@@ -60,6 +60,8 @@ import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from '
 import { FortressScreen } from './fortress/fortressScreen.js';
 import { releaseKitTextures } from './fortress/kitTextures.js';
 import { initPwa } from './pwa/pwa.js';
+import { TACTIC_META } from './game/tactics.js';
+import { t } from './i18n.js';
 
 initPwa(); // before the loading screen: the browser's install prompt can come at any moment
 installMobileFullscreen();
@@ -68,9 +70,9 @@ installMobileFullscreen();
 const NET_REPAIR_EVENTS = new Set(['whistle', 'kickoff', 'second_half', 'shootout_start']);
 
 const CAMERA_TOASTS = {
-  broadcast: 'Kamera: transmisja',
-  action: 'Kamera: akcja',
-  tactical: 'Kamera: taktyczna',
+  broadcast: t('Kamera: transmisja'),
+  action: t('Kamera: akcja'),
+  tactical: t('Kamera: taktyczna'),
 };
 
 function setLoadingProgress(pct, text) {
@@ -156,7 +158,7 @@ async function bootstrap() {
   let disposed = false;
 
   try {
-    setLoadingProgress(18, 'Wczytuję kadrę…');
+    setLoadingProgress(18, t('Wczytuję kadrę…'));
 
     const [manifest, roster, gkManifest] = await Promise.all([
       fetchJson(`${import.meta.env.BASE_URL}assets/manifest.json`),
@@ -164,7 +166,7 @@ async function bootstrap() {
       fetchJson(`${import.meta.env.BASE_URL}assets/gk/gk-manifest.json`, true),
     ]);
 
-    setLoadingProgress(48, 'Zapalam jupitery przy Reymonta…');
+    setLoadingProgress(48, t('Zapalam jupitery przy Reymonta…'));
 
     // The crest on the start card draws itself for ~2.7 s; the WebGL start below (stadium, textures,
     // shader compiles) keeps a phone's GPU busy and the drawing stutters. Download the big models
@@ -182,7 +184,7 @@ async function bootstrap() {
     await world.init(manifest);
     world.setDraftMode(true);
 
-    setLoadingProgress(82, 'Wpuszczam kibiców na trybuny…');
+    setLoadingProgress(82, t('Wpuszczam kibiców na trybuny…'));
 
     // Match sounds (doping loop etc.) are only needed once a match starts: load them in the
     // background instead of holding the loading screen (MatchAudio starts the crowd loop as soon
@@ -195,7 +197,7 @@ async function bootstrap() {
       const mode = world.cycleCamera();
       if (matchHud && mode) {
         matchHud.setCameraMode(mode);
-        matchHud.showToast(CAMERA_TOASTS[mode] || `Kamera: ${mode}`, 1300);
+        matchHud.showToast(CAMERA_TOASTS[mode] || t('Kamera: {mode}', { mode }), 1300);
       }
     };
 
@@ -256,7 +258,7 @@ async function bootstrap() {
     // Penalty shootout (shootout.js): toasts + crowd for the start, every kick and the result
     const shootoutFeedback = (ev, myTeam) => {
       if (ev.type === 'shootout_start') {
-        matchHud?.showToast('Rzuty karne!', 2200);
+        matchHud?.showToast(t('Rzuty karne!'), 2200);
       } else if (ev.type === 'shootout_kick') {
         if (ev.scored) {
           world?.triggerCrowdExcitement?.(ev.team === myTeam ? 1.0 : 0.5);
@@ -264,10 +266,10 @@ async function bootstrap() {
         } else {
           world?.triggerCrowdExcitement?.(ev.team === myTeam ? 0.4 : 0.95);
         }
-        matchHud?.showToast(ev.scored ? 'Gol!' : ev.saved ? 'Obronił!' : 'Pudło!', 1500);
+        matchHud?.showToast(ev.scored ? t('Gol!') : ev.saved ? t('Obronił!') : t('Pudło!'), 1500);
       } else if (ev.type === 'shootout_end') {
         world?.triggerCrowdExcitement?.(ev.winner === myTeam ? 1.2 : 0.6);
-        matchHud?.showToast(ev.winner === myTeam ? 'Wygrana w rzutach karnych!' : 'Przegrana w rzutach karnych', 2800);
+        matchHud?.showToast(ev.winner === myTeam ? t('Wygrana w rzutach karnych!') : t('Przegrana w rzutach karnych'), 2800);
       }
     };
 
@@ -275,18 +277,19 @@ async function bootstrap() {
     const dopingFeedback = (ev, myTeam) => {
       const mine = ev.team === myTeam;
       world?.triggerCrowdExcitement?.(mine ? 0.95 : 0.5);
-      matchHud?.showToast(mine ? 'Doping! Trybuny niosą twoją drużynę' : 'Doping dla rywali', 1800);
+      matchHud?.showToast(mine ? t('Doping! Trybuny niosą twoją drużynę') : t('Doping dla rywali'), 1800);
       if (mine) engine?.rumble?.({ duration: 160, strong: 0.25, weak: 0.4 });
     };
 
     // Tactics (tactics.js): ours on every change, the rival's when it switches to something
     const tacticFeedback = (ev, myTeam) => {
-      if (ev.team === myTeam) matchHud?.showToast(`Taktyka: ${ev.label}`, 1500);
-      else if (ev.tactic !== 'balanced') matchHud?.showToast(`Rywale: ${ev.label}`, 1800);
+      const label = TACTIC_META[ev.tactic]?.label || ev.label; // this client's language, not the server's
+      if (ev.team === myTeam) matchHud?.showToast(t('Taktyka: {tactic}', { tactic: label }), 1500);
+      else if (ev.tactic !== 'balanced') matchHud?.showToast(t('Rywale: {tactic}', { tactic: label }), 1800);
     };
 
     // Headers / diving headers / volleys at goal in open play (aerials.js): a short call for our side
-    const AERIAL_CALLS = { header: 'Główka!', dive: 'Szczupak!', volley: 'Wolej!' };
+    const AERIAL_CALLS = { header: t('Główka!'), dive: t('Szczupak!'), volley: t('Wolej!') };
     const aerialFeedback = (ev, myTeam) => {
       if (ev.action !== 'goal' || ev.team !== myTeam) return;
       const call = AERIAL_CALLS[ev.kind];
@@ -319,35 +322,35 @@ async function bootstrap() {
       if (NET_REPAIR_EVENTS.has(type)) world?.stadium?.repairNets?.(); // a torn net is whole for the restart
       switch (type) {
         case 'kickoff':
-          matchHud?.showToast('Pierwszy gwizdek', 1400);
+          matchHud?.showToast(t('Pierwszy gwizdek'), 1400);
           break;
         case 'halftime':
           // Twierdza Reymonta: a level score after 90 min (or an extra-time period) -> golden goal
-          if (eventObj.shootout) matchHud?.showToast('Remis! Rzuty karne', 2600);
-          else if (eventObj.extraTime) matchHud?.showToast('Remis! Dogrywka: złota bramka', 2600);
-          else matchHud?.showToast('Przerwa', 2000);
+          if (eventObj.shootout) matchHud?.showToast(t('Remis! Rzuty karne'), 2600);
+          else if (eventObj.extraTime) matchHud?.showToast(t('Remis! Dogrywka: złota bramka'), 2600);
+          else matchHud?.showToast(t('Przerwa'), 2000);
           break;
         case 'second_half': {
           const half = engine?.half || 2;
-          if (half >= 3) matchHud?.showToast(half > 3 ? `Dogrywka ${half - 2}: złota bramka` : 'Dogrywka: kto pierwszy, ten lepszy', 2200);
-          else matchHud?.showToast('Druga połowa — zmiana stron', 2200);
+          if (half >= 3) matchHud?.showToast(half > 3 ? t('Dogrywka {n}: złota bramka', { n: half - 2 }) : t('Dogrywka: kto pierwszy, ten lepszy'), 2200);
+          else matchHud?.showToast(t('Druga połowa — zmiana stron'), 2200);
           break;
         }
         case 'fulltime':
           recordFortressResult(eventObj);
           break;
         case 'stoppage':
-          matchHud?.showToast('Doliczony czas gry', 1600);
+          matchHud?.showToast(t('Doliczony czas gry'), 1600);
           break;
         case 'post':
         case 'crossbar':
           world?.triggerPostFx?.(eventObj?.pos || engine?.getState?.()?.ball?.pos);
           engine?.rumble?.({ duration: 210, strong: 0.65, weak: 0.85 });
-          matchHud?.showToast(eventObj?.type === 'crossbar' ? 'Poprzeczka!' : 'Słupek!', 1300);
+          matchHud?.showToast(eventObj?.type === 'crossbar' ? t('Poprzeczka!') : t('Słupek!'), 1300);
           break;
         case 'one_two':
           world?.triggerCrowdExcitement?.(0.55);
-          matchHud?.showToast('Klepka!', 1200);
+          matchHud?.showToast(t('Klepka!'), 1200);
           break;
         case 'doping':
           dopingFeedback(eventObj, 'red');
@@ -365,7 +368,7 @@ async function bootstrap() {
           break;
         case 'near_miss':
           world?.triggerCrowdExcitement?.(0.8);
-          matchHud?.showToast('Minimalnie obok', 1300);
+          matchHud?.showToast(t('Minimalnie obok'), 1300);
           break;
         case 'save':
           world?.triggerCrowdExcitement?.(eventObj?.spectacular ? 1.1 : 0.95);
@@ -376,7 +379,7 @@ async function bootstrap() {
               ? { duration: 190, strong: 0.58, weak: 0.78 }
               : { duration: 130, strong: 0.35, weak: 0.5 }
           );
-          matchHud?.showToast(eventObj?.spectacular ? 'Co za parada bramkarza!' : 'Parada bramkarza', 1450);
+          matchHud?.showToast(eventObj?.spectacular ? t('Co za parada bramkarza!') : t('Parada bramkarza'), 1450);
           break;
         case 'shot':
           if (eventObj?.perfect && eventObj.team === 'red') perfectShotFeedback();
@@ -415,13 +418,13 @@ async function bootstrap() {
           }
           break;
         case 'throw_in':
-          matchHud?.showToast('Aut', 900);
+          matchHud?.showToast(t('Aut'), 900);
           break;
         case 'corner':
-          matchHud?.showToast('Rzut rożny', 1000);
+          matchHud?.showToast(t('Rzut rożny'), 1000);
           break;
         case 'goal_kick':
-          matchHud?.showToast('Rzut od bramki', 1000);
+          matchHud?.showToast(t('Rzut od bramki'), 1000);
           break;
         default:
           break;
@@ -435,9 +438,9 @@ async function bootstrap() {
       matchHud?.setGamepadStatus?.(info);
       if (info?.connected) {
         const label = info.shortName || 'Gamepad';
-        matchHud?.showToast(`Pad podłączony: ${label}`, 1800);
+        matchHud?.showToast(t('Pad podłączony: {name}', { name: label }), 1800);
       } else {
-        matchHud?.showToast('Pad odłączony', 1500);
+        matchHud?.showToast(t('Pad odłączony'), 1500);
       }
     };
 
@@ -482,10 +485,10 @@ async function bootstrap() {
     engine.weather = WEATHER_RULES;
     const weatherAmbience = new WeatherAmbience({ audio });
     const WEATHER_TOASTS = {
-      rain: 'Deszcz: mokra murawa, piłka szybciej się toczy',
-      snow: 'Śnieg: piłka zwalnia, trudniej przyspieszyć',
-      mist: 'Mgła nad Reymonta: słabsza widoczność',
-      variable: 'Zmienna pogoda: aura zmieni się w trakcie meczu',
+      rain: t('Deszcz: mokra murawa, piłka szybciej się toczy'),
+      snow: t('Śnieg: piłka zwalnia, trudniej przyspieszyć'),
+      mist: t('Mgła nad Reymonta: słabsza widoczność'),
+      variable: t('Zmienna pogoda: aura zmieni się w trakcie meczu'),
     };
     // Zmienna pogoda: the plan's changes blend the gameplay rules, the scene and the ambience mid-match
     const weatherShift = new WeatherShift({
@@ -495,7 +498,7 @@ async function bootstrap() {
       },
       onChange: (c) => {
         weatherAmbience.crossfade(c.to, c.dur);
-        matchHud?.showWeatherCaption(WEATHER_CHANGE_CAPTIONS[`${c.from}>${c.to}`] || 'Zmienia się pogoda');
+        matchHud?.showWeatherCaption(WEATHER_CHANGE_CAPTIONS[`${c.from}>${c.to}`] || t('Zmienia się pogoda'));
       },
     });
     // 'Losowa' / 'Zmienna' are rolled once per config, so a rematch keeps the same evening (and its changes)
@@ -685,7 +688,7 @@ async function bootstrap() {
     const handleRematch = () => {
       if (onlineMatchActive && onlineClient) {
         onlineClient.voteRematch();
-        matchHud?.showToast('Propozycja rewanżu wysłana — czekam na rywala…', 2400);
+        matchHud?.showToast(t('Propozycja rewanżu wysłana — czekam na rywala…'), 2400);
         return;
       }
       if (!lastMatchConfig) return;
@@ -746,7 +749,7 @@ async function bootstrap() {
       }
       world.setDraftMode(false);
       appMode = 'match';
-      matchHud.showToast('Rewanż', 1500);
+      matchHud.showToast(t('Rewanż'), 1500);
     };
 
     // Leave a running / finished match for a menu screen (no result is stored here)
@@ -1153,7 +1156,7 @@ async function bootstrap() {
 
     dcBannerEl = document.createElement('div');
     dcBannerEl.className = 'ol-dc-banner';
-    dcBannerEl.innerHTML = '<strong>Rywal stracił połączenie</strong><span>Oczekiwanie na powrót…</span>';
+    dcBannerEl.innerHTML = `<strong>${t('Rywal stracił połączenie')}</strong><span>${t('Oczekiwanie na powrót…')}</span>`;
     document.body.appendChild(dcBannerEl);
 
     onlineSuperFx = new OnlineSuperFx({
@@ -1225,7 +1228,7 @@ async function bootstrap() {
         onlineVar?.handleEvent(ev);
         if (ev.type === 'post' || ev.type === 'crossbar') {
           world?.triggerPostFx?.(ev.pos);
-          matchHud?.showToast(ev.type === 'crossbar' ? 'Poprzeczka!' : 'Słupek!', 1300);
+          matchHud?.showToast(ev.type === 'crossbar' ? t('Poprzeczka!') : t('Słupek!'), 1300);
         } else if (ev.type === 'save') {
           world?.triggerCrowdExcitement?.(ev.spectacular ? 1.1 : 0.95);
           world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
@@ -1235,7 +1238,7 @@ async function bootstrap() {
           if (ev.perfect && ev.team === onlineMyTeam) perfectShotFeedback();
         } else if (ev.type === 'one_two') {
           world?.triggerCrowdExcitement?.(0.55);
-          matchHud?.showToast('Klepka!', 1200);
+          matchHud?.showToast(t('Klepka!'), 1200);
         } else if (ev.type === 'doping') {
           dopingFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'tactic') {
@@ -1243,9 +1246,9 @@ async function bootstrap() {
         } else if (ev.type === 'aerial') {
           aerialFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'halftime') {
-          matchHud?.showToast(ev.shootout ? 'Remis! Rzuty karne' : ev.extraTime ? 'Remis! Dogrywka: złota bramka' : 'Przerwa', 2000);
+          matchHud?.showToast(ev.shootout ? t('Remis! Rzuty karne') : ev.extraTime ? t('Remis! Dogrywka: złota bramka') : t('Przerwa'), 2000);
         } else if (ev.type === 'second_half') {
-          matchHud?.showToast('Druga połowa — zmiana stron', 2000);
+          matchHud?.showToast(t('Druga połowa — zmiana stron'), 2000);
         }
       }
     };
@@ -1321,15 +1324,15 @@ async function bootstrap() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 
       appMode = 'online_match';
-      const sideLabel = onlineMyTeam === 'red' ? 'Czerwoni (Gospodarz)' : 'Niebiescy (Gość)';
-      matchHud.showToast(`Mecz Online! Grasz: ${sideLabel}`, 2400);
+      const sideLabel = onlineMyTeam === 'red' ? t('Czerwoni (Gospodarz)') : t('Niebiescy (Gość)');
+      matchHud.showToast(t('Mecz Online! Grasz: {side}', { side: sideLabel }), 2400);
     };
 
     onlineClient = new OnlineClient({
       onConnectionChange: (ok) => {
         onlineScreen?.setConnection(ok);
         if (!ok && onlineMatchActive) {
-          matchHud?.showToast('Utracono połączenie — próbuję połączyć ponownie…', 2600);
+          matchHud?.showToast(t('Utracono połączenie — próbuję połączyć ponownie…'), 2600);
         }
       },
       onWelcome: (m) => onlineScreen?.setMeta({ onlinePlayers: m.onlinePlayers || 1 }),
@@ -1342,7 +1345,7 @@ async function bootstrap() {
       onReconnected: (m) => {
         dcBannerEl?.classList.remove('is-on');
         if (m.status === 'playing') {
-          matchHud?.showToast('Połączono ponownie z meczem!', 1800);
+          matchHud?.showToast(t('Połączono ponownie z meczem!'), 1800);
         } else {
           onlineScreen?.setLobby(m.lobby);
         }
@@ -1358,19 +1361,22 @@ async function bootstrap() {
       },
       onPeerDisconnected: (m) => {
         if (dcBannerEl) {
-          dcBannerEl.querySelector('span').textContent = `${m.name || 'Rywal'} rozłączony — czekam ${m.graceSec || 15} s na powrót…`;
+          dcBannerEl.querySelector('span').textContent = t('{name} rozłączony — czekam {sec} s na powrót…', {
+            name: m.name || t('Rywal'),
+            sec: m.graceSec || 15,
+          });
           dcBannerEl.classList.add('is-on');
         }
       },
       onPeerReconnected: () => {
         dcBannerEl?.classList.remove('is-on');
-        matchHud?.showToast('Rywal wrócił do meczu!', 1800);
+        matchHud?.showToast(t('Rywal wrócił do meczu!'), 1800);
       },
       onMatchForfeit: (m) => {
         dcBannerEl?.classList.remove('is-on');
         onlineSummary = m.summary || null;
         const won = m.winner === onlineMyTeam;
-        matchHud?.showToast(won ? 'Rywal opuścił mecz — wygrana walkowerem!' : 'Mecz zakończony walkowerem.', 3200);
+        matchHud?.showToast(won ? t('Rywal opuścił mecz — wygrana walkowerem!') : t('Mecz zakończony walkowerem.'), 3200);
         const cur = onlineInterp.sample(performance.now());
         if (cur) {
           onlineInterp.push({ ...cur, phase: 'fulltime', whistleWindDown: 0, score: m.score || cur.score }, performance.now());
@@ -1379,7 +1385,7 @@ async function bootstrap() {
       onRematchStatus: (votes) => {
         const opp = onlineMyTeam === 'red' ? 'blue' : 'red';
         if (votes?.[opp] && !votes?.[onlineMyTeam]) {
-          matchHud?.showToast('Rywal chce rewanżu! Kliknij Rewanż.', 2800);
+          matchHud?.showToast(t('Rywal chce rewanżu! Kliknij Rewanż.'), 2800);
         }
       },
       onError: (message) => {
@@ -1531,7 +1537,7 @@ async function bootstrap() {
       };
     }
 
-    setLoadingProgress(100, 'Gotowe');
+    setLoadingProgress(100, t('Gotowe'));
     // Twierdza: the page went away during a fortress match -> it was lost; show the ladder with the reason
     const inviteRoomCode = new URLSearchParams(window.location.search).get('room');
     if (inviteRoomCode) {
@@ -1744,7 +1750,7 @@ async function bootstrap() {
   } catch (err) {
     console.error('[HEJ WISŁA GOOOL!] Błąd uruchamiania gry:', err);
     document.getElementById('loading-overlay')?.classList.add('is-error');
-    setLoadingProgress(100, `Nie udało się uruchomić gry: ${err?.message || err}`);
+    setLoadingProgress(100, t('Nie udało się uruchomić gry: {error}', { error: err?.message || err }));
   }
 }
 

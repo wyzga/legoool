@@ -7,6 +7,7 @@
 // At Reymonta the visitors change into their away kit when the home kit clashes with Wisła's red.
 import { crestDataUrl } from './crest.js';
 import { contrastInk, hexToRgb, luminance, shade } from './kitTextures.js';
+import { t } from '../i18n.js';
 
 const POS = { GK: 'Bramkarze', DEF: 'Obrońcy', MID: 'Pomocnicy', FWD: 'Napastnicy' };
 const SLOT_POS = ['GK', 'DEF', 'DEF', 'MID', 'MID', 'FWD'];
@@ -479,5 +480,5 @@ export const CLUB_IDS = Object.freeze(CLUBS.map((c) => c.id));
 
 /** Human label of the strength (1..5). */
 export function strengthLabel(s) {
-  return ['', 'Beniaminek', 'Dolna połowa', 'Środek tabeli', 'Czołówka', 'Faworyt'][s] || '';
+  return ['', t('Beniaminek'), t('Dolna połowa'), t('Środek tabeli'), t('Czołówka'), t('Faworyt')][s] || '';
 }

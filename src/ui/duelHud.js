@@ -11,8 +11,9 @@
 import './duel.css';
 import { keyCap, padGlyph } from './playerHelpers.js';
 import { SHOT_CHOICE_KEYS } from '../game/superShotPaths.js';
+import { t } from '../i18n.js';
 
-const GRADE_TEXT = { perfect: 'Idealnie!', good: 'Dobrze!', early: 'Za wcześnie', late: 'Za późno', miss: 'Za późno' };
+const GRADE_TEXT = { perfect: t('Idealnie!'), good: t('Dobrze!'), early: t('Za wcześnie'), late: t('Za późno'), miss: t('Za późno') };
 
 export class DuelHud {
   constructor() {
@@ -25,8 +26,8 @@ export class DuelHud {
     layer.innerHTML = `
       <div class="du-vignette"></div>
       <div class="du-panel" data-du="panel" role="group" aria-live="assertive">
-        <div class="du-flag"><span data-du="flag">Sam na sam!</span></div>
-        <div class="du-sub" data-du="sub">Wybierz wykończenie</div>
+        <div class="du-flag"><span data-du="flag">${t('Sam na sam!')}</span></div>
+        <div class="du-sub" data-du="sub">${t('Wybierz wykończenie')}</div>
         <div class="du-timer"><i data-du="timer"></i></div>
         <div class="du-choices" data-du="choices">
           ${[0, 1, 2]
@@ -45,13 +46,13 @@ export class DuelHud {
         </div>
       </div>
       <div class="du-qte" data-du="qte" aria-live="assertive">
-        <div class="du-qte-tag">Ratunek na linii!</div>
+        <div class="du-qte-tag">${t('Ratunek na linii!')}</div>
         <div class="du-qte-rings">
           <i class="du-qte-target"></i>
           <i class="du-qte-closer" data-du="closer"></i>
-          <button type="button" class="du-qte-btn" data-du="qbtn" aria-label="Wybij"></button>
+          <button type="button" class="du-qte-btn" data-du="qbtn" aria-label="${t('Wybij')}"></button>
         </div>
-        <div class="du-qte-hint" data-du="qhint">Wybij, gdy kręgi się zejdą</div>
+        <div class="du-qte-hint" data-du="qhint">${t('Wybij, gdy kręgi się zejdą')}</div>
       </div>
       <div class="du-pop" data-du="pop"></div>
       <div class="du-banner" data-du="banner" aria-live="assertive">
@@ -106,9 +107,9 @@ export class DuelHud {
     this._role = role;
     this.layer.classList.remove('is-locked', 'is-revealed', 'is-banner', 'role-attack', 'role-keep', 'role-watch');
     this.layer.classList.add('is-choosing', 'is-vignette', `role-${role}`);
-    this.el.flag.textContent = 'Sam na sam!';
+    this.el.flag.textContent = t('Sam na sam!');
     this.el.sub.textContent =
-      sub || (role === 'attack' ? 'Wybierz wykończenie' : role === 'keep' ? 'Bramkarz: wybierz' : 'Rywal wybiera…');
+      sub || (role === 'attack' ? t('Wybierz wykończenie') : role === 'keep' ? t('Bramkarz: wybierz') : t('Rywal wybiera…'));
     names.forEach((n, i) => {
       this.el[`name${i}`].textContent = n;
       this.choiceEls[i].classList.remove('is-picked');
@@ -131,7 +132,7 @@ export class DuelHud {
     });
     let q;
     if (d === 'gamepad') q = `${padGlyph('x', isPlayStation)}<span class="du-or">/</span>${padGlyph('b', isPlayStation)}`;
-    else if (d === 'touch') q = '<span class="du-touch-btn">Wybij</span>';
+    else if (d === 'touch') q = `<span class="du-touch-btn">${t('Wybij')}</span>`;
     else q = `${keyCap('D')}<span class="du-or">/</span>${keyCap('A')}`;
     this.el.qbtn.innerHTML = q;
   }
@@ -149,7 +150,7 @@ export class DuelHud {
   reveal(attName, keepName, { mine = null, autoA = false, autoK = false } = {}) {
     this.layer.classList.remove('is-choosing');
     this.layer.classList.add('is-revealed');
-    this.el.sub.textContent = 'Strzelec ✕ bramkarz';
+    this.el.sub.textContent = t('Strzelec ✕ bramkarz');
     this.el['rv-a'].textContent = attName + (autoA ? ' (auto)' : '');
     this.el['rv-k'].textContent = keepName + (autoK ? ' (auto)' : '');
     this.el['rv-a'].classList.toggle('is-mine', mine === 'attack');
@@ -170,7 +171,7 @@ export class DuelHud {
     this.layer.classList.remove('is-graded', 'g-perfect', 'g-good', 'g-weak', 'is-banner', 'ring-watch');
     this.layer.classList.add('is-ring', 'is-vignette');
     this.layer.classList.toggle('ring-watch', role !== 'defend');
-    this.el.qhint.textContent = role === 'defend' ? 'Wybij, gdy kręgi się zejdą' : 'Rywal ratuje na linii…';
+    this.el.qhint.textContent = role === 'defend' ? t('Wybij, gdy kręgi się zejdą') : t('Rywal ratuje na linii…');
     this._device = '';
     this.setDevice(this._deviceOf(input), isPlayStation);
   }

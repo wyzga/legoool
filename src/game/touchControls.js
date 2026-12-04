@@ -10,6 +10,7 @@
 //   (controlled player has the ball or not).
 
 import '../ui/touchControls.css';
+import { t } from '../i18n.js';
 
 const STICK_RADIUS = 60; // px, max knob travel
 const STICK_DEADZONE = 0.14; // fraction of the radius
@@ -23,29 +24,29 @@ const TOP_RESERVED = 72; // keep the HUD scorebug / top buttons tappable
 // skill (ZWÓD: feint in the joystick direction) and finesse (PODKRĘĆ: toggle, every shot curls into the
 // far corner while on) only show in attack; hold STRZAŁ and tap LOB for a chip
 const LABELS = {
-  attack: { shoot: 'Strzał', pass: 'Podanie', through: 'Przez', lob: 'Lob', sprint: 'Sprint', skill: 'Zwód', finesse: 'Podkręć' },
-  defend: { shoot: 'Odbiór', pass: 'Krycie', through: 'Zmiana', lob: 'Wślizg', sprint: 'Sprint', skill: '', finesse: '' },
+  attack: { shoot: t('Strzał'), pass: t('Podanie'), through: t('Przez'), lob: 'Lob', sprint: 'Sprint', skill: t('Zwód'), finesse: t('Podkręć') },
+  defend: { shoot: t('Odbiór'), pass: t('Krycie'), through: t('Zmiana'), lob: t('Wślizg'), sprint: 'Sprint', skill: '', finesse: '' },
   // red set pieces (setPieces.js): shoot / lob cross or kick long, pass plays it short
-  'sp-corner': { shoot: 'Dośrodkuj', pass: 'Krótko', through: 'Przez', lob: 'Dośrodkuj', sprint: 'Sprint', skill: '', finesse: '' },
-  'sp-throw_in': { shoot: 'Daleko', pass: 'Wrzut', through: 'Przez', lob: 'Daleko', sprint: 'Sprint', skill: '', finesse: '' },
-  'sp-goal_kick': { shoot: 'Daleko', pass: 'Krótko', through: 'Przez', lob: 'Daleko', sprint: 'Sprint', skill: '', finesse: '' },
+  'sp-corner': { shoot: t('Dośrodkuj'), pass: t('Krótko'), through: t('Przez'), lob: t('Dośrodkuj'), sprint: 'Sprint', skill: '', finesse: '' },
+  'sp-throw_in': { shoot: t('Daleko'), pass: t('Wrzut'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '' },
+  'sp-goal_kick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '' },
   // fouls: penalty / direct free kick = joystick aims, hold STRZAŁ for power; free kick curl ◀ / ▶ steps
-  'sp-penalty': { shoot: 'Strzał', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
-  'sp-free_kick': { shoot: 'Strzał', pass: 'Krótko', through: '◀ Podkręć', lob: 'Wrzutka', sprint: 'Podkręć ▶', skill: '', finesse: '' },
-  'sp-free_kick_quick': { shoot: 'Daleko', pass: 'Krótko', through: 'Przez', lob: 'Daleko', sprint: 'Sprint', skill: '', finesse: '' },
+  'sp-penalty': { shoot: t('Strzał'), pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  'sp-free_kick': { shoot: t('Strzał'), pass: t('Krótko'), through: t('◀ Podkręć'), lob: t('Wrzutka'), sprint: t('Podkręć ▶'), skill: '', finesse: '' },
+  'sp-free_kick_quick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '' },
   // goal sequence (celebrations.js / replay.js): the human side picks a cieszynka with the same buttons
   // as the keyboard (S = pass, D = shoot, A = lob); once it plays, PODANIE skips it / the replay
-  'seq-pick': { shoot: 'Samolot', pass: 'Ślizg', through: '', lob: 'Całus', sprint: '', skill: '', finesse: '' },
-  'seq-skip': { shoot: '', pass: 'Pomiń', through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  'seq-pick': { shoot: t('Samolot'), pass: t('Ślizg'), through: '', lob: t('Całus'), sprint: '', skill: '', finesse: '' },
+  'seq-skip': { shoot: '', pass: t('Pomiń'), through: '', lob: '', sprint: '', skill: '', finesse: '' },
   'seq-wait': { shoot: '', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
   // post-foul scuffle (scuffle.js, RYTMICZNA PRZEPYCHANKA): HOLD PODANIE to calm it down, tap STRZAŁ on
   // the beat to shove a rival (a card)
-  'seq-scuffle': { shoot: 'Odepchnij', pass: 'Uspokój', through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  'seq-scuffle': { shoot: t('Odepchnij'), pass: t('Uspokój'), through: '', lob: '', sprint: '', skill: '', finesse: '' },
   // SAM NA SAM (oneOnOneCore.js): the attacker's finish / the keeper's answer (S / A / W); RATUNEK NA LINII
   // (lineClearCore.js): either tackle button clears it
-  'seq-duel': { shoot: '', pass: 'Płasko', through: 'Minięcie', lob: 'Lob', sprint: '', skill: '', finesse: '' },
-  'seq-duelgk': { shoot: '', pass: 'Wyjście', through: 'Rzut', lob: 'Czekaj', sprint: '', skill: '', finesse: '' },
-  'seq-clear': { shoot: 'Wybij', pass: '', through: '', lob: 'Wślizg', sprint: '', skill: '', finesse: '' },
+  'seq-duel': { shoot: '', pass: t('Płasko'), through: t('Minięcie'), lob: 'Lob', sprint: '', skill: '', finesse: '' },
+  'seq-duelgk': { shoot: '', pass: t('Wyjście'), through: t('Rzut'), lob: t('Czekaj'), sprint: '', skill: '', finesse: '' },
+  'seq-clear': { shoot: t('Wybij'), pass: '', through: '', lob: t('Wślizg'), sprint: '', skill: '', finesse: '' },
 };
 
 const ACTION_BUTTONS = [
@@ -155,8 +156,8 @@ export class TouchControls {
         ).join('')}
       </div>
       <div class="tc-top" data-tc="top">
-        <button type="button" tabindex="-1" class="tc-top-btn" data-top="camera" aria-label="Kamera">${ICONS.camera}</button>
-        <button type="button" tabindex="-1" class="tc-top-btn" data-top="pause" aria-label="Pauza">${ICONS.pause}</button>
+        <button type="button" tabindex="-1" class="tc-top-btn" data-top="camera" aria-label="${t('Kamera')}">${ICONS.camera}</button>
+        <button type="button" tabindex="-1" class="tc-top-btn" data-top="pause" aria-label="${t('Pauza')}">${ICONS.pause}</button>
       </div>`;
 
     parent.appendChild(root);

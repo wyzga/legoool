@@ -7,6 +7,7 @@ import { createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
+import { t, isEn } from '../i18n.js';
 import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 
 const PITCH_LEN = 60;
@@ -1421,10 +1422,10 @@ export class NightStadium {
     const W = this.sbCanvas.width;
     const H = this.sbCanvas.height;
     const look = {
-      check: { bg: '#0a1226', brick: '#19d3e6', ink: '#ffffff', title: 'SPRAWDZANIE', sub: 'ANALIZA WIDEO' },
-      stands: { bg: '#c8102e', brick: '#ffffff', ink: '#ffffff', title: 'RZUT KARNY', sub: 'PODTRZYMANY' },
-      cancelled: { bg: '#0b2a8c', brick: '#ffffff', ink: '#ffffff', title: 'BRAK', sub: 'RZUTU KARNEGO' },
-      dive: { bg: '#ffd21a', brick: '#111318', ink: '#111318', title: 'SYMULACJA', sub: 'ŻÓŁTA KARTKA' },
+      check: { bg: '#0a1226', brick: '#19d3e6', ink: '#ffffff', title: t('SPRAWDZANIE'), sub: t('ANALIZA WIDEO') },
+      stands: { bg: '#c8102e', brick: '#ffffff', ink: '#ffffff', title: t('RZUT KARNY'), sub: t('PODTRZYMANY') },
+      cancelled: { bg: '#0b2a8c', brick: '#ffffff', ink: '#ffffff', title: t('BRAK'), sub: t('RZUTU KARNEGO') },
+      dive: { bg: '#ffd21a', brick: '#111318', ink: '#111318', title: t('SYMULACJA'), sub: t('ŻÓŁTA KARTKA') },
     }[vb.mode];
     ctx.fillStyle = look.bg;
     ctx.fillRect(0, 0, W, H);
@@ -1513,7 +1514,7 @@ export class NightStadium {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       // golden-goal extra time (Twierdza Reymonta): half 3, 4, ... = "DOGRYWKA"
-      const period = half > 2 ? (half > 3 ? `DOGRYWKA ${half - 2}` : 'DOGRYWKA') : `${half}. POŁOWA`;
+      const period = half > 2 ? (half > 3 ? t('DOGRYWKA {n}', { n: half - 2 }) : t('DOGRYWKA')) : isEn ? `${half === 2 ? '2ND' : '1ST'} HALF` : `${half}. POŁOWA`;
       ctx.fillText(`WISŁA KRAKÓW  •  ${period}`, W / 2, 58);
 
       // Red badge + Blue badge

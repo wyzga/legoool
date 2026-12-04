@@ -40,6 +40,7 @@ import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS } from './constants.js';
 import { launchBall, predictBallCrossing, GRAVITY, AIR_DRAG } from './physics.js';
 import { yawFromDir, settleGoalkeeperFall } from './ai.js';
 import { attackDir, setSidesSwapped } from './sides.js';
+import { t } from '../i18n.js';
 
 export const ONE_ON_ONE_TUNING = Object.freeze({
   // --- trigger
@@ -118,8 +119,8 @@ const randSide = () => (Math.random() < 0.5 ? -1 : 1);
 
 export const DUEL_ATTACK = Object.freeze(['low', 'lob', 'round']);
 export const DUEL_KEEP = Object.freeze(['rush', 'wait', 'dive']);
-export const DUEL_ATTACK_NAMES = Object.freeze({ low: 'Płasko w róg', lob: 'Lob', round: 'Minięcie bramkarza' });
-export const DUEL_KEEP_NAMES = Object.freeze({ rush: 'Wyjście', wait: 'Czekaj', dive: 'Rzut' });
+export const DUEL_ATTACK_NAMES = Object.freeze({ low: t('Płasko w róg'), lob: t('Lob'), round: t('Minięcie bramkarza') });
+export const DUEL_KEEP_NAMES = Object.freeze({ rush: t('Wyjście'), wait: t('Czekaj'), dive: t('Rzut') });
 // what beats what (the keeper's pick that stops each finish best, and the other way round)
 const COUNTER_KEEP = Object.freeze({ low: 'dive', lob: 'wait', round: 'rush' });
 

@@ -5,6 +5,7 @@ import { WISLA_CREST_IMG, escapeHtml, icon, padGlyph } from '../ui/playerHelpers
 import { getLiveMinifigs, mountLiveMinifig } from '../ui/liveMinifig.js';
 import { CLUBS, getClub, strengthLabel } from './clubs.js';
 import { FORTRESS_LENGTH } from './fortressRun.js';
+import { t, isEn } from '../i18n.js';
 
 function clubStar(club) {
   if (!club?.squad?.length) return null;
@@ -17,7 +18,7 @@ const crestImg = (club, cls = '') =>
   `<img class="fx-crest ${cls}" src="${club.crestUrl}" alt="" width="100" height="120" decoding="async" />`;
 
 const strengthDots = (s) =>
-  `<span class="fx-dots" aria-label="Siła ${s} z 5">${[1, 2, 3, 4, 5]
+  `<span class="fx-dots" aria-label="${t('Siła {s} z 5', { s })}">${[1, 2, 3, 4, 5]
     .map((i) => `<i class="${i <= s ? 'is-on' : ''}"></i>`)
     .join('')}</span>`;
 
@@ -235,17 +236,17 @@ export class FortressScreen {
         let st = strengthDots(c.strength);
         if (r) {
           cls = r.win ? 'is-won' : 'is-lost';
-          st = `<span class="fx-tile-score">${resultText(r)}</span>${r.forfeit ? `<span class="fx-tile-et fx-tile-wo" title="Mecz przerwany: liczy się jako porażka">${r.walkover ? 'wo.' : 'przerw.'}</span>` : r.pens ? `<span class="fx-tile-et" title="Rzuty karne ${r.pens.red}:${r.pens.blue}">k. ${r.pens.red}:${r.pens.blue}</span>` : r.extraTime ? '<span class="fx-tile-et" title="Złota bramka w dogrywce">dogr.</span>' : ''}`;
+          st = `<span class="fx-tile-score">${resultText(r)}</span>${r.forfeit ? `<span class="fx-tile-et fx-tile-wo" title="${t('Mecz przerwany: liczy się jako porażka')}">${r.walkover ? t('wo.') : t('przerw.')}</span>` : r.pens ? `<span class="fx-tile-et" title="${t('Rzuty karne {score}', { score: `${r.pens.red}:${r.pens.blue}` })}">${t('k. {score}', { score: `${r.pens.red}:${r.pens.blue}` })}</span>` : r.extraTime ? `<span class="fx-tile-et" title="${t('Złota bramka w dogrywce')}">${t('dogr.')}</span>` : ''}`;
         } else if (i === idx && !lost && !won) {
           cls = 'is-current';
-          st = `<span class="fx-tile-now">Teraz</span>`;
+          st = `<span class="fx-tile-now">${t('Teraz')}</span>`;
         }
         if (lost && !r) cls += ' is-void';
         const hl = this.highlight && this.highlight.index === i ? ` is-just-${this.highlight.kind}` : '';
         return `<li class="fx-tile ${cls}${hl}" style="--i:${i};--club:${c.ui.color}">
           <span class="fx-tile-no">${String(i + 1).padStart(2, '0')}</span>
           ${crestImg(c, 'fx-tile-crest')}
-          <div class="fx-tile-stage" data-club-id="${c.id}" title="${escapeHtml(star ? `${star.display} · ocena ${star.ovr}` : c.name)}">
+          <div class="fx-tile-stage" data-club-id="${c.id}" title="${escapeHtml(star ? t('{name} · ocena {ovr}', { name: star.display, ovr: star.ovr }) : c.name)}">
             <span class="fx-tile-fallback" aria-hidden="true">${kitSwatch(c.matchKit)}</span>
           </div>
           <span class="fx-tile-name"><b>${escapeHtml(c.short)}</b><i>${escapeHtml(c.city)}</i></span>
@@ -257,9 +258,9 @@ export class FortressScreen {
     const wins = this.run.wins;
     const best = this.run.best;
     const chips = `
-      <span class="fx-chip"><i>Mecz</i><b>${Math.min(FORTRESS_LENGTH, won ? FORTRESS_LENGTH : lost ? idx : idx + 1)}</b><em>/ ${FORTRESS_LENGTH}</em></span>
-      <span class="fx-chip"><i>Seria</i><b>${wins}</b></span>
-      <span class="fx-chip fx-chip-best"><i>Rekord</i><b>${best}</b></span>`;
+      <span class="fx-chip"><i>${t('Mecz')}</i><b>${Math.min(FORTRESS_LENGTH, won ? FORTRESS_LENGTH : lost ? idx : idx + 1)}</b><em>/ ${FORTRESS_LENGTH}</em></span>
+      <span class="fx-chip"><i>${t('Seria')}</i><b>${wins}</b></span>
+      <span class="fx-chip fx-chip-best"><i>${t('Rekord')}</i><b>${best}</b></span>`;
 
     let side = '';
     if (lost) {
@@ -268,65 +269,65 @@ export class FortressScreen {
       const forfeitNote = r.forfeit
         ? `<p class="fx-forfeit-note">${icon('warn')}<span>${
             r.forfeit === 'reload'
-              ? 'Strona została odświeżona lub zamknięta w trakcie meczu.'
-              : 'Mecz przerwano z menu pauzy.'
-          } Przerwany mecz liczy się jak porażka: ${r.walkover ? 'walkower 0:3' : `wynik z chwili przerwania (${r.red}:${r.blue})`}.</span></p>`
+              ? t('Strona została odświeżona lub zamknięta w trakcie meczu.')
+              : t('Mecz przerwano z menu pauzy.')
+          } ${t('Przerwany mecz liczy się jak porażka:')} ${r.walkover ? t('walkower 0:3') : t('wynik z chwili przerwania ({score})', { score: `${r.red}:${r.blue}` })}.</span></p>`
         : '';
       side = `
         <aside class="fx-next fx-next-lost">
-          <span class="fx-next-kicker">${r.forfeit ? 'Mecz przerwany' : 'Koniec podejścia'}</span>
-          <h2 class="fx-fell">Twierdza padła</h2>
-          <p class="fx-fell-sub">w meczu ${results.length}/${FORTRESS_LENGTH} z ${escapeHtml(lastClub?.name || '')}</p>
-          <div class="fx-fell-score">${lastClub ? crestImg(lastClub, 'fx-fell-crest') : ''}<span>Wisła ${r.red}:${r.blue} ${escapeHtml(lastClub?.short || '')}${r.walkover ? ' (wo.)' : ''}</span></div>
+          <span class="fx-next-kicker">${r.forfeit ? t('Mecz przerwany') : t('Koniec podejścia')}</span>
+          <h2 class="fx-fell">${t('Twierdza padła')}</h2>
+          <p class="fx-fell-sub">${t('w meczu {n}/{total} z {club}', { n: results.length, total: FORTRESS_LENGTH, club: escapeHtml(lastClub?.name || '') })}</p>
+          <div class="fx-fell-score">${lastClub ? crestImg(lastClub, 'fx-fell-crest') : ''}<span>Wisła ${r.red}:${r.blue} ${escapeHtml(lastClub?.short || '')}${r.walkover ? ` (${t('wo.')})` : ''}</span></div>
           ${forfeitNote}
-          <p class="fx-fell-meta">Seria zwycięstw: <b>${wins}</b> · Rekord: <b>${best}</b></p>
+          <p class="fx-fell-meta">${t('Seria zwycięstw:')} <b>${wins}</b> · ${t('Rekord:')} <b>${best}</b></p>
           <div class="fx-actions">
-            <button type="button" class="fx-btn fx-btn-primary" data-action="retry">${icon('rematch')}<span>Spróbuj ponownie</span>${pad('a')}</button>
-            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>Menu</span></button>
+            <button type="button" class="fx-btn fx-btn-primary" data-action="retry">${icon('rematch')}<span>${t('Spróbuj ponownie')}</span>${pad('a')}</button>
+            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>${t('Menu')}</span></button>
           </div>
         </aside>`;
     } else if (won) {
       side = `
         <aside class="fx-next fx-next-won">
           <span class="fx-next-kicker">${FORTRESS_LENGTH} / ${FORTRESS_LENGTH}</span>
-          <h2 class="fx-fell">Niezdobyta!</h2>
-          <p class="fx-fell-sub">Wszystkie mecze przy Reymonta wygrane.</p>
+          <h2 class="fx-fell">${t('Niezdobyta!')}</h2>
+          <p class="fx-fell-sub">${t('Wszystkie mecze przy Reymonta wygrane.')}</p>
           <div class="fx-actions">
-            <button type="button" class="fx-btn fx-btn-primary" data-action="triumph">${icon('trophy')}<span>Triumf</span>${pad('a')}</button>
-            <button type="button" class="fx-btn" data-action="retry">${icon('rematch')}<span>Nowa seria</span></button>
-            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>Menu</span></button>
+            <button type="button" class="fx-btn fx-btn-primary" data-action="triumph">${icon('trophy')}<span>${t('Triumf')}</span>${pad('a')}</button>
+            <button type="button" class="fx-btn" data-action="retry">${icon('rematch')}<span>${t('Nowa seria')}</span></button>
+            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>${t('Menu')}</span></button>
           </div>
         </aside>`;
     } else if (club) {
       const kit = club.matchKit;
       const star = club.squad.slice(1).reduce((a, p) => (p.ovr > a.ovr ? p : a), club.squad[1]);
       const abandon = this.confirmAbandon
-        ? `<div class="fx-confirm" role="alert"><span>Porzucić serię? Wyniki tego podejścia przepadną.</span>
-             <button type="button" class="fx-btn fx-btn-danger" data-action="abandon">Porzuć</button>
-             <button type="button" class="fx-btn" data-action="abandon-cancel">Anuluj</button></div>`
+        ? `<div class="fx-confirm" role="alert"><span>${t('Porzucić serię? Wyniki tego podejścia przepadną.')}</span>
+             <button type="button" class="fx-btn fx-btn-danger" data-action="abandon">${t('Porzuć')}</button>
+             <button type="button" class="fx-btn" data-action="abandon-cancel">${t('Anuluj')}</button></div>`
         : '';
       side = `
         <aside class="fx-next" style="--club:${club.ui.color};--club-ink:${club.ui.ink}">
-          <span class="fx-next-kicker">Mecz ${idx + 1} / ${FORTRESS_LENGTH} · ul. Reymonta 22</span>
+          <span class="fx-next-kicker">${t('Mecz {n} / {total} · ul. Reymonta 22', { n: idx + 1, total: FORTRESS_LENGTH })}</span>
           <div class="fx-next-head">
             ${crestImg(club, 'fx-next-crest')}
             <div class="fx-next-names">
-              <span class="fx-next-vs">Wisła Kraków podejmuje</span>
+              <span class="fx-next-vs">${t('Wisła Kraków podejmuje')}</span>
               <h2 class="fx-next-name">${escapeHtml(club.name)}</h2>
               <span class="fx-next-strength">${strengthDots(club.strength)}<em>${escapeHtml(strengthLabel(club.strength))}</em></span>
             </div>
           </div>
           <dl class="fx-next-facts">
-            <div><dt>Strój</dt><dd>${kitSwatch(kit)}<span>${club.homeClashes ? 'wyjazdowy' : 'domowy'}</span></dd></div>
-            <div><dt>Średnia</dt><dd><b>${club.avgOvr}</b></dd></div>
-            <div class="fx-fact-star"><dt>Gwiazda · ${star.ovr}</dt><dd><b>${escapeHtml(star.surname)}</b></dd></div>
+            <div><dt>${t('Strój')}</dt><dd>${kitSwatch(kit)}<span>${club.homeClashes ? t('wyjazdowy') : t('domowy')}</span></dd></div>
+            <div><dt>${t('Średnia')}</dt><dd><b>${club.avgOvr}</b></dd></div>
+            <div class="fx-fact-star"><dt>${t('Gwiazda · {ovr}', { ovr: star.ovr })}</dt><dd><b>${escapeHtml(star.surname)}</b></dd></div>
           </dl>
-          <p class="fx-rules">Remis po 90 minutach: dogrywka ze złotą bramką (15 min), a jeśli dalej remis, rzuty karne. Połowa: ${escapeHtml(settings.halfLabel || '')} · Poziom: ${escapeHtml(settings.levelLabel || '')}</p>
+          <p class="fx-rules">${t('Remis po 90 minutach: dogrywka ze złotą bramką (15 min), a jeśli dalej remis, rzuty karne.')} ${t('Połowa: {half} · Poziom: {level}', { half: escapeHtml(settings.halfLabel || ''), level: escapeHtml(settings.levelLabel || '') })}</p>
           ${abandon}
           <div class="fx-actions">
-            <button type="button" class="fx-btn fx-btn-primary fx-btn-play" data-action="play">${icon('play')}<span>Graj mecz</span>${pad('a')}</button>
-            <button type="button" class="fx-btn" data-action="squad">${icon('shirt')}<span>Skład Wisły</span></button>
-            ${this.confirmAbandon ? '' : `<button type="button" class="fx-btn fx-btn-quiet" data-action="abandon">${icon('clear')}<span>Porzuć serię</span></button>`}
+            <button type="button" class="fx-btn fx-btn-primary fx-btn-play" data-action="play">${icon('play')}<span>${t('Graj mecz')}</span>${pad('a')}</button>
+            <button type="button" class="fx-btn" data-action="squad">${icon('shirt')}<span>${t('Skład Wisły')}</span></button>
+            ${this.confirmAbandon ? '' : `<button type="button" class="fx-btn fx-btn-quiet" data-action="abandon">${icon('clear')}<span>${t('Porzuć serię')}</span></button>`}
           </div>
         </aside>`;
     }
@@ -336,17 +337,17 @@ export class FortressScreen {
         <header class="fx-top">
           <span class="fx-top-crest">${WISLA_CREST_IMG}</span>
           <div class="fx-title">
-            <span class="fx-kicker">Wyzwanie · 17 meczów u siebie</span>
-            <h1 class="fx-h1">Twierdza Reymonta</h1>
+            <span class="fx-kicker">${t('Wyzwanie · 17 meczów u siebie')}</span>
+            <h1 class="fx-h1">${t('Twierdza Reymonta')}</h1>
           </div>
           <div class="fx-chips">${chips}</div>
-          <button type="button" class="fx-icon-btn" data-action="mute" aria-label="Dźwięk" title="Wycisz / włącz dźwięk (M)"><span class="fx-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span></button>
-          <button type="button" class="fx-btn fx-btn-exit" data-action="exit">${icon('back')}<span>Menu główne</span></button>
+          <button type="button" class="fx-icon-btn" data-action="mute" aria-label="${t('Dźwięk')}" title="${t('Wycisz / włącz dźwięk (M)')}"><span class="fx-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span></button>
+          <button type="button" class="fx-btn fx-btn-exit" data-action="exit">${icon('back')}<span>${t('Menu główne')}</span></button>
         </header>
         <div class="fx-body">
-          <section class="fx-ladder" aria-label="Kolejność meczów">
+          <section class="fx-ladder" aria-label="${t('Kolejność meczów')}">
             <ol class="fx-tiles">${tiles}</ol>
-            <p class="fx-legend">Kolejność wylosowana dla tego podejścia. Jedna porażka kończy serię.</p>
+            <p class="fx-legend">${t('Kolejność wylosowana dla tego podejścia. Jedna porażka kończy serię.')}</p>
           </section>
           ${side}
         </div>
@@ -360,8 +361,8 @@ export class FortressScreen {
   // -------------------------------------------------------------------------------------------
   _renderTriumph() {
     this._clearTileStars();
-    const t = this.run.totals();
-    const top = t.top;
+    const tot = this.run.totals();
+    const top = tot.top;
     const pad = (b) => `<span class="fx-pad">${padGlyph(b, this.isPlayStation)}</span>`;
     const crestRow = (this.run.run?.order || CLUBS.map((c) => c.id))
       .map((id, i) => {
@@ -372,20 +373,20 @@ export class FortressScreen {
     this.el.innerHTML = `
       <div class="fx-shell fx-triumph">
         <canvas class="fx-fireworks" aria-hidden="true"></canvas>
-        <div class="fx-tri-card" role="dialog" aria-label="Twierdza Reymonta niezdobyta">
+        <div class="fx-tri-card" role="dialog" aria-label="${t('Twierdza Reymonta niezdobyta')}">
           <span class="fx-tri-crest-main">${WISLA_CREST_IMG}</span>
-          <span class="fx-kicker">${t.wins} / ${FORTRESS_LENGTH} zwycięstw przy Reymonta</span>
-          <h1 class="fx-tri-title">Twierdza Reymonta<br /><em>niezdobyta!</em></h1>
+          <span class="fx-kicker">${t('{wins} / {total} zwycięstw przy Reymonta', { wins: tot.wins, total: FORTRESS_LENGTH })}</span>
+          <h1 class="fx-tri-title">${t('Twierdza Reymonta')}<br /><em>${t('niezdobyta!')}</em></h1>
           <div class="fx-tri-crests">${crestRow}</div>
           <dl class="fx-tri-stats">
-            <div><dt>Bramki</dt><dd>${t.gf}<span>:</span>${t.ga}</dd></div>
-            <div><dt>xG łącznie</dt><dd>${t.xgFor.toFixed(1)}<span>:</span>${t.xgAgainst.toFixed(1)}</dd></div>
-            <div><dt>Po dogrywce</dt><dd>${t.extraTime}</dd></div>
-            <div class="fx-tri-top"><dt>Najlepszy strzelec</dt><dd>${top ? `${escapeHtml(top.name)}<span class="fx-tri-goals">${top.goals} ${top.goals === 1 ? 'gol' : top.goals < 5 ? 'gole' : 'goli'}</span>` : '—'}</dd></div>
+            <div><dt>${t('Bramki')}</dt><dd>${tot.gf}<span>:</span>${tot.ga}</dd></div>
+            <div><dt>${t('xG łącznie')}</dt><dd>${tot.xgFor.toFixed(1)}<span>:</span>${tot.xgAgainst.toFixed(1)}</dd></div>
+            <div><dt>${t('Po dogrywce')}</dt><dd>${tot.extraTime}</dd></div>
+            <div class="fx-tri-top"><dt>${t('Najlepszy strzelec')}</dt><dd>${top ? `${escapeHtml(top.name)}<span class="fx-tri-goals">${top.goals} ${isEn ? (top.goals === 1 ? 'goal' : 'goals') : top.goals === 1 ? 'gol' : top.goals < 5 ? 'gole' : 'goli'}</span>` : '—'}</dd></div>
           </dl>
           <div class="fx-tri-actions">
-            <button type="button" class="fx-btn fx-btn-primary" data-action="retry">${icon('rematch')}<span>Nowa seria</span>${pad('a')}</button>
-            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>Menu</span></button>
+            <button type="button" class="fx-btn fx-btn-primary" data-action="retry">${icon('rematch')}<span>${t('Nowa seria')}</span>${pad('a')}</button>
+            <button type="button" class="fx-btn" data-action="exit">${icon('back')}<span>${t('Menu')}</span></button>
           </div>
         </div>
       </div>`;

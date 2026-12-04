@@ -8,9 +8,10 @@
 import './setPieceQte.css';
 import { keyCap, padGlyph } from './playerHelpers.js';
 import { SP_QTE_TUNING as Q } from '../game/setPieceQte.js';
+import { t } from '../i18n.js';
 
 const RING_START = 3.0; // closing ring scale when it appears (1 = the moment)
-const GRADE_TEXT = { perfect: 'Idealnie!', good: 'Dobrze!', early: 'Za wcześnie', late: 'Za późno' };
+const GRADE_TEXT = { perfect: t('Idealnie!'), good: t('Dobrze!'), early: t('Za wcześnie'), late: t('Za późno') };
 
 export class SetPieceQteHud {
   constructor({ container, engine = null, hud = null }) {
@@ -24,7 +25,7 @@ export class SetPieceQteHud {
         <div class="spq-rings">
           <i class="spq-target"></i>
           <i class="spq-closer" data-el="closer"></i>
-          <button class="spq-btn" type="button" data-el="btn" aria-label="Skacz"></button>
+          <button class="spq-btn" type="button" data-el="btn" aria-label="${t('Skacz')}"></button>
         </div>
         <div class="spq-hint" data-el="hint"></div>
       </div>
@@ -63,15 +64,21 @@ export class SetPieceQteHud {
     this._look = look;
     const wall = kind === 'wj';
     this._touchName = wall ? 'pass' : 'shoot';
-    this.el.tag.textContent = wall ? 'Skok muru!' : attacking ? 'Główka!' : 'Wybij głową!';
+    this.el.tag.textContent = wall ? t('Skok muru!') : attacking ? t('Główka!') : t('Wybij głową!');
     let btn;
-    if (device === 'touch') btn = `<span class="spq-touch">${wall ? 'Skok' : attacking ? 'Główka' : 'Wybij'}</span>`;
+    if (device === 'touch') btn = `<span class="spq-touch">${wall ? t('Skok') : attacking ? t('Główka') : t('Wybij')}</span>`;
     else if (device === 'gamepad') btn = padGlyph(wall ? 'a' : 'x', ps);
     else btn = keyCap(wall ? 'S' : 'D');
     this.el.btn.innerHTML = btn;
-    this.el.btn.setAttribute('aria-label', wall ? 'Skok muru' : attacking ? 'Główka' : 'Wybij głową');
-    const tap = device === 'touch' ? 'Stuknij' : 'Wciśnij';
-    this.el.hint.textContent = wall ? `${tap} w chwili strzału` : `${tap}, gdy kręgi się zejdą`;
+    this.el.btn.setAttribute('aria-label', wall ? t('Skok muru') : attacking ? t('Główka') : t('Wybij głową'));
+    const touch = device === 'touch';
+    this.el.hint.textContent = wall
+      ? touch
+        ? t('Stuknij w chwili strzału')
+        : t('Wciśnij w chwili strzału')
+      : touch
+        ? t('Stuknij, gdy kręgi się zejdą')
+        : t('Wciśnij, gdy kręgi się zejdą');
     this.root.classList.toggle('is-touch', device === 'touch');
   }
 
@@ -115,13 +122,13 @@ export class SetPieceQteHud {
     const grade = q.k === 'hd' ? q.g?.[me] : q.g;
     if (grade && !this._graded) {
       this._graded = true;
-      if (grade === 'miss') this._pop(q.k === 'wj' ? 'Mur nie skoczył' : 'Spóźniony skok', 'g-weak');
+      if (grade === 'miss') this._pop(q.k === 'wj' ? t('Mur nie skoczył') : t('Spóźniony skok'), 'g-weak');
       else this._pop(GRADE_TEXT[grade] || '', grade === 'perfect' ? 'g-perfect' : grade === 'good' ? 'g-good' : 'g-weak');
     }
     if (q.k === 'hd' && q.w && !this._outcome) {
       this._outcome = true;
       const won = q.w === me;
-      this.hud?.showToast(won ? 'Wygrany pojedynek w powietrzu!' : 'Przegrany pojedynek główkowy', 1500);
+      this.hud?.showToast(won ? t('Wygrany pojedynek w powietrzu!') : t('Przegrany pojedynek główkowy'), 1500);
     }
 
     const showRing = !grade && !q.done && (q.k !== 'wj' || !q.struck || this._t - q.s < Q.WJ_LATE_MAX);

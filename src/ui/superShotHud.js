@@ -5,6 +5,7 @@
 import './superShot.css';
 import { keyCap, padGlyph, arrowKeys } from './playerHelpers.js';
 import { SHOT_CHOICE_KEYS, SHOT_CHOICE_NAMES } from '../game/superShotPaths.js';
+import { t } from '../i18n.js';
 
 const STAR_PATH =
   'M12 1.8l2.95 6.6 7.2.72-5.42 4.8 1.56 7.08L12 17.36 5.71 21l1.56-7.08L1.85 9.12l7.2-.72z';
@@ -29,16 +30,16 @@ export class SuperShotHud {
       <div class="ss-bars"><i class="ss-bar-top"></i><i class="ss-bar-bot"></i></div>
       <div class="ss-flash" data-ss="flash"></div>
       <div class="ss-title" data-ss="title" aria-live="assertive">
-        <div class="ss-title-flag"><span class="ss-title-word">Super strzał!</span></div>
-        <div class="ss-title-sub" data-ss="title-sub">Wybierz miejsce</div>
+        <div class="ss-title-flag"><span class="ss-title-word">${t('Super strzał!')}</span></div>
+        <div class="ss-title-sub" data-ss="title-sub">${t('Wybierz miejsce')}</div>
       </div>
       <div class="ss-zone-pill" data-ss="zone-pill" aria-live="polite">
         <span class="ss-zone-star">${starSvg()}</span>
-        <span class="ss-zone-text">Super strzał gotowy</span>
+        <span class="ss-zone-text">${t('Super strzał gotowy')}</span>
         <span class="ss-zone-prompt" data-ss="zone-prompt"></span>
       </div>
       <div class="ss-hint" data-ss="hint">
-        <div class="ss-choices" data-ss="choices" role="group" aria-label="Wybierz strzał" hidden></div>
+        <div class="ss-choices" data-ss="choices" role="group" aria-label="${t('Wybierz strzał')}" hidden></div>
         <div class="ss-hint-row" data-ss="hint-row"></div>
         <div class="ss-hint-track"><i data-ss="hint-fill"></i></div>
       </div>`;
@@ -52,7 +53,7 @@ export class SuperShotHud {
     this.starsEl = document.createElement('div');
     this.starsEl.className = 'ss-stars';
     this.starsEl.setAttribute('role', 'img');
-    this.starsEl.innerHTML = `<span class="ss-stars-label">Super</span>${Array.from(
+    this.starsEl.innerHTML = `<span class="ss-stars-label">${t('Super')}</span>${Array.from(
       { length: maxStars },
       (_, i) => `<span class="ss-star" data-i="${i}">${starSvg()}</span>`
     ).join('')}`;
@@ -103,7 +104,7 @@ export class SuperShotHud {
         }
         el.classList.toggle('is-on', on);
       });
-      this.starsEl.setAttribute('aria-label', `Super strzał: ${c} z ${this.maxStars} gwiazdek`);
+      this.starsEl.setAttribute('aria-label', t('Super strzał: {c} z {max} gwiazdek', { c, max: this.maxStars }));
       this._stars = c;
     }
     if (ready !== this._ready) {
@@ -123,11 +124,11 @@ export class SuperShotHud {
         const prompt = this.el['zone-prompt'];
         if (prompt) {
           if (d === 'touch') {
-            prompt.innerHTML = `<span class="ss-zone-sep">·</span>Przytrzymaj <span class="ss-touch-btn">Strzał</span>`;
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} <span class="ss-touch-btn">${t('Strzał')}</span>`;
           } else if (d === 'gamepad') {
-            prompt.innerHTML = `<span class="ss-zone-sep">·</span>Przytrzymaj ${padGlyph('x', isPlayStation)}`;
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${padGlyph('x', isPlayStation)}`;
           } else {
-            prompt.innerHTML = `<span class="ss-zone-sep">·</span>Przytrzymaj ${keyCap('D')}`;
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${keyCap('D')}`;
           }
         }
       }
@@ -150,7 +151,7 @@ export class SuperShotHud {
     if (label) {
       if (on) {
         if (this._labelText == null) this._labelText = label.textContent;
-        label.textContent = 'Super strzał';
+        label.textContent = t('Super strzał');
       } else if (this._labelText != null) {
         label.textContent = this._labelText;
       }
@@ -162,7 +163,7 @@ export class SuperShotHud {
     document.body.classList.add('ss-aim');
     this.layer.classList.add('is-aim');
     this.setDevice(device, isPlayStation);
-    this.title(true, 'Wybierz miejsce');
+    this.title(true, t('Wybierz miejsce'));
     this._enableDrag(true);
   }
 
@@ -173,11 +174,11 @@ export class SuperShotHud {
     this._device = key;
     let html;
     if (d === 'touch') {
-      html = `<span>Przeciągnij, by celować</span><span class="ss-dot">·</span><span>Zatwierdź</span><span class="ss-touch-btn">Strzał</span>`;
+      html = `<span>${t('Przeciągnij, by celować')}</span><span class="ss-dot">·</span><span>${t('Zatwierdź')}</span><span class="ss-touch-btn">${t('Strzał')}</span>`;
     } else if (d === 'gamepad') {
-      html = `<span>Celuj</span>${padGlyph('ls', isPlayStation)}<span class="ss-dot">·</span><span>Zatwierdź strzał</span>${padGlyph('x', isPlayStation)}`;
+      html = `<span>${t('Celuj')}</span>${padGlyph('ls', isPlayStation)}<span class="ss-dot">·</span><span>${t('Zatwierdź strzał')}</span>${padGlyph('x', isPlayStation)}`;
     } else {
-      html = `<span>Celuj</span>${arrowKeys()}<span class="ss-dot">·</span><span>Zatwierdź strzał</span>${keyCap('D')}`;
+      html = `<span>${t('Celuj')}</span>${arrowKeys()}<span class="ss-dot">·</span><span>${t('Zatwierdź strzał')}</span>${keyCap('D')}`;
     }
     this.el['hint-row'].innerHTML = html;
   }
@@ -215,7 +216,7 @@ export class SuperShotHud {
         .map((kind, i) => {
           const k = SHOT_CHOICE_KEYS[i];
           const glyph = device === 'touch' ? '' : device === 'gamepad' ? padGlyph(k.pad, isPS) : keyCap(k.key);
-          return `<button type="button" class="ss-choice" data-choice="${i}">${glyph}<span>${SHOT_CHOICE_NAMES[kind] || kind}</span></button>`;
+          return `<button type="button" class="ss-choice" data-choice="${i}">${glyph}<span>${SHOT_CHOICE_NAMES[kind] ? t(SHOT_CHOICE_NAMES[kind]) : kind}</span></button>`;
         })
         .join('');
       box.hidden = false;
@@ -250,7 +251,7 @@ export class SuperShotHud {
    */
   theme(opts = null) {
     const word = this.layer.querySelector('.ss-title-word');
-    if (word) word.textContent = opts?.word || 'Super strzał!';
+    if (word) word.textContent = opts?.word || t('Super strzał!');
     this.layer.classList.toggle('ss-t-blue', opts?.team === 'blue');
     this.layer.classList.toggle('ss-t-sub', Boolean(opts?.sub));
     if (opts?.sub) this.el['title-sub'].textContent = opts.sub;

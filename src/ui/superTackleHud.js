@@ -5,6 +5,7 @@
 //   - Punchy "SUPER ODBIÓR!" impact flag + cyan flash + speed lines
 import './superTackle.css';
 import { keyCap, padGlyph } from './playerHelpers.js';
+import { t } from '../i18n.js';
 
 const SHIELD_PATH = 'M12 2L4.2 5.2v6.1c0 4.9 3.3 9.3 7.8 10.7 4.5-1.4 7.8-5.8 7.8-10.7V5.2L12 2z';
 const shieldSvg = () =>
@@ -27,7 +28,7 @@ export class SuperTackleHud {
       <div class="st-speed" data-st="speed"></div>
       <div class="st-flash" data-st="flash"></div>
       <div class="st-title" data-st="title" aria-live="assertive">
-        <div class="st-title-flag"><span class="st-title-word">Super odbiór!</span></div>
+        <div class="st-title-flag"><span class="st-title-word">${t('Super odbiór!')}</span></div>
         <div class="st-title-sub" data-st="title-sub"></div>
       </div>`;
     document.body.appendChild(layer);
@@ -40,7 +41,7 @@ export class SuperTackleHud {
     this.shieldsEl = document.createElement('div');
     this.shieldsEl.className = 'st-shields';
     this.shieldsEl.setAttribute('role', 'img');
-    this.shieldsEl.innerHTML = `<span class="st-shields-label">Odbiór</span>${Array.from(
+    this.shieldsEl.innerHTML = `<span class="st-shields-label">${t('Odbiór')}</span>${Array.from(
       { length: maxShields },
       (_, i) => `<span class="st-shield" data-i="${i}">${shieldSvg()}</span>`
     ).join('')}<span class="st-pips" aria-hidden="true">${Array.from(
@@ -74,7 +75,7 @@ export class SuperTackleHud {
         }
         el.classList.toggle('is-on', on);
       });
-      this.shieldsEl.setAttribute('aria-label', `Super odbiór: ${c} z ${this.maxShields} tarcz`);
+      this.shieldsEl.setAttribute('aria-label', t('Super odbiór: {c} z {max} tarcz', { c, max: this.maxShields }));
       this._shields = c;
     }
     const s = Math.max(0, Math.min(this.passCombo, passStreak | 0));
@@ -110,7 +111,7 @@ export class SuperTackleHud {
   showImpact(playerName = '') {
     const sub = this.el['title-sub'];
     if (sub) {
-      sub.textContent = playerName ? `${playerName} · czysty odbiór!` : 'Czysty odbiór · Kontra!';
+      sub.textContent = playerName ? t('{name} · czysty odbiór!', { name: playerName }) : t('Czysty odbiór · Kontra!');
     }
     const flash = this.el.flash;
     if (flash) {

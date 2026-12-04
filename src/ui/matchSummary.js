@@ -10,18 +10,21 @@ import {
   getTeamPortraitUrl,
 } from './playerHelpers.js';
 import { mountLiveMinifig } from './liveMinifig.js';
+import { t, isEn } from '../i18n.js';
+import { headlineStats } from '../game/matchStats.js';
 
+const DEC = isEn ? '.' : ','; // decimal separator
 const BLANK_GIF = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
-const ROLE_LABELS = { GK: 'Bramkarz', DEF: 'Obrońca', MID: 'Pomocnik', FWD: 'Napastnik' };
-const ROLE_CODES = { GK: 'BR', DEF: 'OBR', MID: 'POM', FWD: 'NAP' };
+const ROLE_LABELS = { GK: t('Bramkarz'), DEF: t('Obrońca'), MID: t('Pomocnik'), FWD: t('Napastnik') };
+const ROLE_CODES = { GK: t('BR'), DEF: t('OBR'), MID: t('POM'), FWD: t('NAP') };
 const TABS = [
-  { key: 'stats', label: 'Statystyki' },
-  { key: 'ratings', label: 'Oceny' },
+  { key: 'stats', label: t('Statystyki') },
+  { key: 'ratings', label: t('Oceny') },
 ];
 
 const reducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
-export const fmtRating = (r) => Number(r || 0).toFixed(1).replace('.', ',');
+export const fmtRating = (r) => Number(r || 0).toFixed(1).replace('.', DEC);
 
 /** Rating band: top ≥ 8.0, good ≥ 7.0, mid ≥ 6.0, low below. */
 export function ratingBand(r) {
@@ -31,14 +34,14 @@ export function ratingBand(r) {
   return 'low';
 }
 
-const km = (units) => (units / 1000).toFixed(1).replace('.', ',');
+const km = (units) => (units / 1000).toFixed(1).replace('.', DEC);
 
 // A number that counts up on reveal (data-count); the text already holds the final value
 const num = (raw, { dec = 0, suffix = '' } = {}) => {
   // online the summary comes over the network: only a real number goes into the markup
   const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
   return `<span class="ms-num" data-count="${value}" data-dec="${dec}" data-suffix="${escapeHtml(suffix)}">${
-    dec ? value.toFixed(dec).replace('.', ',') : value
+    dec ? value.toFixed(dec).replace('.', DEC) : value
   }${escapeHtml(suffix)}</span>`;
 };
 
@@ -65,11 +68,11 @@ function statRow(i, label, r, b, { suffix = '', dec = 0, r2 = null, b2 = null, b
     </div>`;
 }
 
-function cardsValue(t) {
+function cardsValue(tm) {
   const parts = [];
-  if (t.yellow || !t.red) parts.push(`<span class="ms-card ms-card-y" aria-hidden="true"></span>${t.yellow}`);
-  if (t.red) parts.push(`<span class="ms-card ms-card-r" aria-hidden="true"></span>${t.red}`);
-  return `<span class="ms-cards" aria-label="${t.yellow} żółtych, ${t.red} czerwonych">${parts.join(' ')}</span>`;
+  if (tm.yellow || !tm.red) parts.push(`<span class="ms-card ms-card-y" aria-hidden="true"></span>${tm.yellow}`);
+  if (tm.red) parts.push(`<span class="ms-card ms-card-r" aria-hidden="true"></span>${tm.red}`);
+  return `<span class="ms-cards" aria-label="${t('{y} żółtych, {r} czerwonych', { y: tm.yellow, r: tm.red })}">${parts.join(' ')}</span>`;
 }
 
 function renderTeamStats(sum) {
@@ -77,32 +80,32 @@ function renderTeamStats(sum) {
   const B = sum.teams.blue;
   const rows = [];
   let i = 0;
-  rows.push(statRow(i++, 'xG <span class="ms-sub">oczekiwane gole</span>', R.xg || 0, B.xg || 0, { dec: 2 }));
-  rows.push(statRow(i++, 'Posiadanie piłki', R.possession, B.possession, { suffix: '%' }));
-  rows.push(statRow(i++, 'Strzały <span class="ms-sub">/ celne</span>', R.shots, B.shots, { r2: ` / ${R.onTarget}`, b2: ` / ${B.onTarget}` }));
+  rows.push(statRow(i++, t('xG <span class="ms-sub">oczekiwane gole</span>'), R.xg || 0, B.xg || 0, { dec: 2 }));
+  rows.push(statRow(i++, t('Posiadanie piłki'), R.possession, B.possession, { suffix: '%' }));
+  rows.push(statRow(i++, t('Strzały <span class="ms-sub">/ celne</span>'), R.shots, B.shots, { r2: ` / ${R.onTarget}`, b2: ` / ${B.onTarget}` }));
   rows.push(
-    statRow(i++, 'Podania <span class="ms-sub">/ celność</span>', R.passes, B.passes, {
+    statRow(i++, t('Podania <span class="ms-sub">/ celność</span>'), R.passes, B.passes, {
       r2: ` / ${R.passAcc}%`,
       b2: ` / ${B.passAcc}%`,
     })
   );
-  rows.push(statRow(i++, 'Odbiory', R.tacklesWon, B.tacklesWon));
-  rows.push(statRow(i++, 'Przechwyty', R.interceptions, B.interceptions));
-  rows.push(statRow(i++, 'Obrony bramkarza', R.saves, B.saves));
-  rows.push(statRow(i++, 'Rzuty rożne', R.corners, B.corners));
-  if (sum.showFouls) rows.push(statRow(i++, 'Faule', R.fouls, B.fouls));
+  rows.push(statRow(i++, t('Odbiory'), R.tacklesWon, B.tacklesWon));
+  rows.push(statRow(i++, t('Przechwyty'), R.interceptions, B.interceptions));
+  rows.push(statRow(i++, t('Obrony bramkarza'), R.saves, B.saves));
+  rows.push(statRow(i++, t('Rzuty rożne'), R.corners, B.corners));
+  if (sum.showFouls) rows.push(statRow(i++, t('Faule'), R.fouls, B.fouls));
   if (sum.showCards) {
     rows.push(
-      statRow(i++, 'Kartki', R.yellow + R.red * 2, B.yellow + B.red * 2, {
+      statRow(i++, t('Kartki'), R.yellow + R.red * 2, B.yellow + B.red * 2, {
         bar: false,
         valR: cardsValue(R),
         valB: cardsValue(B),
       })
     );
   }
-  if (sum.showSuper) rows.push(statRow(i++, 'Super / hiper strzały', R.superShots, B.superShots));
+  if (sum.showSuper) rows.push(statRow(i++, t('Super / hiper strzały'), R.superShots, B.superShots));
   rows.push(
-    statRow(i++, 'Dystans <span class="ms-sub">km</span>', R.distance / 1000, B.distance / 1000, {
+    statRow(i++, t('Dystans <span class="ms-sub">km</span>'), R.distance / 1000, B.distance / 1000, {
       valR: num(Math.round(R.distance / 100) / 10, { dec: 1 }),
       valB: num(Math.round(B.distance / 100) / 10, { dec: 1 }),
     })
@@ -120,21 +123,21 @@ function renderLineup(sum, team, motmId) {
     .map((p, i) => {
       const s = p.stats;
       const marks = [];
-      if (s.yellow) marks.push('<span class="ms-card ms-card-y" title="Żółta kartka"></span>');
-      if (s.red) marks.push('<span class="ms-card ms-card-r" title="Czerwona kartka"></span>');
-      if (s.ownGoals) marks.push(`<span class="ms-og" title="Samobój">sam.</span>`);
+      if (s.yellow) marks.push(`<span class="ms-card ms-card-y" title="${t('Żółta kartka')}"></span>`);
+      if (s.red) marks.push(`<span class="ms-card ms-card-r" title="${t('Czerwona kartka')}"></span>`);
+      if (s.ownGoals) marks.push(`<span class="ms-og" title="${t('Samobój')}">${t('sam.')}</span>`);
       const isMotm = p.id === motmId;
       return `
         <tr class="${isMotm ? 'is-motm' : ''}" style="--i:${i}">
           <td class="ms-c-num">${escapeHtml(getShirtNumber(p.data))}</td>
           <th scope="row" class="ms-c-name">
-            <span class="ms-name">${escapeHtml(getSurname(p.data) || 'Zawodnik')}</span>
-            ${isMotm ? '<span class="ms-motm-mark" title="Gracz meczu">GM</span>' : ''}${marks.join('')}
+            <span class="ms-name">${escapeHtml(getSurname(p.data) || t('Zawodnik'))}</span>
+            ${isMotm ? `<span class="ms-motm-mark" title="${t('Gracz meczu')}">${t('GM')}</span>` : ''}${marks.join('')}
             <abbr class="ms-role" title="${ROLE_LABELS[p.role] || ''}">${ROLE_CODES[p.role] || ''}</abbr>
           </th>
           <td class="ms-c-n${s.goals ? ' has' : ''}">${s.goals}</td>
           <td class="ms-c-n${s.assists ? ' has' : ''}">${s.assists}</td>
-          <td class="ms-c-n">${p.role === 'GK' ? `<span title="Obrony">${s.saves}</span>` : s.tacklesWon + s.interceptions}</td>
+          <td class="ms-c-n">${p.role === 'GK' ? `<span title="${t('Obrony')}">${s.saves}</span>` : s.tacklesWon + s.interceptions}</td>
           <td class="ms-c-n ms-c-pass">${p.passAcc == null ? '–' : `${p.passAcc}%`}</td>
           <td class="ms-c-rating">${ratingBadge(p.rating)}</td>
         </tr>`;
@@ -143,16 +146,16 @@ function renderLineup(sum, team, motmId) {
   const avg = sum.teams[team].avgRating;
   return `
     <table class="ms-lineup ms-lineup-${team}">
-      <caption><span class="ms-lineup-cap"><span class="ms-lineup-team">${TEAM_NAMES[team].full}</span><span class="ms-lineup-avg">średnia ${fmtRating(avg)}</span></span></caption>
+      <caption><span class="ms-lineup-cap"><span class="ms-lineup-team">${TEAM_NAMES[team].full}</span><span class="ms-lineup-avg">${t('średnia {avg}', { avg: fmtRating(avg) })}</span></span></caption>
       <thead>
         <tr>
-          <th scope="col" class="ms-c-num"><abbr title="Numer">Nr</abbr></th>
-          <th scope="col" class="ms-c-name">Zawodnik</th>
-          <th scope="col" class="ms-c-n"><abbr title="Gole">G</abbr></th>
-          <th scope="col" class="ms-c-n"><abbr title="Asysty">A</abbr></th>
-          <th scope="col" class="ms-c-n"><abbr title="Odzyskane piłki: odbiory i przechwyty (bramkarz: obrony)">Odz</abbr></th>
-          <th scope="col" class="ms-c-n ms-c-pass"><abbr title="Celność podań">Pod</abbr></th>
-          <th scope="col" class="ms-c-rating">Ocena</th>
+          <th scope="col" class="ms-c-num"><abbr title="${t('Numer')}">${t('Nr')}</abbr></th>
+          <th scope="col" class="ms-c-name">${t('Zawodnik')}</th>
+          <th scope="col" class="ms-c-n"><abbr title="${t('Gole')}">G</abbr></th>
+          <th scope="col" class="ms-c-n"><abbr title="${t('Asysty')}">A</abbr></th>
+          <th scope="col" class="ms-c-n"><abbr title="${t('Odzyskane piłki: odbiory i przechwyty (bramkarz: obrony)')}">${t('Odz')}</abbr></th>
+          <th scope="col" class="ms-c-n ms-c-pass"><abbr title="${t('Celność podań')}">${t('Pod')}</abbr></th>
+          <th scope="col" class="ms-c-rating">${t('Ocena')}</th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
@@ -163,10 +166,11 @@ function renderMotm(sum) {
   const m = sum.motm;
   if (!m) return '';
   const team = m.team === 'blue' ? 'blue' : 'red';
-  const stats = (m.headline || []).map((t) => `<li>${escapeHtml(t)}</li>`).join('');
+  // headline re-made here when the stats came along (online: the server's text is in its language)
+  const stats = (m.stats ? headlineStats(m) : m.headline || []).map((t) => `<li>${escapeHtml(t)}</li>`).join('');
   return `
-    <section class="ms-motm ms-motm-${team}" aria-label="Gracz meczu">
-      <span class="ft-tab ms-motm-tab">Gracz meczu</span>
+    <section class="ms-motm ms-motm-${team}" aria-label="${t('Gracz meczu')}">
+      <span class="ft-tab ms-motm-tab">${t('Gracz meczu')}</span>
       <div class="ms-motm-body">
         <div class="ms-portrait${m.role === 'GK' ? ' is-gk' : ''}" data-live-minifig data-team="${team}" data-player-idx="${
           m.slotIndex
@@ -175,12 +179,12 @@ function renderMotm(sum) {
         </div>
         <div class="ms-motm-info">
           <div class="ms-motm-name"><span class="ms-motm-num">${escapeHtml(getShirtNumber(m.data))}</span>${escapeHtml(
-            getSurname(m.data) || 'Zawodnik'
+            getSurname(m.data) || t('Zawodnik')
           )}</div>
           <div class="ms-motm-team">${TEAM_NAMES[team].full} · ${ROLE_LABELS[m.role] || ''}</div>
           <div class="ms-motm-rating-row">
             ${ratingBadge(m.rating, 'ms-rating-xl')}
-            <span class="ms-motm-rating-label">ocena</span>
+            <span class="ms-motm-rating-label">${t('ocena')}</span>
           </div>
           ${stats ? `<ul class="ms-motm-stats">${stats}</ul>` : ''}
         </div>
@@ -201,7 +205,7 @@ export function renderMatchSummary(sum) {
     <div class="ms-body">
       ${renderMotm(sum)}
       <div class="ms-main">
-        <div class="ms-tabs" role="tablist" aria-label="Podsumowanie meczu">${tabs}</div>
+        <div class="ms-tabs" role="tablist" aria-label="${t('Podsumowanie meczu')}">${tabs}</div>
         <div class="ms-panel" role="tabpanel" id="ms-panel-stats" aria-labelledby="ms-tab-stats">${renderTeamStats(sum)}</div>
         <div class="ms-panel" role="tabpanel" id="ms-panel-ratings" aria-labelledby="ms-tab-ratings" hidden>
           <div class="ms-lineups">${renderLineup(sum, 'red', motmId)}${renderLineup(sum, 'blue', motmId)}</div>
@@ -241,7 +245,7 @@ function countUp(nodes, startDelayMs) {
       return { el, target, dec, suffix, delay: startDelayMs + idx * 60 };
     })
     .filter(Boolean);
-  const fmt = (v, dec) => (dec ? v.toFixed(dec).replace('.', ',') : String(Math.round(v)));
+  const fmt = (v, dec) => (dec ? v.toFixed(dec).replace('.', DEC) : String(Math.round(v)));
   for (const it of items) it.el.textContent = fmt(0, it.dec) + it.suffix;
   const DUR = 650;
   let raf = 0;
@@ -289,7 +293,7 @@ export function mountMatchSummary(root, sum, { gkManifest = null } = {}) {
         framing: 'full',
         fps: 30,
         clickable: true,
-        label: `Gracz meczu: ${getSurname(m.data) || ''}`,
+        label: t('Gracz meczu: {name}', { name: getSurname(m.data) || '' }),
       });
     } catch (err) {
       console.info('[matchSummary] live minifig unavailable:', err?.message || err);

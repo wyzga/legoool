@@ -860,6 +860,49 @@
         (function () {
           var crest = document.getElementById('splash');
           var pad = document.getElementById('splash-pad');
+          // language (same rules as src/i18n.js): ?lang=, the saved choice, else the browser's
+          var lang = 'pl';
+          try {
+            var q = new URLSearchParams(location.search).get('lang');
+            var saved = null;
+            try {
+              saved = localStorage.getItem('hwg-lang');
+            } catch (e) {}
+            var nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'pl';
+            lang = q === 'pl' || q === 'en' ? q : saved === 'pl' || saved === 'en' ? saved : /^pl/i.test(nav) ? 'pl' : 'en';
+          } catch (e) {}
+          document.documentElement.lang = lang;
+          var EN = lang === 'en';
+          if (EN) {
+            var setText = function (sel, html) {
+              var el = document.querySelector(sel);
+              if (el) el.innerHTML = html;
+            };
+            if (pad) pad.setAttribute('aria-label', 'For the full experience, use a controller');
+            setText('#splash-pad .pad-kicker', 'For the full experience');
+            setText('#splash-pad .pad-title', 'Use a <em>controller</em>');
+            setText('#splash-pad-sub', 'Xbox · PlayStation · Bluetooth or USB');
+            var cimg0 = crest && crest.querySelector('img.splash-crest');
+            if (cimg0) cimg0.alt = 'TS Wisła Kraków crest';
+            var cc = document.getElementById('canvas-container');
+            if (cc) cc.setAttribute('aria-label', 'Wisła Kraków stadium in 3D');
+            document.addEventListener('DOMContentLoaded', function () {
+              var st = document.getElementById('loading-status');
+              if (st && st.textContent === 'Rozgrzewka…') st.textContent = 'Warming up…';
+            });
+          }
+          // switching the language reloads the page (src/i18n.js setLang): straight to the game, no cards
+          var skip = false;
+          try {
+            skip = sessionStorage.getItem('hwg-skip-splash') === '1';
+            sessionStorage.removeItem('hwg-skip-splash');
+          } catch (e) {}
+          if (skip) {
+            if (crest) crest.remove();
+            if (pad) pad.remove();
+            crest = null;
+            pad = null;
+          }
           var cards = [];
           if (crest) cards.push({ el: crest, ms: 3700, cap: 7000, img: crest.querySelector('.splash-crest') });
           if (pad) cards.push({ el: pad, ms: 2400, cap: 4000, img: null });
@@ -989,7 +1032,7 @@
             var sub = document.getElementById('splash-pad-sub');
             if (pad && sub) {
               pad.classList.add('has-pad');
-              sub.textContent = 'Pad podłączony — gotowy do gry!';
+              sub.textContent = EN ? 'Controller connected — ready to play!' : 'Pad podłączony — gotowy do gry!';
             }
           }
           try {

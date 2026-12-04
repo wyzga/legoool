@@ -34,6 +34,7 @@ import { awardFoul } from './fouls.js';
 import { varGesturePose } from '../scene/refereeVisual.js';
 import { VarHud } from '../ui/varHud.js';
 import { getSurname, getShirtNumber } from '../ui/playerHelpers.js';
+import { t, isEn } from '../i18n.js';
 
 export const VAR_REVIEW_TUNING = Object.freeze({
   SAMPLE_HZ: 64,
@@ -196,11 +197,11 @@ class VarMonitor {
     const W = 256;
     const H = 160;
     const look = {
-      check: ['#0a1226', '#19d3e6', '#ffffff', 'ANALIZA'],
-      stands: ['#c8102e', '#ffffff', '#ffffff', 'KARNY ✓'],
-      cancelled: ['#0b2a8c', '#ffffff', '#ffffff', 'BRAK ✗'],
-      dive: ['#ffd21a', '#111318', '#111318', 'SYMULACJA'],
-    }[this.mode] || ['#0a1226', '#19d3e6', '#ffffff', 'ANALIZA'];
+      check: ['#0a1226', '#19d3e6', '#ffffff', t('ANALIZA')],
+      stands: ['#c8102e', '#ffffff', '#ffffff', t('KARNY ✓')],
+      cancelled: ['#0b2a8c', '#ffffff', '#ffffff', t('BRAK ✗')],
+      dive: ['#ffd21a', '#111318', '#111318', t('SYMULACJA')],
+    }[this.mode] || ['#0a1226', '#19d3e6', '#ffffff', t('ANALIZA')];
     c.fillStyle = look[0];
     c.fillRect(0, 0, W, H);
     // the VAR brick
@@ -621,7 +622,7 @@ export class VarReview {
     this._takeCamera();
     this.hud.show({ input: this.getInput(), skippable: !this.online });
     this.hud.setStage('check');
-    this.hud.setChip('VAR sprawdza…');
+    this.hud.setChip(t('VAR sprawdza…'));
     this.world?.stadium?.setVar?.('check');
     this.audio?.playVarCheck?.(VAR_TUNING.CHECK_SEC + VAR_TUNING.REPLAY_SEC + VAR_TUNING.SIGNAL_SEC + 0.3);
     // the monitor pops up by the far touchline
@@ -639,12 +640,12 @@ export class VarReview {
     this.stageT = 0;
     this._clearGestures();
     this.hud.setStage('replay');
-    this.hud.setChip('Analiza VAR');
+    this.hud.setChip(t('Analiza VAR'));
     this.plan = this._plan();
     if (!this.plan) return; // nothing recorded (joined late): the live camera follows the referee
     const w = this.world;
     this.hud.cut();
-    this.hud.setFeed(true, { strap: 'Rzut karny — możliwe przewinienie' });
+    this.hud.setFeed(true, { strap: t('Rzut karny — możliwe przewinienie') });
     w?.postfx?.setGrade?.({ saturation: 0.62, tint: [0.9, 1.02, 1.08] }, { rate: 14 });
     w?.postfx?.pulse?.('cut', 1);
     this._buildLines(this.plan);
@@ -657,7 +658,7 @@ export class VarReview {
     this.stage = 'signal';
     this.stageT = 0;
     this.hud.setStage('signal');
-    this.hud.setChip('Analiza VAR');
+    this.hud.setChip(t('Analiza VAR'));
     this._snapCam = true;
   }
 
@@ -842,8 +843,8 @@ export class VarReview {
       head: aStart,
       idx: 0,
       shots: [
-        { id: 'wide', label: 'Kamera 2 · szeroko', t0: aStart, t1: tF },
-        { id: 'close', label: 'Kamera 5 · zbliżenie', t0: bStart, t1: Math.max(bStart + 0.1, bEnd) },
+        { id: 'wide', label: t('Kamera 2 · szeroko'), t0: aStart, t1: tF },
+        { id: 'close', label: t('Kamera 5 · zbliżenie'), t0: bStart, t1: Math.max(bStart + 0.1, bEnd) },
       ],
       freezeT: 0,
       frozen: false,
@@ -1055,8 +1056,8 @@ export class VarReview {
     this.lines.build(segs, [{ x: c.x, z: c.z, r: 0.95, color: YELLOW }], c);
     // the comic precision: how deep in the box (pitch metres, "+" = inside)
     const depth = Math.abs(c.x) - Math.abs(front);
-    const txt = `${depth >= 0 ? '+' : '−'}${Math.abs(depth).toFixed(2).replace('.', ',')} m`;
-    this.hud.setFeed(true, { strap: `Linia pola karnego: ${txt} · kontakt?` });
+    const txt = `${depth >= 0 ? '+' : '−'}${Math.abs(depth).toFixed(2).replace('.', isEn ? '.' : ',')} m`;
+    this.hud.setFeed(true, { strap: t('Linia pola karnego: {txt} · kontakt?', { txt }) });
   }
 
   // -------------------------------------------------------------------------
