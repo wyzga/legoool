@@ -15,8 +15,14 @@
 // pressing shoot again) -> wind-up -> strike -> freeze-frame -> ball flight (chase camera, then a
 // reverse shot from inside the goal; the scripted keeper dives, his arms break into bricks) ->
 // goal (front-of-goal net shot) -> normal goal flow (celebrations start when we hand back the
-// camera). The shot always scores at the chosen spot: a real physics launch solved to cross the
-// goal line at the reticle with a slight curl, keeper contacts / interceptions disabled.
+// camera). A real physics launch solved to cross the goal line at the chosen spot with a slight curl,
+// keeper contacts / interceptions disabled (the keeper is scripted).
+//
+// Skill and risk (game/superShotRisk.js, red only, not the LEGENDA): the reticle sways a little while he
+// aims (less with a higher SHO, more the longer he waits); where it is at the release decides: near the posts
+// / the bar it pays off but can clip the woodwork or go wide / over, central is safe from missing but the
+// keeper can save it (~75 % goals for a reasonable aim). The miss / save plays through the atomic volley's
+// no-goal flow (_atomOut: _atomMissStep / _atomSave / _atomStop). The stars are spent either way.
 //
 // Engine hooks (small, see matchEngine.js): engine.onFullCharge(player) -> bool, engine.userControlLock,
 // player.scripted (AI skips it), ball.superShot (no keeper contact / pickups).
@@ -40,12 +46,13 @@
 //   - the ATOMOWE UDERZENIE (the 'juggle' look, also the LEGENDA's 'atom') hangs at the top of the leap with a
 //     closing ring (superShotVariants.js): perfect = "Nie do obrony!" (extra FX), good = as before, early /
 //     late = ATOM_QTE.P_GOAL it still goes in, else the post / the bar / the keeper's save (_atomStop: no goal,
-//     the camera holds on it and hands back, play goes on). Otherwise the red super shot always scores.
+//     the camera holds on it and hands back, play goes on); on top of the aim's outcome (mergeAtom).
 //
 // Debug: ?supershot=fill keeps the stars full; ?debug=1 exposes window.__superShot
 // (fill(), status(), aimAt(y, z), fire(), forceVariant('classic' | 'juggle' | 'one2' | 'legend' |
 // 'legend-atom' | 'legend-rajd'), autoAtom(offsetSec from the sweet spot | null), forceAtomOutcome('goal' |
-// 'post' | 'bar' | 'save' | null), autoRajd('hit' | 'miss' | [true, false, ...] | null)).
+// 'post' | 'bar' | 'save' | null), autoRajd('hit' | 'miss' | [true, false, ...] | null), forceRisk('goal' | 'save' |
+// 'post' | 'bar' | 'wide' | 'over' | null), sway(false: the reticle holds still)).
 //
 // The class is also the base of the rival's (blue AI) super shot at our goal — rivalSuperShot.js:
 // constructed with team 'blue' (+ the red instance's fx / sfx / hud shared), it overrides the stars,
@@ -65,6 +72,7 @@ import { HEAD_POP_P, shotChoices, choicePressed, variantKinds, pickFrom } from '
 import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
 import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt, setLegendRunResults, legendRunFinale } from './legendRun.js';
 import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET } from './superQte.js';
+import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, riskOdds, isSuperMiss } from './superShotRisk.js';
 import { SuperQteHud } from '../ui/superQteHud.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 import { t } from '../i18n.js';
@@ -184,6 +192,11 @@ export class SuperShot {
     this._autoRajd = null;
     this._atomOut = null;
     this._atomGrade = null;
+    this._risk = null; // the aim's outcome at the release (superShotRisk.js; null: the LEGENDA / the rival)
+    this._forcedRisk = null;
+    this._sway = null;
+    this._swayOn = true;
+    this._shown = { y: 0, z: 0 };
 
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
@@ -298,6 +311,9 @@ export class SuperShot {
       hidden: this._hidden ? this._hidden.length : 0,
       atom: this._var?.atom ? { grade: this._var.atom.grade, outcome: this._var.atom.outcome, ring: Boolean(this._var.atom.shown && !this._var.atom.grade) } : null,
       atomOut: this._atomOut,
+      risk: this._risk,
+      riskOdds: this._riskOdds || null,
+      shown: this.phase === 'aim' && this._sway ? { y: +this._shown.y.toFixed(2), z: +this._shown.z.toFixed(2) } : null,
       rajdRes: this._rajdPlan ? this._rajdPlan.res.slice() : null,
       rajdFinale: this._rajdFinale?.tier || null,
       rajdPrompt: this._rajdJudge && this._rajdPlan ? this._rajdJudge.current(this.t) : -1,
@@ -321,6 +337,18 @@ export class SuperShot {
     this._autoRajd = v === 'hit' || v === 'miss' || Array.isArray(v) ? v : null;
     if (this._rajdJudge) this._rajdJudge.auto = this._autoRajd;
     return this._autoRajd;
+  }
+
+  /** Debug: the aim's outcome whatever the release point ('goal' | 'save' | 'post' | 'bar' | 'wide' | 'over'; null = rolled). */
+  forceRisk(o) {
+    this._forcedRisk = ['goal', 'save', 'post', 'bar', 'wide', 'over'].includes(o) ? o : null;
+    return this._forcedRisk;
+  }
+
+  /** Debug: the reticle's sway on / off. */
+  sway(on = true) {
+    this._swayOn = Boolean(on);
+    return this._swayOn;
   }
 
   /** Debug: put the reticle somewhere. */
@@ -435,6 +463,9 @@ export class SuperShot {
     this._woodHit = false;
     this._rajdJudge = null;
     this._rajdFinale = null;
+    this._risk = null;
+    this._riskOdds = null;
+    this._sway = null;
     this.qteHud?.reset();
 
     e.userControlLock = true;
@@ -480,6 +511,20 @@ export class SuperShot {
     if (this.shooterVisual) this.shooterVisual.poseOverride = (v) => this._poseShooter(v);
     this.gkVisual = w.playerById?.get(gk.id) || null;
     this._offerChoices(p);
+    // the reticle sways (superShotRisk.js): not for the LEGENDA (its own QTEs) nor the rival's shot
+    this._sway = this.team === 'red' && !this._choice?.legend ? { seed: swaySeed(), sho: p.stats?.sho } : null;
+    this._shown.y = this.aim.y;
+    this._shown.z = this.aim.z;
+  }
+
+  /** Where the reticle is now (the steered aim + the sway). */
+  _shownAim() {
+    const a = this.aim;
+    const sw = this._sway;
+    const off = sw && this._swayOn ? swayOffset(sw.seed, this.t, swayAmp(sw.sho, this.t)) : null;
+    this._shown.y = clamp(a.y + (off?.y || 0), 0.3, PITCH.GOAL_HEIGHT + 0.4);
+    this._shown.z = clamp(a.z + (off?.z || 0), -PITCH.GOAL_HALF_WIDTH - 0.6, PITCH.GOAL_HALF_WIDTH + 0.6);
+    return this._shown;
   }
 
   /**
@@ -560,10 +605,11 @@ export class SuperShot {
     a.z = clamp(a.z, -T.TARGET_Z_MAX, T.TARGET_Z_MAX);
     a.y = clamp(a.y, T.TARGET_Y_MIN, T.TARGET_Y_MAX);
 
+    const sh = this._shownAim();
     let hot = 0;
-    for (const c of CORNERS) hot = Math.max(hot, clamp(1 - Math.hypot(c.y - a.y, c.z - a.z) / 1.0, 0, 1));
-    const path = this._previewPath(a.y, a.z);
-    this.fx.setReticle(a.y, a.z, hot, path);
+    for (const c of CORNERS) hot = Math.max(hot, clamp(1 - Math.hypot(c.y - sh.y, c.z - sh.z) / 1.0, 0, 1));
+    const path = this._previewPath(sh.y, sh.z);
+    this.fx.setReticle(sh.y, sh.z, hot, path);
     const info = this.engine.getGamepadInfo?.();
     this.hud.setDevice(input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
     if (ch) this.hud.setChoices(ch.list, ch.idx, input); // rebuilt only when the device changes
@@ -674,9 +720,10 @@ export class SuperShot {
   _fire() {
     const e = this.engine;
     const s = this.shooter;
+    const shown = this._sway ? { ...this._shownAim() } : { y: this.aim.y, z: this.aim.z };
     this.phase = 'windup';
     this.t = 0;
-    this.target = { y: this.aim.y, z: this.aim.z };
+    this.target = { y: shown.y, z: shown.z };
     this.hud.hideAim();
     this.hud.title(false);
     this.hud.cine(true);
@@ -720,6 +767,17 @@ export class SuperShot {
     const chosen = this._choice ? this._choice.list[this._choice.idx] : null;
     const chosenLegend = this._choice?.legend ? chosen : null;
     this._choice = null;
+    // skill and risk (superShotRisk.js): where the reticle was at the release decides; the LEGENDA keeps its own QTEs
+    this._risk = null;
+    if (this.team === 'red' && !this.legend) {
+      const sho = s.stats?.sho;
+      const pt = releasePoint(shown, sho);
+      this._riskOdds = riskOdds(pt, { sho, gk: gk.stats?.gk });
+      this._risk = this._forcedRisk || riskOutcome(pt, { sho, gk: gk.stats?.gk });
+      this.target = riskTarget(this._risk, pt);
+      // the save / miss plays through the atomic volley's no-goal flow (the juggle merges it with its ring)
+      this._atomOut = this._risk;
+    }
     if (this.legend) {
       // the ATOMOWE UDERZENIE or the RAJD LEGENDY (needs somebody to beat): the player's pick
       const want = chosenLegend || this._forcedLegendKind || (Math.random() < RAJD_CHANCE ? 'rajd' : 'atom');
@@ -1150,7 +1208,7 @@ export class SuperShot {
     s.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     s.animState = 'kick';
     e.stats.shots[this.team] += 1;
-    e.stats.onTarget[this.team] += 1;
+    if (!isSuperMiss(this._atomOut)) e.stats.onTarget[this.team] += 1;
     e._emitEvent?.({ type: 'shot', kind: 'super', team: this.team, power: 1, playerId: s.id, pos: { ...s.pos } });
     e.rumble?.({ duration: 520, strong: 1, weak: 1 });
 
@@ -1539,6 +1597,12 @@ export class SuperShot {
     const e = this.engine;
     if (e.paused) return this.timeScale;
     if (PRE_GOAL.has(this.phase) && e.phase !== 'playing' && e.phase !== 'goal') {
+      if (this.phase === 'flight' && this._atomOut && this._atomOut !== 'goal') {
+        // the miss went out of play (wide / over / a parry round the post): its banner, then the restart's camera
+        if (!this._atomEnd) this._atomStop(this._missText(this._atomOut));
+        this._atomRelease();
+        return 1;
+      }
       this.cancel();
       return 1;
     }
@@ -1778,7 +1842,11 @@ export class SuperShot {
       const b = e.ball;
       const atKeeper = this.plan && (b.pos.x - this.gkX) * this.D >= -0.35;
       if (out === 'save' && atKeeper) this._atomSave();
-      else if (out !== 'save' && (this._woodHit || (this.plan && this.flightSim > this.plan.tContact + 0.5) || (this.flightSim > 0.15 && this.D * b.vel.x < 0))) {
+      else if ((out === 'wide' || out === 'over') && (this.D * b.pos.x > HL - 0.2 || (this.plan && this.flightSim > this.plan.tContact + 0.25))) {
+        this._atomStop(this._missText(out)); // past the keeper, on its way wide / over (the aim's miss)
+      } else if (out === 'wide' || out === 'over') {
+        // still on its way
+      } else if (out !== 'save' && (this._woodHit || (this.plan && this.flightSim > this.plan.tContact + 0.5) || (this.flightSim > 0.15 && this.D * b.vel.x < 0))) {
         this._atomStop(out === 'bar' ? t('Poprzeczka!') : t('Słupek!'));
       } else if (this.flightSim > (this.plan?.tContact ?? 0.5) + 1.2) {
         this._atomStop(t('Obok!'));
@@ -1787,6 +1855,15 @@ export class SuperShot {
     }
     this._atomEnd.t += d;
     if (this._atomEnd.t >= ATOM_QTE.HOLD_MISS) this._atomRelease();
+  }
+
+  /** Banner for a super shot that stays out. */
+  _missText(out) {
+    if (out === 'wide') return t('Minimalnie obok!');
+    if (out === 'over') return t('Tuż nad poprzeczką!');
+    if (out === 'bar') return t('Poprzeczka!');
+    if (out === 'save') return t('Obronił!');
+    return t('Słupek!');
   }
 
   /** The keeper gets there: parried round the post / tipped over the bar (no arms breaking). */
@@ -1878,6 +1955,8 @@ export class SuperShot {
     this._atomOut = null;
     this._atomEnd = null;
     this._woodHit = false;
+    this._risk = null;
+    this._sway = null;
     if (this.debugFill) this.stars = T.STARS;
   }
 
@@ -2023,6 +2102,8 @@ export class SuperShot {
     this._atomOut = null;
     this._atomEnd = null;
     this._rajdJudge = null;
+    this._risk = null;
+    this._sway = null;
   }
 
   // ===========================================================================

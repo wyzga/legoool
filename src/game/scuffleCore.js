@@ -18,6 +18,7 @@ import { yawFromDir, lerpAngle } from './ai.js';
 import { bookPlayer } from './fouls.js';
 import { releaseSetPieceHold } from './setPieces.js';
 import { RhythmDuel, RHYTHM_TUNING } from './scuffleRhythm.js';
+import { sequenceGapOpen } from './sequenceGap.js';
 
 export const SCUFFLE_TUNING = Object.freeze({
   // When
@@ -175,6 +176,7 @@ export class ScuffleCore {
     const forced = this.always || this._forceNext;
     this._forceNext = false;
     if (!forced && (e.clockSec || 0) - this._lastClock < cooldown) return false;
+    if (!forced && !sequenceGapOpen(e)) return false; // spaced from the last sequence (sequenceGap.js)
     if (!forced && !this._isHard(evt)) return false;
     this.phase = 'armed';
     this.t = 0;

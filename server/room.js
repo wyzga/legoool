@@ -12,6 +12,7 @@ import { ServerSuperDirector } from './superDirector.js';
 import { ServerScuffleDirector } from './scuffleDirector.js';
 import { ServerVarDirector } from './varDirector.js';
 import { ServerDuelDirector } from './duelDirector.js';
+import { trackSequences } from '../src/game/sequenceGap.js';
 import { CLUBS } from '../src/fortress/clubs.js';
 import { ONLINE_WEATHER_CHOICES, rollWeatherPlan } from '../src/game/weatherRules.js';
 
@@ -641,6 +642,12 @@ export class MatchRoom {
         this.engine.update(simDt);
         this.superDirector.update(SIM_DT);
         this.duelDirector?.postStep(SIM_DT, simDt);
+        // the gap between slow-motion sequences (sequenceGap.js; the SUPER ODBIÓR lunge is not one)
+        const sseq = this.superDirector.seq;
+        trackSequences(
+          this.engine,
+          Boolean((sseq && sseq.kind !== 'super_tackle') || this.duelDirector?.active || this.scuffleDirector?.active || this.varDirector?.active)
+        );
         const st = this.engine.getState();
         this.matchStats.update(st, simDt);
         if (st.phase === 'fulltime' && !(st.whistleWindDown > 0) && !this._summarySent) {

@@ -27,6 +27,7 @@ import {
   solveLaunch,
 } from './oneOnOneCore.js';
 import { LineClearCore, LINE_CLEAR_TUNING } from './lineClearCore.js';
+import { sequenceGapLeft } from './sequenceGap.js';
 import { DuelHud } from '../ui/duelHud.js';
 import { getSurname } from '../ui/playerHelpers.js';
 import { t } from '../i18n.js';
@@ -284,7 +285,7 @@ export class Duels {
     const e = this.engine;
     const api = {
       _owner: this,
-      status: () => ({ one: this.one.status(), line: this.line.status(), timeScale: this.timeScale }),
+      status: () => ({ one: this.one.status(), line: this.line.status(), timeScale: this.timeScale, gapLeft: sequenceGapLeft(e) }),
       always: (on = true) => {
         this.one.always = Boolean(on);
         this.line.always = Boolean(on);
@@ -302,7 +303,7 @@ export class Duels {
         this._autoPress = sec;
       },
       /** A red attacker clear through on the blue goal, the blue outfield far behind. */
-      stageOne: ({ dist = 14, z = 2 } = {}) => {
+      stageOne: ({ dist = 12.5, z = 2 } = {}) => {
         setSidesSwapped(e.sidesSwapped);
         const dir = attackDir('red');
         const gx = dir * HL;

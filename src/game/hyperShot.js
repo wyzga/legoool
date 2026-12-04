@@ -30,6 +30,7 @@ import { PITCH, BALL_RADIUS, GK_TUNING } from './constants.js';
 import { launchBall, predictBallCrossing, setBallTouch, AIR_DRAG, GRAVITY } from './physics.js';
 import { yawFromDir } from './ai.js';
 import { attackDir } from './sides.js';
+import { sequenceGapOpen } from './sequenceGap.js';
 import { SuperShotAudio } from './superShotAudio.js';
 import { HyperShotFx } from '../scene/hyperShotFx.js';
 import { HyperShotHud } from '../ui/hyperShotHud.js';
@@ -557,6 +558,7 @@ export class HyperShot {
     e._setControlled?.(recv.id);
     e._emitEvent?.({ type: 'kick', kind: 'lob', team: 'red', power: 0.62, playerId: passer.id, pos: { ...passer.pos } });
     this._stageKind = force ? kind : null;
+    this._stageForce = Boolean(force); // the staged cross skips the gap between sequences
     return { M, F, v };
   }
 
@@ -668,6 +670,7 @@ export class HyperShot {
     const b = e.ball;
     if (this.cooldown > 0 || e.phase !== 'playing' || e.paused || e.setPiece || e.userControlLock) return;
     if (this.isBusy?.()) return;
+    if (!this._stageForce && !sequenceGapOpen(e)) return; // spaced from the last sequence (sequenceGap.js)
     if (e.spQte?.kind === 'header' && !e.spQte.done) return; // a set-piece header duel owns this ball
     if (this.hasCharge && !this.hasCharge()) return; // no SUPER stars, no hiper strzał
     if (!b || b.ownerId || b.superShot || b.shotInFlight || b.lastTouchTeam !== 'red') return;
@@ -710,6 +713,7 @@ export class HyperShot {
     this._woodwork = false;
     this._autoFired = false;
     this.cooldown = T.COOLDOWN;
+    this._stageForce = false;
     this.postSim = 0;
     e.userControlLock = true;
     e._resetShotCharge?.();

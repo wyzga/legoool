@@ -39,6 +39,7 @@ import {
   easeInOut,
 } from './superShotPaths.js';
 import { ATOM_QTE, ATOM_OPEN, ATOM_SWEET, ATOM_END, atomClock, atomGrade, atomOutcome, atomRing, woodworkTarget } from './superQte.js';
+import { mergeAtom } from './superShotRisk.js';
 import { t } from '../i18n.js';
 
 export { VARIANT_TUNING, variantDuration };
@@ -229,7 +230,8 @@ function atomStep(ss, st, acts) {
   }
   if (!pressed && rt < ATOM_END) return false;
   q.grade = atomGrade(pressed ? rt - ATOM_SWEET : null);
-  q.outcome = ss._forcedAtomOut || atomOutcome(q.grade);
+  // on top of the aim's outcome (superShotRisk.js; ss._risk null for the LEGENDA: the timing alone)
+  q.outcome = ss._forcedAtomOut || mergeAtom(ss._risk, q.grade, atomOutcome(q.grade));
   ss._atomGrade = q.grade;
   ss._atomOut = q.outcome;
   ss.qteHud?.hideRing();
