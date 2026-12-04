@@ -41,23 +41,38 @@
     <meta name="twitter:image:alt" content="Rodado cieszy się z gola na nocnym stadionie Wisły — HEJ WISŁA GOOOL!" />
     <link rel="icon" type="image/svg+xml" href="/assets/brand/wisla-crest.svg" />
 
-    <!-- Key art paints before the JS bundle: one preload per orientation, matching the <picture> sources -->
-    <link
-      rel="preload"
-      as="image"
-      type="image/webp"
-      href="/assets/keyart/keyart-wide.webp"
-      media="(orientation: landscape)"
-      fetchpriority="high"
-    />
-    <link
-      rel="preload"
-      as="image"
-      type="image/webp"
-      href="/assets/keyart/keyart-wide-mobile.webp"
-      media="(orientation: portrait)"
-      fetchpriority="high"
-    />
+    <!-- Key art paints before the JS bundle: one preload per orientation, matching the <picture> sources.
+         The art follows the season (src/ui/menuArt.js, same rule): keyart-xmas during the Christmas season
+         (3-26 December, ?xmas=1/0 forces it), keyart-rain otherwise. -->
+    <script>
+      (function () {
+        var name = 'keyart-rain';
+        try {
+          var q = new URLSearchParams(location.search).get('xmas');
+          var d = new Date();
+          var md = (d.getMonth() + 1) * 100 + d.getDate();
+          var on = q === '1' ? true : q === '0' ? false : md >= 1203 && md <= 1226;
+          if (on) name = 'keyart-xmas';
+        } catch (e) {}
+        var link = document.querySelector('link[rel="manifest"]');
+        var dir = link ? new URL('.', link.href).pathname : '/';
+        var base = dir + 'assets/keyart/' + name;
+        window.__hwgKeyart = { name: name, base: base };
+        [
+          [base + '.webp', '(orientation: landscape)'],
+          [base + '-mobile.webp', '(orientation: portrait)'],
+        ].forEach(function (p) {
+          var l = document.createElement('link');
+          l.rel = 'preload';
+          l.as = 'image';
+          l.type = 'image/webp';
+          l.href = p[0];
+          l.media = p[1];
+          l.setAttribute('fetchpriority', 'high');
+          document.head.appendChild(l);
+        });
+      })();
+    </script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1045,19 +1060,20 @@
         })();
       </script>
       <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
-        <picture class="loading-art">
-          <source media="(orientation: portrait)" srcset="/assets/keyart/keyart-wide-mobile.webp" type="image/webp" />
-          <source media="(orientation: landscape)" srcset="/assets/keyart/keyart-wide.webp" type="image/webp" />
-          <img
-            src="/assets/keyart/keyart-wide.jpg"
-            alt=""
-            width="1920"
-            height="1080"
-            decoding="async"
-            fetchpriority="high"
-            onerror="this.closest('picture').remove()"
-          />
-        </picture>
+        <script>
+          // the seasonal key art picked in <head> (window.__hwgKeyart)
+          (function () {
+            var b = (window.__hwgKeyart && window.__hwgKeyart.base) || '/assets/keyart/keyart-rain';
+            document.write(
+              '<picture class="loading-art">' +
+                '<source media="(orientation: portrait)" srcset="' + b + '-mobile.webp" type="image/webp" />' +
+                '<source media="(orientation: landscape)" srcset="' + b + '.webp" type="image/webp" />' +
+                '<img src="' + b + '.jpg" alt="" width="1920" height="1080" decoding="async" fetchpriority="high"' +
+                ' onerror="this.closest(\'picture\').remove()" />' +
+                '</picture>'
+            );
+          })();
+        </script>
         <div class="loading-scrim" aria-hidden="true"></div>
         <div class="loading-copy">
           <img class="loading-crest" src="/assets/brand/wisla-crest.svg" alt="" width="1200" height="1706" />

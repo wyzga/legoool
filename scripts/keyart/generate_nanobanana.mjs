@@ -4,7 +4,7 @@
  * guided by reference renders of our own "Klocuch" figure. The plates are text-free: the real
  * logo, crest and copy are composited afterwards by build.mjs --plates <dir> (compose.mjs).
  *
- * API key: never hard-coded and never printed. Put it in a file and pass its path in
+ * API key: never hard-coded and never printed. Read from GEMINI_API_KEY, or put it in a file and pass its path in
  * GEMINI_API_KEY_FILE (or --key-file <path>). It is sent only in the x-goog-api-key header.
  *
  * Usage:
@@ -42,7 +42,8 @@ const tag = arg("tag", "");
 
 function apiKey() {
   const file = arg("key-file") || process.env.GEMINI_API_KEY_FILE;
-  if (!file) throw new Error("Set GEMINI_API_KEY_FILE=<path to a file with the key> (or --key-file)");
+  if (!file && process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
+  if (!file) throw new Error("Set GEMINI_API_KEY_FILE=<path to a file with the key> (or --key-file, or GEMINI_API_KEY)");
   return fs.readFileSync(file, "utf8").trim();
 }
 

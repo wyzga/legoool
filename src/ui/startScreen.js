@@ -6,12 +6,15 @@
 import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { renderControlsTableHtml } from './controlsReference.js';
+import { menuArtName } from './menuArt.js';
 import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
 import { t, LANG, setLang } from '../i18n.js';
 
 // game version, bottom-right (vite.config.js: package.json "version" + the commit it was built from)
 const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
 const APP_BUILD = typeof __APP_BUILD__ !== 'undefined' ? __APP_BUILD__ : '';
+// key art behind the menu: Christmas season art until 26 December, then the rain celebration (menuArt.js)
+const MENU_ART = menuArtName();
 
 // PL / EN flags for the language switch (top-right tools); inline SVG, since Windows has no emoji flags
 const FLAG_SVG = {
@@ -366,9 +369,9 @@ export class StartScreen {
 
     this.el.innerHTML = `
       <picture class="sm-art" aria-hidden="true">
-        <source media="(orientation: portrait)" srcset="${base}assets/keyart/keyart-wide-mobile.webp" type="image/webp" />
-        <source media="(orientation: landscape)" srcset="${base}assets/keyart/keyart-wide.webp" type="image/webp" />
-        <img src="${base}assets/keyart/keyart-wide.jpg" alt="" width="1920" height="1080" decoding="async" />
+        <source media="(orientation: portrait)" srcset="${base}assets/keyart/${MENU_ART}-mobile.webp" type="image/webp" />
+        <source media="(orientation: landscape)" srcset="${base}assets/keyart/${MENU_ART}.webp" type="image/webp" />
+        <img src="${base}assets/keyart/${MENU_ART}.jpg" alt="" width="1920" height="1080" decoding="async" />
       </picture>
       <div class="sm-scrim" aria-hidden="true"></div>
       <div class="sm-edge-stripe" aria-hidden="true"></div>

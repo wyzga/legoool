@@ -689,6 +689,27 @@
     height: 34px;
   }
 
+  /* narrow screens: flags only (square buttons), so the tool bar clears the crest */
+  .sm-lang-btn {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .sm-lang-code {
+    display: none;
+  }
+
+  .sm-tool-btn[data-action='peek'] {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .sm-tool-btn[data-action='peek'] > span {
+    display: none;
+  }
+
   .sm-tool-btn .kc {
     display: none;
   }
