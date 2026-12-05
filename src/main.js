@@ -1732,9 +1732,9 @@ async function bootstrap() {
         // Skip hidden 3D stadium rendering behind opaque full-screen menus (prevents mobile GPU heat/throttling)
         const opaqueMenu =
           (appMode === 'menu' && startScreen?.visible && !startScreen.stadiumPeek) ||
-          (appMode === 'online_lobby' && onlineScreen?.visible);
-        const overlayMenu =
-          isMobileBg && ((appMode === 'draft' && !draftScreen?.minimized) || appMode === 'fortress');
+          (appMode === 'online_lobby' && onlineScreen?.visible) ||
+          appMode === 'draft'; // the draft has its own static backdrop now
+        const overlayMenu = isMobileBg && appMode === 'fortress';
         if (!opaqueMenu) {
           if (overlayMenu) {
             // Behind Draft / Twierdza overlays on mobile (where liveMinifig also runs), throttle background stadium to ~15fps

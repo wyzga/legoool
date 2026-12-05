@@ -336,47 +336,16 @@ img[hidden] {
   grid-template-rows: auto minmax(0, 1fr) auto;
   /* one column no wider than the window: a long top bar wraps instead of pushing the right side off-screen */
   grid-template-columns: minmax(0, 1fr);
-  background: linear-gradient(180deg, rgba(4, 12, 29, 0.5) 0%, rgba(4, 12, 29, 0.72) 100%);
+  /* a static backdrop in the start menu's style (no live 3D stadium behind the draft):
+     brick studs over the navy-to-blue glow, a floodlight top left, a faint red and white sash */
+  background:
+    linear-gradient(115deg, transparent 0 58%, rgba(200, 16, 46, 0.16) 58% 63%, rgba(255, 255, 255, 0.07) 63% 64.2%, transparent 64.2%),
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.045) 0 30%, rgba(0, 0, 0, 0.14) 34%, transparent 38%) 0 0 / 30px 30px,
+    radial-gradient(48% 60% at 8% -6%, rgba(226, 236, 255, 0.22) 0%, rgba(120, 160, 255, 0.08) 40%, transparent 70%),
+    radial-gradient(70% 90% at 80% 34%, rgba(64, 120, 255, 0.4) 0%, rgba(64, 120, 255, 0) 62%),
+    radial-gradient(120% 100% at 74% 40%, #1d47a8 0%, #12317f 26%, #0b2163 46%, #071538 72%, #040c1d 100%);
+  background-color: #040c1d;
   pointer-events: auto;
-}
-
-.draft-shell.is-minimized {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding-bottom: 28px;
-  background: transparent;
-  pointer-events: none;
-}
-
-.draft-shell.is-minimized .draft-topbar,
-.draft-shell.is-minimized .draft-body,
-.draft-shell.is-minimized .draft-footer {
-  display: none;
-}
-
-.draft-restore-btn {
-  display: none;
-  pointer-events: auto;
-  align-items: center;
-  gap: 10px;
-  height: 48px;
-  padding: 0 18px 0 16px;
-  border: 0;
-  background: var(--ink);
-  color: var(--white);
-  font-size: 15px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-}
-
-.draft-restore-btn:hover {
-  background: var(--ink-700);
-}
-
-.draft-shell.is-minimized .draft-restore-btn {
-  display: inline-flex;
 }
 
 /* --- Top bar --- */
@@ -543,7 +512,6 @@ img[hidden] {
   }
 }
 
-.stadium-peek-btn,
 .action-btn {
   display: inline-flex;
   align-items: center;
@@ -559,7 +527,6 @@ img[hidden] {
   white-space: nowrap;
 }
 
-.stadium-peek-btn:hover,
 .action-btn:hover {
   background: var(--ink-700);
   border-color: rgba(255, 255, 255, 0.45);
@@ -2701,13 +2668,6 @@ body.match-paused .replay-wipe * {
     display: contents;
   }
 
-  .stadium-peek-btn {
-    order: 1;
-    margin-left: auto;
-    height: 36px;
-    padding: 0 10px;
-  }
-
   .draft-topbar .gamepad-pill {
     display: none !important;
   }
@@ -3302,15 +3262,6 @@ body.is-touch .pause-controls {
     font-size: 10.5px;
   }
 
-  .stadium-peek-btn {
-    order: 0;
-    margin-left: 0;
-    height: 26px;
-    padding: 0 7px;
-    font-size: 11px;
-    gap: 4px;
-  }
-
   /* --- Draft body: true 3-column horizontal layout (Red bench | Roster | Blue bench) --- */
   .draft-body {
     display: grid;
@@ -3755,12 +3706,8 @@ body.is-touch .pause-controls {
   }
 }
 
-/* Very narrow landscape (iPhone SE / small phones): Stadion button goes icon-only */
+/* Very narrow landscape (iPhone SE / small phones) */
 @media (max-height: 540px) and (max-width: 700px) and (orientation: landscape) {
-  .stadium-peek-btn > span:not([class]) {
-    display: none;
-  }
-
   .draft-body {
     grid-template-columns: minmax(126px, 21vw) minmax(0, 1fr) minmax(126px, 21vw);
   }
@@ -4616,8 +4563,7 @@ body.is-touch .draft-sound-key {
    ========================================================================== */
 @media (max-height: 540px) and (orientation: landscape) {
   /* Draft top bar */
-  .draft-menu-back-btn,
-  .stadium-peek-btn {
+  .draft-menu-back-btn {
     height: 30px;
     font-size: 12px;
   }

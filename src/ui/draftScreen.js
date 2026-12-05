@@ -82,7 +82,6 @@ export class DraftScreen {
     this.halfDurationSec = 120;
     this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | variable | random (resolved at kickoff)
     this.drawRule = 'pens'; // Remis (friendly): 'draw' stays a draw | 'pens' penalty shootout (shootout.js)
-    this.minimized = false;
     this.noticeText = '';
     this.noticeTone = '';
     this._noticeTimer = null;
@@ -458,24 +457,6 @@ export class DraftScreen {
       this._syncGamepadUi(false);
     }
 
-    if (nav.select) {
-      this.minimized = !this.minimized;
-      this.rootEl.classList.toggle('is-minimized', this.minimized);
-      return;
-    }
-
-    if (this.minimized) {
-      if (nav.start) {
-        this.minimized = false;
-        this.rootEl.classList.remove('is-minimized');
-        this._fillRemainingAndStart();
-      } else if (nav.confirm || nav.cancel) {
-        this.minimized = false;
-        this.rootEl.classList.remove('is-minimized');
-      }
-      return;
-    }
-
     if (nav.start) {
       this._fillRemainingAndStart();
       return;
@@ -572,12 +553,6 @@ export class DraftScreen {
     if (!target) return;
 
     const action = target.dataset.action;
-
-    if (action === 'toggle-minimize') {
-      this.minimized = !this.minimized;
-      this.rootEl.classList.toggle('is-minimized', this.minimized);
-      return;
-    }
 
     if (action === 'set-difficulty') {
       this.difficulty = target.dataset.value || 'normal';
@@ -953,7 +928,6 @@ export class DraftScreen {
     const prevScrollTop = this.rootEl.querySelector('.roster-grid')?.scrollTop ?? 0;
     const prevBodyScrollTop = this.rootEl.querySelector('.draft-body')?.scrollTop ?? 0;
     this.rootEl.dataset.activeTeam = this.activeTeam;
-    this.rootEl.classList.toggle('is-minimized', this.minimized);
 
     const { isReady } = this._getCounts();
     const filteredRoster = this._getFilteredRoster();
@@ -1013,10 +987,6 @@ export class DraftScreen {
     const pg = (btn) => `<span class="pad-only">${this._pad(btn)}</span>`;
 
     this.rootEl.innerHTML = `
-      <button type="button" class="draft-restore-btn" data-action="toggle-minimize">
-        ${icon('back')}<span>${t('Wróć do składów')}</span>${pg('back')}
-      </button>
-
       <header class="draft-topbar">
         ${
           !this.isFortress && this.onBackToMenu
@@ -1025,7 +995,6 @@ export class DraftScreen {
         }
         <div class="wordmark" aria-label="Hej Wisła GOOOL!">
           <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
-          <img class="wordmark-logo" src="${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool-h128.webp" srcset="${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool-h64.webp 1x, ${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool-h128.webp 2x, ${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool-h192.webp 3x" alt="" width="221" height="128" decoding="async" />
         </div>
         <h1 class="draft-heading">${this.isFortress ? t('Twierdza · mecz {n}/{total}', { n: this.fortress.matchNo, total: this.fortress.total }) : t('Wiślacki mecz')}</h1>
 
@@ -1042,12 +1011,6 @@ export class DraftScreen {
             <span class="setting-label" id="draft-lbl-weather">${t('Pogoda')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-weather">${weatherHtml}</div>
           </div>
-          <button
-            type="button"
-            class="stadium-peek-btn"
-            data-action="toggle-minimize"
-            title="${t('Ukryj panel i obejrzyj stadion')}"
-          >${icon('eye')}<span>${t('Stadion')}</span>${pg('back')}</button>
           <button
             type="button"
             class="draft-sound-btn ${this.muted ? 'is-muted' : ''}"
@@ -1248,7 +1211,6 @@ export class DraftScreen {
   }
 
   show() {
-    this.minimized = false;
     this.containerEl.classList.remove('hidden');
     this._anim.enter = true;
     this._anim.roster = true;

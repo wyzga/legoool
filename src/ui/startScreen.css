@@ -313,13 +313,6 @@
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
 }
 
-.sm-logo {
-  display: block;
-  width: auto;
-  height: clamp(48px, 7vh, 70px);
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.5));
-}
-
 .sm-kicker {
   align-self: center;
   margin-left: 6px;
@@ -694,7 +687,6 @@
   }
 }
 
-
 /* Top-right utility bar (install, sound, language, gamepad badge) */
 .sm-tools {
   position: absolute;
@@ -799,7 +791,6 @@
   opacity: 1;
   filter: none;
 }
-
 
 .sm-pad-only {
   display: none;
@@ -972,110 +963,6 @@
   color: var(--white);
 }
 
-
-/* ==========================================================================
-   ZASADY: the rules card (same modal frame as STEROWANIE)
-   ========================================================================== */
-.sm-rules-card {
-  width: min(940px, 100%);
-}
-
-.sm-rules-body {
-  display: grid;
-  gap: 18px;
-}
-
-.sm-rules-sec h3 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 8px;
-  color: #fff;
-  font-size: 19px;
-  font-stretch: 68%;
-  font-style: italic;
-  font-weight: 900;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.sm-rules-sec h3 .ico {
-  width: 20px;
-  height: 20px;
-  color: var(--red-ink, #ff5a6e);
-}
-
-.sm-rules-sec ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 6px;
-}
-
-.sm-rules-sec li {
-  position: relative;
-  padding-left: 16px;
-  color: var(--text-2);
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.sm-rules-sec li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0.55em;
-  width: 6px;
-  height: 6px;
-  background: var(--red);
-}
-
-.sm-rules-sec li b {
-  color: #fff;
-}
-
-.sm-rules-powers {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.sm-power {
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--red);
-  background: rgba(10, 31, 68, 0.55);
-}
-
-.sm-power h4 {
-  margin: 0 0 6px;
-  color: #fff;
-  font-size: 16px;
-  font-stretch: 80%;
-  font-weight: 900;
-  text-transform: uppercase;
-}
-
-.sm-power p {
-  margin: 0;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.sm-power p + p {
-  margin-top: 4px;
-}
-
-.sm-power .sm-power-fill {
-  color: #a9c4ff;
-}
-
-.sm-power .sm-power-fill b {
-  color: #fff;
-}
-
 /* ==========================================================================
    Phones, portrait, small screens
    ========================================================================== */
@@ -1128,10 +1015,6 @@
 
   .sm-crest {
     height: 44px;
-  }
-
-  .sm-logo {
-    height: 40px;
   }
 
   .sm-kicker {
@@ -1244,9 +1127,6 @@
     padding: 12px 14px 16px;
   }
 
-  .sm-rules-powers {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* phones held sideways: compact text on the left, tiles in one low row */
@@ -1267,10 +1147,6 @@
 
   .sm-crest {
     height: 36px;
-  }
-
-  .sm-logo {
-    height: 34px;
   }
 
   .sm-kicker {
@@ -1446,10 +1322,6 @@
     font-size: 11px;
   }
 
-  .sm-rules-sec li,
-  .sm-power p {
-    font-size: 12px;
-  }
 }
 
 @media (pointer: coarse), (max-width: 900px) {
@@ -1484,7 +1356,6 @@
     animation: none;
   }
 }
-
 
 /* Game version, bottom-right (package.json "version" + the build's commit) */
 .sm-version {

@@ -13,6 +13,7 @@
 import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { renderControlsTableHtml } from './controlsReference.js';
+import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
 import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
@@ -83,80 +84,6 @@ const MENU_ITEMS = [
     disabled: false,
   },
 ];
-
-/** ZASADY: the rules card (facts from src/game: matchEngine, fouls, varCore, superShot, superTackle, ...). */
-function renderRulesHtml() {
-  const sec = (ico, title, items) => `
-    <section class="sm-rules-sec">
-      <h3>${icon(ico)}${title}</h3>
-      <ul>${items.map((s) => `<li>${s}</li>`).join('')}</ul>
-    </section>`;
-  const power = (title, fill, use) => `
-    <div class="sm-power">
-      <h4>${title}</h4>
-      <p class="sm-power-fill">${fill}</p>
-      <p>${use}</p>
-    </div>`;
-  return `
-    ${sec('ball', t('Mecz'), [
-      t('<b>6 na 6</b>: bramkarz i pięciu zawodników z pola. Grasz zawodnikiem z piłką albo tym, który jest najbliżej niej; bramkarzem tylko wtedy, gdy ma piłkę.'),
-      t('<b>Dwie połowy</b> po 1, 2 albo 3 minuty (do wyboru przy składach); zegar na ekranie liczy do 90 minut. Po przerwie drużyny zmieniają strony.'),
-      t('Mecz zaczynają <b>Czerwoni</b>, po golu wznawia drużyna, która straciła bramkę. Wygrywa ta, która strzeli więcej goli.'),
-      t('<b>Remis</b>: w meczu towarzyskim rzuty karne (albo remis, jeśli je wyłączysz). W Twierdzy i online: złota bramka (pierwszy gol kończy mecz), potem karne.'),
-    ])}
-    ${sec('warn', t('Przepisy'), [
-      t('<b>Nie ma spalonego.</b> Są auty, rzuty rożne, rzuty od bramki i rzuty wolne (blisko bramki z murem).'),
-      t('<b>Faul</b> to wejście w nogi przed piłką, zwłaszcza od tyłu. Wślizg jest groźniejszy niż zwykły odbiór; ostrzeżenie <b>OD TYŁU!</b> mówi, że ryzykujesz.'),
-      t('Faul w polu karnym to <b>rzut karny</b>. Żółta kartka za brutalny wślizg od tyłu albo kolejne faule, czerwona za drugą żółtą: drużyna gra w osłabieniu.'),
-      t('<b>Klockowy VAR</b> sprawdza część karnych: może je podtrzymać, odwołać albo ukarać symulację.'),
-      t('<b>Zwarcie</b> po ostrym faulu: przytrzymaj Podanie, żeby uspokoić (bez kartek), albo wciskaj w rytm, żeby odepchnąć (żółta kartka, ale +1 tarcza Super Odbioru).'),
-    ])}
-    <section class="sm-rules-sec">
-      <h3>${icon('bolt')}${t('Super Moce')}</h3>
-      <div class="sm-rules-powers">
-        ${power(
-          t('Super strzał'),
-          t('<b>3 gwiazdki.</b> +1 za każdą piłkę odebraną wślizgiem, odbiorem albo przechwytem.'),
-          t('Z piłką do 30 m od bramki przytrzymaj Strzał do pełna, wyceluj i potwierdź drugim wciśnięciem; styl wybierasz S / A / W. Trzeci super strzał w meczu budzi <b>LEGENDĘ</b>.')
-        )}
-        ${power(
-          t('Hiper strzał'),
-          t('Wymaga <b>3 gwiazdek</b> Super strzału (online bez gwiazdek).'),
-          t('Gdy górna piłka spada pod bramką, pojawia się pierścień: wciśnij Strzał w idealnym momencie. Przewrotka, nożyce, wolej albo główka.')
-        )}
-        ${power(
-          t('Super odbiór'),
-          t('<b>3 tarcze.</b> +1 za 3 podania z rzędu, +1 za zwód, który minie rywala, +1 za mocny strzał.'),
-          t('Blisko rywala z piłką: zawsze czysty odbiór bez faulu, chwila przyspieszenia do kontry i +1 gwiazdka Super strzału.')
-        )}
-        ${power(
-          t('Super obrona'),
-          t('<b>3 gwiazdki bramkarza.</b> +1 za każdą obronę.'),
-          t('Gdy rywal odpala super strzał, a Twój bramkarz ma komplet, trafiaj w pierścień. Bez gwiazdek taki strzał prawie zawsze wpada.')
-        )}
-        ${power(
-          t('Doping'),
-          t('Rośnie za zwody, odbiory, przechwyty, obrony, strzały, klepki i gole; powoli opada, a gol rywala go zbija.'),
-          t('Pełny pasek: kibice niosą drużynę, przez 7 sekund wszyscy biegają szybciej i szybciej łapią oddech.')
-        )}
-      </div>
-    </section>
-    ${sec('pad', t('Warto wiedzieć'), [
-      t('<b>Strzał</b>: przytrzymaj i puść w zielonym polu (<b>IDEALNIE!</b>); za długo = nad bramką. Wciśnij wcześniej, gdy piłka do Ciebie leci, a uderzysz z pierwszej piłki lub z woleja.'),
-      t('<b>Sprint</b> zużywa kondycję. <b>Klepka</b>: przytrzymaj Podanie albo podaj w sprincie. Zwody mijają obrońców.'),
-      t('<b>Taktyka</b> w trakcie meczu: normalnie, wysoki pressing, kontratak albo autobus pod bramką.'),
-      t('<b>Pogoda</b>: w deszczu piłka ucieka dalej, a bramkarze gorzej łapią; na śniegu piłka zwalnia, a zawodnicy wolniej się rozpędzają.'),
-    ])}
-    ${sec('tower', t('Twierdza Reymonta'), [
-      t('17 meczów u siebie z klubami w losowej kolejności. <b>Jedna porażka kończy serię.</b>'),
-      t('Remisu nie ma: złota bramka, potem karne. Wyjście z meczu liczy się jak porażka.'),
-      t('Pamiętamy obecną serię, rekord i komplet 17/17.'),
-    ])}
-    ${sec('globe', t('Gra online'), [
-      t('Mecz 1 na 1; długość połowy, pogodę, złotą bramkę i karne ustawia gospodarz pokoju.'),
-      t('Super Moce działają tak samo dla obu graczy. Rozłączenie na 15 sekund to walkower.'),
-    ])}`;
-}
 
 const STAR_PATH = 'M0 -90 L20.2 -27.8 L85.6 -27.8 L32.7 10.6 L52.9 72.8 L0 34.4 L-52.9 72.8 L-32.7 10.6 L-85.6 -27.8 L-20.2 -27.8 Z';
 
@@ -246,6 +173,7 @@ export class StartScreen {
     this.visible = false;
     this.controlsOpen = false;
     this.rulesOpen = false;
+    this.rulesTab = 0;
     this.focusIndex = 0; // index into enabled items
     this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
     this._enterTimer = null;
@@ -366,9 +294,15 @@ export class StartScreen {
     this.render();
   }
 
-  /** Arrows / d-pad scroll the open rules card. */
+  /** Next / previous tab of the open rules panel. */
+  _switchRulesTab(dir) {
+    this.rulesTab = (this.rulesTab + dir + RULE_TABS.length) % RULE_TABS.length;
+    this.render();
+  }
+
+  /** Arrows / d-pad scroll the open rules panel. */
   _scrollRules(dir) {
-    const body = this.uiEl.querySelector('.sm-rules-card .sm-controls-body');
+    const body = this.uiEl.querySelector('.jg-body');
     body?.scrollBy({ top: dir * 140, behavior: REDUCED ? 'auto' : 'smooth' });
   }
 
@@ -515,6 +449,11 @@ export class StartScreen {
       this.closeRules();
       return;
     }
+    if (action === 'rules-tab') {
+      this.rulesTab = Number(target.dataset.tab) || 0;
+      this.render();
+      return;
+    }
     if (action === 'install') {
       promptInstall();
       return;
@@ -552,9 +491,12 @@ export class StartScreen {
     }
 
     if (this.rulesOpen) {
-      if (e.code === 'Escape' || e.code === 'Backspace' || e.code === 'Enter') {
+      if (e.code === 'Escape' || e.code === 'Backspace') {
         e.preventDefault();
         this.closeRules();
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        this._switchRulesTab(e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : -1);
       } else if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ArrowUp' || e.code === 'KeyW') {
         e.preventDefault();
         this._scrollRules(e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : -1);
@@ -587,7 +529,8 @@ export class StartScreen {
       return;
     }
     if (this.rulesOpen) {
-      if (nav.cancel || nav.confirm || nav.start) this.closeRules();
+      if (nav.cancel || nav.start) this.closeRules();
+      else if (nav.dx) this._switchRulesTab(Math.sign(nav.dx));
       else if (nav.dy) this._scrollRules(Math.sign(nav.dy));
       return;
     }
@@ -654,7 +597,6 @@ export class StartScreen {
 
   render() {
     if (!this.visible) return;
-    const base = import.meta.env.BASE_URL;
     const enabled = this._enabledItems();
     const active = enabled[this.focusIndex] || enabled[0];
     const isPS = this.gamepadInfo.isPlayStation;
@@ -701,24 +643,7 @@ export class StartScreen {
         </div>`
       : '';
 
-    const rulesHtml = this.rulesOpen
-      ? `
-        <div class="sm-controls-backdrop" role="dialog" aria-modal="true" aria-labelledby="sm-rules-title">
-          <div class="sm-controls-card sm-rules-card">
-            <header class="sm-controls-head">
-              <div class="sm-controls-title-wrap">
-                ${icon('book')}
-                <h2 class="sm-controls-title" id="sm-rules-title">${t('Zasady gry')}</h2>
-              </div>
-              <button type="button" class="sm-controls-close" data-action="close-rules">
-                <span>${t('Zamknij')}</span>
-                ${padConnected ? padGlyph('b', isPS) : keyCap('Esc')}
-              </button>
-            </header>
-            <div class="sm-controls-body sm-rules-body" tabindex="0">${renderRulesHtml()}</div>
-          </div>
-        </div>`
-      : '';
+    const rulesHtml = this.rulesOpen ? renderRulesPanel(this.rulesTab, { padConnected, isPlayStation: isPS }) : '';
 
     this.el.classList.toggle('has-pad', padConnected);
 
@@ -756,14 +681,6 @@ export class StartScreen {
 
       <header class="sm-brand">
         <img class="sm-crest" src="${WISLA_CREST_URL}" alt="" width="1200" height="1706" decoding="async" />
-        <img
-          class="sm-logo"
-          src="${base}assets/brand/logo-hej-wisla-gooool.webp"
-          alt="Hej Wisła GOOOL!"
-          width="1600"
-          height="925"
-          decoding="async"
-        />
         <span class="sm-kicker">${t('Stadion im. Henryka Reymana · 6 na 6')}</span>
       </header>
 
