@@ -78,6 +78,7 @@ import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying 
 import { WEATHER_RULES } from './weatherRules.js';
 import { updateSweetSpot, isSweetRelease, sweetSnapshot, SWEET_SPOT_TUNING } from './shotSweetSpot.js';
 import { armKlepkaHold, stepKlepkaHold } from './klepkaCall.js';
+import { KICK_WIND_TUNING, windKick, setKickVisual, stepKickWinds, tickKickWind, kickWindSnapshot } from './kickWind.js';
 import { preSpQte, postSpQte, stepSpQteSetPiece, spQteTimeScale, cancelSpQte, spQteSnapshot } from './setPieceQte.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
@@ -936,8 +937,51 @@ export class MatchEngine {
     };
   }
 
-  _executeGroundPass(passer, target, { accuracy = 0.96, isGKDistribution = false, oneTwo = false, turn = 0 } = {}) {
+  /**
+   * Kick kind of a pass for the visual (kickWind.js / playerMesh KICKS): a keeper from his hands throws
+   * (ground / through) or punts (lob), a throw-in is a throw-in, a goal kick lofted long is a clearance.
+   */
+  _passKickKind(passer, kind, opts = {}) {
+    if (opts.throwIn) return 'throwin';
+    const hands =
+      passer.isGK && !opts.setPiece && (passer.gkHoldTimer > 0 || passer.gkPose === 'hold' || opts.isGKDistribution);
+    if (hands) return kind === 'lob' ? 'punt' : 'throw';
+    if (kind === 'lob' && passer.isGK && opts.isGKDistribution) return 'clear';
+    return kind;
+  }
+
+  /** Wind-up of a pass (kickWind.js): true = committed, the ball leaves on the contact frame. */
+  _windPass(passer, target, kind, kickKind, power, method, opts) {
+    const KW = KICK_WIND_TUNING;
+    const dur =
+      kickKind === 'throw' || kickKind === 'punt'
+        ? KW.GK_HANDS
+        : kickKind === 'throwin'
+          ? KW.THROW_IN
+          : kickKind === 'clear'
+            ? KW.CLEAR
+            : kind === 'through'
+              ? KW.THROUGH
+              : kind === 'lob'
+                ? KW.LOB
+                : KW.PASS;
+    return windKick(this, passer, method, [passer, target, opts], {
+      kind: kickKind,
+      power,
+      dur,
+      faceYaw: target ? this._passAimYaw(passer, target, kind) : passer.yaw,
+      targetId: target ? target.id : null,
+      deadBall: Boolean(opts.setPiece),
+    });
+  }
+
+  _executeGroundPass(passer, target, opts = {}) {
     if (!passer) return;
+    const { accuracy = 0.96, isGKDistribution = false, oneTwo = false, turn = 0 } = opts;
+    // ZAMACH (kickWind.js): committed now, the ball leaves on the contact frame of the wind-up
+    const kickKind = opts.woundKind || this._passKickKind(passer, 'pass', opts);
+    const kickPow = target ? clamp((Math.hypot(target.pos.x - passer.pos.x, target.pos.z - passer.pos.z) - 6) / 24, 0, 1) : 0.4;
+    if (this._windPass(passer, target, 'pass', kickKind, kickPow, '_executeGroundPass', opts)) return;
     passer.passTurn = null;
     const T = PASS_TUNING;
 
@@ -978,6 +1022,7 @@ export class MatchEngine {
     if (passer.isGK) passer.gkPose = null;
     passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     passer.animState = 'kick';
+    setKickVisual(passer, kickKind, kickPow);
     passer.yaw = yawFromDir(fx, fz, passer.yaw);
 
     launchBall(this.ball, passer, fx * passSpeed, vy, fz * passSpeed, {
@@ -1185,8 +1230,12 @@ export class MatchEngine {
     });
   }
 
-  _executeThroughPass(passer, target, { accuracy = 0.95, turn = 0 } = {}) {
+  _executeThroughPass(passer, target, opts = {}) {
     if (!passer) return;
+    const { accuracy = 0.95, turn = 0 } = opts;
+    const kickKind = opts.woundKind || this._passKickKind(passer, 'through', opts);
+    const kickPow = target ? clamp((Math.hypot(target.pos.x - passer.pos.x, target.pos.z - passer.pos.z) - 4) / 22, 0.3, 1) : 0.6;
+    if (this._windPass(passer, target, 'through', kickKind, kickPow, '_executeThroughPass', opts)) return;
     passer.passTurn = null;
     const T = PASS_TUNING;
 
@@ -1230,6 +1279,7 @@ export class MatchEngine {
     if (passer.isGK) passer.gkPose = null;
     passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     passer.animState = 'kick';
+    setKickVisual(passer, kickKind, kickPow);
     passer.yaw = yawFromDir(fx, fz, passer.yaw);
 
     launchBall(this.ball, passer, fx * throughSpeed, vy, fz * throughSpeed, {
@@ -1254,8 +1304,11 @@ export class MatchEngine {
     });
   }
 
-  _executeLobPass(passer, target, { accuracy = 0.94, isGKDistribution = false, isCorner = false, aimPoint = null } = {}) {
+  _executeLobPass(passer, target, opts = {}) {
     if (!passer) return;
+    const { accuracy = 0.94, isGKDistribution = false, isCorner = false, aimPoint = null } = opts;
+    const kickKind = opts.woundKind || this._passKickKind(passer, 'lob', opts);
+    if (this._windPass(passer, target, 'lob', kickKind, 0.7, '_executeLobPass', opts)) return;
     passer.passTurn = null;
 
     const attackDir = teamAttackDir(passer.team);
@@ -1288,6 +1341,7 @@ export class MatchEngine {
     if (passer.isGK) passer.gkPose = null;
     passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     passer.animState = 'kick';
+    setKickVisual(passer, kickKind, clamp(dist / 32, 0.45, 1));
     passer.yaw = yawFromDir(vx, vz, passer.yaw);
 
     launchBall(this.ball, passer, vx, vy, vz, {
@@ -1318,8 +1372,17 @@ export class MatchEngine {
    * solves a high arc that drops under the bar, see SHOT_STYLE_TUNING), finesse (human placed curler:
    * less pace, less error, strong bend into the corner).
    */
-  _executeShot(shooter, targetZ, power, { accuracy = 0.92, chip = false, ai = false, finesse = false, perfect = false } = {}) {
+  _executeShot(shooter, targetZ, power, opts = {}) {
     if (!shooter) return;
+    const { accuracy = 0.92, chip = false, ai = false, finesse = false, perfect = false, firstTime = false } = opts;
+    // ZAMACH (kickWind.js): the strike's contact lands on the launch (a charged shot is already drawn back)
+    const KW = KICK_WIND_TUNING;
+    const volley = !chip && (firstTime || !shooter.hasBall) && this.ball.pos.y > KW.VOLLEY_MIN_Y;
+    const kickKind = opts.woundKind || (chip ? 'chip' : volley ? 'volley' : finesse ? 'finesse' : 'shot');
+    const windDur = firstTime ? KW.FIRST_TIME : ai ? KW.SHOT_AI : chip ? KW.CHIP : finesse ? KW.FINESSE : KW.SHOT;
+    const windYaw = yawFromDir(teamOppGoalX(shooter.team) - shooter.pos.x, clamp(targetZ, -3.4, 3.4) - shooter.pos.z, shooter.yaw);
+    const windSpec = { kind: kickKind, power: clamp(power, 0.08, 1), dur: windDur, faceYaw: windYaw };
+    if (windKick(this, shooter, '_executeShot', [shooter, targetZ, power, opts], windSpec)) return;
     const S = SHOT_TUNING;
     const FS = SHOT_STYLE_TUNING;
 
@@ -1468,6 +1531,7 @@ export class MatchEngine {
     shooter.gkHoldTimer = 0;
     shooter.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     shooter.animState = 'kick';
+    setKickVisual(shooter, kickKind, p);
     shooter.yaw = yawFromDir(vx, vz, shooter.yaw);
 
     launchBall(this.ball, shooter, vx, vy, vz, {
@@ -1518,15 +1582,25 @@ export class MatchEngine {
     this.fx.shake = amount;
   }
 
-  _executeClearance(player, dirX, dirZ) {
+  _executeClearance(player, dirX, dirZ, opts = {}) {
     if (!player) return;
     const len = Math.hypot(dirX, dirZ) || 1;
     const nx = dirX / len;
     const nz = dirZ / len;
+    // a keeper hoofing it out of his hands is a punt, everybody else a big clearance (kickWind.js)
+    const kickKind = player.isGK && player.hasBall ? 'punt' : 'clear';
+    const windSpec = {
+      kind: kickKind,
+      power: 0.9,
+      dur: kickKind === 'punt' ? KICK_WIND_TUNING.GK_HANDS : KICK_WIND_TUNING.CLEAR,
+      faceYaw: yawFromDir(nx, nz, player.yaw),
+    };
+    if (windKick(this, player, '_executeClearance', [player, dirX, dirZ, opts], windSpec)) return;
     player.hasBall = false;
     player.gkHoldTimer = 0;
     player.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     player.animState = 'kick';
+    setKickVisual(player, kickKind, 0.9);
     player.yaw = yawFromDir(nx, nz, player.yaw);
 
     launchBall(this.ball, player, nx * 24, 9.2, nz * 24, {
@@ -1603,6 +1677,12 @@ export class MatchEngine {
     // Re-fetch controlled in case Q switched it
     let active = this.players.find((p) => p.id === this.controlledIds[team]);
     if (!active) return;
+
+    // ZAMACH: his strike is winding up (kickWind.js moves him); the ring stays on the committed receiver
+    if (active.kickWind) {
+      this.passTargetIds[team] = active.kickWind.targetId ?? null;
+      return;
+    }
 
     // Auto-release GK control once he no longer has the ball and isn't receiving a friendly pass,
     // so AI shot-stopping takes over immediately on defense!
@@ -1867,7 +1947,7 @@ export class MatchEngine {
             targetZ = side * SHOT_STYLE_TUNING.FINESSE_TARGET_Z;
           }
           this._resetShotCharge(team);
-          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse });
+          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse, firstTime: true });
           return;
         }
       }
@@ -2250,6 +2330,7 @@ export class MatchEngine {
         setBallFree((fwdX * 0.85 * sp) / l, 6.5 + Math.random() * 2, (side * 0.55 * sp) / l, 0.4);
         gk.gkSaveCooldown = T.SAVE_COOLDOWN;
         gk.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
+        setKickVisual(gk, 'punch', 0.6);
         this._requestShake(F.SHAKE_SAVE_CATCH);
         this._emitEvent({ type: 'kick', kind: 'punch', team: gk.team, power: 0.6, playerId: gk.id, pos: { ...ball.pos } });
         return;
@@ -2924,6 +3005,7 @@ export class MatchEngine {
     for (const p of this.players) {
       p.animTime += dt;
       if (p.kickTimer > 0) p.kickTimer = Math.max(0, p.kickTimer - dt);
+      if (p.kickWind || p.kickKind) tickKickWind(this, p); // ZAMACH (kickWind.js)
       if (p.tackleTimer > 0) p.tackleTimer = Math.max(0, p.tackleTimer - dt);
       if (p.tackleCooldown > 0) p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - dt);
@@ -3147,6 +3229,8 @@ export class MatchEngine {
 
     // Players turning onto a pass with the ball (_playPass)
     this._stepPassTurns(dt);
+    // Strikes winding up: the ball leaves on the contact frame (kickWind.js)
+    stepKickWinds(this, dt);
 
     // Update human-controlled players (Red offline; Red + Blue online!)
     for (const hTeam of this.humanTeams) {
@@ -3179,7 +3263,7 @@ export class MatchEngine {
 
     // Update all AI-driven players (skipping human-controlled and scripted players)
     for (const p of this.players) {
-      if (this.isControlledId(p.id) || p.scripted || p.aerial || p.passTurn) continue;
+      if (this.isControlledId(p.id) || p.scripted || p.aerial || p.passTurn || p.kickWind) continue;
       if (p.isGK) {
         updateGoalkeeperAI(p, aiCtx, dt);
       } else {
@@ -3304,6 +3388,7 @@ export class MatchEngine {
         aerial: aerialSnapshot(p), // { kind, t, contactT, side } header / diving header (aerials.js)
         animTime: p.animTime,
         kickTimer: p.kickTimer,
+        ...kickWindSnapshot(p), // kickKind / kickPower / kickContactIn (kickWind.js, playerMesh KICKS)
         tackleTimer: p.tackleTimer,
         tackleKind: p.tackleKind || null,
         stunTimer: p.stunTimer,
