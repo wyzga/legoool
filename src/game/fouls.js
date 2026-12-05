@@ -54,9 +54,12 @@ export const FOUL_TUNING = Object.freeze({
   // Restart
   VICTIM_STUN_SEC: 0.9,
   FOULER_STOP: 0.25, // fouler keeps this share of his lunge speed
-  // Sent-off walk
+  // Sent-off walk: down the players' tunnel in the main stand (Stand A, north = -Z, the arch at x 0, z ~ -23.3;
+  // scene/introShots.js TUNNEL): first to the apron in front of it, then in under the arch, then gone
   WALK_OFF_SPEED: 3.4,
-  WALK_OFF_BEYOND: 5.5, // walks this far past the touchline, then leaves the scene
+  TUNNEL_X: 0,
+  TUNNEL_APRON_Z: -(19 + 1.6), // in front of the arch, past the north touchline (PITCH.HALF_WIDTH 19)
+  TUNNEL_IN_Z: -24.4, // inside the arch: out of sight
 });
 
 const F = FOUL_TUNING;
@@ -316,8 +319,15 @@ export function sendOffPlayer(engine, p) {
   p.tackleTimer = 0;
   p.stunTimer = 0;
   p.kickTimer = 0;
-  const s = Math.sign(p.pos.z) || 1;
-  p.walkOff = { x: clamp(p.pos.x * 0.7, -PITCH.HALF_LENGTH + 4, PITCH.HALF_LENGTH - 4), z: s * (PITCH.HALF_WIDTH + F.WALK_OFF_BEYOND) };
+  // towards the tunnel: the apron in front of it (approached a little from his side), then in under the arch
+  const side = clamp(p.pos.x * 0.08, -1.2, 1.2);
+  p.walkOff = {
+    pts: [
+      { x: F.TUNNEL_X + side, z: F.TUNNEL_APRON_Z },
+      { x: F.TUNNEL_X, z: F.TUNNEL_IN_Z },
+    ],
+    i: 0,
+  };
   engine.sentOff.push(p);
 
   const ball = engine.ball;
@@ -347,14 +357,19 @@ export function sendOffPlayer(engine, p) {
   reshapeTeam(engine, p.team);
 }
 
-/** Sent-off players walk to the touchline (head down) and then leave the scene. */
+/** Sent-off players walk (head down) to the players' tunnel and disappear down it. */
 export function stepSentOff(engine, dt) {
   for (const p of engine.sentOff) {
     if (p.offPitch) continue;
-    const t = p.walkOff;
+    const w = p.walkOff;
+    const t = w.pts ? w.pts[w.i] : w;
     const dx = t.x - p.pos.x;
     const dz = t.z - p.pos.z;
     const d = Math.hypot(dx, dz);
+    if (d < 0.3 && w.pts && w.i < w.pts.length - 1) {
+      w.i++;
+      continue;
+    }
     if (d < 0.3) {
       p.offPitch = true;
       p.vel.x = 0;
