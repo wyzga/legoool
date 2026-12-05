@@ -172,6 +172,9 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       aerial: p.aerial,
       animTime: r2(p.animTime),
       kickTimer: r2(p.kickTimer),
+      kickKind: p.kickKind ?? null, // which strike (src/game/kickWind.js, playerMesh KICKS)
+      kickPower: p.kickPower ?? 0,
+      kickContactIn: Math.round((p.kickContactIn || 0) * 1000) / 1000, // wind-up: s until the boot meets it
       tackleTimer: r2(p.tackleTimer),
       tackleKind: p.tackleKind,
       stunTimer: r2(p.stunTimer),

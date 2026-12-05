@@ -363,6 +363,8 @@ function shotAtGoal(engine, p, kind, intent) {
   if (kind === 'volley') {
     p.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     p.animState = 'kick';
+    p.kickKind = 'volley'; // the volley animation, struck on this frame (kickWind.js / playerMesh KICKS)
+    p.kickPower = 0.85;
   }
   launchFrom(ball, p, vx, vy, vz, { isShot: true, pickupCooldown: 0.25, shotPower: kind === 'volley' ? 0.85 : 0.6 });
   ball.aerialShot = { seq: ball.shotSeq, kind };

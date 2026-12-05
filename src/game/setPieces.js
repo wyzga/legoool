@@ -925,17 +925,20 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint
   }
   const isGK = sp.type === 'goal_kick';
   const acc = human ? 0.95 : engine.difficulty?.aiPassAccuracy ?? 0.93;
+  // dead ball: the delivery winds up like any kick, the ball pinned on its spot till contact (kickWind.js)
+  const dead = { setPiece: true, throwIn: sp.type === 'throw_in' };
   if (kind === 'lob') {
     engine._executeLobPass(taker, target, {
       accuracy: acc,
       isCorner: sp.type === 'corner' || sp.type === 'free_kick',
       isGKDistribution: isGK,
       aimPoint, // a routine: where the runner meets it
+      ...dead,
     });
   } else if (kind === 'through') {
-    engine._executeThroughPass(taker, target, { accuracy: acc });
+    engine._executeThroughPass(taker, target, { accuracy: acc, ...dead });
   } else {
-    engine._executeGroundPass(taker, target, { accuracy: human ? 0.96 : acc, isGKDistribution: isGK });
+    engine._executeGroundPass(taker, target, { accuracy: human ? 0.96 : acc, isGKDistribution: isGK, ...dead });
   }
   // Hand the defending human(s) the defender best placed for the delivery
   const defTeam = taker.team === 'red' ? 'blue' : 'red';

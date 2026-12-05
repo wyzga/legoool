@@ -466,6 +466,10 @@ export const ANIM_TUNING = {
   LEFT_FOOTED_ODDS: 0.22,
   // Near miss / goal reactions
   NEAR_MISS_SEC: 1.6,
+  // Kicks (KICKS): pose smoothing while a kick drives the pose, and how far ahead of the clock the keys are
+  // sampled so the smoothed boot (not just the target) meets the ball on the engine's launch frame (~1 / rate)
+  KICK_RATE: 50,
+  KICK_LEAD: 0.02,
 };
 
 // Rig dimensions in game units: the Klocuch figure (klocuchFigure.js, 'standard' preset, scaled to
@@ -587,11 +591,15 @@ function hashStr(s) {
   return (h >>> 0) / 4294967296;
 }
 
-// Kicks, right-footed (mirrored for left-footers). The ball has already left when the engine
-// starts the kick timer, so the backswing is a 3-4 frame snap into a strike + follow-through.
-// dur = total, fade = when the blend back to locomotion starts.
+// Kicks, right-footed (mirrored for left-footers). The engine commits the kick on the press and launches
+// the ball after a short wind-up (src/game/kickWind.js; snapshot kickKind / kickPower / kickContactIn):
+// [0, contact] is the backswing -> strike, time-warped onto the engine's wind-up so the contact key lands
+// on the launch frame; everything after it plays at real speed. A kick the engine struck at once (no
+// wind-up: a volley on a dropping ball, a scripted strike tagged with a kind) starts at the contact key.
+// dur = total, fade = when the blend back to locomotion starts, contact = the boot meets the ball.
 const KICKS = {
   pass: {
+    contact: 0.07,
     dur: 0.5,
     fade: 0.26,
     keys: [
@@ -603,6 +611,7 @@ const KICKS = {
     ],
   },
   shot: {
+    contact: 0.075,
     dur: 0.74,
     fade: 0.46,
     keys: [
@@ -615,6 +624,7 @@ const KICKS = {
     ],
   },
   lob: {
+    contact: 0.08,
     dur: 0.58,
     fade: 0.36,
     keys: [
@@ -625,6 +635,7 @@ const KICKS = {
     ],
   },
   punt: {
+    contact: 0.09,
     dur: 0.66,
     fade: 0.42,
     keys: [
@@ -636,6 +647,7 @@ const KICKS = {
   },
   throw: {
     // keeper bowls the ball out underarm, stepping into it
+    contact: 0.11,
     dur: 0.62,
     fade: 0.4,
     keys: [
@@ -646,6 +658,7 @@ const KICKS = {
     ],
   },
   punch: {
+    contact: 0.07,
     dur: 0.46,
     fade: 0.26,
     keys: [
@@ -654,8 +667,93 @@ const KICKS = {
       K(0.46, { armL: -0.4, armR: -0.4, sprL: 0.2, sprR: -0.2 }),
     ],
   },
+  // Na dobieg (W): a driven ball through the lines: laces (toe down), over the ball, and the leg keeps going
+  through: {
+    contact: 0.07,
+    dur: 0.6,
+    fade: 0.34,
+    keys: [
+      K(0, { legR: 0.78, legL: -0.1, kneeL: 0.14, armL: -0.6, sprL: 0.5, armR: 0.42, sprR: -0.32, twist: 0.28, pitch: 0.08, head: -0.1 }),
+      K(0.07, { legR: -1.0, legL: 0.2, footR: 0.35, armL: 0.12, sprL: 0.64, armR: -0.52, sprR: -0.36, twist: -0.24, pitch: 0.18 }, 'in'),
+      K(0.2, { legR: -1.42, legL: 0.24, footR: 0.42, armL: 0.2, sprL: 0.6, armR: -0.66, sprR: -0.38, twist: -0.32, pitch: 0.22, lift: 0.06 }, 'out'),
+      K(0.36, { legR: -0.95, legL: 0.16, kneeL: 0.3, footR: 0.2, armL: 0.06, sprL: 0.42, armR: -0.42, sprR: -0.26, twist: -0.16, pitch: 0.14, nod: 0.08 }),
+      K(0.6, { legR: -0.12, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
+    ],
+  },
+  // Placed curler (Shift / RB): inside of the foot. The hips open at the backswing (kicking hip back, boot
+  // swung out), then the leg sweeps across the body and wraps round the ball; he leans away from it,
+  // arms wide, shoulders turning after the ball
+  finesse: {
+    contact: 0.075,
+    dur: 0.7,
+    fade: 0.44,
+    keys: [
+      K(0, { legR: 0.82, legZR: -0.34, legL: -0.12, kneeL: 0.22, hipYaw: -0.4, twist: -0.12, roll: -0.06, armL: -0.7, sprL: 0.95, armR: 0.35, sprR: -0.72, pitch: 0.02, head: 0.15 }),
+      K(0.075, { legR: -0.88, legZR: 0.3, legL: 0.2, kneeL: 0.32, footR: 0.08, hipYaw: 0.32, twist: 0.14, roll: -0.2, armL: -0.25, sprL: 1.15, armR: -0.4, sprR: -0.92, pitch: 0.06, head: 0.1 }, 'in'),
+      K(0.22, { legR: -1.06, legZR: 0.56, legL: 0.24, kneeL: 0.36, hipYaw: 0.5, twist: 0.32, roll: -0.24, armL: -0.15, sprL: 1.05, armR: -0.55, sprR: -0.86, pitch: 0.06, head: 0.05 }, 'out'),
+      K(0.42, { legR: -0.42, legZR: 0.3, legL: 0.14, kneeL: 0.3, hipYaw: 0.26, twist: 0.16, roll: -0.1, armL: -0.1, sprL: 0.6, armR: -0.3, sprR: -0.5, pitch: 0.06 }),
+      K(0.7, { legR: -0.05, armL: -0.1, sprL: 0.14, armR: -0.12, sprR: -0.12 }),
+    ],
+  },
+  // Podcinka (tap A while shooting): a short knee-led stab under the ball, toe up, leaning back, arms out;
+  // the leg stops almost at once
+  chip: {
+    contact: 0.06,
+    dur: 0.52,
+    fade: 0.3,
+    keys: [
+      K(0, { legR: 0.62, kneeR: 0.95, legL: -0.08, kneeL: 0.25, armL: -0.5, sprL: 0.7, armR: 0.2, sprR: -0.6, twist: 0.15, pitch: 0.04 }),
+      K(0.06, { legR: -0.78, kneeR: 0.12, footR: -0.38, legL: 0.12, kneeL: 0.36, armL: -0.9, sprL: 1.0, armR: -0.6, sprR: -1.0, twist: -0.08, pitch: -0.22, lift: 0.02 }, 'snap'),
+      K(0.14, { legR: -0.86, kneeR: 0.2, footR: -0.42, legL: 0.12, kneeL: 0.42, armL: -1.0, sprL: 1.06, armR: -0.7, sprR: -1.05, twist: -0.06, pitch: -0.27 }, 'out'),
+      K(0.28, { legR: -0.3, kneeR: 0.3, legL: 0.08, kneeL: 0.3, armL: -0.5, sprL: 0.6, armR: -0.35, sprR: -0.55, pitch: -0.12 }),
+      K(0.52, { armL: -0.1, sprL: 0.12, armR: -0.1, sprR: -0.12 }),
+    ],
+  },
+  // Volley (first time, ball off the ground): side-on, the body tipping away, the leg whipped through high
+  volley: {
+    contact: 0.065,
+    dur: 0.72,
+    fade: 0.46,
+    keys: [
+      K(0, { legR: 0.55, legZR: -0.25, kneeR: 1.0, legL: -0.05, kneeL: 0.35, roll: -0.24, pitch: -0.1, armL: -0.6, sprL: 1.2, armR: 0.3, sprR: -0.9, twist: 0.25, hipYaw: -0.2, lift: 0.06 }),
+      K(0.065, { legR: -1.45, legZR: 0.35, kneeR: 0.1, footR: 0.4, legL: 0.15, kneeL: 0.45, roll: -0.42, pitch: -0.22, armL: -0.1, sprL: 1.35, armR: -0.8, sprR: -1.1, twist: -0.3, hipYaw: 0.3, lift: 0.14 }, 'in'),
+      K(0.2, { legR: -1.6, legZR: 0.55, footR: 0.45, legL: 0.18, kneeL: 0.5, roll: -0.46, pitch: -0.2, sprL: 1.25, armR: -0.9, sprR: -1.0, twist: -0.4, hipYaw: 0.4, lift: 0.16 }, 'out'),
+      K(0.42, { legR: -0.4, legZR: 0.2, legL: 0.3, kneeL: 0.5, roll: -0.12, pitch: 0.08, armL: -0.1, sprL: 0.6, armR: -0.45, sprR: -0.5, twist: -0.15 }),
+      K(0.72, { armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.04 }),
+    ],
+  },
+  // Wybicie: a big hoof. Bigger backswing than a shot, leaning back to get under it, the leg follows through
+  // over his head height and the swing pulls him off the ground
+  clear: {
+    contact: 0.08,
+    dur: 0.82,
+    fade: 0.52,
+    keys: [
+      K(0, { legR: 1.25, kneeR: 1.3, legL: -0.18, kneeL: 0.2, armL: -1.3, sprL: 0.9, armR: 0.9, sprR: -0.75, twist: 0.5, pitch: -0.08, lift: 0.04 }),
+      K(0.08, { legR: -1.55, kneeR: 0.05, footR: 0.3, legL: 0.3, kneeL: 0.2, armL: 0.75, sprL: 1.0, armR: -1.45, sprR: -0.95, twist: -0.5, pitch: -0.18, lift: 0.18 }, 'in'),
+      K(0.24, { legR: -2.15, footR: 0.4, legL: 0.42, kneeL: 0.3, armL: 0.7, sprL: 1.0, armR: -1.5, sprR: -0.9, twist: -0.55, pitch: -0.3, lift: 0.3 }, 'out'),
+      K(0.44, { legR: -0.5, legL: 0.4, kneeL: 0.55, armL: 0.2, sprL: 0.6, armR: -0.6, sprR: -0.5, twist: -0.2, pitch: 0.1 }),
+      K(0.6, { legR: 0.2, kneeR: 0.5, legL: 0.1, kneeL: 0.3, armL: -0.05, sprL: 0.3, armR: -0.3, sprR: -0.3, pitch: 0.08 }),
+      K(0.82, { legL: 0.05, armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.04 }),
+    ],
+  },
+  // Throw-in: both hands behind the head, arch back, whip forward and release over the head
+  throwin: {
+    contact: 0.09,
+    dur: 0.6,
+    fade: 0.38,
+    keys: [
+      K(0, { armL: -2.9, armR: -2.9, elbL: 1.2, elbR: 1.2, sprL: 0.15, sprR: -0.15, pitch: -0.22, lean: -0.12, legL: -0.35, legR: 0.25, nod: -0.15 }),
+      K(0.09, { armL: -2.3, armR: -2.3, elbL: 0.1, elbR: 0.1, sprL: 0.1, sprR: -0.1, pitch: 0.1, lean: 0.08, legL: -0.4, legR: 0.3, nod: 0.05 }, 'in'),
+      K(0.22, { armL: -1.6, armR: -1.6, sprL: 0.12, sprR: -0.12, pitch: 0.2, lean: 0.12, legL: -0.35, legR: 0.3, nod: 0.12 }, 'out'),
+      K(0.6, { armL: -0.2, armR: -0.2, sprL: 0.12, sprR: -0.12 }),
+    ],
+  },
 };
-KICKS.clear = KICKS.shot;
+// two-handed / keeper actions are not mirrored for left-footers
+const KICK_NO_MIRROR = new Set(['throw', 'punch', 'throwin']);
+// strikes at goal: the shooter watches the ball after the contact
+const KICK_SHOTS = new Set(['shot', 'finesse', 'chip', 'volley']);
 
 const TACKLES = {
   // Slide: explosive low-skimming sweep on the hip, extended leading boot, tucked trail knee, dynamic arm flare & spring-up
@@ -1524,7 +1622,7 @@ export class LegoPlayerVisual {
     // ---- Events: rising edges of the engine timers start the visual timelines
     if (stunT > this._prevStunT + 0.04) this._startStun();
     else if (tackleT > this._prevTackleT + 0.04) this._startTackle(state);
-    if (kickT > this._prevKickT + 0.04) this._startKick(match);
+    if (kickT > this._prevKickT + 0.04) this._startKick(match, state);
     if (this._wasDiving && !diving) {
       const r0 = this.curBodyRoll;
       this._gkUp = {
@@ -1761,7 +1859,7 @@ export class LegoPlayerVisual {
     let actW = 0;
     if (this._stun) actW = this._runStun(P, step, speed);
     if (this._tackle) actW = Math.max(actW, this._runTimeline(P, this._tackle, TACKLES[this._tackle.kind], step));
-    if (this._kick) actW = Math.max(actW, this._runTimeline(P, this._kick, KICKS[this._kick.kind], step));
+    if (this._kick) actW = Math.max(actW, this._runKick(P, state, step));
     if (state.skillMove && !this._kick && !this._stun) actW = Math.max(actW, this._runSkill(P, state.skillMove));
     if (state.aerial && !this._stun) actW = Math.max(actW, this._runAerial(P, state.aerial));
     if (this._gkUp) {
@@ -1808,7 +1906,7 @@ export class LegoPlayerVisual {
     // cur = gaitWeight * gait + residual: the stride-locked gait part passes straight through (no lag on
     // the planted boot), whatever is layered on or blended over it is smoothed, and so is every switch
     // (gait weight and residual both ease at the same rate).
-    const r = actW > 0.3 ? Math.max(rate, T.ACTION_RATE) : rate;
+    const r = actW > 0.3 ? Math.max(rate, this._kick ? T.KICK_RATE : T.ACTION_RATE) : rate;
     const a = 1 - Math.exp(-r * step);
     const G = A.gait;
     const C = this._cur;
@@ -2019,8 +2117,27 @@ export class LegoPlayerVisual {
     this._anim.cw[k] *= 1 - t;
   }
 
-  _startKick(match) {
+  _startKick(match, state = null) {
     const ball = match?.ball;
+    // the engine names the strike (kickWind.js); untagged kick timers (scripted sequences) are read off the ball
+    const tagged = state?.kickKind && KICKS[state.kickKind] ? state.kickKind : null;
+    if (tagged) {
+      const def = KICKS[tagged];
+      const ci = Math.max(0, Number(state.kickContactIn) || 0);
+      this._kick = {
+        kind: tagged,
+        power: clamp01(Number(state.kickPower) || 0),
+        mirror: !KICK_NO_MIRROR.has(tagged) && this.leftFooted,
+        // winding: play [0, contact] over the engine's wind-up; struck already: start on the contact
+        t: ci > 0 ? 0 : def.contact,
+        rate: ci > 0 ? def.contact / ci : 1,
+        waiting: ci > 0,
+      };
+      if (!(ci > 0) && KICK_SHOTS.has(tagged)) this._shotWatchT = 0;
+      this._tackle = null;
+      this._fidget = null;
+      return;
+    }
     let kind = 'pass';
     let power = 0.5;
     if (ball?.vel) {
@@ -2039,8 +2156,7 @@ export class LegoPlayerVisual {
       }
       if (ball.shotInFlight) this._shotWatchT = 0;
     }
-    const gkKind = kind === 'throw' || kind === 'punch';
-    this._kick = { kind, power, t: 0, mirror: !gkKind && this.leftFooted };
+    this._kick = { kind, power, t: 0, mirror: !KICK_NO_MIRROR.has(kind) && this.leftFooted, rate: 1, waiting: false, legacy: true };
     this._tackle = null;
     this._fidget = null;
   }
@@ -2064,6 +2180,58 @@ export class LegoPlayerVisual {
     this._tackle = null;
     this._kick = null;
     this._fidget = null;
+  }
+
+  /**
+   * Kick timeline (KICKS). While the engine winds up (state.kickContactIn > 0) the clock runs at
+   * contact / wind-up and holds just short of the contact key; the launch frame (kickContactIn back to 0
+   * with the kick timer still running) puts it on the contact; a kick timer gone to 0 mid wind-up = the
+   * engine called the strike off (lost the ball). Sampled KICK_LEAD ahead so the smoothed pose, not only
+   * the target, reaches the contact on that frame. Returns the blend weight.
+   */
+  _runKick(P, state, step) {
+    const tl = this._kick;
+    const def = KICKS[tl.kind];
+    if (!def) {
+      this._kick = null;
+      return 0;
+    }
+    if (tl.legacy) return this._runTimeline(P, tl, def, step);
+    const T = ANIM_TUNING;
+    if (tl.waiting) {
+      if (!((state.kickTimer || 0) > 0)) {
+        this._kick = null;
+        return 0;
+      }
+      if ((Number(state.kickContactIn) || 0) > 0) {
+        tl.t = Math.min(tl.t + step * tl.rate, def.contact - 0.002);
+      } else {
+        tl.waiting = false;
+        tl.t = Math.max(tl.t, def.contact);
+        if (KICK_SHOTS.has(tl.kind)) this._shotWatchT = 0;
+      }
+    } else {
+      tl.t += step;
+    }
+    if (tl.t >= def.dur) {
+      this._kick = null;
+      return 0;
+    }
+    const act = this._anim.act;
+    sampleKeys(act, def.keys, Math.min(def.dur, tl.t + T.KICK_LEAD));
+    autoKnees(act);
+    const p = tl.power;
+    if (tl.kind === 'shot' || tl.kind === 'volley') {
+      act.legR *= 0.8 + 0.28 * p;
+      act.lift *= 0.55 + 0.6 * p;
+      act.twist *= 0.8 + 0.3 * p;
+    } else if (tl.kind === 'pass' || tl.kind === 'through') {
+      act.legR *= 0.85 + 0.25 * p;
+    }
+    if (tl.mirror) mirrorPose(act);
+    const w = 1 - smoothstep(def.fade, def.dur, tl.t);
+    this._mix(P, act, w);
+    return w;
   }
 
   /** Keyframed kick / tackle: sample, scale by power, mirror, blend. Returns the blend weight. */
