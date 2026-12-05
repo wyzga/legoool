@@ -12,10 +12,11 @@
 //   Klockowy VAR review (game/varCore.js) it shows "VAR · SPRAWDZANIE", then the call (setVar).
 //   Close up, the content is quantised to an LED pixel grid with dark gaps; further away the grid
 //   fades into its average so it never shimmers. The housings are one merged lit mesh.
-// - Sponsor marks are cut out of the kit textures in public/assets/tex (SUPERBET, WIENKRA, Kappa
-//   omini, JD roundel, synerise); the rest are clean canvas wordmarks.
+// - Sponsor marks are cut out of the kit textures in public/assets/tex (SUPERBET, WIENKRA, JD roundel,
+//   synerise); Kappa (omini + wordmark) is vector (kappaMarks.js); the rest are clean canvas wordmarks.
 import * as THREE from 'three';
 import { t } from '../i18n.js';
+import { KAPPA_OMINI, KAPPA_WORD } from './kappaMarks.js';
 
 const BOARD_Y0 = 0.03;
 const BOARD_H = 0.85;
@@ -121,18 +122,6 @@ function printMask(img, sx, sy, sw, sh) {
   return c;
 }
 
-function tint(mask, color) {
-  const c = document.createElement('canvas');
-  c.width = mask.width;
-  c.height = mask.height;
-  const ctx = c.getContext('2d');
-  ctx.drawImage(mask, 0, 0);
-  ctx.globalCompositeOperation = 'source-in';
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, c.width, c.height);
-  return c;
-}
-
 function fitText(ctx, text, cx, cy, maxW, font, color, { stretch = 'normal', spacing = 0 } = {}) {
   ctx.save();
   ctx.font = font;
@@ -158,6 +147,18 @@ function drawFit(ctx, src, cx, cy, h) {
   const w = (src.width / src.height) * h;
   ctx.drawImage(src, cx - w / 2, cy - h / 2, w, h);
   return w;
+}
+
+/** Fill a vector mark ({w, h, d}) at height h, centred on (cx, cy); returns the drawn width. */
+function drawMark(ctx, mark, cx, cy, h, color) {
+  const s = h / mark.h;
+  ctx.save();
+  ctx.translate(cx - (mark.w * s) / 2, cy - h / 2);
+  ctx.scale(s, s);
+  ctx.fillStyle = color;
+  ctx.fill(new Path2D(mark.d), 'evenodd'); // traced outlines: counters (a, p, the omini's arm gaps) are holes
+  ctx.restore();
+  return mark.w * s;
 }
 
 function star(ctx, cx, cy, r, color) {
@@ -195,7 +196,6 @@ async function buildAtlas(maxAnisotropy) {
 
   const superbet = kitFront ? printMask(kitFront, 78, 200, 356, 66) : null;
   const wienkra = kitFront ? printMask(kitFront, 132, 274, 250, 76) : null;
-  const omini = kitFront ? printMask(kitFront, 114, 108, 90, 48) : null;
   const synerise = kitBack ? printMask(kitBack, 136, 330, 248, 60) : null;
   let jd = null;
   if (kitSleeve) {
@@ -244,8 +244,12 @@ async function buildAtlas(maxAnisotropy) {
     else fitText(ctx, 'synerise', cx, cy, 600, `700 84px ${F}`, '#ffffff');
   });
   cell(LED_CELLS.KAPPA, '#ffffff', (x, y, cx, cy) => {
-    const w = omini ? drawFit(ctx, tint(omini, '#111318'), cx - 220, cy, 104) : 0;
-    fitText(ctx, 'KAPPA', cx + (w ? 80 : 0), cy + 5, 560, `900 116px ${F}`, '#111318', { stretch: 'semi-expanded', spacing: 6 });
+    // omini + "Kappa", the pair centred on the board
+    const oh = 132, wh = 96, gap = 46;
+    const ow = (KAPPA_OMINI.w / KAPPA_OMINI.h) * oh, ww = (KAPPA_WORD.w / KAPPA_WORD.h) * wh;
+    const x0 = cx - (ow + gap + ww) / 2;
+    drawMark(ctx, KAPPA_OMINI, x0 + ow / 2, cy + 2, oh, '#111318');
+    drawMark(ctx, KAPPA_WORD, x0 + ow + gap + ww / 2, cy + 6, wh, '#111318');
   });
   cell(LED_CELLS.TS_WISLA, '#0f1c3f', (x, y, cx, cy) => {
     fitText(ctx, 'TS WISŁA · OD 1906', cx, cy + 5, 940, `900 120px ${F}`, '#ffffff', { stretch: 'condensed' });
