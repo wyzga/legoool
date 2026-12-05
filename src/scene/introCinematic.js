@@ -555,8 +555,8 @@ export class IntroCinematic {
         key: 'stadium',
         from: 1.0,
         to: Math.min(6.4, tl.fpv0 - 0.4),
-        kicker: t('Kraków · ul. Reymonta 22'),
-        title: t('Stadion Miejski im. Henryka Reymana'),
+        kicker: t('Stadion im. Henryka Reymana · ul. Reymonta 22'),
+        title: 'Synerise Arena Kraków', // the stadium's sponsor name: the same in every language
         sub: this.config.weatherCaption || t('Mecz nocny · 6 na 6'), // e.g. 'Deszczowy wieczór przy Reymonta'
       },
       {

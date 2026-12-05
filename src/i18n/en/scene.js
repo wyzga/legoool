@@ -50,8 +50,7 @@ export default {
   Pomiń: 'Skip',
 
   // introCinematic.js: lower-thirds and skip button
-  'Kraków · ul. Reymonta 22': 'Kraków · 22 Reymonta Street',
-  'Stadion Miejski im. Henryka Reymana': 'Henryk Reyman Municipal Stadium',
+  'Stadion im. Henryka Reymana · ul. Reymonta 22': 'Henryk Reyman Stadium · 22 Reymonta Street',
   'Mecz nocny · 6 na 6': 'Night match · 6-a-side',
   'Wyjście drużyn': 'The teams walk out',
   'Na czele bramkarze: {a} i {b}': 'Led out by the keepers: {a} and {b}',

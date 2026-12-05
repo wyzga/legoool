@@ -290,6 +290,7 @@ wss.on('connection', (ws, req) => {
     type: 'welcome',
     onlinePlayers: wss.clients.size,
     queueSize: quickQueue.length,
+    maxPlayers: MAX_PLAYERS,
   });
 
   ws.on('message', (raw) => {
@@ -342,6 +343,7 @@ function handleMessage(ws, msg, now) {
         type: 'pong',
         t: typeof msg.t === 'number' && Number.isFinite(msg.t) ? msg.t : now,
         online: wss.clients.size,
+        max: MAX_PLAYERS,
       });
       return;
 

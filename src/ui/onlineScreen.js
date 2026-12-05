@@ -46,6 +46,7 @@ export class OnlineScreen {
     this.lobby = null;
     this.connected = false;
     this.onlinePlayers = 0;
+    this.maxPlayers = null;
     this.pingMs = null;
     this._padKey = null; // pad focus that survives re-renders: 'action|val' or 'field|name'
 
@@ -110,9 +111,10 @@ export class OnlineScreen {
     if (this.visible) this.render();
   }
 
-  setMeta({ pingMs = this.pingMs, onlinePlayers = this.onlinePlayers } = {}) {
+  setMeta({ pingMs = this.pingMs, onlinePlayers = this.onlinePlayers, maxPlayers = this.maxPlayers } = {}) {
     this.pingMs = pingMs;
     this.onlinePlayers = onlinePlayers;
+    this.maxPlayers = maxPlayers ?? this.maxPlayers;
     if (this.visible) {
       const pill = this.el.querySelector('[data-ol-status]');
       if (pill) pill.innerHTML = this._statusHtml();
@@ -169,7 +171,8 @@ export class OnlineScreen {
     const dot = `<span class="ol-dot ${this.connected ? 'is-ok' : ''}"></span>`;
     if (!this.connected) return `${dot}<i>${t('Serwer')}</i><em>${t('łączę…')}</em>`;
     const ping = this.pingMs != null ? `<em>${this.pingMs} ms</em>` : '';
-    return `${dot}<i>Online</i><b>${Math.max(1, this.onlinePlayers)}</b>${ping}`;
+    const max = this.maxPlayers ? `<span class="ol-net-max">/${this.maxPlayers}</span>` : '';
+    return `${dot}<i>Online</i><b>${Math.max(1, this.onlinePlayers)}</b>${max}${ping}`;
   }
 
   async _onClick(e) {

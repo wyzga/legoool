@@ -70,6 +70,19 @@
   align-items: center;
 }
 
+.ol-net-chip .ol-net-max {
+  margin-left: -4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ol-net-chip .ol-net-max + em {
+  padding-left: 9px;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+}
+
 .ol-net-chip em {
   font-style: normal;
   font-size: 15px;

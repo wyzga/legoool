@@ -328,8 +328,11 @@
   overflow: hidden;
 }
 
+/* pinned to the stage: a canvas in the flow sizes its own row from its pixel height, which it then
+   copies from that row (the figure sank and grew each frame) */
 .fx-tile-stage > .lm-canvas {
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 1;
   width: 100%;
   height: 100%;

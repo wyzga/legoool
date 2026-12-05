@@ -65,6 +65,7 @@ export class OnlineClient {
     this.connecting = false;
     this.pingMs = null;
     this.onlinePlayers = 0;
+    this.maxPlayers = null; // the server's player limit (shown next to the online count)
 
     this.code = null;
     this.team = null; // 'red' | 'blue'
@@ -208,6 +209,7 @@ export class OnlineClient {
     switch (msg.type) {
       case 'welcome':
         this.onlinePlayers = msg.onlinePlayers || 1;
+        if (Number.isFinite(msg.maxPlayers)) this.maxPlayers = msg.maxPlayers;
         this.handlers.onWelcome?.(msg);
         break;
       case 'pong':
@@ -216,6 +218,7 @@ export class OnlineClient {
           this.pingMs = Math.max(1, Math.round(Date.now() - msg.t));
         }
         if (typeof msg.online === 'number') this.onlinePlayers = msg.online;
+        if (Number.isFinite(msg.max)) this.maxPlayers = msg.max;
         this.handlers.onPing?.(this.pingMs, this.onlinePlayers);
         break;
       case 'room_joined':
