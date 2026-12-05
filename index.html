@@ -514,8 +514,26 @@
         }
       }
       /* Gamepad tip card: under the crest card (revealed as it slides up), navy brick plate, gold trim */
-      .splash.splash-pad {
+      /* WHITE STAR ENGINE card (between the crest and the pad tip): the logo animation in an iframe
+         (public/assets/brand/wse-intro.html, built from the motion-design source), started when the card is live */
+      .splash.splash-wse {
         z-index: 119;
+        background: #060911;
+      }
+      .splash.splash-wse::before {
+        display: none;
+      }
+      .wse-frame {
+        z-index: -1;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        pointer-events: none;
+      }
+      .splash.splash-pad {
+        z-index: 118;
         background:
           radial-gradient(50% 55% at 50% 38%, rgba(233, 196, 110, 0.2) 0%, rgba(233, 196, 110, 0) 70%),
           radial-gradient(130% 95% at 50% 38%, #17366f 0%, #0d2252 40%, #061230 76%, #030916 100%);
@@ -918,7 +936,12 @@
         </div>
         <p class="splash-caption"><b class="splash-plate"><span>FOOTBALL GAME</span></b></p>
       </div>
-      <!-- Second card (revealed when the crest card slides away): play it with a gamepad -->
+      <!-- Second card (revealed when the crest card slides away): the engine's logo animation -->
+      <div id="splash-wse" class="splash splash-wse" aria-label="White Star Engine">
+        <div class="splash-frame" aria-hidden="true"></div>
+        <iframe class="wse-frame" id="wse-frame" src="/assets/brand/wse-intro.html?card=1" title="White Star Engine" tabindex="-1" aria-hidden="true"></iframe>
+      </div>
+      <!-- Third card (revealed when the engine card slides away): play it with a gamepad -->
       <div id="splash-pad" class="splash splash-pad" aria-label="Dla pełnej frajdy użyj pada">
         <div class="splash-frame" aria-hidden="true"></div>
         <div class="pad-stage">
@@ -1057,11 +1080,14 @@
         </div>
       </div>
       <script>
-        // Start cards: the crest (~2.6 s), then the gamepad tip (~2.4 s); the game keeps loading under them.
+        // Start cards: the crest (~3.7 s), the WHITE STAR ENGINE logo (~5.9 s), then the gamepad tip (~2.4 s);
+        // the game keeps loading under them.
         // A click / key / tap skips the card on screen.
         (function () {
           var crest = document.getElementById('splash');
           var pad = document.getElementById('splash-pad');
+          var wse = document.getElementById('splash-wse');
+          var wseFrame = document.getElementById('wse-frame');
           // language (same rules as src/i18n.js): ?lang=, the saved choice, else the browser's
           var lang = 'pl';
           try {
@@ -1105,31 +1131,51 @@
           if (skip) {
             if (crest) crest.remove();
             if (pad) pad.remove();
+            if (wse) wse.remove();
             crest = null;
             pad = null;
+            wse = null;
           }
           var cards = [];
           if (crest) cards.push({ el: crest, ms: 3700, cap: 7000, img: crest.querySelector('.splash-crest') });
+          if (wse) cards.push({ el: wse, ms: 6400, cap: 9000, img: null });
           if (pad) cards.push({ el: pad, ms: 2400, cap: 4000, img: null });
           // The game's WebGL start (stadium upload, textures, shader compiles) keeps a phone's GPU busy for
-          // seconds and the drawing crest stutters: main.js waits for this before it builds the 3D world
-          // (the drawing has ended, the crest card was skipped, the plain <img> fallback, or 4.5 s at most).
+          // seconds and the drawing crest / the engine logo stutter: main.js waits for this before it builds the
+          // 3D world (the engine logo's word has locked or its card was skipped; without that card: the crest
+          // drawing has ended, the crest card was skipped, the plain <img> fallback; 4.5 / 11 s at most).
           var crestDoneFn = null;
           window.__splashCrestDone = new Promise(function (resolve) {
             crestDoneFn = resolve;
           });
-          var crestDone = function () {
+          var gateDone = function () {
             if (crestDoneFn) crestDoneFn();
             crestDoneFn = null;
           };
-          setTimeout(crestDone, 4500);
+          // the crest is drawn: the game may start, unless the engine card still has to play
+          var crestDone = function () {
+            if (!wse) gateDone();
+          };
+          setTimeout(gateDone, wse ? 11000 : 4500);
           var reduced = false;
           try {
             reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           } catch (e) {
             /* draws as usual */
           }
-          if (!crest || reduced) crestDone();
+          if (reduced || (!crest && !wse)) gateDone();
+          // the engine card: play when it is live, close when the animation is done
+          var wsePlay = function () {
+            try {
+              if (wse && cur >= 0 && cards[cur].el === wse) wseFrame.contentWindow.postMessage(reduced ? 'wse-still' : 'wse-play', location.origin);
+            } catch (e) {}
+          };
+          if (wseFrame) wseFrame.addEventListener('load', wsePlay);
+          window.addEventListener('message', function (e) {
+            if (!wseFrame || e.source !== wseFrame.contentWindow) return;
+            if (e.data === 'wse-locked') gateDone();
+            if (e.data === 'wse-done' && cur >= 0 && cards[cur].el === wse) next();
+          });
           if (!cards.length) return;
           // the crest draws itself: swap the <img> for the same SVG inline (its parts carry cr-* classes the CSS
           // animates); not here within 1.5 s or failing -> the plain <img> fades in instead
@@ -1196,6 +1242,7 @@
           function next() {
             clearTimeout(timer);
             if (cur >= 0 && cards[cur].el === crest) crestDone(); // the crest card is leaving: the game may start
+            if (cur >= 0 && cards[cur].el === wse) gateDone(); // so is the engine card
             if (cur >= 0) {
               var old = cards[cur].el;
               old.classList.add('is-out');
@@ -1213,6 +1260,10 @@
           function run(c) {
             c.el.classList.add('is-live');
             var idx = cur;
+            if (c.el === wse) {
+              if (reduced) c.ms = 2200;
+              wsePlay();
+            }
             // frames actually drawn with the card on screen: the game boots under it and stalls the page now
             // and then, a wall clock would let the card vanish before anyone saw it
             var shown = 0;

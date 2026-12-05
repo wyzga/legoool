@@ -1,0 +1,292 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WHITE STAR ENGINE</title>
+<style>html,body{margin:0;height:100%;background:#060911;overflow:hidden}svg{display:block;width:100vw;height:100vh}</style></head><body>
+<svg id="s" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <radialGradient id="bg" cx="50%" cy="48%" r="75%"><stop offset="0" stop-color="#1c2744"/><stop offset="0.55" stop-color="#121a2e"/><stop offset="1" stop-color="#070b15"/></radialGradient>
+  <radialGradient id="flash" r="50%"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset="0.25" stop-color="#ffe8ec" stop-opacity="0.55"/><stop offset="1" stop-color="#ff2040" stop-opacity="0"/></radialGradient>
+  <radialGradient id="redglow" r="50%"><stop offset="0" stop-color="#d0102e" stop-opacity="0.55"/><stop offset="1" stop-color="#d0102e" stop-opacity="0"/></radialGradient>
+  <radialGradient id="blueglow" r="50%"><stop offset="0" stop-color="#2a5bd8" stop-opacity="0.35"/><stop offset="1" stop-color="#2a5bd8" stop-opacity="0"/></radialGradient>
+  <linearGradient id="glint" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.5" stop-color="#fff" stop-opacity="0.85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <filter id="blur8" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="8"/></filter>
+  <filter id="blur22" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="22"/></filter>
+  <filter id="lb" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur id="lbv" stdDeviation="0"/></filter>
+  <radialGradient id="studSh"><stop offset="0.8" stop-color="#000" stop-opacity="0.55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+  <radialGradient id="studHi"><stop offset="0.55" stop-color="#dfe6ff" stop-opacity="0.13"/><stop offset="1" stop-color="#dfe6ff" stop-opacity="0"/></radialGradient>
+  <radialGradient id="studHiL"><stop offset="0.4" stop-color="#fff" stop-opacity="0.5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <pattern id="studs" width="54" height="54" x="15" y="27" patternUnits="userSpaceOnUse">
+    <circle cx="30.2" cy="31.9" r="15.8" fill="url(#studSh)"/>
+    <circle cx="27" cy="27" r="11.9" fill="rgba(150,170,230,0.07)" stroke="rgba(180,198,255,0.17)" stroke-width="1.1"/>
+    <circle cx="24.8" cy="22.7" r="10.3" fill="url(#studHi)"/>
+  </pattern>
+  <pattern id="studsLit" width="54" height="54" x="15" y="27" patternUnits="userSpaceOnUse">
+    <circle cx="30.2" cy="31.9" r="15.8" fill="url(#studSh)"/>
+    <circle cx="27" cy="27" r="11.9" fill="rgba(255,80,105,0.35)" stroke="rgba(255,120,140,0.9)" stroke-width="1.1"/>
+    <circle cx="24.8" cy="22.7" r="10.3" fill="url(#studHiL)"/>
+  </pattern>
+  <radialGradient id="vig" cx="50%" cy="50%" r="72%"><stop offset="0.35" stop-color="#05080f" stop-opacity="0"/><stop offset="1" stop-color="#03050b" stop-opacity="0.78"/></radialGradient>
+  <filter id="blur40" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter>
+  <mask id="waveM" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><circle id="waveC" cx="960" cy="590" r="10" fill="none" stroke="#fff" stroke-width="170" filter="url(#blur40)" opacity="0"/></mask>
+  <linearGradient id="beamG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="0.7" stop-color="#ffd6de" stop-opacity="0.55"/><stop offset="1" stop-color="#ff3a58" stop-opacity="0"/></linearGradient>
+  <filter id="blur14" x="-20%" y="-300%" width="140%" height="700%"><feGaussianBlur stdDeviation="14"/></filter>
+  <filter id="blur5" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+  <clipPath id="logoClip"><g id="clipShapes"></g></clipPath>
+</defs>
+<rect width="1920" height="1080" fill="url(#bg)"/>
+<g id="cam">
+<g id="plate"><rect id="plateR" x="-60" y="-40" width="2040" height="1160" fill="url(#studs)"/><rect x="-60" y="-40" width="2040" height="1160" fill="url(#studsLit)" mask="url(#waveM)"/></g>
+<rect width="1920" height="1080" fill="url(#vig)"/>
+<ellipse id="gRed" cx="700" cy="560" rx="700" ry="420" fill="url(#redglow)" opacity="0"/>
+<ellipse id="gBlue" cx="1300" cy="520" rx="800" ry="460" fill="url(#blueglow)" opacity="0"/>
+<g id="dust"></g>
+<rect id="line" x="960" y="539" width="0" height="2" fill="#fff" opacity="0"/>
+<g id="ring"><circle id="ringC" cx="0" cy="0" r="10" fill="none" stroke="#fff" stroke-width="6" opacity="0"/><circle id="ringC2" cx="0" cy="0" r="10" fill="none" stroke="#d0102e" stroke-width="3" opacity="0"/></g>
+<g id="emb">
+  <g id="embGlow" filter="url(#blur22)" opacity="0"></g>
+  <g id="spikeG"><path id="spikeO" fill="none" stroke="#C8102E" stroke-width="5" pathLength="1" stroke-dasharray="1 1"/><path id="spikeF" fill="#C8102E"/></g>
+  <g id="wG"><path id="wO" fill="none" stroke="#C8102E" stroke-width="5" pathLength="1" stroke-dasharray="1 1"/><path id="wF" fill="#C8102E"/></g>
+  <g id="sTopG"><path id="sTopTrail" fill="#fff" filter="url(#blur8)" opacity="0"/><path id="sTopF" fill="#fff"/></g>
+  <g id="sLowG"><path id="sLowTrail" fill="#fff" filter="url(#blur8)" opacity="0"/><path id="sLowF" fill="#fff"/></g>
+</g>
+<g id="beam"><rect id="beamGlow" height="46" fill="url(#beamG)" filter="url(#blur14)"/><rect id="beamCore" height="2.5" fill="url(#beamG)"/></g>
+<g id="bricks"></g>
+<g id="wordGl" filter="url(#blur14)"></g>
+<g id="wordR" style="mix-blend-mode:screen"></g>
+<g id="wordB" style="mix-blend-mode:screen"></g>
+<g id="word"></g>
+<g id="lsparks"></g>
+<g id="sparks"></g>
+<circle id="flashC" cx="0" cy="0" r="420" fill="url(#flash)" opacity="0"/>
+<g clip-path="url(#logoClip)"><rect id="glintR" x="-400" y="0" width="260" height="1080" fill="url(#glint)" transform="skewX(-22)" opacity="0.9"/></g>
+</g>
+<rect id="fade" width="1920" height="1080" fill="#000" opacity="1"/>
+</svg>
+<script>
+const CARD = new URLSearchParams(location.search).has('card');
+const G = {"E":{"spike":"M0,0L82.5,258.25L35,222L0,110.75L-35,222L-82.5,258.25Z","w":"M-288,215.25L-120,215.25L-104,249.5L-182.5,249.5L-111,303.25L0,218.25L111,303.25L182.5,249.5L104,249.5L120,215.25L288,215.25L111.5,346.5L0,261.5L-111.5,346.5Z","sTop":"M0,284.5L94,357L38,357L0,328L-60,374L116.5,374L176.5,560.5L4,429.5L59.5,429.5L109.5,466.5L93,411.5L-128.6,411.5L-116.5,374Z","sLow":"M-134.5,429.5L-99,429.5L-110.5,467.5L-59,429.5L-4,429.5L-176.5,560.5Z"},"letters":[{"ch":"W","d":"M408.61 370.60L408.61 370.60L382.05 370.60Q377.87 370.60 377.30 366.62L377.30 366.62L357 252.58Q356.43 248.60 360.98 248.60L360.98 248.60L380.72 248.60Q385.08 248.60 385.27 252.58L385.27 252.58L396.28 346.12L397.60 346.12L415.82 252.02Q416.39 248.60 419.80 248.60L419.80 248.60L441.05 248.60Q444.66 248.60 445.23 251.83L445.23 251.83L463.82 346.12L465.34 346.12L476.15 252.77Q476.34 248.60 480.71 248.60L480.71 248.60L500.44 248.60Q504.99 248.60 504.42 252.77L504.42 252.77L483.93 366.62Q483.36 370.60 479.57 370.60L479.57 370.60L452.82 370.60Q448.83 370.60 448.26 366.62L448.26 366.62L431.19 277.63L430.43 277.63L413.16 366.62Q412.40 370.60 408.61 370.60Z","cx":430.71228615863146,"x1":356.93675479523074,"x2":504.4878175220322},{"ch":"H","d":"M535.00 370.60L535.00 370.60L518.87 370.60Q514.88 370.60 514.88 366.62L514.88 366.62L514.88 252.58Q514.88 248.60 518.87 248.60L518.87 248.60L535.00 248.60Q538.98 248.60 538.98 252.58L538.98 252.58L538.98 297.17Q538.98 299.26 541.26 299.26L541.26 299.26L573.32 299.26Q575.41 299.26 575.41 297.17L575.41 297.17L575.41 252.58Q575.41 248.60 579.39 248.60L579.39 248.60L595.52 248.60Q599.51 248.60 599.51 252.58L599.51 252.58L599.51 366.62Q599.51 370.60 595.52 370.60L595.52 370.60L579.39 370.60Q575.41 370.60 575.41 366.62L575.41 366.62L575.41 322.22Q575.41 320.13 573.32 320.13L573.32 320.13L541.26 320.13Q538.98 320.13 538.98 322.22L538.98 322.22L538.98 366.62Q538.98 370.60 535.00 370.60Z","cx":557.1944012441679,"x1":514.8833592534992,"x2":599.5054432348367},{"ch":"I","d":"M644.50 252.58L644.50 252.58L644.50 366.62Q644.50 370.60 640.51 370.60L640.51 370.60L624.38 370.60Q620.40 370.60 620.40 366.62L620.40 366.62L620.40 252.58Q620.40 248.60 624.38 248.60L624.38 248.60L640.51 248.60Q644.50 248.60 644.50 252.58Z","cx":632.4479004665629,"x1":620.3996889580093,"x2":644.4961119751166},{"ch":"T","d":"M703.15 370.60L703.15 370.60L687.21 370.60Q683.04 370.60 683.04 366.62L683.04 366.62L683.04 271.56Q683.04 269.47 680.95 269.47L680.95 269.47L659.32 269.47Q655.33 269.47 655.33 265.49L655.33 265.49L655.33 252.58Q655.33 248.60 659.32 248.60L659.32 248.60L731.04 248.60Q735.02 248.60 735.02 252.58L735.02 252.58L735.02 265.49Q735.02 269.47 731.04 269.47L731.04 269.47L709.41 269.47Q707.13 269.47 707.13 271.56L707.13 271.56L707.13 366.62Q707.13 370.60 703.15 370.60Z","cx":695.1788491446346,"x1":655.3343701399689,"x2":735.0233281493001},{"ch":"E","d":"M810.75 370.60L810.75 370.60L748.71 370.60Q744.72 370.60 744.72 366.62L744.72 366.62L744.72 252.58Q744.72 248.60 748.71 248.60L748.71 248.60L810.75 248.60Q814.55 248.60 814.55 252.58L814.55 252.58L814.55 265.49Q814.55 269.47 810.75 269.47L810.75 269.47L771.10 269.47Q768.82 269.47 768.82 271.56L768.82 271.56L768.82 296.22Q768.82 298.31 771.10 298.31L771.10 298.31L803.54 298.31Q807.53 298.31 807.53 302.30L807.53 302.30L807.53 315.20Q807.53 319.18 803.54 319.18L803.54 319.18L771.10 319.18Q768.82 319.18 768.82 321.27L768.82 321.27L768.82 347.64Q768.82 349.73 771.10 349.73L771.10 349.73L810.75 349.73Q814.55 349.73 814.55 353.71L814.55 353.71L814.55 366.62Q814.55 370.60 810.75 370.60Z","cx":779.6345256609643,"x1":744.7231726283048,"x2":814.5458786936238},{"ch":"S","d":"M864.87 339.48L864.87 339.48L864.87 335.69Q864.87 331.70 868.86 331.70L868.86 331.70L884.98 331.70Q888.97 331.70 888.97 335.69L888.97 335.69L888.97 337.21Q888.97 344.42 891.81 347.07Q894.66 349.73 902.25 349.73L902.25 349.73L911.17 349.73Q918.57 349.73 921.51 346.88Q924.45 344.04 924.45 336.26L924.45 336.26L924.45 333.98Q924.45 328.48 919.99 325.54Q915.53 322.60 908.89 322.03Q902.25 321.46 894.57 319.85Q886.88 318.23 880.24 315.67Q873.60 313.11 869.14 305.62Q864.68 298.12 864.68 286.36L864.68 286.36L864.68 279.72Q864.68 264.92 873.03 256.76Q881.38 248.60 896.18 248.60L896.18 248.60L915.15 248.60Q930.14 248.60 938.49 256.76Q946.84 264.92 946.84 279.72L946.84 279.72L946.84 283.32Q946.84 287.31 942.85 287.31L942.85 287.31L926.73 287.31Q922.74 287.31 922.74 283.32L922.74 283.32L922.74 282.18Q922.74 274.78 919.90 272.13Q917.05 269.47 909.46 269.47L909.46 269.47L902.06 269.47Q894.28 269.47 891.53 272.41Q888.78 275.35 888.78 283.89L888.78 283.89L888.78 287.50Q888.78 296.41 904.34 297.74L904.34 297.74Q920.47 299.07 932.99 304.19L932.99 304.19Q939.63 307.04 944.09 314.34Q948.55 321.65 948.55 333.03L948.55 333.03L948.55 339.48Q948.55 354.28 940.20 362.44Q931.85 370.60 917.05 370.60L917.05 370.60L896.37 370.60Q881.57 370.60 873.22 362.44Q864.87 354.28 864.87 339.48Z","cx":906.6143079315708,"x1":864.682737169518,"x2":948.5458786936236},{"ch":"T","d":"M1003.21 370.60L1003.21 370.60L987.28 370.60Q983.10 370.60 983.10 366.62L983.10 366.62L983.10 271.56Q983.10 269.47 981.01 269.47L981.01 269.47L959.38 269.47Q955.40 269.47 955.40 265.49L955.40 265.49L955.40 252.58Q955.40 248.60 959.38 248.60L959.38 248.60L1031.10 248.60Q1035.09 248.60 1035.09 252.58L1035.09 252.58L1035.09 265.49Q1035.09 269.47 1031.10 269.47L1031.10 269.47L1009.47 269.47Q1007.20 269.47 1007.20 271.56L1007.20 271.56L1007.20 366.62Q1007.20 370.60 1003.21 370.60Z","cx":995.2441679626751,"x1":955.3996889580094,"x2":1035.0886469673408},{"ch":"A","d":"M1057.50 370.60L1057.50 370.60L1039.29 370.60Q1035.87 370.60 1037.01 366.62L1037.01 366.62L1066.99 252.58Q1068.32 248.60 1072.68 248.60L1072.68 248.60L1097.91 248.60Q1102.66 248.60 1103.61 252.58L1103.61 252.58L1133.58 366.62Q1134.72 370.60 1131.31 370.60L1131.31 370.60L1113.09 370.60Q1111.01 370.60 1110.25 369.75Q1109.49 368.89 1109.11 366.62L1109.11 366.62L1103.80 345.74L1066.80 345.74L1061.49 366.62Q1061.11 368.89 1060.25 369.75Q1059.40 370.60 1057.50 370.60ZM1085.77 271.56L1085.01 271.56L1071.35 326.39L1099.43 326.39L1085.77 271.56Z","cx":1085.2970451010888,"x1":1036.724727838258,"x2":1133.8693623639192},{"ch":"R","d":"M1165.86 370.60L1165.86 370.60L1149.74 370.60Q1145.75 370.60 1145.75 366.62L1145.75 366.62L1145.75 252.58Q1145.75 248.60 1149.74 248.60L1149.74 248.60L1194.89 248.60Q1209.69 248.60 1218.04 256.76Q1226.39 264.92 1226.39 279.72L1226.39 279.72L1226.39 294.52Q1226.39 315.96 1209.50 322.98L1209.50 322.98L1209.50 323.74L1229.80 366.05Q1231.51 370.60 1226.58 370.60L1226.58 370.60L1211.21 370.60Q1207.79 370.60 1206.28 369.84Q1204.76 369.08 1203.81 366.62L1203.81 366.62L1184.84 325.63L1172.12 325.63Q1169.85 325.63 1169.85 327.72L1169.85 327.72L1169.85 366.62Q1169.85 370.60 1165.86 370.60ZM1171.93 306.28L1171.93 306.28L1190.53 306.28Q1196.60 306.28 1199.45 303.72Q1202.29 301.16 1202.29 295.46L1202.29 295.46L1202.29 280.67Q1202.29 274.78 1199.45 272.13Q1196.60 269.47 1190.53 269.47L1190.53 269.47L1171.93 269.47Q1169.85 269.47 1169.85 271.56L1169.85 271.56L1169.85 304.19Q1169.85 306.28 1171.93 306.28Z","cx":1187.997154698587,"x1":1145.751166407465,"x2":1230.243142989709},{"ch":"E","d":"M1347.87 370.60L1347.87 370.60L1285.82 370.60Q1281.84 370.60 1281.84 366.62L1281.84 366.62L1281.84 252.58Q1281.84 248.60 1285.82 248.60L1285.82 248.60L1347.87 248.60Q1351.66 248.60 1351.66 252.58L1351.66 252.58L1351.66 265.49Q1351.66 269.47 1347.87 269.47L1347.87 269.47L1308.21 269.47Q1305.93 269.47 1305.93 271.56L1305.93 271.56L1305.93 296.22Q1305.93 298.31 1308.21 298.31L1308.21 298.31L1340.66 298.31Q1344.64 298.31 1344.64 302.30L1344.64 302.30L1344.64 315.20Q1344.64 319.18 1340.66 319.18L1340.66 319.18L1308.21 319.18Q1305.93 319.18 1305.93 321.27L1305.93 321.27L1305.93 347.64Q1305.93 349.73 1308.21 349.73L1308.21 349.73L1347.87 349.73Q1351.66 349.73 1351.66 353.71L1351.66 353.71L1351.66 366.62Q1351.66 370.60 1347.87 370.60Z","cx":1316.7496111975117,"x1":1281.8382581648523,"x2":1351.6609642301712},{"ch":"N","d":"M1387.73 370.60L1387.73 370.60L1371.99 370.60Q1368.00 370.60 1368.00 366.62L1368.00 366.62L1368.00 252.58Q1368.00 248.60 1371.99 248.60L1371.99 248.60L1386.22 248.60Q1390.20 248.60 1391.53 251.26L1391.53 251.26L1429.86 323.17L1430.61 323.17L1430.61 252.58Q1430.61 248.60 1434.60 248.60L1434.60 248.60L1450.35 248.60Q1454.33 248.60 1454.33 252.58L1454.33 252.58L1454.33 366.62Q1454.33 370.60 1450.35 370.60L1450.35 370.60L1436.50 370.60Q1432.32 370.60 1430.42 366.81L1430.42 366.81L1392.48 296.22L1391.72 296.22L1391.72 366.62Q1391.72 370.60 1387.73 370.60Z","cx":1411.1664074650078,"x1":1368.0015552099533,"x2":1454.3312597200622},{"ch":"G","d":"M1523.80 370.60L1523.80 370.60L1503.69 370.60Q1488.70 370.60 1480.54 362.63Q1472.38 354.66 1472.38 339.67L1472.38 339.67L1472.38 279.53Q1472.38 264.54 1480.54 256.57Q1488.70 248.60 1503.69 248.60L1503.69 248.60L1523.80 248.60Q1538.60 248.60 1546.76 256.66Q1554.91 264.73 1554.91 279.53L1554.91 279.53L1554.91 285.22Q1554.91 289.39 1550.93 289.39L1550.93 289.39L1534.80 289.39Q1530.82 289.39 1530.82 285.22L1530.82 285.22L1530.82 280.67Q1530.82 274.59 1528.35 272.03Q1525.88 269.47 1519.81 269.47L1519.81 269.47L1507.48 269.47Q1501.60 269.47 1499.04 272.03Q1496.48 274.59 1496.48 280.67L1496.48 280.67L1496.48 338.53Q1496.48 344.61 1499.04 347.17Q1501.60 349.73 1507.48 349.73L1507.48 349.73L1519.81 349.73Q1525.88 349.73 1528.35 347.17Q1530.82 344.61 1530.82 338.53L1530.82 338.53L1530.82 326.58Q1530.82 324.49 1528.73 324.49L1528.73 324.49L1517.35 324.49Q1513.36 324.49 1513.36 320.51L1513.36 320.51L1513.36 307.61Q1513.36 303.62 1517.35 303.62L1517.35 303.62L1550.55 303.62Q1554.91 303.62 1554.91 307.99L1554.91 307.99L1554.91 339.67Q1554.91 354.47 1546.76 362.54Q1538.60 370.60 1523.80 370.60Z","cx":1513.646967340591,"x1":1472.3794712286158,"x2":1554.9144634525662},{"ch":"I","d":"M1598.01 252.58L1598.01 252.58L1598.01 366.62Q1598.01 370.60 1594.02 370.60L1594.02 370.60L1577.90 370.60Q1573.91 370.60 1573.91 366.62L1573.91 366.62L1573.91 252.58Q1573.91 248.60 1577.90 248.60L1577.90 248.60L1594.02 248.60Q1598.01 248.60 1598.01 252.58Z","cx":1585.9595645412132,"x1":1573.9113530326595,"x2":1598.0077760497668},{"ch":"N","d":"M1638.63 370.60L1638.63 370.60L1622.89 370.60Q1618.90 370.60 1618.90 366.62L1618.90 366.62L1618.90 252.58Q1618.90 248.60 1622.89 248.60L1622.89 248.60L1637.12 248.60Q1641.10 248.60 1642.43 251.26L1642.43 251.26L1680.76 323.17L1681.51 323.17L1681.51 252.58Q1681.51 248.60 1685.50 248.60L1685.50 248.60L1701.25 248.60Q1705.23 248.60 1705.23 252.58L1705.23 252.58L1705.23 366.62Q1705.23 370.60 1701.25 370.60L1701.25 370.60L1687.40 370.60Q1683.22 370.60 1681.33 366.81L1681.33 366.81L1643.38 296.22L1642.62 296.22L1642.62 366.62Q1642.62 370.60 1638.63 370.60Z","cx":1662.066874027994,"x1":1618.9020217729394,"x2":1705.2317262830484},{"ch":"E","d":"M1791.21 370.60L1791.21 370.60L1729.16 370.60Q1725.18 370.60 1725.18 366.62L1725.18 366.62L1725.18 252.58Q1725.18 248.60 1729.16 248.60L1729.16 248.60L1791.21 248.60Q1795.00 248.60 1795.00 252.58L1795.00 252.58L1795.00 265.49Q1795.00 269.47 1791.21 269.47L1791.21 269.47L1751.55 269.47Q1749.27 269.47 1749.27 271.56L1749.27 271.56L1749.27 296.22Q1749.27 298.31 1751.55 298.31L1751.55 298.31L1784.00 298.31Q1787.98 298.31 1787.98 302.30L1787.98 302.30L1787.98 315.20Q1787.98 319.18 1784.00 319.18L1784.00 319.18L1751.55 319.18Q1749.27 319.18 1749.27 321.27L1749.27 321.27L1749.27 347.64Q1749.27 349.73 1751.55 349.73L1751.55 349.73L1791.21 349.73Q1795.00 349.73 1795.00 353.71L1795.00 353.71L1795.00 366.62Q1795.00 370.60 1791.21 370.60Z","cx":1760.0886469673408,"x1":1725.1772939346813,"x2":1795.0000000000002}],"RED":"#C8102E","WHITE":"#FFFFFF","NAVY":"#121A2E","bounds":{"x1":-288,"x2":1795,"y1":0,"y2":560.5},"track":-4.720062208398133,"size":189.73561430793157};
+const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+// final lockup placement: content x -288..1795 (2083 wide), y 0..560.5
+const SC = 0.72, TX = 960 - (2083 * SC) / 2 + 288 * SC, TY = 540 - (560.5 * SC) / 2;
+// emblem alone, centred, before it moves aside
+const SC0 = 1.02, CX0 = 960, CY0 = 540 - (280 * SC0);
+for (const k of ['spike', 'w']) { $(k + 'O').setAttribute('d', G.E[k]); $(k + 'F').setAttribute('d', G.E[k]); }
+for (const k of ['sTop', 'sLow']) { $(k + 'F').setAttribute('d', G.E[k]); $(k + 'Trail').setAttribute('d', G.E[k]); }
+$('embGlow').innerHTML = ['spike', 'w'].map((k) => `<path d="${G.E[k]}" fill="#ff1d3d"/>`).join('') + ['sTop', 'sLow'].map((k) => `<path d="${G.E[k]}" fill="#fff"/>`).join('');
+const mkLetters = (gid, fill) => { $(gid).setAttribute('transform', `translate(${TX} ${TY}) scale(${SC})`); return G.letters.map((l) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', l.d); p.setAttribute('fill', fill); $(gid).appendChild(p); return p; }); };
+const lw = mkLetters('word', '#fff'), lgl = mkLetters('wordGl', '#fff'), lr = mkLetters('wordR', '#ff2142'), lb = mkLetters('wordB', '#2f6bff');
+const letters = G.letters.map((l, i) => ({ el: lw[i], gl: lgl[i], r: lr[i], b: lb[i], l }));
+$('clipShapes').innerHTML = `<g transform="translate(${TX} ${TY}) scale(${SC})">${Object.values(G.E).map((d) => `<path d="${d}"/>`).join('')}${G.letters.map((l) => `<path d="${l.d}"/>`).join('')}</g>`;
+const T = { snap: 1.62, move0: 2.1, move1: 2.95, word0: 2.62, glint0: 0, glint1: 0, end: 0 }; // glint / end follow the bricks
+const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => cl((t - a) / (b - a));
+const eOut = (x) => 1 - Math.pow(1 - x, 3);
+const eIn = (x) => x * x * x;
+const eIO = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const eBack = (x) => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const eExpo = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
+const lerp = (a, b, k) => a + (b - a) * k;
+// seeded randoms
+let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+const SPARKS = Array.from({ length: 46 }, () => ({ a: rnd() * Math.PI * 2, v: 380 + rnd() * 900, len: 18 + rnd() * 50, w: 2 + rnd() * 3, red: rnd() < 0.35, life: 0.45 + rnd() * 0.5 }));
+const sparkEls = SPARKS.map((s) => { const e = document.createElementNS(NS, 'line'); e.setAttribute('stroke', s.red ? '#ff3150' : '#ffffff'); e.setAttribute('stroke-linecap', 'round'); e.setAttribute('stroke-width', s.w); $('sparks').appendChild(e); return e; });
+const DUST = Array.from({ length: 70 }, () => ({ x: rnd() * 1920, y: rnd() * 1080, r: 0.8 + rnd() * 2.2, v: 6 + rnd() * 22, ph: rnd() * 6.28, o: 0.15 + rnd() * 0.45 }));
+// bricks: an 8 px grid sampled inside each letter (screen space), each flies out of the star on an arc
+const BR = 8, BS = 6.6;
+const pc = document.createElement('canvas').getContext('2d');
+pc.setTransform(SC, 0, 0, SC, TX, TY);
+const BRICKS = [];
+letters.forEach((L, li) => {
+  const path = new Path2D(L.l.d);
+  const x0 = TX + L.l.x1 * SC, x1 = TX + L.l.x2 * SC, y0 = TY + 240 * SC, y1 = TY + 380 * SC;
+  for (let y = Math.floor(y0 / BR) * BR; y < y1; y += BR) for (let x = Math.floor(x0 / BR) * BR; x < x1; x += BR) {
+    let n = 0;
+    for (const [dx, dy] of [[4, 4], [1.6, 1.6], [6.4, 1.6], [1.6, 6.4], [6.4, 6.4]]) if (pc.isPointInPath(path, x + dx, y + dy)) n++;
+    if (n < 3) continue;
+    const sx = TX + 170 * SC + (rnd() - 0.5) * 70, sy = TY + 300 * SC + (rnd() - 0.5) * 120;
+    const dist = Math.hypot(x - sx, y - sy);
+    BRICKS.push({ x, y, li, sx, sy, mx: (sx + x) / 2 + (rnd() - 0.5) * 120, my: Math.min(sy, y) - 90 - rnd() * 220 - dist * 0.12,
+      rot: (rnd() - 0.5) * 720, red: rnd() < 0.4, ts: 0, dur: 0.3 + dist / 2600 + rnd() * 0.08, fx: (x - x0) / (x1 - x0) });
+  }
+});
+BRICKS.forEach((b) => { b.ts = T.word0 + b.li * 0.06 + b.fx * 0.12 + rnd() * 0.1; });
+const RES = letters.map((_, li) => Math.max(...BRICKS.filter((b) => b.li === li).map((b) => b.ts + b.dur)) + 0.04);
+const RLAST = Math.max(...RES);
+T.glint0 = RLAST + 0.45; T.glint1 = T.glint0 + 0.7; T.end = T.glint1 + 2.3;
+const brickEls = BRICKS.map((b) => { const e = document.createElementNS(NS, 'rect'); e.setAttribute('width', BS); e.setAttribute('height', BS); e.setAttribute('rx', 1.3); $('bricks').appendChild(e); return e; });
+// sparks off each letter as it locks
+const LSP = letters.flatMap((L, li) => Array.from({ length: 7 }, () => ({ li, a: -Math.PI / 2 + (rnd() - 0.5) * 2.6 + (rnd() < 0.5 ? 0 : Math.PI), v: 90 + rnd() * 190, len: 6 + rnd() * 16, red: rnd() < 0.4, cx: TX + ((L.l.x1 + L.l.x2) / 2) * SC })));
+const lspEls = LSP.map((p) => { const e = document.createElementNS(NS, 'line'); e.setAttribute('stroke', p.red ? '#ff3150' : '#fff'); e.setAttribute('stroke-width', 2); e.setAttribute('stroke-linecap', 'round'); $('lsparks').appendChild(e); return e; });
+const dustEls = DUST.map((d) => { const e = document.createElementNS(NS, 'circle'); e.setAttribute('r', d.r); e.setAttribute('fill', '#cfd8ff'); $('dust').appendChild(e); return e; });
+
+
+
+
+window.seek = (t) => {
+  // fade in / out
+  $('fade').setAttribute('opacity', CARD ? 0 : (1 - eOut(seg(t, 0, 0.45))) + eIn(seg(t, T.end - 0.35, T.end)));
+  // light line opening at the start
+  const ln = seg(t, 0.05, 0.6), lo = 1 - seg(t, 0.45, 0.85);
+  $('line').setAttribute('x', 960 - 700 * eOut(ln)); $('line').setAttribute('width', 1400 * eOut(ln)); $('line').setAttribute('opacity', 0.7 * lo * (ln > 0 ? 1 : 0));
+  // emblem placement: centred -> lockup
+  const mv = eIO(seg(t, T.move0, T.move1));
+  const punch = t > T.snap ? 1 + 0.07 * Math.exp(-(t - T.snap) * 9) * Math.cos((t - T.snap) * 22) : 1;
+  const sc = lerp(SC0, SC, mv) * punch;
+  const ex = lerp(CX0, TX, mv), ey = lerp(CY0, TY, mv);
+  const pre = 0.93 + 0.07 * eOut(seg(t, 0.3, 1.7)); // slow push while it builds
+  $('emb').setAttribute('transform', `translate(${ex} ${ey + 280 * sc * (1 - pre)}) scale(${sc * pre}) translate(0 0)`);
+  // red spike + W: outline draw, then fill
+  const sO = seg(t, 0.32, 0.95), sF = seg(t, 0.8, 1.08);
+  $('spikeO').setAttribute('stroke-dashoffset', 1 - eOut(sO)); $('spikeO').setAttribute('opacity', sO > 0 ? 1 - sF : 0);
+  $('spikeF').setAttribute('opacity', eOut(sF));
+  $('spikeG').setAttribute('transform', `translate(0 ${-26 * (1 - eOut(seg(t, 0.32, 1.1)))})`);
+  const wO = seg(t, 0.5, 1.12), wF = seg(t, 0.98, 1.25);
+  $('wO').setAttribute('stroke-dashoffset', 1 - eOut(wO)); $('wO').setAttribute('opacity', wO > 0 ? 1 - wF : 0);
+  $('wF').setAttribute('opacity', eOut(wF));
+  const wk = eOut(seg(t, 0.5, 1.25));
+  $('wG').setAttribute('transform', `translate(0 ${280}) scale(${0.82 + 0.18 * wk} 1) translate(0 ${-280})`);
+  // white S halves fly in from below and lock together
+  const a1 = seg(t, 1.12, T.snap), a2 = seg(t, 1.18, T.snap);
+  const k1 = eBack(a1), k2 = eBack(a2);
+  const vis1 = a1 > 0 ? 1 : 0, vis2 = a2 > 0 ? 1 : 0;
+  $('sTopG').setAttribute('transform', `translate(${210 * (1 - k1)} ${330 * (1 - k1)}) rotate(${14 * (1 - k1)} 60 460)`);
+  $('sLowG').setAttribute('transform', `translate(${-230 * (1 - k2)} ${300 * (1 - k2)}) rotate(${-16 * (1 - k2)} -110 500)`);
+  $('sTopF').setAttribute('opacity', vis1 * cl(a1 * 4)); $('sLowF').setAttribute('opacity', vis2 * cl(a2 * 4));
+  $('sTopTrail').setAttribute('opacity', vis1 * 0.6 * (1 - a1)); $('sLowTrail').setAttribute('opacity', vis2 * 0.6 * (1 - a2));
+  // impact: flash, rings, sparks (in emblem space -> screen)
+  const it = t - T.snap;
+  const cx = ex, cy = ey + 330 * sc; // impact point: the S join
+  $('flashC').setAttribute('cx', cx); $('flashC').setAttribute('cy', cy);
+  $('flashC').setAttribute('opacity', it > 0 ? 0.95 * Math.exp(-it * 5.5) : 0);
+  $('flashC').setAttribute('r', 300 + 260 * eOut(cl(it * 2)));
+  for (const [id, sp, w0, del] of [['ringC', 1.0, 4, 0], ['ringC2', 0.8, 3, 0.07]]) {
+    const r = cl((it - del) / sp);
+    const e = $(id);
+    e.setAttribute('cx', cx); e.setAttribute('cy', cy); e.setAttribute('r', 40 + 900 * eExpo(r));
+    e.setAttribute('opacity', it - del > 0 ? 0.8 * (1 - r) : 0); e.setAttribute('stroke-width', w0 * (1 - r) + 0.5);
+  }
+  SPARKS.forEach((s, i) => {
+    const e = sparkEls[i];
+    const u = it / s.life;
+    if (it <= 0 || u >= 1) { e.setAttribute('opacity', 0); return; }
+    const d = s.v * (1 - Math.pow(1 - u, 2.2)) * 0.55 + 60;
+    const x = cx + Math.cos(s.a) * d, y = cy + Math.sin(s.a) * d + 120 * u * u;
+    const tl = s.len * (1 - u);
+    e.setAttribute('x1', x); e.setAttribute('y1', y);
+    e.setAttribute('x2', x - Math.cos(s.a) * tl); e.setAttribute('y2', y - Math.sin(s.a) * tl);
+    e.setAttribute('opacity', 1 - u);
+  });
+  // glow behind the emblem: hit at the snap, then a slow breath
+  const breath = t > T.glint1 ? 0.18 + 0.08 * Math.sin((t - T.glint1) * 2.2) : 0;
+  $('embGlow').setAttribute('opacity', (it > 0 ? 0.75 * Math.exp(-it * 2.6) : 0) + breath + 0.25 * seg(t, 0.8, 1.6) * (1 - seg(t, 1.6, 2.2)));
+  // brick plate: fades up from the centre while the star builds, slow push all the way through
+  $('plate').setAttribute('opacity', 0.25 + 0.75 * eOut(seg(t, 0.15, 1.5)));
+  const pz = 1 + 0.035 * (t / T.end);
+  $('plate').setAttribute('transform', `translate(960 540) scale(${pz}) translate(-960 -540)`);
+  // the impact shock wave lights the studs it passes in red
+  const wv = cl(it / 1.5);
+  $('waveC').setAttribute('cx', cx); $('waveC').setAttribute('cy', cy);
+  $('waveC').setAttribute('r', 30 + 1500 * eOut(wv));
+  $('waveC').setAttribute('opacity', it > 0 ? 0.95 * Math.pow(1 - wv, 1.4) : 0);
+  // ambient colour glows
+  $('gRed').setAttribute('opacity', 0.9 * eOut(seg(t, 0.4, 2.0)));
+  $('gRed').setAttribute('cx', lerp(960, 700, mv));
+  $('gBlue').setAttribute('opacity', 0.9 * eOut(seg(t, T.word0, T.word0 + 1.4)));
+  // beam: the star fires a light streak along the text line, it dies when the last letter locks
+  const by = TY + 309.6 * SC, bx = TX + 250 * SC;
+  const bw = 1500 * eOut(seg(t, T.word0 - 0.12, T.word0 + 0.22));
+  const bo = (t > T.word0 - 0.12 ? 1 : 0) * (1 - seg(t, RLAST - 0.25, RLAST + 0.3));
+  $('beamCore').setAttribute('x', bx); $('beamCore').setAttribute('y', by - 1.25); $('beamCore').setAttribute('width', bw); $('beamCore').setAttribute('opacity', 0.95 * bo);
+  $('beamGlow').setAttribute('x', bx); $('beamGlow').setAttribute('y', by - 23); $('beamGlow').setAttribute('width', bw); $('beamGlow').setAttribute('opacity', 0.7 * bo);
+  // bricks fly out of the star on arcs, spin, land (pop + turn white), then hand over to the crisp letter
+  BRICKS.forEach((b, i) => {
+    const e = brickEls[i];
+    const u = (t - b.ts) / b.dur;
+    if (u <= 0) { e.setAttribute('opacity', 0); return; }
+    const res = RES[b.li];
+    const fade = 1 - seg(t, res, res + 0.16);
+    if (fade <= 0) { e.setAttribute('opacity', 0); return; }
+    let x, y, rot = 0, sc = 1, fill = '#fff';
+    if (u < 1) {
+      const k = 1 - Math.pow(1 - u, 2.2);
+      x = (1 - k) * (1 - k) * b.sx + 2 * (1 - k) * k * b.mx + k * k * b.x;
+      y = (1 - k) * (1 - k) * b.sy + 2 * (1 - k) * k * b.my + k * k * b.y;
+      rot = b.rot * (1 - k); sc = 1 + 1.1 * Math.sin(Math.PI * k) ; fill = b.red ? '#e8173a' : '#ffffff';
+    } else {
+      x = b.x; y = b.y;
+      const p = t - (b.ts + b.dur);
+      sc = 1 + 0.45 * Math.exp(-p * 22);
+    }
+    const c = BS / 2;
+    e.setAttribute('x', x); e.setAttribute('y', y); e.setAttribute('fill', fill);
+    e.setAttribute('transform', `translate(${x + c} ${y + c}) rotate(${rot}) scale(${sc}) translate(${-x - c} ${-y - c})`);
+    e.setAttribute('opacity', (u < 1 ? Math.min(1, u * 6) : 1) * fade);
+  });
+  // letters: lock to the crisp shape with a flash, an RGB split and a little pop
+  let shake = 0;
+  letters.forEach(({ el, gl, r, b, l }, i) => {
+    const p = t - RES[i];
+    const on = p > 0 ? 1 : 0;
+    const k = seg(t, RES[i], RES[i] + 0.1);
+    const pop = 1 + on * 0.14 * Math.exp(-p * 16);
+    const tr = `translate(${l.cx} 310) scale(${pop}) translate(${-l.cx} -310)`;
+    el.setAttribute('opacity', k); el.setAttribute('transform', tr);
+    gl.setAttribute('opacity', on * Math.exp(-p * 5.5)); gl.setAttribute('transform', tr);
+    const off = on * 16 * Math.exp(-p * 9) / SC, so = on * 0.9 * Math.exp(-p * 7);
+    r.setAttribute('opacity', so); r.setAttribute('transform', `translate(${-off} 0) ${tr}`);
+    b.setAttribute('opacity', so); b.setAttribute('transform', `translate(${off} 0) ${tr}`);
+    if (on) shake += 1.6 * Math.exp(-p * 16);
+  });
+  LSP.forEach((sp, i) => {
+    const e = lspEls[i];
+    const u = (t - RES[sp.li]) / 0.4;
+    if (u <= 0 || u >= 1) { e.setAttribute('opacity', 0); return; }
+    const d = 30 + sp.v * eOut(u), x = sp.cx + Math.cos(sp.a) * d, y = by + Math.sin(sp.a) * d * 0.8;
+    const tl = sp.len * (1 - u);
+    e.setAttribute('x1', x); e.setAttribute('y1', y); e.setAttribute('x2', x - Math.cos(sp.a) * tl); e.setAttribute('y2', y - Math.sin(sp.a) * tl);
+    e.setAttribute('opacity', 1 - u);
+  });
+  // final lock: the whole word flares and the frame kicks
+  const fp = t - RLAST;
+  if (fp > 0) {
+    shake += 7 * Math.exp(-fp * 9);
+    const fl = 0.85 * Math.exp(-fp * 3.5);
+    letters.forEach(({ gl }) => gl.setAttribute('opacity', Math.max(+gl.getAttribute('opacity'), fl)));
+  }
+  $('cam').setAttribute('transform', `translate(${shake * Math.sin(t * 93)} ${shake * 0.7 * Math.cos(t * 71)})`);
+  // glint across the whole lockup
+  const g = seg(t, T.glint0, T.glint1);
+  $('glintR').setAttribute('x', lerp(-300, 2500, eIO(g)));
+  $('glintR').setAttribute('opacity', g > 0 && g < 1 ? 0.85 : 0);
+  // dust drifting up
+  DUST.forEach((d, i) => {
+    const y = ((d.y - d.v * t) % 1080 + 1080) % 1080;
+    dustEls[i].setAttribute('cx', d.x + Math.sin(t * 0.7 + d.ph) * 12);
+    dustEls[i].setAttribute('cy', y);
+    dustEls[i].setAttribute('opacity', d.o * eOut(seg(t, 0.3, 1.5)) * (0.6 + 0.4 * Math.sin(t * 2 + d.ph)));
+  });
+  return t;
+};
+window.DURATION = T.end; window.TIMES = { T, RES, RLAST };
+const q = new URLSearchParams(location.search);
+if (q.has('t')) seek(+q.get('t'));
+else if (CARD) {
+  // boot card (index.html): wait for 'wse-play', tell the page when the word has locked (the game may start
+  // building the 3D world) and when the card is done; 'wse-still' = reduced motion, the finished lockup
+  const END = T.glint1 + 0.25;
+  let t0 = 0, locked = false;
+  const post = (m) => { try { parent.postMessage(m, location.origin); } catch (e) { /* standalone */ } };
+  const step = () => {
+    const t = (performance.now() - t0) / 1000;
+    seek(Math.min(t, END));
+    if (!locked && t >= RLAST + 0.3) { locked = true; post('wse-locked'); }
+    if (t < END) requestAnimationFrame(step); else post('wse-done');
+  };
+  seek(0);
+  addEventListener('message', (e) => {
+    if (e.source !== parent) return;
+    if (e.data === 'wse-play' && !t0) { t0 = performance.now(); step(); }
+    if (e.data === 'wse-still') { t0 = -1; seek(T.glint1 + 0.6); }
+  });
+}
+else { const t0 = performance.now(); const loop = () => { seek(((performance.now() - t0) / 1000) % (T.end + 0.6)); requestAnimationFrame(loop); }; loop(); }
+</script></body></html>

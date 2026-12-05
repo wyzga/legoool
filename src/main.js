@@ -171,16 +171,17 @@ async function bootstrap() {
 
     setLoadingProgress(48, t('Zapalam jupitery przy Reymonta…'));
 
-    // The crest on the start card draws itself for ~2.7 s; the WebGL start below (stadium, textures,
-    // shader compiles) keeps a phone's GPU busy and the drawing stutters. Download the big models
-    // meanwhile (the loader then reads them from the cache) and build the 3D world once it is drawn.
+    // The crest on the start card draws itself for ~2.7 s, then the WHITE STAR ENGINE card plays; the WebGL
+    // start below (stadium, textures, shader compiles) keeps a phone's GPU busy and the animations stutter.
+    // Download the big models meanwhile (the loader then reads them from the cache) and build the 3D world
+    // once the engine logo's word has locked (index.html resolves __splashCrestDone).
     const crestDrawn = window.__splashCrestDone;
     if (crestDrawn) {
       // the same addresses the loaders use (stadium.js / ballMesh.js: page-relative)
       for (const p of [manifest?.paths?.stadium || manifest?.stadium?.path, manifest?.paths?.ball || manifest?.ball?.path]) {
         if (typeof p === 'string') fetch(new URL(p, location.href)).catch(() => {});
       }
-      await Promise.race([crestDrawn, new Promise((r) => setTimeout(r, 5000))]);
+      await Promise.race([crestDrawn, new Promise((r) => setTimeout(r, 11500))]);
     }
 
     world = new LegoNightWorld(canvasContainer);
