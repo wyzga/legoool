@@ -13,6 +13,7 @@ import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { PlayCues } from './playCues.js';
+import { BallContactDirector } from './ballContact.js';
 
 // |z| (towards the camera side) beyond which a cinematic camera is inside the cut stand (rows start ~25)
 const CUTAWAY_CAMERA_Z = 24;
@@ -69,6 +70,9 @@ export class LegoNightWorld {
     this.stadium = new NightStadium({ cutawaySide: this.cameraController.side });
     this.playerFactory = new PlayerMeshFactory(maxAniso);
     this.ballVisual = new BallVisual();
+    // Ball <-> body contact (presentation only): dribble touches, first touches, shielding, bumps
+    this.ballContact = new BallContactDirector(this.ballVisual);
+    if (this.ballContact.log) this.ballContact.world = this; // ?debug=1 test hook (window.__ballContact.world)
 
     // Bloom, lens flares, camera motion blur, DOF & cinematic grading (world.postfx.* drives it)
     this.postfx = new PostFX(this.renderer);
@@ -99,6 +103,7 @@ export class LegoNightWorld {
     this.playerBySlotKey = new Map();
 
     this._lastGoalKey = null;
+    this._findVisualBound = (pState) => this._findVisualForState(pState);
   }
 
   async init(manifest) {
@@ -158,6 +163,7 @@ export class LegoNightWorld {
   spawnMatchTeams(redSquad = [], blueSquad = []) {
     this._clearPlayers();
     this._lastGoalKey = null;
+    this.ballContact.reset();
 
     const spawnSide = (squad, team) => {
       squad.forEach((playerData, slot) => {
@@ -268,6 +274,8 @@ export class LegoNightWorld {
       // klepka runner badge + slide-from-behind warning (its result colours the control ring below)
       this.playCues.update(matchState, humanTeam, this.elapsed, (ps) => this._findVisualForState(ps), Boolean(this.hideDecor));
       const foulRiskId = this.playCues.risk?.defenderId ?? null;
+      // first touches on a received ball + shielding / shoulder-to-shoulder / bumps (before the poses are built)
+      this.ballContact.preUpdate(matchState, step, this._findVisualBound);
       for (let i = 0; i < players.length; i++) {
         const pState = players[i];
         const visual = this._findVisualForState(pState);
@@ -310,6 +318,8 @@ export class LegoNightWorld {
       // Sync soccer ball, shadow, shot streak & goal particles
       this.ballVisual.update(matchState.ball, step, this.cameraController.camera, {
         cinematic: Boolean(this.cameraController.cinematic),
+        // drawn ball vs physics ball: touches locked to the carrier's stride, first-touch path
+        renderOffset: this.ballContact.ballOffset(matchState, step),
       });
       this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
 
