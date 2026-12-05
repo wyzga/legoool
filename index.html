@@ -819,16 +819,6 @@
         color: #fff;
         text-shadow: 0 4px 18px rgba(0, 3, 12, 0.55);
       }
-      .pad-kicker::before,
-      .pad-kicker::after {
-        content: '';
-        width: clamp(22px, 5vw, 64px);
-        height: 1.5px;
-        background: linear-gradient(90deg, rgba(230, 194, 111, 0), #e6c26f);
-      }
-      .pad-kicker::after {
-        transform: scaleX(-1);
-      }
       .pad-title em {
         font-style: inherit;
         color: #f5c64f;
@@ -924,10 +914,6 @@
         .pad-svg {
           width: min(40vw, 58vh * 1.5, 320px);
         }
-        .pad-kicker::before,
-        .pad-kicker::after {
-          display: none;
-        }
         .pad-beam {
           display: none;
         }
@@ -942,14 +928,10 @@
           font-size: clamp(40px, 15vh, 66px);
         }
       }
-      /* Narrow portrait phones: the kicker without side rules */
+      /* Narrow portrait phones: a tighter kicker */
       @media (max-width: 560px) and (orientation: portrait) {
         .pad-kicker {
           letter-spacing: 0.22em;
-        }
-        .pad-kicker::before,
-        .pad-kicker::after {
-          display: none;
         }
       }
       @media (prefers-reduced-motion: reduce) {

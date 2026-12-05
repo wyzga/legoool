@@ -992,6 +992,8 @@ async function bootstrap() {
       muted: Boolean(audio?.muted),
       fortressBadge: fortressBadge(),
       fortressRecord: fortressRun.best || 0,
+      // the menu's big live minifig: Ángel Rodado in the red kit
+      heroPlayer: roster.find((p) => p.slug === 'rodado') || roster.find((p) => String(p.num) === '9') || null,
     });
     fortressScreen = new FortressScreen(document.getElementById('ui-root') || document.body, {
       run: fortressRun,

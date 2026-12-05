@@ -24,8 +24,10 @@
 //     target: the portrait <img> (a canvas with the same classes is inserted after it and the
 //             img is hidden once the minifig is ready) or a container element (canvas appended).
 //     opts:   { player, team = 'red', isGK (default: roster pos), framing = 'full' | 'half' |
-//               'bust', fps = 30 (busy; 0 = every frame), idleFps = 12, clickable = false
-//               (click / tap celebrates), label (aria-label; none = aria-hidden), sound = true }
+//               'bust' | 'hero', fps = 30 (busy; 0 = every frame), idleFps = 12, clickable = false
+//               (click / tap celebrates), label (aria-label; none = aria-hidden), sound = true,
+//               maxTile (device px per side; default 640 / 320 on phones; the start menu's big hero),
+//               hat ('santa': a glittering Santa hat, scene/santaHat.js; its own cached visual) }
 //             'full' in a wide box (aspect >= 1.3) is cropped knees-up like 'half'.
 //   handle.setPlayer(player, team, { isGK })  swap the minifig (keeps the old one until ready)
 //   handle.celebrate(kind?, { sound })         'jump' | 'plane' | 'knee' | 'kiss', default cycles
@@ -36,6 +38,7 @@
 
 import * as THREE from 'three';
 import './liveMinifig.css';
+import { SantaHat } from '../scene/santaHat.js';
 
 const IS_MOBILE = (() => {
   try {
@@ -69,6 +72,8 @@ const FRAMING = {
   full: { top: 2.7, bottom: -0.1, rise: 0.55, follow: 0.6, minWidth: 2.2, shadow: true, kinds: ALL_KINDS },
   half: { top: 2.72, bottom: 0.4, rise: 0.4, follow: 0.75, minWidth: 1.9, shadow: false, kinds: ALL_KINDS },
   bust: { top: 2.7, bottom: 1.0, rise: 0.22, follow: 0.92, minWidth: 1.5, shadow: false, kinds: ['jump', 'kiss', 'knee'] },
+  // the start menu's big player: head to thighs with some air above the hair (jumps stay in the frame)
+  hero: { top: 3.3, bottom: 0.12, rise: 0.32, follow: 0.55, minWidth: 1.9, shadow: false, kinds: ALL_KINDS },
 };
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -171,7 +176,7 @@ function disabledReason(factory) {
 // One cached minifig (player + kit) with its idle / juggle / celebration state
 // ---------------------------------------------------------------------------
 class Entry {
-  constructor(stage, key, player, team, kit) {
+  constructor(stage, key, player, team, kit, hat = '') {
     this.stage = stage;
     this.key = key;
     this.kit = kit;
@@ -187,6 +192,7 @@ class Entry {
     });
     this.root = this.visual.root;
     this.root.name = `LiveMinifig_${key}`;
+    this.hat = hat === 'santa' && this.visual.nodes?.head ? new SantaHat(this.visual.nodes.head, { instant: true }) : null;
     this.created = performance.now();
     this.lastUpdate = 0;
     this.lastUsed = this.created;
@@ -272,6 +278,7 @@ class Entry {
     if (v.nametagSprite) v.nametagSprite.visible = false;
     if (this.ball && !this.juggle) this.ball.visible = false;
     if (this.confetti) this._updateConfetti(dt);
+    this.hat?.update(dt);
   }
 
   celebrate(kind, kinds = ALL_KINDS) {
@@ -589,6 +596,8 @@ class Entry {
   }
 
   dispose() {
+    this.hat?.remove();
+    this.hat = null;
     this.visual.poseOverride = null;
     this.root.parent?.remove(this.root);
     if (this.confetti) this.confetti.mesh.dispose?.();
@@ -611,6 +620,8 @@ class Mount {
     this.fps = Number.isFinite(opts.fps) ? Math.max(0, opts.fps) : 30;
     this.idleFps = this.fps === 0 ? 0 : Number.isFinite(opts.idleFps) ? Math.max(1, opts.idleFps) : Math.min(this.fps, 12);
     this.sound = opts.sound !== false;
+    this.hat = opts.hat === 'santa' ? 'santa' : '';
+    this.maxTile = Number.isFinite(opts.maxTile) && opts.maxTile > 0 ? Math.round(opts.maxTile) : MAX_TILE;
     this.entry = null;
     this.pending = null; // { key, player, team, kit } waiting to become this.entry
     this.visible = false;
@@ -652,12 +663,12 @@ class Mount {
     if (this.destroyed || !player) return this;
     const gk = isGK ?? isGkPlayer(player);
     const kit = gk ? 'gk' : team === 'blue' ? 'blue' : 'red';
-    const key = `${playerKeyOf(player)}|${kit}`;
+    const key = `${playerKeyOf(player)}|${kit}${this.hat ? `|${this.hat}` : ''}`;
     if (this.entry?.key === key) {
       this.pending = null;
       return this;
     }
-    this.pending = { key, player, team: team === 'blue' ? 'blue' : 'red', kit };
+    this.pending = { key, player, team: team === 'blue' ? 'blue' : 'red', kit, hat: this.hat };
     // cached and ready: switch right away (no flash of the photo)
     const cached = this.stage.entries.get(key);
     if (cached && cached.isReady(performance.now())) this._resolve();
@@ -669,7 +680,7 @@ class Mount {
   _resolve() {
     const p = this.pending;
     if (!p) return;
-    const e = this.stage.getEntry(p.key, p.player, p.team, p.kit);
+    const e = this.stage.getEntry(p.key, p.player, p.team, p.kit, p.hat);
     if (!e) return;
     if (!this.entry || !this.live || e.isReady(performance.now())) {
       this.entry = e;
@@ -871,11 +882,11 @@ class MinifigStage {
     return g;
   }
 
-  getEntry(key, player, team, kit) {
+  getEntry(key, player, team, kit, hat = '') {
     let e = this.entries.get(key);
     if (!e) {
       try {
-        e = new Entry(this, key, player, team, kit);
+        e = new Entry(this, key, player, team, kit, hat);
       } catch (err) {
         console.info('[liveMinifig] could not build a minifig:', err?.message || err);
         return null;
@@ -921,7 +932,7 @@ class MinifigStage {
     if (!opts.player || target.tagName !== 'IMG') return null;
     const framing = FRAMING[opts.framing] ? opts.framing : 'full';
     const gk = opts.isGK ?? isGkPlayer(opts.player);
-    const key = `${playerKeyOf(opts.player)}|${gk ? 'gk' : opts.team === 'blue' ? 'blue' : 'red'}`;
+    const key = `${playerKeyOf(opts.player)}|${gk ? 'gk' : opts.team === 'blue' ? 'blue' : 'red'}${opts.hat === 'santa' ? '|santa' : ''}`;
     const m = this.mounts.find(
       (o) =>
         !o.destroyed &&
@@ -976,8 +987,10 @@ class MinifigStage {
       const m = this.mounts.find((x) => x.canvas === r.target);
       if (!m) continue;
       const box = r.contentRect;
-      m.pxW = Math.max(0, Math.min(MAX_TILE, Math.round(box.width * dpr)));
-      m.pxH = Math.max(0, Math.min(MAX_TILE, Math.round(box.height * dpr)));
+      // one scale for both sides (capping them separately would stretch a big box)
+      const s = Math.min(dpr, m.maxTile / Math.max(1, box.width, box.height));
+      m.pxW = Math.max(0, Math.round(box.width * s));
+      m.pxH = Math.max(0, Math.round(box.height * s));
       if (m.pxW > 0 && m.pxH > 0 && (m.canvas.width !== m.pxW || m.canvas.height !== m.pxH)) {
         // resizing clears the canvas: carry the last frame over (scaled) until the next render
         const keep = m.hasFrame && m.canvas.width > 1 ? this._scratchCopy(m.canvas) : null;
@@ -1003,8 +1016,9 @@ class MinifigStage {
       // size the new canvas from its layout box right away (ResizeObserver fires later);
       // client sizes ignore transforms (the pick 'punch' scales the card)
       const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
-      const w = Math.min(MAX_TILE, Math.round(m.canvas.clientWidth * dpr)) || old.canvas.width;
-      const h = Math.min(MAX_TILE, Math.round(m.canvas.clientHeight * dpr)) || old.canvas.height;
+      const s = Math.min(dpr, m.maxTile / Math.max(1, m.canvas.clientWidth, m.canvas.clientHeight));
+      const w = Math.round(m.canvas.clientWidth * s) || old.canvas.width;
+      const h = Math.round(m.canvas.clientHeight * s) || old.canvas.height;
       m.canvas.width = w;
       m.canvas.height = h;
       m.pxW = w;
