@@ -118,6 +118,40 @@
   white-space: nowrap;
 }
 
+/* "Własna": the scorer's own celebration (Duarte, Rodado, Božić) - gold accent */
+.celeb-opt[hidden] {
+  display: none;
+}
+
+.celeb-own {
+  background: linear-gradient(180deg, rgba(255, 200, 60, 0.2), rgba(255, 200, 60, 0.08));
+  box-shadow: inset 0 -3px 0 #f2c14e;
+}
+
+.celeb-opt + .celeb-own {
+  box-shadow: inset 1px 0 0 var(--line, rgba(255, 255, 255, 0.12)), inset 0 -3px 0 #f2c14e;
+}
+
+.celeb-own .celeb-name {
+  color: #ffd76a;
+}
+
+.celeb-star {
+  margin-right: -3px;
+  color: #ffd76a;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.celeb-layer.is-done .celeb-opt.celeb-own.is-picked {
+  background: #c9961e;
+}
+
+.celeb-layer.is-done .celeb-own.is-picked .celeb-name,
+.celeb-layer.is-done .celeb-own.is-picked .celeb-star {
+  color: var(--white, #fff);
+}
+
 .celeb-glyph:empty {
   display: none;
 }
@@ -242,6 +276,10 @@
 
   .celeb-opt + .celeb-opt {
     box-shadow: inset 0 1px 0 var(--line, rgba(255, 255, 255, 0.12));
+  }
+
+  .celeb-opt + .celeb-own {
+    box-shadow: inset 0 1px 0 var(--line, rgba(255, 255, 255, 0.12)), inset 0 -3px 0 #f2c14e;
   }
 }
 

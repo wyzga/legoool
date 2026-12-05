@@ -1422,6 +1422,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__weather — Zmienna pogoda tests (start a change now, read the blend)
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
+      Object.defineProperty(window, '__celebrations', { get: () => celebrations, configurable: true });
       window.__weather = {
         /** Start a weather change right now: to 'clear' | 'rain' | 'snow' | 'mist' (default: a likely one). */
         change(to = null, dur = null) {

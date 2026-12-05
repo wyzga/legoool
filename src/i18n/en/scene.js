@@ -48,6 +48,10 @@ export default {
   'Wybierz cieszynkę': 'Pick a celebration',
   Cieszynka: 'Celebration',
   Pomiń: 'Skip',
+  Własna: 'Signature',
+  Salto: 'Backflip',
+  'Pstryk palcami': 'Finger snap',
+  'Palce i ślizg': 'Fingers and knee slide',
 
   // introCinematic.js: lower-thirds and skip button
   'Stadion im. Henryka Reymana · ul. Reymonta 22': 'Henryk Reyman Stadium · 22 Reymonta Street',

@@ -6,6 +6,9 @@
 //   keyboard S / D / A, gamepad A / B / X (Cross / Circle / Square), touch: the three prompt
 //   buttons (or the touch layer's Podanie / Strzał / Lob buttons, which queue the same actions).
 //   No pick within CHOICE_WINDOW, or an AI goal -> random celebration.
+// - Players with a celebration of their own (SIGNATURE_CELEBRATIONS: Duarte's backflip, Rodado's
+//   finger snap, Božić's crossed fingers + knee slide) get a 4th option "Własna" (W / pad Y) on
+//   top of the three; an AI pick for them goes for the signature one half of the time.
 // - Skip: Esc / P / Start (main.js routes the pause request here while a goal sequence runs),
 //   a tap / click on the screen, or the pass button once the celebration is playing.
 //
@@ -16,7 +19,7 @@
 // whole-body translate / rotate via the visual's root / yaw group / body pivot.
 //
 // Public API (touch layer / tests):
-//   celebrations.trigger(index)        0 = Ślizg na kolanach, 1 = Samolot, 2 = Całus herbu
+//   celebrations.trigger(index)        0 = Ślizg na kolanach, 1 = Samolot, 2 = Całus herbu, 3 = Własna
 //   celebrations.skip()                end the goal sequence now (straight to kickoff)
 //   celebrations.getStatus()           { active, choosing, humanTeam, celebration, t }
 //   CELEBRATIONS                       ids / names / key / pad bindings for labels
@@ -38,6 +41,20 @@ export const CELEBRATIONS = Object.freeze([
   Object.freeze({ id: 'kiss', name: t('Całus herbu'), key: 'A', pad: 'b', action: 'lobPressed', duration: 4.8 }),
 ]);
 
+// A player's own celebration, keyed by roster slug: offered as the extra 4th option
+export const SIGNATURE_CELEBRATIONS = Object.freeze({
+  duarte: Object.freeze({ id: 'backflip', name: t('Salto'), duration: 4.3 }),
+  rodado: Object.freeze({ id: 'snap', name: t('Pstryk palcami'), duration: 4.1 }),
+  bozic: Object.freeze({ id: 'bozic', name: t('Palce i ślizg'), duration: 5.5 }),
+});
+const OWN_BINDING = Object.freeze({ key: 'W', pad: 'y', action: 'throughPressed' });
+
+/** The celebrations a scorer can pick from: the three for everyone, plus "Własna" for some. */
+export function celebrationOptions(playerData) {
+  const sig = SIGNATURE_CELEBRATIONS[playerData?.slug];
+  return sig ? [...CELEBRATIONS, Object.freeze({ ...sig, ...OWN_BINDING, own: true })] : CELEBRATIONS;
+}
+
 const TIMING = Object.freeze({
   CHOICE_WINDOW: 3.0, // human pick window (s) from the goal
   AI_PICK_AT: 0.5, // AI goals / no input: run off for a moment, then celebrate
@@ -53,6 +70,9 @@ const BOUND_X = 28.4;
 const BOUND_Z = 17.4;
 
 const POSE_KEYS = ['legL', 'legR', 'armL', 'armR', 'spreadL', 'spreadR', 'lift', 'pitch', 'roll', 'headY'];
+// full-rig channels, applied only while a script sets actor.fullRig (knees, elbows, nod, wrists)
+const RIG_KEYS = ['kneeL', 'kneeR', 'elbL', 'elbR', 'nod'];
+const SNAP_KEYS = ['wristL', 'wristR']; // unsmoothed (a flick of the wrist is quicker than any blend)
 
 const clamp = THREE.MathUtils.clamp;
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -100,13 +120,21 @@ class Actor {
       roll: visual.curBodyRoll || 0,
       headY: visual.curHeadYaw || 0,
     };
+    for (const k of RIG_KEYS) this.cur[k] = 0;
+    for (const k of SNAP_KEYS) this.cur[k] = 0;
     this.target = { ...this.cur };
     this.blendRate = 10;
+    this.fullRig = false;
+    this.fingerL = false; // index finger out (signature gestures)
+    this.fingerR = false;
+    this.spinX = 0; // backflip: whole-body somersault (rad, unsmoothed) about the hips
+    this.airY = 0; // ... and the height of the jump
     this.groundLock = false; // keep the lowest leg point on the turf (kneeling)
     this.engaged = false; // teammates: running in / celebrating
     this.arrived = false;
     this.phase = Math.random() * Math.PI * 2;
     this.slot = { x: 0, z: 0 };
+    this.hipY = 1;
   }
 
   /** Turn toward desiredYaw (rad) and ease speed toward targetSpeed, then move. */
@@ -166,6 +194,10 @@ class Actor {
     for (const k of POSE_KEYS) {
       this.cur[k] += (this.target[k] - this.cur[k]) * a;
     }
+    for (const k of RIG_KEYS) {
+      this.cur[k] += (this.target[k] - this.cur[k]) * a;
+    }
+    for (const k of SNAP_KEYS) this.cur[k] = this.target[k];
   }
 }
 
@@ -280,6 +312,123 @@ class TurfSpray {
 }
 
 // --------------------------------------------------------------------------
+// Little gold / white sparks off the fingertips (Rodado's snap)
+// --------------------------------------------------------------------------
+class SnapSparks {
+  constructor(parent, max = 48) {
+    this.max = max;
+    const geo = new THREE.OctahedronGeometry(0.055, 0);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.name = 'CelebrationSnapSparks';
+    const c = new THREE.Color();
+    for (let i = 0; i < max; i++) this.mesh.setColorAt(i, c.setHex(i % 3 ? 0xffd24a : 0xffffff));
+    this.parts = Array.from({ length: max }, () => ({ life: 0, maxLife: 1, p: new THREE.Vector3(), v: new THREE.Vector3() }));
+    this.next = 0;
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._s = new THREE.Vector3();
+    this.clear();
+    parent.add(this.mesh);
+  }
+
+  burst(pos, n = 14) {
+    for (let k = 0; k < n; k++) {
+      const p = this.parts[this.next];
+      this.next = (this.next + 1) % this.max;
+      const u = Math.random() * 2 - 1;
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(1 - u * u);
+      const sp = 2.2 + Math.random() * 2.6;
+      p.p.copy(pos);
+      p.v.set(Math.cos(a) * r * sp, Math.abs(u) * sp * 0.8 + 0.6, Math.sin(a) * r * sp);
+      p.maxLife = 0.3 + Math.random() * 0.3;
+      p.life = p.maxLife;
+    }
+    this.mesh.visible = true;
+  }
+
+  update(dt) {
+    if (!this.mesh.visible) return;
+    let any = false;
+    for (let i = 0; i < this.max; i++) {
+      const p = this.parts[i];
+      if (p.life <= 0) {
+        this._m.makeScale(0, 0, 0);
+      } else {
+        any = true;
+        p.life -= dt;
+        p.v.multiplyScalar(Math.exp(-4 * dt));
+        p.v.y -= 3 * dt;
+        p.p.addScaledVector(p.v, dt);
+        const sc = Math.max(0, p.life / p.maxLife);
+        this._q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, p.life * 20);
+        this._m.compose(p.p, this._q, this._s.set(sc, sc, sc));
+      }
+      this.mesh.setMatrixAt(i, this._m);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.visible = any;
+  }
+
+  clear() {
+    for (const p of this.parts) p.life = 0;
+    this._m.makeScale(0, 0, 0);
+    for (let i = 0; i < this.max; i++) this.mesh.setMatrixAt(i, this._m);
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.visible = false;
+  }
+
+  dispose() {
+    this.mesh.parent?.remove(this.mesh);
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.mesh.dispose?.();
+  }
+}
+
+// An index finger sticking out of the mitten (minifig hands have none), made once per hand and
+// shown only during the signature gestures
+function celebFinger(hand) {
+  if (!hand) return null;
+  if (hand.userData.celebFinger) return hand.userData.celebFinger;
+  const palm = hand.children.find((c) => c.isMesh && /Mitten$/.test(c.name)) || hand.children.find((c) => c.isMesh);
+  if (!palm?.geometry) return null;
+  if (!palm.geometry.boundingBox) palm.geometry.computeBoundingBox();
+  const bb = palm.geometry.boundingBox;
+  const h = bb.max.y - bb.min.y;
+  const rad = (bb.max.x - bb.min.x) * 0.3;
+  const len = h * 0.5;
+  const finger = new THREE.Mesh(
+    new THREE.CapsuleGeometry(rad, len, 4, 10),
+    Array.isArray(palm.material) ? palm.material[0] : palm.material
+  );
+  finger.name = hand.name + '_CelebFinger';
+  // out of the fingertip end of the mitten, on its front (thumb) side
+  finger.position.set(palm.position.x, palm.position.y + bb.min.y - len * 0.3, palm.position.z + bb.max.z * 0.4);
+  finger.castShadow = true;
+  finger.visible = false;
+  hand.add(finger);
+  hand.userData.celebFinger = finger;
+  return finger;
+}
+
+function showFingers(v, left, right) {
+  const n = v.nodes || {};
+  if (left || n.handL?.userData.celebFinger) {
+    const fl = celebFinger(n.handL);
+    if (fl) fl.visible = Boolean(left);
+  }
+  if (right || n.handR?.userData.celebFinger) {
+    const fr = celebFinger(n.handR);
+    if (fr) fr.visible = Boolean(right);
+  }
+}
+
+// --------------------------------------------------------------------------
 // Prompt overlay (broadcast style; keycaps / pad glyphs from playerHelpers)
 // --------------------------------------------------------------------------
 class CelebrationPrompt {
@@ -298,6 +447,9 @@ class CelebrationPrompt {
               <span class="celeb-glyph"></span><span class="celeb-name">${escapeHtml(c.name)}</span>
             </button>`
           ).join('')}
+          <button type="button" class="celeb-opt celeb-own" data-celeb="${CELEBRATIONS.length}">
+            <span class="celeb-glyph"></span><span class="celeb-star" aria-hidden="true">★</span><span class="celeb-name">${t('Własna')}</span>
+          </button>
         </div>
         <div class="celeb-timer"><i></i></div>
       </div>
@@ -341,13 +493,17 @@ class CelebrationPrompt {
     clearTimeout(this._skipTimer);
   }
 
-  showChoice(input, windowSec) {
+  showChoice(input, windowSec, options = CELEBRATIONS) {
     this._clearTimers();
     const device = this._device(input);
     const isPS = Boolean(input?.getGamepadInfo?.().isPlayStation);
-    CELEBRATIONS.forEach((c, i) => {
+    this.optEls.forEach((el, i) => {
+      const c = options[i];
+      el.hidden = !c;
+      el.classList.remove('is-picked');
+      if (!c) return;
+      if (c.own) el.title = c.name;
       this.glyphEls[i].innerHTML = device === 'gamepad' ? padGlyph(c.pad, isPS) : device === 'touch' ? '' : keyCap(c.key);
-      this.optEls[i].classList.remove('is-picked');
     });
     this.root.dataset.device = device;
     this.timerEl.style.animationDuration = `${windowSec}s`;
@@ -523,6 +679,295 @@ const SCRIPTS = {
       t.headY = -ctl.crowdTurn * 0.3;
     }
   },
+
+  // ---- signature celebrations ("Własna") -------------------------------------------------
+
+  // Duarte: pull up side-on to the camera, load the legs with the arms swung back, and throw a
+  // tucked backflip (somersault about the hips), stick the landing, then arms to the sky.
+  backflip(ctl, a, tau, dt) {
+    const t = a.target;
+    a.fullRig = true;
+    const RUN = 0.7;
+    const LOAD = 1.05;
+    const AIR = 0.8;
+    const LAND = LOAD + AIR;
+    if (ctl.flipYaw == null) {
+      const f = ctl._camYaw; // the close-up's side: he flips across it, seen in profile
+      ctl.flipCamYaw = f;
+      const y1 = f + Math.PI / 2;
+      const y2 = f - Math.PI / 2;
+      ctl.flipYaw = Math.abs(wrapAngle(y1 - a.yaw)) < Math.abs(wrapAngle(y2 - a.yaw)) ? y1 : y2;
+    }
+    t.roll = 0;
+    t.headY = 0;
+    t.wristL = 0;
+    t.wristR = 0;
+    a.spinX = 0;
+    a.airY = 0;
+    if (tau < RUN) {
+      a.groundLock = false;
+      a.blendRate = 12;
+      a.steer(ctl.flipYaw, 4 * (1 - tau / RUN), dt, { turn: 6, accel: 16 });
+      a.runPose(dt);
+      t.kneeL = 0;
+      t.kneeR = 0;
+      t.elbL = 0.3;
+      t.elbR = 0.3;
+      t.nod = 0;
+      return;
+    }
+    a.speed = Math.max(0, a.speed - 14 * dt);
+    a.turnRate = 0;
+    a.move(dt);
+    a.yaw += wrapAngle(ctl.flipYaw - a.yaw) * damp(9, dt);
+    if (tau < LOAD) {
+      // load: knees bent, hips back, arms swung behind
+      const k = smoothstep(RUN, LOAD - 0.08, tau);
+      a.groundLock = true;
+      a.blendRate = 14;
+      t.legL = -0.8 * k;
+      t.legR = -0.8 * k;
+      t.kneeL = 1.35 * k;
+      t.kneeR = 1.35 * k;
+      t.pitch = 0.38 * k;
+      t.lift = 0;
+      t.armL = 0.95 * k;
+      t.armR = 0.95 * k;
+      t.spreadL = 0.12;
+      t.spreadR = -0.12;
+      t.elbL = 0.15;
+      t.elbR = 0.15;
+      t.nod = 0.1 * k;
+      return;
+    }
+    if (tau < LAND) {
+      const s = (tau - LOAD) / AIR;
+      a.groundLock = false;
+      a.blendRate = 20;
+      a.airY = 4 * 1.6 * s * (1 - s);
+      a.spinX = -Math.PI * 2 * smoothstep(0.04, 0.94, s);
+      const tuck = Math.sin(Math.PI * clamp((s - 0.12) / 0.74, 0, 1));
+      const reach = 1 - smoothstep(0.08, 0.3, s); // arms thrown up at take-off
+      t.legL = -1.55 * tuck;
+      t.legR = -1.55 * tuck;
+      t.kneeL = 2.0 * tuck;
+      t.kneeR = 2.0 * tuck;
+      t.pitch = 0;
+      t.lift = 0;
+      t.armL = THREE.MathUtils.lerp(-1.05, -2.9, reach);
+      t.armR = t.armL;
+      t.elbL = 0.95 * tuck;
+      t.elbR = 0.95 * tuck;
+      t.spreadL = 0.22;
+      t.spreadR = -0.22;
+      t.nod = -0.3 * tuck; // head tucked back
+      return;
+    }
+    const u = tau - LAND;
+    a.groundLock = true;
+    if (u < 0.5) {
+      // stick the landing: deep knees, arms out front for balance
+      const k = 1 - smoothstep(0.18, 0.5, u);
+      a.blendRate = 16;
+      t.legL = -0.75 * k;
+      t.legR = -0.75 * k;
+      t.kneeL = 1.25 * k;
+      t.kneeR = 1.25 * k;
+      t.pitch = 0.28 * k;
+      t.armL = -1.25;
+      t.armR = -1.25;
+      t.spreadL = 0.55;
+      t.spreadR = -0.55;
+      t.elbL = 0.1;
+      t.elbR = 0.1;
+      t.nod = 0;
+      return;
+    }
+    // stand tall, turn to the camera: both arms to the sky, then fists pumping at the crowd
+    a.blendRate = 9;
+    a.yaw += wrapAngle(ctl.faceCameraYaw(a) - a.yaw) * damp(4, dt);
+    t.legL = 0;
+    t.legR = 0;
+    t.kneeL = 0;
+    t.kneeR = 0;
+    t.pitch = -0.12;
+    t.nod = -0.12;
+    const pump = Math.sin((u - 0.5) * 9) * 0.14;
+    t.armL = -2.9 + pump;
+    t.armR = -2.9 - pump;
+    t.spreadL = 0.3;
+    t.spreadR = -0.3;
+    t.elbL = 0.1;
+    t.elbR = 0.1;
+    t.lift = Math.max(0, Math.sin((u - 0.5) * Math.PI / 0.5)) * 0.3 * (u < 1.0 ? 1 : 0);
+  },
+
+  // Rodado: pull up facing the camera, right hand up beside the head and a few snaps of the
+  // fingers (a flick of the wrist, sparks off the fingertips), left hand on the hip; then point.
+  snap(ctl, a, tau, dt) {
+    const t = a.target;
+    a.fullRig = true;
+    a.groundLock = false;
+    const faceYaw = ctl.faceCameraYaw(a);
+    t.kneeL = 0;
+    t.kneeR = 0;
+    t.wristL = 0;
+    t.wristR = 0;
+    if (tau < 0.6) {
+      a.steer(faceYaw, 0, dt, { turn: 6, accel: 15 });
+      a.runPose(dt);
+      a.blendRate = 12;
+      t.elbL = 0.3;
+      t.elbR = 0.3;
+      t.nod = 0;
+      return;
+    }
+    a.speed = 0;
+    a.turnRate = 0;
+    a.blendRate = 11;
+    a.yaw += wrapAngle(faceYaw - a.yaw) * damp(4, dt);
+    a.fingerR = true;
+    t.legL = 0;
+    t.legR = 0;
+    t.lift = 0;
+    // left hand on the hip
+    t.armL = 0.38;
+    t.spreadL = 0.62;
+    t.elbL = 0.9;
+    const SNAPS = [1.15, 1.6, 2.05, 2.5];
+    if (tau < 2.95) {
+      const up = smoothstep(0.6, 0.95, tau);
+      let flick = 0;
+      for (const ts of SNAPS) {
+        const d = tau - ts;
+        if (d > -0.05 && d < 0.2) flick = Math.max(flick, d < 0 ? 1 + d / 0.05 : 1 - d / 0.2);
+        if (ctl.prevTau < ts && tau >= ts) ctl._snapSpark(a);
+      }
+      t.armR = -2.35 * up + 0.12 * flick;
+      t.spreadR = -0.3 * up;
+      t.elbR = 0.55 * up;
+      t.wristR = -0.95 * flick;
+      t.pitch = -0.05;
+      t.roll = Math.sin(tau * 4.4) * 0.05;
+      t.headY = -0.18 * up;
+      t.nod = -0.08 * up;
+    } else {
+      // point the finger at the camera, a cocky little bounce
+      const k = smoothstep(2.95, 3.25, tau);
+      t.armR = THREE.MathUtils.lerp(-2.35, -1.55, k);
+      t.spreadR = THREE.MathUtils.lerp(-0.3, 0.12, k);
+      t.elbR = THREE.MathUtils.lerp(0.55, 0.05, k);
+      t.pitch = 0.02;
+      t.roll = 0;
+      t.headY = 0;
+      t.nod = 0;
+      t.lift = Math.max(0, Math.sin((tau - 3.0) * 7)) * 0.12;
+    }
+  },
+
+  // Božić: stop facing the camera with both index fingers crossed in front of the chest, then
+  // sprint off and knee-slide across the frame, finishing on his knees with both fingers up.
+  bozic(ctl, a, tau, dt) {
+    const t = a.target;
+    a.fullRig = true;
+    const faceYaw = ctl.faceCameraYaw(a);
+    t.wristL = 0;
+    t.wristR = 0;
+    t.kneeL = 0;
+    t.kneeR = 0;
+    if (tau < 0.6) {
+      a.groundLock = false;
+      a.steer(faceYaw, 0, dt, { turn: 6, accel: 15 });
+      a.runPose(dt);
+      a.blendRate = 12;
+      t.elbL = 0.3;
+      t.elbR = 0.3;
+      t.nod = 0;
+      return;
+    }
+    a.fingerL = true;
+    a.fingerR = true;
+    const GO = 2.05;
+    const DROP = 2.6;
+    if (tau < GO) {
+      a.groundLock = false;
+      a.speed = 0;
+      a.turnRate = 0;
+      a.blendRate = 10;
+      a.yaw += wrapAngle(faceYaw - a.yaw) * damp(4, dt);
+      const pump = Math.sin((tau - 0.6) * 7.5) * 0.06;
+      t.legL = 0;
+      t.legR = 0;
+      t.lift = 0;
+      t.roll = 0;
+      t.pitch = 0.04;
+      t.headY = 0;
+      t.nod = 0.12;
+      // forearms up and crossed in front of the chest (left over right), fingers pointing up
+      t.armL = -1.15 + pump;
+      t.armR = -1.05 + pump;
+      t.elbL = 1.3;
+      t.elbR = 1.45;
+      t.spreadL = -1.0;
+      t.spreadR = 0.7;
+      return;
+    }
+    if (ctl.slideYaw == null) {
+      // across the frame, toward the open side of the pitch
+      const room = (yaw) =>
+        Math.min(BOUND_X - Math.abs(a.x + Math.sin(yaw) * 10), BOUND_Z - Math.abs(a.z + Math.cos(yaw) * 10));
+      const y1 = faceYaw + Math.PI / 2;
+      const y2 = faceYaw - Math.PI / 2;
+      ctl.slideYaw = room(y1) >= room(y2) ? y1 : y2;
+    }
+    t.nod = 0;
+    if (tau < DROP) {
+      a.groundLock = false;
+      a.blendRate = 16;
+      a.steer(ctl.slideYaw, 8.6, dt, { turn: 7, accel: 18 });
+      a.runPose(dt);
+      t.elbL = 0.4;
+      t.elbR = 0.4;
+      return;
+    }
+    // the slide (as SCRIPTS.slide), arms spread; once stopped, fingers to the sky
+    a.groundLock = true;
+    const nearLine = Math.max(Math.abs(a.x) - (BOUND_X - 3), Math.abs(a.z) - (BOUND_Z - 3), 0);
+    a.speed = Math.max(0, a.speed - (6.2 + nearLine * 4) * dt);
+    a.turnRate = 0;
+    a.move(dt);
+    const drop = smoothstep(DROP, DROP + 0.22, tau);
+    a.blendRate = 11;
+    t.lift = 0;
+    if (a.speed > 0.9) {
+      t.pitch = -0.2 * drop;
+      t.roll = Math.sin(tau * 3.1) * 0.05;
+      t.armL = -0.55;
+      t.armR = -0.55;
+      t.spreadL = 1.2;
+      t.spreadR = -1.2;
+      t.elbL = 0.1;
+      t.elbR = 0.1;
+      t.headY = 0;
+      if (!ctl.noTurf) ctl.turf.emit(a.x, a.z, Math.sin(a.yaw), Math.cos(a.yaw), a.speed, 26 + a.speed * 9, dt);
+    } else {
+      a.yaw += wrapAngle(faceYaw - a.yaw) * damp(2.2, dt);
+      // straight arms beside the head, both index fingers to the sky
+      const pump = Math.sin(tau * 6) * 0.05;
+      t.pitch = -0.12;
+      t.roll = 0;
+      t.armL = -3.1 + pump;
+      t.armR = -3.1 - pump;
+      t.spreadL = -0.1;
+      t.spreadR = 0.1;
+      t.elbL = 0.05;
+      t.elbR = 0.05;
+      t.headY = 0;
+      t.nod = -0.15; // eyes to the sky
+    }
+    t.legL = (1.57 - t.pitch) * drop;
+    t.legR = t.legL;
+  },
 };
 
 // --------------------------------------------------------------------------
@@ -542,6 +987,7 @@ export class GoalCelebrations {
     this.active = false;
     this.lastPick = -1;
     this.turf = new TurfSpray(world.matchGroup || world.scene);
+    this.sparks = new SnapSparks(world.matchGroup || world.scene);
     this.prompt = new CelebrationPrompt({
       onPick: (i, src) => this.trigger(i, src),
       onSkip: () => this._requestSkip(true),
@@ -570,6 +1016,11 @@ export class GoalCelebrations {
     this.pickSource = null;
     this.endT = Infinity;
     this.planeBase = null;
+    this.options = CELEBRATIONS;
+    this.flipYaw = null;
+    this.flipCamYaw = null;
+    this.slideYaw = null;
+    this.prevTau = 0;
     this.side = this.world?.cameraController?.side ?? -1;
   }
 
@@ -579,7 +1030,8 @@ export class GoalCelebrations {
       choosing: this.choosing,
       humanTeam: this.humanTeam,
       scorerId: this.scorer?.id || null,
-      celebration: this.pick >= 0 ? CELEBRATIONS[this.pick].id : null,
+      celebration: this.pick >= 0 ? this.options[this.pick].id : null,
+      options: this.options.map((c) => c.id),
       pickSource: this.pickSource,
       t: this.t,
     };
@@ -611,6 +1063,11 @@ export class GoalCelebrations {
     this.goalSign = Math.sign(this.goal.x) || attackDir(team);
 
     this.scorer = new Actor(visual, scorerState);
+    if (visual.nodes?.legL) {
+      visual.root.updateMatrixWorld(true);
+      this.scorer.hipY = Math.max(0.5, visual.nodes.legL.getWorldPosition(this._v).y - visual.root.position.y - visual.bodyPivot.position.y);
+    }
+    this.options = celebrationOptions(scorerState.data);
     // a snowy match in the Christmas season: he celebrates in a Santa hat
     if (wantsSantaHat(world.weather?.kind) && visual.nodes?.head) this.hat = new SantaHat(visual.nodes.head);
     // Run-off target: toward the corner on the camera side of the scoring end
@@ -632,7 +1089,8 @@ export class GoalCelebrations {
     this.isHuman = team === this.humanTeam;
     this.choosing = this.isHuman;
     engine.input?.consumeActions?.(); // only fresh presses count
-    engine.setGoalPhaseRemaining?.(TIMING.CHOICE_WINDOW + 4.8 / TIMING.PACE + TIMING.TAIL + 0.1);
+    const longest = Math.max(...this.options.map((c) => c.duration));
+    engine.setGoalPhaseRemaining?.(TIMING.CHOICE_WINDOW + longest / TIMING.PACE + TIMING.TAIL + 0.1);
 
     // pose hooks + camera
     this.scorer.visual.poseOverride = (v, dt) => this._applyActor(this.scorer, dt);
@@ -643,14 +1101,14 @@ export class GoalCelebrations {
     world.cameraController?.setShotProvider?.((ms, dt) => this._cameraShot(ms, dt));
     document.body.classList.add('celeb-on');
 
-    if (this.isHuman) this.prompt.showChoice(engine.input, TIMING.CHOICE_WINDOW);
+    if (this.isHuman) this.prompt.showChoice(engine.input, TIMING.CHOICE_WINDOW, this.options);
   }
 
-  /** Pick celebration `index` (0..2). Works for the human side while the choice window is open. */
+  /** Pick celebration `index` (0..2, 3 = "Własna" when the scorer has one). Human side, choice window open. */
   trigger(index, source = 'api') {
     if (!this.active || !this.choosing) return false;
     const i = Number(index);
-    if (!Number.isInteger(i) || i < 0 || i >= CELEBRATIONS.length) return false;
+    if (!Number.isInteger(i) || i < 0 || i >= this.options.length) return false;
     this._begin(i, source);
     return true;
   }
@@ -683,7 +1141,7 @@ export class GoalCelebrations {
     this.choosing = false;
     this.lastPick = index;
     this.scorer.blendRate = 10;
-    const dur = CELEBRATIONS[index].duration / TIMING.PACE;
+    const dur = this.options[index].duration / TIMING.PACE;
     this.endT = this.t + dur + TIMING.TAIL;
     this.engine?.setGoalPhaseRemaining?.(dur + TIMING.TAIL);
     if (this.isHuman && source !== 'auto') {
@@ -695,6 +1153,8 @@ export class GoalCelebrations {
   }
 
   _randomPick() {
+    // his own celebration is what he usually does
+    if (this.options.length > CELEBRATIONS.length && Math.random() < 0.5) return CELEBRATIONS.length;
     let i = Math.floor(Math.random() * CELEBRATIONS.length);
     if (i === this.lastPick) i = (i + 1 + Math.floor(Math.random() * (CELEBRATIONS.length - 1))) % CELEBRATIONS.length;
     return i;
@@ -704,7 +1164,7 @@ export class GoalCelebrations {
     const input = this.engine?.input;
     if (!input?.pending) return;
     const p = input.pending;
-    const pressed = CELEBRATIONS.map((c) => Boolean(p[c.action]));
+    const pressed = this.options.map((c) => Boolean(p[c.action]));
     const anyPass = Boolean(p.passPressed);
     input.consumeActions();
     if (this.choosing) {
@@ -748,9 +1208,10 @@ export class GoalCelebrations {
       a.target.armR = -2.8;
       a.target.spreadR = -0.18;
     } else {
-      const c = CELEBRATIONS[this.pick];
+      const c = this.options[this.pick];
       const tau = (this.t - this.pickT) * TIMING.PACE;
       SCRIPTS[c.id](this, a, Math.min(tau, c.duration), step, c.duration);
+      this.prevTau = tau;
       if (tau > c.duration) {
         a.speed = 0;
       }
@@ -778,6 +1239,7 @@ export class GoalCelebrations {
     }
 
     this.turf.update(step);
+    this.sparks.update(step);
   }
 
   _updateMate(m, dt) {
@@ -822,6 +1284,15 @@ export class GoalCelebrations {
     t.roll = 0;
     t.headY = Math.sin(ph * 0.5) * 0.25;
     m.smooth(dt);
+  }
+
+  /** Sparks off the right fingertip (snap). */
+  _snapSpark(a) {
+    const hand = a.visual.nodes?.handR;
+    if (!hand) return;
+    const finger = celebFinger(hand) || hand;
+    finger.updateWorldMatrix(true, false);
+    this.sparks.burst(finger.getWorldPosition(this._sparkAt || (this._sparkAt = new THREE.Vector3())), 14);
   }
 
   // Run-off heading toward the target corner area, bending inside when near the lines
@@ -873,9 +1344,27 @@ export class GoalCelebrations {
       n.armR.rotation.z = c.spreadR * sign;
     }
     if (n.head) n.head.rotation.y = c.headY;
-    v.bodyPivot.rotation.x = c.pitch;
+    if (a.fullRig) {
+      // same conventions as applyKlocuchPose (klocuchFigure.js)
+      if (n.kneeL) n.kneeL.rotation.x = c.kneeL;
+      if (n.kneeR) n.kneeR.rotation.x = c.kneeR;
+      if (n.elbowL) n.elbowL.rotation.set(-c.elbL, 0, -0.16 * Math.min(1, c.elbL));
+      if (n.elbowR) n.elbowR.rotation.set(-c.elbR, 0, 0.16 * Math.min(1, c.elbR));
+      if (n.head) n.head.rotation.x = c.nod;
+      if (n.handL) n.handL.rotation.x = c.wristL;
+      if (n.handR) n.handR.rotation.x = c.wristR;
+    }
+    showFingers(v, a.fingerL, a.fingerR);
+    v.bodyPivot.rotation.x = c.pitch + a.spinX;
     v.bodyPivot.rotation.z = c.roll;
-    v.bodyPivot.position.y = c.lift;
+    v.bodyPivot.position.y = c.lift + a.airY;
+    v.bodyPivot.position.z = 0;
+    if (a.spinX) {
+      // somersault about the hips, not the feet
+      const hc = a.hipY;
+      v.bodyPivot.position.y += hc - hc * Math.cos(a.spinX);
+      v.bodyPivot.position.z = -hc * Math.sin(a.spinX);
+    }
 
     if (a.groundLock && n.legL && n.legR) {
       // drop the body until the lowest leg point touches the turf (knee slide / kneeling)
@@ -927,9 +1416,10 @@ export class GoalCelebrations {
     else head.set(a.x, 2.0, a.z);
     const lookY = head.y - 0.32;
 
-    const pick = this.pick >= 0 ? CELEBRATIONS[this.pick].id : 'runoff';
+    const pick = this.pick >= 0 ? this.options[this.pick].id : 'runoff';
     const tau = this.pick >= 0 ? (this.t - this.pickT) * TIMING.PACE : 0;
-    const dur = this.pick >= 0 ? CELEBRATIONS[this.pick].duration : 1;
+    const dur = this.pick >= 0 ? this.options[this.pick].duration : 1;
+    let look = null;
 
     // camera direction (from scorer) and framing per stage
     let wantYaw = a.yaw;
@@ -960,6 +1450,34 @@ export class GoalCelebrations {
         dist += 1.4 * open;
         height += 0.35 * open;
       }
+    } else if (pick === 'backflip') {
+      // side-on to the flip, framed on the hips so the somersault doesn't drag the camera around
+      wantYaw = this.flipCamYaw ?? this._camYaw;
+      dist = THREE.MathUtils.lerp(7.2, 6.4, smoothstep(0.3, 1.0, tau));
+      height = 1.7;
+      lat = 0.2;
+      if (tau > 0.6) look = { x: a.x, y: a.airY + a.hipY * 1.25, z: a.z };
+    } else if (pick === 'snap') {
+      wantYaw = this.faceCameraYaw(a);
+      if (tau > 0.6) wantYaw = this._camYaw;
+      const push = smoothstep(0.5, 2.0, tau);
+      dist = THREE.MathUtils.lerp(6.0, 3.9, push);
+      height = THREE.MathUtils.lerp(2.0, 1.85, push);
+      lat = THREE.MathUtils.lerp(1.0, -0.5, smoothstep(0.6, dur, tau));
+    } else if (pick === 'bozic') {
+      wantYaw = this.faceCameraYaw(a);
+      if (tau > 0.6) wantYaw = this._camYaw;
+      if (tau < 2.05) {
+        const push = smoothstep(0.5, 1.8, tau);
+        dist = THREE.MathUtils.lerp(6.0, 3.6, push);
+        height = THREE.MathUtils.lerp(2.0, 1.75, push);
+        lat = THREE.MathUtils.lerp(1.0, 0.2, push);
+      } else {
+        const kneel = smoothstep(2.6, 3.9, tau);
+        dist = THREE.MathUtils.lerp(5.6, 4.0, kneel);
+        height = THREE.MathUtils.lerp(1.8, 1.1, kneel);
+        lat = 0;
+      }
     }
     // let the arriving teammates into the frame at the end
     if (this.pick >= 0) {
@@ -969,7 +1487,8 @@ export class GoalCelebrations {
     }
 
     const targetYaw = this._clampCamYaw(wantYaw);
-    const yawRate = pick === 'plane' ? 1.2 : pick === 'kiss' && tau > 0.6 ? 0.6 : 2.0;
+    const holdYaw = (pick === 'kiss' || pick === 'snap' || pick === 'bozic' || pick === 'backflip') && tau > 0.6;
+    const yawRate = pick === 'plane' ? 1.2 : holdYaw ? 0.6 : 2.0;
     this._camYaw = wrapAngle(this._camYaw + wrapAngle(targetYaw - this._camYaw) * damp(yawRate, step));
     this._camYaw = this._clampCamYaw(this._camYaw);
     this._camDist += (dist - this._camDist) * damp(2.4, step);
@@ -983,7 +1502,8 @@ export class GoalCelebrations {
     shot.pos.set(a.x + fx * this._camDist + px * lat, height, a.z + fz * this._camDist + pz * lat);
     shot.pos.x = clamp(shot.pos.x, -33, 33);
     shot.pos.z = clamp(shot.pos.z, -20.2, 20.2);
-    shot.look.set(head.x, lookY, head.z);
+    if (look) shot.look.set(look.x, look.y, look.z);
+    else shot.look.set(head.x, lookY, head.z);
     const swoop = smoothstep(TIMING.CAMERA_HOLD, TIMING.CAMERA_HOLD + 0.9, this.t);
     shot.posRate = THREE.MathUtils.lerp(2.4, 4.6, swoop);
     shot.lookRate = THREE.MathUtils.lerp(4.5, 9, swoop);
@@ -1004,11 +1524,15 @@ export class GoalCelebrations {
       if (!v) return;
       v.poseOverride = null;
       if (v.bodyPivot) v.bodyPivot.position.z = 0;
+      showFingers(v, false, false);
+      v.nodes?.handL?.rotation.set(0, 0, 0);
+      v.nodes?.handR?.rotation.set(0, 0, 0);
     };
     release(this.scorer?.visual);
     this.mates.forEach((m) => release(m.visual));
     this.others.forEach(release);
     this.turf.clear();
+    this.sparks.clear();
     this.prompt.hide();
     document.body.classList.remove('celeb-on');
     this._resetRun();
@@ -1022,6 +1546,7 @@ export class GoalCelebrations {
   dispose() {
     this.cancel();
     this.turf.dispose();
+    this.sparks.dispose();
     this.prompt.dispose();
   }
 }
