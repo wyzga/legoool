@@ -719,7 +719,7 @@ export class MatchHud {
     }
 
     // how it went in (aerials.js): "57' · głową"
-    const how = { header: t('głową'), dive: t('szczupakiem'), volley: t('z woleja') }[goalInfo.style] || '';
+    const how = { header: t('głową'), dive: t('szczupakiem'), volley: t('z woleja'), scissor: t('nożycami'), bicycle: t('przewrotką') }[goalInfo.style] || '';
     this._els['goal-minute'].textContent = how && minute ? `${minute} · ${how}` : minute;
     this._els['goal-minute'].classList.toggle('hidden', !minute);
     if (score) {

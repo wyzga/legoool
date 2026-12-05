@@ -184,6 +184,8 @@ export default {
   'głową': 'header',
   'szczupakiem': 'diving header',
   'z woleja': 'volley',
+  'nożycami': 'scissor kick',
+  'przewrotką': 'bicycle kick',
   'Taktyka: {label}': 'Tactics: {label}',
   'Karne': 'Pens',
   'Rzuty karne {r}:{b}': 'Penalty shootout {r}:{b}',

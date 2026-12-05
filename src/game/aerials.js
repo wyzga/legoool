@@ -9,6 +9,10 @@
 //   full length at it.
 // - Wolej: a dropping ball at VOLLEY_Y_* within reach in the attacking zone, struck first time (before the
 //   normal pickup would take it down).
+// - Nożyce / przewrotka: a chest-high ball (ACRO_Y_MIN..VOLLEY_Y_MAX) he can meet in ACRO_CONTACT_T is taken
+//   in the air: scissors when it comes across him, a bicycle kick when it comes from in front of him with
+//   the goal at his back (BICYCLE_DOT). Struck like a volley (bicycle: less precise); he lands on his
+//   back / side and gets up (SCISSOR_SEC / BICYCLE_SEC, the AI and the controls skip him meanwhile).
 //
 // Who goes for it: AI players decide themselves (attackers in the zone at goal, defenders clear their
 // lines). The human's controlled player: D / pad X (shoot) or S / A while the ball is in the air arms the
@@ -38,6 +42,13 @@ export const AERIAL_TUNING = Object.freeze({
   VOLLEY_Y_MIN: 0.55,
   VOLLEY_Y_MAX: 1.85, // up to the pickup height (a chest-high ball struck on the full)
   VOLLEY_REACH: 1.7, // >= the pass receiver's pickup reach (1.62): the volley comes first
+  ACRO_Y_MIN: 1.15, // nożyce / przewrotka: ball centre this high (up to VOLLEY_Y_MAX) at the meeting point
+  ACRO_REACH: 1.35,
+  ACRO_CONTACT_T: 0.22, // s from take-off to the strike
+  BICYCLE_DOT: 0.35, // ball travelling toward the goal behind him (cos): a bicycle kick, else scissors
+  SCISSOR_SEC: 0.98, // take-off, strike, landing on his side, up again
+  BICYCLE_SEC: 1.18,
+  BICYCLE_ERR_MULT: 1.25,
   DIVE_Y_MIN: 0.5,
   DIVE_Y_MAX: 1.6,
   DIVE_REACH_MIN: 1.2,
@@ -239,6 +250,11 @@ function startAerial(engine, p, kind, pass, plan) {
   if (kind === 'header') {
     // always a real leap (a header is never flat-footed); the touch radius covers the extra height
     a.H = clamp(pass.y - T.HEAD_Y + 0.15, T.JUMP_MIN, T.JUMP_MAX);
+  } else if (ACRO.has(kind)) {
+    // nożyce / przewrotka: off the ground, the hips up to the ball, down on his back after the strike
+    a.H = clamp(pass.y - 0.85, 0.25, 0.8);
+    a.airSec = contactT + 0.3;
+    a.dur = kind === 'bicycle' ? T.BICYCLE_SEC : T.SCISSOR_SEC;
   } else {
     // the dive: he launches himself at where the ball will be, head first
     const d = Math.hypot(dx, dz) || 1;
@@ -259,6 +275,19 @@ function startAerial(engine, p, kind, pass, plan) {
     if (engine._firstTouchBuffers?.[p.team]?.playerId === p.id) engine._firstTouchBuffers[p.team] = null;
     engine._resetShotCharge?.(p.team);
   }
+}
+
+const ACRO = new Set(['scissor', 'bicycle']);
+
+/** Scissors or a bicycle kick (the ball coming from in front of him toward the goal at his back), or null. */
+function acroKind(engine, p, ball) {
+  const hs = Math.hypot(ball.vel.x, ball.vel.z) || 1;
+  const gx = oppGoalX(p.team) - p.pos.x;
+  const gz = -p.pos.z;
+  const gl = Math.hypot(gx, gz) || 1;
+  const dot = (ball.vel.x * gx + ball.vel.z * gz) / (hs * gl);
+  if (dot < -0.5) return null; // coming at him from the goal: a plain volley / chest control
+  return dot > T.BICYCLE_DOT ? 'bicycle' : 'scissor';
 }
 
 function stepBody(p, dt) {
@@ -291,6 +320,7 @@ function headPoint(p) {
   const fx = Math.sin(p.yaw);
   const fz = Math.cos(p.yaw);
   if (a.kind === 'dive') return { x: p.pos.x + fx * T.DIVE_HEAD, y: a.headY, z: p.pos.z + fz * T.DIVE_HEAD };
+  if (ACRO.has(a.kind)) return { x: p.pos.x + fx * 0.3, y: a.headY, z: p.pos.z + fz * 0.3 }; // the boot
   return { x: p.pos.x + fx * 0.12, y: T.HEAD_Y + (p.airY || 0), z: p.pos.z + fz * 0.12 };
 }
 
@@ -337,8 +367,14 @@ function launchFrom(ball, p, vx, vy, vz, opts) {
 function shotAtGoal(engine, p, kind, intent) {
   const ball = engine.ball;
   const inSpeed = Math.hypot(ball.vel.x, ball.vel.z);
-  const header = kind !== 'volley';
-  const errBase = kind === 'volley' ? T.VOLLEY_ERR : kind === 'dive' ? T.DIVE_ERR : T.HEADER_ERR;
+  const acro = ACRO.has(kind);
+  const header = kind !== 'volley' && !acro;
+  const errBase =
+    kind === 'volley' || acro
+      ? T.VOLLEY_ERR * (kind === 'bicycle' ? T.BICYCLE_ERR_MULT : 1)
+      : kind === 'dive'
+        ? T.DIVE_ERR
+        : T.HEADER_ERR;
   const { gx, z, dist, fin } = aimAtGoal(engine, p, intent, errBase);
   let hs = header
     ? T.HEADER_SPEED + T.HEADER_SPEED_SHO * shoNorm(p) + T.SPEED_IN * inSpeed
@@ -359,28 +395,29 @@ function shotAtGoal(engine, p, kind, intent) {
   const vy = clamp((ty - y0 - 0.5 * GRAVITY * flightT * flightT) / flightT, -9, header ? 6 : 9);
   const vx = nx * hs;
   const vz = nz * hs;
-  p.yaw = yawFromDir(vx, vz, p.yaw);
+  // a bicycle kick goes back over his head: he keeps facing away from the goal
+  p.yaw = kind === 'bicycle' ? yawFromDir(-vx, -vz, p.yaw) : yawFromDir(vx, vz, p.yaw);
   if (kind === 'volley') {
     p.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     p.animState = 'kick';
     p.kickKind = 'volley'; // the volley animation, struck on this frame (kickWind.js / playerMesh KICKS)
     p.kickPower = 0.85;
   }
-  launchFrom(ball, p, vx, vy, vz, { isShot: true, pickupCooldown: 0.25, shotPower: kind === 'volley' ? 0.85 : 0.6 });
+  launchFrom(ball, p, vx, vy, vz, { isShot: true, pickupCooldown: 0.25, shotPower: header ? 0.6 : 0.85 });
   ball.aerialShot = { seq: ball.shotSeq, kind };
   engine.stats.shots[p.team] += 1;
   const cross = predictBallCrossing(ball, gx, 3.0);
   if (cross && Math.abs(cross.z) <= PITCH.GOAL_HALF_WIDTH - 0.05 && cross.y <= PITCH.GOAL_HEIGHT) {
     engine.stats.onTarget[p.team] += 1;
   }
-  engine._hitStop(FEEL_TUNING.HIT_STOP_SHOT * (kind === 'volley' ? 1 : 0.7));
+  engine._hitStop(FEEL_TUNING.HIT_STOP_SHOT * (header ? 0.7 : acro ? 1.25 : 1));
   if (engine.isHumanTeam(p.team)) engine._requestShake(FEEL_TUNING.SHAKE_SHOT * 0.8);
   engine._emitEvent({
     type: 'shot',
-    kind, // 'header' | 'dive' | 'volley'
+    kind, // 'header' | 'dive' | 'volley' | 'scissor' | 'bicycle'
     style: kind,
     team: p.team,
-    power: kind === 'volley' ? 0.9 : 0.72,
+    power: header ? 0.72 : 0.9,
     playerId: p.id,
     pos: { ...p.pos },
     dist,
@@ -521,6 +558,25 @@ export function stepAerials(engine, dt) {
     if (!canAct(engine, p, ball)) continue;
     const near = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
     if (near > 12) continue;
+
+    // nożyce / przewrotka: a chest-high ball he meets in the air in ACRO_CONTACT_T (before the plain volley)
+    const acroPass = closestPass(p);
+    const acro = acroPass ? acroKind(engine, p, ball) : null;
+    if (
+      acro &&
+      !ball.shotInFlight &&
+      acroPass.d <= T.ACRO_REACH &&
+      acroPass.y >= T.ACRO_Y_MIN &&
+      acroPass.y <= T.VOLLEY_Y_MAX &&
+      acroPass.t >= 0.1 &&
+      acroPass.t <= T.ACRO_CONTACT_T + dt * 0.5
+    ) {
+      const plan = decide(engine, p, ball, 'volley');
+      if (plan?.action === 'goal') {
+        startAerial(engine, p, acro, acroPass, plan);
+        continue;
+      }
+    }
 
     // volley: the ball is dropping into his reach right now
     if (

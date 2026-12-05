@@ -1464,7 +1464,12 @@ export class MatchEngine {
     // ZAMACH (kickWind.js): the strike's contact lands on the launch (a charged shot is already drawn back)
     const KW = KICK_WIND_TUNING;
     const volley = !chip && (firstTime || !shooter.hasBall) && this.ball.pos.y > KW.VOLLEY_MIN_Y;
-    const kickKind = opts.woundKind || (chip ? 'chip' : volley ? 'volley' : finesse ? 'finesse' : 'shot');
+    // first time off a ground pass: a one-timer, or a strike in full stride when he runs onto a through ball
+    const oneTouch = firstTime && !chip && !volley && !finesse;
+    const runOnto = this._passKind?.kind === 'through' || (shooter.speed || 0) > 5.5;
+    const kickKind =
+      opts.woundKind ||
+      (chip ? 'chip' : volley ? 'volley' : finesse ? 'finesse' : oneTouch ? (runOnto ? 'runStrike' : 'oneTimer') : 'shot');
     const windDur = firstTime ? KW.FIRST_TIME : ai ? KW.SHOT_AI : chip ? KW.CHIP : finesse ? KW.FINESSE : KW.SHOT;
     const windYaw = yawFromDir(teamOppGoalX(shooter.team) - shooter.pos.x, clamp(targetZ, -3.4, 3.4) - shooter.pos.z, shooter.yaw);
     const windSpec = { kind: kickKind, power: clamp(power, 0.08, 1), dur: windDur, faceYaw: windYaw };

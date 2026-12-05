@@ -19,7 +19,7 @@
 // Calls the engine makes without the ball at his feet (first-time volleys on a dropping ball, scripted
 // sequences) launch at once, as before; their kick kind is still tagged for the visual.
 //
-// Snapshot (players[]): kickKind ('pass' | 'through' | 'lob' | 'shot' | 'finesse' | 'chip' | 'volley' |
+// Snapshot (players[]): kickKind ('pass' | 'through' | 'lob' | 'shot' | 'oneTimer' | 'runStrike' | 'finesse' | 'chip' | 'volley' |
 // 'clear' | 'throw' | 'punt' | 'throwin' | 'punch' | null), kickPower (0..1), kickContactIn (s until the
 // boot meets the ball, 0 once it has). The online server copies them (server/room.js), the replay records
 // them (any primitive snapshot field).

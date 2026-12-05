@@ -1025,7 +1025,7 @@ export class DraftScreen {
         }
         <div class="wordmark" aria-label="Hej Wisła GOOOL!">
           <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
-          <img class="wordmark-logo" src="${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool.webp" alt="" width="1600" height="925" decoding="async" />
+          <img class="wordmark-logo" src="${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool-h128.webp" srcset="${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool-h64.webp 1x, ${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool-h128.webp 2x, ${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gooool-h192.webp 3x" alt="" width="221" height="128" decoding="async" />
         </div>
         <h1 class="draft-heading">${this.isFortress ? t('Twierdza · mecz {n}/{total}', { n: this.fortress.matchNo, total: this.fortress.total }) : t('Wiślacki mecz')}</h1>
 

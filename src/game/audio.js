@@ -29,7 +29,7 @@ const VICTORY_CHANT = Object.freeze({
   remainingFrac: 0.2, // starts in the last 20% of the second half (~the last 9 match minutes)
 });
 // 'shot' event kinds struck with the boot in open play or from a set piece (playShotImpact)
-const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'penalty', 'free_kick']);
+const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'scissor', 'bicycle', 'penalty', 'free_kick']);
 
 // gestures that may (re)start Web Audio (see MatchAudio._bindUnlockListeners)
 const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown'];
