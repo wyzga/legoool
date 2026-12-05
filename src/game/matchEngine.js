@@ -1243,17 +1243,39 @@ export class MatchEngine {
     let toX;
     let toZ;
     if (target) {
-      // Into the space ahead of the runner: his run direction (or straight at goal) * roll time + extra room
-      const d0 = Math.hypot(target.pos.x - passer.pos.x, target.pos.z - passer.pos.z);
-      const tt = this._rollTime(this._passLaunchSpeed(d0 + 4, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED), d0 + 4);
+      // Into the space ahead of the runner, along his run (or straight at goal), timed so he gets there with
+      // the ball: the furthest lead where his sprint (after getting going) is no later than the ball's roll.
+      // (It used to assume he was already flat out and add room on top, so a standing or deep runner never
+      // caught it and the ball ran on to a defender.)
       const runFwd = target.vel.x * attackDir > 1.5;
-      const rvx = runFwd ? target.vel.x : attackDir * 9.0;
+      const rvx = runFwd ? target.vel.x : attackDir;
       const rvz = runFwd ? target.vel.z : 0;
       const rl = Math.hypot(rvx, rvz) || 1;
-      const runSpeed = Math.max(rl, T.THROUGH_MIN_RUN_SPEED);
-      const runDist = Math.min(runSpeed * tt * T.LEAD_MULT, 10.5) + T.THROUGH_LEAD_EXTRA;
-      toX = clamp(target.pos.x + (rvx / rl) * runDist, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
-      toZ = clamp(target.pos.z + (rvz / rl) * runDist, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
+      const ux = rvx / rl;
+      const uz = rvz / rl;
+      const paceNorm = clamp(((target.stats?.pac ?? 75) - 60) / 35, 0, 1);
+      const tired = target.sprintExhausted || target.stamina < 0.1;
+      const top = tired
+        ? PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE
+        : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
+      const run = top * T.THROUGH_RUN_K;
+      const going = clamp((ux * target.vel.x + uz * target.vel.z) / top, 0, 1); // already running along it
+      const react = T.THROUGH_REACT_SEC * (1 - going);
+      const minX = -PITCH.HALF_LENGTH + 2.5;
+      const maxX = PITCH.HALF_LENGTH - 2.5;
+      const minZ = -PITCH.HALF_WIDTH + 1.8;
+      const maxZ = PITCH.HALF_WIDTH - 1.8;
+      let lead = T.THROUGH_LEAD_MIN;
+      for (let L = T.THROUGH_LEAD_MIN; L <= T.THROUGH_LEAD_MAX + 1e-6; L += 0.5) {
+        const px = clamp(target.pos.x + ux * L, minX, maxX);
+        const pz = clamp(target.pos.z + uz * L, minZ, maxZ);
+        const d = Math.hypot(px - passer.pos.x, pz - passer.pos.z);
+        const ballT = this._rollTime(this._passLaunchSpeed(d, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED), d);
+        const runT = react + Math.hypot(px - target.pos.x, pz - target.pos.z) / run;
+        if (runT <= ballT + T.THROUGH_SLACK_SEC) lead = L;
+      }
+      toX = clamp(target.pos.x + ux * lead, minX, maxX);
+      toZ = clamp(target.pos.z + uz * lead, minZ, maxZ);
     } else {
       toX = clamp(passer.pos.x + Math.sin(passer.yaw) * 18, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
       toZ = clamp(passer.pos.z + Math.cos(passer.yaw) * 18, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);

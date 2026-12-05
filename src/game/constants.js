@@ -339,8 +339,13 @@ export const PASS_TUNING = Object.freeze({
   THROUGH_ARRIVE_SPEED: 6.2,
   THROUGH_MAX_SPEED: 26.8,
   LEAD_MULT: 0.9, // receiver velocity lead * travel time
-  THROUGH_MIN_RUN_SPEED: 7.0, // runner will sprint onto a through ball even if jogging when it is struck
-  THROUGH_LEAD_EXTRA: 2.6, // extra space ahead of the runner
+  // Through ball lead (matchEngine._executeThroughPass): the furthest spot along his run that he reaches no
+  // later than THROUGH_SLACK_SEC after the ball (it rolls on past it, slower than he sprints)
+  THROUGH_LEAD_MIN: 1.5,
+  THROUGH_LEAD_MAX: 12,
+  THROUGH_RUN_K: 0.9, // share of his top sprint the timing relies on
+  THROUGH_REACT_SEC: 0.25, // getting going from a standstill / a run the other way (0 when already flat out along it)
+  THROUGH_SLACK_SEC: 0.1,
   // Driven long pass: when the pass needs more than MAX_SPEED the launch gets lift, up to DRIVEN_VY once it is
   // DRIVEN_SPAN u/s short (kept under the volley height of aerials.js: a low skimming ball, not a lob)
   DRIVEN_VY: 2.2,
