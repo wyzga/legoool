@@ -994,6 +994,14 @@ export class PostFX {
       out.look = c.currentLook;
       return out;
     }
+    if (c.pitchActive) {
+      // low 'pitch' camera on the grass: the ball sharp, the stands and the far play soft
+      out.name = 'pitch';
+      out.cinematic = 0.35;
+      out.dof = 0.42;
+      out.look = c.pitchFocus;
+      return out;
+    }
     if (c.goalFocusTimer > 0) {
       out.name = 'goal';
       out.cinematic = 0.7;

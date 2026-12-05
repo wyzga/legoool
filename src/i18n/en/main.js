@@ -10,6 +10,7 @@ export default {
   // main.js: camera
   'Kamera: transmisja': 'Camera: broadcast',
   'Kamera: akcja': 'Camera: action',
+  'Kamera: murawa': 'Camera: pitch level',
   'Kamera: taktyczna': 'Camera: tactical',
   'Kamera: {mode}': 'Camera: {mode}',
 

@@ -41,6 +41,7 @@ const CAMERA_LABELS = {
   broadcast: t('Transmisja'),
   action: t('Akcja'),
   tactical: t('Taktyczna'),
+  pitch: t('Murawa'),
 };
 
 // Portraits start hidden and are revealed only once a real image has decoded,
@@ -792,6 +793,7 @@ export class MatchHud {
     if (!so) {
       el.classList.add('hidden');
       el.innerHTML = '';
+      document.documentElement.style.removeProperty('--hud-so-shift');
       return;
     }
     const taken = (team) => so.kicks.filter((k) => k.team === team);
@@ -810,6 +812,10 @@ export class MatchHud {
     el.innerHTML = `<span class="sbs-tab">${t('Karne')}</span><span class="sbs-rows">${row('red')}${row('blue')}</span>`;
     el.setAttribute('aria-label', t('Rzuty karne {r}:{b}', { r: n0(so.red), b: n0(so.blue) }));
     el.classList.remove('hidden');
+    // phone layouts park the player card / set-piece panel right under the scorebug: they move down by the
+    // strip (styles.css, setPiece.css read --hud-so-shift there; elsewhere it is unused)
+    const shift = Math.ceil(el.offsetHeight + 4);
+    document.documentElement.style.setProperty('--hud-so-shift', `${shift}px`);
   }
 
   resetMatchUi() {

@@ -3864,7 +3864,8 @@ body.is-touch .pause-controls {
 
   /* Player: compact strip under the scorebug, bottom-left stays free for the stick */
   .hud-player-card {
-    top: calc(max(6px, env(safe-area-inset-top)) + 32px);
+    /* (+ the penalty shootout strip under the scorebug while it shows: --hud-so-shift, matchHud._renderShootout) */
+    top: calc(max(6px, env(safe-area-inset-top)) + 32px + var(--hud-so-shift, 0px));
     left: max(8px, env(safe-area-inset-left));
     bottom: auto;
     width: 162px;
@@ -4768,7 +4769,7 @@ body.is-touch .draft-sound-key {
   }
 
   .hud-player-card {
-    top: calc(max(6px, env(safe-area-inset-top)) + 34px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 34px + var(--hud-so-shift, 0px));
   }
 
   .hud-player-num {

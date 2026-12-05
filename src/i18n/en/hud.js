@@ -112,6 +112,7 @@ export default {
   'Transmisja': 'Broadcast',
   'Akcja': 'Action',
   'Taktyczna': 'Tactical',
+  'Murawa': 'Pitch level',
   'Strzał': 'Shoot',
   'Podanie': 'Pass',
   'Na dobieg': 'Through ball',

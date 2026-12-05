@@ -74,6 +74,7 @@ const CAMERA_TOASTS = {
   broadcast: t('Kamera: transmisja'),
   action: t('Kamera: akcja'),
   tactical: t('Kamera: taktyczna'),
+  pitch: t('Kamera: murawa'),
 };
 
 function setLoadingProgress(pct, text) {
@@ -1004,7 +1005,7 @@ async function bootstrap() {
 
     matchHud = new MatchHud(hudLayer, {
       gkManifest,
-      getScreenBasis: () => world?.getScreenBasis?.(),
+      getScreenBasis: () => world?.getMapBasis?.(), // minimap: the pitch as the stands see it
       onToggleMute: toggleMute,
       onCycleCamera: cycleCamera,
       onTactic: () => engine?.input?.pressTactic?.(),
@@ -1628,6 +1629,8 @@ async function bootstrap() {
           touchControls?.update(state);
         }
       } else if (appMode === 'match') {
+        // arrows / stick follow the camera ('pitch' looks down the pitch; it turns round at half time)
+        engine.setScreenBasis?.(world.getScreenBasis?.());
         // super / hiper shot, super tackle & foul slow motion: the engine and the minifigs run at their time scale
         const paused = Boolean(engine.paused);
         const fxDt = paused ? 0 : dt;

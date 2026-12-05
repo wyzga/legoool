@@ -311,6 +311,9 @@ export class LegoNightWorld {
             visual.passRingMesh.visible = false;
             visual.teamRingMesh.visible = false;
             visual.nametagSprite.visible = false;
+          } else if (this.cameraController.pitchActive) {
+            // low 'pitch' camera: the tag over his head would sit in the middle of the picture (the HUD names him)
+            visual.nametagSprite.visible = false;
           }
         }
       }
@@ -340,6 +343,7 @@ export class LegoNightWorld {
     }
 
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
+    this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
     this._render(realStep);
   }
@@ -409,7 +413,10 @@ export class LegoNightWorld {
   _syncCutaway(camera) {
     const stadium = this.stadium;
     if (!stadium) return;
-    const blocked = !this.cameraController.cinematic || camera.position.z * stadium.cutawaySide > CUTAWAY_CAMERA_Z;
+    // (the low 'pitch' camera on the grass looks along the pitch: the whole main stand is in its picture)
+    const blocked = this.cameraController.cinematic
+      ? camera.position.z * stadium.cutawaySide > CUTAWAY_CAMERA_Z
+      : !this.cameraController.pitchActive;
     const want = !this.draftMode && blocked;
     if (want !== stadium.matchCutawayActive) stadium.setMatchCutaway(want);
   }
@@ -490,6 +497,49 @@ export class LegoNightWorld {
   /** World XZ directions of screen-right / screen-down for the match cameras (for input mapping). */
   getScreenBasis() {
     return this.cameraController.getScreenBasis();
+  }
+
+  /** The side cameras' basis whatever the mode: the minimap's orientation. */
+  getMapBasis() {
+    return this.cameraController.getSideBasis();
+  }
+
+  /**
+   * Low 'pitch' camera: a minifig right at the lens, or standing between it and the man it follows, would
+   * fill the screen. Hidden while that lasts (replay.js does the same for its angles).
+   */
+  _hidePitchOccluders(matchState) {
+    const hidden = (this._pitchHidden ||= []);
+    const was = (this._pitchHiddenIds ||= new Set());
+    was.clear();
+    for (const v of hidden) {
+      if (v.root && !v._offPitch) v.root.visible = true;
+      if (v._pitchHideId != null) was.add(v._pitchHideId);
+    }
+    hidden.length = 0;
+    const cam = this.cameraController;
+    if (!matchState || !cam.pitchActive || cam.cinematic) return;
+    const from = cam.camera.position;
+    const to = cam.pitchFocus; // the ball
+    const vx = to.x - from.x;
+    const vz = to.z - from.z;
+    const vv = vx * vx + vz * vz || 1;
+    const followId = (matchState.players || []).find((p) => p.isControlled || p.id === matchState.controlledId)?.id;
+    for (const p of matchState.players || []) {
+      if (p.id === followId || p.hidden || !p.pos) continue;
+      const t = ((p.pos.x - from.x) * vx + (p.pos.z - from.z) * vz) / vv;
+      const d = Math.hypot(from.x + vx * t - p.pos.x, from.z + vz * t - p.pos.z);
+      // a little more room to come back into view than to vanish: no flicker on the edge
+      const k = was.has(p.id) ? 1.25 : 1;
+      const near = Math.hypot(p.pos.x - from.x, p.pos.z - from.z) < 2.4 * k;
+      if (!near && (t < 0 || t > 0.6 * k || d > 0.75 * k)) continue;
+      const v = this._findVisualForState(p);
+      if (v?.root?.visible) {
+        v.root.visible = false;
+        v._pitchHideId = p.id;
+        hidden.push(v);
+      }
+    }
   }
 
   /**

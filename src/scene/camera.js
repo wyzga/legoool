@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const MODES = ['broadcast', 'action', 'tactical'];
+const MODES = ['broadcast', 'action', 'tactical', 'pitch'];
 
 // Which long side of the pitch the match cameras sit on.
 // -1 = North stand side (negative Z, looking toward +Z / South stand),
@@ -17,6 +17,53 @@ const SHOT_KICK = Object.freeze({
   OMEGA: 10.5, // spring rate: peaks 1 / OMEGA s after the strike, gone in ~0.6 s
   OTHER_SIDE: 0.5, // share for a shot by the team the viewer does not control
 });
+
+// 'pitch' (Murawa): a low camera on the grass behind the human's player, looking down the pitch at the goal
+// he attacks, like the goal replays. Stays behind both him and the ball so neither leaves the shot; the
+// arrows / stick follow it (screen-up = toward that goal). Depth of field on the ball (postfx.js).
+const PITCH_CAM = Object.freeze({
+  BACK: 7.2, // metres behind the rearmost of him / the ball...
+  BACK_SPREAD: 0.38, // ...plus this per metre between them (up to SPREAD_MAX)
+  HEIGHT: 2.9, // lens height...
+  HEIGHT_SPREAD: 0.13, // ...plus this per metre between them
+  SPREAD_MAX: 20,
+  LOOK_AHEAD: 2.6, // look this far ahead of the player / ball blend toward the goal
+  LOOK_BALL: 0.5, // share of the ball in where it looks (rest: the player)
+  LOOK_Y: 0.55, // aimed low: he stands in the upper half of the picture, clear of the HUD
+  SIDE_BALL: 0.3, // share of the ball in the lens' lateral position
+  MAX_X: 33.0, // behind the goal line at most this far (back of the net 32.4, boards 33.54)
+  MAX_Z: 21.0, // touchline boards at 21.74
+  // near the goal line it slides out past the post instead of filming through the goal frame and net
+  GOAL_SLIDE_FROM: 23.5, // |x| where the slide starts (a long ramp: a gentle sideways drift)...
+  GOAL_SLIDE_TO: 30.0, // ...and where it is at least GOAL_CLEAR_Z off the centre line
+  GOAL_CLEAR_Z: 8.0, // goal half width 3.8 + side net + room to look past the frame
+  FOV_MIN: 46, // vertical FOV, opened up so both stay in frame
+  FOV_MAX: 64,
+  FOV_MARGIN: 0.32, // extra horizontal angle (rad) around the two
+  // Smoothness: everything rides critically damped springs (no lerp: a lerp starts moving at full speed
+  // the frame the target jumps, e.g. control passing to the receiver 20 m away). The man and the ball are
+  // springs, the lens and its aim are springs on top. The springs' lag on a steady run is fed forward
+  // (velocity lead), so a sprinting man does not drift away from the lens.
+  MAN_OMEGA: 3.6, // 1/s: a control switch glides over in ~1 s
+  BALL_OMEGA: 4.5,
+  BALL_LEAD_SPEED: 11, // ball pace (m/s) fed forward at most: a dribble yes, a shot no
+  CAM_OMEGA: 6.5,
+  LOOK_OMEGA: 7.5,
+  FOV_OMEGA: 3.0,
+  ENTRY_SEC: 1.3, // switching to this camera / back after a goal: springs ease up from soft over this
+  ENTRY_OMEGA_K: 0.35, // ...starting at this share of their stiffness
+  SHAKE_K: 0.3, // screen shake / shot kick are in metres: a lens 3 m off the grass feels them far more
+  KICK_K: 0.5,
+});
+
+/** Critically damped spring, exact step (frame-rate independent). s: { x, v } scalar state. */
+function springTo(s, target, omega, dt) {
+  const e = Math.exp(-omega * dt);
+  const d = s.x - target;
+  const t1 = (s.v + omega * d) * dt;
+  s.x = target + (d + t1) * e;
+  s.v = (s.v - omega * t1) * e;
+}
 
 export class StadiumCameraController {
   constructor(aspect = 16 / 9, { side = MATCH_CAMERA_SIDE } = {}) {
@@ -43,12 +90,23 @@ export class StadiumCameraController {
     this.shakeIntensity = 0;
     this.shakeTime = 0;
     // shot kick: offset o (units along dx, dz), time since the strike t (< 0 = at rest), strength 0..1
-    this.kick = { o: 0, t: -1, dx: 0, dz: 0, gain: 0, wasShot: false };
+    this.kick = { o: 0, t: -1, dx: 0, dz: 0, gain: 0, wasShot: false, punch: 0 };
     this._baseFov = MATCH_FOV;
 
     this.snapNext = true;
     this.side = side < 0 ? -1 : 1;
     this.shotProvider = null;
+
+    // 'pitch' camera: which way it looks (+1 = toward +X), the DOF focus (the ball) and
+    // whether its framing is on screen this frame (not a goal focus / celebration / draft)
+    this.pitchAxis = 1;
+    this.pitchFocus = new THREE.Vector3(0, 1.1, 0);
+    this.pitchActive = false;
+    this._pitchFov = PITCH_CAM.FOV_MIN;
+    // spring states: man, ball (x, z), lens + aim (x, y, z), fov
+    const sp = () => ({ x: 0, v: 0 });
+    this._ps = { mx: sp(), mz: sp(), bx: sp(), bz: sp(), cx: sp(), cy: sp(), cz: sp(), lx: sp(), ly: sp(), lz: sp(), fov: sp() };
+    this._pitchEntry = 0;
   }
 
   /** fn(matchState, dt) -> { pos, look, posRate?, lookRate? } | null frames the match camera; null = off. */
@@ -68,6 +126,16 @@ export class StadiumCameraController {
    * screen-relative regardless of which side the camera is on.
    */
   getScreenBasis() {
+    if (this.mode === 'pitch' && !this.draftMode) {
+      // looking along (axis, 0, 0): screen-right is (0, 0, axis), screen-down back toward the lens
+      const a = this.pitchAxis;
+      return { right: { x: 0, z: a }, down: { x: -a, z: 0 } };
+    }
+    return this.getSideBasis();
+  }
+
+  /** The side cameras' basis whatever the mode (the minimap keeps the pitch the way the stands see it). */
+  getSideBasis() {
     return {
       right: { x: this.side, z: 0 },
       down: { x: 0, z: this.side },
@@ -137,6 +205,7 @@ export class StadiumCameraController {
         // a shot kick still ringing must not leak its punch-in into the film camera (or come back after it)
         this.kick.o = 0;
         this.kick.t = -1;
+        this.kick.punch = 0;
         this._preCinematicFov = this._baseFov;
       }
       this.cinematic = pose;
@@ -144,10 +213,20 @@ export class StadiumCameraController {
     }
     if (!this.cinematic) return;
     this.cinematic = null;
-    this.camera.fov = this._preCinematicFov ?? 44;
-    this.camera.updateProjectionMatrix();
     this.goalFocusTimer = 0;
     this.shakeIntensity = 0;
+    if (this.mode === 'pitch' && !this.draftMode) {
+      // the low pitch camera glides out of the film camera's pose (set pieces, replays) instead of cutting:
+      // its springs take over from here at rest (_pitchSpring), the FOV eases from the film one
+      this.currentPos.copy(this.camera.position);
+      this.camera.getWorldDirection(this._dirTmp || (this._dirTmp = new THREE.Vector3()));
+      this.currentLook.copy(this.camera.position).addScaledVector(this._dirTmp, 12);
+      this.pitchActiveLast = false;
+      this.pitchActive = false;
+      return;
+    }
+    this.camera.fov = this._preCinematicFov ?? 44;
+    this.camera.updateProjectionMatrix();
     this.snapNext = true;
   }
 
@@ -185,6 +264,8 @@ export class StadiumCameraController {
     }
 
     this._updateShotKick(this.draftMode ? null : matchState, step);
+    let baseFov = MATCH_FOV;
+    this.pitchActive = false;
 
     if (this.goalFocusTimer > 0) {
       this.goalFocusTimer = Math.max(0, this.goalFocusTimer - step);
@@ -274,6 +355,15 @@ export class StadiumCameraController {
         lookX = gx * 0.92;
         lookY = 1.6;
         lookZ = gz * 0.5;
+      } else if (mode === 'pitch') {
+        // world coordinates here; the side mirror below is undone (side * side = 1)
+        const pf = this._pitchFrame(matchState, controlled, ball, step);
+        camX = pf.camX;
+        camY = pf.camY;
+        camZ = pf.camZ * side;
+        lookX = pf.lookX;
+        lookY = pf.lookY;
+        lookZ = pf.lookZ * side;
       } else if (mode === 'broadcast') {
         // Wide TV night broadcast angle framing the pitch with the opposite stand, scoreboard & floodlights behind
         const boxZoom = Math.max(0, (Math.abs(focusX) - 16) / 14);
@@ -313,15 +403,33 @@ export class StadiumCameraController {
         this.desiredLook.copy(shot.look);
       }
 
+      const pitchOn = mode === 'pitch' && !shot && !(this.goalFocusTimer > 0 || matchState.phase === 'goal');
+      if (pitchOn) {
+        this.pitchActive = true;
+        baseFov = this._pitchFov;
+      }
       const posRate = shot?.posRate ?? (this.goalFocusTimer > 0 ? 4.2 : mode === 'action' ? 5.2 : 4.6);
       const lookRate = shot?.lookRate ?? (this.goalFocusTimer > 0 ? 6.0 : 6.8);
-      const posAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-posRate * step);
-      const lookAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-lookRate * step);
-
-      this.currentPos.lerp(this.desiredPos, posAlpha);
-      this.currentLook.lerp(this.desiredLook, lookAlpha);
+      if (pitchOn) {
+        this._pitchSpring(step);
+      } else {
+        const posAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-posRate * step);
+        const lookAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-lookRate * step);
+        this.currentPos.lerp(this.desiredPos, posAlpha);
+        this.currentLook.lerp(this.desiredLook, lookAlpha);
+      }
       this.snapNext = false;
     }
+
+    // base FOV (the pitch camera opens up to keep the man and the ball in) minus the shot kick's punch-in
+    this._baseFov = baseFov;
+    const fov = baseFov - this.kick.punch;
+    if (Math.abs(fov - this.camera.fov) > 1e-3) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.pitchActiveLast = this.pitchActive;
 
     // Damped micro screen-shake
     let sx = 0;
@@ -329,17 +437,19 @@ export class StadiumCameraController {
     let sz = 0;
     if (this.shakeIntensity > 0.002) {
       this.shakeTime += step * 44;
-      sx = Math.sin(this.shakeTime * 1.17) * this.shakeIntensity * 0.65;
-      sy = Math.cos(this.shakeTime * 1.53) * this.shakeIntensity * 0.55;
-      sz = Math.sin(this.shakeTime * 0.91) * this.shakeIntensity * 0.4;
+      const amp = this.shakeIntensity * (this.pitchActive ? PITCH_CAM.SHAKE_K : 1);
+      sx = Math.sin(this.shakeTime * 1.17) * amp * 0.65;
+      sy = Math.cos(this.shakeTime * 1.53) * amp * 0.55;
+      sz = Math.sin(this.shakeTime * 0.91) * amp * 0.4;
       this.shakeIntensity *= Math.exp(-5.4 * step);
     } else {
       this.shakeIntensity = 0;
     }
 
     // Shot kick: the whole view is thrown along the shot and springs back (see _updateShotKick)
-    const kx = this.kick.dx * this.kick.o;
-    const kz = this.kick.dz * this.kick.o;
+    const kk = this.pitchActive ? PITCH_CAM.KICK_K : 1;
+    const kx = this.kick.dx * this.kick.o * kk;
+    const kz = this.kick.dz * this.kick.o * kk;
 
     this.camera.position.set(
       this.currentPos.x + sx + kx,
@@ -377,7 +487,10 @@ export class StadiumCameraController {
       }
     }
     k.wasShot = shot;
-    if (k.t < 0) return;
+    if (k.t < 0) {
+      k.punch = 0;
+      return;
+    }
     // a critically damped spring struck from rest, in closed form (frame-rate independent):
     // shape = s * e^(1 - s), s = OMEGA * t: 0 -> 1 at t = 1 / OMEGA -> 0
     k.t += step;
@@ -385,10 +498,155 @@ export class StadiumCameraController {
     const shape = s < 9 ? s * Math.exp(1 - s) : 0;
     if (shape === 0) k.t = -1;
     k.o = SHOT_KICK.PUSH * k.gain * shape;
-    const fov = this._baseFov - SHOT_KICK.PUNCH_FOV * k.gain * shape; // the punch-in rides the same curve
-    if (Math.abs(fov - this.camera.fov) > 1e-3) {
-      this.camera.fov = fov;
-      this.camera.updateProjectionMatrix();
+    k.punch = SHOT_KICK.PUNCH_FOV * k.gain * shape; // the punch-in rides the same curve (applied in update)
+  }
+
+  /**
+   * 'pitch' framing in world coordinates: the lens low behind whichever of the man / the ball is further
+   * back (along the way he attacks), looking at a blend of the two a little ahead; the FOV opens so both
+   * stay in. The man and the ball are smoothed first (springs with velocity lead), so the framing built on
+   * them moves smoothly too. Also sets pitchAxis (screen basis) and pitchFocus (DOF).
+   */
+  _pitchFrame(matchState, controlled, ball, step) {
+    const P = PITCH_CAM;
+    const S = this._ps;
+    const players = matchState.players || [];
+    const owner = matchState.ball?.ownerId != null ? players.find((p) => p.id === matchState.ball.ownerId) : null;
+    const man = controlled?.pos ? controlled : owner?.pos ? owner : null;
+    const team = man?.team || 'red';
+    const axis = (matchState.attackDir?.[team] ?? 1) < 0 ? -1 : 1;
+    const entering = !this.pitchActiveLast;
+    if (axis !== this.pitchAxis) {
+      this.pitchAxis = axis;
+      // ends changed (half time): cut, do not swing round through the players
+      if (!entering) this.snapNext = true;
     }
+    const rawPx = man?.pos.x ?? ball.x ?? 0;
+    const rawPz = man?.pos.z ?? ball.z ?? 0;
+    const rawBx = ball.x ?? rawPx;
+    const rawBz = ball.z ?? rawPz;
+    const reset = entering || this.snapNext;
+    if (entering) this._pitchEntry = 0;
+    this._pitchEntry = Math.min(P.ENTRY_SEC, this._pitchEntry + step);
+    const soft = reset ? P.ENTRY_OMEGA_K : THREE.MathUtils.lerp(P.ENTRY_OMEGA_K, 1, THREE.MathUtils.smoothstep(this._pitchEntry, 0, P.ENTRY_SEC));
+    this._pitchSoft = soft;
+
+    // the man and the ball, smoothed; on a steady run the spring lag (2 v / omega per spring) is led away
+    const camLag = 2 / P.CAM_OMEGA;
+    const mvx = man?.vel?.x || 0;
+    const mvz = man?.vel?.z || 0;
+    const mLead = 2 / P.MAN_OMEGA + camLag;
+    let bvx = matchState.ball?.vel?.x || 0;
+    let bvz = matchState.ball?.vel?.z || 0;
+    const bsp = Math.hypot(bvx, bvz);
+    if (bsp > P.BALL_LEAD_SPEED) {
+      bvx *= P.BALL_LEAD_SPEED / bsp;
+      bvz *= P.BALL_LEAD_SPEED / bsp;
+    }
+    const bLead = 2 / P.BALL_OMEGA + camLag;
+    if (reset) {
+      S.mx.x = rawPx;
+      S.mz.x = rawPz;
+      S.bx.x = rawBx;
+      S.bz.x = rawBz;
+      S.mx.v = mvx;
+      S.mz.v = mvz;
+      S.bx.v = bvx;
+      S.bz.v = bvz;
+    } else {
+      springTo(S.mx, rawPx + mvx * mLead, P.MAN_OMEGA * soft, step);
+      springTo(S.mz, rawPz + mvz * mLead, P.MAN_OMEGA * soft, step);
+      springTo(S.bx, rawBx + bvx * bLead, P.BALL_OMEGA * soft, step);
+      springTo(S.bz, rawBz + bvz * bLead, P.BALL_OMEGA * soft, step);
+    }
+    const px = S.mx.x;
+    const pz = S.mz.x;
+    const bx = S.bx.x;
+    const bz = S.bz.x;
+
+    const spread = Math.min(Math.hypot(bx - px, bz - pz), P.SPREAD_MAX);
+    const back = P.BACK + spread * P.BACK_SPREAD;
+    const camU = Math.min(px * axis, bx * axis) - back;
+    const camX = THREE.MathUtils.clamp(camU * axis, -P.MAX_X, P.MAX_X);
+    let camZ = THREE.MathUtils.clamp(pz * (1 - P.SIDE_BALL) + bz * P.SIDE_BALL, -P.MAX_Z, P.MAX_Z);
+    const slide = THREE.MathUtils.smoothstep(Math.abs(camX), P.GOAL_SLIDE_FROM, P.GOAL_SLIDE_TO);
+    if (slide > 0) {
+      // which side of the goal: kept while it lasts (no flip across the middle)
+      if (!this._pitchGoalSide) this._pitchGoalSide = Math.sign(camZ || pz || 1);
+      camZ = this._pitchGoalSide * Math.max(camZ * this._pitchGoalSide, P.GOAL_CLEAR_Z * slide);
+    } else {
+      this._pitchGoalSide = 0;
+    }
+    const camY = P.HEIGHT + spread * P.HEIGHT_SPREAD;
+    const lookX = THREE.MathUtils.clamp(px + (bx - px) * P.LOOK_BALL + axis * P.LOOK_AHEAD, -31, 31);
+    const lookZ = pz + (bz - pz) * P.LOOK_BALL;
+    const lookY = P.LOOK_Y;
+    this.pitchFocus.set(rawBx, Math.max(ball.y ?? 0.5, 0.5), rawBz); // DOF: the ball is what he plays
+
+    // horizontal angle the man and the ball need around the line of sight -> vertical FOV
+    const fx = lookX - camX;
+    const fz = lookZ - camZ;
+    const fl = Math.hypot(fx, fz) || 1;
+    let half = 0;
+    for (const [x, z] of [
+      [px, pz],
+      [bx, bz],
+    ]) {
+      const dx = x - camX;
+      const dz = z - camZ;
+      const along = (dx * fx + dz * fz) / fl;
+      const across = Math.abs((dz * fx - dx * fz) / fl);
+      half = Math.max(half, Math.atan2(across + 1.2, Math.max(along, 1.5)));
+    }
+    const hfov = 2 * half + P.FOV_MARGIN;
+    const aspect = this.camera.aspect || 16 / 9;
+    const vfov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect));
+    const want = THREE.MathUtils.clamp(vfov, P.FOV_MIN, P.FOV_MAX);
+    if (reset && this.snapNext) {
+      S.fov.x = want;
+      S.fov.v = 0;
+    } else {
+      if (entering) {
+        S.fov.x = this.camera.fov + this.kick.punch; // from the FOV of the camera it takes over from
+        S.fov.v = 0;
+      }
+      springTo(S.fov, want, P.FOV_OMEGA * soft, step);
+    }
+    this._pitchFov = THREE.MathUtils.clamp(S.fov.x, P.FOV_MIN - 4, P.FOV_MAX + 4);
+    return { camX, camY, camZ, lookX, lookY, lookZ };
+  }
+
+  /**
+   * Lens and aim of the 'pitch' camera ride critically damped springs toward desiredPos / desiredLook:
+   * no step in speed anywhere (entering it from another camera it eases out of that camera's pose at rest).
+   */
+  _pitchSpring(step) {
+    const P = PITCH_CAM;
+    const S = this._ps;
+    const d = this.desiredPos;
+    const l = this.desiredLook;
+    if (this.snapNext) {
+      S.cx.x = d.x; S.cy.x = d.y; S.cz.x = d.z;
+      S.lx.x = l.x; S.ly.x = l.y; S.lz.x = l.z;
+      for (const k of ['cx', 'cy', 'cz', 'lx', 'ly', 'lz']) S[k].v = 0;
+    } else {
+      if (!this.pitchActiveLast) {
+        // take over from wherever the previous camera stands, at rest
+        S.cx.x = this.currentPos.x; S.cy.x = this.currentPos.y; S.cz.x = this.currentPos.z;
+        S.lx.x = this.currentLook.x; S.ly.x = this.currentLook.y; S.lz.x = this.currentLook.z;
+        for (const k of ['cx', 'cy', 'cz', 'lx', 'ly', 'lz']) S[k].v = 0;
+      }
+      const soft = this._pitchSoft ?? 1;
+      const wc = P.CAM_OMEGA * soft;
+      const wl = P.LOOK_OMEGA * soft;
+      springTo(S.cx, d.x, wc, step);
+      springTo(S.cy, d.y, wc, step);
+      springTo(S.cz, d.z, wc, step);
+      springTo(S.lx, l.x, wl, step);
+      springTo(S.ly, l.y, wl, step);
+      springTo(S.lz, l.z, wl, step);
+    }
+    this.currentPos.set(S.cx.x, S.cy.x, S.cz.x);
+    this.currentLook.set(S.lx.x, S.ly.x, S.lz.x);
   }
 }

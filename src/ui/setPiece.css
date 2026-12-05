@@ -432,7 +432,7 @@
 @media (max-width: 720px), (max-height: 500px) {
   .spk-panel {
     left: max(10px, env(safe-area-inset-left));
-    top: calc(max(6px, env(safe-area-inset-top)) + 74px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 74px + var(--hud-so-shift, 0px));
     bottom: auto;
     width: min(230px, calc(100vw - 20px));
     padding: 6px 12px 7px 10px;
@@ -501,7 +501,7 @@
   }
 
   .spk-card {
-    top: calc(max(6px, env(safe-area-inset-top)) + 74px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 74px + var(--hud-so-shift, 0px));
     left: max(10px, env(safe-area-inset-left));
     gap: 8px;
     padding: 5px 18px 5px 8px;
