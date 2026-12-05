@@ -176,11 +176,13 @@ async function bootstrap() {
     // Download the big models meanwhile (the loader then reads them from the cache) and build the 3D world
     // once the engine logo animation has ended (index.html resolves __splashCrestDone).
     const crestDrawn = window.__splashCrestDone;
+    const gateOpen = window.__splashGateOpen; // the white-star gate card: nothing is built before the player comes in
     if (crestDrawn) {
       // the same addresses the loaders use (stadium.js / ballMesh.js: page-relative)
       for (const p of [manifest?.paths?.stadium || manifest?.stadium?.path, manifest?.paths?.ball || manifest?.ball?.path]) {
         if (typeof p === 'string') fetch(new URL(p, location.href)).catch(() => {});
       }
+      if (gateOpen) await gateOpen;
       await Promise.race([crestDrawn, new Promise((r) => setTimeout(r, 12500))]);
     }
 

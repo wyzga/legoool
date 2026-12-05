@@ -269,6 +269,7 @@
         justify-content: center;
         overflow: hidden;
         cursor: pointer;
+        pointer-events: auto; /* #ui-root (styles.css) lets clicks through; the cards take them (skip / the gate) */
         background:
           radial-gradient(60% 55% at 50% 44%, rgba(214, 170, 82, 0.2) 0%, rgba(214, 170, 82, 0) 70%),
           radial-gradient(130% 95% at 50% 40%, #7a1225 0%, #5a0c1b 42%, #33050f 78%, #22030a 100%);
@@ -538,7 +539,124 @@
           radial-gradient(50% 55% at 50% 38%, rgba(233, 196, 110, 0.2) 0%, rgba(233, 196, 110, 0) 70%),
           radial-gradient(130% 95% at 50% 38%, #17366f 0%, #0d2252 40%, #061230 76%, #030916 100%);
       }
-      .splash.splash-pad::before {
+      /* Gate card (the very first one): a pulsing white star, a click / key / pad button enters the game. That first
+         gesture also lets the browser play the crest's and the engine logo's sounds (autoplay policy). */
+      .splash.splash-gate {
+        z-index: 121;
+        background:
+          radial-gradient(50% 55% at 50% 44%, rgba(160, 190, 255, 0.16) 0%, rgba(160, 190, 255, 0) 70%),
+          radial-gradient(130% 95% at 50% 42%, #17366f 0%, #0d2252 40%, #061230 76%, #030916 100%);
+      }
+      .gate-star {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: clamp(130px, 28vmin, 270px);
+        aspect-ratio: 1;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: none;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .gate-star svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.55)) drop-shadow(0 0 40px rgba(130, 170, 255, 0.4));
+        animation: gate-pulse 1.5s ease-in-out infinite;
+      }
+      .gate-ring {
+        position: absolute;
+        inset: 4%;
+        border: 2px solid rgba(255, 255, 255, 0.6);
+        border-radius: 50%;
+        opacity: 0;
+        animation: gate-ring 1.5s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+        pointer-events: none;
+      }
+      .gate-ring + .gate-ring {
+        animation-delay: 0.75s;
+      }
+      .gate-star:hover svg,
+      .gate-star:focus-visible svg {
+        animation-duration: 0.9s;
+      }
+      .gate-star:focus-visible {
+        outline: 2px solid #dfb862;
+        outline-offset: 14px;
+      }
+      .gate-caption {
+        position: relative;
+        margin: clamp(22px, 5vh, 48px) 0 0;
+        padding: 0 24px;
+        font-size: clamp(13px, 2vw, 22px);
+        font-weight: 800;
+        line-height: 1.45;
+        letter-spacing: 0.2em;
+        text-align: center;
+        text-transform: uppercase;
+        color: #fff;
+        text-shadow: 0 2px 14px rgba(0, 3, 12, 0.6);
+        animation: gate-caption 1.5s ease-in-out infinite;
+      }
+      .gate-caption b {
+        color: #e9c977;
+        font-weight: 900;
+      }
+      .splash-gate.is-go svg {
+        animation: gate-go 0.42s cubic-bezier(0.5, 0, 0.75, 0) forwards;
+      }
+      .splash-gate.is-go .gate-ring,
+      .splash-gate.is-go .gate-caption {
+        animation: none;
+        opacity: 0;
+        transition: opacity 0.2s;
+      }
+      @keyframes gate-pulse {
+        0%,
+        100% {
+          transform: scale(0.9);
+        }
+        50% {
+          transform: scale(1.06);
+          filter: drop-shadow(0 0 24px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 64px rgba(130, 170, 255, 0.55));
+        }
+      }
+      @keyframes gate-ring {
+        0% {
+          transform: scale(0.6);
+          opacity: 0.85;
+        }
+        100% {
+          transform: scale(1.55);
+          opacity: 0;
+        }
+      }
+      @keyframes gate-caption {
+        0%,
+        100% {
+          opacity: 0.72;
+        }
+        50% {
+          opacity: 1;
+        }
+      }
+      @keyframes gate-go {
+        to {
+          transform: scale(2.4) rotate(144deg);
+          opacity: 0;
+        }
+      }
+      /* the crest card draws itself only once it is on screen (after the gate) */
+      .splash:not(.is-live) .splash-crest-wrap,
+      .splash:not(.is-live) .splash-crest-svg *,
+      .splash:not(.is-live) .splash-caption {
+        animation-play-state: paused;
+      }
+      .splash.splash-pad::before,
+      .splash.splash-gate::before {
         background:
           radial-gradient(62% 64% at 50% 42%, rgba(4, 12, 29, 0) 25%, rgba(3, 8, 20, 0.6) 62%, rgba(2, 6, 16, 0.94) 100%),
           radial-gradient(circle at 46% 42%, rgba(210, 225, 255, 0.16) 0 15%, rgba(210, 225, 255, 0) 24%),
@@ -839,6 +957,9 @@
         .splash-crest-wrap,
         .splash-crest-svg *,
         .splash-caption,
+        .gate-star svg,
+        .gate-ring,
+        .gate-caption,
         .pad-copy,
         .pad-svg,
         .pad-shadow,
@@ -863,6 +984,15 @@
   <body>
     <div id="canvas-container" aria-label="Stadion Wisły Kraków w 3D"></div>
     <div id="ui-root">
+      <div id="splash-gate" class="splash splash-gate">
+        <div class="splash-frame" aria-hidden="true"></div>
+        <button type="button" class="gate-star" id="gate-star" aria-label="Wejdź do gry">
+          <span class="gate-ring" aria-hidden="true"></span>
+          <span class="gate-ring" aria-hidden="true"></span>
+          <svg viewBox="-100 -104 200 200" aria-hidden="true"><path d="M0 -90 L20.2 -27.8 L85.6 -27.8 L32.7 10.6 L52.9 72.8 L0 34.4 L-52.9 72.8 L-32.7 10.6 L-85.6 -27.8 L-20.2 -27.8 Z" fill="#fff" /></svg>
+        </button>
+        <p class="gate-caption" id="gate-caption">Kliknij na białą gwiazdę <b>i wejdź do gry</b></p>
+      </div>
       <div id="splash" class="splash" aria-label="Wisła Kraków · Football Game">
         <div class="splash-frame" aria-hidden="true"></div>
         <div class="splash-crest-wrap">
@@ -1008,13 +1138,14 @@
         </div>
       </div>
       <script>
-        // Start cards: the crest (~3.7 s), the WHITE STAR ENGINE logo (~5.9 s), then the gamepad tip (~2.4 s);
+        // Start cards: the gate (a white star, waits for a click / key / pad button), the crest (~3.7 s), the WHITE STAR ENGINE logo (~5.9 s), then the gamepad tip (~2.4 s);
         // the game keeps loading under them.
         // A click / key / tap skips the card on screen.
         (function () {
           var crest = document.getElementById('splash');
           var pad = document.getElementById('splash-pad');
           var wse = document.getElementById('splash-wse');
+          var gate = document.getElementById('splash-gate');
           var wseFrame = document.getElementById('wse-frame');
           // language (same rules as src/i18n.js): ?lang=, the saved choice, else the browser's
           var lang = 'pl';
@@ -1038,6 +1169,9 @@
             setText('#splash-pad .pad-kicker', '<span>For max fun</span>');
             setText('#splash-pad .pad-title', 'Use a <em>controller</em>');
             setText('#splash-pad-sub', 'Xbox · PlayStation · Bluetooth or USB');
+            setText('#gate-caption', 'Click the white star <b>to enter the game</b>');
+            var gs = document.getElementById('gate-star');
+            if (gs) gs.setAttribute('aria-label', 'Enter the game');
             var cimg0 = crest && crest.querySelector('img.splash-crest');
             if (cimg0) cimg0.alt = 'TS Wisła Kraków crest';
             var cc = document.getElementById('canvas-container');
@@ -1057,11 +1191,14 @@
             if (crest) crest.remove();
             if (pad) pad.remove();
             if (wse) wse.remove();
+            if (gate) gate.remove();
+            gate = null;
             crest = null;
             pad = null;
             wse = null;
           }
           var cards = [];
+          if (gate) cards.push({ el: gate, ms: 0, cap: 0, img: null });
           if (crest) cards.push({ el: crest, ms: 3700, cap: 7000, img: crest.querySelector('.splash-crest') });
           if (wse) cards.push({ el: wse, ms: 7000, cap: 10000, img: null });
           if (pad) cards.push({ el: pad, ms: 2400, cap: 4000, img: null });
@@ -1070,6 +1207,16 @@
           // thread): main.js waits for this before it builds the 3D world (the engine animation has ended or its
           // card was skipped; without that card: the crest drawing has ended, the crest card was skipped, the
           // plain <img> fallback; 4.5 / 12 s at most).
+          // main.js waits for the gate first (no time limit: nothing builds while the player has not come in)
+          var gateOpenFn = null;
+          window.__splashGateOpen = new Promise(function (resolve) {
+            gateOpenFn = resolve;
+          });
+          var gateOpened = function () {
+            if (gateOpenFn) gateOpenFn();
+            gateOpenFn = null;
+          };
+          if (!gate) gateOpened();
           var crestDoneFn = null;
           window.__splashCrestDone = new Promise(function (resolve) {
             crestDoneFn = resolve;
@@ -1082,7 +1229,10 @@
           var crestDone = function () {
             if (!wse) gateDone();
           };
-          setTimeout(gateDone, wse ? 12000 : 4500);
+          var armGateTimer = function () {
+            setTimeout(gateDone, wse ? 12000 : 4500);
+          };
+          if (!gate) armGateTimer();
           var reduced = false;
           try {
             reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1116,6 +1266,39 @@
               var p = wseAudio.play();
               if (p && p.catch) p.catch(function () {});
             } catch (e) {}
+          };
+          // the crest's sound (ElevenLabs mix, public/assets/audio/crest-intro.mp3), with its drawing
+          var crestAudio = null;
+          try {
+            if (crest && !reduced) {
+              crestAudio = new Audio('/assets/audio/crest-intro.mp3');
+              crestAudio.preload = 'auto';
+            }
+          } catch (e) {
+            crestAudio = null;
+          }
+          var playSound = function (a) {
+            if (!a) return;
+            try {
+              a.currentTime = 0;
+              a.volume = 1;
+              var p = a.play();
+              if (p && p.catch) p.catch(function () {});
+            } catch (e) {}
+          };
+          var soundOut = function (a) {
+            if (!a || a.paused) return;
+            var iv = setInterval(function () {
+              try {
+                a.volume = Math.max(0, a.volume - 0.08);
+                if (a.volume <= 0.01) {
+                  clearInterval(iv);
+                  a.pause();
+                }
+              } catch (e) {
+                clearInterval(iv);
+              }
+            }, 50);
           };
           var wseSoundOut = function () {
             if (!wseAudio || wseAudio.paused) return;
@@ -1200,12 +1383,30 @@
           }
           var cur = -1;
           var timer = 0;
-          function onKey() {
+          function onKey(e) {
+            if (gate && cur >= 0 && cards[cur].el === gate) {
+              if (e && (e.key === 'Tab' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Control' || e.key === 'Meta')) return;
+              goGate();
+              return;
+            }
             next();
+          }
+          // the gate: the star spins away, then the crest card comes in
+          var gateGone = false;
+          function goGate() {
+            if (gateGone) return;
+            gateGone = true;
+            gate.classList.add('is-go');
+            gateOpened();
+            armGateTimer();
+            setTimeout(next, 380);
           }
           function next() {
             clearTimeout(timer);
-            if (cur >= 0 && cards[cur].el === crest) crestDone(); // the crest card is leaving: the game may start
+            if (cur >= 0 && cards[cur].el === crest) {
+              crestDone(); // the crest card is leaving: the game may start
+              soundOut(crestAudio);
+            }
             if (cur >= 0 && cards[cur].el === wse) {
               gateDone(); // so is the engine card
               wseSoundOut();
@@ -1227,6 +1428,25 @@
           function run(c) {
             c.el.classList.add('is-live');
             var idx = cur;
+            if (c.el === gate) {
+              // no clock: it waits for the player (a click / tap anywhere on it, a key, a pad button)
+              c.el.addEventListener('click', goGate);
+              var padPoll = function () {
+                if (gateGone) return;
+                try {
+                  var gp = navigator.getGamepads ? navigator.getGamepads() : [];
+                  for (var gi = 0; gi < gp.length; gi++) {
+                    var g = gp[gi];
+                    if (!g) continue;
+                    for (var bi = 0; bi < g.buttons.length; bi++) if (g.buttons[bi] && g.buttons[bi].pressed) return goGate();
+                  }
+                } catch (e) {}
+                requestAnimationFrame(padPoll);
+              };
+              requestAnimationFrame(padPoll);
+              return;
+            }
+            if (c.el === crest) playSound(crestAudio);
             if (c.el === wse) {
               if (reduced) c.ms = 2200;
               wsePlay();
