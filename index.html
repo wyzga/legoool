@@ -1063,12 +1063,13 @@
           }
           var cards = [];
           if (crest) cards.push({ el: crest, ms: 3700, cap: 7000, img: crest.querySelector('.splash-crest') });
-          if (wse) cards.push({ el: wse, ms: 6400, cap: 9000, img: null });
+          if (wse) cards.push({ el: wse, ms: 7000, cap: 10000, img: null });
           if (pad) cards.push({ el: pad, ms: 2400, cap: 4000, img: null });
           // The game's WebGL start (stadium upload, textures, shader compiles) keeps a phone's GPU busy for
-          // seconds and the drawing crest / the engine logo stutter: main.js waits for this before it builds the
-          // 3D world (the engine logo's word has locked or its card was skipped; without that card: the crest
-          // drawing has ended, the crest card was skipped, the plain <img> fallback; 4.5 / 11 s at most).
+          // seconds and the drawing crest / the engine logo stutter (the logo's iframe shares this page's main
+          // thread): main.js waits for this before it builds the 3D world (the engine animation has ended or its
+          // card was skipped; without that card: the crest drawing has ended, the crest card was skipped, the
+          // plain <img> fallback; 4.5 / 12 s at most).
           var crestDoneFn = null;
           window.__splashCrestDone = new Promise(function (resolve) {
             crestDoneFn = resolve;
@@ -1081,7 +1082,7 @@
           var crestDone = function () {
             if (!wse) gateDone();
           };
-          setTimeout(gateDone, wse ? 11000 : 4500);
+          setTimeout(gateDone, wse ? 12000 : 4500);
           var reduced = false;
           try {
             reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1096,10 +1097,48 @@
             } catch (e) {}
           };
           if (wseFrame) wseFrame.addEventListener('load', wsePlay);
+          // its sound (ElevenLabs mix, public/assets/audio/wse-intro.mp3) starts with the animation itself; the
+          // browser may refuse it before the first click / key on the page (autoplay policy) - then the card is silent
+          var wseAudio = null;
+          try {
+            if (wse && !reduced) {
+              wseAudio = new Audio('/assets/audio/wse-intro.mp3');
+              wseAudio.preload = 'auto';
+            }
+          } catch (e) {
+            wseAudio = null;
+          }
+          var wseSound = function () {
+            if (!wseAudio) return;
+            try {
+              wseAudio.currentTime = 0;
+              wseAudio.volume = 1;
+              var p = wseAudio.play();
+              if (p && p.catch) p.catch(function () {});
+            } catch (e) {}
+          };
+          var wseSoundOut = function () {
+            if (!wseAudio || wseAudio.paused) return;
+            var a = wseAudio;
+            var iv = setInterval(function () {
+              try {
+                a.volume = Math.max(0, a.volume - 0.08);
+                if (a.volume <= 0.01) {
+                  clearInterval(iv);
+                  a.pause();
+                }
+              } catch (e) {
+                clearInterval(iv);
+              }
+            }, 50);
+          };
           window.addEventListener('message', function (e) {
             if (!wseFrame || e.source !== wseFrame.contentWindow) return;
-            if (e.data === 'wse-locked') gateDone();
-            if (e.data === 'wse-done' && cur >= 0 && cards[cur].el === wse) next();
+            if (e.data === 'wse-start' && cur >= 0 && cards[cur].el === wse) wseSound();
+            if (e.data === 'wse-done') {
+              gateDone();
+              if (cur >= 0 && cards[cur].el === wse) next();
+            }
           });
           if (!cards.length) return;
           // the crest draws itself: swap the <img> for the same SVG inline (its parts carry cr-* classes the CSS
@@ -1167,7 +1206,10 @@
           function next() {
             clearTimeout(timer);
             if (cur >= 0 && cards[cur].el === crest) crestDone(); // the crest card is leaving: the game may start
-            if (cur >= 0 && cards[cur].el === wse) gateDone(); // so is the engine card
+            if (cur >= 0 && cards[cur].el === wse) {
+              gateDone(); // so is the engine card
+              wseSoundOut();
+            }
             if (cur >= 0) {
               var old = cards[cur].el;
               old.classList.add('is-out');

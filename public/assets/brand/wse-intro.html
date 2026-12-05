@@ -25,16 +25,16 @@
   </pattern>
   <radialGradient id="vig" cx="50%" cy="50%" r="72%"><stop offset="0.35" stop-color="#05080f" stop-opacity="0"/><stop offset="1" stop-color="#03050b" stop-opacity="0.78"/></radialGradient>
   <filter id="blur40" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter>
-  <mask id="waveM" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><circle id="waveC" cx="960" cy="590" r="10" fill="none" stroke="#fff" stroke-width="170" filter="url(#blur40)" opacity="0"/></mask>
+  <mask id="waveM" maskUnits="userSpaceOnUse" x="-6000" y="-6000" width="14000" height="14000"><circle id="waveC" cx="960" cy="590" r="10" fill="none" stroke="#fff" stroke-width="170" filter="url(#blur40)" opacity="0"/></mask>
   <linearGradient id="beamG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="0.7" stop-color="#ffd6de" stop-opacity="0.55"/><stop offset="1" stop-color="#ff3a58" stop-opacity="0"/></linearGradient>
   <filter id="blur14" x="-20%" y="-300%" width="140%" height="700%"><feGaussianBlur stdDeviation="14"/></filter>
   <filter id="blur5" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
   <clipPath id="logoClip"><g id="clipShapes"></g></clipPath>
 </defs>
-<rect width="1920" height="1080" fill="url(#bg)"/>
+<rect id="bgR" width="1920" height="1080" fill="url(#bg)"/>
 <g id="cam">
-<g id="plate"><rect id="plateR" x="-60" y="-40" width="2040" height="1160" fill="url(#studs)"/><rect x="-60" y="-40" width="2040" height="1160" fill="url(#studsLit)" mask="url(#waveM)"/></g>
-<rect width="1920" height="1080" fill="url(#vig)"/>
+<g id="plate"><rect id="plateR" x="-60" y="-40" width="2040" height="1160" fill="url(#studs)"/><rect id="plateL" x="-60" y="-40" width="2040" height="1160" fill="url(#studsLit)" mask="url(#waveM)"/></g>
+<rect id="vigR" width="1920" height="1080" fill="url(#vig)"/>
 <ellipse id="gRed" cx="700" cy="560" rx="700" ry="420" fill="url(#redglow)" opacity="0"/>
 <ellipse id="gBlue" cx="1300" cy="520" rx="800" ry="460" fill="url(#blueglow)" opacity="0"/>
 <g id="dust"></g>
@@ -72,6 +72,17 @@ const SC0 = 1.02, CX0 = 960, CY0 = 540 - (280 * SC0);
 for (const k of ['spike', 'w']) { $(k + 'O').setAttribute('d', G.E[k]); $(k + 'F').setAttribute('d', G.E[k]); }
 for (const k of ['sTop', 'sLow']) { $(k + 'F').setAttribute('d', G.E[k]); $(k + 'Trail').setAttribute('d', G.E[k]); }
 $('embGlow').innerHTML = ['spike', 'w'].map((k) => `<path d="${G.E[k]}" fill="#ff1d3d"/>`).join('') + ['sTop', 'sLow'].map((k) => `<path d="${G.E[k]}" fill="#fff"/>`).join('');
+// backdrop layers fill the whole window (the lockup itself stays in the 1920 x 1080 frame, letterboxed)
+const fitBg = () => {
+  const W = innerWidth || 1920, H = innerHeight || 1080, s = Math.min(W / 1920, H / 1080);
+  const vw = W / s, vh = H / s, x = (1920 - vw) / 2, y = (1080 - vh) / 2;
+  for (const [id, m] of [['bgR', 0], ['vigR', 0], ['fade', 0], ['plateR', 60], ['plateL', 60]]) {
+    const e = $(id);
+    e.setAttribute('x', x - m); e.setAttribute('y', y - m); e.setAttribute('width', vw + 2 * m); e.setAttribute('height', vh + 2 * m);
+  }
+};
+fitBg();
+addEventListener('resize', fitBg);
 const mkLetters = (gid, fill) => { $(gid).setAttribute('transform', `translate(${TX} ${TY}) scale(${SC})`); return G.letters.map((l) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', l.d); p.setAttribute('fill', fill); $(gid).appendChild(p); return p; }); };
 const lw = mkLetters('word', '#fff'), lgl = mkLetters('wordGl', '#fff'), lr = mkLetters('wordR', '#ff2142'), lb = mkLetters('wordB', '#2f6bff');
 const letters = G.letters.map((l, i) => ({ el: lw[i], gl: lgl[i], r: lr[i], b: lb[i], l }));
@@ -284,7 +295,7 @@ else if (CARD) {
   seek(0);
   addEventListener('message', (e) => {
     if (e.source !== parent) return;
-    if (e.data === 'wse-play' && !t0) { t0 = performance.now(); step(); }
+    if (e.data === 'wse-play' && !t0) { t0 = performance.now(); post('wse-start'); step(); }
     if (e.data === 'wse-still') { t0 = -1; seek(T.glint1 + 0.6); }
   });
 }
