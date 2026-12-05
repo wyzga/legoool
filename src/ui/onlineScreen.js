@@ -81,8 +81,11 @@ export class OnlineScreen {
     this.el.classList.remove('hidden');
     this.render();
     this.client.connect().catch((err) => {
+      if (this.connected) return; // a retry already got through
+      this._connError = true;
       this.setError(err?.message || t('Brak połączenia z serwerem online.'));
     });
+    this.client.setKeepAlive?.(true); // keeps retrying while the screen is open
     if (autoJoinCode) {
       this.joinCodeInput = String(autoJoinCode).trim().toUpperCase().slice(0, 6);
       this.client.joinRoom(this.joinCodeInput, this.nick).catch((err) => {
@@ -94,10 +97,16 @@ export class OnlineScreen {
   hide() {
     this.visible = false;
     this.el.classList.add('hidden');
+    this.client.setKeepAlive?.(false);
   }
 
   setConnection(connected) {
     this.connected = Boolean(connected);
+    if (this.connected && this._connError) {
+      // the connection error is over once a retry gets through
+      this._connError = false;
+      this.errorMsg = '';
+    }
     if (this.visible) this.render();
   }
 

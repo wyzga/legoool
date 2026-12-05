@@ -120,6 +120,7 @@ export default {
   // connection
   'Nie udało się połączyć z serwerem gry online.': "Couldn't connect to the online game server.",
   'Połączenie z serwerem zostało zamknięte.': 'The connection to the server was closed.',
+  'Serwer gry online nie odpowiada.': 'The online game server is not responding.',
   'Sesja meczu wygasła — wróć do lobby.': 'The match session expired — back to the lobby.',
   'Błąd połączenia z pokojem.': 'Room connection error.',
 

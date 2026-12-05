@@ -1331,9 +1331,9 @@ async function bootstrap() {
     };
 
     onlineClient = new OnlineClient({
-      onConnectionChange: (ok) => {
+      onConnectionChange: (ok, wasConnected = true) => {
         onlineScreen?.setConnection(ok);
-        if (!ok && onlineMatchActive) {
+        if (!ok && wasConnected && onlineMatchActive) {
           matchHud?.showToast(t('Utracono połączenie — próbuję połączyć ponownie…'), 2600);
         }
       },

@@ -51,6 +51,11 @@ export function resolveOnlineWsUrl() {
   return `${proto}//${window.location.host}${base}ws`;
 }
 
+const CONNECT_TIMEOUT_MS = 8000; // a handshake that has not opened by then is abandoned
+const PONG_TIMEOUT_MS = 9000; // no pong for this long on an open socket = a dead connection
+const RETRY_MIN_MS = 1200;
+const RETRY_MAX_MS = 10000;
+
 export class OnlineClient {
   constructor(handlers = {}) {
     this.handlers = handlers;
@@ -70,28 +75,67 @@ export class OnlineClient {
     this._reconnectTimer = null;
     this._connectPromise = null;
     this._intentionalClose = false;
+    this._keepAlive = false;
+    this._retryDelay = 0;
+    this._lastPongAt = 0;
+  }
+
+  /** Keep the socket up while the online screen is open (retries with backoff after a drop or a failed connect). */
+  setKeepAlive(on) {
+    this._keepAlive = Boolean(on);
+    if (this._keepAlive) {
+      this._retryDelay = 0;
+      if (!this.connected && !this.connecting) this._scheduleReconnect(0);
+    } else if (!(this.code && this.token)) {
+      clearTimeout(this._reconnectTimer);
+    }
   }
 
   connect() {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.connected) {
       return Promise.resolve();
     }
     if (this.ws && this.ws.readyState === WebSocket.CONNECTING && this._connectPromise) {
       return this._connectPromise;
     }
+    clearTimeout(this._reconnectTimer);
     this._intentionalClose = false;
     this.connecting = true;
     this.url = resolveOnlineWsUrl();
 
     this._connectPromise = new Promise((resolve, reject) => {
       let settled = false;
-      const ws = new WebSocket(this.url);
+      const fail = (msg) => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(msg));
+      };
+      let ws;
+      try {
+        ws = new WebSocket(this.url);
+      } catch {
+        this.connecting = false;
+        this._connectPromise = null;
+        fail(t('Nie udało się połączyć z serwerem gry online.'));
+        this._scheduleReconnect();
+        return;
+      }
       this.ws = ws;
+      // a handshake that never answers (network switch, a proxy holding the request) must not hang forever
+      const timeout = setTimeout(() => {
+        if (this.ws !== ws || ws.readyState === WebSocket.OPEN) return;
+        fail(t('Serwer gry online nie odpowiada.'));
+        this._dropSocket(ws);
+      }, CONNECT_TIMEOUT_MS);
 
       ws.addEventListener('open', () => {
+        clearTimeout(timeout);
+        if (this.ws !== ws) return;
         this.connected = true;
         this.connecting = false;
         this._connectPromise = null;
+        this._retryDelay = 0;
+        this._lastPongAt = Date.now();
         this._startPing();
         this.handlers.onConnectionChange?.(true);
         if (this.code && this.token) {
@@ -106,6 +150,7 @@ export class OnlineClient {
       });
 
       ws.addEventListener('message', (ev) => {
+        if (this.ws !== ws) return;
         let msg;
         try {
           msg = JSON.parse(ev.data);
@@ -116,35 +161,46 @@ export class OnlineClient {
       });
 
       ws.addEventListener('error', () => {
-        if (!settled) {
-          settled = true;
-          this.connecting = false;
-          this._connectPromise = null;
-          reject(new Error(t('Nie udało się połączyć z serwerem gry online.')));
-        }
+        if (this.ws !== ws) return;
+        fail(t('Nie udało się połączyć z serwerem gry online.'));
       });
 
       ws.addEventListener('close', () => {
-        const wasConnected = this.connected;
-        this.connected = false;
-        this.connecting = false;
-        this._connectPromise = null;
-        this._stopPing();
-        this.handlers.onConnectionChange?.(false);
-        if (!settled) {
-          settled = true;
-          reject(new Error(t('Połączenie z serwerem zostało zamknięte.')));
-        }
-        // Auto-reconnect if we dropped unexpectedly during an active room/match
-        if (!this._intentionalClose && wasConnected && this.code && this.token) {
-          clearTimeout(this._reconnectTimer);
-          this._reconnectTimer = setTimeout(() => {
-            this.connect().catch(() => {});
-          }, 1200);
-        }
+        clearTimeout(timeout);
+        if (this.ws !== ws) return;
+        fail(t('Połączenie z serwerem zostało zamknięte.'));
+        this._dropSocket(ws);
       });
     });
     return this._connectPromise;
+  }
+
+  /** This socket is gone (closed, timed out or silent): forget it and reconnect when wanted. */
+  _dropSocket(ws) {
+    if (this.ws !== ws) return;
+    const wasConnected = this.connected;
+    this.ws = null;
+    this.connected = false;
+    this.connecting = false;
+    this._connectPromise = null;
+    this._stopPing();
+    try {
+      ws.close();
+    } catch {
+      /* already closed */
+    }
+    this.handlers.onConnectionChange?.(false, wasConnected);
+    this._scheduleReconnect();
+  }
+
+  _scheduleReconnect(delay = null) {
+    if (this._intentionalClose) return;
+    if (!this._keepAlive && !(this.code && this.token)) return;
+    clearTimeout(this._reconnectTimer);
+    const wait = delay ?? (this._retryDelay = Math.min(RETRY_MAX_MS, Math.max(RETRY_MIN_MS, (this._retryDelay || 0) * 2)));
+    this._reconnectTimer = setTimeout(() => {
+      this.connect().catch(() => {});
+    }, wait);
   }
 
   _handleMessage(msg) {
@@ -155,6 +211,7 @@ export class OnlineClient {
         this.handlers.onWelcome?.(msg);
         break;
       case 'pong':
+        this._lastPongAt = Date.now();
         if (typeof msg.t === 'number') {
           this.pingMs = Math.max(1, Math.round(Date.now() - msg.t));
         }
@@ -283,7 +340,14 @@ export class OnlineClient {
 
   _startPing() {
     this._stopPing();
-    const fire = () => this.send({ type: 'ping', t: Date.now() });
+    const fire = () => {
+      // an open socket that stopped answering (sleep, network switch) never fires close by itself
+      if (this.connected && Date.now() - this._lastPongAt > PONG_TIMEOUT_MS) {
+        this._dropSocket(this.ws);
+        return;
+      }
+      this.send({ type: 'ping', t: Date.now() });
+    };
     fire();
     this._pingTimer = setInterval(fire, 2500);
   }
@@ -301,13 +365,16 @@ export class OnlineClient {
     this._stopPing();
     this.leaveRoom();
     if (this.ws) {
+      const ws = this.ws;
+      this.ws = null;
       try {
-        this.ws.close();
+        ws.close();
       } catch {
         /* ignore */
       }
-      this.ws = null;
     }
     this.connected = false;
+    this.connecting = false;
+    this._connectPromise = null;
   }
 }
