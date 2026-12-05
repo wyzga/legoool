@@ -31,7 +31,7 @@ export class SuperShotHud {
       <div class="ss-flash" data-ss="flash"></div>
       <div class="ss-title" data-ss="title" aria-live="assertive">
         <div class="ss-title-flag"><span class="ss-title-word">${t('Super strzał!')}</span></div>
-        <div class="ss-title-sub" data-ss="title-sub">${t('Wybierz miejsce')}</div>
+        <div class="ss-title-sub" data-ss="title-sub">${t('Celownik ucieka — trzymaj go!')}</div>
       </div>
       <div class="ss-zone-pill" data-ss="zone-pill" aria-live="polite">
         <span class="ss-zone-star">${starSvg()}</span>
@@ -163,7 +163,7 @@ export class SuperShotHud {
     document.body.classList.add('ss-aim');
     this.layer.classList.add('is-aim');
     this.setDevice(device, isPlayStation);
-    this.title(true, t('Wybierz miejsce'));
+    this.title(true, t('Celownik ucieka — trzymaj go!'));
     this._enableDrag(true);
   }
 

@@ -18,7 +18,8 @@
 // camera). A real physics launch solved to cross the goal line at the chosen spot with a slight curl,
 // keeper contacts / interceptions disabled (the keeper is scripted).
 //
-// Skill and risk (game/superShotRisk.js, red only, not the LEGENDA): the reticle sways a little while he
+// Skill and risk (game/superShotRisk.js, red only, not the LEGENDA): the reticle is dragged out of the goal
+// (pullStep, harder the longer he aims; the stick fights it) and sways a little while he
 // aims (less with a higher SHO, more the longer he waits); where it is at the release decides: near the posts
 // / the bar it pays off but can clip the woodwork or go wide / over, central is safe from missing but the
 // keeper can save it (~75 % goals for a reasonable aim). The miss / save plays through the atomic volley's
@@ -72,7 +73,7 @@ import { HEAD_POP_P, shotChoices, choicePressed, variantKinds, pickFrom } from '
 import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
 import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt, setLegendRunResults, legendRunFinale } from './legendRun.js';
 import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET } from './superQte.js';
-import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, riskOdds, isSuperMiss } from './superShotRisk.js';
+import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, riskOdds, isSuperMiss, pullStep, SUPER_RISK_TUNING } from './superShotRisk.js';
 import { SuperQteHud } from '../ui/superQteHud.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 import { t, t as tr } from '../i18n.js';
@@ -513,6 +514,7 @@ export class SuperShot {
     this._offerChoices(p);
     // the reticle sways (superShotRisk.js): not for the LEGENDA (its own QTEs) nor the rival's shot
     this._sway = this.team === 'red' && !this._choice?.legend ? { seed: swaySeed(), sho: p.stats?.sho } : null;
+    if (!this._sway && this.team === 'red') this.hud.title(true, t('Wybierz strzał')); // no drag for the LEGENDA: its own QTEs
     this._shown.y = this.aim.y;
     this._shown.z = this.aim.z;
   }
@@ -522,8 +524,8 @@ export class SuperShot {
     const a = this.aim;
     const sw = this._sway;
     const off = sw && this._swayOn ? swayOffset(sw.seed, this.t, swayAmp(sw.sho, this.t)) : null;
-    this._shown.y = clamp(a.y + (off?.y || 0), 0.3, PITCH.GOAL_HEIGHT + 0.4);
-    this._shown.z = clamp(a.z + (off?.z || 0), -PITCH.GOAL_HALF_WIDTH - 0.6, PITCH.GOAL_HALF_WIDTH + 0.6);
+    this._shown.y = clamp(a.y + (off?.y || 0), 0.3, PITCH.GOAL_HEIGHT + 0.8);
+    this._shown.z = clamp(a.z + (off?.z || 0), -PITCH.GOAL_HALF_WIDTH - 1.0, PITCH.GOAL_HALF_WIDTH + 1.0);
     return this._shown;
   }
 
@@ -602,8 +604,17 @@ export class SuperShot {
         a.y -= sy * T.RETICLE_SPEED * dt;
       }
     }
-    a.z = clamp(a.z, -T.TARGET_Z_MAX, T.TARGET_Z_MAX);
-    a.y = clamp(a.y, T.TARGET_Y_MIN, T.TARGET_Y_MAX);
+    const sw = this._sway;
+    if (sw && this._swayOn) {
+      // dragged out of the frame (superShotRisk.js pullStep): the stick has to fight it, harder every second
+      pullStep(a, sw.seed, this.t, dt, sw.sho, { z: T.RETICLE_SPEED, y: T.RETICLE_SPEED });
+      const RR = SUPER_RISK_TUNING;
+      a.z = clamp(a.z, -RR.AIM_Z_OUT, RR.AIM_Z_OUT);
+      a.y = clamp(a.y, RR.AIM_Y_MIN, RR.AIM_Y_OUT);
+    } else {
+      a.z = clamp(a.z, -T.TARGET_Z_MAX, T.TARGET_Z_MAX);
+      a.y = clamp(a.y, T.TARGET_Y_MIN, T.TARGET_Y_MAX);
+    }
 
     const sh = this._shownAim();
     let hot = 0;

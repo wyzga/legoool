@@ -41,7 +41,7 @@ import { launchBall, predictBallCrossing, GRAVITY } from '../src/game/physics.js
 import { yawFromDir } from '../src/game/ai.js';
 import { attackDir, setSidesSwapped } from '../src/game/sides.js';
 import { sequenceGapOpen } from '../src/game/sequenceGap.js';
-import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, mergeAtom, isSuperMiss } from '../src/game/superShotRisk.js';
+import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, mergeAtom, isSuperMiss, pullStep } from '../src/game/superShotRisk.js';
 import { LEGEND, LEGEND_TUNING as LT } from '../src/game/legendPaths.js';
 import { rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, setLegendRunResults, legendRunFinale } from '../src/game/legendRun.js';
 import {
@@ -681,10 +681,17 @@ export class ServerSuperDirector {
         const b = shooterInput.screenBasis || { right: { x: 1, z: 0 }, down: { x: 0, z: 1 } };
         const sx = move.x * b.right.x + move.z * b.right.z;
         const sy = move.x * b.down.x + move.z * b.down.z;
-        s.aim.z = clamp(s.aim.z + sx * s.dir * 3.8 * dt, -3.1, 3.1);
-        s.aim.y = clamp(s.aim.y - sy * 2.2 * dt, 0.35, 2.28);
+        s.aim.z += sx * s.dir * 3.8 * dt;
+        s.aim.y -= sy * 2.2 * dt;
       }
-      if (s.sway) s.swayOff = swayOffset(s.sway, s.t, swayAmp(s.sho, s.t));
+      if (s.sway) {
+        // dragged out of the frame (superShotRisk.js pullStep): the stick fights it, harder every second
+        pullStep(s.aim, s.sway, s.t, dt, s.sho, { z: 3.8, y: 2.2 });
+        s.swayOff = swayOffset(s.sway, s.t, swayAmp(s.sho, s.t));
+      } else {
+        s.aim.z = clamp(s.aim.z, -3.1, 3.1);
+        s.aim.y = clamp(s.aim.y, 0.35, 2.28);
+      }
       const pick = s.choices ? choicePressed(actions, s.choices.length) : -1;
       if (pick >= 0) s.choice = pick;
       if (!shooterInput.isShootHeld()) s.launchReleased = true;

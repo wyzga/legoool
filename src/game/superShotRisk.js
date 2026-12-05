@@ -1,7 +1,11 @@
 // SUPER STRZAŁ: skill and risk — engine side only (no THREE, no DOM). Shared by superShot.js (offline) and
 // server/superDirector.js (online: the server rolls, the clients only show what it decided).
 //
-// Aiming: the reticle sways a little (swayOffset: two slow sines per axis, from a per-shot seed). The sway
+// Aiming: the reticle is DRAGGED out of the goal (pullStep): away from the middle toward the posts / the bar,
+// in a slowly wandering direction; the stick fights it. The drag is a share of the reticle's own speed that
+// grows the longer he aims (pullPressure): easy to hold for the first ~2 s, hard by ~4 s, from ~4.5 s it wins
+// and the shot leaves the frame. A higher SHO drags a little less.
+// On top of that the reticle sways a little (swayOffset: two slow sines per axis, from a per-shot seed). The sway
 // is smaller with a higher SHO rating (swayAmp) and grows if he keeps aiming past SWAY_GROW_AFTER real s.
 // What counts is where the reticle is at the release (aim + sway, plus a small hidden SCATTER).
 //
@@ -31,6 +35,19 @@ export const SUPER_RISK_TUNING = Object.freeze({
   SWAY_GROW_MAX: 2.4,
   SWAY_HZ: Object.freeze([0.55, 1.35, 0.43, 1.1]), // across (slow, quick), up (slow, quick)
   SCATTER: 0.1, // hidden strike error (m, +-) x the SHO factor
+  // --- the drag out of the goal (a share of the reticle's full-stick speed; real s of aiming)
+  PULL_DELAY: 0.7, // nothing while the camera swings round behind him
+  PULL_START: 0.15, // share right away...
+  PULL_GROW: 0.11, // ...+ this x (t - delay)^PULL_POW
+  PULL_POW: 1.35,
+  PULL_MAX: 1.4, // past 1 the stick can no longer hold it (~4.5 s at SHO 72)
+  PULL_SHO_K: 0.25, // x (1 - this x SHO norm)
+  PULL_WANDER: 0.45, // share of the wandering direction (the middle is no safe spot either)
+  PULL_Y_SHARE: 0.75, // vertical drag x this
+  // how far out the reticle can go (a dragged shot misses: see Z_RISK1 / Y_RISK1)
+  AIM_Z_OUT: PITCH.GOAL_HALF_WIDTH + 0.9,
+  AIM_Y_MIN: 0.3,
+  AIM_Y_OUT: PITCH.GOAL_HEIGHT + 0.7,
   // --- woodwork / wide (release point; posts at +-3.8, bar 3.0, ball r 0.44)
   Z_RISK0: 2.6, // |z| from here on it may clip the post or go wide...
   Z_RISK1: 3.6, // ...up to MISS_MAX here
@@ -77,6 +94,44 @@ export function swayAmp(sho, t) {
   const ramp = smooth(0, R.SWAY_RAMP, t);
   const grow = clamp(1 + R.SWAY_GROW_RATE * Math.max(0, t - R.SWAY_GROW_AFTER), 1, R.SWAY_GROW_MAX);
   return base * ramp * grow;
+}
+
+/** How hard the reticle is dragged out at real time t of the aim (share of the full-stick reticle speed). */
+export function pullPressure(t, sho = 72) {
+  if (!(t > R.PULL_DELAY)) return 0;
+  const p = R.PULL_START + R.PULL_GROW * Math.pow(t - R.PULL_DELAY, R.PULL_POW);
+  return Math.min(R.PULL_MAX, p) * smooth(R.PULL_DELAY, R.PULL_DELAY + 0.4, t) * (1 - R.PULL_SHO_K * statNorm(sho));
+}
+
+/**
+ * Drag the steered aim out of the goal for one step: aim { y, z } is moved in place. speed = { z, y } the
+ * reticle's full-stick speeds (goal m / s), seed = swaySeed(). Returns the drag { y, z } in m / s.
+ */
+export function pullStep(aim, seed, t, dt, sho = 72, speed = { z: 4.6, y: 4.6 }) {
+  const p = pullPressure(t, sho);
+  if (!(p > 0) || !seed) {
+    aim.z = clamp(aim.z, -R.AIM_Z_OUT, R.AIM_Z_OUT);
+    aim.y = clamp(aim.y, R.AIM_Y_MIN, R.AIM_Y_OUT);
+    return { y: 0, z: 0 };
+  }
+  // away from the middle of the goal...
+  const oz = aim.z;
+  const oy = (aim.y - 1.4) * 1.3;
+  const ol = Math.hypot(oz, oy);
+  // ...mixed with a slowly wandering direction
+  const w = Math.PI * 2;
+  const ang = seed[0] + 1.1 * Math.sin(w * 0.21 * t + seed[1]) + 0.6 * Math.sin(w * 0.47 * t + seed[2]);
+  const W = ol < 0.25 ? 1 : R.PULL_WANDER;
+  let dz = (ol > 1e-3 ? (oz / ol) * (1 - W) : 0) + Math.cos(ang) * W;
+  let dy = (ol > 1e-3 ? (oy / ol) * (1 - W) : 0) + Math.sin(ang) * W;
+  const dl = Math.hypot(dz, dy) || 1;
+  dz /= dl;
+  dy /= dl;
+  const vz = dz * p * speed.z;
+  const vy = dy * p * speed.y * R.PULL_Y_SHARE;
+  aim.z = clamp(aim.z + vz * dt, -R.AIM_Z_OUT, R.AIM_Z_OUT);
+  aim.y = clamp(aim.y + vy * dt, R.AIM_Y_MIN, R.AIM_Y_OUT);
+  return { y: vy, z: vz };
 }
 
 /** The reticle's sway at real time t of the aim: { y, z } to add to the steered aim. */

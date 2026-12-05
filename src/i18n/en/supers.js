@@ -3,7 +3,7 @@ export default {
   // super shot HUD (ui/superShotHud.js)
   'Super strzał!': 'Super Shot!',
   'Super strzał': 'Super Shot',
-  'Wybierz miejsce': 'Pick your spot',
+  'Celownik ucieka — trzymaj go!': 'The aim drifts — hold it!',
   'Super strzał gotowy': 'Super Shot ready',
   'Wybierz strzał': 'Choose shot',
   Super: 'Super',
