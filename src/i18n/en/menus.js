@@ -18,8 +18,6 @@ export default {
   '<b>Wskazówka:</b> gdy podanie leci do Twojego zawodnika, wciśnij wcześniej <b>S</b>/<b>W</b>/<b>A</b> albo przytrzymaj <b>D</b>, żeby zagrać błyskawicznie z pierwszej piłki lub uderzyć z woleja!':
     '<b>Tip:</b> when a pass is on its way to your player, press <b>S</b>/<b>W</b>/<b>A</b> early or hold <b>D</b> to play it first-time or hit it on the volley!',
   'Pad podłączony': 'Controller connected',
-  'Pokaż obracający się stadion 3D w tle': 'Show the rotating 3D stadium in the background',
-  'Stadion 3D': '3D Stadium',
   'Dźwięk': 'Sound',
   'Wycisz / włącz dźwięk (M)': 'Mute / unmute sound (M)',
   'Stadion im. Henryka Reymana · 6 na 6': 'Henryk Reyman Stadium · 6-a-side',

@@ -280,19 +280,6 @@
   background: linear-gradient(0deg, rgba(4, 12, 29, 0.92) 0%, rgba(4, 12, 29, 0.55) 45%, rgba(4, 12, 29, 0) 100%);
 }
 
-/* "Stadion 3D": the graphics fade away, Rodado stays in front of the turning stadium */
-.sm-layer.is-stadium-peek .sm-bg-base,
-.sm-layer.is-stadium-peek .sm-bg-flare,
-.sm-layer.is-stadium-peek .sm-bg-beams,
-.sm-layer.is-stadium-peek .sm-hero-fx,
-.sm-layer.is-stadium-peek .sm-hero-tag {
-  opacity: 0;
-}
-
-.sm-layer.is-stadium-peek .sm-bg-scrim {
-  opacity: 0.7;
-}
-
 /* ==========================================================================
    Menu (re-rendered): brand top-left, the focused mode in big type, mode tiles along the bottom
    ========================================================================== */
@@ -708,7 +695,7 @@
 }
 
 
-/* Top-right utility bar (stadium peek, sound, gamepad badge) */
+/* Top-right utility bar (install, sound, language, gamepad badge) */
 .sm-tools {
   position: absolute;
   top: max(18px, env(safe-area-inset-top));
@@ -1238,16 +1225,6 @@
   }
 
   .sm-lang-code {
-    display: none;
-  }
-
-  .sm-tool-btn[data-action='peek'] {
-    width: 34px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .sm-tool-btn[data-action='peek'] > span {
     display: none;
   }
 

@@ -246,7 +246,6 @@ export class StartScreen {
     this.visible = false;
     this.controlsOpen = false;
     this.rulesOpen = false;
-    this.stadiumPeek = false;
     this.focusIndex = 0; // index into enabled items
     this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
     this._enterTimer = null;
@@ -324,8 +323,7 @@ export class StartScreen {
     this.visible = true;
     this.controlsOpen = false;
     this.rulesOpen = false;
-    this.stadiumPeek = false;
-    this.el.classList.remove('hidden', 'is-stadium-peek');
+    this.el.classList.remove('hidden');
     if (animate) {
       this.el.classList.add('is-entering');
       clearTimeout(this._enterTimer);
@@ -396,7 +394,7 @@ export class StartScreen {
     if (REDUCED) return;
     this._heroTimer = setTimeout(() => {
       if (!this.visible) return;
-      if (!this.controlsOpen && !this.rulesOpen && !this.stadiumPeek && document.visibilityState !== 'hidden') {
+      if (!this.controlsOpen && !this.rulesOpen && document.visibilityState !== 'hidden') {
         this.hero?.celebrate?.(undefined, { sound: false });
       }
       this._scheduleHeroCelebration();
@@ -507,13 +505,6 @@ export class StartScreen {
     }
     if (action === 'lang') {
       setLang(target.dataset.lang); // saves and reloads (no-op for the current language)
-      return;
-    }
-    if (action === 'peek') {
-      this.stadiumPeek = !this.stadiumPeek;
-      this.el.classList.toggle('is-stadium-peek', this.stadiumPeek);
-      target.classList.toggle('is-active', this.stadiumPeek);
-      target.setAttribute('aria-pressed', String(this.stadiumPeek));
       return;
     }
     if (action === 'close-controls') {
@@ -730,7 +721,6 @@ export class StartScreen {
       : '';
 
     this.el.classList.toggle('has-pad', padConnected);
-    this.el.classList.toggle('is-stadium-peek', this.stadiumPeek);
 
     this.uiEl.innerHTML = `
       <div class="sm-tools">
@@ -740,13 +730,6 @@ export class StartScreen {
             : ''
         }
         <span class="sm-pwa-slot" data-pwa-slot="install"></span>
-        <button
-          type="button"
-          class="sm-tool-btn ${this.stadiumPeek ? 'is-active' : ''}"
-          data-action="peek"
-          aria-pressed="${this.stadiumPeek}"
-          title="${t('Pokaż obracający się stadion 3D w tle')}"
-        >${icon('eye')}<span>${t('Stadion 3D')}</span></button>
         <button
           type="button"
           class="sm-tool-btn ${this.muted ? 'is-muted' : ''}"
