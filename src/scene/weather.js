@@ -295,8 +295,12 @@ float wxNoise(vec2 p) {
 const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
 {
   vec2 wxP = vWxPos;
-  float wxPud = smoothstep(0.52, 0.8, wxNoise(wxP * 0.16) * 0.7 + wxNoise(wxP * 0.55) * 0.3);
-  diffuseColor.rgb *= mix(1.0, 0.86 - 0.06 * wxPud, uWxWet);
+  // (uniform branches: a dry / snowless pitch skips the noise for every pixel)
+  if (uWxWet > 0.001) {
+    float wxPud = smoothstep(0.52, 0.8, wxNoise(wxP * 0.16) * 0.7 + wxNoise(wxP * 0.55) * 0.3);
+    diffuseColor.rgb *= mix(1.0, 0.86 - 0.06 * wxPud, uWxWet);
+  }
+  if (uWxSnow > 0.001) {
   // snow settles in from the pitch edges, broken into drifts, plus a few clumps inside
   vec2 wxE = uWxSize * 0.5 - abs(wxP);
   float wxEdge = min(wxE.x, wxE.y);
@@ -308,6 +312,7 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
   #endif
   // the first dusting fades in (a snowfall starting mid-match never pops a white edge in)
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), clamp(wxCover, 0.0, 0.92) * smoothstep(0.0, ${SNOW_START.toFixed(2)}, uWxSnow));
+  }
 }`;
 
 // One particle field: the steady weather uses one; a change between two particle weathers (rain ->
@@ -568,7 +573,10 @@ export class WeatherFx {
     if (!look.particles || !(k > 0)) return 0;
     const q = this.world.postfx?.quality || 'high';
     let f = QUALITY_SCALE[q] ?? 1;
-    if (LOW_END) f = Math.min(f, 0.42);
+    if (LOW_END) f = Math.min(f, look.mode === 1 ? 0.3 : 0.42); // phones: snow flakes are soft discs (fill-heavy)
+    // the high tactical camera sees the whole field of flakes from 40 m up, where they are specks anyway
+    const cam = this.world.cameraController;
+    if (cam?.mode === 'tactical' && !cam.cinematic) f *= LOW_END ? 0.5 : 0.7;
     return Math.min(MAX_INSTANCES, Math.round(look.particles * f * k));
   }
 

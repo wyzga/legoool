@@ -1119,10 +1119,9 @@ export class DraftScreen {
         </div>
         ${drawHtml}
         ${
+          // (Twierdza Reymonta opens from the start menu only: no shortcut in Wiślacki mecz)
           this.isFortress
             ? `<button type="button" class="fortress-entry-btn" data-action="fortress-back">${icon('back')}<span>${t('Drabinka')}</span></button>`
-            : this.onOpenFortress
-            ? `<button type="button" class="fortress-entry-btn" data-action="open-fortress" title="${t('17 meczów u siebie, jedna porażka kończy serię')}">${icon('tower')}<span>${t('Twierdza Reymonta')}</span>${this.fortressBadge ? `<b class="fortress-entry-badge" title="${t('Seria w toku')}">${escapeHtml(this.fortressBadge)}</b>` : ''}</button>`
             : ''
         }
         <button
