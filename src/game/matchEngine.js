@@ -65,7 +65,7 @@ import {
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
 import { checkTackleFoul, awardFoul, stepSentOff, slideThroughFromBehind } from './fouls.js';
 import { stepVarHold } from './varCore.js';
-import { beginWindDown, stepWindDown } from './whistleWindDown.js';
+import { beginWindDown, stepWindDown, skipFullTimeCeremony } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
 import { traitOf, TRAIT_TUNING } from './traits.js';
@@ -453,6 +453,11 @@ export class MatchEngine {
     this._emitStateChange();
   }
 
+  /** Full time: cut the handshake ceremony short and go straight to the summary. */
+  skipFullTimeCeremony() {
+    return skipFullTimeCeremony(this);
+  }
+
   togglePause(forcePaused) {
     if (this.phase === 'idle' || this.phase === 'fulltime') return this.paused;
     const next = typeof forcePaused === 'boolean' ? forcePaused : !this.paused;
@@ -720,6 +725,8 @@ export class MatchEngine {
       p.passTurn = null;
       p.stamina = Math.max(p.stamina, 0.85);
       p.sprintExhausted = false;
+      p.ftAct = null;
+      p.ftT = 0;
     }
 
     resetBallAt(this.ball, 0, 0, BALL_RADIUS);
@@ -3518,6 +3525,8 @@ export class MatchEngine {
         isControlled: p.isControlled,
         isPassTarget: p.isPassTarget,
         oneTwoFor: p.oneTwo && p.oneTwo.t > 0 ? p.oneTwo.receiverId : null, // klepka run: for whom (playCues.js)
+        ftAct: p.ftAct || null, // full-time ceremony (whistleWindDown.js): 'joy' | 'walk' | 'shake' | 'hug' | 'applaud'
+        ftT: p.ftAct ? p.ftT || 0 : 0,
       })),
       controlledId: this.controlledIds.red,
       controlledIds: { red: this.controlledIds.red, blue: this.controlledIds.blue },
@@ -3538,6 +3547,8 @@ export class MatchEngine {
       paused: this.paused,
       // full time: seconds of whistle wind-down left before the summary opens (whistleWindDown.js)
       whistleWindDown: this.phase === 'fulltime' && this.windDown ? this.windDown.left : 0,
+      // full time: seconds since the whistle while the ceremony runs (scene camera), else null
+      fullTimeT: this.phase === 'fulltime' && this.windDown?.kind === 'fulltime' && this.windDown.left > 0 ? this.windDown.t : null,
       difficulty: this.difficultyKey,
       ...adaptiveSnapshot(this), // aiIntensity (-1..1), aiTarget, aiDominance, aiHeatSeq (HUD cue)
       fx: { shakeSeq: this.fx.shakeSeq, shake: this.fx.shake, hitStop: this.hitStopTimer > 0 },

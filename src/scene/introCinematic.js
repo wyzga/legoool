@@ -394,6 +394,7 @@ export class IntroCinematic {
       this.group = null;
     }
     this.world?.stadium?.crowd?.setAnthemMode?.(false);
+    this.world?.pyro?.clearFireworks?.();
     this._stopAudioNow();
   }
 
@@ -459,6 +460,15 @@ export class IntroCinematic {
       const outside = t < tl.fpv0 + (tl.fpv1 - tl.fpv0) * 0.62;
       this.gateFans.setVisible(outside);
       if (outside) this.gateFans.update(t, step);
+    }
+
+    // Fireworks off the roof crown (pyroFx.js): over the establishing orbit until the drone dives into
+    // the bowl, and again from the anthem's climax while the camera cranes out to the wide shot
+    const pyro = this.world?.pyro;
+    if (pyro) {
+      const orbit = t >= 0.4 && t < tl.fpv0 + (tl.fpv1 - tl.fpv0) * 0.55;
+      const on = orbit || (t >= tl.climax - 0.3 && t < tl.climax + 6.5);
+      if (on !== pyro.fireworksOn) pyro.setFireworks(on, { height: orbit ? 'low' : 'high' });
     }
 
     // Walkers

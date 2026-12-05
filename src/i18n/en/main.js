@@ -36,6 +36,7 @@ export default {
   'Dogrywka: kto pierwszy, ten lepszy': 'Extra time: next goal wins',
   'Druga połowa — zmiana stron': 'Second half — teams change ends',
   'Doliczony czas gry': 'Stoppage time',
+  'Koniec meczu · Enter / A: pomiń': 'Full time · Enter / A: skip',
   'Poprzeczka!': 'Crossbar!',
   'Słupek!': 'Post!',
   'Klepka!': 'One-two!',

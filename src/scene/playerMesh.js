@@ -1057,6 +1057,46 @@ const CUES = {
     o.twist = 0.2 * c.side;
     o.lean = 0.04;
   },
+  // full-time ceremony (whistleWindDown.js): the handshake with a rival, a pumping right hand, the left
+  // one coming in to cup it
+  shake(c, o) {
+    const pump = c.t < 1.25 ? Math.sin(c.t * 11) * 0.12 * (1 - c.t / 1.25) : 0;
+    o.armR = -1.2 + pump;
+    o.sprR = 0.14;
+    o.elbR = 0.3;
+    const cup = smoothstep(0.55, 0.9, c.t);
+    o.armL = -0.2 - 1.0 * cup;
+    o.sprL = 0.12 - 0.3 * cup;
+    o.elbL = 0.3 + 0.55 * cup;
+    o.nod = Math.sin(c.t * 3.2) * 0.07;
+    o.head = 0;
+  },
+  // ...then a hug: arms round his back, a couple of pats
+  hug(c, o) {
+    const pat = c.t > 0.45 ? Math.max(0, Math.sin((c.t - 0.45) * 10)) * 0.16 : 0;
+    o.armL = -1.5;
+    o.armR = -1.5 - pat;
+    o.sprL = 0.3;
+    o.sprR = -0.3;
+    o.elbL = 1.15;
+    o.elbR = 1.15;
+    o.lean = 0.05;
+    o.head = 0.35;
+    o.nod = -0.05;
+  },
+  // ...and applause for the fans
+  applaud(c, o) {
+    const k = 0.5 + 0.5 * Math.sin(c.t * 13);
+    const up = smoothstep(0, 0.4, c.t);
+    o.armL = -1.15 - 0.6 * up;
+    o.armR = -1.15 - 0.6 * up;
+    o.sprL = -0.04 + 0.24 * k;
+    o.sprR = 0.04 - 0.24 * k;
+    o.elbL = 0.85;
+    o.elbR = 0.85;
+    o.nod = 0.05;
+    o.head = Math.sin(c.t * 0.9) * 0.3;
+  },
   // out of breath in a stoppage: hands on the knees (or the hips)
   rest(c, o) {
     Object.assign(o, DEJECTED[c.pose === 'hips' ? 'hips' : 'knees']);
@@ -1065,6 +1105,9 @@ const CUES = {
   },
 };
 const CUE_FULL = new Set(['rest']);
+// full-time ceremony acts (state.ftAct, whistleWindDown.js) -> cue + its length
+const FT_CUES = { shake: { kind: 'shake', dur: 1.85 }, hug: { kind: 'hug', dur: 1.4 }, applaud: { kind: 'applaud', dur: 30 } };
+const FT_CUE_KINDS = new Set(['shake', 'hug', 'applaud']);
 
 // Plant-and-cut (turn sharper than ~110 degrees at speed), authored for a turn to the LEFT (mirrored for
 // the right): the outside boot plants wide in the old direction, hips drop, the body leans into the turn,
@@ -1842,6 +1885,16 @@ export class LegoPlayerVisual {
     } else if (phase !== 'goal' && !whistle) {
       this._react = null;
     }
+
+    // Full-time ceremony (whistleWindDown.js): off to a rival, handshake, hug, applause for the fans
+    const ft = this.official ? null : state.ftAct || null;
+    if (ft !== this._ftAct) {
+      this._ftAct = ft;
+      const cue = FT_CUES[ft];
+      if (cue) this.playCue(cue.kind, { dur: cue.dur });
+      else if (this._cue && FT_CUE_KINDS.has(this._cue.kind)) this._cue = null;
+    }
+    if (ft === 'walk' || ft === 'shake' || ft === 'hug' || ft === 'applaud') this._react = null;
 
     // Near miss: after our own shot, a set piece (corner / goal kick) or the keeper's catch
     if (this._shotWatchT >= 0) {

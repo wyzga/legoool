@@ -11,6 +11,7 @@ import { PostFX, postfxWillRender } from './postfx.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
+import { StadiumPyro } from './pyroFx.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { PlayCues } from './playCues.js';
 import { BallContactDirector } from './ballContact.js';
@@ -84,6 +85,10 @@ export class LegoNightWorld {
     this.postfx.onQualityChange = (quality, prev, meta) => this._onPostfxQualityChange(quality, prev, meta);
     // Rain / snow / floodlight mist (world.setWeather); attached once the stadium has loaded
     this.weather = new WeatherFx(this);
+    // CO2 cannons on Wisła goals, intro fireworks off the roof crown, kickoff smoke flares (pyroFx.js)
+    this.pyro = new StadiumPyro({ getQuality: () => this.postfx?.quality });
+    this.scene.add(this.pyro.group);
+    this._kickoffSmoke = 'idle'; // 'idle' -> 'armed' (1st-half kickoff) -> 'done' (first kick of the match)
 
     this.matchGroup = new THREE.Group();
     this.matchGroup.name = 'MatchEntities';
@@ -168,6 +173,8 @@ export class LegoNightWorld {
     this._clearPlayers();
     this._lastGoalKey = null;
     this.ballContact.reset();
+    this.pyro.reset();
+    this._kickoffSmoke = 'idle';
 
     const spawnSide = (squad, team) => {
       squad.forEach((playerData, slot) => {
@@ -309,8 +316,8 @@ export class LegoNightWorld {
             yawConvention: this.yawConvention,
             match: matchState,
           });
-          if (this.hideDecor) {
-            // goal replay (replay.js): clean TV picture, no rings / name tags
+          if (this.hideDecor || Number.isFinite(matchState.fullTimeT)) {
+            // goal replay (replay.js) / full-time ceremony: clean TV picture, no rings / name tags
             visual.controlRingGroup.visible = false;
             if (visual.superAuraMesh) visual.superAuraMesh.visible = false;
             if (visual.superPulseMesh) visual.superPulseMesh.visible = false;
@@ -349,7 +356,10 @@ export class LegoNightWorld {
       this.brickFx.update(null, step, this.cameraController.camera, realStep);
     }
 
+    this._updateFullTimeCam(this.draftMode ? null : matchState, realStep);
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
+    if (this._kickoffSmoke === 'armed' && this.elapsed - this._kickoffSmokeAt > 10) this._lightKickoffSmoke(); // no kick event came
+    this.pyro.update(step, this.cameraController.camera);
     this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
     this._render(realStep);
@@ -447,6 +457,8 @@ export class LegoNightWorld {
     // Twierdza Reymonta: a goal for the visitors gets no stud confetti and no flash
     const silent = isRivalGoalSilence(team);
     if (!silent) this.ballVisual.triggerGoalBurst(team, pos);
+    // a Wisła goal (every goal in the friendly, only ours in Twierdza): CO2 cannons behind that goal
+    if (!silent) this.pyro.co2Jets(pos.x);
     this.cameraController.triggerGoalFocus(pos);
     if (!silent) this.postfx?.pulse('goal');
   }
@@ -476,6 +488,7 @@ export class LegoNightWorld {
   /** Engine events -> brick debris; won balls also get a small shake + 'hit' pulse. */
   handleBrickFxEvent(evt) {
     this.bodyLanguage?.handleEvent(evt); // (offline and online events both come through here)
+    this._pyroEvent(evt);
     const k = this.brickFx?.handleEvent(evt) || 0;
     if (k >= 0.5) {
       this.cameraController.addShake(0.1 + 0.12 * k);
@@ -483,6 +496,82 @@ export class LegoNightWorld {
     } else if (k > 0) {
       this.cameraController.addShake(0.06);
     }
+  }
+
+  /**
+   * Full-time ceremony (whistleWindDown.js): once the pairs set off, a film camera from the match
+   * cameras' side drifts in on the players (their centre and spread), handed back when the summary opens.
+   */
+  _updateFullTimeCam(matchState, dt) {
+    const cc = this.cameraController;
+    const t = matchState?.fullTimeT;
+    const on = Number.isFinite(t) && t >= 1.2 && !matchState.paused;
+    if (!on) {
+      if (this._ftCam) {
+        if (cc.cinematic === this._ftCam.pose) cc.setCinematic(null, { glide: true });
+        this._ftCam = null;
+      }
+      return;
+    }
+    if (!this._ftCam) {
+      if (cc.cinematic) return; // somebody else's film camera (a replay...)
+      const cam = cc.camera;
+      const dir = cam.getWorldDirection(new THREE.Vector3());
+      this._ftCam = {
+        pose: { position: cam.position.clone(), lookAt: cam.position.clone().addScaledVector(dir, 20), fov: cam.fov, roll: 0, shot: 'fulltime' },
+        t0: t,
+      };
+      cc.setCinematic(this._ftCam.pose);
+    }
+    if (cc.cinematic !== this._ftCam.pose) return;
+    let n = 0;
+    let cx = 0;
+    let cz = 0;
+    for (const p of matchState.players || []) {
+      if (p.isGK || p.sentOff) continue;
+      cx += p.pos.x;
+      cz += p.pos.z;
+      n++;
+    }
+    if (!n) return;
+    cx /= n;
+    cz /= n;
+    let spread = 0;
+    for (const p of matchState.players || []) {
+      if (p.isGK || p.sentOff) continue;
+      spread = Math.max(spread, Math.hypot(p.pos.x - cx, p.pos.z - cz));
+    }
+    const side = cc.side;
+    const k = t - this._ftCam.t0;
+    // a slow sideways drift and push-in over the whole ceremony
+    const dist = THREE.MathUtils.clamp(13 + spread * 1.15, 16, 34) - Math.min(k, 8) * 0.3;
+    const drift = Math.sin(k * 0.16) * 5 - 2;
+    const want = this._ftWant || (this._ftWant = new THREE.Vector3());
+    const look = this._ftLook || (this._ftLook = new THREE.Vector3());
+    want.set(cx + drift, 4.6 + dist * 0.26, cz + side * dist);
+    look.set(cx + drift * 0.3, 1.25, cz);
+    const a = 1 - Math.exp(-1.7 * dt);
+    const pose = this._ftCam.pose;
+    pose.position.lerp(want, a);
+    pose.lookAt.lerp(look, a);
+    pose.fov += (36 - pose.fov) * a;
+  }
+
+  /** Smoke flares along the far long stand: armed by the 1st-half kickoff, lit by the first kick. */
+  _pyroEvent(evt) {
+    const type = evt?.type;
+    if (type === 'kickoff' && (evt.half ?? 1) === 1 && this._kickoffSmoke === 'idle') {
+      this._kickoffSmoke = 'armed';
+      this._kickoffSmokeAt = this.elapsed;
+    } else if (this._kickoffSmoke === 'armed' && (type === 'pass' || type === 'kick' || type === 'shot')) {
+      this._lightKickoffSmoke();
+    }
+  }
+
+  _lightKickoffSmoke() {
+    this._kickoffSmoke = 'done';
+    // the stand opposite the match cameras (cameras on side s -> flares at z = -s)
+    this.pyro.smokeFlares(-this.cameraController.side);
   }
 
   triggerCrowdExcitement(level = 0.85) {
@@ -623,6 +712,7 @@ export class LegoNightWorld {
     this.playerFactory.dispose();
     this.stadium.dispose(this.scene);
     this.weather?.dispose();
+    this.pyro?.dispose();
     this.postfx?.dispose();
     this.renderer.dispose();
     const dom = this.renderer.domElement;

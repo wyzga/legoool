@@ -342,6 +342,8 @@ async function bootstrap() {
         }
         case 'fulltime':
           recordFortressResult(eventObj);
+          // the handshake ceremony runs before the summary (whistleWindDown.js); it can be skipped
+          matchHud?.showToast(t('Koniec meczu · Enter / A: pomiń'), 3200);
           break;
         case 'stoppage':
           matchHud?.showToast(t('Doliczony czas gry'), 1600);
@@ -457,6 +459,7 @@ async function bootstrap() {
       } else if (appMode === 'fortress') {
         fortressScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'match') {
+        if ((nav.confirm || nav.start) && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.()) return;
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.());
       } else if (appMode === 'online_lobby') {
         onlineScreen?.handleGamepadNav?.(nav);
@@ -1576,6 +1579,17 @@ async function bootstrap() {
       toggleMute();
     };
     window.addEventListener('keydown', onMuteKey);
+
+    // Full-time ceremony (handshakes before the summary): Enter / Space / Esc or a tap skips it
+    const skipCeremony = () => appMode === 'match' && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.();
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || !['Enter', 'Space', 'Escape', 'NumpadEnter'].includes(e.code)) return;
+      if (skipCeremony()) e.preventDefault();
+    });
+    window.addEventListener('pointerdown', (e) => {
+      if (e.target?.closest?.('button, a, input, .hud-modal-backdrop')) return;
+      skipCeremony();
+    });
 
     const isMobileBg =
       typeof navigator !== 'undefined' &&
