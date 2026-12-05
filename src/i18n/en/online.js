@@ -102,6 +102,7 @@ export default {
 
   // --- server errors by code (net/onlineClient.js; the server's Polish text is the key)
   'Serwer jest pełny, spróbuj za chwilę.': 'The server is full, try again in a moment.',
+  'Online gra teraz {n} graczy (limit). Spróbuj za chwilę.': '{n} players are online right now (the limit). Try again in a moment.',
   'Za dużo prób. Odczekaj minutę.': 'Too many attempts. Wait a minute.',
   'Nie znaleziono pokoju {code}.': 'Room {code} not found.',
   'Mecz w tym pokoju już trwa.': 'A match is already on in this room.',

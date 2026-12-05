@@ -39,6 +39,9 @@ const startedAt = Date.now();
 const MAX_CONNECTIONS = 3000; // LimitNOFILE=4096 in the systemd unit
 const MAX_CONN_PER_IP = 16; // a household / school behind one IP still fits
 const MAX_ROOMS = 400;
+// Players online at once: seats in rooms (lobby, match, a dropped player's seat held for reconnect) plus the
+// quick-match queue. Over it no new room / join / queue (a player already seated still reconnects).
+const MAX_PLAYERS = Math.max(2, Number(process.env.HWG_MAX_PLAYERS) || 100);
 const MAX_QUEUE = 300;
 const MSG_RATE = 150; // every message, per socket per s (input ~40/s + presses, ping every 2.5 s)
 const MSG_BURST = 300;
@@ -151,6 +154,26 @@ function removeFromQueue(ws) {
   if (idx !== -1) quickQueue.splice(idx, 1);
 }
 
+/** Players holding a seat in a room or waiting in the quick-match queue (MAX_PLAYERS). */
+function onlinePlayers() {
+  let n = 0;
+  for (const r of rooms.values()) n += r.playerCount;
+  for (const q of quickQueue) if (q.ws.readyState === 1) n++;
+  return n;
+}
+
+/** Online is at MAX_PLAYERS: tell the socket (true = refused). Call after its own seat / queue spot is freed. */
+function refuseIfFull(ws) {
+  if (onlinePlayers() < MAX_PLAYERS) return false;
+  sendJson(ws, {
+    type: 'error',
+    code: 'PLAYERS_FULL',
+    limit: MAX_PLAYERS,
+    message: `Online gra teraz ${MAX_PLAYERS} graczy (limit). Spróbuj za chwilę.`,
+  });
+  return true;
+}
+
 function pairQuickQueue() {
   // Drop stale / closed sockets
   for (let i = quickQueue.length - 1; i >= 0; i--) {
@@ -212,6 +235,8 @@ const server = http.createServer((req, res) => {
         activeMatches,
         queue: quickQueue.length,
         players: totalPlayers,
+        online: onlinePlayers(), // seats + queue, against maxPlayers
+        maxPlayers: MAX_PLAYERS,
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
       })
     );
@@ -346,6 +371,7 @@ function handleMessage(ws, msg, now) {
         sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
         return;
       }
+      if (refuseIfFull(ws)) return;
       ws._name = wireText(msg.name, 18) || ws._name;
       const code = generateRoomCode();
       const room = new MatchRoom({
@@ -385,6 +411,7 @@ function handleMessage(ws, msg, now) {
         sendJson(ws, { type: 'error', code: 'ROOM_IN_PROGRESS', message: 'Mecz w tym pokoju już trwa.' });
         return;
       }
+      if (room.playerCount < 2 && refuseIfFull(ws)) return;
       ws._name = wireText(msg.name, 18) || ws._name;
       const slot = room.addPlayer({ ws, name: ws._name });
       if (!slot) {
@@ -409,6 +436,7 @@ function handleMessage(ws, msg, now) {
         sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
         return;
       }
+      if (refuseIfFull(ws)) return;
       ws._name = wireText(msg.name, 18) || ws._name;
       quickQueue.push({ ws, name: ws._name, joinedAt: now });
       sendJson(ws, { type: 'queue_status', queued: true, position: quickQueue.length });

@@ -6,6 +6,7 @@ import { t } from '../i18n.js';
 // Server errors arrive with a Polish `message`: show the translated text by `code` (unknown codes: the server's text).
 const SERVER_ERRORS = {
   SERVER_FULL: () => t('Serwer jest pełny, spróbuj za chwilę.'),
+  PLAYERS_FULL: (_code, msg) => t('Online gra teraz {n} graczy (limit). Spróbuj za chwilę.', { n: Number.isFinite(msg?.limit) ? msg.limit : 100 }),
   TOO_MANY_ATTEMPTS: () => t('Za dużo prób. Odczekaj minutę.'),
   ROOM_NOT_FOUND: (code) => t('Nie znaleziono pokoju {code}.', { code }),
   ROOM_IN_PROGRESS: () => t('Mecz w tym pokoju już trwa.'),
@@ -213,7 +214,7 @@ export class OnlineClient {
         this.handlers.onRematchStatus?.(msg.votes);
         break;
       case 'error':
-        this.handlers.onError?.(SERVER_ERRORS[msg.code]?.(this._joinCode || '') || msg.message || t('Błąd połączenia z pokojem.'));
+        this.handlers.onError?.(SERVER_ERRORS[msg.code]?.(this._joinCode || '', msg) || msg.message || t('Błąd połączenia z pokojem.'));
         break;
     }
   }
