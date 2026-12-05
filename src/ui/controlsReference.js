@@ -25,6 +25,7 @@ export const CONTROL_GROUPS = [
       { label: t('Podcinka (strzał, potem lob)'), kb: ['D+A'], pad: ['x+b'] },
       { label: t('Lob / wrzutka'), kb: ['A'], pad: ['b'] },
       { label: t('Podanie na dobieg'), kb: ['W'], pad: ['y'] },
+      { label: t('Prostopadła górą (nad linią obrony)'), kb: ['Shift+W'], pad: ['rb+y'] },
       { label: t('Zwód: w bok przerzutka, przód ruleta, tył cofnięcie'), kb: ['R'], pad: ['rs'] },
       { label: t('Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem'), kb: ['E+R'], pad: ['rt+rs'] },
     ],

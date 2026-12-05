@@ -181,7 +181,8 @@ void main() {
     vec3 wpS = pos + sideS * position.x * w + vec3(0.0, 1.0, 0.0) * position.y * hgt;
     vec3 viewS = -toCamS / max(distS, 0.001);
     vA = uAlpha * 0.6 * fade * thinS * lightAt(pos + vec3(0.0, 0.3, 0.0), viewS, 2.0, 0.4) * exp(-distS * uFogK);
-    gl_Position = projectionMatrix * viewMatrix * vec4(wpS, 1.0);
+    // an invisible fleck is never rasterised (every corner shares vA, so the whole quad leaves the clip box)
+    gl_Position = vA < 0.002 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(wpS, 1.0);
     return;
   }
 
@@ -210,11 +211,13 @@ void main() {
     thin = (size / s) * (size / s);
     wp = pos + (right * position.x + up * (position.y * 2.0 - 1.0)) * s * 0.5;
     lit = uMode > 1.5 ? lightAt(pos, viewDir, 4.0, 1.8) * 1.6 - 0.12 : lightAt(pos, viewDir, 3.0, 0.7) + 0.12;
-    fade *= smoothstep(0.6, 2.2, dist);
+    // flakes right at the lens fade out further away: big soft discs filling the screen cost a weak GPU dearly
+    fade *= uMode > 1.5 ? smoothstep(0.6, 2.2, dist) : smoothstep(1.1, 3.0, dist);
   }
   vUv = vec2(position.x, position.y);
   vA = uAlpha * fade * thin * max(lit, 0.0) * exp(-dist * uFogK);
-  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  // faded-out particles (box edges, at the lens) are dropped before rasterisation instead of discarded per pixel
+  gl_Position = vA < 0.002 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`;
 
 const PARTICLE_FRAG = /* glsl */ `

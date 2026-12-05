@@ -9,6 +9,7 @@
 // - A: Cross / Lob Pass (with possession) / Slide Tackle lunge (without possession)
 // - R (+ direction): skill move / zwód while dribbling (src/game/skillMoves.js); with E held: elastico / rainbow
 // - W: Through-Ball / Na dobieg (with possession) / Switch to nearest defender (without possession)
+//   + hold Shift: lofted through ball over the back line (prostopadła górą)
 // - Q / Tab: Manual switch to nearest Red outfielder to ball
 // - C: Camera cycle callback
 // - Escape / P: Pause toggle callback
@@ -21,6 +22,7 @@
 //   + hold RB: finesse curler · tap B while X is held: chip (podcinka)
 // - B (1) / Circle: Lob / Cross / Slide Tackle (on pitch) | Cancel / Remove / Resume (in menus)
 // - Y (3) / Triangle: Through-Ball (on pitch) | Auto-Squad (in Draft)
+//   + hold RB: lofted through ball (prostopadła górą)
 // - LB (4) / L1: Switch Player (on pitch) | Switch Team Red/Blue (in Draft)
 // - RB (5) / R1: Finesse modifier (on pitch) | Switch Team Blue (in Draft)
 // - Right stick flick (axes 2/3): skill move / zwód in the flick direction while dribbling (RT held: elastico / rainbow)

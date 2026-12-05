@@ -1102,6 +1102,7 @@ export class MatchEngine {
     let vz = ball.vel.z;
     const air = Math.exp(-AIR_DRAG * h);
     const roll = Math.exp(-GROUND_FRICTION * WEATHER_RULES.friction * h);
+    let check = ball.landCheck || 0;
     const drop = GROUND_COULOMB * WEATHER_RULES.coulomb * h;
     const paceNorm = clamp((player.stats.pac - 60) / 35, 0, 1);
     const tired = player.sprintExhausted || player.stamina < 0.1;
@@ -1131,8 +1132,9 @@ export class MatchEngine {
         y = BALL_RADIUS;
         if (vy < -1.15) {
           vy = -vy * BOUNCE_RESTITUTION * WEATHER_RULES.bounce;
-          vx *= WEATHER_RULES.skid;
-          vz *= WEATHER_RULES.skid;
+          vx *= WEATHER_RULES.skid * (check || 1);
+          vz *= WEATHER_RULES.skid * (check || 1);
+          check = 0;
         } else {
           vy = 0;
         }
@@ -1233,9 +1235,10 @@ export class MatchEngine {
   _executeThroughPass(passer, target, opts = {}) {
     if (!passer) return;
     const { accuracy = 0.95, turn = 0 } = opts;
-    const kickKind = opts.woundKind || this._passKickKind(passer, 'through', opts);
+    const lofted = Boolean(opts.lofted); // prostopadła górą: over the line instead of along the grass
+    const kickKind = opts.woundKind || this._passKickKind(passer, lofted ? 'lob' : 'through', opts);
     const kickPow = target ? clamp((Math.hypot(target.pos.x - passer.pos.x, target.pos.z - passer.pos.z) - 4) / 22, 0.3, 1) : 0.6;
-    if (this._windPass(passer, target, 'through', kickKind, kickPow, '_executeThroughPass', opts)) return;
+    if (this._windPass(passer, target, lofted ? 'lob' : 'through', kickKind, kickPow, '_executeThroughPass', opts)) return;
     passer.passTurn = null;
     const T = PASS_TUNING;
 
@@ -1265,20 +1268,29 @@ export class MatchEngine {
       const maxX = PITCH.HALF_LENGTH - 2.5;
       const minZ = -PITCH.HALF_WIDTH + 1.8;
       const maxZ = PITCH.HALF_WIDTH - 1.8;
-      let lead = T.THROUGH_LEAD_MIN;
-      for (let L = T.THROUGH_LEAD_MIN; L <= T.THROUGH_LEAD_MAX + 1e-6; L += 0.5) {
+      const leadMin = lofted ? T.LOFT_LEAD_MIN : T.THROUGH_LEAD_MIN;
+      const leadMax = lofted ? T.LOFT_LEAD_MAX : T.THROUGH_LEAD_MAX;
+      let lead = leadMin;
+      for (let L = leadMin; L <= leadMax + 1e-6; L += 0.5) {
         const px = clamp(target.pos.x + ux * L, minX, maxX);
         const pz = clamp(target.pos.z + uz * L, minZ, maxZ);
         const d = Math.hypot(px - passer.pos.x, pz - passer.pos.z);
-        const ballT = this._rollTime(this._passLaunchSpeed(d, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED), d);
+        const ballT = lofted
+          ? this._loftFlightTime(d) + T.LOFT_SLACK_SEC
+          : this._rollTime(this._passLaunchSpeed(d, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED), d) + T.THROUGH_SLACK_SEC;
         const runT = react + Math.hypot(px - target.pos.x, pz - target.pos.z) / run;
-        if (runT <= ballT + T.THROUGH_SLACK_SEC) lead = L;
+        if (runT <= ballT) lead = L;
       }
       toX = clamp(target.pos.x + ux * lead, minX, maxX);
       toZ = clamp(target.pos.z + uz * lead, minZ, maxZ);
     } else {
       toX = clamp(passer.pos.x + Math.sin(passer.yaw) * 18, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
       toZ = clamp(passer.pos.z + Math.cos(passer.yaw) * 18, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
+    }
+
+    if (lofted) {
+      this._launchLoftedThrough(passer, target, toX, toZ, accuracy, kickKind);
+      return;
     }
 
     let dx = toX - passer.pos.x;
@@ -1321,6 +1333,58 @@ export class MatchEngine {
       kind: 'through',
       team: passer.team,
       power: clamp(dist / 28, 0.4, 0.78),
+      playerId: passer.id,
+      pos: { ...passer.pos },
+    });
+  }
+
+  /** Peak loft of a lofted through ball over distance d (PASS_TUNING.LOFT_*). */
+  _loftVy(d) {
+    const T = PASS_TUNING;
+    return clamp(T.LOFT_VY_BASE + d * T.LOFT_VY_PER_M, T.LOFT_VY_BASE, T.LOFT_VY_MAX);
+  }
+
+  /** Air time of a lofted through ball over distance d (until it first lands). */
+  _loftFlightTime(d) {
+    return (2 * this._loftVy(d)) / Math.abs(GRAVITY);
+  }
+
+  /** Prostopadła górą: the ball dinked over the defence, landing on (toX, toZ) in the runner's path. */
+  _launchLoftedThrough(passer, target, toX, toZ, accuracy, kickKind) {
+    const T = PASS_TUNING;
+    const spread = (1 - accuracy) * T.LOFT_SPREAD;
+    const lx = clamp(toX + (Math.random() - 0.5) * spread, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
+    const lz = clamp(toZ + (Math.random() - 0.5) * spread, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
+    const dist = Math.hypot(lx - passer.pos.x, lz - passer.pos.z);
+    const { vx, vy, vz } = computeLobVelocity(passer.pos.x, passer.pos.z, lx, lz, this._loftVy(dist));
+
+    passer.hasBall = false;
+    passer.gkHoldTimer = 0;
+    if (passer.isGK) passer.gkPose = null;
+    passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
+    passer.animState = 'kick';
+    setKickVisual(passer, kickKind, clamp(dist / 30, 0.45, 1));
+    passer.yaw = yawFromDir(vx, vz, passer.yaw);
+
+    launchBall(this.ball, passer, vx, vy, vz, {
+      isShot: false,
+      passTargetId: target ? target.id : null,
+      pickupCooldown: 0.26,
+      landCheck: T.LOFT_LAND_CHECK,
+    });
+    // a through ball for the receiver assist (he runs onto the landing spot), heard and counted as a lob
+    this._markPass('through', lx, lz);
+
+    if (this.isHumanTeam(passer.team) && target && !target.isGK) {
+      this._setControlled(target.id, passer.team);
+    }
+
+    this._emitEvent({
+      type: 'kick',
+      kind: 'lob',
+      through: true,
+      team: passer.team,
+      power: clamp(dist / 30, 0.45, 0.75),
       playerId: passer.id,
       pos: { ...passer.pos },
     });
@@ -1941,7 +2005,8 @@ export class MatchEngine {
             allowGK: false,
             preferForward: true,
           });
-          this._playPass('through', active, target, { accuracy: 0.96 }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
+          const lofted = Boolean(buf.lofted || inp.isFinesseHeld?.());
+          this._playPass('through', active, target, { accuracy: 0.96, lofted }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
           return;
         }
         if (buf.kind === 'lob') {
@@ -2004,7 +2069,8 @@ export class MatchEngine {
           allowGK: false,
           preferForward: true,
         });
-        this._playPass('through', active, target, { accuracy: 0.95 });
+        // + Shift / RB / PODKRĘĆ: prostopadła górą
+        this._playPass('through', active, target, { accuracy: 0.95, lofted: Boolean(inp.isFinesseHeld?.()) });
         return;
       }
 
@@ -2096,7 +2162,14 @@ export class MatchEngine {
         return;
       }
       if (actions.throughPressed) {
-        this._firstTouchBuffers[team] = { playerId: active.id, kind: 'through', aimX, aimZ, timer: bufSec };
+        this._firstTouchBuffers[team] = {
+          playerId: active.id,
+          kind: 'through',
+          lofted: Boolean(inp.isFinesseHeld?.()),
+          aimX,
+          aimZ,
+          timer: bufSec,
+        };
         this._resetShotCharge(team);
         return;
       }

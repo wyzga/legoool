@@ -346,6 +346,16 @@ export const PASS_TUNING = Object.freeze({
   THROUGH_RUN_K: 0.9, // share of his top sprint the timing relies on
   THROUGH_REACT_SEC: 0.25, // getting going from a standstill / a run the other way (0 when already flat out along it)
   THROUGH_SLACK_SEC: 0.1,
+  // Lofted through ball (Shift+W / RB+Y / PODKRĘĆ + through): dinked over the line into the runner's path; it
+  // lands where he gets no later than LOFT_SLACK_SEC after it (the bounce carries it on, he takes it on the run)
+  LOFT_VY_BASE: 10.4,
+  LOFT_VY_PER_M: 0.12,
+  LOFT_VY_MAX: 13.6,
+  LOFT_LEAD_MIN: 2.5,
+  LOFT_LEAD_MAX: 15,
+  LOFT_SLACK_SEC: 0.4,
+  LOFT_SPREAD: 2.6, // landing error (m) at accuracy 0
+  LOFT_LAND_CHECK: 0.42, // backspin: share of its ground speed the ball keeps at the first bounce
   // Driven long pass: when the pass needs more than MAX_SPEED the launch gets lift, up to DRIVEN_VY once it is
   // DRIVEN_SPAN u/s short (kept under the volley height of aerials.js: a low skimming ball, not a lob)
   DRIVEN_VY: 2.2,

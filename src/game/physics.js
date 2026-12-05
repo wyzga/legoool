@@ -50,6 +50,7 @@ export function createBallState() {
     nearMissReported: false,
     netRippled: false,
     curve: 0, // lateral (side-spin) acceleration, u/s^2, + bends to the left of travel direction
+    landCheck: 0, // backspin: share of the ground speed kept at the first bounce (0 = none; lofted through ball)
     shotSeq: 0, // increments on every shot so keepers can tell shots apart
     shotPower: 0,
   };
@@ -77,6 +78,7 @@ export function resetBallAt(ball, x, z, y = BALL_RADIUS) {
   ball.nearMissReported = false;
   ball.netRippled = false;
   ball.curve = 0;
+  ball.landCheck = 0;
 }
 
 export function setBallTouch(ball, player) {
@@ -99,6 +101,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
     startOffset = 0.85,
     curve = 0,
     shotPower = 0,
+    landCheck = 0,
   } = options;
 
   const sx = sanitizeNum(vx, 0);
@@ -121,6 +124,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
 
   ball.ownerId = null;
   ball.flightSeq = (ball.flightSeq || 0) + 1; // every new flight (aerials.js: one decision per ball)
+  ball.landCheck = landCheck > 0 ? landCheck : 0;
   ball.vel.x = sx;
   ball.vel.y = sy;
   ball.vel.z = sz;
@@ -380,6 +384,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
   // Controlled ball follows smooth dribbling magnetism
   if (owner) {
     ball.curve = 0;
+    ball.landCheck = 0;
     updateDribbleMagnetism(ball, owner, dt);
   } else {
     // Sub-step free ball so screaming shots cannot tunnel through goalposts or nets
@@ -419,6 +424,12 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
           ball.vel.x *= WX.skid;
           ball.vel.z *= WX.skid;
           ball.curve *= 0.5;
+          if (ball.landCheck > 0) {
+            // backspin bites on the first bounce: the ball checks up for the runner
+            ball.vel.x *= ball.landCheck;
+            ball.vel.z *= ball.landCheck;
+            ball.landCheck = 0;
+          }
         } else {
           ball.vel.y = 0;
         }

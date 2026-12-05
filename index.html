@@ -517,12 +517,12 @@
       .splash.splash-pad {
         z-index: 119;
         background:
-          radial-gradient(55% 60% at 50% 42%, rgba(233, 196, 110, 0.16) 0%, rgba(233, 196, 110, 0) 70%),
-          radial-gradient(130% 95% at 50% 40%, #16336b 0%, #0d2252 42%, #071533 78%, #040c1d 100%);
+          radial-gradient(50% 55% at 50% 38%, rgba(233, 196, 110, 0.2) 0%, rgba(233, 196, 110, 0) 70%),
+          radial-gradient(130% 95% at 50% 38%, #17366f 0%, #0d2252 40%, #061230 76%, #030916 100%);
       }
       .splash.splash-pad::before {
         background:
-          radial-gradient(75% 70% at 50% 46%, rgba(4, 12, 29, 0) 35%, rgba(3, 8, 20, 0.76) 100%),
+          radial-gradient(62% 64% at 50% 42%, rgba(4, 12, 29, 0) 25%, rgba(3, 8, 20, 0.6) 62%, rgba(2, 6, 16, 0.94) 100%),
           radial-gradient(circle at 46% 42%, rgba(210, 225, 255, 0.16) 0 15%, rgba(210, 225, 255, 0) 24%),
           radial-gradient(circle at 50% 50%, #1a3a78 0 29%, rgba(26, 58, 120, 0) 30.5%),
           radial-gradient(circle at 50% 50%, rgba(170, 200, 255, 0.16) 0 31%, rgba(170, 200, 255, 0) 32.5%),
@@ -556,14 +556,28 @@
         width: 120%;
         aspect-ratio: 1;
         border-radius: 50%;
-        background: radial-gradient(closest-side, rgba(233, 196, 110, 0.26), rgba(233, 196, 110, 0) 72%);
+        background: radial-gradient(closest-side, rgba(233, 196, 110, 0.3), rgba(233, 196, 110, 0.08) 55%, rgba(233, 196, 110, 0) 74%);
+      }
+      .pad-beam {
+        /* floodlight cone falling on the pad */
+        position: absolute;
+        left: 50%;
+        bottom: 30%;
+        width: 150%;
+        height: 100vh;
+        transform: translateX(-50%);
+        background: conic-gradient(from 160deg at 50% 0%, rgba(255, 236, 190, 0) 0deg, rgba(255, 236, 190, 0.1) 14deg, rgba(255, 236, 190, 0.16) 20deg, rgba(255, 236, 190, 0.1) 26deg, rgba(255, 236, 190, 0) 40deg);
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 55%, transparent 100%);
+        mask-image: linear-gradient(to bottom, transparent 0%, #000 55%, transparent 100%);
+        pointer-events: none;
+        animation: pad-beam 4.6s ease-in-out infinite;
       }
       .pad-svg {
         position: relative;
-        width: min(62vw, 46vh * 1.41, 400px);
+        width: min(64vw, 44vh * 1.5, 440px);
         height: auto;
         overflow: visible;
-        filter: drop-shadow(0 14px 26px rgba(0, 3, 12, 0.6));
+        filter: drop-shadow(0 18px 28px rgba(0, 3, 12, 0.7)) drop-shadow(0 0 22px rgba(233, 196, 110, 0.12));
         animation: pad-float 3.2s ease-in-out infinite;
       }
       .pad-shadow {
@@ -583,6 +597,12 @@
       .pad-svg .pad-dpad-hit {
         transform-box: fill-box;
         transform-origin: center;
+      }
+      .pad-svg .pad-lbl {
+        font: 900 10px Archivo, Arial, sans-serif;
+        letter-spacing: 0.04em;
+        text-anchor: middle;
+        fill: rgba(255, 255, 255, 0.92);
       }
       .pad-stick-l {
         animation: pad-stick-l 2.4s ease-in-out infinite;
@@ -640,6 +660,9 @@
         animation-play-state: paused;
       }
       .pad-kicker {
+        display: flex;
+        align-items: center;
+        gap: 0.9em;
         margin: 0;
         font-size: clamp(12px, 1.9vw, 17px);
         font-weight: 800;
@@ -660,24 +683,94 @@
         color: #fff;
         text-shadow: 0 4px 18px rgba(0, 3, 12, 0.55);
       }
+      .pad-kicker::before,
+      .pad-kicker::after {
+        content: '';
+        width: clamp(22px, 5vw, 64px);
+        height: 1.5px;
+        background: linear-gradient(90deg, rgba(230, 194, 111, 0), #e6c26f);
+      }
+      .pad-kicker::after {
+        transform: scaleX(-1);
+      }
       .pad-title em {
         font-style: inherit;
         color: #f5c64f;
+        background: linear-gradient(180deg, #ffe7a3 0%, #f5c64f 48%, #d99a26 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 4px 14px rgba(0, 3, 12, 0.55));
+      }
+      .pad-hints {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin: clamp(8px, 1.6vh, 14px) 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .pad-hints li {
+        display: flex;
+        align-items: center;
+        gap: 0.5em;
+        padding: 0.32em 0.8em 0.32em 0.36em;
+        font-size: clamp(11px, 1.45vw, 14px);
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #fff;
+        background: linear-gradient(180deg, rgba(30, 58, 116, 0.85), rgba(10, 24, 54, 0.85));
+        border: 1px solid rgba(223, 184, 98, 0.4);
+        box-shadow: 0 6px 14px rgba(0, 3, 12, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        animation: pad-hint-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .pad-hints li:nth-child(1) { animation-delay: 0.25s; }
+      .pad-hints li:nth-child(2) { animation-delay: 0.35s; }
+      .pad-hints li:nth-child(3) { animation-delay: 0.45s; }
+      .pad-hints li:nth-child(4) { animation-delay: 0.55s; }
+      .splash-pad:not(.is-live) .pad-hints li {
+        animation-play-state: paused;
+      }
+      .ph-btn {
+        display: grid;
+        place-items: center;
+        min-width: 1.75em;
+        height: 1.75em;
+        padding: 0 0.3em;
+        border-radius: 50%;
+        font-style: normal;
+        font-size: 0.92em;
+        font-weight: 900;
+        letter-spacing: 0;
+        color: #fff;
+        box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.3), inset 0 2px 0 rgba(255, 255, 255, 0.3);
+      }
+      .ph-a { background: #2fb35a; }
+      .ph-x { background: #2f7be0; }
+      .ph-b { background: #e0243f; }
+      .ph-rt {
+        min-width: 2.3em;
+        border-radius: 0.7em 0.7em 0.35em 0.35em;
+        font-size: 0.78em;
+        height: 2.05em;
+        background: linear-gradient(180deg, #ff4a5f, #a50c25);
       }
       .pad-sub {
-        margin: 4px 0 0;
-        padding: 0.5em 1.1em;
-        font-size: clamp(11px, 1.6vw, 14px);
+        margin: clamp(6px, 1.2vh, 10px) 0 0;
+        padding: 0;
+        font-size: clamp(10px, 1.3vw, 12.5px);
         font-weight: 700;
-        letter-spacing: 0.12em;
+        letter-spacing: 0.16em;
         text-transform: uppercase;
-        color: rgba(255, 255, 255, 0.82);
-        background: rgba(4, 12, 29, 0.55);
-        border: 1px solid rgba(223, 184, 98, 0.45);
+        color: rgba(214, 226, 255, 0.62);
       }
       .splash-pad.has-pad .pad-sub {
+        padding: 0.45em 1em;
         color: #bff5cf;
-        border-color: rgba(78, 214, 128, 0.7);
+        background: rgba(10, 60, 32, 0.45);
+        border: 1px solid rgba(78, 214, 128, 0.7);
       }
       @keyframes pad-float {
         0%, 100% { transform: translateY(0) rotate(-1.5deg); }
@@ -712,8 +805,15 @@
         84% { transform: translateY(0); filter: brightness(1); }
       }
       @keyframes pad-home {
-        0%, 100% { filter: drop-shadow(0 0 0 rgba(255, 80, 100, 0)); }
-        50% { filter: drop-shadow(0 0 6px rgba(255, 80, 100, 0.95)); }
+        0%, 100% { transform: scale(1) rotate(0deg); filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.2)); }
+        50% { transform: scale(1.08) rotate(0deg); filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.95)); }
+      }
+      @keyframes pad-beam {
+        0%, 100% { opacity: 0.75; transform: translateX(-50%) rotate(-2deg); }
+        50% { opacity: 1; transform: translateX(-50%) rotate(2deg); }
+      }
+      @keyframes pad-hint-in {
+        from { opacity: 0; transform: translateY(8px); }
       }
       @keyframes pad-wave {
         0% { opacity: 0; transform: translateY(4px); }
@@ -744,7 +844,17 @@
           text-align: left;
         }
         .pad-svg {
-          width: min(44vw, 62vh * 1.41, 320px);
+          width: min(40vw, 58vh * 1.5, 320px);
+        }
+        .pad-hints {
+          justify-content: flex-start;
+        }
+        .pad-kicker::before,
+        .pad-kicker::after {
+          display: none;
+        }
+        .pad-beam {
+          display: none;
         }
         .pad-copy {
           align-items: flex-start;
@@ -757,6 +867,20 @@
           font-size: clamp(40px, 15vh, 66px);
         }
       }
+      /* Narrow portrait phones: the kicker without side rules, the hints two by two */
+      @media (max-width: 560px) and (orientation: portrait) {
+        .pad-kicker {
+          letter-spacing: 0.22em;
+        }
+        .pad-kicker::before,
+        .pad-kicker::after {
+          display: none;
+        }
+        .pad-hints {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+      }
       @media (prefers-reduced-motion: reduce) {
         .splash,
         .splash-crest-wrap,
@@ -765,6 +889,8 @@
         .pad-copy,
         .pad-svg,
         .pad-shadow,
+        .pad-beam,
+        .pad-hints li,
         .pad-svg * {
           animation: none !important;
           transition: none;
@@ -793,78 +919,139 @@
         <p class="splash-caption"><b class="splash-plate"><span>FOOTBALL GAME</span></b></p>
       </div>
       <!-- Second card (revealed when the crest card slides away): play it with a gamepad -->
-      <div id="splash-pad" class="splash splash-pad" aria-label="Dla pełnej satysfakcji z gry użyj pada">
+      <div id="splash-pad" class="splash splash-pad" aria-label="Dla pełnej frajdy użyj pada">
         <div class="splash-frame" aria-hidden="true"></div>
         <div class="pad-stage">
           <div class="pad-art" aria-hidden="true">
-            <svg class="pad-svg" viewBox="0 0 240 170" role="img">
+            <span class="pad-beam"></span>
+            <svg class="pad-svg" viewBox="0 0 320 214" role="img">
               <defs>
                 <linearGradient id="padBody" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#25407a" />
-                  <stop offset="0.55" stop-color="#132a57" />
-                  <stop offset="1" stop-color="#0a1a3a" />
+                  <stop offset="0" stop-color="#2c4c8e" />
+                  <stop offset="0.45" stop-color="#173264" />
+                  <stop offset="1" stop-color="#0b1c40" />
+                </linearGradient>
+                <linearGradient id="padSide" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#0a1836" />
+                  <stop offset="1" stop-color="#040b1d" />
                 </linearGradient>
                 <linearGradient id="padRim" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stop-color="#f3d58b" />
-                  <stop offset="1" stop-color="#b8892f" />
+                  <stop offset="0" stop-color="#fbe3a0" />
+                  <stop offset="0.5" stop-color="#e2b65a" />
+                  <stop offset="1" stop-color="#a87a26" />
                 </linearGradient>
-                <radialGradient id="padKnob" cx="0.38" cy="0.32" r="0.75">
-                  <stop offset="0" stop-color="#4c5f86" />
-                  <stop offset="1" stop-color="#0c1630" />
+                <linearGradient id="padGloss" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#ffffff" stop-opacity="0.28" />
+                  <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="padTrig" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#ff4a5f" />
+                  <stop offset="1" stop-color="#a50c25" />
+                </linearGradient>
+                <radialGradient id="padKnob" cx="0.4" cy="0.32" r="0.8">
+                  <stop offset="0" stop-color="#5a6f99" />
+                  <stop offset="0.6" stop-color="#1b2a4f" />
+                  <stop offset="1" stop-color="#091329" />
                 </radialGradient>
+                <radialGradient id="padWell" cx="0.5" cy="0.6" r="0.6">
+                  <stop offset="0" stop-color="#030a1c" />
+                  <stop offset="1" stop-color="#0b1a3c" />
+                </radialGradient>
+                <radialGradient id="padCap" cx="0.38" cy="0.3" r="0.8">
+                  <stop offset="0" stop-color="#ffffff" stop-opacity="0.55" />
+                  <stop offset="0.45" stop-color="#ffffff" stop-opacity="0" />
+                </radialGradient>
+                <clipPath id="padClip">
+                  <path d="M160 46 C204 46 232 44 252 53 C274 63 285 82 292 108 C299 134 307 166 300 184 C293 201 270 205 257 192 C246 181 236 166 224 156 C214 148 204 147 192 147 L128 147 C116 147 106 148 96 156 C84 166 74 181 63 192 C50 205 27 201 20 184 C13 166 21 134 28 108 C35 82 46 63 68 53 C88 44 116 46 160 46 Z" />
+                </clipPath>
               </defs>
               <!-- wireless waves -->
-              <g class="pad-waves" fill="none" stroke="#e9c977" stroke-width="3" stroke-linecap="round">
-                <path class="pad-wave w1" d="M108 22 q12 -9 24 0" />
-                <path class="pad-wave w2" d="M100 14 q20 -15 40 0" />
-                <path class="pad-wave w3" d="M92 6 q28 -21 56 0" />
+              <g class="pad-waves" fill="none" stroke="#f1d081" stroke-width="3.2" stroke-linecap="round">
+                <path class="pad-wave w1" d="M148 22 q12 -9 24 0" />
+                <path class="pad-wave w2" d="M140 14 q20 -15 40 0" />
+                <path class="pad-wave w3" d="M132 6 q28 -21 56 0" />
               </g>
-              <!-- shoulder triggers -->
-              <rect class="pad-trig pad-trig-l" x="40" y="30" width="44" height="15" rx="7.5" fill="#c8102e" stroke="url(#padRim)" stroke-width="1.5" />
-              <rect class="pad-trig pad-trig-r" x="156" y="30" width="44" height="15" rx="7.5" fill="#c8102e" stroke="url(#padRim)" stroke-width="1.5" />
-              <!-- body -->
-              <path
-                class="pad-body"
-                d="M70 40 h100 c22 0 38 10 46 30 l18 50 c6 18 -2 34 -18 36 c-12 2 -22 -6 -30 -18 l-12 -18 c-4 -6 -10 -8 -16 -8 h-76 c-6 0 -12 2 -16 8 l-12 18 c-8 12 -18 20 -30 18 c-16 -2 -24 -18 -18 -36 l18 -50 c8 -20 24 -30 46 -30 z"
-                fill="url(#padBody)"
-                stroke="url(#padRim)"
-                stroke-width="2.5"
-                stroke-linejoin="round"
-              />
-              <path d="M76 47 h88 c16 0 27 6 33 18" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2" stroke-linecap="round" />
+              <!-- triggers (LT / RT) behind the shoulders -->
+              <g transform="rotate(-9 92 44)">
+                <g class="pad-trig pad-trig-l">
+                  <rect x="64" y="21" width="56" height="24" rx="10" fill="url(#padTrig)" stroke="url(#padRim)" stroke-width="1.6" />
+                  <rect x="70" y="24" width="44" height="5" rx="2.5" fill="#fff" opacity="0.28" />
+                  <text x="92" y="38" class="pad-lbl">LT</text>
+                </g>
+              </g>
+              <g transform="rotate(9 228 44)">
+                <g class="pad-trig pad-trig-r">
+                  <rect x="200" y="21" width="56" height="24" rx="10" fill="url(#padTrig)" stroke="url(#padRim)" stroke-width="1.6" />
+                  <rect x="206" y="24" width="44" height="5" rx="2.5" fill="#fff" opacity="0.28" />
+                  <text x="228" y="38" class="pad-lbl">RT</text>
+                </g>
+              </g>
+              <!-- body: thickness, top shell, gold rim -->
+              <path transform="translate(0 8)" d="M160 46 C204 46 232 44 252 53 C274 63 285 82 292 108 C299 134 307 166 300 184 C293 201 270 205 257 192 C246 181 236 166 224 156 C214 148 204 147 192 147 L128 147 C116 147 106 148 96 156 C84 166 74 181 63 192 C50 205 27 201 20 184 C13 166 21 134 28 108 C35 82 46 63 68 53 C88 44 116 46 160 46 Z" fill="url(#padSide)" stroke="#8a6420" stroke-width="2" />
+              <path class="pad-body" d="M160 46 C204 46 232 44 252 53 C274 63 285 82 292 108 C299 134 307 166 300 184 C293 201 270 205 257 192 C246 181 236 166 224 156 C214 148 204 147 192 147 L128 147 C116 147 106 148 96 156 C84 166 74 181 63 192 C50 205 27 201 20 184 C13 166 21 134 28 108 C35 82 46 63 68 53 C88 44 116 46 160 46 Z" fill="url(#padBody)" />
+              <g clip-path="url(#padClip)">
+                <!-- top gloss + club stripes (red · white · red) across the lower face -->
+                <path d="M30 40 H290 V96 C230 82 90 82 30 96 Z" fill="url(#padGloss)" />
+                <path d="M0 162 L320 162" stroke="#c8102e" stroke-width="7" opacity="0.9" />
+                <path d="M0 168 L320 168" stroke="#f3f3f3" stroke-width="4" opacity="0.85" />
+                <path d="M0 173 L320 173" stroke="#c8102e" stroke-width="5" opacity="0.9" />
+                <!-- LEGO studs on the grips -->
+                <g class="pad-studs" fill="#1d3a74" stroke="rgba(255,255,255,0.16)" stroke-width="1">
+                  <circle cx="40" cy="138" r="5" /><circle cx="54" cy="138" r="5" /><circle cx="47" cy="124" r="5" />
+                  <circle cx="280" cy="138" r="5" /><circle cx="266" cy="138" r="5" /><circle cx="273" cy="124" r="5" />
+                </g>
+              </g>
+              <path class="pad-rim" d="M160 46 C204 46 232 44 252 53 C274 63 285 82 292 108 C299 134 307 166 300 184 C293 201 270 205 257 192 C246 181 236 166 224 156 C214 148 204 147 192 147 L128 147 C116 147 106 148 96 156 C84 166 74 181 63 192 C50 205 27 201 20 184 C13 166 21 134 28 108 C35 82 46 63 68 53 C88 44 116 46 160 46 Z" fill="none" stroke="url(#padRim)" stroke-width="3" stroke-linejoin="round" />
+              <path d="M74 58 C100 50 130 51 160 51 C190 51 220 50 246 58" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2" stroke-linecap="round" />
               <!-- left stick -->
-              <circle cx="68" cy="78" r="17" fill="#071230" stroke="rgba(255,255,255,0.18)" stroke-width="1.5" />
+              <circle cx="94" cy="88" r="21" fill="url(#padWell)" stroke="rgba(255,255,255,0.14)" stroke-width="1.5" />
               <g class="pad-stick pad-stick-l">
-                <circle cx="68" cy="78" r="11.5" fill="url(#padKnob)" stroke="#e9c977" stroke-width="1.5" />
-                <circle cx="68" cy="78" r="5" fill="none" stroke="rgba(255,255,255,0.25)" stroke-width="1.2" />
+                <circle cx="94" cy="90" r="15" fill="#050d22" />
+                <circle cx="94" cy="88" r="15" fill="url(#padKnob)" stroke="url(#padRim)" stroke-width="1.8" />
+                <circle cx="94" cy="88" r="8.5" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.4" />
               </g>
               <!-- d-pad -->
-              <g class="pad-dpad" fill="#071230" stroke="rgba(255,255,255,0.22)" stroke-width="1.2">
-                <path d="M88 99 h8 v-8 h8 v8 h8 v8 h-8 v8 h-8 v-8 h-8 z" />
+              <g class="pad-dpad">
+                <path transform="translate(0 2)" d="M119 119 h8 v-8 a2 2 0 0 1 2 -2 h6 a2 2 0 0 1 2 2 v8 h8 a2 2 0 0 1 2 2 v6 a2 2 0 0 1 -2 2 h-8 v8 a2 2 0 0 1 -2 2 h-6 a2 2 0 0 1 -2 -2 v-8 h-8 a2 2 0 0 1 -2 -2 v-6 a2 2 0 0 1 2 -2 z" fill="#030a1c" />
+                <path d="M119 119 h8 v-8 a2 2 0 0 1 2 -2 h6 a2 2 0 0 1 2 2 v8 h8 a2 2 0 0 1 2 2 v6 a2 2 0 0 1 -2 2 h-8 v8 a2 2 0 0 1 -2 2 h-6 a2 2 0 0 1 -2 -2 v-8 h-8 a2 2 0 0 1 -2 -2 v-6 a2 2 0 0 1 2 -2 z" fill="#14264c" stroke="rgba(255,255,255,0.24)" stroke-width="1.2" />
+                <g fill="rgba(255,255,255,0.4)">
+                  <path d="M132 112 l3 4 h-6 z" /><path d="M132 134 l3 -4 h-6 z" /><path d="M121 123 l4 -3 v6 z" /><path d="M143 123 l-4 -3 v6 z" />
+                </g>
               </g>
-              <rect class="pad-dpad-hit" x="104" y="91" width="8" height="8" fill="#e9c977" />
+              <rect class="pad-dpad-hit" x="137" y="119" width="9" height="8" rx="1.5" fill="#f1d081" />
               <!-- right stick -->
-              <circle cx="148" cy="103" r="15" fill="#071230" stroke="rgba(255,255,255,0.18)" stroke-width="1.5" />
+              <circle cx="190" cy="123" r="19" fill="url(#padWell)" stroke="rgba(255,255,255,0.14)" stroke-width="1.5" />
               <g class="pad-stick pad-stick-r">
-                <circle cx="148" cy="103" r="10" fill="url(#padKnob)" stroke="#e9c977" stroke-width="1.5" />
+                <circle cx="190" cy="125" r="13.5" fill="#050d22" />
+                <circle cx="190" cy="123" r="13.5" fill="url(#padKnob)" stroke="url(#padRim)" stroke-width="1.8" />
+                <circle cx="190" cy="123" r="7.5" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.4" />
               </g>
-              <!-- centre: home + view / menu -->
-              <circle class="pad-home" cx="120" cy="60" r="7" fill="#c8102e" stroke="#e9c977" stroke-width="1.5" />
-              <rect x="100" y="74" width="9" height="5" rx="2.5" fill="rgba(255,255,255,0.35)" />
-              <rect x="131" y="74" width="9" height="5" rx="2.5" fill="rgba(255,255,255,0.35)" />
+              <!-- centre: the star button + view / menu -->
+              <g class="pad-home">
+                <polygon points="160.00 68.00 163.41 77.31 173.31 77.67 165.52 83.79 168.23 93.33 160.00 87.80 151.77 93.33 154.48 83.79 146.69 77.67 156.59 77.31" fill="#071230" opacity="0.6" />
+                <polygon points="160.00 66.00 163.41 75.31 173.31 75.67 165.52 81.79 168.23 91.33 160.00 85.80 151.77 91.33 154.48 81.79 146.69 75.67 156.59 75.31" fill="#ffffff" stroke="url(#padRim)" stroke-width="1.4" stroke-linejoin="round" />
+              </g>
+              <rect x="134" y="98" width="12" height="6" rx="3" fill="rgba(255,255,255,0.32)" />
+              <rect x="174" y="98" width="12" height="6" rx="3" fill="rgba(255,255,255,0.32)" />
               <!-- face buttons -->
-              <g class="pad-face" font-family="Archivo, Arial, sans-serif" font-size="8" font-weight="800" text-anchor="middle">
-                <g class="pad-btn pad-btn-y"><circle cx="174" cy="62" r="7.5" fill="#f5b833" /><text x="174" y="65" fill="#0a1f44">Y</text></g>
-                <g class="pad-btn pad-btn-b"><circle cx="189" cy="77" r="7.5" fill="#e0243f" /><text x="189" y="80" fill="#fff">B</text></g>
-                <g class="pad-btn pad-btn-a"><circle cx="174" cy="92" r="7.5" fill="#2fb35a" /><text x="174" y="95" fill="#fff">A</text></g>
-                <g class="pad-btn pad-btn-x"><circle cx="159" cy="77" r="7.5" fill="#2f7be0" /><text x="159" y="80" fill="#fff">X</text></g>
+              <g class="pad-face" font-family="Archivo, Arial, sans-serif" font-size="10" font-weight="900" text-anchor="middle">
+                <g class="pad-btn pad-btn-y"><circle cx="226" cy="71" r="10" fill="#7a5a0e" /><circle cx="226" cy="69" r="10" fill="#f5b833" /><circle cx="226" cy="69" r="10" fill="url(#padCap)" /><text x="226" y="72.5" fill="#3a2a05">Y</text></g>
+                <g class="pad-btn pad-btn-b"><circle cx="246" cy="91" r="10" fill="#6e0c1c" /><circle cx="246" cy="89" r="10" fill="#e0243f" /><circle cx="246" cy="89" r="10" fill="url(#padCap)" /><text x="246" y="92.5" fill="#fff">B</text></g>
+                <g class="pad-btn pad-btn-a"><circle cx="226" cy="111" r="10" fill="#105c2a" /><circle cx="226" cy="109" r="10" fill="#2fb35a" /><circle cx="226" cy="109" r="10" fill="url(#padCap)" /><text x="226" y="112.5" fill="#fff">A</text></g>
+                <g class="pad-btn pad-btn-x"><circle cx="206" cy="91" r="10" fill="#123d7a" /><circle cx="206" cy="89" r="10" fill="#2f7be0" /><circle cx="206" cy="89" r="10" fill="url(#padCap)" /><text x="206" y="92.5" fill="#fff">X</text></g>
               </g>
             </svg>
             <span class="pad-shadow"></span>
           </div>
           <div class="pad-copy">
-            <p class="pad-kicker">Dla pełnej satysfakcji z gry</p>
+            <p class="pad-kicker"><span>Dla pełnej frajdy</span></p>
             <p class="pad-title">Użyj <em>pada</em></p>
+            <ul class="pad-hints">
+              <li><i class="ph-btn ph-a">A</i><span>Podanie</span></li>
+              <li><i class="ph-btn ph-x">X</i><span>Strzał</span></li>
+              <li><i class="ph-btn ph-b">B</i><span>Lob</span></li>
+              <li><i class="ph-btn ph-rt">RT</i><span>Sprint</span></li>
+            </ul>
             <p class="pad-sub" id="splash-pad-sub">Xbox · PlayStation · Bluetooth lub USB</p>
           </div>
         </div>
@@ -893,8 +1080,11 @@
               var el = document.querySelector(sel);
               if (el) el.innerHTML = html;
             };
-            if (pad) pad.setAttribute('aria-label', 'For the full experience, use a controller');
-            setText('#splash-pad .pad-kicker', 'For the full experience');
+            if (pad) pad.setAttribute('aria-label', 'For max fun, use a controller');
+            setText('#splash-pad .pad-kicker', '<span>For max fun</span>');
+            var hintsEn = ['Pass', 'Shoot', 'Lob', 'Sprint'];
+            var hintEls = document.querySelectorAll('#splash-pad .pad-hints li span');
+            for (var hi = 0; hi < hintEls.length; hi++) hintEls[hi].textContent = hintsEn[hi] || hintEls[hi].textContent;
             setText('#splash-pad .pad-title', 'Use a <em>controller</em>');
             setText('#splash-pad-sub', 'Xbox · PlayStation · Bluetooth or USB');
             var cimg0 = crest && crest.querySelector('img.splash-crest');

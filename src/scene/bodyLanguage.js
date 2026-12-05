@@ -194,8 +194,9 @@ export class BodyLanguage {
         if (gk && Math.random() < 0.6) this._clapNear(byId, visualOf, gk, T.SAVE_CLAP_RADIUS, 2);
         break;
       }
+      case 'kick': // a lofted through ball (prostopadła górą) is a lob kick with through: true
       case 'pass': {
-        if (ev.kind !== 'through' || Math.random() > T.POINT_CHANCE) break;
+        if ((ev.type === 'kick' ? !ev.through : ev.kind !== 'through') || Math.random() > T.POINT_CHANCE) break;
         const passer = byId.get(ev.playerId);
         const ball = match.ball;
         if (!passer || passer.isGK || !ball?.pos) break;
