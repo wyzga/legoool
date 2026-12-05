@@ -979,6 +979,7 @@ export class PostFX {
       else if (shot === 'fpv') Object.assign(out, { cinematic: 0.85, dof: 0 });
       else if (shot === 'walkout' || shot === 'lineup') Object.assign(out, { cinematic: 1, dof: 1 });
       else if (shot === 'wide') Object.assign(out, { cinematic: 0.85, dof: 0.3 });
+      else if (c.cinematic.steer) Object.assign(out, { cinematic: 0.45, dof: 0.22 }); // our throw-in / corner: the play in front stays legible
       else Object.assign(out, { cinematic: 0.8, dof: 0.5 });
       return out;
     }

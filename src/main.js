@@ -1599,7 +1599,7 @@ async function bootstrap() {
         const hasEdge = (pkt.edge | 0) !== 0;
         if (hasEdge || now - onlineLastInputMs >= 25) {
           onlineLastInputMs = now;
-          onlineClient?.sendInput(pkt, basis);
+          onlineClient?.sendInput(pkt, engine.input?.screenBasis || basis); // the basis in use (a turn waits for the stick to be let go)
         }
         const state = onlineInterp.sample(now);
         if (state) {

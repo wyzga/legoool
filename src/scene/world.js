@@ -311,8 +311,9 @@ export class LegoNightWorld {
             visual.passRingMesh.visible = false;
             visual.teamRingMesh.visible = false;
             visual.nametagSprite.visible = false;
-          } else if (this.cameraController.pitchActive) {
-            // low 'pitch' camera: the tag over his head would sit in the middle of the picture (the HUD names him)
+          } else if (this.cameraController.pitchActive || this.cameraController.cinematic?.steer) {
+            // low 'pitch' camera / behind our throw-in or corner taker: the tag over his head would sit in the
+            // middle of the picture (the HUD names him)
             visual.nametagSprite.visible = false;
           }
         }

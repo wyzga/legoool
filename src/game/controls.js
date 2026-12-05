@@ -690,7 +690,23 @@ export class InputController {
     const r = basis?.right;
     const d = basis?.down;
     if (!r || !d || ![r.x, r.z, d.x, d.z].every(Number.isFinite)) return;
-    this.screenBasis = { right: { x: r.x, z: r.z }, down: { x: d.x, z: d.z } };
+    const cur = this.screenBasis;
+    const same =
+      cur &&
+      Math.abs(cur.right.x - r.x) + Math.abs(cur.right.z - r.z) + Math.abs(cur.down.x - d.x) + Math.abs(cur.down.z - d.z) < 1e-3;
+    if (same) {
+      this._pendingBasis = null;
+      return;
+    }
+    const next = { right: { x: r.x, z: r.z }, down: { x: d.x, z: d.z } };
+    // the view turned (camera mode, a set-piece camera, ends changed) while a direction is held: the held
+    // direction keeps its meaning until it is let go, so the player never swerves under the thumb
+    if (this._moveHeld && cur) {
+      this._pendingBasis = next;
+      return;
+    }
+    this.screenBasis = next;
+    this._pendingBasis = null;
   }
 
   _screenToWorld(sx, sy, magnitude) {
@@ -719,6 +735,13 @@ export class InputController {
     if (this._anyHeld(LEFT_CODES)) sx -= 1;
     if (this._anyHeld(DOWN_CODES)) sy += 1;
     if (this._anyHeld(UP_CODES)) sy -= 1;
+
+    // a new screen basis waits for the direction to be let go (setScreenBasis)
+    this._moveHeld = sx !== 0 || sy !== 0 || this.touchMove.active || this.padMove.active;
+    if (!this._moveHeld && this._pendingBasis) {
+      this.screenBasis = this._pendingBasis;
+      this._pendingBasis = null;
+    }
 
     if (sx !== 0 || sy !== 0) {
       return this._screenToWorld(sx, sy, 1);

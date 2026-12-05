@@ -8,6 +8,7 @@ const MODES = ['broadcast', 'action', 'tactical', 'pitch'];
 export const MATCH_CAMERA_SIDE = -1;
 
 const MATCH_FOV = 44;
+const GLIDE_OUT_SEC = 1.1; // setCinematic(null, { glide: true }): ease out of the film pose over this
 // Camera kick when a shot is struck (StadiumCameraController._updateShotKick)
 const SHOT_KICK = Object.freeze({
   FROM_SPEED: 21, // ball pace (u/s) where the kick starts: a tap shot leaves at ~22...
@@ -126,6 +127,14 @@ export class StadiumCameraController {
    * screen-relative regardless of which side the camera is on.
    */
   getScreenBasis() {
+    const steer = this.cinematic?.steer;
+    if (steer && Number.isFinite(steer.x) && Number.isFinite(steer.z)) {
+      // a film camera the human plays under (our throw-in / corner, setPieceHud): screen-up = steer
+      const l = Math.hypot(steer.x, steer.z) || 1;
+      const fx = steer.x / l;
+      const fz = steer.z / l;
+      return { right: { x: -fz, z: fx }, down: { x: -fx, z: -fz } };
+    }
     if (this.mode === 'pitch' && !this.draftMode) {
       // looking along (axis, 0, 0): screen-right is (0, 0, axis), screen-down back toward the lens
       const a = this.pitchAxis;
@@ -197,9 +206,10 @@ export class StadiumCameraController {
    * Cinematic override (pre-match intro). While set, update() just applies this pose:
    * { position: Vector3, lookAt: Vector3, fov?: number, roll?: number (radians) }.
    * The object is read every frame, so the caller may mutate it in place.
-   * Pass null to hand control back; the game camera then snaps (no swoop) on its next update.
+   * Pass null to hand control back; the game camera then snaps (no swoop) on its next update,
+   * or with { glide: true } eases out of the film pose (GLIDE_OUT_SEC). The 'pitch' camera always glides.
    */
-  setCinematic(pose) {
+  setCinematic(pose, { glide = false } = {}) {
     if (pose) {
       if (!this.cinematic) {
         // a shot kick still ringing must not leak its punch-in into the film camera (or come back after it)
@@ -225,6 +235,15 @@ export class StadiumCameraController {
       this.pitchActive = false;
       return;
     }
+    if (glide && !this.draftMode) {
+      // the follow lerps start from the film pose with their rates ramped up from 0 (no jolt), the FOV eases
+      this.currentPos.copy(this.camera.position);
+      this.camera.getWorldDirection(this._dirTmp || (this._dirTmp = new THREE.Vector3()));
+      this.currentLook.copy(this.camera.position).addScaledVector(this._dirTmp, 12);
+      this._glideOut = { t: 0, fov: this.camera.fov };
+      return;
+    }
+    this._glideOut = null;
     this.camera.fov = this._preCinematicFov ?? 44;
     this.camera.updateProjectionMatrix();
     this.snapNext = true;
@@ -413,8 +432,9 @@ export class StadiumCameraController {
       if (pitchOn) {
         this._pitchSpring(step);
       } else {
-        const posAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-posRate * step);
-        const lookAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-lookRate * step);
+        const ramp = this._glideOut ? THREE.MathUtils.smoothstep(this._glideOut.t, 0, GLIDE_OUT_SEC) : 1;
+        const posAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-posRate * ramp * step);
+        const lookAlpha = this.snapNext ? 1.0 : 1 - Math.exp(-lookRate * ramp * step);
         this.currentPos.lerp(this.desiredPos, posAlpha);
         this.currentLook.lerp(this.desiredLook, lookAlpha);
       }
@@ -422,6 +442,12 @@ export class StadiumCameraController {
     }
 
     // base FOV (the pitch camera opens up to keep the man and the ball in) minus the shot kick's punch-in
+    const go = this._glideOut;
+    if (go) {
+      go.t += step;
+      if (go.t >= GLIDE_OUT_SEC || this.snapNext || this.cinematic) this._glideOut = null;
+      else baseFov = THREE.MathUtils.lerp(go.fov, baseFov, THREE.MathUtils.smootherstep(go.t, 0, GLIDE_OUT_SEC));
+    }
     this._baseFov = baseFov;
     const fov = baseFov - this.kick.punch;
     if (Math.abs(fov - this.camera.fov) > 1e-3) {

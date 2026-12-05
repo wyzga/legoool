@@ -53,7 +53,25 @@ export const SET_PIECE_HUD_TUNING = Object.freeze({
   HOLD_AFTER_FK: 1.7,
   FOLLOW_RATE: 5.5,
   CARD_SEC: 2.6,
+  // our throw-in / corner: the camera behind the taker, looking the way he plays it in (what is in front of
+  // him); it glides in from the match camera and back out after the delivery, the arrows / stick follow it
+  TI_CAM_BACK: 5.2, // throw-in: behind the ball along the throw...
+  TI_CAM_UP: 4.2,
+  TI_CAM_SIDE: 1.5, // ...over his shoulder (up the pitch side), not straight through him
+  TI_LOOK_AHEAD: 13, // ...looking at a point this far into the pitch
+  TI_FOV: 54,
+  CORNER_CAM_BACK: 4.8,
+  CORNER_CAM_UP: 4.4,
+  CORNER_CAM_SIDE: 1.2,
+  CORNER_LOOK_AHEAD: 11, // the penalty spot is ~13.5 off the corner flag
+  CORNER_FOV: 50,
+  LOOK_Y: 0.7,
+  GLIDE_SEC: 1.1, // glide in from the match camera: smootherstep (starts and lands with no jolt)...
+  GLIDE_PER_M: 0.018, // ...longer the further it flies (from the far touchline: ~1.9 s)
+  GLIDE_MAX: 2.0,
 });
+
+const DELIVERY_TYPES = new Set(['throw_in', 'corner']);
 
 const H = SET_PIECE_HUD_TUNING;
 const SHOT_TYPES = new Set(['penalty', 'free_kick']);
@@ -67,7 +85,9 @@ export class SetPieceHud {
     this.container = container;
     this.isBusy = typeof isBusy === 'function' ? isBusy : null;
     this.pose = { position: new THREE.Vector3(), lookAt: new THREE.Vector3(), fov: 42 };
-    this.camMode = null; // null | 'taker' | 'keeper' | 'follow'
+    this.camMode = null; // null | 'taker' | 'keeper' | 'follow' | 'delivery'
+    const sp0 = () => ({ x: 0, v: 0 });
+    this._glide = { t: 0, from: { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 44 } };
     this.followT = 0;
     this._tmp = new THREE.Vector3();
     this._cardTimer = null;
@@ -208,21 +228,22 @@ export class SetPieceHud {
     return this.world?.cameraController || null;
   }
 
-  _hold(mode) {
+  _hold(mode, hideDecor = true) {
     const cc = this._cc();
     if (!cc) return;
     this.camMode = mode;
     if (cc.cinematic !== this.pose) cc.setCinematic(this.pose);
     // close-up: no name tags / rings floating in front of the lens (same switch as the goal replay)
-    if (this.world && !this.world.hideDecor) {
+    if (hideDecor && this.world && !this.world.hideDecor) {
       this.world.hideDecor = true;
       this._decorHidden = true;
     }
   }
 
-  _release() {
+  _release(glide = false) {
     const cc = this._cc();
-    if (cc && cc.cinematic === this.pose) cc.setCinematic(null);
+    if (cc && cc.cinematic === this.pose) cc.setCinematic(null, { glide });
+    this.pose.steer = null;
     if (this._decorHidden && this.world) this.world.hideDecor = false;
     this._decorHidden = false;
     this.camMode = null;
@@ -256,6 +277,65 @@ export class SetPieceHud {
     this._hold(sp.team === me ? 'taker' : 'keeper');
   }
 
+  /**
+   * Our throw-in / corner: the camera behind the taker looking the way he plays it in (sp.dir from the
+   * restart geometry: into the pitch and up it / at the penalty spot). It glides there out of the match
+   * camera on springs and stays put (fixed direction: the stick's "up" is along it, pose.steer).
+   */
+  _frameDelivery(state, sp, dt) {
+    const cc = this._cc();
+    if (!cc) return;
+    const corner = sp.type === 'corner';
+    const dl = Math.hypot(sp.dir.x, sp.dir.z) || 1;
+    const dx = sp.dir.x / dl;
+    const dz = sp.dir.z / dl;
+    const back = corner ? H.CORNER_CAM_BACK : H.TI_CAM_BACK;
+    const ahead = corner ? H.CORNER_LOOK_AHEAD : H.TI_LOOK_AHEAD;
+    // over the shoulder: shifted to his side that faces up the pitch (the way a throw-in mostly goes)
+    const sideK = corner ? H.CORNER_CAM_SIDE : H.TI_CAM_SIDE;
+    let px = -dz;
+    let pz = dx;
+    const up = this._attackX(state, sp.team);
+    if (px * up < 0 || (Math.abs(px) < 0.2 && corner)) {
+      px = -px;
+      pz = -pz;
+    }
+    const tx = sp.spot.x - dx * back + px * sideK;
+    const ty = corner ? H.CORNER_CAM_UP : H.TI_CAM_UP;
+    const tz = sp.spot.z - dz * back + pz * sideK;
+    const lx = sp.spot.x + dx * ahead;
+    const lz = sp.spot.z + dz * ahead;
+    const fov = corner ? H.CORNER_FOV : H.TI_FOV;
+    const g = this._glide;
+    const pose = this.pose;
+    if (this.camMode !== 'delivery') {
+      // take over from the camera on screen now
+      const cam = cc.camera;
+      const dir = (this._dirTmp ||= new THREE.Vector3());
+      cam.getWorldDirection(dir);
+      g.from.pos.copy(cam.position);
+      g.from.look.copy(cam.position).addScaledVector(dir, 12);
+      g.from.fov = cam.fov;
+      g.t = 0;
+      const far = Math.hypot(tx - cam.position.x, ty - cam.position.y, tz - cam.position.z);
+      g.dur = Math.min(H.GLIDE_MAX, H.GLIDE_SEC + far * H.GLIDE_PER_M);
+    }
+    g.t = Math.min(g.dur, g.t + Math.min(Math.max(dt || 0, 0), 0.05));
+    const k = THREE.MathUtils.smootherstep(g.t, 0, g.dur); // zero speed and acceleration at both ends
+    pose.position.set(tx, ty, tz).sub(g.from.pos).multiplyScalar(k).add(g.from.pos);
+    pose.lookAt.set(lx, H.LOOK_Y, lz).sub(g.from.look).multiplyScalar(k).add(g.from.look);
+    pose.fov = g.from.fov + (fov - g.from.fov) * k;
+    pose.steer = { x: dx, z: dz }; // screen-up for the arrows / stick while this camera holds
+    // the rings / name tags stay: they show who the throw / cross goes to
+    this._hold('delivery', false);
+  }
+
+  /** +1 / -1: the way `team` attacks along x (snapshot attackDir; red +1 if missing). */
+  _attackX(state, team) {
+    const a = state.attackDir?.[team];
+    return Number.isFinite(a) && a < 0 ? -1 : 1;
+  }
+
   // ------------------------------------------------------------------ per frame
   update(state, dt) {
     if (!state) return;
@@ -273,9 +353,18 @@ export class SetPieceHud {
     // our penalty / free kick, a penalty against us, and a direct free kick at our wall (the jump is ours to time)
     const framed = shotPiece && sp.takerSet && (sp.type === 'penalty' || sp.team === me || sp.type === 'free_kick');
 
+    // our throw-in / corner: behind the taker (from when he is at the ball until it is played)
+    const delivery = sp && DELIVERY_TYPES.has(sp.type) && sp.team === me && sp.takerSet && sp.spot && sp.dir;
+
     if (framed) {
+      this.pose.steer = null;
       this._framePiece(state, sp);
       this._lastPiece = { type: sp.type, team: sp.team };
+    } else if (delivery) {
+      this._frameDelivery(state, sp, dt);
+    } else if (this.camMode === 'delivery') {
+      // played (or called off): back to the match camera, gliding
+      this._release(true);
     } else if (this.camMode === 'taker' || this.camMode === 'keeper') {
       // the kick: follow the ball a moment from the same spot
       if (state.phase === 'playing') {

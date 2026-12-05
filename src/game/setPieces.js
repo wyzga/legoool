@@ -2082,6 +2082,11 @@ export function setPieceSnapshot(sp) {
     ready: sp.ready,
     rt: sp.routine ? sp.routine.id : null, // routine under way (schematy)
   };
+  if (sp.type === 'throw_in' || sp.type === 'corner') {
+    // the taker's camera (setPieceHud): behind him, looking the way he plays it in
+    snap.spot = { x: sp.restPos.x, z: sp.restPos.z };
+    snap.dir = { x: sp.defaultAim.x, z: sp.defaultAim.z };
+  }
   if (isShotSetPiece(sp)) {
     const k = sp.kick;
     snap.shot = {
