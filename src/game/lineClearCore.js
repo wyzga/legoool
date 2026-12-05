@@ -8,7 +8,8 @@
 // defending side's outfielders is close to the ball's path near the line: the point of the path nearest
 // to him lies within ZONE of the goal line, within REACH of him, at most MAX_BALL_Y high, and the ball
 // is still at least MIN_TI s from it. Once per ball flight; per side COOLDOWN s of play between two.
-// Never during another sequence (engineBusy() + the caller's `busy`).
+// Never during another sequence (engineBusy() + the caller's `busy`), nor within SEQUENCE_GAP_TUNING.GAP_SEC
+// of play after one (sequenceGap.js; debug `always` skips the gap).
 //
 // Human defending side: the world all but stops (QTE_SCALE, solved so the ball can't reach him before
 // the window is over) and a ring closes on a sweet spot over the defender — the tackle buttons he
@@ -31,6 +32,7 @@ import { launchBall, predictBallCrossing } from './physics.js';
 import { yawFromDir } from './ai.js';
 import { setSidesSwapped, ownGoalX } from './sides.js';
 import { engineBusy } from './oneOnOneCore.js';
+import { sequenceGapOpen } from './sequenceGap.js';
 
 export const LINE_CLEAR_TUNING = Object.freeze({
   // --- trigger
@@ -189,6 +191,7 @@ export class LineClearCore {
       if (e.phase !== 'playing' || e.paused) return 1;
       this._clock += dt;
       if (busy || engineBusy(e)) return 1;
+      if (!this.always && !sequenceGapOpen(e)) return 1;
       const flight = e.ball.flightSeq || 0;
       if (flight === this._seenFlight) return 1;
       const info = this.detect();

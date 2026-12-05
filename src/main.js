@@ -33,6 +33,7 @@ import { OnlineSuperFx } from './net/onlineSuperFx.js';
 import { OnlineCinematics } from './net/onlineCinematics.js';
 import { OnlineScuffle } from './net/onlineScuffle.js';
 import { Duels } from './game/duels.js';
+import { trackSequences } from './game/sequenceGap.js';
 import { OnlineDuels } from './net/onlineDuels.js';
 import { OnlineScreen } from './ui/onlineScreen.js';
 import { packInputFrame } from './game/remoteInput.js';
@@ -1653,6 +1654,11 @@ async function bootstrap() {
         superTackle?.update(state, fxDt);
         rainbowCam?.update(state, fxDt);
         duels?.update(state, fxDt, simDt);
+        // the gap between slow-motion sequences (sequenceGap.js): the play clock of the last one running
+        trackSequences(
+          engine,
+          Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || duels?.active || scuffle?.active || varReview?.active)
+        );
         foulCam?.update(state, fxDt);
         passCombo?.update(state, 'red');
         celebrations?.update(state, fxDt);

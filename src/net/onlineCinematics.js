@@ -28,6 +28,8 @@
 //     over the ball (tappable on touch); the server grades the press and sends the grade / outcome with the
 //     strike ('super_shot_strike'.atom): the pop, "Nie do obrony!", or the post / bar ('wood' phase) / save.
 //   The defending player sees the same prompts in 'watch' mode (no buttons).
+//   - The aim's skill and risk (game/superShotRisk.js) is the server's: seq.aim already sways, the outcome comes
+//     as seq.risk / 'super_shot_strike'.risk (a save, or the post / bar / wide / over via 'super_shot_woodwork').
 // Hyper shot:  QTE (slow push-in to a low side-on view, swirl) -> strike (rings, title, acrobatic
 //              pose) -> pan after the ball -> cut to beside the goal for the outcome -> hand back.
 //
@@ -54,6 +56,9 @@ import { t } from '../i18n.js';
 import { serverText } from './onlineClient.js';
 
 const HL = PITCH.HALF_LENGTH;
+/** Banner for a super shot that stayed out (the post / bar / wide / over). */
+const missText = (kind) =>
+  kind === 'bar' ? t('Poprzeczka!') : kind === 'wide' ? t('Minimalnie obok!') : kind === 'over' ? t('Tuż nad poprzeczką!') : t('Słupek!');
 const HW = PITCH.GOAL_HALF_WIDTH;
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
@@ -177,7 +182,7 @@ export class OnlineCinematics {
       case 'super_shot_woodwork':
         if (c?.kind === 'super_shot' && !c.wood) {
           c.wood = evt.kind || 'post';
-          this._atomMissFx(c, c.wood === 'bar' ? t('Poprzeczka!') : t('Słupek!'));
+          this._atomMissFx(c, missText(c.wood));
         }
         break;
       case 'save':
@@ -241,9 +246,10 @@ export class OnlineCinematics {
         if (seq.rajdRes && c.rajdPlan) this._rajdResults(c, seq.rajdRes);
         if (seq.rajdFin && !c.rajdFin) this._setFinale(c, seq.rajdFin);
         if (seq.atom?.o && !c.atomOut) c.atomOut = seq.atom.o;
+        if (seq.risk && !c.atomOut) c.atomOut = seq.risk; // the aim's outcome (superShotRisk.js)
         if (seq.phase === 'wood' && !c.wood) {
-          c.wood = c.atomOut === 'bar' ? 'bar' : 'post';
-          this._atomMissFx(c, c.wood === 'bar' ? t('Poprzeczka!') : t('Słupek!'));
+          c.wood = ['bar', 'wide', 'over'].includes(c.atomOut) ? c.atomOut : 'post';
+          this._atomMissFx(c, missText(c.wood));
         }
       } else if (!c.ended) {
         c.ended = true;
@@ -593,6 +599,7 @@ export class OnlineCinematics {
     const fin = c.variant === 'rajd' ? RAJD_FINALE[c.rajdFin || 'ok'] : null;
     // the atomic volley's timing (graded on the server)
     const ag = evt.atom?.grade || null;
+    if (evt.risk && !evt.atom) c.atomOut = evt.risk; // the aim's outcome (superShotRisk.js)
     if (evt.atom) {
       c.atomOut = evt.atom.outcome || c.atomOut;
       c.atomGrade = ag;
@@ -927,6 +934,7 @@ export class OnlineCinematics {
   /** The ball beat the keeper: his arms break into bricks (offline look), unless he saved it. */
   _breakArmsIfPast(c, state) {
     if (c.armsBroken || c.saved || !c.gkVisual || c.x0 == null) return;
+    if (c.atomOut && c.atomOut !== 'goal') return; // a decided save / miss: it never beats him
     const b = state?.ball?.pos;
     const gk = this._player(state, c.seq.gkId);
     if (!b || !gk) return;

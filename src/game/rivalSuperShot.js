@@ -35,6 +35,7 @@ import { PITCH, BALL_RADIUS, GK_TUNING } from './constants.js';
 import { setBallTouch } from './physics.js';
 import { yawFromDir } from './ai.js';
 import { attackDir } from './sides.js';
+import { sequenceGapOpen } from './sequenceGap.js';
 import { SuperShot, SUPER_TUNING } from './superShot.js';
 import { HYPER_TUNING } from './hyperShot.js';
 import { KeeperStarsChip, RivalStarsMeter, SuperSaveQteHud } from '../ui/superSaveHud.js';
@@ -363,6 +364,7 @@ export class RivalSuperShot extends SuperShot {
     if (this.isBusy?.()) return;
     const key = e.difficultyKey;
     if (!this._forceNext) {
+      if (!sequenceGapOpen(e)) return; // spaced from the last sequence (sequenceGap.js)
       if (this.cooldown > 0 || this.used >= pick(AI.MAX_PER_MATCH, key)) return;
       if ((e.clockSec || 0) < AI.MIN_CLOCK) return;
     }

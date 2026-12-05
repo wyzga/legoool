@@ -6,10 +6,12 @@
 // Trigger: the human side's controlled outfielder has the ball, clearly through on goal — within
 // MAX_DIST of the goal centre (not closer than MIN_DIST), at most MAX_ANGLE_DEG off the goal's centre
 // line, the keeper at least KEEPER_GAP in front of him and no rival outfielder able to intervene (none
-// within CHASER_RADIUS of him, none goal-side within COVER_LANE of his line to goal). The picture has
-// to hold for STABLE_SEC; at most one per COOLDOWN s of play per side. Never during another sequence
-// (set piece, super / hiper shot, scuffle, VAR, celebration: engineBusy() + the caller's `busy`), never
-// for an AI attacker and never while he is already charging a shot (he has made his choice).
+// within CHASER_RADIUS of him, none goal-side within COVER_LANE of his line to goal). The menu is the
+// fallback, not the first thing: the picture has to hold for GRACE_SEC while he does NOT start charging a
+// shot (his chance to finish it himself; a charge resets the wait), at most one per COOLDOWN s of play per
+// side, and not within SEQUENCE_GAP_TUNING.GAP_SEC of play after any other sequence (sequenceGap.js).
+// Never during another sequence (set piece, super / hiper shot, scuffle, VAR, celebration: engineBusy() +
+// the caller's `busy`) and never for an AI attacker. Debug `always`: no cooldown, no gap.
 //
 // The world drops into slow motion (CHOOSE_SCALE) for CHOOSE_SEC real seconds and both sides pick, with
 // the buttons of the super shot's look picker (superShotPaths.SHOT_CHOICE_KEYS: S / A / W, pad A / B / Y,
@@ -40,11 +42,12 @@ import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS } from './constants.js';
 import { launchBall, predictBallCrossing, GRAVITY, AIR_DRAG } from './physics.js';
 import { yawFromDir, settleGoalkeeperFall } from './ai.js';
 import { attackDir, setSidesSwapped } from './sides.js';
+import { sequenceGapOpen } from './sequenceGap.js';
 import { t } from '../i18n.js';
 
 export const ONE_ON_ONE_TUNING = Object.freeze({
   // --- trigger
-  MAX_DIST: 19, // from the goal centre (m; the pitch is 60 m long)
+  MAX_DIST: 14, // from the goal centre (m; the pitch is 60 m long)
   MIN_DIST: 6.5, // not when he is already on top of the keeper
   MIN_DX: 4.5, // from the goal line
   MAX_ANGLE_DEG: 48, // off the goal's centre line
@@ -52,8 +55,8 @@ export const ONE_ON_ONE_TUNING = Object.freeze({
   CHASER_RADIUS: 3.4, // a rival outfielder this close could still tackle him
   COVER_LANE: 4.2, // a goal-side rival this close to his line to goal can intervene
   COVER_BEHIND: 0.8, // "goal-side": not more than this behind him
-  STABLE_SEC: 0.2, // the picture holds this long
-  COOLDOWN: 24, // s of play between two, per side
+  GRACE_SEC: 0.7, // the picture holds this long with no shot being charged (his chance to finish it himself)
+  COOLDOWN: 45, // s of play between two, per side
   MIN_CLOCK: 3, // s of play before the first one
 
   // --- choice window (real seconds)
@@ -302,7 +305,7 @@ export class OneOnOneCore {
         return 1;
       }
       this._clock += dt;
-      const blocked = busy || engineBusy(e) || this._clock < T.MIN_CLOCK;
+      const blocked = busy || engineBusy(e) || this._clock < T.MIN_CLOCK || (!this.always && !sequenceGapOpen(e));
       for (const team of TEAMS) {
         const info = !blocked && this.humans.includes(team) ? this.detect(team) : null;
         if (!info) {
@@ -310,7 +313,7 @@ export class OneOnOneCore {
           continue;
         }
         this._stable[team] += dt;
-        if (this._stable[team] >= T.STABLE_SEC && (this.always || this._clock - this._last[team] >= T.COOLDOWN)) {
+        if (this._stable[team] >= T.GRACE_SEC && (this.always || this._clock - this._last[team] >= T.COOLDOWN)) {
           this._start(team, info);
           break;
         }

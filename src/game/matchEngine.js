@@ -390,6 +390,7 @@ export class MatchEngine {
     setSidesSwapped(false); // every new match / rematch starts with red attacking +X
     this.clockSec = 0;
     this.stoppageSec = 0;
+    this.lastSequenceEndSec = null; // sequenceGap.js: play clock when the last slow-motion sequence ran
     this.score = { red: 0, blue: 0 };
     this.scorers = [];
     this.lastGoal = null;
