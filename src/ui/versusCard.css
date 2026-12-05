@@ -1,0 +1,449 @@
+/* ==========================================================================
+   VersusCard (src/ui/versusCard.js): the stare-down before kickoff, in the start menu's style.
+   Left half Wisła red, right half the opponents' colour (--vs-b), a white slanted split, a big VS.
+   ========================================================================== */
+.vs-card {
+  --vs-a: #c8102e;
+  --vs-b: #2563d9;
+  --vs-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  background: #040c1d;
+  color: #fff;
+  font-family: var(--font, 'Archivo', system-ui, sans-serif);
+  user-select: none;
+  cursor: pointer;
+  animation: vs-shake 0.42s linear 0.45s both;
+  transition: opacity 0.45s ease-out;
+}
+
+.vs-card.is-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* the two halves, sliding in from their side; the split runs from top-right to bottom-left of centre */
+.vs-bg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 58%;
+}
+
+.vs-bg-a {
+  left: 0;
+  clip-path: polygon(0 0, 100% 0, 78% 100%, 0 100%);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.12) 0 30%, rgba(0, 0, 0, 0.16) 34%, transparent 38%) 0 0 / 34px 34px,
+    radial-gradient(90% 80% at 30% 40%, color-mix(in srgb, var(--vs-a) 88%, #fff) 0%, var(--vs-a) 38%, #5e0716 78%, #2a030a 100%);
+  animation: vs-in-left 0.42s var(--vs-ease) both;
+}
+
+.vs-bg-b {
+  right: 0;
+  clip-path: polygon(22% 0, 100% 0, 100% 100%, 0 100%);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.12) 0 30%, rgba(0, 0, 0, 0.16) 34%, transparent 38%) 0 0 / 34px 34px,
+    radial-gradient(90% 80% at 70% 40%, color-mix(in srgb, var(--vs-b) 82%, #fff) 0%, var(--vs-b) 38%, color-mix(in srgb, var(--vs-b) 45%, #040c1d) 78%, #040c1d 100%);
+  animation: vs-in-right 0.42s var(--vs-ease) both;
+}
+
+/* light rays bursting from the VS */
+.vs-rays {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 180vmax;
+  height: 180vmax;
+  margin: -90vmax 0 0 -90vmax;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0.11) 0deg 5deg, rgba(255, 255, 255, 0) 5deg 15deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.5) 22%, transparent 48%);
+  mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.5) 22%, transparent 48%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation:
+    vs-fade-in 0.3s ease-out 0.45s both,
+    vs-spin 14s linear infinite;
+}
+
+.vs-split {
+  position: absolute;
+  left: 50%;
+  top: -5%;
+  width: 14px;
+  height: 110%;
+  margin-left: -7px;
+  background: #fff;
+  box-shadow:
+    0 0 24px rgba(255, 255, 255, 0.9),
+    0 0 80px rgba(170, 200, 255, 0.6);
+  transform: skewX(-12.5deg) scaleY(0);
+  transform-origin: 50% 0;
+  animation: vs-split 0.3s var(--vs-ease) 0.3s both;
+}
+
+/* each side: number behind, the minifig, the name plate */
+.vs-side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+}
+
+.vs-a {
+  left: 0;
+  animation: vs-in-left 0.55s var(--vs-ease) 0.08s both;
+}
+
+.vs-b {
+  right: 0;
+  animation: vs-in-right 0.55s var(--vs-ease) 0.08s both;
+}
+
+.vs-num {
+  position: absolute;
+  top: 4%;
+  font-size: min(62vh, 36vw);
+  line-height: 0.8;
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  color: transparent;
+  -webkit-text-stroke: 3px rgba(255, 255, 255, 0.26);
+}
+
+.vs-a .vs-num {
+  left: 4%;
+}
+
+.vs-b .vs-num {
+  right: 4%;
+}
+
+.vs-fig {
+  position: absolute;
+  top: 2%;
+  bottom: 0;
+  width: 96%;
+}
+
+.vs-a .vs-fig {
+  right: 2%;
+}
+
+.vs-b .vs-fig {
+  left: 2%;
+}
+
+.vs-fig > .lm-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 26px 40px rgba(0, 0, 0, 0.55));
+}
+
+.vs-photo {
+  position: absolute;
+  left: 50%;
+  bottom: 14%;
+  height: 76%;
+  transform: translateX(-50%);
+  object-fit: contain;
+  filter: drop-shadow(0 26px 40px rgba(0, 0, 0, 0.55));
+}
+
+.vs-fig.has-live-minifig .vs-photo {
+  opacity: 0;
+}
+
+.vs-plate {
+  position: absolute;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: vs-rise 0.5s var(--vs-ease) 0.62s both;
+}
+
+.vs-a .vs-plate {
+  left: max(clamp(20px, 4vw, 64px), env(safe-area-inset-left));
+  align-items: flex-start;
+}
+
+.vs-b .vs-plate {
+  right: max(clamp(20px, 4vw, 64px), env(safe-area-inset-right));
+  align-items: flex-end;
+}
+
+.vs-team {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(12px, 1.2vw, 16px);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+.vs-crest {
+  height: clamp(26px, 3.6vh, 38px);
+  width: auto;
+}
+
+.vs-name {
+  display: flex;
+  align-items: stretch;
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+  font-size: clamp(30px, 4.4vw, 64px);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+}
+
+.vs-name b {
+  padding: 6px 12px 4px;
+  background: #0a1f44;
+  color: #fff;
+}
+
+.vs-name span {
+  padding: 6px 16px 4px;
+  background: #fff;
+  color: #0a1f44;
+}
+
+.vs-b .vs-name {
+  flex-direction: row-reverse;
+}
+
+.vs-ovr {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 10px;
+  background: rgba(4, 12, 29, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.vs-ovr b {
+  font-size: clamp(20px, 2.2vw, 30px);
+  font-stretch: 75%;
+  font-weight: 900;
+  color: #ffd76a;
+}
+
+.vs-ovr span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* the VS: slams in big and lands with a shake */
+.vs-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  font-size: clamp(90px, 17vw, 260px);
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 0.8;
+  letter-spacing: -0.04em;
+  transform: translate(-50%, -54%);
+  animation: vs-slam 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.3s both;
+  filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.6));
+}
+
+.vs-mark span {
+  color: #fff;
+  -webkit-text-stroke: 4px #0a1f44;
+  paint-order: stroke fill;
+}
+
+.vs-mark span:first-child {
+  text-shadow: -6px 6px 0 var(--vs-a);
+}
+
+.vs-mark span:last-child {
+  text-shadow: 6px 6px 0 var(--vs-b);
+}
+
+.vs-kicker {
+  position: absolute;
+  left: 50%;
+  top: max(20px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  background: rgba(4, 12, 29, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: clamp(11px, 1vw, 14px);
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  animation: vs-fade-in 0.4s ease-out 0.5s both;
+}
+
+.vs-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+  animation: vs-flash 0.5s ease-out 0.45s both;
+}
+
+@keyframes vs-in-left {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes vs-in-right {
+  from {
+    transform: translateX(60%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes vs-split {
+  to {
+    transform: skewX(-12.5deg) scaleY(1);
+  }
+}
+
+@keyframes vs-slam {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -54%) scale(3.2) rotate(-8deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-50%, -54%) scale(0.92) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -54%) scale(1);
+  }
+}
+
+@keyframes vs-flash {
+  0% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes vs-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  15% {
+    transform: translate(-10px, 6px);
+  }
+  30% {
+    transform: translate(9px, -7px);
+  }
+  45% {
+    transform: translate(-7px, -4px);
+  }
+  60% {
+    transform: translate(5px, 5px);
+  }
+  80% {
+    transform: translate(-2px, 2px);
+  }
+}
+
+@keyframes vs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes vs-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* phones held sideways */
+@media (max-height: 540px) and (orientation: landscape) {
+  .vs-name {
+    font-size: 26px;
+  }
+
+  .vs-team {
+    font-size: 10px;
+  }
+
+  .vs-crest {
+    height: 22px;
+  }
+
+  .vs-plate {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    gap: 4px;
+  }
+
+  .vs-ovr b {
+    font-size: 17px;
+  }
+
+  .vs-kicker {
+    top: max(8px, env(safe-area-inset-top));
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vs-card,
+  .vs-bg,
+  .vs-side,
+  .vs-split,
+  .vs-mark,
+  .vs-rays,
+  .vs-flash,
+  .vs-plate,
+  .vs-kicker {
+    animation: none;
+  }
+
+  .vs-split {
+    transform: skewX(-12.5deg);
+  }
+
+  .vs-rays {
+    opacity: 1;
+  }
+}

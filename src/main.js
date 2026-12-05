@@ -13,6 +13,7 @@ import { getLiveMinifigs, initLiveMinifigs } from './ui/liveMinifig.js';
 import { TouchControls } from './game/touchControls.js';
 import { GoalCelebrations } from './scene/celebrations.js';
 import { IntroCinematic } from './scene/introCinematic.js';
+import { playVersusCard } from './ui/versusCard.js';
 import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
 import { SuperShot } from './game/superShot.js';
@@ -553,18 +554,25 @@ async function bootstrap() {
       applyWeather(config);
       menuMusic?.stop();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      if (!intro) {
-        beginMatch(config);
-        return;
-      }
       appMode = 'intro';
-      intro.play(config, {
-        onStart: () => {
+      // the stare-down: our best player v theirs for ~3 s, then the intro (or straight into the match)
+      playVersusCard({ config, audio }).then(() => {
+        if (lastMatchConfig !== config) return;
+        if (!intro) {
           startScreen?.hide();
           draftScreen.hide();
           fortressScreen?.hide();
-        },
-        onCut: () => beginMatch(config),
+          beginMatch(config);
+          return;
+        }
+        intro.play(config, {
+          onStart: () => {
+            startScreen?.hide();
+            draftScreen.hide();
+            fortressScreen?.hide();
+          },
+          onCut: () => beginMatch(config),
+        });
       });
     };
 
@@ -1474,6 +1482,9 @@ async function bootstrap() {
           return audio;
         },
         startQuickMatch: () => beginMatch({ ...draftScreen.getSettings(), redSquad: draftScreen.squads.red.slice(0, 6), blueSquad: draftScreen.squads.blue.slice(0, 6) }),
+        // the full start (VS card + intro), friendly or the next Twierdza match
+        startMatch: (mode = 'friendly') =>
+          startMatchWithConfig({ ...draftScreen.getSettings(), mode, redSquad: draftScreen.squads.red.slice(0, 6), blueSquad: draftScreen.squads.blue.slice(0, 6) }),
         get appMode() {
           return appMode;
         },

@@ -30,7 +30,10 @@
 //               hat ('santa': a glittering Santa hat, scene/santaHat.js; its own cached visual) }
 //             'full' in a wide box (aspect >= 1.3) is cropped knees-up like 'half'.
 //   handle.setPlayer(player, team, { isGK })  swap the minifig (keeps the old one until ready)
-//   handle.celebrate(kind?, { sound })         'jump' | 'plane' | 'knee' | 'kiss', default cycles
+//   handle.celebrate(kind?, { sound })         'jump' | 'plane' | 'knee' | 'kiss', default cycles;
+//                                              'flex' (only on request): the pre-match stare-down, a
+//                                              stern look, flexing with gritted teeth, then a roar
+//   opts.yaw: extra turn (rad) for this mount only, e.g. two minifigs facing each other
 //   handle.destroy()                           remove the canvas, show the photo again
 //   handle.live                                true once the minifig replaced the photo
 // Mounts whose canvas leaves the DOM are released automatically on the next frame; mounting the
@@ -57,7 +60,7 @@ const ATLAS_MAX = IS_MOBILE ? 1024 : 2048;
 const MAX_ENTRIES = IS_MOBILE ? 18 : 64; // cached player + kit visuals
 const TEX_TIMEOUT_MS = 4500; // show the minifig even if a texture never arrives
 const FOV = 18;
-const CELEB_DUR = { jump: 2.1, plane: 2.2, knee: 2.35, kiss: 2.4, subtle: 1.4 };
+const CELEB_DUR = { jump: 2.1, plane: 2.2, knee: 2.35, kiss: 2.4, flex: 3.2, subtle: 1.4 };
 const JUGGLE = { contacts: [0.55, 1.08, 1.61, 2.14], end: 2.7, top: 4.6, contactY: 0.6, apex: 1.55, z: 0.72 };
 const FAKE_MATCH = Object.freeze({ phase: 'kickoff', players: Object.freeze([]) });
 const BRICK_COLORS = [0xc8102e, 0xf4f6f9, 0x0a1f44, 0x2563d9, 0xc8102e, 0xf4f6f9];
@@ -269,7 +272,7 @@ class Entry {
       }
     }
 
-    v.faceExprOverride = this.celeb ? 'joy' : this.juggle ? 'focused' : null;
+    v.faceExprOverride = this.celeb ? this._celebFace(this.celeb) : this.juggle ? 'focused' : null;
     v.poseOverride = this.celeb || this.juggle ? this._overlay : null;
     v.sync(this.state, dt, { elapsed: this.clock, match: FAKE_MATCH, yawConvention: 'z_forward' });
     if (v.controlRingGroup) v.controlRingGroup.visible = false;
@@ -295,8 +298,16 @@ class Entry {
     this.juggle = null;
     this.nextJuggle = Math.max(this.nextJuggle, this.clock + 5);
     this.visual._fidget = null;
-    if (!reduced) this._burstConfetti(k === 'knee' ? 0.45 : 0.25);
+    if (!reduced && k !== 'flex') this._burstConfetti(k === 'knee' ? 0.45 : 0.25);
     return k;
+  }
+
+  /** The face during a celebration: joy, except the pre-match flex (stern, gritted teeth, a roar). */
+  _celebFace(c) {
+    if (c.kind !== 'flex') return 'joy';
+    if (c.t < 0.55) return 'focused';
+    if (c.t < 2.15) return 'effort';
+    return 'shout';
   }
 
   // ---- Pose overlay (runs inside visual.sync after the procedural idle pose) ----
@@ -460,6 +471,52 @@ class Entry {
         C.lift = hop * 0.34;
         C.head = 0;
       }
+    } else if (kind === 'flex') {
+      // the stare-down before kickoff: lean in with a stern look, then flex (arms out and up, trembling
+      // with effort, chest out), two chest thumps, and a roar leaning in with the arms back
+      C.legL = 0;
+      C.legR = 0;
+      C.roll = 0;
+      if (t < 0.55) {
+        const k = smoothstep(0, 0.45, t);
+        C.pitch = 0.16 * k;
+        C.armL = 0.3 * k;
+        C.armR = 0.3 * k;
+        C.sprL = 0.18;
+        C.sprR = -0.18;
+        C.head = 0;
+      } else if (t < 1.6) {
+        const k = smoothstep(0.55, 0.8, t);
+        const shake = Math.sin(t * 38) * 0.035 * k;
+        const pump = Math.max(0, Math.sin((t - 0.55) * 7.5)) * 0.18;
+        C.armL = -1.35 * k - pump;
+        C.armR = -1.35 * k - pump;
+        C.sprL = 0.2 + 1.2 * k + shake;
+        C.sprR = -0.2 - 1.2 * k - shake;
+        C.pitch = -0.14 * k;
+        C.roll = shake * 0.6;
+        C.lift = pump * 0.12;
+        C.head = 0;
+      } else if (t < 2.15) {
+        const u = t - 1.6;
+        const thump = Math.max(0, Math.sin(u * 11.4)) ** 2;
+        C.armR = -1.0 - 0.35 * thump;
+        C.sprR = 1.05;
+        C.armL = -1.0 - 0.35 * Math.max(0, Math.sin(u * 11.4 + Math.PI)) ** 2;
+        C.sprL = -1.05;
+        C.pitch = -0.1 + 0.06 * thump;
+        C.head = 0;
+      } else {
+        const k = smoothstep(2.15, 2.4, t);
+        const roar = Math.sin((t - 2.15) * 16) * 0.03;
+        C.pitch = 0.24 * k;
+        C.armL = 0.55 * k;
+        C.armR = 0.55 * k;
+        C.sprL = 0.55 * k + roar;
+        C.sprR = -0.55 * k - roar;
+        C.lift = Math.max(0, Math.sin((t - 2.15) * 5)) * 0.08;
+        C.head = 0;
+      }
     } else {
       // reduced motion: arms up, no jump, no spin
       C.armL = -2.6;
@@ -621,6 +678,7 @@ class Mount {
     this.idleFps = this.fps === 0 ? 0 : Number.isFinite(opts.idleFps) ? Math.max(1, opts.idleFps) : Math.min(this.fps, 12);
     this.sound = opts.sound !== false;
     this.hat = opts.hat === 'santa' ? 'santa' : '';
+    this.yaw = Number.isFinite(opts.yaw) ? opts.yaw : 0;
     this.maxTile = Number.isFinite(opts.maxTile) && opts.maxTile > 0 ? Math.round(opts.maxTile) : MAX_TILE;
     this.entry = null;
     this.pending = null; // { key, player, team, kit } waiting to become this.entry
@@ -1249,9 +1307,12 @@ class MinifigStage {
 
     this.renderer.setViewport(x, atlasH - y - h, w, h);
     this.renderer.setScissor(x, atlasH - y - h, w, h);
+    const yaw0 = e.root.rotation.y;
+    if (m.yaw) e.root.rotation.y = yaw0 + m.yaw;
     this.scene.add(e.root);
     this.renderer.render(this.scene, cam);
     this.scene.remove(e.root);
+    e.root.rotation.y = yaw0;
   }
 
   _watchdog(ms, draws) {

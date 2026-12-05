@@ -206,6 +206,10 @@ export default {
     'Full screen: tap "Share", then "Add to Home Screen", and launch the game from the icon.',
   "Język": "Language",
   "Język (L)": "Language (L)",
+  // the pre-match stare-down (src/ui/versusCard.js)
+  'OCENA': 'RATING',
+  '{a} kontra {b}': '{a} versus {b}',
+  'Twierdza Reymonta · mecz {n}/17': 'Reymonta Fortress · match {n}/17',
   // start menu (console-style mode select) and the ZASADY rules card
   'Mecz towarzyski': 'Friendly',
   'Wyzwanie': 'Challenge',
