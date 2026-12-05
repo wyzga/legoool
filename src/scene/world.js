@@ -14,6 +14,7 @@ import { WeatherFx } from './weather.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { PlayCues } from './playCues.js';
 import { BallContactDirector } from './ballContact.js';
+import { BodyLanguage } from './bodyLanguage.js';
 
 // |z| (towards the camera side) beyond which a cinematic camera is inside the cut stand (rows start ~25)
 const CUTAWAY_CAMERA_Z = 24;
@@ -72,6 +73,8 @@ export class LegoNightWorld {
     this.ballVisual = new BallVisual();
     // Ball <-> body contact (presentation only): dribble touches, first touches, shielding, bumps
     this.ballContact = new BallContactDirector(this.ballVisual);
+    this.bodyLanguage = new BodyLanguage(); // calls for the ball, appeals, applause, glances (visual only)
+    this._visualById = (id) => this.playerById.get(id);
     if (this.ballContact.log) this.ballContact.world = this; // ?debug=1 test hook (window.__ballContact.world)
 
     // Bloom, lens flares, camera motion blur, DOF & cinematic grading (world.postfx.* drives it)
@@ -157,6 +160,7 @@ export class LegoNightWorld {
     }
     this.playerVisuals.length = 0;
     this.playerById.clear();
+    this.bodyLanguage?.reset();
     this.playerBySlotKey.clear();
   }
 
@@ -276,6 +280,8 @@ export class LegoNightWorld {
       const foulRiskId = this.playCues.risk?.defenderId ?? null;
       // first touches on a received ball + shielding / shoulder-to-shoulder / bumps (before the poses are built)
       this.ballContact.preUpdate(matchState, step, this._findVisualBound);
+      // body language cues (a replay / paused match starts none)
+      this.bodyLanguage.update(matchState, matchState.paused ? 0 : step, this._visualById, Boolean(this.hideDecor) || Boolean(matchState.paused));
       for (let i = 0; i < players.length; i++) {
         const pState = players[i];
         const visual = this._findVisualForState(pState);
@@ -469,6 +475,7 @@ export class LegoNightWorld {
 
   /** Engine events -> brick debris; won balls also get a small shake + 'hit' pulse. */
   handleBrickFxEvent(evt) {
+    this.bodyLanguage?.handleEvent(evt); // (offline and online events both come through here)
     const k = this.brickFx?.handleEvent(evt) || 0;
     if (k >= 0.5) {
       this.cameraController.addShake(0.1 + 0.12 * k);

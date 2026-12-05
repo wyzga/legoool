@@ -28,6 +28,7 @@ import { PassCombo } from './game/passCombo.js';
 import { PlayCuesHud } from './ui/playCuesHud.js';
 import { ChargePredictor } from './net/chargePredictor.js';
 import { OnlineClient } from './net/onlineClient.js';
+import { hapticsForEvent } from './game/haptics.js';
 import { StateInterpolator } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
 import { OnlineCinematics } from './net/onlineCinematics.js';
@@ -319,6 +320,7 @@ async function bootstrap() {
       if (!varTook) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
+      hapticsForEvent(eventObj, 'red'); // the phone buzzes (the pad rumbles in the switch below)
       setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
       referee?.handleEvent(eventObj); // whistle gesture, runs to fouls, cards, points to the spot / centre
       if (NET_REPAIR_EVENTS.has(type)) world?.stadium?.repairNets?.(); // a torn net is whole for the restart
@@ -1220,6 +1222,7 @@ async function bootstrap() {
         }
         audio?.handleMatchEvent?.(ev);
         world?.handleBrickFxEvent?.(ev);
+        hapticsForEvent(ev, onlineMyTeam, { rumble: (o) => engine?.rumble?.(o) }); // phone + pad, from our side
         foulCam?.handleEvent?.(ev, { camera: false, slowMo: false });
         referee?.handleEvent?.(ev);
         setPieceHud?.handleEvent?.(ev);

@@ -905,6 +905,101 @@ const DEJECTED = {
   shrug: { armL: -0.55, sprL: 0.85, armR: -0.55, sprR: -0.85, elbL: 0.6, elbR: 0.6, pitch: -0.03, lift: 0.015 }, // half-time whistle: palms out
 };
 
+// Body language (scene/bodyLanguage.js): short cues blended over whatever the legs are doing. Each writes
+// the target of its own channels at c.t seconds. c.side: +1 = left arm, -1 = right arm; c.rel: direction of
+// its point relative to his facing (+ = his left). Only 'rest' (CUE_FULL) poses the legs, and only standing.
+const clampN = THREE.MathUtils.clamp;
+const CUES = {
+  // a hand up: "here, give it!"
+  call(c, o) {
+    const L = c.side > 0;
+    o[L ? 'armL' : 'armR'] = -2.72 + Math.sin(c.t * 9) * 0.07;
+    o[L ? 'sprL' : 'sprR'] = L ? 0.2 : -0.2;
+    o[L ? 'elbL' : 'elbR'] = 0.18;
+    o.head = clampN(c.rel, -1.0, 1.0);
+  },
+  // arm out at a point: "run there" / "he's free"
+  point(c, o) {
+    const L = c.rel >= 0;
+    o[L ? 'armL' : 'armR'] = -1.5;
+    o[L ? 'sprL' : 'sprR'] = (L ? 1 : -1) * Math.min(1.4, Math.abs(c.rel));
+    o[L ? 'elbL' : 'elbR'] = 0.05;
+    o.twist = clampN(c.rel * 0.3, -0.4, 0.4);
+    o.head = clampN(c.rel, -1.25, 1.25);
+  },
+  // both arms up at the referee: "that's a foul!"
+  appeal(c, o) {
+    const pump = Math.sin(c.t * 7) * 0.1;
+    o.armL = -2.45 + pump;
+    o.armR = -2.45 - pump;
+    o.sprL = 0.5;
+    o.sprR = -0.5;
+    o.elbL = 0.25;
+    o.elbR = 0.25;
+    o.head = clampN(c.rel, -0.9, 0.9);
+  },
+  // the fouler: palms out, head shaking, "I got the ball"
+  innocent(c, o) {
+    o.armL = -0.75;
+    o.armR = -0.75;
+    o.sprL = 0.95;
+    o.sprR = -0.95;
+    o.elbL = 0.85;
+    o.elbR = 0.85;
+    o.head = Math.sin(c.t * 6) * 0.3;
+    o.lean = -0.04;
+  },
+  // applause for a team-mate
+  clap(c, o) {
+    const k = 0.5 + 0.5 * Math.sin(c.t * 15);
+    o.armL = -1.1;
+    o.armR = -1.1;
+    o.sprL = -0.06 + 0.22 * k;
+    o.sprR = 0.06 - 0.22 * k;
+    o.elbL = 1.0;
+    o.elbR = 1.0;
+    o.nod = 0.06;
+  },
+  // lost it: arms out, "come on!"
+  shrug(c, o) {
+    o.armL = -0.45;
+    o.armR = -0.45;
+    o.sprL = 0.8;
+    o.sprR = -0.8;
+    o.elbL = 0.55;
+    o.elbR = 0.55;
+    o.head = Math.sin(c.t * 5) * 0.3;
+    o.lean = -0.03;
+  },
+  // the keeper sets his men: one arm sweeping, the other cupped at the mouth
+  organize(c, o) {
+    const k = 0.5 + 0.5 * Math.sin(c.t * 4.5);
+    o.armR = -1.55;
+    o.sprR = -(0.25 + 0.6 * k);
+    o.elbR = 0.1;
+    o.armL = -0.85;
+    o.sprL = 0.35;
+    o.elbL = 0.6;
+    o.head = clampN(c.rel, -1.1, 1.1) * 0.6 + (k - 0.5) * 0.5;
+  },
+  // set piece in the box: an arm out into the man beside him
+  jostle(c, o) {
+    const L = c.side > 0;
+    o[L ? 'armL' : 'armR'] = -0.85 + Math.sin(c.t * 3.1) * 0.08;
+    o[L ? 'sprL' : 'sprR'] = (L ? 1 : -1) * 1.05;
+    o[L ? 'elbL' : 'elbR'] = 0.35;
+    o.twist = 0.2 * c.side;
+    o.lean = 0.04;
+  },
+  // out of breath in a stoppage: hands on the knees (or the hips)
+  rest(c, o) {
+    Object.assign(o, DEJECTED[c.pose === 'hips' ? 'hips' : 'knees']);
+    if (c.pose !== 'hips') o.lift = Math.sin(c.t * 3.6) * 0.02;
+    o.head = Math.sin(c.t * 1.2) * 0.25;
+  },
+};
+const CUE_FULL = new Set(['rest']);
+
 // Plant-and-cut (turn sharper than ~110 degrees at speed), authored for a turn to the LEFT (mirrored for
 // the right): the outside boot plants wide in the old direction, hips drop, the body leans into the turn,
 // then pushes off into the new direction with the inside knee driving.
@@ -1292,6 +1387,10 @@ export class LegoPlayerVisual {
     this._stun = null;
     this._gkUp = null;
     this._agony = null;
+    this._cue = null; // body language cue (playCue)
+    this._cueOut = {};
+    this._glance = null; // a look at a point (glanceAt)
+    this._tired = 0; // 0..1 from the stamina: heavier running
     this._fidget = null;
     this._react = null;
     this._shotWatchT = -1;
@@ -1593,6 +1692,8 @@ export class LegoPlayerVisual {
     const gkPose = state.gkPose || null;
     const phase = match?.phase || null;
     const hasBall = Boolean(state.hasBall);
+    const stamina = Number.isFinite(state.stamina) ? state.stamina : 1;
+    this._tired += (smoothstep(0.42, 0.12, stamina) - this._tired) * (1 - Math.exp(-1.5 * step));
     const diving = gkPose !== 'hold' && (gkPose === 'smother' || anim === 'dive' || Math.abs(diveDir) > 0.1);
 
     // Velocity in the body frame: vf forward, vs toward the player's left
@@ -1857,6 +1958,22 @@ export class LegoPlayerVisual {
         const rel = THREE.MathUtils.clamp(ballRel, -lookLim, lookLim);
         this._mixCh(P, 'head', rel, lookW);
       }
+      // a glance (bodyLanguage.js): over the shoulder before the ball arrives, at the man he marks
+      const gl = this._glance;
+      if (gl) {
+        gl.t += step;
+        if (gl.t >= gl.dur) this._glance = null;
+        else {
+          const rel = wrapAngleDiff(Math.atan2(gl.x - this.root.position.x, gl.z - this.root.position.z), this.curYaw);
+          const w = smoothstep(0, 0.1, gl.t) * (1 - smoothstep(gl.dur - 0.14, gl.dur, gl.t));
+          this._mixCh(P, 'head', THREE.MathUtils.clamp(rel, -1.35, 1.35), w);
+        }
+      }
+      // a ball in the air: eyes up on it
+      if (lookW > 0 && ballPos && ballPos.y > 1.3 && ballDist < 40) {
+        const up = Math.atan2(ballPos.y - 2.1, Math.max(ballDist, 1.5));
+        this._mixCh(P, 'nod', THREE.MathUtils.clamp(-up * 0.8, -0.55, 0.1), lookW * smoothstep(1.3, 2.6, ballPos.y) * 0.85);
+      }
       // ...and turn the head ahead of the body while it swings round
       P.head = THREE.MathUtils.clamp(P.head + THREE.MathUtils.clamp(this._yawErr * T.HEAD_LEAD, -0.9, 0.9), -1.35, 1.35);
     } else {
@@ -1907,6 +2024,12 @@ export class LegoPlayerVisual {
         this._mixCh(P, 'twist', 0, w);
         P.pitch -= 0.06 * w;
       }
+    }
+
+    // Body language (bodyLanguage.js): calls for the ball, pointing, appeals, applause, a rest; under the actions
+    if (this._cue) {
+      const w = this._runCue(P, step, speed, actW, diving);
+      if (w > 0.3) rate = Math.max(rate, T.ACTION_RATE);
     }
 
     // Body contact (ballContact.js): shielding, shoulder to shoulder, bumps; under every action
@@ -2382,6 +2505,57 @@ export class LegoPlayerVisual {
   }
 
   /**
+   * Body language (scene/bodyLanguage.js): a short cue over the base pose. kind: a CUES key; opts: dur (s),
+   * delay (s), side (+1 left arm / -1 right arm), tx / tz (the world point it is about), pose ('rest').
+   */
+  playCue(kind, opts = {}) {
+    if (!CUES[kind] || this.official) return false;
+    this._cue = {
+      kind,
+      t: -Math.max(0, opts.delay || 0),
+      dur: Math.max(0.3, opts.dur || 1),
+      side: opts.side === -1 ? -1 : 1,
+      tx: Number.isFinite(opts.tx) ? opts.tx : null,
+      tz: Number.isFinite(opts.tz) ? opts.tz : null,
+      rel: 0,
+      pose: opts.pose || null,
+    };
+    return true;
+  }
+
+  /** The cue running now (kind) or null. */
+  get cueKind() {
+    return this._cue ? this._cue.kind : null;
+  }
+
+  /** Turn the head to a world point for a moment: a look over the shoulder, a glance at his man. */
+  glanceAt(x, z, dur = 0.45) {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || this.official) return;
+    this._glance = { x, z, t: 0, dur: Math.max(0.2, dur) };
+  }
+
+  /** One frame of the body-language cue over P (weight under the actions). Returns its weight. */
+  _runCue(P, step, speed, actW, diving) {
+    const c = this._cue;
+    c.t += step;
+    const full = CUE_FULL.has(c.kind);
+    if (c.t >= c.dur || diving || (full && (speed > 0.7 || actW > 0.05))) {
+      this._cue = null;
+      return 0;
+    }
+    if (c.t < 0) return 0;
+    if (c.tx !== null) {
+      c.rel = wrapAngleDiff(Math.atan2(c.tx - this.root.position.x, c.tz - this.root.position.z), this.curYaw);
+    }
+    const o = this._cueOut;
+    for (const k in o) delete o[k];
+    CUES[c.kind](c, o);
+    const w = smoothstep(0, 0.18, c.t) * (1 - smoothstep(c.dur - 0.3, c.dur, c.t)) * (1 - actW);
+    for (const k in o) this._mixCh(P, k, o[k], w);
+    return w;
+  }
+
+  /**
    * This frame's body contact targets (weights 0..1; sides +1 = on his left, -1 = on his right; behind 0..1 =
    * the opponent he shields from is beside .. straight behind him).
    */
@@ -2564,7 +2738,10 @@ export class LegoPlayerVisual {
       (o.crouch || 0) -
       (T.BOB_RUN * runW - T.BOB_WALK * walkW) * mv * bobPh * sty.bob;
     // whole-body lean about the feet (backpedalling: a little back)
-    const pitch = (T.RUN_LEAN * runW + (T.SPRINT_LEAN - T.RUN_LEAN) * sw + sty.lean * runW) * mv * (dz >= 0 ? dz : 0.6 * dz) + (o.pitch || 0);
+    const tired = this._tired || 0;
+    const pitch =
+      (T.RUN_LEAN * runW + (T.SPRINT_LEAN - T.RUN_LEAN) * sw + sty.lean * runW + 0.05 * tired * runW) * mv * (dz >= 0 ? dz : 0.6 * dz) +
+      (o.pitch || 0);
     const cp = Math.cos(pitch);
     const sp = Math.sin(pitch);
     // boot pitch at the touchdown (heel walking, flat jogging, forefoot sprinting) and the push-off
@@ -2622,8 +2799,9 @@ export class LegoPlayerVisual {
     const cL = Math.cos(Math.PI * 2 * (ph - peak));
     const cR = -cL;
     const boost = 1 + (T.SPRINT_ARM_BOOST - 1) * sw;
-    const af = (0.2 * walkW + T.ARM_FWD * runW) * boost * mv * (o.armK ?? 1) * sty.arm;
-    const ab = (0.2 * walkW + T.ARM_BACK * runW) * boost * mv * (o.armK ?? 1) * sty.arm;
+    const armTired = 1 - 0.32 * tired; // heavy arms
+    const af = (0.2 * walkW + T.ARM_FWD * runW) * boost * mv * (o.armK ?? 1) * sty.arm * armTired;
+    const ab = (0.2 * walkW + T.ARM_BACK * runW) * boost * mv * (o.armK ?? 1) * sty.arm * armTired;
     const armBase = -0.06 * runW - 0.08 * sw;
     G.armL = armBase - (cL > 0 ? af : ab) * cL;
     G.armR = armBase - (cR > 0 ? af : ab) * cR;
@@ -2640,7 +2818,7 @@ export class LegoPlayerVisual {
     G.hipYaw = (0.05 * walkW + T.HIP_YAW_RUN * runW) * mv * ct * fwd;
     G.pitch = pitch;
     G.lean = ((T.TORSO_LEAN_RUN * runW + (T.TORSO_LEAN_SPRINT - T.TORSO_LEAN_RUN) * sw) * fwd + 0.025 * runW * bobPh) * mv + (o.lean || 0);
-    G.nod = -(pitch + G.lean) * 0.55; // eyes stay on the play
+    G.nod = -(pitch + G.lean) * 0.55 + 0.12 * tired * mv; // eyes stay on the play (tired: the head drops)
     // weight shift over the stance boot; side-steps lean into the step
     G.roll = -(0.022 * walkW + 0.014 * runW) * mv * Math.sin(Math.PI * 2 * ph) - THREE.MathUtils.clamp(vs * (o.shuffle ? 0.03 : 0.012), -0.14, 0.14);
     G.head = 0;
