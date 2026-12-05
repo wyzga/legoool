@@ -10,6 +10,7 @@ import {
 } from './klocuchFigure.js';
 import { getKitTextures } from '../fortress/kitTextures.js';
 import { SHOT_TUNING } from '../game/constants.js';
+import { FIRST_TOUCH, CONTACT_POSE, firstTouchTime } from './ballContact.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 // Control ring on the receiver of a pass just struck: starts this much wider and settles in this time
@@ -818,6 +819,8 @@ const CUT_KEYS = [
 const CUT_DUR = 0.4;
 
 const A_ZERO = newPose();
+// leg channels per side (first touch received on the run keeps part of the stride on the standing leg)
+const FT_LEG_SIDE = { legL: 'L', legZL: 'L', kneeL: 'L', footL: 'L', legR: 'R', legZR: 'R', kneeR: 'R', footR: 'R' };
 
 // Gait styles (see _gait)
 const GAIT_RUN = {};
@@ -1141,6 +1144,12 @@ export class LegoPlayerVisual {
     this._yawErr = 0;
     this._cut = null;
     this._gaitPh = 0; // last gait phase (cycles) for the dribble touch
+    // Ball / body contact (scene/ballContact.js drives these; see _runFirstTouch / _contactLayer)
+    this._ft = null; // first touch { kind, t, tc, mirror }
+    this._bump = null; // { t, f, l, k }: pushed forward / to his left, strength
+    this._contact = { shield: 0, shieldT: 0, shieldSide: 0, shieldSideT: 1, shoulder: 0, shoulderT: 0, shoulderSide: 0, shoulderSideT: 0, behind: 0, behindT: 0 };
+    this.dribbleTouchK = 0; // > 0 while the gait runs the dribble touch this frame...
+    this.dribbleTouchU = 0; // ...and the stride phase since the last strong-foot touch (0..1)
     this._seed = hashStr(id ?? `${team}_${slot}`);
     this.leftFooted = hashStr(`${id}:foot`) < ANIM_TUNING.LEFT_FOOTED_ODDS;
     // Individual running style (seeded): nobody runs like a clone of his team-mates
@@ -1475,6 +1484,7 @@ export class LegoPlayerVisual {
     for (const k of POSE_KEYS) cw[k] = 0;
     this._clock += step;
     const clk = this._clock;
+    this.dribbleTouchK = 0; // set again by _gait while it runs the dribble touch
 
     const speed = Number.isFinite(state.speed) ? state.speed : Math.hypot(state.vel?.x || 0, state.vel?.z || 0);
     const anim = (state.animState || 'idle').toLowerCase();
@@ -1764,6 +1774,11 @@ export class LegoPlayerVisual {
     if (this._kick) actW = Math.max(actW, this._runTimeline(P, this._kick, KICKS[this._kick.kind], step));
     if (state.skillMove && !this._kick && !this._stun) actW = Math.max(actW, this._runSkill(P, state.skillMove));
     if (state.aerial && !this._stun) actW = Math.max(actW, this._runAerial(P, state.aerial));
+    // First touch on a received ball (ballContact.js); any real action takes over at once
+    if (this._ft) {
+      if (this._kick || this._tackle || this._stun || state.skillMove || state.aerial || diving || !hasBall) this._ft = null;
+      else actW = Math.max(actW, this._runFirstTouch(P, step, speed));
+    }
     if (this._gkUp) {
       const g = this._gkUp;
       g.t += step;
@@ -1795,6 +1810,9 @@ export class LegoPlayerVisual {
         P.pitch -= 0.06 * w;
       }
     }
+
+    // Body contact (ballContact.js): shielding, shoulder to shoulder, bumps; under every action
+    this._contactLayer(P, step, diving || !layers ? 1 : actW);
 
     // External gesture (referee signals, scene/refereeVisual.js): its channels over whatever runs underneath
     const gst = this.gesture;
@@ -2184,6 +2202,151 @@ export class LegoPlayerVisual {
     return w;
   }
 
+  // -------------------------------------------------------------------------
+  // Ball / body contact (driven by scene/ballContact.js, presentation only)
+  // -------------------------------------------------------------------------
+
+  /** Receiving a ball: kind = FIRST_TOUCH key, mirror = left foot, tc = real seconds to the contact. */
+  playFirstTouch(kind, mirror = false, tc = 0.1) {
+    if (!FIRST_TOUCH[kind] || this._kick || this._tackle || this._stun) return;
+    this._ft = { kind, t: 0, tc: Math.max(0.02, tc), mirror: Boolean(mirror) };
+    this._fidget = null;
+  }
+
+  /**
+   * This frame's body contact targets (weights 0..1; sides +1 = on his left, -1 = on his right; behind 0..1 =
+   * the opponent he shields from is beside .. straight behind him).
+   */
+  setBodyContact(shieldW, shieldSide, shoulderW, shoulderSide, behind = 0) {
+    const c = this._contact;
+    c.shieldT = shieldW > 0 ? shieldW : 0;
+    if (shieldW > 0) {
+      c.shieldSideT = shieldSide;
+      c.behindT = behind;
+    }
+    c.shoulderT = shoulderW > 0 ? shoulderW : 0;
+    if (shoulderW > 0) c.shoulderSideT = shoulderSide;
+  }
+
+  /** Bumped by another player: (dirX, dirZ) = world direction he is pushed in, strength 0..1. */
+  triggerBump(dirX, dirZ, strength = 0.5) {
+    const k = clamp01(strength);
+    if (this._bump && this._bump.t < 0.12 && this._bump.k >= k) return;
+    const fX = Math.sin(this.curYaw);
+    const fZ = Math.cos(this.curYaw);
+    const b = this._bumpRec || (this._bumpRec = { t: 0, f: 0, l: 0, k: 0 });
+    b.t = 0;
+    b.f = dirX * fX + dirZ * fZ;
+    b.l = dirX * fZ - dirZ * fX;
+    b.k = k;
+    this._bump = b;
+  }
+
+  /** First-touch timeline (FIRST_TOUCH), its contact time following the ball's approach. Returns the weight. */
+  _runFirstTouch(P, step, speed) {
+    const ft = this._ft;
+    const def = FIRST_TOUCH[ft.kind];
+    ft.t += step;
+    const ta = firstTouchTime(def, ft.t, ft.tc);
+    if (ta >= def.dur) {
+      this._ft = null;
+      return 0;
+    }
+    const act = this._anim.act;
+    sampleKeys(act, def.keys, ta);
+    if (ft.mirror) mirrorPose(act);
+    const w = smoothstep(0, 0.05, ft.t) * (1 - smoothstep(def.fade, def.dur, ta));
+    // received on the run: the standing leg (both legs on a chest trap) keeps most of the stride
+    const keep = 0.75 * smoothstep(2, 6, speed);
+    const sup = def.legs === 'both' ? 'B' : ft.mirror ? 'R' : 'L';
+    for (let i = 0; i < POSE_KEYS.length; i++) {
+      const k = POSE_KEYS[i];
+      const legSide = FT_LEG_SIDE[k];
+      const wk = legSide && (sup === 'B' || legSide === sup) ? w * (1 - keep) : w;
+      this._mixCh(P, k, act[k], wk);
+    }
+    return w;
+  }
+
+  /** Shielding, shoulder-to-shoulder lean and bump recoil, added over the pose (free = 1 - action weight). */
+  _contactLayer(P, step, actW) {
+    const CP = CONTACT_POSE;
+    const c = this._contact;
+    const a = 1 - Math.exp(-CP.RATE * step);
+    const as = 1 - Math.exp(-CP.SIDE_RATE * step);
+    c.shield += (c.shieldT - c.shield) * a;
+    c.shieldSide += (c.shieldSideT - c.shieldSide) * as;
+    c.behind += (c.behindT - c.behind) * as;
+    c.shoulder += (c.shoulderT - c.shoulder) * a;
+    c.shoulderSide += (c.shoulderSideT - c.shoulderSide) * as;
+    if (c.shield < 1e-3 && c.shieldT === 0) c.shield = 0;
+    if (c.shoulder < 1e-3 && c.shoulderT === 0) c.shoulder = 0;
+    const free = 1 - clamp01(actW);
+
+    // Shielding: lower, arm out toward the opponent, back turned to him, weight into him
+    const ws = c.shield * free;
+    if (ws > 0.002) {
+      const s = c.shieldSide;
+      const kc = CP.SHIELD_CROUCH * ws;
+      P.legL -= 0.5 * kc;
+      P.kneeL += kc;
+      P.footL -= 0.5 * kc;
+      P.legR -= 0.5 * kc;
+      P.kneeR += kc;
+      P.footR -= 0.5 * kc;
+      P.pitch += CP.SHIELD_PITCH * ws;
+      P.lean += CP.SHIELD_LEAN * ws;
+      const wl = ws * clamp01(s);
+      const wr = ws * clamp01(-s);
+      const arm = CP.SHIELD_ARM + (CP.SHIELD_ARM_BACK - CP.SHIELD_ARM) * c.behind;
+      this._mixCh(P, 'armL', arm, wl);
+      this._mixCh(P, 'sprL', CP.SHIELD_SPR, wl);
+      this._mixCh(P, 'elbL', CP.SHIELD_ELB, wl);
+      this._mixCh(P, 'armR', arm, wr);
+      this._mixCh(P, 'sprR', -CP.SHIELD_SPR, wr);
+      this._mixCh(P, 'elbR', CP.SHIELD_ELB, wr);
+      P.twist += s * CP.SHIELD_TWIST * ws;
+      P.hipYaw += s * CP.SHIELD_HIPYAW * ws;
+      P.roll -= s * CP.SHIELD_ROLL * ws;
+      P.nod += 0.08 * ws;
+    }
+
+    // Shoulder to shoulder: lean into the rival beside him, that arm tucked in
+    const wo = c.shoulder * free * (1 - 0.6 * c.shield);
+    if (wo > 0.002) {
+      const s = c.shoulderSide;
+      P.roll -= s * CP.SHOULDER_ROLL * wo;
+      P.twist -= s * CP.SHOULDER_TWIST * wo;
+      if (s > 0) P.sprL -= P.sprL * CP.SHOULDER_TUCK * wo * s;
+      else P.sprR -= P.sprR * CP.SHOULDER_TUCK * wo * -s;
+    }
+
+    // Bump: tip away from the hit, knees give, arms flare, head jolts
+    const b = this._bump;
+    if (b) {
+      b.t += step;
+      if (b.t >= CP.BUMP_DUR) this._bump = null;
+      else {
+        const env = smoothstep(0, 0.05, b.t) * (1 - smoothstep(0.1, CP.BUMP_DUR, b.t)) * b.k * (1 - 0.7 * clamp01(actW));
+        P.roll -= b.l * CP.BUMP_ROLL * env;
+        P.pitch += b.f * CP.BUMP_PITCH * env;
+        P.lean += b.f * 0.5 * CP.BUMP_PITCH * env;
+        const dip = CP.BUMP_DIP * env;
+        P.legL -= 0.5 * dip;
+        P.kneeL += dip;
+        P.footL -= 0.5 * dip;
+        P.legR -= 0.5 * dip;
+        P.kneeR += dip;
+        P.footR -= 0.5 * dip;
+        P.sprL += CP.BUMP_ARMS * env * (0.6 + 0.4 * clamp01(-b.l));
+        P.sprR -= CP.BUMP_ARMS * env * (0.6 + 0.4 * clamp01(b.l));
+        P.armL -= 0.3 * env;
+        P.armR -= 0.3 * env;
+        P.head += b.l * CP.BUMP_HEAD * env;
+      }
+    }
+  }
+
   _locomotion(P, speed, vf, vs, step, state, anim) {
     const T = ANIM_TUNING;
     const sprinting = anim === 'sprint' || speed > T.SPRINT_SPEED;
@@ -2322,9 +2485,15 @@ export class LegoPlayerVisual {
       const s = this.leftFooted ? 'L' : 'R';
       let phi = ph + (this.leftFooted ? 0 : 0.5);
       phi -= Math.floor(phi);
+      // the drawn ball follows the touch (ballContact.js): phase since the boot met it (pulse peak, sN ~0.85)
+      const touchPh = phi - (duty + 0.85 * (1 - duty));
+      this.dribbleTouchU = touchPh - Math.floor(touchPh);
+      // no poke while shielding it or in the middle of a first touch
+      const poke = this._ft ? 0 : 1 - this._contact.shield;
+      this.dribbleTouchK = poke;
       if (phi > duty) {
         const sN = (phi - duty) / (1 - duty);
-        const pulse = smoothstep(0.55, 0.82, sN) * (1 - smoothstep(0.88, 1, sN)) * smoothstep(1.5, 5, v);
+        const pulse = smoothstep(0.55, 0.82, sN) * (1 - smoothstep(0.88, 1, sN)) * smoothstep(1.5, 5, v) * poke;
         G['leg' + s] -= T.DRIBBLE_TOUCH * pulse;
         G['knee' + s] *= 1 - 0.55 * pulse;
         G['foot' + s] += 0.12 * pulse;

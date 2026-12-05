@@ -188,6 +188,7 @@ export class BallVisual {
     this._color = new THREE.Color();
     this._stretch = 1;
     this._wasShot = false;
+    this._prevOffset = { x: 0, y: 0, z: 0 }; // last renderOffset (update)
 
     // Grounded soft shadow blob
     this.shadowTex = createSoftShadowTexture();
@@ -564,25 +565,40 @@ export class BallVisual {
     this.trailMesh.visible = true;
   }
 
-  /** cinematic: a film camera is running (super shots, replays...): no stretch / strike flash / hot streak. */
-  update(ballState, dt, camera, { cinematic = false } = {}) {
+  /**
+   * cinematic: a film camera is running (super shots, replays...): no stretch / strike flash / hot streak.
+   * renderOffset: { x, y, z } drawn on top of the physics position (ballContact.js: dribble touches, first
+   * touch); the spin follows the drawn motion.
+   */
+  update(ballState, dt, camera, { cinematic = false, renderOffset = null } = {}) {
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
     const F = BALL_FEEL;
     let trailHead = false; // the streak starts at the ball itself this frame
 
     if (ballState?.pos) {
       const r = ballState.radius || this.radius;
-      const bx = ballState.pos.x ?? 0;
-      const by = Math.max(r, ballState.pos.y ?? r);
-      const bz = ballState.pos.z ?? 0;
+      const ox = renderOffset?.x || 0;
+      const oy = renderOffset?.y || 0;
+      const oz = renderOffset?.z || 0;
+      const bx = (ballState.pos.x ?? 0) + ox;
+      const by = Math.max(r, (ballState.pos.y ?? r) + oy);
+      const bz = (ballState.pos.z ?? 0) + oz;
 
       this.ballPivot.position.set(bx, by, bz);
 
-      // Authentic rolling / airborne spin
+      // Authentic rolling / airborne spin (+ the rate of change of the drawn offset: a touch spins it up)
+      // (speed, streak, stretch and flash stay on the physics velocity)
+      const po = this._prevOffset;
+      const hasVel = Boolean(ballState.vel);
+      const dox = this.hasPrev && hasVel ? (ox - po.x) / step : 0;
+      const doz = this.hasPrev && hasVel ? (oz - po.z) / step : 0;
+      po.x = ox;
+      po.y = oy;
+      po.z = oz;
       const vx = ballState.vel?.x ?? (this.hasPrev ? (bx - this.prevPos.x) / step : 0);
       const vy = ballState.vel?.y ?? (this.hasPrev ? (by - this.prevPos.y) / step : 0);
       const vz = ballState.vel?.z ?? (this.hasPrev ? (bz - this.prevPos.z) / step : 0);
-      this._velVec.set(vx, 0, vz);
+      this._velVec.set(vx + dox, 0, vz + doz);
       const horizSpeed = this._velVec.length();
       const totalSpeed = Math.hypot(vx, vy, vz);
       this.speed = totalSpeed;
