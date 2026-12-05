@@ -75,7 +75,7 @@ import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET } from './superQte
 import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, riskOdds, isSuperMiss } from './superShotRisk.js';
 import { SuperQteHud } from '../ui/superQteHud.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
-import { t } from '../i18n.js';
+import { t, t as tr } from '../i18n.js';
 
 export const SUPER_TUNING = Object.freeze({
   STARS: 3, // ball wins needed
@@ -887,7 +887,7 @@ export class SuperShot {
       this.world.postfx?.pulse('cut', 0.6);
       this._hideOccluders(s); // the side-on keepy-up camera's own
       startVariant(this); // phase 'juggle', t = 0
-      this.hud.theme?.({ word: t('Atomowe uderzenie!'), sub: LEGEND.name });
+      this.hud.theme?.({ word: tr('Atomowe uderzenie!'), sub: LEGEND.name }); // (tr: a local "t" is the clock here)
       this.sfx.chargeUp(ATOM_SWEET);
     }
   }
@@ -2049,7 +2049,10 @@ export class SuperShot {
       gk.scripted = false;
       gk.pos.y = 0;
       gk.diveTimer = 0;
+      gk.diveDir = 0; // (a scripted save: he gets up, not left lying on his side with his arms up)
+      gk.gkDownTimer = 0;
       gk.gkDiveKind = null;
+      if (gk.animState === 'dive') gk.animState = 'idle';
       if (gk.gkPose === 'dive') gk.gkPose = null;
     }
     const gv = this.gkVisual;

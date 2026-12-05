@@ -162,7 +162,7 @@ export const SET_PIECE_TUNING = Object.freeze({
   PEN_GUESS_DIVE_MULT: 0.85, // a pure guess (right side, no read) dives slower / shorter than a read...
   PEN_GUESS_DELAY: 0.17, // ...and commits this long after the strike
   PEN_HUMAN_READ_P: 0.65, // human keeper on the right side: goes straight to the ball (else a late guess)
-  FK_GK_SCREEN_REACT: 0.24, // keeper's view blocked by the wall: extra reaction time
+  FK_GK_SCREEN_REACT: 0.43, // keeper's view blocked by the wall: extra reaction time (with ai.js FK_*: ~45 % of curlers into the top corner that clear the wall go in, normal)
   FK_GK_SHADE: 0.3, // keeper shades this far toward the side the wall does not cover
   // AI takers
   PEN_AI_WAIT: Object.freeze([1.8, 2.6]), // after ready (time for the human keeper to pick a side)
@@ -189,6 +189,8 @@ export const SET_PIECE_TUNING = Object.freeze({
 });
 
 const T = SET_PIECE_TUNING;
+// Restarts a human taker may play before the others have regrouped (a press then takes it at once)
+const QUICK_RESTARTS = new Set(['throw_in', 'goal_kick']);
 
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const humanTeam = (engine, team) => (engine.isHumanTeam ? engine.isHumanTeam(team) : team === 'red');
@@ -926,7 +928,12 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint
   const isGK = sp.type === 'goal_kick';
   const acc = human ? 0.95 : engine.difficulty?.aiPassAccuracy ?? 0.93;
   // dead ball: the delivery winds up like any kick, the ball pinned on its spot till contact (kickWind.js)
-  const dead = { setPiece: true, throwIn: sp.type === 'throw_in' };
+  // A corner / free kick into the box in the air starts the header duel (timing QTE when a human is in it) once
+  // the ball is really on its way: with the wind-up it leaves the boot a beat after this call (kickWind.js runs
+  // afterLaunch on the contact frame), and the duel is planned from the ball's flight.
+  const headerDuel = kind === 'lob' && (sp.type === 'corner' || sp.type === 'free_kick');
+  const afterLaunch = headerDuel ? () => startHeaderDuel(engine, { setPieceType: sp.type }) : null;
+  const dead = { setPiece: true, throwIn: sp.type === 'throw_in', afterLaunch };
   if (kind === 'lob') {
     engine._executeLobPass(taker, target, {
       accuracy: acc,
@@ -951,8 +958,8 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint
     playerId: taker.id,
     routine: sp.routine ? sp.routine.id : null,
   });
-  // a corner / free kick into the box in the air: the header duel (timing QTE when a human is in it)
-  if (kind === 'lob' && (sp.type === 'corner' || sp.type === 'free_kick')) startHeaderDuel(engine, { setPieceType: sp.type });
+  // no wind-up (launched at once): the header duel starts now, else on the contact frame
+  if (afterLaunch && !taker.kickWind) afterLaunch();
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1443,6 +1450,11 @@ function freeKickKeeperAct(engine, keeper) {
     (Math.random() * 2 - 1) * G.REACT_JITTER;
   keeper.gkReadErr = gauss() * G.READ_ERROR * (1.15 - 0.75 * n) * 0.8;
   keeper.trackingShot = true;
+  // ai.js reads this as a free kick: he waits on his toes and throws the dive late, reading the curl as it
+  // bends (before, the long-shot value was a stale one from the last threat, so he flew out at once on a
+  // read without most of the curl and the curler went round him)
+  keeper.gkFreeKickSeq = ball.shotSeq;
+  keeper.gkLongShot = 0;
 }
 
 /** The kick itself (end of the run-up): penalty / direct free kick shot. */
@@ -1784,7 +1796,7 @@ export function updateSetPiece(engine, dt, actions) {
 
   const isHumanTeam = (team) => (engine.isHumanTeam ? engine.isHumanTeam(team) : team === 'red');
   const isCtrl = (id) => (engine.isControlledId ? engine.isControlledId(id) : id === engine.controlledId);
-  const takerActions = actions && (actions.red || actions.blue) ? actions[taker.team] || actions.red : actions;
+  let takerActions = actions && (actions.red || actions.blue) ? actions[taker.team] || actions.red : actions;
   const takerInp = engine.getInput ? engine.getInput(taker.team) : engine.input;
 
   movePlayers(engine, sp, taker, dt);
@@ -1883,11 +1895,38 @@ export function updateSetPiece(engine, dt, actions) {
     return;
   }
 
+  // A human taker who presses before the restart is "ready" (the others still regrouping, or he is still
+  // walking up to the placed ball): the press is kept, and a throw-in or goal kick is then taken as soon as he
+  // has the ball (a quick restart); any other restart plays it the moment it is ready. Before, such a press
+  // was simply dropped ("nie mogę wyrzucić").
+  if (human && !sp.ready && sp.stage === 'placed') {
+    const a = takerActions || {};
+    if (a.passPressed || a.throughPressed || a.lobPressed || a.shootPressed) {
+      sp.queuedPress = {
+        passPressed: Boolean(a.passPressed),
+        throughPressed: Boolean(a.throughPressed),
+        lobPressed: Boolean(a.lobPressed),
+        shootPressed: Boolean(a.shootPressed),
+      };
+    }
+    if (sp.queuedPress && sp.takerSet && QUICK_RESTARTS.has(sp.type)) {
+      sp.ready = true;
+      sp.readyElapsed = 0;
+      sp.idleSec = 0;
+    }
+  }
+
   if (!sp.ready) return;
   sp.readyElapsed += dt;
   sp.idleSec += dt;
 
   if (human) {
+    // a press kept from the regroup counts as this frame's
+    if (sp.queuedPress) {
+      const q = sp.queuedPress;
+      sp.queuedPress = null;
+      takerActions = { ...(takerActions || {}), ...q };
+    }
     // corner routines: S 'Bliższy słupek', A 'Dalszy słupek', W 'Krótko' (D: cross to the aimed team-mate)
     if (sp.type === 'corner' && (takerActions.passPressed || takerActions.lobPressed || takerActions.throughPressed)) {
       const id = takerActions.passPressed ? 'near' : takerActions.lobPressed ? 'far' : 'short';

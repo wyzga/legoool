@@ -95,7 +95,7 @@ export function windKick(engine, p, method, args, spec) {
     born: clockNow(engine),
   };
   // a keeper distributing from his hands keeps it at his chest through the wind-up
-  if (owns && p.isGK && (spec.kind === 'throw' || spec.kind === 'punt') && !(p.gkHoldTimer > 0) && !p.dribbleHold) {
+  if (owns && p.isGK && (spec.kind === 'throw' || spec.kind === 'punt') && !p.dribbleHold) {
     p.dribbleHold = { fwd: W.HANDS_FWD, y: W.HANDS_Y };
     p.kickWind.hands = true;
   }
@@ -194,6 +194,9 @@ export function stepKickWinds(engine, dt) {
     args[args.length - 1] = { ...(args[args.length - 1] || {}), wound: true, woundKind: w.kind };
     if (w.deadBall) ball.pickupCooldown = 0;
     engine[w.method](...args);
+    // what the caller wanted done once the ball is away (setPieces.js: the corner header duel)
+    const after = args[args.length - 1]?.afterLaunch;
+    if (typeof after === 'function') after();
   }
 }
 

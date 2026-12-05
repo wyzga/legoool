@@ -141,13 +141,13 @@ export class SetPieceQteHud {
     const y = Math.min(h - 90, Math.max(110, p ? p.y - (q.k === 'wj' ? 40 : 0) : h * 0.42));
     this.el.qte.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     const s = q.s;
-    const t = this._t;
+    const now = this._t; // (not "t": that is the i18n function this module uses above)
     let k;
-    if (t <= s) k = 1 + (RING_START - 1) * Math.max(0, Math.min(1, (s - t) / Math.max(0.2, s)));
-    else k = Math.max(0.3, 1 - ((t - s) / 0.25) * 0.7);
+    if (now <= s) k = 1 + (RING_START - 1) * Math.max(0, Math.min(1, (s - now) / Math.max(0.2, s)));
+    else k = Math.max(0.3, 1 - ((now - s) / 0.25) * 0.7);
     this.el.closer.style.transform = `translate(-50%, -50%) scale(${k.toFixed(3)})`;
     const good = q.k === 'wj' ? Q.WJ_GOOD : Q.HD_GOOD;
-    this.root.classList.toggle('is-hot', Math.abs(t - s) <= good);
+    this.root.classList.toggle('is-hot', Math.abs(now - s) <= good);
   }
 
   _hide() {

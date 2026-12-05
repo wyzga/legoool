@@ -427,6 +427,13 @@ export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null)
 const LONG_SHOT_FROM = 16;
 const LONG_SHOT_SPAN = 10;
 const LONG_SHOT_DIVE_WINDOW = 0.42; // s before the ball reaches him: when a long-shot dive is thrown
+// Direct free kick (setPieces.js freeKickKeeperAct marks gk.gkFreeKickSeq): he has seen it set up, so he waits
+// on his toes, follows the curl as it bends (FK_CURVE_READ_MIN .. 1 with his rating) and throws the dive in
+// the last FK_DIVE_WINDOW s, timed to put the gloves on the ball (FK_TIMED share of the exact burst).
+const FK_DIVE_WINDOW = 0.3;
+const FK_CURVE_READ_MIN = 0.55;
+const FK_TIMED = 0;
+const FK_SHUFFLE = 0.3; // share of the usual side-step speed while he waits
 
 /**
  * Normalized keeper quality 0..1 from the roster gk stat plus the difficulty bonus.
@@ -778,9 +785,14 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   // so the further out it was struck the quicker / truer his read (gk.gkLongShot is fixed per threat).
   const longShot = gk.gkLongShot || 0;
   const normEff = clamp(norm + 0.35 * longShot, 0, 1);
-  const curveScale =
+  const fkShot = ball.shotInFlight && gk.gkFreeKickSeq != null && gk.gkFreeKickSeq === ball.shotSeq;
+  let curveScale =
     (T.CURVE_READ_MIN + (T.CURVE_READ_MAX - T.CURVE_READ_MIN) * normEff) *
     (finesseShot ? SHOT_STYLE_TUNING.FINESSE_GK_CURVE_READ + (1 - SHOT_STYLE_TUNING.FINESSE_GK_CURVE_READ) * longShot : 1);
+  if (fkShot) curveScale = Math.max(curveScale, FK_CURVE_READ_MIN + (1 - FK_CURVE_READ_MIN) * norm);
+  // how much of the dive is timed to the gloves (long shot / free kick) and when it is thrown
+  const timed = fkShot ? Math.max(longShot, FK_TIMED) : longShot;
+  const diveWindow = fkShot ? FK_DIVE_WINDOW : LONG_SHOT_DIVE_WINDOW;
   const threat = readIncomingThreat(ball, gk, curveScale);
   if (threat) {
     const key = ball.shotInFlight ? `s${ball.shotSeq}` : `t${ball.lastTouchPlayerId}`;
@@ -850,9 +862,10 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
 
     // Long shot still far off: don't throw the dive yet (it would be over before the ball arrives).
     // Shuffle across toward the read point on the toes and only dive inside the last moment.
-    if (longShot > 0 && tLeft > LONG_SHOT_DIVE_WINDOW) {
-      const shuffle = T.BLOCK_SHUFFLE_SPEED * 0.85;
-      const vz = clamp(dz / Math.max(0.15, tLeft - LONG_SHOT_DIVE_WINDOW * 0.6), -shuffle, shuffle);
+    if (timed > 0 && tLeft > diveWindow) {
+      // (a free kick: he is set on his line behind the wall, only a step or two across before the dive)
+      const shuffle = T.BLOCK_SHUFFLE_SPEED * (fkShot ? FK_SHUFFLE : 0.85);
+      const vz = clamp(dz / Math.max(0.15, tLeft - diveWindow * 0.6), -shuffle, shuffle);
       gk.vel.x *= Math.exp(-8 * dt);
       gk.vel.z += (vz - gk.vel.z) * (1 - Math.exp(-14 * dt));
       gk.pos.x += gk.vel.x * dt;
@@ -879,15 +892,15 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     // Keepers explode off the mark: never a lazy dive
     v = clamp(v, vmax * 0.58, vmax);
     const diveDir = Math.sign(dz) || 1;
-    if (longShot > 0) {
-      // Long shot: he has seen it all the way, so time the burst to put the gloves (not the hip) on the ball;
+    if (timed > 0) {
+      // Long shot / free kick: he has seen it all the way, so time the burst to put the gloves (not the hip) on the ball;
       // a ball coming at him high gets a short sideways push-off instead of a dive past it.
       const prog = 0.28 + 0.72 * clamp(tLeft / T.DIVE_STRETCH_SEC, 0, 1);
       const handOff = Math.sin(theta * prog) * L * 0.86;
       const disp = dz - diveDir * handOff;
       const travel = (1 - Math.exp(-k * Math.min(tLeft, T.DIVE_DURATION))) / k;
       const vExact = clamp(disp / travel, -vmax, vmax) * diveDir; // along diveDir (may be a small step back)
-      v = v + (vExact - v) * longShot;
+      v = v + (vExact - v) * timed;
     }
 
     gk.diveDir = diveDir;

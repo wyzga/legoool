@@ -2466,8 +2466,10 @@ export class MatchEngine {
 
     // 1. Keeper saves / claims are resolved earlier each frame by _resolveGoalkeeperContacts (swept capsule test)
 
-    // 2. Steals against the ball carrier (GK hold is protected!)
-    if (currentOwner && !(currentOwner.isGK && currentOwner.gkHoldTimer > 0)) {
+    // 2. Steals against the ball carrier (GK hold is protected! also through the throw / punt wind-up, while the
+    // ball is still in his hands: kickWind.js hands — the AI keeper's hold timer has already run out by then)
+    const gkInHands = currentOwner && currentOwner.isGK && (currentOwner.gkHoldTimer > 0 || currentOwner.kickWind?.hands);
+    if (currentOwner && !gkInHands) {
       if (currentOwner.stealImmuneTimer <= 0) {
         for (const p of this.players) {
           if (p.team === currentOwner.team || p.stunTimer > 0) continue;
@@ -3006,6 +3008,15 @@ export class MatchEngine {
       p.animTime += dt;
       if (p.kickTimer > 0) p.kickTimer = Math.max(0, p.kickTimer - dt);
       if (p.kickWind || p.kickKind) tickKickWind(this, p); // ZAMACH (kickWind.js)
+      // A keeper whose dive was ended from outside (a scripted save in a super / hiper shot sets diveTimer to 0)
+      // must not keep the dive's side: the visual reads diveDir and would leave him lying on his side, arms up
+      if (p.isGK && !p.scripted && !(p.diveTimer > 0) && !(p.gkDownTimer > 0) && (p.diveDir || p.animState === 'dive' || p.gkPose === 'dive')) {
+        p.diveDir = 0;
+        p.gkDiveKind = null;
+        p.gkDiveLift = 0;
+        if (p.animState === 'dive') p.animState = 'idle';
+        if (p.gkPose === 'dive') p.gkPose = null;
+      }
       if (p.tackleTimer > 0) p.tackleTimer = Math.max(0, p.tackleTimer - dt);
       if (p.tackleCooldown > 0) p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - dt);
