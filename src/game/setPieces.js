@@ -39,6 +39,9 @@
 // A corner / free kick crossed in the air starts the header-duel QTE, a human-run wall the wall-jump QTE
 // (setPieceQte.js).
 //
+// SUPER RZUT WOLNY: red's direct free kick with the three SUPER stars: the power bar held full hands it to
+// game/superFreeKick.js (engine.onSuperFreeKick, offline only).
+//
 // Ends change at half time: every spot here is derived from attackDir / ownGoalX / oppGoalX (sides.js).
 
 import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS } from './constants.js';
@@ -1735,6 +1738,12 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
     if (k.charging) {
       k.power = Math.min(1, k.power + dt / T.CHARGE_SEC);
       if (k.power >= 1) k.overT += dt;
+      // SUPER RZUT WOLNY (superFreeKick.js): the bar held full with the three SUPER stars lit is the super free
+      // kick instead of the over-hit. The hook is the local red SuperShot's, so offline only: the online server's
+      // engine has none (and the AI never gets it).
+      if (k.power >= 1 && sp.type === 'free_kick' && !sp.shootout && takerInp.isShootHeld() && engine.onSuperFreeKick?.(taker, sp)) {
+        return;
+      }
       const release = actions.shootReleased || !takerInp.isShootHeld() || k.overT >= T.OVERHOLD_SEC;
       if (release) {
         executePlan(engine, sp, taker, { kind: 'shot', z: k.z, y: k.y, curl: k.curl, power: k.power }, { ai: false });

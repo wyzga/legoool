@@ -173,7 +173,7 @@ export class MatchEngine {
     };
     this._firstTouchBuffers = { red: null, blue: null };
     this._receivePt = { x: 0, z: 0, t: 0 }; // receiver assist scratch (_receivePoint)
-    this._passKind = { seq: -1, kind: null, toX: null, toZ: null }; // what the pass in flight is (ball.flightSeq), for the receiver assist
+    this._passKind = { seq: -1, kind: null, toX: null, toZ: null, lofted: false }; // what the pass in flight is (ball.flightSeq), for the receiver assist
     this.userControlLocks = { red: false, blue: false };
 
     // Set piece state (quick 0.8s reset for throw_in, corner, goal_kick)
@@ -1086,6 +1086,24 @@ export class MatchEngine {
     this._passKind.kind = kind;
     this._passKind.toX = Number.isFinite(toX) ? toX : null;
     this._passKind.toZ = Number.isFinite(toZ) ? toZ : null;
+    this._passKind.lofted = false;
+  }
+
+  /**
+   * Prostopadła górą in flight to this player (still his pass, the same ball flight): his first-time strike
+   * gets the long buffer and the wide volley window (PASS_TUNING.LOFT_FIRST_TIME_* / LOFT_VOLLEY_*, aerials.js).
+   */
+  isLoftedThroughTo(p) {
+    const ball = this.ball;
+    return Boolean(
+      p &&
+        this._passKind.lofted &&
+        this._passKind.kind === 'through' &&
+        this._passKind.seq === (ball.flightSeq || 0) &&
+        ball.passTargetId === p.id &&
+        !ball.ownerId &&
+        !ball.shotInFlight
+    );
   }
 
   /**
@@ -1097,7 +1115,7 @@ export class MatchEngine {
    * height counts too (he has a header / volley armed). Writes `out` { x, z, t } and returns false when he
    * cannot make any point in time (out = the one he is least late for).
    */
-  _receivePoint(player, out, biasX = 0, biasZ = 0, biasSec = 0, headers = false, throughTarget = null) {
+  _receivePoint(player, out, biasX = 0, biasZ = 0, biasSec = 0, headers = false, throughTarget = null, maxY = null) {
     const R = RECEIVE_TUNING;
     const ball = this.ball;
     const h = R.PRED_STEP;
@@ -1158,7 +1176,7 @@ export class MatchEngine {
         }
       }
       if (Math.abs(x) > maxX || Math.abs(z) > maxZ) break; // running out of play: the last point inside stands
-      const low = y <= R.MAX_Y && !(vy > 3.5 && y > 0.95);
+      const low = y <= (maxY ?? R.MAX_Y) && !(vy > 3.5 && y > 0.95);
       const head = headers && vy < 0 && y >= AERIAL_TUNING.HEAD_BAND_MIN + 0.1 && y <= AERIAL_TUNING.HEAD_BAND_MAX - 0.2;
       if (low || head) {
         const dx = x - player.pos.x;
@@ -1228,7 +1246,13 @@ export class MatchEngine {
     const armed = Boolean(active.aerialIntent || this._firstTouchBuffers[team]?.playerId === active.id);
     const pt = this._receivePt;
     const throughTarget = isThrough ? { x: this._passKind.toX, z: this._passKind.toZ } : null;
-    const inTime = this._receivePoint(active, pt, bx, bz, bias, armed, throughTarget);
+    // prostopadła górą with a shot armed: he runs onto the drop (meets it in the air, not after the bounce)
+    const ftb = this._firstTouchBuffers[team];
+    const loftShotY =
+      isThrough && ftb?.playerId === active.id && ftb.kind === 'shoot' && this.isLoftedThroughTo(active)
+        ? PASS_TUNING.LOFT_RECEIVE_MAX_Y
+        : null;
+    const inTime = this._receivePoint(active, pt, bx, bz, bias, armed, throughTarget, loftShotY);
     const d = Math.hypot(pt.x - active.pos.x, pt.z - active.pos.z);
     movePlayerToward(active, pt.x, pt.z, dt, {
       sprint: (sprinting || isThrough || !inTime || d > R.SPRINT_DIST) && active.stamina > 0.1,
@@ -1381,6 +1405,7 @@ export class MatchEngine {
     });
     // a through ball for the receiver assist (he runs onto the landing spot), heard and counted as a lob
     this._markPass('through', lx, lz);
+    this._passKind.lofted = true; // (his first-time strike: isLoftedThroughTo)
 
     if (this.isHumanTeam(passer.team) && target && !target.isGK) {
       this._setControlled(target.id, passer.team);
@@ -2168,6 +2193,8 @@ export class MatchEngine {
       const aimX = move.active ? move.x : Math.sin(active.yaw);
       const aimZ = move.active ? move.z : Math.cos(active.yaw);
       const bufSec = TACKLE_TUNING.FIRST_TOUCH_BUFFER_SEC;
+      // prostopadła górą: a strike pressed early in its long flight is still on when it drops
+      const shotBufSec = this.isLoftedThroughTo(active) ? Math.max(bufSec, PASS_TUNING.LOFT_FIRST_TIME_BUF_SEC) : bufSec;
       if (actions.passPressed) {
         this._firstTouchBuffers[team] = { playerId: active.id, kind: 'pass', aimX, aimZ, timer: bufSec };
         this._resetShotCharge(team);
@@ -2207,7 +2234,7 @@ export class MatchEngine {
           stick: move.active, // aerials.js: an aimed header / volley
           charge: ch.value,
           finesse: Boolean(ch.finesse || inp.isFinesseHeld?.()),
-          timer: bufSec,
+          timer: shotBufSec,
         };
         if (actions.shootReleased || !inp.isShootHeld()) {
           // Keep the charged shot queued until the ball arrives at his boot!

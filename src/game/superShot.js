@@ -55,6 +55,11 @@
 // 'post' | 'bar' | 'save' | null), autoRajd('hit' | 'miss' | [true, false, ...] | null), forceRisk('goal' | 'save' |
 // 'post' | 'bar' | 'wide' | 'over' | null), sway(false: the reticle holds still)).
 //
+// SUPER RZUT WOLNY (game/superFreeKick.js): with the stars lit at red's direct free kick, holding the free kick's
+// power bar full engages this class from the set piece (engine.onSuperFreeKick): the same aim, then the 'fkrun'
+// run-up, the strike from the spot, the wall smashed (heads off), the keeper and the net broken (variant 'fk').
+// Debug (?debug=1): window.__superShot.freeKick(dist, z) sets one up for red, forceRisk('goal' | 'save' | 'post').
+//
 // The class is also the base of the rival's (blue AI) super shot at our goal — rivalSuperShot.js:
 // constructed with team 'blue' (+ the red instance's fx / sfx / hud shared), it overrides the stars,
 // the trigger, the non-interactive aim and the keeper contact (SUPER OBRONA), via the small hooks
@@ -75,6 +80,23 @@ import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan,
 import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET } from './superQte.js';
 import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, riskOdds, isSuperMiss, pullStep, SUPER_RISK_TUNING } from './superShotRisk.js';
 import { SuperQteHud } from '../ui/superQteHud.js';
+import {
+  fkReady,
+  fkEngage,
+  fkFire,
+  fkBallSpot,
+  fkStep,
+  fkPose,
+  fkStrikeFx,
+  fkUpdate,
+  fkFlightScale,
+  fkWantsCut,
+  fkCamera,
+  fkOnGoal,
+  fkStandUp,
+  fkReset,
+  fkStatus,
+} from './superFreeKick.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 import { t, t as tr } from '../i18n.js';
 
@@ -138,10 +160,10 @@ const CORNERS = [
   { y: T.TARGET_Y_MIN, z: -T.TARGET_Z_MAX },
 ];
 
-const PRE_GOAL = new Set(['aim', 'legend', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2', 'rajd']);
+const PRE_GOAL = new Set(['aim', 'legend', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2', 'rajd', 'fkrun']);
 // the shot's own build-up phases (classic wind-up, superShotVariants.js juggle / one-two, the legend's run):
 // keeper scripted, world slowed
-const BUILD_UP = new Set(['legend', 'windup', 'strike', 'juggle', 'one2', 'rajd']);
+const BUILD_UP = new Set(['legend', 'windup', 'strike', 'juggle', 'one2', 'rajd', 'fkrun']);
 // share of LEGENDA shots that are the RAJD LEGENDY instead of the ATOMOWE UDERZENIE
 const RAJD_CHANCE = 0.5;
 
@@ -198,6 +220,8 @@ export class SuperShot {
     this._sway = null;
     this._swayOn = true;
     this._shown = { y: 0, z: 0 };
+    this._fk = null; // SUPER RZUT WOLNY in progress (superFreeKick.js)
+    this._fkHeads = null; // its wall heads (scene/superFreeKickFx.js), made on the first one
 
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
@@ -210,6 +234,9 @@ export class SuperShot {
 
     if (human) {
       engine.onFullCharge = (player) => this._tryEngage(player);
+      // the free kick's power bar held full with the stars (setPieces.js; offline only: the online server's
+      // engine runs the set pieces and has no such hook)
+      engine.onSuperFreeKick = (taker, sp) => fkEngage(this, taker, sp);
       this.hud.setStars(this.stars, this.stars >= T.STARS);
     if (this.team === 'red') {
       this.world.superShotReady = false;
@@ -318,7 +345,23 @@ export class SuperShot {
       rajdRes: this._rajdPlan ? this._rajdPlan.res.slice() : null,
       rajdFinale: this._rajdFinale?.tier || null,
       rajdPrompt: this._rajdJudge && this._rajdPlan ? this._rajdJudge.current(this.t) : -1,
+      fk: fkStatus(this),
     };
+  }
+
+  /**
+   * Debug: a direct free kick for red `dist` from the goal centre, `z` across (then: fill(), hold D to the
+   * full bar, confirm with D; or fire() in the aim).
+   */
+  freeKick(dist = 17, z = 3) {
+    const e = this.engine;
+    if (this.phase !== 'idle' || e.phase !== 'playing') return false;
+    const D = attackDir('red');
+    const x = D * (HL - Math.max(6, Math.min(21, dist)));
+    const fouler = e.players.find((p) => p.team === 'blue' && !p.isGK);
+    const victim = e.players.find((p) => p.team === 'red' && !p.isGK);
+    e._setupSetPiece?.({ type: 'free_kick', team: 'red', pos: { x, z }, foul: { foulerId: fouler?.id, victimId: victim?.id } });
+    return e.setPiece?.type || null;
   }
 
   /** Debug: press the atomic volley automatically `off` s (real) after the sweet spot (negative = early); null = off. */
@@ -340,7 +383,10 @@ export class SuperShot {
     return this._autoRajd;
   }
 
-  /** Debug: the aim's outcome whatever the release point ('goal' | 'save' | 'post' | 'bar' | 'wide' | 'over'; null = rolled). */
+  /**
+   * Debug: the aim's outcome whatever the release point ('goal' | 'save' | 'post' | 'bar' | 'wide' | 'over'; null =
+   * rolled). The super free kick takes 'goal' / 'save' / 'post'.
+   */
   forceRisk(o) {
     this._forcedRisk = ['goal', 'save', 'post', 'bar', 'wide', 'over'].includes(o) ? o : null;
     return this._forcedRisk;
@@ -634,6 +680,7 @@ export class SuperShot {
   // Ballistics: solve a real launch that crosses the goal line at (ty, tz)
   // ===========================================================================
   _ballFrom(out) {
+    if (this._fk) return fkBallSpot(this, out); // the free kick: on its spot
     const s = this.shooter;
     const b = this.engine.ball;
     const fx = this.GX - s.pos.x;
@@ -766,6 +813,11 @@ export class SuperShot {
     this.gkZ0 = rushed ? clamp(gk.pos.z, -6, 6) : 0;
     // a keeper smothering at the shooter's feet is reset to a stance a few metres out (hidden by the camera cut)
     if (rushed) gk.pos.x = this.gkX;
+    if (this._fk) {
+      // SUPER RZUT WOLNY: its own outcome, run-up and wall (superFreeKick.js)
+      fkFire(this);
+      return;
+    }
     this._hideOccluders(s);
 
     // the look of this one (red only): classic wind-up, keepy-ups + leap, or a one-two and a volley;
@@ -1184,6 +1236,10 @@ export class SuperShot {
   }
 
   _holdBall() {
+    if (this._fk) {
+      fkBallSpot(this);
+      return;
+    }
     const s = this.shooter;
     const b = this.engine.ball;
     s.vel.x = 0;
@@ -1455,6 +1511,8 @@ export class SuperShot {
       pitch = lerp(-0.22, 0.32, e);
       roll = lerp(-0.08, 0.06, e);
       lift = lerp(0.12, 0.25, e);
+    } else if (ph === 'fkrun') {
+      ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = fkPose(this));
     } else if (ph === 'rajd') {
       this._poseRajdShooter(v);
       return;
@@ -1537,7 +1595,7 @@ export class SuperShot {
     const vv = vx * vx + vz * vz || 1;
     this._hidden = [];
     for (const p of this.engine.players) {
-      if (p === s) continue;
+      if (p === s || this._fk?.wallSet.has(p.id)) continue;
       const t = clamp(((p.pos.x - cx) * vx + (p.pos.z - cz) * vz) / vv, 0, 1);
       if (t > 0.8) continue; // level with / behind the shooter: stays in frame naturally
       // anyone inside the (wide, letterboxed) view cone in front of the shooter
@@ -1568,7 +1626,7 @@ export class SuperShot {
     // (the juggler is still up in the air in front of this camera: he goes too)
     const hideShooter = this.variant === 'juggle';
     for (const p of this.engine.players) {
-      if ((p === this.shooter && !hideShooter) || p === this.gk) continue;
+      if ((p === this.shooter && !hideShooter) || p === this.gk || this._fk?.wallSet.has(p.id)) continue;
       const u = (p.pos.x - cx) * vx + (p.pos.z - cz) * vz;
       if (u < -1 || u > len) continue;
       const d = Math.abs((p.pos.x - cx) * -vz + (p.pos.z - cz) * vx);
@@ -1643,6 +1701,7 @@ export class SuperShot {
         ts = T.WINDUP_TIME_SCALE;
         if (this.t >= T.STRIKE_SEC) {
           this._launch();
+          if (this._fk) fkStrikeFx(this);
           this.phase = 'freeze';
           this.t = 0;
           ts = 0;
@@ -1653,6 +1712,11 @@ export class SuperShot {
         e.input.consumeActions();
         ts = T.WINDUP_TIME_SCALE;
         this._legendStep();
+        break;
+      case 'fkrun':
+        e.input.consumeActions();
+        ts = fkStep(this);
+        if (this.phase === 'strike') ts = T.WINDUP_TIME_SCALE;
         break;
       case 'rajd':
         e.input.consumeActions();
@@ -1707,6 +1771,8 @@ export class SuperShot {
 
   /** Time scale during the ball flight (rivalSuperShot.js adds its save QTE here; acts = this frame's presses). */
   _flightScale(d) {
+    const fkTs = this._fk ? fkFlightScale(this) : null; // the free kick's hit-stop / slow motion on the wall
+    if (fkTs != null) return fkTs;
     if (!this.contacted) {
       const p = this._progress();
       return p < T.CUT_TO_REVERSE ? T.CHASE_TIME_SCALE : lerp(T.CHASE_TIME_SCALE, T.CONTACT_TIME_SCALE, smooth(T.CUT_TO_REVERSE, 1, p));
@@ -1749,6 +1815,7 @@ export class SuperShot {
     const simDt = paused ? 0 : d * this.timeScale;
 
     if (!paused) {
+      if (this._fk) fkUpdate(this, d, simDt); // the wall, its heads, the ball through the net
       if (this.phase === 'flight' && this._atomOut && this._atomOut !== 'goal') {
         this._atomMissStep(d);
       } else if (this.phase === 'flight') {
@@ -1790,13 +1857,15 @@ export class SuperShot {
     this._trackPossession(state);
     this._lastCtrl = this.engine.controlledId;
     const ready = this._ready(state);
-    const info = ready ? this.engine.getGamepadInfo?.() : null;
-    this.world.superShotReady = Boolean(ready);
+    const fkOn = !ready && fkReady(this); // SUPER RZUT WOLNY on offer (superFreeKick.js)
+    const info = ready || fkOn ? this.engine.getGamepadInfo?.() : null;
+    this.world.superShotReady = Boolean(ready || fkOn);
     this.hud.setStars(this.stars, this.stars >= T.STARS);
     this.hud.setInZone(
-      Boolean(ready),
+      Boolean(ready || fkOn),
       this.engine.input?.lastInputSource || 'keyboard',
-      Boolean(info?.isPlayStation)
+      Boolean(info?.isPlayStation),
+      fkOn ? 'fk' : null
     );
     this.hud.setArmed(Boolean(ready && this.engine.chargingShot));
     if (this._fxLinger) {
@@ -1973,6 +2042,7 @@ export class SuperShot {
 
   /** Keep the ball in the net after the goal (no bounce back out onto the pitch). */
   _settleBallInNet() {
+    if (this._fk?.net) return; // the super free kick tore through it: superFreeKick.js places the ball
     const b = this.engine.ball;
     const D = this.D;
     if (b.ownerId || D * b.pos.x < HL - 0.6) return;
@@ -2002,8 +2072,10 @@ export class SuperShot {
     const D = this.D;
     // (the legend's run ends in a bomb: the net always tears)
     const rajd = this.variant === 'rajd';
-    const gain = rajd ? 3.6 : 2.8;
-    this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.target.y, z: this.target.z }, gain, { tear: rajd || Math.random() < NET_TEAR_CHANCE });
+    const fk = Boolean(this._fk); // the super free kick: always through the net
+    const gain = rajd || fk ? 3.6 : 2.8;
+    this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.target.y, z: this.target.z }, gain, { tear: rajd || fk || Math.random() < NET_TEAR_CHANCE });
+    if (fk) fkOnGoal(this);
     if (rajd) {
       this.matchAudio?.playNetSwish?.(1);
       this.fx.shake(0.6);
@@ -2036,6 +2108,7 @@ export class SuperShot {
     this._releaseShooterPose();
     // the run's beaten defenders get up, their legs zip back into the sockets
     this.rajdFx.reattach();
+    fkStandUp(this); // the free kick's wall gets up (heads back at the kickoff)
     this._rajdRelease();
     this.phase = 'outro';
     this.timeScale = 1;
@@ -2055,6 +2128,7 @@ export class SuperShot {
 
   _resetActors() {
     this._showOccluders();
+    fkReset(this); // the free kick's wall: up, heads back on
     const gk = this.gk;
     if (gk) {
       gk.scripted = false;
@@ -2142,7 +2216,9 @@ export class SuperShot {
     const pos = this._camPos;
     const look = this._camLook;
 
-    if (ph === 'rajd') {
+    if (this._fk && fkCamera(this, pos, look)) {
+      // superFreeKick.js placed the camera (the run-up, the wall)
+    } else if (ph === 'rajd') {
       const plan = this._rajdPlan;
       const c = legendRunCamera(plan, this.t, this._rajdFrame || legendRunFrame(plan, this.t), L, { pos, look });
       if (c.shot !== this._rajdShot) {
@@ -2212,7 +2288,7 @@ export class SuperShot {
       const bv = this.engine.ball.vel;
       const h = Math.hypot(bv.x, bv.z) || 1;
       const p = this._progress();
-      if (!this.cut && p >= T.CUT_TO_REVERSE) {
+      if (!this.cut && (this._fk ? fkWantsCut(this, p, T.CUT_TO_REVERSE) : p >= T.CUT_TO_REVERSE)) {
         this.cut = true;
         this.world.postfx?.pulse('cut', 0.6);
         this._releaseShooterPose();
@@ -2252,6 +2328,8 @@ export class SuperShot {
   dispose() {
     this.cancel();
     if (this.engine.onFullCharge) this.engine.onFullCharge = null;
+    if (this.engine.onSuperFreeKick) this.engine.onSuperFreeKick = null;
+    this._fkHeads?.dispose();
     this.fx.dispose();
     this.hud.dispose();
     this.qteHud?.dispose();

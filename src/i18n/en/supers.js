@@ -15,6 +15,13 @@ export default {
   Celuj: 'Aim',
   'Zatwierdź strzał': 'Confirm shot',
 
+  // super free kick (game/superFreeKick.js, ui/superShotHud.js)
+  'Super rzut wolny gotowy': 'Super free kick ready',
+  'do pełna': 'to full',
+  'Super rzut wolny!': 'Super free kick!',
+  'Przez mur, bramkarza i siatkę!': 'Through the wall, the keeper and the net!',
+  'Mur rozbity!': 'Wall smashed!',
+
   // super shot looks (game/superShotPaths.js SHOT_CHOICE_NAMES / VARIANT_WORDS)
   Klasyczny: 'Classic',
   'Atomowe uderzenie': 'Atomic strike',

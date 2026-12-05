@@ -113,22 +113,31 @@ export class SuperShotHud {
     }
   }
 
-  /** Player has 3 stars AND ball inside valid Super Shot firing range -> unmistakable live signal! */
-  setInZone(on, device = 'keyboard', isPlayStation = false) {
+  /**
+   * Player has 3 stars AND ball inside valid Super Shot firing range -> unmistakable live signal!
+   * mode 'fk': our direct free kick with the stars lit (game/superFreeKick.js): "Super rzut wolny gotowy ·
+   * Przytrzymaj D do pełna" (the free kick's power bar held full).
+   */
+  setInZone(on, device = 'keyboard', isPlayStation = false, mode = null) {
     const active = Boolean(on);
     if (active) {
       const d = device || 'keyboard';
-      const key = `${d}:${isPlayStation}`;
+      const fk = mode === 'fk';
+      const key = `${d}:${isPlayStation}:${fk}`;
       if (key !== this._zoneDevice) {
         this._zoneDevice = key;
+        const text = this.layer.querySelector('.ss-zone-text');
+        if (text) text.textContent = fk ? t('Super rzut wolny gotowy') : t('Super strzał gotowy');
+        this.el['zone-pill']?.classList.toggle('is-fk', fk);
         const prompt = this.el['zone-prompt'];
+        const full = fk ? ` ${t('do pełna')}` : '';
         if (prompt) {
           if (d === 'touch') {
-            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} <span class="ss-touch-btn">${t('Strzał')}</span>`;
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} <span class="ss-touch-btn">${t('Strzał')}</span>${full}`;
           } else if (d === 'gamepad') {
-            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${padGlyph('x', isPlayStation)}`;
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${padGlyph('x', isPlayStation)}${full}`;
           } else {
-            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${keyCap('D')}`;
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${keyCap('D')}${full}`;
           }
         }
       }

@@ -356,6 +356,16 @@ export const PASS_TUNING = Object.freeze({
   LOFT_SLACK_SEC: 0.4,
   LOFT_SPREAD: 2.6, // landing error (m) at accuracy 0
   LOFT_LAND_CHECK: 0.42, // backspin: share of its ground speed the ball keeps at the first bounce
+  // ...and its receiver striking it first time (shoot pressed / held before it lands): the press is kept for
+  // the whole flight (the 1.6 s first-touch buffer ran out mid-air, so he trapped it), and aerials.js takes
+  // it on the full or on the half-volley with a wider window (LOFT_VOLLEY_*) instead of the pickup
+  LOFT_FIRST_TIME_BUF_SEC: 3.6,
+  LOFT_VOLLEY_Y_MAX: 2.05, // ball centre: a higher contact than the plain volley (1.85)
+  LOFT_VOLLEY_REACH: 2.2, // horizontal ball-to-body reach (plain volley 1.7)
+  LOFT_VOLLEY_MIN_SPEED: 1.2, // horizontal ball speed (the backspin bounce kills most of it; plain 4.5)
+  LOFT_HALF_VOLLEY_Y_MAX: 1.25, // after the bounce: a rising ball struck up to this high (the half-volley)
+  LOFT_VOLLEY_GOAL_DIST: 30, // from the goal (plain volley 24)
+  LOFT_RECEIVE_MAX_Y: 1.95, // receiver assist: meeting points up to this high count (he runs onto the drop)
   // Driven long pass: when the pass needs more than MAX_SPEED the launch gets lift, up to DRIVEN_VY once it is
   // DRIVEN_SPAN u/s short (kept under the volley height of aerials.js: a low skimming ball, not a lob)
   DRIVEN_VY: 2.2,

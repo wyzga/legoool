@@ -14,6 +14,11 @@
 //   the goal at his back (BICYCLE_DOT). Struck like a volley (bicycle: less precise); he lands on his
 //   back / side and gets up (SCISSOR_SEC / BICYCLE_SEC, the AI and the controls skip him meanwhile).
 //
+// - Prostopadła górą (lofted through ball): its receiver with a shot armed (the long first-touch buffer,
+//   PASS_TUNING.LOFT_FIRST_TIME_BUF_SEC) gets a wider window (PASS_TUNING.LOFT_VOLLEY_*): a higher contact, more
+//   reach (he lunges at it), a slower ball and the rising half-volley after its backspin bounce, so he strikes
+//   it first time instead of trapping it. The strike itself (placement error, pace) is the plain volley's.
+//
 // Who goes for it: AI players decide themselves (attackers in the zone at goal, defenders clear their
 // lines). The human's controlled player: D / pad X (shoot) or S / A while the ball is in the air arms the
 // attempt (aerialIntent, or the first-touch buffer when it is his pass): shoot = at goal, pass = header
@@ -23,7 +28,7 @@
 // Engine hooks (matchEngine.js): stepAerials(engine, dt) before the ball pickup each 'playing' frame,
 // players with p.aerial are skipped by the AI and the user controls (the jump moves them), snapshot
 // `aerial: { kind, t, contactT, side }` (playerMesh.js AERIALS poses) and pos.y += airY.
-import { PITCH, MATCH_TIMINGS, FEEL_TUNING } from './constants.js';
+import { PITCH, MATCH_TIMINGS, FEEL_TUNING, PASS_TUNING } from './constants.js';
 import { launchBall, predictBallCrossing, clamp, GRAVITY, AIR_DRAG } from './physics.js';
 import { attackDir, oppGoalX, ownGoalX } from './sides.js';
 import { yawFromDir } from './ai.js';
@@ -192,12 +197,19 @@ function decide(engine, p, ball, kind) {
     const intent = humanIntent(engine, p);
     if (intent) {
       if (kind === 'header') {
-        if (intent.kind === 'shoot') return { action: zone ? 'goal' : !ownBall && inOwnHalf(p) ? 'clear' : 'flick', intent };
+        if (intent.kind === 'shoot') {
+          if (zone) return { action: 'goal', intent };
+          // prostopadła górą out of heading range: no flick (it ate the strike and he then took the ball
+          // down); he lets it drop and hits it on the (half-)volley (loftedVolley)
+          if (engine.isLoftedThroughTo?.(p)) return null;
+          return { action: !ownBall && inOwnHalf(p) ? 'clear' : 'flick', intent };
+        }
         return { action: 'flick', intent };
       }
       if (intent.kind !== 'shoot') return null; // a pass press on a low ball: the normal first touch
       const distGoal = Math.hypot(oppGoalX(p.team) - p.pos.x, p.pos.z);
-      if (kind === 'volley' && distGoal < 24) return { action: 'goal', intent };
+      const volleyDist = engine.isLoftedThroughTo?.(p) ? PASS_TUNING.LOFT_VOLLEY_GOAL_DIST : 24;
+      if (kind === 'volley' && distGoal < volleyDist) return { action: 'goal', intent };
       if (kind === 'dive' && zone) return { action: 'goal', intent };
       return null;
     }
@@ -550,8 +562,12 @@ export function stepAerials(engine, dt) {
 
   // 2. take-offs and first-time volleys
   const hs = Math.hypot(ball.vel.x, ball.vel.z);
-  if (hs < T.MIN_BALL_SPEED || ball.pos.y < T.VOLLEY_Y_MIN - 0.1) return;
+  // prostopadła górą: its receiver with a shot armed (a slow ball after the backspin bounce still counts)
+  const loft = loftedStriker(engine, ball);
+  if ((hs < T.MIN_BALL_SPEED && !loft) || ball.pos.y < T.VOLLEY_Y_MIN - 0.1) return;
   if (ball.shotInFlight && hs > 24) return; // a hard shot: blocks are the pickup's job
+  if (loft && loftedVolley(engine, loft, ball, hs)) return;
+  if (hs < T.MIN_BALL_SPEED) return;
   predictFlight(ball);
   if (!pred.length) return;
   for (const p of engine.players) {
@@ -627,6 +643,46 @@ export function stepAerials(engine, dt) {
       if (plan) startAerial(engine, p, 'dive', pass, plan);
     }
   }
+}
+
+/** The human's receiver of a lofted through ball with a shot armed (press / buffer), or null. */
+function loftedStriker(engine, ball) {
+  if (ball.ownerId || ball.shotInFlight || ball.passTargetId == null) return null;
+  const p = engine.players.find((q) => q.id === ball.passTargetId);
+  if (!p || p.isGK || !engine.isControlledId(p.id) || !engine.isLoftedThroughTo?.(p)) return null;
+  if (!canAct(engine, p, ball)) return null;
+  return humanIntent(engine, p)?.kind === 'shoot' ? p : null;
+}
+
+/**
+ * Prostopadła górą struck first time (PASS_TUNING.LOFT_VOLLEY_*): on the full as it drops (a higher contact
+ * than the plain volley) or on the half-volley as it rises off the bounce, from a little further away (he
+ * lunges onto it). Returns true when he struck it.
+ */
+function loftedVolley(engine, p, ball, hs) {
+  const P = PASS_TUNING;
+  const y = ball.pos.y;
+  const near = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
+  if (near > P.LOFT_VOLLEY_REACH || hs < P.LOFT_VOLLEY_MIN_SPEED) return false;
+  if (y < T.VOLLEY_Y_MIN || y > P.LOFT_VOLLEY_Y_MAX) return false;
+  const dropping = ball.vel.y < 1.0;
+  const halfVolley = !dropping && y <= P.LOFT_HALF_VOLLEY_Y_MAX;
+  if (!dropping && !halfVolley) return false;
+  const plan = decide(engine, p, ball, 'volley');
+  if (plan?.action !== 'goal') return false;
+  // the lunge: he stretches onto it (the strike launches the ball from where it is, at most ~1 m off his boot)
+  if (near > 1.0) {
+    const k = (near - 0.95) / near;
+    p.pos.x += (ball.pos.x - p.pos.x) * k;
+    p.pos.z += (ball.pos.z - p.pos.z) * k;
+  }
+  p.aerialIntent = null;
+  if (engine._firstTouchBuffers?.[p.team]?.playerId === p.id) engine._firstTouchBuffers[p.team] = null;
+  engine._resetShotCharge?.(p.team);
+  shotAtGoal(engine, p, 'volley', plan.intent);
+  p.aerialCd = T.CD_SEC;
+  engine._emitEvent({ type: 'aerial', kind: 'volley', action: 'goal', team: p.team, playerId: p.id, pos: { ...ball.pos } });
+  return true;
 }
 
 /**
