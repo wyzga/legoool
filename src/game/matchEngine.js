@@ -3324,7 +3324,10 @@ export class MatchEngine {
       return;
     }
 
-    if (phys.outOfBounds) {
+    // a throw-in winding up holds the ball over the taker's head, behind the touchline he stands on: it is
+    // in his hands, not out of play (it was read as out again and the same throw-in restarted forever)
+    const throwInHeld = this.players.some((p) => p.kickWind?.deadBall && p.kickWind.kind === 'throwin');
+    if (phys.outOfBounds && !throwInHeld) {
       this._setupSetPiece(phys.outOfBounds);
       return;
     }
