@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StadiumCrowd } from './crowd.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.js';
@@ -208,6 +209,37 @@ function createNetTexture() {
 }
 
 class AnimatedGoal {
+  /** Bake the static frame meshes built so far into one mesh per material (+ shadow flag). */
+  _mergeFrame() {
+    const parts = this.group.children.filter((c) => c.isMesh);
+    const groups = new Map();
+    for (const m of parts) {
+      const key = m.material.uuid + (m.castShadow ? '|s' : '') + (m.receiveShadow ? '|r' : '');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(m);
+    }
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const geos = list.map((m) => {
+        m.updateMatrix();
+        const g = m.geometry.clone().applyMatrix4(m.matrix);
+        return g;
+      });
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, list[0].material);
+      mesh.castShadow = list[0].castShadow;
+      mesh.receiveShadow = list[0].receiveShadow;
+      mesh.matrixAutoUpdate = false;
+      for (const m of list) {
+        this.group.remove(m);
+        m.geometry.dispose();
+      }
+      this.group.add(mesh);
+    }
+  }
+
   constructor(side, netTex) {
     this.side = side; // -1 = left (X=-30), +1 = right (X=+30)
     this.group = new THREE.Group();
@@ -284,6 +316,10 @@ class AnimatedGoal {
     addBar(bBotL, bBotR, 0.07, backSupportMat, false);
     addBar(pBotL, bBotL, 0.07, backSupportMat, false);
     addBar(pBotR, bBotR, 0.07, backSupportMat, false);
+
+    // The frame never moves: its 15 bars, joints and collars become one mesh per material (3 draw calls
+    // instead of 15, and one shadow caster instead of 5)
+    this._mergeFrame();
 
     // Animated dynamic net panels (ripple: triggerRipple / update; torn by some super shots: _startTear)
     this.netPanels = [];
@@ -922,6 +958,12 @@ export class NightStadium {
         if (mats.every((m) => m && !m.transparent)) node.renderOrder = 1;
       });
 
+      // nothing in the model moves: its local matrices are final (no per-frame compose for ~80 nodes)
+      model.updateMatrixWorld(true);
+      model.traverse((node) => {
+        node.matrixAutoUpdate = false;
+      });
+
       this.stadiumModel = model;
       this.group.add(model);
     } catch (err) {
@@ -1221,7 +1263,7 @@ export class NightStadium {
       if (culledAny) {
         const IndexArr = posAttr.count > 65535 ? Uint32Array : Uint16Array;
         const matchIndex = new THREE.BufferAttribute(new IndexArr(kept), 1);
-        this.cutawayEntries.push({ geo, fullIndex, matchIndex });
+        this.cutawayEntries.push({ geo, fullIndex, matchIndex, mesh: node });
       }
     });
   }
@@ -1231,6 +1273,16 @@ export class NightStadium {
     this.matchCutawayActive = next;
     for (const entry of this.cutawayEntries) {
       entry.geo.setIndex(next ? entry.matchIndex : entry.fullIndex);
+      // cut away completely (a camera-side-only mesh): no empty draw call for it
+      if (entry.mesh && entry.matchIndex.count === 0) {
+        if (next && entry.mesh.visible) {
+          entry.mesh.visible = false;
+          entry.hiddenEmpty = true;
+        } else if (!next && entry.hiddenEmpty) {
+          entry.mesh.visible = true;
+          entry.hiddenEmpty = false;
+        }
+      }
     }
     for (const obj of this.cutawayObjects) {
       obj.visible = !next;
@@ -1685,6 +1737,20 @@ export class NightStadium {
     const changed = low !== this._lowLighting || lightsChanged || shadowResized;
     this._lowLighting = low;
     return { changed, lightsChanged, shadowResized };
+  }
+
+  /**
+   * Real-time shadows on / off (the last automatic step on very slow devices, world.js): without them the
+   * figures keep their soft blob shadow on the turf, and the whole shadow pass is saved.
+   */
+  setShadowsEnabled(on) {
+    if (!this.keyLight || this.keyLight.castShadow === Boolean(on)) return false;
+    this.keyLight.castShadow = Boolean(on);
+    if (!on && this.keyLight.shadow?.map) {
+      this.keyLight.shadow.map.dispose();
+      this.keyLight.shadow.map = null;
+    }
+    return true;
   }
 
   dispose(scene) {

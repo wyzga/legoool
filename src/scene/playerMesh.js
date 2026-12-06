@@ -55,6 +55,14 @@ const KIT_BASE_HEX = {
 
 const GK_GLOVE_HEX = '#1B2028';
 
+// The soft blob under every figure. With the real-time shadows on it only grounds the feet; when they are
+// switched off (the last automatic step on very slow devices, world.js) it is the figure's whole shadow:
+// darker and lifted clear of the pitch studs.
+let BLOB_SHADOW_STRONG = false;
+export function setBlobShadowStrong(on) {
+  BLOB_SHADOW_STRONG = Boolean(on);
+}
+
 function createSoftShadowTex() {
   const size = 96;
   const canvas = document.createElement('canvas');
@@ -1848,7 +1856,8 @@ export class LegoPlayerVisual {
     const lift = Math.max(0, bodyY + py);
     const shScale = 1 + lift * 0.25;
     this.shadowMesh.scale.set(shScale, shScale, 1);
-    this.shadowMat.opacity = 0.52 / (1 + lift * 0.55);
+    this.shadowMat.opacity = (BLOB_SHADOW_STRONG ? 1 : 0.52) / (1 + lift * 0.55);
+    this.shadowMesh.position.y = BLOB_SHADOW_STRONG ? 0.055 : 0.02;
 
     // Controlled player indicator ring + shot-power arc + Super Shot / Super Odbiór in-range aura
     const isCtrl = Boolean(state.isControlled);

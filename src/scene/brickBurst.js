@@ -948,11 +948,19 @@ export class BrickBurst {
     // pop text follows its world anchor on screen
     if (this.popLayer) {
       const show = Boolean(matchState);
-      this.popLayer.style.visibility = show ? '' : 'hidden';
-      const w = this.popLayer.clientWidth;
-      const h = this.popLayer.clientHeight;
+      if (show !== this._popShown) {
+        this._popShown = show;
+        this.popLayer.style.visibility = show ? '' : 'hidden';
+      }
+      // the layer's size is read only while a pop is on screen (reading it forces a layout of the HUD)
+      let w = 0;
+      let h = 0;
       for (const p of this.pops) {
         if (!p.active) continue;
+        if (!w) {
+          w = this.popLayer.clientWidth;
+          h = this.popLayer.clientHeight;
+        }
         p.t += realStep;
         if (p.t >= BRICK_FX.POP_SEC || !camera) {
           p.active = false;

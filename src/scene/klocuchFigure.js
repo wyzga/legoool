@@ -191,6 +191,18 @@ function edgeStops(len, r, seg, mid) {
 
 const _geoCache = new Map();
 
+// Figure detail (world.js: 0.5 on phones / weak GPUs): scales the segments of every rounded edge, cylinder
+// and sphere of a figure built from now on. Half detail is about a third of the triangles; at the size a
+// figure has on a small or low-resolution screen the rounder edges cannot be told apart.
+let DETAIL = 1;
+export function setKlocuchDetail(k) {
+  DETAIL = Math.max(0.4, Math.min(1, Number(k) || 1));
+}
+export function getKlocuchDetail() {
+  return DETAIL;
+}
+const dseg = (n, min = 2) => (DETAIL >= 1 ? n : Math.max(min, Math.round(n * DETAIL)));
+
 /**
  * @param {number} w @param {number} h @param {number} d @param {number} r corner radius
  * @param {Array<null|number[]>} [uvRects] per face [u0, v0, u1, v1] in image space (v down)
@@ -198,6 +210,7 @@ const _geoCache = new Map();
  * @param {number} [mid] segments across the flat middle (more = can be deformed smoothly)
  */
 export function roundedBox(w, h, d, r, uvRects = null, seg = 4, mid = 1) {
+  seg = dseg(seg);
   const key = [w, h, d, r, seg, mid, JSON.stringify(uvRects)].join('|');
   const hit = _geoCache.get(key);
   if (hit) return hit;
@@ -279,7 +292,7 @@ function cachedGeo(key, make) {
 
 /** Torso: rounded box with a soft waist (narrowest about a third up) and full-width hem. */
 function torsoGeometry(D, uvRects) {
-  const key = `torso|${D.torsoW}|${D.torsoH}|${D.torsoD}|${D.waistPinch}`;
+  const key = `torso|${D.torsoW}|${D.torsoH}|${D.torsoD}|${D.waistPinch}|${DETAIL}`;
   return cachedGeo(key, () => {
     const g = roundedBox(D.torsoW, D.torsoH, D.torsoD, 0.08, uvRects, 4, 8).clone();
     const p = g.attributes.position;
@@ -900,7 +913,7 @@ function addHair(head, D, style, mat, shadows) {
 
   const curls = (y0, n, r) => {
     // a few soft lumps on top read as curls even from the match camera
-    const geo = cachedGeo('k_curl', () => new THREE.SphereGeometry(1, 14, 10));
+    const geo = cachedGeo('k_curl|' + DETAIL, () => new THREE.SphereGeometry(1, dseg(14, 7), dseg(10, 5)));
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + 0.4;
       const c = new THREE.Mesh(geo, mat);
@@ -1146,8 +1159,8 @@ export function buildKlocuchFigure({
     const mats = [mLegsF, mLegsF, mLegsF, mLegsF, mLegsF, mLegsB];
     // hip joint: a shorts-coloured roller centred on the pivot, so the thigh never pokes out
     const joint = mesh(
-      cachedGeo(`k_hipjoint|${D.thighW}|${D.thighD}`, () => {
-        const c = new THREE.CylinderGeometry(D.thighD / 2, D.thighD / 2, D.thighW - 0.03, 24, 1);
+      cachedGeo(`k_hipjoint|${D.thighW}|${D.thighD}|${DETAIL}`, () => {
+        const c = new THREE.CylinderGeometry(D.thighD / 2, D.thighD / 2, D.thighW - 0.03, dseg(24, 10), 1);
         c.rotateZ(Math.PI / 2);
         return solidUv(c, 0.5, 0.25);
       }),
@@ -1170,8 +1183,8 @@ export function buildKlocuchFigure({
     // shin overlap while the leg is straight, it fills the front of the knee as it bends
     const capR = Math.min(D.shinD, D.thighD) / 2 - 0.025;
     const kneeCap = mesh(
-      cachedGeo(`k_knee|${capR}|${D.shinW}|${side}`, () => {
-        const c = new THREE.CylinderGeometry(capR, capR, D.shinW - 0.08, 20, 1);
+      cachedGeo(`k_knee|${capR}|${D.shinW}|${side}|${DETAIL}`, () => {
+        const c = new THREE.CylinderGeometry(capR, capR, D.shinW - 0.08, dseg(20, 10), 1);
         c.rotateZ(Math.PI / 2);
         return solidUv(c, side > 0 ? 0.9 : 0.1, 0.45);
       }),
@@ -1282,7 +1295,7 @@ export function buildKlocuchFigure({
       fore.position.y = -0.04 - D.sleeveH - D.foreH / 2 + 0.06 - elbowY;
       elbow.add(fore);
       const ball = mesh(
-        cachedGeo('k_elbow', () => new THREE.SphereGeometry(0.082, 16, 12)),
+        cachedGeo('k_elbow|' + DETAIL, () => new THREE.SphereGeometry(0.082, dseg(16, 8), dseg(12, 6))),
         mSkin,
         arm.name + '_ElbowBall'
       );
@@ -1294,7 +1307,7 @@ export function buildKlocuchFigure({
     hand.name = side > 0 ? 'Hand_L' : 'Hand_R';
     hand.position.y = wristY - elbowY;
     const palm = mesh(
-      cachedGeo(`k_mitten|${D.mitW}|${D.mitH}|${D.mitD}`, () => roundedBox(D.mitW, D.mitH, D.mitD, 0.072, null, 4)),
+      cachedGeo(`k_mitten|${D.mitW}|${D.mitH}|${D.mitD}|${DETAIL}`, () => roundedBox(D.mitW, D.mitH, D.mitD, 0.072, null, 4)),
       mHand,
       hand.name + '_Mitten'
     );
@@ -1302,7 +1315,7 @@ export function buildKlocuchFigure({
     palm.rotation.x = 0.08;
     hand.add(palm);
     const thumb = mesh(
-      cachedGeo('k_thumb', () => new THREE.CapsuleGeometry(0.05, 0.06, 6, 12)),
+      cachedGeo('k_thumb|' + DETAIL, () => new THREE.CapsuleGeometry(0.05, 0.06, dseg(6, 3), dseg(12, 6))),
       mHand,
       hand.name + '_Thumb'
     );
@@ -1336,7 +1349,7 @@ export function buildKlocuchFigure({
   head.add(headMesh);
   // small rounded ears, half sunk into the head
   const ek = D.headScale;
-  const earGeo = cachedGeo('k_ear', () => new THREE.SphereGeometry(1, 16, 12));
+  const earGeo = cachedGeo('k_ear|' + DETAIL, () => new THREE.SphereGeometry(1, dseg(16, 8), dseg(12, 6)));
   for (const sx of [-1, 1]) {
     const ear = mesh(earGeo, mSkin, 'Ear');
     ear.scale.set(0.04 * ek, 0.072 * ek, 0.058 * ek);
@@ -1897,6 +1910,11 @@ function klocuchVertexColorMaterial(key, like) {
   return m;
 }
 
+/** updateMatrixWorld of a part that is drawn through the skinned meshes: nothing while it stays hidden. */
+function skipHiddenLeaf(force) {
+  if (this.visible || this.children.length) THREE.Object3D.prototype.updateMatrixWorld.call(this, force);
+}
+
 function skinFigureParts(rig, keep, height) {
   const skip = new Set(keep.filter(Boolean));
   const sources = [];
@@ -1942,7 +1960,11 @@ function skinFigureParts(rig, keep, height) {
       mesh.boundingSphere = bounds.clone();
       meshes.push(mesh);
     }
-    for (const o of sources) o.visible = false;
+    for (const o of sources) {
+      o.visible = false;
+      // hidden for good (the skinned meshes are drawn instead): no world matrix to keep up every frame
+      if (!o.children.length) o.updateMatrixWorld = skipHiddenLeaf;
+    }
   };
   build();
   rig.root.userData.klocuchSkin = { rebuild: build };

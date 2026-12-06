@@ -41,6 +41,9 @@ const QUALITY = Object.freeze({
   lite: { samples: 2, bloomLevels: 3, mbSamples: 4, dofSamples: 8, pixelRatioCap: 1.0 },
 });
 const QUALITY_ORDER = ['high', 'medium', 'low', 'lite', 'off'];
+const OFF_STAGES = 2; // automatic steps after 'off' (see _watchPerfOff)
+const AUTO_MEMORY_KEY = 'hwg-gfx-auto';
+const AUTO_MEMORY_DAYS = 21;
 
 const clamp = THREE.MathUtils.clamp;
 const smoothstep = (a, b, x) => {
@@ -440,6 +443,8 @@ export class PostFX {
     }
     this.autoQuality = q === 'auto';
     this.quality = q === 'auto' ? (SOFTWARE_GPU ? 'off' : LOW_END ? 'low' : 'high') : q;
+    this.offStage = 0; // automatic scene steps after 'off' (see _watchPerfOff)
+    if (q === 'auto') this._restoreAutoLevel();
     if (!this.supported) this.quality = 'off';
     this.onQualityChange = null;
 
@@ -1187,10 +1192,56 @@ export class PostFX {
     }
   }
 
-  _watchPerf(step) {
+  /**
+   * The level the watchdog settled on last time on this device (localStorage, AUTO_MEMORY_DAYS): this
+   * session starts one step above it instead of the tier's default, so a slow phone does not stutter through
+   * the first 10-15 s of every visit, and a device that was slow once (a busy moment) climbs back a step per
+   * session. world.js applies the matching scene settings (startLevel).
+   */
+  _restoreAutoLevel() {
+    this.startLevel = null;
+    try {
+      const raw = JSON.parse(localStorage.getItem(AUTO_MEMORY_KEY) || 'null');
+      if (!raw || !QUALITY_ORDER.includes(raw.q) || !(Date.now() - raw.t < AUTO_MEMORY_DAYS * 864e5)) return;
+      const base = QUALITY_ORDER.indexOf(this.quality);
+      // steps below the tier's default, counting the scene steps after 'off'; start one above the memory
+      const reached = QUALITY_ORDER.indexOf(raw.q) + (raw.q === 'off' ? Math.min(OFF_STAGES, raw.stage | 0) : 0);
+      const start = Math.max(base, reached - 1);
+      if (start <= base) return;
+      const off = QUALITY_ORDER.length - 1;
+      this.quality = QUALITY_ORDER[Math.min(off, start)];
+      this.offStage = Math.max(0, start - off);
+      this.startLevel = { quality: this.quality, stage: this.offStage };
+    } catch {
+      /* no storage */
+    }
+  }
+
+  /** A started-from-memory session that runs fine for a while: remember this (better) level instead. */
+  _stableWindow(sec) {
+    if (!this.startLevel || this._memConfirmed) return;
+    this._stableSec = (this._stableSec || 0) + sec;
+    if (this._stableSec < 40) return;
+    this._memConfirmed = true;
+    this._rememberAutoLevel();
+  }
+
+  _rememberAutoLevel() {
+    try {
+      localStorage.setItem(AUTO_MEMORY_KEY, JSON.stringify({ q: this.quality, stage: this.offStage || 0, t: Date.now() }));
+    } catch {
+      /* no storage */
+    }
+  }
+
+  /**
+   * Post FX already off and still slow: up to OFF_STAGES further steps for the scene itself (world.js lowers
+   * the canvas resolution, then drops the real-time shadows), reported through onQualityChange with
+   * meta.stage. Slower to trigger (< ~28 fps for 3 windows): these steps are visible.
+   */
+  _watchPerfOff(step) {
     const p = this._perf;
-    if (!this.autoQuality || this.quality === 'off') return;
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if ((this.offStage || 0) >= OFF_STAGES) return;
     if (p.warm > 0) {
       p.warm -= step;
       return;
@@ -1201,10 +1252,46 @@ export class PostFX {
     const avg = p.acc / p.n;
     p.acc = 0;
     p.n = 0;
-    // On 'lite', only drop to 'off' when severely slow (< ~22 fps); higher tiers step down below ~42 fps.
-    const threshold = this.quality === 'lite' ? 0.045 : 0.024;
+    if (avg > 0.036) p.bad += 1;
+    else {
+      p.bad = 0;
+      this._stableWindow(2.0);
+    }
+    if (p.bad < 3) return;
+    p.bad = 0;
+    p.warm = 3;
+    this.offStage = (this.offStage || 0) + 1;
+    this._memConfirmed = true;
+    this._rememberAutoLevel();
+    console.info(`[postfx] still slow with post FX off (${(avg * 1000).toFixed(1)} ms) -> scene step ${this.offStage}`);
+    this.onQualityChange?.('off', 'off', { avgFrameMs: avg * 1000, auto: true, stage: this.offStage });
+  }
+
+  _watchPerf(step) {
+    const p = this._perf;
+    if (!this.autoQuality) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (this.quality === 'off') {
+      this._watchPerfOff(step);
+      return;
+    }
+    if (p.warm > 0) {
+      p.warm -= step;
+      return;
+    }
+    p.acc += step;
+    p.n += 1;
+    if (p.acc < 2.0) return;
+    const avg = p.acc / p.n;
+    p.acc = 0;
+    p.n = 0;
+    // On 'lite', drop to 'off' (no bloom / grade at all) only under ~30 fps; higher tiers step down below ~42 fps.
+    const threshold = this.quality === 'lite' ? 0.034 : 0.024;
     if (avg > threshold) p.bad += 1;
-    else p.bad = 0;
+    else {
+      p.bad = 0;
+      this._stableWindow(2.0);
+    }
     if (p.bad >= 2) {
       p.bad = 0;
       const prev = this.quality;
@@ -1217,6 +1304,8 @@ export class PostFX {
       this.quality = QUALITY_ORDER[nextIdx];
       p.warm = 2.5;
       if (this.quality !== prev) {
+        this._memConfirmed = true;
+        this._rememberAutoLevel();
         console.info(`[postfx] slow frames (${(avg * 1000).toFixed(1)} ms) -> quality ${this.quality}`);
         this.onQualityChange?.(this.quality, prev, { avgFrameMs: avg * 1000, auto: true });
       }

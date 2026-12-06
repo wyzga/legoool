@@ -738,6 +738,12 @@ export function attachCapo(world, opts = {}) {
     return null;
   }
   if (!capo.ok) return null;
+  if (world.perfTier?.lowEnd) {
+    // phones / weak GPUs: the capo up in the stand casts no real-time shadow (11 draws of the shadow pass)
+    capo.group.traverse((o) => {
+      if (o.castShadow) o.castShadow = false;
+    });
+  }
   const upd = stadium.update;
   stadium.update = function capoStadiumUpdate(dt, ...rest) {
     const r = upd.call(this, dt, ...rest);

@@ -3,8 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { oppGoalX } from '../game/sides.js';
 import { NightStadium } from './stadium.js';
-import { PlayerMeshFactory } from './playerMesh.js';
-import { setKlocuchShadowProxyVisible } from './klocuchFigure.js';
+import { PlayerMeshFactory, setBlobShadowStrong } from './playerMesh.js';
+import { setKlocuchDetail, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender } from './postfx.js';
@@ -42,6 +42,8 @@ export class LegoNightWorld {
     // Inspect the actual WebGL context GPU before sizing the canvas or building stadium / PostFX
     this.perfTier = initPerfTier(this.renderer.getContext());
     this._pixelRatioCap = MAX_PIXEL_RATIO;
+    // phones / weak GPUs: figures with half the edge segments (a third of the triangles)
+    setKlocuchDetail(LOW_END ? 0.5 : 1);
     // phones / weak GPUs: canvas at the post-FX scene target's lower DPR, not full screen DPR
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._pixelRatioCap));
     this.renderer.setSize(width, height, false);
@@ -83,6 +85,8 @@ export class LegoNightWorld {
     this.postfx.attachCamera(this.cameraController);
     this.postfx.setFlareSources(() => this.stadium.floodlightSprites);
     this.postfx.onQualityChange = (quality, prev, meta) => this._onPostfxQualityChange(quality, prev, meta);
+    // a level remembered from the last visit (postfx.js): its scene settings from the first frame
+    this._startLevel = getPerfOverride() === 'high' ? null : this.postfx.startLevel;
     // Rain / snow / floodlight mist (world.setWeather); attached once the stadium has loaded
     this.weather = new WeatherFx(this);
     // CO2 cannons on Wisła goals, intro fireworks off the roof crown, kickoff smoke flares (pyroFx.js)
@@ -405,6 +409,11 @@ export class LegoNightWorld {
   /** Final per-frame view work (camera already placed), then the post-processed render. */
   _render(dt) {
     const camera = this.cameraController.camera;
+    if (this._startLevel && this.stadium?.keyLight) {
+      const { quality, stage } = this._startLevel;
+      this._startLevel = null;
+      if (quality === 'low' || quality === 'lite' || quality === 'off') this._applyRuntimeLowEnd(quality, stage, true);
+    }
     // ~once a second: FX and players are created during play
     this._singlePassFrame = ((this._singlePassFrame || 0) + 1) % 60;
     if (this._singlePassFrame === 1) this._singlePassTransparent();
@@ -660,12 +669,25 @@ export class LegoNightWorld {
   _onPostfxQualityChange(quality, _prev, meta) {
     if (!meta?.auto || getPerfOverride() === 'high') return;
     if (quality !== 'low' && quality !== 'lite' && quality !== 'off') return;
-    this._applyRuntimeLowEnd(quality);
+    this._applyRuntimeLowEnd(quality, meta.stage || 0);
   }
 
-  _applyRuntimeLowEnd(quality) {
+  _applyRuntimeLowEnd(quality, stage = 0, remembered = false) {
     const notes = [];
-    const targetCap = quality === 'lite' || quality === 'off' ? 1 : 1.25;
+    setKlocuchDetail(0.5); // figures built from now on (the next match)
+    let targetCap = quality === 'lite' || quality === 'off' ? 1 : 1.25;
+    if (stage >= 1) {
+      // post FX off and still slow: a lower canvas resolution (the HUD is DOM and stays sharp), but never
+      // under ~480 / ~400 lines, which a phone held sideways already is at 1x
+      const cssH = Math.max(1, this.containerEl?.clientHeight || window.innerHeight || 720);
+      const scale = stage >= 2 ? 0.66 : 0.8;
+      const minLines = stage >= 2 ? 400 : 480;
+      targetCap = Math.min(1, Math.max(scale, minLines / cssH));
+    }
+    if (stage >= 2 && this.stadium?.setShadowsEnabled?.(false)) {
+      setBlobShadowStrong(true); // the figures keep a (darker) blob shadow on the turf
+      notes.push('real-time shadows off');
+    }
     if (targetCap < this._pixelRatioCap) {
       this._pixelRatioCap = targetCap;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._pixelRatioCap));
@@ -701,7 +723,7 @@ export class LegoNightWorld {
     }
 
     if (notes.length > 0) {
-      console.info(`[perf] low FPS (${quality}) -> ${notes.join(', ')}`);
+      console.info(`[perf] ${remembered ? 'remembered level' : 'low FPS'} (${quality}${stage ? ' +' + stage : ''}) -> ${notes.join(', ')}`);
     }
   }
 
