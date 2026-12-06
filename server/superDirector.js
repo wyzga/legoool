@@ -36,9 +36,35 @@
 //     point rolls the outcome here — goal / save (scripted parry) / post / bar ('wood') / wide / over ('wood'
 //     too: 'super_shot_woodwork'.kind) — sent as seq.risk and with the strike; the atomic volley merges it
 //     with its timing (mergeAtom). A decided save / miss skips the SUPER OBRONA QTE (the stars stay).
+//   4) SUPER RZUT WOLNY (src/game/superFreeKickCore.js; offline: src/game/superFreeKick.js):
+//       - offered (ready[team].superFk) when that player's team has a direct free kick (not a shootout kick),
+//         its taker on the ball and its 3 superStars; holding D until the free kick's power bar is full calls
+//         engine.onSuperFreeKick (setPieces.js) -> tryEngageSuperFreeKick: the stars are spent, the set piece
+//         ends (the ball stays on the spot, the wall players scripted), seq kind 'super_shot' with seq.fk;
+//       - 'aim' (the free kick's own aim to start from, no sway / no looks, a fresh D fires) -> 'fkrun' (the
+//         run-up, RUN_SEC real @ RUN_TIME_SCALE: the server places the runner, the clients pose him) -> the
+//         strike from the spot ('super_shot_strike'.fk) -> 'flight': the ball reaches the wall ->
+//         'super_fk_wall' (ids, the shot direction: both clients knock the wall players aside and pop their
+//         heads), a hit-stop, WALL_CAM_SEC of slow motion on the wall -> on to the goal;
+//       - the outcome: the defender has his 3 keeperStars -> the SUPER OBRONA ring right after the wall, at
+//         SUPER_FK_SAVE (perfect 50 %, good 20 %, early / late 4 %, no press 3 %), else a goal; without them it is
+//         rolled at the release: 95 % goal, 3 % a save (scripted parry), 2 % the post ('wood');
+//       - a goal: 'super_fk_net' and the ball tears through the back net and comes to rest behind the goal
+//         (placed here, after the engine step, until the kickoff) — the score is the engine's, as ever.
 import { PITCH, BALL_RADIUS } from '../src/game/constants.js';
 import { launchBall, predictBallCrossing, GRAVITY } from '../src/game/physics.js';
 import { yawFromDir } from '../src/game/ai.js';
+import {
+  SUPER_FK_TUNING as FK,
+  SUPER_FK_SAVE,
+  rollFkOutcome,
+  fkClampAim,
+  isSuperFkSetPiece,
+  fkEndSetPiece,
+  fkRunPlan,
+  fkRunAt,
+  fkPastWall,
+} from '../src/game/superFreeKickCore.js';
 import { attackDir, setSidesSwapped } from '../src/game/sides.js';
 import { sequenceGapOpen } from '../src/game/sequenceGap.js';
 import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, mergeAtom, isSuperMiss, pullStep } from '../src/game/superShotRisk.js';
@@ -69,6 +95,11 @@ import {
 } from '../src/game/superShotPaths.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const smooth = (a, b, x) => {
+  const u = clamp((x - a) / (b - a), 0, 1);
+  return u * u * (3 - 2 * u);
+};
 
 const HYPER_STYLES = [
   { id: 'volley', label: 'Wolej!' },
@@ -124,6 +155,21 @@ function packGeo(st) {
   const pt = (p) => (p ? { x: r2(p.x), z: r2(p.z) } : null);
   return { kind: st.kind, p0: pt(st.p0), f: { x: +st.f.x.toFixed(3), z: +st.f.z.toFixed(3) }, M: pt(st.M), Vp: pt(st.Vp) };
 }
+/** The super free kick's layout for the clients (onlineCinematics.js). */
+function packFk(fk) {
+  const pt = (p) => (p ? { x: r2(p.x), z: r2(p.z) } : null);
+  const run = fk.run;
+  return {
+    spot: pt(fk.spot),
+    wall: fk.wallIds,
+    wc: pt(fk.wallC),
+    run: run ? { s: pt(run.start), p: pt(run.plant), d: { x: +run.dir.x.toFixed(3), z: +run.dir.z.toFixed(3) } } : null,
+    sd: run ? { x: +run.shotDir.x.toFixed(3), z: +run.shotDir.z.toFixed(3) } : null,
+    wa: run ? r2(run.wallAlong) : 0,
+    smash: fk.smashT != null,
+    done: Boolean(fk.wallDone),
+  };
+}
 // Presses for the director: RemoteInput keeps a latch MatchEngine.update does not consume (see remoteInput.js)
 const superActs = (inp) => (inp?.consumeSuperActions ? inp.consumeSuperActions() : inp?.consumeActions?.() || {});
 const oppTeam = (team) => (team === 'red' ? 'blue' : 'red');
@@ -138,6 +184,29 @@ function rajdAuto() {
   if (v === 'hit' || v === 'miss') return v;
   return v.split(',').map((x) => x.trim() === '1');
 }
+// local testing: HWG_FK_TEST = red | blue | both — every ~8 s of open play the server awards that side (both:
+// alternating) a direct free kick 18 m out with full Super shot stars; HWG_FK_KEEPER=1 also fills the defending
+// keeper's stars (the super save ring). Combine with HWG_FK_OUT = goal | save | post.
+function fkTestSetup(dir) {
+  const want = env('HWG_FK_TEST');
+  if (!want) return false;
+  const e = dir.engine;
+  dir._fkTestT = (dir._fkTestT || 0) + 1;
+  if (dir._fkTestT < 8 * 60) return false;
+  dir._fkTestT = 0;
+  dir._fkTestN = (dir._fkTestN || 0) + 1;
+  const team = want === 'both' ? (dir._fkTestN % 2 ? 'red' : 'blue') : want === 'blue' ? 'blue' : 'red';
+  const def = team === 'red' ? 'blue' : 'red';
+  const gk = e.players.find((p) => p.team === def && p.isGK);
+  const fouler = e.players.find((p) => p.team === def && !p.isGK);
+  const victim = e.players.find((p) => p.team === team && !p.isGK);
+  if (!gk || !fouler || !victim) return false;
+  const side = Math.sign(gk.pos.x) || 1;
+  dir.superStars[team] = T.STARS;
+  if (env('HWG_FK_KEEPER') === '1') dir.keeperStars[def] = T.STARS;
+  e._setupSetPiece({ type: 'free_kick', team, pos: { x: side * (PITCH.HALF_LENGTH - 18), z: 3 }, foul: { foulerId: fouler.id, victimId: victim.id } });
+  return true;
+}
 
 export class ServerSuperDirector {
   /** @param {{ engine: import('../src/game/matchEngine.js').MatchEngine, onEvent?: (evt: any) => void }} opts */
@@ -148,6 +217,7 @@ export class ServerSuperDirector {
 
     engine.onFullCharge = (player) => this.tryEngageSuperShot(player);
     engine.onSuperTackle = (active, owner) => this.tryEngageSuperTackle(active, owner);
+    engine.onSuperFreeKick = (taker, sp) => this.tryEngageSuperFreeKick(taker, sp);
   }
 
   _resetState() {
@@ -156,9 +226,10 @@ export class ServerSuperDirector {
     this.tackleShields = { red: 0, blue: 0 };
     this.passStreak = { red: 0, blue: 0 };
     this.ready = {
-      red: { superShot: false, superTackle: false },
-      blue: { superShot: false, superTackle: false },
+      red: { superShot: false, superTackle: false, superFk: false },
+      blue: { superShot: false, superTackle: false, superFk: false },
     };
+    this._fkNet = null; // a super free kick's goal: the ball through the back net (_fkNetStep)
     this._prevOwnerId = null;
     this._prevOwnerTeam = null;
     this._lastSkillAward = { red: -99, blue: -99 };
@@ -364,6 +435,231 @@ export class ServerSuperDirector {
   }
 
   // ===========================================================================
+  // 4) SUPER RZUT WOLNY (engine.onSuperFreeKick: the free kick's power bar held full)
+  // ===========================================================================
+  /** That team's direct free kick, its taker on the ball, its 3 stars: the pill (ready[team].superFk). */
+  _superFkReady(team) {
+    const e = this.engine;
+    const sp = e.setPiece;
+    if (this.superStars[team] < T.STARS || !isSuperFkSetPiece(e, sp, team)) return false;
+    if (!sp.takerSet || sp.runup || sp.rt) return false;
+    return e.getControlledId(team) === sp.takerId;
+  }
+
+  tryEngageSuperFreeKick(taker, sp) {
+    const e = this.engine;
+    if (this.seq || !taker || taker.isGK) return false;
+    const team = taker.team;
+    if (this.superStars[team] < T.STARS || !isSuperFkSetPiece(e, sp, team)) return false;
+    setSidesSwapped(e.sidesSwapped);
+    const dir = attackDir(team);
+    const defTeam = oppTeam(team);
+    const gk = e.players.find((p) => p.team === defTeam && p.isGK) || null;
+    const r = fkEndSetPiece(e, sp, { keeper: gk });
+    if (!r) return false;
+    this.superStars[team] = 0;
+    e.userControlLock = true;
+    taker.scripted = true;
+    taker.vel.x = 0;
+    taker.vel.z = 0;
+    taker.speed = 0;
+    taker.yaw = yawFromDir(dir * PITCH.HALF_LENGTH - taker.pos.x, -taker.pos.z, taker.yaw);
+    const k = r.kick || {};
+    this.seq = {
+      id: ++this._seqId,
+      kind: 'super_shot',
+      team,
+      defTeam,
+      phase: 'aim',
+      t: 0,
+      shooterId: taker.id,
+      shooterName: taker.data?.surname || taker.data?.display || '',
+      gkId: gk?.id || null,
+      gkName: gk?.data?.surname || gk?.data?.display || '',
+      dir,
+      goalX: dir * PITCH.HALF_LENGTH,
+      aim: { y: clamp(Number.isFinite(k.y) ? k.y : 1.5, 0.9, 2.1), z: clamp(Number.isFinite(k.z) ? k.z : 0, -2.8, 2.8) },
+      hasSaveQte: this.keeperStars[defTeam] >= T.STARS,
+      qteTriggered: false,
+      qteGrade: null,
+      qteProgress: 0,
+      saveOutcome: null,
+      flightTime: 0,
+      flightDur: 0.65,
+      launchReleased: false,
+      risk: null,
+      sway: null,
+      swayOff: { y: 0, z: 0 },
+      sho: taker.stats?.sho,
+      gkRating: gk?.stats?.gk,
+      fk: { spot: r.spot, wallIds: r.wallIds, wallC: r.wallC, run: null, smashT: null, wallDone: r.wallIds.length === 0 },
+    };
+    this.timeScale = T.SS_AIM_SCALE;
+    superActs(e.getInput(team));
+    this._emit({
+      type: 'super_shot_start',
+      team,
+      shooterId: taker.id,
+      shooterName: this.seq.shooterName,
+      hasSaveQte: this.seq.hasSaveQte,
+      gkId: this.seq.gkId,
+      dir,
+      aim: { ...this.seq.aim },
+      fk: true,
+    });
+    return true;
+  }
+
+  /** The aim is confirmed: the outcome (no ring for the keeper: rolled now), the run-up laid out. */
+  _fkFire(s, shooter) {
+    s.aim = fkClampAim(s.aim);
+    const forced = env('HWG_FK_OUT'); // local testing: goal / save / post (skips the ring)
+    if (['goal', 'save', 'post'].includes(forced)) {
+      s.risk = forced;
+      s.hasSaveQte = false;
+    } else if (!s.hasSaveQte) {
+      s.risk = rollFkOutcome();
+    }
+    if (s.risk === 'post') s.aim = woodworkTarget('post', s.aim);
+    const fk = s.fk;
+    fk.run = fkRunPlan(fk.spot, s.goalX, s.aim.z, fk.wallC);
+    shooter.pos.x = fk.run.start.x;
+    shooter.pos.z = fk.run.start.z;
+    shooter.vel.x = 0;
+    shooter.vel.z = 0;
+    shooter.speed = 0;
+    shooter.hasBall = false;
+    shooter.airY = 0;
+    shooter.yaw = yawFromDir(fk.run.dir.x, fk.run.dir.z, shooter.yaw);
+    s.phase = 'fkrun';
+    s.t = 0;
+    this.timeScale = FK.RUN_TIME_SCALE;
+    this._fkHoldBall(s);
+  }
+
+  _fkHoldBall(s) {
+    const b = this.engine.ball;
+    b.ownerId = null;
+    b.superShot = true;
+    b.pos.x = s.fk.spot.x;
+    b.pos.y = BALL_RADIUS;
+    b.pos.z = s.fk.spot.z;
+    b.vel.x = 0;
+    b.vel.y = 0;
+    b.vel.z = 0;
+  }
+
+  /** The run-up (real time): the runner placed on the run; at the ball, the strike. */
+  _fkRunStep(s, shooter) {
+    const fk = s.fk;
+    const u = clamp(s.t / FK.RUN_SEC, 0, 1);
+    fkRunAt(fk.run, u, shooter.pos);
+    shooter.vel.x = 0;
+    shooter.vel.z = 0;
+    shooter.speed = 0;
+    shooter.stealImmuneTimer = 9;
+    shooter.animState = 'idle';
+    shooter.yaw = yawFromDir(fk.run.dir.x, fk.run.dir.z, shooter.yaw);
+    this._fkHoldBall(s);
+    if (u < 1) return;
+    shooter.yaw = yawFromDir(s.goalX - shooter.pos.x, s.aim.z - shooter.pos.z, shooter.yaw);
+    this._launchSuperShot(s, shooter, { x: fk.spot.x, y: BALL_RADIUS, z: fk.spot.z });
+  }
+
+  /**
+   * In the flight: the ball reaches the wall -> 'super_fk_wall', a hit-stop and the slow motion while the clients'
+   * camera holds on the wall. Returns true while the wall owns the frame (no ring / arrival then).
+   */
+  _fkWallStep(s, dt) {
+    const fk = s.fk;
+    if (!fk || fk.wallDone || !fk.run) return false;
+    const b = this.engine.ball.pos;
+    if (fk.smashT == null) {
+      if (!fkPastWall(fk.run, fk.spot, b.x, b.z)) return false;
+      fk.smashT = 0;
+      this._emit({
+        type: 'super_fk_wall',
+        team: s.team,
+        defTeam: s.defTeam,
+        ids: fk.wallIds.slice(),
+        dir: { x: +fk.run.shotDir.x.toFixed(3), z: +fk.run.shotDir.z.toFixed(3) },
+        pos: { x: r2(b.x), y: r2(b.y), z: r2(b.z) },
+      });
+    } else {
+      fk.smashT += dt;
+    }
+    if (fk.smashT < FK.WALL_HITSTOP) {
+      this.timeScale = 0;
+    } else if (fk.smashT < FK.WALL_CAM_SEC) {
+      this.timeScale = lerp(FK.WALL_SLOWMO[0], FK.WALL_SLOWMO[1], smooth(FK.WALL_HITSTOP, FK.WALL_CAM_SEC, fk.smashT));
+    } else {
+      fk.wallDone = true;
+      this.timeScale = 0.58;
+      return false;
+    }
+    return true;
+  }
+
+  /** The goal is given: the ball rips through the back net and flies on behind the goal (until the kickoff). */
+  _fkNetStart(s) {
+    const b = this.engine.ball;
+    const D = s.dir;
+    const sd = s.fk.run?.shotDir || { x: D, z: 0 };
+    const back = PITCH.HALF_LENGTH + PITCH.GOAL_DEPTH - 0.3;
+    this._fkNet = {
+      D,
+      t: 0,
+      x: D * Math.min(D * b.pos.x, back),
+      y: clamp(b.pos.y, 0.5, PITCH.GOAL_HEIGHT - 0.5),
+      z: clamp(b.pos.z, -PITCH.GOAL_HALF_WIDTH + 0.5, PITCH.GOAL_HALF_WIDTH - 0.5),
+      vx: D * Math.abs(sd.x) * FK.NET_SPEED,
+      vy: 1.6,
+      vz: sd.z * FK.NET_SPEED * 0.35,
+      rest: false,
+    };
+    const n = this._fkNet;
+    this._emit({ type: 'super_fk_net', team: s.team, pos: { x: r2(n.x), y: r2(n.y), z: r2(n.z) } });
+  }
+
+  /** Behind the goal: on, down, to rest (sim time); the engine's net would pull it back in, so it is placed here. */
+  _fkNetStep(dt) {
+    const n = this._fkNet;
+    const e = this.engine;
+    n.t += dt;
+    if (e.phase !== 'goal' || n.t > 6) {
+      this._fkNet = null;
+      return;
+    }
+    const b = e.ball;
+    if (!n.rest) {
+      n.vy += GRAVITY * dt;
+      n.x += n.vx * dt;
+      n.y += n.vy * dt;
+      n.z += n.vz * dt;
+      const lim = PITCH.HALF_LENGTH + PITCH.GOAL_DEPTH + FK.NET_BEYOND;
+      if (n.D * n.x > lim) {
+        n.x = n.D * lim;
+        n.vx = 0;
+      }
+      n.z = clamp(n.z, -PITCH.HALF_WIDTH, PITCH.HALF_WIDTH);
+      if (n.y <= BALL_RADIUS) {
+        n.y = BALL_RADIUS;
+        n.vy = Math.abs(n.vy) > 1.5 ? Math.abs(n.vy) * 0.35 : 0;
+        n.vx *= 0.7;
+        n.vz *= 0.7;
+      }
+      if (n.y <= BALL_RADIUS && n.vy === 0 && Math.hypot(n.vx, n.vz) < 0.3) n.rest = true;
+    }
+    b.ownerId = null;
+    b.pos.x = n.x;
+    b.pos.y = n.y;
+    b.pos.z = n.z;
+    b.vel.x = n.rest ? 0 : n.vx;
+    b.vel.y = n.rest ? 0 : n.vy;
+    b.vel.z = n.rest ? 0 : n.vz;
+  }
+
+  // ===========================================================================
   // 2) SUPER ODBIÓR (Option A)
   // ===========================================================================
   tryEngageSuperTackle(active, owner) {
@@ -531,6 +827,9 @@ export class ServerSuperDirector {
     const e = this.engine;
 
     if (!this.seq) {
+      // a super free kick's goal: the ball through the back net (sim time: no sequence, the room's scale is 1)
+      if (this._fkNet) this._fkNetStep(dt);
+      if (e.phase === 'playing' && fkTestSetup(this)) return;
       if (e.phase === 'playing') {
         this._trackPassStreaks();
         this._checkHyperCrossOpportunity();
@@ -538,26 +837,31 @@ export class ServerSuperDirector {
           const ctrl = e.players.find((p) => p.id === e.getControlledId(team));
           this.ready[team].superShot = this.superStars[team] >= T.STARS && this._inSuperShotZone(ctrl);
           this.ready[team].superTackle = Boolean(this._inSuperTackleRange(team));
+          this.ready[team].superFk = false;
         }
       } else {
-        this.ready.red.superShot = false;
-        this.ready.red.superTackle = false;
-        this.ready.blue.superShot = false;
-        this.ready.blue.superTackle = false;
+        for (const team of ['red', 'blue']) {
+          this.ready[team].superShot = false;
+          this.ready[team].superTackle = false;
+          this.ready[team].superFk = e.phase === 'set_piece' && this._superFkReady(team);
+        }
       }
       return;
     }
 
     // Abort cleanly if match left 'playing' (goal scored, halftime, set piece)
     if (e.phase !== 'playing') {
+      // the super free kick went in: the ball tears on through the back net
+      if (this.seq.fk && e.phase === 'goal') this._fkNetStart(this.seq);
       this._finish();
       return;
     }
 
-    this.ready.red.superShot = false;
-    this.ready.red.superTackle = false;
-    this.ready.blue.superShot = false;
-    this.ready.blue.superTackle = false;
+    for (const team of ['red', 'blue']) {
+      this.ready[team].superShot = false;
+      this.ready[team].superTackle = false;
+      this.ready[team].superFk = false;
+    }
 
     const s = this.seq;
     s.t += dt;
@@ -698,6 +1002,10 @@ export class ServerSuperDirector {
       // Like offline: releasing the charged shot only arms the confirm, the NEXT shoot press fires
       const fireEarly = s.launchReleased && actions.shootPressed && s.t > 0.35;
       if (s.t >= T.SS_AIM_SEC || fireEarly) {
+        if (s.fk) {
+          this._fkFire(s, shooter); // SUPER RZUT WOLNY: the run-up (no looks, no LEGENDA)
+          return;
+        }
         // the side's 3rd super shot: he becomes Kmiecik first (game/legendPaths.js), then the atomic volley
         // or (half the time, chosen here) the RAJD LEGENDY slalom through the whole team (game/legendRun.js)
         this._superCount[s.team] += 1;
@@ -725,6 +1033,11 @@ export class ServerSuperDirector {
         shooter.animState = 'kick';
         shooter.kickTimer = 0.45;
       }
+      return;
+    }
+
+    if (s.phase === 'fkrun') {
+      this._fkRunStep(s, shooter);
       return;
     }
 
@@ -783,10 +1096,13 @@ export class ServerSuperDirector {
       }
       s.flightTime += dt * this.timeScale;
       const progress = clamp(s.flightTime / Math.max(0.2, s.flightDur), 0, 1);
+      // the super free kick through the wall: the wall shot owns the frame (its real seconds do not count below)
+      if (this._fkWallStep(s, dt)) return;
+      const ft = s.fk?.smashT != null ? s.t - Math.min(s.fk.smashT, FK.WALL_CAM_SEC) : s.t;
 
       // Mid-flight SUPER OBRONA QTE for defending human if they have 3 Keeper Stars!
       const decided = outOf(s) && outOf(s) !== 'goal'; // a save / miss already decided (atomic timing, the aim)
-      if (s.hasSaveQte && !s.qteTriggered && !decided && progress >= 0.42) {
+      if (s.hasSaveQte && !s.qteTriggered && !decided && progress >= 0.42 && (!s.fk || s.fk.wallDone)) {
         s.qteTriggered = true;
         this.keeperStars[s.defTeam] = 0;
         s.phase = 'save_qte';
@@ -817,10 +1133,10 @@ export class ServerSuperDirector {
           gk.gkPose = 'dive';
         }
         const wide = outOf(s) === 'wide' || outOf(s) === 'over';
-        if ((wide && distToGoal <= 0.4) || e.ball.vel.x * s.dir < 0 || distToGoal < -1 || s.t >= 1.8) this._woodwork(s);
+        if ((wide && distToGoal <= 0.4) || e.ball.vel.x * s.dir < 0 || distToGoal < -1 || ft >= 1.8) this._woodwork(s);
         return;
       }
-      if (distToGoal <= 1.85 || s.t >= 1.6) {
+      if (distToGoal <= 1.85 || ft >= 1.6) {
         this._resolveSuperShotArrival(s, gk);
       }
       return;
@@ -850,10 +1166,11 @@ export class ServerSuperDirector {
           else grade = s.qteProgress < T.SS_QTE_SWEET ? 'early' : 'late';
         }
         s.qteGrade = grade;
-        let saveOdds = { perfect: 0.95, good: 0.62, early: 0.15, late: 0.15, miss: 0 }[grade];
+        // (a super free kick: a foul + the super power, far harder to stop: SUPER_FK_SAVE)
+        let saveOdds = (s.fk ? SUPER_FK_SAVE : { perfect: 0.95, good: 0.62, early: 0.15, late: 0.15, miss: 0 })[grade];
         if (s.atom?.grade === 'perfect') saveOdds *= ATOM_QTE.PERFECT_SAVE_MULT; // a perfectly timed atomic volley
         const saved = Math.random() < saveOdds;
-        s.saveOutcome = saved ? (grade === 'perfect' && Math.random() < 0.4 ? 'catch' : 'parry') : 'goal';
+        s.saveOutcome = saved ? (grade === 'perfect' && !s.fk && Math.random() < 0.4 ? 'catch' : 'parry') : 'goal';
         s.phase = 'flight';
         s.t = 0;
         s.freezeDone = true;
@@ -925,6 +1242,7 @@ export class ServerSuperDirector {
       ...(s.atom ? { atom: { grade: s.atom.grade, outcome: s.atom.outcome } } : {}),
       ...(s.risk ? { risk: outOf(s) } : {}),
       ...(s.rajdFin ? { finale: s.rajdFin.tier } : {}),
+      ...(s.fk ? { fk: true } : {}),
       aim: { ...s.aim },
       pos: { ...shooter.pos },
       ballPos: { x: e.ball.pos.x, y: e.ball.pos.y, z: e.ball.pos.z },
@@ -1430,7 +1748,7 @@ export class ServerSuperDirector {
       const m = e.players.find((x) => x.id === this.seq.mateId);
       if (m) m.scripted = false;
     }
-    for (const id of this.seq?.rajdIds || []) {
+    for (const id of [...(this.seq?.rajdIds || []), ...(this.seq?.fk?.wallIds || [])]) {
       const m = e.players.find((x) => x.id === id);
       if (m) m.scripted = false;
     }
@@ -1443,6 +1761,7 @@ export class ServerSuperDirector {
 
   cancel() {
     this._finish();
+    this._fkNet = null;
   }
 
   getSnapshot() {
@@ -1491,6 +1810,8 @@ export class ServerSuperDirector {
             ...(s.rajdFin ? { rajdFin: s.rajdFin.tier } : {}),
             ...(s.atom ? { atom: { g: s.atom.grade, o: s.atom.outcome } } : {}),
             ...(s.variant ? { variant: s.variant, mateId: s.mateId ?? null, vgeo: s.vgeo || null } : {}),
+            // the super free kick: the spot, the wall, the run (both clients stage the run-up and the wall smash)
+            ...(s.fk ? { fk: packFk(s.fk) } : {}),
           }
         : null,
     };

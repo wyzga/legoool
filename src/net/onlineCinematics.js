@@ -30,6 +30,13 @@
 //   The defending player sees the same prompts in 'watch' mode (no buttons).
 //   - The aim's skill and risk (game/superShotRisk.js) is the server's: seq.aim already sways, the outcome comes
 //     as seq.risk / 'super_shot_strike'.risk (a save, or the post / bar / wide / over via 'super_shot_woodwork').
+// SUPER RZUT WOLNY (server: seq.fk on a 'super_shot'; game/superFreeKickCore.js, offline game/superFreeKick.js):
+//   the aim -> 'fkrun' (the server places the runner; here his sprint pose, the side-on tracking camera, the
+//   studs) -> the strike from the spot (a bigger bang) -> the chase camera -> seq.fk.smash: the camera holds on
+//   the wall while its players are knocked aside and their heads pop off into bricks (the same helpers and
+//   WallSmashFx as offline, on a copy of each wall player's place: the server leaves them standing) -> the
+//   reverse shot (SUPER OBRONA ring as above) -> a goal tears the net, the server flies the ball on through it.
+//   The wall and the heads are put back when the camera hands back.
 // Hyper shot:  QTE (slow push-in to a low side-on view, swirl) -> strike (rings, title, acrobatic
 //              pose) -> pan after the ball -> cut to beside the goal for the outcome -> hand back.
 //
@@ -52,6 +59,9 @@ import { RAJD, RAJD_TUNING as RJ, legendRunPlan, legendRunFrame, legendRunLimbs,
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 import { setLegendRunResults, RAJD_FINALE } from '../game/legendRun.js';
 import { atomClock, atomRing, RAJD_QTE } from '../game/superQte.js';
+import { SUPER_FK_TUNING as FK, fkRunLimbs, fkStrideStep } from '../game/superFreeKickCore.js';
+import { knockWallPlayer, wallImpactFx, stepWallKnocks, standUpWallKnock } from '../game/superFreeKick.js';
+import { WallSmashFx } from '../scene/superFreeKickFx.js';
 import { t } from '../i18n.js';
 import { serverText } from './onlineClient.js';
 
@@ -88,6 +98,13 @@ const GOLD = new THREE.Color('#ffd76a');
 const ORANGE = new THREE.Color('#ff8a1f');
 const WHITE = new THREE.Color('#ffffff');
 const isVariantPhase = (ph) => ph === 'juggle' || ph === 'one2';
+const reducedMotion = () => {
+  try {
+    return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  } catch {
+    return false;
+  }
+};
 const wrapAngle = (a) => {
   let r = a;
   while (r > Math.PI) r -= Math.PI * 2;
@@ -137,6 +154,9 @@ export class OnlineCinematics {
     this._legendMorphs = []; // LEGENDA looks waiting for the end of the goal to be reverted
     this.rajdFx = this.ssFx ? new LegendRunFx({ world, fx: this.ssFx, sfx, audio }) : null; // RAJD LEGENDY
     this.qHud = superShot?.qteHud || null; // the rajd's arrows, the atomic volley's ring
+    // SUPER RZUT WOLNY: the wall's heads (scene/superFreeKickFx.js) and the knocked wall players
+    this.fkHeads = this.ssFx ? new WallSmashFx(this.ssFx, { onBreak: (k) => audio?.playBrickCrunch?.(k) }) : null;
+    this._fkWall = null; // { t: wall clock (real s), knocks }
   }
 
   get busy() {
@@ -153,6 +173,7 @@ export class OnlineCinematics {
 
   stop() {
     if (this.cur) this._release(true);
+    this._clearFkWall();
     this._revertLegends();
     this.rajdFx?.clear();
     this.world.hideReferee = false;
@@ -251,6 +272,9 @@ export class OnlineCinematics {
           c.wood = ['bar', 'wide', 'over'].includes(c.atomOut) ? c.atomOut : 'post';
           this._atomMissFx(c, missText(c.wood));
         }
+        // SUPER RZUT WOLNY: the ball got to the wall (on the snapshot's clock, with the ball we show)
+        if (c.fk && seq.fk && !c.fk.smashed && seq.fk.smash) this._fkSmash(c, state);
+        if (c.fk && seq.fk?.done && c.fk.wallT != null) c.fk.wallDone = true;
       } else if (!c.ended) {
         c.ended = true;
         c.holdT = 0;
@@ -260,10 +284,23 @@ export class OnlineCinematics {
       }
       c.t += rt;
       c.phaseT += rt;
+      if (c.fk?.wallT != null && !c.fk.wallDone) {
+        c.fk.wallT += rt;
+        if (c.fk.wallT >= FK.WALL_CAM_SEC + 0.15) c.fk.wallDone = true; // (the server's flag got lost)
+      }
       if (c.ended) {
         c.holdT += rt;
         if (c.holdT >= c.hold) this._release(false);
       }
+    }
+
+    // the super free kick's wall: knocked aside and its heads into bricks on the wall's own slow clock
+    if (this._fkWall) {
+      const w = this._fkWall;
+      w.t += rt;
+      const wd = w.t < FK.WALL_HITSTOP ? 0 : rt * FK.WALL_FX_RATE;
+      stepWallKnocks(w.knocks, wd);
+      this.fkHeads?.update(wd);
     }
 
     // the run's defenders / legs: on the run's clock, then lying there; snapping back after the hand-back
@@ -350,6 +387,8 @@ export class OnlineCinematics {
       strikeT: -1,
       style: seq.style || 'volley',
       outcome: null,
+      // SUPER RZUT WOLNY (seq.fk): the run's stride, the wall shot
+      fk: seq.fk ? { stride: 0, smashed: false, wallT: null, wallDone: false, camPos: null, camLook: null } : null,
     };
     this.cur = c;
     if (!this._ended) this._ended = new Set();
@@ -364,9 +403,10 @@ export class OnlineCinematics {
       fx.setTheme?.(seq.team === 'blue' ? 'blue' : 'red');
       fx.setGoalDir?.(dir);
       // flag in the shooter's colours + the name line (rivalSuperShot.js look)
-      hud.theme?.({ word: t('Super strzał!'), team: seq.team === 'blue' ? 'blue' : 'red', sub: seq.shooterName || '' });
+      hud.theme?.({ word: seq.fk ? t('Super rzut wolny!') : t('Super strzał!'), team: seq.team === 'blue' ? 'blue' : 'red', sub: seq.shooterName || '' });
       if (c.mine) {
         fx.showReticle(true, RETICLE_CORNERS);
+        if (seq.fk) hud.title(true, t('Przez mur, bramkarza i siatkę!'));
       } else {
         // the defender: the offline rival super shot warning — title card + letterbox while the rival aims
         hud.cine(true);
@@ -419,6 +459,19 @@ export class OnlineCinematics {
         this.sfx?.setMuffle?.(0.55, 0.2);
         this.sfx?.chargeUp?.(SS_STRIKE_SEC);
         pf?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
+      } else if (c.phase === 'fkrun') {
+        // SUPER RZUT WOLNY: a cut to the run-up
+        c.fx.showReticle(false);
+        c.hud.cine(true);
+        c.hud.title(false);
+        const shooter = this._player(state, c.seq.shooterId);
+        c.camSide = this._cameraSide(c, shooter, c.seq.aim?.z ?? 0);
+        if (shooter) c.shooterRef = { x: shooter.pos.x, z: shooter.pos.z };
+        pf?.pulse?.('cut', 0.5);
+        this.sfx?.setHeartbeat?.(false);
+        this.sfx?.setMuffle?.(0.55, 0.2);
+        this.sfx?.chargeUp?.(FK.RUN_SEC + 0.09);
+        pf?.setGrade({ saturation: 0.6, tint: c.team === 'blue' ? [0.92, 0.98, 1.14] : [1.12, 0.92, 0.94] }, { rate: 4 });
       } else if (c.phase === 'legend') {
         c.legend = true;
         c.legendStage = 0;
@@ -496,6 +549,14 @@ export class OnlineCinematics {
       c.hud.speedLines?.(0);
       if (c.kind === 'super_shot') c.hud.title(false);
       pf?.setGrade({ saturation: 1.15, tint: [1.04, 1.0, 1.02] }, { rate: 2 });
+      if (c.fk) {
+        // the super free kick: the net always tears (the server flies the ball on through it)
+        this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: clamp(b.y, 0.5, 2.0), z: b.z }, 3.6, { tear: true });
+        this.audio?.playNetSwish?.(1);
+        this.audio?.playBrickCrunch?.(0.7);
+        c.fx.shake(reducedMotion() ? 0.2 : 0.6);
+        pf?.pulse?.('flash', reducedMotion() ? 0.4 : 0.9);
+      }
     } else {
       c.fx.stopTrail();
       c.fx.setIgnite(0);
@@ -551,6 +612,7 @@ export class OnlineCinematics {
       c.mateVisual.bodyPivot?.rotation.set(0, 0, 0);
       if (c.mateVisual.bodyPivot) c.mateVisual.bodyPivot.position.y = 0;
     }
+    this._clearFkWall(); // the wall stands up, the heads go back on
     for (const v of [c.shooterVisual, c.gkVisual]) {
       if (v && v.poseOverride === c.poseFn) v.poseOverride = null;
       if (v?.bodyPivot) {
@@ -595,6 +657,21 @@ export class OnlineCinematics {
     this.sfx?.setMuffle?.(0, 0.03);
     this.sfx?.whoosh?.(1.4, { from: 3200, to: 500, vol: 0.32, delay: 0.25 });
     if (evt.variant && evt.variant !== 'classic') c.variant = evt.variant;
+    if (c.fk) {
+      // SUPER RZUT WOLNY: full force (offline fkStrikeFx)
+      const red = reducedMotion();
+      const shooter = this._player(this._lastState, c.seq.shooterId);
+      const d3 = new THREE.Vector3(c.GX - b.x, (c.seq.aim?.y ?? 1.5) - b.y, aimZ - b.z).normalize();
+      fx.ring?.(b.clone(), d3, { from: 0.4, to: 8, dur: 0.8, color: GOLD, delay: 0.04 });
+      if (shooter) fx.ring?.(new THREE.Vector3(shooter.pos.x, 0.06, shooter.pos.z), UP, { from: 0.8, to: 7, dur: 0.7, color: ORANGE, delay: 0.08 });
+      fx.ring?.(b.clone(), d3, { from: 0.3, to: 6.5, dur: 0.7, color: WHITE, delay: 0.16 });
+      fx.setIgnite(1.4);
+      fx.shake(red ? 0.4 : 1.0);
+      c.hud.flash(red ? 0.5 : 1);
+      c.hud.speedLines?.(1);
+      pf?.pulse('flash', red ? 0.8 : 2.0);
+      this.sfx?.whoosh?.(1.6, { from: 140, to: 900, vol: 0.38, delay: 0.04 });
+    }
     if (evt.finale) this._setFinale(c, evt.finale);
     const fin = c.variant === 'rajd' ? RAJD_FINALE[c.rajdFin || 'ok'] : null;
     // the atomic volley's timing (graded on the server)
@@ -822,6 +899,11 @@ export class OnlineCinematics {
       return;
     }
 
+    if (c.phase === 'fkrun' && c.fk) {
+      this._fkRunCamera(c, state, dt);
+      return;
+    }
+
     if (c.phase === 'legend') {
       this._legendStep(c, state);
       const f = this._fwd(c, sx, sz, aim.z);
@@ -878,11 +960,17 @@ export class OnlineCinematics {
       c.titleOff = true;
       c.hud.title(false);
     }
+    if (c.fk && c.fk.wallT != null && !c.fk.wallDone && c.fk.camPos && !c.cut) {
+      this._fkWallCamera(c);
+      return;
+    }
     const b = this._ballPos(state);
     const gk = this._player(state, seq.gkId);
     const gkX = gk ? gk.pos.x : D * (HL - 1);
     const p = clamp(((b.x - c.x0) * D) / Math.max(0.5, (gkX - c.x0) * D), 0, 1.2);
-    if (!c.cut && (p >= CUT_TO_REVERSE || c.phase === 'save_qte')) {
+    // (the super free kick holds the chase camera until it has been through the wall)
+    const wantCut = c.fk ? c.fk.wallDone || p >= 0.92 || c.phase === 'save_qte' : p >= CUT_TO_REVERSE || c.phase === 'save_qte';
+    if (!c.cut && wantCut) {
       c.cut = true;
       pf?.pulse('cut', 0.6);
       this._releaseShooterPose(c);
@@ -1144,7 +1232,12 @@ export class OnlineCinematics {
     let roll = 0;
     let lift = 0;
     const ph = c.phase;
-    if (c.variant) this._pinToState(c, v, c.seq.shooterId);
+    if (c.variant || c.fk) this._pinToState(c, v, c.seq.shooterId);
+    if (ph === 'fkrun' && c.fk) {
+      // SUPER RZUT WOLNY: the sprint, the kicking leg drawn back at the end (the swing lands on the strike)
+      this._applyLimbs(v, fkRunLimbs(clamp(c.phaseT / FK.RUN_SEC, 0, 1), c.fk.stride));
+      return;
+    }
     if (ph === 'legend') {
       this._applyLimbs(v, legendIntroLimbs(c.phaseT, c.t));
       return;
@@ -1612,6 +1705,7 @@ export class OnlineCinematics {
     const hideJuggler = c.variant === 'juggle' && !c.cut && c.phase === 'flight' && c.strikeT >= 0 && c.t - c.strikeT > this._freezeSec(c);
     if (!hideJuggler) keep.add(c.seq.shooterId);
     if (c.mateId != null && isVariantPhase(c.phase)) keep.add(c.mateId);
+    if (c.fk) for (const id of c.seq.fk?.wall || []) keep.add(id); // the super free kick's wall stays in shot
     // the run's beaten defenders stay in their shots, unless a whip drags the lens right through one
     const rajdKeep = c.phase === 'rajd' ? c.rajdKeep || [] : [];
     for (const [id, v] of map) {
@@ -1634,6 +1728,92 @@ export class OnlineCinematics {
     }
   }
 
+  // ===========================================================================
+  // SUPER RZUT WOLNY
+  // ===========================================================================
+  /** The run-up: establishing behind him, then tracking him side-on, low (offline superFreeKick.js fkCamera). */
+  _fkRunCamera(c, state, dt) {
+    const fx = c.fx;
+    const pf = this.world.postfx;
+    const fs = c.seq.fk || {};
+    const s = this._player(state, c.seq.shooterId);
+    const sx = s?.pos.x ?? c.shooterRef.x;
+    const sz = s?.pos.z ?? c.shooterRef.z;
+    const f = fs.run?.d || this._fwd(c, sx, sz, c.seq.aim?.z ?? 0);
+    const spot = fs.spot || { x: sx, z: sz };
+    const L = c.camSide || { x: 0, z: -1 };
+    const u = clamp(c.phaseT / FK.RUN_SEC, 0, 1);
+    const pos = this._camPos;
+    const look = this._camLook;
+    const ax = sx - f.x * 4.2 + L.x * 1.7;
+    const az = sz - f.z * 4.2 + L.z * 1.7;
+    const lx = spot.x + f.x * 6;
+    const lz = spot.z + f.z * 6;
+    const bx = sx + L.x * 5.0 + f.x * 1.7;
+    const bz = sz + L.z * 5.0 + f.z * 1.7;
+    const k = easeInOut(smooth(0.12, 0.6, u));
+    pos.set(lerp(ax, bx, k), lerp(2.5, 1.2, k), lerp(az, bz, k));
+    look.set(lerp(lx, sx + f.x * 1.0, k), lerp(1.1, 1.0, k), lerp(lz, sz + f.z * 1.0, k));
+    fx.setCamera(pos, look, lerp(50, 42, k), 0.03 * k * (L.z * c.dir < 0 ? 1 : -1));
+    pf?.setFocus(c.shooterVisual?.root || look, 0.6);
+    // his studs on the turf, the cadence rising with his pace; the sparks gather on the ball
+    const prev = c.fk.stride;
+    c.fk.stride += fkStrideStep(u, dt);
+    if (Math.floor(prev / Math.PI) !== Math.floor(c.fk.stride / Math.PI) && u < 0.9) this.audio?.playKick?.(0.05 + 0.08 * u);
+    fx.setGather?.(smooth(0.55, 1, u), this._ballPos(state));
+    c.hud.speedLines?.(0.75 * smooth(0.25, 1, u));
+  }
+
+  /** The ball reached the wall (seq.fk.smash): every wall player knocked aside, his head off; the camera holds. */
+  _fkSmash(c, state) {
+    const fs = c.seq.fk || {};
+    const dir = fs.sd || { x: c.dir, z: 0 };
+    const pose = c.fx.pose;
+    c.fk.smashed = true;
+    c.fk.wallT = 0;
+    c.fk.camPos = (pose?.position || c.fx.basePos).clone();
+    c.fk.camLook = (pose?.lookAt || c.fx.baseLook).clone();
+    const at = this._ballPos(state).clone();
+    const map = this.world.playerById;
+    const reduced = reducedMotion();
+    this._clearFkWall();
+    const knocks = [];
+    for (const id of fs.wall || []) {
+      const sp = this._player(state, id);
+      if (!sp) continue;
+      // a copy of his place: the server leaves him standing, here he flies (the visual only)
+      const p = { pos: { x: sp.pos.x, z: sp.pos.z }, vel: { x: 0, z: 0 }, yaw: sp.yaw };
+      knocks.push(knockWallPlayer(p, map?.get(id) || null, dir, at, { fx: c.fx, heads: this.fkHeads, reduced }));
+    }
+    this._fkWall = { t: 0, knocks };
+    wallImpactFx({ fx: c.fx, hud: c.hud, world: this.world, sfx: this.sfx, audio: this.audio, at, dir, reduced });
+    this.qHud?.banner?.(t('Mur rozbity!'), 'gold');
+  }
+
+  /** The wall shot: hold where the chase camera was, turn onto the wall and push in a little. */
+  _fkWallCamera(c) {
+    const f = c.fk;
+    const pos = this._camPos;
+    const look = this._camLook;
+    const k = smooth(0, 0.5, f.wallT);
+    const w = c.seq.fk?.wc || c.seq.fk?.spot || { x: f.camLook.x, z: f.camLook.z };
+    pos.copy(f.camPos);
+    pos.y = lerp(f.camPos.y, Math.max(1.6, f.camPos.y - 0.4), k);
+    pos.x += (w.x - pos.x) * 0.12 * k;
+    pos.z += (w.z - pos.z) * 0.12 * k;
+    look.set(lerp(f.camLook.x, w.x, k), lerp(f.camLook.y, 1.5, k), lerp(f.camLook.z, w.z, k));
+    c.fx.setCamera(pos, look, lerp(54, 48, k), 0);
+    this.world.postfx?.setFocus(look, 0.5);
+    c.hud.speedLines?.(0.35 * (1 - k));
+  }
+
+  /** The wall players back on their feet, their heads back on. */
+  _clearFkWall() {
+    if (this._fkWall) for (const k of this._fkWall.knocks) standUpWallKnock(k);
+    this._fkWall = null;
+    this.fkHeads?.restore();
+  }
+
   _showHidden() {
     for (const v of this._hidden) if (v?.root) v.root.visible = true;
     this._hidden = [];
@@ -1641,5 +1821,6 @@ export class OnlineCinematics {
 
   dispose() {
     this.stop();
+    this.fkHeads?.dispose();
   }
 }

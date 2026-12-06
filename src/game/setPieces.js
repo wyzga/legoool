@@ -39,8 +39,9 @@
 // A corner / free kick crossed in the air starts the header-duel QTE, a human-run wall the wall-jump QTE
 // (setPieceQte.js).
 //
-// SUPER RZUT WOLNY: red's direct free kick with the three SUPER stars: the power bar held full hands it to
-// game/superFreeKick.js (engine.onSuperFreeKick, offline only).
+// SUPER RZUT WOLNY: a human taker's direct free kick with the three SUPER stars: the power bar held full hands it
+// to engine.onSuperFreeKick (offline: game/superFreeKick.js for red; online: server/superDirector.js for either
+// player). An AI taker asks engine.onAiSuperFreeKick (offline: the rival, rivalSuperShot.js) before he takes it.
 //
 // Ends change at half time: every spot here is derived from attackDir / ownGoalX / oppGoalX (sides.js).
 
@@ -1738,9 +1739,9 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
     if (k.charging) {
       k.power = Math.min(1, k.power + dt / T.CHARGE_SEC);
       if (k.power >= 1) k.overT += dt;
-      // SUPER RZUT WOLNY (superFreeKick.js): the bar held full with the three SUPER stars lit is the super free
-      // kick instead of the over-hit. The hook is the local red SuperShot's, so offline only: the online server's
-      // engine has none (and the AI never gets it).
+      // SUPER RZUT WOLNY: the bar held full with the three SUPER stars lit is the super free kick instead of the
+      // over-hit. The hook decides (stars, the side): offline the local red SuperShot's (superFreeKick.js), online
+      // the server's director (server/superDirector.js, both players).
       if (k.power >= 1 && sp.type === 'free_kick' && !sp.shootout && takerInp.isShootHeld() && engine.onSuperFreeKick?.(taker, sp)) {
         return;
       }
@@ -1763,7 +1764,14 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
   }
 
   if (!sp.aiPlan) sp.aiPlan = sp.type === 'penalty' ? aiPenaltyPlan() : aiFreeKickPlan(engine, sp, taker);
-  if (sp.readyElapsed >= sp.aiTakeAt) executePlan(engine, sp, taker, sp.aiPlan, { ai: true });
+  if (sp.readyElapsed >= sp.aiTakeAt) {
+    // SUPER RZUT WOLNY: the AI's super shot may take this one instead (asked once per free kick; rivalSuperShot.js)
+    if (sp.type === 'free_kick' && !sp.shootout && !sp.superFkAsked && engine.onAiSuperFreeKick) {
+      sp.superFkAsked = true;
+      if (engine.onAiSuperFreeKick(taker, sp)) return;
+    }
+    executePlan(engine, sp, taker, sp.aiPlan, { ai: true });
+  }
 }
 
 /**

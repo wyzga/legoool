@@ -1400,7 +1400,9 @@ async function bootstrap() {
         matchHud?.showToast(won ? t('Rywal opuścił mecz — wygrana walkowerem!') : t('Mecz zakończony walkowerem.'), 3200);
         const cur = onlineInterp.sample(performance.now());
         if (cur) {
-          onlineInterp.push({ ...cur, phase: 'fulltime', whistleWindDown: 0, score: m.score || cur.score }, performance.now());
+          // a cinematic cut off by the forfeit (the super free kick's run-up, a super shot) ends with it: no seq
+          // left in the frozen state, so OnlineCinematics hands the players back
+          onlineInterp.push({ ...cur, phase: 'fulltime', whistleWindDown: 0, score: m.score || cur.score, super: cur.super ? { ...cur.super, seq: null, timeScale: 1 } : cur.super }, performance.now());
         }
       },
       onRematchStatus: (votes) => {

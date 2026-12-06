@@ -58,7 +58,9 @@
 // SUPER RZUT WOLNY (game/superFreeKick.js): with the stars lit at red's direct free kick, holding the free kick's
 // power bar full engages this class from the set piece (engine.onSuperFreeKick): the same aim, then the 'fkrun'
 // run-up, the strike from the spot, the wall smashed (heads off), the keeper and the net broken (variant 'fk').
-// Debug (?debug=1): window.__superShot.freeKick(dist, z) sets one up for red, forceRisk('goal' | 'save' | 'post').
+// Debug (?debug=1): window.__superShot.freeKick(dist, z) sets one up for red, forceRisk('goal' | 'save' | 'post');
+// rivalFreeKick(dist, z, { keeper }) a blue direct free kick the AI takes as its super free kick (rivalSuperShot.js).
+// Online the server runs it for both players (server/superDirector.js, net/onlineCinematics.js).
 //
 // The class is also the base of the rival's (blue AI) super shot at our goal — rivalSuperShot.js:
 // constructed with team 'blue' (+ the red instance's fx / sfx / hud shared), it overrides the stars,
@@ -234,8 +236,7 @@ export class SuperShot {
 
     if (human) {
       engine.onFullCharge = (player) => this._tryEngage(player);
-      // the free kick's power bar held full with the stars (setPieces.js; offline only: the online server's
-      // engine runs the set pieces and has no such hook)
+      // the free kick's power bar held full with the stars (setPieces.js; online the server's director has its own)
       engine.onSuperFreeKick = (taker, sp) => fkEngage(this, taker, sp);
       this.hud.setStars(this.stars, this.stars >= T.STARS);
     if (this.team === 'red') {
@@ -362,6 +363,14 @@ export class SuperShot {
     const victim = e.players.find((p) => p.team === 'red' && !p.isGK);
     e._setupSetPiece?.({ type: 'free_kick', team: 'red', pos: { x, z }, foul: { foulerId: fouler?.id, victimId: victim?.id } });
     return e.setPiece?.type || null;
+  }
+
+  /**
+   * Debug: a direct free kick for blue `dist` from our goal, `z` across, that the rival AI takes as its super free
+   * kick (rivalSuperShot.js freeKick; opts.keeper: true = our keeper's SUPER OBRONA ring, false = none).
+   */
+  rivalFreeKick(dist = 18, z = 3, opts = {}) {
+    return this.rival?.freeKick(dist, z, opts) ?? null;
   }
 
   /** Debug: press the atomic volley automatically `off` s (real) after the sweet spot (negative = early); null = off. */
@@ -2003,7 +2012,7 @@ export class SuperShot {
     this.hud.flash(0.5);
     this.hud.speedLines(0);
     this.hud.title(false);
-    this.qteHud?.banner(text, 'red');
+    (this.bannerHud || this.qteHud)?.banner?.(text, 'red'); // (the rival's: ours, rivalSuperShot.js)
     this.matchAudio?.playOoh?.();
     this.world.triggerCrowdExcitement?.(0.8);
     this.world.postfx?.setGrade({ saturation: 1.0, tint: [1.0, 1.0, 1.04] }, { rate: 3 });

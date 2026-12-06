@@ -22,6 +22,13 @@
 //     parried over the bar / round the post (corner) or, on a perfect press sometimes, caught (keeper's
 //     ball); then the camera and control come back. Miss: his arms break into bricks and it goes in
 //     (normal goal flow, no replay). Without keeper stars a save is a P_SAVE_NO_STARS fluke.
+//   - SUPER RZUT WOLNY (game/superFreeKick.js, superFreeKickCore.js): on blue's direct free kick, when the shot
+//     above is on (3 blue stars, MAX_PER_MATCH, COOLDOWN, MIN_CLOCK: it counts as one of them), the AI taker
+//     goes for the super free kick SUPER_FK_AI.P_TAKE of the time (Easy 50 %, Normal 65 %, Hard 80 %) at the
+//     moment it would take the kick (engine.onAiSuperFreeKick, setPieces.js): the run-up, our wall smashed (the
+//     heads off), our keeper and the net broken. Our keeper's SUPER OBRONA ring is the only defence, at
+//     SUPER_FK_SAVE (perfect 50 %, good 20 %, early / late 4 %, no press 3 %); without his stars: 95 % goal,
+//     3 % a save, 2 % the post. "Uwaga: rywal bije super rzut wolny!" + the blue "Super rzut wolny!" title.
 //
 // main.js: new RivalSuperShot({ engine, world, audio, superShot, isBusy, onToast }); preUpdate(dt) ->
 // time scale, update(state, dt), handleEvent(evt), deferCelebration(fn), resetMatch(), cancel(), active.
@@ -29,7 +36,8 @@
 // Debug (?debug=1): window.__superSave — status(), fillKeeper(n), fillBlue(n), stage(opts) (blue
 // attacker on the ball in the zone, fires at once), force() (fire at the next valid moment, ignoring
 // rarity gates), forceOutcome('save' | 'goal' | null), forceCatch(true | false | null),
-// autoPress(offsetSec | null), press(), cancel().
+// autoPress(offsetSec | null), press(), cancel(), freeKick(dist, z, { keeper }) (a blue direct free kick the
+// AI takes as a super free kick; also window.__superShot.rivalFreeKick(dist, z, opts)).
 import * as THREE from 'three';
 import { PITCH, BALL_RADIUS, GK_TUNING } from './constants.js';
 import { setBallTouch } from './physics.js';
@@ -37,6 +45,8 @@ import { yawFromDir } from './ai.js';
 import { attackDir } from './sides.js';
 import { sequenceGapOpen } from './sequenceGap.js';
 import { SuperShot, SUPER_TUNING } from './superShot.js';
+import { fkEngageRival, fkReset } from './superFreeKick.js';
+import { SUPER_FK_SAVE, SUPER_FK_AI, isSuperFkSetPiece } from './superFreeKickCore.js';
 import { HYPER_TUNING } from './hyperShot.js';
 import { KeeperStarsChip, RivalStarsMeter, SuperSaveQteHud } from '../ui/superSaveHud.js';
 import { getSurname } from '../ui/playerHelpers.js';
@@ -130,6 +140,11 @@ export class RivalSuperShot extends SuperShot {
     this.meter = new RivalStarsMeter({ maxStars: AI.STARS });
     this.keeperChip = new KeeperStarsChip({ maxStars: KEEPER_STARS.STARS });
     this.qteHud = new SuperSaveQteHud();
+    this.bannerHud = superShot?.qteHud || null; // "Mur rozbity!" / "Słupek!" over the film (ours has the banner)
+    if (superShot) superShot.rival = this; // window.__superShot.rivalFreeKick
+    // SUPER RZUT WOLNY: the AI taker on blue's direct free kick asks first (setPieces.js)
+    engine.onAiSuperFreeKick = (taker, sp) => this._tryFreeKick(taker, sp);
+    this._forceFk = false;
 
     this.stars = 0; // blue
     this.wins = 0; // blue ball wins towards the next star
@@ -207,6 +222,9 @@ export class RivalSuperShot extends SuperShot {
       ballFlag: Boolean(e.ball?.superShot),
       contact: Boolean(this.contacted),
       saved: Boolean(this.saved),
+      variant: this.variant || null,
+      fk: this._fk ? { wall: this._fk.wallIds.length, smashed: this._fk.smashRT != null, heads: this._fkHeads?.popped || 0, throughNet: Boolean(this._fk.net) } : null,
+      fkArmed: this._forceFk,
     };
   }
 
@@ -298,6 +316,55 @@ export class RivalSuperShot extends SuperShot {
     this.stars = AI.STARS;
     this._engageRival(s, gk);
     return this.status();
+  }
+
+  /**
+   * Debug: a direct free kick for blue `dist` from our goal, `z` across; the AI takes it as a super free kick
+   * (whatever its stars / count / cooldown / the odds). opts.keeper: true fills our keeper's stars (the SUPER
+   * OBRONA ring), false empties them, null leaves them.
+   */
+  freeKick(dist = 18, z = 3, { keeper = null } = {}) {
+    const e = this.engine;
+    if (this.phase !== 'idle' || !e?.players?.length) return null;
+    if (e.paused) e.togglePause(false);
+    if (e.phase !== 'playing') return null;
+    if (keeper === true) this.kStars = KEEPER_STARS.STARS;
+    else if (keeper === false) this.kStars = 0;
+    this.stars = AI.STARS;
+    this._forceFk = true;
+    this._syncMeters();
+    const D = attackDir('blue');
+    const x = D * (HL - Math.max(6, Math.min(21, dist)));
+    const fouler = e.players.find((p) => p.team === 'red' && !p.isGK);
+    const victim = e.players.find((p) => p.team === 'blue' && !p.isGK);
+    e._setupSetPiece?.({ type: 'free_kick', team: 'blue', pos: { x, z }, foul: { foulerId: fouler?.id, victimId: victim?.id } });
+    return e.setPiece?.type || null;
+  }
+
+  // ===========================================================================
+  // SUPER RZUT WOLNY (game/superFreeKick.js): engine.onAiSuperFreeKick
+  // ===========================================================================
+  /** The AI taker is about to take blue's direct free kick: the super free kick instead? (true = taken over) */
+  _tryFreeKick(taker, sp) {
+    const e = this.engine;
+    if (this.phase !== 'idle' || !isSuperFkSetPiece(e, sp, this.team)) return false;
+    if (!taker || taker.team !== this.team || taker.isGK) return false;
+    if (e.isHumanTeam ? e.isHumanTeam(this.team) : this.team === 'red') return false;
+    if (!this._forceFk) {
+      // its super shot's rules: the stars, the count per match, the spacing, not in the first moments
+      const key = e.difficultyKey;
+      if (this.stars < AI.STARS || this.isBusy?.()) return false;
+      if (this.cooldown > 0 || this.used >= pick(AI.MAX_PER_MATCH, key)) return false;
+      if ((e.clockSec || 0) < AI.MIN_CLOCK) return false;
+      const goalX = Number.isFinite(sp.goalX) ? sp.goalX : attackDir(this.team) * HL;
+      if (Math.hypot(goalX - sp.restPos.x, sp.restPos.z) > SUPER_FK_AI.MAX_DIST) return false;
+      if (Math.random() >= pick(SUPER_FK_AI.P_TAKE, key)) return false;
+    }
+    this._forceFk = false;
+    this.stars = Math.max(this.stars, AI.STARS);
+    if (!fkEngageRival(this, taker, sp)) return false;
+    this.onToast?.(t('Uwaga: rywal bije super rzut wolny!'), 2200);
+    return true;
   }
 
   // ===========================================================================
@@ -543,7 +610,9 @@ export class RivalSuperShot extends SuperShot {
     this.qteHud.grade(grade === 'miss' ? 'late' : grade);
     this.qteHud.hideQte();
     this.qteHud.vignette(false);
-    this.outcome = this._forceOutcome ?? (Math.random() < SV.P_SAVE[grade] ? 'save' : 'goal');
+    // (a super free kick: a foul + the super power, far harder to stop: SUPER_FK_SAVE)
+    const odds = this._fk ? SUPER_FK_SAVE : SV.P_SAVE;
+    this.outcome = this._forceOutcome ?? (Math.random() < odds[grade] ? 'save' : 'goal');
     const good = grade === 'perfect' || grade === 'good';
     this.engine.rumble?.({ duration: grade === 'perfect' ? 260 : 160, strong: good ? 0.7 : 0.4, weak: 0.6 });
     this.sfx.setHeartbeat(false);
@@ -750,6 +819,7 @@ export class RivalSuperShot extends SuperShot {
     this._fxLinger = 1.5;
     this._showOccluders();
     this._releaseShooterPose();
+    fkReset(this); // a super free kick: the wall gets up, the heads go back on
     const gk = this.gk;
     if (gk) {
       gk.scripted = false; // back to the AI: lies down for a beat and gets up (dive -> down -> idle)
@@ -824,6 +894,8 @@ export class RivalSuperShot extends SuperShot {
 
   dispose() {
     this.cancel();
+    if (this.engine.onAiSuperFreeKick) this.engine.onAiSuperFreeKick = null;
+    this._fkHeads?.dispose();
     this.meter.dispose();
     this.keeperChip.dispose();
     this.qteHud.dispose();

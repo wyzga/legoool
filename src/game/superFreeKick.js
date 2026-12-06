@@ -1,15 +1,21 @@
-// SUPER RZUT WOLNY — the super shot from a direct free kick (the human side, offline only).
+// SUPER RZUT WOLNY — the super shot from a direct free kick (offline: ours and the rival's).
 //
-// Trigger: red has a direct free kick (setPieces.js 'free_kick', the wall up) and all three SUPER stars. The
-// zone pill says so ("Super rzut wolny gotowy · Przytrzymaj D do pełna"); holding shoot until the free kick's
-// power bar is full (the press the super shot already uses) calls engine.onSuperFreeKick (setPieces.js
-// updateShotSetPiece) instead of the over-hit. The stars are spent. Online the free kick runs on the server's
-// engine, which has no such hook, so it is never offered there (and the rival / AI never gets it).
+// Trigger (ours): red has a direct free kick (setPieces.js 'free_kick', the wall up) and all three SUPER stars.
+// The zone pill says so ("Super rzut wolny gotowy · Przytrzymaj D do pełna"); holding shoot until the free
+// kick's power bar is full (the press the super shot already uses) calls engine.onSuperFreeKick (setPieces.js
+// updateShotSetPiece) instead of the over-hit. The stars are spent.
+// The rival (rivalSuperShot.js, the blue AI): on its direct free kick, when its super shot is on (its stars,
+// its per-match count and cooldown), engine.onAiSuperFreeKick asks it at the moment the AI would take the kick;
+// it goes for it SUPER_FK_AI.P_TAKE of the time (fkEngageRival). Our keeper's SUPER OBRONA ring is the only
+// defence (SUPER_FK_SAVE odds, superFreeKickCore.js). Online: server/superDirector.js runs the same sequence
+// for both players (net/onlineCinematics.js stages it on both screens); the shared bits are in
+// superFreeKickCore.js.
 //
 // The sequence rides on SuperShot (superShot.js, variant 'fk'), so the time scale, the camera hand-back, the
 // celebration hold, cancel and the reset come from there:
-//   aim   — the super shot's slow-motion reticle (from where the free kick was aimed), confirmed with shoot;
-//           no sway, no shot looks: the outcome is rolled here (P_GOAL goal, else a save or the post);
+//   aim   — the super shot's slow-motion reticle (from where the free kick was aimed), confirmed with shoot
+//           (the rival's: its short intro, it picks a corner); no sway, no shot looks: the outcome is rolled
+//           here (P_GOAL goal, else a save or the post; the rival's against our armed keeper: his ring);
 //   fkrun — a cut to a long run-up (RUN_DIST behind the ball), the world in slow motion and the taker in real
 //           time, accelerating flat out, the camera tracking him side-on (kinematic, like the variants);
 //   strike / freeze — the classic super shot's strike off the grass (the ball from the free-kick spot), with a
@@ -28,37 +34,22 @@ import { PITCH, BALL_RADIUS } from './constants.js';
 import { GRAVITY } from './physics.js';
 import { yawFromDir } from './ai.js';
 import { woodworkTarget } from './superQte.js';
+import {
+  SUPER_FK_TUNING,
+  rollFkOutcome,
+  fkClampAim,
+  isSuperFkSetPiece,
+  fkEndSetPiece,
+  fkRunPlan,
+  fkRunAt,
+  fkStrideStep,
+  fkRunLimbs,
+  fkPastWall,
+} from './superFreeKickCore.js';
 import { WallSmashFx } from '../scene/superFreeKickFx.js';
 import { t } from '../i18n.js';
 
-export const SUPER_FK_TUNING = Object.freeze({
-  STARS: 3,
-  P_GOAL: 0.95, // a foul + the super power: nearly always in
-  SAVE_SHARE: 0.6, // of the rest: a dramatic save, else the post
-  GK_HEAD_P: 0.65, // the keeper's head goes with his arms
-  AIM_Y: Object.freeze([0.7, 2.2]), // the aimed spot (goal: inside the frame)
-  AIM_Z: 3.0,
-  // run-up (real time; the world in RUN_TIME_SCALE slow motion)
-  RUN_DIST: 11,
-  RUN_SEC: 1.6,
-  RUN_TIME_SCALE: 0.03,
-  RUN_V0: 0.3, // starting pace as a share of the average (he accelerates all the way)
-  PLANT: 0.85, // standing foot this far behind the ball at the strike
-  COCK_SEC: 0.22, // the last part of the run: the kicking leg drawn back
-  // the wall
-  WALL_HITSTOP: 0.12, // real s, the world frozen on the impact
-  WALL_CAM_SEC: 1.35, // real s the camera holds on the wall before the reverse shot
-  WALL_SLOWMO: Object.freeze([0.035, 0.09]), // world time scale over the wall shot (after the hit-stop)
-  WALL_FX_RATE: 0.55, // the wall players / heads move on this share of real time (their own slow motion)
-  KNOCK_SIDE: Object.freeze([4.5, 6.5]),
-  KNOCK_FWD: Object.freeze([2.2, 3.6]),
-  KNOCK_VY: Object.freeze([5.5, 7.2]),
-  KNOCK_SPIN: Object.freeze([6, 10]),
-  KNOCK_GRAV: -18,
-  // through the net
-  NET_SPEED: 18, // sim u/s the ball keeps after tearing the back net
-  NET_BEYOND: 2.6, // it comes to rest this far behind the back net
-});
+export { SUPER_FK_TUNING };
 const F = SUPER_FK_TUNING;
 const HL = PITCH.HALF_LENGTH;
 const clamp = THREE.MathUtils.clamp;
@@ -85,8 +76,10 @@ const reducedMotion = () => {
   }
 };
 
-/** The windup's end pose (superShot.js _poseShooter 'windup' at k = 1): the strike starts from it. */
-const COCKED = Object.freeze({ legR: 1.5, legL: -0.18, armL: -1.6, armR: 0.95, spreadL: 0.85, spreadR: -0.75, twist: 0.6, pitch: -0.22, roll: -0.08, lift: 0.12 });
+/** A banner over the film (the rival's instance borrows ours: rivalSuperShot.js bannerHud). */
+function fkBanner(ss, text, tone) {
+  (ss.bannerHud || ss.qteHud)?.banner?.(text, tone);
+}
 
 // ===========================================================================
 // Offer / engage
@@ -97,9 +90,34 @@ export function fkReady(ss) {
   const e = ss.engine;
   if (ss.team !== 'red' || ss.phase !== 'idle' || ss.stars < F.STARS || !e.onSuperFreeKick) return false;
   const sp = e.setPiece;
-  if (e.phase !== 'set_piece' || !sp || sp.type !== 'free_kick' || sp.team !== 'red' || sp.shootout) return false;
+  if (!isSuperFkSetPiece(e, sp, 'red')) return false;
   if (!sp.takerSet || sp.runup || sp.rt) return false;
   return Boolean(e.isControlledId ? e.isControlledId(sp.takerId) : e.controlledId === sp.takerId);
+}
+
+/** Both sides: the set piece ends for it (superFreeKickCore.js), the wall and the keeper frozen, ss._fk set up. */
+function fkSetup(ss, sp, gk) {
+  const r = fkEndSetPiece(ss.engine, sp, { scriptKeeper: true, keeper: gk });
+  if (!r) return null;
+  ss._fk = {
+    spot: r.spot,
+    wallIds: r.wallIds,
+    wallSet: new Set(r.wallIds),
+    wallC: r.wallC,
+    run: null,
+    stride: 0,
+    shotDir: null,
+    wallAlong: 0,
+    smashRT: null,
+    camPos: null,
+    camLook: null,
+    knocks: [],
+    net: null,
+    headSet: false,
+    reduced: reducedMotion(),
+  };
+  ss._fkHeads ||= new WallSmashFx(ss.fx, { onBreak: (s) => ss.matchAudio?.playBrickCrunch?.(s) });
+  return r;
 }
 
 /**
@@ -110,72 +128,13 @@ export function fkReady(ss) {
 export function fkEngage(ss, taker, sp) {
   const e = ss.engine;
   if (ss.team !== 'red' || ss.phase !== 'idle' || ss.stars < F.STARS) return false;
-  if (!sp || sp.type !== 'free_kick' || sp.team !== 'red' || sp.shootout || e.phase !== 'set_piece') return false;
+  if (!isSuperFkSetPiece(e, sp, 'red')) return false;
   if (!taker || taker.team !== 'red' || taker.isGK) return false;
-  const gk = e.players.find((p) => p.isGK && p.team === 'blue');
+  const gk = e.players.find((p) => p.isGK && p.team === ss.opp);
   if (!gk) return false;
-
-  const spot = { x: sp.restPos.x, z: sp.restPos.z };
-  const wallIds = (sp.wallIds || []).filter((id) => e.players.some((p) => p.id === id && !p.sentOff && !p.offPitch));
-  const kick = sp.kick || {};
-
-  // the set piece is over (like setPieces.js takeShotPiece, without the live wall: we script it)
-  e.setPiece = null;
-  e.phase = 'playing';
-  e.passTargetId = null;
-  if (e.passTargetIds) {
-    e.passTargetIds.red = null;
-    e.passTargetIds.blue = null;
-  }
-  for (const p of e.players) {
-    p.hasBall = false;
-    p.isPassTarget = false;
-  }
-  const b = e.ball;
-  b.ownerId = null;
-  b.passTargetId = null;
-  b.shotInFlight = false;
-  b.curve = 0;
-  b.superShot = true; // no pickups, no keeper contact until our strike
-  b.pickupCooldown = 0;
-  b.pos.x = spot.x;
-  b.pos.y = BALL_RADIUS;
-  b.pos.z = spot.z;
-  b.vel.x = 0;
-  b.vel.y = 0;
-  b.vel.z = 0;
-  for (const id of wallIds) {
-    const p = e.players.find((q) => q.id === id);
-    p.scripted = true;
-    p.vel.x = 0;
-    p.vel.z = 0;
-    p.speed = 0;
-    p.animState = 'idle';
-    p.yaw = yawFromDir(spot.x - p.pos.x, spot.z - p.pos.z, p.yaw);
-  }
-  gk.scripted = true;
-  gk.vel.x = 0;
-  gk.vel.z = 0;
-  gk.speed = 0;
-  gk.gkPose = 'set';
-
-  ss._fk = {
-    spot,
-    wallIds,
-    wallSet: new Set(wallIds),
-    wallC: sp.wall?.center ? { x: sp.wall.center.x, z: sp.wall.center.z } : null,
-    run: null,
-    stride: 0,
-    shotDir: null,
-    wallAlong: 0,
-    smashRT: null,
-    camPos: null,
-    camLook: null,
-    knocks: [],
-    net: null,
-    reduced: reducedMotion(),
-  };
-  ss._fkHeads ||= new WallSmashFx(ss.fx, { onBreak: (s) => ss.matchAudio?.playBrickCrunch?.(s) });
+  const r = fkSetup(ss, sp, gk);
+  if (!r) return false;
+  const kick = r.kick;
 
   ss._engage(taker, gk);
   // the super shot's aim, set up for this one: no shot looks, no sway (the outcome is the free kick's own)
@@ -194,6 +153,27 @@ export function fkEngage(ss, taker, sp) {
   return true;
 }
 
+/**
+ * The rival's (rivalSuperShot.js, team 'blue'): its AI taker on its direct free kick. The rival's own intro
+ * (_engageRival: its stars spent, one of its super shots used, the blue title over our screen, our keeper's
+ * SUPER OBRONA armed when he has his stars), retitled for the free kick. Returns true when it took over.
+ */
+export function fkEngageRival(ss, taker, sp) {
+  const e = ss.engine;
+  if (ss.team === 'red' || ss.phase !== 'idle') return false;
+  if (!isSuperFkSetPiece(e, sp, ss.team)) return false;
+  if (!taker || taker.team !== ss.team || taker.isGK) return false;
+  const gk = e.players.find((p) => p.isGK && p.team === ss.opp);
+  if (!gk) return false;
+  if (!fkSetup(ss, sp, gk)) return false;
+  ss._engageRival(taker, gk);
+  ss.aim = fkClampAim(ss.aim);
+  ss.hud.theme?.({ word: t('Super rzut wolny!'), team: 'blue', sub: ss._name?.(taker) || '' });
+  ss.hud.title(true);
+  ss.world.triggerCrowdExcitement?.(0.7);
+  return true;
+}
+
 // ===========================================================================
 // Fire -> run-up -> strike
 // ===========================================================================
@@ -203,45 +183,47 @@ export function fkFire(ss) {
   const fk = ss._fk;
   const s = ss.shooter;
   const e = ss.engine;
-  const D = ss.D;
-  // the outcome: a foul + the super power (debug: ss._forcedRisk)
-  const forced = ['goal', 'save', 'post'].includes(ss._forcedRisk) ? ss._forcedRisk : null;
-  const out = forced || (Math.random() < F.P_GOAL ? 'goal' : Math.random() < F.SAVE_SHARE ? 'save' : 'post');
+  let out;
+  if (ss.team !== 'red') {
+    // the rival's: our keeper's SUPER OBRONA ring decides when he had his stars (rivalSuperShot.js _resolveQte at
+    // SUPER_FK_SAVE), else the free kick's own odds; a save is the rival's dramatic parry (ss.outcome), the post
+    // the super shot's no-goal flow (_atomOut)
+    const forced = ss._forceOutcome === 'save' || ss._forceOutcome === 'goal' ? ss._forceOutcome : null;
+    out = forced || (ss.armed ? null : rollFkOutcome());
+    ss.outcome = out === 'post' ? 'goal' : out;
+    ss._atomOut = out === 'post' ? 'post' : null;
+  } else {
+    // ours: a foul + the super power (debug: ss._forcedRisk)
+    const forced = ['goal', 'save', 'post'].includes(ss._forcedRisk) ? ss._forcedRisk : null;
+    out = forced || rollFkOutcome();
+    ss._atomOut = out;
+  }
   ss._risk = out;
   ss._riskOdds = { goal: F.P_GOAL };
-  ss._atomOut = out;
-  const aimed = { y: clamp(ss.target.y, F.AIM_Y[0], F.AIM_Y[1]), z: clamp(ss.target.z, -F.AIM_Z, F.AIM_Z) };
+  const aimed = fkClampAim(ss.target);
   ss.target = out === 'post' ? woodworkTarget('post', aimed) : aimed;
-  if (ss._forcedHead == null) ss._forcedHead = out === 'goal' && Math.random() < F.GK_HEAD_P;
+  if (ss._forcedHead == null && out !== 'save' && out !== 'post') {
+    ss._forcedHead = Math.random() < F.GK_HEAD_P;
+    fk.headSet = true;
+  }
   ss.variant = 'fk';
   ss.legend = false;
   ss._choice = null;
 
   // the run: from RUN_DIST behind the ball (a cut hides the step back) to the plant beside it
-  const sp = fk.spot;
-  let dx = ss.GX - sp.x;
-  let dz = ss.target.z - sp.z;
-  const dl = Math.hypot(dx, dz) || 1;
-  dx /= dl;
-  dz /= dl;
-  fk.shotDir = { x: dx, z: dz };
-  fk.wallAlong = fk.wallC ? (fk.wallC.x - sp.x) * dx + (fk.wallC.z - sp.z) * dz : 0;
-  const plant = { x: sp.x - dx * F.PLANT, z: sp.z - dz * F.PLANT };
-  const start = {
-    x: clamp(plant.x - dx * F.RUN_DIST, -HL + 0.6, HL - 0.6),
-    z: clamp(plant.z - dz * F.RUN_DIST, -PITCH.HALF_WIDTH + 0.6, PITCH.HALF_WIDTH - 0.6),
-  };
-  const rl = Math.hypot(plant.x - start.x, plant.z - start.z) || 1;
-  fk.run = { start, plant, dir: { x: (plant.x - start.x) / rl, z: (plant.z - start.z) / rl }, len: rl };
+  const run = fkRunPlan(fk.spot, ss.GX, ss.target.z, fk.wallC);
+  fk.run = run;
+  fk.shotDir = run.shotDir;
+  fk.wallAlong = run.wallAlong;
   fk.stride = 0;
-  s.pos.x = start.x;
-  s.pos.z = start.z;
+  s.pos.x = run.start.x;
+  s.pos.z = run.start.z;
   s.vel.x = 0;
   s.vel.z = 0;
   s.speed = 0;
   s.hasBall = false;
   s.airY = 0;
-  s.yaw = yawFromDir(fk.run.dir.x, fk.run.dir.z, s.yaw);
+  s.yaw = yawFromDir(run.dir.x, run.dir.z, s.yaw);
   if (ss.shooterVisual) ss.shooterVisual.curYaw = s.yaw;
   ss.camSide = ss._cameraSide(s);
   hideRunOccluders(ss);
@@ -253,7 +235,8 @@ export function fkFire(ss) {
   ss.sfx.setHeartbeat(false);
   ss.sfx.setMuffle(0.55, 0.2);
   ss.sfx.chargeUp(F.RUN_SEC + 0.09);
-  ss.world.postfx?.setGrade({ saturation: 0.6, tint: [1.12, 0.92, 0.94] }, { rate: 4 });
+  const grade = ss.team === 'red' ? { saturation: 0.6, tint: [1.12, 0.92, 0.94] } : { saturation: 0.6, tint: [0.92, 0.98, 1.14] };
+  ss.world.postfx?.setGrade(grade, { rate: 4 });
   e.rumble?.({ duration: 900, strong: 0.2, weak: 0.5 });
   e.input.consumeActions();
 }
@@ -299,17 +282,14 @@ export function fkStep(ss) {
   const d = ss._realDt || 1 / 60;
   holdBall(ss);
   const u = clamp(ss.t / F.RUN_SEC, 0, 1);
-  const f = F.RUN_V0 * u + (1 - F.RUN_V0) * u * u; // accelerating flat out
-  s.pos.x = run.start.x + (run.plant.x - run.start.x) * f;
-  s.pos.z = run.start.z + (run.plant.z - run.start.z) * f;
+  fkRunAt(run, u, s.pos); // accelerating flat out
   s.vel.x = 0;
   s.vel.z = 0;
   s.speed = 0;
   s.stealImmuneTimer = 9;
   s.yaw = yawFromDir(run.dir.x, run.dir.z, s.yaw);
-  // stride cadence rises with his pace (2.2 -> 4.4 steps of each leg per second)
   const prev = fk.stride;
-  fk.stride += d * Math.PI * 2 * lerp(2.2, 4.4, u);
+  fk.stride += fkStrideStep(u, d); // the cadence rises with his pace
   if (Math.floor(prev / Math.PI) !== Math.floor(fk.stride / Math.PI) && u < 0.9) {
     ss.matchAudio?.playKick?.(0.05 + 0.08 * u); // a stud on the turf
   }
@@ -328,27 +308,7 @@ export function fkStep(ss) {
 
 /** The run's limbs: a sprint cycle, the kicking leg drawn back over the last COCK_SEC. */
 export function fkPose(ss) {
-  const fk = ss._fk;
-  const u = clamp(ss.t / F.RUN_SEC, 0, 1);
-  const ph = fk.stride;
-  const amp = lerp(0.75, 1.1, u);
-  const sw = Math.sin(ph);
-  const run = {
-    legL: sw * amp,
-    legR: -sw * amp,
-    armL: -sw * amp * 0.95,
-    armR: sw * amp * 0.95,
-    spreadL: 0.16,
-    spreadR: -0.16,
-    twist: sw * 0.14,
-    pitch: lerp(0.16, 0.34, u),
-    roll: 0,
-    lift: Math.abs(Math.cos(ph)) * 0.1,
-  };
-  const k = smooth(1 - F.COCK_SEC / F.RUN_SEC, 1, u);
-  const o = {};
-  for (const key of Object.keys(COCKED)) o[key] = lerp(run[key], COCKED[key], k);
-  return o;
+  return fkRunLimbs(clamp(ss.t / F.RUN_SEC, 0, 1), ss._fk.stride);
 }
 
 /** Hide anyone (but the wall and the keeper) standing on the run or between it and the tracking camera. */
@@ -404,9 +364,8 @@ export function fkUpdate(ss, d, simDt) {
   const fk = ss._fk;
   if (!fk) return;
   const b = ss.engine.ball;
-  if (ss.phase === 'flight' && fk.smashRT == null && fk.knocks.length === 0 && fk.wallIds.length && fk.shotDir) {
-    const along = (b.pos.x - fk.spot.x) * fk.shotDir.x + (b.pos.z - fk.spot.z) * fk.shotDir.z;
-    if (along >= fk.wallAlong - 0.35) smashWall(ss);
+  if (ss.phase === 'flight' && fk.smashRT == null && fk.knocks.length === 0 && fk.wallIds.length && fk.run) {
+    if (fkPastWall(fk.run, fk.spot, b.pos.x, b.pos.z)) smashWall(ss);
   }
   if (fk.smashRT != null) fk.smashRT += d;
   const wd = fk.smashRT != null && fk.smashRT < F.WALL_HITSTOP ? 0 : d * F.WALL_FX_RATE;
@@ -418,75 +377,98 @@ export function fkUpdate(ss, d, simDt) {
 function smashWall(ss) {
   const fk = ss._fk;
   const e = ss.engine;
-  const b = e.ball;
   const map = ss.world.playerById;
   const dir = fk.shotDir;
-  const perp = { x: -dir.z, z: dir.x };
   const red = fk.reduced;
   fk.smashRT = 0;
   // the camera holds where the chase camera is now, on the wall
   fk.camPos = ss.fx.basePos.clone();
   fk.camLook = ss.fx.baseLook.clone();
+  const at = ss._ballPos();
   for (const id of fk.wallIds) {
     const p = e.players.find((q) => q.id === id);
     if (!p) continue;
-    const off = (p.pos.x - b.pos.x) * perp.x + (p.pos.z - b.pos.z) * perp.z;
-    const side = Math.abs(off) > 0.2 ? Math.sign(off) : Math.random() < 0.5 ? -1 : 1;
-    const sideV = rand(F.KNOCK_SIDE);
-    const fwdV = rand(F.KNOCK_FWD);
-    const v = map?.get(p.id) || null;
-    const k = {
-      p,
-      v,
-      fn: null,
-      t: 0,
-      y: 0,
-      vx: perp.x * side * sideV + dir.x * fwdV,
-      vz: perp.z * side * sideV + dir.z * fwdV,
-      vy: rand(F.KNOCK_VY),
-      yaw0: v?.curYaw ?? p.yaw,
-      spin: side * rand(F.KNOCK_SPIN),
-      roll: side * 1.5,
-    };
     p.scripted = true;
+    fk.knocks.push(knockWallPlayer(p, map?.get(p.id) || null, dir, at, { fx: ss.fx, heads: ss._fkHeads, reduced: red }));
+  }
+  wallImpactFx({ fx: ss.fx, hud: ss.hud, world: ss.world, sfx: ss.sfx, audio: ss.matchAudio, at, dir, reduced: red });
+  e.rumble?.({ duration: 420, strong: 1, weak: 0.8 });
+  fkBanner(ss, t('Mur rozbity!'), 'gold');
+}
+
+const _kv = new THREE.Vector3();
+const _kv2 = new THREE.Vector3();
+
+/**
+ * One wall player hit by the super free kick (offline and online, net/onlineCinematics.js): knocked aside off
+ * the ball's path (p.pos moves on the knock's clock: offline the real player, online a copy of his place), his
+ * visual posed spinning down on his side (poseWall), plastic chips off his shirt, his head popped (heads:
+ * scene/superFreeKickFx.js WallSmashFx). dir: the shot's unit ground direction, ball: where it is now.
+ */
+export function knockWallPlayer(p, v, dir, ball, { fx = null, heads = null, reduced = false } = {}) {
+  const perp = { x: -dir.z, z: dir.x };
+  const off = (p.pos.x - ball.x) * perp.x + (p.pos.z - ball.z) * perp.z;
+  const side = Math.abs(off) > 0.2 ? Math.sign(off) : Math.random() < 0.5 ? -1 : 1;
+  const sideV = rand(F.KNOCK_SIDE);
+  const fwdV = rand(F.KNOCK_FWD);
+  const k = {
+    p,
+    v,
+    fn: null,
+    t: 0,
+    y: 0,
+    vx: perp.x * side * sideV + dir.x * fwdV,
+    vz: perp.z * side * sideV + dir.z * fwdV,
+    vy: rand(F.KNOCK_VY),
+    yaw0: v?.curYaw ?? p.yaw ?? 0,
+    spin: side * rand(F.KNOCK_SPIN),
+    roll: side * 1.5,
+  };
+  if (p.vel) {
     p.vel.x = 0;
     p.vel.z = 0;
-    p.speed = 0;
-    fk.knocks.push(k);
-    if (v) {
-      v.root.visible = true;
-      k.fn = (vv) => poseWall(k, vv);
-      v.poseOverride = k.fn;
-      const kit = v.kitColor || WHITE;
-      // plastic chips off the shirt where the ball went through
-      const chest = ss._v.set(p.pos.x, 1.25, p.pos.z);
-      for (let i = 0; i < (red ? 2 : 5); i++) {
-        const pv = ss._v2.set(dir.x * (3 + Math.random() * 3) + (Math.random() - 0.5) * 3, 2.5 + Math.random() * 3, dir.z * (3 + Math.random() * 3) + (Math.random() - 0.5) * 3);
-        ss.fx.debris.spawn(chest, pv, 0.12 + Math.random() * 0.08, kit, { life: 30, spin: 20 });
-      }
-      ss._fkHeads.popHead(v, dir, side, { reduced: red });
-    }
   }
-  // the impact
-  const n = ss._v.set(dir.x, 0, dir.z);
-  const at = ss._ballPos();
-  ss.fx.ring(at, n, { from: 0.3, to: 6.5, dur: 0.55, color: WHITE });
-  ss.fx.ring(at, n, { from: 0.2, to: 4.2, dur: 0.5, color: GOLD, delay: 0.05 });
-  ss.fx.shake(red ? 0.25 : 0.85);
-  ss.hud.flash(red ? 0.3 : 0.8);
-  ss.world.postfx?.pulse('hit', red ? 0.6 : 1.6);
-  ss.sfx.crunch();
-  ss.matchAudio?.playBrickCrunch?.(1);
-  ss.world.triggerCrowdExcitement?.(1.0);
-  e.rumble?.({ duration: 420, strong: 1, weak: 0.8 });
-  ss.qteHud?.banner(t('Mur rozbity!'), 'gold');
+  p.speed = 0;
+  if (v) {
+    v.root.visible = true;
+    k.fn = (vv) => poseWall(k, vv);
+    v.poseOverride = k.fn;
+    const kit = v.kitColor || WHITE;
+    // plastic chips off the shirt where the ball went through
+    if (fx?.debris) {
+      const chest = _kv.set(p.pos.x, 1.25, p.pos.z);
+      for (let i = 0; i < (reduced ? 2 : 5); i++) {
+        const pv = _kv2.set(dir.x * (3 + Math.random() * 3) + (Math.random() - 0.5) * 3, 2.5 + Math.random() * 3, dir.z * (3 + Math.random() * 3) + (Math.random() - 0.5) * 3);
+        fx.debris.spawn(chest, pv, 0.12 + Math.random() * 0.08, kit, { life: 30, spin: 20 });
+      }
+    }
+    heads?.popHead(v, dir, side, { reduced });
+  }
+  return k;
+}
+
+/** The impact on the wall: rings, shake, flash, the crunch, the crowd (offline and online). */
+export function wallImpactFx({ fx, hud = null, world = null, sfx = null, audio = null, at, dir, reduced = false }) {
+  const n = _kv.set(dir.x, 0, dir.z);
+  fx.ring(at, n, { from: 0.3, to: 6.5, dur: 0.55, color: WHITE });
+  fx.ring(at, n, { from: 0.2, to: 4.2, dur: 0.5, color: GOLD, delay: 0.05 });
+  fx.shake(reduced ? 0.25 : 0.85);
+  hud?.flash?.(reduced ? 0.3 : 0.8);
+  world?.postfx?.pulse('hit', reduced ? 0.6 : 1.6);
+  sfx?.crunch?.();
+  audio?.playBrickCrunch?.(1);
+  world?.triggerCrowdExcitement?.(1.0);
 }
 
 /** The wall players' flight (their own slow-motion clock): up, aside, down on their side. */
 function stepKnocks(ss, dt) {
-  const fk = ss._fk;
-  if (!fk.knocks.length || dt <= 0) return;
-  for (const k of fk.knocks) {
+  stepWallKnocks(ss._fk.knocks, dt);
+}
+
+/** (offline and online) Step every knocked wall player by dt of the wall's clock. */
+export function stepWallKnocks(knocks, dt) {
+  if (!knocks.length || dt <= 0) return;
+  for (const k of knocks) {
     const p = k.p;
     k.t += dt;
     if (k.y > 0 || k.vy > 0) {
@@ -504,11 +486,24 @@ function stepKnocks(ss, dt) {
     }
     p.pos.x = clamp(p.pos.x + k.vx * dt, -HL - 2, HL + 2);
     p.pos.z = clamp(p.pos.z + k.vz * dt, -PITCH.HALF_WIDTH - 1, PITCH.HALF_WIDTH + 1);
-    p.vel.x = 0;
-    p.vel.z = 0;
+    if (p.vel) {
+      p.vel.x = 0;
+      p.vel.z = 0;
+    }
     p.speed = 0;
     p.animState = 'idle';
   }
+}
+
+/** (offline and online) A knocked wall player's visual back on his feet. */
+export function standUpWallKnock(k) {
+  const v = k.v;
+  if (!v) return;
+  if (v.poseOverride === k.fn) v.poseOverride = null;
+  v.bodyPivot.rotation.set(0, 0, 0);
+  v.bodyPivot.position.y = 0;
+  v.root.position.y = 0;
+  v.curBodyRoll = 0;
 }
 
 /** A knocked wall player's poseOverride: spinning, arms and legs flailing, landing on his side. */
@@ -674,14 +669,7 @@ export function fkStandUp(ss) {
   const fk = ss._fk;
   if (!fk) return;
   for (const k of fk.knocks) {
-    const v = k.v;
-    if (v) {
-      if (v.poseOverride === k.fn) v.poseOverride = null;
-      v.bodyPivot.rotation.set(0, 0, 0);
-      v.bodyPivot.position.y = 0;
-      v.root.position.y = 0;
-      v.curBodyRoll = 0;
-    }
+    standUpWallKnock(k);
     k.p.scripted = false;
     k.p.airY = 0;
   }
@@ -695,6 +683,7 @@ export function fkStandUp(ss) {
 /** Kickoff / a miss handed back / cancel (SuperShot._resetActors): everything as it was, heads on. */
 export function fkReset(ss) {
   if (!ss._fk) return;
+  if (ss._fk.headSet) ss._forcedHead = null; // (a save never reached the keeper's arms)
   fkStandUp(ss);
   ss._fkHeads?.restore();
   ss._fk = null;

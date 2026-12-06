@@ -21,6 +21,7 @@ export default {
   'Super rzut wolny!': 'Super free kick!',
   'Przez mur, bramkarza i siatkę!': 'Through the wall, the keeper and the net!',
   'Mur rozbity!': 'Wall smashed!',
+  'Uwaga: rywal bije super rzut wolny!': 'Watch out: the rival takes a super free kick!',
 
   // super shot looks (game/superShotPaths.js SHOT_CHOICE_NAMES / VARIANT_WORDS)
   Klasyczny: 'Classic',

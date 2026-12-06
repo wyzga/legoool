@@ -115,6 +115,7 @@ export class OnlineSuperFx {
       case 'super_shot_start':
         // the camera / title card are staged by OnlineCinematics
         this.sfx.enter();
+        if (evt.fk && !isMine) this.onToast?.(t('Uwaga: rywal bije super rzut wolny!'), 2200);
         break;
 
       case 'super_shot_strike':
@@ -189,9 +190,11 @@ export class OnlineSuperFx {
     // 2. Live in-zone pitch auras + top callout pills (only when no cinematic seq is active)
     const ssReady = Boolean(!sup.seq && sup.ready?.[my]?.superShot);
     const stReady = Boolean(!sup.seq && sup.ready?.[my]?.superTackle);
-    this.world.superShotReady = ssReady;
+    // SUPER RZUT WOLNY on offer: my direct free kick, my taker on the ball, my stars (server/superDirector.js)
+    const fkReady = Boolean(!sup.seq && !ssReady && sup.ready?.[my]?.superFk);
+    this.world.superShotReady = ssReady || fkReady;
     this.world.superTackleReady = stReady;
-    this.superShot?.hud?.setInZone?.(ssReady, inputSource, isPlayStation);
+    this.superShot?.hud?.setInZone?.(ssReady || fkReady, inputSource, isPlayStation, fkReady ? 'fk' : null);
     this.superTackle?.hud?.setInZone?.(stReady, inputSource, isPlayStation);
 
     // 3. Active PvP cinematic overlays (Reticle / Warning / Super Save QTE / Hyper QTE)

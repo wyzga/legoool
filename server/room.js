@@ -675,6 +675,8 @@ export class MatchRoom {
           ev.type === 'goal' ||
           ev.type === 'super_shot_start' ||
           ev.type === 'super_save_qte_start' ||
+          ev.type === 'super_fk_wall' || // SUPER RZUT WOLNY: the wall smash and the net, on the frame they happen
+          ev.type === 'super_fk_net' ||
           ev.type === 'super_tackle_impact' ||
           ev.type === 'hyper_qte_start' ||
           ev.type === 'duel_start' ||
