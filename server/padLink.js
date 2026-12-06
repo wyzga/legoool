@@ -30,6 +30,10 @@ export class PadLinks {
     return this.links.size;
   }
 
+  _wellFormed(code) {
+    return code.length === CODE_LEN && [...code].every((c) => this.alphabet.includes(c));
+  }
+
   _newCode() {
     for (let tries = 0; tries < 50; tries++) {
       let code = '';
@@ -50,6 +54,13 @@ export class PadLinks {
         if (old.host && old.host !== ws) old.host._padHostOf = null;
         link = old;
       }
+    }
+    // after a server restart the code is gone: the game that held it (it has the code and its key) gets
+    // it back, so the phone paired with it can join again with the same code
+    if (!link && code && key && !this.links.has(code) && this._wellFormed(code) && /^[0-9a-f]{24}$/.test(key) && this.links.size < MAX_LINKS) {
+      if (ws._padHostOf) this.close(ws);
+      link = { code, key, host: null, pad: null, hostGoneAt: 0 };
+      this.links.set(code, link);
     }
     if (!link) {
       if (ws._padHostOf) this.close(ws);

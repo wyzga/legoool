@@ -41,6 +41,8 @@ const app = {
   retry: 0,
   retryTimer: 0,
   wakeLock: null,
+  wasLinked: false, // linked before: a lost link is tried again (the game may be back on its way)
+  lostTries: 0,
 };
 
 function vibrate(ms) {
@@ -139,6 +141,7 @@ function scheduleRetry() {
 }
 
 function start(code) {
+  if (code !== app.code) app.wasLinked = false;
   app.code = code;
   app.wanted = true;
   app.retry = 0;
@@ -175,6 +178,8 @@ function onMessage(msg) {
   switch (msg?.type) {
     case 'pad_linked':
       app.phase = 'linked';
+      app.wasLinked = true;
+      app.lostTries = 0;
       app.hostHere = msg.host !== false;
       app.message = '';
       state.dirty = true; // the current state at once
@@ -195,6 +200,18 @@ function onMessage(msg) {
       stop(msg.reason === 'replaced' ? t('Inny telefon przejął sterowanie.') : t('Gra na komputerze zakończyła parowanie.'));
       return;
     case 'error':
+      // the server restarted and the computer's game is not back with its code yet: wait for it
+      if (msg.code === 'PAD_NOT_FOUND' && app.wasLinked && app.lostTries++ < 6) {
+        app.retry = 2; // ~2.5 s apart: 6 misses stay under the server's 8 wrong codes a minute
+        app.message = t('Połączenie przerwane, łączę ponownie…');
+        render();
+        try {
+          app.ws?.close(1000, 'retry');
+        } catch {
+          /* closed */
+        }
+        return;
+      }
       if (msg.code === 'PAD_NOT_FOUND') stop(t('Nie ma gry z kodem {code}. Sprawdź kod na ekranie komputera.', { code: app.code }));
       else if (msg.code === 'TOO_MANY_ATTEMPTS') stop(t('Za dużo prób. Odczekaj minutę.'));
       else if (app.phase !== 'linked') stop(t('Błąd połączenia z serwerem gry.'));

@@ -566,10 +566,24 @@ server.listen(PORT, HOST, () => {
   console.log(`[HEJ WISŁA GOOOL! Online] listening on http://${HOST}:${PORT} (roster: ${roster.length} players)`);
 });
 
+// A restart (systemd SIGTERM) must be quick: wss.close() alone only stops taking new sockets, and the
+// process then waited for every open one (a game tab left open: forever, until systemd's SIGKILL 90 s
+// later), answering new ones with a plain HTTP 200 meanwhile. Open sockets get 1012 "service restart"
+// (the pages reconnect to the new process), and the process ends within a second and a half regardless.
 function shutdown() {
   clearInterval(heartbeatTimer);
   for (const room of rooms.values()) room.dispose();
-  wss.close(() => server.close(() => process.exit(0)));
+  for (const ws of wss.clients) {
+    try {
+      ws.close(1012, 'restart');
+    } catch {
+      ws.terminate();
+    }
+  }
+  wss.close();
+  server.close(() => process.exit(0));
+  server.closeIdleConnections?.();
+  setTimeout(() => process.exit(0), 1500).unref();
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
