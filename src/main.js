@@ -1609,10 +1609,6 @@ async function bootstrap() {
       skipCeremony();
     });
 
-    const isMobileBg =
-      typeof navigator !== 'undefined' &&
-      (navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
-    let bgMenuAcc = 0;
     let lastTime = performance.now();
     const tick = (now) => {
       if (disposed) return;
@@ -1735,21 +1731,9 @@ async function bootstrap() {
         const opaqueMenu =
           (appMode === 'menu' && startScreen?.visible && !startScreen.stadiumPeek) ||
           (appMode === 'online_lobby' && onlineScreen?.visible) ||
-          appMode === 'draft'; // the draft has its own static backdrop now
-        const overlayMenu = isMobileBg && appMode === 'fortress';
-        if (!opaqueMenu) {
-          if (overlayMenu) {
-            // Behind Draft / Twierdza overlays on mobile (where liveMinifig also runs), throttle background stadium to ~15fps
-            bgMenuAcc += dt;
-            if (bgMenuAcc >= 0.066) {
-              world.syncState(null, Math.min(bgMenuAcc, 0.1));
-              bgMenuAcc = 0;
-            }
-          } else {
-            bgMenuAcc = 0;
-            world.syncState(null, dt);
-          }
-        }
+          appMode === 'draft' || // the draft and Twierdza have their own static backdrop
+          appMode === 'fortress';
+        if (!opaqueMenu) world.syncState(null, dt);
         touchControls?.update(null);
       }
     };

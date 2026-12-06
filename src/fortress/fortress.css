@@ -8,6 +8,15 @@
   inset: 0;
   z-index: 6;
   pointer-events: none;
+  /* a static backdrop in the start menu's style (no live 3D stadium behind Twierdza), as in the draft:
+     brick studs over the navy-to-blue glow, a floodlight top left, a faint red and white sash */
+  background:
+    linear-gradient(115deg, transparent 0 58%, rgba(200, 16, 46, 0.16) 58% 63%, rgba(255, 255, 255, 0.07) 63% 64.2%, transparent 64.2%),
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.045) 0 30%, rgba(0, 0, 0, 0.14) 34%, transparent 38%) 0 0 / 30px 30px,
+    radial-gradient(48% 60% at 8% -6%, rgba(226, 236, 255, 0.22) 0%, rgba(120, 160, 255, 0.08) 40%, transparent 70%),
+    radial-gradient(70% 90% at 80% 34%, rgba(64, 120, 255, 0.4) 0%, rgba(64, 120, 255, 0) 62%),
+    radial-gradient(120% 100% at 74% 40%, #1d47a8 0%, #12317f 26%, #0b2163 46%, #071538 72%, #040c1d 100%);
+  background-color: #040c1d;
 }
 
 #fortress-layer.hidden {
@@ -27,7 +36,7 @@
   grid-template-rows: auto minmax(0, 1fr);
   background:
     radial-gradient(120% 90% at 70% 0%, rgba(200, 16, 46, 0.18) 0%, transparent 55%),
-    linear-gradient(180deg, rgba(4, 12, 29, 0.62) 0%, rgba(4, 12, 29, 0.86) 100%);
+    linear-gradient(180deg, rgba(4, 12, 29, 0.28) 0%, rgba(4, 12, 29, 0.58) 100%);
 }
 
 /* Display type */
