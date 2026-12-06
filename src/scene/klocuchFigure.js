@@ -487,7 +487,8 @@ export function drawKlocuchFaceFeatures(
   const isShock = e === 'shock';
   const isWince = e === 'wince';
   const isDejected = e === 'dejected';
-  const isSmile = /smile|happy|grin/.test(e);
+  const isWink = e === 'wink'; // a smile and the left eye (screen right) shut: the intro lineup winks at the camera
+  const isSmile = isWink || /smile|happy|grin/.test(e);
 
   // Subtle rosy flush on joyful celebrations / intense effort
   if (isJoy || isCheer || isEffort) {
@@ -653,8 +654,8 @@ export function drawKlocuchFaceFeatures(
       continue;
     }
 
-    if (blink >= 2) {
-      // Fully closed blink eyelid!
+    if (blink >= 2 || (isWink && sx > 0)) {
+      // Fully closed blink eyelid! (a wink: one eye only)
       g.save();
       g.strokeStyle = '#1a1411';
       g.lineWidth = SY(0.022);

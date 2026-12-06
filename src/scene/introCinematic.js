@@ -21,6 +21,7 @@ import {
   TUNNEL,
 } from './introShots.js';
 import { GateFans } from './introFans.js';
+import { assignIntroGestures, applyIntroGesture } from './introGestures.js';
 import { createInflatableTunnel } from './introProps.js';
 import { dressReferee, pickRefereeData } from './refereeVisual.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
@@ -367,6 +368,7 @@ export class IntroCinematic {
         anthemArm: 0,
       });
     }
+    assignIntroGestures(this.walkers); // the lineup: everyone does a little something of his own
   }
 
   _refereeData(red, blue) {
@@ -516,6 +518,8 @@ export class IntroCinematic {
         }
         if (v.nodes?.head && inLineup) v.nodes.head.rotation.y *= 1 - 0.7 * a; // eyes front for the anthem
       }
+      // ...and not quite standing to attention: a wave, a wink, a hop, a stretch (introGestures.js)
+      applyIntroGesture(w, t, step, st.arrived && inLineup);
     }
   }
 
