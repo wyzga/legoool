@@ -56,6 +56,7 @@ const ALLOWED_ORIGINS = new Set([
   'https://web.wyzga.com',
   'https://hejwislagoool.pl',
   'https://www.hejwislagoool.pl',
+  'https://gol.wislakrakow.com',
   ...String(process.env.HWG_ALLOWED_ORIGINS || '')
     .split(',')
     .map((s) => s.trim())
