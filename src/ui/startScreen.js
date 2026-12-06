@@ -85,6 +85,45 @@ const MENU_ITEMS = [
   },
 ];
 
+// The tiles' pictograms: bold solid shapes cut out with a mask (they read at any size, unlike thin outlines)
+const tileSvg = (id, shape, cuts) =>
+  `<svg class="sm-tile-svg" viewBox="0 0 48 48" aria-hidden="true"><defs><mask id="smi-${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#000"/>${shape}${cuts}</mask></defs><rect width="48" height="48" fill="currentColor" mask="url(#smi-${id})"/></svg>`;
+const W = 'fill="#fff"';
+const K = 'fill="#000"';
+const KS = 'fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round"';
+const TILE_ICONS = {
+  // a match ball: the classic black patches and seams
+  friendly: tileSvg(
+    'ball',
+    `<circle cx="24" cy="24" r="21" ${W}/>`,
+    `<path ${K} d="M24 16.6L31.04 21.71L28.35 29.99L19.65 29.99L16.96 21.71ZM24 11.4L17.91 6.98L20.24 -0.18L27.76 -0.18L30.09 6.98ZM35.98 20.11L38.31 12.95L45.83 12.95L48.16 20.11L42.07 24.53ZM31.41 34.19L38.93 34.19L41.25 41.35L35.17 45.77L29.08 41.35ZM16.59 34.19L18.92 41.35L12.83 45.77L6.75 41.35L9.07 34.19ZM12.02 20.11L5.93 24.53L-0.16 20.11L2.17 12.95L9.69 12.95Z"/><path ${KS} d="M24 16.6L24 11M31.04 21.71L36.36 19.98M28.35 29.99L31.64 34.52M19.65 29.99L16.36 34.52M16.96 21.71L11.64 19.98"/><circle cx="24" cy="24" r="20" fill="none" stroke="#fff" stroke-width="2.2"/>`
+  ),
+  // the Reymonta keep: battlements, a gate and the white star
+  fortress: tileSvg(
+    'tower',
+    `<path ${W} d="M10 5h7.5v5h3.5V5h6v5h3.5V5H38v13l-3 3v24H13V21l-3-3Z"/>`,
+    `<path ${K} d="M19 45V37a5 5 0 0 1 10 0v8ZM24 19.5L25.37 23.2L29.32 23.37L26.23 25.83L27.29 29.63L24 27.45L20.71 29.63L21.77 25.83L18.68 23.37L22.63 23.2Z"/><path ${KS} d="M13 18h22"/>`
+  ),
+  // the world: a globe with its grid cut in
+  online: tileSvg(
+    'globe',
+    `<circle cx="24" cy="24" r="21" ${W}/>`,
+    `<path ${KS} d="M7 24h34M10 15h28M10 33h28M24 7v34"/><ellipse cx="24" cy="24" rx="9.5" ry="17" ${KS}/>`
+  ),
+  // the referee's whistle
+  rules: tileSvg(
+    'whistle',
+    `<path ${W} d="M19 15h24a3.5 3.5 0 0 1 3.5 3.5v4A3.5 3.5 0 0 1 43 26H31.9A13.5 13.5 0 1 1 19 15Z"/><circle cx="9.5" cy="10" r="5" fill="none" stroke="#fff" stroke-width="3"/><path d="M13 13.5l5 3" stroke="#fff" stroke-width="3"/>`,
+    `<circle cx="19" cy="28.5" r="5" ${K}/><path ${K} d="M33 18.5h8v4h-8Z"/>`
+  ),
+  // a pad: d-pad and face buttons cut out
+  controls: tileSvg(
+    'pad',
+    `<path ${W} d="M14 12h20c6.5 0 10 3.5 11.5 10l2 11c1.2 6.5-4.5 9.5-8.8 5.2L33 32.5H15l-5.7 5.7C5 42.5-.7 39.5.5 33l2-11C4 15.5 7.5 12 14 12Z"/>`,
+    `<path ${K} d="M12.2 17h4.6v4.4h4.4V26h-4.4v4.4h-4.6V26H7.8v-4.6h4.4Z"/><circle cx="34" cy="19.5" r="2.9" ${K}/><circle cx="39.5" cy="25" r="2.9" ${K}/><circle cx="28.5" cy="25" r="2.9" ${K}/>`
+  ),
+};
+
 const STAR_PATH = 'M0 -90 L20.2 -27.8 L85.6 -27.8 L32.7 10.6 L52.9 72.8 L0 34.4 L-52.9 72.8 L-32.7 10.6 L-85.6 -27.8 L-20.2 -27.8 Z';
 
 /** Wisła-coloured shards behind the hero (deterministic, generated once): slanted strokes with ragged ends. */
@@ -615,7 +654,7 @@ export class StartScreen {
         >
           <span class="sm-tile-label">${escapeHtml(item.label)}</span>
           ${badge ? `<span class="sm-tile-badge">${escapeHtml(badge)}</span>` : ''}
-          <span class="sm-tile-ico" aria-hidden="true">${icon(item.icon)}</span>
+          <span class="sm-tile-ico" aria-hidden="true">${TILE_ICONS[item.id] || icon(item.icon)}</span>
         </button>`;
     }).join('');
 
