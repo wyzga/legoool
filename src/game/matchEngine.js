@@ -54,7 +54,9 @@ import {
   gkSkillNorm,
   resetGoalkeeperState,
   settleGoalkeeperFall,
+  stepGoalkeeperCatchFall,
 } from './ai.js';
+import { keeperCapsules, clearSaveState } from './gkSaves.js';
 import {
   attackDir as teamAttackDir,
   ownGoalX as teamOwnGoalX,
@@ -223,6 +225,7 @@ export class MatchEngine {
           pos: { ...gk.pos },
           dir: gk.diveDir || 1,
           high: Boolean(high),
+          style: gk.gkSaveKind || null, // gkSaves.js: side / top / low / tip / leg / star
         }),
       gkLand: (gk) =>
         this._emitEvent({
@@ -356,6 +359,14 @@ export class MatchEngine {
         gkDiveKind: null,
         gkPose: null,
         gkSmotherRolled: false,
+        // save repertoire (gkSaves.js) + the last contact, for the renderer: technique, height, stretch,
+        // contact count / result / spectacular
+        gkSaveKind: null,
+        gkSaveY: 0,
+        gkSaveReach: 0,
+        gkSaveSeq: 0,
+        gkSaveRes: null,
+        gkSaveSpec: false,
         stamina: 1.0,
         sprintExhausted: false,
         hasBall: false,
@@ -875,19 +886,26 @@ export class MatchEngine {
     setBallTouch(this.ball, player);
 
     if (player.isGK) {
-      // Clear any active dive / smother / ground-recovery state so a user-controlled GK
+      // Caught in the air (a dive / smother): the flight goes on with the ball in his gloves and he lands on it
+      // (ai.js stepGoalkeeperCatchFall: AI and user keeper alike, he cannot play it until he is up).
+      // Anything else clears the dive / smother / ground-recovery state so a user-controlled GK
       // never walks around holding the ball stuck in a horizontal dive pose.
-      player.diveTimer = 0;
-      player.diveDir = 0;
-      player.gkDownTimer = 0;
-      player.gkDiveKind = null;
-      player.gkDiveLift = 0;
-      player.gkDiveAngle = 0;
-      player.gkDiveElapsed = 0;
-      if (player.animState === 'dive') player.animState = 'idle';
+      const fall =
+        isGKCatch && !player.scripted && player.diveTimer > 0 && (player.gkDiveKind === 'dive' || player.gkDiveKind === 'smother');
+      if (!fall) {
+        player.diveTimer = 0;
+        player.diveDir = 0;
+        player.gkDownTimer = 0;
+        player.gkDiveKind = null;
+        player.gkDiveLift = 0;
+        player.gkDiveAngle = 0;
+        player.gkDiveElapsed = 0;
+        clearSaveState(player);
+        if (player.animState === 'dive') player.animState = 'idle';
+      }
       if (isGKCatch) {
         player.gkHoldTimer = MATCH_TIMINGS.GK_HOLD_SEC;
-        player.gkPose = 'hold';
+        if (!fall) player.gkPose = 'hold';
       } else {
         // Received a pass or loose ball with feet: play out normally like a sweeper-keeper!
         player.gkHoldTimer = 0;
@@ -1931,6 +1949,8 @@ export class MatchEngine {
     // GK cradling ball in hands after a catch/save: tick timer, allow gentle step/aim,
     // press Pass/Through/Lob/Shoot to distribute; when timer expires he drops it to his feet to play normally!
     if (active.isGK && active.hasBall && active.gkHoldTimer > 0) {
+      // caught it in the air: he lands with it and gets up first
+      if (stepGoalkeeperCatchFall(active, dt)) return;
       active.gkHoldTimer = Math.max(0, active.gkHoldTimer - dt);
       active.gkPose = active.gkHoldTimer > 0 ? 'hold' : null;
       if (actions.passPressed || actions.throughPressed || actions.lobPressed || actions.shootPressed) {
@@ -2409,64 +2429,16 @@ export class MatchEngine {
   }
 
   /**
-   * Keeper body capsule (segment a-b + radius) for the current pose. Dive: feet -> fingertips,
-   * stretching out over DIVE_STRETCH_SEC; standing: vertical body with arms.
-   */
-  _gkCapsule(gk) {
-    const T = GK_TUNING;
-    const fwdX = teamAttackDir(gk.team);
-    const x = gk.pos.x;
-    const z = gk.pos.z;
-    if (gk.diveTimer > 0 && gk.gkDiveKind === 'dive') {
-      const prog = clamp(gk.gkDiveElapsed / T.DIVE_STRETCH_SEC, 0, 1);
-      const u = clamp(gk.gkDiveElapsed / Math.max(0.35, gk.gkDiveDuration || T.DIVE_DURATION), 0, 1);
-      const arc = Math.pow(Math.sin(u * Math.PI), 0.82);
-      const theta = gk.gkDiveTheta * (0.28 + 0.72 * prog);
-      const lift = (0.24 + gk.gkDiveLift * 0.88) * arc;
-      const ay = 0.25 + lift;
-      return {
-        a: { x, y: ay, z },
-        b: { x: x + fwdX * 0.15, y: ay + Math.cos(theta) * T.BODY_REACH, z: z + gk.diveDir * Math.sin(theta) * T.BODY_REACH },
-        r: T.HAND_RADIUS,
-        kind: 'dive',
-      };
-    }
-    if (gk.diveTimer > 0 && gk.gkDiveKind === 'smother') {
-      const yaw = gk.yaw;
-      return {
-        a: { x, y: 0.35, z },
-        b: { x: x + Math.sin(yaw) * 1.8, y: 0.4, z: z + Math.cos(yaw) * 1.8 },
-        r: 0.55,
-        kind: 'smother',
-      };
-    }
-    if (gk.gkDownTimer > 0) {
-      return {
-        a: { x, y: 0.3, z },
-        b: { x, y: 0.3 + gk.gkDiveLift * 0.3, z: z + (gk.diveDir || 1) * 1.9 },
-        r: 0.4,
-        kind: 'down',
-      };
-    }
-    const block = gk.gkPose === 'block' || gk.gkPose === 'set';
-    return {
-      a: { x, y: 0.3, z },
-      b: { x, y: T.STAND_TOP, z },
-      r: block ? T.BLOCK_RADIUS : T.STAND_RADIUS,
-      kind: block ? 'block' : 'stand',
-    };
-  }
-
-  /**
    * Swept ball-vs-keeper contact for this frame (before the ball is integrated, so a keeper on his line
-   * gets first touch before goal detection). Resolves catch / parry / tip / spill / punch / claim.
+   * gets first touch before goal detection). Every capsule of his current action (gkSaves.js keeperCapsules:
+   * the dive, the boot out, the star's limbs, the body) is tested; the first one the ball meets on its path
+   * takes it. Resolves catch / parry / tip / spill / punch / claim.
    */
   _resolveGoalkeeperContacts(dt) {
     const ball = this.ball;
     if (ball.ownerId || ball.superShot || ball.hyperShot) return; // super / hiper shot: the keeper is scripted
-    const T = GK_TUNING;
 
-    const p0 ={ x: ball.pos.x, y: ball.pos.y, z: ball.pos.z };
+    const p0 = { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z };
     const p1 = {
       x: ball.pos.x + ball.vel.x * dt,
       y: Math.max(BALL_RADIUS, ball.pos.y + ball.vel.y * dt + 0.5 * GRAVITY * dt * dt),
@@ -2481,13 +2453,18 @@ export class MatchEngine {
       if (Math.abs(gk.pos.x - goalX) > PITCH.PENALTY_DEPTH + 0.5) continue;
       if (Math.abs(ball.pos.x - gk.pos.x) > 4.5 || Math.abs(ball.pos.z - gk.pos.z) > 4.5) continue;
 
-      const cap = this._gkCapsule(gk);
-      const hit = segmentSegmentDistance(p0, p1, cap.a, cap.b);
-      if (hit.dist > cap.r + BALL_RADIUS) continue;
+      let best = null;
+      for (const cap of keeperCapsules(gk, teamAttackDir(gk.team))) {
+        const hit = segmentSegmentDistance(p0, p1, cap.a, cap.b);
+        if (hit.dist > cap.r + BALL_RADIUS) continue;
+        if (!best || hit.s < best.hit.s) best = { cap, hit };
+      }
+      if (!best) continue;
 
       // Own team's pass rolling past the keeper towards a teammate: leave it
       if (ball.lastTouchTeam === gk.team && ball.passTargetId && !ball.shotInFlight) continue;
 
+      const { cap, hit } = best;
       const contact = {
         x: p0.x + (p1.x - p0.x) * hit.s,
         y: p0.y + (p1.y - p0.y) * hit.s,
@@ -2498,6 +2475,15 @@ export class MatchEngine {
     }
   }
 
+  /**
+   * The ball meets the keeper. Which part of him it meets decides what he can do with it:
+   *   dive capsule (feet -> fingertips): 'body' / 'hands' (along it < 0.8) can hold it, 'fingers' (the last
+   *     fifth: full stretch) only parry / tip, and on a thunderbolt a fingertip may not be enough at all;
+   *   'leg' (the boot out) and 'limb' (the star's arms / legs): no catch, it comes back off him;
+   *   standing / set / block, the star's or the lunge's 'body': gathers most, spills the hardest.
+   * The rebound follows the contact: wide off the gloves (along the turf after a low dive), over the bar off a
+   * high fingertip, back out off the boot or the body.
+   */
   _handleKeeperContact(gk, cap, alongBody, contact) {
     const T = GK_TUNING;
     const F = FEEL_TUNING;
@@ -2527,6 +2513,13 @@ export class MatchEngine {
       ball.pickupCooldown = cooldown;
       ball.nearMissReported = false;
     };
+    // the contact, for the renderer (playerMesh.js: the gather / claim / reaction after it)
+    const recordSave = (res, spec = false) => {
+      gk.gkSaveSeq = (gk.gkSaveSeq || 0) + 1;
+      gk.gkSaveRes = res;
+      gk.gkSaveSpec = Boolean(spec);
+      gk.gkSaveY = contact.y;
+    };
 
     // Crosses / loose balls: claim, or punch clear when an attacker is challenging
     if (!dangerous) {
@@ -2546,11 +2539,14 @@ export class MatchEngine {
         gk.gkSaveCooldown = T.SAVE_COOLDOWN;
         gk.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
         setKickVisual(gk, 'punch', 0.6);
+        recordSave('punch');
         this._requestShake(F.SHAKE_SAVE_CATCH);
         this._emitEvent({ type: 'kick', kind: 'punch', team: gk.team, power: 0.6, playerId: gk.id, pos: { ...ball.pos } });
         return;
       }
+      const high = contact.y > 1.9 && !(gk.diveTimer > 0);
       this._giveBallTo(gk, { isGKCatch: true });
+      recordSave(high ? 'claim' : 'collect');
       gk.gkSaveCooldown = 0.25;
       return;
     }
@@ -2558,10 +2554,13 @@ export class MatchEngine {
     // ---- Shot stopping ----
     if (isEnemyShot) this.stats.saves[gk.team] += 1;
     const diving = cap.kind === 'dive';
-    const fingertip = diving && alongBody > 0.8;
+    const part = diving ? (alongBody > 0.8 ? 'fingers' : alongBody > 0.55 ? 'hands' : 'body') : cap.kind;
+    const fingertip = part === 'fingers';
+    const style = gk.diveTimer > 0 ? gk.gkSaveKind || (diving ? 'side' : null) : null;
+    const offFeet = cap.kind === 'leg' || cap.kind === 'limb'; // the boot / the star's limbs: no catch
 
     // Rare howler: squirms through the gloves
-    if (speed > 26 && cap.kind !== 'smother' && Math.random() < T.HOWLER_CHANCE * (1.3 - norm)) {
+    if (speed > 26 && cap.kind !== 'smother' && !offFeet && Math.random() < T.HOWLER_CHANCE * (1.3 - norm)) {
       ball.vel.x *= 0.7;
       ball.vel.z *= 0.7;
       ball.vel.y = Math.abs(ball.vel.y) * 0.3 + 0.8;
@@ -2570,19 +2569,39 @@ export class MatchEngine {
       if (isEnemyShot) this.stats.saves[gk.team] -= 1;
       return;
     }
+    // A fingertip at full stretch on a thunderbolt: not always enough, it carries on, nudged toward the post
+    if (
+      fingertip &&
+      speed > T.FINGERTIP_BEAT_FROM &&
+      Math.random() < T.FINGERTIP_BEAT * clamp((speed - T.FINGERTIP_BEAT_FROM) / 14, 0, 1) * (1.15 - norm)
+    ) {
+      const away = Math.sign(contact.z - gk.pos.z) || gk.diveDir || 1;
+      ball.vel.x *= 0.82;
+      ball.vel.z = ball.vel.z * 0.8 + away * (1 + Math.random() * 1.6);
+      ball.vel.y += 0.5 + Math.random() * 0.9;
+      ball.curve = 0;
+      gk.gkSaveCooldown = 0.6;
+      if (isEnemyShot) this.stats.saves[gk.team] -= 1;
+      recordSave('touch', true);
+      this._requestShake(F.SHAKE_SAVE_DIVE * 0.6);
+      return;
+    }
 
     let catchP = clamp((T.CATCH_SPEED_HARD - speed) / (T.CATCH_SPEED_HARD - T.CATCH_SPEED_EASY), 0, 1);
     if (cap.kind === 'smother' || cap.kind === 'down') {
       catchP = cap.kind === 'smother' ? 0.85 : 0.35;
+    } else if (offFeet) {
+      catchP = 0;
     } else if (diving) {
       catchP *= fingertip ? 0 : 0.5 + 0.4 * norm;
     } else {
       catchP = Math.min(1, catchP * (0.75 + 0.3 * norm) + 0.2);
+      if (cap.kind === 'body') catchP *= 0.6; // lunging / spread: it comes off him more often than it sticks
     }
     if (ball.pos.y > 2.3) catchP *= 0.5;
     catchP *= WEATHER_RULES.gkCatch; // wet / cold ball: more parries
 
-    const spectacular = diving && (fingertip || speed > 28);
+    const spectacular = (diving && (fingertip || speed > 28 || style === 'top')) || offFeet;
     const emitSave = (caught, kind) => {
       this._emitEvent({
         type: 'save',
@@ -2591,7 +2610,9 @@ export class MatchEngine {
         pos: { ...contact },
         caught,
         kind,
-        diving: Boolean(diving),
+        style, // gkSaves.js technique (null when standing)
+        part,
+        diving: Boolean(diving || offFeet),
         spectacular,
         shotSpeed: speed,
       });
@@ -2600,10 +2621,11 @@ export class MatchEngine {
     if (Math.random() < catchP) {
       const fumbleP = T.FUMBLE_CHANCE * (1.2 - norm) * clamp(speed / 30, 0.4, 1.4);
       if (Math.random() < fumbleP) {
-        // Spill: drops loose in front of goal
+        // Spill: the shot is too hot to hold, it drops loose in front of goal
         const side = (Math.random() - 0.5) * 6;
         setBallFree(fwdX * (2.5 + Math.random() * 3.5), 1.6 + Math.random(), side, 0.45);
         gk.gkSaveCooldown = 0.5;
+        recordSave('spill');
         this._hitStop(F.HIT_STOP_SAVE * 0.7);
         this._requestShake(F.SHAKE_SAVE_CATCH);
         emitSave(false, 'spill');
@@ -2611,6 +2633,7 @@ export class MatchEngine {
       }
       this._giveBallTo(gk, { isGKCatch: true });
       gk.gkSaveCooldown = 0.25;
+      recordSave(cap.kind === 'smother' ? 'smother' : 'catch', spectacular);
       this._hitStop(diving ? F.HIT_STOP_SAVE : F.HIT_STOP_SAVE * 0.5);
       this._requestShake(diving ? F.SHAKE_SAVE_DIVE * 0.8 : F.SHAKE_SAVE_CATCH);
       emitSave(true, cap.kind === 'smother' ? 'smother' : 'catch');
@@ -2639,19 +2662,33 @@ export class MatchEngine {
       ball.reservedTimer = clamp(T.REBOUND_RESERVE_SEC + (d / sp) * 0.9, T.REBOUND_RESERVE_SEC, 1.6);
       kind = 'parry';
     } else if (safe && contact.y > 2.1) {
-      // Tipped over the bar
-      setBallFree(ball.vel.x * 0.32, 8.0 + Math.random() * 2.0, ball.vel.z * 0.4);
+      // Tipped over the bar: the glove lifts it, it keeps a little of its pace over the top
+      setBallFree(ball.vel.x * (0.28 + Math.random() * 0.1), 7.5 + Math.random() * 2.5, ball.vel.z * 0.4 + sideSign * 0.8);
       kind = 'tip';
     } else if (safe) {
-      // Pushed round the post
-      setBallFree(ball.vel.x * 0.22, 2.0 + Math.random() * 2.5, sideSign * (9 + Math.random() * 4));
+      if (part === 'leg') {
+        // off the boot: it flies back out and wide
+        setBallFree(fwdX * (1.5 + Math.random() * 3), 1 + Math.random() * 2.2, sideSign * (8 + Math.random() * 4));
+      } else if (style === 'low' || contact.y < 0.7) {
+        // a low dive pushes it round the post along the turf
+        setBallFree(ball.vel.x * 0.22, 0.6 + Math.random() * 1.4, sideSign * (9 + Math.random() * 4));
+      } else {
+        // Pushed round the post
+        setBallFree(ball.vel.x * 0.22, 2.0 + Math.random() * 2.5, sideSign * (9 + Math.random() * 4));
+      }
       kind = 'parry_wide';
+    } else if (offFeet || part === 'body' || cap.kind === 'block' || cap.kind === 'stand') {
+      // Blocked: it comes back off the boot / the body with a share of its own pace
+      const out = clamp(speed * (0.3 + Math.random() * 0.2), 6, 16);
+      setBallFree(fwdX * out, 1.5 + Math.random() * 3 + (contact.y > 1.4 ? 2 : 0), sideSign * (2 + Math.random() * 5) + ball.vel.z * 0.2);
+      kind = 'parry';
     } else {
-      // Parried back out — rebound!
+      // Parried back out off the gloves — rebound!
       setBallFree(fwdX * (8 + Math.random() * 6), 2.5 + Math.random() * 3, sideSign * (5 + Math.random() * 6));
       kind = 'parry';
     }
     gk.gkSaveCooldown = T.SAVE_COOLDOWN;
+    recordSave(kind, spectacular);
     this._hitStop(spectacular ? F.HIT_STOP_SAVE_SPEC : F.HIT_STOP_SAVE);
     this._requestShake(spectacular ? F.SHAKE_SAVE_SPEC : diving ? F.SHAKE_SAVE_DIVE : F.SHAKE_SAVE_CATCH * 1.4);
     emitSave(false, kind);
@@ -2702,6 +2739,10 @@ export class MatchEngine {
                 currentOwner.hasBall = false;
                 currentOwner.stunTimer = MATCH_TIMINGS.TACKLE_STUN_SEC;
                 this._giveBallTo(p, { isGKCatch: true });
+                p.gkSaveSeq = (p.gkSaveSeq || 0) + 1;
+                p.gkSaveRes = 'smother';
+                p.gkSaveSpec = true;
+                p.gkSaveY = ball.pos.y;
                 this._hitStop(FEEL_TUNING.HIT_STOP_SAVE);
                 this._requestShake(FEEL_TUNING.SHAKE_SAVE_DIVE * 0.8);
                 this.stats.saves[p.team] += 1;
@@ -3266,6 +3307,7 @@ export class MatchEngine {
         p.diveDir = 0;
         p.gkDiveKind = null;
         p.gkDiveLift = 0;
+        clearSaveState(p);
         if (p.animState === 'dive') p.animState = 'idle';
         if (p.gkPose === 'dive') p.gkPose = null;
       }
@@ -3666,6 +3708,13 @@ export class MatchEngine {
         gkDiveTheta: p.gkDiveTheta || 0,
         gkDiveElapsed: p.gkDiveElapsed || 0,
         gkDiveDuration: p.gkDiveDuration || GK_TUNING.DIVE_DURATION,
+        // save repertoire (gkSaves.js): technique while it runs, ball height, stretch, last contact
+        gkSave: p.isGK && (p.diveTimer > 0 || p.gkDownTimer > 0) ? p.gkSaveKind || null : null,
+        gkSaveY: p.isGK ? p.gkSaveY || 0 : 0,
+        gkSaveReach: p.isGK ? p.gkSaveReach || 0 : 0,
+        gkSaveSeq: p.isGK ? p.gkSaveSeq || 0 : 0,
+        gkSaveRes: p.isGK ? p.gkSaveRes || null : null,
+        gkSaveSpec: Boolean(p.isGK && p.gkSaveSpec),
         stamina: p.stamina,
         hasBall: p.hasBall,
         isControlled: p.isControlled,

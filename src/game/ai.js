@@ -12,6 +12,7 @@ import { tacticOf, TACTIC_PRESS } from './tactics.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
 import { WEATHER_RULES } from './weatherRules.js';
+import { pickDiveStyle, clearSaveState } from './gkSaves.js';
 
 export function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -602,12 +603,62 @@ export function settleGoalkeeperFall(gk, dt) {
       gk.diveDir = 0;
       gk.gkDiveKind = null;
       gk.gkDiveLift = 0;
-      gk.gkPose = null;
+      gk.gkPose = gk.hasBall ? 'hold' : null;
       gk.animState = 'idle';
+      clearSaveState(gk);
     }
     return true;
   }
   return false;
+}
+
+/**
+ * Caught it in the air (matchEngine _giveBallTo keeps the dive): the flight carries on with the ball in his
+ * gloves, he lands on it, lies a beat (CATCH_DOWN_SEC) and gets up holding it. The hold timer waits meanwhile
+ * (the ball stays protected) and he cannot distribute. Returns true while he is busy with that.
+ */
+export function stepGoalkeeperCatchFall(gk, dt) {
+  if (!(gk.diveTimer > 0) && !(gk.gkDownTimer > 0)) return false;
+  const T = GK_TUNING;
+  const goalX = ownGoalX(gk.team);
+  const fwdX = teamAttackDir(gk.team);
+  const inX = goalX + fwdX * 0.3;
+  const outX = goalX + fwdX * PITCH.PENALTY_DEPTH;
+  gk.animState = 'dive';
+  if (gk.diveTimer > 0) {
+    gk.diveTimer = Math.max(0, gk.diveTimer - dt);
+    gk.gkDiveElapsed = (gk.gkDiveElapsed || 0) + dt;
+    const decay = gk.gkDiveKind === 'smother' ? 3.6 : T.DIVE_DECAY;
+    gk.vel.x *= Math.exp(-decay * dt);
+    gk.vel.z *= Math.exp(-decay * dt);
+    if (gk.diveTimer === 0) {
+      gk.gkDownTimer = T.CATCH_DOWN_SEC * (gk.gkDiveKind === 'smother' ? 0.8 : 1);
+      gk.vel.x *= 0.6;
+      gk.vel.z *= 0.6;
+      gk.gkPose = gk.gkDiveKind === 'smother' ? 'smother' : 'down';
+    }
+  } else {
+    gk.gkDownTimer = Math.max(0, gk.gkDownTimer - dt);
+    const slide = Math.exp(-T.LAND_SLIDE_DECAY * dt);
+    gk.vel.x *= slide;
+    gk.vel.z *= slide;
+    if (gk.gkDownTimer === 0) {
+      gk.vel.x = 0;
+      gk.vel.z = 0;
+      gk.diveDir = 0;
+      gk.gkDiveKind = null;
+      gk.gkDiveLift = 0;
+      gk.gkDiveElapsed = 0;
+      gk.gkPose = 'hold';
+      gk.animState = 'idle';
+      gk.gkRecoverT = T.RECOVER_SEC;
+      clearSaveState(gk);
+    }
+  }
+  gk.pos.x = clamp(gk.pos.x + gk.vel.x * dt, Math.min(inX, outX), Math.max(inX, outX));
+  gk.pos.z = clamp(gk.pos.z + gk.vel.z * dt, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
+  gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
+  return true;
 }
 
 export function resetGoalkeeperState(p) {
@@ -634,6 +685,7 @@ export function resetGoalkeeperState(p) {
   p.gkRecoverT = 0;
   p.gkRushT = 0;
   p.gkHoldSpot = null;
+  clearSaveState(p);
 }
 
 /**
@@ -786,6 +838,8 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
 
   // 1. Holding the ball after a catch/pickup -> hold briefly then distribute safely
   if (gk.hasBall) {
+    // caught in the air: lands with it first
+    if (stepGoalkeeperCatchFall(gk, dt)) return;
     gk.diveTimer = 0;
     gk.diveDir = 0;
     gk.gkDownTimer = 0;
@@ -846,7 +900,9 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     gk.animState = 'dive';
     gk.pos.x += gk.vel.x * dt;
     gk.pos.z += gk.vel.z * dt;
-    const decay = gk.gkDiveKind === 'smother' ? 3.6 : T.DIVE_DECAY;
+    // leg save / star: a lunge on his feet, not a flight
+    const onFeet = gk.gkDiveKind === 'leg' || gk.gkDiveKind === 'star';
+    const decay = gk.gkDiveKind === 'smother' ? 3.6 : onFeet ? 7.5 : T.DIVE_DECAY;
     gk.vel.x *= Math.exp(-decay * dt);
     gk.vel.z *= Math.exp(-decay * dt);
     // stays between 0.3 and PENALTY_DEPTH in front of his own goal line
@@ -855,6 +911,18 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     gk.pos.x = clamp(gk.pos.x, Math.min(inX, outX), Math.max(inX, outX));
     gk.pos.z = clamp(gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
     gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
+    if (gk.diveTimer === 0 && onFeet) {
+      // back into his stance (renderer: a quick recovery from the splits / the X)
+      gk.vel.x *= 0.3;
+      gk.vel.z *= 0.3;
+      gk.diveDir = 0;
+      gk.gkDiveKind = null;
+      gk.gkPose = null;
+      gk.animState = 'idle';
+      gk.gkRecoverT = T.RECOVER_SEC;
+      clearSaveState(gk);
+      return;
+    }
     if (gk.diveTimer === 0) {
       gk.gkDownTimer = T.DIVE_DOWN_SEC * (gk.gkDiveKind === 'smother' ? 0.75 : 1) * (1.15 - norm * 0.3);
       // lands and slides on (step 3 bleeds the speed off) instead of stopping dead
@@ -889,6 +957,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       gk.gkPose = null;
       gk.animState = 'idle';
       gk.gkRecoverT = T.RECOVER_SEC;
+      clearSaveState(gk);
     }
     return;
   }
@@ -972,6 +1041,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       gk.yaw = lerpAngle(gk.yaw, yawFromDir(fwdX, 0, gk.yaw), 1 - Math.exp(-14 * dt));
       gk.animState = 'idle';
       gk.gkPose = 'block';
+      gk.gkSaveY = cross.y; // renderer: kneel / chest / overhead
       return;
     }
 
@@ -990,6 +1060,21 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       gk.animState = gk.speed > 0.8 ? 'run' : 'idle';
       gk.gkPose = 'set';
       return;
+    }
+
+    // Save technique from the flight (gkSaves.js): a close-range strike with no time to get down -> the star;
+    // a low ball arriving fast just beside him -> the boot goes out; otherwise a dive styled by the height
+    const absDz = Math.abs(dz);
+    if (ball.shotInFlight) {
+      const ballDist = Math.hypot(ball.pos.x - gk.pos.x, ball.pos.z - gk.pos.z);
+      if (cross.y < T.LEG_SAVE_Y && tLeft < T.LEG_SAVE_T && absDz >= T.LEG_SAVE_DZ_MIN && absDz <= T.LEG_SAVE_DZ_MAX) {
+        startFeetSave(gk, 'leg', dz, fwdX, cross.y, actions);
+        return;
+      }
+      if (ballDist < T.STAR_SAVE_DIST && tLeft < T.STAR_SAVE_T && absDz < T.STAR_SAVE_DZ && cross.y < 2.15) {
+        startFeetSave(gk, 'star', dz, fwdX, cross.y, actions);
+        return;
+      }
     }
 
     // Dive: choose stretch angle so the hands meet the ball height, then the lateral burst
@@ -1018,6 +1103,11 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       v = v + (vExact - v) * timed;
     }
 
+    // how much of what he can cover this one takes: a full-length, one-handed save beyond FULL_STRETCH
+    const travelMax = (vmax * (1 - Math.exp(-k * Math.min(tLeft, T.DIVE_DURATION)))) / k;
+    gk.gkSaveKind = pickDiveStyle(cross.y, absDz);
+    gk.gkSaveY = cross.y;
+    gk.gkSaveReach = clamp(absDz / Math.max(0.5, travelMax + lateralReach), 0, 1);
     gk.diveDir = diveDir;
     gk.diveTimer = T.DIVE_DURATION;
     gk.gkDiveDuration = T.DIVE_DURATION;
@@ -1082,7 +1172,9 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
           faceLock: Math.hypot(goalX + ux * out - gk.pos.x, uz * out - gk.pos.z) < T.FACE_LOCK_ON,
           turnRate: T.TURN_RATE * 1.3,
         });
-        gk.gkPose = null;
+        // the attacker right on him: he sets big (low, arms out wide), ready to spread into the star
+        const onHim = Math.hypot(owner.pos.x - gk.pos.x, owner.pos.z - gk.pos.z) < T.STAR_SET_RANGE && gk.speed < 4.5;
+        gk.gkPose = onHim ? 'spread' : null;
         return;
       }
     } else gk.gkRushT = 0;
@@ -1165,6 +1257,33 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   if (gk.gkSetLatch > 0 && distToSet < (prevPose === 'set' ? T.SET_EXIT_DIST : 0.6)) gk.gkPose = 'set';
   else if (!gk.gkFaceRun && Math.hypot(ball.pos.x - goalX, ball.pos.z) < T.READY_BALL_DIST) gk.gkPose = 'ready';
   else gk.gkPose = null;
+}
+
+/**
+ * Save on his feet (gkSaves.js): 'leg' (the boot out at a low ball beside him) or 'star' (spread into an X at a
+ * close-range strike). A short lunge toward the ball, no flight; he is back in his stance after it.
+ */
+function startFeetSave(gk, kind, dz, fwdX, y, actions) {
+  const T = GK_TUNING;
+  const dir = Math.sign(dz) || 1;
+  const dur = kind === 'leg' ? T.LEG_SAVE_SEC : T.STAR_SAVE_SEC;
+  gk.diveDir = dir;
+  gk.diveTimer = dur;
+  gk.gkDiveDuration = dur;
+  gk.gkDiveElapsed = 0;
+  gk.gkDiveTheta = 0;
+  gk.gkDiveLift = 0;
+  gk.gkDiveKind = kind;
+  gk.gkSaveKind = kind;
+  gk.gkSaveY = y;
+  gk.gkSaveReach = kind === 'leg' ? clamp(Math.abs(dz) / T.LEG_REACH, 0, 1) : 0;
+  gk.gkPose = 'dive';
+  gk.animState = 'dive';
+  const lunge = kind === 'leg' ? Math.min(Math.abs(dz) * 3, 4) : Math.min(Math.abs(dz) * 2.4, 3);
+  gk.vel.x = fwdX * (kind === 'star' ? 1.6 : 0.6);
+  gk.vel.z = dir * lunge;
+  gk.yaw = yawFromDir(fwdX, 0, gk.yaw);
+  actions?.gkDive?.(gk, false);
 }
 
 /**

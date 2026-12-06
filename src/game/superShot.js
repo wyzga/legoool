@@ -1387,6 +1387,7 @@ export class SuperShot {
       gk.diveTimer = 3;
       gk.diveDir = plan.dir;
       gk.gkDiveKind = 'dive';
+      gk.gkSaveKind = null; // scripted: the classic side dive (gkSaves.js)
       gk.gkPose = 'dive';
       gk.animState = 'dive';
       gk.gkDiveTheta = plan.theta;

@@ -46,6 +46,7 @@
 // Ends change at half time: every spot here is derived from attackDir / ownGoalX / oppGoalX (sides.js).
 
 import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS } from './constants.js';
+import { pickDiveStyle } from './gkSaves.js';
 import {
   clamp,
   stepBallPhysics,
@@ -1433,6 +1434,9 @@ function penaltyKeeperAct(engine, sp, keeper, side, exactRead) {
   keeper.gkDiveTheta = theta;
   keeper.gkDiveLift = lift;
   keeper.gkDiveKind = 'dive';
+  keeper.gkSaveKind = pickDiveStyle(ty, Math.abs(dz)); // gkSaves.js: low / side / top / tip by the height he goes for
+  keeper.gkSaveY = ty;
+  keeper.gkSaveReach = clamp(Math.abs(dz) / 3.6, 0, 1);
   keeper.gkPose = 'dive';
   keeper.animState = 'dive';
   keeper.vel.x = fwdX * 0.5;

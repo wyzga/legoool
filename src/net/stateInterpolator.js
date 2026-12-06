@@ -102,8 +102,13 @@ export class StateInterpolator {
           }
         : { ...p.pos };
       const yaw = pa ? lerpAngle(pa.yaw, p.yaw, alpha) : p.yaw;
+      // a keeper's dive / save timeline (playerMesh poses it from gkDiveElapsed): smooth between snapshots
+      // while it is the same action
+      const sameDive = pa && p.diveTimer > 0 && pa.diveTimer > 0 && p.gkDiveElapsed >= (pa.gkDiveElapsed || 0);
+      const gkDiveElapsed = sameDive ? lerp(pa.gkDiveElapsed || 0, p.gkDiveElapsed, alpha) : p.gkDiveElapsed;
       return {
         ...p,
+        gkDiveElapsed,
         data: this.playerDataMap.get(p.id) || p.data || { display: p.id, surname: p.id, number: 9 },
         pos,
         yaw,

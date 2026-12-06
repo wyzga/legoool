@@ -1129,6 +1129,7 @@ export class ServerSuperDirector {
           gk.diveDir = Math.sign(s.aim.z - gk.pos.z) || 1;
           gk.diveTimer = 0.65;
           gk.gkDiveKind = 'dive';
+          gk.gkSaveKind = null; // scripted: the classic side dive (gkSaves.js)
           gk.gkDiveElapsed = 0.2;
           gk.gkPose = 'dive';
         }
@@ -1548,6 +1549,7 @@ export class ServerSuperDirector {
       gk.diveDir = diveSign;
       gk.diveTimer = 0.72;
       gk.gkDiveKind = 'dive';
+      gk.gkSaveKind = null; // scripted: the classic side dive (gkSaves.js)
       gk.gkDiveElapsed = 0.15;
       gk.gkDiveDuration = 0.72;
       gk.gkPose = 'dive';
@@ -1576,6 +1578,7 @@ export class ServerSuperDirector {
       gk.diveDir = Math.sign(s.aim.z - gk.pos.z) || 1;
       gk.diveTimer = 0.65;
       gk.gkDiveKind = 'dive';
+      gk.gkSaveKind = null; // scripted: the classic side dive (gkSaves.js)
       gk.gkDiveElapsed = 0.2;
       gk.gkPose = 'dive';
       gk.gkSaveCooldown = 1.0;
@@ -1698,6 +1701,7 @@ export class ServerSuperDirector {
         gk.diveDir = Math.sign(s.aim.z - gk.pos.z) || 1;
         gk.diveTimer = 0.6;
         gk.gkDiveKind = 'dive';
+        gk.gkSaveKind = null; // scripted: the classic side dive (gkSaves.js)
         gk.gkDiveElapsed = 0.1;
         gk.gkPose = 'dive';
       }
@@ -1712,6 +1716,7 @@ export class ServerSuperDirector {
     gk.diveDir = diveSign;
     gk.diveTimer = 0.72;
     gk.gkDiveKind = 'dive';
+    gk.gkSaveKind = null; // scripted: the classic side dive (gkSaves.js)
     gk.gkDiveElapsed = 0.15;
     gk.gkDiveDuration = 0.72;
     gk.gkPose = 'dive';

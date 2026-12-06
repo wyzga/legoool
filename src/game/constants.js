@@ -291,6 +291,42 @@ export const GK_TUNING = Object.freeze({
   // Crosses: punch when an opponent is within this range of the ball, otherwise claim
   PUNCH_CONTEST_RANGE: 2.6,
   CLAIM_MIN_HEIGHT: 1.6,
+  // ---- Save repertoire (gkSaves.js: picked by ai.js from the ball's flight, posed by playerMesh.js) ----
+  // Dive style by the ball's height at his plane: low along the turf / side / robinsonada (top) / tip over
+  LOW_SAVE_Y: 0.78,
+  TOP_SAVE_Y: 1.62,
+  TIP_SAVE_Y: 2.2, // ...and within TIP_SAVE_DZ of him: up and back, a hand pushes it over the bar
+  TIP_SAVE_DZ: 1.7,
+  FULL_STRETCH: 0.86, // |dz| / reachable share above which it is a one-handed, full-length save
+  // Dive flight: push-off, then a parabola (share of the dive in the air), touch-down and a slide
+  DIVE_TAKEOFF_SEC: 0.05,
+  DIVE_AIR_SHARE: 0.8,
+  LOW_LIFT_MAX: 0.2, // low dive: hips barely leave the turf
+  // Leg save (parada nogą): a low ball arriving fast just beside him, no time to get down: the boot goes out
+  LEG_SAVE_Y: 0.7,
+  LEG_SAVE_T: 0.34,
+  LEG_SAVE_DZ_MIN: 0.3,
+  LEG_SAVE_DZ_MAX: 1.8,
+  LEG_REACH: 1.6,
+  LEG_RADIUS: 0.27,
+  LEG_SAVE_SEC: 0.5,
+  LEG_OUT_SEC: 0.09, // boot fully out after this
+  // Gwiazda: a close-range strike with no time to dive: he spreads arms and legs into a big X
+  STAR_SAVE_DIST: 7, // shot struck within this of him...
+  STAR_SAVE_T: 0.26, // ...arriving within this...
+  STAR_SAVE_DZ: 1.55, // ...this far across
+  STAR_SAVE_SEC: 0.55,
+  STAR_ARM: 1.2, // hand reach sideways
+  STAR_LEG: 0.95,
+  STAR_RADIUS: 0.24,
+  STAR_OUT_SEC: 0.08,
+  STAR_SET_RANGE: 4.6, // 1v1 rush: the attacker this close -> he sets big (pose 'spread')
+  // Caught in the air: he keeps the flight with the ball in his gloves, lands on it, then gets up
+  CATCH_DOWN_SEC: 0.38,
+  // A fingertip on a thunderbolt is not always enough: chance it carries on (deflected) =
+  // FINGERTIP_BEAT * (speed - FINGERTIP_BEAT_FROM) / 14 * (1.15 - norm)
+  FINGERTIP_BEAT: 0.18,
+  FINGERTIP_BEAT_FROM: 32,
 });
 
 export const SHOT_TUNING = Object.freeze({

@@ -585,6 +585,9 @@ export class OneOnOneCore {
     gk.gkDiveTheta = kind === 'smother' ? 1.4 : 1.15;
     gk.gkDiveLift = lift;
     gk.gkDiveKind = kind;
+    // gkSaves.js style from the height he goes for (lift 0 = along the turf .. ~1 = the top corner)
+    gk.gkSaveKind = kind === 'smother' ? null : lift < 0.12 ? 'low' : lift > 0.55 ? 'top' : 'side';
+    gk.gkSaveReach = 0;
     gk.gkPose = kind;
     gk.animState = 'dive';
     gk.vel.x = kind === 'smother' ? gk.vel.x : -this.seq.dir * 0.6; // a touch off his line

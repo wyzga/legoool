@@ -9,7 +9,8 @@ import {
   klocuchRig,
 } from './klocuchFigure.js';
 import { getKitTextures } from '../fortress/kitTextures.js';
-import { SHOT_TUNING } from '../game/constants.js';
+import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
+import { diveArc, diveAirEnd } from '../game/gkSaves.js';
 import { FIRST_TOUCH, CONTACT_POSE, firstTouchTime } from './ballContact.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
@@ -658,14 +659,18 @@ const KICKS = {
       K(0.62, { armR: -0.2, armL: -0.15, sprL: 0.15, sprR: -0.1 }),
     ],
   },
+  // keeper's punch off a cross: up off one foot, the other knee driven up as a shield, both fists cocked at
+  // the chin and driven up and out through the ball, then down onto the take-off foot
   punch: {
     contact: 0.07,
-    dur: 0.46,
-    fade: 0.26,
+    dur: 0.62,
+    fade: 0.36,
     keys: [
-      K(0, { armL: -1.6, armR: -1.6, sprL: -0.05, sprR: 0.05, lift: 0.1, legL: -0.2, legR: 0.25 }),
-      K(0.07, { armL: -2.75, armR: -2.75, sprL: -0.12, sprR: 0.12, lift: 0.32, legL: -0.45, legR: 0.35, pitch: -0.1 }, 'snap'),
-      K(0.46, { armL: -0.4, armR: -0.4, sprL: 0.2, sprR: -0.2 }),
+      K(0, { armL: -1.7, armR: -1.7, sprL: -0.12, sprR: 0.12, elbL: 1.7, elbR: 1.7, lift: 0.14, legL: -0.7, kneeL: 1.3, legR: 0.25, nod: -0.25, pitch: 0.06 }),
+      K(0.07, { armL: -2.6, armR: -2.6, sprL: -0.14, sprR: 0.14, elbL: 0.05, elbR: 0.05, lift: 0.42, legL: -1.1, kneeL: 1.55, legR: 0.3, footR: 0.4, pitch: -0.14, nod: -0.4, lock: 0.3 }, 'snap'),
+      K(0.2, { armL: -2.45, armR: -2.45, sprL: 0.1, sprR: -0.1, elbL: 0.15, elbR: 0.15, lift: 0.36, legL: -0.95, kneeL: 1.4, legR: 0.25, footR: 0.35, pitch: -0.1, nod: -0.25, lock: 0.35 }, 'out'),
+      K(0.38, { armL: -1.2, armR: -1.2, sprL: 0.35, sprR: -0.35, elbL: 0.6, elbR: 0.6, lift: 0.04, legL: -0.3, kneeL: 0.6, kneeR: 0.35, pitch: 0.1 }, 'in'),
+      K(0.62, { armL: -0.4, armR: -0.4, sprL: 0.2, sprR: -0.2 }),
     ],
   },
   // Na dobieg (W): a driven ball through the lines: laces (toe down), over the ball, and the leg keeps going
@@ -1131,8 +1136,108 @@ const CUES = {
     if (c.pose !== 'hips') o.lift = Math.sin(c.t * 3.6) * 0.02;
     o.head = Math.sin(c.t * 1.2) * 0.25;
   },
+  // Keeper after a big save (GK_REACTIONS): two hard pumps of one fist, then it stays up a beat, chin up
+  gkFist(c, o) {
+    const L = c.side > 0;
+    const pump = c.t < 0.7 ? Math.pow(Math.sin(Math.PI * Math.min(1, (c.t % 0.35) / 0.35)), 2) : 0;
+    const up = smoothstep(0.62, 0.8, c.t);
+    o[L ? 'armL' : 'armR'] = -1.55 - 0.75 * pump - 1.0 * up;
+    o[L ? 'sprL' : 'sprR'] = L ? 0.32 : -0.32;
+    o[L ? 'elbL' : 'elbR'] = 1.45 - 0.5 * pump - 1.05 * up;
+    o[L ? 'armR' : 'armL'] = -0.3;
+    o[L ? 'sprR' : 'sprL'] = L ? -0.35 : 0.35;
+    o[L ? 'elbR' : 'elbL'] = 0.9;
+    o.pitch = 0.08 * pump - 0.06 * up;
+    o.nod = -0.22 - 0.12 * up;
+    o.lift = 0.02 * pump;
+  },
+  // ...or both fists clenched down at his sides, chest out, a roar at the stands
+  gkRoar(c, o) {
+    const k = smoothstep(0, 0.2, c.t);
+    const shake = Math.sin(c.t * 19) * 0.05 * smoothstep(0.15, 0.3, c.t);
+    o.armL = 0.2 + shake;
+    o.armR = 0.2 - shake;
+    o.sprL = 0.62;
+    o.sprR = -0.62;
+    o.elbL = 1.65;
+    o.elbR = 1.65;
+    o.pitch = -0.14 * k;
+    o.lean = -0.1 * k;
+    o.nod = -0.42 * k;
+    o.kneeL = 0.2 * k;
+    o.kneeR = 0.2 * k;
+  },
+  // ...with the ball in his arms (the ball sits at his chest): hugged in tight, two squeezes with a bounce, chin up roaring
+  gkShout(c, o) {
+    const pump = Math.pow(Math.sin(Math.PI * Math.min(1, (c.t % 0.42) / 0.42)), 2) * (c.t < 0.84 ? 1 : 0);
+    const k = smoothstep(0, 0.18, c.t);
+    o.armL = -1.2 + 0.18 * pump;
+    o.armR = -1.2 + 0.18 * pump;
+    o.sprL = -0.2 - 0.06 * pump;
+    o.sprR = 0.2 + 0.06 * pump;
+    o.elbL = 1.15 + 0.3 * pump;
+    o.elbR = 1.15 + 0.3 * pump;
+    o.kneeL = 0.12 + 0.22 * pump;
+    o.kneeR = 0.12 + 0.22 * pump;
+    o.lift = -0.05 * pump;
+    o.nod = -0.38 * k;
+    o.pitch = -0.1 * k + 0.06 * pump;
+    o.lean = -0.06 * k;
+  },
 };
 const CUE_FULL = new Set(['rest']);
+const GK_REACTIONS = ['gkFist', 'gkRoar', 'clap', 'organize'];
+
+// Keeper's touch on the ball when he is on his feet (engine gkSaveSeq / gkSaveRes, gkSaveY): absorbing a shot
+// into his chest, a high claim off a cross, beating one away with both palms, a parry off the body.
+// Authored symmetric (or for a ball to his right, mirrored); dur / fade as the kicks.
+const GK_TOUCH = {
+  // caught it in front of him: the ball is pulled into the chest, he folds over it and gives a step
+  chest: {
+    dur: 0.55,
+    fade: 0.3,
+    keys: [
+      K(0, { armL: -1.45, armR: -1.45, sprL: 0.12, sprR: -0.12, elbL: 0.7, elbR: 0.7, pitch: 0.12 }),
+      K(0.08, { armL: -1.05, armR: -1.05, sprL: -0.16, sprR: 0.16, elbL: 1.55, elbR: 1.55, pitch: 0.36, nod: 0.38, lean: 0.12, lift: -0.05, kneeL: 0.35, kneeR: 0.35 }, 'snap'),
+      K(0.26, { armL: -1.1, armR: -1.1, sprL: -0.14, sprR: 0.14, elbL: 1.5, elbR: 1.5, pitch: 0.24, nod: 0.25, lean: 0.06, kneeL: 0.18, kneeR: 0.18 }),
+      K(0.55, { armL: -1.2, armR: -1.2, sprL: -0.14, sprR: 0.14, nod: 0.2 }),
+    ],
+  },
+  // scooped off the turf: down on one knee behind it, gathered up into the body
+  scoop: {
+    dur: 0.62,
+    fade: 0.34,
+    keys: [
+      K(0, { armL: -0.55, armR: -0.55, sprL: 0.18, sprR: -0.18, pitch: 0.42, nod: 0.3, lift: -0.22, kneeL: 1.2, legL: -0.75, kneeR: 1.6, legR: 0.1, lock: 0.4 }),
+      K(0.12, { armL: -0.95, armR: -0.95, sprL: -0.1, sprR: 0.1, elbL: 1.2, elbR: 1.2, pitch: 0.38, nod: 0.4, lift: -0.18, kneeL: 1.0, legL: -0.6, kneeR: 1.3, legR: 0.05, lock: 0.5 }, 'out'),
+      K(0.36, { armL: -1.15, armR: -1.15, sprL: -0.14, sprR: 0.14, elbL: 1.45, elbR: 1.45, pitch: 0.2, nod: 0.25, kneeL: 0.3, kneeR: 0.3 }),
+      K(0.62, { armL: -1.2, armR: -1.2, sprL: -0.14, sprR: 0.14, nod: 0.2 }),
+    ],
+  },
+  // claimed high: off one foot, the other knee driven up, both hands up and in, then the ball pulled down
+  claim: {
+    dur: 0.78,
+    fade: 0.46,
+    keys: [
+      K(0, { armL: -2.75, armR: -2.75, sprL: 0.12, sprR: -0.12, elbL: 0.25, elbR: 0.25, legL: -1.05, kneeL: 1.5, legR: 0.12, footR: 0.4, lift: 0.34, nod: -0.5, pitch: -0.08, lock: 0.3 }),
+      K(0.12, { armL: -2.55, armR: -2.55, sprL: -0.04, sprR: 0.04, elbL: 0.55, elbR: 0.55, legL: -0.9, kneeL: 1.4, legR: 0.1, footR: 0.35, lift: 0.3, nod: -0.4, pitch: -0.05, lock: 0.35 }),
+      K(0.3, { armL: -1.4, armR: -1.4, sprL: -0.14, sprR: 0.14, elbL: 1.4, elbR: 1.4, legL: -0.4, kneeL: 0.8, lift: 0.08, nod: 0.25, pitch: 0.18 }, 'in'),
+      K(0.46, { armL: -1.15, armR: -1.15, sprL: -0.14, sprR: 0.14, elbL: 1.5, elbR: 1.5, kneeL: 0.3, kneeR: 0.3, pitch: 0.14, nod: 0.2 }),
+      K(0.78, { armL: -1.2, armR: -1.2, sprL: -0.14, sprR: 0.14, nod: 0.18 }),
+    ],
+  },
+  // beaten away off both palms / the body: a hard push out, a step back
+  push: {
+    dur: 0.5,
+    fade: 0.28,
+    keys: [
+      K(0, { armL: -1.5, armR: -1.5, sprL: 0.22, sprR: -0.22, elbL: 0.4, elbR: 0.4, pitch: 0.18 }),
+      K(0.06, { armL: -1.75, armR: -1.75, sprL: 0.32, sprR: -0.32, elbL: 0.05, elbR: 0.05, pitch: -0.1, lean: -0.12, nod: -0.2, lift: 0.04 }, 'snap'),
+      K(0.22, { armL: -1.3, armR: -1.3, sprL: 0.4, sprR: -0.4, elbL: 0.3, elbR: 0.3, pitch: 0.04, legL: -0.25, kneeL: 0.3 }),
+      K(0.5, { armL: -0.7, armR: -0.7, sprL: 0.55, sprR: -0.55, elbL: 0.5, elbR: 0.5, pitch: 0.12 }),
+    ],
+  },
+};
 // full-time ceremony acts (state.ftAct, whistleWindDown.js) -> cue + its length
 const FT_CUES = { shake: { kind: 'shake', dur: 1.85 }, hug: { kind: 'hug', dur: 1.4 }, applaud: { kind: 'applaud', dur: 30 } };
 const FT_CUE_KINDS = new Set(['shake', 'hug', 'applaud']);
@@ -1535,6 +1640,10 @@ export class LegoPlayerVisual {
     this._tackle = null;
     this._stun = null;
     this._gkUp = null;
+    this._lastSave = null; // keeper: the technique of the save he is in / just made (gkSaves.js)
+    this._gkSeq = null; // engine gkSaveSeq seen last (a new contact starts _gkTouch / _gkCheer)
+    this._gkTouch = null; // GK_TOUCH timeline: gather / claim / push on his feet
+    this._gkCheer = null; // a reaction after a big save, once the ball is dead or in his hands
     this._agony = null;
     this._cue = null; // body language cue (playCue)
     this._cueOut = {};
@@ -1919,17 +2028,15 @@ export class LegoPlayerVisual {
     if (stunT > this._prevStunT + 0.04) this._startStun();
     else if (tackleT > this._prevTackleT + 0.04) this._startTackle(state);
     if (kickT > this._prevKickT + 0.04) this._startKick(match, state);
-    if (this._wasDiving && !diving) {
-      const r0 = this.curBodyRoll;
-      this._gkUp = {
-        t: 0,
-        keys: [
-          K(0, { roll: r0, pitch: this.curBodyPitch, lift: 0.06, armL: -2.6, armR: -2.6, sprL: 0.15, sprR: -0.15, legL: 0.2, legR: -0.2, lock: 0 }),
-          K(0.17, { roll: r0 * 0.2, pitch: 0.3, lift: 0.0, armL: -0.55, sprL: 0.75, armR: -0.55, sprR: -0.75, legL: -0.4, legR: 0.35 }, 'out'),
-          K(0.44, { pitch: 0.12, armL: -0.4, sprL: 0.4, armR: -0.4, sprR: -0.4, legL: -0.15, legR: 0.15 }),
-        ],
-      };
+    if (this.isGK) {
+      if (diving && state.gkSave) this._lastSave = state.gkSave;
+      else if (!diving && !this._gkUp && !this._wasDiving) this._lastSave = null;
+      // a new contact with the ball (engine gkSaveSeq): the gather / claim / push, the cheer after a big one
+      const seq = state.gkSaveSeq || 0;
+      if (this._gkSeq !== null && seq > this._gkSeq) this._onKeeperTouch(state, diving);
+      this._gkSeq = seq;
     }
+    if (this._wasDiving && !diving) this._startGkUp(hasBall);
     if (gkPose === 'down' && this._prevGkPose !== 'down') this._thudT = 0;
 
     // Goal: the conceding side slumps (the scorer's side runs the 'celebrate' state / celebrations.js)
@@ -2022,7 +2129,7 @@ export class LegoPlayerVisual {
         for (const k of POSE_KEYS) if (!legs.includes(k)) this._mixCh(P, k, act[k], w * 0.35);
       } else this._mix(P, act, w);
       layers = speed > 1.2;
-    } else if (gkPose === 'block' || ((gkPose === 'set' || gkPose === 'ready') && this._gkShuffleOn(speed))) {
+    } else if (gkPose === 'block' || ((gkPose === 'set' || gkPose === 'ready' || gkPose === 'spread') && this._gkShuffleOn(speed))) {
       // keeper footwork: side-steps in his stance (an upright jog only once he really has to run)
       this._gkSetPose(P, gkPose, speed, vf, vs, step, state);
       lookW = 0.8;
@@ -2151,6 +2258,7 @@ export class LegoPlayerVisual {
         gkPose !== 'set' &&
         gkPose !== 'block' &&
         gkPose !== 'ready' &&
+        gkPose !== 'spread' &&
         this._peakSpeed > T.CUT_MIN_SPEED &&
         (Math.abs(this._yawErr) > T.CUT_ANGLE || Math.abs(velErr) > T.CUT_ANGLE)
       ) {
@@ -2241,13 +2349,36 @@ export class LegoPlayerVisual {
     if (this._gkUp) {
       const g = this._gkUp;
       g.t += step;
-      if (g.t >= 0.44 || diving) {
+      const dur = g.dur || 0.44;
+      if (g.t >= dur || diving) {
         this._gkUp = null;
       } else {
         sampleKeys(act, g.keys, g.t);
-        const w = 1 - smoothstep(0.2, 0.44, g.t);
+        const w = 1 - smoothstep(dur * 0.45, dur, g.t);
         this._mix(P, act, w);
         actW = Math.max(actW, w);
+      }
+    }
+    // Keeper's touch on his feet (GK_TOUCH): absorbing it into the chest, a scoop, a high claim, a push away
+    if (this._gkTouch) {
+      const g = this._gkTouch;
+      const def = GK_TOUCH[g.kind];
+      if (!def || diving || this._kick || g.t >= def.dur) this._gkTouch = null;
+      else actW = Math.max(actW, this._runTimeline(P, g, def, step));
+    }
+    // ...and after a big save, once the ball is dead or safe in his gloves and he is up: a fist, a roar, a clap
+    if (this._gkCheer) {
+      const c = this._gkCheer;
+      c.t += step;
+      if (phase === 'goal' || c.t > 3.5) this._gkCheer = null;
+      else if (!diving && !this._gkUp && !this._gkTouch && !this._kick && (phase === 'set_piece' || hasBall) && c.t > 0.25) {
+        const kind = hasBall ? 'gkShout' : c.kind;
+        this.playCue(kind, { dur: kind === 'organize' ? 1.6 : 1.3, side: c.side });
+        if (this._face) {
+          this._face.holdExpr = kind === 'gkFist' || kind === 'clap' ? 'cheer' : 'shout';
+          this._face.holdTimer = 0.9;
+        }
+        this._gkCheer = null;
       }
     }
     // Near miss: hands on head (upper body only, the legs keep running)
@@ -2413,7 +2544,7 @@ export class LegoPlayerVisual {
       this._burstT > 0
     ) {
       expr = 'effort';
-    } else if (state.hasBall || state.jockey || gkPose === 'set' || gkPose === 'block' || gkPose === 'ready' || f.speedFocused) {
+    } else if (state.hasBall || state.jockey || gkPose === 'set' || gkPose === 'block' || gkPose === 'ready' || gkPose === 'spread' || f.speedFocused) {
       expr = 'focused';
     } else if (whistle) {
       expr = 'neutral';
@@ -3158,15 +3289,70 @@ export class LegoPlayerVisual {
     return this._gkShuffling;
   }
 
-  /** Keeper set / block / ready: crouched stance, side-steps along the line (lead boot out, trail boot in). */
+  /**
+   * Keeper set / block / ready / spread: crouched stance, side-steps along the line (lead boot out, trail boot in).
+   * Block (a shot straight at him) takes the ball's height (engine gkSaveY): down behind a low one (gloves low,
+   * knees bent), a basket of the arms at the chest, or both hands up for a high one. Spread (1v1, the attacker
+   * on him): low and wide, gloves out by his knees — making himself big.
+   */
   _gkSetPose(P, gkPose, speed, vf, vs, step, state) {
     const block = gkPose === 'block';
     const ready = gkPose === 'ready';
+    const spread = gkPose === 'spread';
     this._sprintW *= Math.exp(-5 * step);
-    this._gait(P, speed, vf, vs, step, state, block ? GAIT_GK_BLOCK : ready ? GAIT_GK_READY : GAIT_GK_SET);
-    const arm = block ? -0.95 : ready ? -0.6 : -0.72;
-    const spr = block ? 0.95 : ready ? 0.52 : 0.62;
-    const elb = block ? 0.25 : ready ? 0.5 : 0.55;
+    this._gait(P, speed, vf, vs, step, state, block || spread ? GAIT_GK_BLOCK : ready ? GAIT_GK_READY : GAIT_GK_SET);
+    if (block) {
+      const y = Number.isFinite(state.gkSaveY) ? state.gkSaveY : 1;
+      if (y < 0.6) {
+        this._mixCh(P, 'armL', -0.5, 1);
+        this._mixCh(P, 'armR', -0.5, 1);
+        this._mixCh(P, 'sprL', 0.2, 1);
+        this._mixCh(P, 'sprR', -0.2, 1);
+        this._mixCh(P, 'elbL', 0.2, 1);
+        this._mixCh(P, 'elbR', 0.2, 1);
+        this._mixCh(P, 'kneeL', 1.0, 0.7);
+        this._mixCh(P, 'kneeR', 1.0, 0.7);
+        P.pitch += 0.28;
+        P.nod += 0.3;
+        P.lift -= 0.12;
+        return;
+      }
+      if (y < 1.55) {
+        this._mixCh(P, 'armL', -1.3, 1);
+        this._mixCh(P, 'armR', -1.3, 1);
+        this._mixCh(P, 'sprL', 0.12, 1);
+        this._mixCh(P, 'sprR', -0.12, 1);
+        this._mixCh(P, 'elbL', 1.0, 1);
+        this._mixCh(P, 'elbR', 1.0, 1);
+        P.pitch += 0.1;
+        P.nod += 0.18;
+        return;
+      }
+      this._mixCh(P, 'armL', -2.6, 1);
+      this._mixCh(P, 'armR', -2.6, 1);
+      this._mixCh(P, 'sprL', 0.28, 1);
+      this._mixCh(P, 'sprR', -0.28, 1);
+      this._mixCh(P, 'elbL', 0.3, 1);
+      this._mixCh(P, 'elbR', 0.3, 1);
+      P.nod -= 0.35;
+      P.lift += 0.03;
+      return;
+    }
+    if (spread) {
+      this._mixCh(P, 'armL', -0.5, 1);
+      this._mixCh(P, 'armR', -0.5, 1);
+      this._mixCh(P, 'sprL', 1.15, 1);
+      this._mixCh(P, 'sprR', -1.15, 1);
+      this._mixCh(P, 'elbL', 0.3, 1);
+      this._mixCh(P, 'elbR', 0.3, 1);
+      P.pitch += 0.14;
+      P.lift -= 0.04;
+      P.nod += 0.1;
+      return;
+    }
+    const arm = ready ? -0.6 : -0.72;
+    const spr = ready ? 0.52 : 0.62;
+    const elb = ready ? 0.5 : 0.55;
     // gloves up and out; a touch of rhythm in them while he side-steps
     const sway = ready ? Math.sin(this._clock * 3.9 + this._seed * 5) * 0.05 : 0;
     this._mixCh(P, 'armL', arm + sway, 1);
@@ -3211,81 +3397,244 @@ export class LegoPlayerVisual {
     this.bodyPivot.position.y += Math.min(under, 1.5) / sy;
   }
 
+  /**
+   * Keeper's save on the move (engine gkSaves.js: snapshot gkSave = technique, gkDiveElapsed / gkDiveDuration
+   * its clock, gkDiveTheta / gkDiveLift the stretch the engine aimed, gkSaveReach how far he had to go):
+   *   side   the classic full-length dive: top glove leading, both hands to the ball, top knee tucked
+   *   top    robinsonada: soaring, the back arched, chest open to the pitch, legs scissoring; at full stretch
+   *          only the top glove goes (the other arm flung back for balance)
+   *   low    collapse along the turf: the near knee folds, he goes down flat behind the bottom glove
+   *   tip    up and back off one foot, the near knee driven up, one hand pushing it over the bar
+   *   leg / star: on his feet (_legSavePose / _starSavePose)
+   * Every dive: a power step (load + the near boot out), the engine's parabola (gkSaves diveArc, so the body is
+   * where the engine's capsule is), the touch-down and the slide, then lying ('down') — curled round the ball
+   * when he caught it. Returns true while he is in the air (the pose smoothing follows the push-off).
+   */
   _divePose(P, state, diveDir, gkPose, step) {
+    const G = GK_TUNING;
+    const held = Boolean(state.hasBall);
+    const elapsed = state.gkDiveElapsed || 0;
     if (gkPose === 'smother') {
-      // Spread at the attacker's feet: explosive low forward launch, arms sweeping wide
-      const smProg = clamp01((state.gkDiveElapsed || 0) / 0.18);
-      const smArc = Math.sin(clamp01((state.gkDiveElapsed || 0) / 0.42) * Math.PI);
+      // Spread at the attacker's feet: explosive low forward launch, arms sweeping wide (ball under him once won)
+      const smProg = clamp01(elapsed / 0.18);
+      const smArc = Math.sin(clamp01(elapsed / 0.42) * Math.PI);
       P.lift = 0.08 + 0.16 * smArc;
       P.pitch = 1.36;
-      P.armL = -2.75;
-      P.armR = -2.75;
-      P.sprL = 0.62 * smProg;
-      P.sprR = -0.62 * smProg;
-      P.legL = 0.28;
-      P.legR = -0.15;
-      P.kneeL = 0.55;
+      if (held) {
+        P.armL = -0.95;
+        P.armR = -0.95;
+        P.sprL = -0.2;
+        P.sprR = 0.2;
+        P.elbL = 1.6;
+        P.elbR = 1.6;
+        P.legL = -0.35;
+        P.legR = -0.2;
+        P.kneeL = 1.1;
+        P.kneeR = 0.9;
+        P.nod = 0.35;
+      } else {
+        P.armL = -2.75;
+        P.armR = -2.75;
+        P.sprL = 0.62 * smProg;
+        P.sprR = -0.62 * smProg;
+        P.legL = 0.28;
+        P.legR = -0.15;
+        P.kneeL = 0.55;
+      }
       P.lock = 0;
       return true;
     }
+    const kind = state.gkSave || 'side';
+    if (kind === 'leg') return this._legSavePose(P, state, diveDir);
+    if (kind === 'star') return this._starSavePose(P, state, diveDir);
+
     const dir = Math.sign(diveDir || 1);
-    // Roll toward the dive side: positive roll tips the head toward world (-cos(rotY), sin(rotY)) on XZ
+    // R: +1 = the dive goes to his right (positive roll tips the head toward world (-cos(rotY), sin(rotY)))
     const s = Math.sin(this.curYaw);
-    const rollSign = Math.abs(s) > 0.2 ? Math.sign(s * dir) : attackDir(this.team) > 0 ? dir : -dir;
+    const R = Math.abs(s) > 0.2 ? Math.sign(s * dir) : attackDir(this.team) > 0 ? dir : -dir;
+    const top = R > 0 ? 'L' : 'R'; // the arm / leg on top while he flies
+    const bot = R > 0 ? 'R' : 'L';
+    const outT = top === 'L' ? 1 : -1; // spr / legZ sign that takes a limb away from the body
+    const outB = -outT;
     const lying = gkPose === 'down';
-    const dur = Math.max(0.35, state.gkDiveDuration || 0.64);
-    const elapsed = state.gkDiveElapsed || 0;
-    const u = lying ? 1 : clamp01(elapsed / dur);
-    // Snappy initial launch extension + true parabolic airborne arc!
-    const stretch = lying ? 1 : EASE.out(clamp01(elapsed / 0.22));
-    const arc = lying ? 0 : Math.pow(Math.sin(u * Math.PI), 0.82);
+    const dur = Math.max(0.35, state.gkDiveDuration || G.DIVE_DURATION);
+    const arc = lying ? 0 : diveArc(elapsed, dur, kind);
+    const airEnd = diveAirEnd(dur, kind);
+    // touched down and sliding (still in the dive) -> blends into the lying pose
+    const td = lying ? 1 : smoothstep(airEnd - 0.04, airEnd + 0.1, elapsed);
+    const stretch = EASE.out(clamp01((elapsed - 0.02) / (kind === 'low' ? 0.15 : kind === 'tip' ? 0.17 : 0.2)));
+    const oneHand = (state.gkSaveReach || 0) > G.FULL_STRETCH && kind !== 'tip' && !held;
+    const theta = Math.max(kind === 'tip' ? 0.45 : kind === 'low' ? 1.32 : 0.82, state.gkDiveTheta || 1.32);
+    const hip = (0.28 + (state.gkDiveLift || 0) * 0.88) * arc;
 
-    // Engine stretch angle (rad from vertical) snaps quickly into a horizontal superhero flight
-    const theta = lying ? 1.52 : Math.max(0.82, state.gkDiveTheta || 1.32);
-    P.roll = rollSign * theta * (0.14 + 0.86 * stretch);
-    // True parabolic flight: even low dives leap off the turf cleanly; top-corner dives soar high!
-    P.lift = lying ? 0.06 : 0.09 + (0.28 + (state.gkDiveLift || 0) * 0.88) * arc;
-    P.pitch = lying ? 0.06 : 0.12 * stretch;
-    // Athletic back-arch + chest twist facing the pitch so the dive reads dramatically from broadcast/action cams
-    P.lean = lying ? 0.04 : -0.14 * arc;
-    P.twist = -rollSign * (lying ? 0.14 : 0.26 * stretch);
-    P.nod = lying ? 0.1 : -0.2 * stretch;
-
-    // Asymmetric pro goalkeeper arms: top/leading glove hyper-extended for fingertip reach, bottom arm bracing!
-    const topLeft = rollSign > 0;
-    if (topLeft) {
-      P.armL = -3.08;
-      P.sprL = 0.06;
-      P.armR = lying ? -2.45 : -2.66;
-      P.sprR = lying ? -0.35 : -0.26;
-      // Trailing (bottom) leg extended, top knee athletically tucked during flight
-      P.legL = lying ? 0.14 : -0.18 * stretch;
-      P.kneeL = lying ? 0.28 : 0.72 * stretch;
-      P.legR = lying ? -0.12 : 0.28 * stretch;
-      P.kneeR = lying ? 0.18 : 0.14 * stretch;
-    } else {
-      P.armR = -3.08;
-      P.sprR = -0.06;
-      P.armL = lying ? -2.45 : -2.66;
-      P.sprL = lying ? 0.35 : 0.26;
-      P.legR = lying ? 0.14 : -0.18 * stretch;
-      P.kneeR = lying ? 0.28 : 0.72 * stretch;
-      P.legL = lying ? -0.12 : 0.28 * stretch;
-      P.kneeL = lying ? 0.18 : 0.14 * stretch;
-    }
-    P.footL = lying ? 0.15 : 0.42 * stretch;
-    P.footR = lying ? 0.15 : 0.42 * stretch;
+    // ---- In the air
+    P.lift = 0.09 + (kind === 'low' ? Math.min(hip, G.LOW_LIFT_MAX) : hip);
     P.lock = 0;
+    if (kind === 'top') {
+      // robinsonada: soaring, arched, chest open, legs scissoring behind
+      P.roll = R * theta * (0.14 + 0.86 * stretch);
+      P.lift += 0.08 * arc;
+      P.pitch = 0.04;
+      P.lean = -0.06 - 0.4 * arc;
+      P.twist = -R * 0.42 * stretch;
+      P.nod = -0.45 * stretch;
+      P['arm' + top] = -3.14;
+      P['spr' + top] = outT * 0.1;
+      P['elb' + top] = 0;
+      if (oneHand) {
+        P['arm' + bot] = -0.95;
+        P['spr' + bot] = outB * 0.95;
+        P['elb' + bot] = 0.5;
+      } else {
+        P['arm' + bot] = -2.95;
+        P['spr' + bot] = outB * 0.06;
+        P['elb' + bot] = 0.1;
+      }
+      P['leg' + top] = -0.55 * stretch;
+      P['knee' + top] = 1.1 * stretch;
+      P['leg' + bot] = 0.38 * stretch;
+      P['knee' + bot] = 0.06;
+      P['foot' + top] = 0.45 * stretch;
+      P['foot' + bot] = 0.55 * stretch;
+    } else if (kind === 'low') {
+      // down along the turf behind the bottom glove, chest toward the ball
+      P.roll = R * theta * (0.25 + 0.75 * stretch);
+      P.pitch = 0.3 * stretch;
+      P.lean = 0.06;
+      P.twist = -R * 0.1 * stretch;
+      P.nod = 0.18 * stretch;
+      P['arm' + bot] = -3.05;
+      P['spr' + bot] = outB * 0.05;
+      P['arm' + top] = -2.8;
+      P['spr' + top] = -outT * 0.18; // reaching over toward the bottom glove
+      P['elb' + top] = 0.2;
+      P['leg' + bot] = -0.35 * stretch;
+      P['knee' + bot] = 0.3 + 0.8 * (1 - stretch); // the near knee folds first, then the leg goes long
+      P['leg' + top] = 0.25 * stretch;
+      P['knee' + top] = 0.12;
+      P['foot' + top] = 0.4 * stretch;
+      P['foot' + bot] = 0.3 * stretch;
+    } else if (kind === 'tip') {
+      // up and back: leaning away, eyes up, the near hand reaching up and over, the near knee driven up
+      P.roll = R * Math.min(theta, 0.78) * (0.2 + 0.8 * stretch);
+      P.lift += 0.1 * arc;
+      P.pitch = -0.38 * stretch;
+      P.lean = -0.22 * arc;
+      P.twist = -R * 0.2 * stretch;
+      P.nod = -0.55 * stretch;
+      P['arm' + bot] = -3.12;
+      P['spr' + bot] = outB * 0.18;
+      P['elb' + bot] = 0.05;
+      P['arm' + top] = -0.85;
+      P['spr' + top] = outT * 0.7;
+      P['elb' + top] = 0.6;
+      P['leg' + bot] = -1.0 * stretch;
+      P['knee' + bot] = 1.45 * stretch;
+      P['leg' + top] = 0.15 * stretch;
+      P['knee' + top] = 0.1;
+      P['foot' + top] = 0.45 * stretch;
+    } else {
+      // the classic: top glove leading, both hands to the ball, top knee tucked, a little arch
+      P.roll = R * theta * (0.14 + 0.86 * stretch);
+      P.pitch = 0.12 * stretch;
+      P.lean = -0.16 * arc;
+      P.twist = -R * 0.26 * stretch;
+      P.nod = -0.2 * stretch;
+      P['arm' + top] = -3.08;
+      P['spr' + top] = outT * 0.06;
+      if (oneHand) {
+        P['arm' + bot] = -1.5;
+        P['spr' + bot] = outB * 0.65;
+        P['elb' + bot] = 0.55;
+      } else {
+        P['arm' + bot] = -2.7;
+        P['spr' + bot] = outB * 0.22;
+      }
+      P['leg' + top] = -0.2 * stretch;
+      P['knee' + top] = 0.75 * stretch;
+      P['leg' + bot] = 0.3 * stretch;
+      P['knee' + bot] = 0.15 * stretch;
+      P.footL = 0.42 * stretch;
+      P.footR = 0.42 * stretch;
+    }
+    if (held && !lying) {
+      // caught in flight: the ball is pulled into the chest, the arms wrap it (the dive smoothing eases it in)
+      const g = 1;
+      this._mixCh(P, 'arm' + top, -1.25, g);
+      this._mixCh(P, 'arm' + bot, -1.15, g);
+      this._mixCh(P, 'spr' + top, -outT * 0.15, g);
+      this._mixCh(P, 'spr' + bot, -outB * 0.15, g);
+      this._mixCh(P, 'elbL', 1.5, g);
+      this._mixCh(P, 'elbR', 1.5, g);
+      this._mixCh(P, 'nod', 0.3, g);
+    }
+
+    // ---- Power step out of the stance: knees loaded, the near boot steps out, gloves cocked low
     if (!lying) {
-      // explode out of the crouch: knees still loaded for the first instant, extending as he leaves the turf
-      const load = 1 - smoothstep(0.02, 0.16, elapsed);
+      const load = 1 - smoothstep(0.02, kind === 'low' ? 0.1 : 0.14, elapsed);
       if (load > 0) {
         P.kneeL += 0.55 * load;
         P.kneeR += 0.55 * load;
         P.legL -= 0.25 * load;
         P.legR -= 0.25 * load;
-        P.lift -= 0.06 * load;
+        P['legZ' + bot] += outB * 0.32 * load;
+        P.lift -= (kind === 'low' ? 0.12 : 0.07) * load;
+        P.roll *= 1 - 0.6 * load;
+        P.pitch += 0.15 * load;
+        this._mixCh(P, 'armL', -1.0, load * 0.6);
+        this._mixCh(P, 'armR', -1.0, load * 0.6);
+        this._mixCh(P, 'sprL', 0.55, load * 0.6);
+        this._mixCh(P, 'sprR', -0.55, load * 0.6);
       }
+    }
+
+    // ---- Touch-down, slide, lying on the grass
+    if (td > 0) {
+      const L = this._anim.act;
+      setPose(L, A_ZERO);
+      L.lock = 0;
+      L.lift = 0.06;
+      L.roll = R * (kind === 'tip' ? 1.3 : 1.52);
+      L.pitch = 0.06;
+      L.lean = 0.04;
+      L.twist = -R * 0.14;
+      L.nod = 0.1;
+      L['arm' + top] = -2.5;
+      L['spr' + top] = outT * 0.1;
+      L['arm' + bot] = -2.45;
+      L['spr' + bot] = outB * 0.35;
+      L['leg' + top] = 0.14;
+      L['knee' + top] = 0.28;
+      L['leg' + bot] = -0.12;
+      L['knee' + bot] = 0.18;
+      L.footL = 0.15;
+      L.footR = 0.15;
+      if (held) {
+        // curled round the ball, chin on it
+        L.roll = R * 1.42;
+        L.pitch = 0.18;
+        L.armL = L.armR = -1.15;
+        L.elbL = L.elbR = 1.55;
+        L['spr' + top] = -outT * 0.15;
+        L['spr' + bot] = -outB * 0.15;
+        L.legL = L.legR = -0.55;
+        L.kneeL = L.kneeR = 1.1;
+        L.nod = 0.35;
+      } else if (kind === 'top') {
+        // crashed down off the flight: rolled onto the front a little, the top arm thrown forward
+        L.roll = R * 1.6;
+        L.pitch = 0.32;
+        L['arm' + top] = -2.75;
+        L['spr' + top] = outT * 0.35;
+        L.nod = 0.2;
+      } else if (kind === 'low') {
+        // flat along the turf, both gloves still out
+        L['arm' + top] = -2.95;
+        L['arm' + bot] = -3.0;
+        L['spr' + bot] = outB * 0.1;
+        L['knee' + bot] = 0.55;
+      }
+      this._mix(P, L, td);
     }
 
     if (lying && this._thudT >= 0) {
@@ -3299,12 +3648,135 @@ export class LegoPlayerVisual {
         P.armR += 0.42 * b;
         P.legL -= 0.32 * b;
         P.legR += 0.28 * b;
-        P.roll -= rollSign * 0.08 * b;
+        P.roll -= R * 0.08 * b;
       } else {
         this._thudT = -1;
       }
     }
-    return !lying;
+    return !lying && td < 0.5;
+  }
+
+  /** Which body side a save goes to: +1 = his right (see _divePose). */
+  _saveSide(diveDir) {
+    const dir = Math.sign(diveDir || 1);
+    const s = Math.sin(this.curYaw);
+    return Math.abs(s) > 0.2 ? Math.sign(s * dir) : attackDir(this.team) > 0 ? dir : -dir;
+  }
+
+  /**
+   * Parada nogą (gkSave 'leg'): down on the standing knee, the near boot shoots out along the turf (the splits),
+   * the body over it, the near glove down the leg, the other arm up and out for balance; back into his stance.
+   */
+  _legSavePose(P, state, diveDir) {
+    const G = GK_TUNING;
+    const e = state.gkDiveElapsed || 0;
+    const dur = state.gkDiveDuration || G.LEG_SAVE_SEC;
+    const R = this._saveSide(diveDir);
+    const kick = R > 0 ? 'R' : 'L';
+    const stand = R > 0 ? 'L' : 'R';
+    const oK = kick === 'L' ? 1 : -1;
+    const ext = smoothstep(0, G.LEG_OUT_SEC, e) * (1 - 0.85 * smoothstep(dur * 0.62, dur, e));
+    P['legZ' + kick] = oK * 1.3 * ext;
+    P['leg' + kick] = -0.28 * ext;
+    P['knee' + kick] = 0.05;
+    P['foot' + kick] = -0.2 * ext;
+    P['leg' + stand] = -0.2 * ext;
+    P['knee' + stand] = 1.1 * ext;
+    P['legZ' + stand] = -oK * 0.12 * ext;
+    P.roll = R * 0.32 * ext;
+    P.lift = -0.22 * ext;
+    P.pitch = 0.2 * ext;
+    P.twist = -R * 0.15 * ext;
+    P.nod = 0.32 * ext;
+    P['arm' + kick] = -0.8 * ext;
+    P['spr' + kick] = oK * 1.0 * ext;
+    P['elb' + kick] = 0.2;
+    P['arm' + stand] = -1.65 * ext;
+    P['spr' + stand] = -oK * 1.15 * ext;
+    P['elb' + stand] = 0.3;
+    P.lock = 0.35;
+    return true;
+  }
+
+  /** Gwiazda (gkSave 'star'): a spring off the turf, arms and legs spread wide into a big X, leaning into it. */
+  _starSavePose(P, state, diveDir) {
+    const G = GK_TUNING;
+    const e = state.gkDiveElapsed || 0;
+    const dur = state.gkDiveDuration || G.STAR_SAVE_SEC;
+    const R = this._saveSide(diveDir);
+    const ext = smoothstep(0, G.STAR_OUT_SEC, e) * (1 - 0.9 * smoothstep(dur * 0.7, dur, e));
+    const j = Math.sin(Math.PI * clamp01(e / dur));
+    P.lift = 0.24 * j - 0.04;
+    P.armL = -0.7 - 1.55 * ext;
+    P.armR = -0.7 - 1.55 * ext;
+    P.sprL = 0.3 + 1.0 * ext;
+    P.sprR = -0.3 - 1.0 * ext;
+    P.elbL = 0.15;
+    P.elbR = 0.15;
+    P.legZL = 0.62 * ext;
+    P.legZR = -0.62 * ext;
+    P.kneeL = 0.14;
+    P.kneeR = 0.14;
+    P.footL = 0.25 * ext;
+    P.footR = 0.25 * ext;
+    P.roll = R * 0.12 * ext;
+    P.pitch = 0.1;
+    P.lean = 0.05;
+    P.nod = 0.12;
+    P.lock = 0.2;
+    return true;
+  }
+
+  /** Up off the grass after a save: the way he went down decides how he gets up (and he keeps the ball). */
+  _startGkUp(held) {
+    const kind = this._lastSave || 'side';
+    const r0 = this.curBodyRoll;
+    const p0 = this.curBodyPitch;
+    const arms = held ? { armL: -1.2, armR: -1.2, sprL: -0.14, sprR: 0.14, elbL: 1.3, elbR: 1.3 } : null;
+    let keys;
+    let dur = 0.44;
+    if (kind === 'leg' || kind === 'star') {
+      // back into the stance from the splits / the X
+      dur = 0.32;
+      keys = [
+        K(0, { kneeL: 0.55, kneeR: 0.55, armL: -0.9, armR: -0.9, sprL: 0.6, sprR: -0.6, pitch: 0.2, lift: -0.06, lock: 0.6 }),
+        K(0.2, { kneeL: 0.25, kneeR: 0.25, armL: -0.7, armR: -0.7, sprL: 0.6, sprR: -0.6, elbL: 0.5, elbR: 0.5, pitch: 0.14 }, 'out'),
+        K(0.32, { armL: -0.5, armR: -0.5, sprL: 0.45, sprR: -0.45, pitch: 0.1 }),
+      ];
+    } else if (kind === 'low' && !held) {
+      // a roll up off the turf: knees tucked under, a push off the glove, straight back into the stance
+      keys = [
+        K(0, { roll: r0, pitch: p0, lift: 0.05, legL: -0.8, legR: -0.8, kneeL: 1.3, kneeR: 1.3, armL: -1.6, armR: -1.6, sprL: 0.5, sprR: -0.5, lock: 0 }),
+        K(0.14, { roll: r0 * 0.35, pitch: 0.45, lift: 0.0, legL: -0.7, legR: -0.4, kneeL: 1.2, kneeR: 1.0, armL: -0.4, armR: -0.4, sprL: 0.7, sprR: -0.7, lock: 0.3 }, 'out'),
+        K(0.3, { pitch: 0.2, kneeL: 0.45, kneeR: 0.45, armL: -0.6, armR: -0.6, sprL: 0.55, sprR: -0.55 }),
+        K(0.44, { pitch: 0.12, armL: -0.55, sprL: 0.5, armR: -0.55, sprR: -0.5 }),
+      ];
+    } else {
+      keys = [
+        K(0, { roll: r0, pitch: p0, lift: 0.06, armL: -2.6, armR: -2.6, sprL: 0.15, sprR: -0.15, legL: 0.2, legR: -0.2, lock: 0 }),
+        K(0.17, { roll: r0 * 0.2, pitch: 0.3, lift: 0.0, armL: -0.55, sprL: 0.75, armR: -0.55, sprR: -0.75, legL: -0.4, legR: 0.35 }, 'out'),
+        K(0.44, { pitch: 0.12, armL: -0.4, sprL: 0.4, armR: -0.4, sprR: -0.4, legL: -0.15, legR: 0.15 }),
+      ];
+    }
+    if (arms) keys = keys.map((k) => K(k.t, { ...k.p, ...arms, nod: 0.2 }, k.e));
+    this._gkUp = { t: 0, dur, keys };
+  }
+
+  /** The keeper touched the ball (engine gkSaveSeq): the gather / claim / push on his feet, the cheer after. */
+  _onKeeperTouch(state, diving) {
+    const res = state.gkSaveRes || null;
+    const y = Number.isFinite(state.gkSaveY) ? state.gkSaveY : 1;
+    if (!diving) {
+      let kind = null;
+      if (res === 'claim') kind = 'claim';
+      else if (res === 'catch' || res === 'collect') kind = y < 0.55 ? 'scoop' : 'chest';
+      else if (res === 'parry' || res === 'parry_wide' || res === 'spill' || res === 'tip') kind = 'push';
+      this._gkTouch = kind ? { t: 0, kind, mirror: false } : null;
+    }
+    if (state.gkSaveSpec && ['catch', 'smother', 'tip', 'parry_wide', 'parry'].includes(res)) {
+      const r = hashStr(`${this.id}:save${state.gkSaveSeq}`);
+      this._gkCheer = { t: 0, kind: GK_REACTIONS[Math.floor(r * GK_REACTIONS.length) % GK_REACTIONS.length], side: r > 0.5 ? 1 : -1 };
+    }
   }
 
   /**

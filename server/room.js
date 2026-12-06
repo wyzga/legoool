@@ -204,6 +204,12 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       gkDiveTheta: r2(p.gkDiveTheta),
       gkDiveElapsed: r2(p.gkDiveElapsed),
       gkDiveDuration: r2(p.gkDiveDuration),
+      gkSave: p.gkSave, // save technique (src/game/gkSaves.js) + its ball height / stretch / last contact
+      gkSaveY: r2(p.gkSaveY),
+      gkSaveReach: r2(p.gkSaveReach),
+      gkSaveSeq: p.gkSaveSeq,
+      gkSaveRes: p.gkSaveRes,
+      gkSaveSpec: p.gkSaveSpec,
       stamina: r2(p.stamina),
       hasBall: p.hasBall,
       isControlled: p.isControlled,

@@ -8,6 +8,7 @@
 import { PITCH, BALL_RADIUS, PLAYER_RADIUS, FEEL_TUNING } from './constants.js';
 import { teamAttackingEnd, teamDefendingEnd, forwardYaw } from './sides.js';
 import { WEATHER_RULES as WX } from './weatherRules.js'; // wet / snowy pitch multipliers
+import { diveHipY } from './gkSaves.js';
 
 export const GRAVITY = -24.0;
 // Rolling resistance: exponential (per s) + constant deceleration (u/s^2). Lower = passes roll truer.
@@ -165,10 +166,14 @@ export function updateDribbleMagnetism(ball, owner, dt) {
   const fz = Math.cos(owner.yaw);
 
   if (owner.isGK && owner.gkHoldTimer > 0) {
-    // Goalkeeper securely cradling ball in front of torso
-    const tx = owner.pos.x + fx * 0.82;
-    const ty = 1.18;
-    const tz = owner.pos.z + fz * 0.82;
+    // Goalkeeper securely cradling ball in front of torso; caught in the air (ai.js stepGoalkeeperCatchFall):
+    // clutched to his chest while he flies on, lands and lies on it (his chest is out toward the dive side)
+    const falling = owner.diveTimer > 0 || owner.gkDownTimer > 0;
+    const smother = owner.gkDiveKind === 'smother' || owner.gkPose === 'smother'; // flat out toward the ball
+    const side = owner.diveDir || 0;
+    const tx = owner.pos.x + fx * (falling ? (smother ? 0.9 : 0.3) : 0.82);
+    const ty = falling ? (owner.diveTimer > 0 && !smother ? 0.5 + diveHipY(owner) : 0.42) : 1.18;
+    const tz = owner.pos.z + (falling ? (smother ? fz * 0.9 : side * 0.75) : fz * 0.82);
     const alpha = 1 - Math.exp(-24 * dt);
     ball.pos.x += (tx - ball.pos.x) * alpha;
     ball.pos.y += (ty - ball.pos.y) * alpha;
