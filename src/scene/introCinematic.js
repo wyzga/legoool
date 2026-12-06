@@ -4,6 +4,8 @@
 //   C  walkout: referee + both drafted sixes walk out of the inflatable tunnel in two columns
 //   D  anthem lineup facing the main stand: slow dolly across the faces, crane to wide on the climax
 //   E  fade to black → match players at kickoff, cutaway on → fade in, normal kickoff
+// All along: eight fans in red hold a giant red flag with the white star over the centre circle
+// (introFlag.js), nearly still at first and billowing in waves while the anthem plays.
 // Skippable at any moment (Space / Enter / Esc, pad A / Start, tap on touch, button).
 //
 // Owns only temporary objects (intro minifigs built with the regular PlayerMeshFactory,
@@ -22,6 +24,7 @@ import {
 } from './introShots.js';
 import { GateFans } from './introFans.js';
 import { assignIntroGestures, applyIntroGesture } from './introGestures.js';
+import { IntroFlag } from './introFlag.js';
 import { createInflatableTunnel } from './introProps.js';
 import { dressReferee, pickRefereeData } from './refereeVisual.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
@@ -295,6 +298,20 @@ export class IntroCinematic {
     }
 
     this._spawnWalkers();
+    // the giant red flag with the white star, held over the centre circle (waved through the anthem)
+    try {
+      const red = Array.isArray(this.config.redSquad) ? this.config.redSquad : [];
+      const blue = Array.isArray(this.config.blueSquad) ? this.config.blueSquad : [];
+      const used = new Set([...red, ...blue].map((p) => p?.slug).filter(Boolean));
+      const ref = this.walkers?.find((w) => w.isRef);
+      const refSlug = ref && this._refereeData(red, blue)?.slug;
+      if (refSlug) used.add(refSlug);
+      this.flag = new IntroFlag({ factory: this.world.playerFactory, roster: this.roster, usedSlugs: used });
+      this.group.add(this.flag.group);
+    } catch (err) {
+      console.warn('[Intro] centre flag unavailable:', err);
+      this.flag = null;
+    }
     this._startAudio();
 
     this.layer?.classList.add('is-letterboxed', 'is-skippable');
@@ -390,6 +407,8 @@ export class IntroCinematic {
     }
     this.tunnel?.dispose();
     this.tunnel = null;
+    this.flag?.dispose();
+    this.flag = null;
     this.gateFans?.dispose();
     this.gateFans = null;
     if (this.group) {
@@ -484,6 +503,8 @@ export class IntroCinematic {
       this._climaxFired = true;
       crowd?.triggerExcitement?.(0.75);
     }
+
+    this.flag?.update(t, step, tl);
 
     if (!this.walkers) return;
     const tw = t - tl.walk0;
