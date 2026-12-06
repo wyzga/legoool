@@ -5,6 +5,10 @@
 //
 // Buttons: A 0 pass · B 1 lob / slide · X 2 shoot / tackle · Y 3 through ball · LB 4 switch · RB 5 curl
 // · LT 6 tactics · RT 7 sprint · Back 8 camera · Start 9 pause · L3 10 skill move.
+//
+// The pad is always fullscreen and landscape: Połącz (and any tap after leaving fullscreen) asks for
+// fullscreen and locks the screen sideways. Where that is not possible (iPhone Safari, rotation lock),
+// a portrait screen gets the pad turned 90° by CSS (pad.css), held the same way as on Android.
 import './pad.css';
 import { resolveOnlineWsUrl } from '../net/onlineClient.js';
 import { t } from '../i18n.js';
@@ -23,7 +27,6 @@ const ICONS = {
   pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
   camera:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h10A1.5 1.5 0 0 1 16 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 16.5z"/><path d="M17 10.2 21 8v8l-4-2.2z"/></svg>',
-  full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
 // ---------------------------------------------------------------- state
@@ -162,6 +165,7 @@ function stop(message = '') {
   }
   releaseAll();
   releaseWakeLock();
+  leaveFullscreen();
   app.phase = 'connect';
   app.message = message;
   render();
@@ -240,17 +244,58 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('blur', releaseAll);
 
-async function toggleFullscreen() {
+// fullscreen + landscape, forced: browsers allow it only inside a tap, so it is asked for on Połącz and
+// again on the next tap whenever the phone has left fullscreen (swipe, back gesture, app switch)
+const canFullscreen = () => Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+let fsBusy = false;
+let locked = false;
+
+async function forceLandscape() {
+  if (fsBusy || !canFullscreen()) return;
+  fsBusy = true;
   try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else {
-      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-      await screen.orientation?.lock?.('landscape').catch(() => {});
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (document.fullscreenElement && !locked) {
+      await screen.orientation?.lock?.('landscape');
+      locked = true;
     }
   } catch {
-    /* not on this phone (iPhone Safari) */
+    /* refused: the CSS turn (portrait) still gives a sideways pad */
+  } finally {
+    fsBusy = false;
   }
 }
+
+function leaveFullscreen() {
+  try {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  } catch {
+    /* not in fullscreen */
+  }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) locked = false;
+});
+// pointerup / click count as a tap for the browser (pointerdown on a touch screen does not)
+for (const type of ['pointerup', 'click']) {
+  document.addEventListener(
+    type,
+    () => {
+      if (app.wanted && canFullscreen() && (!document.fullscreenElement || !locked)) forceLandscape();
+    },
+    true,
+  );
+}
+
+// the pad turned by CSS (portrait screen): a touch on screen -> the pad's own coordinates
+const portrait = window.matchMedia('(orientation: portrait)');
+function toPad(e) {
+  if (!portrait.matches || app.phase !== 'linked') return { x: e.clientX, y: e.clientY };
+  // .pd-pad sits at left: 100vw, turned 90° clockwise about its top-left corner (pad.css)
+  return { x: e.clientY, y: window.innerWidth - e.clientX };
+}
+portrait.addEventListener?.('change', () => releaseAll());
 
 // ---------------------------------------------------------------- the pad
 const stick = { pointerId: null, baseX: 0, baseY: 0, el: null, knob: null };
@@ -273,7 +318,6 @@ function padHtml() {
         <div class="pd-menu">
           ${button(8, 'pd-small', ICONS.camera, t('Kamera'))}
           ${button(9, 'pd-small', ICONS.pause, t('Pauza'))}
-          ${document.fullscreenEnabled ? `<button type="button" class="pd-tool" data-action="full" aria-label="${t('Pełny ekran')}">${ICONS.full}</button>` : ''}
           <button type="button" class="pd-tool pd-off" data-action="off">${t('Rozłącz')}</button>
         </div>
       </header>
@@ -298,7 +342,6 @@ function padHtml() {
           </div>
         </div>
       </div>
-      <div class="pd-rotate"><b>${t('Obróć telefon poziomo')}</b><span>${t('Pad działa w poziomie, jak prawdziwy.')}</span></div>
     </div>`;
 }
 
@@ -334,6 +377,7 @@ function bindConnect() {
   const input = form?.querySelector('input');
   form?.addEventListener('submit', (e) => {
     e.preventDefault();
+    forceLandscape(); // still inside the tap on Połącz
     const code = String(input?.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
     if (!CODE_RE.test(code)) {
       app.message = t('Kod ma 5 znaków, jest na ekranie komputera.');
@@ -357,13 +401,16 @@ function bindPad() {
     if (stick.pointerId != null) return;
     stick.pointerId = e.pointerId;
     zone.setPointerCapture?.(e.pointerId);
-    const rect = zone.getBoundingClientRect();
+    // the zone in the pad's own coordinates (layout offsets, the same whether or not the pad is turned)
+    const left = zone.offsetLeft;
+    const top = zone.offsetTop;
+    const p = toPad(e);
     // the stick's base appears under the thumb (kept off the edges)
     const m = STICK_R + 10;
-    stick.baseX = Math.min(rect.right - m, Math.max(rect.left + m, e.clientX));
-    stick.baseY = Math.min(rect.bottom - m, Math.max(rect.top + m, e.clientY));
-    stick.el.style.left = `${stick.baseX - rect.left}px`;
-    stick.el.style.top = `${stick.baseY - rect.top}px`;
+    stick.baseX = Math.min(left + zone.offsetWidth - m, Math.max(left + m, p.x));
+    stick.baseY = Math.min(top + zone.offsetHeight - m, Math.max(top + m, p.y));
+    stick.el.style.left = `${stick.baseX - left}px`;
+    stick.el.style.top = `${stick.baseY - top}px`;
     stick.el.classList.add('is-active');
     moveStick(e);
   });
@@ -402,13 +449,13 @@ function bindPad() {
     el.addEventListener('lostpointercapture', up);
   }
 
-  root.querySelector('[data-action="full"]')?.addEventListener('click', toggleFullscreen);
   root.querySelector('[data-action="off"]')?.addEventListener('click', () => stop(t('Rozłączono. Możesz połączyć się ponownie tym samym kodem.')));
 }
 
 function moveStick(e) {
-  let dx = (e.clientX - stick.baseX) / STICK_R;
-  let dy = (e.clientY - stick.baseY) / STICK_R;
+  const p = toPad(e);
+  let dx = (p.x - stick.baseX) / STICK_R;
+  let dy = (p.y - stick.baseY) / STICK_R;
   const len = Math.hypot(dx, dy);
   if (len > 1) {
     dx /= len;

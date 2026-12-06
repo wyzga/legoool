@@ -491,42 +491,26 @@ button {
   color: #fff;
 }
 
-/* held upright: ask for landscape (the pad is laid out for two thumbs) */
-.pd-rotate {
-  position: fixed;
-  inset: 0;
-  z-index: 5;
-  display: none;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px;
-  background: rgba(4, 12, 29, 0.96);
-  text-align: center;
-}
-
-.pd-rotate b {
-  font-size: 30px;
-  font-stretch: 68%;
-  font-style: italic;
-  font-weight: 900;
-  text-transform: uppercase;
-}
-
-.pd-rotate span {
-  color: var(--text-2);
-  font-size: 14px;
-}
-
+/* a portrait screen (iPhone, rotation lock, no fullscreen): the pad is turned 90° clockwise, so it is
+   held sideways like on a landscape screen; padMain.js toPad() maps touches back. The safe areas turn
+   with it: the notch (screen top) is on the pad's left, the home bar (screen bottom) on its right. */
 @media (orientation: portrait) {
-  .pd-rotate {
-    display: flex;
+  .pd-pad {
+    inset: auto;
+    top: 0;
+    left: 100vw;
+    width: 100vh;
+    width: 100dvh;
+    height: 100vw;
+    transform-origin: 0 0;
+    transform: rotate(90deg);
+    padding: max(6px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left))
+      max(12px, env(safe-area-inset-top));
   }
 }
 
-/* small phones */
-@media (max-height: 380px) {
+/* small phones (the pad's height: the screen's height, or its width when turned) */
+@media (max-height: 380px), (orientation: portrait) and (max-width: 380px) {
   .pd-face {
     width: 192px;
     height: 192px;
