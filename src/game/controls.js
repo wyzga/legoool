@@ -27,7 +27,8 @@
 // - LB (4) / L1: Switch Player (on pitch) | Switch Team Red/Blue (in Draft)
 // - RB (5) / R1: Finesse modifier (on pitch) | Switch Team Blue (in Draft)
 // - Right stick flick (axes 2/3): skill move / zwód in the flick direction while dribbling (RT held: elastico / rainbow)
-// - L3 (10): skill move in the left stick's direction (the phone pad's ZWÓD button)
+// - L3 (10): skill move in the left stick's direction, from the phone pad's ZWÓD button only (on a real pad
+//   the stick clicks in by accident while sprinting)
 // - Back/View (8) or R3 (11): Camera toggle (on pitch) | Stadium 3D preview (in Draft)
 // - Start/Options (9): Pause / Resume (on pitch) | Start Match (in Draft)
 //
@@ -374,8 +375,9 @@ export class InputController {
       if (rising[3]) this.pending.throughPressed = true;
       if (rising[4]) this.pending.switchPressed = true;
       if (rising[6]) this.pending.tacticPressed = true; // LT: next tactic
-      if (rising[10]) {
-        // L3: skill move where the left stick points
+      if (rising[10] && virtualPads.has(pad)) {
+        // The phone pad's ZWÓD button (sent as L3): skill move where the left stick points. Not on a real
+        // pad: a left stick pushed hard in a sprint clicks in by itself, and that was a rainbow every time.
         this.pending.skillPressed = true;
         this.pending.skillDir = null;
       }
