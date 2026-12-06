@@ -397,8 +397,8 @@ export class MatchHud {
     else if (action === 'resume') this.onResume?.();
     else if (action === 'rematch') this.onRematch?.();
     else if (action === 'to-draft') {
-      // Twierdza Reymonta: leaving a match in progress is a defeat, ask first
-      if (this._fortress && !this._lastFulltime) this._showForfeitConfirm(true);
+      // Twierdza Reymonta / online: leaving a match in progress is a defeat (online: a walkover), ask first
+      if ((this._fortress || this._online) && !this._lastFulltime) this._showForfeitConfirm(true);
       else this.onReturnToDraft?.();
     } else if (action === 'forfeit-cancel') {
       this._showForfeitConfirm(false);
@@ -411,7 +411,11 @@ export class MatchHud {
     const box = this._els['pause-forfeit'];
     if (!box) return;
     this._forfeitConfirm = Boolean(on);
-    if (on) {
+    if (on && this._online) {
+      this._els['pause-forfeit-text'].innerHTML = this._online.quick
+        ? t('Wyjście teraz to przegrana walkowerem i ucieczka z meczu. Za kolejne ucieczki w ciągu doby dostajesz przerwę od szybkich meczów. Na pewno?')
+        : t('Wyjście teraz to przegrana walkowerem. Na pewno?');
+    } else if (on) {
       const f = this._fortress;
       const [red, blue] = (this._lastScoreKey || '0:0').split(':').map(Number);
       const rule = blue > red
@@ -438,6 +442,7 @@ export class MatchHud {
    */
   setMatchContext(ctx = null) {
     this._fortress = ctx?.fortress || null;
+    this._online = ctx?.online || null; // { quick }: an online match (leaving = walkover)
     this._fortressOutcome = null;
     this.applyTeamIdentity();
   }
@@ -465,8 +470,8 @@ export class MatchHud {
       tag.innerHTML = f ? `${icon('tower')}<span>${t('Twierdza')}</span><b>${f.matchNo}/${f.total}</b>` : '';
     }
     // pause menu: no restart from 0:0 in the fortress; "Zmień składy" leaves to the ladder
-    this._els['pause-rematch']?.classList.toggle('hidden', Boolean(this._fortress));
-    set('pause-to-draft-label', this._fortress ? t('Przerwij mecz') : t('Zmień składy'));
+    this._els['pause-rematch']?.classList.toggle('hidden', Boolean(this._fortress || this._online));
+    set('pause-to-draft-label', this._fortress ? t('Przerwij mecz') : this._online ? t('Opuść mecz') : t('Zmień składy'));
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
   }
 

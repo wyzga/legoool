@@ -223,4 +223,7 @@ export default {
   'Celne': 'On target',
   'Żółte kartki': 'Yellow cards',
   'Czerwone kartki': 'Red cards',
+  'Wyjście teraz to przegrana walkowerem i ucieczka z meczu. Za kolejne ucieczki w ciągu doby dostajesz przerwę od szybkich meczów. Na pewno?': 'Leaving now is a walkover defeat and counts as quitting. More quits within a day mean a break from quick matches. Are you sure?',
+  'Wyjście teraz to przegrana walkowerem. Na pewno?': 'Leaving now is a walkover defeat. Are you sure?',
+  'Opuść mecz': 'Leave match',
 };

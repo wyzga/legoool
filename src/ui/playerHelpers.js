@@ -29,6 +29,7 @@ const ICON_PATHS = {
   shirt: '<path d="M7.25 3.25L3 5.5l1.6 3.25 1.65-.6v8.6h7.5v-8.6l1.65.6L17 5.5l-4.25-2.25c-.45 1.25-1.5 2-2.75 2s-2.3-.75-2.75-2z"/>',
   ball: '<circle cx="10" cy="10" r="7"/><path d="M10 6.6l2.7 1.95-1.03 3.2H8.33L7.3 8.55z" fill="currentColor" stroke-width="1"/>',
   close: '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>',
+  clock: '<circle cx="10" cy="10" r="7.25"/><path d="M10 5.75V10l2.75 2"/>',
   check: '<path d="M4 10.5l3.75 3.75L16 6"/>',
   warn: '<path d="M10 3.25l7.5 13H2.5z"/><path d="M10 8.25v3.5M10 14h.01"/>',
   tower: '<path d="M4.5 17V8.5h11V17z"/><path d="M4.5 8.5V4h2v2h2V4h3v2h2V4h2v4.5"/><path d="M8.5 17v-3.5a1.5 1.5 0 0 1 3 0V17"/>',

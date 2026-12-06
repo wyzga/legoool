@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { MatchRoom, cleanName } from './room.js';
 import { PadLinks } from './padLink.js';
+import { Reputation } from './reputation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -31,7 +32,7 @@ function loadRoster() {
 
 const roster = loadRoster();
 const rooms = new Map(); // code -> MatchRoom
-const quickQueue = []; // [{ ws, name, joinedAt }]
+const quickQueue = []; // [{ ws, name, joinedAt, tier }]
 const startedAt = Date.now();
 
 // ---------------------------------------------------------------- abuse limits
@@ -64,6 +65,8 @@ const ALLOWED_ORIGINS = new Set([
     .map((s) => s.trim())
     .filter(Boolean),
 ]);
+// Quick match: players who often walk out are paired with each other first; after this long anyone will do
+const QUEUE_ANY_MS = 20_000;
 const connPerIp = new Map(); // ip -> open sockets
 const joinFails = new Map(); // ip -> { n, since }
 
@@ -174,6 +177,40 @@ function sendJson(ws, payload) {
   }
 }
 
+// Walking out of quick matches (reputation.js): systemd's StateDirectory= gives $STATE_DIRECTORY
+const stateDir = process.env.STATE_DIRECTORY?.split(':')[0] || process.env.HWG_STATE_DIR || null;
+const rep = new Reputation({ dir: stateDir });
+
+/** The socket's device id (from its hello; a socket that skipped it gets a new one, sent to keep). */
+function devOf(ws) {
+  if (!ws._dev) {
+    const d = rep.device('');
+    ws._dev = d.id;
+    sendJson(ws, { type: 'device', dev: d.token });
+  }
+  return ws._dev;
+}
+
+/** The player's own record for the online screen (with the warning about a quit, once). */
+function sendRecord(ws, takeNotice = false) {
+  if (!ws._dev) return;
+  sendJson(ws, { type: 'record', ...rep.summary(ws._dev, ws._ip, { takeNotice }) });
+}
+
+/** A quick match is over: who finished it, who walked out (MatchRoom onResult). */
+function onRoomResult({ room, quit }) {
+  if (!room.isQuickMatch) return; // a friend's room: not counted
+  for (const team of ['red', 'blue']) {
+    const slot = room.slots[team];
+    if (!slot?.dev) continue;
+    if (team === quit) rep.noteQuit(slot.dev, slot.ip);
+    else rep.noteComplete(slot.dev);
+  }
+}
+
+/** Seat data for a room: the rival sees how often this player finishes quick matches. */
+const seatRep = (ws) => rep.publicInfo(devOf(ws));
+
 // Telefon jako pad (padLink.js): phones paired with a game in a computer's browser
 const padLinks = new PadLinks({ send: sendJson, alphabet: CODE_ALPHABET });
 
@@ -202,25 +239,39 @@ function refuseIfFull(ws) {
   return true;
 }
 
-function pairQuickQueue() {
+/** The next two to pair (indexes into quickQueue, oldest first): same tier, or anyone after QUEUE_ANY_MS. */
+function nextPair(now) {
+  for (let i = 0; i < quickQueue.length; i++) {
+    const a = quickQueue[i];
+    for (let j = i + 1; j < quickQueue.length; j++) {
+      const b = quickQueue[j];
+      if (a.tier === b.tier || now - a.joinedAt >= QUEUE_ANY_MS || now - b.joinedAt >= QUEUE_ANY_MS) return [i, j];
+    }
+  }
+  return null;
+}
+
+function pairQuickQueue(now = Date.now()) {
   // Drop stale / closed sockets
   for (let i = quickQueue.length - 1; i >= 0; i--) {
     if (quickQueue[i].ws.readyState !== 1) quickQueue.splice(i, 1);
   }
-  while (quickQueue.length >= 2 && rooms.size < MAX_ROOMS) {
-    const a = quickQueue.shift();
-    const b = quickQueue.shift();
+  let pair;
+  while (quickQueue.length >= 2 && rooms.size < MAX_ROOMS && (pair = nextPair(now))) {
+    const b = quickQueue.splice(pair[1], 1)[0];
+    const a = quickQueue.splice(pair[0], 1)[0];
     const code = generateRoomCode();
     const room = new MatchRoom({
       code,
       roster,
       isQuickMatch: true,
       onEmpty: (c) => rooms.delete(c),
+      onResult: onRoomResult,
     });
     rooms.set(code, room);
 
-    const slotA = room.addPlayer({ ws: a.ws, name: a.name, preferredTeam: 'red' });
-    const slotB = room.addPlayer({ ws: b.ws, name: b.name, preferredTeam: 'blue' });
+    const slotA = room.addPlayer({ ws: a.ws, name: a.name, preferredTeam: 'red', rep: seatRep(a.ws) });
+    const slotB = room.addPlayer({ ws: b.ws, name: b.name, preferredTeam: 'blue', rep: seatRep(b.ws) });
     a.ws._ctx = { room, team: 'red', token: slotA.token };
     b.ws._ctx = { room, team: 'blue', token: slotB.token };
 
@@ -266,6 +317,8 @@ const server = http.createServer((req, res) => {
         online: onlinePlayers(), // seats + queue, against maxPlayers
         maxPlayers: MAX_PLAYERS,
         padLinks: padLinks.size,
+        devices: rep.size,
+        repStored: rep.persistent, // quit records kept across restarts (StateDirectory)
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
       })
     );
@@ -378,6 +431,12 @@ function handleMessage(ws, msg, now) {
     case 'hello': {
       const name = cleanName(msg.name);
       if (name) ws._name = name;
+      if (!ws._dev) {
+        const d = rep.device(wireText(msg.dev, 64));
+        ws._dev = d.id;
+        if (d.fresh) sendJson(ws, { type: 'device', dev: d.token });
+        sendRecord(ws, true);
+      }
       const code = wireText(msg.code, 8).toUpperCase();
       const token = wireText(msg.token, 64);
       if (code && token) {
@@ -411,9 +470,10 @@ function handleMessage(ws, msg, now) {
         roster,
         isQuickMatch: false,
         onEmpty: (c) => rooms.delete(c),
+        onResult: onRoomResult,
       });
       rooms.set(code, room);
-      const slot = room.addPlayer({ ws, name: ws._name, preferredTeam: 'red' });
+      const slot = room.addPlayer({ ws, name: ws._name, preferredTeam: 'red', rep: seatRep(ws) });
       ws._ctx = { room, team: 'red', token: slot.token };
       sendJson(ws, {
         type: 'room_joined',
@@ -445,7 +505,7 @@ function handleMessage(ws, msg, now) {
       }
       if (room.playerCount < 2 && refuseIfFull(ws)) return;
       ws._name = cleanName(msg.name) || ws._name;
-      const slot = room.addPlayer({ ws, name: ws._name });
+      const slot = room.addPlayer({ ws, name: ws._name, rep: seatRep(ws) });
       if (!slot) {
         sendJson(ws, { type: 'error', code: 'ROOM_FULL', message: 'Ten pokój jest już pełny (2/2).' });
         return;
@@ -464,13 +524,25 @@ function handleMessage(ws, msg, now) {
     case 'quick_match': {
       leaveSeat(ws);
       removeFromQueue(ws);
+      // walked out of recent quick matches: a break first (private rooms stay open)
+      const waitMs = rep.cooldownMs(devOf(ws), ws._ip);
+      if (waitMs > 0) {
+        sendRecord(ws, true);
+        sendJson(ws, {
+          type: 'error',
+          code: 'QUIT_COOLDOWN',
+          waitSec: Math.ceil(waitMs / 1000),
+          message: 'Za opuszczanie meczów masz przerwę od szybkich meczów.',
+        });
+        return;
+      }
       if (quickQueue.length >= MAX_QUEUE) {
         sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
         return;
       }
       if (refuseIfFull(ws)) return;
       ws._name = cleanName(msg.name) || ws._name;
-      quickQueue.push({ ws, name: ws._name, joinedAt: now });
+      quickQueue.push({ ws, name: ws._name, joinedAt: now, tier: rep.tier(ws._dev) });
       sendJson(ws, { type: 'queue_status', queued: true, position: quickQueue.length });
       pairQuickQueue();
       return;
@@ -502,6 +574,7 @@ function handleMessage(ws, msg, now) {
     case 'leave_room':
       removeFromQueue(ws);
       leaveSeat(ws);
+      if (rep.hasNotice(ws._dev)) sendRecord(ws, true); // just walked out of a quick match: say what it costs
       return;
 
     // --- Telefon jako pad (padLink.js)
@@ -560,7 +633,15 @@ const heartbeatTimer = setInterval(() => {
   padLinks.sweep(now);
 }, 20000);
 
-wss.on('close', () => clearInterval(heartbeatTimer));
+// Players waiting for a rival of their own tier get anyone after QUEUE_ANY_MS: re-check the queue now and then
+const queueTimer = setInterval(() => {
+  if (quickQueue.length >= 2) pairQuickQueue();
+}, 2000);
+
+wss.on('close', () => {
+  clearInterval(heartbeatTimer);
+  clearInterval(queueTimer);
+});
 
 server.listen(PORT, HOST, () => {
   console.log(`[HEJ WISŁA GOOOL! Online] listening on http://${HOST}:${PORT} (roster: ${roster.length} players)`);
@@ -572,6 +653,8 @@ server.listen(PORT, HOST, () => {
 // (the pages reconnect to the new process), and the process ends within a second and a half regardless.
 function shutdown() {
   clearInterval(heartbeatTimer);
+  clearInterval(queueTimer);
+  rep.dispose(); // the quit records survive the restart
   for (const room of rooms.values()) room.dispose();
   for (const ws of wss.clients) {
     try {

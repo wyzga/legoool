@@ -181,6 +181,90 @@
   color: var(--red-ink);
 }
 
+/* walked out of a quick match: what it cost (reputation.js) */
+.ol-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 14px;
+  background: rgba(255, 184, 28, 0.12);
+  border: 1px solid var(--amber);
+  border-left-width: 4px;
+  color: var(--white);
+}
+
+.ol-notice > .ico {
+  flex: none;
+  color: var(--amber);
+}
+
+.ol-notice-txt {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+.ol-notice-txt b {
+  font-size: 15px;
+  color: var(--white);
+}
+
+.ol-notice-x {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+.ol-cooldown {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--amber);
+  color: var(--amber);
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ol-cooldown b {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  color: var(--white);
+}
+
+.ol-record {
+  color: var(--text-3);
+}
+
+.ol-rel {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.ol-rel.is-good {
+  color: #5fd38d;
+}
+
+.ol-rel.is-low {
+  color: var(--amber);
+}
+
+.ol-rel.is-new {
+  font-weight: 400;
+  color: var(--text-3);
+}
+
 .ol-note {
   margin: 0;
   font-size: 13px;

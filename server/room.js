@@ -2,7 +2,8 @@
 //   - Fixed 60 Hz MatchEngine + ServerSuperDirector simulation
 //   - 25 Hz compact state snapshots + immediate event broadcasts
 //   - Supports Wisła vs Wisła (home/away) AND Wisła vs any Twierdza club
-//   - 15 s reconnect grace window if a player temporarily drops connection
+//   - 40 s reconnect grace window if a player temporarily drops connection (phones lose the line more often)
+//   - onResult({ room, quit }) after every match: quit = the team that walked out (reputation.js), or null
 import crypto from 'node:crypto';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
@@ -21,7 +22,7 @@ const CLUB_BY_ID = new Map(CLUBS.map((c) => [c.id, c]));
 const SIM_HZ = 60;
 const SIM_DT = 1 / SIM_HZ;
 const SNAPSHOT_INTERVAL_MS = 40; // 25 Hz snapshots
-const RECONNECT_GRACE_MS = 15000;
+const RECONNECT_GRACE_MS = Math.max(1000, Number(process.env.HWG_RECONNECT_GRACE_MS) || 40000); // env: tests only
 const COUNTDOWN_SEC = 2.4;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -232,8 +233,9 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
 let roomCrashes = 0;
 
 export class MatchRoom {
-  constructor({ code, roster, isQuickMatch = false, onEmpty = null }) {
+  constructor({ code, roster, isQuickMatch = false, onEmpty = null, onResult = null }) {
     this.code = code;
+    this.onResult = onResult;
     this.roster = roster;
     this.isQuickMatch = isQuickMatch;
     this.onEmpty = onEmpty;
@@ -305,7 +307,7 @@ export class MatchRoom {
     this.dispose();
   }
 
-  addPlayer({ ws, name = 'Kibic', preferredTeam = null }) {
+  addPlayer({ ws, name = 'Kibic', preferredTeam = null, rep = null }) {
     let team = preferredTeam;
     if (!team || this.slots[team]) {
       team = !this.slots.red ? 'red' : !this.slots.blue ? 'blue' : null;
@@ -324,6 +326,9 @@ export class MatchRoom {
       squad: this.defaultSquads[team].slice(0, 6),
       input: new RemoteInput(),
       pingMs: 0,
+      dev: ws?._dev || null, // reputation.js: the device and address the seat's results count for
+      ip: ws?._ip || '',
+      rep: rep && typeof rep === 'object' ? { played: rep.played | 0, rel: rep.rel == null ? null : rep.rel | 0 } : null,
     };
     this.slots[team] = slot;
     this.lastActivity = Date.now();
@@ -427,7 +432,8 @@ export class MatchRoom {
     }
   }
 
-  _awardForfeit(droppedTeam) {
+  /** counted: false = nobody walked out on anybody (the rival had dropped first): no strike, no result. */
+  _awardForfeit(droppedTeam, { counted = true } = {}) {
     if (this.status !== 'playing' || !this.engine) return;
     const winner = droppedTeam === 'red' ? 'blue' : 'red';
     this._clearDisconnectPause();
@@ -447,15 +453,28 @@ export class MatchRoom {
       summary: this.matchStats.getSummary(state),
     });
     this._stopLoop();
+    if (counted) this._result(droppedTeam);
+  }
+
+  /** A match is over: tell index.js who finished it (reputation). Never throws into the room. */
+  _result(quit) {
+    try {
+      this.onResult?.({ room: this, quit });
+    } catch (err) {
+      console.warn('[online] onResult failed:', err?.message || err);
+    }
   }
 
   leavePlayer(team) {
     const slot = this.slots[team];
     if (!slot) return;
     if (this.status === 'playing') {
+      const other = team === 'red' ? 'blue' : 'red';
       slot.connected = false;
       slot.ws = null;
-      this._awardForfeit(team);
+      // the rival's line had dropped and this player gave up waiting: the rival is out, but nobody fled
+      if (this._disconnectedTeam === other) this._awardForfeit(other, { counted: false });
+      else this._awardForfeit(team);
       this.slots[team] = null;
     } else {
       this.handleDisconnect(team);
@@ -729,6 +748,7 @@ export class MatchRoom {
             score: st.score,
             summary: this.matchStats.getSummary(st),
           });
+          this._result(null);
           break;
         }
       }
@@ -792,6 +812,7 @@ export class MatchRoom {
             connected: this.slots.red.connected,
             ready: this.slots.red.ready,
             squad: this.slots.red.squad,
+            rep: this.slots.red.rep,
           }
         : null,
       blue: this.slots.blue
@@ -800,6 +821,7 @@ export class MatchRoom {
             connected: this.slots.blue.connected,
             ready: this.slots.blue.ready,
             squad: this.slots.blue.squad,
+            rep: this.slots.blue.rep,
           }
         : null,
     };

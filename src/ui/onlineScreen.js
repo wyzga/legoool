@@ -22,6 +22,11 @@ import { t } from '../i18n.js';
 import { serverText } from '../net/onlineClient.js';
 
 const NICK_KEY = 'r22_online_nick';
+
+const mmss = (sec) => {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 const WEATHERS = [
   { id: 'clear', label: t('Pogodnie') },
   { id: 'rain', label: t('Deszcz') },
@@ -49,6 +54,8 @@ export class OnlineScreen {
     this.maxPlayers = null;
     this.pingMs = null;
     this._padKey = null; // pad focus that survives re-renders: 'action|val' or 'field|name'
+    this.notice = null; // { strikes, cooldownSec }: just walked out of a quick match (reputation.js)
+    this._cdTimer = null; // the quick-match break counting down
 
     let savedNick = '';
     try {
@@ -97,6 +104,7 @@ export class OnlineScreen {
 
   hide() {
     this.visible = false;
+    this._stopCooldownTick();
     this.el.classList.add('hidden');
     this.client.setKeepAlive?.(false);
   }
@@ -121,6 +129,52 @@ export class OnlineScreen {
       const long = this.el.querySelector('[data-ol-status-long]');
       if (long) long.innerHTML = this._statusLongHtml();
     }
+  }
+
+  /** Own quick-match record from the server; notice = a quit to explain once. */
+  setRecord(_rec, notice = null) {
+    if (notice) this.notice = notice;
+    if (this.visible) this.render();
+  }
+
+  _stopCooldownTick() {
+    clearInterval(this._cdTimer);
+    this._cdTimer = null;
+  }
+
+  /** The break on quick matches counts down on screen; at 0 the button comes back. */
+  _syncCooldownTick() {
+    const left = this.client.cooldownSec;
+    if (!this.visible || !left || this.view !== 'hub') return this._stopCooldownTick();
+    if (this._cdTimer) return;
+    this._cdTimer = setInterval(() => {
+      const sec = this.client.cooldownSec;
+      if (!this.visible || this.view !== 'hub' || !sec) {
+        this._stopCooldownTick();
+        if (this.visible) this.render();
+        return;
+      }
+      this.el.querySelectorAll('[data-ol-cd]').forEach((el) => {
+        el.textContent = mmss(sec);
+      });
+    }, 1000);
+  }
+
+  _noticeHtml() {
+    const n = this.notice;
+    if (!n) return '';
+    const text =
+      n.strikes <= 1 || !n.cooldownSec
+        ? t('Pierwsza ucieczka w ciągu doby to tylko ostrzeżenie. Następna oznacza przerwę od szybkich meczów.')
+        : t('To {n}. ucieczka w ciągu doby: {min} min przerwy od szybkich meczów. Prywatny pokój z kodem działa normalnie.', {
+            n: n.strikes,
+            min: Math.round(n.cooldownSec / 60),
+          });
+    return `<div class="ol-notice" role="alert">
+        ${icon('warn')}
+        <div class="ol-notice-txt"><b>${t('Mecz opuszczony: przegrana walkowerem')}</b><span>${escapeHtml(text)}</span></div>
+        <button type="button" class="fx-btn ol-btn-sm ol-notice-x" data-action="notice-close" aria-label="${t('Zamknij')}">${icon('close')}</button>
+      </div>`;
   }
 
   setError(msg) {
@@ -190,8 +244,15 @@ export class OnlineScreen {
       return;
     }
 
+    if (action === 'notice-close') {
+      this.notice = null;
+      this.render();
+      return;
+    }
+
     if (action === 'quick') {
       this.errorMsg = '';
+      this.notice = null;
       try {
         await this.client.quickMatch(this.nick || t('Kibic R22'));
       } catch (err) {
@@ -352,6 +413,7 @@ export class OnlineScreen {
       }
     }
     this._applyPadFocus();
+    this._syncCooldownTick();
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -495,23 +557,37 @@ export class OnlineScreen {
 
   _renderHub() {
     const off = this.connected ? '' : 'disabled';
+    const cd = this.client.cooldownSec;
     const quick = this.queued
       ? `<div class="ol-queue">
            <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span>
            <span class="ol-queue-txt">${t('Szukam rywala…')}</span>
            <button type="button" class="fx-btn" data-action="cancel-queue">${icon('close')}<span>${t('Anuluj')}</span></button>
          </div>`
-      : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>${t('Szukaj rywala')}</span></button>`;
+      : cd
+        ? `<div class="ol-cooldown" title="${t('Przerwa za opuszczanie szybkich meczów')}">
+             ${icon('clock')}<span>${t('Odczekaj')}</span><b data-ol-cd>${mmss(cd)}</b>
+           </div>`
+        : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>${t('Szukaj rywala')}</span></button>`;
+    const rec = this.client.record;
+    const recHtml = rec?.played
+      ? `<p class="fx-rules ol-record">${t('Ukończone szybkie mecze: {done} z {played}', { done: rec.done, played: rec.played })}</p>`
+      : '';
 
     return `
       <div class="ol-body ol-hub-body">
         <section class="ol-modes" aria-label="${t('Tryby gry online')}">
+          ${this._noticeHtml()}
           ${this._errorHtml()}
           <article class="ol-mode is-quick" style="--i:0">
             <span class="ol-mode-ico">${icon('bolt')}</span>
             <div class="ol-mode-copy">
               <h2 class="ol-mode-title">${t('Szybki mecz')}</h2>
-              <p class="ol-mode-sub">${t('Serwer dobierze pierwszego wolnego rywala. Super moce PvP włączone.')}</p>
+              <p class="ol-mode-sub">${
+                cd
+                  ? t('Za opuszczanie meczów masz chwilę przerwy. Prywatny pokój z kodem działa normalnie.')
+                  : t('Serwer dobierze wolnego rywala. Wyjście w trakcie meczu to walkower i przerwa od szybkich meczów.')
+              }</p>
             </div>
             <div class="ol-mode-act">${quick}</div>
           </article>
@@ -552,6 +628,7 @@ export class OnlineScreen {
             <div><dt>${t('Drużyny')}</dt><dd><b>18</b></dd></div>
           </dl>
           <p class="fx-rules">${t('Gospodarz gra Wisłą w domowych strojach. Gość wybiera Wisłę w strojach wyjazdowych albo jeden z 17 klubów Twierdzy Reymonta. Obaj mają super strzały, obrony i wślizgi.')}</p>
+          ${recHtml}
           <p class="fx-rules ol-side-net" data-ol-status-long>${this._statusLongHtml()}</p>
         </aside>
       </div>
@@ -631,6 +708,7 @@ export class OnlineScreen {
           <div class="ol-bench-who-txt">
             <b>${escapeHtml(serverText(slot?.name) || (team === 'blue' ? t('Wolne miejsce') : '—'))}</b>
             <span>${escapeHtml(clubLabel)}</span>
+            ${!isMe && slot ? this._repHtml(slot.rep) : ''}
           </div>
         </div>
         <ol class="ol-slots">${rows}</ol>
@@ -643,6 +721,14 @@ export class OnlineScreen {
         </div>
       </section>
     `;
+  }
+
+  /** The rival's quick-match reliability (server: reputation.js publicInfo). */
+  _repHtml(rep) {
+    if (!rep || typeof rep !== 'object') return '';
+    const rel = Number.isFinite(rep.rel) ? Math.max(0, Math.min(100, Math.round(rep.rel))) : null;
+    if (rel == null) return `<span class="ol-rel is-new">${t('Nowy w szybkich meczach')}</span>`;
+    return `<span class="ol-rel${rel < 70 ? ' is-low' : rel >= 90 ? ' is-good' : ''}" title="${t('Ile szybkich meczów dograł do końca')}">${t('Kończy {rel}% meczów', { rel })}</span>`;
   }
 
   _renderLobby() {

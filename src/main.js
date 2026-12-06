@@ -934,7 +934,8 @@ async function bootstrap() {
         fortressRun.newRun();
         showFortress('hub');
       } else if (action === 'forfeit') {
-        forfeitFortressMatch();
+        if (onlineMatchActive) leaveOnlineMatch({ toHub: true }); // online: the walkover (the pause menu asked)
+        else forfeitFortressMatch();
       } else if (action === 'menu') {
         leaveMatch();
         menuMusic?.start();
@@ -1347,7 +1348,7 @@ async function bootstrap() {
       onlineScuffle?.startMatch(onlineMyTeam);
       onlineDuels?.startMatch(onlineMyTeam);
 
-      matchHud.setMatchContext(null);
+      matchHud.setMatchContext({ online: { quick: Boolean(onlineScreen?.lobby?.isQuickMatch) } });
       matchHud.resetMatchUi();
       matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
       matchHud.setGamepadStatus?.(engine?.getGamepadInfo?.());
@@ -1377,6 +1378,7 @@ async function bootstrap() {
         if (pingBadgeEl) pingBadgeEl.textContent = `ONLINE · ${ms} ms`;
       },
       onQueueStatus: (m) => onlineScreen?.setQueueStatus(m),
+      onRecord: (rec, notice) => onlineScreen?.setRecord(rec, notice),
       onRoomJoined: (m) => onlineScreen?.setLobby(m.lobby),
       onReconnected: (m) => {
         dcBannerEl?.classList.remove('is-on');

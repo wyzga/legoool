@@ -13,7 +13,26 @@ const SERVER_ERRORS = {
   ROOM_FULL: () => t('Ten pokój jest już pełny (2/2).'),
   ROOM_EXPIRED: () => t('Pokój wygasł po dłuższej bezczynności.'),
   ROOM_ERROR: () => t('Błąd serwera w tym meczu. Pokój został zamknięty.'),
+  QUIT_COOLDOWN: () => t('Za opuszczanie meczów masz przerwę od szybkich meczów. Prywatny pokój z kodem działa normalnie.'),
 };
+
+// The device id the server signed (reputation.js): quick-match quits and finished matches count for it
+const DEV_KEY = 'hwg-online-dev';
+function loadDev() {
+  try {
+    const v = localStorage.getItem(DEV_KEY) || '';
+    return /^[A-Za-z0-9_.-]{1,64}$/.test(v) ? v : '';
+  } catch {
+    return '';
+  }
+}
+function saveDev(v) {
+  try {
+    if (typeof v === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(v)) localStorage.setItem(DEV_KEY, v);
+  } catch {
+    /* storage blocked: a new id per visit */
+  }
+}
 
 // Server-generated default names and hyper-shot style labels (Polish on the wire) -> display text.
 const SERVER_TEXTS = {
@@ -80,6 +99,25 @@ export class OnlineClient {
     this._keepAlive = false;
     this._retryDelay = 0;
     this._lastPongAt = 0;
+    // own quick-match record from the server: { played, done, strikes, waitSec, until (local ms), notice }
+    this.record = null;
+  }
+
+  /** Seconds until quick matches open again after walking out of some (0 = open). */
+  get cooldownSec() {
+    const until = this.record?.until || 0;
+    return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+  }
+
+  _setRecord(rec, notice = null) {
+    const waitSec = Math.max(0, Number(rec?.waitSec) || 0);
+    this.record = {
+      played: Math.max(0, Number(rec?.played) || 0),
+      done: Math.max(0, Number(rec?.done) || 0),
+      strikes: Math.max(0, Number(rec?.strikes) || 0),
+      until: waitSec ? Date.now() + waitSec * 1000 : 0,
+    };
+    this.handlers.onRecord?.(this.record, notice);
   }
 
   /** Keep the socket up while the online screen is open (retries with backoff after a drop or a failed connect). */
@@ -141,9 +179,9 @@ export class OnlineClient {
         this._startPing();
         this.handlers.onConnectionChange?.(true);
         if (this.code && this.token) {
-          this.send({ type: 'hello', name: this.name, code: this.code, token: this.token });
+          this.send({ type: 'hello', name: this.name, code: this.code, token: this.token, dev: loadDev() });
         } else {
-          this.send({ type: 'hello', name: this.name });
+          this.send({ type: 'hello', name: this.name, dev: loadDev() });
         }
         if (!settled) {
           settled = true;
@@ -222,6 +260,16 @@ export class OnlineClient {
         if (Number.isFinite(msg.max)) this.maxPlayers = msg.max;
         this.handlers.onPing?.(this.pingMs, this.onlinePlayers);
         break;
+      case 'device':
+        saveDev(msg.dev);
+        break;
+      case 'record': {
+        const n = msg.notice;
+        const notice =
+          n && typeof n === 'object' ? { strikes: Math.max(1, Number(n.strikes) || 1), cooldownSec: Math.max(0, Number(n.cooldownSec) || 0) } : null;
+        this._setRecord(msg, notice);
+        break;
+      }
       case 'room_joined':
         this.code = msg.code;
         this.team = msg.team;
@@ -275,6 +323,7 @@ export class OnlineClient {
         this.handlers.onRematchStatus?.(msg.votes);
         break;
       case 'error':
+        if (msg.code === 'QUIT_COOLDOWN') this._setRecord({ ...this.record, waitSec: msg.waitSec });
         this.handlers.onError?.(SERVER_ERRORS[msg.code]?.(this._joinCode || '', msg) || msg.message || t('Błąd połączenia z pokojem.'));
         break;
     }

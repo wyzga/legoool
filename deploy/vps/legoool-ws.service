@@ -14,6 +14,9 @@ ExecStart=/usr/local/bin/node-www /opt/legoool-prod/server/index.js
 Restart=always
 RestartSec=2
 LimitNOFILE=4096
+# writable state (ProtectSystem=strict keeps the rest read-only): quick-match quit records (server/reputation.js)
+StateDirectory=legoool-prod
+StateDirectoryMode=0700
 # Sandbox: the game server only reads its checkout and listens on 127.0.0.1 (nginx in front)
 NoNewPrivileges=true
 CapabilityBoundingSet=
