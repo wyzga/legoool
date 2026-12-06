@@ -6,7 +6,8 @@
 //                         red / white / blue / gold over the bowl (intro switches it on and off)
 //   smokeFlares(side)     after the first kick of the match: a wall of coloured smoke flares along the
 //                         whole front of the long stand opposite the match cameras: blue - white - red
-//                         from left to right as the camera sees it
+//                         from left to right as the camera sees it. They go off at once like the CO2
+//                         cannons (a fast coloured blast straight up), then keep burning as slow columns
 //
 // Pools: 'glow' (additive, sparks / stars / flare cores, velocity-stretched streaks) and 'smoke'
 // (alpha-blended puffs from a small procedural atlas, sorted back to front). Nothing here touches the
@@ -36,7 +37,10 @@ const FLARES = Object.freeze({
   COUNT: 29, // flares along the boards
   RATE: 3.6, // smoke puffs per second per flare
   DUR: 15.0, // burn time
-  RAMP: 1.4,
+  RAMP: 0.25,
+  // the opening blast: every flare fires a fast coloured jet straight up at once
+  BLAST: 0.85, // seconds
+  BLAST_RATE: 24, // puffs per second per flare while blasting
 });
 // Roof crown: the long-side roofs (y ≈ 22.4) span |z| 24…45; the end stands top out at y ≈ 21 at |x| ≈ 57
 const CROWN_Y = 22.6;
@@ -515,7 +519,7 @@ export class StadiumPyro {
     for (let i = 0; i < n; i++) {
       const u = i / (n - 1);
       const x = FLARES.X0 + (FLARES.X1 - FLARES.X0) * u + rand(-0.35, 0.35);
-      list.push({ x, z: s * (FLARES.Z + rand(-0.15, 0.6)), y: FLARES.Y + rand(-0.1, 0.25), acc: Math.random(), delay: rand(0, 0.9) });
+      list.push({ x, z: s * (FLARES.Z + rand(-0.15, 0.6)), y: FLARES.Y + rand(-0.1, 0.25), acc: Math.random(), bAcc: Math.random(), delay: rand(0, 0.06) });
     }
     this.flares = { s, t: 0, list };
   }
@@ -544,6 +548,15 @@ export class StadiumPyro {
       if (lt < 0) continue;
       const tone = this._flareTone(fl.x, f.s);
       const tint = SMOKE_TINT[tone];
+      if (lt < FLARES.BLAST) {
+        // full pressure at once, easing off at the end of the blast
+        const pressure = lt < 0.06 ? 0.8 + lt * 3 : 1 - Math.max(0, lt - FLARES.BLAST * 0.6) / FLARES.BLAST;
+        fl.bAcc += dt * FLARES.BLAST_RATE * (low ? 0.5 : 1);
+        while (fl.bAcc >= 1) {
+          fl.bAcc -= 1;
+          this._flareBlastPuff(fl, f.s, tint, pressure, lt < 0.1);
+        }
+      }
       fl.acc += dt * rate * wall;
       while (fl.acc >= 1) {
         fl.acc -= 1;
@@ -586,6 +599,30 @@ export class StadiumPyro {
         });
       }
     }
+  }
+
+  /** One puff of a flare's opening blast: a narrow coloured jet shooting up like the CO2 plumes. */
+  _flareBlastPuff(fl, s, tint, pressure, kick) {
+    const ang = Math.random() * Math.PI * 2;
+    const spread = Math.sqrt(Math.random()) * 0.16;
+    const speed = rand(24, 32) * pressure;
+    this.smoke.spawn({
+      x: fl.x + rand(-0.15, 0.15),
+      y: fl.y,
+      z: fl.z + rand(-0.15, 0.15),
+      vx: Math.cos(ang) * spread * speed,
+      vy: speed,
+      vz: (Math.sin(ang) * spread + s * 0.05) * speed, // a slight lean back over the stand
+      life: rand(1.2, 1.8),
+      s0: 0.4,
+      s1: rand(4.2, 6.0),
+      a: kick ? 0.95 : 0.82,
+      color: tint,
+      drag: 2.3,
+      grav: 2.0,
+      rotV: rand(-0.8, 0.8),
+      fadeIn: 0.03,
+    });
   }
 
   // -------------------------------------------------------------------------

@@ -79,11 +79,23 @@ const CAMERA_TOASTS = {
   pitch: t('Kamera: murawa'),
 };
 
+// Loading screen: "BUDOWANIE STADIONU" over a tray of LEGO bricks (index.html). Progress drops the bricks
+// in one after another (never all at once), so it reads as building; `text` is only for the error message.
+const loadingBricks = { shown: 0, target: 0, timer: 0 };
 function setLoadingProgress(pct, text) {
-  const bar = document.getElementById('loading-bar-fill');
+  const bricks = document.querySelectorAll('#loading-bricks i');
   const status = document.getElementById('loading-status');
-  if (bar) bar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  loadingBricks.target = Math.round((bricks.length * Math.max(0, Math.min(100, pct))) / 100);
   if (status && text) status.textContent = text;
+  if (loadingBricks.timer) return;
+  loadingBricks.timer = setInterval(() => {
+    if (loadingBricks.shown >= loadingBricks.target) {
+      clearInterval(loadingBricks.timer);
+      loadingBricks.timer = 0;
+      return;
+    }
+    bricks[loadingBricks.shown++]?.classList.add('on');
+  }, 75);
 }
 
 function hideLoadingOverlay() {
@@ -162,7 +174,7 @@ async function bootstrap() {
   let disposed = false;
 
   try {
-    setLoadingProgress(18, t('Wczytuję kadrę…'));
+    setLoadingProgress(18);
 
     const [manifest, roster, gkManifest] = await Promise.all([
       fetchJson(`${import.meta.env.BASE_URL}assets/manifest.json`),
@@ -170,7 +182,7 @@ async function bootstrap() {
       fetchJson(`${import.meta.env.BASE_URL}assets/gk/gk-manifest.json`, true),
     ]);
 
-    setLoadingProgress(48, t('Zapalam jupitery przy Reymonta…'));
+    setLoadingProgress(48);
 
     // The crest on the start card draws itself for ~2.7 s, then the WHITE STAR ENGINE card plays; the WebGL
     // start below (stadium, textures, shader compiles) keeps a phone's GPU busy and the animations stutter.
@@ -191,7 +203,7 @@ async function bootstrap() {
     await world.init(manifest);
     world.setDraftMode(true);
 
-    setLoadingProgress(82, t('Wpuszczam kibiców na trybuny…'));
+    setLoadingProgress(82);
 
     // Match sounds (doping loop etc.) are only needed once a match starts: load them in the
     // background instead of holding the loading screen (MatchAudio starts the crowd loop as soon
@@ -1564,7 +1576,7 @@ async function bootstrap() {
       };
     }
 
-    setLoadingProgress(100, t('Gotowe'));
+    setLoadingProgress(100);
     // Twierdza: the page went away during a fortress match -> it was lost; show the ladder with the reason
     const inviteRoomCode = new URLSearchParams(window.location.search).get('room');
     if (inviteRoomCode) {

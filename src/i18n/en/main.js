@@ -1,10 +1,6 @@
 // EN translations: main group (Polish source text -> English)
 export default {
   // main.js: loading screen
-  'Wczytuję kadrę…': 'Loading the squad…',
-  'Zapalam jupitery przy Reymonta…': 'Switching on the floodlights at Reymonta…',
-  'Wpuszczam kibiców na trybuny…': 'Letting the fans into the stands…',
-  'Gotowe': 'Ready',
   'Nie udało się uruchomić gry: {error}': 'The game failed to start: {error}',
 
   // main.js: camera

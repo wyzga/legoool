@@ -41,39 +41,6 @@
     <meta name="twitter:image:alt" content="Rodado cieszy się z gola na nocnym stadionie Wisły — HEJ WISŁA GOOOL!" />
     <link rel="icon" type="image/svg+xml" href="/assets/brand/wisla-crest.svg" />
 
-    <!-- Key art paints before the JS bundle: one preload per orientation, matching the <picture> sources.
-         The art follows the season (src/ui/menuArt.js, same rule): keyart-xmas during the Christmas season
-         (3-26 December, ?xmas=1/0 forces it), keyart-rain otherwise. -->
-    <script>
-      (function () {
-        var name = 'keyart-rain';
-        try {
-          var q = new URLSearchParams(location.search).get('xmas');
-          var d = new Date();
-          var md = (d.getMonth() + 1) * 100 + d.getDate();
-          var on = q === '1' ? true : q === '0' ? false : md >= 1203 && md <= 1226;
-          if (on) name = 'keyart-xmas';
-        } catch (e) {}
-        var link = document.querySelector('link[rel="manifest"]');
-        var dir = link ? new URL('.', link.href).pathname : '/';
-        var base = dir + 'assets/keyart/' + name;
-        window.__hwgKeyart = { name: name, base: base };
-        [
-          [base + '.webp', '(orientation: landscape)'],
-          [base + '-mobile.webp', '(orientation: portrait)'],
-        ].forEach(function (p) {
-          var l = document.createElement('link');
-          l.rel = 'preload';
-          l.as = 'image';
-          l.type = 'image/webp';
-          l.href = p[0];
-          l.media = p[1];
-          l.setAttribute('fetchpriority', 'high');
-          document.head.appendChild(l);
-        });
-      })();
-    </script>
-
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -82,180 +49,138 @@
     />
 
     <style>
-      /* Preloader styles inline so the first paint never waits for the bundle */
+      /* Preloader styles inline so the first paint never waits for the bundle: the claret brick plate of
+         the start cards, "BUDOWANIE STADIONU" and a row of LEGO bricks that drop into a tray as it loads */
       .loading-overlay {
         position: fixed;
         inset: 0;
         z-index: 100;
         overflow: hidden;
         background:
-          radial-gradient(120% 80% at 78% 18%, #163066 0%, rgba(22, 48, 102, 0) 60%),
-          linear-gradient(180deg, #0a1f44 0%, #040c1d 100%);
+          radial-gradient(60% 55% at 50% 44%, rgba(214, 170, 82, 0.14) 0%, rgba(214, 170, 82, 0) 70%),
+          radial-gradient(130% 95% at 50% 40%, #7a1225 0%, #5a0c1b 42%, #33050f 78%, #22030a 100%);
         color: #fff;
         font-family: 'Archivo', 'Arial Narrow', system-ui, sans-serif;
         transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.1s, visibility 0s linear 0.8s;
       }
-      .loading-art,
-      .loading-art img {
+      .loading-overlay::before {
+        --stud: clamp(28px, 5.2vmin, 54px);
+        content: '';
         position: absolute;
         inset: 0;
-        width: 100%;
-        height: 100%;
-      }
-      .loading-art img {
-        object-fit: cover;
-        object-position: 70% 50%;
-        transition: transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-      .loading-scrim {
-        position: absolute;
-        inset: 0;
-        /* strong on the left third (floodlights sit top-left in the key art), clear over the hero */
         background:
-          radial-gradient(70% 90% at 0% 100%, rgba(4, 12, 29, 0.7) 0%, rgba(4, 12, 29, 0) 70%),
-          linear-gradient(90deg, rgba(4, 12, 29, 0.92) 0%, rgba(4, 12, 29, 0.78) 26%, rgba(4, 12, 29, 0.35) 44%, rgba(4, 12, 29, 0) 60%),
-          linear-gradient(0deg, rgba(4, 12, 29, 0.6) 0%, rgba(4, 12, 29, 0) 38%);
+          radial-gradient(75% 70% at 50% 46%, rgba(34, 3, 10, 0) 35%, rgba(26, 2, 8, 0.72) 100%),
+          radial-gradient(circle at 46% 42%, rgba(255, 214, 220, 0.2) 0 15%, rgba(255, 214, 220, 0) 24%),
+          radial-gradient(circle at 50% 50%, #8a1a2d 0 29%, rgba(138, 26, 45, 0) 30.5%),
+          radial-gradient(circle at 50% 50%, rgba(255, 190, 200, 0.22) 0 31%, rgba(255, 190, 200, 0) 32.5%),
+          radial-gradient(circle at 56% 59%, rgba(20, 0, 6, 0.55) 0 31%, rgba(20, 0, 6, 0) 36%);
+        background-size:
+          100% 100%,
+          var(--stud) var(--stud),
+          var(--stud) var(--stud),
+          var(--stud) var(--stud),
+          var(--stud) var(--stud);
+        background-position: center;
+        pointer-events: none;
       }
-      .loading-crest {
-        display: block;
-        align-self: flex-start;
-        height: clamp(64px, 9vh, 104px);
-        width: auto;
-        margin-bottom: clamp(16px, 2.6vh, 28px);
-      }
-      .loading-copy {
+      .loading-progress {
         position: absolute;
-        left: clamp(24px, 6vw, 112px);
-        bottom: clamp(40px, 12vh, 140px);
-        width: min(30vw, 520px);
-        min-width: 300px;
-      }
-      .loading-title {
-        margin: 0;
-        line-height: 0.82;
-        text-transform: uppercase;
-        font-stretch: 62%;
-        font-weight: 900;
-        font-style: italic;
-        letter-spacing: -0.01em;
-      }
-      .loading-logo {
-        display: block;
-        width: 88%;
-        max-width: 480px;
-        height: auto;
-        margin-left: -2%;
-        filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.55));
-      }
-      .loading-title-small {
-        display: block;
-        font-size: clamp(28px, 3.4vw, 60px);
-        color: #fff;
-      }
-      .loading-title-big {
-        display: block;
-        margin-top: 0.06em;
-        font-size: clamp(76px, 9.6vw, 176px);
-        color: #fff;
-      }
-      .loading-title-big em {
-        font-style: inherit;
-        color: #c8102e;
-        -webkit-text-stroke: 0;
-      }
-      .loading-bar-track {
-        position: relative;
-        margin-top: clamp(24px, 4vh, 44px);
-        height: 4px;
-        background: rgba(255, 255, 255, 0.18);
-        overflow: hidden;
-      }
-      .loading-bar-fill {
-        width: 0%;
-        height: 100%;
-        background: #fff;
-        transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+        left: 50%;
+        bottom: max(clamp(32px, 9vh, 96px), env(safe-area-inset-bottom));
+        width: min(420px, calc(100% - 48px));
+        transform: translateX(-50%);
+        text-align: center;
       }
       .loading-status {
-        margin: 12px 0 0;
-        min-height: 1.4em;
-        font-size: 15px;
-        font-weight: 500;
-        letter-spacing: 0.01em;
-        color: rgba(255, 255, 255, 0.82);
+        margin: 0 0 14px;
+        font-size: clamp(20px, 2.1vw, 28px);
+        font-weight: 900;
+        font-style: italic;
+        font-stretch: 75%;
+        letter-spacing: 0.05em;
+        line-height: 1.1;
+        text-transform: uppercase;
+        color: #fff;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
       }
-      .loading-overlay.is-error .loading-bar-fill {
-        background: #c8102e;
+      /* the tray: a dark recessed strip; each brick is a white 1x2 with two studs, it falls in and snaps */
+      .loading-bricks {
+        display: flex;
+        gap: 3px;
+        height: 32px;
+        padding: 0 5px 5px;
+        align-items: flex-end;
+        border-radius: 4px;
+        background: rgba(20, 0, 6, 0.42);
+        box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 200, 210, 0.12);
+      }
+      .loading-bricks i {
+        position: relative;
+        flex: 1;
+        height: 18px;
+        border-radius: 2px;
+        background: linear-gradient(180deg, #ffffff 0%, #eef0f4 55%, #d3d7e0 100%);
+        box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.13), inset 1px 0 0 rgba(255, 255, 255, 0.7), 0 2px 3px rgba(0, 0, 0, 0.4);
+        opacity: 0;
+        transform: translateY(-30px) rotate(-8deg);
+        transition: transform 0.42s cubic-bezier(0.34, 1.7, 0.64, 1), opacity 0.1s linear;
+      }
+      .loading-bricks i::before,
+      .loading-bricks i::after {
+        content: '';
+        position: absolute;
+        top: -5px;
+        width: 26%;
+        height: 5px;
+        border-radius: 2px 2px 0 0;
+        background: linear-gradient(90deg, #ffffff 0%, #e4e7ee 100%);
+        box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.12);
+      }
+      .loading-bricks i::before {
+        left: 16%;
+      }
+      .loading-bricks i::after {
+        right: 16%;
+      }
+      .loading-bricks i.on {
+        opacity: 1;
+        transform: none;
+      }
+      .loading-overlay.is-error .loading-bricks i {
+        background: linear-gradient(180deg, #f3d98f 0%, #e9c977 60%, #c9a44f 100%);
       }
       .loading-overlay.is-error .loading-status {
-        color: #fff;
+        font-size: 15px;
         font-weight: 600;
+        font-style: normal;
+        font-stretch: 100%;
+        letter-spacing: 0.01em;
+        text-transform: none;
       }
       .loading-overlay.is-hidden {
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
       }
-      .loading-overlay.is-hidden .loading-art img {
-        transform: scale(1.04);
-      }
-      @media (orientation: portrait) {
-        .loading-art img {
-          object-position: 50% 50%;
-        }
-        .loading-scrim {
-          background: linear-gradient(180deg, rgba(4, 12, 29, 0.9) 0%, rgba(4, 12, 29, 0.7) 26%, rgba(4, 12, 29, 0) 46%),
-            linear-gradient(0deg, rgba(4, 12, 29, 0.7) 0%, rgba(4, 12, 29, 0) 22%);
-        }
-        .loading-copy {
-          top: max(28px, env(safe-area-inset-top));
-          bottom: 24px;
-          left: 24px;
-          right: 24px;
-          width: auto;
-          min-width: 0;
-          display: flex;
-          flex-direction: column;
-        }
-        .loading-crest {
-          height: 64px;
-          margin-bottom: 14px;
-        }
-        .loading-title-small {
-          font-size: clamp(26px, 8vw, 44px);
-        }
-        .loading-title-big {
-          font-size: clamp(56px, 18.5vw, 132px);
-        }
-        .loading-logo {
-          width: 100%;
-          max-width: min(100%, 400px);
-        }
-        .loading-progress {
-          margin-top: auto;
-        }
-      }
       @media (max-height: 500px) and (orientation: landscape) {
-        .loading-copy {
-          left: max(20px, env(safe-area-inset-left));
-          bottom: max(16px, env(safe-area-inset-bottom));
-          width: min(42vw, 340px);
-          min-width: 220px;
-        }
-        .loading-crest {
-          height: 40px;
-          margin-bottom: 8px;
-        }
-        .loading-logo {
-          width: 78%;
-          max-width: 240px;
-        }
-        .loading-bar-track {
-          margin-top: 14px;
+        .loading-progress {
+          bottom: max(18px, env(safe-area-inset-bottom));
         }
         .loading-status {
-          margin-top: 6px;
-          font-size: 12px;
+          margin-bottom: 8px;
+          font-size: 17px;
+        }
+        .loading-bricks {
+          height: 25px;
+          padding: 0 4px 4px;
+        }
+        .loading-bricks i {
+          height: 13px;
+        }
+        .loading-bricks i::before,
+        .loading-bricks i::after {
+          top: -4px;
+          height: 4px;
         }
       }
       /* Start card (first thing on launch, over the loading screen): the crest on claret, gold trim */
@@ -956,8 +881,7 @@
       }
       @media (prefers-reduced-motion: reduce) {
         .loading-overlay,
-        .loading-art img,
-        .loading-bar-fill {
+        .loading-bricks i {
           transition: none;
         }
       }
@@ -1160,7 +1084,7 @@
             if (cc) cc.setAttribute('aria-label', 'Wisła Kraków stadium in 3D');
             document.addEventListener('DOMContentLoaded', function () {
               var st = document.getElementById('loading-status');
-              if (st && st.textContent === 'Rozgrzewka…') st.textContent = 'Warming up…';
+              if (st && st.textContent === 'BUDOWANIE STADIONU') st.textContent = 'BUILDING THE STADIUM';
             });
           }
           // switching the language reloads the page (src/i18n.js setLang): straight to the game, no cards
@@ -1470,39 +1394,9 @@
         })();
       </script>
       <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
-        <script>
-          // the seasonal key art picked in <head> (window.__hwgKeyart)
-          (function () {
-            var b = (window.__hwgKeyart && window.__hwgKeyart.base) || '/assets/keyart/keyart-rain';
-            document.write(
-              '<picture class="loading-art">' +
-                '<source media="(orientation: portrait)" srcset="' + b + '-mobile.webp" type="image/webp" />' +
-                '<source media="(orientation: landscape)" srcset="' + b + '.webp" type="image/webp" />' +
-                '<img src="' + b + '.jpg" alt="" width="1920" height="1080" decoding="async" fetchpriority="high"' +
-                ' onerror="this.closest(\'picture\').remove()" />' +
-                '</picture>'
-            );
-          })();
-        </script>
-        <div class="loading-scrim" aria-hidden="true"></div>
-        <div class="loading-copy">
-          <img class="loading-crest" src="/assets/brand/wisla-crest.svg" alt="" width="1200" height="1706" />
-          <h1 class="loading-title">
-            <img
-              class="loading-logo"
-              src="/assets/brand/logo-hej-wisla-gooool.webp"
-              alt="Hej Wisła GOOOL!"
-              width="1600"
-              height="925"
-              decoding="async"
-            />
-          </h1>
-          <div class="loading-progress">
-            <div class="loading-bar-track" aria-hidden="true">
-              <div class="loading-bar-fill" id="loading-bar-fill"></div>
-            </div>
-            <p class="loading-status" id="loading-status">Rozgrzewka…</p>
-          </div>
+        <div class="loading-progress">
+          <p class="loading-status" id="loading-status">BUDOWANIE STADIONU</p>
+          <div class="loading-bricks" id="loading-bricks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         </div>
       </div>
       <div id="draft-layer"></div>
