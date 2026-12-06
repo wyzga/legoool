@@ -281,8 +281,21 @@ export function movePlayerToward(
     isSprintingNow = canSprint && slowDown > 0.72;
   }
 
-  // Responsive arcade-sim acceleration
-  const accel = (isControlled ? P.ACCEL_CONTROLLED : P.ACCEL_AI) * gkMult * WEATHER_RULES.accel; // snow: slower to get going
+  // Responsive arcade-sim acceleration with realistic high-speed turning inertia
+  let accel = (isControlled ? P.ACCEL_CONTROLLED : P.ACCEL_AI) * gkMult * WEATHER_RULES.accel; // snow: slower to get going
+  if (!smoothArrive) {
+    const curSp = Math.hypot(player.vel.x, player.vel.z);
+    const desSp = Math.hypot(desiredVx, desiredVz);
+    if (curSp > 4.2 && desSp > 1.0) {
+      const align = (player.vel.x * desiredVx + player.vel.z * desiredVz) / (curSp * desSp);
+      if (align < 0.35) {
+        // Sharp cut / 180-degree reversal at speed carries realistic physical weight (nimbler high-PAC players pivot faster)
+        const cutFrac = clamp((0.35 - align) / 1.35, 0, 1);
+        const agility = 0.88 + paceNorm * 0.22;
+        accel *= Math.max(0.55, 1 - (cutFrac * (isControlled ? 0.24 : 0.34)) / agility);
+      }
+    }
+  }
   const blend = 1 - Math.exp(-accel * dt * 0.45);
   let dvx = (desiredVx - player.vel.x) * blend;
   let dvz = (desiredVz - player.vel.z) * blend;
@@ -1102,13 +1115,52 @@ export function computeTacticalTarget(player, ball, owner, teammates, opponents)
         const oppositeSide = Math.abs(ball.pos.z) > 4.5 ? -Math.sign(ball.pos.z) * 4.2 : Math.sin(player.animTime * 0.6) * 3.0;
         tz = clamp(oppositeSide, -10.5, 10.5);
       } else if (player.role === 'MID') {
-        // Wing/midfielder on same side makes overlapping flank run; far side trails edge of box!
+        // Wing/midfielder on same side makes overlapping flank run; far side crashes the cutback pocket on wide attacks!
         const sameSide = Math.sign(home.z || 1) === Math.sign(ball.pos.z || 1);
         if (sameSide && carrierProg > -5) {
           tx = clamp((carrierProg + 6.5) * attackDir, -24, 24);
           tz = Math.sign(home.z || 1) * clamp(Math.abs(home.z) + 4.5, 9.5, 15.2);
+        } else if (!sameSide && Math.abs(owner.pos.z) > 7.0 && carrierProg > 5.0) {
+          // Far-side midfielder arrives at the penalty-spot cutback zone for low crosses / pull-backs
+          tx = clamp((PITCH.HALF_LENGTH - 9.8) * attackDir, -22.5, 22.5);
+          tz = -Math.sign(owner.pos.z) * 3.6;
         } else if (myProg < carrierProg + 2.5) {
           tx = clamp((carrierProg + 3.0) * attackDir, -22, 22);
+        }
+      }
+
+      // Passing-lane un-screening: if an opponent sits directly between carrier and an attacking runner,
+      // shift laterally into the open passing window so teammates genuinely show for the ball!
+      if (player.role === 'FWD' || player.role === 'MID') {
+        const ldx = tx - owner.pos.x;
+        const ldz = tz - owner.pos.z;
+        const lLen = Math.hypot(ldx, ldz);
+        if (lLen > 4.5 && lLen < 28) {
+          let blocker = null;
+          let blockDist = 1.75;
+          for (const opp of opponents) {
+            if (opp.isGK) continue;
+            const dLane = distPointToSegment(opp.pos.x, opp.pos.z, owner.pos.x, owner.pos.z, tx, tz);
+            if (dLane < blockDist) {
+              const along = ((opp.pos.x - owner.pos.x) * ldx + (opp.pos.z - owner.pos.z) * ldz) / (lLen * lLen);
+              if (along > 0.15 && along < 0.92) {
+                blockDist = dLane;
+                blocker = opp;
+              }
+            }
+          }
+          if (blocker) {
+            // Perpendicular away from the screening defender (prefer space toward pitch center if near touchline)
+            const px = -ldz / lLen;
+            const pz = ldx / lLen;
+            const sideOfBlocker = (blocker.pos.x - owner.pos.x) * px + (blocker.pos.z - owner.pos.z) * pz;
+            let shiftSign = sideOfBlocker >= 0 ? -1 : 1;
+            const candZ = tz + pz * shiftSign * 3.0;
+            if (Math.abs(candZ) > PITCH.HALF_WIDTH - 2.2) shiftSign = -shiftSign;
+            const shiftMag = 2.6 + (1.75 - blockDist) * 0.7;
+            tx += px * shiftSign * shiftMag;
+            tz += pz * shiftSign * shiftMag;
+          }
         }
       }
 

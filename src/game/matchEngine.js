@@ -1402,6 +1402,7 @@ export class MatchEngine {
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.26,
       landCheck: T.LOFT_LAND_CHECK,
+      topSpin: -1.1, // gentle backspin float & authentic visual back-rotation
     });
     // a through ball for the receiver assist (he runs onto the landing spot), heard and counted as a lob
     this._markPass('through', lx, lz);
@@ -1462,10 +1463,14 @@ export class MatchEngine {
     setKickVisual(passer, kickKind, clamp(dist / 32, 0.45, 1));
     passer.yaw = yawFromDir(vx, vz, passer.yaw);
 
+    // Subtle authentic in-swinging bend on corner kicks & gentle backspin on floated lobs
+    const lobCurve = isCorner ? -Math.sign(passer.pos.z || 1) * attackDir * 2.4 : 0;
     launchBall(this.ball, passer, vx, vy, vz, {
       isShot: false,
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.26,
+      curve: lobCurve,
+      topSpin: -1.0,
     });
     this._markPass('lob');
 
@@ -1601,15 +1606,27 @@ export class MatchEngine {
       }
     }
     ty = Math.max(BALL_RADIUS, ty);
+    // Topspin dip on curlers & driven sweet-spot strikes; backspin float on chips!
+    let topSpin = 0;
+    if (chip) {
+      topSpin = -3.0;
+    } else if (finesse) {
+      topSpin = 3.2 + shoNorm * 1.4;
+    } else if (perfect || p > 0.52) {
+      topSpin = (perfect ? 3.0 : 1.8) * clamp(p, 0.5, 1.0);
+    }
+
     const flightT = Math.max(0.12, (dist - 0.85) / (hSpeed * 0.95));
     const y0 = Math.max(BALL_RADIUS, this.ball.pos.y);
-    let vy = clamp((ty - y0 - 0.5 * GRAVITY * flightT * flightT) / flightT, -3.0, 14.0);
+    // Compensate initial lift gently for topspin dip so driven strikes arc smoothly and dip under the bar
+    const effG = GRAVITY - (topSpin > 0 ? topSpin * 0.68 : 0);
+    let vy = clamp((ty - y0 - 0.5 * effG * flightT * flightT) / flightT, -3.0, 14.0);
 
     let vx = nx * hSpeed;
     let vz = nz * hSpeed;
 
     if (finesse) {
-      // Aim the curler on its full predicted flight (drag, dip, decaying curl): nudge the launch line and
+      // Aim the curler on its full predicted flight (drag, topspin dip, decaying curl): nudge the launch line and
       // the lift until it crosses the goal line at (aimZ, ty)
       let lz = launchZ;
       for (let it = 0; it < 4; it++) {
@@ -1622,6 +1639,7 @@ export class MatchEngine {
           pos: { x: shooter.pos.x + (ddx / dd) * 0.85, y: y0, z: shooter.pos.z + (ddz / dd) * 0.85 },
           vel: { x: vx, y: vy, z: vz },
           curve,
+          topSpin,
         };
         const c = predictBallCrossing(probe, goalX, 3.0);
         if (!c) break;
@@ -1632,8 +1650,8 @@ export class MatchEngine {
 
     if (userChip) {
       // Human chip: the charge sets the apex; the pace is solved so the ball drops through CHIP_GOAL_Y at
-      // the goal line (no-drag vertical, exponential horizontal air drag). Length error grows with range.
-      const g = -GRAVITY;
+      // the goal line (effective gravity reduced slightly by backspin float). Length error grows with range.
+      const g = Math.max(16, -GRAVITY + topSpin * 0.55);
       const apex = FS.CHIP_APEX_MIN + (FS.CHIP_APEX_MAX - FS.CHIP_APEX_MIN) * charge;
       const vy0 = Math.sqrt(2 * g * Math.max(0.6, apex - y0));
       const yGoal = clamp(FS.CHIP_GOAL_Y + gaussianRand() * FS.CHIP_Y_ERR, 0.6, apex - 0.3);
@@ -1662,6 +1680,7 @@ export class MatchEngine {
       passTargetId: null,
       pickupCooldown: 0.25,
       curve,
+      topSpin,
       shotPower: p,
     });
     // keepers read a deliberate curler a little late (ai.js readIncomingThreat curve read)
@@ -2722,7 +2741,7 @@ export class MatchEngine {
             const human = this.isControlledId(p.id);
             if (distToBall > (human ? P.PASSIVE_REACH_USER : P.PASSIVE_REACH) || p.challengeTimer > 0) continue;
             p.challengeTimer = human ? P.PASSIVE_INTERVAL_USER : P.PASSIVE_INTERVAL_AI;
-            const stealP = human
+            let stealP = human
               ? clamp(P.PASSIVE_BASE_USER + (p.stats.def - currentOwner.stats.pac) * P.PASSIVE_DEF_K_USER, P.PASSIVE_MIN_USER, P.PASSIVE_MAX_USER)
               : clamp(
                   P.PASSIVE_BASE_AI +
@@ -2731,6 +2750,13 @@ export class MatchEngine {
                   P.PASSIVE_MIN,
                   P.PASSIVE_MAX
                 );
+            // Physical shielding: carrier jogging/controlling with their back squarely between defender and ball resists passive steals
+            if (currentOwner.animState !== 'sprint' && distToCarrier > 0.1) {
+              const cfx = Math.sin(currentOwner.yaw);
+              const cfz = Math.cos(currentOwner.yaw);
+              const dotBehind = ((p.pos.x - currentOwner.pos.x) * cfx + (p.pos.z - currentOwner.pos.z) * cfz) / distToCarrier;
+              if (dotBehind < -0.25) stealP *= 0.62;
+            }
             if (Math.random() >= stealP) continue;
           }
 
@@ -2840,15 +2866,31 @@ export class MatchEngine {
 
       if (bestPicker) {
         const ballSpeed = Math.hypot(ball.vel.x, ball.vel.z);
-        // Very fast enemy shot hitting a defender body -> crisp block deflection!
-        if (ball.shotInFlight && ball.shotTeam !== bestPicker.team && ballSpeed > 26 && bestPicker.tackleTimer <= 0) {
-          const nx = (bestPicker.pos.x - ball.pos.x) || 1;
-          const nz = (bestPicker.pos.z - ball.pos.z) || 0.2;
-          const l = Math.hypot(nx, nz) || 1;
-          launchBall(ball, bestPicker, (-nx / l) * 9.5, 4.2, (-nz / l) * 9.5, {
+        // Hard enemy shot hitting a defender body -> authentic physics ricochet / block deflection!
+        if (ball.shotInFlight && ball.shotTeam !== bestPicker.team && ballSpeed > 18 && bestPicker.tackleTimer <= 0) {
+          const rx = ball.pos.x - bestPicker.pos.x;
+          const rz = ball.pos.z - bestPicker.pos.z;
+          const rl = Math.hypot(rx, rz);
+          const nx = rl > 0.05 ? rx / rl : -ball.vel.x / (ballSpeed || 1);
+          const nz = rl > 0.05 ? rz / rl : -ball.vel.z / (ballSpeed || 1);
+          const vn = ball.vel.x * nx + ball.vel.z * nz;
+          // Reflect incoming shot velocity off the defender's body normal (glancing hits loop/deflect; square blocks drop shorter)
+          const reflX = vn < 0 ? ball.vel.x - 1.65 * vn * nx : nx * ballSpeed * 0.45;
+          const reflZ = vn < 0 ? ball.vel.z - 1.65 * vn * nz : nz * ballSpeed * 0.45;
+          const reflLen = Math.hypot(reflX, reflZ) || 1;
+          const glance = clamp(1 - Math.abs(vn) / Math.max(ballSpeed, 1), 0, 1);
+          const outSpeed = clamp(ballSpeed * (0.34 + 0.24 * glance), 6.5, 16.5);
+          const outVy = clamp(2.6 + (ballSpeed - 18) * 0.1 + glance * 1.8, 2.5, 6.2);
+          const spinSign = Math.sign(nx * ball.vel.z - nz * ball.vel.x) || 1;
+          launchBall(ball, bestPicker, (reflX / reflLen) * outSpeed, outVy, (reflZ / reflLen) * outSpeed, {
             isShot: false,
             pickupCooldown: 0.22,
+            curve: spinSign * glance * 4.5,
+            topSpin: -1.4,
           });
+          // Slight physical recoil push on the blocker
+          bestPicker.vel.x -= nx * 1.8;
+          bestPicker.vel.z -= nz * 1.8;
           this._hitStop(FEEL_TUNING.HIT_STOP_BLOCK);
           this._requestShake(FEEL_TUNING.SHAKE_BLOCK);
           this._emitEvent({
@@ -2856,7 +2898,7 @@ export class MatchEngine {
             kind: 'block',
             block: true,
             team: bestPicker.team,
-            power: 0.58,
+            power: clamp(ballSpeed / 36, 0.45, 0.85),
             playerId: bestPicker.id,
             pos: { ...ball.pos },
           });
@@ -2884,9 +2926,23 @@ export class MatchEngine {
           const cutVel = cutOut ? { x: ball.vel.x, z: ball.vel.z } : null;
           const slidingIntercept = Boolean(cutOut && bestPicker.tackleTimer > 0 && bestPicker.tackleKind === 'slide');
           if (received && ballSpeed > 4) {
-            // Silky first-touch carry: keep forward flow instead of dead-stopping on pass reception
-            bestPicker.vel.x += ball.vel.x * 0.14;
-            bestPicker.vel.z += ball.vel.z * 0.14;
+            // Directional first-touch control: controlled human holding stick/arrows cushions & turns smoothly
+            // into open space (sprint = athletic knock-on touch; close control = cushioned trap!)
+            const inp = this.isControlledId(bestPicker.id) ? this.getInput(bestPicker.team) : null;
+            const mv = inp?.getMoveVector?.();
+            const track = this.isHumanTeam(bestPicker.team) ? this._controlTrack(bestPicker.team) : null;
+            const freshStick = mv?.active && !track?.stale;
+            if (freshStick) {
+              const spr = Boolean(inp?.isSprinting?.());
+              const burst = (spr ? 2.25 : 1.35) * (Number.isFinite(mv.magnitude) ? clamp(mv.magnitude, 0.4, 1) : 1);
+              bestPicker.vel.x = bestPicker.vel.x * 0.58 + mv.x * burst + ball.vel.x * (spr ? 0.14 : 0.08);
+              bestPicker.vel.z = bestPicker.vel.z * 0.58 + mv.z * burst + ball.vel.z * (spr ? 0.14 : 0.08);
+              bestPicker.yaw = lerpAngle(bestPicker.yaw, yawFromDir(mv.x, mv.z, bestPicker.yaw), 0.55);
+            } else {
+              // Silky first-touch carry: keep forward flow instead of dead-stopping on pass reception
+              bestPicker.vel.x += ball.vel.x * 0.14;
+              bestPicker.vel.z += ball.vel.z * 0.14;
+            }
           }
           this._giveBallTo(bestPicker);
           if (received) bestPicker.pressGuardTimer = Math.max(bestPicker.pressGuardTimer || 0, PRESS_TUNING.RECEIVE_GUARD_SEC);
@@ -3514,6 +3570,7 @@ export class MatchEngine {
         lastTouchPlayer: this.ball.lastTouchPlayer,
         passTargetId: this.ball.passTargetId ?? null,
         curve: this.ball.curve || 0,
+        topSpin: this.ball.topSpin || 0,
         shotInFlight: Boolean(this.ball.shotInFlight),
       },
       // + players sent off (fouls.js): walking off (sentOff), then gone (hidden: the scene hides them)

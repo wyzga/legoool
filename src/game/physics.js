@@ -50,6 +50,7 @@ export function createBallState() {
     nearMissReported: false,
     netRippled: false,
     curve: 0, // lateral (side-spin) acceleration, u/s^2, + bends to the left of travel direction
+    topSpin: 0, // vertical Magnus acceleration, u/s^2 (+ dips down / bites forward on bounce, - backspin float / check)
     landCheck: 0, // backspin: share of the ground speed kept at the first bounce (0 = none; lofted through ball)
     shotSeq: 0, // increments on every shot so keepers can tell shots apart
     shotPower: 0,
@@ -78,6 +79,7 @@ export function resetBallAt(ball, x, z, y = BALL_RADIUS) {
   ball.nearMissReported = false;
   ball.netRippled = false;
   ball.curve = 0;
+  ball.topSpin = 0;
   ball.landCheck = 0;
 }
 
@@ -100,6 +102,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
     pickupCooldown = 0.24,
     startOffset = 0.85,
     curve = 0,
+    topSpin = 0,
     shotPower = 0,
     landCheck = 0,
   } = options;
@@ -144,6 +147,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
   ball.nearMissReported = false;
   ball.netRippled = false;
   ball.curve = sanitizeNum(curve, 0);
+  ball.topSpin = sanitizeNum(topSpin, 0);
   if (isShot) {
     ball.shotSeq = (ball.shotSeq || 0) + 1;
     ball.shotPower = shotPower;
@@ -243,14 +247,25 @@ function collideBallWithSegment(ball, ax, ay, az, bx, by, bz, radius) {
   ball.pos.y = Math.max(ball.radius, ball.pos.y + ny * penetration);
   ball.pos.z += nz * penetration;
 
-  // Reflect incoming velocity
+  // Reflect incoming velocity + transfer subtle glancing spin off the cylindrical woodwork
   const vn = ball.vel.x * nx + ball.vel.y * ny + ball.vel.z * nz;
   const impactSpeed = Math.abs(vn);
   if (vn < 0) {
+    const tvx = ball.vel.x - vn * nx;
+    const tvy = ball.vel.y - vn * ny;
+    const tvz = ball.vel.z - vn * nz;
     const impulse = -(1 + POST_RESTITUTION) * vn;
     ball.vel.x += impulse * nx;
     ball.vel.y += impulse * ny;
     ball.vel.z += impulse * nz;
+    // Glancing post / crossbar contact imparts realistic deflection spin
+    const crossY = nx * tvz - nz * tvx;
+    if (Math.abs(crossY) > 1.0) {
+      ball.curve = clamp((ball.curve || 0) * 0.4 + crossY * 0.28, -9, 9);
+    }
+    if (Math.abs(tvy) > 1.5 && Math.abs(ny) > 0.35) {
+      ball.topSpin = clamp((ball.topSpin || 0) * 0.4 + Math.sign(ny) * -2.2, -6, 6);
+    }
   }
 
   return {
@@ -384,6 +399,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
   // Controlled ball follows smooth dribbling magnetism
   if (owner) {
     ball.curve = 0;
+    ball.topSpin = 0;
     ball.landCheck = 0;
     updateDribbleMagnetism(ball, owner, dt);
   } else {
@@ -397,13 +413,23 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
       const prevY = ball.pos.y;
       const prevZ = ball.pos.z;
 
-      // Gravity + aerodynamic drag
+      // Gravity + aerodynamic drag + vertical Magnus topspin dip / backspin float
       ball.vel.y += GRAVITY * subDt;
       const airFactor = Math.exp(-AIR_DRAG * subDt);
       ball.vel.x *= airFactor;
       ball.vel.z *= airFactor;
       if (ball.pos.y > BALL_RADIUS + 0.02) {
         ball.vel.y *= Math.exp(-AIR_DRAG * 0.5 * subDt);
+        if (ball.topSpin) {
+          const hAir = Math.hypot(ball.vel.x, ball.vel.z);
+          if (hAir > 2.5) {
+            ball.vel.y -= ball.topSpin * Math.min(1, hAir / 15) * subDt;
+            ball.topSpin *= Math.exp(-FEEL_TUNING.CURVE_DECAY * 0.85 * subDt);
+            if (Math.abs(ball.topSpin) < 0.05) ball.topSpin = 0;
+          } else {
+            ball.topSpin = 0;
+          }
+        }
       }
 
       // Side-spin curl: lateral acceleration perpendicular to horizontal travel, decaying
@@ -416,14 +442,28 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
       ball.pos.y += ball.vel.y * subDt;
       ball.pos.z += ball.vel.z * subDt;
 
-      // Ground bounce & rolling friction
+      // Ground bounce & rolling friction (speed-dependent restitution + wet skid / dry grip + spin bite)
       if (ball.pos.y <= BALL_RADIUS) {
         ball.pos.y = BALL_RADIUS;
         if (ball.vel.y < -1.15) {
-          ball.vel.y = -ball.vel.y * BOUNCE_RESTITUTION * WX.bounce;
-          ball.vel.x *= WX.skid;
-          ball.vel.z *= WX.skid;
-          ball.curve *= 0.5;
+          const impactVy = -ball.vel.y;
+          const restit = clamp(BOUNCE_RESTITUTION - Math.max(0, impactVy - 8) * 0.006, 0.45, 0.58);
+          ball.vel.y = impactVy * restit * WX.bounce;
+          // Tangential turf grip: dry grass slows slightly, wet rain skids faster, snow digs in
+          const skidMult = WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid;
+          const hPre = Math.hypot(ball.vel.x, ball.vel.z);
+          const spinBite = ball.topSpin && hPre > 1.5 ? 1 + clamp(ball.topSpin * 0.022, -0.14, 0.14) : 1;
+          ball.vel.x *= skidMult * spinBite;
+          ball.vel.z *= skidMult * spinBite;
+          // Side-spin kicks laterally off the turf on bounce
+          if (Math.abs(ball.curve) > 0.4 && hPre > 2.5) {
+            const kick = clamp(ball.curve * 0.16, -2.0, 2.0);
+            const ox = ball.vel.x;
+            ball.vel.x += (ball.vel.z / hPre) * kick;
+            ball.vel.z += (-ox / hPre) * kick;
+          }
+          ball.curve *= 0.45;
+          ball.topSpin *= 0.4;
           if (ball.landCheck > 0) {
             // backspin bites on the first bounce: the ball checks up for the runner
             ball.vel.x *= ball.landCheck;
@@ -432,6 +472,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
           }
         } else {
           ball.vel.y = 0;
+          if (ball.topSpin) ball.topSpin *= Math.exp(-5 * subDt);
         }
 
         const groundFactor = Math.exp(-GROUND_FRICTION * WX.friction * subDt);
@@ -613,7 +654,8 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
 }
 
 /**
- * Resolves soft elastic circle-circle collisions between all players and keeps them within pitch bounds.
+ * Resolves physical mass-weighted circle-circle collisions between all players (position separation
+ * plus damped normal momentum transfer on rival collisions) and keeps them within pitch bounds.
  */
 export function resolvePlayerCollisions(players) {
   const minDist = PLAYER_RADIUS * 1.82;
@@ -621,6 +663,7 @@ export function resolvePlayerCollisions(players) {
 
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
+    const massA = 0.86 + clamp(((a.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
     for (let j = i + 1; j < players.length; j++) {
       const b = players[j];
       let dx = b.pos.x - a.pos.x;
@@ -635,14 +678,37 @@ export function resolvePlayerCollisions(players) {
           dz = 0.25;
           dist = Math.hypot(dx, dz);
         }
-        const overlap = (minDist - dist) * 0.5;
+        const massB = 0.86 + clamp(((b.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
+        const invSum = 1 / (massA + massB);
+        const shareA = massB * invSum;
+        const shareB = massA * invSum;
+        const overlap = minDist - dist;
         const nx = dx / dist;
         const nz = dz / dist;
 
-        a.pos.x -= nx * overlap;
-        a.pos.z -= nz * overlap;
-        b.pos.x += nx * overlap;
-        b.pos.z += nz * overlap;
+        a.pos.x -= nx * overlap * shareA;
+        a.pos.z -= nz * overlap * shareA;
+        b.pos.x += nx * overlap * shareB;
+        b.pos.z += nz * overlap * shareB;
+
+        // Momentum transfer along the contact normal so sprinting rivals actually jostle instead of ghosting
+        const activeActionA = (a.tackleTimer || 0) > 0 || (a.diveTimer || 0) > 0 || Boolean(a.aerial);
+        const activeActionB = (b.tackleTimer || 0) > 0 || (b.diveTimer || 0) > 0 || Boolean(b.aerial);
+        if (!activeActionA && !activeActionB) {
+          const rvx = (b.vel?.x || 0) - (a.vel?.x || 0);
+          const rvz = (b.vel?.z || 0) - (a.vel?.z || 0);
+          const vn = rvx * nx + rvz * nz;
+          if (vn < -0.5) {
+            const rivals = a.team !== b.team;
+            const restitution = rivals ? 0.16 : 0.0;
+            const transfer = rivals ? 0.85 : 0.35;
+            const jImp = -(1 + restitution) * vn * transfer;
+            a.vel.x -= nx * jImp * shareA;
+            a.vel.z -= nz * jImp * shareA;
+            b.vel.x += nx * jImp * shareB;
+            b.vel.z += nz * jImp * shareB;
+          }
+        }
       }
     }
   }
@@ -711,13 +777,29 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
   let vy = ball.vel.y;
   let vz = ball.vel.z;
   let curve = (ball.curve || 0) * curveScale;
+  let topSpin = ball.topSpin || 0;
   const side = Math.sign(planeX - x) || 1;
   if (vx * side <= 0.5) return null;
   const air = Math.exp(-AIR_DRAG * step);
+  const airY = Math.exp(-AIR_DRAG * 0.5 * step);
+  const topDecay = Math.exp(-FEEL_TUNING.CURVE_DECAY * 0.85 * step);
   for (let t = 0; t < maxT; t += step) {
     vy += GRAVITY * step;
     vx *= air;
     vz *= air;
+    if (y > BALL_RADIUS + 0.02) {
+      vy *= airY;
+      if (topSpin) {
+        const hAir = Math.hypot(vx, vz);
+        if (hAir > 2.5) {
+          vy -= topSpin * Math.min(1, hAir / 15) * step;
+          topSpin *= topDecay;
+          if (Math.abs(topSpin) < 0.05) topSpin = 0;
+        } else {
+          topSpin = 0;
+        }
+      }
+    }
     if (curve) {
       const h = Math.hypot(vx, vz);
       if (h > 3) {
@@ -745,11 +827,29 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
     z = nz;
     if (y <= BALL_RADIUS) {
       y = BALL_RADIUS;
-      vy = vy < -1.15 ? -vy * BOUNCE_RESTITUTION * WX.bounce : 0;
+      if (vy < -1.15) {
+        const impactVy = -vy;
+        const restit = clamp(BOUNCE_RESTITUTION - Math.max(0, impactVy - 8) * 0.006, 0.45, 0.58);
+        vy = impactVy * restit * WX.bounce;
+        const skidMult = WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid;
+        const hPre = Math.hypot(vx, vz);
+        const spinBite = topSpin && hPre > 1.5 ? 1 + clamp(topSpin * 0.022, -0.14, 0.14) : 1;
+        vx *= skidMult * spinBite;
+        vz *= skidMult * spinBite;
+        if (Math.abs(curve) > 0.4 && hPre > 2.5) {
+          const kick = clamp(curve * 0.16, -2.0, 2.0);
+          const ox = vx;
+          vx += (vz / hPre) * kick;
+          vz += (-ox / hPre) * kick;
+        }
+        curve *= 0.45;
+        topSpin *= 0.4;
+      } else {
+        vy = 0;
+      }
       const g = Math.exp(-GROUND_FRICTION * WX.friction * step);
       vx *= g;
       vz *= g;
-      curve *= vy > 0 ? 0.5 : 1;
     }
     if (vx * side <= 0.5) return null;
   }

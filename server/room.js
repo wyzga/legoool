@@ -153,6 +153,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       lastTouchPlayer: state.ball.lastTouchPlayer,
       passTargetId: state.ball.passTargetId,
       curve: r2(state.ball.curve),
+      topSpin: r2(state.ball.topSpin),
       shotInFlight: state.ball.shotInFlight,
     },
     players: state.players.map((p) => ({

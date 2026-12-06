@@ -1509,6 +1509,13 @@ export class LegoPlayerVisual {
     this._gkShuffling = false; // keeper stance footwork on (see _gkShuffleOn)
     this._brakeT = 0;
     this._burstT = 0;
+    this._landT = 0;
+    this._landK = 0;
+    this._prevAirY = 0;
+    this._airPeakY = 0;
+    this._blockT = 0;
+    this._blockSide = 1;
+    this._breathPh = this._seed * 10;
     this._thudT = -1;
     this._idleT = 0;
     this._fidgetAt = ANIM_TUNING.FIDGET_MIN + this._seed * (ANIM_TUNING.FIDGET_MAX - ANIM_TUNING.FIDGET_MIN);
@@ -1569,6 +1576,13 @@ export class LegoPlayerVisual {
     this._kick = null;
     this._fidget = null;
     this.triggerExpression('wince', dur + 0.35);
+  }
+
+  /** Reactive shoulder-turn & recoil brace when a player blocks a hard shot. */
+  triggerBlockBrace(side = 1) {
+    this._blockT = 0.36;
+    this._blockSide = side >= 0 ? 1 : -1;
+    this.triggerExpression('wince', 0.42);
   }
 
   /**
@@ -1692,7 +1706,22 @@ export class LegoPlayerVisual {
     this._yawErr = wrapAngleDiff(targetRotY, this.curYaw);
     this.yawGroup.rotation.y = this.curYaw;
 
-    if (teleported) this._prevHeading = null; // kickoff resets etc. are not turns
+    if (teleported) {
+      this._prevHeading = null; // kickoff resets etc. are not turns
+      this._prevAirY = py;
+      this._airPeakY = py > 0.04 ? py : 0;
+      this._landT = 0;
+      this._landK = 0;
+    } else {
+      if (py > 0.04) {
+        this._airPeakY = Math.max(this._airPeakY, py);
+      } else if (this._airPeakY > 0.16) {
+        this._landT = 0.28;
+        this._landK = clamp01((this._airPeakY - 0.1) / 0.8);
+        this._airPeakY = 0;
+      }
+      this._prevAirY = py;
+    }
 
     // Procedural LEGO pose (see ANIM_TUNING); returns the body pivot height
     const bodyY = this._animate(state, step, { shotCharge, ballPos, elapsed, match });
@@ -2015,28 +2044,70 @@ export class LegoPlayerVisual {
 
     // ---- Layers
     if (layers) {
-      // Shot charge wind-up: plant, draw the striking leg back (knee folding), opposite arm out
+      // Shot charge wind-up: plant, draw the striking leg back (knee folding), opposite arm out, coiled tension near peak
       const c = state.isControlled && hasBall ? clamp01(shotCharge) : 0;
       if (c > 0.02) {
+        const tension = c > 0.58 ? Math.sin(clk * 42) * 0.032 * smoothstep(0.58, 1, c) : 0;
         setPose(act, {
-          legR: 0.45 + 0.65 * c,
-          legL: -0.12,
-          kneeL: 0.18,
-          footL: -0.06,
-          armL: -0.45 - 0.75 * c,
-          sprL: 0.45 + 0.3 * c,
-          elbL: 0.35,
-          armR: 0.3 + 0.45 * c,
-          sprR: -0.3 - 0.3 * c,
-          elbR: 0.5,
-          twist: 0.18 + 0.3 * c,
-          pitch: -0.04 - 0.08 * c,
-          head: -0.1,
-          nod: 0.12,
+          legR: 0.48 + 0.68 * c + tension,
+          legL: -0.14 - 0.06 * c,
+          kneeL: 0.2 + 0.18 * c,
+          footL: -0.06 - 0.04 * c,
+          armL: -0.45 - 0.78 * c,
+          sprL: 0.45 + 0.34 * c,
+          elbL: 0.35 + 0.12 * c,
+          armR: 0.32 + 0.46 * c,
+          sprR: -0.3 - 0.32 * c,
+          elbR: 0.5 + 0.14 * c,
+          twist: 0.2 + 0.34 * c + tension * 0.6,
+          pitch: -0.04 - 0.1 * c,
+          head: -0.12,
+          nod: 0.14,
         });
         autoKnees(act);
         if (this.leftFooted) mirrorPose(act);
-        this._mix(P, act, smoothstep(0.02, 0.3, c) * 0.9);
+        this._mix(P, act, smoothstep(0.02, 0.28, c) * 0.92);
+      }
+      // Landing compression after a header, leap or wall jump: knees absorb weight and rebound crisply
+      if (this._landT > 0) {
+        this._landT = Math.max(0, this._landT - step);
+        const u = 1 - this._landT / 0.28;
+        const env = Math.sin(clamp01(u) * Math.PI) * Math.exp(-u * 1.35) * (0.45 + 0.55 * this._landK);
+        const dip = 0.56 * env;
+        P.legL -= 0.45 * dip;
+        P.kneeL += dip;
+        P.footL -= 0.45 * dip;
+        P.legR -= 0.45 * dip;
+        P.kneeR += dip;
+        P.footR -= 0.45 * dip;
+        P.pitch += 0.11 * env;
+        P.lean += 0.06 * env;
+        P.sprL += 0.32 * env;
+        P.sprR -= 0.32 * env;
+        P.armL -= 0.18 * env;
+        P.armR -= 0.18 * env;
+      }
+      // Shot-block brace & recoil when absorbing a hard strike
+      if (this._blockT > 0) {
+        this._blockT = Math.max(0, this._blockT - step);
+        const u = 1 - this._blockT / 0.36;
+        const env = smoothstep(0, 0.14, u) * (1 - smoothstep(0.35, 1, u));
+        const bs = this._blockSide;
+        P.twist += bs * 0.42 * env;
+        P.roll -= bs * 0.16 * env;
+        P.pitch -= 0.12 * env;
+        P.armL += (-0.65 - P.armL) * 0.7 * env;
+        P.armR += (-0.65 - P.armR) * 0.7 * env;
+        P.elbL += (0.85 - P.elbL) * 0.75 * env;
+        P.elbR += (0.85 - P.elbR) * 0.75 * env;
+        P.sprL += (-0.12 - P.sprL) * 0.55 * env;
+        P.sprR += (0.12 - P.sprR) * 0.55 * env;
+        const dip = 0.28 * env;
+        P.legL -= 0.45 * dip;
+        P.kneeL += dip;
+        P.legR -= 0.45 * dip;
+        P.kneeR += dip;
+        P.nod += 0.22 * env;
       }
       // Lean into curves (centripetal: heading rate x speed); the head leads the turn of the body
       const turnK = smoothstep(3.5, 8, speed);
@@ -2996,6 +3067,21 @@ export class LegoPlayerVisual {
       G.nod += 0.16;
       G.sprL += 0.05;
       G.sprR -= 0.05;
+      // Low-slung nimble dribble posture & counterweight arm flair on tight directional turns
+      const turnRate = this._turnRate || 0;
+      const turnMag = clamp01(Math.abs(turnRate) / 5.2) * smoothstep(2.0, 5.5, v);
+      if (turnMag > 0.02) {
+        const drop = 0.18 * turnMag;
+        G.legL -= 0.45 * drop;
+        G.kneeL += drop;
+        G.footL -= 0.45 * drop;
+        G.legR -= 0.45 * drop;
+        G.kneeR += drop;
+        G.footR -= 0.45 * drop;
+        G.hipYaw += THREE.MathUtils.clamp(turnRate * 0.042, -0.18, 0.18) * turnMag;
+        G.sprL += 0.26 * clamp01(-turnRate / 4.2) * turnMag;
+        G.sprR -= 0.26 * clamp01(turnRate / 4.2) * turnMag;
+      }
     }
 
     // flight: both boots off the turf by design -> lift the body to the designed hip height
@@ -3330,15 +3416,20 @@ export class LegoPlayerVisual {
     const T = ANIM_TUNING;
     const clk = this._clock;
     const sd = this._seed * 10;
-    const breath = Math.sin(clk * 2.5 + sd);
-    P.armL = -0.12 + breath * 0.035;
-    P.armR = -0.12 - breath * 0.035;
-    P.sprL = this.isGK ? 0.22 : 0.09;
+    const tired = this._tired || 0;
+    // Fatigue-driven breathing: faster, deeper chest heave & heavier shoulders when winded after a sprint
+    this._breathPh += step * (2.5 + 2.3 * tired);
+    if (this._breathPh > 2e4) this._breathPh -= Math.PI * 2 * 3000;
+    const breath = Math.sin(this._breathPh);
+    const breathAmp = 1 + 1.2 * tired;
+    P.armL = -0.12 + 0.08 * tired + breath * 0.035 * breathAmp;
+    P.armR = -0.12 + 0.08 * tired - breath * 0.035 * breathAmp;
+    P.sprL = (this.isGK ? 0.22 : 0.09) + 0.05 * tired;
     P.sprR = -P.sprL;
     // Soft knees (nobody stands with locked legs), boots a little apart and staggered, the weight resting
     // on his favourite leg and slowly moving across now and then
     const shift = Math.sin(clk * 0.55 + sd) * 0.6 + this._style.idleW * 0.4;
-    const st = this._stance(this._anim.tmp, 0.022 + 0.008 * (0.5 + 0.5 * breath), 0.045, 0.035 * this._style.idleW, 0);
+    const st = this._stance(this._anim.tmp, 0.022 + 0.018 * tired + 0.008 * breathAmp * (0.5 + 0.5 * breath), 0.045, 0.035 * this._style.idleW, 0);
     for (const k of ['legL', 'legR', 'legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR']) P[k] = st[k];
     const relaxR = 0.12 * Math.max(0, shift); // the unweighted knee bends a little more
     const relaxL = 0.12 * Math.max(0, -shift);
@@ -3348,15 +3439,15 @@ export class LegoPlayerVisual {
     P.kneeL += relaxL;
     P.legL -= relaxL * 0.35;
     P.footL -= relaxL * 0.5;
-    P.lift = breath * 0.008;
+    P.lift = breath * 0.008 * breathAmp;
     P.roll = shift * 0.03; // weight shifting foot to foot
     P.twist = shift * 0.04;
     P.hipYaw = -shift * 0.03;
     // relaxed arms, slightly bent; the chest rises and falls with the breath
-    P.elbL = 0.14 + breath * 0.03;
-    P.elbR = 0.14 - breath * 0.03;
-    P.lean = 0.012 + breath * 0.012;
-    P.nod = -breath * 0.01;
+    P.elbL = 0.14 + 0.1 * tired + breath * 0.03 * breathAmp;
+    P.elbR = 0.14 + 0.1 * tired - breath * 0.03 * breathAmp;
+    P.lean = 0.012 + 0.065 * tired + breath * 0.014 * breathAmp;
+    P.nod = 0.09 * tired - breath * 0.014 * breathAmp;
 
     // Keeper on his toes when the ball is coming his way: knees bent, weight forward, gloves up
     const ready = this.isGK && phase === 'playing' && ballDist < 24;

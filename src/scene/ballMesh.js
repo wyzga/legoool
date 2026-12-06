@@ -605,7 +605,11 @@ export class BallVisual {
 
       if (horizSpeed > 0.05) {
         this._rollAxis.crossVectors(UP, this._velVec).normalize();
-        const angle = (horizSpeed * step) / Math.max(r, 0.1);
+        const airborne = by > r + 0.08;
+        // Authentic topspin / backspin roll rate in flight (backspin chips visibly spin backward!)
+        const topSpin = ballState.topSpin || 0;
+        const spinMult = airborne && Math.abs(topSpin) > 0.2 ? 1 + topSpin * 0.28 : 1;
+        const angle = ((horizSpeed * step) / Math.max(r, 0.1)) * spinMult;
         this._deltaQuat.setFromAxisAngle(this._rollAxis, angle);
         this._spin.premultiply(this._deltaQuat);
       }
@@ -616,12 +620,48 @@ export class BallVisual {
         this._spin.premultiply(this._deltaQuat);
       }
 
-      // A hard-hit ball stretches along its flight (and thins, keeping its volume): at match-camera distance
-      // it is the smear that tells a 45 u/s drive from a 25 u/s pass. The spin stays in world terms inside.
+      // (a kickoff / set-piece reset or a replay cut moves the ball at once: no streak/squash across the pitch)
+      const jumped = this.hasPrev && Math.hypot(bx - this.prevPos.x, bz - this.prevPos.z) > 6;
+      if (jumped) {
+        this.trailSamples.length = 0;
+        this._squashT = 0;
+      }
+
+      // Detect crisp ground bounce -> elastic vertical squash impact + tiny grass puff!
+      const prevVy = this._prevVy ?? 0;
+      const bounced =
+        this.hasPrev &&
+        !cinematic &&
+        !jumped &&
+        !(this._squashT > 0.07) &&
+        ((by <= r + 0.08 && this.prevPos.y > r + 0.05 && prevVy < -2.6) ||
+          (by <= r + 0.36 && prevVy < -3.0 && vy > 1.0));
+      if (bounced) {
+        const imp = Math.min(1, Math.max(0, (Math.abs(prevVy) - 2.6) / 14));
+        this._squashT = 0.13;
+        this._squashAmp = 0.1 + 0.14 * imp;
+        if (Math.abs(prevVy) > 5.8) {
+          this._spawnSparks(this.ballPivot.position, 0, Math.round(4 + 5 * imp), [0x2a8f45, 0x1b7a37, 0xdfe5dc], 3.2 + imp * 3.5);
+        }
+      }
+      this._prevVy = vy;
+
+      // A hard-hit ball stretches along its flight (and thins, keeping its volume); on turf bounce it squashes vertically
       const stretchTo =
         !cinematic && totalSpeed > F.STRETCH_FROM ? 1 + F.STRETCH_MAX * smooth01(F.STRETCH_FROM, F.STRETCH_FULL, totalSpeed) : 1;
       this._stretch += (stretchTo - this._stretch) * (1 - Math.exp(-26 * step));
-      if (this._stretch > 1.01 && totalSpeed > 1) {
+      if (this._squashT > 0) this._squashT = Math.max(0, this._squashT - step);
+      const squashU = this._squashT > 0 ? this._squashT / 0.13 : 0;
+      const squashK = squashU > 0 ? squashU * squashU * (this._squashAmp || 0) : 0;
+
+      if (squashK > 0.008 && by <= r + 0.42) {
+        const sy = Math.max(0.76, 1 - squashK);
+        const sxz = 1 / Math.sqrt(sy);
+        this.ballPivot.quaternion.identity();
+        this.ballPivot.scale.set(sxz, sy, sxz);
+        this.ballPivot.position.y = Math.max(r * sy, by - r * (1 - sy) * 0.85);
+        this.ballSpin.quaternion.copy(this._spin);
+      } else if (this._stretch > 1.01 && totalSpeed > 1) {
         this._dir.set(vx, vy, vz).multiplyScalar(1 / totalSpeed);
         this.ballPivot.quaternion.setFromUnitVectors(FWD, this._dir);
         const thin = 1 / Math.sqrt(this._stretch);
@@ -637,9 +677,6 @@ export class BallVisual {
       // A shot has just been struck (engine ball.shotInFlight goes up; also true for online snapshots and
       // replays): flash where the boot met the ball
       const shot = Boolean(ballState.shotInFlight);
-      // (a kickoff / set-piece reset or a replay cut moves the ball at once: no streak across the pitch)
-      const jumped = this.hasPrev && Math.hypot(bx - this.prevPos.x, bz - this.prevPos.z) > 6;
-      if (jumped) this.trailSamples.length = 0;
       if (shot && !this._wasShot && !cinematic && !jumped && this.hasPrev && totalSpeed >= F.FLASH_MIN_SPEED) {
         const tintHex = ballState.lastTouchTeam === 'blue' ? 0x8fd4ff : 0xffb08a;
         // just behind the ball, which hangs there for the frames of the engine's hit-stop

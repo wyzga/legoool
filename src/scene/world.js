@@ -489,6 +489,10 @@ export class LegoNightWorld {
   handleBrickFxEvent(evt) {
     this.bodyLanguage?.handleEvent(evt); // (offline and online events both come through here)
     this._pyroEvent(evt);
+    if (evt?.type === 'kick' && evt.block && evt.playerId) {
+      const v = this.playerById.get(evt.playerId);
+      v?.triggerBlockBrace?.(Math.random() < 0.5 ? 1 : -1);
+    }
     const k = this.brickFx?.handleEvent(evt) || 0;
     if (k >= 0.5) {
       this.cameraController.addShake(0.1 + 0.12 * k);
