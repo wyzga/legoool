@@ -999,10 +999,14 @@ export class DraftScreen {
         <h1 class="draft-heading">${this.isFortress ? t('Twierdza · mecz {n}/{total}', { n: this.fortress.matchNo, total: this.fortress.total }) : t('Wiślacki mecz')}</h1>
 
         <div class="draft-settings">
-          <div class="setting-group">
+          ${
+            this.isFortress
+              ? '' // Twierdza: the series level is picked in its hub before match 1
+              : `<div class="setting-group">
             <span class="setting-label" id="draft-lbl-level">${t('Poziom')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-level">${difficultyHtml}</div>
-          </div>
+          </div>`
+          }
           <div class="setting-group">
             <span class="setting-label" id="draft-lbl-half">${t('Połowa')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-half">${halfHtml}</div>

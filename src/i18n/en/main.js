@@ -130,6 +130,11 @@ export default {
   'Remis po 90 minutach: dogrywka ze złotą bramką (15 min), a jeśli dalej remis, rzuty karne.':
     'Level after 90 minutes: golden-goal extra time (15 min), then a penalty shootout if still level.',
   'Połowa: {half} · Poziom: {level}': 'Half: {half} · Level: {level}',
+  'Poziom trudności serii': 'Series difficulty',
+  'wybierasz przed pierwszym meczem': 'pick it before the first match',
+  'Rywale wolniej reagują i rzadziej strzelają. Na spokojny start.': 'Opponents react slower and shoot less often. A gentle start.',
+  'Słabsze kluby grają łagodniej, a z każdym meczem rywale są groźniejsi.': 'Weaker clubs go easier on you, and every match the opponents get more dangerous.',
+  'Od pierwszego meczu rywale grają ostro, a pod koniec serii bez litości.': 'Opponents play hard from the first match, and show no mercy by the end of the series.',
   'Graj mecz': 'Play match',
   'Skład Wisły': 'Wisła squad',
   'Porzuć serię': 'Abandon run',

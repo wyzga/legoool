@@ -96,6 +96,8 @@ function cleanRun(run) {
     results,
     status: run.status,
     startedAt: Number(run.startedAt) || 0,
+    // chosen before match 1 (runs from before the choice existed play on Normalny)
+    level: LEVEL_KEYS.includes(run.level) ? run.level : 'normal',
   };
 }
 
@@ -109,6 +111,8 @@ export class FortressRun {
     this.best = Math.max(0, Number(saved?.best) || 0);
     this.titles = Math.max(0, Number(saved?.titles) || 0);
     this.attempts = Math.max(0, Number(saved?.attempts) || 0);
+    // the level picked for the last series: the next one starts with it selected
+    this.lastLevel = LEVEL_KEYS.includes(saved?.lastLevel) ? saved.lastLevel : 'normal';
     this.run = validRun(saved?.run) ? cleanRun(saved.run) : null;
     this.pending = validPending(saved?.pending, this.run) ? cleanPending(saved.pending) : null;
     // a match was still in progress when the page went away: it is lost (shown on the ladder)
@@ -120,7 +124,7 @@ export class FortressRun {
   }
 
   save() {
-    return writeStorage({ v: 1, best: this.best, titles: this.titles, attempts: this.attempts, run: this.run, pending: this.pending });
+    return writeStorage({ v: 1, best: this.best, titles: this.titles, attempts: this.attempts, lastLevel: this.lastLevel, run: this.run, pending: this.pending });
   }
 
   /** Kickoff of the current match: from now on leaving it (even by a refresh) is a defeat. */
@@ -148,6 +152,7 @@ export class FortressRun {
       results: [],
       status: 'active',
       startedAt: Date.now(),
+      level: this.lastLevel,
     };
     this.attempts += 1;
     this.save();
@@ -158,6 +163,24 @@ export class FortressRun {
   ensureRun() {
     if (!this.run) this.newRun();
     return this.run;
+  }
+
+  /** Difficulty of the series: 'easy' | 'normal' | 'hard'. */
+  get level() {
+    return this.run?.level || this.lastLevel;
+  }
+
+  /** The level can be changed only before the first match of the series. */
+  get levelOpen() {
+    return Boolean(this.run && this.run.status === 'active' && this.run.results.length === 0 && !this.pending);
+  }
+
+  setLevel(key) {
+    if (!LEVEL_KEYS.includes(key) || !this.levelOpen) return false;
+    this.run.level = key;
+    this.lastLevel = key;
+    this.save();
+    return true;
   }
 
   abandon() {
@@ -259,7 +282,7 @@ export class FortressRun {
 // ---------------------------------------------------------------------------------------------
 // Difficulty: the menu level, the club's strength and the progress through the series
 // ---------------------------------------------------------------------------------------------
-const LEVEL_KEYS = ['easy', 'normal', 'hard'];
+export const LEVEL_KEYS = ['easy', 'normal', 'hard'];
 const BASE_LEVEL = { easy: 0.0, normal: 0.8, hard: 1.4 };
 
 /**

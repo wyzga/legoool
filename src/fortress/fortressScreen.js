@@ -7,6 +7,14 @@ import { CLUBS, getClub, strengthLabel } from './clubs.js';
 import { FORTRESS_LENGTH } from './fortressRun.js';
 import { t, isEn } from '../i18n.js';
 
+// series difficulty, picked in the hub before match 1 and kept to the end of the series
+const LEVELS = [
+  { key: 'easy', label: () => t('Łatwy'), note: () => t('Rywale wolniej reagują i rzadziej strzelają. Na spokojny start.') },
+  { key: 'normal', label: () => t('Normalny'), note: () => t('Słabsze kluby grają łagodniej, a z każdym meczem rywale są groźniejsi.') },
+  { key: 'hard', label: () => t('Trudny'), note: () => t('Od pierwszego meczu rywale grają ostro, a pod koniec serii bez litości.') },
+];
+const levelOf = (key) => LEVELS.find((l) => l.key === key) || LEVELS[1];
+
 function clubStar(club) {
   if (!club?.squad?.length) return null;
   const outfield = club.squad.slice(1);
@@ -163,6 +171,7 @@ export class FortressScreen {
     btn.blur?.();
     const a = btn.dataset.action;
     if (a === 'play') this.onPlay?.();
+    else if (a === 'level') this._pickLevel(btn.dataset.value);
     else if (a === 'squad') this.onEditSquad?.();
     else if (a === 'exit') this.onExit?.();
     else if (a === 'retry') this.onRetry?.();
@@ -183,10 +192,27 @@ export class FortressScreen {
     }
   }
 
-  // Pad: left / right / up / down walk the buttons, A clicks, B goes back
+  /** Level button: only before match 1. Updated in place (re-rendering would remount the ladder's minifigs). */
+  _pickLevel(key) {
+    if (!this.run.setLevel(key)) return;
+    const lvl = levelOf(this.run.level);
+    this.el.querySelectorAll('.fx-level [data-action="level"]').forEach((b) => {
+      const on = b.dataset.value === lvl.key;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    const note = this.el.querySelector('.fx-level-note');
+    if (note) note.textContent = lvl.note();
+    const lv = this.el.querySelector('.fx-rules-level');
+    if (lv) lv.textContent = lvl.label();
+  }
+
+  // Pad: left / right / up / down walk the buttons (Graj mecz first, the level buttons after the rest), A clicks, B goes back
   handleGamepadNav(nav) {
     if (!nav || !this.visible) return;
-    const btns = Array.from(this.el.querySelectorAll('.fx-actions [data-action], .fx-tri-actions [data-action]'));
+    const btns = Array.from(this.el.querySelectorAll('.fx-actions [data-action], .fx-tri-actions [data-action]')).concat(
+      Array.from(this.el.querySelectorAll('.fx-level [data-action]'))
+    );
     if (!btns.length) return;
     if (nav.dx || nav.dy) {
       const step = Math.sign(nav.dx || nav.dy);
@@ -301,6 +327,17 @@ export class FortressScreen {
     } else if (club) {
       const kit = club.matchKit;
       const star = club.squad.slice(1).reduce((a, p) => (p.ovr > a.ovr ? p : a), club.squad[1]);
+      const lvl = levelOf(this.run.level);
+      const levelPicker = this.run.levelOpen
+        ? `<div class="fx-level" role="group" aria-labelledby="fx-level-lbl">
+            <span class="fx-level-lbl" id="fx-level-lbl">${t('Poziom trudności serii')}<em>${t('wybierasz przed pierwszym meczem')}</em></span>
+            <div class="fx-level-btns">${LEVELS.map(
+              (l) =>
+                `<button type="button" class="fx-btn fx-level-btn fx-level-${l.key}${l.key === lvl.key ? ' is-active' : ''}" data-action="level" data-value="${l.key}" aria-pressed="${l.key === lvl.key}">${l.label()}</button>`
+            ).join('')}</div>
+            <p class="fx-level-note">${lvl.note()}</p>
+          </div>`
+        : '';
       const abandon = this.confirmAbandon
         ? `<div class="fx-confirm" role="alert"><span>${t('Porzucić serię? Wyniki tego podejścia przepadną.')}</span>
              <button type="button" class="fx-btn fx-btn-danger" data-action="abandon">${t('Porzuć')}</button>
@@ -322,7 +359,8 @@ export class FortressScreen {
             <div><dt>${t('Średnia')}</dt><dd><b>${club.avgOvr}</b></dd></div>
             <div class="fx-fact-star"><dt>${t('Gwiazda · {ovr}', { ovr: star.ovr })}</dt><dd><b>${escapeHtml(star.surname)}</b></dd></div>
           </dl>
-          <p class="fx-rules">${t('Remis po 90 minutach: dogrywka ze złotą bramką (15 min), a jeśli dalej remis, rzuty karne.')} ${t('Połowa: {half} · Poziom: {level}', { half: escapeHtml(settings.halfLabel || ''), level: escapeHtml(settings.levelLabel || '') })}</p>
+          ${levelPicker}
+          <p class="fx-rules">${t('Remis po 90 minutach: dogrywka ze złotą bramką (15 min), a jeśli dalej remis, rzuty karne.')} ${t('Połowa: {half} · Poziom: {level}', { half: escapeHtml(settings.halfLabel || ''), level: `<b class="fx-rules-level">${escapeHtml(lvl.label())}</b>` })}</p>
           ${abandon}
           <div class="fx-actions">
             <button type="button" class="fx-btn fx-btn-primary fx-btn-play" data-action="play">${icon('play')}<span>${t('Graj mecz')}</span>${pad('a')}</button>

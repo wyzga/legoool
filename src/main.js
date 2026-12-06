@@ -601,7 +601,7 @@ async function bootstrap() {
         ...raw,
         mode: 'fortress',
         blueSquad: club.squad.slice(0, 6),
-        difficulty: fortressDifficulty(raw.difficulty || 'normal', club.strength, matchIndex),
+        difficulty: fortressDifficulty(fortressRun.level, club.strength, matchIndex), // picked in the hub before match 1
         goldenGoal: true,
         shootout: true, // still level after one extra-time period: penalties
         fortress: { club, clubId: club.id, matchIndex, matchNo: matchIndex + 1, total: FORTRESS_LENGTH, runId: run.id },
