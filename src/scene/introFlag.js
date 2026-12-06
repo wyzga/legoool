@@ -70,9 +70,21 @@ function flagTexture() {
   return tex;
 }
 
-/** Fans' faces / hair: roster players in neither squad (not the referee's either), else none. */
+const LIGHT_SKINS = new Set(['fair_nougat', 'light_nougat', 'warm_tan']);
+/** Light skin only (the roster's skin key, or the luminance of its own skin colour). */
+function lightSkin(p) {
+  const hex = /^#?([0-9a-f]{6})$/i.exec(String(p.skinHex || ''));
+  if (hex) {
+    const v = parseInt(hex[1], 16);
+    const lum = (0.2126 * ((v >> 16) & 255) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255)) / 255;
+    return lum > 0.62;
+  }
+  return !p.skin || LIGHT_SKINS.has(p.skin);
+}
+
+/** Fans' faces / hair: light-skinned roster players in neither squad (not the referee's either), else none. */
 function pickFaces(roster, used, n) {
-  const pool = (roster || []).filter((p) => p && !used.has(p.slug) && p.pos !== 'Bramkarze');
+  const pool = (roster || []).filter((p) => p && !used.has(p.slug) && p.pos !== 'Bramkarze' && lightSkin(p));
   const out = [];
   for (let i = 0; i < n; i++) {
     const p = pool.length ? pool[(i * 7 + 3) % pool.length] : null;
