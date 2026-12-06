@@ -288,7 +288,7 @@
       /* Crest + caption are stacked in the flow: the crest takes what is left of the card's height after the
          padding, the gap and the caption plate (~3 x its font size), so the plate can never cover it */
       #splash {
-        --cap-fs: clamp(15px, 2.3vw, 24px);
+        --cap-fs: clamp(11px, 2.1vw, 22px); /* "OFFICIAL LICENSED PRODUCT": one line on a phone too */
         --pad-y: clamp(30px, 7vmin, 72px);
         --gap: clamp(14px, 3.4vh, 36px);
         gap: var(--gap);
@@ -323,10 +323,17 @@
       .splash-caption::after {
         transform: scaleX(-1);
       }
+      /* a narrow phone: the long caption leaves no room for the side lines (they shrank to dots) */
+      @media (max-width: 480px) {
+        .splash-caption::before,
+        .splash-caption::after {
+          display: none;
+        }
+      }
       .splash-plate {
         /* a dark claret tile with gold trim, so the caption reads over the studs */
         display: block;
-        padding: 0.85em 1.2em 0.85em calc(1.2em + 0.42em);
+        padding: 0.85em 1.2em 0.85em calc(1.2em + 0.3em);
         font-size: var(--cap-fs, clamp(15px, 2.3vw, 24px));
         background: linear-gradient(180deg, #3e0713, #26030b);
         border: 1.5px solid rgba(223, 184, 98, 0.8);
@@ -337,7 +344,7 @@
         font-size: 1em;
         font-weight: 800;
         font-stretch: 112%;
-        letter-spacing: 0.42em;
+        letter-spacing: 0.3em;
         color: #e6c26f;
         white-space: nowrap;
       }
@@ -848,7 +855,7 @@
           --gap: 12px;
         }
         .splash-plate {
-          padding: 0.6em 0.95em 0.6em calc(0.95em + 0.34em);
+          padding: 0.6em 0.95em 0.6em calc(0.95em + 0.3em);
         }
       }
       /* Landscape phones: the pad beside the copy */
@@ -921,12 +928,12 @@
         </button>
         <p class="gate-caption" id="gate-caption">Kliknij na białą gwiazdę <b>i wejdź do gry</b></p>
       </div>
-      <div id="splash" class="splash" aria-label="Wisła Kraków · Football Game">
+      <div id="splash" class="splash" aria-label="Wisła Kraków · Official Licensed Product">
         <div class="splash-frame" aria-hidden="true"></div>
         <div class="splash-crest-wrap">
           <img class="splash-crest" src="/assets/brand/wisla-crest.svg" alt="Herb TS Wisła Kraków" width="1200" height="1706" fetchpriority="high" />
         </div>
-        <p class="splash-caption"><b class="splash-plate"><span>FOOTBALL GAME</span></b></p>
+        <p class="splash-caption"><b class="splash-plate"><span>OFFICIAL LICENSED PRODUCT</span></b></p>
       </div>
       <!-- Second card (revealed when the crest card slides away): the engine's logo animation -->
       <div id="splash-wse" class="splash splash-wse" aria-label="White Star Engine">
