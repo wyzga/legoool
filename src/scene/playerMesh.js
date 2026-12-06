@@ -1060,42 +1060,70 @@ const CUES = {
   // full-time ceremony (whistleWindDown.js): the handshake with a rival, a pumping right hand, the left
   // one coming in to cup it
   shake(c, o) {
-    const pump = c.t < 1.25 ? Math.sin(c.t * 11) * 0.12 * (1 - c.t / 1.25) : 0;
-    o.armR = -1.2 + pump;
-    o.sprR = 0.14;
-    o.elbR = 0.3;
-    const cup = smoothstep(0.55, 0.9, c.t);
-    o.armL = -0.2 - 1.0 * cup;
-    o.sprL = 0.12 - 0.3 * cup;
-    o.elbL = 0.3 + 0.55 * cup;
-    o.nod = Math.sin(c.t * 3.2) * 0.07;
+    // the hand comes up and meets his, three firm pumps that die away; the left hand either cups the
+    // grip or pats his shoulder (seeded); a nod, leaning in a touch
+    const reach = smoothstep(0, 0.3, c.t);
+    const pump = c.t > 0.3 && c.t < 1.35 ? Math.sin((c.t - 0.3) * 10) * 0.13 * (1 - (c.t - 0.3) / 1.05) : 0;
+    o.armR = -0.35 - 0.85 * reach + pump;
+    o.sprR = 0.12;
+    o.elbR = 0.75 - 0.4 * reach;
+    if (c.seed < 0.5) {
+      const cup = smoothstep(0.5, 0.85, c.t);
+      o.armL = -0.2 - 1.0 * cup;
+      o.sprL = 0.12 - 0.3 * cup;
+      o.elbL = 0.3 + 0.55 * cup;
+    } else {
+      const pat = smoothstep(0.55, 0.85, c.t);
+      const tap = c.t > 0.85 ? Math.pow(Math.max(0, Math.sin((c.t - 0.85) * 9)), 2) * 0.12 : 0;
+      o.armL = -0.2 - 1.45 * pat - tap;
+      o.sprL = 0.1 - 0.05 * pat;
+      o.elbL = 0.3 + 0.2 * pat;
+    }
+    o.lean = 0.05 * reach;
+    o.nod = 0.06 + Math.sin(c.t * 4.2) * 0.07 * reach;
     o.head = 0;
   },
   // ...then a hug: arms round his back, a couple of pats
   hug(c, o) {
-    const pat = c.t > 0.45 ? Math.max(0, Math.sin((c.t - 0.45) * 10)) * 0.16 : 0;
-    o.armL = -1.5;
-    o.armR = -1.5 - pat;
-    o.sprL = 0.3;
-    o.sprR = -0.3;
-    o.elbL = 1.15;
-    o.elbR = 1.15;
-    o.lean = 0.05;
-    o.head = 0.35;
-    o.nod = -0.05;
+    // a quick bro hug: arms go round his back (the right one high over his shoulder, the left one lower
+    // round his ribs), heads past each other on the same side, two or three slaps on the back, a little sway
+    const wrap = smoothstep(0, 0.28, c.t);
+    const pat = c.t > 0.4 ? Math.pow(Math.max(0, Math.sin((c.t - 0.4) * 8.5)), 3) * 0.32 : 0;
+    o.armR = -0.3 - 1.45 * wrap - pat;
+    o.sprR = 0.05 - 0.05 * wrap;
+    o.elbR = 0.4 + 1.0 * wrap - pat * 0.8;
+    o.armL = -0.25 - 0.95 * wrap;
+    o.sprL = 0.2;
+    o.elbL = 0.4 + 1.15 * wrap;
+    o.lean = 0.09 * wrap;
+    o.roll = Math.sin(c.t * 3.4) * 0.04 * wrap;
+    o.twist = -0.08 * wrap;
+    o.head = -0.55 * wrap;
+    o.nod = 0.1 * wrap;
   },
   // ...and applause for the fans
   applaud(c, o) {
-    const k = 0.5 + 0.5 * Math.sin(c.t * 13);
-    const up = smoothstep(0, 0.4, c.t);
-    o.armL = -1.15 - 0.6 * up;
-    o.armR = -1.15 - 0.6 * up;
-    o.sprL = -0.04 + 0.24 * k;
-    o.sprR = 0.04 - 0.24 * k;
-    o.elbL = 0.85;
-    o.elbR = 0.85;
-    o.nod = 0.05;
-    o.head = Math.sin(c.t * 0.9) * 0.3;
+    // everyone his own way: claps over the head or at the chest, his own tempo, and now and then a break
+    // for a wave of the right hand up at the stands; the head scans the crowd
+    const sd = c.seed || 0;
+    const high = sd > 0.55;
+    const k = 0.5 + 0.5 * Math.sin(c.t * (10.5 + sd * 5));
+    const up = smoothstep(0, 0.45, c.t);
+    const cyc = (c.t + sd * 3.1) % 3.4;
+    const wv = smoothstep(2.4, 2.65, cyc) * (1 - smoothstep(3.15, 3.4, cyc)) * smoothstep(0.8, 1.2, c.t);
+    const lvl = high ? -2.15 : -1.3;
+    const armC = -0.6 + (lvl + 0.6) * up;
+    const sprC = -0.04 + 0.24 * k;
+    const elbC = high ? 0.6 : 0.95;
+    const wave = Math.sin(c.t * 7.5) * 0.28;
+    o.armL = armC + (-0.25 - armC) * wv;
+    o.sprL = sprC + (0.25 - sprC) * wv;
+    o.elbL = elbC + (0.45 - elbC) * wv;
+    o.armR = armC + (-2.65 - armC) * wv;
+    o.sprR = -sprC + (-0.35 + wave + sprC) * wv;
+    o.elbR = elbC + (0.3 - elbC) * wv;
+    o.nod = 0.04 - 0.12 * wv - (high ? 0.08 : 0);
+    o.head = Math.sin(c.t * 0.75 + sd * 5) * 0.45;
   },
   // out of breath in a stoppage: hands on the knees (or the hips)
   rest(c, o) {
@@ -1929,7 +1957,8 @@ export class LegoPlayerVisual {
       } else rate = T.POSE_RATE;
       layers = false;
     } else if (anim === 'celebrate' || anim === 'celebration') {
-      this._joyPose(P, clk);
+      if (phase === 'fulltime') this._ftJoyPose(P, step);
+      else this._joyPose(P, clk);
       layers = false;
     } else if (this._react && (phase === 'goal' || whistle) && !(whistle && (kickT > 0 || tackleT > 0 || stunT > 0))) {
       const rc = this._react;
@@ -2638,6 +2667,7 @@ export class LegoPlayerVisual {
       tz: Number.isFinite(opts.tz) ? opts.tz : null,
       rel: 0,
       pose: opts.pose || null,
+      seed: this._seed,
     };
     return true;
   }
@@ -3164,6 +3194,103 @@ export class LegoPlayerVisual {
       }
     }
     return !lying;
+  }
+
+  /**
+   * Full-time joy (the winners, whistleWindDown.js): not a squad of identical pogo hops, each man has his
+   * own seeded celebration and tempo, the energy is in the first beats and then settles:
+   *   pump  three right-fist pumps over a knee dip, then both arms up
+   *   vee   arms up wide straight away, a couple of bounces, swaying, head back
+   *   yes   two "YES!" pulls (fists drawn down, crouch), then arms up
+   *   leap  one big jump with the arms up, a soft landing, then claps over the head
+   */
+  _ftJoyPose(P, step) {
+    if (!(this._clock - (this._ftJoyLast ?? -9) < step * 1.5 + 1e-4)) this._ftJoyT = 0; // a fresh celebration
+    this._ftJoyLast = this._clock;
+    const t = (this._ftJoyT = (this._ftJoyT || 0) + step);
+    const sd = this._seed;
+    const kind = ['pump', 'vee', 'yes', 'leap'][Math.floor(sd * 997) % 4];
+    const u = t * (0.85 + ((sd * 7.7) % 1) * 0.3);
+    const pulse = (x) => Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, x))), 2);
+    // arms up wide, a slow sway: where every variant ends
+    const vee = (o, from) => {
+      const s = u - from;
+      o.armL = -2.62 + Math.sin(s * 2.1 + sd * 5) * 0.08;
+      o.armR = -2.62 - Math.sin(s * 2.1 + sd * 5) * 0.08;
+      o.sprL = 0.5;
+      o.sprR = -0.5;
+      o.elbL = 0.2;
+      o.elbR = 0.2;
+      o.roll = Math.sin(s * 2.1 + sd * 5) * 0.05;
+      o.pitch = -0.1;
+      o.nod = -0.22;
+      o.head = Math.sin(s * 0.9 + sd * 4) * 0.35;
+      const b = Math.abs(Math.sin(s * 5.6)) * (0.3 + 0.7 * Math.exp(-s * 1.1)); // bounces that settle, never quite stop
+      o.lift = 0.1 * b;
+      o.kneeL = o.kneeR = 0.12 + 0.2 * (1 - b);
+      o.legL = o.legR = -0.06;
+    };
+    if (kind === 'vee') {
+      vee(P, 0);
+    } else if (kind === 'pump') {
+      if (u < 1.65) {
+        const p = pulse((u % 0.55) / 0.55);
+        P.armR = -1.65 - 1.15 * p;
+        P.sprR = -0.22;
+        P.elbR = 1.55 - 1.3 * p;
+        P.armL = -0.35;
+        P.sprL = 0.38;
+        P.elbL = 0.7;
+        P.kneeL = P.kneeR = 0.32 - 0.22 * p;
+        P.legL = P.legR = -0.12 + 0.08 * p;
+        P.lift = 0.05 * p;
+        P.pitch = 0.06 - 0.16 * p;
+        P.twist = -0.12 * p;
+        P.nod = -0.18 * p;
+        P.head = 0.15;
+      } else vee(P, 1.65);
+    } else if (kind === 'yes') {
+      if (u < 1.4) {
+        const p = pulse((u % 0.7) / 0.7);
+        P.armL = P.armR = -1.25 + 0.75 * p;
+        P.sprL = 0.22;
+        P.sprR = -0.22;
+        P.elbL = P.elbR = 1.75;
+        P.pitch = 0.04 + 0.2 * p;
+        P.kneeL = P.kneeR = 0.15 + 0.5 * p;
+        P.legL = P.legR = -0.08 - 0.32 * p;
+        P.footL = P.footR = -0.18 * p;
+        P.nod = 0.12 * p - 0.08;
+        P.head = 0;
+      } else vee(P, 1.4);
+    } else {
+      // leap: crouch, a big jump with arms flung up, landing, then claps over the head
+      const crouch = smoothstep(0, 0.16, u) * (1 - smoothstep(0.16, 0.22, u)) + smoothstep(0.72, 0.8, u) * (1 - smoothstep(0.8, 1.05, u));
+      const air = u > 0.2 && u < 0.76 ? Math.sin((Math.PI * (u - 0.2)) / 0.56) : 0;
+      P.lift = 0.62 * air;
+      P.kneeL = 0.2 + 0.65 * crouch + 0.75 * air;
+      P.kneeR = 0.2 + 0.65 * crouch + 0.55 * air;
+      P.legL = -0.1 - 0.4 * crouch - 0.55 * air;
+      P.legR = -0.1 - 0.4 * crouch - 0.35 * air;
+      P.footL = P.footR = -0.25 * crouch;
+      P.pitch = 0.22 * crouch - 0.12 * air;
+      if (u < 1.05) {
+        const up = smoothstep(0.12, 0.3, u);
+        P.armL = P.armR = -0.5 - 2.35 * up;
+        P.sprL = 0.2 + 0.45 * up;
+        P.sprR = -P.sprL;
+        P.elbL = P.elbR = 0.6 - 0.45 * up;
+        P.nod = -0.25 * up;
+      } else {
+        const k = 0.5 + 0.5 * Math.sin((u - 1.05) * 14);
+        P.armL = P.armR = -2.55;
+        P.sprL = 0.03 + 0.2 * k;
+        P.sprR = -P.sprL;
+        P.elbL = P.elbR = 0.55;
+        P.nod = -0.15;
+        P.head = Math.sin(u * 1.1 + sd * 3) * 0.3;
+      }
+    }
   }
 
   _joyPose(P, clk) {

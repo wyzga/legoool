@@ -215,7 +215,7 @@ function stepCeremonyPlayer(wd, p, dt) {
     if (wd.t >= FT.FORCE_SHAKE) pr.forced = true;
     if (d > 0.3) {
       // a brisk walk from far away, a slow one for the last metres
-      movePlayerToward(p, tx, tz, dt, { sprint: false, speedMult: d > 6 ? 0.36 : 0.24, arrivalRadius: 0.25, facePoint: { x: mate.pos.x, z: mate.pos.z } });
+      movePlayerToward(p, tx, tz, dt, { sprint: false, speedMult: d > 6 ? 0.5 : 0.32, arrivalRadius: 0.25, facePoint: { x: mate.pos.x, z: mate.pos.z } });
     } else {
       brake(p, dt, 6);
       faceToward(p, mate.pos.x, mate.pos.z, dt, 6);

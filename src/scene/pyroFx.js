@@ -36,7 +36,7 @@ const FLARES = Object.freeze({
   X1: 32.4,
   COUNT: 29, // flares along the boards
   RATE: 3.6, // smoke puffs per second per flare
-  DUR: 15.0, // burn time
+  DUR: 6.0, // burn time
   RAMP: 0.25,
   // the opening blast: every flare fires a fast coloured jet straight up at once
   BLAST: 0.85, // seconds
@@ -535,13 +535,13 @@ export class StadiumPyro {
     const f = this.flares;
     if (!f) return;
     f.t += dt;
-    if (f.t > FLARES.DUR + 10) {
+    if (f.t > FLARES.DUR + 7) {
       this.flares = null;
       return;
     }
     const low = this._low();
     const rate = FLARES.RATE * (low ? 0.55 : 1);
-    const wall = Math.min(1, f.t / FLARES.RAMP) * (f.t > FLARES.DUR ? Math.max(0, 1 - (f.t - FLARES.DUR) / 2.5) : 1);
+    const wall = Math.min(1, f.t / FLARES.RAMP) * (f.t > FLARES.DUR ? Math.max(0, 1 - (f.t - FLARES.DUR) / 1.5) : 1);
     if (wall <= 0) return;
     for (const fl of f.list) {
       const lt = f.t - fl.delay;
@@ -568,7 +568,7 @@ export class StadiumPyro {
           vx: rand(-0.7, 0.7),
           vy: rand(2.4, 3.8),
           vz: f.s * rand(0.2, 1.1),
-          life: rand(5.5, 8.0),
+          life: rand(3.8, 5.5),
           s0: rand(1.0, 1.6),
           s1: rand(6.5, 9.0),
           a: rand(0.62, 0.8),
