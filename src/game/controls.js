@@ -65,9 +65,15 @@ const PREVENT_DEFAULT_CODES = new Set([
 
 const STICK_DEADZONE = 0.18;
 const STICK_MAX = 0.95;
-// Right-stick flick = skill move: fires when the stick goes past FLICK_ON, re-armed under FLICK_OFF
+// Right-stick flick = skill move: fires when the stick goes past FLICK_ON, re-armed under FLICK_OFF.
+// Only a real flick counts: out of the rest zone and past FLICK_ON within FLICK_SEC (a thumb slowly leaning
+// on the stick is not one), not together with the sprint trigger (FLICK_RT_GUARD_SEC: a pad that also puts
+// RT on axes 2/3 would flick on every sprint, and with RT held that is a rainbow), on standard-mapping pads
+// only (on the others axes 2/3 are often the triggers), and armed only once the stick was seen at rest.
 const FLICK_ON = 0.72;
 const FLICK_OFF = 0.35;
+const FLICK_SEC = 0.25;
+const FLICK_RT_GUARD_SEC = 0.15;
 const UI_REPEAT_INITIAL = 0.26;
 const UI_REPEAT_RATE = 0.13;
 
@@ -140,7 +146,9 @@ export class InputController {
     this.padPassHeld = false;
     this.padThroughHeld = false;
     this.padFinesse = false; // RB held
-    this._rsFlickArmed = true;
+    this._rsFlickArmed = false; // armed once the right stick is seen at rest
+    this._rsOutSec = 0; // how long the right stick has been out of its rest zone
+    this._rtPressAge = Infinity; // seconds since RT (sprint) went down
     this._padPrevBtns = new Array(18).fill(false);
     // Touch finesse toggle (TouchControls "PODKRĘĆ")
     this.touchFinesse = false;
@@ -339,16 +347,25 @@ export class InputController {
       this.padFinesse = Boolean(nowBtns[5]);
 
       // Right-stick flick -> skill move in the flick direction (screen space -> world like the left stick)
-      const rsX = Number.isFinite(axes[2]) ? axes[2] : 0;
-      const rsY = Number.isFinite(axes[3]) ? axes[3] : 0;
+      const padDt = Math.min(Math.max(dt || 0.016, 0.001), 0.1);
+      this._rtPressAge = rising[7] ? 0 : this._rtPressAge + padDt;
+      const standard = pad.mapping === 'standard';
+      const rsX = standard && Number.isFinite(axes[2]) ? axes[2] : 0;
+      const rsY = standard && Number.isFinite(axes[3]) ? axes[3] : 0;
       const rsLen = Math.hypot(rsX, rsY);
-      if (rsLen >= FLICK_ON && this._rsFlickArmed) {
-        this._rsFlickArmed = false;
-        this.pending.skillPressed = true;
-        this.pending.skillDir = this._screenToWorld(rsX / rsLen, rsY / rsLen, 1);
-        this.lastInputSource = 'gamepad';
-      } else if (rsLen <= FLICK_OFF) {
+      if (rsLen <= FLICK_OFF) {
         this._rsFlickArmed = true;
+        this._rsOutSec = 0;
+      } else {
+        this._rsOutSec += padDt;
+        if (rsLen >= FLICK_ON && this._rsFlickArmed) {
+          this._rsFlickArmed = false;
+          if (this._rsOutSec <= FLICK_SEC && this._rtPressAge >= FLICK_RT_GUARD_SEC) {
+            this.pending.skillPressed = true;
+            this.pending.skillDir = this._screenToWorld(rsX / rsLen, rsY / rsLen, 1);
+            this.lastInputSource = 'gamepad';
+          }
+        }
       }
 
       if (rising[0]) this.pending.passPressed = true;
