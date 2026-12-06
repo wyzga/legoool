@@ -14,6 +14,8 @@ import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { CONTROL_TABS, renderControlsPanel } from './controlsReference.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
+import { renderPhonePadPanel } from './phonePadPanel.js';
+import { phonePad } from '../net/phonePad.js';
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
 import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
@@ -214,6 +216,11 @@ export class StartScreen {
     this.rulesOpen = false;
     this.rulesTab = 0;
     this.controlsTab = 0;
+    this.phoneOpen = false; // TELEFON JAKO PAD pairing panel
+    // the link's state shows in the tool bar and the open panel
+    phonePad.onChange(() => {
+      if (this.visible) this.render();
+    });
     this.focusIndex = 0; // index into enabled items
     this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
     this._enterTimer = null;
@@ -291,6 +298,7 @@ export class StartScreen {
     this.visible = true;
     this.controlsOpen = false;
     this.rulesOpen = false;
+    this.phoneOpen = false;
     this.el.classList.remove('hidden');
     if (animate) {
       this.el.classList.add('is-entering');
@@ -306,6 +314,7 @@ export class StartScreen {
     this.visible = false;
     this.controlsOpen = false;
     this.rulesOpen = false;
+    this.phoneOpen = false;
     clearTimeout(this._heroTimer);
     this.el.classList.add('hidden');
   }
@@ -331,6 +340,20 @@ export class StartScreen {
   closeRules() {
     if (!this.rulesOpen) return;
     this.rulesOpen = false;
+    this.render();
+  }
+
+  /** TELEFON JAKO PAD: the pairing panel (asks the server for a code on the first open). */
+  openPhonePad() {
+    if (!this.visible) return;
+    this.phoneOpen = true;
+    phonePad.start();
+    this.render();
+  }
+
+  closePhonePad() {
+    if (!this.phoneOpen) return;
+    this.phoneOpen = false;
     this.render();
   }
 
@@ -374,7 +397,7 @@ export class StartScreen {
     if (REDUCED) return;
     this._heroTimer = setTimeout(() => {
       if (!this.visible) return;
-      if (!this.controlsOpen && !this.rulesOpen && document.visibilityState !== 'hidden') {
+      if (!this.controlsOpen && !this.rulesOpen && !this.phoneOpen && document.visibilityState !== 'hidden') {
         this.hero?.celebrate?.(undefined, { sound: false });
       }
       this._scheduleHeroCelebration();
@@ -474,6 +497,7 @@ export class StartScreen {
       if (e.target.classList.contains('sm-controls-backdrop')) {
         if (this.controlsOpen) this.closeControls();
         else if (this.rulesOpen) this.closeRules();
+        else if (this.phoneOpen) this.closePhonePad();
       }
       return;
     }
@@ -485,6 +509,18 @@ export class StartScreen {
     }
     if (action === 'lang') {
       setLang(target.dataset.lang); // saves and reloads (no-op for the current language)
+      return;
+    }
+    if (action === 'phone-pad') {
+      this.openPhonePad();
+      return;
+    }
+    if (action === 'close-phone') {
+      this.closePhonePad();
+      return;
+    }
+    if (action === 'phone-off') {
+      phonePad.stop();
       return;
     }
     if (action === 'close-controls') {
@@ -533,6 +569,14 @@ export class StartScreen {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
 
+    if (this.phoneOpen) {
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        e.preventDefault();
+        this.closePhonePad();
+      }
+      return;
+    }
+
     if (this.controlsOpen) {
       // like the rules panel: left / right = tabs, up / down = scroll
       if (e.code === 'Escape' || e.code === 'Backspace') {
@@ -580,6 +624,11 @@ export class StartScreen {
 
   handleGamepadNav(nav) {
     if (!nav || !this.visible) return;
+    if (this.phoneOpen) {
+      // the phone itself may be the pad by now: A (Graj) or B closes the panel
+      if (nav.cancel || nav.start || nav.confirm) this.closePhonePad();
+      return;
+    }
     if (this.controlsOpen) {
       if (nav.cancel || nav.start) this.closeControls();
       else if (nav.dx) this._switchControlsTab(Math.sign(nav.dx));
@@ -680,6 +729,8 @@ export class StartScreen {
     const controlsHtml = this.controlsOpen ? renderControlsPanel(this.controlsTab, { padConnected, isPlayStation: isPS }) : '';
 
     const rulesHtml = this.rulesOpen ? renderRulesPanel(this.rulesTab, { padConnected, isPlayStation: isPS }) : '';
+    const phoneHtml = this.phoneOpen ? renderPhonePadPanel(phonePad, { padConnected, isPlayStation: isPS }) : '';
+    const phoneLinked = phonePad.status === 'linked';
 
     this.el.classList.toggle('has-pad', padConnected);
 
@@ -691,6 +742,12 @@ export class StartScreen {
             : ''
         }
         <span class="sm-pwa-slot" data-pwa-slot="install"></span>
+        <button
+          type="button"
+          class="sm-tool-btn sm-phone-btn${phoneLinked ? ' is-linked' : ''}"
+          data-action="phone-pad"
+          title="${t('Steruj telefonem jak padem')}"
+        >${icon('phone')}<span>${phoneLinked ? t('Telefon połączony') : t('Telefon jako pad')}</span></button>
         <button
           type="button"
           class="sm-tool-btn ${this.muted ? 'is-muted' : ''}"
@@ -740,6 +797,7 @@ export class StartScreen {
 
       ${controlsHtml}
       ${rulesHtml}
+      ${phoneHtml}
     `;
     this._syncPwa();
   }

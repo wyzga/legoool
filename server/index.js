@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { MatchRoom, cleanName } from './room.js';
+import { PadLinks } from './padLink.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -51,7 +52,7 @@ const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
 const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
 const MAX_BUFFERED = 1.5 * 1024 * 1024; // bytes queued for one socket (room.js has the same cap)
 const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
-const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'update_lobby', 'rematch', 'leave_room']);
+const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'update_lobby', 'rematch', 'leave_room', 'pad_host', 'pad_join', 'pad_close']);
 // Browsers send Origin: only the game's own pages may open a socket (other tools send none)
 const ALLOWED_ORIGINS = new Set([
   'https://web.wyzga.com',
@@ -173,6 +174,9 @@ function sendJson(ws, payload) {
   }
 }
 
+// Telefon jako pad (padLink.js): phones paired with a game in a computer's browser
+const padLinks = new PadLinks({ send: sendJson, alphabet: CODE_ALPHABET });
+
 function removeFromQueue(ws) {
   const idx = quickQueue.findIndex((q) => q.ws === ws);
   if (idx !== -1) quickQueue.splice(idx, 1);
@@ -261,6 +265,7 @@ const server = http.createServer((req, res) => {
         players: totalPlayers,
         online: onlinePlayers(), // seats + queue, against maxPlayers
         maxPlayers: MAX_PLAYERS,
+        padLinks: padLinks.size,
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
       })
     );
@@ -340,6 +345,7 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     removeFromQueue(ws);
+    padLinks.dropSocket(ws);
     const seat = seatOf(ws);
     if (seat) seat.room.handleDisconnect(seat.team);
     ws._ctx = null;
@@ -497,6 +503,35 @@ function handleMessage(ws, msg, now) {
       removeFromQueue(ws);
       leaveSeat(ws);
       return;
+
+    // --- Telefon jako pad (padLink.js)
+    case 'pad_host':
+      if (!padLinks.host(ws, msg)) sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
+      return;
+
+    case 'pad_join': {
+      if (joinBlocked(ws._ip, now)) {
+        sendJson(ws, { type: 'error', code: 'TOO_MANY_ATTEMPTS', message: 'Za dużo prób. Odczekaj minutę.' });
+        return;
+      }
+      if (!padLinks.join(ws, msg)) {
+        noteJoinFail(ws._ip, now);
+        sendJson(ws, { type: 'error', code: 'PAD_NOT_FOUND', message: 'Nie ma gry z tym kodem.' });
+      }
+      return;
+    }
+
+    case 'pad_state':
+      padLinks.state(ws, msg);
+      return;
+
+    case 'pad_rumble':
+      padLinks.rumble(ws, msg);
+      return;
+
+    case 'pad_close':
+      padLinks.close(ws);
+      return;
   }
 }
 
@@ -522,6 +557,7 @@ const heartbeatTimer = setInterval(() => {
     }
   }
   for (const [ip, f] of joinFails) if (now - f.since > JOIN_FAILS_WINDOW_MS) joinFails.delete(ip);
+  padLinks.sweep(now);
 }, 20000);
 
 wss.on('close', () => clearInterval(heartbeatTimer));

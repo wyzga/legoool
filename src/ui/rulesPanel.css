@@ -792,3 +792,158 @@
     animation: none;
   }
 }
+
+/* ==========================================================================
+   TELEFON JAKO PAD (phonePadPanel.js): the same panel, the QR code on a white card and three steps
+   ========================================================================== */
+.pp-panel {
+  height: auto;
+  max-height: min(88vh, 720px);
+  width: min(920px, 100%);
+}
+
+.pp-grid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.pp-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 4px solid var(--red);
+  background: rgba(6, 20, 46, 0.6);
+}
+
+.pp-qr-svg,
+.pp-qr-wait {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
+.pp-qr-wait {
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-3);
+}
+
+.pp-qr-wait .ico {
+  width: 56px;
+  height: 56px;
+  animation: jg-in 1.2s var(--ease-out) infinite alternate;
+}
+
+.pp-code {
+  color: #fff;
+  font-size: 44px;
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  line-height: 1;
+}
+
+.pp-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 16px;
+  color: #fff;
+  font-size: 18px;
+  font-stretch: 80%;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.pp-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.pp-dot.is-on {
+  background: #46d27a;
+  box-shadow: 0 0 12px rgba(70, 210, 122, 0.8);
+}
+
+.pp-dot.is-wait {
+  background: var(--amber, #f5b833);
+  animation: pp-blink 1s steps(2) infinite;
+}
+
+.pp-dot.is-err {
+  background: var(--red);
+}
+
+@keyframes pp-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.pp-steps b {
+  color: #fff;
+}
+
+.pp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.pp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 18px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-800);
+  color: #fff;
+  font-size: 16px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.pp-btn.is-primary {
+  border-color: var(--red);
+  background: var(--red);
+}
+
+.pp-btn:hover {
+  border-color: #fff;
+}
+
+@media (max-width: 820px), (max-height: 540px) and (orientation: landscape) {
+  .pp-grid {
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .pp-code {
+    font-size: 30px;
+  }
+
+  .pp-status {
+    font-size: 15px;
+    margin-bottom: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-qr-wait .ico,
+  .pp-dot.is-wait {
+    animation: none;
+  }
+}

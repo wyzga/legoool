@@ -1,0 +1,563 @@
+/* TELEFON JAKO PAD (pad.html, padMain.js): the game's colours and type, a pad held sideways */
+:root {
+  --navy: #06142e;
+  --navy-2: #0c2556;
+  --red: #c8102e;
+  --red-ink: #ff5a6e;
+  --sky: #a9c4ff;
+  --text: #e8eefb;
+  --text-2: #b7c4dd;
+  --text-3: #7f8fae;
+  --line: rgba(255, 255, 255, 0.14);
+  --font: 'Archivo', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 0 30%, rgba(0, 0, 0, 0.12) 34%, transparent 38%) 0 0 / 26px 26px,
+    radial-gradient(90% 70% at 85% 0%, rgba(47, 107, 255, 0.28) 0%, transparent 60%),
+    linear-gradient(180deg, var(--navy-2) 0%, #071538 55%, #040c1d 100%);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body.is-linked {
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* ---------------------------------------------------------------- pairing card */
+.pd-connect {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+}
+
+.pd-card {
+  width: min(460px, 100%);
+  padding: 22px 22px 24px;
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--red);
+  background: rgba(6, 20, 46, 0.82);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.pd-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sky);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.pd-kicker::before {
+  content: '';
+  width: 22px;
+  height: 4px;
+  margin-right: 26px;
+  background: var(--red);
+  box-shadow: 26px 0 0 #fff;
+}
+
+.pd-title {
+  margin: 6px 0 10px;
+  color: #fff;
+  font-size: clamp(30px, 8vw, 44px);
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+
+.pd-lead {
+  margin: 0 0 16px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.pd-form {
+  display: flex;
+  gap: 8px;
+}
+
+.pd-code {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0;
+  background: #030a18;
+  color: #fff;
+  font: inherit;
+  font-size: 28px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+.pd-code:focus {
+  outline: 2px solid var(--sky);
+  outline-offset: -2px;
+}
+
+.pd-go {
+  height: 54px;
+  padding: 0 20px;
+  border: 0;
+  background: var(--red);
+  color: #fff;
+  font-size: 18px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.pd-go:disabled,
+.pd-code:disabled {
+  opacity: 0.6;
+}
+
+.pd-msg {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--red);
+  background: rgba(200, 16, 46, 0.12);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+/* ---------------------------------------------------------------- the pad */
+.pd-pad {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+}
+
+.pd-top {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+}
+
+.pd-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-status img {
+  flex: none;
+}
+
+.pd-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+}
+
+.pd-dot.is-on {
+  background: #46d27a;
+  box-shadow: 0 0 10px rgba(70, 210, 122, 0.8);
+}
+
+.pd-dot.is-wait {
+  background: #f5b833;
+  animation: pd-blink 1s steps(2) infinite;
+}
+
+@keyframes pd-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.pd-menu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.pd-tool {
+  display: inline-grid;
+  place-items: center;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  background: rgba(6, 20, 46, 0.7);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pd-tool svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.pd-off {
+  color: var(--text-2);
+}
+
+/* stick: anywhere on the left, the base appears under the thumb */
+.pd-stick-zone {
+  position: relative;
+  touch-action: none;
+}
+
+.pd-stick {
+  position: absolute;
+  left: 30%;
+  top: 55%;
+  width: 132px;
+  height: 132px;
+  margin: -66px 0 0 -66px;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(169, 196, 255, 0.1) 0%, rgba(6, 20, 46, 0.4) 70%);
+  opacity: 0.55;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+.pd-stick.is-active {
+  opacity: 1;
+  transition: none;
+}
+
+.pd-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 62px;
+  height: 62px;
+  margin: -31px 0 0 -31px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #ffffff 0%, #dfe7f6 45%, #a8b6cf 100%);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.pd-stick-hint {
+  position: absolute;
+  left: 0;
+  bottom: 4px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+/* right thumb: shoulders on top, sprint + skill + the four face buttons */
+.pd-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.pd-shoulders {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pd-cluster {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.pd-btn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(6, 20, 46, 0.78);
+  color: #fff;
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 0.06s, background 0.06s;
+}
+
+.pd-btn.is-down {
+  transform: scale(0.94);
+  background: rgba(200, 16, 46, 0.85);
+  border-color: #fff;
+}
+
+.pd-letter {
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.pd-letter svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.pd-label {
+  margin-top: 3px;
+  font-size: 11px;
+  font-stretch: 80%;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.pd-sub {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.pd-btn.is-down .pd-sub {
+  color: #fff;
+}
+
+.pd-small {
+  flex-direction: row;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+}
+
+.pd-small .pd-label {
+  margin: 0;
+}
+
+.pd-sh {
+  width: 78px;
+  height: 46px;
+  border-radius: 16px 16px 4px 4px;
+}
+
+.pd-sh .pd-letter {
+  color: var(--sky);
+  font-size: 12px;
+}
+
+.pd-sprint {
+  grid-column: 1;
+  grid-row: 1;
+  width: 78px;
+  height: 104px;
+  border-radius: 18px 18px 6px 6px;
+  align-self: end;
+}
+
+.pd-sprint .pd-letter {
+  color: var(--sky);
+}
+
+.pd-skill {
+  position: absolute;
+  left: 0;
+  top: -54px;
+  width: 78px;
+  height: 44px;
+  border-radius: 22px;
+}
+
+.pd-skill .pd-letter {
+  color: var(--sky);
+  font-size: 11px;
+}
+
+/* the diamond: Y top, X left, B right, A bottom (Xbox colours on the letters) */
+.pd-face {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  width: 222px;
+  height: 222px;
+}
+
+.pd-f {
+  position: absolute;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border-width: 2px;
+}
+
+.pd-f .pd-letter {
+  font-size: 22px;
+}
+
+.pd-y {
+  left: 73px;
+  top: 0;
+}
+
+.pd-x {
+  left: 0;
+  top: 73px;
+}
+
+.pd-b {
+  right: 0;
+  top: 73px;
+}
+
+.pd-a {
+  left: 73px;
+  bottom: 0;
+}
+
+.pd-a .pd-letter {
+  color: #7ccf5a;
+}
+
+.pd-b .pd-letter {
+  color: #ff6a58;
+}
+
+.pd-x .pd-letter {
+  color: #5ea6ff;
+}
+
+.pd-y .pd-letter {
+  color: #f3c53d;
+}
+
+.pd-btn.is-down .pd-letter {
+  color: #fff;
+}
+
+/* held upright: ask for landscape (the pad is laid out for two thumbs) */
+.pd-rotate {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  background: rgba(4, 12, 29, 0.96);
+  text-align: center;
+}
+
+.pd-rotate b {
+  font-size: 30px;
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.pd-rotate span {
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+@media (orientation: portrait) {
+  .pd-rotate {
+    display: flex;
+  }
+}
+
+/* small phones */
+@media (max-height: 380px) {
+  .pd-face {
+    width: 192px;
+    height: 192px;
+  }
+
+  .pd-f {
+    width: 66px;
+    height: 66px;
+  }
+
+  .pd-y,
+  .pd-a {
+    left: 63px;
+  }
+
+  .pd-x,
+  .pd-b {
+    top: 63px;
+  }
+
+  .pd-sprint {
+    height: 92px;
+  }
+
+  .pd-sh {
+    height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-dot.is-wait {
+    animation: none;
+  }
+}

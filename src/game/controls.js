@@ -26,12 +26,15 @@
 // - LB (4) / L1: Switch Player (on pitch) | Switch Team Red/Blue (in Draft)
 // - RB (5) / R1: Finesse modifier (on pitch) | Switch Team Blue (in Draft)
 // - Right stick flick (axes 2/3): skill move / zwód in the flick direction while dribbling (RT held: elastico / rainbow)
+// - L3 (10): skill move in the left stick's direction (the phone pad's ZWÓD button)
 // - Back/View (8) or R3 (11): Camera toggle (on pitch) | Stadium 3D preview (in Draft)
 // - Start/Options (9): Pause / Resume (on pitch) | Start Match (in Draft)
 //
 // Touch (phones / tablets, see touchControls.js): a floating screen-space joystick and on-screen
 // buttons feed this same controller through setTouchMove() / setTouchButton(), so the engine sees
 // one input state whichever device is used. lastInputSource tells the UI which device was used last.
+
+import { virtualPads } from './virtualPads.js';
 
 const UP_CODES = new Set(['ArrowUp']);
 const DOWN_CODES = new Set(['ArrowDown']);
@@ -217,6 +220,8 @@ export class InputController {
   }
 
   _pickActiveGamepad() {
+    // a phone linked as a pad (virtualPads.js) wins: whoever pairs one wants to play with it
+    for (const vp of virtualPads) if (vp?.connected) return vp;
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
       return null;
     }
@@ -348,6 +353,11 @@ export class InputController {
       if (rising[3]) this.pending.throughPressed = true;
       if (rising[4]) this.pending.switchPressed = true;
       if (rising[6]) this.pending.tacticPressed = true; // LT: next tactic
+      if (rising[10]) {
+        // L3: skill move where the left stick points
+        this.pending.skillPressed = true;
+        this.pending.skillDir = null;
+      }
 
       const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');
       this.padShootHeld = Boolean(nowBtns[2]);

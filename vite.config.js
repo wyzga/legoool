@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 // Game version (start screen, bottom-right): package.json "version" + the commit it was built from.
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -134,5 +135,12 @@ export default defineConfig({
   },
   build: {
     target: 'es2020',
+    rollupOptions: {
+      // pad.html: the phone's pad page ("Telefon jako pad", src/pad/padMain.js), a small page of its own
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        pad: fileURLToPath(new URL('./pad.html', import.meta.url)),
+      },
+    },
   },
 });

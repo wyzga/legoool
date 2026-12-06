@@ -14,6 +14,7 @@ import { mountLiveMinifig } from './liveMinifig.js';
 import { WISLA_CREST_URL, escapeHtml, getSurname, isGoalkeeperPlayer } from './playerHelpers.js';
 import { isSantaSeason } from '../scene/santaHat.js';
 import { t } from '../i18n.js';
+import { listGamepads } from '../game/virtualPads.js';
 
 const HOLD_MS = 3000;
 const OUT_MS = 450;
@@ -135,7 +136,7 @@ export function playVersusCard({ config, audio = null } = {}) {
     const padBase = new Set();
     const pads = () => {
       try {
-        return [...(navigator.getGamepads?.() || [])].filter(Boolean);
+        return listGamepads();
       } catch {
         return [];
       }

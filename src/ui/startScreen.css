@@ -1406,3 +1406,26 @@
     animation: none;
   }
 }
+
+/* TELEFON JAKO PAD button (phonePadPanel.js): green dot while a phone is paired; not on a phone itself */
+.sm-phone-btn.is-linked {
+  border-color: rgba(70, 210, 122, 0.7);
+}
+
+.sm-phone-btn.is-linked::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: #46d27a;
+  box-shadow: 0 0 8px rgba(70, 210, 122, 0.8);
+}
+
+body.is-touch .sm-phone-btn {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .sm-phone-btn > span {
+    display: none;
+  }
+}

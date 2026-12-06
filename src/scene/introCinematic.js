@@ -25,6 +25,7 @@ import { createInflatableTunnel } from './introProps.js';
 import { dressReferee, pickRefereeData } from './refereeVisual.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t } from '../i18n.js';
+import { listGamepads } from '../game/virtualPads.js';
 
 const ANTHEM_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.mp3`;
 const CUES_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.json`;
@@ -704,7 +705,7 @@ export class IntroCinematic {
 
   _capturePadBaseline() {
     this._padPrev.clear();
-    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = listGamepads();
     for (const pad of pads || []) {
       if (!pad) continue;
       this._padPrev.set(pad.index, [Boolean(pad.buttons?.[0]?.pressed), Boolean(pad.buttons?.[9]?.pressed)]);
@@ -714,7 +715,7 @@ export class IntroCinematic {
   _pollGamepad() {
     let pads;
     try {
-      pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      pads = listGamepads();
     } catch {
       return;
     }

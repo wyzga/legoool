@@ -13,6 +13,12 @@
         var link = document.querySelector('link[rel="manifest"]');
         if (!link) return;
         var dir = new URL('.', link.href).pathname;
+        // "Telefon jako pad": the short address (…/?pad) opens the phone's pad page, not the whole game
+        if (/[?&]pad(=|&|$)/.test(location.search)) {
+          var code = /[?&]pad=([A-Za-z0-9]{1,8})/.exec(location.search);
+          location.replace(dir + 'pad.html' + (code ? '?c=' + code[1] : ''));
+          return;
+        }
         if (dir !== '/' && location.pathname.indexOf(dir) !== 0) link.href = dir + 'manifest-root.webmanifest';
       })();
     </script>
