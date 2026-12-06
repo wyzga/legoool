@@ -316,6 +316,15 @@ export class LegoNightWorld {
             yawConvention: this.yawConvention,
             match: matchState,
           });
+          // a boot dug in (hard cut, sudden stop, first step): turf flies the way he was going
+          const plant = visual.plantFx;
+          if (plant && !matchState.paused) {
+            const sp = Math.hypot(pState.vel?.x || 0, pState.vel?.z || 0);
+            const back = plant.push ? -1 : 1; // pushing off: it flies out behind him
+            const ux = sp > 0.5 ? (pState.vel.x / sp) * back : -Math.sin(pState.yaw || 0);
+            const uz = sp > 0.5 ? (pState.vel.z / sp) * back : -Math.cos(pState.yaw || 0);
+            this.brickFx.footPlant(pState.pos.x, pState.pos.z, ux, uz, plant.k);
+          }
           if (this.hideDecor || Number.isFinite(matchState.fullTimeT)) {
             // goal replay (replay.js) / full-time ceremony: clean TV picture, no rings / name tags
             visual.controlRingGroup.visible = false;

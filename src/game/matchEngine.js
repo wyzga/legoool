@@ -20,6 +20,7 @@ import {
   CONTROL_TUNING,
   FEEL_TUNING,
   PACE_TUNING,
+  MOVE_TUNING,
   PRESS_TUNING,
   getPlayerStats,
 } from './constants.js';
@@ -46,6 +47,7 @@ import {
   yawFromDir,
   findBestPassTarget,
   movePlayerToward,
+  brakeRun,
   assignTeamAIRoles,
   updateGoalkeeperAI,
   updateOutfieldAI,
@@ -702,7 +704,10 @@ export class MatchEngine {
       : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
     const run = top * T.THROUGH_RUN_K;
     const going = clamp((ux * target.vel.x + uz * target.vel.z) / top, 0, 1); // already running along it
-    const react = T.THROUGH_REACT_SEC * (1 - going);
+    // ...plus the time his sprint takes to build up from a jog (MOVE_TUNING.SPRINT_RATE), unless he is already going
+    const jog = PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE;
+    const build = tired ? 0 : (top - jog) / (MOVE_TUNING.SPRINT_RATE * top);
+    const react = (T.THROUGH_REACT_SEC + build) * (1 - going);
     const minX = -PITCH.HALF_LENGTH + 2.5;
     const maxX = PITCH.HALF_LENGTH - 2.5;
     const minZ = -PITCH.HALF_WIDTH + 1.8;
@@ -2047,10 +2052,8 @@ export class MatchEngine {
         isControlled: true,
       });
     } else {
-      // Crisp stop & face ball when idle
-      const brake = Math.exp(-16 * dt);
-      active.vel.x *= brake;
-      active.vel.z *= brake;
+      // Stop (a jog on the spot, a sprint takes a stride or two: MOVE_TUNING.BRAKE_*) & face the ball when idle
+      brakeRun(active, dt, true);
       active.pos.x += active.vel.x * dt;
       active.pos.z += active.vel.z * dt;
       active.speed = Math.hypot(active.vel.x, active.vel.z);

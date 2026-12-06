@@ -29,6 +29,8 @@ export const BRICK_FX = {
   SLIDE_START_COUNT: 14,
   POKE_START_COUNT: 6,
   SKID_STOP_COUNT: 9, // unsuccessful slide comes to rest
+  PLANT_COUNT_MIN: 2, // turf kicked up by a boot digging in (cut, hard stop, first step): from a light one...
+  PLANT_COUNT_MAX: 7, // ...to a full-speed plant
   // ball won & saves
   TACKLE_COUNT: 42,
   TACKLE_SLIDE_BONUS: 20,
@@ -350,6 +352,28 @@ export class BrickBurst {
         this._randKind()
       );
     }
+  }
+
+  /**
+   * A boot digs into the turf: a hard cut, a sudden stop or the first step of a run (playerMesh plantFx).
+   * A few small turf studs fly the way he was going (dx, dz: unit vector), k 0..1 = how hard.
+   */
+  footPlant(x, z, dx, dz, k = 1) {
+    const n = BRICK_FX.PLANT_COUNT_MIN + (BRICK_FX.PLANT_COUNT_MAX - BRICK_FX.PLANT_COUNT_MIN) * Math.max(0, Math.min(1, k));
+    this._burst({
+      x: x + dx * 0.35,
+      z: z + dz * 0.35,
+      y: 0.06,
+      dx,
+      dz,
+      fwd: 0.7,
+      count: n,
+      speed: [1.6 + 1.6 * k, 3.2 + 3.4 * k],
+      up: [1.8 + 1.2 * k, 3.4 + 2.6 * k],
+      palette: [PALETTE.turf],
+      scale: [0.42, 0.72],
+      life: [0.4, 0.75],
+    });
   }
 
   _ring(x, z, radius, hex, flash = 1) {

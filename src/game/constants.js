@@ -592,6 +592,35 @@ export const PACE_TUNING = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
+// MOVE_TUNING: the weight of a run (ai.steerRun, every outfielder: the human's and the AI's alike).
+// The first step stays instant (below FREE_SPEED he sets off in any direction at once, at the old
+// PACE_TUNING.ACCEL_* blend); everything after it depends on how fast he is going:
+//   - up to his jog speed he accelerates as before, the sprint on top of it builds up (SPRINT_RATE)
+//   - the run direction turns at a limited rate: tight at a jog, a wide arc flat out (more so with the ball)
+//   - a sharp change of direction costs speed (CUT_FROM..CUT_FULL); beyond CUT_FULL he plants and brakes
+//     (BRAKE_*) before he goes the other way, so a sprinting man overruns a cut by a good metre
+//   - his body turns toward where he wants to go ahead of the run itself (FACE_LEAD)
+// Jogging is as nimble as it was; sprinting is fast but committed. Top speeds are unchanged (PACE_TUNING).
+// ---------------------------------------------------------------------------
+export const MOVE_TUNING = Object.freeze({
+  FREE_SPEED: 2.4, // u/s
+  SPRINT_RATE: 3.4, // 1/s: the share of the speed above the jog closes this fast (x agility): ~0.6 s to full sprint
+  EASE_RATE: 6, // 1/s: easing off (sprint released, speed lost in a wide turn)
+  BRAKE_CONTROLLED: 32, // u/s^2: hard stop (stick released) / plant before a reversal
+  BRAKE_AI: 30,
+  TURN_FREE: 30, // rad/s the run direction can turn at FREE_SPEED...
+  TURN_JOG: 12, // ...at his jog speed (90 deg in ~0.13 s)...
+  TURN_SPRINT: 6.4, // ...and flat out (a ~1.4 u radius: he arcs instead of turning on the spot)
+  BALL_TURN_JOG: 0.92, // x with the ball at his feet
+  BALL_TURN_SPRINT: 0.8,
+  AGILITY_MIN: 0.92, // turn rate / sprint build-up x (AGILITY_MIN + paceNorm * AGILITY_PACE)
+  AGILITY_PACE: 0.16,
+  CUT_FROM: 0.87, // rad (50 deg): turns sharper than this start to cost speed...
+  CUT_FULL: 2.62, // ...at 150 deg and beyond: a full plant (and no turning while he brakes)
+  FACE_LEAD: 0.6, // share of the way from the run direction to the wanted one that his body faces
+});
+
+// ---------------------------------------------------------------------------
 // PRESS_TUNING: pressing, tackling and interceptions (calmer, more readable duels).
 // Per-difficulty values (aiPressRange, aiTackleRange, aiTackleCooldown, aiLungeChance, aiEngageSec,
 // aiInterceptChance) live in DIFFICULTY; adaptiveAi.js nudges them when blue trails.

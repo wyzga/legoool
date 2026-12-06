@@ -428,7 +428,7 @@ export const ANIM_TUNING = {
   HIP_YAW_RUN: 0.1,
   TURN_LEAN_K: 0.011, // roll = -turnRate (velocity heading, rad/s) * speed * K
   TURN_LEAN_MAX: 0.36,
-  ACCEL_LEAN_K: 0.006,
+  ACCEL_LEAN_K: 0.008, // pitch = acceleration along his facing (u/s^2) * K: into the sprint, back on the brakes
   BRAKE_DECEL: 22, // u/s^2 deceleration that triggers the plant-and-stop pose
   DRIBBLE_TOUCH: 0.32, // extra forward poke of the strong foot once per stride while carrying
   // Facing: critically damped spring toward the engine yaw, with a turn-rate cap
@@ -436,7 +436,7 @@ export const ANIM_TUNING = {
   YAW_MAX_RATE: 9, // rad/s
   YAW_OMEGA_CUT: 28, // ...during a sharp cut
   YAW_MAX_CUT: 20,
-  CUT_ANGLE: 1.95, // rad between the facing and the new heading that triggers a plant-and-cut
+  CUT_ANGLE: 1.7, // rad between the facing and the new heading that triggers a plant-and-cut
   CUT_MIN_SPEED: 3.8, // u/s (peak speed just before)
   HEAD_LEAD: 0.75, // the head turns ahead of the body by this share of the remaining turn
   // Turning on the spot: above this facing turn rate (rad/s) a standing player steps round instead of
@@ -1501,6 +1501,11 @@ export class LegoPlayerVisual {
     this._turnRate = 0;
     this._prevHeading = null;
     this._accel = 0;
+    this._accX = 0; // smoothed world-space acceleration (the body leans into it)
+    this._accZ = 0;
+    this._prevVx = null;
+    this._prevVz = null;
+    this.plantFx = null; // { k: 0..1 } in the frame a boot digs in (cut / hard stop / first step): turf flies (world.js)
     this._prevSpeed = 0;
     this._peakSpeed = 0;
     this._sprintW = 0;
@@ -1708,6 +1713,10 @@ export class LegoPlayerVisual {
 
     if (teleported) {
       this._prevHeading = null; // kickoff resets etc. are not turns
+      this._prevVx = null; // ...nor accelerations
+      this._prevVz = null;
+      this._accX = 0;
+      this._accZ = 0;
       this._prevAirY = py;
       this._airPeakY = py > 0.04 ? py : 0;
       this._landT = 0;
@@ -1848,6 +1857,7 @@ export class LegoPlayerVisual {
     this._clock += step;
     const clk = this._clock;
     this.dribbleTouchK = 0; // set again by _gait while it runs the dribble touch
+    this.plantFx = null;
 
     const speed = Number.isFinite(state.speed) ? state.speed : Math.hypot(state.vel?.x || 0, state.vel?.z || 0);
     const anim = (state.animState || 'idle').toLowerCase();
@@ -1885,6 +1895,15 @@ export class LegoPlayerVisual {
     this._turnRate += (THREE.MathUtils.clamp(turnRaw, -12, 12) - this._turnRate) * (1 - Math.exp(-12 * step));
     const accRaw = (speed - this._prevSpeed) / step;
     this._accel += (THREE.MathUtils.clamp(accRaw, -90, 90) - this._accel) * (1 - Math.exp(-14 * step));
+    // ...and the acceleration itself (world space): braking into a plant he leans back, driving out of it
+    // (already facing the new way while the momentum still carries him) he leans into the new direction
+    if (this._prevVx !== null && step > 1e-5) {
+      const k = 1 - Math.exp(-14 * step);
+      this._accX += (THREE.MathUtils.clamp((vx - this._prevVx) / step, -90, 90) - this._accX) * k;
+      this._accZ += (THREE.MathUtils.clamp((vz - this._prevVz) / step, -90, 90) - this._accZ) * k;
+    }
+    this._prevVx = vx;
+    this._prevVz = vz;
     this._peakSpeed = Math.max(speed, this._peakSpeed - 10 * step);
 
     let ballDist = Infinity;
@@ -2115,8 +2134,9 @@ export class LegoPlayerVisual {
       P.head += THREE.MathUtils.clamp(this._turnRate * 0.07, -0.45, 0.45) * turnK;
       // Lean into acceleration, back when braking
       if (live) {
-        P.pitch += THREE.MathUtils.clamp(this._accel * T.ACCEL_LEAN_K, -0.16, 0.12);
-        P.lean += THREE.MathUtils.clamp(this._accel * 0.004, -0.06, 0.08);
+        const accF = this._accX * fX + this._accZ * fZ; // along his facing
+        P.pitch += THREE.MathUtils.clamp(accF * T.ACCEL_LEAN_K, -0.18, 0.15);
+        P.lean += THREE.MathUtils.clamp(accF * 0.005, -0.06, 0.09);
       }
       // Sharp change of direction at speed: plant-and-cut (also speeds up the facing spring)
       const velErr = speed > 1 ? wrapAngleDiff(Math.atan2(vx, vz), this.curYaw) : 0;
@@ -2137,6 +2157,7 @@ export class LegoPlayerVisual {
         const d = Math.abs(this._yawErr) > 0.3 ? this._yawErr : velErr;
         this._cut = { t: 0, dir: d >= 0 ? 1 : -1 };
         this._brakeT = 0;
+        this.plantFx = { k: clamp01(this._peakSpeed / 9) };
       }
       if (this._cut) {
         const ct = this._cut;
@@ -2151,6 +2172,7 @@ export class LegoPlayerVisual {
       // Hard stop: plant the lead boot, sit into the trailing knee, arms out
       if (live && !this._cut && this._accel < -T.BRAKE_DECEL && speed < 7 && speed > 0.3 && this._peakSpeed > 5.5 && this._brakeT <= 0) {
         this._brakeT = 0.36;
+        this.plantFx = { k: clamp01(this._peakSpeed / 9) * 0.8 };
       }
       if (this._brakeT > 0) {
         this._brakeT -= step;
@@ -2163,7 +2185,10 @@ export class LegoPlayerVisual {
         this._mix(P, act, smoothstep(0, 0.14, this._brakeT) * 0.85);
       }
       // Explosive first step out of a standstill
-      if (live && this._prevSpeed < 1.5 && speed >= 1.5 && this._accel > 10) this._burstT = 0.26;
+      if (live && this._prevSpeed < 1.5 && speed >= 1.5 && this._accel > 10) {
+        this._burstT = 0.26;
+        if (state.isControlled) this.plantFx = { k: 0.3, push: true }; // (only under the player's own man: his input, his feedback)
+      }
       if (this._burstT > 0) {
         this._burstT -= step;
         const w = Math.sin(clamp01(this._burstT / 0.26) * Math.PI);

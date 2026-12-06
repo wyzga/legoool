@@ -7,7 +7,7 @@
 //   ball carrier while 1 covers and others mark), progressive passing upfield, dribbling around tackles,
 //   and accurate shooting inside range scaled by difficulty!
 
-import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, PRESS_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
+import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, MOVE_TUNING, PRESS_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
 import { tacticOf, TACTIC_PRESS } from './tactics.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
@@ -281,35 +281,36 @@ export function movePlayerToward(
     isSprintingNow = canSprint && slowDown > 0.72;
   }
 
-  // Responsive arcade-sim acceleration with realistic high-speed turning inertia
-  let accel = (isControlled ? P.ACCEL_CONTROLLED : P.ACCEL_AI) * gkMult * WEATHER_RULES.accel; // snow: slower to get going
-  if (!smoothArrive) {
-    const curSp = Math.hypot(player.vel.x, player.vel.z);
-    const desSp = Math.hypot(desiredVx, desiredVz);
-    if (curSp > 4.2 && desSp > 1.0) {
-      const align = (player.vel.x * desiredVx + player.vel.z * desiredVz) / (curSp * desSp);
-      if (align < 0.35) {
-        // Sharp cut / 180-degree reversal at speed carries realistic physical weight (nimbler high-PAC players pivot faster)
-        const cutFrac = clamp((0.35 - align) / 1.35, 0, 1);
-        const agility = 0.88 + paceNorm * 0.22;
-        accel *= Math.max(0.55, 1 - (cutFrac * (isControlled ? 0.24 : 0.34)) / agility);
+  const accel = (isControlled ? P.ACCEL_CONTROLLED : P.ACCEL_AI) * gkMult * WEATHER_RULES.accel; // snow: slower to get going
+  const desSp = Math.hypot(desiredVx, desiredVz);
+  const plain = smoothArrive || player.isGK; // keepers keep their old footwork (set position, rush, smother)
+  if (plain) {
+    // a plain blend toward the wanted velocity
+    const blend = 1 - Math.exp(-accel * dt * 0.45);
+    let dvx = (desiredVx - player.vel.x) * blend;
+    let dvz = (desiredVz - player.vel.z) * blend;
+    if (maxAccel > 0) {
+      // no instant velocity snaps (a keeper re-setting his feet, not a hovercraft)
+      const dv = Math.hypot(dvx, dvz);
+      const cap = maxAccel * WEATHER_RULES.accel * dt;
+      if (dv > cap) {
+        dvx *= cap / dv;
+        dvz *= cap / dv;
       }
     }
+    player.vel.x += dvx;
+    player.vel.z += dvz;
+  } else {
+    // Outfield runs carry weight: sprint build-up, speed-dependent turning, a plant before a reversal
+    steerRun(player, desiredVx, desiredVz, desSp, dt, {
+      startRate: accel * 0.45,
+      jogSpeed,
+      sprintSpeed,
+      jogTop: jogSpeed * (player.hasBall ? P.DRIBBLE_JOG : 1),
+      paceNorm,
+      isControlled,
+    });
   }
-  const blend = 1 - Math.exp(-accel * dt * 0.45);
-  let dvx = (desiredVx - player.vel.x) * blend;
-  let dvz = (desiredVz - player.vel.z) * blend;
-  if (maxAccel > 0) {
-    // no instant velocity snaps (a keeper re-setting his feet, not a hovercraft)
-    const dv = Math.hypot(dvx, dvz);
-    const cap = maxAccel * WEATHER_RULES.accel * dt;
-    if (dv > cap) {
-      dvx *= cap / dv;
-      dvz *= cap / dv;
-    }
-  }
-  player.vel.x += dvx;
-  player.vel.z += dvz;
 
   // Integrate position
   player.pos.x += player.vel.x * dt;
@@ -342,7 +343,19 @@ export function movePlayerToward(
     const fy = yawFromDir(facePoint.x - player.pos.x, facePoint.z - player.pos.z, player.yaw);
     player.yaw = lerpAngle(player.yaw, fy, 1 - Math.exp(-12 * dt));
   } else if (player.speed > 0.35) {
-    const moveYaw = yawFromDir(player.vel.x, player.vel.z, player.yaw);
+    // He faces his run, and turns toward where he wants to go ahead of it (MOVE_TUNING.FACE_LEAD): the
+    // body answers the stick at once while the momentum still carries him
+    let hx = player.vel.x / player.speed;
+    let hz = player.vel.z / player.speed;
+    if (!plain && desSp > jogSpeed * 0.5) {
+      const wx = desiredVx / desSp;
+      const wz = desiredVz / desSp;
+      const dot = hx * wx + hz * wz;
+      const lead = MOVE_TUNING.FACE_LEAD + (1 - MOVE_TUNING.FACE_LEAD) * clamp(-dot / 0.7, 0, 1);
+      hx += (wx - hx) * lead;
+      hz += (wz - hz) * lead;
+    }
+    const moveYaw = yawFromDir(hx, hz, player.yaw);
     player.yaw = lerpAngle(player.yaw, moveYaw, 1 - Math.exp(-15 * dt));
   } else if (facePoint) {
     const fy = yawFromDir(facePoint.x - player.pos.x, facePoint.z - player.pos.z, player.yaw);
@@ -368,6 +381,95 @@ export function movePlayerToward(
       player.animState = 'run';
     }
   }
+}
+
+/**
+ * The weight of an outfielder's run (MOVE_TUNING). desVx / desVz: the velocity he wants (desSp its length).
+ *  - no target: a hard brake to a stop
+ *  - below FREE_SPEED: he sets off in any direction at once (blend at startRate)
+ *  - above it: the run direction turns at a rate that falls with the speed (and with the ball), the speed
+ *    itself builds fast up to his jog and slower beyond it, and a sharp turn costs speed: past CUT_FULL
+ *    he keeps his line and brakes until he can set off the other way
+ */
+function steerRun(player, desVx, desVz, desSp, dt, { startRate, jogSpeed, sprintSpeed, jogTop, paceNorm, isControlled }) {
+  const M = MOVE_TUNING;
+  const wx = WEATHER_RULES.accel;
+  const vx = player.vel.x;
+  const vz = player.vel.z;
+  const cur = Math.hypot(vx, vz);
+  if (desSp < 0.05) {
+    brakeRun(player, dt, isControlled);
+    return;
+  }
+  const startBlend = 1 - Math.exp(-startRate * dt);
+  if (cur < M.FREE_SPEED) {
+    // first step: straight toward the wanted direction (the sprint share is added once he is running)
+    const k = Math.min(desSp, jogTop * 1.08) / desSp;
+    player.vel.x += (desVx * k - vx) * startBlend;
+    player.vel.z += (desVz * k - vz) * startBlend;
+    return;
+  }
+  let hx = vx / cur;
+  let hz = vz / cur;
+  const dx = desVx / desSp;
+  const dz = desVz / desSp;
+  const ang = Math.acos(clamp(hx * dx + hz * dz, -1, 1));
+  const agility = M.AGILITY_MIN + paceNorm * M.AGILITY_PACE;
+
+  // Run direction: turns toward the wanted one, tighter the slower he goes
+  if (ang > 1e-4) {
+    let rate;
+    let ballK = 1;
+    if (cur <= jogSpeed) {
+      const u = clamp((cur - M.FREE_SPEED) / Math.max(0.1, jogSpeed - M.FREE_SPEED), 0, 1);
+      rate = M.TURN_FREE + (M.TURN_JOG - M.TURN_FREE) * u;
+      if (player.hasBall) ballK = 1 + (M.BALL_TURN_JOG - 1) * u;
+    } else {
+      const u = clamp((cur - jogSpeed) / Math.max(0.1, sprintSpeed - jogSpeed), 0, 1);
+      rate = M.TURN_JOG + (M.TURN_SPRINT - M.TURN_JOG) * u;
+      if (player.hasBall) ballK = M.BALL_TURN_JOG + (M.BALL_TURN_SPRINT - M.BALL_TURN_JOG) * u;
+    }
+    // planting for a reversal: he holds his line while he brakes
+    const plant = 1 - clamp((ang - (M.CUT_FULL - 0.45)) / 0.45, 0, 1);
+    const turn = Math.min(ang, rate * ballK * agility * wx * plant * dt);
+    if (turn > 0) {
+      const s = (hx * dz - hz * dx >= 0 ? 1 : -1) * Math.sin(turn);
+      const c = Math.cos(turn);
+      const nx = hx * c - hz * s;
+      hz = hx * s + hz * c;
+      hx = nx;
+    }
+  }
+
+  // Speed: a sharp turn costs some of it, a reversal all of it
+  const cutT = clamp((ang - M.CUT_FROM) / (M.CUT_FULL - M.CUT_FROM), 0, 1);
+  const target = desSp * (1 - cutT * cutT * (3 - 2 * cutT));
+  let sp = cur;
+  if (target > sp) {
+    if (sp < jogTop) sp += (Math.min(target, jogTop * 1.08) - sp) * startBlend;
+    else sp += (target - sp) * (1 - Math.exp(-M.SPRINT_RATE * agility * wx * dt));
+  } else if (target > sp * 0.5) {
+    sp += (target - sp) * (1 - Math.exp(-M.EASE_RATE * dt));
+  } else {
+    const brake = (isControlled ? M.BRAKE_CONTROLLED : M.BRAKE_AI) * wx;
+    sp = Math.max(target, sp - brake * dt);
+  }
+  player.vel.x = hx * sp;
+  player.vel.z = hz * sp;
+}
+
+/** Hard brake along his own line (stick released, arrived): a sprint takes a stride or two to stop. */
+export function brakeRun(player, dt, isControlled = false) {
+  const cur = Math.hypot(player.vel.x, player.vel.z);
+  const drop = (isControlled ? MOVE_TUNING.BRAKE_CONTROLLED : MOVE_TUNING.BRAKE_AI) * WEATHER_RULES.accel * dt;
+  if (cur <= drop || cur < 0.05) {
+    player.vel.x = 0;
+    player.vel.z = 0;
+    return;
+  }
+  const k = (cur - drop) / cur;
+  player.vel.x *= k;
+  player.vel.z *= k;
 }
 
 /**
