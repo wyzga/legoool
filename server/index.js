@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { MatchRoom } from './room.js';
+import { MatchRoom, cleanName } from './room.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -49,6 +49,7 @@ const CMD_RATE = 4; // room / lobby commands per socket per s
 const CMD_BURST = 12;
 const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
 const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
+const MAX_BUFFERED = 1.5 * 1024 * 1024; // bytes queued for one socket (room.js has the same cap)
 const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
 const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'update_lobby', 'rematch', 'leave_room']);
 // Browsers send Origin: only the game's own pages may open a socket (other tools send none)
@@ -73,9 +74,28 @@ function clientIp(req) {
   return viaProxy && typeof fwd === 'string' && fwd ? fwd.trim().slice(0, 64) : peer;
 }
 
+/**
+ * The key the per-address limits count by: the IPv4 address, or an IPv6 address's /64 (one customer
+ * gets a whole /64 or more, so counting single IPv6 addresses would limit nothing).
+ */
+function ipKey(ip) {
+  if (typeof ip !== 'string' || !ip.includes(':')) return ip || '';
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (mapped) return mapped[1];
+  const bare = ip.split('%')[0].toLowerCase();
+  const [head, tail] = bare.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const full = bare.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  if (full.length < 4) return bare;
+  return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
 function originAllowed(origin) {
   if (!origin) return true;
   if (ALLOWED_ORIGINS.has(origin)) return true;
+  // a page served from localhost: development only (both systemd units run with NODE_ENV=production)
+  if (process.env.NODE_ENV === 'production') return false;
   try {
     const host = new URL(origin).hostname;
     return host === 'localhost' || host === '127.0.0.1';
@@ -145,6 +165,7 @@ function generateRoomCode() {
 
 function sendJson(ws, payload) {
   if (!ws || ws.readyState !== 1) return;
+  if (ws.bufferedAmount > MAX_BUFFERED) return void ws.terminate(); // it stopped reading: no unbounded queue
   try {
     ws.send(JSON.stringify(payload));
   } catch {
@@ -258,7 +279,7 @@ const wss = new WebSocketServer({
   verifyClient: ({ origin, req }, done) => {
     if (!originAllowed(origin)) return done(false, 403, 'Forbidden');
     if (wss.clients.size >= MAX_CONNECTIONS) return done(false, 503, 'Server busy');
-    if ((connPerIp.get(clientIp(req)) || 0) >= MAX_CONN_PER_IP) return done(false, 429, 'Too many connections');
+    if ((connPerIp.get(ipKey(clientIp(req))) || 0) >= MAX_CONN_PER_IP) return done(false, 429, 'Too many connections');
     return done(true);
   },
   perMessageDeflate: {
@@ -273,7 +294,7 @@ wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws._ctx = null; // { room, team, token } (team re-resolved per message: seatOf)
   ws._name = 'Kibic';
-  ws._ip = clientIp(req);
+  ws._ip = ipKey(clientIp(req));
   ws._msgBucket = { tokens: MSG_BURST, at: Date.now() };
   ws._cmdBucket = { tokens: CMD_BURST, at: Date.now() };
   ws._dropped = 0;
@@ -349,7 +370,7 @@ function handleMessage(ws, msg, now) {
       return;
 
     case 'hello': {
-      const name = wireText(msg.name, 18);
+      const name = cleanName(msg.name);
       if (name) ws._name = name;
       const code = wireText(msg.code, 8).toUpperCase();
       const token = wireText(msg.token, 64);
@@ -377,7 +398,7 @@ function handleMessage(ws, msg, now) {
         return;
       }
       if (refuseIfFull(ws)) return;
-      ws._name = wireText(msg.name, 18) || ws._name;
+      ws._name = cleanName(msg.name) || ws._name;
       const code = generateRoomCode();
       const room = new MatchRoom({
         code,
@@ -417,7 +438,7 @@ function handleMessage(ws, msg, now) {
         return;
       }
       if (room.playerCount < 2 && refuseIfFull(ws)) return;
-      ws._name = wireText(msg.name, 18) || ws._name;
+      ws._name = cleanName(msg.name) || ws._name;
       const slot = room.addPlayer({ ws, name: ws._name });
       if (!slot) {
         sendJson(ws, { type: 'error', code: 'ROOM_FULL', message: 'Ten pokój jest już pełny (2/2).' });
@@ -442,7 +463,7 @@ function handleMessage(ws, msg, now) {
         return;
       }
       if (refuseIfFull(ws)) return;
-      ws._name = wireText(msg.name, 18) || ws._name;
+      ws._name = cleanName(msg.name) || ws._name;
       quickQueue.push({ ws, name: ws._name, joinedAt: now });
       sendJson(ws, { type: 'queue_status', queued: true, position: quickQueue.length });
       pairQuickQueue();

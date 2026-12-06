@@ -65,14 +65,52 @@ function validRun(run) {
   return ['active', 'lost', 'won'].includes(run.status);
 }
 
+const goals = (v) => Math.min(99, Math.max(0, Math.trunc(Number(v)) || 0));
+
+/**
+ * The stored attempt rebuilt field by field: localStorage is shared by everything on this origin and
+ * the ladder writes these values into HTML, so nothing is taken from it as is (numbers stay numbers,
+ * no unknown keys, no markup).
+ */
+function cleanRun(run) {
+  const results = run.results.map((r, i) => ({
+    clubId: run.order[i],
+    red: goals(r?.red),
+    blue: goals(r?.blue),
+    extraTime: Boolean(r?.extraTime),
+    pens: r?.pens && typeof r.pens === 'object' ? { red: goals(r.pens.red), blue: goals(r.pens.blue) } : null,
+    win: Boolean(r?.win),
+    forfeit: r?.forfeit === 'reload' || r?.forfeit === 'quit' ? r.forfeit : null,
+    walkover: Boolean(r?.walkover),
+    xg: { red: Math.max(0, Number(r?.xg?.red) || 0), blue: Math.max(0, Number(r?.xg?.blue) || 0) },
+    scorers: (Array.isArray(r?.scorers) ? r.scorers : []).slice(0, 40).map((s) => ({
+      team: s?.team === 'blue' ? 'blue' : 'red',
+      name: String(s?.name ?? '').slice(0, 40),
+      num: String(s?.num ?? '').replace(/[^0-9]/g, '').slice(0, 2),
+      own: Boolean(s?.own),
+    })),
+  }));
+  return {
+    id: String(run.id ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 24) || 'run',
+    order: run.order.slice(),
+    results,
+    status: run.status,
+    startedAt: Number(run.startedAt) || 0,
+  };
+}
+
+function cleanPending(p) {
+  return { runId: p.runId, matchIndex: p.matchIndex, clubId: p.clubId, score: { red: goals(p.score?.red), blue: goals(p.score?.blue) }, at: Number(p.at) || 0 };
+}
+
 export class FortressRun {
   constructor() {
     const saved = readStorage();
     this.best = Math.max(0, Number(saved?.best) || 0);
     this.titles = Math.max(0, Number(saved?.titles) || 0);
     this.attempts = Math.max(0, Number(saved?.attempts) || 0);
-    this.run = validRun(saved?.run) ? saved.run : null;
-    this.pending = validPending(saved?.pending, this.run) ? saved.pending : null;
+    this.run = validRun(saved?.run) ? cleanRun(saved.run) : null;
+    this.pending = validPending(saved?.pending, this.run) ? cleanPending(saved.pending) : null;
     // a match was still in progress when the page went away: it is lost (shown on the ladder)
     this.resolvedForfeit = null;
     if (this.pending) {

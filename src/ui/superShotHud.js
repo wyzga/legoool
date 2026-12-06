@@ -3,7 +3,7 @@
 // glyphs / touch text + auto-fire countdown, cinematic letterbox, impact flash and speed lines.
 // Touch: while aiming, a drag anywhere on screen (except the action buttons) moves the reticle.
 import './superShot.css';
-import { keyCap, padGlyph, arrowKeys } from './playerHelpers.js';
+import { keyCap, padGlyph, arrowKeys, escapeHtml } from './playerHelpers.js';
 import { SHOT_CHOICE_KEYS, SHOT_CHOICE_NAMES } from '../game/superShotPaths.js';
 import { t } from '../i18n.js';
 
@@ -225,7 +225,7 @@ export class SuperShotHud {
         .map((kind, i) => {
           const k = SHOT_CHOICE_KEYS[i];
           const glyph = device === 'touch' ? '' : device === 'gamepad' ? padGlyph(k.pad, isPS) : keyCap(k.key);
-          return `<button type="button" class="ss-choice" data-choice="${i}">${glyph}<span>${SHOT_CHOICE_NAMES[kind] ? t(SHOT_CHOICE_NAMES[kind]) : kind}</span></button>`;
+          return `<button type="button" class="ss-choice" data-choice="${i}">${glyph}<span>${SHOT_CHOICE_NAMES[kind] ? t(SHOT_CHOICE_NAMES[kind]) : escapeHtml(kind)}</span></button>`;
         })
         .join('');
       box.hidden = false;

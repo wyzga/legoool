@@ -12,6 +12,7 @@ const SERVER_ERRORS = {
   ROOM_IN_PROGRESS: () => t('Mecz w tym pokoju już trwa.'),
   ROOM_FULL: () => t('Ten pokój jest już pełny (2/2).'),
   ROOM_EXPIRED: () => t('Pokój wygasł po dłuższej bezczynności.'),
+  ROOM_ERROR: () => t('Błąd serwera w tym meczu. Pokój został zamknięty.'),
 };
 
 // Server-generated default names and hyper-shot style labels (Polish on the wire) -> display text.

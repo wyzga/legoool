@@ -47,6 +47,15 @@ const txt = (...vals) => {
   }
   return '';
 };
+// A player's name from the wire: no control characters, no bidi overrides / zero-width marks (they
+// reorder or hide the text around the name on the rival's screen), one space between words; cut by
+// code points, so never half a surrogate pair.
+const NAME_JUNK = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
+export const cleanName = (v, max = 18) =>
+  typeof v === 'string' ? Array.from(v.replace(NAME_JUNK, '').replace(/\s+/g, ' ').trim()).slice(0, max).join('').trim() : '';
+// A socket that stopped reading (or a very slow line) must not make the server hold its snapshots
+// forever: 25 snapshots a second pile up in memory. Past this it is dropped (it may reconnect).
+const MAX_BUFFERED = 1.5 * 1024 * 1024;
 const numOr = (v, d) => {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   if (typeof v === 'string' && v.trim() && Number.isFinite(Number(v))) return Number(v);
@@ -98,8 +107,9 @@ function sanitizePlayer(p, fallback) {
 
 /**
  * A squad from the lobby: six different real players of the pool (the Wisła roster, or the chosen
- * Twierdza club's squad), picked by slug. Their stats, rating, look and kit come from the server's
- * own data, never from the client (no 92-everything squads); null = refused (the old squad stays).
+ * Twierdza club's squad), picked by slug. Everything about them (names, stats, rating, look, kit)
+ * comes from the server's own data, never from the client: no 92-everything squads, and no text of
+ * the sender's choosing on the rival's screen. null = refused (the old squad stays).
  */
 function sanitizeSquad(squad, fallbackSquad, pool) {
   if (!Array.isArray(squad) || squad.length < 6) return null;
@@ -113,12 +123,18 @@ function sanitizeSquad(squad, fallbackSquad, pool) {
     seen.add(slug);
     out.push(
       sanitizePlayer(
-        { ...p, stats: canon.stats, rating: canon.ovr, look: canon.look, kit: canon.kit, portrait: undefined },
+        { display: canon.display, surname: canon.surname, stats: canon.stats, rating: canon.ovr, look: canon.look, kit: canon.kit },
         fallbackSquad[i]
       )
     );
   }
   return out;
+}
+
+/** Reconnect token check without a timing side channel. */
+function sameToken(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || !a) return false;
+  return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 }
 
 const poolOf = (players) => new Map((players || []).filter((p) => p?.slug).map((p) => [p.slug, p]));
@@ -211,6 +227,8 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
   };
 }
 
+let roomCrashes = 0;
+
 export class MatchRoom {
   constructor({ code, roster, isQuickMatch = false, onEmpty = null }) {
     this.code = code;
@@ -296,7 +314,7 @@ export class MatchRoom {
     const slot = {
       team,
       token,
-      name: String(name || (team === 'red' ? 'Gospodarz' : 'Gość')).trim().slice(0, 18) || 'Kibic',
+      name: cleanName(name) || (team === 'red' ? 'Gospodarz' : 'Gość'),
       ws,
       connected: true,
       ready: false,
@@ -314,7 +332,7 @@ export class MatchRoom {
   reconnectPlayer({ ws, token }) {
     for (const team of ['red', 'blue']) {
       const slot = this.slots[team];
-      if (slot && slot.token === token) {
+      if (slot && sameToken(slot.token, token)) {
         slot.ws = ws;
         slot.connected = true;
         slot.input.reset();
@@ -385,7 +403,7 @@ export class MatchRoom {
         deadlineMs,
       });
       clearTimeout(this._forfeitTimer);
-      this._forfeitTimer = setTimeout(() => this._awardForfeit(team), RECONNECT_GRACE_MS);
+      this._forfeitTimer = setTimeout(() => this._guard(() => this._awardForfeit(team)), RECONNECT_GRACE_MS);
       return;
     }
 
@@ -447,9 +465,8 @@ export class MatchRoom {
     if (!slot || (this.status !== 'lobby' && this.status !== 'countdown')) return;
     this.lastActivity = Date.now();
 
-    if (typeof msg.name === 'string' && msg.name.trim()) {
-      slot.name = msg.name.trim().slice(0, 18);
-    }
+    const name = cleanName(msg.name);
+    if (name) slot.name = name;
     // Guest (blue) can choose Wisła Niebiescy (null) OR any Twierdza club id (before the squad: they come together)
     if (team === 'blue' && 'blueClubId' in msg) {
       this.settings.blueClubId = typeof msg.blueClubId === 'string' && CLUB_BY_ID.has(msg.blueClubId) ? msg.blueClubId : null;
@@ -521,13 +538,17 @@ export class MatchRoom {
   _startCountdown() {
     this._stopLoop();
     this.broadcast({ type: 'countdown', sec: Math.ceil(this.countdownLeft) });
-    this._loopTimer = setInterval(() => {
-      this.countdownLeft -= 0.2;
-      if (this.countdownLeft <= 0) {
-        this._stopLoop();
-        this._beginMatch();
-      }
-    }, 200);
+    this._loopTimer = setInterval(
+      () =>
+        this._guard(() => {
+          this.countdownLeft -= 0.2;
+          if (this.countdownLeft <= 0) {
+            this._stopLoop();
+            this._beginMatch();
+          }
+        }),
+      200
+    );
   }
 
   _beginMatch() {
@@ -619,7 +640,50 @@ export class MatchRoom {
     this._lastStepMs = Date.now();
     this._lastSnapshotMs = this._lastStepMs;
     this._accum = 0;
-    this._loopTimer = setInterval(() => this._tickLoop(), 16);
+    this._loopTimer = setInterval(() => this._guard(() => this._tickLoop()), 16);
+  }
+
+  /**
+   * Runs a timer callback of this room. Timers fire outside index.js's per-message try / catch: an
+   * exception there would be uncaught and stop the whole process, i.e. every match on the server.
+   * This room alone is closed instead.
+   */
+  _guard(fn) {
+    try {
+      fn();
+    } catch (err) {
+      this._crash(err);
+    }
+  }
+
+  /** This room hit an error it cannot recover from: tell both players, drop them, free the room. */
+  _crash(err) {
+    roomCrashes++;
+    if (roomCrashes <= 20 || roomCrashes % 100 === 0) {
+      console.warn(`[online] room ${this.code} closed after an error (${roomCrashes}):`, err?.stack || err);
+    }
+    for (const team of ['red', 'blue']) {
+      const slot = this.slots[team];
+      const ws = slot?.ws;
+      if (!ws) continue;
+      this._send(slot, { type: 'error', code: 'ROOM_ERROR', message: 'Błąd serwera w tym meczu. Pokój został zamknięty.' });
+      if (ws._ctx?.room === this) ws._ctx = null;
+      slot.ws = null;
+      slot.connected = false;
+      try {
+        ws.close(1011, 'room error'); // the client's own "connection lost" path takes it out of the match
+      } catch {
+        /* already closing */
+      }
+    }
+    this.slots = { red: null, blue: null };
+    try {
+      this.dispose();
+    } catch {
+      this._stopLoop();
+      this.engine = null;
+    }
+    this.onEmpty?.(this.code);
   }
 
   _tickLoop() {
@@ -745,6 +809,7 @@ export class MatchRoom {
 
   _send(slot, payload) {
     if (!slot?.ws || slot.ws.readyState !== 1) return;
+    if (slot.ws.bufferedAmount > MAX_BUFFERED) return void slot.ws.terminate();
     try {
       slot.ws.send(JSON.stringify(payload));
     } catch {
@@ -757,6 +822,10 @@ export class MatchRoom {
     for (const team of ['red', 'blue']) {
       const ws = this.slots[team]?.ws;
       if (ws && ws.readyState === 1) {
+        if (ws.bufferedAmount > MAX_BUFFERED) {
+          ws.terminate(); // 'close' follows: the seat is held for a reconnect like any dropped line
+          continue;
+        }
         try {
           ws.send(raw);
         } catch {

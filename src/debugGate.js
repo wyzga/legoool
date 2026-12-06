@@ -6,7 +6,7 @@ const DEBUG_PARAMS = ['debug', 'supershot'];
 function debugAllowed() {
   if (import.meta.env.DEV) return true;
   const { hostname, pathname } = window.location;
-  return hostname === 'localhost' || hostname === '127.0.0.1' || pathname.includes('-test/');
+  return hostname === 'localhost' || hostname === '127.0.0.1' || pathname.startsWith('/hejwislagoool-test/');
 }
 
 if (typeof window !== 'undefined' && !debugAllowed()) {

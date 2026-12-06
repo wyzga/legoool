@@ -108,6 +108,7 @@ export default {
   'Mecz w tym pokoju już trwa.': 'A match is already on in this room.',
   'Ten pokój jest już pełny (2/2).': 'This room is already full (2/2).',
   'Pokój wygasł po dłuższej bezczynności.': 'The room expired after a long idle spell.',
+  'Błąd serwera w tym meczu. Pokój został zamknięty.': 'Server error in this match. The room has been closed.',
   // server default names / hyper-shot style labels
   'Gospodarz': 'Host',
   'Gość': 'Guest',

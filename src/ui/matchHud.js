@@ -863,7 +863,7 @@ export class MatchHud {
     if (redsKey !== this._lastRedsKey) {
       this._lastRedsKey = redsKey;
       for (const team of ['red', 'blue']) {
-        const n = state.sentOffCount?.[team] ?? 0;
+        const n = Math.min(6, Math.max(0, n0(state.sentOffCount?.[team])));
         const el = this._els[`reds-${team}`];
         if (!el) continue;
         el.innerHTML = '<span class="sb-red-card"></span>'.repeat(n);
@@ -1055,7 +1055,7 @@ export class MatchHud {
       headline = winnerHeadline('blue');
       winner = 'blue';
     } else if (pens?.winner) {
-      winner = pens.winner;
+      winner = pens.winner === 'blue' ? 'blue' : 'red';
       headline = t('{winner} po karnych', { winner: winnerHeadline(winner) });
     }
 
@@ -1105,7 +1105,9 @@ export class MatchHud {
     const possR = possTotal > 0.01 ? Math.round((possSecR / possTotal) * 100) : 50;
     const possB = 100 - possR;
 
-    const statRow = (label, valR, valB, suffix = '') => {
+    const statRow = (label, rawR, rawB, suffix = '') => {
+      const valR = n0(rawR); // online these numbers come over the network: only numbers go into the markup
+      const valB = n0(rawB);
       const total = valR + valB;
       const pctR = total > 0 ? (valR / total) * 100 : 50;
       const lead = valR === valB ? '' : valR > valB ? 'lead-red' : 'lead-blue';

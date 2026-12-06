@@ -37,6 +37,9 @@ export function ratingBand(r) {
 const km = (units) => (units / 1000).toFixed(1).replace('.', DEC);
 
 // A number that counts up on reveal (data-count); the text already holds the final value
+/** A whole number for the markup, whatever came over the network. */
+const int = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0);
+
 const num = (raw, { dec = 0, suffix = '' } = {}) => {
   // online the summary comes over the network: only a real number goes into the markup
   const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
@@ -70,9 +73,11 @@ function statRow(i, label, r, b, { suffix = '', dec = 0, r2 = null, b2 = null, b
 
 function cardsValue(tm) {
   const parts = [];
-  if (tm.yellow || !tm.red) parts.push(`<span class="ms-card ms-card-y" aria-hidden="true"></span>${tm.yellow}`);
-  if (tm.red) parts.push(`<span class="ms-card ms-card-r" aria-hidden="true"></span>${tm.red}`);
-  return `<span class="ms-cards" aria-label="${t('{y} żółtych, {r} czerwonych', { y: tm.yellow, r: tm.red })}">${parts.join(' ')}</span>`;
+  const yellow = int(tm.yellow);
+  const red = int(tm.red);
+  if (yellow || !red) parts.push(`<span class="ms-card ms-card-y" aria-hidden="true"></span>${yellow}`);
+  if (red) parts.push(`<span class="ms-card ms-card-r" aria-hidden="true"></span>${red}`);
+  return `<span class="ms-cards" aria-label="${t('{y} żółtych, {r} czerwonych', { y: yellow, r: red })}">${parts.join(' ')}</span>`;
 }
 
 function renderTeamStats(sum) {
@@ -135,10 +140,10 @@ function renderLineup(sum, team, motmId) {
             ${isMotm ? `<span class="ms-motm-mark" title="${t('Gracz meczu')}">${t('GM')}</span>` : ''}${marks.join('')}
             <abbr class="ms-role" title="${ROLE_LABELS[p.role] || ''}">${ROLE_CODES[p.role] || ''}</abbr>
           </th>
-          <td class="ms-c-n${s.goals ? ' has' : ''}">${s.goals}</td>
-          <td class="ms-c-n${s.assists ? ' has' : ''}">${s.assists}</td>
-          <td class="ms-c-n">${p.role === 'GK' ? `<span title="${t('Obrony')}">${s.saves}</span>` : s.tacklesWon + s.interceptions}</td>
-          <td class="ms-c-n ms-c-pass">${p.passAcc == null ? '–' : `${p.passAcc}%`}</td>
+          <td class="ms-c-n${int(s.goals) ? ' has' : ''}">${int(s.goals)}</td>
+          <td class="ms-c-n${int(s.assists) ? ' has' : ''}">${int(s.assists)}</td>
+          <td class="ms-c-n">${p.role === 'GK' ? `<span title="${t('Obrony')}">${int(s.saves)}</span>` : int(s.tacklesWon) + int(s.interceptions)}</td>
+          <td class="ms-c-n ms-c-pass">${p.passAcc == null ? '–' : `${int(p.passAcc)}%`}</td>
           <td class="ms-c-rating">${ratingBadge(p.rating)}</td>
         </tr>`;
     })

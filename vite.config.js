@@ -71,12 +71,59 @@ function pwaServiceWorker() {
   };
 }
 
+// Content-Security-Policy as a <meta> in the built index.html (build only: the dev server needs its own
+// inline scripts and WebSocket). The page may run only its own script files and the inline scripts that
+// are in index.html at build time (allowed by their sha256), so markup that slips into the page (a
+// tampered save, a rival's text) cannot run code or send anything to another site.
+//   - 'wasm-unsafe-eval': the meshopt decoder of the 3D models is WebAssembly; 'unsafe-eval' is there
+//     only for Safari before 16, which knows no other switch for WebAssembly (the game has no eval())
+//   - style 'unsafe-inline': the HUD writes style="" attributes (bar widths, kit colours)
+//   - blob: / data: the model textures and sounds decoded by three.js / Web Audio
+//   - ws://localhost:3223: the local game server when a build is previewed on this machine
+// Clickjacking (frame-ancestors) cannot be set from a <meta>: nginx sends it (deploy/vps).
+function cspMeta() {
+  const WS_HOSTS = ['wss://gol.wislakrakow.com', 'wss://hejwislagoool.pl', 'wss://web.wyzga.com', 'ws://localhost:3223', 'ws://127.0.0.1:3223'];
+  return {
+    name: 'hwg-csp-meta',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const hashes = [];
+        // the browser hashes the script text after turning CRLF into LF
+        for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+          const hash = createHash('sha256').update(m[1].replace(/\r\n?/g, '\n'), 'utf8').digest('base64');
+          hashes.push(`'sha256-${hash}'`);
+        }
+        const policy = [
+          "default-src 'self'",
+          `script-src 'self' ${[...new Set(hashes)].join(' ')} 'wasm-unsafe-eval' 'unsafe-eval'`,
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' data: https://fonts.gstatic.com",
+          "img-src 'self' data: blob:",
+          "media-src 'self' data: blob:",
+          `connect-src 'self' data: blob: ${WS_HOSTS.join(' ')}`,
+          "worker-src 'self'",
+          "manifest-src 'self'",
+          "frame-src 'self'",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "form-action 'self'",
+        ].join('; ');
+        const slot = '<meta charset="UTF-8" />';
+        if (!html.includes(slot)) this.error(`index.html: ${slot} not found (the CSP goes right after it)`);
+        return html.replace(slot, () => `${slot}\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`);
+      },
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_BUILD__: JSON.stringify(build),
   },
-  plugins: [pwaServiceWorker()],
+  plugins: [pwaServiceWorker(), cspMeta()],
   server: {
     port: 5173,
     strictPort: false,
