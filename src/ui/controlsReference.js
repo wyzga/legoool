@@ -1,10 +1,13 @@
-import { keyCap, arrowKeys, padGlyph } from './playerHelpers.js';
+import './rulesPanel.css';
+import { keyCap, arrowKeys, padGlyph, icon } from './playerHelpers.js';
 import { t } from '../i18n.js';
 
-// Shared control reference used by both the Start Screen ("STEROWANIE") and the in-match Pause menu.
+// Shared control reference: the Start Screen's STEROWANIE panel (renderControlsPanel, tabs in the
+// "Jak grać" style of rulesPanel.js) and the in-match Pause menu (renderControlsTableHtml, every group).
 // kb: keyboard keys, pad: logical (Xbox-layout) pad buttons; 'a+b' = combo (hold first, press second).
 export const CONTROL_GROUPS = [
   {
+    id: 'move',
     title: t('Ruch'),
     rows: [
       { label: t('Bieg'), kb: ['@arrows'], pad: ['ls', 'dpad'] },
@@ -12,6 +15,7 @@ export const CONTROL_GROUPS = [
     ],
   },
   {
+    id: 'ball',
     title: t('Z piłką'),
     rows: [
       { label: t('Podanie (również z pierwszej piłki)'), kb: ['S'], pad: ['a'] },
@@ -31,6 +35,7 @@ export const CONTROL_GROUPS = [
     ],
   },
   {
+    id: 'defend',
     title: t('Bez piłki'),
     rows: [
       { label: t('Odbiór stojący (szybki wypad)'), kb: ['D', t('Spacja')], pad: ['x'] },
@@ -42,6 +47,7 @@ export const CONTROL_GROUPS = [
     ],
   },
   {
+    id: 'match',
     title: t('Mecz'),
     rows: [
       { label: t('Taktyka: normalnie, pressing, kontra, autobus'), kb: ['T'], pad: ['lt'] },
@@ -50,6 +56,14 @@ export const CONTROL_GROUPS = [
       { label: t('Pauza'), kb: ['Esc', 'P'], pad: ['start'] },
     ],
   },
+];
+
+// STEROWANIE tabs: the basics first (four keys, big), then the full reference in three parts
+export const CONTROL_TABS = [
+  { id: 'basics', label: t('Podstawy'), icon: 'pad' },
+  { id: 'ball', label: t('Z piłką'), icon: 'ball', groups: ['ball'] },
+  { id: 'defend', label: t('Bez piłki'), icon: 'shield', groups: ['defend'] },
+  { id: 'match', label: t('Ruch i mecz'), icon: 'bolt', groups: ['move', 'match'] },
 ];
 
 function renderKbToken(key) {
@@ -75,15 +89,21 @@ function renderPadToken(btn, isPlayStation) {
   return padGlyph(b, isPlayStation);
 }
 
-export function renderControlsTableHtml({ padActive = false, isPlayStation = false } = {}) {
+/**
+ * The reference as a table, one section per group (all of them, or only `groups` by id).
+ * The column of the device in use is lit, the other one dimmed.
+ */
+export function renderControlsTableHtml({ padActive = false, isPlayStation = false, groups = null } = {}) {
   const kbCell = (keys) => (keys.length ? keys.map(renderKbToken).join('<span class="or">/</span>') : '<span class="ctl-dash">—</span>');
   const padCell = (btns) =>
     btns.length ? btns.map((b) => renderPadToken(b, isPlayStation)).join('<span class="or">/</span>') : '<span class="ctl-dash">—</span>';
 
-  const groups = CONTROL_GROUPS.map(
-    (group) => `
+  const list = groups ? CONTROL_GROUPS.filter((g) => groups.includes(g.id)) : CONTROL_GROUPS;
+  const body = list
+    .map(
+      (group) => `
       <tbody>
-        <tr class="ctl-group"><th colspan="3" scope="rowgroup">${group.title}</th></tr>
+        ${list.length > 1 || !groups ? `<tr class="ctl-group"><th colspan="3" scope="rowgroup">${group.title}</th></tr>` : ''}
         ${group.rows
           .map(
             (row) => `
@@ -95,7 +115,8 @@ export function renderControlsTableHtml({ padActive = false, isPlayStation = fal
           )
           .join('')}
       </tbody>`
-  ).join('');
+    )
+    .join('');
 
   return `
     <table class="ctl-table ${padActive ? 'is-pad-active' : 'is-kb-active'}">
@@ -103,10 +124,80 @@ export function renderControlsTableHtml({ padActive = false, isPlayStation = fal
         <tr>
           <th scope="col"><span class="sr-only">${t('Akcja')}</span></th>
           <th scope="col" class="ctl-kb">${t('Klawiatura')}</th>
-          <th scope="col" class="ctl-pad">${padActive && isPlayStation ? 'PlayStation' : 'Pad'}</th>
+          <th scope="col" class="ctl-pad">${padActive && isPlayStation ? 'PlayStation' : t('Pad')}</th>
         </tr>
       </thead>
-      ${groups}
+      ${body}
     </table>
   `;
+}
+
+/** Podstawy: the four keys that play the game, big (like the rules panel's facts), and four tips. */
+function basicsTab(padActive, isPlayStation) {
+  const kb = (k) => renderKbToken(k);
+  const pad = (b) => renderPadToken(b, isPlayStation);
+  const main = (k, b) => (padActive ? pad(b) : kb(k));
+  const other = (k, b) =>
+    padActive ? `<span class="cg-alt">${t('Klawiatura')} ${kb(k)}</span>` : `<span class="cg-alt">${t('Pad')} ${pad(b)}</span>`;
+  const fact = (k, b, label, text) => `
+    <div class="jg-fact cg-key">
+      <div class="jg-fact-big cg-big">${main(k, b)}</div>
+      <div class="jg-fact-label">${label}</div>
+      <p>${text}</p>
+      ${other(k, b)}
+    </div>`;
+  const tip = (title, text) => `<div class="jg-tip"><b>${title}</b><span>${text}</span></div>`;
+  const keys = (kbKeys, padBtns) =>
+    padActive ? padBtns.map(pad).join('<span class="or">/</span>') : kbKeys.map(kb).join('<span class="or">/</span>');
+  return `
+    <div class="jg-facts">
+      ${fact('S', 'a', t('Podanie'), t('Z piłką podajesz do partnera. Bez piłki przytrzymaj, żeby kryć i doskoczyć do rywala.'))}
+      ${fact('D', 'x', t('Strzał'), t('Przytrzymaj i puść w zielonym polu. Bez piłki szybki odbiór, w powietrzu główka albo wolej.'))}
+      ${fact('A', 'b', t('Lob i wślizg'), t('Z piłką wrzutka górą. Bez piłki wślizg: od tyłu w nogi to faul i kartka.'))}
+      ${fact('E', 'rt', 'Sprint', t('Przytrzymaj, żeby biec szybciej. Sprint zjada kondycję.'))}
+    </div>
+    <h3 class="jg-sub">${t('Warto wiedzieć')}</h3>
+    <div class="jg-tips">
+      ${tip(t('Z pierwszej piłki'), t('Gdy podanie leci do Ciebie, wciśnij wcześniej Podanie, Strzał albo Lob: zagrasz bez przyjęcia, także z woleja.'))}
+      ${tip(t('Zmiana zawodnika'), t('{keys} przełącza zawodnika, którym sterujesz.', { keys: keys(['Q', 'Tab'], ['lb']) }))}
+      ${tip(t('Zwód'), t('{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.', { keys: keys(['R'], ['rs']) }))}
+      ${tip(t('Taktyka i pauza'), t('{tactic} zmienia taktykę, {pause} zatrzymuje mecz.', { tactic: keys(['T'], ['lt']), pause: keys(['Esc'], ['start']) }))}
+    </div>`;
+}
+
+/** The whole STEROWANIE panel (a dialog over the menu), built like the rules panel. */
+export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStation = false } = {}) {
+  const i = Math.max(0, Math.min(CONTROL_TABS.length - 1, tabIndex | 0));
+  const tab = CONTROL_TABS[i];
+  const tabs = CONTROL_TABS.map(
+    (tb, k) => `
+      <button type="button" role="tab" class="jg-tab${k === i ? ' is-active' : ''}" data-action="controls-tab" data-tab="${k}"
+        aria-selected="${k === i}">${icon(tb.icon)}<span>${tb.label}</span></button>`
+  ).join('');
+  const prev = padConnected ? padGlyph('lb', isPlayStation) : keyCap('left');
+  const next = padConnected ? padGlyph('rb', isPlayStation) : keyCap('right');
+  const body = tab.groups
+    ? renderControlsTableHtml({ padActive: padConnected, isPlayStation, groups: tab.groups })
+    : basicsTab(padConnected, isPlayStation);
+  return `
+    <div class="sm-controls-backdrop jg-backdrop" role="dialog" aria-modal="true" aria-labelledby="sm-ctl-title">
+      <div class="jg-panel cg-panel">
+        <header class="jg-head">
+          <div class="jg-title-wrap">
+            <span class="jg-kicker">${t('Klawiatura i pad')}</span>
+            <h2 class="jg-title" id="sm-ctl-title">${t('Sterowanie')}</h2>
+          </div>
+          <button type="button" class="sm-controls-close" data-action="close-controls">
+            <span>${t('Zamknij')}</span>
+            ${padConnected ? padGlyph('b', isPlayStation) : keyCap('Esc')}
+          </button>
+        </header>
+        <nav class="jg-tabs" role="tablist">
+          <span class="jg-tabs-key">${prev}</span>
+          ${tabs}
+          <span class="jg-tabs-key">${next}</span>
+        </nav>
+        <div class="jg-body cg-body" role="tabpanel" tabindex="0" data-tab-id="${tab.id}">${body}</div>
+      </div>
+    </div>`;
 }

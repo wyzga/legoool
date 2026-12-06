@@ -497,10 +497,10 @@ export class MatchHud {
     const el = this._els['pause-controls'];
     if (!el) return;
     const padActive = this.gamepadInfo.connected;
-    el.innerHTML = renderControlsTableHtml({
-      padActive,
-      isPlayStation: this.gamepadInfo.isPlayStation,
-    });
+    el.innerHTML = `
+      <span class="jg-kicker">${t('Klawiatura i pad')}</span>
+      <h3 class="jg-title">${t('Sterowanie')}</h3>
+      ${renderControlsTableHtml({ padActive, isPlayStation: this.gamepadInfo.isPlayStation })}`;
 
     const resumeGlyph = this._els['resume-glyph'];
     if (resumeGlyph) resumeGlyph.innerHTML = padActive ? this._pad('b') : keyCap('Esc');

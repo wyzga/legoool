@@ -849,18 +849,6 @@
   }
 }
 
-.sm-controls-card {
-  width: min(820px, 100%);
-  max-height: min(88vh, 760px);
-  display: flex;
-  flex-direction: column;
-  background: var(--ink-900);
-  border: 1px solid var(--line-strong);
-  border-top: 4px solid var(--red);
-  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.65);
-  animation: sm-pop-in 0.28s var(--ease-out) both;
-}
-
 @keyframes sm-pop-in {
   from {
     opacity: 0;
@@ -870,38 +858,6 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
-}
-
-.sm-controls-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 24px;
-  border-bottom: 1px solid var(--line);
-  background: rgba(10, 31, 68, 0.6);
-}
-
-.sm-controls-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.sm-controls-title-wrap .ico {
-  width: 24px;
-  height: 24px;
-  color: var(--red-ink);
-}
-
-.sm-controls-title {
-  margin: 0;
-  font-stretch: 68%;
-  font-style: italic;
-  font-weight: 900;
-  font-size: clamp(22px, 2.4vw, 30px);
-  line-height: 1;
-  text-transform: uppercase;
 }
 
 .sm-controls-close {
@@ -922,36 +878,6 @@
 .sm-controls-close:hover {
   background: var(--red);
   border-color: var(--red);
-}
-
-.sm-controls-body {
-  padding: 14px 24px 18px;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.sm-controls-body .ctl-table tbody tr:not(.ctl-group) th,
-.sm-controls-body .ctl-table tbody td {
-  padding: 7px 6px;
-}
-
-.sm-controls-body .ctl-table .ctl-group th {
-  padding-top: 12px;
-  padding-bottom: 5px;
-}
-
-.sm-controls-tip {
-  margin: 14px 0 0;
-  padding: 10px 14px;
-  border-left: 3px solid var(--amber);
-  background: rgba(245, 184, 51, 0.08);
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.sm-controls-tip b {
-  color: var(--white);
 }
 
 .ctl-dash {
@@ -1138,18 +1064,6 @@
     display: none;
   }
 
-  .sm-controls-card {
-    max-height: 92vh;
-  }
-
-  .sm-controls-head {
-    padding: 14px 16px;
-  }
-
-  .sm-controls-body {
-    padding: 12px 14px 16px;
-  }
-
 }
 
 /* phones held sideways: compact text on the left, tiles in one low row */
@@ -1312,37 +1226,9 @@
     padding: 8px;
   }
 
-  .sm-controls-card {
-    max-height: calc(100dvh - 16px);
-  }
-
-  .sm-controls-head {
-    padding: 8px 12px;
-  }
-
-  .sm-controls-title {
-    font-size: 18px;
-  }
-
   .sm-controls-close {
     height: 28px;
     padding: 0 10px;
-    font-size: 11px;
-  }
-
-  .sm-controls-body {
-    padding: 6px 12px 10px;
-  }
-
-  .sm-controls-body .ctl-table tbody tr:not(.ctl-group) th,
-  .sm-controls-body .ctl-table tbody td {
-    padding: 4px 5px;
-    font-size: 11px;
-  }
-
-  .sm-controls-tip {
-    margin-top: 8px;
-    padding: 6px 10px;
     font-size: 11px;
   }
 
@@ -1375,8 +1261,7 @@
   .sm-layer.is-entering .sm-focus,
   .sm-layer.is-entering .sm-tile,
   .sm-focus.is-swap > *,
-  .sm-controls-backdrop,
-  .sm-controls-card {
+  .sm-controls-backdrop {
     animation: none;
   }
 }

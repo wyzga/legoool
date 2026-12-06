@@ -2161,50 +2161,72 @@ body.match-paused .replay-wipe * {
 .pause-controls {
   padding: 64px 48px 44px;
   overflow-y: auto;
-  background: rgba(6, 20, 46, 0.9);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 0 30%, rgba(0, 0, 0, 0.12) 34%, transparent 38%) 0 0 / 26px 26px,
+    linear-gradient(180deg, rgba(12, 37, 86, 0.94) 0%, rgba(7, 21, 56, 0.95) 55%, rgba(4, 12, 29, 0.96) 100%);
 }
 
+/* the pane's own heading, the rules panel's kicker + title (rulesPanel.css) */
+.pause-controls .jg-title {
+  margin-bottom: 18px;
+  font-size: clamp(30px, 3.4vw, 44px);
+}
+
+/* Controls reference (controlsReference.js): rows as cards with a red edge and section labels, the
+   look of the "Jak grać" panel (rulesPanel.css), in the start menu's STEROWANIE and the pause menu */
 .ctl-table {
   width: 100%;
-  max-width: 720px;
-  border-collapse: collapse;
+  max-width: 760px;
+  border-collapse: separate;
+  border-spacing: 0 6px;
 }
 
 .ctl-table thead th {
-  padding: 0 0 12px;
+  padding: 0 14px 2px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.2em;
   color: var(--text-3);
   text-align: left;
 }
 
 .ctl-group th {
-  padding: 22px 0 8px;
-  font-size: 22px;
+  padding: 18px 0 4px;
+  color: #a9c4ff;
+  font-size: 12px;
   font-weight: 800;
-  font-stretch: 68%;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: var(--white);
   text-align: left;
-  border-bottom: 1px solid var(--line-strong);
+}
+
+.ctl-table tbody:first-of-type .ctl-group th {
+  padding-top: 8px;
 }
 
 .ctl-table tbody tr:not(.ctl-group) th,
 .ctl-table tbody td {
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 10px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(6, 20, 46, 0.6);
   vertical-align: middle;
 }
 
 .ctl-table tbody tr:not(.ctl-group) th {
   width: 40%;
   padding-right: 16px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text);
+  border-left: 4px solid var(--red);
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
   text-align: left;
+}
+
+.ctl-table tbody td:last-child {
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .ctl-table td {
@@ -2228,8 +2250,9 @@ body.match-paused .replay-wipe * {
   transition: opacity 0.2s;
 }
 
-.ctl-table.is-kb-active td.ctl-pad,
-.ctl-table.is-pad-active td.ctl-kb {
+/* the other device's keys dimmed, not the cell (the row stays one card) */
+.ctl-table.is-kb-active td.ctl-pad > *,
+.ctl-table.is-pad-active td.ctl-kb > * {
   opacity: 0.5;
 }
 
@@ -3100,9 +3123,6 @@ body.match-paused .replay-wipe * {
     flex-wrap: wrap;
   }
 
-  .ctl-group th {
-    font-size: 18px;
-  }
 
   .ft-card {
     padding: 24px 16px 20px;

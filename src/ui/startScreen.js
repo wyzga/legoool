@@ -12,7 +12,7 @@
 // rebuilt by render(). No live minifigs (weak device, ?minifigs=off): his portrait photo stands in.
 import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
-import { renderControlsTableHtml } from './controlsReference.js';
+import { CONTROL_TABS, renderControlsPanel } from './controlsReference.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
@@ -213,6 +213,7 @@ export class StartScreen {
     this.controlsOpen = false;
     this.rulesOpen = false;
     this.rulesTab = 0;
+    this.controlsTab = 0;
     this.focusIndex = 0; // index into enabled items
     this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
     this._enterTimer = null;
@@ -336,6 +337,12 @@ export class StartScreen {
   /** Next / previous tab of the open rules panel. */
   _switchRulesTab(dir) {
     this.rulesTab = (this.rulesTab + dir + RULE_TABS.length) % RULE_TABS.length;
+    this.render();
+  }
+
+  /** Next / previous tab of the open controls panel. */
+  _switchControlsTab(dir) {
+    this.controlsTab = (this.controlsTab + dir + CONTROL_TABS.length) % CONTROL_TABS.length;
     this.render();
   }
 
@@ -488,6 +495,11 @@ export class StartScreen {
       this.closeRules();
       return;
     }
+    if (action === 'controls-tab') {
+      this.controlsTab = Number(target.dataset.tab) || 0;
+      this.render();
+      return;
+    }
     if (action === 'rules-tab') {
       this.rulesTab = Number(target.dataset.tab) || 0;
       this.render();
@@ -522,9 +534,16 @@ export class StartScreen {
     if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
 
     if (this.controlsOpen) {
-      if (e.code === 'Escape' || e.code === 'Backspace' || e.code === 'Enter' || e.code === 'Space') {
+      // like the rules panel: left / right = tabs, up / down = scroll
+      if (e.code === 'Escape' || e.code === 'Backspace') {
         e.preventDefault();
         this.closeControls();
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        this._switchControlsTab(e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : -1);
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        this._scrollRules(e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : -1);
       }
       return;
     }
@@ -562,9 +581,9 @@ export class StartScreen {
   handleGamepadNav(nav) {
     if (!nav || !this.visible) return;
     if (this.controlsOpen) {
-      if (nav.cancel || nav.confirm || nav.start) {
-        this.closeControls();
-      }
+      if (nav.cancel || nav.start) this.closeControls();
+      else if (nav.dx) this._switchControlsTab(Math.sign(nav.dx));
+      else if (nav.dy) this._scrollRules(Math.sign(nav.dy));
       return;
     }
     if (this.rulesOpen) {
@@ -658,29 +677,7 @@ export class StartScreen {
         </button>`;
     }).join('');
 
-    const controlsHtml = this.controlsOpen
-      ? `
-        <div class="sm-controls-backdrop" role="dialog" aria-modal="true" aria-labelledby="sm-ctl-title">
-          <div class="sm-controls-card">
-            <header class="sm-controls-head">
-              <div class="sm-controls-title-wrap">
-                ${icon('pad')}
-                <h2 class="sm-controls-title" id="sm-ctl-title">${t('Sterowanie')}</h2>
-              </div>
-              <button type="button" class="sm-controls-close" data-action="close-controls">
-                <span>${t('Zamknij')}</span>
-                ${padConnected ? padGlyph('b', isPS) : keyCap('Esc')}
-              </button>
-            </header>
-            <div class="sm-controls-body">
-              ${renderControlsTableHtml({ padActive: padConnected, isPlayStation: isPS })}
-              <p class="sm-controls-tip">
-                ${t('<b>Wskazówka:</b> gdy podanie leci do Twojego zawodnika, wciśnij wcześniej <b>S</b>/<b>W</b>/<b>A</b> albo przytrzymaj <b>D</b>, żeby zagrać błyskawicznie z pierwszej piłki lub uderzyć z woleja!')}
-              </p>
-            </div>
-          </div>
-        </div>`
-      : '';
+    const controlsHtml = this.controlsOpen ? renderControlsPanel(this.controlsTab, { padConnected, isPlayStation: isPS }) : '';
 
     const rulesHtml = this.rulesOpen ? renderRulesPanel(this.rulesTab, { padConnected, isPlayStation: isPS }) : '';
 

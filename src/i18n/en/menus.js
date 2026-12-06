@@ -288,4 +288,21 @@ export default {
   'Super Moce działają tak samo po obu stronach.': 'The Super Powers work the same on both sides.',
   '15 sekund bez połączenia to walkower.': '15 seconds without a connection is a forfeit.',
   'Mecz': 'Match',
+
+  // --- STEROWANIE panel (ui/controlsReference.js)
+  'Klawiatura i pad': 'Keyboard and controller',
+  'Podstawy': 'Basics',
+  'Ruch i mecz': 'Movement and match',
+  'Pad': 'Controller',
+  'Lob i wślizg': 'Lob and slide',
+  'Z piłką podajesz do partnera. Bez piłki przytrzymaj, żeby kryć i doskoczyć do rywala.': 'On the ball you pass to a team-mate. Off the ball hold it to mark and close down the opponent.',
+  'Przytrzymaj i puść w zielonym polu. Bez piłki szybki odbiór, w powietrzu główka albo wolej.': 'Hold and release in the green zone. Off the ball a quick tackle, in the air a header or a volley.',
+  'Z piłką wrzutka górą. Bez piłki wślizg: od tyłu w nogi to faul i kartka.': 'On the ball a lofted cross. Off the ball a slide tackle: from behind into the legs is a foul and a card.',
+  'Przytrzymaj, żeby biec szybciej. Sprint zjada kondycję.': 'Hold it to run faster. Sprinting eats stamina.',
+  'Warto wiedzieć': 'Good to know',
+  'Gdy podanie leci do Ciebie, wciśnij wcześniej Podanie, Strzał albo Lob: zagrasz bez przyjęcia, także z woleja.': 'When a pass is coming to you, press Pass, Shoot or Lob early: you play it first time, even on the volley.',
+  '{keys} przełącza zawodnika, którym sterujesz.': '{keys} switches the player you control.',
+  '{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.': '{keys}: sideways a step-over, forward a roulette, back a drag-back. While sprinting an elastico and a rainbow flick.',
+  'Taktyka i pauza': 'Tactics and pause',
+  '{tactic} zmienia taktykę, {pause} zatrzymuje mecz.': '{tactic} changes the tactics, {pause} pauses the match.',
 };
