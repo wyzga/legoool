@@ -925,7 +925,9 @@
       <!-- Second card (revealed when the crest card slides away): the engine's logo animation -->
       <div id="splash-wse" class="splash splash-wse" aria-label="White Star Engine">
         <div class="splash-frame" aria-hidden="true"></div>
-        <iframe class="wse-frame" id="wse-frame" src="/assets/brand/wse-intro.html?card=1" title="White Star Engine" tabindex="-1" aria-hidden="true"></iframe>
+        <!-- a relative address (like the two sounds below): Vite does not add the base path to an iframe's src,
+             so "/assets/..." was a 404 wherever the game lives in a subfolder (web.wyzga.com/hejwislagoool/) -->
+        <iframe class="wse-frame" id="wse-frame" src="assets/brand/wse-intro.html?card=1" title="White Star Engine" tabindex="-1" aria-hidden="true"></iframe>
       </div>
       <!-- Third card (revealed when the engine card slides away): play it with a gamepad -->
       <div id="splash-pad" class="splash splash-pad" aria-label="Dla pełnej frajdy użyj pada">
@@ -1174,7 +1176,7 @@
           var wseAudio = null;
           try {
             if (wse && !reduced) {
-              wseAudio = new Audio('/assets/audio/wse-intro.mp3');
+              wseAudio = new Audio('assets/audio/wse-intro.mp3');
               wseAudio.preload = 'auto';
             }
           } catch (e) {
@@ -1193,7 +1195,7 @@
           var crestAudio = null;
           try {
             if (crest && !reduced) {
-              crestAudio = new Audio('/assets/audio/crest-intro.mp3');
+              crestAudio = new Audio('assets/audio/crest-intro.mp3');
               crestAudio.preload = 'auto';
             }
           } catch (e) {
