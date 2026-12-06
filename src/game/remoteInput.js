@@ -6,6 +6,7 @@ export const HOLD_SPRINT = 1 << 0;
 export const HOLD_SHOOT = 1 << 1;
 export const HOLD_PASS = 1 << 2;
 export const HOLD_FINESSE = 1 << 3;
+export const HOLD_THROUGH = 1 << 4; // the through-ball power (an older client never sets it: a tap, as before)
 
 export const EDGE_SHOOT_PRESS = 1 << 0;
 export const EDGE_SHOOT_RELEASE = 1 << 1;
@@ -32,6 +33,7 @@ export function packInputFrame(input) {
   if (input.isShootHeld()) hold |= HOLD_SHOOT;
   if (input.isPassHeld?.()) hold |= HOLD_PASS;
   if (input.isFinesseHeld?.()) hold |= HOLD_FINESSE;
+  if (input.isThroughHeld?.()) hold |= HOLD_THROUGH;
 
   let edge = 0;
   if (actions.shootPressed) edge |= EDGE_SHOOT_PRESS;
@@ -146,6 +148,10 @@ export class RemoteInput {
 
   isFinesseHeld() {
     return Boolean(this.hold & HOLD_FINESSE);
+  }
+
+  isThroughHeld() {
+    return Boolean(this.hold & HOLD_THROUGH);
   }
 
   consumeActions() {

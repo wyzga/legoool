@@ -285,7 +285,7 @@ export class MatchHud {
             </div>
             <div class="hud-meter-row hud-power-row" data-el="power-row">
               <div class="hud-meter-label">
-                <span>${t('Siła strzału')}</span>
+                <span data-el="power-label">${t('Siła strzału')}</span>
                 <span class="hud-power-perfect" data-el="power-perfect" aria-live="polite"></span>
                 <span data-el="power-pct">0%</span>
               </div>
@@ -975,9 +975,19 @@ export class MatchHud {
     // playerMesh._updateShotArc): placed, then harder but less accurate, then over-hit
     // + IDEALNY MOMENT STRZAŁU: the green sweet window (state.shotSweet, shotSweetSpot.js); the fill turns
     // green while it is inside it
-    const charge = Math.max(0, Math.min(1, Number(state.shotCharge ?? 0)));
+    // ...or, while the through ball is held, its pass power (SIŁA PODANIA): the green window is the lead
+    // that suits the runner, past it the ball runs on to the keeper
+    const passCharge = Math.max(0, Math.min(1, Number(state.passCharge ?? 0)));
+    const isPass = passCharge > 0;
+    if (isPass !== this._lastPowerIsPass) {
+      this._lastPowerIsPass = isPass;
+      this._els['power-label'].textContent = isPass ? t('Siła podania') : t('Siła strzału');
+      this._lastChargePct = -1;
+    }
+    const charge = isPass ? passCharge : Math.max(0, Math.min(1, Number(state.shotCharge ?? 0)));
     const chargePct = Math.round(charge * 100);
-    const sweet = chargePct > 0 && state.shotSweet ? state.shotSweet : null;
+    const sweetSrc = isPass ? state.passSweet : state.shotSweet;
+    const sweet = chargePct > 0 && sweetSrc ? sweetSrc : null;
     const sweetKey = sweet ? `${sweet.lo}:${sweet.hi}` : '';
     if (sweetKey !== this._lastSweetKey) {
       this._lastSweetKey = sweetKey;
@@ -1000,7 +1010,11 @@ export class MatchHud {
           ? 'idle'
           : sweet && charge >= sweet.lo && charge <= sweet.hi
             ? 'sweet'
-            : charge >= SHOT_TUNING.OVERCHARGE_FROM
+            : isPass
+              ? sweet && charge > sweet.hi
+                ? 'over'
+                : 'place'
+              : charge >= SHOT_TUNING.OVERCHARGE_FROM
               ? 'over'
               : charge >= SHOT_TUNING.POWER_SAFE
                 ? 'power'

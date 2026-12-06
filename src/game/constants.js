@@ -346,6 +346,16 @@ export const PASS_TUNING = Object.freeze({
   THROUGH_RUN_K: 0.9, // share of his top sprint the timing relies on
   THROUGH_REACT_SEC: 0.25, // getting going from a standstill / a run the other way (0 when already flat out along it)
   THROUGH_SLACK_SEC: 0.1,
+  // Through ball power (hold W / Y / PRZEZ, release to play it; a tap = the assisted lead above). The bar runs
+  // from the shortest lead (THROUGH_LEAD_MIN / LOFT_LEAD_MIN) to THROUGH_OVER_LEAD beyond the longest, an over-hit
+  // that runs on to the keeper; its green window is the assisted lead for that runner (+- THROUGH_SWEET_HALF)
+  THROUGH_TAP_SEC: 0.16, // released sooner = a tap
+  THROUGH_CHARGE_SEC: 1.0, // empty to full bar (after the tap time)
+  THROUGH_AUTO_RELEASE_SEC: 1.8, // held this long: played at full power
+  THROUGH_OVER_LEAD: 6,
+  THROUGH_SWEET_HALF: 0.07,
+  THROUGH_FREE_MIN: 8, // no runner in that direction: into the space ahead, this far (empty bar)...
+  THROUGH_FREE_MAX: 30, // ...to this far (full bar); a tap: 18
   // Lofted through ball (Shift+W / RB+Y / PODKRĘĆ + through): dinked over the line into the runner's path; it
   // lands where he gets no later than LOFT_SLACK_SEC after it (the bounce carries it on, he takes it on the run)
   LOFT_VY_BASE: 10.4,

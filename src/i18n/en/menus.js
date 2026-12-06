@@ -48,6 +48,7 @@ export default {
   'Podcinka (strzał, potem lob)': 'Chip (shoot, then lob)',
   'Lob / wrzutka': 'Lob / cross',
   'Podanie na dobieg': 'Through ball',
+  'Podanie na dobieg (przytrzymaj = siła, puść w zielonym polu paska = idealnie)': 'Through ball (hold = power, release in the green zone of the bar = perfect)',
   'Prostopadła górą (nad linią obrony)': 'Lofted through ball (over the back line)',
   'Zwód: w bok przerzutka, przód ruleta, tył cofnięcie': 'Skill move: sideways step-over, forward roulette, back drag-back',
   'Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem': 'Sprint skill move: sideways elastico, forward rainbow flick over the defender',

@@ -162,6 +162,7 @@ export default {
   'Przy piłce': 'On the ball',
   'Kondycja': 'Stamina',
   'Siła strzału': 'Shot power',
+  'Siła podania': 'Pass power',
   'Minimapa boiska': 'Pitch minimap',
   'Sterowanie': 'Controls',
   'Przerwanie meczu = porażka': 'Abandoning the match = defeat',

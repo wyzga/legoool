@@ -213,6 +213,8 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
     passTargetIds: state.passTargetIds,
     shotCharges: state.shotCharges,
     shotSweets: state.shotSweets, // IDEALNY MOMENT STRZAŁU window while charging (shotSweetSpot.js)
+    passCharges: state.passCharges, // the through ball's power bar (hold W / Y)
+    passSweets: state.passSweets,
     scorers: state.scorers,
     cards: state.cards,
     sentOffCount: state.sentOffCount,

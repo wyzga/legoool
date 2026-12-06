@@ -171,6 +171,11 @@ export class MatchEngine {
       red: { charging: false, time: 0, value: 0, finesse: false, sweet: null },
       blue: { charging: false, time: 0, value: 0, finesse: false, sweet: null },
     };
+    // the through ball's power bar (hold W / Y, release to play it; PASS_TUNING.THROUGH_*)
+    this._throughCharge = {
+      red: { charging: false, time: 0, value: 0, lofted: false, sweet: null },
+      blue: { charging: false, time: 0, value: 0, lofted: false, sweet: null },
+    };
     this._firstTouchBuffers = { red: null, blue: null };
     this._receivePt = { x: 0, z: 0, t: 0 }; // receiver assist scratch (_receivePoint)
     this._passKind = { seq: -1, kind: null, toX: null, toZ: null, lofted: false }; // what the pass in flight is (ball.flightSeq), for the receiver assist
@@ -666,6 +671,70 @@ export class MatchEngine {
     c.value = 0;
     c.finesse = false;
     c.sweet = null; // IDEALNY MOMENT STRZAŁU window (shotSweetSpot.js)
+    // (any other action, or the ball gone, also drops a through ball being powered up)
+    const tc = this._throughCharge?.[team];
+    if (tc) {
+      tc.charging = false;
+      tc.time = 0;
+      tc.value = 0;
+      tc.lofted = false;
+      tc.sweet = null;
+    }
+  }
+
+  /**
+   * The assisted through-ball lead: the furthest spot along the runner's run (or straight at goal) that he
+   * reaches no later than the ball. { lead, leadMin, leadMax, ux, uz } (ux, uz: his run's direction).
+   */
+  _throughLead(passer, target, lofted) {
+    const T = PASS_TUNING;
+    const attackDir = teamAttackDir(passer.team);
+    const runFwd = target.vel.x * attackDir > 1.5;
+    const rvx = runFwd ? target.vel.x : attackDir;
+    const rvz = runFwd ? target.vel.z : 0;
+    const rl = Math.hypot(rvx, rvz) || 1;
+    const ux = rvx / rl;
+    const uz = rvz / rl;
+    const paceNorm = clamp(((target.stats?.pac ?? 75) - 60) / 35, 0, 1);
+    const tired = target.sprintExhausted || target.stamina < 0.1;
+    const top = tired
+      ? PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE
+      : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
+    const run = top * T.THROUGH_RUN_K;
+    const going = clamp((ux * target.vel.x + uz * target.vel.z) / top, 0, 1); // already running along it
+    const react = T.THROUGH_REACT_SEC * (1 - going);
+    const minX = -PITCH.HALF_LENGTH + 2.5;
+    const maxX = PITCH.HALF_LENGTH - 2.5;
+    const minZ = -PITCH.HALF_WIDTH + 1.8;
+    const maxZ = PITCH.HALF_WIDTH - 1.8;
+    const leadMin = lofted ? T.LOFT_LEAD_MIN : T.THROUGH_LEAD_MIN;
+    const leadMax = lofted ? T.LOFT_LEAD_MAX : T.THROUGH_LEAD_MAX;
+    let lead = leadMin;
+    for (let L = leadMin; L <= leadMax + 1e-6; L += 0.5) {
+      const px = clamp(target.pos.x + ux * L, minX, maxX);
+      const pz = clamp(target.pos.z + uz * L, minZ, maxZ);
+      const d = Math.hypot(px - passer.pos.x, pz - passer.pos.z);
+      const ballT = lofted
+        ? this._loftFlightTime(d) + T.LOFT_SLACK_SEC
+        : this._rollTime(this._passLaunchSpeed(d, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED), d) + T.THROUGH_SLACK_SEC;
+      const runT = react + Math.hypot(px - target.pos.x, pz - target.pos.z) / run;
+      if (runT <= ballT) lead = L;
+    }
+    return { lead, leadMin, leadMax, ux, uz };
+  }
+
+  /** The through ball's power -> its lead (0 = the shortest, 1 = THROUGH_OVER_LEAD past the longest). */
+  _throughPowerLead(leadMin, leadMax, power) {
+    return leadMin + clamp(power, 0, 1) * (leadMax + PASS_TUNING.THROUGH_OVER_LEAD - leadMin);
+  }
+
+  /** The green window on the pass power bar: the assisted lead for this runner. */
+  _throughSweet(passer, target, lofted) {
+    const { lead, leadMin, leadMax } = this._throughLead(passer, target, lofted);
+    const p = (lead - leadMin) / (leadMax + PASS_TUNING.THROUGH_OVER_LEAD - leadMin);
+    const h = PASS_TUNING.THROUGH_SWEET_HALF;
+    const r = (v) => Math.round(clamp(v, 0, 1) * 1000) / 1000;
+    return { lo: r(p - h), hi: r(p + h) };
   }
 
   /** Chip aim across the goal mouth: stick side (a little inside the post), else the middle third. */
@@ -1267,56 +1336,29 @@ export class MatchEngine {
     if (!passer) return;
     const { accuracy = 0.95, turn = 0 } = opts;
     const lofted = Boolean(opts.lofted); // prostopadła górą: over the line instead of along the grass
+    // the pass power bar (held W / Y): how far ahead of the runner; null = a tap, the assisted lead
+    const power = Number.isFinite(opts.power) ? clamp(opts.power, 0, 1) : null;
     const kickKind = opts.woundKind || this._passKickKind(passer, lofted ? 'lob' : 'through', opts);
     const kickPow = target ? clamp((Math.hypot(target.pos.x - passer.pos.x, target.pos.z - passer.pos.z) - 4) / 22, 0.3, 1) : 0.6;
     if (this._windPass(passer, target, lofted ? 'lob' : 'through', kickKind, kickPow, '_executeThroughPass', opts)) return;
     passer.passTurn = null;
     const T = PASS_TUNING;
 
-    const attackDir = teamAttackDir(passer.team);
     let toX;
     let toZ;
     if (target) {
       // Into the space ahead of the runner, along his run (or straight at goal), timed so he gets there with
       // the ball: the furthest lead where his sprint (after getting going) is no later than the ball's roll.
       // (It used to assume he was already flat out and add room on top, so a standing or deep runner never
-      // caught it and the ball ran on to a defender.)
-      const runFwd = target.vel.x * attackDir > 1.5;
-      const rvx = runFwd ? target.vel.x : attackDir;
-      const rvz = runFwd ? target.vel.z : 0;
-      const rl = Math.hypot(rvx, rvz) || 1;
-      const ux = rvx / rl;
-      const uz = rvz / rl;
-      const paceNorm = clamp(((target.stats?.pac ?? 75) - 60) / 35, 0, 1);
-      const tired = target.sprintExhausted || target.stamina < 0.1;
-      const top = tired
-        ? PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE
-        : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
-      const run = top * T.THROUGH_RUN_K;
-      const going = clamp((ux * target.vel.x + uz * target.vel.z) / top, 0, 1); // already running along it
-      const react = T.THROUGH_REACT_SEC * (1 - going);
-      const minX = -PITCH.HALF_LENGTH + 2.5;
-      const maxX = PITCH.HALF_LENGTH - 2.5;
-      const minZ = -PITCH.HALF_WIDTH + 1.8;
-      const maxZ = PITCH.HALF_WIDTH - 1.8;
-      const leadMin = lofted ? T.LOFT_LEAD_MIN : T.THROUGH_LEAD_MIN;
-      const leadMax = lofted ? T.LOFT_LEAD_MAX : T.THROUGH_LEAD_MAX;
-      let lead = leadMin;
-      for (let L = leadMin; L <= leadMax + 1e-6; L += 0.5) {
-        const px = clamp(target.pos.x + ux * L, minX, maxX);
-        const pz = clamp(target.pos.z + uz * L, minZ, maxZ);
-        const d = Math.hypot(px - passer.pos.x, pz - passer.pos.z);
-        const ballT = lofted
-          ? this._loftFlightTime(d) + T.LOFT_SLACK_SEC
-          : this._rollTime(this._passLaunchSpeed(d, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED), d) + T.THROUGH_SLACK_SEC;
-        const runT = react + Math.hypot(px - target.pos.x, pz - target.pos.z) / run;
-        if (runT <= ballT) lead = L;
-      }
-      toX = clamp(target.pos.x + ux * lead, minX, maxX);
-      toZ = clamp(target.pos.z + uz * lead, minZ, maxZ);
+      // caught it and the ball ran on to a defender.) With the power bar: as far as the player chose.
+      const tl = this._throughLead(passer, target, lofted);
+      const lead = power == null ? tl.lead : this._throughPowerLead(tl.leadMin, tl.leadMax, power);
+      toX = clamp(target.pos.x + tl.ux * lead, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
+      toZ = clamp(target.pos.z + tl.uz * lead, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
     } else {
-      toX = clamp(passer.pos.x + Math.sin(passer.yaw) * 18, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
-      toZ = clamp(passer.pos.z + Math.cos(passer.yaw) * 18, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
+      const far = power == null ? 18 : T.THROUGH_FREE_MIN + power * (T.THROUGH_FREE_MAX - T.THROUGH_FREE_MIN);
+      toX = clamp(passer.pos.x + Math.sin(passer.yaw) * far, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
+      toZ = clamp(passer.pos.z + Math.cos(passer.yaw) * far, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
     }
 
     if (lofted) {
@@ -2116,17 +2158,34 @@ export class MatchEngine {
         return;
       }
 
-      // W / Pad Y(Triangle) -> Through-Ball (Podanie na dobieg)
-      if (actions.throughPressed) {
+      // W / Pad Y(Triangle) -> Through-Ball (Podanie na dobieg). A tap: the assisted lead. Held: the power bar
+      // fills (its green window = the assisted lead for the runner), released: played that far ahead of him
+      // (PASS_TUNING.THROUGH_*). An input without the held state (an older online client) is always a tap.
+      const tc = this._throughCharge[team];
+      if (actions.throughPressed && !tc.charging) {
         this._resetShotCharge(team);
+        tc.charging = true;
+        tc.lofted = Boolean(inp.isFinesseHeld?.()); // + Shift / RB / PODKRĘĆ: prostopadła górą
+      }
+      if (tc.charging) {
+        const PT = PASS_TUNING;
+        tc.time += dt;
+        tc.lofted = tc.lofted || Boolean(inp.isFinesseHeld?.());
+        tc.value = clamp((tc.time - PT.THROUGH_TAP_SEC) / PT.THROUGH_CHARGE_SEC, 0, 1);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
         const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
           allowGK: false,
           preferForward: true,
         });
-        // + Shift / RB / PODKRĘĆ: prostopadła górą
-        this._playPass('through', active, target, { accuracy: 0.95, lofted: Boolean(inp.isFinesseHeld?.()) });
+        if (!inp.isThroughHeld?.() || tc.time >= PT.THROUGH_AUTO_RELEASE_SEC) {
+          const power = tc.time < PT.THROUGH_TAP_SEC ? null : tc.value;
+          const lofted = tc.lofted;
+          this._resetShotCharge(team);
+          this._playPass('through', active, target, { accuracy: 0.95, lofted, power });
+          return;
+        }
+        tc.sweet = target && tc.value > 0 ? this._throughSweet(active, target, tc.lofted) : null;
         return;
       }
 
@@ -2264,8 +2323,8 @@ export class MatchEngine {
       return;
     }
 
-    // Lost ball while charging -> cancel charge cleanly
-    if (ch.charging) {
+    // Lost ball while charging (a shot or a through ball) -> cancel the charge cleanly
+    if (ch.charging || this._throughCharge[team].charging) {
       this._resetShotCharge(team);
     }
 
@@ -3620,6 +3679,11 @@ export class MatchEngine {
       // IDEALNY MOMENT STRZAŁU: the green window on the power bar while charging ({ lo, hi } | null)
       shotSweet: sweetSnapshot(this._charge.red),
       shotSweets: { red: sweetSnapshot(this._charge.red), blue: sweetSnapshot(this._charge.blue) },
+      // the through ball's power bar (hold W / Y) and its green window (the assisted lead)
+      passCharge: this._throughCharge.red.value,
+      passCharges: { red: this._throughCharge.red.value, blue: this._throughCharge.blue.value },
+      passSweet: this._throughCharge.red.sweet,
+      passSweets: { red: this._throughCharge.red.sweet, blue: this._throughCharge.blue.sweet },
       scorers: this.scorers.map((s) => ({ ...s })),
       cards: this.cards.map((c) => ({ ...c })), // bookings: { team, playerId, player, card, secondYellow, minute }
       sentOffCount: {

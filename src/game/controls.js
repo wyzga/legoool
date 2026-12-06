@@ -9,6 +9,7 @@
 // - A: Cross / Lob Pass (with possession) / Slide Tackle lunge (without possession)
 // - R (+ direction): skill move / zwód while dribbling (src/game/skillMoves.js); with E held: elastico / rainbow
 // - W: Through-Ball / Na dobieg (with possession) / Switch to nearest defender (without possession)
+//   tap = the assisted lead; hold = the pass power bar, release to play it (matchEngine, PASS_TUNING.THROUGH_*)
 //   + hold Shift: lofted through ball over the back line (prostopadła górą)
 // - Q / Tab: Manual switch to nearest Red outfielder to ball
 // - C: Camera cycle callback
@@ -21,7 +22,7 @@
 // - X (2) / Square: Hold to charge Shot / Tackle (on pitch) | Randomize (in Draft)
 //   + hold RB: finesse curler · tap B while X is held: chip (podcinka)
 // - B (1) / Circle: Lob / Cross / Slide Tackle (on pitch) | Cancel / Remove / Resume (in menus)
-// - Y (3) / Triangle: Through-Ball (on pitch) | Auto-Squad (in Draft)
+// - Y (3) / Triangle: Through-Ball (on pitch; hold = pass power, like W) | Auto-Squad (in Draft)
 //   + hold RB: lofted through ball (prostopadła górą)
 // - LB (4) / L1: Switch Player (on pitch) | Switch Team Red/Blue (in Draft)
 // - RB (5) / R1: Finesse modifier (on pitch) | Switch Team Blue (in Draft)
@@ -137,6 +138,7 @@ export class InputController {
     this.padSprint = false;
     this.padShootHeld = false;
     this.padPassHeld = false;
+    this.padThroughHeld = false;
     this.padFinesse = false; // RB held
     this._rsFlickArmed = true;
     this._padPrevBtns = new Array(18).fill(false);
@@ -207,6 +209,7 @@ export class InputController {
       const wasShoot = this.padShootHeld;
       this.padShootHeld = false;
     this.padPassHeld = false;
+    this.padThroughHeld = false;
       this._padPrevBtns.fill(false);
       this._uiNavDir = { dx: 0, dy: 0 };
       this._uiNavTimer = 0;
@@ -320,6 +323,7 @@ export class InputController {
         this.padFinesse = false;
         this.padShootHeld = false;
         this.padPassHeld = false;
+        this.padThroughHeld = false;
         if (typeof this.onPauseToggle === 'function') {
           this.onPauseToggle();
         }
@@ -362,6 +366,7 @@ export class InputController {
       const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');
       this.padShootHeld = Boolean(nowBtns[2]);
       this.padPassHeld = Boolean(nowBtns[0]);
+      this.padThroughHeld = Boolean(nowBtns[3]);
       if (rising[2]) {
         this.pending.shootPressed = true;
       } else if (falling[2] && !otherShootHeld) {
@@ -375,6 +380,7 @@ export class InputController {
     this.padFinesse = false;
     this.padShootHeld = false;
     this.padPassHeld = false;
+    this.padThroughHeld = false;
 
     if (this.inMatch && this.paused && rising[9]) {
       if (typeof this.onPauseToggle === 'function') {
@@ -470,6 +476,7 @@ export class InputController {
     this.padSprint = false;
     this.padShootHeld = false;
     this.padPassHeld = false;
+    this.padThroughHeld = false;
     this.padFinesse = false;
     this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
     this.touchHeld.clear();
@@ -783,6 +790,11 @@ export class InputController {
 
   isShootHeld() {
     return this.inMatch && !this.paused && (this._anyHeld(SHOOT_CODES) || this.padShootHeld || this.touchHeld.has('shoot'));
+  }
+
+  /** Through-ball button held (W / pad Y·△ / touch PRZEZ): its pass power charges (matchEngine). */
+  isThroughHeld() {
+    return this.inMatch && !this.paused && (this._anyHeld(THROUGH_CODES) || this.padThroughHeld || this.touchHeld.has('through'));
   }
 
   /** Finesse modifier: Shift (keyboard), RB (pad) or the touch PODKRĘĆ toggle. */

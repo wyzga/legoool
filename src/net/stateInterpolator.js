@@ -119,6 +119,8 @@ export class StateInterpolator {
       controlledId: myCtrlId,
       shotCharge: myCharge,
       shotSweet: src.shotSweets?.[myTeam] ?? null, // the green window on our power bar
+      passCharge: src.passCharges?.[myTeam] ?? 0, // the through ball's power bar
+      passSweet: src.passSweets?.[myTeam] ?? null,
       online: true,
       myTeam,
     };
