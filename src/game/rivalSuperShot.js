@@ -29,6 +29,7 @@
 //     heads off), our keeper and the net broken. Our keeper's SUPER OBRONA ring is the only defence, at
 //     SUPER_FK_SAVE (perfect 50 %, good 20 %, early / late 4 %, no press 3 %); without his stars: 95 % goal,
 //     3 % a save, 2 % the post. "Uwaga: rywal bije super rzut wolny!" + the blue "Super rzut wolny!" title.
+//     Its goals get the goal replay (replay.js, fkShots) like ours.
 //
 // main.js: new RivalSuperShot({ engine, world, audio, superShot, isBusy, onToast }); preUpdate(dt) ->
 // time scale, update(state, dt), handleEvent(evt), deferCelebration(fn), resetMatch(), cancel(), active.

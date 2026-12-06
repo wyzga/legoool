@@ -112,6 +112,8 @@ export default {
   'Z boku': 'Side view',
   'Super zwolnienie': 'Super slow-mo',
   '{name} — powtórka': '{name} — replay',
+  Rozbieg: 'Run-up',
+  'Przez mur': 'Through the wall',
 
   // play cues (ui/playCuesHud.js)
   Klepka: 'One-two',

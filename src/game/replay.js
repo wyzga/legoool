@@ -30,14 +30,36 @@
 //   camera looking up at a bicycle / scissor kick / volley, or behind the header, following the ball
 //   into the net (a near-freeze on contact) -> wipe out -> kickoff / half time / full time as usual.
 //
-// Not replayed: super shot goals (their cinematic is the replay and their outro owns the keeper pose /
-// camera until the kickoff), and when "Powtórki" is off (pause menu toggle, localStorage
+// SUPER RZUT WOLNY goals (ours and the computer rival's: main.js passes fkShots = [superShot,
+// rivalShot]) get one too. Live, the run-up is kinematic in real time while the world crawls (ts 0.03),
+// the strike / wall hit-stop are freezes and the wall burst is a ~0.05 slow motion — so game-time
+// sampling would see a handful of frames. During the free kick the recorder therefore stores a frame
+// every REAL frame (≤ FK_REAL_HZ, FK_EXTRA extra slots in the ring) plus superFreeKick.js
+// fkReplayFrame(): stage (aim / run-up / strike / freeze / flight / hold / outro), u, stride phase,
+// wall smashed + wall clock, the live world time scale, sequence id, keeper contact + its knock clock,
+// flight time; fkReplayClip() gives the constants (taker, keeper, wall ids, run-up line, shot direction,
+// each wall player's knock: yaw, spin, roll, jump speed, side; the keeper's knock and head). Playback
+// runs at the recorded live time scale, so the run-up and the wall keep their live pace:
+//   wipe -> superShot.endForReplay() (the outro ends under the wipe: keeper / net / heads / wall /
+//   camera handed back) -> A "rozbieg": high behind the taker, the run-up and the strike, holding on
+//   the wall as it bursts -> flash cut -> B "przez mur": low by the post in front of the goal line,
+//   the ball through the wall (FK_B_GAIN faster until contact), the keeper's arms / head flying, the
+//   net bulging -> wipe out -> kickoff. The taker is re-posed with the live run-up / strike /
+//   follow-through limbs (superFreeKickCore.js), the wall with superFreeKick.js poseWallAt() +
+//   knockHeight() (closed-form knock), the keeper with superShot.js poseKeeperKnock(); heads, arms,
+//   rings, trail and net are the shot's own FX (ss.fx / ss._fkHeads), reset at every cut and cleared
+//   in _restore(), so nothing is left at the kickoff. Anyone on the run-up line or in front of the
+//   lens is hidden (as live).
+//
+// Not replayed: the other super shot goals (their cinematic is the replay and their outro owns the
+// keeper pose / camera until the kickoff), and when "Powtórki" is off (pause menu toggle, localStorage
 // 'legoool.replays'). Skip: D / S / Space / Enter / Esc, pad A / X / B / Start, touch tap — or any
 // action button while it plays.
 //
 // main.js: preUpdate(simDt) -> true = hold the engine this frame; record(state, simDt) after
 // engine.update; view(state, dt) -> snapshot to render instead of the live one (or null);
-// timeScale; handlePauseRequest(); cancel(); dispose(). world.js: world.hideDecor hides rings / tags.
+// timeScale; handlePauseRequest(); cancel(); dispose(); fkShots() -> the super shot instances whose
+// free kicks are replayed. world.js: world.hideDecor hides rings / tags.
 //
 // Debug (?debug=1): window.__replay — status(), skip(), setEnabled(bool).
 import * as THREE from 'three';
@@ -45,6 +67,9 @@ import '../ui/replay.css';
 import { PITCH } from './constants.js';
 import { attackDir } from './sides.js';
 import { keyCap, padGlyph, icon } from '../ui/playerHelpers.js';
+import { FK_REPLAY_FRAME_LEN, fkReplayFrame, fkReplayClip, knockHeight, poseWallAt } from './superFreeKick.js';
+import { fkRunLimbs, strikeLimbs, followThroughLimbs } from './superFreeKickCore.js';
+import { SUPER_TUNING, poseKeeperKnock } from './superShot.js';
 import { t } from '../i18n.js';
 
 export const REPLAY_TUNING = Object.freeze({
@@ -89,6 +114,21 @@ export const REPLAY_TUNING = Object.freeze({
   H_B_HIT_W: 0.024, // …gaussian width around it
   H_TRAIL_GAIN: 0.5, // replayed ribbon trail / ball glow, toned down
   H_IGNITE: 0.45,
+
+  // --- SUPER RZUT WOLNY goal replay (game seconds unless noted; it plays at the recorded live time scale)
+  FK_REAL_HZ: 60, // recording rate (real frames / s) while the free kick runs (its world is in deep slow motion)
+  FK_EXTRA: 420, // extra ring slots for those frames
+  FK_A_WALL: 0.6, // angle A ends when the wall's own clock (s) gets here (the wall players in the air; live cut ~0.68)
+  FK_B_PRE: 0.07, // angle B starts this long before the ball meets the wall…
+  FK_B_POST: 0.45, // …and ends this long after the goal (the ball through the net and down behind it)
+  FK_B_GAIN: 1.5, // B runs the flight up to the keeper this much faster than live (A has just shown the wall)
+  FK_MIN_SPEED: 0.02,
+  FK_A_BACK: 5.6, // A camera: behind the taker along the shot…
+  FK_A_SIDE: 1.8, // …this far to the side…
+  FK_A_HEIGHT: 4.4, // …this high (a step higher once the ball is off)
+  FK_B_IN: 1.7, // B camera: this far in front of the goal line…
+  FK_B_SIDE: 2.9, // …this far outside the post (across from where the shot goes in)…
+  FK_B_HEIGHT: 1.65, // …this high
 });
 
 const T = REPLAY_TUNING;
@@ -120,6 +160,9 @@ const HYPER_NAMES = {
   header_jump: t('Strzał głową'),
   header_dive: t('Szczupak'),
 };
+
+// super free kick frame (superFreeKick.js fkReplayFrame): stage, u, stride, smashed, wallT, timeScale, seq, contact, gkT, flightReal
+const FKF = FK_REPLAY_FRAME_LEN;
 
 const RING_WHITE = new THREE.Color(0.55, 0.55, 0.55); // additive: dimmer = toned-down flash
 const RING_GOLD = new THREE.Color(0.6, 0.47, 0.12);
@@ -159,9 +202,10 @@ function writeEnabled(on) {
 // ===========================================================================
 export class SnapshotRecorder {
   constructor() {
-    this.cap = Math.ceil(T.BUFFER_SEC * T.SAMPLE_HZ) + 8 + T.HYPER_EXTRA;
+    this.cap = Math.ceil(T.BUFFER_SEC * T.SAMPLE_HZ) + 8 + T.HYPER_EXTRA + T.FK_EXTRA;
     this.times = new Float64Array(this.cap);
     this.hyF = new Float32Array(this.cap * HF); // hyper sequence frame per snapshot (zeros = none)
+    this.fkF = new Float32Array(this.cap * FKF); // super free kick frame per snapshot (zeros = none)
     this.start = 0; // physical index of the oldest frame
     this.count = 0;
     this.stride = 0;
@@ -336,8 +380,8 @@ export class SnapshotRecorder {
     }
   }
 
-  /** Append one snapshot at game time t (seconds, monotonic); hy: hyper frame (HF floats) or null. */
-  push(state, t, hy = null) {
+  /** Append one snapshot at game time t (seconds, monotonic); hy: hyper frame (HF floats), fk: free kick frame (FKF), or null. */
+  push(state, t, hy = null, fk = null) {
     if (this._schemaStale(state)) this._buildSchema(state);
     const s = this.schema;
     let phys;
@@ -356,6 +400,8 @@ export class SnapshotRecorder {
     this.times[phys] = t;
     const hb = phys * HF;
     for (let i = 0; i < HF; i++) this.hyF[hb + i] = hy ? hy[i] : 0;
+    const fb = phys * FKF;
+    for (let i = 0; i < FKF; i++) this.fkF[fb + i] = fk ? fk[i] : 0;
     const base = phys * this.stride;
     this._writeGroup(s.m, state, base);
     if (state.ball) this._writeGroup(s.b, state.ball, base + s.bOff);
@@ -475,6 +521,44 @@ export class SnapshotRecorder {
       for (let i = 1; i <= 3; i++) out[i] = h[A + i] + (h[B + i] - h[A + i]) * k;
     }
     return out;
+  }
+
+  /**
+   * Free kick frame at time t into out: u / stride / flightReal interpolated within one stage of one sequence, the
+   * wall's and the keeper's clocks once both frames have them, the rest held.
+   */
+  fkAt(t, out) {
+    if (!this.count) {
+      out.fill(0);
+      return out;
+    }
+    const la = this._floor(t);
+    const lb = Math.min(la + 1, this.count - 1);
+    const pa = this._phys(la);
+    const pb = this._phys(lb);
+    const ta = this.times[pa];
+    const tb = this.times[pb];
+    const k = tb > ta ? clamp((t - ta) / (tb - ta), 0, 1) : 0;
+    const A = pa * FKF;
+    const B = pb * FKF;
+    const f = this.fkF;
+    for (let i = 0; i < FKF; i++) out[i] = f[A + i];
+    if (k > 0 && f[A + 6] === f[B + 6]) {
+      if (f[A] === f[B]) for (const i of [1, 2, 9]) out[i] = f[A + i] + (f[B + i] - f[A + i]) * k;
+      if (f[A + 3] && f[B + 3]) out[4] = f[A + 4] + (f[B + 4] - f[A + 4]) * k;
+      if (f[A + 7] && f[B + 7]) out[8] = f[A + 8] + (f[B + 8] - f[A + 8]) * k;
+    }
+    return out;
+  }
+
+  /** Game time of the first frame of free kick seq whose field idx is >= min (or -1). */
+  fkFirst(seq, idx, min) {
+    const f = this.fkF;
+    for (let l = 0; l < this.count; l++) {
+      const p = this._phys(l);
+      if (f[p * FKF + 6] === seq && f[p * FKF] > 0 && f[p * FKF + idx] >= min) return this.times[p];
+    }
+    return -1;
   }
 
   /** Game time of the first frame of hyper sequence seq at stage (or -1). */
@@ -650,8 +734,10 @@ export class GoalReplay {
    * @param {() => void} [opts.onStart] replay takes the screen (hide the goal banner…)
    * @param {import('./hyperShot.js').HyperShot} [opts.hyperShot] its goals get the hyper replay
    * @param {{ active: boolean }} [opts.superShot]
+   * @param {() => Array<import('./superShot.js').SuperShot>} [opts.fkShots] the super shots (ours, the rival's) whose
+   *   SUPER RZUT WOLNY goals get the free kick replay
    */
-  constructor({ world, engine, celebrations = null, isBusy = null, hudRoot = null, onStart = null, hyperShot = null, superShot = null } = {}) {
+  constructor({ world, engine, celebrations = null, isBusy = null, hudRoot = null, onStart = null, hyperShot = null, superShot = null, fkShots = null } = {}) {
     this.world = world;
     this.engine = engine;
     this.celebrations = celebrations;
@@ -669,6 +755,20 @@ export class GoalReplay {
     this._hyFx = null;
     this._hidden = [];
     this._ballV = new THREE.Vector3();
+    // SUPER RZUT WOLNY
+    this.fkShots = fkShots || (() => (superShot ? [superShot] : []));
+    this._fkRec = new Float32Array(FKF); // this frame's free kick state (recording)
+    this._fkF = new Float32Array(FKF); // free kick state at the play head (playback)
+    this._fkClip = null; // fkReplayClip() of the last free kick that reached the run-up
+    this._fkRealAcc = 0;
+    this.fk = null; // free kick replay plan while one plays
+    this._fkVis = []; // { v, fn } pose overrides installed
+    this._fkPosed = new Set(); // visuals posed this frame / last frame
+    this._fkSnap = null;
+    this._fkShooterFn = (v) => this._fkPoseShooter(v);
+    this._fkKeeperFn = (v) => this._fkPoseKeeper(v);
+    this._fkOnRun = (p) => this._fkOnRunTest(p);
+    this._realDt = 1 / 60;
     this.onStart = onStart;
     this.enabled = readEnabled();
     this.rec = new SnapshotRecorder();
@@ -733,6 +833,10 @@ export class GoalReplay {
       replays: this.replays,
       hyper: this.hy ? { kind: this.hy.clip.kind, tS: +this.hy.tS.toFixed(3), tg: +this.hy.tg.toFixed(3), stage: this._hyF[0], u: +this._hyF[1].toFixed(3), post: +this._hyF[3].toFixed(3), posed: this._hyPosed } : null,
       hyperClip: this._hyClip ? { seq: this._hyClip.seq, kind: this._hyClip.kind } : null,
+      fk: this.fk
+        ? { team: this.fk.clip.team, tRun: +this.fk.tRun.toFixed(3), tSmash: +this.fk.tSmash.toFixed(3), tContact: +this.fk.tContact.toFixed(3), tg: +this.tg.toFixed(3), stage: this._fkF[0], u: +this._fkF[1].toFixed(3), wallT: +this._fkF[4].toFixed(3), contact: this._fkF[7], posed: this._fkPosed.size }
+        : null,
+      fkClip: this._fkClip ? { seq: this._fkClip.seq, team: this._fkClip.team, knocks: this._fkClip.knocks?.length ?? 0, gk: Boolean(this._fkClip.gk) } : null,
     };
   }
 
@@ -763,13 +867,16 @@ export class GoalReplay {
       this.rec.clear();
       this.goal = null;
       this._hyClip = null;
+      this._fkClip = null;
     }
     if (state.paused) return;
     const step = Math.min(Math.max(Number(simDt) || 0, 0), 0.05);
     const hy = this._hyperFrame();
+    const fk = hy ? 0 : this._fkFrame();
     if (phase === 'goal' && prev !== 'goal') {
-      this.goal = { t: this.simTime + step, cinematic: Boolean(this.isBusy()), sign: 0, hyper: this._hyperGoal() };
+      this.goal = { t: this.simTime + step, cinematic: Boolean(this.isBusy()), sign: 0, hyper: this._hyperGoal(), fk: this._fkGoal() };
     }
+    if (fk >= 2) this._fkRealAcc += this._realDt;
     if (step <= 0) {
       // the hyper strike is a freeze in game time: still record the contact frame (once)
       if (hy === 3 && this._hyStrikeSeq !== this._hyRec[6] && this.rec.count) {
@@ -781,6 +888,13 @@ export class GoalReplay {
     }
     this.simTime += step;
     if (phase === 'goal' && this.goal && this.simTime - this.goal.t > T.POST_GOAL_SEC) return;
+    if (fk >= 2) {
+      // the free kick: the world crawls (the run-up at ~3 % speed): a frame per real frame (≤ FK_REAL_HZ) instead
+      if (this.rec.count && this._fkRealAcc < 1 / T.FK_REAL_HZ - 1e-4 && this.simTime - this.rec.newest < 1 / T.SAMPLE_HZ) return;
+      this._fkRealAcc = 0;
+      this.rec.push(state, this.simTime, null, this._fkRec);
+      return;
+    }
     const hz = hy ? T.HYPER_HZ : T.SAMPLE_HZ;
     if (this.rec.count && this.simTime - this.rec.newest < 1 / hz - 1e-6) return;
     if (hy === 3 && this._hyStrikeSeq !== this._hyRec[6]) this._captureHyperClip();
@@ -800,6 +914,34 @@ export class GoalReplay {
     if (clip) this._hyClip = clip;
   }
 
+  /** This frame's super free kick state into _fkRec (and its clip); returns its stage (0 = none running). */
+  _fkFrame() {
+    let list = null;
+    try {
+      list = this.fkShots?.() || null;
+    } catch {
+      list = null;
+    }
+    if (list) {
+      for (const ss of list) {
+        if (!ss?._fk || ss.phase === 'idle') continue;
+        const st = fkReplayFrame(ss, this._fkRec);
+        if (st >= 2 && st <= 6) this._fkClip = fkReplayClip(ss, this._fkClip); // (run-up … hold: the outro adds nothing)
+        if (st) return st;
+      }
+    }
+    this._fkRec.fill(0);
+    return 0;
+  }
+
+  /** At the goal: scored by the super free kick still in flight (its run-up recorded)? */
+  _fkGoal() {
+    const c = this._fkClip;
+    const ss = c?.ss;
+    if (!ss?._fk || ss._fk.seq !== c.seq) return false;
+    return ss.phase === 'flight' || ss.phase === 'hold';
+  }
+
   /** At the goal: scored by the hyper shot that is still in flight (its clip recorded)? */
   _hyperGoal() {
     const h = this.hyper;
@@ -816,6 +958,7 @@ export class GoalReplay {
     const e = this.engine;
     if (!e) return false;
     const real = Math.min(Math.max(Number(dt) || 0, 0), 0.05);
+    this._realDt = real;
 
     if (this.phase === 'idle') {
       if (!this.goal || e.phase !== 'goal' || e.paused) return false;
@@ -827,7 +970,10 @@ export class GoalReplay {
       if (!this.enabled) return false;
       // a hyper shot goal: its own replay (the hyper shot idles in its outro until the kickoff)
       const hyper = Boolean(goal.hyper && this.hyper?.lastResult === 'goal' && !this.superShot?.active);
-      if (hyper) {
+      if (goal.fk) {
+        // a SUPER RZUT WOLNY goal: its own re-posed replay (the super shot idles in its outro until we take over)
+        if (!this._planFk(goal)) return false;
+      } else if (hyper) {
         if (!this._planHyper(goal)) return false;
       } else if (goal.cinematic || this.isBusy() || !this._plan(goal)) return false;
       this._begin();
@@ -907,9 +1053,14 @@ export class GoalReplay {
     }
     const frameDt = live?.paused ? 0 : dt;
     if (this.hy) this.rec.hyperAt(this.head, this._hyF);
+    if (this.fk) {
+      this.rec.fkAt(this.head, this._fkF);
+      this._fkSnap = snap;
+    }
     this._updateCamera(frameDt);
     if (live?.paused) this.timeScale = 0;
     if (this.hy) this._updateHyperView(snap, frameDt);
+    if (this.fk) this._updateFkView(snap, frameDt);
     return snap;
   }
 
@@ -918,6 +1069,7 @@ export class GoalReplay {
   // -------------------------------------------------------------------------
   _plan(goal) {
     this.hy = null;
+    this.fk = null;
     const rec = this.rec;
     if (rec.count < 4) return false;
     const tg = Math.min(goal.t, rec.newest);
@@ -950,6 +1102,7 @@ export class GoalReplay {
   /** HIPER STRZAŁ goal: side-on broadcast angle, then a super slow-mo close angle of the contact. */
   _planHyper(goal) {
     this.hy = null;
+    this.fk = null;
     const rec = this.rec;
     const clip = this._hyClip;
     if (!clip || rec.count < 4) return false;
@@ -1000,6 +1153,70 @@ export class GoalReplay {
     return true;
   }
 
+  /**
+   * SUPER RZUT WOLNY goal: A "Rozbieg" — high behind the taker: the run-up, the strike, the wall smashed (at the live
+   * pace: the recorded time scale); B "Przez mur" — behind the goal looking out: the ball bursts through the wall,
+   * breaks the keeper's arms and tears through the net past the lens. The taker, the wall and the keeper re-posed.
+   */
+  _planFk(goal) {
+    this.hy = null;
+    this.fk = null;
+    const rec = this.rec;
+    const clip = this._fkClip;
+    const ss = clip?.ss;
+    if (!clip || rec.count < 4) return false;
+    // the super shot waits in its outro (we end it under the wipe); the goal is the free kick's
+    if (ss?.phase !== 'outro' || ss._fk?.seq !== clip.seq) return false;
+    if (this.engine?.lastGoal?.team && this.engine.lastGoal.team !== clip.team) return false;
+    if (this.hyper?.active) return false;
+    const tg = Math.min(goal.t, rec.newest);
+    const tRun = rec.fkFirst(clip.seq, 0, 2);
+    if (tRun < 0 || tRun >= tg) return false;
+    const tFlight = rec.fkFirst(clip.seq, 0, 5);
+    const tSmash = clip.knocks ? rec.fkFirst(clip.seq, 3, 1) : -1;
+    const tContact = clip.gk ? rec.fkFirst(clip.seq, 7, 1) : -1;
+    const tEnd = rec.newest;
+    const aStart = tRun + 1e-4; // (the cut put him at the start of the run)
+    let aEnd = tSmash >= 0 ? rec.fkFirst(clip.seq, 4, T.FK_A_WALL) : -1;
+    if (aEnd < 0 || aEnd > tg) aEnd = tSmash >= 0 ? Math.min(tg, tSmash + 0.05) : tFlight >= 0 ? Math.min(tg, tFlight + 0.1) : tg;
+    const bStart = Math.max(aStart, (tSmash >= 0 ? tSmash : tFlight >= 0 ? tFlight : tg - 0.3) - T.FK_B_PRE);
+    const bEnd = Math.min(tEnd, tg + T.FK_B_POST);
+    if (aEnd - aStart <= 0 || bEnd - bStart < 0.05) return false;
+    const ballG = rec.ballAt(tg, this._v);
+    this.sign = clip.D || Math.sign(ballG.x) || 1;
+    this.goalPos = new THREE.Vector3(ballG.x, ballG.y, ballG.z);
+    this.tg = tg;
+    this.shotPos = new THREE.Vector3(clip.spot.x, 0.44, clip.spot.z);
+    const sd = clip.shotDir || { x: this.sign, z: 0 };
+    const wc = clip.wallC || { x: clip.spot.x + sd.x * 9.15, z: clip.spot.z + sd.z * 9.15 };
+    this.fk = {
+      clip,
+      tRun,
+      tFlight,
+      tSmash,
+      tContact,
+      wall: new THREE.Vector3(wc.x, 1.2, wc.z),
+      keep: new Set([clip.shooterId, ...(clip.wallIds || [])]),
+      lastHead: -1,
+      lastWallT: 0,
+      begun: false,
+      shooterV: null,
+      gkV: null,
+      wallV: [],
+      fx: null,
+      heads: null,
+    };
+    this.shots = [
+      { id: 'fkRun', label: t('Rozbieg'), t0: aStart, t1: aEnd },
+      { id: 'fkGoal', label: t('Przez mur'), t0: bStart, t1: bEnd },
+    ];
+    let real = 0;
+    const dt = 1 / 2000;
+    for (const s of this.shots) for (let h = s.t0; h < s.t1; h += dt) real += dt / Math.max(this._speedAt(s, h), 0.02);
+    this.totalReal = real;
+    return true;
+  }
+
   _enter(phase, t = 0) {
     this.phase = phase;
     this.t = t;
@@ -1033,6 +1250,9 @@ export class GoalReplay {
       if (v) v.poseOverride = this._hyPoseFn;
       this._hyFx = this.hyper?.lendFx?.(true) || null;
       if (this._hyFx) this._hyFx.trailGain = T.H_TRAIL_GAIN;
+    } else if (this.fk) {
+      this.hud.setTitle(t('{name} — powtórka', { name: t('Super rzut wolny') }), 'hyper');
+      this._fkBegin();
     } else {
       this.hud.setTitle(t('Powtórka'));
     }
@@ -1062,10 +1282,19 @@ export class GoalReplay {
       this.hy.lastHead = -1;
       this._hyFx?.clear();
     }
+    if (this.fk) this._fkResetShot();
   }
 
   _speedAt(shot, head) {
     if (shot.id === 'behind') return 1;
+    if (shot.id === 'fkRun' || shot.id === 'fkGoal') {
+      // the live pace (the run-up in real time with the world at ~3 %, the wall in its slow motion); B hurries
+      // the flight up to the keeper a little (A has just shown the wall)
+      const f = this.rec.fkAt(head, this._fkSpeedF || (this._fkSpeedF = new Float32Array(FKF)));
+      const ts = f[0] ? f[5] : 0.5;
+      const k = shot.id === 'fkGoal' && (this.fk?.tContact < 0 || head < this.fk.tContact) ? T.FK_B_GAIN : 1;
+      return clamp(ts * k, T.FK_MIN_SPEED, 1);
+    }
     const hy = this.hy;
     if (shot.id === 'hyperSide') {
       // near real speed; eases down from the run-in through the contact, back up as the ball flies
@@ -1093,7 +1322,7 @@ export class GoalReplay {
     const headBefore = this.head;
     this.head += real * speed;
     // the ball hits the net again in this angle: ripple it (and tear it again if the shot tore it)
-    if (!this.hy && this.goalPos && headBefore < this.tg && this.head >= this.tg) {
+    if (!this.hy && !this.fk && this.goalPos && headBefore < this.tg && this.head >= this.tg) {
       const D = this.sign;
       const torn = this.world.stadium?.goals?.some((g) => g.tear);
       this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', this.goalPos, torn ? 2.4 : 1.2, { tear: 'replay' });
@@ -1129,6 +1358,7 @@ export class GoalReplay {
     for (const v of w.playerVisuals || []) v.hasSynced = false;
     this._clearBallTrail();
     this._endHyper();
+    this._endFk();
     w.stadium?.setNetTearHidden?.(false);
     this.hud.setTitle(t('Powtórka'));
     this.shots = [];
@@ -1165,6 +1395,10 @@ export class GoalReplay {
     if (!s) return;
     if (this.hy) {
       this._hyperCamera(s, dt);
+      return;
+    }
+    if (this.fk) {
+      this._fkCamera(s, dt);
       return;
     }
     const rec = this.rec;
@@ -1364,11 +1598,15 @@ export class GoalReplay {
       fx.setIgnite(mine ? f[5] * T.H_IGNITE : 0);
       fx.update(dt, dt * this.timeScale, bp);
     }
-    this._hideOccluders(this.cam.position, this.cam.lookAt, snap);
+    const rid = hy.clip.receiverId;
+    this._hideOccluders(this.cam.position, this.cam.lookAt, snap, (id) => id === rid, this.shots[this.shotIdx]?.id === 'hyperClose' ? 1.35 : 0.9);
   }
 
-  /** Hide anyone (but the striker / keepers) standing between the replay camera and what it frames. */
-  _hideOccluders(from, to, snap) {
+  /**
+   * Hide anyone (but the keepers and keep(id)) standing between the replay camera and what it frames; wide = the
+   * corridor's half width at the lens (a close camera: wider); extra(p): hide this one too.
+   */
+  _hideOccluders(from, to, snap, keep = null, wide = 0.9, extra = null) {
     for (const v of this._hidden) if (v.root) v.root.visible = true;
     this._hidden.length = 0;
     const map = this.world.playerById;
@@ -1377,14 +1615,12 @@ export class GoalReplay {
     const vz = to.z - from.z;
     const vv = vx * vx + vz * vz || 1;
     const len = Math.sqrt(vv);
-    const rid = this.hy?.clip.receiverId;
-    const wide = this.shots[this.shotIdx]?.id === 'hyperClose' ? 1.35 : 0.9; // close camera: a wider corridor
     for (const p of snap.players) {
-      if (p.id === rid || p.isGK || p.hidden || !p.pos) continue;
+      if (p.isGK || p.hidden || !p.pos || keep?.(p.id)) continue;
       const t = ((p.pos.x - from.x) * vx + (p.pos.z - from.z) * vz) / vv;
       const d = Math.hypot(from.x + vx * t - p.pos.x, from.z + vz * t - p.pos.z);
       const near = Math.hypot(p.pos.x - from.x, p.pos.z - from.z) < 2.2; // right at the lens
-      if (!near && (t < 0 || t > 0.9 || d > wide + 0.06 * len * t)) continue;
+      if (!near && (t < 0 || t > 0.9 || d > wide + 0.06 * len * t) && !extra?.(p)) continue;
       const v = map.get(p.id);
       if (v?.root?.visible) {
         v.root.visible = false;
@@ -1431,6 +1667,306 @@ export class GoalReplay {
     }
     this.hy = null;
     this._hyF.fill(0);
+  }
+
+  // -------------------------------------------------------------------------
+  // SUPER RZUT WOLNY replay
+  // -------------------------------------------------------------------------
+  /** Under the wipe: the live outro ends (all put back), our pose hooks go on the taker, the wall and the keeper. */
+  _fkBegin() {
+    const fk = this.fk;
+    const clip = fk.clip;
+    clip.ss?.endForReplay?.();
+    fk.begun = true;
+    fk.fx = clip.ss?.fx || null;
+    fk.heads = clip.ss?._fkHeads || null;
+    const map = this.world.playerById;
+    const add = (id, fn) => {
+      const v = id != null ? map?.get(id) : null;
+      if (!v) return null;
+      v.poseOverride = fn;
+      this._fkVis.push({ v, fn });
+      return v;
+    };
+    fk.shooterV = add(clip.shooterId, this._fkShooterFn);
+    fk.gkV = clip.gk ? add(clip.gkId, this._fkKeeperFn) : null;
+    fk.wallV = [];
+    for (const k of clip.knocks || []) {
+      const v = add(k.id, (vv) => this._fkPoseWall(vv, k));
+      if (v) fk.wallV.push({ v, k });
+    }
+  }
+
+  /** A new angle: heads back on, the keeper's arms back, the debris gone, everyone up (the play runs up to it again). */
+  _fkResetShot() {
+    const fk = this.fk;
+    fk.lastHead = -1;
+    fk.lastWallT = 0;
+    if (!fk.begun) return;
+    fk.heads?.restore();
+    fk.fx?.clear();
+    for (const v of this._fkPosed) this._fkUnpose(v);
+    this._fkPosed.clear();
+  }
+
+  _endFk() {
+    const fk = this.fk;
+    for (const { v, fn } of this._fkVis) if (v.poseOverride === fn) v.poseOverride = null;
+    this._fkVis.length = 0;
+    for (const v of this._fkPosed) this._fkUnpose(v);
+    this._fkPosed.clear();
+    if (fk?.begun) {
+      fk.heads?.restore();
+      fk.fx?.clear();
+    }
+    this.fk = null;
+    this._fkSnap = null;
+    this._fkF.fill(0);
+  }
+
+  /** A re-posed figure back to the procedural animator (on his feet). */
+  _fkUnpose(v) {
+    v.bodyPivot.rotation.set(0, 0, 0);
+    v.bodyPivot.position.set(0, 0, 0);
+    v.root.position.y = 0;
+    v.curBodyRoll = 0;
+    v.hasSynced = false;
+  }
+
+  _fkPlayer(id) {
+    const ps = this._fkSnap?.players;
+    if (!ps) return null;
+    for (const p of ps) if (p.id === id) return p;
+    return null;
+  }
+
+  _fkOn() {
+    const fk = this.fk;
+    return Boolean(fk && this._fkF[0] && this._fkF[6] === fk.clip.seq);
+  }
+
+  /** The taker (after the procedural animator): the run-up, the strike, the follow-through, pinned to the recording. */
+  _fkPoseShooter(v) {
+    const f = this._fkF;
+    const st = this._fkOn() ? f[0] : 0;
+    let o = null;
+    if (st === 2) o = fkRunLimbs(f[1], f[2]);
+    else if (st === 3) o = strikeLimbs(f[1] / SUPER_TUNING.STRIKE_SEC);
+    else if (st === 4) o = followThroughLimbs(0);
+    else if (st >= 5 && f[9] < 1.2) o = followThroughLimbs(smoothstep(0, 1.2, f[9]));
+    if (!o) {
+      if (this._fkPosed.delete(v)) this._fkUnpose(v);
+      return;
+    }
+    this._fkPosed.add(v);
+    const sign = v.limbSwingSign || 1;
+    v.curLegL = o.legL;
+    v.curLegR = o.legR;
+    v.curArmL = o.armL;
+    v.curArmR = o.armR;
+    v.curArmSpreadL = o.spreadL;
+    v.curArmSpreadR = o.spreadR;
+    v.curBodyPitch = o.pitch;
+    v.curBodyRoll = o.roll;
+    v.curBodyY = o.lift;
+    const n = v.nodes;
+    if (n.legL) n.legL.rotation.x = o.legL * sign;
+    if (n.legR) n.legR.rotation.x = o.legR * sign;
+    if (n.armL) {
+      n.armL.rotation.x = o.armL * sign;
+      n.armL.rotation.z = o.spreadL * sign;
+    }
+    if (n.armR) {
+      n.armR.rotation.x = o.armR * sign;
+      n.armR.rotation.z = o.spreadR * sign;
+    }
+    v.bodyPivot.rotation.x = o.pitch;
+    v.bodyPivot.rotation.z = o.roll;
+    v.bodyPivot.rotation.y = o.twist;
+    v.bodyPivot.position.y = o.lift;
+    const p = this._fkPlayer(this.fk.clip.shooterId);
+    if (p?.pos) {
+      // he ran in real time while the world crawled: pin him to the recording (the sync smoothing runs slowed)
+      v.root.position.set(p.pos.x, 0, p.pos.z);
+      if (Number.isFinite(p.yaw)) {
+        v.curYaw += wrapAngle(p.yaw - v.curYaw) * (1 - Math.exp(-12 * this._realDt));
+        v.yawGroup.rotation.y = v.curYaw;
+      }
+    }
+    if (v.controlRingGroup) v.controlRingGroup.visible = false;
+    if (v.nametagSprite) v.nametagSprite.visible = false;
+  }
+
+  /** A wall player: standing until the ball gets there, then knocked aside on the wall's recorded clock. */
+  _fkPoseWall(v, k) {
+    const f = this._fkF;
+    const p = this._fkOn() && f[3] ? this._fkPlayer(k.id) : null;
+    if (!p?.pos) {
+      if (this._fkPosed.delete(v)) this._fkUnpose(v);
+      return;
+    }
+    this._fkPosed.add(v);
+    const wt = f[4];
+    poseWallAt(k, v, wt, p.pos.x, knockHeight(k, wt), p.pos.z);
+  }
+
+  /** The keeper, once the ball has broken his arms: knocked back into his net (the dive before it is engine state). */
+  _fkPoseKeeper(v) {
+    const f = this._fkF;
+    const g = this.fk?.clip.gk;
+    if (!g || !this._fkOn() || !f[7]) {
+      if (this._fkPosed.delete(v)) this._fkUnpose(v);
+      return;
+    }
+    this._fkPosed.add(v);
+    poseKeeperKnock(v, g, f[8]);
+  }
+
+  /** Per frame while a free kick replay shows: play-head events (strike, wall, keeper, net), the borrowed FX. */
+  _updateFkView(snap, dt) {
+    const fk = this.fk;
+    const clip = fk.clip;
+    const f = this._fkF;
+    const head = this.head;
+    const prev = fk.lastHead;
+    const fx = fk.fx;
+    const b = snap.ball?.pos || null;
+    const bp = b ? this._ballV.set(b.x, b.y, b.z) : null;
+    const sd = clip.shotDir || { x: this.sign, z: 0 };
+    const crossed = (tEv) => tEv >= 0 && prev >= 0 && prev < tEv && head >= tEv;
+    if (crossed(fk.tFlight) && fx && bp) {
+      // the strike: a toned-down flash of the live one
+      const n = this._v.set(sd.x, 0.15, sd.z).normalize();
+      fx.ring(bp, n, { from: 0.3, to: 4.5, dur: 0.55, color: RING_GOLD });
+      fx.ring(this._v2.set(bp.x - sd.x * 0.8, 0.06, bp.z - sd.z * 0.8), this._v3.set(0, 1, 0), { from: 0.6, to: 4.5, dur: 0.6, color: RING_WHITE, delay: 0.05 });
+      this.world.postfx?.pulse('flash', clip.reduced ? 0.3 : 0.7);
+    }
+    if (crossed(fk.tSmash)) {
+      // the wall: every head off again (scene/superFreeKickFx.js), rings on the ball, a hit pulse
+      for (const { v, k } of fk.wallV) fk.heads?.popHead(v, sd, k.side, { reduced: clip.reduced });
+      if (fx && bp) {
+        const n = this._v.set(sd.x, 0, sd.z);
+        fx.ring(bp, n, { from: 0.3, to: 5.5, dur: 0.5, color: RING_WHITE });
+        fx.ring(bp, n, { from: 0.2, to: 3.6, dur: 0.45, color: RING_GOLD, delay: 0.05 });
+      }
+      this.world.postfx?.pulse('hit', clip.reduced ? 0.5 : 1.2);
+    }
+    if (crossed(fk.tContact) && fx && fk.gkV) {
+      // the keeper's arms break again (and his head goes if it went live)
+      const bv = snap.ball?.vel || { x: this.sign, z: 0 };
+      fx.breakArms(fk.gkV, bv, { head: clip.gkHead });
+      this.world.postfx?.pulse('hit', clip.reduced ? 0.4 : 1.0);
+    }
+    if (crossed(this.tg)) {
+      const D = this.sign;
+      this.world.stadium?.triggerNetRipple?.(D > 0 ? 'right' : 'left', { x: D * (HL + PITCH.GOAL_DEPTH), y: this.goalPos.y, z: this.goalPos.z }, 3.6, { tear: 'replay' });
+      this.world.postfx?.pulse('flash', clip.reduced ? 0.3 : 0.6);
+    }
+    fk.lastHead = head;
+    // the heads tumble on the wall's own clock (it only runs forward within an angle)
+    const wt = f[3] ? f[4] : 0;
+    if (fk.heads) {
+      fk.heads.update(Math.max(0, wt - fk.lastWallT));
+    }
+    fk.lastWallT = Math.max(fk.lastWallT, wt);
+    if (fx) {
+      // the ribbon trail from the strike to the net
+      const trail = fk.tFlight >= 0 && head >= fk.tFlight && head < this.tg;
+      if (trail && !fx.trailOn && bp) fx.startTrail(bp);
+      else if (!trail && fx.trailOn) fx.stopTrail();
+      fx.update(dt, dt * Math.max(this.timeScale, 0.05), bp);
+    }
+    const keep = fk.keep;
+    const runShot = this.shots[this.shotIdx]?.id === 'fkRun';
+    this._hideOccluders(this.cam.position, this.cam.lookAt, snap, (id) => keep.has(id), runShot ? 1.1 : 1.0, runShot ? this._fkOnRun : null);
+  }
+
+  /**
+   * Anyone on the run-up or between it and the camera behind it (live: superFreeKick.js hideRunOccluders; the runner
+   * shoved him along it).
+   */
+  _fkOnRunTest(p) {
+    const run = this.fk?.clip.run;
+    if (!run) return false;
+    const rx = p.pos.x - run.start.x;
+    const rz = p.pos.z - run.start.z;
+    const along = rx * run.dir.x + rz * run.dir.z;
+    if (along < -T.FK_A_BACK - 1.5 || along > run.len + 1.2) return false;
+    return Math.abs(rx * -run.dir.z + rz * run.dir.x) < 2.4;
+  }
+
+  _fkCamera(s, dt) {
+    const fk = this.fk;
+    const clip = fk.clip;
+    const rec = this.rec;
+    const head = this.head;
+    const D = this.sign;
+    const real = Math.min(Math.max(Number(dt) || 0, 0), 0.05);
+    const sd = clip.shotDir || { x: D, z: 0 };
+    const W = fk.wall;
+    const ball = rec.ballAt(head, this._v);
+    const wantPos = this._wantPos;
+    const wantLook = this._wantLook;
+    let fov;
+    let rate;
+    let lookRate;
+    if (s.id === 'fkRun') {
+      // high behind the taker, a little to the side of the near stand: he runs away from us at the ball, the wall
+      // and the goal beyond; once it is struck the camera eases up and holds on the wall as it is smashed
+      const side = this.world.cameraController?.side ?? -1;
+      let ox = -sd.z;
+      let oz = sd.x;
+      if (oz * side < 0) {
+        ox = -ox;
+        oz = -oz;
+      }
+      const p = this._fkPlayer(clip.shooterId);
+      const run = clip.run;
+      const u = this._fkF[0] === 2 ? this._fkF[1] : this._fkF[0] > 2 ? 1 : 0;
+      const tx = p?.pos ? p.pos.x : run.start.x;
+      const tz = p?.pos ? p.pos.z : run.start.z;
+      const post = fk.tFlight >= 0 ? smoothstep(fk.tFlight, s.t1, head) : 0;
+      // follow him in, stop short of the plant
+      const ax = lerp(tx, run.plant.x, smoothstep(0.75, 1, u)) - sd.x * T.FK_A_BACK + ox * T.FK_A_SIDE;
+      const az = lerp(tz, run.plant.z, smoothstep(0.75, 1, u)) - sd.z * T.FK_A_BACK + oz * T.FK_A_SIDE;
+      wantPos.set(ax + sd.x * 1.2 * post, T.FK_A_HEIGHT + 0.6 * post, az + sd.z * 1.2 * post);
+      // look: ahead of him at the ball and the wall, then the wall (with the ball through it)
+      const lk = smoothstep(0, 0.9, u);
+      const lx = lerp(tx + sd.x * 4, W.x, 0.45 + 0.35 * lk);
+      const lz = lerp(tz + sd.z * 4, W.z, 0.45 + 0.35 * lk);
+      wantLook.set(lerp(lx, ball.x, 0.2 * post), lerp(0.5, 0.9, lk), lerp(lz, ball.z, 0.2 * post));
+      this._focus.set(lerp(tx, W.x, post), 1.0, lerp(tz, W.z, post));
+      fov = lerp(44, 38, Math.max(lk * 0.5, post));
+      rate = 7;
+      lookRate = 7;
+    } else {
+      // low by the post, just in front of the goal line, across from where the shot goes in: the wall bursting
+      // apart toward us, then a pan with the ball onto the keeper (his arms), into the net and through it
+      const tz = clip.target?.z ?? this.goalPos.z;
+      const s0 = Math.abs(tz) > 0.4 ? -Math.sign(tz) : this.world.cameraController?.side ?? -1;
+      wantPos.set(D * (HL - T.FK_B_IN), T.FK_B_HEIGHT, s0 * (PITCH.GOAL_HALF_WIDTH + T.FK_B_SIDE));
+      const k = smoothstep(fk.tSmash >= 0 ? fk.tSmash + 0.02 : s.t0, fk.tContact >= 0 ? fk.tContact : this.tg, head);
+      const gx = D * (HL + 0.9);
+      const gz = tz * 0.6;
+      const pull = 0.35 * (1 - smoothstep(this.tg, this.tg + 0.2, head)); // with the ball until it is in
+      wantLook.set(lerp(lerp(W.x, gx, k), ball.x, pull), lerp(1.2, 1.3, k), lerp(lerp(W.z, gz, k), ball.z, pull));
+      this._focus.set(lerp(W.x, ball.x, 0.6), 1.1, lerp(W.z, ball.z, 0.6));
+      fov = lerp(46, 40, k);
+      rate = 4;
+      lookRate = 4.5;
+    }
+    const cam = this.cam;
+    cam.roll = 0;
+    if (this._snapCam) {
+      this._snapCam = false;
+      cam.position.copy(wantPos);
+      cam.lookAt.copy(wantLook);
+      cam.fov = fov;
+    } else {
+      cam.position.lerp(wantPos, damp(rate, real));
+      cam.lookAt.lerp(wantLook, damp(lookRate, real));
+      cam.fov += (fov - cam.fov) * damp(3, real);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1488,7 +2024,10 @@ export class GoalReplay {
   /** Abort without side effects (rematch, back to the draft). */
   cancel() {
     if (this.phase === 'play' || this.phase === 'out' || (this.phase === 'in' && this.world.hideDecor)) this._restore();
-    else this.hud.hide();
+    else {
+      this.hud.hide();
+      this._endFk();
+    }
     this.hud.setWipe(1);
     this.phase = 'idle';
     this.t = 0;

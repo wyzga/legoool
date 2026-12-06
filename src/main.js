@@ -265,7 +265,9 @@ async function bootstrap() {
       // Twierdza: the stored "match in progress" keeps the score (a refresh while losing keeps it)
       if (lastMatchConfig?.mode === 'fortress' && !fortressRecorded) fortressRun?.updatePending(enriched.score);
       // scorer close-up + celebration pick (S / D / A); after a super shot once its camera hands back
-      const startCelebration = () => celebrations?.start(enriched);
+      // the celebration finds its scorer by the engine's roster entry: the original one, not the LEGENDA's data
+      // the HUD shows (else no player matched it and the team's forward celebrated while Kmiecik ran in beside him)
+      const startCelebration = () => celebrations?.start({ ...enriched, player: goalInfo?.player });
       if (
         !superShot?.deferCelebration(startCelebration) &&
         !hyperShot?.deferCelebration(startCelebration) &&
@@ -1095,8 +1097,8 @@ async function bootstrap() {
       hasCharge: () => Boolean(superShot?.hasCharge?.()),
       spendCharge: () => superShot?.spendCharge?.(),
     });
-    // Goal replay after the celebration (hiper shot goals get their own re-posed replay; super shot
-    // goals none: their cinematic is the replay)
+    // Goal replay after the celebration (hiper shot and super free kick goals — ours and the rival's — get their
+    // own re-posed replays; other super shot goals none: their cinematic is the replay)
     replay = new GoalReplay({
       world,
       engine,
@@ -1104,6 +1106,7 @@ async function bootstrap() {
       hudRoot: hudLayer,
       hyperShot,
       superShot,
+      fkShots: () => [superShot, rivalShot],
       isBusy: () => Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active),
       onStart: () => matchHud?.hideGoalBanner?.(),
     });

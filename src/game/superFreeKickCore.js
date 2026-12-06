@@ -181,6 +181,41 @@ export function fkPastWall(run, spot, bx, bz) {
 /** The windup's end pose (superShot.js _poseShooter 'windup' at k = 1): the strike starts from it. */
 export const FK_COCKED = Object.freeze({ legR: 1.5, legL: -0.18, armL: -1.6, armR: 0.95, spreadL: 0.85, spreadR: -0.75, twist: 0.6, pitch: -0.22, roll: -0.08, lift: 0.12 });
 
+/** The strike's limbs at s = share of STRIKE_SEC (superShot.js _poseShooter 'strike'; the goal replay re-poses with it). */
+export function strikeLimbs(s) {
+  const k = clamp(s, 0, 1);
+  const e = k * k;
+  return {
+    legR: lerp(1.5, -1.7, e),
+    legL: lerp(-0.18, 0.25, e),
+    armL: lerp(-1.6, 0.7, e),
+    armR: lerp(0.95, -1.5, e),
+    spreadL: 0.85,
+    spreadR: -0.75,
+    twist: lerp(0.6, -0.45, e),
+    pitch: lerp(-0.22, 0.32, e),
+    roll: lerp(-0.08, 0.06, e),
+    lift: lerp(0.12, 0.25, e),
+  };
+}
+
+/** The follow-through after the strike, relaxing as r goes 0 -> 1 (superShot.js _poseShooter freeze / flight). */
+export function followThroughLimbs(r) {
+  const k = clamp(r, 0, 1);
+  return {
+    legR: lerp(-1.7, -0.3, k),
+    legL: lerp(0.25, 0, k),
+    armL: lerp(0.7, -0.2, k),
+    armR: lerp(-1.5, -0.2, k),
+    spreadL: lerp(0.85, 0.2, k),
+    spreadR: lerp(-0.75, -0.2, k),
+    twist: lerp(-0.45, 0, k),
+    pitch: lerp(0.32, 0.05, k),
+    roll: lerp(0.06, 0, k),
+    lift: lerp(0.25, 0, k),
+  };
+}
+
 /** Stride phase step (rad) for dt real seconds at run share u: 2.2 -> 4.4 steps of each leg per second. */
 export function fkStrideStep(u, dt) {
   return dt * Math.PI * 2 * lerp(2.2, 4.4, clamp(u, 0, 1));

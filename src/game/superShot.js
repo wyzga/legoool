@@ -29,6 +29,8 @@
 // player.scripted (AI skips it), ball.superShot (no keeper contact / pickups).
 // main.js: preUpdate(dt) -> time scale for engine.update, update(state, dt) before world.syncState,
 // world.timeScale = superShot.timeScale, handleEvent(evt), deferCelebration(fn), resetMatch(), cancel().
+// replay.js (SUPER RZUT WOLNY goal replay): endForReplay() ends the outro under the replay wipe; it borrows
+// fx / _fkHeads and re-poses the knocked keeper with poseKeeperKnock().
 //
 // LEGENDA: the 3rd super shot of a match (superCount) first turns the shooter into Kazimierz Kmiecik (10
 // KMIECIK on his back, the 1970s mop, the face: scene/legendLook.js), then the ATOMOWE UDERZENIE volley,
@@ -99,6 +101,7 @@ import {
   fkReset,
   fkStatus,
 } from './superFreeKick.js';
+import { strikeLimbs, followThroughLimbs } from './superFreeKickCore.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 import { t, t as tr } from '../i18n.js';
 
@@ -175,6 +178,27 @@ const LEGEND_WHITE = new THREE.Color('#ffffff');
 
 // share of super shot goals that rip a hole in the net (stadium AnimatedGoal._startTear)
 const NET_TEAR_CHANCE = 0.38;
+
+/**
+ * The keeper knocked into his net after the contact (his arms broken), at t sim s of the knock: spinning, lying
+ * down on his side, legs flailing. k: { yaw0, roll0, spin } (SuperShot.knock; the goal replay passes its copy).
+ */
+export function poseKeeperKnock(v, k, t) {
+  const spun = (k.spin * (1 - Math.exp(-t * 2.2))) / 2.2;
+  v.yawGroup.rotation.y = k.yaw0 + spun;
+  v.curYaw = v.yawGroup.rotation.y;
+  const lie = smooth(0, 0.9, t);
+  const rollDir = Math.sign(k.roll0) || 1;
+  v.bodyPivot.rotation.z = lerp(k.roll0, rollDir * 1.5, lie);
+  v.bodyPivot.rotation.x = -0.5 * Math.sin(Math.min(1, t * 2.5) * Math.PI);
+  v.bodyPivot.position.y = 0.15 * (1 - lie);
+  v.curBodyRoll = v.bodyPivot.rotation.z;
+  const sign = v.limbSwingSign || 1;
+  const flail = Math.exp(-t * 1.5);
+  if (v.nodes.legL) v.nodes.legL.rotation.x = Math.sin(t * 22) * 0.7 * flail * sign;
+  if (v.nodes.legR) v.nodes.legR.rotation.x = -Math.sin(t * 22 + 1) * 0.7 * flail * sign;
+  if (v.teamRingMesh) v.teamRingMesh.visible = false;
+}
 
 export class SuperShot {
   constructor({ engine, world, audio = null, onToast = null, team = 'red', fx = null, sfx = null, hud = null } = {}) {
@@ -299,6 +323,18 @@ export class SuperShot {
   deferCelebration(fn) {
     if (!PRE_GOAL.has(this.phase) && this.phase !== 'hold') return false;
     this.deferred = fn;
+    return true;
+  }
+
+  /**
+   * The goal replay (replay.js) takes the screen after a SUPER RZUT WOLNY goal: the outro ends now instead of at
+   * the kickoff (wall heads, the keeper's arms / head, the debris, the ball through the net all put back), so the
+   * replay re-poses everything from its own recording and nothing is left lying around after it. True if it ended.
+   */
+  endForReplay() {
+    if (this.phase !== 'outro') return false;
+    this._fxLinger = 0;
+    this._finish();
     return true;
   }
 
@@ -1453,23 +1489,7 @@ export class SuperShot {
   }
 
   _poseKeeper(v) {
-    const k = this.knock;
-    if (!k) return;
-    const t = k.t;
-    const spun = (k.spin * (1 - Math.exp(-t * 2.2))) / 2.2;
-    v.yawGroup.rotation.y = k.yaw0 + spun;
-    v.curYaw = v.yawGroup.rotation.y;
-    const lie = smooth(0, 0.9, t);
-    const rollDir = Math.sign(k.roll0) || 1;
-    v.bodyPivot.rotation.z = lerp(k.roll0, rollDir * 1.5, lie);
-    v.bodyPivot.rotation.x = -0.5 * Math.sin(Math.min(1, t * 2.5) * Math.PI);
-    v.bodyPivot.position.y = 0.15 * (1 - lie);
-    v.curBodyRoll = v.bodyPivot.rotation.z;
-    const sign = v.limbSwingSign || 1;
-    const flail = Math.exp(-t * 1.5);
-    if (v.nodes.legL) v.nodes.legL.rotation.x = Math.sin(t * 22) * 0.7 * flail * sign;
-    if (v.nodes.legR) v.nodes.legR.rotation.x = -Math.sin(t * 22 + 1) * 0.7 * flail * sign;
-    if (v.teamRingMesh) v.teamRingMesh.visible = false;
+    if (this.knock) poseKeeperKnock(v, this.knock, this.knock.t);
   }
 
   _poseShooter(v) {
@@ -1508,18 +1528,7 @@ export class SuperShot {
       roll = -0.08 * k + tremble;
       lift = 0.12 * k;
     } else if (ph === 'strike') {
-      const s = clamp(t / T.STRIKE_SEC, 0, 1);
-      const e = s * s;
-      legR = lerp(1.5, -1.7, e);
-      legL = lerp(-0.18, 0.25, e);
-      armL = lerp(-1.6, 0.7, e);
-      armR = lerp(0.95, -1.5, e);
-      spreadL = 0.85;
-      spreadR = -0.75;
-      twist = lerp(0.6, -0.45, e);
-      pitch = lerp(-0.22, 0.32, e);
-      roll = lerp(-0.08, 0.06, e);
-      lift = lerp(0.12, 0.25, e);
+      ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = strikeLimbs(t / T.STRIKE_SEC));
     } else if (ph === 'fkrun') {
       ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = fkPose(this));
     } else if (ph === 'rajd') {
@@ -1533,16 +1542,7 @@ export class SuperShot {
     } else {
       // follow-through held through the freeze-frame, relaxing during the flight
       const r = ph === 'freeze' ? 0 : smooth(0, 1.2, this.flightReal || 0);
-      legR = lerp(-1.7, -0.3, r);
-      legL = lerp(0.25, 0, r);
-      armL = lerp(0.7, -0.2, r);
-      armR = lerp(-1.5, -0.2, r);
-      spreadL = lerp(0.85, 0.2, r);
-      spreadR = lerp(-0.75, -0.2, r);
-      twist = lerp(-0.45, 0, r);
-      pitch = lerp(0.32, 0.05, r);
-      roll = lerp(0.06, 0, r);
-      lift = lerp(0.25, 0, r);
+      ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = followThroughLimbs(r));
     }
     const sign = v.limbSwingSign || 1;
     v.curLegL = legL;

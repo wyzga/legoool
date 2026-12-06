@@ -29,6 +29,9 @@ export const VARIANT_TUNING = Object.freeze({
   J_HOP1: 0.6, // first keepy-up: up to ~1.8 m, back down to the knee
   J_TAKEOFF: 1.3,
   J_STRIKE: 1.9,
+  J_STRIKE_FWD: 0.78, // the volley point ahead of him (the struck right boot reaches ~0.6 m)…
+  J_STRIKE_SIDE: 0.42, // …to his right (where that boot is)…
+  J_STRIKE_UP: 0.92, // …and over his feet
   J_JUMP: 2.7, // feet off the grass at the top of the leap
   J_BALL_TOP: 6.0, // the second touch sends it this high
   J_FWD: 1.2, // he leaps this far towards goal
@@ -145,7 +148,14 @@ export function variantGeometry(kind, p0, GX, tz, D, mate = null) {
   if (kind === 'juggle') {
     st.foot = { x: p0.x + f.x * 0.55, z: p0.z + f.z * 0.55 };
     st.land = { x: p0.x + f.x * V.J_FWD, z: p0.z + f.z * V.J_FWD };
-    st.strike = { x: st.land.x + f.x * 0.55, y: V.J_JUMP + 0.85, z: st.land.z + f.z * 0.55 };
+    // the volley meets the ball on his right boot (the struck pose swings it forward ~0.6 m and ~0.45 m to his
+    // right of the body's line, ~0.85 m over his feet): in front of that boot, not on his midline, where the
+    // ball hung in his belly and seemed to go through him
+    st.strike = {
+      x: st.land.x + f.x * V.J_STRIKE_FWD - f.z * V.J_STRIKE_SIDE,
+      y: V.J_JUMP + V.J_STRIKE_UP,
+      z: st.land.z + f.z * V.J_STRIKE_FWD + f.x * V.J_STRIKE_SIDE,
+    };
     return st;
   }
   // one2: the team-mate a few metres to the side (towards the middle of the pitch) and a little ahead

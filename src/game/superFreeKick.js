@@ -27,7 +27,18 @@
 //   hold  — the net always tears and the ball flies on through it behind the goal (stepNetBall), then the
 //           usual celebration. A save / the post: superShot.js's no-goal flow (the wall still goes).
 // Everything is put back: the wall players stand up when the camera hands back (_release); their heads (and
-// the keeper's arms / head) come back at the kickoff (_finish), or at once when a miss hands play back.
+// the keeper's arms / head) come back at the kickoff (_finish), or at once when a miss hands play back. With
+// "Powtórki" on, the goal replay (replay.js) ends the outro earlier: superShot.endForReplay() runs _finish
+// under the replay's brick wipe, the replay re-creates the wall knocks / heads / keeper arms / net with the
+// same FX and clears them itself. The ball flying on behind the goal (stepNetBall) only runs while the engine
+// is still in its 'goal' phase: on the kickoff frame superShot.update steps this before the outro's _finish,
+// and the stale net ball used to drag the reset ball back behind the goal, so after the rival's goal the
+// kickoff camera framed our keeper (server/superDirector.js _fkNetStep has the same guard).
+//
+// Goal replay hooks (replay.js): fkReplayFrame(ss, out) packs the sequence state each recorded frame (stage,
+// u, stride, wall smashed / clock, live time scale, sequence id, keeper contact / knock clock, flight time);
+// fkReplayClip(ss) the constants (taker, keeper, wall ids + each knock, run-up line, shot direction); the
+// wall pose is poseWallAt() and the knock height knockHeight() (closed form, so the replay can scrub it).
 // prefers-reduced-motion: smaller shake / flash, calmer heads, fewer bricks.
 import * as THREE from 'three';
 import { PITCH, BALL_RADIUS } from './constants.js';
@@ -76,6 +87,8 @@ const reducedMotion = () => {
   }
 };
 
+let fkSeq = 0;
+
 /** A banner over the film (the rival's instance borrows ours: rivalSuperShot.js bannerHud). */
 function fkBanner(ss, text, tone) {
   (ss.bannerHud || ss.qteHud)?.banner?.(text, tone);
@@ -100,6 +113,7 @@ function fkSetup(ss, sp, gk) {
   const r = fkEndSetPiece(ss.engine, sp, { scriptKeeper: true, keeper: gk });
   if (!r) return null;
   ss._fk = {
+    seq: ++fkSeq, // (the goal replay matches its recording to this sequence)
     spot: r.spot,
     wallIds: r.wallIds,
     wallSet: new Set(r.wallIds),
@@ -371,7 +385,12 @@ export function fkUpdate(ss, d, simDt) {
   const wd = fk.smashRT != null && fk.smashRT < F.WALL_HITSTOP ? 0 : d * F.WALL_FX_RATE;
   stepKnocks(ss, wd);
   ss._fkHeads?.update(wd);
-  if (fk.net && (ss.phase === 'hold' || ss.phase === 'outro')) stepNetBall(ss, simDt);
+  if (fk.net && (ss.phase === 'hold' || ss.phase === 'outro')) {
+    // only while the goal is on: the kickoff has put the ball on the spot (left behind the goal, the camera framed
+    // it there, by the keeper, until the kickoff pass). server/superDirector.js _fkNetStep does the same.
+    if (ss.engine.phase === 'goal') stepNetBall(ss, simDt);
+    else fk.net = null;
+  }
 }
 
 function smashWall(ss) {
@@ -423,7 +442,9 @@ export function knockWallPlayer(p, v, dir, ball, { fx = null, heads = null, redu
     yaw0: v?.curYaw ?? p.yaw ?? 0,
     spin: side * rand(F.KNOCK_SPIN),
     roll: side * 1.5,
+    side,
   };
+  k.vy0 = k.vy; // (the goal replay: knockHeight)
   if (p.vel) {
     p.vel.x = 0;
     p.vel.z = 0;
@@ -508,8 +529,15 @@ export function standUpWallKnock(k) {
 
 /** A knocked wall player's poseOverride: spinning, arms and legs flailing, landing on his side. */
 function poseWall(k, v) {
-  const t = k.t;
-  v.root.position.set(k.p.pos.x, k.y, k.p.pos.z);
+  poseWallAt(k, v, k.t, k.p.pos.x, k.y, k.p.pos.z);
+}
+
+/**
+ * A knocked wall player at t s of the wall's clock, standing at (x, y, z). k: { yaw0, spin, roll } (the knock, or
+ * the goal replay's copy of it: fkReplayClip).
+ */
+export function poseWallAt(k, v, t, x, y, z) {
+  v.root.position.set(x, y, z);
   const spun = (k.spin * (1 - Math.exp(-t * 2.4))) / 2.4;
   v.yawGroup.rotation.y = k.yaw0 + spun;
   v.curYaw = v.yawGroup.rotation.y;
@@ -658,6 +686,84 @@ function stepNetBall(ss, dt) {
   b.vel.x = n.rest ? 0 : n.vx;
   b.vel.y = n.rest ? 0 : n.vy;
   b.vel.z = n.rest ? 0 : n.vz;
+}
+
+// ===========================================================================
+// Goal replay hooks (game/replay.js records these with its snapshots and re-poses the free kick from them)
+// ===========================================================================
+/**
+ * Per recorded frame: [stage, u, stride, smashed, wallT, timeScale, seq, contact, gkT, flightReal]. stage: 0 off,
+ * 1 aim, 2 run-up (u = run share), 3 strike (u = ss.t real s into it), 4 freeze, 5 flight, 6 hold, 7 outro;
+ * stride = the run's stride phase; smashed / wallT = the wall knocked, its clock (s); timeScale = the world's
+ * (the replay plays at it, so the run-up and the wall keep their live pace); contact / gkT = the keeper's arms
+ * broken, his knock clock; flightReal = real s since the flight began (the follow-through relaxing).
+ */
+export const FK_REPLAY_FRAME_LEN = 10;
+const FK_STAGE = Object.freeze({ aim: 1, fkrun: 2, strike: 3, freeze: 4, flight: 5, hold: 6, outro: 7 });
+
+/** This frame's state into out (Float32Array FK_REPLAY_FRAME_LEN); returns its stage (0 = no free kick running). */
+export function fkReplayFrame(ss, out) {
+  const fk = ss?._fk;
+  const stage = fk ? FK_STAGE[ss.phase] || 0 : 0;
+  out.fill(0);
+  if (!stage) return 0;
+  out[0] = stage;
+  out[1] = stage === 2 ? clamp(ss.t / F.RUN_SEC, 0, 1) : stage === 3 ? ss.t : 0;
+  out[2] = fk.stride || 0;
+  out[3] = fk.smashRT != null && fk.knocks.length ? 1 : 0;
+  out[4] = fk.knocks.length ? fk.knocks[0].t : 0;
+  out[5] = ss.timeScale;
+  out[6] = fk.seq;
+  out[7] = ss.contacted && ss.knock ? 1 : 0;
+  out[8] = ss.knock ? ss.knock.t : 0;
+  out[9] = stage >= 5 ? ss.flightReal || 0 : 0;
+  return stage;
+}
+
+/**
+ * The sequence's constants for the replay (prev: the clip so far, filled in as the wall and the keeper go):
+ * actors, the run, the shot direction, each wall knock (yaw0 / spin / roll / vy0 / side) and the keeper's.
+ */
+export function fkReplayClip(ss, prev = null) {
+  const fk = ss?._fk;
+  if (!fk?.run || !ss.shooter) return prev;
+  let c = prev && prev.seq === fk.seq ? prev : null;
+  if (!c) {
+    const cp = (o) => (o ? { ...o } : null);
+    c = {
+      seq: fk.seq,
+      ss,
+      team: ss.team,
+      D: ss.D,
+      shooterId: ss.shooter.id,
+      gkId: ss.gk?.id ?? null,
+      spot: cp(fk.spot),
+      wallC: cp(fk.wallC),
+      wallIds: fk.wallIds.slice(),
+      shotDir: cp(fk.shotDir),
+      run: { start: cp(fk.run.start), plant: cp(fk.run.plant), dir: cp(fk.run.dir), len: fk.run.len },
+      target: ss.target ? { y: ss.target.y, z: ss.target.z } : null,
+      reduced: fk.reduced,
+      knocks: null,
+      gk: null,
+      gkHead: false,
+    };
+  }
+  if (!c.knocks && fk.knocks.length) {
+    c.knocks = fk.knocks.map((k) => ({ id: k.p.id, yaw0: k.yaw0, spin: k.spin, roll: k.roll, vy0: k.vy0 ?? k.vy, side: k.side ?? 1 }));
+  }
+  if (!c.gk && ss.contacted && ss.knock) {
+    c.gk = { yaw0: ss.knock.yaw0, roll0: ss.knock.roll0, spin: ss.knock.spin };
+    c.gkHead = Boolean(ss.fx?.headOff);
+  }
+  return c;
+}
+
+/** A knocked wall player's height at t s of the wall's clock (stepWallKnocks' flight, closed form). */
+export function knockHeight(k, t) {
+  const land = (-2 * k.vy0) / F.KNOCK_GRAV;
+  if (!(t > 0) || t >= land) return 0;
+  return k.vy0 * t + 0.5 * F.KNOCK_GRAV * t * t;
 }
 
 // ===========================================================================
