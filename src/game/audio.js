@@ -29,6 +29,9 @@ const VICTORY_CHANT = Object.freeze({
   remainingFrac: 0.2, // starts in the last 20% of the second half (~the last 9 match minutes)
 });
 // 'shot' event kinds struck with the boot in open play or from a set piece (playShotImpact)
+// every kick1 / kick2 sample (passes, shots, tackles, clearances) and the shot's boot thud on top: ~-5 dB,
+// the ball was louder than the crowd
+const KICK_VOL = 0.56;
 const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'scissor', 'bicycle', 'penalty', 'free_kick']);
 
 // gestures that may (re)start Web Audio (see MatchAudio._bindUnlockListeners)
@@ -533,6 +536,7 @@ export class MatchAudio {
 
   play(name, { volume = 0.75, rate = 1.0 } = {}) {
     if (this.disposed || this.muted) return;
+    if (name === 'kick1' || name === 'kick2') volume *= KICK_VOL;
     if (!this.loadingPromise) {
       this.load().catch(() => {});
     }
@@ -974,14 +978,15 @@ export class MatchAudio {
   playShotImpact(power = 0.8) {
     const w = Math.pow(Math.max(0, Math.min(1, (power - 0.5) / 0.5)), 1.2);
     if (w < 0.06) return;
+    const k = KICK_VOL;
     const ctx = this._synthCtx();
     if (!ctx) return;
     try {
       const t0 = ctx.currentTime + 0.004;
       // (levels sit under the kick sample, which peaks at ~0.7-0.9: the two together must not clip)
-      this._tone(ctx, t0, 0.11 + 0.05 * w, 0.1 + 0.32 * w, 150 + 50 * w, 50);
-      this._noiseBurst(ctx, t0, 0.05, 0.07 + 0.3 * w, 2300, 1500, 0.9, 0.002);
-      if (w > 0.4) this._noiseBurst(ctx, t0 + 0.015, 0.2 + 0.1 * w, 0.18 * w, 900, 2600, 1.4, 0.05);
+      this._tone(ctx, t0, 0.11 + 0.05 * w, (0.1 + 0.32 * w) * k, 150 + 50 * w, 50);
+      this._noiseBurst(ctx, t0, 0.05, (0.07 + 0.3 * w) * k, 2300, 1500, 0.9, 0.002);
+      if (w > 0.4) this._noiseBurst(ctx, t0 + 0.015, 0.2 + 0.1 * w, 0.18 * w * k, 900, 2600, 1.4, 0.05);
     } catch {
       // cosmetic
     }
