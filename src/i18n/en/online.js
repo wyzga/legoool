@@ -159,6 +159,12 @@ export default {
   // --- TELEFON JAKO PAD (net/phonePad.js, ui/phonePadPanel.js, pad/padMain.js)
   'Telefon': 'Phone',
   'Telefon jako pad': 'Phone as a controller',
+  'Grasz na komputerze?': 'Playing on a computer?',
+  'Spróbuj sterowania telefonem w trybie pada!': 'Try your phone as a controller!',
+  'Zeskanuj kod QR i graj telefonem jak padem: gałka pod kciukiem, podanie, strzał i sprint. Bez aplikacji i kabli.':
+    'Scan the QR code and play with your phone like a gamepad: a stick under your thumb, pass, shoot and sprint. No app, no cables.',
+  'Pokaż kod QR': 'Show the QR code',
+  'Nie teraz': 'Not now',
   'Telefon połączony': 'Phone connected',
   'Steruj telefonem jak padem': 'Use your phone as a controller',
   'Graj na komputerze': 'Play on a computer',

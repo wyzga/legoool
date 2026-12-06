@@ -9,6 +9,7 @@
 // The pad is always fullscreen and landscape: Połącz (and any tap after leaving fullscreen) asks for
 // fullscreen and locks the screen sideways. Where that is not possible (iPhone Safari, rotation lock),
 // a portrait screen gets the pad turned 90° by CSS (pad.css), held the same way as on Android.
+// Rozłącz keeps fullscreen and landscape: the phone stays sideways for the next code, no jump upright.
 import './pad.css';
 import { resolveOnlineWsUrl } from '../net/onlineClient.js';
 import { t } from '../i18n.js';
@@ -168,7 +169,6 @@ function stop(message = '') {
   }
   releaseAll();
   releaseWakeLock();
-  leaveFullscreen();
   app.phase = 'connect';
   app.message = message;
   render();
@@ -280,14 +280,6 @@ async function forceLandscape() {
     /* refused: the CSS turn (portrait) still gives a sideways pad */
   } finally {
     fsBusy = false;
-  }
-}
-
-function leaveFullscreen() {
-  try {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  } catch {
-    /* not in fullscreen */
   }
 }
 

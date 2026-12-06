@@ -1429,3 +1429,151 @@ body.is-touch .sm-phone-btn {
     display: none;
   }
 }
+
+/* "Grasz na komputerze?": the phone pad nudge (phonePadTip.js), a card in the middle with the menu
+   behind it a little blurred and darker */
+.sm-tip-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px;
+  background: rgba(4, 12, 29, 0.42);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: sm-fade-in 0.3s var(--ease-out) both;
+}
+
+.sm-phone-tip {
+  position: relative;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 20px;
+  width: min(560px, 100%);
+  padding: 26px 26px 26px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 4px solid var(--red);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 0 30%, rgba(0, 0, 0, 0.12) 34%, transparent 38%) 0 0 / 26px 26px,
+    radial-gradient(90% 70% at 85% 0%, rgba(47, 107, 255, 0.28) 0%, transparent 60%),
+    linear-gradient(180deg, #0c2556 0%, #071538 100%);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65);
+  animation: sm-pop-in 0.36s var(--ease-out) 0.05s both;
+}
+
+.sm-phone-tip-ico {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  background: var(--red);
+  color: #fff;
+}
+
+.sm-phone-tip-ico .ico {
+  width: 40px;
+  height: 40px;
+  animation: sm-tip-buzz 2.6s ease-in-out 0.6s infinite;
+}
+
+.sm-phone-tip-kicker {
+  display: block;
+  color: #a9c4ff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.sm-phone-tip-title {
+  margin: 6px 26px 10px 0;
+  color: #fff;
+  font-size: 34px;
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 0.98;
+  text-transform: uppercase;
+}
+
+.sm-phone-tip-lead {
+  margin: 0 0 18px;
+  color: var(--text-2, #b7c4dd);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.sm-phone-tip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sm-phone-tip-actions .pp-btn {
+  height: 40px;
+  padding: 0 14px;
+  font-size: 15px;
+}
+
+.sm-phone-tip-actions .pp-btn .ico {
+  width: 18px;
+  height: 18px;
+}
+
+.sm-phone-tip-x {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+}
+
+.sm-phone-tip-x:hover {
+  border-color: var(--line-strong);
+  color: #fff;
+}
+
+.sm-phone-tip-x .ico {
+  width: 16px;
+  height: 16px;
+}
+
+body.is-touch .sm-tip-backdrop {
+  display: none;
+}
+
+/* the phone in the red square buzzes now and then */
+@keyframes sm-tip-buzz {
+  0%,
+  14%,
+  100% {
+    transform: rotate(0);
+  }
+  2%,
+  6%,
+  10% {
+    transform: rotate(-9deg);
+  }
+  4%,
+  8%,
+  12% {
+    transform: rotate(9deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-tip-backdrop,
+  .sm-phone-tip,
+  .sm-phone-tip-ico .ico {
+    animation: none;
+  }
+}

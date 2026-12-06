@@ -16,6 +16,7 @@ import { CONTROL_TABS, renderControlsPanel } from './controlsReference.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { renderPhonePadPanel } from './phonePadPanel.js';
 import { phonePad } from '../net/phonePad.js';
+import { shouldShowPhoneTip, notePhoneTipShown, notePhoneTipSnoozed, notePhoneTipDone, renderPhoneTip } from './phonePadTip.js';
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
 import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
@@ -219,8 +220,14 @@ export class StartScreen {
     this.phoneOpen = false; // TELEFON JAKO PAD pairing panel
     // the link's state shows in the tool bar and the open panel
     phonePad.onChange(() => {
+      if (phonePad.status === 'linked') {
+        notePhoneTipDone();
+        this.phoneTipOpen = false;
+      }
       if (this.visible) this.render();
     });
+    this.phoneTipOpen = false; // "Grasz na komputerze?" nudge (phonePadTip.js)
+    this._tipTimer = null;
     this.focusIndex = 0; // index into enabled items
     this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
     this._enterTimer = null;
@@ -308,13 +315,36 @@ export class StartScreen {
     this._ensureHero();
     this._scheduleHeroCelebration();
     this.render();
+    this._schedulePhoneTip();
   }
+
+  /** On a computer with no pad and no phone yet: the phone pad nudge, a moment after the menu shows. */
+  _schedulePhoneTip() {
+    clearTimeout(this._tipTimer);
+    this._tipTimer = setTimeout(() => {
+      if (!this.visible || this.controlsOpen || this.rulesOpen || this.phoneOpen) return;
+      if (this.gamepadInfo.connected || phonePad.status === 'linked' || !shouldShowPhoneTip()) return;
+      notePhoneTipShown();
+      this.phoneTipOpen = true;
+      this.render();
+    }, 1500);
+  }
+
+  _closePhoneTip() {
+    if (!this.phoneTipOpen) return;
+    this.phoneTipOpen = false;
+    notePhoneTipSnoozed();
+    this.render();
+  }
+
 
   hide() {
     this.visible = false;
     this.controlsOpen = false;
     this.rulesOpen = false;
     this.phoneOpen = false;
+    this.phoneTipOpen = false;
+    clearTimeout(this._tipTimer);
     clearTimeout(this._heroTimer);
     this.el.classList.add('hidden');
   }
@@ -322,6 +352,7 @@ export class StartScreen {
   openControls() {
     if (!this.visible) return;
     this.controlsOpen = true;
+    this.phoneTipOpen = false;
     this.render();
   }
 
@@ -334,6 +365,7 @@ export class StartScreen {
   openRules() {
     if (!this.visible) return;
     this.rulesOpen = true;
+    this.phoneTipOpen = false;
     this.render();
   }
 
@@ -347,6 +379,8 @@ export class StartScreen {
   openPhonePad() {
     if (!this.visible) return;
     this.phoneOpen = true;
+    if (this.phoneTipOpen) notePhoneTipDone();
+    this.phoneTipOpen = false;
     phonePad.start();
     this.render();
   }
@@ -494,6 +528,10 @@ export class StartScreen {
   _onClick(e) {
     const target = e.target.closest('[data-action], [data-menu-id]');
     if (!target) {
+      if (e.target.hasAttribute?.('data-tip-backdrop')) {
+        this._closePhoneTip();
+        return;
+      }
       if (e.target.classList.contains('sm-controls-backdrop')) {
         if (this.controlsOpen) this.closeControls();
         else if (this.rulesOpen) this.closeRules();
@@ -513,6 +551,15 @@ export class StartScreen {
     }
     if (action === 'phone-pad') {
       this.openPhonePad();
+      return;
+    }
+    if (action === 'phone-tip-go') {
+      notePhoneTipDone();
+      this.openPhonePad();
+      return;
+    }
+    if (action === 'phone-tip-close') {
+      this._closePhoneTip();
       return;
     }
     if (action === 'close-phone') {
@@ -573,6 +620,18 @@ export class StartScreen {
       if (e.code === 'Escape' || e.code === 'Backspace') {
         e.preventDefault();
         this.closePhonePad();
+      }
+      return;
+    }
+    if (this.phoneTipOpen) {
+      // a modal card: Esc = Nie teraz, Enter = Pokaż kod QR, the menu waits
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        e.preventDefault();
+        this._closePhoneTip();
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        notePhoneTipDone();
+        this.openPhonePad();
       }
       return;
     }
@@ -731,6 +790,9 @@ export class StartScreen {
     const rulesHtml = this.rulesOpen ? renderRulesPanel(this.rulesTab, { padConnected, isPlayStation: isPS }) : '';
     const phoneHtml = this.phoneOpen ? renderPhonePadPanel(phonePad, { padConnected, isPlayStation: isPS }) : '';
     const phoneLinked = phonePad.status === 'linked';
+    // a pad plugged in meanwhile: no need for the phone nudge
+    if (this.phoneTipOpen && (padConnected || phoneLinked)) this.phoneTipOpen = false;
+    const tipHtml = this.phoneTipOpen && !this.controlsOpen && !this.rulesOpen && !this.phoneOpen ? renderPhoneTip() : '';
 
     this.el.classList.toggle('has-pad', padConnected);
 
@@ -795,6 +857,7 @@ export class StartScreen {
       }</div>
       <div class="sm-pwa-note" data-pwa-slot="note"></div>
 
+      ${tipHtml}
       ${controlsHtml}
       ${rulesHtml}
       ${phoneHtml}
@@ -834,6 +897,7 @@ export class StartScreen {
     this._unsubPwa?.();
     clearTimeout(this._enterTimer);
     clearTimeout(this._heroTimer);
+    clearTimeout(this._tipTimer);
     if (this._parallaxRaf) cancelAnimationFrame(this._parallaxRaf);
     this.hero?.destroy?.();
     this.hero = null;
