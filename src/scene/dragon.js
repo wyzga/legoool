@@ -75,14 +75,14 @@ export function loadDragonAsset(gltfLoader) {
 // brick colours (sRGB) by the model's material names
 const PALETTE = {
   LEGO_BrightRed: 0xc8140c,
-  LEGO_DragonGreen: 0x1c8a34,
+  LEGO_DragonGreen: 0xb2120b,
   LEGO_Black: 0x121316,
   LEGO_DarkBluishGray: 0x4d545e,
   LEGO_DarkRed: 0x7a0c08,
   LEGO_White: 0xf2f3f5,
-  LEGO_Green_Scales: 0x156e2a,
+  LEGO_Green_Scales: 0x8f0d08,
   LEGO_Eye_Yellow: 0xffb000,
-  LEGO_DarkGreen: 0x0d4f1d,
+  LEGO_DarkGreen: 0x5e0806,
   LEGO_Red_Scales: 0xa5100a,
 };
 
@@ -407,7 +407,7 @@ export class IntroDragon {
   }
 
   _material(name) {
-    const membrane = name === 'LEGO_Wing_Membrane_Red' ? [0xc41008, 0x4d0504] : name === 'LEGO_Wing_Membrane_Green' ? [0x168a33, 0x083b15] : null;
+    const membrane = name === 'LEGO_Wing_Membrane_Red' ? [0xc41008, 0x4d0504] : name === 'LEGO_Wing_Membrane_Green' ? [0xc41008, 0x4d0504] : null;
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0 });
     mat.name = `Dragon_${name}`;
     if (membrane) {
