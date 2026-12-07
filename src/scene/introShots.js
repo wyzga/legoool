@@ -80,7 +80,7 @@ export const FINALE = Object.freeze({
 // hides everything that flies outside its opening.)
 export const DRAGON_PATH = Object.freeze({
   // (d0 -> d1: its bearing from the stadium centre relative to the orbiting camera's, radians)
-  fly: { t0: 0.15, d0: 0.72, d1: -0.55, r0: 56, r1: 54, y0: 36, y1: 30, leave: -0.3, climb: 2.4, gone: 6.5, scale: 1.35, flapRate: 0.62, flapAmp: 0.56 },
+  fly: { t0: 0.15, d0: 0.72, d1: -0.55, r0: 56, r1: 54, y0: 36, y1: 30, leave: -0.3, climb: 2.4, gone: 6.5, scale: 1.35, flapAmp: 0.62, beat: 2.3, beatAt: 0.45, climbLead: 0.9, climbBeat: 1.9, sway: 0.045 },
   // on the front edge of the south roof, facing the camera and leaning out over the pitch, in the
   // gap between the central floodlight mast (x 0, right above the scoreboard) and the next one
   // (x -13; the masts lean forward over the edge, so nothing may stand where one is). The roof deck
@@ -663,7 +663,7 @@ const _w = new THREE.Vector3();
 // The dragon (dragon.js): where it is and what it does at timeline time t
 // ---------------------------------------------------------------------------
 export function makeDragonState() {
-  return { visible: false, mode: 'fly', pos: new THREE.Vector3(), yaw: 0, pitch: 0, bank: 0, scale: 1, flapRate: 0.6, flapAmp: 0.5, glide: 0, roar: 0, fire: 0, sweep: 0 };
+  return { visible: false, mode: 'fly', pos: new THREE.Vector3(), yaw: 0, pitch: 0, bank: 0, scale: 1, flapRate: 0.6, flapAmp: 0.5, phase: null, glide: 0, roar: 0, fire: 0, sweep: 0 };
 }
 
 /**
@@ -683,15 +683,44 @@ function dragonFlyPos(t, tl, out) {
   // past the orbit: straight on along the tangent, climbing away from the drone's dive
   const s = t - tL;
   at(tL, out);
-  at(tL - 0.05, _d);
-  _d.subVectors(out, _d).multiplyScalar(1 / 0.05);
-  out.addScaledVector(_d, s);
+  at(tL - 0.05, _dv); // (own scratch vector: dragonState passes _d and _d2 in as out)
+  _dv.subVectors(out, _dv).multiplyScalar(1 / 0.05);
+  out.addScaledVector(_dv, s);
   out.y += F.climb * s * s;
   return out;
 }
 
 const _d = new THREE.Vector3();
 const _d2 = new THREE.Vector3();
+const _dv = new THREE.Vector3();
+
+/**
+ * Wing work in the opening flight: mostly a glide on spread wings, one slow deep beat on the way
+ * (the wings rise slowly, drive down fast and settle), then powered strokes for the climb out.
+ * Sets out.phase (wing angle follows sin(phase)), out.glide and out.flapAmp.
+ */
+function dragonWings(t, tl, out) {
+  const F = DRAGON_PATH.fly;
+  const TAU = Math.PI * 2;
+  out.flapAmp = F.flapAmp;
+  const climb0 = tl.fpv0 + F.leave - F.climbLead;
+  if (t >= climb0) {
+    const n = (t - climb0) / F.climbBeat;
+    const f = n - Math.floor(n);
+    out.phase = TAU * Math.floor(n) + TAU * f - 0.5 * Math.sin(TAU * f);
+    out.glide = 1 - smooth(0, 0.7, t - climb0);
+    return;
+  }
+  const b0 = F.t0 + (climb0 - F.t0) * F.beatAt - F.beat / 2;
+  const f = (t - b0) / F.beat;
+  if (b0 > F.t0 + 0.3 && f > 0 && f < 1) {
+    out.phase = TAU * f - Math.sin(TAU * f);
+    out.glide = 1 - Math.sin(Math.PI * f) ** 2;
+    return;
+  }
+  out.phase = 0;
+  out.glide = 1;
+}
 
 export function dragonState(t, tl, out) {
   const F = DRAGON_PATH.fly;
@@ -700,6 +729,7 @@ export function dragonState(t, tl, out) {
   out.fire = 0;
   out.sweep = 0;
   out.glide = 0;
+  out.phase = null;
   const perchAt = tl.finale0 != null ? tl.finale0 - P.lead : Infinity;
   let pos = null;
   if (t >= perchAt) {
@@ -721,8 +751,7 @@ export function dragonState(t, tl, out) {
   if (t >= F.t0 && t < tl.fpv0 + F.leave + F.gone) {
     pos = dragonFlyPos;
     out.scale = F.scale;
-    out.flapRate = F.flapRate;
-    out.flapAmp = F.flapAmp;
+    dragonWings(t, tl, out);
   }
   out.visible = Boolean(pos);
   if (!pos) return out;
@@ -740,7 +769,8 @@ export function dragonState(t, tl, out) {
   if (turn < -Math.PI) turn += Math.PI * 2;
   out.yaw = yaw;
   out.pitch = -Math.atan2(vy, Math.hypot(vx, vz)) * 0.7;
-  out.bank = THREE.MathUtils.clamp(-(turn / 0.06) * 0.55, -0.6, 0.6);
+  // (soaring: a slow roll from wing to wing on top of the bank into the turn)
+  out.bank = THREE.MathUtils.clamp(-(turn / 0.06) * 0.55, -0.6, 0.6) + Math.sin(t * 0.7) * F.sway * out.glide;
   return out;
 }
 

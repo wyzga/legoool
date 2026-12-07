@@ -394,6 +394,9 @@ export class IntroDragon {
 
     // smoothed pose
     this.phase = 0;
+    this.time = 0;
+    this._bank = 0;
+    this._pitch = 0;
     this.pose = { spread: 1, flapAmp: 0.5, neck: 0.4, head: -0.2, headYaw: 0, legs: 1, arms: 1, tail: -0.15, mode: '' };
     this._target = {};
     this._mouthPos = new THREE.Vector3();
@@ -449,7 +452,7 @@ export class IntroDragon {
   /**
    * @param {number} dt
    * @param {object} st introShots.js dragonState(): visible, mode ('fly' | 'perch'), pos, yaw, pitch, bank,
-   *   scale, flapRate (Hz), flapAmp (rad), glide 0..1, roar 0..1, fire 0..1, sweep (head yaw, rad)
+   *   scale, flapRate (Hz), flapAmp (rad), phase (wing phase set by the caller, else flapRate runs it), glide 0..1, roar 0..1, fire 0..1, sweep (head yaw, rad)
    * @param {THREE.Camera} camera for the fire glow on the dragon
    */
   update(dt, st, camera) {
@@ -481,11 +484,16 @@ export class IntroDragon {
     for (const key of POSE_KEYS) P[key] += (T[key] - P[key]) * k;
     P.headYaw += ((st.sweep || 0) - P.headYaw) * (snap ? 1 : 1 - Math.exp(-dt * 6));
 
-    this.phase += dt * (st.flapRate || 0.6) * Math.PI * 2;
+    this.time += dt;
+    const scripted = st.phase != null; // the flight scripts every beat; the perch just runs at flapRate
+    if (scripted) this.phase = st.phase;
+    else this.phase += dt * (st.flapRate || 0.6) * Math.PI * 2;
     const beat = Math.sin(this.phase);
     const glide = st.glide || 0; // wings held out, barely moving
-    const amp = P.flapAmp * (1 - 0.85 * glide);
-    const flap = (perch ? 0.0 : 0.1) + amp * beat;
+    const amp = scripted ? P.flapAmp : P.flapAmp * (1 - 0.85 * glide);
+    // soaring: the wings sit a little higher and breathe slowly
+    const soar = perch ? 0 : glide * (0.07 + 0.025 * Math.sin(this.time * 1.3));
+    const flap = (perch ? 0.0 : 0.1) + amp * beat + soar;
 
     // (perched under the floodlights and seen against their glare: the bricks carry more of their own colour)
     const lift = perch ? DRAGON.PERCH_LIFT : 1;
@@ -495,7 +503,12 @@ export class IntroDragon {
     }
     // placement
     g.position.copy(st.pos);
-    g.rotation.set(st.pitch || 0, st.yaw || 0, st.bank || 0);
+    // (in flight the roll and the nose follow the path with a little inertia, so the dragon leans into
+    // a turn and levels out of it instead of snapping)
+    const ease = perch || snap ? 1 : 1 - Math.exp(-dt * 3.2);
+    this._bank += ((st.bank || 0) - this._bank) * ease;
+    this._pitch += ((st.pitch || 0) - this._pitch) * ease;
+    g.rotation.set(this._pitch, st.yaw || 0, this._bank);
     g.scale.setScalar(st.scale || 1);
     // the body rides the beat (down stroke lifts it), the tail and neck trail a quarter beat behind
     const lag = Math.sin(this.phase - 1.1);
@@ -508,9 +521,14 @@ export class IntroDragon {
       _qz.setFromAxisAngle(AXIS_Z, side * flap);
       pivot.quaternion.copy(_qz).multiply(_q);
     }
-    W.neck.rotation.set(P.neck + 0.03 * lag * (1 - glide), P.headYaw * 0.55, 0);
+    const drift = perch ? 0 : glide; // slow, loose movement of the neck and tail while it soars
+    W.neck.rotation.set(P.neck + 0.03 * lag * (1 - glide) + 0.025 * drift * Math.sin(this.time * 0.8), P.headYaw * 0.55, 0);
     W.head.rotation.set(P.head - 0.02 * lag, P.headYaw * 0.45, 0);
-    W.tail.rotation.set(P.tail + 0.05 * lag, Math.sin(this.phase * 0.5 + 0.6) * (perch ? 0.1 : 0.14), 0);
+    W.tail.rotation.set(
+      P.tail + 0.05 * lag + 0.04 * drift * Math.sin(this.time * 1.1 + 1),
+      perch ? Math.sin(this.phase * 0.5 + 0.6) * 0.1 : Math.sin(this.time * 0.9 + 0.6) * 0.13,
+      0
+    );
     W.legL.rotation.x = W.legR.rotation.x = P.legs + (perch ? 0 : 0.04 * lag);
     W.armL.rotation.x = W.armR.rotation.x = P.arms;
 
