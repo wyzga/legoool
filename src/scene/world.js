@@ -4,7 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { oppGoalX } from '../game/sides.js';
 import { NightStadium } from './stadium.js';
 import { PlayerMeshFactory, setBlobShadowStrong } from './playerMesh.js';
-import { setKlocuchDetail, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
+import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKitAtlas, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender } from './postfx.js';
@@ -13,6 +13,7 @@ import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
 import { DayLight } from './dayLight.js';
 import { StadiumPyro } from './pyroFx.js';
+import { LightShow } from './lightShow.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { PlayCues } from './playCues.js';
 import { BallContactDirector } from './ballContact.js';
@@ -45,6 +46,8 @@ export class LegoNightWorld {
     this._pixelRatioCap = MAX_PIXEL_RATIO;
     // phones / weak GPUs: figures with half the edge segments (a third of the triangles)
     setKlocuchDetail(LOW_END ? 0.5 : 1);
+    // phones / weak GPUs: a figure's kit prints in one atlas texture, one draw instead of seven
+    if (LOW_END) setKlocuchKitAtlas(this._kitAtlasScale());
     // phones / weak GPUs: canvas at the post-FX scene target's lower DPR, not full screen DPR
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._pixelRatioCap));
     this.renderer.setSize(width, height, false);
@@ -95,6 +98,16 @@ export class LegoNightWorld {
     // CO2 cannons on Wisła goals, intro fireworks off the roof crown, kickoff smoke flares (pyroFx.js)
     this.pyro = new StadiumPyro({ getQuality: () => this.postfx?.quality });
     this.scene.add(this.pyro.group);
+    // Strong devices: moving-head beams and a floodlight strobe on goals, camera flashes in the stands
+    this.lightShow = LOW_END
+      ? null
+      : new LightShow({
+          farSide: -this.cameraController.side,
+          getSeats: () => this.stadium?.crowd?.mainSeats || null,
+          getViewHeight: () => this.postfx?.targets?.h || this.renderer.domElement.height,
+          getStadium: () => this.stadium,
+        });
+    if (this.lightShow) this.scene.add(this.lightShow.group);
     this._kickoffSmoke = 'idle'; // 'idle' -> 'armed' (1st-half kickoff) -> 'done' (first kick of the match)
 
     this.matchGroup = new THREE.Group();
@@ -182,6 +195,7 @@ export class LegoNightWorld {
     this._lastGoalKey = null;
     this.ballContact.reset();
     this.pyro.reset();
+    this.lightShow?.reset();
     this._kickoffSmoke = 'idle';
 
     const spawnSide = (squad, team) => {
@@ -377,6 +391,10 @@ export class LegoNightWorld {
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
     if (this._kickoffSmoke === 'armed' && this.elapsed - this._kickoffSmokeAt > 10) this._lightKickoffSmoke(); // no kick event came
     this.pyro.update(step, this.cameraController.camera);
+    this.lightShow?.update(step, this.cameraController.camera, {
+      phase: this.draftMode ? null : matchState?.phase,
+      night: this.dayLight?.day ? this.dayLight.lampK : 1,
+    });
     this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
     this._render(realStep);
@@ -481,6 +499,7 @@ export class LegoNightWorld {
     if (!silent) this.ballVisual.triggerGoalBurst(team, pos);
     // a Wisła goal (every goal in the friendly, only ours in Twierdza): CO2 cannons behind that goal
     if (!silent) this.pyro.co2Jets(pos.x);
+    if (!silent) this.lightShow?.goal(team);
     this.cameraController.triggerGoalFocus(pos);
     if (!silent) this.postfx?.pulse('goal');
   }
@@ -683,14 +702,24 @@ export class LegoNightWorld {
 
   _applyRuntimeLowEnd(quality, stage = 0, remembered = false) {
     const notes = [];
+    if (this.lightShow?.enabled) {
+      this.lightShow.setEnabled(false); // (a strong device's extra)
+      notes.push('light show off');
+    }
     setKlocuchDetail(0.5); // figures built from now on (the next match)
+    if (!getKlocuchKitAtlas()) {
+      // the figures on the pitch right now are re-skinned onto kit atlases: ~6 fewer draw calls each
+      setKlocuchKitAtlas(this._kitAtlasScale());
+      for (const v of this.playerVisuals || []) refreshKlocuchSkin(v.modelAlign || v.root);
+      notes.push('figure kit atlases');
+    }
     let targetCap = quality === 'lite' || quality === 'off' ? 1 : 1.25;
     if (stage >= 1) {
       // post FX off and still slow: a lower canvas resolution (the HUD is DOM and stays sharp), but never
-      // under ~480 / ~400 lines, which a phone held sideways already is at 1x
+      // under ~480 / ~400 / ~340 lines, which a phone held sideways is close to at 1x
       const cssH = Math.max(1, this.containerEl?.clientHeight || window.innerHeight || 720);
-      const scale = stage >= 2 ? 0.66 : 0.8;
-      const minLines = stage >= 2 ? 400 : 480;
+      const scale = stage >= 3 ? 0.5 : stage >= 2 ? 0.66 : 0.8;
+      const minLines = stage >= 3 ? 340 : stage >= 2 ? 400 : 480;
       targetCap = Math.min(1, Math.max(scale, minLines / cssH));
     }
     if (stage >= 2 && this.stadium?.setShadowsEnabled?.(false)) {
@@ -708,6 +737,10 @@ export class LegoNightWorld {
     if (crowd && !crowd.throttle) {
       crowd.throttle = true;
       notes.push('crowd animation <= 45 Hz');
+    }
+    if (crowd && stage >= 3 && crowd.throttleHz > 16) {
+      crowd.throttleHz = 16; // the last step: the stands move on every second frame of a paced 30
+      notes.push('crowd animation <= 16 Hz');
     }
 
     const lightRes = this.stadium?.setLowEndLighting?.(true);
@@ -737,6 +770,16 @@ export class LegoNightWorld {
     }
   }
 
+  /** 0 | 30: the main loop draws at most this many frames a second (PostFX._pace; main.js obeys). */
+  get frameCap() {
+    return this.postfx?.frameCap || 0;
+  }
+
+  /** Kit atlas scale against the 512 px prints: half on phones (small screens), three quarters elsewhere. */
+  _kitAtlasScale() {
+    return this.perfTier?.mobile ? 0.5 : 0.75;
+  }
+
   resize() {
     if (this.disposed || !this.containerEl) return;
     const width = Math.max(1, this.containerEl.clientWidth || window.innerWidth || 1280);
@@ -759,6 +802,7 @@ export class LegoNightWorld {
     this.weather?.dispose();
     this.dayLight?.dispose();
     this.pyro?.dispose();
+    this.lightShow?.dispose();
     this.postfx?.dispose();
     this.renderer.dispose();
     const dom = this.renderer.domElement;

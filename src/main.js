@@ -1650,6 +1650,12 @@ async function bootstrap() {
       if (disposed) return;
       rafId = requestAnimationFrame(tick);
 
+      // Frame pacing: a device that cannot hold ~45 fps draws a steady 30 instead (PostFX._pace decides).
+      // Display refreshes that come too early are skipped whole (60 Hz: every other one; 90 / 120 Hz: two of
+      // three, three of four), so the frames stay evenly spaced on the screen's own clock.
+      const cap = world.frameCap;
+      if (cap && now - lastTime < 1000 / cap - 7) return;
+
       const dt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.05);
       lastTime = now;
 

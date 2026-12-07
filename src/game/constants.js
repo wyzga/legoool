@@ -702,10 +702,38 @@ export const PRESS_TUNING = Object.freeze({
   LUNGE_CHECK_SEC: 0.28,
   LUNGE_MAX_ANGLE_DEG: 125,
   SPRINT_TOUCH_BONUS: 0.08, // + lunge chance when the carrier sprints (heavier touches)
+  // ...and only when the lunge reads as fair (ai.js lungeOutlook: the lunge stepped ahead against the carrier's
+  // run with the referee's rules, fouls.js): it gets the ball at least LUNGE_BALL_FIRST nearer than the man,
+  // not from behind. It is aimed at the ball LUNGE_LEAD_SEC (a slide: LUNGE_LEAD_SLIDE_SEC) ahead of the
+  // carrier's run, not at his body. No fair lunge on: MISTIMED_CHANCE of those rolls he dives in anyway, at the
+  // man, as he used to every time (the AI's ordinary fouls); otherwise he jockeys on and, for LUNGE_WAIT_SEC,
+  // looks again every LUNGE_WAIT_STEP_SEC and goes the moment a fair lunge shows
+  LUNGE_BALL_FIRST: 0.1,
+  LUNGE_LEAD_SEC: 0.07,
+  LUNGE_LEAD_SLIDE_SEC: 0.14,
+  LUNGE_WAIT_SEC: 0.45,
+  LUNGE_WAIT_STEP_SEC: 0.08,
+  MISTIMED_CHANCE: 0.08,
+  // After a foul the fouling side's AI players are on a warning: no mistimed and no desperate lunges for
+  // FOUL_CALM_SEC of live play (the man who fouled: FOUL_CALM_FOULER_SEC), so one whistle is not followed
+  // by the next; fair lunges, jockeying and body contact go on as usual
+  FOUL_CALM_SEC: 10,
+  FOUL_CALM_FOULER_SEC: 20,
+  // In front of its own goal an AI side (not the human's team-mates) goes in harder: with the carrier in its
+  // penalty area or within BOX_ZONE_PAD of it, the wait between lunge checks is x BOX_CHECK_MULT, the lunge
+  // chance is + BOX_LUNGE_BONUS, a lunge that is not on is thrown anyway with BOX_MISTIMED_CHANCE, a beaten
+  // defender brings his man down with BOX_DESPERATE_CHANCE, and the warning after a foul is BOX_CALM_CUT_SEC shorter
+  BOX_ZONE_PAD: 4,
+  BOX_CALM_CUT_SEC: 6,
+  BOX_CHECK_MULT: 0.6,
+  BOX_LUNGE_BONUS: 0.15,
+  BOX_MISTIMED_CHANCE: 0.45,
+  BOX_DESPERATE_CHANCE: 0.4,
   // Desperation: a defender chasing a carrier into his own final third may still lunge from behind
   // (that's where the fouls / penalties come from) — no engage wait, its own small chance
   DESPERATE_ZONE: 20, // carrier within this of the defender's goal line
-  DESPERATE_CHANCE: 0.3,
+  DESPERATE_GOALWARD: 0.5, // ...and running at the goal: this share of his speed points at the goal line
+  DESPERATE_CHANCE: 0.1, // [0.3] (around the penalty area: BOX_DESPERATE_CHANCE)
   // After a lunge that did not win the ball the AI backs off (jockeys at JOCKEY_DIST, no lunge) for
   // FAIL_RECOVER_SEC and its tackle cooldown is FAIL_COOLDOWN_MULT longer
   FAIL_RECOVER_SEC: 1.4,
@@ -714,7 +742,7 @@ export const PRESS_TUNING = Object.freeze({
   // it with WIN_(AI|USER) + (def - carrier pac) * WIN_DEF_K + frontness * WIN_FRONT_K - shield, where shield =
   // WIN_SHIELD when the carrier is jogging with close control (not sprinting; vs AI tacklers only — the human's
   // timing is his skill). Clamped to WIN_MIN..WIN_MAX.
-  WIN_AI: 0.32,
+  WIN_AI: 0.4, // [0.32, when the AI lunged at the man from any angle: now it goes when the ball is there to be won]
   WIN_USER: 0.78,
   WIN_SLIDE_USER: 0.58, // slides require front/clean timing; reckless side/back slides lose reliability & risk fouls
   WIN_SLIDE_FRONT_K: 0.24, // bonus for clean head-on slide, penalty when chasing from behind

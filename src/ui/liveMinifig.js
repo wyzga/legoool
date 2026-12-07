@@ -44,6 +44,7 @@
 import * as THREE from 'three';
 import './liveMinifig.css';
 import { SantaHat } from '../scene/santaHat.js';
+import { isLowEnd } from '../scene/perfTier.js';
 
 const IS_MOBILE = (() => {
   try {
@@ -1217,9 +1218,12 @@ class MinifigStage {
       if (m.pending) m._resolve();
       if (!m.entry || m.pxW < 2 || m.pxH < 2) continue;
       if (!m.entry.isReady(now)) continue;
-      const rawFps = m.entry.isBusy() ? m.fps : m.idleFps;
-      // On mobile, cap uncapped HUD/live cards (fps: 0) at 20 fps to avoid 60fps second-WebGL GPU readbacks during matches
-      const fps = IS_MOBILE && rawFps === 0 ? 20 : rawFps;
+      const busy = m.entry.isBusy();
+      const rawFps = busy ? m.fps : m.idleFps;
+      // Phones and weak GPUs: the uncapped HUD cards (fps: 0) run at 20 fps while the minifig celebrates and
+      // at 8 fps while it only stands there: each frame is a second WebGL render plus a readback into the
+      // card's canvas, paid for during the match
+      const fps = rawFps === 0 && (IS_MOBILE || isLowEnd()) ? (busy ? 20 : 8) : rawFps;
       const interval = fps > 0 ? 1000 / (fps * this.fpsScale) : 0;
       m.acc += frameMs;
       if (m.hasFrame && m.acc + 0.5 < interval) continue;

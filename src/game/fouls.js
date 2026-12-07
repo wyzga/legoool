@@ -15,7 +15,7 @@
 //
 // Ends change at half time: everything here uses ownGoalX / oppGoalX (sides.js).
 
-import { PITCH, FORMATIONS_6V6, SLOT_ROLES } from './constants.js';
+import { PITCH, FORMATIONS_6V6, SLOT_ROLES, TACKLE_TUNING, PRESS_TUNING } from './constants.js';
 import { clamp } from './physics.js';
 import { ownGoalX } from './sides.js';
 
@@ -96,12 +96,41 @@ export function slideThroughFromBehind(tackler, carrier, distToCarrier) {
 }
 
 /**
- * Was this lunge a foul? Called for a tackler mid-lunge that reached the ball (wonBall) or only the
- * carrier (bodyHit). Returns null (fair) or { fromBehind, slide, speed, lateBy, kind }.
+ * What a lunge touches right now: the ball (wonBall), only the man (bodyHit) or nothing yet.
+ * `tackler` mid-lunge { pos, vel, yaw, tackleKind }, `carrier` { pos, vel, yaw }, the ball at his feet.
+ * One reading for MatchEngine._resolveBallInteractions and for the AI weighing a lunge (ai.js lungeOutlook).
  */
-export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCarrier, wonBall, bodyHit }) {
-  if (!tackler || !carrier || tackler.isGK || carrier.isGK) return null;
-  if (!wonBall && !bodyHit) return null;
+export function tackleContact(tackler, carrier, ballPos) {
+  const isSlide = tackler.tackleKind === 'slide';
+  const distToBall = Math.hypot(ballPos.x - tackler.pos.x, ballPos.z - tackler.pos.z);
+  const distToCarrier = Math.hypot(carrier.pos.x - tackler.pos.x, carrier.pos.z - tackler.pos.z);
+  // Sweeping slide tackle requires real aim & timing: ball must be in front of the slide path,
+  // and crashing into the carrier's body substantially before the ball counts as a bodyHit!
+  const reach = isSlide ? TACKLE_TUNING.SLIDE_REACH : TACKLE_TUNING.POKE_REACH;
+  let slideAligned = true;
+  if (isSlide && distToBall > 0.85) {
+    const sv = Math.hypot(tackler.vel.x, tackler.vel.z);
+    const sfx = sv > 0.5 ? tackler.vel.x / sv : Math.sin(tackler.yaw);
+    const sfz = sv > 0.5 ? tackler.vel.z / sv : Math.cos(tackler.yaw);
+    const bdx = (ballPos.x - tackler.pos.x) / Math.max(distToBall, 1e-3);
+    const bdz = (ballPos.z - tackler.pos.z) / Math.max(distToBall, 1e-3);
+    slideAligned = sfx * bdx + sfz * bdz >= -0.05;
+  }
+  const manClearlyFirst = isSlide && distToCarrier <= TACKLE_TUNING.SLIDE_MAN_FIRST && distToBall - distToCarrier > 0.14;
+  const wonBall = slideAligned && !manClearlyFirst && distToBall <= reach;
+  // (a slide from behind meets the legs at the collision gap, slideThroughFromBehind)
+  const bodyHit =
+    !wonBall &&
+    (distToCarrier <= (isSlide ? TACKLE_TUNING.SLIDE_BODY_REACH : 1.68) || (isSlide && slideThroughFromBehind(tackler, carrier, distToCarrier)));
+  return { distToBall, distToCarrier, wonBall, bodyHit };
+}
+
+/**
+ * The picture of a lunge that reached the ball (wonBall) or only the man (bodyHit): { p, kind, fromBehind,
+ * lateBy, slide, speed } with p = the foul chance before the tackler's own multipliers (0 = a fair challenge).
+ * No dice, no engine: the referee (checkTackleFoul) and the AI's judgement of a lunge share it.
+ */
+export function tackleFoulPicture(tackler, carrier, { distToBall, distToCarrier, bodyHit }) {
   const face = carrierFacing(carrier);
   const tx = tackler.pos.x - carrier.pos.x;
   const tz = tackler.pos.z - carrier.pos.z;
@@ -130,6 +159,19 @@ export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCa
     p = F.SLIDE_RECKLESS_P * clamp(speed / 9.0, 0.75, 1.3);
     kind = 'clumsy';
   }
+  return { p, kind, fromBehind, lateBy, slide, speed, cosA };
+}
+
+/**
+ * Was this lunge a foul? Called for a tackler mid-lunge that reached the ball (wonBall) or only the
+ * carrier (bodyHit). Returns null (fair) or { fromBehind, slide, speed, lateBy, kind }.
+ */
+export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCarrier, wonBall, bodyHit }) {
+  if (!tackler || !carrier || tackler.isGK || carrier.isGK) return null;
+  if (!wonBall && !bodyHit) return null;
+  const pic = tackleFoulPicture(tackler, carrier, { distToBall, distToCarrier, bodyHit });
+  const { fromBehind, lateBy, slide, speed, kind } = pic;
+  let p = pic.p;
   if (p <= 0) return null;
   p *= slide ? F.SLIDE_MULT : F.POKE_MULT;
   p *= clamp(1 - ((tackler.stats?.def ?? 70) - 70) * F.DEF_SKILL_K, 0.75, 1.25);
@@ -193,6 +235,11 @@ export function awardFoul(engine, fouler, victim, info) {
 
   fouler.fouls = (fouler.fouls || 0) + 1;
   engine.stats.fouls[fouler.team] += 1;
+  // the fouling side's AI players take the whistle as a warning (ai.js aiPressCarrier; the timers run in live play)
+  for (const p of engine.players) {
+    if (p.team !== fouler.team) continue;
+    p.foulCalm = Math.max(p.foulCalm || 0, p === fouler ? PRESS_TUNING.FOUL_CALM_FOULER_SEC : PRESS_TUNING.FOUL_CALM_SEC);
+  }
 
   // ball dead: nobody owns it, it rolls on a moment and is placed at the spot (setPieces.js)
   ball.ownerId = null;

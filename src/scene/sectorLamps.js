@@ -84,6 +84,9 @@ export const SECTOR_LAMP_UNIFORMS = {
   // sun's side sit in their own roof's shade (0 at night / under cloud); uStandShadeTint = that shade
   uStandSun: { value: new THREE.Vector4(0, 0, 0, 0) },
   uStandShadeTint: { value: new THREE.Vector3(0.64, 0.71, 0.86) },
+  // goal light show on strong devices (lightShow.js): x = amount (0: off, the shader skips it), y = show
+  // time (s), z = which colour leads (0 red, 2 blue)
+  uStandShow: { value: new THREE.Vector4(0, 0, 0, 0) },
 };
 
 const GLSL_COMMON = /* glsl */ `
@@ -93,6 +96,7 @@ uniform vec3 uSectorPoolColor;
 uniform float uSectorLowerPool;
 uniform vec4 uStandSun;
 uniform vec3 uStandShadeTint;
+uniform vec4 uStandShow;
 varying vec3 vSectorWorld;
 float slWin( float v, float a, float b, float s ) { return smoothstep( a - s, a + s, v ) * ( 1.0 - smoothstep( b - s, b + s, v ) ); }
 // 1 inside the stadium bowl, 0 over the pitch and out on the plaza
@@ -137,6 +141,7 @@ export function applyStandGrade(material, dim) {
     shader.uniforms.uStandKnee = SECTOR_LAMP_UNIFORMS.uStandKnee;
     shader.uniforms.uStandSun = SECTOR_LAMP_UNIFORMS.uStandSun;
     shader.uniforms.uStandShadeTint = SECTOR_LAMP_UNIFORMS.uStandShadeTint;
+    shader.uniforms.uStandShow = SECTOR_LAMP_UNIFORMS.uStandShow;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSectorWorld;')
       .replace(
@@ -164,10 +169,18 @@ export function applyStandGrade(material, dim) {
     outgoingLight *= mix( vec3( 1.0 ), uStandShadeTint, slShade );
   }
   outgoingLight += diffuseColor.rgb * uSectorPoolColor * slSectorPool( vSectorWorld );
+  // goal light show: six bands of red, white and blue light chase each other round the bowl
+  if ( uStandShow.x > 0.0 ) {
+    float slBand = atan( vSectorWorld.z, vSectorWorld.x ) * 0.95493 + uStandShow.y * 1.5;
+    float slIdx = mod( floor( slBand ) + uStandShow.z, 3.0 );
+    vec3 slTint = slIdx < 0.5 ? vec3( 1.0, 0.09, 0.13 ) : slIdx < 1.5 ? vec3( 0.92, 0.96, 1.0 ) : vec3( 0.14, 0.34, 1.0 );
+    float slCrest = sin( fract( slBand ) * 3.14159 );
+    outgoingLight += ( diffuseColor.rgb * 0.8 + 0.05 ) * slTint * ( slCrest * slCrest * uStandShow.x * slMask );
+  }
   #include <opaque_fragment>`
       );
   };
-  material.customProgramCacheKey = () => `${baseKey}|sectorLamps4`;
+  material.customProgramCacheKey = () => `${baseKey}|sectorLamps5`;
   material.needsUpdate = true;
   return material;
 }

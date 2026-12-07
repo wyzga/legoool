@@ -7,7 +7,8 @@
 //   ball carrier while 1 covers and others mark), progressive passing upfield, dribbling around tackles,
 //   and accurate shooting inside range scaled by difficulty!
 
-import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, MOVE_TUNING, PRESS_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
+import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, MOVE_TUNING, PRESS_TUNING, TACKLE_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
+import { tackleContact, tackleFoulPicture } from './fouls.js';
 import { tacticOf, TACTIC_PRESS } from './tactics.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
@@ -1499,14 +1500,110 @@ export function evaluateShotChance(player, goalX, opponents) {
 const COS_LUNGE_MAX = Math.cos((PRESS_TUNING.LUNGE_MAX_ANGLE_DEG * Math.PI) / 180);
 const COS_LUNGE_STILL = Math.cos((PRESS_TUNING.STILL_LUNGE_ANGLE_DEG * Math.PI) / 180);
 
+// An AI player's lunge bleeds its burst off at these rates (updateOutfieldAI; lungeOutlook steps the same motion)
+const AI_POKE_DECAY = 6.2;
+const AI_SLIDE_DECAY = 3.3;
+const LUNGE_STEP_SEC = 1 / 60;
+const LUNGE_KINDS = ['poke', 'slide'];
+// lungeOutlook scratch: the tackler mid-lunge, the carrier and the ball at his feet, stepped ahead
+const _lungeMan = { pos: { x: 0, z: 0 }, vel: { x: 0, z: 0 }, yaw: 0, tackleKind: 'poke' };
+const _lungeCarrier = { pos: { x: 0, z: 0 }, vel: { x: 0, z: 0 }, yaw: 0 };
+const _lungeBall = { x: 0, z: 0 };
+const _lungePick = { kind: 'poke', x: 0, z: 0 };
+
+/**
+ * How a lunge of `kind` thrown now along (dirX, dirZ) ends if the carrier keeps going as he is: the lunge
+ * (the engine's burst, this file's decay) is stepped against the carrier and the ball at his feet, and the
+ * first contact is read with the referee's own rules (fouls.js tackleContact / tackleFoulPicture).
+ * 'clean' = the ball first with room to spare (PRESS_TUNING.LUNGE_BALL_FIRST), a fair challenge;
+ * 'foul' = the man first, from behind, or a slide scything into him; 'miss' = it reaches nothing.
+ */
+function lungeOutlook(player, owner, ball, dirX, dirZ, kind) {
+  const TT = TACKLE_TUNING;
+  const slide = kind === 'slide';
+  const len = Math.hypot(dirX, dirZ);
+  if (len < 1e-4) return 'miss';
+  const v0 =
+    (PACE_TUNING.LUNGE_SPEED + clamp((player.stats.def - 60) / 35, 0, 1) * PACE_TUNING.LUNGE_SPEED_DEF) *
+    (slide ? TT.SLIDE_SPEED_MULT : TT.POKE_SPEED_MULT);
+  const m = _lungeMan;
+  const c = _lungeCarrier;
+  const b = _lungeBall;
+  m.tackleKind = kind;
+  m.pos.x = player.pos.x;
+  m.pos.z = player.pos.z;
+  m.vel.x = (dirX / len) * v0;
+  m.vel.z = (dirZ / len) * v0;
+  m.yaw = Math.atan2(dirX, dirZ);
+  c.pos.x = owner.pos.x;
+  c.pos.z = owner.pos.z;
+  c.vel.x = owner.vel.x;
+  c.vel.z = owner.vel.z;
+  c.yaw = owner.yaw;
+  b.x = ball.pos.x;
+  b.z = ball.pos.z;
+  const keep = Math.exp(-(slide ? AI_SLIDE_DECAY : AI_POKE_DECAY) * LUNGE_STEP_SEC);
+  // (the engine reads the contact from the launch frame on, while tackleTimer > 0.05)
+  const live = (slide ? TT.SLIDE_DURATION : TT.POKE_DURATION) - 0.05;
+  for (let t = 0; t < live; t += LUNGE_STEP_SEC) {
+    const hit = tackleContact(m, c, b);
+    if (hit.wonBall || hit.bodyHit) {
+      const pic = tackleFoulPicture(m, c, hit);
+      return hit.wonBall && pic.p <= 0 && pic.lateBy <= -PRESS_TUNING.LUNGE_BALL_FIRST ? 'clean' : 'foul';
+    }
+    m.pos.x += m.vel.x * LUNGE_STEP_SEC;
+    m.pos.z += m.vel.z * LUNGE_STEP_SEC;
+    m.vel.x *= keep;
+    m.vel.z *= keep;
+    c.pos.x += c.vel.x * LUNGE_STEP_SEC;
+    c.pos.z += c.vel.z * LUNGE_STEP_SEC;
+    b.x += c.vel.x * LUNGE_STEP_SEC;
+    b.z += c.vel.z * LUNGE_STEP_SEC;
+  }
+  return 'miss';
+}
+
+/**
+ * The fair lunge that is on right now, or null: aimed at the ball where the carrier is taking it (not at
+ * the man), a standing poke when that gets there, else a slide. { kind, x, z } (scratch, read at once).
+ */
+function pickCleanLunge(player, owner, ball) {
+  for (const kind of LUNGE_KINDS) {
+    const lead = kind === 'slide' ? PRESS_TUNING.LUNGE_LEAD_SLIDE_SEC : PRESS_TUNING.LUNGE_LEAD_SEC;
+    const x = ball.pos.x + owner.vel.x * lead - player.pos.x;
+    const z = ball.pos.z + owner.vel.z * lead - player.pos.z;
+    if (lungeOutlook(player, owner, ball, x, z, kind) === 'clean') {
+      _lungePick.kind = kind;
+      _lungePick.x = x;
+      _lungePick.z = z;
+      return _lungePick;
+    }
+  }
+  return null;
+}
+
+/**
+ * The carrier is in or just outside `team`'s own penalty area (PRESS_TUNING.BOX_ZONE_PAD around it): there
+ * the AI side defends with everything (aiPressCarrier cfg.box).
+ */
+export function inOwnBoxZone(team, pos) {
+  const pad = PRESS_TUNING.BOX_ZONE_PAD;
+  return Math.abs(pos.x - ownGoalX(team)) <= PITCH.PENALTY_DEPTH + pad && Math.abs(pos.z) <= PITCH.PENALTY_HALF_WIDTH + pad;
+}
+
 /**
  * One AI defender pressing the ball carrier (blue's presser / red's helper), PRESS_TUNING:
  * closes down goal-side, jockeys at JOCKEY_DIST (JOCKEY_DIST_CLOSE once engaged for cfg.engageSec) and
  * lunges only when engaged long enough, within cfg.range, from the front / side of the carrier's run, with
- * cfg.chance per check. Near his own goal a defender who has been beaten may still lunge from behind
- * (DESPERATE_CHANCE: fouls / penalties). After a failed lunge (player.pressRecover, set by the engine) he
- * just jockeys. cfg: { range, chance, engageSec, cooldown, pressRange, speedMult, lateral? } (lateral: second
- * presser's sideways offset). Returns true if it lunged.
+ * cfg.chance per check, and only when the lunge reads as a fair one (lungeOutlook: the ball first, not
+ * through the man); otherwise he stays on his feet and keeps jockeying. Now and then he mistimes one anyway
+ * (MISTIMED_CHANCE), and near his own goal a defender who has been beaten may still lunge from behind
+ * (DESPERATE_CHANCE): that is where the fouls / penalties come from. Neither happens while his side is
+ * on a warning after a foul (player.foulCalm, fouls.js awardFoul). Around his own penalty area an AI side
+ * (cfg.box) goes in harder: it looks for the lunge more often, dives in far more readily when it is not on
+ * (BOX_*: free kicks on the edge of the area, penalties) and the warning wears off sooner. After a failed lunge
+ * (player.pressRecover, set by the engine) he just jockeys. cfg: { range, chance, engageSec, cooldown,
+ * pressRange, speedMult, lateral?, box? } (lateral: second presser's sideways offset). Returns true if it lunged.
  */
 /**
  * A keeper with the ball in his hands: just caught it, holding it, or winding up a throw / punt. Nobody
@@ -1516,7 +1613,7 @@ export function keeperHoldsInHands(p) {
   return Boolean(p && p.isGK && p.hasBall && (p.gkHoldTimer > 0 || p.gkPose === 'hold' || p.kickWind?.hands));
 }
 
-function aiPressCarrier(player, owner, dt, actions, cfg) {
+function aiPressCarrier(player, owner, ball, dt, actions, cfg) {
   const T = PRESS_TUNING;
   const dx = owner.pos.x - player.pos.x;
   const dz = owner.pos.z - player.pos.z;
@@ -1527,7 +1624,9 @@ function aiPressCarrier(player, owner, dt, actions, cfg) {
     player.pressTargetId = owner.id;
     player.pressEngage = 0;
     player.pressStill = 0;
+    player.lungeWait = 0;
   }
+  if (player.lungeWait > 0) player.lungeWait = Math.max(0, player.lungeWait - dt);
   if (distToCarrier <= T.ENGAGE_RANGE) player.pressEngage = (player.pressEngage || 0) + dt;
   else player.pressEngage = Math.max(0, (player.pressEngage || 0) - T.ENGAGE_DECAY * dt);
   const recovering = (player.pressRecover || 0) > 0;
@@ -1550,17 +1649,53 @@ function aiPressCarrier(player, owner, dt, actions, cfg) {
     const goodAngle = cosFront >= (sp < T.STILL_SPEED ? COS_LUNGE_STILL : COS_LUNGE_MAX);
     // (a booked man does not risk the second yellow: a slide from behind is a card, fouls.js)
     // (...nor does anyone hack at a man who is just standing there: he goes round to the ball instead)
-    const desperate = !goodAngle && sp >= T.STILL_SPEED && !((player.yellowCards || 0) > 0) && Math.abs(owner.pos.x - myGoalX) < T.DESPERATE_ZONE;
+    // (...nor right after a foul by his side: the whole team is on a warning for a while, a shorter one in front of its goal)
+    const boxFight = Boolean(cfg.box) && inOwnBoxZone(player.team, owner.pos);
+    const warned = (player.foulCalm || 0) > (boxFight ? T.BOX_CALM_CUT_SEC : 0);
+    // (...and only a carrier who is getting away towards the goal is worth it, not one drifting wide or back out)
+    const goalward = (Math.sign(myGoalX - owner.pos.x) * owner.vel.x) / Math.max(sp, 1e-3);
+    const desperate =
+      !goodAngle &&
+      sp >= T.STILL_SPEED &&
+      !warned &&
+      !((player.yellowCards || 0) > 0) &&
+      Math.abs(owner.pos.x - myGoalX) < T.DESPERATE_ZONE &&
+      goalward >= T.DESPERATE_GOALWARD;
     if ((engaged && goodAngle) || desperate) {
       player.aiTackleCheckTimer = Math.max(0, (player.aiTackleCheckTimer || 0) - dt);
       if (player.aiTackleCheckTimer <= 0) {
-        player.aiTackleCheckTimer = T.LUNGE_CHECK_SEC * (0.8 + Math.random() * 0.4);
-        const chance = desperate
-          ? T.DESPERATE_CHANCE
-          : cfg.chance + (owner.animState === 'sprint' ? T.SPRINT_TOUCH_BONUS : 0);
-        if (Math.random() < chance) {
-          actions.tackle(player, dx, dz, cfg.cooldown);
-          return true;
+        // (he has made up his mind to go and is waiting for the ball to show: looks again every LUNGE_WAIT_STEP_SEC)
+        const waiting = player.lungeWait > 0;
+        player.aiTackleCheckTimer = waiting
+          ? T.LUNGE_WAIT_STEP_SEC
+          : T.LUNGE_CHECK_SEC * (boxFight ? T.BOX_CHECK_MULT : 1) * (0.8 + Math.random() * 0.4);
+        // (player.lungeIntent: why he went, 'clean' / 'mistimed' / 'desperate'; read by scripts/sim_fouls.mjs only)
+        if (desperate) {
+          if (Math.random() < (boxFight ? T.BOX_DESPERATE_CHANCE : T.DESPERATE_CHANCE)) {
+            player.lungeIntent = 'desperate';
+            actions.tackle(player, dx, dz, cfg.cooldown);
+            return true;
+          }
+        } else if (waiting || Math.random() < cfg.chance + (owner.animState === 'sprint' ? T.SPRINT_TOUCH_BONUS : 0) + (boxFight ? T.BOX_LUNGE_BONUS : 0)) {
+          // He goes when the ball is there to be won; when it is not (the man is in the way, the carrier is
+          // going away from him) he keeps his feet, stays with him and takes it the moment it shows within
+          // LUNGE_WAIT_SEC. Rarely he mistimes one all the same.
+          const clean = pickCleanLunge(player, owner, ball);
+          if (clean) {
+            player.lungeIntent = 'clean';
+            player.lungeWait = 0;
+            actions.tackle(player, clean.x, clean.z, cfg.cooldown, clean.kind);
+            return true;
+          }
+          if (!waiting) {
+            if (!warned && Math.random() < (boxFight ? T.BOX_MISTIMED_CHANCE : T.MISTIMED_CHANCE)) {
+              player.lungeIntent = 'mistimed';
+              actions.tackle(player, dx, dz, cfg.cooldown);
+              return true;
+            }
+            player.lungeWait = T.LUNGE_WAIT_SEC;
+            player.aiTackleCheckTimer = T.LUNGE_WAIT_STEP_SEC;
+          }
         }
       }
     }
@@ -1641,7 +1776,7 @@ export function updateOutfieldAI(player, ctx, dt) {
   if (player.tackleTimer > 0) {
     player.pos.x += player.vel.x * dt;
     player.pos.z += player.vel.z * dt;
-    const decay = player.tackleKind === 'poke' ? 6.2 : 3.3;
+    const decay = player.tackleKind === 'poke' ? AI_POKE_DECAY : AI_SLIDE_DECAY;
     player.vel.x *= Math.exp(-decay * dt);
     player.vel.z *= Math.exp(-decay * dt);
     player.speed = Math.hypot(player.vel.x, player.vel.z);
@@ -1891,13 +2026,14 @@ export function updateOutfieldAI(player, ctx, dt) {
     const pressRange = difficulty.aiPressRange * (plan === 'press' ? TACTIC_PRESS.PRESS_RANGE_MULT : 1);
     if (roles.bluePresserId === player.id) {
       // Single designated presser: closes down goal-side, jockeys, and lunges only when it's on (PRESS_TUNING)
-      aiPressCarrier(player, owner, dt, actions, {
+      aiPressCarrier(player, owner, ball, dt, actions, {
         range: difficulty.aiTackleRange,
         chance: difficulty.aiLungeChance ?? 0.36,
         engageSec: difficulty.aiEngageSec ?? 1.0,
         cooldown: difficulty.aiTackleCooldown,
         pressRange,
         speedMult: aiSpeedMult,
+        box: true,
       });
       return;
     }
@@ -1908,7 +2044,7 @@ export function updateOutfieldAI(player, ctx, dt) {
       const distOwnGoal = carrierToOwnGoal;
       // high press: the second man hunts too, anywhere on the pitch
       if (!owner.isGK && (distOwnGoal < PRESS_TUNING.SECOND_PRESS_ZONE || plan === 'press')) {
-        aiPressCarrier(player, owner, dt, actions, {
+        aiPressCarrier(player, owner, ball, dt, actions, {
           range: difficulty.aiTackleRange,
           chance: (difficulty.aiLungeChance ?? 0.4) * PRESS_TUNING.SECOND_LUNGE_MULT,
           engageSec: (difficulty.aiEngageSec ?? 0.6) * PRESS_TUNING.SECOND_ENGAGE_MULT,
@@ -1916,6 +2052,7 @@ export function updateOutfieldAI(player, ctx, dt) {
           pressRange,
           speedMult: aiSpeedMult * 0.96,
           lateral: PRESS_TUNING.SECOND_LATERAL,
+          box: true,
         });
         return;
       }
@@ -1949,7 +2086,7 @@ export function updateOutfieldAI(player, ctx, dt) {
     const helpRange = PRESS_TUNING.RED_HELP_RANGE * (plan === 'press' ? TACTIC_PRESS.HUMAN_HELP_RANGE_MULT : 1);
     const userFar = plan === 'press' ? userDist > 2.2 : userDist > PRESS_TUNING.RED_HELP_USER_DIST;
     if (userFar && myDist < helpRange && !holdBlock) {
-      aiPressCarrier(player, owner, dt, actions, {
+      aiPressCarrier(player, owner, ball, dt, actions, {
         range: PRESS_TUNING.RED_TACKLE_RANGE,
         chance: PRESS_TUNING.RED_LUNGE_CHANCE,
         engageSec: PRESS_TUNING.RED_ENGAGE_SEC,

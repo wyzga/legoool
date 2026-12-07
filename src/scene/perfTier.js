@@ -17,6 +17,34 @@ const DISCRETE_GPU_RE =
 const INTEGRATED_OR_WEAK_GPU_RE =
   /\bIntel\b|\bRadeon(?:\(TM\))?\s+(?:Graphics\b|Vega\b|R[2-7]\b|HD\s+[2-7]\d{3}\b|\d{3}M\b)|\bAMD\s+Radeon\s+\d{3}M\b|\bGeForce\s+(?:MX\d+|GT\s*\d+|GTS\s*\d+|[6-9]\d0M)\b|VMware|SVGA3D|VirtualBox|Parallels|\bMali-|\bAdreno\b|\bPowerVR\b/i;
 
+// Flagship-class phone GPUs (Snapdragon 8 Gen 1 and later, Dimensity 9000+, Tensor G2+, Exynos 2200+):
+// these take the full tier with its light effects. The automatic ladder (postfx.js) is the safety net: a
+// phone that cannot hold the frame rate steps down within seconds and remembers where it settled.
+const STRONG_MOBILE_GPU_RE =
+  /\bAdreno\s*\(TM\)\s*(?:7[3-9]\d|8\d\d)\b|\bImmortalis\b|\bMali-G(?:71[05]|720|725|925)\b|\bXclipse\s*9\d\d\b/i;
+
+/**
+ * A phone strong enough for the full tier. iPhones hide their GPU ("Apple GPU"), so they go by the screen:
+ * 390 x 844 pt and larger is an iPhone 12 or later (A14+); the 375 / 414 pt wide ones (up to the 11, and the
+ * minis) stay low.
+ */
+export function isStrongMobile(rendererStr, env = null) {
+  const renderer = typeof rendererStr === 'string' ? rendererStr : '';
+  if (STRONG_MOBILE_GPU_RE.test(renderer)) return true;
+  try {
+    const ua = env?.userAgent ?? navigator.userAgent ?? '';
+    const sw = env?.screenWidth ?? screen.width;
+    const sh = env?.screenHeight ?? screen.height;
+    if (/iPhone/.test(ua) && /Apple/i.test(renderer)) {
+      const short = Math.min(sw, sh);
+      return short >= 390 && short !== 414 && Math.max(sw, sh) >= 844;
+    }
+  } catch {
+    /* no navigator */
+  }
+  return false;
+}
+
 export function isMobileDevice() {
   try {
     if (navigator.userAgentData?.mobile) return true;
@@ -82,6 +110,8 @@ const initialMobile = isMobileDevice();
 export let GPU_INFO = { tier: 'unknown', weak: false, software: false, renderer: '' };
 export let LOW_END = initialOverride === 'low' ? true : initialOverride === 'high' ? false : initialMobile;
 export let SOFTWARE_GPU = false;
+/** A phone with a flagship-class GPU (isStrongMobile): the full tier, full stands. */
+export let STRONG_MOBILE = false;
 /** Highest canvas device-pixel ratio: the post FX scene target of the 'low' tier is 1.25 anyway. */
 export let MAX_PIXEL_RATIO = LOW_END ? 1.25 : 2;
 
@@ -97,8 +127,12 @@ export function initPerfTier(gl) {
 
   GPU_INFO = info;
   SOFTWARE_GPU = override === 'high' ? false : info.software;
-  LOW_END = override === 'low' ? true : override === 'high' ? false : mobile || info.weak;
-  MAX_PIXEL_RATIO = SOFTWARE_GPU ? 1 : LOW_END ? 1.25 : 2;
+  const strongMobile = mobile && !info.software && isStrongMobile(rendererStr);
+  STRONG_MOBILE = strongMobile && override !== 'low';
+  LOW_END = override === 'low' ? true : override === 'high' ? false : strongMobile ? false : mobile || info.weak;
+  // (a phone's screen is small and dense: 1.5 is the post FX scene cap of the top level anyway)
+  MAX_PIXEL_RATIO = SOFTWARE_GPU ? 1 : LOW_END ? 1.25 : strongMobile ? 1.5 : 2;
+  if (!override && strongMobile) console.info(`[perf] strong phone GPU (${info.renderer}) -> full tier`);
 
   if (!override && !mobile && info.weak) {
     console.info(
@@ -111,6 +145,7 @@ export function initPerfTier(gl) {
     maxPixelRatio: MAX_PIXEL_RATIO,
     override,
     mobile,
+    strongMobile,
     gpu: GPU_INFO,
   };
 }

@@ -153,6 +153,7 @@ function createFloodlightConeMaterial() {
     uniforms: {
       uColor: { value: new THREE.Color(0xcde2ff) },
       uOpacity: { value: 0.072 },
+      uGain: { value: 1 }, // light show (lightShow.js): stronger shafts on strong devices, a swell on a goal
     },
     vertexShader: `
       varying vec2 vUv;
@@ -169,6 +170,7 @@ function createFloodlightConeMaterial() {
     fragmentShader: `
       uniform vec3 uColor;
       uniform float uOpacity;
+      uniform float uGain;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
@@ -178,7 +180,7 @@ function createFloodlightConeMaterial() {
         float edge = abs(dot(normalize(vNormalView), normalize(vViewPos)));
         float fresnel = pow(edge, 1.8);
         // clamp: an interpolated vUv.y a hair below 0 made pow() NaN, which poisons HDR targets (postfx)
-        float alpha = clamp(along * fresnel * uOpacity, 0.0, 1.0);
+        float alpha = clamp(along * fresnel * uOpacity * uGain, 0.0, 1.0);
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -859,6 +861,7 @@ export class NightStadium {
     this.sbLastKey = '';
     this.goalFlashTimer = 0;
     this.goalFlashTeam = null;
+    this.lampSurge = 0; // 0..1: the floodlight heads swell (light show on a goal, lightShow.js)
 
     this.netTex = createNetTexture();
     this.flareTex = createLampFlareTexture();
@@ -1737,7 +1740,7 @@ export class NightStadium {
 
     // Subtle stadium floodlight shimmer
     for (const fs of this.floodlightSprites) {
-      const pulse = 1 + Math.sin(this.elapsed * 2.2 + fs.phase) * 0.035;
+      const pulse = (1 + Math.sin(this.elapsed * 2.2 + fs.phase) * 0.035) * (1 + 0.5 * this.lampSurge);
       fs.sprite.scale.set(fs.baseScale * pulse, fs.baseScale * 0.54 * pulse, 1);
     }
 

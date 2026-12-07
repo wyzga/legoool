@@ -67,7 +67,7 @@ import {
   sidesSnapshot,
 } from './sides.js';
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
-import { checkTackleFoul, awardFoul, stepSentOff, slideThroughFromBehind } from './fouls.js';
+import { checkTackleFoul, awardFoul, stepSentOff, tackleContact } from './fouls.js';
 import { stepVarHold } from './varCore.js';
 import { beginWindDown, stepWindDown, skipFullTimeCeremony } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
@@ -215,7 +215,7 @@ export class MatchEngine {
       throughPass: (passer, target, opts) => this._playPass('through', passer, target, opts),
       lobPass: (passer, target, opts) => this._playPass('lob', passer, target, opts),
       shoot: (shooter, targetZ, power, opts) => this._executeShot(shooter, targetZ, power, opts),
-      tackle: (player, dx, dz, cd) => this._executeTackle(player, dx, dz, cd),
+      tackle: (player, dx, dz, cd, kind) => this._executeTackle(player, dx, dz, cd, kind),
       clearBall: (player, dx, dz) => this._executeClearance(player, dx, dz),
       gkDive: (gk, high) =>
         this._emitEvent({
@@ -346,6 +346,7 @@ export class MatchEngine {
         aiTackleCheckTimer: 0,
         challengeTimer: 0,
         pressRecover: 0, // AI backs off after a failed lunge (PRESS_TUNING.FAIL_RECOVER_SEC)
+        foulCalm: 0, // AI: his side fouled a moment ago, no risky lunges (PRESS_TUNING.FOUL_CALM_SEC)
         pressEngage: 0,
         interceptMissTimer: 0,
         pressGuardTimer: 0, // carrier protected from AI challenges only (PRESS_TUNING.WINNER_GUARD_SEC / RECEIVE_GUARD_SEC)
@@ -2763,24 +2764,8 @@ export class MatchEngine {
           const isTackling = p.tackleTimer > 0.05;
           const isSlide = isTackling && p.tackleKind === 'slide';
           if (isTackling) {
-            // Sweeping slide tackle requires real aim & timing: ball must be in front of the slide path,
-            // and crashing into the carrier's body substantially before the ball counts as a bodyHit!
-            const reach = isSlide ? TACKLE_TUNING.SLIDE_REACH : TACKLE_TUNING.POKE_REACH;
-            let slideAligned = true;
-            if (isSlide && distToBall > 0.85) {
-              const sv = Math.hypot(p.vel.x, p.vel.z);
-              const sfx = sv > 0.5 ? p.vel.x / sv : Math.sin(p.yaw);
-              const sfz = sv > 0.5 ? p.vel.z / sv : Math.cos(p.yaw);
-              const bdx = (ball.pos.x - p.pos.x) / Math.max(distToBall, 1e-3);
-              const bdz = (ball.pos.z - p.pos.z) / Math.max(distToBall, 1e-3);
-              slideAligned = sfx * bdx + sfz * bdz >= -0.05;
-            }
-            const manClearlyFirst = isSlide && distToCarrier <= TACKLE_TUNING.SLIDE_MAN_FIRST && distToBall - distToCarrier > 0.14;
-            const wonBall = slideAligned && !manClearlyFirst && distToBall <= reach;
-            // (a slide from behind meets the legs at the collision gap, fouls.js slideThroughFromBehind)
-            const bodyHit =
-              !wonBall &&
-              (distToCarrier <= (isSlide ? TACKLE_TUNING.SLIDE_BODY_REACH : 1.68) || (isSlide && slideThroughFromBehind(p, currentOwner, distToCarrier)));
+            // What the lunge touches now: the ball, only the man, or nothing yet (fouls.js tackleContact)
+            const { wonBall, bodyHit } = tackleContact(p, currentOwner, ball.pos);
             if (!wonBall && !bodyHit) continue;
             // Foul? From behind, man-first, clumsy body hit, or reckless side slide (fouls.js) -> whistle
             const foul = checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });
@@ -3321,6 +3306,7 @@ export class MatchEngine {
       if (p.gkSaveCooldown > 0) p.gkSaveCooldown = Math.max(0, p.gkSaveCooldown - dt);
       if (p.challengeTimer > 0) p.challengeTimer = Math.max(0, p.challengeTimer - dt);
       if (p.pressRecover > 0) p.pressRecover = Math.max(0, p.pressRecover - dt);
+      if (p.foulCalm > 0 && this.phase === 'playing') p.foulCalm = Math.max(0, p.foulCalm - dt); // live play only
       if (p.interceptMissTimer > 0) p.interceptMissTimer = Math.max(0, p.interceptMissTimer - dt);
       if (p.pressGuardTimer > 0) p.pressGuardTimer = Math.max(0, p.pressGuardTimer - dt);
       if (p.superCounterBoost > 0) p.superCounterBoost = Math.max(0, p.superCounterBoost - dt);

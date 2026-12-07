@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { FAN_RIG, buildKlocuchFanParts, drawKlocuchFanFace } from './klocuchFan.js';
-import { LOW_END } from './perfTier.js';
+import { LOW_END, STRONG_MOBILE } from './perfTier.js';
 
 function createRng(seed = 190606) {
   let s = seed >>> 0;
@@ -855,6 +855,7 @@ const CORNER_SEAT_ROWS = [
 
 /**
  * Crowd density: 'high' (packed derby night, ~2k fans) or 'low' (~1.3k, phones / ?postfx=off|low).
+ * Phones with a flagship-class GPU (perfTier.js, STRONG_MOBILE) get the packed stands too.
  * URL ?crowd=low|high overrides.
  */
 export function detectCrowdDensity() {
@@ -866,7 +867,7 @@ export function detectCrowdDensity() {
     if (pf === 'off' || pf === 'low') return 'low';
     if (LOW_END) return 'low';
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
-    if (coarse && Math.min(window.screen.width, window.screen.height) < 820) return 'low';
+    if (coarse && Math.min(window.screen.width, window.screen.height) < 820 && !STRONG_MOBILE) return 'low';
   } catch {
     // no window (tests): full crowd
   }
@@ -1141,6 +1142,7 @@ export class StadiumCrowd {
 
     // phones / weak GPUs: the fans' bobbing is sampled at <= ~45 Hz (see prepareRender)
     this.throttle = LOW_END;
+    this.throttleHz = 45; // (world.js lowers it on the last automatic graphics step)
     this._lastPrepMs = -1;
     this._lastCamWorld = new THREE.Matrix4();
     this._lastCamProj = new THREE.Matrix4();
@@ -1168,6 +1170,7 @@ export class StadiumCrowd {
       else mainSeats.push(s);
     }
 
+    this.mainSeats = mainSeats; // (the fans the match cameras see: the light show's camera flashes)
     this.buckets.push(this._buildBucket(mainSeats, this.mainGroup));
     this.buckets.push(this._buildBucket(cutawaySeats, this.cutawayGroup));
     this._buildFlags(this.buckets[0]);
@@ -1373,14 +1376,14 @@ export class StadiumCrowd {
   }
 
   /**
-   * Low tier: a frame that comes < 1/45 s after the last crowd update keeps its instance data (at
-   * 60 fps the stands animate at 30 Hz; the camera still moves every frame, the fans' small bob
+   * Low tier: a frame that comes < 1/45 s (1 / throttleHz) after the last crowd update keeps its instance
+   * data (at 60 fps the stands animate at 30 Hz; the camera still moves every frame, the fans' small bob
    * does not need it). Never across a camera cut, a fast whip or a zoom: the view culling stays
    * that of the frame it is drawn in (the cull spheres' margin covers a slow pan's one frame).
    */
   _reuseLastFrame(camera) {
     const now = performance.now();
-    if (!camera?.isPerspectiveCamera || this._lastPrepMs < 0 || now - this._lastPrepMs >= 1000 / 45) {
+    if (!camera?.isPerspectiveCamera || this._lastPrepMs < 0 || now - this._lastPrepMs >= 1000 / this.throttleHz) {
       this._markPrepared(camera, now);
       return false;
     }

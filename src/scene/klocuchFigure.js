@@ -201,6 +201,126 @@ export function setKlocuchDetail(k) {
 export function getKlocuchDetail() {
   return DETAIL;
 }
+
+// Kit atlas (world.js: phones / weak GPUs): a figure's kit prints (torso front and back, legs front and
+// back, both sleeves, the boot side) are copied into ONE texture and drawn as one skinned mesh instead of
+// seven. Each draw call costs a slow CPU more than its triangles cost the GPU, and a match has 13 figures.
+// The value is the atlas scale against the prints' own size (0 = off: every print keeps its own texture).
+let KIT_ATLAS_SCALE = 0;
+export function setKlocuchKitAtlas(scale) {
+  KIT_ATLAS_SCALE = scale > 0 ? Math.max(0.25, Math.min(1, Number(scale))) : 0;
+}
+export function getKlocuchKitAtlas() {
+  return KIT_ATLAS_SCALE;
+}
+// slot -> [x, y, w, h] in the atlas at scale 1 (three columns of 512)
+const KIT_ATLAS_W = 1536;
+const KIT_ATLAS_H = 1024;
+const KIT_ATLAS_PAD = 6; // a gutter round every print (filled with its own edge): no bleeding in the mipmaps
+const KIT_ATLAS_SLOTS = {
+  torsoF: [0, 0, 512, 426],
+  legsF: [0, 426, 512, 598],
+  torsoB: [512, 0, 512, 426],
+  legsB: [512, 426, 512, 502],
+  boot: [512, 928, 416, 96],
+  white: [928, 928, 96, 96], // plain parts (skin, boots, hands) on the atlas mesh: white x their vertex colour
+  sleeveL: [1024, 0, 512, 512],
+  sleeveR: [1024, 512, 512, 512],
+};
+
+/**
+ * The atlas of one figure. setSlots(Map(slot -> material)) names the print materials it copies from;
+ * sync() (called before the atlas mesh is drawn) redraws the slots whose source texture arrived, was
+ * swapped or was repainted (the LEGEND's back print wipes itself every frame), so code that re-dresses
+ * a figure keeps working on the part materials as before.
+ */
+function createKitAtlas(scale, like, maxAnisotropy) {
+  const W = Math.round(KIT_ATLAS_W * scale);
+  const H = Math.round(KIT_ATLAS_H * scale);
+  const pad = Math.max(2, Math.round(KIT_ATLAS_PAD * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false; // image-space UVs, as the prints
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(4, maxAnisotropy || 1);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  const material = like.clone();
+  material.name = 'KlocuchKitAtlas';
+  material.map = tex;
+  material.color.set(0xffffff);
+  material.userData = {};
+  // colour and roughness per vertex, as the plain-part batch (klocuchVertexColorMaterial): the prints are
+  // white x their texture, the plain parts their own colour x the white swatch
+  material.vertexColors = true;
+  material.roughness = 1;
+  material.onBeforeCompile = patchVertexRoughness;
+  material.customProgramCacheKey = () => 'klocuchVertexColor|wx1';
+  material.addEventListener('dispose', () => tex.dispose());
+  const px = {};
+  for (const [slot, [x, y, w, h]] of Object.entries(KIT_ATLAS_SLOTS)) {
+    px[slot] = { x: Math.round(x * scale), y: Math.round(y * scale), w: Math.round(w * scale), h: Math.round(h * scale) };
+  }
+  let slots = new Map();
+  const state = {};
+  {
+    const r = px.white;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
+  const draw = (slot, img) => {
+    const r = px[slot];
+    ctx.clearRect(r.x, r.y, r.w, r.h); // (no print yet: black, as a texture that has not loaded)
+    if (!img) return;
+    ctx.drawImage(img, r.x, r.y, r.w, r.h); // the gutter: the print's own edge
+    ctx.drawImage(img, r.x + pad, r.y + pad, r.w - 2 * pad, r.h - 2 * pad);
+  };
+  const atlas = {
+    material,
+    texture: tex,
+    scale,
+    setSlots(map) {
+      slots = map;
+      for (const k of Object.keys(state)) delete state[k];
+      atlas.sync();
+    },
+    /** The middle of the white swatch as a zero-size uv rect: every vertex of a plain part lands on it. */
+    whiteRect() {
+      const r = px.white;
+      return [(r.x + r.w / 2) / W, (r.y + r.h / 2) / H, 0, 0];
+    },
+    /** [u0, v0, su, sv] of a slot: atlas uv = (u0 + u * su, v0 + v * sv). */
+    uvRect(slot) {
+      const r = px[slot];
+      return [(r.x + pad) / W, (r.y + pad) / H, (r.w - 2 * pad) / W, (r.h - 2 * pad) / H];
+    },
+    sync() {
+      let dirty = false;
+      for (const [slot, mat] of slots) {
+        const map = mat.map;
+        const img = map?.image || null;
+        const ok = Boolean(img && (img.naturalWidth || img.width) > 0 && img.complete !== false);
+        const s = state[slot] || (state[slot] = {});
+        if (s.map === map && s.version === map?.version && s.ok === ok) continue;
+        s.map = map;
+        s.version = map?.version;
+        s.ok = ok;
+        try {
+          draw(slot, ok ? img : null);
+        } catch {
+          // an image that cannot be drawn yet: the slot stays in the plain colour
+        }
+        dirty = true;
+      }
+      if (dirty) tex.needsUpdate = true;
+    },
+  };
+  return atlas;
+}
 const dseg = (n, min = 2) => (DETAIL >= 1 ? n : Math.max(min, Math.round(n * DETAIL)));
 
 /**
@@ -1050,6 +1170,7 @@ export function buildKlocuchFigure({
   merge = true,
   skin = true,
   shadowProxy = true,
+  kitAtlas = true, // the kit prints may share one atlas texture (setKlocuchKitAtlas; needs skin)
   maxAnisotropy = 8,
   height = 2.35, // final height incl. hair (game units); null = natural size
 } = {}) {
@@ -1091,6 +1212,10 @@ export function buildKlocuchFigure({
   const mLegsB = tmat(textures.legsBack, mBoot);
   const mSleeveL = tmat(textures.sleeveL, mJersey);
   const mSleeveR = tmat(textures.sleeveR, mJersey);
+  // the prints the kit atlas may collect (a missing print falls back to a shared plain material: no slot)
+  for (const [slot, m] of [['torsoF', mTorsoF], ['torsoB', mTorsoB], ['legsF', mLegsF], ['legsB', mLegsB], ['sleeveL', mSleeveL], ['sleeveR', mSleeveR], ['boot', mBootSide]]) {
+    if (m.map && !m.userData.kitSlot) m.userData.kitSlot = slot;
+  }
   const faceTex =
     textures.face || createKlocuchFaceTexture({ ...look, skinHex, hairHex: colors.hair || look.hairHex }, maxAnisotropy);
   const mFace = mat({ map: faceTex, color: 0xffffff, roughness: 0.16 });
@@ -1366,7 +1491,7 @@ export function buildKlocuchFigure({
   if (merge && skin) {
     const rig = figureSkeleton(root, pivots);
     if (castShadow && shadowProxy) addShadowProxy(rig, D.height);
-    skinFigureParts(rig, [polo], D.height);
+    skinFigureParts(rig, [polo], D.height, { kitAtlas, materials, maxAnisotropy });
   }
 
   return {
@@ -1779,7 +1904,7 @@ function figureSkeleton(root, pivotList) {
  * withColor (with withSurface): also each part's material colour and roughness per vertex (the
  * shared vertex-colour material, see klocuchVertexColorMaterial).
  */
-function bakeSkinnedGeometry(rig, meshes, withSurface, withColor = false) {
+function bakeSkinnedGeometry(rig, meshes, withSurface, withColor = false, uvRectOf = null) {
   const nm = new THREE.Matrix3();
   const v = new THREE.Vector3();
   const pos = [];
@@ -1801,6 +1926,7 @@ function bakeSkinnedGeometry(rig, meshes, withSurface, withColor = false) {
     const n = g.getAttribute('normal');
     const t = g.getAttribute('uv');
     const base = pos.length / 3;
+    const rect = uvRectOf ? uvRectOf(o) : null; // kit atlas: this part's print sits in a slot of the atlas
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).applyMatrix4(m);
       pos.push(v.x, v.y, v.z);
@@ -1809,7 +1935,10 @@ function bakeSkinnedGeometry(rig, meshes, withSurface, withColor = false) {
         if (n) v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();
         else v.set(0, 1, 0);
         nor.push(v.x, v.y, v.z);
-        uv.push(t ? t.getX(i) : 0, t ? t.getY(i) : 0);
+        const tu = t ? t.getX(i) : 0;
+        const tv = t ? t.getY(i) : 0;
+        if (rect) uv.push(rect[0] + Math.min(1, Math.max(0, tu)) * rect[2], rect[1] + Math.min(1, Math.max(0, tv)) * rect[3]);
+        else uv.push(tu, tv);
       }
       if (withColor) {
         const c = o.material.color;
@@ -1959,18 +2088,29 @@ const PLAIN_MAPS = [
 ];
 
 /** Key of the shared vertex-colour material a part's material can bake into, or null. */
-function vertexColorKey(m, receiveShadow) {
+function vertexColorKey(m, receiveShadow, withMap = false) {
   if (!m || m.type !== 'MeshStandardMaterial' || m.vertexColors || m.transparent || m.opacity !== 1) return null;
   if (m.alphaTest > 0 || m.wireframe || !m.visible || m.blending !== THREE.NormalBlending || m.clippingPlanes) return null;
   const obc = m.onBeforeCompile;
   if ((obc !== THREE.Material.prototype.onBeforeCompile && obc !== patchKlocuchWeather) || m.emissive.getHex() !== 0) return null;
-  for (const k of PLAIN_MAPS) if (m[k]) return null;
+  for (const k of PLAIN_MAPS) if (m[k] && !(withMap && k === 'map')) return null;
   // the shared plastic env (klocuchPlasticEnv) is fine: the baked material keeps it
   if (m.envMap && m.envMap !== PLASTIC_ENV) return null;
   return [
     m.side, m.metalness, m.envMapIntensity, m.envMap ? 'env' : '', m.flatShading, m.fog, m.toneMapped,
     m.dithering, m.depthTest, m.depthWrite, m.colorWrite, m.polygonOffset, m.shadowSide, receiveShadow,
   ].join('|');
+}
+
+/** Roughness from the kRough vertex attribute (+ the weather patch): materials that batch parts of several plastics. */
+function patchVertexRoughness(sh) {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float kRough;\nvarying float vKRough;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvKRough = kRough;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vKRough;')
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKRough;');
+  patchKlocuchWeather(sh);
 }
 
 function klocuchVertexColorMaterial(key, like) {
@@ -1981,15 +2121,7 @@ function klocuchVertexColorMaterial(key, like) {
   m.color.set(0xffffff);
   m.vertexColors = true;
   m.roughness = 1;
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float kRough;\nvarying float vKRough;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvKRough = kRough;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vKRough;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKRough;');
-    patchKlocuchWeather(sh);
-  };
+  m.onBeforeCompile = patchVertexRoughness;
   m.customProgramCacheKey = () => 'klocuchVertexColor|wx1';
   VC_MATERIALS.set(key, m);
   return m;
@@ -2000,7 +2132,7 @@ function skipHiddenLeaf(force) {
   if (this.visible || this.children.length) THREE.Object3D.prototype.updateMatrixWorld.call(this, force);
 }
 
-function skinFigureParts(rig, keep, height) {
+function skinFigureParts(rig, keep, height, opts = {}) {
   const skip = new Set(keep.filter(Boolean));
   const sources = [];
   rig.root.traverse((o) => {
@@ -2019,8 +2151,45 @@ function skinFigureParts(rig, keep, height) {
     meshes = [];
     const byMat = new Map();
     const byKey = new Map(); // vertex-colour key -> Map(material -> parts)
+    // kit atlas (weak devices): the parts that carry a kit print become one batch on the atlas material
+    let atlas = null;
+    const atlasParts = [];
+    const slotOf = new Map(); // print material -> slot
+    if (KIT_ATLAS_SCALE > 0 && opts.kitAtlas !== false) {
+      const slotMats = new Map();
+      for (const o of sources) {
+        const slot = o.material?.userData?.kitSlot;
+        if (slot && o.material.map && KIT_ATLAS_SLOTS[slot] && !slotMats.has(slot)) slotMats.set(slot, o.material);
+      }
+      if (slotMats.size >= 2) {
+        const store = rig.root.userData;
+        if (store.kitAtlas && store.kitAtlas.scale !== KIT_ATLAS_SCALE) store.kitAtlas = null; // (its material is disposed with the figure)
+        if (!store.kitAtlas) {
+          store.kitAtlas = createKitAtlas(KIT_ATLAS_SCALE, slotMats.values().next().value, opts.maxAnisotropy);
+          opts.materials?.push(store.kitAtlas.material);
+        }
+        atlas = store.kitAtlas;
+        atlas.setSlots(slotMats);
+        for (const [slot, m] of slotMats) slotOf.set(m, slot);
+      }
+    }
+    // the plain plastic parts that differ from the prints only in colour and roughness (skin, hands,
+    // boots; not the hair, which takes no shadow) ride on the atlas mesh too
+    let atlasKey = null;
+    if (atlas) {
+      const first = sources.find((o) => slotOf.has(o.material));
+      atlasKey = first ? vertexColorKey(first.material, first.receiveShadow, true) : null;
+    }
     for (const o of sources) {
+      if (atlas && slotOf.has(o.material)) {
+        atlasParts.push(o);
+        continue;
+      }
       const key = vertexColorKey(o.material, o.receiveShadow);
+      if (atlasKey && key === atlasKey) {
+        atlasParts.push(o);
+        continue;
+      }
       const groups = key ? byKey.get(key) || byKey.set(key, new Map()).get(key) : byMat;
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
@@ -2035,10 +2204,15 @@ function skinFigureParts(rig, keep, height) {
       batches.push([klocuchVertexColorMaterial(key, list[0].material), list, true]);
     }
     for (const [mat, list] of byMat) batches.push([mat, list, false]);
-    for (const [mat, list, withColor] of batches) {
-      const geo = bakeSkinnedGeometry(rig, list, true, withColor);
+    if (atlasParts.length) {
+      const white = atlas.whiteRect();
+      batches.push([atlas.material, atlasParts, true, (o) => (slotOf.has(o.material) ? atlas.uvRect(slotOf.get(o.material)) : white)]);
+    }
+    for (const [mat, list, withColor, uvRectOf] of batches) {
+      const geo = bakeSkinnedGeometry(rig, list, true, withColor, uvRectOf || null);
       if (!geo) continue;
-      const mesh = attachSkinned(rig, geo, mat, 'Skinned:' + [...new Set(list.map((o) => o.name))].join('+'));
+      const mesh = attachSkinned(rig, geo, mat, uvRectOf ? 'Skinned:KitAtlas' : 'Skinned:' + [...new Set(list.map((o) => o.name))].join('+'));
+      if (uvRectOf) mesh.onBeforeRender = atlas.sync; // late prints, a re-dress, the LEGEND's wipe
       mesh.userData.klocuchSkinned = true;
       mesh.castShadow = false; // the shadow proxy casts for the figure
       mesh.receiveShadow = list.some((o) => o.receiveShadow);

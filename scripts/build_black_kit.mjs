@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { kappaOminiSvg } from "./lib/kappa_mark.mjs";
 
 const require = createRequire(import.meta.url);
 const sharp = require("C:/GitHub/R22/R22-resto/_build/node_modules/sharp");
@@ -52,18 +53,6 @@ function starPoints(cx, cy, rOuter, rInner = rOuter * 0.382) {
     pts.push(`${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`);
   }
   return pts.join(" ");
-}
-
-function kappaOminiSvg(cx, cy, width, fill = "#FFFFFF") {
-  const scale = width / 200;
-  const rightFigure = [
-    `M 12,-54 C 21,-54 27,-47 26,-38 C 25,-29 18,-23 11,-24 C 5,-25 3,-32 4,-40 C 5,-48 7,-54 12,-54 Z`,
-    `M 3,-19 C 14,-19 22,-13 28,-2 L 42,-16 C 49,-23 58,-21 63,-11 L 83,28 L 98,35`,
-    `C 101,37 101,42 97,44 L 81,50 C 75,52 70,48 67,41 L 53,12 L 42,27 L 66,35 L 63,46`,
-    `L 23,46 C 10,46 3,39 3,26 L 3,-19 Z`,
-    `M 25,10 L 40,-3 L 36,20 L 23,22 Z`,
-  ].join(" ");
-  return `<g transform="translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) scale(${scale.toFixed(5)})" fill="${fill}" fill-rule="evenodd"><path d="${rightFigure}"/><path d="${rightFigure}" transform="scale(-1, 1)"/></g>`;
 }
 
 function superbetSvg(cx, cy, fontSize, fill = "#FFFFFF") {

@@ -46,7 +46,11 @@ const QUALITY = Object.freeze({
   lite: { samples: 2, bloomLevels: 3, mbSamples: 4, dofSamples: 8, pixelRatioCap: 1.0 },
 });
 const QUALITY_ORDER = ['high', 'medium', 'low', 'lite', 'off'];
-const OFF_STAGES = 2; // automatic steps after 'off' (see _watchPerfOff)
+const OFF_STAGES = 3; // automatic steps after 'off' (see _watchPerfOff)
+// Frame pacing (see _pace): a device that cannot hold ~45 fps is paced at a steady 30
+const PACE_FPS = 30;
+const PACE_SLOW_SEC = 0.022; // window average above this, twice in a row: pace
+const PACE_FAST_SEC = 0.0185; // an unpaced look-again window under this: stay unpaced
 const AUTO_MEMORY_KEY = 'hwg-gfx-auto';
 const AUTO_MEMORY_DAYS = 21;
 
@@ -58,17 +62,17 @@ export const LENS_TUNING = {
   STREAK_LEVELS: 6, // horizontal halvings: the streak reaches ~1/3 of the frame width
   STREAK_STRETCH: 0.8, // how much of each wider level survives on the way up (longer tails)
   STREAK_GAIN: 1.7,
-  STREAK_GAIN_PLAY: 0.6, // share of the gain outside cinematic shots
+  STREAK_GAIN_PLAY: 0.8, // share of the gain outside cinematic shots
   STREAK_TINT: [0.34, 0.62, 1.55], // coating blue
   STREAK_TINT_MIX: 0.72, // rest keeps the lamp's own colour (amber roof lamps, red flares)
   VEIL_LEVELS: 6, // quarter res down to 1/128: the widest level spans the frame
   VEIL_SPREAD: 1.6, // each wider level weighs this much more: the haze is the far tail, not a second bloom
   VEIL_GAIN: 0.45,
   VEIL_MAX: 0.1, // the haze never adds more than this (linear, before tone mapping)
-  VEIL_GAIN_PLAY: 0.6,
+  VEIL_GAIN_PLAY: 0.7,
   BOKEH_SQUEEZE: 0.62, // oval (anamorphic) bokeh: horizontal radius of the blur disc
-  FLARE_PLAY: 0.4, // lens flare strength in play (0.22 without the package)
-  GHOSTS_PLAY: 0.6,
+  FLARE_PLAY: 0.52, // lens flare strength in play (0.22 without the package)
+  GHOSTS_PLAY: 0.7,
 };
 
 const clamp = THREE.MathUtils.clamp;
@@ -573,6 +577,7 @@ export class PostFX {
     this.autoQuality = q === 'auto';
     this.quality = q === 'auto' ? (SOFTWARE_GPU ? 'off' : LOW_END ? 'low' : 'high') : q;
     this.offStage = 0; // automatic scene steps after 'off' (see _watchPerfOff)
+    this.frameCap = 0; // 0 | PACE_FPS: the main loop draws at most this many frames a second (see _pace)
     if (q === 'auto') this._restoreAutoLevel();
     if (!this.supported) this.quality = 'off';
     this.onQualityChange = null;
@@ -608,7 +613,7 @@ export class PostFX {
     this._lastCtx = 'none';
 
     // frame-time watchdog (auto quality)
-    this._perf = { acc: 0, n: 0, bad: 0, warm: 3.5 };
+    this._perf = { acc: 0, n: 0, bad: 0, warm: 3.5, slow: 0, look: false, pacedSec: 0, lookIn: 30 };
 
     // matrices
     this._vp = new THREE.Matrix4();
@@ -824,6 +829,7 @@ export class PostFX {
     } else if (QUALITY_ORDER.includes(q)) {
       this.autoQuality = false;
       this.quality = q;
+      this.frameCap = 0; // a fixed quality is not watched: no pacing either
     }
     if (!this.supported) this.quality = 'off';
     this._perf.warm = 2;
@@ -855,6 +861,7 @@ export class PostFX {
       enabled: this.enabled,
       quality: this.quality,
       autoQuality: this.autoQuality,
+      frameCap: this.frameCap,
       context: this._lastCtx,
       cinematic: +this.cinematic.toFixed(3),
       dof: +this.dofAmount.toFixed(3),
@@ -1494,13 +1501,66 @@ export class PostFX {
   }
 
   /**
+   * Frame pacing on the two last post FX levels ('lite', 'off'), once per 2 s window. A device that draws
+   * 30-45 frames a second shows them unevenly (one screen refresh, then two, then one): the same device held
+   * at a steady 30 looks calmer, runs cooler and keeps its speed for longer (phones slow down when hot). So
+   * two slow windows in a row set frameCap, which main.js obeys by skipping display refreshes. Paced, the
+   * frame time no longer tells what the device could do, so now and then one window runs unpaced (after 30 s,
+   * then 60, 120, 240): fast enough, and the pacing is dropped (a heavy moment that passed: the intro's
+   * fireworks, a camera that saw the whole stadium).
+   * @returns {boolean} this window was the unpaced look (not a measure of slowness)
+   */
+  _pace(avg) {
+    const p = this._perf;
+    if (this.frameCap) {
+      p.pacedSec += 2;
+      if (p.pacedSec >= p.lookIn && avg < 0.0345) {
+        this.frameCap = 0;
+        p.look = true;
+        p.warm = 0.5;
+      }
+      return false;
+    }
+    if (p.look) {
+      p.look = false;
+      if (avg > PACE_FAST_SEC) {
+        this.frameCap = PACE_FPS;
+        p.pacedSec = 0;
+        p.lookIn = Math.min(240, p.lookIn * 2);
+        p.warm = 0.5;
+      } else {
+        p.slow = 0;
+        p.lookIn = 30;
+        console.info(`[postfx] fast again (${(avg * 1000).toFixed(1)} ms) -> frame pacing off`);
+      }
+      return true;
+    }
+    p.slow = avg > PACE_SLOW_SEC ? p.slow + 1 : 0;
+    if (p.slow >= 2) {
+      p.slow = 0;
+      p.pacedSec = 0;
+      this.frameCap = PACE_FPS;
+      console.info(`[postfx] cannot hold ~45 fps (${(avg * 1000).toFixed(1)} ms) -> paced at ${PACE_FPS} fps`);
+    }
+    return false;
+  }
+
+  /** A step down was just taken: the device may be fast now, so the pacing is decided again. */
+  _unpace() {
+    this.frameCap = 0;
+    this._perf.slow = 0;
+    this._perf.look = false;
+  }
+
+  /**
    * Post FX already off and still slow: up to OFF_STAGES further steps for the scene itself (world.js lowers
-   * the canvas resolution, then drops the real-time shadows), reported through onQualityChange with
-   * meta.stage. Slower to trigger (< ~28 fps for 3 windows): these steps are visible.
+   * the canvas resolution, then drops the real-time shadows, then lowers the resolution again), reported
+   * through onQualityChange with meta.stage. Slower to trigger (< ~28 fps for 3 windows): these steps are
+   * visible. Under ~45 fps the frames are paced at 30 first (_pace), so a step is taken only by a device
+   * that cannot hold 30.
    */
   _watchPerfOff(step) {
     const p = this._perf;
-    if ((this.offStage || 0) >= OFF_STAGES) return;
     if (p.warm > 0) {
       p.warm -= step;
       return;
@@ -1511,6 +1571,8 @@ export class PostFX {
     const avg = p.acc / p.n;
     p.acc = 0;
     p.n = 0;
+    if (this._pace(avg)) return;
+    if ((this.offStage || 0) >= OFF_STAGES) return;
     if (avg > 0.036) p.bad += 1;
     else {
       p.bad = 0;
@@ -1520,6 +1582,7 @@ export class PostFX {
     p.bad = 0;
     p.warm = 3;
     this.offStage = (this.offStage || 0) + 1;
+    this._unpace();
     this._memConfirmed = true;
     this._rememberAutoLevel();
     console.info(`[postfx] still slow with post FX off (${(avg * 1000).toFixed(1)} ms) -> scene step ${this.offStage}`);
@@ -1544,8 +1607,10 @@ export class PostFX {
     const avg = p.acc / p.n;
     p.acc = 0;
     p.n = 0;
-    // On 'lite', drop to 'off' (no bloom / grade at all) only under ~30 fps; higher tiers step down below ~42 fps.
-    const threshold = this.quality === 'lite' ? 0.034 : 0.024;
+    if (this.quality === 'lite' && this._pace(avg)) return;
+    // On 'lite', drop to 'off' (no bloom / grade at all) only under ~30 fps (paced at 30: when frames are
+    // missed, a held 30 averages 33.3 ms); higher tiers step down below ~42 fps.
+    const threshold = this.quality === 'lite' ? (this.frameCap ? 0.036 : 0.034) : 0.024;
     if (avg > threshold) p.bad += 1;
     else {
       p.bad = 0;
@@ -1563,6 +1628,7 @@ export class PostFX {
       this.quality = QUALITY_ORDER[nextIdx];
       p.warm = 2.5;
       if (this.quality !== prev) {
+        this._unpace();
         this._memConfirmed = true;
         this._rememberAutoLevel();
         console.info(`[postfx] slow frames (${(avg * 1000).toFixed(1)} ms) -> quality ${this.quality}`);

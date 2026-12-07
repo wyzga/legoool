@@ -61,6 +61,10 @@ const KIT_PART_HEX = {
   black: { shorts: '#15161A', socks: '#15161A', bootStripe: '#C8102E' },
 };
 
+// GUI minifigs (ui/liveMinifig.js, ids 'lm_*'): many cached at once, each alone in its tile, so they keep
+// the shared print textures instead of a kit atlas of their own
+const isGuiFigure = (id) => typeof id === 'string' && id.startsWith('lm_');
+
 /**
  * Which baked kit an outfield player wears: Wisła's black third kit when the player data asks for it
  * (playerData.kitVariant, set for one Twierdza match in src/main.js), else the team colour.
@@ -4421,6 +4425,7 @@ export class PlayerMeshFactory {
       height: TARGET_MINIFIG_HEIGHT,
       gloves: isGkKit,
       longSleeves: isGkKit,
+      kitAtlas: !isGuiFigure(id),
       maxAnisotropy: this.maxAnisotropy,
     });
 
@@ -4482,6 +4487,7 @@ export class PlayerMeshFactory {
       height: TARGET_MINIFIG_HEIGHT,
       gloves: isGkKit,
       longSleeves: isGkKit,
+      kitAtlas: !isGuiFigure(id),
       maxAnisotropy: this.maxAnisotropy,
     });
     const visual = new LegoPlayerVisual({

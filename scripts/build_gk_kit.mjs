@@ -18,13 +18,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { kappaOminiSvg } from "./lib/kappa_mark.mjs";
 
 const require = createRequire(import.meta.url);
 const sharp = require("C:/GitHub/R22/R22-resto/_build/node_modules/sharp");
 
-const BLENDER_DIR = "C:\\GitHub\\R22\\blender";
-const ROSTER_PATH = path.join(BLENDER_DIR, "squad_roster.json");
-const OUT_GK_DIR = "C:\\GitHub\\R22\\lego-wisla-gra\\public\\assets\\gk";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ROSTER_PATH = path.join(ROOT, "public/assets/roster.json");
+// --outDir <dir>: write somewhere else (a trial run); default: the game's public/assets/gk
+const outArg = process.argv.indexOf("--outDir");
+const OUT_GK_DIR = outArg > 0 && process.argv[outArg + 1] ? path.resolve(process.argv[outArg + 1]) : path.join(ROOT, "public/assets/gk");
 const OUT_PORTRAITS_DIR = path.join(OUT_GK_DIR, "portraits");
 
 const GK_COLORS = {
@@ -68,21 +72,6 @@ function starPoints(cx, cy, rOuter, rInner = rOuter * 0.382) {
     pts.push(`${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`);
   }
   return pts.join(" ");
-}
-
-function kappaOminiSvg(cx, cy, width, fill = "#FFFFFF", shadow = null) {
-  const scale = width / 200;
-  const rightFigure = [
-    `M 12,-54 C 21,-54 27,-47 26,-38 C 25,-29 18,-23 11,-24 C 5,-25 3,-32 4,-40 C 5,-48 7,-54 12,-54 Z`,
-    `M 3,-19 C 14,-19 22,-13 28,-2 L 42,-16 C 49,-23 58,-21 63,-11 L 83,28 L 98,35`,
-    `C 101,37 101,42 97,44 L 81,50 C 75,52 70,48 67,41 L 53,12 L 42,27 L 66,35 L 63,46`,
-    `L 23,46 C 10,46 3,39 3,26 L 3,-19 Z`,
-    `M 25,10 L 40,-3 L 36,20 L 23,22 Z`,
-  ].join(" ");
-  const sh = shadow
-    ? `<g transform="translate(${(cx + 3).toFixed(1)}, ${(cy + 4).toFixed(1)}) scale(${scale.toFixed(5)})" fill="${shadow}" opacity="0.42" fill-rule="evenodd"><path d="${rightFigure}"/><path d="${rightFigure}" transform="scale(-1, 1)"/></g>`
-    : "";
-  return `${sh}<g transform="translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) scale(${scale.toFixed(5)})" fill="${fill}" fill-rule="evenodd"><path d="${rightFigure}"/><path d="${rightFigure}" transform="scale(-1, 1)"/></g>`;
 }
 
 function superbetSvg(cx, cy, fontSize, fill = "#EEFF2A", shadow = "#9B0850") {
@@ -570,8 +559,8 @@ async function main() {
   const torsoFrontMap = {};
   const legsBackMap = {};
   for (const sk of allSkins) {
-    torsoFrontMap[sk] = `/assets/gk/torso_front_${sk}.png`;
-    legsBackMap[sk] = `/assets/gk/legs_back_${sk}.png`;
+    torsoFrontMap[sk] = `./assets/gk/torso_front_${sk}.png`;
+    legsBackMap[sk] = `./assets/gk/legs_back_${sk}.png`;
   }
 
   const portraitsBySlug = {};
@@ -579,7 +568,7 @@ async function main() {
   const gkEntries = gks.map((p) => {
     const texKey = `${String(p.idx).padStart(2, "0")}_${p.slug}`;
     const cardBase = `${String(p.idx).padStart(2, "0")}_${p.num || "00"}_${p.slug}`;
-    const portraitPath = `/assets/gk/portraits/${cardBase}.webp`;
+    const portraitPath = `./assets/gk/portraits/${cardBase}.webp`;
     portraitsBySlug[p.slug] = portraitPath;
     portraitsByTexKey[texKey] = portraitPath;
     return {
@@ -591,17 +580,17 @@ async function main() {
       skin: p.skin,
       texKey,
       portrait: portraitPath,
-      torsoFront: `/assets/gk/torso_front_${p.skin}.png`,
-      torsoBack: `/assets/gk/torso_back_${texKey}.png`,
-      legsFront: `/assets/gk/legs_front_${texKey}.png`,
-      legsBack: `/assets/gk/legs_back_${p.skin}.png`,
+      torsoFront: `./assets/gk/torso_front_${p.skin}.png`,
+      torsoBack: `./assets/gk/torso_back_${texKey}.png`,
+      legsFront: `./assets/gk/legs_front_${texKey}.png`,
+      legsBack: `./assets/gk/legs_back_${p.skin}.png`,
     };
   });
 
   const manifest = {
     kit: "gk_pink_2025_26",
     description: "Wisła Kraków Authentic Neon Pink + Electric Lime-Yellow Goalkeeper Kit",
-    basePath: "/assets/gk",
+    basePath: "./assets/gk",
     texExt: "png",
     portraitExt: "webp",
     baseHex: GK_COLORS.baseHex,
@@ -623,12 +612,12 @@ async function main() {
       blueTeamGkUsesPink: true,
     },
     textures: {
-      sleeveLeft: "/assets/gk/sleeve_left.png",
-      sleeveRight: "/assets/gk/sleeve_right.png",
+      sleeveLeft: "./assets/gk/sleeve_left.png",
+      sleeveRight: "./assets/gk/sleeve_right.png",
       torsoFront: torsoFrontMap,
       legsBack: legsBackMap,
-      torsoBackPattern: "/assets/gk/torso_back_{texKey}.png",
-      legsFrontPattern: "/assets/gk/legs_front_{texKey}.png",
+      torsoBackPattern: "./assets/gk/torso_back_{texKey}.png",
+      legsFrontPattern: "./assets/gk/legs_front_{texKey}.png",
       allPlayersCovered: true,
     },
     goalkeepers: gkEntries,
