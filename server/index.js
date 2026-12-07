@@ -272,7 +272,7 @@ function waitIfFull(ws, msg, admitted) {
   if (admitted) return false;
   if (onlinePlayers() < MAX_PLAYERS && waitLine.length === 0) return false;
   if (!msg.wait || waitLine.length >= MAX_WAITING) {
-    // the limit itself is not told to the pages (only /health shows it)
+    // the limit itself is not told to anyone (/health says only whether online is full)
     sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
     return true;
   }
@@ -405,9 +405,9 @@ const server = http.createServer((req, res) => {
         activeMatches,
         queue: quickQueue.length,
         players: totalPlayers,
-        online: onlinePlayers(), // seats + queue, against maxPlayers
-        maxPlayers: MAX_PLAYERS,
-        waiting: waitLine.length, // in the line for a place (online at maxPlayers)
+        online: onlinePlayers(), // seats + queue
+        full: onlinePlayers() >= MAX_PLAYERS, // at the player limit (the number itself is not published)
+        waiting: waitLine.length, // in the line for a place (online is full)
         playing: presence.snapshot(), // pages with the game open right now, by screen (also vs the computer)
         padLinks: padLinks.size,
         devices: rep.size,

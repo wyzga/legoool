@@ -639,9 +639,8 @@
           <p class="sub" id="k-matches-sub">&nbsp;</p>
         </article>
         <article class="card">
-          <p class="label">Miejsca online</p>
-          <p class="value"><span id="k-online">–</span> <small id="k-online-max"></small></p>
-          <div class="meter" id="k-online-meter" role="img" aria-label="Zajęte miejsca online"><i></i></div>
+          <p class="label">Gracze online</p>
+          <p class="value" id="k-online">–</p>
           <p class="sub" id="k-online-sub">&nbsp;</p>
         </article>
         <article class="card">
@@ -790,13 +789,8 @@
           );
           set('k-matches', fmt(h.activeMatches));
           set('k-matches-sub', `Pokoje: ${fmt(h.rooms)} · gracze przy stole: ${fmt(h.players)}`);
-          const max = num(h.maxPlayers);
-          const online = num(h.online);
-          set('k-online', fmt(online));
-          set('k-online-max', max ? `z ${fmt(max)}` : '');
-          const share = max ? online / max : 0;
-          meter('k-online-meter', share, share >= 1 ? 'crit' : share >= 0.9 ? 'warn' : '');
-          set('k-online-sub', share >= 1 ? 'Serwer pełny: nowi czekają w kolejce' : `Wolne miejsca: ${fmt(Math.max(0, max - online))}`);
+          set('k-online', fmt(h.online));
+          set('k-online-sub', h.full ? 'Serwer pełny: nowi czekają w kolejce' : 'Są wolne miejsca');
           set('k-waiting', fmt(h.waiting));
           set('k-waiting-sub', `Szukają rywala w szybkim meczu: ${fmt(h.queue)}`);
 
