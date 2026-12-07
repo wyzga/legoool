@@ -112,7 +112,14 @@ export const SET_PIECE_TUNING = Object.freeze({
   CORNER_MIN_DIST: 9.15,
   THROW_MIN_DIST: 3.8,
   GOAL_KICK_DEPTH: 3.0, // ball placed this far out from the goal line (inside the 6-yard box, depth 4)
-  TAKER_BEHIND: 0.9, // taker stands this far behind a ball on the ground (corner / goal kick)
+  TAKER_BEHIND: 0.9, // taker stands this far behind a ball on the ground (goal kick)
+  // Corner: he waits a few steps back and runs up to a cross (ROZBIEG); a short one he just steps up to.
+  CORNER_RUNUP: 2.3, // he waits this far behind the ball...
+  CORNER_BOUNDS_PAD: 1.7, // ...so this much further off the pitch than players may otherwise go (physics.js)
+  CORNER_RUN_SEC: 0.54, // the run-up to a cross (accelerating into the ball)...
+  CORNER_RUN_END: 1.12, // ...ends this far behind it: the strike's wind-up carries him the rest (to ~0.85)
+  CORNER_RUN_EASE: 1.6, // distance ~ u^this (1 = even pace, 2 = from a standstill)
+  CORNER_STEP_SEC: 0.36, // stepping up to a short corner
   THROW_HOLD_Y: 1.18, // ball at chest height in the taker's hands (same cradle as a keeper's catch)
   THROW_HOLD_FWD: 0.82,
 
@@ -324,7 +331,7 @@ function restartGeometry(oob) {
     const ball = { x: oob.pos.x, z: oob.pos.z };
     const gx = oppGoalX(team);
     const aim = norm(gx - a * (PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X) - ball.x, -ball.z);
-    return { ball, aim, taker: { x: ball.x - aim.x * T.TAKER_BEHIND, z: ball.z - aim.z * T.TAKER_BEHIND } };
+    return { ball, aim, taker: { x: ball.x - aim.x * T.CORNER_RUNUP, z: ball.z - aim.z * T.CORNER_RUNUP }, runup: T.CORNER_RUNUP };
   }
   if (oob.type === 'penalty') {
     const gx = oppGoalX(team);
@@ -608,7 +615,9 @@ export function beginSetPiece(engine, oob) {
     p.isPassTarget = false;
     p.gkHoldTimer = 0;
     p.gkPose = null;
+    p.boundsPad = 0;
   }
+  if (taker && oob.type === 'corner') taker.boundsPad = T.CORNER_BOUNDS_PAD;
 
   const sp = {
     type: oob.type,
@@ -921,6 +930,7 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint
     engine.passTargetIds.blue = null;
   }
   taker.gkPose = null;
+  taker.boundsPad = 0;
   for (const p of engine.players) {
     p.hasBall = false;
     p.isPassTarget = false;
@@ -1050,7 +1060,8 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
   const ball = sp.restPos;
   const mates = engine.players.filter((p) => p.team === team && !p.isGK && p.id !== taker.id && !p.sentOff && !p.offPitch);
   if (!mates.length) {
-    takeSetPiece(engine, sp, taker, 'lob', null, { human: !ai });
+    if (sp.type === 'corner') takeCorner(engine, sp, taker, 'lob', null, { human: !ai });
+    else takeSetPiece(engine, sp, taker, 'lob', null, { human: !ai });
     return;
   }
   const s = Math.sign(ball.z) || 1;
@@ -1091,7 +1102,7 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
   let runTo = dest;
   let flightT;
   if (kind === 'lob') {
-    const behind = sp.runupDist || T.TAKER_BEHIND;
+    const behind = sp.type === 'corner' ? T.TAKER_BEHIND : sp.runupDist || T.TAKER_BEHIND;
     const l = lobAimFor({ x: ball.x - dir.x * behind, z: ball.z - dir.z * behind }, dest);
     aimPoint = l.aim;
     runTo = clampToPitch({ x: l.contact.x, z: l.contact.z }, 1.0);
@@ -1118,7 +1129,9 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
   }
   const runT = dist2(runner.pos, runTo) / T.ROUTINE_RUN_SPEED;
   const delay = clamp(runT - flightT + (kind === 'lob' ? T.ROUTINE_RUN_LEAD : 0), T.ROUTINE_MIN_DELAY, T.ROUTINE_MAX_DELAY);
-  sp.routine = { id, kind, runnerId: runner.id, dest: runTo, aimPoint, t: 0, deliverAt: delay, ai };
+  // (corner: the taker's run-up / step up to the ball ends on the delivery)
+  const approach = sp.type === 'corner' ? (kind === 'lob' ? T.CORNER_RUN_SEC : T.CORNER_STEP_SEC) : 0;
+  sp.routine = { id, kind, runnerId: runner.id, dest: runTo, aimPoint, t: 0, deliverAt: Math.max(delay, approach), approach, ai };
   sp.aim = sp.type === 'corner' ? constrainAim(sp, dir.x, dir.z) : dir;
   if (sp.kick) sp.kick.charging = false;
   if (engine.passTargetIds) engine.passTargetIds[team] = runner.id;
@@ -1137,17 +1150,29 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
 function stepRoutine(engine, sp, taker, dt) {
   const r = sp.routine;
   r.t += dt;
+  if (sp.runup) {
+    stepRunup(engine, sp, taker, dt); // corner: on his way to the ball, plays it when he gets there
+    return;
+  }
   const dir = norm(r.dest.x - sp.restPos.x, r.dest.z - sp.restPos.z, sp.aim.x, sp.aim.z);
   sp.aim = sp.type === 'corner' ? constrainAim(sp, dir.x, dir.z) : dir;
+  const play = () => {
+    const runner = engine.players.find((p) => p.id === r.runnerId && !p.sentOff) || null;
+    if (r.kind === 'lob') {
+      takeSetPiece(engine, sp, taker, 'lob', runner, { human: !r.ai, aimPoint: r.aimPoint });
+    } else {
+      takeSetPiece(engine, sp, taker, 'ground', runner, { human: !r.ai });
+      if (r.id === 'short_shot' && runner) armFirstTimeShot(engine, runner, { human: humanTeam(engine, runner.team) });
+    }
+  };
+  if (r.approach > 0) {
+    if (r.t >= r.deliverAt - r.approach) startCornerApproach(sp, taker, sp.aim, r.kind === 'lob', play);
+    else aimTaker(sp, taker, sp.aim, dt);
+    return;
+  }
   aimTaker(sp, taker, sp.aim, dt);
   if (r.t < r.deliverAt) return;
-  const runner = engine.players.find((p) => p.id === r.runnerId && !p.sentOff) || null;
-  if (r.kind === 'lob') {
-    takeSetPiece(engine, sp, taker, 'lob', runner, { human: !r.ai, aimPoint: r.aimPoint });
-  } else {
-    takeSetPiece(engine, sp, taker, 'ground', runner, { human: !r.ai });
-    if (r.id === 'short_shot' && runner) armFirstTimeShot(engine, runner, { human: humanTeam(engine, runner.team) });
-  }
+  play();
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1608,11 +1633,37 @@ function startRunup(sp, taker, aimDir, go) {
   if (sp.kick) sp.kick.charging = false;
 }
 
+/**
+ * Corner: from where he waits (CORNER_RUNUP behind the ball) to the ball, then `go` plays it. A cross gets
+ * a real run-up: he accelerates into the ball and is still moving when he strikes it (the kick's wind-up
+ * carries him the last steps); a short one he just steps up to. He comes in from where he stands, so a
+ * delivery off his line is approached at an angle, as corner takers do.
+ */
+function startCornerApproach(sp, taker, aimDir, long, go) {
+  const end = long ? T.CORNER_RUN_END : T.TAKER_BEHIND;
+  const to = { x: sp.restPos.x - aimDir.x * end, z: sp.restPos.z - aimDir.z * end };
+  const from = { x: taker.pos.x, z: taker.pos.z };
+  const d = dist2(from, to);
+  if (d < 0.25) {
+    go(); // already on the ball
+    return;
+  }
+  const dur = (long ? T.CORNER_RUN_SEC : T.CORNER_STEP_SEC) * clamp(d / (T.CORNER_RUNUP - end), 0.7, 1.35);
+  sp.runup = { t: 0, dur, from, to, dir: aimDir, go, ease: long ? T.CORNER_RUN_EASE : 0 };
+}
+
+/** Corner: play it `kind` to `target`, after the run-up / step up to the ball. */
+function takeCorner(engine, sp, taker, kind, target, opts = {}) {
+  let dir = sp.aim;
+  if (target) dir = norm(target.pos.x - sp.restPos.x, target.pos.z - sp.restPos.z, sp.aim.x, sp.aim.z);
+  startCornerApproach(sp, taker, dir, kind === 'lob', () => takeSetPiece(engine, sp, taker, kind, target, opts));
+}
+
 function stepRunup(engine, sp, taker, dt) {
   const r = sp.runup;
   r.t += dt;
   const u = clamp(r.t / r.dur, 0, 1);
-  const e = u * u * (3 - 2 * u);
+  const e = r.ease ? Math.pow(u, r.ease) : u * u * (3 - 2 * u);
   const nx = r.from.x + (r.to.x - r.from.x) * e;
   const nz = r.from.z + (r.to.z - r.from.z) * e;
   taker.vel.x = (nx - taker.pos.x) / Math.max(dt, 1e-4);
@@ -1620,7 +1671,16 @@ function stepRunup(engine, sp, taker, dt) {
   taker.pos.x = nx;
   taker.pos.z = nz;
   taker.speed = Math.hypot(taker.vel.x, taker.vel.z);
-  taker.yaw = lerpAngle(taker.yaw, yawFromDir(r.dir.x, r.dir.z, taker.yaw), 1 - Math.exp(-14 * dt));
+  let fdx = r.dir.x;
+  let fdz = r.dir.z;
+  if (r.ease && u < 0.7) {
+    // a corner run-up from an angle: he runs the way he is going, then opens onto the delivery
+    const m = norm(r.to.x - r.from.x, r.to.z - r.from.z, r.dir.x, r.dir.z);
+    const k = clamp((u - 0.35) / 0.35, 0, 1);
+    fdx = m.x + (r.dir.x - m.x) * k;
+    fdz = m.z + (r.dir.z - m.z) * k;
+  }
+  taker.yaw = lerpAngle(taker.yaw, yawFromDir(fdx, fdz, taker.yaw), 1 - Math.exp(-14 * dt));
   taker.animState = 'run';
   if (u >= 1) {
     const go = r.go;
@@ -1955,15 +2015,16 @@ export function updateSetPiece(engine, dt, actions) {
       return;
     }
     const pressed = takerActions.passPressed || takerActions.throughPressed || takerActions.lobPressed || takerActions.shootPressed;
+    const take = sp.type === 'corner' ? takeCorner : takeSetPiece; // (corner: after the run-up)
     if (pressed) {
       const kind = takerActions.passPressed ? 'ground' : takerActions.throughPressed ? 'through' : 'lob';
-      takeSetPiece(engine, sp, taker, kind, pickTarget(engine, taker, sp.aim, kind), { human: true });
+      take(engine, sp, taker, kind, pickTarget(engine, taker, sp.aim, kind), { human: true });
       return;
     }
     if (sp.idleSec >= T.HUMAN_AUTO_TAKE_SEC || sp.readyElapsed >= T.HUMAN_MAX_WAIT_SEC) {
       const plan = planAiTake(engine, sp, taker);
       if (plan.kind === 'routine') startRoutine(engine, sp, taker, plan.id, { ai: true });
-      else takeSetPiece(engine, sp, taker, plan.kind, plan.target);
+      else take(engine, sp, taker, plan.kind, plan.target);
     }
     return;
   }
@@ -1971,6 +2032,7 @@ export function updateSetPiece(engine, dt, actions) {
   if (!sp.aiPlan) sp.aiPlan = planAiTake(engine, sp, taker);
   if (sp.readyElapsed >= sp.aiTakeAt) {
     if (sp.aiPlan.kind === 'routine') startRoutine(engine, sp, taker, sp.aiPlan.id, { ai: true });
+    else if (sp.type === 'corner') takeCorner(engine, sp, taker, sp.aiPlan.kind, sp.aiPlan.target);
     else takeSetPiece(engine, sp, taker, sp.aiPlan.kind, sp.aiPlan.target);
   }
 }

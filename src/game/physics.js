@@ -736,9 +736,11 @@ export function resolvePlayerCollisions(players) {
   const maxX = PITCH.HALF_LENGTH + 0.65;
   const maxZ = PITCH.HALF_WIDTH + 0.75;
   for (const p of players) {
-    p.pos.x = clamp(p.pos.x, -maxX, maxX);
+    // (boundsPad: a corner taker waits for his run-up further off the pitch, setPieces.js)
+    const pad = p.boundsPad > 0 ? p.boundsPad : 0;
+    p.pos.x = clamp(p.pos.x, -maxX - pad, maxX + pad);
     p.pos.y = 0;
-    p.pos.z = clamp(p.pos.z, -maxZ, maxZ);
+    p.pos.z = clamp(p.pos.z, -maxZ - pad, maxZ + pad);
     p.vel.x = sanitizeNum(p.vel.x, 0);
     p.vel.y = 0;
     p.vel.z = sanitizeNum(p.vel.z, 0);

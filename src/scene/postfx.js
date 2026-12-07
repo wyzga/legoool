@@ -7,7 +7,8 @@
 //            ├─ [lens]   'high' only: half-res bright pass of the light sources in frame (lamps, pyro)
 //            │           ─► horizontal-only down/up chain (anamorphic streaks)
 //            │           ─► wide dual-filter chain (veiling glare: the milky haze a lamp throws over the frame)
-//            └─ final:   camera motion blur (depth reprojection) + bloom + flare + lens + chromatic
+//            └─ final:   camera motion blur (depth reprojection) + object motion blur (the ball and the
+//                        figures, 'high' / 'medium': see OBJECT_BLUR_TUNING) + bloom + flare + lens + chromatic
 //                        aberration + vignette + exposure flash ─► ACES + sRGB (same as the
 //                        renderer's own output) + grain / dither ─► screen
 //
@@ -31,6 +32,7 @@ import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 
 const MAX_LIGHTS = 10;
 const MAX_MB_SAMPLES = 16;
+const MAX_MB_OBJECTS = 8;
 const MAX_DOF_SAMPLES = 32;
 
 // pixelRatioCap: the scene (4x MSAA, half float) renders at most at this device-pixel ratio and the
@@ -39,8 +41,9 @@ const MAX_DOF_SAMPLES = 32;
 const QUALITY = Object.freeze({
   // lens: the strong-device look (anamorphic streaks, rich lens flares, veiling glare, oval bokeh);
   // the first automatic step down ('medium') already drops it
-  high: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 24, pixelRatioCap: 1.5, lens: true },
-  medium: { samples: 4, bloomLevels: 5, mbSamples: 8, dofSamples: 16, pixelRatioCap: 1.35 },
+  // mbObjects: how many moving things (the ball first, then the fastest figures) get their own motion blur
+  high: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 24, pixelRatioCap: 1.5, lens: true, mbObjects: 8 },
+  medium: { samples: 4, bloomLevels: 5, mbSamples: 8, dofSamples: 16, pixelRatioCap: 1.35, mbObjects: 5 },
   low: { samples: 2, bloomLevels: 4, mbSamples: 6, dofSamples: 12, pixelRatioCap: 1.25 },
   // last automatic step (phones still slow on 'low'): the scene at 1x DPR, a shorter bloom chain
   lite: { samples: 2, bloomLevels: 3, mbSamples: 4, dofSamples: 8, pixelRatioCap: 1.0 },
@@ -53,6 +56,25 @@ const PACE_SLOW_SEC = 0.022; // window average above this, twice in a row: pace
 const PACE_FAST_SEC = 0.0185; // an unpaced look-again window under this: stay unpaced
 const AUTO_MEMORY_KEY = 'hwg-gfx-auto';
 const AUTO_MEMORY_DAYS = 21;
+
+// Object motion blur ('high' / 'medium'): the camera blur above only knows how the camera moved, so a struck
+// ball or a sprinting player stayed razor sharp. world.js reports the drawn ball and every figure each frame
+// (trackMotion); the final pass smears each moving one along its own movement over the last frame: its own
+// pixels are averaged along that line, and the pixels just beside it take on its colour in proportion to how
+// much of the line it covers (the background itself is not blurred). Delicate in play, fuller under a film
+// camera (replays, celebrations). Whole-body movement only: a swinging leg is not blurred separately.
+export const OBJECT_BLUR_TUNING = {
+  PLAY: 0.6, // share of the movement over one frame that is smeared in normal play...
+  CINE: 1.25, // ...and at full 'cinematic' (replays, celebrations, intro)
+  SLOW_BOOST: 2.2, // slow motion moves little per frame: make up for it, at most this many times
+  MIN_UV: 0.0012, // slower than this on screen (frame heights per frame): left sharp
+  MAX_UV: 0.032, // longest smear
+  MAX_JUMP: 1.7, // world units in one 60 Hz frame: a teleport (kickoff reset, replay rewind), not a movement
+  BALL_RADIUS: 0.58, // what counts as the ball round its centre (radius 0.44; it stretches when struck hard)
+  FIGURE_RADIUS: 0.55, // what counts as a figure round his axis...
+  FIGURE_FROM: 0.3, // ...from here above his feet (lower would take the turf under him)...
+  FIGURE_TOP: 1.85, // ...to here
+};
 
 // Lens package ('high'): what counts as a light source in the HDR frame and how the glass answers it.
 // Normal play tops out near 2 (white kits, lines); lamp heads sit at ~5.5, pyro and speculars above.
@@ -417,6 +439,12 @@ uniform mat4 uPrevViewProj;
 uniform float uMotion;
 uniform float uMaxVel;
 uniform int uMbSamples;
+uniform int uObjCount;
+uniform float uObjAspect;
+uniform vec3 uObjCam;
+uniform vec4 uObjSeg[${MAX_MB_OBJECTS}]; // on screen: the capsule's two ends (uv)
+uniform vec4 uObjVel[${MAX_MB_OBJECTS}]; // xy: smear (uv), z: capsule radius on screen (frame heights), w: world height
+uniform vec4 uObjPos[${MAX_MB_OBJECTS}]; // xyz: capsule foot (world), w: world radius
 uniform float uBloom;
 uniform float uFlareOn;
 uniform float uCA;
@@ -435,6 +463,17 @@ float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 objWorld(vec2 uv) {
+  vec4 w = uInvViewProj * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0);
+  return w.xyz / w.w;
+}
+
+float objInside(vec3 w, vec4 pos, float height) {
+  vec3 q = w - pos.xyz;
+  q.y -= clamp(q.y, 0.0, height);
+  return step(dot(q, q), pos.w * pos.w);
 }
 
 void main() {
@@ -463,6 +502,49 @@ void main() {
     col /= n;
   } else {
     col = safe3(texture2D(tBase, vUv).rgb);
+  }
+  if (uObjCount > 0) {
+    // object motion blur: which moving thing (if any) is this pixel on or right beside
+    float om = 0.0;
+    vec4 oVel = vec4(0.0);
+    vec4 oPos = vec4(0.0);
+    vec2 oAsp = vec2(uObjAspect, 1.0);
+    for (int i = 0; i < ${MAX_MB_OBJECTS}; i++) {
+      if (i >= uObjCount) break;
+      vec2 pa = (vUv - uObjSeg[i].xy) * oAsp;
+      vec2 ba = (uObjSeg[i].zw - uObjSeg[i].xy) * oAsp;
+      float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
+      float mi = 1.0 - smoothstep(0.72, 1.0, length(pa - ba * h) / uObjVel[i].z);
+      if (mi > om) {
+        om = mi;
+        oVel = uObjVel[i];
+        oPos = uObjPos[i];
+      }
+    }
+    if (om > 0.0) {
+      vec3 w0 = objWorld(vUv);
+      float own = objInside(w0, oPos, oVel.w);
+      vec3 mid = oPos.xyz + vec3(0.0, oVel.w * 0.5, 0.0);
+      // its own pixels, or what lies behind it (never something standing in front of it)
+      if (own > 0.5 || distance(w0, uObjCam) > distance(mid, uObjCam) - oPos.w) {
+        float oj = hash12(gl_FragCoord.xy + fract(uTime * 5.17) * 61.0) - 0.5;
+        float on = float(uMbSamples);
+        vec3 sAll = vec3(0.0);
+        vec3 sObj = vec3(0.0);
+        float cover = 0.0;
+        for (int i = 0; i < ${MAX_MB_SAMPLES}; i++) {
+          if (i >= uMbSamples) break;
+          vec2 suv = vUv + oVel.xy * ((float(i) + 0.5 + oj) / on - 0.5);
+          vec3 sc = safe3(texture2D(tBase, suv).rgb);
+          float si = objInside(objWorld(suv), oPos, oVel.w);
+          sAll += sc;
+          sObj += sc * si;
+          cover += si;
+        }
+        if (own > 0.5) col = mix(col, sAll / on, om);
+        else if (cover > 0.0) col = mix(col, sObj / cover, om * cover / on);
+      }
+    }
   }
   if (uCA > 0.0) {
     // lateral chromatic aberration: shift red / blue apart toward the frame edges (2 extra taps)
@@ -607,7 +689,12 @@ export class PostFX {
     this._grade = { sat: 1, tint: new THREE.Vector3(1, 1, 1), wantSat: 1, wantTint: new THREE.Vector3(1, 1, 1), rate: 6 };
     // Weather base grade (scene/weather.js): stacks under setGrade(), which super / hyper shots reset
     this.weatherGrade = { sat: 1, tint: new THREE.Vector3(1, 1, 1), exposure: 1, bloom: 1 };
-    this._forced = {}; // debug: { motion, dof, flare, cinematic }
+    this._forced = {}; // debug: { motion, dof, flare, cinematic, objBlur }
+    // object motion blur: key -> where it is this frame and where it was drawn last frame (trackMotion)
+    this._mo = new Map();
+    this._moList = [];
+    this.objBlurCount = 0;
+    this.objTimeScale = 1; // world.js: how much slower than real time the pitch runs (slow motion)
     this._lastMode = null;
     this._lastDraft = null;
     this._lastCtx = 'none';
@@ -731,6 +818,12 @@ export class PostFX {
         uMotion: { value: 0 },
         uMaxVel: { value: 0.04 },
         uMbSamples: { value: 12 },
+        uObjCount: { value: 0 },
+        uObjAspect: { value: 1 },
+        uObjCam: { value: new THREE.Vector3() },
+        uObjSeg: { value: Array.from({ length: MAX_MB_OBJECTS }, () => new THREE.Vector4()) },
+        uObjVel: { value: Array.from({ length: MAX_MB_OBJECTS }, () => new THREE.Vector4(0, 0, 1, 0)) },
+        uObjPos: { value: Array.from({ length: MAX_MB_OBJECTS }, () => new THREE.Vector4(0, -999, 0, 1)) },
         uBloom: { value: 0 },
         uFlareOn: { value: 0 },
         uCA: { value: 0 },
@@ -755,6 +848,129 @@ export class PostFX {
   // -------------------------------------------------------------------------
   // Public API
   // -------------------------------------------------------------------------
+
+  /**
+   * Object motion blur: report a moving thing once per frame, as drawn (world.js: the ball, every figure).
+   * (x, y, z) = the foot of its capsule, `height` up from there (0 = a ball), `radius` round it;
+   * `below` = how far under (x, y, z) it still reaches on screen (a figure's legs). Something not
+   * reported on a frame starts afresh the next time (no smear across the gap).
+   */
+  trackMotion(key, x, y, z, height, radius, below = 0) {
+    if (!QUALITY[this.quality]?.mbObjects || !this.enabled || !this.supported) return;
+    let r = this._mo.get(key);
+    if (!r) {
+      r = { x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, h: 0, rad: 1, below: 0, seen: false, has: false, len: 0 };
+      this._mo.set(key, r);
+    }
+    r.x = x;
+    r.y = y;
+    r.z = z;
+    r.h = height;
+    r.rad = radius;
+    r.below = below;
+    r.seen = true;
+  }
+
+  /** Pick the fastest tracked objects on screen into the final pass uniforms; returns how many. */
+  _collectMotion(camera, step, cfg) {
+    const fu = this.mat.final.uniforms;
+    const max = Math.min(MAX_MB_OBJECTS, cfg.mbObjects | 0);
+    let count = 0;
+    if (max > 0 && step > 0 && this._mo.size) {
+      const T = OBJECT_BLUR_TUNING;
+      const F = this._forced;
+      let k = Number.isFinite(F.objBlur) ? F.objBlur : T.PLAY + (T.CINE - T.PLAY) * clamp(this.cinematic, 0, 1);
+      const ts = Number.isFinite(this.objTimeScale) ? this.objTimeScale : 1;
+      if (ts < 1) k *= Math.min(T.SLOW_BOOST, 1 / Math.max(ts, 0.05));
+      const jump = T.MAX_JUMP * Math.max(1, step * 60);
+      const vp = this._vp;
+      const e = vp.elements;
+      const aspect = camera.aspect;
+      const pScale = camera.projectionMatrix.elements[5] * 0.5; // frame heights per world unit at depth 1
+      const list = this._moList;
+      list.length = 0;
+      if (k > 0) {
+        for (const r of this._mo.values()) {
+          if (!r.seen || !r.has) continue;
+          const dx = r.x - r.px;
+          const dy = r.y - r.py;
+          const dz = r.z - r.pz;
+          const d = Math.hypot(dx, dy, dz);
+          if (d < 1e-4 || d > jump) continue;
+          // its middle now and a frame ago, both through this frame's camera (its own movement only)
+          const my = r.y + r.h * 0.5;
+          const w = e[3] * r.x + e[7] * my + e[11] * r.z + e[15];
+          if (w <= 0.3) continue; // behind the lens
+          if (e[3] * r.px + e[7] * (my - dy) + e[11] * r.pz + e[15] <= 0.3) continue;
+          const a = this._v.set(r.x, my, r.z).applyMatrix4(vp);
+          if (Math.abs(a.x) > 1.3 || Math.abs(a.y) > 1.3) continue; // out of frame
+          const cu = a.x * 0.5 + 0.5;
+          const cv = a.y * 0.5 + 0.5;
+          const b = this._v2.set(r.px, my - dy, r.pz).applyMatrix4(vp);
+          let u = (a.x - b.x) * 0.5 * k;
+          let v = (a.y - b.y) * 0.5 * k;
+          let len = Math.hypot(u * aspect, v);
+          if (len < T.MIN_UV) continue;
+          if (len > T.MAX_UV) {
+            u *= T.MAX_UV / len;
+            v *= T.MAX_UV / len;
+            len = T.MAX_UV;
+          }
+          const rs = (r.rad * pScale) / w; // its radius on screen, in frame heights
+          r.u = u;
+          r.v = v;
+          if (r.h > 0) {
+            // a figure: the capsule from his feet to the top of his head, widened by half the smear
+            const f = this._v.set(r.x, r.y - r.below, r.z).applyMatrix4(vp);
+            r.ax = f.x * 0.5 + 0.5;
+            r.ay = f.y * 0.5 + 0.5;
+            const t = this._v2.set(r.x, r.y + r.h, r.z).applyMatrix4(vp);
+            r.bx = t.x * 0.5 + 0.5;
+            r.by = t.y * 0.5 + 0.5;
+            r.rs = rs * 1.1 + len * 0.5;
+            r.len = len;
+          } else {
+            // the ball: a capsule along its smear
+            r.ax = cu - u * 0.5;
+            r.ay = cv - v * 0.5;
+            r.bx = cu + u * 0.5;
+            r.by = cv + v * 0.5;
+            r.rs = rs * 1.2;
+            r.len = 9; // the ball always makes the cut
+          }
+          list.push(r);
+        }
+      }
+      if (list.length > max) list.sort((p, q) => q.len - p.len);
+      count = Math.min(max, list.length);
+      for (let i = 0; i < count; i++) {
+        const r = list[i];
+        fu.uObjSeg.value[i].set(r.ax, r.ay, r.bx, r.by);
+        fu.uObjVel.value[i].set(r.u, r.v, Math.max(r.rs, 1e-4), r.h);
+        fu.uObjPos.value[i].set(r.x, r.y, r.z, r.rad);
+      }
+      if (count) {
+        fu.uObjAspect.value = aspect;
+        fu.uObjCam.value.setFromMatrixPosition(camera.matrixWorld);
+      }
+    }
+    fu.uObjCount.value = count;
+    this.objBlurCount = count;
+    return count;
+  }
+
+  /** End of a frame: what was reported becomes "last frame"; anything not reported loses its history. */
+  _advanceMotion() {
+    for (const r of this._mo.values()) {
+      r.has = r.seen;
+      if (r.seen) {
+        r.px = r.x;
+        r.py = r.y;
+        r.pz = r.z;
+      }
+      r.seen = false;
+    }
+  }
 
   /** The StadiumCameraController whose state drives the automatic cinematic / focus. */
   attachCamera(controller) {
@@ -868,6 +1084,7 @@ export class PostFX {
       focusDist: +this.focusDist.toFixed(2),
       motion: +(this.final?.motion ?? 0).toFixed(3),
       motionMetric: +this.motionMetric.toFixed(4),
+      objBlur: this.objBlurCount,
       flash: +this.flash.toFixed(3),
       flareLights: this._lights.length,
       flareStrength: +(this.final?.flare ?? 0).toFixed(3),
@@ -898,6 +1115,8 @@ export class PostFX {
       this._prevVp.copy(this._vp);
       this._hasPrev = true;
       this.final = null;
+      this.objBlurCount = 0;
+      this._advanceMotion();
       return;
     }
 
@@ -1067,6 +1286,8 @@ export class PostFX {
     fu.uMotion.value = fx.motion;
     fu.uMaxVel.value = fx.maxVel;
     fu.uMbSamples.value = cfg.mbSamples;
+    this._collectMotion(camera, step, cfg);
+    this._advanceMotion();
     const wg = this.weatherGrade;
     fu.uBloom.value = fx.bloom * wg.bloom;
     fu.uFlareOn.value = flareOn;

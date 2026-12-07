@@ -7,7 +7,7 @@ import { PlayerMeshFactory, setBlobShadowStrong } from './playerMesh.js';
 import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKitAtlas, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
-import { PostFX, postfxWillRender } from './postfx.js';
+import { PostFX, postfxWillRender, OBJECT_BLUR_TUNING } from './postfx.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
@@ -78,6 +78,7 @@ export class LegoNightWorld {
     this.stadium = new NightStadium({ cutawaySide: this.cameraController.side });
     this.playerFactory = new PlayerMeshFactory(maxAniso);
     this.ballVisual = new BallVisual();
+    this.ballVisual.setRichTrail(!LOW_END); // strong devices: the longer shader streak with embers (ballMesh.js)
     // Ball <-> body contact (presentation only): dribble touches, first touches, shielding, bumps
     this.ballContact = new BallContactDirector(this.ballVisual);
     this.bodyLanguage = new BodyLanguage(); // calls for the ball, appeals, applause, glances (visual only)
@@ -370,6 +371,21 @@ export class LegoNightWorld {
         renderOffset: this.ballContact.ballOffset(matchState, step),
       });
       this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
+      // object motion blur (postfx.js OBJECT_BLUR_TUNING): the drawn ball and every figure on the pitch
+      if (this.postfx?.trackMotion) {
+        const OB = OBJECT_BLUR_TUNING;
+        this.postfx.objTimeScale = ts;
+        const bp = this.ballVisual.ballPivot;
+        if (bp.visible && this.ballVisual.group.visible) {
+          this.postfx.trackMotion('ball', bp.position.x, bp.position.y, bp.position.z, 0, OB.BALL_RADIUS);
+        }
+        for (const v of this.playerVisuals) {
+          const rp = v.root.position;
+          if (v.root.visible) {
+            this.postfx.trackMotion(v.id, rp.x, rp.y + OB.FIGURE_FROM, rp.z, OB.FIGURE_TOP - OB.FIGURE_FROM, OB.FIGURE_RADIUS, OB.FIGURE_FROM);
+          }
+        }
+      }
 
       // Update live night stadium LED scoreboard
       const flashTeam = matchState.phase === 'goal' ? matchState.lastGoal?.team || null : null;
@@ -702,6 +718,7 @@ export class LegoNightWorld {
 
   _applyRuntimeLowEnd(quality, stage = 0, remembered = false) {
     const notes = [];
+    this.ballVisual?.setRichTrail(false); // (a strong device's extra: the plain streak from here on)
     if (this.lightShow?.enabled) {
       this.lightShow.setEnabled(false); // (a strong device's extra)
       notes.push('light show off');

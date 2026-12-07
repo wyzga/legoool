@@ -3,6 +3,7 @@ import { oppGoalX } from '../game/sides.js';
 
 const TARGET_BALL_RADIUS = 0.44;
 const TRAIL_COUNT = 18; // samples of the streak behind a fast ball (one ribbon mesh, one draw call)
+const TRAIL_COUNT_RICH = 32; // ...on strong devices (setRichTrail): a longer, finer ribbon
 const STUD_POOL = 84;
 const SPARK_POOL = 90;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -13,8 +14,17 @@ const FWD = new THREE.Vector3(0, 0, 1);
 const BALL_FEEL = Object.freeze({
   TRAIL_MIN_SPEED: 13.5, // slower balls leave no streak
   TRAIL_LIFE: 0.26, // s
+  TRAIL_TAIL_SHARE: 0.45, // this share of a full-length streak, at its far end, narrows and fades to a point
   TRAIL_HALF_WIDTH_SHOT: 0.4, // at the ball; tapers to a point (ball radius 0.44)
   TRAIL_HALF_WIDTH_PASS: 0.25,
+  // Strong devices (world.js: setRichTrail): the streak lives longer, is drawn by a shader (a thin bright
+  // core that feeds the bloom, a soft body in the team colour, wisps streaming back along it) and a hard
+  // shot sheds a few embers.
+  RICH_TRAIL_LIFE: 0.42,
+  RICH_HALF_WIDTH_SHOT: 0.54,
+  RICH_HALF_WIDTH_PASS: 0.33,
+  EMBER_MIN_SPEED: 26, // shots faster than this shed embers...
+  EMBER_EVERY: 0.034, // ...one every this many seconds
   SHOT_HOT_FROM: 22, // shots: the streak's head goes white-hot between these speeds
   SHOT_HOT_FULL: 44,
   STRETCH_FROM: 20, // the ball stretches along its flight between these speeds (volume kept)...
@@ -48,6 +58,47 @@ function createStreakTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** The rich streak (strong devices): same ribbon geometry, drawn by a shader instead of the strip texture. */
+function createRichTrailMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexColors: true,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute float along;
+      varying vec3 vColor;
+      varying vec2 vUv;
+      varying float vAlong;
+      void main() {
+        vColor = color;
+        vUv = uv;
+        vAlong = along;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec3 vColor;
+      varying vec2 vUv;
+      varying float vAlong;
+      void main() {
+        float x = abs(vUv.x - 0.5) * 2.0; // 0 on the centre line .. 1 at the edge
+        float body = pow(max(0.0, 1.0 - x), 1.25);
+        float core = exp(-x * x * 26.0);
+        // wisps streaming back from the ball (vAlong = metres behind it), showing toward the edges
+        float w1 = sin(vAlong * 8.0 - uTime * 27.0 + x * 5.0) * 0.5 + 0.5;
+        float w2 = sin(vAlong * 19.0 - uTime * 43.0 - x * 9.0) * 0.5 + 0.5;
+        float wisps = mix(1.0, 0.3 + 0.95 * w1 * w2 + 0.3 * w1, smoothstep(0.12, 0.7, x));
+        float lum = max(vColor.r, max(vColor.g, vColor.b));
+        vec3 hot = mix(vColor, vec3(lum), 0.6) * 1.9; // the core: whitened, above 1 (bloom picks it up)
+        gl_FragColor = vec4(vColor * body * 1.05 * wisps + hot * core, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
 }
 
 function createSoftShadowTexture() {
@@ -210,13 +261,18 @@ export class BallVisual {
     this.streakTex = createStreakTexture();
     this.trailSamples = [];
     this._trailPool = [];
-    for (let i = 0; i < TRAIL_COUNT + 2; i++) {
+    for (let i = 0; i < TRAIL_COUNT_RICH + 2; i++) {
       this._trailPool.push({ x: 0, y: 0, z: 0, life: 0, r: 1, g: 1, b: 1, intensity: 0, half: 0, hot: 0 });
     }
     this._trailNext = 0;
-    const rows = TRAIL_COUNT + 1; // + the ball itself
+    this._rich = false; // setRichTrail
+    this._trailCount = TRAIL_COUNT;
+    this._trailLife = BALL_FEEL.TRAIL_LIFE;
+    this._emberAcc = 0;
+    const rows = TRAIL_COUNT_RICH + 1; // + the ball itself
     this._trailPos = new Float32Array(rows * 2 * 3);
     this._trailCol = new Float32Array(rows * 2 * 3);
+    this._trailAlong = new Float32Array(rows * 2); // metres behind the ball (the rich streak's wisps)
     const trailUv = new Float32Array(rows * 2 * 2);
     const trailIdx = [];
     for (let i = 0; i < rows; i++) {
@@ -233,6 +289,7 @@ export class BallVisual {
     this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this._trailPos, 3).setUsage(THREE.DynamicDrawUsage));
     this.trailGeo.setAttribute('color', new THREE.BufferAttribute(this._trailCol, 3).setUsage(THREE.DynamicDrawUsage));
     this.trailGeo.setAttribute('uv', new THREE.BufferAttribute(trailUv, 2));
+    this.trailGeo.setAttribute('along', new THREE.BufferAttribute(this._trailAlong, 1).setUsage(THREE.DynamicDrawUsage));
     this.trailGeo.setIndex(trailIdx);
     this.trailGeo.setDrawRange(0, 0);
     this.trailMat = new THREE.MeshBasicMaterial({
@@ -244,6 +301,7 @@ export class BallVisual {
       side: THREE.DoubleSide,
       toneMapped: false,
     });
+    this.trailMatRich = createRichTrailMaterial();
     this.trailMesh = new THREE.Mesh(this.trailGeo, this.trailMat);
     this.trailMesh.frustumCulled = false;
     this.trailMesh.visible = false;
@@ -514,6 +572,33 @@ export class BallVisual {
     }
   }
 
+  /** Strong devices: the longer shader-drawn streak with embers (world.js; off again if the device struggles). */
+  setRichTrail(on) {
+    on = Boolean(on);
+    if (on === this._rich) return;
+    this._rich = on;
+    this._trailCount = on ? TRAIL_COUNT_RICH : TRAIL_COUNT;
+    this._trailLife = on ? BALL_FEEL.RICH_TRAIL_LIFE : BALL_FEEL.TRAIL_LIFE;
+    this.trailMesh.material = on ? this.trailMatRich : this.trailMat;
+    this.trailSamples.length = 0;
+    this.trailMesh.visible = false;
+  }
+
+  /** One ember dropped behind a hard shot (rich streak): drifts off the line, falls and fades. */
+  _shedEmber(x, y, z, hex) {
+    for (let i = 0; i < SPARK_POOL; i++) {
+      const p = this.sparks[i];
+      if (p.active) continue;
+      p.active = true;
+      p.pos.set(x + (Math.random() - 0.5) * 0.3, y + (Math.random() - 0.5) * 0.3, z + (Math.random() - 0.5) * 0.3);
+      p.vel.set((Math.random() - 0.5) * 2.6, 0.4 + Math.random() * 1.6, (Math.random() - 0.5) * 2.6);
+      p.color.setHex(hex);
+      p.maxLife = 0.28 + Math.random() * 0.3;
+      p.life = p.maxLife;
+      return;
+    }
+  }
+
   /**
    * Camera-facing ribbon through the ball (while it is still fast enough to leave a streak) and the trail
    * samples, newest first: full width and brightness at the ball, a dim point at the tail.
@@ -533,9 +618,17 @@ export class BallVisual {
     const ball = this.ballPivot.position;
     const side = this._side;
     side.set(0, 1, 0);
+    const along = this._trailAlong;
+    const life = this._trailLife;
+    const tailRows = this._trailCount * BALL_FEEL.TRAIL_TAIL_SHARE;
+    let run = 0;
+    let lastP = null;
     for (let k = 0; k < rows; k++) {
       const s = samples[Math.max(0, k - lead)];
       const p = k < lead ? ball : s;
+      if (lastP) run += Math.hypot(p.x - lastP.x, p.y - lastP.y, p.z - lastP.z);
+      lastP = p;
+      along[k * 2] = along[k * 2 + 1] = run;
       const a = k - 1 < lead ? (k === 0 ? p : ball) : samples[k - 1 - lead];
       const b = k + 1 < rows ? samples[k + 1 - lead] : p;
       // side = tangent x view direction (kept from the previous row where the two are parallel)
@@ -544,9 +637,13 @@ export class BallVisual {
       this._dir.cross(this._toCam);
       const len = this._dir.length();
       if (len > 1e-5) side.copy(this._dir).multiplyScalar(1 / len);
-      const t = k < lead ? 1 : Math.max(0, s.life / BALL_FEEL.TRAIL_LIFE);
-      const half = s.half * (0.1 + 0.9 * t);
-      const fade = Math.min(1, t * Math.sqrt(t) * s.intensity * (1 + 0.35 * s.hot));
+      const t = k < lead ? 1 : Math.max(0, s.life / life);
+      // the far end always comes to a faint point, also while the streak is young (just struck: its oldest
+      // sample is still fresh, and the streak used to start at the boot with a blunt full-width edge)
+      const e = Math.min(1, (rows - 1 - k) / Math.max(1, Math.min(rows - 1, tailRows)));
+      const tail = e * e * (3 - 2 * e);
+      const half = s.half * (0.1 + 0.9 * t) * (0.05 + 0.95 * tail);
+      const fade = Math.min(1, t * Math.sqrt(t) * s.intensity * (1 + 0.35 * s.hot)) * tail;
       const hot = s.hot * t * t * t * t; // white only right behind the ball, the team colour after it
       const o = k * 6;
       pos[o] = p.x - side.x * half;
@@ -561,6 +658,7 @@ export class BallVisual {
     }
     this.trailGeo.attributes.position.needsUpdate = true;
     this.trailGeo.attributes.color.needsUpdate = true;
+    if (this._rich) this.trailGeo.attributes.along.needsUpdate = true;
     this.trailGeo.setDrawRange(0, (rows - 1) * 6);
     this.trailMesh.visible = true;
   }
@@ -700,7 +798,7 @@ export class BallVisual {
       this._trailAcc = (this._trailAcc || 0) + step;
       if (totalSpeed > F.TRAIL_MIN_SPEED) {
         trailHead = true;
-        const every = F.TRAIL_LIFE / (TRAIL_COUNT - 1);
+        const every = this._trailLife / (this._trailCount - 1);
         if (this._trailAcc >= every || this.trailSamples.length === 0) {
           this._trailAcc = 0;
           const s = this._trailPool[this._trailNext];
@@ -711,15 +809,30 @@ export class BallVisual {
           s.x = bx;
           s.y = by;
           s.z = bz;
-          s.life = F.TRAIL_LIFE;
+          s.life = this._trailLife;
           s.r = this._color.r;
           s.g = this._color.g;
           s.b = this._color.b;
           s.intensity = Math.min(1, (totalSpeed - 13) / 13);
-          s.half = shot ? F.TRAIL_HALF_WIDTH_SHOT : F.TRAIL_HALF_WIDTH_PASS;
+          s.half = this._rich
+            ? shot ? F.RICH_HALF_WIDTH_SHOT : F.RICH_HALF_WIDTH_PASS
+            : shot ? F.TRAIL_HALF_WIDTH_SHOT : F.TRAIL_HALF_WIDTH_PASS;
           s.hot = shot && !cinematic ? smooth01(F.SHOT_HOT_FROM, F.SHOT_HOT_FULL, totalSpeed) : 0;
           this.trailSamples.unshift(s);
-          if (this.trailSamples.length > TRAIL_COUNT) this.trailSamples.length = TRAIL_COUNT;
+          if (this.trailSamples.length > this._trailCount) this.trailSamples.length = this._trailCount;
+        }
+        // rich streak: a hard shot sheds embers
+        if (this._rich && shot && totalSpeed > F.EMBER_MIN_SPEED) {
+          this._emberAcc += step;
+          if (this._emberAcc >= F.EMBER_EVERY) {
+            this._emberAcc = 0;
+            this._shedEmber(
+              bx,
+              by,
+              bz,
+              Math.random() < 0.4 ? 0xfff2c4 : ballState.lastTouchTeam === 'red' ? 0xff8a5c : ballState.lastTouchTeam === 'blue' ? 0x7fd2ff : 0xffd978
+            );
+          }
         }
       }
     }
@@ -727,6 +840,7 @@ export class BallVisual {
     // Age the streak (oldest samples are last) and rebuild the ribbon
     const samples = this.trailSamples;
     for (let i = 0; i < samples.length; i++) samples[i].life -= step;
+    if (this._rich) this.trailMatRich.uniforms.uTime.value = (this.trailMatRich.uniforms.uTime.value + step) % 1000;
     while (samples.length && samples[samples.length - 1].life <= 0) samples.length -= 1;
     this._buildTrail(camera, trailHead);
 
@@ -826,6 +940,7 @@ export class BallVisual {
     this.impactTex.dispose();
     this.trailGeo.dispose();
     this.trailMat.dispose();
+    this.trailMatRich.dispose();
     this.flashMesh.geometry.dispose();
     this.flashMat.dispose();
     this.studInstanced.geometry.dispose();
