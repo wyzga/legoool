@@ -102,6 +102,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
     passTargetId = null,
     pickupCooldown = 0.24,
     startOffset = 0.85,
+    startSide = 0, // to the right of the launch direction (a keeper's throwing hand)
     curve = 0,
     topSpin = 0,
     shotPower = 0,
@@ -118,8 +119,8 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
     const dx = dirLen > 1e-4 ? sx / dirLen : Math.sin(player.yaw);
     const dz = dirLen > 1e-4 ? sz / dirLen : Math.cos(player.yaw);
     // Keep ball cleanly in front of player feet without snapping across a goal post
-    ball.pos.x = sanitizeNum(player.pos.x + dx * startOffset, ball.pos.x);
-    ball.pos.z = sanitizeNum(player.pos.z + dz * startOffset, ball.pos.z);
+    ball.pos.x = sanitizeNum(player.pos.x + dx * startOffset - dz * startSide, ball.pos.x);
+    ball.pos.z = sanitizeNum(player.pos.z + dz * startOffset + dx * startSide, ball.pos.z);
     if (ball.pos.y < BALL_RADIUS) ball.pos.y = BALL_RADIUS;
     ball.pickupIgnoreId = player.id;
   } else {
@@ -164,6 +165,19 @@ export function updateDribbleMagnetism(ball, owner, dt) {
 
   const fx = Math.sin(owner.yaw);
   const fz = Math.cos(owner.yaw);
+
+  // Keeper winding up a throw / roll / punt: the ball rides his hands, then drops onto his boot
+  // (kickWind.js HANDS_PATH; right of him = (-fz, fx))
+  const hb = owner.kickWind?.hands ? owner.handBall : null;
+  if (hb) {
+    ball.pos.x = owner.pos.x + fx * hb.fwd - fz * hb.right;
+    ball.pos.y = hb.y;
+    ball.pos.z = owner.pos.z + fz * hb.fwd + fx * hb.right;
+    ball.vel.x = owner.vel.x;
+    ball.vel.y = 0;
+    ball.vel.z = owner.vel.z;
+    return;
+  }
 
   if (owner.isGK && owner.gkHoldTimer > 0) {
     // Goalkeeper securely cradling ball in front of torso; caught in the air (ai.js stepGoalkeeperCatchFall):

@@ -440,6 +440,26 @@ export const PASS_FEEL_TUNING = Object.freeze({
   TURN_SPREAD: 0.05, // extra direction error (rad, full width) for a pass played out of a half-turn or more
 });
 
+// Klepka bez końca: a move of quick passes gets loose. The first FREE passes of a move are as clean as ever,
+// every further one adds direction and pace error (scaled by the passer's skill like PASS_FEEL_TUNING.SPREAD),
+// a lofted ball lands further off its spot. A pass played first time / within QUICK_SEC of the ball arriving
+// counts QUICK_STEP; a man who puts his foot on it (CALM_AFTER_SEC on the ball) settles the move again. The
+// other side winning the ball, a shot or a restart starts a new move. Both teams, human and AI alike.
+export const PASS_CHAIN_TUNING = Object.freeze({
+  FREE: 2,
+  SPREAD_PER: 0.12, // rad, full width, per pass over FREE (PASS_FEEL_TUNING.SPREAD at 16 units is 0.06): the 6th
+  // pass of a move misses a man 12 units away by ~0.8 on average instead of 0.25, the 10th by ~2
+  SPREAD_MAX: 1.0,
+  SPEED_PER: 0.07, // launch pace +- half this per pass over FREE: under-hit or over-hit
+  SPEED_MAX: 0.45,
+  LOB_PER: 0.9, // lob / lofted through: extra landing scatter (units, full width) per pass over FREE
+  LOB_MAX: 6,
+  QUICK_SEC: 0.45,
+  QUICK_STEP: 1.5,
+  CALM_AFTER_SEC: 1.0,
+  CALM_PER_SEC: 1.6, // passes the chain drops per second on the ball after that
+});
+
 // Who the human's pass goes to (ai.findBestPassTarget with `aimed`): score = -(angle off the stick, deg) *
 // ANGLE_W, then smaller terms that only decide between team-mates in about the same direction.
 export const PASS_AIM_TUNING = Object.freeze({

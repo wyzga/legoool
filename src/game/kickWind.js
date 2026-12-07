@@ -10,9 +10,12 @@
 // true = wound, the method returns and is called again by stepKickWinds() with opts.wound = true, which
 // launches the ball for real (fresh target lead / aim at that moment). Until then:
 //   - he keeps the ball (the dribble magnet holds it at his boot; a keeper distributing from his hands
-//     holds it at his chest via dribbleHold), brakes a little and turns onto the strike;
+//     has it in his hands, see below), brakes a little and turns onto the strike;
 //   - the AI and the human input skip him (no second press, no Q switch; the pass ring stays on the
 //     committed receiver);
+//   - a keeper distributing from his hands takes longer over it (GK_PUNT / GK_THROW / GK_ROLL) and the ball
+//     moves with the action (HANDS_PATH): dropped from both hands onto the boot, taken back over the shoulder
+//     and slung, or swung back by the hip and rolled out; nobody can take it off him meanwhile;
 //   - losing the ball (tackle / steal), a stumble, a tackle of his own, a header, a scripted sequence or
 //     the phase leaving 'playing' (foul, out, goal, whistle) cancels it cleanly: no launch, kick timer 0;
 //   - a dead ball (set piece: nobody owns it) is pinned at its spot / in the thrower's hands.
@@ -20,7 +23,7 @@
 // sequences) launch at once, as before; their kick kind is still tagged for the visual.
 //
 // Snapshot (players[]): kickKind ('pass' | 'through' | 'lob' | 'shot' | 'oneTimer' | 'runStrike' | 'finesse' | 'chip' | 'volley' |
-// 'clear' | 'throw' | 'punt' | 'throwin' | 'punch' | null), kickPower (0..1), kickContactIn (s until the
+// 'clear' | 'throw' | 'roll' | 'punt' | 'throwin' | 'punch' | null), kickPower (0..1), kickContactIn (s until the
 // boot meets the ball, 0 once it has). The online server copies them (server/room.js), the replay records
 // them (any primitive snapshot field).
 
@@ -39,7 +42,11 @@ export const KICK_WIND_TUNING = Object.freeze({
   CHIP: 0.055,
   SHOT_AI: 0.075, // AI / uncharged shots wind up from the run
   FIRST_TIME: 0.06, // a buffered first-time shot the moment the pass arrives
-  GK_HANDS: 0.08, // keeper throw / punt from his hands
+  // keeper from his hands (the visual's contact keys: playerMesh KICKS punt / throw / roll)
+  GK_PUNT: 0.46, // a step, the ball dropped from both hands onto the boot
+  GK_THROW: 0.42, // overarm: taken back over the shoulder and slung
+  GK_ROLL: 0.38, // a short ball bowled out underarm along the grass
+  GK_ROLL_MAX_DIST: 13, // a team-mate further away than this gets the overarm throw
   THROW_IN: 0.08,
   // while winding
   BRAKE: 4.5, // 1/s: velocity damping (plants into the strike without stopping a pass on the run)
@@ -55,6 +62,81 @@ export const KICK_WIND_TUNING = Object.freeze({
 });
 
 const W = KICK_WIND_TUNING;
+
+// Keeper distribution from the hands: where the ball is through the wind-up, in his body frame.
+// [u, fwd, right, y, ease]: u = 0 the press (the catch cradle) .. 1 the release / the boot; ease of the
+// segment arriving at the key ('in' = accelerating: the dropped ball of a punt falls). Matched to the
+// hands / the boot of playerMesh KICKS (the drawn ball of a throw / roll is pinned to the hand itself:
+// ballContact.js).
+export const HANDS_PATH = Object.freeze({
+  punt: [
+    [0, W.HANDS_FWD, 0, W.HANDS_Y],
+    [0.34, 1.0, 0, 1.2, 'io'],
+    [0.56, 1.0, 0, 1.1, 'io'], // let go
+    [1, 0.95, 0, 0.62, 'in'], // the boot
+  ],
+  throw: [
+    [0, W.HANDS_FWD, 0, W.HANDS_Y],
+    [0.24, 0.9, 0.4, 1.9, 'lin'],
+    [0.48, 0.35, 0.5, 2.44, 'lin'],
+    [0.67, -0.3, 0.6, 2.45, 'lin'], // cocked behind the head
+    [0.87, 0.12, 0.6, 2.45, 'lin'],
+    [1, 0.78, 0.6, 2.1, 'lin'], // released over the shoulder
+  ],
+  roll: [
+    [0, W.HANDS_FWD, 0, W.HANDS_Y],
+    [0.26, 0.67, 0.6, 0.67, 'lin'],
+    [0.53, 0.3, 0.7, 0.6, 'lin'],
+    [0.7, 0.22, 0.75, 0.9, 'lin'], // swung back by the hip
+    [0.92, 0.4, 0.65, 0.61, 'lin'],
+    [1, 0.7, 0.6, 0.58, 'lin'], // let go low in front
+  ],
+});
+const HANDS_EASE = { io: (u) => u * u * (3 - 2 * u), in: (u) => u * u, lin: (u) => u };
+
+/** Is `kind` a keeper's distribution from his hands? */
+export const isHandsKick = (kind) => kind === 'throw' || kind === 'punt' || kind === 'roll';
+
+/** Ball in the keeper's body frame at wind-up progress u (0..1) of a hands kick: writes out { fwd, right, y }. */
+export function handsBallAt(kind, u, out) {
+  const keys = HANDS_PATH[kind] || HANDS_PATH.throw;
+  let a = keys[0];
+  let b = keys[keys.length - 1];
+  for (let i = 1; i < keys.length; i++) {
+    if (u <= keys[i][0]) {
+      a = keys[i - 1];
+      b = keys[i];
+      break;
+    }
+    a = keys[i];
+  }
+  const span = b[0] - a[0];
+  const t = span > 1e-6 ? Math.min(1, Math.max(0, (u - a[0]) / span)) : 1;
+  const e = (HANDS_EASE[b[4]] || HANDS_EASE.io)(t);
+  // (the drop of a punt: straight down, the forward drift stays linear)
+  const exz = b[4] === 'in' ? t : e;
+  out.fwd = a[1] + (b[1] - a[1]) * exz;
+  out.right = a[2] + (b[2] - a[2]) * exz;
+  out.y = a[3] + (b[3] - a[3]) * e;
+  return out;
+}
+
+/** How far in front of him the ball leaves a hands kick (launchBall startOffset). */
+export function handsReleaseFwd(kind) {
+  const keys = HANDS_PATH[kind];
+  return keys ? keys[keys.length - 1][1] : 0.85;
+}
+
+/** ...and how far to his right (the throwing hand; launchBall startSide). */
+export function handsReleaseRight(kind) {
+  const keys = HANDS_PATH[kind];
+  return keys ? keys[keys.length - 1][2] : 0;
+}
+
+/** Wind-up length of a hands kick. */
+export function handsWindSec(kind) {
+  return kind === 'punt' ? W.GK_PUNT : kind === 'roll' ? W.GK_ROLL : W.GK_THROW;
+}
 
 // match time: one of the two runs on every 'playing' tick (a wind-up struck earlier in this very tick, before
 // stepKickWinds, e.g. at the end of a turn onto the pass, must not lose its first frame)
@@ -94,9 +176,9 @@ export function windKick(engine, p, method, args, spec) {
     hands: false,
     born: clockNow(engine),
   };
-  // a keeper distributing from his hands keeps it at his chest through the wind-up
-  if (owns && p.isGK && (spec.kind === 'throw' || spec.kind === 'punt') && !p.dribbleHold) {
-    p.dribbleHold = { fwd: W.HANDS_FWD, y: W.HANDS_Y };
+  // a keeper distributing from his hands: the ball rides them through the wind-up (physics.js reads handBall)
+  if (owns && p.isGK && isHandsKick(spec.kind)) {
+    p.handBall = handsBallAt(spec.kind, 0, { fwd: 0, right: 0, y: 0 });
     p.kickWind.hands = true;
   }
   if (deadBall) {
@@ -114,7 +196,7 @@ export function windKick(engine, p, method, args, spec) {
 export function cancelKickWind(p) {
   const w = p.kickWind;
   if (!w) return;
-  if (w.hands) p.dribbleHold = null;
+  if (w.hands) p.handBall = null;
   p.kickWind = null;
   p.kickTimer = 0;
   p.kickKind = null;
@@ -153,6 +235,7 @@ export function stepKickWinds(engine, dt) {
     const s = W.TURN_RATE * dt;
     p.yaw = Math.abs(d) <= s ? w.yaw : normalizeAngle(p.yaw + Math.sign(d) * s);
     p.animState = 'kick';
+    if (w.hands && p.handBall) handsBallAt(w.kind, Math.min(1, Math.max(0, 1 - (w.left - dt) / w.dur)), p.handBall);
     if (w.hold && w.kind === 'throwin') {
       // over the head with both hands: chest -> behind the head -> forward to the release point
       const u = Math.min(1, Math.max(0, 1 - (w.left - dt) / w.dur));
@@ -187,7 +270,7 @@ export function stepKickWinds(engine, dt) {
     w.left -= dt;
     if (w.left > 1e-4) continue;
     // contact: launch for real
-    if (w.hands) p.dribbleHold = null;
+    if (w.hands) p.handBall = null;
     p.kickWind = null;
     const args = w.args.slice();
     // (woundKind: the launch keeps the kind named on the press, e.g. a volley whose ball dropped meanwhile)

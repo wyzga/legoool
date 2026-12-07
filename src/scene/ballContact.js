@@ -16,6 +16,7 @@
 // (ball on his right, x < 0); the left foot mirrors them.
 
 import { PITCH } from '../game/constants.js';
+import { handsBallAt, handsWindSec } from '../game/kickWind.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smoothstep = (a, b, x) => {
@@ -305,6 +306,8 @@ export class BallContactDirector {
     this._rz = 0;
     this._modeOwner = null; // carrier / first touch the target was computed for (switch detection)
     this._modeFt = null;
+    this._grip = { x: 0, y: 0, z: 0 }; // a keeper's throwing hand (playerMesh handGrip) / the ball of his punt
+    this._hb = { fwd: 0, right: 0, y: 0 };
     this.offset = { x: 0, y: 0, z: 0 };
     this._body = { x: 0, y: 0, z: 0 };
     // debug (?debug=1): last few events, for tests
@@ -730,7 +733,31 @@ export class BallContactDirector {
     let ty = 0;
     let tz = 0;
     const ft = this._ft;
-    const carried = Boolean(owner && v && !(owner.isGK && owner.gkPose) && !owner.skillMove && !owner.aerial);
+    // A keeper winding up a throw / roll (kickWind.js): the drawn ball sits in his throwing hand, wherever
+    // the smoothed pose has it (the physics ball rides HANDS_PATH close by). A punt: the same path as the
+    // physics ball, but about the drawn body (his smoothed facing), so it stays between his hands and drops
+    // onto his boot while he is still turning onto the kick
+    const handsKind = owner && v && owner.isGK && (owner.kickContactIn || 0) > 0 ? owner.kickKind : null;
+    let grip = null;
+    if ((handsKind === 'throw' || handsKind === 'roll') && v.handGrip) {
+      grip = v.handGrip(this._grip, ball.radius || 0.44);
+    } else if (handsKind === 'punt') {
+      const hb = handsBallAt('punt', clamp01(1 - owner.kickContactIn / handsWindSec('punt')), this._hb);
+      const sn = Math.sin(v.curYaw);
+      const cs = Math.cos(v.curYaw);
+      grip = this._grip;
+      grip.x = v.root.position.x + sn * hb.fwd - cs * hb.right;
+      grip.y = hb.y;
+      grip.z = v.root.position.z + cs * hb.fwd + sn * hb.right;
+    }
+    if (grip) {
+      tx = grip.x - ball.pos.x;
+      ty = grip.y - ball.pos.y;
+      tz = grip.z - ball.pos.z;
+    }
+    const carried = Boolean(
+      owner && v && !grip && !(owner.isGK && owner.gkPose) && !owner.skillMove && !owner.aerial
+    );
     if (carried) {
       const speed = owner.speed || Math.hypot(owner.vel?.x || 0, owner.vel?.z || 0);
       const touchOn = v.dribbleTouchK > 0 && !ft;
@@ -786,7 +813,7 @@ export class BallContactDirector {
 
     // ---- A switch (new carrier, ball played / lost, skill move, first touch over) would make the drawn ball
     // jump: the difference fades out through the residual instead. Within one mode the target is continuous.
-    const modeOwner = carried ? owner.id : null;
+    const modeOwner = carried ? owner.id : grip ? 'grip' : null;
     const modeFt = this._ft ? this._ft : null;
     if (modeOwner !== this._modeOwner || modeFt !== this._modeFt) {
       if (modeFt && modeFt.t <= step + 1e-6) {

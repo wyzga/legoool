@@ -14,6 +14,7 @@ import {
   SHOT_TUNING,
   PASS_TUNING,
   PASS_FEEL_TUNING,
+  PASS_CHAIN_TUNING,
   RECEIVE_TUNING,
   ONE_TWO_TUNING,
   TACKLE_TUNING,
@@ -82,7 +83,18 @@ import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying 
 import { WEATHER_RULES } from './weatherRules.js';
 import { updateSweetSpot, isSweetRelease, sweetSnapshot, SWEET_SPOT_TUNING } from './shotSweetSpot.js';
 import { armKlepkaHold, stepKlepkaHold } from './klepkaCall.js';
-import { KICK_WIND_TUNING, windKick, setKickVisual, stepKickWinds, tickKickWind, kickWindSnapshot } from './kickWind.js';
+import {
+  KICK_WIND_TUNING,
+  windKick,
+  setKickVisual,
+  stepKickWinds,
+  tickKickWind,
+  kickWindSnapshot,
+  isHandsKick,
+  handsReleaseFwd,
+  handsReleaseRight,
+  handsWindSec,
+} from './kickWind.js';
 import { preSpQte, postSpQte, stepSpQteSetPiece, spQteTimeScale, cancelSpQte, spQteSnapshot } from './setPieceQte.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
@@ -183,6 +195,8 @@ export class MatchEngine {
     this._firstTouchBuffers = { red: null, blue: null };
     this._receivePt = { x: 0, z: 0, t: 0 }; // receiver assist scratch (_receivePoint)
     this._passKind = { seq: -1, kind: null, toX: null, toZ: null, lofted: false }; // what the pass in flight is (ball.flightSeq), for the receiver assist
+    // the move in progress (PASS_CHAIN_TUNING): whose it is, passes so far, the carrier's time on the ball
+    this._passChain = { team: null, n: 0, holdSec: 0, over: 0 };
     this.userControlLocks = { red: false, blue: false };
 
     // Set piece state (quick 0.8s reset for throw_in, corner, goal_kick)
@@ -885,6 +899,12 @@ export class MatchEngine {
       player.oneTwo = null;
     }
     setBallTouch(this.ball, player);
+    // pass chain (PASS_CHAIN_TUNING): the other side on the ball = a new move; his time on it starts now
+    if (this._passChain.team !== player.team) {
+      this._passChain.team = player.team;
+      this._passChain.n = 0;
+    }
+    this._passChain.holdSec = 0;
 
     if (player.isGK) {
       // Caught in the air (a dive / smother): the flight goes on with the ball in his gloves and he lands on it
@@ -1008,18 +1028,50 @@ export class MatchEngine {
   }
 
   /**
+   * Pass chain (PASS_CHAIN_TUNING): how loose this pass is, 0 = clean, then the passes over FREE so far in
+   * the move; counts the pass. `fresh`: a restart / the keeper from his hands starts a new move.
+   */
+  _chainBump(passer, fresh = false) {
+    const C = PASS_CHAIN_TUNING;
+    const ch = this._passChain;
+    if (ch.team !== passer.team || fresh) {
+      ch.team = passer.team;
+      ch.n = 0;
+    }
+    const over = Math.max(0, ch.n - C.FREE);
+    ch.n += !fresh && ch.holdSec < C.QUICK_SEC ? C.QUICK_STEP : 1;
+    ch.over = over; // (debug / sims)
+    return over;
+  }
+
+  /** Passer skill scale of the pass errors: x0.55 for the best passers .. x1.15 for the worst. */
+  _passSkillK(passer) {
+    return 1.15 - clamp(((passer.stats?.pas ?? 75) - 60) / 35, 0, 1) * 0.6;
+  }
+
+  /** Extra landing scatter (units, full width) of a lofted ball `chain` passes into a loose move. */
+  _chainLobSpread(passer, chain) {
+    const C = PASS_CHAIN_TUNING;
+    return Math.min(C.LOB_MAX, C.LOB_PER * chain) * this._passSkillK(passer);
+  }
+
+  /**
    * A struck pass is not a laser: direction spread (stat-based, wider for a long ball or one played out of a
    * turn), pace +- a little and most of the time a touch of side-spin, aimed off so it bends back onto the line
    * (PASS_FEEL_TUNING). (dx, dz) unit direction to the target, `rollSec` its travel time. Returns
    * { fx, fz, speedK, curve }.
    */
-  _passFeel(passer, dx, dz, dist, rollSec, accuracy, turn = 0, scale = 1) {
+  _passFeel(passer, dx, dz, dist, rollSec, accuracy, turn = 0, scale = 1, chain = 0) {
     const F = PASS_FEEL_TUNING;
-    const pasNorm = clamp(((passer.stats?.pas ?? 75) - 60) / 35, 0, 1);
-    const skill = 1.15 - pasNorm * 0.6;
+    const C = PASS_CHAIN_TUNING;
+    const skill = this._passSkillK(passer);
     const tri = () => Math.random() + Math.random() - 1; // -1..1, mostly near 0
+    // (chain: the n-th pass of a quick move sprays wider and is under- / over-hit)
     const spread =
-      ((1 - accuracy) * 0.24 + F.SPREAD * clamp(dist / 16, 0.6, 1.5)) * skill * scale + F.TURN_SPREAD * clamp(turn * 2, 0, 1);
+      ((1 - accuracy) * 0.24 + F.SPREAD * clamp(dist / 16, 0.6, 1.5)) * skill * scale +
+      F.TURN_SPREAD * clamp(turn * 2, 0, 1) +
+      Math.min(C.SPREAD_MAX, C.SPREAD_PER * chain) * skill;
+    const speedVar = F.SPEED_VAR * scale + Math.min(C.SPEED_MAX, C.SPEED_PER * chain);
     let ang = tri() * spread * 0.5;
     let curve = 0;
     if (dist >= F.CURVE_MIN_DIST && Math.random() < F.CURVE_CHANCE) {
@@ -1034,20 +1086,25 @@ export class MatchEngine {
     return {
       fx: dx * c - dz * s,
       fz: dx * s + dz * c,
-      speedK: 1 + tri() * F.SPEED_VAR * 0.5 * skill * scale,
+      speedK: 1 + tri() * speedVar * 0.5 * skill,
       curve,
     };
   }
 
   /**
-   * Kick kind of a pass for the visual (kickWind.js / playerMesh KICKS): a keeper from his hands throws
-   * (ground / through) or punts (lob), a throw-in is a throw-in, a goal kick lofted long is a clearance.
+   * Kick kind of a pass for the visual (kickWind.js / playerMesh KICKS): a keeper from his hands punts (lob),
+   * rolls a short one out underarm or throws a longer one overarm (ground / through), a throw-in is a
+   * throw-in, a goal kick lofted long is a clearance.
    */
-  _passKickKind(passer, kind, opts = {}) {
+  _passKickKind(passer, kind, opts = {}, target = null) {
     if (opts.throwIn) return 'throwin';
     const hands =
       passer.isGK && !opts.setPiece && (passer.gkHoldTimer > 0 || passer.gkPose === 'hold' || opts.isGKDistribution);
-    if (hands) return kind === 'lob' ? 'punt' : 'throw';
+    if (hands) {
+      if (kind === 'lob') return 'punt';
+      const d = target ? Math.hypot(target.pos.x - passer.pos.x, target.pos.z - passer.pos.z) : 99;
+      return d <= KICK_WIND_TUNING.GK_ROLL_MAX_DIST && kind === 'pass' ? 'roll' : 'throw';
+    }
     if (kind === 'lob' && passer.isGK && opts.isGKDistribution) return 'clear';
     return kind;
   }
@@ -1056,8 +1113,8 @@ export class MatchEngine {
   _windPass(passer, target, kind, kickKind, power, method, opts) {
     const KW = KICK_WIND_TUNING;
     const dur =
-      kickKind === 'throw' || kickKind === 'punt'
-        ? KW.GK_HANDS
+      isHandsKick(kickKind)
+        ? handsWindSec(kickKind)
         : kickKind === 'throwin'
           ? KW.THROW_IN
           : kickKind === 'clear'
@@ -1081,7 +1138,8 @@ export class MatchEngine {
     if (!passer) return;
     const { accuracy = 0.96, isGKDistribution = false, oneTwo = false, turn = 0 } = opts;
     // ZAMACH (kickWind.js): committed now, the ball leaves on the contact frame of the wind-up
-    const kickKind = opts.woundKind || this._passKickKind(passer, 'pass', opts);
+    const kickKind = opts.woundKind || this._passKickKind(passer, 'pass', opts, target);
+    const hands = isHandsKick(kickKind);
     const kickPow = target ? clamp((Math.hypot(target.pos.x - passer.pos.x, target.pos.z - passer.pos.z) - 6) / 24, 0, 1) : 0.4;
     if (this._windPass(passer, target, 'pass', kickKind, kickPow, '_executeGroundPass', opts)) return;
     passer.passTurn = null;
@@ -1107,17 +1165,25 @@ export class MatchEngine {
     dz /= dist;
 
     const speed0 = this._passLaunchSpeed(dist, T.ARRIVE_SPEED, T.MAX_SPEED);
+    const chain = this._chainBump(passer, isGKDistribution || hands || Boolean(opts.setPiece || opts.throwIn));
     // natural spread / pace / side-spin (a keeper's throw from his hands stays clean)
     const feel = isGKDistribution
       ? { fx: dx, fz: dz, speedK: 1, curve: 0 }
-      : this._passFeel(passer, dx, dz, dist, this._rollTime(speed0, dist), accuracy, turn);
+      : this._passFeel(passer, dx, dz, dist, this._rollTime(speed0, dist), accuracy, turn, 1, chain);
     const fx = feel.fx;
     const fz = feel.fz;
     const passSpeed = speed0 * feel.speedK;
     // A long pass the speed cap leaves short is driven: struck a little off the grass it skims the first
     // metres (no rolling friction in the air) and still gets to a man 22+ units away instead of dying
     const short = this._passSpeedNeeded(dist, T.ARRIVE_SPEED) - T.MAX_SPEED * WEATHER_RULES.passSpeed;
-    const vy = isGKDistribution ? 2.4 : 0.6 + clamp(short / T.DRIVEN_SPAN, 0, 1) * (T.DRIVEN_VY - 0.6);
+    // (from the keeper's hands: rolled out low it hugs the grass, slung overarm it comes down flat and skips on)
+    const vy = hands
+      ? kickKind === 'roll'
+        ? 0.4
+        : 1.2
+      : isGKDistribution
+        ? 2.4
+        : 0.6 + clamp(short / T.DRIVEN_SPAN, 0, 1) * (T.DRIVEN_VY - 0.6);
 
     passer.hasBall = false;
     passer.gkHoldTimer = 0;
@@ -1132,6 +1198,8 @@ export class MatchEngine {
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.24,
       curve: feel.curve,
+      startOffset: hands ? handsReleaseFwd(kickKind) : 0.85,
+      startSide: hands ? handsReleaseRight(kickKind) : 0,
     });
     this._markPass('pass');
 
@@ -1364,7 +1432,8 @@ export class MatchEngine {
     const lofted = Boolean(opts.lofted); // prostopadła górą: over the line instead of along the grass
     // the pass power bar (held W / Y): how far ahead of the runner; null = a tap, the assisted lead
     const power = Number.isFinite(opts.power) ? clamp(opts.power, 0, 1) : null;
-    const kickKind = opts.woundKind || this._passKickKind(passer, lofted ? 'lob' : 'through', opts);
+    const kickKind = opts.woundKind || this._passKickKind(passer, lofted ? 'lob' : 'through', opts, target);
+    const hands = isHandsKick(kickKind);
     const kickPow = target ? clamp((Math.hypot(target.pos.x - passer.pos.x, target.pos.z - passer.pos.z) - 4) / 22, 0.3, 1) : 0.6;
     if (this._windPass(passer, target, lofted ? 'lob' : 'through', kickKind, kickPow, '_executeThroughPass', opts)) return;
     passer.passTurn = null;
@@ -1387,8 +1456,9 @@ export class MatchEngine {
       toZ = clamp(passer.pos.z + Math.cos(passer.yaw) * far, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
     }
 
+    const chain = this._chainBump(passer, hands || Boolean(opts.setPiece || opts.throwIn));
     if (lofted) {
-      this._launchLoftedThrough(passer, target, toX, toZ, accuracy, kickKind);
+      this._launchLoftedThrough(passer, target, toX, toZ, accuracy, kickKind, chain);
       return;
     }
 
@@ -1400,12 +1470,12 @@ export class MatchEngine {
 
     const speed0 = this._passLaunchSpeed(dist, T.THROUGH_ARRIVE_SPEED, T.THROUGH_MAX_SPEED);
     // into space: a little less side-spin / spread than a pass to feet
-    const feel = this._passFeel(passer, dx, dz, dist, this._rollTime(speed0, dist), accuracy, turn, 0.7);
+    const feel = this._passFeel(passer, dx, dz, dist, this._rollTime(speed0, dist), accuracy, turn, 0.7, chain);
     const fx = feel.fx;
     const fz = feel.fz;
     const throughSpeed = speed0 * feel.speedK;
     const short = this._passSpeedNeeded(dist, T.THROUGH_ARRIVE_SPEED) - T.THROUGH_MAX_SPEED * WEATHER_RULES.passSpeed;
-    const vy = 0.6 + clamp(short / T.DRIVEN_SPAN, 0, 1) * (T.DRIVEN_VY - 0.6);
+    const vy = hands ? 1.2 : 0.6 + clamp(short / T.DRIVEN_SPAN, 0, 1) * (T.DRIVEN_VY - 0.6);
 
     passer.hasBall = false;
     passer.gkHoldTimer = 0;
@@ -1420,6 +1490,8 @@ export class MatchEngine {
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.24,
       curve: feel.curve,
+      startOffset: hands ? handsReleaseFwd(kickKind) : 0.85,
+      startSide: hands ? handsReleaseRight(kickKind) : 0,
     });
     this._markPass('through', toX, toZ);
 
@@ -1449,9 +1521,9 @@ export class MatchEngine {
   }
 
   /** Prostopadła górą: the ball dinked over the defence, landing on (toX, toZ) in the runner's path. */
-  _launchLoftedThrough(passer, target, toX, toZ, accuracy, kickKind) {
+  _launchLoftedThrough(passer, target, toX, toZ, accuracy, kickKind, chain = 0) {
     const T = PASS_TUNING;
-    const spread = (1 - accuracy) * T.LOFT_SPREAD;
+    const spread = (1 - accuracy) * T.LOFT_SPREAD + this._chainLobSpread(passer, chain);
     const lx = clamp(toX + (Math.random() - 0.5) * spread, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
     const lz = clamp(toZ + (Math.random() - 0.5) * spread, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
     const dist = Math.hypot(lx - passer.pos.x, lz - passer.pos.z);
@@ -1471,6 +1543,7 @@ export class MatchEngine {
       pickupCooldown: 0.26,
       landCheck: T.LOFT_LAND_CHECK,
       topSpin: -1.1, // gentle backspin float & authentic visual back-rotation
+      startOffset: isHandsKick(kickKind) ? handsReleaseFwd(kickKind) : 0.85,
     });
     // a through ball for the receiver assist (he runs onto the landing spot), heard and counted as a lob
     this._markPass('through', lx, lz);
@@ -1494,8 +1567,10 @@ export class MatchEngine {
   _executeLobPass(passer, target, opts = {}) {
     if (!passer) return;
     const { accuracy = 0.94, isGKDistribution = false, isCorner = false, aimPoint = null } = opts;
-    const kickKind = opts.woundKind || this._passKickKind(passer, 'lob', opts);
+    const kickKind = opts.woundKind || this._passKickKind(passer, 'lob', opts, target);
     if (this._windPass(passer, target, 'lob', kickKind, 0.7, '_executeLobPass', opts)) return;
+    const hands = isHandsKick(kickKind);
+    const chain = this._chainBump(passer, isGKDistribution || isCorner || hands || Boolean(opts.setPiece || aimPoint));
     passer.passTurn = null;
 
     const attackDir = teamAttackDir(passer.team);
@@ -1515,7 +1590,7 @@ export class MatchEngine {
       toX = aimPoint.x;
       toZ = aimPoint.z;
     }
-    const spread = (1 - accuracy) * 3.0;
+    const spread = (1 - accuracy) * 3.0 + this._chainLobSpread(passer, chain);
     toX += (Math.random() - 0.5) * spread;
     toZ += (Math.random() - 0.5) * spread;
 
@@ -1539,6 +1614,7 @@ export class MatchEngine {
       pickupCooldown: 0.26,
       curve: lobCurve,
       topSpin: -1.0,
+      startOffset: hands ? handsReleaseFwd(kickKind) : 0.85,
     });
     this._markPass('lob');
 
@@ -1738,6 +1814,7 @@ export class MatchEngine {
 
     shooter.hasBall = false;
     shooter.gkHoldTimer = 0;
+    this._passChain.n = 0; // the move ends in a shot
     shooter.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     shooter.animState = 'kick';
     setKickVisual(shooter, kickKind, p);
@@ -1802,7 +1879,7 @@ export class MatchEngine {
     const windSpec = {
       kind: kickKind,
       power: 0.9,
-      dur: kickKind === 'punt' ? KICK_WIND_TUNING.GK_HANDS : KICK_WIND_TUNING.CLEAR,
+      dur: kickKind === 'punt' ? KICK_WIND_TUNING.GK_PUNT : KICK_WIND_TUNING.CLEAR,
       faceYaw: yawFromDir(nx, nz, player.yaw),
     };
     if (windKick(this, player, '_executeClearance', [player, dirX, dirZ, opts], windSpec)) return;
@@ -1813,10 +1890,12 @@ export class MatchEngine {
     setKickVisual(player, kickKind, 0.9);
     player.yaw = yawFromDir(nx, nz, player.yaw);
 
+    this._passChain.n = 0; // hoofed away: whatever move there was is over
     launchBall(this.ball, player, nx * 24, 9.2, nz * 24, {
       isShot: false,
       passTargetId: null,
       pickupCooldown: 0.25,
+      startOffset: kickKind === 'punt' ? handsReleaseFwd(kickKind) : 0.85,
     });
 
     this._emitEvent({
@@ -3541,6 +3620,12 @@ export class MatchEngine {
       this._possSec = 0;
     } else if (owner) {
       this._possSec = (this._possSec || 0) + dt;
+    }
+    // pass chain: a man who puts his foot on the ball settles the move (PASS_CHAIN_TUNING)
+    if (owner && owner.team === this._passChain.team) {
+      const ch = this._passChain;
+      ch.holdSec += dt;
+      if (ch.holdSec > PASS_CHAIN_TUNING.CALM_AFTER_SEC && ch.n > 0) ch.n = Math.max(0, ch.n - PASS_CHAIN_TUNING.CALM_PER_SEC * dt);
     }
     // Adaptive AI: only in single-player vs AI (fair symmetric play in 2P PvP!)
     if (this.humanTeams.length <= 1) updateAdaptiveAi(this, dt);

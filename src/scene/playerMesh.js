@@ -669,27 +669,57 @@ const KICKS = {
       K(0.58, { legR: -0.1, armL: -0.2, sprL: 0.15, armR: -0.15, sprR: -0.12 }),
     ],
   },
+  // Keeper from his hands. The wind-ups are long (kickWind.js GK_PUNT / GK_THROW / GK_ROLL = the contact
+  // keys here) and the ball moves with them (kickWind.js HANDS_PATH; ballContact.js pins the drawn ball of a
+  // throw / roll to the right hand).
+  // Punt: a step onto the standing foot with the ball held out in front, both hands let it drop, the
+  // kicking leg comes through from behind and meets it on the laces; the swing carries the boot up to head
+  // height and lifts him off the ground
   punt: {
-    contact: 0.09,
-    dur: 0.66,
-    fade: 0.42,
+    contact: 0.46,
+    dur: 1.12,
+    fade: 0.8,
     keys: [
-      K(0, { armL: -1.35, armR: -1.35, sprL: -0.1, sprR: 0.1, legR: 0.65, legL: -0.1, pitch: 0.06 }),
-      K(0.09, { legR: -1.9, legL: 0.25, armL: -0.25, sprL: 0.95, armR: 0.35, sprR: -0.85, pitch: -0.22, lift: 0.24, twist: -0.2 }, 'in'),
-      K(0.3, { legR: -1.65, legL: 0.28, armL: -0.3, sprL: 0.9, armR: 0.3, sprR: -0.8, pitch: -0.2, lift: 0.2, twist: -0.18 }, 'out'),
-      K(0.66, { legR: -0.1, armL: -0.2, sprL: 0.2, armR: -0.15, sprR: -0.2 }),
+      K(0, { armL: -1.2, armR: -1.2, sprL: -0.14, sprR: 0.14, nod: 0.2 }),
+      K(0.16, { armL: -1.22, armR: -1.22, sprL: -0.13, sprR: 0.13, legL: -0.5, kneeL: 0.25, legR: 0.3, kneeR: 0.35, pitch: 0.1, nod: 0.3 }),
+      K(0.26, { armL: -1.1, armR: -1.1, sprL: -0.05, sprR: 0.05, legL: -0.32, kneeL: 0.2, legR: 0.8, kneeR: 1.25, pitch: 0.08, twist: 0.15, nod: 0.4 }),
+      K(0.37, { armL: -0.95, sprL: 0.9, armR: 0.3, sprR: -0.7, legL: -0.08, kneeL: 0.14, legR: 0.6, kneeR: 1.2, pitch: 0.0, twist: 0.25, nod: 0.45 }),
+      K(0.46, { armL: -1.15, sprL: 0.9, armR: 0.7, sprR: -0.75, legL: 0.12, legR: -1.0, kneeR: 0.08, footR: 0.45, pitch: -0.14, twist: -0.2, lift: 0.04, nod: 0.3 }, 'in'),
+      K(0.62, { armL: -1.3, sprL: 0.8, armR: 0.6, sprR: -0.8, legL: 0.3, kneeL: 0.2, footL: 0.3, legR: -2.05, footR: 0.5, pitch: -0.26, twist: -0.3, lift: 0.3, nod: 0.05 }, 'out'),
+      K(0.84, { armL: -0.6, sprL: 0.6, armR: -0.2, sprR: -0.5, legL: 0.1, kneeL: 0.5, legR: -0.8, kneeR: 0.4, pitch: 0.05, twist: -0.1, lift: 0.02 }),
+      K(1.12, { legR: -0.1, armL: -0.15, sprL: 0.15, armR: -0.15, sprR: -0.15 }),
     ],
   },
+  // Overarm throw (right hand): the ball lifted over the shoulder and cocked behind the head, the other arm
+  // pointing at the target, a step onto the front foot, then the arm whips over the top and he follows it down
   throw: {
-    // keeper bowls the ball out underarm, stepping into it
-    contact: 0.11,
-    dur: 0.62,
-    fade: 0.4,
+    contact: 0.42,
+    dur: 1.0,
+    fade: 0.7,
     keys: [
-      K(0, { armR: 1.15, sprR: -0.25, armL: -0.65, sprL: 0.45, legL: -0.55, legR: 0.4, pitch: 0.32, twist: 0.35 }),
-      K(0.11, { armR: -1.15, sprR: -0.15, armL: -0.4, sprL: 0.55, legL: -0.6, legR: 0.42, pitch: 0.38, twist: -0.25 }, 'in'),
-      K(0.28, { armR: -1.55, sprR: -0.1, armL: -0.3, sprL: 0.5, legL: -0.5, legR: 0.4, pitch: 0.26, twist: -0.25 }, 'out'),
-      K(0.62, { armR: -0.2, armL: -0.15, sprL: 0.15, sprR: -0.1 }),
+      K(0, { armL: -1.2, armR: -1.2, sprL: -0.14, sprR: 0.14, nod: 0.2 }),
+      K(0.14, { armR: -2.3, sprR: -0.1, armL: -1.25, sprL: 0.1, twist: 0.25, legL: -0.25, legR: 0.1, pitch: -0.04 }),
+      K(0.28, { armR: -3.45, sprR: -0.12, armL: -1.45, sprL: 0.25, twist: 0.6, legL: -0.6, kneeL: 0.2, legR: 0.35, pitch: -0.2, lean: -0.05, nod: -0.1 }),
+      K(0.42, { armR: -2.6, sprR: -0.05, armL: -0.3, sprL: 0.5, twist: -0.35, legL: -0.5, kneeL: 0.55, legR: 0.55, pitch: 0.22, nod: 0.1 }, 'in'),
+      K(0.56, { armR: -0.7, sprR: 0.25, armL: 0.3, sprL: 0.5, twist: -0.6, legL: -0.4, kneeL: 0.6, legR: 0.7, pitch: 0.4 }, 'out'),
+      K(0.78, { armR: -0.3, sprR: 0.15, armL: 0.0, sprL: 0.3, twist: -0.25, legL: -0.15, kneeL: 0.3, legR: 0.25, pitch: 0.18 }),
+      K(1.0, { armR: -0.15, armL: -0.15, sprL: 0.15, sprR: -0.12 }),
+    ],
+  },
+  // Rolled out underarm (right hand): the ball swung back by the hip as he drops into a long low stride,
+  // then bowled along the grass, the hand following it out
+  roll: {
+    contact: 0.38,
+    dur: 0.95,
+    fade: 0.66,
+    keys: [
+      K(0, { armL: -1.2, armR: -1.2, sprL: -0.14, sprR: 0.14, nod: 0.2 }),
+      K(0.14, { armR: -0.3, sprR: -0.32, armL: -0.9, sprL: 0.3, legL: -0.45, kneeL: 0.3, legR: 0.2, pitch: 0.2, twist: 0.2 }),
+      K(0.26, { armR: 0.7, sprR: -0.3, armL: -1.0, sprL: 0.45, legL: -0.9, kneeL: 0.9, legR: 0.55, kneeR: 1.0, pitch: 0.5, twist: 0.4, nod: -0.25 }),
+      K(0.38, { armR: -0.55, sprR: -0.15, armL: -0.3, sprL: 0.6, legL: -1.0, kneeL: 1.15, legR: 0.75, kneeR: 1.1, pitch: 0.62, twist: -0.15, nod: -0.35 }, 'in'),
+      K(0.52, { armR: -1.35, sprR: -0.1, armL: 0.2, sprL: 0.55, legL: -0.9, kneeL: 1.0, legR: 0.7, kneeR: 0.9, pitch: 0.5, twist: -0.3, nod: -0.3 }, 'out'),
+      K(0.75, { armR: -0.7, armL: -0.1, sprL: 0.3, sprR: -0.1, legL: -0.4, kneeL: 0.45, legR: 0.3, pitch: 0.2 }),
+      K(0.95, { armR: -0.15, armL: -0.15, sprL: 0.15, sprR: -0.12 }),
     ],
   },
   // keeper's punch off a cross: up off one foot, the other knee driven up as a shield, both fists cocked at
@@ -822,7 +852,12 @@ const KICKS = {
   },
 };
 // two-handed / keeper actions are not mirrored for left-footers
-const KICK_NO_MIRROR = new Set(['throw', 'punch', 'throwin']);
+const KICK_NO_MIRROR = new Set(['throw', 'roll', 'punch', 'throwin']);
+// a ball held in one hand (handGrip): how far past the wrist its centre sits, + this share of its radius
+const GRIP_PAST = 0.1;
+const GRIP_BALL_K = 0.72;
+const _gripA = new THREE.Vector3();
+const _gripB = new THREE.Vector3();
 // strikes at goal: the shooter watches the ball after the contact
 const KICK_SHOTS = new Set(['shot', 'oneTimer', 'runStrike', 'finesse', 'chip', 'volley']);
 
@@ -2688,6 +2723,25 @@ export class LegoPlayerVisual {
     this._anim.cw[k] *= 1 - t;
   }
 
+  /**
+   * World point where a ball held in the right hand sits (a keeper's throw / roll): at the end of the arm,
+   * just past the mitten. Writes out { x, y, z } and returns it; null without a rig.
+   */
+  handGrip(out, radius = 0.44) {
+    const arm = this.nodes?.armR;
+    const hand = this.nodes?.handR;
+    if (!arm || !hand) return null;
+    hand.updateWorldMatrix(true, false);
+    _gripA.setFromMatrixPosition(arm.matrixWorld);
+    _gripB.setFromMatrixPosition(hand.matrixWorld);
+    const len = _gripA.distanceTo(_gripB) || 1;
+    const k = 1 + (GRIP_PAST + radius * GRIP_BALL_K) / len;
+    out.x = _gripA.x + (_gripB.x - _gripA.x) * k;
+    out.y = _gripA.y + (_gripB.y - _gripA.y) * k;
+    out.z = _gripA.z + (_gripB.z - _gripA.z) * k;
+    return out;
+  }
+
   _startKick(match, state = null) {
     const ball = match?.ball;
     // the engine names the strike (kickWind.js); untagged kick timers (scripted sequences) are read off the ball
@@ -2727,7 +2781,9 @@ export class LegoPlayerVisual {
       }
       if (ball.shotInFlight) this._shotWatchT = 0;
     }
-    this._kick = { kind, power, t: 0, mirror: !KICK_NO_MIRROR.has(kind) && this.leftFooted, rate: 1, waiting: false, legacy: true };
+    // (a keeper's punt / throw is authored with its long wind-up: an untagged one starts on the release)
+    const t0 = kind === 'punt' || kind === 'throw' ? KICKS[kind].contact : 0;
+    this._kick = { kind, power, t: t0, mirror: !KICK_NO_MIRROR.has(kind) && this.leftFooted, rate: 1, waiting: false, legacy: true };
     this._tackle = null;
     this._fidget = null;
   }
