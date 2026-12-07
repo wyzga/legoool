@@ -682,6 +682,21 @@ export const PRESS_TUNING = Object.freeze({
   MATCH_PACE_SPEED: 5.8, // ...unless the carrier runs faster than this: then he drops off at a sprint (no running him over)
   ENGAGE_RANGE: 3.6,
   ENGAGE_DECAY: 1.5, // engage clock falls this many s per s when out of range
+  // A carrier who just stands on the ball (slower than STILL_SPEED) gives the presser nothing to wait for:
+  // engaged for STILL_WAIT_SEC more, he walks in over STILL_CLOSE_SEC on the ball. The ball is at the
+  // carrier's feet in front of him, so a presser beside or behind him first goes round at STILL_ORBIT_DIST
+  // (STILL_ORBIT_STEP rad ahead of where he is) and only then steps in to STILL_DIST in front of him, where
+  // he pokes at the ball and leans on him (passive contact). He lunges at a standing carrier only from the
+  // ball side (within STILL_LUNGE_ANGLE_DEG of his facing: from the side it is the man first, a foul), and
+  // a standing carrier gets no close-control shield against that lunge (WIN_SHIELD)
+  STILL_SPEED: 1.2,
+  STILL_WAIT_SEC: 0.5,
+  STILL_CLOSE_SEC: 0.7,
+  STILL_DIST: 0.85,
+  STILL_ORBIT_DIST: 1.9,
+  STILL_ORBIT_STEP: 1.0,
+  STILL_FRONT_RAD: 0.6, // within this of straight in front he stops going round and steps in
+  STILL_LUNGE_ANGLE_DEG: 60,
   // Lunge decision (AI): rolled every LUNGE_CHECK_SEC once engaged long enough and within aiTackleRange,
   // only from the front / side of the carrier's run (angle from his run direction <= LUNGE_MAX_ANGLE_DEG)
   LUNGE_CHECK_SEC: 0.28,

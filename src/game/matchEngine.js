@@ -2799,7 +2799,8 @@ export class MatchEngine {
                 distToCarrier > 1e-3
                   ? ((p.pos.x - currentOwner.pos.x) * cfx + (p.pos.z - currentOwner.pos.z) * cfz) / distToCarrier
                   : 0;
-              const shield = humanTackler || currentOwner.animState === 'sprint' ? 0 : P.WIN_SHIELD; // shielding beats the AI
+              // shielding beats the AI: jogging with close control, not standing still on the ball
+              const shield = humanTackler || currentOwner.animState === 'sprint' || csp < P.STILL_SPEED ? 0 : P.WIN_SHIELD;
               const baseWin = humanTackler ? (isSlide ? P.WIN_SLIDE_USER : P.WIN_USER) : P.WIN_AI;
               const angleAdj = isSlide ? front * P.WIN_SLIDE_FRONT_K : Math.max(0, front) * P.WIN_FRONT_K;
               const winP = clamp(

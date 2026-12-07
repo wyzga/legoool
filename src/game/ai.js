@@ -1497,6 +1497,7 @@ export function evaluateShotChance(player, goalX, opponents) {
 }
 
 const COS_LUNGE_MAX = Math.cos((PRESS_TUNING.LUNGE_MAX_ANGLE_DEG * Math.PI) / 180);
+const COS_LUNGE_STILL = Math.cos((PRESS_TUNING.STILL_LUNGE_ANGLE_DEG * Math.PI) / 180);
 
 /**
  * One AI defender pressing the ball carrier (blue's presser / red's helper), PRESS_TUNING:
@@ -1517,6 +1518,7 @@ function aiPressCarrier(player, owner, dt, actions, cfg) {
   if (player.pressTargetId !== owner.id) {
     player.pressTargetId = owner.id;
     player.pressEngage = 0;
+    player.pressStill = 0;
   }
   if (distToCarrier <= T.ENGAGE_RANGE) player.pressEngage = (player.pressEngage || 0) + dt;
   else player.pressEngage = Math.max(0, (player.pressEngage || 0) - T.ENGAGE_DECAY * dt);
@@ -1530,11 +1532,16 @@ function aiPressCarrier(player, owner, dt, actions, cfg) {
   const fz = sp > 1.5 ? owner.vel.z / sp : Math.cos(owner.yaw);
   const cosFront = distToCarrier > 1e-3 ? -(dx * fx + dz * fz) / distToCarrier : 1;
   const myGoalX = ownGoalX(player.team);
+  // Still clock: the carrier stands on the ball while this presser is engaged with him (PRESS_TUNING.STILL_*)
+  if (sp < T.STILL_SPEED && engaged && !recovering && !owner.isGK) player.pressStill = (player.pressStill || 0) + dt;
+  else player.pressStill = Math.max(0, (player.pressStill || 0) - dt * 3);
+  const stepIn = clamp((player.pressStill - T.STILL_WAIT_SEC) / T.STILL_CLOSE_SEC, 0, 1);
 
   if (!owner.isGK && owner.stealImmuneTimer <= 0 && (owner.pressGuardTimer || 0) <= 0 && player.tackleCooldown <= 0 && !recovering && distToCarrier <= cfg.range) {
-    const goodAngle = cosFront >= COS_LUNGE_MAX;
+    const goodAngle = cosFront >= (sp < T.STILL_SPEED ? COS_LUNGE_STILL : COS_LUNGE_MAX);
     // (a booked man does not risk the second yellow: a slide from behind is a card, fouls.js)
-    const desperate = !goodAngle && !((player.yellowCards || 0) > 0) && Math.abs(owner.pos.x - myGoalX) < T.DESPERATE_ZONE;
+    // (...nor does anyone hack at a man who is just standing there: he goes round to the ball instead)
+    const desperate = !goodAngle && sp >= T.STILL_SPEED && !((player.yellowCards || 0) > 0) && Math.abs(owner.pos.x - myGoalX) < T.DESPERATE_ZONE;
     if ((engaged && goodAngle) || desperate) {
       player.aiTackleCheckTimer = Math.max(0, (player.aiTackleCheckTimer || 0) - dt);
       if (player.aiTackleCheckTimer <= 0) {
@@ -1567,15 +1574,31 @@ function aiPressCarrier(player, owner, dt, actions, cfg) {
     lz = gx * side * cfg.lateral;
   }
   const lead = engaged && !recovering ? 0 : T.JOCKEY_LEAD_SEC; // engaged: holds his line, the carrier has to come to him
-  const tx = clamp(owner.pos.x + gx * stand + lx + owner.vel.x * lead, -PITCH.HALF_LENGTH + 0.5, PITCH.HALF_LENGTH - 0.5);
-  const tz = clamp(owner.pos.z + gz * stand + lz + owner.vel.z * lead, -PITCH.HALF_WIDTH + 0.5, PITCH.HALF_WIDTH - 0.5);
+  // ...unless the carrier just stands there: then he walks in on the ball (in front of the carrier's feet)
+  const hold = 1 - stepIn;
+  let inX = 0;
+  let inZ = 0;
+  if (stepIn > 0) {
+    const aMe = Math.atan2(-dx, -dz); // where he is, seen from the carrier
+    let dA = Math.atan2(fx, fz) - aMe; // how far round to the front of him
+    dA = Math.atan2(Math.sin(dA), Math.cos(dA));
+    const round = Math.abs(dA) > T.STILL_FRONT_RAD;
+    const a = aMe + clamp(dA, -T.STILL_ORBIT_STEP, T.STILL_ORBIT_STEP);
+    const r = round ? T.STILL_ORBIT_DIST : T.STILL_DIST;
+    inX = Math.sin(a) * r;
+    inZ = Math.cos(a) * r;
+  }
+  const sx = owner.pos.x + (gx * stand + lx) * hold + inX * stepIn;
+  const sz = owner.pos.z + (gz * stand + lz) * hold + inZ * stepIn;
+  const tx = clamp(sx + owner.vel.x * lead, -PITCH.HALF_LENGTH + 0.5, PITCH.HALF_LENGTH - 0.5);
+  const tz = clamp(sz + owner.vel.z * lead, -PITCH.HALF_WIDTH + 0.5, PITCH.HALF_WIDTH - 0.5);
   const close = distToCarrier <= T.ENGAGE_RANGE;
   // A carrier running at him at pace: drop off at pace too (stays goal-side instead of being run over)
   const carrierFast = sp > T.MATCH_PACE_SPEED;
   movePlayerToward(player, tx, tz, dt, {
     sprint: ((!close && distToCarrier < cfg.pressRange) || (close && carrierFast)) && staminaOk(player, 0.22),
     speedMult: cfg.speedMult * (close && !carrierFast ? T.JOCKEY_SPEED_MULT : 1),
-    arrivalRadius: 0.35,
+    arrivalRadius: stepIn > 0 ? 0.12 : 0.35,
     facePoint: owner.pos,
   });
   return false;

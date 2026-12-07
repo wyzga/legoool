@@ -505,6 +505,9 @@ const POSE_KEYS = [
   'legL', 'legR', 'legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR',
   'armL', 'armR', 'sprL', 'sprR', 'elbL', 'elbR',
   'lift', 'pitch', 'roll', 'lean', 'nod', 'head', 'twist', 'hipYaw', 'spin', 'lock',
+  // whole body moved along its facing / to its side (figure units): a dive or an overhead kick turns
+  // about the hips, not hinged at the boots
+  'fwd', 'sway',
 ];
 const newPose = () => {
   const p = {};
@@ -540,6 +543,7 @@ function mirrorPose(p) {
   p.twist = -p.twist;
   p.hipYaw = -p.hipYaw;
   p.spin = -p.spin;
+  p.sway = -p.sway;
   return p;
 }
 /**
@@ -731,9 +735,9 @@ const KICKS = {
     fade: 0.52,
     keys: [
       K(0, { legR: 0.6, legZR: -0.3, kneeR: 1.1, legL: -0.05, kneeL: 0.4, roll: -0.3, pitch: -0.12, armL: -0.7, sprL: 1.3, armR: 0.35, sprR: -0.95, twist: 0.3, hipYaw: -0.25, lift: 0.06, nod: 0.2 }),
-      K(0.065, { legR: -1.55, legZR: 0.45, kneeR: 0.08, footR: 0.45, legL: 0.15, kneeL: 0.5, roll: -0.58, pitch: -0.24, armL: 0.1, sprL: 1.45, armR: -0.85, sprR: -1.15, twist: -0.35, hipYaw: 0.35, lift: 0.16, nod: 0.3 }, 'in'),
-      K(0.2, { legR: -1.8, legZR: 0.7, footR: 0.5, legL: 0.25, kneeL: 0.85, roll: -0.64, pitch: -0.22, armL: 0.2, sprL: 1.4, armR: -0.95, sprR: -1.05, twist: -0.45, hipYaw: 0.45, lift: 0.3, nod: 0.15 }, 'out'),
-      K(0.36, { legR: -0.8, legZR: 0.35, kneeR: 0.3, legL: 0.35, kneeL: 0.9, roll: -0.3, pitch: -0.05, armL: 0.05, sprL: 0.95, armR: -0.6, sprR: -0.7, twist: -0.25, lift: 0.12 }),
+      K(0.065, { legR: -1.6, legZR: 0.45, kneeR: 0.08, footR: 0.45, legL: 0.15, kneeL: 0.5, roll: -0.66, pitch: -0.24, armL: 0.1, sprL: 1.5, armR: -0.9, sprR: -1.2, twist: -0.35, hipYaw: 0.35, lift: 0.2, nod: 0.3 }, 'in'),
+      K(0.2, { legR: -1.95, legZR: 0.75, footR: 0.5, legL: 0.3, kneeL: 1.0, roll: -0.78, pitch: -0.22, armL: 0.25, sprL: 1.5, armR: -1.1, sprR: -1.15, twist: -0.5, hipYaw: 0.45, lift: 0.42, nod: 0.15 }, 'out'),
+      K(0.36, { legR: -0.8, legZR: 0.35, kneeR: 0.3, legL: 0.35, kneeL: 0.9, roll: -0.32, pitch: -0.05, armL: 0.05, sprL: 0.95, armR: -0.6, sprR: -0.7, twist: -0.25, lift: 0.16 }),
       K(0.52, { legR: 0.1, legZR: 0.1, kneeR: 0.5, legL: -0.1, kneeL: 0.3, roll: -0.08, pitch: 0.06, armL: -0.1, sprL: 0.45, armR: -0.3, sprR: -0.35 }),
       K(0.8, { armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.04 }),
     ],
@@ -746,9 +750,9 @@ const KICKS = {
     fade: 0.5,
     keys: [
       K(0, { legR: 0.95, kneeR: 0.9, legL: -0.2, kneeL: 0.3, armL: -1.0, sprL: 0.85, armR: 0.65, sprR: -0.7, twist: 0.5, hipYaw: 0.15, pitch: 0.12, lean: 0.12, nod: 0.2 }),
-      K(0.06, { legR: -1.45, kneeR: 0.05, footR: 0.45, legL: 0.32, kneeL: 0.25, armL: 0.7, sprL: 0.95, armR: -1.25, sprR: -0.8, twist: -0.5, hipYaw: -0.2, pitch: 0.26, lean: 0.18, nod: 0.3, lift: 0.1 }, 'in'),
-      K(0.18, { legR: -1.75, footR: 0.5, legL: 0.5, kneeL: 0.75, armL: 0.75, sprL: 1.0, armR: -1.35, sprR: -0.85, twist: -0.55, pitch: 0.22, lean: 0.12, nod: 0.15, lift: 0.3 }, 'out'),
-      K(0.32, { legR: -0.6, kneeR: 0.3, legL: 0.6, kneeL: 1.1, armL: 0.3, sprL: 0.7, armR: -0.7, sprR: -0.6, twist: -0.25, pitch: 0.16, lift: 0.12 }),
+      K(0.06, { legR: -1.5, kneeR: 0.05, footR: 0.45, legL: 0.32, kneeL: 0.25, armL: 0.7, sprL: 0.95, armR: -1.25, sprR: -0.8, twist: -0.5, hipYaw: -0.2, pitch: 0.24, lean: 0.16, nod: 0.3, lift: 0.1 }, 'in'),
+      K(0.18, { legR: -2.1, footR: 0.5, legL: 0.65, kneeL: 1.0, armL: 0.9, sprL: 1.05, armR: -1.5, sprR: -0.9, twist: -0.6, pitch: 0.06, lean: 0.04, nod: 0.2, lift: 0.4 }, 'out'),
+      K(0.32, { legR: -0.8, kneeR: 0.35, legL: 0.7, kneeL: 1.2, armL: 0.3, sprL: 0.7, armR: -0.7, sprR: -0.6, twist: -0.25, pitch: 0.14, lift: 0.14 }),
       K(0.48, { legR: 0.15, kneeR: 0.4, legL: -0.2, kneeL: 0.3, armL: -0.1, sprL: 0.35, armR: -0.3, sprR: -0.3, pitch: 0.1 }),
       K(0.78, { armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.05 }),
     ],
@@ -762,7 +766,7 @@ const KICKS = {
     keys: [
       K(0, { legR: 1.15, kneeR: 1.3, legL: -0.45, kneeL: 0.2, armL: -1.2, sprL: 0.6, armR: 0.9, sprR: -0.5, twist: 0.4, pitch: 0.28, lean: 0.15, nod: 0.25, lift: 0.04 }),
       K(0.055, { legR: -1.3, kneeR: 0.05, footR: 0.5, legL: 0.25, kneeL: 0.15, armL: 0.8, sprL: 0.8, armR: -1.3, sprR: -0.7, twist: -0.45, pitch: 0.34, lean: 0.2, nod: 0.3, lift: 0.08 }, 'in'),
-      K(0.16, { legR: -1.95, footR: 0.55, legL: 0.55, kneeL: 0.9, armL: 0.85, sprL: 0.9, armR: -1.4, sprR: -0.8, twist: -0.5, pitch: 0.3, lean: 0.14, nod: 0.2, lift: 0.36 }, 'out'),
+      K(0.16, { legR: -2.2, footR: 0.55, legL: 0.65, kneeL: 1.1, armL: 0.95, sprL: 0.95, armR: -1.5, sprR: -0.85, twist: -0.55, pitch: 0.14, lean: 0.06, nod: 0.2, lift: 0.42 }, 'out'),
       K(0.3, { legR: -0.7, kneeR: 0.2, legL: 0.75, kneeL: 1.3, armL: 0.35, sprL: 0.55, armR: -0.8, sprR: -0.55, twist: -0.2, pitch: 0.24, lift: 0.14 }),
       K(0.46, { legR: 0.35, kneeR: 0.6, legL: -0.35, kneeL: 0.25, armL: -0.4, sprL: 0.3, armR: 0.3, sprR: -0.3, pitch: 0.2 }),
       K(0.72, { armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.08 }),
@@ -906,11 +910,11 @@ const AERIALS = {
     end: 0.62,
     fade: 0.44,
     keys: [
-      K(0, { legL: -0.15, legR: 0.1, kneeL: 0.7, kneeR: 0.6, armL: -0.9, armR: -0.8, sprL: 0.4, sprR: -0.4, pitch: 0.14, nod: 0.25 }),
-      K(0.1, { legL: -0.55, legR: 0.25, kneeL: 1.3, kneeR: 0.9, footL: 0.3, footR: 0.3, armL: -2.3, armR: -1.9, sprL: 0.55, sprR: -0.55, elbL: 0.4, elbR: 0.4, pitch: -0.26, nod: 0.55 }, 'out'),
-      K(0.21, { legL: -0.5, legR: 0.3, kneeL: 1.2, kneeR: 1.0, armL: -2.0, armR: -1.7, sprL: 0.6, sprR: -0.6, elbL: 0.3, elbR: 0.3, pitch: -0.32, nod: 0.5 }),
-      K(0.27, { legL: -0.2, legR: 0.45, kneeL: 0.8, kneeR: 1.1, armL: -0.7, armR: -0.5, sprL: 0.75, sprR: -0.75, pitch: 0.36, nod: -0.62 }, 'snap'),
-      K(0.4, { legL: -0.25, legR: 0.12, kneeL: 0.8, kneeR: 0.7, armL: -0.5, armR: -0.4, sprL: 0.45, sprR: -0.45, pitch: 0.22, nod: -0.25 }),
+      K(0, { legL: -0.15, legR: 0.1, kneeL: 0.7, kneeR: 0.6, armL: 0.3, armR: 0.3, sprL: 0.3, sprR: -0.3, pitch: 0.16, nod: -0.1 }),
+      K(0.1, { legL: -0.7, kneeL: 1.4, legR: 0.3, kneeR: 0.5, footL: 0.3, footR: 0.4, armL: -2.2, armR: -1.9, sprL: 0.6, sprR: -0.6, elbL: 0.5, elbR: 0.5, pitch: -0.12, lean: -0.1, nod: -0.3 }, 'out'),
+      K(0.21, { legL: 0.3, kneeL: 1.2, legR: 0.45, kneeR: 1.35, armL: -1.5, armR: -1.3, sprL: 0.95, sprR: -0.95, elbL: 0.7, elbR: 0.7, pitch: -0.3, lean: -0.28, nod: -0.4 }),
+      K(0.27, { legL: -0.3, kneeL: 0.6, legR: -0.15, kneeR: 0.7, armL: 0.5, armR: 0.6, sprL: 0.7, sprR: -0.7, pitch: 0.34, lean: 0.2, nod: 0.5 }, 'snap'),
+      K(0.4, { legL: -0.2, legR: 0.1, kneeL: 0.7, kneeR: 0.6, armL: 0.1, armR: 0.2, sprL: 0.5, sprR: -0.5, pitch: 0.22, lean: 0.1, nod: 0.25 }),
       K(0.62, { kneeL: 0.25, kneeR: 0.25, armL: -0.2, armR: -0.2, sprL: 0.15, sprR: -0.15, pitch: 0.06 }),
     ],
   },
@@ -921,13 +925,13 @@ const AERIALS = {
     end: 0.98,
     fade: 0.8,
     keys: [
-      K(0, { legL: -0.2, legR: 0.3, kneeL: 0.6, kneeR: 0.5, armL: -0.6, armR: -0.5, sprL: 0.6, sprR: -0.6, pitch: 0.05, nod: 0.2 }),
-      K(0.12, { legL: -1.5, kneeL: 0.5, legR: 0.25, kneeR: 0.9, armL: -0.2, armR: -1.0, sprL: 1.2, sprR: -1.0, pitch: -0.55, roll: -0.45, twist: 0.3, nod: 0.35 }, 'out'),
-      K(0.22, { legL: -0.6, kneeL: 0.6, legR: -2.25, legZR: 0.3, footR: 0.4, armL: 0.6, armR: -1.3, sprL: 1.4, sprR: -1.2, pitch: -0.85, roll: -0.7, twist: -0.4, hipYaw: 0.3, nod: 0.45 }, 'snap'),
-      K(0.36, { legL: -0.3, kneeL: 0.8, legR: -1.6, footR: 0.3, armL: 0.8, armR: -1.0, sprL: 1.3, sprR: -1.1, pitch: -1.05, roll: -0.8, twist: -0.3, nod: 0.3 }),
-      K(0.5, { legL: -0.4, kneeL: 1.0, legR: -0.9, kneeR: 0.6, armL: 0.5, armR: -0.4, sprL: 1.1, sprR: -1.2, pitch: -1.2, roll: -1.0, nod: 0.25 }),
-      K(0.68, { legL: -0.6, kneeL: 1.4, legR: -0.5, kneeR: 1.2, armL: -0.3, armR: 0.2, sprL: 0.8, sprR: -0.8, pitch: -0.9, roll: -0.6, nod: 0.3 }),
-      K(0.84, { legL: -0.2, kneeL: 1.0, legR: 0.3, kneeR: 0.8, armL: -0.4, armR: -0.4, sprL: 0.4, sprR: -0.4, pitch: 0.2, lift: 0.04 }, 'out'),
+      K(0, { legL: -0.2, legR: 0.3, kneeL: 0.6, kneeR: 0.5, armL: -0.6, armR: -0.5, sprL: 0.6, sprR: -0.6, pitch: 0.05, nod: 0.1 }),
+      K(0.12, { legL: -1.5, kneeL: 0.5, legR: 0.3, kneeR: 1.1, armL: -0.2, armR: -1.0, sprL: 1.2, sprR: -1.0, pitch: -0.55, roll: -0.45, twist: 0.3, nod: 0.3, fwd: 0.3, sway: -0.3 }, 'out'),
+      K(0.22, { legL: -0.5, kneeL: 0.7, legR: -2.2, legZR: 0.3, footR: 0.4, armL: 0.6, armR: -1.3, sprL: 1.4, sprR: -1.2, pitch: -0.9, roll: -0.75, twist: -0.4, hipYaw: 0.3, nod: 0.4, fwd: 0.6, sway: -0.7 }, 'snap'),
+      K(0.36, { legL: -0.3, kneeL: 0.9, legR: -1.7, footR: 0.3, armL: 0.8, armR: -1.0, sprL: 1.3, sprR: -1.1, pitch: -1.05, roll: -0.85, twist: -0.3, nod: 0.35, fwd: 0.65, sway: -0.75 }),
+      K(0.52, { legL: -0.5, kneeL: 1.1, legR: -1.0, kneeR: 0.7, armL: 0.6, armR: -0.6, sprL: 1.2, sprR: -1.0, pitch: -1.15, roll: -0.95, nod: 0.35, fwd: 0.65, sway: -0.75 }, 'in'),
+      K(0.66, { legL: -0.9, kneeL: 1.6, legR: -0.7, kneeR: 1.4, armL: 0.2, armR: -0.3, sprL: 0.9, sprR: -0.8, pitch: -0.8, roll: -0.5, nod: 0.3, fwd: 0.45, sway: -0.5 }),
+      K(0.82, { legL: -0.3, kneeL: 1.1, legR: 0.3, kneeR: 0.8, armL: -0.4, armR: -0.4, sprL: 0.4, sprR: -0.4, pitch: 0.22, fwd: 0.1, sway: -0.1 }, 'out'),
       K(0.98, { pitch: 0.05 }),
     ],
   },
@@ -938,32 +942,42 @@ const AERIALS = {
     end: 1.18,
     fade: 0.98,
     keys: [
-      K(0, { legL: -0.2, legR: 0.3, kneeL: 0.7, kneeR: 0.5, armL: -0.7, armR: -0.7, sprL: 0.5, sprR: -0.5, pitch: 0.05, nod: -0.2 }),
-      K(0.12, { legL: -1.6, kneeL: 0.6, legR: 0.1, kneeR: 1.0, armL: -0.9, armR: -0.9, sprL: 1.2, sprR: -1.2, pitch: -0.75, nod: -0.4, lift: 0.3 }, 'out'),
-      K(0.24, { legL: -0.45, kneeL: 0.6, legR: -1.95, footR: 0.4, armL: -0.5, armR: -0.5, sprL: 1.45, sprR: -1.45, pitch: -1.4, nod: -0.5, lift: 0.5 }, 'snap'),
-      K(0.38, { legL: -0.35, kneeL: 0.9, legR: -1.45, footR: 0.3, armL: -0.3, armR: -0.3, sprL: 1.4, sprR: -1.4, pitch: -1.55, nod: -0.3, lift: 0.3 }),
-      K(0.55, { legL: -1.1, kneeL: 1.2, legR: -1.3, kneeR: 0.8, armL: -0.2, armR: -0.2, sprL: 1.2, sprR: -1.2, pitch: -1.5, nod: 0.2 }),
-      K(0.8, { legL: -1.0, kneeL: 1.6, legR: -0.9, kneeR: 1.5, armL: 0.4, armR: 0.4, sprL: 0.8, sprR: -0.8, pitch: -1.1, nod: 0.35 }),
-      K(1.0, { legL: -0.3, kneeL: 1.2, legR: 0.2, kneeR: 0.9, armL: -0.4, armR: -0.4, sprL: 0.4, sprR: -0.4, pitch: 0.25, lift: 0.04 }, 'out'),
+      K(0, { legL: -0.2, legR: 0.3, kneeL: 0.8, kneeR: 0.6, armL: -0.5, armR: -0.5, sprL: 0.5, sprR: -0.5, pitch: 0.1, nod: 0.1 }),
+      K(0.1, { legL: -1.5, kneeL: 0.5, legR: 0.2, kneeR: 0.9, footR: 0.4, armL: -0.7, armR: -0.7, sprL: 1.2, sprR: -1.2, pitch: -0.7, nod: 0.3, fwd: 0.5, lift: 0.1 }, 'out'),
+      K(0.19, { legL: -1.0, kneeL: 0.6, legR: -0.9, kneeR: 1.25, armL: -0.2, armR: -0.2, sprL: 1.4, sprR: -1.4, pitch: -1.25, nod: 0.4, fwd: 0.85, lift: 0.08 }),
+      K(0.24, { legL: -0.3, kneeL: 0.55, legR: -1.7, kneeR: 0.05, footR: 0.4, armL: 0.3, armR: 0.3, sprL: 1.3, sprR: -1.3, pitch: -1.45, nod: 0.4, fwd: 0.95, lift: 0.05 }, 'snap'),
+      K(0.36, { legL: -0.5, kneeL: 0.7, legR: -2.1, footR: 0.3, armL: 0.45, armR: 0.45, sprL: 1.25, sprR: -1.25, pitch: -1.5, nod: 0.45, fwd: 0.95 }),
+      K(0.54, { legL: -1.2, kneeL: 0.9, legR: -1.45, kneeR: 0.9, armL: 0.5, armR: 0.5, sprL: 1.2, sprR: -1.2, pitch: -1.5, nod: 0.5, fwd: 0.95 }, 'in'),
+      K(0.7, { legL: -0.9, kneeL: 1.4, legR: -0.7, kneeR: 1.3, armL: 0.3, armR: 0.3, sprL: 0.9, sprR: -0.9, pitch: -1.25, nod: 0.45, fwd: 0.8 }),
+      K(0.86, { legL: -1.3, kneeL: 1.9, legR: -1.2, kneeR: 1.8, armL: -0.6, armR: -0.6, sprL: 0.5, sprR: -0.5, pitch: -0.65, nod: 0.3, fwd: 0.45 }),
+      K(1.02, { legL: -0.3, kneeL: 1.1, legR: 0.2, kneeR: 0.9, armL: -0.4, armR: -0.4, sprL: 0.4, sprR: -0.4, pitch: 0.25, fwd: 0.1 }, 'out'),
       K(1.18, { pitch: 0.05 }),
     ],
   },
-  // Szczupak: full length, head first, arms forward, a belly flop and back up
+  // Szczupak: he throws himself at the ball. Arms swing through and the back foot drives him off the turf,
+  // the body flies from the hips (fwd pulls the boots back under them) head up and eyes on the ball, the
+  // neck snaps through it with the arms swept wide; hands and chest take the landing, a short slide with
+  // the heels kicked up, then a knee under him and up
   dive: {
     contact: 0.26,
     end: 1.05,
-    fade: 0.86,
+    fade: 0.9,
     keys: [
-      K(0, { pitch: 0.25, legL: -0.4, legR: 0.3, kneeL: 0.9, armL: -0.6, armR: -0.6, sprL: 0.4, sprR: -0.4, nod: 0.3 }),
-      K(0.14, { pitch: 1.22, legL: 0.35, legR: 0.55, kneeL: 0.3, kneeR: 0.5, armL: -2.6, armR: -2.6, sprL: 0.35, sprR: -0.35, nod: 0.95 }, 'out'),
-      K(0.26, { pitch: 1.36, legL: 0.4, legR: 0.6, kneeL: 0.35, kneeR: 0.5, armL: -2.1, armR: -2.1, sprL: 0.7, sprR: -0.7, nod: 0.55 }, 'snap'),
-      K(0.44, { pitch: 1.48, legL: 0.3, legR: 0.35, kneeL: 0.2, kneeR: 0.3, armL: -1.6, armR: -1.6, sprL: 0.85, sprR: -0.85, nod: 0.85 }),
-      K(0.72, { pitch: 1.44, legL: 0.25, legR: 0.3, kneeL: 0.25, kneeR: 0.3, armL: -1.2, armR: -1.2, sprL: 0.7, sprR: -0.7, nod: 0.75 }),
-      K(0.9, { pitch: 0.35, legL: -0.6, legR: 0.2, kneeL: 1.2, kneeR: 0.4, armL: -0.4, armR: -0.4, sprL: 0.3, sprR: -0.3, nod: 0.1, lift: 0.05 }, 'out'),
+      K(0, { pitch: 0.3, lean: 0.1, legL: -0.55, kneeL: 1.05, legR: 0.35, kneeR: 0.3, armL: 0.55, armR: 0.55, sprL: 0.25, sprR: -0.25, nod: -0.15 }),
+      K(0.1, { pitch: 0.95, fwd: -0.4, lift: 0.24, lean: -0.05, legL: 0.1, kneeL: 0.55, legR: 0.62, kneeR: 0.08, footR: 0.45, armL: -1.7, armR: -1.7, sprL: 0.3, sprR: -0.3, nod: -0.6 }, 'out'),
+      K(0.2, { pitch: 1.34, fwd: -0.66, lift: 0.12, lean: -0.2, legL: 0.3, kneeL: 0.5, legR: 0.45, kneeR: 0.8, armL: -2.75, armR: -2.75, sprL: 0.3, sprR: -0.3, elbL: 0.15, elbR: 0.15, nod: -0.95 }, 'out'),
+      K(0.26, { pitch: 1.42, fwd: -0.7, lift: 0.05, lean: -0.08, legL: 0.4, kneeL: 0.7, legR: 0.5, kneeR: 1.0, armL: -2.0, armR: -2.0, sprL: 0.95, sprR: -0.95, nod: -0.3 }, 'snap'),
+      K(0.38, { pitch: 1.45, fwd: -0.7, lean: -0.2, legL: 0.5, kneeL: 1.05, legR: 0.55, kneeR: 1.3, armL: -2.3, armR: -2.3, sprL: 0.6, sprR: -0.6, elbL: 0.7, elbR: 0.7, nod: -0.8 }),
+      K(0.48, { pitch: 1.47, fwd: -0.7, lean: -0.25, legL: 0.5, kneeL: 1.25, legR: 0.55, kneeR: 1.45, armL: -2.4, armR: -2.4, sprL: 0.45, sprR: -0.45, elbL: 0.95, elbR: 0.95, nod: -0.9 }, 'in'),
+      K(0.63, { pitch: 1.45, fwd: -0.7, lean: -0.3, legL: 0.2, kneeL: 0.6, legR: 0.25, kneeR: 0.85, armL: -2.3, armR: -2.3, sprL: 0.4, sprR: -0.4, elbL: 1.0, elbR: 1.0, nod: -1.0 }, 'out'),
+      K(0.79, { pitch: 1.05, fwd: -0.5, lean: -0.1, legL: -1.3, kneeL: 1.9, legR: 0.3, kneeR: 0.9, armL: -1.5, armR: -1.5, sprL: 0.3, sprR: -0.3, elbL: 0.2, elbR: 0.2, nod: -0.7 }),
+      K(0.93, { pitch: 0.4, fwd: -0.12, legL: -0.7, kneeL: 1.3, legR: 0.25, kneeR: 0.6, armL: -0.5, armR: -0.2, sprL: 0.3, sprR: -0.3, nod: -0.15 }, 'out'),
       K(1.05, { pitch: 0.05 }),
     ],
   },
 };
+// aerials that end with the body on the turf: the real figure is kept above the grass (_keepAboveTurf)
+const FLOOR_AERIALS = new Set(['dive', 'scissor', 'bicycle']);
 
 // Pratfall after losing the ball: feet go out, flump onto the backside, bounce back up
 const FALL_KEYS = [
@@ -1317,6 +1331,7 @@ function solePoint(o, xs, leg, legZ, knee, foot, hipYaw, zSole) {
 const _sp = { x: 0, y: 0, z: 0 };
 const _turfBox = new THREE.Box3();
 const _turfScale = new THREE.Vector3();
+const _turfMat = new THREE.Matrix4();
 
 /**
  * Ground lock: how far to move the body pivot up (or down) so the lowest boot, hip or shoulder
@@ -2477,10 +2492,17 @@ export class LegoPlayerVisual {
     this.bodyPivot.rotation.x = C.pitch;
     this.bodyPivot.rotation.z = C.roll;
     this.bodyPivot.rotation.y = C.spin;
+    if (C.fwd || C.sway || this._fwdOn) {
+      this.bodyPivot.position.z = C.fwd;
+      this.bodyPivot.position.x = C.sway;
+      this._fwdOn = Math.abs(C.fwd) > 1e-4 || Math.abs(C.sway) > 1e-4;
+    }
     // A dive drops the ground lock (lock 0): at take-off, on landing, lying after a save and while he gets
     // back up (_gkUp blends out of the roll) the body / a glove / a boot could sink up to 0.6 into the
     // turf. Keep the real figure above the grass.
     if (this.isGK && (diving || this._gkUp || C.lock < 0.98)) this._keepAboveTurf();
+    // szczupak / nożyce / przewrotka end on the turf: hands, elbows and knees stay on the grass
+    else if (state.aerial && FLOOR_AERIALS.has(state.aerial.kind)) this._keepAboveTurf(true);
 
     this._updateFace(state, step, { shotCharge, ballRel, match, diving, gkPose, speed });
 
@@ -3379,10 +3401,10 @@ export class LegoPlayerVisual {
 
   /**
    * Lifts the body pivot so the lowest point of the posed figure (its per-pivot part meshes: the source
-   * of the skinned mesh, posed with the rig) stays on the turf. Diving keepers only: a couple of
-   * figures, a few dozen boxes.
+   * of the skinned mesh, posed with the rig) stays on the turf. Diving keepers and outfield players
+   * who end an aerial on the turf (posed = true): a couple of figures, a few dozen boxes.
    */
-  _keepAboveTurf() {
+  _keepAboveTurf(posed = false) {
     if (!this._turfParts) {
       this._turfParts = [];
       this.modelAlign.traverse((o) => {
@@ -3396,7 +3418,9 @@ export class LegoPlayerVisual {
     this.root.updateMatrixWorld(true);
     let minY = Infinity;
     for (const m of this._turfParts) {
-      _turfBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+      // posed: the parts are hidden sources of the skinned meshes and skip their own world matrix
+      // (klocuchFigure.js skipHiddenLeaf), so it is taken from the posed pivot they hang on
+      _turfBox.copy(m.geometry.boundingBox).applyMatrix4(posed ? _turfMat.multiplyMatrices(m.parent.matrixWorld, m.matrix) : m.matrixWorld);
       if (_turfBox.min.y < minY) minY = _turfBox.min.y;
     }
     // the pitch surface is world y 0; a touch of clearance for the studs
