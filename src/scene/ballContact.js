@@ -5,13 +5,17 @@
 // so it needs no protocol change. world.js runs the director around the player sync:
 //
 //   preUpdate()   before the players sync: possession changes -> first-touch animations on the receiver,
-//                 body contact between players -> shielding / shoulder-to-shoulder targets and bumps
+//                 body contact between players -> shielding / shoulder-to-shoulder targets and bumps,
+//                 hands on each other (pushing, grabbing, fending off, jostling in the box, pulling out
+//                 of a keeper who has the ball) and men knocked over by a diving keeper
 //   ballOffset()  after the players sync: where the RENDERED ball sits relative to the physics ball
 //                 (dribble touches phase-locked to the carrier's stride, the first-touch path, shielding)
 //
 // Coordinates "in the body frame" are relative to the player's visual root and smoothed facing:
 // x = his left, y = up (absolute height), z = forward. Poses and ball paths are authored for the right foot
 // (ball on his right, x < 0); the left foot mirrors them.
+
+import { PITCH } from '../game/constants.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smoothstep = (a, b, x) => {
@@ -69,7 +73,25 @@ export const BALL_CONTACT_TUNING = {
   BUMP_MIN_K: 0.3, // weaker shares of a bump get no reaction
   BUMP_RELEASE: 0.35, // u: they count as apart again only this much further than BUMP_DIST
   BUMP_COOLDOWN: 0.9, // s per player
+  // ---- Hands on each other: two rivals this close (the engine keeps them >= 1.55 apart)
+  GRAPPLE_RANGE: 2.45, // u: starts here...
+  GRAPPLE_FULL: 1.8, // ...full here
+  GRAPPLE_SLOW: 3.2, // u/s: both slower than this off the ball = jostling for position
+  GRAPPLE_LOOSE_W: 0.5, // ...which is light away from the boxes with the ball on the turf (plain marking)
+  GRAPPLE_CROSS_W: 0.35, // two men crossing at pace: a hand out, nothing more
+  GRAPPLE_HIGH_BALL: 1.6, // u: ball above this = everyone under it fights for position
+  GRAPPLE_RATE: 5.4, // rad/s: push / pull rhythm off the ball...
+  GRAPPLE_RATE_BALL: 7.6, // ...and in a duel for it
+  GRAPPLE_BEHIND_DOT: -0.2, // the carrier's man is this far behind him (cos): he grabs instead of pushing
+  // ---- A keeper with the ball in his hands: rivals running at him pull out
+  YIELD_RANGE: 3.3,
+  YIELD_FULL: 2.1,
+  // ---- A diving keeper clatters into whoever is in the way
+  GK_CRASH_K: 0.92,
 };
+
+/** Grapple modes handed to the visuals (playerMesh.js _grappleLayer). */
+export const GRAPPLE = { PUSH: 0, GRAB: 1, FEND: 2, JOSTLE: 3, YIELD: 4 };
 
 const MAX_PAIR = 32; // players per snapshot the pair table has room for (12 + the sent off)
 
@@ -93,10 +115,32 @@ export const CONTACT_POSE = {
   SHOULDER_TUCK: 0.6, // the arm on his side tucks in (share of the arm splay removed)
   BUMP_DUR: 0.42, // s
   BUMP_ROLL: 0.26, // tip away from the hit
-  BUMP_PITCH: 0.2,
-  BUMP_DIP: 0.22, // knees give (rad)
+  BUMP_PITCH: 0.32,
+  BUMP_DIP: 0.3, // knees give (rad)
   BUMP_ARMS: 0.45, // arms flare out
   BUMP_HEAD: 0.3,
+  // the engine stops two players 1.55 apart (a gap between the bodies): on the hit the figure is thrown
+  // BUMP_IN into the other man, then knocked BUMP_SHIFT back the way he was hit, and comes back
+  BUMP_IN: 0.42,
+  BUMP_SHIFT: 0.3,
+  BUMP_HARD: 0.5, // strength from which he staggers: longer (x BUMP_HARD_DUR), arms wheeling
+  BUMP_HARD_DUR: 1.55,
+  // hands on a rival (GRAPPLE modes): rates, arm heights, how far the shoves move the bodies
+  GRAPPLE_RATE: 8, // 1/s: weight
+  GRAPPLE_DIR_RATE: 10, // 1/s: where the rival is
+  GRAPPLE_ELEV: -0.18, // rad: hand at chest height
+  GRAPPLE_ROLL: 0.09, // leans into him
+  GRAPPLE_SHOVE: 0.07, // u: body rocked away when the rival shoves
+  // ...and the same gap is closed while they have hold of each other: the figure steps this far toward a
+  // rival in front of / behind him (the carrier less: his ball stays at his feet), a little toward one beside
+  GRAPPLE_CLOSE: 0.34,
+  GRAPPLE_CLOSE_FEND: 0.1,
+  GRAPPLE_CLOSE_SIDE: 0.06,
+  GRAPPLE_CROUCH: 0.16,
+  GRAB_PITCH: 0.12, // the man chasing leans in to get hold of him
+  GRAB_TUG: 0.08, // rad: the carrier's shoulders pulled back on each tug
+  YIELD_PITCH: -0.14, // pulling out of the keeper: leans back, arms up and away
+  YIELD_CROUCH: 0.22,
 };
 
 // First-touch animations. keys: player pose (playerMesh.js sampleKeys format), ball: the rendered ball's path
@@ -207,9 +251,24 @@ export function firstTouchTime(def, t, tc) {
 
 const PLAYING = 'playing';
 
+/** Either penalty area. */
+function inBox(x, z) {
+  return Math.abs(x) > PITCH.HALF_LENGTH - PITCH.PENALTY_DEPTH && Math.abs(z) < PITCH.PENALTY_HALF_WIDTH;
+}
+
+/** cos of the angle between the carrier's run (his facing when he stands) and the unit direction (nx, nz) to a rival. */
+function behindOf(p, nx, nz) {
+  const vx = p.vel?.x || 0;
+  const vz = p.vel?.z || 0;
+  const sp = Math.hypot(vx, vz);
+  const fx = sp > 1.5 ? vx / sp : Math.sin(p.yaw || 0);
+  const fz = sp > 1.5 ? vz / sp : Math.cos(p.yaw || 0);
+  return fx * nx + fz * nz;
+}
+
 /** Per player bookkeeping (one record per id, created once). */
 function newRec() {
-  return { bumpCd: 0, shieldSide: 1, shield: 0, shieldBehind: 0, shoulder: 0, shoulderSide: 0 };
+  return { bumpCd: 0, shieldSide: 1, shield: 0, shieldBehind: 0, shoulder: 0, shoulderSide: 0, g: 0, gx: 0, gz: 1, gMode: 0, gPhase: 0 };
 }
 
 export class BallContactDirector {
@@ -222,6 +281,8 @@ export class BallContactDirector {
     this._ownerVisual = null;
     this._ownerState = null;
     this._ownerShield = 0; // carrier's shield target this frame (drops the dribble touches)
+    this._time = 0; // push / pull rhythm clock
+    this.onBump = null; // (strength 0..1) => void: the player the human controls was bumped (haptics)
     this._shieldSide = 0;
     // previous frame's physics ball (the state the ball was in when it was received)
     this._pbx = 0;
@@ -332,7 +393,7 @@ export class BallContactDirector {
     this._ownerState = owner;
 
     // ---- Body contact
-    this._bodyContact(players, findVisual, step, live, owner);
+    this._bodyContact(players, findVisual, step, live, owner, match);
 
     this._pbx = bx;
     this._pby = by;
@@ -405,9 +466,14 @@ export class BallContactDirector {
     this._note({ type: 'ftSkip', reason });
   }
 
-  _bodyContact(players, findVisual, step, live, owner) {
+  _bodyContact(players, findVisual, step, live, owner, match) {
     const T = BALL_CONTACT_TUNING;
     const n = Math.min(players.length, MAX_PAIR);
+    this._time += step;
+    // a dead ball (corner, free kick, throw-in): no bumps or shielding, but they still fight for position
+    const dead = !live && match?.phase === 'set_piece' && !match.paused;
+    const takerId = dead ? match.setPiece?.takerId ?? null : null;
+    const ballHigh = (match?.ball?.pos?.y || 0) > T.GRAPPLE_HIGH_BALL;
     // cooldowns + clear this frame's targets
     for (let i = 0; i < n; i++) {
       const r = this._rec(players[i].id);
@@ -415,6 +481,7 @@ export class BallContactDirector {
       r.shield = 0;
       r.shoulder = 0;
       r.shoulderSide = 0;
+      r.g = 0;
     }
     this._ownerShield = 0;
     if (live) {
@@ -455,7 +522,26 @@ export class BallContactDirector {
           this._shieldSide = r.shieldSide;
         }
       }
-      // Pairs: shoulder to shoulder, bumps
+    }
+    if (live || dead) {
+      // A keeper with the ball in his hands: rivals closing on him pull out
+      if (live && owner && owner.isGK && owner.gkPose === 'hold' && !owner.hidden) {
+        for (let i = 0; i < n; i++) {
+          const q = players[i];
+          if (q.team === owner.team || q.isGK || q.hidden || q.sentOff) continue;
+          const dx = owner.pos.x - q.pos.x;
+          const dz = owner.pos.z - q.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d >= T.YIELD_RANGE || d < 1e-3) continue;
+          const r = this._rec(q.id);
+          r.g = smoothstep(T.YIELD_RANGE, T.YIELD_FULL, d);
+          r.gx = dx / d;
+          r.gz = dz / d;
+          r.gMode = GRAPPLE.YIELD;
+          r.gPhase = 0;
+        }
+      }
+      // Pairs: hands on each other, shoulder to shoulder, bumps
       for (let i = 0; i < n; i++) {
         const a = players[i];
         if (a.hidden || a.sentOff) continue;
@@ -481,6 +567,62 @@ export class BallContactDirector {
           const avz = a.vel?.z || 0;
           const bvx = b.vel?.x || 0;
           const bvz = b.vel?.z || 0;
+          // a diving / smothering keeper goes through whoever is in his way
+          if (live && isIn && !wasIn && a.isGK !== b.isGK) {
+            const gk = a.isGK ? a : b;
+            const other = a.isGK ? b : a;
+            if (this._gkFlying(gk) && this._bumpable(other)) {
+              const ro = this._rec(other.id);
+              if (ro.bumpCd <= 0) {
+                ro.bumpCd = T.BUMP_COOLDOWN;
+                const sgn = a.isGK ? 1 : -1; // away from the keeper
+                findVisual(other)?.triggerBump?.(nx * sgn, nz * sgn, T.GK_CRASH_K);
+                if (other.isControlled) this.onBump?.(T.GK_CRASH_K);
+                this._note({ type: 'gkCrash', id: other.id });
+              }
+            }
+          }
+          // hands on each other: two rivals within reach
+          if (a.team !== b.team && !a.isGK && !b.isGK && d < T.GRAPPLE_RANGE && a.id !== takerId && b.id !== takerId) {
+            const sa0 = a.speed || Math.hypot(avx, avz);
+            const sb0 = b.speed || Math.hypot(bvx, bvz);
+            const onBall = Boolean(a.hasBall || b.hasBall);
+            const slow = sa0 < T.GRAPPLE_SLOW && sb0 < T.GRAPPLE_SLOW;
+            let ctx;
+            if (onBall) ctx = 1;
+            else if (slow) ctx = dead || ballHigh || inBox((a.pos.x + b.pos.x) * 0.5, (a.pos.z + b.pos.z) * 0.5) ? 1 : T.GRAPPLE_LOOSE_W;
+            else ctx = (avx * bvx + avz * bvz) / (sa0 * sb0 || 1) > 0.6 ? 0.9 : T.GRAPPLE_CROSS_W;
+            const w = smoothstep(T.GRAPPLE_RANGE, T.GRAPPLE_FULL, d) * ctx;
+            if (w > 0.02) {
+              const phase = this._time * (onBall ? T.GRAPPLE_RATE_BALL : T.GRAPPLE_RATE) + ((i * 7 + j * 13) % 9) * 0.7;
+              let ma = slow && !onBall ? GRAPPLE.JOSTLE : GRAPPLE.PUSH;
+              let mb = ma;
+              if (a.hasBall) {
+                ma = GRAPPLE.FEND;
+                mb = behindOf(a, nx, nz) < T.GRAPPLE_BEHIND_DOT ? GRAPPLE.GRAB : GRAPPLE.PUSH;
+              } else if (b.hasBall) {
+                mb = GRAPPLE.FEND;
+                ma = behindOf(b, -nx, -nz) < T.GRAPPLE_BEHIND_DOT ? GRAPPLE.GRAB : GRAPPLE.PUSH;
+              }
+              const ra = this._rec(a.id);
+              const rb = this._rec(b.id);
+              if (w > ra.g) {
+                ra.g = w;
+                ra.gx = nx;
+                ra.gz = nz;
+                ra.gMode = ma;
+                ra.gPhase = phase;
+              }
+              if (w > rb.g) {
+                rb.g = w;
+                rb.gx = -nx;
+                rb.gz = -nz;
+                rb.gMode = mb;
+                rb.gPhase = phase + Math.PI; // they shove in turns
+              }
+            }
+          }
+          if (!live) continue;
           // bump: running into each other (closing speed along the line between them)
           const closing = (avx - bvx) * nx + (avz - bvz) * nz;
           if (isIn && !wasIn && closing > T.BUMP_MIN_CLOSING) {
@@ -498,6 +640,7 @@ export class BallContactDirector {
               const va = findVisual(a);
               const k = ka;
               va?.triggerBump?.(-nx, -nz, k);
+              if (a.isControlled) this.onBump?.(k);
               this._note({ type: 'bump', id: a.id, k: Math.round(k * 100) / 100 });
             }
             if (kb >= T.BUMP_MIN_K && rb.bumpCd <= 0 && this._bumpable(b)) {
@@ -505,6 +648,7 @@ export class BallContactDirector {
               const vb = findVisual(b);
               const k = kb;
               vb?.triggerBump?.(nx, nz, k);
+              if (b.isControlled) this.onBump?.(k);
               this._note({ type: 'bump', id: b.id, k: Math.round(k * 100) / 100 });
             }
           }
@@ -552,7 +696,13 @@ export class BallContactDirector {
       if (!v?.setBodyContact) continue;
       const r = this._rec(p.id);
       v.setBodyContact(r.shield, r.shieldSide, r.shoulder, r.shoulderSide, r.shieldBehind);
+      v.setGrapple?.(r.g, r.gx, r.gz, r.gMode, r.gPhase);
     }
+  }
+
+  /** A keeper in the air or going down at someone's feet. */
+  _gkFlying(p) {
+    return (p.diveTimer || 0) > 0 || p.gkPose === 'dive' || p.gkPose === 'smother' || p.animState === 'dive';
   }
 
   _bumpable(p) {

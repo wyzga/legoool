@@ -201,6 +201,8 @@ async function bootstrap() {
     }
 
     world = new LegoNightWorld(canvasContainer);
+    // running into someone (ballContact.js): the pad feels it
+    world.ballContact.onBump = (k) => engine?.rumble?.({ duration: 60 + 90 * k, strong: 0.18 + 0.42 * k, weak: 0.14 + 0.3 * k });
     await world.init(manifest);
     world.setDraftMode(true);
 

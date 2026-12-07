@@ -11,7 +11,7 @@ import {
 import { getKitTextures } from '../fortress/kitTextures.js';
 import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
 import { diveArc, diveAirEnd } from '../game/gkSaves.js';
-import { FIRST_TOUCH, CONTACT_POSE, firstTouchTime } from './ballContact.js';
+import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContact.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 // Control ring on the receiver of a pass just struck: starts this much wider and settles in this time
@@ -1606,6 +1606,9 @@ export class LegoPlayerVisual {
     this._ft = null; // first touch { kind, t, tc, mirror }
     this._bump = null; // { t, f, l, k }: pushed forward / to his left, strength
     this._contact = { shield: 0, shieldT: 0, shieldSide: 0, shieldSideT: 1, shoulder: 0, shoulderT: 0, shoulderSide: 0, shoulderSideT: 0, behind: 0, behindT: 0 };
+    // hands on a rival (ballContact.js GRAPPLE): target weight / world direction to him / mode / rhythm phase,
+    // and the smoothed weight, direction in the body frame (f = ahead, l = to his left) and arm in use
+    this._grapple = { wT: 0, dx: 0, dz: 1, mode: 0, phase: 0, w: 0, f: 1, l: 0, side: 1 };
     this.dribbleTouchK = 0; // > 0 while the gait runs the dribble touch this frame...
     this.dribbleTouchU = 0; // ...and the stride phase since the last strong-foot touch (0..1)
     this._seed = hashStr(id ?? `${team}_${slot}`);
@@ -2977,6 +2980,22 @@ export class LegoPlayerVisual {
     if (shoulderW > 0) c.shoulderSideT = shoulderSide;
   }
 
+  /**
+   * Hands on a rival this frame: weight 0..1, (dirX, dirZ) = world unit direction to him, mode = GRAPPLE.*
+   * (push / grab from behind / fend off / jostle for position / pull out of the keeper), phase = the pair's
+   * push-pull rhythm (the two of them half a turn apart).
+   */
+  setGrapple(w, dirX, dirZ, mode, phase) {
+    const g = this._grapple;
+    g.wT = w > 0 ? w : 0;
+    if (w > 0) {
+      g.dx = dirX;
+      g.dz = dirZ;
+      g.mode = mode;
+      g.phase = phase;
+    }
+  }
+
   /** Bumped by another player: (dirX, dirZ) = world direction he is pushed in, strength 0..1. */
   triggerBump(dirX, dirZ, strength = 0.5) {
     const k = clamp01(strength);
@@ -3070,13 +3089,33 @@ export class LegoPlayerVisual {
       else P.sprR -= P.sprR * CP.SHOULDER_TUCK * wo * -s;
     }
 
-    // Bump: tip away from the hit, knees give, arms flare, head jolts
+    this._grappleLayer(P, step, free);
+
+    // Bump: knocked the way he was hit, tips away from it, knees give, arms flare, head jolts; a hard one
+    // makes him stagger (longer, arms wheeling)
     const b = this._bump;
     if (b) {
       b.t += step;
-      if (b.t >= CP.BUMP_DUR) this._bump = null;
+      const hard = smoothstep(CP.BUMP_HARD, 1, b.k);
+      const dur = CP.BUMP_DUR * (1 + (CP.BUMP_HARD_DUR - 1) * hard);
+      if (b.t >= dur) this._bump = null;
       else {
-        const env = smoothstep(0, 0.05, b.t) * (1 - smoothstep(0.1, CP.BUMP_DUR, b.t)) * b.k * (1 - 0.7 * clamp01(actW));
+        const env = smoothstep(0, 0.05, b.t) * (1 - smoothstep(0.1, dur, b.t)) * b.k * (1 - 0.7 * clamp01(actW));
+        // the body itself gives way (whole figure moved, back by the end of the bump)
+        const shift =
+          (CP.BUMP_SHIFT * smoothstep(0.16, 0.3, b.t) * (1 - smoothstep(0.34, dur, b.t)) - CP.BUMP_IN * smoothstep(0, 0.05, b.t) * (1 - smoothstep(0.12, 0.24, b.t))) *
+          b.k *
+          (1 - clamp01(actW));
+        P.fwd += b.f * shift;
+        P.sway += b.l * shift;
+        if (hard > 0) {
+          const wheel = Math.sin(b.t * 21) * hard * env;
+          P.armL += -0.5 * env * hard + 0.9 * wheel;
+          P.armR += -0.5 * env * hard - 0.9 * wheel;
+          P.sprL += 0.35 * env * hard;
+          P.sprR -= 0.35 * env * hard;
+          P.twist += b.l * 0.22 * env * hard;
+        }
         P.roll -= b.l * CP.BUMP_ROLL * env;
         P.pitch += b.f * CP.BUMP_PITCH * env;
         P.lean += b.f * 0.5 * CP.BUMP_PITCH * env;
@@ -3093,6 +3132,112 @@ export class LegoPlayerVisual {
         P.armR -= 0.3 * env;
         P.head += b.l * CP.BUMP_HEAD * env;
       }
+    }
+  }
+
+  /**
+   * Hands on a rival (ballContact.js GRAPPLE): the arm on his side reaches for him and works in the pair's
+   * rhythm (shove / tug), the body leans into him and rocks back when he shoves. free = 1 - action weight.
+   */
+  _grappleLayer(P, step, free) {
+    const CP = CONTACT_POSE;
+    const g = this._grapple;
+    g.w += (g.wT - g.w) * (1 - Math.exp(-CP.GRAPPLE_RATE * step));
+    if (g.w < 1e-3 && g.wT === 0) {
+      g.w = 0;
+      return;
+    }
+    // where he is, in the body frame
+    const fX = Math.sin(this.curYaw);
+    const fZ = Math.cos(this.curYaw);
+    const tf = g.dx * fX + g.dz * fZ;
+    const tl = g.dx * fZ - g.dz * fX;
+    const ad = 1 - Math.exp(-CP.GRAPPLE_DIR_RATE * step);
+    g.f += (tf - g.f) * ad;
+    g.l += (tl - g.l) * ad;
+    if (g.l > 0.15) g.side = 1;
+    else if (g.l < -0.15) g.side = -1;
+    const w = g.w * free;
+    if (w < 0.003) return;
+    const s = g.side; // +1: he is on my left (left arm), -1: on my right
+    const L = s > 0;
+    const near = (az, elev, elbow, wk) => this._armToward(P, L, az, elev, elbow, wk);
+    const far = (az, elev, elbow, wk) => this._armToward(P, !L, az, elev, elbow, wk);
+    const az = Math.min(2.5, Math.max(0.12, Math.atan2(Math.abs(g.l), g.f))); // from straight ahead round to that side
+    const p = 0.5 + 0.5 * Math.sin(g.phase); // my shove / tug
+    const q = 1 - p; // his
+    const crouch = (kc) => {
+      P.legL -= 0.5 * kc;
+      P.kneeL += kc;
+      P.footL -= 0.5 * kc;
+      P.legR -= 0.5 * kc;
+      P.kneeR += kc;
+      P.footR -= 0.5 * kc;
+    };
+    const mode = g.mode;
+    if (mode === GRAPPLE.YIELD) {
+      // the keeper has it: hands up and away, weight back, brakes on
+      this._mixCh(P, 'armL', -0.9, w);
+      this._mixCh(P, 'armR', -0.9, w);
+      this._mixCh(P, 'sprL', 1.05, w);
+      this._mixCh(P, 'sprR', -1.05, w);
+      this._mixCh(P, 'elbL', 1.15, w);
+      this._mixCh(P, 'elbR', 1.15, w);
+      P.pitch += CP.YIELD_PITCH * w;
+      crouch(CP.YIELD_CROUCH * w);
+      return;
+    }
+    // rocked away from him when he shoves, weight into him otherwise
+    const shove = CP.GRAPPLE_SHOVE * w * q * q;
+    P.fwd -= g.f * shove;
+    P.sway -= g.l * shove;
+    P.roll -= s * CP.GRAPPLE_ROLL * w * Math.min(1, Math.abs(g.l) * 1.4) * (0.5 + 0.5 * p) * (1 - 0.7 * this._contact.shoulder);
+    // into him: the engine leaves a gap between the two bodies
+    const close = (mode === GRAPPLE.FEND ? CP.GRAPPLE_CLOSE_FEND : CP.GRAPPLE_CLOSE) * w;
+    P.fwd += g.f * Math.abs(g.f) * close;
+    P.sway += g.l * CP.GRAPPLE_CLOSE_SIDE * w;
+    if (mode === GRAPPLE.GRAB) {
+      // chasing the carrier: both hands out for his shirt, a tug on every beat
+      near(az, -0.1, 0.12 + 0.65 * p, w);
+      far(0.3, -0.16, 0.45 + 0.3 * p, w * 0.7);
+      P.pitch += CP.GRAB_PITCH * w;
+      P.lean += 0.06 * w * p;
+    } else if (mode === GRAPPLE.FEND) {
+      // the carrier: a stiff arm into him; a man behind drags his shoulders back on every tug
+      near(az, -0.22, 0.5 - 0.4 * p, w);
+      const behind = clamp01(-g.f * 1.6);
+      P.lean -= CP.GRAB_TUG * w * q * behind;
+      P.twist += s * 0.12 * w * q * behind;
+    } else if (mode === GRAPPLE.JOSTLE) {
+      // off the ball: an arm across him, the other hand finding his shirt, low and wide, rocking with him
+      near(az, CP.GRAPPLE_ELEV, 0.9 - 0.7 * p, w);
+      far(0.45, -0.34, 0.95 - 0.3 * q, w * 0.6);
+      crouch(CP.GRAPPLE_CROUCH * w);
+      P.twist += s * 0.1 * w * p;
+      P.roll += Math.sin(g.phase * 0.5) * 0.03 * w;
+    } else {
+      // push: the arm drives into his chest / shoulder
+      near(az, CP.GRAPPLE_ELEV, 0.95 - 0.8 * p, w);
+      P.twist += s * 0.12 * w * p;
+    }
+  }
+
+  /**
+   * One arm pointed az radians round from straight ahead toward its own side (0 = ahead, PI/2 = straight
+   * out, more = behind), elev above (+) / below (-) the horizontal, elbow bent; blended in with weight w.
+   */
+  _armToward(P, left, az, elev, elbow, w) {
+    const ce = Math.cos(elev);
+    const spr = Math.asin(Math.min(1, ce * Math.sin(az)));
+    const arm = Math.atan2(-ce * Math.cos(az), -Math.sin(elev));
+    if (left) {
+      this._mixCh(P, 'armL', arm, w);
+      this._mixCh(P, 'sprL', spr, w);
+      this._mixCh(P, 'elbL', elbow, w);
+    } else {
+      this._mixCh(P, 'armR', arm, w);
+      this._mixCh(P, 'sprR', -spr, w);
+      this._mixCh(P, 'elbR', elbow, w);
     }
   }
 
