@@ -12,6 +12,7 @@ import { MatchRoom, cleanName } from './room.js';
 import { PadLinks } from './padLink.js';
 import { Reputation } from './reputation.js';
 import { LoadMeter } from './loadMeter.js';
+import { Presence } from './presence.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -358,10 +359,19 @@ function hosted() {
   return { matches, players };
 }
 const loadMeter = new LoadMeter(hosted);
+const presence = new Presence(); // pages with the game open, in any mode (presence.js)
 
 const server = http.createServer((req, res) => {
-  const url = (req.url || '/').split('?')[0];
+  const [url, query = ''] = (req.url || '/').split('?');
   if (url === '/health' || url.endsWith('/health')) {
+    // a page's "I am here" beat rides on the health address (the one HTTP path nginx passes on)
+    if (query.length < 200 && query.includes('p=')) {
+      const q = new URLSearchParams(query);
+      presence.beat(q.get('p'), q.get('m'), q.has('bye'));
+      res.writeHead(204, { 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
     const { matches: activeMatches, players: totalPlayers } = hosted();
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
@@ -377,6 +387,7 @@ const server = http.createServer((req, res) => {
         online: onlinePlayers(), // seats + queue, against maxPlayers
         maxPlayers: MAX_PLAYERS,
         waiting: waitLine.length, // in the line for a place (online at maxPlayers)
+        playing: presence.snapshot(), // pages with the game open right now, by screen (also vs the computer)
         padLinks: padLinks.size,
         devices: rep.size,
         repStored: rep.persistent, // quit records kept across restarts (StateDirectory)
@@ -700,6 +711,7 @@ const heartbeatTimer = setInterval(() => {
     }
   }
   for (const [ip, f] of joinFails) if (now - f.since > JOIN_FAILS_WINDOW_MS) joinFails.delete(ip);
+  presence.sweep(now);
   padLinks.sweep(now);
 }, 20000);
 

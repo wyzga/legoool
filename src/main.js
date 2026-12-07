@@ -28,6 +28,7 @@ import { VarReview } from './game/varReview.js';
 import { PassCombo } from './game/passCombo.js';
 import { PlayCuesHud } from './ui/playCuesHud.js';
 import { ChargePredictor } from './net/chargePredictor.js';
+import { startPresence } from './net/presence.js';
 import { OnlineClient } from './net/onlineClient.js';
 import { hapticsForEvent } from './game/haptics.js';
 import { StateInterpolator } from './net/stateInterpolator.js';
@@ -1440,6 +1441,8 @@ async function bootstrap() {
       client: onlineClient,
       onBack: () => showStartMenu({ animate: true }),
     });
+
+    startPresence(() => appMode); // "playing now" count on the server's /health (net/presence.js)
 
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
       window.__online = {
