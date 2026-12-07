@@ -255,6 +255,7 @@ export class MatchRoom {
     this.settings = {
       halfDurationSec: 120,
       weather: 'clear',
+      daytime: 'night', // 'night' | 'day' (late afternoon): the look only, the same for both players
       goldenGoal: false,
       shootout: true, // level at the end (after the golden-goal period when that is on): penalties
       blueClubId: null, // null = Wisła Niebiescy (away), else club id from Twierdza Reymonta
@@ -511,6 +512,9 @@ export class MatchRoom {
       }
       if (ONLINE_WEATHER_CHOICES.includes(msg.weather)) {
         this.settings.weather = msg.weather;
+      }
+      if (msg.daytime === 'night' || msg.daytime === 'day') {
+        this.settings.daytime = msg.daytime;
       }
       if (typeof msg.goldenGoal === 'boolean') {
         this.settings.goldenGoal = msg.goldenGoal;

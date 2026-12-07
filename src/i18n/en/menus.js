@@ -242,6 +242,7 @@ export default {
   'Klepka i sprint': 'One-twos and sprint',
   'Przytrzymaj Podanie albo podaj w biegu. Sprint zjada kondycję.': 'Hold Pass or pass on the run. Sprinting eats stamina.',
   'Pogoda': 'Weather',
+  'Pora': 'Time',
   'W deszczu piłka ucieka i bramkarze gorzej łapią. Na śniegu piłka zwalnia.': 'In the rain the ball skids on and keepers spill more. On snow the ball slows down.',
   'SPALONY': 'OFFSIDE',
   'Bez spalonego': 'No offside',

@@ -80,6 +80,10 @@ export const SECTOR_LAMP_UNIFORMS = {
   uSectorPoolColor: { value: new THREE.Color(SECTOR_LAMPS.poolColor).multiplyScalar(SECTOR_LAMPS.poolIntensity) },
   uSectorLowerPool: { value: SECTOR_LAMPS.lowerPool },
   uStandKnee: { value: SECTOR_LAMPS.standKnee },
+  // day (dayLight.js): xy = unit horizontal direction toward the sun, z = how hard the stands on the
+  // sun's side sit in their own roof's shade (0 at night / under cloud); uStandShadeTint = that shade
+  uStandSun: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uStandShadeTint: { value: new THREE.Vector3(0.64, 0.71, 0.86) },
 };
 
 const GLSL_COMMON = /* glsl */ `
@@ -87,6 +91,8 @@ uniform float uStandDim;
 uniform float uStandKnee;
 uniform vec3 uSectorPoolColor;
 uniform float uSectorLowerPool;
+uniform vec4 uStandSun;
+uniform vec3 uStandShadeTint;
 varying vec3 vSectorWorld;
 float slWin( float v, float a, float b, float s ) { return smoothstep( a - s, a + s, v ) * ( 1.0 - smoothstep( b - s, b + s, v ) ); }
 // 1 inside the stadium bowl, 0 over the pitch and out on the plaza
@@ -129,6 +135,8 @@ export function applyStandGrade(material, dim) {
     shader.uniforms.uSectorPoolColor = SECTOR_LAMP_UNIFORMS.uSectorPoolColor;
     shader.uniforms.uSectorLowerPool = SECTOR_LAMP_UNIFORMS.uSectorLowerPool;
     shader.uniforms.uStandKnee = SECTOR_LAMP_UNIFORMS.uStandKnee;
+    shader.uniforms.uStandSun = SECTOR_LAMP_UNIFORMS.uStandSun;
+    shader.uniforms.uStandShadeTint = SECTOR_LAMP_UNIFORMS.uStandShadeTint;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSectorWorld;')
       .replace(
@@ -147,12 +155,19 @@ export function applyStandGrade(material, dim) {
       .replace(
         '#include <opaque_fragment>',
         `float slLum = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
-  outgoingLight *= mix( 1.0, uStandDim / ( 1.0 + uStandKnee * slLum ), slStandMask( vSectorWorld ) );
+  float slMask = slStandMask( vSectorWorld );
+  outgoingLight *= mix( 1.0, uStandDim / ( 1.0 + uStandKnee * slLum ), slMask );
+  // day: the stands with the low sun behind them (and their fans) are in their roof's shade; drawn
+  // here because the shadow map only covers the pitch
+  if ( uStandSun.z > 0.0 ) {
+    float slShade = smoothstep( -2.0, 14.0, dot( vSectorWorld.xz, uStandSun.xy ) ) * slMask * uStandSun.z;
+    outgoingLight *= mix( vec3( 1.0 ), uStandShadeTint, slShade );
+  }
   outgoingLight += diffuseColor.rgb * uSectorPoolColor * slSectorPool( vSectorWorld );
   #include <opaque_fragment>`
       );
   };
-  material.customProgramCacheKey = () => `${baseKey}|sectorLamps3`;
+  material.customProgramCacheKey = () => `${baseKey}|sectorLamps4`;
   material.needsUpdate = true;
   return material;
 }
@@ -291,5 +306,5 @@ export function buildSectorLamps({ cutawaySide = -1 } = {}) {
     }
   }
 
-  return { main: groups.main, cutaway: groups.cutaway, count: lamps.length };
+  return { main: groups.main, cutaway: groups.cutaway, count: lamps.length, mats: { lens: lensMat, halo: haloMat } };
 }

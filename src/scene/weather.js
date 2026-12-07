@@ -26,11 +26,14 @@ const MAX_INSTANCES = 10000;
 const PITCH_HALF_X = 31.2; // pitch + a little run-off (splashes only land here)
 const PITCH_HALF_Z = 19.8;
 
-// Visual tunables per weather (gameplay multipliers live in game/weatherRules.js)
+// Visual tunables per weather (gameplay multipliers live in game/weatherRules.js).
+// day: what changes for an afternoon match (dayLight.js): a grey daylight deck instead of a dark one,
+// pale haze instead of night fog, drops that catch the daylight (not just the floodlight beams).
 export const WEATHER_LOOKS = Object.freeze({
   clear: {
     particles: 0, cloud: 0, fogDensity: null, fogColor: null, cone: 1, halo: 1, wet: 0, snow: 0,
     grade: { sat: 1, tint: [1, 1, 1], exposure: 1, bloom: 1 },
+    day: { fogColor: 0xcfc6b8 },
   },
   rain: {
     particles: 9000, mode: 0, fall: 17, wind: [1.6, 0.7], streak: 0.034, width: 0.0075, alpha: 0.5,
@@ -38,6 +41,10 @@ export const WEATHER_LOOKS = Object.freeze({
     cloud: 0.92, cloudZenith: [0.018, 0.022, 0.03], cloudHorizon: [0.075, 0.08, 0.095],
     fogDensity: 0.0058, fogColor: 0x1d2532, cone: 1.75, halo: 1.18, wet: 1, snow: 0,
     grade: { sat: 0.8, tint: [0.93, 0.97, 1.06], exposure: 0.93, bloom: 1.25 },
+    day: {
+      cloudZenith: [0.3, 0.33, 0.38], cloudHorizon: [0.5, 0.53, 0.58], fogColor: 0x8d959f, amb: 0.42, alpha: 0.42,
+      grade: { sat: 0.82, tint: [0.95, 0.98, 1.04], exposure: 0.96, bloom: 1.05 },
+    },
   },
   snow: {
     particles: 6500, mode: 1, fall: 1.35, wind: [0.45, 0.2], flake: 0.085, alpha: 0.85,
@@ -45,6 +52,10 @@ export const WEATHER_LOOKS = Object.freeze({
     cloud: 0.9, cloudZenith: [0.03, 0.034, 0.045], cloudHorizon: [0.11, 0.115, 0.135],
     fogDensity: 0.0068, fogColor: 0x3a4352, cone: 1.6, halo: 1.15, wet: 0.25, snow: 1,
     grade: { sat: 0.84, tint: [0.93, 0.99, 1.1], exposure: 1.0, bloom: 1.15 },
+    day: {
+      cloudZenith: [0.52, 0.55, 0.6], cloudHorizon: [0.76, 0.78, 0.82], fogColor: 0xc3c9d1, amb: 0.5, alpha: 0.75,
+      grade: { sat: 0.86, tint: [0.96, 0.99, 1.05], exposure: 1.0, bloom: 1.0 },
+    },
   },
   mist: {
     particles: 2200, mode: 2, fall: 0.18, wind: [0.35, 0.12], flake: 0.03, alpha: 0.8,
@@ -52,6 +63,10 @@ export const WEATHER_LOOKS = Object.freeze({
     cloud: 0.8, cloudZenith: [0.04, 0.046, 0.058], cloudHorizon: [0.12, 0.13, 0.15],
     fogDensity: 0.014, fogColor: 0x5a6472, cone: 3.1, halo: 1.4, wet: 0.35, snow: 0,
     grade: { sat: 0.82, tint: [0.97, 0.99, 1.05], exposure: 1.0, bloom: 1.7 },
+    day: {
+      cloudZenith: [0.48, 0.51, 0.56], cloudHorizon: [0.7, 0.73, 0.78], fogColor: 0xb2b9c1, amb: 0.4, alpha: 0.55,
+      grade: { sat: 0.84, tint: [0.98, 0.99, 1.03], exposure: 1.0, bloom: 1.25 },
+    },
   },
 });
 
@@ -94,6 +109,7 @@ uniform vec3 uNearSize;
 uniform vec3 uMastPos[${MAX_MASTS}];
 uniform vec3 uMastDir[${MAX_MASTS}];
 uniform int uMastCount;
+uniform float uAmb;       // light the drops catch away from the beams (night: a trace; day: daylight)
 
 attribute vec4 aSeed;     // xyz position seed, w size / speed seed
 attribute float aKind;    // 0 wide box, 1 near-lens box, 2 splash fleck
@@ -123,7 +139,7 @@ float lightAt(vec3 p, vec3 viewDir, float fwdPow, float fwdGain) {
   }
   vec2 o = max(abs(p.xz) - vec2(30.0, 19.0), 0.0);
   float overPitch = exp(-dot(o, o) * 0.004) * smoothstep(38.0, 6.0, p.y);
-  return 0.035 + lit * 1.7 + overPitch * 0.2;
+  return uAmb + lit * 1.7 + overPitch * 0.2;
 }
 
 void main() {
@@ -343,6 +359,7 @@ function makeParticleLayer(geo, name) {
       uMastPos: { value: mastPos },
       uMastDir: { value: mastDir },
       uMastCount: { value: 0 },
+      uAmb: { value: 0.035 },
       uColor: { value: new THREE.Color(0.75, 0.82, 0.95) },
     },
     transparent: true,
@@ -369,6 +386,8 @@ export class WeatherFx {
     this.p = 1;
     this.look = WEATHER_LOOKS.clear;
     this.time = 0;
+    this.day = false; // afternoon match (dayLight.js): the looks' day variants
+    this.cover = 0; // cloud cover now (0..1); the day light follows it
     this.snowCover = 0; // settled snow on the pitch (0..1, uWxSnow)
     this._snowfall = 0; // how hard it snows now (0..1), set by _apply
     this._rainfall = 0;
@@ -482,9 +501,11 @@ export class WeatherFx {
     };
     // fog colour per weather (the clear night keeps the stadium's own)
     this._fogCols = {};
+    this._fogColsDay = {};
     for (const k of Object.keys(WEATHER_LOOKS)) {
       const fc = WEATHER_LOOKS[k].fogColor;
       this._fogCols[k] = fc != null ? new THREE.Color(fc) : this._base.fogColor;
+      this._fogColsDay[k] = new THREE.Color(WEATHER_LOOKS[k].day?.fogColor ?? fc ?? this._base.fogColor);
     }
     this._sprites = (stadium?.floodlightSprites || []).map((fs) => ({ fs, base: fs.baseScale }));
 
@@ -569,6 +590,18 @@ export class WeatherFx {
     this._apply();
   }
 
+  /** Afternoon match on / off (dayLight.js): the day variants of the sky deck, fog and drops. */
+  setDay(on) {
+    this.day = Boolean(on);
+    this._apply();
+  }
+
+  /** A look's value for the time of day (its day variant when there is one). */
+  _lk(look, key) {
+    const d = this.day ? look.day : null;
+    return d && d[key] !== undefined ? d[key] : look[key];
+  }
+
   _particleCount(look, k) {
     if (!look.particles || !(k > 0)) return 0;
     const q = this.world.postfx?.quality || 'high';
@@ -594,7 +627,8 @@ export class WeatherFx {
     U.uStreak.value = look.streak ?? 0.03;
     U.uWidth.value = look.width ?? 0.016;
     U.uFlake.value = look.flake ?? 0.08;
-    U.uAlpha.value = look.alpha * (0.55 + 0.45 * k); // a drizzle is fewer and fainter drops
+    U.uAlpha.value = this._lk(look, 'alpha') * (0.55 + 0.45 * k); // a drizzle is fewer and fainter drops
+    U.uAmb.value = this.day ? look.day?.amb ?? 0.4 : 0.035;
     U.uFogK.value = look.fogK;
     U.uColor.value.setRGB(look.color[0], look.color[1], look.color[2]);
   }
@@ -622,25 +656,27 @@ export class WeatherFx {
 
     // overcast (a clear sky borrows the other side's colours while the deck rolls in / breaks up)
     const cover = lerp(A.cloud, Z.cloud, s);
+    this.cover = cover;
     this.cloudDome.visible = cover > 0.002;
     this.cloudMat.uniforms.uCover.value = cover;
     if (cover > 0.002) {
       const ca = A.cloud > 0 ? A : Z;
       const cz = Z.cloud > 0 ? Z : A;
       const zen = this.cloudMat.uniforms.uZenith.value;
-      zen.setRGB(ca.cloudZenith[0], ca.cloudZenith[1], ca.cloudZenith[2]);
-      this._c1.setRGB(cz.cloudZenith[0], cz.cloudZenith[1], cz.cloudZenith[2]);
+      zen.setRGB(...this._lk(ca, 'cloudZenith'));
+      this._c1.setRGB(...this._lk(cz, 'cloudZenith'));
       zen.lerp(this._c1, s);
       const hor = this.cloudMat.uniforms.uHorizon.value;
-      hor.setRGB(ca.cloudHorizon[0], ca.cloudHorizon[1], ca.cloudHorizon[2]);
-      this._c1.setRGB(cz.cloudHorizon[0], cz.cloudHorizon[1], cz.cloudHorizon[2]);
+      hor.setRGB(...this._lk(ca, 'cloudHorizon'));
+      this._c1.setRGB(...this._lk(cz, 'cloudHorizon'));
       hor.lerp(this._c1, s);
     }
 
     // fog
     if (scene.fog && B) {
       scene.fog.density = lerp(A.fogDensity ?? B.fogDensity, Z.fogDensity ?? B.fogDensity, s);
-      scene.fog.color.copy(this._fogCols[this.from]).lerp(this._fogCols[this.to], s);
+      const fc = this.day ? this._fogColsDay : this._fogCols;
+      scene.fog.color.copy(fc[this.from]).lerp(fc[this.to], s);
     }
 
     // floodlight beams & lamp halos
@@ -658,13 +694,17 @@ export class WeatherFx {
     // postfx weather grade
     const wg = world.postfx?.weatherGrade;
     if (wg) {
-      const ga = A.grade;
-      const gz = Z.grade;
+      const ga = this._lk(A, 'grade');
+      const gz = this._lk(Z, 'grade');
       wg.sat = lerp(ga.sat, gz.sat, s);
       wg.tint.set(lerp(ga.tint[0], gz.tint[0], s), lerp(ga.tint[1], gz.tint[1], s), lerp(ga.tint[2], gz.tint[2], s));
       wg.exposure = lerp(ga.exposure, gz.exposure, s);
       wg.bloom = lerp(ga.bloom, gz.bloom, s);
     }
+
+    // time of day (dayLight.js): the sun and the lamps follow the cloud cover; after the beams and
+    // the grade above, which it scales
+    world.dayLight?.apply(cover);
 
     this._active =
       this.layers[0].mesh.visible ||

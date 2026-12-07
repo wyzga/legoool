@@ -35,6 +35,11 @@ const WEATHERS = [
   { id: 'variable', label: t('Zmienna') }, // the server rolls when it changes (same moment for both players)
 ];
 
+const DAYTIMES = [
+  { id: 'night', label: t('Noc') },
+  { id: 'day', label: t('Dzień') },
+];
+
 export class OnlineScreen {
   constructor(parent, { roster = [], client, onBack = null } = {}) {
     this.parent = parent;
@@ -368,6 +373,11 @@ export class OnlineScreen {
 
     if (action === 'set-weather' && this.client.team === 'red') {
       this.client.updateLobby({ weather: btn.dataset.val || 'clear', ready: false });
+      return;
+    }
+
+    if (action === 'set-daytime' && this.client.team === 'red') {
+      this.client.updateLobby({ daytime: btn.dataset.val === 'day' ? 'day' : 'night', ready: false });
       return;
     }
 
@@ -813,6 +823,10 @@ export class OnlineScreen {
         <div class="ol-set-row">
           <span class="setting-label">${t('Pogoda')}</span>
           <div class="pill-group">${pills('set-weather', WEATHERS.map((w) => ({ val: w.id, label: w.label })), s.weather)}</div>
+        </div>
+        <div class="ol-set-row">
+          <span class="setting-label">${t('Pora')}</span>
+          <div class="pill-group">${pills('set-daytime', DAYTIMES.map((d) => ({ val: d.id, label: d.label })), s.daytime === 'day' ? 'day' : 'night')}</div>
         </div>
         <div class="ol-set-row">
           <span class="setting-label">${t('Złota bramka')}</span>

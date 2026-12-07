@@ -55,7 +55,7 @@ export default {
 
   // introCinematic.js: lower-thirds and skip button
   'Stadion im. Henryka Reymana · ul. Reymonta 22': 'Henryk Reyman Stadium · 22 Reymonta Street',
-  'Mecz nocny · 6 na 6': 'Night match · 6-a-side',
+  'Mecz 6 na 6': '6-a-side match',
   'Wyjście drużyn': 'The teams walk out',
   'Na czele bramkarze: {a} i {b}': 'Led out by the keepers: {a} and {b}',
   'Na czele sędzia i bramkarze': 'Led out by the referee and keepers',

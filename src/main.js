@@ -47,6 +47,8 @@ import { installMobileFullscreen, onPhonePortrait, syncMenuViewport } from './ga
 import {
   WEATHER_RULES,
   WEATHER_CAPTIONS,
+  WEATHER_CAPTIONS_DAY,
+  normalizeDaytime,
   WEATHER_CHANGE_CAPTIONS,
   resolveWeatherPlan,
   normalizeWeather,
@@ -537,8 +539,11 @@ async function bootstrap() {
           : resolveWeatherPlan(config.weatherChoice, config.halfDurationSec);
       }
       config.weather = config.weatherPlan.start;
-      config.weatherCaption = WEATHER_CAPTIONS[config.weatherPlan.variable ? 'variable' : config.weather];
+      config.daytime = normalizeDaytime(config.daytime); // Pora: 'night' | 'day' (the look only)
+      const captions = config.daytime === 'day' ? WEATHER_CAPTIONS_DAY : WEATHER_CAPTIONS;
+      config.weatherCaption = captions[config.weatherPlan.variable ? 'variable' : config.weather];
       setWeatherRules(config.weather);
+      world.setDaytime?.(config.daytime);
       world.setWeather?.(config.weather);
       weatherAmbience.start(config.weather);
       weatherShift.start(config.weatherPlan);
@@ -546,6 +551,7 @@ async function bootstrap() {
     const clearWeather = () => {
       weatherShift.stop();
       setWeatherRules('clear');
+      world.setDaytime?.('night');
       world.setWeather?.('clear');
       weatherAmbience.stop();
     };
@@ -1316,8 +1322,9 @@ async function bootstrap() {
 
       // Zmienna: the server rolled the plan, so both players' weather turns at the same match clock
       const wxPlan = normalizeWeatherPlan(msg.weatherPlan);
-      if (wxPlan?.changes.length) applyWeather({ weatherPlan: { ...wxPlan, variable: true } });
-      else applyWeather({ weather: normalizeWeather(msg.settings?.weather) });
+      const daytime = msg.settings?.daytime; // the host's choice: both players see the same time of day
+      if (wxPlan?.changes.length) applyWeather({ weatherPlan: { ...wxPlan, variable: true }, daytime });
+      else applyWeather({ weather: normalizeWeather(msg.settings?.weather), daytime });
 
       const redSquad = msg.players?.red?.squad || [];
       const blueSquad = msg.players?.blue?.squad || [];

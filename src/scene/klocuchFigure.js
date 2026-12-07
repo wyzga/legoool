@@ -1481,7 +1481,8 @@ function mergeRigidParts(root, pivotList, keep = []) {
 // A hidden pivot (keeper arms broken off by the super shot) collapses to a point in the skeleton,
 // so its parts and their shadow disappear with it.
 // ---------------------------------------------------------------------------------------------
-const SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+// (also on the stadium's day shadow proxies, dayLight.js: the same "shadow map only" switch covers them)
+export const SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
 // ---------------------------------------------------------------- weather on the plastic
 // Rain: water drops sit on every face (they ride along with the figure: placed in the mesh's own
@@ -1580,11 +1581,87 @@ function patchKlocuchWeather(sh) {
 // renderer (pitch, the menu's live minifigs) prefilters it itself; built once, shared by all figures.
 const PLASTIC_ENV_INTENSITY = 1.05;
 let PLASTIC_ENV = null;
-function klocuchPlasticEnv() {
-  if (PLASTIC_ENV) return PLASTIC_ENV;
-  const W = 128;
-  const H = 64;
-  const data = new Float32Array(W * H * 4);
+let PLASTIC_ENV_KEY = 'night';
+const PLASTIC_ENV_W = 128;
+const PLASTIC_ENV_H = 64;
+
+/**
+ * Afternoon matches (dayLight.js): the plastic reflects a blue sky, sunlit stands and the low sun
+ * instead of the floodlit night. sunK 0..1 = how much sun gets through the clouds; sunAz = the
+ * sun's bearing in the env's own azimuth (atan2(z, x)), sunEl its elevation. Rewrites the shared
+ * texture in place (every figure and renderer picks it up); day = false restores the night.
+ */
+export function setKlocuchPlasticEnvDay(day, sunAz = 0, sunEl = 0.5, sunK = 1) {
+  const key = day ? `day:${sunAz.toFixed(2)}:${sunEl.toFixed(2)}:${sunK.toFixed(1)}` : 'night';
+  if (key === PLASTIC_ENV_KEY) return;
+  PLASTIC_ENV_KEY = key;
+  const tex = klocuchPlasticEnv();
+  if (day) fillPlasticEnvDay(tex.image.data, sunAz, sunEl, sunK);
+  else fillPlasticEnvNight(tex.image.data);
+  tex.needsUpdate = true;
+}
+
+function fillPlasticEnvDay(data, sunAz, sunEl, sunK) {
+  const W = PLASTIC_ENV_W;
+  const H = PLASTIC_ENV_H;
+  const mix = (a, b, t) => a + (b - a) * t;
+  const TAU = Math.PI * 2;
+  let saz = ((sunAz % TAU) + TAU) % TAU;
+  // the same azimuth frame as the texture rows below (u = az / 2π)
+  saz = (saz + Math.PI) % TAU;
+  for (let y = 0; y < H; y++) {
+    const el = (0.5 - (y + 0.5) / H) * Math.PI;
+    for (let x = 0; x < W; x++) {
+      const az = ((x + 0.5) / W) * TAU;
+      let r;
+      let g;
+      let b;
+      let d = Math.abs(az - saz);
+      d = Math.min(d, TAU - d);
+      if (el > 0) {
+        // afternoon sky: warm haze low down, blue overhead (greyer under cloud)
+        const t = Math.min(1, el / 1.1);
+        r = mix(0.9, 0.22, t);
+        g = mix(0.86, 0.42, t);
+        b = mix(0.8, 0.85, t);
+        const grey = 0.62;
+        r = mix(grey, r, 0.35 + 0.65 * sunK);
+        g = mix(grey * 1.03, g, 0.35 + 0.65 * sunK);
+        b = mix(grey * 1.08, b, 0.35 + 0.65 * sunK);
+        // the stands: a busy band, sunlit away from the sun, shaded under it
+        if (el < 0.32) {
+          const s = 0.55 + 0.45 * Math.sin(az * 37) * Math.sin(az * 11 + el * 40);
+          const lit = 0.35 + 0.65 * Math.min(1, d / 1.6);
+          r = mix(r, 0.6 * s * lit + 0.08, 0.7);
+          g = mix(g, 0.5 * s * lit + 0.08, 0.7);
+          b = mix(b, 0.5 * s * lit + 0.1, 0.7);
+        }
+        // the sun: a warm glow and a hot core (the glint)
+        const e = el - sunEl;
+        const glow = Math.exp(-(d * d + e * e) / 0.12);
+        const core = Math.exp(-(d * d + e * e) / 0.005);
+        r += (1.6 * glow + 60 * core) * sunK;
+        g += (1.25 * glow + 50 * core) * sunK;
+        b += (0.8 * glow + 36 * core) * sunK;
+      } else {
+        // the pitch in daylight
+        const t = Math.min(1, -el / 0.8);
+        r = mix(0.2, 0.07, t);
+        g = mix(0.42, 0.2, t);
+        b = mix(0.16, 0.06, t);
+      }
+      const i = (y * W + x) * 4;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = 1;
+    }
+  }
+}
+
+function fillPlasticEnvNight(data) {
+  const W = PLASTIC_ENV_W;
+  const H = PLASTIC_ENV_H;
   const mix = (a, b, t) => a + (b - a) * t;
   for (let y = 0; y < H; y++) {
     const el = (0.5 - (y + 0.5) / H) * Math.PI; // elevation, +up
@@ -1636,6 +1713,14 @@ function klocuchPlasticEnv() {
       data[i + 3] = 1;
     }
   }
+}
+
+function klocuchPlasticEnv() {
+  if (PLASTIC_ENV) return PLASTIC_ENV;
+  const W = PLASTIC_ENV_W;
+  const H = PLASTIC_ENV_H;
+  const data = new Float32Array(W * H * 4);
+  fillPlasticEnvNight(data);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.LinearSRGBColorSpace;

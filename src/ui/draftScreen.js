@@ -17,7 +17,7 @@ import {
   icon,
   padGlyph,
 } from './playerHelpers.js';
-import { WEATHER_CHOICES } from '../game/weatherRules.js';
+import { WEATHER_CHOICES, DAYTIME_CHOICES } from '../game/weatherRules.js';
 import { TRAITS, traitOf } from '../game/traits.js';
 import { getLiveMinifigs, mountLiveMinifig } from './liveMinifig.js';
 import { t, tl, isEn } from '../i18n.js';
@@ -45,6 +45,11 @@ const WEATHER_ICONS = {
   random: '<rect x="3.25" y="3.25" width="13.5" height="13.5" rx="2.5"/><path d="M7 7h.01M13 7h.01M10 10h.01M7 13h.01M13 13h.01" stroke-width="2.4"/>',
 };
 const WEATHER_OPTIONS = WEATHER_CHOICES;
+// Pora: night under the floodlights, or a late afternoon (a low sun over the horizon)
+const DAYTIME_ICONS = {
+  night: '<path d="M15.6 12.3A6.4 6.4 0 0 1 7.7 4.4a6.4 6.4 0 1 0 7.9 7.9z"/>',
+  day: '<path d="M5.6 13.25a4.4 4.4 0 0 1 8.8 0"/><path d="M2.5 13.25h15M5.5 16.25h9M10 4v1.9M4.3 7.6l1.3 1.3M15.7 7.6l-1.3 1.3"/>',
+};
 
 const TEAM_ROLE = {
   red: t('Ty'),
@@ -81,6 +86,7 @@ export class DraftScreen {
     this.difficulty = 'normal';
     this.halfDurationSec = 120;
     this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | variable | random (resolved at kickoff)
+    this.daytime = 'night'; // Pora: night | day (a late afternoon)
     this.drawRule = 'pens'; // Remis (friendly): 'draw' stays a draw | 'pens' penalty shootout (shootout.js)
     this.noticeText = '';
     this.noticeTone = '';
@@ -422,6 +428,7 @@ export class DraftScreen {
       difficulty: this.difficulty,
       halfDurationSec: this.halfDurationSec,
       weatherChoice: this.weatherChoice,
+      daytime: this.daytime,
       shootout: this.drawRule === 'pens',
     });
   }
@@ -432,6 +439,7 @@ export class DraftScreen {
       difficulty: this.difficulty,
       halfDurationSec: this.halfDurationSec,
       weatherChoice: this.weatherChoice,
+      daytime: this.daytime,
       shootout: this.drawRule === 'pens',
       halfLabel: HALF_DURATIONS.find((h) => h.sec === this.halfDurationSec)?.label || '',
       levelLabel: DIFFICULTIES.find((d) => d.key === this.difficulty)?.label || '',
@@ -581,6 +589,16 @@ export class DraftScreen {
         key = WEATHER_OPTIONS[(i + 1) % WEATHER_OPTIONS.length].key;
       }
       this.weatherChoice = WEATHER_OPTIONS.some((w) => w.key === key) ? key : 'random';
+      this.render();
+      return;
+    }
+
+    if (action === 'set-daytime') {
+      let key = target.dataset.value;
+      // (collapsed like Pogoda: only the active segment shows, tapping it switches)
+      const collapsed = target.parentElement?.querySelector('.pill-btn-weather:not(.is-active)')?.offsetParent === null;
+      if (collapsed && key === this.daytime) key = key === 'day' ? 'night' : 'day';
+      this.daytime = key === 'day' ? 'day' : 'night';
       this.render();
       return;
     }
@@ -984,6 +1002,20 @@ export class DraftScreen {
         ><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WEATHER_ICONS[w.key]}</svg>${on ? `<span class="pill-weather-name">${w.label}</span>` : ''}</button>`;
     }).join('');
 
+    const daytimeHtml = DAYTIME_CHOICES.map((d) => {
+      const on = this.daytime === d.key;
+      return `
+        <button
+          type="button"
+          class="pill-btn pill-btn-weather ${on ? 'is-active' : ''}"
+          data-action="set-daytime"
+          data-value="${d.key}"
+          aria-pressed="${on}"
+          aria-label="${d.label}"
+          title="${d.label}"
+        ><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DAYTIME_ICONS[d.key]}</svg>${on ? `<span class="pill-weather-name">${d.label}</span>` : ''}</button>`;
+    }).join('');
+
     const pg = (btn) => `<span class="pad-only">${this._pad(btn)}</span>`;
 
     this.rootEl.innerHTML = `
@@ -1014,6 +1046,10 @@ export class DraftScreen {
           <div class="setting-group">
             <span class="setting-label" id="draft-lbl-weather">${t('Pogoda')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-weather">${weatherHtml}</div>
+          </div>
+          <div class="setting-group">
+            <span class="setting-label" id="draft-lbl-daytime">${t('Pora')}</span>
+            <div class="pill-group" role="group" aria-labelledby="draft-lbl-daytime">${daytimeHtml}</div>
           </div>
           <button
             type="button"

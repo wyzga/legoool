@@ -1414,21 +1414,27 @@ export class PostFX {
         }
       }
       if (!visible || !obj.isObject3D) continue;
+      // entry.flareK: the source's own strength (a lamp switched off by day = 0, the sun under cloud < 1)
+      const power = Number.isFinite(entry?.flareK) ? entry.flareK : 1;
+      if (power < 0.02) continue;
       const wp = obj.getWorldPosition(this._v);
       const wx = wp.x;
       const wy = wp.y;
       const wz = wp.z;
-      // floodlight banks aim at the pitch: brighter when the lamp faces the camera
-      const ax = wx * 0.72 - wx;
-      const ay = -wy;
-      const az = -Math.sign(wz || 1) * 5.2 - wz;
-      const al = Math.hypot(ax, ay, az) || 1;
-      const cx = camPos.x - wx;
-      const cy = camPos.y - wy;
-      const cz = camPos.z - wz;
-      const cl = Math.hypot(cx, cy, cz) || 1;
-      const facing = (ax * cx + ay * cy + az * cz) / (al * cl);
-      const face = 0.2 + 0.8 * smoothstep(-0.1, 0.85, facing);
+      let face = 1;
+      if (!entry?.omni) {
+        // floodlight banks aim at the pitch: brighter when the lamp faces the camera
+        const ax = wx * 0.72 - wx;
+        const ay = -wy;
+        const az = -Math.sign(wz || 1) * 5.2 - wz;
+        const al = Math.hypot(ax, ay, az) || 1;
+        const cx = camPos.x - wx;
+        const cy = camPos.y - wy;
+        const cz = camPos.z - wz;
+        const cl = Math.hypot(cx, cy, cz) || 1;
+        const facing = (ax * cx + ay * cy + az * cz) / (al * cl);
+        face = 0.2 + 0.8 * smoothstep(-0.1, 0.85, facing);
+      }
       wp.applyMatrix4(view);
       const depth = -wp.z;
       if (depth < 2) continue;
@@ -1437,9 +1443,10 @@ export class PostFX {
       const v = wp.y * 0.5 + 0.5;
       if (u < -0.05 || u > 1.05 || v < -0.05 || v > 1.05) continue;
       const edge = smoothstep(-0.05, 0.08, Math.min(u, 1 - u, v, 1 - v));
-      const k = edge * face;
+      const k = edge * face * power;
       if (k < 0.01) continue;
-      this._lights.push({ u, v, depth, tol: 2.5 + depth * 0.03, r: 1.0, g: 0.97, b: 0.92, k });
+      const fc = entry?.flareColor; // [r, g, b]: the sun is warm; lamps keep the cool white
+      this._lights.push({ u, v, depth, tol: 2.5 + depth * 0.03, r: fc ? fc[0] : 1.0, g: fc ? fc[1] : 0.97, b: fc ? fc[2] : 0.92, k });
       if (this._lights.length >= MAX_LIGHTS) break;
     }
   }

@@ -29,6 +29,10 @@ function createNightSkyDome() {
     uniforms: {
       uTime: { value: 0 },
       uMoonDir: { value: new THREE.Vector3(-0.54, 0.44, -0.71).normalize() },
+      // late-afternoon sky (dayLight.js): 0 = the night above, 1 = day; uSun: how much sun gets through
+      uDay: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(-0.72, 0.47, 0.51).normalize() },
+      uSun: { value: 0 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -40,6 +44,9 @@ function createNightSkyDome() {
     fragmentShader: `
       uniform float uTime;
       uniform vec3 uMoonDir;
+      uniform float uDay;
+      uniform vec3 uSunDir;
+      uniform float uSun;
       varying vec3 vDir;
 
       float hash31(vec3 p) {
@@ -47,9 +54,45 @@ function createNightSkyDome() {
         p += dot(p, p.yzx + 33.33);
         return fract((p.x + p.y) * p.z);
       }
+      float dayHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float dayNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(dayHash(i), dayHash(i + vec2(1.0, 0.0)), f.x), mix(dayHash(i + vec2(0.0, 1.0)), dayHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+
+      // Late afternoon: deep blue overhead, a pale warm haze at the horizon, gold round the low sun,
+      // a few slow fair-weather clouds lit from the sun's side.
+      vec3 daySky(vec3 d) {
+        float h = clamp(d.y, -0.2, 1.0);
+        float sd = max(dot(d, uSunDir), 0.0);
+        vec3 sky = mix(vec3(0.80, 0.76, 0.70), vec3(0.36, 0.55, 0.88), smoothstep(-0.02, 0.26, h));
+        sky = mix(sky, vec3(0.13, 0.30, 0.70), smoothstep(0.2, 0.9, h));
+        sky = mix(vec3(0.42, 0.43, 0.42), sky, smoothstep(-0.1, 0.0, d.y));
+        float low = 1.0 - 0.6 * smoothstep(0.0, 0.7, h);
+        sky = mix(sky, vec3(1.0, 0.80, 0.52), pow(sd, 5.0) * 0.5 * low * uSun);
+        if (d.y > 0.02) {
+          vec2 uv = d.xz / (d.y + 0.22) * 1.15 + vec2(uTime * 0.006, uTime * 0.002);
+          float n = dayNoise(uv) * 0.55 + dayNoise(uv * 2.1 + 5.3) * 0.3 + dayNoise(uv * 4.7 + 1.7) * 0.15;
+          float c = smoothstep(0.56, 0.78, n) * smoothstep(0.02, 0.16, d.y);
+          // lit side catches the gold, the far side stays a cool grey-white
+          vec3 cc = mix(vec3(0.72, 0.76, 0.84), vec3(1.25, 1.05, 0.82), (0.25 + 0.75 * pow(sd, 2.0)) * uSun);
+          cc *= 0.82 + 0.3 * smoothstep(0.6, 0.9, n);
+          sky = mix(sky, cc, c * 0.85);
+        }
+        // the sun: a wide glow, a tight corona, an HDR disc (bloom, streaks and flares start from it)
+        sky += vec3(1.0, 0.72, 0.42) * pow(sd, 40.0) * 0.8 * uSun;
+        sky += vec3(1.0, 0.85, 0.62) * pow(sd, 700.0) * 4.0 * uSun;
+        sky += vec3(1.0, 0.92, 0.76) * smoothstep(0.99955, 0.99982, sd) * 30.0 * uSun;
+        return sky;
+      }
 
       void main() {
         vec3 d = normalize(vDir);
+        if (uDay > 0.5) {
+          gl_FragColor = vec4(daySky(d), 1.0);
+          return;
+        }
         float h = clamp(d.y, -0.2, 1.0);
 
         // Deep Kraków night sky gradient with stadium horizon light-pollution glow
@@ -982,6 +1025,7 @@ export class NightStadium {
     tableFloor.receiveShadow = true;
     tableFloor.renderOrder = 1; // below everything: drawn last, behind the depth of what covers it
     this.group.add(tableFloor);
+    this.tableFloor = tableFloor; // (dayLight.js: a pale tabletop by day)
 
     // 4. LEGO baseplate pitch: green 32x32-stud plates + white tile markings at Y = 0 (brickPitch.js)
     //    PLANE 63.1 x 40.9 fits strictly inside the GLB pitchTileBounds (X[-31.61, +31.61], Z[-20.57, +20.57])
@@ -1216,6 +1260,7 @@ export class NightStadium {
 
       const src = fullIndex.array;
       const kept = [];
+      const cut = [];
       let culledAny = false;
       const mw = node.matrixWorld;
       // per-vertex world positions once (getX/Y/Z also dequantize normalized attributes)
@@ -1255,6 +1300,7 @@ export class NightStadium {
 
         if (cull) {
           culledAny = true;
+          cut.push(i0, i1, i2);
         } else {
           kept.push(i0, i1, i2);
         }
@@ -1263,7 +1309,9 @@ export class NightStadium {
       if (culledAny) {
         const IndexArr = posAttr.count > 65535 ? Uint32Array : Uint16Array;
         const matchIndex = new THREE.BufferAttribute(new IndexArr(kept), 1);
-        this.cutawayEntries.push({ geo, fullIndex, matchIndex, mesh: node });
+        // the triangles that are cut: by day they still shade the pitch (dayLight.js)
+        const cutIndex = new THREE.BufferAttribute(new IndexArr(cut), 1);
+        this.cutawayEntries.push({ geo, fullIndex, matchIndex, cutIndex, mesh: node });
       }
     });
   }
@@ -1288,6 +1336,7 @@ export class NightStadium {
       obj.visible = !next;
     }
     this.crowd.setMatchCutaway(next);
+    this.onMatchCutaway?.(next);
   }
 
   _buildFallbackScoreboards() {
@@ -1345,6 +1394,7 @@ export class NightStadium {
     fillLight.position.set(-18, 38, -26);
     scene.add(fillLight);
     scene.add(fillLight.target);
+    this.fillLight = fillLight;
     this.lights.push(fillLight);
 
     // Focused blazing stadium floodlight spotlights concentrating vivid pools onto the 60x38 pitch & players!
@@ -1353,12 +1403,14 @@ export class NightStadium {
       { pos: [16, 33.5, -20], target: [11, 0, 2] },
       { pos: [0, 33.5, 20], target: [0, 0, -2] },
     ];
+    this.pitchSpots = [];
     for (const sp of pitchSpotSpecs) {
       const spot = new THREE.SpotLight(0xf6faff, 68, 92, Math.PI / 3.1, 0.62, 1.12);
       spot.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
       spot.target.position.set(sp.target[0], sp.target[1], sp.target[2]);
       scene.add(spot);
       scene.add(spot.target);
+      this.pitchSpots.push(spot);
       this.lights.push(spot);
     }
 

@@ -11,6 +11,7 @@ import { PostFX, postfxWillRender } from './postfx.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
+import { DayLight } from './dayLight.js';
 import { StadiumPyro } from './pyroFx.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { PlayCues } from './playCues.js';
@@ -83,12 +84,14 @@ export class LegoNightWorld {
     // Bloom, lens flares, camera motion blur, DOF & cinematic grading (world.postfx.* drives it)
     this.postfx = new PostFX(this.renderer);
     this.postfx.attachCamera(this.cameraController);
-    this.postfx.setFlareSources(() => this.stadium.floodlightSprites);
+    this.postfx.setFlareSources(() => this.dayLight?.flareSources() ?? this.stadium.floodlightSprites);
     this.postfx.onQualityChange = (quality, prev, meta) => this._onPostfxQualityChange(quality, prev, meta);
     // a level remembered from the last visit (postfx.js): its scene settings from the first frame
     this._startLevel = getPerfOverride() === 'high' ? null : this.postfx.startLevel;
     // Rain / snow / floodlight mist (world.setWeather); attached once the stadium has loaded
     this.weather = new WeatherFx(this);
+    // Night (floodlights) or a late-afternoon sun (world.setDaytime); attached with the weather
+    this.dayLight = new DayLight(this);
     // CO2 cannons on Wisła goals, intro fireworks off the roof crown, kickoff smoke flares (pyroFx.js)
     this.pyro = new StadiumPyro({ getQuality: () => this.postfx?.quality });
     this.scene.add(this.pyro.group);
@@ -150,6 +153,7 @@ export class LegoNightWorld {
     this.resize();
     this.cameraController.update(null, 0.016);
     this.weather.attach();
+    this.dayLight.attach();
     this.weather.prewarm(this.renderer, this.cameraController.camera);
     this._render(0.016);
   }
@@ -605,6 +609,11 @@ export class LegoNightWorld {
     return this.weather?.set(kind) || 'clear';
   }
 
+  /** 'night' | 'day' (a late-afternoon sun instead of the floodlights; visuals only: dayLight.js) */
+  setDaytime(kind) {
+    return this.dayLight?.set(kind) || 'night';
+  }
+
   cycleCamera() {
     return this.cameraController.cycleMode();
   }
@@ -702,6 +711,7 @@ export class LegoNightWorld {
     }
 
     const lightRes = this.stadium?.setLowEndLighting?.(true);
+    this.dayLight?.refresh(); // (the stadium has just set the night's sky light)
     if (lightRes?.lightsChanged) notes.push('accent point lights off');
     if (lightRes?.shadowResized) notes.push('shadow map 1024');
 
@@ -747,6 +757,7 @@ export class LegoNightWorld {
     this.playerFactory.dispose();
     this.stadium.dispose(this.scene);
     this.weather?.dispose();
+    this.dayLight?.dispose();
     this.pyro?.dispose();
     this.postfx?.dispose();
     this.renderer.dispose();
