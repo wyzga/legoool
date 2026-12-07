@@ -389,6 +389,8 @@ export class LegoNightWorld {
       if (this.pitchMarks && !matchState.paused && !this.hideDecor && matchState.phase === 'playing') {
         this.pitchMarks.update(matchState, step, this.weather.pitchEnv());
       }
+      // (a dry pitch closes its scuffs up again, through stoppages too)
+      if (this.pitchMarks && !matchState.paused) this.pitchMarks.settle(step, this.weather.pitchEnv());
       // the nets give where the ball really meets them (stadium.js NET_TOUCH)
       // (only a ball in play: one carried back for a goal kick passes through the netting)
       const netBall = matchState.phase === 'playing' || matchState.phase === 'goal' ? ballPos : null;

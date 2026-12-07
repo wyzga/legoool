@@ -333,12 +333,15 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
     wxPudG = wxPud;
   }
   if (uWxMarkK > 0.0) {
+    // a dry pitch barely shows the wear and takes a lighter scuff (which pitchMarks.js fades out again
+    // after a moment); in the rain and the snow the turf is torn up for the rest of the match
+    float wxDryK = 1.0 - max(smoothstep(0.0, 0.2, uWxWet), smoothstep(0.0, 0.04, uWxSnow));
     // wear: the worked turf loses its colour, in patches
     float wxWear = min(1.0, wxMk.b * 1.5) * (0.5 + 0.5 * wxNoise(wxP * 1.7) * (0.6 + 0.8 * wxNoise(wxP * 6.1)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.27, 0.11), wxWear * 0.62);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.27, 0.11), wxWear * 0.62 * mix(1.0, 0.16, wxDryK));
     // scuffs: dragged dark (slides, the keeper's landings, dug-in boots)
     float wxScuff = min(1.0, wxMk.r * 1.3);
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.4, 0.33, 0.22) + vec3(0.03, 0.021, 0.011), wxScuff * 0.86);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.4, 0.33, 0.22) + vec3(0.03, 0.021, 0.011), wxScuff * 0.86 * mix(1.0, 0.7, wxDryK));
   }
   if (uWxSnow > 0.001) {
   // snow settles in from the pitch edges, broken into drifts, plus a few clumps inside

@@ -1,17 +1,19 @@
 // Marks on the pitch: what the match leaves behind on it.
 //
 //   scuffs   a slide tackle drags a dark streak the length of the slide, a keeper's dive leaves the patch
-//            he landed on, a boot dug in for a hard cut a small scar;
+//            he landed on, a boot dug in for a hard cut a small scar; on a dry pitch they are lighter
+//            and close up again a few seconds later, in the rain and the snow they stay;
 //   wear     where the players spend the match the turf slowly loses its colour: by the last minutes the
-//            goalmouths and the middle are visibly worked (faster in the rain);
+//            goalmouths and the middle are visibly worked in the rain and the snow (faster in the rain);
+//            a dry pitch barely shows it (the pitch shader, weather.js);
 //   tracks   on a snowy pitch every runner and the rolling ball clear a trail down to the green; fresh
 //            snow slowly fills them in again.
 //
 // All of it is one small render target the size of the pitch plane (R = scuff, G = cleared snow, B = wear).
 // New marks are queued and drawn into it as a single instanced batch on the frames that have any; the pitch
 // shader (weather.js patch) reads it with one texture lookup. Nothing is drawn per mark afterwards, so a
-// pitch full of marks costs the same as a clean one. The marks stay for the whole match (replays included)
-// and are wiped when a new match starts.
+// pitch full of marks costs the same as a clean one. The marks stay for the whole match (replays included;
+// dry-weather scuffs apart) and are wiped when a new match starts.
 import * as THREE from 'three';
 
 export const PITCH_MARKS = {
@@ -31,6 +33,10 @@ export const PITCH_MARKS = {
   // a boot dug in (world.js plantFx)
   PLANT_SIZE: 0.2,
   PLANT_SCUFF: 0.34,
+  // a dry pitch (no rain on it, no snow): every scuff fades from the moment it is made
+  DRY_WET: 0.1, // pitch wetness below which it counts as dry
+  DRY_FADE: 0.11, // scuff gone per second of play: a slide streak lasts 5-6 s, a dug-in boot about 3 s
+  DRY_TICK: 0.3,
   // wear
   WEAR_STEP: 1.1, // a wear patch every this far a man runs (standing still wears nothing)
   WEAR_RADIUS: 1.25,
@@ -150,6 +156,9 @@ export class PitchMarks {
 
     this.count = 0;
     this._fade = 0; // pending G to subtract
+    this._fadeR = 0; // pending R to subtract (dry-weather scuffs closing up)
+    this._scuffInk = 0; // the most scuff that can still be on the pitch
+    this._dryT = 0;
     this._needsClear = true;
     this._urgent = false;
     this._lastFlush = 0;
@@ -164,7 +173,10 @@ export class PitchMarks {
   stamp(x, z, dx, dz, halfLen, halfWid, r, g, b, kind = 0) {
     if (this.count >= PITCH_MARKS.MAX_BATCH) return;
     const i = this.count++;
-    if (r > 0) this._urgent = true;
+    if (r > 0) {
+      this._urgent = true;
+      this._scuffInk = 1.05;
+    }
     this._seg.setXYZW(i, x, z, halfLen, halfWid);
     this._dir.setXYZW(i, dx, dz, kind, Math.random() * 61);
     this._ink.setXYZ(i, r, g, b);
@@ -174,6 +186,8 @@ export class PitchMarks {
   clear() {
     this.count = 0;
     this._fade = 0;
+    this._fadeR = 0;
+    this._scuffInk = 0;
     this._needsClear = true;
     this._men.clear();
     this._ball.has = false;
@@ -302,12 +316,29 @@ export class PitchMarks {
     }
   }
 
+  /**
+   * Once a frame whenever the match is not paused (stoppages and set pieces included): on a dry pitch the
+   * scuffs close up again, all of them at one steady rate, so each lasts from the moment it was made
+   * however many more are made meanwhile. In the rain and on snow they stay.
+   */
+  settle(dt, env) {
+    const M = PITCH_MARKS;
+    if (!(this._scuffInk > 0) || !(dt > 0) || env.snow > M.SNOW_FROM || env.wet >= M.DRY_WET) return;
+    this._dryT += dt;
+    if (this._dryT < M.DRY_TICK) return;
+    const d = this._dryT * M.DRY_FADE;
+    this._fadeR += d;
+    this._scuffInk -= d;
+    this._dryT = 0;
+  }
+
   /** Draw what was queued this frame into the target (call before the scene is rendered). */
   flush() {
     const fadeStep = this._fade >= 1 / 255 ? Math.floor(this._fade * 255) / 255 : 0;
-    if (!this._needsClear && this.count === 0 && fadeStep === 0) return;
+    const fadeR = this._fadeR >= 1 / 255 ? Math.floor(this._fadeR * 255) / 255 : 0;
+    if (!this._needsClear && this.count === 0 && fadeStep === 0 && fadeR === 0) return;
     const now = performance.now();
-    if (!this._needsClear && !this._urgent && this.count < PITCH_MARKS.BATCH_MIN && now - this._lastFlush < PITCH_MARKS.BATCH_SEC * 1000) return;
+    if (!this._needsClear && !this._urgent && fadeR === 0 && this.count < PITCH_MARKS.BATCH_MIN && now - this._lastFlush < PITCH_MARKS.BATCH_SEC * 1000) return;
     this._lastFlush = now;
     this._urgent = false;
     const r = this.renderer;
@@ -326,15 +357,16 @@ export class PitchMarks {
       this._needsClear = false;
     }
     r.autoClear = false;
-    if (fadeStep > 0) {
+    if (fadeStep > 0 || fadeR > 0) {
       // (uses slot 0 of the batch: drawn first, then the batch itself restores the slot)
       this._fade -= fadeStep;
+      this._fadeR -= fadeR;
       const s0 = [this._seg.getX(0), this._seg.getY(0), this._seg.getZ(0), this._seg.getW(0)];
       const d0 = [this._dir.getX(0), this._dir.getY(0), this._dir.getZ(0), this._dir.getW(0)];
       const k0 = [this._ink.getX(0), this._ink.getY(0), this._ink.getZ(0)];
       this._seg.setXYZW(0, 0, 0, this.area.x * 0.5, this.area.y * 0.5);
       this._dir.setXYZW(0, 1, 0, 2, 0);
-      this._ink.setXYZ(0, 0, fadeStep, 0);
+      this._ink.setXYZ(0, fadeR, fadeStep, 0);
       this._upload(1);
       this.mesh.material = this.fadeMat;
       r.render(this.scene, this.camera);
