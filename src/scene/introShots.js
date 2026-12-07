@@ -43,6 +43,32 @@ export const FALLBACK = Object.freeze({
   holdAfterClimax: 9.5,
 });
 
+// Shot E: from the anthem's climax the camera lifts off the line of faces to the centre circle and
+// turns a full circle with its nose up: every stand, the roof, all ten floodlight banks and the
+// fireworks pass through the lens, then it pulls back into the closing wide shot.
+export const SPIN = Object.freeze({
+  minTail: 11, // seconds from the climax to the end needed for the turn (else: the plain crane to wide)
+  rise: 2.6, // lift from the dolly to the centre circle
+  back: 3.4, // pull back into the closing wide shot
+  maxDur: 9,
+  lead: 1.1, // the turn starts this long before the lift ends (no stop in between)
+  x: 0,
+  z: -1.5,
+  y0: 6.0,
+  y1: 8.0, // drifts up through the turn (the giant flag over the centre circle billows below)
+  pitch: 0.42, // nose up: crowd in the lower half of the frame, the floodlights (40-54° up) in the top
+  fov: 62,
+  dist: 30,
+});
+/** Turn progress 0..1 with a soft start and stop and an even pace in between. */
+function spinEase(b, e = 0.2) {
+  const x = clamp01(b);
+  const k = 1 / (2 * e * (1 - e));
+  if (x < e) return x * x * k;
+  if (x > 1 - e) return 1 - (1 - x) * (1 - x) * k;
+  return (x - e / 2) / (1 - e);
+}
+
 /**
  * @param {null|{duration:number, fadeOutStart?:number, phrases?:Array, climax?:number}} cues
  */
@@ -107,6 +133,13 @@ export function buildTimeline(cues = null) {
     end = THREE.MathUtils.clamp(anthemStart + (fadeOut - anthemOffset), climax + 5, climax + 14);
   }
 
+  // Look round the bowl from the centre circle on the climax (see SPIN): only when the anthem leaves
+  // room for an unhurried turn before the closing wide shot.
+  const tail = end - climax;
+  const spinDur = tail >= SPIN.minTail ? Math.min(SPIN.maxDur, tail - SPIN.rise - SPIN.back) : 0;
+  const spin0 = spinDur > 0 ? climax + SPIN.rise : null;
+  const spin1 = spinDur > 0 ? spin0 + spinDur : null;
+
   return {
     orbit0,
     fpv0,
@@ -116,6 +149,8 @@ export function buildTimeline(cues = null) {
     cut,
     lineup0,
     climax,
+    spin0,
+    spin1,
     end,
     total: end + 0.6,
     anthemStart,
@@ -535,7 +570,37 @@ export function lineupPose(t, tl, out) {
   out.fov = 30;
   out.roll = 0;
   out.bank = 0;
-  if (t > dollyEnd) {
+  if (t > dollyEnd && tl.spin0 != null) {
+    const s = t - dollyEnd;
+    const dur = tl.spin1 - tl.spin0;
+    // lift to the centre circle, nose coming up
+    const up = easeInOut(s / SPIN.rise);
+    // the dolly looks south-south-east: the turn starts from that heading and comes back to it
+    const yaw0 = Math.atan2(0.9, LINEUP.z - camZ);
+    const turn = spinEase((s - (SPIN.rise - SPIN.lead)) / (dur + SPIN.lead));
+    const yaw = yaw0 + turn * Math.PI * 2;
+    const pitch = SPIN.pitch * smooth(0, SPIN.rise, s);
+    const sy = lerp(SPIN.y0, SPIN.y1, clamp01((s - SPIN.rise) / dur));
+    // (height first: the lens clears the players' heads before it crosses their line)
+    out.pos.set(lerp(out.pos.x, SPIN.x, up), lerp(out.pos.y, sy, smooth(0, SPIN.rise * 0.7, s)), lerp(out.pos.z, SPIN.z, up));
+    _w.set(
+      out.pos.x + Math.sin(yaw) * Math.cos(pitch) * SPIN.dist,
+      out.pos.y + Math.sin(pitch) * SPIN.dist,
+      out.pos.z + Math.cos(yaw) * Math.cos(pitch) * SPIN.dist
+    );
+    out.look.lerp(_w, up);
+    out.fov = lerp(30, SPIN.fov, up);
+    // ...and back to the wide shot behind the line, with the slow push-in until the fade
+    const sb = t - tl.spin1;
+    if (sb > 0) {
+      const c = easeInOut(sb / SPIN.back);
+      const push = clamp01(sb / Math.max(1, tl.end - tl.spin1));
+      const pe = push * push * (3 - 2 * push);
+      out.pos.lerp(_v.set(0, lerp(9.5, 6.6, pe), lerp(-28.5, -21.5, pe)), c);
+      out.look.lerp(_w.set(0, lerp(2.4, 1.7, pe), 2.0), c);
+      out.fov = lerp(SPIN.fov, 47, c);
+    }
+  } else if (t > dollyEnd) {
     // Crane up & back over ~3.6 s, then a slow push-in until the fade
     const c = easeInOut((t - dollyEnd) / 3.6);
     const push = clamp01((t - dollyEnd - 3.6) / Math.max(1, tl.end - dollyEnd - 3.6));
@@ -562,7 +627,7 @@ export function cameraAt(t, tl, fpv, out) {
     out.shot = 'walkout';
   } else {
     lineupPose(t, tl, out);
-    out.shot = t < tl.climax ? 'lineup' : 'wide';
+    out.shot = t < tl.climax ? 'lineup' : tl.spin0 != null && t < tl.spin1 + SPIN.back * 0.5 ? 'spin' : 'wide';
   }
   return out;
 }

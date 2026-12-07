@@ -4,7 +4,10 @@
 //            ├─ [DOF]    half-res CoC prep ─► half-res bokeh gather ─► full-res composite
 //            ├─ [bloom]  half-res threshold ─► dual-filter down/up chain
 //            ├─ [flare]  N×1 depth-occlusion probe ─► half-res ghosts / starburst / anamorphic streak
-//            └─ final:   camera motion blur (depth reprojection) + bloom + flare + chromatic
+//            ├─ [lens]   'high' only: half-res bright pass of the light sources in frame (lamps, pyro)
+//            │           ─► horizontal-only down/up chain (anamorphic streaks)
+//            │           ─► wide dual-filter chain (veiling glare: the milky haze a lamp throws over the frame)
+//            └─ final:   camera motion blur (depth reprojection) + bloom + flare + lens + chromatic
 //                        aberration + vignette + exposure flash ─► ACES + sRGB (same as the
 //                        renderer's own output) + grain / dither ─► screen
 //
@@ -34,7 +37,9 @@ const MAX_DOF_SAMPLES = 32;
 // final pass upscales it to the canvas. 1.5 instead of 2 on Retina / 4K screens shades ~44% fewer
 // pixels; under bloom, grading and MSAA the difference is hard to spot.
 const QUALITY = Object.freeze({
-  high: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 24, pixelRatioCap: 1.5 },
+  // lens: the strong-device look (anamorphic streaks, rich lens flares, veiling glare, oval bokeh);
+  // the first automatic step down ('medium') already drops it
+  high: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 24, pixelRatioCap: 1.5, lens: true },
   medium: { samples: 4, bloomLevels: 5, mbSamples: 8, dofSamples: 16, pixelRatioCap: 1.35 },
   low: { samples: 2, bloomLevels: 4, mbSamples: 6, dofSamples: 12, pixelRatioCap: 1.25 },
   // last automatic step (phones still slow on 'low'): the scene at 1x DPR, a shorter bloom chain
@@ -44,6 +49,27 @@ const QUALITY_ORDER = ['high', 'medium', 'low', 'lite', 'off'];
 const OFF_STAGES = 2; // automatic steps after 'off' (see _watchPerfOff)
 const AUTO_MEMORY_KEY = 'hwg-gfx-auto';
 const AUTO_MEMORY_DAYS = 21;
+
+// Lens package ('high'): what counts as a light source in the HDR frame and how the glass answers it.
+// Normal play tops out near 2 (white kits, lines); lamp heads sit at ~5.5, pyro and speculars above.
+export const LENS_TUNING = {
+  THRESHOLD: 2.5, // HDR level above which a pixel is a light source
+  CAP: 7, // soft cap after the threshold: a specular spark (hundreds) streaks like a lamp, not a laser
+  STREAK_LEVELS: 6, // horizontal halvings: the streak reaches ~1/3 of the frame width
+  STREAK_STRETCH: 0.8, // how much of each wider level survives on the way up (longer tails)
+  STREAK_GAIN: 1.7,
+  STREAK_GAIN_PLAY: 0.6, // share of the gain outside cinematic shots
+  STREAK_TINT: [0.34, 0.62, 1.55], // coating blue
+  STREAK_TINT_MIX: 0.72, // rest keeps the lamp's own colour (amber roof lamps, red flares)
+  VEIL_LEVELS: 6, // quarter res down to 1/128: the widest level spans the frame
+  VEIL_SPREAD: 1.6, // each wider level weighs this much more: the haze is the far tail, not a second bloom
+  VEIL_GAIN: 0.45,
+  VEIL_MAX: 0.1, // the haze never adds more than this (linear, before tone mapping)
+  VEIL_GAIN_PLAY: 0.6,
+  BOKEH_SQUEEZE: 0.62, // oval (anamorphic) bokeh: horizontal radius of the blur disc
+  FLARE_PLAY: 0.4, // lens flare strength in play (0.22 without the package)
+  GHOSTS_PLAY: 0.6,
+};
 
 const clamp = THREE.MathUtils.clamp;
 const smoothstep = (a, b, x) => {
@@ -167,7 +193,17 @@ uniform float uAspect;
 uniform float uStrength;
 uniform float uStreak;
 uniform float uGhosts;
+uniform float uRich;
 varying vec2 vUv;
+// 'high' lens package: big faint iris ghosts with a rainbow rim
+const float HK[4] = float[4](0.62, 1.42, 1.72, 2.12);
+const float HR[4] = float[4](0.05, 0.11, 0.07, 0.17);
+float irisDist(vec2 p) {
+  // hexagon (six aperture blades), slightly turned
+  p = mat2(0.9659, -0.2588, 0.2588, 0.9659) * p;
+  p = abs(p);
+  return max(p.x * 0.866 + p.y * 0.5, p.y);
+}
 const float GK[6] = float[6](0.42, 1.28, 1.55, 1.9, 2.35, 0.8);
 const float GR[6] = float[6](0.022, 0.055, 0.016, 0.085, 0.035, 0.012);
 const vec3 GT[6] = vec3[6](
@@ -202,6 +238,24 @@ void main() {
     }
     // faint halo ring around the lamp
     col += lc * vec3(0.6, 0.8, 1.0) * exp(-pow((r - 0.16) / 0.018, 2.0)) * 0.035 * uGhosts;
+    if (uRich > 0.0) {
+      // fine secondary spikes between the six main rays
+      col += lc * pow(abs(cos(ang * 9.0 + 1.1)), 110.0) * exp(-r * 20.0) * 0.16 * uRich;
+      // rainbow halo: the ring splits into colours, brighter on the side away from the frame centre
+      vec3 hr = vec3(0.168, 0.158, 0.148);
+      vec3 halo = exp(-pow((vec3(r) - hr) / 0.011, vec3(2.0)));
+      float side = 0.55 + 0.45 * dot(normalize(d + 1e-5), normalize((lp - vec2(0.5)) * asp + 1e-5));
+      col += lc * halo * side * 0.05 * uGhosts * uRich;
+      // iris ghosts: hexagons on the axis, a soft fill and a colour-split rim
+      float off = clamp(length(axis * asp) * 2.2, 0.0, 1.0);
+      for (int g = 0; g < 4; g++) {
+        vec2 gp = lp + axis * HK[g];
+        float gd = irisDist((vUv - gp) * asp);
+        float fill = 1.0 - smoothstep(HR[g] * 0.7, HR[g], gd);
+        vec3 rim = exp(-pow((vec3(gd) - HR[g] * vec3(0.97, 0.93, 0.89)) / (HR[g] * 0.05 + 0.001), vec3(2.0)));
+        col += lc * (GT[g + 1] * fill * 0.3 + rim * 0.55) * 0.07 * off * uGhosts * uRich;
+      }
+    }
     acc += col;
   }
   gl_FragColor = vec4(acc * uStrength, 1.0);
@@ -240,6 +294,7 @@ const DOF_BLUR = /* glsl */ `
 uniform sampler2D tSrc;
 uniform vec2 uTexel;
 uniform float uMaxRadius;
+uniform float uSqueeze;
 uniform int uSamples;
 varying vec2 vUv;
 void main() {
@@ -255,7 +310,8 @@ void main() {
     float rr = sqrt(fk / n);
     float a = fk * 2.39996323 + rot;
     float dist = rr * uMaxRadius;
-    vec4 s = texture2D(tSrc, vUv + vec2(cos(a), sin(a)) * dist * uTexel);
+    // uSqueeze < 1: the disc is an upright oval (anamorphic bokeh)
+    vec4 s = texture2D(tSrc, vUv + vec2(cos(a) * uSqueeze, sin(a)) * dist * uTexel);
     float w = clamp(s.a * uMaxRadius - dist + 1.0, 0.0, 1.0) * clamp(rc - dist + 1.0, 0.0, 1.0);
     acc += s.rgb * w;
     wsum += w;
@@ -282,6 +338,61 @@ void main() {
   gl_FragColor = vec4(mix(sharp, b * 0.25, smoothstep(0.04, 0.3, c)), 1.0);
 }`;
 
+// Lens bright pass: only real light sources survive (lamp heads, pyro, hot speculars), anti-firefly weighted.
+const LENS_PREFILTER = /* glsl */ `
+${SAFE_FN}
+uniform sampler2D tSrc;
+uniform vec2 uTexel;
+uniform float uThreshold;
+uniform float uCap;
+varying vec2 vUv;
+float bright(vec3 c) { return max(c.r, max(c.g, c.b)); }
+void main() {
+  vec3 a = safe3(texture2D(tSrc, vUv + vec2(-uTexel.x, -uTexel.y)).rgb);
+  vec3 b = safe3(texture2D(tSrc, vUv + vec2( uTexel.x, -uTexel.y)).rgb);
+  vec3 c = safe3(texture2D(tSrc, vUv + vec2(-uTexel.x,  uTexel.y)).rgb);
+  vec3 d = safe3(texture2D(tSrc, vUv + vec2( uTexel.x,  uTexel.y)).rgb);
+  float wa = 1.0 / (1.0 + bright(a));
+  float wb = 1.0 / (1.0 + bright(b));
+  float wc = 1.0 / (1.0 + bright(c));
+  float wd = 1.0 / (1.0 + bright(d));
+  vec3 col = (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
+  float br = bright(col);
+  col *= max(br - uThreshold, 0.0) / max(br, 1e-4);
+  float m = bright(col);
+  col *= uCap / max(uCap, m);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+// Anamorphic streak: blur along x only. Each level halves the width (height stays), so six levels
+// reach across a third of the frame for a handful of taps.
+const STREAK_DOWN = /* glsl */ `
+uniform sampler2D tSrc;
+uniform float uTexelX;
+varying vec2 vUv;
+void main() {
+  vec3 s = texture2D(tSrc, vUv - vec2(uTexelX * 5.0, 0.0)).rgb;
+  s += texture2D(tSrc, vUv - vec2(uTexelX * 3.0, 0.0)).rgb * 2.0;
+  s += texture2D(tSrc, vUv - vec2(uTexelX, 0.0)).rgb * 3.0;
+  s += texture2D(tSrc, vUv + vec2(uTexelX, 0.0)).rgb * 3.0;
+  s += texture2D(tSrc, vUv + vec2(uTexelX * 3.0, 0.0)).rgb * 2.0;
+  s += texture2D(tSrc, vUv + vec2(uTexelX * 5.0, 0.0)).rgb;
+  gl_FragColor = vec4(s / 12.0, 1.0);
+}`;
+
+const STREAK_UP = /* glsl */ `
+uniform sampler2D tLow;
+uniform sampler2D tHigh;
+uniform float uTexelX;
+uniform float uStretch;
+varying vec2 vUv;
+void main() {
+  vec3 lo = texture2D(tLow, vUv - vec2(uTexelX * 1.5, 0.0)).rgb * 0.25;
+  lo += texture2D(tLow, vUv).rgb * 0.5;
+  lo += texture2D(tLow, vUv + vec2(uTexelX * 1.5, 0.0)).rgb * 0.25;
+  gl_FragColor = vec4(mix(texture2D(tHigh, vUv).rgb, lo, uStretch), 1.0);
+}`;
+
 const FINAL = /* glsl */ `
 #include <tonemapping_pars_fragment>
 ${SAFE_FN}
@@ -289,6 +400,14 @@ uniform sampler2D tBase;
 uniform sampler2D tDepth;
 uniform sampler2D tBloom;
 uniform sampler2D tFlare;
+uniform sampler2D tStreak;
+uniform sampler2D tVeil;
+uniform float uLens;
+uniform float uStreakAmt;
+uniform float uStreakMix;
+uniform vec3 uStreakTint;
+uniform float uVeil;
+uniform float uVeilMax;
 uniform mat4 uInvViewProj;
 uniform mat4 uPrevViewProj;
 uniform float uMotion;
@@ -350,6 +469,16 @@ void main() {
   }
   if (uBloom > 0.0) col += texture2D(tBloom, vUv).rgb * uBloom;
   if (uFlareOn > 0.0) col += texture2D(tFlare, vUv).rgb;
+  if (uLens > 0.0) {
+    // anamorphic streak: mostly the coating's blue, a share of the lamp's own colour
+    vec3 st = texture2D(tStreak, vUv).rgb;
+    float sl = max(st.r, max(st.g, st.b));
+    col += mix(st, sl * uStreakTint, uStreakMix) * uStreakAmt;
+    // veiling glare: stray light inside the lens lifts the whole frame around a lamp
+    // (soft ceiling: a whole bank of lamps hazes the sky, it does not turn it grey)
+    vec3 vl = texture2D(tVeil, vUv).rgb * uVeil;
+    col += vl / (1.0 + max(vl.r, max(vl.g, vl.b)) / uVeilMax);
+  }
   col = col * uExposure + uLift;
   if (uSat != 1.0 || uTint != vec3(1.0)) {
     float gl = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -447,6 +576,14 @@ export class PostFX {
     if (q === 'auto') this._restoreAutoLevel();
     if (!this.supported) this.quality = 'off';
     this.onQualityChange = null;
+    // lens package: automatic on 'high'; URL ?lens=off | on (on = also below 'high') for testing
+    this.lensMode = 'auto';
+    try {
+      const p = new URLSearchParams(window.location.search).get('lens');
+      if (p === 'on' || p === 'off') this.lensMode = p;
+    } catch {
+      /* no location */
+    }
 
     // driving state
     this.cameraController = null;
@@ -534,6 +671,20 @@ export class PostFX {
         uStrength: { value: 0 },
         uStreak: { value: 1 },
         uGhosts: { value: 1 },
+        uRich: { value: 0 },
+      }),
+      lensPre: makeMaterial(LENS_PREFILTER, {
+        tSrc: { value: null },
+        uTexel: { value: new THREE.Vector2() },
+        uThreshold: { value: LENS_TUNING.THRESHOLD },
+        uCap: { value: LENS_TUNING.CAP },
+      }),
+      streakDown: makeMaterial(STREAK_DOWN, { tSrc: { value: null }, uTexelX: { value: 0 } }),
+      streakUp: makeMaterial(STREAK_UP, {
+        tLow: { value: null },
+        tHigh: { value: null },
+        uTexelX: { value: 0 },
+        uStretch: { value: LENS_TUNING.STREAK_STRETCH },
       }),
       dofPrep: makeMaterial(DOF_PREP, {
         tColor: { value: null },
@@ -546,6 +697,7 @@ export class PostFX {
         tSrc: { value: null },
         uTexel: { value: new THREE.Vector2() },
         uMaxRadius: { value: 8 },
+        uSqueeze: { value: 1 },
         uSamples: { value: 24 },
       }),
       dofComposite: makeMaterial(DOF_COMPOSITE, {
@@ -561,6 +713,14 @@ export class PostFX {
         tDepth: { value: null },
         tBloom: { value: null },
         tFlare: { value: null },
+        tStreak: { value: null },
+        tVeil: { value: null },
+        uLens: { value: 0 },
+        uStreakAmt: { value: 0 },
+        uStreakMix: { value: LENS_TUNING.STREAK_TINT_MIX },
+        uStreakTint: { value: new THREE.Vector3(...LENS_TUNING.STREAK_TINT) },
+        uVeil: { value: 0 },
+        uVeilMax: { value: LENS_TUNING.VEIL_MAX },
         uInvViewProj: { value: new THREE.Matrix4() },
         uPrevViewProj: { value: new THREE.Matrix4() },
         uMotion: { value: 0 },
@@ -673,6 +833,12 @@ export class PostFX {
     return this.quality;
   }
 
+  /** Whether the lens package (anamorphic streaks, rich flares, veiling glare, oval bokeh) draws this frame. */
+  lensActive() {
+    if (!this.enabled || this.quality === 'off' || !this.supported || this.lensMode === 'off') return false;
+    return this.lensMode === 'on' || Boolean(QUALITY[this.quality]?.lens);
+  }
+
   /** Debug / tests: force effect amounts, e.g. { motion: 0.8, dof: 1, cinematic: 1, focus: 6 }. {} clears. */
   setForced(forced = {}) {
     this._forced = forced || {};
@@ -699,6 +865,7 @@ export class PostFX {
       flareLights: this._lights.length,
       flareStrength: +(this.final?.flare ?? 0).toFixed(3),
       bloom: +(this.final?.bloom ?? 0).toFixed(3),
+      lens: this.lensActive(),
       size: this.targets ? [this.targets.w, this.targets.h] : null,
     };
   }
@@ -730,7 +897,8 @@ export class PostFX {
     this._ensureTargets();
     const T = this.targets;
     const cfg = QUALITY[this.quality];
-    const fx = this._computeAmounts(camera, step);
+    const lens = Boolean(T.streak);
+    const fx = this._computeAmounts(camera, step, lens);
     this.final = fx;
 
     const prevAutoClear = renderer.autoClear;
@@ -765,6 +933,7 @@ export class PostFX {
       blur.uniforms.tSrc.value = T.dofA.texture;
       blur.uniforms.uTexel.value.set(1 / T.hw, 1 / T.hh);
       blur.uniforms.uMaxRadius.value = Math.max(2, T.hh * 0.016);
+      blur.uniforms.uSqueeze.value = lens ? LENS_TUNING.BOKEH_SQUEEZE : 1;
       blur.uniforms.uSamples.value = cfg.dofSamples;
       this._pass(blur, T.dofB);
       const comp = this.mat.dofComposite;
@@ -803,6 +972,48 @@ export class PostFX {
       bloomTex = T.bloom[0].texture;
     }
 
+    // 3b. lens: the light sources in frame -> anamorphic streaks + veiling glare
+    let lensOn = 0;
+    if (lens && (fx.streakAmt > 0.001 || fx.veil > 0.0005)) {
+      const pre = this.mat.lensPre;
+      pre.uniforms.tSrc.value = base;
+      pre.uniforms.uTexel.value.set(1 / T.w, 1 / T.h);
+      this._pass(pre, T.streak[0]);
+      const sd = this.mat.streakDown;
+      for (let i = 1; i < T.streak.length; i++) {
+        const src = T.streak[i - 1];
+        sd.uniforms.tSrc.value = src.texture;
+        sd.uniforms.uTexelX.value = 1 / src.width;
+        this._pass(sd, T.streak[i]);
+      }
+      const su = this.mat.streakUp;
+      let low = T.streak[T.streak.length - 1];
+      for (let i = T.streak.length - 2; i >= 0; i--) {
+        su.uniforms.tLow.value = low.texture;
+        su.uniforms.tHigh.value = T.streak[i].texture;
+        su.uniforms.uTexelX.value = 1 / low.width;
+        this._pass(su, T.streakUp[i]);
+        low = T.streakUp[i];
+      }
+      const down = this.mat.down;
+      for (let i = 0; i < T.veil.length; i++) {
+        const src = i === 0 ? T.streak[0] : T.veil[i - 1];
+        down.uniforms.tSrc.value = src.texture;
+        down.uniforms.uTexel.value.set(1 / src.width, 1 / src.height);
+        this._pass(down, T.veil[i]);
+      }
+      const up = this.mat.up;
+      // gathered into level 1 (1/8 res): level 0 only feeds the chain, so the lamp's own core stays out
+      for (let i = T.veil.length - 1; i > 1; i--) {
+        const src = T.veil[i];
+        up.uniforms.tSrc.value = src.texture;
+        up.uniforms.uTexel.value.set(1 / src.width, 1 / src.height);
+        up.uniforms.uWeight.value = LENS_TUNING.VEIL_SPREAD;
+        this._pass(up, T.veil[i - 1]);
+      }
+      lensOn = 1;
+    }
+
     // 4. lens flare
     let flareOn = 0;
     if (fx.flare > 0.005 && this._lights.length > 0) {
@@ -832,6 +1043,7 @@ export class PostFX {
       fl.uniforms.uStrength.value = fx.flare;
       fl.uniforms.uStreak.value = fx.streak;
       fl.uniforms.uGhosts.value = fx.ghosts / Math.sqrt(Math.max(1, n * 0.5));
+      fl.uniforms.uRich.value = lens ? 1 : 0;
       this._pass(fl, T.flare);
       flareOn = 1;
     }
@@ -851,6 +1063,11 @@ export class PostFX {
     const wg = this.weatherGrade;
     fu.uBloom.value = fx.bloom * wg.bloom;
     fu.uFlareOn.value = flareOn;
+    fu.uLens.value = lensOn;
+    fu.tStreak.value = lensOn ? T.streakUp[0].texture : this._blackTex;
+    fu.tVeil.value = lensOn ? T.veil[1].texture : this._blackTex;
+    fu.uStreakAmt.value = fx.streakAmt;
+    fu.uVeil.value = fx.veil;
     fu.uCA.value = fx.ca;
     fu.uVignette.value = fx.vignette;
     fu.uExposure.value = fx.exposure * wg.exposure;
@@ -922,7 +1139,8 @@ export class PostFX {
     const scale = Math.min(1, cfg.pixelRatioCap / pr);
     const w = Math.max(2, Math.round(this._size.x * scale));
     const h = Math.max(2, Math.round(this._size.y * scale));
-    const key = `${w}x${h}:${this.quality}`;
+    const lens = this.lensActive();
+    const key = `${w}x${h}:${this.quality}:${lens ? 1 : 0}`;
     if (key === this._targetKey && this.targets) return;
     this._disposeTargets();
     this._targetKey = key;
@@ -949,12 +1167,32 @@ export class PostFX {
       flare: makeTarget(hw, hh),
       flareVis: makeTarget(MAX_LIGHTS, 1, { filter: THREE.NearestFilter }),
     };
+    if (lens) {
+      // streak: half height, the width halves per level; streakUp: the way back up (one target per level)
+      const streak = [];
+      const streakUp = [];
+      let sw = hw;
+      for (let i = 0; i < LENS_TUNING.STREAK_LEVELS; i++) {
+        streak.push(makeTarget(sw, hh));
+        if (i < LENS_TUNING.STREAK_LEVELS - 1) streakUp.push(makeTarget(sw, hh));
+        sw = Math.max(1, Math.round(sw / 2));
+      }
+      const veil = [];
+      let vw = Math.max(1, Math.round(hw / 2));
+      let vh = Math.max(1, Math.round(hh / 2));
+      for (let i = 0; i < LENS_TUNING.VEIL_LEVELS; i++) {
+        veil.push(makeTarget(vw, vh));
+        vw = Math.max(1, Math.round(vw / 2));
+        vh = Math.max(1, Math.round(vh / 2));
+      }
+      Object.assign(this.targets, { streak, streakUp, veil });
+    }
   }
 
   _disposeTargets() {
     const T = this.targets;
     if (!T) return;
-    for (const rt of [T.scene, T.comp, T.dofA, T.dofB, T.flare, T.flareVis, ...T.bloom]) {
+    for (const rt of [T.scene, T.comp, T.dofA, T.dofB, T.flare, T.flareVis, ...T.bloom, ...(T.streak || []), ...(T.streakUp || []), ...(T.veil || [])]) {
       rt.depthTexture?.dispose();
       rt.dispose();
     }
@@ -983,6 +1221,7 @@ export class PostFX {
       if (shot === 'orbit') Object.assign(out, { cinematic: 0.75, dof: 0 });
       else if (shot === 'fpv') Object.assign(out, { cinematic: 0.85, dof: 0 });
       else if (shot === 'walkout' || shot === 'lineup') Object.assign(out, { cinematic: 1, dof: 1 });
+      else if (shot === 'spin') Object.assign(out, { cinematic: 1, dof: 0 }); // the look round the bowl: lamps in the lens
       else if (shot === 'wide') Object.assign(out, { cinematic: 0.85, dof: 0.3 });
       else if (c.cinematic.steer) Object.assign(out, { cinematic: 0.45, dof: 0.22 }); // our throw-in / corner: the play in front stays legible
       else Object.assign(out, { cinematic: 0.8, dof: 0.5 });
@@ -1117,7 +1356,7 @@ export class PostFX {
     if (Number.isFinite(F.motion)) this.motionGate = F.motion;
   }
 
-  _computeAmounts(camera, step) {
+  _computeAmounts(camera, step, lens = false) {
     const cin = this.cinematic;
     const flash = this.flash;
     const F = this._forced;
@@ -1138,6 +1377,19 @@ export class PostFX {
     out.flare = (0.22 + 0.78 * cin) * (1 + 0.6 * flash);
     out.streak = 0.55 + 0.45 * cin;
     out.ghosts = 0.35 + 0.65 * cin;
+    out.streakAmt = 0;
+    out.veil = 0;
+    if (lens) {
+      const L = LENS_TUNING;
+      out.flare = (L.FLARE_PLAY + (1 - L.FLARE_PLAY) * cin) * (1 + 0.6 * flash);
+      out.ghosts = L.GHOSTS_PLAY + (1 - L.GHOSTS_PLAY) * cin;
+      out.streakAmt = L.STREAK_GAIN * (L.STREAK_GAIN_PLAY + (1 - L.STREAK_GAIN_PLAY) * cin) * (1 + 0.5 * flash);
+      out.veil = L.VEIL_GAIN * (L.VEIL_GAIN_PLAY + (1 - L.VEIL_GAIN_PLAY) * cin);
+      // the image streak carries the lamps now: the drawn one stays as its thin bright core
+      out.streak *= 0.5;
+      if (Number.isFinite(F.streak)) out.streakAmt = F.streak;
+      if (Number.isFinite(F.veil)) out.veil = F.veil;
+    }
     if (Number.isFinite(F.flare)) out.flare = F.flare;
     this._collectLights(camera, out.flare > 0.005);
     return out;

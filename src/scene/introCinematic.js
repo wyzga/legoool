@@ -2,7 +2,8 @@
 //   A  establishing orbit over the night stadium (fans streaming to the main gate below)
 //   B  FPV drone dive: main gate → past the Okrąglak → over its roof → corner gap → pitch → tunnel
 //   C  walkout: referee + both drafted sixes walk out of the inflatable tunnel in two columns
-//   D  anthem lineup facing the main stand: slow dolly across the faces, crane to wide on the climax
+//   D  anthem lineup facing the main stand: slow dolly across the faces; on the climax a full look round
+//      the bowl from the centre circle (stands, roof, floodlights, fireworks), then the wide shot
 //   E  fade to black → match players at kickoff, cutaway on → fade in, normal kickoff
 // All along: eight fans in red hold a giant red flag with the white star over the centre circle
 // (introFlag.js), nearly still at first and billowing in waves while the anthem plays.
@@ -489,7 +490,8 @@ export class IntroCinematic {
     const pyro = this.world?.pyro;
     if (pyro) {
       const orbit = t >= 0.4 && t < tl.fpv0 + (tl.fpv1 - tl.fpv0) * 0.55;
-      const on = orbit || (t >= tl.climax - 0.3 && t < tl.climax + 6.5);
+      // (through the whole look round the bowl, when the intro has one: introShots.js SPIN)
+      const on = orbit || (t >= tl.climax - 0.3 && t < Math.max(tl.climax + 6.5, (tl.spin1 ?? 0) - 0.4));
       if (on !== pyro.fireworksOn) pyro.setFireworks(on, { height: orbit ? 'low' : 'high' });
     }
 
