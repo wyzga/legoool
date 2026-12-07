@@ -76,6 +76,22 @@ export const OBJECT_BLUR_TUNING = {
   FIGURE_TOP: 1.85, // ...to here
 };
 
+// Light shafts ('high'): the air between a lamp and the lens is lit, more so in rain, snow and mist. Every
+// pixel looks along the line to each lamp in frame through the frame's light sources (the lens bright pass):
+// where a lamp shines through, the pixel takes a share of its light; where a player, the goal or the roof
+// stands in front of the lamp, the line stays dark. The result is rays fanning out from the lamps with the
+// silhouettes of whatever blocks them cut into the haze. Lamps outside the frame give none (the high match
+// camera mostly looks under them; film cameras, replays, set pieces and the low camera see them).
+export const SHAFT_TUNING = {
+  LIGHTS: 4, // lamps that get shafts (the strongest in frame)
+  SAMPLES: 22,
+  REACH: 0.85, // how far from a lamp its shafts run (frame heights)
+  DECAY: 0.955, // weight of each further sample towards the lamp
+  FALLOFF: 1.7, // fade with the distance from the lamp
+  GAIN: 0.9, // at full weather (mist) under a film camera...
+  GAIN_PLAY: 0.6, // ...share of it in normal play
+};
+
 // Lens package ('high'): what counts as a light source in the HDR frame and how the glass answers it.
 // Normal play tops out near 2 (white kits, lines); lamp heads sit at ~5.5, pyro and speculars above.
 export const LENS_TUNING = {
@@ -364,6 +380,42 @@ void main() {
   gl_FragColor = vec4(mix(sharp, b * 0.25, smoothstep(0.04, 0.3, c)), 1.0);
 }`;
 
+// Light shafts (SHAFT_TUNING): march from the pixel towards each lamp through the bright-pass picture
+const SHAFT = /* glsl */ `
+#define SHAFT_N ${22}
+uniform sampler2D tSrc;
+uniform vec4 uLights[4]; // u, v, strength
+uniform int uCount;
+uniform float uAspect;
+uniform float uTime;
+uniform float uReach;
+uniform float uDecay;
+uniform float uFalloff;
+varying vec2 vUv;
+float shaftNoise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+  vec3 acc = vec3(0.0);
+  float j = shaftNoise(gl_FragCoord.xy + fract(uTime * 7.31) * 53.0);
+  for (int l = 0; l < 4; l++) {
+    if (l >= uCount) break;
+    vec2 toL = uLights[l].xy - vUv;
+    float dist = length(toL * vec2(uAspect, 1.0));
+    vec2 st = toL * min(1.0, uReach / max(dist, 1e-4)) / float(SHAFT_N);
+    vec2 p = vUv + st * j;
+    float w = 1.0;
+    float wsum = 0.0;
+    vec3 s = vec3(0.0);
+    for (int i = 0; i < SHAFT_N; i++) {
+      s += texture2D(tSrc, p).rgb * w;
+      wsum += w;
+      w *= uDecay;
+      p += st;
+    }
+    acc += s / wsum * uLights[l].z * exp(-dist * uFalloff);
+  }
+  gl_FragColor = vec4(acc, 1.0);
+}`;
+
 // Lens bright pass: only real light sources survive (lamp heads, pyro, hot speculars), anti-firefly weighted.
 const LENS_PREFILTER = /* glsl */ `
 ${SAFE_FN}
@@ -434,6 +486,8 @@ uniform float uStreakMix;
 uniform vec3 uStreakTint;
 uniform float uVeil;
 uniform float uVeilMax;
+uniform sampler2D tShaft;
+uniform float uShaft;
 uniform mat4 uInvViewProj;
 uniform mat4 uPrevViewProj;
 uniform float uMotion;
@@ -555,6 +609,7 @@ void main() {
   }
   if (uBloom > 0.0) col += texture2D(tBloom, vUv).rgb * uBloom;
   if (uFlareOn > 0.0) col += texture2D(tFlare, vUv).rgb;
+  if (uShaft > 0.0) col += texture2D(tShaft, vUv).rgb * uShaft; // light shafts (SHAFT_TUNING)
   if (uLens > 0.0) {
     // anamorphic streak: mostly the coating's blue, a share of the lamp's own colour
     vec3 st = texture2D(tStreak, vUv).rgb;
@@ -688,8 +743,11 @@ export class PostFX {
     this._focusOverride = null; // { target, strength }
     this._grade = { sat: 1, tint: new THREE.Vector3(1, 1, 1), wantSat: 1, wantTint: new THREE.Vector3(1, 1, 1), rate: 6 };
     // Weather base grade (scene/weather.js): stacks under setGrade(), which super / hyper shots reset
-    this.weatherGrade = { sat: 1, tint: new THREE.Vector3(1, 1, 1), exposure: 1, bloom: 1 };
-    this._forced = {}; // debug: { motion, dof, flare, cinematic, objBlur }
+    // (shaft: how much the air shows the lamps' light, 0..1: weather.js)
+    this.weatherGrade = { sat: 1, tint: new THREE.Vector3(1, 1, 1), exposure: 1, bloom: 1, shaft: 0 };
+    this.shaftOn = 0;
+    this._forced = {}; // debug: { motion, dof, flare, cinematic, objBlur, shaft }
+    this._shaftLights = [];
     // object motion blur: key -> where it is this frame and where it was drawn last frame (trackMotion)
     this._mo = new Map();
     this._moList = [];
@@ -771,6 +829,16 @@ export class PostFX {
         uThreshold: { value: LENS_TUNING.THRESHOLD },
         uCap: { value: LENS_TUNING.CAP },
       }),
+      shaft: makeMaterial(SHAFT, {
+        tSrc: { value: null },
+        uLights: { value: Array.from({ length: 4 }, () => new THREE.Vector4(-1, -1, 0, 0)) },
+        uCount: { value: 0 },
+        uAspect: { value: 1 },
+        uTime: { value: 0 },
+        uReach: { value: SHAFT_TUNING.REACH },
+        uDecay: { value: SHAFT_TUNING.DECAY },
+        uFalloff: { value: SHAFT_TUNING.FALLOFF },
+      }),
       streakDown: makeMaterial(STREAK_DOWN, { tSrc: { value: null }, uTexelX: { value: 0 } }),
       streakUp: makeMaterial(STREAK_UP, {
         tLow: { value: null },
@@ -813,6 +881,8 @@ export class PostFX {
         uStreakTint: { value: new THREE.Vector3(...LENS_TUNING.STREAK_TINT) },
         uVeil: { value: 0 },
         uVeilMax: { value: LENS_TUNING.VEIL_MAX },
+        tShaft: { value: null },
+        uShaft: { value: 0 },
         uInvViewProj: { value: new THREE.Matrix4() },
         uPrevViewProj: { value: new THREE.Matrix4() },
         uMotion: { value: 0 },
@@ -1090,6 +1160,7 @@ export class PostFX {
       flareStrength: +(this.final?.flare ?? 0).toFixed(3),
       bloom: +(this.final?.bloom ?? 0).toFixed(3),
       lens: this.lensActive(),
+      shaft: this.shaftOn ? +(this.final?.shaft ?? 0).toFixed(3) : 0,
       size: this.targets ? [this.targets.w, this.targets.h] : null,
     };
   }
@@ -1200,7 +1271,8 @@ export class PostFX {
 
     // 3b. lens: the light sources in frame -> anamorphic streaks + veiling glare
     let lensOn = 0;
-    if (lens && (fx.streakAmt > 0.001 || fx.veil > 0.0005)) {
+    const shafts = lens && fx.shaft > 0.001 && this._lights.length > 0;
+    if (lens && (fx.streakAmt > 0.001 || fx.veil > 0.0005 || shafts)) {
       const pre = this.mat.lensPre;
       pre.uniforms.tSrc.value = base;
       pre.uniforms.uTexel.value.set(1 / T.w, 1 / T.h);
@@ -1239,6 +1311,27 @@ export class PostFX {
       }
       lensOn = 1;
     }
+    // 3c. light shafts from the lamps in frame, through the same bright pass
+    if (shafts) {
+      const sh = this.mat.shaft;
+      const su2 = sh.uniforms;
+      const top = this._shaftLights;
+      top.length = 0;
+      for (const L of this._lights) top.push(L);
+      top.sort((a, b) => b.k - a.k);
+      const n = Math.min(SHAFT_TUNING.LIGHTS, top.length);
+      for (let i = 0; i < 4; i++) {
+        const L = i < n ? top[i] : null;
+        if (L) su2.uLights.value[i].set(L.u, L.v, L.k, 0);
+        else su2.uLights.value[i].set(-1, -1, 0, 0);
+      }
+      su2.tSrc.value = T.streak[0].texture;
+      su2.uCount.value = n;
+      su2.uAspect.value = camera.aspect;
+      su2.uTime.value = this.time;
+      this._pass(sh, T.shaft);
+    }
+    this.shaftOn = shafts ? 1 : 0;
 
     // 4. lens flare
     let flareOn = 0;
@@ -1296,6 +1389,8 @@ export class PostFX {
     fu.tVeil.value = lensOn ? T.veil[1].texture : this._blackTex;
     fu.uStreakAmt.value = fx.streakAmt;
     fu.uVeil.value = fx.veil;
+    fu.tShaft.value = shafts ? T.shaft.texture : this._blackTex;
+    fu.uShaft.value = shafts ? fx.shaft : 0;
     fu.uCA.value = fx.ca;
     fu.uVignette.value = fx.vignette;
     fu.uExposure.value = fx.exposure * wg.exposure;
@@ -1413,7 +1508,7 @@ export class PostFX {
         vw = Math.max(1, Math.round(vw / 2));
         vh = Math.max(1, Math.round(vh / 2));
       }
-      Object.assign(this.targets, { streak, streakUp, veil });
+      Object.assign(this.targets, { streak, streakUp, veil, shaft: makeTarget(hw, hh) });
     }
   }
 
@@ -1451,6 +1546,7 @@ export class PostFX {
       else if (shot === 'walkout' || shot === 'lineup') Object.assign(out, { cinematic: 1, dof: 1 });
       else if (shot === 'spin') Object.assign(out, { cinematic: 1, dof: 0 }); // the look round the bowl: lamps in the lens
       else if (shot === 'wide') Object.assign(out, { cinematic: 0.85, dof: 0.3 });
+      else if (shot === 'finale') Object.assign(out, { cinematic: 1, dof: 0 }); // the tilt up to the dragon on the roof
       else if (c.cinematic.steer) Object.assign(out, { cinematic: 0.45, dof: 0.22 }); // our throw-in / corner: the play in front stays legible
       else Object.assign(out, { cinematic: 0.8, dof: 0.5 });
       return out;
@@ -1607,6 +1703,7 @@ export class PostFX {
     out.ghosts = 0.35 + 0.65 * cin;
     out.streakAmt = 0;
     out.veil = 0;
+    out.shaft = 0;
     if (lens) {
       const L = LENS_TUNING;
       out.flare = (L.FLARE_PLAY + (1 - L.FLARE_PLAY) * cin) * (1 + 0.6 * flash);
@@ -1615,11 +1712,13 @@ export class PostFX {
       out.veil = L.VEIL_GAIN * (L.VEIL_GAIN_PLAY + (1 - L.VEIL_GAIN_PLAY) * cin);
       // the image streak carries the lamps now: the drawn one stays as its thin bright core
       out.streak *= 0.5;
+      out.shaft = SHAFT_TUNING.GAIN * (this.weatherGrade.shaft || 0) * (SHAFT_TUNING.GAIN_PLAY + (1 - SHAFT_TUNING.GAIN_PLAY) * cin);
+      if (Number.isFinite(F.shaft)) out.shaft = F.shaft;
       if (Number.isFinite(F.streak)) out.streakAmt = F.streak;
       if (Number.isFinite(F.veil)) out.veil = F.veil;
     }
     if (Number.isFinite(F.flare)) out.flare = F.flare;
-    this._collectLights(camera, out.flare > 0.005);
+    this._collectLights(camera, out.flare > 0.005 || out.shaft > 0.001);
     return out;
   }
 

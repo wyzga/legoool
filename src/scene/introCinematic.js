@@ -19,10 +19,14 @@ import {
   cameraAt,
   CameraSmoother,
   createFpvRig,
+  dragonState,
+  makeDragonState,
   makePose,
   walkerState,
+  FINALE,
   TUNNEL,
 } from './introShots.js';
+import { IntroDragon, loadDragonAsset } from './dragon.js';
 import { GateFans } from './introFans.js';
 import { assignIntroGestures, applyIntroGesture } from './introGestures.js';
 import { IntroFlag } from './introFlag.js';
@@ -34,6 +38,7 @@ import { listGamepads } from '../game/virtualPads.js';
 
 const ANTHEM_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.mp3`;
 const CUES_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.json`;
+const ROAR_URL = `${import.meta.env.BASE_URL}assets/audio/dragon_roar.mp3`;
 
 const PRE_FADE = 0.45; // draft → black
 const START_FADE = 1.1; // black → orbit
@@ -76,6 +81,11 @@ export class IntroCinematic {
 
     this.cues = null;
     this.anthemBuffer = null;
+    // the dragon (dragon.js): optional, the intro simply ends on the anthem's wide shot without it
+    this.dragonAsset = null;
+    this.roarBuffer = null;
+    this.dragon = null;
+    this._dragonState = makeDragonState();
     this._assetsPromise = null;
     this._preload();
 
@@ -104,6 +114,20 @@ export class IntroCinematic {
         if (buf) this.anthemBuffer = buf;
       });
     }
+    if (!this.dragonAsset && !this._dragonLoading) {
+      this._dragonLoading = true;
+      loadDragonAsset(this.world?.gltfLoader).then((asset) => {
+        this._dragonLoading = false;
+        this.dragonAsset = asset || null;
+      });
+    }
+    if (!this.roarBuffer && !this._roarLoading) {
+      this._roarLoading = true;
+      this._loadSound(ROAR_URL).then((buf) => {
+        this._roarLoading = false;
+        if (buf) this.roarBuffer = buf;
+      });
+    }
     return this._assetsPromise;
   }
 
@@ -118,10 +142,14 @@ export class IntroCinematic {
     }
   }
 
-  async _loadAnthem() {
+  _loadAnthem() {
+    return this._loadSound(ANTHEM_URL);
+  }
+
+  async _loadSound(url) {
     const ctx = this.audio?.ctx;
     try {
-      const res = await fetch(ANTHEM_URL, { cache: 'no-cache' });
+      const res = await fetch(url, { cache: 'no-cache' });
       if (!res.ok || isHtmlResponse(res)) return null;
       if (!ctx) return 'html'; // play through <audio> instead
       const arr = await res.arrayBuffer();
@@ -153,6 +181,7 @@ export class IntroCinematic {
     this._started = false;
     this._assetsReady = false;
     this._anthemStarted = false;
+    this._roarStarted = false;
     this._climaxFired = false;
     this._anthemCrowd = false;
     this._capKey = null;
@@ -269,7 +298,7 @@ export class IntroCinematic {
     this.realT = 0;
     this._sdt = 1 / 60;
     this.runTime = 0;
-    this.tl = buildTimeline(this.cues);
+    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset) });
     this.smoother.reset();
     this._lineupCaptionAt = this._pickAnthemCaptionTime();
     this._captionList = this._captions();
@@ -313,6 +342,18 @@ export class IntroCinematic {
       console.warn('[Intro] centre flag unavailable:', err);
       this.flag = null;
     }
+    // the dragon: over the roof crown in the opening shots, on the south roof for the finale
+    this.dragon = null;
+    if (this.dragonAsset) {
+      try {
+        this.dragon = new IntroDragon(this.dragonAsset);
+        this.group.add(this.dragon.group, ...this.dragon.extras);
+      } catch (err) {
+        console.warn('[Intro] dragon unavailable:', err);
+        this.dragon = null;
+        this.tl = buildTimeline(this.cues);
+      }
+    }
     this._startAudio();
 
     this.layer?.classList.add('is-letterboxed', 'is-skippable');
@@ -333,6 +374,8 @@ export class IntroCinematic {
     };
     this.walkers?.forEach((w) => show(w.visual.root));
     show(this.gateFans?.group);
+    show(this.dragon?.group);
+    this.dragon?.extras.forEach(show);
     try {
       world.cameraController.update(null, 0);
       world.renderer.compile(world.scene, world.cameraController.camera);
@@ -410,13 +453,18 @@ export class IntroCinematic {
     this.tunnel = null;
     this.flag?.dispose();
     this.flag = null;
+    if (this.dragon) {
+      for (const o of this.dragon.extras) o.parent?.remove(o);
+      this.dragon.dispose();
+      this.dragon = null;
+    }
     this.gateFans?.dispose();
     this.gateFans = null;
     if (this.group) {
       this.group.parent?.remove(this.group);
       this.group = null;
     }
-    this.world?.stadium?.crowd?.setAnthemMode?.(false);
+    this.world?.stadium?.crowd?.setAnthemMode?.(false, { instant: true });
     this.world?.pyro?.clearFireworks?.();
     this._stopAudioNow();
   }
@@ -495,9 +543,22 @@ export class IntroCinematic {
       if (on !== pyro.fireworksOn) pyro.setFireworks(on, { height: orbit ? 'low' : 'high' });
     }
 
-    // Walkers
+    // The dragon: flight, perch, roar and fire (introShots.js dragonState)
+    if (this.dragon) {
+      const ds = dragonState(t, tl, this._dragonState);
+      this.dragon.update(step, ds, this.world?.cameraController?.camera || null);
+      if (tl.finale0 != null && t >= tl.finale0 + FINALE.roarAt && !this._roarStarted) {
+        this._roarStarted = true;
+        this._startRoar();
+        this.world?.stadium?.crowd?.triggerExcitement?.(0.6);
+      }
+    }
+
+    // The stands rise for the anthem: everyone on their feet, scarves stretched overhead, from its
+    // first notes (the anthem may start before the teams walk out) to the end of the intro
     const crowd = this.world?.stadium?.crowd;
-    if (t >= tl.lineup0 - 0.5 && !this._anthemCrowd) {
+    const anthemAt = Math.min(tl.lineup0 - 0.5, (tl.hasCues ? tl.anthemStart : tl.walk0) + 1.2);
+    if (t >= anthemAt && !this._anthemCrowd) {
       this._anthemCrowd = true;
       crowd?.setAnthemMode?.(true);
     }
@@ -797,7 +858,7 @@ export class IntroCinematic {
     if (!A || this._anthemStarted || this.phase !== 'run') return;
     if (!this.anthemBuffer) return; // not there (yet) — retried every frame
     const startAt = tl.hasCues ? tl.anthemStart : tl.walk0;
-    if (this.t < startAt || this.t > tl.end - 3) return;
+    if (this.t < startAt || this.t > tl.wideEnd - 3) return;
     this._anthemStarted = true;
     const offset = Math.max(0, (tl.anthemOffset || 0) + (this.t - startAt));
     if (A.ctx && this.anthemBuffer && this.anthemBuffer !== 'html') {
@@ -812,6 +873,7 @@ export class IntroCinematic {
         g.connect(A.bus);
         src.start(0, Math.min(offset, Math.max(0, this.anthemBuffer.duration - 0.1)));
         A.nodes.push(src, g);
+        A.anthem = g;
         // Duck the crowd bed under the anthem
         if (A.bed) {
           A.bed.g.gain.cancelScheduledValues(ctx.currentTime);
@@ -829,6 +891,48 @@ export class IntroCinematic {
         el.muted = Boolean(this.audio?.muted);
         el.play()?.catch?.(() => {});
         A.html = el;
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /** Finale: the dragon's roar over the last of the anthem (which bows out under it). */
+  _startRoar() {
+    const A = this._audio;
+    if (!A) return;
+    if (A.ctx && A.bus && this.roarBuffer && this.roarBuffer !== 'html') {
+      try {
+        const ctx = A.ctx;
+        const now = ctx.currentTime;
+        const src = ctx.createBufferSource();
+        src.buffer = this.roarBuffer;
+        const g = ctx.createGain();
+        g.gain.value = 1.0;
+        src.connect(g);
+        g.connect(A.bus);
+        src.start();
+        A.nodes.push(src, g);
+        if (A.anthem) {
+          A.anthem.gain.cancelScheduledValues(now);
+          A.anthem.gain.setTargetAtTime(0.0001, now, 0.5);
+        }
+        if (A.bed) {
+          A.bed.g.gain.cancelScheduledValues(now);
+          A.bed.g.gain.setTargetAtTime(0.32, now, 0.6); // the stands answer
+        }
+      } catch {
+        // ignore
+      }
+    } else if (this.roarBuffer) {
+      // <audio> fallback (no Web Audio)
+      try {
+        const el = new Audio(ROAR_URL);
+        el.volume = 1;
+        el.muted = Boolean(this.audio?.muted);
+        el.play()?.catch?.(() => {});
+        if (A.html) A.html.volume = 0.25;
+        A.roarHtml = el;
       } catch {
         // ignore
       }
@@ -888,9 +992,10 @@ export class IntroCinematic {
     } catch {
       // ignore
     }
-    if (A.html) {
+    for (const el of [A.html, A.roarHtml]) {
+      if (!el) continue;
       try {
-        A.html.pause();
+        el.pause();
       } catch {
         // ignore
       }

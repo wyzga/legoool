@@ -1004,6 +1004,20 @@ const BODY_KEYS = ['torso', 'head', 'cap', 'beanie', 'hoodUp', 'hoodDown', 'neck
 // Standing fans: walker hips (ride with the body) + legs (instead of the seated legs)
 const STANDING_KEYS = ['hips', 'legL', 'legR'];
 
+// The club anthem (pre-match intro): every stand gets up and holds a scarf overhead. The seated
+// fans get standing legs and everyone without a raised scarf gets one for its duration (extra
+// instanced parts that are empty, so not drawn, the rest of the match). The stands do not rise as
+// one: each fan starts within STAGGER seconds and takes RISE to get up.
+const ANTHEM = { STAGGER: 1.5, RISE: 0.55, SIT: 1.6, ARMS: -2.5, SWAY: 0.07, SWAY_HZ: 1.45, SCARF_FROM: 0.45 };
+const ANTHEM_TOTAL = ANTHEM.STAGGER + ANTHEM.RISE;
+// [mesh key, kit part, who gets it]
+const ANTHEM_PARTS = [
+  ['anthemHips', 'hips', (s) => !s.standing],
+  ['anthemLegL', 'legL', (s) => !s.standing],
+  ['anthemLegR', 'legR', (s) => !s.standing],
+  ['anthemScarf', 'raisedScarf', (s) => !s.hasRaisedScarf],
+];
+
 // ---------------------------------------------------------------------------------------------
 // Per-frame view culling + LOD (StadiumCrowd.prepareRender)
 // ---------------------------------------------------------------------------------------------
@@ -1124,6 +1138,8 @@ export class StadiumCrowd {
     this._flagUnpivot = new THREE.Matrix4();
     this.nextWaveIn = 11.0;
     this.waveTimer = 0;
+    this.anthemMode = false;
+    this.anthemT = 0; // 0 = seated as usual .. ANTHEM_TOTAL = every stand on its feet
     this.matchCutawayActive = false;
 
     this._shoulderPivotY = 0.827;
@@ -1159,6 +1175,7 @@ export class StadiumCrowd {
     const seats = generateSeatPlacements(createRng(1906), this.kit, { density: this.density });
     // Upper body base: standing fans carry the seated-pose torso on the walker legs
     for (const s of seats) {
+      s.anthemDelay = (s.phase / (Math.PI * 2)) * ANTHEM.STAGGER;
       s.bodyY = s.y + (s.standing ? this.kit.lift * s.scale : 0);
       s.cosYaw = Math.cos(s.yaw);
       s.sinYaw = Math.sin(s.yaw);
@@ -1239,17 +1256,11 @@ export class StadiumCrowd {
     const count = seats.length;
     const meshes = {};
     const keys = ['legsSeated', ...STANDING_KEYS, 'torso', 'arms', 'head', ...kit.hairKeys, ...BODY_KEYS.slice(2), 'raisedScarf'];
-    for (const key of keys) {
-      const indices = [];
-      for (let i = 0; i < count; i++) {
-        const s = seats[i];
-        if (key === 'legsSeated' ? s.standing : STANDING_KEYS.includes(key) && !s.standing) continue;
-        if (kit.hasPart(s.look, key)) indices.push(i);
-      }
+    const addPart = (meshKey, key, indices) => {
       const looks = indices.map((i) => seats[i].look);
-      const near = kit.makeMesh(key, looks, `${targetGroup.name}_${key}`);
-      if (!near) continue;
-      const far = kit.makeMesh(key, looks, `${targetGroup.name}_${key}_far`, { far: true });
+      const near = kit.makeMesh(key, looks, `${targetGroup.name}_${meshKey}`);
+      if (!near) return;
+      const far = kit.makeMesh(key, looks, `${targetGroup.name}_${meshKey}_far`, { far: true });
       targetGroup.add(near, far);
       this.disposables.push(near, near.geometry, far, far.geometry);
       // Per-frame packing (see _updateBucketTransforms): each visible fan goes into the near or the
@@ -1261,7 +1272,22 @@ export class StadiumCrowd {
         const na = near.geometry.getAttribute(a);
         if (na) attrs.push({ src: na.array.slice(), size: na.itemSize, near: na, far: far.geometry.getAttribute(a) });
       }
-      meshes[key] = { near, far, indices, attrs, nNear: 0, nFar: 0 };
+      meshes[meshKey] = { near, far, indices, attrs, nNear: 0, nFar: 0 };
+    };
+    for (const key of keys) {
+      const indices = [];
+      for (let i = 0; i < count; i++) {
+        const s = seats[i];
+        if (key === 'legsSeated' ? s.standing : STANDING_KEYS.includes(key) && !s.standing) continue;
+        if (kit.hasPart(s.look, key)) indices.push(i);
+      }
+      addPart(key, key, indices);
+    }
+    // the anthem's extra parts (see ANTHEM)
+    for (const [meshKey, key, who] of ANTHEM_PARTS) {
+      const indices = [];
+      for (let i = 0; i < count; i++) if (who(seats[i])) indices.push(i);
+      addPart(meshKey, key, indices);
     }
     const bodyKeys = [...BODY_KEYS, 'hips', ...kit.hairKeys].filter((k) => meshes[k]);
 
@@ -1279,6 +1305,8 @@ export class StadiumCrowd {
       fanArmRotX: new Float32Array(count),
       fanLeanX: new Float32Array(count),
       fanSwayZ: new Float32Array(count),
+      fanAnthem: new Float32Array(count), // 0 = as usual .. 1 = on their feet, scarf overhead
+      fanLift: new Float32Array(count), // a seated fan's body on the way up
       bodyMatrices: new Float32Array(count * 16),
     };
   }
@@ -1322,10 +1350,18 @@ export class StadiumCrowd {
     this.excitementTimer = Math.max(this.excitementTimer, 1.55 * Math.min(1.2, level));
   }
 
-  /** Pre-match anthem (intro): scarves held high & still, no wave, no ultras bouncing. */
-  setAnthemMode(enabled) {
+  /**
+   * Pre-match anthem (intro): every stand rises and holds a scarf stretched overhead, swaying slowly
+   * with the song; no wave, no ultras bouncing. Off: they sit back down ({ instant }: at once, for
+   * the cut to the match under black).
+   */
+  setAnthemMode(enabled, { instant = false } = {}) {
     this.anthemMode = Boolean(enabled);
     if (this.anthemMode) this.waveTimer = 0;
+    if (instant) {
+      this.anthemT = this.anthemMode ? ANTHEM_TOTAL : 0;
+      for (const bucket of this.buckets) bucket.layoutDirty = true;
+    }
   }
 
   update(dt) {
@@ -1340,6 +1376,14 @@ export class StadiumCrowd {
     }
     if (this.gloomTimer > 0) {
       this.gloomTimer = Math.max(0, this.gloomTimer - step);
+    }
+
+    // the stands getting up for the anthem / sitting back down (which fans are drawn standing
+    // changes on the way: the instance attributes are re-packed)
+    const anthemTarget = this.anthemMode ? ANTHEM_TOTAL : 0;
+    if (this.anthemT !== anthemTarget) {
+      this.anthemT = this.anthemMode ? Math.min(anthemTarget, this.anthemT + step) : Math.max(0, this.anthemT - step * ANTHEM.SIT);
+      for (const bucket of this.buckets) bucket.layoutDirty = true;
     }
 
     // Periodic Mexican stadium wave every ~22s
@@ -1462,7 +1506,9 @@ export class StadiumCrowd {
   }
 
   _updateBucketTransforms(bucket, t) {
-    const { seats, count, meshes, vis, fanDy, fanArmRotX, fanLeanX, fanSwayZ, bodyMatrices } = bucket;
+    const { seats, count, meshes, vis, fanDy, fanArmRotX, fanLeanX, fanSwayZ, fanAnthem, fanLift, bodyMatrices } = bucket;
+    const anthemT = this.anthemT;
+    const liftBase = this.kit.lift;
     const isGoal = this.celebrationTimer > 0;
     const isExcited = !isGoal && this.excitementTimer > 0;
     const isWave = !isGoal && this.waveTimer > 0;
@@ -1486,9 +1532,16 @@ export class StadiumCrowd {
       let leanX = Math.sin(t * s.bobSpeed + s.phase) * 0.03;
       let swayZ = Math.sin(t * 2.8 + s.phase) * 0.04;
 
-      if (this.anthemMode) {
-        // Anthem: scarves stretched overhead and held still, everyone else stands calm
-        if (s.hasRaisedScarf) armRotX = -2.5 + Math.sin(t * 0.8 + s.phase) * 0.04;
+      let aw = 0;
+      if (anthemT > 0) {
+        const x = (anthemT - s.anthemDelay) / ANTHEM.RISE;
+        aw = x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+      }
+      fanAnthem[i] = aw;
+      fanLift[i] = aw > 0 && !s.standing ? liftBase * s.scale * aw : 0;
+
+      if (aw >= 1) {
+        // (anthem pose below)
       } else if (s.hasRaisedScarf) {
         // Fans holding up Wisla scarves raise arms & sway scarf rhythmically
         armRotX = -2.38 + Math.sin(t * 3.1 + s.phase) * 0.14;
@@ -1496,6 +1549,14 @@ export class StadiumCrowd {
       } else if (s.isUltra && Math.sin(t * 0.45 + s.phase * 0.25) > 0.2) {
         armRotX = -1.65 - Math.abs(Math.sin(t * 5.2 + s.phase)) * 0.65;
         dy += Math.abs(Math.sin(t * 5.2 + s.phase)) * 0.09;
+      }
+
+      if (aw > 0) {
+        // Anthem: on their feet, the scarf stretched overhead in both hands, a slow sway with the song
+        dy *= 1 - 0.75 * aw;
+        armRotX += (ANTHEM.ARMS + Math.sin(t * 0.8 + s.phase) * 0.04 - armRotX) * aw;
+        leanX *= 1 - 0.6 * aw;
+        swayZ += (Math.sin(t * ANTHEM.SWAY_HZ + (s.x + s.z) * 0.035) * ANTHEM.SWAY - swayZ) * aw;
       }
 
       if (s.flagHolder) armRotX = -1.95 + Math.sin(t * 1.3 + s.phase) * 0.05; // both hands on the pole
@@ -1544,7 +1605,7 @@ export class StadiumCrowd {
       if (!vis[i]) continue; // off screen: no matrices (flags still read fanDy)
 
       // Upper-body matrix, shared by torso / head / hair / hats / hoods / neck scarf
-      composeFan(bodyMatrices, i * 16, s.x, s.bodyY + dy, s.z, leanX, s.cosYaw, s.sinYaw, swayZ * 0.5, s.scale);
+      composeFan(bodyMatrices, i * 16, s.x, s.bodyY + fanLift[i] + dy, s.z, leanX, s.cosYaw, s.sinYaw, swayZ * 0.5, s.scale);
     }
 
     // 2. Pack every visible fan into its part meshes (near or far LOD)
@@ -1558,20 +1619,22 @@ export class StadiumCrowd {
       const e = meshes.legsSeated;
       for (let k = 0; k < e.indices.length; k++) {
         const i = e.indices[k];
-        if (!vis[i]) continue;
+        if (!vis[i] || fanAnthem[i] > 0) continue; // (on their feet for the anthem: anthemLegL / R)
         const s = seats[i];
         composeFan(el, 0, s.x, s.y + Math.max(0, fanDy[i]) * 0.35, s.z, 0, s.cosYaw, s.sinYaw, 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
     // Standing ultras: legs hang from the hip pivot and jump with the body
-    for (const key of ['legL', 'legR']) {
+    for (const key of ['legL', 'legR', 'anthemLegL', 'anthemLegR']) {
       if (!meshes[key]) continue;
       const e = meshes[key];
-      const pivot = this.kit.parts[key]?.pivotY || 0;
+      const anthem = key.startsWith('anthem');
+      if (anthem && !(anthemT > 0)) continue;
+      const pivot = this.kit.parts[anthem ? (key === 'anthemLegL' ? 'legL' : 'legR') : key]?.pivotY || 0;
       for (let k = 0; k < e.indices.length; k++) {
         const i = e.indices[k];
-        if (!vis[i]) continue;
+        if (!vis[i] || (anthem && !(fanAnthem[i] > 0))) continue;
         const s = seats[i];
         composeFan(el, 0, s.x, s.y + Math.max(0, fanDy[i]) + pivot * s.scale, s.z, 0, s.cosYaw, s.sinYaw, 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
@@ -1580,9 +1643,18 @@ export class StadiumCrowd {
 
     for (const key of bucket.bodyKeys) {
       const e = meshes[key];
+      // (the scarf round the neck is the one held up for the anthem)
+      const hideAt = key === 'neckScarf' && anthemT > 0 ? ANTHEM.SCARF_FROM : 2;
       for (let k = 0; k < e.indices.length; k++) {
         const i = e.indices[k];
-        if (vis[i]) packInstance(e, k, vis[i], bodyMatrices, i * 16);
+        if (vis[i] && fanAnthem[i] < hideAt) packInstance(e, k, vis[i], bodyMatrices, i * 16);
+      }
+    }
+    if (meshes.anthemHips && anthemT > 0) {
+      const e = meshes.anthemHips;
+      for (let k = 0; k < e.indices.length; k++) {
+        const i = e.indices[k];
+        if (vis[i] && fanAnthem[i] > 0) packInstance(e, k, vis[i], bodyMatrices, i * 16);
       }
     }
 
@@ -1593,7 +1665,7 @@ export class StadiumCrowd {
         const i = e.indices[k];
         if (!vis[i]) continue;
         const s = seats[i];
-        composeFan(el, 0, s.x, s.bodyY + fanDy[i] + armPivotY * s.scale, s.z, fanArmRotX[i], s.cosYaw, s.sinYaw, 0, s.scale);
+        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + armPivotY * s.scale, s.z, fanArmRotX[i], s.cosYaw, s.sinYaw, 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
@@ -1607,8 +1679,25 @@ export class StadiumCrowd {
         const s = seats[i];
         // lowered with the hands during the silence after a rival goal (raised pose: arms at -2.38)
         const drop = gW > 0 ? gW * (fanArmRotX[i] + 2.38) : 0;
-        const rx = Math.sin(t * 3.1 + s.phase) * 0.1 * (1 - gW) + drop;
-        composeFan(el, 0, s.x, s.bodyY + fanDy[i] + scarfPivotY * s.scale, s.z, rx, s.cosYaw, s.sinYaw, fanSwayZ[i] * 1.4, s.scale);
+        // (held still for the anthem)
+        const rx = Math.sin(t * 3.1 + s.phase) * 0.1 * (1 - gW) * (1 - fanAnthem[i]) + drop;
+        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + scarfPivotY * s.scale, s.z, rx, s.cosYaw, s.sinYaw, fanSwayZ[i] * 1.4, s.scale);
+        packInstance(e, k, vis[i], el, 0);
+      }
+    }
+    // ...and everyone else's scarf for the anthem: it opens out overhead as the arms come up
+    if (meshes.anthemScarf && anthemT > 0) {
+      const e = meshes.anthemScarf;
+      for (let k = 0; k < e.indices.length; k++) {
+        const i = e.indices[k];
+        const aw = fanAnthem[i];
+        if (!vis[i] || aw <= ANTHEM.SCARF_FROM) continue;
+        const s = seats[i];
+        if (s.flagHolder) continue; // both hands on the pole
+        const open = Math.min(1, (aw - ANTHEM.SCARF_FROM) / (1 - ANTHEM.SCARF_FROM));
+        // lowered with the hands when the arms leave the anthem pose (a roar from the stands, a rival goal)
+        const rx = Math.max(0, fanArmRotX[i] - ANTHEM.ARMS) * 0.9;
+        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + scarfPivotY * s.scale, s.z, rx, s.cosYaw, s.sinYaw, fanSwayZ[i] * 1.4, s.scale * open);
         packInstance(e, k, vis[i], el, 0);
       }
     }

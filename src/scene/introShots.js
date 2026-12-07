@@ -60,6 +60,34 @@ export const SPIN = Object.freeze({
   fov: 62,
   dist: 30,
 });
+// Finale: after the anthem the camera of the closing wide shot tilts up over the players' heads to
+// the south roof, where the dragon sits, beats its wings and breathes fire over the pitch with a roar
+// (dragon.js; the roar is 8 s long, loud for its first 5 s).
+export const FINALE = Object.freeze({
+  dur: 8.2,
+  tilt: 1.7, // seconds of the look up
+  cam: [-2, 5.4, -23.5],
+  look: [-6.5, 29.5, 20],
+  fov: 36,
+  push: 5, // degrees of slow zoom-in through the finale
+  roarAt: 1.25,
+  fireAt: 1.85,
+  fireEnd: 6.4,
+});
+
+// The dragon's two appearances (dragonState): the glide over the roof crown in the opening orbit
+// and the perch on the south roof. (In between it stays out of sight: from inside the bowl the roof
+// hides everything that flies outside its opening.)
+export const DRAGON_PATH = Object.freeze({
+  // (d0 -> d1: its bearing from the stadium centre relative to the orbiting camera's, radians)
+  fly: { t0: 0.15, d0: 0.72, d1: -0.55, r0: 56, r1: 54, y0: 36, y1: 30, leave: -0.3, climb: 2.4, gone: 6.5, scale: 1.35, flapRate: 0.62, flapAmp: 0.56 },
+  // on the front edge of the south roof, facing the camera and leaning out over the pitch, in the
+  // gap between the central floodlight mast (x 0, right above the scoreboard) and the next one
+  // (x -13; the masts lean forward over the edge, so nothing may stand where one is). The roof deck
+  // itself is hidden behind that edge from the pitch.
+  perch: { x: -6.5, y: 22.9, z: 25, yaw: 3.05, pitch: -0.15, scale: 1.6, lead: 0.9 },
+});
+
 /** Turn progress 0..1 with a soft start and stop and an even pace in between. */
 function spinEase(b, e = 0.2) {
   const x = clamp01(b);
@@ -71,8 +99,9 @@ function spinEase(b, e = 0.2) {
 
 /**
  * @param {null|{duration:number, fadeOutStart?:number, phrases?:Array, climax?:number}} cues
+ * @param {{ finale?: boolean }} [opts] finale: the dragon's closing beat after the anthem (FINALE)
  */
-export function buildTimeline(cues = null) {
+export function buildTimeline(cues = null, { finale = false } = {}) {
   const orbit0 = 0;
   const fpv0 = FALLBACK.orbitDur;
   const fpv1 = fpv0 + FALLBACK.fpvDur;
@@ -140,6 +169,11 @@ export function buildTimeline(cues = null) {
   const spin0 = spinDur > 0 ? climax + SPIN.rise : null;
   const spin1 = spinDur > 0 ? spin0 + spinDur : null;
 
+  // the anthem's last shot ends at wideEnd; the finale (when there is one) runs on from there
+  const wideEnd = end;
+  const finale0 = finale ? wideEnd : null;
+  if (finale) end = wideEnd + FINALE.dur;
+
   return {
     orbit0,
     fpv0,
@@ -151,6 +185,8 @@ export function buildTimeline(cues = null) {
     climax,
     spin0,
     spin1,
+    wideEnd,
+    finale0,
     end,
     total: end + 0.6,
     anthemStart,
@@ -594,7 +630,7 @@ export function lineupPose(t, tl, out) {
     const sb = t - tl.spin1;
     if (sb > 0) {
       const c = easeInOut(sb / SPIN.back);
-      const push = clamp01(sb / Math.max(1, tl.end - tl.spin1));
+      const push = clamp01(sb / Math.max(1, tl.wideEnd - tl.spin1));
       const pe = push * push * (3 - 2 * push);
       out.pos.lerp(_v.set(0, lerp(9.5, 6.6, pe), lerp(-28.5, -21.5, pe)), c);
       out.look.lerp(_w.set(0, lerp(2.4, 1.7, pe), 2.0), c);
@@ -603,16 +639,110 @@ export function lineupPose(t, tl, out) {
   } else if (t > dollyEnd) {
     // Crane up & back over ~3.6 s, then a slow push-in until the fade
     const c = easeInOut((t - dollyEnd) / 3.6);
-    const push = clamp01((t - dollyEnd - 3.6) / Math.max(1, tl.end - dollyEnd - 3.6));
+    const push = clamp01((t - dollyEnd - 3.6) / Math.max(1, tl.wideEnd - dollyEnd - 3.6));
     const pe = push * push * (3 - 2 * push);
     const wide = _v.set(0, lerp(9.5, 6.6, pe), lerp(-28.5, -21.5, pe));
     out.pos.lerp(wide, c);
     out.look.lerp(_w.set(0, lerp(2.4, 1.7, pe), 2.0), c);
     out.fov = lerp(30, 47, c);
   }
+  if (tl.finale0 != null && t > tl.finale0) {
+    // Finale: the lens leaves the players and climbs to the dragon on the south roof
+    const f = t - tl.finale0;
+    const up = easeInOut(f / FINALE.tilt);
+    const push = clamp01(f / FINALE.dur);
+    out.pos.lerp(_v.set(FINALE.cam[0], FINALE.cam[1], FINALE.cam[2]), up);
+    out.look.lerp(_w.set(FINALE.look[0], FINALE.look[1], FINALE.look[2]), up);
+    out.fov = lerp(out.fov, FINALE.fov - FINALE.push * push, up);
+  }
   return out;
 }
 const _w = new THREE.Vector3();
+
+// ---------------------------------------------------------------------------
+// The dragon (dragon.js): where it is and what it does at timeline time t
+// ---------------------------------------------------------------------------
+export function makeDragonState() {
+  return { visible: false, mode: 'fly', pos: new THREE.Vector3(), yaw: 0, pitch: 0, bank: 0, scale: 1, flapRate: 0.6, flapAmp: 0.5, glide: 0, roar: 0, fire: 0, sweep: 0 };
+}
+
+/**
+ * Opening glide: over the roof crown in front of the orbiting camera, the same way round and a
+ * little faster, so it crosses the frame from one edge to the other; then away and up.
+ */
+function dragonFlyPos(t, tl, out) {
+  const F = DRAGON_PATH.fly;
+  const tL = tl.fpv0 + F.leave;
+  const at = (tt, o) => {
+    const u = tt / (tl.fpv0 - tl.orbit0);
+    const th = lerp(ORBIT.a0, ORBIT.a1, u) + lerp(F.d0, F.d1, u);
+    const r = lerp(F.r0, F.r1, u);
+    return o.set(ORBIT.cx + Math.cos(th) * r, lerp(F.y0, F.y1, smooth(0, 1, u)) + Math.sin(tt * 0.9) * 0.8, ORBIT.cz + Math.sin(th) * r);
+  };
+  if (t <= tL) return at(t, out);
+  // past the orbit: straight on along the tangent, climbing away from the drone's dive
+  const s = t - tL;
+  at(tL, out);
+  at(tL - 0.05, _d);
+  _d.subVectors(out, _d).multiplyScalar(1 / 0.05);
+  out.addScaledVector(_d, s);
+  out.y += F.climb * s * s;
+  return out;
+}
+
+const _d = new THREE.Vector3();
+const _d2 = new THREE.Vector3();
+
+export function dragonState(t, tl, out) {
+  const F = DRAGON_PATH.fly;
+  const P = DRAGON_PATH.perch;
+  out.roar = 0;
+  out.fire = 0;
+  out.sweep = 0;
+  out.glide = 0;
+  const perchAt = tl.finale0 != null ? tl.finale0 - P.lead : Infinity;
+  let pos = null;
+  if (t >= perchAt) {
+    const f = t - tl.finale0;
+    out.visible = true;
+    out.mode = 'perch';
+    out.pos.set(P.x, P.y, P.z);
+    out.yaw = P.yaw;
+    out.pitch = P.pitch;
+    out.bank = 0;
+    out.scale = P.scale;
+    out.flapRate = 1.15;
+    out.flapAmp = 0.45;
+    out.roar = smooth(FINALE.roarAt - 0.35, FINALE.roarAt + 0.45, f) * (1 - smooth(FINALE.fireEnd + 0.4, FINALE.dur + 0.4, f));
+    out.fire = smooth(FINALE.fireAt, FINALE.fireAt + 0.3, f) * (1 - smooth(FINALE.fireEnd, FINALE.fireEnd + 0.45, f));
+    out.sweep = Math.sin((f - FINALE.fireAt) * 1.25) * 0.42 * smooth(FINALE.fireAt - 0.4, FINALE.fireAt + 0.6, f);
+    return out;
+  }
+  if (t >= F.t0 && t < tl.fpv0 + F.leave + F.gone) {
+    pos = dragonFlyPos;
+    out.scale = F.scale;
+    out.flapRate = F.flapRate;
+    out.flapAmp = F.flapAmp;
+  }
+  out.visible = Boolean(pos);
+  if (!pos) return out;
+  out.mode = 'fly';
+  // heading, climb and bank from the path itself
+  pos(t, tl, out.pos);
+  pos(t - 0.06, tl, _d);
+  pos(t - 0.12, tl, _d2);
+  const vx = out.pos.x - _d.x;
+  const vy = out.pos.y - _d.y;
+  const vz = out.pos.z - _d.z;
+  const yaw = Math.atan2(vx, vz);
+  let turn = yaw - Math.atan2(_d.x - _d2.x, _d.z - _d2.z);
+  if (turn > Math.PI) turn -= Math.PI * 2;
+  if (turn < -Math.PI) turn += Math.PI * 2;
+  out.yaw = yaw;
+  out.pitch = -Math.atan2(vy, Math.hypot(vx, vz)) * 0.7;
+  out.bank = THREE.MathUtils.clamp(-(turn / 0.06) * 0.55, -0.6, 0.6);
+  return out;
+}
 
 /** Full deterministic camera for absolute timeline time t (no shake). */
 export function cameraAt(t, tl, fpv, out) {
@@ -627,7 +757,8 @@ export function cameraAt(t, tl, fpv, out) {
     out.shot = 'walkout';
   } else {
     lineupPose(t, tl, out);
-    out.shot = t < tl.climax ? 'lineup' : tl.spin0 != null && t < tl.spin1 + SPIN.back * 0.5 ? 'spin' : 'wide';
+    if (tl.finale0 != null && t > tl.finale0 + FINALE.tilt * 0.3) out.shot = 'finale';
+    else out.shot = t < tl.climax ? 'lineup' : tl.spin0 != null && t < tl.spin1 + SPIN.back * 0.5 ? 'spin' : 'wide';
   }
   return out;
 }

@@ -6,6 +6,7 @@ import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.j
 import { applyBrickCorners } from './brickCorners.js';
 import { createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
+import { CornerFlags } from './cornerFlags.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t, isEn } from '../i18n.js';
@@ -18,7 +19,23 @@ const HALF_Z = PITCH_WID / 2; // 19
 const GOAL_HALF_W = 3.8;
 const GOAL_H = 3.0;
 const GOAL_DEPTH = 2.4;
-const NET_RIPPLE_SEC = 2.8; // a goal's net ripple (AnimatedGoal.update)
+const NET_RIPPLE_SEC = 4.6; // a goal's net ripple (AnimatedGoal.update): the pocket, then a slow billow dying away
+// The ball against the nets (AnimatedGoal.trackBall): any net gives where the ball really meets it, from
+// inside (a goal: back, side or roof net) or from outside (a shot into the side netting, a ball dropping
+// on the roof of the net).
+export const NET_TOUCH = {
+  TOL: 0.08, // the ball counts as on the net within its radius + this
+  MIN_SPEED: 1.3, // slower into the net than this (u/s): no wave (a ball lying against it)
+  MAIN_SPEED: 9, // from here on it is a full hit (deep pocket + the ring running out), below a soft dent
+  GAIN_BASE: 0.12, // gain = GAIN_BASE + speed / GAIN_PER_SPEED, at most GAIN_MAX (1 = an ordinary goal)
+  GAIN_PER_SPEED: 22,
+  GAIN_MAX: 1.9,
+  COOLDOWN: 0.3, // per net panel
+  DENT_SEC: 2.4, // a soft dent's life
+  MAX_DENTS: 3,
+  WAIT_SEC: 0.6, // a goal waits this long for the ball to reach a net
+  TELEPORT: 3, // a jump this long in one frame is a reset, not a movement
+};
 
 function createNightSkyDome() {
   const geo = new THREE.SphereGeometry(310, 40, 28);
@@ -372,6 +389,11 @@ class AnimatedGoal {
     this.rippleAge = 0;
     this.rippleGain = 1;
     this.rippleImpact = new THREE.Vector3(bx, GOAL_H * 0.5, 0);
+    this.rippleSign = 1; // +1: pushed outward (hit from inside the goal), -1: pushed in (hit from outside)
+    this.dents = []; // soft touches: { x, y, z, age, gain, sign }
+    this.pending = null; // a goal waiting for the ball to reach a net: { gain, t, y, z }
+    this._ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, has: false, seen: 99 };
+    this._touchCd = [0, 0, 0, 0];
     this.tear = null; // { cx, cy, rMax, seed, age, hidden } on the back net (its local plane coords)
     this._netDirty = false;
 
@@ -550,18 +572,29 @@ ${shader.fragmentShader}`
    */
   triggerRipple(worldPos, gain = 1, opts = {}) {
     const g = Number.isFinite(gain) ? gain : 1;
+    // a goal in open play (opts.onContact): the net moves when and where the ball really reaches it
+    // (trackBall); a ball that only just rolls over the line leaves it still. Without a tracked ball
+    // (nothing is following it this frame) the wave starts at once, as under a film camera.
+    if (opts.onContact && this._ball.seen < 0.2) {
+      this.pending = { gain: g, t: NET_TOUCH.WAIT_SEC };
+      return;
+    }
     // two triggers for one goal (the goal fx + the super shot): keep the stronger, don't restart the wave
     const sameHit = this.rippleTimer > 0 && this.rippleAge < 0.3;
     this.rippleGain = sameHit ? Math.max(this.rippleGain, g) : g;
     if (!sameHit) {
       this.rippleAge = 0;
+      this.rippleSign = 1;
       // the ball ends up in the back of the net: the pocket is there (a goal event gives the spot on the line)
       this.rippleImpact.set(
         this.side * (HALF_X + GOAL_DEPTH - 0.05),
         Math.max(0.25, Math.min(GOAL_H - 0.3, worldPos?.y ?? 1.2)),
         Math.max(-GOAL_HALF_W + 0.3, Math.min(GOAL_HALF_W - 0.3, worldPos?.z ?? 0))
       );
+      // the same hit seen by trackBall a frame or two earlier: one wave, not two
+      for (let i = this.dents.length - 1; i >= 0; i--) if (this.dents[i].age < 0.4) this.dents.splice(i, 1);
     }
+    this.pending = null;
     this.rippleTimer = NET_RIPPLE_SEC;
     if (opts.tear === 'replay' && this.tear) {
       this.tear.age = 0;
@@ -569,6 +602,104 @@ ${shader.fragmentShader}`
       this._spawnStrands();
     } else if (opts.tear === true) {
       this._startTear(worldPos);
+    }
+    this._netDirty = true;
+  }
+
+  /** Forget the tracked ball (hidden, a new match): the next position is a start, not a movement. */
+  resetBall() {
+    this._ball.has = false;
+  }
+
+  /**
+   * The ball this frame (world position, radius; dt in game time). Where it runs into a net panel, that net
+   * gives: a hard hit starts the full ripple there, a soft one a small dent. From inside the goal the net is
+   * pushed out, from outside (side netting, the roof of the net) it is pushed in.
+   */
+  trackBall(x, y, z, r, dt) {
+    const N = NET_TOUCH;
+    const b = this._ball;
+    b.seen = 0;
+    if (this.pending) {
+      this.pending.t -= dt;
+      if (this.pending.t <= 0) this.pending = null;
+    }
+    for (let i = 0; i < 4; i++) if (this._touchCd[i] > 0) this._touchCd[i] -= dt;
+    if (!(dt > 0)) return;
+    const dx = x - b.x;
+    const dy = y - b.y;
+    const dz = z - b.z;
+    const jumped = !b.has || dx * dx + dy * dy + dz * dz > N.TELEPORT * N.TELEPORT;
+    const vx = jumped ? 0 : dx / dt;
+    const vy = jumped ? 0 : dy / dt;
+    const vz = jumped ? 0 : dz / dt;
+    // (the frame the net stops the ball its own speed is already gone: the frame before counts too)
+    const pvx = jumped ? 0 : b.vx;
+    const pvy = jumped ? 0 : b.vy;
+    const pvz = jumped ? 0 : b.vz;
+    b.x = x;
+    b.y = y;
+    b.z = z;
+    b.vx = vx;
+    b.vy = vy;
+    b.vz = vz;
+    b.has = true;
+    if (jumped) return;
+
+    const s = this.side;
+    const u = x * s - HALF_X; // depth past the goal line
+    const reach = r + N.TOL;
+    if (u < -reach || u > GOAL_DEPTH + reach || Math.abs(z) > GOAL_HALF_W + reach || y > GOAL_H + reach) return;
+    const inU = u >= -0.05 && u <= GOAL_DEPTH + reach;
+    const inZ = Math.abs(z) <= GOAL_HALF_W + reach;
+    const inY = y <= GOAL_H + reach;
+    // per panel (the netPanels order: back, side -z, side +z, roof): distance to its plane (inside > 0)
+    // and the speed into it
+    let best = -1;
+    let bestA = 0;
+    let bestIn = true;
+    const test = (panel, dist, into, ok) => {
+      if (!ok || Math.abs(dist) > reach || this._touchCd[panel] > 0) return;
+      const a = dist >= 0 ? into : -into;
+      if (a > bestA) {
+        bestA = a;
+        best = panel;
+        bestIn = dist >= 0;
+      }
+    };
+    test(0, GOAL_DEPTH - u, GOAL_DEPTH - u >= 0 ? Math.max(vx * s, pvx * s) : Math.min(vx * s, pvx * s), inZ && inY);
+    test(1, z + GOAL_HALF_W, z + GOAL_HALF_W >= 0 ? Math.max(-vz, -pvz) : Math.min(-vz, -pvz), inU && inY);
+    test(2, GOAL_HALF_W - z, GOAL_HALF_W - z >= 0 ? Math.max(vz, pvz) : Math.min(vz, pvz), inU && inY);
+    test(3, GOAL_H - y, GOAL_H - y >= 0 ? Math.max(vy, pvy) : Math.min(vy, pvy), inU && inZ);
+    if (best < 0 || bestA < N.MIN_SPEED) return;
+
+    this._touchCd[best] = N.COOLDOWN;
+    const gain = Math.min(N.GAIN_MAX, N.GAIN_BASE + bestA / N.GAIN_PER_SPEED);
+    const sign = bestIn ? 1 : -1;
+    // the point on the net
+    let px = x;
+    let py = Math.min(y, GOAL_H);
+    let pz = z;
+    if (best === 0) px = s * (HALF_X + GOAL_DEPTH);
+    else if (best === 1) pz = -GOAL_HALF_W;
+    else if (best === 2) pz = GOAL_HALF_W;
+    else py = GOAL_H * 0.96;
+    px = s * Math.max(HALF_X, Math.min(HALF_X + GOAL_DEPTH, px * s));
+    pz = Math.max(-GOAL_HALF_W, Math.min(GOAL_HALF_W, pz));
+
+    if (bestA >= N.MAIN_SPEED || this.pending) {
+      // a scripted wave for this very hit is already running (a film camera's own trigger)
+      if (this.rippleTimer > 0 && this.rippleAge < 0.3) return;
+      this.pending = null;
+      this.rippleGain = gain;
+      this.rippleAge = 0;
+      this.rippleSign = sign;
+      this.rippleImpact.set(px, py, pz);
+      this.rippleTimer = NET_RIPPLE_SEC;
+    } else {
+      if (this.rippleTimer > 0 && this.rippleAge < 0.4) return; // the ball settling in the pocket it just made
+      if (this.dents.length >= N.MAX_DENTS) this.dents.shift();
+      this.dents.push({ x: px, y: py, z: pz, age: 0, gain, sign });
     }
     this._netDirty = true;
   }
@@ -719,8 +850,24 @@ ${shader.fragmentShader}`
     const tearOpening = tear && tear.age < 0.8;
     if (this.strands.visible) this._stepStrands(dt);
     if (tear && this.fringe.visible) this._stepFringe(elapsed);
-    if (this.rippleTimer <= 0 && !tearOpening && !this._netDirty) return;
+    this._ball.seen += dt;
+    const dents = this.dents;
+    if (this.rippleTimer <= 0 && !tearOpening && !this._netDirty && dents.length === 0) return;
     this._netDirty = false;
+    // soft dents: a quick give, then a couple of slow swings
+    for (let i = dents.length - 1; i >= 0; i--) {
+      const h = dents[i];
+      h.age += dt;
+      if (h.age >= NET_TOUCH.DENT_SEC) {
+        dents.splice(i, 1);
+        this._netDirty = true; // one more pass leaves the net at rest
+        continue;
+      }
+      const ht = h.age - 0.06;
+      const hs = h.age < 0.06 ? h.age / 0.06 : Math.exp(-2.4 * ht) * Math.cos(8.5 * ht);
+      h.amp = h.sign * 0.5 * h.gain * hs;
+    }
+    const nDents = dents.length;
     if (this.rippleTimer > 0) {
       this.rippleTimer = Math.max(0, this.rippleTimer - dt);
       this.rippleAge += dt;
@@ -733,7 +880,12 @@ ${shader.fragmentShader}`
     const iz0 = this.rippleImpact.z;
     // the pocket: snaps out with the ball, then springs back and forth, dying away
     const T0 = 0.07;
-    const spring = t < T0 ? t / T0 : Math.exp(-3.1 * (t - T0)) * Math.cos(12.5 * (t - T0));
+    // ...and behind the quick shake a slow billow: the net takes a few seconds to hang still again
+    const spring =
+      t < T0
+        ? t / T0
+        : 0.62 * Math.exp(-3.1 * (t - T0)) * Math.cos(12.5 * (t - T0)) + 0.38 * Math.exp(-1.05 * (t - T0)) * Math.cos(4.6 * (t - T0));
+    const sign = this.rippleSign;
     const pocketA = 0.5 * Math.min(G, 3.2);
     const sigma2 = (0.85 + 0.22 * Math.min(G, 3)) ** 2;
     // the ring running out across the mesh (and round the corners onto the side / roof nets)
@@ -781,7 +933,15 @@ ${shader.fragmentShader}`
           const pocket = pocketA * Math.exp(-r2 / sigma2) * spring;
           const ring = r < front ? ringA * Math.sin(r * 4.2 - t * 21) * Math.exp(-0.32 * r) : 0;
           const sway = swayA * Math.sin(elapsed * 7.5 + rx * 0.9 + ry * 0.6);
-          d = pocket + ring + sway;
+          d = (pocket + ring) * sign + sway;
+        }
+        for (let k = 0; k < nDents; k++) {
+          const h = dents[k];
+          const ex = world[ix] - h.x;
+          const ey = world[ix + 1] - h.y;
+          const ez = world[ix + 2] - h.z;
+          const q2 = ex * ex + ey * ey + ez * ez;
+          if (q2 < 6.5) d += h.amp * Math.exp(-q2 * 1.6);
         }
         if (tornPanel) {
           // the frayed rim: folded out and hanging, more the closer to the hole
@@ -1062,6 +1222,11 @@ export class NightStadium {
     const rightGoal = new AnimatedGoal(+1, this.netTex);
     this.goals.push(leftGoal, rightGoal);
     this.group.add(leftGoal.group, rightGoal.group);
+
+    // 5a. Corner flags (cornerFlags.js): fly with the wind, swing when the ball or a player brushes past
+    this.cornerFlags = new CornerFlags({ halfX: HALF_X, halfZ: HALF_Z });
+    this.group.add(this.cornerFlags.group);
+    this._removeModelCornerFlags();
 
     // 5b. Animated LED advertising boards round all four sides (one atlas, 2 draw calls)
     try {
@@ -1682,6 +1847,41 @@ export class NightStadium {
     if (goal) goal.triggerRipple(impactPos, gain, opts);
   }
 
+  /**
+   * The stadium model has its own corner flags (static bricks inside two "02_Pitch_Field_*" meshes): fold
+   * their triangles away, cornerFlags.js stands the moving ones in their place.
+   */
+  _removeModelCornerFlags() {
+    const v = new THREE.Vector3();
+    const inv = new THREE.Matrix4();
+    this.group.traverse((o) => {
+      if (!o.isMesh || !/^02_Pitch_Field_/.test(o.name)) return;
+      const pos = o.geometry?.getAttribute('position');
+      if (!pos) return;
+      o.updateWorldMatrix(true, false);
+      inv.copy(o.matrixWorld).invert();
+      let moved = 0;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        if (v.y < 0.05 || v.y > 2.4 || Math.abs(Math.abs(v.x) - HALF_X) > 1.2 || Math.abs(Math.abs(v.z) - HALF_Z) > 1.2) continue;
+        // every vertex of the flag to one point under the pitch: triangles of no area
+        v.set(Math.sign(v.x) * HALF_X, -3, Math.sign(v.z) * HALF_Z).applyMatrix4(inv);
+        pos.setXYZ(i, v.x, v.y, v.z);
+        moved++;
+      }
+      if (moved) pos.needsUpdate = true;
+    });
+  }
+
+  /** The ball this frame, for the nets (AnimatedGoal.trackBall); null = no ball to follow. */
+  trackBallForNets(pos, radius, dt) {
+    for (const g of this.goals) {
+      if (!pos) g.resetBall();
+      else if (Math.abs(pos.x - g.side * HALF_X) < GOAL_DEPTH + 3) g.trackBall(pos.x, pos.y, pos.z, radius, dt);
+      else g.resetBall();
+    }
+  }
+
   /** Kickoff: torn nets are whole again. */
   repairNets() {
     for (const g of this.goals) g.repairNet();
@@ -1819,6 +2019,7 @@ export class NightStadium {
     this.keyLight = null;
 
     for (const g of this.goals) g.dispose();
+    this.cornerFlags?.dispose();
     this.goals.length = 0;
 
     this.crowd.dispose();

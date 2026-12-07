@@ -8,6 +8,8 @@ import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKit
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender, OBJECT_BLUR_TUNING } from './postfx.js';
+import { PitchMarks } from './pitchMarks.js';
+import { PitchReflection, PITCH_REFLECTION, tagReflected } from './pitchReflection.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { WeatherFx } from './weather.js';
@@ -167,6 +169,15 @@ export class LegoNightWorld {
     this.resize();
     this.cameraController.update(null, 0.016);
     this.weather.attach();
+    // what the match leaves on the pitch (pitchMarks.js: slide streaks, wear, tracks in the snow);
+    // not on the weakest devices
+    if (!LOW_END) {
+      const size = this.weather.pitchU.uWxSize.value;
+      this.pitchMarks = new PitchMarks(this.renderer, { width: size.x, height: size.y });
+      this.weather.setPitchMarks(this.pitchMarks.texture);
+      // the wet pitch mirrors the boards, the lamps, the ball and (top level) the players: pitchReflection.js
+      this.pitchReflection = new PitchReflection(this.renderer, { halfFloat: Boolean(this.postfx?.supported) });
+    }
     this.dayLight.attach();
     this.weather.prewarm(this.renderer, this.cameraController.camera);
     this._render(0.016);
@@ -347,6 +358,9 @@ export class LegoNightWorld {
             const ux = sp > 0.5 ? (pState.vel.x / sp) * back : -Math.sin(pState.yaw || 0);
             const uz = sp > 0.5 ? (pState.vel.z / sp) * back : -Math.cos(pState.yaw || 0);
             this.brickFx.footPlant(pState.pos.x, pState.pos.z, ux, uz, plant.k);
+            if (this.pitchMarks && !this.hideDecor && matchState.phase === 'playing') {
+              this.pitchMarks.plant(pState.pos.x, pState.pos.z, ux, uz, plant.k, this.weather.snowCover > 0.03);
+            }
           }
           if (this.hideDecor || Number.isFinite(matchState.fullTimeT)) {
             // goal replay (replay.js) / full-time ceremony: clean TV picture, no rings / name tags
@@ -371,6 +385,14 @@ export class LegoNightWorld {
         renderOffset: this.ballContact.ballOffset(matchState, step),
       });
       this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
+      // slide streaks, wear and snow tracks (the live match only: a replay leaves nothing new)
+      if (this.pitchMarks && !matchState.paused && !this.hideDecor && matchState.phase === 'playing') {
+        this.pitchMarks.update(matchState, step, this.weather.pitchEnv());
+      }
+      // the nets give where the ball really meets them (stadium.js NET_TOUCH)
+      // (only a ball in play: one carried back for a goal kick passes through the netting)
+      const netBall = matchState.phase === 'playing' || matchState.phase === 'goal' ? ballPos : null;
+      this.stadium.trackBallForNets(netBall, matchState.ball?.radius || 0.44, matchState.paused ? 0 : step);
       // object motion blur (postfx.js OBJECT_BLUR_TUNING): the drawn ball and every figure on the pitch
       if (this.postfx?.trackMotion) {
         const OB = OBJECT_BLUR_TUNING;
@@ -401,7 +423,10 @@ export class LegoNightWorld {
       this.playCues.update(null, null, this.elapsed, () => null, true);
       this.ballVisual.update(null, step, this.cameraController.camera);
       this.brickFx.update(null, step, this.cameraController.camera, realStep);
+      this.stadium.trackBallForNets(null, 0, step);
     }
+    // corner flags: the weather's wind (a light breeze on a clear night), knocked by the ball and players
+    this.stadium.cornerFlags?.update(step, this.weather?.look?.wind || null, this.draftMode ? null : matchState);
 
     this._updateFullTimeCam(this.draftMode ? null : matchState, realStep);
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
@@ -459,7 +484,48 @@ export class LegoNightWorld {
     this._syncCutaway(camera);
     // crowd: view culling + near/far LOD against this frame's camera
     this.stadium?.crowd?.prepareRender(camera, this.renderer.domElement.height);
+    this.pitchMarks?.flush();
+    this._renderPitchReflection(camera);
     this.postfx.render(this.scene, camera, dt);
+  }
+
+  /** The mirrored view for the wet pitch (rain; 'high' / 'medium' graphics), then its uniforms for the pitch shader. */
+  _renderPitchReflection(camera) {
+    const refl = this.pitchReflection;
+    if (!refl) return;
+    const P = PITCH_REFLECTION;
+    const wet = this.weather.pitchU.uWxWet.value;
+    refl.setQuality(this.postfx.enabled && this.postfx.supported ? this.postfx.quality : 'off');
+    if (!refl.wanted(wet)) {
+      if (refl.active) {
+        refl.active = false;
+        this.weather.setPitchReflection(null, null, 0);
+      }
+      return;
+    }
+    // what the mirror shows (figures and FX are created during play: re-tagged about once a second)
+    if (this._singlePassFrame === 2 || !this._reflTagged) {
+      this._reflTagged = true;
+      const st = this.stadium;
+      tagReflected(st?.ledBoards?.group, P.LAYER_GLOW);
+      for (const fs of st?.floodlightSprites || []) tagReflected(fs.sprite, P.LAYER_GLOW);
+      tagReflected(this.ballVisual?.ballPivot, P.LAYER_GLOW);
+      for (const g of st?.goals || []) tagReflected(g.group, P.LAYER_SOLID);
+      tagReflected(st?.cornerFlags?.group, P.LAYER_SOLID);
+      for (const v of this.playerVisuals || []) {
+        tagReflected(v.root, P.LAYER_SOLID, [v.controlRingGroup, v.superAuraMesh, v.superPulseMesh, v.passRingMesh, v.teamRingMesh, v.nametagSprite]);
+      }
+      // every light reaches the mirrored view too (same lighting, same shader programs as the main view)
+      this.scene.traverse((o) => {
+        if (o.isLight) o.layers.enable(P.LAYER_GLOW);
+      });
+    }
+    if (refl.render(this.scene, camera, wet)) {
+      const k = P.STRENGTH * Math.min(1, (wet - P.MIN_WET) / (0.6 - P.MIN_WET));
+      this.weather.setPitchReflection(refl.texture, refl.matrix, k);
+    } else {
+      this.weather.setPitchReflection(null, null, 0);
+    }
   }
 
   /**
@@ -508,7 +574,8 @@ export class LegoNightWorld {
     const netGain = this.cameraController.cinematic
       ? 1
       : THREE.MathUtils.clamp(0.75 + ((this.ballVisual.speed || 0) - 20) / 22, 0.75, 1.9);
-    this.stadium.triggerNetRipple(side, pos, netGain);
+    // (in open play the net waits for the ball itself; a film camera's shot ripples it at once)
+    this.stadium.triggerNetRipple(side, pos, netGain, { onContact: !this.cameraController.cinematic });
     this.stadium.triggerGoalBanner(team);
     // Twierdza Reymonta: a goal for the visitors gets no stud confetti and no flash
     const silent = isRivalGoalSilence(team);
@@ -549,6 +616,9 @@ export class LegoNightWorld {
     if (evt?.type === 'kick' && evt.block && evt.playerId) {
       const v = this.playerById.get(evt.playerId);
       v?.triggerBlockBrace?.(Math.random() < 0.5 ? 1 : -1);
+    }
+    if (evt?.type === 'gk_land' && evt.pos && this.pitchMarks && !this.hideDecor) {
+      this.pitchMarks.dive(evt.pos.x, evt.pos.z, Math.sign(evt.dir || 1), this.weather.snowCover > 0.03);
     }
     const k = this.brickFx?.handleEvent(evt) || 0;
     if (k >= 0.5) {
@@ -817,6 +887,8 @@ export class LegoNightWorld {
     this.playerFactory.dispose();
     this.stadium.dispose(this.scene);
     this.weather?.dispose();
+    this.pitchMarks?.dispose();
+    this.pitchReflection?.dispose();
     this.dayLight?.dispose();
     this.pyro?.dispose();
     this.lightShow?.dispose();

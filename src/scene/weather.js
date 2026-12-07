@@ -110,6 +110,7 @@ uniform vec3 uMastPos[${MAX_MASTS}];
 uniform vec3 uMastDir[${MAX_MASTS}];
 uniform int uMastCount;
 uniform float uAmb;       // light the drops catch away from the beams (night: a trace; day: daylight)
+uniform float uGlint;     // drops / flakes flash as they catch a lamp (strong devices)
 
 attribute vec4 aSeed;     // xyz position seed, w size / speed seed
 attribute float aKind;    // 0 wide box, 1 near-lens box, 2 splash fleck
@@ -218,6 +219,8 @@ void main() {
     float len = max(spd * uStreak * max(uTimeScale, 0.06) + 0.06, pix * 4.0);
     wp = pos + side * position.x * w + axis * (position.y - 0.5) * len;
     lit = lightAt(pos, viewDir, 6.0, 2.6);
+    // a drop turning into a lamp's light flashes for an instant
+    lit *= 1.0 + uGlint * 6.0 * step(0.965, fract(aSeed.x * 43.7 + aSeed.z * 17.3 + uTime * (1.3 + aSeed.w * 2.2)));
     fade *= smoothstep(0.9, 3.4, dist);
   } else {
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam) + 1e-5);
@@ -227,6 +230,8 @@ void main() {
     thin = (size / s) * (size / s);
     wp = pos + (right * position.x + up * (position.y * 2.0 - 1.0)) * s * 0.5;
     lit = uMode > 1.5 ? lightAt(pos, viewDir, 4.0, 1.8) * 1.6 - 0.12 : lightAt(pos, viewDir, 3.0, 0.7) + 0.12;
+    // a tumbling flake glitters now and then
+    if (uMode < 1.5) lit *= 1.0 + uGlint * 2.2 * step(0.9, fract(aSeed.x * 43.7 + aSeed.z * 17.3 + uTime * (0.5 + aSeed.w * 0.9)));
     // flakes right at the lens fade out further away: big soft discs filling the screen cost a weak GPU dearly
     fade *= uMode > 1.5 ? smoothstep(0.6, 2.2, dist) : smoothstep(1.1, 3.0, dist);
   }
@@ -299,6 +304,15 @@ const PITCH_PARS = /* glsl */ `
 uniform float uWxWet;
 uniform float uWxSnow;
 uniform vec2 uWxSize;
+// marks the match leaves on the pitch (pitchMarks.js): r = scuff, g = cleared snow, b = wear
+uniform sampler2D uWxMarks;
+uniform float uWxMarkK;
+vec3 wxMk = vec3(0.0);
+// the mirrored view of the scene (pitchReflection.js): what the wet pitch reflects
+uniform sampler2D uWxRefl;
+uniform mat4 uWxReflMat;
+uniform float uWxReflK;
+float wxPudG = 0.0;
 float wxHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float wxNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -311,10 +325,20 @@ float wxNoise(vec2 p) {
 const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
 {
   vec2 wxP = vWxPos;
+  if (uWxMarkK > 0.0) wxMk = texture2D(uWxMarks, wxP / uWxSize + 0.5).rgb * uWxMarkK;
   // (uniform branches: a dry / snowless pitch skips the noise for every pixel)
   if (uWxWet > 0.001) {
     float wxPud = smoothstep(0.52, 0.8, wxNoise(wxP * 0.16) * 0.7 + wxNoise(wxP * 0.55) * 0.3);
     diffuseColor.rgb *= mix(1.0, 0.86 - 0.06 * wxPud, uWxWet);
+    wxPudG = wxPud;
+  }
+  if (uWxMarkK > 0.0) {
+    // wear: the worked turf loses its colour, in patches
+    float wxWear = min(1.0, wxMk.b * 1.5) * (0.5 + 0.5 * wxNoise(wxP * 1.7) * (0.6 + 0.8 * wxNoise(wxP * 6.1)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.27, 0.11), wxWear * 0.62);
+    // scuffs: dragged dark (slides, the keeper's landings, dug-in boots)
+    float wxScuff = min(1.0, wxMk.r * 1.3);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.4, 0.33, 0.22) + vec3(0.03, 0.021, 0.011), wxScuff * 0.86);
   }
   if (uWxSnow > 0.001) {
   // snow settles in from the pitch edges, broken into drifts, plus a few clumps inside
@@ -326,9 +350,31 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
   #ifdef BP_LINES
   wxCover *= 1.0 - bpLineK; // swept lines: the (orange) markings stay readable in the drifts
   #endif
+  wxCover *= 1.0 - min(1.0, wxMk.g) * 0.94; // tracks: runners and the ball clear it down to the green
   // the first dusting fades in (a snowfall starting mid-match never pops a white edge in)
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), clamp(wxCover, 0.0, 0.92) * smoothstep(0.0, ${SNOW_START.toFixed(2)}, uWxSnow));
   }
+}`;
+
+// before opaque_fragment: the wet pitch mirrors the scene (pitchReflection.js). Mirror-sharp in the puddles,
+// broken up by the studs and smeared down the picture on the merely wet plates; stronger the flatter the view.
+const PITCH_REFLECT_FRAG = /* glsl */ `
+if (uWxReflK > 0.0) {
+  vec3 wxV = normalize(cameraPosition - vec3(vWxPos.x, 0.0, vWxPos.y));
+  float wxF = pow(1.0 - clamp(wxV.y, 0.0, 1.0), 2.2);
+  float wxK = uWxReflK * mix(0.46, 1.0, wxPudG) * mix(0.24, 1.0, wxF);
+  vec2 wxOff = vec2(0.0);
+  #ifdef BP_LINES
+  wxOff = bpN.xz * mix(0.6, 0.12, wxPudG); // a stud's rounded edge throws the picture aside
+  wxK *= mix(1.0, 0.55, bpLineK); // matt marking tiles
+  #endif
+  vec4 wxRc = uWxReflMat * vec4(vWxPos.x + wxOff.x, 0.0, vWxPos.y + wxOff.y, 1.0);
+  vec2 wxUv = wxRc.xy / wxRc.w;
+  float wxSt = mix(0.012, 0.003, wxPudG);
+  vec4 wxR = texture2D(uWxRefl, wxUv) * 0.34
+    + (texture2D(uWxRefl, wxUv + vec2(0.0, wxSt)) + texture2D(uWxRefl, wxUv - vec2(0.0, wxSt))) * 0.22
+    + (texture2D(uWxRefl, wxUv + vec2(0.0, wxSt * 2.3)) + texture2D(uWxRefl, wxUv - vec2(0.0, wxSt * 2.3))) * 0.11;
+  outgoingLight = outgoingLight * (1.0 - wxK * min(1.0, wxR.a)) + wxR.rgb * wxK;
 }`;
 
 // One particle field: the steady weather uses one; a change between two particle weathers (rain ->
@@ -360,6 +406,7 @@ function makeParticleLayer(geo, name) {
       uMastDir: { value: mastDir },
       uMastCount: { value: 0 },
       uAmb: { value: 0.035 },
+      uGlint: { value: 0 },
       uColor: { value: new THREE.Color(0.75, 0.82, 0.95) },
     },
     transparent: true,
@@ -463,11 +510,44 @@ export class WeatherFx {
     this.group.add(this.cloudDome);
 
     // pitch shader uniforms (shared with the patched pitch material)
-    this.pitchU = { uWxWet: { value: 0 }, uWxSnow: { value: 0 }, uWxSize: { value: new THREE.Vector2(64, 42) } };
+    this.pitchU = {
+      uWxWet: { value: 0 },
+      uWxSnow: { value: 0 },
+      uWxSize: { value: new THREE.Vector2(64, 42) },
+      uWxMarks: { value: null },
+      uWxMarkK: { value: 0 },
+      uWxRefl: { value: null },
+      uWxReflMat: { value: new THREE.Matrix4() },
+      uWxReflK: { value: 0 },
+    };
+    this._pitchEnv = { wet: 0, snow: 0, snowfall: 0 };
     this._ballMats = [];
     this._sprites = [];
     this._base = null;
     this._fogCols = null;
+  }
+
+  /** The pitch now, for the marks left on it (pitchMarks.js): wetness, settled snow, snowfall (0..1 each). */
+  pitchEnv() {
+    const e = this._pitchEnv;
+    e.wet = this.pitchU.uWxWet.value;
+    e.snow = this.snowCover;
+    e.snowfall = this._snowfall;
+    return e;
+  }
+
+  /** This frame's mirrored view (pitchReflection.js) for the wet pitch; strength 0 = none. */
+  setPitchReflection(texture, matrix, strength) {
+    const U = this.pitchU;
+    U.uWxRefl.value = texture || null;
+    if (matrix) U.uWxReflMat.value.copy(matrix);
+    U.uWxReflK.value = texture ? strength : 0;
+  }
+
+  /** The marks texture (pitchMarks.js) the pitch shader reads; null = none. */
+  setPitchMarks(texture) {
+    this.pitchU.uWxMarks.value = texture || null;
+    this.pitchU.uWxMarkK.value = texture ? 1 : 0;
   }
 
   /** After world.init(): read the stadium (masts, fog, pitch, cones) and patch the pitch shader once. */
@@ -533,11 +613,18 @@ export class WeatherFx {
             {
               float wxPud2 = smoothstep(0.52, 0.8, wxNoise(vWxPos * 0.16) * 0.7 + wxNoise(vWxPos * 0.55) * 0.3);
               roughnessFactor = mix(roughnessFactor, mix(0.32, 0.07, wxPud2), uWxWet);
+              roughnessFactor = mix(roughnessFactor, 0.92, min(1.0, wxMk.r) * 0.6 * (1.0 - uWxWet));
             }`
           );
       };
+      const prevCompile = pm.onBeforeCompile;
+      pm.onBeforeCompile = (shader, renderer) => {
+        prevCompile.call(pm, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${PITCH_REFLECT_FRAG}
+#include <opaque_fragment>`);
+      };
       const prevKey = pm.customProgramCacheKey?.bind(pm);
-      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx4`;
+      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx6`;
       pm.needsUpdate = true;
     }
 
@@ -629,6 +716,8 @@ export class WeatherFx {
     U.uFlake.value = look.flake ?? 0.08;
     U.uAlpha.value = this._lk(look, 'alpha') * (0.55 + 0.45 * k); // a drizzle is fewer and fainter drops
     U.uAmb.value = this.day ? look.day?.amb ?? 0.4 : 0.035;
+    const gq = this.world.postfx?.quality;
+    U.uGlint.value = !LOW_END && !this.day && (gq === 'high' || gq === 'medium') ? 1 : 0;
     U.uFogK.value = look.fogK;
     U.uColor.value.setRGB(look.color[0], look.color[1], look.color[2]);
   }
@@ -700,6 +789,9 @@ export class WeatherFx {
       wg.tint.set(lerp(ga.tint[0], gz.tint[0], s), lerp(ga.tint[1], gz.tint[1], s), lerp(ga.tint[2], gz.tint[2], s));
       wg.exposure = lerp(ga.exposure, gz.exposure, s);
       wg.bloom = lerp(ga.bloom, gz.bloom, s);
+      // light shafts (postfx.js SHAFT_TUNING): the thicker the air (the beams' own measure), the more it shows
+      const shaftOf = (look) => Math.min(1, 0.14 + (look.cone - 1) * 0.42);
+      wg.shaft = lerp(shaftOf(A), shaftOf(Z), s);
     }
 
     // time of day (dayLight.js): the sun and the lamps follow the cloud cover; after the beams and
