@@ -6,7 +6,6 @@ import { t } from '../i18n.js';
 // Server errors arrive with a Polish `message`: show the translated text by `code` (unknown codes: the server's text).
 const SERVER_ERRORS = {
   SERVER_FULL: () => t('Serwer jest pełny, spróbuj za chwilę.'),
-  PLAYERS_FULL: (_code, msg) => t('Online gra teraz {n} graczy (limit). Spróbuj za chwilę.', { n: Number.isFinite(msg?.limit) ? msg.limit : 100 }),
   TOO_MANY_ATTEMPTS: () => t('Za dużo prób. Odczekaj minutę.'),
   ROOM_NOT_FOUND: (code) => t('Nie znaleziono pokoju {code}.', { code }),
   ROOM_IN_PROGRESS: () => t('Mecz w tym pokoju już trwa.'),
@@ -85,7 +84,7 @@ export class OnlineClient {
     this.connecting = false;
     this.pingMs = null;
     this.onlinePlayers = 0;
-    this.maxPlayers = null; // the server's player limit (shown next to the online count)
+    this.waitingCount = 0; // players in the server's waiting line (online is full)
 
     this.code = null;
     this.team = null; // 'red' | 'blue'
@@ -101,7 +100,7 @@ export class OnlineClient {
     this._lastPongAt = 0;
     // own quick-match record from the server: { played, done, strikes, waitSec, until (local ms), notice }
     this.record = null;
-    // online is full: the place in the server's waiting line { position, total, limit, ask } (null = not waiting)
+    // online is full: the place in the server's waiting line { position, total, ask } (null = not waiting)
     this.waiting = null;
     this._lastAsk = null; // the last request for a place (create / join / quick match)
     this._waitAsk = null; // the request the line holds: asked again when the socket comes back
@@ -266,7 +265,6 @@ export class OnlineClient {
     switch (msg.type) {
       case 'welcome':
         this.onlinePlayers = msg.onlinePlayers || 1;
-        if (Number.isFinite(msg.maxPlayers)) this.maxPlayers = msg.maxPlayers;
         this.handlers.onWelcome?.(msg);
         break;
       case 'pong':
@@ -275,7 +273,7 @@ export class OnlineClient {
           this.pingMs = Math.max(1, Math.round(Date.now() - msg.t));
         }
         if (typeof msg.online === 'number') this.onlinePlayers = msg.online;
-        if (Number.isFinite(msg.max)) this.maxPlayers = msg.max;
+        this.waitingCount = Math.max(0, Number(msg.waiting) || 0);
         this.handlers.onPing?.(this.pingMs, this.onlinePlayers);
         break;
       case 'device':
@@ -324,7 +322,6 @@ export class OnlineClient {
           this._setWaiting({
             position: Math.max(1, Number(msg.position) || 1),
             total: Math.max(1, Number(msg.total) || 1),
-            limit: Number.isFinite(msg.limit) ? msg.limit : this.maxPlayers,
             ask: this._waitAsk?.type || null,
           });
         } else if (this.waiting) {

@@ -250,7 +250,7 @@ function tellWaitLine() {
     const key = (i + 1) * 1000 + waitLine.length;
     if (w.sent === key) continue;
     w.sent = key;
-    sendJson(w.ws, { type: 'wait_line', waiting: true, position: i + 1, total: waitLine.length, limit: MAX_PLAYERS });
+    sendJson(w.ws, { type: 'wait_line', waiting: true, position: i + 1, total: waitLine.length });
   }
 }
 
@@ -264,12 +264,8 @@ function waitIfFull(ws, msg, admitted) {
   if (admitted) return false;
   if (onlinePlayers() < MAX_PLAYERS && waitLine.length === 0) return false;
   if (!msg.wait || waitLine.length >= MAX_WAITING) {
-    sendJson(ws, {
-      type: 'error',
-      code: 'PLAYERS_FULL',
-      limit: MAX_PLAYERS,
-      message: `Online gra teraz ${MAX_PLAYERS} graczy (limit). Spróbuj za chwilę.`,
-    });
+    // the limit itself is not told to the pages (only /health shows it)
+    sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
     return true;
   }
   ws._name = cleanName(msg.name) || ws._name;
@@ -438,7 +434,6 @@ wss.on('connection', (ws, req) => {
     type: 'welcome',
     onlinePlayers: wss.clients.size,
     queueSize: quickQueue.length,
-    maxPlayers: MAX_PLAYERS,
   });
 
   ws.on('message', (raw) => {
@@ -495,7 +490,7 @@ function handleMessage(ws, msg, now, admitted = false) {
         type: 'pong',
         t: typeof msg.t === 'number' && Number.isFinite(msg.t) ? msg.t : now,
         online: wss.clients.size,
-        max: MAX_PLAYERS,
+        waiting: waitLine.length, // in the line for a place: the online screen shows it when there is one
       });
       return;
 

@@ -1372,9 +1372,9 @@ async function bootstrap() {
           matchHud?.showToast(t('Utracono połączenie — próbuję połączyć ponownie…'), 2600);
         }
       },
-      onWelcome: (m) => onlineScreen?.setMeta({ onlinePlayers: m.onlinePlayers || 1, maxPlayers: onlineClient?.maxPlayers }),
+      onWelcome: (m) => onlineScreen?.setMeta({ onlinePlayers: m.onlinePlayers || 1 }),
       onPing: (ms, online) => {
-        onlineScreen?.setMeta({ pingMs: ms, onlinePlayers: online, maxPlayers: onlineClient?.maxPlayers });
+        onlineScreen?.setMeta({ pingMs: ms, onlinePlayers: online, waiting: onlineClient?.waitingCount || 0 });
         if (pingBadgeEl) pingBadgeEl.textContent = `ONLINE · ${ms} ms`;
       },
       onQueueStatus: (m) => onlineScreen?.setQueueStatus(m),

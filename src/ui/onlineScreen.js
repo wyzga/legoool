@@ -52,7 +52,7 @@ export class OnlineScreen {
     this.lobby = null;
     this.connected = false;
     this.onlinePlayers = 0;
-    this.maxPlayers = null;
+    this.waiting = 0; // players in the server's waiting line (shown only when there is one)
     this.pingMs = null;
     this._padKey = null; // pad focus that survives re-renders: 'action|val' or 'field|name'
     this.notice = null; // { strikes, cooldownSec }: just walked out of a quick match (reputation.js)
@@ -120,10 +120,10 @@ export class OnlineScreen {
     if (this.visible) this.render();
   }
 
-  setMeta({ pingMs = this.pingMs, onlinePlayers = this.onlinePlayers, maxPlayers = this.maxPlayers } = {}) {
+  setMeta({ pingMs = this.pingMs, onlinePlayers = this.onlinePlayers, waiting = this.waiting } = {}) {
     this.pingMs = pingMs;
     this.onlinePlayers = onlinePlayers;
-    this.maxPlayers = maxPlayers ?? this.maxPlayers;
+    this.waiting = waiting || 0;
     if (this.visible) {
       const pill = this.el.querySelector('[data-ol-status]');
       if (pill) pill.innerHTML = this._statusHtml();
@@ -194,7 +194,7 @@ export class OnlineScreen {
     this.waitLine = w || null;
     if (!this.visible) return;
     const pos = this.el.querySelector('[data-ol-wait-pos]');
-    if (w && was && was.ask === w.ask && was.limit === w.limit && pos) {
+    if (w && was && was.ask === w.ask && pos) {
       pos.textContent = String(w.position);
       const total = this.el.querySelector('[data-ol-wait-total]');
       if (total) total.textContent = t('z {total}', { total: w.total });
@@ -243,8 +243,7 @@ export class OnlineScreen {
     const dot = `<span class="ol-dot ${this.connected ? 'is-ok' : ''}"></span>`;
     if (!this.connected) return `${dot}<i>${t('Serwer')}</i><em>${t('łączę…')}</em>`;
     const ping = this.pingMs != null ? `<em>${this.pingMs} ms</em>` : '';
-    const max = this.maxPlayers ? `<span class="ol-net-max">/${this.maxPlayers}</span>` : '';
-    return `${dot}<i>Online</i><b>${Math.max(1, this.onlinePlayers)}</b>${max}${ping}`;
+    return `${dot}<i>Online</i><b>${Math.max(1, this.onlinePlayers)}</b>${ping}`;
   }
 
   async _onClick(e) {
@@ -594,7 +593,7 @@ export class OnlineScreen {
             <span class="ol-mode-ico">${icon('clock')}</span>
             <div class="ol-mode-copy">
               <h2 class="ol-mode-title">${t('Serwer pełny: czekasz w kolejce')}</h2>
-              <p class="ol-mode-sub">${t('Online gra teraz {n} graczy (limit). Gdy zwolni się miejsce, wejdziesz automatycznie.', { n: w.limit || 100 })}
+              <p class="ol-mode-sub">${t('Gdy zwolni się miejsce, wejdziesz automatycznie.')}
                 ${t('Czekasz na: {what}.', { what })}</p>
             </div>
             <div class="ol-mode-act ol-wait-act">
@@ -692,7 +691,8 @@ export class OnlineScreen {
   _statusLongHtml() {
     if (!this.connected) return `<span class="ol-dot"></span><span>${t('Łączę z serwerem meczowym…')}</span>`;
     const ping = this.pingMs != null ? ` · ping ${this.pingMs} ms` : '';
-    return `<span class="ol-dot is-ok"></span><span>${t('Serwer meczowy działa · w grze: {n}', { n: Math.max(1, this.onlinePlayers) })}${ping}</span>`;
+    const line = this.waiting > 0 ? ` · ${t('w kolejce: {n}', { n: this.waiting })}` : '';
+    return `<span class="ol-dot is-ok"></span><span>${t('Serwer meczowy działa · w grze: {n}', { n: Math.max(1, this.onlinePlayers) })}${line}${ping}</span>`;
   }
 
   // Lobby squads arrive sanitized by the server (no portrait slug / idx / ovr): match them back to the
