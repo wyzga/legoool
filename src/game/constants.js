@@ -747,6 +747,10 @@ export const PRESS_TUNING = Object.freeze({
   WINNER_IMMUNE_SEC: 0.42,
   WINNER_GUARD_SEC: 0.85,
   RECEIVE_GUARD_SEC: 0.3,
+  // a keeper who has just caught it: once it is out of his hands (MATCH_TIMINGS.GK_HOLD_SEC) the AI still
+  // gives him this long to put it down and look up before anyone may nick it; after that he is pressed
+  // like any other man on the ball
+  GK_RELEASE_GUARD_SEC: 1.3,
   // Interceptions: an opponent of the passer reaching a live pass controls it with chance
   //   base (AI blue: difficulty.aiInterceptChance, red AI: RED_INTERCEPT, the human: USER_INTERCEPT),
   //   rising to 1 as the ball slows from INTERCEPT_FAST_SPEED to INTERCEPT_SLOW_SPEED; a miss lets it run on

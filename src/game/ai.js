@@ -1508,6 +1508,14 @@ const COS_LUNGE_STILL = Math.cos((PRESS_TUNING.STILL_LUNGE_ANGLE_DEG * Math.PI) 
  * just jockeys. cfg: { range, chance, engageSec, cooldown, pressRange, speedMult, lateral? } (lateral: second
  * presser's sideways offset). Returns true if it lunged.
  */
+/**
+ * A keeper with the ball in his hands: just caught it, holding it, or winding up a throw / punt. Nobody
+ * challenges him then. With the ball at his feet (played out, a back pass) he is an ordinary carrier.
+ */
+export function keeperHoldsInHands(p) {
+  return Boolean(p && p.isGK && p.hasBall && (p.gkHoldTimer > 0 || p.gkPose === 'hold' || p.kickWind?.hands));
+}
+
 function aiPressCarrier(player, owner, dt, actions, cfg) {
   const T = PRESS_TUNING;
   const dx = owner.pos.x - player.pos.x;
@@ -1533,11 +1541,12 @@ function aiPressCarrier(player, owner, dt, actions, cfg) {
   const cosFront = distToCarrier > 1e-3 ? -(dx * fx + dz * fz) / distToCarrier : 1;
   const myGoalX = ownGoalX(player.team);
   // Still clock: the carrier stands on the ball while this presser is engaged with him (PRESS_TUNING.STILL_*)
-  if (sp < T.STILL_SPEED && engaged && !recovering && !owner.isGK) player.pressStill = (player.pressStill || 0) + dt;
+  const inHands = keeperHoldsInHands(owner);
+  if (sp < T.STILL_SPEED && engaged && !recovering && !inHands) player.pressStill = (player.pressStill || 0) + dt;
   else player.pressStill = Math.max(0, (player.pressStill || 0) - dt * 3);
   const stepIn = clamp((player.pressStill - T.STILL_WAIT_SEC) / T.STILL_CLOSE_SEC, 0, 1);
 
-  if (!owner.isGK && owner.stealImmuneTimer <= 0 && (owner.pressGuardTimer || 0) <= 0 && player.tackleCooldown <= 0 && !recovering && distToCarrier <= cfg.range) {
+  if (!inHands && owner.stealImmuneTimer <= 0 && (owner.pressGuardTimer || 0) <= 0 && player.tackleCooldown <= 0 && !recovering && distToCarrier <= cfg.range) {
     const goodAngle = cosFront >= (sp < T.STILL_SPEED ? COS_LUNGE_STILL : COS_LUNGE_MAX);
     // (a booked man does not risk the second yellow: a slide from behind is a card, fouls.js)
     // (...nor does anyone hack at a man who is just standing there: he goes round to the ball instead)
@@ -1811,9 +1820,10 @@ export function updateOutfieldAI(player, ctx, dt) {
   }
 
   // =========================================================================
-  // CASE 1b: OPPONENT KEEPER HOLDS THE BALL -> give him room (no challenging the keeper), drop into shape
+  // CASE 1b: OPPONENT KEEPER HOLDS THE BALL IN HIS HANDS -> give him room (no challenging the keeper), drop
+  // into shape. Once it is at his feet (he plays out from the back) he is pressed like anyone: CASE 3 / 4.
   // =========================================================================
-  if (owner && owner.isGK && owner.team !== player.team) {
+  if (owner && owner.team !== player.team && keeperHoldsInHands(owner)) {
     const tactical = computeTacticalTarget(player, ball, owner, teammates, opponents);
     let tx = tactical.x;
     let tz = tactical.z;

@@ -905,6 +905,8 @@ export class MatchEngine {
       }
       if (isGKCatch) {
         player.gkHoldTimer = MATCH_TIMINGS.GK_HOLD_SEC;
+        // (AI challenges only: he gets a moment to put it down before the press arrives)
+        player.pressGuardTimer = Math.max(player.pressGuardTimer || 0, MATCH_TIMINGS.GK_HOLD_SEC + PRESS_TUNING.GK_RELEASE_GUARD_SEC);
         if (!fall) player.gkPose = 'hold';
       } else {
         // Received a pass or loose ball with feet: play out normally like a sweeper-keeper!
