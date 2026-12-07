@@ -101,6 +101,22 @@ export class OnlineClient {
     this._lastPongAt = 0;
     // own quick-match record from the server: { played, done, strikes, waitSec, until (local ms), notice }
     this.record = null;
+    // online is full: the place in the server's waiting line { position, total, limit, ask } (null = not waiting)
+    this.waiting = null;
+    this._lastAsk = null; // the last request for a place (create / join / quick match)
+    this._waitAsk = null; // the request the line holds: asked again when the socket comes back
+  }
+
+  _setWaiting(w) {
+    this.waiting = w;
+    if (!w) this._waitAsk = null;
+    this.handlers.onWaitLine?.(w);
+  }
+
+  /** A request for a place; `wait`: this page can show the server's waiting line when online is full. */
+  _ask(payload) {
+    this._lastAsk = { ...payload, wait: 1 };
+    this.send(this._lastAsk);
   }
 
   /** Seconds until quick matches open again after walking out of some (0 = open). */
@@ -182,6 +198,8 @@ export class OnlineClient {
           this.send({ type: 'hello', name: this.name, code: this.code, token: this.token, dev: loadDev() });
         } else {
           this.send({ type: 'hello', name: this.name, dev: loadDev() });
+          // the socket dropped while waiting for a place: the server forgot it, so ask again (end of the line)
+          if (this._waitAsk) this.send(this._waitAsk);
         }
         if (!settled) {
           settled = true;
@@ -271,6 +289,7 @@ export class OnlineClient {
         break;
       }
       case 'room_joined':
+        if (this.waiting) this._setWaiting(null);
         this.code = msg.code;
         this.team = msg.team;
         this.token = msg.token;
@@ -296,7 +315,21 @@ export class OnlineClient {
         this.handlers.onLobby?.(msg.lobby);
         break;
       case 'queue_status':
+        if (this.waiting && msg.queued) this._setWaiting(null);
         this.handlers.onQueueStatus?.(msg);
+        break;
+      case 'wait_line':
+        if (msg.waiting) {
+          this._waitAsk = this._lastAsk;
+          this._setWaiting({
+            position: Math.max(1, Number(msg.position) || 1),
+            total: Math.max(1, Number(msg.total) || 1),
+            limit: Number.isFinite(msg.limit) ? msg.limit : this.maxPlayers,
+            ask: this._waitAsk?.type || null,
+          });
+        } else if (this.waiting) {
+          this._setWaiting(null);
+        }
         break;
       case 'countdown':
         this.handlers.onCountdown?.(msg.sec);
@@ -324,6 +357,7 @@ export class OnlineClient {
         break;
       case 'error':
         if (msg.code === 'QUIT_COOLDOWN') this._setRecord({ ...this.record, waitSec: msg.waitSec });
+        if (this.waiting) this._setWaiting(null); // let in from the line, but the request failed (or the line is full now)
         this.handlers.onError?.(SERVER_ERRORS[msg.code]?.(this._joinCode || '', msg) || msg.message || t('Błąd połączenia z pokojem.'));
         break;
     }
@@ -342,24 +376,31 @@ export class OnlineClient {
   async createRoom(name) {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
     await this.connect();
-    this.send({ type: 'create_room', name: this.name });
+    this._ask({ type: 'create_room', name: this.name });
   }
 
   async joinRoom(code, name) {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
     this._joinCode = String(code || '').trim().toUpperCase();
     await this.connect();
-    this.send({ type: 'join_room', code: this._joinCode, name: this.name });
+    this._ask({ type: 'join_room', code: this._joinCode, name: this.name });
   }
 
   async quickMatch(name) {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
     await this.connect();
-    this.send({ type: 'quick_match', name: this.name });
+    this._ask({ type: 'quick_match', name: this.name });
   }
 
   cancelQueue() {
     this.send({ type: 'cancel_queue' });
+  }
+
+  /** Give up the place in the waiting line (online is full). */
+  cancelWait() {
+    if (!this.waiting && !this._waitAsk) return;
+    this.send({ type: 'cancel_wait' });
+    this._setWaiting(null);
   }
 
   updateLobby(patch) {
@@ -417,6 +458,8 @@ export class OnlineClient {
     clearTimeout(this._reconnectTimer);
     this._stopPing();
     this.leaveRoom();
+    this.waiting = null;
+    this._waitAsk = null;
     if (this.ws) {
       const ws = this.ws;
       this.ws = null;

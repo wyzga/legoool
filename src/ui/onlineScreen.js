@@ -45,6 +45,7 @@ export class OnlineScreen {
     this.visible = false;
     this.view = 'hub'; // 'hub' | 'lobby'
     this.queued = false;
+    this.waitLine = null; // online is full: { position, total, limit, ask } while waiting for a place
     this.errorMsg = '';
     this.copied = false;
     this.countdownSec = 0;
@@ -187,9 +188,26 @@ export class OnlineScreen {
     if (this.visible) this.render();
   }
 
+  /** The place in the server's waiting line (null = not waiting). A new place only swaps the numbers. */
+  setWaitLine(w) {
+    const was = this.waitLine;
+    this.waitLine = w || null;
+    if (!this.visible) return;
+    const pos = this.el.querySelector('[data-ol-wait-pos]');
+    if (w && was && was.ask === w.ask && was.limit === w.limit && pos) {
+      pos.textContent = String(w.position);
+      const total = this.el.querySelector('[data-ol-wait-total]');
+      if (total) total.textContent = t('z {total}', { total: w.total });
+      return;
+    }
+    if (w) this.errorMsg = '';
+    this.render();
+  }
+
   setLobby(lobby) {
     this.lobby = lobby;
     this.queued = false;
+    this.waitLine = null;
     this.errorMsg = '';
     this.view = lobby ? 'lobby' : 'hub';
     if (!lobby || lobby.status !== 'countdown') this.countdownSec = 0;
@@ -235,6 +253,8 @@ export class OnlineScreen {
     const action = btn.dataset.action;
 
     if (action === 'back') {
+      this.client.cancelWait?.();
+      this.waitLine = null;
       this.client.cancelQueue();
       this.client.leaveRoom();
       this.lobby = null;
@@ -258,6 +278,13 @@ export class OnlineScreen {
       } catch (err) {
         this.setError(err?.message || t('Błąd połączenia.'));
       }
+      return;
+    }
+
+    if (action === 'cancel-wait') {
+      this.client.cancelWait?.();
+      this.waitLine = null;
+      this.render();
       return;
     }
 
@@ -427,9 +454,11 @@ export class OnlineScreen {
     let cur = items.find((el) => this._keyOf(el) === this._padKey) || null;
 
     if (nav.cancel) {
-      const back = this.queued
-        ? this.el.querySelector('[data-action="cancel-queue"]')
-        : this.el.querySelector('[data-action="leave-room"], [data-action="back"]');
+      const back = this.waitLine
+        ? this.el.querySelector('[data-action="cancel-wait"]')
+        : this.queued
+          ? this.el.querySelector('[data-action="cancel-queue"]')
+          : this.el.querySelector('[data-action="leave-room"], [data-action="back"]');
       back?.click();
       return;
     }
@@ -474,6 +503,7 @@ export class OnlineScreen {
     const pick = (sel) => items.find((el) => el.matches(sel));
     return (
       pick('[data-action="toggle-ready"]') ||
+      pick('[data-action="cancel-wait"]') ||
       pick('[data-action="quick"], [data-action="cancel-queue"]') ||
       pick('.ol-club.is-on') ||
       items[0]
@@ -555,6 +585,29 @@ export class OnlineScreen {
       : '';
   }
 
+  /** Online is full: one card with the place in the line instead of the three modes. */
+  _waitHtml() {
+    const w = this.waitLine;
+    const what = w.ask === 'create_room' ? t('Prywatny pokój') : w.ask === 'join_room' ? t('Dołącz kodem') : t('Szybki mecz');
+    return `
+          <article class="ol-mode ol-wait" style="--i:0" role="status">
+            <span class="ol-mode-ico">${icon('clock')}</span>
+            <div class="ol-mode-copy">
+              <h2 class="ol-mode-title">${t('Serwer pełny: czekasz w kolejce')}</h2>
+              <p class="ol-mode-sub">${t('Online gra teraz {n} graczy (limit). Gdy zwolni się miejsce, wejdziesz automatycznie.', { n: w.limit || 100 })}
+                ${t('Czekasz na: {what}.', { what })}</p>
+            </div>
+            <div class="ol-mode-act ol-wait-act">
+              <div class="ol-wait-place">
+                <span>${t('Miejsce w kolejce')}</span>
+                <b data-ol-wait-pos>${w.position}</b>
+                <i data-ol-wait-total>${t('z {total}', { total: w.total })}</i>
+              </div>
+              <button type="button" class="fx-btn" data-action="cancel-wait">${icon('close')}<span>${t('Zrezygnuj')}</span></button>
+            </div>
+          </article>`;
+  }
+
   _renderHub() {
     const off = this.connected ? '' : 'disabled';
     const cd = this.client.cooldownSec;
@@ -579,6 +632,7 @@ export class OnlineScreen {
         <section class="ol-modes" aria-label="${t('Tryby gry online')}">
           ${this._noticeHtml()}
           ${this._errorHtml()}
+          ${this.waitLine ? this._waitHtml() : `
           <article class="ol-mode is-quick" style="--i:0">
             <span class="ol-mode-ico">${icon('bolt')}</span>
             <div class="ol-mode-copy">
@@ -612,7 +666,7 @@ export class OnlineScreen {
                 placeholder="${t('KOD')}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="${t('Kod pokoju')}" />
               <button type="button" class="fx-btn ol-btn-strong" data-action="join" ${off}>${icon('right')}<span>${t('Wejdź')}</span></button>
             </div>
-          </article>
+          </article>`}
         </section>
 
         <aside class="fx-next ol-side">

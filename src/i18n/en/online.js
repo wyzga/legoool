@@ -26,6 +26,13 @@ export default {
   'Menu główne': 'Main menu',
   'Szukam rywala…': 'Finding an opponent…',
   'Anuluj': 'Cancel',
+  'Serwer pełny: czekasz w kolejce': 'Server full: you are in the queue',
+  'Online gra teraz {n} graczy (limit). Gdy zwolni się miejsce, wejdziesz automatycznie.':
+    '{n} players are online right now (the limit). You will get in automatically when a place frees up.',
+  'Czekasz na: {what}.': 'Waiting for: {what}.',
+  'Miejsce w kolejce': 'Place in the queue',
+  'z {total}': 'of {total}',
+  'Zrezygnuj': 'Leave the queue',
   'Szukaj rywala': 'Find opponent',
   'Tryby gry online': 'Online modes',
   'Szybki mecz': 'Quick match',

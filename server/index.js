@@ -46,6 +46,7 @@ const MAX_ROOMS = 400;
 // quick-match queue. Over it no new room / join / queue (a player already seated still reconnects).
 const MAX_PLAYERS = Math.max(2, Number(process.env.HWG_MAX_PLAYERS) || 100);
 const MAX_QUEUE = 300;
+const MAX_WAITING = 200; // the waiting line for a place once online is at MAX_PLAYERS
 const MSG_RATE = 150; // every message, per socket per s (input ~40/s + presses, ping every 2.5 s)
 const MSG_BURST = 300;
 const CMD_RATE = 4; // room / lobby commands per socket per s
@@ -54,7 +55,7 @@ const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
 const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
 const MAX_BUFFERED = 1.5 * 1024 * 1024; // bytes queued for one socket (room.js has the same cap)
 const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
-const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'update_lobby', 'rematch', 'leave_room', 'pad_host', 'pad_join', 'pad_close']);
+const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'leave_room', 'pad_host', 'pad_join', 'pad_close']);
 // Browsers send Origin: only the game's own pages may open a socket (other tools send none)
 const ALLOWED_ORIGINS = new Set([
   'https://web.wyzga.com',
@@ -228,16 +229,71 @@ function onlinePlayers() {
   return n;
 }
 
-/** Online is at MAX_PLAYERS: tell the socket (true = refused). Call after its own seat / queue spot is freed. */
-function refuseIfFull(ws) {
-  if (onlinePlayers() < MAX_PLAYERS) return false;
-  sendJson(ws, {
-    type: 'error',
-    code: 'PLAYERS_FULL',
-    limit: MAX_PLAYERS,
-    message: `Online gra teraz ${MAX_PLAYERS} graczy (limit). Spróbuj za chwilę.`,
-  });
+// ---------------------------------------------------------------- waiting line (online is full)
+// At MAX_PLAYERS a socket that asks for a place (quick match, new room, join by code) waits in a
+// line, oldest first, with what it asked for. When a place frees, the server lets the first one in
+// and runs that request itself. Those who wait hold no seat: they do not count as online players.
+const waitLine = []; // [{ ws, msg: { type, name, code }, sent }]
+const WAIT_ENDERS = new Set(['create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'leave_room']);
+
+function leaveWaitLine(ws) {
+  const i = waitLine.findIndex((w) => w.ws === ws);
+  if (i === -1) return false;
+  waitLine.splice(i, 1);
   return true;
+}
+
+/** Everyone in the line hears its place when the place or the length of the line changed. */
+function tellWaitLine() {
+  for (let i = 0; i < waitLine.length; i++) {
+    const w = waitLine[i];
+    const key = (i + 1) * 1000 + waitLine.length;
+    if (w.sent === key) continue;
+    w.sent = key;
+    sendJson(w.ws, { type: 'wait_line', waiting: true, position: i + 1, total: waitLine.length, limit: MAX_PLAYERS });
+  }
+}
+
+/**
+ * Online is at MAX_PLAYERS (or others wait already): the socket joins the waiting line with its
+ * request (true = it waits, or the line is full too and it was refused). Call after its own seat /
+ * queue spot is freed. `admitted`: the line itself is letting this request in. Only a page that
+ * knows the line (`wait` in its request) waits: an older cached one would wait with a blank screen.
+ */
+function waitIfFull(ws, msg, admitted) {
+  if (admitted) return false;
+  if (onlinePlayers() < MAX_PLAYERS && waitLine.length === 0) return false;
+  if (!msg.wait || waitLine.length >= MAX_WAITING) {
+    sendJson(ws, {
+      type: 'error',
+      code: 'PLAYERS_FULL',
+      limit: MAX_PLAYERS,
+      message: `Online gra teraz ${MAX_PLAYERS} graczy (limit). Spróbuj za chwilę.`,
+    });
+    return true;
+  }
+  ws._name = cleanName(msg.name) || ws._name;
+  waitLine.push({ ws, msg: { type: msg.type, name: ws._name, code: wireText(msg.code, 8) }, sent: 0 });
+  tellWaitLine();
+  return true;
+}
+
+/** Places freed: let the head of the line in, one request at a time, while online is under the limit. */
+function drainWaitLine(now = Date.now()) {
+  if (!waitLine.length) return;
+  for (let i = waitLine.length - 1; i >= 0; i--) {
+    if (waitLine[i].ws.readyState !== 1) waitLine.splice(i, 1);
+  }
+  while (waitLine.length && onlinePlayers() < MAX_PLAYERS) {
+    const { ws, msg } = waitLine.shift();
+    sendJson(ws, { type: 'wait_line', waiting: false, admitted: true });
+    try {
+      handleMessage(ws, msg, now, true);
+    } catch (err) {
+      logHandlerError(err, msg.type);
+    }
+  }
+  tellWaitLine();
 }
 
 /** The next two to pair (indexes into quickQueue, oldest first): same tier, or anyone after QUEUE_ANY_MS. */
@@ -324,6 +380,7 @@ const server = http.createServer((req, res) => {
         players: totalPlayers,
         online: onlinePlayers(), // seats + queue, against maxPlayers
         maxPlayers: MAX_PLAYERS,
+        waiting: waitLine.length, // in the line for a place (online at maxPlayers)
         padLinks: padLinks.size,
         devices: rep.size,
         repStored: rep.persistent, // quit records kept across restarts (StateDirectory)
@@ -409,6 +466,7 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     removeFromQueue(ws);
+    if (leaveWaitLine(ws)) tellWaitLine();
     padLinks.dropSocket(ws);
     const seat = seatOf(ws);
     if (seat) seat.room.handleDisconnect(seat.team);
@@ -428,7 +486,9 @@ function logHandlerError(err, type) {
   }
 }
 
-function handleMessage(ws, msg, now) {
+function handleMessage(ws, msg, now, admitted = false) {
+  // any new choice (or a cancel) gives up the place in the waiting line
+  if (!admitted && WAIT_ENDERS.has(msg.type) && leaveWaitLine(ws)) tellWaitLine();
   switch (msg.type) {
     case 'ping':
       sendJson(ws, {
@@ -473,7 +533,7 @@ function handleMessage(ws, msg, now) {
         sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
         return;
       }
-      if (refuseIfFull(ws)) return;
+      if (waitIfFull(ws, msg, admitted)) return;
       ws._name = cleanName(msg.name) || ws._name;
       const code = generateRoomCode();
       const room = new MatchRoom({
@@ -514,7 +574,7 @@ function handleMessage(ws, msg, now) {
         sendJson(ws, { type: 'error', code: 'ROOM_IN_PROGRESS', message: 'Mecz w tym pokoju już trwa.' });
         return;
       }
-      if (room.playerCount < 2 && refuseIfFull(ws)) return;
+      if (room.playerCount < 2 && waitIfFull(ws, msg, admitted)) return;
       ws._name = cleanName(msg.name) || ws._name;
       const slot = room.addPlayer({ ws, name: ws._name, rep: seatRep(ws) });
       if (!slot) {
@@ -551,7 +611,7 @@ function handleMessage(ws, msg, now) {
         sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
         return;
       }
-      if (refuseIfFull(ws)) return;
+      if (waitIfFull(ws, msg, admitted)) return;
       ws._name = cleanName(msg.name) || ws._name;
       quickQueue.push({ ws, name: ws._name, joinedAt: now, tier: rep.tier(ws._dev) });
       sendJson(ws, { type: 'queue_status', queued: true, position: quickQueue.length });
@@ -562,6 +622,10 @@ function handleMessage(ws, msg, now) {
     case 'cancel_queue':
       removeFromQueue(ws);
       sendJson(ws, { type: 'queue_status', queued: false, position: 0 });
+      return;
+
+    case 'cancel_wait': // the line was left above (WAIT_ENDERS)
+      sendJson(ws, { type: 'wait_line', waiting: false, admitted: false });
       return;
 
     case 'update_lobby': {
@@ -649,9 +713,13 @@ const queueTimer = setInterval(() => {
   if (quickQueue.length >= 2) pairQuickQueue();
 }, 2000);
 
+// The waiting line moves as places free (a match ends, a player leaves, a held seat times out)
+const waitTimer = setInterval(() => drainWaitLine(), 1000);
+
 wss.on('close', () => {
   clearInterval(heartbeatTimer);
   clearInterval(queueTimer);
+  clearInterval(waitTimer);
 });
 
 server.listen(PORT, HOST, () => {
@@ -665,6 +733,7 @@ server.listen(PORT, HOST, () => {
 function shutdown() {
   clearInterval(heartbeatTimer);
   clearInterval(queueTimer);
+  clearInterval(waitTimer);
   loadMeter.dispose();
   rep.dispose(); // the quit records survive the restart
   for (const room of rooms.values()) room.dispose();

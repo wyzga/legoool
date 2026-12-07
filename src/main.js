@@ -1378,6 +1378,7 @@ async function bootstrap() {
         if (pingBadgeEl) pingBadgeEl.textContent = `ONLINE · ${ms} ms`;
       },
       onQueueStatus: (m) => onlineScreen?.setQueueStatus(m),
+      onWaitLine: (w) => onlineScreen?.setWaitLine(w),
       onRecord: (rec, notice) => onlineScreen?.setRecord(rec, notice),
       onRoomJoined: (m) => onlineScreen?.setLobby(m.lobby),
       onReconnected: (m) => {

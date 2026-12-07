@@ -449,6 +449,58 @@
   white-space: nowrap;
 }
 
+/* Online is full: the place in the waiting line */
+.ol-mode.ol-wait {
+  --accent: var(--amber);
+}
+
+.ol-wait .ol-mode-ico {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--ink-950);
+}
+
+.ol-wait-act {
+  gap: 16px;
+}
+
+.ol-wait-place {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 8px;
+  white-space: nowrap;
+}
+
+.ol-wait-place span {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.ol-wait-place b {
+  font-size: 44px;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--amber);
+}
+
+.ol-wait-place i {
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.ol-wait-act .fx-btn {
+  min-width: 150px;
+}
+
 /* Profile side panel (.fx-next) */
 .ol-side {
   --club: var(--red);
