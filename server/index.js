@@ -11,6 +11,7 @@ import { WebSocketServer } from 'ws';
 import { MatchRoom, cleanName } from './room.js';
 import { PadLinks } from './padLink.js';
 import { Reputation } from './reputation.js';
+import { LoadMeter } from './loadMeter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -294,15 +295,22 @@ function pairQuickQueue(now = Date.now()) {
   }
 }
 
+/** Matches being played and players connected to a room right now. */
+function hosted() {
+  let matches = 0;
+  let players = 0;
+  for (const r of rooms.values()) {
+    if (r.status === 'playing') matches++;
+    players += r.connectedCount;
+  }
+  return { matches, players };
+}
+const loadMeter = new LoadMeter(hosted);
+
 const server = http.createServer((req, res) => {
   const url = (req.url || '/').split('?')[0];
   if (url === '/health' || url.endsWith('/health')) {
-    let activeMatches = 0;
-    let totalPlayers = 0;
-    for (const r of rooms.values()) {
-      if (r.status === 'playing') activeMatches++;
-      totalPlayers += r.connectedCount;
-    }
+    const { matches: activeMatches, players: totalPlayers } = hosted();
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -320,6 +328,9 @@ const server = http.createServer((req, res) => {
         devices: rep.size,
         repStored: rep.persistent, // quit records kept across restarts (StateDirectory)
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+        // how busy the process is (loadMeter.js). Keep it last and without an "activeMatches" key:
+        // deploy/vps/auto-update.sh greps the first one
+        load: loadMeter.snapshot(),
       })
     );
     return;
@@ -654,6 +665,7 @@ server.listen(PORT, HOST, () => {
 function shutdown() {
   clearInterval(heartbeatTimer);
   clearInterval(queueTimer);
+  loadMeter.dispose();
   rep.dispose(); // the quit records survive the restart
   for (const room of rooms.values()) room.dispose();
   for (const ws of wss.clients) {
