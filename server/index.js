@@ -13,6 +13,7 @@ import { PadLinks } from './padLink.js';
 import { Reputation } from './reputation.js';
 import { LoadMeter } from './loadMeter.js';
 import { Presence } from './presence.js';
+import { History } from './history.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -36,6 +37,12 @@ const roster = loadRoster();
 const rooms = new Map(); // code -> MatchRoom
 const quickQueue = []; // [{ ws, name, joinedAt, tier }]
 const startedAt = Date.now();
+let VERSION = '';
+try {
+  VERSION = String(JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')).version || '');
+} catch {
+  /* shown on the status page only */
+}
 
 // ---------------------------------------------------------------- abuse limits
 // One Node process hosts every match, so: no single packet may throw, nobody may flood it, and a
@@ -360,16 +367,29 @@ function hosted() {
 }
 const loadMeter = new LoadMeter(hosted);
 const presence = new Presence(); // pages with the game open, in any mode (presence.js)
+// one sample a minute for the status page's charts (history.js)
+const history = new History({
+  dir: stateDir,
+  sample: () => {
+    const { matches, players } = hosted();
+    return [presence.snapshot().now, players, matches, loadMeter.takeMaxLoop(), waitLine.length];
+  },
+});
 
 const server = http.createServer((req, res) => {
   const [url, query = ''] = (req.url || '/').split('?');
   if (url === '/health' || url.endsWith('/health')) {
     // a page's "I am here" beat rides on the health address (the one HTTP path nginx passes on)
-    if (query.length < 200 && query.includes('p=')) {
-      const q = new URLSearchParams(query);
+    const q = query && query.length < 200 ? new URLSearchParams(query) : null;
+    if (q?.has('p')) {
       presence.beat(q.get('p'), q.get('m'), q.has('bye'));
       res.writeHead(204, { 'Cache-Control': 'no-store' });
       res.end();
+      return;
+    }
+    if (q?.has('history')) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(history.snapshot()));
       return;
     }
     const { matches: activeMatches, players: totalPlayers } = hosted();
@@ -380,6 +400,7 @@ const server = http.createServer((req, res) => {
     res.end(
       JSON.stringify({
         ok: true,
+        version: VERSION,
         rooms: rooms.size,
         activeMatches,
         queue: quickQueue.length,
@@ -742,6 +763,7 @@ function shutdown() {
   clearInterval(queueTimer);
   clearInterval(waitTimer);
   loadMeter.dispose();
+  history.dispose(); // saved for the next process
   rep.dispose(); // the quit records survive the restart
   for (const room of rooms.values()) room.dispose();
   for (const ws of wss.clients) {

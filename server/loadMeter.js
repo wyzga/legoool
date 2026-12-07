@@ -26,6 +26,7 @@ export class LoadMeter {
     this._warnedAt = 0;
     this.last = null;
     this.peak = null;
+    this._maxLoop = 0; // the busiest window since takeMaxLoop() (history.js: one value a minute)
     this._timer = setInterval(() => this._window(), WINDOW_MS);
     this._timer.unref();
   }
@@ -54,11 +55,19 @@ export class LoadMeter {
     this._cpu = cpu;
     this._at = now;
     this.last = w;
+    if (w.loopPct > this._maxLoop) this._maxLoop = w.loopPct;
     if (!this.peak || w.loopPct > this.peak.loopPct) this.peak = w;
     if (w.loopPct >= WARN_LOOP_PCT && now - this._warnedAt > WARN_EVERY_MS) {
       this._warnedAt = now;
       console.warn(`[online] high load: loop ${w.loopPct}%, cpu ${w.cpuPct}%, lag max ${w.lagMaxMs} ms, ${w.matches} matches, ${w.players} players`);
     }
+  }
+
+  /** The busiest window's loopPct since the last call. */
+  takeMaxLoop() {
+    const v = this._maxLoop;
+    this._maxLoop = 0;
+    return v;
   }
 
   /** For /health: the last window and the busiest one since the start (null until the first window ends). */

@@ -1,0 +1,1101 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#040c1d" />
+    <title>Stan serwera · HEJ WISŁA GOOOL!</title>
+    <!--
+      The match server's /health, drawn (server/index.js, loadMeter.js, presence.js, history.js).
+      A static page next to the game: it reads ./ws-health every 5 s and ./ws-health?history=1 once a
+      minute. Nothing here is part of the game bundle; the service worker leaves it alone.
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,700..900&display=swap"
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --page: #040c1d;
+        --surface: #0a1f44; /* chart surface: the series colour is validated against it */
+        --surface-2: #0e2753;
+        --line: rgba(255, 255, 255, 0.12);
+        --grid: #1a3160;
+        --axis: #2c4578;
+        --text: #f4f7fc;
+        --text-2: #b4c1d9;
+        --text-3: #8192b3;
+        --brand: #c8102e;
+        --series: #4f8dfb;
+        --series-wash: rgba(79, 141, 251, 0.12);
+        --track: rgba(79, 141, 251, 0.18);
+        --good: #2fb866;
+        --warn: #f5b833;
+        --crit: #ff5d6c;
+        --font: 'Archivo', 'Arial Narrow', system-ui, -apple-system, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 15px;
+        line-height: 1.4;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 0 16px 40px;
+      }
+
+      /* ---- header ---- */
+      .top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px 24px;
+        padding: 22px 0 18px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 18px;
+      }
+
+      .kicker {
+        display: block;
+        font-size: 12px;
+        font-weight: 800;
+        font-style: italic;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--text-3);
+      }
+
+      h1 {
+        margin: 2px 0 0;
+        font-size: clamp(30px, 5vw, 44px);
+        font-weight: 900;
+        font-style: italic;
+        font-stretch: 88%;
+        line-height: 0.95;
+        text-transform: uppercase;
+        text-wrap: balance;
+      }
+
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-2);
+      }
+
+      .meta li {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 34px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        white-space: nowrap;
+      }
+
+      .meta b {
+        color: var(--text);
+        font-weight: 800;
+      }
+
+      .state {
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        font-weight: 800;
+        color: var(--text);
+      }
+
+      .dot {
+        width: 10px;
+        height: 10px;
+        background: var(--text-3);
+        transform: skewX(-12deg);
+      }
+
+      .state[data-s='ok'] .dot {
+        background: var(--good);
+      }
+
+      .state[data-s='down'] .dot {
+        background: var(--crit);
+      }
+
+      /* ---- cards ---- */
+      .grid {
+        display: grid;
+        gap: 12px;
+      }
+
+      .kpis {
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      }
+
+      .two {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+        margin-top: 12px;
+      }
+
+      .card {
+        min-width: 0;
+        padding: 16px 18px 18px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 3px;
+      }
+
+      .card.hero {
+        border-top: 4px solid var(--brand);
+        padding-top: 13px;
+      }
+
+      .label {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--text-3);
+      }
+
+      .value {
+        margin: 6px 0 0;
+        font-size: 40px;
+        font-weight: 900;
+        font-style: italic;
+        line-height: 1;
+        color: var(--text);
+      }
+
+      .hero .value {
+        font-size: 64px;
+      }
+
+      .value small {
+        font-size: 0.45em;
+        font-style: normal;
+        font-weight: 700;
+        color: var(--text-2);
+      }
+
+      .sub {
+        margin: 8px 0 0;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+
+      .sub b {
+        color: var(--text);
+      }
+
+      h2 {
+        margin: 0 0 14px;
+        font-size: 20px;
+        font-weight: 900;
+        font-style: italic;
+        text-transform: uppercase;
+        line-height: 1;
+      }
+
+      /* ---- meters & ranked bars ---- */
+      .meter {
+        height: 8px;
+        margin-top: 12px;
+        background: var(--track);
+        border-radius: 4px;
+        overflow: hidden;
+      }
+
+      .meter i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--series);
+        border-radius: 4px;
+        transition: width 0.4s ease;
+      }
+
+      .meter[data-level='warn'] {
+        background: rgba(245, 184, 51, 0.2);
+      }
+
+      .meter[data-level='warn'] i {
+        background: var(--warn);
+      }
+
+      .meter[data-level='crit'] {
+        background: rgba(255, 93, 108, 0.22);
+      }
+
+      .meter[data-level='crit'] i {
+        background: var(--crit);
+      }
+
+      .rows {
+        display: grid;
+        gap: 12px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: minmax(120px, 34%) minmax(0, 1fr) 56px;
+        align-items: center;
+        column-gap: 12px;
+      }
+
+      .row .name {
+        color: var(--text-2);
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+
+      .row .num {
+        text-align: right;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        color: var(--text);
+      }
+
+      .bar {
+        height: 10px;
+        border-left: 1px solid var(--axis);
+      }
+
+      .bar i {
+        display: block;
+        height: 100%;
+        width: 0;
+        min-width: 0;
+        background: var(--series);
+        border-radius: 0 4px 4px 0;
+        transition: width 0.4s ease;
+      }
+
+      .mrow {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: baseline;
+        column-gap: 12px;
+      }
+
+      .mrow .name {
+        color: var(--text-2);
+        font-weight: 600;
+      }
+
+      .mrow .num {
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .mrow .meter {
+        grid-column: 1 / -1;
+        margin-top: 6px;
+      }
+
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: 8px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-2);
+      }
+
+      .tag::before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        background: var(--good);
+        transform: skewX(-12deg);
+      }
+
+      .tag[data-level='warn']::before {
+        background: var(--warn);
+      }
+
+      .tag[data-level='crit']::before {
+        background: var(--crit);
+      }
+
+      .facts {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 8px;
+        margin: 16px 0 0;
+      }
+
+      .facts div {
+        padding: 9px 11px;
+        background: var(--surface-2);
+      }
+
+      .facts dt {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-3);
+      }
+
+      .facts dd {
+        margin: 2px 0 0;
+        font-size: 17px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .note {
+        margin: 14px 0 0;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+
+      /* ---- history ---- */
+      .hist-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 16px;
+        margin: 26px 0 12px;
+      }
+
+      .hist-head h2 {
+        margin: 0;
+      }
+
+      .ranges {
+        display: inline-flex;
+        gap: 6px;
+      }
+
+      .ranges button {
+        height: 36px;
+        min-width: 56px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 0;
+        background: var(--surface);
+        color: var(--text-2);
+        font: 800 13px var(--font);
+        letter-spacing: 0.04em;
+        cursor: pointer;
+      }
+
+      .ranges button:hover {
+        color: var(--text);
+        border-color: rgba(255, 255, 255, 0.28);
+      }
+
+      .ranges button[aria-pressed='true'] {
+        background: var(--text);
+        border-color: var(--text);
+        color: var(--page);
+      }
+
+      .ranges button:focus-visible,
+      .chart:focus-visible,
+      summary:focus-visible,
+      a:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: 2px;
+      }
+
+      .charts {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+      }
+
+      .chart {
+        margin: 0;
+      }
+
+      .chart figcaption {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+
+      .chart .read {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-2);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .chart .read b {
+        font-size: 17px;
+        font-weight: 800;
+        color: var(--text);
+      }
+
+      .chart svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+        touch-action: pan-y;
+      }
+
+      .chart text {
+        font: 600 11px var(--font);
+        fill: var(--text-3);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .chart .gridl {
+        stroke: var(--grid);
+        stroke-width: 1;
+      }
+
+      .chart .base {
+        stroke: var(--axis);
+        stroke-width: 1;
+      }
+
+      .chart .line {
+        fill: none;
+        stroke: var(--series);
+        stroke-width: 2;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+
+      .chart .area {
+        fill: var(--series-wash);
+      }
+
+      .chart .end {
+        fill: var(--series);
+        stroke: var(--surface);
+        stroke-width: 2;
+      }
+
+      .chart .cross {
+        stroke: var(--text-3);
+        stroke-width: 1;
+      }
+
+      .chart .limit {
+        stroke: var(--warn);
+        stroke-width: 1;
+      }
+
+      .empty {
+        padding: 34px 0 30px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--text-3);
+      }
+
+      details {
+        margin-top: 12px;
+      }
+
+      summary {
+        display: inline-block;
+        padding: 8px 12px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--text-2);
+        font-weight: 800;
+        font-size: 13px;
+        cursor: pointer;
+      }
+
+      .tablewrap {
+        margin-top: 8px;
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        background: var(--surface);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      th,
+      td {
+        padding: 7px 12px;
+        text-align: right;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--line);
+      }
+
+      th {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-3);
+      }
+
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+
+      tr:last-child td {
+        border-bottom: 0;
+      }
+
+      footer {
+        margin-top: 26px;
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+        font-size: 13px;
+        color: var(--text-3);
+      }
+
+      footer a {
+        color: var(--text-2);
+      }
+
+      .stale .card,
+      .stale .chart {
+        opacity: 0.55;
+      }
+
+      @media (max-width: 520px) {
+        .hero .value {
+          font-size: 54px;
+        }
+        .row {
+          grid-template-columns: minmax(0, 1fr) 48px;
+          row-gap: 5px;
+        }
+        .row .bar {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .meter i,
+        .bar i {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap" id="root">
+      <header class="top">
+        <div>
+          <span class="kicker">HEJ WISŁA GOOOL!</span>
+          <h1>Stan serwera</h1>
+        </div>
+        <ul class="meta" aria-live="polite">
+          <li class="state" id="state" data-s="wait"><span class="dot" aria-hidden="true"></span><span id="state-txt">Łączę…</span></li>
+          <li>Wersja <b id="m-version">–</b></li>
+          <li>Działa od <b id="m-uptime">–</b></li>
+          <li>Odczyt <b id="m-age">–</b></li>
+        </ul>
+      </header>
+
+      <section class="grid kpis" aria-label="Najważniejsze liczby">
+        <article class="card hero">
+          <p class="label">Grają teraz</p>
+          <p class="value" id="k-playing">–</p>
+          <p class="sub" id="k-playing-sub">&nbsp;</p>
+        </article>
+        <article class="card">
+          <p class="label">Mecze online</p>
+          <p class="value" id="k-matches">–</p>
+          <p class="sub" id="k-matches-sub">&nbsp;</p>
+        </article>
+        <article class="card">
+          <p class="label">Miejsca online</p>
+          <p class="value"><span id="k-online">–</span> <small id="k-online-max"></small></p>
+          <div class="meter" id="k-online-meter" role="img" aria-label="Zajęte miejsca online"><i></i></div>
+          <p class="sub" id="k-online-sub">&nbsp;</p>
+        </article>
+        <article class="card">
+          <p class="label">Kolejka do serwera</p>
+          <p class="value" id="k-waiting">–</p>
+          <p class="sub" id="k-waiting-sub">&nbsp;</p>
+        </article>
+      </section>
+
+      <section class="grid two">
+        <article class="card">
+          <h2>Co robią gracze</h2>
+          <ul class="rows" id="modes"></ul>
+          <p class="note">Liczone są otwarte i widoczne karty z grą, także mecze z komputerem.</p>
+        </article>
+        <article class="card">
+          <h2>Obciążenie serwera</h2>
+          <div class="rows">
+            <div class="mrow">
+              <span class="name">Pętla serwera<span class="tag" id="l-loop-tag">–</span></span>
+              <span class="num" id="l-loop">–</span>
+              <div class="meter" id="l-loop-meter" role="img" aria-label="Zajętość pętli serwera"><i></i></div>
+            </div>
+            <div class="mrow">
+              <span class="name">CPU procesu (jeden rdzeń)</span>
+              <span class="num" id="l-cpu">–</span>
+              <div class="meter" id="l-cpu-meter" role="img" aria-label="CPU procesu"><i></i></div>
+            </div>
+            <div class="mrow">
+              <span class="name">Pamięć</span>
+              <span class="num" id="l-mem">–</span>
+              <div class="meter" id="l-mem-meter" role="img" aria-label="Pamięć procesu"><i></i></div>
+            </div>
+          </div>
+          <dl class="facts">
+            <div><dt>Spóźnienie p99</dt><dd id="l-lag99">–</dd></div>
+            <div><dt>Spóźnienie maks.</dt><dd id="l-lagmax">–</dd></div>
+            <div><dt>Szczyt pętli</dt><dd id="l-peak">–</dd></div>
+          </dl>
+          <p class="note" id="l-peak-note">&nbsp;</p>
+        </article>
+      </section>
+
+      <div class="hist-head">
+        <h2>Historia</h2>
+        <div class="ranges" role="group" aria-label="Zakres czasu">
+          <button type="button" data-h="1" aria-pressed="false">1 h</button>
+          <button type="button" data-h="6" aria-pressed="true">6 h</button>
+          <button type="button" data-h="24" aria-pressed="false">24 h</button>
+        </div>
+      </div>
+      <section class="grid charts" id="charts" aria-label="Wykresy z wybranego zakresu"></section>
+      <details>
+        <summary>Tabela (najwyższe wartości w każdej godzinie)</summary>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr><th>Godzina</th><th>Grający</th><th>Gracze online</th><th>Mecze</th><th>Pętla %</th><th>Kolejka</th></tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+      </details>
+
+      <footer>
+        <span id="f-misc">&nbsp;</span> · <a href="ws-health">surowy odczyt (JSON)</a>
+      </footer>
+    </div>
+
+    <script>
+      (() => {
+        const HEALTH = 'ws-health';
+        const POLL_MS = 5000;
+        const HISTORY_MS = 60000;
+        const MEM_LIMIT_MB = 1024; // MemoryMax of the systemd unit
+        const MODES = [
+          ['menu', 'Menu'],
+          ['draft', 'Wybór składu'],
+          ['fortress', 'Twierdza Reymonta'],
+          ['intro', 'Intro meczu'],
+          ['match', 'Mecz z komputerem'],
+          ['online_lobby', 'Lobby online'],
+          ['online_match', 'Mecz online'],
+        ];
+        const CHARTS = [
+          { key: 1, title: 'Grający', unit: '', digits: 0 },
+          { key: 3, title: 'Mecze online', unit: '', digits: 0 },
+          { key: 4, title: 'Pętla serwera', unit: '%', digits: 1, limit: 70, limitLabel: '70% ostrzeżenie' },
+        ];
+        const SVGNS = 'http://www.w3.org/2000/svg';
+        const $ = (id) => document.getElementById(id);
+        const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+        const set = (id, text) => {
+          $(id).textContent = text;
+        };
+        const fmt = (v, digits = 0) => num(v).toLocaleString('pl-PL', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+        function span(sec) {
+          sec = Math.max(0, Math.round(num(sec)));
+          if (sec < 60) return `${sec} s`;
+          if (sec < 3600) return `${Math.floor(sec / 60)} min`;
+          if (sec < 86400) return `${Math.floor(sec / 3600)} h ${Math.floor((sec % 3600) / 60)} min`;
+          return `${Math.floor(sec / 86400)} d ${Math.floor((sec % 86400) / 3600)} h`;
+        }
+
+        const clock = (tSec) => new Date(tSec * 1000).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+
+        function meter(id, share, level = '') {
+          const el = $(id);
+          el.firstElementChild.style.width = `${Math.max(0, Math.min(1, share)) * 100}%`;
+          if (level) el.dataset.level = level;
+          else delete el.dataset.level;
+        }
+
+        // ---- modes list (built once, widths updated) ----
+        const modeRows = new Map();
+        for (const [key, name] of MODES) {
+          const li = document.createElement('li');
+          li.className = 'row';
+          const n = document.createElement('span');
+          n.className = 'name';
+          n.textContent = name;
+          const bar = document.createElement('span');
+          bar.className = 'bar';
+          const fill = document.createElement('i');
+          bar.appendChild(fill);
+          const v = document.createElement('span');
+          v.className = 'num';
+          v.textContent = '–';
+          li.append(n, bar, v);
+          $('modes').appendChild(li);
+          modeRows.set(key, { fill, v });
+        }
+
+        // ---- live numbers ----
+        let lastOkAt = 0;
+        function renderHealth(h) {
+          const p = h.playing || {};
+          set('m-version', h.version || '–');
+          set('m-uptime', span(h.uptimeSec));
+          set('k-playing', fmt(p.now));
+          $('k-playing-sub').replaceChildren(
+            ...(num(p.peak) > 0
+              ? ['Najwięcej naraz: ', Object.assign(document.createElement('b'), { textContent: fmt(p.peak) }), ` · ${span(p.peakAgoSec)} temu`]
+              : ['Jeszcze nikt od startu serwera'])
+          );
+          set('k-matches', fmt(h.activeMatches));
+          set('k-matches-sub', `Pokoje: ${fmt(h.rooms)} · gracze przy stole: ${fmt(h.players)}`);
+          const max = num(h.maxPlayers);
+          const online = num(h.online);
+          set('k-online', fmt(online));
+          set('k-online-max', max ? `z ${fmt(max)}` : '');
+          const share = max ? online / max : 0;
+          meter('k-online-meter', share, share >= 1 ? 'crit' : share >= 0.9 ? 'warn' : '');
+          set('k-online-sub', share >= 1 ? 'Serwer pełny: nowi czekają w kolejce' : `Wolne miejsca: ${fmt(Math.max(0, max - online))}`);
+          set('k-waiting', fmt(h.waiting));
+          set('k-waiting-sub', `Szukają rywala w szybkim meczu: ${fmt(h.queue)}`);
+
+          const modes = p.modes || {};
+          const top = Math.max(1, ...MODES.map(([k]) => num(modes[k])));
+          for (const [key] of MODES) {
+            const r = modeRows.get(key);
+            const v = num(modes[key]);
+            r.fill.style.width = `${(v / top) * 100}%`;
+            r.v.textContent = fmt(v);
+          }
+
+          const L = h.load || {};
+          const w = L.last;
+          if (w) {
+            const loop = num(w.loopPct);
+            const level = loop >= 70 ? 'crit' : loop >= 50 ? 'warn' : '';
+            set('l-loop', `${fmt(loop, 1)}%`);
+            meter('l-loop-meter', loop / 100, level);
+            const tag = $('l-loop-tag');
+            tag.textContent = level === 'crit' ? 'Przeciążenie' : level === 'warn' ? 'Wysokie' : 'W normie';
+            if (level) tag.dataset.level = level;
+            else delete tag.dataset.level;
+            set('l-cpu', `${fmt(w.cpuPct, 1)}%`);
+            meter('l-cpu-meter', num(w.cpuPct) / 100);
+            set('l-lag99', `${fmt(w.lagP99Ms, 1)} ms`);
+            set('l-lagmax', `${fmt(w.lagMaxMs, 1)} ms`);
+          }
+          const mem = num(L.rssMb);
+          set('l-mem', `${fmt(mem)} MB z ${fmt(MEM_LIMIT_MB)}`);
+          meter('l-mem-meter', mem / MEM_LIMIT_MB, mem / MEM_LIMIT_MB >= 0.9 ? 'crit' : mem / MEM_LIMIT_MB >= 0.75 ? 'warn' : '');
+          const pk = L.peak;
+          if (pk) {
+            set('l-peak', `${fmt(pk.loopPct, 1)}%`);
+            set('l-peak-note', `Najbardziej zajęte 10 s od startu: ${fmt(pk.matches)} meczów, ${fmt(pk.players)} graczy, ${span(pk.agoSec)} temu.`);
+          }
+          set(
+            'f-misc',
+            `Telefony jako pady: ${fmt(h.padLinks)} · zapamiętane urządzenia: ${fmt(h.devices)} · zapis reputacji: ${h.repStored ? 'tak' : 'nie'}`
+          );
+        }
+
+        function setState(ok) {
+          $('state').dataset.s = ok ? 'ok' : 'down';
+          set('state-txt', ok ? 'Działa' : 'Brak połączenia');
+          $('root').classList.toggle('stale', !ok);
+        }
+
+        async function pollHealth() {
+          try {
+            const res = await fetch(HEALTH, { cache: 'no-store' });
+            if (!res.ok) throw new Error(String(res.status));
+            const h = await res.json();
+            if (!h || h.ok !== true) throw new Error('bad');
+            lastOkAt = Date.now();
+            renderHealth(h);
+            setState(true);
+          } catch {
+            setState(false);
+          }
+        }
+
+        setInterval(() => {
+          set('m-age', lastOkAt ? `${span((Date.now() - lastOkAt) / 1000)} temu` : '–');
+        }, 1000);
+
+        // ---- history charts ----
+        const W = 420;
+        const H = 190;
+        const M = { l: 34, r: 14, t: 10, b: 24 };
+        let points = [];
+        let hours = 6;
+        let hoverT = null; // unix s under the pointer / keyboard cursor, shared by the three charts
+        const views = [];
+
+        const el = (name, attrs = {}, parent = null) => {
+          const e = document.createElementNS(SVGNS, name);
+          for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+          if (parent) parent.appendChild(e);
+          return e;
+        };
+
+        /** A clean axis: the step (1, 2 or 5 times a power of ten) that covers v in at most 5 ticks. */
+        function niceAxis(v, floor) {
+          v = Math.max(v, floor);
+          for (let pow = 1; ; pow *= 10) {
+            for (const m of [1, 2, 5]) {
+              const step = m * pow;
+              const n = Math.ceil(v / step);
+              if (n <= 5) return { step, n: Math.max(2, n) };
+            }
+          }
+        }
+
+        for (const cfg of CHARTS) {
+          const fig = document.createElement('figure');
+          fig.className = 'card chart';
+          fig.tabIndex = 0;
+          const cap = document.createElement('figcaption');
+          const title = document.createElement('span');
+          title.className = 'label';
+          title.textContent = cfg.title;
+          const read = document.createElement('span');
+          read.className = 'read';
+          cap.append(title, read);
+          const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+          const empty = document.createElement('div');
+          empty.className = 'empty';
+          empty.textContent = 'Brak danych z tego zakresu. Historia zbiera się co minutę.';
+          empty.hidden = true;
+          fig.append(cap, svg, empty);
+          $('charts').appendChild(fig);
+          const view = { cfg, fig, svg, read, empty, data: [], x: null, y: null };
+          views.push(view);
+
+          const move = (ev) => {
+            if (!view.x || !view.data.length) return;
+            const box = svg.getBoundingClientRect();
+            const px = ((ev.clientX - box.left) / box.width) * W;
+            setHover(view.x.invert(px));
+          };
+          svg.addEventListener('pointermove', move);
+          svg.addEventListener('pointerdown', move);
+          svg.addEventListener('pointerleave', () => setHover(null));
+          fig.addEventListener('blur', () => setHover(null));
+          fig.addEventListener('keydown', (ev) => {
+            if (!view.data.length) return;
+            const i = hoverT == null ? view.data.length - 1 : nearest(view.data, hoverT);
+            const step = ev.key === 'ArrowLeft' ? -1 : ev.key === 'ArrowRight' ? 1 : ev.key === 'Home' ? -1e9 : ev.key === 'End' ? 1e9 : 0;
+            if (!step) return;
+            ev.preventDefault();
+            setHover(view.data[Math.max(0, Math.min(view.data.length - 1, i + step))][0]);
+          });
+        }
+
+        function nearest(data, t) {
+          let lo = 0;
+          let hi = data.length - 1;
+          while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            if (data[mid][0] < t) lo = mid;
+            else hi = mid;
+          }
+          return Math.abs(data[lo][0] - t) <= Math.abs(data[hi][0] - t) ? lo : hi;
+        }
+
+        function setHover(t) {
+          hoverT = t;
+          for (const v of views) drawHover(v);
+        }
+
+        function drawHover(view) {
+          const { cfg, data, read } = view;
+          view.svg.querySelector('.hover')?.remove();
+          if (!data.length) {
+            read.textContent = '';
+            return;
+          }
+          const i = hoverT == null ? data.length - 1 : nearest(data, hoverT);
+          const [t, v] = data[i];
+          const b = document.createElement('b');
+          b.textContent = `${fmt(v, cfg.digits)}${cfg.unit}`;
+          read.replaceChildren(hoverT == null ? 'teraz ' : `${clock(t)} `, b);
+          if (hoverT == null) return;
+          const g = el('g', { class: 'hover' }, view.svg);
+          const x = view.x(t);
+          el('line', { class: 'cross', x1: x, x2: x, y1: M.t, y2: H - M.b }, g);
+          el('circle', { class: 'end', cx: x, cy: view.y(v), r: 4.5 }, g);
+        }
+
+        function drawChart(view) {
+          const { cfg, svg } = view;
+          const now = Date.now() / 1000;
+          const from = now - hours * 3600;
+          const data = points.filter((p) => p[0] >= from).map((p) => [p[0], num(p[cfg.key])]);
+          view.data = data;
+          svg.replaceChildren();
+          view.empty.hidden = data.length > 0;
+          svg.style.display = data.length ? '' : 'none';
+          if (!data.length) {
+            view.x = null;
+            drawHover(view);
+            return;
+          }
+          const axis = niceAxis(Math.max(...data.map((d) => d[1])), cfg.unit === '%' ? 10 : 4);
+          const top = axis.step * axis.n;
+          const x = (t) => M.l + ((t - from) / (now - from)) * (W - M.l - M.r);
+          x.invert = (px) => from + ((px - M.l) / (W - M.l - M.r)) * (now - from);
+          const y = (v) => H - M.b - (v / top) * (H - M.t - M.b);
+          view.x = x;
+          view.y = y;
+          svg.setAttribute('aria-label', `${cfg.title}, ostatnie ${hours} h: teraz ${fmt(data[data.length - 1][1], cfg.digits)}${cfg.unit}, najwięcej ${fmt(Math.max(...data.map((d) => d[1])), cfg.digits)}${cfg.unit}`);
+
+          for (let i = 0; i <= axis.n; i++) {
+            const v = axis.step * i;
+            el('line', { class: i ? 'gridl' : 'base', x1: M.l, x2: W - M.r, y1: y(v), y2: y(v) }, svg);
+            const tx = el('text', { x: M.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg);
+            tx.textContent = fmt(v);
+          }
+          const ticks = hours <= 1 ? 4 : hours <= 6 ? 6 : 6;
+          for (let i = 0; i <= ticks; i++) {
+            const t = from + ((now - from) / ticks) * i;
+            const tx = el('text', { x: x(t), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === ticks ? 'end' : 'middle' }, svg);
+            tx.textContent = clock(t);
+          }
+          if (cfg.limit && cfg.limit <= top) {
+            el('line', { class: 'limit', x1: M.l, x2: W - M.r, y1: y(cfg.limit), y2: y(cfg.limit) }, svg);
+            const tx = el('text', { x: W - M.r, y: y(cfg.limit) - 5, 'text-anchor': 'end' }, svg);
+            tx.textContent = cfg.limitLabel;
+          }
+          // the line breaks where the server gave no samples (it was down)
+          const runs = [];
+          let run = [];
+          for (const d of data) {
+            if (run.length && d[0] - run[run.length - 1][0] > 150) {
+              runs.push(run);
+              run = [];
+            }
+            run.push(d);
+          }
+          if (run.length) runs.push(run);
+          for (const r of runs) {
+            const line = r.map((d, i) => `${i ? 'L' : 'M'}${x(d[0]).toFixed(1)} ${y(d[1]).toFixed(1)}`).join(' ');
+            el('path', { class: 'area', d: `${line} L${x(r[r.length - 1][0]).toFixed(1)} ${y(0)} L${x(r[0][0]).toFixed(1)} ${y(0)} Z` }, svg);
+            el('path', { class: 'line', d: line }, svg);
+          }
+          const last = data[data.length - 1];
+          el('circle', { class: 'end', cx: x(last[0]), cy: y(last[1]), r: 4.5 }, svg);
+          drawHover(view);
+        }
+
+        function drawTable() {
+          const now = Date.now() / 1000;
+          const from = now - hours * 3600;
+          const buckets = new Map();
+          for (const p of points) {
+            if (p[0] < from) continue;
+            const k = Math.floor(p[0] / 3600) * 3600;
+            const b = buckets.get(k) || [0, 0, 0, 0, 0];
+            for (let i = 0; i < 5; i++) b[i] = Math.max(b[i], num(p[i + 1]));
+            buckets.set(k, b);
+          }
+          const rows = [...buckets.entries()].sort((a, b) => b[0] - a[0]);
+          const body = $('tbody');
+          body.replaceChildren();
+          if (!rows.length) {
+            const tr = body.insertRow();
+            const td = tr.insertCell();
+            td.colSpan = 6;
+            td.textContent = 'Brak danych z tego zakresu.';
+            return;
+          }
+          for (const [k, b] of rows) {
+            const tr = body.insertRow();
+            const d = new Date(k * 1000);
+            tr.insertCell().textContent = `${d.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' })} ${clock(k)}`;
+            b.forEach((v, i) => {
+              tr.insertCell().textContent = fmt(v, i === 3 ? 1 : 0);
+            });
+          }
+        }
+
+        function drawHistory() {
+          for (const v of views) drawChart(v);
+          drawTable();
+        }
+
+        async function pollHistory() {
+          try {
+            const res = await fetch(`${HEALTH}?history=1`, { cache: 'no-store' });
+            if (!res.ok) throw new Error(String(res.status));
+            const j = await res.json();
+            if (Array.isArray(j?.points)) points = j.points.filter((p) => Array.isArray(p) && p.length >= 6);
+          } catch {
+            /* keep the last render */
+          }
+          drawHistory();
+        }
+
+        for (const btn of document.querySelectorAll('.ranges button')) {
+          btn.addEventListener('click', () => {
+            hours = Number(btn.dataset.h) || 6;
+            for (const b of document.querySelectorAll('.ranges button')) b.setAttribute('aria-pressed', String(b === btn));
+            setHover(null);
+            drawHistory();
+          });
+        }
+
+        pollHealth();
+        pollHistory();
+        setInterval(pollHealth, POLL_MS);
+        setInterval(pollHistory, HISTORY_MS);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            pollHealth();
+            pollHistory();
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
