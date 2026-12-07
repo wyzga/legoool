@@ -30,7 +30,7 @@ export const CONTROL_GROUPS = [
       { label: t('Lob / wrzutka'), kb: ['A'], pad: ['b'] },
       { label: t('Podanie na dobieg (przytrzymaj = siła, puść w zielonym polu paska = idealnie)'), kb: ['W'], pad: ['y'] },
       { label: t('Prostopadła górą (nad linią obrony)'), kb: ['Shift+W'], pad: ['rb+y'] },
-      { label: t('Zwód: w bok przerzutka, przód ruleta, tył cofnięcie'), kb: ['R'], pad: ['rs'] },
+      { label: t('Zwód: w bok przerzutka, przód ruleta, tył cofnięcie'), kb: ['R'], pad: ['rs', 'r3'] },
       { label: t('Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem'), kb: ['E+R'], pad: ['rt+rs'] },
     ],
   },
@@ -51,7 +51,7 @@ export const CONTROL_GROUPS = [
     title: t('Mecz'),
     rows: [
       { label: t('Taktyka: normalnie, pressing, kontra, autobus'), kb: ['T'], pad: ['lt'] },
-      { label: t('Kamera'), kb: ['C'], pad: ['back', 'r3'] },
+      { label: t('Kamera'), kb: ['C'], pad: ['back'] },
       { label: t('Dźwięk wycisz / włącz'), kb: ['M'], pad: [] },
       { label: t('Pauza'), kb: ['Esc', 'P'], pad: ['start'] },
     ],

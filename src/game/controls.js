@@ -26,10 +26,11 @@
 //   + hold RB: lofted through ball (prostopadła górą)
 // - LB (4) / L1: Switch Player (on pitch) | Switch Team Red/Blue (in Draft)
 // - RB (5) / R1: Finesse modifier (on pitch) | Switch Team Blue (in Draft)
-// - Right stick flick (axes 2/3): skill move / zwód in the flick direction while dribbling (RT held: elastico / rainbow)
-// - L3 (10): skill move in the left stick's direction, from the phone pad's ZWÓD button only (on a real pad
-//   the stick clicks in by accident while sprinting)
-// - Back/View (8) or R3 (11): Camera toggle (on pitch) | Stadium 3D preview (in Draft)
+// - Right stick pushed any way (axes 2/3): skill move / zwód that way while dribbling (RT held: elastico / rainbow)
+// - R3 (11, right stick click): skill move in the left stick's direction
+// - L3 (10): the same, from the phone pad's ZWÓD button only (on a real pad the left stick clicks in by
+//   accident while sprinting)
+// - Back/View (8): Camera toggle (on pitch) | Back/View or R3: Stadium 3D preview (in Draft)
 // - Start/Options (9): Pause / Resume (on pitch) | Start Match (in Draft)
 //
 // Touch (phones / tablets, see touchControls.js): a floating screen-space joystick and on-screen
@@ -66,11 +67,11 @@ const PREVENT_DEFAULT_CODES = new Set([
 
 const STICK_DEADZONE = 0.18;
 const STICK_MAX = 0.95;
-// Right-stick flick = skill move: fires when the stick goes past FLICK_ON, re-armed under FLICK_OFF.
-// Only a real flick counts: out of the rest zone and past FLICK_ON within FLICK_SEC (a thumb slowly leaning
-// on the stick is not one), not together with the sprint trigger (FLICK_RT_GUARD_SEC: a pad that also puts
-// RT on axes 2/3 would flick on every sprint, and with RT held that is a rainbow), on standard-mapping pads
-// only (on the others axes 2/3 are often the triggers), and armed only once the stick was seen at rest.
+// Right stick = skill move: fires when the stick goes past FLICK_ON, re-armed under FLICK_OFF, and armed
+// only once the stick was seen at rest. On a standard-mapping pad axes 2/3 are the right stick and nothing
+// else, so any push counts, quick or slow, with or without the sprint trigger. On other pads (clones,
+// DirectInput) those axes may be the triggers, so there only a real flick counts: out of the rest zone and
+// past FLICK_ON within FLICK_SEC, and not together with the sprint trigger (FLICK_RT_GUARD_SEC).
 const FLICK_ON = 0.72;
 const FLICK_OFF = 0.35;
 const FLICK_SEC = 0.25;
@@ -339,7 +340,7 @@ export class InputController {
         return;
       }
 
-      if ((rising[8] || rising[11]) && typeof this.onCameraToggle === 'function') {
+      if (rising[8] && typeof this.onCameraToggle === 'function') {
         this.onCameraToggle();
       }
 
@@ -351,8 +352,8 @@ export class InputController {
       const padDt = Math.min(Math.max(dt || 0.016, 0.001), 0.1);
       this._rtPressAge = rising[7] ? 0 : this._rtPressAge + padDt;
       const standard = pad.mapping === 'standard';
-      const rsX = standard && Number.isFinite(axes[2]) ? axes[2] : 0;
-      const rsY = standard && Number.isFinite(axes[3]) ? axes[3] : 0;
+      const rsX = Number.isFinite(axes[2]) ? axes[2] : 0;
+      const rsY = Number.isFinite(axes[3]) ? axes[3] : 0;
       const rsLen = Math.hypot(rsX, rsY);
       if (rsLen <= FLICK_OFF) {
         this._rsFlickArmed = true;
@@ -361,7 +362,7 @@ export class InputController {
         this._rsOutSec += padDt;
         if (rsLen >= FLICK_ON && this._rsFlickArmed) {
           this._rsFlickArmed = false;
-          if (this._rsOutSec <= FLICK_SEC && this._rtPressAge >= FLICK_RT_GUARD_SEC) {
+          if (standard || (this._rsOutSec <= FLICK_SEC && this._rtPressAge >= FLICK_RT_GUARD_SEC)) {
             this.pending.skillPressed = true;
             this.pending.skillDir = this._screenToWorld(rsX / rsLen, rsY / rsLen, 1);
             this.lastInputSource = 'gamepad';
@@ -375,11 +376,13 @@ export class InputController {
       if (rising[3]) this.pending.throughPressed = true;
       if (rising[4]) this.pending.switchPressed = true;
       if (rising[6]) this.pending.tacticPressed = true; // LT: next tactic
-      if (rising[10] && virtualPads.has(pad)) {
-        // The phone pad's ZWÓD button (sent as L3): skill move where the left stick points. Not on a real
-        // pad: a left stick pushed hard in a sprint clicks in by itself, and that was a rainbow every time.
+      if ((rising[11] || (rising[10] && virtualPads.has(pad))) && !this.pending.skillPressed) {
+        // R3 (right stick click), or the phone pad's ZWÓD button (sent as L3): skill move where the left
+        // stick points. Not L3 on a real pad: a left stick pushed hard in a sprint clicks in by itself, and
+        // that was a rainbow every time. (A push of the right stick this frame keeps its own direction.)
         this.pending.skillPressed = true;
         this.pending.skillDir = null;
+        this.lastInputSource = 'gamepad';
       }
 
       const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');

@@ -807,6 +807,7 @@ export class MatchEngine {
       p.tackleCooldown = 0;
       p.stunTimer = 0;
       p.stealImmuneTimer = 0;
+      p.feintedTimer = 0;
       p.pressRecover = 0;
       p.pressEngage = 0;
       p.interceptMissTimer = 0;
@@ -2806,7 +2807,8 @@ export class MatchEngine {
     if (currentOwner && !gkInHands) {
       if (currentOwner.stealImmuneTimer <= 0) {
         for (const p of this.players) {
-          if (p.team === currentOwner.team || p.stunTimer > 0) continue;
+          // (feintedTimer: he bought a zwód, skillMoves.js: out of this duel for a moment)
+          if (p.team === currentOwner.team || p.stunTimer > 0 || p.feintedTimer > 0) continue;
 
           const distToBall = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
           const distToCarrier = Math.hypot(currentOwner.pos.x - p.pos.x, currentOwner.pos.z - p.pos.z);
@@ -3382,6 +3384,7 @@ export class MatchEngine {
       if (p.tackleCooldown > 0) p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - dt);
       if (p.stealImmuneTimer > 0) p.stealImmuneTimer = Math.max(0, p.stealImmuneTimer - dt);
+      if (p.feintedTimer > 0) p.feintedTimer = Math.max(0, p.feintedTimer - dt);
       if (p.gkSaveCooldown > 0) p.gkSaveCooldown = Math.max(0, p.gkSaveCooldown - dt);
       if (p.challengeTimer > 0) p.challengeTimer = Math.max(0, p.challengeTimer - dt);
       if (p.pressRecover > 0) p.pressRecover = Math.max(0, p.pressRecover - dt);

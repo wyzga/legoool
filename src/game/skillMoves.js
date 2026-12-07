@@ -29,11 +29,15 @@ export const SKILL_MOVE_TUNING = Object.freeze({
   SIDE_DOT: 0.5, // |sideways component| above this = step-over
   // Wrong-footing: the nearest opponent in front within WRONG_FOOT_RANGE (not already lunging) buys the
   // feint with chance kind.wrongFoot * (WRONG_FOOT_AI_K - aiTackleChance * WRONG_FOOT_AI_READ) (+ pace edge)
-  // and stumbles for WRONG_FOOT_STUN s; otherwise he reads it and stays on his feet.
+  // and stumbles for WRONG_FOOT_STUN s; otherwise he reads it and stays on his feet. The man who bought it
+  // is out of the duel for WRONG_FOOT_OUT s from the start of the move (no lunge, cannot take the ball off
+  // the carrier: player.feintedTimer), and the carrier's steal immunity runs BEAT_IMMUNE s longer.
   WRONG_FOOT_RANGE: 3.3,
-  WRONG_FOOT_STUN: 0.35,
-  WRONG_FOOT_AI_K: 1.3,
-  WRONG_FOOT_AI_READ: 0.5,
+  WRONG_FOOT_STUN: 0.55,
+  WRONG_FOOT_OUT: 1.3,
+  BEAT_IMMUNE: 0.25,
+  WRONG_FOOT_AI_K: 1.9,
+  WRONG_FOOT_AI_READ: 0.8,
   WRONG_FOOT_PACE_K: 0.008, // per point of carrier pace over the defender's defending
   stepover: {
     dur: 0.5,
@@ -245,6 +249,9 @@ export function startSkillMove(engine, player, dir, sprint = false) {
     );
     if (Math.random() < pBeat) {
       opp.p.stunTimer = Math.max(opp.p.stunTimer || 0, C.wrongFootStun ?? T.WRONG_FOOT_STUN);
+      opp.p.feintedTimer = Math.max(opp.p.feintedTimer || 0, T.WRONG_FOOT_OUT);
+      opp.p.tackleCooldown = Math.max(opp.p.tackleCooldown || 0, T.WRONG_FOOT_OUT);
+      player.stealImmuneTimer += T.BEAT_IMMUNE;
       beat = opp.p.id;
     } else {
       read = opp.p.id;
