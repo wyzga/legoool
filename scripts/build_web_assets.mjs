@@ -229,6 +229,13 @@ function buildManifest(audioFiles) {
         shortsHex: "#0340A8",
         poloCollar: true,
       },
+      // the black third kit: scripts/build_black_kit.mjs writes public/assets/tex/black
+      black: {
+        texDir: "./assets/tex/black",
+        jerseyHex: "#15161A",
+        shortsHex: "#15161A",
+        poloCollar: false,
+      },
       gk: {
         texDir: "./assets/gk",
         manifest: "./assets/gk/gk-manifest.json",

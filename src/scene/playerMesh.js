@@ -50,8 +50,25 @@ const SKIN_HEX_FALLBACK = {
 const KIT_BASE_HEX = {
   red: '#A60615',
   blue: '#0340A8',
+  black: '#15161A',
   gk: '#FF1B8D',
 };
+
+// Plastic colours of the parts the kit prints do not cover (shorts sides, socks, the boot stripe)
+const KIT_PART_HEX = {
+  red: { shorts: '#F4F6F9', socks: '#A60615', bootStripe: '#A60615' },
+  blue: { shorts: '#0A2C6B', socks: '#0340A8', bootStripe: '#0340A8' },
+  black: { shorts: '#15161A', socks: '#15161A', bootStripe: '#C8102E' },
+};
+
+/**
+ * Which baked kit an outfield player wears: Wisła's black third kit when the player data asks for it
+ * (playerData.kitVariant, set for one Twierdza match in src/main.js), else the team colour.
+ */
+export function bakedKitOf(playerData, team) {
+  if (team !== 'blue' && playerData?.kitVariant === 'black') return 'black';
+  return team === 'blue' ? 'blue' : 'red';
+}
 
 const GK_GLOVE_HEX = '#1B2028';
 
@@ -4284,6 +4301,9 @@ export class PlayerMeshFactory {
         `${import.meta.env.BASE_URL}assets/gk`
       ).replace(/\/$/, '');
     }
+    if (kit === 'black') {
+      return (this.manifest?.kits?.black?.texDir || `${import.meta.env.BASE_URL}assets/tex/black`).replace(/\/$/, '');
+    }
     if (kit === 'blue') {
       return (
         this.manifest?.kits?.blue?.texDir ||
@@ -4354,7 +4374,7 @@ export class PlayerMeshFactory {
     const isGkKit = Boolean(isGK || slot === 0 || playerData?.pos === 'Bramkarze');
     // Twierdza Reymonta clubs: kit prints drawn at runtime for any colours (src/fortress/kitTextures.js)
     if (playerData?.kit) return this._createProceduralKitVisual({ id, team, slot, isGK, isGkKit, playerData });
-    const kit = isGkKit ? 'gk' : team === 'blue' ? 'blue' : 'red';
+    const kit = isGkKit ? 'gk' : bakedKitOf(playerData, team);
     const ext = isGkKit
       ? (this.gkManifest?.texExt || this.gkManifest?.ext || 'png').replace(/^\./, '')
       : this._getTextureExt();
@@ -4368,7 +4388,8 @@ export class PlayerMeshFactory {
       : this.manifest?.kits?.[kit]?.jerseyHex || KIT_BASE_HEX[kit];
     const gloveHex =
       this.gkManifest?.gloveHex || this.manifest?.kits?.gk?.gloveHex || GK_GLOVE_HEX;
-    const stripeHex = isGkKit ? this.gkManifest?.colors?.accentLimeHex || '#D4FF28' : KIT_BASE_HEX[kit];
+    const partHex = KIT_PART_HEX[kit] || KIT_PART_HEX.red;
+    const stripeHex = isGkKit ? this.gkManifest?.colors?.accentLimeHex || '#D4FF28' : partHex.bootStripe;
     const texKey = getTexKey(playerData);
 
     // Cached kit prints (same files as before: numbers, names, stars, sponsors)
@@ -4393,7 +4414,7 @@ export class PlayerMeshFactory {
         glove: gloveHex,
         bootStripe: stripeHex,
         // white polo collar only on the blue outfield kit (as the old PoloCollar node)
-        collar: !isGkKit && team === 'blue' ? '#F4F6F9' : null,
+        collar: kit === 'blue' ? '#F4F6F9' : null,
       },
       look,
       preset: 'standard',
@@ -4418,12 +4439,13 @@ export class PlayerMeshFactory {
     });
     visual.ownedMaterials = fig.materials;
     // what a re-dress needs (game/legend.js): the figure's dims, its swappable materials, the kit
-    visual.figure = { dims: fig.dims, parts: fig.parts, head: fig.nodes.head, root: fig.root, kit: null, jerseyHex: baseHex, isGkKit };
+    // coverHex: a woven print has no single cloth colour to read back from the texture (scene/legendLook.js)
+    visual.figure = { dims: fig.dims, parts: fig.parts, head: fig.nodes.head, root: fig.root, kit: null, jerseyHex: baseHex, coverHex: kit === 'black' ? baseHex : null, isGkKit };
     visual.kitColor = new THREE.Color(baseHex); // sleeve / jersey colour (super shot arm debris)
     visual.partColors = {
       jersey: baseHex,
-      shorts: isGkKit ? baseHex : team === 'red' ? '#F4F6F9' : '#0A2C6B',
-      socks: isGkKit ? baseHex : team === 'red' ? '#A60615' : '#0340A8',
+      shorts: isGkKit ? baseHex : partHex.shorts,
+      socks: isGkKit ? baseHex : partHex.socks,
       skin: skinHex,
       hair: hairHex,
       boot: '#181C22',

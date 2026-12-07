@@ -5,6 +5,7 @@
  *
  *   public/assets/portraits/red/<idx>_<num>_<slug>.webp   28 players, red outfield kit (GKs too)
  *   public/assets/portraits/blue/<idx>_<num>_<slug>.webp  28 players, blue outfield kit (GKs too)
+ *   public/assets/portraits/black/<idx>_<num>_<slug>.webp 28 players, black third kit (GKs too)
  *   public/assets/gk/portraits/<idx>_<num>_<slug>.webp    4 goalkeepers, pink GK kit
  *
  * Same studio light as the live GUI figures (src/ui/liveMinifig.js). Rendered at 2x, downscaled.
@@ -75,6 +76,7 @@ for (const p of roster) {
   if (ONLY.length && !ONLY.includes(p.slug)) continue;
   jobs.push({ p, kit: "red", file: path.join("portraits", "red", fileName(p, p.idx)) });
   jobs.push({ p, kit: "blue", file: path.join("portraits", "blue", fileName(p, p.idx)) });
+  jobs.push({ p, kit: "black", file: path.join("portraits", "black", fileName(p, p.idx)) });
 }
 roster
   .filter((p) => p.pos === "Bramkarze")
@@ -128,7 +130,9 @@ await page.evaluate(() => {
     const team = kit === "blue" ? "blue" : "red";
     // keepers in the red / blue folders wear the outfield kit (createPlayerVisual forces the
     // GK kit for slot 0 or pos 'Bramkarze')
-    const playerData = isGk ? player : { ...player, pos: player.pos === "Bramkarze" ? "Pomocnicy" : player.pos };
+    const playerData = isGk
+      ? player
+      : { ...player, pos: player.pos === "Bramkarze" ? "Pomocnicy" : player.pos, kitVariant: kit === "black" ? "black" : undefined };
     const slot = isGk ? 0 : 3;
     const v = globalThis.__world.playerFactory.createPlayerVisual({ id: `portrait_${player.slug}_${kit}`, team, slot, isGK: isGk, playerData });
     const t0 = performance.now();

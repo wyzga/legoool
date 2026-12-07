@@ -1229,12 +1229,15 @@ export class DraftScreen {
     const mounts = [];
     const byKey = new Map(this.roster.map((p) => [getPlayerKey(p), p]));
     const picked = this._anim.picked;
+    // Twierdza: against the club met in the black third kit, Wisła is already dressed in it here
+    const redKit = (this.mode === 'fortress' && this.fortress?.club?.wislaKit) || '';
+    const variantOf = (team) => (team === 'red' ? redKit : '');
     this.rootEl.querySelectorAll('.roster-grid .player-card').forEach((card) => {
       const player = byKey.get(card.dataset.playerKey);
       const img = card.querySelector('.player-card-img');
       if (!player || !img) return;
       const team = this._findAssignedInfo(card.dataset.playerKey)?.team || this.activeTeam;
-      const lm = mountLiveMinifig(img, { player, team, isGK: isGoalkeeperPlayer(player), framing: 'full' });
+      const lm = mountLiveMinifig(img, { player, team, isGK: isGoalkeeperPlayer(player), framing: 'full', kitVariant: variantOf(team) });
       if (lm) mounts.push(lm);
       if (picked && card.dataset.playerKey === picked) lm?.celebrate();
     });
@@ -1243,7 +1246,7 @@ export class DraftScreen {
       const player = this.squads[team]?.[Number(slot.dataset.slot)];
       const img = slot.querySelector('img.slot-portrait');
       if (!player || !img) return;
-      const lm = mountLiveMinifig(img, { player, team, isGK: isGoalkeeperPlayer(player), framing: 'bust' });
+      const lm = mountLiveMinifig(img, { player, team, isGK: isGoalkeeperPlayer(player), framing: 'bust', kitVariant: variantOf(team) });
       if (lm) mounts.push(lm);
       if (picked && getPlayerKey(player) === picked) lm?.celebrate();
     });

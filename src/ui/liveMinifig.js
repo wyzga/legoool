@@ -27,7 +27,9 @@
 //               'bust' | 'hero', fps = 30 (busy; 0 = every frame), idleFps = 12, clickable = false
 //               (click / tap celebrates), label (aria-label; none = aria-hidden), sound = true,
 //               maxTile (device px per side; default 640 / 320 on phones; the start menu's big hero),
-//               hat ('santa': a glittering Santa hat, scene/santaHat.js; its own cached visual) }
+//               hat ('santa': a glittering Santa hat, scene/santaHat.js; its own cached visual),
+//               kitVariant ('black': Wisła's black third kit for the red side; also read from
+//               player.kitVariant) }
 //             'full' in a wide box (aspect >= 1.3) is cropped knees-up like 'half'.
 //   handle.setPlayer(player, team, { isGK })  swap the minifig (keeps the old one until ready)
 //   handle.celebrate(kind?, { sound })         'jump' | 'plane' | 'knee' | 'kiss', default cycles;
@@ -104,6 +106,14 @@ function hash01(str) {
 
 function playerKeyOf(p) {
   return String(p?.texKey || p?.slug || p?.idx || p?.display || 'player');
+}
+
+// The cached visual's kit: the goalkeeper's, Wisła's black third kit (player.kitVariant or the mount's
+// opts.kitVariant, red side only) or the team colour.
+function kitKeyOf(player, team, gk, variant = '') {
+  if (gk) return 'gk';
+  if (team === 'blue') return 'blue';
+  return (player?.kitVariant || variant) === 'black' ? 'black' : 'red';
 }
 
 function isGkPlayer(p) {
@@ -678,6 +688,7 @@ class Mount {
     this.idleFps = this.fps === 0 ? 0 : Number.isFinite(opts.idleFps) ? Math.max(1, opts.idleFps) : Math.min(this.fps, 12);
     this.sound = opts.sound !== false;
     this.hat = opts.hat === 'santa' ? 'santa' : '';
+    this.kitVariant = opts.kitVariant || '';
     this.yaw = Number.isFinite(opts.yaw) ? opts.yaw : 0;
     this.maxTile = Number.isFinite(opts.maxTile) && opts.maxTile > 0 ? Math.round(opts.maxTile) : MAX_TILE;
     this.entry = null;
@@ -720,7 +731,9 @@ class Mount {
   setPlayer(player, team = 'red', { isGK } = {}) {
     if (this.destroyed || !player) return this;
     const gk = isGK ?? isGkPlayer(player);
-    const kit = gk ? 'gk' : team === 'blue' ? 'blue' : 'red';
+    const kit = kitKeyOf(player, team, gk, this.kitVariant);
+    // the factory reads the kit from the player data (scene/playerMesh.js bakedKitOf)
+    if (kit === 'black' && player.kitVariant !== 'black') player = { ...player, kitVariant: 'black' };
     const key = `${playerKeyOf(player)}|${kit}${this.hat ? `|${this.hat}` : ''}`;
     if (this.entry?.key === key) {
       this.pending = null;
@@ -990,7 +1003,7 @@ class MinifigStage {
     if (!opts.player || target.tagName !== 'IMG') return null;
     const framing = FRAMING[opts.framing] ? opts.framing : 'full';
     const gk = opts.isGK ?? isGkPlayer(opts.player);
-    const key = `${playerKeyOf(opts.player)}|${gk ? 'gk' : opts.team === 'blue' ? 'blue' : 'red'}${opts.hat === 'santa' ? '|santa' : ''}`;
+    const key = `${playerKeyOf(opts.player)}|${kitKeyOf(opts.player, opts.team, gk, opts.kitVariant)}${opts.hat === 'santa' ? '|santa' : ''}`;
     const m = this.mounts.find(
       (o) =>
         !o.destroyed &&

@@ -38,6 +38,12 @@
       "shortsHex": "#0340A8",
       "poloCollar": true
     },
+    "black": {
+      "texDir": "./assets/tex/black",
+      "jerseyHex": "#15161A",
+      "shortsHex": "#15161A",
+      "poloCollar": false
+    },
     "gk": {
       "texDir": "./assets/gk",
       "manifest": "./assets/gk/gk-manifest.json",

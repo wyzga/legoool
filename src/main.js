@@ -606,9 +606,15 @@ async function bootstrap() {
       const club = fortressRun.currentClub();
       if (!club || run.status !== 'active') return null;
       const matchIndex = fortressRun.index;
+      // one club is met in Wisła's black third kit (clubs.js wislaKit): the figures, the intro, the HUD
+      // minifigs and the summary read it from the player data
+      const redSquad = club.wislaKit
+        ? (raw.redSquad || []).map((p) => (p ? { ...p, kitVariant: club.wislaKit } : p))
+        : (raw.redSquad || []).map((p) => (p?.kitVariant ? { ...p, kitVariant: undefined } : p));
       return {
         ...raw,
         mode: 'fortress',
+        redSquad,
         blueSquad: club.squad.slice(0, 6),
         difficulty: fortressDifficulty(fortressRun.level, club.strength, matchIndex), // picked in the hub before match 1
         goldenGoal: true,

@@ -48,6 +48,7 @@ const CLUB_DATA = [
   },
   {
     id: 'pasiaki', name: 'Pasiaki Kraków', code: 'PAS', board: 'PASIAKI', strength: 3,
+    wislaKit: 'black', // the derby: Wisła wears its black third kit, so the visitors keep their stripes
     ui: { color: '#3557a8', ink: '#a9bff0' },
     crest: { shape: 'french', field: 'stripes', colors: ['#FFFFFF', '#C8102E'], motif: 'crown', motifColor: '#F2C230', detail: '#13224A', rim: '#13224A' },
     home: { jersey: '#FFFFFF', pattern: 'stripes', pattern2: '#C8102E', trim: '#C8102E', ink: '#13224A', inkStroke: '#FFFFFF', shorts: '#FFFFFF', shortsInk: '#C8102E', socks: '#FFFFFF', sockStripe: '#C8102E', boot: '#F2F3F5', bootAccent: '#C8102E', collar: 'crew', sponsor: 'Obwarzanek' },
@@ -432,7 +433,9 @@ function buildClub(d, i) {
   const gkRaw = { shorts: d.gk.jersey, socks: d.gk.jersey, sockStripe: d.gk.trim, ink: contrastInk(d.gk.jersey), collar: 'crew', sponsor: d.home.sponsor, ...d.gk };
   const gk = normalizeKit(gkRaw, `${d.id}-gk`, crestUrl, d.home.sponsor);
   for (const k of [home, away, gk]) k.accent = shade(d.ui.color, 0.18);
-  const clash = kitClashes(home);
+  // wislaKit: Wisła changes its own kit for this match (public/assets/tex/<kit>), so nothing clashes with red
+  const wislaKit = d.wislaKit || null;
+  const clash = !wislaKit && kitClashes(home);
   const matchKit = clash ? away : home;
   const uiColor = d.ui.color;
   const club = {
@@ -451,6 +454,7 @@ function buildClub(d, i) {
     kits: { home, away, gk },
     homeClashes: clash,
     matchKit,
+    wislaKit,
     ui: {
       color: uiColor,
       hover: shade(uiColor, 0.12),

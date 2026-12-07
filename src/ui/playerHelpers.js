@@ -218,6 +218,10 @@ export function getSurname(player) {
 
 export function getTeamPortraitUrl(player, team = 'red') {
   if (!player) return '';
+  // Wisła's black third kit (player.kitVariant, one Twierdza match): its own photo set
+  if (team !== 'blue' && player.kitVariant === 'black' && String(player.portraitRed || '').includes('/portraits/red/')) {
+    return player.portraitRed.replace('/portraits/red/', '/portraits/black/');
+  }
   if (team === 'blue' && player.portraitBlue) return player.portraitBlue;
   if (team !== 'blue' && player.portraitRed) return player.portraitRed;
   const idxStr = String(player.idx ?? 0).padStart(2, '0');

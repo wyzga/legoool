@@ -87,8 +87,11 @@ class LegendMorph {
     if (img && (img.complete !== false)) {
       g.drawImage(img, 0, 0, W, H);
       try {
-        const px = g.getImageData(Math.round(W * 0.07), Math.round(H * 0.5), 1, 1).data;
-        jersey = `rgb(${px[0]}, ${px[1]}, ${px[2]})`;
+        // a woven print (the black kit) gives its cloth colour; a plain one is read back from the print
+        if (!fig.coverHex) {
+          const px = g.getImageData(Math.round(W * 0.07), Math.round(H * 0.5), 1, 1).data;
+          jersey = `rgb(${px[0]}, ${px[1]}, ${px[2]})`;
+        }
       } catch {
         // a tainted canvas: the manifest colour
       }
