@@ -69,6 +69,7 @@ import { releaseKitTextures } from './fortress/kitTextures.js';
 import { initPwa } from './pwa/pwa.js';
 import { TACTIC_META } from './game/tactics.js';
 import { t } from './i18n.js';
+import { isLegalOpen, legalHandleNav } from './ui/legalPanel.js';
 
 initPwa(); // before the loading screen: the browser's install prompt can come at any moment
 installMobileFullscreen();
@@ -489,6 +490,10 @@ async function bootstrap() {
 
     const handleUiNav = (nav) => {
       audio?.unlock?.();
+      if (isLegalOpen()) {
+        legalHandleNav(nav); // Prywatność, zasady i licencje: over the menu or the online hub
+        return;
+      }
       if (appMode === 'menu') {
         startScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'draft') {

@@ -20,6 +20,7 @@ import { CLUBS, getClub } from '../fortress/clubs.js';
 import { pickAutoSquads } from '../game/constants.js';
 import { t } from '../i18n.js';
 import { serverText } from '../net/onlineClient.js';
+import { openLegal } from './legalPanel.js';
 
 const NICK_KEY = 'r22_online_nick';
 
@@ -256,6 +257,10 @@ export class OnlineScreen {
     if (!btn) return;
     const action = btn.dataset.action;
 
+    if (action === 'legal') {
+      openLegal(btn.dataset.val || 'terms');
+      return;
+    }
     if (action === 'back') {
       this.client.cancelWait?.();
       this.waitLine = null;
@@ -685,6 +690,7 @@ export class OnlineScreen {
             <input id="ol-nick-inp" class="ol-text-input" data-field="nick" maxlength="18" value="${escapeHtml(this.nick)}"
               placeholder="${t('Kibic R22')}" autocomplete="nickname" spellcheck="false" />
           </label>
+          <p class="ol-legal">${t('Nie wpisuj imienia i nazwiska. Grając online, akceptujesz')} <button type="button" data-action="legal" data-val="terms">${t('Regulamin')}</button>. <button type="button" data-action="legal" data-val="privacy">${t('Polityka prywatności')}</button></p>
           <dl class="fx-next-facts ol-facts">
             <div><dt>${t('Tryb')}</dt><dd><b>${t('1 na 1')}</b></dd></div>
             <div><dt>${t('Na boisku')}</dt><dd><b>${t('6 na 6')}</b></dd></div>

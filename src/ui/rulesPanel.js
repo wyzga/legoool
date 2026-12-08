@@ -122,7 +122,7 @@ function onlineTab() {
         ${rule(1, t('Pokój na link dla kolegi albo szybki mecz z kimkolwiek.'))}
         ${rule(2, t('Gospodarz ustawia długość połowy, pogodę, złotą bramkę i karne.'))}
         ${rule(3, t('Super Moce działają tak samo po obu stronach.'))}
-        ${rule(4, t('15 sekund bez połączenia to walkower.'))}
+        ${rule(4, t('40 sekund bez połączenia to walkower.'))}
       </ol>
     </div>`;
 }

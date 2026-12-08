@@ -15,6 +15,7 @@ import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHel
 import { CONTROL_TABS, renderControlsPanel } from './controlsReference.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { renderPhonePadPanel } from './phonePadPanel.js';
+import { isLegalOpen, openLegal } from './legalPanel.js';
 import { phonePad } from '../net/phonePad.js';
 import { shouldShowPhoneTip, notePhoneTipShown, notePhoneTipSnoozed, notePhoneTipDone, renderPhoneTip } from './phonePadTip.js';
 import { mountLiveMinifig } from './liveMinifig.js';
@@ -322,7 +323,7 @@ export class StartScreen {
   _schedulePhoneTip() {
     clearTimeout(this._tipTimer);
     this._tipTimer = setTimeout(() => {
-      if (!this.visible || this.controlsOpen || this.rulesOpen || this.phoneOpen) return;
+      if (!this.visible || this.controlsOpen || this.rulesOpen || this.phoneOpen || isLegalOpen()) return;
       if (this.gamepadInfo.connected || phonePad.status === 'linked' || !shouldShowPhoneTip()) return;
       notePhoneTipShown();
       this.phoneTipOpen = true;
@@ -586,6 +587,11 @@ export class StartScreen {
     if (action === 'rules-tab') {
       this.rulesTab = Number(target.dataset.tab) || 0;
       this.render();
+      return;
+    }
+    if (action === 'legal') {
+      this.phoneTipOpen = false;
+      openLegal('privacy');
       return;
     }
     if (action === 'install') {
@@ -854,7 +860,7 @@ export class StartScreen {
 
       <div class="sm-version" title="${escapeHtml(APP_BUILD ? t('Wersja {v} (build {b})', { v: APP_VERSION, b: APP_BUILD }) : t('Wersja {v}', { v: APP_VERSION }))}">v${escapeHtml(APP_VERSION)}${
         APP_BUILD ? `<span class="sm-version-build">${escapeHtml(APP_BUILD)}</span>` : ''
-      }</div>
+      }<button type="button" class="sm-legal-link" data-action="legal" title="${t('Polityka prywatności, regulamin i licencje')}">${t('Prywatność i zasady')}</button></div>
       <div class="sm-pwa-note" data-pwa-slot="note"></div>
 
       ${tipHtml}

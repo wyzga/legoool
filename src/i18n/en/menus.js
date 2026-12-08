@@ -290,7 +290,7 @@ export default {
   'Pokój na link dla kolegi albo szybki mecz z kimkolwiek.': 'A room by link for a friend, or a quick match with anyone.',
   'Gospodarz ustawia długość połowy, pogodę, złotą bramkę i karne.': 'The host sets the half length, the weather, golden goal and penalties.',
   'Super Moce działają tak samo po obu stronach.': 'The Super Powers work the same on both sides.',
-  '15 sekund bez połączenia to walkower.': '15 seconds without a connection is a forfeit.',
+  '40 sekund bez połączenia to walkower.': '40 seconds without a connection is a forfeit.',
   'Mecz': 'Match',
 
   // --- STEROWANIE panel (ui/controlsReference.js)
@@ -309,4 +309,9 @@ export default {
   '{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.': '{keys}: sideways a step-over, forward a roulette, back a drag-back. While sprinting an elastico and a rainbow flick.',
   'Taktyka i pauza': 'Tactics and pause',
   '{tactic} zmienia taktykę, {pause} zatrzymuje mecz.': '{tactic} changes the tactics, {pause} pauses the match.',
+
+  // --- PRYWATNOŚĆ, ZASADY I LICENCJE (ui/legalPanel.js; the documents themselves: ui/legalText.js)
+  'Prywatność, zasady i licencje': 'Privacy, terms and licences',
+  'Prywatność i zasady': 'Privacy and terms',
+  'Polityka prywatności, regulamin i licencje': 'Privacy policy, terms of service and licences',
 };
