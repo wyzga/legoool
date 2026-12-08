@@ -175,7 +175,7 @@ export class FortressScreen {
     else if (a === 'squad') this.onEditSquad?.();
     else if (a === 'exit') this.onExit?.();
     else if (a === 'retry') this.onRetry?.();
-    else if (a === 'mute') this.onToggleMute?.();
+    else if (a === 'mute') this.onToggleMute?.(btn);
     else if (a === 'triumph') this.show('triumph');
     else if (a === 'hub') this.show('hub');
     else if (a === 'abandon') {
@@ -379,7 +379,7 @@ export class FortressScreen {
             <h1 class="fx-h1">${t('Twierdza Reymonta')}</h1>
           </div>
           <div class="fx-chips">${chips}</div>
-          <button type="button" class="fx-icon-btn" data-action="mute" aria-label="${t('Dźwięk')}" title="${t('Wycisz / włącz dźwięk (M)')}"><span class="fx-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span></button>
+          <button type="button" class="fx-icon-btn" data-action="mute" aria-label="${t('Dźwięk')}" title="${t('Głośność (M wycisza)')}"><span class="fx-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span></button>
           <button type="button" class="fx-btn fx-btn-exit" data-action="exit">${icon('back')}<span>${t('Menu główne')}</span></button>
         </header>
         <div class="fx-body">

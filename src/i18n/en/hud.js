@@ -157,7 +157,7 @@ export default {
   '2. połowa': '2nd half',
   'Rzuty karne': 'Penalty shootout',
   'Sterowanie padem': 'Controller',
-  'Wycisz / włącz dźwięk (M)': 'Mute / unmute sound (M)',
+  'Głośność (M wycisza)': 'Volume (M mutes)',
   'Dźwięk': 'Sound',
   'Taktyka drużyny: kliknij, żeby zmienić': 'Team tactics: click to change',
   'Taktyka': 'Tactics',

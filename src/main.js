@@ -72,6 +72,7 @@ import { initPwa } from './pwa/pwa.js';
 import { TACTIC_META } from './game/tactics.js';
 import { t } from './i18n.js';
 import { isLegalOpen, legalHandleNav } from './ui/legalPanel.js';
+import { isVolumeOpen, openVolume, closeVolume, syncVolumePanel, volumeHandleNav } from './ui/volumePanel.js';
 
 initPwa(); // before the loading screen: the browser's install prompt can come at any moment
 installMobileFullscreen();
@@ -262,6 +263,17 @@ async function bootstrap() {
       startScreen?.setMuted(Boolean(muted));
       draftScreen?.setMuted(Boolean(muted));
       fortressScreen?.setMuted(Boolean(muted));
+      syncVolumePanel();
+    };
+
+    // A click on a sound button (menu, squad picker, Twierdza, match HUD) opens the volume panel by it;
+    // M (and a call without the button) still just mutes / unmutes.
+    const onSoundButton = (btn) => {
+      if (audio && btn?.nodeType === 1 && typeof audio.setVolume === 'function') {
+        openVolume(btn, { audio, onToggleMute: toggleMute, modal: appMode !== 'match' && appMode !== 'online_match' });
+      } else {
+        toggleMute();
+      }
     };
 
     const handleGoal = (goalInfo) => {
@@ -497,6 +509,10 @@ async function bootstrap() {
 
     const handleUiNav = (nav) => {
       audio?.unlock?.();
+      if (isVolumeOpen()) {
+        volumeHandleNav(nav); // the volume panel by a sound button
+        return;
+      }
       if (isLegalOpen()) {
         legalHandleNav(nav); // Prywatność, zasady i licencje: over the menu or the online hub
         return;
@@ -1040,7 +1056,7 @@ async function bootstrap() {
       gkManifest,
       pickAutoSquads,
       onStartMatch: startMatchWithConfig,
-      onToggleMute: toggleMute,
+      onToggleMute: onSoundButton,
       onOpenFortress: () => showFortress('hub'),
       onFortressBack: () => showFortress('hub'),
       onBackToMenu: () => showStartMenu({ animate: true }),
@@ -1056,7 +1072,7 @@ async function bootstrap() {
       onFriendly: openFriendlyDraft,
       onFortress: () => showFortress('hub'),
       onOnline: () => openOnlineHub(),
-      onToggleMute: toggleMute,
+      onToggleMute: onSoundButton,
       muted: Boolean(audio?.muted),
       fortressBadge: fortressBadge(),
       fortressRecord: fortressRun.best || 0,
@@ -1076,7 +1092,7 @@ async function bootstrap() {
         fortressRun.abandon();
         exitFortressToFriendly();
       },
-      onToggleMute: toggleMute,
+      onToggleMute: onSoundButton,
       muted: Boolean(audio?.muted),
       getSettings: () => draftScreen.getSettings(),
     });
@@ -1084,7 +1100,7 @@ async function bootstrap() {
     matchHud = new MatchHud(hudLayer, {
       gkManifest,
       getScreenBasis: () => world?.getMapBasis?.(), // minimap: the pitch as the stands see it
-      onToggleMute: toggleMute,
+      onToggleMute: onSoundButton,
       onCycleCamera: cycleCamera,
       onTactic: () => engine?.input?.pressTactic?.(),
       onTogglePause: togglePause,

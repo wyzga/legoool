@@ -142,7 +142,7 @@ export default {
   'Wyzwanie · 17 meczów u siebie': 'Challenge · 17 home matches',
   'Twierdza Reymonta': 'Reymonta Fortress',
   'Dźwięk': 'Sound',
-  'Wycisz / włącz dźwięk (M)': 'Mute / unmute sound (M)',
+  'Głośność (M wycisza)': 'Volume (M mutes)',
   'Menu główne': 'Main menu',
   'Kolejność meczów': 'Match order',
   'Kolejność wylosowana dla tego podejścia. Jedna porażka kończy serię.': 'Order drawn for this attempt. One defeat ends the run.',

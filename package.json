@@ -1,6 +1,6 @@
 {
   "name": "lego-wisla-gra",
-  "version": "0.62.2",
+  "version": "0.63.0",
   "private": true,
   "type": "module",
   "description": "HEJ WISŁA GOOOL! — nocny mecz 6v6 (Three.js)",

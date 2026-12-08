@@ -1,5 +1,14 @@
 // EN translations: menus group (Polish source text -> English)
 export default {
+  // volumePanel.js
+  'Głośność': 'Volume',
+  'Wycisz': 'Mute',
+  'Włącz dźwięk': 'Unmute',
+  'wyciszone': 'muted',
+  'Wyciszone': 'Muted',
+  'głośność': 'volume',
+  'wycisz': 'mute',
+  'zamknij': 'close',
   // startScreen.js
   'WIŚLACKI MECZ': 'WISŁA MATCH',
   'Mecz towarzyski 6 na 6 · wybierz składy Czerwonych i Niebieskich': '6-a-side friendly · pick the Reds and Blues squads',
@@ -19,7 +28,7 @@ export default {
     '<b>Tip:</b> when a pass is on its way to your player, press <b>S</b>/<b>W</b>/<b>A</b> early or hold <b>D</b> to play it first-time or hit it on the volley!',
   'Pad podłączony': 'Controller connected',
   'Dźwięk': 'Sound',
-  'Wycisz / włącz dźwięk (M)': 'Mute / unmute sound (M)',
+  'Głośność (M wycisza)': 'Volume (M mutes)',
   'Stadion im. Henryka Reymana · 6 na 6': 'Henryk Reyman Stadium · 6-a-side',
   'Tryby gry': 'Game modes',
   Nawigacja: 'Navigate',

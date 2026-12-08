@@ -543,7 +543,7 @@ export class StartScreen {
 
     const action = target.dataset.action;
     if (action === 'mute') {
-      this.onToggleMute?.();
+      this.onToggleMute?.(target);
       return;
     }
     if (action === 'lang') {
@@ -822,7 +822,7 @@ export class StartScreen {
           data-action="mute"
           aria-pressed="${this.muted}"
           aria-label="${t('Dźwięk')}"
-          title="${t('Wycisz / włącz dźwięk (M)')}"
+          title="${t('Głośność (M wycisza)')}"
         ><span class="sm-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span>${keyCap('M')}</button>
         <div class="sm-lang" role="group" aria-label="${t('Język')}" title="${t('Język (L)')}">
           ${LANG_BUTTONS.map(

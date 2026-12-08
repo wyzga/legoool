@@ -35,6 +35,21 @@ const VICTORY_CHANT = Object.freeze({
 const KICK_VOL = 0.56;
 const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'scissor', 'bicycle', 'penalty', 'free_kick']);
 
+// Master volume (the sound panel's slider, ui/volumePanel.js): 0..1, kept in this browser. The slider is
+// linear, the gain follows it squared so the lower half of the slider is not all "loud".
+const VOLUME_KEY = 'hwg-volume';
+const volumeGain = (v) => v * v;
+function readStoredVolume() {
+  try {
+    const raw = window.localStorage?.getItem(VOLUME_KEY);
+    if (raw == null) return 1;
+    const v = Number(raw);
+    return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
+  } catch {
+    return 1;
+  }
+}
+
 // gestures that may (re)start Web Audio (see MatchAudio._bindUnlockListeners)
 const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown'];
 
@@ -43,6 +58,8 @@ export class MatchAudio {
     this.basePath = basePath.replace(/\/+$/, '');
     this.ctx = null;
     this.masterGain = null;
+    this.outputGain = null; // master volume, the last node before the speakers (everything goes through it)
+    this.volume = typeof window === 'undefined' ? 1 : readStoredVolume();
     this.buffers = new Map();
     this.htmlPool = new Map();
 
@@ -93,9 +110,12 @@ export class MatchAudio {
     if (!AudioCtx) return null;
     try {
       this.ctx = new AudioCtx();
+      this.outputGain = this.ctx.createGain();
+      this.outputGain.gain.value = volumeGain(this.volume);
+      this.outputGain.connect(this.ctx.destination);
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : 1;
-      this.masterGain.connect(this.ctx.destination);
+      this.masterGain.connect(this.outputGain);
       // iOS suspends / interrupts the context (call, app switch): the next gesture resumes it
       const ctx = this.ctx;
       ctx.addEventListener?.('statechange', () => {
@@ -104,8 +124,41 @@ export class MatchAudio {
     } catch {
       this.ctx = null;
       this.masterGain = null;
+      this.outputGain = null;
     }
     return this.ctx;
+  }
+
+  /** Where a sound bus outside masterGain connects (the super shot's own bus): the master volume. */
+  get outputNode() {
+    return this.outputGain || this.ctx?.destination || null;
+  }
+
+  /** Master volume 0..1 (saved in this browser). Returns the value set. */
+  setVolume(v) {
+    const vol = Math.min(1, Math.max(0, Number(v) || 0));
+    this.volume = vol;
+    try {
+      window.localStorage?.setItem(VOLUME_KEY, String(Math.round(vol * 100) / 100));
+    } catch {
+      /* private mode: this session only */
+    }
+    if (this.outputGain && this.ctx) {
+      const g = this.outputGain.gain;
+      try {
+        // a suspended context's clock stands still: a ramp would never get there
+        if (this.ctx.state !== 'running') {
+          g.cancelScheduledValues(0);
+          g.value = volumeGain(vol);
+        } else {
+          g.setTargetAtTime(volumeGain(vol), this.ctx.currentTime, 0.03);
+        }
+      } catch {
+        g.value = volumeGain(vol);
+      }
+    }
+    if (this.ambientHtml) this.ambientHtml.muted = this.muted || vol === 0;
+    return vol;
   }
 
   unlock() {

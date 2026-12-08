@@ -34,12 +34,12 @@ export class SuperShotAudio {
       this.inserted = false;
       this.bus = ctx.createGain();
       this.bus.gain.value = 0.9;
-      this.bus.connect(ctx.destination);
+      this.bus.connect(a.outputNode || ctx.destination); // through the master volume
       this.filter = ctx.createBiquadFilter();
       this.filter.type = 'lowpass';
       this.filter.frequency.value = 20000;
       this.filter.Q.value = 0.9;
-      this.filter.connect(ctx.destination);
+      this.filter.connect(a.outputNode || ctx.destination);
       const len = Math.floor(ctx.sampleRate * 2);
       this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = this.noise.getChannelData(0);
@@ -57,7 +57,7 @@ export class SuperShotAudio {
     if (!ctx || !master || on === this.inserted) return;
     try {
       master.disconnect();
-      master.connect(on ? this.filter : ctx.destination);
+      master.connect(on ? this.filter : this.audio.outputNode || ctx.destination);
       this.inserted = on;
     } catch {
       /* graph already torn down */

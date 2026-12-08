@@ -1,0 +1,167 @@
+/* ==========================================================================
+   GŁOŚNOŚĆ (src/ui/volumePanel.js): a small panel by the sound button, in the menu panels' style
+   ========================================================================== */
+.vol-panel {
+  position: fixed;
+  z-index: 320;
+  width: 326px;
+  max-width: calc(100vw - 16px);
+  padding: 12px 14px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 4px solid var(--red);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 0 30%, rgba(0, 0, 0, 0.12) 34%, transparent 38%) 0 0 / 26px 26px,
+    linear-gradient(180deg, #0c2556 0%, #071538 60%, #040c1d 100%);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+  color: var(--text);
+  font-family: var(--font);
+  animation: vol-pop 0.16s var(--ease-out, ease-out) both;
+}
+
+@keyframes vol-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vol-panel {
+    animation: none;
+  }
+}
+
+.vol-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.vol-title {
+  font-size: 16px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.vol-value {
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.vol-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vol-mute {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  cursor: pointer;
+}
+
+.vol-mute .ico {
+  width: 22px;
+  height: 22px;
+}
+
+.vol-mute:hover,
+.vol-mute:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
+}
+
+.vol-panel.is-muted .vol-mute {
+  border-color: var(--red);
+  background: var(--red);
+}
+
+/* the slider: a square thumb on a track filled up to the value */
+.vol-slider {
+  --vol-fill: 100%;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  touch-action: none;
+}
+
+.vol-slider:focus {
+  outline: none;
+}
+
+.vol-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--red) 0 var(--vol-fill), rgba(255, 255, 255, 0.16) var(--vol-fill) 100%);
+}
+
+.vol-slider::-moz-range-track {
+  height: 8px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--red) 0 var(--vol-fill), rgba(255, 255, 255, 0.16) var(--vol-fill) 100%);
+}
+
+.vol-slider::-webkit-slider-thumb {
+  width: 20px;
+  height: 24px;
+  margin-top: -8px;
+  border: 2px solid var(--red);
+  border-radius: 0;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.vol-slider::-moz-range-thumb {
+  width: 16px;
+  height: 20px;
+  border: 2px solid var(--red);
+  border-radius: 0;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.vol-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.vol-panel.is-muted .vol-slider {
+  opacity: 0.55;
+}
+
+.vol-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.vol-hints span {
+  margin-right: 6px;
+}

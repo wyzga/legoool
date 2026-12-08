@@ -245,7 +245,7 @@ export class MatchHud {
           <span class="gamepad-pill hidden" data-el="gamepad-pill" title="${t('Sterowanie padem')}">
             ${icon('pad')}<span data-el="gamepad-name">Pad</span>
           </span>
-          <button type="button" class="hud-tool-btn" data-action="toggle-mute" data-el="mute-btn" title="${t('Wycisz / włącz dźwięk (M)')}" aria-label="${t('Dźwięk')}">
+          <button type="button" class="hud-tool-btn" data-action="toggle-mute" data-el="mute-btn" title="${t('Głośność (M wycisza)')}" aria-label="${t('Dźwięk')}">
             <span class="hud-tool-ico" data-el="mute-icon">${icon('sound')}</span>
           </button>
           <button type="button" class="hud-tool-btn hud-tool-wide hud-tactic-btn" data-action="tactic" data-el="tactic-btn" title="${t('Taktyka drużyny: kliknij, żeby zmienić')}" aria-label="${t('Taktyka')}">
@@ -390,7 +390,7 @@ export class MatchHud {
     if (!btn) return;
     btn.blur();
     const action = btn.dataset.action;
-    if (action === 'toggle-mute') this.onToggleMute?.();
+    if (action === 'toggle-mute') this.onToggleMute?.(btn); // opens the volume panel by the button
     else if (action === 'cycle-camera') this.onCycleCamera?.();
     else if (action === 'tactic') this.onTactic?.();
     else if (action === 'toggle-pause') this.onTogglePause?.();

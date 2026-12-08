@@ -629,7 +629,7 @@ export class DraftScreen {
     }
 
     if (action === 'toggle-mute') {
-      this.onToggleMute?.();
+      this.onToggleMute?.(target);
       return;
     }
 
@@ -1057,7 +1057,7 @@ export class DraftScreen {
             data-action="toggle-mute"
             aria-pressed="${this.muted}"
             aria-label="${t('Dźwięk')}"
-            title="${t('Wycisz / włącz dźwięk (M)')}"
+            title="${t('Głośność (M wycisza)')}"
           ><span class="draft-sound-ico">${icon(this.muted ? 'mute' : 'sound')}</span><kbd class="kc draft-sound-key">M</kbd></button>
           <span class="gamepad-pill hidden" data-role="draft-pad-pill" title="${t('Pad podłączony')}">
             ${icon('pad')}<span data-role="draft-pad-name">${escapeHtml(this.gamepadInfo.shortName || 'Pad')}</span>
