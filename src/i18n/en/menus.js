@@ -412,4 +412,14 @@ export default {
   'Pozycje na ławce': 'Bench positions',
   'Zejście w przerwie': 'Off at half-time',
   'Wejście w przerwie': 'On at half-time',
+  // KLIP GOLA (goalClips.js, matchHud.js) · the replay's wide angle (replay.js)
+  'Gol w HEJ WISŁA GOOOL!': 'A goal in HEJ WISŁA GOOOL!',
+  'Klip gola zapisany w Pobranych': 'Goal clip saved to Downloads',
+  'Ten klip nie jest dostępny': 'This clip is not available',
+  'gol': 'goal',
+  'Udostępnij klip gola': 'Share the goal clip',
+  'Udostępnij klip gola z minuty {min}': 'Share the goal clip from {min}',
+  'Z trybun': 'From the stand',
+  // KLIP GOLA: the clip's goal tag
+  'GOL!': 'GOAL!',
 };

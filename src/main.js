@@ -67,6 +67,7 @@ import { WeatherShift } from './game/weatherShift.js';
 import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
 import { getSurname, getPlayerKey, TEAM_NAMES } from './ui/playerHelpers.js';
 import { HalftimeBoard } from './ui/halftimeBoard.js';
+import { GoalClips } from './game/goalClips.js';
 import { CLUBS, getClub } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
@@ -161,6 +162,7 @@ async function bootstrap() {
   const chargePredictor = new ChargePredictor(); // online: our power bar from the local button (net/chargePredictor.js)
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
+  let goalClips = null; // KLIP GOLA: each offline goal replay recorded as a video to share (game/goalClips.js)
   let halftimeBoard = null; // ZMIANY W PRZERWIE: the line-up board between the halves (ui/halftimeBoard.js)
   let halftimeChanged = false; // a six changed at half time: a rematch rebuilds the starting six's minifigs
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
@@ -798,6 +800,7 @@ async function bootstrap() {
         shootout: Boolean(config.shootout),
         halftimeSubs: true, // ZMIANY W PRZERWIE: the line-up board before the 2nd half
       });
+      goalClips?.reset();
       halftimeChanged = false;
       // Twierdza: from the kickoff on, leaving the match (pause menu, refresh, closing the page) is a defeat
       if (config.mode === 'fortress') fortressRun.markInProgress();
@@ -844,6 +847,7 @@ async function bootstrap() {
       audio?.unlock?.();
       audio?.startAmbient?.();
       halftimeBoard?.hide();
+      goalClips?.reset();
       // ZMIANY W PRZERWIE: the rematch kicks off with the starting six, so the changed men are rebuilt
       if (halftimeChanged && lastMatchConfig) world.spawnMatchTeams(lastMatchConfig.redSquad, lastMatchConfig.blueSquad);
       halftimeChanged = false;
@@ -900,6 +904,7 @@ async function bootstrap() {
       playCuesHud?.hide();
       setPieceHud?.reset();
       halftimeBoard?.hide();
+      goalClips?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
@@ -1077,6 +1082,7 @@ async function bootstrap() {
       playCuesHud?.hide();
       setPieceHud?.reset();
       halftimeBoard?.hide();
+      goalClips?.reset();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
@@ -1234,6 +1240,14 @@ async function bootstrap() {
       },
       onRematch: handleRematch,
       onReturnToDraft: handleReturnToDraft,
+      // KLIP GOLA: the minute of a goal with a clip shares it (offline only)
+      hasGoalClip: (index) => !onlineMatchActive && Boolean(goalClips?.clipFor(index)),
+      onShareGoalClip: (index) => {
+        goalClips?.share(index).then((how) => {
+          if (how === 'downloaded') matchHud?.showToast(t('Klip gola zapisany w Pobranych'), 2200);
+          else if (how === 'none') matchHud?.showToast(t('Ten klip nie jest dostępny'), 2000);
+        });
+      },
       getMatchSummary: (state) => (onlineMatchActive ? onlineSummary : matchStats?.getSummary(state) ?? null),
       onFortressAction: (action) => handleFortressAction(action),
     });
@@ -1282,6 +1296,7 @@ async function bootstrap() {
     });
     // Goal replay after the celebration (hiper shot and super free kick goals — ours and the rival's — get their
     // own re-posed replays; other super shot goals none: their cinematic is the replay)
+    goalClips = new GoalClips({ canvas: world.renderer.domElement, audio, engine });
     replay = new GoalReplay({
       world,
       engine,
@@ -1987,6 +2002,7 @@ async function bootstrap() {
         world.volleyRingLead = 0; // (offline: the picture is the engine)
         world.volleyRingTeam = null;
         world.syncState(replayView || varView || state, dt);
+        goalClips?.frame(replay); // the goal replay just rendered: into its clip
         // MECZ WE DWÓCH: the set piece is framed for its taker's side (each side has its player)
         const spState = solo ? state : { ...state, myTeam: state.setPiece?.team || state.spQte?.att || state.spQte?.team || 'red' };
         if (!replayView && !varView) setPieceHud?.update(spState, fxDt);

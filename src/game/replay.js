@@ -78,6 +78,12 @@ export const REPLAY_TUNING = Object.freeze({
   POST_GOAL_SEC: 0.95, // keep recording this long after the ball crosses the line
   MIN_SEC: 1.0, // less recorded build-up than this -> no replay
 
+  W_PRE: 3.4, // angle W (wide from the main stand, real speed: the build-up) starts this long before the goal…
+  W_POST: 0.5, // …and ends this long after it
+  W_MIN: 2.4, // less build-up recorded than this: no wide angle
+  W_HEIGHT: 10.5, // W camera: height / distance beyond the near touchline
+  W_OFFSET: 12,
+  A_PRE_AFTER_W: 1.5, // A after the wide angle: only the finish again
   A_PRE: 2.1, // angle A (behind the goal, real speed) starts this long before the goal…
   A_POST: 0.4, // …and ends this long after it
   B_LEAD: 0.3, // angle B (reverse, slow motion) starts this long before the shot…
@@ -1086,16 +1092,22 @@ export class GoalReplay {
     const tShot = shotStart >= 0 ? shotStart : tg - 0.75;
     this.shotPos = rec.ballAt(Math.max(t0, tShot), new THREE.Vector3());
 
-    const aStart = Math.max(t0, tg - T.A_PRE);
+    // like a TV replay: the move from the stand first (when enough of it was recorded), then the finish
+    // behind the net, then the strike in slow motion from the other side
+    const wide = tg - t0 >= T.W_MIN;
+    const wStart = Math.max(t0, tg - T.W_PRE);
+    const wEnd = Math.min(tEnd, tg + T.W_POST);
+    const aStart = Math.max(t0, tg - (wide ? T.A_PRE_AFTER_W : T.A_PRE));
     const aEnd = Math.min(tEnd, tg + T.A_POST);
     const bStart = Math.max(t0, clamp(tShot - T.B_LEAD, tg - T.B_MAX_PRE, tg - T.B_MIN_PRE));
     const bEnd = Math.min(tEnd, tg + T.B_POST);
     this.shots = [
+      ...(wide ? [{ id: 'wide', label: t('Z trybun'), t0: wStart, t1: wEnd }] : []),
       { id: 'behind', label: t('Zza bramki'), t0: aStart, t1: aEnd },
       { id: 'reverse', label: t('Zwolnienie'), t0: bStart, t1: bEnd },
     ];
-    // total length (for the progress bar): A at 1x, B at ~SLOW
-    this.totalReal = aEnd - aStart + (bEnd - bStart) / Math.max(T.SLOW, 0.05);
+    // total length (for the progress bar): W and A at 1x, B at ~SLOW
+    this.totalReal = (wide ? wEnd - wStart : 0) + aEnd - aStart + (bEnd - bStart) / Math.max(T.SLOW, 0.05);
     return true;
   }
 
@@ -1286,7 +1298,7 @@ export class GoalReplay {
   }
 
   _speedAt(shot, head) {
-    if (shot.id === 'behind') return 1;
+    if (shot.id === 'behind' || shot.id === 'wide') return 1;
     if (shot.id === 'fkRun' || shot.id === 'fkGoal') {
       // the live pace (the run-up in real time with the world at ~3 %, the wall in its slow motion); B hurries
       // the flight up to the keeper a little (A has just shown the wall)
@@ -1420,7 +1432,16 @@ export class GoalReplay {
     const wantLook = this._wantLook;
     let fov;
     let rate;
-    if (s.id === 'behind') {
+    if (s.id === 'wide') {
+      // high in the main stand, the broadcast side: follows the move along the pitch, a touch ahead of it
+      const side = this.world.cameraController?.side ?? -1;
+      const camX = clamp(lookX * 0.85 + sign * 2, -HL + 4, HL - 4);
+      wantPos.set(camX, T.W_HEIGHT, side * (PITCH.HALF_WIDTH + T.W_OFFSET));
+      wantLook.set(lookX + sign * 1.5, clamp(lookY * 0.4, 0.3, 1.6), lookZ * 0.7);
+      const d = Math.max(8, Math.hypot(wantLook.x - wantPos.x, wantLook.z - wantPos.z));
+      fov = this._fovFor(26, d, aspect, 16, 42);
+      rate = 2.6;
+    } else if (s.id === 'behind') {
       // low, locked off behind the net; pans with the play, the net soft in the foreground
       const camX = sign * (HL + PITCH.GOAL_DEPTH + T.A_BEHIND);
       const z0 = clamp(this.goalPos.z * 0.35, -1.8, 1.8);

@@ -1,0 +1,312 @@
+// KLIP GOLA: every goal replay of an offline match (replay.js) is also recorded as a short video clip, in the
+// background while it plays: the 3D canvas scaled to 720p on a 2D canvas (with a score bug, the scorer and
+// the game's address drawn over it) plus the game's sound (audio.js output tapped), through MediaRecorder
+// (MP4 where the browser can, else WebM). The full-time card turns the minute of every goal with a clip
+// into a share button: the system share sheet with the file (phones), else the file is downloaded.
+// Online matches have no replays on the client, so no clips. Nothing leaves the device unless shared.
+import { TEAM_NAMES, getSurname, getShirtNumber } from '../ui/playerHelpers.js';
+import { t } from '../i18n.js';
+
+export const CLIP_TUNING = Object.freeze({
+  WIDTH: 1280, // the clip's width (height from the screen's aspect, even)
+  FPS: 30,
+  VIDEO_BPS: 5_000_000,
+  AUDIO_BPS: 128_000,
+  MIN_SEC: 1.5, // a replay skipped before this: no clip
+  KEEP: 12, // clips kept per match (the oldest dropped)
+});
+
+const MIME_CHOICES = [
+  'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+  'video/mp4;codecs=avc1,mp4a',
+  'video/mp4',
+  'video/webm;codecs=vp9,opus',
+  'video/webm;codecs=vp8,opus',
+  'video/webm',
+];
+
+function pickMime() {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return null;
+  return MIME_CHOICES.find((m) => MediaRecorder.isTypeSupported(m)) || null;
+}
+
+const slug = (s) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/ł/g, 'l')
+    .replace(/Ł/g, 'L')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
+
+export class GoalClips {
+  /**
+   * @param {object} opts
+   * @param {HTMLCanvasElement} opts.canvas the 3D canvas (world.renderer.domElement)
+   * @param {object} [opts.audio] audio.js (its ctx / outputGain carry every game sound)
+   * @param {object} opts.engine the match engine (score, scorers)
+   */
+  constructor({ canvas, audio = null, engine }) {
+    this.src = canvas;
+    this.audio = audio;
+    this.engine = engine;
+    this.mime = pickMime();
+    this.clips = []; // { index, team, player, minute, own, ready: Promise<Blob|null>, blob }
+    this.rec = null; // the recording now: { mr, chunks, clip, t0 }
+    this.enabled = true;
+    this._cv = null;
+    this._g = null;
+    this._dest = null;
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('debug')) window.__clips = this;
+  }
+
+  get supported() {
+    return Boolean(this.mime && typeof HTMLCanvasElement !== 'undefined' && HTMLCanvasElement.prototype.captureStream);
+  }
+
+  /** A new match (or a rematch): the clips of the last one go. */
+  reset() {
+    this._stop(true);
+    this.clips = [];
+  }
+
+  /** Scorer index (engine.scorers) -> its clip, if one was recorded. */
+  clipFor(index) {
+    return this.clips.find((c) => c.index === index) || null;
+  }
+
+  /** Every frame of an offline match, right after the world rendered it. */
+  frame(replay) {
+    const on = Boolean(replay && (replay.phase === 'play' || replay.phase === 'out'));
+    if (on && !this.rec && !this._done) this._start();
+    if (!on) this._done = false; // the next replay may record again
+    if (!this.rec) return;
+    this._draw();
+    if (!on) this._stop(false);
+  }
+
+  // ------------------------------------------------------------------------------------------------
+  _start() {
+    this._done = true; // one clip per replay
+    if (!this.enabled || !this.supported || !this.src) return;
+    const scorers = this.engine?.scorers || [];
+    const index = scorers.length - 1;
+    const goal = scorers[index];
+    if (!goal) return;
+    try {
+      const W = CLIP_TUNING.WIDTH;
+      const aspect = this.src.width && this.src.height ? this.src.height / this.src.width : 9 / 16;
+      const H = Math.round((W * aspect) / 2) * 2;
+      if (!this._cv) {
+        this._cv = document.createElement('canvas');
+        this._g = this._cv.getContext('2d', { alpha: false });
+      }
+      this._cv.width = W;
+      this._cv.height = H;
+      // frames pushed by hand after each draw (requestFrame): a canvas outside the page gets no paint
+      // ticks of its own, so captureStream(fps) alone drops most of them
+      const stream = this._cv.captureStream(0);
+      const video = stream.getVideoTracks()[0];
+      const tap = this._audioTrack();
+      if (tap) stream.addTrack(tap);
+      const mr = new MediaRecorder(stream, {
+        mimeType: this.mime,
+        videoBitsPerSecond: CLIP_TUNING.VIDEO_BPS,
+        audioBitsPerSecond: CLIP_TUNING.AUDIO_BPS,
+      });
+      const clip = {
+        index,
+        team: goal.team === 'blue' ? 'blue' : 'red',
+        player: goal.player || null,
+        minute: goal.minute ?? null,
+        own: Boolean(goal.isOwnGoal),
+        score: { ...(this.engine.score || { red: 0, blue: 0 }) },
+        names: { red: TEAM_NAMES.red.full, blue: TEAM_NAMES.blue.full },
+        blob: null,
+      };
+      const chunks = [];
+      let resolve;
+      clip.ready = new Promise((r) => (resolve = r));
+      mr.ondataavailable = (e) => {
+        if (e.data?.size) chunks.push(e.data);
+      };
+      const t0 = performance.now();
+      mr.onstop = () => {
+        for (const tr of stream.getTracks()) tr.stop();
+        const long = (performance.now() - t0) / 1000 >= CLIP_TUNING.MIN_SEC;
+        clip.blob = long && chunks.length ? new Blob(chunks, { type: this.mime.split(';')[0] }) : null;
+        if (!clip.blob) this.clips = this.clips.filter((c) => c !== clip);
+        resolve(clip.blob);
+      };
+      mr.start(); // one piece at stop (MP4 fragments from a timeslice lost their start in Chrome)
+      this.rec = { mr, clip, t0, video, last: -1e9 };
+      this.clips = this.clips.filter((c) => c.index !== index);
+      this.clips.push(clip);
+      while (this.clips.length > CLIP_TUNING.KEEP) this.clips.shift();
+    } catch (err) {
+      console.info('[goalClips] no clip:', err?.message || err);
+      this.rec = null;
+    }
+  }
+
+  _stop(cancel) {
+    const r = this.rec;
+    this.rec = null;
+    if (!r) return;
+    if (cancel) this.clips = this.clips.filter((c) => c !== r.clip);
+    try {
+      if (r.mr.state !== 'inactive') r.mr.stop();
+    } catch {
+      /* already stopped */
+    }
+  }
+
+  /** The game's sound as a track: audio.js output -> a MediaStream destination (made once). */
+  _audioTrack() {
+    const a = this.audio;
+    const ctx = a?.ctx;
+    const out = a?.outputGain;
+    if (!ctx || !out || typeof ctx.createMediaStreamDestination !== 'function') return null;
+    // a suspended context (no tap on the page yet) gives a track with no samples, and the recorder then
+    // waits for sound that never comes and writes no picture either: such a clip goes without sound
+    if (ctx.state !== 'running') return null;
+    try {
+      if (!this._dest || this._destCtx !== ctx) {
+        this._dest = ctx.createMediaStreamDestination();
+        this._destCtx = ctx;
+        out.connect(this._dest);
+      }
+      const track = this._dest.stream.getAudioTracks()[0];
+      return track ? track.clone() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  _draw() {
+    const g = this._g;
+    const c = this._cv;
+    const r = this.rec;
+    if (!g || !c || !r) return;
+    const now = performance.now();
+    if (now - r.last < 1000 / CLIP_TUNING.FPS - 4) return; // ≤ FPS frames a second
+    r.last = now;
+    try {
+      g.drawImage(this.src, 0, 0, c.width, c.height);
+    } catch {
+      return;
+    }
+    this._overlay(g, c.width, c.height, r.clip);
+    try {
+      r.video?.requestFrame?.();
+    } catch {
+      /* the track ended */
+    }
+  }
+
+  /** Score bug top left, the scorer bottom left, the game's name and address bottom right. */
+  _overlay(g, W, H, clip) {
+    if (!clip) return;
+    const s = H / 720;
+    const font = (px, w = 900, style = 'italic') => `${style} ${w} ${Math.round(px * s)}px Archivo, "Arial Narrow", sans-serif`;
+    g.save();
+    if ('fontStretch' in g) g.fontStretch = 'condensed';
+    g.textBaseline = 'middle';
+    // score bug
+    const x0 = 28 * s;
+    const y0 = 26 * s;
+    const h = 44 * s;
+    const red = (TEAM_NAMES.red.short || clip.names.red || '').toUpperCase();
+    const blue = (TEAM_NAMES.blue.short || clip.names.blue || '').toUpperCase();
+    g.font = font(22);
+    const wR = Math.max(90 * s, g.measureText(red).width + 28 * s);
+    const wB = Math.max(90 * s, g.measureText(blue).width + 28 * s);
+    const wS = 86 * s;
+    g.fillStyle = '#c8102e';
+    g.fillRect(x0, y0, wR, h);
+    g.fillStyle = '#ffffff';
+    g.fillRect(x0 + wR, y0, wS, h);
+    g.fillStyle = '#2563d9';
+    g.fillRect(x0 + wR + wS, y0, wB, h);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.fillText(red, x0 + wR / 2, y0 + h / 2 + 1 * s);
+    g.fillText(blue, x0 + wR + wS + wB / 2, y0 + h / 2 + 1 * s);
+    g.fillStyle = '#040c1d';
+    g.font = font(28);
+    g.fillText(`${clip.score.red}:${clip.score.blue}`, x0 + wR + wS / 2, y0 + h / 2 + 1 * s);
+    // the scorer
+    const name = clip.player ? `${getShirtNumber(clip.player) ? `${getShirtNumber(clip.player)} ` : ''}${getSurname(clip.player)}` : '';
+    const line = `${name}${clip.minute != null ? `  ${clip.minute}'` : ''}${clip.own ? `  ${t('(sam.)')}` : ''}`;
+    const by = H - 92 * s;
+    g.textAlign = 'left';
+    g.font = font(30);
+    const tag = t('GOL!');
+    const wTag = g.measureText(tag).width + 30 * s;
+    g.font = font(30, 800);
+    const wLine = g.measureText(line).width + 34 * s;
+    g.fillStyle = clip.team === 'blue' ? '#2563d9' : '#c8102e';
+    g.fillRect(x0, by, wTag, 52 * s);
+    g.fillStyle = 'rgba(4, 12, 29, 0.86)';
+    g.fillRect(x0 + wTag, by, wLine, 52 * s);
+    g.fillStyle = '#ffffff';
+    g.font = font(30);
+    g.fillText(tag, x0 + 15 * s, by + 27 * s);
+    g.font = font(30, 800);
+    g.fillText(line, x0 + wTag + 17 * s, by + 27 * s);
+    // the game and where to play it
+    const site = `${location.host}${location.pathname.replace(/[^/]*$/, '')}`.replace(/\/$/, '');
+    g.textAlign = 'right';
+    g.shadowColor = 'rgba(0, 0, 0, 0.7)';
+    g.shadowBlur = 8 * s;
+    g.fillStyle = '#ffffff';
+    g.font = font(26);
+    g.fillText('HEJ WISŁA GOOOL!', W - 28 * s, H - 66 * s);
+    g.font = font(17, 700, 'normal');
+    g.fillText(site, W - 28 * s, H - 38 * s);
+    g.restore();
+  }
+
+  /** The share button: the system share sheet with the file, else a download. */
+  async share(index) {
+    const clip = this.clipFor(index);
+    if (!clip) return 'none';
+    const blob = clip.blob || (await clip.ready);
+    if (!blob) return 'none';
+    const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+    const who = clip.player ? slug(getSurname(clip.player)) : 'gol';
+    const name = `hej-wisla-gol-${who}${clip.minute != null ? `-${clip.minute}min` : ''}.${ext}`;
+    const file = typeof File === 'function' ? new File([blob], name, { type: blob.type }) : null;
+    const title = t('Gol w HEJ WISŁA GOOOL!');
+    if (file && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title });
+        return 'shared';
+      } catch (err) {
+        if (err?.name === 'AbortError') return 'cancelled';
+        // the share sheet failed (desktop without one): fall through to the download
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return 'downloaded';
+  }
+
+  dispose() {
+    this._stop(true);
+    try {
+      if (this._dest && this.audio?.outputGain) this.audio.outputGain.disconnect(this._dest);
+    } catch {
+      /* gone */
+    }
+    this._dest = null;
+    this.clips = [];
+  }
+}

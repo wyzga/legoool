@@ -71,6 +71,8 @@ const EASE_IN = 'cubic-bezier(0.7, 0, 0.84, 0)';
 
 const MINIMAP_W = 180;
 const MINIMAP_H = 114;
+// KLIP GOLA: the share mark on a goal minute in the full-time scorers
+const CLIP_ICON = '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12.25V2.75M6.75 6L10 2.75 13.25 6"/><path d="M7 8.25H4.75v8.5h10.5v-8.5H13"/></svg>';
 
 // Full control reference lives in src/ui/controlsReference.js (shared with StartScreen).
 
@@ -166,6 +168,8 @@ export class MatchHud {
       onReturnToDraft,
       onTactic = null, // the tactic chip: ask for the next plan (tactics.js)
       getMatchSummary = null, // full-time stats / ratings (src/game/matchStats.js getSummary)
+      hasGoalClip = null, // KLIP GOLA (game/goalClips.js): (scorer index) -> a clip of that goal exists
+      onShareGoalClip = null, // (scorer index): share / download it
       onFortressAction = null, // Twierdza Reymonta full-time buttons: ('next' | 'retry' | 'menu')
     }
   ) {
@@ -175,6 +179,8 @@ export class MatchHud {
     this.containerEl = containerEl;
     this.gkManifest = gkManifest;
     this.getMatchSummary = typeof getMatchSummary === 'function' ? getMatchSummary : null;
+    this.hasGoalClip = typeof hasGoalClip === 'function' ? hasGoalClip : () => false;
+    this.onShareGoalClip = onShareGoalClip;
     this._summaryApi = null;
     this.getScreenBasis = typeof getScreenBasis === 'function' ? getScreenBasis : null;
     this.onToggleMute = onToggleMute;
@@ -402,6 +408,7 @@ export class MatchHud {
     else if (action === 'toggle-pause') this.onTogglePause?.();
     else if (action === 'resume') this.onResume?.();
     else if (action === 'rematch') this.onRematch?.();
+    else if (action === 'share-clip') this.onShareGoalClip?.(Number(btn.dataset.clip));
     else if (action === 'to-draft') {
       // Twierdza Reymonta / online: leaving a match in progress is a defeat (online: a walkover), ask first
       if ((this._fortress || this._online) && !this._lastFulltime) this._showForfeitConfirm(true);
@@ -1098,7 +1105,8 @@ export class MatchHud {
       headline = t('{winner} po karnych', { winner: winnerHeadline(winner) });
     }
 
-    const scorers = Array.isArray(state.scorers) ? state.scorers : [];
+    // (each with its index in the match's scorers: KLIP GOLA finds the goal's clip by it)
+    const scorers = (Array.isArray(state.scorers) ? state.scorers : []).map((s, i) => ({ ...s, i }));
     const redScorers = scorers.filter((s) => s.team === 'red');
     const blueScorers = scorers.filter((s) => s.team === 'blue');
 
@@ -1110,13 +1118,18 @@ export class MatchHud {
         const name = s.player ? getSurname(s.player) : t('Zawodnik');
         const key = `${name}|${s.isOwnGoal ? 1 : 0}`;
         if (!groups.has(key)) groups.set(key, { name, og: Boolean(s.isOwnGoal), minutes: [] });
-        if (s.minute != null) groups.get(key).minutes.push(`${s.minute}'`);
+        if (s.minute != null || this.hasGoalClip(s.i)) groups.get(key).minutes.push({ min: s.minute != null ? `${s.minute}'` : t('gol'), i: s.i });
       }
+      // a minute with a clip is a button: share that goal's replay
+      const minuteHtml = (m) =>
+        this.hasGoalClip(m.i)
+          ? `<button type="button" class="ft-clip" data-action="share-clip" data-clip="${m.i}" title="${escapeHtml(t('Udostępnij klip gola'))}" aria-label="${escapeHtml(t('Udostępnij klip gola z minuty {min}', { min: m.min }))}">${CLIP_ICON}<span>${escapeHtml(m.min)}</span></button>`
+          : escapeHtml(m.min);
       return Array.from(groups.values())
         .map(
           (g) => `<li class="ft-scorer-item"><span class="ft-scorer-name">${escapeHtml(g.name)}${
             g.og ? ` <span class="ft-scorer-og">${t('(sam.)')}</span>` : ''
-          }</span> <span class="ft-scorer-min">${escapeHtml(g.minutes.join(', '))}</span></li>`
+          }</span> <span class="ft-scorer-min">${g.minutes.map(minuteHtml).join(', ')}</span></li>`
         )
         .join('');
     };

@@ -4798,3 +4798,27 @@ body.is-touch .draft-sound-key {
     font-size: 12.5px;
   }
 }
+
+/* KLIP GOLA (game/goalClips.js): a goal minute with a recorded clip shares it */
+.ft-clip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  vertical-align: 1px;
+  cursor: pointer;
+}
+
+.ft-clip:hover,
+.ft-clip:focus-visible {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.2);
+}
