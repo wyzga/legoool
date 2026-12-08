@@ -30,6 +30,15 @@ function pickMime() {
   return MIME_CHOICES.find((m) => MediaRecorder.isTypeSupported(m)) || null;
 }
 
+/**
+ * Phones and tablets (a finger is the main pointer) get the system share sheet with the clip (WhatsApp,
+ * the gallery); a computer saves the file to Downloads at once (its share sheet has no "save").
+ */
+export function clipSharesFile() {
+  if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') return false;
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+}
+
 const slug = (s) =>
   String(s || '')
     .normalize('NFD')
@@ -279,7 +288,7 @@ export class GoalClips {
     const name = `hej-wisla-gol-${who}${clip.minute != null ? `-${clip.minute}min` : ''}.${ext}`;
     const file = typeof File === 'function' ? new File([blob], name, { type: blob.type }) : null;
     const title = t('Gol w HEJ WISŁA GOOOL!');
-    if (file && navigator.canShare?.({ files: [file] })) {
+    if (file && clipSharesFile() && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title });
         return 'shared';

@@ -422,4 +422,7 @@ export default {
   'Z trybun': 'From the stand',
   // KLIP GOLA: the clip's goal tag
   'GOL!': 'GOAL!',
+  // KLIP GOLA (save on a computer)
+  'Zapisz klip gola': 'Save the goal clip',
+  'Zapisz klip gola z minuty {min}': 'Save the clip of the goal from minute {min}',
 };

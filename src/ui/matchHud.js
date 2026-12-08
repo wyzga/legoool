@@ -22,6 +22,7 @@ import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { TACTIC_META } from '../game/tactics.js';
 import { SHOT_TUNING } from '../game/constants.js';
+import { clipSharesFile } from '../game/goalClips.js';
 import { t } from '../i18n.js';
 
 /** Crest of a side: the Wisła crest, or the visiting club's procedural crest (Twierdza Reymonta). */
@@ -72,6 +73,7 @@ const EASE_IN = 'cubic-bezier(0.7, 0, 0.84, 0)';
 const MINIMAP_W = 180;
 const MINIMAP_H = 114;
 // KLIP GOLA: the share mark on a goal minute in the full-time scorers
+const CLIP_SAVE_ICON = '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.75v9.5M6.75 9L10 12.25 13.25 9"/><path d="M3.75 13.5v2.75h12.5V13.5"/></svg>';
 const CLIP_ICON = '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12.25V2.75M6.75 6L10 2.75 13.25 6"/><path d="M7 8.25H4.75v8.5h10.5v-8.5H13"/></svg>';
 
 // Full control reference lives in src/ui/controlsReference.js (shared with StartScreen).
@@ -1120,10 +1122,13 @@ export class MatchHud {
         if (!groups.has(key)) groups.set(key, { name, og: Boolean(s.isOwnGoal), minutes: [] });
         if (s.minute != null || this.hasGoalClip(s.i)) groups.get(key).minutes.push({ min: s.minute != null ? `${s.minute}'` : t('gol'), i: s.i });
       }
-      // a minute with a clip is a button: share that goal's replay
+      // a minute with a clip is a button: share that goal's replay (a phone) or save it (a computer)
+      const share = clipSharesFile();
       const minuteHtml = (m) =>
         this.hasGoalClip(m.i)
-          ? `<button type="button" class="ft-clip" data-action="share-clip" data-clip="${m.i}" title="${escapeHtml(t('Udostępnij klip gola'))}" aria-label="${escapeHtml(t('Udostępnij klip gola z minuty {min}', { min: m.min }))}">${CLIP_ICON}<span>${escapeHtml(m.min)}</span></button>`
+          ? share
+            ? `<button type="button" class="ft-clip" data-action="share-clip" data-clip="${m.i}" title="${escapeHtml(t('Udostępnij klip gola'))}" aria-label="${escapeHtml(t('Udostępnij klip gola z minuty {min}', { min: m.min }))}">${CLIP_ICON}<span>${escapeHtml(m.min)}</span></button>`
+            : `<button type="button" class="ft-clip" data-action="share-clip" data-clip="${m.i}" title="${escapeHtml(t('Zapisz klip gola'))}" aria-label="${escapeHtml(t('Zapisz klip gola z minuty {min}', { min: m.min }))}">${CLIP_SAVE_ICON}<span>${escapeHtml(m.min)}</span></button>`
           : escapeHtml(m.min);
       return Array.from(groups.values())
         .map(
