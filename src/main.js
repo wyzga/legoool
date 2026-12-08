@@ -1457,7 +1457,15 @@ async function bootstrap() {
       onlineMatchActive = true;
       onlineMenuOpen = false;
       onlineSummary = null;
-      onlineInterp.reset({ myTeam: onlineMyTeam, redSquad, blueSquad });
+      // the server's squads carry no portrait slug / idx / number (room.js sanitizeSquad): the HUD card, the
+      // goal banner and the summary get them back from the local roster, as the lobby bench does
+      const withPhoto = (p) => {
+        const l = p && onlineScreen?._lookupPlayer?.(p);
+        if (!l) return p;
+        const { idx, num, slug, pos, texKey, portraitRed, portraitBlue, portraitGk } = l;
+        return { ...p, idx, num, slug, pos, texKey, portraitRed, portraitBlue, portraitGk };
+      };
+      onlineInterp.reset({ myTeam: onlineMyTeam, redSquad: redSquad.map(withPhoto), blueSquad: blueSquad.map(withPhoto) });
       microHitStop.reset();
       chargePredictor.reset();
       if (msg.state) onlineInterp.push(msg.state, performance.now());

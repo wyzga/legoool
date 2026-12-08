@@ -237,6 +237,7 @@ export function getTeamPortraitUrl(player, team = 'red') {
   }
   if (team === 'blue' && player.portraitBlue) return player.portraitBlue;
   if (team !== 'blue' && player.portraitRed) return player.portraitRed;
+  if (!player.slug) return ''; // no photo to ask for (a request would only come back 404)
   const idxStr = String(player.idx ?? 0).padStart(2, '0');
   const numStr = String(player.num ?? '').trim() || '00';
   const folder = team === 'blue' ? 'blue' : 'red';
@@ -274,6 +275,7 @@ export function getGkPortraitUrl(player, gkManifest = null) {
       if (found?.portrait) return found.portrait;
     }
   }
+  if (!player.slug) return '';
   const idxStr = String(player.idx ?? 0).padStart(2, '0');
   const numStr = String(player.num ?? '').trim() || '00';
   return `${import.meta.env.BASE_URL}assets/gk/portraits/${idxStr}_${numStr}_${player.slug}.webp`;
