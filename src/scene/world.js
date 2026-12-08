@@ -199,10 +199,22 @@ export class LegoNightWorld {
     this.ballVisual.setVisible(!this.draftMode);
   }
 
+  /** Dispose a minifig now, or once the shader warm-up running now is done (see _prewarmPrograms). */
+  _disposeVisual(pv) {
+    if (this._compiling > 0) (this._toDispose ||= []).push(pv);
+    else pv.dispose();
+  }
+
+  _flushDisposals() {
+    const list = this._toDispose || [];
+    this._toDispose = [];
+    for (const pv of list) pv.dispose();
+  }
+
   _clearPlayers() {
     for (const pv of this.playerVisuals) {
       this.playersGroup.remove(pv.root);
-      pv.dispose();
+      this._disposeVisual(pv);
     }
     this.playerVisuals.length = 0;
     this.playerById.clear();
@@ -252,6 +264,34 @@ export class LegoNightWorld {
   }
 
   /**
+   * ZMIANY W PRZERWIE (game/halftimeSubs.js): the man in slot `slot` of `team` changed. His minifig is
+   * rebuilt (the kit carries his name and number) where the old one stood; the next syncState moves it.
+   */
+  replacePlayer(team, slot, playerData) {
+    const id = `${team}_${slot}`;
+    const old = this.playerById.get(id);
+    const visual = this.playerFactory.createPlayerVisual({ id, team, slot, isGK: slot === 0, playerData });
+    if (old) {
+      visual.root.position.copy(old.root.position);
+      visual.root.rotation.copy(old.root.rotation);
+      this.playersGroup.remove(old.root);
+      this._disposeVisual(old);
+      const at = this.playerVisuals.indexOf(old);
+      if (at >= 0) this.playerVisuals[at] = visual;
+      else this.playerVisuals.push(visual);
+      for (const [key, v] of this.playerBySlotKey) if (v === old) this.playerBySlotKey.delete(key);
+    } else {
+      this.playerVisuals.push(visual);
+    }
+    this.playersGroup.add(visual.root);
+    this.playerById.set(id, visual);
+    this.playerBySlotKey.set(`${team}:${slot}`, visual);
+    if (playerData?.idx != null) this.playerBySlotKey.set(`${team}:idx:${playerData.idx}`, visual);
+    this.bodyLanguage?.reset?.();
+    return visual;
+  }
+
+  /**
    * Compile the shader of every material now in the scene, hidden ones too (brick bursts, ball
    * sparks, rings, slow-mo FX), in the background (KHR_parallel_shader_compile). Without it each
    * one compiles the first time it shows up mid-match: a 15-180 ms freeze on a desktop GPU and
@@ -264,7 +304,16 @@ export class LegoNightWorld {
     const prev = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(this.postfx?.sceneTarget?.() ?? null);
-      renderer.compileAsync(this.scene, this.cameraController.camera).catch(() => {});
+      // a minifig thrown away while this runs (a half-time change, a rematch) waits for it: three.js polls
+      // every material it collected and fails on one disposed meanwhile
+      this._compiling = (this._compiling || 0) + 1;
+      renderer
+        .compileAsync(this.scene, this.cameraController.camera)
+        .catch(() => {})
+        .finally(() => {
+          this._compiling -= 1;
+          if (this._compiling <= 0) this._flushDisposals();
+        });
     } catch {
       /* a warm-up only: the frame compiles whatever is missing */
     } finally {

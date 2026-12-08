@@ -173,6 +173,59 @@ export class MatchStats {
     }
   }
 
+  /**
+   * ZMIANY W PRZERWIE (game/halftimeSubs.js): the six in a team's slots changed. A man's record follows
+   * him (to another slot, or back on after he went off); the men who went off keep theirs under a key of
+   * their own (subOff) for the full-time table; a man new to the match starts a fresh one.
+   */
+  _lineup(evt) {
+    const team = evt.team === 'blue' ? 'blue' : 'red';
+    const before = Array.isArray(evt.before) ? evt.before : [];
+    const after = Array.isArray(evt.after) ? evt.after : [];
+    const pool = new Map(); // data -> rec (on the pitch before, or off earlier)
+    for (let i = 0; i < before.length; i++) {
+      const id = `${team}_${i}`;
+      const rec = this.players.get(id);
+      if (rec) pool.set(rec.data, rec);
+      this.players.delete(id);
+      this.lastPos.delete(id);
+    }
+    for (const [key, rec] of this.players) {
+      if (rec.team === team && rec.subOff && !pool.has(rec.data)) {
+        pool.set(rec.data, rec);
+        this.players.delete(key);
+      }
+    }
+    const men = this.engine?.players || [];
+    after.forEach((data, i) => {
+      const id = `${team}_${i}`;
+      const p = men.find((m) => m.id === id);
+      let rec = pool.get(data);
+      if (rec) pool.delete(data);
+      else rec = { data, s: emptyPlayerStats(), subOn: true }; // came on at half time
+      Object.assign(rec, { id, team, slot: p?.slot ?? rec.slot, role: roleOf(p?.slot ?? rec.slot), slotIndex: i, subOff: false });
+      this.players.set(id, rec);
+    });
+    this._offSeq ||= 0;
+    for (const rec of pool.values()) {
+      rec.subOff = true;
+      rec.id = `${team}_off${++this._offSeq}`;
+      this.players.set(rec.id, rec);
+    }
+    if (this.ownerId && !this.players.has(this.ownerId)) this.ownerId = null;
+  }
+
+  /** ZMIANY W PRZERWIE: a man's match so far for the line-up board: { rating, goals, yellow } | null. */
+  lineFor(data, team) {
+    const rec = this._recByData(data, team);
+    if (!rec || rec.team !== team) return null;
+    const score = this.engine?.score || { red: 0, blue: 0 };
+    const mine = score[team] ?? 0;
+    const theirs = score[other(team)] ?? 0;
+    const result = mine > theirs ? 'win' : mine < theirs ? 'loss' : 'draw';
+    return { rating: this._rating(rec, result), goals: rec.s.goals || 0, yellow: rec.s.yellow || 0 };
+  }
+
   _rec(id) {
     if (!id) return null;
     if (!this.players.has(id)) this._syncRoster(this.engine?.players);
@@ -274,6 +327,10 @@ export class MatchStats {
         this.recentPasses.red.length = 0;
         this.recentPasses.blue.length = 0;
         this.ownerId = null;
+        break;
+
+      case 'lineup':
+        this._lineup(evt);
         break;
 
       case 'pass':
@@ -444,7 +501,7 @@ export class MatchStats {
     this._syncRoster(this.engine?.players);
     const scorer = this._recByData(evt.player, evt.isOwnGoal ? concedingTeam : scoringTeam);
 
-    for (const r of this.players.values()) if (r.team === concedingTeam) r.s.conceded += 1;
+    for (const r of this.players.values()) if (r.team === concedingTeam && !r.subOff) r.s.conceded += 1;
 
     if (evt.isOwnGoal) {
       if (scorer) scorer.s.ownGoals += 1;
@@ -546,8 +603,9 @@ export class MatchStats {
     const winner = score.red > score.blue ? 'red' : score.blue > score.red ? 'blue' : null;
     const resultOf = (team) => (!winner ? 'draw' : winner === team ? 'win' : 'loss');
 
+    // the six on the pitch at the end in slot order, then the men taken off at half time
     const players = Array.from(this.players.values())
-      .sort((a, b) => (a.team === b.team ? a.slotIndex - b.slotIndex : a.team === 'red' ? -1 : 1))
+      .sort((a, b) => (a.team !== b.team ? (a.team === 'red' ? -1 : 1) : (a.subOff ? 1 : 0) - (b.subOff ? 1 : 0) || a.slotIndex - b.slotIndex))
       .map((rec) => {
         const s = { ...rec.s, distance: Math.round(rec.s.distance) };
         const passAcc = s.passes > 0 ? Math.round((s.passesCompleted / s.passes) * 100) : null;
@@ -558,6 +616,8 @@ export class MatchStats {
           role: rec.role,
           slotIndex: rec.slotIndex,
           data: rec.data,
+          subOff: Boolean(rec.subOff),
+          subOn: Boolean(rec.subOn),
           stats: s,
           passAcc,
           rating: this._rating(rec, resultOf(rec.team)),

@@ -838,6 +838,11 @@ export class MatchHud {
     document.documentElement.style.setProperty('--hud-so-shift', `${shift}px`);
   }
 
+  /** ZMIANY W PRZERWIE: the man in a slot changed (same id): the player card is drawn again. */
+  resetPlayerCard() {
+    this._lastControlledId = null;
+  }
+
   resetMatchUi() {
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
     this._lastShootoutKey = null;

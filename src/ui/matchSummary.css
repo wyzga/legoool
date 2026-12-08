@@ -764,3 +764,23 @@ body.is-touch #hud-layer .hud-fulltime .ms-portrait > .lm-canvas.is-clickable {
     font-size: 10.5px;
   }
 }
+
+/* ZMIANY W PRZERWIE: off (red, down) / on (green, up) at half time; a man taken off sits a shade back */
+.ms-sub {
+  display: inline-flex;
+  margin-left: 6px;
+  vertical-align: -1px;
+}
+
+.ms-sub.is-off {
+  color: #ff5a6e;
+}
+
+.ms-sub.is-on {
+  color: #3ddc84;
+  transform: rotate(180deg);
+}
+
+.ms-lineup tr.is-sub-off {
+  opacity: 0.62;
+}

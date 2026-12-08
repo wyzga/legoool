@@ -122,6 +122,8 @@ function ratingBadge(r, cls = '') {
   return `<span class="ms-rating ms-band-${ratingBand(r)} ${cls}">${num(r, { dec: 1 })}</span>`;
 }
 
+const SUB_ARROW = '<svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v8M2.75 6.75L6 10l3.25-3.25"/></svg>';
+
 function renderLineup(sum, team, motmId) {
   const list = sum.players.filter((p) => p.team === team);
   const rows = list
@@ -131,9 +133,12 @@ function renderLineup(sum, team, motmId) {
       if (s.yellow) marks.push(`<span class="ms-card ms-card-y" title="${t('Żółta kartka')}"></span>`);
       if (s.red) marks.push(`<span class="ms-card ms-card-r" title="${t('Czerwona kartka')}"></span>`);
       if (s.ownGoals) marks.push(`<span class="ms-og" title="${t('Samobój')}">${t('sam.')}</span>`);
+      // ZMIANY W PRZERWIE: off at half time (down) / on at half time (up)
+      if (p.subOff) marks.push(`<span class="ms-sub is-off" title="${t('Zejście w przerwie')}">${SUB_ARROW}</span>`);
+      else if (p.subOn) marks.push(`<span class="ms-sub is-on" title="${t('Wejście w przerwie')}">${SUB_ARROW}</span>`);
       const isMotm = p.id === motmId;
       return `
-        <tr class="${isMotm ? 'is-motm' : ''}" style="--i:${i}">
+        <tr class="${isMotm ? 'is-motm' : ''}${p.subOff ? ' is-sub-off' : ''}" style="--i:${i}">
           <td class="ms-c-num">${escapeHtml(getShirtNumber(p.data))}</td>
           <th scope="row" class="ms-c-name">
             <span class="ms-name">${escapeHtml(getSurname(p.data) || t('Zawodnik'))}</span>

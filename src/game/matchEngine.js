@@ -71,6 +71,7 @@ import {
 } from './sides.js';
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
 import { checkTackleFoul, awardFoul, stepSentOff, tackleContact } from './fouls.js';
+import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
 import { stepVarHold } from './varCore.js';
 import { beginWindDown, stepWindDown, skipFullTimeCeremony } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
@@ -498,7 +499,7 @@ export class MatchEngine {
     });
   }
 
-  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false } = {}) {
+  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false } = {}) {
     this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
     this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, 6) : [];
     // difficulty: a preset key ('easy' | 'normal' | 'hard') or a full tuning object (Twierdza Reymonta
@@ -519,6 +520,9 @@ export class MatchEngine {
     this.shootoutEnabled = Boolean(shootout);
     this.shootout = null;
     this._pendingShootout = false;
+    // ZMIANY W PRZERWIE (halftimeSubs.js): the 2nd half waits for the line-up board
+    this.halftimeSubs = Boolean(halftimeSubs);
+    resetSubs(this);
     resetMomentum(this); // doping meters (momentum.js)
     resetTactics(this); // in-match plans (tactics.js)
     // Adaptive AI (adaptiveAi.js): this.difficulty becomes the base pick blended with blue's intensity
@@ -572,7 +576,18 @@ export class MatchEngine {
       halfDurationSec: this.halfDurationSec,
       goldenGoal: this.goldenGoal,
       shootout: this.shootoutEnabled,
+      halftimeSubs: this.halftimeSubs,
     });
+  }
+
+  /** ZMIANY W PRZERWIE: put a new six (slot order) on the pitch; returns the changed slot indexes. */
+  applyLineup(team, lineup) {
+    return applyLineup(this, team, lineup);
+  }
+
+  /** ZMIANY W PRZERWIE: the board is closed, kick the 2nd half off. */
+  finishHalftimeBoard() {
+    releaseSubs(this);
   }
 
   returnToDraft() {
@@ -599,6 +614,7 @@ export class MatchEngine {
 
   togglePause(forcePaused) {
     if (this.phase === 'idle' || this.phase === 'fulltime') return this.paused;
+    if (awaitingSubs(this)) return this.paused; // the line-up board is open: no pause menu over it
     const next = typeof forcePaused === 'boolean' ? forcePaused : !this.paused;
     if (next === this.paused) return this.paused;
     this.paused = next;
@@ -3777,6 +3793,7 @@ export class MatchEngine {
           this._emitStateChange();
           return;
         }
+        if (holdForSubs(this)) return; // ZMIANY W PRZERWIE: the board is open, the 2nd half waits
         if (this.half >= 2) {
           // golden-goal extra time: a new period, ends changed again, the kickoff alternates (red first)
           this.half += 1;
@@ -3959,6 +3976,7 @@ export class MatchEngine {
     setSidesSwapped(this.sidesSwapped);
     return {
       phase: this.phase,
+      subsBoard: awaitingSubs(this), // ZMIANY W PRZERWIE: the line-up board holds the 2nd half
       setPieceType: this.setPiece ? this.setPiece.type : null,
       setPieceTeam: this.setPiece ? this.setPiece.team : null,
       setPiece: setPieceSnapshot(this.setPiece), // { type, team, takerId, stage, takerSet, ready, rt } | null

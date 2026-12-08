@@ -65,7 +65,8 @@ import {
 import { WeatherAmbience } from './game/weatherAudio.js';
 import { WeatherShift } from './game/weatherShift.js';
 import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
-import { getSurname } from './ui/playerHelpers.js';
+import { getSurname, getPlayerKey, TEAM_NAMES } from './ui/playerHelpers.js';
+import { HalftimeBoard } from './ui/halftimeBoard.js';
 import { CLUBS, getClub } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
@@ -160,6 +161,8 @@ async function bootstrap() {
   const chargePredictor = new ChargePredictor(); // online: our power bar from the local button (net/chargePredictor.js)
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
+  let halftimeBoard = null; // ZMIANY W PRZERWIE: the line-up board between the halves (ui/halftimeBoard.js)
+  let halftimeChanged = false; // a six changed at half time: a rematch rebuilds the starting six's minifigs
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
   let referee = null; // the referee on the pitch (game/referee.js + scene/refereeVisual.js), visual only
   let rafId = 0;
@@ -247,6 +250,7 @@ async function bootstrap() {
     };
     // Esc / P / Start: skip a running goal celebration, otherwise pause
     const pauseOrSkip = () => {
+      if (halftimeBoard?.isOpen) return; // ZMIANY W PRZERWIE: the board has the keys and the pads
       if (appMode === 'match' && replay?.handlePauseRequest()) return; // goal replay: skip it
       if (appMode === 'match' && varReview?.handlePauseRequest()) return; // VAR review: skip it
       if (appMode === 'match' && celebrations?.handlePauseRequest()) return;
@@ -396,6 +400,9 @@ async function bootstrap() {
       referee?.handleEvent(eventObj); // whistle gesture, runs to fouls, cards, points to the spot / centre
       if (NET_REPAIR_EVENTS.has(type)) world?.stadium?.repairNets?.(); // a torn net is whole for the restart
       switch (type) {
+        case 'halftime_board':
+          openHalftimeBoard();
+          break;
         case 'kickoff':
           matchHud?.showToast(t('Pierwszy gwizdek'), 1400);
           break;
@@ -542,6 +549,7 @@ async function bootstrap() {
       } else if (appMode === 'fortress') {
         fortressScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'match') {
+        if (halftimeBoard?.isOpen) return; // the line-up board reads every pad itself
         if ((nav.confirm || nav.start) && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.()) return;
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.());
       } else if (appMode === 'online_lobby') {
@@ -788,7 +796,9 @@ async function bootstrap() {
         halfDurationSec: config.halfDurationSec,
         goldenGoal: Boolean(config.goldenGoal),
         shootout: Boolean(config.shootout),
+        halftimeSubs: true, // ZMIANY W PRZERWIE: the line-up board before the 2nd half
       });
+      halftimeChanged = false;
       // Twierdza: from the kickoff on, leaving the match (pause menu, refresh, closing the page) is a defeat
       if (config.mode === 'fortress') fortressRun.markInProgress();
 
@@ -833,6 +843,10 @@ async function bootstrap() {
     const beginRematch = () => {
       audio?.unlock?.();
       audio?.startAmbient?.();
+      halftimeBoard?.hide();
+      // ZMIANY W PRZERWIE: the rematch kicks off with the starting six, so the changed men are rebuilt
+      if (halftimeChanged && lastMatchConfig) world.spawnMatchTeams(lastMatchConfig.redSquad, lastMatchConfig.blueSquad);
+      halftimeChanged = false;
       matchHud.resetMatchUi();
       matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
 
@@ -885,6 +899,7 @@ async function bootstrap() {
       passCombo?.hide();
       playCuesHud?.hide();
       setPieceHud?.reset();
+      halftimeBoard?.hide();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
@@ -1061,6 +1076,7 @@ async function bootstrap() {
       passCombo?.hide();
       playCuesHud?.hide();
       setPieceHud?.reset();
+      halftimeBoard?.hide();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
@@ -1070,6 +1086,61 @@ async function bootstrap() {
       draftScreen.show();
       appMode = 'draft';
       menuMusic?.start();
+    };
+
+    // ZMIANY W PRZERWIE: the engine holds the 2nd half (game/halftimeSubs.js) while each human team
+    // changes its six on the board (ui/halftimeBoard.js); the bench is the whole Wisła roster
+    halftimeBoard = new HalftimeBoard({
+      onDone: (lineups) => {
+        if (!engine) return;
+        for (const team of ['red', 'blue']) {
+          if (!lineups[team]) continue;
+          const slots = engine.applyLineup(team, lineups[team]);
+          for (const slot of slots) {
+            const man = engine.players.find((p) => p.id === `${team}_${slot}`);
+            if (man) world.replacePlayer(team, slot, man.data);
+          }
+          if (slots.length) halftimeChanged = true;
+        }
+        matchHud?.resetPlayerCard?.();
+        engine.finishHalftimeBoard();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      },
+    });
+    const openHalftimeBoard = () => {
+      const cfg = lastMatchConfig;
+      if (!engine || !cfg || appMode !== 'match' || halftimeBoard.isOpen) {
+        engine?.finishHalftimeBoard?.();
+        return;
+      }
+      const versus = cfg.versus && cfg.versus.red?.length && cfg.versus.blue?.length ? cfg.versus : null;
+      const lineups = { red: [], blue: [] };
+      const locked = { red: [], blue: [] };
+      for (const p of engine.players) {
+        lineups[p.team][p.slotIndex] = p.data;
+        locked[p.team][p.slotIndex] = Boolean(p.sentOff);
+      }
+      // the men on the pitch keep their own data objects (the board and the engine compare by reference);
+      // Twierdza: a man from the bench wears the kit the six wear in this match (kitVariant)
+      const onPitch = new Map(engine.players.map((p) => [getPlayerKey(p.data), p.data]));
+      const kit = cfg.mode === 'fortress' ? cfg.fortress?.club?.wislaKit : null;
+      const pool = roster.map((p) => onPitch.get(getPlayerKey(p)) || (kit ? { ...p, kitVariant: kit } : p));
+      const teams = versus
+        ? [
+            { team: 'red', name: TEAM_NAMES.red.full, devices: versus.red },
+            { team: 'blue', name: TEAM_NAMES.blue.full, devices: versus.blue },
+          ]
+        : [{ team: 'red', name: TEAM_NAMES.red.full, devices: null, keyboard: true }];
+      halftimeBoard.show({
+        teams,
+        lineups,
+        locked,
+        pool,
+        names: { red: TEAM_NAMES.red.full, blue: TEAM_NAMES.blue.full },
+        score: { ...engine.score },
+        info: (team, man) => matchStats?.lineFor?.(man, team) || null,
+        gkManifest,
+      });
     };
 
     // MECZ WE DWÓCH: before a two-player friendly each pad / phone picks its side (WYBÓR STRON)

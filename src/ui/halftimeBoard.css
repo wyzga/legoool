@@ -1,0 +1,693 @@
+/* ==========================================================================
+   ZMIANY W PRZERWIE (src/ui/halftimeBoard.js): the line-up board between the halves. The menu panels'
+   style (navy plate, red top rule, Archivo condensed italic); a team panel = its six | the bench.
+   Against the computer one wide panel; MECZ WE DWÓCH / WE CZWORO a panel per team, side by side.
+   ========================================================================== */
+.htb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 2.4vw, 32px);
+  background: rgba(4, 12, 29, 0.72);
+  backdrop-filter: blur(8px);
+  color: var(--text);
+  font-family: var(--font);
+  animation: htb-fade 0.25s var(--ease-out, ease-out) both;
+}
+
+@keyframes htb-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.htb-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(1180px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 4px solid var(--red);
+  background:
+    radial-gradient(90% 70% at 85% 0%, rgba(47, 107, 255, 0.24) 0%, transparent 60%),
+    linear-gradient(180deg, #0c2556 0%, #071538 55%, #040c1d 100%);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65);
+  animation: htb-rise 0.35s var(--ease-out, ease-out) both;
+}
+
+@keyframes htb-rise {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+
+.htb-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 22px 6px;
+}
+
+.htb-kicker {
+  color: #a9c4ff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.htb-title {
+  margin: 4px 0 0;
+  color: #fff;
+  font-size: clamp(26px, 3.4vw, 44px);
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 0.9;
+  text-transform: uppercase;
+}
+
+.htb-score {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.htb-score b {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 14px;
+  background: #fff;
+  color: var(--ink-950);
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.htb-score b i {
+  margin: 0 4px;
+  font-style: normal;
+  opacity: 0.5;
+}
+
+.htb-score-team {
+  font-size: 17px;
+}
+
+.htb-score-team.is-red {
+  color: var(--red-ink);
+}
+
+.htb-score-team.is-blue {
+  color: var(--blue-ink);
+}
+
+.htb-lead {
+  margin: 4px 22px 12px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.htb-teams {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-height: 0;
+  padding: 0 22px;
+}
+
+/* --- a team's panel --------------------------------------------------------- */
+.htb-team {
+  --tc: var(--red);
+  --tc-ink: var(--red-ink);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--tc);
+  background: rgba(4, 12, 29, 0.45);
+}
+
+.htb-team.is-blue {
+  --tc: var(--blue);
+  --tc-ink: var(--blue-ink);
+}
+
+.htb-team.is-nudge {
+  animation: htb-nudge 0.4s ease-out;
+}
+
+@keyframes htb-nudge {
+  25% {
+    transform: translateX(-5px);
+  }
+  60% {
+    transform: translateX(4px);
+  }
+}
+
+.htb-team-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px 4px;
+}
+
+.htb-team-name {
+  color: var(--tc-ink);
+  font-size: 19px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.htb-team-meta {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.htb-team-body {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.62fr) minmax(0, 1.38fr);
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 4px 12px 0;
+}
+
+.is-duo .htb-team-body {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr);
+  gap: 8px;
+}
+
+.is-duo .htb-six-item {
+  gap: 6px;
+}
+
+.htb-col-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.htb-six,
+.htb-bench {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.htb-six {
+  display: grid;
+  gap: 5px;
+}
+
+.htb-bench-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.htb-bench-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.htb-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.htb-chip {
+  height: 26px;
+  min-width: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.htb-chip.is-on {
+  border-color: #fff;
+  background: #fff;
+  color: var(--ink-950);
+}
+
+.htb-padonly {
+  display: none;
+}
+
+.has-pad .htb-padonly {
+  display: inline-flex;
+}
+
+.htb-bench {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  align-content: start;
+  gap: 5px;
+  min-height: 0;
+  max-height: min(392px, calc(100dvh - 330px));
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+
+.is-duo .htb-bench {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.htb-bench-empty {
+  margin: 8px 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+/* --- a man (on the pitch / on the bench) ------------------------------------ */
+.htb-six-item,
+.htb-bench-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 40px 26px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 52px;
+  padding: 0 10px 0 0;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    transform 0.12s;
+}
+
+.htb-bench-item {
+  grid-template-columns: 40px 22px minmax(0, 1fr) auto;
+  gap: 7px;
+  height: 46px;
+  padding-left: 0;
+}
+
+.htb-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.htb-sub {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.htb-six-item:hover,
+.htb-bench-item:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.htb-six-item.is-cursor,
+.htb-bench-item.is-cursor,
+.htb-chip.is-cursor,
+.htb-go.is-cursor {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+.htb-six-item.is-picked,
+.htb-bench-item.is-picked {
+  border-color: var(--amber);
+  background: rgba(245, 184, 51, 0.2);
+  box-shadow: inset 4px 0 0 var(--amber);
+}
+
+.htb-six-item.is-locked {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.htb-six-item.is-new {
+  border-color: rgba(95, 212, 138, 0.6);
+}
+
+.htb-six-item.is-moved {
+  border-color: rgba(245, 184, 51, 0.45);
+}
+
+.htb-role {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 38px;
+  background: var(--tc);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.htb-six-item.is-off-pos .htb-role {
+  background: repeating-linear-gradient(135deg, var(--tc) 0 6px, rgba(0, 0, 0, 0.3) 6px 9px);
+}
+
+.htb-face {
+  width: 40px;
+  height: 46px;
+  align-self: end;
+  object-fit: cover;
+  object-position: 50% 12%;
+  background: var(--photo-bg);
+}
+
+.htb-bench-item .htb-face {
+  height: 44px;
+}
+
+.htb-face.is-empty {
+  display: block;
+}
+
+.htb-num {
+  color: var(--text-3);
+  font-size: 15px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  text-align: right;
+}
+
+.htb-name {
+  overflow: hidden;
+  font-size: 17px;
+  font-stretch: 75%;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.htb-bench-item .htb-name {
+  font-size: 15px;
+}
+
+.htb-trait {
+  color: var(--amber);
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.htb-ovr {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 26px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 15px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.htb-rating {
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.htb-in {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--ok);
+  color: var(--ink-950);
+}
+
+.htb-in svg {
+  width: 13px;
+  height: 13px;
+}
+
+.htb-goals {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  color: #fff;
+  font-size: 12px;
+}
+
+.htb-goals svg {
+  width: 14px;
+  height: 14px;
+}
+
+.htb-card {
+  display: inline-block;
+  width: 10px;
+  height: 14px;
+  margin-left: 6px;
+  vertical-align: -1px;
+}
+
+.htb-card.is-y {
+  background: #ffd400;
+}
+
+.htb-card.is-r {
+  background: #e1061d;
+}
+
+/* --- foot: status line + GOTOWE --------------------------------------------- */
+.htb-team-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 12px;
+}
+
+.htb-msg {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.htb-team.is-ready .htb-msg {
+  color: var(--ok);
+}
+
+.htb-go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 18px;
+  border: 1px solid var(--red);
+  background: var(--red);
+  color: #fff;
+  font: inherit;
+  font-size: 19px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.htb-go:hover {
+  background: var(--red-hover);
+}
+
+.htb-team.is-blue .htb-go {
+  border-color: var(--blue);
+  background: var(--blue);
+}
+
+.htb-team.is-blue .htb-go:hover {
+  background: var(--blue-hover);
+}
+
+.htb-go.is-ready,
+.htb-team.is-blue .htb-go.is-ready {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--ink-950);
+}
+
+.htb-go svg {
+  width: 18px;
+  height: 18px;
+}
+
+.htb-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 10px 22px 14px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.htb-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* --- small screens: a phone on its side, a narrow window --------------------- */
+@media (max-width: 860px) {
+  .htb-teams {
+    grid-auto-flow: row;
+    overflow-y: auto;
+  }
+
+  .htb-team-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .htb-bench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-height: 560px) {
+  .htb-backdrop {
+    padding: 6px 16px;
+  }
+
+  .htb-head {
+    padding: 8px 14px 2px;
+  }
+
+  .htb-title {
+    font-size: 24px;
+  }
+
+  .htb-score b {
+    height: 34px;
+    font-size: 22px;
+  }
+
+  .htb-lead,
+  .htb-hints,
+  .htb-col-label {
+    display: none;
+  }
+
+  .htb-teams {
+    padding: 6px 14px 0;
+  }
+
+  .htb-team-head {
+    padding: 4px 10px 2px;
+  }
+
+  .htb-six {
+    gap: 3px;
+  }
+
+  .htb-six-item,
+  .htb-bench-item {
+    height: 33px;
+  }
+
+  .htb-msg {
+    display: none;
+  }
+
+  .htb-team-foot {
+    justify-content: flex-end;
+  }
+
+  .htb-face,
+  .htb-bench-item .htb-face {
+    width: 32px;
+    height: 32px;
+  }
+
+  .htb-six-item {
+    grid-template-columns: auto 32px 22px minmax(0, 1fr) auto auto;
+  }
+
+  .htb-bench-item {
+    grid-template-columns: 32px 20px minmax(0, 1fr) auto;
+  }
+
+  .htb-sub {
+    font-size: 10px;
+  }
+
+  .htb-name {
+    font-size: 15px;
+  }
+
+  .htb-bench {
+    max-height: calc(100dvh - 190px);
+  }
+
+  .htb-team-foot {
+    padding: 6px 10px 8px;
+  }
+
+  .htb-go {
+    height: 36px;
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .htb-backdrop,
+  .htb-panel,
+  .htb-team.is-nudge {
+    animation: none;
+  }
+}
