@@ -101,7 +101,8 @@ function createSoftShadowTex() {
   return tex;
 }
 
-export function createNametagSprite(playerData, team, isGkKit) {
+/** seat: MECZ WE CZWORO, the tag of the device whose man this is ('T1', 'P2'), in a square before the pill. */
+export function createNametagSprite(playerData, team, isGkKit, seat = '') {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 64;
@@ -112,11 +113,23 @@ export function createNametagSprite(playerData, team, isGkKit) {
   const fullText = num ? `${num} ${label}` : label;
 
   ctx.font = '900 25px "Segoe UI", Arial, sans-serif';
-  const textW = Math.min(220, ctx.measureText(fullText).width);
+  const badgeW = seat ? 46 : 0;
+  const textW = Math.min(seat ? 168 : 220, ctx.measureText(fullText).width);
   const pillW = Math.max(112, textW + 38);
   const pillH = 42;
-  const x0 = (256 - pillW) / 2;
+  const x0 = (256 - pillW - badgeW) / 2 + badgeW;
   const y0 = 11;
+  if (seat) {
+    // the device's square in the control ring's yellow: whose man he is
+    ctx.fillStyle = '#ffd54a';
+    ctx.fillRect(x0 - badgeW, y0, badgeW - 4, pillH);
+    ctx.fillStyle = '#06142e';
+    ctx.font = '900 24px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(seat, x0 - badgeW / 2 - 2, y0 + pillH / 2 + 1, badgeW - 8);
+    ctx.font = '900 25px "Segoe UI", Arial, sans-serif';
+  }
 
   // High-contrast rounded obsidian pill so teammate tags pop cleanly over bright green turf
   const r = 11;
@@ -151,7 +164,7 @@ export function createNametagSprite(playerData, team, isGkKit) {
   ctx.shadowBlur = 4;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(fullText, 128 + 3, y0 + pillH / 2 + 1, pillW - 22);
+  ctx.fillText(fullText, x0 + pillW / 2 + 3, y0 + pillH / 2 + 1, pillW - 22);
   ctx.shadowBlur = 0;
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1858,6 +1871,24 @@ export class LegoPlayerVisual {
     }
   }
 
+  /** A fresh nametag (MECZ WE CZWORO: with the device's tag in front, seat '' = none). */
+  _setNametag(seat) {
+    if (!this.nametagSprite) return;
+    const tag = createNametagSprite(this.playerData, this.team, this.isGkKit, seat);
+    const o = this.nametagSprite;
+    tag.sprite.position.copy(o.position);
+    tag.sprite.scale.copy(o.scale);
+    tag.sprite.visible = o.visible;
+    tag.mat.opacity = this.nametagMat?.opacity ?? tag.mat.opacity;
+    o.parent?.add(tag.sprite);
+    o.parent?.remove(o);
+    this.nametagTex?.dispose?.();
+    this.nametagMat?.dispose?.();
+    this.nametagSprite = tag.sprite;
+    this.nametagTex = tag.tex;
+    this.nametagMat = tag.mat;
+  }
+
   sync(
     state,
     dt,
@@ -2034,6 +2065,13 @@ export class LegoPlayerVisual {
       this.teamRingMat.opacity = 0.65;
     } else {
       this.teamRingMesh.visible = false;
+    }
+
+    // MECZ WE CZWORO: the device tag in front of the name of each human's man (state.seatTag)
+    const seatTag = state.seatTag || '';
+    if (seatTag !== (this._seatTag || '')) {
+      this._seatTag = seatTag;
+      this._setNametag(seatTag);
     }
 
     // Nametag: only over the player we control, and over the teammate a pass is

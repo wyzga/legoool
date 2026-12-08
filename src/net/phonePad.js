@@ -15,7 +15,7 @@ function blankButtons() {
 }
 
 class PhonePadHost {
-  /** index: the pad's index in listGamepads() (90 / 91, far from the browser's own 0-3); no: 1 / 2. */
+  /** index: the pad's index in listGamepads() (90-93, far from the browser's own 0-3); no: 1-4. */
   constructor({ index = 90, no = 1 } = {}) {
     this.no = no;
     // 'off' | 'connecting' | 'waiting' (code shown, no phone yet) | 'linked' | 'error'
@@ -219,4 +219,7 @@ class PhonePadHost {
 export const phonePad = new PhonePadHost({ index: 90, no: 1 });
 // MECZ WE DWÓCH: a second phone, a link of its own (the server needs nothing new: one link per socket)
 export const phonePad2 = new PhonePadHost({ index: 91, no: 2 });
-export const phonePads = [phonePad, phonePad2];
+// MECZ WE CZWORO (2 na 2): phones 3 and 4, the same way
+export const phonePad3 = new PhonePadHost({ index: 92, no: 3 });
+export const phonePad4 = new PhonePadHost({ index: 93, no: 4 });
+export const phonePads = [phonePad, phonePad2, phonePad3, phonePad4];

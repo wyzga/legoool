@@ -346,8 +346,9 @@ export class LegoNightWorld {
         }
         if (visual) {
           visual.sync(pState, step, {
-            shotCharge: pState.isControlled ? shotCharge : 0,
-            shotSweet: pState.isControlled ? matchState.shotSweet || null : null,
+            // each team's own charge (MECZ WE DWÓCH / WE CZWORO: blue's human charges too)
+            shotCharge: pState.isControlled ? matchState.shotCharges?.[pState.team] ?? shotCharge : 0,
+            shotSweet: pState.isControlled ? matchState.shotSweets?.[pState.team] ?? matchState.shotSweet ?? null : null,
             foulRisk: foulRiskId != null && pState.id === foulRiskId,
             incomingPass:
               passTargetId != null && pState.id === passTargetId && pState.team === humanTeam,

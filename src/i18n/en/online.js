@@ -226,6 +226,7 @@ export default {
   'Telefony jako pady': 'Phones as controllers',
   'Każdy gracz skanuje swój kod QR aparatem telefonu. Telefony nie muszą być w tej samej sieci co komputer.': 'Each player scans their own QR code with the phone camera. The phones do not have to be on the same network as the computer.',
   'Mecz we dwóch: w meczu towarzyskim wybierz 2 GRACZY, a przed pierwszym gwizdkiem każdy wybiera swoją drużynę.': 'Two-player match: pick 2 PLAYERS in a friendly, and before kick-off each player picks a team.',
-  'Drugi telefon': 'Second phone',
+  'Dodaj telefon': 'Add a phone',
+  'Mecz we czworo: w meczu towarzyskim wybierz 4 GRACZY, a przed pierwszym gwizdkiem każdy wybiera swoją drużynę, po dwóch na stronę.': 'Four-player match: pick 4 PLAYERS in a friendly, and before kick-off each player picks a team, two a side.',
   'Rozłącz telefony': 'Disconnect the phones',
 };

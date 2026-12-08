@@ -495,8 +495,10 @@ function staminaOk(player, min) {
 export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null) {
   const redOutfield = [];
   const blueOutfield = [];
-  const redCtrl = typeof controlledId === 'object' && controlledId !== null ? controlledId.red : controlledId;
-  const blueCtrl = typeof controlledId === 'object' && controlledId !== null ? controlledId.blue : null;
+  // per team: one controlled id, or (MECZ WE CZWORO, seats.js) a list of them
+  const ctrlList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  const redCtrls = ctrlList(typeof controlledId === 'object' && controlledId !== null && !Array.isArray(controlledId) ? controlledId.red : controlledId);
+  const blueCtrls = ctrlList(typeof controlledId === 'object' && controlledId !== null && !Array.isArray(controlledId) ? controlledId.blue : null);
 
   for (const p of players) {
     if (p.isGK) continue;
@@ -518,7 +520,7 @@ export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null)
     return [prev, ...sorted.filter((p) => p !== prev)];
   };
 
-  const blueCandidates = blueCtrl ? blueOutfield.filter((p) => p.id !== blueCtrl) : blueOutfield;
+  const blueCandidates = blueCtrls.length ? blueOutfield.filter((p) => !blueCtrls.includes(p.id)) : blueOutfield;
   blueCandidates.sort((a, b) => distToBall(a) - distToBall(b));
   const blueOrder = sticky(blueCandidates, prevRoles?.bluePresserId);
   const bluePresserId = blueOrder[0]?.id || null;
@@ -527,7 +529,7 @@ export function assignTeamAIRoles(players, ball, controlledId, prevRoles = null)
 
   // Among non-controlled Red outfielders, designate at most one nearby helper to chase loose ball / press
   const redNonControlled = sticky(
-    redOutfield.filter((p) => p.id !== redCtrl).sort((a, b) => distToBall(a) - distToBall(b)),
+    redOutfield.filter((p) => !redCtrls.includes(p.id)).sort((a, b) => distToBall(a) - distToBall(b)),
     prevRoles?.redClosestAiId
   );
   const redClosestAiId = redNonControlled[0]?.id || null;

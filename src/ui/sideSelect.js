@@ -3,6 +3,8 @@
 // NIEBIESCY with the stick / d-pad (or the card's arrows), and A / Start starts the match once each side
 // has one. Level chances: a pad plays a pad and a phone plays a phone (the phone's link runs through the
 // game server, a pad is wired to the computer). The keyboard only goes back (Esc) or starts (Enter).
+// MECZ WE CZWORO (2 na 2): two devices on each side, and both sides made of the same kinds (four phones,
+// or a pad and a phone each: there are two pads at most).
 // The overlay reads every pad itself (its own frame loop) while it is open; main.js keeps the menus quiet.
 import './sideSelect.css';
 import { listGamepads, virtualPads } from '../game/virtualPads.js';
@@ -28,6 +30,7 @@ export class SideSelect {
     this._raf = 0;
     this._sig = '';
     this._devices = [];
+    this.perTeam = 1; // players in each team: 1 (MECZ WE DWÓCH) or 2 (MECZ WE CZWORO)
     this._onKey = this._handleKey.bind(this);
     this._onClick = this._handleClick.bind(this);
   }
@@ -36,9 +39,11 @@ export class SideSelect {
     return this.open;
   }
 
-  show() {
+  /** players: 2 (one a side) or 4 (two a side). */
+  show({ players = 2 } = {}) {
     if (this.open) return;
     this.open = true;
+    this.perTeam = players >= 4 ? 2 : 1;
     this.el = document.createElement('div');
     this.el.className = 'sds-backdrop';
     this.el.setAttribute('role', 'dialog');
@@ -121,17 +126,40 @@ export class SideSelect {
     this._sig = '';
   }
 
-  /** { ok, red, blue, msg } for the devices on the board now. */
+  /** { ok, red: [index], blue: [index], msg } for the devices on the board now. */
   _verdict(devices) {
+    const n = this.perTeam;
     const red = devices.filter((d) => this._side(d.index) === -1);
     const blue = devices.filter((d) => this._side(d.index) === 1);
-    if (devices.length < 2) {
-      return { ok: false, msg: t('Podłącz drugi pad i naciśnij na nim dowolny przycisk albo połącz dwa telefony (menu: Telefon jako pad).') };
+    if (devices.length < 2 * n) {
+      return {
+        ok: false,
+        msg:
+          n > 1
+            ? t('Mecz we czworo: połącz cztery telefony (menu: Telefon jako pad) albo dwa pady i dwa telefony.')
+            : t('Podłącz drugi pad i naciśnij na nim dowolny przycisk albo połącz dwa telefony (menu: Telefon jako pad).'),
+      };
     }
-    if (red.length > 1 || blue.length > 1) return { ok: false, msg: t('Jedna drużyna, jeden gracz. Przesuń jedno urządzenie z powrotem na środek.') };
-    if (!red.length || !blue.length) return { ok: false, msg: t('Przesuń swoje urządzenie w lewo do Czerwonych albo w prawo do Niebieskich.') };
-    if (red[0].kind !== blue[0].kind) return { ok: false, msg: t('Równe szanse: pad gra z padem, a telefon z telefonem.') };
-    return { ok: true, red: red[0].index, blue: blue[0].index, kind: red[0].kind, msg: t('Gotowe! Naciśnij A, żeby zacząć mecz.') };
+    if (red.length > n || blue.length > n) {
+      return {
+        ok: false,
+        msg: n > 1 ? t('Dwóch graczy na drużynę. Przesuń jedno urządzenie z powrotem na środek.') : t('Jedna drużyna, jeden gracz. Przesuń jedno urządzenie z powrotem na środek.'),
+      };
+    }
+    if (red.length < n || blue.length < n) {
+      return {
+        ok: false,
+        msg: n > 1 ? t('Każdy przesuwa swoje urządzenie: dwóch graczy do Czerwonych, dwóch do Niebieskich.') : t('Przesuń swoje urządzenie w lewo do Czerwonych albo w prawo do Niebieskich.'),
+      };
+    }
+    const kinds = (list) => list.map((d) => d.kind).sort().join(',');
+    if (kinds(red) !== kinds(blue)) {
+      return {
+        ok: false,
+        msg: n > 1 ? t('Równe szanse: obie drużyny grają na tych samych urządzeniach (dwa telefony albo pad i telefon).') : t('Równe szanse: pad gra z padem, a telefon z telefonem.'),
+      };
+    }
+    return { ok: true, red: red.map((d) => d.index), blue: blue.map((d) => d.index), msg: t('Gotowe! Naciśnij A, żeby zacząć mecz.') };
   }
 
   _frame() {
@@ -170,7 +198,7 @@ export class SideSelect {
       return false;
     }
     this.hide();
-    this.onDone?.({ red: v.red, blue: v.blue, kind: v.kind });
+    this.onDone?.({ red: v.red, blue: v.blue });
     return true;
   }
 
@@ -212,7 +240,7 @@ export class SideSelect {
     if (!this.el) return;
     const v = this._verdict(devices);
     const ps = devices.some((d) => d.ps);
-    const sig = JSON.stringify([devices.map((d) => [d.index, d.name, d.sub, this._side(d.index)]), v.msg, ps]);
+    const sig = JSON.stringify([devices.map((d) => [d.index, d.name, d.sub, this._side(d.index)]), v.msg, ps, this.perTeam]);
     if (sig === this._sig) return;
     this._sig = sig;
     const card = (d) => {
@@ -235,7 +263,7 @@ export class SideSelect {
       <div class="sds-panel">
         <header class="sds-head">
           <div class="sds-title-wrap">
-            <span class="sds-kicker">${t('Mecz we dwóch')}</span>
+            <span class="sds-kicker">${this.perTeam > 1 ? t('Mecz we czworo · 2 na 2') : t('Mecz we dwóch')}</span>
             <h2 class="sds-title" id="sds-title">${t('Wybór stron')}</h2>
           </div>
           <button type="button" class="sds-close" data-sds="back"><span>${t('Wróć')}</span>${padGlyph('b', ps)}${keyCap('Esc')}</button>

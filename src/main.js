@@ -1087,10 +1087,10 @@ async function bootstrap() {
     });
     let pendingVersusConfig = null;
     function requestMatchStart(config) {
-      if (config?.players === 2 && config.mode !== 'fortress') {
+      if (config?.players > 1 && config.mode !== 'fortress') {
         pendingVersusConfig = config;
         appMode = 'side_select'; // the overlay reads every pad itself; the menus stay quiet meanwhile
-        sideSelect.show();
+        sideSelect.show({ players: config.players });
         return;
       }
       startMatchWithConfig(config);

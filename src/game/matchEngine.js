@@ -101,6 +101,18 @@ import {
 } from './kickWind.js';
 import { preSpQte, postSpQte, stepSpQteSetPiece, spQteTimeScale, cancelSpQte, spQteSnapshot } from './setPieceQte.js';
 import { stepKeeperUpPlay, clearKeeperUp, keeperUpSnapshot } from './keeperUp.js';
+import {
+  initSeats,
+  hasSeats,
+  partnerIds,
+  humanIds,
+  allHumanInputs,
+  teamInputs,
+  seatSetControlled,
+  seatTurns,
+  consumeSeatActions,
+  seatKickoff,
+} from './seats.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -170,6 +182,11 @@ export class MatchEngine {
     // or phone; the single-player extras (super shots, the rival's, SMOCZYCA, duels...) stay off
     this.localVersus = false;
     this._versusInput = null;
+    // MECZ WE CZWORO (2 na 2): a team with two humans has two seats (seats.js); null = one human a team
+    this.seats = null;
+    this._seatInputs = []; // the extra humans' InputControllers, kept for the next match
+    this._seatActs = { red: null, blue: null };
+    this._seatDevTags = null; // per team, the devices' tags over their men's names ('T1', 'P2'), 2 na 2 only
 
     this.phase = 'idle'; // 'idle' | 'kickoff' | 'playing' | 'set_piece' | 'goal' | 'halftime' | 'fulltime'
     this.phaseTimer = 0;
@@ -266,45 +283,76 @@ export class MatchEngine {
   pollInput(dt = 0.016) {
     this.input.pollGamepad(dt);
     if (!this.localVersus) return;
-    this.inputs.blue?.pollGamepad(dt);
+    for (const inp of allHumanInputs(this)) if (inp !== this.input) inp.pollGamepad(dt);
     // a player's pad unplugged / phone dropped mid-match: the match waits on the pause menu
     if (this.paused || this.phase === 'idle' || this.phase === 'fulltime') return;
     for (const t of this.humanTeams) {
-      if (this.getInput(t)?.gamepadState?.connected) continue;
+      if (teamInputs(this, t).every((inp) => inp?.gamepadState?.connected)) continue;
       this.togglePause(true);
       this._emitEvent({ type: 'pad_lost', team: t });
       return;
     }
   }
 
+  /** A fresh controller for one more human (MECZ WE DWÓCH / WE CZWORO): pauses and menus like the first. */
+  _makeHumanInput() {
+    const cb = this.callbacks;
+    return new InputController({
+      keyboard: 'off',
+      onCameraToggle: () => cb.onCameraToggle?.(),
+      onPauseToggle: () => (typeof cb.onPauseToggle === 'function' ? cb.onPauseToggle() : this.togglePause()),
+      onUiNav: (nav) => cb.onUiNav?.(nav),
+    });
+  }
+
   /**
-   * MECZ WE DWÓCH: devices = { red, blue } pad indices (listGamepads(); a phone is 90 / 91): both teams
-   * human, each controller bound to its device, the keyboard only pauses. null = one player again.
+   * MECZ WE DWÓCH: devices = { red, blue } pad indices (listGamepads(); a phone is 90-93): both teams
+   * human, each controller bound to its device, the keyboard only pauses. MECZ WE CZWORO: { red: [a, b],
+   * blue: [c, d] }, two humans a team (seats.js). null = one player again.
    */
   setLocalVersus(devices) {
-    if (devices && Number.isInteger(devices.red) && Number.isInteger(devices.blue)) {
-      if (!this._versusInput) {
-        const cb = this.callbacks;
-        this._versusInput = new InputController({
-          keyboard: 'off',
-          onCameraToggle: () => cb.onCameraToggle?.(),
-          onPauseToggle: () => (typeof cb.onPauseToggle === 'function' ? cb.onPauseToggle() : this.togglePause()),
-          onUiNav: (nav) => cb.onUiNav?.(nav),
-        });
-      }
-      this.input.bindDevice(devices.red, { keyboard: 'pause' });
-      this._versusInput.bindDevice(devices.blue, { keyboard: 'off' });
-      this._versusInput.setScreenBasis(this.input.screenBasis);
+    const list = (v) => (Array.isArray(v) ? v : [v]).filter((i) => Number.isInteger(i));
+    const red = devices ? list(devices.red) : [];
+    const blue = devices ? list(devices.blue) : [];
+    if (red.length && blue.length) {
+      this._versusInput ||= this._makeHumanInput();
+      const extra = red.length - 1 + (blue.length - 1);
+      while (this._seatInputs.length < extra) this._seatInputs.push(this._makeHumanInput());
+      let e = 0;
+      const redInputs = red.map((idx, k) => {
+        const inp = k === 0 ? this.input : this._seatInputs[e++];
+        inp.bindDevice(idx, { keyboard: k === 0 ? 'pause' : 'off' });
+        return inp;
+      });
+      const blueInputs = blue.map((idx, k) => {
+        const inp = k === 0 ? this._versusInput : this._seatInputs[e++];
+        inp.bindDevice(idx, { keyboard: 'off' });
+        return inp;
+      });
+      for (const inp of [...redInputs, ...blueInputs]) if (inp !== this.input) inp.setScreenBasis(this.input.screenBasis);
+      this.inputs.red = this.input;
       this.inputs.blue = this._versusInput;
       this.humanTeams = ['red', 'blue'];
       this.localVersus = true;
+      initSeats(this, { red: redInputs, blue: blueInputs });
+      // the tag over each human's man: the device ('T3' = phone 3, 'P1' = the first pad)
+      const pads = [...red, ...blue].filter((i) => i < 90).sort((a, b) => a - b);
+      this._seatDevTags = {
+        red: red.map((i) => (i >= 90 ? `T${i - 89}` : `P${pads.indexOf(i) + 1}`)),
+        blue: blue.map((i) => (i >= 90 ? `T${i - 89}` : `P${pads.indexOf(i) + 1}`)),
+      };
       return;
     }
     if (!this.localVersus) return;
     this.localVersus = false;
     this.humanTeams = ['red'];
-    this._versusInput?.setInMatch(false);
-    this._versusInput?.bindDevice(-1, { keyboard: 'off' }); // no device at all until the next match
+    for (const inp of [this._versusInput, ...this._seatInputs]) {
+      inp?.setInMatch(false);
+      inp?.bindDevice(-1, { keyboard: 'off' }); // no device at all until the next match
+    }
+    initSeats(this, null);
+    this._seatDevTags = null;
+    this.inputs.red = this.input;
     this.inputs.blue = null;
     this.input.unbindDevice();
   }
@@ -315,13 +363,13 @@ export class MatchEngine {
       this.input.rumble(opts);
       return;
     }
-    for (const t of team ? [team] : this.humanTeams) this.getInput(t)?.rumble(opts);
+    for (const t of team ? [team] : this.humanTeams) for (const inp of teamInputs(this, t)) inp.rumble(opts);
   }
 
   /** Forward the match camera's screen->world XZ basis so input stays screen-relative. */
   setScreenBasis(basis) {
     this.input.setScreenBasis(basis);
-    if (this.localVersus) this.inputs.blue?.setScreenBasis(basis);
+    if (this.localVersus) for (const inp of allHumanInputs(this)) if (inp !== this.input) inp.setScreenBasis(basis);
   }
 
   getGamepadInfo() {
@@ -505,8 +553,7 @@ export class MatchEngine {
       ...this._createTeamPlayers('blue', this.blueSquadData),
     ];
 
-    for (const team of this.humanTeams) {
-      const inp = this.getInput(team);
+    for (const inp of allHumanInputs(this)) {
       inp?.setInMatch?.(true);
       inp?.setPaused?.(false);
       inp?.reset?.();
@@ -537,8 +584,7 @@ export class MatchEngine {
     this.setPiece = null;
     this._resetShotCharge('red');
     this._resetShotCharge('blue');
-    for (const team of this.humanTeams) {
-      const inp = this.getInput(team);
+    for (const inp of allHumanInputs(this)) {
       inp?.setInMatch?.(false);
       inp?.setPaused?.(false);
     }
@@ -557,7 +603,7 @@ export class MatchEngine {
     if (next === this.paused) return this.paused;
     this.paused = next;
     this.input.setPaused(this.paused);
-    if (this.localVersus) this.inputs.blue?.setPaused(this.paused);
+    if (this.localVersus) for (const inp of allHumanInputs(this)) if (inp !== this.input) inp.setPaused(this.paused);
     if (this.paused) {
       this._resetShotCharge();
     }
@@ -605,6 +651,17 @@ export class MatchEngine {
     this.userControlLocks.blue = b;
   }
 
+  /** MECZ WE CZWORO: the device tag of the human controlling p ('T1', 'P2'), or null. */
+  _seatTagOf(p) {
+    const list = this.seats?.[p.team];
+    if (!list || list.length < 2) return null;
+    for (let k = 0; k < list.length; k++) {
+      const id = k === this._seatAt[p.team] ? this.controlledIds[p.team] : list[k].st.controlledId;
+      if (id === p.id) return this._seatDevTags?.[p.team]?.[k] || `${k + 1}`;
+    }
+    return null;
+  }
+
   isHumanTeam(team) {
     return this.humanTeams.includes(team);
   }
@@ -618,7 +675,10 @@ export class MatchEngine {
   }
 
   isControlledId(id) {
-    return Boolean(id && (id === this.controlledIds.red || id === this.controlledIds.blue));
+    if (!id) return false;
+    if (id === this.controlledIds.red || id === this.controlledIds.blue) return true;
+    // MECZ WE CZWORO: the partners' men too (seats.js)
+    return Boolean(this.seats) && (partnerIds(this, 'red').includes(id) || partnerIds(this, 'blue').includes(id));
   }
 
   /**
@@ -654,8 +714,9 @@ export class MatchEngine {
       const upfield = theirs ? Math.max(0, (p.pos.x - bx) * dir) : 0;
       return t + (C.SWITCH_UPFIELD_K * upfield) / C.SWITCH_RUN_SPEED + Math.max(0, p.stunTimer || 0);
     };
+    const partners = partnerIds(this, team); // MECZ WE CZWORO: the partner's man is not up for grabs
     return this.players
-      .filter((p) => p.team === team && !p.isGK)
+      .filter((p) => p.team === team && !p.isGK && !partners.includes(p.id))
       .map((p) => ({ p, s: score(p) }))
       .sort((a, b) => a.s - b.s)
       .map((e) => e.p);
@@ -735,6 +796,11 @@ export class MatchEngine {
   _setControlled(playerId, team = null) {
     const target = this.players.find((p) => p.id === playerId && (team ? p.team === team : this.isHumanTeam(p.team)));
     if (!target) return;
+    // MECZ WE CZWORO: the partner's man stays his; the ball (and the active seat) goes over to him instead
+    if (seatSetControlled(this, target.team, target.id)) {
+      for (const p of this.players) p.isControlled = this.isControlledId(p.id);
+      return;
+    }
     // control moved to another player: whatever the stick holds right now was meant for the previous one
     // (_handleUserControls reads it as a stale direction, CONTROL_TUNING.STALE_STICK_COS)
     if (this.controlledIds[target.team] !== target.id) this._controlTrack(target.team).fresh = true;
@@ -902,6 +968,16 @@ export class MatchEngine {
       const fwd =
         this.players.find((p) => p.team === hTeam && p.slot === 'FWD') ||
         this.players.find((p) => p.team === hTeam && !p.isGK); // a man short (red card)
+      if (hasSeats(this, hTeam)) {
+        // MECZ WE CZWORO: the first human on the striker, the second on the midfielder nearest him
+        seatKickoff(this, hTeam, (k, taken) => {
+          if (k === 0) return fwd?.id || null;
+          const mids = this.players.filter((p) => p.team === hTeam && !p.isGK && p.id !== fwd?.id && !taken.has(p.id));
+          const d = (p) => (fwd ? Math.hypot(p.pos.x - fwd.pos.x, p.pos.z - fwd.pos.z) : 0) + (String(p.slot).startsWith('MID') ? 0 : 50);
+          return mids.sort((a, b) => d(a) - d(b))[0]?.id || null;
+        });
+        continue;
+      }
       this._setControlled(fwd ? fwd.id : `${hTeam}_5`, hTeam);
     }
 
@@ -3455,7 +3531,7 @@ export class MatchEngine {
   _finishMatch() {
     this.phase = 'fulltime';
     this.input.setInMatch(false);
-    if (this.localVersus) this.inputs.blue?.setInMatch(false);
+    if (this.localVersus) for (const inp of allHumanInputs(this)) if (inp !== this.input) inp.setInMatch(false);
     const so = shootoutSnapshot(this.shootout);
     this._emitEvent({
       type: 'fulltime',
@@ -3571,6 +3647,14 @@ export class MatchEngine {
     const consumeAllActions = () => {
       const out = {};
       for (const t of this.humanTeams) {
+        if (hasSeats(this, t)) {
+          // MECZ WE CZWORO: every seat's presses; the active (ball) seat's are the team's for the rest
+          const bySeat = consumeSeatActions(this, t);
+          this._seatActs[t] = bySeat;
+          out[t] = bySeat[this._seatAt[t]] || {};
+          if (bySeat.some((a) => a.tacticPressed)) cycleTactic(this, t);
+          continue;
+        }
         const inp = this.getInput(t);
         out[t] = inp ? inp.consumeActions() : {};
         if (out[t].tacticPressed) cycleTactic(this, t); // T / LT / HUD chip: next plan (tactics.js)
@@ -3645,10 +3729,11 @@ export class MatchEngine {
       // engine.update in main.js) can read the player's celebration pick (S/D/A or pad A/X/B).
       // Still allow tactic cycling without consuming the celebration actions.
       for (const t of this.humanTeams) {
-        const inp = this.getInput(t);
-        if (inp?.pending?.tacticPressed) {
-          inp.pending.tacticPressed = false;
-          cycleTactic(this, t);
+        for (const inp of teamInputs(this, t)) {
+          if (inp?.pending?.tacticPressed) {
+            inp.pending.tacticPressed = false;
+            cycleTactic(this, t);
+          }
         }
       }
       // Keep ball physics rolling inside goal net during celebration!
@@ -3751,12 +3836,17 @@ export class MatchEngine {
 
     // Update human-controlled players (Red offline; Red + Blue online!)
     for (const hTeam of this.humanTeams) {
+      if (hasSeats(this, hTeam)) {
+        // MECZ WE CZWORO: each human of the team in turn, with his own presses (seats.js)
+        seatTurns(this, hTeam, this._seatActs[hTeam] || [], (acts) => this._handleUserControls(dt, acts, hTeam));
+        continue;
+      }
       this._handleUserControls(dt, allActions[hTeam] || {}, hTeam);
     }
 
     // Assign non-overlapping team AI roles once per frame
     const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
-    const roles = assignTeamAIRoles(this.players, this.ball, this.controlledIds, this._aiRoles);
+    const roles = assignTeamAIRoles(this.players, this.ball, this.seats ? humanIds(this) : this.controlledIds, this._aiRoles);
     this._aiRoles = roles; // sticky presser (PRESS_TUNING.PRESSER_SWAP_MARGIN)
     // Team possession clock (AI builds up instead of shooting the instant it wins the ball)
     if (owner && owner.team !== this._possTeam) {
@@ -3940,6 +4030,7 @@ export class MatchEngine {
         stamina: p.stamina,
         hasBall: p.hasBall,
         isControlled: p.isControlled,
+        seatTag: this.seats && p.isControlled ? this._seatTagOf(p) : null, // MECZ WE CZWORO: whose man (the device)
         isPassTarget: p.isPassTarget,
         oneTwoFor: p.oneTwo && p.oneTwo.t > 0 ? p.oneTwo.receiverId : null, // klepka run: for whom (playCues.js)
         ftAct: p.ftAct || null, // full-time ceremony (whistleWindDown.js): 'joy' | 'walk' | 'shake' | 'hug' | 'applaud'

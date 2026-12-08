@@ -356,7 +356,15 @@ export default {
   'Polityka prywatności, regulamin i licencje': 'Privacy policy, terms of service and licences',
 
   // --- MECZ WE DWÓCH (ui/draftScreen.js players toggle, ui/sideSelect.js WYBÓR STRON, main.js)
-  'Mecz we dwóch: pad na pad albo telefon na telefon (kliknij: gra z komputerem)': 'Two-player match: controller v controller or phone v phone (click: play the computer)',
+  'Mecz we dwóch: pad na pad albo telefon na telefon (kliknij: mecz we czworo)': 'Two-player match: controller v controller or phone v phone (click: four-player match)',
+  'Mecz we czworo: 2 na 2, dwóch graczy w każdej drużynie (kliknij: gra z komputerem)': 'Four-player match: 2 v 2, two players in each team (click: play the computer)',
+  '4 graczy': '4 players',
+  'Gracze': 'Players',
+  'Mecz we czworo · 2 na 2': 'Four-player match · 2 v 2',
+  'Mecz we czworo: połącz cztery telefony (menu: Telefon jako pad) albo dwa pady i dwa telefony.': 'Four-player match: pair four phones (menu: Phone as a controller), or two controllers and two phones.',
+  'Dwóch graczy na drużynę. Przesuń jedno urządzenie z powrotem na środek.': 'Two players a team. Move one device back to the middle.',
+  'Każdy przesuwa swoje urządzenie: dwóch graczy do Czerwonych, dwóch do Niebieskich.': 'Everyone moves their own device: two players to the Reds, two to the Blues.',
+  'Równe szanse: obie drużyny grają na tych samych urządzeniach (dwa telefony albo pad i telefon).': 'A fair match: both teams play on the same devices (two phones, or a controller and a phone).',
   'Gra z komputerem (kliknij: mecz we dwóch)': 'Play the computer (click: two-player match)',
   '2 graczy': '2 players',
   '1 gracz': '1 player',

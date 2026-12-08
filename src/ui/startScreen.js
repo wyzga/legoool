@@ -17,7 +17,7 @@ import { getPadLayout, setPadLayout } from '../game/padLayout.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { renderPhonePadPanel } from './phonePadPanel.js';
 import { isLegalOpen, openLegal } from './legalPanel.js';
-import { phonePad, phonePad2, phonePads } from '../net/phonePad.js';
+import { phonePad, phonePads } from '../net/phonePad.js';
 import { shouldShowPhoneTip, notePhoneTipShown, notePhoneTipSnoozed, notePhoneTipDone, renderPhoneTip } from './phonePadTip.js';
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
@@ -570,8 +570,8 @@ export class StartScreen {
       this.closePhonePad();
       return;
     }
-    if (action === 'phone-second') {
-      phonePad2.start(); // MECZ WE DWÓCH: the second phone's own code
+    if (action === 'phone-add') {
+      phonePads.find((h) => h.status === 'off')?.start(); // the next phone's own code (up to 4: 2 na 2)
       return;
     }
     if (action === 'phone-off') {
