@@ -366,6 +366,24 @@ export class BrickBurst {
     }
   }
 
+  /** A heavy landing (the dragon, game/smoczyca.js): turf studs flung out all round and two shockwave rings. */
+  slam(x, z, k = 1) {
+    this._burst({
+      x,
+      z,
+      y: 0.2,
+      count: Math.round(110 * k),
+      fwd: 0,
+      speed: [6, 17],
+      up: [7, 17],
+      palette: [PALETTE.turf, PALETTE.turf, PALETTE.turf, PALETTE.line],
+      scale: [1.0, 1.9],
+      life: [1.4, 2.4],
+    });
+    this._ring(x, z, 10 * k, 0x2a8f45, 1);
+    this._ring(x, z, 17 * k, 0xfff6dc, 0);
+  }
+
   /**
    * A boot digs into the turf: a hard cut, a sudden stop or the first step of a run (playerMesh plantFx).
    * A few small turf studs fly the way he was going (dx, dz: unit vector), k 0..1 = how hard.

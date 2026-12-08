@@ -3,16 +3,20 @@
 // pass or shoot on the pad). Pressed: a film of about fifteen seconds with the match clock stopped (engine frozen: every
 // player and the ball are placed here frame by frame):
 //
-//   roof    the brick dragon (scene/dragon.js) up on the roof of the stand opposite the cameras opens its wings
-//   leap    a great leap down onto our half; she lands facing the rival goal (the turf shakes, the crowd roars)
+//   roof    the brick dragon (scene/dragon.js) up on the roof of the stand opposite the cameras rears up and roars
+//   leap    she springs off the roof and flies a banking loop high over the pitch (a spline, SMOCZYCA! title),
+//           dives, flares with her legs down and slams onto our half facing the rival goal: a crater of turf
+//           bricks (brickBurst.slam), a hard camera shake, every player hops off the ground, the crowd roars
 //   inhale  the head goes up, a long breath in
 //   fire    she breathes fire down the pitch at the rival goal (the intro's roar); the rivals, the keeper too,
-//           run off the pitch to both touchlines in a panic, arms in the air; where the stream meets the turf
+//           run off the pitch to both touchlines in a panic, arms in the air, and so does the referee (a
+//           'panic' plan: game/referee.js -> refereeVisual.js); where the stream meets the turf
 //           it leaves lightly charred brick plates (scene/dragonScorch.js), sunk back into the pitch after the goal
 //   attack  the road is clear: three passes up the pitch while our keeper sprints the whole length of it; he
 //           takes the last pass, flicks the ball up and heads it into the empty net from two metres (slow motion)
 //   goal    the engine's own goal (scorer: the keeper, a header): our players run to him and jump about while
-//           she takes off behind them and climbs away into the sky; then the normal celebration and kickoff
+//           she takes off behind them (a turf burst) and climbs away in a widening spiral, blowing a column of
+//           fire into the sky (a cut to a crane that rises with her); then the normal celebration and kickoff
 //
 // Once a match. No replay of this goal (main.js: replay isBusy). The dragon model is shared with the intro and
 // the LEGENDA (scene/legendDragon.js: the same instance, and its roar). Without the model nothing is offered.
@@ -35,32 +39,38 @@ export const SMOK = Object.freeze({
   GRACE: 0.45, // s before a pad / key press in the window counts (the press that won the ball)
   FLEE_Z: 20.7, // where the rivals stop: past the touchline (19), short of the boards (21.7)
   SLOW: 0.38, // the header's slow motion
-  HOLD: 4.4, // s after the goal: the celebration and her take-off, then the normal goal flow
+  HOLD: 5.2, // s after the goal: the celebration and her take-off, then the normal goal flow
 });
 
 // the film's beats (scene seconds)
 const TL = Object.freeze({
-  LEAP0: 0.75,
-  LAND: 2.45,
-  INHALE0: 3.15,
-  FIRE0: 4.4,
-  FIRE1: 8.0,
-  FLEE0: 4.55,
-  KEEPER0: 7.2, // our keeper sets off from his goal
-  RUN0: 7.7, // the others start their runs
-  DRIB_A: 8.0,
-  PASS1: 9.2,
-  RECV1: 9.9,
-  PASS2: 10.8,
-  RECV2: 11.5,
-  PASS3: 12.2,
-  RECV3: 12.8, // the keeper takes it
-  FLICK: 12.95,
-  HEAD: 13.85, // the header
-  IN: 14.12, // over the line
-  SLOW0: 13.5,
-  SLOW1: 14.25,
+  ROAR0: 0.25, // on the roof: rears up and roars
+  LEAP0: 1.0, // take-off: up over the stand, a banked loop high over the pitch
+  DIVE0: 3.25, // wings folded: the dive
+  LAND: 4.15, // the slam
+  INHALE0: 4.85,
+  FIRE0: 6.1,
+  FIRE1: 9.7,
+  FLEE0: 6.25,
+  KEEPER0: 8.9, // our keeper sets off from his goal
+  RUN0: 9.4, // the others start their runs
+  DRIB_A: 9.7,
+  PASS1: 10.9,
+  RECV1: 11.6,
+  PASS2: 12.5,
+  RECV2: 13.2,
+  PASS3: 13.9,
+  RECV3: 14.5, // the keeper takes it
+  FLICK: 14.65,
+  HEAD: 15.55, // the header
+  IN: 15.82, // over the line
+  SLOW0: 15.2,
+  SLOW1: 15.95,
 });
+const SH = TL.LAND - 2.45; // (the attack's own keys below were laid out for a landing at 2.45)
+
+// her departure after the goal (hold seconds): the crouch, the spiral climb, the fire into the sky
+const DEP = Object.freeze({ T0: 0.75, A0: Math.PI / 2, W: 1.15, R: 7, FIRE0: 2.2, FIRE1: 3.3, CUT: 2.0 });
 
 const HL = PITCH.HALF_LENGTH;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -79,6 +89,10 @@ const angLerp = (a, b, k) => {
   while (d < -Math.PI) d += Math.PI * 2;
   return a + d * k;
 };
+const _fv = new THREE.Vector3();
+const _fv2 = new THREE.Vector3();
+/** Uniform Catmull-Rom through p0..p3 at u (0..1 between p1 and p2), one axis. */
+const cr = (a, b, c, d, u) => 0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
 
 /** A path of { t, x, z } keys: the position at time t (eased between keys, held before / after). */
 function pathAt(keys, time, out) {
@@ -132,12 +146,13 @@ export class Smoczyca {
    * @param {HTMLElement} [o.container] the HUD layer
    * @param {() => boolean} [o.isBusy] another sequence runs
    */
-  constructor({ engine, world, audio = null, superShot = null, container = null, isBusy = null } = {}) {
+  constructor({ engine, world, audio = null, superShot = null, container = null, isBusy = null, getReferee = null } = {}) {
     this.engine = engine;
     this.world = world;
     this.audio = audio;
     this.sfx = superShot?.sfx || null;
     this.isBusy = isBusy || (() => false);
+    this.getReferee = getReferee; // the referee's logic (game/referee.js): he runs for it too
     this.phase = 'idle'; // 'idle' | 'offer' | 'film' | 'hold'
     this.used = false;
     this.armed = false;
@@ -338,14 +353,15 @@ export class Smoczyca {
     const C = by(out, 'FWD') || out.find((p) => p !== A && p !== B);
     const rest = out.filter((p) => p !== A && p !== B && p !== C);
     this.L = { x: -D * 9, z: 3 }; // where she lands
+    this._fk = null; // (her flight's keys: built from L on the first frame)
     const K = (tt, x, z, ease) => ({ t: tt, x: D * x, z, ease });
     const plan = new Map();
-    if (A) plan.set(A, [K(0, -13, -8), K(TL.DRIB_A, -13, -8), K(TL.PASS1, -1.5, -8, 'lin'), K(12.6, 13, -10, 'out')]);
-    if (B) plan.set(B, [K(0, -14, 9), K(TL.RUN0, -14, 9), K(TL.RECV1, 6, 6, 'in'), K(TL.PASS2, 13.5, 4, 'lin'), K(13.4, 21, 8, 'out')]);
-    if (C) plan.set(C, [K(0, -4, -13), K(TL.RUN0, -4, -13), K(TL.RECV2, 18, -5.5, 'in'), K(TL.PASS3, 21.5, -4.5, 'lin'), K(13.6, 23.6, -3.2, 'out')]);
+    if (A) plan.set(A, [K(0, -13, -8), K(TL.DRIB_A, -13, -8), K(TL.PASS1, -1.5, -8, 'lin'), K(12.6 + SH, 13, -10, 'out')]);
+    if (B) plan.set(B, [K(0, -14, 9), K(TL.RUN0, -14, 9), K(TL.RECV1, 6, 6, 'in'), K(TL.PASS2, 13.5, 4, 'lin'), K(13.4 + SH, 21, 8, 'out')]);
+    if (C) plan.set(C, [K(0, -4, -13), K(TL.RUN0, -4, -13), K(TL.RECV2, 18, -5.5, 'in'), K(TL.PASS3, 21.5, -4.5, 'lin'), K(13.6 + SH, 23.6, -3.2, 'out')]);
     rest.forEach((p, i) => {
       const z = i % 2 ? 7 : -5;
-      plan.set(p, [K(0, -20, z), K(TL.RUN0 + 0.4, -20, z), K(12.4, -5 + i * 3, z * 1.2, 'inout')]);
+      plan.set(p, [K(0, -20, z), K(TL.RUN0 + 0.4, -20, z), K(12.4 + SH, -5 + i * 3, z * 1.2, 'inout')]);
     });
     const gkStart = -(HL - 1.5);
     if (rGK) {
@@ -409,6 +425,14 @@ export class Smoczyca {
     b.vel.x = b.vel.y = b.vel.z = 0;
     this._ballPrev = null;
     this._gest = new Map();
+    // the referee: stands in front of her, runs off the other way
+    const ref = this.getReferee?.();
+    this.ref = ref ? { r: ref, x0: D * 2.5, z0: -4.5, x1: D * 5.5, z1: -SMOK.FLEE_Z, t0: TL.FLEE0 + 0.3, speed: 9.4 } : null;
+    if (ref) {
+      ref.plan = [];
+      ref.whistle = null;
+      ref._teleport?.(this.ref.x0, this.ref.z0, D > 0 ? -Math.PI / 2 : Math.PI / 2);
+    }
     this._place(0, 0);
   }
 
@@ -476,21 +500,28 @@ export class Smoczyca {
     };
     const w = this.world;
     const sfx = this.sfx;
+    once('roofRoar', TL.ROAR0, () => this._roar(1.9, 0.1));
     once('leap', TL.LEAP0, () => {
-      sfx?.whoosh?.(1.7, { from: 260, to: 1500, vol: 0.26 });
-      this._roar(1.6, 0.2);
+      sfx?.whoosh?.(1.3, { from: 160, to: 900, vol: 0.32 }); // the first great wingbeat
+      w.triggerCrowdExcitement?.(1.0);
       w.postfx?.pulse?.('cut', 0.6);
     });
-    once('title', TL.LEAP0 + 0.5, () => this._title(t('SMOCZYCA!')));
+    once('title', TL.LEAP0 + 0.45, () => this._title(t('SMOCZYCA!')));
+    once('titleOff', TL.DIVE0, () => this._title(null));
+    once('dive', TL.DIVE0, () => sfx?.whoosh?.(TL.LAND - TL.DIVE0 + 0.1, { from: 2400, to: 300, vol: 0.34, q: 1.2 }));
     once('land', TL.LAND, () => {
+      // the slam: the ground shakes (camera, pad), turf studs fly all round, the stands go up
       sfx?.impact?.();
+      sfx?.crunch?.();
       this.audio?.playBrickCrunch?.(1);
-      w.triggerCrowdExcitement?.(1.2);
-      this.engine.rumble?.({ duration: 700, strong: 1, weak: 0.8 });
-      this._shake = 0.6;
+      setTimeout(() => this.audio?.playBrickCrunch?.(0.8), 120);
+      w.triggerCrowdExcitement?.(1.6);
+      w.postfx?.pulse?.('hit', 1);
+      w.brickFx?.slam?.(this.L.x, this.L.z, 1);
+      this.engine.rumble?.({ duration: 1300, strong: 1, weak: 1 });
+      this._shake = 2.1;
       for (const b of this.blue) this._visual(b.p)?.triggerExpression?.('shock', 9);
     });
-    once('titleOff', TL.LAND + 0.9, () => this._title(null));
     once('inhale', TL.INHALE0, () => sfx?.whoosh?.(TL.FIRE0 - TL.INHALE0 + 0.1, { from: 2600, to: 320, vol: 0.24, q: 1.4 }));
     once('fire', TL.FIRE0, () => {
       this._roar(TL.FIRE1 - TL.FIRE0 + 0.9);
@@ -596,6 +627,36 @@ export class Smoczyca {
       else this._gesture(p, PANIC(T, b.seed), 1, d);
     }
 
+    // the referee: panics with the rest (his gesture: refereeVisual.js 'panic' / 'cower')
+    const rf = this.ref;
+    if (rf) {
+      const r = rf.r;
+      const dx = rf.x1 - rf.x0;
+      const dz = rf.z1 - rf.z0;
+      const len = Math.hypot(dx, dz) || 1;
+      const dist = T < rf.t0 ? 0 : Math.min(len, Math.max(0, T - rf.t0 - 0.15) * rf.speed);
+      const there = dist >= len - 0.01;
+      const nx = rf.x0 + (dx * dist) / len;
+      const nz = rf.z0 + (dz * dist) / len;
+      const moving = T >= rf.t0 && !there;
+      r.vel.x = moving && d > 0 ? (nx - r.pos.x) / step : 0;
+      r.vel.z = moving && d > 0 ? (nz - r.pos.z) / step : 0;
+      r.pos.x = nx;
+      r.pos.z = nz;
+      r.yaw = moving ? Math.atan2(dx, dz) : there ? Math.atan2(this.L.x - nx, this.L.z - nz) : D > 0 ? -Math.PI / 2 : Math.PI / 2;
+      r.whistle = null;
+      r.plan = T > TL.LAND ? [{ kind: 'panic', t: T, dur: 99, cower: there }] : [];
+    }
+    // the slam: everybody near her is thrown off his feet for a moment (a hop that runs out from her)
+    if (T > TL.LAND && T < TL.LAND + 1.2) {
+      for (const p of e.players) {
+        if (p === gk && p.aerial) continue;
+        const r = Math.hypot(p.pos.x - this.L.x, p.pos.z - this.L.z);
+        const u = (T - TL.LAND - r / 45) / 0.34;
+        p.airY = u > 0 && u < 1 ? Math.sin(Math.PI * u) * 0.75 * Math.max(0.2, 1 - r / 40) : 0;
+      }
+    }
+
     // the ball
     const ball = e.ball;
     const bp = this._ballAt(T);
@@ -670,6 +731,39 @@ export class Smoczyca {
   // ---------------------------------------------------------------------------
   // The dragon's film
   // ---------------------------------------------------------------------------
+  /** The flight's keys: [scene time, x, y, z] (her loop goes out over their half and comes back round). */
+  _flightKeys() {
+    const D = this.D;
+    const P = DRAGON_PATH.perch;
+    const L = this.L;
+    const t0 = TL.LEAP0;
+    return [
+      [t0, P.x, P.y, P.z],
+      [t0 + 0.5, P.x + D * 1.5, P.y + 8, P.z - 8], // the spring: up and out over the stand roof
+      [t0 + 1.05, D * 9, 38, 7], // climbing out over their half
+      [t0 + 1.65, D * 15, 45, -10], // the top of the loop, banked hard round
+      [TL.DIVE0, D * 3, 40, -16], // over the halfway line: the wings fold
+      [TL.LAND - 0.4, L.x + D * 3.5, 8, L.z - 2.5], // out of the dive
+      [TL.LAND - 0.13, L.x + D * 0.7, 1.8, L.z - 0.3], // the flare
+      [TL.LAND, L.x, 0, L.z],
+    ];
+  }
+
+  _flight(T, out) {
+    const K = (this._fk ||= this._flightKeys());
+    const n = K.length;
+    if (T <= K[0][0]) return out.set(K[0][1], K[0][2], K[0][3]);
+    if (T >= K[n - 1][0]) return out.set(K[n - 1][1], K[n - 1][2], K[n - 1][3]);
+    let i = 0;
+    while (i < n - 2 && T > K[i + 1][0]) i++;
+    const u = (T - K[i][0]) / (K[i + 1][0] - K[i][0]);
+    const a = K[Math.max(0, i - 1)];
+    const b = K[i];
+    const c = K[i + 1];
+    const e = K[Math.min(n - 1, i + 2)];
+    return out.set(cr(a[1], b[1], c[1], e[1], u), Math.max(0, cr(a[2], b[2], c[2], e[2], u)), cr(a[3], b[3], c[3], e[3], u));
+  }
+
   _dragonFilm(T, d) {
     const dr = this.dragon;
     if (!dr) return;
@@ -689,34 +783,61 @@ export class Smoczyca {
     st.poseRate = 4.5;
     st.lift = SMOK.LIFT;
     if (T < TL.LEAP0) {
-      // on the roof: crouches, the wings open
+      // on the roof: rears up, wings wide open, roars at the sky, crouches for the spring
       st.pos.set(P.x, P.y, P.z);
       st.yaw = P.yaw;
-      st.pitch = -0.1;
       st.scale = SMOK.SCALE * 1.15;
       st.lift = 2;
       st.flapRate = 0.9;
-      const k = smooth(0.1, TL.LEAP0, T);
-      st.pose = { spread: lerp(0.1, 0.95, k), flapAmp: 0.12, neck: lerp(0.8, 0.4, k), head: 0.1, legs: 0.25 * k, arms: 0, tail: 0.1 };
+      const k = smooth(0.05, TL.ROAR0 + 0.2, T);
+      const crouch = smooth(TL.LEAP0 - 0.3, TL.LEAP0, T);
+      st.pitch = -0.25 * k * (1 - crouch) + 0.15 * crouch;
+      st.pose = { spread: lerp(0.1, 1, k), flapAmp: 0.2, neck: lerp(0.8, -0.2, k) + 0.5 * crouch, head: lerp(0.1, -0.8, k) + 0.7 * crouch, legs: 0.25 * k, arms: 0, tail: 0.1 };
+      st.roar = T > TL.ROAR0 ? 0.9 * (1 - crouch) : 0;
+      st.poseRate = 6;
     } else if (T < TL.LAND) {
-      // the leap: a long arc down onto our half, turning to face their goal
+      // the flight: up off the roof, a banked loop high over the pitch, wings folded for the dive, the flare
+      const fp = this._flight(T, st.pos);
+      const prev = this._flight(T - 0.06, _fv);
+      const prev2 = this._flight(T - 0.12, _fv2);
+      const vx = fp.x - prev.x;
+      const vy = fp.y - prev.y;
+      const vz = fp.z - prev.z;
+      const yaw = Math.atan2(vx, vz);
+      let turn = yaw - Math.atan2(prev.x - prev2.x, prev.z - prev2.z);
+      if (turn > Math.PI) turn -= Math.PI * 2;
+      if (turn < -Math.PI) turn += Math.PI * 2;
+      const flare = smooth(TL.LAND - 0.42, TL.LAND - 0.1, T);
+      const dive = smooth(TL.DIVE0 - 0.15, TL.DIVE0 + 0.25, T) * (1 - flare);
+      st.yaw = angLerp(yaw, face, flare);
+      st.pitch = clamp(-Math.atan2(vy, Math.hypot(vx, vz)) * 0.8, -0.9, 1.0) * (1 - flare) - 0.75 * flare;
+      st.bank = clamp(-(turn / 0.06) * 0.7, -0.9, 0.9) * (1 - flare);
       const u = (T - TL.LEAP0) / (TL.LAND - TL.LEAP0);
-      const e = u;
-      st.pos.set(lerp(P.x, L.x, e), lerp(P.y, 0, u) + 14 * 4 * u * (1 - u) * 0.9, lerp(P.z, L.z, e));
-      st.yaw = angLerp(P.yaw, face, smooth(0.1, 0.85, u));
-      st.pitch = lerp(-0.25, 0.22, u);
-      st.scale = lerp(SMOK.SCALE * 1.15, SMOK.SCALE, smooth(0, 0.5, u));
-      st.flapRate = 1.7;
-      st.lift = lerp(2, SMOK.LIFT, u);
-      st.pose = { spread: 1, flapAmp: 0.55, neck: 0.35, head: -0.15, legs: lerp(0.9, 0.1, smooth(0.6, 1, u)), arms: 0.6, tail: -0.25 };
+      st.scale = lerp(SMOK.SCALE * 1.15, SMOK.SCALE, smooth(0, 0.4, u));
+      st.lift = lerp(2, SMOK.LIFT, smooth(0, 0.6, u));
+      // the launch: big slow strokes; the soar: wide and still; the dive: folded back; the flare: wings out, legs down
+      const launch = 1 - smooth(TL.LEAP0 + 0.7, TL.LEAP0 + 1.3, T);
+      st.flapRate = lerp(1.3, 2.1, launch) * (1 - flare) + 2.6 * flare;
+      st.pose = {
+        spread: lerp(1, 0.3, dive) + 0 * flare,
+        flapAmp: lerp(0.25, 0.75, Math.max(launch, flare)) * (1 - dive),
+        neck: lerp(0.15, -0.1, dive) - 0.25 * flare,
+        head: lerp(-0.1, 0.25, dive) - 0.3 * flare,
+        legs: lerp(0.9, 0.2, flare),
+        arms: lerp(0.7, 0.2, flare),
+        tail: -0.25 + 0.2 * dive,
+      };
+      st.roar = flare * 0.6;
       st.poseRate = 7;
     } else {
       st.pos.set(L.x, 0, L.z);
       st.yaw = face;
       st.scale = SMOK.SCALE;
       st.flapRate = 1.2;
-      const land = smooth(TL.LAND, TL.LAND + 0.25, T) * (1 - smooth(TL.LAND + 0.25, TL.LAND + 0.7, T));
-      st.pitch = 0.12 * land;
+      // the slam: the body drops into the legs and comes back up
+      const land = smooth(TL.LAND, TL.LAND + 0.12, T) * (1 - smooth(TL.LAND + 0.2, TL.LAND + 0.8, T));
+      st.pitch = 0.22 * land;
+      st.pos.y = -0.9 * land;
       if (T < TL.INHALE0) {
         // landed: the wings fold, the head comes up
         st.pose = { spread: lerp(1, 0.3, smooth(TL.LAND, TL.INHALE0, T)), flapAmp: 0.1, neck: 0.2, head: 0.05, legs: 0, arms: 0, tail: 0.1 };
@@ -756,9 +877,11 @@ export class Smoczyca {
     const P = DRAGON_PATH.perch;
     const st = this._st;
     let snap = false;
-    const shot = T < TL.LEAP0 ? 'roof' : T < TL.LAND + 0.55 ? 'leap' : T < TL.FIRE0 ? 'inhale' : T < TL.FIRE1 + 0.15 ? 'fire' : T < TL.RECV3 + 0.05 ? 'attack' : 'finish';
+    const shot =
+      T < TL.LEAP0 ? 'roof' : T < TL.DIVE0 ? 'sky' : T < TL.LAND + 0.7 ? 'leap' : T < TL.FIRE0 ? 'inhale' : T < TL.FIRE1 + 0.15 ? 'fire' : T < TL.RECV3 + 0.05 ? 'attack' : 'finish';
     if (shot !== this._shot) {
       snap = true;
+      if (shot === 'attack') this._shake = 0;
       if (this._shot) this.world.postfx?.pulse?.('cut', 0.45);
       this._shot = shot;
     }
@@ -767,15 +890,26 @@ export class Smoczyca {
     let fov = 45;
     if (shot === 'roof') {
       const k = T / TL.LEAP0;
-      pos.set(P.x + 5, 4.5, P.z - 26 + 2 * k);
-      look.set(P.x, P.y + 4.5, P.z);
-      fov = 40;
-    } else if (shot === 'leap') {
-      // wide from the main stand's side, following her down
+      pos.set(P.x + 5, 4.5, P.z - 26 + 3 * k);
+      look.set(P.x, P.y + 5, P.z);
+      fov = lerp(42, 36, k);
+    } else if (shot === 'sky') {
+      // from the centre circle, low, looking up: she goes over against the floodlights and the sky
       const dp = st.pos;
-      pos.set(lerp(P.x, L.x, 0.5) - D * 4, 9 + dp.y * 0.25, -31);
-      look.set(dp.x, dp.y + 2.5, dp.z);
-      fov = 52;
+      pos.set(-D * 3, 1.6, -6);
+      const a = snap ? 1 : 1 - Math.exp(-d * 6);
+      look.x += (dp.x - look.x) * a;
+      look.y += (dp.y + 2 - look.y) * a;
+      look.z += (dp.z - look.z) * a;
+      // zoomed to her distance, so she stays big over the floodlights
+      const dist = Math.hypot(dp.x - pos.x, dp.y - pos.y, dp.z - pos.z);
+      fov = clamp((2 * Math.atan2(13, dist) * 180) / Math.PI, 26, 62);
+    } else if (shot === 'leap') {
+      // wide from the main stand's side: the dive, the flare and the slam
+      const dp = st.pos;
+      pos.set(L.x - D * 2, 6 + Math.min(dp.y, 30) * 0.3, L.z - 30);
+      look.set(lerp(dp.x, L.x, 0.3), Math.max(3, dp.y * 0.85 + 2), lerp(dp.z, L.z, 0.3));
+      fov = 54;
     } else if (shot === 'inhale') {
       // low, ahead of her and to the far side: the whole of her, the head going up
       const k = smooth(TL.LAND + 0.55, TL.FIRE0, T);
@@ -808,16 +942,29 @@ export class Smoczyca {
       look.set(D * (HL - 2.2 + 0.6 * k), lerp(1.7, 2.3, k), -0.6);
       fov = lerp(40, 33, k);
     }
-    // shake on the landing / the fire
+    // shake on the landing (hard, the lens too) / the fire (a rumble)
     const sh = this._shake || 0;
-    if (sh > 0.001) {
-      look.x += (Math.random() - 0.5) * sh;
-      look.y += (Math.random() - 0.5) * sh;
-      this._shake = Math.max(0, sh - d * (shot === 'fire' ? 0.05 : 1.2));
-    }
     c.lookAt.copy(look);
+    if (sh > 0.001) {
+      const j = () => (Math.random() - 0.5) * 2;
+      c.lookAt.x += j() * sh;
+      c.lookAt.y += j() * sh;
+      c.lookAt.z += j() * sh * 0.5;
+      c.position.y += j() * sh * 0.22;
+      c.position.x += j() * sh * 0.12;
+      this._shake = Math.max(0, sh - d * (shot === 'fire' ? 0.05 : sh > 1 ? 2.2 : 1.4));
+    }
     c.fov = fov;
     c.roll = 0;
+    // depth of field: on her while she is the shot, automatic (the ball) once the attack starts
+    const pf = this.world.postfx;
+    if (shot === 'attack' || shot === 'finish') {
+      if (this._focusOn) pf?.setFocus?.(null);
+      this._focusOn = false;
+    } else {
+      pf?.setFocus?.(st.pos, 0.6);
+      this._focusOn = true;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -907,26 +1054,67 @@ export class Smoczyca {
     const dr = this.dragon;
     const st = this._st;
     const L = this.L;
-    const up = Math.max(0, h - 0.9);
+    // a crouch, a leap with one huge downbeat, then a climbing spiral; at the top she throws her head back
+    // and sends a column of fire into the sky
+    const T0 = DEP.T0;
+    // (a widening spiral round a centre DEP.R off her spot; it starts where she stands, heading at their goal)
+    const cx = L.x + Math.cos(DEP.A0) * DEP.R;
+    const cz = L.z + Math.sin(DEP.A0) * DEP.R;
+    const dep = (hh, out) => {
+      const u = Math.max(0, hh - T0);
+      const a = DEP.A0 + Math.PI + D * DEP.W * u;
+      const r = DEP.R + 1.5 * u;
+      return out.set(cx + Math.cos(a) * r, u * 3.4 + u * u * 2.3, cz + Math.sin(a) * r);
+    };
     st.visible = true;
     st.mode = 'perch';
-    st.pitch = -0.55 * smooth(0.9, 1.6, h);
-    st.yaw = (D > 0 ? Math.PI / 2 : -Math.PI / 2) + 0.4 * smooth(0.9, 3, h) * D;
-    st.pos.set(L.x - D * up * up * 0.8, up * up * 4.2 + up * 2.5, L.z + up * up * 1.2);
     st.scale = SMOK.SCALE;
-    st.flapRate = 1.9;
-    st.fire = 0;
-    st.roar = h > 0.6 && h < 1.4 ? 0.8 : 0;
     st.sweep = 0;
-    st.pose =
-      h < 0.9
-        ? { spread: lerp(0.25, 1, smooth(0.2, 0.9, h)), flapAmp: 0.15, neck: lerp(0.4, -0.2, smooth(0.3, 0.9, h)), head: -0.5, legs: 0.2, arms: 0, tail: 0 }
-        : { spread: 1, flapAmp: 0.7, neck: 0.2, head: -0.3, legs: 0.9, arms: 0.7, tail: -0.25 };
-    st.poseRate = 6;
-    if (h > 0.6 && !this._tookOff) {
+    st.fire = 0;
+    st.bank = 0;
+    st.roar = 0;
+    if (h < T0) {
+      const k = smooth(0.15, T0, h);
+      st.pos.set(L.x, -0.5 * k, L.z);
+      st.yaw = D > 0 ? Math.PI / 2 : -Math.PI / 2;
+      st.pitch = 0.18 * k;
+      st.flapRate = 1;
+      st.pose = { spread: lerp(0.25, 1, k), flapAmp: 0.12, neck: lerp(-0.1, 0.35, k), head: lerp(0.05, 0.3, k), legs: 0.35 * k, arms: 0, tail: 0 };
+      st.poseRate = 5;
+    } else {
+      dep(h, st.pos);
+      const p1 = dep(h - 0.06, _fv);
+      const p2 = dep(h - 0.12, _fv2);
+      const vx = st.pos.x - p1.x;
+      const vy = st.pos.y - p1.y;
+      const vz = st.pos.z - p1.z;
+      const yaw = Math.atan2(vx, vz);
+      let turn = yaw - Math.atan2(p1.x - p2.x, p1.z - p2.z);
+      if (turn > Math.PI) turn -= Math.PI * 2;
+      if (turn < -Math.PI) turn += Math.PI * 2;
+      const blaze = smooth(DEP.FIRE0, DEP.FIRE0 + 0.25, h) * (1 - smooth(DEP.FIRE1 - 0.2, DEP.FIRE1 + 0.2, h));
+      st.yaw = h - T0 < 0.15 ? angLerp(D > 0 ? Math.PI / 2 : -Math.PI / 2, yaw, (h - T0) / 0.15) : yaw;
+      st.pitch = clamp(-Math.atan2(vy, Math.hypot(vx, vz)) * 0.75, -1.0, 0.4) - 0.25 * blaze;
+      st.bank = clamp(-(turn / 0.06) * 0.7, -0.85, 0.85);
+      const burst = 1 - smooth(T0, T0 + 0.5, h);
+      st.flapRate = lerp(1.7, 2.6, burst);
+      st.pose = { spread: 1, flapAmp: lerp(0.6, 0.85, burst), neck: lerp(0.15, -0.35, blaze), head: lerp(-0.2, -1.0, blaze), legs: lerp(0.9, 0.4, burst), arms: 0.7, tail: -0.25 };
+      st.poseRate = 6;
+      st.fire = blaze;
+      st.roar = blaze * 0.9;
+    }
+    if (h > T0 && !this._tookOff) {
       this._tookOff = true;
-      this._roar(2.2, 0.4);
-      this.sfx?.whoosh?.(2.6, { from: 220, to: 1300, vol: 0.24 });
+      this.sfx?.whoosh?.(1.2, { from: 150, to: 800, vol: 0.34 });
+      this.audio?.playBrickCrunch?.(0.6);
+      this.world.brickFx?.slam?.(L.x, L.z, 0.55);
+      this.engine.rumble?.({ duration: 450, strong: 0.7, weak: 0.6 });
+    }
+    if (h > DEP.FIRE0 && !this._skyFire) {
+      this._skyFire = true;
+      this._roar(DEP.FIRE1 - DEP.FIRE0 + 1, 0.1);
+      this.sfx?.whoosh?.(DEP.FIRE1 - DEP.FIRE0, { from: 200, to: 1100, vol: 0.24 });
+      this.world.triggerCrowdExcitement?.(1.5);
     }
     dr?.update(d, st, this.world.cameraController?.camera || null);
     // the scorched trail goes back into the turf while she climbs away
@@ -935,18 +1123,38 @@ export class Smoczyca {
       this.scorch.sink(smooth(1.4, 3.8, h));
     }
 
-    // camera: beside the post, low, looking back up the pitch at the party and the dragon behind it
     const c = this.cam;
     const look = this._camLook;
-    c.position.set(D * (HL + 1.4), 2.4, 6.8);
     const dy = st.pos.y;
-    const want = { x: lerp(G.x, st.pos.x, 0.55), y: lerp(2.0, dy * 0.75 + 2, smooth(1, 3, h)), z: lerp(G.z, st.pos.z, 0.3) };
-    const a = h < d * 1.5 ? 1 : 1 - Math.exp(-d * 2.2);
-    look.x += (want.x - look.x) * a;
-    look.y += (want.y - look.y) * a;
-    look.z += (want.z - look.z) * a;
+    if (h < DEP.CUT) {
+      // beside the post, low, looking back up the pitch at the party and the dragon behind it
+      c.position.set(D * (HL + 1.4), 2.4, 6.8);
+      const want = { x: lerp(G.x, st.pos.x, 0.55), y: lerp(2.0, dy * 0.75 + 2, smooth(1, 2, h)), z: lerp(G.z, st.pos.z, 0.3) };
+      const a = h < d * 1.5 ? 1 : 1 - Math.exp(-d * 2.2);
+      look.x += (want.x - look.x) * a;
+      look.y += (want.y - look.y) * a;
+      look.z += (want.z - look.z) * a;
+      c.fov = 50;
+    } else {
+      // cut: a crane from the main stand's side rising with her, the far stand and the sky behind her,
+      // the lens zoomed to her distance so she stays big while she spirals up and blows fire
+      const cut = !this._depCut;
+      if (cut) {
+        this._depCut = true;
+        this.world.postfx?.pulse?.('cut', 0.45);
+      }
+      const k = smooth(DEP.CUT, SMOK.HOLD, h);
+      c.position.set(L.x - D * lerp(15, 19, k), 2 + dy * 0.5, -22 - 3 * k);
+      const a = cut ? 1 : 1 - Math.exp(-d * 7);
+      look.x += (st.pos.x - look.x) * a;
+      look.y += (dy + 1 - look.y) * a;
+      look.z += (st.pos.z - look.z) * a;
+      const dist = c.position.distanceTo(st.pos);
+      c.fov = clamp((2 * Math.atan2(14, dist) * 180) / Math.PI, 30, 56);
+      this.world.postfx?.setFocus?.(st.pos, 0.6);
+      this._focusOn = true;
+    }
     c.lookAt.copy(look);
-    c.fov = 50;
   }
 
   /** Back to the match: the engine's goal phase, the normal celebration, the kickoff. */
@@ -963,6 +1171,8 @@ export class Smoczyca {
 
   _cleanup() {
     const e = this.engine;
+    if (this._focusOn) this.world.postfx?.setFocus?.(null);
+    this._focusOn = false;
     for (const [p, g] of this._gest || []) {
       const v = this._visual(p);
       if (v && v.gesture === g) v.gesture = null;
@@ -982,6 +1192,13 @@ export class Smoczyca {
       p.animState = goal && p.team === 'red' ? 'celebrate' : 'idle';
     }
     this._saved = [];
+    if (this.ref) {
+      // the referee's own logic again (he walks back for the kickoff)
+      const r = this.ref.r;
+      r.plan = [];
+      r.vel.x = r.vel.z = 0;
+      this.ref = null;
+    }
     if (this.dragon) {
       this.dragon.update(0, { visible: false }, null);
       this.dragon.fire.age.fill(1);
@@ -1000,6 +1217,9 @@ export class Smoczyca {
     this._shot = null;
     this._p1 = this._p2 = this._p3 = this._p4 = null;
     this._tookOff = false;
+    this._skyFire = false;
+    this._depCut = false;
+    this._fk = null;
   }
 
   /** Abort (rematch, back to the menu, half time mid-film): everything put back, no goal. */

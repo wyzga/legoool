@@ -690,6 +690,11 @@ export class Referee {
       s.g = 'whistle';
       s.gT = this.whistle.t;
       s.gDur = this.whistle.dur;
+    } else if (cur && cur.kind === 'panic') {
+      // SMOCZYCA (game/smoczyca.js): running for his life, then cowering at the touchline
+      s.g = cur.cower ? 'cower' : 'panic';
+      s.gT = cur.t;
+      s.gDur = cur.dur;
     } else if (cur && cur.kind === 'var') {
       s.g = cur.g;
       s.gT = cur.t;

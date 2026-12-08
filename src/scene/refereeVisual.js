@@ -238,6 +238,15 @@ export class RefereeVisual {
       this.cardMat.color.setHex(col);
       this.cardMat.emissive.setHex(col);
       this.card.visible = g.w > 0.35;
+    } else if (kind === 'panic' || kind === 'cower') {
+      // the dragon on the pitch (game/smoczyca.js): arms flailing over his head / hands on his head
+      g.w = 1;
+      if (kind === 'panic') {
+        Object.assign(pose, { armL: -2.55 + 0.45 * Math.sin(t * 15), armR: -2.55 + 0.45 * Math.sin(t * 15 + Math.PI), sprL: 0.55, sprR: -0.55, elbL: 0.5, elbR: 0.5 });
+      } else {
+        Object.assign(pose, { armL: -2.95, armR: -2.95, sprL: -0.12, sprR: 0.12, elbL: 0.25, elbR: 0.25, nod: 0.2 });
+      }
+      this.card.visible = false;
     } else if (VAR_GESTURES.has(kind)) {
       g.w = varGesturePose(kind, t, dur, pose);
       this.card.visible = false;

@@ -10,11 +10,15 @@
 //   east    the road along the east stand, Park Jordana: lawns, tree clumps, paths, the round plaza with
 //           its radial alleys, the seasonal ice rink, the round water playground, a pavilion
 //
-// Built once (stadium.js init), static, no shadows. Draw calls: one merged mesh with three materials
-// (studded tops, brick sides, window walls), instanced trees (trunks + crowns), cars (bodies + cabins) and
-// street lamps (poles + heads): ~10 in all. LOW_END: fewer trees, cars and lamps. Day / night
-// (dayLight.js -> setDaylight): by night the walls dim, windows and lamp heads light up.
+// Built once (stadium.js init), static, no shadows. The buildings are LEGO models: a merged mesh of studded
+// tops and brick sides (shop ground floors with awnings, plate bands between floors, parapets one stud wide,
+// roof kits: lift rooms, AC boxes, water tanks) plus instanced window parts: frames, glass, lit glass (warm or
+// cool tints) and the roof studs. Then instanced trees (trunks + crowns), cars (bodies + cabins; the car parks
+// fill first) and street lamps (poles + heads): ~15 draw calls in all. LOW_END: fewer trees, cars and lamps,
+// flat parapets, no mullions. Day / night (dayLight.js -> setDaylight): by night the walls dim, windows and
+// lamp heads light up.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const SURROUND = Object.freeze({
   RADIUS: 300, // the city baseplate (inside the sky dome, 310)
@@ -30,8 +34,9 @@ export const SURROUND = Object.freeze({
   DAY_LAMPS: 0.08,
   TREES: 520,
   TREES_LOW: 210,
-  CARS: 150,
-  CARS_LOW: 50,
+  CARS: 620,
+  CARS_LOW: 200,
+  PARK_FILL: 0.86, // share of car park bays taken (a match day)
 });
 
 // LEGO-ish colours
@@ -61,6 +66,18 @@ const C = {
   blue: 0x2f5fa8,
   fence: 0x2e5a3c,
   trunk: 0x5a3a22,
+  // the brighter LEGO colours of the blocks (walls, trims, awnings)
+  brightRed: 0xc91a09,
+  brightYellow: 0xf2cd37,
+  brightBlue: 0x0055bf,
+  darkBlue: 0x0a3463,
+  sandBlue: 0x6074a1,
+  sandGreen: 0xa0bcac,
+  medAzure: 0x36aebf,
+  reddishBrown: 0x582a12,
+  darkGreen: 0x184632,
+  nougat: 0xaa7d55,
+  glass: 0x3d5f80,
 };
 
 // ------------------------------------------------------------------------------------------- textures
@@ -114,58 +131,13 @@ function brickTexture(aniso) {
   }, { aniso });
 }
 
-/** Window walls: 4 bays x 4 floors per tile; map (wall / glass) and emissive (lit windows by night). */
-function windowTextures(aniso) {
-  const N = 4;
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const lit = [];
-  for (let i = 0; i < N * N; i++) lit.push(rnd() < 0.55 ? 0.55 + rnd() * 0.45 : 0);
-  const win = (draw) => (g, w, h) => {
-    const bw = w / N;
-    const fh = h / N;
-    for (let fy = 0; fy < N; fy++) for (let bx = 0; bx < N; bx++) draw(g, bx * bw, fy * fh, bw, fh, lit[fy * N + bx]);
-  };
-  const map = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#ededed';
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#c3c3c3';
-    for (let y = 0; y < h; y += h / N / 5) g.fillRect(0, y, w, 1); // brick courses
-    win((g2, x, y, bw, fh) => {
-      g2.fillStyle = '#d6d6d6'; // sill / frame
-      g2.fillRect(x + bw * 0.14, y + fh * 0.2, bw * 0.72, fh * 0.62);
-      g2.fillStyle = '#3a4a5e';
-      g2.fillRect(x + bw * 0.18, y + fh * 0.24, bw * 0.64, fh * 0.54);
-      g2.fillStyle = 'rgba(190,215,240,0.35)'; // glint
-      g2.beginPath();
-      g2.moveTo(x + bw * 0.18, y + fh * 0.6);
-      g2.lineTo(x + bw * 0.45, y + fh * 0.24);
-      g2.lineTo(x + bw * 0.58, y + fh * 0.24);
-      g2.lineTo(x + bw * 0.18, y + fh * 0.76);
-      g2.fill();
-    })(g, w, h);
-  }, { aniso });
-  const emissive = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, w, h);
-    win((g2, x, y, bw, fh, k) => {
-      if (!k) return;
-      const warm = k > 0.8 ? [255, 214, 150] : k > 0.65 ? [255, 236, 200] : [190, 214, 255];
-      g2.fillStyle = `rgb(${warm.map((c) => Math.round(c * k)).join(',')})`;
-      g2.fillRect(x + bw * 0.18, y + fh * 0.24, bw * 0.64, fh * 0.54);
-    })(g, w, h);
-  }, { aniso });
-  return { map, emissive };
-}
-
 // ------------------------------------------------------------------------------------- merged builder
 const MAT_TOP = 0;
 const MAT_SIDE = 1;
-const MAT_WIN = 2;
 
 class BrickBuilder {
   constructor() {
-    this.parts = [0, 1, 2].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
+    this.parts = [0, 1].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
     this._c = new THREE.Color();
   }
 
@@ -201,7 +173,7 @@ class BrickBuilder {
 
   /**
    * A box: centre (x, z), size w (along x) x d (along z), from y0 up h, turned rot about Y.
-   * top: 'stud' | 'smooth' | false; sides: 'brick' | 'window' | false; roof: top colour (default color).
+   * top: 'stud' | 'smooth' | false; sides: 'brick' | false; roof: top colour (default color).
    */
   box(x, z, w, d, y0, h, color, { rot = 0, top = 'stud', sides = 'brick', roof = null } = {}) {
     const S = SURROUND;
@@ -220,31 +192,19 @@ class BrickBuilder {
       this._quad(MAT_TOP, v[0], v[3], v[2], v[1], [0, 1, 0], [uvs[0], uvs[3], uvs[2], uvs[1]], tc);
     }
     if (!sides || h < 0.02) return;
-    const mat = sides === 'window' ? MAT_WIN : MAT_SIDE;
     for (let i = 0; i < 4; i++) {
       const a = c[i];
       const b = c[(i + 1) % 4];
       const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
       const nx = (b[2] - a[2]) / len;
       const nz = -(b[0] - a[0]) / len;
-      let u0;
-      let u1;
-      let v0;
-      let v1;
-      if (mat === MAT_WIN) {
-        u0 = 0;
-        u1 = len / (S.BAY_W * 4);
-        v0 = 0;
-        v1 = h / (S.FLOOR_H * 4);
-      } else {
-        u0 = (a[0] + a[2]) / (S.STUD * 4);
-        u1 = u0 + len / (S.STUD * 4);
-        v0 = y0 / (S.BRICK_H * 2);
-        v1 = y1 / (S.BRICK_H * 2);
-      }
+      const u0 = (a[0] + a[2]) / (S.STUD * 4);
+      const u1 = u0 + len / (S.STUD * 4);
+      const v0 = y0 / (S.BRICK_H * 2);
+      const v1 = y1 / (S.BRICK_H * 2);
       // (b, a, a-top, b-top: counter-clockwise seen from outside)
       this._quad(
-        mat,
+        MAT_SIDE,
         [b[0], y0, b[2]],
         [a[0], y0, a[2]],
         [a[0], y1, a[2]],
@@ -367,41 +327,42 @@ const PITCHES = [
   { x: -32, z: -252, len: 24, wid: 16, art: true, masts: true },
 ];
 
-// buildings: x, z, w (along x), d (along z), h, wall colour, roof colour, kind ('block' | 'court' | 'hall')
+// buildings: x, z, w (along x), d (along z), h, kind ('block' | 'court' | 'hall'); LEGO colours: c walls, r roof,
+// t trim (the plate bands, the parapet and its studs), f window frames, g ground floor, a shop awnings
 const BUILDINGS = [
   // west: the residence / hotel complex with courtyards (by the main stand)
-  { x: 8, z: -122, w: 44, d: 50, h: 18, c: C.white, r: C.lbg, kind: 'court' },
-  { x: -38, z: -128, w: 36, d: 40, h: 15, c: C.lbg, r: C.dbg, kind: 'court' },
-  { x: -48, z: -95, w: 18, d: 14, h: 27, c: C.white, r: C.dbg, kind: 'block' }, // the hotel tower
-  { x: -98, z: -158, w: 30, d: 32, h: 21, c: C.darkTan, r: C.dbg, kind: 'court' },
-  { x: -98, z: -112, w: 22, d: 18, h: 12, c: C.tan, r: C.dbg, kind: 'block' },
+  { x: 8, z: -122, w: 44, d: 50, h: 18, c: C.white, r: C.lbg, t: C.brightRed, f: C.dbg, kind: 'court' },
+  { x: -38, z: -128, w: 36, d: 40, h: 15, c: C.sandBlue, r: C.dbg, t: C.white, f: C.white, kind: 'court' },
+  { x: -48, z: -95, w: 18, d: 14, h: 27, c: C.white, r: C.dbg, t: C.brightBlue, f: C.dbg, a: C.brightBlue, kind: 'block' }, // the hotel tower
+  { x: -98, z: -158, w: 30, d: 32, h: 21, c: C.tan, r: C.dbg, t: C.reddishBrown, f: C.reddishBrown, kind: 'court' },
+  { x: -98, z: -112, w: 22, d: 18, h: 12, c: C.brightYellow, r: C.dbg, t: C.white, f: C.white, a: C.brightRed, kind: 'block' },
   // north-west: sports halls by ul. Reymonta
-  { x: 112, z: -150, w: 34, d: 26, h: 15, c: C.black, r: C.dbg, kind: 'block' },
-  { x: 120, z: -106, w: 16, d: 34, h: 9, c: C.sand, r: C.dbg, kind: 'hall' },
-  { x: 92, z: -104, w: 18, d: 22, h: 8, c: C.lbg, r: C.orange, kind: 'hall' },
-  { x: 54, z: -112, w: 20, d: 16, h: 10, c: C.tan, r: C.dbg, kind: 'block' },
+  { x: 112, z: -150, w: 34, d: 26, h: 15, c: C.black, r: C.dbg, t: C.medAzure, f: C.lbg, a: C.medAzure, kind: 'block' },
+  { x: 120, z: -106, w: 16, d: 34, h: 9, c: C.sandBlue, r: C.dbg, t: C.white, f: C.white, kind: 'hall' },
+  { x: 92, z: -104, w: 18, d: 22, h: 8, c: C.lbg, r: C.orange, t: C.orange, f: C.white, kind: 'hall' },
+  { x: 54, z: -112, w: 20, d: 16, h: 10, c: C.tan, r: C.dbg, t: C.darkRed, f: C.white, g: C.reddishBrown, a: C.darkGreen, kind: 'block' },
   // north-east corner of the park: the pavilion / club building
-  { x: 104, z: 86, w: 22, d: 26, h: 11, c: C.lbg, r: C.sand, kind: 'block' },
+  { x: 104, z: 86, w: 22, d: 26, h: 11, c: C.white, r: C.sandGreen, t: C.darkGreen, f: C.darkGreen, a: C.darkGreen, kind: 'block' },
   // across ul. Reymonta: university and student blocks
-  { x: 162, z: -228, w: 22, d: 30, h: 20, c: C.tan, r: C.dbg, kind: 'block' },
-  { x: 164, z: -170, w: 24, d: 28, h: 26, c: C.white, r: C.dbg, kind: 'block' },
-  { x: 160, z: -118, w: 18, d: 36, h: 17, c: C.darkRed, r: C.dbg, kind: 'block' },
-  { x: 166, z: -66, w: 26, d: 30, h: 30, c: C.lbg, r: C.dbg, kind: 'block' },
-  { x: 160, z: -18, w: 18, d: 40, h: 22, c: C.white, r: C.dbg, kind: 'block' },
-  { x: 170, z: 34, w: 30, d: 34, h: 34, c: C.sand, r: C.dbg, kind: 'block' },
-  { x: 162, z: 86, w: 20, d: 38, h: 24, c: C.tan, r: C.dbg, kind: 'block' },
-  { x: 168, z: 140, w: 28, d: 40, h: 28, c: C.white, r: C.dbg, kind: 'block' },
-  { x: 160, z: 196, w: 20, d: 34, h: 20, c: C.darkRed, r: C.dbg, kind: 'block' },
-  { x: 206, z: -120, w: 26, d: 50, h: 22, c: C.lbg, r: C.dbg, kind: 'court' },
-  { x: 210, z: -40, w: 24, d: 40, h: 36, c: C.white, r: C.dbg, kind: 'block' },
-  { x: 206, z: 40, w: 30, d: 44, h: 26, c: C.tan, r: C.dbg, kind: 'court' },
-  { x: 208, z: 120, w: 26, d: 40, h: 30, c: C.lbg, r: C.dbg, kind: 'block' },
-  { x: 236, z: -10, w: 20, d: 60, h: 18, c: C.darkTan, r: C.dbg, kind: 'block' },
-  { x: 240, z: 70, w: 22, d: 40, h: 22, c: C.white, r: C.dbg, kind: 'block' },
+  { x: 162, z: -228, w: 22, d: 30, h: 20, c: C.tan, r: C.dbg, t: C.reddishBrown, f: C.white, a: C.brightYellow, kind: 'block' },
+  { x: 164, z: -170, w: 24, d: 28, h: 26, c: C.white, r: C.dbg, t: C.brightRed, f: C.dbg, a: C.brightRed, kind: 'block' },
+  { x: 160, z: -118, w: 18, d: 36, h: 17, c: C.darkRed, r: C.dbg, t: C.tan, f: C.tan, a: C.tan, kind: 'block' },
+  { x: 166, z: -66, w: 26, d: 30, h: 30, c: C.lbg, r: C.dbg, t: C.brightBlue, f: C.white, a: C.brightBlue, kind: 'block' },
+  { x: 160, z: -18, w: 18, d: 40, h: 22, c: C.white, r: C.dbg, t: C.darkBlue, f: C.darkBlue, a: C.brightYellow, kind: 'block' },
+  { x: 170, z: 34, w: 30, d: 34, h: 34, c: C.nougat, r: C.dbg, t: C.white, f: C.white, a: C.brightRed, kind: 'block' },
+  { x: 162, z: 86, w: 20, d: 38, h: 24, c: C.tan, r: C.dbg, t: C.darkGreen, f: C.white, a: C.darkGreen, kind: 'block' },
+  { x: 168, z: 140, w: 28, d: 40, h: 28, c: C.white, r: C.dbg, t: C.brightYellow, f: C.dbg, a: C.brightYellow, kind: 'block' },
+  { x: 160, z: 196, w: 20, d: 34, h: 20, c: C.darkRed, r: C.dbg, t: C.white, f: C.white, a: C.brightBlue, kind: 'block' },
+  { x: 206, z: -120, w: 26, d: 50, h: 22, c: C.lbg, r: C.dbg, t: C.brightRed, f: C.white, kind: 'court' },
+  { x: 210, z: -40, w: 24, d: 40, h: 36, c: C.white, r: C.dbg, t: C.medAzure, f: C.medAzure, a: C.medAzure, kind: 'block' },
+  { x: 206, z: 40, w: 30, d: 44, h: 26, c: C.tan, r: C.dbg, t: C.reddishBrown, f: C.reddishBrown, kind: 'court' },
+  { x: 208, z: 120, w: 26, d: 40, h: 30, c: C.sandGreen, r: C.dbg, t: C.white, f: C.white, a: C.brightRed, kind: 'block' },
+  { x: 236, z: -10, w: 20, d: 60, h: 18, c: C.darkTan, r: C.dbg, t: C.tan, f: C.tan, a: C.darkGreen, kind: 'block' },
+  { x: 240, z: 70, w: 22, d: 40, h: 22, c: C.brightYellow, r: C.dbg, t: C.white, f: C.white, a: C.brightBlue, kind: 'block' },
   // far west, between the streets
-  { x: 96, z: -238, w: 30, d: 26, h: 16, c: C.lbg, r: C.dbg, kind: 'block' },
-  { x: -86, z: -236, w: 34, d: 28, h: 14, c: C.tan, r: C.brown, kind: 'block' },
-  { x: -40, z: -168, w: 16, d: 20, h: 9, c: C.white, r: C.dbg, kind: 'hall' },
+  { x: 96, z: -238, w: 30, d: 26, h: 16, c: C.lbg, r: C.dbg, t: C.brightRed, f: C.white, a: C.brightRed, kind: 'block' },
+  { x: -86, z: -236, w: 34, d: 28, h: 14, c: C.tan, r: C.brown, t: C.brightBlue, f: C.white, a: C.brightBlue, kind: 'block' },
+  { x: -40, z: -168, w: 16, d: 20, h: 9, c: C.white, r: C.dbg, t: C.brightRed, f: C.dbg, kind: 'hall' },
 ];
 
 // Park Jordana: round plaza with radial alleys, the ice rink, the water playground, paths
@@ -458,8 +419,7 @@ export class Surroundings {
     this.carSpots = [];
     this.treeSpots = [];
     const aniso = Math.min(8, maxAnisotropy);
-    this.tex = { stud: studTexture(aniso), brick: brickTexture(aniso), ...windowTextures(aniso) };
-    this.tex.windows = this.tex.map;
+    this.tex = { stud: studTexture(aniso), brick: brickTexture(aniso) };
 
     const b = new BrickBuilder();
     this._ground(b);
@@ -473,15 +433,8 @@ export class Surroundings {
     this.mats = {
       top: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.stud }),
       side: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.brick }),
-      win: new THREE.MeshLambertMaterial({
-        vertexColors: true,
-        map: this.tex.windows,
-        emissive: 0xffffff,
-        emissiveMap: this.tex.emissive,
-        emissiveIntensity: SURROUND.NIGHT_WINDOWS,
-      }),
     };
-    const mesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side, this.mats.win]);
+    const mesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side]);
     mesh.name = 'SurroundingsCity';
     mesh.receiveShadow = false;
     mesh.castShadow = false;
@@ -492,6 +445,7 @@ export class Surroundings {
     this._trees();
     this._cars();
     this._lamps();
+    this._buildingParts();
     this.group.traverse((o) => {
       o.matrixAutoUpdate = false;
       o.updateMatrix();
@@ -577,10 +531,10 @@ export class Surroundings {
             // bay line
             if (along) b.box(a - 1.3, rowC, 0.12, 4.4, y, 0.02, C.white, { top: 'smooth', sides: false });
             else b.box(rowC, a - 1.3, 4.4, 0.12, y, 0.02, C.white, { top: 'smooth', sides: false });
-            if (this.rnd() < 0.62) {
+            if (this.rnd() < SURROUND.PARK_FILL) {
               const x = along ? a : rowC;
               const z = along ? rowC : a;
-              this.carSpots.push({ x, z, y, rot: (along ? Math.PI / 2 : 0) + (dir > 0 ? 0 : Math.PI) });
+              this.carSpots.push({ x, z, y, rot: (along ? Math.PI / 2 : 0) + (dir > 0 ? 0 : Math.PI), park: true });
             }
           }
         }
@@ -662,31 +616,237 @@ export class Surroundings {
     }
   }
 
+  // -- the blocks, built like LEGO sets: brick walls with real window parts (frame, sill, mullion, glass), a plate
+  // band in the trim colour at every floor, shop windows with awnings on the ground floor, a one-stud parapet
+  // with real studs round the roof, roof boxes and tanks. Windows and studs are instanced (_buildingParts).
   _buildings(b) {
+    this.wins = []; // { x, y, z, yaw, sx, sy, frame, lit }
+    this.studs = []; // { x, y, z, color }
     for (const bd of BUILDINGS) {
       const { x, z, w, d, h } = bd;
-      // a plinth plate, then the walls (windows), the studded roof, a roof box or two
-      b.box(x, z, w + 2, d + 2, GY, 0.3, C.lbg, { top: 'stud' });
+      const y0 = GY + 0.3;
+      b.box(x, z, w + 2, d + 2, GY, 0.3, C.lbg, { top: 'stud' }); // the plinth plate
       if (bd.kind === 'court') {
         const t = Math.min(11, Math.min(w, d) * 0.32);
-        b.box(x - w / 2 + t / 2, z, t, d, GY + 0.3, h, bd.c, { sides: 'window', roof: bd.r });
-        b.box(x + w / 2 - t / 2, z, t, d, GY + 0.3, h, bd.c, { sides: 'window', roof: bd.r });
-        b.box(x, z - d / 2 + t / 2, w - 2 * t, t, GY + 0.3, h * 0.92, bd.c, { sides: 'window', roof: bd.r });
-        b.box(x, z + d / 2 - t / 2, w - 2 * t, t, GY + 0.3, h * 0.92, bd.c, { sides: 'window', roof: bd.r });
-        b.box(x, z, w - 2 * t, d - 2 * t, GY + 0.3, 0.12, C.grassDark, { top: 'stud', sides: false }); // courtyard
+        const wings = [
+          [x - w / 2 + t / 2, z, t, d, h],
+          [x + w / 2 - t / 2, z, t, d, h],
+          [x, z - d / 2 + t / 2, w - 2 * t, t, h - SURROUND.FLOOR_H],
+          [x, z + d / 2 - t / 2, w - 2 * t, t, h - SURROUND.FLOOR_H],
+        ];
+        const rects = wings.map(([cx, cz, ww, dd]) => [cx - ww / 2, cx + ww / 2, cz - dd / 2, cz + dd / 2]);
+        wings.forEach(([cx, cz, ww, dd, hh], i) => this._wing(b, bd, cx, cz, ww, dd, y0, hh, { others: rects.filter((_, j) => j !== i) }));
+        b.box(x, z, w - 2 * t, d - 2 * t, y0, 0.12, C.grassDark, { top: 'stud', sides: false }); // courtyard
         this.treeSpots.push({ x, z, s: 0.8, planted: true });
       } else if (bd.kind === 'hall') {
-        b.box(x, z, w, d, GY + 0.3, h, bd.c, { sides: 'brick', roof: bd.r });
-        b.box(x, z, w * 0.9, d * 0.9, GY + 0.3 + h, 0.6, bd.r, { roof: bd.r }); // roof step
-        // a band of windows high on the walls
-        b.box(x, z, w + 0.05, d + 0.05, GY + 0.3 + h * 0.55, h * 0.3, bd.c, { top: false, sides: 'window' });
+        // a sports hall: plain brick walls, one long row of wide windows, a stepped roof
+        b.box(x, z, w, d, y0, h, bd.c, { roof: bd.r });
+        b.box(x, z, w + 0.24, d + 0.24, y0 + h * 0.42 - 0.1, 0.2, bd.t ?? C.white, { top: 'smooth' });
+        this._facadeRow(x, z, w, d, y0 + h * 0.66, SURROUND.BAY_W * 1.7, 1.6, 1.15, bd.f ?? C.white, []);
+        this._parapet(b, x, z, w, d, y0 + h, bd.t ?? C.white);
+        b.box(x, z, w * 0.78, d * 0.78, y0 + h, 0.9, bd.r, { roof: bd.r }); // roof step
       } else {
-        b.box(x, z, w, d, GY + 0.3, 3.2, C.dbg, { top: false, sides: 'window' }); // ground floor
-        b.box(x, z, w, d, GY + 3.5, h - 3.2, bd.c, { sides: 'window', roof: bd.r });
-        if (h > 16) b.box(x + w * 0.15, z - d * 0.1, w * 0.35, d * 0.3, GY + 0.3 + h, 2.4, C.lbg, { roof: C.dbg }); // lift room
+        const top = this._wing(b, bd, x, z, w, d, y0, h, { shops: true });
+        this._roofKit(b, bd, x, z, w, d, top);
       }
       this.blockers.push({ rect: [x - w / 2 - 2, x + w / 2 + 2, z - d / 2 - 2, z + d / 2 + 2] });
     }
+  }
+
+  /** The four outward faces of an axis-aligned footprint: fn(ax, az, ux, uz, nx, nz, len). */
+  _faces(cx, cz, w, d, fn) {
+    const x0 = cx - w / 2;
+    const x1 = cx + w / 2;
+    const z0 = cz - d / 2;
+    const z1 = cz + d / 2;
+    fn(x0, z0, 1, 0, 0, -1, w);
+    fn(x0, z1, 1, 0, 0, 1, w);
+    fn(x0, z0, 0, 1, -1, 0, d);
+    fn(x1, z0, 0, 1, 1, 0, d);
+  }
+
+  /**
+   * One wing of a block: (a ground floor of shops,) floors of windows with a plate band between them, the
+   * studded parapet. others: footprints of the same building's other wings (no windows into them).
+   * Returns the height of the roof.
+   */
+  _wing(b, bd, cx, cz, w, d, y0, H, { others = [], shops = false } = {}) {
+    const F = SURROUND.FLOOR_H;
+    const BAY = SURROUND.BAY_W;
+    const G = shops ? 3.3 : 0;
+    const floors = Math.max(1, Math.round((H - G) / F));
+    const top = y0 + G + floors * F;
+    const trim = bd.t ?? C.white;
+    const frame = bd.f ?? C.white;
+    if (shops) b.box(cx, cz, w, d, y0, G, bd.g ?? C.dbg, { top: false });
+    b.box(cx, cz, w, d, y0 + G, floors * F, bd.c, { roof: bd.r });
+    // the plate bands (a little proud of the wall)
+    for (let f = shops ? 0 : 1; f < floors; f++) b.box(cx, cz, w + 0.24, d + 0.24, y0 + G + f * F - 0.1, 0.2, trim, { top: 'smooth' });
+    const inOther = (px, pz) => others.some(([a0, a1, b0, b1]) => px > a0 && px < a1 && pz > b0 && pz < b1);
+    this._faces(cx, cz, w, d, (ax, az, ux, uz, nx, nz, len) => {
+      const n = Math.floor((len - 0.6) / BAY);
+      if (n < 1) return;
+      const m0 = (len - n * BAY) / 2;
+      const yaw = Math.atan2(nx, nz);
+      for (let i = 0; i < n; i++) {
+        const s = m0 + (i + 0.5) * BAY;
+        const px = ax + ux * s;
+        const pz = az + uz * s;
+        if (inOther(px + nx * 0.6, pz + nz * 0.6)) continue;
+        for (let f = 0; f < floors; f++) {
+          this.wins.push({ x: px, z: pz, y: y0 + G + f * F + F * 0.5, yaw, sx: 1, sy: 1, frame, lit: this.rnd() < 0.5 });
+        }
+        if (shops) {
+          // a shop window under a striped awning (every other bay in the awning colour, the rest white)
+          this.wins.push({ x: px, z: pz, y: y0 + 1.45, yaw, sx: 1.55, sy: 1.25, frame: C.dbg, lit: this.rnd() < 0.7 });
+          const along = Math.abs(ux) > 0.5;
+          const aw = bd.a ?? trim;
+          const col = i % 2 ? (aw === C.white ? trim : C.white) : aw;
+          b.box(px + nx * 0.6, pz + nz * 0.6, along ? BAY * 0.9 : 1.2, along ? 1.2 : BAY * 0.9, y0 + 2.75, 0.24, col, { top: 'smooth' });
+        }
+      }
+    });
+    this._parapet(b, cx, cz, w, d, top, trim);
+    return top;
+  }
+
+  /** One row of windows round a footprint at height y (halls): bays of width bay, windows scaled sx, sy. */
+  _facadeRow(cx, cz, w, d, y, bay, sx, sy, frame, others) {
+    this._faces(cx, cz, w, d, (ax, az, ux, uz, nx, nz, len) => {
+      const n = Math.floor((len - 1) / bay);
+      if (n < 1) return;
+      const m0 = (len - n * bay) / 2;
+      const yaw = Math.atan2(nx, nz);
+      for (let i = 0; i < n; i++) {
+        const s = m0 + (i + 0.5) * bay;
+        const px = ax + ux * s;
+        const pz = az + uz * s;
+        if (others.some(([a0, a1, b0, b1]) => px > a0 && px < a1 && pz > b0 && pz < b1)) continue;
+        this.wins.push({ x: px, z: pz, y, yaw, sx, sy, frame, lit: this.rnd() < 0.6 });
+      }
+    });
+  }
+
+  /** A one-stud parapet, one brick high, round the roof; real studs on it (not on low-end devices). */
+  _parapet(b, cx, cz, w, d, y, color) {
+    const T = SURROUND.STUD;
+    const H = SURROUND.BRICK_H;
+    const topKind = this.low ? 'stud' : 'smooth';
+    b.box(cx, cz - d / 2 + T / 2, w, T, y, H, color, { top: topKind });
+    b.box(cx, cz + d / 2 - T / 2, w, T, y, H, color, { top: topKind });
+    b.box(cx - w / 2 + T / 2, cz, T, d - 2 * T, y, H, color, { top: topKind });
+    b.box(cx + w / 2 - T / 2, cz, T, d - 2 * T, y, H, color, { top: topKind });
+    if (this.low) return;
+    const sy = y + H;
+    for (let s = T / 2; s < w; s += T) {
+      this.studs.push({ x: cx - w / 2 + s, y: sy, z: cz - d / 2 + T / 2, color });
+      this.studs.push({ x: cx - w / 2 + s, y: sy, z: cz + d / 2 - T / 2, color });
+    }
+    for (let s = T * 1.5; s < d - T; s += T) {
+      this.studs.push({ x: cx - w / 2 + T / 2, y: sy, z: cz - d / 2 + s, color });
+      this.studs.push({ x: cx + w / 2 - T / 2, y: sy, z: cz - d / 2 + s, color });
+    }
+  }
+
+  /** Roof clutter on a block: the lift room, air-con boxes, a round water tank. */
+  _roofKit(b, bd, x, z, w, d, top) {
+    const r = this.rnd;
+    if (bd.h > 16) b.box(x + w * 0.15, z - d * 0.1, w * 0.35, d * 0.3, top, 2.4, C.lbg, { roof: C.dbg }); // lift room
+    const n = 1 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) {
+      const ax = x + (r() - 0.5) * (w - 5);
+      const az = z + (0.15 + r() * 0.3) * (d - 5) * (i % 2 ? 1 : -1);
+      b.box(ax, az, 2, 1.5, top, 1.2, C.lbg, { roof: C.white });
+      b.ring(ax, az, 0, 0.45, top + 1.2, 0.15, C.dbg, 10); // the fan
+    }
+    if (bd.h > 20 && r() < 0.7) {
+      const tx = x - w * 0.25;
+      const tz = z + d * 0.2;
+      b.ring(tx, tz, 0, 1.4, top, 2.6, C.reddishBrown, 14, 'stud');
+      b.ring(tx, tz, 0, 1.6, top + 2.6, 0.3, C.dbg, 14, 'stud');
+    }
+  }
+
+  // -- instanced building parts: window frames (colour per window), glass (dark / lit by night), roof studs
+  _buildingParts() {
+    const wins = this.wins || [];
+    const studs = this.studs || [];
+    // (indexed boxes: ~7k windows, keep the vertex count down)
+    const frameParts = [
+      boxAt(1.5, 0.16, 0.24, 0, 0.82, 0.06), // head
+      boxAt(1.8, 0.16, 0.42, 0, -0.86, 0.15), // sill
+      boxAt(0.16, 1.8, 0.24, -0.67, 0, 0.06),
+      boxAt(0.16, 1.8, 0.24, 0.67, 0, 0.06),
+    ];
+    if (!this.low) frameParts.push(boxAt(0.09, 1.56, 0.14, 0, 0, 0.06)); // mullion
+    const frameGeo = mergeGeometries(frameParts);
+    for (const g of frameParts) g.dispose();
+    const glassGeo = boxAt(1.22, 1.56, 0.04, 0, 0, 0.03);
+    const studGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.1, 8);
+    studGeo.translate(0, 0.05, 0);
+    const frameMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const glassMat = new THREE.MeshLambertMaterial({ color: C.glass });
+    const litMat = new THREE.MeshLambertMaterial({ color: C.glass, emissive: 0xffffff, emissiveIntensity: SURROUND.NIGHT_WINDOWS });
+    // lit windows: warm, white or a cool TV-blue (the instance colour tints the light, and the glass a little)
+    litMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        'vec3 totalEmissiveRadiance = emissive;',
+        'vec3 totalEmissiveRadiance = emissive;\n#ifdef USE_COLOR\ntotalEmissiveRadiance *= vColor.rgb;\n#endif'
+      );
+    };
+    litMat.customProgramCacheKey = () => 'city-lit-windows-1';
+    const tints = [0xffd9a0, 0xffd9a0, 0xffe9c8, 0xfff3e0, 0xbcd4ff];
+    const studMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const lit = wins.filter((wi) => wi.lit);
+    const dark = wins.filter((wi) => !wi.lit);
+    const frames = new THREE.InstancedMesh(frameGeo, frameMat, wins.length);
+    const glass = new THREE.InstancedMesh(glassGeo, glassMat, dark.length);
+    const glassLit = new THREE.InstancedMesh(glassGeo, litMat, lit.length);
+    const studMesh = new THREE.InstancedMesh(studGeo, studMat, studs.length);
+    frames.name = 'SurroundingsWindowFrames';
+    glass.name = 'SurroundingsWindowGlass';
+    glassLit.name = 'SurroundingsWindowGlassLit';
+    studMesh.name = 'SurroundingsRoofStuds';
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    const col = new THREE.Color();
+    const place = (wi) => {
+      q.setFromAxisAngle(up, wi.yaw);
+      p.set(wi.x, wi.y, wi.z);
+      sc.set(wi.sx, wi.sy, 1);
+      return m.compose(p, q, sc);
+    };
+    wins.forEach((wi, i) => {
+      frames.setMatrixAt(i, place(wi));
+      frames.setColorAt(i, col.set(wi.frame));
+    });
+    dark.forEach((wi, i) => glass.setMatrixAt(i, place(wi)));
+    lit.forEach((wi, i) => {
+      glassLit.setMatrixAt(i, place(wi));
+      glassLit.setColorAt(i, col.set(tints[Math.floor(this.rnd() * tints.length)]));
+    });
+    q.identity();
+    sc.set(1, 1, 1);
+    studs.forEach((st, i) => {
+      p.set(st.x, st.y, st.z);
+      studMesh.setMatrixAt(i, m.compose(p, q, sc));
+      studMesh.setColorAt(i, col.set(st.color));
+    });
+    for (const im of [frames, glass, glassLit, studMesh]) {
+      if (!im.count) continue;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.castShadow = false;
+      im.receiveShadow = false;
+      im.computeBoundingSphere();
+      this.group.add(im);
+    }
+    this.bparts = { frames, glass, glassLit, studs: studMesh, frameMat, glassMat, litMat, studMat };
+    this.wins = null;
+    this.studs = null;
   }
 
   _park(b) {
@@ -886,7 +1046,8 @@ export class Surroundings {
   // -- instanced cars: a body (colour per car) and a glass cabin
   _cars() {
     const max = this.low ? SURROUND.CARS_LOW : SURROUND.CARS;
-    const spots = this.carSpots.slice(0, max);
+    // (the car parks first: on a match day they are full; the kerbs get what is left)
+    const spots = [...this.carSpots.filter((c) => c.park), ...this.carSpots.filter((c) => !c.park)].slice(0, max);
     const bodyGeo = mergeBoxGeos([boxAt(2.1, 0.62, 1.1, 0, 0.42, 0), boxAt(0.5, 0.36, 1.16, 0.62, 0.18, 0), boxAt(0.5, 0.36, 1.16, -0.62, 0.18, 0)]);
     const cabGeo = boxAt(1.15, 0.5, 1.0, -0.1, 0.98, 0);
     const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -970,7 +1131,12 @@ export class Surroundings {
       this.lamps.poleMat.userData.base ??= this.lamps.poleMat.color.clone();
       this.lamps.poleMat.color.copy(this.lamps.poleMat.userData.base).multiplyScalar(wall);
     }
-    this.mats.win.emissiveIntensity = S.NIGHT_WINDOWS * (1 - k) + 0.02 * k;
+    const bp = this.bparts;
+    if (bp) {
+      for (const m of [bp.frameMat, bp.studMat]) m.color.setScalar(wall);
+      for (const m of [bp.glassMat, bp.litMat]) m.color.setHex(C.glass).multiplyScalar(wall);
+      bp.litMat.emissiveIntensity = S.NIGHT_WINDOWS * (1 - k) + 0.02 * k;
+    }
     if (this.lampMat) this.lampMat.emissiveIntensity = S.NIGHT_LAMPS * (1 - k) + S.DAY_LAMPS * k;
   }
 
@@ -985,6 +1151,10 @@ export class Surroundings {
       ...(this.cars?.mats || []),
       this.lamps?.poleMat,
       this.lampMat,
+      this.bparts?.frameMat,
+      this.bparts?.glassMat,
+      this.bparts?.litMat,
+      this.bparts?.studMat,
     ])
       m?.dispose();
     for (const t of Object.values(this.tex)) t?.dispose?.();

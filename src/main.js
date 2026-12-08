@@ -1225,6 +1225,7 @@ async function bootstrap() {
       audio,
       superShot,
       container: hudLayer,
+      getReferee: () => referee?.referee || null,
       isBusy: () =>
         Boolean(
           superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || foulCam?.active ||
