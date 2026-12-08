@@ -11,6 +11,7 @@ import {
   DIFFICULTY,
   MATCH_TIMINGS,
   GK_TUNING,
+  KEEPER_HANDS_ROOM,
   SHOT_TUNING,
   PASS_TUNING,
   PASS_FEEL_TUNING,
@@ -56,6 +57,7 @@ import {
   resetGoalkeeperState,
   settleGoalkeeperFall,
   stepGoalkeeperCatchFall,
+  keeperHoldsInHands,
 } from './ai.js';
 import { keeperCapsules, clearSaveState } from './gkSaves.js';
 import {
@@ -2552,6 +2554,42 @@ export class MatchEngine {
   }
 
   /**
+   * Room for a keeper with the ball in his hands (KEEPER_HANDS_ROOM): a rival (the human one too, the AI
+   * already keeps away, ai.js CASE 1b) inside the radius is eased out and loses the part of his run that
+   * points at the keeper, so the punt / throw cannot be blocked from point-blank range.
+   */
+  _keepRivalsOffKeeper(dt) {
+    const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
+    if (!owner || !keeperHoldsInHands(owner)) return;
+    const R = KEEPER_HANDS_ROOM.RADIUS;
+    const maxStep = KEEPER_HANDS_ROOM.PUSH_SPEED * dt;
+    for (const p of this.players) {
+      if (p.team === owner.team || p.scripted || p.sentOff) continue;
+      let dx = p.pos.x - owner.pos.x;
+      let dz = p.pos.z - owner.pos.z;
+      let d = Math.hypot(dx, dz);
+      if (d >= R) continue;
+      if (d < 1e-3) {
+        // right on top of him: out towards the rival's own end
+        dx = -teamAttackDir(p.team);
+        dz = 0;
+        d = 1;
+      }
+      const nx = dx / d;
+      const nz = dz / d;
+      const step = Math.min(R - d, maxStep);
+      p.pos.x += nx * step;
+      p.pos.z += nz * step;
+      const vIn = p.vel.x * nx + p.vel.z * nz;
+      if (vIn < 0) {
+        p.vel.x -= vIn * nx;
+        p.vel.z -= vIn * nz;
+        p.speed = Math.hypot(p.vel.x, p.vel.z);
+      }
+    }
+  }
+
+  /**
    * Swept ball-vs-keeper contact for this frame (before the ball is integrated, so a keeper on his line
    * gets first touch before goal detection). Every capsule of his current action (gkSaves.js keeperCapsules:
    * the dive, the boot out, the star's limbs, the body) is tested; the first one the ball meets on its path
@@ -3705,6 +3743,7 @@ export class MatchEngine {
 
     // Resolve player-player spacing & pitch clamping
     resolvePlayerCollisions(this.players);
+    this._keepRivalsOffKeeper(dt);
 
     // Step 3D ball physics (dribble magnetism or free 3D trajectory + posts + nets + OOB)
     if (this.setPieceLive) updateLiveSetPiece(this, dt);

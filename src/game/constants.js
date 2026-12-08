@@ -208,6 +208,14 @@ export const MATCH_TIMINGS = Object.freeze({
 // GAMEPLAY TUNING (goalkeepers, shooting, passing, feel). All distances in pitch units, times in seconds.
 // GK rating norm = clamp((gk - 60) / 35, 0, 1) + difficulty bonus.
 // ---------------------------------------------------------------------------
+// A keeper with the ball in his hands gets room: no rival may stand closer than RADIUS (a striker parked
+// right in front of him used to block the punt / throw and the rebound went in). Anyone inside is eased
+// out at PUSH_SPEED, so it is a wall you slide along, not a teleport.
+export const KEEPER_HANDS_ROOM = Object.freeze({
+  RADIUS: 6.0,
+  PUSH_SPEED: 11,
+});
+
 export const GK_TUNING = Object.freeze({
   // Reaction delay after the shot is struck: lerp(REACT_SLOW, REACT_FAST, norm) / difficulty.gkReactionMult
   REACT_SLOW: 0.27,
