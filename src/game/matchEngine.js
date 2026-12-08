@@ -166,6 +166,10 @@ export class MatchEngine {
       red: this.input,
       blue: inputs?.blue || null,
     };
+    // MECZ WE DWÓCH (local 2P, setLocalVersus): both teams human on this computer, each on its own pad
+    // or phone; the single-player extras (super shots, the rival's, SMOCZYCA, duels...) stay off
+    this.localVersus = false;
+    this._versusInput = null;
 
     this.phase = 'idle'; // 'idle' | 'kickoff' | 'playing' | 'set_piece' | 'goal' | 'halftime' | 'fulltime'
     this.phaseTimer = 0;
@@ -261,15 +265,63 @@ export class MatchEngine {
 
   pollInput(dt = 0.016) {
     this.input.pollGamepad(dt);
+    if (!this.localVersus) return;
+    this.inputs.blue?.pollGamepad(dt);
+    // a player's pad unplugged / phone dropped mid-match: the match waits on the pause menu
+    if (this.paused || this.phase === 'idle' || this.phase === 'fulltime') return;
+    for (const t of this.humanTeams) {
+      if (this.getInput(t)?.gamepadState?.connected) continue;
+      this.togglePause(true);
+      this._emitEvent({ type: 'pad_lost', team: t });
+      return;
+    }
   }
 
-  rumble(opts) {
-    this.input.rumble(opts);
+  /**
+   * MECZ WE DWÓCH: devices = { red, blue } pad indices (listGamepads(); a phone is 90 / 91): both teams
+   * human, each controller bound to its device, the keyboard only pauses. null = one player again.
+   */
+  setLocalVersus(devices) {
+    if (devices && Number.isInteger(devices.red) && Number.isInteger(devices.blue)) {
+      if (!this._versusInput) {
+        const cb = this.callbacks;
+        this._versusInput = new InputController({
+          keyboard: 'off',
+          onCameraToggle: () => cb.onCameraToggle?.(),
+          onPauseToggle: () => (typeof cb.onPauseToggle === 'function' ? cb.onPauseToggle() : this.togglePause()),
+          onUiNav: (nav) => cb.onUiNav?.(nav),
+        });
+      }
+      this.input.bindDevice(devices.red, { keyboard: 'pause' });
+      this._versusInput.bindDevice(devices.blue, { keyboard: 'off' });
+      this._versusInput.setScreenBasis(this.input.screenBasis);
+      this.inputs.blue = this._versusInput;
+      this.humanTeams = ['red', 'blue'];
+      this.localVersus = true;
+      return;
+    }
+    if (!this.localVersus) return;
+    this.localVersus = false;
+    this.humanTeams = ['red'];
+    this._versusInput?.setInMatch(false);
+    this._versusInput?.bindDevice(-1, { keyboard: 'off' }); // no device at all until the next match
+    this.inputs.blue = null;
+    this.input.unbindDevice();
+  }
+
+  /** team: that player's pad only (MECZ WE DWÓCH); no team = every human's pad. */
+  rumble(opts, team = null) {
+    if (!this.localVersus) {
+      this.input.rumble(opts);
+      return;
+    }
+    for (const t of team ? [team] : this.humanTeams) this.getInput(t)?.rumble(opts);
   }
 
   /** Forward the match camera's screen->world XZ basis so input stays screen-relative. */
   setScreenBasis(basis) {
     this.input.setScreenBasis(basis);
+    if (this.localVersus) this.inputs.blue?.setScreenBasis(basis);
   }
 
   getGamepadInfo() {
@@ -490,6 +542,7 @@ export class MatchEngine {
       inp?.setInMatch?.(false);
       inp?.setPaused?.(false);
     }
+    this.setLocalVersus(null); // MECZ WE DWÓCH ends with the match: the menus are one player's again
     this._emitStateChange();
   }
 
@@ -504,6 +557,7 @@ export class MatchEngine {
     if (next === this.paused) return this.paused;
     this.paused = next;
     this.input.setPaused(this.paused);
+    if (this.localVersus) this.inputs.blue?.setPaused(this.paused);
     if (this.paused) {
       this._resetShotCharge();
     }
@@ -2366,7 +2420,7 @@ export class MatchEngine {
         updateSweetSpot(ch, active, inp.isFinesseHeld?.()); // IDEALNY MOMENT STRZAŁU (shotSweetSpot.js)
 
         // Full charge near the box with a full SUPER meter -> the super shot takes over (human only)
-        if (ch.value >= 1 && inp.isShootHeld() && this.onFullCharge?.(active)) {
+        if (ch.value >= 1 && inp.isShootHeld() && !this.localVersus && this.onFullCharge?.(active)) {
           this._resetShotCharge(team);
           return;
         }
@@ -2522,7 +2576,7 @@ export class MatchEngine {
       // (a fresh press wins over a remembered one)
       const wantSlide = tacklePressed ? Boolean(actions.lobPressed) : track.tackle.slide;
       track.tackle = null;
-      if (owner && owner.team !== active.team && this.onSuperTackle?.(active, owner)) {
+      if (owner && owner.team !== active.team && !this.localVersus && this.onSuperTackle?.(active, owner)) {
         return;
       }
       let dirX = move.active ? move.x : Math.sin(active.yaw);
@@ -3401,6 +3455,7 @@ export class MatchEngine {
   _finishMatch() {
     this.phase = 'fulltime';
     this.input.setInMatch(false);
+    if (this.localVersus) this.inputs.blue?.setInMatch(false);
     const so = shootoutSnapshot(this.shootout);
     this._emitEvent({
       type: 'fulltime',
@@ -3892,6 +3947,7 @@ export class MatchEngine {
       })),
       controlledId: this.controlledIds.red,
       controlledIds: { red: this.controlledIds.red, blue: this.controlledIds.blue },
+      localVersus: this.localVersus, // MECZ WE DWÓCH: the camera keeps to the ball (no one player favoured)
       passTargetIds: { red: this.passTargetIds.red, blue: this.passTargetIds.blue },
       shotCharge: this._charge.red.value,
       shotCharges: { red: this._charge.red.value, blue: this._charge.blue.value },

@@ -825,7 +825,7 @@ export class LegoNightWorld {
     const vx = to.x - from.x;
     const vz = to.z - from.z;
     const vv = vx * vx + vz * vz || 1;
-    const followId = (matchState.players || []).find((p) => p.isControlled || p.id === matchState.controlledId)?.id;
+    const followId = matchState.localVersus ? null : (matchState.players || []).find((p) => p.isControlled || p.id === matchState.controlledId)?.id;
     for (const p of matchState.players || []) {
       if (p.id === followId || p.hidden || !p.pos) continue;
       const t = ((p.pos.x - from.x) * vx + (p.pos.z - from.z) * vz) / vv;

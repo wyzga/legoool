@@ -1814,7 +1814,7 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
       // SUPER RZUT WOLNY: the bar held full with the three SUPER stars lit is the super free kick instead of the
       // over-hit. The hook decides (stars, the side): offline the local red SuperShot's (superFreeKick.js), online
       // the server's director (server/superDirector.js, both players).
-      if (k.power >= 1 && sp.type === 'free_kick' && !sp.shootout && takerInp.isShootHeld() && engine.onSuperFreeKick?.(taker, sp)) {
+      if (k.power >= 1 && sp.type === 'free_kick' && !sp.shootout && takerInp.isShootHeld() && !engine.localVersus && engine.onSuperFreeKick?.(taker, sp)) {
         return;
       }
       const release = actions.shootReleased || !takerInp.isShootHeld() || k.overT >= T.OVERHOLD_SEC;
@@ -1838,7 +1838,7 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
   if (!sp.aiPlan) sp.aiPlan = sp.type === 'penalty' ? aiPenaltyPlan() : aiFreeKickPlan(engine, sp, taker);
   if (sp.readyElapsed >= sp.aiTakeAt) {
     // SUPER RZUT WOLNY: the AI's super shot may take this one instead (asked once per free kick; rivalSuperShot.js)
-    if (sp.type === 'free_kick' && !sp.shootout && !sp.superFkAsked && engine.onAiSuperFreeKick) {
+    if (sp.type === 'free_kick' && !sp.shootout && !sp.superFkAsked && engine.onAiSuperFreeKick && !engine.localVersus) {
       sp.superFkAsked = true;
       if (engine.onAiSuperFreeKick(taker, sp)) return;
     }

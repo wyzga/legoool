@@ -179,6 +179,18 @@ export const DIFFICULTY = Object.freeze({
   }),
 });
 
+// MECZ WE DWÓCH (two players on one computer): the same level for both sides, no AI-rival bonuses (the
+// online match's PVP_DIFFICULTY in server/room.js; both teams' AI mates run at the red side's 0.98, ai.js)
+export const VERSUS_DIFFICULTY = Object.freeze({
+  ...DIFFICULTY.normal,
+  id: 'normal',
+  gkSkillBonus: 0,
+  redGkSkillBonus: 0,
+  gkReactionMult: 1.0,
+  aiSpeedMult: 0.98,
+  gkLongShotAssist: 0.5,
+});
+
 export const MATCH_TIMINGS = Object.freeze({
   MAX_DT: 0.05,
   SHOT_CHARGE_DURATION: 0.65,

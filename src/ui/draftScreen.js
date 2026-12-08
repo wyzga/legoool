@@ -87,6 +87,7 @@ export class DraftScreen {
     this.halfDurationSec = 120;
     this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | variable | random (resolved at kickoff)
     this.daytime = 'night'; // Pora: night | day (a late afternoon)
+    this.players = 1; // Wiślacki mecz: 1 = against the computer | 2 = MECZ WE DWÓCH (two pads / two phones)
     this.drawRule = 'pens'; // Remis (friendly): 'draw' stays a draw | 'pens' penalty shootout (shootout.js)
     this.noticeText = '';
     this.noticeTone = '';
@@ -430,6 +431,7 @@ export class DraftScreen {
       weatherChoice: this.weatherChoice,
       daytime: this.daytime,
       shootout: this.drawRule === 'pens',
+      players: this.isFortress ? 1 : this.players,
     });
   }
 
@@ -471,6 +473,12 @@ export class DraftScreen {
     }
 
     if (this.isFortress && (nav.lb || nav.rb)) return;
+
+    if (nav.select && !this.isFortress) {
+      this.players = this.players === 2 ? 1 : 2; // Back / Share: 1 or 2 players
+      this.render();
+      return;
+    }
 
     if (nav.lb) {
       if (this.activeTeam !== 'red') {
@@ -564,6 +572,12 @@ export class DraftScreen {
 
     if (action === 'set-difficulty') {
       this.difficulty = target.dataset.value || 'normal';
+      this.render();
+      return;
+    }
+
+    if (action === 'set-players') {
+      this.players = this.players === 2 ? 1 : 2;
       this.render();
       return;
     }
@@ -751,7 +765,7 @@ export class DraftScreen {
       : null;
     const teamName = this.isFortress ? TEAM_NAMES[team].short || TEAM_NAMES[team].full : TEAM_NAMES[team].full;
     const visitors = this.isFortress && team === 'blue';
-    const roleLabel = this.isFortress ? (visitors ? t('Goście') : t('Ty')) : TEAM_ROLE[team];
+    const roleLabel = this.isFortress ? (visitors ? t('Goście') : t('Ty')) : this.players === 2 ? t('Gracz') : TEAM_ROLE[team];
 
     const slotsHtml = SLOT_ROLES.map((role) => {
       const player = list[role.index];
@@ -985,6 +999,10 @@ export class DraftScreen {
     const halfHtml = segButtons(HALF_DURATIONS, 'set-half', (h) => this.halfDurationSec === h.sec, (h) => h.sec);
     // a level friendly: penalty shootout or a draw (one toggle in the footer, beside the start button)
     const pensOn = this.drawRule === 'pens';
+    const two = !this.isFortress && this.players === 2;
+    const playersHtml = this.isFortress
+      ? ''
+      : `<button type="button" class="fortress-entry-btn draft-players-btn ${two ? 'is-two' : ''}" data-action="set-players" aria-pressed="${two}" title="${two ? t('Mecz we dwóch: pad na pad albo telefon na telefon (kliknij: gra z komputerem)') : t('Gra z komputerem (kliknij: mecz we dwóch)')}">${icon('pad')}<span>${two ? t('2 graczy') : t('1 gracz')}</span><span class="pad-only">${this._pad('back')}</span></button>`;
     const drawHtml = this.isFortress
       ? ''
       : `<button type="button" class="fortress-entry-btn draft-pens-btn ${pensOn ? 'is-on' : ''}" data-action="set-draw" data-value="${pensOn ? 'draw' : 'pens'}" aria-pressed="${pensOn}" title="${pensOn ? t('Remis rozstrzygną rzuty karne (kliknij: remis zostaje)') : t('Remis zostaje remisem (kliknij: rzuty karne)')}"><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pensOn ? '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>' : '<path d="M5 10h10"/>'}</svg><span>${pensOn ? t('Remis: karne') : t('Remis: bez karnych')}</span></button>`;
@@ -1032,8 +1050,8 @@ export class DraftScreen {
 
         <div class="draft-settings">
           ${
-            this.isFortress
-              ? '' // Twierdza: the series level is picked in its hub before match 1
+            this.isFortress || two
+              ? '' // Twierdza: the series level is picked in its hub before match 1; two players: one level for both
               : `<div class="setting-group">
             <span class="setting-label" id="draft-lbl-level">${t('Poziom')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-level">${difficultyHtml}</div>
@@ -1120,6 +1138,7 @@ export class DraftScreen {
           <span class="hint-item">${this._pad('a')}<span>${t('Dodaj')}</span></span>
           <span class="hint-item">${this._pad('b')}<span>${t('Zdejmij ostatniego')}</span></span>
         </div>
+        ${playersHtml}
         ${drawHtml}
         ${
           // (Twierdza Reymonta opens from the start menu only: no shortcut in Wiślacki mecz)

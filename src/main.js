@@ -5,7 +5,8 @@ import { MatchEngine } from './game/matchEngine.js';
 import { MatchAudio } from './game/audio.js';
 import { MenuMusic } from './game/menuMusic.js';
 import { announceGoal } from './game/announcer.js';
-import { pickAutoSquads } from './game/constants.js';
+import { pickAutoSquads, VERSUS_DIFFICULTY } from './game/constants.js';
+import { SideSelect } from './ui/sideSelect.js';
 import { DraftScreen } from './ui/draftScreen.js';
 import { StartScreen } from './ui/startScreen.js';
 import { MatchHud } from './ui/matchHud.js';
@@ -353,19 +354,32 @@ async function bootstrap() {
       if (typeof audio?.handleMatchEvent === 'function') {
         audio.handleMatchEvent(eventObj);
       }
-      superShot?.handleEvent(eventObj); // SUPER stars for ball wins
-      hyperShot?.handleEvent(eventObj); // HIPER: new ball flights, woodwork during its cinematic
-      rivalShot?.handleEvent(eventObj); // blue SUPER stars (ball wins), keeper stars (our saves)
-      superTackle?.handleEvent(eventObj); // SUPER ODBIÓR: cyan shields for attacking play (skills, shots)
+      // MECZ WE DWÓCH: the super powers, the rival's shots and the scuffle are one player's extras (off)
+      const versus = Boolean(engine?.localVersus);
+      // whose feedback: one player = red; two players = the team of the event (each has a pad)
+      const mineTeam = (team) => (versus ? (team === 'blue' ? 'blue' : 'red') : 'red');
+      const isMine = (team) => team === 'red' || (versus && team === 'blue');
+      if (!versus) {
+        superShot?.handleEvent(eventObj); // SUPER stars for ball wins
+        hyperShot?.handleEvent(eventObj); // HIPER: new ball flights, woodwork during its cinematic
+        rivalShot?.handleEvent(eventObj); // blue SUPER stars (ball wins), keeper stars (our saves)
+        superTackle?.handleEvent(eventObj); // SUPER ODBIÓR: cyan shields for attacking play (skills, shots)
+      }
       rainbowCam?.handleEvent(eventObj); // a tęcza that wrong-foots the defender -> film camera slow motion
       if (eventObj?.type === 'foul') rainbowCam?.cancel?.();
       foulCam?.handleEvent(eventObj); // slow-mo close-up + popped-off LEGO limb on fouls
       // a penalty foul may go to the VAR (then no scuffle: the restart is held for the review)
       const varTook = varReview?.handleEvent(eventObj);
-      if (!varTook) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
+      if (!varTook && !versus) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       hapticsForEvent(eventObj, 'red'); // the phone buzzes (the pad rumbles in the switch below)
+      if (type === 'pad_lost') {
+        matchHud?.showToast(
+          eventObj.team === 'blue' ? t('Niebiescy: pad rozłączony. Podłącz go i wznów mecz.') : t('Czerwoni: pad rozłączony. Podłącz go i wznów mecz.'),
+          3600
+        );
+      }
       // PRAWIE GOL: hard woodwork / off the line -> micro hit-stop, white chips, camera jolt, two pulses
       // (not inside a super / hiper shot's film: it has its own)
       const nearMiss = nearMissOf(eventObj);
@@ -414,13 +428,13 @@ async function bootstrap() {
           matchHud?.showToast(t('Klepka!'), 1200);
           break;
         case 'doping':
-          dopingFeedback(eventObj, 'red');
+          dopingFeedback(eventObj, mineTeam(eventObj.team));
           break;
         case 'tactic':
-          tacticFeedback(eventObj, 'red');
+          tacticFeedback(eventObj, mineTeam(eventObj.team));
           break;
         case 'aerial':
-          aerialFeedback(eventObj, 'red');
+          aerialFeedback(eventObj, mineTeam(eventObj.team));
           break;
         case 'shootout_start':
         case 'shootout_kick':
@@ -443,40 +457,42 @@ async function bootstrap() {
           matchHud?.showToast(eventObj?.spectacular ? t('Co za parada bramkarza!') : t('Parada bramkarza'), 1450);
           break;
         case 'shot':
-          if (eventObj?.perfect && eventObj.team === 'red') perfectShotFeedback();
+          if (eventObj?.perfect && isMine(eventObj.team)) perfectShotFeedback();
           if ((eventObj?.power ?? 0) >= 0.72) {
             world?.ballVisual?.triggerKickSpark?.(eventObj?.pos, eventObj.power, eventObj.team);
           }
-          if (eventObj?.team === 'red' && eventObj.volleyPerfect) {
-            engine?.rumble?.({ ...GOLDEN_VOLLEY_HAPTICS.rumble }); // ZŁOTY WOLEJ: one short hard hit
-          } else if (eventObj?.team === 'red' && (eventObj?.power ?? 0) >= 0.45) {
+          if (isMine(eventObj?.team) && eventObj.volleyPerfect) {
+            engine?.rumble?.({ ...GOLDEN_VOLLEY_HAPTICS.rumble }, eventObj.team); // ZŁOTY WOLEJ: one short hard hit
+          } else if (isMine(eventObj?.team) && (eventObj?.power ?? 0) >= 0.45) {
             // the pad kicks with the strike: a placed shot taps, a thunderbolt thumps (the event's power
             // starts at 0.55; super / hyper shots keep their own rumble)
             const k =
               eventObj.kind === 'super' || eventObj.kind === 'hyper' ? 0.27 : Math.min(1, Math.max(0, (eventObj.power - 0.55) / 0.4));
-            engine?.rumble?.({ duration: 80 + 110 * k, strong: 0.28 + 0.52 * k, weak: 0.26 + 0.34 * k });
+            engine?.rumble?.({ duration: 80 + 110 * k, strong: 0.28 + 0.52 * k, weak: 0.26 + 0.34 * k }, eventObj.team);
           }
           break;
         case 'tackle':
           if (eventObj?.success) {
             world?.triggerPlayerExpression?.(eventObj?.playerId, 'joy', eventObj?.slide ? 0.95 : 0.65);
             if (eventObj?.fromId) world?.triggerPlayerExpression?.(eventObj.fromId, 'wince', 0.75);
-            if (eventObj?.team === 'red') {
+            if (isMine(eventObj?.team)) {
               engine?.rumble?.(
                 eventObj?.slide
                   ? { duration: 155, strong: 0.55, weak: 0.65 }
-                  : { duration: 105, strong: 0.32, weak: 0.42 }
+                  : { duration: 105, strong: 0.32, weak: 0.42 },
+                eventObj.team
               );
             }
           }
           break;
         case 'interception':
           world?.triggerPlayerExpression?.(eventObj?.playerId, 'joy', 0.7);
-          if (eventObj?.team === 'red') {
+          if (isMine(eventObj?.team)) {
             engine?.rumble?.(
               eventObj?.sliding
                 ? { duration: 135, strong: 0.46, weak: 0.56 }
-                : { duration: 85, strong: 0.28, weak: 0.36 }
+                : { duration: 85, strong: 0.28, weak: 0.36 },
+              eventObj.team
             );
           }
           break;
@@ -602,6 +618,9 @@ async function bootstrap() {
     const startMatchWithConfig = (rawConfig) => {
       const config = rawConfig?.mode === 'fortress' ? fortressConfig(rawConfig) : { ...rawConfig, mode: 'friendly' };
       if (!config) return;
+      // MECZ WE DWÓCH: { red, blue } devices from WYBÓR STRON; one level for both sides
+      if (config.mode !== 'friendly' || !config.versus) config.versus = null;
+      else config.difficulty = VERSUS_DIFFICULTY;
       lastMatchConfig = config;
       fortressRecorded = false;
       if (config.mode === 'fortress') {
@@ -757,6 +776,9 @@ async function bootstrap() {
       playCuesHud?.hide();
       matchStats?.reset();
       setPieceHud?.reset();
+      // MECZ WE DWÓCH: each team's controller on its own pad / phone (null = one player v the computer)
+      engine.setLocalVersus(config.versus || null);
+      document.body.classList.toggle('local-versus', Boolean(config.versus));
       engine.startMatch({
         redSquad: config.redSquad,
         blueSquad: config.blueSquad,
@@ -1048,6 +1070,30 @@ async function bootstrap() {
       menuMusic?.start();
     };
 
+    // MECZ WE DWÓCH: before a two-player friendly each pad / phone picks its side (WYBÓR STRON)
+    const sideSelect = new SideSelect({
+      onDone: (devices) => {
+        appMode = 'draft';
+        const cfg = pendingVersusConfig;
+        pendingVersusConfig = null;
+        if (cfg) startMatchWithConfig({ ...cfg, versus: devices });
+      },
+      onCancel: () => {
+        appMode = 'draft';
+        pendingVersusConfig = null;
+      },
+    });
+    let pendingVersusConfig = null;
+    function requestMatchStart(config) {
+      if (config?.players === 2 && config.mode !== 'fortress') {
+        pendingVersusConfig = config;
+        appMode = 'side_select'; // the overlay reads every pad itself; the menus stay quiet meanwhile
+        sideSelect.show();
+        return;
+      }
+      startMatchWithConfig(config);
+    }
+
     // Live 3D minifigs instead of the portrait photos (draft, HUD, goal pop-up); null = photos stay
     initLiveMinifigs({ factory: world.playerFactory, audio, ballModel: world.ballVisual?.ballModel });
 
@@ -1055,7 +1101,7 @@ async function bootstrap() {
       roster,
       gkManifest,
       pickAutoSquads,
-      onStartMatch: startMatchWithConfig,
+      onStartMatch: requestMatchStart,
       onToggleMute: onSoundButton,
       onOpenFortress: () => showFortress('hub'),
       onFortressBack: () => showFortress('hub'),
@@ -1447,6 +1493,8 @@ async function bootstrap() {
       matchHud.show();
       pingBadgeEl?.classList.add('is-on');
 
+      engine.setLocalVersus(null);
+      document.body.classList.remove('local-versus');
       engine.input.setInMatch(true);
       engine.input.setPaused(false);
       engine.input.reset();
@@ -1792,18 +1840,21 @@ async function bootstrap() {
         // super / hiper shot, super tackle & foul slow motion: the engine and the minifigs run at their time scale
         const paused = Boolean(engine.paused);
         const fxDt = paused ? 0 : dt;
-        const ssScale = superShot ? superShot.preUpdate(dt) : 1;
-        const hsScale = hyperShot ? hyperShot.preUpdate(dt) : 1;
-        const rsScale = rivalShot ? rivalShot.preUpdate(dt) : 1;
+        // MECZ WE DWÓCH: super / hiper / the rival's shots, SUPER ODBIÓR, SMOCZYCA, the duels and the
+        // scuffle are built for one player against the computer: off (the engine skips its hooks too)
+        const solo = !engine.localVersus;
+        const ssScale = superShot && solo ? superShot.preUpdate(dt) : 1;
+        const hsScale = hyperShot && solo ? hyperShot.preUpdate(dt) : 1;
+        const rsScale = rivalShot && solo ? rivalShot.preUpdate(dt) : 1;
         const fcScale = foulCam ? foulCam.preUpdate(fxDt) : 1;
-        const stScale = (superTackle ? superTackle.preUpdate(dt) : 1) * (rainbowCam ? rainbowCam.preUpdate(dt) : 1) * fcScale;
-        const duScale = duels ? duels.preUpdate(fxDt) : 1; // SAM NA SAM / RATUNEK NA LINII slow motion
+        const stScale = (superTackle && solo ? superTackle.preUpdate(dt) : 1) * (rainbowCam ? rainbowCam.preUpdate(dt) : 1) * fcScale;
+        const duScale = duels && solo ? duels.preUpdate(fxDt) : 1; // SAM NA SAM / RATUNEK NA LINII slow motion
         // SMOCZYCA: the engine stands still (0) while its window is open and its film places everybody
-        const smScale = smoczyca ? smoczyca.preUpdate(dt) : 1;
+        const smScale = smoczyca && solo ? smoczyca.preUpdate(dt) : 1;
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
         const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale * smScale;
         microHitStop.update(fxDt);
-        scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
+        if (solo) scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
         varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
         if (!replay?.preUpdate(simDt, dt)) engine.update(simDt);
@@ -1812,21 +1863,26 @@ async function bootstrap() {
         replay?.record(state, simDt);
         varReview?.record(state, simDt);
         matchStats?.update(state, simDt);
-        superShot?.update(state, fxDt);
-        hyperShot?.update(state, fxDt);
-        rivalShot?.update(state, fxDt);
-        // (SMOCZYCA's film: its scripted passes earn no shields / KRAKOSKA PIŁKA)
-        if (!smoczyca?.active) superTackle?.update(state, fxDt);
+        if (solo) {
+          superShot?.update(state, fxDt);
+          hyperShot?.update(state, fxDt);
+          rivalShot?.update(state, fxDt);
+          // (SMOCZYCA's film: its scripted passes earn no shields / KRAKOSKA PIŁKA)
+          if (!smoczyca?.active) superTackle?.update(state, fxDt);
+        }
         rainbowCam?.update(state, fxDt);
-        duels?.update(state, fxDt, simDt);
-        smoczyca?.update(state, fxDt);
+        if (solo) {
+          duels?.update(state, fxDt, simDt);
+          smoczyca?.update(state, fxDt);
+        }
         // the gap between slow-motion sequences (sequenceGap.js): the play clock of the last one running
         trackSequences(
           engine,
           Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || duels?.active || scuffle?.active || varReview?.active)
         );
         foulCam?.update(state, fxDt);
-        if (!smoczyca?.active) passCombo?.update(state, 'red');
+        // KRAKOSKA PIŁKA: one player = red's passes; two players = the side on the ball (the chain resets when it changes)
+        if (!smoczyca?.active) passCombo?.update(state, solo ? 'red' : passCombo._prevTeam || 'red');
         celebrations?.update(state, fxDt);
         audio?.updateMatch?.(state, 'red'); // "Che sera sera" late in the second half when we lead
         weatherShift.update(state, fxDt); // Zmienna pogoda: changes start on the match clock, blend over seconds of play
@@ -1850,7 +1906,9 @@ async function bootstrap() {
         world.volleyRingLead = 0; // (offline: the picture is the engine)
         world.volleyRingTeam = null;
         world.syncState(replayView || varView || state, dt);
-        if (!replayView && !varView) setPieceHud?.update(state, fxDt);
+        // MECZ WE DWÓCH: the set piece is framed for its taker's side (each side has its player)
+        const spState = solo ? state : { ...state, myTeam: state.setPiece?.team || state.spQte?.att || state.spQte?.team || 'red' };
+        if (!replayView && !varView) setPieceHud?.update(spState, fxDt);
         matchHud.update(state);
         playCuesHud?.update(
           replayView || varView || paused ? null : state,
@@ -1866,7 +1924,7 @@ async function bootstrap() {
         const opaqueMenu =
           (appMode === 'menu' && startScreen?.visible && !startScreen.stadiumPeek) ||
           (appMode === 'online_lobby' && onlineScreen?.visible) ||
-          appMode === 'draft' || // the draft and Twierdza have their own static backdrop
+          appMode === 'draft' || appMode === 'side_select' || // the draft and Twierdza have their own static backdrop
           appMode === 'fortress';
         if (!opaqueMenu) world.syncState(null, dt);
         touchControls?.update(null);

@@ -220,4 +220,12 @@ export default {
   'Nowy w szybkich meczach': 'New to quick matches',
   'Ile szybkich meczów dograł do końca': 'How many quick matches they played to the end',
   'Kończy {rel}% meczów': 'Finishes {rel}% of matches',
+
+  // --- TELEFON JAKO PAD: two phones (MECZ WE DWÓCH)
+  'Telefon {n}': 'Phone {n}',
+  'Telefony jako pady': 'Phones as controllers',
+  'Każdy gracz skanuje swój kod QR aparatem telefonu. Telefony nie muszą być w tej samej sieci co komputer.': 'Each player scans their own QR code with the phone camera. The phones do not have to be on the same network as the computer.',
+  'Mecz we dwóch: w meczu towarzyskim wybierz 2 GRACZY, a przed pierwszym gwizdkiem każdy wybiera swoją drużynę.': 'Two-player match: pick 2 PLAYERS in a friendly, and before kick-off each player picks a team.',
+  'Drugi telefon': 'Second phone',
+  'Rozłącz telefony': 'Disconnect the phones',
 };

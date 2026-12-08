@@ -1,0 +1,412 @@
+/* ==========================================================================
+   MECZ WE DWÓCH: WYBÓR STRON (src/ui/sideSelect.js). The menu panels' style: three columns
+   (CZERWONI · devices · NIEBIESCY), a card per pad / phone that slides between them
+   ========================================================================== */
+.sds-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 3vw, 40px);
+  background: rgba(4, 12, 29, 0.8);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  font-family: var(--font);
+  animation: sds-fade 0.2s var(--ease-out, ease-out) both;
+}
+
+@keyframes sds-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.sds-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 4px solid var(--red);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05) 0 30%, rgba(0, 0, 0, 0.12) 34%, transparent 38%) 0 0 / 26px 26px,
+    radial-gradient(90% 70% at 85% 0%, rgba(47, 107, 255, 0.28) 0%, transparent 60%),
+    linear-gradient(180deg, #0c2556 0%, #071538 55%, #040c1d 100%);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65);
+}
+
+.sds-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 26px 14px;
+}
+
+.sds-kicker {
+  color: #a9c4ff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.sds-title {
+  margin: 4px 0 0;
+  color: #fff;
+  font-size: clamp(32px, 4.2vw, 52px);
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  line-height: 0.9;
+  text-transform: uppercase;
+}
+
+.sds-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-800);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sds-close:hover {
+  border-color: var(--red);
+  background: var(--red);
+}
+
+/* the board: three column stripes behind one row per device (a card sits in its side's column) */
+.sds-board {
+  --sds-gap: 18px;
+  --sds-w: calc((100% - 2 * var(--sds-gap)) / 3);
+  position: relative;
+  margin: 0 26px;
+  padding-bottom: 14px;
+  min-height: 230px;
+}
+
+.sds-col {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--sds-w);
+}
+
+.sds-col.is-red {
+  left: 0;
+  border-top: 3px solid var(--red);
+  background: linear-gradient(180deg, rgba(200, 16, 46, 0.3), rgba(200, 16, 46, 0.08));
+}
+
+.sds-col.is-mid {
+  left: calc(var(--sds-w) + var(--sds-gap));
+  border-top: 3px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.sds-col.is-blue {
+  right: 0;
+  border-top: 3px solid var(--blue);
+  background: linear-gradient(180deg, rgba(37, 99, 217, 0.32), rgba(37, 99, 217, 0.08));
+}
+
+.sds-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--sds-gap);
+}
+
+.sds-card,
+.sds-empty {
+  margin-left: 10px;
+  margin-right: 10px;
+}
+
+.sds-heads {
+  padding-top: 14px;
+  padding-bottom: 12px;
+}
+
+.sds-team {
+  color: #fff;
+  font-size: 22px;
+  font-stretch: 72%;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.sds-team.is-red {
+  color: var(--red-ink);
+}
+
+.sds-team.is-blue {
+  color: var(--blue-ink);
+}
+
+.sds-team.is-mid {
+  color: var(--text-3);
+  font-size: 15px;
+  align-self: center;
+}
+
+.sds-card {
+  display: grid;
+  grid-template-columns: 34px 30px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  margin-bottom: 6px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-left: 4px solid rgba(255, 255, 255, 0.5);
+  background: rgba(6, 20, 46, 0.92);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  animation: sds-slide 0.18s var(--ease-out, ease-out) both;
+}
+
+@keyframes sds-slide {
+  from {
+    opacity: 0.4;
+    transform: scale(0.96);
+  }
+}
+
+.sds-card.is-red {
+  border-left-color: var(--red);
+  background: linear-gradient(90deg, rgba(200, 16, 46, 0.55), rgba(6, 20, 46, 0.95) 70%);
+}
+
+.sds-card.is-blue {
+  border-left-color: var(--blue);
+  background: linear-gradient(90deg, rgba(37, 99, 217, 0.6), rgba(6, 20, 46, 0.95) 70%);
+}
+
+.sds-dev-ico .ico {
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+
+.sds-dev-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.sds-dev-text b {
+  overflow: hidden;
+  color: #fff;
+  font-size: 18px;
+  font-stretch: 78%;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sds-dev-text small {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sds-arrow {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-800);
+  color: #fff;
+  cursor: pointer;
+}
+
+.sds-arrow:hover:not(:disabled) {
+  border-color: #fff;
+}
+
+.sds-arrow:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.sds-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 8px;
+  color: var(--text-2);
+  font-size: 14px;
+  text-align: center;
+}
+
+.sds-empty .ico {
+  width: 40px;
+  height: 40px;
+  animation: sds-blink 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes sds-blink {
+  to {
+    opacity: 0.35;
+  }
+}
+
+.sds-msg {
+  margin: 14px 26px 0;
+  padding: 10px 14px;
+  border-left: 4px solid var(--amber, #f5b833);
+  background: rgba(245, 184, 51, 0.1);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.sds-msg.is-ok {
+  border-left-color: #46d27a;
+  background: rgba(70, 210, 122, 0.12);
+}
+
+.sds-msg.is-nudge {
+  animation: sds-nudge 0.32s ease-in-out;
+}
+
+@keyframes sds-nudge {
+  25% {
+    transform: translateX(-6px);
+  }
+  75% {
+    transform: translateX(6px);
+  }
+}
+
+.sds-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 26px 22px;
+}
+
+.sds-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.sds-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 22px;
+  border: 1px solid var(--red);
+  background: var(--red);
+  color: #fff;
+  font: inherit;
+  font-size: 20px;
+  font-stretch: 75%;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.sds-go:disabled {
+  border-color: var(--line-strong);
+  background: var(--ink-800);
+  color: var(--text-3);
+  cursor: default;
+}
+
+.sds-go:hover:not(:disabled) {
+  background: var(--red-hover);
+}
+
+@media (max-width: 720px), (max-height: 520px) and (orientation: landscape) {
+  .sds-head {
+    padding: 14px 16px 10px;
+  }
+
+  .sds-board {
+    --sds-gap: 8px;
+    margin: 0 16px;
+    min-height: 170px;
+  }
+
+  .sds-card,
+  .sds-empty {
+    margin-left: 4px;
+    margin-right: 4px;
+  }
+
+  .sds-card {
+    grid-template-columns: 28px minmax(0, 1fr) 28px;
+    padding: 6px;
+  }
+
+  .sds-dev-ico {
+    display: none;
+  }
+
+  .sds-arrow {
+    width: 28px;
+    height: 28px;
+  }
+
+  .sds-dev-text b {
+    font-size: 15px;
+  }
+
+  .sds-team {
+    font-size: 17px;
+  }
+
+  .sds-msg {
+    margin: 10px 16px 0;
+    font-size: 13px;
+  }
+
+  .sds-foot {
+    padding: 12px 16px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sds-backdrop,
+  .sds-card,
+  .sds-empty .ico,
+  .sds-msg.is-nudge {
+    animation: none;
+  }
+}
+
+/* MECZ WE DWÓCH in the match (main.js body.local-versus): the one-player extras are off, so are their
+   meters (SUPER stars, SUPER ODBIÓR shields, the keeper's stars) */
+body.local-versus .ss-stars,
+body.local-versus .st-shields,
+body.local-versus .kg-stars,
+body.local-versus .rs-meter {
+  display: none !important;
+}

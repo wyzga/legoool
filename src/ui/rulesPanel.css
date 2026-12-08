@@ -935,10 +935,55 @@
   border-color: #fff;
 }
 
+/* two phones (MECZ WE DWÓCH): two cards side by side, each with its name and state */
+.pp-grid.is-two {
+  grid-template-columns: 210px 210px minmax(0, 1fr);
+  gap: 18px;
+}
+
+.pp-qr.is-p2 {
+  border-left-color: var(--blue);
+}
+
+.pp-who {
+  align-self: stretch;
+  color: #fff;
+  font-size: 14px;
+  font-stretch: 80%;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pp-qr.is-two .pp-code {
+  font-size: 34px;
+}
+
+.pp-status.is-small {
+  align-self: stretch;
+  margin: 0;
+  font-size: 12px;
+  gap: 8px;
+}
+
+.pp-status.is-small .pp-dot {
+  width: 9px;
+  height: 9px;
+}
+
 @media (max-width: 820px), (max-height: 540px) and (orientation: landscape) {
   .pp-grid {
     grid-template-columns: 180px minmax(0, 1fr);
     gap: 16px;
+  }
+
+  .pp-grid.is-two {
+    grid-template-columns: 150px 150px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .pp-qr.is-two .pp-code {
+    font-size: 24px;
   }
 
   .pp-code {

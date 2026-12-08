@@ -38,7 +38,7 @@
 // buttons feed this same controller through setTouchMove() / setTouchButton(), so the engine sees
 // one input state whichever device is used. lastInputSource tells the UI which device was used last.
 
-import { virtualPads } from './virtualPads.js';
+import { virtualPads, listGamepads } from './virtualPads.js';
 import { padActionButtons } from './padLayout.js';
 
 const UP_CODES = new Set(['ArrowUp']);
@@ -87,12 +87,12 @@ function isEditableElement(target) {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
 }
 
-function detectPlayStation(id = '') {
+export function detectPlayStation(id = '') {
   if (/xbox/i.test(id)) return false;
   return /dualshock|dualsense|playstation|ps4|ps5|054c|^wireless controller$/i.test(String(id).trim());
 }
 
-function shortenPadName(id = '') {
+export function shortenPadName(id = '') {
   if (!id) return 'Gamepad';
   if (/dualsense/i.test(id)) return 'DualSense';
   if (/dualshock/i.test(id)) return 'DualShock';
@@ -114,8 +114,14 @@ export class InputController {
     onPauseToggle = null,
     onGamepadChange = null,
     onUiNav = null,
+    keyboard = 'all',
   } = {}) {
     this.onCameraToggle = onCameraToggle;
+    // Local 2P (MECZ WE DWÓCH): each team's controller listens to one device. boundPad = that pad's index
+    // as listGamepads() reports it (a phone pad is 90 / 91); null = any pad (one player). keyboard:
+    // 'all' | 'pause' (only Esc / P pause) | 'off'.
+    this.boundPad = null;
+    this.keyboardMode = keyboard;
     this.onPauseToggle = onPauseToggle;
     this.onGamepadChange = onGamepadChange;
     this.onUiNav = onUiNav;
@@ -234,7 +240,29 @@ export class InputController {
     }
   }
 
+  /** Local 2P: listen to this pad only (index from listGamepads()), keyboard as given. */
+  bindDevice(padIndex, { keyboard = 'pause' } = {}) {
+    this.boundPad = Number.isInteger(padIndex) ? padIndex : null;
+    this.keyboardMode = keyboard;
+    this.reset();
+    this._padPrevBtns.fill(false);
+    this._updateGamepadMeta(this._pickActiveGamepad());
+  }
+
+  /** Back to one player: any pad, the whole keyboard. */
+  unbindDevice() {
+    this.boundPad = null;
+    this.keyboardMode = 'all';
+    this.reset();
+    this._padPrevBtns.fill(false);
+    this._updateGamepadMeta(this._pickActiveGamepad());
+  }
+
   _pickActiveGamepad() {
+    if (this.boundPad != null) {
+      for (const p of listGamepads()) if (p?.connected && p.index === this.boundPad) return p;
+      return null;
+    }
     // a phone linked as a pad (virtualPads.js) wins: whoever pairs one wants to play with it
     for (const vp of virtualPads) if (vp?.connected) return vp;
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
@@ -260,7 +288,7 @@ export class InputController {
   }
 
   _handleGamepadConnected(e) {
-    if (e?.gamepad) {
+    if (e?.gamepad && this.boundPad == null) {
       this._updateGamepadMeta(e.gamepad);
     } else {
       this._updateGamepadMeta(this._pickActiveGamepad());
@@ -553,9 +581,10 @@ export class InputController {
     if (isEditableElement(e.target)) return;
     const code = this._normalizeCode(e);
     if (!code) return;
-    this.lastInputSource = 'keyboard';
+    if (this.keyboardMode === 'all') this.lastInputSource = 'keyboard';
 
     // Pause toggle works whenever in match (even while paused)
+    if (this.keyboardMode === 'off') return;
     if (this.inMatch && PAUSE_CODES.has(code)) {
       if (!e.repeat) {
         e.preventDefault();
@@ -566,7 +595,7 @@ export class InputController {
       return;
     }
 
-    if (!this.inMatch || this.paused) return;
+    if (!this.inMatch || this.paused || this.keyboardMode !== 'all') return;
 
     if (PREVENT_DEFAULT_CODES.has(code)) {
       e.preventDefault();

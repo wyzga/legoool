@@ -349,7 +349,8 @@ export class StadiumCameraController {
 
       // Blend with controlled Red player for crisp spatial awareness
       const players = matchState.players || [];
-      const controlled = players.find((p) => p.isControlled || p.id === matchState.controlledId);
+      // (MECZ WE DWÓCH: two players on one screen, the ball alone, neither one favoured)
+      const controlled = matchState.localVersus ? null : players.find((p) => p.isControlled || p.id === matchState.controlledId);
       if (controlled?.pos) {
         focusX = focusX * 0.68 + controlled.pos.x * 0.32;
         focusZ = focusZ * 0.70 + controlled.pos.z * side * 0.30;

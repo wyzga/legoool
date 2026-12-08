@@ -17,7 +17,7 @@ import { getPadLayout, setPadLayout } from '../game/padLayout.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { renderPhonePadPanel } from './phonePadPanel.js';
 import { isLegalOpen, openLegal } from './legalPanel.js';
-import { phonePad } from '../net/phonePad.js';
+import { phonePad, phonePad2, phonePads } from '../net/phonePad.js';
 import { shouldShowPhoneTip, notePhoneTipShown, notePhoneTipSnoozed, notePhoneTipDone, renderPhoneTip } from './phonePadTip.js';
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
@@ -221,13 +221,15 @@ export class StartScreen {
     this.controlsTab = 0;
     this.phoneOpen = false; // TELEFON JAKO PAD pairing panel
     // the link's state shows in the tool bar and the open panel
-    phonePad.onChange(() => {
-      if (phonePad.status === 'linked') {
-        notePhoneTipDone();
-        this.phoneTipOpen = false;
-      }
-      if (this.visible) this.render();
-    });
+    for (const host of phonePads) {
+      host.onChange(() => {
+        if (host.status === 'linked') {
+          notePhoneTipDone();
+          this.phoneTipOpen = false;
+        }
+        if (this.visible) this.render();
+      });
+    }
     this.phoneTipOpen = false; // "Grasz na komputerze?" nudge (phonePadTip.js)
     this._tipTimer = null;
     this.focusIndex = 0; // index into enabled items
@@ -325,7 +327,7 @@ export class StartScreen {
     clearTimeout(this._tipTimer);
     this._tipTimer = setTimeout(() => {
       if (!this.visible || this.controlsOpen || this.rulesOpen || this.phoneOpen || isLegalOpen()) return;
-      if (this.gamepadInfo.connected || phonePad.status === 'linked' || !shouldShowPhoneTip()) return;
+      if (this.gamepadInfo.connected || phonePads.some((h) => h.status === 'linked') || !shouldShowPhoneTip()) return;
       notePhoneTipShown();
       this.phoneTipOpen = true;
       this.render();
@@ -568,8 +570,12 @@ export class StartScreen {
       this.closePhonePad();
       return;
     }
+    if (action === 'phone-second') {
+      phonePad2.start(); // MECZ WE DWÓCH: the second phone's own code
+      return;
+    }
     if (action === 'phone-off') {
-      phonePad.stop();
+      for (const host of phonePads) host.stop();
       return;
     }
     if (action === 'close-controls') {
@@ -804,8 +810,8 @@ export class StartScreen {
     const controlsHtml = this.controlsOpen ? renderControlsPanel(this.controlsTab, { padConnected, isPlayStation: isPS }) : '';
 
     const rulesHtml = this.rulesOpen ? renderRulesPanel(this.rulesTab, { padConnected, isPlayStation: isPS }) : '';
-    const phoneHtml = this.phoneOpen ? renderPhonePadPanel(phonePad, { padConnected, isPlayStation: isPS }) : '';
-    const phoneLinked = phonePad.status === 'linked';
+    const phoneHtml = this.phoneOpen ? renderPhonePadPanel(phonePads, { padConnected, isPlayStation: isPS }) : '';
+    const phoneLinked = phonePads.some((h) => h.status === 'linked');
     // a pad plugged in meanwhile: no need for the phone nudge
     if (this.phoneTipOpen && (padConnected || phoneLinked)) this.phoneTipOpen = false;
     const tipHtml = this.phoneTipOpen && !this.controlsOpen && !this.rulesOpen && !this.phoneOpen ? renderPhoneTip() : '';

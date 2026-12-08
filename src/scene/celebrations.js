@@ -1071,7 +1071,9 @@ export class GoalCelebrations {
     if (!visual) return;
 
     const controlled = players.find((p) => p.id === state.controlledId);
-    this.humanTeam = controlled?.team || 'red';
+    // MECZ WE DWÓCH: both teams are human, the scorer's own player picks
+    this.humanTeam = engine.isHumanTeam?.(team) ? team : controlled?.team || 'red';
+    this._input = engine.getInput?.(this.humanTeam) || engine.input;
     this.goal = { team, x: goalInfo?.pos?.x ?? oppGoalX(team) }; // ends change at half time
     this.noTurf = isRivalGoalSilence(team); // Twierdza: no flying bricks for the visitors' goals
     this.goalSign = Math.sign(this.goal.x) || attackDir(team);
@@ -1102,7 +1104,7 @@ export class GoalCelebrations {
     this.active = true;
     this.isHuman = team === this.humanTeam;
     this.choosing = this.isHuman;
-    engine.input?.consumeActions?.(); // only fresh presses count
+    for (const t of engine.humanTeams || ['red']) engine.getInput?.(t)?.consumeActions?.(); // only fresh presses count
     const longest = Math.max(...this.options.map((c) => c.duration));
     engine.setGoalPhaseRemaining?.(TIMING.CHOICE_WINDOW + longest / TIMING.PACE + TIMING.TAIL + 0.1);
 
@@ -1115,7 +1117,7 @@ export class GoalCelebrations {
     world.cameraController?.setShotProvider?.((ms, dt) => this._cameraShot(ms, dt));
     document.body.classList.add('celeb-on');
 
-    if (this.isHuman) this.prompt.showChoice(engine.input, TIMING.CHOICE_WINDOW, this.options);
+    if (this.isHuman) this.prompt.showChoice(this._input, TIMING.CHOICE_WINDOW, this.options);
   }
 
   /** Pick celebration `index` (0..2, 3 = "Własna" when the scorer has one). Human side, choice window open. */
@@ -1175,8 +1177,13 @@ export class GoalCelebrations {
   }
 
   _readInput() {
-    const input = this.engine?.input;
+    const input = this._input || this.engine?.input;
     if (!input?.pending) return;
+    // MECZ WE DWÓCH: the other player's presses wait for nothing here (no stale pass at the kickoff)
+    for (const t of this.engine?.humanTeams || []) {
+      const other = this.engine.getInput?.(t);
+      if (other && other !== input) other.consumeActions?.();
+    }
     const p = input.pending;
     const pressed = this.options.map((c) => Boolean(p[c.action]));
     const anyPass = Boolean(p.passPressed);

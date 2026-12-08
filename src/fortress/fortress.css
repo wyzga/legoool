@@ -1395,6 +1395,26 @@
   color: #3ddc84;
 }
 
+/* Friendly: 1 player (v the computer) or 2 (MECZ WE DWÓCH) — draftScreen set-players */
+.draft-players-btn {
+  font-size: 16px;
+  color: var(--text-2);
+}
+
+.draft-players-btn .ico {
+  color: var(--text-3);
+}
+
+.draft-players-btn.is-two {
+  border-color: var(--blue);
+  background: rgba(37, 99, 217, 0.22);
+  color: var(--white);
+}
+
+.draft-players-btn.is-two .ico {
+  color: var(--blue-ink);
+}
+
 .bench-club-crest {
   align-self: center;
   height: 30px;
