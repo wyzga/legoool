@@ -12,7 +12,7 @@
 //   Klockowy VAR review (game/varCore.js) it shows "VAR · SPRAWDZANIE", then the call (setVar).
 //   Close up, the content is quantised to an LED pixel grid with dark gaps; further away the grid
 //   fades into its average so it never shimmers. The housings are one merged lit mesh.
-// - Sponsor marks are cut out of the kit textures in public/assets/tex (SUPERBET, WIENKRA, JD roundel,
+// - Sponsor marks are cut out of the kit textures in public/assets/tex (SUPER, WIENKRA, JD roundel,
 //   synerise); Kappa (omini + wordmark) is vector (kappaMarks.js); the rest are clean canvas wordmarks.
 import * as THREE from 'three';
 import { t } from '../i18n.js';
@@ -34,7 +34,7 @@ const COLS = 2;
 const ROWS = 8;
 
 export const LED_CELLS = Object.freeze({
-  SUPERBET: 0,
+  SUPER: 0,
   WIENKRA: 1,
   JD: 2,
   SYNERISE: 3,
@@ -59,7 +59,7 @@ const VAR_CELLS = {
 
 // Campaign loop (all boards in sync); scroll in m/s
 const PLAYLIST = [
-  { cell: LED_CELLS.SUPERBET, scroll: 0 },
+  { cell: LED_CELLS.SUPER, scroll: 0 },
   { cell: LED_CELLS.TS_WISLA, scroll: 1.4 },
   { cell: LED_CELLS.SYNERISE, scroll: 0 },
   { cell: LED_CELLS.WIENKRA, scroll: 0 },
@@ -183,7 +183,7 @@ async function buildAtlas(maxAnisotropy) {
     loadImage(`${base}assets/tex/blue/sleeve_left.png`),
     loadImage(`${base}assets/brand/wisla-crest.svg`),
   ]);
-  // HUD font (Google Fonts, index.html); fall back to system faces if it isn't there in time
+  // HUD font (public/assets/fonts, index.html); fall back to system faces if it isn't there in time
   try {
     await Promise.race([
       Promise.all([document.fonts.load('900 80px "Archivo"'), document.fonts.load('italic 900 80px "Archivo"')]),
@@ -194,7 +194,7 @@ async function buildAtlas(maxAnisotropy) {
   }
   const F = '"Archivo", "Arial Black", "Segoe UI", Arial, sans-serif';
 
-  const superbet = kitFront ? printMask(kitFront, 78, 200, 356, 66) : null;
+  const superMark = kitFront ? printMask(kitFront, 78, 200, 356, 66) : null;
   const wienkra = kitFront ? printMask(kitFront, 132, 274, 250, 76) : null;
   const synerise = kitBack ? printMask(kitBack, 136, 330, 248, 60) : null;
   let jd = null;
@@ -225,9 +225,9 @@ async function buildAtlas(maxAnisotropy) {
     ctx.restore();
   };
 
-  cell(LED_CELLS.SUPERBET, '#d4001f', (x, y, cx, cy) => {
-    if (superbet) drawFit(ctx, superbet, cx, cy, 98);
-    else fitText(ctx, 'SUPERBET', cx, cy, 760, `900 106px ${F}`, '#ffffff');
+  cell(LED_CELLS.SUPER, '#d4001f', (x, y, cx, cy) => {
+    if (superMark) drawFit(ctx, superMark, cx, cy, 98);
+    else fitText(ctx, 'SUPER', cx, cy, 760, `900 106px ${F}`, '#ffffff');
   });
   cell(LED_CELLS.WIENKRA, '#0a1f4e', (x, y, cx, cy) => {
     if (wienkra) drawFit(ctx, wienkra, cx, cy + 2, 124);

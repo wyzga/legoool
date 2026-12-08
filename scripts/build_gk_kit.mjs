@@ -74,9 +74,10 @@ function starPoints(cx, cy, rOuter, rInner = rOuter * 0.382) {
   return pts.join(" ");
 }
 
-function superbetSvg(cx, cy, fontSize, fill = "#EEFF2A", shadow = "#9B0850") {
+// The chest sponsor reads only "SUPER": a game for children shows no bookmaker's name
+function superSvg(cx, cy, fontSize, fill = "#EEFF2A", shadow = "#9B0850") {
   const mk = (dx, dy, f, op = 1) =>
-    `<text x="${cx + dx}" y="${cy + dy}" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${fontSize}" letter-spacing="${(fontSize * 0.015).toFixed(1)}" fill="${f}" opacity="${op}" text-anchor="middle" dominant-baseline="central" transform="translate(${cx + dx}, ${cy + dy}) scale(0.86, 1.02) translate(${-(cx + dx)}, ${-(cy + dy)})">SUPERBET</text>`;
+    `<text x="${cx + dx}" y="${cy + dy}" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${fontSize}" letter-spacing="${(fontSize * 0.015).toFixed(1)}" fill="${f}" opacity="${op}" text-anchor="middle" dominant-baseline="central" transform="translate(${cx + dx}, ${cy + dy}) scale(0.86, 1.02) translate(${-(cx + dx)}, ${-(cy + dy)})">SUPER</text>`;
   return `<g>${shadow ? mk(4, 5, shadow, 0.52) : ""}${mk(0, 0, fill, 1)}</g>`;
 }
 
@@ -274,7 +275,7 @@ function makeGkTorsoFrontSvg(skin) {
     <polygon points="${starPoints(1077, 225, 36)}" fill="${GK_COLORS.seamDarkHex}" opacity="0.50"/>
     <polygon points="${starPoints(1075, 222, 36)}" fill="${GK_COLORS.goldHex}"/>
   </g>
-  ${superbetSvg(770, 698, 198, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex)}
+  ${superSvg(770, 698, 198, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex)}
   ${wienkraSvg(770, 968, 152, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex)}
 </svg>`;
 }

@@ -181,7 +181,7 @@ function drawProceduralHome(ctx, x, y) {
   ctx.fillStyle = '#ffffff';
   starPath(ctx, x + 176, y + 66, 26);
   ctx.fill();
-  fitText(ctx, 'SUPERBET', x + 128, y + 118, 200, `900 30px ${FONT}`, '#ffffff');
+  fitText(ctx, 'SUPER', x + 128, y + 118, 200, `900 30px ${FONT}`, '#ffffff');
 }
 
 /** Torso atlas: 1024 x 1024, 4 x 2 cells of 256 x 512 (front 213, back 213, side strip 86). */
@@ -242,7 +242,7 @@ async function buildTorsoAtlas(manifest, backs) {
     ctx.fillStyle = KIT_RED;
     starPath(ctx, x + 176, y + 62, 24);
     ctx.fill();
-    fitText(ctx, 'SUPERBET', x + 128, y + 112, 200, `900 30px ${FONT}`, '#0B2A6B');
+    fitText(ctx, 'SUPER', x + 128, y + 112, 200, `900 30px ${FONT}`, '#0B2A6B');
     const [bx, by] = back(OUTFIT.AWAY);
     drawShirtBack(ctx, bx, by, AWAY_WHITE, KIT_RED, backs[2].name, backs[2].num);
     side(OUTFIT.AWAY, AWAY_WHITE);
@@ -258,7 +258,7 @@ async function buildTorsoAtlas(manifest, backs) {
       ctx.fillStyle = '#ffffff';
       starPath(ctx, x + 176, y + 62, 24);
       ctx.fill();
-      fitText(ctx, 'SUPERBET', x + 128, y + 112, 200, `900 30px ${FONT}`, '#ffffff');
+      fitText(ctx, 'SUPER', x + 128, y + 112, 200, `900 30px ${FONT}`, '#ffffff');
     }
     const [bx, by] = back(OUTFIT.BLUE);
     drawShirtBack(ctx, bx, by, KIT_BLUE, '#ffffff', backs[3].name, backs[3].num);

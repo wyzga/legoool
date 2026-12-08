@@ -55,8 +55,9 @@ function starPoints(cx, cy, rOuter, rInner = rOuter * 0.382) {
   return pts.join(" ");
 }
 
-function superbetSvg(cx, cy, fontSize, fill = "#FFFFFF") {
-  return `<text x="${cx}" y="${cy}" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${fontSize}" letter-spacing="${(fontSize * 0.015).toFixed(1)}" fill="${fill}" text-anchor="middle" dominant-baseline="central" transform="translate(${cx}, ${cy}) scale(0.86, 1.02) translate(${-cx}, ${-cy})">SUPERBET</text>`;
+// The chest sponsor reads only "SUPER": a game for children shows no bookmaker's name
+function superSvg(cx, cy, fontSize, fill = "#FFFFFF") {
+  return `<text x="${cx}" y="${cy}" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="${fontSize}" letter-spacing="${(fontSize * 0.015).toFixed(1)}" fill="${fill}" text-anchor="middle" dominant-baseline="central" transform="translate(${cx}, ${cy}) scale(0.86, 1.02) translate(${-cx}, ${-cy})">SUPER</text>`;
 }
 
 function wienkraSvg(cx, cy, fontSize, fill = "#FFFFFF") {
@@ -218,7 +219,7 @@ function makeTorsoFrontSvg(kit, skin) {
     <polygon points="${starPoints(1075, 396, 128)}" fill="#FFFFFF"/>
     <polygon points="${starPoints(1075, 222, 34)}" fill="${kit.goldHex}"/>
   </g>
-  ${superbetSvg(770, 698, 198, "#FFFFFF")}
+  ${superSvg(770, 698, 198, "#FFFFFF")}
   ${wienkraSvg(770, 968, 152, "#FFFFFF")}
 </svg>`;
 }

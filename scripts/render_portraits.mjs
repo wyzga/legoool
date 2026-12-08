@@ -65,6 +65,8 @@ await page.route("**/src/scene/world.js*", async (route) => {
   body = body.replace(needle, `globalThis.__world = this; globalThis.__THREE = THREE; ${needle}`);
   await route.fulfill({ response: res, body });
 });
+// past the start gate ("Kliknij na białą gwiazdę"): the same flag a language switch sets before its reload
+await page.addInitScript(() => sessionStorage.setItem("hwg-skip-splash", "1"));
 const sep = URL.includes("?") ? "&" : "?";
 await page.goto(`${URL}${sep}minifigs=off`, { waitUntil: "load" });
 await page.waitForSelector("#loading-overlay.is-hidden", { state: "attached", timeout: 120000 });
