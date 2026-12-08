@@ -11,7 +11,8 @@
 // - W: Through-Ball / Na dobieg (with possession) / Switch to nearest defender (without possession)
 //   tap = the assisted lead; hold = the pass power bar, release to play it (matchEngine, PASS_TUNING.THROUGH_*)
 //   + hold Shift: lofted through ball over the back line (prostopadła górą)
-// - Q / Tab: Manual switch to nearest Red outfielder to ball
+// - Q / Tab: Manual switch to nearest Red outfielder to ball; at a late corner / long free kick one goal down:
+//   Bramkarz w pole karne (the keeper goes up, src/game/keeperUp.js)
 // - C: Camera cycle callback
 // - Escape / P: Pause toggle callback
 //
@@ -24,7 +25,7 @@
 // - B (1) / Circle: Lob / Cross / Slide Tackle (on pitch) | Cancel / Remove / Resume (in menus)
 // - Y (3) / Triangle: Through-Ball (on pitch; hold = pass power, like W) | Auto-Squad (in Draft)
 //   + hold RB: lofted through ball (prostopadła górą)
-// - LB (4) / L1: Switch Player (on pitch) | Switch Team Red/Blue (in Draft)
+// - LB (4) / L1: Switch Player (on pitch; late corner one goal down: keeper up, keeperUp.js) | Switch Team Red/Blue (in Draft)
 // - RB (5) / R1: Finesse modifier (on pitch) | Switch Team Blue (in Draft)
 // - Right stick pushed any way (axes 2/3): skill move / zwód that way while dribbling (RT held: elastico / rainbow)
 // - R3 (11, right stick click): skill move in the left stick's direction

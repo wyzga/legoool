@@ -196,6 +196,20 @@ export class StadiumCameraController {
     this.shakeIntensity = Math.min(1.1, Math.max(this.shakeIntensity, amount));
   }
 
+  /**
+   * A short jolt (PRAWIE GOL, game/nearMiss.js): the view is thrown along (dx, dz) and springs back, the
+   * shot kick's spring (_updateShotKick) with its punch-in; gain 0..1 of the kick's push. Not in a film camera.
+   */
+  jolt(dx, dz, gain = 0.6) {
+    if (this.cinematic) return;
+    const l = Math.hypot(dx || 0, dz || 0);
+    if (l < 1e-3) return;
+    this.kick.dx = dx / l;
+    this.kick.dz = dz / l;
+    this.kick.gain = Math.max(this.kick.t >= 0 ? this.kick.gain : 0, Math.min(1, gain));
+    this.kick.t = 0;
+  }
+
   setAspect(aspect) {
     if (!Number.isFinite(aspect) || aspect <= 0) return;
     this.camera.aspect = aspect;

@@ -341,6 +341,101 @@
   color: var(--text-2);
 }
 
+/* --- Bramkarz w pole karne (game/keeperUp.js): late, one goal down --- */
+.spk-ku {
+  position: absolute;
+  left: 50%;
+  bottom: 246px; /* above the routines */
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 8px 18px 8px 10px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid var(--white);
+  background: var(--red);
+  color: var(--white);
+  font-family: var(--font);
+  text-align: left;
+  cursor: pointer;
+  pointer-events: none;
+  transform: translate(-50%, 12px);
+  opacity: 0;
+  visibility: hidden;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    opacity 0.2s,
+    transform 0.3s var(--ease-out),
+    visibility 0s linear 0.2s;
+}
+
+.spk-ku.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition:
+    opacity 0.2s,
+    transform 0.3s var(--ease-out),
+    visibility 0s;
+}
+
+.spk-ku.is-offer {
+  pointer-events: auto;
+  animation: spk-ku-pulse 0.9s ease-in-out infinite;
+}
+
+.spk-ku.is-called {
+  background: rgba(4, 12, 29, 0.86);
+  border-bottom-color: var(--red);
+}
+
+.spk-ku.is-offer:active {
+  background: var(--white);
+  color: var(--red);
+}
+
+.spk-ku-key:empty {
+  display: none;
+}
+
+.spk-ku-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+
+.spk-ku-title {
+  font-size: 17px;
+  font-weight: 900;
+  font-stretch: 68%;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.spk-ku-sub {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.82;
+}
+
+@keyframes spk-ku-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(255, 255, 255, 0);
+    filter: brightness(1.18);
+  }
+}
+
 /* --- card pop --- */
 .spk-card {
   position: absolute;
@@ -474,6 +569,22 @@
     font-size: 10px;
   }
 
+  .spk-ku {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 92px);
+    max-width: calc(100vw - 260px);
+    padding: 6px 12px 6px 8px;
+    gap: 6px;
+  }
+
+  .spk-ku-title {
+    font-size: 14px;
+    white-space: normal;
+  }
+
+  .spk-ku-sub {
+    font-size: 9px;
+  }
+
   .spk-rt-opts {
     gap: 4px;
   }
@@ -526,8 +637,13 @@
   .spk-panel,
   .spk-dive,
   .spk-rt,
+  .spk-ku,
   .spk-ret-ring {
     transition: none;
+  }
+
+  .spk-ku.is-offer {
+    animation: none;
   }
 
   .spk-card.is-visible .spk-card-shape {

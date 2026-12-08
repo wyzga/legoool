@@ -596,6 +596,20 @@ export class LegoNightWorld {
     this.stadium.triggerCrowdExcitement(0.95);
   }
 
+  /**
+   * PRAWIE GOL (game/nearMiss.js): a hard shot on the woodwork / a ball booted off the line — white chips
+   * fly off where it happened, the camera jolts (toward the goal it nearly went into) and shakes.
+   * nm = nearMissOf(evt); n = the post event's normal.
+   */
+  triggerNearMissFx(nm, n = null) {
+    if (!nm?.pos) return;
+    this.brickFx?.nearMissChips(nm.kind, nm.pos, { k: nm.k, n });
+    const gx = nm.pos.x >= 0 ? 1 : -1; // the goal it was (nearly) in
+    this.cameraController.jolt(gx, 0, nm.kind === 'line' ? 0.5 : 0.55 + 0.35 * nm.k);
+    this.cameraController.addShake(nm.kind === 'line' ? 0.34 : 0.36 + 0.2 * nm.k);
+    this.postfx?.pulse('hit', 0.7);
+  }
+
   triggerSaveFx(pos, team = 'red', spectacular = false) {
     this.ballVisual.triggerSaveSpark(pos, team, spectacular);
     if (spectacular) {

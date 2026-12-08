@@ -79,6 +79,7 @@ import {
   wallCoverage,
   armFirstTimeShot,
 } from './setPieceQte.js';
+import { offerKeeperUp, stepKeeperUpOffer, keeperUpHoldsRestart, keeperUpTarget } from './keeperUp.js';
 
 export const SET_PIECE_TUNING = Object.freeze({
   // Dead ball after it crosses the line: keeps its flight / roll this long, with extra damping (1/s)
@@ -672,6 +673,8 @@ export function beginSetPiece(engine, oob) {
     sp.aiTakeAt = wait[0] + Math.random() * (wait[1] - wait[0]);
   }
   sp.spots = computeSetPieceLayout(players, sp, taker);
+  // BRAMKARZ W POLE KARNE (keeperUp.js): late, one goal down — the offer; a keeper already up stays / heads home
+  offerKeeperUp(engine, sp);
 
   for (const p of players) {
     // players mid-tackle / stunned / diving finish that first, everybody else reacts after a short beat
@@ -829,7 +832,7 @@ function pickTarget(engine, taker, aim, kind) {
   const mates = engine.players.filter((p) => p.team === taker.team);
   const opps = engine.players.filter((p) => p.team !== taker.team);
   return findBestPassTarget(taker, mates, opps, aim.x, aim.z, {
-    allowGK: false,
+    allowGK: Boolean(keeperUpTarget(engine, taker.team)), // the keeper up in the box is a target too
     isLob: kind === 'lob',
     preferForward: kind === 'through',
     minDist: 2.5,
@@ -875,7 +878,10 @@ function planAiTake(engine, sp, taker) {
   const mates = engine.players.filter((p) => p.team === taker.team && p.id !== taker.id && !p.isGK);
   const opps = engine.players.filter((p) => p.team !== taker.team);
   const a = attackDir(taker.team);
+  const upKeeper = keeperUpTarget(engine, taker.team);
   if (sp.type === 'corner') {
+    // the keeper came up for it: a post routine, the lob goes to him
+    if (upKeeper) return { kind: 'routine', id: Math.random() < 0.5 ? 'near' : 'far' };
     // a routine (near post / far post / short): the human defending sees the variety
     if (!mates.length) return { kind: 'lob', target: null };
     const w = T.AI_CORNER_ROUTINE;
@@ -892,6 +898,7 @@ function planAiTake(engine, sp, taker) {
     const far = target && dist2(target.pos, taker.pos) > 17;
     return { kind: far ? 'lob' : 'ground', target };
   }
+  if (upKeeper && sp.type === 'free_kick_quick') return { kind: 'lob', target: upKeeper };
   const target = findBestPassTarget(
     taker,
     engine.players.filter((p) => p.team === taker.team),
@@ -1095,7 +1102,8 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
     prefer = ['short'];
     short = true;
   }
-  const runner = pickRunner(sp, mates, dest, prefer, short);
+  // the keeper up in the box (keeperUp.js) attacks the cross himself
+  const runner = (kind === 'lob' && keeperUpTarget(engine, team)) || pickRunner(sp, mates, dest, prefer, short);
   const dir = norm(dest.x - ball.x, dest.z - ball.z, sp.defaultAim.x, sp.defaultAim.z);
   if (sp.type === 'free_kick') sp.runupDist = T.TAKER_BEHIND; // he steps up to the ball to play it
   let aimPoint = null;
@@ -1880,6 +1888,9 @@ export function updateSetPiece(engine, dt, actions) {
   let takerActions = actions && (actions.red || actions.blue) ? actions[taker.team] || actions.red : actions;
   const takerInp = engine.getInput ? engine.getInput(taker.team) : engine.input;
 
+  // Bramkarz w pole karne: the human's call (Q / Tab, pad LB, the HUD button) or the AI's
+  stepKeeperUpOffer(engine, sp, takerActions, isHumanTeam(taker.team));
+
   movePlayers(engine, sp, taker, dt);
   resolvePlayerCollisions(engine.players);
 
@@ -1955,7 +1966,8 @@ export function updateSetPiece(engine, dt, actions) {
         break;
       }
     }
-    if (allIn || sp.elapsed >= T.MAX_REGROUP_SEC) {
+    // (a keeper called up: the restart waits for him, keeperUp.js WAIT_MAX_SEC at most)
+    if ((allIn || sp.elapsed >= T.MAX_REGROUP_SEC) && !keeperUpHoldsRestart(engine, sp)) {
       sp.ready = true;
       sp.readyElapsed = 0;
       sp.idleSec = 0;
@@ -2164,6 +2176,7 @@ export function setPieceSnapshot(sp) {
     takerSet: sp.takerSet,
     ready: sp.ready,
     rt: sp.routine ? sp.routine.id : null, // routine under way (schematy)
+    ku: sp.keeperUp === 'on' ? 2 : sp.keeperUp === 'offer' ? 1 : 0, // Bramkarz w pole karne: 1 offered, 2 called (keeperUp.js)
   };
   if (sp.type === 'throw_in' || sp.type === 'corner') {
     // the taker's camera (setPieceHud): behind him, looking the way he plays it in

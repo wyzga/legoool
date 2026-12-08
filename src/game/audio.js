@@ -4,6 +4,7 @@
 // Auto-unlocks cleanly on first user gesture with zero unhandled promise rejections.
 
 import { RIVAL_GOAL_SILENCE, isRivalGoalSilence } from './rivalGoalSilence.js';
+import { NEAR_MISS_TUNING, nearMissOf } from './nearMiss.js';
 
 const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera'];
 
@@ -534,7 +535,7 @@ export class MatchAudio {
     return null;
   }
 
-  play(name, { volume = 0.75, rate = 1.0 } = {}) {
+  play(name, { volume = 0.75, rate = 1.0, delay = 0 } = {}) {
     if (this.disposed || this.muted) return;
     if (name === 'kick1' || name === 'kick2') volume *= KICK_VOL;
     if (!this.loadingPromise) {
@@ -556,7 +557,7 @@ export class MatchAudio {
 
         src.connect(gain);
         gain.connect(this.masterGain);
-        src.start(0);
+        src.start(delay > 0 ? this.ctx.currentTime + delay : 0);
       } catch {
         // Ignore audio errors
       }
@@ -570,8 +571,12 @@ export class MatchAudio {
         const el = template.cloneNode(true);
         el.volume = Math.max(0, Math.min(1, volume));
         el.playbackRate = Math.max(0.5, Math.min(2.0, rate));
-        const p = el.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        const go = () => {
+          const p = el.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        };
+        if (delay > 0) setTimeout(go, delay * 1000);
+        else go();
       } catch {
         // Ignore playback errors
       }
@@ -784,8 +789,69 @@ export class MatchAudio {
     }
   }
 
-  playOoh() {
-    this.play('ooh', { volume: 0.76, rate: 0.96 + Math.random() * 0.08 });
+  playOoh({ delay = 0, volume = 0.76 } = {}) {
+    this.play('ooh', { volume, rate: 0.96 + Math.random() * 0.08, delay });
+  }
+
+  /**
+   * PRAWIE GOL (nearMiss.js): the stands hold their breath — the chant drops for HUSH_SEC, then swells
+   * back. Skipped while a rival goal's silence runs (Twierdza) or with no crowd loop.
+   */
+  _hushCrowd(holdSec = NEAR_MISS_TUNING.HUSH_SEC) {
+    if (this.disposed || this.murmur || this.silenceTimers.length) return;
+    const full = this._crowdFull();
+    const low = full * NEAR_MISS_TUNING.HUSH_LEVEL;
+    if (this.ambientGain && this.ctx) {
+      try {
+        const g = this.ambientGain.gain;
+        const t = this.ctx.currentTime;
+        const now = g.value;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(now, t);
+        g.linearRampToValueAtTime(low, t + 0.025);
+        g.setValueAtTime(low, t + holdSec);
+        g.linearRampToValueAtTime(full, t + holdSec + 0.5);
+      } catch {
+        // cosmetic
+      }
+      return;
+    }
+    if (this.ambientHtml) {
+      clearTimeout(this.duckTimer);
+      this.ambientHtml.volume = low;
+      this.duckTimer = setTimeout(() => {
+        if (this.ambientHtml) this.ambientHtml.volume = full;
+      }, holdSec * 1000);
+    }
+  }
+
+  /**
+   * BRAMKARZ W POLE KARNE (keeperUp.js): the home end roars the gamble on — the chant surges for a
+   * moment with a short roar on top. The visitors' keeper going up gets the whistles instead.
+   */
+  playKeeperUpSurge(home = true) {
+    if (this.disposed) return;
+    if (!home) {
+      this.playCrowdWhistles(0.75);
+      return;
+    }
+    if (this.murmur || this.silenceTimers.length) return;
+    const full = this._crowdFull();
+    if (this.ambientGain && this.ctx) {
+      try {
+        const g = this.ambientGain.gain;
+        const t = this.ctx.currentTime;
+        const now = g.value;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(now, t);
+        g.linearRampToValueAtTime(Math.min(1, full * 1.75), t + 0.3);
+        g.setValueAtTime(Math.min(1, full * 1.75), t + 1.6);
+        g.linearRampToValueAtTime(full, t + 3.2);
+      } catch {
+        // cosmetic
+      }
+    }
+    this.play('cheer', { volume: 0.5, rate: 1.06 });
   }
 
   /**
@@ -1010,6 +1076,35 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * A hard hit on the woodwork rings on: a struck-metal bell (inharmonic partials, the bar a little higher
+   * and longer) under the clang, swelling with the impact speed (u/s). Web Audio only.
+   */
+  playWoodworkBell(speed = 25, bar = false) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = 0.62 * Math.max(0.4, Math.min(1, speed / 32));
+      const t0 = ctx.currentTime + 0.006;
+      const det = 0.98 + Math.random() * 0.04;
+      const f = (bar ? 742 : 618) * det;
+      const len = bar ? 1.25 : 1.05;
+      // partial ratios of a struck tube, each fading faster than the one below
+      const P = [
+        [1, 0.15, 1],
+        [2.76, 0.1, 0.72],
+        [5.4, 0.065, 0.5],
+        [8.93, 0.04, 0.32],
+      ];
+      for (const [r, a, d] of P) this._tone(ctx, t0, len * d, a * v, f * r);
+      // the frame hums along an octave down (slow beat between two close tones)
+      this._tone(ctx, t0 + 0.01, len * 0.95, 0.06 * v, f * 0.5);
+      this._tone(ctx, t0 + 0.01, len * 0.9, 0.045 * v, f * 0.503);
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** Ball into the net: a soft rush of mesh and the thump of the ball dropping in, under the cheer. */
   playNetSwish(strength = 0.8) {
     const ctx = this._synthCtx();
@@ -1041,6 +1136,8 @@ export class MatchAudio {
         break;
       case 'kick':
       case 'shot':
+        // booted off the line (lineClearCore.js): the stands hold their breath (the duel's cheer / OOOH follows)
+        if (evt.lineClear) this._hushCrowd();
         if (evt.type === 'kick' && evt.kind === 'lob') {
           this.playPass('lob', evt.power ?? 0.62);
           this._filmShot = false;
@@ -1078,9 +1175,21 @@ export class MatchAudio {
         this.playDiveWhoosh();
         break;
       case 'post':
-      case 'crossbar':
+      case 'crossbar': {
+        // a hard one (nearMiss.js): breath held, the metal rings on, then the collective OOOOH
+        const nm = this._filmShot ? null : nearMissOf(evt);
         if (!this._filmShot) this.playPostClang(evt.speed);
-        this.playOoh();
+        if (nm) {
+          this.playWoodworkBell(nm.speed, nm.kind === 'bar');
+          this._hushCrowd();
+          this.playOoh({ delay: NEAR_MISS_TUNING.HUSH_SEC * 0.7, volume: 0.9 });
+        } else {
+          this.playOoh();
+        }
+        break;
+      }
+      case 'keeper_up':
+        if (!evt.again) this.playKeeperUpSurge(evt.team === 'red'); // red = Wisła, the home end
         break;
       case 'near_miss':
       case 'nearMiss':

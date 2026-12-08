@@ -59,6 +59,8 @@ export default {
   'Krycie / doskok (przytrzymaj)': 'Jockey / close down (hold)',
   'Zmiana zawodnika': 'Switch player',
   'Taktyka: normalnie, pressing, kontra, autobus': 'Tactics: balanced, press, counter, park the bus',
+  'Bramkarz w pole karne (rożny lub daleki wolny, ostatnie 30 s, przegrywasz jedną bramką)':
+    'Keeper up (corner or long free kick, last 30 s, one goal down)',
   Kamera: 'Camera',
   'Dźwięk wycisz / włącz': 'Sound mute / unmute',
   Pauza: 'Pause',

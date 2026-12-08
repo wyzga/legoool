@@ -175,7 +175,8 @@ function humanIntent(engine, p) {
 }
 
 function canAct(engine, p, ball) {
-  if (p.isGK || p.scripted || p.sentOff || p.offPitch) return false;
+  // (a keeper up for a late corner, keeperUp.js, goes up for it like an outfielder)
+  if ((p.isGK && !p.keeperUp) || p.scripted || p.sentOff || p.offPitch) return false;
   if (p.aerial || p.aerialCd > 0) return false;
   if (p.stunTimer > 0 || p.tackleTimer > 0 || p.kickTimer > 0.12 || p.skillMove) return false;
   if (ball.pickupCooldown > 0 && ball.pickupIgnoreId === p.id) return false;

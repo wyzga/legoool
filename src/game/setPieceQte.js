@@ -140,7 +140,8 @@ function predictContact(ball, y, maxT = 2.4) {
 }
 
 function canDuel(p) {
-  return Boolean(p && !p.isGK && !p.sentOff && !p.offPitch && !p.scripted && !p.aerial && !(p.stunTimer > 0) && !(p.tackleTimer > 0));
+  // (a keeper up for a late corner, keeperUp.js, attacks the cross like an outfielder)
+  return Boolean(p && (!p.isGK || p.keeperUp) && !p.sentOff && !p.offPitch && !p.scripted && !p.aerial && !(p.stunTimer > 0) && !(p.tackleTimer > 0));
 }
 
 /** AI side of the duel: a timing grade from the stats, the difficulty and luck. */

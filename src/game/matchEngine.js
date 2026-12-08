@@ -96,6 +96,7 @@ import {
   handsWindSec,
 } from './kickWind.js';
 import { preSpQte, postSpQte, stepSpQteSetPiece, spQteTimeScale, cancelSpQte, spQteSnapshot } from './setPieceQte.js';
+import { stepKeeperUpPlay, clearKeeperUp, keeperUpSnapshot } from './keeperUp.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -222,6 +223,8 @@ export class MatchEngine {
     // Game-feel: hit-stop (brief slow-mo on big moments) + camera shake requests read by the camera
     this.hitStopTimer = 0;
     this.fx = { shakeSeq: 0, shake: 0 };
+    // Bramkarz w pole karne (keeperUp.js): { team, id, phase, ... } while a keeper is up the pitch
+    this.keeperUp = null;
 
     // Reusable AI action bridge
     this._aiActions = {
@@ -787,6 +790,7 @@ export class MatchEngine {
     this.varHold = false;
     clearLiveSetPiece(this);
     cancelSpQte(this);
+    clearKeeperUp(this); // a keeper who went up is back in his goal for the kickoff
     this._resetShotCharge();
 
     const layout = team === 'red' ? KICKOFF_POSITIONS_6V6.redKickoff : KICKOFF_POSITIONS_6V6.blueKickoff;
@@ -1876,7 +1880,7 @@ export class MatchEngine {
     const nx = dirX / len;
     const nz = dirZ / len;
     // a keeper hoofing it out of his hands is a punt, everybody else a big clearance (kickWind.js)
-    const kickKind = player.isGK && player.hasBall ? 'punt' : 'clear';
+    const kickKind = player.isGK && player.hasBall && !player.keeperUp ? 'punt' : 'clear';
     const windSpec = {
       kind: kickKind,
       power: 0.9,
@@ -2529,7 +2533,8 @@ export class MatchEngine {
     };
 
     for (const gk of this.players) {
-      if (!gk.isGK || gk.hasBall || gk.gkSaveCooldown > 0) continue;
+      // (a keeper up the pitch, keeperUp.js, is an outfielder until he is home)
+      if (!gk.isGK || gk.keeperUp || gk.hasBall || gk.gkSaveCooldown > 0) continue;
       if (ball.pickupCooldown > 0 && ball.pickupIgnoreId === gk.id) continue;
       // Hands only inside (or right at the edge of) own penalty area
       const goalX = teamOwnGoalX(gk.team);
@@ -2959,7 +2964,7 @@ export class MatchEngine {
 
           p.stealImmuneTimer = PRESS_TUNING.WINNER_IMMUNE_SEC;
           p.pressGuardTimer = PRESS_TUNING.WINNER_GUARD_SEC;
-          this._giveBallTo(p, { isGKCatch: p.isGK });
+          this._giveBallTo(p, { isGKCatch: p.isGK && !p.keeperUp });
 
           this._emitEvent({
             type: 'tackle',
@@ -3001,6 +3006,7 @@ export class MatchEngine {
           // Goalkeeper can receive friendly back-passes or pick up balls with feet when targeted/controlled
           if (p.diveTimer > 0 || p.gkDownTimer > 0) continue;
           const gkFeetEligible =
+            p.keeperUp || // up the pitch (keeperUp.js): any loose ball, with his feet
             ball.passTargetId === p.id ||
             this.isControlledId(p.id) ||
             (ball.lastTouchTeam === p.team && !ball.shotInFlight && ball.pos.y <= 1.2);
@@ -3283,6 +3289,7 @@ export class MatchEngine {
     this.setPiece = null;
     clearLiveSetPiece(this);
     cancelSpQte(this);
+    clearKeeperUp(this);
     this._resetShotCharge();
     // no freeze: the ball runs on and the players wind down until the half-time / full-time handoff
     const level = this.score.red === this.score.blue;
@@ -3647,7 +3654,9 @@ export class MatchEngine {
     for (const p of this.players) {
       if (this.isControlledId(p.id) || p.scripted || p.aerial || p.passTurn || p.kickWind) continue;
       if (p.isGK) {
-        updateGoalkeeperAI(p, aiCtx, dt);
+        // a keeper up for a late corner runs his own errand (keeperUp.js), home he is a keeper again
+        if (p.keeperUp) stepKeeperUpPlay(this, p, aiCtx, dt);
+        else updateGoalkeeperAI(p, aiCtx, dt);
       } else {
         updateOutfieldAI(p, aiCtx, dt);
       }
@@ -3729,6 +3738,7 @@ export class MatchEngine {
       setPieceTeam: this.setPiece ? this.setPiece.team : null,
       setPiece: setPieceSnapshot(this.setPiece), // { type, team, takerId, stage, takerSet, ready, rt } | null
       spQte: spQteSnapshot(this), // corner header duel / wall jump QTE (setPieceQte.js) | null
+      keeperUp: keeperUpSnapshot(this), // Bramkarz w pole karne: { team, id, ph: 'up' | 'back' } | null (keeperUp.js)
       clockSec: this.clockSec,
       displayClockSec: this.displayClockSec(), // HUD / scoreboard clock (extra time: 90:00+)
       // seconds of stoppage time played (clockSec stays at the end of the half meanwhile)

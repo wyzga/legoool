@@ -244,7 +244,7 @@ export class Duels {
       if (s.team === 'red') this.audio?.playCheer?.();
       else this.audio?.playOoh?.();
       this.audio?.playKick?.(0.8);
-      this.engine.rumble?.({ duration: 220, strong: 0.55, weak: 0.4 });
+      // (the pad's two pulses come with the clearance's kick event: haptics.js NEAR_MISS_HAPTICS)
     }
     if (b) this.hud.banner(b.word, b.sub, b.tone);
   }

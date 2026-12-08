@@ -30,8 +30,9 @@ import { PlayCuesHud } from './ui/playCuesHud.js';
 import { ChargePredictor } from './net/chargePredictor.js';
 import { startPresence } from './net/presence.js';
 import { OnlineClient } from './net/onlineClient.js';
-import { hapticsForEvent } from './game/haptics.js';
-import { StateInterpolator } from './net/stateInterpolator.js';
+import { hapticsForEvent, rumbleNearMiss } from './game/haptics.js';
+import { nearMissOf, nearMissHitStopSec, MicroHitStop } from './game/nearMiss.js';
+import { StateInterpolator, INTERP_DELAY_MS } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
 import { OnlineCinematics } from './net/onlineCinematics.js';
 import { OnlineScuffle } from './net/onlineScuffle.js';
@@ -167,6 +168,9 @@ async function bootstrap() {
   let onlineScuffle = null; // PvP ZWARCIE: panel, camera and poses of the server-run scuffle
   let onlineDuels = null; // PvP SAM NA SAM / RATUNEK NA LINII: panel, ring and slow motion of the server-run duels
   const onlineInterp = new StateInterpolator();
+  // PRAWIE GOL (game/nearMiss.js): the client's 45-60 ms freeze on a hard post / bar hit or a line clearance
+  // (presentation only: offline the engine is never slowed by it, online the interpolation time is held back)
+  const microHitStop = new MicroHitStop();
   let onlineMatchActive = false;
   let onlineMyTeam = 'red';
   let onlineSummary = null;
@@ -344,6 +348,16 @@ async function bootstrap() {
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       hapticsForEvent(eventObj, 'red'); // the phone buzzes (the pad rumbles in the switch below)
+      // PRAWIE GOL: hard woodwork / off the line -> micro hit-stop, white chips, camera jolt, two pulses
+      // (not inside a super / hiper shot's film: it has its own)
+      const nearMiss = nearMissOf(eventObj);
+      if (nearMiss) {
+        rumbleNearMiss((o) => engine?.rumble?.(o));
+        if (!(superShot?.active || hyperShot?.active || rivalShot?.active)) {
+          microHitStop.trigger(nearMissHitStopSec(nearMiss));
+          world?.triggerNearMissFx?.(nearMiss, eventObj.n);
+        }
+      }
       setPieceHud?.handleEvent(eventObj); // whistle + toast on a foul, card pop, penalty / free-kick camera release
       referee?.handleEvent(eventObj); // whistle gesture, runs to fouls, cards, points to the spot / centre
       if (NET_REPAIR_EVENTS.has(type)) world?.stadium?.repairNets?.(); // a torn net is whole for the restart
@@ -374,8 +388,8 @@ async function bootstrap() {
         case 'post':
         case 'crossbar':
           world?.triggerPostFx?.(eventObj?.pos || engine?.getState?.()?.ball?.pos);
-          engine?.rumble?.({ duration: 210, strong: 0.65, weak: 0.85 });
-          matchHud?.showToast(eventObj?.type === 'crossbar' ? t('Poprzeczka!') : t('Słupek!'), 1300);
+          if (!nearMiss) engine?.rumble?.({ duration: 210, strong: 0.65, weak: 0.85 }); // (a hard one: two pulses above)
+          matchHud?.showToast(eventObj?.type === 'crossbar' || eventObj?.bar ? t('Poprzeczka!') : t('Słupek!'), 1300);
           break;
         case 'one_two':
           world?.triggerCrowdExcitement?.(0.55);
@@ -1270,6 +1284,12 @@ async function bootstrap() {
         audio?.handleMatchEvent?.(ev);
         world?.handleBrickFxEvent?.(ev);
         hapticsForEvent(ev, onlineMyTeam, { rumble: (o) => engine?.rumble?.(o) }); // phone + pad, from our side
+        // PRAWIE GOL: the freeze lands when the interpolated picture reaches the hit (INTERP_DELAY_MS later)
+        const nearMiss = nearMissOf(ev);
+        if (nearMiss && !(onlineSuperFx?.active || onlineCine?.active)) {
+          microHitStop.trigger(nearMissHitStopSec(nearMiss), INTERP_DELAY_MS / 1000);
+          world?.triggerNearMissFx?.(nearMiss, ev.n);
+        }
         foulCam?.handleEvent?.(ev, { camera: false, slowMo: false });
         referee?.handleEvent?.(ev);
         setPieceHud?.handleEvent?.(ev);
@@ -1280,7 +1300,7 @@ async function bootstrap() {
         onlineVar?.handleEvent(ev);
         if (ev.type === 'post' || ev.type === 'crossbar') {
           world?.triggerPostFx?.(ev.pos);
-          matchHud?.showToast(ev.type === 'crossbar' ? t('Poprzeczka!') : t('Słupek!'), 1300);
+          matchHud?.showToast(ev.type === 'crossbar' || ev.bar ? t('Poprzeczka!') : t('Słupek!'), 1300);
         } else if (ev.type === 'save') {
           world?.triggerCrowdExcitement?.(ev.spectacular ? 1.1 : 0.95);
           world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
@@ -1343,6 +1363,7 @@ async function bootstrap() {
       onlineMenuOpen = false;
       onlineSummary = null;
       onlineInterp.reset({ myTeam: onlineMyTeam, redSquad, blueSquad });
+      microHitStop.reset();
       chargePredictor.reset();
       if (msg.state) onlineInterp.push(msg.state, performance.now());
 
@@ -1675,7 +1696,9 @@ async function bootstrap() {
           onlineLastInputMs = now;
           onlineClient?.sendInput(pkt, engine.input?.screenBasis || basis); // the basis in use (a turn waits for the stick to be let go)
         }
-        const state = onlineInterp.sample(now);
+        microHitStop.update(dt);
+        // (a near-miss freeze holds the interpolation time back, then makes it up: never the server's clock)
+        const state = onlineInterp.sample(now - microHitStop.lagMs);
         if (state) {
           chargePredictor.apply(state, engine.input, now); // our power bar from our own button timing
           referee?.update(state, dt * (onlineSuperFx?.timeScale ?? 1));
@@ -1693,6 +1716,7 @@ async function bootstrap() {
           world.timeScale = (onlineSuperFx?.timeScale ?? 1) * (onlineDuels?.timeScale ?? 1) * (state.spQte?.slow ?? 1);
           world.frozen = Boolean(state.paused);
           onlineVar?.update(state, state.paused ? 0 : dt);
+          world.timeScale *= microHitStop.scale; // PRAWIE GOL freeze (nearMiss.js)
           const varView = onlineVar?.view(state.paused ? 0 : dt); // VAR feed: the foul again
           if (varView) world.timeScale = onlineVar.timeScale;
           world.syncState(varView || state, dt);
@@ -1716,6 +1740,7 @@ async function bootstrap() {
         const duScale = duels ? duels.preUpdate(fxDt) : 1; // SAM NA SAM / RATUNEK NA LINII slow motion
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
         const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale;
+        microHitStop.update(fxDt);
         scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
         varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
@@ -1749,7 +1774,8 @@ async function bootstrap() {
           (rainbowCam ? rainbowCam.preUpdate() : 1) *
           (foulCam ? foulCam.timeScale : 1) *
           (duels ? duels.timeScale : 1) *
-          (state.spQte?.slow ?? 1); // set-piece QTE slow motion (the engine runs slowed itself)
+          (state.spQte?.slow ?? 1) * // set-piece QTE slow motion (the engine runs slowed itself)
+          microHitStop.scale; // PRAWIE GOL: the client's micro freeze (nearMiss.js; the engine is not touched)
         varReview?.update(state, fxDt);
         const replayView = replay?.view(fxDt);
         if (replayView) world.timeScale = replay.timeScale;

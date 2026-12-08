@@ -83,6 +83,12 @@ export default {
   '{team} w osłabieniu': '{team} a man down',
   'Rzut rożny — schemat': 'Corner — routine',
   'Rzut wolny — schemat': 'Free kick — routine',
+  // Bramkarz w pole karne (game/keeperUp.js)
+  'Bramkarz w pole karne!': 'Keeper up for it!',
+  'Bramkarz rywali w polu karnym — pusta bramka!': "Rival keeper's up — empty net!",
+  'Bramkarz wraca do bramki!': 'Keeper races back!',
+  'Biegnie przez całe boisko…': 'Sprinting the length of the pitch…',
+  'Pusta bramka przy kontrze': 'Empty net on the counter',
 
   // set-piece QTE (setPieceQteHud.js)
   Skacz: 'Jump',

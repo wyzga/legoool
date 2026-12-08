@@ -51,6 +51,7 @@ export const CONTROL_GROUPS = [
     title: t('Mecz'),
     rows: [
       { label: t('Taktyka: normalnie, pressing, kontra, autobus'), kb: ['T'], pad: ['lt'] },
+      { label: t('Bramkarz w pole karne (rożny lub daleki wolny, ostatnie 30 s, przegrywasz jedną bramką)'), kb: ['Q'], pad: ['lb'] },
       { label: t('Kamera'), kb: ['C'], pad: ['back'] },
       { label: t('Dźwięk wycisz / włącz'), kb: ['M'], pad: [] },
       { label: t('Pauza'), kb: ['Esc', 'P'], pad: ['start'] },

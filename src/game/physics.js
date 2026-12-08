@@ -290,6 +290,7 @@ function collideBallWithSegment(ball, ax, ay, az, bx, by, bz, radius) {
   return {
     pos: { x: cx, y: cy, z: cz },
     impactSpeed,
+    normal: { x: nx, y: ny, z: nz }, // from the woodwork out to the ball
   };
 }
 
@@ -317,7 +318,8 @@ function collideGoalFramesAndNets(ball, prevX, prevZ, prevY, events) {
       [gx, goalH, -halfGoal, gx, goalH, halfGoal],
     ];
 
-    for (const seg of segments) {
+    for (let si = 0; si < segments.length; si++) {
+      const seg = segments[si];
       const hit = collideBallWithSegment(ball, seg[0], seg[1], seg[2], seg[3], seg[4], seg[5], postR);
       if (hit && ball.postHitCooldown <= 0 && hit.impactSpeed > 2.2) {
         ball.postHitCooldown = 0.28;
@@ -326,6 +328,8 @@ function collideGoalFramesAndNets(ball, prevX, prevZ, prevY, events) {
           side,
           pos: hit.pos,
           speed: hit.impactSpeed,
+          n: { x: Math.round(hit.normal.x * 100) / 100, y: Math.round(hit.normal.y * 100) / 100, z: Math.round(hit.normal.z * 100) / 100 },
+          ...(si === 2 ? { bar: true } : {}), // the crossbar (toast, a higher ring: nearMiss.js / audio.js)
         });
       }
     }

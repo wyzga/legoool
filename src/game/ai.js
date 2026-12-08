@@ -1497,6 +1497,10 @@ export function evaluateShotChance(player, goalX, opponents) {
   return clamp(0.55 * distF + 0.45 * angleF - blockers * 0.3, 0, 1);
 }
 
+// Empty net (the keeper went up for a late corner, keeperUp.js): his goal this far behind him -> shoot from
+// up to RANGE when nobody stands in the lane (LANE)
+const EMPTY_NET = Object.freeze({ GK_AWAY: 14, RANGE: 34, LANE: 1.4 });
+
 const COS_LUNGE_MAX = Math.cos((PRESS_TUNING.LUNGE_MAX_ANGLE_DEG * Math.PI) / 180);
 const COS_LUNGE_STILL = Math.cos((PRESS_TUNING.STILL_LUNGE_ANGLE_DEG * Math.PI) / 180);
 
@@ -1831,6 +1835,20 @@ export function updateOutfieldAI(player, ctx, dt) {
 
     if (player.aiDecisionTimer <= 0) {
       player.aiDecisionTimer = difficulty.aiDecisionInterval * (0.85 + Math.random() * 0.35);
+
+      // 1Z. EMPTY NET: their keeper is far from his goal (up for a late corner): shoot from distance
+      const gkAway = oppGK ? Math.hypot(oppGK.pos.x - oppGoalX, oppGK.pos.z) : 99;
+      if (gkAway > EMPTY_NET.GK_AWAY && distToGoal < EMPTY_NET.RANGE && (oppGoalX - player.pos.x) * attackDir > 4) {
+        const laneClear = opponents.every(
+          (o) => o.isGK || Math.abs(oppGoalX - o.pos.x) >= Math.abs(oppGoalX - player.pos.x) ||
+            distPointToSegment(o.pos.x, o.pos.z, player.pos.x, player.pos.z, oppGoalX, 0) > EMPTY_NET.LANE
+        );
+        if (laneClear) {
+          const power = clamp(0.55 + distToGoal * 0.012, 0.55, 0.92);
+          actions.shoot(player, (Math.random() * 2 - 1) * 1.4, power, { accuracy: difficulty.aiShotAccuracy, ai: true });
+          return;
+        }
+      }
 
       // 1A. SHOOT when the chance is good enough (distance, angle, bodies in the way, keeper position)
       if (inShotRange) {

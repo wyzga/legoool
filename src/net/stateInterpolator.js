@@ -2,7 +2,7 @@
 // Buffers ~55 ms behind the latest received snapshot, linearly interpolating ball & player
 // positions and shortest-angle player yaws while hydrating static squad metadata locally.
 
-const INTERP_DELAY_MS = 55;
+export const INTERP_DELAY_MS = 55;
 const MAX_BUFFER = 10;
 
 const lerp = (a, b, t) => a + (b - a) * t;

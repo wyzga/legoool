@@ -8,7 +8,9 @@
 //    power bar with its sweet spot, the curl pips and — on a blue penalty — the keeper's side picker;
 //  - routines (schematy, setPieces.js SET_PIECE_ROUTINES): the local human's corner / direct free kick
 //    shows its options with the keys (tappable on touch: the same press as the key);
-//  - the set-piece QTEs (header duel / wall jump): SetPieceQteHud (setPieceQteHud.js), owned here.
+//  - the set-piece QTEs (header duel / wall jump): SetPieceQteHud (setPieceQteHud.js), owned here;
+//  - BRAMKARZ W POLE KARNE (game/keeperUp.js): late, one goal down, our corner / long free kick: a pulsing
+//    button (Q / pad LB, tappable: the same switch press) sends the keeper up; toasts + the stands' surge.
 // "The local human" = offline red, online state.myTeam (the defending human's free kick is framed too:
 // the wall jump is timed from behind the taker).
 //
@@ -124,6 +126,13 @@ export class SetPieceHud {
           <span class="spk-dive-opt" data-side="1">${t('Prawo ▶')}</span>
         </span>
       </div>
+      <button type="button" class="spk-ku" data-el="ku" tabindex="-1">
+        <span class="spk-ku-key" data-el="ku-key"></span>
+        <span class="spk-ku-text">
+          <span class="spk-ku-title">${t('Bramkarz w pole karne!')}</span>
+          <span class="spk-ku-sub" data-el="ku-sub"></span>
+        </span>
+      </button>
       <div class="spk-rt" data-el="rt">
         <span class="spk-rt-title" data-el="rt-title">${t('Schemat')}</span>
         <span class="spk-rt-opts" data-el="rt-opts"></span>
@@ -162,6 +171,18 @@ export class SetPieceHud {
       input.setTouchButton(btn.dataset.key, true);
       if (e.pointerType === 'mouse') input.lastInputSource = prev;
     });
+    // Bramkarz w pole karne: the button is the switch press (Q / pad LB) that calls him up (keeperUp.js)
+    this.els.ku.addEventListener('pointerdown', (e) => {
+      const input = this.engine?.input;
+      if (!input?.setTouchButton || !this.els.ku.classList.contains('is-offer')) return;
+      e.preventDefault();
+      release();
+      const prev = input.lastInputSource;
+      this._rtHeld = 'switch';
+      input.setTouchButton('switch', true);
+      if (e.pointerType === 'mouse') input.lastInputSource = prev;
+    });
+    this._kuKey = '';
     this._onRtUp = release;
     window.addEventListener('pointerup', this._onRtUp);
     window.addEventListener('pointercancel', this._onRtUp);
@@ -186,6 +207,18 @@ export class SetPieceHud {
         break;
       case 'set_piece_routine':
         if (evt.team === this._me && evt.label) this.hud?.showToast(t('Schemat: {label}', { label: RT_LABELS[evt.routine] || evt.label }), 1300);
+        break;
+      case 'keeper_up': {
+        // the stands get behind the gamble (audio.js plays the surge / the whistles)
+        const mine = evt.team === this._me;
+        this.world?.triggerCrowdExcitement?.(mine ? 1.05 : 0.7);
+        if (!evt.again) {
+          this.hud?.showToast(mine ? t('Bramkarz w pole karne!') : t('Bramkarz rywali w polu karnym — pusta bramka!'), 1800);
+        }
+        break;
+      }
+      case 'keeper_back':
+        if (evt.team === this._me && evt.reason !== 'restart') this.hud?.showToast(t('Bramkarz wraca do bramki!'), 1200);
         break;
       case 'goal':
       case 'kickoff':
@@ -345,6 +378,7 @@ export class SetPieceHud {
       if (this.camMode) this._release();
       this._drawOverlay(state, null, null);
       this._drawRoutines(null, me);
+      this._drawKeeperUp(null, me);
       this.qteHud.update(state, dt, (x, y, z) => this._project(x, y, z), true);
       return;
     }
@@ -388,7 +422,30 @@ export class SetPieceHud {
 
     this._drawOverlay(state, sp, framed ? sp : null);
     this._drawRoutines(sp, me);
+    this._drawKeeperUp(sp, me);
     this.qteHud.update(state, dt, (x, y, z) => this._project(x, y, z), false);
+  }
+
+  /**
+   * Bramkarz w pole karne (game/keeperUp.js): our restart offers it (sp.ku 1) -> the pulsing button with
+   * its key; called (sp.ku 2) -> a calm "on his way" state until the restart is played.
+   */
+  _drawKeeperUp(sp, me) {
+    const el = this.els.ku;
+    const ku = sp && sp.team === me && !sp.rt ? sp.ku || 0 : 0;
+    el.classList.toggle('is-on', ku > 0);
+    el.classList.toggle('is-offer', ku === 1);
+    el.classList.toggle('is-called', ku === 2);
+    if (!ku) return;
+    const input = this.engine?.input;
+    const device = input?.lastInputSource || 'keyboard';
+    const ps = Boolean(this.engine?.getGamepadInfo?.()?.isPlayStation);
+    const key = `${ku}:${device}:${ps}`;
+    if (key === this._kuKey) return;
+    this._kuKey = key;
+    this.els['ku-key'].innerHTML =
+      ku === 2 ? '' : device === 'touch' ? '' : device === 'gamepad' ? padGlyph('lb', ps) : keyCap('Q');
+    this.els['ku-sub'].textContent = ku === 2 ? t('Biegnie przez całe boisko…') : t('Pusta bramka przy kontrze');
   }
 
   /** Routine options for the local human's corner / direct free kick (before it is played). */
@@ -503,6 +560,8 @@ export class SetPieceHud {
     this.qteHud?.reset();
     this.els.rt?.classList.remove('is-on');
     this._rtKey = '';
+    this.els.ku?.classList.remove('is-on', 'is-offer', 'is-called');
+    this._kuKey = '';
     if (this._rtHeld) this._onRtUp?.();
     clearTimeout(this._cardTimer);
     this.els.card?.classList.remove('is-visible');

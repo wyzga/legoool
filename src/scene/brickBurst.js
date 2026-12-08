@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import '../ui/brickFx.css';
 import { t } from '../i18n.js';
+import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 
 export const BRICK_FX = {
   MAX_BRICKS: 400, // live cap across all three meshes
@@ -48,12 +49,19 @@ export const BRICK_FX = {
   RING_RADIUS_SAVE: 4.8,
   RING_SEC: 0.5,
   POP_SEC: 1.15,
+  // PRAWIE GOL (game/nearMiss.js): white chips off the woodwork / the line clearance
+  CHIP_COUNT: 26, // at a full-speed post / bar hit (CHIP_COUNT_MIN at the hard-shot threshold)
+  CHIP_COUNT_MIN: 14,
+  LINE_CHIP_COUNT: 18,
+  CHIP_TIER_LOW: 0.6, // x on a LOW_END device (on top of the post FX quality's LOW_QUALITY_MULT)
+  CHIP_TIER_SOFTWARE: 0.3, // x on a software renderer
   LOW_QUALITY_MULT: 0.55, // ?postfx=low / off and mobile auto
 };
 
 const PALETTE = {
   turf: [0x1b7a37, 0x166a2f, 0x15622c, 0x2a8f45, 0x1f7f3a],
   line: [0xf4f5f7],
+  wood: [0xffffff, 0xf4f5f7, 0xe8eaee, 0xdfe3e8], // painted posts / bar (white chips, a touch of grey)
   red: [0xd9102e, 0xd9102e, 0xa60615, 0xf4f5f7, 0x0a3c9c], // Wisła: red, white, navy-blue stripe
   blue: [0x0340a8, 0x267dff, 0xf4f5f7, 0x0a2a6e],
   gk: [0xff2e93, 0xd4ff28, 0xffffff, 0xff7ec4], // Pink Wisła GK gloves + neon-lime flash
@@ -373,6 +381,45 @@ export class BrickBurst {
       palette: [PALETTE.turf],
       scale: [0.42, 0.72],
       life: [0.4, 0.75],
+    });
+  }
+
+  /**
+   * PRAWIE GOL (game/nearMiss.js): white brick chips burst off the woodwork where the ball struck it (pos =
+   * the contact point on the post / bar, n = out toward the ball), or off the line clearance. k 0..1 =
+   * how hard. Fewer on weak devices (perfTier.js) and lower post FX quality.
+   */
+  nearMissChips(kind, pos, { k = 1, n = null } = {}) {
+    if (!pos) return;
+    const tier = SOFTWARE_GPU ? BRICK_FX.CHIP_TIER_SOFTWARE : LOW_END ? BRICK_FX.CHIP_TIER_LOW : 1;
+    const line = kind === 'line';
+    const count = (line ? BRICK_FX.LINE_CHIP_COUNT : BRICK_FX.CHIP_COUNT_MIN + (BRICK_FX.CHIP_COUNT - BRICK_FX.CHIP_COUNT_MIN) * k) * tier;
+    // the spray goes out of the frame toward the field (x back from the goal line) and along the normal
+    const inX = (pos.x ?? 0) >= 0 ? -1 : 1;
+    let dx = n ? n.x : inX;
+    let dz = n ? n.z : 0;
+    const l = Math.hypot(dx, dz);
+    if (l < 0.2) {
+      dx = inX;
+      dz = 0;
+    } else {
+      dx /= l;
+      dz /= l;
+    }
+    const y = Math.max(0.1, (pos.y ?? 1) - 0.2);
+    this._burst({
+      x: pos.x ?? 0,
+      z: pos.z ?? 0,
+      y,
+      dx,
+      dz,
+      fwd: line ? 0.35 : 0.55,
+      count,
+      speed: line ? [3, 7] : [3.5 + 2 * k, 8 + 4 * k],
+      up: kind === 'bar' ? [1, 5.5] : line ? [4, 8] : [2.5, 7.5],
+      palette: line ? [PALETTE.wood, PALETTE.turf, PALETTE.line] : [PALETTE.wood],
+      scale: [0.42, 0.8],
+      life: [0.75, 1.3],
     });
   }
 

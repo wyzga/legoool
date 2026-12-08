@@ -1,6 +1,17 @@
 // Haptics for match moments: the phone vibrates while playing with the touch controls, the pad rumbles
 // (engine.rumble, offline main.js already rumbles these itself, so it passes no `rumble`).
 // The goal buzz stays in touchControls.js.
+import { nearMissOf } from './nearMiss.js';
+
+// PRAWIE GOL (nearMiss.js: a hard post / bar hit, a ball booted off the line): two pulses — the hit, a
+// short gap, the ring-out. Phone: vibrate pattern; pad: two rumbles (a second playEffect would cut the first
+// one short, so it starts after it).
+export const NEAR_MISS_HAPTICS = Object.freeze({
+  buzz: Object.freeze([42, 70, 64]),
+  first: Object.freeze({ duration: 95, strong: 0.85, weak: 0.95 }),
+  gapMs: 165,
+  second: Object.freeze({ duration: 150, strong: 0.45, weak: 0.7 }),
+});
 
 function touchPlay() {
   try {
@@ -24,10 +35,24 @@ function buzz(pattern) {
   }
 }
 
+/** The near-miss double pulse on the pad (rumble = engine.rumble-like function). */
+export function rumbleNearMiss(rumble) {
+  if (typeof rumble !== 'function') return;
+  const H = NEAR_MISS_HAPTICS;
+  rumble({ ...H.first });
+  setTimeout(() => rumble({ ...H.second }), H.gapMs);
+}
+
 /** ev = a match event, myTeam = the side this device plays ('red' | 'blue'). */
 export function hapticsForEvent(ev, myTeam, { rumble = null } = {}) {
   if (!ev?.type || !myTeam) return;
   const mine = ev.team === myTeam;
+  if (nearMissOf(ev)) {
+    // hard woodwork / off the line: the same two pulses for both sides (everybody feels that one)
+    buzz(NEAR_MISS_HAPTICS.buzz.slice());
+    rumbleNearMiss(rumble);
+    return;
+  }
   switch (ev.type) {
     case 'shot': {
       if (!mine) return;
@@ -61,6 +86,11 @@ export function hapticsForEvent(ev, myTeam, { rumble = null } = {}) {
     case 'crossbar':
       buzz(45);
       rumble?.({ duration: 210, strong: 0.65, weak: 0.85 });
+      return;
+    case 'keeper_up':
+      if (!mine || ev.again) return;
+      buzz([18, 40, 18]);
+      rumble?.({ duration: 140, strong: 0.3, weak: 0.5 });
       return;
     case 'save':
       if (!mine) return;

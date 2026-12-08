@@ -148,6 +148,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
     setPieceTeam: state.setPieceTeam,
     setPiece: state.setPiece,
     spQte: state.spQte, // corner header duel / wall jump QTE (src/game/setPieceQte.js)
+    keeperUp: state.keeperUp, // Bramkarz w pole karne: { team, id, ph } | null (src/game/keeperUp.js)
     clockSec: r2(state.clockSec),
     displayClockSec: r2(state.displayClockSec),
     stoppageSec: r2(state.stoppageSec),
