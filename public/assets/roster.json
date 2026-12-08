@@ -390,6 +390,36 @@
     "ovr": 81
   },
   {
+    "idx": 20,
+    "pos": "Obrońcy",
+    "num": "50",
+    "display": "M. Kutwa",
+    "surname": "KUTWA",
+    "slug": "kutwa",
+    "skin": "light_nougat",
+    "hairStyle": "short_textured_crop",
+    "hairHex": "#301F16",
+    "browHex": "#281911",
+    "beard": "none",
+    "beardHex": null,
+    "expr": "slight_smile",
+    "browStyle": "straight",
+    "texKey": "20_kutwa",
+    "isGK": false,
+    "skinHex": "#F2C89E",
+    "portraitRed": "./assets/portraits/red/20_50_kutwa.webp",
+    "portraitBlue": "./assets/portraits/blue/20_50_kutwa.webp",
+    "portraitGk": null,
+    "stats": {
+      "pac": 77,
+      "sho": 70,
+      "pas": 78,
+      "def": 79,
+      "gk": 60
+    },
+    "ovr": 78
+  },
+  {
     "idx": 14,
     "pos": "Pomocnicy",
     "num": "17",
@@ -568,36 +598,6 @@
       "gk": 60
     },
     "ovr": 82
-  },
-  {
-    "idx": 20,
-    "pos": "Pomocnicy",
-    "num": "50",
-    "display": "M. Kutwa",
-    "surname": "KUTWA",
-    "slug": "kutwa",
-    "skin": "light_nougat",
-    "hairStyle": "short_textured_crop",
-    "hairHex": "#301F16",
-    "browHex": "#281911",
-    "beard": "none",
-    "beardHex": null,
-    "expr": "slight_smile",
-    "browStyle": "straight",
-    "texKey": "20_kutwa",
-    "isGK": false,
-    "skinHex": "#F2C89E",
-    "portraitRed": "./assets/portraits/red/20_50_kutwa.webp",
-    "portraitBlue": "./assets/portraits/blue/20_50_kutwa.webp",
-    "portraitGk": null,
-    "stats": {
-      "pac": 77,
-      "sho": 70,
-      "pas": 78,
-      "def": 79,
-      "gk": 60
-    },
-    "ovr": 76
   },
   {
     "idx": 21,

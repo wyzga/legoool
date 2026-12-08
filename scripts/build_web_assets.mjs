@@ -62,6 +62,7 @@ const PLAYER_STATS = {
   "maisonneuve":  { pac: 76, sho: 66, pas: 75, def: 81, gk: 60 },
   "mikulec":      { pac: 84, sho: 71, pas: 80, def: 82, gk: 60 },
   "uryga":        { pac: 74, sho: 68, pas: 78, def: 88, gk: 60 },
+  "kutwa":        { pac: 77, sho: 70, pas: 78, def: 79, gk: 60 },
   // Pomocnicy
   "bozic":        { pac: 82, sho: 79, pas: 82, def: 68, gk: 60 },
   "carbo":        { pac: 76, sho: 76, pas: 89, def: 81, gk: 60 },
@@ -69,7 +70,6 @@ const PLAYER_STATS = {
   "duda":         { pac: 83, sho: 78, pas: 87, def: 73, gk: 60 },
   "ertlthaler":   { pac: 78, sho: 77, pas: 83, def: 75, gk: 60 },
   "igbekeme":     { pac: 82, sho: 77, pas: 84, def: 82, gk: 60 },
-  "kutwa":        { pac: 77, sho: 70, pas: 78, def: 79, gk: 60 },
   "kuziemka":     { pac: 84, sho: 75, pas: 78, def: 67, gk: 60 },
   "meseguer":     { pac: 77, sho: 76, pas: 85, def: 79, gk: 60 },
   "plawinski":    { pac: 81, sho: 74, pas: 78, def: 69, gk: 60 },
