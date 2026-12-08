@@ -1,5 +1,6 @@
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t } from '../i18n.js';
+import { padFace } from '../game/padLayout.js';
 
 // Official TS Wisła crest (1200×1706, taller than wide). Loaded as an image so the
 // 70 KB of traced path data is fetched once and cached, never inlined per use.
@@ -81,6 +82,18 @@ const PAD_LABELS = {
   xbox: { lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Start', back: 'Back', ls: 'L', rs: 'R', r3: 'R3' },
   ps: { lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', back: 'Share', ls: 'L', rs: 'R', r3: 'R3' },
 };
+
+/**
+ * Glyph of the pad button that does a match action, the action named by its button in the default
+ * (alternative) layout: 'x' = shoot, 'b' = lob. With the classic (PES) layout they swap
+ * (game/padLayout.js). Combos ('rb+x') too. Menu buttons (B = back) use padGlyph.
+ */
+export function actionPadGlyph(btn, isPlayStation = false) {
+  return String(btn)
+    .split('+')
+    .map((part) => padGlyph(padFace(part), isPlayStation))
+    .join('<span class="or">+</span>');
+}
 
 /**
  * Gamepad button glyph. `btn` is the logical (Xbox-layout) name:

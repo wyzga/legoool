@@ -11,7 +11,7 @@
 // Taps press the same controls a keyboard / pad would (setTouchButton('shoot') / a short setTouchMove in
 // that screen direction), so the online server reads them like any other press.
 import './superQte.css';
-import { keyCap, padGlyph } from './playerHelpers.js';
+import { keyCap, actionPadGlyph, padGlyph } from './playerHelpers.js';
 import { t } from '../i18n.js';
 
 const ARROW_PATH = {
@@ -94,7 +94,7 @@ export class SuperQteHud {
     if (key === this._device) return;
     this._device = key;
     this.layer.classList.toggle('is-touch', d === 'touch');
-    this.el['ring-btn'].innerHTML = d === 'touch' ? `<span class="sq-touch-btn">${t('Strzał')}</span>` : d === 'gamepad' ? padGlyph('x', isPlayStation) : keyCap('D');
+    this.el['ring-btn'].innerHTML = d === 'touch' ? `<span class="sq-touch-btn">${t('Strzał')}</span>` : d === 'gamepad' ? actionPadGlyph('x', isPlayStation) : keyCap('D');
     this._dirHint();
   }
 

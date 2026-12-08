@@ -5,7 +5,7 @@
 // and the rival's two meters underneath. Key / pad glyphs follow the device in use; the panel is also
 // the touch / mouse control: hold USPOKÓJ, tap ODEPCHNIJ or the ring on the beat.
 import './scuffle.css';
-import { keyCap, padGlyph } from './playerHelpers.js';
+import { keyCap, actionPadGlyph, padGlyph } from './playerHelpers.js';
 import { RHYTHM_TUNING, beatAt } from '../game/scuffleRhythm.js';
 import { t } from '../i18n.js';
 
@@ -117,7 +117,7 @@ export class ScuffleHud {
     this.el.dataset.device = src;
     if (src === 'gamepad') {
       this.$['key-calm'].innerHTML = padGlyph('a', isPlayStation);
-      this.$['key-shove'].innerHTML = padGlyph('x', isPlayStation);
+      this.$['key-shove'].innerHTML = actionPadGlyph('x', isPlayStation);
     } else {
       this.$['key-calm'].innerHTML = keyCap('S');
       this.$['key-shove'].innerHTML = keyCap('D');

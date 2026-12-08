@@ -1,6 +1,7 @@
 import './rulesPanel.css';
-import { keyCap, arrowKeys, padGlyph, icon } from './playerHelpers.js';
+import { keyCap, arrowKeys, actionPadGlyph, padGlyph, icon } from './playerHelpers.js';
 import { t } from '../i18n.js';
+import { getPadLayout } from '../game/padLayout.js';
 
 // Shared control reference: the Start Screen's STEROWANIE panel (renderControlsPanel, tabs in the
 // "Jak grać" style of rulesPanel.js) and the in-match Pause menu (renderControlsTableHtml, every group).
@@ -87,10 +88,10 @@ function renderPadToken(btn, isPlayStation) {
   if (b.includes('+')) {
     return b
       .split('+')
-      .map((part) => padGlyph(part, isPlayStation))
+      .map((part) => actionPadGlyph(part, isPlayStation))
       .join('<span class="or">+</span>');
   }
-  return padGlyph(b, isPlayStation);
+  return actionPadGlyph(b, isPlayStation);
 }
 
 /**
@@ -170,6 +171,27 @@ function basicsTab(padActive, isPlayStation) {
     </div>`;
 }
 
+/**
+ * UKŁAD PADA switch (game/padLayout.js): Alternatywny (X shoot, B lob; the default) or Klasyczny like PES
+ * (B shoot, X lob / long pass). Square buttons; the pad's Y toggles it while the panel is open.
+ */
+function padLayoutSwitch(padConnected, isPlayStation) {
+  const cur = getPadLayout();
+  const g = (b) => padGlyph(b, isPlayStation);
+  const opt = (id, label, shoot, lob) => `
+    <button type="button" class="cg-layout-btn${cur === id ? ' is-active' : ''}" data-action="pad-layout" data-layout="${id}"
+      role="radio" aria-checked="${cur === id}">
+      <span class="cg-layout-name">${label}</span>
+      <span class="cg-layout-map">${g(shoot)}<span>${t('strzał')}</span>${g(lob)}<span>${t('lob / długie')}</span></span>
+    </button>`;
+  return `
+    <div class="cg-layout" role="radiogroup" aria-label="${t('Układ pada')}">
+      <span class="cg-layout-label">${t('Układ pada')}${padConnected ? `<span class="cg-layout-key">${g('y')}</span>` : ''}</span>
+      ${opt('alt', t('Alternatywny'), 'x', 'b')}
+      ${opt('classic', t('Klasyczny (jak w PES)'), 'b', 'x')}
+    </div>`;
+}
+
 /** The whole STEROWANIE panel (a dialog over the menu), built like the rules panel. */
 export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStation = false } = {}) {
   const i = Math.max(0, Math.min(CONTROL_TABS.length - 1, tabIndex | 0));
@@ -202,7 +224,7 @@ export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStat
           ${tabs}
           <span class="jg-tabs-key">${next}</span>
         </nav>
-        <div class="jg-body cg-body" role="tabpanel" tabindex="0" data-tab-id="${tab.id}">${body}</div>
+        <div class="jg-body cg-body" role="tabpanel" tabindex="0" data-tab-id="${tab.id}">${padLayoutSwitch(padConnected, isPlayStation)}${body}</div>
       </div>
     </div>`;
 }

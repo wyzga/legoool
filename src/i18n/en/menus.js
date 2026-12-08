@@ -1,5 +1,11 @@
 // EN translations: menus group (Polish source text -> English)
 export default {
+  // controlsReference.js: pad layout
+  'Układ pada': 'Controller layout',
+  Alternatywny: 'Alternative',
+  'Klasyczny (jak w PES)': 'Classic (PES style)',
+  'strzał': 'shoot',
+  'lob / długie': 'lob / long ball',
   // volumePanel.js
   'Głośność': 'Volume',
   'Wycisz': 'Mute',

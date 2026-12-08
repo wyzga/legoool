@@ -6,7 +6,7 @@
 // toast. Only for the local human's side: offline red, online state.myTeam. Owned by SetPieceHud
 // (update(state, dt, project) once per frame after world.syncState, reset()).
 import './setPieceQte.css';
-import { keyCap, padGlyph } from './playerHelpers.js';
+import { keyCap, actionPadGlyph } from './playerHelpers.js';
 import { SP_QTE_TUNING as Q } from '../game/setPieceQte.js';
 import { t } from '../i18n.js';
 
@@ -67,7 +67,7 @@ export class SetPieceQteHud {
     this.el.tag.textContent = wall ? t('Skok muru!') : attacking ? t('Główka!') : t('Wybij głową!');
     let btn;
     if (device === 'touch') btn = `<span class="spq-touch">${wall ? t('Skok') : attacking ? t('Główka') : t('Wybij')}</span>`;
-    else if (device === 'gamepad') btn = padGlyph(wall ? 'a' : 'x', ps);
+    else if (device === 'gamepad') btn = actionPadGlyph(wall ? 'a' : 'x', ps);
     else btn = keyCap(wall ? 'S' : 'D');
     this.el.btn.innerHTML = btn;
     this.el.btn.setAttribute('aria-label', wall ? t('Skok muru') : attacking ? t('Główka') : t('Wybij głową'));

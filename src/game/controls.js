@@ -39,6 +39,7 @@
 // one input state whichever device is used. lastInputSource tells the UI which device was used last.
 
 import { virtualPads } from './virtualPads.js';
+import { padActionButtons } from './padLayout.js';
 
 const UP_CODES = new Set(['ArrowUp']);
 const DOWN_CODES = new Set(['ArrowDown']);
@@ -371,9 +372,11 @@ export class InputController {
         }
       }
 
+      // Pad layout: A(✕) pass · X(□) shoot · B(○) lob / cross · Y(△) through ball; the classic (PES)
+      // layout swaps shoot and lob (padLayout.js; a real pad only, the phone pad keeps its labels)
+      const { shoot: SHOOT_BTN, lob: LOB_BTN } = padActionButtons(pad);
       if (rising[0]) this.pending.passPressed = true;
-      // Pad layout: A(✕) pass · X(□) shoot · B(○) lob / cross · Y(△) through ball
-      if (rising[1]) this.pending.lobPressed = true;
+      if (rising[LOB_BTN]) this.pending.lobPressed = true;
       if (rising[3]) this.pending.throughPressed = true;
       if (rising[4]) this.pending.switchPressed = true;
       if (rising[6]) this.pending.tacticPressed = true; // LT: next tactic
@@ -387,12 +390,12 @@ export class InputController {
       }
 
       const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');
-      this.padShootHeld = Boolean(nowBtns[2]);
+      this.padShootHeld = Boolean(nowBtns[SHOOT_BTN]);
       this.padPassHeld = Boolean(nowBtns[0]);
       this.padThroughHeld = Boolean(nowBtns[3]);
-      if (rising[2]) {
+      if (rising[SHOOT_BTN]) {
         this.pending.shootPressed = true;
-      } else if (falling[2] && !otherShootHeld) {
+      } else if (falling[SHOOT_BTN] && !otherShootHeld) {
         this.pending.shootReleased = true;
       }
       return;

@@ -4,7 +4,7 @@
 //     mobile touch buttons glow; no extra callout over the pitch
 //   - Punchy "SUPER ODBIÓR!" impact flag + cyan flash + speed lines
 import './superTackle.css';
-import { keyCap, padGlyph } from './playerHelpers.js';
+import { keyCap, actionPadGlyph } from './playerHelpers.js';
 import { t } from '../i18n.js';
 
 const SHIELD_PATH = 'M12 2L4.2 5.2v6.1c0 4.9 3.3 9.3 7.8 10.7 4.5-1.4 7.8-5.8 7.8-10.7V5.2L12 2z';
@@ -98,7 +98,7 @@ export class SuperTackleHud {
         this._zoneDevice = key;
         // touch: the glowing buttons are the prompt; keys / pad: the button on the chip
         if (this.keyEl) {
-          this.keyEl.innerHTML = d === 'touch' ? '' : d === 'gamepad' ? padGlyph('x', isPlayStation) : keyCap('D');
+          this.keyEl.innerHTML = d === 'touch' ? '' : d === 'gamepad' ? actionPadGlyph('x', isPlayStation) : keyCap('D');
         }
       }
     }

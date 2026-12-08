@@ -13,6 +13,7 @@
 import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { CONTROL_TABS, renderControlsPanel } from './controlsReference.js';
+import { getPadLayout, setPadLayout } from '../game/padLayout.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { renderPhonePadPanel } from './phonePadPanel.js';
 import { isLegalOpen, openLegal } from './legalPanel.js';
@@ -579,6 +580,11 @@ export class StartScreen {
       this.closeRules();
       return;
     }
+    if (action === 'pad-layout') {
+      setPadLayout(target.dataset.layout);
+      this.render();
+      return;
+    }
     if (action === 'controls-tab') {
       this.controlsTab = Number(target.dataset.tab) || 0;
       this.render();
@@ -695,7 +701,11 @@ export class StartScreen {
       return;
     }
     if (this.controlsOpen) {
-      if (nav.cancel || nav.start) this.closeControls();
+      if (nav.altY) {
+        // Y: UKŁAD PADA alternative <-> classic
+        setPadLayout(getPadLayout() === 'classic' ? 'alt' : 'classic');
+        this.render();
+      } else if (nav.cancel || nav.start) this.closeControls();
       else if (nav.dx) this._switchControlsTab(Math.sign(nav.dx));
       else if (nav.dy) this._scrollRules(Math.sign(nav.dy));
       return;
