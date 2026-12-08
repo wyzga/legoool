@@ -207,7 +207,8 @@ for (let i = 0; i < TRIALS; i++) {
     if (runUntilEvent(engine, inp, events, 'shot')) fake.shotsAfter++;
   }
 }
-// controls: nobody near / a late press / a finesse shot -> the pass as before
+// nobody near: still a fake (nobody to buy it); a late press / a finesse shot -> the pass as before, and the
+// shoot button still held then is not the receiver's first-time shot
 for (const kind of ['noAudience', 'late', 'finesse']) {
   for (let i = 0; i < 10; i++) {
     const { engine, inp, events } = makeMatch();
@@ -229,11 +230,32 @@ for (const kind of ['noAudience', 'late', 'finesse']) {
     }
     frame(inp, { hold, edge: EDGE_PASS_PRESS, mz: 1 });
     engine.update(DT);
-    runUntilEvent(engine, inp, events, 'pass', 40, hold);
+    if (kind !== 'noAudience') runUntilEvent(engine, inp, events, 'pass', 40, hold);
     const faked = events.some((e) => e.type === 'skill_move' && e.kind === 'fakeshot');
     const passed = events.some((e) => e.type === 'pass');
+    if (kind === 'noAudience') {
+      const ev = events.find((e) => e.type === 'skill_move' && e.kind === 'fakeshot');
+      check(Boolean(ev) && !passed && !ev.beatId, `noAudience #${i}: a fake, nobody fooled, no pass (faked ${faked}, passed ${passed})`);
+      if (ev && !passed) fake.passNoAud++;
+      continue;
+    }
     check(!faked && passed, `${kind} #${i}: a pass, no fake (faked ${faked}, passed ${passed})`);
-    if (!faked && passed) fake[kind === 'noAudience' ? 'passNoAud' : kind === 'late' ? 'passLate' : 'passFinesse']++;
+    if (!faked && passed) fake[kind === 'late' ? 'passLate' : 'passFinesse']++;
+    // the button still held, then let go: the receiver must not strike it first time
+    const n0 = events.length;
+    for (let f = 0; f < Math.round(0.5 / DT); f++) {
+      frame(inp, { hold });
+      engine.update(DT);
+    }
+    frame(inp, { hold: 0, edge: EDGE_SHOOT_RELEASE });
+    engine.update(DT);
+    for (let f = 0; f < Math.round(1.5 / DT); f++) {
+      frame(inp, { hold: 0 });
+      engine.update(DT);
+    }
+    const shotAfter = events.slice(n0).some((e) => e.type === 'shot' && e.team === 'red');
+    check(!shotAfter, `${kind} #${i}: no first-time shot by the receiver from the held button`);
+    if (shotAfter) fake.carried = (fake.carried || 0) + 1;
   }
 }
 
@@ -243,7 +265,7 @@ console.log(
 );
 console.log(
   `ZAMACH-ZMYŁKA x${fake.tries}: fake ${fake.ok}, blocker down ${fake.beat}, keeper rooted ${fake.gk}, kept the ball ${fake.keptBall}, ` +
-    `re-charged while held ${fake.relock}, real shot afterwards ${fake.shotsAfter}; controls -> pass: nobody near ${fake.passNoAud}/10, late ${fake.passLate}/10, finesse ${fake.passFinesse}/10 (lost it before the press: ${fake.lostFirst || 0})`
+    `re-charged while held ${fake.relock}, real shot afterwards ${fake.shotsAfter}; nobody near -> fake ${fake.passNoAud}/10; controls -> pass: late ${fake.passLate}/10, finesse ${fake.passFinesse}/10 (lost it before the press: ${fake.lostFirst || 0}), receiver shot from the held button ${fake.carried || 0}`
 );
 console.log(failures ? `${failures} check(s) FAILED` : 'all checks passed');
 process.exit(failures ? 1 : 0);

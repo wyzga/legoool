@@ -322,12 +322,12 @@ export function fakeShotAudience(engine, player) {
 }
 
 /**
- * ZAMACH-ZMYŁKA (fake shot): the human charging a shot presses pass in its first FAKE_SHOT_WINDOW s with a
- * blocker or the keeper in front of him. The strike is cancelled, the leg swings through the air, the sole
+ * ZAMACH-ZMYŁKA (fake shot): the human charging a shot presses pass in its first FAKE_SHOT_WINDOW s (always a
+ * fake, with or without anybody near; the men in range are the ones who can buy it). The strike is cancelled, the leg swings through the air, the sole
  * drags the ball aside and he bursts that way (the stick's side, else away from the nearest man). The men
  * who threw themselves at the shot may buy it: an outfielder goes down on an empty slide (stun + out of the
- * duel, as a zwód), the keeper is rooted for a moment (p.fakedTimer). Returns true when it happened (no
- * audience, too tired, a move already running: false, the press stays a pass).
+ * duel, as a zwód), the keeper is rooted for a moment (p.fakedTimer). Returns true when it happened (too
+ * tired, on cooldown, a move already running: false, the press stays a pass).
  */
 export function startFakeShot(engine, player, move = null) {
   const T = SKILL_MOVE_TUNING;
@@ -337,8 +337,7 @@ export function startFakeShot(engine, player, move = null) {
   if (player.stamina < T.MIN_STAMINA) return false;
   const cd = cooldowns(player);
   if (cd.fakeshot > 0) return false;
-  const aud = fakeShotAudience(engine, player);
-  if (!aud.opps.length && !aud.gk) return false;
+  const aud = fakeShotAudience(engine, player); // (may be empty: the fake still happens, nobody buys it)
 
   const fx = Math.sin(player.yaw);
   const fz = Math.cos(player.yaw);

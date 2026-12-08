@@ -2253,10 +2253,10 @@ export class MatchEngine {
         }
       }
 
-      // ZAMACH-ZMYŁKA: pass pressed early in the shot charge (not a finesse shot) with a blocker / the keeper
-      // in front: the strike is cancelled, the leg swings through the air and the sole takes the ball aside
-      // (skillMoves.js startFakeShot). Shoot must then be let go before it charges again. Nobody to fool, a
-      // later press or a finesse shot: the pass below, as always.
+      // ZAMACH-ZMYŁKA: pass pressed early in the shot charge (not a finesse shot): the strike is cancelled,
+      // the leg swings through the air and the sole takes the ball aside (skillMoves.js startFakeShot; the
+      // blockers / keeper in range may buy it). Shoot must then be let go before it charges again. A later
+      // press, a finesse shot, too tired or on cooldown: the pass below.
       if (
         actions.passPressed &&
         ch.charging &&
@@ -2272,6 +2272,8 @@ export class MatchEngine {
 
       // S / Pad A(X) -> Ground Pass
       if (actions.passPressed) {
+        // out of a shot charge: the shoot button still held must not become the receiver's first-time shot
+        if (ch.charging) ch.fakeLock = true;
         this._resetShotCharge(team);
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
@@ -2296,6 +2298,7 @@ export class MatchEngine {
       // (PASS_TUNING.THROUGH_*). An input without the held state (an older online client) is always a tap.
       const tc = this._throughCharge[team];
       if (actions.throughPressed && !tc.charging) {
+        if (ch.charging) ch.fakeLock = true; // (as the ground pass: no first-time shot from the held button)
         this._resetShotCharge(team);
         tc.charging = true;
         tc.lofted = Boolean(inp.isFinesseHeld?.()); // + Shift / RB / PODKRĘĆ: prostopadła górą
@@ -2437,7 +2440,8 @@ export class MatchEngine {
         this._resetShotCharge(team);
         return;
       }
-      if (actions.shootPressed || (inp.isShootHeld() && !ch.charging)) {
+      // (a shoot still held from a shot charge the passer cancelled is not his strike: fakeLock)
+      if (actions.shootPressed || (inp.isShootHeld() && !ch.charging && !ch.fakeLock)) {
         ch.charging = true;
         ch.time = 0;
         ch.value = 0.25;
