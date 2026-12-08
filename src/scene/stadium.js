@@ -1199,6 +1199,7 @@ export class NightStadium {
     } catch (err) {
       console.warn('[NightStadium] surroundings not built:', err);
       this.surroundings = null;
+      this.surroundingsError = String(err?.stack || err?.message || err); // (?diag=1 shows it)
     }
 
     // 4. LEGO baseplate pitch: green 32x32-stud plates + white tile markings at Y = 0 (brickPitch.js)

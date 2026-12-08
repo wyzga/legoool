@@ -274,24 +274,27 @@ class BrickBuilder {
 
   geometry() {
     const geo = new THREE.BufferGeometry();
-    const pos = [];
-    const nor = [];
-    const uv = [];
-    const col = [];
+    // typed arrays copied part by part: push(...hugeArray) passes every number as an argument and
+    // overflows the call stack on phones (Chrome on Android: "Maximum call stack size exceeded")
+    const join = (key) => {
+      const out = new Float32Array(this.parts.reduce((n, p) => n + p[key].length, 0));
+      let at = 0;
+      for (const p of this.parts) {
+        out.set(p[key], at);
+        at += p[key].length;
+      }
+      return out;
+    };
     let start = 0;
     this.parts.forEach((p, i) => {
       const n = p.pos.length / 3;
-      pos.push(...p.pos);
-      nor.push(...p.nor);
-      uv.push(...p.uv);
-      col.push(...p.col);
       if (n) geo.addGroup(start, n, i);
       start += n;
     });
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('position', new THREE.BufferAttribute(join('pos'), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(join('nor'), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(join('uv'), 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(join('col'), 3));
     geo.computeBoundingSphere();
     return geo;
   }
@@ -418,34 +421,49 @@ export class Surroundings {
     this.lampSpots = [];
     this.carSpots = [];
     this.treeSpots = [];
+    // each part on its own: one that fails on some device (logged, ?diag=1 shows it) leaves the rest standing
+    this.errors = [];
+    const step = (name, fn) => {
+      try {
+        fn();
+      } catch (err) {
+        this.errors.push(`${name}: ${err?.message || err}`);
+        console.warn(`[Surroundings] ${name} not built:`, err);
+      }
+    };
     const aniso = Math.min(8, maxAnisotropy);
-    this.tex = { stud: studTexture(aniso), brick: brickTexture(aniso) };
+    this.tex = {};
+    step('textures', () => {
+      this.tex = { stud: studTexture(aniso), brick: brickTexture(aniso) };
+    });
 
     const b = new BrickBuilder();
-    this._ground(b);
-    this._streets(b);
-    this._carParks(b);
-    this._pitches(b);
-    this._buildings(b);
-    this._park(b);
-    this._verges(b);
+    step('ground', () => this._ground(b));
+    step('streets', () => this._streets(b));
+    step('carParks', () => this._carParks(b));
+    step('pitches', () => this._pitches(b));
+    step('buildings', () => this._buildings(b));
+    step('park', () => this._park(b));
+    step('verges', () => this._verges(b));
 
     this.mats = {
-      top: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.stud }),
-      side: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.brick }),
+      top: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.stud || null }),
+      side: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.brick || null }),
     };
-    const mesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side]);
-    mesh.name = 'SurroundingsCity';
-    mesh.receiveShadow = false;
-    mesh.castShadow = false;
-    mesh.matrixAutoUpdate = false;
-    this.group.add(mesh);
-    this.cityMesh = mesh;
+    step('city', () => {
+      const mesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side]);
+      mesh.name = 'SurroundingsCity';
+      mesh.receiveShadow = false;
+      mesh.castShadow = false;
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
+      this.cityMesh = mesh;
+    });
 
-    this._trees();
-    this._cars();
-    this._lamps();
-    this._buildingParts();
+    step('trees', () => this._trees());
+    step('cars', () => this._cars());
+    step('lamps', () => this._lamps());
+    step('buildingParts', () => this._buildingParts());
     this.group.traverse((o) => {
       o.matrixAutoUpdate = false;
       o.updateMatrix();

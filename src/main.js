@@ -1,4 +1,5 @@
 import './debugGate.js'; // first: drops ?debug / ?supershot on the real site before anything reads them
+import { attachDiag } from './ui/diagOverlay.js'; // ?diag=1: GPU, tier, the neighbourhood, logged errors (read-only)
 import './ui/styles.css';
 import { LegoNightWorld } from './scene/world.js';
 import { MatchEngine } from './game/matchEngine.js';
@@ -213,6 +214,7 @@ async function bootstrap() {
     }
 
     world = new LegoNightWorld(canvasContainer);
+    attachDiag(world);
     // running into someone (ballContact.js): the pad feels it
     world.ballContact.onBump = (k) => engine?.rumble?.({ duration: 60 + 90 * k, strong: 0.18 + 0.42 * k, weak: 0.14 + 0.3 * k });
     await world.init(manifest);
