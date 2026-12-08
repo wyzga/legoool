@@ -1,9 +1,13 @@
 // "Is anyone playing right now": while the page is open and visible it tells the match server every
 // 40 s that it is here and which screen it shows (server/presence.js counts them for /health). The
 // id is random, made for this page load and kept in memory only; nothing about the player is sent.
+// A change of screen is told at once (the server counts a page entering the match screen as a match
+// played, server/presence.js), at most every MIN_GAP_MS.
 import { resolveOnlineWsUrl } from './onlineClient.js';
 
 const BEAT_MS = 40_000;
+const WATCH_MS = 1000;
+const MIN_GAP_MS = 3000;
 
 /** The server's /health address next to its WebSocket one (…/ws -> …/ws-health behind nginx). */
 function beatUrl() {
@@ -36,8 +40,14 @@ export function startPresence(getMode) {
     return;
   }
   let timer = null;
+  let watch = null;
+  let sentMode = null;
+  let sentAt = 0;
+  const mode = () => String(getMode() || 'menu');
   const send = (bye = false) => {
-    const u = `${url}?p=${id}&m=${encodeURIComponent(String(getMode() || 'menu'))}${bye ? '&bye=1' : ''}`;
+    sentMode = mode();
+    sentAt = Date.now();
+    const u = `${url}?p=${id}&m=${encodeURIComponent(sentMode)}${bye ? '&bye=1' : ''}`;
     try {
       // a goodbye must survive the page going away
       if (bye && navigator.sendBeacon?.(u)) return;
@@ -49,12 +59,20 @@ export function startPresence(getMode) {
   const start = () => {
     if (timer) return;
     send();
-    timer = setInterval(send, BEAT_MS);
+    timer = setInterval(() => send(), BEAT_MS);
+    watch = setInterval(() => {
+      if (mode() === sentMode || Date.now() - sentAt < MIN_GAP_MS) return;
+      send();
+      clearInterval(timer); // the next regular beat a full BEAT_MS later
+      timer = setInterval(() => send(), BEAT_MS);
+    }, WATCH_MS);
   };
   const stop = () => {
     if (!timer) return;
     clearInterval(timer);
+    clearInterval(watch);
     timer = null;
+    watch = null;
     send(true);
   };
   document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? start() : stop()));

@@ -14,6 +14,7 @@ import { Reputation } from './reputation.js';
 import { LoadMeter } from './loadMeter.js';
 import { Presence } from './presence.js';
 import { History } from './history.js';
+import { MatchStats } from './matchStats.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -190,6 +191,8 @@ function sendJson(ws, payload) {
 // Walking out of quick matches (reputation.js): systemd's StateDirectory= gives $STATE_DIRECTORY
 const stateDir = process.env.STATE_DIRECTORY?.split(':')[0] || process.env.HWG_STATE_DIR || null;
 const rep = new Reputation({ dir: stateDir });
+const matchStats = new MatchStats({ dir: stateDir }); // matches played since the game started (status page)
+const onRoomStart = () => matchStats.note(true);
 
 /** The socket's device id (from its hello; a socket that skipped it gets a new one, sent to keep). */
 function devOf(ws) {
@@ -328,6 +331,7 @@ function pairQuickQueue(now = Date.now()) {
       isQuickMatch: true,
       onEmpty: (c) => rooms.delete(c),
       onResult: onRoomResult,
+      onStart: onRoomStart,
     });
     rooms.set(code, room);
 
@@ -366,7 +370,8 @@ function hosted() {
   return { matches, players };
 }
 const loadMeter = new LoadMeter(hosted);
-const presence = new Presence(); // pages with the game open, in any mode (presence.js)
+// pages with the game open, in any mode; a page going into a match against the computer counts it
+const presence = new Presence({ onMatchStart: () => matchStats.note(false) });
 // one sample a minute for the status page's charts (history.js)
 const history = new History({
   dir: stateDir,
@@ -410,6 +415,7 @@ const server = http.createServer((req, res) => {
         waiting: waitLine.length, // in the line for a place (online is full)
         playing: presence.snapshot(), // pages with the game open right now, by screen (also vs the computer)
         padLinks: padLinks.size,
+        matchesPlayed: matchStats.snapshot(), // every match since the game started (an estimate before 'estimated.until')
         devices: rep.size,
         repStored: rep.persistent, // quit records kept across restarts (StateDirectory)
         uptimeSec: Math.round((Date.now() - startedAt) / 1000),
@@ -569,6 +575,7 @@ function handleMessage(ws, msg, now, admitted = false) {
         isQuickMatch: false,
         onEmpty: (c) => rooms.delete(c),
         onResult: onRoomResult,
+        onStart: onRoomStart,
       });
       rooms.set(code, room);
       const slot = room.addPlayer({ ws, name: ws._name, preferredTeam: 'red', rep: seatRep(ws) });
@@ -765,6 +772,7 @@ function shutdown() {
   loadMeter.dispose();
   history.dispose(); // saved for the next process
   rep.dispose(); // the quit records survive the restart
+  matchStats.dispose();
   for (const room of rooms.values()) room.dispose();
   for (const ws of wss.clients) {
     try {

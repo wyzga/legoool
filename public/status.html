@@ -161,6 +161,19 @@
         border-radius: 3px;
       }
 
+      .card.total {
+        border-left: 4px solid var(--series);
+        padding-left: 15px;
+      }
+
+      .totals {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      }
+
+      .note.totals-note {
+        margin: 10px 0 0;
+      }
+
       .card.hero {
         border-top: 4px solid var(--brand);
         padding-top: 13px;
@@ -629,7 +642,7 @@
           <p class="sub" id="k-playing-sub">&nbsp;</p>
         </article>
         <article class="card">
-          <p class="label">Mecze online</p>
+          <p class="label">Mecze online teraz</p>
           <p class="value" id="k-matches">–</p>
           <p class="sub" id="k-matches-sub">&nbsp;</p>
         </article>
@@ -644,6 +657,20 @@
           <p class="sub" id="k-waiting-sub">&nbsp;</p>
         </article>
       </section>
+
+      <section class="grid two totals" aria-label="Rozegrane mecze">
+        <article class="card total">
+          <p class="label">Rozegrane mecze</p>
+          <p class="value" id="t-all">–</p>
+          <p class="sub" id="t-all-sub">&nbsp;</p>
+        </article>
+        <article class="card total">
+          <p class="label">W tym mecze online</p>
+          <p class="value" id="t-online">–</p>
+          <p class="sub" id="t-online-sub">&nbsp;</p>
+        </article>
+      </section>
+      <p class="note totals-note" id="t-note">&nbsp;</p>
 
       <section class="grid two">
         <article class="card">
@@ -770,6 +797,33 @@
           modeRows.set(key, { fill, v });
         }
 
+        // ---- matches played since the game started (an estimate from the logs before estimated.until) ----
+        const dayName = (iso) => {
+          const t = Date.parse(iso);
+          return Number.isFinite(t) ? new Date(t).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' }) : '';
+        };
+        function renderTotals(m) {
+          if (!m || typeof m.all !== 'number') {
+            set('t-all', '–');
+            set('t-online', '–');
+            set('t-note', 'Ten serwer jeszcze nie liczy rozegranych meczów.');
+            return;
+          }
+          const e = m.estimated || {};
+          const today = m.today || {};
+          const day = dayName(e.until);
+          set('t-all', fmt(m.all));
+          set('t-online', fmt(m.online));
+          set('t-all-sub', `Dziś: ${fmt(today.all)} · z komputerem, w Twierdzy, we dwóch i online`);
+          set('t-online-sub', `Dziś: ${fmt(today.online)} · ${m.all > 0 ? fmt((m.online / m.all) * 100) : 0}% wszystkich meczów`);
+          set(
+            't-note',
+            day
+              ? `Od startu gry. Do ${day} liczby są oszacowane z logów serwera (ok. ${fmt(e.all)} meczów, w tym ${fmt(e.online)} online), od tego dnia liczone na bieżąco. Mecz liczy się od pierwszego gwizdka.`
+              : 'Od startu gry. Mecz liczy się od pierwszego gwizdka.'
+          );
+        }
+
         // ---- live numbers ----
         let lastOkAt = 0;
         function renderHealth(h) {
@@ -784,6 +838,7 @@
           );
           set('k-matches', fmt(h.activeMatches));
           set('k-matches-sub', `Pokoje: ${fmt(h.rooms)} · gracze przy stole: ${fmt(h.players)}`);
+          renderTotals(h.matchesPlayed);
           set('k-online', fmt(h.online));
           set('k-online-sub', h.full ? 'Serwer pełny: nowi czekają w kolejce' : 'Są wolne miejsca');
           set('k-waiting', fmt(h.waiting));

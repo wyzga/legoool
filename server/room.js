@@ -240,9 +240,10 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
 let roomCrashes = 0;
 
 export class MatchRoom {
-  constructor({ code, roster, isQuickMatch = false, onEmpty = null, onResult = null }) {
+  constructor({ code, roster, isQuickMatch = false, onEmpty = null, onResult = null, onStart = null }) {
     this.code = code;
     this.onResult = onResult;
+    this.onStart = onStart; // a match kicked off (index.js counts the matches played)
     this.roster = roster;
     this.isQuickMatch = isQuickMatch;
     this.onEmpty = onEmpty;
@@ -593,6 +594,11 @@ export class MatchRoom {
     }
 
     this.status = 'playing';
+    try {
+      this.onStart?.(this);
+    } catch {
+      /* counting must not stop the match */
+    }
     this.tick = 0;
     this._pendingEvents = [];
     this._summarySent = false;
