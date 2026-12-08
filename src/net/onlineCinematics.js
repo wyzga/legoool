@@ -55,6 +55,7 @@ import {
 } from '../game/superShotPaths.js';
 import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from '../game/legendPaths.js';
 import { startLegendMorph } from '../scene/legendLook.js';
+import { legendDragonFor } from '../scene/legendDragon.js';
 import { RAJD, RAJD_TUNING as RJ, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, legendRunClock, storyAt } from '../game/legendRun.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 import { setLegendRunResults, RAJD_FINALE } from '../game/legendRun.js';
@@ -284,6 +285,7 @@ export class OnlineCinematics {
       }
       c.t += rt;
       c.phaseT += rt;
+      if (c.dragonOn && rt > 0) legendDragonFor(this.world)?.update(rt, c.phaseT);
       if (c.fk?.wallT != null && !c.fk.wallDone) {
         c.fk.wallT += rt;
         if (c.fk.wallT >= FK.WALL_CAM_SEC + 0.15) c.fk.wallDone = true; // (the server's flag got lost)
@@ -353,6 +355,7 @@ export class OnlineCinematics {
     const cc = w.cameraController;
     const dir = seq.dir || 1;
     const shooter = this._player(state, seq.shooterId);
+    if (seq.kind === 'super_shot') legendDragonFor(this.world)?.preload(this.sfx); // the LEGENDA's dragon
     const c = {
       id: seq.id,
       kind: seq.kind,
@@ -447,6 +450,7 @@ export class OnlineCinematics {
 
   _onPhase(c, state) {
     const pf = this.world.postfx;
+    if (c.dragonOn && c.phase !== 'legend') this._dragonOff(c, true); // (the server moved on early)
     if (c.kind === 'super_shot') {
       if (c.phase === 'strike') {
         c.fx.showReticle(false);
@@ -495,9 +499,16 @@ export class OnlineCinematics {
           c.hud.flash?.(0.6);
           this.world.hideReferee = true;
         }
+        // first the dragon on the roof (scene/legendDragon.js): the server's phase is LT.DRAGON_SEC longer,
+        // so without the model the camera just waits on him; the charge-up comes with the cut back
+        c.dragonSec = LT.DRAGON_SEC;
+        c.dragonOn = Boolean(legendDragonFor(this.world)?.start(this.sfx));
+        if (c.dragonOn) {
+          c.legendFrom = null;
+          pf?.pulse?.('cut', 0.7);
+        }
         this.sfx?.setHeartbeat?.(false);
         this.sfx?.setMuffle?.(0.55, 0.2);
-        this.sfx?.chargeUp?.(LT.SWAP_AT);
         pf?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
       } else if (c.phase === 'rajd') {
         this._rajdBegin(c, state);
@@ -573,6 +584,7 @@ export class OnlineCinematics {
     if (this._ended && this._ended.size > 24) this._ended = new Set([c.id]);
     // Kmiecik stays through the goal and the celebration; update() brings the man back after them
     if (c.morph) this._legendMorphs.push(c.morph);
+    if (c.dragonOn) this._dragonOff(c, true);
     const w = this.world;
     const cc = w.cameraController;
     if (cc?.cinematic === c.fx.pose) cc.setCinematic(null);
@@ -906,8 +918,14 @@ export class OnlineCinematics {
 
     if (c.phase === 'legend') {
       this._legendStep(c, state);
+      if (c.dragonOn) {
+        const dc = legendDragonFor(this.world).camera(c.phaseT, { pos, look });
+        fx.setCamera(pos, look, dc.fov, dc.roll);
+        pf?.setFocus(look, 0.6);
+        return;
+      }
       const f = this._fwd(c, sx, sz, aim.z);
-      const cam = legendIntroCamera(c.phaseT, { x: sx, z: sz }, f, L, { pos, look }, c.legendFrom);
+      const cam = legendIntroCamera(Math.max(0, c.phaseT - (c.dragonSec || 0)), { x: sx, z: sz }, f, L, { pos, look }, c.legendFrom);
       fx.setCamera(pos, look, cam.fov, cam.roll);
       pf?.setFocus(c.shooterVisual?.root || look, 0.6);
       return;
@@ -1239,7 +1257,7 @@ export class OnlineCinematics {
       return;
     }
     if (ph === 'legend') {
-      this._applyLimbs(v, legendIntroLimbs(c.phaseT, c.t));
+      this._applyLimbs(v, legendIntroLimbs(Math.max(0, c.phaseT - (c.dragonSec || 0)), c.t));
       return;
     }
     if (ph === 'rajd' && c.rajdPlan && c.strikeT < 0) {
@@ -1488,7 +1506,17 @@ export class OnlineCinematics {
 
   /** LEGENDA intro: the back print rewrites itself, the flash (hair + face), the title (the server holds him). */
   _legendStep(c, state) {
-    const t = c.phaseT;
+    const t = c.phaseT - (c.dragonSec || 0); // (the dragon on the roof first)
+    if (t < 0) return;
+    if (!c.dragonDone) {
+      // the cut back to him: the intro as before
+      c.dragonDone = true;
+      if (c.dragonOn) {
+        this._dragonOff(c);
+        this.world.postfx?.pulse?.('cut', 0.6);
+      }
+      this.sfx?.chargeUp?.(LT.SWAP_AT);
+    }
     const fx = c.fx;
     const s = this._player(state, c.seq.shooterId);
     if (!c.morph && c.shooterVisual) c.morph = startLegendMorph(c.shooterVisual, this.world.playerFactory);
@@ -1520,6 +1548,12 @@ export class OnlineCinematics {
       c.legendStage = 4;
       c.hud.title(false);
     }
+  }
+
+  /** The dragon cutaway is over (hard: cut short, the roar faded out fast). */
+  _dragonOff(c, hard = false) {
+    c.dragonOn = false;
+    legendDragonFor(this.world)?.stop(hard);
   }
 
   /** The LEGENDA's freeze-frame: three cameras, each cut re-firing the rings / flash / bang. */

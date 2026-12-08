@@ -32,7 +32,8 @@
 // replay.js (SUPER RZUT WOLNY goal replay): endForReplay() ends the outro under the replay wipe; it borrows
 // fx / _fkHeads and re-poses the knocked keeper with poseKeeperKnock().
 //
-// LEGENDA: the 3rd super shot of a match (superCount) first turns the shooter into Kazimierz Kmiecik (10
+// LEGENDA: the 3rd super shot of a match (superCount) first cuts to the brick dragon roaring and breathing fire
+// on the roof (scene/legendDragon.js, LT.DRAGON_SEC; skipped when its model isn't in), then turns the shooter into Kazimierz Kmiecik (10
 // KMIECIK on his back, the 1970s mop, the face: scene/legendLook.js), then the ATOMOWE UDERZENIE volley,
 // its freeze-frame seen from three cameras (game/legendPaths.js: timings, poses, cameras). He stays
 // Kmiecik through the goal, the replay and the celebration; the kickoff (_finish) brings the man back.
@@ -80,6 +81,7 @@ import { pickVariant, variantDuration, startVariant, stepVariant, variantFlight,
 import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legendFreezeCamera, legendCut } from './legendPaths.js';
 import { HEAD_POP_P, shotChoices, choicePressed, variantKinds, pickFrom } from './superShotPaths.js';
 import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
+import { legendDragonFor } from '../scene/legendDragon.js';
 import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt, setLegendRunResults, legendRunFinale } from './legendRun.js';
 import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET } from './superQte.js';
 import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, riskOdds, isSuperMiss, pullStep, SUPER_RISK_TUNING } from './superShotRisk.js';
@@ -225,6 +227,8 @@ export class SuperShot {
     this.stars = this.debugFill ? T.STARS : 0;
     this.superCount = 0; // super shots fired this match (the LEGEND.AT-th one: game/legendPaths.js)
     this.legend = false;
+    this._dragonOn = false; // the LEGENDA's dragon cutaway is running (scene/legendDragon.js)
+    this._dragonSec = 0; // its length this time (0: no dragon model, straight to the intro)
     this.phase = 'idle';
     this.timeScale = 1;
     this.t = 0;
@@ -539,6 +543,7 @@ export class SuperShot {
     this.gk = gk;
     this.phase = 'aim';
     this.t = 0;
+    legendDragonFor(w)?.preload(this.sfx); // the LEGENDA's dragon (the 3rd super shot: in by then)
     this.contacted = false;
     this.goalSeen = false;
     this.deferred = null;
@@ -914,7 +919,7 @@ export class SuperShot {
 
     this.sfx.setHeartbeat(false);
     this.sfx.setMuffle(0.55, 0.2);
-    this.sfx.chargeUp(this.legend ? LT.SWAP_AT : this.variant === 'classic' ? T.WINDUP_SEC + T.STRIKE_SEC : this.variant === 'juggle' ? ATOM_SWEET : variantDuration(this.variant));
+    if (!(this.legend && this._dragonOn)) this.sfx.chargeUp(this.legend ? LT.SWAP_AT : this.variant === 'classic' ? T.WINDUP_SEC + T.STRIKE_SEC : this.variant === 'juggle' ? ATOM_SWEET : variantDuration(this.variant));
     this.world.postfx?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
     e.rumble?.({ duration: 900, strong: 0.15, weak: 0.45 });
     e.input.consumeActions();
@@ -932,6 +937,13 @@ export class SuperShot {
     this._legendHidCut = -1;
     const fx = this.fx;
     this._legendFrom = { pos: fx.basePos.clone(), look: fx.baseLook.clone(), fov: fx.baseFov };
+    // first the dragon on the roof (its roar and fire), then the cut back to him: the intro as before
+    this._dragonOn = Boolean(legendDragonFor(this.world)?.start(this.sfx));
+    this._dragonSec = this._dragonOn ? LT.DRAGON_SEC : 0;
+    if (this._dragonOn) {
+      this._legendFrom = null;
+      this.world.postfx?.pulse('cut', 0.7);
+    }
     const plan = this._rajdPlan;
     if (plan) {
       // the run needs the room: a flash cut, and he stands deep with the ball where it will start
@@ -954,7 +966,14 @@ export class SuperShot {
 
   /** One real-time frame of the intro (preUpdate): the print, the flash, the title, then the keepy-ups. */
   _legendStep() {
-    const t = this.t;
+    if (this._dragonOn) {
+      if (this.t < this._dragonSec) return; // the dragon on the roof (update(): its frame; the camera)
+      this._dragonOn = false;
+      legendDragonFor(this.world)?.stop();
+      this.world.postfx?.pulse('cut', 0.6);
+      this.sfx.chargeUp(LT.SWAP_AT);
+    }
+    const t = this.t - this._dragonSec; // the intro's clock starts at the cut back to him
     const s = this.shooter;
     const m = this._legendMorph;
     const chest = this._v3 || (this._v3 = new THREE.Vector3());
@@ -1536,7 +1555,7 @@ export class SuperShot {
       this._poseRajdShooter(v);
       return;
     } else if (ph === 'legend') {
-      ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = legendIntroLimbs(t, this.fx.time));
+      ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = legendIntroLimbs(Math.max(0, t - (this._dragonSec || 0)), this.fx.time));
     } else if (ph === 'juggle' || ph === 'one2') {
       const o = poseVariant(this);
       if (o) ({ legR, legL, armL, armR, spreadL, spreadR, twist, pitch, roll, lift } = o);
@@ -1854,6 +1873,7 @@ export class SuperShot {
     if (this.phase === 'idle') return; // the atomic volley stayed out: handed back already
 
     // the run's defenders / legs (they lie there through the shot; reattach() at the hand-back)
+    if (this._dragonOn && !paused) legendDragonFor(this.world)?.update(d, this.t);
     if (this.rajdFx.active && !paused) this.rajdFx.update(this.phase === 'rajd' ? this.t : this.rajdFx.t + d, d);
     this._updateCamera(d);
     if (this.phase === 'juggle') this._atomRingHud();
@@ -2162,6 +2182,9 @@ export class SuperShot {
     // the kickoff after the goal and its celebration (or a shot cut short): Kmiecik goes, the man he was is back
     if (this._legendMorph) this._legendMorph.revert();
     this._legendMorph = null;
+    if (this._dragonOn) legendDragonFor(this.world)?.stop(true); // (cut short mid-roar)
+    this._dragonOn = false;
+    this._dragonSec = 0;
     if (this.engine.ball) this.engine.ball.superShot = false;
     this.engine.userControlLock = false;
     this.knock = null;
@@ -2239,8 +2262,13 @@ export class SuperShot {
       fx.setCamera(pos, look, c.fov, c.roll);
       pf?.setFocus(this.shooterVisual?.root || look, 0.6);
       this.rajdFx.occlude(pos, look, legendRunKeep(plan, c.shot));
+    } else if (ph === 'legend' && this._dragonOn) {
+      // the dragon on the roof (scene/legendDragon.js)
+      const c = legendDragonFor(this.world).camera(this.t, { pos, look });
+      fx.setCamera(pos, look, c.fov, c.roll);
+      pf?.setFocus(look, 0.6);
     } else if (ph === 'legend') {
-      const c = legendIntroCamera(this.t, s.pos, f, L, { pos, look }, this._legendFrom);
+      const c = legendIntroCamera(this.t - (this._dragonSec || 0), s.pos, f, L, { pos, look }, this._legendFrom);
       fx.setCamera(pos, look, c.fov, c.roll);
       pf?.setFocus(this.shooterVisual?.root || look, 0.6);
     } else if (ph === 'freeze' && this.legend) {

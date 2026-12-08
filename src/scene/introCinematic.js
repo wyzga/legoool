@@ -23,6 +23,8 @@ import {
   makeDragonState,
   makePose,
   walkerState,
+  horizonTilt,
+  tiltLook,
   FINALE,
   TUNNEL,
 } from './introShots.js';
@@ -76,6 +78,8 @@ export class IntroCinematic {
     this.tl = null;
     this.fpv = createFpvRig();
     this.pose = makePose();
+    this._aheadPose = makePose(); // (the horizon guard looks a moment ahead)
+    this._tilt = null;
     this.smoother = new CameraSmoother();
     this.camPose = { position: new THREE.Vector3(), lookAt: new THREE.Vector3(), fov: 45, roll: 0, shot: '' };
 
@@ -300,6 +304,7 @@ export class IntroCinematic {
     this.runTime = 0;
     this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset) });
     this.smoother.reset();
+    this._tilt = null;
     this._lineupCaptionAt = this._pickAnthemCaptionTime();
     this._captionList = this._captions();
 
@@ -491,6 +496,28 @@ export class IntroCinematic {
     this.world?.cameraController?.setCinematic?.(null);
   }
 
+  /**
+   * The drone (orbit + FPV) never shows the empty rim past the brick city round the stadium: tipped
+   * down as far as introShots.js horizonTilt says (and a moment ahead, so it is down before the rim
+   * would come into the frame), let back up slowly.
+   */
+  _guardHorizon(pose, t, step) {
+    const cp = this.camPose;
+    const drone = pose.shot === 'orbit' || pose.shot === 'fpv';
+    if (!drone) {
+      this._tilt = null;
+      return;
+    }
+    const aspect = this.world?.cameraController?.camera?.aspect || 16 / 9;
+    let want = horizonTilt(cp.position, cp.lookAt, cp.fov, aspect);
+    const ahead = cameraAt(t + 0.35, this.tl, this.fpv, this._aheadPose);
+    if (ahead.shot === 'orbit' || ahead.shot === 'fpv') want = Math.max(want, horizonTilt(ahead.pos, ahead.look, ahead.fov, aspect));
+    const cur = this._tilt ?? want;
+    const rate = want > cur ? 9 : 1.6;
+    this._tilt = cur + (want - cur) * Math.min(1, step * rate);
+    tiltLook(cp.position, cp.lookAt, this._tilt);
+  }
+
   // -------------------------------------------------------------------------
   // Scene animation
   // -------------------------------------------------------------------------
@@ -525,6 +552,7 @@ export class IntroCinematic {
       cp.position.y += Math.sin(t * 1.7) * 0.025;
       cp.lookAt.x += Math.sin(t * 0.9 + 1) * 0.03;
     }
+    this._guardHorizon(pose, t, step);
 
     // Gate fans: only matter while the drone is outside the bowl
     if (this.gateFans) {

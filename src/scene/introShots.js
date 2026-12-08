@@ -198,7 +198,8 @@ export function buildTimeline(cues = null, { finale = false } = {}) {
 // ---------------------------------------------------------------------------
 // Shot A — establishing orbit (high, slow, counter-clockwise from NE to NNW)
 // ---------------------------------------------------------------------------
-const ORBIT = { cx: 0, cz: -6, r0: 108, r1: 100, h0: 54, h1: 44, a0: -0.05, a1: -1.25 };
+// (higher than it was: the brick city round the stadium below, its empty rim kept out by horizonTilt)
+const ORBIT = { cx: 0, cz: -6, r0: 138, r1: 118, h0: 96, h1: 72, a0: -0.05, a1: -1.25 };
 
 export function orbitPose(tau, out) {
   return orbitPoseUnclamped(clamp01(tau), out);
@@ -223,13 +224,13 @@ function orbitPoseUnclamped(t, out) {
 // on the smoothed path, except the deliberate low skim over the pitch at the end).
 // ---------------------------------------------------------------------------
 export const FPV_POINTS = [
-  [31.5, 44.0, -101.1], // = orbit end (NNE), heading west
-  [20.0, 33.0, -90.0], // peel off, diving left
-  [12.5, 17.0, -72.0], // down toward the main gate (ul. Reymonta)
-  [12.5, 13.5, -62.0], // low along the east side of the entrance plaza, fans streaming below
-  [2.0, 14.5, -50.5], // over the gate canopy's front edge, queues at the turnstiles
-  [-20.0, 11.5, -50.5], // along the facade plaza, over the west stream
-  [-45.0, 15.5, -47.5], // beside the Okrąglak's glass drum
+  [37.2, 72.0, -117.8], // = orbit end (NNE), heading west
+  [22.0, 46.0, -94.0], // peel off, diving left
+  [12.5, 25.0, -72.0], // down toward the main gate (ul. Reymonta)
+  [10.0, 26.0, -77.0], // over ul. Reymonta, the entrance plaza ahead, fans streaming to it
+  [0.0, 25.0, -74.0], // out in front of the gate canopy, the queues at the turnstiles off to the left
+  [-22.0, 24.0, -69.0], // along the facade plaza (out over the street: the city round it in the frame)
+  [-49.0, 22.0, -52.0], // round the Okrąglak's glass drum
   [-44.5, 21.0, -32.5], // hop over the studded rotunda roof
   [-34.0, 15.5, -27.0], // slip under Stand A's roof edge in the NW corner gap
   [-27.0, 11.0, -19.0], // drop into the bowl past the corner flag
@@ -378,6 +379,101 @@ export function createFpvRig(points = FPV_POINTS) {
       return out;
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Horizon guard for the drone shots (orbit + FPV): the brick city round the stadium
+// (surroundings.js) is a disc of radius 300 and past its edge there is nothing but the sky
+// dome. A drone camera that sees the ground beyond R would show that empty rim, so it is tipped
+// down just enough that every ray of its frame either lands on the city inside R, goes into
+// the stadium (STADIUM box: the stands hide what is behind them) or nothing at all. Pure: the
+// intro (introCinematic.js) smooths the angle it returns.
+// ---------------------------------------------------------------------------
+export const HORIZON = Object.freeze({
+  R: 272, // the ground any ray may land on (the disc is 300: its edge stays out of the frame)
+  STADIUM: { x0: -58, x1: 58, z0: -46, z1: 42, y1: 21 }, // the bowl's walls and stands (they hide the rays)
+  STEP: 0.5 * (Math.PI / 180),
+  MAX: 0.85, // rad
+  COLS: 9,
+  ROWS: 9,
+});
+
+const _hf = new THREE.Vector3();
+const _hu = new THREE.Vector3();
+const _hr = new THREE.Vector3();
+const _hd = new THREE.Vector3();
+const _UP = new THREE.Vector3(0, 1, 0);
+
+/** The ray (pos, d) hits the stadium box before the ground (at ground distance tg). */
+function hitsStadium(p, d, tg) {
+  const B = HORIZON.STADIUM;
+  let t0 = 0;
+  let t1 = tg;
+  const slab = (o, v, lo, hi) => {
+    if (Math.abs(v) < 1e-9) return o >= lo && o <= hi;
+    let a = (lo - o) / v;
+    let b = (hi - o) / v;
+    if (a > b) [a, b] = [b, a];
+    t0 = Math.max(t0, a);
+    t1 = Math.min(t1, b);
+    return t0 <= t1;
+  };
+  return slab(p.x, d.x, B.x0, B.x1) && slab(p.z, d.z, B.z0, B.z1) && slab(p.y, d.y, -1, B.y1);
+}
+
+/** Some ray of a frame looking along f (unit; up u, right r) lands past HORIZON.R. */
+function seesRim(p, f, u, r, tv, th) {
+  const H = HORIZON;
+  for (let j = 0; j < H.ROWS; j++) {
+    const v = 1 - (2 * j) / (H.ROWS - 1);
+    for (let i = 0; i < H.COLS; i++) {
+      const s = -1 + (2 * i) / (H.COLS - 1);
+      _hd.copy(f).addScaledVector(u, v * tv).addScaledVector(r, s * th);
+      if (_hd.y >= 0) {
+        if (hitsStadium(p, _hd, 1e4)) continue; // (up at a stand)
+        return true; // the sky: past the rim too (it shows above the empty edge)
+      }
+      const tg = -p.y / _hd.y;
+      const x = p.x + _hd.x * tg;
+      const z = p.z + _hd.z * tg;
+      if (x * x + z * z <= H.R * H.R) continue;
+      if (hitsStadium(p, _hd, tg)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * How far (rad) to tip a drone camera at pos looking at look down so its frame (vertical fov in
+ * degrees, aspect w/h) shows no ground past the city's rim and no sky. 0 when it shows none already.
+ */
+export function horizonTilt(pos, look, fov, aspect) {
+  _hf.subVectors(look, pos).normalize();
+  _hr.crossVectors(_hf, _UP);
+  if (_hr.lengthSq() < 1e-8) return 0; // straight down / up
+  _hr.normalize();
+  const tv = Math.tan((fov * Math.PI) / 360);
+  const th = tv * aspect;
+  const f = new THREE.Vector3();
+  const u = new THREE.Vector3();
+  for (let k = 0; k <= HORIZON.MAX; k += HORIZON.STEP) {
+    f.copy(_hf).applyAxisAngle(_hr, -k);
+    u.crossVectors(_hr, f);
+    if (!seesRim(pos, f, u, _hr, tv, th)) return k;
+  }
+  return HORIZON.MAX;
+}
+
+/** Tip the look point of a camera at pos down by k rad (about its horizontal right axis). */
+export function tiltLook(pos, look, k) {
+  if (!(k > 0)) return look;
+  _hf.subVectors(look, pos);
+  _hr.crossVectors(_hf, _UP);
+  if (_hr.lengthSq() < 1e-8) return look;
+  _hr.normalize();
+  _hf.applyAxisAngle(_hr, -k);
+  return look.copy(pos).add(_hf);
 }
 
 // ---------------------------------------------------------------------------

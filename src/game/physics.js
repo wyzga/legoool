@@ -181,13 +181,14 @@ export function updateDribbleMagnetism(ball, owner, dt) {
 
   if (owner.isGK && owner.gkHoldTimer > 0) {
     // Goalkeeper securely cradling ball in front of torso; caught in the air (ai.js stepGoalkeeperCatchFall):
-    // clutched to his chest while he flies on, lands and lies on it (his chest is out toward the dive side)
+    // clutched to his chest while he flies on, lands and lies on it (his chest is out toward the dive side);
+    // a smother: on his knees, the ball hugged to his chest in front of them (playerMesh.js _divePose)
     const falling = owner.diveTimer > 0 || owner.gkDownTimer > 0;
     const smother = owner.gkDiveKind === 'smother' || owner.gkPose === 'smother'; // flat out toward the ball
     const side = owner.diveDir || 0;
-    const tx = owner.pos.x + fx * (falling ? (smother ? 0.9 : 0.3) : 0.82);
-    const ty = falling ? (owner.diveTimer > 0 && !smother ? 0.5 + diveHipY(owner) : 0.42) : 1.18;
-    const tz = owner.pos.z + (falling ? (smother ? fz * 0.9 : side * 0.75) : fz * 0.82);
+    const tx = owner.pos.x + fx * (falling ? (smother ? 1.15 : 0.3) : 0.82);
+    const ty = falling ? (owner.diveTimer > 0 && !smother ? 0.5 + diveHipY(owner) : smother ? BALL_RADIUS : 0.42) : 1.18;
+    const tz = owner.pos.z + (falling ? (smother ? fz * 1.15 : side * 0.75) : fz * 0.82);
     const alpha = 1 - Math.exp(-24 * dt);
     ball.pos.x += (tx - ball.pos.x) * alpha;
     ball.pos.y += (ty - ball.pos.y) * alpha;

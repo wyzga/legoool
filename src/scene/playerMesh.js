@@ -3701,17 +3701,21 @@ export class LegoPlayerVisual {
       P.lift = 0.08 + 0.16 * smArc;
       P.pitch = 1.36;
       if (held) {
-        P.armL = -0.95;
-        P.armR = -0.95;
-        P.sprL = -0.2;
-        P.sprR = 0.2;
-        P.elbL = 1.6;
-        P.elbR = 1.6;
-        P.legL = -0.35;
-        P.legR = -0.2;
-        P.kneeL = 1.1;
-        P.kneeR = 0.9;
-        P.nod = 0.35;
+        // won it: up on his knees over the ball, hugging it to his chest (physics.js holds it there, in
+        // front of his knees). Lying flat on it, the ball (r 0.44) stuck out through his back.
+        P.lift = 0.02;
+        P.pitch = 0.85;
+        P.armL = -1.35;
+        P.armR = -1.35;
+        P.sprL = -0.25;
+        P.sprR = 0.25;
+        P.elbL = 1.3;
+        P.elbR = 1.3;
+        P.legL = -0.6;
+        P.legR = -0.6;
+        P.kneeL = 1.57;
+        P.kneeR = 1.57;
+        P.nod = -0.1;
       } else {
         P.armL = -2.75;
         P.armR = -2.75;

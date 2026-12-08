@@ -1,5 +1,8 @@
 // LEGENDA — the third super shot of a side in a match: the shooter becomes Kazimierz Kmiecik.
 //
+//   dragon (DRAGON_SEC real, before everything below; its clock starts after it): the cut to the brick
+//          dragon on the roof of the stand opposite (scene/legendDragon.js), it roars and breathes fire,
+//          then the cut back to him. The server's 'legend' phase lasts DRAGON_SEC + INTRO_SEC.
 //   intro  (INTRO_SEC real, world near-frozen): the camera behind him; his back print rewrites itself into
 //          10 KMIECIK (a golden scan line, top to bottom), then a flash: the 1970s mop, the face; the camera
 //          swings round to the front ("LEGENDA!" / Kazimierz Kmiecik) while he stands with his arms raised.
@@ -22,6 +25,7 @@ export const LEGEND = Object.freeze({
 });
 
 export const LEGEND_TUNING = Object.freeze({
+  DRAGON_SEC: 2.6, // real s: the dragon's roar on the roof, before the intro below
   INTRO_SEC: 3.1, // real s from the fire press to the first keepy-up
   BLEND_SEC: 0.45, // camera from the aim view to behind him
   WIPE_AT: 0.55, // the back print starts rewriting itself...
@@ -35,6 +39,8 @@ export const LEGEND_TUNING = Object.freeze({
 });
 
 const LT = LEGEND_TUNING;
+/** The whole 'legend' phase (the dragon, then the intro), real s: the server's and both clients' clock. */
+export const LEGEND_PHASE_SEC = LT.DRAGON_SEC + LT.INTRO_SEC;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, k) => a + (b - a) * k;
 

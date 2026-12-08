@@ -68,7 +68,7 @@ import {
 import { attackDir, setSidesSwapped } from '../src/game/sides.js';
 import { sequenceGapOpen } from '../src/game/sequenceGap.js';
 import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, mergeAtom, isSuperMiss, pullStep } from '../src/game/superShotRisk.js';
-import { LEGEND, LEGEND_TUNING as LT } from '../src/game/legendPaths.js';
+import { LEGEND, LEGEND_TUNING as LT, LEGEND_PHASE_SEC } from '../src/game/legendPaths.js';
 import { rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, setLegendRunResults, legendRunFinale } from '../src/game/legendRun.js';
 import {
   ATOM_QTE,
@@ -1047,9 +1047,10 @@ export class ServerSuperDirector {
       shooter.vel.z = 0;
       shooter.speed = 0;
       shooter.stealImmuneTimer = 9;
-      if (s.t >= LT.INTRO_SEC && s.rajd) {
+      // (the clients first cut to the dragon on the roof: LT.DRAGON_SEC, then the transformation)
+      if (s.t >= LEGEND_PHASE_SEC && s.rajd) {
         this._startRajd(s, shooter);
-      } else if (s.t >= LT.INTRO_SEC) {
+      } else if (s.t >= LEGEND_PHASE_SEC) {
         this._lastVariant[s.team] = 'juggle';
         this._startVariant(s, shooter, 'juggle');
       }
@@ -1335,7 +1336,7 @@ export class ServerSuperDirector {
         e.ball.vel.z = 0;
       }
     }
-    this._emit({ type: 'super_shot_legend', team: s.team, shooterId: shooter.id, shooterName: s.shooterName, dur: LT.INTRO_SEC, rajd: s.rajd || null });
+    this._emit({ type: 'super_shot_legend', team: s.team, shooterId: shooter.id, shooterName: s.shooterName, dur: LEGEND_PHASE_SEC, rajd: s.rajd || null });
   }
 
   /** RAJD LEGENDY: the slalom through the defenders (everybody placed here from the shared plan). */
