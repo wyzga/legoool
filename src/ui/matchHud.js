@@ -215,8 +215,11 @@ export class MatchHud {
             <span class="sb-fortress-tag hidden" data-el="fortress-tag"></span>
             <span class="sb-crest">${WISLA_CREST_IMG}</span>
             <span class="sb-team sb-team-red">
-              <span class="sb-name-full" data-el="name-full-red">${TEAM_NAMES.red.full}</span>
-              <span class="sb-name-code" aria-hidden="true" data-el="name-code-red">${TEAM_NAMES.red.code}</span>
+              <span class="sb-names">
+                <span class="sb-name-full" data-el="name-full-red">${TEAM_NAMES.red.full}</span>
+                <span class="sb-name-code" aria-hidden="true" data-el="name-code-red">${TEAM_NAMES.red.code}</span>
+                <span class="sb-nick hidden" data-el="nick-red"></span>
+              </span>
               <span class="sb-reds" data-el="reds-red"></span>
               <span class="sb-doping" data-el="doping-red" title="${t('Doping: pełny pasek = kibice niosą drużynę')}"><i class="sb-doping-fill" data-el="doping-fill-red"></i></span>
             </span>
@@ -226,8 +229,11 @@ export class MatchHud {
               <span class="sb-digit" data-el="score-blue">0</span>
             </span>
             <span class="sb-team sb-team-blue">
-              <span class="sb-name-full" data-el="name-full-blue">${TEAM_NAMES.blue.full}</span>
-              <span class="sb-name-code" aria-hidden="true" data-el="name-code-blue">${TEAM_NAMES.blue.code}</span>
+              <span class="sb-names">
+                <span class="sb-name-full" data-el="name-full-blue">${TEAM_NAMES.blue.full}</span>
+                <span class="sb-name-code" aria-hidden="true" data-el="name-code-blue">${TEAM_NAMES.blue.code}</span>
+                <span class="sb-nick hidden" data-el="nick-blue"></span>
+              </span>
               <span class="sb-reds" data-el="reds-blue"></span>
               <span class="sb-doping" data-el="doping-blue" title="${t('Doping: pełny pasek = kibice niosą drużynę')}"><i class="sb-doping-fill" data-el="doping-fill-blue"></i></span>
             </span>
@@ -442,7 +448,7 @@ export class MatchHud {
    */
   setMatchContext(ctx = null) {
     this._fortress = ctx?.fortress || null;
-    this._online = ctx?.online || null; // { quick }: an online match (leaving = walkover)
+    this._online = ctx?.online || null; // { quick, nicks: { red, blue } }: an online match (leaving = walkover)
     this._fortressOutcome = null;
     this.applyTeamIdentity();
   }
@@ -462,6 +468,15 @@ export class MatchHud {
     set('name-code-blue', TEAM_NAMES.blue.code);
     set('pause-name-red', TEAM_NAMES.red.full);
     set('pause-name-blue', TEAM_NAMES.blue.full);
+    // online: the players' nicknames under the team names (the server already cleaned them)
+    for (const team of ['red', 'blue']) {
+      const el = this._els[`nick-${team}`];
+      if (!el) continue;
+      const nick = String(this._online?.nicks?.[team] || '').trim();
+      el.textContent = nick;
+      el.title = nick;
+      el.classList.toggle('hidden', !nick);
+    }
     if (this._els['crest-blue']) this._els['crest-blue'].innerHTML = teamCrestImg('blue');
     const tag = this._els['fortress-tag'];
     if (tag) {

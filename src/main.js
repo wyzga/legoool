@@ -1435,7 +1435,12 @@ async function bootstrap() {
       onlineScuffle?.startMatch(onlineMyTeam);
       onlineDuels?.startMatch(onlineMyTeam);
 
-      matchHud.setMatchContext({ online: { quick: Boolean(onlineScreen?.lobby?.isQuickMatch) } });
+      matchHud.setMatchContext({
+        online: {
+          quick: Boolean(onlineScreen?.lobby?.isQuickMatch),
+          nicks: { red: msg.players?.red?.name || '', blue: msg.players?.blue?.name || '' },
+        },
+      });
       matchHud.resetMatchUi();
       matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
       matchHud.setGamepadStatus?.(engine?.getGamepadInfo?.());

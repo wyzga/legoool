@@ -1269,6 +1269,37 @@ body.match-paused .replay-wipe * {
   display: none;
 }
 
+/* online: the player's nickname in small type under the team name */
+.sb-names {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.sb-team-blue .sb-names {
+  align-items: flex-end;
+}
+
+.sb-nick {
+  max-width: 150px;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+  opacity: 0.88;
+}
+
+.sb-nick.hidden {
+  display: none;
+}
+
 .sb-score {
   display: flex;
   align-items: center;
@@ -2894,6 +2925,12 @@ body.match-paused .replay-wipe * {
     font-size: 18px;
   }
 
+  .sb-nick {
+    max-width: 96px;
+    margin-top: 1px;
+    font-size: 9.5px;
+  }
+
   .sb-name-full {
     display: none;
   }
@@ -3765,6 +3802,12 @@ body.is-touch .pause-controls {
     min-width: 0;
     padding: 0 7px;
     font-size: 13px;
+  }
+
+  .sb-nick {
+    max-width: 64px;
+    margin-top: 0;
+    font-size: 8px;
   }
 
   .sb-score {
