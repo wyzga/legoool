@@ -326,12 +326,6 @@ body.ss-in-zone .tc-btn-shoot {
   border-color: var(--tc-amber);
 }
 
-/* Defence: through ball has no defensive role of its own (pass already switches) */
-.tc-root[data-context='defend'] .tc-btn-through {
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* Shot power ring */
 .tc-charge {
   position: absolute;

@@ -103,6 +103,7 @@ export class TouchControls {
 
     this.stick = { pointerId: null, baseX: 0, baseY: 0 };
     this.buttonPointers = new Map(); // pointerId -> button name
+    this._btnActs = new Map(); // pointerId -> the input it pressed (defence: PRZEZ presses the switch)
 
     this._build(parent);
 
@@ -422,7 +423,11 @@ export class TouchControls {
     }
     this.buttonPointers.set(e.pointerId, name);
     btn.classList.add('is-pressed');
-    this.input?.setTouchButton(name, true);
+    // in defence PRZEZ is ZMIANA: a switch to the next man (switchPlayer cycles), sent as the switch itself so
+    // a pass arriving at that moment never turns it into a through ball
+    const act = name === 'through' && this.context === 'defend' ? 'switch' : name;
+    this._btnActs.set(e.pointerId, act);
+    this.input?.setTouchButton(act, true);
     vibrate(name === 'shoot' ? 14 : 8);
   }
 
@@ -430,13 +435,15 @@ export class TouchControls {
     const name = this.buttonPointers.get(e.pointerId);
     if (!name) return;
     this.buttonPointers.delete(e.pointerId);
+    const act = this._btnActs.get(e.pointerId) || name;
+    this._btnActs.delete(e.pointerId);
     // Same button may still be held by another finger
     if ([...this.buttonPointers.values()].includes(name)) return;
     this.btnEls[name]?.classList.remove('is-pressed');
     if (name === 'shoot' && this.context === 'attack' && this._chargeShown > 0) {
       vibrate(Math.round(18 + this._chargeShown * 0.4));
     }
-    this.input?.setTouchButton(name, false);
+    this.input?.setTouchButton(act, false);
   }
 
   _handleTopClick(e) {
@@ -449,6 +456,7 @@ export class TouchControls {
   _releaseAll() {
     this._releaseStick();
     this.buttonPointers.clear();
+    this._btnActs.clear();
     for (const el of Object.values(this.btnEls)) el.classList.remove('is-pressed', 'is-charging', 'is-full');
     this._chargeShown = -1;
     this.input?.clearTouch();
