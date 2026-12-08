@@ -8,6 +8,7 @@ import { createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
 import { CornerFlags } from './cornerFlags.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
+import { Surroundings } from './surroundings.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t, isEn } from '../i18n.js';
 import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
@@ -1190,6 +1191,16 @@ export class NightStadium {
     this.group.add(tableFloor);
     this.tableFloor = tableFloor; // (dayLight.js: a pale tabletop by day)
 
+    // 3a. The neighbourhood in bricks around the plaza (surroundings.js): streets, car parks, the training
+    //     ground, hotels, Park Jordana, so the model no longer floats over an empty tabletop
+    try {
+      this.surroundings = new Surroundings({ maxAnisotropy, low: LOW_END || SOFTWARE_GPU });
+      this.group.add(this.surroundings.group);
+    } catch (err) {
+      console.warn('[NightStadium] surroundings not built:', err);
+      this.surroundings = null;
+    }
+
     // 4. LEGO baseplate pitch: green 32x32-stud plates + white tile markings at Y = 0 (brickPitch.js)
     //    PLANE 63.1 x 40.9 fits strictly inside the GLB pitchTileBounds (X[-31.61, +31.61], Z[-20.57, +20.57])
     //    with zero overhang into the LED boards or dugouts; weather.js patches this mesh by name.
@@ -2023,6 +2034,8 @@ export class NightStadium {
     this.goals.length = 0;
 
     this.crowd.dispose();
+    this.surroundings?.dispose();
+    this.surroundings = null;
 
     for (const m of this.gradedSourceMats || []) m.dispose();
     this.sbTexture?.dispose();

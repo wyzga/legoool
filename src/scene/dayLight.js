@@ -348,6 +348,8 @@ export class DayLight {
       if (D) this.table.m.color.setRGB(...T.TABLE).lerp(this._c2.setRGB(...T.TABLE_CLOUD), cloud);
       else this.table.m.color.copy(this.table.night);
     }
+    // the brick neighbourhood (surroundings.js): walls lit by day, windows and street lamps by night
+    stadium.surroundings?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
 
     // --- lamps: glass, beams (weather.js has just set them for the night), lamp-head glare, flares
     const glassK = Math.max(D ? T.LAMP_GLASS : 1, lampK);
