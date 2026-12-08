@@ -9,6 +9,7 @@ import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender, OBJECT_BLUR_TUNING } from './postfx.js';
 import { PitchMarks } from './pitchMarks.js';
+import { ControlMarker } from './controlMarker.js';
 import { PitchReflection, PITCH_REFLECTION, tagReflected } from './pitchReflection.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
@@ -67,6 +68,8 @@ export class LegoNightWorld {
     if (containerEl) {
       containerEl.innerHTML = '';
       containerEl.appendChild(canvas);
+      // the controlled player out of the picture: a badge on the screen edge points at him
+      this.controlMarker = new ControlMarker(containerEl);
     }
 
     this.scene = new THREE.Scene();
@@ -378,6 +381,14 @@ export class LegoNightWorld {
         }
       }
 
+      // the controlled man the camera does not show: his badge on the screen edge (controlMarker.js);
+      // hidden with the rings (replays, film cameras, the full-time ceremony)
+      this.controlMarker?.update(
+        players,
+        this._findVisualBound,
+        this.cameraController.camera,
+        !this.hideDecor && !Number.isFinite(matchState.fullTimeT) && !this.cameraController.cinematic
+      );
       // Sync soccer ball, shadow, shot streak & goal particles
       this.ballVisual.update(matchState.ball, step, this.cameraController.camera, {
         cinematic: Boolean(this.cameraController.cinematic),
@@ -487,6 +498,7 @@ export class LegoNightWorld {
     // crowd: view culling + near/far LOD against this frame's camera
     this.stadium?.crowd?.prepareRender(camera, this.renderer.domElement.height);
     this.pitchMarks?.flush();
+    this.controlMarker?.endFrame();
     this._renderPitchReflection(camera);
     this.postfx.render(this.scene, camera, dt);
   }
@@ -904,6 +916,7 @@ export class LegoNightWorld {
     this.stadium.dispose(this.scene);
     this.weather?.dispose();
     this.pitchMarks?.dispose();
+    this.controlMarker?.dispose();
     this.pitchReflection?.dispose();
     this.dayLight?.dispose();
     this.pyro?.dispose();
