@@ -489,7 +489,14 @@ body.ss-cine .hud-minimap-wrap,
 body.ss-cine .hud-player-card,
 body.ss-cine .hud-icon-controls,
 body.ss-cine .hud-event-toast,
-body.ss-cine .tc-root {
+body.ss-cine .tc-root,
+body.smok-cine .scorebug,
+body.smok-cine .hud-controls-hint,
+body.smok-cine .hud-minimap-wrap,
+body.smok-cine .hud-player-card,
+body.smok-cine .hud-icon-controls,
+body.smok-cine .hud-event-toast,
+body.smok-cine .tc-root {
   visibility: hidden !important;
 }
 

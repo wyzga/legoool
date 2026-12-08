@@ -18,6 +18,7 @@ import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
 import { attachCoach } from './scene/coach.js';
 import { SuperShot } from './game/superShot.js';
+import { Smoczyca } from './game/smoczyca.js';
 import { legendDataFor } from './scene/legendLook.js';
 import { HyperShot } from './game/hyperShot.js';
 import { RivalSuperShot } from './game/rivalSuperShot.js';
@@ -151,6 +152,7 @@ async function bootstrap() {
   let onlineVar = null; // PvP: the same review, run by the server
   let duels = null; // SAM NA SAM (through on goal: finish vs the keeper) + RATUNEK NA LINII (line clearance ring)
   let passCombo = null; // KRAKOSKA PIŁKA: 7 passes in a row
+  let smoczyca = null; // SMOCZYCA (offline): 5 goals up, their kickoff, our ball -> AKTYWUJ SMOCZYCĘ, the dragon's film and goal
   let playCuesHud = null; // KLEPKA hint, OD TYŁU! slide warning, IDEALNIE! flash (ui/playCuesHud.js)
   const chargePredictor = new ChargePredictor(); // online: our power bar from the local button (net/chargePredictor.js)
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
@@ -280,6 +282,7 @@ async function bootstrap() {
       // the HUD shows (else no player matched it and the team's forward celebrated while Kmiecik ran in beside him)
       const startCelebration = () => celebrations?.start({ ...enriched, player: goalInfo?.player });
       if (
+        !smoczyca?.deferCelebration(startCelebration) &&
         !superShot?.deferCelebration(startCelebration) &&
         !hyperShot?.deferCelebration(startCelebration) &&
         !rivalShot?.deferCelebration(startCelebration)
@@ -724,6 +727,7 @@ async function bootstrap() {
       }
 
       superShot?.resetMatch();
+      smoczyca?.resetMatch();
       hyperShot?.resetMatch();
       rivalShot?.resetMatch();
       superTackle?.resetMatch();
@@ -799,6 +803,7 @@ async function bootstrap() {
       replay?.cancel();
       celebrations?.cancel();
       superShot?.resetMatch();
+      smoczyca?.resetMatch();
       hyperShot?.resetMatch();
       rivalShot?.resetMatch();
       superTackle?.resetMatch();
@@ -827,6 +832,7 @@ async function bootstrap() {
       replay?.cancel();
       celebrations?.cancel();
       superShot?.cancel();
+      smoczyca?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -1002,6 +1008,7 @@ async function bootstrap() {
       replay?.cancel();
       celebrations?.cancel();
       superShot?.cancel();
+      smoczyca?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -1148,7 +1155,7 @@ async function bootstrap() {
       hyperShot,
       superShot,
       fkShots: () => [superShot, rivalShot],
-      isBusy: () => Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active),
+      isBusy: () => Boolean(smoczyca?.active || superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active),
       onStart: () => matchHud?.hideGoalBanner?.(),
     });
     // Blue's super shot (shares the red one's fx / audio / title HUD): never during a red super / hiper
@@ -1210,6 +1217,20 @@ async function bootstrap() {
             replay?.active || celebrations?.active || scuffle?.active || varReview?.active || rainbowCam?.active
         ),
       onToast: (text, ms) => matchHud?.showToast(text, ms),
+    });
+    // SMOCZYCA (offline only: ticked in the offline branch of the loop): once a match, never during another sequence
+    smoczyca = new Smoczyca({
+      engine,
+      world,
+      audio,
+      superShot,
+      container: hudLayer,
+      isBusy: () =>
+        Boolean(
+          superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || foulCam?.active ||
+            replay?.active || celebrations?.active || scuffle?.active || varReview?.active || rainbowCam?.active ||
+            duels?.active || setPieceHud?.active
+        ),
     });
 
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
@@ -1379,6 +1400,7 @@ async function bootstrap() {
       if (msg.state) onlineInterp.push(msg.state, performance.now());
 
       superShot?.cancel();
+      smoczyca?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -1754,8 +1776,10 @@ async function bootstrap() {
         const fcScale = foulCam ? foulCam.preUpdate(fxDt) : 1;
         const stScale = (superTackle ? superTackle.preUpdate(dt) : 1) * (rainbowCam ? rainbowCam.preUpdate(dt) : 1) * fcScale;
         const duScale = duels ? duels.preUpdate(fxDt) : 1; // SAM NA SAM / RATUNEK NA LINII slow motion
+        // SMOCZYCA: the engine stands still (0) while its window is open and its film places everybody
+        const smScale = smoczyca ? smoczyca.preUpdate(dt) : 1;
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
-        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale;
+        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale * smScale;
         microHitStop.update(fxDt);
         scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
         varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)
@@ -1769,16 +1793,18 @@ async function bootstrap() {
         superShot?.update(state, fxDt);
         hyperShot?.update(state, fxDt);
         rivalShot?.update(state, fxDt);
-        superTackle?.update(state, fxDt);
+        // (SMOCZYCA's film: its scripted passes earn no shields / KRAKOSKA PIŁKA)
+        if (!smoczyca?.active) superTackle?.update(state, fxDt);
         rainbowCam?.update(state, fxDt);
         duels?.update(state, fxDt, simDt);
+        smoczyca?.update(state, fxDt);
         // the gap between slow-motion sequences (sequenceGap.js): the play clock of the last one running
         trackSequences(
           engine,
           Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || duels?.active || scuffle?.active || varReview?.active)
         );
         foulCam?.update(state, fxDt);
-        passCombo?.update(state, 'red');
+        if (!smoczyca?.active) passCombo?.update(state, 'red');
         celebrations?.update(state, fxDt);
         audio?.updateMatch?.(state, 'red'); // "Che sera sera" late in the second half when we lead
         weatherShift.update(state, fxDt); // Zmienna pogoda: changes start on the match clock, blend over seconds of play
@@ -1790,6 +1816,7 @@ async function bootstrap() {
           (rainbowCam ? rainbowCam.preUpdate() : 1) *
           (foulCam ? foulCam.timeScale : 1) *
           (duels ? duels.timeScale : 1) *
+          (smoczyca ? smoczyca.worldScale : 1) *
           (state.spQte?.slow ?? 1) * // set-piece QTE slow motion (the engine runs slowed itself)
           microHitStop.scale; // PRAWIE GOL: the client's micro freeze (nearMiss.js; the engine is not touched)
         varReview?.update(state, fxDt);

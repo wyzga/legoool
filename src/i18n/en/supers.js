@@ -126,4 +126,10 @@ export default {
 
   // rainbow flick (game/rainbowCam.js)
   'Tęcza!': 'Rainbow flick!',
+
+  // the dragon (game/smoczyca.js)
+  Smoczyca: 'The Dragon',
+  'Aktywuj smoczycę': 'Unleash the dragon',
+  'SMOCZYCA!': 'THE DRAGON!',
+  'Droga wolna!': 'The road is clear!',
 };

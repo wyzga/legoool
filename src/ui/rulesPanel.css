@@ -414,6 +414,16 @@
   filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.4));
 }
 
+.jg-meter.is-lead {
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 28px;
+  color: var(--jg-gold);
+  text-shadow: 0 0 10px rgba(255, 140, 40, 0.6);
+}
+
 .jg-meter.is-bar {
   width: 110px;
   height: 12px;

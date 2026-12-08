@@ -156,27 +156,10 @@ class LegendDragon {
   }
 
   _playRoar() {
-    const sfx = this._sfx;
-    const ctx = sfx?._ready?.();
-    if (!ctx || !this.roar || sfx.muted) return;
-    try {
-      const L = LEGEND_DRAGON;
-      const now = ctx.currentTime;
-      const src = ctx.createBufferSource();
-      src.buffer = this.roar;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(L.VOL, now);
-      g.gain.setValueAtTime(L.VOL, now + L.SOUND_SEC - L.SOUND_FADE);
-      g.gain.linearRampToValueAtTime(0.0001, now + L.SOUND_SEC);
-      src.connect(g);
-      g.connect(sfx.bus);
-      src.start(now);
-      src.stop(now + L.SOUND_SEC + 0.05);
-      this._src = src;
-      this._gain = g;
-    } catch {
-      /* no roar */
-    }
+    const L = LEGEND_DRAGON;
+    const v = playRoar(this._sfx, this.roar, { sec: L.SOUND_SEC, fade: L.SOUND_FADE, vol: L.VOL });
+    this._src = v?.src || null;
+    this._gain = v?.gain || null;
   }
 
   /** The cutaway's camera at t: writes out.pos / out.look, returns {fov, roll}. */
@@ -227,6 +210,31 @@ class LegendDragon {
     for (const o of this.dragon?.extras || []) o.parent?.remove(o);
     this.dragon?.dispose();
     this.dragon = null;
+  }
+}
+
+/**
+ * Play the roar (an AudioBuffer) through the super shot's own bus (not muffled by its slow motion): its
+ * first sec seconds, faded out over the last fade. Returns { src, gain } (to cut it short) or null.
+ */
+export function playRoar(sfx, buffer, { sec = 3.4, fade = 0.9, vol = 0.95, offset = 0 } = {}) {
+  const ctx = sfx?._ready?.();
+  if (!ctx || !buffer || sfx.muted) return null;
+  try {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.setValueAtTime(vol, now + Math.max(0, sec - fade));
+    g.gain.linearRampToValueAtTime(0.0001, now + sec);
+    src.connect(g);
+    g.connect(sfx.bus);
+    src.start(now, offset);
+    src.stop(now + sec + 0.05);
+    return { src, gain: g };
+  } catch {
+    return null;
   }
 }
 

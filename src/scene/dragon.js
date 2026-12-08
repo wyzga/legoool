@@ -452,7 +452,9 @@ export class IntroDragon {
   /**
    * @param {number} dt
    * @param {object} st introShots.js dragonState(): visible, mode ('fly' | 'perch'), pos, yaw, pitch, bank,
-   *   scale, flapRate (Hz), flapAmp (rad), phase (wing phase set by the caller, else flapRate runs it), glide 0..1, roar 0..1, fire 0..1, sweep (head yaw, rad)
+   *   scale, flapRate (Hz), flapAmp (rad), phase (wing phase set by the caller, else flapRate runs it), glide 0..1, roar 0..1, fire 0..1, sweep (head yaw, rad);
+   *   optional pose ({ spread, flapAmp, neck, head, legs, arms, tail }: targets over the mode's own, game/smoczyca.js),
+   *   poseRate (1/s, how fast the pose follows) and lift (the bricks' own glow, perch default DRAGON.PERCH_LIFT)
    * @param {THREE.Camera} camera for the fire glow on the dragon
    */
   update(dt, st, camera) {
@@ -478,9 +480,10 @@ export class IntroDragon {
       for (const key of POSE_KEYS) T[key] = DRAGON.FLY[key] ?? 0;
       T.flapAmp = st.flapAmp ?? 0.5;
     }
+    if (st.pose) for (const key in st.pose) T[key] = st.pose[key];
     const snap = P.mode !== st.mode;
     P.mode = st.mode;
-    const k = snap ? 1 : 1 - Math.exp(-dt * 4.5);
+    const k = snap ? 1 : 1 - Math.exp(-dt * (st.poseRate || 4.5));
     for (const key of POSE_KEYS) P[key] += (T[key] - P[key]) * k;
     P.headYaw += ((st.sweep || 0) - P.headYaw) * (snap ? 1 : 1 - Math.exp(-dt * 6));
 
@@ -496,7 +499,7 @@ export class IntroDragon {
     const flap = (perch ? 0.0 : 0.1) + amp * beat + soar;
 
     // (perched under the floodlights and seen against their glare: the bricks carry more of their own colour)
-    const lift = perch ? DRAGON.PERCH_LIFT : 1;
+    const lift = st.lift ?? (perch ? DRAGON.PERCH_LIFT : 1);
     if (lift !== this._lift) {
       this._lift = lift;
       for (const m of this.bodyMaterials) m.emissiveIntensity = lift;
