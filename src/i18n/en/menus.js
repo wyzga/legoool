@@ -277,7 +277,7 @@ export default {
   'Podanie po ziemi leci do Ciebie, a za Tobą jest wolny partner? Wciśnij Zwód tuż przed piłką i przepuść ją między nogami.':
     'A ground pass is coming to you and a team-mate is free behind you? Press Skill move just before it arrives and let it run through your legs.',
   'Złoty wolej': 'Golden volley',
-  '5 goli przewagi': '5-goal lead',
+  'po golu na 6:0': 'after the 6-0 goal',
   'tylko offline': 'offline only',
   'Rywal wznawia, a Ty odbierasz piłkę: AKTYWUJ SMOCZYCĘ. Rywale uciekają przed ogniem, a Twój bramkarz strzela głową do pustej bramki.':
     'The rival kicks off and you win the ball: UNLEASH THE DRAGON. The rivals run from the fire and your keeper heads into the empty net.',

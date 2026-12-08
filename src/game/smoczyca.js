@@ -1,4 +1,5 @@
-// SMOCZYCA — offline only: we lead by SMOK.LEAD goals, the rival kicks off and we win the ball back.
+// SMOCZYCA — offline only: we have scored the 6:0 (SMOK.GOALS, the rival none), the rival kicks off and we win
+// the ball back.
 // The match stops and a prompt in the Cieszynka style offers AKTYWUJ SMOCZYCĘ (click / tap, Enter / Space,
 // pass or shoot on the pad). Pressed: a film of about fifteen seconds with the match clock stopped (engine frozen: every
 // player and the ball are placed here frame by frame):
@@ -33,7 +34,7 @@ import { t } from '../i18n.js';
 import { keyCap, padGlyph } from '../ui/playerHelpers.js';
 
 export const SMOK = Object.freeze({
-  LEAD: 5, // goals ahead
+  GOALS: 6, // our goals, with none against: she comes only after the 6:0
   SCALE: 0.7, // the intro's dragon x this (≈12 long on a 60 long pitch)
   LIFT: 1.25, // her bricks' own glow on the pitch (the perch on the roof uses more)
   GRACE: 0.45, // s before a pad / key press in the window counts (the press that won the ball)
@@ -275,9 +276,10 @@ export class Smoczyca {
       return;
     }
     if (this.phase !== 'idle' || this.used) return;
-    const lead = (state.score?.red ?? 0) - (state.score?.blue ?? 0);
-    if (lead >= SMOK.LEAD - 1) this._preload();
-    if (lead < SMOK.LEAD) {
+    const ours = state.score?.red ?? 0;
+    const clean = (state.score?.blue ?? 0) === 0;
+    if (clean && ours >= SMOK.GOALS - 1) this._preload();
+    if (!clean || ours < SMOK.GOALS) {
       this.armed = false;
       return;
     }

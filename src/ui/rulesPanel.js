@@ -94,7 +94,7 @@ function powersTab() {
       ${row(meter('star'), t('Hiper strzał'), [t('3 gwiazdki'), t('online bez gwiazdek')], t('Górna piłka spada pod bramką: trafiasz Strzałem w pierścień. Przewrotka, nożyce, wolej albo główka.'))}
       ${row(meter('shield'), t('Super odbiór'), [t('+1 trzy podania z rzędu'), t('+1 udany zwód'), t('+1 mocny strzał')], t('Przy rywalu z piłką: czysty odbiór bez faulu, zryw do kontry i gwiazdka na dokładkę.'))}
       ${row(meter('glove'), t('Super obrona'), [t('+1 każda obrona')], t('Rywal odpala super strzał? Z kompletem trafiasz w pierścień. Bez gwiazdek bramkarz prawie nie ma szans.'))}
-      ${row('<span class="jg-meter is-lead" aria-hidden="true">+5</span>', t('Smoczyca'), [t('5 goli przewagi'), t('tylko offline')], t('Rywal wznawia, a Ty odbierasz piłkę: AKTYWUJ SMOCZYCĘ. Rywale uciekają przed ogniem, a Twój bramkarz strzela głową do pustej bramki.'), ' is-hot')}
+      ${row('<span class="jg-meter is-lead" aria-hidden="true">6:0</span>', t('Smoczyca'), [t('po golu na 6:0'), t('tylko offline')], t('Rywal wznawia, a Ty odbierasz piłkę: AKTYWUJ SMOCZYCĘ. Rywale uciekają przed ogniem, a Twój bramkarz strzela głową do pustej bramki.'), ' is-hot')}
       ${row(meter('bar'), t('Doping'), [t('zwody'), t('odbiory'), t('obrony'), t('klepki'), t('gole')], t('Pełny pasek: przez 7 sekund cała drużyna biega szybciej. Pasek opada, a gol rywala go zbija.'))}
     </div>`;
 }
