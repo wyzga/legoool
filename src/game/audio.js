@@ -693,6 +693,37 @@ export class MatchAudio {
     this.play('cheer', { volume: 1.3, rate: 1.0 });
   }
 
+  /**
+   * Approving applause, not a goal roar (KRAKOSKA PIŁKA, 7 passes in a row): only the fading tail of
+   * the cheer sample (from 1.4 s, after its peak), faded in, about 2 s long and well under the chant,
+   * which is not ducked.
+   */
+  playApplause({ volume = 0.5, from = 1.4, len = 2.1 } = {}) {
+    if (this.disposed || this.muted) return;
+    const buf = this.buffers.get('cheer');
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || !buf) return; // no quiet cut without Web Audio: better nothing
+    try {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = 0.97;
+      const g = ctx.createGain();
+      const t0 = ctx.currentTime + 0.01;
+      const end = t0 + len;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(volume, t0 + 0.35);
+      g.gain.setValueAtTime(volume, end - 0.9);
+      g.gain.linearRampToValueAtTime(0.0001, end);
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start(t0, Math.min(from, Math.max(0, buf.duration - len)));
+      src.stop(end + 0.05);
+    } catch {
+      // ignore audio errors
+    }
+  }
+
   /** Synth plastic crunch + clatter of LEGO bricks flying off (ball won / slide tackle). Web Audio only. */
   playBrickCrunch(strength = 0.8) {
     const ctx = this.ctx;

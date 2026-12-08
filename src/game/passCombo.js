@@ -1,4 +1,4 @@
-// KRAKOSKA PIŁKA (spelled like that on purpose) — 7 completed passes in a row by our side: a banner across the screen and a cheer.
+// KRAKOSKA PIŁKA (spelled like that on purpose) — 7 completed passes in a row by our side: a banner across the screen and approving applause.
 // Counted from the match state like SUPER ODBIÓR's pass combo: the ball goes from one of ours to another
 // of ours; the rivals touching it, or any stoppage (out, foul, goal), starts the count again.
 // Again at 14, 21... passes in the same move.
@@ -64,7 +64,7 @@ export class PassCombo {
     this.el.classList.add('is-on');
     clearTimeout(this._timer);
     this._timer = setTimeout(() => this.el.classList.remove('is-on'), T.SHOW_MS);
-    this.audio?.playCheer?.();
+    this.audio?.playApplause?.(); // approving applause, not the goal roar
   }
 
   hide() {
