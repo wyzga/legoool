@@ -637,26 +637,40 @@ const SCRIPTS = {
       a.blendRate = 12;
       return;
     }
+    a.fullRig = true;
     a.speed = 0;
     a.turnRate = 0;
     a.blendRate = 9;
     t.legL = 0;
     t.legR = 0;
+    t.kneeL = 0;
+    t.kneeR = 0;
     t.roll = 0;
     if (tau < 2.45) {
-      // hand on the crest (left chest), kisses = shirt up to the mouth + small bow
+      // The crest is on the LEFT chest (the star on the kit print): the left hand, bent at the elbow,
+      // pinches the shirt on it; each kiss pulls it up under the chin while the head bows and turns
+      // down onto it. The right arm hangs loose.
       a.yaw += wrapAngle(faceYaw - a.yaw) * damp(4, dt);
-      const k1 = smoothstep(1.0, 1.25, tau) * (1 - smoothstep(1.45, 1.65, tau));
-      const k2 = smoothstep(1.7, 1.95, tau) * (1 - smoothstep(2.1, 2.35, tau));
+      const grab = smoothstep(0.6, 0.95, tau);
+      const k1 = smoothstep(1.0, 1.22, tau) * (1 - smoothstep(1.42, 1.62, tau));
+      const k2 = smoothstep(1.7, 1.92, tau) * (1 - smoothstep(2.1, 2.32, tau));
       const k = Math.max(k1, k2);
-      t.armR = -1.05 - 0.55 * k; // crest up to the mouth without the mitten sinking into the big head
-      t.spreadR = 1.0;
-      t.armL = -0.15;
-      t.spreadL = 0.12;
-      t.pitch = 0.06 + 0.3 * k;
+      // (the arm swings forward and across the chest: an elbow bend alone only stands the forearm
+      // up beside the shoulder, outside the crest)
+      t.armL = (-1.05 - 0.45 * k) * grab;
+      t.elbL = (0.5 + 0.6 * k) * grab;
+      t.spreadL = -0.85 * grab;
+      t.armR = 0.04;
+      t.spreadR = -0.1;
+      t.elbR = 0.15;
+      t.pitch = 0.04 + 0.16 * k;
+      t.nod = 0.42 * k;
       t.lift = 0;
-      t.headY = -0.2 * k; // turn toward the hand on the crest
+      t.headY = 0.32 * k; // + = to his left, down onto the crest
     } else if (tau < 3.0) {
+      t.elbL = 0;
+      t.elbR = 0;
+      t.nod = 0;
       // both arms to the sky with a small hop
       const hop = Math.max(0, Math.sin((tau - 2.45) * Math.PI / 0.55));
       t.armL = -2.95;

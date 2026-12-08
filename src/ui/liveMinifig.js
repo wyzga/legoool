@@ -336,6 +336,7 @@ class Entry {
     P.head = v.curHeadYaw;
     let spin = 0;
     let lockW = 0;
+    let elbL = 0; // left elbow bend of a celebration (the badge kiss), on top of the idle pose
 
     if (this.juggle) this._juggle(P, step);
     if (this.celeb) {
@@ -346,9 +347,11 @@ class Entry {
       } else {
         const C = this._C;
         for (const k of POSE) C[k] = P[k];
+        C.elbL = 0;
         const r = this._celebPose(C, c.kind, c.t, c.dur);
         const w = smoothstep(0, 0.16, c.t) * (1 - smoothstep(c.dur - 0.32, c.dur, c.t));
         for (const k of POSE) P[k] += (C[k] - P[k]) * w;
+        elbL = C.elbL * w;
         spin = r.spin;
         lockW = r.lock * w;
       }
@@ -365,6 +368,10 @@ class Entry {
     if (n.armR) {
       n.armR.rotation.x = P.armR * sign;
       n.armR.rotation.z = P.sprR * sign;
+    }
+    if (n.elbowL && (elbL > 0 || this._elbBent)) {
+      n.elbowL.rotation.set(-elbL, 0, -0.16 * Math.min(1, elbL));
+      this._elbBent = elbL > 0;
     }
     if (n.head) n.head.rotation.y = P.head;
     v.bodyPivot.position.y = P.lift;
@@ -465,13 +472,16 @@ class Entry {
           smoothstep(0.3, 0.52, t) * (1 - smoothstep(0.68, 0.86, t)),
           smoothstep(0.9, 1.1, t) * (1 - smoothstep(1.22, 1.4, t))
         );
-        C.armR = -1.05 - 0.55 * k; // crest to the mouth, mitten clear of the big head
-        C.sprR = 1.0;
-        C.armL = -0.15;
-        C.sprL = 0.12;
-        C.pitch = 0.06 + 0.3 * k;
+        // the crest is on the LEFT chest: the left hand across onto it, up to the mouth for each kiss
+        // (same pose as the match celebration, scene/celebrations.js kiss)
+        C.armL = -1.05 - 0.45 * k;
+        C.sprL = -0.85;
+        C.elbL = 0.5 + 0.6 * k;
+        C.armR = 0.04;
+        C.sprR = -0.1;
+        C.pitch = 0.04 + 0.16 * k;
         C.lift = 0;
-        C.head = -0.2 * k;
+        C.head = 0.32 * k;
       } else {
         const hop = Math.max(0, Math.sin(((t - 1.4) * Math.PI) / 0.55));
         C.armL = -2.95;
