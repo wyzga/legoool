@@ -3,7 +3,9 @@
 //   - KLEPKA: a green badge over the team-mate making a give-and-go run for our controlled player
 //     (players[].oneTwoFor, src/game/klepkaCall.js) - "give it back to him";
 //   - OD TYŁU!: a yellow-card badge over our controlled defender while a slide now would go through the
-//     carrier from behind (slideRiskFromBehind, src/game/foulRisk.js; the control ring turns orange too).
+//     carrier from behind (slideRiskFromBehind, src/game/foulRisk.js; the control ring turns orange too);
+//   - PUŚĆ!: a short pop over the player who let the pass run through his legs (the 'dummy' event,
+//     src/game/letItRun.js), for both sides (flashDummy, from world.handleBrickFxEvent).
 // Square badges (canvas sprites), hidden in replays / cinematics with the rest of the decor (world.hideDecor).
 import * as THREE from 'three';
 import { slideRiskFromBehind } from '../game/foulRisk.js';
@@ -86,6 +88,37 @@ function behindTexture() {
   );
 }
 
+function dummyTexture() {
+  return badgeTexture(
+    (g, w, h) => {
+      g.fillStyle = 'rgba(4, 12, 29, 0.92)';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#ffd400';
+      g.fillRect(0, 0, w, 6);
+      g.fillRect(0, h - 6, w, 6);
+      // open legs (an upside-down V) with the ball running through
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 7;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(16, 54);
+      g.lineTo(34, 16);
+      g.lineTo(52, 54);
+      g.stroke();
+      g.fillStyle = '#ffd400';
+      g.beginPath();
+      g.arc(34, 50, 8, 0, Math.PI * 2);
+      g.fill();
+    },
+    t('PUŚĆ!'),
+    68,
+    68
+  );
+}
+
+const DUMMY_SEC = 1.0; // the PUŚĆ! pop: on screen this long, popping in over the first POP_SEC
+const POP_SEC = 0.14;
+
 function makeSprite(tex, h) {
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
   const sprite = new THREE.Sprite(mat);
@@ -103,7 +136,10 @@ export class PlayCues {
     parent.add(this.group);
     this.klepka = makeSprite(klepkaTexture(), 0.62);
     this.behind = makeSprite(behindTexture(), 0.62);
-    this.group.add(this.klepka, this.behind);
+    this.dummy = makeSprite(dummyTexture(), 0.62);
+    this.dummyScale = this.dummy.scale.clone();
+    this.group.add(this.klepka, this.behind, this.dummy);
+    this._dummy = null; // { id, t } while the PUŚĆ! pop shows
     this.risk = null; // last slideRiskFromBehind() result (world passes it to the controlled player's ring)
   }
 
@@ -124,6 +160,45 @@ export class PlayCues {
     this._place(this.klepka, !hidden && runner && onBall ? findVisual(runner) : null, elapsed, 5);
     const def = this.risk ? state.players.find((p) => p.id === this.risk.defenderId) : null;
     this._place(this.behind, !hidden && def ? findVisual(def) : null, elapsed, 9);
+    this._updateDummy(state, findVisual, hidden);
+  }
+
+  /** PUŚĆ! (game/letItRun.js): pop the badge over the player who let the ball through his legs. */
+  flashDummy(playerId) {
+    if (playerId == null) return;
+    this._dummy = { id: playerId, t: 0, last: null };
+  }
+
+  _updateDummy(state, findVisual, hidden) {
+    const d = this._dummy;
+    const sp = this.dummy;
+    if (!d || !state) {
+      sp.visible = false;
+      if (!state) this._dummy = null;
+      return;
+    }
+    // (its own clock from the frame time, so a paused match holds it)
+    const now = performance.now() / 1000;
+    if (d.last != null && !state.paused) d.t += Math.min(0.1, now - d.last);
+    d.last = now;
+    if (d.t >= DUMMY_SEC) {
+      this._dummy = null;
+      sp.visible = false;
+      return;
+    }
+    const ps = state.players?.find((p) => p.id === d.id);
+    const v = !hidden && ps ? findVisual(ps) : null;
+    if (!v?.root) {
+      sp.visible = false;
+      return;
+    }
+    const pop = d.t < POP_SEC ? 0.55 + 0.6 * Math.sin((d.t / POP_SEC) * Math.PI * 0.5) : 1.15 - 0.15 * Math.min(1, (d.t - POP_SEC) / 0.2);
+    const fade = 1 - Math.max(0, (d.t - (DUMMY_SEC - 0.25)) / 0.25);
+    sp.visible = true;
+    sp.scale.set(this.dummyScale.x * pop, this.dummyScale.y * pop, 1);
+    sp.material.opacity = fade;
+    const p = v.root.position;
+    sp.position.set(p.x, p.y + Y + 0.18 + d.t * 0.35, p.z);
   }
 
   _place(sprite, visual, elapsed, pulseHz) {
@@ -137,7 +212,7 @@ export class PlayCues {
   }
 
   dispose() {
-    for (const s of [this.klepka, this.behind]) {
+    for (const s of [this.klepka, this.behind, this.dummy]) {
       s.material.map?.dispose();
       s.material.dispose();
     }

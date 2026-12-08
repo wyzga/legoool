@@ -79,7 +79,9 @@ import { stepAerials, armAerialIntent, resetAerial, aerialSnapshot, AERIAL_TUNIN
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
-import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying } from './skillMoves.js';
+import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying, startFakeShot, SKILL_MOVE_TUNING } from './skillMoves.js';
+import { tryLetRun, isLettingRun, tickLetRun } from './letItRun.js';
+import { markVolleyPress, tickVolleyPress } from './goldenVolley.js';
 import { WEATHER_RULES } from './weatherRules.js';
 import { updateSweetSpot, isSweetRelease, sweetSnapshot, SWEET_SPOT_TUNING } from './shotSweetSpot.js';
 import { armKlepkaHold, stepKlepkaHold } from './klepkaCall.js';
@@ -812,6 +814,9 @@ export class MatchEngine {
       p.stunTimer = 0;
       p.stealImmuneTimer = 0;
       p.feintedTimer = 0;
+      p.fakedTimer = 0; // ZAMACH-ZMYŁKA: a keeper rooted by a fake shot (skillMoves.js)
+      p.letRunCd = 0; // PUŚĆ! (letItRun.js)
+      p.volleyPressAge = null; // ZŁOTY WOLEJ (goldenVolley.js)
       p.pressRecover = 0;
       p.pressEngage = 0;
       p.interceptMissTimer = 0;
@@ -1952,6 +1957,7 @@ export class MatchEngine {
     const ch = this._charge[team];
     const controlled = this.players.find((p) => p.id === this.controlledIds[team]);
     if (!controlled || !inp) return;
+    if (ch.fakeLock && !inp.isShootHeld()) ch.fakeLock = false; // ZAMACH-ZMYŁKA: shoot let go after the fake
     stepKlepkaHold(this, team, inp, dt); // RĘCZNA KLEPKA: pass held a moment longer (klepkaCall.js)
     // Super shot / super tackle owns the input while aiming / during its cinematic
     if (this.userControlLocks[team]) {
@@ -2247,6 +2253,23 @@ export class MatchEngine {
         }
       }
 
+      // ZAMACH-ZMYŁKA: pass pressed early in the shot charge (not a finesse shot) with a blocker / the keeper
+      // in front: the strike is cancelled, the leg swings through the air and the sole takes the ball aside
+      // (skillMoves.js startFakeShot). Shoot must then be let go before it charges again. Nobody to fool, a
+      // later press or a finesse shot: the pass below, as always.
+      if (
+        actions.passPressed &&
+        ch.charging &&
+        ch.time <= SKILL_MOVE_TUNING.FAKE_SHOT_WINDOW &&
+        !ch.finesse &&
+        !inp.isFinesseHeld?.() &&
+        startFakeShot(this, active, move)
+      ) {
+        this._resetShotCharge(team);
+        ch.fakeLock = true;
+        return;
+      }
+
       // S / Pad A(X) -> Ground Pass
       if (actions.passPressed) {
         this._resetShotCharge(team);
@@ -2324,7 +2347,8 @@ export class MatchEngine {
       }
 
       // D / Space / Pad X(Square) -> Charge Shot on hold, release to shoot!
-      if (actions.shootPressed || (inp.isShootHeld() && !ch.charging)) {
+      // (after a fake shot the button still held is not a new shot: fakeLock until it is let go)
+      if ((actions.shootPressed || (inp.isShootHeld() && !ch.charging)) && !ch.fakeLock) {
         ch.charging = true;
         ch.time = 0;
         ch.value = 0.08;
@@ -2383,6 +2407,14 @@ export class MatchEngine {
       const bufSec = TACKLE_TUNING.FIRST_TOUCH_BUFFER_SEC;
       // prostopadła górą: a strike pressed early in its long flight is still on when it drops
       const shotBufSec = this.isLoftedThroughTo(active) ? Math.max(bufSec, PASS_TUNING.LOFT_FIRST_TIME_BUF_SEC) : bufSec;
+      // PUŚĆ!: zwód tapped just before a ground pass gets to him, a team-mate free on its line behind him ->
+      // he opens his legs and lets it run on to that man (letItRun.js; control goes with the ball)
+      if (actions.skillPressed && tryLetRun(this, active, team)) {
+        this._firstTouchBuffers[team] = null;
+        this._resetShotCharge(team);
+        return;
+      }
+      if (actions.shootPressed) markVolleyPress(active); // ZŁOTY WOLEJ: when the strike was pressed (goldenVolley.js)
       if (actions.passPressed) {
         this._firstTouchBuffers[team] = { playerId: active.id, kind: 'pass', aimX, aimZ, timer: bufSec };
         this._resetShotCharge(team);
@@ -3013,6 +3045,8 @@ export class MatchEngine {
           if (!gkFeetEligible) continue;
         }
         if (ball.pickupCooldown > 0 && ball.pickupIgnoreId === p.id) continue;
+        // PUŚĆ!: the dummy lets it run through his legs (letItRun.js)
+        if (ball.letRun && isLettingRun(ball, p)) continue;
         // Rainbow flick in the air: it is the flicker's ball (skillMoves.js)
         if (ball.reservedTimer > 0 && ball.reservedFor !== p.id && ball.reservedAlt !== p.id) continue;
 
@@ -3392,6 +3426,8 @@ export class MatchEngine {
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - dt);
       if (p.stealImmuneTimer > 0) p.stealImmuneTimer = Math.max(0, p.stealImmuneTimer - dt);
       if (p.feintedTimer > 0) p.feintedTimer = Math.max(0, p.feintedTimer - dt);
+      if (p.fakedTimer > 0) p.fakedTimer = Math.max(0, p.fakedTimer - dt);
+      if (p.volleyPressAge != null) tickVolleyPress(p, dt);
       if (p.gkSaveCooldown > 0) p.gkSaveCooldown = Math.max(0, p.gkSaveCooldown - dt);
       if (p.challengeTimer > 0) p.challengeTimer = Math.max(0, p.challengeTimer - dt);
       if (p.pressRecover > 0) p.pressRecover = Math.max(0, p.pressRecover - dt);
@@ -3407,6 +3443,7 @@ export class MatchEngine {
         if (p.oneTwo.t <= 0 || this.phase !== 'playing') p.oneTwo = null;
       }
     }
+    tickLetRun(this, dt); // PUŚĆ!: the ball running through the dummy's legs, his cooldown
   }
 
   update(rawDt) {

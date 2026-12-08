@@ -943,6 +943,31 @@ const SKILLS = {
       K(0.62, { legL: -0.45, legR: 0.45, pitch: 0.18, sprL: 0.2, sprR: -0.2, armL: 0.45, armR: -0.5, head: 0.2 }),
     ],
   },
+  // ZAMACH-ZMYŁKA (skillMoves.js startFakeShot): from the drawn-back shot the leg whips through the air
+  // over the ball, comes down with the sole on it and drags it across to the left, then he is gone that way
+  fakeshot: {
+    fade: 0.36,
+    keys: [
+      K(0, { legR: 0.9, legL: -0.12, armL: -1.0, sprL: 0.7, armR: 0.65, sprR: -0.55, twist: 0.4, pitch: -0.1, lift: 0.02 }),
+      K(0.09, { legR: -1.45, legL: 0.28, armL: 0.55, sprL: 0.85, armR: -1.2, sprR: -0.75, twist: -0.4, pitch: 0.18, lift: 0.1, head: -0.1 }, 'snap'),
+      K(0.17, { legR: -0.72, kneeR: 0.55, legZR: 0.18, legL: 0.25, armL: 0.3, sprL: 0.8, armR: -0.8, sprR: -0.7, twist: -0.22, pitch: 0.12, lift: 0.05, nod: 0.2 }, 'out'),
+      K(0.25, { legR: -0.32, kneeR: 0.4, legZR: 0.52, footR: -0.25, legL: 0.1, roll: 0.14, sprL: 0.75, sprR: -0.6, armL: -0.3, armR: 0.2, head: -0.22, pitch: 0.06, nod: 0.25 }, 'in'),
+      K(0.33, { legR: 0.55, legL: -0.65, roll: -0.2, twist: 0.28, sprL: 0.45, sprR: -0.75, armL: 0.5, armR: -0.8, pitch: 0.22, head: 0.3, lift: 0.07 }, 'snap'),
+      K(0.46, { legR: 0.2, legL: -0.25, roll: -0.06, twist: 0.06, sprL: 0.2, sprR: -0.25, armL: 0.15, armR: -0.3, pitch: 0.12 }),
+    ],
+  },
+  // PUŚĆ! (letItRun.js): he sells the first touch (shoulders to one side, eyes down), then opens his legs wide
+  // in a little hop and lets the ball run between his boots, arms out; looks after it as it goes on
+  dummy: {
+    fade: 0.4,
+    keys: [
+      K(0, { legR: 0.1, legL: 0.05, armL: -0.25, sprL: 0.3, armR: -0.2, sprR: -0.3, nod: 0.15 }),
+      K(0.07, { legR: -0.3, legL: 0.1, twist: -0.3, roll: 0.1, sprL: 0.55, sprR: -0.45, armL: -0.45, armR: 0.2, pitch: 0.12, nod: 0.3 }, 'out'),
+      K(0.15, { legZR: -0.46, legZL: 0.46, kneeL: 0.4, kneeR: 0.4, lift: 0.07, twist: 0.08, sprL: 0.9, sprR: -0.9, armL: -0.55, armR: -0.55, pitch: 0.14, nod: 0.38 }, 'snap'),
+      K(0.32, { legZR: -0.48, legZL: 0.48, kneeL: 0.44, kneeR: 0.44, lift: 0.03, sprL: 0.85, sprR: -0.85, armL: -0.45, armR: -0.45, pitch: 0.1, nod: 0.3, head: 0.35 }),
+      K(0.55, { legZR: -0.08, legZL: 0.08, kneeL: 0.12, kneeR: 0.12, sprL: 0.3, sprR: -0.3, pitch: 0.04, head: 0.45 }, 'in'),
+    ],
+  },
   // Cofnięcie: lean back, sole on top of the ball, drag it back under the body, then turn away
   dragback: {
     fade: 0.34,

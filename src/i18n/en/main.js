@@ -24,6 +24,7 @@ export default {
   'Główka!': 'Header!',
   'Szczupak!': 'Diving header!',
   'Wolej!': 'Volley!',
+  'Złoty wolej!': 'Golden volley!',
   'Pierwszy gwizdek': 'Kick-off',
   'Remis! Rzuty karne': 'Level! Penalty shootout',
   'Remis! Dogrywka: złota bramka': 'Level! Extra time: golden goal',

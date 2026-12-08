@@ -837,6 +837,20 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   if (gk.gkSupportT > 0) gk.gkSupportT = Math.max(0, gk.gkSupportT - dt);
   if (!gk.hasBall) gk.gkHoldSpot = null;
 
+  // ZAMACH-ZMYŁKA (skillMoves.js startFakeShot): he bought the fake shot and is rooted for a moment
+  // (p.fakedTimer, ticked by MatchEngine._tickPlayerTimers); a dive already on its way plays out
+  if (gk.fakedTimer > 0 && !gk.hasBall && !(gk.diveTimer > 0) && !(gk.gkDownTimer > 0)) {
+    const brake = Math.exp(-10 * dt);
+    gk.vel.x *= brake;
+    gk.vel.z *= brake;
+    gk.pos.x += gk.vel.x * dt;
+    gk.pos.z += gk.vel.z * dt;
+    gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
+    gk.gkPose = 'set';
+    gk.animState = 'idle';
+    return;
+  }
+
   // 1. Holding the ball after a catch/pickup -> hold briefly then distribute safely
   if (gk.hasBall) {
     // caught in the air: lands with it first

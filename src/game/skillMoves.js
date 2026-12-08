@@ -106,12 +106,34 @@ export const SKILL_MOVE_TUNING = Object.freeze({
     wrongFoot: 0.8,
     wrongFootStun: 0.6, // the defender stands there looking up
   },
+  // ZAMACH-ZMYŁKA (fake shot, startFakeShot): the shot is being charged, pass pressed in the first
+  // FAKE_SHOT_WINDOW s: the leg swings through the air, the sole drags the ball aside, he bursts that way
+  fakeshot: {
+    dur: 0.46,
+    cooldown: 1.1,
+    stamina: 0.05,
+    immune: 0.5,
+    swingEnd: 0.16, // the swing through the air (he slows right down: planted for the strike)...
+    swingSpeed: 0.3, // x entry speed
+    dragEnd: 0.27, // ...the sole pulls the ball across...
+    dragSpeed: 4.2,
+    burstSpeed: 11.2, // ...and he is gone
+    burstFwd: 0.38,
+    wrongFoot: 0.6,
+    wrongFootStun: 0.7, // the blocker goes to ground on an empty slide
+    gkWrongFoot: 0.42, // the keeper within FAKE_SHOT_GK_RANGE: he sets / goes down early
+    gkFreeze: 0.42, // s rooted (p.fakedTimer, ai.js updateGoalkeeperAI)
+  },
+  FAKE_SHOT_WINDOW: 0.45, // s of the shot charge in which a pass press turns it into the fake
+  FAKE_SHOT_OPP_RANGE: 5.2, // an outfielder this close (in front of him or beside him) to sell it to...
+  FAKE_SHOT_OPP_FRONT: -0.2, // (forward component of the direction to him, cos)
+  FAKE_SHOT_GK_RANGE: 11, // ...or the keeper this close
 });
 
-const KINDS = ['stepover', 'roulette', 'dragback', 'elastico', 'rainbow'];
+const KINDS = ['stepover', 'roulette', 'dragback', 'elastico', 'rainbow', 'fakeshot'];
 
 function cooldowns(p) {
-  if (!p.skillCd) p.skillCd = { stepover: 0, roulette: 0, dragback: 0, elastico: 0, rainbow: 0, lock: 0 };
+  if (!p.skillCd) p.skillCd = { stepover: 0, roulette: 0, dragback: 0, elastico: 0, rainbow: 0, fakeshot: 0, lock: 0 };
   return p.skillCd;
 }
 
@@ -273,12 +295,136 @@ export function startSkillMove(engine, player, dir, sprint = false) {
 }
 
 /**
+ * ZAMACH-ZMYŁKA: is there anybody to sell a fake shot to? An outfielder close in front of / beside the
+ * carrier (FAKE_SHOT_OPP_RANGE), or the keeper within FAKE_SHOT_GK_RANGE. Without one, a pass press while
+ * charging stays the pass it always was.
+ */
+export function fakeShotAudience(engine, player) {
+  const T = SKILL_MOVE_TUNING;
+  const fx = Math.sin(player.yaw);
+  const fz = Math.cos(player.yaw);
+  const out = { opps: [], gk: null };
+  for (const o of engine.players) {
+    if (o.team === player.team || o.offPitch || o.sentOff) continue;
+    const ox = o.pos.x - player.pos.x;
+    const oz = o.pos.z - player.pos.z;
+    const d = Math.hypot(ox, oz);
+    if (o.isGK && !o.keeperUp) {
+      if (d <= T.FAKE_SHOT_GK_RANGE && !o.hasBall && !(o.diveTimer > 0) && !(o.gkDownTimer > 0)) out.gk = { p: o, dist: d };
+      continue;
+    }
+    if (d > T.FAKE_SHOT_OPP_RANGE) continue;
+    if (d > 0.01 && (ox * fx + oz * fz) / d < T.FAKE_SHOT_OPP_FRONT) continue; // behind him: not looking at the strike
+    out.opps.push({ p: o, dist: d, lat: ox * fz - oz * fx });
+  }
+  out.opps.sort((a, b) => a.dist - b.dist);
+  return out;
+}
+
+/**
+ * ZAMACH-ZMYŁKA (fake shot): the human charging a shot presses pass in its first FAKE_SHOT_WINDOW s with a
+ * blocker or the keeper in front of him. The strike is cancelled, the leg swings through the air, the sole
+ * drags the ball aside and he bursts that way (the stick's side, else away from the nearest man). The men
+ * who threw themselves at the shot may buy it: an outfielder goes down on an empty slide (stun + out of the
+ * duel, as a zwód), the keeper is rooted for a moment (p.fakedTimer). Returns true when it happened (no
+ * audience, too tired, a move already running: false, the press stays a pass).
+ */
+export function startFakeShot(engine, player, move = null) {
+  const T = SKILL_MOVE_TUNING;
+  const C = T.fakeshot;
+  if (!player || player.isGK || !player.hasBall || player.skillMove) return false;
+  if (player.stunTimer > 0 || player.tackleTimer > 0 || player.kickTimer > 0) return false;
+  if (player.stamina < T.MIN_STAMINA) return false;
+  const cd = cooldowns(player);
+  if (cd.fakeshot > 0) return false;
+  const aud = fakeShotAudience(engine, player);
+  if (!aud.opps.length && !aud.gk) return false;
+
+  const fx = Math.sin(player.yaw);
+  const fz = Math.cos(player.yaw);
+  const lx = fz;
+  const lz = -fx;
+  // the drag goes the way he is steering (the stick's sideways part), else away from the nearest blocker
+  let side = 0;
+  if (move?.active) {
+    const lat = move.x * lx + move.z * lz;
+    if (Math.abs(lat) > 0.25) side = Math.sign(lat);
+  }
+  if (!side) {
+    const near = aud.opps[0];
+    side = near && Math.abs(near.lat) > 0.05 ? -Math.sign(near.lat) : player.pos.z * lz > 0 ? -1 : 1;
+  }
+  const dirX = lx * side + fx * C.burstFwd;
+  const dirZ = lz * side + fz * C.burstFwd;
+  const dl = Math.hypot(dirX, dirZ) || 1;
+  player.skillMove = {
+    kind: 'fakeshot',
+    t: 0,
+    dur: C.dur,
+    side,
+    fwdX: fx,
+    fwdZ: fz,
+    dirX: dirX / dl,
+    dirZ: dirZ / dl,
+    v0: Math.max(3, player.speed || 0),
+  };
+  player.stealImmuneTimer = Math.max(player.stealImmuneTimer || 0, C.immune);
+  const drybler = player.trait === 'drybler';
+  player.stamina = clamp(player.stamina - C.stamina * (drybler ? TRAIT_TUNING.DRYBLER_STAMINA_MULT : 1), 0, 1);
+  cd.fakeshot = C.dur + C.cooldown;
+  cd.lock = C.dur + T.GLOBAL_LOCK;
+
+  const aiChance = engine.difficulty?.aiTackleChance ?? 0.72;
+  const read = T.WRONG_FOOT_AI_K - aiChance * T.WRONG_FOOT_AI_READ;
+  // every blocker in range rolls (the nearest first); the first one who buys it is the event's beatId
+  let beat = null;
+  for (const o of aud.opps) {
+    const q = o.p;
+    if (q.tackleTimer > 0 || q.stunTimer > 0) continue;
+    const paceEdge = ((player.stats?.pac ?? 75) - (q.stats?.def ?? 75)) * T.WRONG_FOOT_PACE_K;
+    const pBeat = clamp(C.wrongFoot * read + paceEdge + (drybler ? TRAIT_TUNING.DRYBLER_BEAT_BONUS : 0), 0.1, 0.88);
+    if (Math.random() < pBeat) {
+      q.stunTimer = Math.max(q.stunTimer || 0, C.wrongFootStun);
+      q.feintedTimer = Math.max(q.feintedTimer || 0, T.WRONG_FOOT_OUT);
+      q.tackleCooldown = Math.max(q.tackleCooldown || 0, T.WRONG_FOOT_OUT);
+      if (beat == null) beat = q.id;
+      player.stealImmuneTimer = Math.max(player.stealImmuneTimer, C.immune + T.BEAT_IMMUNE);
+    }
+  }
+  let gkBeat = null;
+  if (aud.gk) {
+    const gk = aud.gk.p;
+    const gkK = clamp(((gk.stats?.gk ?? 78) - 60) / 35, 0, 1); // a better keeper reads it more often
+    const pGk = clamp(C.gkWrongFoot * read * (1.15 - 0.45 * gkK), 0.08, 0.7);
+    if (Math.random() < pGk) {
+      gk.fakedTimer = Math.max(gk.fakedTimer || 0, C.gkFreeze);
+      gkBeat = gk.id;
+    }
+  }
+  player.skillMove.beatId = beat;
+
+  engine._emitEvent({
+    type: 'skill_move',
+    kind: 'fakeshot',
+    beatId: beat ?? gkBeat, // (doping, SUPER stars: somebody bought it)
+    blockerId: beat, // the outfielder on his empty slide (playerMesh pratfall)
+    gkId: gkBeat, // the keeper rooted to the spot
+    team: player.team,
+    playerId: player.id,
+    side,
+    pos: { ...player.pos },
+  });
+  return true;
+}
+
+/**
  * Scripted movement while a move runs (replaces the stick movement that frame).
  * Returns true while the move owns the player's movement.
  */
 export function stepSkillMove(engine, player, dt) {
   const sm = player.skillMove;
   if (!sm) return false;
+  if (sm.kind === 'dummy') return false; // PUŚĆ! (letItRun.js): only a pose, he runs as before
   const flying = sm.kind === 'rainbow' && sm.launched;
   if ((!player.hasBall && !flying) || player.stunTimer > 0 || player.tackleTimer > 0) {
     endSkillMove(engine, player);
@@ -297,7 +443,28 @@ export function stepSkillMove(engine, player, dt) {
   let accel = 30;
   let turnRate = 15;
 
-  if (sm.kind === 'stepover') {
+  if (sm.kind === 'fakeshot') {
+    // the swing through the air (planted), the sole drags it across, then the burst the same way
+    if (t < C.swingEnd) {
+      const v = sm.v0 * C.swingSpeed;
+      tvx = sm.fwdX * v;
+      tvz = sm.fwdZ * v;
+      accel = 26;
+      turnRate = 3;
+    } else if (t < C.dragEnd) {
+      tvx = (lx * sm.side * 0.9 + sm.fwdX * 0.2) * C.dragSpeed;
+      tvz = (lz * sm.side * 0.9 + sm.fwdZ * 0.2) * C.dragSpeed;
+      accel = 38;
+      turnRate = 6;
+    } else {
+      tvx = sm.dirX * C.burstSpeed;
+      tvz = sm.dirZ * C.burstSpeed;
+      faceX = sm.dirX;
+      faceZ = sm.dirZ;
+      accel = 44;
+      turnRate = 16;
+    }
+  } else if (sm.kind === 'stepover') {
     if (t < C.feintEnd) {
       const v = sm.v0 * C.feintSpeed;
       tvx = sm.fwdX * v;

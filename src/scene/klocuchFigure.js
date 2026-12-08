@@ -1028,6 +1028,8 @@ function addHair(head, D, style, mat, shadows) {
     return m;
   };
   const s = String(style || 'short_crop');
+  // bald (the Wisła coach, scene/coach.js): no hair pieces at all (the face base paints no hairline either)
+  if (/bald/.test(s)) return parts;
   const hr = D.headRad + 0.02 * k;
   const buzz = /buzz/.test(s);
 
@@ -2239,6 +2241,10 @@ export function restyleKlocuchHair(root, head, D, style, hairHex = null) {
   const olds = head.children.filter(isHair);
   const src = olds[0];
   if (!src) return false;
+  // bald: addHair builds nothing, so the old hair is hidden instead of rebuilt
+  const bald = /bald/.test(String(style || ''));
+  for (const o of olds) o.visible = !bald;
+  if (bald) return true;
   const mat = Array.isArray(src.material) ? src.material[0] : src.material;
   if (hairHex) mat.color.set(hairHex);
   const merged = Boolean(src.userData.ownGeometry);

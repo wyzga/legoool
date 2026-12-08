@@ -523,6 +523,8 @@ export const MOMENTUM_TUNING = Object.freeze({
     SHOT: 0.04,
     SHOT_HARD: 0.07, // power >= 0.8
     ONE_TWO: 0.15, // klepka completed
+    DUMMY: 0.07, // PUŚĆ!: the ball let through the legs to the man behind (letItRun.js)...
+    DUMMY_BEAT: 0.13, // ...and the marker bought it
     GOAL: 0.3,
   }),
   OPP_DRAIN: 0.3, // the other team's meter drops by this share of the gain

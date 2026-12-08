@@ -6,6 +6,12 @@ import { nearMissOf } from './nearMiss.js';
 // PRAWIE GOL (nearMiss.js: a hard post / bar hit, a ball booted off the line): two pulses — the hit, a
 // short gap, the ring-out. Phone: vibrate pattern; pad: two rumbles (a second playEffect would cut the first
 // one short, so it starts after it).
+// ZŁOTY WOLEJ (goldenVolley.js): one short, hard hit instead of the shot's longer kick (feedback only).
+export const GOLDEN_VOLLEY_HAPTICS = Object.freeze({
+  buzz: 38,
+  rumble: Object.freeze({ duration: 70, strong: 1.0, weak: 0.7 }),
+});
+
 export const NEAR_MISS_HAPTICS = Object.freeze({
   buzz: Object.freeze([42, 70, 64]),
   first: Object.freeze({ duration: 95, strong: 0.85, weak: 0.95 }),
@@ -56,6 +62,11 @@ export function hapticsForEvent(ev, myTeam, { rumble = null } = {}) {
   switch (ev.type) {
     case 'shot': {
       if (!mine) return;
+      if (ev.volleyPerfect) {
+        buzz(GOLDEN_VOLLEY_HAPTICS.buzz);
+        rumble?.({ ...GOLDEN_VOLLEY_HAPTICS.rumble });
+        return;
+      }
       const k = Math.min(1, Math.max(0, ((ev.power ?? 0.55) - 0.55) / 0.4));
       buzz(Math.round(14 + 22 * k));
       rumble?.({ duration: 80 + 110 * k, strong: 0.28 + 0.52 * k, weak: 0.26 + 0.34 * k });
@@ -86,6 +97,19 @@ export function hapticsForEvent(ev, myTeam, { rumble = null } = {}) {
     case 'crossbar':
       buzz(45);
       rumble?.({ duration: 210, strong: 0.65, weak: 0.85 });
+      return;
+    case 'skill_move':
+      // ZAMACH-ZMYŁKA: a light tick when it fooled somebody
+      if (mine && ev.kind === 'fakeshot' && ev.beatId) {
+        buzz(12);
+        rumble?.({ duration: 60, strong: 0.15, weak: 0.4 });
+      }
+      return;
+    case 'dummy':
+      // PUŚĆ!: a light tick
+      if (!mine) return;
+      buzz(10);
+      rumble?.({ duration: 50, strong: 0.1, weak: 0.35 });
       return;
     case 'keeper_up':
       if (!mine || ev.again) return;

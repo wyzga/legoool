@@ -16,6 +16,7 @@ import { IntroCinematic } from './scene/introCinematic.js';
 import { playVersusCard } from './ui/versusCard.js';
 import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
+import { attachCoach } from './scene/coach.js';
 import { SuperShot } from './game/superShot.js';
 import { legendDataFor } from './scene/legendLook.js';
 import { HyperShot } from './game/hyperShot.js';
@@ -30,7 +31,7 @@ import { PlayCuesHud } from './ui/playCuesHud.js';
 import { ChargePredictor } from './net/chargePredictor.js';
 import { startPresence } from './net/presence.js';
 import { OnlineClient } from './net/onlineClient.js';
-import { hapticsForEvent, rumbleNearMiss } from './game/haptics.js';
+import { hapticsForEvent, rumbleNearMiss, GOLDEN_VOLLEY_HAPTICS } from './game/haptics.js';
 import { nearMissOf, nearMissHitStopSec, MicroHitStop } from './game/nearMiss.js';
 import { StateInterpolator, INTERP_DELAY_MS } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
@@ -323,7 +324,8 @@ async function bootstrap() {
     const AERIAL_CALLS = { header: t('Główka!'), dive: t('Szczupak!'), volley: t('Wolej!') };
     const aerialFeedback = (ev, myTeam) => {
       if (ev.action !== 'goal' || ev.team !== myTeam) return;
-      const call = AERIAL_CALLS[ev.kind];
+      // ZŁOTY WOLEJ (goldenVolley.js): struck from a press in the gold moment (feedback only)
+      const call = ev.volleyPerfect ? t('Złoty wolej!') : AERIAL_CALLS[ev.kind];
       if (call) matchHud?.showToast(call, 1100);
     };
 
@@ -430,7 +432,9 @@ async function bootstrap() {
           if ((eventObj?.power ?? 0) >= 0.72) {
             world?.ballVisual?.triggerKickSpark?.(eventObj?.pos, eventObj.power, eventObj.team);
           }
-          if (eventObj?.team === 'red' && (eventObj?.power ?? 0) >= 0.45) {
+          if (eventObj?.team === 'red' && eventObj.volleyPerfect) {
+            engine?.rumble?.({ ...GOLDEN_VOLLEY_HAPTICS.rumble }); // ZŁOTY WOLEJ: one short hard hit
+          } else if (eventObj?.team === 'red' && (eventObj?.power ?? 0) >= 0.45) {
             // the pad kicks with the strike: a placed shot taps, a thunderbolt thumps (the event's power
             // starts at 0.55; super / hyper shots keep their own rumble)
             const k =
@@ -1121,6 +1125,8 @@ async function bootstrap() {
     // Capo with a megaphone on the Młyn nest (rides on the stadium clock + goal banner)
     attachCapo(world, { engine });
     referee = attachReferee({ world, roster });
+    // the coaches in the technical areas (bald Mariusz Jop for Wisła; reactions to the match events)
+    attachCoach({ world, roster });
 
     superShot = new SuperShot({ engine, world, audio, onToast: (text, ms) => matchHud?.showToast(text, ms) });
     hyperShot = new HyperShot({
@@ -1704,6 +1710,11 @@ async function bootstrap() {
         microHitStop.update(dt);
         // (a near-miss freeze holds the interpolation time back, then makes it up: never the server's clock)
         const state = onlineInterp.sample(now - microHitStop.lagMs);
+        // ZŁOTY WOLEJ ring: the picture runs INTERP_DELAY_MS behind the newest snapshot (itself half a ping
+        // old) and a press reaches the server half a ping later, so the gold window opens a round trip +
+        // the delay earlier on this screen
+        world.volleyRingLead = Math.min(0.45, (INTERP_DELAY_MS + (onlineClient?.pingMs ?? 0)) / 1000);
+        world.volleyRingTeam = onlineMyTeam || null;
         if (state) {
           chargePredictor.apply(state, engine.input, now); // our power bar from our own button timing
           referee?.update(state, dt * (onlineSuperFx?.timeScale ?? 1));
@@ -1787,6 +1798,8 @@ async function bootstrap() {
         const varView = replayView ? null : varReview?.view(fxDt); // VAR feed: the foul again
         if (varView) world.timeScale = varReview.timeScale;
         world.frozen = paused;
+        world.volleyRingLead = 0; // (offline: the picture is the engine)
+        world.volleyRingTeam = null;
         world.syncState(replayView || varView || state, dt);
         if (!replayView && !varView) setPieceHud?.update(state, fxDt);
         matchHud.update(state);

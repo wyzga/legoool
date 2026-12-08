@@ -1,5 +1,5 @@
 // ZASADY (start menu): "Jak grać" as a panel in the menu's style, five tabs instead of one long list:
-//   Mecz        big facts (6x6, 90', who kicks off, a draw) + four tips
+//   Mecz        big facts (6x6, 90', who kicks off, a draw) + four tips + four tricks (zwód, zamach-zmyłka, puść, złoty wolej)
 //   Przepisy    rule cards with a visual each (no offside, a foul, the yellow and the red card, a penalty, a scuffle)
 //   Super Moce  one row per power: its HUD meter, what fills it (+1 chips), what it does
 //   Twierdza    the 17-match ladder and three rules
@@ -50,6 +50,13 @@ function matchTab() {
       ${tip(t('Z pierwszej piłki'), t('Wciśnij strzał, zanim piłka do Ciebie doleci. Uderzysz bez przyjęcia, także z woleja.'))}
       ${tip(t('Klepka i sprint'), t('Przytrzymaj Podanie albo podaj w biegu. Sprint zjada kondycję.'))}
       ${tip(t('Pogoda'), t('W deszczu piłka ucieka i bramkarze gorzej łapią. Na śniegu piłka zwalnia.'))}
+    </div>
+    <h3 class="jg-sub">${t('Triki')}</h3>
+    <div class="jg-tips">
+      ${tip(t('Zwód'), t('Z piłką: w bok przerzutka, w przód ruleta, w tył cofnięcie. W sprincie elastico i tęcza.'))}
+      ${tip(t('Zamach-zmyłka'), t('Zacznij ładować strzał i od razu wciśnij Podanie. Obrońca albo bramkarz daje się nabrać, a Ty uciekasz w bok.'))}
+      ${tip(t('Puść!'), t('Podanie po ziemi leci do Ciebie, a za Tobą jest wolny partner? Wciśnij Zwód tuż przed piłką i przepuść ją między nogami.'))}
+      ${tip(t('Złoty wolej'), t('Pod spadającą piłką pojawia się pierścień. Wciśnij Strzał, gdy zrobi się złoty: iskry i huk, a siła strzału bez zmian.'))}
     </div>`;
 }
 

@@ -17,6 +17,7 @@ export default {
   // playCues.js: badges over players
   KLEPKA: 'ONE-TWO',
   'OD TYŁU!': 'FROM BEHIND!',
+  'PUŚĆ!': 'DUMMY!',
 
   // ledBoards.js / stadium.js: VAR on the LED ring and the scoreboard
   SPRAWDZANIE: 'CHECKING',

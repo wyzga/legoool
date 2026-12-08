@@ -19,7 +19,7 @@ import { StadiumPyro } from './pyroFx.js';
 import { LightShow } from './lightShow.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { PlayCues } from './playCues.js';
-import { BallContactDirector } from './ballContact.js';
+import { BallContactDirector, VolleyRing } from './ballContact.js';
 import { BodyLanguage } from './bodyLanguage.js';
 
 // |z| (towards the camera side) beyond which a cinematic camera is inside the cut stand (rows start ~25)
@@ -130,6 +130,11 @@ export class LegoNightWorld {
     this.matchGroup.add(this.playersGroup);
     // KLEPKA / OD TYŁU! badges over players (playCues.js)
     this.playCues = new PlayCues(this.matchGroup);
+    // ZŁOTY WOLEJ ring under a dropping ball's volley spot (ballContact.js VolleyRing); main.js sets the
+    // lead online (interpolation delay + half the ping) so the gold window matches the server's
+    this.volleyRing = new VolleyRing(this.matchGroup);
+    this.volleyRingLead = 0;
+    this.volleyRingTeam = null; // online: this device's side only
 
     // Maps for fast 1-to-1 sync regardless of exact player id format
     this.playerVisuals = [];
@@ -389,6 +394,14 @@ export class LegoNightWorld {
         this.cameraController.camera,
         !this.hideDecor && !Number.isFinite(matchState.fullTimeT) && !this.cameraController.cinematic
       );
+      // ZŁOTY WOLEJ ring (live play only, hidden with the control rings)
+      this.volleyRing.update(
+        matchState,
+        realStep,
+        this.volleyRingLead || 0,
+        !this.hideDecor && !Number.isFinite(matchState.fullTimeT) && !this.cameraController.cinematic,
+        this.volleyRingTeam
+      );
       // Sync soccer ball, shadow, shot streak & goal particles
       this.ballVisual.update(matchState.ball, step, this.cameraController.camera, {
         cinematic: Boolean(this.cameraController.cinematic),
@@ -434,6 +447,7 @@ export class LegoNightWorld {
     } else {
       // Keep celebratory particles decaying smoothly even if matchState is null
       this.playCues.update(null, null, this.elapsed, () => null, true);
+      this.volleyRing.update(null, realStep, 0, false);
       this.ballVisual.update(null, step, this.cameraController.camera);
       this.brickFx.update(null, step, this.cameraController.camera, realStep);
       this.stadium.trackBallForNets(null, 0, step);
@@ -630,6 +644,20 @@ export class LegoNightWorld {
     }
   }
 
+  /**
+   * ZŁOTY WOLEJ (game/goldenVolley.js): a volley struck in the gold moment ('shot' with volleyPerfect) gets
+   * gold sparks at the boot, a ~35 ms camera punch along the strike and a small flash. Feedback only.
+   */
+  triggerGoldenVolleyFx(evt) {
+    const c = evt?.contact || evt?.pos;
+    if (!c) return;
+    const dx = evt.dir?.x ?? 0;
+    const dz = evt.dir?.z ?? 0;
+    this.brickFx?.volleySparks(c, dx, dz);
+    this.cameraController.impulse(dx, dz, 0.24, 0.035);
+    this.postfx?.pulse('hit', 0.45);
+  }
+
   /** Briefly trigger a facial expression on a pitch player (e.g. 'joy' on a big save or steal). */
   triggerPlayerExpression(playerId, expr, sec = 1.0) {
     if (!playerId) return;
@@ -645,6 +673,18 @@ export class LegoNightWorld {
       const v = this.playerById.get(evt.playerId);
       v?.triggerBlockBrace?.(Math.random() < 0.5 ? 1 : -1);
     }
+    // PUŚĆ! (letItRun.js): the badge over him, a surprised marker, a murmur from the stands
+    if (evt?.type === 'dummy') {
+      this.playCues?.flashDummy(evt.playerId);
+      if (evt.beatId) this.triggerPlayerExpression(evt.beatId, 'shock', 0.8);
+      this.stadium.triggerCrowdExcitement(evt.beatId ? 0.55 : 0.35);
+    }
+    // ZAMACH-ZMYŁKA (skillMoves.js 'fakeshot'): whoever bought it (his stun / the keeper's freeze is in the state)
+    if (evt?.type === 'skill_move' && evt.kind === 'fakeshot') {
+      if (evt.beatId) this.triggerPlayerExpression(evt.beatId, 'shock', 0.9);
+      this.stadium.triggerCrowdExcitement(evt.beatId ? 0.6 : 0.4);
+    }
+    if (evt?.type === 'shot' && evt.volleyPerfect) this.triggerGoldenVolleyFx(evt);
     if (evt?.type === 'gk_land' && evt.pos && this.pitchMarks && !this.hideDecor) {
       this.pitchMarks.dive(evt.pos.x, evt.pos.z, Math.sign(evt.dir || 1), this.weather.snowCover > 0.03);
     }
@@ -912,6 +952,7 @@ export class LegoNightWorld {
     this.ballVisual.dispose();
     this.brickFx.dispose();
     this.playCues?.dispose();
+    this.volleyRing?.dispose();
     this.playerFactory.dispose();
     this.stadium.dispose(this.scene);
     this.weather?.dispose();

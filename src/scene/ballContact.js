@@ -15,7 +15,9 @@
 // x = his left, y = up (absolute height), z = forward. Poses and ball paths are authored for the right foot
 // (ball on his right, x < 0); the left foot mirrors them.
 
+import * as THREE from 'three';
 import { PITCH } from '../game/constants.js';
+import { GOLDEN_VOLLEY_TUNING, predictVolleyContact } from '../game/goldenVolley.js';
 import { handsBallAt, handsWindSec } from '../game/kickWind.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -875,5 +877,111 @@ export class BallContactDirector {
     o.y = py;
     o.z = pz;
     return o;
+  }
+}
+
+/**
+ * ZŁOTY WOLEJ (game/goldenVolley.js), presentation only: a ball dropping into the controlled man's volley
+ * reach gets a ring on the grass under the spot where it will be hit. The ring shrinks onto a thin target
+ * circle as the ball comes in and turns gold for the last GOLDEN_VOLLEY_TUNING.WINDOW_SEC: a shoot press then
+ * is a "złoty wolej" (feedback only, the strike is the same). Predicted from the snapshot (pos / vel), so it
+ * works offline and online alike; `lead` (s) moves the gold window earlier online, where the picture runs
+ * behind the server by the interpolation delay + half the ping. Several rings for local co-op.
+ */
+export class VolleyRing {
+  constructor(parent, max = 2) {
+    this.group = new THREE.Group();
+    this.group.name = 'volleyRings';
+    parent.add(this.group);
+    this.rings = [];
+    for (let i = 0; i < max; i++) {
+      const outerGeo = new THREE.RingGeometry(0.86, 1, 48);
+      outerGeo.rotateX(-Math.PI / 2);
+      const outerMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+      const outer = new THREE.Mesh(outerGeo, outerMat);
+      outer.renderOrder = 4;
+      const targetGeo = new THREE.RingGeometry(0.4, 0.46, 40);
+      targetGeo.rotateX(-Math.PI / 2);
+      const targetMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+      const target = new THREE.Mesh(targetGeo, targetMat);
+      target.renderOrder = 4;
+      const g = new THREE.Group();
+      g.add(outer, target);
+      g.visible = false;
+      this.group.add(g);
+      this.rings.push({ g, outer, target, x: 0, z: 0, a: 0, live: false, gold: 0 });
+    }
+    this._gold = new THREE.Color(0xffc21a);
+    this._white = new THREE.Color(0xffffff);
+  }
+
+  /**
+   * match: the snapshot the scene draws; lead: seconds the picture runs behind the engine (online);
+   * show: false in replays / film cameras / ceremonies (the rings fade out); team: only that side's man
+   * (online: this device's side; null = every controlled man, local co-op).
+   */
+  update(match, dt, lead = 0, show = true, team = null) {
+    const G = GOLDEN_VOLLEY_TUNING;
+    const ball = match?.ball;
+    const players = match?.players || [];
+    let free = show && match?.phase === 'playing' && !match.paused && ball && !ball.shotInFlight && ball.pos.y > 0.35;
+    if (free) for (let i = 0; i < players.length; i++) if (players[i].hasBall) { free = false; break; }
+    let n = 0;
+    if (free) {
+      for (let i = 0; i < players.length && n < this.rings.length; i++) {
+        const p = players[i];
+        if (!p.isControlled || p.isGK || p.hidden || p.sentOff || (team && p.team !== team)) continue;
+        const hit = predictVolleyContact(ball, p);
+        if (!hit) continue;
+        this._place(this.rings[n++], hit, G, lead, dt);
+      }
+    }
+    for (let i = 0; i < this.rings.length; i++) {
+      const r = this.rings[i];
+      if (i >= n) r.live = false;
+      if (!r.live) {
+        r.a = Math.max(0, r.a - dt * 7);
+        if (r.a <= 0) {
+          r.g.visible = false;
+          continue;
+        }
+        r.outer.material.opacity = 0.8 * r.a;
+        r.target.material.opacity = 0.55 * r.a;
+      }
+    }
+  }
+
+  _place(r, hit, G, lead, dt) {
+    const fresh = !r.live && r.a <= 0;
+    r.live = true;
+    r.g.visible = true;
+    // (smoothed: the prediction jitters a little frame to frame, and more online)
+    const k = fresh ? 1 : 1 - Math.exp(-dt * 22);
+    r.x += (hit.x - r.x) * k;
+    r.z += (hit.z - r.z) * k;
+    r.g.position.set(r.x, 0.035, r.z);
+    // t on this device's clock: the engine sees the ball `lead` s further on
+    const t = Math.max(0, hit.t - lead);
+    const u = Math.min(1, t / G.RING_LOOKAHEAD);
+    const s = 0.46 + 1.15 * u; // closes onto the target circle at contact
+    r.outer.scale.set(s, 1, s);
+    const inGold = t <= G.WINDOW_SEC;
+    r.gold += ((inGold ? 1 : 0) - r.gold) * (inGold ? 1 : Math.min(1, dt * 10));
+    r.a = Math.min(1, r.a + dt * 6);
+    const pulse = inGold ? 0.85 + 0.15 * Math.sin(performance.now() * 0.05) : 1;
+    r.outer.material.color.copy(this._white).lerp(this._gold, r.gold);
+    r.target.material.color.copy(this._white).lerp(this._gold, r.gold);
+    r.outer.material.opacity = (0.55 + 0.4 * r.gold) * r.a * pulse;
+    r.target.material.opacity = (0.4 + 0.5 * r.gold) * r.a;
+  }
+
+  dispose() {
+    for (const r of this.rings) {
+      r.outer.geometry.dispose();
+      r.outer.material.dispose();
+      r.target.geometry.dispose();
+      r.target.material.dispose();
+    }
+    this.group.removeFromParent();
   }
 }

@@ -56,6 +56,9 @@ export const BRICK_FX = {
   CHIP_TIER_LOW: 0.6, // x on a LOW_END device (on top of the post FX quality's LOW_QUALITY_MULT)
   CHIP_TIER_SOFTWARE: 0.3, // x on a software renderer
   LOW_QUALITY_MULT: 0.55, // ?postfx=low / off and mobile auto
+  // ZŁOTY WOLEJ (game/goldenVolley.js): a spray of gold sparks (tiny plates and 1×1s) off the boot
+  VOLLEY_SPARK_COUNT: 30,
+  VOLLEY_RING_RADIUS: 2.6,
 };
 
 const PALETTE = {
@@ -65,6 +68,7 @@ const PALETTE = {
   red: [0xd9102e, 0xd9102e, 0xa60615, 0xf4f5f7, 0x0a3c9c], // Wisła: red, white, navy-blue stripe
   blue: [0x0340a8, 0x267dff, 0xf4f5f7, 0x0a2a6e],
   gk: [0xff2e93, 0xd4ff28, 0xffffff, 0xff7ec4], // Pink Wisła GK gloves + neon-lime flash
+  gold: [0xffd400, 0xffe45c, 0xfff6dc, 0xffb000, 0xffffff], // ZŁOTY WOLEJ sparks
 };
 
 const KINDS = [
@@ -421,6 +425,34 @@ export class BrickBurst {
       scale: [0.42, 0.8],
       life: [0.75, 1.3],
     });
+  }
+
+  /**
+   * ZŁOTY WOLEJ (game/goldenVolley.js): a cone of gold sparks off the boot along the strike (dx, dz: the
+   * ball's new direction) and a gold flash ring on the grass under it. Fewer on weak devices (perfTier.js)
+   * and at lower post FX quality, like the near-miss chips.
+   */
+  volleySparks(pos, dx = 1, dz = 0) {
+    if (!pos) return;
+    const tier = SOFTWARE_GPU ? BRICK_FX.CHIP_TIER_SOFTWARE : LOW_END ? BRICK_FX.CHIP_TIER_LOW : 1;
+    const l = Math.hypot(dx, dz);
+    const ux = l > 0.2 ? dx / l : 1;
+    const uz = l > 0.2 ? dz / l : 0;
+    this._burst({
+      x: pos.x ?? 0,
+      z: pos.z ?? 0,
+      y: Math.max(0.15, (pos.y ?? 0.9) - 0.25),
+      dx: ux,
+      dz: uz,
+      fwd: 0.72,
+      count: BRICK_FX.VOLLEY_SPARK_COUNT * tier,
+      speed: [6, 13],
+      up: [1.5, 6.5],
+      palette: [PALETTE.gold],
+      scale: [0.28, 0.55],
+      life: [0.35, 0.7],
+    });
+    this._ring(pos.x ?? 0, pos.z ?? 0, BRICK_FX.VOLLEY_RING_RADIUS, 0xffd400, 1.1);
   }
 
   _ring(x, z, radius, hex, flash = 1) {

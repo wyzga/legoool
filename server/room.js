@@ -188,7 +188,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       speed: r2(p.speed),
       animState: p.animState,
       jockey: p.jockey,
-      skillMove: p.skillMove,
+      skillMove: p.skillMove, // (also ZAMACH-ZMYŁKA 'fakeshot' and PUŚĆ! 'dummy': same shape, no protocol change)
       aerial: p.aerial,
       animTime: r2(p.animTime),
       kickTimer: r2(p.kickTimer),

@@ -28,6 +28,11 @@
 // Engine hooks (matchEngine.js): stepAerials(engine, dt) before the ball pickup each 'playing' frame,
 // players with p.aerial are skipped by the AI and the user controls (the jump moves them), snapshot
 // `aerial: { kind, t, contactT, side }` (playerMesh.js AERIALS poses) and pos.y += airY.
+//
+// ZŁOTY WOLEJ (goldenVolley.js): a volley struck from a shot press in the gold moment carries
+// `volleyPerfect: true` (+ the contact point) on its 'shot' and 'aerial' events. Feedback only: the strike
+// (shotAtGoal) is computed exactly as without it.
+import { isGoldenVolley, markVolleyPress } from './goldenVolley.js';
 import { PITCH, MATCH_TIMINGS, FEEL_TUNING, PASS_TUNING } from './constants.js';
 import { launchBall, predictBallCrossing, clamp, GRAVITY, AIR_DRAG } from './physics.js';
 import { attackDir, oppGoalX, ownGoalX } from './sides.js';
@@ -377,8 +382,10 @@ function launchFrom(ball, p, vx, vy, vz, opts) {
   ball.pos.y = y;
 }
 
-function shotAtGoal(engine, p, kind, intent) {
+function shotAtGoal(engine, p, kind, intent, volleyPerfect = false) {
   const ball = engine.ball;
+  // (ZŁOTY WOLEJ: where the boot met it, for the sparks; read before the launch, changes nothing)
+  const contact = volleyPerfect ? { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z } : null;
   const inSpeed = Math.hypot(ball.vel.x, ball.vel.z);
   const acro = ACRO.has(kind);
   const header = kind !== 'volley' && !acro;
@@ -434,6 +441,8 @@ function shotAtGoal(engine, p, kind, intent) {
     playerId: p.id,
     pos: { ...p.pos },
     dist,
+    // ZŁOTY WOLEJ: feedback only (where the boot met it + the strike's ground direction, for the sparks / camera)
+    ...(volleyPerfect ? { volleyPerfect: true, contact, dir: { x: nx, z: nz } } : {}),
   });
 }
 
@@ -605,14 +614,24 @@ export function stepAerials(engine, dt) {
     ) {
       const plan = decide(engine, p, ball, 'volley');
       if (plan) {
+        const golden = isGoldenVolley(engine, p, ball); // ZŁOTY WOLEJ: the press timing, nothing else
         if (engine.isControlledId(p.id)) {
           p.aerialIntent = null;
           if (engine._firstTouchBuffers?.[p.team]?.playerId === p.id) engine._firstTouchBuffers[p.team] = null;
           engine._resetShotCharge?.(p.team);
         }
-        shotAtGoal(engine, p, 'volley', plan.intent);
+        const at = golden ? { ...ball.pos } : null;
+        shotAtGoal(engine, p, 'volley', plan.intent, golden);
         p.aerialCd = T.CD_SEC;
-        engine._emitEvent({ type: 'aerial', kind: 'volley', action: 'goal', team: p.team, playerId: p.id, pos: { ...ball.pos } });
+        engine._emitEvent({
+          type: 'aerial',
+          kind: 'volley',
+          action: 'goal',
+          team: p.team,
+          playerId: p.id,
+          pos: { ...ball.pos },
+          ...(golden ? { volleyPerfect: true, contact: at } : {}),
+        });
         return;
       }
     }
@@ -677,12 +696,22 @@ function loftedVolley(engine, p, ball, hs) {
     p.pos.x += (ball.pos.x - p.pos.x) * k;
     p.pos.z += (ball.pos.z - p.pos.z) * k;
   }
+  const golden = isGoldenVolley(engine, p, ball); // ZŁOTY WOLEJ (feedback only)
   p.aerialIntent = null;
   if (engine._firstTouchBuffers?.[p.team]?.playerId === p.id) engine._firstTouchBuffers[p.team] = null;
   engine._resetShotCharge?.(p.team);
-  shotAtGoal(engine, p, 'volley', plan.intent);
+  const at = golden ? { ...ball.pos } : null;
+  shotAtGoal(engine, p, 'volley', plan.intent, golden);
   p.aerialCd = T.CD_SEC;
-  engine._emitEvent({ type: 'aerial', kind: 'volley', action: 'goal', team: p.team, playerId: p.id, pos: { ...ball.pos } });
+  engine._emitEvent({
+    type: 'aerial',
+    kind: 'volley',
+    action: 'goal',
+    team: p.team,
+    playerId: p.id,
+    pos: { ...ball.pos },
+    ...(golden ? { volleyPerfect: true, contact: at } : {}),
+  });
   return true;
 }
 
@@ -697,6 +726,7 @@ export function armAerialIntent(engine, p, kind, aimX, aimZ, stick = false) {
   if (!airborne) return false;
   if (Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z) > T.INTENT_RANGE) return false;
   p.aerialIntent = { kind, aimX, aimZ, stick, t: T.INTENT_SEC };
+  if (kind === 'shoot') markVolleyPress(p); // ZŁOTY WOLEJ: when the strike was pressed
   return true;
 }
 

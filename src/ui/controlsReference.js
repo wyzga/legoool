@@ -32,6 +32,8 @@ export const CONTROL_GROUPS = [
       { label: t('Prostopadła górą (nad linią obrony)'), kb: ['Shift+W'], pad: ['rb+y'] },
       { label: t('Zwód: w bok przerzutka, przód ruleta, tył cofnięcie'), kb: ['R'], pad: ['rs', 'r3'] },
       { label: t('Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem'), kb: ['E+R'], pad: ['rt+rs'] },
+      { label: t('Zamach-zmyłka: na początku ładowania strzału wciśnij podanie (zryw w bok, obrońca lub bramkarz daje się nabrać)'), kb: ['D+S'], pad: ['x+a'] },
+      { label: t('Puść!: podanie po ziemi do Ciebie, partner wolny za Tobą: zwód tuż przed piłką i przepuszczasz ją między nogami'), kb: ['R'], pad: ['rs'] },
     ],
   },
   {
@@ -41,6 +43,7 @@ export const CONTROL_GROUPS = [
       { label: t('Odbiór stojący (szybki wypad)'), kb: ['D', t('Spacja')], pad: ['x'] },
       { label: t('Wślizg (dłuższy zasięg; od tyłu w nogi = faul i kartka)'), kb: ['A'], pad: ['b'] },
       { label: t('Górna piłka: strzał głową, szczupak lub wolej'), kb: ['D', t('Spacja')], pad: ['x'] },
+      { label: t('Złoty wolej: strzał, gdy pierścień pod spadającą piłką zrobi się złoty (efekt i dźwięk, siła strzału bez zmian)'), kb: ['D', t('Spacja')], pad: ['x'] },
       { label: t('Górna piłka: zgranie głową do partnera'), kb: ['A'], pad: ['b'] },
       { label: t('Krycie / doskok (przytrzymaj)'), kb: ['S'], pad: ['a'] },
       { label: t('Zmiana zawodnika'), kb: ['Q', 'Tab'], pad: ['lb'] },
@@ -162,6 +165,7 @@ function basicsTab(padActive, isPlayStation) {
       ${tip(t('Z pierwszej piłki'), t('Gdy podanie leci do Ciebie, wciśnij wcześniej Podanie, Strzał albo Lob: zagrasz bez przyjęcia, także z woleja.'))}
       ${tip(t('Zmiana zawodnika'), t('{keys} przełącza zawodnika, którym sterujesz.', { keys: keys(['Q', 'Tab'], ['lb']) }))}
       ${tip(t('Zwód'), t('{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.', { keys: keys(['R'], ['rs']) }))}
+      ${tip(t('Zmyłki'), t('Ładujesz strzał i od razu wciskasz Podanie: zamach-zmyłka. Zwód tuż przed podaniem po ziemi, gdy partner jest wolny za Tobą: puszczasz piłkę między nogami.'))}
       ${tip(t('Taktyka i pauza'), t('{tactic} zmienia taktykę, {pause} zatrzymuje mecz.', { tactic: keys(['T'], ['lt']), pause: keys(['Esc'], ['start']) }))}
     </div>`;
 }

@@ -1058,6 +1058,53 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * ZŁOTY WOLEJ (goldenVolley.js): on top of the volley's kick + impact, a deep bass instep thump (a sub sine
+   * dropping ~74 -> 38 Hz), a dull "pock" of the laces and a crisp leather snap. Feedback only. Web Audio only.
+   */
+  playGoldenVolley() {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const k = KICK_VOL;
+      const t0 = ctx.currentTime + 0.006;
+      this._tone(ctx, t0, 0.3, 0.42 * k, 74, 38);
+      this._tone(ctx, t0, 0.12, 0.16 * k, 230, 95, 'triangle');
+      this._noiseBurst(ctx, t0, 0.035, 0.14 * k, 4200, 2600, 1.1, 0.0015);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
+   * ZAMACH-ZMYŁKA (skillMoves.js 'fakeshot'): the sole dragging the ball across the grass (a soft scrape that
+   * darkens), and the stands' gasp — louder when somebody bought it. Web Audio for the scrape.
+   */
+  playFakeShot(fooled = false) {
+    const ctx = this._synthCtx();
+    if (ctx) {
+      try {
+        const t0 = ctx.currentTime + 0.1; // (the scrape follows the aborted swing)
+        this._noiseBurst(ctx, t0, 0.2, 0.15 * KICK_VOL, 2600, 820, 0.8, 0.03);
+        this._noiseBurst(ctx, t0 + 0.02, 0.12, 0.08 * KICK_VOL, 420, 260, 1.4, 0.02);
+      } catch {
+        // cosmetic
+      }
+    }
+    this.playOoh({ delay: 0.16, volume: fooled ? 0.52 : 0.3 });
+  }
+
+  /** PUŚĆ! (letItRun.js): a light swish as his legs open over the ball. Web Audio only. */
+  playDummy() {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      this._noiseBurst(ctx, ctx.currentTime + 0.004, 0.16, 0.1 * KICK_VOL, 650, 1700, 1.3, 0.04);
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** Ball on the woodwork: a hollow metal ring (three partials) over a thud, louder with the impact speed (u/s). */
   playPostClang(speed = 25) {
     const ctx = this._synthCtx();
@@ -1146,9 +1193,17 @@ export class MatchAudio {
         this.playKick(evt.power ?? (evt.type === 'shot' ? 0.9 : 0.45));
         // a boot through the ball (not chips, headers or the super / hyper shots with their own sound)
         if (evt.type === 'shot' && SHOT_IMPACT_KINDS.has(evt.kind)) this.playShotImpact(evt.power ?? 0.9);
+        if (evt.type === 'shot' && evt.volleyPerfect) this.playGoldenVolley(); // ZŁOTY WOLEJ (feedback only)
         // until the next kick, woodwork and net belong to the super / hyper shot's own soundtrack
         this._filmShot = evt.type === 'shot' && (evt.kind === 'super' || evt.kind === 'hyper');
         if (evt.block) this.playBrickCrunch(0.75);
+        break;
+      case 'skill_move':
+        if (evt.kind === 'fakeshot') this.playFakeShot(Boolean(evt.beatId));
+        break;
+      case 'dummy':
+        this.playDummy();
+        if (evt.beatId) this.playOoh({ delay: 0.1, volume: 0.3 });
         break;
       case 'tackle':
         if (evt.success) {

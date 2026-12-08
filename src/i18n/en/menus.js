@@ -52,6 +52,12 @@ export default {
   'Prostopadła górą (nad linią obrony)': 'Lofted through ball (over the back line)',
   'Zwód: w bok przerzutka, przód ruleta, tył cofnięcie': 'Skill move: sideways step-over, forward roulette, back drag-back',
   'Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem': 'Sprint skill move: sideways elastico, forward rainbow flick over the defender',
+  'Zamach-zmyłka: na początku ładowania strzału wciśnij podanie (zryw w bok, obrońca lub bramkarz daje się nabrać)':
+    'Fake shot: press pass early in the shot wind-up (a burst to the side; the defender or keeper buys it)',
+  'Puść!: podanie po ziemi do Ciebie, partner wolny za Tobą: zwód tuż przed piłką i przepuszczasz ją między nogami':
+    'Dummy: a ground pass to you with a free team-mate behind: skill move just before it arrives and let it run through your legs',
+  'Złoty wolej: strzał, gdy pierścień pod spadającą piłką zrobi się złoty (efekt i dźwięk, siła strzału bez zmian)':
+    'Golden volley: shoot when the ring under the dropping ball turns gold (effects and sound; the shot itself is unchanged)',
   'Odbiór stojący (szybki wypad)': 'Standing tackle (quick lunge)',
   'Wślizg (dłuższy zasięg; od tyłu w nogi = faul i kartka)': 'Slide tackle (longer reach; from behind = foul and a card)',
   'Górna piłka: strzał głową, szczupak lub wolej': 'High ball: header, diving header or volley',
@@ -246,6 +252,18 @@ export default {
   'Pogoda': 'Weather',
   'Pora': 'Time',
   'W deszczu piłka ucieka i bramkarze gorzej łapią. Na śniegu piłka zwalnia.': 'In the rain the ball skids on and keepers spill more. On snow the ball slows down.',
+  Triki: 'Tricks',
+  'Z piłką: w bok przerzutka, w przód ruleta, w tył cofnięcie. W sprincie elastico i tęcza.':
+    'On the ball: sideways a step-over, forward a roulette, back a drag-back. While sprinting an elastico and a rainbow flick.',
+  'Zamach-zmyłka': 'Fake shot',
+  'Zacznij ładować strzał i od razu wciśnij Podanie. Obrońca albo bramkarz daje się nabrać, a Ty uciekasz w bok.':
+    'Start a shot and press Pass straight away. The defender or the keeper buys it and you get away to the side.',
+  'Puść!': 'Dummy!',
+  'Podanie po ziemi leci do Ciebie, a za Tobą jest wolny partner? Wciśnij Zwód tuż przed piłką i przepuść ją między nogami.':
+    'A ground pass is coming to you and a team-mate is free behind you? Press Skill move just before it arrives and let it run through your legs.',
+  'Złoty wolej': 'Golden volley',
+  'Pod spadającą piłką pojawia się pierścień. Wciśnij Strzał, gdy zrobi się złoty: iskry i huk, a siła strzału bez zmian.':
+    'A ring appears under a dropping ball. Press Shoot when it turns gold: sparks and a thump, the shot itself is no stronger.',
   'SPALONY': 'OFFSIDE',
   'Bez spalonego': 'No offside',
   'Możesz czekać za plecami obrońców. Są auty, rożne, od bramki i rzuty wolne.': 'You can lurk behind the defenders. There are throw-ins, corners, goal kicks and free kicks.',
@@ -307,6 +325,9 @@ export default {
   'Gdy podanie leci do Ciebie, wciśnij wcześniej Podanie, Strzał albo Lob: zagrasz bez przyjęcia, także z woleja.': 'When a pass is coming to you, press Pass, Shoot or Lob early: you play it first time, even on the volley.',
   '{keys} przełącza zawodnika, którym sterujesz.': '{keys} switches the player you control.',
   '{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.': '{keys}: sideways a step-over, forward a roulette, back a drag-back. While sprinting an elastico and a rainbow flick.',
+  Zmyłki: 'Fakes',
+  'Ładujesz strzał i od razu wciskasz Podanie: zamach-zmyłka. Zwód tuż przed podaniem po ziemi, gdy partner jest wolny za Tobą: puszczasz piłkę między nogami.':
+    'Start a shot and press Pass straight away: a fake shot. Skill move just before a ground pass arrives, with a team-mate free behind you: let the ball run through your legs.',
   'Taktyka i pauza': 'Tactics and pause',
   '{tactic} zmienia taktykę, {pause} zatrzymuje mecz.': '{tactic} changes the tactics, {pause} pauses the match.',
 

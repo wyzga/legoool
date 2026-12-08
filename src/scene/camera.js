@@ -92,6 +92,8 @@ export class StadiumCameraController {
     this.shakeTime = 0;
     // shot kick: offset o (units along dx, dz), time since the strike t (< 0 = at rest), strength 0..1
     this.kick = { o: 0, t: -1, dx: 0, dz: 0, gain: 0, wasShot: false, punch: 0 };
+    // ZŁOTY WOLEJ: a very short punch (impulse()): offset along dx, dz (+ a dip), t counts up to dur
+    this.punch = { t: -1, dur: 0.035, dx: 0, dz: 0, amp: 0 };
     this._baseFov = MATCH_FOV;
 
     this.snapNext = true;
@@ -208,6 +210,22 @@ export class StadiumCameraController {
     this.kick.dz = dz / l;
     this.kick.gain = Math.max(this.kick.t >= 0 ? this.kick.gain : 0, Math.min(1, gain));
     this.kick.t = 0;
+  }
+
+  /**
+   * A very short, crisp camera punch (ZŁOTY WOLEJ, game/goldenVolley.js): the view is knocked amp units along
+   * (dx, dz) with a small dip and is back in place after `sec` (~35 ms, real time). This device's picture
+   * only: nothing reaches the engine, the match clock or the online sync. Not in a film camera.
+   */
+  impulse(dx, dz, amp = 0.22, sec = 0.035) {
+    if (this.cinematic) return;
+    const l = Math.hypot(dx || 0, dz || 0);
+    const p = this.punch;
+    p.dx = l > 1e-3 ? dx / l : 0;
+    p.dz = l > 1e-3 ? dz / l : 0;
+    p.amp = Math.max(0, amp);
+    p.dur = Math.max(0.016, sec);
+    p.t = 0;
   }
 
   setAspect(aspect) {
@@ -488,8 +506,20 @@ export class StadiumCameraController {
 
     // Shot kick: the whole view is thrown along the shot and springs back (see _updateShotKick)
     const kk = this.pitchActive ? PITCH_CAM.KICK_K : 1;
-    const kx = this.kick.dx * this.kick.o * kk;
-    const kz = this.kick.dz * this.kick.o * kk;
+    let kx = this.kick.dx * this.kick.o * kk;
+    let kz = this.kick.dz * this.kick.o * kk;
+    // impulse(): a half sine over its ~35 ms (real time), then nothing
+    const pu = this.punch;
+    if (pu.t >= 0) {
+      pu.t += dt || 0.016;
+      if (pu.t >= pu.dur) pu.t = -1;
+      else {
+        const a = Math.sin((Math.PI * pu.t) / pu.dur) * pu.amp * kk;
+        kx += pu.dx * a;
+        kz += pu.dz * a;
+        sy -= a * 0.45;
+      }
+    }
 
     this.camera.position.set(
       this.currentPos.x + sx + kx,
