@@ -1180,7 +1180,7 @@
             } catch (e) {}
           };
           if (wseFrame) wseFrame.addEventListener('load', wsePlay);
-          // its sound (ElevenLabs mix, public/assets/audio/wse-intro.mp3) starts with the animation itself; the
+          // its sound (ElevenLabs mix with the "White Star Engine" voice as the word is drawn, public/assets/audio/wse-intro.mp3) starts with the animation itself; the
           // browser may refuse it before the first click / key on the page (autoplay policy) - then the card is silent
           var wseAudio = null;
           try {
@@ -1200,7 +1200,7 @@
               if (p && p.catch) p.catch(function () {});
             } catch (e) {}
           };
-          // the crest's sound (ElevenLabs mix, public/assets/audio/crest-intro.mp3), with its drawing
+          // the crest's sound (ElevenLabs mix with "Jazda, jazda, jazda!" from doping.mp3 at 1 s, public/assets/audio/crest-intro.mp3), with its drawing
           var crestAudio = null;
           try {
             if (crest && !reduced) {
