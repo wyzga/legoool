@@ -143,6 +143,10 @@ export const SET_PIECE_TUNING = Object.freeze({
   WALL_RESTITUTION: 0.38,
   FK_RUNUP: 1.8, // run-up distance behind the ball (direct free kick)
   PEN_RUNUP: 2.4, // run-up distance behind the ball (penalty)
+  // penalty: the taker waits and runs up on his own line (this far to one side, the side a coin toss), not on
+  // the line of the shot, so neither his stance while aiming nor the run-up gives the corner away...
+  PEN_APPROACH_Z: Object.freeze([0.3, 0.7]),
+  PEN_RUNUP_TURN: 0.7, // ...he opens onto the shot only in the last step (this fraction of the run-up on)
   RUNUP_SEC: 0.4,
   PEN_ARC_R: 6.2, // nobody inside this radius of the spot ("the arc")
   PEN_BOX_CLEAR: 1.2, // ... or this close to the box edge
@@ -229,6 +233,12 @@ function gauss() {
 function norm(x, z, fx = 1, fz = 0) {
   const l = Math.hypot(x, z);
   return l > 1e-5 ? { x: x / l, z: z / l } : { x: fx, z: fz };
+}
+
+/** 0 at a, 1 at b, eased in between. */
+function smooth(a, b, x) {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 function clampToPitch(p, margin = 1.0) {
@@ -351,7 +361,9 @@ function restartGeometry(oob) {
     const gx = oppGoalX(team);
     const ball = { x: gx - a * (PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X), z: 0 };
     const aim = { x: a, z: 0 };
-    return { ball, aim, taker: { x: ball.x - a * T.PEN_RUNUP, z: -0.45 }, runup: T.PEN_RUNUP };
+    const [z0, z1] = T.PEN_APPROACH_Z;
+    const tz = (Math.random() < 0.5 ? -1 : 1) * (z0 + Math.random() * (z1 - z0));
+    return { ball, aim, taker: { x: ball.x - a * T.PEN_RUNUP, z: tz }, runup: T.PEN_RUNUP };
   }
   if (oob.type === 'free_kick' || oob.type === 'free_kick_quick') {
     const ball = clampToPitch({ x: oob.pos.x, z: oob.pos.z }, 1.2);
@@ -671,6 +683,10 @@ export function beginSetPiece(engine, oob) {
   };
   if (sp.type === 'free_kick') {
     sp.wall = computeWall(sp.team, sp.restPos, players.filter((p) => p.team !== sp.team && !p.isGK).length);
+  }
+  if (sp.type === 'penalty') {
+    // the line he waits and runs up on (independent of where he shoots: aimTaker / startRunup)
+    sp.approach = norm(sp.restPos.x - geo.taker.x, sp.restPos.z - geo.taker.z, geo.aim.x, geo.aim.z);
   }
   if (isShotSetPiece(sp)) {
     const [lo, hi] = sp.type === 'penalty' ? T.PEN_SWEET : T.FK_SWEET;
@@ -1707,11 +1723,16 @@ function stepKeeperDance(engine, sp, dt, settle = false) {
 }
 
 /** Start the run-up; `go` is called on the ball. */
-function startRunup(sp, taker, aimDir, go) {
+/**
+ * Run-up to a penalty / direct free kick, ending on the ball along aimDir. With `approach` (penalty) he runs in
+ * on that line and only opens onto aimDir in the last step (PEN_RUNUP_TURN), so the run does not show the corner.
+ */
+function startRunup(sp, taker, aimDir, go, approach = null) {
   const to = { x: sp.restPos.x - aimDir.x * 0.85, z: sp.restPos.z - aimDir.z * 0.85 };
   const from = { x: taker.pos.x, z: taker.pos.z };
   const d = dist2(from, to);
-  sp.runup = { t: 0, dur: T.RUNUP_SEC * clamp(d / 2, 0.6, 1.3), from, to, dir: aimDir, go };
+  const via = approach ? { x: sp.restPos.x - approach.x * 0.85, z: sp.restPos.z - approach.z * 0.85 } : null;
+  sp.runup = { t: 0, dur: T.RUNUP_SEC * clamp(d / 2, 0.6, 1.3), from, to, dir: aimDir, go, via, approach };
   if (sp.kick) sp.kick.charging = false;
 }
 
@@ -1746,8 +1767,14 @@ function stepRunup(engine, sp, taker, dt) {
   r.t += dt;
   const u = clamp(r.t / r.dur, 0, 1);
   const e = r.ease ? Math.pow(u, r.ease) : u * u * (3 - 2 * u);
-  const nx = r.from.x + (r.to.x - r.from.x) * e;
-  const nz = r.from.z + (r.to.z - r.from.z) * e;
+  let nx = r.from.x + (r.to.x - r.from.x) * e;
+  let nz = r.from.z + (r.to.z - r.from.z) * e;
+  // penalty: in on his approach line, onto the shot line only in the last step (startRunup)
+  const turn = r.via ? smooth(T.PEN_RUNUP_TURN, 1, u) : 1;
+  if (r.via) {
+    nx = r.from.x + (r.via.x - r.from.x) * e + (r.to.x - r.via.x) * turn;
+    nz = r.from.z + (r.via.z - r.from.z) * e + (r.to.z - r.via.z) * turn;
+  }
   taker.vel.x = (nx - taker.pos.x) / Math.max(dt, 1e-4);
   taker.vel.z = (nz - taker.pos.z) / Math.max(dt, 1e-4);
   taker.pos.x = nx;
@@ -1755,7 +1782,11 @@ function stepRunup(engine, sp, taker, dt) {
   taker.speed = Math.hypot(taker.vel.x, taker.vel.z);
   let fdx = r.dir.x;
   let fdz = r.dir.z;
-  if (r.ease && u < 0.7) {
+  if (r.approach) {
+    const m = norm(r.approach.x + (r.dir.x - r.approach.x) * turn, r.approach.z + (r.dir.z - r.approach.z) * turn, r.dir.x, r.dir.z);
+    fdx = m.x;
+    fdz = m.z;
+  } else if (r.ease && u < 0.7) {
     // a corner run-up from an angle: he runs the way he is going, then opens onto the delivery
     const m = norm(r.to.x - r.from.x, r.to.z - r.from.z, r.dir.x, r.dir.z);
     const k = clamp((u - 0.35) / 0.35, 0, 1);
@@ -1837,7 +1868,7 @@ function executePlan(engine, sp, taker, plan, { ai }) {
   if (plan.kind === 'shot') {
     const dir = aimDirTo(sp, plan.z);
     sp.aim = dir;
-    startRunup(sp, taker, dir, () => takeShotPiece(engine, sp, taker, plan, { ai }));
+    startRunup(sp, taker, dir, () => takeShotPiece(engine, sp, taker, plan, { ai }), sp.approach);
     startWallQte(engine, sp); // a human runs the wall: the jump is his to time (stretches the run-up a little)
     return;
   }
@@ -1860,10 +1891,11 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
   if (human) humanAim(engine, sp, dt, actions);
   if (defHuman && sp.type === 'penalty') humanKeeperPick(engine, sp, defTeam);
 
-  // line up behind the ball along the aim
+  // line up behind the ball along the aim (free kick); a penalty taker keeps to his own approach line, so
+  // the keeper cannot read the corner off where he stands
   if (human) sp.aim = aimDirTo(sp, k.z);
   else if (sp.aiPlan?.kind === 'shot') sp.aim = aimDirTo(sp, sp.aiPlan.z);
-  aimTaker(sp, taker, sp.aim, dt);
+  aimTaker(sp, taker, sp.approach || sp.aim, dt);
   if (human && sp.type === 'free_kick') updatePreview(engine, sp, taker);
 
   // keeper on his line once it is on: dancing on it, waving at the taker (stepKeeperDance)

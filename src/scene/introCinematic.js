@@ -419,7 +419,7 @@ export class IntroCinematic {
         isGK: !isRef && plan.slot === 0,
         playerData,
       });
-      if (isRef) this._dressReferee(visual);
+      if (isRef) this._dressReferee(visual, playerData?.refereeKit);
       visual.root.visible = false;
       this.group.add(visual.root);
       this.walkers.push({
@@ -442,8 +442,8 @@ export class IntroCinematic {
     return pickRefereeData(this.roster, red, blue);
   }
 
-  _dressReferee(visual) {
-    dressReferee(visual);
+  _dressReferee(visual, kit) {
+    dressReferee(visual, kit);
   }
 
   _teardownScene() {

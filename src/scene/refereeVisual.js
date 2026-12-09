@@ -1,5 +1,6 @@
 // The match referee's Klocuch (logic: game/referee.js). Built by PlayerMeshFactory like the players and
-// dressed like the intro referee (black kit, no prints, own boots), with the same face. It runs the
+// dressed like the intro referee (black kit, no prints, own boots; a fluorescent yellow shirt when Wisła
+// plays in its black third kit, i.e. the Twierdza derby with Pasiaki), with the same face. It runs the
 // players' procedural gait; its signals go through PlayerVisual.gesture (an upper-body layer over the
 // gait): whistle to the mouth, an arm pointing (free-kick direction, penalty spot, centre after a goal),
 // a yellow / red card held up above the head. No ring, arrow or name tag (never controlled).
@@ -24,25 +25,48 @@ function wrapAngle(a) {
   return a - Math.PI;
 }
 
+/** Which shirt the referee wears: 'yellow' when Wisła (red side) plays in black, so he never matches them. */
+export function refereeKitFor(red = []) {
+  return (red || []).some((p) => p?.kitVariant === 'black') ? 'yellow' : 'black';
+}
+
 /** The referee's face / hair: a roster player who is in neither squad (same pick as the intro). */
 export function pickRefereeData(roster = [], red = [], blue = []) {
   const used = new Set([...(red || []), ...(blue || [])].map((p) => p?.slug).filter(Boolean));
   const pool = (roster || []).filter((p) => p && !used.has(p.slug) && p.pos !== 'Bramkarze');
   const base = pool[Math.floor(pool.length / 2)] || roster?.[0] || {};
-  return { ...base, display: t('Sędzia'), surname: t('SĘDZIA'), num: '', hairStyle: base.hairStyle };
+  return {
+    ...base,
+    kitVariant: undefined,
+    refereeKit: refereeKitFor(red),
+    display: t('Sędzia'),
+    surname: t('SĘDZIA'),
+    num: '',
+    hairStyle: base.hairStyle,
+  };
 }
 
-/** Black referee kit: every non-head, non-skin material on the rig (boots and soles stay). */
-export function dressReferee(visual) {
+const REF_SHIRT = {
+  black: { color: 0x15171c, roughness: 0.32, metalness: 0.02 },
+  // fluorescent referee yellow (no emissive: it stays batchable with the other plain parts, klocuchFigure.js)
+  yellow: { color: 0xeaf51c, roughness: 0.4, metalness: 0.02 },
+};
+
+/**
+ * Referee kit: every non-head, non-skin material on the rig (boots and soles stay). Black shorts and socks;
+ * the shirt is black, or fluorescent yellow (kit 'yellow') when Wisła wears black.
+ */
+export function dressReferee(visual, kit = 'black') {
   const head = visual.nodes?.head;
   let skinMat = null;
   visual.nodes?.handR?.traverse((c) => {
     if (!skinMat && c.isMesh) skinMat = c.material;
   });
-  const shirt = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.32, metalness: 0.02 });
+  const shirt = new THREE.MeshStandardMaterial(REF_SHIRT[kit] || REF_SHIRT.black);
   const shorts = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.36, metalness: 0.02 });
   visual.ownedMaterials.push(shirt, shorts);
-  const legNodes = [visual.nodes?.legL, visual.nodes?.legR, visual.nodes?.hips].filter(Boolean);
+  // shorts: the legs and the pelvis piece (the torso and arms hang under the hips node too, so not by node)
+  const legNodes = [visual.nodes?.legL, visual.nodes?.legR].filter(Boolean);
   const under = (node, anc) => {
     for (let p = node; p; p = p.parent) if (p === anc) return true;
     return false;
@@ -54,7 +78,7 @@ export function dressReferee(visual) {
     if (!under(c, visual.modelAlign)) return;
     if (c.material === skinMat) return;
     if (/^(Boot|Sole)/.test(c.name)) return; // keep the boots
-    const isLeg = legNodes.some((n) => under(c, n));
+    const isLeg = /^Hips/.test(c.name) || legNodes.some((n) => under(c, n));
     c.material = isLeg ? shorts : shirt;
   });
   refreshKlocuchSkin(visual.modelAlign || visual.root);
@@ -121,7 +145,7 @@ const T_OCC_DIST = 6.5; // cinematic / replay cameras: hidden when this close in
 export class RefereeVisual {
   constructor(factory, playerData) {
     const v = factory.createPlayerVisual({ id: 'referee', team: 'red', slot: 3, isGK: false, playerData });
-    dressReferee(v);
+    dressReferee(v, playerData?.refereeKit);
     v.official = true;
     v.controlRingGroup.visible = false;
     v.passRingMesh.visible = false;
