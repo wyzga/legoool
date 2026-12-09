@@ -1161,6 +1161,29 @@ export class MatchAudio {
   }
 
   /**
+   * POŚLIZG (game/slips.js): the boots skid away (a wet hiss in the rain, a dry crunch on snow), then he lands
+   * on his backside (a soft thud, with a splash in the rain). Web Audio only.
+   */
+  playSlip(surface = 'rain') {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const k = KICK_VOL;
+      const t0 = ctx.currentTime + 0.006;
+      if (surface === 'snow') {
+        this._noiseBurst(ctx, t0, 0.26, 0.2 * k, 2600, 900, 0.7, 0.01);
+        this._noiseBurst(ctx, t0 + 0.3, 0.12, 0.16 * k, 1400, 600, 0.8, 0.004);
+      } else {
+        this._noiseBurst(ctx, t0, 0.24, 0.18 * k, 1300, 480, 1.6, 0.012);
+        this._noiseBurst(ctx, t0 + 0.3, 0.2, 0.2 * k, 3200, 1100, 0.9, 0.003);
+      }
+      this._tone(ctx, t0 + 0.3, 0.22, 0.34 * k, 96, 44);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
    * ZAMACH-ZMYŁKA (skillMoves.js 'fakeshot'): the sole dragging the ball across the grass (a soft scrape that
    * darkens), and the stands' gasp — louder when somebody bought it. Web Audio for the scrape.
    */
@@ -1303,6 +1326,9 @@ export class MatchAudio {
         break;
       case 'tackle_fail':
         this.playBrickCrunch(0.32);
+        break;
+      case 'slip':
+        this.playSlip(evt.surface);
         break;
       case 'foul': {
         const hard = Boolean(evt.booking === 'red' || evt.booking === 'yellow' || evt.slide || evt.fromBehind);

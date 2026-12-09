@@ -2,6 +2,7 @@
 export default {
   // brickBurst.js: pops over the pitch
   'Wślizg!': 'Slide!',
+  'Poślizg!': 'Slipped!',
   'Odbiór!': 'Tackle!',
   'Przechwyt!': 'Intercepted!',
   'Blok!': 'Block!',

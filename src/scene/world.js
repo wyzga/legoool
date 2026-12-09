@@ -13,6 +13,7 @@ import { ControlMarker } from './controlMarker.js';
 import { PitchReflection, PITCH_REFLECTION, tagReflected } from './pitchReflection.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
+import { FootSplash } from './footSplash.js';
 import { WeatherFx } from './weather.js';
 import { DayLight } from './dayLight.js';
 import { StadiumPyro } from './pyroFx.js';
@@ -124,6 +125,8 @@ export class LegoNightWorld {
     // Flying LEGO bricks on slide tackles, won balls & interceptions (+ HUD pop over the canvas)
     this.brickFx = new BrickBurst({ container: containerEl, getQuality: () => this.postfx?.quality });
     this.matchGroup.add(this.brickFx.group);
+    // rain: droplets and rings under the running boots, a splash when someone slips (strong devices only)
+    this.footSplash = LOW_END ? null : new FootSplash(this.matchGroup);
 
     this.playersGroup = new THREE.Group();
     this.playersGroup.name = 'PlayersGroup';
@@ -410,6 +413,18 @@ export class LegoNightWorld {
           });
           // a boot dug in (hard cut, sudden stop, first step): turf flies the way he was going
           const plant = visual.plantFx;
+          // rain: a running boot that lands flicks up droplets and a ring on the water (footSplash.js)
+          const ff = visual.footfall;
+          if (ff && this.footSplash && !matchState.paused) {
+            const wet = this.weather.pitchU.uWxWet.value;
+            if (wet > 0.3) {
+              const sp = Math.hypot(pState.vel?.x || 0, pState.vel?.z || 0);
+              const fx = sp > 0.5 ? pState.vel.x / sp : Math.sin(pState.yaw || 0);
+              const fz = sp > 0.5 ? pState.vel.z / sp : Math.cos(pState.yaw || 0);
+              const lat = 0.11 * ff.side; // the boot's side: body-frame +x is his left
+              this.footSplash.step(pState.pos.x + fx * 0.12 + fz * lat, pState.pos.z + fz * 0.12 - fx * lat, fx, fz, ff.k, wet);
+            }
+          }
           if (plant && !matchState.paused) {
             const sp = Math.hypot(pState.vel?.x || 0, pState.vel?.z || 0);
             const back = plant.push ? -1 : 1; // pushing off: it flies out behind him
@@ -459,6 +474,7 @@ export class LegoNightWorld {
         renderOffset: this.ballContact.ballOffset(matchState, step),
       });
       this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
+      this.footSplash?.update(matchState.paused ? 0 : step, this.renderer.domElement.height);
       // slide streaks, wear and snow tracks (the live match only: a replay leaves nothing new)
       if (this.pitchMarks && !matchState.paused && !this.hideDecor && matchState.phase === 'playing') {
         this.pitchMarks.update(matchState, step, this.weather.pitchEnv());
@@ -500,6 +516,7 @@ export class LegoNightWorld {
       this.volleyRing.update(null, realStep, 0, false);
       this.ballVisual.update(null, step, this.cameraController.camera);
       this.brickFx.update(null, step, this.cameraController.camera, realStep);
+      this.footSplash?.update(step, this.renderer.domElement.height);
       this.stadium.trackBallForNets(null, 0, step);
     }
     // corner flags: the weather's wind (a light breeze on a clear night), knocked by the ball and players
@@ -737,6 +754,16 @@ export class LegoNightWorld {
     if (evt?.type === 'shot' && evt.volleyPerfect) this.triggerGoldenVolleyFx(evt);
     if (evt?.type === 'gk_land' && evt.pos && this.pitchMarks && !this.hideDecor) {
       this.pitchMarks.dive(evt.pos.x, evt.pos.z, Math.sign(evt.dir || 1), this.weather.snowCover > 0.03);
+    }
+    // POŚLIZG (game/slips.js): a sheet of water (rain) or a spray of snow, a skid in the turf, a wince
+    if (evt?.type === 'slip' && evt.pos) {
+      const fx = evt.dir?.x || 0;
+      const fz = evt.dir?.z || 0;
+      const k = Math.min(1, (evt.speed || 7) / 9);
+      if (evt.surface === 'rain') this.footSplash?.burst(evt.pos.x, evt.pos.z, fx, fz, k);
+      if (this.pitchMarks && !this.hideDecor) this.pitchMarks.plant(evt.pos.x, evt.pos.z, fx, fz, 1, this.weather.snowCover > 0.03);
+      this.triggerPlayerExpression(evt.playerId, 'wince', 1.2);
+      this.stadium.triggerCrowdExcitement(0.3);
     }
     const k = this.brickFx?.handleEvent(evt) || 0;
     if (k >= 0.5) {
@@ -1001,6 +1028,7 @@ export class LegoNightWorld {
     this._clearPlayers();
     this.ballVisual.dispose();
     this.brickFx.dispose();
+    this.footSplash?.dispose();
     this.playCues?.dispose();
     this.volleyRing?.dispose();
     this.playerFactory.dispose();

@@ -49,7 +49,7 @@ function matchTab() {
       ${tip(t('Strzał'), t('Trzymaj i puść w zielonym polu: IDEALNIE! Za długo i piłka leci nad bramką.'))}
       ${tip(t('Z pierwszej piłki'), t('Wciśnij strzał, zanim piłka do Ciebie doleci. Uderzysz bez przyjęcia, także z woleja.'))}
       ${tip(t('Klepka i sprint'), t('Przytrzymaj Podanie albo podaj w biegu. Sprint zjada kondycję.'))}
-      ${tip(t('Pogoda'), t('W deszczu piłka ucieka i bramkarze gorzej łapią. Na śniegu piłka zwalnia.'))}
+      ${tip(t('Pogoda'), t('W deszczu piłka ucieka i bramkarze gorzej łapią. Na śniegu piłka zwalnia. Poza grą online ostry zwrot w pełnym biegu bywa poślizgiem.'))}
     </div>
     <h3 class="jg-sub">${t('Triki')}</h3>
     <div class="jg-tips">

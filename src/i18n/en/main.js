@@ -49,8 +49,8 @@ export default {
   'Propozycja rewanżu wysłana — czekam na rywala…': 'Rematch offer sent — waiting for the opponent…',
 
   // main.js: weather
-  'Deszcz: mokra murawa, piłka szybciej się toczy': 'Rain: wet pitch, the ball rolls faster',
-  'Śnieg: piłka zwalnia, trudniej przyspieszyć': 'Snow: the ball slows down, harder to accelerate',
+  'Deszcz: mokra murawa, piłka szybciej się toczy, łatwo o poślizg': 'Rain: wet pitch, the ball rolls faster, easy to slip',
+  'Śnieg: piłka zwalnia, trudniej przyspieszyć, łatwo o poślizg': 'Snow: the ball slows down, harder to accelerate, easy to slip',
   'Mgła nad Reymonta: słabsza widoczność': 'Fog over Reymonta: poor visibility',
   'Zmienna pogoda: aura zmieni się w trakcie meczu': 'Changeable weather: conditions will shift during the match',
   'Zmienia się pogoda': 'The weather is changing',

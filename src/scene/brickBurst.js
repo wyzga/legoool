@@ -533,6 +533,30 @@ export class BrickBurst {
   handleEvent(evt) {
     if (!evt || !evt.type) return 0;
     const type = evt.type;
+    if (type === 'slip') {
+      // POŚLIZG (game/slips.js): snow flies off his boots (white plates), on a wet pitch a few turf chips; the pop
+      const pos = evt.pos;
+      if (!pos) return 0;
+      const dx = evt.dir?.x || 0;
+      const dz = evt.dir?.z || 0;
+      const snow = evt.surface === 'snow';
+      this._burst({
+        x: pos.x + dx * 0.4,
+        z: pos.z + dz * 0.4,
+        y: 0.08,
+        dx,
+        dz,
+        fwd: 0.75,
+        count: snow ? 22 : 7,
+        speed: [2, 5.5],
+        up: [2.4, 5.6],
+        palette: snow ? [PALETTE.line, PALETTE.wood] : [PALETTE.turf],
+        scale: [0.45, 0.8],
+        life: [0.5, 1.0],
+      });
+      this._pop(t('Poślizg!'), pos.x, 3.2, pos.z, evt.team);
+      return 0;
+    }
     if (type === 'tackle' && !evt.success) {
       // slide / poke lunge starts: explosive turf wake for slides, crisp boot puff for standing pokes
       const p = this._player(evt.playerId);

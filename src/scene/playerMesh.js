@@ -1083,6 +1083,19 @@ const FALL_KEYS = [
   K(1.1, { armL: -0.15, sprL: 0.1, armR: -0.15, sprR: -0.1 }),
 ];
 
+// POŚLIZG (game/slips.js): the boots go out from under him on a wet / snowy pitch. One boot shoots forward,
+// arms fly up, a moment flat in the air (feet above the head), thump on the backside, legs pedalling in the air,
+// then up again.
+const SLIP_KEYS = [
+  K(0, { pitch: 0.12, legL: 0.35, legR: -0.45, armL: -0.7, sprL: 0.3, armR: -0.5, sprR: -0.3 }),
+  K(0.09, { pitch: -0.3, legL: -1.25, legR: -0.5, armL: -2.6, sprL: 0.95, armR: -2.9, sprR: -0.9, lift: 0.16 }, 'out'),
+  K(0.19, { pitch: -0.92, legL: -2.05, legR: -1.75, armL: -2.9, sprL: 1.15, armR: -2.5, sprR: -1.15, lift: 0.4 }, 'out'),
+  K(0.31, { pitch: -0.62, legL: -1.6, legR: -1.5, armL: -1.5, sprL: 1.25, armR: -1.5, sprR: -1.25 }, 'in'),
+  K(0.74, { pitch: -0.5, legL: -1.5, legR: -1.45, armL: -1.1, sprL: 0.9, armR: -1.1, sprR: -0.9 }),
+  K(0.94, { pitch: 0.24, legL: 0.15, legR: -0.2, armL: -0.6, sprL: 0.4, armR: -0.6, sprR: -0.4, lift: 0.22 }, 'out'),
+  K(1.15, { armL: -0.15, sprL: 0.1, armR: -0.15, sprR: -0.1 }),
+];
+
 // Conceded a goal
 const DEJECTED = {
   head: { armL: -2.92, armR: -2.92, sprL: -0.17, sprR: 0.17, pitch: -0.05 }, // hands on head (resting on the hair, Klocuch head is wide)
@@ -1730,6 +1743,8 @@ export class LegoPlayerVisual {
     this._accZ = 0;
     this._prevVx = null;
     this._prevVz = null;
+    this.footfall = null; // { side: 1 left / -1 right, k: 0..1 } in the frame a running boot lands (world.js rain splash)
+    this._legDown = [true, true]; // per leg: in its stance phase last frame (_gait)
     this.plantFx = null; // { k: 0..1 } in the frame a boot digs in (cut / hard stop / first step): turf flies (world.js)
     this._prevSpeed = 0;
     this._peakSpeed = 0;
@@ -2113,6 +2128,7 @@ export class LegoPlayerVisual {
     const clk = this._clock;
     this.dribbleTouchK = 0; // set again by _gait while it runs the dribble touch
     this.plantFx = null;
+    this.footfall = null;
 
     const speed = Number.isFinite(state.speed) ? state.speed : Math.hypot(state.vel?.x || 0, state.vel?.z || 0);
     const anim = (state.animState || 'idle').toLowerCase();
@@ -2171,7 +2187,7 @@ export class LegoPlayerVisual {
     }
 
     // ---- Events: rising edges of the engine timers start the visual timelines
-    if (stunT > this._prevStunT + 0.04) this._startStun();
+    if (stunT > this._prevStunT + 0.04) this._startStun((state.slipT || 0) > 0);
     else if (tackleT > this._prevTackleT + 0.04) this._startTackle(state);
     if (kickT > this._prevKickT + 0.04) this._startKick(match, state);
     if (this.isGK) {
@@ -2672,7 +2688,7 @@ export class LegoPlayerVisual {
     } else if (f.holdExpr && f.holdTimer > 0) {
       expr = f.holdExpr;
     } else if (this._stun || (state.stunTimer || 0) > 0.02) {
-      expr = this._stun && (this._stun.kind === 'fall' || this._stun.kind === 'spin') ? 'wince' : 'shock';
+      expr = this._stun && (this._stun.kind === 'fall' || this._stun.kind === 'spin' || this._stun.kind === 'slip') ? 'wince' : 'shock';
     } else if (!this.official && (anim === 'celebrate' || (phase === 'goal' && scorerTeam === this.team))) {
       // Alternate beaming joy (^ ^) and open cheer with the celebration hop rhythm!
       expr = Math.sin(this._clock * 4.2 + this._seed * 6) > -0.25 ? 'joy' : 'cheer';
@@ -2858,14 +2874,16 @@ export class LegoPlayerVisual {
     this._fidget = null;
   }
 
-  _startStun() {
+  _startStun(slip = false) {
     const T = ANIM_TUNING;
     let kind = 'stumble';
-    if (!this._tackle) {
+    if (slip) {
+      kind = 'slip';
+    } else if (!this._tackle) {
       const r = Math.random() * (T.STUN_SPIN + T.STUN_FALL + T.STUN_STUMBLE);
       kind = r < T.STUN_SPIN ? 'spin' : r < T.STUN_SPIN + T.STUN_FALL ? 'fall' : 'stumble';
     }
-    const dur = kind === 'spin' ? 0.95 : kind === 'fall' ? 1.1 : 0.75;
+    const dur = kind === 'slip' ? 1.15 : kind === 'spin' ? 0.95 : kind === 'fall' ? 1.1 : 0.75;
     this._stun = { kind, t: 0, dur, dir: Math.random() < 0.5 ? -1 : 1, mirror: Math.random() < 0.5 };
     this._tackle = null;
     this._kick = null;
@@ -3021,6 +3039,18 @@ export class LegoPlayerVisual {
       o.armR += Math.sin(t * 16 + 1.7) * 0.5 * fl;
       o.head = Math.sin(t * 10) * 0.5 * fl;
       if (t > 0.24 && t < 0.42) o.lift += Math.sin(((t - 0.24) / 0.18) * Math.PI) * 0.1; // bounce on the backside
+    } else if (s.kind === 'slip') {
+      sampleKeys(o, SLIP_KEYS, t);
+      // in the air: legs scissor, arms windmill; on the floor: pedalling in the air, head shaking it off
+      const air = smoothstep(0.06, 0.12, t) * (1 - smoothstep(0.26, 0.32, t));
+      const sit = smoothstep(0.32, 0.4, t) * (1 - smoothstep(0.7, 0.8, t));
+      o.legL += Math.sin(t * 30) * 0.3 * air + Math.sin(t * 17) * 0.45 * sit;
+      o.legR -= Math.sin(t * 30) * 0.3 * air + Math.sin(t * 17) * 0.45 * sit;
+      o.armL += Math.sin(t * 26) * 0.7 * air + Math.sin(t * 14) * 0.35 * sit;
+      o.armR += Math.sin(t * 26 + 2.1) * 0.7 * air + Math.sin(t * 14 + 1.9) * 0.35 * sit;
+      o.roll = Math.sin(t * 11) * 0.12 * (air + sit);
+      o.head = Math.sin(t * 13) * 0.55 * sit;
+      if (t > 0.31 && t < 0.45) o.lift += Math.sin(((t - 0.31) / 0.14) * Math.PI) * 0.13; // bounce on the backside
     } else {
       setPose(o, A_ZERO);
       const env = 1 - smoothstep(0.45, 0.75, t);
@@ -3455,6 +3485,9 @@ export class LegoPlayerVisual {
       let rollZ;
       if (phi < duty) {
         inAir--;
+        // a running boot lands: the rain splash under it (world.js footSplash)
+        if (!this._legDown[i] && runW > 0.3 && mv > 0.6) this.footfall = { side, k: clamp01(v / 9) };
+        this._legDown[i] = true;
         const u = phi / duty;
         zg = front - C * u;
         psi = u < 0.3 ? land * (1 - smoothstep(0, 0.3, u)) : u > 0.45 ? toeOff * smoothstep(0.45, 1, u) : 0;
@@ -3462,6 +3495,7 @@ export class LegoPlayerVisual {
         ay = _ank.y;
         rollZ = _ank.z - zg;
       } else {
+        this._legDown[i] = false;
         const sN = (phi - duty) / (1 - duty);
         const s2 = sN * sN;
         const s3 = s2 * sN;

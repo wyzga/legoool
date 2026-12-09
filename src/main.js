@@ -583,10 +583,13 @@ async function bootstrap() {
     matchStats = new MatchStats({ engine });
     // Weather multipliers (wet pitch = faster ball, snow = slower...) read by physics / AI / engine
     engine.weather = WEATHER_RULES;
+    // POŚLIZG (game/slips.js): rain / snow trip players up in the matches this page runs itself; the online
+    // server builds its own engine and never turns it on
+    engine.slipsEnabled = true;
     const weatherAmbience = new WeatherAmbience({ audio });
     const WEATHER_TOASTS = {
-      rain: t('Deszcz: mokra murawa, piłka szybciej się toczy'),
-      snow: t('Śnieg: piłka zwalnia, trudniej przyspieszyć'),
+      rain: t('Deszcz: mokra murawa, piłka szybciej się toczy, łatwo o poślizg'),
+      snow: t('Śnieg: piłka zwalnia, trudniej przyspieszyć, łatwo o poślizg'),
       mist: t('Mgła nad Reymonta: słabsza widoczność'),
       variable: t('Zmienna pogoda: aura zmieni się w trakcie meczu'),
     };

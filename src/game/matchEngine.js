@@ -85,6 +85,7 @@ import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptive
 import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying, startFakeShot, SKILL_MOVE_TUNING } from './skillMoves.js';
 import { tryLetRun, isLettingRun, tickLetRun } from './letItRun.js';
 import { markVolleyPress, tickVolleyPress } from './goldenVolley.js';
+import { stepSlips } from './slips.js';
 import { WEATHER_RULES } from './weatherRules.js';
 import { updateSweetSpot, isSweetRelease, sweetSnapshot, SWEET_SPOT_TUNING } from './shotSweetSpot.js';
 import { armKlepkaHold, stepKlepkaHold } from './klepkaCall.js';
@@ -193,6 +194,8 @@ export class MatchEngine {
     this.phaseTimer = 0;
     this.paused = false;
     this.windDown = null; // half / full-time whistle: play over, motion winds down (whistleWindDown.js)
+    this.slipsEnabled = false; // POŚLIZG on a wet / snowy pitch (slips.js): offline only, main.js turns it on
+    this._slipGap = 0;
 
     this.difficultyKey = 'normal';
     this.difficulty = DIFFICULTY.normal;
@@ -950,6 +953,7 @@ export class MatchEngine {
       p.tackleTimer = 0;
       p.tackleCooldown = 0;
       p.stunTimer = 0;
+      p.slipT = 0;
       p.stealImmuneTimer = 0;
       p.feintedTimer = 0;
       p.fakedTimer = 0; // ZAMACH-ZMYŁKA: a keeper rooted by a fake shot (skillMoves.js)
@@ -3613,6 +3617,7 @@ export class MatchEngine {
       if (p.tackleTimer > 0) p.tackleTimer = Math.max(0, p.tackleTimer - dt);
       if (p.tackleCooldown > 0) p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - dt);
+      if (p.slipT > 0) p.slipT = Math.max(0, p.slipT - dt);
       if (p.stealImmuneTimer > 0) p.stealImmuneTimer = Math.max(0, p.stealImmuneTimer - dt);
       if (p.feintedTimer > 0) p.feintedTimer = Math.max(0, p.feintedTimer - dt);
       if (p.fakedTimer > 0) p.fakedTimer = Math.max(0, p.fakedTimer - dt);
@@ -3906,6 +3911,7 @@ export class MatchEngine {
     // Resolve player-player spacing & pitch clamping
     resolvePlayerCollisions(this.players);
     this._keepRivalsOffKeeper(dt);
+    if (this.slipsEnabled) stepSlips(this, dt); // POŚLIZG (slips.js): offline, rain / snow
 
     // Step 3D ball physics (dribble magnetism or free 3D trajectory + posts + nets + OOB)
     if (this.setPieceLive) updateLiveSetPiece(this, dt);
@@ -4031,6 +4037,7 @@ export class MatchEngine {
         tackleTimer: p.tackleTimer,
         tackleKind: p.tackleKind || null,
         stunTimer: p.stunTimer,
+        slipT: p.slipT || 0, // POŚLIZG (slips.js): the stun is a slip (playerMesh.js pose)
         diveDir: p.diveDir,
         diveTimer: p.diveTimer,
         gkPose: p.gkPose || null,

@@ -266,7 +266,8 @@ export default {
   'Przytrzymaj Podanie albo podaj w biegu. Sprint zjada kondycję.': 'Hold Pass or pass on the run. Sprinting eats stamina.',
   'Pogoda': 'Weather',
   'Pora': 'Time',
-  'W deszczu piłka ucieka i bramkarze gorzej łapią. Na śniegu piłka zwalnia.': 'In the rain the ball skids on and keepers spill more. On snow the ball slows down.',
+  'W deszczu piłka ucieka i bramkarze gorzej łapią. Na śniegu piłka zwalnia. Poza grą online ostry zwrot w pełnym biegu bywa poślizgiem.':
+    'In the rain the ball skids on and keepers spill more. On snow the ball slows down. Offline, a sharp turn at full speed can end in a slip.',
   Triki: 'Tricks',
   'Z piłką: w bok przerzutka, w przód ruleta, w tył cofnięcie. W sprincie elastico i tęcza.':
     'On the ball: sideways a step-over, forward a roulette, back a drag-back. While sprinting an elastico and a rainbow flick.',
