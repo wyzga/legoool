@@ -473,6 +473,31 @@ export class BrickBurst {
     this._ring(pos.x ?? 0, pos.z ?? 0, BRICK_FX.VOLLEY_RING_RADIUS, 0xffd400, 1.1);
   }
 
+  /**
+   * TRENING (game/trainingMode.js): a brick target in the goal mouth struck: its bricks fly back out of the net
+   * (dirX = towards the pitch), a ring on the grass in front of the goal and the points over it.
+   */
+  targetBurst(pos, { dirX = -1, text = '', team = 'red', gold = false } = {}) {
+    if (!pos) return;
+    const tier = SOFTWARE_GPU ? BRICK_FX.CHIP_TIER_SOFTWARE : LOW_END ? BRICK_FX.CHIP_TIER_LOW : 1;
+    this._burst({
+      x: pos.x ?? 0,
+      z: pos.z ?? 0,
+      y: Math.max(0.2, (pos.y ?? 1) - 0.2),
+      dx: dirX,
+      dz: 0,
+      fwd: 0.6,
+      count: (gold ? 30 : 22) * tier,
+      speed: [3, 8],
+      up: [2.5, 7],
+      palette: gold ? [PALETTE.gold, PALETTE.red] : [PALETTE.red, PALETTE.wood],
+      scale: [0.75, 1.25],
+      life: [0.9, 1.6],
+    });
+    this._ring((pos.x ?? 0) + dirX * 0.6, pos.z ?? 0, 1.6, gold ? 0xffd400 : 0xd9102e, 0.9);
+    if (text) this._pop(text, pos.x ?? 0, (pos.y ?? 1) + 0.9, pos.z ?? 0, team);
+  }
+
   _ring(x, z, radius, hex, flash = 1) {
     const r = this.rings[this._ringCursor];
     this._ringCursor = (this._ringCursor + 1) % RING_POOL;

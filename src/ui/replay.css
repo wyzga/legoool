@@ -300,3 +300,207 @@ body.replay-on .goal-banner {
     display: none;
   }
 }
+
+/* --- Replay angle picker (C / pad Back / tap): bottom left, opposite the skip button --- */
+.replay-cam {
+  position: absolute;
+  left: clamp(16px, 3.2vw, 44px);
+  bottom: clamp(18px, 5vh, 44px);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin: 0;
+  padding: 0 24px 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: rgba(4, 12, 29, 0.8);
+  color: var(--white, #fff);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+  touch-action: manipulation;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.25s ease 0.15s, transform 0.3s var(--ease-out, ease-out) 0.15s, background-color 0.15s;
+}
+
+.replay-cam[hidden] {
+  display: none;
+}
+
+.replay-layer.is-on .replay-cam {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.replay-cam:hover,
+.replay-cam:focus-visible {
+  background: var(--ink-700, #153266);
+  outline: none;
+}
+
+.replay-cam svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.replay-cam-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+
+.replay-cam-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-2, #b4c1d9);
+}
+
+.replay-cam-label {
+  min-width: 9ch;
+}
+
+.replay-cam[data-mode='auto'] .replay-cam-label {
+  color: var(--text-2, #b4c1d9);
+}
+
+.replay-cam-keys {
+  display: inline-flex;
+  align-items: center;
+  font-style: normal;
+}
+
+.replay-cam-keys:empty {
+  display: none;
+}
+
+.replay-layer[data-device='touch'] .replay-cam {
+  height: 44px;
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  .replay-cam {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    left: max(10px, env(safe-area-inset-left));
+    height: 32px;
+    padding: 0 18px 0 10px;
+    font-size: 12px;
+  }
+
+  .replay-cam-kicker,
+  .replay-cam-keys {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .replay-cam {
+    transition: opacity 0.2s ease;
+    transform: none;
+  }
+}
+
+/* --- SKRÓT MECZU (game/highlightReel.js): the reel's title cards, shown as they are recorded --- */
+.reel-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 38; /* over the replay wipe */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  background: #040c1d;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+
+.reel-stage.is-on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.2s ease, visibility 0s;
+}
+
+.reel-stage canvas {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100% - 40px);
+  width: auto;
+  height: auto;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+.reel-stage-hint {
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-2, #b4c1d9);
+}
+
+.reel-stage-hint::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--red, #c8102e);
+  vertical-align: 0;
+  animation: reelRec 1s steps(2, jump-none) infinite;
+}
+
+@keyframes reelRec {
+  50% { opacity: 0.25; }
+}
+
+/* the full-time card's SKRÓT MECZU button (matchHud.js) */
+.ft-reel {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.ft-reel .ft-reel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: auto;
+  min-height: 42px;
+  padding: 6px 18px;
+}
+
+.ft-reel-label {
+  font-weight: 800;
+}
+
+.ft-reel-sub {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: var(--text-3, #8192b3);
+}
+
+.ft-reel-btn.is-ready .ft-reel-sub {
+  color: var(--ok, #5fd48a);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reel-stage-hint::before {
+    animation: none;
+  }
+}

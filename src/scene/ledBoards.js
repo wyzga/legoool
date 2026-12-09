@@ -9,7 +9,9 @@
 //   samples one canvas atlas (2 × 8 cells, 1024 × 166 each) by shifting UVs: the whole ring shows the
 //   same campaign in sync, rolls to the next one every ~8 s with a wave travelling round the bowl,
 //   club slogans scroll; on a goal the ring flashes a scrolling "GOOOL!" in Wisła colours; during a
-//   Klockowy VAR review (game/varCore.js) it shows "VAR · SPRAWDZANIE", then the call (setVar).
+//   Klockowy VAR review (game/varCore.js) it shows "VAR · SPRAWDZANIE", then the call (setVar). After the
+//   "GOOOL!" the ring scrolls the scorer: shirt number, surname and the minute (setScorer, drawn into a small
+//   canvas texture of its own, so the big atlas is never uploaded again).
 //   Close up, the content is quantised to an LED pixel grid with dark gaps; further away the grid
 //   fades into its average so it never shimmers. The housings are one merged lit mesh.
 // - Sponsor marks are cut out of the kit textures in public/assets/tex (SUPER, WIENKRA, JD roundel,
@@ -71,6 +73,15 @@ const PLAYLIST = [
 const SLOT_SEC = 8;
 const TRANSITION_SEC = 1.1;
 const GOAL_SEC = 6;
+// STRZELEC NA BANDACH: with a scorer set, the takeover runs longer: "GOOOL!" first, then the scorer's line
+export const LED_SCORER = Object.freeze({
+  GOOOL_SEC: 2.6, // "GOOOL!" flashes this long...
+  TOTAL_SEC: 9.5, // ...then the scorer scrolls until the takeover ends
+  SCROLL: 2.2, // m/s: slow enough to read from the stands
+  SWAP_SEC: 1.6, // team colour <-> white board every this many seconds
+});
+// sentinel cell index: the shader samples the scorer texture instead of the atlas
+const SCORER_CELL = 99;
 
 // Board runs (front-face line at the bottom edge), in ring order. Each run is split into cabinets.
 const HX = 31.61; // south / north board ends
@@ -343,6 +354,7 @@ uniform float uGoal; // 0..1 GOOOL! takeover
 uniform float uGoalCell;
 uniform float uGoalScroll;
 uniform float uBright;
+uniform sampler2D uScorer; // STRZELEC NA BANDACH: one 1024 x 166 cell of its own
 varying vec2 vBoard;
 varying vec2 vCab;
 #include <common>
@@ -369,6 +381,18 @@ vec3 ad(float cell, float scroll, vec2 b, vec2 dbx, vec2 dby) {
   return textureGrad(uAtlas, cellUv(cell, lp), dbx * sc, dby * sc).rgb;
 }
 
+// the scorer's cell: the same layout rules as ad(), sampled from its own texture
+vec3 scorerAd(float scroll, vec2 b, vec2 dbx, vec2 dby) {
+  float k = max(1.0, floor(vCab.y / TILE + 0.5));
+  float seg = vCab.y / k;
+  float s = min(1.0, seg / TILE);
+  vec2 lp = vec2(fract((b.x + scroll) / seg), (b.y - 0.5) / s + 0.5);
+  if (lp.y < 0.0 || lp.y > 1.0) lp = vec2(0.008, 0.5);
+  lp.y = clamp(lp.y, 0.004, 0.996);
+  vec2 sc = vec2(1.0 / seg, 1.0 / s);
+  return textureGrad(uScorer, lp, dbx * sc, dby * sc).rgb;
+}
+
 void main() {
   // LED pixel grid (square pixels); content sampled at the pixel centres while they're > ~2.5 px
   float pitch = BOARD_H / LED_ROWS;
@@ -386,7 +410,10 @@ void main() {
   float vy = b.y + pl;
   vec3 col = vy < 1.0 ? ad(uSlotA.x, uSlotA.y, vec2(b.x, vy), gx, gy) : ad(uSlotB.x, uSlotB.y, vec2(b.x, vy - 1.0), gx, gy);
   col *= 1.0 - 0.85 * (1.0 - smoothstep(0.0, 0.03, abs(vy - 1.0))) * step(0.001, pl) * step(pl, 0.999);
-  if (uGoal > 0.001) col = mix(col, ad(uGoalCell, uGoalScroll, b, gx, gy), uGoal);
+  if (uGoal > 0.001) {
+    vec3 tk = uGoalCell > 50.0 ? scorerAd(uGoalScroll, b, gx, gy) : ad(uGoalCell, uGoalScroll, b, gx, gy);
+    col = mix(col, tk, uGoal);
+  }
 
   // LED dots with dark gaps up close, their average further away
   vec2 f = abs(fract(px) - 0.5) * 2.0;
@@ -424,6 +451,8 @@ export class LedBoards {
     this.varMode = null; // Klockowy VAR takeover: 'check' | 'stands' | 'cancelled' | 'dive' | null
     this.varAge = 0;
     this.varFade = 0;
+    this.scorer = null; // STRZELEC NA BANDACH: { team, text } for the running goal takeover
+    this._scorerKey = -1; // which of the two drawings (team colour / white) is in its texture now
   }
 
   async init() {
@@ -441,9 +470,18 @@ export class LedBoards {
         uGoalCell: { value: LED_CELLS.GOAL_RED },
         uGoalScroll: { value: 0 },
         uBright: { value: 1.45 },
+        uScorer: { value: null },
       },
     ]);
     this.uniforms.uAtlas.value = this.atlas;
+    // STRZELEC NA BANDACH: a small canvas of its own, redrawn on a goal (the big atlas is never touched)
+    this.scorerCanvas = document.createElement('canvas');
+    this.scorerCanvas.width = CELL_W;
+    this.scorerCanvas.height = CELL_H;
+    this.scorerTex = new THREE.CanvasTexture(this.scorerCanvas);
+    this.scorerTex.colorSpace = THREE.SRGBColorSpace;
+    this.scorerTex.anisotropy = this.maxAnisotropy;
+    this.uniforms.uScorer.value = this.scorerTex;
     this.ledMat = new THREE.ShaderMaterial({
       name: 'LedBoardScreens',
       uniforms: this.uniforms,
@@ -472,6 +510,51 @@ export class LedBoards {
     this.goalTeam = team === 'blue' ? 'blue' : 'red';
     this.goalT = GOAL_SEC;
     this.goalAge = 0;
+    this.scorer = null;
+  }
+
+  /**
+   * STRZELEC NA BANDACH: after the "GOOOL!" of the goal just triggered, the ring scrolls the scorer —
+   * "9 · RODADO  ·  34'" — the scoring side's colour swapping with a white board. Call it right after
+   * triggerGoal (a Twierdza rival goal keeps the boards on the ads: no takeover running, nothing happens).
+   * @param {{ team: string, num?: string|number, name?: string, minute?: number|null, own?: boolean }} s
+   * @returns {boolean} the scorer is on the boards
+   */
+  setScorer({ team, num = '', name = '', minute = null, own = false } = {}) {
+    if (!this.uniforms || this.goalT <= 0 || !name) return false;
+    const n = String(num ?? '').trim();
+    const parts = [`${n ? `${n} · ` : ''}${String(name).toUpperCase()}`];
+    if (own) parts.push(t('SAMOBÓJ'));
+    if (Number.isFinite(minute)) parts.push(`${minute}'`);
+    this.scorer = { team: team === 'blue' ? 'blue' : 'red', text: parts.join('  ·  ') };
+    this._scorerKey = -1;
+    this.goalT = Math.max(this.goalT, LED_SCORER.TOTAL_SEC - this.goalAge);
+    return true;
+  }
+
+  /** The scorer's line into its canvas: key 0 = the team colour board, 1 = the white one. */
+  _drawScorer(key) {
+    const sc = this.scorer;
+    const c = this.scorerCanvas;
+    if (!sc || !c) return;
+    const g = c.getContext('2d');
+    const teamBg = sc.team === 'blue' ? '#0b3aa8' : '#c8102e';
+    const band = sc.team === 'blue' ? '#c8102e' : '#0b2a8c';
+    const fg = key === 0 ? '#ffffff' : teamBg;
+    g.save();
+    g.fillStyle = key === 0 ? teamBg : '#ffffff';
+    g.fillRect(0, 0, CELL_W, CELL_H);
+    g.fillStyle = band;
+    g.fillRect(0, 0, CELL_W, 12);
+    g.fillRect(0, CELL_H - 12, CELL_W, 12);
+    star(g, 70, CELL_H / 2, 36, fg);
+    star(g, CELL_W - 70, CELL_H / 2, 36, fg);
+    fitText(g, sc.text, CELL_W / 2, CELL_H / 2 + 5, CELL_W - 200, 'italic 900 104px "Archivo", "Arial Black", Arial, sans-serif', fg, {
+      stretch: 'condensed',
+    });
+    g.restore();
+    this.scorerTex.needsUpdate = true;
+    this._scorerKey = key;
   }
 
   /** Klockowy VAR: the whole ring shows the check / the call ('check' | 'stands' | 'cancelled' | 'dive'), null = back to the ads. */
@@ -518,11 +601,23 @@ export class LedBoards {
       const fadeIn = Math.min(1, this.goalAge / 0.12);
       const fadeOut = Math.min(1, this.goalT / 0.6);
       U.uGoal.value = fadeIn * fadeOut;
-      const flash = Math.floor(this.goalAge / 0.32) % 2 === 1;
-      const teamCell = this.goalTeam === 'blue' ? LED_CELLS.GOAL_BLUE : LED_CELLS.GOAL_RED;
-      U.uGoalCell.value = flash ? LED_CELLS.GOAL_WHITE : teamCell;
-      U.uGoalScroll.value = (this.goalAge * 9) % 1000;
-      U.uBright.value = 1.45 + 0.4 * fadeIn * fadeOut * (0.6 + 0.4 * Math.sin(this.goalAge * 20));
+      const since = this.goalAge - LED_SCORER.GOOOL_SEC;
+      if (this.scorer && since >= 0) {
+        // STRZELEC NA BANDACH: the scorer's line, a slow scroll, the colours swapping now and then
+        const key = Math.floor(since / LED_SCORER.SWAP_SEC) % 2;
+        if (key !== this._scorerKey) this._drawScorer(key);
+        U.uGoalCell.value = SCORER_CELL;
+        U.uGoalScroll.value = (since * LED_SCORER.SCROLL) % 1000;
+        const cut = 1 - Math.min(1, since / 0.25); // a bright blink at the cut from "GOOOL!" to the name
+        U.uBright.value = 1.45 + 0.25 * fadeOut + 0.9 * cut;
+      } else {
+        const flash = Math.floor(this.goalAge / 0.32) % 2 === 1;
+        const teamCell = this.goalTeam === 'blue' ? LED_CELLS.GOAL_BLUE : LED_CELLS.GOAL_RED;
+        U.uGoalCell.value = flash ? LED_CELLS.GOAL_WHITE : teamCell;
+        U.uGoalScroll.value = (this.goalAge * 9) % 1000;
+        U.uBright.value = 1.45 + 0.4 * fadeIn * fadeOut * (0.6 + 0.4 * Math.sin(this.goalAge * 20));
+      }
+      if (this.goalT <= 0) this.scorer = null;
     } else {
       U.uGoal.value = 0;
       U.uBright.value = 1.45;
@@ -543,6 +638,7 @@ export class LedBoards {
 
   dispose() {
     this.atlas?.dispose();
+    this.scorerTex?.dispose();
     this.group.traverse((c) => {
       if (c.isMesh) {
         c.geometry?.dispose();

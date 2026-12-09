@@ -1,0 +1,699 @@
+// TRENING: a solo offline session at Reymonta — 60 seconds of one drill on the real match engine, points for
+// every go, a streak multiplier and a local record per drill. Three drills, switchable at any time:
+//
+//   'freekick'  RZUTY WOLNE  — a direct free kick 16–21 m out with a three-man wall and the keeper; curl it
+//                              over or round the wall (the set piece's own aim / power / curl, setPieces.js).
+//   'volley'    ZŁOTY WOLEJ  — a team-mate's cross from the wing drops onto our striker: strike it first time;
+//                              the ring of ballContact.js shows the gold moment (a golden volley scores × 1.5).
+//   'feint'     ZWODY 1 NA 1 — on the ball 22 m out, one defender and the keeper: every defender (or keeper)
+//                              wrong-footed by a skill move is a bonus, then finish.
+//
+// Brick targets hang in the goal mouth (scene/trainingTargets.js): the two top corners ("okienko", 150) and
+// low by both posts (100); any other goal is 50. A target struck bursts into bricks (brickBurst.targetBurst).
+// Goals in a row raise the multiplier (+25 % a goal, up to × 2); a miss, a save or a lost ball ends the run.
+//
+// How it drives the engine: the match is started as usual (startMatch, a long half so the clock never ends
+// it), then every go is staged by hand like the scripts/sim_*.mjs scenarios do — the players not needed sit
+// out (engine.sentOff + offPitch: hidden on the pitch, skipped by the engine), the rest are placed, the ball
+// set, and the engine plays the go. Its super-power hooks are switched off for the session and given back after.
+// main.js routes the engine's goals and events here instead of the match's celebrations / replays / stats.
+// Nothing in the engine changes; offline only (no online protocol involved).
+import { PITCH, BALL_RADIUS } from './constants.js';
+import { attackDir } from './sides.js';
+import { computeKeeperSetPosition, resetGoalkeeperState } from './ai.js';
+import { resetBallAt } from './physics.js';
+import { resetAerial } from './aerials.js';
+import { clearLiveSetPiece } from './setPieces.js';
+
+export const TRAINING_TUNING = Object.freeze({
+  DURATION_SEC: 60,
+  READY_SEC: 1.6, // "3 · 2 · 1" before the clock runs (the engine waits)
+  SETUP_SEC: 0.75, // every go: the players stand still this long before it starts
+  NEXT_SEC: 1.1, // a go over: the next one is set up after this
+  GOAL_NEXT_SEC: 1.5, // (after a goal: a moment longer to enjoy it)
+  SHOT_SETTLE_SEC: 3.0, // a shot not ended by a goal / save / the ball going out within this: a miss
+  OVERTIME_MAX_SEC: 3.5, // the clock at 0 with a shot in flight: it may still count within this
+  CROSS_TIMEOUT_SEC: 2.8, // the cross: no strike within this, a miss
+  FEINT_TIMEOUT_SEC: 9,
+  LOOSE_SEC: 2.2, // the feint drill: the ball off his foot this long without a shot, the go is over
+  NO_SHOT_SEC: 4.5, // the free kick taken but no shot (a pass to nobody...): over after this
+  TARGET_R: 0.8, // a target is hit when the ball crosses the line within this of its centre
+  POINTS: Object.freeze({ goal: 50, post: 100, corner: 150, feint: 25 }),
+  GOLDEN_MULT: 1.5,
+  STREAK_STEP: 0.25,
+  STREAK_MAX: 4, // × 2 at most
+  STORAGE_KEY: 'hwg-training-best',
+});
+
+const T = TRAINING_TUNING;
+const HL = PITCH.HALF_LENGTH;
+const GHW = PITCH.GOAL_HALF_WIDTH;
+const GH = PITCH.GOAL_HEIGHT;
+
+export const DRILLS = Object.freeze(['freekick', 'volley', 'feint']);
+
+// who plays each drill (the rest sit out): FORMATIONS_6V6 slots, constants.js
+const LINEUPS = {
+  freekick: ['red_0', 'red_5', 'blue_0', 'blue_1', 'blue_2', 'blue_3'],
+  volley: ['red_0', 'red_5', 'red_4', 'blue_0'],
+  feint: ['red_0', 'red_5', 'blue_0', 'blue_2'],
+};
+
+/** The four targets of the goal `dir` (attackDir of the shooting side): top corners and low by the posts. */
+export function targetSpots(dir) {
+  const x = dir * (HL + 0.08);
+  return [
+    { id: 'corner_l', kind: 'corner', x, y: GH - 0.68, z: -(GHW - 0.68) },
+    { id: 'corner_r', kind: 'corner', x, y: GH - 0.68, z: GHW - 0.68 },
+    { id: 'post_l', kind: 'post', x, y: 0.7, z: -(GHW - 0.62) },
+    { id: 'post_r', kind: 'post', x, y: 0.7, z: GHW - 0.62 },
+  ];
+}
+
+/** Which target (if any) a ball crossing the goal line at (y, z) went through. */
+export function targetHit(spots, y, z) {
+  let best = null;
+  let bestD = Infinity;
+  for (const s of spots) {
+    const d = Math.hypot(y - s.y, z - s.z);
+    if (d <= T.TARGET_R + BALL_RADIUS * 0.35 && d < bestD) {
+      best = s;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Points for a goal: base by target, golden volley, then the streak (goals in a row before this one). */
+export function goalPoints({ target = null, golden = false, streak = 0 } = {}) {
+  let base = target?.kind === 'corner' ? T.POINTS.corner : target?.kind === 'post' ? T.POINTS.post : T.POINTS.goal;
+  if (golden) base *= T.GOLDEN_MULT;
+  const mult = 1 + T.STREAK_STEP * Math.min(Math.max(0, streak), T.STREAK_MAX);
+  return { points: Math.round(base * mult), mult };
+}
+
+export function readBest() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(T.STORAGE_KEY) || '{}');
+    const out = {};
+    for (const d of DRILLS) out[d] = Math.max(0, Math.floor(Number(raw?.[d]) || 0));
+    return out;
+  } catch {
+    return { freekick: 0, volley: 0, feint: 0 };
+  }
+}
+
+function writeBest(best) {
+  try {
+    localStorage.setItem(T.STORAGE_KEY, JSON.stringify(best));
+  } catch {
+    /* private mode: the record lives for this visit */
+  }
+}
+
+const HOOKS = ['onFullCharge', 'onSuperFreeKick', 'onAiSuperFreeKick', 'onSuperTackle'];
+
+export class TrainingMode {
+  /**
+   * @param {object} opts
+   * @param {import('./matchEngine.js').MatchEngine} opts.engine
+   * @param {object} [opts.world] the scene (brick bursts, crowd)
+   * @param {import('../scene/trainingTargets.js').TrainingTargets} [opts.targets]
+   * @param {object} [opts.hud] ui/trainingHud.js
+   * @param {(evt: object) => void} [opts.onFinish] the 60 s are up: { drill, points, best, record, ... }
+   */
+  constructor({ engine, world = null, targets = null, hud = null, onFinish = null } = {}) {
+    this.engine = engine;
+    this.world = world;
+    this.targets = targets;
+    this.hud = hud;
+    this.onFinish = onFinish;
+    this.best = readBest();
+    this.drill = 'freekick';
+    this.active = false;
+    this.state = 'off'; // 'ready' | 'running' | 'finished' | 'off'
+    this._seed = 0x9e3779b9;
+    this._hooks = null;
+    this._resetSession();
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('debug')) window.__training = this;
+  }
+
+  // the drill's own dice (spots, crosses): its own stream, the engine's Math.random draws stay its own
+  _rnd() {
+    this._seed = (Math.imul(this._seed, 1664525) + 1013904223) >>> 0;
+    return this._seed / 4294967296;
+  }
+
+  _resetSession() {
+    this.timeLeft = T.DURATION_SEC;
+    this.points = 0;
+    this.streak = 0;
+    this.bestStreak = 0;
+    this.goals = 0;
+    this.goes = 0;
+    this.shots = 0;
+    this.targetsHit = 0;
+    this.feints = 0;
+    this.goldens = 0;
+    this.readyT = 0;
+    this.overtime = 0;
+    this.rep = null;
+  }
+
+  /** Engine started by main.js (startMatch + spawnMatchTeams); begin a session of `drill`. */
+  start(drill = this.drill) {
+    this.drill = DRILLS.includes(drill) ? drill : 'freekick';
+    this._seed = (Date.now() ^ 0x5bd1e995) >>> 0;
+    this._resetSession();
+    this.active = true;
+    this.state = 'ready';
+    const e = this.engine;
+    // the match's super powers sit this out (the engine asks these hooks; given back in stop())
+    if (!this._hooks) {
+      this._hooks = {};
+      for (const k of HOOKS) {
+        this._hooks[k] = e[k] ?? null;
+        e[k] = null;
+      }
+    }
+    // the kickoff formalities: let the engine reach open play first (as the sim scripts do)
+    for (let i = 0; i < 300 && e.phase !== 'playing'; i++) e.update(1 / 60);
+    this._stage();
+    this.hud?.showSession(this._view());
+    this.hud?.countdown(T.READY_SEC);
+  }
+
+  /** Same drill again from 0 (the results' "Jeszcze raz", the pause menu's "Zacznij od nowa"). */
+  restart(drill = this.drill) {
+    this.engine.startMatch({
+      redSquad: this.engine.redSquadData,
+      blueSquad: this.engine.blueSquadData,
+      difficulty: 'normal',
+      halfDurationSec: 900,
+    });
+    this.start(drill);
+  }
+
+  stop() {
+    if (!this.active) return;
+    this.active = false;
+    this.state = 'off';
+    const e = this.engine;
+    if (this._hooks) {
+      for (const k of HOOKS) if (e[k] == null) e[k] = this._hooks[k];
+      this._hooks = null;
+    }
+    // everybody back on the pitch for the next real match (startMatch builds the players afresh anyway)
+    for (const p of e.sentOff || []) {
+      p.sentOff = false;
+      p.offPitch = false;
+    }
+    for (const p of [...(e.players || []), ...(e.sentOff || [])]) p.scripted = false;
+    this.targets?.hideAll();
+    this.hud?.hide();
+  }
+
+  /** The engine runs (1) or waits (0): the countdown, a go being set up and the end card hold it. */
+  get simScale() {
+    if (!this.active) return 1;
+    if (this.state === 'ready' || this.state === 'finished') return 0;
+    if (this.rep?.stage === 'setup') return 0;
+    return 1;
+  }
+
+  // ----------------------------------------------------------------------------------------------
+  // Staging
+  // ----------------------------------------------------------------------------------------------
+  _byId(id) {
+    return this.engine.players.find((p) => p.id === id) || this.engine.sentOff.find((p) => p.id === id) || null;
+  }
+
+  /** Only the drill's players on the pitch; the others sit out (hidden). */
+  _lineup(ids) {
+    const e = this.engine;
+    const want = new Set(ids);
+    const all = [...e.players, ...e.sentOff];
+    e.players = all.filter((p) => want.has(p.id));
+    e.sentOff = all.filter((p) => !want.has(p.id));
+    for (const p of e.players) {
+      p.sentOff = false;
+      p.offPitch = false;
+      p.walkOff = null;
+    }
+    for (const p of e.sentOff) {
+      p.sentOff = true;
+      p.offPitch = true;
+      p.hasBall = false;
+      p.pos.x = 0;
+      p.pos.z = -PITCH.HALF_WIDTH - 8;
+      p.vel.x = 0;
+      p.vel.z = 0;
+      p.speed = 0;
+    }
+    e.cards = [];
+  }
+
+  _place(p, x, z, yaw = null) {
+    if (!p) return;
+    p.pos.x = x;
+    p.pos.z = z;
+    p.pos.y = 0;
+    p.vel.x = 0;
+    p.vel.z = 0;
+    p.vel.y = 0;
+    p.speed = 0;
+    // (as the engine's own kickoff reset, matchEngine.js)
+    p.stamina = 1;
+    p.sprintExhausted = false;
+    p.animState = 'idle';
+    p.hasBall = false;
+    p.isPassTarget = false;
+    p.kickTimer = 0;
+    p.kickWind = null;
+    p.tackleTimer = 0;
+    p.tackleCooldown = 0;
+    p.stunTimer = 0;
+    p.slipT = 0;
+    p.stealImmuneTimer = 0;
+    p.feintedTimer = 0;
+    p.fakedTimer = 0;
+    p.diveTimer = 0;
+    p.diveDir = 0;
+    p.gkHoldTimer = 0;
+    p.gkSaveCooldown = 0;
+    p.gkReactTimer = 0;
+    p.trackingShot = false;
+    p.passTurn = null;
+    p.oneTwo = null;
+    p.skillMove = null;
+    p.volleyPressAge = null;
+    p.ftAct = null;
+    p.ftT = 0;
+    p.scripted = false;
+    resetAerial(p);
+    if (p.isGK) resetGoalkeeperState(p);
+    if (yaw != null) p.yaw = yaw;
+  }
+
+  _resetBall(x, z, y = BALL_RADIUS) {
+    const b = this.engine.ball;
+    resetBallAt(b, x, z, y);
+    b.ownerId = null;
+    b.shotInFlight = false;
+    b.shotTeam = null;
+    b.lastShotTeam = null;
+    b.lastShotPlayer = null;
+    b.passTargetId = null;
+    b.reservedFor = null;
+    b.reservedTimer = 0;
+    b.superShot = null;
+    b.hyperShot = null;
+    b.aerialShot = null;
+    b.pickupCooldown = 0;
+    b.pickupIgnoreId = null;
+  }
+
+  /** Set up the next go of the current drill. */
+  _stage() {
+    const e = this.engine;
+    const dir = attackDir('red');
+    const goalX = dir * HL;
+    this._lineup(LINEUPS[this.drill]);
+    this.world?.stadium?.repairNets?.(); // a net the last shot tore is whole again
+    clearLiveSetPiece(e);
+    e.phase = 'playing';
+    e.phaseTimer = 0;
+    e.setPiece = null;
+    e.setPieceLive = null;
+    e.windDown = null;
+    e.hitStopTimer = 0;
+    e.paused = false;
+    e._resetShotCharge?.('red');
+    e._resetShotCharge?.('blue');
+    const face = (from, toX, toZ) => Math.atan2(toX - from.x, toZ - from.z);
+    const gkRed = this._byId('red_0');
+    this._place(gkRed, -goalX + dir * 1.2, 0, face({ x: -goalX, z: 0 }, 0, 0));
+    const st = this._byId('red_5');
+    const gk = this._byId('blue_0');
+    const r = () => this._rnd();
+    let spot = null;
+    if (this.drill === 'freekick') {
+      const dist = 16 + r() * 5;
+      const z = (r() < 0.5 ? -1 : 1) * r() * 7;
+      spot = { x: goalX - dir * dist, z };
+      this._place(st, spot.x - dir * 1.5, spot.z, face(spot, goalX, 0));
+      const wall = ['blue_1', 'blue_2', 'blue_3'];
+      wall.forEach((id, i) => this._place(this._byId(id), goalX - dir * (dist - 9), z * 0.5 + (i - 1) * 0.8, face({ x: goalX, z: 0 }, spot.x, spot.z)));
+      this._placeKeeper(gk, spot.x, spot.z);
+      this._resetBall(spot.x, spot.z);
+    } else if (this.drill === 'volley') {
+      const side = r() < 0.5 ? -1 : 1;
+      const sx = goalX - dir * (9 + r() * 4);
+      const sz = (r() - 0.5) * 6;
+      this._place(st, sx, sz, face({ x: sx, z: sz }, goalX, 0));
+      const wing = this._byId('red_4');
+      const wx = goalX - dir * (9 + r() * 6);
+      const wz = side * (12 + r() * 4);
+      this._place(wing, wx, wz, face({ x: wx, z: wz }, sx, sz));
+      if (wing) wing.scripted = true; // he only crosses
+      this._placeKeeper(gk, sx, sz);
+      // the ball at the winger's feet (his to cross, nobody else's to pick up in the meantime)
+      this._resetBall(wx + Math.sin(wing?.yaw || 0) * 0.7, wz + Math.cos(wing?.yaw || 0) * 0.7);
+      e.ball.pickupIgnoreId = wing?.id || null;
+      e.ball.pickupCooldown = T.SETUP_SEC + 1;
+    } else {
+      const sx = goalX - dir * 22;
+      const sz = (r() - 0.5) * 8;
+      this._place(st, sx, sz, face({ x: sx, z: sz }, goalX, 0));
+      const def = this._byId('blue_2');
+      const dx = goalX - dir * 14.5;
+      const dz = sz * 0.45;
+      this._place(def, dx, dz, face({ x: dx, z: dz }, sx, sz));
+      this._placeKeeper(gk, sx, sz);
+      this._resetBall(sx, sz);
+    }
+    if (st) {
+      if (this.drill === 'feint') {
+        e._giveBallTo(st);
+        e.ball.pos.x = st.pos.x + Math.sin(st.yaw) * 0.9;
+        e.ball.pos.z = st.pos.z + Math.cos(st.yaw) * 0.9;
+      }
+      e._setControlled(st.id, 'red');
+    }
+    if (this.drill === 'freekick') {
+      e._setupSetPiece({ type: 'free_kick', team: 'red', pos: spot, foul: { foulerId: 'blue_1', victimId: 'red_5' } });
+      this._settleSetPiece();
+    }
+    this.spots = targetSpots(dir);
+    this.targets?.setTargets(this.spots);
+    this.rep = {
+      stage: 'setup', // 'setup' | 'live' | 'shot' | 'over'
+      t: 0,
+      liveT: 0,
+      shotT: 0,
+      shot: null, // { golden, kind }
+      woodwork: false,
+      feints: 0,
+      looseT: 0,
+      crossed: false,
+      cross: null, // { y, z } where the ball crossed the goal line
+      result: null,
+      dir,
+    };
+    this._prevBall = { x: e.ball.pos.x, y: e.ball.pos.y, z: e.ball.pos.z };
+    this.goes += 1;
+  }
+
+  /**
+   * The free kick as it stands once everybody has walked over (setPieces.js would roll the ball out, toss it
+   * back and walk the wall in: ~4 s a go): the ball on its spot, the wall and the keeper on theirs, the taker
+   * at the ball. The set piece's own readiness check then starts the aim on the next step.
+   */
+  _settleSetPiece() {
+    const e = this.engine;
+    const sp = e.setPiece;
+    if (!sp) return;
+    sp.stage = 'placed';
+    sp.elapsed = Math.max(sp.elapsed || 0, sp.outRoll || 0);
+    const rest = sp.restPos || sp.pos;
+    if (rest) {
+      e.ball.pos.x = rest.x;
+      e.ball.pos.z = rest.z;
+      e.ball.pos.y = BALL_RADIUS;
+      e.ball.vel.x = 0;
+      e.ball.vel.y = 0;
+      e.ball.vel.z = 0;
+    }
+    for (const p of e.players) {
+      const at = p.id === sp.takerId ? sp.takerSpot : sp.spots?.get?.(p.id);
+      if (!at) continue;
+      p.pos.x = at.x;
+      p.pos.z = at.z;
+      p.vel.x = 0;
+      p.vel.z = 0;
+      if (rest && p.id !== sp.takerId) p.yaw = Math.atan2(rest.x - p.pos.x, rest.z - p.pos.z);
+    }
+    if (sp.react?.clear) sp.react.clear();
+  }
+
+  _placeKeeper(gk, refX, refZ) {
+    if (!gk) return;
+    const set = computeKeeperSetPosition(gk, refX, refZ);
+    this._place(gk, set.x, set.z, Math.atan2(refX - set.x, refZ - set.z));
+  }
+
+  /** The winger's cross onto the striker's head-to-waist height (flight as physics.js: gravity 24, drag). */
+  _cross() {
+    const e = this.engine;
+    const st = this._byId('red_5');
+    const wing = this._byId('red_4');
+    if (!st || !wing) return;
+    const b = e.ball;
+    const dir = this.rep.dir;
+    const Tf = 0.85 + this._rnd() * 0.2;
+    const yEnd = 0.8 + this._rnd() * 0.8;
+    const tx = st.pos.x + dir * 0.6; // a touch in front of him, towards the goal
+    const tz = st.pos.z;
+    const dx = tx - b.pos.x;
+    const dz = tz - b.pos.z;
+    const boost = 1 + 0.26 * Tf * 0.5;
+    b.ownerId = null;
+    wing.hasBall = false;
+    b.pos.y = 0.5;
+    b.vel.x = (dx / Tf) * boost;
+    b.vel.z = (dz / Tf) * boost;
+    b.vel.y = (yEnd - 0.5 + 0.5 * 24 * Tf * Tf) / Tf;
+    b.lastTouchTeam = 'red';
+    b.lastTouchPlayerId = wing.id;
+    b.passTargetId = null;
+    b.flightSeq = (b.flightSeq || 0) + 1;
+    b.pickupCooldown = 0.3;
+    b.pickupIgnoreId = wing.id;
+    b.shotInFlight = false;
+    wing.kickTimer = 0.25;
+    wing.animState = 'kick';
+    e._setControlled(st.id, 'red');
+    this.rep.crossed = true;
+  }
+
+  // ----------------------------------------------------------------------------------------------
+  // Per frame
+  // ----------------------------------------------------------------------------------------------
+  /** Before engine.update (dt = real seconds, 0 while paused). */
+  preUpdate(dt) {
+    if (!this.active) return;
+    const rep = this.rep;
+    if (this.state === 'ready') {
+      this.readyT += dt;
+      if (this.readyT >= T.READY_SEC) this.state = 'running';
+      return;
+    }
+    if (this.state !== 'running' || !rep) return;
+    if (rep.stage === 'setup') {
+      rep.t += dt;
+      if (rep.t >= T.SETUP_SEC) {
+        rep.stage = 'live';
+        rep.liveT = 0;
+        if (this.drill === 'volley') this._cross();
+      }
+    }
+  }
+
+  /** After engine.update: the clock, how the go is going, the targets. */
+  update(state, dt) {
+    if (!this.active) return;
+    this.targets?.update(dt);
+    const rep = this.rep;
+    if (this.state === 'running' && dt > 0) {
+      const holding = rep?.stage === 'shot' || (rep?.stage === 'live' && this.drill === 'volley' && rep.crossed);
+      if (this.timeLeft > 0) {
+        this.timeLeft = Math.max(0, this.timeLeft - dt);
+      } else {
+        // time is up: a shot already in the air still counts (a moment), then the end
+        this.overtime += dt;
+        if (!holding || this.overtime >= T.OVERTIME_MAX_SEC || rep?.stage === 'over') this._finish();
+      }
+    }
+    if (rep && this.state === 'running') this._track(state, dt);
+    this.hud?.update(this._view());
+  }
+
+  _track(state, dt) {
+    const rep = this.rep;
+    const e = this.engine;
+    const b = e.ball;
+    // where the ball crosses the goal line (the target judge)
+    const prev = this._prevBall;
+    const goalX = rep.dir * HL;
+    if (!rep.cross && prev && Math.sign(prev.x - goalX) !== Math.sign(b.pos.x - goalX) && Math.abs(b.pos.z) < GHW + 0.5) {
+      const k = (goalX - prev.x) / (b.pos.x - prev.x || 1e-6);
+      rep.cross = { y: prev.y + (b.pos.y - prev.y) * k, z: prev.z + (b.pos.z - prev.z) * k };
+    }
+    this._prevBall = { x: b.pos.x, y: b.pos.y, z: b.pos.z };
+    if (rep.stage === 'over') {
+      rep.t += dt;
+      if (rep.t >= (rep.result === 'goal' ? T.GOAL_NEXT_SEC : T.NEXT_SEC) && this.timeLeft > 0) this._stage();
+      return;
+    }
+    if (rep.stage === 'setup') return;
+    rep.liveT += dt;
+    const gk = this._byId('blue_0');
+    const st = this._byId('red_5');
+    if (rep.stage === 'shot') {
+      rep.shotT += dt;
+      if (gk?.hasBall) return this._end('save');
+      if (rep.shotT >= T.SHOT_SETTLE_SEC) return this._end(rep.woodwork ? 'woodwork' : 'miss');
+      return;
+    }
+    // live, no shot yet
+    if (state.phase === 'set_piece' && !(this.drill === 'freekick' && state.setPiece?.team === 'red' && !rep.kicked)) {
+      return this._end(this.drill === 'feint' ? 'foul' : 'miss');
+    }
+    if (this.drill === 'freekick') {
+      if (!state.setPiece) {
+        rep.kicked = true;
+        rep.kickT = (rep.kickT || 0) + dt;
+        if (rep.kickT >= T.NO_SHOT_SEC) return this._end('miss');
+      }
+    } else if (this.drill === 'volley') {
+      if (rep.crossed && rep.liveT >= T.CROSS_TIMEOUT_SEC + (st?.hasBall ? 2 : 0)) return this._end('miss');
+    } else {
+      const owner = b.ownerId ? e.players.find((p) => p.id === b.ownerId) : null;
+      if (owner && owner.team === 'blue') return this._end('lost');
+      rep.looseT = owner ? 0 : rep.looseT + dt;
+      if (rep.looseT >= T.LOOSE_SEC) return this._end('lost');
+      if (rep.liveT >= T.FEINT_TIMEOUT_SEC) return this._end('miss');
+    }
+  }
+
+  /** Engine events of the session (main.js passes every one while training). */
+  handleEvent(evt) {
+    const rep = this.rep;
+    if (!this.active || !rep || this.state !== 'running' || rep.stage === 'over') return;
+    switch (evt.type) {
+      case 'shot':
+        if (evt.team !== 'red') break;
+        if (!rep.shot) this.shots += 1;
+        rep.stage = 'shot';
+        rep.shotT = 0;
+        rep.shot = { golden: Boolean(evt.volleyPerfect), kind: evt.kind || 'shot' };
+        break;
+      case 'aerial':
+        if (evt.team === 'red' && evt.volleyPerfect && rep.shot) rep.shot.golden = true;
+        break;
+      case 'skill_move':
+        if (this.drill === 'feint' && evt.team === 'red' && evt.beatId && rep.stage === 'live') {
+          rep.feints += 1;
+          this.feints += 1;
+          this.points += T.POINTS.feint;
+          const p = this._byId(evt.playerId);
+          this.hud?.call({ kind: 'feint', points: T.POINTS.feint });
+          if (p) this.world?.brickFx?._pop?.(`+${T.POINTS.feint}`, p.pos.x, 2.4, p.pos.z, 'red');
+        }
+        break;
+      case 'post':
+      case 'crossbar':
+        rep.woodwork = true;
+        break;
+      case 'save':
+        if (evt.team === 'blue') this._end('save');
+        break;
+      case 'goal_kick':
+      case 'corner':
+      case 'throw_in':
+        this._end(rep.woodwork ? 'woodwork' : 'miss');
+        break;
+      case 'tackle':
+        if (evt.success && evt.team === 'blue' && this.drill === 'feint') this._end('lost');
+        break;
+      case 'interception':
+        if (evt.team === 'blue') this._end('lost');
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** The engine's goal (main.js handleGoal while training). */
+  onGoal(goal) {
+    const rep = this.rep;
+    if (!this.active || !rep || rep.stage === 'over' || this.state !== 'running') return;
+    if (goal?.team !== 'red' || goal?.isOwnGoal) {
+      this._end('miss');
+      return;
+    }
+    const cross = rep.cross || { y: goal?.pos?.y ?? 1, z: goal?.pos?.z ?? 0 };
+    const target = targetHit(this.spots, cross.y, cross.z);
+    const golden = Boolean(rep.shot?.golden);
+    const { points, mult } = goalPoints({ target, golden, streak: this.streak });
+    this.points += points;
+    this.streak += 1;
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
+    this.goals += 1;
+    if (target) this.targetsHit += 1;
+    if (golden) this.goldens += 1;
+    if (target) {
+      this.targets?.hit(target.id);
+      this.world?.brickFx?.targetBurst?.(target, { dirX: -rep.dir, text: `+${points}`, team: 'red', gold: target.kind === 'corner' || golden });
+    } else {
+      const at = { x: rep.dir * (HL + 0.2), y: cross.y, z: cross.z };
+      this.world?.brickFx?._pop?.(`+${points}`, at.x, at.y + 1, at.z, 'red');
+    }
+    this.world?.triggerCrowdExcitement?.(target ? 1.15 : 0.9);
+    this.hud?.call({ kind: target ? target.kind : 'goal', points, mult, golden, streak: this.streak });
+    this._end('goal');
+  }
+
+  _end(result) {
+    const rep = this.rep;
+    if (!rep || rep.stage === 'over') return;
+    rep.stage = 'over';
+    rep.t = 0;
+    rep.result = result;
+    if (result !== 'goal' && result !== 'foul') {
+      if (this.streak >= 2) this.hud?.call({ kind: 'streak_end', streak: this.streak });
+      this.streak = 0;
+    }
+    if (result !== 'goal') this.hud?.call({ kind: result });
+  }
+
+  _finish() {
+    if (this.state === 'finished') return;
+    this.state = 'finished';
+    const prevBest = this.best[this.drill] || 0;
+    const record = this.points > prevBest;
+    if (record) {
+      this.best[this.drill] = this.points;
+      writeBest(this.best);
+    }
+    this.engine.input?.setInMatch?.(false); // the pad's buttons work the end card (main.js handleUiNav)
+    const result = { ...this._view(), record, prevBest };
+    this.hud?.showResults(result);
+    this.onFinish?.(result);
+  }
+
+  _view() {
+    return {
+      drill: this.drill,
+      state: this.state,
+      timeLeft: this.timeLeft,
+      points: this.points,
+      streak: this.streak,
+      mult: 1 + T.STREAK_STEP * Math.min(this.streak, T.STREAK_MAX),
+      bestStreak: this.bestStreak,
+      goals: this.goals,
+      goes: this.goes,
+      shots: this.shots,
+      targetsHit: this.targetsHit,
+      feints: this.feints,
+      goldens: this.goldens,
+      best: this.best[this.drill] || 0,
+      readyLeft: Math.max(0, T.READY_SEC - this.readyT),
+    };
+  }
+
+  dispose() {
+    this.stop();
+    if (typeof window !== 'undefined' && window.__training === this) delete window.__training;
+  }
+}

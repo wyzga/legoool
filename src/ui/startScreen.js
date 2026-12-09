@@ -64,6 +64,14 @@ const MENU_ITEMS = [
     disabled: false,
   },
   {
+    id: 'training',
+    label: t('TRENING'),
+    kicker: t('Solo'),
+    sub: t('60 sekund na Reymonta · rzuty wolne, złote woleje i zwody 1 na 1 · klocki w okienkach i rekordy'),
+    icon: 'ball',
+    disabled: false,
+  },
+  {
     id: 'online',
     label: t('GRA ONLINE'),
     kicker: t('Multiplayer'),
@@ -108,6 +116,12 @@ const TILE_ICONS = {
     'tower',
     `<path ${W} d="M10 5h7.5v5h3.5V5h6v5h3.5V5H38v13l-3 3v24H13V21l-3-3Z"/>`,
     `<path ${K} d="M19 45V37a5 5 0 0 1 10 0v8ZM24 19.5L25.37 23.2L29.32 23.37L26.23 25.83L27.29 29.63L24 27.45L20.71 29.63L21.77 25.83L18.68 23.37L22.63 23.2Z"/><path ${KS} d="M13 18h22"/>`
+  ),
+  // a training cone with a ball beside it
+  training: tileSvg(
+    'cone',
+    `<path ${W} d="M17 6h8l9 30H8Z"/><path ${W} d="M3 36h36v6H3Z"/><circle cx="40" cy="31" r="7" ${W}/>`,
+    `<path ${K} d="M14.2 16h13.6l1.5 5H12.7ZM11.2 26h19.6l1.5 5H9.7Z"/><path ${K} d="M40 27.2l3 2.2-1.15 3.5h-3.7L37 29.4Z"/>`
   ),
   // the world: a globe with its grid cut in
   online: tileSvg(
@@ -196,6 +210,7 @@ export class StartScreen {
     {
       onFriendly,
       onFortress,
+      onTraining = null,
       onOnline,
       onToggleMute,
       muted = false,
@@ -207,6 +222,7 @@ export class StartScreen {
     this.parent = parent;
     this.onFriendly = onFriendly;
     this.onFortress = onFortress;
+    this.onTraining = onTraining;
     this.onOnline = onOnline;
     this.onToggleMute = onToggleMute;
     this.muted = Boolean(muted);
@@ -497,6 +513,8 @@ export class StartScreen {
       this.onFriendly?.();
     } else if (id === 'fortress') {
       this.onFortress?.();
+    } else if (id === 'training') {
+      this.onTraining?.();
     } else if (id === 'online') {
       this.onOnline?.();
     } else if (id === 'rules') {

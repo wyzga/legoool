@@ -8,6 +8,7 @@ const MODES = ['broadcast', 'action', 'tactical', 'pitch'];
 export const MATCH_CAMERA_SIDE = -1;
 
 const MATCH_FOV = 44;
+const TENSION_ZOOM_RATE = 1.4; // 1/s: the close-finish push in eases over ~1.5 s (closingTension.js)
 const GLIDE_OUT_SEC = 1.1; // setCinematic(null, { glide: true }): ease out of the film pose over this
 // Camera kick when a shot is struck (StadiumCameraController._updateShotKick)
 const SHOT_KICK = Object.freeze({
@@ -66,6 +67,59 @@ function springTo(s, target, omega, dt) {
   s.v = (s.v - omega * t1) * e;
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// POWTÓRKA: the angles the viewer can pick during a goal replay (C / the pad's camera button / the on-screen
+// button; game/replay.js). 'auto' keeps the replay's own TV cut (stand -> behind the net -> slow motion).
+// 'tv' and 'behind' are the replay's own angles held for the whole replay; 'post' and 'ball' are worked out
+// here by replayAngle().
+// ---------------------------------------------------------------------------------------------------------
+export const REPLAY_CAMERAS = Object.freeze(['auto', 'tv', 'behind', 'post', 'ball']);
+
+export const REPLAY_ANGLE_TUNING = Object.freeze({
+  POST_HEIGHT: 0.38, // the lens at the foot of the post, just inside the pitch
+  POST_IN: 0.35, // in front of the goal line
+  POST_OUT: 0.55, // beyond the post, out from the goal mouth
+  POST_FOV: [24, 62],
+  BALL_BACK: 4.6, // behind the ball (towards its own half) …
+  BALL_SIDE: 2.2, // … a little to the broadcast side …
+  BALL_HEIGHT: 1.9, // … at a minifig's head height
+  BALL_LEAD: 1.6, // looks this far ahead of the ball, towards the goal
+  BALL_FOV: 36,
+});
+
+/**
+ * One of the viewer-picked replay angles that is not one of the replay's own ('post' | 'ball').
+ * ctx: { look: {x,y,z} (the eased play head), ball: {x,y,z}, sign (the goal being attacked: ±1), goalPos: {x,y,z},
+ * side (broadcast side: ±1), aspect, halfLength, halfWidth, goalHalfWidth }. Writes outPos / outLook (THREE.Vector3)
+ * and returns { fov, rate } or null for a mode it does not draw.
+ */
+export function replayAngle(mode, ctx, outPos, outLook) {
+  const A = REPLAY_ANGLE_TUNING;
+  const { look, ball, sign, goalPos, side = -1, aspect = 16 / 9, halfLength: HL, halfWidth: HW, goalHalfWidth: GHW } = ctx;
+  if (mode === 'post') {
+    // the post the ball went in further from: the view goes across the goal mouth and out to the play
+    const pz = (goalPos.z >= 0 ? -1 : 1) * (GHW + A.POST_OUT);
+    outPos.set(sign * (HL - A.POST_IN), A.POST_HEIGHT, pz);
+    // never look back over the goal line
+    const lx = sign > 0 ? Math.min(look.x, HL - 1.2) : Math.max(look.x, -HL + 1.2);
+    outLook.set(lx, THREE.MathUtils.clamp(look.y * 0.7 + 0.45, 0.4, 3.2), look.z);
+    const d = Math.max(2, Math.hypot(outLook.x - outPos.x, outLook.z - outPos.z));
+    const width = 5 + 0.55 * d;
+    const hfov = 2 * Math.atan(width / 2 / d);
+    const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect)), A.POST_FOV[0], A.POST_FOV[1]);
+    return { fov, rate: 3.4 };
+  }
+  if (mode === 'ball') {
+    // over the shoulder of the play: behind the ball on its way to the goal, close, low
+    const bx = THREE.MathUtils.clamp(ball.x - sign * A.BALL_BACK, -HL - 2, HL + 2);
+    const bz = THREE.MathUtils.clamp(ball.z + side * A.BALL_SIDE, -HW - 2, HW + 2);
+    outPos.set(bx, Math.max(A.BALL_HEIGHT, ball.y * 0.6 + 1.2), bz);
+    outLook.set(ball.x + sign * A.BALL_LEAD, THREE.MathUtils.clamp(ball.y * 0.8 + 0.4, 0.4, 3.5), ball.z * 0.9 + goalPos.z * 0.1);
+    return { fov: A.BALL_FOV, rate: 5.5 };
+  }
+  return null;
+}
+
 export class StadiumCameraController {
   constructor(aspect = 16 / 9, { side = MATCH_CAMERA_SIDE } = {}) {
     this.camera = new THREE.PerspectiveCamera(MATCH_FOV, aspect, 0.25, 650);
@@ -110,6 +164,14 @@ export class StadiumCameraController {
     const sp = () => ({ x: 0, v: 0 });
     this._ps = { mx: sp(), mz: sp(), bx: sp(), bz: sp(), cx: sp(), cy: sp(), cz: sp(), lx: sp(), ly: sp(), lz: sp(), fov: sp() };
     this._pitchEntry = 0;
+    // KOŃCÓWKA NA STYKU: wanted FOV share to take off (0..~0.06) and the eased value in use
+    this.tensionZoom = 0;
+    this._tz = 0;
+  }
+
+  /** KOŃCÓWKA NA STYKU (game/closingTension.js): narrow the match FOV by this share (eased, 0 = off). */
+  setTensionZoom(k) {
+    this.tensionZoom = Math.min(0.08, Math.max(0, Number(k) || 0));
   }
 
   /** fn(matchState, dt) -> { pos, look, posRate?, lookRate? } | null frames the match camera; null = off. */
@@ -481,6 +543,11 @@ export class StadiumCameraController {
       if (go.t >= GLIDE_OUT_SEC || this.snapNext || this.cinematic) this._glideOut = null;
       else baseFov = THREE.MathUtils.lerp(go.fov, baseFov, THREE.MathUtils.smootherstep(go.t, 0, GLIDE_OUT_SEC));
     }
+    // KOŃCÓWKA NA STYKU (game/closingTension.js): a slow, slight push in while a close finish is played out in
+    // a penalty area (the lens only: the screen basis, the input and the match never see it)
+    const tzWant = this.draftMode ? 0 : this.tensionZoom;
+    this._tz += (tzWant - this._tz) * (1 - Math.exp(-TENSION_ZOOM_RATE * step));
+    if (this._tz > 1e-4) baseFov *= 1 - this._tz;
     this._baseFov = baseFov;
     const fov = baseFov - this.kick.punch;
     if (Math.abs(fov - this.camera.fov) > 1e-3) {

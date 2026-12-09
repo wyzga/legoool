@@ -784,3 +784,171 @@ body.is-touch #hud-layer .hud-fulltime .ms-portrait > .lm-canvas.is-clickable {
 .ms-lineup tr.is-sub-off {
   opacity: 0.62;
 }
+
+/* --------------------------------------------------------------------------
+   MAPA STRZAŁÓW (tab 3, src/ui/matchTracker.js) + the player of the match's title
+   goal = green, post / bar = amber, keeper's save = white, miss / blocked = hollow
+   -------------------------------------------------------------------------- */
+.ms-motm-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 4px;
+}
+
+.ms-motm-title-name {
+  padding: 3px 8px 2px;
+  font-size: 15px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 68%;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink-950);
+  background: var(--amber);
+}
+
+.ms-motm-title-why {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.msm-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 210px);
+  gap: 14px 18px;
+  align-items: center;
+  padding-top: 12px;
+}
+
+.msm-pitch {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 260px;
+}
+
+.msm-grass { fill: #1c6b3a; stroke: rgba(255, 255, 255, 0.7); stroke-width: 0.28; }
+.msm-line,
+.msm-line-c,
+.msm-box { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.22; }
+.msm-spot { fill: rgba(255, 255, 255, 0.7); }
+.msm-net { stroke: #fff; stroke-width: 0.22; fill: rgba(255, 255, 255, 0.18); }
+
+.msm-dir {
+  font: 800 2.1px var(--font);
+  text-anchor: middle;
+  letter-spacing: 0.1px;
+  fill: rgba(255, 255, 255, 0.55);
+}
+
+.msm-shot { stroke-width: 0.3; }
+.msm-shot.msm-goal { fill: var(--ok); stroke: #fff; }
+.msm-shot.msm-woodwork { fill: var(--amber); stroke: var(--ink-950); }
+.msm-shot.msm-save { fill: #fff; stroke: var(--ink-950); }
+.msm-shot.msm-miss { fill: rgba(4, 12, 29, 0.35); stroke: rgba(255, 255, 255, 0.85); stroke-width: 0.26; }
+.msm-golden { fill: none; stroke: #ffd34d; stroke-width: 0.3; stroke-dasharray: 0.5 0.35; }
+
+.msm-legend {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.msm-legend li {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.msm-key {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+.msm-key.msm-goal { background: var(--ok); border-color: #fff; }
+.msm-key.msm-woodwork { background: var(--amber); }
+.msm-key.msm-save { background: #fff; }
+.msm-key.msm-miss { border-color: rgba(255, 255, 255, 0.85); }
+
+.msm-key-n {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.msm-n-red { color: var(--red-ink); }
+.msm-n-blue { color: var(--blue-ink); }
+
+.msm-streak {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.msm-streak-label {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.msm-streak-vals {
+  display: flex;
+  gap: 10px;
+  font-size: 26px;
+  font-weight: 900;
+  font-stretch: 62%;
+  font-variant-numeric: tabular-nums;
+}
+
+.msm-empty {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  color: var(--text-3);
+}
+
+.ms-panel.is-revealing .msm-shot,
+.ms-panel.is-revealing .msm-golden {
+  animation: msmPop 0.36s var(--ease-out) backwards;
+  animation-delay: calc(0.1s + var(--i, 0) * 0.035s);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes msmPop {
+  from { opacity: 0; transform: scale(0.2); }
+}
+
+@media (max-width: 720px) {
+  .msm-wrap {
+    grid-template-columns: 1fr;
+  }
+
+  .msm-pitch {
+    max-height: 200px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-panel.is-revealing .msm-shot,
+  .ms-panel.is-revealing .msm-golden {
+    animation: none;
+  }
+}

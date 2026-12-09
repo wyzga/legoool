@@ -677,9 +677,21 @@ export class LegoNightWorld {
     if (!silent) this.ballVisual.triggerGoalBurst(team, pos);
     // a Wisła goal (every goal in the friendly, only ours in Twierdza): CO2 cannons behind that goal
     if (!silent) this.pyro.co2Jets(pos.x);
-    if (!silent) this.lightShow?.goal(team);
     this.cameraController.triggerGoalFocus(pos);
-    if (!silent) this.postfx?.pulse('goal');
+    if (silent) return;
+    // the light show (strong devices): at night the floodlights sag for a split second first, and the lens
+    // flash lands with the burst (lightShow.js PRZYGASZENIE); elsewhere the flash comes at once
+    const flash = () => this.postfx?.pulse('goal');
+    if (this.lightShow) this.lightShow.goal(team, { night: this.dayLight?.day ? this.dayLight.lampK ?? 0 : 1, onBurst: flash });
+    else flash();
+  }
+
+  /**
+   * STRZELEC NA BANDACH: the goal just triggered also scrolls its scorer round the LED ring (ledBoards.js).
+   * @param {{ team: string, num?: string|number, name?: string, minute?: number|null, own?: boolean }} info
+   */
+  showGoalScorer(info) {
+    return Boolean(this.stadium?.ledBoards?.setScorer?.(info));
   }
 
   triggerPostFx(pos) {

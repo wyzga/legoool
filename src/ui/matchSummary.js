@@ -21,6 +21,16 @@ const TABS = [
   { key: 'stats', label: t('Statystyki') },
   { key: 'ratings', label: t('Oceny') },
 ];
+// MAPA STRZAŁÓW (src/ui/matchTracker.js getAnalysis): only when the page tracked the match
+const SHOTS_TAB = { key: 'shots', label: t('Mapa strzałów') };
+const SHOT_OUTCOMES = [
+  { key: 'goal', label: t('Gol') },
+  { key: 'woodwork', label: t('Słupek / poprzeczka') },
+  { key: 'save', label: t('Obroniony') },
+  { key: 'miss', label: t('Niecelny / zablokowany') },
+];
+// pitch in the map's units (constants.js PITCH: 60 × 38, goal 7.6 wide, box 10.5 deep × 19 wide)
+const MAP = { HL: 30, HW: 19, GW: 3.8, BOX_D: 10.5, BOX_W: 9.5, SIX_D: 3.6, SIX_W: 5.6, R: 5.2 };
 
 const reducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
@@ -197,16 +207,92 @@ function renderMotm(sum) {
             <span class="ms-motm-rating-label">${t('ocena')}</span>
           </div>
           ${stats ? `<ul class="ms-motm-stats">${stats}</ul>` : ''}
+          ${renderMvpTitle(sum.analysis?.mvpTitle)}
         </div>
       </div>
     </section>`;
+}
+
+function renderMvpTitle(title) {
+  if (!title?.title) return '';
+  return `<div class="ms-motm-title"><span class="ms-motm-title-name">${escapeHtml(title.title)}</span>${
+    title.why ? `<span class="ms-motm-title-why">${escapeHtml(title.why)}</span>` : ''
+  }</div>`;
+}
+
+const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** The shot map: the whole pitch, red attacking right, blue left; a dot per shot, coloured by how it ended. */
+function renderShotMap(sum) {
+  const a = sum.analysis || {};
+  const shots = Array.isArray(a.shots) ? a.shots : [];
+  const { HL, HW, GW, BOX_D, BOX_W, SIX_D, SIX_W, R } = MAP;
+  const goalMouth = (dir) => {
+    const gx = dir * HL;
+    return `
+      <rect class="msm-box" x="${dir > 0 ? gx - BOX_D : gx}" y="${-BOX_W}" width="${BOX_D}" height="${BOX_W * 2}" />
+      <rect class="msm-box" x="${dir > 0 ? gx - SIX_D : gx}" y="${-SIX_W}" width="${SIX_D}" height="${SIX_W * 2}" />
+      <circle class="msm-spot" cx="${gx - dir * 7.4}" cy="0" r="0.32" />
+      <rect class="msm-net msm-net-${dir > 0 ? 'red' : 'blue'}" x="${dir > 0 ? gx : gx - 1.6}" y="${-GW}" width="1.6" height="${GW * 2}" />`;
+  };
+  const counts = { red: {}, blue: {} };
+  const dots = shots
+    .map((s, i) => {
+      const team = s.team === 'blue' ? 'blue' : 'red';
+      const outcome = SHOT_OUTCOMES.some((o) => o.key === s.outcome) ? s.outcome : 'miss';
+      counts[team][outcome] = (counts[team][outcome] || 0) + 1;
+      // folded so the shooter attacks +X: red drawn as is, blue turned round to attack left
+      const k = team === 'red' ? 1 : -1;
+      const x = Math.max(-HL - 1, Math.min(HL + 1, fin(s.x) * k));
+      const z = Math.max(-HW, Math.min(HW, fin(s.z) * k));
+      const r = outcome === 'goal' ? 1.15 : 0.9;
+      const ring = s.golden ? `<circle class="msm-golden" cx="${x.toFixed(1)}" cy="${z.toFixed(1)}" r="${(r + 0.6).toFixed(2)}" />` : '';
+      return `${ring}<circle class="msm-shot msm-${outcome} msm-team-${team}" cx="${x.toFixed(1)}" cy="${z.toFixed(1)}" r="${r}" style="--i:${i}" />`;
+    })
+    .join('');
+  const legend = SHOT_OUTCOMES.map(
+    (o) => `<li><span class="msm-key msm-${o.key}" aria-hidden="true"></span>${o.label}<span class="msm-key-n"><b class="msm-n-red">${int(
+      counts.red[o.key]
+    )}</b>–<b class="msm-n-blue">${int(counts.blue[o.key])}</b></span></li>`
+  ).join('');
+  const streak = a.streak || {};
+  const map = `
+    <svg class="msm-pitch" viewBox="${-HL - 2.4} ${-HW - 1.2} ${HL * 2 + 4.8} ${HW * 2 + 2.4}" role="img"
+      aria-label="${escapeHtml(
+        t('Mapa strzałów: {red} {r}, {blue} {b}', {
+          red: TEAM_NAMES.red.full,
+          blue: TEAM_NAMES.blue.full,
+          r: shots.filter((s) => s.team !== 'blue').length,
+          b: shots.filter((s) => s.team === 'blue').length,
+        })
+      )}">
+      <rect class="msm-grass" x="${-HL}" y="${-HW}" width="${HL * 2}" height="${HW * 2}" />
+      <line class="msm-line" x1="0" y1="${-HW}" x2="0" y2="${HW}" />
+      <circle class="msm-line-c" cx="0" cy="0" r="${R}" />
+      ${goalMouth(1)}${goalMouth(-1)}
+      <text class="msm-dir msm-dir-red" x="${HL * 0.5}" y="${HW - 1.6}">${escapeHtml(TEAM_NAMES.red.code || '')} →</text>
+      <text class="msm-dir msm-dir-blue" x="${-HL * 0.5}" y="${HW - 1.6}">← ${escapeHtml(TEAM_NAMES.blue.code || '')}</text>
+      ${dots}
+    </svg>`;
+  return `
+    <div class="msm-wrap">
+      ${shots.length ? map : `<p class="msm-empty">${t('W tym meczu nie padł żaden strzał.')}</p>`}
+      <div class="msm-side">
+        <ul class="msm-legend">${legend}</ul>
+        <div class="msm-streak">
+          <span class="msm-streak-label">${t('Najdłuższa Krakoska piłka')}<span class="ms-sub">${t('podania z rzędu')}</span></span>
+          <span class="msm-streak-vals"><b class="msm-n-red">${int(streak.red)}</b><b class="msm-n-blue">${int(streak.blue)}</b></span>
+        </div>
+      </div>
+    </div>`;
 }
 
 /** HTML for the full-time card body (between the scorers and the buttons). */
 export function renderMatchSummary(sum) {
   if (!sum) return '';
   const motmId = sum.motm?.id;
-  const tabs = TABS.map(
+  const tabList = sum.analysis ? [...TABS, SHOTS_TAB] : TABS;
+  const tabs = tabList.map(
     (t, i) => `
       <button type="button" class="modal-btn ms-tab" role="tab" id="ms-tab-${t.key}" data-ms-tab="${t.key}"
         aria-selected="${i === 0}" aria-controls="ms-panel-${t.key}" tabindex="${i === 0 ? 0 : -1}">${t.label}</button>`
@@ -220,6 +306,11 @@ export function renderMatchSummary(sum) {
         <div class="ms-panel" role="tabpanel" id="ms-panel-ratings" aria-labelledby="ms-tab-ratings" hidden>
           <div class="ms-lineups">${renderLineup(sum, 'red', motmId)}${renderLineup(sum, 'blue', motmId)}</div>
         </div>
+        ${
+          sum.analysis
+            ? `<div class="ms-panel" role="tabpanel" id="ms-panel-shots" aria-labelledby="ms-tab-shots" hidden>${renderShotMap(sum)}</div>`
+            : ''
+        }
       </div>
     </div>`;
 }

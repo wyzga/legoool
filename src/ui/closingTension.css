@@ -1,0 +1,81 @@
+/* KOŃCÓWKA NA STYKU (game/closingTension.js): a dark vignette breathing at the screen edges in a close finish.
+   Two layers: the steady edge (opacity from --tension, a slow breath) and a beat (one throb per heartbeat,
+   restarted from matchHud.pulseTension). Pointer events never: it is a picture, not a panel. */
+.hud-tension {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  --tension: 0;
+  --tension-box: 0;
+  background: radial-gradient(
+    ellipse 78% 72% at 50% 52%,
+    rgba(0, 0, 0, 0) 58%,
+    rgba(40, 0, 6, calc(0.32 + 0.18 * var(--tension-box))) 84%,
+    rgba(10, 0, 2, calc(0.62 + 0.2 * var(--tension-box))) 100%
+  );
+}
+
+.hud-tension.is-on {
+  opacity: calc(var(--tension) * 0.85);
+  animation: hud-tension-breathe 2.6s ease-in-out infinite;
+}
+
+.hud-tension.is-still {
+  animation: none;
+}
+
+.hud-tension-beat {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse 80% 75% at 50% 52%, rgba(0, 0, 0, 0) 66%, rgba(150, 8, 24, 0.5) 100%);
+  --beat-k: 0.6;
+}
+
+.hud-tension-beat.is-beat {
+  animation: hud-tension-beat 0.62s ease-out 1;
+}
+
+@keyframes hud-tension-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.035);
+  }
+}
+
+@keyframes hud-tension-beat {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: calc(0.75 * var(--beat-k));
+  }
+  30% {
+    opacity: calc(0.2 * var(--beat-k));
+  }
+  42% {
+    opacity: calc(0.5 * var(--beat-k));
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* replays, the pause menu and the full-time card own the screen: no vignette over them */
+body.replay-on .hud-tension,
+body.match-paused .hud-tension {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-tension.is-on,
+  .hud-tension-beat.is-beat {
+    animation: none;
+  }
+}

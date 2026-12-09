@@ -1,0 +1,494 @@
+/* ==========================================================================
+   TRENING (ui/trainingHud.js): drill tabs, clock / points / streak / record board, calls, countdown, end card.
+   Broadcast tokens from styles.css: navy ink panels, Wisła red, Archivo condensed italic, the one --cut slant.
+   ========================================================================== */
+
+.tr-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 34; /* over the match HUD (its pause menu sits above: z 40+) */
+  pointer-events: none;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  color: var(--white, #fff);
+}
+
+.tr-layer[hidden] {
+  display: none;
+}
+
+/* the match HUD's match-only parts step aside while training */
+body.training-on .scorebug,
+body.training-on .sb-shootout,
+body.training-on .hud-minimap-wrap,
+body.training-on [data-action='tactic'],
+body.training-on .pause-score,
+body.training-on .pause-meta {
+  display: none !important;
+}
+
+/* --- top: kicker, tabs, the board ------------------------------------------ */
+.tr-top {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(720px, calc(100vw - 32px));
+}
+
+.tr-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px 2px;
+  font-size: 12px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: var(--red, #c8102e);
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+}
+
+.tr-kicker svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tr-tabs {
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.tr-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-2, #b4c1d9);
+  background: rgba(4, 12, 29, 0.78);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tr-tab:hover {
+  color: var(--white, #fff);
+  background: var(--ink-700, #153266);
+}
+
+.tr-tab[aria-selected='true'] {
+  color: var(--ink, #0a1f44);
+  background: var(--white, #fff);
+}
+
+.tr-tab-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+  font-style: normal;
+  border: 1px solid currentColor;
+  opacity: 0.75;
+}
+
+.tr-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  background: rgba(4, 12, 29, 0.84);
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.35));
+}
+
+.tr-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 8px 7px;
+}
+
+.tr-cell + .tr-cell {
+  border-left: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+}
+
+.tr-k {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3, #8192b3);
+}
+
+.tr-cell b {
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tr-time.is-low b {
+  color: var(--red-ink, #ff6b7e);
+  animation: trTick 1s steps(2, jump-none) infinite;
+}
+
+.tr-streak.is-hot b {
+  color: var(--amber, #f5b833);
+}
+
+.tr-best b {
+  color: var(--text-2, #b4c1d9);
+}
+
+@keyframes trTick {
+  50% { opacity: 0.55; }
+}
+
+/* --- the drill's hint (fades after a few seconds) -------------------------- */
+.tr-hint {
+  position: absolute;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: min(640px, calc(100vw - 32px));
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  background: rgba(4, 12, 29, 0.78);
+  transition: opacity 0.6s ease;
+}
+
+.tr-hint.is-faded {
+  opacity: 0;
+}
+
+/* --- the call after a go ---------------------------------------------------- */
+.tr-call {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transform: translate(-50%, -50%) scale(0.9);
+  opacity: 0;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.18s ease, transform 0.3s var(--ease-out, ease-out);
+}
+
+.tr-call.is-on {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.tr-call-pts {
+  font-size: clamp(44px, 7vw, 84px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 0.9;
+  color: var(--white, #fff);
+}
+
+.tr-call.is-corner .tr-call-pts {
+  color: #ffd34d;
+}
+
+.tr-call-word {
+  padding: 3px 14px 2px;
+  font-size: clamp(18px, 2.4vw, 26px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--red, #c8102e);
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+}
+
+.tr-call.is-bad .tr-call-word {
+  background: rgba(4, 12, 29, 0.85);
+  color: var(--text-2, #b4c1d9);
+}
+
+.tr-call-tag {
+  padding: 2px 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(4, 12, 29, 0.85);
+}
+
+.tr-call-tag.is-gold {
+  color: var(--ink-950, #040c1d);
+  background: #ffd34d;
+}
+
+/* --- 3 · 2 · 1 · Start! ------------------------------------------------------ */
+.tr-count {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  width: 1px;
+  height: 1px;
+}
+
+.tr-count span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(64px, 12vw, 140px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  white-space: nowrap;
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+}
+
+.tr-count span.is-go {
+  font-size: clamp(44px, 8vw, 96px);
+  color: #ffd34d;
+  text-transform: uppercase;
+}
+
+.tr-count.is-on span {
+  animation: trCount calc(var(--dur, 1.6s) / 3) var(--ease-out, ease-out) backwards;
+}
+
+.tr-count.is-on span:nth-child(1) { animation-delay: 0s; }
+.tr-count.is-on span:nth-child(2) { animation-delay: calc(var(--dur, 1.6s) / 3); }
+.tr-count.is-on span:nth-child(3) { animation-delay: calc(var(--dur, 1.6s) * 2 / 3); }
+.tr-count.is-on span:nth-child(4) { animation: trGo 0.9s var(--ease-out, ease-out) var(--dur, 1.6s) backwards; }
+
+@keyframes trCount {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.5); }
+  25% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.92); }
+}
+
+@keyframes trGo {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.3); }
+  20% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.04); }
+}
+
+/* --- the end card ------------------------------------------------------------ */
+.tr-results {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(4, 12, 29, 0.55);
+  pointer-events: auto;
+}
+
+.tr-results[hidden] {
+  display: none;
+}
+
+.tr-layer.is-done .tr-hint,
+.tr-layer.is-done .tr-call {
+  display: none;
+}
+
+.tr-card {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 26px 26px 20px;
+  background: var(--ink, #0a1f44);
+  border-top: 4px solid var(--red, #c8102e);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  animation: trCardIn 0.38s var(--ease-out, ease-out) backwards;
+}
+
+@keyframes trCardIn {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+.tr-card-tab {
+  position: absolute;
+  top: -4px;
+  left: 18px;
+  transform: translateY(-100%);
+  padding: 3px 12px 2px;
+  font-size: 12px;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: var(--red, #c8102e);
+}
+
+.tr-card-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  text-transform: uppercase;
+}
+
+.tr-card-points {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.tr-card-points b {
+  font-size: 72px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tr-card-points span {
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3, #8192b3);
+}
+
+.tr-card-best {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2, #b4c1d9);
+}
+
+.tr-card-best.is-record {
+  color: #ffd34d;
+}
+
+.tr-card-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 18px;
+  margin: 14px 0 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+}
+
+.tr-card-stats div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.tr-card-stats dt {
+  color: var(--text-3, #8192b3);
+}
+
+.tr-card-stats dd {
+  margin: 0;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tr-card-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.tr-card-actions .modal-btn {
+  justify-content: flex-start;
+}
+
+.tr-keys {
+  display: inline-flex;
+  margin-left: auto;
+}
+
+/* --- phones ------------------------------------------------------------------ */
+@media (max-width: 760px), (max-height: 500px) {
+  .tr-top {
+    top: max(6px, env(safe-area-inset-top));
+    gap: 4px;
+  }
+
+  .tr-kicker {
+    display: none;
+  }
+
+  .tr-tab {
+    height: 28px;
+    padding: 0 9px 0 7px;
+    font-size: 12px;
+  }
+
+  .tr-tab-key {
+    display: none;
+  }
+
+  .tr-cell {
+    padding: 4px 4px 5px;
+  }
+
+  .tr-cell b {
+    font-size: 22px;
+  }
+
+  .tr-k {
+    font-size: 9px;
+  }
+
+  .tr-hint {
+    bottom: auto;
+    top: calc(max(6px, env(safe-area-inset-top)) + 96px);
+    font-size: 13px;
+  }
+
+  .tr-card {
+    padding: 20px 18px 16px;
+  }
+
+  .tr-card-points b {
+    font-size: 56px;
+  }
+
+  .tr-keys {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tr-time.is-low b,
+  .tr-count.is-on span,
+  .tr-card {
+    animation: none !important;
+  }
+
+  .tr-count.is-on span {
+    opacity: 0;
+  }
+
+  .tr-call {
+    transition: opacity 0.18s ease;
+  }
+}

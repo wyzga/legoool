@@ -5,7 +5,9 @@
 //                   switch on and sweep the air over the bowl in red, white and blue (~8 s); the
 //                   floodlights strobe and swell; bands of red, white and blue light chase each other
 //                   round the stands (the stand shader, sectorLamps.js); a storm of camera flashes
-//                   runs through the crowd
+//                   runs through the crowd. At night it starts with a blackout beat (DIP_SEC): the
+//                   floodlights sag for a split second (cones, lamp heads and the key light), then the show
+//                   explodes; goal(team, { night, onBurst }) calls onBurst at that moment (the lens flash)
 //   camera flashes  all match long a phone or a camera fires somewhere in the stands; more of them before a
 //                   set piece and at the kick-off. Each one is a few HDR pixels for a tenth of a second, so
 //                   the lens package (postfx.js) turns it into a small star with a streak
@@ -39,6 +41,11 @@ export const LIGHT_SHOW = {
   RATE_KICKOFF: 9,
   RATE_GOAL: 110, // right after the goal, fading over the show
   DAY_K: 0.12, // share of all of it in daylight (flashes are for the dark)
+  // PRZYGASZENIE: at night the floodlights sag for a split second right before the show bursts
+  DIP_SEC: 0.36, // blackout beat before the show (scene time)
+  DIP_CONE: 0.12, // floodlight cone gain at the bottom of the dip
+  DIP_LAMP: -0.75, // lamp-head swell at the bottom (negative: the heads shrink)
+  DIP_KEY: 0.4, // key light intensity share at the bottom
 };
 
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -162,6 +169,9 @@ export class LightShow {
     this.enabled = true;
     this.time = 0;
     this._goalAt = -1e9;
+    this._dipAt = -1e9; // PRZYGASZENIE: start of the blackout beat (the show bursts at _goalAt)
+    this._onBurst = null;
+    this._keyBase = null; // the key light's own intensity while the dip holds it down
     this._flashAcc = 0;
     this._slot = 0;
     this._rngState = 20260;
@@ -221,10 +231,21 @@ export class LightShow {
     return this._rngState / 4294967296;
   }
 
-  /** A goal worth celebrating: beams, floodlight strobe and a storm of flashes. */
-  goal(team = 'red') {
-    if (!this.enabled) return;
-    this._goalAt = this.time;
+  /**
+   * A goal worth celebrating: beams, floodlight strobe and a storm of flashes. At night (night > 0.5) the
+   * floodlights first sag for DIP_SEC and the show bursts after it; onBurst() is called at the burst (at once
+   * when there is no dip). Returns true when the burst is deferred.
+   */
+  goal(team = 'red', { night = 1, onBurst = null } = {}) {
+    if (!this.enabled) {
+      onBurst?.();
+      return false;
+    }
+    const dip = night > 0.5 ? LIGHT_SHOW.DIP_SEC : 0;
+    this._dipAt = dip > 0 ? this.time : -1e9;
+    this._goalAt = this.time + dip;
+    this._onBurst = dip > 0 ? onBurst : null;
+    if (!dip) onBurst?.();
     this._lead = team === 'blue' ? 2 : 0;
     const L = LIGHT_SHOW;
     // the scorers' colour leads: red-white-blue for the reds, blue-white-red for the blues
@@ -239,6 +260,8 @@ export class LightShow {
 
   reset() {
     this._goalAt = -1e9;
+    this._dipAt = -1e9;
+    this._onBurst = null;
     this._flashAcc = 0;
     this._flashT0.array.fill(-1e6);
     this._flashT0.needsUpdate = true;
@@ -255,6 +278,33 @@ export class LightShow {
     const st = this.getStadium();
     if (st?.coneMat?.uniforms?.uGain) st.coneMat.uniforms.uGain.value = 1;
     if (st) st.lampSurge = 0;
+    this._setKeyDip(st, 0);
+    if (this._onBurst) {
+      const fn = this._onBurst;
+      this._onBurst = null;
+      fn();
+    }
+  }
+
+  /**
+   * PRZYGASZENIE: the pitch's real lights — the key light and the floodlight spots — sag to DIP_KEY of their
+   * own intensity at d = 1 (their own values are kept and put back the moment the dip ends).
+   */
+  _setKeyDip(st, d) {
+    const lights = st ? [st.keyLight, ...(st.pitchSpots || [])].filter(Boolean) : [];
+    if (!lights.length) return;
+    if (d > 0.001) {
+      if (!this._keyBase) this._keyBase = lights.map((l) => l.intensity);
+      const k = 1 - (1 - LIGHT_SHOW.DIP_KEY) * d;
+      lights.forEach((l, i) => {
+        if (this._keyBase[i] != null) l.intensity = this._keyBase[i] * k;
+      });
+    } else if (this._keyBase) {
+      lights.forEach((l, i) => {
+        if (this._keyBase[i] != null) l.intensity = this._keyBase[i];
+      });
+      this._keyBase = null;
+    }
   }
 
   _spawnFlash() {
@@ -312,13 +362,30 @@ export class LightShow {
       b.head.material.opacity = 1;
     }
 
+    // --- PRZYGASZENIE: the blackout beat before the show (sags fast, holds, the show snaps it back)
+    const td = this.time - this._dipAt;
+    const dipLen = this._goalAt - this._dipAt;
+    const dip = td >= 0 && td < dipLen ? THREE.MathUtils.smoothstep(td, 0, Math.min(0.1, dipLen * 0.4)) : 0;
+    if (this._onBurst && t >= 0) {
+      const fn = this._onBurst;
+      this._onBurst = null;
+      fn(); // the lens flash lands with the burst
+    }
+
     // --- floodlights: stronger shafts all match long, a strobe and a swell on a goal
     const st = this.getStadium();
     if (st) {
       const strobe = show && t < 0.9 ? 0.5 + 0.5 * Math.sign(Math.sin(t * 44)) : 1;
       const surge = show ? env * (0.6 + 0.4 * Math.sin(t * 5.2) ** 2) : 0;
-      if (st.coneMat?.uniforms?.uGain) st.coneMat.uniforms.uGain.value = (L.LAMP_STEADY + L.LAMP_SURGE * surge) * (show && t < 0.9 ? 0.35 + 0.65 * strobe : 1);
-      st.lampSurge = surge * (show && t < 0.9 ? strobe : 1);
+      let gain = (L.LAMP_STEADY + L.LAMP_SURGE * surge) * (show && t < 0.9 ? 0.35 + 0.65 * strobe : 1);
+      let lamp = surge * (show && t < 0.9 ? strobe : 1);
+      if (dip > 0) {
+        gain = THREE.MathUtils.lerp(gain, L.DIP_CONE, dip);
+        lamp = THREE.MathUtils.lerp(lamp, L.DIP_LAMP, dip);
+      }
+      if (st.coneMat?.uniforms?.uGain) st.coneMat.uniforms.uGain.value = gain;
+      st.lampSurge = lamp;
+      this._setKeyDip(st, dip);
     }
 
     // --- the stands: colour bands running round the bowl

@@ -27,6 +27,11 @@ const MIME_CHOICES = [
   'video/webm',
 ];
 
+/** The best recording format this browser has (also the match reel's: highlightReel.js). */
+export function pickClipMime() {
+  return pickMime();
+}
+
 function pickMime() {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return null;
   return MIME_CHOICES.find((m) => MediaRecorder.isTypeSupported(m)) || null;

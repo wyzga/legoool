@@ -15,6 +15,7 @@ import {
 } from './playerHelpers.js';
 import { renderMatchSummary, mountMatchSummary } from './matchSummary.js';
 import { renderControlsTableHtml } from './controlsReference.js';
+import './closingTension.css';
 
 /** A count shown in HUD markup: only a real number gets in (online state is data from the network). */
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0);
@@ -173,6 +174,8 @@ export class MatchHud {
       getMatchSummary = null, // full-time stats / ratings (src/game/matchStats.js getSummary)
       hasGoalClip = null, // KLIP GOLA (game/goalClips.js): (scorer index) -> a clip of that goal exists
       onShareGoalClip = null, // (scorer index): share / download it
+      getHighlightReel = null, // SKRÓT MECZU (game/highlightReel.js): () => null | { ready } (ready = the file is made)
+      onHighlightReel = null, // make the reel / share the made one
       onFortressAction = null, // Twierdza Reymonta full-time buttons: ('next' | 'retry' | 'menu')
     }
   ) {
@@ -186,6 +189,8 @@ export class MatchHud {
     this._savedClips = new Set(); // goal indexes whose clip went to Downloads (the tick on the minute)
     this._savedNote = ''; // the line under the scorers (markClipSaved / showSavedNote)
     this.onShareGoalClip = onShareGoalClip;
+    this.getHighlightReel = typeof getHighlightReel === 'function' ? getHighlightReel : () => null;
+    this.onHighlightReel = onHighlightReel;
     this._summaryApi = null;
     this.getScreenBasis = typeof getScreenBasis === 'function' ? getScreenBasis : null;
     this.onToggleMute = onToggleMute;
@@ -335,6 +340,8 @@ export class MatchHud {
           </div>
         </div>
 
+        <div class="hud-tension" data-el="tension" aria-hidden="true"><i class="hud-tension-beat" data-el="tension-beat"></i></div>
+
         <div class="hud-modal-backdrop hud-pause hidden" data-el="pause-modal" role="dialog" aria-modal="true" aria-labelledby="hud-pause-title">
           <div class="pause-layout">
             <div class="pause-menu">
@@ -414,6 +421,7 @@ export class MatchHud {
     else if (action === 'resume') this.onResume?.();
     else if (action === 'rematch') this.onRematch?.();
     else if (action === 'share-clip') this.onShareGoalClip?.(Number(btn.dataset.clip));
+    else if (action === 'highlight-reel') this.onHighlightReel?.();
     else if (action === 'to-draft') {
       // Twierdza Reymonta / online: leaving a match in progress is a defeat (online: a walkover), ask first
       if ((this._fortress || this._online) && !this._lastFulltime) this._showForfeitConfirm(true);
@@ -498,7 +506,10 @@ export class MatchHud {
     }
     // pause menu: no restart from 0:0 in the fortress; "Zmień składy" leaves to the ladder
     this._els['pause-rematch']?.classList.toggle('hidden', Boolean(this._fortress || this._online));
-    set('pause-to-draft-label', this._fortress ? t('Przerwij mecz') : this._online ? t('Opuść mecz') : t('Zmień składy'));
+    set(
+      'pause-to-draft-label',
+      this._training ? t('Wyjdź z treningu') : this._fortress ? t('Przerwij mecz') : this._online ? t('Opuść mecz') : t('Zmień składy')
+    );
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
   }
 
@@ -856,6 +867,62 @@ export class MatchHud {
   }
 
   /**
+   * KOŃCÓWKA NA STYKU (game/closingTension.js): the breathing vignette at the screen edges. level 0..1 (eased by
+   * the caller), box 0..1 = the ball in a penalty area (darker, quicker breath), still = no breathing (LOW_END).
+   */
+  setTension(level, { box = 0, still = false } = {}) {
+    const el = this._els.tension;
+    if (!el) return;
+    const on = level > 0.01;
+    el.classList.toggle('is-on', on);
+    el.classList.toggle('is-still', Boolean(still));
+    el.style.setProperty('--tension', on ? level.toFixed(2) : '0');
+    el.style.setProperty('--tension-box', box.toFixed(2));
+  }
+
+  /** One heartbeat: the vignette's edge throbs once (a CSS animation restarted). */
+  pulseTension(box = 0) {
+    const el = this._els['tension-beat'];
+    if (!el || !this._els.tension?.classList.contains('is-on') || this._els.tension.classList.contains('is-still')) return;
+    el.classList.remove('is-beat');
+    void el.offsetWidth;
+    el.style.setProperty('--beat-k', (0.55 + 0.45 * box).toFixed(2));
+    el.classList.add('is-beat');
+  }
+
+  /**
+   * A setting toggle in the pause menu (like "Powtórki"): label + "wł." / "wył.", pad navigation included.
+   * Returns sync(on) to show the current state.
+   */
+  addPauseToggle({ action, iconName = 'sound', label, onToggle }) {
+    const actions = this._els['pause-actions'];
+    if (!actions) return () => {};
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'modal-btn replay-toggle';
+    btn.dataset.action = action;
+    btn.innerHTML = `${icon(iconName)}<span class="replay-toggle-label">${escapeHtml(label)}</span><span class="replay-toggle-state"></span>`;
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      onToggle?.();
+    });
+    actions.appendChild(btn);
+    const stateEl = btn.querySelector('.replay-toggle-state');
+    return (on) => {
+      btn.classList.toggle('is-off', !on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      stateEl.textContent = on ? t('wł.') : t('wył.');
+    };
+  }
+
+  /** TRENING (game/trainingMode.js): the pause menu leaves the training instead of going to the squads. */
+  setTraining(on) {
+    this._training = Boolean(on);
+    this.applyTeamIdentity();
+  }
+
+  /** SKRÓT MECZU button on the full-time card ('' when there is no reel to make: online, no taped goal). */
+  /**
    * KLIP GOLA saved on a computer: the minute gets a tick and a line under the scorers says where the file went
    * (the toast sits under the full-time card, nobody saw it).
    */
@@ -892,6 +959,39 @@ export class MatchHud {
     this._savedNote = '';
   }
 
+  _reelHtml() {
+    let st = null;
+    try {
+      st = this.getHighlightReel();
+    } catch {
+      st = null;
+    }
+    if (!st) return '';
+    return `<div class="ft-reel" data-el-reel>${this._reelButton(st)}</div>`;
+  }
+
+  _reelButton(st) {
+    const label = st.ready ? (clipSharesFile() ? t('Udostępnij skrót meczu') : t('Zapisz skrót meczu')) : t('Skrót meczu');
+    const sub = st.ready ? t('gotowy') : st.busy ? t('nagrywam…') : t('wszystkie gole w jednym klipie');
+    return `<button type="button" class="modal-btn ft-reel-btn${st.ready ? ' is-ready' : ''}" data-action="highlight-reel"${st.busy ? ' disabled' : ''}>
+        ${icon(st.ready ? 'share' : 'camera')}<span class="ft-reel-label">${escapeHtml(label)}</span><span class="ft-reel-sub">${escapeHtml(sub)}</span>
+      </button>`;
+  }
+
+  /** The reel's button again (made / recording / gone) without rebuilding the card. */
+  refreshHighlightReel() {
+    const box = this._els['fulltime-content']?.querySelector('[data-el-reel]');
+    if (!box) return;
+    let st = null;
+    try {
+      st = this.getHighlightReel();
+    } catch {
+      st = null;
+    }
+    if (!st) box.remove();
+    else box.innerHTML = this._reelButton(st);
+  }
+
   /** KLIP GOLA: a goal's replay plays again at full time (recorded): the card steps aside, then comes back. */
   setClipStudio(on) {
     const m = this._els['fulltime-modal'];
@@ -926,6 +1026,7 @@ export class MatchHud {
     this._wxCaptionTimer = null;
     this._summaryApi?.dispose();
     this._summaryApi = null;
+    this.setTension(0);
   }
 
   update(state) {
@@ -1298,6 +1399,7 @@ export class MatchHud {
         <ul class="ft-scorers-col ft-scorers-blue" aria-label="${t('Strzelcy: {team}', { team: escapeHtml(TEAM_NAMES.blue.full) })}">${formatScorerList(blueScorers)}</ul>
       </div>
       <p class="ft-clip-note" data-el-clip-note role="status" aria-live="polite"${this._savedNote ? '' : ' hidden'}>${CLIP_SAVE_ICON}<span>${escapeHtml(this._savedNote || '')}</span></p>
+      ${this._reelHtml()}
       ${
         summary
           ? renderMatchSummary(summary)

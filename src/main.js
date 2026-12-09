@@ -19,6 +19,10 @@ import { playVersusCard } from './ui/versusCard.js';
 import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
 import { attachCoach } from './scene/coach.js';
+import { attachStoppageBoard } from './scene/stoppageBoard.js';
+import { ClosingTension } from './game/closingTension.js';
+import { MatchTracker } from './ui/matchTracker.js';
+import { isLowEnd } from './scene/perfTier.js';
 import { SuperShot } from './game/superShot.js';
 import { Smoczyca } from './game/smoczyca.js';
 import { legendDataFor } from './scene/legendLook.js';
@@ -34,7 +38,7 @@ import { PlayCuesHud } from './ui/playCuesHud.js';
 import { ChargePredictor } from './net/chargePredictor.js';
 import { startPresence } from './net/presence.js';
 import { OnlineClient } from './net/onlineClient.js';
-import { hapticsForEvent, rumbleNearMiss, GOLDEN_VOLLEY_HAPTICS } from './game/haptics.js';
+import { hapticsForEvent, rumbleNearMiss, GOLDEN_VOLLEY_HAPTICS, tensionPulse } from './game/haptics.js';
 import { nearMissOf, nearMissHitStopSec, MicroHitStop } from './game/nearMiss.js';
 import { StateInterpolator, INTERP_DELAY_MS } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
@@ -65,9 +69,13 @@ import {
 import { WeatherAmbience } from './game/weatherAudio.js';
 import { WeatherShift } from './game/weatherShift.js';
 import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
-import { getSurname, getPlayerKey, TEAM_NAMES } from './ui/playerHelpers.js';
+import { getSurname, getPlayerKey, getShirtNumber, TEAM_NAMES } from './ui/playerHelpers.js';
 import { HalftimeBoard } from './ui/halftimeBoard.js';
 import { GoalClips, clipSharesFile } from './game/goalClips.js';
+import { HighlightReel } from './game/highlightReel.js';
+import { TrainingMode } from './game/trainingMode.js';
+import { TrainingHud } from './ui/trainingHud.js';
+import { TrainingTargets } from './scene/trainingTargets.js';
 import { CLUBS, getClub } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
@@ -163,10 +171,16 @@ async function bootstrap() {
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
   let goalClips = null; // KLIP GOLA: each offline goal replay recorded as a video to share (game/goalClips.js)
+  let highlightReel = null; // SKRÓT MECZU: every taped goal of the match in one clip, at full time (game/highlightReel.js)
+  let training = null; // TRENING: 60 s solo drills on the match engine (game/trainingMode.js), appMode 'training'
+  let trainingHud = null;
   let halftimeBoard = null; // ZMIANY W PRZERWIE: the line-up board between the halves (ui/halftimeBoard.js)
   let halftimeChanged = false; // a six changed at half time: a rematch rebuilds the starting six's minifigs
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
   let referee = null; // the referee on the pitch (game/referee.js + scene/refereeVisual.js), visual only
+  let matchTracker = null; // MAPA STRZAŁÓW + the player of the match's title (ui/matchTracker.js), client only
+  let closingTension = null; // KOŃCÓWKA NA STYKU: vignette, heartbeat, zoom, haptics (game/closingTension.js), presentation only
+  let syncTensionToggle = () => {};
   let rafId = 0;
   let appMode = 'menu'; // 'menu' (plansza startowa) | 'draft' | 'fortress' (Twierdza ladder / triumph) | 'intro' | 'match'
   let lastMatchConfig = null;
@@ -234,6 +248,8 @@ async function bootstrap() {
     audio.init?.()?.catch?.(() => {});
 
     const cycleCamera = () => {
+      // a goal replay on screen: the button / Back picks the replay's angle (replay.js), not the match camera
+      if (replay?.cycleCamera?.()) return;
       if (!world || typeof world.cycleCamera !== 'function') return;
       const mode = world.cycleCamera();
       if (matchHud && mode) {
@@ -247,7 +263,8 @@ async function bootstrap() {
         onlineMenuOpen = !onlineMenuOpen;
         return;
       }
-      if (appMode !== 'match' || !engine) return;
+      if ((appMode !== 'match' && appMode !== 'training') || !engine) return;
+      if (appMode === 'training' && training?.state === 'finished') return; // the end card is up
       engine.togglePause();
     };
     // Esc / P / Start: skip a running goal celebration, otherwise pause
@@ -279,13 +296,30 @@ async function bootstrap() {
     // M (and a call without the button) still just mutes / unmutes.
     const onSoundButton = (btn) => {
       if (audio && btn?.nodeType === 1 && typeof audio.setVolume === 'function') {
-        openVolume(btn, { audio, onToggleMute: toggleMute, modal: appMode !== 'match' && appMode !== 'online_match' });
+        openVolume(btn, { audio, onToggleMute: toggleMute, modal: appMode !== 'match' && appMode !== 'online_match' && appMode !== 'training' });
       } else {
         toggleMute();
       }
     };
 
+    // the LED boards run the scorer's number, name and minute after the GOOOL takeover (ledBoards.js)
+    const showScorerOnBoards = (g) => {
+      if (!g?.player || g.shootout) return;
+      world?.showGoalScorer?.({
+        team: g.team,
+        num: getShirtNumber(g.player),
+        name: getSurname(g.player),
+        minute: g.minute,
+        own: Boolean(g.isOwnGoal),
+      });
+    };
+
     const handleGoal = (goalInfo) => {
+      // TRENING: points and bricks, no banner / celebration / replay
+      if (appMode === 'training') {
+        training?.onGoal(goalInfo);
+        return;
+      }
       const state = engine?.getState?.();
       const enriched = {
         ...goalInfo,
@@ -293,6 +327,7 @@ async function bootstrap() {
         score: goalInfo?.score || state?.score,
       };
       world?.triggerGoalFx?.(enriched.team, enriched.goalPos || enriched.pos || state?.ball?.pos);
+      showScorerOnBoards(enriched);
       matchHud?.showGoalBanner(enriched);
       engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
       announceGoal(enriched, { audio, engine }); // PA "GOOOL DLA WISŁY KRAKÓW!" ~2.5 s later
@@ -353,6 +388,35 @@ async function bootstrap() {
       if (call) matchHud?.showToast(call, 1100);
     };
 
+    // TRENING: the engine's events feed the drill and the pitch's own feedback (bricks, woodwork, saves,
+    // the strike); the match's extras (super powers, VAR, scuffles, stats, restart toasts) stay out of it
+    const handleTrainingEvent = (ev) => {
+      training?.handleEvent(ev);
+      world?.handleBrickFxEvent?.(ev);
+      hapticsForEvent(ev, 'red');
+      setPieceHud?.handleEvent(ev);
+      referee?.handleEvent(ev);
+      const nearMiss = nearMissOf(ev);
+      if (nearMiss) {
+        rumbleNearMiss((o) => engine?.rumble?.(o));
+        microHitStop.trigger(nearMissHitStopSec(nearMiss));
+        world?.triggerNearMissFx?.(nearMiss, ev.n);
+      }
+      if (ev.type === 'post' || ev.type === 'crossbar') {
+        world?.triggerPostFx?.(ev.pos || engine?.getState?.()?.ball?.pos);
+        if (!nearMiss) engine?.rumble?.({ duration: 210, strong: 0.65, weak: 0.85 });
+      } else if (ev.type === 'save') {
+        world?.triggerCrowdExcitement?.(ev.spectacular ? 1.1 : 0.95);
+        world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
+      } else if (ev.type === 'shot' && ev.team === 'red') {
+        if (ev.perfect) perfectShotFeedback();
+        if ((ev.power ?? 0) >= 0.72) world?.ballVisual?.triggerKickSpark?.(ev.pos, ev.power, ev.team);
+        if (ev.volleyPerfect) engine?.rumble?.({ ...GOLDEN_VOLLEY_HAPTICS.rumble }, ev.team);
+      } else if (ev.type === 'aerial') {
+        aerialFeedback(ev, 'red');
+      }
+    };
+
     const handleMatchEvent = (evt) => {
       const eventObj = typeof evt === 'string' ? { type: evt } : evt;
       const type = eventObj?.type;
@@ -361,6 +425,10 @@ async function bootstrap() {
       // Single authoritative audio dispatch for all match events (kickoff, kick, pass, shot, post, save, goal, halftime, fulltime)
       if (typeof audio?.handleMatchEvent === 'function') {
         audio.handleMatchEvent(eventObj);
+      }
+      if (appMode === 'training') {
+        handleTrainingEvent(eventObj);
+        return;
       }
       // MECZ WE DWÓCH: the super powers, the rival's shots and the scuffle are one player's extras (off)
       const versus = Boolean(engine?.localVersus);
@@ -380,6 +448,7 @@ async function bootstrap() {
       const varTook = varReview?.handleEvent(eventObj);
       if (!varTook && !versus) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
+      matchTracker?.handleEvent(eventObj); // shot map, pass runs, the player of the match's title
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       hapticsForEvent(eventObj, 'red'); // the phone buzzes (the pad rumbles in the switch below)
       if (type === 'pad_lost') {
@@ -550,6 +619,9 @@ async function bootstrap() {
         draftScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'fortress') {
         fortressScreen?.handleGamepadNav?.(nav);
+      } else if (appMode === 'training') {
+        if (trainingHud?.handleNav(nav)) return; // the end card: again / next drill / menu
+        matchHud?.handleGamepadNav?.(nav, engine?.getState?.()); // the pause menu
       } else if (appMode === 'match') {
         if (halftimeBoard?.isOpen) return; // the line-up board reads every pad itself
         if ((nav.confirm || nav.start) && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.()) return;
@@ -564,7 +636,8 @@ async function bootstrap() {
 
     // Phone turned upright (the rotate card covers the screen): an offline match waits on the pause menu
     onPhonePortrait((upright) => {
-      if (!upright || appMode !== 'match' || !engine) return;
+      if (!upright || (appMode !== 'match' && appMode !== 'training') || !engine) return;
+      if (appMode === 'training' && training?.state === 'finished') return;
       const st = engine.getState?.();
       if (st && !st.paused && st.phase !== 'fulltime' && st.phase !== 'idle') engine.togglePause();
     });
@@ -790,6 +863,8 @@ async function bootstrap() {
       passCombo?.hide();
       playCuesHud?.hide();
       matchStats?.reset();
+      matchTracker?.reset();
+      closingTension?.reset();
       setPieceHud?.reset();
       // MECZ WE DWÓCH: each team's controller on its own pad / phone (null = one player v the computer)
       engine.setLocalVersus(config.versus || null);
@@ -803,6 +878,7 @@ async function bootstrap() {
         shootout: Boolean(config.shootout),
         halftimeSubs: true, // ZMIANY W PRZERWIE: the line-up board before the 2nd half
       });
+      highlightReel?.reset();
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
       matchHud?.clearSavedClips?.();
@@ -818,6 +894,11 @@ async function bootstrap() {
     };
 
     const handleRematch = () => {
+      // TRENING: the pause menu's "Zacznij od nowa" = the same drill from 0
+      if (appMode === 'training') {
+        restartTraining();
+        return;
+      }
       if (onlineMatchActive && onlineClient) {
         onlineClient.voteRematch();
         matchHud?.showToast(t('Propozycja rewanżu wysłana — czekam na rywala…'), 2400);
@@ -852,6 +933,7 @@ async function bootstrap() {
       audio?.unlock?.();
       audio?.startAmbient?.();
       halftimeBoard?.hide();
+      highlightReel?.reset();
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
       matchHud?.clearSavedClips?.();
@@ -881,6 +963,8 @@ async function bootstrap() {
       passCombo?.hide();
       playCuesHud?.hide();
       matchStats?.reset();
+      matchTracker?.reset();
+      closingTension?.reset();
       setPieceHud?.reset();
       if (typeof engine.rematch === 'function') {
         engine.rematch();
@@ -894,6 +978,8 @@ async function bootstrap() {
 
     // Leave a running / finished match for a menu screen (no result is stored here)
     const leaveMatch = () => {
+      closingTension?.reset();
+      highlightReel?.cancel();
       replay?.cancel();
       celebrations?.cancel();
       superShot?.cancel();
@@ -911,6 +997,7 @@ async function bootstrap() {
       playCuesHud?.hide();
       setPieceHud?.reset();
       halftimeBoard?.hide();
+      highlightReel?.reset();
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
       matchHud?.clearSavedClips?.();
@@ -954,6 +1041,7 @@ async function bootstrap() {
     };
 
     const leaveOnlineMatch = ({ toHub = true } = {}) => {
+      closingTension?.reset();
       onlineMatchActive = false;
       onlineMenuOpen = false;
       onlineSummary = null;
@@ -982,6 +1070,83 @@ async function bootstrap() {
       } else {
         showStartMenu({ animate: false });
       }
+    };
+
+    // ---------------------------------------------------------------------------------------------
+    // TRENING: 60 s of one drill on the match engine (game/trainingMode.js); the start menu's tile
+    // ---------------------------------------------------------------------------------------------
+    const startTraining = (drill = training?.drill) => {
+      if (!training) return;
+      audio?.unlock?.();
+      audio?.startAmbient?.();
+      menuMusic?.stop();
+      startScreen?.hide();
+      draftScreen?.hide();
+      fortressScreen?.hide();
+      onlineScreen?.hide();
+      clearOpponentClub();
+      clearWeather(); // a clear night at Reymonta (no slips: weatherRules)
+      const squads = pickAutoSquads(roster);
+      matchHud?.setMyTeam?.('red');
+      matchHud.resetMatchUi();
+      matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
+      matchHud.setGamepadStatus?.(engine?.getGamepadInfo?.());
+      matchHud.setTraining?.(true);
+      matchHud.show();
+      world.setDraftMode(false);
+      world.spawnMatchTeams(squads.red, squads.blue);
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      replay?.cancel();
+      celebrations?.cancel();
+      superShot?.resetMatch();
+      smoczyca?.resetMatch();
+      hyperShot?.resetMatch();
+      rivalShot?.resetMatch();
+      superTackle?.resetMatch();
+      rainbowCam?.cancel();
+      foulCam?.cancel();
+      scuffle?.cancel();
+      varReview?.resetMatch();
+      duels?.resetMatch();
+      passCombo?.hide();
+      playCuesHud?.hide();
+      matchStats?.reset();
+      matchTracker?.reset();
+      closingTension?.reset();
+      setPieceHud?.reset();
+      highlightReel?.reset();
+      goalClips?.reset();
+      replay?.clearTapes?.();
+      engine.setLocalVersus(null);
+      document.body.classList.remove('local-versus');
+      engine.startMatch({ redSquad: squads.red, blueSquad: squads.blue, difficulty: 'normal', halfDurationSec: 900 });
+      appMode = 'training';
+      training.start(drill);
+    };
+
+    const restartTraining = (drill = training?.drill) => {
+      if (!training || appMode !== 'training') return;
+      if (engine?.paused) engine.togglePause(false);
+      setPieceHud?.reset();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      training.restart(drill);
+    };
+
+    const exitTraining = () => {
+      if (appMode !== 'training') return;
+      training?.stop();
+      if (engine?.paused) engine.togglePause(false);
+      setPieceHud?.reset();
+      playCuesHud?.hide();
+      passCombo?.hide();
+      engine?.returnToDraft?.();
+      audio?.stopAmbient?.();
+      matchHud.setTraining?.(false);
+      matchHud.resetMatchUi();
+      matchHud.hide();
+      world.setDraftMode(true);
+      menuMusic?.start();
+      showStartMenu();
     };
 
     const openFriendlyDraft = () => {
@@ -1057,6 +1222,10 @@ async function bootstrap() {
     };
 
     const handleReturnToDraft = () => {
+      if (appMode === 'training') {
+        exitTraining();
+        return;
+      }
       if (onlineMatchActive) {
         leaveOnlineMatch({ toHub: true });
         return;
@@ -1091,6 +1260,7 @@ async function bootstrap() {
       playCuesHud?.hide();
       setPieceHud?.reset();
       halftimeBoard?.hide();
+      highlightReel?.reset();
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
       matchHud?.clearSavedClips?.();
@@ -1207,6 +1377,7 @@ async function bootstrap() {
     startScreen = new StartScreen(document.getElementById('ui-root') || document.body, {
       onFriendly: openFriendlyDraft,
       onFortress: () => showFortress('hub'),
+      onTraining: () => startTraining(),
       onOnline: () => openOnlineHub(),
       onToggleMute: onSoundButton,
       muted: Boolean(audio?.muted),
@@ -1284,10 +1455,70 @@ async function bootstrap() {
           matchHud?.showToast(t('Ten klip nie jest dostępny'), 2000);
         }
       },
-      getMatchSummary: (state) => (onlineMatchActive ? onlineSummary : matchStats?.getSummary(state) ?? null),
+      getHighlightReel: () => {
+        if (onlineMatchActive || !highlightReel) return null;
+        if (highlightReel.active) return { busy: true };
+        if (highlightReel.blob) return { ready: true };
+        return highlightReel.available() ? { ready: false } : null;
+      },
+      onHighlightReel: () => {
+        if (!highlightReel || onlineMatchActive || highlightReel.active) return;
+        if (highlightReel.blob) {
+          highlightReel.share().then((how) => {
+            if (how === 'downloaded') matchHud?.showSavedNote(t('Skrót meczu zapisany w folderze Pobrane'));
+            else if (how === 'none') matchHud?.showToast(t('Skrót meczu nie jest dostępny'), 2000);
+          });
+          return;
+        }
+        matchHud?.setClipStudio(true);
+        const started = highlightReel.start((blob, { aborted }) => {
+          matchHud?.setClipStudio(false);
+          matchHud?.refreshHighlightReel?.();
+          if (aborted) {
+            matchHud?.showToast(t('Skrót meczu przerwany'), 1800);
+            return;
+          }
+          if (!blob) {
+            matchHud?.showToast(t('Skrót meczu nie jest dostępny'), 2000);
+            return;
+          }
+          // a phone's share sheet needs a fresh tap: the button shares it now
+          if (clipSharesFile()) matchHud?.showToast(t('Skrót gotowy: dotknij przycisku, żeby go udostępnić'), 2600);
+          else
+            highlightReel.share().then((how) => {
+              if (how === 'downloaded') matchHud?.showSavedNote(t('Skrót meczu zapisany w folderze Pobrane'));
+            });
+        });
+        if (!started) {
+          matchHud?.setClipStudio(false);
+          matchHud?.showToast(t('Skrót meczu nie jest dostępny'), 2000);
+        }
+      },
+      getMatchSummary: (state) => {
+        const sum = onlineMatchActive ? onlineSummary : matchStats?.getSummary(state) ?? null;
+        // + the shot map / pass runs / the player of the match's title (a copy: the server's summary stays as sent)
+        return sum && matchTracker ? { ...sum, analysis: matchTracker.getAnalysis(sum) } : sum;
+      },
       onFortressAction: (action) => handleFortressAction(action),
     });
     matchHud.resolvePlayerData = (data) => legendDataFor(world, data);
+
+    // MAPA STRZAŁÓW + KOŃCÓWKA NA STYKU (client only: they read the match, never write to it)
+    matchTracker = new MatchTracker();
+    closingTension = new ClosingTension({
+      audio,
+      hud: matchHud,
+      getCamera: () => world?.cameraController,
+      onBeat: (box) => tensionPulse(box, (o) => engine?.rumble?.(o)),
+      lowEnd: isLowEnd(),
+    });
+    syncTensionToggle = matchHud.addPauseToggle({
+      action: 'toggle-tension',
+      iconName: 'clock',
+      label: t('Końcówka na styku'),
+      onToggle: () => syncTensionToggle(closingTension.setEnabled(!closingTension.enabled)),
+    });
+    syncTensionToggle(closingTension.enabled);
 
     // Phone / tablet: floating joystick + action buttons feeding the same InputController
     touchControls = new TouchControls({
@@ -1319,6 +1550,8 @@ async function bootstrap() {
     referee = attachReferee({ world, roster });
     // the coaches in the technical areas (bald Mariusz Jop for Wisła; reactions to the match events)
     attachCoach({ world, roster });
+    // the fourth official's board with the added minutes, raised when stoppage time starts (visual only)
+    attachStoppageBoard({ world });
 
     superShot = new SuperShot({ engine, world, audio, onToast: (text, ms) => matchHud?.showToast(text, ms) });
     hyperShot = new HyperShot({
@@ -1343,6 +1576,19 @@ async function bootstrap() {
       fkShots: () => [superShot, rivalShot],
       isBusy: () => Boolean(smoczyca?.active || superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active),
       onStart: () => matchHud?.hideGoalBanner?.(),
+    });
+    highlightReel = new HighlightReel({ clips: goalClips, replay, engine });
+    // TRENING: the drill, its brick targets in the goal mouth and its overlay
+    trainingHud = new TrainingHud(document.body, {
+      onDrill: (d) => restartTraining(d),
+      onAgain: () => restartTraining(),
+      onMenu: () => exitTraining(),
+    });
+    training = new TrainingMode({
+      engine,
+      world,
+      targets: new TrainingTargets(world.matchGroup || world.scene),
+      hud: trainingHud,
     });
     // Blue's super shot (shares the red one's fx / audio / title HUD): never during a red super / hiper
     // shot, a replay or a celebration (set pieces are checked on the engine)
@@ -1487,10 +1733,12 @@ async function bootstrap() {
       for (const ev of events) {
         if (!ev || !ev.type) continue;
         if (NET_REPAIR_EVENTS.has(ev.type)) world?.stadium?.repairNets?.();
+        matchTracker?.handleEvent(ev);
         if (ev.type === 'goal_scored') {
           const cur = onlineInterp.sample(performance.now());
           const enriched = { ...ev, player: legendDataFor(world, ev.player), score: ev.score || cur?.score };
           world?.triggerGoalFx?.(enriched.team, enriched.goalPos || enriched.pos || cur?.ball?.pos);
+          showScorerOnBoards(enriched);
           matchHud?.showGoalBanner(enriched);
           engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
           announceGoal(enriched, { audio, engine });
@@ -1581,6 +1829,8 @@ async function bootstrap() {
       onlineMatchActive = true;
       onlineMenuOpen = false;
       onlineSummary = null;
+      matchTracker?.reset();
+      closingTension?.reset();
       // the server's squads carry no portrait slug / idx / number (room.js sanitizeSquad): the HUD card, the
       // goal banner and the summary get them back from the local roster, as the lobby bench does
       const withPhoto = (p) => {
@@ -1918,7 +2168,7 @@ async function bootstrap() {
       engine?.pollInput?.(dt);
       intro?.update(dt);
       // phone held sideways: menus lay out as a taller window, scaled to the screen (mobileFullscreen.js)
-      syncMenuViewport(appMode !== 'match' && appMode !== 'online_match' && appMode !== 'intro');
+      syncMenuViewport(appMode !== 'match' && appMode !== 'online_match' && appMode !== 'intro' && appMode !== 'training');
 
       if (appMode === 'online_match') {
         const basis = world.getScreenBasis?.();
@@ -1962,10 +2212,36 @@ async function bootstrap() {
           world.syncState(varView || state, dt);
           if (!varView) setPieceHud?.update(state, dt);
           passCombo?.update(state, onlineMyTeam || 'red');
+          matchTracker?.update(state, state.paused ? 0 : dt);
+          closingTension?.update(state, dt, {
+            hold: Boolean(varView || onlineMenuOpen || onlineSuperFx?.active || onlineCine?.active || onlineScuffle?.active),
+          });
           matchHud.update(onlineMenuOpen ? { ...state, paused: true } : state);
           playCuesHud?.update(varView ? null : state, onlineMyTeam || 'red', engine.input?.lastInputSource, Boolean(gInfo?.isPlayStation));
           touchControls?.update(state);
         }
+      } else if (appMode === 'training') {
+        // TRENING: the engine plays the drill's go; no replays, celebrations, super powers or stats
+        engine.setScreenBasis?.(world.getScreenBasis?.());
+        const paused = Boolean(engine.paused);
+        const fxDt = paused ? 0 : dt;
+        microHitStop.update(fxDt);
+        training.preUpdate(fxDt);
+        const simDt = fxDt * training.simScale;
+        engine.update(simDt);
+        const state = engine.getState();
+        referee?.update(state, simDt);
+        training.update(state, fxDt);
+        world.timeScale = (state.spQte?.slow ?? 1) * microHitStop.scale;
+        world.frozen = paused;
+        world.volleyRingLead = 0;
+        world.volleyRingTeam = null;
+        world.syncState(state, dt);
+        setPieceHud?.update(state, fxDt);
+        matchHud.update(state);
+        const live = !paused && training.state === 'running';
+        playCuesHud?.update(live ? state : null, 'red', engine.input?.lastInputSource, Boolean(engine.getGamepadInfo?.()?.isPlayStation));
+        touchControls?.update(training.state === 'finished' ? null : state);
       } else if (appMode === 'match') {
         // arrows / stick follow the camera ('pitch' looks down the pitch; it turns round at half time)
         engine.setScreenBasis?.(world.getScreenBasis?.());
@@ -2039,9 +2315,25 @@ async function bootstrap() {
         world.volleyRingTeam = null;
         world.syncState(replayView || varView || state, dt);
         goalClips?.frame(replay); // the goal replay just rendered: into its clip
+        highlightReel?.frame(dt); // SKRÓT MECZU: the card / the replay just rendered, into the reel
         // MECZ WE DWÓCH: the set piece is framed for its taker's side (each side has its player)
         const spState = solo ? state : { ...state, myTeam: state.setPiece?.team || state.spQte?.att || state.spQte?.team || 'red' };
         if (!replayView && !varView) setPieceHud?.update(spState, fxDt);
+        matchTracker?.update(state, simDt);
+        closingTension?.update(state, dt, {
+          hold: Boolean(
+            paused ||
+              replayView ||
+              varView ||
+              superShot?.active ||
+              hyperShot?.active ||
+              rivalShot?.active ||
+              smoczyca?.active ||
+              scuffle?.active ||
+              duels?.active ||
+              celebrations?.getStatus?.()?.active
+          ),
+        });
         matchHud.update(state);
         playCuesHud?.update(
           replayView || varView || paused ? null : state,

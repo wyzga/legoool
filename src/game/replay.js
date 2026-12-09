@@ -71,6 +71,7 @@ import { FK_REPLAY_FRAME_LEN, fkReplayFrame, fkReplayClip, knockHeight, poseWall
 import { fkRunLimbs, strikeLimbs, followThroughLimbs } from './superFreeKickCore.js';
 import { SUPER_TUNING, poseKeeperKnock } from './superShot.js';
 import { t } from '../i18n.js';
+import { REPLAY_CAMERAS, replayAngle } from '../scene/camera.js';
 
 export const REPLAY_TUNING = Object.freeze({
   BUFFER_SEC: 6.5, // game time kept in the ring buffer
@@ -140,6 +141,14 @@ export const REPLAY_TUNING = Object.freeze({
 
 const T = REPLAY_TUNING;
 const STORAGE_KEY = 'legoool.replays';
+// the viewer's replay angle (C / the pad's Back / the on-screen button): 'auto' = the replay's own TV cut
+const CAM_LABELS = {
+  auto: t('Auto'),
+  tv: t('Trybuna TV'),
+  behind: t('Zza bramki'),
+  post: t('Nisko ze słupka'),
+  ball: t('Zbliżenie na piłkę'),
+};
 const HL = PITCH.HALF_LENGTH;
 
 // value tags
@@ -628,8 +637,9 @@ export class SnapshotRecorder {
 // HUD: wipe, POWTÓRKA bug, skip hint, pause-menu toggle
 // ===========================================================================
 class ReplayHud {
-  constructor({ onSkip, onToggle, hudRoot }) {
+  constructor({ onSkip, onToggle, onCamera, hudRoot }) {
     this.onSkip = onSkip;
+    this.onCamera = onCamera;
     this.root = document.createElement('div');
     this.root.className = 'replay-layer';
     this.root.innerHTML = `
@@ -643,6 +653,10 @@ class ReplayHud {
       <button type="button" class="replay-skip" data-replay-skip aria-label="${t('Pomiń powtórkę')}">
         <span>${t('Pomiń')}</span><span class="replay-skip-arrow" aria-hidden="true">▶▶</span>
         <span class="replay-skip-keys" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="replay-cam" data-replay-cam aria-label="${t('Zmień kamerę powtórki')}">
+        ${icon('camera')}<span class="replay-cam-text"><span class="replay-cam-kicker">${t('Kamera')}</span><span class="replay-cam-label"></span></span>
+        <span class="replay-cam-keys" aria-hidden="true"></span>
       </button>`;
     this.wipe = document.createElement('div');
     this.wipe.className = 'replay-wipe';
@@ -655,10 +669,19 @@ class ReplayHud {
     this.titleEl = this.root.querySelector('.replay-bug-text');
     this.progressEl = this.root.querySelector('.replay-bug-progress > i');
     this.keysEl = this.root.querySelector('.replay-skip-keys');
+    this.camBtn = this.root.querySelector('.replay-cam');
+    this.camLabelEl = this.root.querySelector('.replay-cam-label');
+    this.camKeysEl = this.root.querySelector('.replay-cam-keys');
     this._progress = -1;
     this._wipeOn = false;
 
     this._onPointer = (e) => {
+      if (e.target.closest?.('[data-replay-cam]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.onCamera?.();
+        return;
+      }
       if (!e.target.closest?.('[data-replay-skip]')) return;
       e.preventDefault();
       e.stopPropagation();
@@ -703,6 +726,7 @@ class ReplayHud {
         : device === 'touch'
           ? `<span class="replay-skip-touch">${t('dotknij ekranu')}</span>`
           : `${keyCap(t('Spacja'))}${keyCap('Esc')}`;
+    this.camKeysEl.innerHTML = device === 'gamepad' ? padGlyph('back', isPS) : device === 'touch' ? '' : keyCap('C');
     this._progress = -1;
     this.root.classList.add('is-on');
     document.body.classList.add('replay-on');
@@ -710,6 +734,13 @@ class ReplayHud {
 
   setAngle(label) {
     this.angleEl.textContent = label;
+  }
+
+  /** The viewer's angle on the camera button; available = false hides it (hiper / super free kick replays). */
+  setCamera(mode, available = true) {
+    this.camBtn.hidden = !available;
+    this.camBtn.dataset.mode = mode;
+    this.camLabelEl.textContent = CAM_LABELS[mode] || '';
   }
 
   /** Bug title ("Powtórka", "Przewrotka — powtórka") + kind ('hyper' = gold mark) */
@@ -811,7 +842,13 @@ export class GoalReplay {
     this.onStart = onStart;
     this.enabled = readEnabled();
     this.rec = new SnapshotRecorder();
-    this.hud = new ReplayHud({ hudRoot, onSkip: () => this.skip(), onToggle: () => this.setEnabled(!this.enabled) });
+    this.hud = new ReplayHud({
+      hudRoot,
+      onSkip: () => this.skip(),
+      onToggle: () => this.setEnabled(!this.enabled),
+      onCamera: () => this.cycleCamera(),
+    });
+    this.camMode = 'auto'; // the viewer's pick, kept for the next replays (REPLAY_CAMERAS)
     this.hud.setToggle(this.enabled);
 
     this.simTime = 0;
@@ -1312,6 +1349,7 @@ export class GoalReplay {
       this.hud.setTitle(t('Powtórka'));
     }
     this.hud.show(this.engine?.input);
+    this.hud.setCamera(this.camMode, this.canPickCamera);
     this._consumeActions();
     this._startShot(0);
     this._enter('play', this.t - T.WIPE_SEC * 0.5); // the wipe keeps running: 'play' clock 0 = cover point
@@ -1324,7 +1362,7 @@ export class GoalReplay {
     this._shotT = 0;
     this._snapCam = true;
     this._snapVisuals = true;
-    this.hud.setAngle(s.label);
+    this.hud.setAngle(this.canPickCamera && this.camMode !== 'auto' ? CAM_LABELS[this.camMode] : s.label);
     if (i > 0) {
       // TV cut between angles: a quick flash
       this.world.postfx?.pulse('flash', 0.55);
@@ -1476,7 +1514,32 @@ export class GoalReplay {
     const wantLook = this._wantLook;
     let fov;
     let rate;
-    if (s.id === 'wide') {
+    // the viewer's angle: 'tv' / 'behind' hold the replay's own stand / goal angle, 'post' / 'ball' come from camera.js
+    const mode = this.camMode;
+    const id = mode === 'tv' ? 'wide' : mode === 'behind' ? 'behind' : mode === 'auto' ? s.id : mode;
+    const picked =
+      id === 'post' || id === 'ball'
+        ? replayAngle(
+            id,
+            {
+              look: { x: lookX, y: lookY, z: lookZ },
+              ball,
+              sign,
+              goalPos: this.goalPos,
+              side: this.world.cameraController?.side ?? -1,
+              aspect,
+              halfLength: HL,
+              halfWidth: PITCH.HALF_WIDTH,
+              goalHalfWidth: PITCH.GOAL_HALF_WIDTH,
+            },
+            wantPos,
+            wantLook
+          )
+        : null;
+    if (picked) {
+      fov = picked.fov;
+      rate = picked.rate;
+    } else if (id === 'wide') {
       // high in the main stand, the broadcast side: follows the move along the pitch, a touch ahead of it
       const side = this.world.cameraController?.side ?? -1;
       const camX = clamp(lookX * 0.85 + sign * 2, -HL + 4, HL - 4);
@@ -1485,7 +1548,7 @@ export class GoalReplay {
       const d = Math.max(8, Math.hypot(wantLook.x - wantPos.x, wantLook.z - wantPos.z));
       fov = this._fovFor(26, d, aspect, 16, 42);
       rate = 2.6;
-    } else if (s.id === 'behind') {
+    } else if (id === 'behind') {
       // low, locked off behind the net; pans with the play, the net soft in the foreground
       const camX = sign * (HL + PITCH.GOAL_DEPTH + T.A_BEHIND);
       const z0 = clamp(this.goalPos.z * 0.35, -1.8, 1.8);
@@ -2042,6 +2105,24 @@ export class GoalReplay {
     return this.skipRequested;
   }
 
+  /** An ordinary goal replay (the hiper / super free kick ones have their own camera work). */
+  get canPickCamera() {
+    return !this.hy && !this.fk;
+  }
+
+  /** Next viewer angle (auto -> trybuna TV -> zza bramki -> nisko ze słupka -> zbliżenie na piłkę). true = taken. */
+  cycleCamera() {
+    if (this.phase !== 'play' || !this.canPickCamera || this.skipRequested) return false;
+    const i = REPLAY_CAMERAS.indexOf(this.camMode);
+    this.camMode = REPLAY_CAMERAS[(i + 1) % REPLAY_CAMERAS.length];
+    this._snapCam = true;
+    this.world.postfx?.pulse('cut', 1); // a TV cut
+    const s = this.shots[this.shotIdx];
+    this.hud.setAngle(this.camMode === 'auto' ? s?.label || '' : CAM_LABELS[this.camMode]);
+    this.hud.setCamera(this.camMode, true);
+    return true;
+  }
+
   /** main.js: Esc / P / Start while a replay runs skips it instead of pausing. */
   handlePauseRequest() {
     if (!this.holding || this.engine?.paused) return false;
@@ -2071,6 +2152,16 @@ export class GoalReplay {
   _onKeyDown(e) {
     if (!this.holding) return;
     const code = e.code || '';
+    if (code === 'KeyC' && !this.engine?.paused) {
+      // the replay's angle, not the match camera (controls.js would cycle that)
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) {
+        if (this.engine?.input) this.engine.input.lastInputSource = 'keyboard';
+        this.cycleCamera();
+      }
+      return;
+    }
     const isSkip =
       code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape' || code === 'KeyD' || code === 'KeyS';
     if (!isSkip) return;

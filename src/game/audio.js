@@ -1025,6 +1025,49 @@ export class MatchAudio {
   }
 
   /**
+   * KOŃCÓWKA NA STYKU (closingTension.js): one quiet heartbeat, "lub-dub" — two low, soft sine thumps through a
+   * low-pass. vol 0..~0.2. Web Audio only; never touches Math.random (the match's random stream stays its own).
+   */
+  playHeartbeat(vol = 0.12) {
+    const ctx = this.ctx;
+    if (this.disposed || this.muted || !ctx || !this.masterGain || ctx.state !== 'running') return;
+    const v = Math.max(0, Math.min(0.25, Number(vol) || 0));
+    if (v < 0.005) return;
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 180;
+      lp.connect(this.masterGain);
+      const thump = (at, dur, peak, f0, f1) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f0, at);
+        osc.frequency.exponentialRampToValueAtTime(f1, at + dur);
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), at + 0.018);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        osc.connect(g);
+        g.connect(lp);
+        osc.start(at);
+        osc.stop(at + dur + 0.02);
+      };
+      thump(t0, 0.16, v, 62, 44); // lub
+      thump(t0 + 0.21, 0.2, v * 0.72, 56, 40); // dub
+      setTimeout(() => {
+        try {
+          lp.disconnect();
+        } catch {
+          /* gone */
+        }
+      }, 800);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
    * The stands whistle a decision they hate: dozens of finger whistles (glides around 2-3.4 kHz with a
    * wobble) over a low groan. strength 0..1. Web Audio only (the groan is the ooh sample).
    */

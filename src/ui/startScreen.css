@@ -531,9 +531,9 @@
   right: var(--pad-r);
   bottom: calc(max(18px, env(safe-area-inset-bottom)) + 44px);
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr)); /* + TRENING */
   gap: 10px;
-  max-width: 1240px;
+  max-width: 1320px;
 }
 
 .sm-tile {
@@ -1004,8 +1004,9 @@
     padding: 10px 12px;
   }
 
+  /* six tiles: three rows of two (the first no longer spans the row) */
   .sm-tile:first-child {
-    grid-column: span 2;
+    grid-column: auto;
   }
 
   .sm-tile.is-focused {
