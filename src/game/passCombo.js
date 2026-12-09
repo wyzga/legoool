@@ -1,12 +1,14 @@
 // KRAKOSKA PIŁKA (spelled like that on purpose) — 7 completed passes in a row by our side: a banner across the screen and approving applause.
 // Counted from the match state like SUPER ODBIÓR's pass combo: the ball goes from one of ours to another
 // of ours; the rivals touching it, or any stoppage (out, foul, goal), starts the count again.
-// Again at 14, 21... passes in the same move.
+// Again at 14, 21... passes in the same move. Past the 7th, every further pass gets the stands' "OLEEE!"
+// (audio.playOle), the 14th / 21st... with the banner too (the applause only at the 7th).
 import '../ui/scuffle.css';
 import { t } from '../i18n.js';
 
 export const PASS_COMBO_TUNING = Object.freeze({
   PASSES: 7,
+  OLE_AFTER: 7, // every pass after this many: OLEEE!
   SHOW_MS: 2600,
 });
 
@@ -47,6 +49,7 @@ export class PassCombo {
     if (!owner || owner.id === this._prevId) return;
     if (owner.team === team && this._prevTeam === team && this._prevId != null) {
       this.streak += 1;
+      if (this.streak > T.OLE_AFTER) this.audio?.playOle?.();
       if (this.streak % T.PASSES === 0) this._show(this.streak);
     } else if (owner.team !== team) {
       this.streak = 0;
@@ -64,7 +67,7 @@ export class PassCombo {
     this.el.classList.add('is-on');
     clearTimeout(this._timer);
     this._timer = setTimeout(() => this.el.classList.remove('is-on'), T.SHOW_MS);
-    this.audio?.playApplause?.(); // approving applause, not the goal roar
+    if (n <= T.OLE_AFTER) this.audio?.playApplause?.(); // approving applause, not the goal roar (later: the OLE)
   }
 
   hide() {

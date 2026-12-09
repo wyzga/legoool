@@ -1,12 +1,12 @@
 // MatchAudio — Web Audio API controller with HTMLAudio fallback for the Night LEGO Stadium match.
-// Loads /assets/audio/{ambient,doping,cheer,kick1,kick2,ooh,whistle,che_sera}.mp3
+// Loads /assets/audio/{ambient,doping,cheer,kick1,kick2,ooh,whistle,che_sera,ole}.mp3
 // The match crowd loop is `doping` (Wisła fans' chant); `ambient` is only the fallback if it fails to decode.
 // Auto-unlocks cleanly on first user gesture with zero unhandled promise rejections.
 
 import { RIVAL_GOAL_SILENCE, isRivalGoalSilence } from './rivalGoalSilence.js';
 import { NEAR_MISS_TUNING, nearMissOf } from './nearMiss.js';
 
-const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera'];
+const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera', 'ole'];
 
 // doping.mp3 = 0.1 s of wrap-around padding + seamless loop + 0.1 s padding (hides MP3 encoder delay)
 const DOPING_LOOP_START = 0.1;
@@ -719,6 +719,49 @@ export class MatchAudio {
       g.connect(this.masterGain);
       src.start(t0, Math.min(from, Math.max(0, buf.duration - len)));
       src.stop(end + 0.05);
+    } catch {
+      // ignore audio errors
+    }
+  }
+
+  /**
+   * KRAKOSKA PIŁKA past 7 passes: the stands' "OLEEE!" on every pass (ole.mp3, ~2 s). A pass before the last one
+   * has died away cuts it short (a quick fade) and the next OLE starts, like a crowd shouting each touch.
+   * Web Audio only; nothing without it.
+   */
+  playOle({ volume = 1.0 } = {}) {
+    if (this.disposed || this.muted) return;
+    const buf = this.buffers.get('ole');
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || !buf) return;
+    try {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const t0 = ctx.currentTime + 0.01;
+      const prev = this._ole;
+      if (prev) {
+        prev.g.gain.cancelScheduledValues(t0);
+        prev.g.gain.setValueAtTime(prev.g.gain.value, t0);
+        prev.g.gain.linearRampToValueAtTime(0.0001, t0 + 0.18);
+        try {
+          prev.src.stop(t0 + 0.2);
+        } catch {
+          // already stopped
+        }
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = 0.97 + Math.random() * 0.06; // never quite the same shout twice
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(volume, t0 + 0.05);
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start(t0);
+      const ole = { src, g };
+      this._ole = ole;
+      src.onended = () => {
+        if (this._ole === ole) this._ole = null;
+      };
     } catch {
       // ignore audio errors
     }
