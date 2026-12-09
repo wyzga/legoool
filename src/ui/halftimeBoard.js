@@ -63,6 +63,7 @@ export class HalftimeBoard {
     this._onImgError = (e) => {
       const img = e.target;
       if (img?.tagName === 'IMG' && img.dataset.fallback && img.src !== img.dataset.fallback) {
+        img.dataset.orig = img.getAttribute('src'); // (_patch still knows it as this portrait)
         img.src = img.dataset.fallback;
         img.removeAttribute('data-fallback');
       }
@@ -521,6 +522,35 @@ export class HalftimeBoard {
       </section>`;
   }
 
+  /**
+   * Every press redraws the board, but the panel stays (a new one would replay its rise-in animation: the
+   * whole board blinked on each pad press) and the portraits already on it are reused (a new <img> decodes
+   * again and shows empty for a moment). Only the panel's contents are swapped.
+   */
+  _patch(html) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html.trim();
+    const fresh = tpl.content.firstElementChild;
+    const panel = this.el.querySelector(':scope > .htb-panel');
+    if (!panel || !fresh) {
+      this.el.replaceChildren(tpl.content);
+      return;
+    }
+    const pool = new Map();
+    panel.querySelectorAll('img').forEach((img) => {
+      const k = img.dataset.orig || img.getAttribute('src');
+      if (!pool.has(k)) pool.set(k, []);
+      pool.get(k).push(img);
+    });
+    fresh.querySelectorAll('img').forEach((img) => {
+      const old = pool.get(img.getAttribute('src'))?.shift();
+      if (!old) return;
+      old.className = img.className;
+      img.replaceWith(old);
+    });
+    panel.replaceChildren(...fresh.childNodes);
+  }
+
   _render() {
     if (!this.el) return;
     const sig = JSON.stringify([
@@ -538,7 +568,7 @@ export class HalftimeBoard {
     const kb = this.panels.some((p) => p.keyboard);
     this.el.classList.toggle('has-pad', Boolean(this.hasPad));
     const pad = (b) => (this.hasPad ? padGlyph(b, this.ps) : '');
-    this.el.innerHTML = `
+    const html = `
       <div class="htb-panel">
         <header class="htb-head">
           <div class="htb-title-wrap">
@@ -561,6 +591,7 @@ export class HalftimeBoard {
           ${this.hasPad ? `<span class="htb-hint">${pad('start')}<span>${this.solo ? t('Graj drugą połowę') : t('Gotowe')}</span></span>` : ''}
         </div>
       </div>`;
+    this._patch(html);
     this.el.querySelectorAll('.htb-bench').forEach((b) => {
       const top = scroll.get(b.closest('.htb-team')?.dataset.team);
       if (top) b.scrollTop = top;
