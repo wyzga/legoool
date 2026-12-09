@@ -4,17 +4,21 @@
 // they are counted from the pages' presence beats when a page goes into the match screen
 // (presence.js). Kept in memory; with a state directory it is saved every minute and at shutdown.
 //
-// Before these counters existed nothing was counted, so a first start (no saved file) begins from an
-// estimate made from the nginx logs (scripts/match-estimate.py): the same presence beats from
-// 7 December 2026, and before them the game's page loads times the matches per page load seen since.
+// Before these counters existed nothing was counted, so the count begins from an estimate made from the
+// nginx logs (scripts/match-estimate.py): the same presence beats (from the afternoon of 8 December 2026
+// on), and before them the game's page loads times the matches per page load seen since. The saved file
+// keeps the estimate it began from ('base'), so a later, better estimate replaces it and the matches
+// counted since stay on top.
 import fs from 'node:fs';
 import path from 'node:path';
 
 export const HISTORY_ESTIMATE = {
-  until: '2026-12-08T20:00:00Z',
-  all: 6650, // every match (online included) up to `until`, estimated
-  online: 428,
+  until: '2026-12-08T23:31:31Z', // the counting server's first start (0.70.0)
+  all: 9989, // every match (online included) up to `until`, estimated
+  online: 681,
 };
+// The estimate the first saved file (0.70.0, without a 'base' of its own) began from.
+const FIRST_BASE = Object.freeze({ all: 6650, online: 428 });
 
 const SAVE_MS = 60_000;
 const DAY_FMT = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' }); // 2026-12-08
@@ -41,9 +45,13 @@ export class MatchStats {
     if (!this._file) return;
     try {
       const raw = JSON.parse(fs.readFileSync(this._file, 'utf8'));
-      this.all = Math.max(count(raw.all), this.estimate.all);
-      this.online = Math.min(this.all, Math.max(count(raw.online), this.estimate.online));
-      if (Number.isFinite(raw.since)) this.since = raw.since;
+      // counted by this server = the saved total minus the estimate it began from
+      const base = raw.base && Number.isSafeInteger(raw.base.all) ? raw.base : FIRST_BASE;
+      const counted = Math.max(0, count(raw.all) - count(base.all));
+      const countedOnline = Math.max(0, count(raw.online) - count(base.online));
+      this.all = this.estimate.all + counted;
+      this.online = Math.min(this.all, this.estimate.online + countedOnline);
+      if (Number.isFinite(raw.since)) this.since = Math.max(raw.since, this.since);
       if (raw.today && raw.today.day === this.today.day) {
         this.today.all = count(raw.today.all);
         this.today.online = Math.min(this.today.all, count(raw.today.online));
@@ -86,7 +94,8 @@ export class MatchStats {
     this._dirty = false;
     try {
       const tmp = `${this._file}.tmp`;
-      const data = { all: this.all, online: this.online, since: this.since, today: this.today };
+      const base = { all: this.estimate.all, online: this.estimate.online };
+      const data = { all: this.all, online: this.online, since: this.since, today: this.today, base };
       fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
       fs.renameSync(tmp, this._file);
     } catch {
