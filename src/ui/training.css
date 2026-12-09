@@ -16,6 +16,15 @@
   display: none;
 }
 
+/* paused: the drill tabs / board / hint / calls step aside so they don't cover the pause menu
+   (the end card stays: it is its own menu); they come back as they were on resume */
+body.match-paused .tr-top,
+body.match-paused .tr-hint,
+body.match-paused .tr-call,
+body.match-paused .tr-count {
+  visibility: hidden !important;
+}
+
 /* the match HUD's match-only parts step aside while training */
 body.training-on .scorebug,
 body.training-on .sb-shootout,
