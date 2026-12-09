@@ -6,6 +6,23 @@ export default {
   'Klasyczny (jak w PES)': 'Classic (PES style)',
   'strzał': 'shoot',
   'lob / długie': 'lob / long ball',
+  // startScreen.js: PEŁNY EKRAN on an iPhone (renderFsHelp)
+  'Jak grać na pełnym ekranie': 'How to play full screen',
+  'Pełny ekran': 'Full screen',
+  'Pełny ekran na iPhonie': 'Full screen on iPhone',
+  'Dodaj grę do ekranu początkowego': 'Add the game to your Home Screen',
+  'iPhone nie pozwala stronom włączyć pełnego ekranu. Gra uruchomiona z ikony otwiera się bez pasków przeglądarki.':
+    "iPhone doesn't let web pages go full screen. Started from its icon, the game opens without the browser bars.",
+  'Stuknij „Udostępnij” (kwadrat ze strzałką) w pasku adresu u góry.': 'Tap “Share” (the square with an arrow) in the address bar at the top.',
+  'Wybierz „Do ekranu początkowego” (przewiń listę w dół, jeśli jej nie widać), potem „Dodaj”.':
+    'Choose “Add to Home Screen” (scroll the list down if you cannot see it), then “Add”.',
+  'Uruchom grę z nowej ikony WISŁA GOOOL! na ekranie telefonu.': 'Start the game from the new WISŁA GOOOL! icon on your Home Screen.',
+  'Stuknij „Udostępnij” (kwadrat ze strzałką) na pasku Safari.': 'Tap “Share” (the square with an arrow) in the Safari toolbar.',
+  'Wybierz „Do ekranu początkowego”, potem „Dodaj”.': 'Choose “Add to Home Screen”, then “Add”.',
+  'W menu przeglądarki stuknij „Udostępnij”.': 'Tap “Share” in the browser menu.',
+  'Wybierz „Do ekranu początkowego”. Jeśli tej opcji nie ma, otwórz grę w Safari.':
+    'Choose “Add to Home Screen”. If it is not there, open the game in Safari.',
+  'Rozumiem': 'Got it',
   // controlsReference.js: touch layout (game/touchLayout.js)
   'Sterowanie dotykiem': 'Touch controls',
   'Pełne': 'Full',

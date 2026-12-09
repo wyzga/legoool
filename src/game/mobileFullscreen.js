@@ -19,6 +19,22 @@ const isStandalone = () =>
 
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 
+/**
+ * iPhone / iPod (any browser there is WebKit): no element Fullscreen API, so the only way to a game without
+ * the browser bars is the home-screen app. Returns 'safari' | 'chrome' | 'other' (whose menu the steps point
+ * at), or null where full screen works (Android, iPad, a computer) or the app is already installed.
+ */
+export function iosFullscreenHelp() {
+  if (typeof navigator === 'undefined' || isStandalone()) return null;
+  const el = document.documentElement;
+  if (el.requestFullscreen || el.webkitRequestFullscreen) return null;
+  const ua = navigator.userAgent || '';
+  if (!/iPhone|iPod|iPad/.test(ua) && !(/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1)) return null;
+  if (/CriOS/.test(ua)) return 'chrome';
+  if (/FxiOS|EdgiOS|OPiOS|GSA\//.test(ua)) return 'other';
+  return /Safari\//.test(ua) ? 'safari' : 'other';
+}
+
 /** A phone held upright (the short side under ~540 px): the game is played sideways. */
 export const PHONE_PORTRAIT_MQ = '(orientation: portrait) and (max-width: 540px) and (pointer: coarse)';
 

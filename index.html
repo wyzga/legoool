@@ -22,6 +22,40 @@
         if (dir !== '/' && location.pathname.indexOf(dir) !== 0) link.href = dir + 'manifest-root.webmanifest';
       })();
     </script>
+    <script>
+      // A page kept from before a deploy (Safari's cache, a tab restored on an iPhone) asks for the JS / CSS of
+      // the old build: a missing file left a white screen, a missing lazy chunk (the online client) a dead
+      // GRA ONLINE. Such a failure reloads the page once (fresh index.html, new files); a minute's guard in
+      // sessionStorage keeps a real outage from looping.
+      (function () {
+        var KEY = 'hwg-stale-reload';
+        function reloadOnce() {
+          try {
+            var at = Number(sessionStorage.getItem(KEY)) || 0;
+            if (Date.now() - at < 60000) return false;
+            sessionStorage.setItem(KEY, String(Date.now()));
+          } catch (e) {
+            return false;
+          }
+          location.reload();
+          return true;
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var el = e.target;
+            if (!el || el === window || !el.tagName) return;
+            var isCode = el.tagName === 'SCRIPT' || (el.tagName === 'LINK' && /stylesheet|modulepreload/.test(el.rel));
+            if (isCode && /\/assets\/[^/?#]+\.(js|css)([?#]|$)/.test(el.src || el.href || '')) reloadOnce();
+          },
+          true
+        );
+        // Vite: a dynamic import() of a chunk that is gone
+        window.addEventListener('vite:preloadError', function (e) {
+          if (reloadOnce()) e.preventDefault();
+        });
+      })();
+    </script>
     <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />

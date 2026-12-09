@@ -561,6 +561,10 @@ const server = http.createServer((req, res) => {
 // permessage-deflate: a ~7.7 KB state snapshot goes 25x/s to each player; with the zlib context kept
 // between messages it shrinks ~20x (~350 B), ~90 MB -> ~4 MB of data per match on a phone.
 // Window 2^14 (16 KB) holds the previous snapshot; ~100 KB of zlib memory per connection.
+// No clientMaxWindowBits: with it set, ws only accepts an offer that carries client_max_window_bits, and
+// Safari / every iOS browser (WebKit) offers a bare "permessage-deflate", so their handshake failed with 400
+// ("Invalid or unacceptable Sec-WebSocket-Extensions header") and nobody on an iPhone could play online.
+// The client's own window only sizes our inflate of its small input messages.
 const wss = new WebSocketServer({
   server,
   maxPayload: 64 * 1024,
@@ -573,7 +577,6 @@ const wss = new WebSocketServer({
   perMessageDeflate: {
     zlibDeflateOptions: { level: 1, memLevel: 7 },
     serverMaxWindowBits: 14,
-    clientMaxWindowBits: 14,
     threshold: 256, // input packets / pings stay uncompressed
   },
 });

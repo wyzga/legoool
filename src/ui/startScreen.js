@@ -23,7 +23,49 @@ import { shouldShowPhoneTip, notePhoneTipShown, notePhoneTipSnoozed, notePhoneTi
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
 import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
+import { iosFullscreenHelp } from '../game/mobileFullscreen.js';
 import { t, LANG, setLang } from '../i18n.js';
+
+/**
+ * PEŁNY EKRAN on an iPhone (mobileFullscreen.js iosFullscreenHelp): iOS gives a web page no full screen, the
+ * game added to the home screen opens without the browser bars. The steps for the browser in use.
+ */
+function renderFsHelp(browser) {
+  const steps =
+    browser === 'chrome'
+      ? [
+          t('Stuknij „Udostępnij” (kwadrat ze strzałką) w pasku adresu u góry.'),
+          t('Wybierz „Do ekranu początkowego” (przewiń listę w dół, jeśli jej nie widać), potem „Dodaj”.'),
+          t('Uruchom grę z nowej ikony WISŁA GOOOL! na ekranie telefonu.'),
+        ]
+      : browser === 'safari'
+        ? [
+            t('Stuknij „Udostępnij” (kwadrat ze strzałką) na pasku Safari.'),
+            t('Wybierz „Do ekranu początkowego”, potem „Dodaj”.'),
+            t('Uruchom grę z nowej ikony WISŁA GOOOL! na ekranie telefonu.'),
+          ]
+        : [
+            t('W menu przeglądarki stuknij „Udostępnij”.'),
+            t('Wybierz „Do ekranu początkowego”. Jeśli tej opcji nie ma, otwórz grę w Safari.'),
+            t('Uruchom grę z nowej ikony WISŁA GOOOL! na ekranie telefonu.'),
+          ];
+  return `
+    <div class="sm-tip-backdrop sm-fs-backdrop" data-fs-backdrop>
+      <aside class="sm-phone-tip sm-fs-tip" role="dialog" aria-modal="true" aria-labelledby="sm-fs-title">
+        <button type="button" class="sm-phone-tip-x" data-action="fs-help-close" aria-label="${t('Zamknij')}">${icon('close')}</button>
+        <div class="sm-phone-tip-ico" aria-hidden="true">${icon('fullscreen')}</div>
+        <div class="sm-phone-tip-body">
+          <span class="sm-phone-tip-kicker">${t('Pełny ekran na iPhonie')}</span>
+          <h2 class="sm-phone-tip-title" id="sm-fs-title">${t('Dodaj grę do ekranu początkowego')}</h2>
+          <p class="sm-phone-tip-lead">${t('iPhone nie pozwala stronom włączyć pełnego ekranu. Gra uruchomiona z ikony otwiera się bez pasków przeglądarki.')}</p>
+          <ol class="sm-fs-steps">${steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+          <div class="sm-phone-tip-actions">
+            <button type="button" class="pp-btn is-primary" data-action="fs-help-close"><span>${t('Rozumiem')}</span></button>
+          </div>
+        </div>
+      </aside>
+    </div>`;
+}
 
 // game version, bottom-right (vite.config.js: package.json "version" + the commit it was built from)
 const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
@@ -248,6 +290,7 @@ export class StartScreen {
       });
     }
     this.phoneTipOpen = false; // "Grasz na komputerze?" nudge (phonePadTip.js)
+    this.fsHelpOpen = false; // PEŁNY EKRAN on an iPhone: how to get the home-screen app (renderFsHelp)
     this._tipTimer = null;
     this.focusIndex = 0; // index into enabled items
     this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
@@ -555,6 +598,11 @@ export class StartScreen {
         this._closePhoneTip();
         return;
       }
+      if (e.target.hasAttribute?.('data-fs-backdrop')) {
+        this.fsHelpOpen = false;
+        this.render();
+        return;
+      }
       if (e.target.classList.contains('sm-controls-backdrop')) {
         if (this.controlsOpen) this.closeControls();
         else if (this.rulesOpen) this.closeRules();
@@ -583,6 +631,11 @@ export class StartScreen {
     }
     if (action === 'phone-tip-close') {
       this._closePhoneTip();
+      return;
+    }
+    if (action === 'fs-help' || action === 'fs-help-close') {
+      this.fsHelpOpen = action === 'fs-help';
+      this.render();
       return;
     }
     if (action === 'close-phone') {
@@ -662,6 +715,14 @@ export class StartScreen {
       if (e.code === 'Escape' || e.code === 'Backspace') {
         e.preventDefault();
         this.closePhonePad();
+      }
+      return;
+    }
+    if (this.fsHelpOpen) {
+      if (e.code === 'Escape' || e.code === 'Backspace' || e.code === 'Enter') {
+        e.preventDefault();
+        this.fsHelpOpen = false;
+        this.render();
       }
       return;
     }
@@ -844,6 +905,10 @@ export class StartScreen {
     // a pad plugged in meanwhile: no need for the phone nudge
     if (this.phoneTipOpen && (padConnected || phoneLinked)) this.phoneTipOpen = false;
     const tipHtml = this.phoneTipOpen && !this.controlsOpen && !this.rulesOpen && !this.phoneOpen ? renderPhoneTip() : '';
+    // iPhone: no full screen in the browser, the button explains the home-screen app (Safari / Chrome steps)
+    const fsHelp = iosFullscreenHelp();
+    if (!fsHelp) this.fsHelpOpen = false;
+    const fsHtml = this.fsHelpOpen ? renderFsHelp(fsHelp) : '';
 
     this.el.classList.toggle('has-pad', padConnected);
 
@@ -855,6 +920,11 @@ export class StartScreen {
             : ''
         }
         <span class="sm-pwa-slot" data-pwa-slot="install"></span>
+        ${
+          fsHelp
+            ? `<button type="button" class="sm-tool-btn sm-fs-btn" data-action="fs-help" title="${t('Jak grać na pełnym ekranie')}">${icon('fullscreen')}<span>${t('Pełny ekran')}</span></button>`
+            : ''
+        }
         <button
           type="button"
           class="sm-tool-btn sm-phone-btn${phoneLinked ? ' is-linked' : ''}"
@@ -909,6 +979,7 @@ export class StartScreen {
       <div class="sm-pwa-note" data-pwa-slot="note"></div>
 
       ${tipHtml}
+      ${fsHtml}
       ${controlsHtml}
       ${rulesHtml}
       ${phoneHtml}
@@ -935,7 +1006,8 @@ export class StartScreen {
           `<button type="button" class="sm-update-btn" data-action="update" title="${t('Wczytaj nową wersję gry')}">${icon('rematch')}<span>${t('Nowa wersja – odśwież')}</span></button>`
         );
       }
-      if (iosHint && !installed && !canInstall) {
+      // (an iPhone has the PEŁNY EKRAN button with the full steps instead of this line over the tiles)
+      if (iosHint && !installed && !canInstall && !iosFullscreenHelp()) {
         parts.push(
           `<span class="sm-ios-hint" role="note">${icon('share')}<span><b>${t('Zainstaluj grę:')}</b> ${t('Udostępnij → Do ekranu początkowego')}</span></span>`
         );
