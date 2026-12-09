@@ -425,4 +425,6 @@ export default {
   // KLIP GOLA (save on a computer)
   'Zapisz klip gola': 'Save the goal clip',
   'Zapisz klip gola z minuty {min}': 'Save the clip of the goal from minute {min}',
+  // KLIP GOLA (made at full time)
+  'Klip gotowy: dotknij minuty, żeby go udostępnić': 'Clip ready: tap the minute to share it',
 };

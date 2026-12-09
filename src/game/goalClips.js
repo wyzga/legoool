@@ -3,7 +3,9 @@
 // the game's address drawn over it) plus the game's sound (audio.js output tapped), through MediaRecorder
 // (MP4 where the browser can, else WebM). The full-time card turns the minute of every goal with a clip
 // into a share button: the system share sheet with the file (phones), else the file is downloaded.
-// Online matches have no replays on the client, so no clips. Nothing leaves the device unless shared.
+// A replay cut short (skipped) or never shown leaves no clip: the goal's tape (replay.js) plays it again
+// at full time, recorded then. Online matches have no replays on the client, so no clips. Nothing
+// leaves the device unless shared.
 import { TEAM_NAMES, getSurname, getShirtNumber } from '../ui/playerHelpers.js';
 import { t } from '../i18n.js';
 
@@ -88,19 +90,21 @@ export class GoalClips {
   /** Every frame of an offline match, right after the world rendered it. */
   frame(replay) {
     const on = Boolean(replay && (replay.phase === 'play' || replay.phase === 'out'));
-    if (on && !this.rec && !this._done) this._start();
+    if (on && !this.rec && !this._done) this._start(replay.studio?.tape || null);
     if (!on) this._done = false; // the next replay may record again
     if (!this.rec) return;
     this._draw();
-    if (!on) this._stop(false);
+    // a skipped replay: only part of the goal, so no clip (the tape can make a whole one at full time)
+    if (!on) this._stop(Boolean(replay?.lastSkipped));
   }
 
   // ------------------------------------------------------------------------------------------------
-  _start() {
+  /** @param {{ index: number, score: object } | null} tape a goal played again at full time (else the newest goal) */
+  _start(tape = null) {
     this._done = true; // one clip per replay
     if (!this.enabled || !this.supported || !this.src) return;
     const scorers = this.engine?.scorers || [];
-    const index = scorers.length - 1;
+    const index = tape ? tape.index : scorers.length - 1;
     const goal = scorers[index];
     if (!goal) return;
     try {
@@ -130,7 +134,7 @@ export class GoalClips {
         player: goal.player || null,
         minute: goal.minute ?? null,
         own: Boolean(goal.isOwnGoal),
-        score: { ...(this.engine.score || { red: 0, blue: 0 }) },
+        score: { ...((tape ? tape.score : this.engine.score) || { red: 0, blue: 0 }) },
         names: { red: TEAM_NAMES.red.full, blue: TEAM_NAMES.blue.full },
         blob: null,
       };

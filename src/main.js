@@ -67,7 +67,7 @@ import { WeatherShift } from './game/weatherShift.js';
 import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
 import { getSurname, getPlayerKey, TEAM_NAMES } from './ui/playerHelpers.js';
 import { HalftimeBoard } from './ui/halftimeBoard.js';
-import { GoalClips } from './game/goalClips.js';
+import { GoalClips, clipSharesFile } from './game/goalClips.js';
 import { CLUBS, getClub } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
@@ -801,6 +801,7 @@ async function bootstrap() {
         halftimeSubs: true, // ZMIANY W PRZERWIE: the line-up board before the 2nd half
       });
       goalClips?.reset();
+      replay?.clearTapes?.(); // (the last match's goals)
       halftimeChanged = false;
       // Twierdza: from the kickoff on, leaving the match (pause menu, refresh, closing the page) is a defeat
       if (config.mode === 'fortress') fortressRun.markInProgress();
@@ -848,6 +849,7 @@ async function bootstrap() {
       audio?.startAmbient?.();
       halftimeBoard?.hide();
       goalClips?.reset();
+      replay?.clearTapes?.(); // (the last match's goals)
       // ZMIANY W PRZERWIE: the rematch kicks off with the starting six, so the changed men are rebuilt
       if (halftimeChanged && lastMatchConfig) world.spawnMatchTeams(lastMatchConfig.redSquad, lastMatchConfig.blueSquad);
       halftimeChanged = false;
@@ -905,6 +907,7 @@ async function bootstrap() {
       setPieceHud?.reset();
       halftimeBoard?.hide();
       goalClips?.reset();
+      replay?.clearTapes?.(); // (the last match's goals)
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
@@ -1083,6 +1086,7 @@ async function bootstrap() {
       setPieceHud?.reset();
       halftimeBoard?.hide();
       goalClips?.reset();
+      replay?.clearTapes?.(); // (the last match's goals)
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
@@ -1240,13 +1244,38 @@ async function bootstrap() {
       },
       onRematch: handleRematch,
       onReturnToDraft: handleReturnToDraft,
-      // KLIP GOLA: the minute of a goal with a clip shares it (offline only)
-      hasGoalClip: (index) => !onlineMatchActive && Boolean(goalClips?.clipFor(index)),
+      // KLIP GOLA: the minute of a goal with a clip shares it (offline only); a goal whose replay was skipped
+      // or never shown plays it again from its tape first (recorded), then the clip is saved / ready to share
+      hasGoalClip: (index) =>
+        !onlineMatchActive && Boolean(goalClips?.clipFor(index) || (goalClips?.supported && replay?.hasTape(index))),
       onShareGoalClip: (index) => {
-        goalClips?.share(index).then((how) => {
+        const told = (how) => {
           if (how === 'downloaded') matchHud?.showToast(t('Klip gola zapisany w Pobranych'), 2200);
           else if (how === 'none') matchHud?.showToast(t('Ten klip nie jest dostępny'), 2000);
+        };
+        if (goalClips?.clipFor(index) || !replay?.hasTape(index)) {
+          goalClips?.share(index).then(told);
+          return;
+        }
+        matchHud?.setClipStudio(true);
+        const started = replay.playTape(index, (completed) => {
+          matchHud?.setClipStudio(false);
+          const clip = completed ? goalClips?.clipFor(index) : null;
+          if (!clip) {
+            if (completed) matchHud?.showToast(t('Ten klip nie jest dostępny'), 2000);
+            return;
+          }
+          clip.ready.then((blob) => {
+            if (!blob) matchHud?.showToast(t('Ten klip nie jest dostępny'), 2000);
+            // a phone's share sheet needs a fresh tap: the minute shares it now
+            else if (clipSharesFile()) matchHud?.showToast(t('Klip gotowy: dotknij minuty, żeby go udostępnić'), 2600);
+            else goalClips.share(index).then(told);
+          });
         });
+        if (!started) {
+          matchHud?.setClipStudio(false);
+          matchHud?.showToast(t('Ten klip nie jest dostępny'), 2000);
+        }
       },
       getMatchSummary: (state) => (onlineMatchActive ? onlineSummary : matchStats?.getSummary(state) ?? null),
       onFortressAction: (action) => handleFortressAction(action),

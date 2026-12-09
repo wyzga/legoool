@@ -852,6 +852,17 @@ export class MatchHud {
     this._lastControlledId = null;
   }
 
+  /** KLIP GOLA: a goal's replay plays again at full time (recorded): the card steps aside, then comes back. */
+  setClipStudio(on) {
+    const m = this._els['fulltime-modal'];
+    if (!m) return;
+    if (on) m.classList.add('hidden');
+    else if (this._lastFulltime) {
+      m.classList.remove('hidden');
+      this._updateModalFocus();
+    }
+  }
+
   resetMatchUi() {
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
     this._lastShootoutKey = null;

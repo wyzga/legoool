@@ -76,6 +76,7 @@ export const REPLAY_TUNING = Object.freeze({
   BUFFER_SEC: 6.5, // game time kept in the ring buffer
   SAMPLE_HZ: 64, // max recording rate (game time); playback interpolates between samples
   POST_GOAL_SEC: 0.95, // keep recording this long after the ball crosses the line
+  TAPES_KEPT: 30, // goals' moves kept per match (KLIP GOLA at full time)
   MIN_SEC: 1.0, // less recorded build-up than this -> no replay
 
   W_PRE: 3.4, // angle W (wide from the main stand, real speed: the build-up) starts this long before the goal…
@@ -227,6 +228,38 @@ export class SnapshotRecorder {
   clear() {
     this.start = 0;
     this.count = 0;
+  }
+
+  /** A copy of the frames held now, in order and trimmed to them (a goal's tape, kept after the ring moves on). */
+  clone() {
+    const c = Object.create(SnapshotRecorder.prototype);
+    const n = this.count;
+    const cap = Math.max(n, 1);
+    const st = this.stride;
+    c.cap = cap;
+    c.start = 0;
+    c.count = n;
+    c.stride = st;
+    c.times = new Float64Array(cap);
+    c.hyF = new Float32Array(cap * HF);
+    c.fkF = new Float32Array(cap * FKF);
+    c.vals = this.vals ? new Float32Array(cap * st) : null;
+    c.tags = this.tags ? new Uint16Array(cap * st) : null;
+    for (let i = 0; i < n; i++) {
+      const p = this._phys(i);
+      c.times[i] = this.times[p];
+      c.hyF.set(this.hyF.subarray(p * HF, (p + 1) * HF), i * HF);
+      c.fkF.set(this.fkF.subarray(p * FKF, (p + 1) * FKF), i * FKF);
+      if (c.vals) c.vals.set(this.vals.subarray(p * st, (p + 1) * st), i * st);
+      if (c.tags) c.tags.set(this.tags.subarray(p * st, (p + 1) * st), i * st);
+    }
+    c.strings = this.strings.slice();
+    c.stringIds = new Map(this.stringIds);
+    c.schema = this.schema;
+    c.slots = this.slots;
+    c.dataRefs = this.dataRefs.slice();
+    c.out = this.schema ? c._buildOut() : null;
+    return c;
   }
 
   get oldest() {
@@ -792,7 +825,12 @@ export class GoalReplay {
     this.shots = [];
     this.shotIdx = -1;
     this.skipRequested = false;
+    this.lastSkipped = false; // the last replay was cut short (its clip is dropped: goalClips.js)
     this.replays = 0;
+    // KLIP GOLA: every goal's recorded move (a tape), so that a goal whose replay was skipped or never shown
+    // can be played again at full time and recorded (playTape)
+    this.tapes = [];
+    this.studio = null; // a tape playing at full time: { tape, onDone, liveRec }
 
     this.cam = {
       position: new THREE.Vector3(),
@@ -859,7 +897,7 @@ export class GoalReplay {
   // -------------------------------------------------------------------------
   /** After engine.update: append the snapshot (game time = simDt). */
   record(state, simDt) {
-    if (!state || this.holding) return;
+    if (!state || this.holding || this.studio) return; // (a tape playing at full time: it is not the live buffer)
     const phase = state.phase;
     const prev = this.prevPhase;
     this.prevPhase = phase;
@@ -973,6 +1011,7 @@ export class GoalReplay {
       // the goal phase ends this frame: replay instead (or let it go)
       const goal = this.goal;
       this.goal = null;
+      this._keepTape(goal);
       if (!this.enabled) return false;
       // a hyper shot goal: its own replay (the hyper shot idles in its outro until the kickoff)
       const hyper = Boolean(goal.hyper && this.hyper?.lastResult === 'goal' && !this.superShot?.active);
@@ -986,7 +1025,7 @@ export class GoalReplay {
       return true;
     }
 
-    if (e.phase !== 'goal' && this.holding) {
+    if (e.phase !== 'goal' && this.holding && !this.studio) {
       // something else moved the match on (rematch, back to the draft): drop out cleanly
       this.cancel();
       return false;
@@ -1001,6 +1040,7 @@ export class GoalReplay {
       if (this.t >= T.WIPE_SEC * 0.5) {
         if (this.skipRequested) {
           // skipped before the first frame: straight back to the match
+          this.lastSkipped = true;
           this._restore();
           this._enter('reveal', T.WIPE_SEC * 0.5);
           return false;
@@ -1029,6 +1069,7 @@ export class GoalReplay {
       if (this.t >= T.WIPE_SEC) {
         this.hud.setWipe(1);
         this.phase = 'idle';
+        if (this.studio) this._endStudio(!this.lastSkipped);
       }
     }
     return false;
@@ -1042,8 +1083,9 @@ export class GoalReplay {
     }
     const snap = this.rec.sample(this.head);
     if (!snap) return null;
-    // the scoreboard keeps the live score / clock (no flicker back to the old score)
-    const live = this.engine;
+    // the scoreboard keeps the live score / clock (no flicker back to the old score); a tape at full time
+    // keeps its own (the score and minute of that goal)
+    const live = this.studio ? null : this.engine;
     if (snap.score && live?.score) {
       snap.score.red = live.score.red;
       snap.score.blue = live.score.blue;
@@ -1057,14 +1099,14 @@ export class GoalReplay {
       this._snapVisuals = false;
       this._snapTo(snap);
     }
-    const frameDt = live?.paused ? 0 : dt;
+    const frameDt = this.engine?.paused ? 0 : dt;
     if (this.hy) this.rec.hyperAt(this.head, this._hyF);
     if (this.fk) {
       this.rec.fkAt(this.head, this._fkF);
       this._fkSnap = snap;
     }
     this._updateCamera(frameDt);
-    if (live?.paused) this.timeScale = 0;
+    if (this.engine?.paused) this.timeScale = 0;
     if (this.hy) this._updateHyperView(snap, frameDt);
     if (this.fk) this._updateFkView(snap, frameDt);
     return snap;
@@ -1236,6 +1278,7 @@ export class GoalReplay {
 
   _begin() {
     this.skipRequested = false;
+    this.lastSkipped = false;
     this.playT = 0;
     this.shotIdx = -1;
     this.replays++;
@@ -1343,6 +1386,7 @@ export class GoalReplay {
     this._shotT += real;
     this.hud.setProgress(this.playT / Math.max(this.totalReal, 0.1));
     if (this.skipRequested && this.playT >= T.SKIP_GRACE) {
+      this.lastSkipped = true;
       this._enter('out');
       return;
     }
@@ -2044,6 +2088,7 @@ export class GoalReplay {
   // -------------------------------------------------------------------------
   /** Abort without side effects (rematch, back to the draft). */
   cancel() {
+    const studio = this.studio;
     if (this.phase === 'play' || this.phase === 'out' || (this.phase === 'in' && this.world.hideDecor)) this._restore();
     else {
       this.hud.hide();
@@ -2054,8 +2099,65 @@ export class GoalReplay {
     this.t = 0;
     this.timeScale = 1;
     this.goal = null;
+    if (studio) this._endStudio(false);
     this.rec.clear();
     this.prevPhase = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // KLIP GOLA: tapes (a goal's move, kept) and playing one again at full time
+  // -------------------------------------------------------------------------
+  /** At the end of a goal: its move kept (an ordinary goal; the hiper / super free kick replays need more). */
+  _keepTape(goal) {
+    const e = this.engine;
+    if (!goal || goal.fk || goal.hyper || this.rec.count < 4) return;
+    const index = (e?.scorers?.length ?? 0) - 1;
+    if (index < 0) return;
+    try {
+      const tape = { index, goal: { ...goal }, rec: this.rec.clone(), score: { ...(e.score || { red: 0, blue: 0 }) } };
+      this.tapes = this.tapes.filter((x) => x.index !== index);
+      this.tapes.push(tape);
+      while (this.tapes.length > T.TAPES_KEPT) this.tapes.shift();
+    } catch {
+      /* no tape: the goal just has no clip to make later */
+    }
+  }
+
+  hasTape(index) {
+    return this.tapes.some((x) => x.index === index);
+  }
+
+  /** A new match: the last one's tapes go. */
+  clearTapes() {
+    this.tapes = [];
+  }
+
+  /** Full time: the goal's replay again, from its tape (goalClips.js records it); onDone(completed). */
+  playTape(index, onDone = null) {
+    const tape = this.tapes.find((x) => x.index === index);
+    if (!tape || this.phase !== 'idle' || this.studio || this.engine?.phase !== 'fulltime') return false;
+    const liveRec = this.rec;
+    this.studio = { tape, onDone, liveRec };
+    this.rec = tape.rec;
+    if (!this._plan(tape.goal)) {
+      this.rec = liveRec;
+      this.studio = null;
+      return false;
+    }
+    this._begin();
+    return true;
+  }
+
+  _endStudio(completed) {
+    const s = this.studio;
+    if (!s) return;
+    this.studio = null;
+    this.rec = s.liveRec;
+    try {
+      s.onDone?.(Boolean(completed));
+    } catch (err) {
+      console.warn('[replay] tape done:', err);
+    }
   }
 
   dispose() {
