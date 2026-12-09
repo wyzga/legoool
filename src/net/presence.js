@@ -10,7 +10,7 @@ const WATCH_MS = 1000;
 const MIN_GAP_MS = 3000;
 
 /** The server's /health address next to its WebSocket one (…/ws -> …/ws-health behind nginx). */
-function beatUrl() {
+export function healthUrl() {
   try {
     const u = new URL(resolveOnlineWsUrl());
     u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:';
@@ -31,7 +31,7 @@ function randomId() {
 
 /** @param {() => string} getMode the screen the game shows now (main.js appMode) */
 export function startPresence(getMode) {
-  const url = beatUrl();
+  const url = healthUrl();
   if (!url) return;
   let id;
   try {

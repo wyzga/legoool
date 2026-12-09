@@ -102,40 +102,58 @@
   font-style: italic;
 }
 
-/* Licencje */
+/* Licencje: one list, a row per library (name | copyright + link | licence) */
 .lg-doc ul.lg-libs {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
   padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 4px solid var(--red);
+  background: rgba(4, 12, 29, 0.82);
   list-style: none;
 }
 
-.lg-lib {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.lg-doc .lg-lib {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name copy lic'
+    'name link lic';
+  grid-template-rows: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 18px;
+  row-gap: 4px;
   margin: 0;
-  padding: 12px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(4, 12, 29, 0.45);
+  padding: 14px 16px;
   font-size: 13px;
   line-height: 1.45;
 }
 
-.lg-lib-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+.lg-doc .lg-lib + .lg-lib {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.lg-lib-head b {
-  font-size: 16px;
+.lg-lib-name {
+  grid-area: name;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lg-lib-name b {
+  font-size: 17px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.lg-lib-what {
+  color: var(--text-2);
 }
 
 .lg-lic {
-  padding: 1px 7px;
+  grid-area: lic;
+  padding: 2px 8px;
   background: var(--red);
   color: #fff;
   font-size: 11px;
@@ -144,12 +162,28 @@
   white-space: nowrap;
 }
 
-.lg-lib-what {
-  color: var(--text);
+.lg-lib-copy {
+  grid-area: copy;
+  color: var(--text-3);
 }
 
-.lg-lib-copy {
-  color: var(--text-3);
+.lg-lib .lg-lib-link {
+  grid-area: link;
+  justify-self: start;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .lg-doc .lg-lib {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'name lic'
+      'copy copy'
+      'link link';
+    grid-template-rows: auto;
+    row-gap: 6px;
+    padding: 12px 14px;
+  }
 }
 
 .lg-pre {

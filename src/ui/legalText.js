@@ -315,10 +315,10 @@ const LICENSES = (lang) => {
   const rows = LIBS.map(
     (l) => `
       <li class="lg-lib">
-        <div class="lg-lib-head"><b>${l.name}</b><span class="lg-lic">${l.lic}</span></div>
-        <span class="lg-lib-what">${l.what[lang] || l.what.pl}</span>
+        <div class="lg-lib-name"><b>${l.name}</b><span class="lg-lib-what">${l.what[lang] || l.what.pl}</span></div>
+        <span class="lg-lic">${l.lic}</span>
         <span class="lg-lib-copy">${l.copy}</span>
-        <a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.url.replace(/^https:\/\//, '')}</a>
+        <a class="lg-lib-link" href="${l.url}" target="_blank" rel="noopener noreferrer">${l.url.replace(/^https:\/\//, '')}</a>
       </li>`
   ).join('');
   const ofl = `${import.meta.env.BASE_URL}assets/fonts/OFL.txt`;
@@ -334,10 +334,10 @@ const LICENSES = (lang) => {
     <h3>${pl ? 'Czcionka' : 'Font'}</h3>
     <ul class="lg-libs">
       <li class="lg-lib">
-        <div class="lg-lib-head"><b>Archivo</b><span class="lg-lic">SIL OFL 1.1</span></div>
-        <span class="lg-lib-what">${pl ? 'czcionka całej gry' : 'the typeface of the whole game'}</span>
+        <div class="lg-lib-name"><b>Archivo</b><span class="lg-lib-what">${pl ? 'czcionka całej gry' : 'the typeface of the whole game'}</span></div>
+        <span class="lg-lic">SIL OFL 1.1</span>
         <span class="lg-lib-copy">Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)</span>
-        <a href="${ofl}" target="_blank" rel="noopener">${pl ? 'Pełny tekst licencji SIL Open Font License 1.1' : 'Full text of the SIL Open Font License 1.1'}</a>
+        <a class="lg-lib-link" href="${ofl}" target="_blank" rel="noopener">${pl ? 'Pełny tekst licencji SIL Open Font License 1.1' : 'Full text of the SIL Open Font License 1.1'}</a>
       </li>
     </ul>
 

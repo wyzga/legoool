@@ -18,9 +18,12 @@ import {
 } from './playerHelpers.js';
 import { CLUBS, getClub } from '../fortress/clubs.js';
 import { pickAutoSquads } from '../game/constants.js';
-import { t } from '../i18n.js';
+import { t, isEn } from '../i18n.js';
 import { serverText } from '../net/onlineClient.js';
 import { openLegal } from './legalPanel.js';
+import { healthUrl } from '../net/presence.js';
+
+const LIVE_MS = 10_000; // the hub's NA ŻYWO numbers (the server's public /health) while it is open
 
 const NICK_KEY = 'r22_online_nick';
 
@@ -60,6 +63,8 @@ export class OnlineScreen {
     this.onlinePlayers = 0;
     this.waiting = 0; // players in the server's waiting line (shown only when there is one)
     this.pingMs = null;
+    this.live = null; // { activeMatches, playing, today } from /health (the hub's NA ŻYWO strip)
+    this._liveTimer = null;
     this._padKey = null; // pad focus that survives re-renders: 'action|val' or 'field|name'
     this.notice = null; // { strikes, cooldownSec }: just walked out of a quick match (reputation.js)
     this._cdTimer = null; // the quick-match break counting down
@@ -101,6 +106,7 @@ export class OnlineScreen {
       this.setError(err?.message || t('Brak połączenia z serwerem online.'));
     });
     this.client.setKeepAlive?.(true); // keeps retrying while the screen is open
+    this._startLive();
     if (autoJoinCode) {
       this.joinCodeInput = String(autoJoinCode).trim().toUpperCase().slice(0, 6);
       this.client.joinRoom(this.joinCodeInput, this.nick).catch((err) => {
@@ -112,6 +118,7 @@ export class OnlineScreen {
   hide() {
     this.visible = false;
     this._stopCooldownTick();
+    this._stopLive();
     this.el.classList.add('hidden');
     this.client.setKeepAlive?.(false);
   }
@@ -135,7 +142,82 @@ export class OnlineScreen {
       if (pill) pill.innerHTML = this._statusHtml();
       const long = this.el.querySelector('[data-ol-status-long]');
       if (long) long.innerHTML = this._statusLongHtml();
+      this._paintLive();
     }
+  }
+
+  // ---- NA ŻYWO: how busy the game is right now (the hub fills its space with it) ----
+  _startLive() {
+    this._stopLive();
+    const pull = () => this._pullLive();
+    pull();
+    this._liveTimer = setInterval(pull, LIVE_MS);
+  }
+
+  _stopLive() {
+    clearInterval(this._liveTimer);
+    this._liveTimer = null;
+  }
+
+  async _pullLive() {
+    const url = healthUrl();
+    if (!url || !this.visible) return;
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) return;
+      const h = await res.json();
+      const num = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+      this.live = {
+        activeMatches: num(h?.activeMatches),
+        playing: num(h?.playing?.now),
+        today: num(h?.matchesPlayed?.today?.all),
+      };
+      this._paintLive();
+    } catch {
+      /* the numbers wait for the next try */
+    }
+  }
+
+  /** The strip's numbers: [key, value] (null = not known yet). */
+  _liveValues() {
+    const l = this.live || {};
+    return [
+      ['online', this.connected ? Math.max(1, this.onlinePlayers) : null],
+      ['matches', l.activeMatches ?? null],
+      ['playing', l.playing ?? null],
+      ['today', l.today ?? null],
+    ];
+  }
+
+  _paintLive() {
+    if (!this.visible) return;
+    for (const [key, v] of this._liveValues()) {
+      const el = this.el.querySelector(`[data-ol-live="${key}"]`);
+      if (el) el.textContent = v == null ? '–' : v.toLocaleString(isEn ? 'en-GB' : 'pl-PL');
+    }
+  }
+
+  _liveHtml() {
+    const labels = {
+      online: [t('Online teraz'), t('w menu online i w meczach')],
+      matches: [t('Mecze online'), t('trwają w tej chwili')],
+      playing: [t('Grają teraz'), t('we wszystkich trybach')],
+      today: [t('Mecze dziś'), t('ze wszystkich trybów')],
+    };
+    const tiles = this._liveValues()
+      .map(
+        ([key, v]) => `
+          <div class="ol-live-tile">
+            <dt>${labels[key][0]}</dt>
+            <dd><b data-ol-live="${key}">${v == null ? '–' : v.toLocaleString(isEn ? 'en-GB' : 'pl-PL')}</b><i>${labels[key][1]}</i></dd>
+          </div>`
+      )
+      .join('');
+    return `
+          <section class="ol-live" style="--i:3" aria-label="${t('Na żywo')}">
+            <span class="ol-live-kicker"><span class="ol-live-dot" aria-hidden="true"></span>${t('Na żywo')}</span>
+            <dl class="ol-live-tiles">${tiles}</dl>
+          </section>`;
   }
 
   /** Own quick-match record from the server; notice = a quit to explain once. */
@@ -647,7 +729,7 @@ export class OnlineScreen {
           ${this._noticeHtml()}
           ${this._errorHtml()}
           ${this.waitLine ? this._waitHtml() : `
-          <article class="ol-mode is-quick" style="--i:0">
+          <article class="ol-mode is-quick ol-hero" style="--i:0" data-mark="${t('1 na 1')}">
             <span class="ol-mode-ico">${icon('bolt')}</span>
             <div class="ol-mode-copy">
               <h2 class="ol-mode-title">${t('Szybki mecz')}</h2>
@@ -659,7 +741,8 @@ export class OnlineScreen {
             </div>
             <div class="ol-mode-act">${quick}</div>
           </article>
-          <article class="ol-mode is-room" style="--i:1">
+          <div class="ol-pair">
+          <article class="ol-mode is-room ol-tile" style="--i:1">
             <span class="ol-mode-ico">${icon('tower')}</span>
             <div class="ol-mode-copy">
               <h2 class="ol-mode-title">${t('Prywatny pokój')}</h2>
@@ -669,7 +752,7 @@ export class OnlineScreen {
               <button type="button" class="fx-btn ol-btn-strong" data-action="create" ${off}>${icon('shirt')}<span>${t('Stwórz pokój')}</span></button>
             </div>
           </article>
-          <article class="ol-mode is-join" style="--i:2">
+          <article class="ol-mode is-join ol-tile" style="--i:2">
             <span class="ol-mode-ico">${icon('globe')}</span>
             <div class="ol-mode-copy">
               <h2 class="ol-mode-title">${t('Dołącz kodem')}</h2>
@@ -680,7 +763,9 @@ export class OnlineScreen {
                 placeholder="${t('KOD')}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="${t('Kod pokoju')}" />
               <button type="button" class="fx-btn ol-btn-strong" data-action="join" ${off}>${icon('right')}<span>${t('Wejdź')}</span></button>
             </div>
-          </article>`}
+          </article>
+          </div>`}
+          ${this._liveHtml()}
         </section>
 
         <aside class="fx-next ol-side">

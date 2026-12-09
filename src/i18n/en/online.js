@@ -229,4 +229,14 @@ export default {
   'Dodaj telefon': 'Add a phone',
   'Mecz we czworo: w meczu towarzyskim wybierz 4 GRACZY, a przed pierwszym gwizdkiem każdy wybiera swoją drużynę, po dwóch na stronę.': 'Four-player match: pick 4 PLAYERS in a friendly, and before kick-off each player picks a team, two a side.',
   'Rozłącz telefony': 'Disconnect the phones',
+  // GRA ONLINE hub: NA ŻYWO strip
+  'Online teraz': 'Online now',
+  'w menu online i w meczach': 'in the online menu and in matches',
+  'Mecze online': 'Online matches',
+  'trwają w tej chwili': 'being played right now',
+  'Grają teraz': 'Playing now',
+  'we wszystkich trybach': 'in every mode',
+  'Mecze dziś': 'Matches today',
+  'ze wszystkich trybów': 'from every mode',
+  'Na żywo': 'Live',
 };
