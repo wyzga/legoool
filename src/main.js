@@ -34,6 +34,7 @@ import { FoulCam } from './game/foulCam.js';
 import { Scuffle } from './game/scuffle.js';
 import { VarReview } from './game/varReview.js';
 import { PassCombo } from './game/passCombo.js';
+import { FieldCalls } from './game/fieldCalls.js';
 import { PlayCuesHud } from './ui/playCuesHud.js';
 import { ChargePredictor } from './net/chargePredictor.js';
 import { startPresence } from './net/presence.js';
@@ -165,6 +166,7 @@ async function bootstrap() {
   let onlineVar = null; // PvP: the same review, run by the server
   let duels = null; // SAM NA SAM (through on goal: finish vs the keeper) + RATUNEK NA LINII (line clearance ring)
   let passCombo = null; // KRAKOSKA PIŁKA: 7 passes in a row
+  let fieldCalls = null; // GŁOS Z BOISKA: PLECY! / CZAS! / MOJA!
   let smoczyca = null; // SMOCZYCA (offline): 5 goals up, their kickoff, our ball -> AKTYWUJ SMOCZYCĘ, the dragon's film and goal
   let playCuesHud = null; // KLEPKA hint, OD TYŁU! slide warning, IDEALNIE! flash (ui/playCuesHud.js)
   const chargePredictor = new ChargePredictor(); // online: our power bar from the local button (net/chargePredictor.js)
@@ -1645,6 +1647,7 @@ async function bootstrap() {
       isBusy: () => Boolean(foulCam?.active || superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || replay?.active),
     });
     passCombo = new PassCombo({ audio });
+    fieldCalls = new FieldCalls({ audio, bubble: (text, id, team) => world.brickFx?.call?.(text, id, team) });
     playCuesHud = new PlayCuesHud();
     // SAM NA SAM + RATUNEK NA LINII: never during another sequence (the engine side checks set pieces / locks)
     duels = new Duels({
@@ -2220,6 +2223,7 @@ async function bootstrap() {
           world.syncState(varView || state, dt);
           if (!varView) setPieceHud?.update(state, dt);
           passCombo?.update(state, onlineMyTeam || 'red');
+          if (!varView) fieldCalls?.update(state, state.paused ? 0 : dt);
           matchTracker?.update(state, state.paused ? 0 : dt);
           closingTension?.update(state, dt, {
             hold: Boolean(varView || onlineMenuOpen || onlineSuperFx?.active || onlineCine?.active || onlineScuffle?.active),
@@ -2298,6 +2302,7 @@ async function bootstrap() {
         foulCam?.update(state, fxDt);
         // KRAKOSKA PIŁKA: one player = red's passes; two players = the side on the ball (the chain resets when it changes)
         if (!smoczyca?.active) passCombo?.update(state, solo ? 'red' : passCombo._prevTeam || 'red');
+        if (!smoczyca?.active && !replay?.active) fieldCalls?.update(state, fxDt);
         celebrations?.update(state, fxDt);
         audio?.updateMatch?.(state, 'red'); // "Che sera sera" late in the second half when we lead
         weatherShift.update(state, fxDt); // Zmienna pogoda: changes start on the match clock, blend over seconds of play

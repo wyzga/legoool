@@ -134,6 +134,9 @@ function createFlashTexture() {
 
 const RING_POOL = 5;
 const POP_POOL = 3;
+const CALL_POOL = 3;
+const CALL_SEC = 1.25;
+const CALL_Y = 2.85; // over his head
 const MAX_SLIDERS = 16;
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -269,7 +272,19 @@ export class BrickBurst {
         layer.appendChild(el);
         this.pops.push({ el, inner, active: false, t: 0, x: 0, y: 0, z: 0 });
       }
+      // GŁOS Z BOISKA (game/fieldCalls.js): a small speech bubble over the one who shouts, following him
+      this.calls = [];
+      for (let i = 0; i < CALL_POOL; i++) {
+        const el = document.createElement('div');
+        el.className = 'bfx-call';
+        const inner = document.createElement('span');
+        inner.className = 'bfx-call-word';
+        el.appendChild(inner);
+        layer.appendChild(el);
+        this.calls.push({ el, inner, active: false, t: 0, id: null, x: 0, z: 0 });
+      }
     }
+    this._callCursor = 0;
     this._popCursor = 0;
     this._proj = new THREE.Vector3();
 
@@ -529,6 +544,29 @@ export class BrickBurst {
     p.el.classList.remove('is-on');
     void p.el.offsetWidth; // restart the CSS animation
     p.el.classList.add('is-on');
+  }
+
+  /** GŁOS Z BOISKA: 'PLECY!' / 'CZAS!' / 'MOJA!' in a bubble over player `playerId` (team: 'red' / 'blue' / 'gk'). */
+  call(text, playerId, team) {
+    if (!this.calls?.length) return;
+    // he shouts again: his bubble restarts instead of a second one
+    let c = this.calls.find((q) => q.active && q.id === playerId);
+    if (!c) {
+      c = this.calls[this._callCursor];
+      this._callCursor = (this._callCursor + 1) % CALL_POOL;
+    }
+    const p = this._player(playerId);
+    c.active = true;
+    c.t = 0;
+    c.id = playerId;
+    c.x = p?.pos.x ?? 0;
+    c.z = p?.pos.z ?? 0;
+    c.inner.textContent = t(text);
+    c.el.classList.toggle('is-blue', team === 'blue');
+    c.el.classList.toggle('is-gk', team === 'gk');
+    c.el.classList.remove('is-on');
+    void c.el.offsetWidth; // restart the CSS animation
+    c.el.classList.add('is-on');
   }
 
   _player(id) {
@@ -1129,6 +1167,31 @@ export class BrickBurst {
         const sy = (-v.y * 0.5 + 0.5) * h;
         p.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
       }
+      for (const c of this.calls || []) {
+        if (!c.active) continue;
+        if (!w) {
+          w = this.popLayer.clientWidth;
+          h = this.popLayer.clientHeight;
+        }
+        c.t += realStep;
+        if (c.t >= CALL_SEC || !camera) {
+          c.active = false;
+          c.el.classList.remove('is-on');
+          continue;
+        }
+        const p = this._player(c.id);
+        if (p) {
+          c.x = p.pos.x;
+          c.z = p.pos.z;
+        }
+        const v = this._proj.set(c.x, CALL_Y, c.z).project(camera);
+        if (v.z > 1) {
+          c.el.style.opacity = '0';
+          continue;
+        }
+        c.el.style.opacity = '';
+        c.el.style.transform = `translate3d(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px, 0)`;
+      }
     }
   }
 
@@ -1157,6 +1220,10 @@ export class BrickBurst {
     for (const p of this.pops) {
       p.active = false;
       p.el.classList.remove('is-on');
+    }
+    for (const c of this.calls || []) {
+      c.active = false;
+      c.el.classList.remove('is-on');
     }
     for (const s of this._sliders) s.id = null;
   }

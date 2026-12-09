@@ -82,3 +82,101 @@
     transform: translate(-50%, -100%);
   }
 }
+
+/* GŁOS Z BOISKA (src/game/fieldCalls.js): a small speech bubble over the player who shouts */
+.bfx-call {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  visibility: hidden;
+}
+
+.bfx-call.is-on {
+  visibility: visible;
+}
+
+.bfx-call-word {
+  position: relative;
+  display: block;
+  padding: 3px 8px 4px;
+  border: 2px solid var(--red, #c8102e);
+  border-radius: 8px;
+  background: var(--white, #fff);
+  color: var(--ink, #0a1f44);
+  font-family: var(--font, 'Archivo', 'Arial Narrow', sans-serif);
+  font-size: clamp(11px, 1.15vw, 16px);
+  font-stretch: 75%;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(4, 12, 29, 0.3);
+  transform: translate(-50%, -100%);
+  transform-origin: 50% 100%;
+}
+
+/* the tail, pointing down at his head */
+.bfx-call-word::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 9px;
+  height: 9px;
+  margin-left: -5px;
+  background: inherit;
+  border-right: 2px solid var(--red, #c8102e);
+  border-bottom: 2px solid var(--red, #c8102e);
+  transform: rotate(45deg);
+}
+
+.bfx-call.is-blue .bfx-call-word,
+.bfx-call.is-blue .bfx-call-word::after {
+  border-color: var(--blue, #2563d9);
+}
+
+.bfx-call.is-gk .bfx-call-word,
+.bfx-call.is-gk .bfx-call-word::after {
+  border-color: #ff2e93;
+}
+
+.bfx-call.is-blue .bfx-call-word::after,
+.bfx-call.is-gk .bfx-call-word::after,
+.bfx-call-word::after {
+  border-top-color: transparent;
+  border-left-color: transparent;
+}
+
+.bfx-call.is-on .bfx-call-word {
+  animation: bfx-call 1.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes bfx-call {
+  0% {
+    transform: translate(-50%, -100%) scale(0.4);
+    opacity: 0;
+  }
+  12% {
+    transform: translate(-50%, -100%) scale(1.12);
+    opacity: 1;
+  }
+  22% {
+    transform: translate(-50%, -100%) scale(1);
+  }
+  82% {
+    transform: translate(-50%, -100%) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -115%) scale(0.95);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bfx-call.is-on .bfx-call-word {
+    animation: none;
+  }
+}

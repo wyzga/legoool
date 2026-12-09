@@ -6,7 +6,7 @@
 import { RIVAL_GOAL_SILENCE, isRivalGoalSilence } from './rivalGoalSilence.js';
 import { NEAR_MISS_TUNING, nearMissOf } from './nearMiss.js';
 
-const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera', 'ole'];
+const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera', 'ole', ...['plecy', 'moja', 'czas1', 'czas2'].map((c) => `call_${c}`)];
 
 // doping.mp3 = 0.1 s of wrap-around padding + seamless loop + 0.1 s padding (hides MP3 encoder delay)
 const DOPING_LOOP_START = 0.1;
@@ -776,6 +776,60 @@ export class MatchAudio {
       this._ole = ole;
       src.onended = () => {
         if (this._ole === ole) this._ole = null;
+      };
+    } catch {
+      // ignore audio errors
+    }
+  }
+
+  /**
+   * GŁOS Z BOISKA (game/fieldCalls.js): a player shouts 'plecy' / 'czas' / 'moja' (call_*.mp3, one voice). pitch
+   * = semitones: every player has his own (the same voice would otherwise be the whole team); a new shout cuts
+   * the last one short. Web Audio only.
+   */
+  playCall(kind, { pitch = 0, volume = 0.32 } = {}) {
+    if (this.disposed || this.muted) return;
+    const name = kind === 'czas' ? (Math.random() < 0.5 ? 'call_czas1' : 'call_czas2') : `call_${kind}`;
+    const buf = this.buffers.get(name);
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || !buf) return;
+    try {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const t0 = ctx.currentTime + 0.01;
+      const prev = this._call;
+      if (prev) {
+        prev.g.gain.cancelScheduledValues(t0);
+        prev.g.gain.setValueAtTime(prev.g.gain.value, t0);
+        prev.g.gain.linearRampToValueAtTime(0.0001, t0 + 0.08);
+        try {
+          prev.src.stop(t0 + 0.1);
+        } catch {
+          // already stopped
+        }
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = 2 ** (pitch / 12);
+      // muffled, from out on the pitch under the stands' noise: no top end, a thinner bottom
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1500;
+      lp.Q.value = 0.5;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 220;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(volume, t0 + 0.02);
+      src.connect(hp);
+      hp.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      src.start(t0);
+      const call = { src, g };
+      this._call = call;
+      src.onended = () => {
+        if (this._call === call) this._call = null;
       };
     } catch {
       // ignore audio errors
