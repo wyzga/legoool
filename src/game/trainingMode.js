@@ -117,7 +117,7 @@ export class TrainingMode {
   /**
    * @param {object} opts
    * @param {import('./matchEngine.js').MatchEngine} opts.engine
-   * @param {object} [opts.world] the scene (brick bursts, crowd)
+   * @param {object} [opts.world] the scene (brick bursts)
    * @param {import('../scene/trainingTargets.js').TrainingTargets} [opts.targets]
    * @param {object} [opts.hud] ui/trainingHud.js
    * @param {(evt: object) => void} [opts.onFinish] the 60 s are up: { drill, points, best, record, ... }
@@ -639,7 +639,6 @@ export class TrainingMode {
       const at = { x: rep.dir * (HL + 0.2), y: cross.y, z: cross.z };
       this.world?.brickFx?._pop?.(`+${points}`, at.x, at.y + 1, at.z, 'red');
     }
-    this.world?.triggerCrowdExcitement?.(target ? 1.15 : 0.9);
     this.hud?.call({ kind: target ? target.kind : 'goal', points, mult, golden, streak: this.streak });
     this._end('goal');
   }

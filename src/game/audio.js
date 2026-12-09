@@ -71,6 +71,7 @@ export class MatchAudio {
     this.duckTimer = null;
     this.silenceTimers = [];
     this.murmur = null; // quiet crowd murmur under the silence after a rival goal (Twierdza)
+    this.emptyStadium = false; // TRENING: nobody in the stands, no referee (setEmptyStadium)
     this.chant = null; // victory chant playing: { src, gain }
     this._chantDone = false; // sung (or cut) this match
     this._chantClock = null; // last match clock seen (a drop = new match / restart)
@@ -256,8 +257,19 @@ export class MatchAudio {
     return this.muted;
   }
 
+  /**
+   * TRENING: an empty stadium. No doping, no cheer / OOOH / applause / finger whistles from the stands
+   * and no referee's whistle; the ball, the boots, the woodwork, the net and the keeper stay.
+   */
+  setEmptyStadium(on) {
+    this.emptyStadium = Boolean(on);
+    if (this.emptyStadium) {
+      this.stopAmbient();
+    }
+  }
+
   startAmbient(volume = CROWD_VOLUME) {
-    if (this.disposed) return;
+    if (this.disposed || this.emptyStadium) return;
     this.ambientVolume = volume;
     this.ambientWanted = true;
     if (!this.loadingPromise) {
@@ -399,6 +411,7 @@ export class MatchAudio {
 
   /** Starts che_sera.mp3 over the lowered doping. Web Audio only; false when it cannot play. */
   playVictoryChant() {
+    if (this.emptyStadium) return false;
     const C = VICTORY_CHANT;
     const buf = this.buffers.get(C.name);
     const ctx = this.ctx;
@@ -501,7 +514,7 @@ export class MatchAudio {
    * of murmur with a groan, then the chant comes back over ~2.5 s. No cheer, no fanfare.
    */
   playRivalGoalSilence() {
-    if (this.disposed) return;
+    if (this.disposed || this.emptyStadium) return;
     const { fadeSec, holdSec, returnSec, floor } = RIVAL_GOAL_SILENCE;
     this.stopVictoryChant(0.4, false); // the stands go quiet: no "3 punkty" any more
     const full = this.ambientVolume;
@@ -669,6 +682,7 @@ export class MatchAudio {
   }
 
   playWhistle(kind = 'kickoff') {
+    if (this.emptyStadium) return; // no referee
     if (kind === 'fulltime') {
       this.play('whistle', { volume: 0.32, rate: 1.02 });
       setTimeout(() => {
@@ -688,6 +702,7 @@ export class MatchAudio {
   }
 
   playCheer() {
+    if (this.emptyStadium) return;
     this._clearSilence();
     this._duckAmbient();
     this.play('cheer', { volume: 1.3, rate: 1.0 });
@@ -699,7 +714,7 @@ export class MatchAudio {
    * which is not ducked.
    */
   playApplause({ volume = 0.5, from = 1.4, len = 2.1 } = {}) {
-    if (this.disposed || this.muted) return;
+    if (this.disposed || this.muted || this.emptyStadium) return;
     const buf = this.buffers.get('cheer');
     const ctx = this.ctx;
     if (!ctx || !this.masterGain || !buf) return; // no quiet cut without Web Audio: better nothing
@@ -917,6 +932,7 @@ export class MatchAudio {
   }
 
   playOoh({ delay = 0, volume = 0.76 } = {}) {
+    if (this.emptyStadium) return;
     this.play('ooh', { volume, rate: 0.96 + Math.random() * 0.08, delay });
   }
 
@@ -925,7 +941,7 @@ export class MatchAudio {
    * back. Skipped while a rival goal's silence runs (Twierdza) or with no crowd loop.
    */
   _hushCrowd(holdSec = NEAR_MISS_TUNING.HUSH_SEC) {
-    if (this.disposed || this.murmur || this.silenceTimers.length) return;
+    if (this.disposed || this.emptyStadium || this.murmur || this.silenceTimers.length) return;
     const full = this._crowdFull();
     const low = full * NEAR_MISS_TUNING.HUSH_LEVEL;
     if (this.ambientGain && this.ctx) {
@@ -957,7 +973,7 @@ export class MatchAudio {
    * moment with a short roar on top. The visitors' keeper going up gets the whistles instead.
    */
   playKeeperUpSurge(home = true) {
-    if (this.disposed) return;
+    if (this.disposed || this.emptyStadium) return;
     if (!home) {
       this.playCrowdWhistles(0.75);
       return;
@@ -1115,7 +1131,7 @@ export class MatchAudio {
    * wobble) over a low groan. strength 0..1. Web Audio only (the groan is the ooh sample).
    */
   playCrowdWhistles(strength = 0.8) {
-    if (this.disposed || this.muted) return;
+    if (this.disposed || this.muted || this.emptyStadium) return;
     const v = Math.max(0.2, Math.min(1, strength));
     this.play('ooh', { volume: 0.5 * v, rate: 0.7 });
     const ctx = this._synthCtx();

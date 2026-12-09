@@ -178,6 +178,7 @@ async function bootstrap() {
   let halftimeChanged = false; // a six changed at half time: a rematch rebuilds the starting six's minifigs
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
   let referee = null; // the referee on the pitch (game/referee.js + scene/refereeVisual.js), visual only
+  let capoFan = null; // the capo with the megaphone up on his nest (scene/capo.js)
   let matchTracker = null; // MAPA STRZAŁÓW + the player of the match's title (ui/matchTracker.js), client only
   let closingTension = null; // KOŃCÓWKA NA STYKU: vignette, heartbeat, zoom, haptics (game/closingTension.js), presentation only
   let syncTensionToggle = () => {};
@@ -395,7 +396,6 @@ async function bootstrap() {
       world?.handleBrickFxEvent?.(ev);
       hapticsForEvent(ev, 'red');
       setPieceHud?.handleEvent(ev);
-      referee?.handleEvent(ev);
       const nearMiss = nearMissOf(ev);
       if (nearMiss) {
         rumbleNearMiss((o) => engine?.rumble?.(o));
@@ -406,7 +406,6 @@ async function bootstrap() {
         world?.triggerPostFx?.(ev.pos || engine?.getState?.()?.ball?.pos);
         if (!nearMiss) engine?.rumble?.({ duration: 210, strong: 0.65, weak: 0.85 });
       } else if (ev.type === 'save') {
-        world?.triggerCrowdExcitement?.(ev.spectacular ? 1.1 : 0.95);
         world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
       } else if (ev.type === 'shot' && ev.team === 'red') {
         if (ev.perfect) perfectShotFeedback();
@@ -1075,10 +1074,18 @@ async function bootstrap() {
     // ---------------------------------------------------------------------------------------------
     // TRENING: 60 s of one drill on the match engine (game/trainingMode.js); the start menu's tile
     // ---------------------------------------------------------------------------------------------
+    // the training ground: an empty stadium (no fans, no capo, no doping or cheers) and no referee
+    const setEmptyStadium = (on) => {
+      world?.stadium?.crowd?.setEmpty?.(on);
+      if (capoFan?.group) capoFan.group.visible = !on;
+      if (world) world.noReferee = on;
+      audio?.setEmptyStadium?.(on);
+    };
+
     const startTraining = (drill = training?.drill) => {
       if (!training) return;
       audio?.unlock?.();
-      audio?.startAmbient?.();
+      setEmptyStadium(true);
       menuMusic?.stop();
       startScreen?.hide();
       draftScreen?.hide();
@@ -1141,6 +1148,7 @@ async function bootstrap() {
       passCombo?.hide();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
+      setEmptyStadium(false);
       matchHud.setTraining?.(false);
       matchHud.resetMatchUi();
       matchHud.hide();
@@ -1546,7 +1554,7 @@ async function bootstrap() {
 
     intro = new IntroCinematic({ world, audio, roster });
     // Capo with a megaphone on the Młyn nest (rides on the stadium clock + goal banner)
-    attachCapo(world, { engine });
+    capoFan = attachCapo(world, { engine });
     referee = attachReferee({ world, roster });
     // the coaches in the technical areas (bald Mariusz Jop for Wisła; reactions to the match events)
     attachCoach({ world, roster });
@@ -2230,8 +2238,7 @@ async function bootstrap() {
         const simDt = fxDt * training.simScale;
         engine.update(simDt);
         const state = engine.getState();
-        referee?.update(state, simDt);
-        training.update(state, fxDt);
+        training.update(state, fxDt); // (no referee on the training ground: world.noReferee)
         world.timeScale = (state.spQte?.slow ?? 1) * microHitStop.scale;
         world.frozen = paused;
         world.volleyRingLead = 0;

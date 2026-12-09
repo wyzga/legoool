@@ -1141,6 +1141,7 @@ export class StadiumCrowd {
     this.anthemMode = false;
     this.anthemT = 0; // 0 = seated as usual .. ANTHEM_TOTAL = every stand on its feet
     this.matchCutawayActive = false;
+    this.empty = false; // TRENING: every stand empty (setEmpty)
 
     this._shoulderPivotY = 0.827;
     this._scarfPivotY = 0.827;
@@ -1313,7 +1314,14 @@ export class StadiumCrowd {
 
   setMatchCutaway(enabled) {
     this.matchCutawayActive = Boolean(enabled);
-    this.cutawayGroup.visible = !this.matchCutawayActive;
+    this.cutawayGroup.visible = !this.matchCutawayActive && !this.empty;
+  }
+
+  /** TRENING: an empty stadium — no fans (nor the Młyn's flags) in any stand; false brings them back. */
+  setEmpty(empty) {
+    this.empty = Boolean(empty);
+    this.mainGroup.visible = !this.empty;
+    this.setMatchCutaway(this.matchCutawayActive);
   }
 
   triggerGoal() {

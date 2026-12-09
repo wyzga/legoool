@@ -332,7 +332,8 @@ export function attachReferee({ world, roster = [] } = {}) {
           cinematic: Boolean(cc?.cinematic) || Boolean(this.hideDecor),
         });
         // a film that runs right through his spot (the legend's run, game/superShot.js) sends him off screen
-        if (this.hideReferee) rv.root.visible = false;
+        // TRENING (main.js sets noReferee): no referee on the training ground
+        if (this.hideReferee || this.noReferee) rv.root.visible = false;
       }
     }
     return sync.call(this, matchState, dt, ...rest);
