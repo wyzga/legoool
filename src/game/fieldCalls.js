@@ -1,6 +1,6 @@
 // GŁOS Z BOISKA: the players talk. Read off the match state every frame (offline and online alike: presentation
 // only, nothing in the engine or the protocol), three calls with a small bubble over the one who shouts and his
-// voice (audio.js playCall, call_*.mp3: every player his own pitch):
+// voice (audio.js playCall, call_*.mp3: every player one of four pitches, keepers the deepest):
 //
 //   PLECY!  a rival closes in from behind on your ball carrier (the one you control): the nearest teammate warns
 //   CZAS!   your carrier has room, nobody near him: the nearest teammate tells him to take his time
@@ -10,6 +10,7 @@
 // any two): muffled and quiet in audio.js, voices from out on the pitch, not a commentary.
 import { GRAVITY } from './physics.js';
 import { PITCH } from './constants.js';
+import { CALL_VOICES } from './audio.js';
 
 export const FIELD_CALLS = Object.freeze({
   // PLECY
@@ -36,8 +37,6 @@ export const FIELD_CALLS = Object.freeze({
   // who shouts
   MATE_RANGE: 22,
   GAP_SEC: 12, // any two calls at least this far apart: they shout now and then, not all the time
-  PITCH_SEMI: [-3.5, 3], // each player's voice: semitones, from his id
-  GK_SEMI: -2.5,
 });
 
 const C = FIELD_CALLS;
@@ -55,10 +54,14 @@ function hash01(s) {
   return (h >>> 0) / 4294967296;
 }
 
-/** His own voice: semitones, the same all match (keepers a little deeper). */
-export function callPitch(p) {
-  const base = C.PITCH_SEMI[0] + (C.PITCH_SEMI[1] - C.PITCH_SEMI[0]) * hash01(p.id);
-  return p.isGK ? Math.min(base, C.GK_SEMI + hash01(`${p.id}gk`)) : base;
+/** His own voice (audio.js CALL_VOICES, 0 = the deepest): the same all match, keepers the deepest. */
+export function callVoice(p) {
+  if (p.isGK) return 0;
+  // by squad number (red_1 .. red_5): the outfield three higher voices in turn, so the next man along never
+  // sounds the same (a hash of the id bunches a small squad up); the deepest one is the keeper's
+  const n = Number(String(p.id).split('_').pop());
+  if (Number.isFinite(n) && n > 0) return 1 + ((n - 1 + (p.team === 'blue' ? 1 : 0)) % (CALL_VOICES - 1));
+  return Math.min(CALL_VOICES - 1, Math.floor(hash01(p.id) * CALL_VOICES));
 }
 
 function heading(p) {
@@ -120,7 +123,7 @@ export class FieldCalls {
 
   _say(kind, text, p) {
     this._lastAny = this.t;
-    this.audio?.playCall?.(kind, { pitch: callPitch(p) });
+    this.audio?.playCall?.(kind, { voice: callVoice(p) });
     this.bubble?.(text, p.id, p.isGK ? 'gk' : p.team);
   }
 

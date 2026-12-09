@@ -6,7 +6,10 @@
 import { RIVAL_GOAL_SILENCE, isRivalGoalSilence } from './rivalGoalSilence.js';
 import { NEAR_MISS_TUNING, nearMissOf } from './nearMiss.js';
 
-const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera', 'ole', ...['plecy', 'moja', 'czas1', 'czas2'].map((c) => `call_${c}`)];
+// GŁOS Z BOISKA: call_<kind>_<voice>.mp3, four voices of each shout (pitched -3, -1, +1, +3 semitones, same tempo)
+export const CALL_VOICES = 4;
+const CALL_NAMES = ['plecy', 'moja', 'czas1', 'czas2'].flatMap((c) => Array.from({ length: CALL_VOICES }, (_, i) => `call_${c}_${i}`));
+const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera', 'ole', ...CALL_NAMES];
 
 // doping.mp3 = 0.1 s of wrap-around padding + seamless loop + 0.1 s padding (hides MP3 encoder delay)
 const DOPING_LOOP_START = 0.1;
@@ -783,13 +786,14 @@ export class MatchAudio {
   }
 
   /**
-   * GŁOS Z BOISKA (game/fieldCalls.js): a player shouts 'plecy' / 'czas' / 'moja' (call_*.mp3, one voice). pitch
-   * = semitones: every player has his own (the same voice would otherwise be the whole team); a new shout cuts
-   * the last one short. Web Audio only.
+   * GŁOS Z BOISKA (game/fieldCalls.js): a player shouts 'plecy' / 'czas' / 'moja' (call_<kind>_<voice>.mp3).
+   * voice 0..CALL_VOICES-1: every player has his own (pitched in the files, the tempo kept: the same voice would
+   * otherwise be the whole team); a new shout cuts the last one short. Web Audio only.
    */
-  playCall(kind, { pitch = 0, volume = 0.32 } = {}) {
+  playCall(kind, { voice = 0, volume = 0.32 } = {}) {
     if (this.disposed || this.muted) return;
-    const name = kind === 'czas' ? (Math.random() < 0.5 ? 'call_czas1' : 'call_czas2') : `call_${kind}`;
+    const v = Math.max(0, Math.min(CALL_VOICES - 1, voice | 0));
+    const name = `call_${kind === 'czas' ? (Math.random() < 0.5 ? 'czas1' : 'czas2') : kind}_${v}`;
     const buf = this.buffers.get(name);
     const ctx = this.ctx;
     if (!ctx || !this.masterGain || !buf) return;
@@ -809,7 +813,6 @@ export class MatchAudio {
       }
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.playbackRate.value = 2 ** (pitch / 12);
       // muffled, from out on the pitch under the stands' noise: no top end, a thinner bottom
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
