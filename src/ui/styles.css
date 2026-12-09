@@ -3239,6 +3239,21 @@ body.is-touch .pause-controls {
   display: none !important;
 }
 
+/* STEROWANIE DOTYKIEM (game/touchLayout.js) in the pause menu: on a touch screen only */
+.pause-touch-layout {
+  display: none;
+}
+
+body.is-touch .pause-touch-layout {
+  --jg-sky: #a9c4ff;
+  display: block;
+  margin-top: 18px;
+}
+
+.pause-touch-layout .cg-layout {
+  margin: 0;
+}
+
 /* ==========================================================================
    Short screens (phones in landscape, up to 540px tall)
    Native 3-column Draft (both benches + roster visible at once), centered
@@ -3663,6 +3678,32 @@ body.is-touch .pause-controls {
   body.is-touch .pause-meta {
     grid-column: 1;
     grid-row: 3;
+  }
+
+  /* the touch layout switch: one compact row under the score and the buttons */
+  body.is-touch .pause-touch-layout {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    margin-top: 8px;
+  }
+
+  body.is-touch .pause-touch-layout .cg-layout {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  body.is-touch .pause-touch-layout .cg-layout-btn {
+    flex: 1;
+    padding: 5px 10px;
+  }
+
+  body.is-touch .pause-touch-layout .cg-touch-desc {
+    display: none;
+  }
+
+  body.is-touch .pause-touch-layout .cg-touch-map {
+    width: 42px;
+    height: 30px;
   }
 
   body.is-touch .modal-actions-stack {

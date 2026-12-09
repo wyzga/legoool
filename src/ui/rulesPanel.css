@@ -1121,3 +1121,45 @@
 .cg-layout-map > span {
   margin-right: 6px;
 }
+
+/* STEROWANIE DOTYKIEM (controlsReference.js renderTouchLayoutSwitch): Pełne / Proste with a mini map of the
+   buttons; also in the pause menu on a touch screen (styles.css .pause-touch-layout) */
+.cg-touch-btn {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.cg-touch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cg-touch-desc {
+  max-width: 170px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.cg-touch-map {
+  flex: none;
+  width: 54px;
+  height: 38px;
+}
+
+.cg-touch-map circle {
+  fill: rgba(255, 255, 255, 0.08);
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.cg-touch-map circle.is-shoot {
+  fill: #e0183c;
+  stroke: #fff;
+}
+
+.cg-touch-map circle.is-pass {
+  fill: #fff;
+  stroke: #fff;
+}

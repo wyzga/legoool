@@ -14,6 +14,7 @@ import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { CONTROL_TABS, renderControlsPanel } from './controlsReference.js';
 import { getPadLayout, setPadLayout } from '../game/padLayout.js';
+import { setTouchLayout } from '../game/touchLayout.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { renderPhonePadPanel } from './phonePadPanel.js';
 import { isLegalOpen, openLegal } from './legalPanel.js';
@@ -609,6 +610,11 @@ export class StartScreen {
       this.render();
       return;
     }
+    if (action === 'touch-layout') {
+      setTouchLayout(target.dataset.layout);
+      this.render();
+      return;
+    }
     if (action === 'controls-tab') {
       this.controlsTab = Number(target.dataset.tab) || 0;
       this.render();
@@ -825,7 +831,12 @@ export class StartScreen {
         </button>`;
     }).join('');
 
-    const controlsHtml = this.controlsOpen ? renderControlsPanel(this.controlsTab, { padConnected, isPlayStation: isPS }) : '';
+    const controlsHtml = this.controlsOpen ? renderControlsPanel(this.controlsTab, {
+          padConnected,
+          isPlayStation: isPS,
+          // STEROWANIE DOTYKIEM: on a touch screen (or a touch used here), not on a desktop with a mouse
+          touch: COARSE || document.body.classList.contains('is-touch'),
+        }) : '';
 
     const rulesHtml = this.rulesOpen ? renderRulesPanel(this.rulesTab, { padConnected, isPlayStation: isPS }) : '';
     const phoneHtml = this.phoneOpen ? renderPhonePadPanel(phonePads, { padConnected, isPlayStation: isPS }) : '';

@@ -8,9 +8,12 @@
 //   `tc-playing` while the layer is visible (blocks page scroll / zoom / long-press).
 // - Button labels follow the same attack / defence context as the HUD hints
 //   (controlled player has the ball or not).
+// - Two layouts (game/touchLayout.js, data-layout on the root): 'full' (the arc above) or 'simple', the four
+//   main actions as a pad's face-button diamond plus SPRINT, without ZWÓD / PODKRĘĆ. Same buttons, CSS places them.
 
 import '../ui/touchControls.css';
 import { t } from '../i18n.js';
+import { getTouchLayout, onTouchLayoutChange } from './touchLayout.js';
 
 const STICK_RADIUS = 60; // px, max knob travel
 const STICK_DEADZONE = 0.14; // fraction of the radius
@@ -131,7 +134,23 @@ export class TouchControls {
     this.topEl.addEventListener('click', this._onTopClick);
     this.rootEl.addEventListener('contextmenu', this._onContextMenu);
 
+    this._applyLayout(getTouchLayout());
+    this._offLayout = onTouchLayoutChange((v) => this._applyLayout(v));
+
     this._applyTouchMode();
+  }
+
+  /** STEROWANIE DOTYKIEM (touchLayout.js): 'full' arc or 'simple' diamond; CSS moves the buttons. */
+  _applyLayout(layout) {
+    this.layout = layout === 'simple' ? 'simple' : 'full';
+    this.rootEl.dataset.layout = this.layout;
+    // the simple layout has no PODKRĘĆ button: a curl left switched on must not stay on unseen
+    if (this.layout === 'simple' && this.input?.touchFinesse) {
+      this.input.setTouchFinesse(false);
+      this.btnEls.finesse?.classList.remove('is-on');
+      this.btnEls.finesse?.setAttribute('aria-pressed', 'false');
+    }
+    this._releaseAll();
   }
 
   _build(parent) {
@@ -463,6 +482,7 @@ export class TouchControls {
   }
 
   dispose() {
+    this._offLayout?.();
     this._releaseAll();
     window.removeEventListener('pointerdown', this._onWindowPointerDown, { capture: true });
     this.rootEl.remove();

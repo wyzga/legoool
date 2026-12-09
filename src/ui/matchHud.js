@@ -14,7 +14,8 @@ import {
   padGlyph,
 } from './playerHelpers.js';
 import { renderMatchSummary, mountMatchSummary } from './matchSummary.js';
-import { renderControlsTableHtml } from './controlsReference.js';
+import { renderControlsTableHtml, renderTouchLayoutSwitch } from './controlsReference.js';
+import { setTouchLayout, onTouchLayoutChange } from '../game/touchLayout.js';
 import './closingTension.css';
 
 /** A count shown in HUD markup: only a real number gets in (online state is data from the network). */
@@ -376,6 +377,7 @@ export class MatchHud {
                   ${icon('shirt')}<span data-el="pause-to-draft-label">${t('Zmień składy')}</span>
                 </button>
               </div>
+              <div class="pause-touch-layout" data-el="pause-touch-layout"></div>
             </div>
             <div class="pause-controls" data-el="pause-controls"></div>
           </div>
@@ -394,6 +396,14 @@ export class MatchHud {
     this.containerEl.addEventListener('click', this._handleClick);
     this._setupMinimapCanvas();
     this._renderControlsTable();
+    // STEROWANIE DOTYKIEM in the pause menu (CSS shows it on a touch screen only)
+    const renderTouchLayout = () => {
+      const el = this._els['pause-touch-layout'];
+      if (el) el.innerHTML = renderTouchLayoutSwitch();
+    };
+    renderTouchLayout();
+    this._offTouchLayout?.();
+    this._offTouchLayout = onTouchLayoutChange(renderTouchLayout);
     this._renderHints(false, true);
   }
 
@@ -422,6 +432,7 @@ export class MatchHud {
     else if (action === 'rematch') this.onRematch?.();
     else if (action === 'share-clip') this.onShareGoalClip?.(Number(btn.dataset.clip));
     else if (action === 'highlight-reel') this.onHighlightReel?.();
+    else if (action === 'touch-layout') setTouchLayout(btn.dataset.layout); // the switch re-renders itself
     else if (action === 'to-draft') {
       // Twierdza Reymonta / online: leaving a match in progress is a defeat (online: a walkover), ask first
       if ((this._fortress || this._online) && !this._lastFulltime) this._showForfeitConfirm(true);
@@ -1634,6 +1645,8 @@ export class MatchHud {
     if (this._toastTimer) clearTimeout(this._toastTimer);
     clearTimeout(this._wxCaptionTimer);
     this.containerEl.removeEventListener('click', this._handleClick);
+    this._offTouchLayout?.();
+    this._offTouchLayout = null;
     this.containerEl.innerHTML = '';
   }
 }

@@ -6,6 +6,12 @@ export default {
   'Klasyczny (jak w PES)': 'Classic (PES style)',
   'strzał': 'shoot',
   'lob / długie': 'lob / long ball',
+  // controlsReference.js: touch layout (game/touchLayout.js)
+  'Sterowanie dotykiem': 'Touch controls',
+  'Pełne': 'Full',
+  'Proste': 'Simple',
+  'wszystkie przyciski, także zwód i podkręcenie': 'every button, skill move and curl included',
+  'cztery przyciski jak w padzie i sprint': 'four buttons like a gamepad, plus sprint',
   // volumePanel.js
   'Głośność': 'Volume',
   'Wycisz': 'Mute',

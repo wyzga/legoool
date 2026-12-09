@@ -2,6 +2,7 @@ import './rulesPanel.css';
 import { keyCap, arrowKeys, actionPadGlyph, padGlyph, icon } from './playerHelpers.js';
 import { t } from '../i18n.js';
 import { getPadLayout } from '../game/padLayout.js';
+import { getTouchLayout } from '../game/touchLayout.js';
 
 // Shared control reference: the Start Screen's STEROWANIE panel (renderControlsPanel, tabs in the
 // "Jak grać" style of rulesPanel.js) and the in-match Pause menu (renderControlsTableHtml, every group).
@@ -192,8 +193,42 @@ function padLayoutSwitch(padConnected, isPlayStation) {
     </div>`;
 }
 
+// mini maps of the two touch layouts: [cx, cy, r, kind] (shoot red, pass white, the rest outlined)
+const TOUCH_MAPS = {
+  full: [[43, 25, 7.5, 's'], [29, 30, 6.5, 'p'], [30, 16, 5.5, ''], [44, 10, 5.5, ''], [15, 31, 5.5, ''], [16, 19, 4, ''], [22, 7, 3.5, '']],
+  simple: [[34, 7, 6, ''], [22, 19, 6, 's'], [46, 19, 6, ''], [34, 31, 6, 'p'], [10, 31, 4.5, '']],
+};
+
+function touchMap(id) {
+  const dots = TOUCH_MAPS[id]
+    .map(([x, y, r, k]) => `<circle cx="${x}" cy="${y}" r="${r}" class="${k === 's' ? 'is-shoot' : k === 'p' ? 'is-pass' : ''}"/>`)
+    .join('');
+  return `<svg class="cg-touch-map" viewBox="0 0 54 38" aria-hidden="true">${dots}</svg>`;
+}
+
+/**
+ * STEROWANIE DOTYKIEM switch (game/touchLayout.js): Pełne (the thumb arc, every button) or Proste (a pad's
+ * face-button diamond + sprint). Shared by the STEROWANIE panel and the pause menu on a touch screen
+ * (data-action="touch-layout", data-layout="full" | "simple").
+ */
+export function renderTouchLayoutSwitch() {
+  const cur = getTouchLayout();
+  const opt = (id, label, desc) => `
+    <button type="button" class="cg-layout-btn cg-touch-btn${cur === id ? ' is-active' : ''}" data-action="touch-layout" data-layout="${id}"
+      role="radio" aria-checked="${cur === id}">
+      ${touchMap(id)}
+      <span class="cg-touch-text"><span class="cg-layout-name">${label}</span><span class="cg-touch-desc">${desc}</span></span>
+    </button>`;
+  return `
+    <div class="cg-layout cg-touch" role="radiogroup" aria-label="${t('Sterowanie dotykiem')}">
+      <span class="cg-layout-label">${t('Sterowanie dotykiem')}</span>
+      ${opt('full', t('Pełne'), t('wszystkie przyciski, także zwód i podkręcenie'))}
+      ${opt('simple', t('Proste'), t('cztery przyciski jak w padzie i sprint'))}
+    </div>`;
+}
+
 /** The whole STEROWANIE panel (a dialog over the menu), built like the rules panel. */
-export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStation = false } = {}) {
+export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStation = false, touch = false } = {}) {
   const i = Math.max(0, Math.min(CONTROL_TABS.length - 1, tabIndex | 0));
   const tab = CONTROL_TABS[i];
   const tabs = CONTROL_TABS.map(
@@ -224,7 +259,7 @@ export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStat
           ${tabs}
           <span class="jg-tabs-key">${next}</span>
         </nav>
-        <div class="jg-body cg-body" role="tabpanel" tabindex="0" data-tab-id="${tab.id}">${padLayoutSwitch(padConnected, isPlayStation)}${body}</div>
+        <div class="jg-body cg-body" role="tabpanel" tabindex="0" data-tab-id="${tab.id}">${touch ? renderTouchLayoutSwitch() : ''}${padLayoutSwitch(padConnected, isPlayStation)}${body}</div>
       </div>
     </div>`;
 }

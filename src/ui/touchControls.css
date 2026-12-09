@@ -326,6 +326,50 @@ body.ss-in-zone .tc-btn-shoot {
   border-color: var(--tc-amber);
 }
 
+/* STEROWANIE DOTYKIEM 'simple' (game/touchLayout.js): the four main actions as a pad's face buttons, a
+   diamond of equal buttons (PRZEZ = Y on top, STRZAŁ = X left, LOB = B right, PODANIE = A at the bottom),
+   SPRINT on its own beside it, no ZWÓD / PODKRĘĆ. The thumb rests in the middle and rolls to each one. */
+.tc-root[data-layout='simple'] .tc-btn-shoot,
+.tc-root[data-layout='simple'] .tc-btn-pass,
+.tc-root[data-layout='simple'] .tc-btn-through,
+.tc-root[data-layout='simple'] .tc-btn-lob {
+  width: 72px;
+  height: 72px;
+  font-size: 15px;
+}
+
+.tc-root[data-layout='simple'] .tc-btn-through {
+  right: 62px;
+  bottom: 120px;
+}
+
+.tc-root[data-layout='simple'] .tc-btn-shoot {
+  right: 122px;
+  bottom: 60px;
+}
+
+.tc-root[data-layout='simple'] .tc-btn-lob {
+  right: 2px;
+  bottom: 60px;
+}
+
+.tc-root[data-layout='simple'] .tc-btn-pass {
+  right: 62px;
+  bottom: 0;
+}
+
+.tc-root[data-layout='simple'] .tc-btn-sprint {
+  width: 54px;
+  height: 54px;
+  right: 200px;
+  bottom: 4px;
+}
+
+.tc-root[data-layout='simple'] .tc-btn-skill,
+.tc-root[data-layout='simple'] .tc-btn-finesse {
+  display: none;
+}
+
 /* Shot power ring */
 .tc-charge {
   position: absolute;
