@@ -338,7 +338,18 @@ export class MatchRoom {
       pingMs: 0,
       dev: ws?._dev || null, // reputation.js: the device and address the seat's results count for
       ip: ws?._ip || '',
-      rep: rep && typeof rep === 'object' ? { played: rep.played | 0, rel: rep.rel == null ? null : rep.rel | 0 } : null,
+      // what the rival sees (index.js seatRep): reliability, RANKING (elo, 1..5 stars, rated games), controller
+      rep:
+        rep && typeof rep === 'object'
+          ? {
+              played: rep.played | 0,
+              rel: rep.rel == null ? null : rep.rel | 0,
+              elo: Number.isFinite(rep.elo) ? Math.round(rep.elo) : null,
+              stars: Number.isFinite(rep.stars) ? Math.max(1, Math.min(5, rep.stars | 0)) : null,
+              games: rep.games | 0,
+              ctl: rep.ctl === 'kb' || rep.ctl === 'pad' || rep.ctl === 'touch' ? rep.ctl : null,
+            }
+          : null,
     };
     this.slots[team] = slot;
     this.lastActivity = Date.now();

@@ -11,6 +11,7 @@ import { WebSocketServer } from 'ws';
 import { MatchRoom, cleanName } from './room.js';
 import { PadLinks } from './padLink.js';
 import { Reputation } from './reputation.js';
+import { pickPair, CONTROLLERS } from './matchmaking.js';
 import { LoadMeter } from './loadMeter.js';
 import { Presence } from './presence.js';
 import { History } from './history.js';
@@ -36,7 +37,7 @@ function loadRoster() {
 
 const roster = loadRoster();
 const rooms = new Map(); // code -> MatchRoom
-const quickQueue = []; // [{ ws, name, joinedAt, tier }]
+const quickQueue = []; // [{ ws, name, joinedAt, tier, elo, ctl }]
 const startedAt = Date.now();
 let VERSION = '';
 try {
@@ -76,8 +77,6 @@ const ALLOWED_ORIGINS = new Set([
     .map((s) => s.trim())
     .filter(Boolean),
 ]);
-// Quick match: players who often walk out are paired with each other first; after this long anyone will do
-const QUEUE_ANY_MS = 20_000;
 const connPerIp = new Map(); // ip -> open sockets
 const joinFails = new Map(); // ip -> { n, since }
 
@@ -210,7 +209,18 @@ function sendRecord(ws, takeNotice = false) {
   sendJson(ws, { type: 'record', ...rep.summary(ws._dev, ws._ip, { takeNotice }) });
 }
 
-/** A quick match is over: who finished it, who walked out (MatchRoom onResult). */
+/** Who won a finished quick match: 1 red, 0 blue, 0.5 level (walking out = a loss). */
+function redScore(room, quit) {
+  if (quit === 'red') return 0;
+  if (quit === 'blue') return 1;
+  const sc = room.engine?.score;
+  if (!sc) return 0.5;
+  if (sc.red !== sc.blue) return sc.red > sc.blue ? 1 : 0;
+  const w = room.engine?.shootout?.winner; // level after the golden goal: the penalties decide
+  return w === 'red' ? 1 : w === 'blue' ? 0 : 0.5;
+}
+
+/** A quick match is over: who finished it, who walked out (MatchRoom onResult); RANKING for both. */
 function onRoomResult({ room, quit }) {
   if (!room.isQuickMatch) return; // a friend's room: not counted
   for (const team of ['red', 'blue']) {
@@ -219,10 +229,17 @@ function onRoomResult({ room, quit }) {
     if (team === quit) rep.noteQuit(slot.dev, slot.ip);
     else rep.noteComplete(slot.dev);
   }
+  const red = room.slots.red;
+  const blue = room.slots.blue;
+  if (red?.dev && blue?.dev && red.dev !== blue.dev) {
+    rep.noteRated(red.dev, blue.dev, redScore(room, quit));
+    // the new rating on their online screen (a walk-out's screen gets it with the notice on the next visit)
+    for (const slot of [red, blue]) if (slot.ws?.readyState === 1 && slot.ws._dev === slot.dev) sendRecord(slot.ws);
+  }
 }
 
 /** Seat data for a room: the rival sees how often this player finishes quick matches. */
-const seatRep = (ws) => rep.publicInfo(devOf(ws));
+const seatRep = (ws) => ({ ...rep.publicInfo(devOf(ws)), ctl: ws._ctl || null });
 
 // Telefon jako pad (padLink.js): phones paired with a game in a computer's browser
 const padLinks = new PadLinks({ send: sendJson, alphabet: CODE_ALPHABET });
@@ -303,16 +320,9 @@ function drainWaitLine(now = Date.now()) {
   tellWaitLine();
 }
 
-/** The next two to pair (indexes into quickQueue, oldest first): same tier, or anyone after QUEUE_ANY_MS. */
+/** The next two to pair (indexes into quickQueue, oldest first): matchmaking.js. */
 function nextPair(now) {
-  for (let i = 0; i < quickQueue.length; i++) {
-    const a = quickQueue[i];
-    for (let j = i + 1; j < quickQueue.length; j++) {
-      const b = quickQueue[j];
-      if (a.tier === b.tier || now - a.joinedAt >= QUEUE_ANY_MS || now - b.joinedAt >= QUEUE_ANY_MS) return [i, j];
-    }
-  }
-  return null;
+  return pickPair(quickQueue, now);
 }
 
 function pairQuickQueue(now = Date.now()) {
@@ -522,6 +532,8 @@ function logHandlerError(err, type) {
 function handleMessage(ws, msg, now, admitted = false) {
   // any new choice (or a cancel) gives up the place in the waiting line
   if (!admitted && WAIT_ENDERS.has(msg.type) && leaveWaitLine(ws)) tellWaitLine();
+  // the controller he plays with (RANKING / pairing: matchmaking.js), sent with a request for a place
+  if (CONTROLLERS.has(msg.ctl)) ws._ctl = msg.ctl;
   switch (msg.type) {
     case 'ping':
       sendJson(ws, {
@@ -647,7 +659,7 @@ function handleMessage(ws, msg, now, admitted = false) {
       }
       if (waitIfFull(ws, msg, admitted)) return;
       ws._name = cleanName(msg.name) || ws._name;
-      quickQueue.push({ ws, name: ws._name, joinedAt: now, tier: rep.tier(ws._dev) });
+      quickQueue.push({ ws, name: ws._name, joinedAt: now, tier: rep.tier(ws._dev), elo: rep.rating(ws._dev).elo, ctl: ws._ctl || null });
       sendJson(ws, { type: 'queue_status', queued: true, position: quickQueue.length });
       pairQuickQueue();
       return;
@@ -743,7 +755,8 @@ const heartbeatTimer = setInterval(() => {
   padLinks.sweep(now);
 }, 20000);
 
-// Players waiting for a rival of their own tier get anyone after QUEUE_ANY_MS: re-check the queue now and then
+// Quick match: walk-outs with walk-outs, then by controller and rating, looser the longer they wait and anyone
+// after MATCHMAKING.ANY_MS (matchmaking.js): re-check the queue now and then
 const queueTimer = setInterval(() => {
   if (quickQueue.length >= 2) pairQuickQueue();
 }, 2000);

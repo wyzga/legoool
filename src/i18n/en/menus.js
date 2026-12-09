@@ -329,6 +329,7 @@ export default {
   'Gospodarz ustawia długość połowy, pogodę, złotą bramkę i karne.': 'The host sets the half length, the weather, golden goal and penalties.',
   'Super Moce działają tak samo po obu stronach.': 'The Super Powers work the same on both sides.',
   '40 sekund bez połączenia to walkower.': '40 seconds without a connection is a forfeit.',
+  'Szybkie mecze liczą się do rankingu (1–5 gwiazdek). Rywala szukamy najpierw na tym samym kontrolerze i o podobnym poziomie.': 'Quick matches count towards your rating (1–5 stars). We look for a rival on the same controller and of a similar level first.',
   'Mecz': 'Match',
 
   // --- STEROWANIE panel (ui/controlsReference.js)

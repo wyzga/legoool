@@ -17,7 +17,7 @@ import { LANG } from '../i18n.js';
 
 /** The club's e-mail for privacy and complaints; empty = the postal address only. */
 export const LEGAL_EMAIL = 'gol@wislakrakow.com';
-export const LEGAL_VERSION_DATE = { pl: '8 grudnia 2026 r.', en: '8 December 2026' };
+export const LEGAL_VERSION_DATE = { pl: '9 grudnia 2026 r.', en: '9 December 2026' };
 
 const ADMIN_PL = 'Wisła Kraków Spółka Akcyjna z siedzibą w Krakowie, ul. Reymonta 22, 30-059 Kraków';
 const ADMIN_EN = 'Wisła Kraków Spółka Akcyjna (a joint-stock company), ul. Reymonta 22, 30-059 Kraków, Poland';
@@ -56,10 +56,10 @@ const PRIVACY_PL = () => `
   </ul>
 
   <h4>c) Uczciwa gra w szybkim meczu</h4>
-  <p>Przy pierwszej grze online przeglądarka dostaje losowy identyfikator urządzenia, podpisany przez serwer. Serwer zapisuje przy nim liczbę dokończonych i porzuconych szybkich meczów, ostrzeżenia, blokady czasowe i datę ostatniej gry.</p>
+  <p>Przy pierwszej grze online przeglądarka dostaje losowy identyfikator urządzenia, podpisany przez serwer. Serwer zapisuje przy nim liczbę dokończonych i porzuconych szybkich meczów, ostrzeżenia, blokady czasowe, ranking z szybkich meczów (punkty i liczbę meczów rankingowych) i datę ostatniej gry. Rodzaj kontrolera (klawiatura, pad, telefon) gra wysyła przy szukaniu rywala; serwer nie zapisuje go na stałe, a rywal widzi go w pokoju razem z Twoim rankingiem.</p>
   <p>Gdy wyjdziesz z szybkiego meczu przed końcem, serwer zapisuje też godzinę wyjścia przy adresie IP (w sieci IPv6 przy jego pierwszej połowie, tzw. prefiksie /64). Dzięki temu blokada działa także po wyczyszczeniu danych przeglądarki.</p>
   <ul>
-    <li><b>Cel:</b> uczciwa gra. Kto porzuca mecze, czeka chwilę na kolejny szybki mecz (§4 Regulaminu).</li>
+    <li><b>Cel:</b> uczciwa gra. Kto porzuca mecze, czeka chwilę na kolejny szybki mecz (§4 Regulaminu), a szybki mecz dobiera rywala o podobnym poziomie i na podobnym kontrolerze.</li>
     <li><b>Podstawa:</b> prawnie uzasadniony interes Klubu (art. 6 ust. 1 lit. f RODO).</li>
     <li><b>Jak długo:</b> identyfikator i statystyki: 90 dni od ostatniej gry online; godziny wyjść przy adresie IP: 24 godziny.</li>
     <li>Mecze w pokojach prywatnych (na kod od znajomego) nie są liczone.</li>
@@ -114,10 +114,10 @@ const PRIVACY_EN = () => `
   </ul>
 
   <h4>c) Fair play in quick matches</h4>
-  <p>When you first play online, your browser gets a random device ID signed by the server. With it the server stores how many quick matches you finished and left, warnings, time-outs and the date you last played.</p>
+  <p>When you first play online, your browser gets a random device ID signed by the server. With it the server stores how many quick matches you finished and left, warnings, time-outs, your quick-match rating (points and the number of rated matches) and the date you last played. The game sends the kind of controller (keyboard, pad, phone) when looking for a rival; the server does not keep it, and the rival sees it in the room together with your rating.</p>
   <p>If you leave a quick match before the end, the server also stores the time you left against your IP address (on IPv6, against its first half, the /64 prefix), so a time-out still applies after you clear your browser data.</p>
   <ul>
-    <li><b>Purpose:</b> fair play: players who leave matches wait a little before the next quick match (§4 of the Terms).</li>
+    <li><b>Purpose:</b> fair play: players who leave matches wait a little before the next quick match (§4 of the Terms), and a quick match pairs you with a rival of a similar level on a similar controller.</li>
     <li><b>Legal basis:</b> the Club's legitimate interest (Art. 6(1)(f) GDPR).</li>
     <li><b>How long:</b> the device ID and its record: 90 days after you last played online; leave times against an IP address: 24 hours.</li>
     <li>Matches in private rooms (a code from a friend) are not counted.</li>

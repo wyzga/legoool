@@ -1912,7 +1912,23 @@ async function bootstrap() {
       },
       onQueueStatus: (m) => onlineScreen?.setQueueStatus(m),
       onWaitLine: (w) => onlineScreen?.setWaitLine(w),
-      onRecord: (rec, notice) => onlineScreen?.setRecord(rec, notice),
+      onRecord: (rec, notice) => {
+        onlineScreen?.setRecord(rec, notice);
+        // RANKING: a quick match just counted (server reputation.js): what it did to his rating
+        if (rec?.delta && rec.elo != null) {
+          const stars = '★'.repeat(rec.stars || 0) + '☆'.repeat(5 - (rec.stars || 0));
+          matchHud?.showToast(t('Ranking: {elo} ({d}) {stars}', { elo: rec.elo, d: (rec.delta > 0 ? '+' : '') + rec.delta, stars }), 3600);
+        }
+      },
+      // the controller he plays with (quick-match pairing + what the rival sees): the last one he used
+      getController: () => {
+        const src = engine?.input?.lastInputSource;
+        if (src === 'gamepad') return 'pad';
+        if (src === 'touch') return 'touch';
+        if (src === 'keyboard') return 'kb';
+        if (engine?.getGamepadInfo?.()?.connected) return 'pad';
+        return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb';
+      },
       onRoomJoined: (m) => onlineScreen?.setLobby(m.lobby),
       onReconnected: (m) => {
         dcBannerEl?.classList.remove('is-on');

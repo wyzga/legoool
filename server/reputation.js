@@ -9,6 +9,10 @@
 //   - a finished match (or one the rival walked out of) counts as completed; reliability = completed share
 //   - private rooms (a code from a friend) are not counted at all
 //
+// RANKING (same records): an Elo rating per device from its quick matches (start ELO_START; the first
+// ELO_PROVISIONAL matches move it faster), shown as 1..5 stars (STAR_FROM). Walking out is a loss. The
+// quick-match queue pairs by it (matchmaking.js).
+//
 // State survives restarts in $STATE_DIRECTORY/reputation.json (systemd StateDirectory=), else memory only.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -29,6 +33,20 @@ const MAX_IPS = 50_000;
 const SAVE_EVERY_MS = 60_000; // also pruning
 const SAVE_SOON_MS = 2_000;
 const ID_RE = /^[A-Za-z0-9_-]{16}$/;
+export const ELO_START = 1000;
+const ELO_K = 24;
+const ELO_K_NEW = 48; // the first matches: find his level quickly
+const ELO_PROVISIONAL = 5;
+const ELO_MIN = 100;
+const ELO_MAX = 3000;
+export const STAR_FROM = [0, 850, 950, 1100, 1250]; // 1..5 stars from this rating (a new player: 3)
+
+/** Stars 1..5 for a rating. */
+export function starsOf(elo) {
+  let s = 1;
+  for (let i = 1; i < STAR_FROM.length; i++) if (elo >= STAR_FROM[i]) s = i + 1;
+  return s;
+}
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -39,7 +57,7 @@ export class Reputation {
     this.dir = dir;
     this.now = now;
     this.log = log;
-    this.devices = new Map(); // id -> { s, lq, until, done, quit, seen, warn }
+    this.devices = new Map(); // id -> { s, lq, until, done, quit, seen, warn, e (Elo), g (rated matches) }
     this.ips = new Map(); // ipKey -> [quit times]
     this._dirty = false;
     this.persistent = false; // the key (and so the records) survive a restart
@@ -88,7 +106,7 @@ export class Reputation {
     let r = this.devices.get(id);
     if (!r && create) {
       if (this.devices.size >= MAX_DEVICES) this._prune(true);
-      r = { s: 0, lq: 0, until: 0, done: 0, quit: 0, seen: this.now(), warn: 0 };
+      r = { s: 0, lq: 0, until: 0, done: 0, quit: 0, seen: this.now(), warn: 0, e: ELO_START, g: 0 };
       this.devices.set(id, r);
     }
     return r || null;
@@ -131,6 +149,38 @@ export class Reputation {
     this._touch();
   }
 
+  /**
+   * RANKING: a quick match between devices a and b is over; scoreA = 1 (a won) / 0.5 / 0 (b won; walking out is
+   * a loss). Returns { a: { elo, delta, stars }, b: ... }.
+   */
+  noteRated(a, b, scoreA) {
+    const ra = this._rec(a, true);
+    const rb = this._rec(b, true);
+    if (!ra || !rb || a === b) return null;
+    const ea = ra.e ?? ELO_START;
+    const eb = rb.e ?? ELO_START;
+    const expA = 1 / (1 + 10 ** ((eb - ea) / 400));
+    const sa = Math.max(0, Math.min(1, scoreA));
+    const k = (r) => ((r.g || 0) < ELO_PROVISIONAL ? ELO_K_NEW : ELO_K);
+    const clampE = (v) => Math.max(ELO_MIN, Math.min(ELO_MAX, Math.round(v)));
+    ra.e = clampE(ea + k(ra) * (sa - expA));
+    rb.e = clampE(eb + k(rb) * (1 - sa - (1 - expA)));
+    ra.g = (ra.g || 0) + 1;
+    rb.g = (rb.g || 0) + 1;
+    this._touch();
+    return {
+      a: { elo: ra.e, delta: ra.e - ea, stars: starsOf(ra.e) },
+      b: { elo: rb.e, delta: rb.e - eb, stars: starsOf(rb.e) },
+    };
+  }
+
+  /** RANKING: { elo, games, stars } (a device never seen: the starting rating). */
+  rating(id) {
+    const r = this._rec(id);
+    const elo = r?.e ?? ELO_START;
+    return { elo, games: r?.g || 0, stars: starsOf(elo) };
+  }
+
   /** Milliseconds this device / address still has to wait for a quick match (0 = may play). */
   cooldownMs(id, ip) {
     const now = this.now();
@@ -145,11 +195,11 @@ export class Reputation {
     return Math.max(0, Math.round(wait));
   }
 
-  /** What the rival sees: { played, rel } (rel 0..100, null under LOW_MIN_PLAYED matches). */
+  /** What the rival sees: { played, rel, elo, stars, games } (rel 0..100, null under LOW_MIN_PLAYED matches). */
   publicInfo(id) {
     const r = this._rec(id);
     const played = r ? r.done + r.quit : 0;
-    return { played, rel: played >= LOW_MIN_PLAYED ? Math.round((r.done / played) * 100) : null };
+    return { played, rel: played >= LOW_MIN_PLAYED ? Math.round((r.done / played) * 100) : null, ...this.rating(id) };
   }
 
   /** Matchmaking: 'low' (walks out often or just did) is paired with its own kind first. */
@@ -174,6 +224,7 @@ export class Reputation {
       strikes: this._strikes(r, now),
       waitSec: Math.ceil(this.cooldownMs(id, ip) / 1000),
       notice: null,
+      ...this.rating(id), // elo, games, stars
     };
     if (takeNotice && r?.warn) {
       out.notice = { strikes: r.warn, cooldownSec: Math.ceil(STRIKE_COOLDOWN_MS[Math.min(r.warn, STRIKE_COOLDOWN_MS.length) - 1] / 1000) };
@@ -241,7 +292,18 @@ export class Reputation {
       if (!ID_RE.test(id) || !v || typeof v !== 'object') continue;
       const seen = num(v.seen);
       if (now - seen > KEEP_MS) continue;
-      this.devices.set(id, { s: num(v.s), lq: num(v.lq), until: num(v.until), done: num(v.done), quit: num(v.quit), seen, warn: num(v.warn) });
+      const e = Number(v.e);
+      this.devices.set(id, {
+        s: num(v.s),
+        lq: num(v.lq),
+        until: num(v.until),
+        done: num(v.done),
+        quit: num(v.quit),
+        seen,
+        warn: num(v.warn),
+        e: Number.isFinite(e) ? Math.max(ELO_MIN, Math.min(ELO_MAX, Math.round(e))) : ELO_START,
+        g: num(v.g),
+      });
       if (this.devices.size >= MAX_DEVICES) break;
     }
     for (const [ip, list] of Object.entries(data?.ips || {})) {

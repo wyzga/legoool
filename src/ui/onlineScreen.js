@@ -719,9 +719,15 @@ export class OnlineScreen {
            </div>`
         : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>${t('Szukaj rywala')}</span></button>`;
     const rec = this.client.record;
-    const recHtml = rec?.played
-      ? `<p class="fx-rules ol-record">${t('Ukończone szybkie mecze: {done} z {played}', { done: rec.done, played: rec.played })}</p>`
-      : '';
+    const rankHtml =
+      rec?.elo != null
+        ? `<p class="fx-rules ol-record ol-myrank">${this._starsHtml(rec.stars)}<span>${
+            rec.games ? t('Ranking {elo}', { elo: rec.elo }) : t('Ranking {elo} · pierwsze mecze ustalą Twój poziom', { elo: rec.elo })
+          }</span></p>`
+        : '';
+    const recHtml =
+      rankHtml +
+      (rec?.played ? `<p class="fx-rules ol-record">${t('Ukończone szybkie mecze: {done} z {played}', { done: rec.done, played: rec.played })}</p>` : '');
 
     return `
       <div class="ol-body ol-hub-body">
@@ -863,6 +869,7 @@ export class OnlineScreen {
           <div class="ol-bench-who-txt">
             <b>${escapeHtml(serverText(slot?.name) || (team === 'blue' ? t('Wolne miejsce') : '—'))}</b>
             <span>${escapeHtml(clubLabel)}</span>
+            ${slot ? this._rankHtml(slot.rep) : ''}
             ${!isMe && slot ? this._repHtml(slot.rep) : ''}
           </div>
         </div>
@@ -876,6 +883,22 @@ export class OnlineScreen {
         </div>
       </section>
     `;
+  }
+
+  /** RANKING: 1..5 stars (server reputation.js). */
+  _starsHtml(stars) {
+    const s = Math.max(1, Math.min(5, Number(stars) | 0 || 1));
+    return `<span class="ol-stars" role="img" aria-label="${t('{n} z 5 gwiazdek', { n: s })}">${'★'.repeat(s)}<i>${'☆'.repeat(5 - s)}</i></span>`;
+  }
+
+  /** A seat's level and controller (both seats): stars, the rating, keyboard / pad / phone. */
+  _rankHtml(rep) {
+    if (!rep || typeof rep !== 'object' || rep.stars == null) return '';
+    const ctl = { kb: t('klawiatura'), pad: t('pad'), touch: t('telefon') }[rep.ctl] || '';
+    const elo = Number.isFinite(rep.elo) ? rep.elo : null;
+    return `<span class="ol-rank" title="${elo != null ? t('Ranking {elo}', { elo }) : ''}">${this._starsHtml(rep.stars)}${
+      elo != null ? `<b>${elo}</b>` : ''
+    }${ctl ? `<span class="ol-ctl">${ctl}</span>` : ''}</span>`;
   }
 
   /** The rival's quick-match reliability (server: reputation.js publicInfo). */

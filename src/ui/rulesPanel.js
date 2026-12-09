@@ -131,6 +131,7 @@ function onlineTab() {
         ${rule(2, t('Gospodarz ustawia długość połowy, pogodę, złotą bramkę i karne.'))}
         ${rule(3, t('Super Moce działają tak samo po obu stronach.'))}
         ${rule(4, t('40 sekund bez połączenia to walkower.'))}
+        ${rule(5, t('Szybkie mecze liczą się do rankingu (1–5 gwiazdek). Rywala szukamy najpierw na tym samym kontrolerze i o podobnym poziomie.'))}
       </ol>
     </div>`;
 }

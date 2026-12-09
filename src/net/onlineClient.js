@@ -98,7 +98,7 @@ export class OnlineClient {
     this._keepAlive = false;
     this._retryDelay = 0;
     this._lastPongAt = 0;
-    // own quick-match record from the server: { played, done, strikes, waitSec, until (local ms), notice }
+    // own quick-match record from the server: { played, done, strikes, until (local ms), elo, stars, games, delta }
     this.record = null;
     // online is full: the place in the server's waiting line { position, total, ask } (null = not waiting)
     this.waiting = null;
@@ -114,7 +114,9 @@ export class OnlineClient {
 
   /** A request for a place; `wait`: this page can show the server's waiting line when online is full. */
   _ask(payload) {
-    this._lastAsk = { ...payload, wait: 1 };
+    // the controller he plays with: the server pairs quick matches by it and shows it to the rival
+    const ctl = this.handlers.getController?.();
+    this._lastAsk = { ...payload, wait: 1, ...(ctl ? { ctl } : {}) };
     this.send(this._lastAsk);
   }
 
@@ -126,11 +128,18 @@ export class OnlineClient {
 
   _setRecord(rec, notice = null) {
     const waitSec = Math.max(0, Number(rec?.waitSec) || 0);
+    const prevElo = this.record?.elo;
+    const elo = Number.isFinite(Number(rec?.elo)) && rec?.elo != null ? Math.round(Number(rec.elo)) : null;
     this.record = {
       played: Math.max(0, Number(rec?.played) || 0),
       done: Math.max(0, Number(rec?.done) || 0),
       strikes: Math.max(0, Number(rec?.strikes) || 0),
       until: waitSec ? Date.now() + waitSec * 1000 : 0,
+      // RANKING (server reputation.js): null from a server without it
+      elo,
+      stars: elo != null ? Math.max(1, Math.min(5, Number(rec?.stars) | 0 || 3)) : null,
+      games: Math.max(0, Number(rec?.games) || 0),
+      delta: elo != null && Number.isFinite(prevElo) ? elo - prevElo : 0, // after a match: what it moved
     };
     this.handlers.onRecord?.(this.record, notice);
   }
