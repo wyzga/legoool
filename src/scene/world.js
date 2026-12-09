@@ -14,6 +14,7 @@ import { PitchReflection, PITCH_REFLECTION, tagReflected } from './pitchReflecti
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { FootSplash } from './footSplash.js';
+import { BreathVapor } from './breathVapor.js';
 import { WeatherFx } from './weather.js';
 import { DayLight } from './dayLight.js';
 import { StadiumPyro } from './pyroFx.js';
@@ -127,6 +128,10 @@ export class LegoNightWorld {
     this.matchGroup.add(this.brickFx.group);
     // rain: droplets and rings under the running boots, a splash when someone slips (strong devices only)
     this.footSplash = LOW_END ? null : new FootSplash(this.matchGroup);
+    // frost (snow): little white clouds of breath out of every mouth (strong devices only)
+    this.breathVapor = LOW_END ? null : new BreathVapor(this.matchGroup);
+    this._mouth = new THREE.Vector3();
+    this._mouthDir = new THREE.Vector3();
 
     this.playersGroup = new THREE.Group();
     this.playersGroup.name = 'PlayersGroup';
@@ -425,6 +430,20 @@ export class LegoNightWorld {
               this.footSplash.step(pState.pos.x + fx * 0.12 + fz * lat, pState.pos.z + fz * 0.12 - fx * lat, fx, fz, ff.k, wet);
             }
           }
+          // frost: a puff of breath out of his mouth every breath, quicker when he runs (breathVapor.js)
+          if (this.breathVapor && !matchState.paused && this.weather.kind === 'snow' && !this.hideDecor) {
+            const sp = Math.hypot(pState.vel?.x || 0, pState.vel?.z || 0);
+            const k = Math.min(1, sp / 8);
+            const head = visual.figure?.head;
+            if (head && visual.root?.visible !== false && this.breathVapor.due(pState.id, k)) {
+              head.updateWorldMatrix(true, false);
+              const d = visual.figure.dims;
+              head.localToWorld(this._mouth.set(0, (d?.headH || 0.64) * 0.3, (d?.headD || 0.68) * 0.5 + 0.03));
+              head.getWorldDirection(this._mouthDir);
+              this.matchGroup.worldToLocal(this._mouth);
+              this.breathVapor.breathe(this._mouth.x, this._mouth.y, this._mouth.z, this._mouthDir.x, this._mouthDir.y, this._mouthDir.z, pState.vel?.x || 0, pState.vel?.z || 0, k);
+            }
+          }
           if (plant && !matchState.paused) {
             const sp = Math.hypot(pState.vel?.x || 0, pState.vel?.z || 0);
             const back = plant.push ? -1 : 1; // pushing off: it flies out behind him
@@ -475,6 +494,7 @@ export class LegoNightWorld {
       });
       this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
       this.footSplash?.update(matchState.paused ? 0 : step, this.renderer.domElement.height);
+      this.breathVapor?.update(matchState.paused ? 0 : step, this.renderer.domElement.height);
       // slide streaks, wear and snow tracks (the live match only: a replay leaves nothing new)
       if (this.pitchMarks && !matchState.paused && !this.hideDecor && matchState.phase === 'playing') {
         this.pitchMarks.update(matchState, step, this.weather.pitchEnv());
@@ -517,6 +537,7 @@ export class LegoNightWorld {
       this.ballVisual.update(null, step, this.cameraController.camera);
       this.brickFx.update(null, step, this.cameraController.camera, realStep);
       this.footSplash?.update(step, this.renderer.domElement.height);
+      this.breathVapor?.update(step, this.renderer.domElement.height);
       this.stadium.trackBallForNets(null, 0, step);
     }
     // corner flags: the weather's wind (a light breeze on a clear night), knocked by the ball and players
@@ -1041,6 +1062,7 @@ export class LegoNightWorld {
     this.ballVisual.dispose();
     this.brickFx.dispose();
     this.footSplash?.dispose();
+    this.breathVapor?.dispose();
     this.playCues?.dispose();
     this.volleyRing?.dispose();
     this.playerFactory.dispose();

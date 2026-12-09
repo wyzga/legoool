@@ -294,7 +294,7 @@ export default {
   'Czerwona kartka': 'Red card',
   'Druga żółta albo bardzo spóźnione wejście. Zawodnik schodzi do tunelu, drużyna gra w osłabieniu.': 'A second yellow or a very late lunge. He walks down the tunnel and his team plays a man down.',
   'Karny i VAR': 'Penalty and VAR',
-  'Faul we własnym polu karnym. Klockowy VAR sprawdza część karnych i potrafi wyłapać symulkę.': 'A foul in your own box. Brick VAR checks some penalties and can catch a dive.',
+  'Faul we własnym polu karnym. Klockowy VAR sprawdza część karnych i potrafi wyłapać symulkę. Przy karnym A (pad B) to panenka: lekka podcinka środkiem.': 'A foul in your own box. Brick VAR checks some penalties and can catch a dive. On a penalty, A (pad B) is a panenka: a soft chip down the middle.',
   'ZWARCIE': 'SCUFFLE',
   'Zwarcie': 'Scuffle',
   'Po ostrym faulu. Trzymaj Podanie, żeby uspokoić, albo klikaj w rytm, żeby odepchnąć: żółta, ale +1 tarcza.': 'After a hard foul. Hold Pass to calm it down, or tap on the beat to shove: a yellow, but +1 shield.',

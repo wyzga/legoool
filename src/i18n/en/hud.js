@@ -139,6 +139,7 @@ export default {
   'Rzut karny — celuj, przytrzymaj': 'Penalty — aim, hold',
   'Celuj': 'Aim',
   'Siła (puść w zielonym)': 'Power (release in the green)',
+  Panenka: 'Panenka',
   'Rzut wolny — celuj, podkręć, strzel': 'Free kick — aim, curl, shoot',
   '◀ Podkręć': '◀ Curl',
   'Podkręć ▶': 'Curl ▶',

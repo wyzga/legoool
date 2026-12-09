@@ -201,6 +201,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       diveDir: p.diveDir,
       diveTimer: r2(p.diveTimer),
       gkPose: p.gkPose,
+      gkTaunt: p.gkTaunt ? r2(p.gkTaunt.t) : 0,
       gkDiveLift: r2(p.gkDiveLift),
       gkDiveTheta: r2(p.gkDiveTheta),
       gkDiveElapsed: r2(p.gkDiveElapsed),

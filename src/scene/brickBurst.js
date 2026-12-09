@@ -558,6 +558,12 @@ export class BrickBurst {
   handleEvent(evt) {
     if (!evt || !evt.type) return 0;
     const type = evt.type;
+    if (type === 'shot' && evt.panenka) {
+      // PANENKA (game/setPieces.js): the chip down the middle off the spot
+      const pos = evt.pos;
+      if (pos) this._pop(t('Panenka!'), pos.x, 3.2, pos.z, evt.team);
+      return 0;
+    }
     if (type === 'slip') {
       // POŚLIZG (game/slips.js): snow flies off his boots (white plates), on a wet pitch a few turf chips; the pop
       const pos = evt.pos;

@@ -169,6 +169,19 @@ export const SET_PIECE_TUNING = Object.freeze({
   // Keepers
   PEN_GK_READ: Object.freeze({ easy: 0.04, normal: 0.08, hard: 0.15 }), // AI keeper reads the kick
   PEN_GK_CENTRE_P: 0.22, // a guessing AI keeper stays in the middle
+  PEN_GK_LINE: 0.12, // keeper on a penalty: heels on the goal line (his centre this far in front of it)
+  // ...and before the kick he dances on it, side to side, waving at the taker (playerMesh.js taunt)
+  PEN_DANCE_AMP: 0.55, // side to side this far
+  PEN_DANCE_PERIOD: 1.7, // s for left-right-left
+  PEN_DANCE_IN: 0.6, // s to get going
+  PEN_DANCE_SETTLE: 9, // 1/s: once the taker runs up he stops and sets
+  // PANENKA: the chip down the middle (A / pad B on a penalty), floated over a keeper who dives
+  PANENKA_SPEED: 8.6, // u/s along the ground (a struck penalty: 15-31)
+  PANENKA_Y: 1.55, // over the line this high: a keeper who stays in the middle takes it
+  PANENKA_Z_MAX: 0.9, // down the middle, give or take
+  PANENKA_ERR: 0.14, // placement error (std-dev), whatever the power
+  PANENKA_AI_P: 0.06, // an AI taker chips one now and then...
+  PANENKA_AI_SHO: 76, // ...if he finishes this well
   PEN_GUESS_SPOT: 1.8, // a guessing keeper dives toward |z| = this
   PEN_GUESS_READ_ERR: 0.22, // keeper on the right side (human guess / AI read): error on the crossing
   PEN_DIVE_SPEED: 9.2,
@@ -477,7 +490,7 @@ export function computeSetPieceLayout(players, sp, taker) {
     att.forEach((v, k) => spots.set(k, v));
     const def = assignSpots(opps, penaltyRingSpots(team, defendZ.slice(0, Math.max(1, opps.length))));
     def.forEach((v, k) => spots.set(k, v));
-    if (oppGK) spots.set(oppGK.id, { x: gx - a * 0.4, z: 0, label: 'gk_line' });
+    if (oppGK) spots.set(oppGK.id, { x: gx - a * T.PEN_GK_LINE, z: 0, label: 'gk_line' });
     if (myGK) {
       const k = computeKeeperSetPosition(myGK, ball.x, ball.z);
       spots.set(myGK.id, { x: k.x, z: k.z, label: 'gk' });
@@ -584,7 +597,9 @@ export function computeSetPieceLayout(players, sp, taker) {
   // clamp everything except the taker (he may stand outside the lines)
   for (const [id, s2] of spots) {
     if (taker && id === taker.id) continue;
-    spots.set(id, clampToPitch(s2, 1.0));
+    const c = clampToPitch(s2, 1.0);
+    if (s2.label === 'gk_line') c.x = clamp(s2.x, -PITCH.HALF_LENGTH + 0.1, PITCH.HALF_LENGTH - 0.1); // a keeper stands ON his line
+    spots.set(id, c);
   }
   return spots;
 }
@@ -789,6 +804,7 @@ function movePlayers(engine, sp, taker, dt) {
   const ballPos = engine.ball.pos;
   for (const p of engine.players) {
     if (p.scripted) continue;
+    if (p.gkTaunt) continue; // the penalty keeper dancing on his line (stepKeeperDance)
     const isTaker = taker && p.id === taker.id;
     // keepers caught mid-dive / on the floor get up first
     if (p.diveTimer > 0 || p.gkDownTimer > 0) {
@@ -1282,6 +1298,15 @@ const kickStart = (sp) => ({ x: sp.restPos.x, y: BALL_RADIUS, z: sp.restPos.z })
  */
 function computeKick(engine, sp, taker, shot, { ai = false, exact = false } = {}) {
   const pen = sp.type === 'penalty';
+  if (pen && shot.panenka) {
+    // PANENKA: a soft chip, down the middle, floating in over a keeper who has gone
+    const start = kickStart(sp);
+    const e = exact ? 0 : T.PANENKA_ERR * (1.2 - shoNorm(taker) * 0.4);
+    const tz = clamp(shot.z, -T.PANENKA_Z_MAX, T.PANENKA_Z_MAX) + (exact ? 0 : gauss() * e);
+    const ty = T.PANENKA_Y + (exact ? 0 : gauss() * e * 0.6);
+    const vel = solveLaunch(start, sp.goalX, tz, ty, T.PANENKA_SPEED, 0);
+    return { start, vel, curve: 0, target: { z: tz, y: ty }, power: 0.4, panenka: true };
+  }
   const [lo, hi] = pen ? T.PEN_SWEET : T.FK_SWEET;
   const spd = pen ? T.PEN_SPEED : T.FK_SPEED;
   const p = clamp(shot.power, 0, 1);
@@ -1355,8 +1380,11 @@ function wallClearance(engine, sp, pts, mode = null) {
   return best;
 }
 
-/** AI penalty: a corner most of the time, sometimes down the middle. */
-function aiPenaltyPlan() {
+/** AI penalty: a corner most of the time, sometimes down the middle; a good finisher now and then chips it. */
+function aiPenaltyPlan(taker = null) {
+  if ((taker?.stats?.sho ?? 0) >= T.PANENKA_AI_SHO && Math.random() < T.PANENKA_AI_P) {
+    return { kind: 'shot', panenka: true, z: (Math.random() - 0.5) * 0.8, y: T.PANENKA_Y, power: 0.4 };
+  }
   if (Math.random() < 0.12) return { kind: 'shot', z: (Math.random() - 0.5) * 1.0, y: 0.6 + Math.random() * 1.2, power: 0.6 + Math.random() * 0.15 };
   const s = Math.random() < 0.5 ? -1 : 1;
   return { kind: 'shot', z: s * (1.9 + Math.random() * 1.3), y: 0.5 + Math.random() * 1.7, power: 0.52 + Math.random() * 0.26 };
@@ -1512,6 +1540,7 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
   for (const p of engine.players) {
     p.hasBall = false;
     p.isPassTarget = false;
+    p.gkTaunt = null;
     if (p.isGK && p !== keeper) p.gkPose = null;
   }
   // the taker on the ball: launchBall puts it 0.85 ahead of him = the spot
@@ -1614,6 +1643,7 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
   engine._emitEvent({
     type: 'shot',
     kind: sp.type === 'penalty' ? 'penalty' : 'free_kick',
+    panenka: Boolean(k.panenka),
     team: taker.team,
     power: Math.max(0.6, k.power),
     playerId: taker.id,
@@ -1629,7 +1659,51 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     target: k.target,
     curl: shot.curl || 0,
     power: k.power,
+    panenka: Boolean(k.panenka),
   });
+}
+
+/**
+ * Penalty keeper before the kick: on his line, dancing side to side and waving at the taker (playerMesh.js
+ * reads gkTaunt = seconds into it). Once the taker runs up (settle) he slows to a stop and sets.
+ */
+function stepKeeperDance(engine, sp, dt, settle = false) {
+  const gk = engine.players.find((p) => p.team !== sp.team && p.isGK && !p.sentOff);
+  if (!gk || gk.diveTimer > 0 || gk.gkDownTimer > 0 || gk.keeperUp) return;
+  const spot = sp.spots?.get(gk.id);
+  if (!spot || spot.label !== 'gk_line') return;
+  if (!gk.gkTaunt) {
+    if (settle || Math.hypot(spot.x - gk.pos.x, spot.z - gk.pos.z) > 0.4) return; // still on his way
+    gk.gkTaunt = { t: 0, z0: spot.z };
+  }
+  const d = gk.gkTaunt;
+  const ball = engine.ball.pos;
+  let vz;
+  if (settle) {
+    vz = gk.vel.z * Math.exp(-T.PEN_DANCE_SETTLE * dt);
+    if (Math.abs(vz) < 0.2) {
+      gk.gkTaunt = null;
+      gk.vel.x = 0;
+      gk.vel.z = 0;
+      gk.speed = 0;
+      gk.gkPose = 'set';
+      return;
+    }
+  } else {
+    d.t += dt;
+    const ramp = clamp(d.t / T.PEN_DANCE_IN, 0, 1);
+    const w = (Math.PI * 2) / T.PEN_DANCE_PERIOD;
+    const z = d.z0 + Math.sin(d.t * w) * T.PEN_DANCE_AMP * ramp * ramp;
+    vz = (z - gk.pos.z) / Math.max(dt, 1e-3);
+  }
+  gk.pos.x += (spot.x - gk.pos.x) * (1 - Math.exp(-8 * dt)); // the last step back onto the line
+  gk.pos.z += vz * dt;
+  gk.vel.x = 0;
+  gk.vel.z = vz;
+  gk.speed = Math.abs(vz);
+  gk.gkPose = 'ready'; // on his toes: the side-step footwork (playerMesh.js)
+  gk.animState = gk.speed > 0.3 ? 'run' : 'idle';
+  gk.yaw = lerpAngle(gk.yaw, yawFromDir(ball.x - gk.pos.x, ball.z - gk.pos.z, gk.yaw), 1 - Math.exp(-9 * dt));
 }
 
 /** Start the run-up; `go` is called on the ball. */
@@ -1792,11 +1866,8 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
   aimTaker(sp, taker, sp.aim, dt);
   if (human && sp.type === 'free_kick') updatePreview(engine, sp, taker);
 
-  // keeper crouched on his line once it is on
-  if (sp.ready && sp.type === 'penalty') {
-    const gk = engine.players.find((p) => p.team !== sp.team && p.isGK);
-    if (gk && !gk.diveTimer) gk.gkPose = 'set';
-  }
+  // keeper on his line once it is on: dancing on it, waving at the taker (stepKeeperDance)
+  if (sp.ready && sp.type === 'penalty') stepKeeperDance(engine, sp, dt);
   if (!sp.ready) return;
   sp.readyElapsed += dt;
   sp.idleSec += dt;
@@ -1823,19 +1894,24 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
       }
       return;
     }
+    if (sp.type === 'penalty' && actions.lobPressed) {
+      // PANENKA: A (pad B) chips it softly down the middle, roughly where he aims
+      executePlan(engine, sp, taker, { kind: 'shot', panenka: true, z: clamp(k.z, -T.PANENKA_Z_MAX, T.PANENKA_Z_MAX), y: T.PANENKA_Y, power: 0.4 }, { ai: false });
+      return;
+    }
     if (sp.type === 'free_kick' && (actions.passPressed || actions.lobPressed)) {
       // routines: S 'Krótko i strzał z dystansu', A 'Dośrodkowanie na wbiegającego'
       executePlan(engine, sp, taker, { kind: 'routine', id: actions.passPressed ? 'short_shot' : 'cross_run' }, { ai: false });
       return;
     }
     if (sp.idleSec >= T.HUMAN_SHOT_AUTO_SEC || sp.readyElapsed >= T.HUMAN_SHOT_MAX_WAIT) {
-      const plan = sp.type === 'penalty' ? aiPenaltyPlan() : aiFreeKickPlan(engine, sp, taker);
+      const plan = sp.type === 'penalty' ? aiPenaltyPlan(taker) : aiFreeKickPlan(engine, sp, taker);
       executePlan(engine, sp, taker, plan, { ai: true });
     }
     return;
   }
 
-  if (!sp.aiPlan) sp.aiPlan = sp.type === 'penalty' ? aiPenaltyPlan() : aiFreeKickPlan(engine, sp, taker);
+  if (!sp.aiPlan) sp.aiPlan = sp.type === 'penalty' ? aiPenaltyPlan(taker) : aiFreeKickPlan(engine, sp, taker);
   if (sp.readyElapsed >= sp.aiTakeAt) {
     // SUPER RZUT WOLNY: the AI's super shot may take this one instead (asked once per free kick; rivalSuperShot.js)
     if (sp.type === 'free_kick' && !sp.shootout && !sp.superFkAsked && engine.onAiSuperFreeKick && !engine.localVersus) {
@@ -1917,6 +1993,7 @@ export function updateSetPiece(engine, dt, actions) {
 
   // run-up to a penalty / free kick: nothing else moves the taker
   if (sp.runup) {
+    if (sp.type === 'penalty') stepKeeperDance(engine, sp, dt, true); // the keeper stops dancing and sets
     stepRunup(engine, sp, taker, dt);
     if (engine.setPiece) {
       for (const p of engine.players) {

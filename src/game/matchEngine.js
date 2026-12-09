@@ -954,6 +954,7 @@ export class MatchEngine {
       p.tackleCooldown = 0;
       p.stunTimer = 0;
       p.slipT = 0;
+      p.gkTaunt = null;
       p.stealImmuneTimer = 0;
       p.feintedTimer = 0;
       p.fakedTimer = 0; // ZAMACH-ZMYŁKA: a keeper rooted by a fake shot (skillMoves.js)
@@ -3618,6 +3619,7 @@ export class MatchEngine {
       if (p.tackleCooldown > 0) p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - dt);
       if (p.slipT > 0) p.slipT = Math.max(0, p.slipT - dt);
+      if (p.gkTaunt && this.phase !== 'set_piece') p.gkTaunt = null; // the penalty keeper's dance (setPieces.js)
       if (p.stealImmuneTimer > 0) p.stealImmuneTimer = Math.max(0, p.stealImmuneTimer - dt);
       if (p.feintedTimer > 0) p.feintedTimer = Math.max(0, p.feintedTimer - dt);
       if (p.fakedTimer > 0) p.fakedTimer = Math.max(0, p.fakedTimer - dt);
@@ -4041,6 +4043,7 @@ export class MatchEngine {
         diveDir: p.diveDir,
         diveTimer: p.diveTimer,
         gkPose: p.gkPose || null,
+        gkTaunt: p.gkTaunt ? p.gkTaunt.t : 0, // the penalty keeper waving at the taker (playerMesh.js)
         gkDiveLift: p.gkDiveLift || 0,
         gkDiveTheta: p.gkDiveTheta || 0,
         gkDiveElapsed: p.gkDiveElapsed || 0,

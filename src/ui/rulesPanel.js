@@ -72,7 +72,7 @@ function lawsTab() {
       ${card(`<span class="jg-warn-chip">${t('OD TYŁU!')}</span>`, t('Faul'), t('Wejście w nogi przed piłką, najczęściej od tyłu. Wślizg ryzykuje więcej niż zwykły odbiór.'))}
       ${card('<span class="jg-card is-yellow"></span>', t('Żółta kartka'), t('Brutalny wślizg od tyłu albo kolejny faul tego samego zawodnika.'))}
       ${card('<span class="jg-card is-yellow is-back"></span><span class="jg-card is-red"></span>', t('Czerwona kartka'), t('Druga żółta albo bardzo spóźnione wejście. Zawodnik schodzi do tunelu, drużyna gra w osłabieniu.'))}
-      ${card('<span class="jg-spot">11<small>m</small></span>', t('Karny i VAR'), t('Faul we własnym polu karnym. Klockowy VAR sprawdza część karnych i potrafi wyłapać symulkę.'))}
+      ${card('<span class="jg-spot">11<small>m</small></span>', t('Karny i VAR'), t('Faul we własnym polu karnym. Klockowy VAR sprawdza część karnych i potrafi wyłapać symulkę. Przy karnym A (pad B) to panenka: lekka podcinka środkiem.'))}
       ${card(`<span class="jg-warn-chip is-red">${t('ZWARCIE')}</span>`, t('Zwarcie'), t('Po ostrym faulu. Trzymaj Podanie, żeby uspokoić, albo klikaj w rytm, żeby odepchnąć: żółta, ale +1 tarcza.'))}
     </div>`;
 }

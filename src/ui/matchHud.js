@@ -138,8 +138,8 @@ const SET_PIECE_HINTS = {
   // fouls (fouls.js + setPieces.js): penalty / direct free kick = aim, hold shoot, release in the green
   penalty: {
     title: { kb: t('Rzut karny — celuj, przytrzymaj D'), pad: t('Rzut karny — celuj, przytrzymaj') },
-    kb: [['@arrows', t('Celuj')], ['D', t('Siła (puść w zielonym)')]],
-    pad: [['ls', t('Celuj')], ['x', t('Siła (puść w zielonym)')]],
+    kb: [['@arrows', t('Celuj')], ['D', t('Siła (puść w zielonym)')], ['A', t('Panenka')]],
+    pad: [['ls', t('Celuj')], ['x', t('Siła (puść w zielonym)')], ['b', t('Panenka')]],
   },
   free_kick: {
     title: { kb: t('Rzut wolny — celuj, podkręć, strzel'), pad: t('Rzut wolny — celuj, podkręć, strzel') },

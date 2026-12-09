@@ -1096,6 +1096,34 @@ const SLIP_KEYS = [
   K(1.15, { armL: -0.15, sprL: 0.1, armR: -0.15, sprR: -0.1 }),
 ];
 
+// PROWOKACJA (game/setPieces.js stepKeeperDance): the keeper on his line before a penalty, dancing side to side,
+// points into one corner ("go on, there"), beckons the taker, points into the other, then arms wide: one cycle.
+const GK_ARM = { armL: -0.6, sprL: 0.52, elbL: 0.5, armR: -0.6, sprR: -0.52, elbR: 0.5 };
+const TAUNT_CHANNELS = ['armL', 'armR', 'sprL', 'sprR', 'elbL', 'elbR', 'head', 'nod'];
+const TAUNT_KEYS = [
+  K(0, GK_ARM),
+  K(0.32, { ...GK_ARM, armL: -1.2, sprL: 1.7, elbL: 0.05, armR: -0.45, elbR: 0.7, head: 0.35 }, 'out'),
+  K(0.5, { ...GK_ARM, armL: -1.35, sprL: 1.9, elbL: 0.05, armR: -0.45, elbR: 0.7, head: 0.35 }),
+  K(0.68, { ...GK_ARM, armL: -1.2, sprL: 1.7, elbL: 0.05, armR: -0.45, elbR: 0.7, head: 0.35 }),
+  K(0.86, { ...GK_ARM, armL: -1.35, sprL: 1.9, elbL: 0.05, armR: -0.45, elbR: 0.7, head: 0.35 }),
+  K(1.2, GK_ARM),
+  // come on, then: both gloves forward, palms in, beckoning twice
+  K(1.45, { armL: -1.15, sprL: 0.25, elbL: 0.35, armR: -1.15, sprR: -0.25, elbR: 0.35, nod: -0.1 }),
+  K(1.62, { armL: -1.0, sprL: 0.25, elbL: 1.45, armR: -1.0, sprR: -0.25, elbR: 1.45, nod: 0.05 }),
+  K(1.8, { armL: -1.15, sprL: 0.25, elbL: 0.35, armR: -1.15, sprR: -0.25, elbR: 0.35, nod: -0.1 }),
+  K(1.97, { armL: -1.0, sprL: 0.25, elbL: 1.45, armR: -1.0, sprR: -0.25, elbR: 1.45, nod: 0.05 }),
+  K(2.2, GK_ARM),
+  K(2.52, { ...GK_ARM, armR: -1.2, sprR: -1.7, elbR: 0.05, armL: -0.45, elbL: 0.7, head: -0.35 }, 'out'),
+  K(2.7, { ...GK_ARM, armR: -1.35, sprR: -1.9, elbR: 0.05, armL: -0.45, elbL: 0.7, head: -0.35 }),
+  K(2.88, { ...GK_ARM, armR: -1.2, sprR: -1.7, elbR: 0.05, armL: -0.45, elbL: 0.7, head: -0.35 }),
+  K(3.2, GK_ARM),
+  // arms wide: big in the goal
+  K(3.45, { armL: -1.45, sprL: 1.5, elbL: 0.15, armR: -1.45, sprR: -1.5, elbR: 0.15, nod: -0.12 }, 'out'),
+  K(3.75, { armL: -1.6, sprL: 1.55, elbL: 0.1, armR: -1.6, sprR: -1.55, elbR: 0.1, nod: -0.12 }),
+  K(4.1, GK_ARM),
+];
+const TAUNT_CYCLE = 4.1;
+
 // Conceded a goal
 const DEJECTED = {
   head: { armL: -2.92, armR: -2.92, sprL: -0.17, sprR: 0.17, pitch: -0.05 }, // hands on head (resting on the hair, Klocuch head is wide)
@@ -3711,6 +3739,14 @@ export class LegoPlayerVisual {
     this._mixCh(P, 'sprR', -spr, 1);
     this._mixCh(P, 'elbL', elb, 1);
     this._mixCh(P, 'elbR', elb, 1);
+    // PROWOKACJA: dancing on his line before a penalty, waving at the taker (TAUNT_KEYS)
+    const taunt = ready ? state.gkTaunt || 0 : 0;
+    if (taunt > 0) {
+      const tp = (this._tauntPose ||= {});
+      sampleKeys(tp, TAUNT_KEYS, (taunt + this._seed * 0.8) % TAUNT_CYCLE);
+      const w = smoothstep(0.15, 0.7, taunt);
+      for (const k of TAUNT_CHANNELS) this._mixCh(P, k, tp[k], w);
+    }
     if (speed <= 0.6) P.lift += (ready ? 0.03 * Math.abs(Math.sin(this._clock * 7.8)) : 0.012 * Math.sin(this._clock * 11)); // on the toes
     // set the feet before the shot: as he slows into his stance the weight drops a little lower
     const settle = clamp01(1 - speed / 2.5) * (block ? 0 : 1);
