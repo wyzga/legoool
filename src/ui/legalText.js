@@ -8,8 +8,11 @@
 //   device id + quick-match record, 90 d   server/reputation.js (KEEP_MS), id in localStorage 'hwg-online-dev'
 //   address + quit times, 24 h             server/reputation.js (noteQuit, _prune: DAY_MS)
 //   connection limits per address          server/index.js (connPerIp, joinFails), memory only
-//   nick, memory only                      server/index.js (ws._name), src/ui/onlineScreen.js ('r22_online_nick')
-//   presence beats, 90 s, memory only      server/presence.js; totals only in server/history.js
+//   nick, memory; quick match: with the    server/index.js (ws._name), src/ui/onlineScreen.js ('r22_online_nick');
+//     device id (ranking list, records)    server/statsBook.js (players, pruned with reputation.js; rec.*.who)
+//   presence beats, 90 s, memory only      server/presence.js; totals only in server/history.js, server/statsBook.js
+//   page info / events / place, totals     src/net/presence.js, server/statsBook.js (DAYS_KEPT 60), server/geo.js
+//     (the IP is looked up locally, never kept; localStorage 'hwg-last-visit' = the day only)
 //   quick-match cooldowns                  server/reputation.js (STRIKE_COOLDOWN_MS, IP_STEPS)
 //   forfeit after a dropped line           server/room.js (RECONNECT_GRACE_MS = 40 s)
 //   nothing from third-party servers       the font is in public/assets/fonts (no Google Fonts)
@@ -49,7 +52,7 @@ const PRIVACY_PL = () => `
   </ul>
 
   <h4>b) Gra online</h4>
-  <p><b>Nick</b> wpisujesz sam i widzi go rywal. Serwer trzyma go tylko w pamięci, na czas połączenia; nie zapisuje go na dysku. Nie wpisuj w nicku imienia i nazwiska ani innych swoich danych.</p>
+  <p><b>Nick</b> wpisujesz sam i widzi go rywal. Serwer trzyma go w pamięci na czas połączenia. Po szybkim meczu zapisuje go przy identyfikatorze urządzenia (pkt c), a publiczna strona stanu serwera może go pokazać na liście najlepszych graczy w rankingu i przy rekordach (np. najwyższa wygrana online). Nick przy rekordzie zostaje, dopóki ktoś rekordu nie pobije; zapisany przy identyfikatorze znika razem z nim. Nie wpisuj w nicku imienia i nazwiska ani innych swoich danych.</p>
   <p><b>Adres IP połączenia</b> serwer trzyma w pamięci na czas połączenia, żeby ograniczyć liczbę połączeń z jednego adresu i chronić Grę przed nadużyciami.</p>
   <ul>
     <li><b>Podstawa:</b> świadczenie usługi gry online według Regulaminu (art. 6 ust. 1 lit. b RODO) i bezpieczeństwo Gry (art. 6 ust. 1 lit. f RODO).</li>
@@ -65,8 +68,14 @@ const PRIVACY_PL = () => `
     <li>Mecze w pokojach prywatnych (na kod od znajomego) nie są liczone.</li>
   </ul>
 
-  <h4>d) Licznik graczy</h4>
-  <p>Otwarta strona co 40 sekund wysyła na serwer losowy numer, tworzony od nowa przy każdym otwarciu strony, i nazwę ekranu (np. menu, mecz). Serwer trzyma go w pamięci przez 90 sekund, tylko żeby policzyć, ile osób gra w tej chwili, i zapisuje wyłącznie łączne liczby. Tego numeru nie łączymy z Tobą ani z Twoim adresem IP.</p>
+  <h4>d) Licznik graczy i statystyki</h4>
+  <p>Otwarta strona co 40 sekund wysyła na serwer losowy numer, tworzony od nowa przy każdym otwarciu strony, nazwę ekranu (np. menu, mecz) i rodzaj kontrolera, a w grze online także ping. Po otwarciu wysyła raz rodzaj urządzenia (telefon, tablet, komputer), system, przeglądarkę, język przeglądarki i to, czy to pierwsza wizyta dziś lub w ogóle (gra pamięta w przeglądarce tylko dzień ostatniej wizyty). Po meczu z komputerem, w Twierdzy lub we dwóch wysyła wynik, a po treningu liczbę punktów.</p>
+  <p>Przy pierwszej wizycie danego dnia serwer sprawdza we własnej bazie (DB-IP, bez łączenia się z nikim), z jakiego kraju, województwa i miasta pochodzi Twój adres IP. Adresu nie zapisuje ani nigdzie nie wysyła; dodaje tylko jedną wizytę do licznika tego miejsca. Dla sieci komórkowych miasto bywa niedokładne.</p>
+  <p>Losowy numer serwer trzyma w pamięci do 30 minut od ostatniego sygnału (żeby policzyć długość wizyty). Zapisuje wyłącznie łączne liczby z każdego dnia (przez 60 dni) i rekordy, które pokazuje publiczna strona stanu serwera. Tych danych nie łączymy z Tobą.</p>
+  <ul>
+    <li><b>Cel:</b> wiedzieć, ile osób gra, kiedy, skąd i na czym, żeby rozwijać Grę i dobrać serwer.</li>
+    <li><b>Podstawa:</b> prawnie uzasadniony interes Klubu (art. 6 ust. 1 lit. f RODO).</li>
+  </ul>
 
   <h4>e) Telefon jako pad</h4>
   <p>Serwer przekazuje ruchy z telefonu do gry na komputerze. Niczego z tego nie zapisuje.</p>
@@ -107,7 +116,7 @@ const PRIVACY_EN = () => `
   </ul>
 
   <h4>b) Online play</h4>
-  <p>You type your <b>nickname</b> yourself and your opponent sees it. The server keeps it in memory only, for as long as you are connected; it is never written to disk. Do not put your name or other personal details in it.</p>
+  <p>You type your <b>nickname</b> yourself and your opponent sees it. The server keeps it in memory while you are connected. After a quick match it is stored with your device ID (point c), and the public server status page may show it on the list of top-rated players and next to records (e.g. the biggest online win). A nickname next to a record stays until someone beats the record; the one stored with the device ID goes with it. Do not put your name or other personal details in it.</p>
   <p>The server keeps the <b>IP address of the connection</b> in memory while you are connected, to limit connections per address and protect the Game from abuse.</p>
   <ul>
     <li><b>Legal basis:</b> providing online play under the Terms (Art. 6(1)(b) GDPR) and the Game's security (Art. 6(1)(f) GDPR).</li>
@@ -123,8 +132,14 @@ const PRIVACY_EN = () => `
     <li>Matches in private rooms (a code from a friend) are not counted.</li>
   </ul>
 
-  <h4>d) Player count</h4>
-  <p>Every 40 seconds an open page sends the server a random number, made anew each time the page opens, and the name of the screen (e.g. menu, match). The server keeps it in memory for 90 seconds, only to count how many people are playing right now, and stores nothing but totals. This number is never linked to you or your IP address.</p>
+  <h4>d) Player count and statistics</h4>
+  <p>Every 40 seconds an open page sends the server a random number, made anew each time the page opens, the name of the screen (e.g. menu, match) and the kind of controller, and online also the ping. Once after opening it sends the kind of device (phone, tablet, computer), the system, the browser, the browser's language and whether this is the first visit today or ever (the Game remembers only the day of the last visit in your browser). After a match against the computer, in Twierdza or for two players it sends the score, and after training the points.</p>
+  <p>On the first visit of a day the server looks up in its own database (DB-IP, without contacting anyone) which country, voivodeship and town your IP address belongs to. It does not store the address or send it anywhere; it only adds one visit to that place's counter. On mobile networks the town is often inaccurate.</p>
+  <p>The server keeps the random number in memory for up to 30 minutes after the last signal (to measure how long a visit lasts). It stores nothing but daily totals (for 60 days) and the records shown on the public server status page. This data is never linked to you.</p>
+  <ul>
+    <li><b>Purpose:</b> knowing how many people play, when, where from and on what, to develop the Game and size the server.</li>
+    <li><b>Legal basis:</b> the Club's legitimate interest (Art. 6(1)(f) GDPR).</li>
+  </ul>
 
   <h4>e) Phone as a controller</h4>
   <p>The server passes your phone's input on to the game on your computer and stores none of it.</p>

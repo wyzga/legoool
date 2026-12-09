@@ -9,7 +9,7 @@
     <!--
       The match server's /health, drawn (server/index.js, loadMeter.js, presence.js, history.js).
       A static page next to the game: it reads ./ws-health every 5 s and ./ws-health?history=1 once a
-      minute. Nothing here is part of the game bundle; the service worker leaves it alone.
+      minute; status-stats.js draws ./ws-health?stats=1 (server/statsBook.js), also once a minute. Nothing here is part of the game bundle; the service worker leaves it alone.
     -->
     <link rel="stylesheet" href="./assets/fonts/archivo.css" />
     <style>
@@ -598,6 +598,221 @@
         opacity: 0.55;
       }
 
+      /* ---- statistics (status-stats.js) ---- */
+      .one {
+        grid-template-columns: minmax(0, 1fr);
+        margin-top: 12px;
+      }
+
+      .three {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+        margin-top: 12px;
+      }
+
+      .records {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+        margin-top: 12px;
+      }
+
+      #stats > .kpis .value {
+        font-size: 34px;
+      }
+
+      .st-since {
+        margin: -4px 0 12px;
+        font-size: 13px;
+        color: var(--text-3);
+      }
+
+      .st-section {
+        margin: 28px 0 0;
+      }
+
+      .st-section + .note {
+        margin: 6px 0 0;
+      }
+
+      .st-sub {
+        margin: 20px 0 12px;
+        font-size: 15px;
+      }
+
+      .st-gap {
+        margin-top: 14px;
+      }
+
+      .st-chart {
+        display: block;
+        width: 100%;
+        height: auto;
+        touch-action: pan-y;
+      }
+
+      /* narrow screens: the charts keep a readable size and scroll sideways inside their card */
+      .st-scroll {
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+      }
+
+      .st-bars {
+        min-width: 480px;
+      }
+
+      .st-heat {
+        min-width: 760px;
+      }
+
+      .st-chart text,
+      .st-map text {
+        font: 600 11px var(--font);
+        fill: var(--text-3);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .st-chart .gridl {
+        stroke: var(--grid);
+      }
+
+      .st-chart .base {
+        stroke: var(--axis);
+      }
+
+      .st-chart g.is-hover {
+        filter: brightness(1.25);
+      }
+
+      .st-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        margin: -4px 0 10px;
+        padding: 0;
+        list-style: none;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-2);
+      }
+
+      .st-legend li {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .st-sw {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        margin-right: 7px;
+        border-radius: 2px;
+        vertical-align: -1px;
+      }
+
+      .st-legend .st-sw {
+        margin-right: 0;
+      }
+
+      .st-ramp {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--text-3);
+      }
+
+      .st-ramp i {
+        width: 18px;
+        height: 10px;
+        border-radius: 2px;
+      }
+
+      .st-ramp span:first-child {
+        margin-right: 6px;
+      }
+
+      .st-ramp span:last-child {
+        margin-left: 6px;
+      }
+
+      .st-map {
+        display: block;
+        width: 100%;
+        max-height: 520px;
+        height: auto;
+      }
+
+      .st-reg {
+        stroke: var(--page);
+        stroke-width: 1.2;
+        stroke-linejoin: round;
+      }
+
+      .st-reg:hover {
+        filter: brightness(1.2);
+      }
+
+      .st-city {
+        fill: rgba(231, 102, 36, 0.78);
+        stroke: var(--surface);
+        stroke-width: 1.5;
+      }
+
+      .st-city:hover {
+        fill: #e76624;
+      }
+
+      .st-tip {
+        position: fixed;
+        left: 0;
+        top: 0;
+        z-index: 10;
+        max-width: 260px;
+        padding: 8px 10px;
+        background: #f4f7fc;
+        color: #040c1d;
+        font-size: 13px;
+        line-height: 1.45;
+        font-variant-numeric: tabular-nums;
+        border-radius: 3px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+        pointer-events: none;
+      }
+
+      .st-tip[hidden] {
+        display: none;
+      }
+
+      .st-stars {
+        color: #ffc83d;
+        letter-spacing: 0.05em;
+      }
+
+      .st-rec-v {
+        margin: 6px 0 0;
+        font-size: 26px;
+        font-weight: 900;
+        font-style: italic;
+        line-height: 1.05;
+        overflow-wrap: anywhere;
+      }
+
+      .st-versions {
+        display: grid;
+        gap: 6px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+
+      .st-versions b {
+        display: inline-block;
+        min-width: 64px;
+        color: var(--text);
+      }
+
       @media (max-width: 520px) {
         .hero .value {
           font-size: 54px;
@@ -708,7 +923,7 @@
 
       <div class="hist-head">
         <h2>Historia</h2>
-        <div class="ranges" role="group" aria-label="Zakres czasu">
+        <div class="ranges" id="hist-ranges" role="group" aria-label="Zakres czasu">
           <button type="button" data-h="1" aria-pressed="false">1 h</button>
           <button type="button" data-h="6" aria-pressed="true">6 h</button>
           <button type="button" data-h="24" aria-pressed="false">24 h</button>
@@ -727,8 +942,20 @@
         </div>
       </details>
 
+      <div class="hist-head">
+        <h2>Statystyki</h2>
+        <div class="ranges" id="st-ranges" role="group" aria-label="Okres statystyk">
+          <button type="button" data-d="1" aria-pressed="false">Dziś</button>
+          <button type="button" data-d="7" aria-pressed="true">7 dni</button>
+          <button type="button" data-d="30" aria-pressed="false">30 dni</button>
+          <button type="button" data-d="0" aria-pressed="false">Wszystko</button>
+        </div>
+      </div>
+      <p class="st-since" id="st-since">&nbsp;</p>
+      <div id="stats"><p class="empty">Wczytuję statystyki…</p></div>
+
       <footer>
-        <span id="f-misc">&nbsp;</span> · <a href="ws-health">surowy odczyt (JSON)</a>
+        <span id="f-misc">&nbsp;</span> · <a href="ws-health">surowy odczyt (JSON)</a> · <a href="ws-health?stats=1">statystyki (JSON)</a><span id="st-geo-attr"></span>
       </footer>
     </div>
 
@@ -1120,10 +1347,10 @@
           drawHistory();
         }
 
-        for (const btn of document.querySelectorAll('.ranges button')) {
+        for (const btn of document.querySelectorAll('#hist-ranges button')) {
           btn.addEventListener('click', () => {
             hours = Number(btn.dataset.h) || 6;
-            for (const b of document.querySelectorAll('.ranges button')) b.setAttribute('aria-pressed', String(b === btn));
+            for (const b of document.querySelectorAll('#hist-ranges button')) b.setAttribute('aria-pressed', String(b === btn));
             setHover(null);
             drawHistory();
           });
@@ -1141,5 +1368,6 @@
         });
       })();
     </script>
+    <script src="./status-stats.js" defer></script>
   </body>
 </html>

@@ -37,7 +37,7 @@ import { PassCombo } from './game/passCombo.js';
 import { FieldCalls } from './game/fieldCalls.js';
 import { PlayCuesHud } from './ui/playCuesHud.js';
 import { ChargePredictor } from './net/chargePredictor.js';
-import { startPresence } from './net/presence.js';
+import { startPresence, presenceEvent } from './net/presence.js';
 import { OnlineClient } from './net/onlineClient.js';
 import { hapticsForEvent, rumbleNearMiss, GOLDEN_VOLLEY_HAPTICS, tensionPulse } from './game/haptics.js';
 import { nearMissOf, nearMissHitStopSec, MicroHitStop } from './game/nearMiss.js';
@@ -187,6 +187,22 @@ async function bootstrap() {
   let rafId = 0;
   let appMode = 'menu'; // 'menu' (plansza startowa) | 'draft' | 'fortress' (Twierdza ladder / triumph) | 'intro' | 'match'
   let lastMatchConfig = null;
+  // the controller he plays with (quick-match pairing, what the rival sees, the status page): the last one used
+  const currentController = () => {
+    const src = engine?.input?.lastInputSource;
+    if (src === 'gamepad') return 'pad';
+    if (src === 'touch') return 'touch';
+    if (src === 'keyboard') return 'kb';
+    if (engine?.getGamepadInfo?.()?.connected) return 'pad';
+    return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb';
+  };
+  // the status page's counters (net/presence.js): which match, and how it ended (red = the human side)
+  const matchKind = (config) => (config?.mode === 'fortress' ? 'fortress' : config?.versus ? '2p' : 'cpu');
+  const reportMatchEnd = () => {
+    const sc = engine?.score;
+    if (!sc || !lastMatchConfig) return;
+    presenceEvent('me', { k: matchKind(lastMatchConfig), df: lastMatchConfig.difficulty?.id, gf: sc.red, ga: sc.blue });
+  };
   let fortressRun = null; // Twierdza Reymonta progress (localStorage)
   let fortressScreen = null;
   let fortressRecorded = false; // the current fortress match result is stored (once, at full time)
@@ -492,6 +508,7 @@ async function bootstrap() {
         }
         case 'fulltime':
           recordFortressResult(eventObj);
+          if (appMode === 'match') reportMatchEnd(); // the status page's counters (net/presence.js)
           // the handshake ceremony runs before the summary (whistleWindDown.js); it can be skipped
           matchHud?.showToast(t('Koniec meczu · Enter / A: pomiń'), 3200);
           break;
@@ -879,6 +896,7 @@ async function bootstrap() {
         shootout: Boolean(config.shootout),
         halftimeSubs: true, // ZMIANY W PRZERWIE: the line-up board before the 2nd half
       });
+      presenceEvent('ms', { k: matchKind(config), df: config.difficulty?.id, hd: config.halfDurationSec });
       highlightReel?.reset();
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
@@ -1599,6 +1617,7 @@ async function bootstrap() {
       world,
       targets: new TrainingTargets(world.matchGroup || world.scene),
       hud: trainingHud,
+      onFinish: (res) => presenceEvent('tr', { dr: res?.drill, pt: res?.points }), // status page
     });
     // Blue's super shot (shares the red one's fx / audio / title HUD): never during a red super / hiper
     // shot, a replay or a celebration (set pieces are checked on the engine)
@@ -1921,14 +1940,7 @@ async function bootstrap() {
         }
       },
       // the controller he plays with (quick-match pairing + what the rival sees): the last one he used
-      getController: () => {
-        const src = engine?.input?.lastInputSource;
-        if (src === 'gamepad') return 'pad';
-        if (src === 'touch') return 'touch';
-        if (src === 'keyboard') return 'kb';
-        if (engine?.getGamepadInfo?.()?.connected) return 'pad';
-        return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb';
-      },
+      getController: currentController,
       onRoomJoined: (m) => onlineScreen?.setLobby(m.lobby),
       onReconnected: (m) => {
         dcBannerEl?.classList.remove('is-on');
@@ -1990,7 +2002,8 @@ async function bootstrap() {
       onBack: () => showStartMenu({ animate: true }),
     });
 
-    startPresence(() => appMode); // "playing now" count on the server's /health (net/presence.js)
+    // "playing now" count on the server's /health, and the status page's counters (net/presence.js)
+    startPresence(() => appMode, { getController: currentController, getPing: () => onlineClient?.pingMs ?? null, lowEnd: isLowEnd() });
 
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
       window.__online = {

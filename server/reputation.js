@@ -181,6 +181,24 @@ export class Reputation {
     return { elo, games: r?.g || 0, stars: starsOf(elo) };
   }
 
+  /**
+   * RANKING for the status page: devices with a settled rating (ELO_PROVISIONAL+ rated matches),
+   * best first: [{ dev, elo, games }], and how many devices hold each number of stars (1..5).
+   */
+  ratingTable(n = 10) {
+    const top = [];
+    const stars = [0, 0, 0, 0, 0];
+    let rated = 0;
+    for (const [dev, r] of this.devices) {
+      if (!(r.g > 0)) continue;
+      rated++;
+      stars[starsOf(r.e ?? ELO_START) - 1]++;
+      if (r.g >= ELO_PROVISIONAL) top.push({ dev, elo: r.e ?? ELO_START, games: r.g });
+    }
+    top.sort((a, b) => b.elo - a.elo || b.games - a.games);
+    return { top: top.slice(0, n), stars, rated };
+  }
+
   /** Milliseconds this device / address still has to wait for a quick match (0 = may play). */
   cooldownMs(id, ip) {
     const now = this.now();

@@ -241,8 +241,11 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
 let roomCrashes = 0;
 
 export class MatchRoom {
-  constructor({ code, roster, isQuickMatch = false, onEmpty = null, onResult = null, onStart = null }) {
+  constructor({ code, roster, isQuickMatch = false, onEmpty = null, onResult = null, onStart = null, book = null }) {
     this.code = code;
+    this.book = book; // the status page's counters (statsBook.js): goals, lines lost and back
+    this.matchNo = 0; // matches begun in this room (2+ = a rematch)
+    this.goalsSoFar = 0;
     this.onResult = onResult;
     this.onStart = onStart; // a match kicked off (index.js counts the matches played)
     this.roster = roster;
@@ -378,6 +381,7 @@ export class MatchRoom {
           squads: { red: this.slots.red?.squad || null, blue: this.slots.blue?.squad || null },
         });
         this.broadcast({ type: 'peer_reconnected', team, name: slot.name });
+        if (this.status === 'playing') this._note(() => this.book?.drop(true));
         return slot;
       }
     }
@@ -421,6 +425,7 @@ export class MatchRoom {
         return;
       }
       this._disconnectedTeam = team;
+      this._note(() => this.book?.drop(false));
       this.engine.paused = true;
       const deadlineMs = Date.now() + RECONNECT_GRACE_MS;
       this.broadcast({
@@ -475,6 +480,15 @@ export class MatchRoom {
     });
     this._stopLoop();
     if (counted) this._result(droppedTeam);
+  }
+
+  /** A status-page counter (statsBook.js): never throws into the room. */
+  _note(fn) {
+    try {
+      fn();
+    } catch {
+      /* counting must not stop the match */
+    }
   }
 
   /** A match is over: tell index.js who finished it (reputation). Never throws into the room. */
@@ -606,6 +620,8 @@ export class MatchRoom {
     }
 
     this.status = 'playing';
+    this.matchNo++;
+    this.goalsSoFar = 0;
     try {
       this.onStart?.(this);
     } catch {
@@ -630,6 +646,8 @@ export class MatchRoom {
       },
       onGoal: (goalInfo) => {
         this._pendingEvents.push({ type: 'goal_scored', ...goalInfo });
+        this.goalsSoFar++;
+        this._note(() => this.book?.onlineGoal(this, goalInfo.team, goalInfo.minute));
       },
     });
 

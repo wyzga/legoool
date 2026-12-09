@@ -16,6 +16,8 @@ import { LoadMeter } from './loadMeter.js';
 import { Presence } from './presence.js';
 import { History } from './history.js';
 import { MatchStats } from './matchStats.js';
+import { StatsBook } from './statsBook.js';
+import { lookupGeo, geoSource } from './geo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -191,7 +193,19 @@ function sendJson(ws, payload) {
 const stateDir = process.env.STATE_DIRECTORY?.split(':')[0] || process.env.HWG_STATE_DIR || null;
 const rep = new Reputation({ dir: stateDir });
 const matchStats = new MatchStats({ dir: stateDir }); // matches played since the game started (status page)
-const onRoomStart = () => matchStats.note(true);
+// everything else the status page shows: per day, totals, records (statsBook.js)
+const book = new StatsBook({ dir: stateDir, version: VERSION, lookupGeo });
+const noteBook = (fn) => {
+  try {
+    fn();
+  } catch (err) {
+    console.warn('[online] stats book:', err?.message || err);
+  }
+};
+const onRoomStart = (room) => {
+  matchStats.note(true);
+  noteBook(() => book.onlineStart(room));
+};
 
 /** The socket's device id (from its hello; a socket that skipped it gets a new one, sent to keep). */
 function devOf(ws) {
@@ -222,7 +236,24 @@ function redScore(room, quit) {
 
 /** A quick match is over: who finished it, who walked out (MatchRoom onResult); RANKING for both. */
 function onRoomResult({ room, quit }) {
-  if (!room.isQuickMatch) return; // a friend's room: not counted
+  let ratings = null;
+  if (room.isQuickMatch) ratings = rateQuickMatch(room, quit); // a friend's room: not counted
+  const eng = room.engine;
+  const shootout = Boolean(eng?.shootout?.winner);
+  noteBook(() =>
+    book.onlineEnd(room, {
+      quit,
+      score: eng?.score,
+      shootout,
+      golden: !shootout && (eng?.half || 0) >= 3, // decided in the golden-goal period
+      ratings,
+      devs: { red: room.slots.red?.dev || null, blue: room.slots.blue?.dev || null },
+    })
+  );
+}
+
+/** Reputation and RANKING for a finished quick match; the new ratings ({ red, blue }) or null. */
+function rateQuickMatch(room, quit) {
   for (const team of ['red', 'blue']) {
     const slot = room.slots[team];
     if (!slot?.dev) continue;
@@ -231,11 +262,14 @@ function onRoomResult({ room, quit }) {
   }
   const red = room.slots.red;
   const blue = room.slots.blue;
+  let ratings = null;
   if (red?.dev && blue?.dev && red.dev !== blue.dev) {
-    rep.noteRated(red.dev, blue.dev, redScore(room, quit));
+    const r = rep.noteRated(red.dev, blue.dev, redScore(room, quit));
+    if (r) ratings = { red: r.a, blue: r.b };
     // the new rating on their online screen (a walk-out's screen gets it with the notice on the next visit)
     for (const slot of [red, blue]) if (slot.ws?.readyState === 1 && slot.ws._dev === slot.dev) sendRecord(slot.ws);
   }
+  return ratings;
 }
 
 /** Seat data for a room: the rival sees how often this player finishes quick matches. */
@@ -334,6 +368,7 @@ function pairQuickQueue(now = Date.now()) {
   while (quickQueue.length >= 2 && rooms.size < MAX_ROOMS && (pair = nextPair(now))) {
     const b = quickQueue.splice(pair[1], 1)[0];
     const a = quickQueue.splice(pair[0], 1)[0];
+    noteBook(() => book.pair(a, b, now));
     const code = generateRoomCode();
     const room = new MatchRoom({
       code,
@@ -342,6 +377,7 @@ function pairQuickQueue(now = Date.now()) {
       onEmpty: (c) => rooms.delete(c),
       onResult: onRoomResult,
       onStart: onRoomStart,
+      book,
     });
     rooms.set(code, room);
 
@@ -381,7 +417,53 @@ function hosted() {
 }
 const loadMeter = new LoadMeter(hosted);
 // pages with the game open, in any mode; a page going into a match against the computer counts it
-const presence = new Presence({ onMatchStart: () => matchStats.note(false) });
+const presence = new Presence({ onMatchStart: () => matchStats.note(false), book });
+
+// network for the status page: bytes through the sockets (as sent, compressed), messages and new sockets
+const net = { out: 0, in: 0, msgs: 0, conns: 0 };
+function takeNet() {
+  for (const ws of wss.clients) {
+    const sock = ws._socket;
+    if (!sock) continue;
+    net.out += Math.max(0, sock.bytesWritten - (ws._bwSeen || 0));
+    net.in += Math.max(0, sock.bytesRead - (ws._brSeen || 0));
+    ws._bwSeen = sock.bytesWritten;
+    ws._brSeen = sock.bytesRead;
+  }
+  const taken = { ...net };
+  net.out = net.in = net.msgs = net.conns = 0;
+  return taken;
+}
+let lastNet = { out: 0, in: 0, msgs: 0, conns: 0, sec: 60 };
+let bookTicks = 0;
+const bookTimer = setInterval(() => {
+  const { matches, players } = hosted();
+  lastNet = { ...takeNet(), sec: 60 };
+  noteBook(() => book.sample({ pages: presence.snapshot().now, players, matches, net: lastNet }));
+  // names go with their device id (reputation.js keeps it 90 days)
+  if (++bookTicks % 60 === 1) noteBook(() => book.prunePlayers((dev) => rep.devices.has(dev)));
+}, 60_000);
+bookTimer.unref();
+
+// what a page reports (statsBook.js pageEvent): bounded for all pages together, like the match count
+const PAGE_EVENT_RATE = 600; // a minute
+let pageEvents = { minute: 0, n: 0 };
+const BEAT_INFO = {
+  dv: /^(phone|tablet|desktop)$/,
+  os: /^[a-z]{2,10}$/,
+  br: /^[a-z]{2,10}$/,
+  lg: /^[a-z]{2}$/,
+};
+/** What a page runs on (its first beat after loading), from the beat's query. */
+function beatInfo(q) {
+  if (q.get('i') !== '1') return null;
+  const info = { lo: q.get('lo') === '1', fd: q.get('fd') === '1', nw: q.get('nw') === '1' };
+  for (const [k, re] of Object.entries(BEAT_INFO)) {
+    const v = q.get(k);
+    info[k] = v && re.test(v) ? v : null;
+  }
+  return info;
+}
 // one sample a minute for the status page's charts (history.js)
 const history = new History({
   dir: stateDir,
@@ -391,15 +473,51 @@ const history = new History({
   },
 });
 
+/** /health?stats=1: the status page's long view (statsBook.js) with the ranking table and the live network. */
+function statsSnapshot() {
+  const table = rep.ratingTable(10);
+  return book.snapshot({
+    now: Date.now(),
+    version: VERSION,
+    ranking: {
+      rated: table.rated,
+      stars: table.stars,
+      top: table.top.map((e) => ({ name: book.nameOf(e.dev) || '—', elo: e.elo, games: e.games })),
+    },
+    net: { ...lastNet, sockets: wss.clients.size },
+    matchesPlayed: matchStats.snapshot(),
+    geo: geoSource(),
+  });
+}
+
 const server = http.createServer((req, res) => {
   const [url, query = ''] = (req.url || '/').split('?');
   if (url === '/health' || url.endsWith('/health')) {
     // a page's "I am here" beat rides on the health address (the one HTTP path nginx passes on)
-    const q = query && query.length < 200 ? new URLSearchParams(query) : null;
+    const q = query && query.length < 400 ? new URLSearchParams(query) : null;
     if (q?.has('p')) {
-      presence.beat(q.get('p'), q.get('m'), q.has('bye'));
+      const ctl = q.get('c');
+      const info = beatInfo(q);
+      // the address only for the place of a first visit today (geo.js, local); never kept
+      const ok = presence.beat(q.get('p'), q.get('m'), q.has('bye'), Date.now(), {
+        ctl: ctl && /^(kb|pad|touch|padlink)$/.test(ctl) ? ctl : null,
+        info,
+        ip: info?.fd ? clientIp(req) : '',
+      });
+      if (ok && q.has('pg')) noteBook(() => book.ping(q.get('pg')));
+      const ev = q.get('ev');
+      if (ok && ev) {
+        const minute = Math.floor(Date.now() / 60_000);
+        if (minute !== pageEvents.minute) pageEvents = { minute, n: 0 };
+        if (++pageEvents.n <= PAGE_EVENT_RATE) noteBook(() => book.pageEvent(ev, q));
+      }
       res.writeHead(204, { 'Cache-Control': 'no-store' });
       res.end();
+      return;
+    }
+    if (q?.has('stats')) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(statsSnapshot()));
       return;
     }
     if (q?.has('history')) {
@@ -469,6 +587,7 @@ wss.on('connection', (ws, req) => {
   ws._cmdBucket = { tokens: CMD_BURST, at: Date.now() };
   ws._dropped = 0;
   connPerIp.set(ws._ip, (connPerIp.get(ws._ip) || 0) + 1);
+  net.conns++;
 
   // a bad frame (over maxPayload, broken deflate / UTF-8) is an 'error' on the socket: drop that
   // socket; without a listener it would be thrown and stop the whole server
@@ -486,6 +605,7 @@ wss.on('connection', (ws, req) => {
 
   ws.on('message', (raw) => {
     const now = Date.now();
+    net.msgs++;
     if (!take(ws._msgBucket, MSG_RATE, MSG_BURST, now)) {
       // flooding: drop; far over the limit: cut the socket
       if (++ws._dropped > MSG_BURST * 2) ws.terminate();
@@ -508,6 +628,13 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    const sock = ws._socket;
+    if (sock) {
+      net.out += Math.max(0, sock.bytesWritten - (ws._bwSeen || 0));
+      net.in += Math.max(0, sock.bytesRead - (ws._brSeen || 0));
+      ws._bwSeen = sock.bytesWritten;
+      ws._brSeen = sock.bytesRead;
+    }
     removeFromQueue(ws);
     if (leaveWaitLine(ws)) tellWaitLine();
     padLinks.dropSocket(ws);
@@ -588,6 +715,7 @@ function handleMessage(ws, msg, now, admitted = false) {
         onEmpty: (c) => rooms.delete(c),
         onResult: onRoomResult,
         onStart: onRoomStart,
+        book,
       });
       rooms.set(code, room);
       const slot = room.addPlayer({ ws, name: ws._name, preferredTeam: 'red', rep: seatRep(ws) });
@@ -786,6 +914,8 @@ function shutdown() {
   history.dispose(); // saved for the next process
   rep.dispose(); // the quit records survive the restart
   matchStats.dispose();
+  clearInterval(bookTimer);
+  book.dispose(); // open sessions end here; saved for the next process
   for (const room of rooms.values()) room.dispose();
   for (const ws of wss.clients) {
     try {

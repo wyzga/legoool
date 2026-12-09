@@ -8,16 +8,17 @@
 const TTL_MS = 90_000;
 const MAX_IDS = 20_000; // anyone can send beats: the map stays bounded
 const ID_RE = /^[A-Za-z0-9]{12,24}$/;
-const MODES = new Set(['menu', 'draft', 'fortress', 'intro', 'match', 'online_lobby', 'online_match']);
+const MODES = new Set(['menu', 'draft', 'fortress', 'intro', 'match', 'online_lobby', 'online_match', 'training', 'side_select']);
 const TRAIL_MS = 30 * 60_000; // a page's last screen is kept this long (a hidden tab comes back mid-match)
 const MAX_TRAIL = 2 * MAX_IDS;
 const MATCH_GAP_MS = 90_000; // one page begins a match at most this often
 const MATCH_RATE = 240; // match starts counted per minute, all pages together (a flood of fake beats)
 
 export class Presence {
-  /** @param {{ onMatchStart?: () => void }} [o] */
-  constructor({ onMatchStart = null } = {}) {
-    this.seen = new Map(); // id -> { at, mode }
+  /** @param {{ onMatchStart?: () => void, book?: import('./statsBook.js').StatsBook | null }} [o] */
+  constructor({ onMatchStart = null, book = null } = {}) {
+    this.book = book; // the status page's long-term counters (statsBook.js): time per screen, sessions
+    this.seen = new Map(); // id -> { at, mode, ctl }
     this.peak = { n: 0, at: 0 };
     this.onMatchStart = onMatchStart;
     this.trail = new Map(); // id -> { mode, at, counted }: also after a goodbye
@@ -57,10 +58,22 @@ export class Presence {
     for (const [id, e] of this.trail) if (now - e.at > TRAIL_MS) this.trail.delete(id);
   }
 
-  /** A beat (or a goodbye) from a page; false = not a valid one. */
-  beat(id, mode, bye = false, now = Date.now()) {
+  /**
+   * A beat (or a goodbye) from a page; false = not a valid one.
+   * extra (statsBook.js): ctl = the controller it plays with now, info = what it runs on (its first
+   * beat after loading), ip = its address (only for the place of a first visit today; not kept).
+   */
+  beat(id, mode, bye = false, now = Date.now(), { ctl = null, info = null, ip = '' } = {}) {
     if (typeof id !== 'string' || !ID_RE.test(id)) return false;
     this._follow(id, MODES.has(mode) ? mode : 'menu', now);
+    const prev = this.seen.get(id);
+    try {
+      if (info) this.book?.sessionStart(id, info, ip, now);
+      // the time since its last beat was spent on that beat's screen (a goodbye ends it)
+      if (prev && now - prev.at <= TTL_MS) this.book?.addTime(id, prev.mode, prev.ctl, (now - prev.at) / 1000, now);
+    } catch {
+      /* the counters must not break a beat */
+    }
     if (bye) {
       this.seen.delete(id);
       return true;
@@ -69,7 +82,7 @@ export class Presence {
       this.sweep(now);
       if (this.seen.size >= MAX_IDS) return false;
     }
-    this.seen.set(id, { at: now, mode: MODES.has(mode) ? mode : 'menu' });
+    this.seen.set(id, { at: now, mode: MODES.has(mode) ? mode : 'menu', ctl });
     if (this.seen.size > this.peak.n) this.sweep(now); // a new high only counts pages still here
     return true;
   }
