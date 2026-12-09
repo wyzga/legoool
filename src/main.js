@@ -4,7 +4,7 @@ import './ui/styles.css';
 import { LegoNightWorld } from './scene/world.js';
 import { MatchEngine } from './game/matchEngine.js';
 import { MatchAudio } from './game/audio.js';
-import { MenuMusic } from './game/menuMusic.js';
+import { MenuMusic, TRAINING_MUSIC_VOLUME } from './game/menuMusic.js';
 import { announceGoal } from './game/announcer.js';
 import { pickAutoSquads, VERSUS_DIFFICULTY } from './game/constants.js';
 import { SideSelect } from './ui/sideSelect.js';
@@ -1088,7 +1088,7 @@ async function bootstrap() {
       if (!training) return;
       audio?.unlock?.();
       setEmptyStadium(true);
-      menuMusic?.stop();
+      menuMusic?.start({ volume: TRAINING_MUSIC_VOLUME }); // quiet music over the empty stadium
       startScreen?.hide();
       draftScreen?.hide();
       fortressScreen?.hide();

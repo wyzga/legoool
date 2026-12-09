@@ -8,6 +8,7 @@
 const MUSIC_FILE = 'menu_music.mp3';
 const CUES_FILE = 'menu_music.json';
 const MUSIC_VOLUME = 0.8;
+export const TRAINING_MUSIC_VOLUME = 0.2; // TRENING: the same music, quietly under the drill
 const FADE_IN_SEC = 1.5;
 const FADE_OUT_SEC = 1.2;
 
@@ -20,6 +21,7 @@ export class MenuMusic {
     this.loop = null; // { loopStart, loopEnd } seconds
     this.loadingPromise = null;
     this.wanted = false;
+    this.volume = MUSIC_VOLUME;
     this.current = null; // { src, gain }
     this.disposed = false;
     if (import.meta.env?.DEV && typeof window !== 'undefined') window.__menuMusic = this;
@@ -55,10 +57,14 @@ export class MenuMusic {
     return this.loadingPromise;
   }
 
-  /** Fade the menu music in (restarts from the top unless it is already playing). */
-  start() {
+  /**
+   * Fade the menu music in (restarts from the top unless it is already playing). volume: its level (the
+   * training ground plays it quietly); a playing track glides to it.
+   */
+  start({ volume = MUSIC_VOLUME } = {}) {
     if (this.disposed) return;
     this.wanted = true;
+    this.volume = volume;
     if (!this.buffer) {
       this.load();
       return;
@@ -70,7 +76,7 @@ export class MenuMusic {
       const t = ctx.currentTime;
       g.cancelScheduledValues(t);
       g.setValueAtTime(g.value, t);
-      g.linearRampToValueAtTime(MUSIC_VOLUME, t + FADE_IN_SEC);
+      g.linearRampToValueAtTime(this.volume, t + FADE_IN_SEC);
       clearTimeout(this.current.stopTimer);
       this.current.stopTimer = null;
       return;
@@ -117,7 +123,7 @@ export class MenuMusic {
       const gain = ctx.createGain();
       const t = ctx.currentTime;
       gain.gain.setValueAtTime(0, t);
-      gain.gain.linearRampToValueAtTime(MUSIC_VOLUME, t + FADE_IN_SEC);
+      gain.gain.linearRampToValueAtTime(this.volume, t + FADE_IN_SEC);
       src.connect(gain);
       gain.connect(master);
       src.start(t);
