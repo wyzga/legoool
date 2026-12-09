@@ -415,7 +415,8 @@ export default {
   'Wejście w przerwie': 'On at half-time',
   // KLIP GOLA (goalClips.js, matchHud.js) · the replay's wide angle (replay.js)
   'Gol w HEJ WISŁA GOOOL!': 'A goal in HEJ WISŁA GOOOL!',
-  'Klip gola zapisany w Pobranych': 'Goal clip saved to Downloads',
+  'Klip gola zapisany w folderze Pobrane': 'Goal clip saved to your Downloads folder',
+  'Klip gola z {min} zapisany w folderze Pobrane': 'Goal clip from {min} saved to your Downloads folder',
   'Ten klip nie jest dostępny': 'This clip is not available',
   'gol': 'goal',
   'Udostępnij klip gola': 'Share the goal clip',

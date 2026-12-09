@@ -805,6 +805,7 @@ async function bootstrap() {
       });
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
+      matchHud?.clearSavedClips?.();
       halftimeChanged = false;
       // Twierdza: from the kickoff on, leaving the match (pause menu, refresh, closing the page) is a defeat
       if (config.mode === 'fortress') fortressRun.markInProgress();
@@ -853,6 +854,7 @@ async function bootstrap() {
       halftimeBoard?.hide();
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
+      matchHud?.clearSavedClips?.();
       // ZMIANY W PRZERWIE: the rematch kicks off with the starting six, so the changed men are rebuilt
       if (halftimeChanged && lastMatchConfig) world.spawnMatchTeams(lastMatchConfig.redSquad, lastMatchConfig.blueSquad);
       halftimeChanged = false;
@@ -911,6 +913,7 @@ async function bootstrap() {
       halftimeBoard?.hide();
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
+      matchHud?.clearSavedClips?.();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
@@ -1090,6 +1093,7 @@ async function bootstrap() {
       halftimeBoard?.hide();
       goalClips?.reset();
       replay?.clearTapes?.(); // (the last match's goals)
+      matchHud?.clearSavedClips?.();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
@@ -1253,7 +1257,7 @@ async function bootstrap() {
         !onlineMatchActive && Boolean(goalClips?.clipFor(index) || (goalClips?.supported && replay?.hasTape(index))),
       onShareGoalClip: (index) => {
         const told = (how) => {
-          if (how === 'downloaded') matchHud?.showToast(t('Klip gola zapisany w Pobranych'), 2200);
+          if (how === 'downloaded') matchHud?.markClipSaved(index); // the tick + "zapisany w folderze Pobrane" on the card
           else if (how === 'none') matchHud?.showToast(t('Ten klip nie jest dostępny'), 2000);
         };
         if (goalClips?.clipFor(index) || !replay?.hasTape(index)) {

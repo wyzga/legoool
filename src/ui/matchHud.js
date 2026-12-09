@@ -74,6 +74,7 @@ const MINIMAP_W = 180;
 const MINIMAP_H = 114;
 // KLIP GOLA: the share mark on a goal minute in the full-time scorers
 const CLIP_SAVE_ICON = '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.75v9.5M6.75 9L10 12.25 13.25 9"/><path d="M3.75 13.5v2.75h12.5V13.5"/></svg>';
+const CLIP_SAVED_ICON = '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>';
 const CLIP_ICON = '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12.25V2.75M6.75 6L10 2.75 13.25 6"/><path d="M7 8.25H4.75v8.5h10.5v-8.5H13"/></svg>';
 
 // Full control reference lives in src/ui/controlsReference.js (shared with StartScreen).
@@ -182,6 +183,8 @@ export class MatchHud {
     this.gkManifest = gkManifest;
     this.getMatchSummary = typeof getMatchSummary === 'function' ? getMatchSummary : null;
     this.hasGoalClip = typeof hasGoalClip === 'function' ? hasGoalClip : () => false;
+    this._savedClips = new Set(); // goal indexes whose clip went to Downloads (the tick on the minute)
+    this._savedNote = ''; // the line under the scorers (markClipSaved / showSavedNote)
     this.onShareGoalClip = onShareGoalClip;
     this._summaryApi = null;
     this.getScreenBasis = typeof getScreenBasis === 'function' ? getScreenBasis : null;
@@ -852,6 +855,43 @@ export class MatchHud {
     this._lastControlledId = null;
   }
 
+  /**
+   * KLIP GOLA saved on a computer: the minute gets a tick and a line under the scorers says where the file went
+   * (the toast sits under the full-time card, nobody saw it).
+   */
+  markClipSaved(index) {
+    this._savedClips.add(index);
+    const btn = this._els['fulltime-content']?.querySelector(`.ft-clip[data-clip="${index}"]`);
+    const min = btn?.querySelector('span')?.textContent || '';
+    if (btn && !btn.classList.contains('is-saved')) {
+      btn.classList.add('is-saved');
+      const svg = btn.querySelector('svg');
+      if (svg) svg.outerHTML = CLIP_SAVED_ICON;
+    }
+    this.showSavedNote(min ? t('Klip gola z {min} zapisany w folderze Pobrane', { min }) : t('Klip gola zapisany w folderze Pobrane'));
+  }
+
+  /** The line under the scorers on the full-time card (a clip / the match reel went to Downloads). */
+  showSavedNote(text) {
+    this._savedNote = text;
+    const el = this._els['fulltime-content']?.querySelector('[data-el-clip-note]');
+    if (!el) {
+      this.showToast(text, 2200);
+      return;
+    }
+    el.querySelector('span').textContent = text;
+    el.hidden = false;
+    el.classList.remove('is-new');
+    void el.offsetWidth;
+    el.classList.add('is-new');
+  }
+
+  /** A new match: no clip saved yet. */
+  clearSavedClips() {
+    this._savedClips.clear();
+    this._savedNote = '';
+  }
+
   /** KLIP GOLA: a goal's replay plays again at full time (recorded): the card steps aside, then comes back. */
   setClipStudio(on) {
     const m = this._els['fulltime-modal'];
@@ -1139,7 +1179,7 @@ export class MatchHud {
         this.hasGoalClip(m.i)
           ? share
             ? `<button type="button" class="ft-clip" data-action="share-clip" data-clip="${m.i}" title="${escapeHtml(t('Udostępnij klip gola'))}" aria-label="${escapeHtml(t('Udostępnij klip gola z minuty {min}', { min: m.min }))}">${CLIP_ICON}<span>${escapeHtml(m.min)}</span></button>`
-            : `<button type="button" class="ft-clip" data-action="share-clip" data-clip="${m.i}" title="${escapeHtml(t('Zapisz klip gola'))}" aria-label="${escapeHtml(t('Zapisz klip gola z minuty {min}', { min: m.min }))}">${CLIP_SAVE_ICON}<span>${escapeHtml(m.min)}</span></button>`
+            : `<button type="button" class="ft-clip${this._savedClips.has(m.i) ? ' is-saved' : ''}" data-action="share-clip" data-clip="${m.i}" title="${escapeHtml(t('Zapisz klip gola'))}" aria-label="${escapeHtml(t('Zapisz klip gola z minuty {min}', { min: m.min }))}">${this._savedClips.has(m.i) ? CLIP_SAVED_ICON : CLIP_SAVE_ICON}<span>${escapeHtml(m.min)}</span></button>`
           : escapeHtml(m.min);
       return Array.from(groups.values())
         .map(
@@ -1257,6 +1297,7 @@ export class MatchHud {
         <ul class="ft-scorers-col ft-scorers-red" aria-label="${t('Strzelcy: {team}', { team: escapeHtml(TEAM_NAMES.red.full) })}">${formatScorerList(redScorers)}</ul>
         <ul class="ft-scorers-col ft-scorers-blue" aria-label="${t('Strzelcy: {team}', { team: escapeHtml(TEAM_NAMES.blue.full) })}">${formatScorerList(blueScorers)}</ul>
       </div>
+      <p class="ft-clip-note" data-el-clip-note role="status" aria-live="polite"${this._savedNote ? '' : ' hidden'}>${CLIP_SAVE_ICON}<span>${escapeHtml(this._savedNote || '')}</span></p>
       ${
         summary
           ? renderMatchSummary(summary)
