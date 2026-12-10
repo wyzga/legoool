@@ -1085,28 +1085,95 @@ body.comeback-on [data-action='tactic'] {
   }
 }
 
-/* a phone held sideways: the panel goes up under the chip, out of the thumbs' way */
+/* a phone held sideways: a slim strip in the top bar (over the stands, where the chip was) — the play
+   below stays clear; the controls are on the scenario card and the STRZAŁ button */
 @media (max-height: 540px) and (orientation: landscape) {
+  .cb-chip.is-qte {
+    visibility: hidden;
+  }
+
   .cb-qte {
-    top: calc(max(8px, env(safe-area-inset-top)) + 92px);
+    top: max(6px, env(safe-area-inset-top));
     bottom: auto;
-    width: 300px;
-    gap: 5px;
-    padding: 7px 10px 8px;
+    grid-template-columns: 136px 84px 132px;
+    align-items: center;
+    transform: translateX(calc(-50% + 22px)); /* clear of the clock's "2. połowa" */
+    width: auto;
+    gap: 8px;
+    padding: 4px 8px;
+  }
+
+  .cb-qte-head {
+    display: grid;
+    gap: 1px;
+    font-size: 11px;
+    line-height: 1.05;
+    white-space: normal;
+  }
+
+  .cb-qte-tag {
+    justify-self: start;
+    padding: 1px 6px 0;
+    font-size: 9px;
   }
 
   .cb-qte-goal {
-    height: 44px;
+    height: 28px;
+    border-width: 3px;
+  }
+
+  .cb-qte-zone {
+    font-size: 0;
   }
 
   .cb-qte-keeper {
-    height: 24px;
+    width: 8px;
+    height: 13px;
   }
 
   .cb-qte-keeper::before {
-    top: -9px;
-    width: 8px;
-    height: 8px;
+    top: -6px;
+    width: 6px;
+    height: 6px;
+  }
+
+  .cb-qte-aim {
+    top: 3px;
+    width: 10px;
+    height: 10px;
+    border-width: 2px;
+  }
+
+  .cb-qte-meter {
+    height: 14px;
+  }
+
+  .cb-qte-fill {
+    top: 3px;
+    bottom: 3px;
+  }
+
+  .cb-qte-grade {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+    font-size: 16px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  }
+
+  .cb-qte-how {
+    display: none;
+  }
+}
+
+/* a narrow phone sideways: the top bar is full (score, icons): the strip goes under the icons, right */
+@media (max-height: 540px) and (orientation: landscape) and (max-width: 760px) {
+  .cb-qte {
+    top: calc(max(6px, env(safe-area-inset-top)) + 40px);
+    left: auto;
+    right: max(10px, env(safe-area-inset-right));
+    transform: none;
   }
 }
 

@@ -446,6 +446,7 @@ export class ComebackHud {
     el.classList.remove('is-done', 'is-now');
     clearTimeout(this._qteTimer);
     el.hidden = false;
+    this.els.chip?.classList.add('is-qte'); // a phone sideways: the strip takes the chip's place
     this.updateQte(v);
   }
 
@@ -502,6 +503,7 @@ export class ComebackHud {
   hideQte() {
     clearTimeout(this._qteTimer);
     if (this.els.qte) this.els.qte.hidden = true;
+    this.els.chip?.classList.remove('is-qte');
   }
 
   /** The card is gone: the free kick is live. */
