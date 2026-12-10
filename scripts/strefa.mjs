@@ -10,8 +10,10 @@
 //   replay <sf1|sf2|third|final>     play a cup match again
 //   undo <gameId>          take a league game off the table (ids in status)
 //   token                  a new secret link (the old QR code stops working)
+//   tvtoken                a new TV link (the old TV link stops working)
 //   name "<text>"          the venue's name on the screen
 //   link                   just the link
+//   tv                     just the TV link (open it in Chrome on the computer by the big screen)
 // The key comes from the state directory (/var/lib/legoool-<env>/venue-admin.key); the server answers on 127.0.0.1 only.
 import fs from 'node:fs';
 
@@ -35,7 +37,7 @@ try {
   process.exit(2);
 }
 
-const q = new URLSearchParams({ key, cmd: cmd === 'link' ? 'status' : cmd });
+const q = new URLSearchParams({ key, cmd: cmd === 'link' || cmd === 'tv' ? 'status' : cmd });
 if (cmd === 'open' && args.includes('--keep')) q.set('keep', '1');
 if (cmd === 'wo') {
   q.set('tie', args[0] || '');
@@ -56,8 +58,9 @@ if (!res.ok) {
 const out = await res.json();
 const st = out.status;
 const link = `${env.base}?s=${st.token}`;
-if (cmd === 'link') {
-  console.log(link);
+const tvLink = st.tv ? `${env.base}?tv=${st.tv}` : null;
+if (cmd === 'link' || cmd === 'tv') {
+  console.log(cmd === 'tv' ? tvLink || 'Serwer bez obsługi telewizora (stara wersja).' : link);
   process.exit(0);
 }
 if (!out.ok) console.log(`BŁĄD: ${out.error}`);
@@ -66,6 +69,7 @@ const pad = (s, n) => String(s ?? '').padEnd(n);
 console.log(`STREFA ${envName.toUpperCase()} · ${st.name}`);
 console.log(`  ${st.open ? 'OTWARTA' : 'ZAMKNIĘTA'} · faza: ${st.phase} · obecni: ${st.members} · od: ${st.openedAt || '—'}`);
 console.log(`  link: ${link}`);
+if (tvLink) console.log(`  telewizor: ${tvLink}${st.tvScreens ? ` (podłączone ekrany: ${st.tvScreens})` : ''}`);
 if (st.present.length) console.log(`  w Strefie: ${st.present.map((p) => `${p.name} [${p.code}]${p.queued ? ' (szuka)' : ''}`).join(', ')}`);
 if (st.table.length) {
   console.log('\n  TABELA (pkt z 6 najlepszych, min. 3 mecze)');

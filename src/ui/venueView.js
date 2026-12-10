@@ -146,10 +146,17 @@ function playCardHtml(v, c) {
   const off = c.connected ? '' : 'disabled';
   const league = v.phase === 'league';
   if (me.inCup && !v.myTie) {
+    // the cup is played one match at a time: who is next knows it (and watches the match on the big screen)
+    const next = v.myNext;
+    const label = next ? TIE_LABELS()[next.id] || next.id : '';
     return `<article class="vz-card vz-play is-cup">
       <span class="vz-play-ico">${icon('trophy')}</span>
-      <div><h2 class="vz-card-title">${t('Jesteś w pucharze!')}</h2>
-      <p class="vz-card-sub">${t('Czekaj na swój mecz. Gdy przyjdzie pora, wezwiemy Cię tutaj, nie zamykaj tej strony.')}</p></div>
+      <div><h2 class="vz-card-title">${next?.vs ? t('{tie}: Ty vs {name}', { tie: escapeHtml(label), name: escapeHtml(next.vs) }) : t('Jesteś w pucharze!')}</h2>
+      <p class="vz-card-sub">${
+        next
+          ? t('Mecze pucharowe gramy po kolei. Twój jest następny: oglądaj bieżący mecz na dużym ekranie i nie zamykaj tej strony, wezwiemy Cię tutaj.')
+          : t('Czekaj na swój mecz. Gdy przyjdzie pora, wezwiemy Cię tutaj, nie zamykaj tej strony.')
+      }</p></div>
     </article>`;
   }
   if (v.myTie) return '';
@@ -316,7 +323,7 @@ function rulesHtml(v) {
         <li>${t('Z tym samym rywalem do tabeli liczą się najwyżej {n} mecze.', { n: r.pair })}</li>
         <li>${t('Walkower: kto wyszedł, ma porażkę, a zwycięzca nie dostaje punktów.')}</li>
         <li>${t('Przy równej liczbie punktów decydują: mecz bezpośredni, różnica bramek, więcej goli, kto pierwszy zdobył punkty.')}</li>
-        <li>${t('Puchar: czwórka najlepszych, pary półfinałów losowane, potem mecz o 3. miejsce i finał. Kto nie stawi się w 3 minuty, przegrywa walkowerem.')}</li>
+        <li>${t('Puchar: czwórka najlepszych, pary półfinałów losowane, potem mecz o 3. miejsce i finał, jeden mecz po drugim. Kto nie stawi się w 3 minuty, przegrywa walkowerem.')}</li>
         <li>${t('Nagrodę odbiera się osobiście: pokaż obsłudze nick i swój kod.')}</li>
       </ul>
     </details>`;

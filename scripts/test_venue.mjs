@@ -38,12 +38,17 @@ function fakeRoom(a, b, info) {
   return room;
 }
 
+const tvSent = new Map(); // tv ws -> last venue_tv message
 const venue = new Venue({
   dir: null,
   now: () => clock,
   send: (ws, msg) => {
     if (msg.type === 'venue') sent.set(ws, msg);
+    else if (msg.type === 'venue_tv') tvSent.set(ws, msg);
     else notes.push({ ws, msg });
+  },
+  spectate: (ws, room) => {
+    ws._spectating = room;
   },
   seatOf,
   createRoom: fakeRoom,
@@ -203,23 +208,34 @@ venue.queue(fifth, true);
 const s0 = P.find((w) => w._dev === seeds[0]);
 venue.queue(s0, true);
 ok(!venue.members.get(s0).queuedAt, 'a cup player cannot queue');
-// the tick seats both semifinals
+// the TV: a wrong token is turned away, the right one gets the board
+const tv = mkWs('TV');
+ok(!venue.tvJoin(tv, 'WRONG') && tvSent.get(tv).ok === false, 'TV: a wrong token refused');
+ok(venue.tvJoin(tv, venue.s.tv) && tvSent.get(tv).ok && tvSent.get(tv).cup?.ties.length === 4, 'TV: the board with the bracket');
+// one match at a time: semifinal 1 seated, semifinal 2 waits
 venue.tick();
 const sf1 = venue.s.cup.ties.sf1;
 const sf2 = venue.s.cup.ties.sf2;
-ok(sf1.status === 'room' && sf2.status === 'room', 'both semifinals seated');
+ok(sf1.status === 'room' && sf2.status === 'wait' && sf2.a && sf2.b, 'semifinal 1 seated, semifinal 2 waits its turn');
 const sfRoom1 = rooms.get(sf1.roomCode);
 ok(sfRoom1.venue.kind === 'cup' && sfRoom1.venue.tie === 'sf1' && sfRoom1.slots.red.dev === sf1.a, 'semifinal 1: a is red');
+ok(tv._spectating === sfRoom1, 'the TV watches semifinal 1');
 flush();
 ok(sent.get(s0).myTie && sent.get(s0).myTie.id === 'sf1', 'the player sees his semifinal');
+const sf2Ws = P.find((w) => w._dev === sf2.a);
+ok(!sent.get(sf2Ws).myTie && sent.get(sf2Ws).myNext?.id === 'sf2', 'a semifinal 2 player: up next');
+ok(tvSent.get(tv).current?.id === 'sf1' && tvSent.get(tv).current.a === names[sf1.a], 'TV: the current match');
 // a league result now does not count
 const gamesBefore = venue.s.games.length;
 // semifinal 1: level, a wins on penalties
 finish(sfRoom1, 1, 1, { so: 'red' });
 ok(sf1.status === 'done' && sf1.winner === 'a' && sf1.so === 'a', 'semifinal 1: a through on penalties');
-ok(venue.s.cup.ties.final.status === 'wait', 'the final waits for semifinal 2');
+ok(sf2.status === 'called' && venue.s.cup.ties.final.status === 'wait', 'semifinal 2 called, the final waits');
 // semifinal 2: room never gets ready -> one ready, CALL_MS later: walkover
+venue.tick();
+ok(sf2.status === 'room', 'semifinal 2 seated');
 const sfRoom2 = rooms.get(sf2.roomCode);
+ok(tv._spectating === sfRoom2, 'the TV moves on to semifinal 2');
 sfRoom2.slots.blue.ready = true;
 const sf2Loser = P.find((w) => w._dev === sf2.a);
 venue.leave(sf2Loser); // went home: the third-place match will not see him
@@ -229,19 +245,25 @@ ok(sf2.status === 'done' && sf2.winner === 'b' && sf2.wo === 'a', 'semifinal 2: 
 ok(!rooms.has(sfRoom2.code), 'the dead room closed');
 const fin = venue.s.cup.ties.final;
 const thr = venue.s.cup.ties.third;
-ok(fin.status === 'room' && fin.a === sf1.a && fin.b === sf2.b, 'final: the two winners, seated at once');
-ok(thr.status === 'called' && thr.a === sf1.b && thr.b === sf2.a, 'third place: the two losers, waiting for the missing one');
+ok(thr.status === 'called' && thr.a === sf1.b && thr.b === sf2.a, 'third place first: the two losers');
+ok(fin.status === 'wait' && fin.a === sf1.a && fin.b === sf2.b, 'the final: the two winners, after the third-place match');
 ok(venue.s.games.length === gamesBefore, 'cup games stay off the table');
 clock += VENUE_RULES.CALL_MS + 1000;
 venue.tick();
 ok(thr.status === 'done' && thr.winner === 'a', 'third place: no-show walkover');
+venue.tick();
+ok(fin.status === 'room', 'the final seated');
 const finRoom = rooms.get(fin.roomCode);
+ok(tv._spectating === finRoom, 'the TV shows the final');
 finish(finRoom, 0, 2);
 ok(fin.status === 'done' && fin.winner === 'b' && venue.s.phase === 'done', 'final played, cup over');
 flush();
 const champWs = P.find((w) => w._dev === fin.b);
 ok(sent.get(champWs).cup.meChampion === true && sent.get(champWs).cup.champion === names[fin.b], 'the champion sees it');
 ok(sent.get(champWs).cup.second === names[fin.a], 'second place named');
+ok(tvSent.get(tv).cup.champion === names[fin.b] && tvSent.get(tv).cup.meChampion === false, 'TV: the champion');
+venue.tvLeave(tv);
+ok(!venue.tvs.size, 'TV gone');
 
 // admin: replay and walkover
 ok(venue.replay('final').ok && fin.status === 'called' && venue.s.phase === 'cup', 'replay the final');
@@ -267,6 +289,9 @@ ok(!venue.startCup().ok, 'no cup without qualified players');
 
 // status for the admin
 const st = venue.status();
-ok(st.open && st.members === 4 && Array.isArray(st.table), 'admin status');
+ok(st.open && st.members === 4 && Array.isArray(st.table) && /^[A-Z2-9]{12}$/.test(st.tv), 'admin status');
+const oldTv = venue.s.tv;
+venue.newTvToken();
+ok(venue.s.tv !== oldTv && venue.s.tv !== venue.s.token, 'a new TV token');
 
 console.log(`venue: ${checks} checks ok`);

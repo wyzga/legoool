@@ -486,6 +486,8 @@ export class MatchHud {
   setMatchContext(ctx = null) {
     this._fortress = ctx?.fortress || null;
     this._online = ctx?.online || null; // { quick, nicks: { red, blue } }: an online match (leaving = walkover)
+    // STREFA NA TELEWIZORZE: the big screen only watches (no pause, tactic or player card; no buttons at full time)
+    this.containerEl.querySelector('.hud-root')?.classList.toggle('is-tv', Boolean(this._online?.tv));
     this._fortressOutcome = null;
     this.applyTeamIdentity();
   }
@@ -1395,6 +1397,7 @@ export class MatchHud {
           ${icon('back')}<span>${t('Menu główne')}</span>
         </button>`
         }`;
+    if (this._online?.tv) actions = `<p class="ft-tv-note">${icon('clock')}<span>${t('Za chwilę wracamy do tablicy Strefy')}</span></p>`;
     if (f && o) {
       const et = state.extraTime > 0 ? t(' po dogrywce') : '';
       if (o.completed) {

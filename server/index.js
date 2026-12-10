@@ -68,7 +68,7 @@ const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
 const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
 const MAX_BUFFERED = 1.5 * 1024 * 1024; // bytes queued for one socket (room.js has the same cap)
 const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
-const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close', 'venue_join', 'venue_queue', 'venue_challenge', 'venue_answer', 'venue_leave']);
+const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close', 'venue_join', 'venue_queue', 'venue_challenge', 'venue_answer', 'venue_leave', 'venue_tv']);
 // Browsers send Origin: only the game's own pages may open a socket (other tools send none)
 const ALLOWED_ORIGINS = new Set([
   'https://web.wyzga.com',
@@ -449,6 +449,11 @@ const venue = new Venue({
     room.closeForVenue(reason);
     rooms.delete(room.code);
   },
+  // the TV screen (?tv=…) watches the cup match being played
+  spectate: (ws, room) => {
+    if (ws._spectating && ws._spectating !== room) ws._spectating.removeSpectator(ws);
+    room.addSpectator(ws);
+  },
 });
 
 /** The admin's key for /venue-admin (scripts/strefa.mjs reads it from the state directory). */
@@ -469,7 +474,7 @@ const venueKey = (() => {
   }
 })();
 
-/** /venue-admin?key=…&cmd=… (127.0.0.1 only; nginx passes only /ws and /ws-health): open, close, cup, wo, replay, undo, token, name, status. */
+/** /venue-admin?key=…&cmd=… (127.0.0.1 only; nginx passes only /ws and /ws-health): open, close, cup, wo, replay, undo, token, tvtoken, name, status. */
 function venueAdmin(req, q) {
   const addr = req.socket?.remoteAddress || '';
   const local = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
@@ -485,6 +490,7 @@ function venueAdmin(req, q) {
   else if (cmd === 'replay') r = venue.replay(q.get('tie') || '');
   else if (cmd === 'undo') r = venue.undoGame(q.get('id') || '');
   else if (cmd === 'token') r = venue.newToken();
+  else if (cmd === 'tvtoken') r = venue.newTvToken();
   else if (cmd === 'name') r = venue.setName(q.get('v') || '');
   else if (cmd !== 'status') r = { ok: false, error: `Nieznane polecenie: ${cmd}` };
   return { ...r, status: venue.status() };
@@ -759,6 +765,8 @@ wss.on('connection', (ws, req) => {
     if (leaveWaitLine(ws)) tellWaitLine();
     padLinks.dropSocket(ws);
     venue.leave(ws);
+    venue.tvLeave(ws);
+    ws._spectating?.removeSpectator(ws);
     const seat = seatOf(ws);
     if (seat) seat.room.handleDisconnect(seat.team);
     ws._ctx = null;
@@ -969,7 +977,20 @@ function handleMessage(ws, msg, now, admitted = false) {
 
     case 'venue_leave':
       venue.leave(ws);
+      venue.tvLeave(ws);
+      ws._spectating?.removeSpectator(ws);
       return;
+
+    case 'venue_tv': {
+      // the big screen in the venue: the board between matches, the cup match live (it never plays)
+      if (joinBlocked(ws._ip, now)) {
+        sendJson(ws, { type: 'error', code: 'TOO_MANY_ATTEMPTS', message: 'Za dużo prób. Odczekaj minutę.' });
+        return;
+      }
+      if (seatOf(ws)) return;
+      if (!venue.tvJoin(ws, wireText(msg.token, 40))) noteJoinFail(ws._ip, now);
+      return;
+    }
 
     case 'venue_queue':
       if (msg.on === true) {

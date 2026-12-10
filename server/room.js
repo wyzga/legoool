@@ -18,6 +18,8 @@ import { CLUBS } from '../src/fortress/clubs.js';
 import { ONLINE_WEATHER_CHOICES, rollWeatherPlan } from '../src/game/weatherRules.js';
 import { isOffensiveName } from '../src/net/nameFilter.js';
 
+// what a watching screen (STREFA on TV) gets: the match, not the lobby, rematch votes or seat messages
+const SPECTATOR_TYPES = new Set(['match_start', 'state', 'match_forfeit', 'countdown', 'peer_disconnected', 'peer_reconnected']);
 const CLUB_BY_ID = new Map(CLUBS.map((c) => [c.id, c]));
 
 const SIM_HZ = 60;
@@ -265,6 +267,9 @@ export class MatchRoom {
     // STREFA (venue.js): { kind: 'league' | 'friendly' | 'cup', tie, evening, locked }. locked: the table's and the
     // cup's fixed settings (both Wisła, 2 x 2 min, clear night, penalties when level); a cup match has no rematch
     this.venue = venue && typeof venue === 'object' ? { ...venue } : null;
+    // STREFA on TV (venue.js): screens that only watch; they get the match itself, never the lobby or a seat
+    this.spectators = new Set();
+    this._startPlayers = null;
     this.onEmpty = onEmpty;
     this.createdAt = Date.now();
     this.lastActivity = Date.now();
@@ -786,15 +791,16 @@ export class MatchRoom {
     // together; a rematch rolls a new evening. The simulation itself plays every weather alike.
     this.weatherPlan = this.settings.weather === 'variable' ? rollWeatherPlan(this.settings.halfDurationSec) : null;
 
+    this._startPlayers = {
+      red: { name: this.slots.red.name, squad: this.slots.red.squad },
+      blue: { name: this.slots.blue.name, squad: this.slots.blue.squad },
+    };
     this.broadcast({
       type: 'match_start',
       code: this.code,
       settings: { ...this.settings },
       weatherPlan: this.weatherPlan,
-      players: {
-        red: { name: this.slots.red.name, squad: this.slots.red.squad },
-        blue: { name: this.slots.blue.name, squad: this.slots.blue.squad },
-      },
+      players: this._startPlayers,
       state: compactState(this.engine.getState(), this.superDirector.getSnapshot(), 0),
     });
 
@@ -984,8 +990,42 @@ export class MatchRoom {
     }
   }
 
+  /** STREFA on TV: a screen that watches this room's match (joining a match under way: from now on). */
+  addSpectator(ws) {
+    if (!ws || this.spectators.has(ws)) return;
+    this.spectators.add(ws);
+    ws._spectating = this;
+    if (this.engine && this._startPlayers && (this.status === 'playing' || this.status === 'fulltime')) {
+      this._sendRaw(ws, JSON.stringify({
+        type: 'match_start',
+        code: this.code,
+        spectate: true,
+        settings: { ...this.settings },
+        weatherPlan: this.weatherPlan,
+        players: this._startPlayers,
+        state: compactState(this.engine.getState(), this.superDirector.getSnapshot(), this.tick, this.scuffleDirector?.snapshot() ?? null, this.duelDirector?.snapshot() ?? null),
+      }));
+    }
+  }
+
+  removeSpectator(ws) {
+    if (!this.spectators.delete(ws)) return;
+    if (ws._spectating === this) ws._spectating = null;
+  }
+
+  _sendRaw(ws, raw) {
+    if (!ws || ws.readyState !== 1) return;
+    if (ws.bufferedAmount > MAX_BUFFERED) return; // a slow screen skips frames; the players never wait for it
+    try {
+      ws.send(raw);
+    } catch {
+      /* ignore */
+    }
+  }
+
   broadcast(payload) {
     const raw = JSON.stringify(payload);
+    if (this.spectators.size && SPECTATOR_TYPES.has(payload.type)) for (const ws of this.spectators) this._sendRaw(ws, raw);
     for (const team of ['red', 'blue']) {
       const ws = this.slots[team]?.ws;
       if (ws && ws.readyState === 1) {
@@ -1010,6 +1050,11 @@ export class MatchRoom {
   }
 
   dispose() {
+    for (const ws of this.spectators) {
+      this._sendRaw(ws, JSON.stringify({ type: 'spectate_end', code: this.code }));
+      if (ws._spectating === this) ws._spectating = null;
+    }
+    this.spectators.clear();
     this._stopLoop();
     clearTimeout(this._forfeitTimer);
     this._forfeitTimer = null;

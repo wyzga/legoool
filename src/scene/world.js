@@ -338,13 +338,17 @@ export class LegoNightWorld {
       // a minifig thrown away while this runs (a half-time change, a rematch) waits for it: three.js polls
       // every material it collected and fails on one disposed meanwhile
       this._compiling = (this._compiling || 0) + 1;
-      renderer
-        .compileAsync(this.scene, this.cameraController.camera)
-        .catch(() => {})
-        .finally(() => {
-          this._compiling -= 1;
-          if (this._compiling <= 0) this._flushDisposals();
-        });
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        this._compiling -= 1;
+        if (this._compiling <= 0) this._flushDisposals();
+      };
+      renderer.compileAsync(this.scene, this.cameraController.camera).catch(() => {}).finally(settle);
+      // three.js's poll throws (and its promise never settles) on a program swapped meanwhile: the held-back
+      // disposals must not wait on it for good (a screen that runs all evening: STREFA's TV)
+      setTimeout(settle, 15000);
     } catch {
       /* a warm-up only: the frame compiles whatever is missing */
     } finally {

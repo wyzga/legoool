@@ -7,9 +7,12 @@
 //   - the TABLE: win 3, win on penalties 2, loss on penalties 1, draw 1, loss 0; the best 6 results count,
 //     at least 3 games to qualify, at most 2 counted games with the same rival, a walkover gives the winner
 //     nothing (the one who left gets the loss); ties: points, head to head, goal difference, goals, who got there first
-//   - on the admin's word the CUP: the top 4 drawn at random into two semifinals, then the third-place match and
-//     the final (2–3 qualified: the final of the top two). A cup match: fixed settings, both play Wisła, no rematch,
-//     level = penalties. A player called and not here for CALL_MS loses by walkover (both away: it waits).
+//   - on the admin's word the CUP: the top 4 drawn at random into two semifinals, played one after another:
+//     semifinal 1, semifinal 2, the third-place match, the final (2–3 qualified: the final of the top two), so that
+//     each is on the TV. A cup match: fixed settings, both play Wisła, no rematch, level = penalties. A player called
+//     and not here for CALL_MS loses by walkover (both away: it waits).
+//   - the TV (?tv=TVTOKEN, a computer by the big screen): the table, who plays, the draw, the bracket, and each cup
+//     match live (MatchRoom spectators), then the champion.
 // Counted matches lock the settings (MatchRoom `venue`). The evening survives a restart (venue.json).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,6 +56,7 @@ function freshEvening(prev = {}) {
   return {
     v: 1,
     token: prev.token || newVenueToken(),
+    tv: prev.tv || newVenueToken(), // the TV screen's own link (?tv=…): it watches the cup, it does not play
     name: prev.name || VENUE_DEFAULT_NAME,
     open: false,
     evening: rid(8),
@@ -73,18 +77,21 @@ export class Venue {
    * @param {(ws) => ({ room, team } | null)} o.seatOf  the room seat a socket holds
    * @param {(a, b, venue) => object|null} o.createRoom  seat a (red) and b (blue) in a new room with `venue`
    * @param {(code) => object|null} o.getRoom
+   * @param {(ws, room) => void} [o.spectate]  let a TV screen watch a room's match
    * @param {(room, reason) => void} o.closeRoom  end a room nobody plays in any more (the players back to the Strefa);
    *   reason: 'settled' (the organiser / a walkover), 'retry' (a cup match set up again), 'alone' (the rival left)
    */
-  constructor({ dir = null, send, seatOf, createRoom, getRoom, closeRoom, now = () => Date.now() } = {}) {
+  constructor({ dir = null, send, seatOf, createRoom, getRoom, closeRoom, spectate = null, now = () => Date.now() } = {}) {
     this.dir = dir;
     this.send = send;
     this.seatOf = seatOf;
     this.createRoom = createRoom;
     this.getRoom = getRoom;
     this.closeRoom = closeRoom;
+    this.spectate = spectate;
     this.now = now;
     this.members = new Map(); // ws -> { id, dev, name, queuedAt, challengeTo, challengeAt, sig }
+    this.tvs = new Set(); // the TV screens (they watch; never members)
     this.s = this._load() || freshEvening();
     this._saveTimer = null;
     this._sendTimer = null;
@@ -450,8 +457,13 @@ export class Venue {
     if (t.sf1 && t.sf2 && t.sf1.status === 'done' && t.sf2.status === 'done') {
       const win = (x) => (x.winner === 'a' ? x.a : x.b);
       const lose = (x) => (x.winner === 'a' ? x.b : x.a);
-      if (t.final.status === 'wait') Object.assign(t.final, { a: win(t.sf1), b: win(t.sf2), status: 'called', calledAt: now });
-      if (t.third?.status === 'wait') Object.assign(t.third, { a: lose(t.sf1), b: lose(t.sf2), status: 'called', calledAt: now });
+      if (t.final.status === 'wait' && !t.final.a) Object.assign(t.final, { a: win(t.sf1), b: win(t.sf2) });
+      if (t.third?.status === 'wait' && !t.third.a) Object.assign(t.third, { a: lose(t.sf1), b: lose(t.sf2) });
+    }
+    // one match at a time (each one on the TV): the first that waits with both players known is called
+    if (!TIE_ORDER.some((id) => t[id] && (t[id].status === 'called' || t[id].status === 'room'))) {
+      const next = TIE_ORDER.map((id) => t[id]).find((x) => x && x.status === 'wait' && x.a && x.b);
+      if (next) Object.assign(next, { status: 'called', calledAt: now });
     }
     const allDone = Object.values(t).every((x) => x.status === 'done');
     if (allDone) this.s.phase = 'done';
@@ -476,7 +488,7 @@ export class Venue {
         const j = Math.floor(rand() * (i + 1));
         [seeds[i], seeds[j]] = [seeds[j], seeds[i]];
       }
-      ties = { sf1: tie(seeds[0], seeds[1], 'called'), sf2: tie(seeds[2], seeds[3], 'called'), third: tie(null, null, 'wait'), final: tie(null, null, 'wait') };
+      ties = { sf1: tie(seeds[0], seeds[1], 'called'), sf2: tie(seeds[2], seeds[3], 'wait'), third: tie(null, null, 'wait'), final: tie(null, null, 'wait') };
     } else {
       seeds = top.slice(0, 2);
       ties = { final: tie(seeds[0], seeds[1], 'called') };
@@ -500,7 +512,7 @@ export class Venue {
     if (!tie || !tie.a || !tie.b || (winner !== 'a' && winner !== 'b')) return { ok: false, error: 'Nie ma takiego meczu.' };
     const room = tie.roomCode ? this.getRoom(tie.roomCode) : null;
     Object.assign(tie, { status: 'done', winner, wo: winner === 'a' ? 'b' : 'a', ga: 0, gb: 0, so: null, roomCode: null, doneAt: this.now() });
-    if (room && room.status !== 'playing') this.closeRoom(room, 'settled');
+    if (room) this.closeRoom(room, 'settled'); // the organiser's word ends it, even mid-match (the TV moves on)
     this._advance();
     this._save(true);
     this._dirty(true);
@@ -513,6 +525,8 @@ export class Venue {
     if (!tie || !tie.a || !tie.b) return { ok: false, error: 'Nie ma takiego meczu.' };
     const room = tie.roomCode ? this.getRoom(tie.roomCode) : null;
     if (room) this.closeRoom(room, 'settled');
+    // one match at a time: another one called (not in a room yet) waits again
+    for (const other of Object.values(this.s.cup.ties)) if (other !== tie && other.status === 'called') other.status = 'wait';
     Object.assign(tie, { status: 'called', calledAt: this.now(), roomCode: null, roomAt: 0, ga: 0, gb: 0, so: null, wo: null, winner: null });
     if (this.s.phase === 'done') this.s.phase = 'cup';
     this._save(true);
@@ -563,6 +577,14 @@ export class Venue {
     return { ok: true, token: this.s.token };
   }
 
+  newTvToken() {
+    this.s.tv = newVenueToken();
+    for (const ws of this.tvs) this.send(ws, { type: 'venue_tv', ok: false });
+    this.tvs.clear();
+    this._save(true);
+    return { ok: true };
+  }
+
   setName(name) {
     const n = String(name || '').trim().slice(0, 48);
     if (!n) return { ok: false, error: 'Pusta nazwa.' };
@@ -580,6 +602,8 @@ export class Venue {
       open: this.s.open,
       name: this.s.name,
       token: this.s.token,
+      tv: this.s.tv,
+      tvScreens: this.tvs.size,
       phase: this.s.phase,
       openedAt: this.s.openedAt ? new Date(this.s.openedAt).toISOString() : null,
       members: this.members.size,
@@ -622,6 +646,7 @@ export class Venue {
     if (this.s.open) this.pair();
     if (this.s.open && this.s.phase === 'cup') this._tickCup(now);
     // live scores and who is in a match: re-send when they changed
+    this._watch();
     const sig = this._peopleSig();
     if (sig !== this._liveSig) {
       this._liveSig = sig;
@@ -728,6 +753,11 @@ export class Venue {
       if (ws.readyState !== 1) continue;
       this.send(ws, this.viewFor(ws, m, shared));
     }
+    if (this.tvs.size) {
+      const tv = this.tvView(shared);
+      for (const ws of this.tvs) if (ws.readyState === 1) this.send(ws, tv);
+      this._watch();
+    }
   }
 
   _shared() {
@@ -763,52 +793,7 @@ export class Venue {
       if (o.challengeTo === m.id) incoming.push({ id: o.id, name: o.name });
     }
     const outTo = m.challengeTo ? this._memberById(m.challengeTo)?.m : null;
-    let myTie = null;
-    let cup = null;
-    if (s.cup) {
-      const ties = [];
-      for (const id of TIE_ORDER) {
-        const t = s.cup.ties[id];
-        if (!t) continue;
-        const side = (dev) => (dev ? { name: nm(dev), me: dev === m.dev } : null);
-        ties.push({
-          id,
-          a: side(t.a),
-          b: side(t.b),
-          status: t.status === 'room' ? 'play' : t.status,
-          score: t.status === 'done' && !t.wo ? `${t.ga}:${t.gb}` : null,
-          so: t.so,
-          wo: t.wo,
-          winner: t.winner,
-          live: (() => {
-            if (t.status !== 'room') return null;
-            const r = this.getRoom(t.roomCode);
-            const sc = r?.engine?.score;
-            return r?.status === 'playing' && sc ? `${sc.red}:${sc.blue}` : null;
-          })(),
-        });
-        if ((t.a === m.dev || t.b === m.dev) && (t.status === 'called' || t.status === 'room')) {
-          const mineA = t.a === m.dev;
-          myTie = {
-            id,
-            vs: nm(mineA ? t.b : t.a),
-            status: t.status === 'room' ? 'play' : 'called',
-            leftSec: t.status === 'called' ? Math.max(0, Math.ceil((t.calledAt + VENUE_RULES.CALL_MS - this.now()) / 1000)) : null,
-            here: this._socketsOf(mineA ? t.b : t.a).length > 0,
-          };
-        }
-      }
-      const fin = s.cup.ties.final;
-      const thr = s.cup.ties.third;
-      cup = {
-        drawnAt: s.cup.drawnAt,
-        ties,
-        champion: fin?.status === 'done' ? nm(fin.winner === 'a' ? fin.a : fin.b) : null,
-        second: fin?.status === 'done' ? nm(fin.winner === 'a' ? fin.b : fin.a) : null,
-        third: thr?.status === 'done' ? nm(thr.winner === 'a' ? thr.a : thr.b) : null,
-        meChampion: fin?.status === 'done' && (fin.winner === 'a' ? fin.a : fin.b) === m.dev,
-      };
-    }
+    const { cup, myTie, myNext } = this._cupView(m.dev);
     const meRow = shared.table.find((r) => r.dev === m.dev) || null;
     return {
       type: 'venue',
@@ -845,6 +830,138 @@ export class Venue {
       })),
       cup,
       myTie,
+      myNext,
+    };
+  }
+
+  /** The cup as one viewer sees it (meDev: the viewer's device, null for the TV): { cup, myTie, myNext, current }. */
+  _cupView(meDev = null) {
+    const s = this.s;
+    if (!s.cup) return { cup: null, myTie: null, myNext: null, current: null };
+    const nm = (dev) => (dev ? s.names[dev] || 'Kibic' : null);
+    const labelOrder = TIE_ORDER.filter((id) => s.cup.ties[id]);
+    let myTie = null;
+    let myNext = null;
+    let current = null;
+    const ties = [];
+    for (const id of labelOrder) {
+      const t = s.cup.ties[id];
+      const side = (dev) => (dev ? { name: nm(dev), me: Boolean(meDev) && dev === meDev } : null);
+      const room = t.status === 'room' ? this.getRoom(t.roomCode) : null;
+      const sc = room?.engine?.score;
+      const live = (room?.status === 'playing' || room?.status === 'fulltime') && sc ? `${sc.red}:${sc.blue}` : null;
+      ties.push({
+        id,
+        a: side(t.a),
+        b: side(t.b),
+        status: t.status === 'room' ? 'play' : t.status,
+        score: t.status === 'done' && !t.wo ? `${t.ga}:${t.gb}` : null,
+        so: t.so,
+        wo: t.wo,
+        winner: t.winner,
+        live,
+      });
+      if (t.status === 'called' || t.status === 'room') {
+        current = {
+          id,
+          a: nm(t.a),
+          b: nm(t.b),
+          stage: t.status === 'called' ? 'called' : room?.status === 'playing' ? 'play' : room?.status === 'countdown' ? 'countdown' : room?.status === 'fulltime' ? 'fulltime' : 'lobby',
+          live,
+          leftSec: t.status === 'called' ? Math.max(0, Math.ceil((t.calledAt + VENUE_RULES.CALL_MS - this.now()) / 1000)) : null,
+        };
+      }
+      if (!meDev || (t.a !== meDev && t.b !== meDev)) continue;
+      const mineA = t.a === meDev;
+      if (t.status === 'called' || t.status === 'room') {
+        myTie = {
+          id,
+          vs: nm(mineA ? t.b : t.a),
+          status: t.status === 'room' ? 'play' : 'called',
+          leftSec: t.status === 'called' ? Math.max(0, Math.ceil((t.calledAt + VENUE_RULES.CALL_MS - this.now()) / 1000)) : null,
+          here: this._socketsOf(mineA ? t.b : t.a).length > 0,
+        };
+      } else if (t.status === 'wait' && !myNext) {
+        myNext = { id, vs: nm(mineA ? t.b : t.a) };
+      }
+    }
+    const fin = s.cup.ties.final;
+    const thr = s.cup.ties.third;
+    const cup = {
+      drawnAt: s.cup.drawnAt,
+      ties,
+      champion: fin?.status === 'done' ? nm(fin.winner === 'a' ? fin.a : fin.b) : null,
+      second: fin?.status === 'done' ? nm(fin.winner === 'a' ? fin.b : fin.a) : null,
+      third: thr?.status === 'done' ? nm(thr.winner === 'a' ? thr.a : thr.b) : null,
+      meChampion: Boolean(meDev) && fin?.status === 'done' && (fin.winner === 'a' ? fin.a : fin.b) === meDev,
+    };
+    return { cup, myTie: myTie && !myTie.vs ? null : myTie, myNext, current };
+  }
+
+  // ------------------------------------------------------------------ the TV (?tv=…)
+  /** A screen by the big TV asks in with the TV link's token. */
+  tvJoin(ws, token) {
+    if (typeof token !== 'string' || !token || !safeEqual(token, this.s.tv)) {
+      this.send(ws, { type: 'venue_tv', ok: false });
+      return false;
+    }
+    this.tvs.add(ws);
+    this.send(ws, this.tvView());
+    this._watch();
+    return true;
+  }
+
+  tvLeave(ws) {
+    this.tvs.delete(ws);
+  }
+
+  /** Each TV watches the cup match being played (MatchRoom spectators). */
+  _watch() {
+    if (!this.spectate || !this.tvs.size || !this.s.cup) return;
+    for (const id of TIE_ORDER) {
+      const t = this.s.cup.ties[id];
+      if (t?.status !== 'room') continue;
+      const room = this.getRoom(t.roomCode);
+      if (!room) continue;
+      for (const ws of this.tvs) if (ws.readyState === 1 && ws._spectating !== room) this.spectate(ws, room);
+    }
+  }
+
+  tvView(shared = this._shared()) {
+    const s = this.s;
+    if (!s.open) return { type: 'venue_tv', ok: true, open: false, name: s.name };
+    const { cup, current } = this._cupView(null);
+    // the Strefa's matches right now: one line per room (lobby = picking squads)
+    const live = [];
+    const seen = new Set();
+    for (const [ws] of this.members) {
+      const room = this.seatOf(ws)?.room;
+      if (!room || seen.has(room.code) || !room.venue) continue;
+      seen.add(room.code);
+      const sc = room.engine?.score;
+      const playing = room.status === 'playing' || room.status === 'countdown' || room.status === 'fulltime';
+      live.push({
+        a: room.slots.red?.name || '—',
+        b: room.slots.blue?.name || '—',
+        sc: playing && sc ? `${sc.red}:${sc.blue}` : null,
+        st: playing ? 'play' : 'lobby',
+        kind: room.venue.kind,
+        tie: room.venue.tie || null,
+      });
+    }
+    live.sort((x, y) => (x.kind === 'cup' ? -1 : 0) - (y.kind === 'cup' ? -1 : 0) || (x.st === 'play' ? -1 : 0) - (y.st === 'play' ? -1 : 0));
+    return {
+      type: 'venue_tv',
+      ok: true,
+      open: true,
+      name: s.name,
+      phase: s.phase,
+      present: shared.people.length,
+      rules: { best: VENUE_RULES.BEST, min: VENUE_RULES.MIN_GAMES, cup: VENUE_RULES.CUP_SIZE },
+      live: live.slice(0, 6),
+      table: shared.table.slice(0, 12).map((r) => ({ pos: r.pos, name: r.name, pts: r.pts, n: r.n, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, form: r.form, q: s.cup ? s.cup.qualified?.includes(r.dev) : false })),
+      cup,
+      current,
     };
   }
 }

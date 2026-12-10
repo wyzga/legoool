@@ -104,6 +104,7 @@ export class OnlineClient {
     this.waiting = null;
     this._lastAsk = null; // the last request for a place (create / join / quick match)
     this._waitAsk = null; // the request the line holds: asked again when the socket comes back
+    this.tvToken = null; // STREFA on the big screen (?tv=…): watches, never plays
     this.venueToken = null; // STREFA (server/venue.js): the secret link's token; asked in again after a reconnect
   }
 
@@ -152,7 +153,7 @@ export class OnlineClient {
     if (this._keepAlive) {
       this._retryDelay = 0;
       if (!this.connected && !this.connecting) this._scheduleReconnect(0);
-    } else if (!(this.code && this.token)) {
+    } else if (!(this.code && this.token) && !this.tvToken) {
       clearTimeout(this._reconnectTimer);
     }
   }
@@ -212,6 +213,7 @@ export class OnlineClient {
           if (this._waitAsk) this.send(this._waitAsk);
         }
         if (this.venueToken) this.send({ type: 'venue_join', token: this.venueToken, name: this.name });
+        if (this.tvToken) this.send({ type: 'venue_tv', token: this.tvToken });
         if (!settled) {
           settled = true;
           resolve();
@@ -264,7 +266,7 @@ export class OnlineClient {
 
   _scheduleReconnect(delay = null) {
     if (this._intentionalClose) return;
-    if (!this._keepAlive && !(this.code && this.token)) return;
+    if (!this._keepAlive && !(this.code && this.token) && !this.tvToken) return; // (the TV: always back on)
     clearTimeout(this._reconnectTimer);
     const wait = delay ?? (this._retryDelay = Math.min(RETRY_MAX_MS, Math.max(RETRY_MIN_MS, (this._retryDelay || 0) * 2)));
     this._reconnectTimer = setTimeout(() => {
@@ -383,6 +385,12 @@ export class OnlineClient {
       case 'venue_note':
         this.handlers.onVenueNote?.(msg);
         break;
+      case 'venue_tv':
+        this.handlers.onVenueTv?.(msg);
+        break;
+      case 'spectate_end':
+        this.handlers.onSpectateEnd?.(msg);
+        break;
       case 'room_closed':
         // STREFA: the organiser settled the match (walkover) or set it to be played again
         this.code = null;
@@ -434,6 +442,12 @@ export class OnlineClient {
     await this.connect();
     // a fresh socket asked in on open already; an open one asks now (also: the nick changed)
     this.send({ type: 'venue_join', token: this.venueToken, name: this.name });
+  }
+
+  async venueTv(token) {
+    this.tvToken = String(token || '').slice(0, 40) || null;
+    await this.connect();
+    this.send({ type: 'venue_tv', token: this.tvToken });
   }
 
   venueLeave() {
