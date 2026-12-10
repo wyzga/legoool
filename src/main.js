@@ -1372,6 +1372,9 @@ async function bootstrap() {
       matchHud.show();
       world.setDraftMode(false);
       world.spawnMatchTeams(opts.redSquad, opts.blueSquad);
+      // no kickoff smoke flares along the stand: this is the 90th minute, not the start of the match
+      // (world.js lights them on the first kick after a 1st-half kickoff; 'done' = already lit)
+      world._kickoffSmoke = 'done';
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       resetComebackFx();
       engine.setLocalVersus(null);
@@ -2610,7 +2613,8 @@ async function bootstrap() {
         playCuesHud?.update(live ? state : null, 'red', engine.input?.lastInputSource, Boolean(engine.getGamepadInfo?.()?.isPlayStation));
         touchControls?.update(training.state === 'finished' ? null : state);
       } else if (appMode === 'comeback') {
-        // POWROTY NA REYMONTA: one free kick; no replays, super powers, stats or closing-tension clock
+        // POWROTY NA REYMONTA: one free kick; no replays, super powers or stats. KOŃCÓWKA NA STYKU (vignette,
+        // heartbeat, zoom with the ball in the box) runs through the whole action: 1:1 in added time
         engine.setScreenBasis?.(world.getScreenBasis?.());
         const paused = Boolean(engine.paused);
         const fxDt = paused ? 0 : dt;
@@ -2642,6 +2646,9 @@ async function bootstrap() {
         const view = state.stoppageSec ? { ...state, stoppageSec: 0 } : state;
         world.syncState(view, dt);
         setPieceHud?.update(state, fxDt);
+        closingTension?.update(state, dt, {
+          hold: Boolean(paused || comeback.state !== 'play' || comebackPendingResult || celebrations?.getStatus?.()?.active),
+        });
         matchHud.update(state);
         const live = !paused && comeback.state === 'play';
         playCuesHud?.update(live ? state : null, 'red', engine.input?.lastInputSource, Boolean(engine.getGamepadInfo?.()?.isPlayStation));
