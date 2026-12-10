@@ -79,6 +79,7 @@ const LOB_REASONS = {
 function lobHint(lob) {
   if (!lob || lob.kind === 'goal' || lob.kind === 'late') return '';
   const pre = lob.bar ? `${t('Poprzeczka!')} ` : '';
+  if (lob.band === 'early') return t('Za wcześnie: puść strzał dopiero, gdy piłka dojdzie do nogi i miga TERAZ!');
   if (lob.band === 'short' || lob.band === 'weak') return `${pre}${t('Za mało siły: puść strzał w zielonym polu.')}`;
   if (lob.band === 'strong' || lob.band === 'over') return `${pre}${t('Za dużo siły: puść strzał wcześniej, w zielonym polu.')}`;
   if (lob.zone === 'right') return t('Bramkarz stał bliżej tego słupka: spróbuj w drugi róg.');
@@ -420,11 +421,11 @@ export class ComebackHud {
   /** The lob's controls (the scenario card / the QTE panel). */
   _lobHow(pad, ps, long = false) {
     if (pad) {
-      return t('{dir} kierunek · przytrzymaj {shoot} i puść w zielonym polu', { dir: padGlyph('ls', ps), shoot: actionPadGlyph('x', ps) });
+      return t('{dir} kierunek · przytrzymaj {shoot}, puść na TERAZ! w zielonym polu', { dir: padGlyph('ls', ps), shoot: actionPadGlyph('x', ps) });
     }
-    if (isTouch()) return escapeHtml(t('Gałka: kierunek · przytrzymaj STRZAŁ i puść w zielonym polu'));
+    if (isTouch()) return escapeHtml(t('Gałka: kierunek · przytrzymaj STRZAŁ, puść na TERAZ! w zielonym polu'));
     const dir = long ? `${keyCap('up')}${keyCap('down')} ${escapeHtml(t('lub'))} ${keyCap('left')}${keyCap('right')}` : `${keyCap('up')}${keyCap('left')}${keyCap('down')}${keyCap('right')}`;
-    return t('{dir} kierunek · przytrzymaj {shoot} i puść w zielonym polu', { dir, shoot: keyCap('D') });
+    return t('{dir} kierunek · przytrzymaj {shoot}, puść na TERAZ! w zielonym polu', { dir, shoot: keyCap('D') });
   }
 
   // ---- the lob's QTE ---------------------------------------------------------------------------
@@ -462,9 +463,11 @@ export class ComebackHud {
     const call = !v.armed
       ? t('Puść strzał')
       : v.holding
-        ? t('Puść w zielonym polu!')
+        ? v.now
+          ? t('Puść w zielonym polu!')
+          : t('Trzymaj… puść na TERAZ!')
         : v.locked
-          ? t('Siła gotowa: kierunek do końca')
+          ? t('Strzał puszczony')
           : v.now
             ? t('TERAZ!')
             : t('Przytrzymaj strzał');
@@ -480,6 +483,9 @@ export class ComebackHud {
     let cls;
     if (r?.late) {
       txt = t('ZA PÓŹNO');
+      cls = 'is-bad';
+    } else if (r?.band === 'early') {
+      txt = t('ZA WCZEŚNIE');
       cls = 'is-bad';
     } else if (r?.band === 'ideal') {
       txt = t('IDEALNA SIŁA');

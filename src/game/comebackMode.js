@@ -81,7 +81,8 @@ export const LOB_TUNING = Object.freeze({
   PASS_SEC: 0.62, // game s: the heel pass rolls to Jeremy's foot
   SLOW: 0.4, // game speed while the heel pass rolls (the QTE)
   WAIT_SLOW: 0.15, // the ball at his foot and no shot yet: time slows right down...
-  WAIT_MAX: 0.6, // ...for this long (real s), then he is too late
+  WAIT_MAX: 0.45, // ...for this long (real s), then he is too late
+  // (the shot goes only once the ball is at his foot, TERAZ!: let go during the heel pass = too early, a scuff)
   EASE: 14, // 1/s: how fast the game speed follows its target
   FLIGHT_SLOW: 0.5, // the strike: slow for FLIGHT_SLOW_SEC real s, then full speed
   FLIGHT_SLOW_SEC: 0.3,
@@ -89,8 +90,8 @@ export const LOB_TUNING = Object.freeze({
   OVERHOLD_SEC: 0.22, // held at full power this long: it goes anyway
   // power bands (upper edges): short < weak < IDEAL < strong < over
   SHORT: 0.35,
-  WEAK: 0.55,
-  IDEAL: 0.85,
+  WEAK: 0.64, // the green field: 0.64..0.80 of the bar (held ~0.35..0.44 s)
+  IDEAL: 0.8,
   STRONG: 0.94,
   KEEPER_PLANE: 6.8, // their keeper holds this line (game units out) while the shot flies
   DIR_DEAD: 0.35, // the stick's left / right past this: a side, else the centre
@@ -165,6 +166,8 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     squad: WISLA_SIX,
     // the computer's level: on Normal their edge man smothers Duda before the knock-down drops (sim_comebacks.mjs)
     difficulty: 'easy',
+    // + their defenders' and keeper's numbers: a timed header and shot score ~15% (was ~28%; sim_comebacks.mjs)
+    rivalBoost: Object.freeze({ def: 13, gk: 13 }),
     weather: 'clear',
     daytime: 'night',
     // Wisła: who stands where (the taker is at the ball)
@@ -190,6 +193,7 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     aimAt: 'uryga',
     squad: WISLA_SIX,
     difficulty: 'normal',
+    rivalBoost: Object.freeze({ def: 7, gk: 7 }), // ~12% for a timed header (was ~23%)
     weather: 'clear',
     daytime: 'night',
     attack: Object.freeze({
@@ -259,9 +263,22 @@ export function comebackRedSquad(roster, scenario) {
   return six.every(Boolean) ? six : null;
 }
 
+/**
+ * Their six for a scenario: the club's squad, its defenders' and keeper's numbers raised by the scenario's
+ * rivalBoost (one notch harder than the computer's level alone; the other modes keep the club as it is).
+ */
+export function comebackRivalSquad(scenario, blueSquad) {
+  const def = scenario?.rivalBoost?.def || 0;
+  const gk = scenario?.rivalBoost?.gk || 0;
+  if (!def && !gk) return blueSquad;
+  return (blueSquad || []).map((p) =>
+    p?.stats ? { ...p, stats: { ...p.stats, def: Math.min(99, (p.stats.def ?? 60) + def), gk: Math.min(99, (p.stats.gk ?? 60) + gk) } } : p
+  );
+}
+
 /** engine.startMatch options of a scenario (main.js and the sim): the squads come from comebackRedSquad / clubs.js. */
 export function comebackMatchOptions(scenario, redSquad, blueSquad) {
-  return { redSquad, blueSquad, difficulty: scenario?.difficulty || 'normal', halfDurationSec: T.HALF_SEC };
+  return { redSquad, blueSquad: comebackRivalSquad(scenario, blueSquad), difficulty: scenario?.difficulty || 'normal', halfDurationSec: T.HALF_SEC };
 }
 
 /** Ends for the comeback: red attacks the goal on the right of the match camera. */
@@ -1117,6 +1134,7 @@ export class ComebackMode {
     q.locked = true;
     q.holding = false;
     q.lockPower = power;
+    if (q.phase !== 'wait') q.early = true; // let go before the ball got to him: he snatches at it
     if (q.phase === 'wait') this._lobStrike();
   }
 
@@ -1259,6 +1277,8 @@ export class ComebackMode {
       p = zone === 'left'
         ? { kind: 'bar', n: 2.5, y: H + 0.2, h: 24, curve: 7.5, topSpin: 2, keeper: 'beaten' }
         : { kind: 'over', n: zn, y: H + 1.4, h: 25, curve: 6, topSpin: 0, keeper: 'beaten' };
+    // too early (let go before the ball was at his foot): snatched at, a scuff the keeper gathers
+    else if (band === 'early') p = { kind: 'catch', n: zn * 0.4 - 0.6, y: 1.1, h: 14, curve: 2, topSpin: 1, keeper: 'catch' };
     // short / weak: too soft, he gets across and holds it
     else if (band === 'short') p = { kind: 'catch', n: zn * 0.35 - 0.7, y: 0.9, h: 12, curve: 2, topSpin: 0, keeper: 'catch' };
     else if (band === 'weak') p = { kind: 'catch', n: zn * 0.5 - 0.6, y: 1.5, h: 16, curve: 4, topSpin: 1, keeper: 'catch' };
@@ -1277,7 +1297,7 @@ export class ComebackMode {
     const hero = this._lobPlayer(q.heroId);
     const ball = e.ball;
     const pw = q.lockPower;
-    const band = pw < LT.SHORT ? 'short' : pw < LT.WEAK ? 'weak' : pw <= LT.IDEAL ? 'ideal' : pw <= LT.STRONG ? 'strong' : 'over';
+    const band = q.early ? 'early' : pw < LT.SHORT ? 'short' : pw < LT.WEAK ? 'weak' : pw <= LT.IDEAL ? 'ideal' : pw <= LT.STRONG ? 'strong' : 'over';
     const zone = q.dir > LT.DIR_DEAD ? 'left' : q.dir < -LT.DIR_DEAD ? 'right' : 'centre';
     const plan = this._lobPlan(band, zone);
     plan.power = pw;

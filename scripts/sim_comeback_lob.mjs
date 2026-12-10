@@ -109,7 +109,7 @@ console.log(`WIECZNI — ${getClub(sc.clubId).name}, ${sc.dateLabel}, ${sc.minut
 
 // --- every direction x power ----------------------------------------------------------------------------
 /** hold: real seconds of the shoot key; dir 'left' | 'right' | 'centre'; early: let go before the ball arrives */
-function go(dir, hold, { early = true, screenLeft = false } = {}) {
+function go(dir, hold, { early = false, screenLeft = false } = {}) {
   const ctx = setup();
   const e = ctx.engine;
   const a = attackDir('red');
@@ -164,10 +164,12 @@ function go(dir, hold, { early = true, screenLeft = false } = {}) {
 // hold (real s) / CHARGE_SEC = the power: short < .35 < weak < .55 < IDEAL <= .85 < strong <= .94 < over
 const CASES = [
   ['left', 0.38, 'success', 'goal'],
-  ['left', 0.36, 'success', 'goal', { early: false }],
+  ['left', 0.36, 'success', 'goal'],
+  ['left', 0.38, 'keeper', 'catch', { early: true }], // let go during the heel pass: too early, a scuff
   ['left', 0.38, 'success', 'goal', { screenLeft: true }],
-  ['left', 0.32, 'success', 'goal'],
-  ['left', 0.45, 'success', 'goal'],
+  ['left', 0.42, 'success', 'goal'],
+  ['left', 0.32, 'keeper', 'catch'], // just short of the (narrower) green field
+  ['left', 0.46, null, 'bar'], // just past it
   ['centre', 0.38, 'parried', 'parry'],
   ['right', 0.38, 'keeper', 'catch'],
   ['left', 0.15, 'keeper', 'catch'],
@@ -181,7 +183,7 @@ const CASES = [
 console.log('\nThe QTE: direction x power');
 for (const [dir, hold, want, kind, opts] of CASES) {
   const r = go(dir, hold, opts || {});
-  const label = `${dir}${opts?.screenLeft ? ' (← on the TV camera)' : ''}, held ${hold.toFixed(2)} s${opts?.early === false ? ' at his foot' : ''}`;
+  const label = `${dir}${opts?.screenLeft ? ' (← on the TV camera)' : ''}, held ${hold.toFixed(2)} s${opts?.early ? ' during the pass (too early)' : ''}`;
   const got = r.res?.success ? 'success' : r.res?.reason;
   const okKind = r.plan?.kind === kind;
   const okWant = want == null ? !r.res?.success : got === want;
