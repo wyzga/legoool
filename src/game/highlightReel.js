@@ -10,6 +10,8 @@
 // a replay or Esc / a tap on a card stops the reel (no half-made file). The finished file is shared (a phone:
 // the system share sheet needs a fresh tap, so the button shares it then) or saved to Downloads (a computer)
 // with goalClips' share path. Nothing here touches the match: the tapes are a copy of what was shown.
+// A goal scored in a cutscene (SMOCZYCA, a super shot, LEGENDA) has no tape but the cutscene's own live
+// recording (goalClips.js): the reel plays that video, its sound through the game's output.
 import { CLIP_TUNING, clipSharesFile, pickClipMime } from './goalClips.js';
 import { TEAM_NAMES, getSurname, getShirtNumber } from '../ui/playerHelpers.js';
 import { t } from '../i18n.js';
@@ -50,12 +52,18 @@ export class HighlightReel {
     return Boolean(this.clips?.supported && pickClipMime());
   }
 
-  /** The goals a reel would hold (indexes into engine.scorers with a tape). */
+  /** The goals a reel would hold (indexes into engine.scorers with a tape, or a cutscene's recording). */
   goals() {
     const n = this.engine?.scorers?.length ?? 0;
     const out = [];
-    for (let i = 0; i < n && out.length < R.MAX_GOALS; i++) if (this.replay?.hasTape(i)) out.push(i);
+    for (let i = 0; i < n && out.length < R.MAX_GOALS; i++) if (this.replay?.hasTape(i) || this._liveClip(i)) out.push(i);
     return out;
+  }
+
+  /** A cutscene goal's recording (goalClips.js), when it has one. */
+  _liveClip(index) {
+    const c = this.clips?.clipFor?.(index);
+    return c?.live ? c : null;
   }
 
   /** The button on the full-time card: an offline match at full time with at least one taped goal. */
@@ -156,6 +164,11 @@ export class HighlightReel {
     const run = this.run;
     if (!run) return;
     this.run = null;
+    if (run.clipVideo) {
+      this.run = run;
+      this._endClip();
+      this.run = null;
+    }
     run.stage = 'done';
     this.clips.enabled = run.clipsWasOn;
     this._showStage(false);
@@ -169,7 +182,7 @@ export class HighlightReel {
 
   _key(e) {
     const run = this.run;
-    if (!run || run.stage === 'goal') return; // a replay: its own keys (skip = the reel stops)
+    if (!run || (run.stage === 'goal' && !run.clipVideo)) return; // a replay: its own keys (skip = the reel stops)
     const code = e.code || '';
     if (code !== 'Escape' && code !== 'Space' && code !== 'Enter' && code !== 'Backspace') return;
     e.preventDefault();
@@ -187,6 +200,8 @@ export class HighlightReel {
       const dur = run.stage === 'intro' ? R.INTRO_SEC : R.BETWEEN_SEC;
       if (run.stageT >= dur) this._playGoal();
       else this._draw(() => this._drawCard(run.stage, run.stageT / dur, dur));
+    } else if (run.stage === 'goal' && run.clipVideo) {
+      this._draw(() => this._drawClip());
     } else if (run.stage === 'goal') {
       // the replay's picture while it plays; under its wipes ('in' / the end) the card of what comes next
       const on = rp && (rp.phase === 'play' || rp.phase === 'out');
@@ -203,9 +218,82 @@ export class HighlightReel {
     const index = run.goals[run.step];
     run.stage = 'goal';
     run.stageT = 0;
+    if (!this.replay?.hasTape(index) && this._liveClip(index)) {
+      this._playClip(this._liveClip(index));
+      return;
+    }
     this._showStage(false);
     const ok = this.replay?.playTape(index, (completed) => this._goalDone(completed));
     if (!ok) this._goalDone(true); // that tape will not play: on to the next goal
+  }
+
+  /** A cutscene goal: its recording plays on the reel's canvas (shown on the screen meanwhile). */
+  _playClip(clip) {
+    const run = this.run;
+    this._showStage(true);
+    const done = (ok) => {
+      if (this.run !== run || run.clipVideo !== v) return;
+      this._endClip();
+      this._goalDone(ok);
+    };
+    const v = document.createElement('video');
+    v.playsInline = true;
+    v.preload = 'auto';
+    run.clipVideo = v;
+    run.clipUrl = null;
+    Promise.resolve(clip.blob || clip.ready)
+      .then((blob) => {
+        if (this.run !== run || run.clipVideo !== v) return;
+        if (!blob) return done(true);
+        run.clipUrl = URL.createObjectURL(blob);
+        v.src = run.clipUrl;
+        // its sound into the game's output: heard, and taken by the reel's audio track
+        const a = this.clips?.audio;
+        try {
+          if (a?.ctx && a.outputGain && a.ctx.state === 'running') {
+            run.clipSrc = a.ctx.createMediaElementSource(v);
+            run.clipSrc.connect(a.outputGain);
+          } else v.muted = true;
+        } catch {
+          v.muted = true;
+        }
+        v.onended = () => done(true);
+        v.onerror = () => done(true);
+        return v.play();
+      })
+      .catch(() => done(true));
+  }
+
+  _endClip() {
+    const run = this.run;
+    if (!run?.clipVideo) return;
+    try {
+      run.clipVideo.pause();
+    } catch {
+      /* gone */
+    }
+    try {
+      run.clipSrc?.disconnect();
+    } catch {
+      /* gone */
+    }
+    if (run.clipUrl) URL.revokeObjectURL(run.clipUrl);
+    run.clipVideo = null;
+    run.clipSrc = null;
+    run.clipUrl = null;
+  }
+
+  /** The cutscene's recording, frame by frame (it carries its own score bug and scorer). */
+  _drawClip() {
+    const run = this.run;
+    const { g, cv } = run;
+    const v = run.clipVideo;
+    if (!v || v.readyState < 2 || !v.videoWidth) return;
+    const k = Math.max(cv.width / v.videoWidth, cv.height / v.videoHeight);
+    const dw = v.videoWidth * k;
+    const dh = v.videoHeight * k;
+    g.drawImage(v, (cv.width - dw) / 2, (cv.height - dh) / 2, dw, dh);
+    this._progressBar(g, cv.width, cv.height);
   }
 
   _goalDone(completed) {

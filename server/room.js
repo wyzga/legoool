@@ -25,6 +25,14 @@ const SIM_DT = 1 / SIM_HZ;
 const SNAPSHOT_INTERVAL_MS = 40; // 25 Hz snapshots
 const RECONNECT_GRACE_MS = Math.max(1000, Number(process.env.HWG_RECONNECT_GRACE_MS) || 40000); // env: tests only
 const COUNTDOWN_SEC = 2.4;
+// Nobody at the controls (AFK): a player still connected but without a move or a button for AFK_IDLE_SEC
+// of live play (kick-off, open play, set pieces; not goals, replays, half time or the slow-motion
+// sequences) is warned, with the rival told too; AFK_WARN_SEC later without a move the match ends as a
+// walkover, like walking out (no records, a strike and the loss in the RANKING for a quick match).
+// A hidden tab or a phone screen gone dark (the 'away' message) warns on the first live moment.
+const AFK_IDLE_SEC = Math.max(1, Number(process.env.HWG_AFK_IDLE_SEC) || 20); // env: tests only
+const AFK_WARN_SEC = Math.max(1, Number(process.env.HWG_AFK_WARN_SEC) || 15);
+const AFK_LIVE_PHASES = new Set(['kickoff', 'playing', 'set_piece']);
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -342,6 +350,9 @@ export class MatchRoom {
       rematchVote: false,
       squad: this.defaultSquads[team].slice(0, 6),
       input: new RemoteInput(),
+      idleSec: 0, // AFK: live play seconds without a move or a button
+      afkLeft: null, // AFK: seconds left of the warning (null: not warned)
+      away: false, // AFK: the tab is hidden / the screen is off
       pingMs: 0,
       dev: ws?._dev || null, // reputation.js: the device and address the seat's results count for
       ip: ws?._ip || '',
@@ -371,6 +382,8 @@ export class MatchRoom {
         slot.ws = ws;
         slot.connected = true;
         slot.input.reset();
+        slot.away = false;
+        this._afkActive(slot);
         this.lastActivity = Date.now();
         if (this._disconnectedTeam === team) {
           this._clearDisconnectPause();
@@ -463,7 +476,7 @@ export class MatchRoom {
   }
 
   /** counted: false = nobody walked out on anybody (the rival had dropped first): no strike, no result. */
-  _awardForfeit(droppedTeam, { counted = true } = {}) {
+  _awardForfeit(droppedTeam, { counted = true, reason = 'left' } = {}) {
     if (this.status !== 'playing' || !this.engine) return;
     const winner = droppedTeam === 'red' ? 'blue' : 'red';
     this._clearDisconnectPause();
@@ -479,6 +492,7 @@ export class MatchRoom {
       type: 'match_forfeit',
       droppedTeam,
       winner,
+      reason, // 'left' (walked out / line lost) | 'afk' (nobody at the controls)
       score: state.score,
       summary: this.matchStats.getSummary(state),
     });
@@ -596,6 +610,60 @@ export class MatchRoom {
     if (!slot) return;
     slot.input.applyPacket(pkt);
     this.lastActivity = Date.now();
+    // a move or any button (held or pressed since the last packet): somebody is at the controls
+    const p = pkt && typeof pkt === 'object' ? pkt : {};
+    if (slot.input.move.active || (Number(p.hold) | 0) !== 0 || (Number(p.edge) | 0) !== 0) this._afkActive(slot);
+  }
+
+  /** The tab went hidden (or the phone screen off) / came back: { type: 'away', on }. */
+  setAway(team, on) {
+    const slot = this.slots[team];
+    if (!slot) return;
+    slot.away = Boolean(on);
+    if (!slot.away) this._afkActive(slot);
+  }
+
+  /** The player at these controls did something: the idle clock restarts and a warning is called off. */
+  _afkActive(slot) {
+    slot.idleSec = 0;
+    if (slot.afkLeft == null) return;
+    slot.afkLeft = null;
+    if (this.status !== 'playing') return;
+    this._send(slot, { type: 'afk_clear' });
+    const other = this.slots[slot.team === 'red' ? 'blue' : 'red'];
+    if (other) this._send(other, { type: 'peer_afk_clear', team: slot.team });
+  }
+
+  /** AFK clocks, once per simulation step (real time: slow motion does not stretch them). */
+  _afkStep(dt) {
+    const eng = this.engine;
+    if (!eng || this.status !== 'playing' || eng.paused) return;
+    const busy = Boolean(this.superDirector?.active || this.scuffleDirector?.active || this.varDirector?.active || this.duelDirector?.active);
+    const live = AFK_LIVE_PHASES.has(eng.phase) && !busy;
+    for (const team of ['red', 'blue']) {
+      const slot = this.slots[team];
+      if (!slot || !slot.connected) continue;
+      if (slot.afkLeft != null) {
+        // warned: the countdown runs whatever the phase (a goal in the meantime does not stop it)
+        slot.afkLeft -= dt;
+        if (slot.afkLeft <= 0) {
+          const other = this.slots[team === 'red' ? 'blue' : 'red'];
+          // both gone: nobody wins, nothing counted
+          this._awardForfeit(team, { counted: !(other && other.afkLeft != null), reason: 'afk' });
+          return;
+        }
+        continue;
+      }
+      if (!live) continue;
+      slot.idleSec += dt;
+      if (slot.idleSec >= AFK_IDLE_SEC || slot.away) {
+        slot.afkLeft = AFK_WARN_SEC;
+        const deadlineMs = Date.now() + AFK_WARN_SEC * 1000;
+        this._send(slot, { type: 'afk_warn', sec: AFK_WARN_SEC, deadlineMs });
+        const other = this.slots[team === 'red' ? 'blue' : 'red'];
+        if (other) this._send(other, { type: 'peer_afk', team, name: slot.name, sec: AFK_WARN_SEC, deadlineMs });
+      }
+    }
   }
 
   _startCountdown() {
@@ -634,8 +702,11 @@ export class MatchRoom {
     this.tick = 0;
     this._pendingEvents = [];
     this._summarySent = false;
-    this.slots.red.input.reset();
-    this.slots.blue.input.reset();
+    for (const slot of [this.slots.red, this.slots.blue]) {
+      slot.input.reset();
+      slot.idleSec = 0;
+      slot.afkLeft = null;
+    }
     this.matchStats.reset();
 
     this.engine = new MatchEngine({
@@ -773,6 +844,8 @@ export class MatchRoom {
       stepped = true;
       this.tick += 1;
 
+      this._afkStep(SIM_DT);
+      if (this.status !== 'playing') return; // a walkover for nobody at the controls (sent, loop stopped)
       if (!this.engine.paused) {
         this.scuffleDirector?.preStep(SIM_DT); // places the scuffling players before the engine step
         this.varDirector?.preStep(SIM_DT); // the VAR review's clock (holds the penalty meanwhile)

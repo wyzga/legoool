@@ -1323,11 +1323,48 @@ export class GoalReplay {
     this.hud.setWipe(0);
   }
 
+  /**
+   * ZMIANY W PRZERWIE: a tape from before a half-time change shows the men who were on then. Each slot
+   * whose minifig is now another man is rebuilt for the replay (world.replacePlayer, under the wipe)
+   * and handed back in _restore(). Engine players keep their order and ids, so tape index i is slot i.
+   */
+  _dressTape() {
+    const w = this.world;
+    const refs = this.rec?.dataRefs;
+    const men = this.engine?.players;
+    if (!w?.replacePlayer || !refs || !men) return;
+    const same = (a, b) => a === b || (a && b && a.idx != null && a.idx === b.idx && a.slug === b.slug);
+    for (let i = 0; i < refs.length; i++) {
+      const data = refs[i];
+      const p = men[i];
+      if (!data || !p?.id) continue;
+      const v = w.playerById?.get(p.id);
+      if (!v || same(v.playerData, data)) continue;
+      const [team, slot] = String(p.id).split('_');
+      if (!Number.isFinite(Number(slot))) continue;
+      this._dressed ??= new Map();
+      if (!this._dressed.has(p.id)) this._dressed.set(p.id, v.playerData);
+      w.replacePlayer(team, Number(slot), data);
+    }
+  }
+
+  /** The men on the pitch now get their own minifigs back (after _dressTape). */
+  _undressTape() {
+    const dressed = this._dressed;
+    if (!dressed) return;
+    this._dressed = null;
+    for (const [id, data] of dressed) {
+      const [team, slot] = String(id).split('_');
+      this.world?.replacePlayer?.(team, Number(slot), data);
+    }
+  }
+
   /** Under the wipe: hand the screen from the celebration to the replay. */
   _cutIn() {
     const w = this.world;
     this.celebrations?.cancel?.();
     this.onStart?.();
+    this._dressTape();
     w.hideDecor = true;
     w.postfx?.setGrade({ saturation: 0.9, tint: [0.97, 1.0, 1.05] }, { rate: 8 });
     w.postfx?.setFocus(this._focus, 0.75);
@@ -1440,6 +1477,7 @@ export class GoalReplay {
   /** Back to the live match (under the wipe); the engine runs again from the next update. */
   _restore() {
     const w = this.world;
+    this._undressTape();
     w.hideDecor = false;
     w.cameraController?.setCinematic(null);
     w.postfx?.setFocus(null);
@@ -2198,10 +2236,14 @@ export class GoalReplay {
   // -------------------------------------------------------------------------
   // KLIP GOLA: tapes (a goal's move, kept) and playing one again at full time
   // -------------------------------------------------------------------------
-  /** At the end of a goal: its move kept (an ordinary goal; the hiper / super free kick replays need more). */
+  /**
+   * At the end of a goal: its move kept (an ordinary goal; the hiper / super free kick replays need more).
+   * A goal scored in a cutscene (SMOCZYCA, a super shot, LEGENDA) has none: its moves without the
+   * cutscene say nothing, and goalClips.js records the cutscene itself as that goal's clip.
+   */
   _keepTape(goal) {
     const e = this.engine;
-    if (!goal || goal.fk || goal.hyper || this.rec.count < 4) return;
+    if (!goal || goal.fk || goal.hyper || goal.cinematic || this.rec.count < 4) return;
     const index = (e?.scorers?.length ?? 0) - 1;
     if (index < 0) return;
     try {

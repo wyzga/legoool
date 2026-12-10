@@ -223,6 +223,31 @@ async function bootstrap() {
   let onlineLastInputMs = 0;
   let pingBadgeEl = null;
   let dcBannerEl = null;
+  // AFK (server/room.js): "Jesteś tam?" for this player, "Rywal nie gra" for the other, with a countdown
+  let afkEl = null;
+  let afkTimer = null;
+  const hideAfk = () => {
+    clearInterval(afkTimer);
+    afkTimer = null;
+    afkEl?.classList.remove('is-on', 'is-self', 'is-peer');
+  };
+  const showAfk = (self, sec, name = '') => {
+    if (!afkEl) return;
+    const end = performance.now() + (Number(sec) || 15) * 1000;
+    afkEl.classList.add('is-on');
+    afkEl.classList.toggle('is-self', self);
+    afkEl.classList.toggle('is-peer', !self);
+    const [head, line, count] = afkEl.children;
+    const paint = () => {
+      const left = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+      head.textContent = self ? t('Jesteś tam?') : t('{name} nie gra', { name: name || t('Rywal') });
+      line.textContent = self ? t('Rusz się albo przegrasz walkowerem') : t('Jeśli nie wróci, wygrasz walkowerem za {sec} s', { sec: left });
+      count.textContent = self ? String(left) : '';
+    };
+    paint();
+    clearInterval(afkTimer);
+    afkTimer = setInterval(paint, 250);
+  };
   let disposed = false;
 
   try {
@@ -1071,6 +1096,7 @@ async function bootstrap() {
       onlineVar?.cancel();
       pingBadgeEl?.classList.remove('is-on');
       dcBannerEl?.classList.remove('is-on');
+      hideAfk();
       onlineClient?.leaveRoom();
       engine?.input?.setInMatch?.(false);
       engine?.input?.setPaused?.(false);
@@ -1732,6 +1758,16 @@ async function bootstrap() {
     dcBannerEl.innerHTML = `<strong>${t('Rywal stracił połączenie')}</strong><span>${t('Oczekiwanie na powrót…')}</span>`;
     document.body.appendChild(dcBannerEl);
 
+    afkEl = document.createElement('div');
+    afkEl.className = 'ol-afk';
+    afkEl.setAttribute('role', 'alert');
+    afkEl.innerHTML = '<strong></strong><span></span><b></b>';
+    document.body.appendChild(afkEl);
+    // a hidden tab / a phone screen gone dark mid-match: the server warns at once (AFK)
+    document.addEventListener('visibilitychange', () => {
+      if (onlineMatchActive) onlineClient?.send({ type: 'away', on: document.visibilityState === 'hidden' });
+    });
+
     onlineSuperFx = new OnlineSuperFx({
       world,
       audio,
@@ -1789,6 +1825,7 @@ async function bootstrap() {
         }
         if (ev.type === 'match_complete') {
           onlineSummary = ev.summary || null;
+          hideAfk();
           continue;
         }
         audio?.handleMatchEvent?.(ev);
@@ -1845,6 +1882,7 @@ async function bootstrap() {
       fortressScreen?.hide();
       onlineScreen?.hide();
       dcBannerEl?.classList.remove('is-on');
+      hideAfk();
 
       const blueClub = msg.settings?.blueClubId ? getClub(msg.settings.blueClubId) : null;
       if (blueClub) {
@@ -1987,15 +2025,42 @@ async function bootstrap() {
       },
       onMatchForfeit: (m) => {
         dcBannerEl?.classList.remove('is-on');
+        hideAfk();
         onlineSummary = m.summary || null;
         const won = m.winner === onlineMyTeam;
-        matchHud?.showToast(won ? t('Rywal opuścił mecz — wygrana walkowerem!') : t('Mecz zakończony walkowerem.'), 3200);
+        const afk = m.reason === 'afk';
+        matchHud?.showToast(
+          won
+            ? afk
+              ? t('Rywal nie grał — wygrana walkowerem!')
+              : t('Rywal opuścił mecz — wygrana walkowerem!')
+            : afk
+              ? t('Brak ruchu — przegrana walkowerem.')
+              : t('Mecz zakończony walkowerem.'),
+          3200
+        );
         const cur = onlineInterp.sample(performance.now());
         if (cur) {
           // a cinematic cut off by the forfeit (the super free kick's run-up, a super shot) ends with it: no seq
           // left in the frozen state, so OnlineCinematics hands the players back
           onlineInterp.push({ ...cur, phase: 'fulltime', whistleWindDown: 0, score: m.score || cur.score, super: cur.super ? { ...cur.super, seq: null, timeScale: 1 } : cur.super }, performance.now());
         }
+      },
+      onAfkWarn: (m) => {
+        showAfk(true, m.sec);
+        audio?.playWhistle?.('short');
+        engine?.rumble?.({ duration: 500, strong: 0.8, weak: 0.6 });
+        try {
+          navigator.vibrate?.([200, 120, 200]);
+        } catch {
+          /* no vibration */
+        }
+      },
+      onAfkClear: () => hideAfk(),
+      onPeerAfk: (m) => showAfk(false, m.sec, m.name),
+      onPeerAfkClear: () => {
+        hideAfk();
+        matchHud?.showToast(t('Rywal wrócił do gry!'), 1800);
       },
       onRematchStatus: (votes) => {
         const opp = onlineMyTeam === 'red' ? 'blue' : 'red';
@@ -2368,7 +2433,9 @@ async function bootstrap() {
         world.volleyRingLead = 0; // (offline: the picture is the engine)
         world.volleyRingTeam = null;
         world.syncState(replayView || varView || state, dt);
-        goalClips?.frame(replay); // the goal replay just rendered: into its clip
+        // the goal replay just rendered: into its clip; a cutscene (SMOCZYCA, a super shot, LEGENDA) is recorded
+        // as it plays and becomes the clip of the goal it brings
+        goalClips?.frame(replay, { cine: Boolean(smoczyca?.active || superShot?.active || rivalShot?.active), paused });
         highlightReel?.frame(dt); // SKRÓT MECZU: the card / the replay just rendered, into the reel
         // MECZ WE DWÓCH: the set piece is framed for its taker's side (each side has its player)
         const spState = solo ? state : { ...state, myTeam: state.setPiece?.team || state.spQte?.att || state.spQte?.team || 'red' };

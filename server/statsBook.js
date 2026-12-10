@@ -46,6 +46,13 @@ const int = (v, max) => {
   const n = Number(v);
   return Number.isInteger(n) && n >= 0 && n <= max ? n : null;
 };
+// Records voided by hand: { key, at } (the record's own time). The 25:0 of 9 December 2026 (biggest win and
+// most goals) came from a match where one player had walked away from the controls, before AFK walkovers
+// (room.js) existed. Dropped on load; the next finished online match sets the record again.
+const VOIDED_RECORDS = [
+  { key: 'biggestWin', at: 1796854944912 },
+  { key: 'mostGoals', at: 1796854944912 },
+];
 // A name saved before the filter (src/net/nameFilter.js) existed: shown as the default nick.
 const safeName = (n) => (isOffensiveName(n) ? 'Kibic R22' : n);
 const safeWho = (who) => who.split(' – ').map(safeName).join(' – ');
@@ -471,6 +478,7 @@ export class StatsBook {
       if (raw.tot && typeof raw.tot === 'object') this.tot = mergeDay(emptyTotals(), raw.tot);
       if (raw.rec && typeof raw.rec === 'object') {
         this.rec = raw.rec;
+        for (const v of VOIDED_RECORDS) if (this.rec[v.key]?.at === v.at) delete this.rec[v.key];
         for (const r of Object.values(this.rec)) if (r && typeof r.who === 'string') r.who = safeWho(r.who);
       }
       if (Array.isArray(raw.versions)) this.versions = raw.versions.filter((v) => v && typeof v.v === 'string').slice(-30);

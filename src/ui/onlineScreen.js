@@ -255,14 +255,14 @@ export class OnlineScreen {
     if (!n) return '';
     const text =
       n.strikes <= 1 || !n.cooldownSec
-        ? t('Pierwsza ucieczka w ciągu doby to tylko ostrzeżenie. Następna oznacza przerwę od szybkich meczów.')
-        : t('To {n}. ucieczka w ciągu doby: {min} min przerwy od szybkich meczów. Prywatny pokój z kodem działa normalnie.', {
+        ? t('Pierwszy walkower w ciągu doby to tylko ostrzeżenie. Następny oznacza przerwę od szybkich meczów.')
+        : t('To {n}. walkower w ciągu doby: {min} min przerwy od szybkich meczów. Prywatny pokój z kodem działa normalnie.', {
             n: n.strikes,
             min: Math.round(n.cooldownSec / 60),
           });
     return `<div class="ol-notice" role="alert">
         ${icon('warn')}
-        <div class="ol-notice-txt"><b>${t('Mecz opuszczony: przegrana walkowerem')}</b><span>${escapeHtml(text)}</span></div>
+        <div class="ol-notice-txt"><b>${t('Przegrana walkowerem: wyjście z meczu albo brak ruchu')}</b><span>${escapeHtml(text)}</span></div>
         <button type="button" class="fx-btn ol-btn-sm ol-notice-x" data-action="notice-close" aria-label="${t('Zamknij')}">${icon('close')}</button>
       </div>`;
   }

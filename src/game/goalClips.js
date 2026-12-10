@@ -6,6 +6,10 @@
 // A replay cut short (skipped) or never shown leaves no clip: the goal's tape (replay.js) plays it again
 // at full time, recorded then. Online matches have no replays on the client, so no clips. Nothing
 // leaves the device unless shared.
+// Goals scored in a cutscene (SMOCZYCA, a super shot with LEGENDA / Kazimierz Kmiecik, the computer's
+// super shot) have no replay of their own: the cutscene is the replay. So the cutscene itself is recorded
+// live, from its first frame to the end of the goal (paused with the game), and becomes that goal's
+// clip; a cutscene with no goal leaves nothing. The match reel (highlightReel.js) plays such clips too.
 import { TEAM_NAMES, getSurname, getShirtNumber } from '../ui/playerHelpers.js';
 import { t } from '../i18n.js';
 
@@ -16,6 +20,8 @@ export const CLIP_TUNING = Object.freeze({
   AUDIO_BPS: 128_000,
   MIN_SEC: 1.5, // a replay skipped before this: no clip
   KEEP: 12, // clips kept per match (the oldest dropped)
+  LIVE_TAIL_SEC: 2.5, // a cutscene goal: the recording runs on this long after the cutscene (or the goal phase) ends
+  LIVE_MAX_SEC: 45, // a cutscene recording is cut here
 });
 
 const MIME_CHOICES = [
@@ -92,9 +98,17 @@ export class GoalClips {
     return this.clips.find((c) => c.index === index) || null;
   }
 
-  /** Every frame of an offline match, right after the world rendered it. */
-  frame(replay) {
+  /**
+   * Every frame of an offline match, right after the world rendered it. cine: a cutscene that may end in
+   * a goal is on screen (main.js); paused: the game is paused (a live recording pauses with it).
+   */
+  frame(replay, { cine = false, paused = false } = {}) {
     const on = Boolean(replay && (replay.phase === 'play' || replay.phase === 'out'));
+    if (this.rec?.live) {
+      if (this._liveStep(cine, paused, on)) return;
+    }
+    if (cine && !on && !this.rec && !replay?.studio) this._start(null, true);
+    if (this.rec?.live) return;
     if (on && !this.rec && !this._done) this._start(replay.studio?.tape || null);
     if (!on) this._done = false; // the next replay may record again
     if (!this.rec) return;
@@ -103,14 +117,66 @@ export class GoalClips {
     if (!on) this._stop(Boolean(replay?.lastSkipped));
   }
 
+  /**
+   * A cutscene being recorded (rec.live): true = this frame is handled. The goal it brings names the clip;
+   * none by its end: no clip. A replay starting ends it (kept if it had its goal).
+   */
+  _liveStep(cine, paused, replayOn) {
+    const r = this.rec;
+    const L = r.live;
+    const now = performance.now();
+    const scorers = this.engine?.scorers || [];
+    if (L.index == null && scorers.length > L.scorers0) {
+      L.index = scorers.length - 1;
+      this._nameClip(r.clip, L.index, this.engine.score);
+      this.clips = this.clips.filter((c) => c === r.clip || c.index !== L.index);
+    }
+    if (replayOn) {
+      this._stop(L.index == null);
+      return false;
+    }
+    try {
+      if (paused && r.mr.state === 'recording') r.mr.pause();
+      else if (!paused && r.mr.state === 'paused') r.mr.resume();
+    } catch {
+      /* no pause in this browser: the frozen picture is kept */
+    }
+    if (paused) return true;
+    if (!r.clip.scored) r.clip.score = { ...(this.engine?.score || r.clip.score) };
+    if (!cine && L.endAt == null) L.endAt = now;
+    const tail = L.endAt != null ? (now - L.endAt) / 1000 : 0;
+    const over =
+      (L.endAt != null && (L.index == null || tail >= CLIP_TUNING.LIVE_TAIL_SEC || (this.engine?.phase !== 'goal' && tail >= 0.4))) ||
+      (now - r.t0) / 1000 >= CLIP_TUNING.LIVE_MAX_SEC;
+    this._draw();
+    if (over) this._stop(L.index == null);
+    return true;
+  }
+
+  /** The clip's goal: who, when, the score after it. */
+  _nameClip(clip, index, score) {
+    const goal = (this.engine?.scorers || [])[index];
+    clip.index = index;
+    clip.scored = true;
+    if (!goal) return;
+    clip.team = goal.team === 'blue' ? 'blue' : 'red';
+    clip.player = goal.player || null;
+    clip.minute = goal.minute ?? null;
+    clip.own = Boolean(goal.isOwnGoal);
+    clip.score = { ...(score || { red: 0, blue: 0 }) };
+  }
+
   // ------------------------------------------------------------------------------------------------
-  /** @param {{ index: number, score: object } | null} tape a goal played again at full time (else the newest goal) */
-  _start(tape = null) {
-    this._done = true; // one clip per replay
+  /**
+   * @param {{ index: number, score: object } | null} tape a goal played again at full time (else the newest goal)
+   * @param {boolean} live a cutscene recorded as it plays (its goal, if any, comes later)
+   */
+  _start(tape = null, live = false) {
+    if (!live) this._done = true; // one clip per replay
     if (!this.enabled || !this.supported || !this.src) return;
     const scorers = this.engine?.scorers || [];
-    const index = tape ? tape.index : scorers.length - 1;
-    const goal = scorers[index];
+    const index = live ? null : tape ? tape.index : scorers.length - 1;
+    const goal = live ? {} : scorers[index];
     if (!goal) return;
     try {
       const W = CLIP_TUNING.WIDTH;
@@ -141,6 +207,8 @@ export class GoalClips {
         own: Boolean(goal.isOwnGoal),
         score: { ...((tape ? tape.score : this.engine.score) || { red: 0, blue: 0 }) },
         names: { red: TEAM_NAMES.red.full, blue: TEAM_NAMES.blue.full },
+        scored: !live, // the scorer line (a cutscene: once its goal is in)
+        live,
         blob: null,
       };
       const chunks = [];
@@ -158,8 +226,8 @@ export class GoalClips {
         resolve(clip.blob);
       };
       mr.start(); // one piece at stop (MP4 fragments from a timeslice lost their start in Chrome)
-      this.rec = { mr, clip, t0, video, last: -1e9 };
-      this.clips = this.clips.filter((c) => c.index !== index);
+      this.rec = { mr, clip, t0, video, last: -1e9, live: live ? { scorers0: scorers.length, index: null, endAt: null } : null };
+      if (!live) this.clips = this.clips.filter((c) => c.index !== index);
       this.clips.push(clip);
       while (this.clips.length > CLIP_TUNING.KEEP) this.clips.shift();
     } catch (err) {
@@ -172,7 +240,7 @@ export class GoalClips {
     const r = this.rec;
     this.rec = null;
     if (!r) return;
-    if (cancel) this.clips = this.clips.filter((c) => c !== r.clip);
+    if (cancel || r.clip.index == null) this.clips = this.clips.filter((c) => c !== r.clip);
     try {
       if (r.mr.state !== 'inactive') r.mr.stop();
     } catch {
@@ -226,6 +294,10 @@ export class GoalClips {
   /** Score bug top left, the scorer bottom left, the game's name and address bottom right. */
   _overlay(g, W, H, clip) {
     if (!clip) return;
+    if (clip.live && !clip.scored) {
+      // a cutscene before its goal: only the score bug and the game's name
+      clip = { ...clip, player: null, minute: null, own: false, noLine: true };
+    }
     const s = H / 720;
     const font = (px, w = 900, style = 'italic') => `${style} ${w} ${Math.round(px * s)}px Archivo, "Arial Narrow", sans-serif`;
     g.save();
@@ -255,6 +327,11 @@ export class GoalClips {
     g.font = font(28);
     g.fillText(`${clip.score.red}:${clip.score.blue}`, x0 + wR + wS / 2, y0 + h / 2 + 1 * s);
     // the scorer
+    if (clip.noLine) {
+      this._site(g, W, H, s, font);
+      g.restore();
+      return;
+    }
     const name = clip.player ? `${getShirtNumber(clip.player) ? `${getShirtNumber(clip.player)} ` : ''}${getSurname(clip.player)}` : '';
     const line = `${name}${clip.minute != null ? `  ${clip.minute}'` : ''}${clip.own ? `  ${t('(sam.)')}` : ''}`;
     const by = H - 92 * s;
@@ -273,7 +350,12 @@ export class GoalClips {
     g.fillText(tag, x0 + 15 * s, by + 27 * s);
     g.font = font(30, 800);
     g.fillText(line, x0 + wTag + 17 * s, by + 27 * s);
-    // the game and where to play it
+    this._site(g, W, H, s, font);
+    g.restore();
+  }
+
+  /** The game and where to play it, bottom right. */
+  _site(g, W, H, s, font) {
     const site = `${location.host}${location.pathname.replace(/[^/]*$/, '')}`.replace(/\/$/, '');
     g.textAlign = 'right';
     g.shadowColor = 'rgba(0, 0, 0, 0.7)';
@@ -283,7 +365,6 @@ export class GoalClips {
     g.fillText('HEJ WISŁA GOOOL!', W - 28 * s, H - 66 * s);
     g.font = font(17, 700, 'normal');
     g.fillText(site, W - 28 * s, H - 38 * s);
-    g.restore();
   }
 
   /** The share button: the system share sheet with the file, else a download. */

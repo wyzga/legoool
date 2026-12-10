@@ -67,7 +67,7 @@ const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
 const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
 const MAX_BUFFERED = 1.5 * 1024 * 1024; // bytes queued for one socket (room.js has the same cap)
 const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
-const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'leave_room', 'pad_host', 'pad_join', 'pad_close']);
+const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close']);
 // Browsers send Origin: only the game's own pages may open a socket (other tools send none)
 const ALLOWED_ORIGINS = new Set([
   'https://web.wyzga.com',
@@ -814,6 +814,13 @@ function handleMessage(ws, msg, now, admitted = false) {
     case 'input': {
       const seat = seatOf(ws);
       if (seat) seat.room.applyInput(seat.team, msg.p || msg);
+      return;
+    }
+
+    case 'away': {
+      // the tab hidden / the phone screen off during a match (AFK: room.js warns at once)
+      const seat = seatOf(ws);
+      if (seat) seat.room.setAway(seat.team, msg.on === true);
       return;
     }
 

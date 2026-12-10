@@ -358,6 +358,19 @@ export class OnlineClient {
       case 'match_forfeit':
         this.handlers.onMatchForfeit?.(msg);
         break;
+      // AFK (server/room.js): this player warned / back, the rival warned / back
+      case 'afk_warn':
+        this.handlers.onAfkWarn?.(msg);
+        break;
+      case 'afk_clear':
+        this.handlers.onAfkClear?.(msg);
+        break;
+      case 'peer_afk':
+        this.handlers.onPeerAfk?.(msg);
+        break;
+      case 'peer_afk_clear':
+        this.handlers.onPeerAfkClear?.(msg);
+        break;
       case 'rematch_status':
         this.handlers.onRematchStatus?.(msg.votes);
         break;

@@ -2190,3 +2190,94 @@
 .ol-field-bad b {
   white-space: nowrap;
 }
+
+/* --- AFK (server/room.js): "Jesteś tam?" for this player (centre), "Rywal nie gra" for the other (top) --- */
+.ol-afk {
+  position: fixed;
+  z-index: 52;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 24px 16px;
+  background: rgba(10, 31, 68, 0.96);
+  border: 1px solid var(--line-strong);
+  border-top: 4px solid var(--red);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  color: var(--text-2);
+  font-family: var(--font);
+  font-size: 15px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ol-afk.is-on {
+  display: flex;
+}
+
+.ol-afk strong {
+  font-size: 26px;
+  font-style: italic;
+  font-weight: 900;
+  font-stretch: 68%;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--white);
+}
+
+.ol-afk b {
+  display: none;
+}
+
+.ol-afk.is-self {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 340px;
+  padding: 22px 32px 20px;
+}
+
+.ol-afk.is-self strong {
+  font-size: 46px;
+}
+
+.ol-afk.is-self span {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--white);
+}
+
+.ol-afk.is-self b {
+  display: block;
+  margin-top: 4px;
+  font-size: 64px;
+  font-style: italic;
+  font-weight: 900;
+  font-stretch: 68%;
+  line-height: 1;
+  color: #ff8a9a;
+}
+
+.ol-afk.is-peer {
+  left: 50%;
+  top: max(72px, calc(env(safe-area-inset-top) + 64px));
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  border-top-color: var(--amber);
+}
+
+@media (max-height: 500px) {
+  .ol-afk.is-self strong {
+    font-size: 34px;
+  }
+  .ol-afk.is-self b {
+    font-size: 48px;
+  }
+  .ol-afk.is-peer {
+    top: max(56px, calc(env(safe-area-inset-top) + 48px));
+    padding: 8px 16px 10px;
+  }
+  .ol-afk.is-peer strong {
+    font-size: 20px;
+  }
+}

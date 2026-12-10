@@ -190,7 +190,7 @@ const TERMS_PL = () => `
   <ol>
     <li>Nick nie może być obraźliwy ani wulgarny, nawoływać do nienawiści, podszywać się pod inne osoby ani zawierać danych osobowych (np. imienia i nazwiska, numeru telefonu). Nick z wulgaryzmem albo mową nienawiści serwer zastępuje domyślnym („Kibic R22”), także w rankingu i przy rekordach.</li>
     <li>Zakazane jest dostarczanie treści o charakterze bezprawnym, ingerowanie w działanie Gry lub serwera, używanie programów, które grają za Ciebie lub zmieniają działanie Gry, oraz celowe przeciążanie serwera.</li>
-    <li>Wyjście z trwającego szybkiego meczu albo zerwane połączenie bez powrotu w ciągu 40 sekund to porzucenie meczu; mecz kończy się walkowerem dla rywala.</li>
+    <li>Wyjście z trwającego szybkiego meczu albo zerwane połączenie bez powrotu w ciągu 40 sekund to porzucenie meczu; mecz kończy się walkowerem dla rywala. Tak samo kończy się mecz online, w którym gracz przez około 35 sekund gry nie rusza się ani nie wciska żadnego przycisku mimo ostrzeżenia na ekranie (przy ukrytej karcie albo wygaszonym ekranie ostrzeżenie pojawia się od razu).</li>
     <li>Za porzucenia w ciągu doby: pierwsze to ostrzeżenie, drugie to 2 minuty bez szybkiego meczu, trzecie to 15 minut, każde kolejne to 1 godzina. Doba bez porzucenia zeruje licznik.</li>
     <li>Nowe urządzenie z adresu, z którego w ciągu doby porzucono co najmniej 3 mecze, czeka na szybki mecz 2 minuty, a przy co najmniej 5 porzuceniach 15 minut.</li>
     <li>Mecze w pokojach prywatnych nie są liczone. Blokady nie dotyczą gry z komputerem ani pokojów prywatnych.</li>
@@ -255,7 +255,7 @@ const TERMS_EN = () => `
   <ol>
     <li>Nicknames must not be offensive or vulgar, incite hatred, impersonate others or contain personal details (such as a full name or phone number). The server replaces a nickname with vulgarity or hate speech with the default one, also in the ranking and next to records.</li>
     <li>You must not supply unlawful content, interfere with the Game or the server, use programs that play for you or change how the Game works, or deliberately overload the server.</li>
-    <li>Leaving a quick match in progress, or a dropped connection not restored within 40 seconds, counts as leaving the match; the opponent wins by forfeit.</li>
+    <li>Leaving a quick match in progress, or a dropped connection not restored within 40 seconds, counts as leaving the match; the opponent wins by forfeit. An online match also ends this way when a player makes no move and presses no button for about 35 seconds of play despite an on-screen warning (with the tab hidden or the screen off, the warning comes at once).</li>
     <li>Matches left within a day: the first brings a warning, the second 2 minutes without quick matches, the third 15 minutes, each further one 1 hour. A day without leaving a match resets the count.</li>
     <li>A new device on an address from which at least 3 matches were left within a day waits 2 minutes for a quick match; with at least 5, 15 minutes.</li>
     <li>Matches in private rooms are not counted. Time-outs do not affect play against the computer or private rooms.</li>

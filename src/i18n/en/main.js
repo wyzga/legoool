@@ -67,6 +67,13 @@ export default {
   'Połączono ponownie z meczem!': 'Reconnected to the match!',
   'Rywal wrócił do meczu!': 'Opponent is back in the match!',
   'Rywal opuścił mecz — wygrana walkowerem!': 'Opponent left the match — you win by walkover!',
+  'Jesteś tam?': 'Are you there?',
+  '{name} nie gra': '{name} is not playing',
+  'Rusz się albo przegrasz walkowerem': 'Move, or you lose by walkover',
+  'Jeśli nie wróci, wygrasz walkowerem za {sec} s': 'If they do not come back, you win by walkover in {sec} s',
+  'Rywal nie grał — wygrana walkowerem!': 'Your opponent stopped playing — you win by walkover!',
+  'Brak ruchu — przegrana walkowerem.': 'No moves — you lose by walkover.',
+  'Rywal wrócił do gry!': 'Your opponent is back!',
   'Mecz zakończony walkowerem.': 'Match ended by walkover.',
   'Rywal chce rewanżu! Kliknij Rewanż.': 'Opponent wants a rematch! Click Rematch.',
 
