@@ -4,7 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { oppGoalX } from '../game/sides.js';
 import { NightStadium } from './stadium.js';
 import { PlayerMeshFactory, setBlobShadowStrong } from './playerMesh.js';
-import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKitAtlas, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
+import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKitAtlas, setKlocuchLod, setKlocuchLodDetail, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender, OBJECT_BLUR_TUNING } from './postfx.js';
@@ -32,6 +32,8 @@ const LIVE_DIRT_PHASES = new Set(['playing', 'set_piece', 'kickoff']);
 
 // |z| (towards the camera side) beyond which a cinematic camera is inside the cut stand (rows start ~25)
 const CUTAWAY_CAMERA_Z = 24;
+// figure height (game units) and its size in canvas pixels at which the full / the lighter copy takes over
+const FIGURE_LOD = { HEIGHT: 2.35, FULL_PX: 260, LOW_PX: 220 };
 
 export class LegoNightWorld {
   constructor(containerEl) {
@@ -57,8 +59,11 @@ export class LegoNightWorld {
     this._pixelRatioCap = MAX_PIXEL_RATIO;
     // phones / weak GPUs: figures with half the edge segments (a third of the triangles)
     setKlocuchDetail(LOW_END ? 0.5 : 1);
-    // phones / weak GPUs: a figure's kit prints in one atlas texture, one draw instead of seven
-    if (LOW_END) setKlocuchKitAtlas(this._kitAtlasScale());
+    // strong devices: match figures also carry that lighter version, drawn while they are small in the
+    // picture (the match cameras); close-ups get the full one (_syncFigureLod)
+    setKlocuchLodDetail(LOW_END ? 0 : 0.5);
+    // a figure's kit prints in one atlas texture, one draw instead of seven (strong devices: at the prints' own size)
+    setKlocuchKitAtlas(this._kitAtlasScale());
     // phones / weak GPUs: canvas at the post-FX scene target's lower DPR, not full screen DPR
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this._pixelRatioCap));
     this.renderer.setSize(width, height, false);
@@ -386,9 +391,21 @@ export class LegoNightWorld {
     const frozen = Boolean(this.frozen) && Boolean(matchState) && !this.draftMode;
     this.postfx.frozen = frozen;
     if (frozen) {
-      this._render(realStep);
+      // A still picture: drawn for the first frames of the pause, after a resize, and four times a second
+      // after that (the canvas keeps showing the last frame; nothing in it moves). main.js sets frozenLive
+      // while something copies the canvas every frame (a replay being recorded).
+      this._frozenFrames = (this._frozenFrames || 0) + 1;
+      this._frozenWait = (this._frozenWait || 0) + realStep;
+      const live = this.frozenLive;
+      this.frozenLive = false; // (set again by main.js every frame it holds)
+      if (this._frozenFrames <= 3 || live || this._frozenDirty || this._frozenWait >= 0.25) {
+        this._frozenWait = 0;
+        this._frozenDirty = false;
+        this._render(realStep);
+      }
       return;
     }
+    this._frozenFrames = 0;
     // Slow motion (super shot): minifigs, ball, crowd & stadium run at timeScale; camera + post FX stay real time
     const ts = Number.isFinite(this.timeScale) ? Math.min(Math.max(this.timeScale, 0), 1) : 1;
     const step = Math.max(realStep * ts, 0.0001);
@@ -632,6 +649,7 @@ export class LegoNightWorld {
     if (this._singlePassFrame === 1) this._singlePassTransparent();
     camera.updateMatrixWorld();
     this._syncCutaway(camera);
+    this._syncFigureLod(camera);
     // crowd: view culling + near/far LOD against this frame's camera
     this.stadium?.crowd?.prepareRender(camera, this.renderer.domElement.height);
     this.pitchMarks?.flush();
@@ -709,6 +727,9 @@ export class LegoNightWorld {
       : !this.cameraController.pitchActive;
     const want = !this.draftMode && blocked;
     if (want !== stadium.matchCutawayActive) stadium.setMatchCutaway(want);
+    // the brick city around the stadium: not drawn while the camera cannot see past the plaza
+    const city = stadium.surroundings;
+    if (city) city.setInView(this.draftMode || !city.outOfView(camera, stadium.cutawaySide));
   }
 
   // Convenience alias for draft-mode loops that call world.render(dt)
@@ -1081,9 +1102,32 @@ export class LegoNightWorld {
     return this.postfx?.frameCap || 0;
   }
 
-  /** Kit atlas scale against the 512 px prints: half on phones (small screens), three quarters elsewhere. */
+  /** Kit atlas scale against the 512 px prints: half on phones (small screens), three quarters on weak computers, full size elsewhere. */
   _kitAtlasScale() {
-    return this.perfTier?.mobile ? 0.5 : 0.75;
+    return this.perfTier?.mobile ? 0.5 : LOW_END ? 0.75 : 1;
+  }
+
+  /**
+   * Match figures that are small in the picture are drawn from their lighter copy (klocuchFigure.js
+   * setKlocuchLod: half the edge segments, a third of the triangles). A figure taller than ~260 canvas
+   * pixels (replays, celebrations, the intro, the low camera) gets its full one; back under ~220.
+   */
+  _syncFigureLod(camera) {
+    const vs = this.playerVisuals;
+    if (!vs?.length) return;
+    const e = camera.matrixWorld.elements;
+    const k = this.renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5] * FIGURE_LOD.HEIGHT;
+    for (const v of vs) {
+      const root = v.modelAlign || v.root;
+      if (!root) continue;
+      const m = root.matrixWorld.elements;
+      const px = k / Math.max(0.5, Math.hypot(m[12] - e[12], m[13] + FIGURE_LOD.HEIGHT / 2 - e[13], m[14] - e[14]));
+      const low = px < (v._lodLow ? FIGURE_LOD.FULL_PX : FIGURE_LOD.LOW_PX);
+      if (low !== v._lodLow) {
+        v._lodLow = low;
+        setKlocuchLod(root, low);
+      }
+    }
   }
 
   resize() {
@@ -1094,6 +1138,7 @@ export class LegoNightWorld {
     this.renderer.setSize(width, height, false);
     this.cameraController.setAspect(width / height);
     this.postfx?.setSize();
+    this._frozenDirty = true; // (a resize clears the canvas: the paused picture is drawn again)
   }
 
   dispose() {

@@ -27,6 +27,7 @@ import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
 import { iosFullscreenHelp } from '../game/mobileFullscreen.js';
 import { t, LANG, setLang } from '../i18n.js';
 import { cardProgress } from '../cards/cardProgress.js';
+import { isFpsLimited, toggleFpsLimit } from '../game/frameLimit.js';
 
 /**
  * PEŁNY EKRAN on an iPhone (mobileFullscreen.js iosFullscreenHelp): iOS gives a web page no full screen, the
@@ -671,6 +672,14 @@ export class StartScreen {
       setLang(target.dataset.lang); // saves and reloads (no-op for the current language)
       return;
     }
+    if (action === 'fps') {
+      toggleFpsLimit();
+      target.setAttribute('aria-pressed', String(isFpsLimited()));
+      target.classList.toggle('is-active', !isFpsLimited());
+      const label = target.querySelector('span');
+      if (label) label.textContent = isFpsLimited() ? t('60 kl./s') : t('Bez limitu kl./s');
+      return;
+    }
     if (action === 'phone-pad') {
       this.openPhonePad();
       return;
@@ -994,6 +1003,13 @@ export class StartScreen {
           data-action="phone-pad"
           title="${t('Steruj telefonem jak padem')}"
         >${icon('phone')}<span>${phoneLinked ? t('Telefon połączony') : t('Telefon jako pad')}</span></button>
+        <button
+          type="button"
+          class="sm-tool-btn sm-fps-btn${isFpsLimited() ? '' : ' is-active'}"
+          data-action="fps"
+          aria-pressed="${isFpsLimited()}"
+          title="${t('Limit klatek: 60 na sekundę to mniej pracy procesora i karty graficznej (cichszy, chłodniejszy komputer). Bez limitu gra rysuje tyle, ile pokaże ekran.')}"
+        >${icon('clock')}<span>${isFpsLimited() ? t('60 kl./s') : t('Bez limitu kl./s')}</span></button>
         <button
           type="button"
           class="sm-tool-btn ${this.muted ? 'is-muted' : ''}"

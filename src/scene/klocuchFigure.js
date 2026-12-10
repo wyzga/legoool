@@ -214,6 +214,29 @@ export function setKlocuchKitAtlas(scale) {
 export function getKlocuchKitAtlas() {
   return KIT_ATLAS_SCALE;
 }
+
+// Game detail (world.js): a match figure is drawn from far away nearly all the time, a hundred pixels
+// tall, where the 4-segment edges cannot be told from 2-segment ones. So it also carries a lighter copy
+// of its skinned meshes, built with this share of the edge segments (a third of the triangles at 0.5),
+// and setKlocuchLod(root, true) draws that copy; close-ups (replays, celebrations, the intro) switch
+// back to the full one. 0 = no lighter copy (figures already built with fewer segments, GUI figures).
+let LOD_DETAIL = 0;
+export function setKlocuchLodDetail(k) {
+  LOD_DETAIL = k > 0 ? Math.max(0.4, Math.min(1, Number(k))) : 0;
+}
+const _lodSkins = new WeakMap();
+/** Draw the lighter (low = true) or the full copy of a built figure; false when it has no lighter copy. */
+export function setKlocuchLod(root, low) {
+  let skin = _lodSkins.get(root);
+  if (skin === undefined) {
+    skin = null;
+    root?.traverse((o) => {
+      if (!skin && o.userData?.klocuchSkin) skin = o.userData.klocuchSkin;
+    });
+    if (root) _lodSkins.set(root, skin);
+  }
+  return skin ? skin.setLow(low) : false;
+}
 // slot -> [x, y, w, h] in the atlas at scale 1 (three columns of 512)
 const KIT_ATLAS_W = 1536;
 const KIT_ATLAS_H = 1024;
@@ -1161,27 +1184,36 @@ function solidUv(geo, u, v) {
  *   instead of every part (default true; see addShadowProxy)
  * @returns {{ root: THREE.Group, nodes: object, materials: THREE.Material[], dims: object, rig: object }}
  */
-export function buildKlocuchFigure({
-  textures = {},
-  colors = {},
-  look = {},
-  preset = 'standard',
-  dims = {},
-  gloves = false,
-  longSleeves = false,
-  castShadow = true,
-  merge = true,
-  skin = true,
-  shadowProxy = true,
-  kitAtlas = true, // the kit prints may share one atlas texture (setKlocuchKitAtlas; needs skin)
-  maxAnisotropy = 8,
-  height = 2.35, // final height incl. hair (game units); null = natural size
-} = {}) {
+export function buildKlocuchFigure(options = {}) {
+  const {
+    textures = {},
+    colors = {},
+    look = {},
+    preset = 'standard',
+    dims = {},
+    gloves = false,
+    longSleeves = false,
+    castShadow = true,
+    merge = true,
+    skin = true,
+    shadowProxy = true,
+    kitAtlas = true, // the kit prints may share one atlas texture (setKlocuchKitAtlas; needs skin)
+    lod = false, // also build the lighter game copy (setKlocuchLodDetail, setKlocuchLod; needs skin)
+    maxAnisotropy = 8,
+    height = 2.35, // final height incl. hair (game units); null = natural size
+    reuseMaterials = null, // (internal: the lighter copy is built from the first build's materials, in order)
+  } = options;
   const D = klocuchDims(preset, dims);
   const scale = height ? height / D.height : 1;
   const materials = [];
   const envMap = klocuchPlasticEnv();
+  let reuseAt = 0;
   const mat = (opts) => {
+    if (reuseMaterials) {
+      const m = reuseMaterials[reuseAt++];
+      materials.push(m);
+      return m;
+    }
     const m = new THREE.MeshStandardMaterial({
       roughness: 0.13,
       metalness: 0.02,
@@ -1331,14 +1363,14 @@ export function buildKlocuchFigure({
     boot.name = leg.name + '_Boot';
     boot.position.set(0, -D.ankleY, D.bootZ);
     ankle.add(boot);
-    const sole = mesh(roundedBox(D.bootW - 0.02, D.soleH, D.bootD - 0.035, 0.022), mSole, 'Sole');
+    const sole = mesh(roundedBox(D.bootW - 0.02, D.soleH, D.bootD - 0.035, 0.022, null, 2), mSole, 'Sole');
     sole.position.y = D.soleH / 2;
     boot.add(sole);
     const bootGeo = roundedBox(D.bootW, D.bootH, D.bootD, 0.065, [[0, 0, 1, 1], [1, 0, 0, 1], null, null, null, null]);
     const body = mesh(bootGeo, [mBootSide, mBootSide, mBoot, mBoot, mBoot, mBoot], 'Boot');
     body.position.y = D.soleH - 0.012 + D.bootH / 2;
     boot.add(body);
-    const collar = mesh(roundedBox(D.shinW + 0.025, 0.045, D.shinD + 0.025, 0.022), mCollar, 'BootCollar');
+    const collar = mesh(roundedBox(D.shinW + 0.025, 0.045, D.shinD + 0.025, 0.022, null, 2), mCollar, 'BootCollar');
     collar.position.set(0, D.soleH + D.bootH - 0.02, -D.bootZ);
     boot.add(collar);
     hips.add(leg);
@@ -1491,6 +1523,26 @@ export function buildKlocuchFigure({
   // (the intro hides it on the referee)
   const pivots = [root, ...Object.values(nodes).filter((n) => n && n !== polo)];
   if (merge) mergeRigidParts(root, pivots, [polo]);
+  if (merge && skin && lod && !reuseMaterials && LOD_DETAIL > 0 && LOD_DETAIL < DETAIL) {
+    // the lighter game copy: the same figure once more with fewer segments, from the same materials;
+    // each merged part remembers its lighter geometry and skinFigureParts bakes a second set from them
+    const full = DETAIL;
+    DETAIL = LOD_DETAIL;
+    try {
+      const low = buildKlocuchFigure({
+        ...options,
+        textures: { ...textures, face: faceTex },
+        castShadow: false,
+        skin: false,
+        reuseMaterials: materials.slice(),
+      });
+      pairLodGeometry(pivots, low.pivots);
+    } catch (err) {
+      console.warn('[klocuch] no lighter copy of this figure:', err);
+    } finally {
+      DETAIL = full;
+    }
+  }
   if (merge && skin) {
     const rig = figureSkeleton(root, pivots);
     if (castShadow && shadowProxy) addShadowProxy(rig, D.height);
@@ -1507,7 +1559,24 @@ export function buildKlocuchFigure({
     dims: D,
     scale,
     rig: klocuchRig(D, scale), // final (scaled) units, same shape as RIG / BODY_PTS in playerMesh.js
+    pivots,
   };
+}
+
+/** Each merged part of a figure (one per pivot and material) gets the geometry of the same part of its lighter build. */
+function pairLodGeometry(pivots, lowPivots) {
+  if (!lowPivots || pivots.length !== lowPivots.length) return;
+  pivots.forEach((pivot, i) => {
+    const low = new Map();
+    for (const c of lowPivots[i].children) {
+      if (c.isMesh && c.userData.ownGeometry && !Array.isArray(c.material)) low.set(c.material, c.geometry);
+    }
+    for (const c of pivot.children) {
+      if (!c.isMesh || !c.userData.ownGeometry || Array.isArray(c.material)) continue;
+      const g = low.get(c.material);
+      if (g) c.userData.lodGeometry = g;
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2222,12 +2291,21 @@ function skinFigureParts(rig, keep, height, opts = {}) {
   // around the figure in its own (unscaled) units: generous enough for dives and kicks
   const bounds = new THREE.Sphere(new THREE.Vector3(0, height * 0.5, 0), height * 1.05);
   let meshes = [];
+  let lowMeshes = []; // the lighter game copy (setKlocuchLod), one per mesh that has lighter parts
+  let fullOfLow = [];
+  let lowOn = false;
+  const showLod = () => {
+    for (const s of lowMeshes) s.visible = lowOn;
+    for (const s of fullOfLow) s.visible = !lowOn;
+  };
   const build = () => {
-    for (const s of meshes) {
+    for (const s of [...meshes, ...lowMeshes]) {
       s.parent?.remove(s);
       s.geometry.dispose();
     }
     meshes = [];
+    lowMeshes = [];
+    fullOfLow = [];
     const byMat = new Map();
     const byKey = new Map(); // vertex-colour key -> Map(material -> parts)
     // kit atlas (weak devices): the parts that carry a kit print become one batch on the atlas material
@@ -2287,17 +2365,40 @@ function skinFigureParts(rig, keep, height, opts = {}) {
       const white = atlas.whiteRect();
       batches.push([atlas.material, atlasParts, true, (o) => (slotOf.has(o.material) ? atlas.uvRect(slotOf.get(o.material)) : white)]);
     }
-    for (const [mat, list, withColor, uvRectOf] of batches) {
-      const geo = bakeSkinnedGeometry(rig, list, true, withColor, uvRectOf || null);
-      if (!geo) continue;
+    const skinned = (geo, mat, list, uvRectOf) => {
       const mesh = attachSkinned(rig, geo, mat, uvRectOf ? 'Skinned:KitAtlas' : 'Skinned:' + [...new Set(list.map((o) => o.name))].join('+'));
       if (uvRectOf) mesh.onBeforeRender = atlas.sync; // late prints, a re-dress, the LEGEND's wipe
       mesh.userData.klocuchSkinned = true;
       mesh.castShadow = false; // the shadow proxy casts for the figure
       mesh.receiveShadow = list.some((o) => o.receiveShadow);
       mesh.boundingSphere = bounds.clone();
+      return mesh;
+    };
+    for (const [mat, list, withColor, uvRectOf] of batches) {
+      const geo = bakeSkinnedGeometry(rig, list, true, withColor, uvRectOf || null);
+      if (!geo) continue;
+      const mesh = skinned(geo, mat, list, uvRectOf);
       meshes.push(mesh);
+      if (!list.some((o) => o.userData.lodGeometry)) continue;
+      // the same batch from the parts' lighter geometries
+      const kept = list.map((o) => o.geometry);
+      let lowGeo = null;
+      try {
+        for (const o of list) if (o.userData.lodGeometry) o.geometry = o.userData.lodGeometry;
+        lowGeo = bakeSkinnedGeometry(rig, list, true, withColor, uvRectOf || null);
+      } finally {
+        list.forEach((o, i) => {
+          o.geometry = kept[i];
+        });
+      }
+      if (!lowGeo) continue;
+      const low = skinned(lowGeo, mat, list, uvRectOf);
+      low.userData.klocuchLod = 'low';
+      mesh.userData.klocuchLod = 'full';
+      lowMeshes.push(low);
+      fullOfLow.push(mesh);
     }
+    showLod();
     for (const o of sources) {
       o.visible = false;
       // hidden for good (the skinned meshes are drawn instead): no world matrix to keep up every frame
@@ -2305,7 +2406,18 @@ function skinFigureParts(rig, keep, height, opts = {}) {
     }
   };
   build();
-  rig.root.userData.klocuchSkin = { rebuild: build };
+  rig.root.userData.klocuchSkin = {
+    rebuild: build,
+    /** The lighter copy (true) or the full one; false when the figure has no lighter copy. */
+    setLow(low) {
+      low = Boolean(low);
+      if (low !== lowOn) {
+        lowOn = low;
+        showLod();
+      }
+      return lowMeshes.length > 0;
+    },
+  };
 }
 
 /**
@@ -2343,6 +2455,7 @@ export function restyleKlocuchHair(root, head, D, style, hairHex = null) {
   geo.computeBoundingSphere();
   src.geometry.dispose();
   src.geometry = geo;
+  delete src.userData.lodGeometry; // (the lighter copy takes the new haircut as it is)
   for (const o of olds.slice(1)) head.remove(o);
   refreshKlocuchSkin(root);
   return true;

@@ -489,6 +489,12 @@ export default {
   'Puść strzał': 'Let go of shoot',
   'Puść w zielonym polu!': 'Let go in the green!',
   'TERAZ!': 'NOW!',
+  '60 kl./s': '60 fps',
+  'Bez limitu kl./s': 'No fps limit',
+  'Limit klatek: 60 na sekundę to mniej pracy procesora i karty graficznej (cichszy, chłodniejszy komputer). Bez limitu gra rysuje tyle, ile pokaże ekran.':
+    'Frame limit: 60 a second means less work for the processor and the graphics card (a quieter, cooler computer). With no limit the game draws as many frames as the screen can show.',
+  'Limit klatek: 60 kl./s': 'Frame limit: 60 fps',
+  'Limit klatek: wyłączony': 'Frame limit: off',
   'Przytrzymaj strzał': 'Hold shoot',
   'STRZAŁ': 'SHOT',
   'ZA PÓŹNO': 'TOO LATE',

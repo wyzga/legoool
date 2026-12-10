@@ -407,6 +407,11 @@ const segDist = (px, pz, ax, az, bx, bz) => {
   return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
 };
 
+// The seating bowl as the camera's blinkers (outOfView): the back of the top rows of the stands
+// behind the goals (x) and of the long stands (z), and heights safely below those rows' tops
+// (15.1 / 16.7; the facades behind them go up to 19.4).
+const BOWL = { X: 55, Z: 43, TOP_X: 13.5, TOP_Z: 15 };
+
 function plazaHit(x, z, m = 0) {
   return x > -68.5 - m && x < 68.5 + m && z > -68.7 - m && z < 49.7 + m;
 }
@@ -438,7 +443,9 @@ export class Surroundings {
     });
 
     const b = new BrickBuilder();
-    step('ground', () => this._ground(b));
+    // (the ground is a mesh of its own: it stays in the picture when the rest is switched off, see setInView)
+    const bg = new BrickBuilder();
+    step('ground', () => this._ground(bg));
     step('streets', () => this._streets(b));
     step('carParks', () => this._carParks(b));
     step('pitches', () => this._pitches(b));
@@ -450,6 +457,14 @@ export class Surroundings {
       top: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.stud || null }),
       side: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.brick || null }),
     };
+    step('groundMesh', () => {
+      const mesh = new THREE.Mesh(bg.geometry(), [this.mats.top, this.mats.side]);
+      mesh.name = 'SurroundingsGround';
+      mesh.receiveShadow = false;
+      mesh.castShadow = false;
+      this.group.add(mesh);
+      this.groundMesh = mesh;
+    });
     step('city', () => {
       const mesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side]);
       mesh.name = 'SurroundingsCity';
@@ -1134,6 +1149,47 @@ export class Surroundings {
       this.group.add(im);
     }
     this.lamps = { poles, heads, mastHeads, poleMat };
+  }
+
+  /**
+   * True when nothing of the city can be in the camera's picture: every sight line inside it ends on
+   * the ground between the stands or on a stand (the far one or one behind a goal) below its top row.
+   * The match cameras are like that nearly all the time, and each of the city's 870 000 triangles
+   * would then be drawn only to be covered. Replays, the intro, the low cameras and anything that
+   * looks at the main stand or over the roofs keep the city.
+   */
+  outOfView(camera, nearSide = -1) {
+    const B = BOWL;
+    const e = camera.matrixWorld.elements;
+    const px = e[12];
+    const py = e[13];
+    const pz = e[14];
+    if (!(py > 0.5) || Math.abs(px) > B.X - 1 || Math.abs(pz) > B.Z - 1) return false;
+    const v = this._viewRay || (this._viewRay = new THREE.Vector3());
+    for (let i = 0; i < 25; i += 1) {
+      v.set((i % 5) / 2 - 1, Math.floor(i / 5) / 2 - 1, 0.5).unproject(camera);
+      const dx = v.x - px;
+      const dy = v.y - py;
+      const dz = v.z - pz;
+      // where the line leaves the bowl sideways: an end stand (x) or a long stand (z), whichever first
+      const tx = dx > 1e-9 ? (B.X - px) / dx : dx < -1e-9 ? (-B.X - px) / dx : Infinity;
+      const tz = dz > 1e-9 ? (B.Z - pz) / dz : dz < -1e-9 ? (-B.Z - pz) / dz : Infinity;
+      const t = Math.min(tx, tz);
+      if (dy < 0 && (GY - py) / dy <= t) continue; // the ground between the stands
+      if (!(t < Infinity)) return false; // straight up
+      if (tz < tx && dz * nearSide > 0) return false; // towards the main stand (cut away on the match camera)
+      if (py + dy * t > (tz < tx ? B.TOP_Z : B.TOP_X)) return false; // over the top row
+    }
+    return true;
+  }
+
+  /** The city on / off (world.js, from outOfView). The ground stays: it shows in the model's seams. */
+  setInView(show) {
+    if (this._inView === show) return;
+    this._inView = show;
+    for (const c of this.group.children) {
+      if (c !== this.groundMesh) c.visible = show;
+    }
   }
 
   /** k: 0 = night .. 1 = clear day (dayLight.js). */

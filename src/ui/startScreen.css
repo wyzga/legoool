@@ -1435,6 +1435,25 @@ body.is-touch .sm-phone-btn {
   display: none;
 }
 
+/* frame limit (game/frameLimit.js): phones keep the 60 limit, no switch */
+body.is-touch .sm-fps-btn,
+body.is-touch .pause-fps {
+  display: none;
+}
+
+.pause-fps {
+  min-height: 0;
+  padding-block: 8px;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+@media (max-width: 1000px) {
+  .sm-fps-btn > span {
+    display: none;
+  }
+}
+
 @media (max-width: 1000px) {
   .sm-phone-btn > span {
     display: none;

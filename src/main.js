@@ -26,6 +26,7 @@ import { attachStoppageBoard } from './scene/stoppageBoard.js';
 import { ClosingTension } from './game/closingTension.js';
 import { MatchTracker } from './ui/matchTracker.js';
 import { isLowEnd } from './scene/perfTier.js';
+import { getFpsCap, RefreshMeter, skipRefresh } from './game/frameLimit.js';
 import { SuperShot } from './game/superShot.js';
 import { Smoczyca } from './game/smoczyca.js';
 import { legendDataFor } from './scene/legendLook.js';
@@ -2689,15 +2690,19 @@ async function bootstrap() {
     });
 
     let lastTime = performance.now();
+    const refresh = new RefreshMeter();
     const tick = (now) => {
       if (disposed) return;
       rafId = requestAnimationFrame(tick);
+      const refreshMs = refresh.note(now);
 
       // Frame pacing: a device that cannot hold ~45 fps draws a steady 30 instead (PostFX._pace decides).
       // Display refreshes that come too early are skipped whole (60 Hz: every other one; 90 / 120 Hz: two of
       // three, three of four), so the frames stay evenly spaced on the screen's own clock.
       const cap = world.frameCap;
       if (cap && now - lastTime < 1000 / cap - 7) return;
+      // The player's frame limit (frameLimit.js, 60 by default): a faster screen is drawn every 2nd / 3rd / 4th refresh
+      if (!cap && skipRefresh(now - lastTime, getFpsCap(), refreshMs)) return;
 
       const dt = Math.min(Math.max((now - lastTime) / 1000, 0), 0.05);
       lastTime = now;
@@ -2895,6 +2900,8 @@ async function bootstrap() {
         const varView = replayView ? null : varReview?.view(fxDt); // VAR feed: the foul again
         if (varView) world.timeScale = varReview.timeScale;
         world.frozen = paused;
+        // (a replay / clip / reel being recorded copies the canvas every frame: the pause keeps drawing then)
+        world.frozenLive = Boolean(replayView || goalClips?.rec || highlightReel?.run);
         world.volleyRingLead = 0; // (offline: the picture is the engine)
         world.volleyRingTeam = null;
         world.syncState(replayView || varView || state, dt);

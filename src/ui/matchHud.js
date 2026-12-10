@@ -26,6 +26,7 @@ import { TACTIC_META } from '../game/tactics.js';
 import { SHOT_TUNING } from '../game/constants.js';
 import { clipSharesFile } from '../game/goalClips.js';
 import { t } from '../i18n.js';
+import { isFpsLimited, toggleFpsLimit, onFpsCapChange } from '../game/frameLimit.js';
 
 /** Crest of a side: the Wisła crest, or the visiting club's procedural crest (Twierdza Reymonta). */
 function teamCrestImg(team) {
@@ -381,6 +382,9 @@ export class MatchHud {
                 <button type="button" class="modal-btn" data-action="to-menu" data-el="pause-to-menu">
                   ${icon('back')}<span>${t('Menu główne')}</span>
                 </button>
+                <button type="button" class="modal-btn pause-fps" data-action="fps" data-el="pause-fps" aria-pressed="${isFpsLimited()}">
+                  ${icon('clock')}<span data-el="pause-fps-label">${isFpsLimited() ? t('Limit klatek: 60 kl./s') : t('Limit klatek: wyłączony')}</span>
+                </button>
               </div>
               <div class="pause-touch-layout" data-el="pause-touch-layout"></div>
             </div>
@@ -396,6 +400,12 @@ export class MatchHud {
 
     this.containerEl.querySelectorAll('[data-el]').forEach((node) => {
       this._els[node.dataset.el] = node;
+    });
+    // (the limit can be switched on the start screen too)
+    onFpsCapChange(() => {
+      this._els['pause-fps']?.setAttribute('aria-pressed', String(isFpsLimited()));
+      const label = this._els['pause-fps-label'];
+      if (label) label.textContent = isFpsLimited() ? t('Limit klatek: 60 kl./s') : t('Limit klatek: wyłączony');
     });
 
     this.containerEl.addEventListener('click', this._handleClick);
@@ -435,6 +445,7 @@ export class MatchHud {
     else if (action === 'toggle-pause') this.onTogglePause?.();
     else if (action === 'resume') this.onResume?.();
     else if (action === 'rematch') this.onRematch?.();
+    else if (action === 'fps') toggleFpsLimit(); // (the label follows: onFpsCapChange)
     else if (action === 'share-clip') this.onShareGoalClip?.(Number(btn.dataset.clip));
     else if (action === 'highlight-reel') this.onHighlightReel?.();
     else if (action === 'touch-layout') setTouchLayout(btn.dataset.layout); // the switch re-renders itself

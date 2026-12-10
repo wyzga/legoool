@@ -4671,6 +4671,7 @@ export class PlayerMeshFactory {
       gloves: isGkKit,
       longSleeves: isGkKit,
       kitAtlas: !isGuiFigure(id),
+      lod: !isGuiFigure(id),
       maxAnisotropy: this.maxAnisotropy,
     });
 
@@ -4735,6 +4736,7 @@ export class PlayerMeshFactory {
       gloves: isGkKit,
       longSleeves: isGkKit,
       kitAtlas: !isGuiFigure(id),
+      lod: !isGuiFigure(id),
       maxAnisotropy: this.maxAnisotropy,
     });
     const visual = new LegoPlayerVisual({
