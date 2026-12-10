@@ -6,5 +6,7 @@ import qte from './en/qte.js';
 import supers from './en/supers.js';
 import online from './en/online.js';
 import scene from './en/scene.js';
+import venue from './en/venue.js';
 
-export default { ...menus, ...hud, ...main, ...qte, ...supers, ...online, ...scene };
+// venue first: an existing key elsewhere keeps its translation
+export default { ...venue, ...menus, ...hud, ...main, ...qte, ...supers, ...online, ...scene };

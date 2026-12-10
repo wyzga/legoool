@@ -53,6 +53,7 @@ const PRIVACY_PL = () => `
 
   <h4>b) Gra online</h4>
   <p><b>Nick</b> wpisujesz sam i widzi go rywal. Serwer trzyma go w pamięci na czas połączenia. Po szybkim meczu zapisuje go przy identyfikatorze urządzenia (pkt c), razem z bilansem i kilkoma wynikami szybkich meczów (wynik, nick rywala, data). Zakładka Ranking w grze online i publiczna strona stanu serwera mogą pokazać nick na liście najlepszych graczy razem z tymi wynikami (także jako nick rywala w wynikach innego gracza) i przy rekordach (np. najwyższa wygrana online). Nick przy rekordzie zostaje, dopóki ktoś rekordu nie pobije; zapisany przy identyfikatorze znika razem z nim. Nie wpisuj w nicku imienia i nazwiska ani innych swoich danych.</p>
+  <p><b>Strefa lokalu</b> (gra otwarta linkiem z kodu QR w lokalu, np. R22): na czas wieczoru serwer zapisuje przy identyfikatorze urządzenia nick, wyniki meczów w Strefie, tabelę i puchar. Osoby w tej samej Strefie widzą Twój nick, czy grasz, wyniki i miejsce w tabeli; obsługa lokalu widzi też Twój czteroznakowy kod do odbioru nagrody. Dane wieczoru zastępuje następny wieczór w Strefie.</p>
   <p><b>Adres IP połączenia</b> serwer trzyma w pamięci na czas połączenia, żeby ograniczyć liczbę połączeń z jednego adresu i chronić Grę przed nadużyciami.</p>
   <ul>
     <li><b>Podstawa:</b> świadczenie usługi gry online według Regulaminu (art. 6 ust. 1 lit. b RODO) i bezpieczeństwo Gry (art. 6 ust. 1 lit. f RODO).</li>
@@ -117,6 +118,7 @@ const PRIVACY_EN = () => `
 
   <h4>b) Online play</h4>
   <p>You type your <b>nickname</b> yourself and your opponent sees it. The server keeps it in memory while you are connected. After a quick match it is stored with your device ID (point c), together with your record and a few quick-match results (score, opponent's nickname, date). The Ranking tab in online play and the public server status page may show the nickname on the list of top-rated players with those results (also as the opponent in another player's results) and next to records (e.g. the biggest online win). A nickname next to a record stays until someone beats the record; the one stored with the device ID goes with it. Do not put your name or other personal details in it.</p>
+  <p><b>A venue's Zone</b> (the game opened from a QR code link at a venue, e.g. R22): for the evening the server stores, with the device ID, your nickname, your Zone match results, the table and the cup. People in the same Zone see your nickname, whether you are playing, your results and your place in the table; the venue's staff also see your four-character prize code. The next evening in the Zone replaces the evening's data.</p>
   <p>The server keeps the <b>IP address of the connection</b> in memory while you are connected, to limit connections per address and protect the Game from abuse.</p>
   <ul>
     <li><b>Legal basis:</b> providing online play under the Terms (Art. 6(1)(b) GDPR) and the Game's security (Art. 6(1)(f) GDPR).</li>

@@ -1375,12 +1375,16 @@ export class MatchHud {
     const f = this._fortress;
     const o = this._fortressOutcome;
     let fortressStrip = '';
-    let actions = `
+    let actions = `${
+      this._online?.cup
+        ? ''
+        : `
         <button type="button" class="modal-btn modal-btn-primary" data-action="rematch">
           ${icon('rematch')}<span>${t('Rewanż')}</span><span class="pad-only-hud">${this._pad('a')}</span>
-        </button>
-        <button type="button" class="modal-btn" data-action="to-draft">
-          ${icon('shirt')}<span>${t('Nowe składy')}</span>
+        </button>`
+    }
+        <button type="button" class="modal-btn${this._online?.cup ? ' modal-btn-primary' : ''}" data-action="to-draft">
+          ${this._online?.venue ? `${icon('back')}<span>${t('Wróć do Strefy')}</span>` : `${icon('shirt')}<span>${t('Nowe składy')}</span>`}
         </button>${
           this._online || this._training
             ? ''

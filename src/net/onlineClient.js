@@ -104,6 +104,7 @@ export class OnlineClient {
     this.waiting = null;
     this._lastAsk = null; // the last request for a place (create / join / quick match)
     this._waitAsk = null; // the request the line holds: asked again when the socket comes back
+    this.venueToken = null; // STREFA (server/venue.js): the secret link's token; asked in again after a reconnect
   }
 
   _setWaiting(w) {
@@ -210,6 +211,7 @@ export class OnlineClient {
           // the socket dropped while waiting for a place: the server forgot it, so ask again (end of the line)
           if (this._waitAsk) this.send(this._waitAsk);
         }
+        if (this.venueToken) this.send({ type: 'venue_join', token: this.venueToken, name: this.name });
         if (!settled) {
           settled = true;
           resolve();
@@ -375,6 +377,19 @@ export class OnlineClient {
       case 'rematch_status':
         this.handlers.onRematchStatus?.(msg.votes);
         break;
+      case 'venue':
+        this.handlers.onVenue?.(msg);
+        break;
+      case 'venue_note':
+        this.handlers.onVenueNote?.(msg);
+        break;
+      case 'room_closed':
+        // STREFA: the organiser settled the match (walkover) or set it to be played again
+        this.code = null;
+        this.team = null;
+        this.token = null;
+        this.handlers.onRoomClosed?.(msg);
+        break;
       case 'error':
         if (msg.code === 'QUIT_COOLDOWN') this._setRecord({ ...this.record, waitSec: msg.waitSec });
         if (this.waiting) this._setWaiting(null); // let in from the line, but the request failed (or the line is full now)
@@ -410,6 +425,33 @@ export class OnlineClient {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
     await this.connect();
     this._ask({ type: 'quick_match', name: this.name });
+  }
+
+  // ---- STREFA (server/venue.js)
+  async venueJoin(token, name) {
+    this.venueToken = String(token || '').slice(0, 40) || null;
+    this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
+    await this.connect();
+    // a fresh socket asked in on open already; an open one asks now (also: the nick changed)
+    this.send({ type: 'venue_join', token: this.venueToken, name: this.name });
+  }
+
+  venueLeave() {
+    if (!this.venueToken) return;
+    this.send({ type: 'venue_leave' });
+    this.venueToken = null;
+  }
+
+  venueQueue(on) {
+    this.send({ type: 'venue_queue', on: Boolean(on) });
+  }
+
+  venueChallenge(id) {
+    this.send({ type: 'venue_challenge', to: id || null });
+  }
+
+  venueAnswer(id, ok) {
+    this.send({ type: 'venue_answer', from: id, ok: Boolean(ok) });
   }
 
   cancelQueue() {

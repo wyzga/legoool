@@ -253,7 +253,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
 let roomCrashes = 0;
 
 export class MatchRoom {
-  constructor({ code, roster, isQuickMatch = false, onEmpty = null, onResult = null, onStart = null, book = null }) {
+  constructor({ code, roster, isQuickMatch = false, venue = null, onEmpty = null, onResult = null, onStart = null, book = null }) {
     this.code = code;
     this.book = book; // the status page's counters (statsBook.js): goals, lines lost and back
     this.matchNo = 0; // matches begun in this room (2+ = a rematch)
@@ -262,6 +262,9 @@ export class MatchRoom {
     this.onStart = onStart; // a match kicked off (index.js counts the matches played)
     this.roster = roster;
     this.isQuickMatch = isQuickMatch;
+    // STREFA (venue.js): { kind: 'league' | 'friendly' | 'cup', tie, evening, locked }. locked: the table's and the
+    // cup's fixed settings (both Wisła, 2 x 2 min, clear night, penalties when level); a cup match has no rematch
+    this.venue = venue && typeof venue === 'object' ? { ...venue } : null;
     this.onEmpty = onEmpty;
     this.createdAt = Date.now();
     this.lastActivity = Date.now();
@@ -322,6 +325,19 @@ export class MatchRoom {
   }
 
   /** Idle for too long (lobby / after the match): tell whoever is still here, then close. */
+  /** STREFA: the room is no longer needed (a cup match given by walkover / played again): the players go back. */
+  closeForVenue(reason = 'settled') {
+    for (const team of ['red', 'blue']) {
+      const slot = this.slots[team];
+      if (!slot?.ws) continue;
+      this._send(slot, { type: 'room_closed', reason });
+      if (slot.ws._ctx?.room === this) slot.ws._ctx = null;
+    }
+    this.slots.red = null;
+    this.slots.blue = null;
+    this.dispose();
+  }
+
   expire() {
     for (const team of ['red', 'blue']) {
       const slot = this.slots[team];
@@ -542,7 +558,8 @@ export class MatchRoom {
     const name = cleanName(msg.name);
     if (name) slot.name = name;
     // Guest (blue) can choose Wisła Niebiescy (null) OR any Twierdza club id (before the squad: they come together)
-    if (team === 'blue' && 'blueClubId' in msg) {
+    const locked = Boolean(this.venue?.locked);
+    if (team === 'blue' && 'blueClubId' in msg && !locked) {
       this.settings.blueClubId = typeof msg.blueClubId === 'string' && CLUB_BY_ID.has(msg.blueClubId) ? msg.blueClubId : null;
     }
     if (Array.isArray(msg.squad) && msg.squad.length >= 6) {
@@ -552,7 +569,7 @@ export class MatchRoom {
       if (squad) slot.squad = squad;
     }
     // Host (red) controls match settings (duration, weather, goldenGoal, shootout)
-    if (team === 'red') {
+    if (team === 'red' && !locked) {
       if ([60, 120, 180].includes(Number(msg.halfDurationSec))) {
         this.settings.halfDurationSec = Number(msg.halfDurationSec);
       }
@@ -590,6 +607,7 @@ export class MatchRoom {
   voteRematch(team) {
     const slot = this.slots[team];
     if (!slot || this.status !== 'fulltime') return;
+    if (this.venue?.kind === 'cup') return; // a cup match is played once
     slot.rematchVote = true;
     this.broadcast({
       type: 'rematch_status',
@@ -929,6 +947,7 @@ export class MatchRoom {
       code: this.code,
       status: this.status,
       isQuickMatch: this.isQuickMatch,
+      venue: this.venue ? { kind: this.venue.kind, tie: this.venue.tie || null, locked: Boolean(this.venue.locked) } : null,
       settings: { ...this.settings },
       red: this.slots.red
         ? {

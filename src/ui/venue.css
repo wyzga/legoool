@@ -1,0 +1,959 @@
+/* STREFA (ui/venueView.js): the venue's hidden lobby in the online screen. Phones in landscape first: the
+   guests scan a QR code at the table. Left: nick + code, the call / challenges / the play card, who is here;
+   right: the evening's table or the cup bracket. */
+
+.ol-top.is-venue .fx-h1 {
+  color: #fff;
+}
+
+.ol-top.is-venue .fx-kicker {
+  color: var(--amber);
+}
+
+.vz-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  gap: 18px;
+  min-height: 0;
+  padding: 18px 22px 20px;
+}
+
+.vz-body.is-closed,
+.vz-body.is-loading {
+  grid-template-columns: minmax(0, 720px);
+  justify-content: center;
+  align-content: center;
+}
+
+.vz-main,
+.vz-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.vz-main > *,
+.vz-side > * {
+  flex-shrink: 0;
+}
+
+.vz-card {
+  padding: 14px 16px;
+  background: rgba(10, 31, 68, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  animation: fxTileIn 0.38s var(--ease-out) both;
+}
+
+.vz-kicker {
+  display: block;
+  color: var(--amber);
+  font: 800 11px/1.1 var(--font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.vz-card-title {
+  margin: 0;
+  font: italic 900 22px/1.05 var(--font);
+  text-transform: uppercase;
+}
+
+.vz-card-sub {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font: 500 13px/1.4 var(--font);
+}
+
+.vz-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 800 15px/1 var(--font);
+  text-transform: uppercase;
+}
+
+/* closed */
+.vz-closed {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+}
+
+.vz-closed-ico {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(245, 184, 51, 0.14);
+  color: var(--amber);
+}
+
+.vz-closed-ico svg {
+  width: 28px;
+  height: 28px;
+}
+
+/* nick + the prize-desk code */
+.vz-me {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.vz-nick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 6px 6px 12px;
+  background: rgba(6, 19, 43, 0.85);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.vz-nick > span,
+.vz-code > span {
+  flex: none;
+  color: var(--text-3);
+  font: 800 10.5px/1 var(--font);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.vz-nick .ol-text-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  font-size: 17px;
+}
+
+.vz-code {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 14px;
+  background: rgba(245, 184, 51, 0.1);
+  border: 1px dashed rgba(245, 184, 51, 0.55);
+  border-radius: 4px;
+  text-align: center;
+}
+
+.vz-code b {
+  color: var(--amber);
+  font: 900 20px/1 var(--font);
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+}
+
+.vz-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--amber);
+  background: rgba(245, 184, 51, 0.12);
+  border-radius: 3px;
+  font: 700 13px/1.3 var(--font);
+}
+
+.vz-note svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--amber);
+}
+
+/* the play card */
+.vz-play {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  border-left: 4px solid var(--red);
+}
+
+.vz-play.is-cup {
+  grid-template-columns: auto minmax(0, 1fr);
+  border-left-color: var(--amber);
+}
+
+.vz-play-ico {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 4px;
+  background: rgba(200, 16, 46, 0.18);
+  color: #ff8a9b;
+}
+
+.vz-play.is-cup .vz-play-ico {
+  background: rgba(245, 184, 51, 0.15);
+  color: var(--amber);
+}
+
+.vz-play-ico svg {
+  width: 26px;
+  height: 26px;
+}
+
+.vz-standing {
+  margin: 6px 0 0;
+  color: var(--ok);
+  font: 700 12.5px/1.3 var(--font);
+}
+
+.vz-go {
+  min-height: 52px;
+  padding: 0 22px;
+  font-size: 16px;
+}
+
+/* a challenge for me */
+.vz-challenge {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-color: rgba(245, 184, 51, 0.6);
+  background: linear-gradient(90deg, rgba(245, 184, 51, 0.16), rgba(10, 31, 68, 0.92) 60%);
+  animation: vzPulse 1.6s ease-in-out infinite;
+}
+
+.vz-ch-ico {
+  color: var(--amber);
+}
+
+.vz-ch-ico svg {
+  width: 24px;
+  height: 24px;
+}
+
+.vz-ch-text {
+  margin: 0;
+  font: 600 14px/1.3 var(--font);
+}
+
+.vz-ch-text b {
+  color: #fff;
+  font-weight: 900;
+}
+
+.vz-ch-act {
+  display: flex;
+  gap: 8px;
+}
+
+@keyframes vzPulse {
+  50% {
+    box-shadow: 0 0 0 3px rgba(245, 184, 51, 0.25);
+  }
+}
+
+/* my cup match */
+.vz-tie {
+  position: relative;
+  overflow: hidden;
+  padding: 16px 18px;
+  border: 1px solid rgba(245, 184, 51, 0.55);
+  border-top: 4px solid var(--amber);
+  background: linear-gradient(180deg, rgba(245, 184, 51, 0.16), rgba(10, 31, 68, 0.94) 70%);
+  animation: fxTileIn 0.38s var(--ease-out) both, vzPulse 1.8s ease-in-out infinite;
+}
+
+.vz-tie.is-final {
+  background: linear-gradient(180deg, rgba(245, 184, 51, 0.3), rgba(10, 31, 68, 0.94) 75%);
+}
+
+.vz-tie-vs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 6px 0 4px;
+  font: italic 900 clamp(24px, 3.6vw, 34px) / 1 var(--font);
+  text-transform: uppercase;
+}
+
+.vz-tie-vs i {
+  color: var(--amber);
+  font-size: 0.6em;
+}
+
+.vz-tie-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  font: 800 14px/1.3 var(--font);
+}
+
+.vz-tie-status svg {
+  width: 18px;
+  height: 18px;
+  color: var(--amber);
+}
+
+.vz-tie-status b {
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+
+/* the champion */
+.vz-champ {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid rgba(245, 184, 51, 0.7);
+  background: radial-gradient(120% 140% at 0% 0%, rgba(245, 184, 51, 0.35), rgba(10, 31, 68, 0.95) 60%);
+}
+
+.vz-champ-cup {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  color: #1a1204;
+  background: var(--amber);
+  box-shadow: 0 6px 24px rgba(245, 184, 51, 0.45);
+  animation: vzCup 2.4s ease-in-out infinite;
+}
+
+.vz-champ-cup svg {
+  width: 36px;
+  height: 36px;
+}
+
+@keyframes vzCup {
+  50% {
+    transform: rotate(-6deg) scale(1.06);
+  }
+}
+
+.vz-champ-name {
+  margin: 4px 0;
+  font: italic 900 clamp(26px, 4vw, 40px) / 1 var(--font);
+  text-transform: uppercase;
+}
+
+.vz-champ-podium {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  color: var(--text-2);
+  font: 700 13px/1.3 var(--font);
+}
+
+.vz-champ-podium i {
+  margin-right: 4px;
+  color: var(--text-3);
+  font-style: normal;
+}
+
+.vz-champ-claim {
+  margin: 8px 0 0;
+  color: #fff;
+  font: 700 14px/1.35 var(--font);
+}
+
+.vz-champ-claim b {
+  color: var(--amber);
+  letter-spacing: 0.14em;
+}
+
+/* who is here */
+.vz-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.vz-head h3 {
+  margin: 0;
+  font: italic 900 17px/1 var(--font);
+  text-transform: uppercase;
+}
+
+.vz-head > b {
+  color: var(--text-2);
+  font: 900 16px/1 var(--font);
+}
+
+.vz-people-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vz-person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vz-person:first-child {
+  border-top: 0;
+}
+
+.vz-person.is-me .vz-person-name {
+  color: var(--amber);
+}
+
+.vz-person-name {
+  overflow: hidden;
+  font: 800 15px/1.2 var(--font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vz-person-name i {
+  color: var(--text-3);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.vz-cup-ico {
+  display: inline-grid;
+  vertical-align: -2px;
+  color: var(--amber);
+}
+
+.vz-cup-ico svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vz-st {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 800 10.5px/1.2 var(--font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.vz-st.is-free {
+  color: var(--ok);
+  background: rgba(95, 212, 138, 0.12);
+}
+
+.vz-st.is-queue {
+  color: var(--amber);
+  background: rgba(245, 184, 51, 0.14);
+}
+
+.vz-st.is-play {
+  color: #fff;
+  background: rgba(200, 16, 46, 0.55);
+}
+
+.vz-st.is-lobby {
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.vz-call {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.vz-foot {
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font: 500 11.5px/1.35 var(--font);
+}
+
+/* the evening's table */
+.vz-tlist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vz-trow {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto 36px 46px 34px;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  font: 700 13.5px/1.2 var(--font);
+}
+
+.vz-trow.is-head {
+  min-height: 26px;
+  border-top: 0;
+  color: var(--text-3);
+  font: 800 9.5px/1 var(--font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.vz-trow.is-head > span:last-child,
+.vz-tpts {
+  text-align: right;
+}
+
+.vz-trow.is-me {
+  background: rgba(245, 184, 51, 0.1);
+  outline: 1px solid rgba(245, 184, 51, 0.6);
+  outline-offset: -1px;
+}
+
+.vz-trow.is-out {
+  opacity: 0.62;
+}
+
+.vz-tpos {
+  color: var(--text-3);
+  font: italic 900 15px/1 var(--font);
+}
+
+.vz-trow:not(.is-out):nth-child(-n + 4) .vz-tpos {
+  color: var(--amber);
+}
+
+.vz-tname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vz-tform {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.vz-tform .ol-form-chip {
+  width: 16px;
+  height: 16px;
+  font-size: 9.5px;
+}
+
+.vz-tn,
+.vz-tgd {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.vz-tpts {
+  font: italic 900 18px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.vz-cut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  color: var(--amber);
+  font: 800 9.5px/1 var(--font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.vz-cut::before,
+.vz-cut::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(245, 184, 51, 0.6), transparent);
+}
+
+.vz-cut span {
+  order: 0;
+}
+
+.vz-cut.is-min {
+  color: var(--text-3);
+}
+
+/* the cup bracket */
+.vz-bgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.vz-bgrid.is-final-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.vz-bcol {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vz-bcol-h {
+  color: var(--text-3);
+  font: 800 10px/1 var(--font);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.vz-bcard {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(4, 12, 29, 0.55);
+}
+
+.vz-bcard.is-final {
+  border-color: rgba(245, 184, 51, 0.7);
+  box-shadow: 0 0 18px rgba(245, 184, 51, 0.14);
+}
+
+.vz-bcard header {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2);
+  font: 800 10px/1.1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.vz-bcard.is-final header {
+  color: var(--amber);
+}
+
+.vz-bst.is-live {
+  color: #ff8a9b;
+}
+
+.vz-bst.is-called {
+  color: var(--amber);
+}
+
+.vz-bside {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  font: 700 13.5px/1.2 var(--font);
+}
+
+.vz-bname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vz-bname i {
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+.vz-bside b {
+  font: italic 900 15px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.vz-bside.is-won {
+  color: #fff;
+  background: rgba(95, 212, 138, 0.1);
+}
+
+.vz-bside.is-won b {
+  color: var(--ok);
+}
+
+.vz-bside.is-lost {
+  opacity: 0.55;
+}
+
+.vz-bside.is-me .vz-bname {
+  color: var(--amber);
+}
+
+.vz-draw-tag {
+  color: var(--amber) !important;
+  animation: vzPulse 0.8s ease-in-out infinite;
+}
+
+/* the draw: the names land one by one */
+.vz-bracket.is-drawing .vz-bcard.is-sf1 .vz-bside,
+.vz-bracket.is-drawing .vz-bcard.is-sf2 .vz-bside {
+  animation: vzDraw 0.7s var(--ease-out) both;
+}
+
+.vz-bracket.is-drawing .vz-bcard.is-sf1 .vz-bside:nth-of-type(1) {
+  animation-delay: 0.6s;
+}
+
+.vz-bracket.is-drawing .vz-bcard.is-sf1 .vz-bside:nth-of-type(2) {
+  animation-delay: 1.6s;
+}
+
+.vz-bracket.is-drawing .vz-bcard.is-sf2 .vz-bside:nth-of-type(1) {
+  animation-delay: 2.6s;
+}
+
+.vz-bracket.is-drawing .vz-bcard.is-sf2 .vz-bside:nth-of-type(2) {
+  animation-delay: 3.6s;
+}
+
+@keyframes vzDraw {
+  0% {
+    opacity: 0;
+    transform: translateY(-14px) scale(1.15);
+    background: rgba(245, 184, 51, 0.5);
+  }
+  60% {
+    opacity: 1;
+    transform: none;
+    background: rgba(245, 184, 51, 0.35);
+  }
+}
+
+/* rules */
+.vz-rules {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(6, 19, 43, 0.7);
+  color: var(--text-2);
+}
+
+.vz-rules summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font: 800 12px/1 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  list-style: none;
+}
+
+.vz-rules summary::-webkit-details-marker {
+  display: none;
+}
+
+.vz-rules summary svg {
+  width: 16px;
+  height: 16px;
+  color: var(--amber);
+}
+
+.vz-rules ul {
+  margin: 10px 0 2px;
+  padding-left: 18px;
+  font: 500 12.5px/1.45 var(--font);
+}
+
+.vz-tabs {
+  align-self: stretch;
+}
+
+.vz-tabs .ol-tab {
+  flex: 1;
+  justify-content: center;
+}
+
+/* the room lobby of a Strefa match */
+.vz-room-head .vz-room-vs {
+  display: block;
+  margin: 8px 0 4px;
+  font: italic 900 24px/1.1 var(--font);
+  text-transform: uppercase;
+}
+
+.vz-room-vs i {
+  color: var(--amber);
+  font-size: 0.65em;
+}
+
+.vz-fixed-list {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 8px;
+  padding: 0;
+  list-style: none;
+  font: 700 14px/1.3 var(--font);
+}
+
+.vz-fixed-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vz-fixed-list svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--amber);
+}
+
+/* --- narrow / short screens: the shell scrolls; two columns while they fit */
+@media (max-width: 860px), (max-height: 560px) {
+  .vz-body {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 10px;
+    padding: 8px max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+  }
+  .vz-card {
+    padding: 10px 12px;
+  }
+  .vz-play {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .vz-play-ico {
+    display: none;
+  }
+  .vz-go {
+    width: 100%;
+    justify-content: center;
+  }
+  .vz-challenge {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .vz-ch-ico {
+    display: none;
+  }
+  .vz-closed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vz-closed-ico {
+    display: none;
+  }
+  .vz-trow {
+    grid-template-columns: 22px minmax(0, 1fr) 34px 42px 30px;
+  }
+  .vz-tform,
+  .vz-trow.is-head > span:nth-child(3) {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  .vz-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* phone in landscape: the screen holds still, each column scrolls */
+@media (max-height: 540px) and (orientation: landscape) {
+  .vz-body {
+    overflow: hidden;
+    padding-top: 6px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+  .vz-main,
+  .vz-side {
+    gap: 8px;
+  }
+  .vz-me {
+    gap: 6px;
+  }
+  .vz-nick {
+    padding: 3px 3px 3px 8px;
+  }
+  .vz-nick .ol-text-input {
+    height: 32px;
+    font-size: 15px;
+  }
+  .vz-code {
+    padding: 3px 10px;
+  }
+  .vz-code b {
+    font-size: 16px;
+  }
+  .vz-card-title {
+    font-size: 17px;
+  }
+  .vz-card-sub {
+    font-size: 11.5px;
+  }
+  .vz-go {
+    min-height: 44px;
+  }
+  .vz-person {
+    min-height: 38px;
+  }
+  .vz-tie-vs {
+    font-size: 22px;
+  }
+  .vz-champ-name {
+    font-size: 24px;
+  }
+  .vz-champ-cup {
+    width: 46px;
+    height: 46px;
+  }
+  .vz-champ-cup svg {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+/* the same screen drawn again (onlineScreen.js render): no entrance animations, only the live ones */
+.ol-shell.is-steady,
+.ol-shell.is-steady .vz-card,
+.ol-shell.is-steady .ol-board,
+.ol-shell.is-steady .ol-pod,
+.ol-shell.is-steady .ol-mode,
+.ol-shell.is-steady .ol-live,
+.ol-shell.is-steady .ol-bench,
+.ol-shell.is-steady .ol-panel,
+.ol-shell.is-steady .ol-slot,
+.ol-shell.is-steady .ol-code-tiles span,
+.ol-shell.is-steady .fx-next {
+  animation: none;
+}
+
+.ol-shell.is-steady .vz-challenge {
+  animation: vzPulse 1.6s ease-in-out infinite;
+}
+
+.ol-shell.is-steady .vz-tie {
+  animation: vzPulse 1.8s ease-in-out infinite;
+}
+
+.ol-shell.is-steady .vz-champ-cup {
+  animation: vzCup 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vz-challenge,
+  .vz-tie,
+  .vz-champ-cup,
+  .vz-draw-tag,
+  .vz-bracket.is-drawing .vz-bside {
+    animation: none !important;
+  }
+}

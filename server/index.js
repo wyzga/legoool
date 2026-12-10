@@ -18,6 +18,7 @@ import { History } from './history.js';
 import { MatchStats } from './matchStats.js';
 import { StatsBook } from './statsBook.js';
 import { lookupGeo, geoSource } from './geo.js';
+import { Venue } from './venue.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -67,7 +68,7 @@ const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
 const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
 const MAX_BUFFERED = 1.5 * 1024 * 1024; // bytes queued for one socket (room.js has the same cap)
 const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
-const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close']);
+const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close', 'venue_join', 'venue_queue', 'venue_challenge', 'venue_answer', 'venue_leave']);
 // Browsers send Origin: only the game's own pages may open a socket (other tools send none)
 const ALLOWED_ORIGINS = new Set([
   'https://web.wyzga.com',
@@ -253,6 +254,14 @@ function onRoomResult({ room, quit }) {
     })
   );
   rankingCache = null; // the RANKING tab shows the new result at once
+  // STREFA: the evening's table / the cup (venue.js)
+  if (room.venue) {
+    try {
+      venue.onResult(room, { quit, score: eng?.score, shootout: eng?.shootout?.winner || null, winner: rs === 1 ? 'red' : rs === 0 ? 'blue' : null });
+    } catch (err) {
+      console.warn('[venue] result failed:', err?.message || err);
+    }
+  }
 }
 
 /** Reputation and RANKING for a finished quick match; the new ratings ({ red, blue }) or null. */
@@ -408,6 +417,79 @@ function pairQuickQueue(now = Date.now()) {
   }
 }
 
+// ---------------------------------------------------------------- STREFA (venue.js)
+/** Seat two Strefa players in a new room (a: red, b: blue); the room or null (no room free). */
+function venueRoom(a, b, info) {
+  if (rooms.size >= MAX_ROOMS) return null;
+  for (const p of [a, b]) {
+    removeFromQueue(p.ws);
+    if (leaveWaitLine(p.ws)) tellWaitLine();
+    leaveSeat(p.ws);
+  }
+  const code = generateRoomCode();
+  const room = new MatchRoom({ code, roster, isQuickMatch: false, venue: info, onEmpty: (c) => rooms.delete(c), onResult: onRoomResult, onStart: onRoomStart, book });
+  rooms.set(code, room);
+  const sa = room.addPlayer({ ws: a.ws, name: a.name, preferredTeam: 'red', rep: seatRep(a.ws) });
+  const sb = room.addPlayer({ ws: b.ws, name: b.name, preferredTeam: 'blue', rep: seatRep(b.ws) });
+  a.ws._ctx = { room, team: 'red', token: sa.token };
+  b.ws._ctx = { room, team: 'blue', token: sb.token };
+  for (const [p, slot, team] of [[a, sa, 'red'], [b, sb, 'blue']]) {
+    sendJson(p.ws, { type: 'room_joined', code, team, token: slot.token, lobby: room.getLobbySnapshot() });
+  }
+  return room;
+}
+
+const venue = new Venue({
+  dir: stateDir,
+  send: sendJson,
+  seatOf,
+  createRoom: venueRoom,
+  getRoom: (code) => (code && rooms.get(code)) || null,
+  closeRoom: (room, reason) => {
+    room.closeForVenue(reason);
+    rooms.delete(room.code);
+  },
+});
+
+/** The admin's key for /venue-admin (scripts/strefa.mjs reads it from the state directory). */
+const venueKey = (() => {
+  if (process.env.HWG_VENUE_KEY) return process.env.HWG_VENUE_KEY;
+  if (!stateDir) return null;
+  const file = path.join(stateDir, 'venue-admin.key');
+  try {
+    return fs.readFileSync(file, 'utf8').trim();
+  } catch {
+    const key = crypto.randomBytes(24).toString('hex');
+    try {
+      fs.writeFileSync(file, key, { mode: 0o600 });
+      return key;
+    } catch {
+      return null;
+    }
+  }
+})();
+
+/** /venue-admin?key=…&cmd=… (127.0.0.1 only; nginx passes only /ws and /ws-health): open, close, cup, wo, replay, undo, token, name, status. */
+function venueAdmin(req, q) {
+  const addr = req.socket?.remoteAddress || '';
+  const local = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  if (!local || req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || !venueKey) return null;
+  const key = q.get('key') || '';
+  if (key.length !== venueKey.length || !crypto.timingSafeEqual(Buffer.from(key), Buffer.from(venueKey))) return null;
+  const cmd = q.get('cmd') || 'status';
+  let r = { ok: true };
+  if (cmd === 'open') r = venue.open({ keep: q.get('keep') === '1' });
+  else if (cmd === 'close') r = venue.close();
+  else if (cmd === 'cup') r = venue.startCup();
+  else if (cmd === 'wo') r = venue.walkover(q.get('tie') || '', q.get('win') || '');
+  else if (cmd === 'replay') r = venue.replay(q.get('tie') || '');
+  else if (cmd === 'undo') r = venue.undoGame(q.get('id') || '');
+  else if (cmd === 'token') r = venue.newToken();
+  else if (cmd === 'name') r = venue.setName(q.get('v') || '');
+  else if (cmd !== 'status') r = { ok: false, error: `Nieznane polecenie: ${cmd}` };
+  return { ...r, status: venue.status() };
+}
+
 /** Matches being played and players connected to a room right now. */
 function hosted() {
   let matches = 0;
@@ -516,6 +598,12 @@ function statsSnapshot() {
 
 const server = http.createServer((req, res) => {
   const [url, query = ''] = (req.url || '/').split('?');
+  if (url === '/venue-admin') {
+    const out = query.length < 600 ? venueAdmin(req, new URLSearchParams(query)) : null;
+    res.writeHead(out ? 200 : 404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(out ? JSON.stringify(out, null, 1) : '{}');
+    return;
+  }
   if (url === '/health' || url.endsWith('/health')) {
     // a page's "I am here" beat rides on the health address (the one HTTP path nginx passes on)
     const q = query && query.length < 400 ? new URLSearchParams(query) : null;
@@ -670,6 +758,7 @@ wss.on('connection', (ws, req) => {
     removeFromQueue(ws);
     if (leaveWaitLine(ws)) tellWaitLine();
     padLinks.dropSocket(ws);
+    venue.leave(ws);
     const seat = seatOf(ws);
     if (seat) seat.room.handleDisconnect(seat.team);
     ws._ctx = null;
@@ -865,6 +954,39 @@ function handleMessage(ws, msg, now, admitted = false) {
       if (rep.hasNotice(ws._dev)) sendRecord(ws, true); // just walked out of a quick match: say what it costs
       return;
 
+    // --- STREFA (venue.js): the hidden lobby of one venue
+    case 'venue_join': {
+      if (joinBlocked(ws._ip, now)) {
+        sendJson(ws, { type: 'error', code: 'TOO_MANY_ATTEMPTS', message: 'Za dużo prób. Odczekaj minutę.' });
+        return;
+      }
+      devOf(ws);
+      const name = cleanName(msg.name);
+      if (name) ws._name = name;
+      if (!venue.join(ws, wireText(msg.token, 40), name || ws._name || null)) noteJoinFail(ws._ip, now);
+      return;
+    }
+
+    case 'venue_leave':
+      venue.leave(ws);
+      return;
+
+    case 'venue_queue':
+      if (msg.on === true) {
+        removeFromQueue(ws);
+        if (leaveWaitLine(ws)) tellWaitLine();
+      }
+      venue.queue(ws, msg.on === true);
+      return;
+
+    case 'venue_challenge':
+      venue.challenge(ws, msg.to ? wireText(msg.to, 12) : null);
+      return;
+
+    case 'venue_answer':
+      venue.answer(ws, wireText(msg.from, 12), msg.ok === true);
+      return;
+
     // --- Telefon jako pad (padLink.js)
     case 'pad_host':
       if (!padLinks.host(ws, msg)) sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
@@ -926,6 +1048,11 @@ const heartbeatTimer = setInterval(() => {
 // after MATCHMAKING.ANY_MS (matchmaking.js): re-check the queue now and then
 const queueTimer = setInterval(() => {
   if (quickQueue.length >= 2) pairQuickQueue();
+  try {
+    venue.tick();
+  } catch (err) {
+    console.warn('[venue] tick failed:', err?.message || err);
+  }
 }, 2000);
 
 // The waiting line moves as places free (a match ends, a player leaves, a held seat times out)
@@ -955,6 +1082,7 @@ function shutdown() {
   matchStats.dispose();
   clearInterval(bookTimer);
   book.dispose(); // open sessions end here; saved for the next process
+  venue.dispose(); // the evening's table and cup survive the restart
   for (const room of rooms.values()) room.dispose();
   for (const ws of wss.clients) {
     try {

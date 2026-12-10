@@ -23,11 +23,14 @@ import { serverText } from '../net/onlineClient.js';
 import { openLegal } from './legalPanel.js';
 import { healthUrl } from '../net/presence.js';
 import { isOffensiveName } from '../net/nameFilter.js';
+import { renderVenue, venueTitle, tieLeft, TIE_LABELS } from './venueView.js';
 
 const RANKING_MS = 30_000; // the RANKING tab refreshes this often while it is open
 const LIVE_MS = 10_000; // the hub's NA ŻYWO numbers (the server's public /health) while it is open
 
 const NICK_KEY = 'r22_online_nick';
+// the screen's scrolling boxes (kept when the same screen is drawn again)
+const SCROLLERS = ['.ol-shell', '.ol-modes', '.vz-main', '.vz-side', '.ol-center'];
 
 const mmss = (sec) => {
   const s = Math.max(0, Math.ceil(sec));
@@ -74,6 +77,19 @@ export class OnlineScreen {
     this._padKey = null; // pad focus that survives re-renders: 'action|val' or 'field|name'
     this.notice = null; // { strikes, cooldownSec }: just walked out of a quick match (reputation.js)
     this._cdTimer = null; // the quick-match break counting down
+    // STREFA (server/venue.js, ui/venueView.js): opened with ?s=TOKEN, the hub is the venue's lobby
+    this.venueToken = null;
+    this.venue = null; // the server's last venue message
+    this.venueAt = 0; // when it came (the cup call's countdown runs on the page)
+    this.venueSide = null; // 'table' | 'cup' (the side panel's tab; null: the cup once there is one)
+    this.venueNote = '';
+    this.venueDrawing = false;
+    this._drawSeen = 0;
+    this._vzTimer = null;
+    this._vzNoteTimer = null;
+    this._vzNickTimer = null;
+    this._vzAlerted = '';
+    this._vzDrawTimer = null;
 
     let savedNick = '';
     try {
@@ -101,7 +117,8 @@ export class OnlineScreen {
     this.el.addEventListener('error', this._onImgError, true);
   }
 
-  show({ autoJoinCode = null } = {}) {
+  show({ autoJoinCode = null, venueToken = null } = {}) {
+    if (venueToken) this.venueToken = String(venueToken).slice(0, 40);
     this.visible = true;
     this.errorMsg = '';
     this.el.classList.remove('hidden');
@@ -113,6 +130,11 @@ export class OnlineScreen {
     });
     this.client.setKeepAlive?.(true); // keeps retrying while the screen is open
     this._startLive();
+    if (this.venueToken) {
+      this.client.venueJoin(this.venueToken, this._wireNick()).catch(() => {
+        /* the connection error is shown already; the client asks in again once connected */
+      });
+    }
     if (autoJoinCode) {
       this.joinCodeInput = String(autoJoinCode).trim().toUpperCase().slice(0, 6);
       this.client.joinRoom(this.joinCodeInput, this._wireNick()).catch((err) => {
@@ -124,6 +146,8 @@ export class OnlineScreen {
   hide() {
     this.visible = false;
     this._stopCooldownTick();
+    clearInterval(this._vzTimer);
+    this._vzTimer = null;
     this._stopLive();
     this.el.classList.add('hidden');
     this.client.setKeepAlive?.(false);
@@ -434,6 +458,102 @@ export class OnlineScreen {
     this.render();
   }
 
+  // ---- STREFA
+  /** The server's venue message (server/venue.js viewFor). */
+  setVenue(msg) {
+    if (!this.venueToken) return;
+    if (!msg?.ok) {
+      // a wrong or old link: the ordinary online hub, with a word why
+      this.venueToken = null;
+      this.venue = null;
+      this.client.venueLeave?.();
+      this._dropVenueParam();
+      this.setError(t('Ten link do Strefy jest nieaktywny. Zeskanuj aktualny kod QR w lokalu.'));
+      return;
+    }
+    const prev = this.venue;
+    this.venue = msg;
+    this.venueAt = Date.now();
+    const drawnAt = msg.cup?.drawnAt || 0;
+    if (drawnAt && drawnAt !== this._drawSeen) {
+      // the cup was just drawn: show the bracket with the draw (once)
+      const fresh = this._drawSeen === 0 ? prev && !prev.cup : true;
+      this._drawSeen = drawnAt;
+      this.venueSide = null;
+      if (fresh) {
+        this.venueDrawing = true;
+        clearTimeout(this._vzDrawTimer);
+        this._vzDrawTimer = setTimeout(() => {
+          this.venueDrawing = false;
+          if (this.visible && this.view === 'hub') this.render();
+        }, 6500);
+      }
+    }
+    // a challenge or a cup call: a buzz on a phone in the pocket
+    const alert = `${(msg.incoming || []).map((c) => c.id).join(',')}|${msg.myTie ? `${msg.myTie.id}${msg.myTie.status}` : ''}`;
+    if (alert !== this._vzAlerted) {
+      const grew = (msg.incoming?.length || 0) > (prev?.incoming?.length || 0) || (msg.myTie && !prev?.myTie);
+      this._vzAlerted = alert;
+      if (grew) {
+        try {
+          navigator.vibrate?.([180, 90, 180]);
+        } catch {
+          /* no vibration */
+        }
+      }
+    }
+    if (this.visible && this.view === 'hub') this.render();
+  }
+
+  setVenueNote({ key, name } = {}) {
+    const who = name || t('Rywal');
+    this.venueNote =
+      key === 'declined'
+        ? t('{name} nie przyjmuje wyzwania.', { name: who })
+        : key === 'busy'
+          ? t('{name} jest teraz zajęty.', { name: who })
+          : key === 'cup'
+            ? t('Grasz w pucharze: czekaj na wezwanie na swój mecz.')
+            : key === 'alone'
+              ? t('Rywal wyszedł z szatni. Poszukaj kolejnego meczu.')
+              : '';
+    clearTimeout(this._vzNoteTimer);
+    this._vzNoteTimer = setTimeout(() => {
+      this.venueNote = '';
+      if (this.visible && this.view === 'hub') this.render();
+    }, 5000);
+    if (this.visible && this.view === 'hub') this.render();
+  }
+
+  /** The Strefa was closed for good on this page: the link's ?s= goes from the address bar. */
+  _dropVenueParam() {
+    try {
+      const u = new URL(window.location.href);
+      if (u.searchParams.has('s')) {
+        u.searchParams.delete('s');
+        window.history.replaceState(window.history.state, '', u.toString());
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  _syncVenueTick() {
+    const ticking = Boolean(this.visible && this.venueToken && this.view === 'hub' && this.venue?.myTie?.leftSec != null && !this.venue.myTie.here);
+    if (!ticking) {
+      clearInterval(this._vzTimer);
+      this._vzTimer = null;
+      return;
+    }
+    if (this._vzTimer) return;
+    this._vzTimer = setInterval(() => {
+      const el = this.el.querySelector('[data-vz-left]');
+      const left = tieLeft(this.venue, this.venueAt);
+      if (!el || left == null) return this._syncVenueTick();
+      el.textContent = mmss(left);
+    }, 1000);
+  }
+
   setLobby(lobby) {
     this.lobby = lobby;
     this.queued = false;
@@ -467,6 +587,10 @@ export class OnlineScreen {
     } catch {
       /* ignore */
     }
+    if (this.venueToken) {
+      clearTimeout(this._vzNickTimer);
+      this._vzNickTimer = setTimeout(() => this.client.venueJoin(this.venueToken, this._wireNick()).catch(() => {}), 700);
+    }
   }
 
   _randomWislaSquad() {
@@ -497,6 +621,10 @@ export class OnlineScreen {
       return;
     }
     if (action === 'back') {
+      if (this.venueToken) {
+        this.client.venueQueue(false);
+        this.client.venueLeave();
+      }
       this.client.cancelWait?.();
       this.waitLine = null;
       this.client.cancelQueue();
@@ -505,6 +633,12 @@ export class OnlineScreen {
       this.view = 'hub';
       this.queued = false;
       this.onBack?.();
+      return;
+    }
+
+    // ---- STREFA
+    if (action.startsWith('v-')) {
+      this._venueAction(action, btn.dataset.val || '');
       return;
     }
 
@@ -643,6 +777,26 @@ export class OnlineScreen {
     }
   }
 
+  _venueAction(action, val) {
+    this.errorMsg = '';
+    if (action === 'v-queue') this.client.venueQueue(true);
+    else if (action === 'v-cancel') this.client.venueQueue(false);
+    else if (action === 'v-challenge' && val) this.client.venueChallenge(val);
+    else if (action === 'v-uncall') this.client.venueChallenge(null);
+    else if (action === 'v-accept' && val) this.client.venueAnswer(val, true);
+    else if (action === 'v-decline' && val) this.client.venueAnswer(val, false);
+    else if (action === 'v-side') {
+      this.venueSide = val === 'cup' ? 'cup' : 'table';
+      this.render();
+    } else if (action === 'v-normal') {
+      this.client.venueLeave();
+      this.venueToken = null;
+      this.venue = null;
+      this._dropVenueParam();
+      this.render();
+    }
+  }
+
   _onInput(e) {
     const t = e.target;
     if (t.dataset.field === 'nick') {
@@ -685,10 +839,16 @@ export class OnlineScreen {
     const caret = focusField && typeof active.selectionStart === 'number' ? active.selectionStart : null;
 
     const inLobby = this.view === 'lobby' && this.lobby;
+    // the same screen drawn again (a Strefa update, a lobby change, the ranking): no entrance animations
+    // again (they would flash on every update) and the scrolled lists stay where they were
+    const viewKey = `${inLobby ? `lobby:${this.lobby.code}` : this.venueToken ? `venue:${this.venue ? (this.venue.open ? 'open' : 'closed') : 'wait'}` : `hub:${this.tab}`}`;
+    const steady = this._viewKey === viewKey;
+    this._viewKey = viewKey;
+    const scrolls = steady ? SCROLLERS.map((sel) => this.el.querySelector(sel)?.scrollTop || 0) : null;
     this.el.innerHTML = `
-      <div class="ol-shell ${inLobby ? 'is-lobby' : 'is-hub'}">
+      <div class="ol-shell ${inLobby ? 'is-lobby' : 'is-hub'}${steady ? ' is-steady' : ''}">
         ${this._renderTop(inLobby)}
-        ${inLobby ? this._renderLobby() : this._renderHub()}
+        ${inLobby ? this._renderLobby() : this.venueToken ? this._renderVenue() : this._renderHub()}
       </div>
     `;
 
@@ -699,8 +859,28 @@ export class OnlineScreen {
         if (caret != null && typeof el.setSelectionRange === 'function') el.setSelectionRange(caret, caret);
       }
     }
+    if (scrolls) {
+      SCROLLERS.forEach((sel, i) => {
+        const el = scrolls[i] ? this.el.querySelector(sel) : null;
+        if (el) el.scrollTop = scrolls[i];
+      });
+    }
     this._applyPadFocus();
     this._syncCooldownTick();
+    this._syncVenueTick();
+  }
+
+  _renderVenue() {
+    return renderVenue(this.venue, {
+      nick: this.nick,
+      nickBad: isOffensiveName(this.nick),
+      connected: this.connected,
+      errorHtml: this._errorHtml(),
+      note: this.venueNote,
+      side: this.venueSide,
+      drawing: this.venueDrawing,
+      receivedAt: this.venueAt,
+    });
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -813,18 +993,19 @@ export class OnlineScreen {
   }
 
   _renderTop(inLobby) {
-    const roomChip = inLobby
+    const roomChip = inLobby && !this.lobby.venue
       ? `<div class="fx-chip ol-room-chip"><i>${t('Pokój')}</i><b>${escapeHtml(this.lobby.code)}</b></div>
          <button type="button" class="fx-btn ol-copy-btn ${this.copied ? 'is-done' : ''}" data-action="copy-link">
            ${icon(this.copied ? 'check' : 'globe')}<span>${this.copied ? t('Skopiowano') : t('Kopiuj link')}</span>
          </button>`
       : '';
+    const vt = this.venueToken ? venueTitle(this.venue?.name) : null;
     return `
-      <header class="fx-top ol-top">
+      <header class="fx-top ol-top${vt ? ' is-venue' : ''}">
         <span class="fx-top-crest">${WISLA_CREST_IMG}</span>
         <div class="fx-title">
-          <span class="fx-kicker">${t('1 na 1 · przez internet')}</span>
-          <h1 class="fx-h1">${t('Gra online')}</h1>
+          <span class="fx-kicker">${vt ? escapeHtml(vt.kicker) : t('1 na 1 · przez internet')}</span>
+          <h1 class="fx-h1">${vt ? escapeHtml(vt.h1) : t('Gra online')}</h1>
         </div>
         <div class="fx-chips">
           ${roomChip}
@@ -1168,27 +1349,45 @@ export class OnlineScreen {
         : t('Obaj gracze w pokoju. Kliknij „Gotowy do gry”, gdy skończysz wybierać.');
     }
 
+    // STREFA: no code to share; a counted (table / cup) match has its settings fixed
+    const vz = l.venue || null;
+    const vzKind = vz ? (vz.kind === 'cup' ? `${t('Puchar Strefy')} · ${TIE_LABELS()[vz.tie] || ''}` : vz.kind === 'league' ? t('Mecz do tabeli Strefy') : t('Mecz towarzyski w Strefie')) : '';
+    const vzFixed = vz?.locked
+      ? `<div class="ol-panel vz-fixed">
+          <div class="ol-panel-head"><span class="fx-next-kicker">${t('Ustawienia meczu')}</span><b>${t('Takie same dla wszystkich')}</b></div>
+          <ul class="vz-fixed-list">
+            <li>${icon('clock')}<span>${t('2 × 2 min')}</span></li>
+            <li>${icon('shirt')}<span>${t('Obaj gracie Wisłą (gość w strojach wyjazdowych)')}</span></li>
+            <li>${icon('ball')}<span>${t('Remis: rzuty karne')}</span></li>
+            ${vz.kind === 'cup' ? `<li>${icon('trophy')}<span>${t('Bez rewanżu: zwycięzca idzie dalej')}</span></li>` : ''}
+          </ul>
+          <p class="ol-note">${t('Wybierz szóstkę i kliknij „Gotowy do gry”.')}${vz.kind === 'cup' ? ` ${t('Kto nie będzie gotowy w 3 minuty, przegrywa walkowerem.')}` : ''}</p>
+        </div>`
+      : '';
     return `
-      <div class="ol-body ol-lobby-body">
+      <div class="ol-body ol-lobby-body${vz ? ' is-venue' : ''}">
         ${this._renderBench('red', l.red, { isMe: myTeam === 'red' })}
         <section class="ol-center" aria-label="${t('Pokój meczowy')}">
           ${this._errorHtml()}
-          <div class="ol-code-block">
-            <span class="fx-next-kicker">${t('Kod pokoju')}</span>
-            <div class="ol-code-tiles" aria-label="${t('Kod pokoju {code}', { code: escapeHtml(l.code) })}">${codeChars}</div>
+          <div class="ol-code-block${vz ? ' vz-room-head' : ''}">
+            <span class="fx-next-kicker">${vz ? escapeHtml(vzKind) : t('Kod pokoju')}</span>
+            ${vz ? `<b class="vz-room-vs">${escapeHtml(serverText(l.red?.name) || '')} <i>vs</i> ${escapeHtml(serverText(l.blue?.name) || '')}</b>` : `<div class="ol-code-tiles" aria-label="${t('Kod pokoju {code}', { code: escapeHtml(l.code) })}">${codeChars}</div>`}
             ${
               this.countdownSec > 0
                 ? `<div class="ol-countdown" aria-live="assertive"><span>${t('Start za')}</span><b>${this.countdownSec}</b></div>`
-                : isHost
+                : isHost && !vz
                   ? `<p class="ol-note">${t('Link z kodem otwiera pokój od razu, także na telefonie.')}</p>`
                   : ''
             }
           </div>
-          <div class="ol-panel">
+          ${
+            vzFixed ||
+            `<div class="ol-panel">
             <div class="ol-panel-head"><span class="fx-next-kicker">${t('Ustawienia meczu')}</span></div>
             ${settingsHtml}
           </div>
-          <div class="ol-panel ol-pick">${pickHtml}</div>
+          <div class="ol-panel ol-pick">${pickHtml}</div>`
+          }
         </section>
         ${this._renderBench('blue', l.blue, { club: blueClub, isMe: myTeam === 'blue' })}
       </div>

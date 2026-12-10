@@ -2200,6 +2200,8 @@ async function bootstrap() {
       matchHud.setMatchContext({
         online: {
           quick: Boolean(onlineScreen?.lobby?.isQuickMatch),
+          cup: onlineScreen?.lobby?.venue?.kind === 'cup', // STREFA's cup: played once, no rematch
+          venue: Boolean(onlineScreen?.lobby?.venue), // STREFA: the way out is back to the venue's lobby
           nicks: { red: msg.players?.red?.name || '', blue: msg.players?.blue?.name || '' },
         },
       });
@@ -2246,6 +2248,19 @@ async function bootstrap() {
       // the controller he plays with (quick-match pairing + what the rival sees): the last one he used
       getController: currentController,
       onRoomJoined: (m) => onlineScreen?.setLobby(m.lobby),
+      // STREFA (server/venue.js)
+      onVenue: (m) => onlineScreen?.setVenue(m),
+      onVenueNote: (m) => onlineScreen?.setVenueNote(m),
+      onRoomClosed: (m) => {
+        const reason = m?.reason;
+        if (onlineMatchActive) {
+          if (reason === 'settled') matchHud?.showToast(t('Organizator Strefy rozstrzygnął ten mecz.'), 3200);
+          return;
+        }
+        onlineScreen?.setLobby(null);
+        if (reason === 'settled') onlineScreen?.setError(t('Organizator Strefy rozstrzygnął albo przełożył ten mecz.'));
+        else if (reason === 'alone') onlineScreen?.setVenueNote({ key: 'alone' });
+      },
       onReconnected: (m) => {
         dcBannerEl?.classList.remove('is-on');
         if (m.status === 'playing') {
@@ -2480,7 +2495,11 @@ async function bootstrap() {
     setLoadingProgress(100);
     // Twierdza: the page went away during a fortress match -> it was lost; show the ladder with the reason
     const inviteRoomCode = new URLSearchParams(window.location.search).get('room');
-    if (inviteRoomCode) {
+    // STREFA: the QR code on a venue's tables (?s=TOKEN) opens its hidden lobby straight away
+    const venueToken = new URLSearchParams(window.location.search).get('s');
+    if (venueToken && /^[A-Za-z0-9]{6,40}$/.test(venueToken)) {
+      openOnlineHub({ venueToken });
+    } else if (inviteRoomCode) {
       openOnlineHub({ autoJoinCode: inviteRoomCode });
     } else if (fortressRun.resolvedForfeit) {
       const lost = fortressRun.resolvedForfeit;
