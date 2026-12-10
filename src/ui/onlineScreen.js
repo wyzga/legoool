@@ -11,6 +11,7 @@ import {
   escapeHtml,
   getOverallRating,
   getPlayerPortraitUrl,
+  getPositionMeta,
   getShirtNumber,
   getSurname,
   getTeamPortraitUrl,
@@ -30,7 +31,9 @@ const LIVE_MS = 10_000; // the hub's NA ŻYWO numbers (the server's public /heal
 
 const NICK_KEY = 'r22_online_nick';
 // the screen's scrolling boxes (kept when the same screen is drawn again)
-const SCROLLERS = ['.ol-shell', '.ol-modes', '.vz-main', '.vz-side', '.ol-center'];
+const SCROLLERS = ['.ol-shell', '.ol-modes', '.vz-main', '.vz-side', '.ol-center', '.ol-picker-list'];
+const ALL_PICKED = () => [true, true, true, true, true, true];
+const NONE_PICKED = () => [false, false, false, false, false, false];
 
 const mmss = (sec) => {
   const s = Math.max(0, Math.ceil(sec));
@@ -68,6 +71,9 @@ export class OnlineScreen {
     this.copied = false;
     this.countdownSec = 0;
     this.lobby = null;
+    this.pickSlot = null; // the bench place whose player list is open (0..5), null: closed
+    this._pickEnd = null; // performance.now() when the quick match's time to pick runs out
+    this._pickTick = null;
     this.connected = false;
     this.onlinePlayers = 0;
     this.waiting = 0; // players in the server's waiting line (shown only when there is one)
@@ -146,6 +152,8 @@ export class OnlineScreen {
   hide() {
     this.visible = false;
     this._stopCooldownTick();
+    clearInterval(this._pickTick);
+    this._pickTick = null;
     clearInterval(this._vzTimer);
     this._vzTimer = null;
     this._stopLive();
@@ -556,6 +564,8 @@ export class OnlineScreen {
 
   setLobby(lobby) {
     this.lobby = lobby;
+    this._pickEnd = lobby?.pickLeftMs != null ? performance.now() + lobby.pickLeftMs : null;
+    if (!this._canPick()) this.pickSlot = null;
     this.queued = false;
     this.waitLine = null;
     this.errorMsg = '';
@@ -596,6 +606,131 @@ export class OnlineScreen {
   _randomWislaSquad() {
     const picked = pickAutoSquads(this.roster, { randomize: true });
     return picked.red.slice(0, 6);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Choosing the six (Wisła only: a Twierdza club has exactly six). A place opens the list of the
+  // roster (keepers for the goal); a player already on the bench swaps places. The places not chosen
+  // are drawn by the server when the match starts (quick match: after PICK_SEC, room.js).
+  // ---------------------------------------------------------------------------------------------
+  _bySlug(slug) {
+    if (!this._slugIndex) {
+      const idx = new Map();
+      const add = (pl) => pl?.slug && !idx.has(pl.slug) && idx.set(pl.slug, pl);
+      this.roster.forEach(add);
+      CLUBS.forEach((c) => c.squad.forEach(add));
+      this._slugIndex = idx;
+    }
+    return this._slugIndex.get(slug) || null;
+  }
+
+  /** My six by slug and which places I chose (null: an older server that sends no slugs). */
+  _mySix() {
+    const me = this.lobby?.[this.client.team];
+    if (!me || !Array.isArray(me.slugs) || me.slugs.length < 6) return null;
+    return { slugs: me.slugs.slice(0, 6), picked: Array.isArray(me.picked) ? me.picked.slice(0, 6).map(Boolean) : ALL_PICKED() };
+  }
+
+  _canPick() {
+    const l = this.lobby;
+    if (!l || l.status !== 'lobby' || !this._mySix()) return false;
+    return !(this.client.team === 'blue' && l.settings?.blueClubId);
+  }
+
+  _sendSix(slugs, picked, extra = {}) {
+    const me = this.lobby?.[this.client.team];
+    if (me) {
+      me.slugs = slugs.slice(); // drawn at once; the server's lobby confirms it
+      me.picked = picked.slice();
+      me.ready = false;
+    }
+    this.client.updateLobby({ squad: slugs.map((slug) => ({ slug })), picked, ready: false, ...extra });
+  }
+
+  _pickPlayer(i, slug) {
+    const six = this._mySix();
+    if (!six || !this._bySlug(slug) || i < 0 || i > 5) return;
+    const { slugs, picked } = six;
+    const j = slugs.indexOf(slug);
+    if (j >= 0 && j !== i) {
+      [slugs[i], slugs[j]] = [slugs[j], slugs[i]];
+      [picked[i], picked[j]] = [picked[j], picked[i]];
+    } else {
+      slugs[i] = slug;
+    }
+    picked[i] = true;
+    this._sendSix(slugs, picked);
+    // the next place still to choose opens by itself (close the list to stop)
+    const next = picked.findIndex((p, k) => !p && k > i);
+    this.pickSlot = next >= 0 ? next : null;
+    if (this.pickSlot == null) this._padKey = `pick-slot|${i}`;
+    this.render();
+  }
+
+  _pickerHtml() {
+    const i = this.pickSlot;
+    const six = this._mySix();
+    if (i == null || !six) return '';
+    const team = this.client.team;
+    const roles = [t('BR'), t('OBR'), t('OBR'), t('POM'), t('POM'), t('NAP')];
+    const list = this.roster
+      .filter((p) => p?.slug && Boolean(p.isGK) === (i === 0))
+      .sort((a, b) => getOverallRating(b) - getOverallRating(a));
+    const items = list
+      .map((p) => {
+        const at = six.slugs.indexOf(p.slug);
+        const here = at === i && six.picked[i];
+        const onBench = at >= 0 && six.picked[at] && at !== i;
+        const src = getPlayerPortraitUrl(p, team);
+        const fb = getTeamPortraitUrl(p, team);
+        const pos = getPositionMeta(p.pos);
+        return `<button type="button" class="ol-pick-row${here ? ' is-here' : ''}${onBench ? ' is-taken' : ''}" data-action="pick-player" data-val="${escapeHtml(p.slug)}" aria-pressed="${here}">
+            <img class="ol-slot-portrait" src="${escapeHtml(src)}" alt="" data-fallback="${escapeHtml(fb)}" />
+            <span class="ol-slot-num">${escapeHtml(getShirtNumber(p))} · ${escapeHtml(pos.code)}</span>
+            <span class="ol-slot-name">${escapeHtml(getSurname(p))}</span>
+            <span class="ol-pick-tag">${here ? `${icon('check')}${t('Na tym miejscu')}` : onBench ? t('Na ławce: {role} (zamiana)', { role: roles[at] }) : ''}</span>
+            <span class="ol-slot-ovr">${getOverallRating(p)}</span>
+          </button>`;
+      })
+      .join('');
+    return `
+      <div class="ol-picker is-${team}" role="dialog" aria-modal="true" aria-label="${t('Wybierz zawodnika')}">
+        <div class="ol-picker-card">
+          <header class="ol-picker-head">
+            <div>
+              <span class="fx-next-kicker">${t('Miejsce {n} z 6', { n: i + 1 })} · ${roles[i]}</span>
+              <b>${i === 0 ? t('Wybierz bramkarza') : t('Wybierz zawodnika')}</b>
+            </div>
+            ${this._pickEnd != null ? `<span class="ol-pick-clock">${icon('clock')}<b data-pick-clock>${mmss(this._pickLeft())}</b></span>` : ''}
+            <button type="button" class="fx-btn ol-btn-sm ol-picker-close" data-action="pick-close" aria-label="${t('Zamknij')}">${icon('close')}</button>
+          </header>
+          <div class="ol-picker-list">${items}</div>
+        </div>
+      </div>`;
+  }
+
+  _pickLeft() {
+    return this._pickEnd == null ? 0 : Math.max(0, (this._pickEnd - performance.now()) / 1000);
+  }
+
+  /** The pick clock ticks on the page (the server's timer is the real one; the lobby re-sends what is left). */
+  _syncPickTick() {
+    const on = Boolean(this.visible && this.view === 'lobby' && this._pickEnd != null && this.lobby?.status === 'lobby');
+    if (!on) {
+      clearInterval(this._pickTick);
+      this._pickTick = null;
+      return;
+    }
+    if (this._pickTick) return;
+    this._pickTick = setInterval(() => {
+      const els = this.el.querySelectorAll('[data-pick-clock]');
+      if (!els.length || this._pickEnd == null) return this._syncPickTick();
+      const left = this._pickLeft();
+      els.forEach((el) => {
+        el.textContent = mmss(left);
+        el.closest('.ol-pick-clock')?.classList.toggle('is-low', left <= 10);
+      });
+    }, 250);
   }
 
   _inviteUrl(code) {
@@ -742,7 +877,28 @@ export class OnlineScreen {
 
     if (action === 'shuffle-squad' && this.lobby) {
       const squad = this._randomWislaSquad();
-      this.client.updateLobby({ squad, ...(this.client.team === 'blue' ? { blueClubId: null } : {}), ready: false });
+      this.pickSlot = null;
+      this.client.updateLobby({ squad, picked: ALL_PICKED(), ...(this.client.team === 'blue' ? { blueClubId: null } : {}), ready: false });
+      return;
+    }
+
+    if (action === 'pick-slot' && this._canPick()) {
+      const i = Number(btn.dataset.val);
+      this.pickSlot = i >= 0 && i <= 5 ? i : null;
+      this.render();
+      return;
+    }
+
+    if (action === 'pick-player' && this.pickSlot != null && this._canPick()) {
+      this._pickPlayer(this.pickSlot, btn.dataset.val || '');
+      return;
+    }
+
+    if (action === 'pick-close') {
+      const i = this.pickSlot;
+      this.pickSlot = null;
+      if (i != null) this._padKey = `pick-slot|${i}`;
+      this.render();
       return;
     }
 
@@ -812,12 +968,14 @@ export class OnlineScreen {
   }
 
   _pickClub(clubId) {
+    this.pickSlot = null;
     if (!clubId) {
-      this.client.updateLobby({ blueClubId: null, squad: this._randomWislaSquad(), ready: false });
+      // back to Wisła: six places to choose (the rest drawn at the start)
+      this.client.updateLobby({ blueClubId: null, squad: this._randomWislaSquad(), picked: NONE_PICKED(), ready: false });
       return;
     }
     const club = getClub(clubId);
-    if (club) this.client.updateLobby({ blueClubId: club.id, squad: club.squad.slice(0, 6), ready: false });
+    if (club) this.client.updateLobby({ blueClubId: club.id, squad: club.squad.slice(0, 6), picked: ALL_PICKED(), ready: false });
   }
 
   _onImgError(e) {
@@ -868,6 +1026,7 @@ export class OnlineScreen {
     this._applyPadFocus();
     this._syncCooldownTick();
     this._syncVenueTick();
+    this._syncPickTick();
   }
 
   _renderVenue() {
@@ -893,6 +1052,10 @@ export class OnlineScreen {
     const items = this._padItems();
     let cur = items.find((el) => this._keyOf(el) === this._padKey) || null;
 
+    if (nav.cancel && this.pickSlot != null) {
+      this.el.querySelector('[data-action="pick-close"]')?.click();
+      return;
+    }
     if (nav.cancel) {
       const back = this.waitLine
         ? this.el.querySelector('[data-action="cancel-wait"]')
@@ -929,7 +1092,9 @@ export class OnlineScreen {
   }
 
   _padItems() {
-    return Array.from(this.el.querySelectorAll('button[data-action]:not([disabled]), input[data-field]')).filter(
+    // the open player list is a dialog: the pad stays inside it
+    const root = this.el.querySelector('.ol-picker') || this.el;
+    return Array.from(root.querySelectorAll('button[data-action]:not([disabled]), input[data-field]')).filter(
       (el) => el.getClientRects().length > 0
     );
   }
@@ -942,6 +1107,8 @@ export class OnlineScreen {
   _padDefault(items) {
     const pick = (sel) => items.find((el) => el.matches(sel));
     return (
+      pick('.ol-pick-row.is-here') ||
+      pick('[data-action="pick-player"]') ||
       pick('[data-action="toggle-ready"]') ||
       pick('[data-action="cancel-wait"]') ||
       pick('[data-action="quick"], [data-action="cancel-queue"]') ||
@@ -1169,8 +1336,13 @@ export class OnlineScreen {
 
   _renderBench(team, slot, { club = null, isMe = false } = {}) {
     const roles = [t('BR'), t('OBR'), t('OBR'), t('POM'), t('POM'), t('NAP')];
-    const local = (slot?.squad || []).slice(0, 6).map((p) => this._lookupPlayer(p) || p);
-    const avg = local.length ? Math.round(local.reduce((a, p) => a + getOverallRating(p), 0) / local.length) : null;
+    const bySlug = Array.isArray(slot?.slugs) && slot.slugs.length >= 6 ? slot.slugs.slice(0, 6).map((s) => this._bySlug(s)) : null;
+    const local = (slot?.squad || []).slice(0, 6).map((p, i) => bySlug?.[i] || this._lookupPlayer(p) || p);
+    // a place not chosen yet is drawn when the match starts: "?" for both players
+    const chosen = (i) => !Array.isArray(slot?.picked) || Boolean(slot.picked[i]);
+    const known = local.filter((_, i) => chosen(i));
+    const avg = known.length ? Math.round(known.reduce((a, p) => a + getOverallRating(p), 0) / known.length) : null;
+    const canPick = isMe && this._canPick();
     const teamLabel = team === 'red' ? t('Czerwoni') : t('Niebiescy');
     const clubLabel = team === 'red' ? t('Wisła Kraków · domowe') : club ? club.name : t('Wisła Kraków · wyjazdowe');
     const crest = club
@@ -1181,10 +1353,25 @@ export class OnlineScreen {
     const rows = slot
       ? local
           .map((p, i) => {
+            const hit = canPick
+              ? `<button type="button" class="ol-slot-hit" data-action="pick-slot" data-val="${i}" aria-label="${t('Zmień: {role}', { role: roles[i] })}"></button>`
+              : '';
+            if (!chosen(i)) {
+              return `
+              <li class="ol-slot is-open ${i === 0 ? 'is-gk' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}">
+                ${hit}
+                <span class="ol-slot-role">${roles[i]}</span>
+                <span class="ol-slot-portrait ol-slot-q" aria-hidden="true">?</span>
+                <span class="ol-slot-num">${canPick ? t('Kliknij, aby wybrać') : ''}</span>
+                <span class="ol-slot-name">${t('Losowo')}</span>
+                <span class="ol-slot-ovr">–</span>
+              </li>`;
+            }
             const src = getPlayerPortraitUrl(p, team);
             const fb = getTeamPortraitUrl(p, team);
             return `
-              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}">
+              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}">
+                ${hit}
                 <span class="ol-slot-role">${roles[i]}</span>
                 <img class="ol-slot-portrait" src="${escapeHtml(src)}" alt="" data-fallback="${escapeHtml(fb)}" />
                 <span class="ol-slot-num">${escapeHtml(getShirtNumber(p))}</span>
@@ -1341,6 +1528,10 @@ export class OnlineScreen {
       statusIco = 'check';
       statusCls = 'is-ready';
       statusTxt = rival?.ready ? t('Obaj gotowi!') : t('Jesteś gotowy. Czekam na rywala…');
+    } else if (bothIn && this._canPick() && this._mySix()?.picked.some((p) => !p)) {
+      statusIco = 'shirt';
+      statusCls = 'is-ready';
+      statusTxt = t('Kliknij miejsce na swojej ławce i wybierz zawodnika. Miejsca bez wyboru dobierzemy losowo.');
     } else if (bothIn) {
       statusIco = 'check';
       statusCls = 'is-ready';
@@ -1394,14 +1585,21 @@ export class OnlineScreen {
 
       <footer class="ol-footer">
         <div class="draft-status-msg ${statusCls}" role="status" aria-live="polite">${icon(statusIco)}<span>${escapeHtml(statusTxt)}</span></div>
+        ${
+          this._pickEnd != null && l.status === 'lobby' && bothIn
+            ? `<div class="ol-pick-clock${this._pickLeft() <= 10 ? ' is-low' : ''}" title="${t('Potem mecz rusza sam, a miejsca bez wyboru dobieramy losowo.')}">${icon('clock')}<span>${t('Wybór składu')}</span><b data-pick-clock>${mmss(this._pickLeft())}</b></div>`
+            : ''
+        }
         <button type="button" class="start-match-cta ol-ready-cta${me?.ready ? ' is-armed' : bothIn ? ' is-ready' : ''}" data-action="toggle-ready" ${bothIn ? '' : 'disabled'}>
           ${me?.ready ? `${icon('check')}<span>${t('Gotowy')}<span class="ol-cta-extra"> · ${t('cofnij')}</span></span>` : `<span>${t('Gotowy do gry')}</span>`}
         </button>
       </footer>
+      ${this._pickerHtml()}
     `;
   }
 
   dispose() {
+    clearInterval(this._pickTick);
     this.el.removeEventListener('click', this._onClick);
     this.el.removeEventListener('change', this._onChange);
     this.el.removeEventListener('input', this._onInput);

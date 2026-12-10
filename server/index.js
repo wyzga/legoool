@@ -690,7 +690,7 @@ const server = http.createServer((req, res) => {
 // The client's own window only sizes our inflate of its small input messages.
 const wss = new WebSocketServer({
   server,
-  maxPayload: 64 * 1024,
+  maxPayload: 128 * 1024, // (older clients sent a club's six with its portraits: ~80 KB)
   verifyClient: ({ origin, req }, done) => {
     if (!originAllowed(origin)) return done(false, 403, 'Forbidden');
     if (wss.clients.size >= MAX_CONNECTIONS) return done(false, 503, 'Server busy');

@@ -27,6 +27,9 @@ const SIM_DT = 1 / SIM_HZ;
 const SNAPSHOT_INTERVAL_MS = 40; // 25 Hz snapshots
 const RECONNECT_GRACE_MS = Math.max(1000, Number(process.env.HWG_RECONNECT_GRACE_MS) || 40000); // env: tests only
 const COUNTDOWN_SEC = 2.4;
+// A quick match's lobby: each player has PICK_SEC to choose a six (from both seated); then the match starts
+// with what they have, the places nobody chose drawn at random (_fillUnpicked: also at any ready-up)
+const PICK_SEC = Math.max(1, Number(process.env.HWG_PICK_SEC) || 60); // env: tests only
 // Nobody at the controls (AFK): a player still connected but without a move or a button for AFK_IDLE_SEC
 // of live play (kick-off, open play, set pieces; not goals, replays, half time or the slow-motion
 // sequences) is warned, with the rival told too; AFK_WARN_SEC later without a move the match ends as a
@@ -153,6 +156,7 @@ function sameToken(a, b) {
 }
 
 const poolOf = (players) => new Map((players || []).filter((p) => p?.slug).map((p) => [p.slug, p]));
+const NONE_PICKED = () => [false, false, false, false, false, false];
 
 function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = null) {
   return {
@@ -370,6 +374,8 @@ export class MatchRoom {
       ready: false,
       rematchVote: false,
       squad: this.defaultSquads[team].slice(0, 6),
+      slugs: this.defaultSquads[team].slice(0, 6).map((p) => p?.slug || ''), // the six by roster slug
+      picked: NONE_PICKED(), // which places the player chose (the rest are drawn when the match starts)
       input: new RemoteInput(),
       idleSec: 0, // AFK: live play seconds without a move or a button
       afkLeft: null, // AFK: seconds left of the warning (null: not warned)
@@ -392,6 +398,7 @@ export class MatchRoom {
     };
     this.slots[team] = slot;
     this.lastActivity = Date.now();
+    if (this.slots.red && this.slots.blue) this._armPick();
     this.broadcastLobby();
     return slot;
   }
@@ -435,6 +442,7 @@ export class MatchRoom {
 
     if (this.status === 'lobby' || this.status === 'countdown') {
       this.slots[team] = null;
+      this._clearPick();
       if (this.status === 'countdown') {
         this.status = 'lobby';
         this._stopLoop();
@@ -571,7 +579,12 @@ export class MatchRoom {
       const club = team === 'blue' && this.settings.blueClubId ? CLUB_BY_ID.get(this.settings.blueClubId) : null;
       const pool = club ? (club._pool ||= poolOf(club.squad)) : this._wislaPool;
       const squad = sanitizeSquad(msg.squad, this.defaultSquads[team], pool);
-      if (squad) slot.squad = squad;
+      if (squad) {
+        slot.squad = squad;
+        slot.slugs = msg.squad.slice(0, 6).map((p) => p.slug);
+        // (an older client sends no 'picked': its six is a whole choice, a shuffle or a club)
+        slot.picked = Array.isArray(msg.picked) ? NONE_PICKED().map((_, i) => Boolean(msg.picked[i])) : NONE_PICKED().map(() => true);
+      }
     }
     // Host (red) controls match settings (duration, weather, goldenGoal, shootout)
     if (team === 'red' && !locked) {
@@ -595,8 +608,17 @@ export class MatchRoom {
       slot.ready = msg.ready;
     }
 
+    this._readyCheck();
+    this.broadcastLobby();
+  }
+
+  /** Both ready: the places nobody chose are drawn, the countdown runs; one backs out: the lobby again. */
+  _readyCheck() {
     if (this.slots.red?.ready && this.slots.blue?.ready) {
       if (this.status !== 'countdown') {
+        this._fillUnpicked('red');
+        this._fillUnpicked('blue');
+        this._clearPick();
         this.status = 'countdown';
         this.countdownLeft = COUNTDOWN_SEC;
         this._startCountdown();
@@ -605,8 +627,53 @@ export class MatchRoom {
       this.status = 'lobby';
       this._stopLoop();
     }
+  }
 
+  /** The places a player did not choose: random players of the pool (a keeper in goal), none twice. */
+  _fillUnpicked(team) {
+    const slot = this.slots[team];
+    if (!slot || !Array.isArray(slot.picked) || slot.picked.every(Boolean)) return;
+    const club = team === 'blue' && this.settings.blueClubId ? CLUB_BY_ID.get(this.settings.blueClubId) : null;
+    const pool = club ? (club._pool ||= poolOf(club.squad)) : this._wislaPool;
+    const taken = new Set(slot.slugs.filter((s, i) => slot.picked[i] && s));
+    const slugs = slot.slugs.slice(0, 6);
+    for (let i = 0; i < 6; i++) {
+      if (slot.picked[i] && pool.has(slugs[i])) continue;
+      const free = [...pool.values()].filter((p) => !taken.has(p.slug));
+      const fit = free.filter((p) => Boolean(p.isGK) === (i === 0));
+      const from = fit.length ? fit : free;
+      if (!from.length) continue;
+      const p = from[Math.floor(Math.random() * from.length)];
+      slugs[i] = p.slug;
+      taken.add(p.slug);
+    }
+    const squad = sanitizeSquad(slugs.map((slug) => ({ slug })), this.defaultSquads[team], pool);
+    if (!squad) return;
+    slot.squad = squad;
+    slot.slugs = slugs;
+    slot.picked = NONE_PICKED().map(() => true);
+  }
+
+  /** A quick match with both seated: PICK_SEC to choose, then both are ready (venue rooms keep their rules). */
+  _armPick() {
+    if (!this.isQuickMatch || this.venue || this.status !== 'lobby' || this._pickTimer) return;
+    this.pickDeadline = Date.now() + PICK_SEC * 1000;
+    this._pickTimer = setTimeout(() => this._guard(() => this._pickTimeUp()), PICK_SEC * 1000);
+  }
+
+  _pickTimeUp() {
+    this._pickTimer = null;
+    if (this.status !== 'lobby' || !this.slots.red || !this.slots.blue) return;
+    this.slots.red.ready = true;
+    this.slots.blue.ready = true;
+    this._readyCheck();
     this.broadcastLobby();
+  }
+
+  _clearPick() {
+    clearTimeout(this._pickTimer);
+    this._pickTimer = null;
+    this.pickDeadline = null;
   }
 
   voteRematch(team) {
@@ -955,12 +1022,16 @@ export class MatchRoom {
       isQuickMatch: this.isQuickMatch,
       venue: this.venue ? { kind: this.venue.kind, tie: this.venue.tie || null, locked: Boolean(this.venue.locked) } : null,
       settings: { ...this.settings },
+      // the quick match's time to pick (ms left when sent; the client counts down from its own clock)
+      pickLeftMs: this.pickDeadline && this.status === 'lobby' ? Math.max(0, this.pickDeadline - Date.now()) : null,
       red: this.slots.red
         ? {
             name: this.slots.red.name,
             connected: this.slots.red.connected,
             ready: this.slots.red.ready,
             squad: this.slots.red.squad,
+            slugs: this.slots.red.slugs,
+            picked: this.slots.red.picked,
             rep: this.slots.red.rep,
           }
         : null,
@@ -970,6 +1041,8 @@ export class MatchRoom {
             connected: this.slots.blue.connected,
             ready: this.slots.blue.ready,
             squad: this.slots.blue.squad,
+            slugs: this.slots.blue.slugs,
+            picked: this.slots.blue.picked,
             rep: this.slots.blue.rep,
           }
         : null,
@@ -1056,6 +1129,7 @@ export class MatchRoom {
     }
     this.spectators.clear();
     this._stopLoop();
+    this._clearPick();
     clearTimeout(this._forfeitTimer);
     this._forfeitTimer = null;
     this.superDirector?.cancel();

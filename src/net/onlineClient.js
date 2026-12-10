@@ -480,6 +480,9 @@ export class OnlineClient {
   }
 
   updateLobby(patch) {
+    // the server takes a six by slug only (room.js sanitizeSquad): a whole club with its portraits went over
+    // the frame limit and the socket was dropped
+    if (Array.isArray(patch?.squad)) patch = { ...patch, squad: patch.squad.map((p) => ({ slug: typeof p === 'string' ? p : p?.slug })) };
     this.send({ type: 'update_lobby', ...patch });
   }
 
