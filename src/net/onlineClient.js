@@ -139,6 +139,7 @@ export class OnlineClient {
       elo,
       stars: elo != null ? Math.max(1, Math.min(5, Number(rec?.stars) | 0 || 3)) : null,
       games: Math.max(0, Number(rec?.games) || 0),
+      rank: Number(rec?.rank) > 0 ? Math.round(Number(rec.rank)) : null, // place in the RANKING (null: not settled)
       delta: elo != null && Number.isFinite(prevElo) ? elo - prevElo : 0, // after a match: what it moved
     };
     this.handlers.onRecord?.(this.record, notice);

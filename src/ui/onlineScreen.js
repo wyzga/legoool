@@ -24,6 +24,7 @@ import { openLegal } from './legalPanel.js';
 import { healthUrl } from '../net/presence.js';
 import { isOffensiveName } from '../net/nameFilter.js';
 
+const RANKING_MS = 30_000; // the RANKING tab refreshes this often while it is open
 const LIVE_MS = 10_000; // the hub's NA ŻYWO numbers (the server's public /health) while it is open
 
 const NICK_KEY = 'r22_online_nick';
@@ -54,6 +55,10 @@ export class OnlineScreen {
 
     this.visible = false;
     this.view = 'hub'; // 'hub' | 'lobby'
+    this.tab = 'play'; // the hub's tab: 'play' (the modes) | 'ranking' (TOP 20)
+    this.ranking = null; // /health?ranking=1 (server index.js rankingJson)
+    this.rankingFailed = false;
+    this._rankingAt = 0;
     this.queued = false;
     this.waitLine = null; // online is full: { position, total, limit, ask } while waiting for a place
     this.errorMsg = '';
@@ -160,7 +165,26 @@ export class OnlineScreen {
     this._liveTimer = null;
   }
 
+  /** RANKING: the TOP 20 from the server's /health?ranking=1 (force: now, else at most every RANKING_MS). */
+  async _pullRanking(force = false) {
+    const url = healthUrl();
+    if (!url || !this.visible || this.tab !== 'ranking') return;
+    if (!force && Date.now() - this._rankingAt < RANKING_MS) return;
+    this._rankingAt = Date.now();
+    try {
+      const res = await fetch(`${url}?ranking=1`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      this.ranking = data && Array.isArray(data.top) ? data : { top: [] };
+      this.rankingFailed = false;
+    } catch {
+      this.rankingFailed = !this.ranking;
+    }
+    if (this.visible && this.tab === 'ranking' && this.view === 'hub') this.render();
+  }
+
   async _pullLive() {
+    this._pullRanking();
     const url = healthUrl();
     if (!url || !this.visible) return;
     try {
@@ -196,6 +220,123 @@ export class OnlineScreen {
       const el = this.el.querySelector(`[data-ol-live="${key}"]`);
       if (el) el.textContent = v == null ? '–' : v.toLocaleString(isEn ? 'en-GB' : 'pl-PL');
     }
+  }
+
+  _tabsHtml() {
+    const tab = (id, ico, label) =>
+      `<button type="button" class="ol-tab${this.tab === id ? ' is-on' : ''}" role="tab" aria-selected="${this.tab === id}" data-action="tab" data-val="${id}">${icon(ico)}<span>${label}</span></button>`;
+    return `<div class="ol-tabs" role="tablist" aria-label="${t('Gra online')}">${tab('play', 'play', t('Graj'))}${tab('ranking', 'trophy', t('Ranking · TOP 20'))}</div>`;
+  }
+
+  // ---- RANKING: TOP 20 of the quick matches (server: reputation.js Elo + statsBook.js card) ----
+  _rankingHtml() {
+    const data = this.ranking;
+    if (!data) {
+      return `<section class="ol-board is-empty" aria-live="polite"><p class="ol-rank-note">${
+        this.rankingFailed ? t('Nie udało się pobrać rankingu. Spróbuję za chwilę.') : t('Wczytuję ranking…')
+      }</p></section>`;
+    }
+    const top = data.top || [];
+    const rec = this.client.record;
+    const nick = (this.nick || '').trim();
+    const isMe = (e) => Boolean(rec?.rank ? e.pos === rec.rank : nick && e.name === nick && rec?.elo === e.elo);
+    const fmt = (n) => Number(n || 0).toLocaleString(isEn ? 'en-GB' : 'pl-PL');
+    const podium = top.slice(0, 3);
+    const rest = top.slice(3);
+    const order = podium.length === 3 ? [podium[1], podium[0], podium[2]] : podium;
+    const podiumHtml = order
+      .map((e) => {
+        const best = this._rankMatch(e.best, 'best');
+        const wild = this._rankMatch(e.wild, 'wild');
+        return `
+          <li class="ol-pod is-p${e.pos}${isMe(e) ? ' is-me' : ''}">
+            ${e.pos === 1 ? `<span class="ol-pod-crown" aria-hidden="true">${icon('trophy')}</span>` : ''}
+            <b class="ol-pod-pos">${e.pos}</b>
+            <span class="ol-pod-name">${this._rankName(e)}</span>
+            <span class="ol-pod-elo"><b>${e.elo}</b><i>Elo</i></span>
+            <span class="ol-pod-stars">${this._starsHtml(e.stars)}</span>
+            ${this._formHtml(e)}
+            <dl class="ol-pod-facts">
+              <div><dt>${t('Bilans')}</dt><dd>${this._wdlHtml(e)}</dd></div>
+              <div><dt>${t('Bramki')}</dt><dd>${e.gf || e.ga ? `${e.gf}:${e.ga}` : '—'}</dd></div>
+              <div><dt>${t('Mecze')}</dt><dd>${fmt(e.games)}</dd></div>
+            </dl>
+            ${best || wild ? `<div class="ol-pod-best">${best}${wild}</div>` : ''}
+          </li>`;
+      })
+      .join('');
+    const rows = rest
+      .map(
+        (e) => `
+          <li class="ol-rrow${isMe(e) ? ' is-me' : ''}">
+            <b class="ol-rrow-pos">${e.pos}</b>
+            <span class="ol-rrow-who">
+              <span class="ol-rrow-name">${this._rankName(e)}</span>
+              <span class="ol-rrow-best">${this._rankMatch(e.best, 'best') || this._rankMatch(e.wild, 'wild') || `<i>${t('Mecze: {n}', { n: fmt(e.games) })}</i>`}</span>
+            </span>
+            ${this._formHtml(e)}
+            <span class="ol-rrow-wdl">${this._wdlHtml(e)}</span>
+            <span class="ol-rrow-goals">${e.gf || e.ga ? `${e.gf}:${e.ga}` : '—'}</span>
+            <span class="ol-rrow-elo"><b>${e.elo}</b>${this._starsHtml(e.stars)}</span>
+          </li>`
+      )
+      .join('');
+    let me = '';
+    if (rec?.rank && rec.rank > top.length) me = t('Twoje miejsce: {n}. · {elo} Elo', { n: rec.rank, elo: rec.elo });
+    else if (rec && rec.elo != null && !rec.rank) me = t('Rozegraj 5 szybkich meczów, żeby wejść do rankingu ({n}/5).', { n: Math.min(5, rec.games || 0) });
+    return `
+      <section class="ol-board" aria-label="${t('Ranking online')}">
+        <header class="ol-rank-head">
+          <div>
+            <span class="ol-rank-kicker">${t('Szybkie mecze · Elo')}</span>
+            <h2 class="ol-rank-title">${t('Najlepsi gracze')}</h2>
+          </div>
+          <p class="ol-rank-meta"><b>${fmt(data.rated)}</b><span>${t('graczy w rankingu')}</span></p>
+        </header>
+        ${top.length ? `<ol class="ol-podium">${podiumHtml}</ol>` : `<p class="ol-rank-note">${t('Ranking jeszcze pusty: zagraj szybki mecz!')}</p>`}
+        ${
+          rest.length
+            ? `<div class="ol-rtable">
+          <div class="ol-rrow is-head" aria-hidden="true"><span>#</span><span>${t('Gracz · najciekawszy wynik')}</span><span>${t('Forma')}</span><span>${t('W-R-P')}</span><span>${t('Bramki')}</span><span>${t('Elo')}</span></div>
+          <ol class="ol-rlist">${rows}</ol>
+        </div>`
+            : ''
+        }
+        ${me ? `<p class="ol-rank-me">${icon('ball')}<span>${me}</span></p>` : ''}
+        <p class="ol-rank-note">${t('Elo z szybkich meczów, w rankingu po 5 meczach. Bilans, bramki i wyniki liczą się od 10 grudnia 2026.')}</p>
+      </section>`;
+  }
+
+  _rankName(e) {
+    return e.name ? escapeHtml(e.name) : `<i class="ol-rank-anon">${t('Gracz bez nicku')}</i>`;
+  }
+
+  /** W-R-P (EN: W-D-L), the wins in green. */
+  _wdlHtml(e) {
+    if (!(e.w || e.d || e.l)) return '—';
+    return `<span class="is-w">${e.w}</span>-<span class="is-d">${e.d}</span>-<span class="is-l">${e.l}</span>`;
+  }
+
+  /** The last five results, newest first: a chip each, the score and rival on hover / long press. */
+  _formHtml(e) {
+    const last = Array.isArray(e.last) ? e.last : [];
+    const letter = { w: t('W'), d: t('R'), l: t('P') };
+    const chips = last
+      .map((m) => {
+        const score = m.x === 'wo' ? t('walkower') : `${m.x}${m.so ? ` ${t('(karne)')}` : ''}`;
+        const title = `${score} · ${m.vs || t('Rywal')}`;
+        return `<i class="ol-form-chip is-${m.r}" title="${escapeHtml(title)}">${letter[m.r] || '?'}</i>`;
+      })
+      .join('');
+    return `<span class="ol-form" aria-label="${t('Forma')}">${chips || `<i class="ol-form-none">—</i>`}</span>`;
+  }
+
+  /** The best win / the wildest match: "7:1 z Nick" (kind: 'best' | 'wild'). */
+  _rankMatch(m, kind) {
+    if (!m || !m.x) return '';
+    const label = kind === 'best' ? t('Najwyższa wygrana') : t('Najwięcej goli');
+    const cls = kind === 'wild' ? ` is-${m.r || 'd'}` : '';
+    return `<span class="ol-rmatch is-${kind}${cls}"><i>${label}</i><b>${escapeHtml(m.x)}</b><span>${t('z {name}', { name: escapeHtml(m.vs || t('Rywal')) })}</span></span>`;
   }
 
   _liveHtml() {
@@ -364,6 +505,17 @@ export class OnlineScreen {
       this.view = 'hub';
       this.queued = false;
       this.onBack?.();
+      return;
+    }
+
+    if (action === 'tab') {
+      const tab = btn.dataset.val === 'ranking' ? 'ranking' : 'play';
+      if (tab !== this.tab) {
+        this.tab = tab;
+        this._padKey = null;
+        this.render();
+        if (tab === 'ranking') this._pullRanking(true);
+      }
       return;
     }
 
@@ -734,7 +886,7 @@ export class OnlineScreen {
     const rankHtml =
       rec?.elo != null
         ? `<p class="fx-rules ol-record ol-myrank">${this._starsHtml(rec.stars)}<span>${
-            rec.games ? t('Ranking {elo}', { elo: rec.elo }) : t('Ranking {elo} · pierwsze mecze ustalą Twój poziom', { elo: rec.elo })
+            rec.rank ? t('Ranking {elo} · {n}. miejsce', { elo: rec.elo, n: rec.rank }) : rec.games ? t('Ranking {elo}', { elo: rec.elo }) : t('Ranking {elo} · pierwsze mecze ustalą Twój poziom', { elo: rec.elo })
           }</span></p>`
         : '';
     const recHtml =
@@ -743,10 +895,11 @@ export class OnlineScreen {
 
     return `
       <div class="ol-body ol-hub-body">
-        <section class="ol-modes" aria-label="${t('Tryby gry online')}">
+        <section class="ol-modes${this.tab === 'ranking' ? ' is-ranking' : ''}" aria-label="${t('Tryby gry online')}">
+          ${this._tabsHtml()}
           ${this._noticeHtml()}
           ${this._errorHtml()}
-          ${this.waitLine ? this._waitHtml() : `
+          ${this.tab === 'ranking' ? this._rankingHtml() : this.waitLine ? this._waitHtml() : `
           <article class="ol-mode is-quick ol-hero" style="--i:0" data-mark="${t('1 na 1')}">
             <span class="ol-mode-ico">${icon('bolt')}</span>
             <div class="ol-mode-copy">
@@ -783,7 +936,7 @@ export class OnlineScreen {
             </div>
           </article>
           </div>`}
-          ${this._liveHtml()}
+          ${this.tab === 'ranking' ? '' : this._liveHtml()}
         </section>
 
         <aside class="fx-next ol-side">

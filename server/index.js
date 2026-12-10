@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { MatchRoom, cleanName } from './room.js';
 import { PadLinks } from './padLink.js';
-import { Reputation } from './reputation.js';
+import { Reputation, starsOf } from './reputation.js';
 import { pickPair, CONTROLLERS } from './matchmaking.js';
 import { LoadMeter } from './loadMeter.js';
 import { Presence } from './presence.js';
@@ -240,6 +240,7 @@ function onRoomResult({ room, quit }) {
   if (room.isQuickMatch) ratings = rateQuickMatch(room, quit); // a friend's room: not counted
   const eng = room.engine;
   const shootout = Boolean(eng?.shootout?.winner);
+  const rs = redScore(room, quit);
   noteBook(() =>
     book.onlineEnd(room, {
       quit,
@@ -248,8 +249,10 @@ function onRoomResult({ room, quit }) {
       golden: !shootout && (eng?.half || 0) >= 3, // decided in the golden-goal period
       ratings,
       devs: { red: room.slots.red?.dev || null, blue: room.slots.blue?.dev || null },
+      winner: rs === 1 ? 'red' : rs === 0 ? 'blue' : null,
     })
   );
+  rankingCache = null; // the RANKING tab shows the new result at once
 }
 
 /** Reputation and RANKING for a finished quick match; the new ratings ({ red, blue }) or null. */
@@ -473,6 +476,27 @@ const history = new History({
   },
 });
 
+/**
+ * /health?ranking=1: the game's RANKING tab (onlineScreen.js): the top RANKING_TOP rated devices, best first,
+ * with their names and results (statsBook.card), never the device ids. Built at most every RANKING_CACHE_MS.
+ */
+const RANKING_TOP = 20;
+const RANKING_CACHE_MS = 15_000;
+let rankingCache = null;
+function rankingJson() {
+  const now = Date.now();
+  if (rankingCache && now - rankingCache.at < RANKING_CACHE_MS) return rankingCache.body;
+  const table = rep.ratingTable(RANKING_TOP);
+  const body = JSON.stringify({
+    at: now,
+    rated: table.rated,
+    stars: table.stars,
+    top: table.top.map((e, i) => ({ pos: i + 1, elo: e.elo, games: e.games, stars: starsOf(e.elo), ...book.card(e.dev) })),
+  });
+  rankingCache = { at: now, body };
+  return body;
+}
+
 /** /health?stats=1: the status page's long view (statsBook.js) with the ranking table and the live network. */
 function statsSnapshot() {
   const table = rep.ratingTable(10);
@@ -513,6 +537,11 @@ const server = http.createServer((req, res) => {
       }
       res.writeHead(204, { 'Cache-Control': 'no-store' });
       res.end();
+      return;
+    }
+    if (q?.has('ranking')) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(rankingJson());
       return;
     }
     if (q?.has('stats')) {

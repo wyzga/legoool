@@ -199,6 +199,20 @@ export class Reputation {
     return { top: top.slice(0, n), stars, rated };
   }
 
+  /** The device's place in the RANKING (ratingTable order), or null before ELO_PROVISIONAL rated matches. */
+  rankOf(id) {
+    const me = this._rec(id);
+    if (!me || !(me.g >= ELO_PROVISIONAL)) return null;
+    const e = me.e ?? ELO_START;
+    let rank = 1;
+    for (const r of this.devices.values()) {
+      if (r === me || !(r.g >= ELO_PROVISIONAL)) continue;
+      const re = r.e ?? ELO_START;
+      if (re > e || (re === e && r.g > me.g)) rank++;
+    }
+    return rank;
+  }
+
   /** Milliseconds this device / address still has to wait for a quick match (0 = may play). */
   cooldownMs(id, ip) {
     const now = this.now();
@@ -243,6 +257,7 @@ export class Reputation {
       waitSec: Math.ceil(this.cooldownMs(id, ip) / 1000),
       notice: null,
       ...this.rating(id), // elo, games, stars
+      rank: this.rankOf(id), // place in the RANKING (null: not settled yet)
     };
     if (takeNotice && r?.warn) {
       out.notice = { strikes: r.warn, cooldownSec: Math.ceil(STRIKE_COOLDOWN_MS[Math.min(r.warn, STRIKE_COOLDOWN_MS.length) - 1] / 1000) };

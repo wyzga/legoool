@@ -53,6 +53,28 @@ const VOIDED_RECORDS = [
   { key: 'biggestWin', at: 1796854944912 },
   { key: 'mostGoals', at: 1796854944912 },
 ];
+const LAST_KEPT = 5; // the RANKING's form: this many latest rated results per device
+const RESULT = new Set(['w', 'd', 'l']);
+const matchOf = (m, extra = {}) =>
+  m && typeof m === 'object' && typeof m.x === 'string'
+    ? { x: m.x.slice(0, 9), vs: safeName(clean(m.vs || '')), at: Number(m.at) || 0, ...extra }
+    : null;
+/** A saved device entry, checked field by field (an old file has only name and streak). */
+function loadPlayer(p) {
+  const out = { name: safeName(clean(p.name || '')), streak: int(p.streak, 1e6) || 0 };
+  for (const k of ['w', 'd', 'l', 'gf', 'ga', 'bs']) if (p[k]) out[k] = int(p[k], 1e7) || 0;
+  const best = matchOf(p.best, { d: int(p.best?.d, 99) || 0, f: int(p.best?.f, 99) || 0 });
+  if (best) out.best = best;
+  const wild = matchOf(p.wild, { n: int(p.wild?.n, 199) || 0, r: RESULT.has(p.wild?.r) ? p.wild.r : 'd' });
+  if (wild) out.wild = wild;
+  if (Array.isArray(p.last)) {
+    out.last = p.last
+      .slice(0, LAST_KEPT)
+      .map((m) => matchOf(m, { r: RESULT.has(m?.r) ? m.r : 'd', so: Boolean(m?.so) }))
+      .filter(Boolean);
+  }
+  return out;
+}
 // A name saved before the filter (src/net/nameFilter.js) existed: shown as the default nick.
 const safeName = (n) => (isOffensiveName(n) ? 'Kibic R22' : n);
 const safeWho = (who) => who.split(' – ').map(safeName).join(' – ');
@@ -363,7 +385,7 @@ export class StatsBook {
    * An online match is over. quit: the team that walked out (or null); score; how it was decided.
    * ratings: { red, blue } from reputation.noteRated (quick matches only) or null.
    */
-  onlineEnd(room, { quit = null, score, shootout = false, golden = false, ratings = null, devs = null }, now = this._now()) {
+  onlineEnd(room, { quit = null, score, shootout = false, golden = false, ratings = null, devs = null, winner = null }, now = this._now()) {
     const d = this.today(now);
     const on = d.on;
     on.done++;
@@ -401,6 +423,23 @@ export class StatsBook {
         p.name = name;
         p.streak = r.delta > 0 ? p.streak + 1 : 0;
         if (p.streak >= 2) this._record('winStreak', p.streak, { who: name });
+        // RANKING in the game (index.js /health?ranking=1): results, goals, the best win, the wildest match, form
+        const opp = team === 'red' ? 'blue' : 'red';
+        const res = quit ? (quit === team ? 'l' : 'w') : winner === team ? 'w' : winner === opp ? 'l' : 'd';
+        const mine = team === 'red' ? red : blue;
+        const theirs = team === 'red' ? blue : red;
+        const x = quit ? 'wo' : `${mine}:${theirs}`;
+        const vs = nameOf(opp);
+        p[res] = (p[res] || 0) + 1;
+        p.bs = Math.max(p.bs || 0, p.streak);
+        if (!quit) {
+          p.gf = (p.gf || 0) + mine;
+          p.ga = (p.ga || 0) + theirs;
+          const diff = mine - theirs;
+          if (res === 'w' && diff > 0 && (!p.best || diff > p.best.d || (diff === p.best.d && mine > p.best.f))) p.best = { x, vs, at: now, d: diff, f: mine };
+          if (mine + theirs > 0 && (!p.wild || mine + theirs > p.wild.n)) p.wild = { x, vs, at: now, n: mine + theirs, r: res };
+        }
+        p.last = [{ r: res, x, vs, at: now, so: Boolean(!quit && shootout && mine === theirs) }, ...(p.last || [])].slice(0, LAST_KEPT);
       }
     }
     this._dirty = true;
@@ -440,6 +479,30 @@ export class StatsBook {
         this._dirty = true;
       }
     }
+  }
+
+  /**
+   * A device's line in the game's RANKING: its name and what its rated quick matches gave (counted from 0.84.0
+   * on): won / drawn / lost, goals for / against, longest winning run, the best win, the match with the most
+   * goals and the last LAST_KEPT results. Nothing that identifies the device.
+   */
+  card(dev) {
+    const p = this.players.get(dev);
+    if (!p) return { name: null };
+    const pick = (o, keys) => (o ? Object.fromEntries(keys.map((k) => [k, o[k]])) : null);
+    return {
+      name: p.name ? safeName(p.name) : null,
+      w: p.w || 0,
+      d: p.d || 0,
+      l: p.l || 0,
+      gf: p.gf || 0,
+      ga: p.ga || 0,
+      streak: p.streak || 0,
+      bs: p.bs || 0,
+      best: pick(p.best, ['x', 'vs', 'at']),
+      wild: pick(p.wild, ['x', 'vs', 'at', 'r']),
+      last: (p.last || []).map((m) => pick(m, ['r', 'x', 'vs', 'at', 'so'])),
+    };
   }
 
   /** The last online name of a device (the ranking's top list). */
@@ -482,7 +545,7 @@ export class StatsBook {
         for (const r of Object.values(this.rec)) if (r && typeof r.who === 'string') r.who = safeWho(r.who);
       }
       if (Array.isArray(raw.versions)) this.versions = raw.versions.filter((v) => v && typeof v.v === 'string').slice(-30);
-      if (Array.isArray(raw.players)) for (const [dev, p] of raw.players.slice(-MAX_PLAYERS)) if (typeof dev === 'string' && p) this.players.set(dev, { name: safeName(clean(p.name || '')), streak: int(p.streak, 1e6) || 0 });
+      if (Array.isArray(raw.players)) for (const [dev, p] of raw.players.slice(-MAX_PLAYERS)) if (typeof dev === 'string' && p) this.players.set(dev, loadPlayer(p));
       if (Array.isArray(raw.hours)) for (const [k, n] of raw.hours.slice(-48)) this.hours.set(k, n);
     } catch {
       /* no file yet, or a broken one: start empty */

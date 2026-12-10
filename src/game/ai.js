@@ -569,6 +569,16 @@ function gaussian() {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
+/**
+ * A keeper's dive / fall stays in front of his goal (the band [a, b]), but a keeper caught outside it (up the
+ * pitch after a raid, wide of the posts) is never pulled into it: the band then reaches out to where he was,
+ * so he can only come back towards it. (Clamping straight into the band teleported a keeper who dived 30 m
+ * out onto the edge of his box: a second keeper appeared there, in the replays too.)
+ */
+function keeperBand(v, prev, a, b) {
+  return clamp(v, Math.min(a, b, prev), Math.max(a, b, prev));
+}
+
 /** Clears every transient keeper action (kickoffs, set pieces). */
 /**
  * No AI running (goal celebration, after a cutscene): a keeper still in the air finishes his dive, lands,
@@ -580,12 +590,13 @@ export function settleGoalkeeperFall(gk, dt) {
     gk.diveTimer = Math.max(0, gk.diveTimer - dt);
     gk.gkDiveElapsed = (gk.gkDiveElapsed || 0) + dt;
     gk.animState = 'dive';
+    const z0 = gk.pos.z;
     gk.pos.x += gk.vel.x * dt;
     gk.pos.z += gk.vel.z * dt;
     const decay = gk.gkDiveKind === 'smother' ? 3.6 : T.DIVE_DECAY;
     gk.vel.x *= Math.exp(-decay * dt);
     gk.vel.z *= Math.exp(-decay * dt);
-    gk.pos.z = clamp(gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
+    gk.pos.z = keeperBand(gk.pos.z, z0, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
     gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
     if (gk.diveTimer === 0) {
       gk.gkDownTimer = T.DIVE_DOWN_SEC * 1.4;
@@ -658,8 +669,8 @@ export function stepGoalkeeperCatchFall(gk, dt) {
       clearSaveState(gk);
     }
   }
-  gk.pos.x = clamp(gk.pos.x + gk.vel.x * dt, Math.min(inX, outX), Math.max(inX, outX));
-  gk.pos.z = clamp(gk.pos.z + gk.vel.z * dt, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
+  gk.pos.x = keeperBand(gk.pos.x + gk.vel.x * dt, gk.pos.x, inX, outX);
+  gk.pos.z = keeperBand(gk.pos.z + gk.vel.z * dt, gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
   gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
   return true;
 }
@@ -948,6 +959,8 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     gk.diveTimer = Math.max(0, gk.diveTimer - dt);
     gk.gkDiveElapsed += dt;
     gk.animState = 'dive';
+    const x0 = gk.pos.x;
+    const z0 = gk.pos.z;
     gk.pos.x += gk.vel.x * dt;
     gk.pos.z += gk.vel.z * dt;
     // leg save / star: a lunge on his feet, not a flight
@@ -958,8 +971,8 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     // stays between 0.3 and PENALTY_DEPTH in front of his own goal line
     const inX = goalX + fwdX * 0.3;
     const outX = goalX + fwdX * PITCH.PENALTY_DEPTH;
-    gk.pos.x = clamp(gk.pos.x, Math.min(inX, outX), Math.max(inX, outX));
-    gk.pos.z = clamp(gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
+    gk.pos.x = keeperBand(gk.pos.x, x0, inX, outX);
+    gk.pos.z = keeperBand(gk.pos.z, z0, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
     gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
     if (gk.diveTimer === 0 && onFeet) {
       // back into his stance (renderer: a quick recovery from the splits / the X)
@@ -994,8 +1007,8 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     gk.vel.z *= slide;
     const inX = goalX + fwdX * 0.3;
     const outX = goalX + fwdX * PITCH.PENALTY_DEPTH;
-    gk.pos.x = clamp(gk.pos.x + gk.vel.x * dt, Math.min(inX, outX), Math.max(inX, outX));
-    gk.pos.z = clamp(gk.pos.z + gk.vel.z * dt, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
+    gk.pos.x = keeperBand(gk.pos.x + gk.vel.x * dt, gk.pos.x, inX, outX);
+    gk.pos.z = keeperBand(gk.pos.z + gk.vel.z * dt, gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 2.2, PITCH.GOAL_HALF_WIDTH + 2.2);
     gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
     if (gk.gkDownTimer === 0) {
       gk.vel.x = 0;
@@ -1027,7 +1040,10 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   // how much of the dive is timed to the gloves (long shot / free kick) and when it is thrown
   const timed = fkShot ? Math.max(longShot, FK_TIMED) : longShot;
   const diveWindow = fkShot ? FK_DIVE_WINDOW : LONG_SHOT_DIVE_WINDOW;
-  const threat = readIncomingThreat(ball, gk, curveScale);
+  // a keeper caught far up the pitch (a raid, keeper-up) does not throw saves at a shot into his empty net:
+  // he is racing back (the positioning below), not diving from 30 m out
+  const farOut = Math.abs(gk.pos.x - goalX) > PITCH.PENALTY_DEPTH + T.FAR_OUT_SAVE_M;
+  const threat = farOut ? null : readIncomingThreat(ball, gk, curveScale);
   if (threat) {
     const key = ball.shotInFlight ? `s${ball.shotSeq}` : `t${ball.lastTouchPlayerId}`;
     if (gk.gkThreatKey !== key) {
@@ -1104,7 +1120,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       gk.vel.x *= Math.exp(-8 * dt);
       gk.vel.z += (vz - gk.vel.z) * (1 - Math.exp(-14 * dt));
       gk.pos.x += gk.vel.x * dt;
-      gk.pos.z = clamp(gk.pos.z + gk.vel.z * dt, -PITCH.GOAL_HALF_WIDTH - 0.6, PITCH.GOAL_HALF_WIDTH + 0.6);
+      gk.pos.z = keeperBand(gk.pos.z + gk.vel.z * dt, gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 0.6, PITCH.GOAL_HALF_WIDTH + 0.6);
       gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
       gk.yaw = lerpAngle(gk.yaw, yawFromDir(fwdX, 0, gk.yaw), 1 - Math.exp(-12 * dt));
       gk.animState = gk.speed > 0.8 ? 'run' : 'idle';

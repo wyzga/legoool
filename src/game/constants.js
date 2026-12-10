@@ -233,6 +233,7 @@ export const KEEPER_HANDS_ROOM = Object.freeze({
 
 export const GK_TUNING = Object.freeze({
   // Ball at his feet (a back pass: no hands, ai.js): settle time before he plays it on, and with a man within 6 m
+  FAR_OUT_SAVE_M: 4, // further than this beyond his box edge he makes no save attempts (racing back instead)
   FEET_SETTLE_SEC: 0.45,
   FEET_SETTLE_PRESSED_SEC: 0.15,
   // Reaction delay after the shot is struck: lerp(REACT_SLOW, REACT_FAST, norm) / difficulty.gkReactionMult
