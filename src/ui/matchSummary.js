@@ -29,6 +29,8 @@ const SHOT_OUTCOMES = [
   { key: 'save', label: t('Obroniony') },
   { key: 'miss', label: t('Niecelny / zablokowany') },
 ];
+// MAPA GRY (matchTracker.js getMap / getTimeline): the heat map, the thirds and the match's timeline
+const GAME_TAB = { key: 'game', label: t('Mapa gry') };
 // pitch in the map's units (constants.js PITCH: 60 × 38, goal 7.6 wide, box 10.5 deep × 19 wide)
 const MAP = { HL: 30, HW: 19, GW: 3.8, BOX_D: 10.5, BOX_W: 9.5, SIX_D: 3.6, SIX_W: 5.6, R: 5.2 };
 
@@ -226,15 +228,7 @@ const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 function renderShotMap(sum) {
   const a = sum.analysis || {};
   const shots = Array.isArray(a.shots) ? a.shots : [];
-  const { HL, HW, GW, BOX_D, BOX_W, SIX_D, SIX_W, R } = MAP;
-  const goalMouth = (dir) => {
-    const gx = dir * HL;
-    return `
-      <rect class="msm-box" x="${dir > 0 ? gx - BOX_D : gx}" y="${-BOX_W}" width="${BOX_D}" height="${BOX_W * 2}" />
-      <rect class="msm-box" x="${dir > 0 ? gx - SIX_D : gx}" y="${-SIX_W}" width="${SIX_D}" height="${SIX_W * 2}" />
-      <circle class="msm-spot" cx="${gx - dir * 7.4}" cy="0" r="0.32" />
-      <rect class="msm-net msm-net-${dir > 0 ? 'red' : 'blue'}" x="${dir > 0 ? gx : gx - 1.6}" y="${-GW}" width="1.6" height="${GW * 2}" />`;
-  };
+  const { HL, HW } = MAP;
   const counts = { red: {}, blue: {} };
   const dots = shots
     .map((s, i) => {
@@ -267,9 +261,7 @@ function renderShotMap(sum) {
         })
       )}">
       <rect class="msm-grass" x="${-HL}" y="${-HW}" width="${HL * 2}" height="${HW * 2}" />
-      <line class="msm-line" x1="0" y1="${-HW}" x2="0" y2="${HW}" />
-      <circle class="msm-line-c" cx="0" cy="0" r="${R}" />
-      ${goalMouth(1)}${goalMouth(-1)}
+      ${pitchMarkings()}
       <text class="msm-dir msm-dir-red" x="${HL * 0.5}" y="${HW - 1.6}">${escapeHtml(TEAM_NAMES.red.code || '')} →</text>
       <text class="msm-dir msm-dir-blue" x="${-HL * 0.5}" y="${HW - 1.6}">← ${escapeHtml(TEAM_NAMES.blue.code || '')}</text>
       ${dots}
@@ -287,11 +279,345 @@ function renderShotMap(sum) {
     </div>`;
 }
 
+/** The pitch's markings (shared by the shot map and the game map), red's goal on the left. */
+function pitchMarkings() {
+  const { HL, HW, GW, BOX_D, BOX_W, SIX_D, SIX_W, R } = MAP;
+  const goalMouth = (dir) => {
+    const gx = dir * HL;
+    return `
+      <rect class="msm-box" x="${dir > 0 ? gx - BOX_D : gx}" y="${-BOX_W}" width="${BOX_D}" height="${BOX_W * 2}" />
+      <rect class="msm-box" x="${dir > 0 ? gx - SIX_D : gx}" y="${-SIX_W}" width="${SIX_D}" height="${SIX_W * 2}" />
+      <circle class="msm-spot" cx="${gx - dir * 7.4}" cy="0" r="0.32" />
+      <rect class="msm-net msm-net-${dir > 0 ? 'red' : 'blue'}" x="${dir > 0 ? gx : gx - 1.6}" y="${-GW}" width="1.6" height="${GW * 2}" />`;
+  };
+  return `
+      <line class="msm-line" x1="0" y1="${-HW}" x2="0" y2="${HW}" />
+      <circle class="msm-line-c" cx="0" cy="0" r="${R}" />
+      ${goalMouth(1)}${goalMouth(-1)}`;
+}
+
+// --------------------------------------------------------------------------------------------------
+// MAPA GRY: the pitch (glow per side + the three action areas), two "who ruled" duels, the match's flow
+// with its moments, and the moments listed side by side (red on the left, blue on the right)
+// --------------------------------------------------------------------------------------------------
+const nameOf = (data) => (data ? getSurname(data) || data.name || '' : '');
+const TL_KINDS = new Set(['goal', 'woodwork', 'yellow', 'red', 'combo']);
+const TL_TITLES = {
+  goal: t('Gol'),
+  woodwork: t('Słupek / poprzeczka'),
+  yellow: t('Żółta kartka'),
+  red: t('Czerwona kartka'),
+  combo: t('Krakoska piłka'),
+};
+
+/** { name, note } of a moment (escaped). */
+function momentText(e) {
+  const who = escapeHtml(nameOf(e.player));
+  switch (e.kind) {
+    case 'goal':
+      return { name: who || t('Gol'), note: e.ownGoal ? t('samobój') : '' };
+    case 'woodwork':
+      return { name: who || (e.bar ? t('Poprzeczka') : t('Słupek')), note: who ? (e.bar ? t('Poprzeczka') : t('Słupek')) : '' };
+    case 'yellow':
+      return { name: who || t('Żółta kartka'), note: '' };
+    case 'red':
+      return { name: who || t('Czerwona kartka'), note: e.secondYellow ? t('druga żółta') : '' };
+    case 'combo':
+      return { name: t('Krakoska piłka'), note: t('podania z rzędu: {n}', { n: int(e.n) }) };
+    default:
+      return { name: '', note: '' };
+  }
+}
+
+/** The moment's icon (markup only: CSS draws the ball, the post, the cards, the run's badge). */
+function momentIcon(e) {
+  if (e.kind === 'combo') return `<span class="mgx-ico mgx-ico-combo" aria-hidden="true">${int(e.n)}</span>`;
+  if (e.kind === 'red' && e.secondYellow) return '<span class="mgx-ico mgx-ico-red is-second" aria-hidden="true"></span>';
+  return `<span class="mgx-ico mgx-ico-${e.kind}" aria-hidden="true"></span>`;
+}
+
+/** One side's glow: a soft dot per cell, brighter where that side had the ball more. */
+function glowDots(arr, cols, rows, max, cw, ch) {
+  const { HL, HW } = MAP;
+  let out = '';
+  for (let i = 0; i < cols * rows; i++) {
+    const v = Array.isArray(arr) ? fin(arr[i]) : 0;
+    if (!(v > 0) || !(max > 0)) continue;
+    const k = Math.pow(v / max, 0.6);
+    if (k < 0.06) continue;
+    const cx = -HL + ((i % cols) + 0.5) * cw;
+    const cy = -HW + (Math.floor(i / cols) + 0.5) * ch;
+    out += `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${(cw * 1.05).toFixed(2)}" opacity="${k.toFixed(2)}" />`;
+  }
+  return out;
+}
+
+/** The pitch: % of the game in each third above it, each side's glow on it, who had the ball per third under it. */
+function renderGamePitch(m, red, blue) {
+  const { HL, HW } = MAP;
+  const cols = Math.max(1, int(m.cols) || 12);
+  const rows = Math.max(1, int(m.rows) || 8);
+  const cw = (HL * 2) / cols;
+  const ch = (HW * 2) / rows;
+  let max = 0;
+  for (let i = 0; i < cols * rows; i++) max = Math.max(max, fin(m.red?.[i]), fin(m.blue?.[i]));
+  const zones = m.zones.map((v) => int(v));
+  const top = zones.indexOf(Math.max(...zones));
+  const labels = [t('Pod bramką {team}', { team: red }), t('Środek boiska'), t('Pod bramką {team}', { team: blue })];
+  const zoneTeams = Array.isArray(m.zoneTeams) ? m.zoneTeams : [];
+  const third = HL * (2 / 3);
+  const stripes = Array.from({ length: 10 }, (_, i) =>
+    i % 2 ? `<rect class="mgp-stripe" x="${(-HL + i * 6).toFixed(1)}" y="${-HW}" width="6" height="${HW * 2}" />` : ''
+  ).join('');
+  const head = zones
+    .map((v, i) => {
+      const cx = -third + i * third;
+      return `<text class="mgp-pct${i === top ? ' is-top' : ''}" x="${cx}" y="${-HW - 3.6}">${v}%</text>
+        <text class="mgp-zone" x="${cx}" y="${-HW - 1.1}">${escapeHtml(labels[i])}</text>`;
+    })
+    .join('');
+  const own = zones
+    .map((_, i) => {
+      const zt = Array.isArray(zoneTeams[i]) ? zoneTeams[i] : null;
+      if (!zt) return '';
+      const cx = -third + i * third;
+      const w = third - 3;
+      const x0 = cx - w / 2;
+      const wr = (w * fin(zt[0])) / 100;
+      return `<rect class="mgp-own-red" x="${x0.toFixed(2)}" y="${HW + 1.5}" width="${wr.toFixed(2)}" height="1.1" />
+        <rect class="mgp-own-blue" x="${(x0 + wr).toFixed(2)}" y="${HW + 1.5}" width="${(w - wr).toFixed(2)}" height="1.1" />
+        <text class="mgp-own-n is-red" x="${x0.toFixed(2)}" y="${HW + 5}">${int(zt[0])}%</text>
+        <text class="mgp-own-n is-blue" x="${(x0 + w).toFixed(2)}" y="${HW + 5}">${int(zt[1])}%</text>`;
+    })
+    .join('');
+  return `
+    <svg class="mgp" viewBox="${-HL - 1.6} ${-HW - 9.4} ${HL * 2 + 3.2} ${HW * 2 + 15.4}" role="img"
+      aria-label="${escapeHtml(
+        `${t('Mapa gry: gdzie toczyła się gra. Bramka {red} po lewej, {blue} po prawej.', { red, blue })} ${labels.map((l, i) => `${l} ${zones[i]}%`).join(', ')}`
+      )}">
+      <defs>
+        <radialGradient id="mgp-dot-red"><stop offset="0" stop-color="#ff4a64" /><stop offset="0.5" stop-color="#ff4a64" stop-opacity="0.5" /><stop offset="1" stop-color="#ff4a64" stop-opacity="0" /></radialGradient>
+        <radialGradient id="mgp-dot-blue"><stop offset="0" stop-color="#4f9bff" /><stop offset="0.5" stop-color="#4f9bff" stop-opacity="0.5" /><stop offset="1" stop-color="#4f9bff" stop-opacity="0" /></radialGradient>
+        <filter id="mgp-soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.9" /></filter>
+        <clipPath id="mgp-clip"><rect x="${-HL}" y="${-HW}" width="${HL * 2}" height="${HW * 2}" /></clipPath>
+      </defs>
+      ${head}
+      <rect class="mgp-turf" x="${-HL}" y="${-HW}" width="${HL * 2}" height="${HW * 2}" />
+      ${stripes}
+      <rect class="mgp-hot" x="${-HL + top * third}" y="${-HW}" width="${third}" height="${HW * 2}" />
+      <g clip-path="url(#mgp-clip)">
+        <g class="mgp-glow" fill="url(#mgp-dot-blue)" filter="url(#mgp-soft)">${glowDots(m.blue, cols, rows, max, cw, ch)}</g>
+        <g class="mgp-glow" fill="url(#mgp-dot-red)" filter="url(#mgp-soft)">${glowDots(m.red, cols, rows, max, cw, ch)}</g>
+      </g>
+      <g class="mgp-lines">${pitchMarkings()}</g>
+      <line class="mgp-third" x1="${-HL / 3}" y1="${-HW}" x2="${-HL / 3}" y2="${HW}" />
+      <line class="mgp-third" x1="${HL / 3}" y1="${-HW}" x2="${HL / 3}" y2="${HW}" />
+      <rect class="mgp-frame" x="${-HL}" y="${-HW}" width="${HL * 2}" height="${HW * 2}" />
+      <text class="mgp-dir" x="${-HL / 2}" y="${HW - 1.5}">← ${blue}</text>
+      <text class="mgp-dir" x="${HL / 2}" y="${HW - 1.5}">${red} →</text>
+      ${own}
+    </svg>`;
+}
+
+/** Who ruled, in two duels from the grid: the ball in the rival's half, possession in the final third. */
+function renderDuels(m, red, blue) {
+  const cols = Math.max(1, int(m.cols) || 12);
+  const rows = Math.max(1, int(m.rows) || 8);
+  let half = [0, 0];
+  let final = [0, 0];
+  for (let i = 0; i < cols * rows; i++) {
+    const c = i % cols;
+    const all = fin(m.red?.[i]) + fin(m.blue?.[i]) + fin(m.none?.[i]);
+    if (c >= cols / 2) half[0] += all;
+    else half[1] += all;
+    if (c >= (cols * 2) / 3) final[0] += fin(m.red?.[i]); // red on the ball under the rival's goal
+    if (c < cols / 3) final[1] += fin(m.blue?.[i]); // blue on the ball under red's goal
+  }
+  const pct = (a) => (a[0] + a[1] > 0 ? [Math.round((a[0] / (a[0] + a[1])) * 100), 100 - Math.round((a[0] / (a[0] + a[1])) * 100)] : [50, 50]);
+  const duel = (i, label, sub, [r, b]) => `
+    <div class="mgk${r > b ? ' lead-red' : b > r ? ' lead-blue' : ''}" style="--i:${i}">
+      <span class="mgk-label">${label}${sub ? `<span class="mgk-sub">${sub}</span>` : ''}</span>
+      <span class="mgk-vals">
+        <span class="mgk-v is-red"><i>${red}</i>${num(r, { suffix: '%' })}</span>
+        <span class="mgk-v is-blue">${num(b, { suffix: '%' })}<i>${blue}</i></span>
+      </span>
+      <span class="mgk-bar" aria-hidden="true"><span class="is-red" style="width:${r}%"></span><span class="is-blue" style="width:${b}%"></span></span>
+    </div>`;
+  return `
+    <div class="mgk-list">
+      ${duel(0, t('Piłka na połowie rywala'), '', pct(half))}
+      ${duel(1, t('Przewaga w ataku'), t('posiadanie pod bramką rywala'), pct(final))}
+      <p class="mgk-key">
+        <span><i class="mgk-glow" aria-hidden="true"></i>${t('poświata: gdzie drużyna była przy piłce')}</span>
+        <span><b aria-hidden="true">%</b>${t('nad boiskiem: gdzie toczyła się gra · pod nim: kto miał piłkę w tej strefie')}</span>
+      </p>
+    </div>`;
+}
+
+/** The match's flow as a smooth path (x 0..100, y -1..1 up = red pushing); null: too little play. */
+export function flowPaths(flow, end) {
+  const pts = (Array.isArray(flow) ? flow : [])
+    .filter((p) => Number.isFinite(p?.m) && Number.isFinite(p?.v) && p.m >= 1 && p.m <= end)
+    .sort((a, b) => a.m - b.m);
+  if (pts.length < 3) return null;
+  // smoothed over ±2 minutes (weights 3-2-1), then scaled so the strongest spell reaches near the edge
+  const sm = pts.map((p) => {
+    let s = 0;
+    let w = 0;
+    for (const q of pts) {
+      const d = Math.abs(q.m - p.m);
+      if (d <= 2) {
+        s += q.v * (3 - d);
+        w += 3 - d;
+      }
+    }
+    return { m: p.m, v: s / w };
+  });
+  const peak = Math.max(0.25, ...sm.map((p) => Math.abs(p.v)));
+  const P = sm.map((p) => [((p.m - 0.5) / end) * 100, -(p.v / peak) * 0.9]);
+  const f = (n) => n.toFixed(2);
+  // Catmull-Rom through the points, as cubic Béziers
+  let curve = '';
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[i - 1] || P[i];
+    const p1 = P[i];
+    const p2 = P[i + 1];
+    const p3 = P[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    curve += ` C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  const first = P[0];
+  const last = P[P.length - 1];
+  return {
+    line: `M${f(first[0])} ${f(first[1])}${curve}`,
+    area: `M${f(first[0])} 0 L${f(first[0])} ${f(first[1])}${curve} L${f(last[0])} 0 Z`,
+  };
+}
+
+/** PRZEBIEG MECZU: who was pushing when (red above the line, blue below) with the moments on it. */
+function renderFlow(tl, red, blue) {
+  const end = Math.max(90, fin(tl?.end) || 90);
+  const events = (Array.isArray(tl?.events) ? tl.events : []).filter((e) => TL_KINDS.has(e?.kind));
+  const pos = (m) => Math.max(0.8, Math.min(99.2, ((Math.max(0, fin(m)) - 0.5) / end) * 100));
+  const paths = flowPaths(tl?.flow, end);
+  // goals keep their spot (on their stem); a moment too close to one already placed steps away from it
+  const placed = { red: [], blue: [] };
+  const marks = { red: '', blue: '' };
+  const order = events.map((e, i) => ({ e, i })).sort((p, q) => (q.e.kind === 'goal') - (p.e.kind === 'goal') || p.i - q.i);
+  for (const { e, i } of order) {
+    const team = e.team === 'blue' ? 'blue' : 'red';
+    const x = pos(e.minute);
+    const near = placed[team].find((p) => Math.abs(p.x - x) < 5.5);
+    const dx = near ? (x < near.x || (x === near.x && near.dx > 0) ? -1 : 1) * (near.dx ? 2 : 1) : 0;
+    placed[team].push({ x, dx });
+    const tx = momentText(e);
+    const title = `${int(e.minute)}' ${TL_TITLES[e.kind]}: ${tx.name}${tx.note ? ` (${tx.note})` : ''}`;
+    marks[team] += `<span class="mgf-ev is-${team} is-${e.kind}" style="left:${x.toFixed(2)}%;--dx:${dx};--i:${i}" title="${title}">${momentIcon(e)}</span>`;
+  }
+  const stems = events
+    .filter((e) => e.kind === 'goal')
+    .map((e) => `<span class="mgf-stem is-${e.team === 'blue' ? 'blue' : 'red'}" style="left:${pos(e.minute).toFixed(2)}%"></span>`)
+    .join('');
+  const extra = end > 90;
+  const ticks = [0, 15, 30, 45, 60, 75, 90, ...(extra ? [end] : [])]
+    .map((m) => `<span class="mgf-tick${m === 45 || m === 90 ? ' is-key' : ''}" style="left:${((m / end) * 100).toFixed(2)}%">${m}'</span>`)
+    .join('');
+  const x45 = ((45 / end) * 100).toFixed(2);
+  const x90 = ((90 / end) * 100).toFixed(2);
+  return `
+    <section class="mgf" aria-label="${t('Przebieg meczu')}">
+      <header class="mgx-head">
+        <span class="mgx-title">${t('Przebieg meczu')}</span>
+        <span class="mgf-key"><i class="is-red"></i>${t('{team} naciska', { team: red })}<i class="is-blue"></i>${t('{team} naciska', { team: blue })}</span>
+      </header>
+      <div class="mgf-chart" role="img" aria-label="${escapeHtml(t('Oś meczu, zdarzenia: {n}', { n: events.length }))}">
+        <div class="mgf-lane is-red">${marks.red}</div>
+        <div class="mgf-plot">
+          <svg viewBox="0 -1 100 2" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="mgf-red" x1="0" y1="-1" x2="0" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff4a64" stop-opacity="0.95" /><stop offset="1" stop-color="#ff4a64" stop-opacity="0.12" /></linearGradient>
+              <linearGradient id="mgf-blue" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4f9bff" stop-opacity="0.12" /><stop offset="1" stop-color="#4f9bff" stop-opacity="0.95" /></linearGradient>
+              <clipPath id="mgf-top"><rect x="0" y="-1" width="100" height="1" /></clipPath>
+              <clipPath id="mgf-bottom"><rect x="0" y="0" width="100" height="1" /></clipPath>
+              <pattern id="mgf-hatch" width="1.2" height="0.3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.5" height="0.3" fill="rgba(245,184,51,0.28)" /></pattern>
+            </defs>
+            <rect class="mgf-half-bg" x="0" y="-1" width="${x45}" height="2" />
+            ${extra ? `<rect x="${x90}" y="-1" width="${(100 - Number(x90)).toFixed(2)}" height="2" fill="url(#mgf-hatch)" />` : ''}
+            ${
+              paths
+                ? `<path d="${paths.area}" fill="url(#mgf-red)" clip-path="url(#mgf-top)" />
+            <path d="${paths.area}" fill="url(#mgf-blue)" clip-path="url(#mgf-bottom)" />
+            <path class="mgf-line" d="${paths.line}" vector-effect="non-scaling-stroke" />`
+                : ''
+            }
+            <line class="mgf-axis" x1="0" y1="0" x2="100" y2="0" vector-effect="non-scaling-stroke" />
+            <line class="mgf-ht" x1="${x45}" y1="-1" x2="${x45}" y2="1" vector-effect="non-scaling-stroke" />
+            ${extra ? `<line class="mgf-ht is-et" x1="${x90}" y1="-1" x2="${x90}" y2="1" vector-effect="non-scaling-stroke" />` : ''}
+          </svg>
+          ${stems}
+        </div>
+        <div class="mgf-lane is-blue">${marks.blue}</div>
+        <div class="mgf-scale" aria-hidden="true">${ticks}</div>
+      </div>
+    </section>`;
+}
+
+/** The moments, minute in the middle: red's on the left, blue's on the right (as a match report). */
+function renderMoments(tl) {
+  const events = (Array.isArray(tl?.events) ? tl.events : []).filter((e) => TL_KINDS.has(e?.kind));
+  const rows = events
+    .map((e, i) => {
+      const team = e.team === 'blue' ? 'blue' : 'red';
+      const tx = momentText(e);
+      const side = `<span class="mge-who"><span class="mge-name">${tx.name}</span>${tx.note ? `<span class="mge-note">${tx.note}</span>` : ''}</span>${momentIcon(e)}`;
+      return `<li class="mge-row is-${team} is-${e.kind}" style="--i:${i}">
+          <span class="mge-side is-red">${team === 'red' ? side : ''}</span>
+          <span class="mge-min">${int(e.minute)}'</span>
+          <span class="mge-side is-blue">${team === 'blue' ? side : ''}</span>
+        </li>`;
+    })
+    .join('');
+  return `
+    <section class="mge" aria-label="${t('Najważniejsze chwile')}">
+      <header class="mgx-head"><span class="mgx-title">${t('Najważniejsze chwile')}</span></header>
+      ${
+        rows
+          ? `<ol class="mge-list">${rows}</ol>`
+          : `<p class="mge-none">${t('Bez goli, słupków, kartek i serii Krakoskiej piłki.')}</p>`
+      }
+      ${tl?.shootout ? `<p class="mge-none">${t('Po meczu: rzuty karne.')}</p>` : ''}
+    </section>`;
+}
+
+/** MAPA GRY: the pitch with the action areas, who ruled, the match's flow and its moments. */
+function renderGameMap(sum) {
+  const a = sum.analysis || {};
+  const m = a.map || {};
+  const has = fin(m.samples) > 0 && Array.isArray(m.zones);
+  const red = escapeHtml(TEAM_NAMES.red.code || TEAM_NAMES.red.full || '');
+  const blue = escapeHtml(TEAM_NAMES.blue.code || TEAM_NAMES.blue.full || '');
+  return `
+    <div class="mgx">
+      ${
+        has
+          ? `<div class="mgx-pitch">
+        <header class="mgx-head"><span class="mgx-title">${t('Strefy akcji')}</span></header>
+        ${renderGamePitch(m, red, blue)}
+      </div>
+      <div class="mgx-side">${renderDuels(m, red, blue)}</div>`
+          : `<p class="msm-empty mgx-empty">${t('Za krótki mecz, żeby narysować mapę gry.')}</p>`
+      }
+      ${renderFlow(a.timeline, red, blue)}
+      ${renderMoments(a.timeline)}
+    </div>`;
+}
+
 /** HTML for the full-time card body (between the scorers and the buttons). */
 export function renderMatchSummary(sum) {
   if (!sum) return '';
   const motmId = sum.motm?.id;
-  const tabList = sum.analysis ? [...TABS, SHOTS_TAB] : TABS;
+  const tabList = sum.analysis ? [...TABS, SHOTS_TAB, ...(sum.analysis.map || sum.analysis.timeline ? [GAME_TAB] : [])] : TABS;
   const tabs = tabList.map(
     (t, i) => `
       <button type="button" class="modal-btn ms-tab" role="tab" id="ms-tab-${t.key}" data-ms-tab="${t.key}"
@@ -309,6 +635,11 @@ export function renderMatchSummary(sum) {
         ${
           sum.analysis
             ? `<div class="ms-panel" role="tabpanel" id="ms-panel-shots" aria-labelledby="ms-tab-shots" hidden>${renderShotMap(sum)}</div>`
+            : ''
+        }
+        ${
+          sum.analysis && (sum.analysis.map || sum.analysis.timeline)
+            ? `<div class="ms-panel" role="tabpanel" id="ms-panel-game" aria-labelledby="ms-tab-game" hidden>${renderGameMap(sum)}</div>`
             : ''
         }
       </div>

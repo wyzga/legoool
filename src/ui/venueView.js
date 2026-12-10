@@ -59,6 +59,7 @@ export function renderVenue(v, c) {
         ${myTieHtml(v, c)}
         ${(v.incoming || []).map((ch) => incomingHtml(ch)).join('')}
         ${playCardHtml(v, c)}
+        ${c.juggleHtml || ''}
         ${peopleHtml(v, c)}
       </section>
       <aside class="vz-side" aria-label="${t('Tabela i puchar')}">

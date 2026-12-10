@@ -25,6 +25,7 @@ import { openLegal } from './legalPanel.js';
 import { healthUrl } from '../net/presence.js';
 import { isOffensiveName } from '../net/nameFilter.js';
 import { renderVenue, venueTitle, tieLeft, TIE_LABELS } from './venueView.js';
+import { LobbyJuggle } from './lobbyJuggle.js';
 
 const RANKING_MS = 30_000; // the RANKING tab refreshes this often while it is open
 const LIVE_MS = 10_000; // the hub's NA ŻYWO numbers (the server's public /health) while it is open
@@ -53,7 +54,7 @@ const DAYTIMES = [
 ];
 
 export class OnlineScreen {
-  constructor(parent, { roster = [], client, onBack = null } = {}) {
+  constructor(parent, { roster = [], client, onBack = null, getAudio = null } = {}) {
     this.parent = parent;
     this.roster = roster;
     this.client = client;
@@ -121,6 +122,15 @@ export class OnlineScreen {
     this.el.addEventListener('change', this._onChange);
     this.el.addEventListener('input', this._onInput);
     this.el.addEventListener('error', this._onImgError, true);
+
+    // KLOCKOWA ŻONGLERKA (lobbyJuggle.js): one widget, moved into the slot of whatever is drawn while waiting
+    this.juggle = new LobbyJuggle({
+      getAudio,
+      onOpenChange: (open) => {
+        this._padKey = open ? 'lj-kick|' : 'lj-toggle|';
+        this._applyPadFocus();
+      },
+    });
   }
 
   show({ autoJoinCode = null, venueToken = null } = {}) {
@@ -151,6 +161,7 @@ export class OnlineScreen {
 
   hide() {
     this.visible = false;
+    this.juggle?.detach(); // the match starts / the player leaves: the game stops at once
     this._stopCooldownTick();
     clearInterval(this._pickTick);
     this._pickTick = null;
@@ -751,6 +762,8 @@ export class OnlineScreen {
     if (!btn) return;
     const action = btn.dataset.action;
 
+    if (action.startsWith('lj-')) return; // KLOCKOWA ŻONGLERKA handles its own buttons
+
     if (action === 'legal') {
       openLegal(btn.dataset.val || 'terms');
       return;
@@ -1003,6 +1016,7 @@ export class OnlineScreen {
     const steady = this._viewKey === viewKey;
     this._viewKey = viewKey;
     const scrolls = steady ? SCROLLERS.map((sel) => this.el.querySelector(sel)?.scrollTop || 0) : null;
+    const juggleFocus = Boolean(this.juggle?.hasFocus());
     this.el.innerHTML = `
       <div class="ol-shell ${inLobby ? 'is-lobby' : 'is-hub'}${steady ? ' is-steady' : ''}">
         ${this._renderTop(inLobby)}
@@ -1010,6 +1024,7 @@ export class OnlineScreen {
       </div>
     `;
 
+    this._syncJuggle(juggleFocus);
     if (focusField) {
       const el = this.el.querySelector(`[data-field="${focusField}"]`);
       if (el) {
@@ -1029,8 +1044,26 @@ export class OnlineScreen {
     this._syncPickTick();
   }
 
+  /** KLOCKOWA ŻONGLERKA: into the drawn slot (waiting for a rival / in the room / the Strefa), else away. */
+  _syncJuggle(refocus = false) {
+    if (!this.juggle) return;
+    const slot = this.el.querySelector('[data-juggle-slot]');
+    if (!slot) {
+      this.juggle.detach();
+      return;
+    }
+    // the player list is a dialog over the room: the game closes for it (the launcher stays under it)
+    if (this.pickSlot != null) this.juggle.close();
+    this.juggle.attach(slot, { refocus: refocus && this.pickSlot == null });
+  }
+
+  _juggleSlotHtml() {
+    return '<div class="lj-slot" data-juggle-slot></div>';
+  }
+
   _renderVenue() {
     return renderVenue(this.venue, {
+      juggleHtml: this._juggleSlotHtml(),
       nick: this.nick,
       nickBad: isOffensiveName(this.nick),
       connected: this.connected,
@@ -1052,6 +1085,10 @@ export class OnlineScreen {
     const items = this._padItems();
     let cur = items.find((el) => this._keyOf(el) === this._padKey) || null;
 
+    if (nav.cancel && this.juggle?.isOpen) {
+      this.juggle.close(); // B folds the game up first (it never leaves the room from inside it)
+      return;
+    }
     if (nav.cancel && this.pickSlot != null) {
       this.el.querySelector('[data-action="pick-close"]')?.click();
       return;
@@ -1247,7 +1284,7 @@ export class OnlineScreen {
           ${this._tabsHtml()}
           ${this._noticeHtml()}
           ${this._errorHtml()}
-          ${this.tab === 'ranking' ? this._rankingHtml() : this.waitLine ? this._waitHtml() : `
+          ${this.tab === 'ranking' ? this._rankingHtml() : this.waitLine ? this._waitHtml() + this._juggleSlotHtml() : `
           <article class="ol-mode is-quick ol-hero" style="--i:0" data-mark="${t('1 na 1')}">
             <span class="ol-mode-ico">${icon('bolt')}</span>
             <div class="ol-mode-copy">
@@ -1260,6 +1297,7 @@ export class OnlineScreen {
             </div>
             <div class="ol-mode-act">${quick}</div>
           </article>
+          ${this.queued ? this._juggleSlotHtml() : ''}
           <div class="ol-pair">
           <article class="ol-mode is-room ol-tile" style="--i:1">
             <span class="ol-mode-ico">${icon('tower')}</span>
@@ -1571,6 +1609,7 @@ export class OnlineScreen {
                   : ''
             }
           </div>
+          ${this._juggleSlotHtml()}
           ${
             vzFixed ||
             `<div class="ol-panel">
@@ -1600,6 +1639,7 @@ export class OnlineScreen {
 
   dispose() {
     clearInterval(this._pickTick);
+    this.juggle?.dispose();
     this.el.removeEventListener('click', this._onClick);
     this.el.removeEventListener('change', this._onChange);
     this.el.removeEventListener('input', this._onInput);

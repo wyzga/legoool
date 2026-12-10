@@ -287,4 +287,12 @@ export default {
   'Mecze dziś': 'Matches today',
   'ze wszystkich trybów': 'from every mode',
   'Na żywo': 'Live',
+  // lobbyJuggle.js (KLOCKOWA ŻONGLERKA: keepy-uppy while waiting)
+  'Klockowa Żonglerka': 'Brick Keepy-Uppy',
+  'Podbicia': 'Kicks',
+  'Zamknij żonglerkę': 'Close keepy-uppy',
+  'Podbij piłkę (Spacja / A)': 'Kick the ball up (Space / A)',
+  'Klikaj lub tapnij przy piłce, gdy spada nisko. Klawiatura: Spacja, pad: A.': 'Click or tap by the ball when it drops low. Keyboard: Space, pad: A.',
+  'Za wcześnie!': 'Too early!',
+  'Upadła! {n}': 'Dropped! {n}',
 };

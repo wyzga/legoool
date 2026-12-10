@@ -3183,3 +3183,321 @@
     display: none;
   }
 }
+
+/* ==========================================================================
+   KLOCKOWA ŻONGLERKA (lobbyJuggle.js): a launcher pill in the waiting views, the 2D game in a panel
+   (in the flow of the column: it never covers the benches, the clock, the room code or the buttons)
+   ========================================================================== */
+.lj-slot {
+  flex-shrink: 0;
+}
+
+.lj-slot:empty {
+  display: none;
+}
+
+.lj {
+  --lj-accent: var(--amber);
+}
+
+.lj-launch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px dashed rgba(245, 184, 51, 0.55);
+  background: rgba(6, 20, 46, 0.82);
+  color: var(--white);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.lj-launch:hover {
+  border-color: var(--amber);
+  background: var(--ink-700);
+}
+
+.lj-launch:focus-visible,
+.lj-stage:focus-visible,
+.lj-close:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: -3px;
+}
+
+.lj-ico {
+  flex: none;
+  color: var(--ink-950);
+}
+
+.lj-launch .lj-ico {
+  animation: ljBob 1.6s ease-in-out infinite;
+}
+
+@keyframes ljBob {
+  50% { translate: 0 -3px; rotate: 20deg; }
+}
+
+.lj-launch-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.lj-launch-best {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.lj-launch-best b {
+  color: var(--amber);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lj.is-open .lj-launch {
+  display: none;
+}
+
+.lj-panel {
+  display: flex;
+  flex-direction: column;
+  background: rgba(6, 20, 46, 0.96);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--amber);
+}
+
+.lj-panel[hidden] {
+  display: none;
+}
+
+.lj-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 12px;
+}
+
+.lj-title-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lj-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.lj-score,
+.lj-best {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.lj-score b,
+.lj-best b {
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--white);
+}
+
+.lj-best b {
+  color: var(--amber);
+}
+
+.lj-close {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--white);
+  cursor: pointer;
+}
+
+.lj-close:hover {
+  background: var(--ink-700);
+}
+
+.lj-stage {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: clamp(150px, 26vh, 230px);
+  padding: 0;
+  border: 0;
+  background: #071a3a;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lj-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lj-flash {
+  position: absolute;
+  left: 50%;
+  top: 26%;
+  translate: -50% -50%;
+  padding: 4px 12px;
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--ink-950);
+  background: var(--amber);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lj.is-record .lj-flash {
+  animation: ljRecord 1.25s var(--ease-out, ease-out) both;
+}
+
+.lj.is-record .lj-best b {
+  animation: ljBest 1.25s ease-out;
+}
+
+@keyframes ljRecord {
+  0% { opacity: 0; scale: 0.6; }
+  15% { opacity: 1; scale: 1.08; }
+  30% { scale: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; translate: -50% -80%; }
+}
+
+@keyframes ljBest {
+  0%, 40% { color: var(--white); text-shadow: 0 0 12px var(--amber); }
+}
+
+.lj-note {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  translate: -50% 0;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--white);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+.lj-note.is-on {
+  opacity: 1;
+}
+
+.lj-hint {
+  margin: 0;
+  padding: 5px 12px 7px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.ol-layer.has-pad .lj .is-pad-focus {
+  outline: 3px solid var(--amber);
+  outline-offset: -3px;
+}
+
+/* the Strefa's main column and the hub: the same pill, a little roomier */
+.vz-main .lj-slot,
+.ol-modes .lj-slot {
+  margin: 2px 0;
+}
+
+@media (max-width: 460px) {
+  .lj-title-txt {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .lj-stage {
+    height: clamp(140px, 30vh, 210px);
+  }
+  .lj-launch-best {
+    font-size: 12px;
+  }
+  .lj-title {
+    font-size: 12px;
+  }
+}
+
+/* Phone landscape: short panel, no hint line (the room column scrolls) */
+@media (max-height: 540px) and (orientation: landscape) {
+  .lj-launch {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .lj-head {
+    padding: 3px 3px 3px 8px;
+    gap: 8px;
+  }
+  .lj-score b,
+  .lj-best b {
+    font-size: 17px;
+  }
+  .lj-close {
+    width: 28px;
+    height: 28px;
+  }
+  .lj-stage {
+    height: clamp(104px, 34vh, 150px);
+  }
+  .lj-hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lj-launch .lj-ico,
+  .lj.is-record .lj-flash,
+  .lj.is-record .lj-best b {
+    animation: none;
+  }
+  .lj.is-record .lj-flash {
+    opacity: 1;
+  }
+}

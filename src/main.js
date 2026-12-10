@@ -2485,6 +2485,7 @@ async function bootstrap() {
       roster,
       client: onlineClient,
       onBack: () => showStartMenu({ animate: true }),
+      getAudio: () => audio, // KLOCKOWA ŻONGLERKA's kick (the game's mute applies)
     });
 
     // "playing now" count on the server's /health, and the status page's counters (net/presence.js)
