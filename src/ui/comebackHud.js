@@ -1,26 +1,42 @@
-// POWROTY NA REYMONTA (game/comebackMode.js): the overlay of the mode — the scenario picker (two cards:
-// the rival's crest, the date, the minute, 1:1, what happens and the hero, a tick once it is won), the
-// scenario card before the free kick (any key / tap / pad button skips it), a small chip while the action
-// runs and the result card: UDAŁO SIĘ 2:1 with the scorer, or NIE UDAŁO SIĘ 1:1 with why, and its buttons —
-// again (Enter / A), the other scenario (N / → / X) and the main menu (Esc / B).
+// POWROTY NA REYMONTA (game/comebackMode.js): the overlay of the mode — the scenario picker (a card each:
+// the rival's crest, the date, the minute, the score, what happens and the hero, a tick once it is won), the
+// scenario card before the action (any key / tap / pad button skips it), a small chip while the action
+// runs, the lob's QTE panel (Wieczni: the goal seen from behind Jeremy with the aim, the power meter with
+// its green band) and the result card: UDAŁO SIĘ with the scorer, or NIE UDAŁO SIĘ with why, and its
+// buttons — again (Enter / A), the next scenario (N / → / X) and the main menu (Esc / B).
 // Keys are taken in the capture phase while a card is up (as trainingHud.js), so the match's own keys
 // never see them; the pad comes in through handleNav (main.js handleUiNav).
 import './comeback.css';
 import { escapeHtml, keyCap, padGlyph, actionPadGlyph, icon, WISLA_CREST_URL } from './playerHelpers.js';
 import { t } from '../i18n.js';
-import { COMEBACK_SCENARIOS, getComebackScenario, otherComebackScenario } from '../game/comebackMode.js';
+import { COMEBACK_SCENARIOS, getComebackScenario, otherComebackScenario, comebackStartScore, LOB_TUNING } from '../game/comebackMode.js';
 import { getClub } from '../fortress/clubs.js';
 
 /** The texts of a scenario (this client's language). */
 export function comebackInfo(id) {
   const sc = getComebackScenario(id) || COMEBACK_SCENARIOS[0];
   const club = getClub(sc.clubId);
+  const s0 = comebackStartScore(sc);
   const base = {
     sc,
     club,
     clubName: club?.name || '',
     minute: `${sc.minute}'`,
+    score: `${s0.red}:${s0.blue}`,
+    title: t('Jeden rzut wolny, jedna akcja'),
+    tag: t('Ostatnia akcja'),
   };
+  if (sc.id === 'wieczni') {
+    return {
+      ...base,
+      side: t('Piętka Mikulca, Jeremy z 30 metrów'),
+      desc: t('Mikulec cofa piętą do nabiegającego Jérémy’ego Guillemenot, a bramkarz Wiecznych stoi wysoko w polu karnym. Przelobuj go.'),
+      heroName: 'Jérémy Guillemenot',
+      heroRole: t('lob z 30 metrów'),
+      title: t('Jedna piętka, jeden lob'),
+      tag: t('Akcja meczu'),
+    };
+  }
   if (sc.id === 'rakow') {
     return {
       ...base,
@@ -47,7 +63,28 @@ const REASONS = {
   foul: () => t('Faul w ataku: koniec akcji.'),
   time: () => t('Akcja wygasła i sędzia odgwizdał koniec.'),
   conceded: () => t('Rywale strzelili gola w ostatniej akcji.'),
+  // the lob (Wieczni, 79': no final whistle in it)
+  over: () => t('Lob przeleciał nad poprzeczką.'),
+  tipped: () => t('Bramkarz cofnął się i przeniósł piłkę nad poprzeczką.'),
+  late: () => t('Za późno: piłka minęła Jeremy’ego bez strzału.'),
 };
+// the lob's open-play verdicts (79': no full time)
+const LOB_REASONS = {
+  out: () => t('Piłka wyszła poza boisko: szansa na 2:0 przepadła.'),
+  time: () => t('Akcja wygasła: szansa na 2:0 przepadła.'),
+  conceded: () => t('Rywale wyrównali w tej akcji.'),
+};
+
+/** The lob's hint on the card: what to change (the power band, the side). */
+function lobHint(lob) {
+  if (!lob || lob.kind === 'goal' || lob.kind === 'late') return '';
+  const pre = lob.bar ? `${t('Poprzeczka!')} ` : '';
+  if (lob.band === 'short' || lob.band === 'weak') return `${pre}${t('Za mało siły: puść strzał w zielonym polu.')}`;
+  if (lob.band === 'strong' || lob.band === 'over') return `${pre}${t('Za dużo siły: puść strzał wcześniej, w zielonym polu.')}`;
+  if (lob.zone === 'right') return t('Bramkarz stał bliżej tego słupka: spróbuj w drugi róg.');
+  if (lob.zone === 'centre') return t('Środkiem zdążył się cofnąć: wybierz róg.');
+  return pre.trim();
+}
 
 const crestImg = (url, cls = '') => (url ? `<img class="cb-crest ${cls}" src="${url}" alt="" decoding="async" />` : '');
 
@@ -81,7 +118,7 @@ export class ComebackHud {
             <button type="button" class="cb-back" data-cb-act="back" aria-label="${t('Wróć do menu')}">${icon('back')}<span>${t('Menu')}</span><span class="cb-keys" data-cb="key-back"></span></button>
             <p class="cb-kicker">${t('Wyzwanie solo')}</p>
             <h1 class="cb-pick-title" id="cb-pick-title">${t('POWROTY NA REYMONTA')}</h1>
-            <p class="cb-pick-lead">${t('Doliczony czas, 1:1 i jeden rzut wolny. Strzel gola w tej jednej akcji, a Wisła wygra 2:1.')}</p>
+            <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie albo lob z 30 metrów. Strzel gola, a Wisła wygra.')}</p>
           </header>
           <div class="cb-cards" data-cb="cards" role="list"></div>
           <p class="cb-pick-foot" data-cb="pick-foot"></p>
@@ -92,10 +129,10 @@ export class ComebackHud {
           <p class="cb-intro-kicker"><span>${t('POWROTY NA REYMONTA')}</span><span data-cb="intro-date"></span></p>
           <div class="cb-intro-score">
             <span class="cb-intro-team">${crestImg(WISLA_CREST_URL, 'is-wisla')}<b>Wisła</b></span>
-            <span class="cb-intro-mid"><b class="cb-intro-res">1:1</b><span class="cb-minute" data-cb="intro-minute"></span></span>
+            <span class="cb-intro-mid"><b class="cb-intro-res" data-cb="intro-res">1:1</b><span class="cb-minute" data-cb="intro-minute"></span></span>
             <span class="cb-intro-team is-away"><span data-cb="intro-crest"></span><b data-cb="intro-club"></b></span>
           </div>
-          <h2 class="cb-intro-title" id="cb-intro-title">${t('Jeden rzut wolny, jedna akcja')}</h2>
+          <h2 class="cb-intro-title" id="cb-intro-title" data-cb="intro-title">${t('Jeden rzut wolny, jedna akcja')}</h2>
           <p class="cb-intro-desc" data-cb="intro-desc"></p>
           <p class="cb-intro-how" data-cb="intro-how"></p>
           <p class="cb-intro-skip" data-cb="intro-skip"></p>
@@ -103,7 +140,21 @@ export class ComebackHud {
         </div>
       </div>
       <div class="cb-chip" data-cb="chip" aria-hidden="true" hidden>
-        <span class="cb-chip-tag">${t('Ostatnia akcja')}</span><span data-cb="chip-text"></span>
+        <span class="cb-chip-tag" data-cb="chip-tag">${t('Ostatnia akcja')}</span><span data-cb="chip-text"></span>
+      </div>
+      <div class="cb-qte" data-cb="qte" aria-live="polite" hidden>
+        <p class="cb-qte-head"><span class="cb-qte-tag">LOB</span><b class="cb-qte-call" data-cb="qte-call"></b></p>
+        <div class="cb-qte-goal" aria-hidden="true">
+          <i class="cb-qte-zone" data-z="left"><span>${t('Lewo')}</span></i><i class="cb-qte-zone" data-z="centre"><span>${t('Środek')}</span></i><i class="cb-qte-zone" data-z="right"><span>${t('Prawo')}</span></i>
+          <i class="cb-qte-keeper"></i>
+          <i class="cb-qte-aim" data-cb="qte-aim"></i>
+        </div>
+        <div class="cb-qte-meter" data-cb="qte-meter" aria-hidden="true">
+          <i class="cb-qte-band is-weak"></i><i class="cb-qte-band is-ideal"></i><i class="cb-qte-band is-strong"></i><i class="cb-qte-band is-over"></i>
+          <i class="cb-qte-fill" data-cb="qte-fill"></i>
+        </div>
+        <p class="cb-qte-grade" data-cb="qte-grade" hidden></p>
+        <p class="cb-qte-how" data-cb="qte-how"></p>
       </div>
       <div class="cb-results" data-cb="results" role="dialog" aria-modal="true" aria-labelledby="cb-res-title" hidden>
         <div class="cb-card-res">
@@ -285,7 +336,7 @@ export class ComebackHud {
         <button type="button" class="cb-card${done ? ' is-done' : ''}" data-cb-pick="${s.id}" role="listitem" style="--club:${info.club?.ui?.color || '#2a4fb0'}">
           <span class="cb-card-key" aria-hidden="true">${i + 1}</span>
           <span class="cb-card-top">
-            <span class="cb-card-crests">${crestImg(WISLA_CREST_URL, 'is-wisla')}<b class="cb-card-score">1:1</b>${crestImg(info.club?.crestUrl, 'is-away')}</span>
+            <span class="cb-card-crests">${crestImg(WISLA_CREST_URL, 'is-wisla')}<b class="cb-card-score">${escapeHtml(info.score)}</b>${crestImg(info.club?.crestUrl, 'is-away')}</span>
             <span class="cb-minute">${escapeHtml(info.minute)}</span>
           </span>
           <span class="cb-card-vs">Wisła – ${escapeHtml(info.clubName)}</span>
@@ -326,13 +377,17 @@ export class ComebackHud {
     document.body.classList.add('comeback-on');
     this.els['intro-date'].textContent = `${info.sc.dateLabel} · ${t('Reymonta, noc')}`;
     this.els['intro-minute'].textContent = info.minute;
+    this.els['intro-res'].textContent = info.score;
+    this.els['intro-title'].textContent = info.title;
     this.els['intro-crest'].innerHTML = crestImg(info.club?.crestUrl, 'is-away');
     this.els['intro-club'].textContent = info.club?.short || info.clubName;
     this.els['intro-desc'].textContent = `${info.side}. ${info.desc}`;
     const pad = hasPad();
     const ps = this.isPlayStation;
     let how;
-    if (pad) {
+    if (info.sc.kind === 'lob') {
+      how = this._lobHow(pad, ps, true);
+    } else if (pad) {
       how = t('{lob} dośrodkowanie lobem, a gdy piłka leci do Urygi: {head} w dobrym momencie', {
         lob: actionPadGlyph('b', ps),
         head: actionPadGlyph('x', ps),
@@ -356,8 +411,97 @@ export class ComebackHud {
     this.els['intro-bar'].classList.remove('is-on');
     void this.els['intro-bar'].offsetWidth;
     this.els['intro-bar'].classList.add('is-on');
-    this.els['chip-text'].textContent = `${info.minute} · Wisła 1:1 ${info.club?.short || ''}`;
+    this.els['chip-text'].textContent = `${info.minute} · Wisła ${info.score} ${info.club?.short || ''}`;
+    this.els['chip-tag'].textContent = info.tag;
     this.els.chip.hidden = true;
+    this.hideQte();
+  }
+
+  /** The lob's controls (the scenario card / the QTE panel). */
+  _lobHow(pad, ps, long = false) {
+    if (pad) {
+      return t('{dir} kierunek · przytrzymaj {shoot} i puść w zielonym polu', { dir: padGlyph('ls', ps), shoot: actionPadGlyph('x', ps) });
+    }
+    if (isTouch()) return escapeHtml(t('Gałka: kierunek · przytrzymaj STRZAŁ i puść w zielonym polu'));
+    const dir = long ? `${keyCap('up')}${keyCap('down')} ${escapeHtml(t('lub'))} ${keyCap('left')}${keyCap('right')}` : `${keyCap('up')}${keyCap('left')}${keyCap('down')}${keyCap('right')}`;
+    return t('{dir} kierunek · przytrzymaj {shoot} i puść w zielonym polu', { dir, shoot: keyCap('D') });
+  }
+
+  // ---- the lob's QTE ---------------------------------------------------------------------------
+  /** The heel pass is on its way: the panel (comebackMode qteView()). */
+  showQte(v) {
+    const el = this.els.qte;
+    const B = LOB_TUNING;
+    // the meter's bands (as fractions of full power)
+    el.style.setProperty('--qte-weak', `${B.SHORT * 100}%`);
+    el.style.setProperty('--qte-ideal', `${B.WEAK * 100}%`);
+    el.style.setProperty('--qte-strong', `${B.IDEAL * 100}%`);
+    el.style.setProperty('--qte-over', `${B.STRONG * 100}%`);
+    // the keeper in the goal (seen from behind Jeremy): n of the scenario's keeper over the goal's width
+    const kn = getComebackScenario(this._scenario)?.lob?.keeper?.[1] ?? 0;
+    el.style.setProperty('--qte-keeper', `${50 - (kn / 7.6) * 100}%`);
+    this.els['qte-grade'].hidden = true;
+    this.els['qte-grade'].className = 'cb-qte-grade';
+    this.els['qte-how'].innerHTML = this._lobHow(hasPad(), this.isPlayStation);
+    el.classList.remove('is-done', 'is-now');
+    clearTimeout(this._qteTimer);
+    el.hidden = false;
+    this.updateQte(v);
+  }
+
+  updateQte(v) {
+    if (!v || this.els.qte.hidden) return;
+    const el = this.els.qte;
+    el.style.setProperty('--qte-power', String(Math.max(0, Math.min(1, v.power || 0))));
+    el.style.setProperty('--qte-aim', `${50 - Math.max(-1, Math.min(1, v.dir || 0)) * 33}%`);
+    el.dataset.zone = v.zone || 'centre';
+    el.classList.toggle('is-holding', Boolean(v.holding));
+    el.classList.toggle('is-locked', Boolean(v.locked));
+    el.classList.toggle('is-now', Boolean(v.now) && !v.locked);
+    const call = !v.armed
+      ? t('Puść strzał')
+      : v.holding
+        ? t('Puść w zielonym polu!')
+        : v.locked
+          ? t('Siła gotowa: kierunek do końca')
+          : v.now
+            ? t('TERAZ!')
+            : t('Przytrzymaj strzał');
+    if (this.els['qte-call'].textContent !== call) this.els['qte-call'].textContent = call;
+  }
+
+  /** Jeremy has hit it (or let it go by): the grade, then the panel goes. */
+  qteResult(r) {
+    const el = this.els.qte;
+    if (el.hidden) return;
+    const g = this.els['qte-grade'];
+    let txt;
+    let cls;
+    if (r?.late) {
+      txt = t('ZA PÓŹNO');
+      cls = 'is-bad';
+    } else if (r?.band === 'ideal') {
+      txt = t('IDEALNA SIŁA');
+      cls = 'is-good';
+    } else if (r?.band === 'short' || r?.band === 'weak') {
+      txt = t('ZA SŁABO');
+      cls = 'is-bad';
+    } else {
+      txt = t('ZA MOCNO');
+      cls = 'is-bad';
+    }
+    g.textContent = txt;
+    g.className = `cb-qte-grade ${cls}`;
+    g.hidden = false;
+    el.classList.add('is-done');
+    el.classList.remove('is-now', 'is-holding');
+    clearTimeout(this._qteTimer);
+    this._qteTimer = setTimeout(() => this.hideQte(), 1300);
+  }
+
+  hideQte() {
+    clearTimeout(this._qteTimer);
+    if (this.els.qte) this.els.qte.hidden = true;
   }
 
   /** The card is gone: the free kick is live. */
@@ -372,6 +516,8 @@ export class ComebackHud {
     if (!res) return;
     const info = comebackInfo(res.scenario);
     const other = comebackInfo(otherComebackScenario(res.scenario).id);
+    const lobKind = info.sc.kind === 'lob';
+    this.hideQte();
     this._scenario = info.sc.id;
     this.root.hidden = false;
     this.els.intro.hidden = true;
@@ -382,14 +528,17 @@ export class ComebackHud {
     this.els['res-tab'].textContent = `${info.minute} · ${info.sc.dateLabel}`;
     this.els['res-title'].textContent = ok ? t('UDAŁO SIĘ!') : t('NIE UDAŁO SIĘ');
     this.els['res-score'].textContent = `${res.score?.red ?? 1}:${res.score?.blue ?? 1}`;
+    const goalScore = `${res.score?.red ?? 2}:${res.score?.blue ?? 1}`;
     this.els['res-crest'].innerHTML = crestImg(info.club?.crestUrl, 'is-away');
     this.els['res-club'].textContent = info.club?.short || info.clubName;
     if (ok) {
       const s = res.scorer || {};
       const name = s.own ? t('samobój rywala') : s.name || s.surname || '';
-      this.els['res-line'].textContent = t('Gol na 2:1: {name} ({minute})', { name, minute: info.minute });
+      this.els['res-line'].textContent = t('Gol na {score}: {name} ({minute})', { score: goalScore, name, minute: info.minute });
     } else {
-      this.els['res-line'].textContent = REASONS[res.reason]?.() || REASONS.time();
+      const why = (lobKind && LOB_REASONS[res.reason]?.()) || REASONS[res.reason]?.() || REASONS.time();
+      const hint = lobKind ? lobHint(res.lob) : '';
+      this.els['res-line'].textContent = hint ? `${why} ${hint}` : why;
     }
     this.els['res-hero'].hidden = !res.heroGoal;
     this.els['res-hero'].innerHTML = res.heroGoal ? `${icon('trophy')}<span>${escapeHtml(t('Bohater tego powrotu: {name}!', { name: info.heroName }))}</span>` : '';
@@ -397,7 +546,7 @@ export class ComebackHud {
     let prog = t('Wygrane powroty: {n}/{total}', { n: wins, total: Object.keys(res.progress || {}).length || 2 });
     if (ok && res.firstWin) prog = `${t('Pierwsza wygrana w tym wyzwaniu!')} · ${prog}`;
     this.els['res-progress'].textContent = prog;
-    this.els['other-label'].textContent = t('Drugi powrót: {club}', { club: other.club?.short || other.clubName });
+    this.els['other-label'].textContent = t('Następny powrót: {club}', { club: other.club?.short || other.clubName });
     const pad = hasPad();
     const ps = this.isPlayStation;
     this.els['key-again'].innerHTML = pad ? padGlyph('a', ps) : keyCap('Enter');
@@ -413,6 +562,7 @@ export class ComebackHud {
   }
 
   hide() {
+    this.hideQte();
     this.root.hidden = true;
     this.els.pick.hidden = true;
     this.els.intro.hidden = true;

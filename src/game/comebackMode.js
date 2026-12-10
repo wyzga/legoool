@@ -9,7 +9,15 @@
 //            touchline NEARER the camera (the bottom of the screen), halfway into the rival half; Alan Uryga
 //            attacks the cross in the box.
 //
-// Both: a clear night under the floodlights, Wisła attacking the goal on the RIGHT of the match camera
+//   'wieczni' Wieczni Kraków (the fictional Wieczysta of clubs.js), 29.08.2026, 79', Wisła 1:0 up. Open play,
+//            no free kick (kind 'lob'): Mikulec back-heels it to Jérémy Guillemenot running in, and Jeremy lobs
+//            their keeper, standing high in his box, from 30 m. The heel pass plays in slow motion and the
+//            shot is a QTE (_lobInput): a direction (the stick / arrows) and the power (hold shoot, let go in the
+//            green band). Only the shooter's LEFT with the ideal power beats the keeper (he stands nearer his
+//            right-hand post): the centre he tips over, the right he catches, too weak he catches, too
+//            strong it hits the bar (left) or flies over. Everybody is scripted until the shot is settled.
+//
+// All: a clear night under the floodlights, Wisła attacking the goal on the RIGHT of the match camera
 // (the 2nd half's ends: red attacks −X while MATCH_CAMERA_SIDE = −1, scene/camera.js).
 //
 // The verdict (the referee's whistle) after the free kick is taken:
@@ -34,10 +42,11 @@
 // (sp.crossIn: the corner's in-swinger and the header-duel QTE, setPieces.js). The final whistle is the
 // engine's own (_endHalf -> wind-down ceremony -> 'fulltime'); main.js keeps the HUD's full-time card away
 // and shows this mode's result card instead. Offline only: nothing here crosses the network.
-import { PITCH, BALL_RADIUS } from './constants.js';
+import { PITCH, BALL_RADIUS, MATCH_TIMINGS } from './constants.js';
 import { attackDir, oppGoalX, setSidesSwapped } from './sides.js';
-import { computeKeeperSetPosition, resetGoalkeeperState } from './ai.js';
-import { resetBallAt } from './physics.js';
+import { computeKeeperSetPosition, resetGoalkeeperState, yawFromDir, settleGoalkeeperFall } from './ai.js';
+import { resetBallAt, launchBall, predictBallCrossing, setBallTouch, GROUND_FRICTION } from './physics.js';
+import { solveChip } from './oneOnOneCore.js';
 import { resetAerial } from './aerials.js';
 import { clearLiveSetPiece } from './setPieces.js';
 import { armFirstTimeShot } from './setPieceQte.js';
@@ -64,6 +73,30 @@ export const COMEBACK_TUNING = Object.freeze({
   RESULT_DELAY_WIN: 0.9,
   STORAGE_KEY: 'hwg-comebacks',
 });
+
+/** The 'lob' scenario (Wieczni): the heel pass, the slow motion, the QTE and the scripted keeper. */
+export const LOB_TUNING = Object.freeze({
+  M_PER_UNIT: 11 / (PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X), // the radar's metres: the penalty spot = 11 m
+  SETUP_SEC: 0.7, // game s: Mikulec carries it, Jeremy starts his run
+  PASS_SEC: 0.95, // game s: the heel pass rolls to Jeremy's foot
+  SLOW: 0.22, // game speed while the heel pass rolls (the QTE)
+  WAIT_SLOW: 0.035, // the ball at his foot and no shot yet: time all but stops...
+  WAIT_MAX: 2.6, // ...for this long (real s), then he is too late
+  EASE: 7, // 1/s: how fast the game speed follows its target
+  FLIGHT_SLOW: 0.45, // the strike: still slow for FLIGHT_SLOW_SEC real s, then full speed
+  FLIGHT_SLOW_SEC: 0.45,
+  CHARGE_SEC: 1.0, // real s from nothing to full power
+  OVERHOLD_SEC: 0.45, // held at full power this long: it goes anyway
+  // power bands (upper edges): short < weak < IDEAL < strong < over
+  SHORT: 0.45,
+  WEAK: 0.6,
+  IDEAL: 0.82,
+  STRONG: 0.92,
+  DIR_DEAD: 0.35, // the stick's left / right past this: a side, else the centre
+  RESOLVE_MAX: 3.6, // game s of flight: the shot is settled whatever happens
+  LATE_HOLD: 0.7, // game s after "too late" before the whistle
+});
+const LT = LOB_TUNING;
 
 const T = COMEBACK_TUNING;
 const HL = PITCH.HALF_LENGTH;
@@ -129,7 +162,45 @@ export const COMEBACK_SCENARIOS = Object.freeze([
       duda: { d: 12.6, n: 0.6 }, // the edge
     }),
   }),
+  Object.freeze({
+    id: 'wieczni',
+    kind: 'lob', // open play: the heel pass and the lob QTE, no free kick
+    clubId: 'wieczni', // Wieczysta Kraków = "Wieczni Kraków" in the game's fictional league (clubs.js)
+    date: '2026-08-29',
+    dateLabel: '29.08.2026',
+    season: '2026/2027',
+    minute: '79',
+    added: 0,
+    score: Object.freeze({ red: 1, blue: 0 }),
+    passer: 'mikulec',
+    hero: 'guillemenot',
+    heroRole: 'lob',
+    squad: Object.freeze(['lubik', 'mikulec', 'uryga', 'duda', 'ertlthaler', 'guillemenot']),
+    difficulty: 'normal',
+    weather: 'clear',
+    daytime: 'night',
+    // depth d (game units out from their goal line), n (across, + = Jeremy's LEFT as he shoots)
+    lob: Object.freeze({
+      red: Object.freeze({
+        mikulec: [16.6, -1.4], // with the ball at the edge of the D, his back half to Jeremy
+        guillemenot: [28.4, 2.8], // 30 m+ out, about to run on to the heel pass
+        uryga: [34, -3.6],
+        duda: [24.5, -7.2],
+        ertlthaler: [14.4, 6.8], // the wide run on the left
+      }),
+      carry: [15.9, -1.7], // Mikulec's last touch: the heel from here...
+      meet: [20.6, -0.4], // ...to Jeremy's foot, 30 m out (20.6 game units)
+      // theirs, outfield in slot order: on Mikulec's back, two in the box, one tracking Jeremy, one wide
+      blue: Object.freeze([[14.9, -1.9], [11.2, 3.4], [10.6, -5.0], [21.8, 5.8], [24.8, -6.0]]),
+      keeper: [7.0, -1.3], // high in his box, nearer his RIGHT-hand post (Jeremy's right)
+    }),
+  }),
 ]);
+
+/** The score a scenario starts from (the free kicks: 1:1). */
+export function comebackStartScore(sc) {
+  return { red: sc?.score?.red ?? 1, blue: sc?.score?.blue ?? 1 };
+}
 
 export const COMEBACK_IDS = Object.freeze(COMEBACK_SCENARIOS.map((s) => s.id));
 
@@ -137,9 +208,10 @@ export function getComebackScenario(id) {
   return COMEBACK_SCENARIOS.find((s) => s.id === id) || null;
 }
 
-/** The other scenario (the result card's "next" button). */
+/** The next scenario (the result card's "next" button): round the list. */
 export function otherComebackScenario(id) {
-  return COMEBACK_SCENARIOS.find((s) => s.id !== id) || COMEBACK_SCENARIOS[0];
+  const i = COMEBACK_SCENARIOS.findIndex((s) => s.id === id);
+  return COMEBACK_SCENARIOS[(i + 1) % COMEBACK_SCENARIOS.length] || COMEBACK_SCENARIOS[0];
 }
 
 /** The Wisła six of a scenario from roster.json (slot order); null when a player is missing. */
@@ -232,6 +304,7 @@ export class ComebackMode {
     this.active = false;
     this.state = 'off'; // 'intro' | 'play' | 'whistle' | 'done' | 'off'
     this.rep = null;
+    this.lob = null; // the 'lob' scenario's sequence (_stageLob)
     this.result = null;
     this._hooks = null;
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('debug')) window.__comeback = this;
@@ -287,6 +360,8 @@ export class ComebackMode {
       p.scripted = false;
       p.knockHold = false;
     }
+    if (this.lob && e.userControlLocks) e.userControlLocks.red = false;
+    this.lob = null;
     this.hud?.hide?.();
   }
 
@@ -299,7 +374,30 @@ export class ComebackMode {
   get simScale() {
     if (!this.active) return 1;
     if (this.state === 'intro' || this.state === 'done') return 0;
+    if (this.lob && this.state === 'play') return this.lob.scale;
     return 1;
+  }
+
+  /** The minifigs' time scale (main.js world.timeScale): the lob's slow motion. */
+  get viewScale() {
+    return this.active && this.lob && this.state === 'play' ? this.lob.scale : 1;
+  }
+
+  /** The lob's scripted part (until the shot is settled): the engine's controls are off. */
+  get lobScripted() {
+    return Boolean(this.active && this.lob && !this.lob.resolved);
+  }
+
+  /** The QTE is up (main.js: the touch buttons' labels). */
+  get qteOn() {
+    return Boolean(this.active && this.lob && this.state === 'play' && (this.lob.phase === 'pass' || this.lob.phase === 'wait'));
+  }
+
+  /** The clock the stadium's boards show (the 'lob' scenario's 79th minute), or null for the engine's own. */
+  get viewClockSec() {
+    if (!this.active || this.scenario?.kind !== 'lob') return null;
+    const m = parseInt(this.scenario.minute, 10) || 0;
+    return m * 60 + Math.min(59, Math.floor(this.lob?.clock || 0));
   }
 
   // ----------------------------------------------------------------------------------------------
@@ -432,7 +530,7 @@ export class ComebackMode {
     setSidesSwapped(e.sidesSwapped);
     e.clockSec = e._halfEndSec();
     e.stoppageSec = 0;
-    e.score = { red: 1, blue: 1 };
+    e.score = comebackStartScore(sc);
     e.scorers = [];
     e.lastGoal = null;
     e.phase = 'playing';
@@ -445,6 +543,12 @@ export class ComebackMode {
     e.input?.setInMatch?.(true);
     e._resetShotCharge?.('red');
     e._resetShotCharge?.('blue');
+    this.lob = null;
+    if (e.userControlLocks) e.userControlLocks.red = false;
+    if (sc.kind === 'lob') {
+      this._stageLob();
+      return;
+    }
 
     const L = this.layout();
     const taker = this._bySlug(sc.taker);
@@ -565,6 +669,7 @@ export class ComebackMode {
         this.hud?.showPlay?.(this.scenario);
       }
     }
+    if (this.lob && this.state === 'play') this._lobInput(dt);
   }
 
   /** After engine.update: the verdict, the whistle, the result card. */
@@ -574,6 +679,7 @@ export class ComebackMode {
     // (the engine's stoppageSec keeps running: kickWind.js times every wind-up against clockSec + stoppageSec,
     // so a frozen clock would never release a shot. The whistle is ours (_whistleDue is off) and main.js
     // shows the scenario's "90+10'" instead of the engine's added seconds.)
+    if (this.lob && this.state === 'play') this._stepLob(dt * this.lob.scale, dt);
     if (this.state === 'play') this._judge(state, dt);
     this._holdKnockMan();
     if (this.state === 'whistle') {
@@ -597,6 +703,8 @@ export class ComebackMode {
     }
     if (e.phase === 'goal' || e.phase === 'fulltime' || e.phase === 'halftime') return;
     const b = e.ball;
+    // the lob: nothing to judge until Jeremy has hit it (the sequence is scripted); too late: _stepLob whistles
+    if (this.lob && !this.lob.struck) return;
     if (!rep.kicked) {
       if (e.phase === 'playing' && !e.setPiece) {
         rep.kicked = true;
@@ -695,7 +803,18 @@ export class ComebackMode {
       case 'corner':
       case 'goal_kick':
       case 'throw_in':
-        if (this.state === 'play' && rep?.kicked) rep.pending = rep.pending || 'out';
+        if (this.state === 'play' && rep?.kicked) {
+          // the lob: over the bar / tipped over by the keeper say so on the card
+          const lobWhy = this.lob?.plan?.kind === 'over' && !this.lob.hitBar ? 'over' : this.lob?.tipped ? 'tipped' : 'out';
+          rep.pending = rep.pending || (this.lob ? lobWhy : 'out');
+        }
+        break;
+      case 'post':
+      case 'crossbar':
+        if (this.lob?.struck && !this.lob.hitBar) {
+          this.lob.hitBar = true;
+          this.lob.resolveAt = Math.min(this.lob.resolveAt ?? 99, this.lob.flightT + 0.15);
+        }
         break;
       case 'fulltime':
         if (this.state === 'play' || this.state === 'whistle') {
@@ -712,6 +831,7 @@ export class ComebackMode {
   /** The engine's goal (main.js handleGoal while this mode runs). */
   onGoal(goal) {
     if (!this.active || this.state !== 'play' || !this.rep) return;
+    if (this.lob) this._lobResolve();
     if (goal?.team !== 'red') {
       this.rep.pending = null;
       this.result = this._makeResult('conceded');
@@ -745,11 +865,15 @@ export class ComebackMode {
     const scorer = goal?.player || null;
     const slug = String(scorer?.slug || '').toLowerCase();
     const own = Boolean(goal?.isOwnGoal);
+    const s0 = comebackStartScore(sc);
+    const lob = this.lob;
     return {
       scenario: sc.id,
       success,
       reason,
-      score: { red: success ? 2 : 1, blue: reason === 'conceded' ? 2 : 1 },
+      score: { red: s0.red + (success ? 1 : 0), blue: s0.blue + (reason === 'conceded' ? 1 : 0) },
+      // the lob: how it was hit (the card's hint) and the bar it hit on the way
+      lob: lob?.plan ? { band: lob.plan.band, zone: lob.plan.zone, kind: lob.plan.kind, bar: Boolean(lob.hitBar), power: lob.plan.power } : null,
       scorer: success
         ? { name: scorer?.display || scorer?.surname || '', surname: scorer?.surname || '', num: scorer?.num ?? '', own, style: goal?.style || null }
         : null,
@@ -758,6 +882,580 @@ export class ComebackMode {
       firstWin: success && (this.progress[sc.id]?.wins || 0) === 0,
       progress: this.progress,
     };
+  }
+
+  // ----------------------------------------------------------------------------------------------
+  // The 'lob' scenario (Wieczni): Mikulec's heel in slow motion, the QTE, Jeremy's lob, the keeper
+  // ----------------------------------------------------------------------------------------------
+  /** World point of (d, n): d out from their goal line, n across (+ = Jeremy's LEFT as he shoots at it). */
+  _lobAt(d, n) {
+    const a = attackDir('red');
+    // facing +X the left hand is at −Z: facing a·X it is at −a·Z
+    return { x: oppGoalX('red') - a * d, z: -a * n };
+  }
+
+  _lobPlayer(id) {
+    return id ? this.engine.players.find((p) => p.id === id) || null : null;
+  }
+
+  _stageLob() {
+    const e = this.engine;
+    const sc = this.scenario;
+    const L = sc.lob;
+    const gx = oppGoalX('red');
+    const passer = this._bySlug(sc.passer);
+    const hero = this._bySlug(sc.hero);
+    const roles = {};
+    const home = {};
+    let spare = 0;
+    for (const p of e.players.filter((q) => q.team === 'red')) {
+      if (p.isGK) {
+        const s = this._lobAt(2 * PITCH.HALF_LENGTH - 1.4, 0);
+        this._place(p, s.x, s.z, gx, 0);
+        continue;
+      }
+      const slug = String(p.data?.slug || '').toLowerCase();
+      let def = L.red[slug];
+      if (!def) def = [24 + spare * 3, -3 + spare++ * 3];
+      const s = this._lobAt(def[0], def[1]);
+      this._place(p, s.x, s.z, gx, 0);
+      home[p.id] = def;
+      roles[p.id] = p === passer ? 'passer' : p === hero ? 'hero' : slug === 'ertlthaler' ? 'runner' : 'jog';
+    }
+    const mik = passer ? { x: passer.pos.x, z: passer.pos.z } : { x: gx, z: 0 };
+    const BLUE_ROLES = ['marker', 'box', 'box', 'tracker', 'wide'];
+    e.players
+      .filter((q) => q.team === 'blue' && !q.isGK)
+      .forEach((p, i) => {
+        const def = L.blue[i] || [12 + i, -4 + i * 2];
+        const s = this._lobAt(def[0], def[1]);
+        this._place(p, s.x, s.z, mik.x, mik.z);
+        home[p.id] = def;
+        roles[p.id] = BLUE_ROLES[i] || 'box';
+      });
+    const gk = e.players.find((q) => q.team === 'blue' && q.isGK);
+    if (gk) {
+      const s = this._lobAt(L.keeper[0], L.keeper[1]);
+      this._place(gk, s.x, s.z, mik.x, mik.z);
+      gk.gkPose = 'set';
+    }
+    // Mikulec on the ball, facing their goal (the heel goes back to Jeremy)
+    const b = e.ball;
+    const a = attackDir('red');
+    resetBallAt(b, mik.x + a * 0.7, mik.z, BALL_RADIUS);
+    b.ownerId = null;
+    b.shotInFlight = false;
+    b.shotTeam = null;
+    b.lastShotTeam = null;
+    b.lastShotPlayer = null;
+    b.passTargetId = null;
+    b.superShot = null;
+    b.hyperShot = null;
+    b.aerialShot = null;
+    if (passer) {
+      e._giveBallTo(passer);
+      passer.stealImmuneTimer = 99;
+    }
+    for (const p of e.players) p.scripted = true;
+    if (e.userControlLocks) e.userControlLocks.red = true; // the QTE reads the input itself
+    if (hero) e._setControlled?.(hero.id, 'red');
+
+    const M = this._lobAt(L.meet[0], L.meet[1]);
+    const j0 = hero ? { x: hero.pos.x, z: hero.pos.z } : M;
+    const rl = Math.hypot(M.x - j0.x, M.z - j0.z) || 1;
+    const runDir = { x: (M.x - j0.x) / rl, z: (M.z - j0.z) / rl };
+    this.lob = {
+      phase: 'setup', // 'setup' | 'pass' (the QTE, slow) | 'wait' (at his foot) | 'flight' | 'late'
+      t: 0,
+      clock: 0,
+      scale: 1,
+      passerId: passer?.id || null,
+      heroId: hero?.id || null,
+      gkId: gk?.id || null,
+      roles,
+      home,
+      carry: this._lobAt(L.carry[0], L.carry[1]),
+      meet: M,
+      foot: { x: M.x - runDir.x * 0.7, z: M.z - runDir.z * 0.7 },
+      runDir,
+      // the QTE
+      armed: false, // the shoot key let go once since the QTE opened
+      holding: false,
+      power: 0,
+      overT: 0,
+      locked: false,
+      lockPower: 0,
+      dir: 0, // −1 Jeremy's right .. +1 his left
+      waitT: 0,
+      // the shot
+      struck: false,
+      plan: null,
+      flightT: 0,
+      flightReal: 0,
+      dived: false,
+      hitBar: false,
+      tipped: false,
+      resolved: false,
+      resolveAt: null,
+      keeperHold: false,
+      lateT: 0,
+    };
+    this.layoutView = null;
+    this.rep = {
+      kicked: false,
+      t: 0,
+      armed: false,
+      outT: 0,
+      keeperT: 0,
+      lostT: 0,
+      lastTouchTeam: 'red',
+      redRestart: false,
+      pending: null,
+      whistleT: 0,
+      fkDepth: L.meet[0],
+      knockId: null,
+      knockSpot: null,
+      knocked: false,
+    };
+  }
+
+  /** The QTE's input (real dt, before the engine step): the power (hold shoot, let go) and the direction. */
+  _lobInput(dt) {
+    const q = this.lob;
+    // the game speed: slow while the heel pass rolls, all but still at his foot, a slow strike, then full
+    let target = 1;
+    if (q.phase === 'pass') target = LT.SLOW;
+    else if (q.phase === 'wait') target = LT.WAIT_SLOW;
+    else if (q.phase === 'flight' && q.flightReal < LT.FLIGHT_SLOW_SEC) target = LT.FLIGHT_SLOW;
+    if (!(dt > 0)) return; // paused: nothing moves, nothing is read (Esc would let go of the shoot key)
+    q.scale += (target - q.scale) * Math.min(1, dt * LT.EASE);
+    if (Math.abs(q.scale - target) < 0.004) q.scale = target;
+    if (q.phase === 'flight') q.flightReal += dt;
+    if (q.phase !== 'pass' && q.phase !== 'wait') return;
+    const inp = this.engine.input;
+    const held = Boolean(inp?.isShootHeld?.());
+    if (!q.armed) {
+      if (!held) q.armed = true; // a key still down from the card: let go first
+    } else if (!q.locked) {
+      if (held) {
+        if (!q.holding) {
+          q.holding = true;
+          q.power = 0;
+          q.overT = 0;
+        }
+        q.power = Math.min(1, q.power + dt / LT.CHARGE_SEC);
+        if (q.power >= 1) {
+          q.overT += dt;
+          if (q.overT >= LT.OVERHOLD_SEC) this._lobLock(1);
+        }
+      } else if (q.holding) this._lobLock(q.power);
+    }
+    const m = inp?.getMoveVector?.();
+    if (m?.active && (m.magnitude ?? 1) > 0.3 && !q.struck) q.dir = this._lobIntent(m, inp);
+    if (q.phase === 'wait') q.waitT += dt;
+    this.hud?.updateQte?.(this.qteView());
+  }
+
+  /**
+   * The stick / arrows as Jeremy's left (+1) .. right (−1): across the pitch as he faces the goal (on the TV
+   * camera: up = left); along it (← / → on the TV camera) the screen's left / right count, so either works.
+   */
+  _lobIntent(m, inp) {
+    const a = attackDir('red');
+    const across = -a * m.z;
+    if (Math.abs(across) >= 0.3) return Math.max(-1, Math.min(1, across / 0.7));
+    const r = inp?.screenBasis?.right;
+    if (r) return Math.max(-1, Math.min(1, -(m.x * r.x + m.z * r.z) / 0.7));
+    return 0;
+  }
+
+  _lobLock(power) {
+    const q = this.lob;
+    q.locked = true;
+    q.holding = false;
+    q.lockPower = power;
+    if (q.phase === 'wait') this._lobStrike();
+  }
+
+  /** What the HUD's QTE panel shows. */
+  qteView() {
+    const q = this.lob;
+    if (!q) return null;
+    const zone = q.dir > LT.DIR_DEAD ? 'left' : q.dir < -LT.DIR_DEAD ? 'right' : 'centre';
+    return {
+      phase: q.phase,
+      power: q.locked ? q.lockPower : q.holding ? q.power : 0,
+      holding: q.holding,
+      locked: q.locked,
+      armed: q.armed,
+      dir: q.dir,
+      zone,
+      now: q.phase === 'wait',
+      bands: { short: LT.SHORT, weak: LT.WEAK, ideal: LT.IDEAL, strong: LT.STRONG },
+    };
+  }
+
+  /** After the engine step (game dt / real dt): the scripted men, the heel, the strike, the keeper. */
+  _stepLob(simDt, realDt) {
+    const q = this.lob;
+    const e = this.engine;
+    q.clock += simDt;
+    if (e.phase !== 'playing') {
+      if (q.struck && !q.resolved) this._lobResolve();
+      return;
+    }
+    const passer = this._lobPlayer(q.passerId);
+    const hero = this._lobPlayer(q.heroId);
+    const gk = this._lobPlayer(q.gkId);
+    const ball = e.ball;
+    const goal = { x: oppGoalX('red'), z: 0 };
+    q.t += simDt;
+    if (!q.resolved) this._lobCast(simDt);
+    if (q.phase === 'setup') {
+      if (passer) {
+        passer.stealImmuneTimer = 99;
+        this._moveTo(passer, q.carry.x, q.carry.z, 1.5, simDt, { face: { x: goal.x - passer.pos.x, z: goal.z - passer.pos.z } });
+      }
+      this._lobRun(hero, simDt, q.t);
+      if (q.t >= LT.SETUP_SEC) this._lobHeel(passer, hero);
+    } else if (q.phase === 'pass') {
+      this._lobRun(hero, simDt, LT.SETUP_SEC + q.t);
+      if (passer) this._moveTo(passer, passer.pos.x, passer.pos.z, 0, simDt, { face: { x: ball.pos.x - passer.pos.x, z: ball.pos.z - passer.pos.z } });
+      if (q.t >= LT.PASS_SEC) {
+        q.phase = 'wait';
+        q.t = 0;
+        if (q.locked) this._lobStrike();
+      }
+    } else if (q.phase === 'wait') {
+      // right behind the ball, on his run
+      if (hero) {
+        hero.pos.x = ball.pos.x - q.runDir.x * 0.72;
+        hero.pos.z = ball.pos.z - q.runDir.z * 0.72;
+        hero.vel.x = q.runDir.x * 5;
+        hero.vel.z = q.runDir.z * 5;
+        hero.speed = 5;
+        hero.yaw = yawFromDir(goal.x - hero.pos.x, goal.z - hero.pos.z, hero.yaw);
+        if (!(hero.kickTimer > 0)) hero.animState = 'run';
+      }
+      if (q.waitT >= LT.WAIT_MAX && !q.holding && !q.locked) this._lobLate();
+    } else if (q.phase === 'flight') {
+      q.flightT += simDt;
+      if (hero && !q.resolved) {
+        if (hero.kickTimer > 0) hero.kickTimer = Math.max(0, hero.kickTimer - simDt);
+        else this._moveTo(hero, hero.pos.x + attackDir('red') * 3, hero.pos.z, 3, simDt);
+      }
+      if (gk && !q.resolved) this._lobKeeper(gk, simDt);
+      else if (gk && q.keeperHold) {
+        if (gk.diveTimer > 0 || gk.gkDownTimer > 0) settleGoalkeeperFall(gk, simDt);
+        if (q.flightT >= (q.resolveAt ?? q.flightT) + 1.2) {
+          gk.scripted = false;
+          q.keeperHold = false;
+        }
+      }
+      if (!q.resolved) {
+        const behind = (ball.pos.x - goal.x) * attackDir('red');
+        if (behind > 0.3 || q.flightT >= LT.RESOLVE_MAX || (q.resolveAt != null && q.flightT >= q.resolveAt)) this._lobResolve();
+      }
+    } else if (q.phase === 'late') {
+      q.lateT += simDt;
+      if (q.lateT >= LT.LATE_HOLD) this._whistle('late');
+    }
+  }
+
+  /** Jeremy's run: on his foot spot when the heel pass gets there (game time `at` since the start). */
+  _lobRun(hero, dt, at) {
+    if (!hero) return;
+    const q = this.lob;
+    const left = Math.max(0.06, LT.SETUP_SEC + LT.PASS_SEC - at);
+    const d = Math.hypot(q.foot.x - hero.pos.x, q.foot.z - hero.pos.z);
+    const sp = Math.max(2.5, Math.min(8.5, d / left));
+    const goal = { x: oppGoalX('red'), z: 0 };
+    this._moveTo(hero, q.foot.x, q.foot.z, sp, dt, { face: d < 1.2 ? { x: goal.x - hero.pos.x, z: goal.z - hero.pos.z } : null });
+  }
+
+  /** Mikulec's back-heel: back to Jeremy's run, paced to get there in PASS_SEC (the ground's rolling drag). */
+  _lobHeel(passer, hero) {
+    const e = this.engine;
+    const q = this.lob;
+    const ball = e.ball;
+    q.phase = 'pass';
+    q.t = 0;
+    if (!passer) return;
+    const M = q.meet;
+    let dx = M.x - passer.pos.x;
+    let dz = M.z - passer.pos.z;
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l;
+    dz /= l;
+    const from = { x: passer.pos.x + dx * 0.5, z: passer.pos.z + dz * 0.5 };
+    const dist = Math.hypot(M.x - from.x, M.z - from.z);
+    const k = GROUND_FRICTION;
+    const v0 = (dist * k) / Math.max(0.05, 1 - Math.exp(-k * LT.PASS_SEC));
+    const yaw = passer.yaw; // a heel: he keeps facing their goal
+    passer.hasBall = false;
+    passer.stealImmuneTimer = 0;
+    launchBall(ball, passer, dx * v0, 0, dz * v0, { isShot: false, passTargetId: hero?.id || null, pickupCooldown: 30, startOffset: 0.5 });
+    passer.yaw = yaw;
+    passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
+    passer.animState = 'kick';
+    e._emitEvent?.({ type: 'pass', kind: 'pass', heel: true, team: 'red', power: 0.3, playerId: passer.id, pos: { ...passer.pos } });
+    this.hud?.showQte?.(this.qteView());
+  }
+
+  /** The power band and the side -> what the lob does (n across at the goal line, its height there, the apex). */
+  _lobPlan(band, zone) {
+    // (the heights are the solver's aim: the real flight (shot drag, spin) comes through the goal line about
+    // 0.8 lower — sim_comeback_lob.mjs checks every outcome on the engine)
+    const H = PITCH.GOAL_HEIGHT;
+    const zn = zone === 'left' ? 2.6 : zone === 'right' ? -2.5 : 0.25;
+    let p;
+    if (band === 'over') p = { kind: 'over', n: zn, y: H + 2.6, apex: 8.0, keeper: 'beaten' };
+    // strong to the left: off the top of the bar (it comes back out, or drops to him)
+    else if (band === 'strong')
+      p = zone === 'left' ? { kind: 'bar', n: 2.5, y: H + 0.6, apex: 6.2, keeper: 'beaten' } : { kind: 'over', n: zn, y: H + 2.1, apex: 7.6, keeper: 'beaten' };
+    // short / weak: it drops in front of him / into his arms as he gets back (the aim is his catching spot)
+    else if (band === 'short') p = { kind: 'catch', at: 9.4, n: zn * 0.3 - 0.6, y: 1.35, apex: 3.6, keeper: 'catch', keeperD: 9.4 };
+    else if (band === 'weak') p = { kind: 'catch', at: 4.4, n: zn * 0.45 - 0.4, y: 2.0, apex: 4.6, keeper: 'catch', keeperD: 4.4 };
+    else if (zone === 'left') p = { kind: 'goal', n: 2.75, y: 2.3, apex: 5.6, keeper: 'beaten' };
+    else if (zone === 'right') p = { kind: 'catch', n: -2.3, y: 2.0, apex: 5.5, keeper: 'catch', keeperD: 1.7 };
+    else p = { kind: 'tip', n: 0.3, y: 2.35, apex: 5.6, keeper: 'tip', keeperD: 1.1 };
+    return { band, zone, at: 0, ...p };
+  }
+
+  /** Jeremy hits it: the locked power, the direction held now. */
+  _lobStrike() {
+    const e = this.engine;
+    const q = this.lob;
+    if (q.struck) return;
+    const hero = this._lobPlayer(q.heroId);
+    const ball = e.ball;
+    const pw = q.lockPower;
+    const band = pw < LT.SHORT ? 'short' : pw < LT.WEAK ? 'weak' : pw <= LT.IDEAL ? 'ideal' : pw <= LT.STRONG ? 'strong' : 'over';
+    const zone = q.dir > LT.DIR_DEAD ? 'left' : q.dir < -LT.DIR_DEAD ? 'right' : 'centre';
+    const plan = this._lobPlan(band, zone);
+    plan.power = pw;
+    q.plan = plan;
+    q.struck = true;
+    q.phase = 'flight';
+    q.t = 0;
+    q.flightT = 0;
+    q.flightReal = 0;
+    if (!hero) return this._lobResolve();
+    hero.pos.x = ball.pos.x - q.runDir.x * 0.72;
+    hero.pos.z = ball.pos.z - q.runDir.z * 0.72;
+    const a = attackDir('red');
+    const plane = oppGoalX('red') - a * (plan.at || 0);
+    const v = solveChip(ball, hero.pos, plane, -a * plan.n, plan.y, plan.apex);
+    hero.hasBall = false;
+    hero.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
+    hero.animState = 'kick';
+    hero.yaw = yawFromDir(v.vx, v.vz, hero.yaw);
+    launchBall(ball, hero, v.vx, v.vy, v.vz, { isShot: true, passTargetId: null, pickupCooldown: 0.35, shotPower: 0.6 });
+    if (e.stats?.shots) e.stats.shots.red += 1;
+    if (plan.kind !== 'over' && e.stats?.onTarget) e.stats.onTarget.red += 1;
+    e._emitEvent?.({
+      type: 'shot',
+      kind: 'chip',
+      style: 'chip',
+      team: 'red',
+      power: 0.55,
+      playerId: hero.id,
+      pos: { ...hero.pos },
+      perfect: plan.kind === 'goal',
+    });
+    const rep = this.rep;
+    rep.kicked = true;
+    rep.armed = true;
+    rep.t = 0;
+    rep.fkDepth = depthFromGoal(hero.pos.x);
+    this.hud?.qteResult?.({ band, zone, power: pw, kind: plan.kind });
+  }
+
+  /** No shot by the time the ball has gone past: the ball runs on, the whistle. */
+  _lobLate() {
+    const e = this.engine;
+    const q = this.lob;
+    q.phase = 'late';
+    q.lateT = 0;
+    q.plan = { band: null, zone: null, kind: 'late', power: 0 };
+    e.ball.pickupCooldown = 0.2;
+    this.hud?.qteResult?.({ late: true });
+    this._lobResolve();
+  }
+
+  /** The shot is settled (caught, tipped, in, off the bar, out): the engine has everybody again. */
+  _lobResolve({ keepKeeper = false } = {}) {
+    const q = this.lob;
+    if (!q || q.resolved) return;
+    q.resolved = true;
+    q.resolveAt = q.flightT;
+    const e = this.engine;
+    for (const p of e.players) {
+      if (keepKeeper && p.id === q.gkId) continue;
+      p.scripted = false;
+      p.stealImmuneTimer = 0;
+    }
+    q.keeperHold = keepKeeper;
+    if (e.userControlLocks) e.userControlLocks.red = false;
+  }
+
+  /** Everybody else while the sequence is scripted: the marking, the runs, the jog back once it is hit. */
+  _lobCast(dt) {
+    const q = this.lob;
+    const e = this.engine;
+    const ball = e.ball;
+    const passer = this._lobPlayer(q.passerId);
+    const hit = q.struck;
+    for (const p of e.players) {
+      const role = q.roles[p.id];
+      if (!role || p.isGK) continue;
+      const h = q.home[p.id] || [15, 0];
+      const face = { x: ball.pos.x - p.pos.x, z: ball.pos.z - p.pos.z };
+      let tgt = null;
+      let sp = 0;
+      if (role === 'passer') {
+        if (!hit) continue;
+        tgt = this._lobAt(6.5, -1.2); // in for anything that drops
+        sp = 4.6;
+      } else if (role === 'hero') continue;
+      else if (role === 'runner') {
+        tgt = this._lobAt(8.5, 4.8);
+        sp = 4.4;
+      } else if (role === 'jog') {
+        tgt = this._lobAt(h[0] - 5, h[1] * 0.8);
+        sp = 2.2;
+      } else if (role === 'marker') {
+        if (hit) {
+          tgt = this._lobAt(3.5, -0.6);
+          sp = 4.2;
+        } else if (passer) {
+          const a = attackDir('red');
+          tgt = { x: passer.pos.x + a * 1.0, z: passer.pos.z - 0.3 * Math.sign(passer.pos.z || 1) };
+          sp = 2.4;
+        }
+      } else if (role === 'box') {
+        tgt = hit ? this._lobAt(Math.max(1.5, h[0] - 6), h[1] * 0.6) : this._lobAt(h[0] + 0.6, h[1]);
+        sp = hit ? 4.4 : 1.0;
+      } else if (role === 'tracker') {
+        const m = this.scenario.lob.meet;
+        tgt = hit ? this._lobAt(9, 1.5) : this._lobAt(m[0] - 0.8, m[1] + 2.6); // closes Jeremy down, a step short
+        sp = hit ? 4.6 : 3.0;
+      } else if (role === 'wide') {
+        tgt = hit ? this._lobAt(12, -4) : this._lobAt(h[0] - 1.5, h[1] + 1);
+        sp = hit ? 4 : 1.6;
+      }
+      if (tgt) this._moveTo(p, tgt.x, tgt.z, sp, dt, { face });
+    }
+  }
+
+  /** Their keeper while the lob is in the air: beaten (back-pedals, a late leap), under it to catch, or the tip. */
+  _lobKeeper(gk, dt) {
+    const e = this.engine;
+    const q = this.lob;
+    const plan = q.plan;
+    const ball = e.ball;
+    const a = attackDir('red');
+    const gx = oppGoalX('red');
+    gk.gkSaveCooldown = Math.max(gk.gkSaveCooldown || 0, 0.3);
+    const down = gk.diveTimer > 0 || gk.gkDownTimer > 0;
+    if (down) settleGoalkeeperFall(gk, dt);
+    const toBall = { x: ball.pos.x - gk.pos.x, z: ball.pos.z - gk.pos.z };
+    if (plan.keeper === 'beaten') {
+      if (down) return;
+      const c = predictBallCrossing(ball, gk.pos.x, 3);
+      if (!q.dived && c && c.t < 0.42) {
+        q.dived = true;
+        const side = Math.sign(c.z - gk.pos.z) || 1;
+        this._lobLeap(gk, side * Math.min(5.5, Math.abs(c.z - gk.pos.z) * 2.2 + 1), 1);
+        return;
+      }
+      // back-pedals towards his line, but he will not get there in time
+      const tz = gk.pos.z + (c ? Math.max(-0.6, Math.min(0.6, (c.z - gk.pos.z) * 0.25)) : 0);
+      this._moveTo(gk, gx - a * 2.8, tz, 3.4, dt, { face: toBall, anim: true });
+      return;
+    }
+    const planeX = gx - a * plan.keeperD;
+    const c = predictBallCrossing(ball, planeX, 4);
+    const half = PITCH.GOAL_HALF_WIDTH + 1;
+    const tz = c ? Math.max(-half, Math.min(half, c.z)) : gk.pos.z;
+    if (!down) this._moveTo(gk, planeX, tz, 6.2, dt, { face: toBall });
+    const handsY = plan.keeper === 'tip' ? 2.7 : 1.7;
+    const near = Math.hypot(ball.pos.x - gk.pos.x, (ball.pos.y - handsY) * 0.7, ball.pos.z - gk.pos.z) < 1.35;
+    const past = (ball.pos.x - planeX) * a > 0.05;
+    if (plan.keeper === 'tip' && !q.dived && c && c.t < 0.3) {
+      q.dived = true;
+      this._lobLeap(gk, (Math.sign(c.z - gk.pos.z) || 1) * 1.2, 1);
+    }
+    if (!near && !past) return;
+    if (Math.abs(ball.pos.z - gk.pos.z) > 0.9) gk.pos.z += Math.max(-1.2, Math.min(1.2, ball.pos.z - gk.pos.z - Math.sign(ball.pos.z - gk.pos.z) * 0.5));
+    if (plan.keeper === 'tip') this._lobTip(gk);
+    else this._lobCatch(gk);
+  }
+
+  /** A keeper's leap (oneOnOneCore's dive): vz across, lift 0..1 (1 = the top corner). */
+  _lobLeap(gk, vz, lift) {
+    const a = attackDir('red');
+    gk.diveDir = Math.sign(vz) || 1;
+    gk.diveTimer = 0.64;
+    gk.gkDiveDuration = 0.64;
+    gk.gkDiveElapsed = 0;
+    gk.gkDiveTheta = 1.15;
+    gk.gkDiveLift = lift;
+    gk.gkDiveKind = 'dive';
+    gk.gkSaveKind = lift > 0.55 ? 'top' : 'side';
+    gk.gkSaveReach = 0;
+    gk.gkPose = 'dive';
+    gk.animState = 'dive';
+    gk.vel.x = a * 0.8; // back towards his goal
+    gk.vel.z = vz;
+    gk.yaw = yawFromDir(-a, 0, gk.yaw);
+  }
+
+  _lobCatch(gk) {
+    const e = this.engine;
+    e._giveBallTo(gk, { isGKCatch: true });
+    gk.gkSaveCooldown = 0.6;
+    if (e.stats?.saves) e.stats.saves.blue += 1;
+    e._emitEvent?.({ type: 'save', team: 'blue', playerId: gk.id, pos: { ...e.ball.pos }, caught: true, kind: 'catch', spectacular: false });
+    this._lobResolve();
+  }
+
+  /** Back-pedalling, he gets a fingertip to it: over the bar (a corner). */
+  _lobTip(gk) {
+    const e = this.engine;
+    const q = this.lob;
+    const ball = e.ball;
+    const a = attackDir('red');
+    const side = Math.sign(ball.pos.z - gk.pos.z) || 1;
+    launchBall(ball, null, a * 7, 6.5, side * 1.2, { isShot: false, pickupCooldown: 0.6 });
+    setBallTouch(ball, gk);
+    ball.lastShotTeam = null;
+    ball.lastShotPlayer = null;
+    gk.gkSaveCooldown = 1.2;
+    if (e.stats?.saves) e.stats.saves.blue += 1;
+    e._emitEvent?.({ type: 'save', team: 'blue', playerId: gk.id, pos: { ...ball.pos }, caught: false, kind: 'tip', spectacular: true });
+    q.tipped = true;
+    this._lobResolve({ keepKeeper: true });
+  }
+
+  /** Move a scripted man towards (x, z) at `speed` this step (oneOnOneCore's). */
+  _moveTo(p, x, z, speed, dt, { face = null, anim = true } = {}) {
+    if (!p) return;
+    const dx = x - p.pos.x;
+    const dz = z - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    const st = Math.min(d, speed * dt);
+    if (d > 1e-3 && st > 0) {
+      p.pos.x += (dx / d) * st;
+      p.pos.z += (dz / d) * st;
+    }
+    const v = d > 0.05 ? speed : 0;
+    p.vel.x = d > 1e-3 ? (dx / d) * v : 0;
+    p.vel.z = d > 1e-3 ? (dz / d) * v : 0;
+    p.speed = v;
+    if (face && (face.x || face.z)) p.yaw = yawFromDir(face.x, face.z, p.yaw);
+    else if (v > 0.3) p.yaw = yawFromDir(dx, dz, p.yaw);
+    if (anim && !(p.kickTimer > 0) && !(p.diveTimer > 0)) p.animState = v > 6.5 ? 'sprint' : v > 0.4 ? 'run' : 'idle';
   }
 
   dispose() {

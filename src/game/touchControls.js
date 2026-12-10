@@ -50,6 +50,8 @@ const LABELS = {
   'seq-duel': { shoot: '', pass: t('Płasko'), through: t('Minięcie'), lob: 'Lob', sprint: '', skill: '', finesse: '' },
   'seq-duelgk': { shoot: '', pass: t('Wyjście'), through: t('Rzut'), lob: t('Czekaj'), sprint: '', skill: '', finesse: '' },
   'seq-clear': { shoot: t('Wybij'), pass: '', through: '', lob: t('Wślizg'), sprint: '', skill: '', finesse: '' },
+  // POWROTY NA REYMONTA (comebackMode.js): Jeremy's lob — hold STRZAŁ, let go in the green, the stick aims
+  'seq-lob': { shoot: t('Strzał'), pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
 };
 
 const ACTION_BUTTONS = [

@@ -1452,6 +1452,14 @@
   display: inline-flex;
 }
 
+/* (main.js puts it first in the HUD's top-right row: a flex item, as tall as the buttons beside it) */
+.hud-icon-controls > .ol-ping-badge {
+  position: static;
+  height: 44px;
+  border: 0;
+  background: rgba(10, 31, 68, 0.92);
+}
+
 /* --- Peer disconnect card --- */
 .ol-dc-banner {
   position: fixed;
@@ -1581,9 +1589,14 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .ol-ping-badge {
+  .ol-ping-badge,
+  .hud-icon-controls > .ol-ping-badge {
+    position: fixed;
     top: 56px;
     right: 12px;
+    height: 26px;
+    border: 1px solid var(--line-strong);
+    background: var(--ink);
   }
   .ol-cta-extra {
     display: none;
@@ -1807,7 +1820,9 @@
     padding: 0 14px;
     font-size: 14px;
   }
-  .ol-ping-badge {
+  .ol-ping-badge,
+  .hud-icon-controls > .ol-ping-badge {
+    position: fixed;
     top: max(6px, env(safe-area-inset-top));
     left: 50%;
     right: auto;

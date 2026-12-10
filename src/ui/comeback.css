@@ -20,7 +20,8 @@
 
 /* the pause menu has the screen: the card / chip step aside (the result card is its own menu) */
 body.match-paused .cb-intro,
-body.match-paused .cb-chip {
+body.match-paused .cb-chip,
+body.match-paused .cb-qte {
   visibility: hidden !important;
 }
 
@@ -163,7 +164,7 @@ body.comeback-on [data-action='tactic'] {
 
 .cb-cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 18px;
 }
 
@@ -546,6 +547,222 @@ body.comeback-on [data-action='tactic'] {
   text-transform: uppercase;
 }
 
+/* --- the lob's QTE (Wieczni): the goal from behind Jeremy, the aim, the power meter -------- */
+.cb-qte {
+  --qte-power: 0;
+  --qte-aim: 50%;
+  --qte-keeper: 67%;
+  --qte-weak: 45%;
+  --qte-ideal: 60%;
+  --qte-strong: 82%;
+  --qte-over: 92%;
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 104px);
+  transform: translateX(-50%);
+  display: grid;
+  gap: 8px;
+  width: min(340px, calc(100vw - 32px));
+  padding: 10px 14px 12px;
+  box-sizing: border-box;
+  background: rgba(6, 20, 46, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  animation: cbChipIn 0.3s var(--ease-out, ease-out) backwards;
+}
+
+.cb-qte-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 900;
+  font-style: italic;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cb-qte-tag {
+  padding: 2px 8px 1px;
+  background: var(--red, #c8102e);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  font-style: normal;
+}
+
+.cb-qte.is-now .cb-qte-call {
+  color: #ffd84a;
+  animation: cbQteNow 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes cbQteNow {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* the goal as Jeremy sees it: posts and the bar, three zones, the keeper nearer his right-hand post */
+.cb-qte-goal {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 64px;
+  border: 4px solid #fff;
+  border-bottom: 0;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 10px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 10px);
+}
+
+.cb-qte-zone {
+  display: grid;
+  place-items: end center;
+  padding-bottom: 4px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  transition: background-color 0.12s;
+}
+
+.cb-qte-zone + .cb-qte-zone {
+  border-left: 1px dashed rgba(255, 255, 255, 0.22);
+}
+
+.cb-qte[data-zone='left'] .cb-qte-zone[data-z='left'],
+.cb-qte[data-zone='centre'] .cb-qte-zone[data-z='centre'],
+.cb-qte[data-zone='right'] .cb-qte-zone[data-z='right'] {
+  background: rgba(255, 216, 74, 0.22);
+  color: #fff;
+}
+
+.cb-qte-keeper {
+  position: absolute;
+  left: var(--qte-keeper);
+  bottom: 0;
+  width: 14px;
+  height: 34px;
+  transform: translateX(-50%);
+  background: #f2c200;
+  border: 2px solid rgba(6, 20, 46, 0.9);
+  border-bottom: 0;
+}
+
+.cb-qte-keeper::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -12px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%);
+  background: #f4c9a0;
+}
+
+.cb-qte-aim {
+  position: absolute;
+  left: var(--qte-aim);
+  top: 6px;
+  width: 16px;
+  height: 16px;
+  transform: translateX(-50%);
+  border: 3px solid #ffd84a;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(6, 20, 46, 0.8);
+  transition: left 0.08s linear;
+}
+
+/* the power: weak (grey) .. IDEAL (green) .. strong (amber) .. over (red); the fill is the charge */
+.cb-qte-meter {
+  position: relative;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.cb-qte-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.cb-qte-band.is-weak {
+  left: var(--qte-weak);
+  right: calc(100% - var(--qte-ideal));
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.cb-qte-band.is-ideal {
+  left: var(--qte-ideal);
+  right: calc(100% - var(--qte-strong));
+  background: rgba(36, 196, 110, 0.55);
+  box-shadow: inset 0 0 0 2px #24c46e;
+}
+
+.cb-qte-band.is-strong {
+  left: var(--qte-strong);
+  right: calc(100% - var(--qte-over));
+  background: rgba(240, 160, 32, 0.45);
+}
+
+.cb-qte-band.is-over {
+  left: var(--qte-over);
+  right: 0;
+  background: rgba(220, 40, 50, 0.5);
+}
+
+.cb-qte-fill {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: calc(var(--qte-power) * 100%);
+  background: #fff;
+}
+
+.cb-qte.is-locked .cb-qte-fill {
+  background: #ffd84a;
+}
+
+.cb-qte-grade {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 70%;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.cb-qte-grade.is-good {
+  color: #3ee08a;
+}
+
+.cb-qte-grade.is-bad {
+  color: #ff8a7a;
+}
+
+.cb-qte.is-done .cb-qte-how {
+  display: none;
+}
+
+.cb-qte-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.cb-qte-how .kc,
+.cb-qte-how .pb {
+  transform: scale(0.9);
+}
+
 /* --- the result card -------------------------------------------------------------- */
 .cb-results {
   position: absolute;
@@ -727,7 +944,7 @@ body.comeback-on [data-action='tactic'] {
 
   .cb-pick-head {
     padding-top: 0;
-    padding-left: 110px;
+    padding-left: 150px; /* the back button with its Esc cap */
   }
 
   .cb-kicker {
@@ -744,7 +961,7 @@ body.comeback-on [data-action='tactic'] {
   }
 
   .cb-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
 
@@ -868,13 +1085,43 @@ body.comeback-on [data-action='tactic'] {
   }
 }
 
+/* a phone held sideways: the panel goes up under the chip, out of the thumbs' way */
+@media (max-height: 540px) and (orientation: landscape) {
+  .cb-qte {
+    top: calc(max(8px, env(safe-area-inset-top)) + 92px);
+    bottom: auto;
+    width: 300px;
+    gap: 5px;
+    padding: 7px 10px 8px;
+  }
+
+  .cb-qte-goal {
+    height: 44px;
+  }
+
+  .cb-qte-keeper {
+    height: 24px;
+  }
+
+  .cb-qte-keeper::before {
+    top: -9px;
+    width: 8px;
+    height: 8px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cb-card,
   .cb-intro-card,
   .cb-card-res,
-  .cb-chip {
+  .cb-chip,
+  .cb-qte {
     animation: none;
     transition: none;
+  }
+
+  .cb-qte.is-now .cb-qte-call {
+    animation: none;
   }
 
   .cb-intro-bar.is-on {

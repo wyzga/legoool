@@ -1,7 +1,7 @@
 // POWROTY NA REYMONTA (src/game/comebackMode.js) on the real match engine, headless.
 // Usage: node scripts/sim_comebacks.mjs [runs per scenario, default 80]
 //
-// Checks, for both scenarios:
+// Checks, for the free-kick scenarios:
 //   the free kick's spot (halfway into the rival half, by the touchline further from / nearer the match camera,
 //   Wisła attacking the goal on the camera's right), Ertlthaler as the named taker, Duda / Uryga on the pitch on
 //   their spots, a clear night, 1:1 at the end of the 2nd half;
@@ -29,6 +29,8 @@ import { normalizeDaytime, normalizeWeather } from '../src/game/weatherRules.js'
 import { StadiumCameraController, MATCH_CAMERA_SIDE } from '../src/scene/camera.js';
 
 const N = Number(process.argv[2]) || 80;
+// the free-kick scenarios (the 'lob' one: scripts/sim_comeback_lob.mjs)
+const FREE_KICKS = COMEBACK_SCENARIOS.filter((s) => !s.kind);
 const DT = 1 / 60;
 const roster = JSON.parse(readFileSync(new URL('../public/assets/roster.json', import.meta.url), 'utf8'));
 
@@ -98,7 +100,7 @@ check(MATCH_CAMERA_SIDE === COMEBACK_TUNING.CAMERA_SIDE, 'comebackMode CAMERA_SI
 const rightX = Math.sign(basis.right.x); // world x of screen-right
 const nearZ = Math.sign(basis.down.z); // world z of the near touchline (screen-down)
 
-for (const sc of COMEBACK_SCENARIOS) {
+for (const sc of FREE_KICKS) {
   console.log(`\n${sc.id.toUpperCase()} — ${getClub(sc.clubId).name}, ${sc.dateLabel}, ${sc.minute}'`);
   const ctx = setup(sc);
   const e = ctx.engine;
@@ -313,7 +315,7 @@ for (const [label, bot] of [
 }
 
 function realGoes(bot) {
-for (const sc of COMEBACK_SCENARIOS) {
+for (const sc of FREE_KICKS) {
   const tally = {};
   let early = 0;
   let heroGoals = 0;

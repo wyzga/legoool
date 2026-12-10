@@ -1097,7 +1097,9 @@ export class MatchHud {
     if (this._comeback) {
       // POWROTY NA REYMONTA: the scenario's minute, never the engine's added seconds
       clockText = this._comeback.minute;
-      halfText = state.phase === 'fulltime' ? t('Koniec') : t('Doliczony czas');
+      // (the lob at 79' is no added time, and the referee's whistle there ends the action, not the match)
+      const added = this._comeback.minute.includes('+');
+      halfText = !added ? t('2. połowa') : state.phase === 'fulltime' ? t('Koniec') : t('Doliczony czas');
     }
     if (state.extraTime > 0) halfText = state.extraTime > 1 ? t('Dogrywka {n}', { n: state.extraTime }) : t('Dogrywka');
     if (state.phase === 'halftime') {
@@ -1108,7 +1110,7 @@ export class MatchHud {
           : state.half === 2
             ? t('Przed dogrywką')
             : t('Przerwa');
-    } else if (state.phase === 'fulltime') {
+    } else if (state.phase === 'fulltime' && !(this._comeback && !this._comeback.minute.includes('+'))) {
       halfText = state.shootout ? t('Koniec · karne') : state.extraTime > 0 ? t('Koniec · dogr.') : t('Koniec');
     } else if (state.shootout) halfText = t('Rzuty karne');
     this._renderShootout(state.shootout || null);

@@ -1827,6 +1827,7 @@ async function bootstrap() {
         // replay: skippable while it plays; blank under the closing wipe; the 'reveal' tail is live play
         const duelSeq = duels?.touchSequence || onlineDuels?.touchSequence; // SAM NA SAM picks / RATUNEK NA LINII
         if (duelSeq) return duelSeq;
+        if (appMode === 'comeback' && comeback?.qteOn) return 'lob'; // POWROTY: Jeremy's lob (STRZAŁ + the stick)
         if (scuffle?.choosing || onlineScuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
         if (varReview?.skippable || onlineVar?.skippable) return 'skip'; // VAR review: PODANIE skips it
         const rp = replay?.phase;
@@ -2209,6 +2210,9 @@ async function bootstrap() {
       matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
       matchHud.setGamepadStatus?.(engine?.getGamepadInfo?.());
       matchHud.show();
+      // in the HUD's top-right row (before the sound button): it never covers a button, whatever the tactic's label
+      const hudTools = document.querySelector('.hud-icon-controls');
+      if (pingBadgeEl && hudTools && pingBadgeEl.parentNode !== hudTools) hudTools.prepend(pingBadgeEl);
       pingBadgeEl?.classList.add('is-on');
 
       engine.setLocalVersus(null);
@@ -2658,19 +2662,23 @@ async function bootstrap() {
             comebackHud?.showResult(res);
           }
         }
-        world.timeScale = (state.spQte?.slow ?? 1) * microHitStop.scale;
+        // (the lob's heel pass and strike run in slow motion: the minifigs with them)
+        world.timeScale = (state.spQte?.slow ?? 1) * microHitStop.scale * comeback.viewScale;
         world.frozen = paused;
         world.volleyRingLead = 0;
         world.volleyRingTeam = null;
-        // (the engine's added seconds keep running under the hood: the boards show the scenario's minute)
-        const view = state.stoppageSec ? { ...state, stoppageSec: 0 } : state;
+        // (the engine's added seconds keep running under the hood: the boards show the scenario's minute;
+        // the lob at 79' shows its own clock)
+        const viewClock = comeback.viewClockSec;
+        const view = state.stoppageSec || viewClock != null ? { ...state, stoppageSec: 0, ...(viewClock != null ? { clockSec: viewClock } : {}) } : state;
         world.syncState(view, dt);
         setPieceHud?.update(state, fxDt);
         closingTension?.update(state, dt, {
           hold: Boolean(paused || comeback.state !== 'play' || comebackPendingResult || celebrations?.getStatus?.()?.active),
         });
         matchHud.update(state);
-        const live = !paused && comeback.state === 'play';
+        // (the lob's scripted heel pass and QTE: no play cues, the QTE panel says it all)
+        const live = !paused && comeback.state === 'play' && !comeback.lobScripted;
         playCuesHud?.update(live ? state : null, 'red', engine.input?.lastInputSource, Boolean(engine.getGamepadInfo?.()?.isPlayStation));
         touchControls?.update(comeback.state === 'done' || comeback.state === 'intro' ? null : state);
       } else if (appMode === 'match') {

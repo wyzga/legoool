@@ -118,7 +118,7 @@ const MENU_ITEMS = [
     id: 'comeback',
     label: t('POWROTY NA REYMONTA'),
     kicker: t('Wyzwanie solo'),
-    sub: t('Doliczony czas, 1:1 i jeden rzut wolny · odwróć mecz z Medalikami albo z Wojskowymi'),
+    sub: t('Jedna akcja z prawdziwego meczu · Medaliki, Wojskowi i Wieczni'),
     icon: 'ball',
     disabled: false,
   },
