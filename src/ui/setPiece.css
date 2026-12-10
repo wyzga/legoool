@@ -24,6 +24,11 @@
   opacity: 1;
 }
 
+/* MECZ WE DWÓCH penalty (setPieceHud.js): no reticle, the keeper shares the screen */
+.spk-root.is-aiming.is-blind .spk-reticle {
+  opacity: 0;
+}
+
 .spk-ret-ring,
 .spk-ret-dot {
   position: absolute;

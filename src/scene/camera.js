@@ -171,7 +171,7 @@ export class StadiumCameraController {
 
   /** KOŃCÓWKA NA STYKU (game/closingTension.js): narrow the match FOV by this share (eased, 0 = off). */
   setTensionZoom(k) {
-    this.tensionZoom = Math.min(0.08, Math.max(0, Number(k) || 0));
+    this.tensionZoom = Math.min(0.12, Math.max(0, Number(k) || 0));
   }
 
   /** fn(matchState, dt) -> { pos, look, posRate?, lookRate? } | null frames the match camera; null = off. */

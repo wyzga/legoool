@@ -42,7 +42,7 @@ const RT_LABELS = Object.freeze({
 export const SET_PIECE_HUD_TUNING = Object.freeze({
   PEN_CAM_BACK: 6.2, // red penalty: camera this far behind the ball...
   PEN_CAM_UP: 3.0, // ...this high
-  PEN_CAM_SIDE: 2.1, // ...and off to the side (the taker stands in line with the ball)
+  PEN_CAM_SIDE: 2.1, // ...and off to the side, away from the taker's run-up line (never the aimed corner)
   PEN_FOV: 40,
   FK_CAM_BACK: 6.2,
   FK_CAM_UP: 3.5,
@@ -298,10 +298,19 @@ export class SetPieceHud {
     dx /= l;
     dz /= l;
     // Behind the striker looking at goal for both attacking and defending penalties so the striker,
-    // ball, and goalkeeper are all in frame. Keep a fixed side offset when defending so the camera
-    // never telegraphs the AI taker's corner.
+    // ball, and goalkeeper are all in frame. The side offset NEVER follows the aim (it used to swing to the
+    // corner being aimed at, so anyone watching the screen, e.g. the keeper in MECZ WE DWÓCH, saw it): on a
+    // penalty it is the side away from where the taker waits (setPieces.js: a coin toss, independent of the
+    // corner), read once when the framing starts and kept, so he does not cover the ball and nothing moves
+    // while he aims. (Our direct free kick still leans the way it is aimed.)
     const me = state.myTeam || 'red';
-    const s = sp.team === me ? Math.sign(shot.aim.z - rest.z) || 1 : 1;
+    if (this.camMode !== 'taker' && this.camMode !== 'keeper') this._penSide = 0;
+    if (pen && !this._penSide) {
+      const taker = (state.players || []).find((p) => p.id === sp.takerId);
+      const tz = taker?.pos ? taker.pos.z - rest.z : 0;
+      this._penSide = Math.abs(tz) > 0.05 ? Math.sign(tz) * (Math.sign(dx) || 1) : 1;
+    }
+    const s = pen ? this._penSide : sp.team === me ? Math.sign(shot.aim.z - rest.z) || 1 : 1;
     pose.position.set(rest.x - dx * back - dz * side * -s, up, rest.z - dz * back + dx * side * -s);
     // a point just in front of the goal mouth, on the ball-goal line
     const k = pen ? 1.2 : 3.0;
@@ -498,6 +507,9 @@ export class SetPieceHud {
     this.root.classList.toggle('is-ready', Boolean(framed?.ready));
     this.root.classList.toggle('is-fk', framed?.type === 'free_kick');
     this.root.classList.toggle('is-keeper', keeperPick && !shot.runup);
+    // MECZ WE DWÓCH: both players watch one screen, so on a penalty the reticle would show the keeper the
+    // corner; the taker aims blind (the power bar stays)
+    this.root.classList.toggle('is-blind', Boolean(state?.localVersus && framed?.type === 'penalty'));
 
     // reticle on the goal mouth
     const ret = this.els.reticle;

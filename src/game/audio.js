@@ -1141,24 +1141,24 @@ export class MatchAudio {
   }
 
   /**
-   * KOŃCÓWKA NA STYKU (closingTension.js): one quiet heartbeat, "lub-dub" — two low, soft sine thumps through a
-   * low-pass. vol 0..~0.2. Web Audio only; never touches Math.random (the match's random stream stays its own).
+   * KOŃCÓWKA NA STYKU (closingTension.js): one heartbeat, "lub-dub" — two low sine thumps, each with an overtone
+   * and a short knock, through a low-pass. vol 0..0.6. Web Audio only; never touches Math.random (the match's random stream stays its own).
    */
   playHeartbeat(vol = 0.12) {
     const ctx = this.ctx;
     if (this.disposed || this.muted || !ctx || !this.masterGain || ctx.state !== 'running') return;
-    const v = Math.max(0, Math.min(0.25, Number(vol) || 0));
+    const v = Math.max(0, Math.min(0.6, Number(vol) || 0));
     if (v < 0.005) return;
     try {
       const t0 = ctx.currentTime + 0.01;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 180;
+      lp.frequency.value = 1400;
       lp.connect(this.masterGain);
-      const thump = (at, dur, peak, f0, f1) => {
+      const thump = (at, dur, peak, f0, f1, type = 'sine') => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
-        osc.type = 'sine';
+        osc.type = type;
         osc.frequency.setValueAtTime(f0, at);
         osc.frequency.exponentialRampToValueAtTime(f1, at + dur);
         g.gain.setValueAtTime(0.0001, at);
@@ -1169,8 +1169,14 @@ export class MatchAudio {
         osc.start(at);
         osc.stop(at + dur + 0.02);
       };
+      // the body (felt on headphones / a subwoofer) + its overtone and a short knock, so that laptop and phone
+      // speakers, which play nothing under ~100 Hz, still carry the beat
       thump(t0, 0.16, v, 62, 44); // lub
+      thump(t0, 0.12, v * 0.55, 130, 84, 'triangle');
+      thump(t0, 0.05, v * 0.32, 320, 170);
       thump(t0 + 0.21, 0.2, v * 0.72, 56, 40); // dub
+      thump(t0 + 0.21, 0.14, v * 0.4, 116, 76, 'triangle');
+      thump(t0 + 0.21, 0.05, v * 0.22, 280, 150);
       setTimeout(() => {
         try {
           lp.disconnect();

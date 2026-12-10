@@ -44,10 +44,10 @@ function buzz(pattern) {
 // KOŃCÓWKA NA STYKU (closingTension.js): a light double tick with every heartbeat of a close finish; a touch
 // stronger with the ball in a penalty area (box 0..1). Feedback only.
 export const TENSION_HAPTICS = Object.freeze({
-  buzz: Object.freeze([14, 150, 9]),
-  buzzBox: Object.freeze([22, 140, 14]),
-  rumble: Object.freeze({ duration: 55, strong: 0.06, weak: 0.16 }),
-  rumbleBox: Object.freeze({ duration: 70, strong: 0.12, weak: 0.26 }),
+  buzz: Object.freeze([24, 150, 16]),
+  buzzBox: Object.freeze([34, 130, 24]),
+  rumble: Object.freeze({ duration: 75, strong: 0.22, weak: 0.4 }),
+  rumbleBox: Object.freeze({ duration: 95, strong: 0.38, weak: 0.6 }),
   gapMs: 210, // the "dub" after the "lub"
 });
 

@@ -907,7 +907,7 @@ export class MatchHud {
     if (!el || !this._els.tension?.classList.contains('is-on') || this._els.tension.classList.contains('is-still')) return;
     el.classList.remove('is-beat');
     void el.offsetWidth;
-    el.style.setProperty('--beat-k', (0.55 + 0.45 * box).toFixed(2));
+    el.style.setProperty('--beat-k', (0.7 + 0.3 * box).toFixed(2));
     el.classList.add('is-beat');
   }
 

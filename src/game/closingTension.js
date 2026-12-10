@@ -3,9 +3,10 @@
 // In the last CLOSING_TENSION.WINDOW_SEC of a match (the end of the 2nd half and its added time, the end of
 // a golden-goal extra-time period) with the score level or one goal apart, this device:
 //   1. breathes a dark vignette in at the screen edges (matchHud.setTension),
-//   2. plays a quiet heartbeat (audio.js playHeartbeat) that quickens and swells while the ball is in a
+//   2. plays a heartbeat (audio.js playHeartbeat) that quickens and swells while the ball is in a
 //      penalty area,
-//   3. eases the match camera in by ZOOM (≈5 %) while the play is in a penalty area (camera.js setTensionZoom),
+//   3. eases the match camera in (ZOOM_CALM of ZOOM anywhere, all of it ≈10 % while the play is in a penalty
+//      area; camera.js setTensionZoom),
 //   4. pulses a light rhythmic rumble / buzz with the heartbeat (haptics.js tensionPulse).
 //
 // It READS ONLY the current frame's state — clock, half, added time, score, phase and the ball's position —
@@ -23,9 +24,10 @@ export const CLOSING_TENSION = Object.freeze({
   GOLDEN_GOAL_PERIOD_SEC: 60, // = matchEngine.js GOLDEN_GOAL_PERIOD_SEC (golden-goal extra-time period)
   BPM_CALM: 66, // heartbeat out of the boxes...
   BPM_BOX: 92, // ...and with the ball in a penalty area
-  BEAT_VOL_CALM: 0.1,
-  BEAT_VOL_BOX: 0.18,
-  ZOOM: 0.05, // camera: FOV narrowed by this share (≈ 5 % closer) with the play in a penalty area
+  BEAT_VOL_CALM: 0.3, // (audio.js playHeartbeat: a thump with a knock on top, audible on laptop / phone speakers)
+  BEAT_VOL_BOX: 0.5,
+  ZOOM: 0.1, // camera: FOV narrowed by this share (≈ 10 % closer) with the play in a penalty area...
+  ZOOM_CALM: 0.35, // ...and this part of it anywhere else (a slow push in from the first second)
   FADE_IN: 1.6, // s: the effect eases in / out (no hard cut)
   FADE_OUT: 0.8,
   BOX_RATE: 2.2, // 1/s: how fast "in the box" follows the ball
@@ -161,7 +163,7 @@ export class ClosingTension {
     if (shown === this._shown) return;
     this._shown = shown;
     this.hud?.setTension?.(level, { box, still: this.lowEnd });
-    this.getCamera()?.setTensionZoom?.(C.ZOOM * level * box);
+    this.getCamera()?.setTensionZoom?.(C.ZOOM * level * (C.ZOOM_CALM + (1 - C.ZOOM_CALM) * box));
   }
 
   dispose() {

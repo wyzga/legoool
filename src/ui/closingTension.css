@@ -10,16 +10,19 @@
   transition: opacity 0.6s ease;
   --tension: 0;
   --tension-box: 0;
-  background: radial-gradient(
-    ellipse 78% 72% at 50% 52%,
-    rgba(0, 0, 0, 0) 58%,
-    rgba(40, 0, 6, calc(0.32 + 0.18 * var(--tension-box))) 84%,
-    rgba(10, 0, 2, calc(0.62 + 0.2 * var(--tension-box))) 100%
-  );
+  /* a wide dark-red rim: the picture closes in from the edges (the middle stays clear for the play) */
+  background:
+    radial-gradient(
+      ellipse 74% 68% at 50% 52%,
+      rgba(0, 0, 0, 0) 34%,
+      rgba(70, 0, 10, calc(0.52 + 0.2 * var(--tension-box))) 68%,
+      rgba(14, 0, 3, calc(0.86 + 0.1 * var(--tension-box))) 100%
+    ),
+    linear-gradient(180deg, rgba(10, 0, 2, 0.55) 0%, rgba(10, 0, 2, 0) 16%, rgba(10, 0, 2, 0) 84%, rgba(10, 0, 2, 0.55) 100%);
 }
 
 .hud-tension.is-on {
-  opacity: calc(var(--tension) * 0.85);
+  opacity: var(--tension);
   animation: hud-tension-breathe 2.6s ease-in-out infinite;
 }
 
@@ -31,7 +34,7 @@
   position: absolute;
   inset: 0;
   opacity: 0;
-  background: radial-gradient(ellipse 80% 75% at 50% 52%, rgba(0, 0, 0, 0) 66%, rgba(150, 8, 24, 0.5) 100%);
+  background: radial-gradient(ellipse 76% 70% at 50% 52%, rgba(0, 0, 0, 0) 46%, rgba(170, 8, 28, 0.55) 78%, rgba(200, 12, 34, 0.9) 100%);
   --beat-k: 0.6;
 }
 
@@ -45,7 +48,7 @@
     transform: scale(1);
   }
   50% {
-    transform: scale(1.035);
+    transform: scale(1.04);
   }
 }
 
@@ -53,14 +56,14 @@
   0% {
     opacity: 0;
   }
-  12% {
+  10% {
+    opacity: var(--beat-k);
+  }
+  28% {
+    opacity: calc(0.25 * var(--beat-k));
+  }
+  40% {
     opacity: calc(0.75 * var(--beat-k));
-  }
-  30% {
-    opacity: calc(0.2 * var(--beat-k));
-  }
-  42% {
-    opacity: calc(0.5 * var(--beat-k));
   }
   100% {
     opacity: 0;
