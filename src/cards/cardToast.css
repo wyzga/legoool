@@ -1,0 +1,172 @@
+/* ZDOBYŁEŚ KARTĘ! (cardToast.js): a gold broadcast strip top right, under the HUD's tool buttons (clear of the
+   scorebug and clock top left, the CIESZYNKA picker in the middle and the goal banner at the bottom) */
+.ct-root {
+  --gold: #f2c14e;
+  --gold-hi: #ffe39a;
+  --gold-deep: #b9861c;
+  --gold-ink: #2a1a00;
+  position: absolute;
+  z-index: 60;
+  right: max(24px, env(safe-area-inset-right));
+  top: calc(max(22px, env(safe-area-inset-top)) + 58px);
+  transform: translateX(24px);
+  pointer-events: none;
+  opacity: 0;
+  font-family: var(--font);
+  transition:
+    opacity 0.25s,
+    transform 0.45s var(--ease-out);
+}
+
+.ct-root.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.ct-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 28px 8px 10px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #ffd977 0%, var(--gold) 55%, var(--gold-deep) 100%);
+  color: var(--gold-ink);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.45));
+}
+
+/* a shine runs across the strip as it lands */
+.ct-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.7) 50%, transparent 70%);
+  transform: translateX(-120%);
+}
+
+.ct-root.is-visible .ct-card::after {
+  animation: ct-shine 1.1s 0.25s var(--ease-out);
+}
+
+@keyframes ct-shine {
+  to {
+    transform: translateX(120%);
+  }
+}
+
+.ct-root.is-silver .ct-card {
+  background: linear-gradient(180deg, #f4f6fa 0%, #cfd5df 55%, #8f98a8 100%);
+  color: #10151f;
+}
+
+.ct-pack {
+  flex: none;
+  width: 42px;
+  height: 58px;
+  background: center / contain no-repeat;
+  transform: rotate(-8deg);
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
+  animation: ct-wiggle 1.2s 0.5s ease-in-out 2;
+}
+
+@keyframes ct-wiggle {
+  25% {
+    transform: rotate(-14deg) scale(1.06);
+  }
+  60% {
+    transform: rotate(-3deg);
+  }
+}
+
+.ct-body {
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+
+.ct-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.ct-crown {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+}
+
+.ct-crown .wc-crown-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ct-tag {
+  margin-left: 4px;
+  padding: 1px 5px;
+  background: var(--gold-ink);
+  color: var(--gold-hi);
+  letter-spacing: 0.08em;
+}
+
+.ct-root.is-silver .ct-tag {
+  background: #10151f;
+  color: #e6eaf1;
+}
+
+.ct-title {
+  margin-top: 3px;
+  font-size: clamp(22px, 2.6vw, 30px);
+  font-stretch: 68%;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.ct-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .ct-root {
+    right: max(10px, env(safe-area-inset-right));
+    top: calc(max(8px, env(safe-area-inset-top)) + 46px);
+  }
+
+  .ct-card {
+    padding: 5px 22px 5px 8px;
+    gap: 9px;
+  }
+
+  .ct-pack {
+    width: 30px;
+    height: 42px;
+  }
+
+  .ct-title {
+    font-size: 19px;
+  }
+
+  .ct-sub {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-root {
+    transition: opacity 0.2s;
+  }
+
+  .ct-root.is-visible .ct-card::after,
+  .ct-pack {
+    animation: none;
+  }
+}

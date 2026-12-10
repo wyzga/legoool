@@ -7,6 +7,7 @@ import supers from './en/supers.js';
 import online from './en/online.js';
 import scene from './en/scene.js';
 import venue from './en/venue.js';
+import cards from './en/cards.js';
 
 // venue first: an existing key elsewhere keeps its translation
-export default { ...venue, ...menus, ...hud, ...main, ...qte, ...supers, ...online, ...scene };
+export default { ...venue, ...menus, ...hud, ...main, ...qte, ...supers, ...online, ...scene, ...cards };

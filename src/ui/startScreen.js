@@ -6,7 +6,8 @@
 //   1. WIŚLACKI MECZ      (friendly 6v6 squad selection -> DraftScreen)
 //   2. TWIERDZA REYMONTA  (17-match home ladder -> FortressScreen)
 //   3. GRA ONLINE         (1v1 online hub)
-//   4. ZASADY             (how a match goes, the rules, the Super Moce and how they charge)
+//   +  OSIĄGNIĘCIA        (gold, a crown: the Wisła Cards earned by goals -> src/cards/cardsScreen.js)
+//   4. ZASADY            (how a match goes, the rules, the Super Moce and how they charge)
 //   5. STEROWANIE         (keyboard + Xbox/PlayStation controls reference modal)
 // The backdrop + hero live in a persistent layer (the minifig canvas survives re-renders); the menu markup is
 // rebuilt by render(). No live minifigs (weak device, ?minifigs=off): his portrait photo stands in.
@@ -25,6 +26,7 @@ import { isSantaSeason } from '../scene/santaHat.js';
 import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
 import { iosFullscreenHelp } from '../game/mobileFullscreen.js';
 import { t, LANG, setLang } from '../i18n.js';
+import { cardProgress } from '../cards/cardProgress.js';
 
 /**
  * PEŁNY EKRAN on an iPhone (mobileFullscreen.js iosFullscreenHelp): iOS gives a web page no full screen, the
@@ -132,6 +134,14 @@ const MENU_ITEMS = [
     disabled: false,
   },
   {
+    id: 'achievements',
+    label: t('OSIĄGNIĘCIA'),
+    kicker: t('Wisła Cards'),
+    sub: t('Strzel gola zawodnikiem Wisły, a dostaniesz jego kartę · otwieraj paczki i zbieraj całą kadrę'),
+    icon: 'trophy',
+    disabled: false,
+  },
+  {
     id: 'rules',
     label: t('ZASADY'),
     kicker: t('Jak grać'),
@@ -185,6 +195,12 @@ const TILE_ICONS = {
     'globe',
     `<circle cx="24" cy="24" r="21" ${W}/>`,
     `<path ${KS} d="M7 24h34M10 15h28M10 33h28M24 7v34"/><ellipse cx="24" cy="24" rx="9.5" ry="17" ${KS}/>`
+  ),
+  // a crown with three jewels cut into it (OSIĄGNIĘCIA, the gold tile)
+  achievements: tileSvg(
+    'crown',
+    `<path ${W} d="M5 16.5l9.8 8.6L24 11l9.2 14.1 9.8-8.6-3.4 18.4H8.4Z"/><circle cx="5" cy="13.8" r="3.6" ${W}/><circle cx="24" cy="8" r="3.6" ${W}/><circle cx="43" cy="13.8" r="3.6" ${W}/><path ${W} d="M8.4 37.5h31.2V43H8.4Z"/>`,
+    `<circle cx="24" cy="28.6" r="3.2" ${K}/><circle cx="14.6" cy="30" r="2.2" ${K}/><circle cx="33.4" cy="30" r="2.2" ${K}/>`
   ),
   // the referee's whistle
   rules: tileSvg(
@@ -270,6 +286,7 @@ export class StartScreen {
       onTraining = null,
       onComeback = null,
       onOnline,
+      onAchievements = null,
       onToggleMute,
       muted = false,
       fortressBadge = '',
@@ -285,6 +302,11 @@ export class StartScreen {
     this.comebackDone = 0; // POWROTY NA REYMONTA: scenarios won (setComebackMeta)
     this.comebackTotal = 2;
     this.onOnline = onOnline;
+    this.onAchievements = onAchievements;
+    // OSIĄGNIĘCIA's badge and focus line follow the cards (a goal earns one, the screen opens one)
+    cardProgress.onChange(() => {
+      if (this.visible) this.render();
+    });
     this.onToggleMute = onToggleMute;
     this.muted = Boolean(muted);
     this.fortressBadge = fortressBadge || '';
@@ -588,6 +610,8 @@ export class StartScreen {
       this.onComeback?.();
     } else if (id === 'online') {
       this.onOnline?.();
+    } else if (id === 'achievements') {
+      this.onAchievements?.();
     } else if (id === 'rules') {
       this.openRules();
     } else if (id === 'controls') {
@@ -852,6 +876,10 @@ export class StartScreen {
       return '';
     }
     if (item.id === 'comeback') return `${this.comebackDone}/${this.comebackTotal}`;
+    if (item.id === 'achievements') {
+      const packs = cardProgress.packCount;
+      return packs ? t('Nowe: {n}', { n: packs }) : `${cardProgress.ownedCount}/${cardProgress.total}`;
+    }
     return item.badge || '';
   }
 
@@ -886,6 +914,11 @@ export class StartScreen {
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">90+10'</span><span class="sm-focus-chip is-live">90+3'</span><span class="sm-focus-note">${t('Wygrane: {n}/{total}', { n: this.comebackDone, total: this.comebackTotal })}</span></div>`;
     } else if (item.id === 'online') {
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">1v1 PvP</span><span class="sm-focus-note">${t('Pokój na link albo szybki mecz')}</span></div>`;
+    } else if (item.id === 'achievements') {
+      const packs = cardProgress.packCount;
+      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-gold">${t('Kolekcja {n}/{total}', { n: cardProgress.ownedCount, total: cardProgress.total })}</span>${
+        packs ? `<span class="sm-focus-chip is-gold-new">${t('Paczki do otwarcia: {n}', { n: packs })}</span>` : ''
+      }<span class="sm-focus-note">${t('Golden: Duda, Carbó, Uryga · Silver: Kmiecik')}</span></div>`;
     } else if (item.id === 'rules') {
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip">${t('Przepisy')}</span><span class="sm-focus-chip is-live">${t('Super Moce')}</span><span class="sm-focus-chip">${t('Twierdza')}</span></div>`;
     } else if (item.id === 'controls') {
@@ -917,7 +950,7 @@ export class StartScreen {
           ${item.disabled ? 'disabled aria-disabled="true"' : ''}
         >
           <span class="sm-tile-label">${escapeHtml(item.label)}</span>
-          ${badge ? `<span class="sm-tile-badge">${escapeHtml(badge)}</span>` : ''}
+          ${badge ? `<span class="sm-tile-badge${item.id === 'achievements' && cardProgress.packCount ? ' is-new' : ''}">${escapeHtml(badge)}</span>` : ''}
           <span class="sm-tile-ico" aria-hidden="true">${TILE_ICONS[item.id] || icon(item.icon)}</span>
         </button>`;
     }).join('');

@@ -531,7 +531,7 @@
   right: var(--pad-r);
   bottom: calc(max(18px, env(safe-area-inset-bottom)) + 44px);
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr)); /* + TRENING, POWROTY NA REYMONTA */
+  grid-template-columns: repeat(8, minmax(0, 1fr)); /* + TRENING, POWROTY NA REYMONTA, OSIĄGNIĘCIA */
   gap: 10px;
   max-width: 1320px;
 }
@@ -1009,10 +1009,7 @@
     padding: 10px 12px;
   }
 
-  /* seven tiles: the first across the row, then three rows of two */
-  .sm-tile:first-child {
-    grid-column: 1 / -1;
-  }
+  /* eight tiles: four rows of two */
 
   .sm-tile.is-focused {
     transform: none;
@@ -1724,7 +1721,7 @@ body.is-touch .sm-fs-backdrop {
   }
 }
 
-/* a phone on its side: seven narrow, short tiles in a row: the name alone (the chip would crowd it) */
+/* a phone on its side: eight narrow, short tiles in a row: the name alone (the chip would crowd it) */
 @media (max-height: 540px) and (orientation: landscape) {
   .sm-tile {
     grid-template-rows: auto;
@@ -1742,5 +1739,110 @@ body.is-touch .sm-fs-backdrop {
 
   .sm-tile-ico {
     display: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------------
+   OSIĄGNIĘCIA (Wisła Cards): the one gold tile, a crown in its chip; focused it turns bright gold with
+   dark ink instead of red. "Nowe: n" (sealed packs waiting) pulses.
+   --------------------------------------------------------------------------------------------------- */
+.sm-tile[data-menu-id='achievements'] {
+  border-color: rgba(245, 200, 90, 0.42);
+  border-top-color: #f3d27a;
+  background: linear-gradient(180deg, rgba(122, 86, 18, 0.9) 0%, rgba(56, 36, 5, 0.93) 100%);
+  color: #ffe9b0;
+}
+
+.sm-tile[data-menu-id='achievements']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 38%, rgba(255, 240, 190, 0.32) 50%, transparent 62%);
+  transform: translateX(-120%);
+  animation: sm-gold-shine 5.5s 1.2s ease-in-out infinite;
+}
+
+@keyframes sm-gold-shine {
+  0%,
+  70% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+.sm-tile[data-menu-id='achievements'] .sm-tile-ico {
+  background: rgba(255, 210, 110, 0.14);
+  border-color: rgba(255, 215, 120, 0.45);
+  color: #ffd36b;
+}
+
+.sm-tile[data-menu-id='achievements'] .sm-tile-badge {
+  background: rgba(255, 210, 110, 0.18);
+  color: #ffe9b0;
+}
+
+.sm-tile[data-menu-id='achievements']:hover {
+  border-color: rgba(255, 225, 150, 0.75);
+  color: #fff;
+}
+
+.sm-tile[data-menu-id='achievements'].is-focused {
+  background: linear-gradient(180deg, #ffe08a 0%, #f2b93b 55%, #c98a12 100%);
+  border-color: #ffe7a3;
+  border-top-color: #fff;
+  color: #2a1a00;
+  box-shadow:
+    0 16px 36px rgba(242, 185, 59, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+.sm-tile[data-menu-id='achievements'].is-focused .sm-tile-ico {
+  background: #2a1a00;
+  border-color: #2a1a00;
+  color: #ffd36b;
+  box-shadow: 0 6px 16px rgba(60, 38, 0, 0.35);
+}
+
+.sm-tile[data-menu-id='achievements'].is-focused .sm-tile-badge {
+  background: #2a1a00;
+  color: #ffd36b;
+}
+
+.sm-tile[data-menu-id='achievements'] .sm-tile-badge.is-new {
+  background: #ffd36b;
+  color: #2a1a00;
+  animation: sm-gold-pulse 1.3s ease-in-out infinite;
+}
+
+.sm-tile[data-menu-id='achievements'].is-focused .sm-tile-badge.is-new {
+  background: #2a1a00;
+  color: #ffd36b;
+}
+
+@keyframes sm-gold-pulse {
+  50% {
+    box-shadow: 0 0 14px rgba(255, 211, 107, 0.85);
+  }
+}
+
+.sm-focus-chip.is-gold {
+  background: linear-gradient(180deg, #ffd977 0%, #f2c14e 55%, #b9861c 100%);
+  border-color: #ffe39a;
+  color: #2a1a00;
+}
+
+.sm-focus-chip.is-gold-new {
+  background: #2a1a00;
+  border-color: #f2c14e;
+  color: #ffd36b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-tile[data-menu-id='achievements']::after,
+  .sm-tile[data-menu-id='achievements'] .sm-tile-badge.is-new {
+    animation: none;
   }
 }

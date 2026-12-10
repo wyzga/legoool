@@ -10,6 +10,9 @@ import { pickAutoSquads, VERSUS_DIFFICULTY } from './game/constants.js';
 import { SideSelect } from './ui/sideSelect.js';
 import { DraftScreen } from './ui/draftScreen.js';
 import { StartScreen } from './ui/startScreen.js';
+import { CardsScreen } from './cards/cardsScreen.js';
+import { cardProgress } from './cards/cardProgress.js';
+import { showCardToast, clearCardToast } from './cards/cardToast.js';
 import { MatchHud } from './ui/matchHud.js';
 import { getLiveMinifigs, initLiveMinifigs } from './ui/liveMinifig.js';
 import { TouchControls } from './game/touchControls.js';
@@ -71,7 +74,7 @@ import {
 } from './game/weatherRules.js';
 import { WeatherAmbience } from './game/weatherAudio.js';
 import { WeatherShift } from './game/weatherShift.js';
-import { setOpponentClub, clearOpponentClub } from './game/teamIdentity.js';
+import { setOpponentClub, clearOpponentClub, getTeamIdentity } from './game/teamIdentity.js';
 import { getSurname, getPlayerKey, getShirtNumber, TEAM_NAMES } from './ui/playerHelpers.js';
 import { HalftimeBoard } from './ui/halftimeBoard.js';
 import { GoalClips, clipSharesFile } from './game/goalClips.js';
@@ -216,6 +219,7 @@ async function bootstrap() {
   };
   let fortressRun = null; // Twierdza Reymonta progress (localStorage)
   let fortressScreen = null;
+  let cardsScreen = null; // OSIĄGNIĘCIA: Wisła Cards (src/cards/cardsScreen.js)
   let fortressRecorded = false; // the current fortress match result is stored (once, at full time)
   let onlineClient = null;
   let onlineScreen = null;
@@ -376,6 +380,18 @@ async function bootstrap() {
       });
     };
 
+    // WISŁA CARDS (src/cards): the cards a goal earns go into sealed packs; the gold note says so in the match
+    // (the rival club, when there is one, decides the Golden cards: Duda / Medaliki, Carbó / Pasiaki, Uryga / Wojskowi)
+    const awardCards = (goal, { teams, smoczyca = false }) => {
+      try {
+        const clubId = getTeamIdentity('blue')?.club?.id || null;
+        const fresh = cardProgress.awardGoal(goal, { teams, clubId, smoczyca });
+        if (fresh.length) showCardToast(fresh);
+      } catch (e) {
+        console.warn('[cards] award failed', e);
+      }
+    };
+
     const handleGoal = (goalInfo) => {
       // TRENING: points and bricks, no banner / celebration / replay
       if (appMode === 'training') {
@@ -397,6 +413,8 @@ async function bootstrap() {
       matchHud?.showGoalBanner(enriched);
       engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
       announceGoal(enriched, { audio, engine }); // PA "GOOOL DLA WISŁY KRAKÓW!" ~2.5 s later
+      // WISŁA CARDS: our goal by a man (or the LEGENDA, or a keeper's SMOCZYCA header) earns his card
+      awardCards(enriched, { teams: engine?.localVersus ? ['red', 'blue'] : ['red'], smoczyca: Boolean(smoczyca?.active) });
       // Twierdza: the stored "match in progress" keeps the score (a refresh while losing keeps it)
       if (lastMatchConfig?.mode === 'fortress' && !fortressRecorded) fortressRun?.updatePending(enriched.score);
       // scorer close-up + celebration pick (S / D / A); after a super shot once its camera hands back
@@ -529,6 +547,7 @@ async function bootstrap() {
       engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
       announceGoal(enriched, { audio, engine });
       if (enriched.team === 'red') celebrations?.start({ ...enriched, player: goalInfo?.player });
+      awardCards(enriched, { teams: ['red'] }); // WISŁA CARDS: Duda against Medaliki, Uryga against Wojskowi...
       comeback?.onGoal(goalInfo);
     };
 
@@ -714,6 +733,7 @@ async function bootstrap() {
       startScreen?.setGamepadStatus?.(info);
       draftScreen?.setGamepadStatus?.(info);
       fortressScreen?.setGamepadStatus?.(info);
+      cardsScreen?.setPadInfo?.(info);
       matchHud?.setGamepadStatus?.(info);
       if (info?.connected) {
         const label = info.shortName || 'Gamepad';
@@ -739,6 +759,8 @@ async function bootstrap() {
         draftScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'fortress') {
         fortressScreen?.handleGamepadNav?.(nav);
+      } else if (appMode === 'achievements') {
+        cardsScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'training') {
         if (trainingHud?.handleNav(nav)) return; // the end card: again / next drill / menu
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.()); // the pause menu
@@ -1153,6 +1175,8 @@ async function bootstrap() {
       draftScreen?.hide();
       fortressScreen?.hide();
       onlineScreen?.hide();
+      cardsScreen?.hide();
+      clearCardToast();
       clearOpponentClub();
       startScreen?.setFortressMeta({
         badge: fortressBadge(),
@@ -1163,6 +1187,16 @@ async function bootstrap() {
       startScreen?.setMuted(Boolean(audio?.muted));
       startScreen?.show({ animate });
       appMode = 'menu';
+    };
+
+    // OSIĄGNIĘCIA: the gold tile -> Wisła Cards (sealed packs first, then the album)
+    const openAchievements = () => {
+      if (!cardsScreen) return;
+      audio?.unlock?.();
+      startScreen?.hide();
+      cardsScreen.setPadInfo(engine?.getGamepadInfo?.());
+      cardsScreen.show();
+      appMode = 'achievements';
     };
 
     const openOnlineHub = (opts = {}) => {
@@ -1709,12 +1743,16 @@ async function bootstrap() {
       onTraining: () => startTraining(),
       onComeback: () => openComebackPicker(),
       onOnline: () => openOnlineHub(),
+      onAchievements: () => openAchievements(),
       onToggleMute: onSoundButton,
       muted: Boolean(audio?.muted),
       fortressBadge: fortressBadge(),
       fortressRecord: fortressRun.best || 0,
       // the menu's big live minifig: Ángel Rodado in the red kit
       heroPlayer: roster.find((p) => p.slug === 'rodado') || roster.find((p) => String(p.num) === '9') || null,
+    });
+    cardsScreen = new CardsScreen(document.getElementById('ui-root') || document.body, {
+      onBack: () => showStartMenu({ animate: true }),
     });
     fortressScreen = new FortressScreen(document.getElementById('ui-root') || document.body, {
       run: fortressRun,
@@ -2110,6 +2148,7 @@ async function bootstrap() {
           matchHud?.showGoalBanner(enriched);
           engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
           announceGoal(enriched, { audio, engine });
+          if (!onlineSpectating) awardCards(enriched, { teams: [onlineMyTeam] }); // WISŁA CARDS: our goals only
           continue;
         }
         if (ev.type === 'match_complete') {
@@ -2897,6 +2936,7 @@ async function bootstrap() {
           (appMode === 'online_lobby' && onlineScreen?.visible) ||
           appMode === 'draft' || appMode === 'side_select' || // the draft and Twierdza have their own static backdrop
           appMode === 'fortress' ||
+          appMode === 'achievements' || // OSIĄGNIĘCIA: Wisła Cards draws its own stage
           appMode === 'venue_tv' || // STREFA on the TV: the board covers the screen
           appMode === 'comeback_menu'; // POWROTY NA REYMONTA's picker: its own backdrop
         if (!opaqueMenu) world.syncState(null, dt);
