@@ -868,6 +868,8 @@ function pickTarget(engine, taker, aim, kind) {
     isLob: kind === 'lob',
     preferForward: kind === 'through',
     minDist: 2.5,
+    // a cross into the box (sp.crossIn, comebackMode.js): the stick picks the man, as in open play
+    aimed: Boolean(engine.setPiece?.crossIn),
   });
 }
 
@@ -985,13 +987,15 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint
   // A corner / free kick into the box in the air starts the header duel (timing QTE when a human is in it) once
   // the ball is really on its way: with the wind-up it leaves the boot a beat after this call (kickWind.js runs
   // afterLaunch on the contact frame), and the duel is planned from the ball's flight.
-  const headerDuel = kind === 'lob' && (sp.type === 'corner' || sp.type === 'free_kick');
+  // (sp.crossIn: a quick free kick played as a cross into the box — POWROTY NA REYMONTA, game/comebackMode.js)
+  const crossIn = sp.type === 'corner' || sp.type === 'free_kick' || Boolean(sp.crossIn);
+  const headerDuel = kind === 'lob' && crossIn;
   const afterLaunch = headerDuel ? () => startHeaderDuel(engine, { setPieceType: sp.type }) : null;
   const dead = { setPiece: true, throwIn: sp.type === 'throw_in', afterLaunch };
   if (kind === 'lob') {
     engine._executeLobPass(taker, target, {
       accuracy: acc,
-      isCorner: sp.type === 'corner' || sp.type === 'free_kick',
+      isCorner: crossIn,
       isGKDistribution: isGK,
       aimPoint, // a routine: where the runner meets it
       ...dead,

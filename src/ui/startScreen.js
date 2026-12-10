@@ -115,6 +115,14 @@ const MENU_ITEMS = [
     disabled: false,
   },
   {
+    id: 'comeback',
+    label: t('POWROTY NA REYMONTA'),
+    kicker: t('Wyzwanie solo'),
+    sub: t('Doliczony czas, 1:1 i jeden rzut wolny · odwróć mecz z Medalikami albo z Wojskowymi'),
+    icon: 'ball',
+    disabled: false,
+  },
+  {
     id: 'online',
     label: t('GRA ONLINE'),
     kicker: t('Multiplayer'),
@@ -165,6 +173,12 @@ const TILE_ICONS = {
     'cone',
     `<path ${W} d="M17 6h8l9 30H8Z"/><path ${W} d="M3 36h36v6H3Z"/><circle cx="40" cy="31" r="7" ${W}/>`,
     `<path ${K} d="M14.2 16h13.6l1.5 5H12.7ZM11.2 26h19.6l1.5 5H9.7Z"/><path ${K} d="M40 27.2l3 2.2-1.15 3.5h-3.7L37 29.4Z"/>`
+  ),
+  // a stopwatch with the added time cut out of its face (POWROTY NA REYMONTA)
+  comeback: tileSvg(
+    'watch',
+    `<circle cx="24" cy="27.5" r="18.5" ${W}/><path ${W} d="M19.5 2.5h9v5h-9ZM21.5 6h5v4h-5ZM37.4 8.6l4.2 4.2-3.2 3.2-4.2-4.2Z"/>`,
+    `<circle cx="24" cy="27.5" r="14.6" fill="none" stroke="#000" stroke-width="2.4"/><path ${K} d="M24 27.5V15.4A12.1 12.1 0 0 1 34.48 21.45Z"/><path ${KS} d="M24 27.5L16.5 22"/><circle cx="24" cy="27.5" r="2.6" ${K}/>`
   ),
   // the world: a globe with its grid cut in
   online: tileSvg(
@@ -254,6 +268,7 @@ export class StartScreen {
       onFriendly,
       onFortress,
       onTraining = null,
+      onComeback = null,
       onOnline,
       onToggleMute,
       muted = false,
@@ -266,6 +281,9 @@ export class StartScreen {
     this.onFriendly = onFriendly;
     this.onFortress = onFortress;
     this.onTraining = onTraining;
+    this.onComeback = onComeback;
+    this.comebackDone = 0; // POWROTY NA REYMONTA: scenarios won (setComebackMeta)
+    this.comebackTotal = 2;
     this.onOnline = onOnline;
     this.onToggleMute = onToggleMute;
     this.muted = Boolean(muted);
@@ -335,6 +353,13 @@ export class StartScreen {
 
   _enabledItems() {
     return MENU_ITEMS.filter((item) => !item.disabled);
+  }
+
+  /** POWROTY NA REYMONTA: how many of the scenarios are won (the tile's badge). */
+  setComebackMeta({ done = 0, total = 2 } = {}) {
+    this.comebackDone = done || 0;
+    this.comebackTotal = total || 2;
+    if (this.visible) this.render();
   }
 
   setFortressMeta({ badge = '', record = 0 } = {}) {
@@ -559,6 +584,8 @@ export class StartScreen {
       this.onFortress?.();
     } else if (id === 'training') {
       this.onTraining?.();
+    } else if (id === 'comeback') {
+      this.onComeback?.();
     } else if (id === 'online') {
       this.onOnline?.();
     } else if (id === 'rules') {
@@ -824,6 +851,7 @@ export class StartScreen {
       if (this.fortressRecord > 0) return t('Rekord {n}/17', { n: this.fortressRecord });
       return '';
     }
+    if (item.id === 'comeback') return `${this.comebackDone}/${this.comebackTotal}`;
     return item.badge || '';
   }
 
@@ -854,6 +882,8 @@ export class StartScreen {
           </div>
           <div class="sm-ladder-bar" aria-hidden="true">${segs}</div>
         </div>`;
+    } else if (item.id === 'comeback') {
+      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">90+10'</span><span class="sm-focus-chip is-live">90+3'</span><span class="sm-focus-note">${t('Wygrane: {n}/{total}', { n: this.comebackDone, total: this.comebackTotal })}</span></div>`;
     } else if (item.id === 'online') {
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">1v1 PvP</span><span class="sm-focus-note">${t('Pokój na link albo szybki mecz')}</span></div>`;
     } else if (item.id === 'rules') {

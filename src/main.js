@@ -77,6 +77,8 @@ import { HighlightReel } from './game/highlightReel.js';
 import { TrainingMode } from './game/trainingMode.js';
 import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
+import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, otherComebackScenario, readComebackProgress, COMEBACK_IDS } from './game/comebackMode.js';
+import { ComebackHud } from './ui/comebackHud.js';
 import { CLUBS, getClub } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
@@ -176,6 +178,11 @@ async function bootstrap() {
   let highlightReel = null; // SKRÓT MECZU: every taped goal of the match in one clip, at full time (game/highlightReel.js)
   let training = null; // TRENING: 60 s solo drills on the match engine (game/trainingMode.js), appMode 'training'
   let trainingHud = null;
+  // POWROTY NA REYMONTA: one free kick at 1:1 in added time (game/comebackMode.js); appModes 'comeback_menu' / 'comeback'
+  let comeback = null;
+  let comebackHud = null;
+  let comebackPendingResult = null; // the result card waits for the goal celebration
+  let comebackResultWait = 0;
   let halftimeBoard = null; // ZMIANY W PRZERWIE: the line-up board between the halves (ui/halftimeBoard.js)
   let halftimeChanged = false; // a six changed at half time: a rematch rebuilds the starting six's minifigs
   let setPieceHud = null; // fouls, cards, penalties, direct free kicks: camera framing, aim / power / curl overlay
@@ -307,8 +314,9 @@ async function bootstrap() {
         onlineMenuOpen = !onlineMenuOpen;
         return;
       }
-      if ((appMode !== 'match' && appMode !== 'training') || !engine) return;
+      if ((appMode !== 'match' && appMode !== 'training' && appMode !== 'comeback') || !engine) return;
       if (appMode === 'training' && training?.state === 'finished') return; // the end card is up
+      if (appMode === 'comeback' && (comeback?.state === 'done' || comeback?.state === 'intro')) return; // its cards
       engine.togglePause();
     };
     // Esc / P / Start: skip a running goal celebration, otherwise pause
@@ -316,7 +324,7 @@ async function bootstrap() {
       if (halftimeBoard?.isOpen) return; // ZMIANY W PRZERWIE: the board has the keys and the pads
       if (appMode === 'match' && replay?.handlePauseRequest()) return; // goal replay: skip it
       if (appMode === 'match' && varReview?.handlePauseRequest()) return; // VAR review: skip it
-      if (appMode === 'match' && celebrations?.handlePauseRequest()) return;
+      if ((appMode === 'match' || appMode === 'comeback') && celebrations?.handlePauseRequest()) return;
       togglePause();
     };
 
@@ -340,7 +348,7 @@ async function bootstrap() {
     // M (and a call without the button) still just mutes / unmutes.
     const onSoundButton = (btn) => {
       if (audio && btn?.nodeType === 1 && typeof audio.setVolume === 'function') {
-        openVolume(btn, { audio, onToggleMute: toggleMute, modal: appMode !== 'match' && appMode !== 'online_match' && appMode !== 'training' });
+        openVolume(btn, { audio, onToggleMute: toggleMute, modal: appMode !== 'match' && appMode !== 'online_match' && appMode !== 'training' && appMode !== 'comeback' });
       } else {
         toggleMute();
       }
@@ -362,6 +370,10 @@ async function bootstrap() {
       // TRENING: points and bricks, no banner / celebration / replay
       if (appMode === 'training') {
         training?.onGoal(goalInfo);
+        return;
+      }
+      if (appMode === 'comeback') {
+        handleComebackGoal(goalInfo);
         return;
       }
       const state = engine?.getState?.();
@@ -459,6 +471,57 @@ async function bootstrap() {
       }
     };
 
+    // POWROTY NA REYMONTA: the engine's events feed the mode's verdict and the pitch's feedback (bricks,
+    // woodwork, saves, the referee's whistle, the header calls); the match's extras stay out of it
+    const handleComebackEvent = (ev) => {
+      comeback?.handleEvent(ev);
+      world?.handleBrickFxEvent?.(ev);
+      hapticsForEvent(ev, 'red');
+      setPieceHud?.handleEvent(ev);
+      referee?.handleEvent(ev);
+      if (NET_REPAIR_EVENTS.has(ev.type)) world?.stadium?.repairNets?.();
+      const nearMiss = nearMissOf(ev);
+      if (nearMiss) {
+        rumbleNearMiss((o) => engine?.rumble?.(o));
+        microHitStop.trigger(nearMissHitStopSec(nearMiss));
+        world?.triggerNearMissFx?.(nearMiss, ev.n);
+      }
+      if (ev.type === 'post' || ev.type === 'crossbar') {
+        world?.triggerPostFx?.(ev.pos || engine?.getState?.()?.ball?.pos);
+        if (!nearMiss) engine?.rumble?.({ duration: 210, strong: 0.65, weak: 0.85 });
+        matchHud?.showToast(ev.type === 'crossbar' || ev.bar ? t('Poprzeczka!') : t('Słupek!'), 1300);
+      } else if (ev.type === 'save') {
+        world?.triggerSaveFx?.(ev.pos, ev.team, Boolean(ev.spectacular));
+      } else if (ev.type === 'shot' && ev.team === 'red') {
+        if (ev.perfect) perfectShotFeedback();
+        if ((ev.power ?? 0) >= 0.72) world?.ballVisual?.triggerKickSpark?.(ev.pos, ev.power, ev.team);
+        if (ev.volleyPerfect) engine?.rumble?.({ ...GOLDEN_VOLLEY_HAPTICS.rumble }, ev.team);
+      } else if (ev.type === 'aerial') {
+        aerialFeedback(ev, 'red');
+      } else if (ev.type === 'fulltime') {
+        world?.triggerCrowdExcitement?.(comeback?.result?.success ? 1.2 : 0.35);
+      }
+    };
+
+    // POWROTY NA REYMONTA: Wisła's 2:1 (or, very rarely, theirs) — the goal's show, then the mode's verdict
+    const handleComebackGoal = (goalInfo) => {
+      const sc = comeback?.scenario;
+      const state = engine?.getState?.();
+      const enriched = {
+        ...goalInfo,
+        player: legendDataFor(world, goalInfo?.player),
+        score: goalInfo?.score || state?.score,
+        minute: sc ? sc.minute : goalInfo?.minute, // "90+10'" on the banner and the LED boards
+      };
+      world?.triggerGoalFx?.(enriched.team, enriched.goalPos || enriched.pos || state?.ball?.pos);
+      showScorerOnBoards(enriched);
+      matchHud?.showGoalBanner(enriched);
+      engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
+      announceGoal(enriched, { audio, engine });
+      if (enriched.team === 'red') celebrations?.start({ ...enriched, player: goalInfo?.player });
+      comeback?.onGoal(goalInfo);
+    };
+
     const handleMatchEvent = (evt) => {
       const eventObj = typeof evt === 'string' ? { type: evt } : evt;
       const type = eventObj?.type;
@@ -470,6 +533,10 @@ async function bootstrap() {
       }
       if (appMode === 'training') {
         handleTrainingEvent(eventObj);
+        return;
+      }
+      if (appMode === 'comeback') {
+        handleComebackEvent(eventObj);
         return;
       }
       // MECZ WE DWÓCH: the super powers, the rival's shots and the scuffle are one player's extras (off)
@@ -665,6 +732,11 @@ async function bootstrap() {
       } else if (appMode === 'training') {
         if (trainingHud?.handleNav(nav)) return; // the end card: again / next drill / menu
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.()); // the pause menu
+      } else if (appMode === 'comeback_menu') {
+        comebackHud?.handleNav(nav); // the scenario picker
+      } else if (appMode === 'comeback') {
+        if (comebackHud?.handleNav(nav)) return; // the scenario card / the result card
+        matchHud?.handleGamepadNav?.(nav, engine?.getState?.()); // the pause menu
       } else if (appMode === 'match') {
         if (halftimeBoard?.isOpen) return; // the line-up board reads every pad itself
         if ((nav.confirm || nav.start) && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.()) return;
@@ -679,8 +751,9 @@ async function bootstrap() {
 
     // Phone turned upright (the rotate card covers the screen): an offline match waits on the pause menu
     onPhonePortrait((upright) => {
-      if (!upright || (appMode !== 'match' && appMode !== 'training') || !engine) return;
+      if (!upright || (appMode !== 'match' && appMode !== 'training' && appMode !== 'comeback') || !engine) return;
       if (appMode === 'training' && training?.state === 'finished') return;
+      if (appMode === 'comeback' && comeback?.state !== 'play') return;
       const st = engine.getState?.();
       if (st && !st.paused && st.phase !== 'fulltime' && st.phase !== 'idle') engine.togglePause();
     });
@@ -943,6 +1016,10 @@ async function bootstrap() {
         restartTraining();
         return;
       }
+      if (appMode === 'comeback') {
+        restartComeback(); // the pause menu's "Zacznij od nowa": the same free kick again
+        return;
+      }
       if (onlineMatchActive && onlineClient) {
         onlineClient.voteRematch();
         matchHud?.showToast(t('Propozycja rewanżu wysłana — czekam na rywala…'), 2400);
@@ -1070,6 +1147,8 @@ async function bootstrap() {
         badge: fortressBadge(),
         record: fortressRun?.best || 0,
       });
+      comebackHud?.hide();
+      syncComebackMeta();
       startScreen?.setMuted(Boolean(audio?.muted));
       startScreen?.show({ animate });
       appMode = 'menu';
@@ -1203,6 +1282,144 @@ async function bootstrap() {
       showStartMenu();
     };
 
+    // ---------------------------------------------------------------------------------------------
+    // POWROTY NA REYMONTA: the start menu's tile -> two scenario cards -> one free kick at 1:1 in added time
+    // (game/comebackMode.js, ui/comebackHud.js). A full night at Reymonta: fans, referee, floodlights.
+    // ---------------------------------------------------------------------------------------------
+    const syncComebackMeta = () => {
+      const progress = readComebackProgress();
+      startScreen?.setComebackMeta?.({ done: COMEBACK_IDS.filter((id) => progress[id]?.done).length, total: COMEBACK_IDS.length });
+    };
+
+    const openComebackPicker = (focusId = null) => {
+      if (!comebackHud) return;
+      audio?.unlock?.();
+      startScreen?.hide();
+      draftScreen?.hide();
+      fortressScreen?.hide();
+      onlineScreen?.hide();
+      comebackHud.setPadInfo(engine?.getGamepadInfo?.());
+      comebackHud.showPicker(readComebackProgress(), focusId);
+      appMode = 'comeback_menu';
+    };
+
+    // the comeback's look: the rival club's kit / crest / name, a clear night, a full stadium
+    const stageComebackNight = (sc) => {
+      const club = getClub(sc.clubId);
+      if (club) setOpponentClub(club);
+      else clearOpponentClub();
+      getLiveMinifigs()?.purgeUnused?.();
+      releaseKitTextures(club ? [`${club.id}-`] : []);
+      weatherShift.stop();
+      setWeatherRules(sc.weather || 'clear');
+      world.setDaytime?.(sc.daytime || 'night');
+      world.setWeather?.(sc.weather || 'clear');
+      weatherAmbience.start(sc.weather || 'clear');
+      setEmptyStadium(false);
+      return club;
+    };
+
+    const resetComebackFx = () => {
+      replay?.cancel();
+      celebrations?.cancel();
+      superShot?.resetMatch();
+      smoczyca?.resetMatch();
+      hyperShot?.resetMatch();
+      rivalShot?.resetMatch();
+      superTackle?.resetMatch();
+      rainbowCam?.cancel();
+      foulCam?.cancel();
+      scuffle?.cancel();
+      varReview?.resetMatch();
+      duels?.resetMatch();
+      passCombo?.hide();
+      playCuesHud?.hide();
+      matchStats?.reset();
+      matchTracker?.reset();
+      closingTension?.reset();
+      setPieceHud?.reset();
+      highlightReel?.reset();
+      goalClips?.reset();
+      replay?.clearTapes?.();
+      matchHud?.hideGoalBanner?.();
+      world?.stadium?.repairNets?.();
+      comebackPendingResult = null;
+      comebackResultWait = 0;
+    };
+
+    const startComeback = (id) => {
+      const sc = getComebackScenario(id);
+      if (!comeback || !sc) return;
+      audio?.unlock?.();
+      if (engine?.paused) engine.togglePause(false);
+      comeback.stop();
+      startScreen?.hide();
+      draftScreen?.hide();
+      fortressScreen?.hide();
+      onlineScreen?.hide();
+      comebackHud?.hidePicker();
+      menuMusic?.stop();
+      audio?.startAmbient?.();
+      stageComebackNight(sc);
+      const opts = comebackMatchOptions(sc, comebackRedSquad(roster, sc), getClub(sc.clubId)?.squad || []);
+      matchHud?.setMyTeam?.('red');
+      matchHud.setMatchContext?.(null);
+      matchHud.resetMatchUi();
+      matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
+      matchHud.setGamepadStatus?.(engine?.getGamepadInfo?.());
+      matchHud.setTraining?.(false);
+      matchHud.setComeback?.({ minute: `${sc.minute}'` });
+      matchHud.show();
+      world.setDraftMode(false);
+      world.spawnMatchTeams(opts.redSquad, opts.blueSquad);
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      resetComebackFx();
+      engine.setLocalVersus(null);
+      document.body.classList.remove('local-versus');
+      engine.startMatch(opts);
+      appMode = 'comeback';
+      comebackHud?.setPadInfo(engine?.getGamepadInfo?.());
+      comeback.start(sc.id);
+    };
+
+    // "Spróbuj jeszcze raz" (or the pause menu's restart): the same free kick, at once; the other
+    // scenario: a new club in the kits, so the full start
+    const restartComeback = (id = comeback?.scenario?.id) => {
+      if (!comeback || appMode !== 'comeback') return;
+      if (id !== comeback.scenario?.id) {
+        startComeback(id);
+        return;
+      }
+      if (engine?.paused) engine.togglePause(false);
+      resetComebackFx();
+      comebackHud?.clearResult();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      comeback.restart(id);
+    };
+
+    const exitComeback = ({ toPicker = false } = {}) => {
+      if (appMode !== 'comeback') return;
+      const lastId = comeback?.scenario?.id || null;
+      comeback?.stop();
+      if (engine?.paused) engine.togglePause(false);
+      resetComebackFx();
+      engine?.returnToDraft?.();
+      audio?.stopAmbient?.();
+      clearWeather();
+      clearOpponentClub();
+      matchHud.setComeback?.(null);
+      matchHud.resetMatchUi();
+      matchHud.hide();
+      world.setDraftMode(true);
+      menuMusic?.start();
+      if (toPicker) {
+        appMode = 'comeback_menu';
+        openComebackPicker(lastId);
+      } else {
+        showStartMenu();
+      }
+    };
+
     const openFriendlyDraft = () => {
       startScreen?.hide();
       fortressScreen?.hide();
@@ -1280,6 +1497,10 @@ async function bootstrap() {
         exitTraining();
         return;
       }
+      if (appMode === 'comeback') {
+        exitComeback({ toPicker: true }); // the pause menu's "Wyjdź z wyzwania": back to the two cards
+        return;
+      }
       if (onlineMatchActive) {
         leaveOnlineMatch({ toHub: true });
         return;
@@ -1332,6 +1553,10 @@ async function bootstrap() {
     // Wiślacki mecz: pause menu / full time -> straight to the main menu (Twierdza, online and training
     // keep their own exits, handleReturnToDraft)
     const handleReturnToMenu = () => {
+      if (appMode === 'comeback') {
+        exitComeback();
+        return;
+      }
       if (appMode === 'training' || onlineMatchActive || lastMatchConfig?.mode === 'fortress') {
         handleReturnToDraft();
         return;
@@ -1444,6 +1669,7 @@ async function bootstrap() {
       onFriendly: openFriendlyDraft,
       onFortress: () => showFortress('hub'),
       onTraining: () => startTraining(),
+      onComeback: () => openComebackPicker(),
       onOnline: () => openOnlineHub(),
       onToggleMute: onSoundButton,
       muted: Boolean(audio?.muted),
@@ -1651,6 +1877,29 @@ async function bootstrap() {
       onAgain: () => restartTraining(),
       onMenu: () => exitTraining(),
     });
+    // POWROTY NA REYMONTA: the scenario picker / cards and the mode on the match engine
+    comebackHud = new ComebackHud(document.body, {
+      onPick: (id) => startComeback(id),
+      onBack: () => {
+        comebackHud?.hide();
+        showStartMenu();
+      },
+      onAgain: () => restartComeback(),
+      onOther: () => restartComeback(otherComebackScenario(comeback?.scenario?.id).id),
+      onMenu: () => exitComeback(),
+      onSkipIntro: () => comeback?.skipIntro(),
+    });
+    comeback = new ComebackMode({
+      engine,
+      world,
+      hud: comebackHud,
+      onResult: (res) => {
+        comebackPendingResult = res;
+        comebackResultWait = 0;
+        syncComebackMeta();
+      },
+    });
+    syncComebackMeta();
     training = new TrainingMode({
       engine,
       world,
@@ -2286,7 +2535,7 @@ async function bootstrap() {
       engine?.pollInput?.(dt);
       intro?.update(dt);
       // phone held sideways: menus lay out as a taller window, scaled to the screen (mobileFullscreen.js)
-      syncMenuViewport(appMode !== 'match' && appMode !== 'online_match' && appMode !== 'intro' && appMode !== 'training');
+      syncMenuViewport(appMode !== 'match' && appMode !== 'online_match' && appMode !== 'intro' && appMode !== 'training' && appMode !== 'comeback');
 
       if (appMode === 'online_match') {
         const basis = world.getScreenBasis?.();
@@ -2360,6 +2609,43 @@ async function bootstrap() {
         const live = !paused && training.state === 'running';
         playCuesHud?.update(live ? state : null, 'red', engine.input?.lastInputSource, Boolean(engine.getGamepadInfo?.()?.isPlayStation));
         touchControls?.update(training.state === 'finished' ? null : state);
+      } else if (appMode === 'comeback') {
+        // POWROTY NA REYMONTA: one free kick; no replays, super powers, stats or closing-tension clock
+        engine.setScreenBasis?.(world.getScreenBasis?.());
+        const paused = Boolean(engine.paused);
+        const fxDt = paused ? 0 : dt;
+        microHitStop.update(fxDt);
+        comeback.preUpdate(fxDt);
+        const simDt = fxDt * comeback.simScale;
+        engine.update(simDt);
+        const state = engine.getState();
+        comeback.update(state, fxDt);
+        referee?.update(state, simDt);
+        celebrations?.update(state, fxDt);
+        // the result card waits for the celebration's close-up (at most ~6 s)
+        if (comebackPendingResult) {
+          comebackResultWait += fxDt;
+          if (!celebrations?.getStatus?.()?.active || comebackResultWait > 6) {
+            const res = comebackPendingResult;
+            comebackPendingResult = null;
+            celebrations?.cancel?.();
+            matchHud?.hideGoalBanner?.();
+            comebackHud?.setPadInfo(engine?.getGamepadInfo?.());
+            comebackHud?.showResult(res);
+          }
+        }
+        world.timeScale = (state.spQte?.slow ?? 1) * microHitStop.scale;
+        world.frozen = paused;
+        world.volleyRingLead = 0;
+        world.volleyRingTeam = null;
+        // (the engine's added seconds keep running under the hood: the boards show the scenario's minute)
+        const view = state.stoppageSec ? { ...state, stoppageSec: 0 } : state;
+        world.syncState(view, dt);
+        setPieceHud?.update(state, fxDt);
+        matchHud.update(state);
+        const live = !paused && comeback.state === 'play';
+        playCuesHud?.update(live ? state : null, 'red', engine.input?.lastInputSource, Boolean(engine.getGamepadInfo?.()?.isPlayStation));
+        touchControls?.update(comeback.state === 'done' || comeback.state === 'intro' ? null : state);
       } else if (appMode === 'match') {
         // arrows / stick follow the camera ('pitch' looks down the pitch; it turns round at half time)
         engine.setScreenBasis?.(world.getScreenBasis?.());
@@ -2471,7 +2757,8 @@ async function bootstrap() {
           (appMode === 'menu' && startScreen?.visible && !startScreen.stadiumPeek) ||
           (appMode === 'online_lobby' && onlineScreen?.visible) ||
           appMode === 'draft' || appMode === 'side_select' || // the draft and Twierdza have their own static backdrop
-          appMode === 'fortress';
+          appMode === 'fortress' ||
+          appMode === 'comeback_menu'; // POWROTY NA REYMONTA's picker: its own backdrop
         if (!opaqueMenu) world.syncState(null, dt);
         touchControls?.update(null);
       }

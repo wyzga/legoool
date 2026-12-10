@@ -464,6 +464,12 @@ function stepHeaderDuel(engine, q, dt) {
     winner.aerial.action = 'clear';
     winner.aerial.intent = null;
   }
+  // a knock-down instead of the header at goal (q.knockTo: set only by POWROTY NA REYMONTA, game/comebackMode.js)
+  const mate = winner === att && q.knockTo ? byId(engine, q.knockTo) : null;
+  if (mate && !mate.offPitch && !mate.sentOff) {
+    winner.aerial.action = 'flick';
+    winner.aerial.intent = { kind: 'pass', aimX: mate.pos.x - winner.pos.x, aimZ: mate.pos.z - winner.pos.z };
+  }
   releaseDuellist(engine, q, att.id);
   releaseDuellist(engine, q, def.id);
   winner.aerial.done = false; // released above; the touch below finishes it

@@ -531,7 +531,7 @@
   right: var(--pad-r);
   bottom: calc(max(18px, env(safe-area-inset-bottom)) + 44px);
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr)); /* + TRENING */
+  grid-template-columns: repeat(7, minmax(0, 1fr)); /* + TRENING, POWROTY NA REYMONTA */
   gap: 10px;
   max-width: 1320px;
 }
@@ -571,6 +571,11 @@
   font-weight: 900;
   line-height: 0.95;
   text-transform: uppercase;
+}
+
+/* POWROTY NA REYMONTA: the longest name, a size down so its three words clear the pictogram */
+.sm-tile[data-menu-id='comeback'] .sm-tile-label {
+  font-size: clamp(18px, 1.75vw, 26px);
 }
 
 .sm-tile-badge {
@@ -969,7 +974,7 @@
 
   .sm-focus {
     top: auto;
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 3 * 64px + 2 * 8px + 18px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 4 * 64px + 3 * 8px + 18px);
     width: auto;
     right: var(--pad-r);
   }
@@ -1004,9 +1009,9 @@
     padding: 10px 12px;
   }
 
-  /* six tiles: three rows of two (the first no longer spans the row) */
+  /* seven tiles: the first across the row, then three rows of two */
   .sm-tile:first-child {
-    grid-column: auto;
+    grid-column: 1 / -1;
   }
 
   .sm-tile.is-focused {
@@ -1015,6 +1020,10 @@
 
   .sm-tile-label {
     font-size: 21px;
+  }
+
+  .sm-tile[data-menu-id='comeback'] .sm-tile-label {
+    font-size: 19px;
   }
 
   .sm-tile-ico {
@@ -1160,6 +1169,10 @@
   .sm-tile-label {
     font-size: 15px;
     max-width: calc(100% - 26px);
+  }
+
+  .sm-tile[data-menu-id='comeback'] .sm-tile-label {
+    font-size: 14px;
   }
 
   .sm-tile-badge {

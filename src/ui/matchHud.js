@@ -524,12 +524,12 @@ export class MatchHud {
     // pause menu: no restart from 0:0 in the fortress; "Zmień składy" leaves to the ladder
     this._els['pause-rematch']?.classList.toggle('hidden', Boolean(this._fortress || this._online));
     // Wiślacki mecz: straight out to the main menu (training, Twierdza and online have their own way out)
-    this._els['pause-to-menu']?.classList.toggle('hidden', Boolean(this._training || this._fortress || this._online));
+    this._els['pause-to-menu']?.classList.toggle('hidden', Boolean(this._training || this._comeback || this._fortress || this._online));
     // TRENING has no replays and no closing tension: their switches would do nothing there
     this._els['pause-actions']?.querySelectorAll('.replay-toggle').forEach((b) => b.classList.toggle('hidden', Boolean(this._training)));
     set(
       'pause-to-draft-label',
-      this._training ? t('Wyjdź z treningu') : this._fortress ? t('Przerwij mecz') : this._online ? t('Opuść mecz') : t('Zmień składy')
+      this._training ? t('Wyjdź z treningu') : this._comeback ? t('Wyjdź z wyzwania') : this._fortress ? t('Przerwij mecz') : this._online ? t('Opuść mecz') : t('Zmień składy')
     );
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
   }
@@ -936,6 +936,16 @@ export class MatchHud {
     };
   }
 
+  /**
+   * POWROTY NA REYMONTA (game/comebackMode.js): { minute: "90+10'" } or null. The clock shows the scenario's
+   * minute, the pause menu leaves the challenge, and the full-time summary never opens (the mode has its card).
+   */
+  setComeback(info) {
+    this._comeback = info ? { minute: String(info.minute || '') } : null;
+    this._lastClockText = null;
+    this.applyTeamIdentity();
+  }
+
   /** TRENING (game/trainingMode.js): the pause menu leaves the training instead of going to the squads. */
   setTraining(on) {
     this._training = Boolean(on);
@@ -1082,8 +1092,13 @@ export class MatchHud {
     // stoppage time: the clock holds at the end of the half and the added seconds count up, e.g. "02:00 +7"
     const added = Math.floor(state.stoppageSec || 0);
     // extra time (Twierdza Reymonta): the broadcast clock 90:00-105:00, 105:00-120:00... (engine displayClockSec)
-    const clockText = formatClock(state.displayClockSec ?? state.clockSec ?? 0) + (state.stoppageSec > 0 ? ` +${added}` : '');
+    let clockText = formatClock(state.displayClockSec ?? state.clockSec ?? 0) + (state.stoppageSec > 0 ? ` +${added}` : '');
     let halfText = state.half === 2 ? t('2. połowa') : t('1. połowa');
+    if (this._comeback) {
+      // POWROTY NA REYMONTA: the scenario's minute, never the engine's added seconds
+      clockText = this._comeback.minute;
+      halfText = state.phase === 'fulltime' ? t('Koniec') : t('Doliczony czas');
+    }
     if (state.extraTime > 0) halfText = state.extraTime > 1 ? t('Dogrywka {n}', { n: state.extraTime }) : t('Dogrywka');
     if (state.phase === 'halftime') {
       halfText = state.shootoutNext
@@ -1230,7 +1245,7 @@ export class MatchHud {
 
     // 4. Pause & Full-Time Modals
     // the summary waits for the full-time whistle wind-down (ball rolling on, players easing off)
-    const isFulltime = state.phase === 'fulltime' && !(state.whistleWindDown > 0);
+    const isFulltime = state.phase === 'fulltime' && !(state.whistleWindDown > 0) && !this._comeback;
     const isPaused = Boolean(state.paused) && state.phase !== 'fulltime';
 
     if (isPaused !== this._lastPaused) {
