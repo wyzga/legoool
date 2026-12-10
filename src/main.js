@@ -1303,6 +1303,18 @@ async function bootstrap() {
       menuMusic?.start();
     };
 
+    // Wiślacki mecz: pause menu / full time -> straight to the main menu (Twierdza, online and training
+    // keep their own exits, handleReturnToDraft)
+    const handleReturnToMenu = () => {
+      if (appMode === 'training' || onlineMatchActive || lastMatchConfig?.mode === 'fortress') {
+        handleReturnToDraft();
+        return;
+      }
+      leaveMatch();
+      menuMusic?.start();
+      showStartMenu({ animate: true });
+    };
+
     // ZMIANY W PRZERWIE: the engine holds the 2nd half (game/halftimeSubs.js) while each human team
     // changes its six on the board (ui/halftimeBoard.js); the bench is the whole Wisła roster
     halftimeBoard = new HalftimeBoard({
@@ -1450,6 +1462,7 @@ async function bootstrap() {
       },
       onRematch: handleRematch,
       onReturnToDraft: handleReturnToDraft,
+      onReturnToMenu: handleReturnToMenu,
       // KLIP GOLA: the minute of a goal with a clip shares it (offline only); a goal whose replay was skipped
       // or never shown plays it again from its tape first (recorded), then the clip is saved / ready to share
       hasGoalClip: (index) =>

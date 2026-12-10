@@ -837,7 +837,10 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   if (gk.gkRecoverT > 0) gk.gkRecoverT = Math.max(0, gk.gkRecoverT - dt);
   if (gk.gkSetLatch > 0) gk.gkSetLatch = Math.max(0, gk.gkSetLatch - dt);
   if (gk.gkSupportT > 0) gk.gkSupportT = Math.max(0, gk.gkSupportT - dt);
-  if (!gk.hasBall) gk.gkHoldSpot = null;
+  if (!gk.hasBall) {
+    gk.gkHoldSpot = null;
+    gk.gkFeetT = 0;
+  }
 
   // ZAMACH-ZMYŁKA (skillMoves.js startFakeShot): he bought the fake shot and is rooted for a moment
   // (p.fakedTimer, ticked by MatchEngine._tickPlayerTimers); a dive already on its way plays out
@@ -864,8 +867,6 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     gk.gkDiveLift = 0;
     gk.gkDiveAngle = 0;
     gk.gkDiveElapsed = 0;
-    gk.gkPose = 'hold';
-    gk.gkHoldTimer = Math.max(0, gk.gkHoldTimer - dt);
 
     const target = findBestPassTarget(gk, teammates, opponents, fwdX, 0, {
       allowGK: false,
@@ -873,6 +874,38 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       minDist: 6.0,
       maxDist: 36.0,
     });
+
+    // At his feet (a back pass, a loose ball, or the human let go of him with it, Q): the back-pass rule, no
+    // picking it up. He settles it, faces the pass and plays it on with his feet like an outfielder (sooner
+    // with a man closing in); with nobody to find he boots it clear.
+    if (!(gk.gkHoldTimer > 0) && gk.gkPose !== 'hold') {
+      gk.gkFeetT = (gk.gkFeetT || 0) + dt;
+      if (!gk.gkHoldSpot) gk.gkHoldSpot = { x: gk.pos.x + gk.vel.x * 0.12, z: gk.pos.z + gk.vel.z * 0.12 };
+      movePlayerToward(gk, gk.gkHoldSpot.x, gk.gkHoldSpot.z, dt, {
+        sprint: false,
+        speedMult: 0.5,
+        arrivalRadius: 0.2,
+        facePoint: target ? target.pos : { x: gk.pos.x + fwdX * 10, z: 0 },
+        smoothArrive: true,
+        turnRate: T.TURN_RATE,
+        maxAccel: T.MOVE_MAX_ACCEL * 0.6,
+      });
+      let oppDist = Infinity;
+      for (const o of opponents) oppDist = Math.min(oppDist, Math.hypot(o.pos.x - gk.pos.x, o.pos.z - gk.pos.z));
+      if (gk.gkFeetT < (oppDist < 6 ? T.FEET_SETTLE_PRESSED_SEC : T.FEET_SETTLE_SEC)) return;
+      gk.gkFeetT = 0;
+      const acc = difficulty?.aiPassAccuracy ?? 0.9;
+      if (target) {
+        const distToTarget = Math.hypot(target.pos.x - gk.pos.x, target.pos.z - gk.pos.z);
+        if (oppDist < 8.5 && distToTarget > 15) actions.lobPass(gk, target, { accuracy: acc });
+        else actions.groundPass(gk, target, { accuracy: acc });
+      } else {
+        actions.clearBall(gk, fwdX, gk.pos.z >= 0 ? 0.25 : -0.25, { feet: true });
+      }
+      return;
+    }
+    gk.gkPose = 'hold';
+    gk.gkHoldTimer = Math.max(0, gk.gkHoldTimer - dt);
 
     // Absorb the catch: let the momentum run out over a step or two (never turn his back and trot back towards
     // his goal), stepping up a little if he caught it deep, facing the pass he is about to play

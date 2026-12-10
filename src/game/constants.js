@@ -100,30 +100,33 @@ export const KICKOFF_POSITIONS_6V6 = Object.freeze({
   }),
 });
 
+// 0.80.0: the computer got stronger on every level, the most on Trudny (players won 84 % / 66 % / 83 % of
+// their matches on Łatwy / Normalny / Trudny); the online match's AI mates (server/room.js PVP_DIFFICULTY)
+// and MECZ WE DWÓCH build on Normalny, the same on both sides.
 export const DIFFICULTY = Object.freeze({
   easy: Object.freeze({
     id: 'easy',
     label: 'Łatwy',
-    aiReactionSec: 0.36,
-    aiDecisionInterval: 0.42,
-    aiSpeedMult: 0.82,
-    aiSprintChance: 0.32,
-    aiPassAccuracy: 0.78,
-    aiShotAccuracy: 0.56,
-    aiShotPowerMult: 0.84,
+    aiReactionSec: 0.31,
+    aiDecisionInterval: 0.36,
+    aiSpeedMult: 0.86,
+    aiSprintChance: 0.4,
+    aiPassAccuracy: 0.82,
+    aiShotAccuracy: 0.6,
+    aiShotPowerMult: 0.88,
     // Pressing / tackling (ai.js aiPressCarrier, see PRESS_TUNING): sprint-to-press range, lunge range
     // (to the carrier), cooldown after a lunge, chance per lunge check, time the presser must jockey
     // the carrier before he may lunge, and the chance to cut out a fast pass he reaches.
     // aiTackleChance is only the defender's "reading" of a feint now (skillMoves.js wrong-foot chance).
-    aiPressRange: 10.0,
+    aiPressRange: 11.0,
     aiTackleRange: 1.75,
-    aiTackleCooldown: 3.0,
-    aiTackleChance: 0.50,
-    aiLungeChance: 0.6,
-    aiEngageSec: 1.0,
-    aiInterceptChance: 0.42,
-    gkReactionMult: 0.86, // Blue GK reaction speed multiplier (higher = faster)
-    gkSkillBonus: -0.3, // added to Blue GK normalized rating (0..1)
+    aiTackleCooldown: 2.7,
+    aiTackleChance: 0.56,
+    aiLungeChance: 0.65,
+    aiEngageSec: 0.9,
+    aiInterceptChance: 0.46,
+    gkReactionMult: 0.9, // Blue GK reaction speed multiplier (higher = faster)
+    gkSkillBonus: -0.24, // added to Blue GK normalized rating (0..1)
     redGkSkillBonus: 0.06, // user's own keeper gets a small helping hand on easy
     gkLongShotAssist: 0.5, // both keepers: shots from 16+ m are read early, no premature dive (ai.js)
     aiShotSelectivity: 0.62, // min chance quality for AI to shoot (higher = fewer, better shots)
@@ -132,50 +135,50 @@ export const DIFFICULTY = Object.freeze({
   normal: Object.freeze({
     id: 'normal',
     label: 'Normalny',
-    aiReactionSec: 0.21,
-    aiDecisionInterval: 0.28,
-    aiSpeedMult: 0.94,
-    aiSprintChance: 0.58,
-    aiPassAccuracy: 0.88,
-    aiShotAccuracy: 0.68,
-    aiShotPowerMult: 0.94,
-    aiPressRange: 13.0,
-    aiTackleRange: 1.95,
-    aiTackleCooldown: 2.3,
-    aiTackleChance: 0.72,
-    aiLungeChance: 0.8,
-    aiEngageSec: 0.65,
-    aiInterceptChance: 0.52,
-    gkReactionMult: 0.92,
-    gkSkillBonus: -0.18,
+    aiReactionSec: 0.17,
+    aiDecisionInterval: 0.23,
+    aiSpeedMult: 0.98,
+    aiSprintChance: 0.66,
+    aiPassAccuracy: 0.91,
+    aiShotAccuracy: 0.73,
+    aiShotPowerMult: 0.98,
+    aiPressRange: 14.5,
+    aiTackleRange: 2.05,
+    aiTackleCooldown: 2.0,
+    aiTackleChance: 0.78,
+    aiLungeChance: 0.84,
+    aiEngageSec: 0.55,
+    aiInterceptChance: 0.58,
+    gkReactionMult: 0.98,
+    gkSkillBonus: -0.1,
     redGkSkillBonus: 0.0,
     gkLongShotAssist: 0.5,
-    aiShotSelectivity: 0.62,
-    aiPatienceSec: 3.4, // [2.4] calmer build-up: longer possessions, so the "settled" shot threshold comes later
+    aiShotSelectivity: 0.58,
+    aiPatienceSec: 3.0, // [2.4] calmer build-up: longer possessions, so the "settled" shot threshold comes later
   }),
   hard: Object.freeze({
     id: 'hard',
     label: 'Trudny',
-    aiReactionSec: 0.09,
-    aiDecisionInterval: 0.13,
-    aiSpeedMult: 1.05,
-    aiSprintChance: 0.85,
-    aiPassAccuracy: 0.95,
-    aiShotAccuracy: 0.8,
-    aiShotPowerMult: 1.04,
-    aiPressRange: 17.0,
-    aiTackleRange: 2.2,
-    aiTackleCooldown: 1.6,
-    aiTackleChance: 0.92,
-    aiLungeChance: 0.9,
-    aiEngageSec: 0.35,
-    aiInterceptChance: 0.68,
-    gkReactionMult: 1.1,
-    gkSkillBonus: 0.04,
+    aiReactionSec: 0.07,
+    aiDecisionInterval: 0.1,
+    aiSpeedMult: 1.08,
+    aiSprintChance: 0.92,
+    aiPassAccuracy: 0.97,
+    aiShotAccuracy: 0.86,
+    aiShotPowerMult: 1.08,
+    aiPressRange: 19.0,
+    aiTackleRange: 2.3,
+    aiTackleCooldown: 1.35,
+    aiTackleChance: 0.95,
+    aiLungeChance: 0.95,
+    aiEngageSec: 0.28,
+    aiInterceptChance: 0.78,
+    gkReactionMult: 1.2,
+    gkSkillBonus: 0.14,
     redGkSkillBonus: 0.0,
     gkLongShotAssist: 0.5,
-    aiShotSelectivity: 0.48,
-    aiPatienceSec: 1.8,
+    aiShotSelectivity: 0.44,
+    aiPatienceSec: 1.5,
   }),
 });
 
@@ -229,6 +232,9 @@ export const KEEPER_HANDS_ROOM = Object.freeze({
 });
 
 export const GK_TUNING = Object.freeze({
+  // Ball at his feet (a back pass: no hands, ai.js): settle time before he plays it on, and with a man within 6 m
+  FEET_SETTLE_SEC: 0.45,
+  FEET_SETTLE_PRESSED_SEC: 0.15,
   // Reaction delay after the shot is struck: lerp(REACT_SLOW, REACT_FAST, norm) / difficulty.gkReactionMult
   REACT_SLOW: 0.27,
   REACT_FAST: 0.14,

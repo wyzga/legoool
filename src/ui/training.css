@@ -436,9 +436,12 @@ body.training-on .pause-meta {
 
 /* --- phones ------------------------------------------------------------------ */
 @media (max-width: 760px), (max-height: 500px) {
+  /* between the player card (top left) and the sound / camera / pause buttons (top right), never under them */
   .tr-top {
     top: max(6px, env(safe-area-inset-top));
     gap: 4px;
+    width: min(480px, calc(100vw - 380px));
+    min-width: 300px;
   }
 
   .tr-kicker {

@@ -171,6 +171,7 @@ export class MatchHud {
       onResume,
       onRematch,
       onReturnToDraft,
+      onReturnToMenu = null, // Wiślacki mecz: pause / full time -> the main menu
       onTactic = null, // the tactic chip: ask for the next plan (tactics.js)
       getMatchSummary = null, // full-time stats / ratings (src/game/matchStats.js getSummary)
       hasGoalClip = null, // KLIP GOLA (game/goalClips.js): (scorer index) -> a clip of that goal exists
@@ -200,6 +201,7 @@ export class MatchHud {
     this.onResume = onResume;
     this.onRematch = onRematch;
     this.onReturnToDraft = onReturnToDraft;
+    this.onReturnToMenu = onReturnToMenu;
     this.onTactic = onTactic;
     this._myTeam = 'red'; // whose plan the tactic chip shows (online: setMyTeam)
 
@@ -376,6 +378,9 @@ export class MatchHud {
                 <button type="button" class="modal-btn" data-action="to-draft">
                   ${icon('shirt')}<span data-el="pause-to-draft-label">${t('Zmień składy')}</span>
                 </button>
+                <button type="button" class="modal-btn" data-action="to-menu" data-el="pause-to-menu">
+                  ${icon('back')}<span>${t('Menu główne')}</span>
+                </button>
               </div>
               <div class="pause-touch-layout" data-el="pause-touch-layout"></div>
             </div>
@@ -433,6 +438,7 @@ export class MatchHud {
     else if (action === 'share-clip') this.onShareGoalClip?.(Number(btn.dataset.clip));
     else if (action === 'highlight-reel') this.onHighlightReel?.();
     else if (action === 'touch-layout') setTouchLayout(btn.dataset.layout); // the switch re-renders itself
+    else if (action === 'to-menu') this.onReturnToMenu?.();
     else if (action === 'to-draft') {
       // Twierdza Reymonta / online: leaving a match in progress is a defeat (online: a walkover), ask first
       if ((this._fortress || this._online) && !this._lastFulltime) this._showForfeitConfirm(true);
@@ -517,6 +523,10 @@ export class MatchHud {
     }
     // pause menu: no restart from 0:0 in the fortress; "Zmień składy" leaves to the ladder
     this._els['pause-rematch']?.classList.toggle('hidden', Boolean(this._fortress || this._online));
+    // Wiślacki mecz: straight out to the main menu (training, Twierdza and online have their own way out)
+    this._els['pause-to-menu']?.classList.toggle('hidden', Boolean(this._training || this._fortress || this._online));
+    // TRENING has no replays and no closing tension: their switches would do nothing there
+    this._els['pause-actions']?.querySelectorAll('.replay-toggle').forEach((b) => b.classList.toggle('hidden', Boolean(this._training)));
     set(
       'pause-to-draft-label',
       this._training ? t('Wyjdź z treningu') : this._fortress ? t('Przerwij mecz') : this._online ? t('Opuść mecz') : t('Zmień składy')
@@ -1356,7 +1366,14 @@ export class MatchHud {
         </button>
         <button type="button" class="modal-btn" data-action="to-draft">
           ${icon('shirt')}<span>${t('Nowe składy')}</span>
-        </button>`;
+        </button>${
+          this._online || this._training
+            ? ''
+            : `
+        <button type="button" class="modal-btn" data-action="to-menu">
+          ${icon('back')}<span>${t('Menu główne')}</span>
+        </button>`
+        }`;
     if (f && o) {
       const et = state.extraTime > 0 ? t(' po dogrywce') : '';
       if (o.completed) {

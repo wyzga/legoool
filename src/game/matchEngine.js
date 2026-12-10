@@ -122,6 +122,19 @@ const KICKOFF_PARTNER_SLOT = 3;
 // seconds of match clock, each one 15 "minutes" on the broadcast clock, repeated until somebody scores
 export const GOLDEN_GOAL_PERIOD_SEC = 60;
 
+/**
+ * A loose ball heading for the goal on goalX: moving towards that line, crossing it between the posts (with a
+ * little margin) and quick enough to get there. Back-pass rule (_resolveGoalkeeperContacts): the keeper may
+ * still use his hands on one of these, even off a team-mate.
+ */
+function ballBoundForGoal(ball, goalX) {
+  const vx = ball.vel.x;
+  if (Math.abs(vx) < 0.5 || (goalX - ball.pos.x) * vx <= 0) return false;
+  const t = (goalX - ball.pos.x) / vx;
+  const zAt = ball.pos.z + ball.vel.z * t;
+  return Math.abs(zAt) <= PITCH.GOAL_HALF_WIDTH + 0.6 && Math.hypot(vx, ball.vel.z) > 3;
+}
+
 function gaussianRand() {
   const u = Math.max(1e-6, Math.random());
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
@@ -262,7 +275,7 @@ export class MatchEngine {
       lobPass: (passer, target, opts) => this._playPass('lob', passer, target, opts),
       shoot: (shooter, targetZ, power, opts) => this._executeShot(shooter, targetZ, power, opts),
       tackle: (player, dx, dz, cd, kind) => this._executeTackle(player, dx, dz, cd, kind),
-      clearBall: (player, dx, dz) => this._executeClearance(player, dx, dz),
+      clearBall: (player, dx, dz, opts) => this._executeClearance(player, dx, dz, opts),
       gkDive: (gk, high) =>
         this._emitEvent({
           type: 'gk_dive',
@@ -2037,8 +2050,9 @@ export class MatchEngine {
     const len = Math.hypot(dirX, dirZ) || 1;
     const nx = dirX / len;
     const nz = dirZ / len;
-    // a keeper hoofing it out of his hands is a punt, everybody else a big clearance (kickWind.js)
-    const kickKind = player.isGK && player.hasBall && !player.keeperUp ? 'punt' : 'clear';
+    // a keeper hoofing it out of his hands is a punt, everybody else a big clearance (kickWind.js);
+    // opts.feet: the keeper with the ball at his feet (a back pass) kicks it like an outfielder
+    const kickKind = player.isGK && player.hasBall && !player.keeperUp && !opts.feet ? 'punt' : 'clear';
     const windSpec = {
       kind: kickKind,
       power: 0.9,
@@ -2776,6 +2790,17 @@ export class MatchEngine {
 
       // Own team's pass rolling past the keeper towards a teammate: leave it
       if (ball.lastTouchTeam === gk.team && ball.passTargetId && !ball.shotInFlight) continue;
+      // Back-pass rule: a low ball a team-mate played to him is not his to pick up, he takes it with his feet
+      // (the free-ball pickup in _resolveBallInteractions); one running into his own net he may still stop
+      if (
+        ball.lastTouchTeam === gk.team &&
+        ball.lastTouchPlayerId !== gk.id &&
+        !ball.shotInFlight &&
+        ball.pos.y <= 1.2 &&
+        !ballBoundForGoal(ball, teamOwnGoalX(gk.team))
+      ) {
+        continue;
+      }
 
       const { cap, hit } = best;
       const contact = {

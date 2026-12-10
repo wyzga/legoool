@@ -318,6 +318,8 @@ export class TouchControls {
       for (const [name, el] of Object.entries(this.labelEls)) {
         el.textContent = LABELS[ctx][name];
         this.btnEls[name]?.classList.toggle('is-blank', !LABELS[ctx][name]);
+        // a long label (◀ PODKRĘĆ, DOŚRODKUJ) gets a smaller size and may wrap, so it stays inside the circle
+        this.btnEls[name]?.classList.toggle('is-long', (LABELS[ctx][name] || '').length > 7);
       }
     }
 
