@@ -2,7 +2,12 @@
 //   - Symmetrical meters for BOTH human teams ('red' & 'blue'):
 //       * superStars:    0..3 (controlled tackle or interception -> +1 star)
 //       * keeperStars:   0..3 (GK save -> +1 star)
-//       * tackleShields: 0..3 + passStreak 0..2 (Option A: 3 passes / skill move / shot -> +1 shield)
+//       * tackleShields: 0..3 + passStreak 0..2 (Option A: 3 forward passes / skill move / shot -> +1 shield)
+//         - a pass counts only when it gains PASS_GAIN m towards the rival goal; a pass to or from the keeper
+//           ends the streak (no free shields from safe passing at the back)
+//         - the defenders charge too: every DEF_CHAIN completed rival passes in a row -> +1 shield for them
+//         - after a SUPER ODBIÓR that side charges nothing for RECHARGE_LOCK_SEC; both sides' shields and
+//           streaks start from zero after half time
 //   - Live PvP Cinematics (synchronized timeScale, aim reticle, and QTE windows for both clients):
 //       1) SUPER STRZAŁ vs SUPER OBRONA QTE:
 //            - Shooter holds D to full charge inside the shooting zone with 3 superStars.
@@ -113,6 +118,9 @@ export const PVP_SUPER_TUNING = Object.freeze({
   STARS: 3,
   SHIELDS: 3,
   PASS_COMBO: 3,
+  PASS_GAIN: 3, // m towards the rival goal for a pass to count in the streak
+  DEF_CHAIN: 6, // rival completed passes in a row -> +1 shield for the side without the ball
+  RECHARGE_LOCK_SEC: 15, // after its SUPER ODBIÓR a side charges no shields
   TACKLE_RANGE: 6.8,
   SKILL_OPP_DIST: 7.8,
   SKILL_COOLDOWN: 2.2,
@@ -225,6 +233,9 @@ export class ServerSuperDirector {
     this.keeperStars = { red: 0, blue: 0 };
     this.tackleShields = { red: 0, blue: 0 };
     this.passStreak = { red: 0, blue: 0 };
+    this.passChain = { red: 0, blue: 0 }; // every completed pass in a row (the rival's DEF_CHAIN shield)
+    this._shieldLockUntil = { red: -99, blue: -99 };
+    this._prevOwnerX = 0;
     this.ready = {
       red: { superShot: false, superTackle: false, superFk: false },
       blue: { superShot: false, superTackle: false, superFk: false },
@@ -279,6 +290,7 @@ export class ServerSuperDirector {
 
   _awardShield(team) {
     if (this.tackleShields[team] >= T.SHIELDS) return;
+    if (this._clock < this._shieldLockUntil[team]) return; // just used its SUPER ODBIÓR
     this.tackleShields[team] = Math.min(T.SHIELDS, this.tackleShields[team] + 1);
     if (this.tackleShields[team] >= T.SHIELDS) {
       this.passStreak[team] = 0;
@@ -290,6 +302,15 @@ export class ServerSuperDirector {
     if (!evt || !evt.type) return;
     const team = evt.team;
     const e = this.engine;
+
+    // a new half: no side carries its SUPER ODBIÓR charge over the break
+    if (evt.type === 'halftime') {
+      this.tackleShields = { red: 0, blue: 0 };
+      this.passStreak = { red: 0, blue: 0 };
+      this.passChain = { red: 0, blue: 0 };
+      this._shieldLockUntil = { red: -99, blue: -99 };
+      return;
+    }
 
     if (evt.type === 'save' && (team === 'red' || team === 'blue')) {
       this._awardKeeperStar(team);
@@ -673,6 +694,7 @@ export class ServerSuperDirector {
 
     this.tackleShields[team] = 0;
     this.passStreak[team] = 0;
+    this._shieldLockUntil[team] = this._clock + T.RECHARGE_LOCK_SEC;
     this.engine.userControlLock = true;
     owner.stunTimer = Math.max(owner.stunTimer || 0, 0.24);
     owner.stealImmuneTimer = Math.max(owner.stealImmuneTimer || 0, 0.3);
@@ -801,24 +823,45 @@ export class ServerSuperDirector {
       this._prevOwnerTeam = null;
       this.passStreak.red = 0;
       this.passStreak.blue = 0;
+      this.passChain.red = 0;
+      this.passChain.blue = 0;
       return;
     }
     const owner = e.ball.ownerId ? e.players.find((p) => p.id === e.ball.ownerId) : null;
-    if (!owner || owner.id === this._prevOwnerId) return;
+    if (!owner) return;
+    if (owner.id === this._prevOwnerId) {
+      this._prevOwnerX = owner.pos.x; // where the pass leaves from
+      return;
+    }
 
     const team = owner.team;
     const other = oppTeam(team);
     this.passStreak[other] = 0;
+    this.passChain[other] = 0;
 
-    if (this._prevOwnerTeam === team && this._prevOwnerId && this._prevOwnerId !== owner.id) {
-      this.passStreak[team] += 1;
-      if (this.passStreak[team] >= T.PASS_COMBO) {
-        this.passStreak[team] = 0;
-        this._awardShield(team);
+    if (this._prevOwnerTeam === team && this._prevOwnerId) {
+      // a completed pass. The side without the ball charges from a long spell of it (DEF_CHAIN)
+      this.passChain[team] += 1;
+      if (this.passChain[team] % T.DEF_CHAIN === 0) this._awardShield(other);
+      // the attack's streak: forward passes only, and a keeper in it starts it over
+      const prev = e.players.find((p) => p.id === this._prevOwnerId);
+      const dir = (team === 'red' ? 1 : -1) * (e.sidesSwapped ? -1 : 1);
+      if (owner.isGK || prev?.isGK) this.passStreak[team] = 0;
+      else if ((owner.pos.x - this._prevOwnerX) * dir >= T.PASS_GAIN) {
+        this.passStreak[team] += 1;
+        if (this.passStreak[team] >= T.PASS_COMBO) {
+          this.passStreak[team] = 0;
+          this._awardShield(team);
+        }
       }
+    } else {
+      // won the ball: a new spell of possession
+      this.passChain[team] = 0;
+      this.passStreak[team] = 0;
     }
     this._prevOwnerId = owner.id;
     this._prevOwnerTeam = team;
+    this._prevOwnerX = owner.pos.x;
   }
 
   update(realDt) {

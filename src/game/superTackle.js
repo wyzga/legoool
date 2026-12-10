@@ -1,6 +1,10 @@
 // SUPER ODBIÓR — Opcja A ("Atak ładuje Obronę"):
 //   - 3 cyan shields on the player card, charged by positive attacking play:
-//       * 3 consecutive completed Red passes -> +1 shield (streak resets on turnover)
+//       * 3 consecutive completed Red passes forward (each gains PASS_GAIN m) -> +1 shield (streak resets on
+//         turnover; a pass to or from the keeper starts it over)
+//       * Blue keeps the ball for DEF_CHAIN completed passes in a row -> +1 shield (the defence charges too)
+//       * nothing charges for RECHARGE_LOCK_SEC after a SUPER ODBIÓR; the shields start from zero each half
+//       (the same rules as online: server/superDirector.js)
 //       * Red skill move that beats or challenges a nearby opponent -> +1 shield (2.2 s cooldown)
 //       * Red shot on goal (power >= 0.35) -> +1 shield (2.0 s cooldown)
 //   - Readiness signal: when 3 shields are full AND the controlled Red outfielder is within
@@ -17,6 +21,9 @@ import { SuperTackleHud } from '../ui/superTackleHud.js';
 export const SUPER_TACKLE_TUNING = Object.freeze({
   SHIELDS: 3,
   PASS_COMBO: 3,
+  PASS_GAIN: 3, // m towards the rival goal for a pass to count in the streak
+  DEF_CHAIN: 6, // Blue completed passes in a row -> +1 shield
+  RECHARGE_LOCK_SEC: 15, // after a SUPER ODBIÓR no shields charge
   TRIGGER_RANGE: 6.8,
   SKILL_OPP_DIST: 7.8,
   SKILL_COOLDOWN: 2.2,
@@ -52,8 +59,11 @@ export class SuperTackle {
 
     this.shields = this.debugFill ? T.SHIELDS : 0;
     this.passStreak = 0;
+    this._blueChain = 0;
+    this._lockUntil = -99;
     this._prevOwnerId = null;
     this._prevOwnerTeam = null;
+    this._prevOwnerX = 0;
     this._lastSkillAward = -99;
     this._lastShotAward = -99;
     this._clock = 0;
@@ -80,6 +90,8 @@ export class SuperTackle {
     this.cancel();
     this.shields = this.debugFill ? T.SHIELDS : 0;
     this.passStreak = 0;
+    this._blueChain = 0;
+    this._lockUntil = -99;
     this._prevOwnerId = null;
     this._prevOwnerTeam = null;
     this._lastSkillAward = -99;
@@ -113,6 +125,7 @@ export class SuperTackle {
 
   _award(reason = '') {
     if (this.shields >= T.SHIELDS) return;
+    if (this._clock < this._lockUntil) return; // just used the SUPER ODBIÓR
     this.shields = Math.min(T.SHIELDS, this.shields + 1);
     if (this.shields >= T.SHIELDS) {
       this.passStreak = 0;
@@ -123,7 +136,17 @@ export class SuperTackle {
   }
 
   handleEvent(evt) {
-    if (!evt || this.phase !== 'idle') return;
+    if (!evt) return;
+    // a new half: the charge does not carry over the break
+    if (evt.type === 'halftime') {
+      this.shields = this.debugFill ? T.SHIELDS : 0;
+      this.passStreak = 0;
+      this._blueChain = 0;
+      this._lockUntil = -99;
+      this.hud.setShields(this.shields, this.shields >= T.SHIELDS, this.passStreak);
+      return;
+    }
+    if (this.phase !== 'idle') return;
     if (evt.team !== 'red') return;
     if (evt.type === 'skill_move') {
       if (this._clock - this._lastSkillAward < T.SKILL_COOLDOWN) return;
@@ -153,28 +176,38 @@ export class SuperTackle {
       this._prevOwnerId = null;
       this._prevOwnerTeam = null;
       this.passStreak = 0;
+      this._blueChain = 0;
       return;
     }
-    const owner = state.players?.find((p) => p.hasBall) || null;
-    const id = owner?.id ?? null;
-    if (!owner || id === this._prevOwnerId) return;
+    const e = this.engine;
+    const owner = e.ball?.ownerId ? e.players.find((p) => p.id === e.ball.ownerId) : null;
+    if (!owner) return;
+    if (owner.id === this._prevOwnerId) {
+      this._prevOwnerX = owner.pos.x; // where the pass leaves from
+      return;
+    }
+    const passed = this._prevOwnerTeam === owner.team && this._prevOwnerId;
 
     if (owner.team === 'red') {
-      if (this._prevOwnerTeam === 'red' && this._prevOwnerId && this._prevOwnerId !== id) {
+      this._blueChain = 0;
+      if (!passed) this.passStreak = 0;
+      else if (owner.isGK || e.players.find((p) => p.id === this._prevOwnerId)?.isGK) this.passStreak = 0;
+      else if ((owner.pos.x - this._prevOwnerX) * (e.sidesSwapped ? -1 : 1) >= T.PASS_GAIN) {
         this.passStreak += 1;
         if (this.passStreak >= T.PASS_COMBO) {
           this.passStreak = 0;
           this._award('pass_combo');
         }
       }
-      this._prevOwnerId = id;
-      this._prevOwnerTeam = 'red';
     } else {
-      // Blue took possession -> reset attack pass streak
+      // Blue has it: the attack's streak is over, and a long spell of Blue passing charges the defence
       this.passStreak = 0;
-      this._prevOwnerId = id;
-      this._prevOwnerTeam = 'blue';
+      this._blueChain = passed ? this._blueChain + 1 : 0;
+      if (this._blueChain > 0 && this._blueChain % T.DEF_CHAIN === 0) this._award('def_chain');
     }
+    this._prevOwnerId = owner.id;
+    this._prevOwnerTeam = owner.team;
+    this._prevOwnerX = owner.pos.x;
   }
 
   _findEligibleTarget(state) {
@@ -201,6 +234,7 @@ export class SuperTackle {
 
     this.shields = 0;
     this.passStreak = 0;
+    this._lockUntil = this._clock + T.RECHARGE_LOCK_SEC;
     this.phase = 'lunge';
     this.t = 0;
     this.timeScale = T.LUNGE_TIME_SCALE;
