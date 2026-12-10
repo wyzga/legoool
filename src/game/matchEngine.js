@@ -226,6 +226,7 @@ export class MatchEngine {
 
     this.controlledIds = { red: null, blue: null };
     this.passTargetIds = { red: null, blue: null };
+    this.switchHintIds = { red: null, blue: null }; // PODPOWIEDŹ ZMIANY (_updateSwitchHints)
     this._charge = {
       red: { charging: false, time: 0, value: 0, finesse: false, sweet: null },
       blue: { charging: false, time: 0, value: 0, finesse: false, sweet: null },
@@ -721,6 +722,11 @@ export class MatchEngine {
    * behind one who is still goal-side; a stumbling player loses the time he cannot move.
    */
   _switchOrder(team) {
+    return this._switchRanked(team).map((e) => e.p);
+  }
+
+  /** _switchOrder with each man's score ({ p, s }, s in seconds, best first). */
+  _switchRanked(team) {
     const C = CONTROL_TUNING;
     const ball = this.ball;
     const owner = ball.ownerId ? this.players.find((p) => p.id === ball.ownerId) : null;
@@ -750,8 +756,44 @@ export class MatchEngine {
     return this.players
       .filter((p) => p.team === team && !p.isGK && !partners.includes(p.id))
       .map((p) => ({ p, s: score(p) }))
-      .sort((a, b) => a.s - b.s)
-      .map((e) => e.p);
+      .sort((a, b) => a.s - b.s);
+  }
+
+  /**
+   * PODPOWIEDŹ ZMIANY: while a human side is without the ball, the man the switch would hand it to (the best
+   * placed outfielder other than the one controlled), sticky within CONTROL_TUNING.SWITCH_HINT_KEEP_SEC.
+   * The faint ring under him (playerMesh.js) shows it, and switchPlayer takes him.
+   */
+  _updateSwitchHints(dt) {
+    const C = CONTROL_TUNING;
+    if (!this._hintAge) this._hintAge = { red: 0, blue: 0 };
+    const ball = this.ball;
+    const owner = ball.ownerId ? this.players.find((p) => p.id === ball.ownerId) : null;
+    for (const team of ['red', 'blue']) {
+      let id = null;
+      // ours: carried by us, or our pass / shot on its way (control has already gone to the receiver)
+      const ours = owner
+        ? owner.team === team
+        : ball.lastTouchTeam === team && (ball.passTargetId != null || Boolean(ball.shotInFlight));
+      if (this.phase === 'playing' && this.isHumanTeam(team) && !ours && !this.userControlLocks[team]) {
+        const ctrl = this.controlledIds[team];
+        const ranked = this._switchRanked(team).filter((e) => e.p.id !== ctrl);
+        if (ranked.length) {
+          id = ranked[0].p.id;
+          const prev = this.switchHintIds[team];
+          const kept = prev && prev !== id ? ranked.find((e) => e.p.id === prev) : null;
+          if (kept) {
+            // a moment on him first (the score moves in SWITCH_STEP_SEC jumps as the ball turns), then he
+            // keeps it while he is no more than SWITCH_HINT_KEEP_SEC worse
+            const young = this._hintAge[team] < C.SWITCH_HINT_MIN_SEC;
+            const gap = kept.s - ranked[0].s;
+            if (gap <= C.SWITCH_HINT_KEEP_SEC || (young && gap <= C.SWITCH_HINT_YOUNG_SEC)) id = prev;
+          }
+        }
+      }
+      this._hintAge[team] = id && id === this.switchHintIds[team] ? this._hintAge[team] + dt : 0;
+      this.switchHintIds[team] = id;
+    }
   }
 
   switchPlayer(team = 'red') {
@@ -764,6 +806,10 @@ export class MatchEngine {
     if (chosen.id === this.controlledIds[team] && outfield.length > 1) {
       chosen = outfield[1];
     }
+    // PODPOWIEDŹ ZMIANY: the man under the faint ring is the one the press goes to
+    const hint = this.phase === 'playing' ? this.switchHintIds[team] : null;
+    if (hint && hint !== this.controlledIds[team]) chosen = outfield.find((p) => p.id === hint) || chosen;
+    this.switchHintIds[team] = null;
 
     this._setControlled(chosen.id, team);
     this._resetShotCharge(team);
@@ -3988,6 +4034,7 @@ export class MatchEngine {
       p.isControlled = this.isControlledId(p.id);
       p.isPassTarget = p.id === this.passTargetIds[p.team];
     }
+    this._updateSwitchHints(dt);
   }
 
   _cloneStats() {
@@ -4007,6 +4054,14 @@ export class MatchEngine {
 
   getState() {
     setSidesSwapped(this.sidesSwapped);
+    // PODPOWIEDŹ ZMIANY: only in open play (a set piece leaves it stale), never once his side has the ball
+    // again (a frame that ended early, a goal / hit stop, keeps last frame's hint)
+    const hintOwner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
+    const hintOn = this.phase === 'playing';
+    const hintFor = (team) => {
+      const id = hintOn && hintOwner?.team !== team ? this.switchHintIds[team] : null;
+      return id && !this.isControlledId(id) ? id : null; // (control moved after it was worked out)
+    };
     return {
       phase: this.phase,
       subsBoard: awaitingSubs(this), // ZMIANY W PRZERWIE: the line-up board holds the 2nd half
@@ -4085,6 +4140,7 @@ export class MatchEngine {
         isControlled: p.isControlled,
         seatTag: this.seats && p.isControlled ? this._seatTagOf(p) : null, // MECZ WE CZWORO: whose man (the device)
         isPassTarget: p.isPassTarget,
+        isSwitchHint: p.id === hintFor(p.team), // PODPOWIEDŹ ZMIANY (playerMesh.js)
         oneTwoFor: p.oneTwo && p.oneTwo.t > 0 ? p.oneTwo.receiverId : null, // klepka run: for whom (playCues.js)
         ftAct: p.ftAct || null, // full-time ceremony (whistleWindDown.js): 'joy' | 'walk' | 'shake' | 'hug' | 'applaud'
         ftT: p.ftAct ? p.ftT || 0 : 0,
@@ -4093,6 +4149,7 @@ export class MatchEngine {
       controlledIds: { red: this.controlledIds.red, blue: this.controlledIds.blue },
       localVersus: this.localVersus, // MECZ WE DWÓCH: the camera keeps to the ball (no one player favoured)
       passTargetIds: { red: this.passTargetIds.red, blue: this.passTargetIds.blue },
+      switchHintIds: hintOn ? { red: hintFor('red'), blue: hintFor('blue') } : null,
       shotCharge: this._charge.red.value,
       shotCharges: { red: this._charge.red.value, blue: this._charge.blue.value },
       // IDEALNY MOMENT STRZAŁU: the green window on the power bar while charging ({ lo, hi } | null)

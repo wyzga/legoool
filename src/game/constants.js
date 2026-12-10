@@ -609,6 +609,13 @@ export const CONTROL_TUNING = Object.freeze({
   SWITCH_STEP_SEC: 0.1,
   SWITCH_HORIZON_SEC: 1.5,
   SWITCH_UPFIELD_K: 0.5,
+  // PODPOWIEDŹ ZMIANY: without the ball a faint ring sits under the man the switch (LB / L1 / Q) goes to;
+  // the man already ringed keeps it while he is no more than this many seconds worse than the best one, so
+  // it does not flicker between two equally placed men (and the switch takes the ringed man); for the first
+  // SWITCH_HINT_MIN_SEC on a man the ring stays unless somebody is SWITCH_HINT_YOUNG_SEC better
+  SWITCH_HINT_KEEP_SEC: 0.35,
+  SWITCH_HINT_MIN_SEC: 0.6,
+  SWITCH_HINT_YOUNG_SEC: 1.2,
 });
 
 export const FEEL_TUNING = Object.freeze({

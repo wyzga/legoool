@@ -238,6 +238,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
     })),
     controlledIds: state.controlledIds,
     passTargetIds: state.passTargetIds,
+    switchHintIds: state.switchHintIds, // PODPOWIEDŹ ZMIANY: whom the switch goes to (playerMesh.js faint ring)
     shotCharges: state.shotCharges,
     shotSweets: state.shotSweets, // IDEALNY MOMENT STRZAŁU window while charging (shotSweetSpot.js)
     passCharges: state.passCharges, // the through ball's power bar (hold W / Y)

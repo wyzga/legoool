@@ -192,7 +192,7 @@ export class IntroFlag {
       dressRed(visual, shirt, shorts);
       refreshKlocuchSkin(visual.modelAlign || visual.root);
       if (visual.nodes?.polo) visual.nodes.polo.visible = false;
-      for (const k of ['controlRingGroup', 'passRingMesh', 'teamRingMesh', 'nametagSprite']) if (visual[k]) visual[k].visible = false;
+      for (const k of ['controlRingGroup', 'passRingMesh', 'hintRingMesh', 'teamRingMesh', 'nametagSprite']) if (visual[k]) visual[k].visible = false;
       this.group.add(visual.root);
       if (!this.arm) this.arm = this._measure(visual);
       this.holders.push({
@@ -307,7 +307,7 @@ export class IntroFlag {
       s.pos.z = Math.cos(h.th) * this.holdR;
       s.yaw = Math.atan2(-s.pos.x, -s.pos.z); // z_forward: facing the middle
       v.sync(s, step || 1 / 60, { elapsed: t, yawConvention: 'z_forward' });
-      for (const k of ['controlRingGroup', 'passRingMesh', 'teamRingMesh', 'nametagSprite']) if (v[k]) v[k].visible = false;
+      for (const k of ['controlRingGroup', 'passRingMesh', 'hintRingMesh', 'teamRingMesh', 'nametagSprite']) if (v[k]) v[k].visible = false;
       const n = v.nodes || {};
       const sign = v.limbSwingSign || 1;
       const dth = SPREAD / R;

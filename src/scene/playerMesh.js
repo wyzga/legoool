@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { attackDir } from '../game/sides.js';
 import {
   applyKlocuchPose,
@@ -16,6 +17,24 @@ import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContac
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 // Control ring on the receiver of a pass just struck: starts this much wider and settles in this time
+const HINT_RING_OPACITY = 0.5; // PODPOWIEDŹ ZMIANY: the faint ring (the control ring is 0.92)
+const HINT_RING_FADE_SEC = 0.12;
+let _hintRingGeo = null;
+/** 12 dashes round a ring a little smaller and thinner than the control ring, shared by every figure. */
+function getHintRingGeometry() {
+  if (_hintRingGeo) return _hintRingGeo;
+  const N = 12;
+  const parts = [];
+  for (let i = 0; i < N; i++) {
+    const g = new THREE.RingGeometry(0.9, 1.04, 4, 1, (i / N) * Math.PI * 2, (Math.PI * 2 * 0.62) / N);
+    parts.push(g);
+  }
+  _hintRingGeo = mergeGeometries(parts);
+  for (const g of parts) g.dispose();
+  _hintRingGeo.rotateX(-Math.PI / 2);
+  return _hintRingGeo;
+}
+
 const RING_POP_SEC = 0.22;
 const RING_POP_SCALE = 0.7;
 
@@ -1676,6 +1695,21 @@ export class LegoPlayerVisual {
     this.passRingMesh.renderOrder = 3;
     this.root.add(this.passRingMesh);
 
+    // PODPOWIEDŹ ZMIANY: the faint dashed ring under the man the switch (LB / L1 / Q) would go to
+    this.hintRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffd54a,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.hintRingMesh = new THREE.Mesh(getHintRingGeometry(), this.hintRingMat);
+    this.hintRingMesh.position.y = 0.06; // (over the studs: the brick pitch shader puts its depth above 0.03)
+    this.hintRingMesh.visible = false;
+    this.hintRingMesh.renderOrder = 3;
+    this.root.add(this.hintRingMesh);
+    this._hintK = 0;
+
     // Subtle team badge ring (always shown on GKs so Pink Red-GK vs Blue-GK is instant; also subtle on ball carrier)
     const teamGeo = new THREE.RingGeometry(0.84, 1.0, 28);
     teamGeo.rotateX(-Math.PI / 2);
@@ -2104,6 +2138,16 @@ export class LegoPlayerVisual {
     if (isPassTgt) {
       const pPulse = 1 + Math.sin(elapsed * 8.0) * 0.06;
       this.passRingMesh.scale.set(pPulse, pPulse, 1);
+    }
+
+    // PODPOWIEDŹ ZMIANY: fades in / out (HINT_RING_FADE_SEC), turns slowly
+    const isHint = Boolean(state.isSwitchHint) && !isCtrl;
+    this._hintK = isHint ? Math.min(1, this._hintK + step / HINT_RING_FADE_SEC) : Math.max(0, this._hintK - step / HINT_RING_FADE_SEC);
+    if (isCtrl) this._hintK = 0; // switched onto him: the full ring takes over at once
+    this.hintRingMesh.visible = this._hintK > 0;
+    if (this._hintK > 0) {
+      this.hintRingMat.opacity = HINT_RING_OPACITY * this._hintK;
+      this.hintRingMesh.rotation.y = elapsed * 0.9;
     }
 
     // Team ring (always visible on GKs so pink kit teams are super clear; subtle on ball carrier)
@@ -4446,6 +4490,7 @@ export class LegoPlayerVisual {
     }
     this.passRingMesh.geometry.dispose();
     this.passRingMat.dispose();
+    this.hintRingMat.dispose(); // (the dashed geometry is shared)
     this.teamRingMesh.geometry.dispose();
     this.teamRingMat.dispose();
     this.nametagTex.dispose();

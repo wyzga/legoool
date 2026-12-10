@@ -489,6 +489,7 @@ export class LegoNightWorld {
             if (visual.superAuraMesh) visual.superAuraMesh.visible = false;
             if (visual.superPulseMesh) visual.superPulseMesh.visible = false;
             visual.passRingMesh.visible = false;
+            if (visual.hintRingMesh) visual.hintRingMesh.visible = false;
             visual.teamRingMesh.visible = false;
             visual.nametagSprite.visible = false;
           } else if (this.cameraController.pitchActive || this.cameraController.cinematic?.steer) {
@@ -663,7 +664,7 @@ export class LegoNightWorld {
       for (const g of st?.goals || []) tagReflected(g.group, P.LAYER_SOLID);
       tagReflected(st?.cornerFlags?.group, P.LAYER_SOLID);
       for (const v of this.playerVisuals || []) {
-        tagReflected(v.root, P.LAYER_SOLID, [v.controlRingGroup, v.superAuraMesh, v.superPulseMesh, v.passRingMesh, v.teamRingMesh, v.nametagSprite]);
+        tagReflected(v.root, P.LAYER_SOLID, [v.controlRingGroup, v.superAuraMesh, v.superPulseMesh, v.passRingMesh, v.hintRingMesh, v.teamRingMesh, v.nametagSprite]);
       }
       // every light reaches the mirrored view too (same lighting, same shader programs as the main view)
       this.scene.traverse((o) => {

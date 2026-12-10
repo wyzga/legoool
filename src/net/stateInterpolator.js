@@ -78,6 +78,7 @@ export class StateInterpolator {
     const myTeam = this.myTeam;
     const myCtrlId = src.controlledIds?.[myTeam] ?? src.controlledId ?? null;
     const myPassId = src.passTargetIds?.[myTeam] ?? null;
+    const myHintId = src.switchHintIds?.[myTeam] ?? null; // PODPOWIEDŹ ZMIANY
     const myCharge = src.shotCharges?.[myTeam] ?? src.shotCharge ?? 0;
 
     const ball = sb
@@ -114,6 +115,7 @@ export class StateInterpolator {
         yaw,
         isControlled: p.id === myCtrlId,
         isPassTarget: p.id === myPassId,
+        isSwitchHint: p.id === myHintId,
       };
     });
 
