@@ -22,6 +22,7 @@ import { t, isEn } from '../i18n.js';
 import { serverText } from '../net/onlineClient.js';
 import { openLegal } from './legalPanel.js';
 import { healthUrl } from '../net/presence.js';
+import { isOffensiveName } from '../net/nameFilter.js';
 
 const LIVE_MS = 10_000; // the hub's NA ŻYWO numbers (the server's public /health) while it is open
 
@@ -109,7 +110,7 @@ export class OnlineScreen {
     this._startLive();
     if (autoJoinCode) {
       this.joinCodeInput = String(autoJoinCode).trim().toUpperCase().slice(0, 6);
-      this.client.joinRoom(this.joinCodeInput, this.nick).catch((err) => {
+      this.client.joinRoom(this.joinCodeInput, this._wireNick()).catch((err) => {
         this.setError(err?.message || t('Nie udało się dołączyć do pokoju.'));
       });
     }
@@ -307,8 +308,19 @@ export class OnlineScreen {
     if (this.visible) this.render();
   }
 
+  /** The nick sent to the server: an offensive one (the server refuses it anyway) goes as the default. */
+  _wireNick() {
+    return this.nick && !isOffensiveName(this.nick) ? this.nick : t('Kibic R22');
+  }
+
   _saveNick(v) {
     this.nick = String(v || '').slice(0, 18);
+    const bad = isOffensiveName(this.nick);
+    const inp = this.el?.querySelector('#ol-nick-inp');
+    inp?.classList.toggle('is-bad', bad);
+    inp?.setAttribute('aria-invalid', String(bad));
+    const hint = this.el?.querySelector('[data-ol-nick-bad]');
+    if (hint) hint.hidden = !bad;
     try {
       localStorage.setItem(NICK_KEY, this.nick);
     } catch {
@@ -365,7 +377,7 @@ export class OnlineScreen {
       this.errorMsg = '';
       this.notice = null;
       try {
-        await this.client.quickMatch(this.nick || t('Kibic R22'));
+        await this.client.quickMatch(this._wireNick());
       } catch (err) {
         this.setError(err?.message || t('Błąd połączenia.'));
       }
@@ -389,7 +401,7 @@ export class OnlineScreen {
     if (action === 'create') {
       this.errorMsg = '';
       try {
-        await this.client.createRoom(this.nick || t('Kibic R22'));
+        await this.client.createRoom(this._wireNick());
       } catch (err) {
         this.setError(err?.message || t('Błąd tworzenia pokoju.'));
       }
@@ -404,7 +416,7 @@ export class OnlineScreen {
       }
       this.errorMsg = '';
       try {
-        await this.client.joinRoom(code, this.nick || t('Kibic R22'));
+        await this.client.joinRoom(code, this._wireNick());
       } catch (err) {
         this.setError(err?.message || t('Nie udało się dołączyć.'));
       }
@@ -778,8 +790,9 @@ export class OnlineScreen {
           <span class="fx-next-kicker">${t('Twój profil kibica')}</span>
           <label class="ol-field">
             <span class="ol-field-label">${t('Nick widoczny dla rywala')}</span>
-            <input id="ol-nick-inp" class="ol-text-input" data-field="nick" maxlength="18" value="${escapeHtml(this.nick)}"
-              placeholder="${t('Kibic R22')}" autocomplete="nickname" spellcheck="false" />
+            <input id="ol-nick-inp" class="ol-text-input${isOffensiveName(this.nick) ? ' is-bad' : ''}" data-field="nick" maxlength="18" value="${escapeHtml(this.nick)}"
+              placeholder="${t('Kibic R22')}" autocomplete="nickname" spellcheck="false"${isOffensiveName(this.nick) ? ' aria-invalid="true"' : ''} aria-describedby="ol-nick-bad" />
+            <span id="ol-nick-bad" class="ol-field-bad" data-ol-nick-bad${isOffensiveName(this.nick) ? '' : ' hidden'}>${t('Ten nick jest obraźliwy. Rywal i ranking zobaczą:')} <b>„${t('Kibic R22')}”</b></span>
           </label>
           <p class="ol-legal">${t('Nie wpisuj imienia i nazwiska. Grając online, akceptujesz')} <button type="button" data-action="legal" data-val="terms">${t('Regulamin')}</button>. <button type="button" data-action="legal" data-val="privacy">${t('Polityka prywatności')}</button></p>
           <dl class="fx-next-facts ol-facts">

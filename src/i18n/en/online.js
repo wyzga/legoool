@@ -50,6 +50,7 @@ export default {
   'Wejdź': 'Join',
   'Twój profil kibica': 'Your fan profile',
   'Nick widoczny dla rywala': 'Nickname your opponent sees',
+  'Ten nick jest obraźliwy. Rywal i ranking zobaczą:': 'This nickname is offensive. Your opponent and the ranking will see:',
   'Nie wpisuj imienia i nazwiska. Grając online, akceptujesz': 'Do not use your real name. By playing online you accept the',
   'Regulamin': 'Terms',
   'Polityka prywatności': 'Privacy policy',

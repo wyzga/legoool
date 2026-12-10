@@ -2169,3 +2169,24 @@
   outline-offset: 1px;
 }
 
+
+/* nick refused by the filter (src/net/nameFilter.js) */
+.ol-text-input.is-bad {
+  border-color: var(--red);
+  box-shadow: inset 0 0 0 1px var(--red);
+}
+
+.ol-field-bad {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #ff8a9a;
+}
+
+.ol-field-bad[hidden] {
+  display: none;
+}
+
+.ol-field-bad b {
+  white-space: nowrap;
+}

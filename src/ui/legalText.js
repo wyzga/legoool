@@ -20,7 +20,7 @@ import { LANG } from '../i18n.js';
 
 /** The club's e-mail for privacy and complaints; empty = the postal address only. */
 export const LEGAL_EMAIL = 'gol@wislakrakow.com';
-export const LEGAL_VERSION_DATE = { pl: '9 grudnia 2026 r.', en: '9 December 2026' };
+export const LEGAL_VERSION_DATE = { pl: '10 grudnia 2026 r.', en: '10 December 2026' };
 
 const ADMIN_PL = 'Wisła Kraków Spółka Akcyjna z siedzibą w Krakowie, ul. Reymonta 22, 30-059 Kraków';
 const ADMIN_EN = 'Wisła Kraków Spółka Akcyjna (a joint-stock company), ul. Reymonta 22, 30-059 Kraków, Poland';
@@ -188,7 +188,7 @@ const TERMS_PL = () => `
 
   <h3>§4. Zasady gry online</h3>
   <ol>
-    <li>Nick nie może być obraźliwy ani wulgarny, nawoływać do nienawiści, podszywać się pod inne osoby ani zawierać danych osobowych (np. imienia i nazwiska, numeru telefonu).</li>
+    <li>Nick nie może być obraźliwy ani wulgarny, nawoływać do nienawiści, podszywać się pod inne osoby ani zawierać danych osobowych (np. imienia i nazwiska, numeru telefonu). Nick z wulgaryzmem albo mową nienawiści serwer zastępuje domyślnym („Kibic R22”), także w rankingu i przy rekordach.</li>
     <li>Zakazane jest dostarczanie treści o charakterze bezprawnym, ingerowanie w działanie Gry lub serwera, używanie programów, które grają za Ciebie lub zmieniają działanie Gry, oraz celowe przeciążanie serwera.</li>
     <li>Wyjście z trwającego szybkiego meczu albo zerwane połączenie bez powrotu w ciągu 40 sekund to porzucenie meczu; mecz kończy się walkowerem dla rywala.</li>
     <li>Za porzucenia w ciągu doby: pierwsze to ostrzeżenie, drugie to 2 minuty bez szybkiego meczu, trzecie to 15 minut, każde kolejne to 1 godzina. Doba bez porzucenia zeruje licznik.</li>
@@ -253,7 +253,7 @@ const TERMS_EN = () => `
 
   <h3>§4. Online play</h3>
   <ol>
-    <li>Nicknames must not be offensive or vulgar, incite hatred, impersonate others or contain personal details (such as a full name or phone number).</li>
+    <li>Nicknames must not be offensive or vulgar, incite hatred, impersonate others or contain personal details (such as a full name or phone number). The server replaces a nickname with vulgarity or hate speech with the default one, also in the ranking and next to records.</li>
     <li>You must not supply unlawful content, interfere with the Game or the server, use programs that play for you or change how the Game works, or deliberately overload the server.</li>
     <li>Leaving a quick match in progress, or a dropped connection not restored within 40 seconds, counts as leaving the match; the opponent wins by forfeit.</li>
     <li>Matches left within a day: the first brings a warning, the second 2 minutes without quick matches, the third 15 minutes, each further one 1 hour. A day without leaving a match resets the count.</li>

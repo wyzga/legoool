@@ -16,6 +16,7 @@
 // than a counter. Kept in memory; with a state directory it is saved every minute and at shutdown.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isOffensiveName } from '../src/net/nameFilter.js';
 
 const DAYS_KEPT = 60;
 const SAVE_MS = 60_000;
@@ -45,6 +46,9 @@ const int = (v, max) => {
   const n = Number(v);
   return Number.isInteger(n) && n >= 0 && n <= max ? n : null;
 };
+// A name saved before the filter (src/net/nameFilter.js) existed: shown as the default nick.
+const safeName = (n) => (isOffensiveName(n) ? 'Kibic R22' : n);
+const safeWho = (who) => who.split(' – ').map(safeName).join(' – ');
 const clean = (s, max = 24) =>
   typeof s === 'string'
     ? s
@@ -433,7 +437,8 @@ export class StatsBook {
 
   /** The last online name of a device (the ranking's top list). */
   nameOf(dev) {
-    return this.players.get(dev)?.name || null;
+    const n = this.players.get(dev)?.name;
+    return n ? safeName(n) : null;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -464,9 +469,12 @@ export class StatsBook {
           .slice(-DAYS_KEPT);
       }
       if (raw.tot && typeof raw.tot === 'object') this.tot = mergeDay(emptyTotals(), raw.tot);
-      if (raw.rec && typeof raw.rec === 'object') this.rec = raw.rec;
+      if (raw.rec && typeof raw.rec === 'object') {
+        this.rec = raw.rec;
+        for (const r of Object.values(this.rec)) if (r && typeof r.who === 'string') r.who = safeWho(r.who);
+      }
       if (Array.isArray(raw.versions)) this.versions = raw.versions.filter((v) => v && typeof v.v === 'string').slice(-30);
-      if (Array.isArray(raw.players)) for (const [dev, p] of raw.players.slice(-MAX_PLAYERS)) if (typeof dev === 'string' && p) this.players.set(dev, { name: clean(p.name || ''), streak: int(p.streak, 1e6) || 0 });
+      if (Array.isArray(raw.players)) for (const [dev, p] of raw.players.slice(-MAX_PLAYERS)) if (typeof dev === 'string' && p) this.players.set(dev, { name: safeName(clean(p.name || '')), streak: int(p.streak, 1e6) || 0 });
       if (Array.isArray(raw.hours)) for (const [k, n] of raw.hours.slice(-48)) this.hours.set(k, n);
     } catch {
       /* no file yet, or a broken one: start empty */

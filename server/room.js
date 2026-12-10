@@ -16,6 +16,7 @@ import { ServerDuelDirector } from './duelDirector.js';
 import { trackSequences } from '../src/game/sequenceGap.js';
 import { CLUBS } from '../src/fortress/clubs.js';
 import { ONLINE_WEATHER_CHOICES, rollWeatherPlan } from '../src/game/weatherRules.js';
+import { isOffensiveName } from '../src/net/nameFilter.js';
 
 const CLUB_BY_ID = new Map(CLUBS.map((c) => [c.id, c]));
 
@@ -50,10 +51,13 @@ const txt = (...vals) => {
 };
 // A player's name from the wire: no control characters, no bidi overrides / zero-width marks (they
 // reorder or hide the text around the name on the rival's screen), one space between words; cut by
-// code points, so never half a surrogate pair.
+// code points, so never half a surrogate pair. An offensive name (src/net/nameFilter.js) comes back empty,
+// so the rival, the ranking and the status page see the default name instead.
 const NAME_JUNK = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
-export const cleanName = (v, max = 18) =>
-  typeof v === 'string' ? Array.from(v.replace(NAME_JUNK, '').replace(/\s+/g, ' ').trim()).slice(0, max).join('').trim() : '';
+export const cleanName = (v, max = 18) => {
+  const s = typeof v === 'string' ? Array.from(v.replace(NAME_JUNK, '').replace(/\s+/g, ' ').trim()).slice(0, max).join('').trim() : '';
+  return isOffensiveName(s) ? '' : s;
+};
 // A socket that stopped reading (or a very slow line) must not make the server hold its snapshots
 // forever: 25 snapshots a second pile up in memory. Past this it is dropped (it may reconnect).
 const MAX_BUFFERED = 1.5 * 1024 * 1024;
