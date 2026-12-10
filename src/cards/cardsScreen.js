@@ -153,9 +153,17 @@ export class CardsScreen {
 
   _insets() {
     const top = this.topEl.getBoundingClientRect().bottom + 30; // + the pack counter under the bar
+    // the hint sits above the key hints; on a phone they are hidden (no keyboard) and their box is all zeros, which
+    // once read as a bottom bar taller than the screen: the pack and the card shrank to nothing, off the top
     const foot = this.els.foot.getBoundingClientRect();
-    const bottom = window.innerHeight - foot.top + 52; // the hint sits above the key hints
-    return { top: Math.max(56, top), bottom: Math.max(60, bottom) };
+    const footTop = foot.height > 0 ? foot.top : window.innerHeight;
+    const bottom = window.innerHeight - footTop + 52;
+    // never more than half the screen for the bars together, whatever the layout reports
+    const room = window.innerHeight * 0.5;
+    const t = Math.max(56, top);
+    const b = Math.max(60, bottom);
+    const k = t + b > room ? room / (t + b) : 1;
+    return { top: t * k, bottom: b * k };
   }
 
   async _toStage(card) {
