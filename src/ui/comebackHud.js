@@ -30,10 +30,10 @@ export function comebackInfo(id) {
     return {
       ...base,
       side: t('Piętka Mikulca, Jeremy z 30 metrów'),
-      desc: t('Mikulec cofa piętą do nabiegającego Jérémy’ego Guillemenot, a bramkarz Wiecznych stoi wysoko w polu karnym. Przelobuj go.'),
+      desc: t('Mikulec cofa piętą do nabiegającego Jérémy’ego Guillemenot, a bramkarz Wiecznych stoi wysoko, bliżej prawego słupka. Uderz mocno i z podkrętką.'),
       heroName: 'Jérémy Guillemenot',
-      heroRole: t('lob z 30 metrów'),
-      title: t('Jedna piętka, jeden lob'),
+      heroRole: t('podkręcony strzał z 30 metrów'),
+      title: t('Jedna piętka, jeden strzał'),
       tag: t('Akcja meczu'),
     };
   }
@@ -64,8 +64,8 @@ const REASONS = {
   time: () => t('Akcja wygasła i sędzia odgwizdał koniec.'),
   conceded: () => t('Rywale strzelili gola w ostatniej akcji.'),
   // the lob (Wieczni, 79': no final whistle in it)
-  over: () => t('Lob przeleciał nad poprzeczką.'),
-  tipped: () => t('Bramkarz cofnął się i przeniósł piłkę nad poprzeczką.'),
+  over: () => t('Strzał przeleciał nad poprzeczką.'),
+  parried: () => t('Bramkarz odbił piłkę.'),
   late: () => t('Za późno: piłka minęła Jeremy’ego bez strzału.'),
 };
 // the lob's open-play verdicts (79': no full time)
@@ -82,7 +82,7 @@ function lobHint(lob) {
   if (lob.band === 'short' || lob.band === 'weak') return `${pre}${t('Za mało siły: puść strzał w zielonym polu.')}`;
   if (lob.band === 'strong' || lob.band === 'over') return `${pre}${t('Za dużo siły: puść strzał wcześniej, w zielonym polu.')}`;
   if (lob.zone === 'right') return t('Bramkarz stał bliżej tego słupka: spróbuj w drugi róg.');
-  if (lob.zone === 'centre') return t('Środkiem zdążył się cofnąć: wybierz róg.');
+  if (lob.zone === 'centre') return t('Środkiem bramkarz zdążył odbić: wybierz róg.');
   return pre.trim();
 }
 
@@ -118,7 +118,7 @@ export class ComebackHud {
             <button type="button" class="cb-back" data-cb-act="back" aria-label="${t('Wróć do menu')}">${icon('back')}<span>${t('Menu')}</span><span class="cb-keys" data-cb="key-back"></span></button>
             <p class="cb-kicker">${t('Wyzwanie solo')}</p>
             <h1 class="cb-pick-title" id="cb-pick-title">${t('POWROTY NA REYMONTA')}</h1>
-            <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie albo lob z 30 metrów. Strzel gola, a Wisła wygra.')}</p>
+            <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie albo podkręcony strzał z 30 metrów. Strzel gola, a Wisła wygra.')}</p>
           </header>
           <div class="cb-cards" data-cb="cards" role="list"></div>
           <p class="cb-pick-foot" data-cb="pick-foot"></p>
@@ -143,7 +143,7 @@ export class ComebackHud {
         <span class="cb-chip-tag" data-cb="chip-tag">${t('Ostatnia akcja')}</span><span data-cb="chip-text"></span>
       </div>
       <div class="cb-qte" data-cb="qte" aria-live="polite" hidden>
-        <p class="cb-qte-head"><span class="cb-qte-tag">LOB</span><b class="cb-qte-call" data-cb="qte-call"></b></p>
+        <p class="cb-qte-head"><span class="cb-qte-tag">${t('STRZAŁ')}</span><b class="cb-qte-call" data-cb="qte-call"></b></p>
         <div class="cb-qte-goal" aria-hidden="true">
           <i class="cb-qte-zone" data-z="left"><span>${t('Lewo')}</span></i><i class="cb-qte-zone" data-z="centre"><span>${t('Środek')}</span></i><i class="cb-qte-zone" data-z="right"><span>${t('Prawo')}</span></i>
           <i class="cb-qte-keeper"></i>
@@ -496,7 +496,7 @@ export class ComebackHud {
     el.classList.add('is-done');
     el.classList.remove('is-now', 'is-holding');
     clearTimeout(this._qteTimer);
-    this._qteTimer = setTimeout(() => this.hideQte(), 1300);
+    this._qteTimer = setTimeout(() => this.hideQte(), 900); // out of the way of the shot camera
   }
 
   hideQte() {

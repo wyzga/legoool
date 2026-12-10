@@ -79,6 +79,7 @@ import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
 import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, otherComebackScenario, readComebackProgress, COMEBACK_IDS } from './game/comebackMode.js';
 import { ComebackHud } from './ui/comebackHud.js';
+import { ComebackShotCam } from './game/comebackShotCam.js';
 import { CLUBS, getClub } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
@@ -181,6 +182,7 @@ async function bootstrap() {
   // POWROTY NA REYMONTA: one free kick at 1:1 in added time (game/comebackMode.js); appModes 'comeback_menu' / 'comeback'
   let comeback = null;
   let comebackHud = null;
+  let comebackShotCam = null; // Wieczni: the pitch-level camera on Jeremy's curler
   let comebackPendingResult = null; // the result card waits for the goal celebration
   let comebackResultWait = 0;
   let halftimeBoard = null; // ZMIANY W PRZERWIE: the line-up board between the halves (ui/halftimeBoard.js)
@@ -1321,6 +1323,7 @@ async function bootstrap() {
     };
 
     const resetComebackFx = () => {
+      comebackShotCam?.reset();
       replay?.cancel();
       celebrations?.cancel();
       superShot?.resetMatch();
@@ -1905,6 +1908,7 @@ async function bootstrap() {
       },
     });
     syncComebackMeta();
+    comebackShotCam = new ComebackShotCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
     training = new TrainingMode({
       engine,
       world,
@@ -2664,6 +2668,7 @@ async function bootstrap() {
         }
         // (the lob's heel pass and strike run in slow motion: the minifigs with them)
         world.timeScale = (state.spQte?.slow ?? 1) * microHitStop.scale * comeback.viewScale;
+        comebackShotCam?.update(comeback, engine.ball, fxDt); // Wieczni: the curler from a pitch-level camera
         world.frozen = paused;
         world.volleyRingLead = 0;
         world.volleyRingTeam = null;

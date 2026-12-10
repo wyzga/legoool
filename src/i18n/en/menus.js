@@ -458,17 +458,17 @@ export default {
   'Wyzwanie solo': 'Solo challenge',
   'Jedna akcja z prawdziwego meczu · Medaliki, Wojskowi i Wieczni': 'One move from a real match · Medaliki, Wojskowi and Wieczni',
   'Wygrane: {n}/{total}': 'Won: {n}/{total}',
-  'Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie albo lob z 30 metrów. Strzel gola, a Wisła wygra.':
-    'One move from a real Wisła match: a free kick in added time or a lob from 30 metres. Score and Wisła win.',
+  'Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie albo podkręcony strzał z 30 metrów. Strzel gola, a Wisła wygra.':
+    'One move from a real Wisła match: a free kick in added time or a curler from 30 metres. Score and Wisła win.',
   // the lob (Wieczni Kraków, 79')
   'Piętka Mikulca, Jeremy z 30 metrów': 'Mikulec’s back-heel, Jeremy from 30 metres',
-  'Mikulec cofa piętą do nabiegającego Jérémy’ego Guillemenot, a bramkarz Wiecznych stoi wysoko w polu karnym. Przelobuj go.':
-    'Mikulec back-heels it to Jérémy Guillemenot running in, and the Wieczni keeper is standing high in his box. Lob him.',
-  'lob z 30 metrów': 'a lob from 30 metres',
-  'Jedna piętka, jeden lob': 'One back-heel, one lob',
+  'Mikulec cofa piętą do nabiegającego Jérémy’ego Guillemenot, a bramkarz Wiecznych stoi wysoko, bliżej prawego słupka. Uderz mocno i z podkrętką.':
+    'Mikulec back-heels it to Jérémy Guillemenot running in, and the Wieczni keeper stands high, nearer his right-hand post. Hit it hard and bend it.',
+  'podkręcony strzał z 30 metrów': 'a curler from 30 metres',
+  'Jedna piętka, jeden strzał': 'One back-heel, one strike',
   'Akcja meczu': 'The big moment',
-  'Lob przeleciał nad poprzeczką.': 'The lob sailed over the bar.',
-  'Bramkarz cofnął się i przeniósł piłkę nad poprzeczką.': 'The keeper got back and tipped it over the bar.',
+  'Strzał przeleciał nad poprzeczką.': 'The shot flew over the bar.',
+  'Bramkarz odbił piłkę.': 'The keeper pushed it away.',
   'Za późno: piłka minęła Jeremy’ego bez strzału.': 'Too late: the ball ran past Jeremy without a shot.',
   'Piłka wyszła poza boisko: szansa na 2:0 przepadła.': 'The ball went out of play: the chance for 2:0 is gone.',
   'Akcja wygasła: szansa na 2:0 przepadła.': 'The move fizzled out: the chance for 2:0 is gone.',
@@ -476,7 +476,7 @@ export default {
   'Za mało siły: puść strzał w zielonym polu.': 'Not enough power: let go of shoot in the green.',
   'Za dużo siły: puść strzał wcześniej, w zielonym polu.': 'Too much power: let go earlier, in the green.',
   'Bramkarz stał bliżej tego słupka: spróbuj w drugi róg.': 'The keeper stood nearer that post: try the other corner.',
-  'Środkiem zdążył się cofnąć: wybierz róg.': 'Down the middle he got back in time: pick a corner.',
+  'Środkiem bramkarz zdążył odbić: wybierz róg.': 'Down the middle the keeper got a hand to it: pick a corner.',
   '{dir} kierunek · przytrzymaj {shoot} i puść w zielonym polu': '{dir} direction · hold {shoot} and let go in the green',
   'Gałka: kierunek · przytrzymaj STRZAŁ i puść w zielonym polu': 'Stick: direction · hold SHOOT and let go in the green',
   'lub': 'or',
@@ -485,6 +485,7 @@ export default {
   'Siła gotowa: kierunek do końca': 'Power set: aim until the strike',
   'TERAZ!': 'NOW!',
   'Przytrzymaj strzał': 'Hold shoot',
+  'STRZAŁ': 'SHOT',
   'ZA PÓŹNO': 'TOO LATE',
   'IDEALNA SIŁA': 'PERFECT POWER',
   'ZA SŁABO': 'TOO SOFT',

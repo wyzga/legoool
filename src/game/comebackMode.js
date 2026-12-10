@@ -10,12 +10,13 @@
 //            attacks the cross in the box.
 //
 //   'wieczni' Wieczni Kraków (the fictional Wieczysta of clubs.js), 29.08.2026, 79', Wisła 1:0 up. Open play,
-//            no free kick (kind 'lob'): Mikulec back-heels it to Jérémy Guillemenot running in, and Jeremy lobs
-//            their keeper, standing high in his box, from 30 m. The heel pass plays in slow motion and the
-//            shot is a QTE (_lobInput): a direction (the stick / arrows) and the power (hold shoot, let go in the
+//            no free kick (kind 'lob'): Mikulec back-heels it to Jérémy Guillemenot running in, and Jeremy bends
+//            a driven shot from 30 m past their keeper. The heel pass plays in slow motion and the shot is a
+//            quick QTE (_lobInput): a direction (the stick / arrows) and the power (hold shoot, let go in the
 //            green band). Only the shooter's LEFT with the ideal power beats the keeper (he stands nearer his
-//            right-hand post): the centre he tips over, the right he catches, too weak he catches, too
-//            strong it hits the bar (left) or flies over. Everybody is scripted until the shot is settled.
+//            right-hand post): the centre he pushes out, the right he holds, too weak he holds, too strong it
+//            curls on to the bar (left) or over. Everybody is scripted until the shot is settled; after the
+//            strike a pitch-level camera follows the bend (comebackShotCam.js).
 //
 // All: a clear night under the floodlights, Wisła attacking the goal on the RIGHT of the match camera
 // (the 2nd half's ends: red attacks −X while MATCH_CAMERA_SIDE = −1, scene/camera.js).
@@ -45,8 +46,7 @@
 import { PITCH, BALL_RADIUS, MATCH_TIMINGS } from './constants.js';
 import { attackDir, oppGoalX, setSidesSwapped } from './sides.js';
 import { computeKeeperSetPosition, resetGoalkeeperState, yawFromDir, settleGoalkeeperFall } from './ai.js';
-import { resetBallAt, launchBall, predictBallCrossing, setBallTouch, GROUND_FRICTION } from './physics.js';
-import { solveChip } from './oneOnOneCore.js';
+import { resetBallAt, launchBall, predictBallCrossing, setBallTouch, GROUND_FRICTION, GRAVITY } from './physics.js';
 import { resetAerial } from './aerials.js';
 import { clearLiveSetPiece } from './setPieces.js';
 import { armFirstTimeShot } from './setPieceQte.js';
@@ -77,21 +77,22 @@ export const COMEBACK_TUNING = Object.freeze({
 /** The 'lob' scenario (Wieczni): the heel pass, the slow motion, the QTE and the scripted keeper. */
 export const LOB_TUNING = Object.freeze({
   M_PER_UNIT: 11 / (PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X), // the radar's metres: the penalty spot = 11 m
-  SETUP_SEC: 0.7, // game s: Mikulec carries it, Jeremy starts his run
-  PASS_SEC: 0.95, // game s: the heel pass rolls to Jeremy's foot
-  SLOW: 0.22, // game speed while the heel pass rolls (the QTE)
-  WAIT_SLOW: 0.035, // the ball at his foot and no shot yet: time all but stops...
-  WAIT_MAX: 2.6, // ...for this long (real s), then he is too late
-  EASE: 7, // 1/s: how fast the game speed follows its target
-  FLIGHT_SLOW: 0.45, // the strike: still slow for FLIGHT_SLOW_SEC real s, then full speed
-  FLIGHT_SLOW_SEC: 0.45,
-  CHARGE_SEC: 1.0, // real s from nothing to full power
-  OVERHOLD_SEC: 0.45, // held at full power this long: it goes anyway
+  SETUP_SEC: 0.45, // game s: Mikulec carries it, Jeremy sprints in (the QTE is already open)
+  PASS_SEC: 0.62, // game s: the heel pass rolls to Jeremy's foot
+  SLOW: 0.4, // game speed while the heel pass rolls (the QTE)
+  WAIT_SLOW: 0.15, // the ball at his foot and no shot yet: time slows right down...
+  WAIT_MAX: 0.6, // ...for this long (real s), then he is too late
+  EASE: 14, // 1/s: how fast the game speed follows its target
+  FLIGHT_SLOW: 0.5, // the strike: slow for FLIGHT_SLOW_SEC real s, then full speed
+  FLIGHT_SLOW_SEC: 0.3,
+  CHARGE_SEC: 0.55, // real s from nothing to full power
+  OVERHOLD_SEC: 0.22, // held at full power this long: it goes anyway
   // power bands (upper edges): short < weak < IDEAL < strong < over
-  SHORT: 0.45,
-  WEAK: 0.6,
-  IDEAL: 0.82,
-  STRONG: 0.92,
+  SHORT: 0.35,
+  WEAK: 0.55,
+  IDEAL: 0.85,
+  STRONG: 0.94,
+  KEEPER_PLANE: 6.8, // their keeper holds this line (game units out) while the shot flies
   DIR_DEAD: 0.35, // the stick's left / right past this: a side, else the centre
   RESOLVE_MAX: 3.6, // game s of flight: the shot is settled whatever happens
   LATE_HOLD: 0.7, // game s after "too late" before the whistle
@@ -99,6 +100,42 @@ export const LOB_TUNING = Object.freeze({
 const LT = LOB_TUNING;
 
 const T = COMEBACK_TUNING;
+
+/**
+ * A driven, bending shot from `from` (the striker) that crosses x = planeX at (z, y): horizontal pace h,
+ * side-spin `curve` and dip `topSpin` as launchBall takes them. Aimed by probing physics' own flight model.
+ */
+function solveCurl(ball, from, planeX, z, y, h, curve, topSpin) {
+  const y0 = Math.max(BALL_RADIUS, ball.pos.y);
+  const dist = Math.hypot(planeX - from.x, z - from.z) || 1;
+  const T0 = dist / h;
+  let aimZ = z;
+  let vy = (y - y0) / T0 - 0.5 * GRAVITY * T0;
+  let best = null;
+  for (let i = 0; i < 40; i++) {
+    const ang = Math.atan2(aimZ - from.z, planeX - from.x);
+    const dx = Math.cos(ang);
+    const dz = Math.sin(ang);
+    const probe = {
+      pos: { x: from.x + dx * 0.85, y: y0, z: from.z + dz * 0.85 },
+      vel: { x: dx * h, y: vy, z: dz * h },
+      curve,
+      topSpin,
+    };
+    best = { vx: dx * h, vy, vz: dz * h };
+    const c = predictBallCrossing(probe, planeX, 5);
+    if (!c) {
+      vy += 1;
+      continue;
+    }
+    const ez = z - c.z;
+    const ey = y - c.y;
+    if (Math.abs(ez) < 0.01 && Math.abs(ey) < 0.01) break;
+    aimZ += ez * 0.9;
+    vy += (ey / Math.max(0.3, c.t)) * 0.9;
+  }
+  return best;
+}
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.HALF_WIDTH;
 
@@ -182,13 +219,13 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     // depth d (game units out from their goal line), n (across, + = Jeremy's LEFT as he shoots)
     lob: Object.freeze({
       red: Object.freeze({
-        mikulec: [16.6, -1.4], // with the ball at the edge of the D, his back half to Jeremy
-        guillemenot: [28.4, 2.8], // 30 m+ out, about to run on to the heel pass
+        mikulec: [17.0, -1.4], // with the ball at the edge of the D, his back half to Jeremy
+        guillemenot: [27.6, 2.6], // 30 m+ out, sprinting on to the heel pass
         uryga: [34, -3.6],
         duda: [24.5, -7.2],
         ertlthaler: [14.4, 6.8], // the wide run on the left
       }),
-      carry: [15.9, -1.7], // Mikulec's last touch: the heel from here...
+      carry: [15.6, -1.8], // Mikulec's last touch: the heel from here...
       meet: [20.6, -0.4], // ...to Jeremy's foot, 30 m out (20.6 game units)
       // theirs, outfield in slot order: on Mikulec's back, two in the box, one tracking Jeremy, one wide
       blue: Object.freeze([[14.9, -1.9], [11.2, 3.4], [10.6, -5.0], [21.8, 5.8], [24.8, -6.0]]),
@@ -390,7 +427,8 @@ export class ComebackMode {
 
   /** The QTE is up (main.js: the touch buttons' labels). */
   get qteOn() {
-    return Boolean(this.active && this.lob && this.state === 'play' && (this.lob.phase === 'pass' || this.lob.phase === 'wait'));
+    const ph = this.lob?.phase;
+    return Boolean(this.active && this.lob && this.state === 'play' && (ph === 'setup' || ph === 'pass' || ph === 'wait'));
   }
 
   /** The clock the stadium's boards show (the 'lob' scenario's 79th minute), or null for the engine's own. */
@@ -804,8 +842,8 @@ export class ComebackMode {
       case 'goal_kick':
       case 'throw_in':
         if (this.state === 'play' && rep?.kicked) {
-          // the lob: over the bar / tipped over by the keeper say so on the card
-          const lobWhy = this.lob?.plan?.kind === 'over' && !this.lob.hitBar ? 'over' : this.lob?.tipped ? 'tipped' : 'out';
+          // the shot: over the bar / pushed out by the keeper say so on the card
+          const lobWhy = this.lob?.plan?.kind === 'over' && !this.lob.hitBar ? 'over' : this.lob?.parried ? 'parried' : 'out';
           rep.pending = rep.pending || (this.lob ? lobWhy : 'out');
         }
         break;
@@ -994,7 +1032,8 @@ export class ComebackMode {
       flightReal: 0,
       dived: false,
       hitBar: false,
-      tipped: false,
+      parried: false,
+      qteShown: false,
       resolved: false,
       resolveAt: null,
       keeperHold: false,
@@ -1031,7 +1070,11 @@ export class ComebackMode {
     q.scale += (target - q.scale) * Math.min(1, dt * LT.EASE);
     if (Math.abs(q.scale - target) < 0.004) q.scale = target;
     if (q.phase === 'flight') q.flightReal += dt;
-    if (q.phase !== 'pass' && q.phase !== 'wait') return;
+    if (q.phase !== 'setup' && q.phase !== 'pass' && q.phase !== 'wait') return;
+    if (!q.qteShown) {
+      q.qteShown = true; // the panel opens with the play: the heel pass comes quickly
+      this.hud?.showQte?.(this.qteView());
+    }
     const inp = this.engine.input;
     const held = Boolean(inp?.isShootHeld?.());
     if (!q.armed) {
@@ -1199,30 +1242,34 @@ export class ComebackMode {
     passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     passer.animState = 'kick';
     e._emitEvent?.({ type: 'pass', kind: 'pass', heel: true, team: 'red', power: 0.3, playerId: passer.id, pos: { ...passer.pos } });
-    this.hud?.showQte?.(this.qteView());
   }
 
-  /** The power band and the side -> what the lob does (n across at the goal line, its height there, the apex). */
+  /**
+   * The power band and the side -> the shot: n across at the goal line, its height y there, the pace h,
+   * the side-spin (+ bends to Jeremy's left) and the dip. Every outcome is checked on the engine
+   * (scripts/sim_comeback_lob.mjs).
+   */
   _lobPlan(band, zone) {
-    // (the heights are the solver's aim: the real flight (shot drag, spin) comes through the goal line about
-    // 0.8 lower — sim_comeback_lob.mjs checks every outcome on the engine)
     const H = PITCH.GOAL_HEIGHT;
-    const zn = zone === 'left' ? 2.6 : zone === 'right' ? -2.5 : 0.25;
+    const zn = zone === 'left' ? 2.85 : zone === 'right' ? -2.6 : 0.25;
     let p;
-    if (band === 'over') p = { kind: 'over', n: zn, y: H + 2.6, apex: 8.0, keeper: 'beaten' };
-    // strong to the left: off the top of the bar (it comes back out, or drops to him)
+    if (band === 'over') p = { kind: 'over', n: zn * 0.9, y: H + 1.9, h: 25, curve: 6, topSpin: 0, keeper: 'beaten' };
+    // strong to the left: it bends on to the bar; anywhere else it flies over
     else if (band === 'strong')
-      p = zone === 'left' ? { kind: 'bar', n: 2.5, y: H + 0.6, apex: 6.2, keeper: 'beaten' } : { kind: 'over', n: zn, y: H + 2.1, apex: 7.6, keeper: 'beaten' };
-    // short / weak: it drops in front of him / into his arms as he gets back (the aim is his catching spot)
-    else if (band === 'short') p = { kind: 'catch', at: 9.4, n: zn * 0.3 - 0.6, y: 1.35, apex: 3.6, keeper: 'catch', keeperD: 9.4 };
-    else if (band === 'weak') p = { kind: 'catch', at: 4.4, n: zn * 0.45 - 0.4, y: 2.0, apex: 4.6, keeper: 'catch', keeperD: 4.4 };
-    else if (zone === 'left') p = { kind: 'goal', n: 2.75, y: 2.3, apex: 5.6, keeper: 'beaten' };
-    else if (zone === 'right') p = { kind: 'catch', n: -2.3, y: 2.0, apex: 5.5, keeper: 'catch', keeperD: 1.7 };
-    else p = { kind: 'tip', n: 0.3, y: 2.35, apex: 5.6, keeper: 'tip', keeperD: 1.1 };
-    return { band, zone, at: 0, ...p };
+      p = zone === 'left'
+        ? { kind: 'bar', n: 2.5, y: H + 0.2, h: 24, curve: 7.5, topSpin: 2, keeper: 'beaten' }
+        : { kind: 'over', n: zn, y: H + 1.4, h: 25, curve: 6, topSpin: 0, keeper: 'beaten' };
+    // short / weak: too soft, he gets across and holds it
+    else if (band === 'short') p = { kind: 'catch', n: zn * 0.35 - 0.7, y: 0.9, h: 12, curve: 2, topSpin: 0, keeper: 'catch' };
+    else if (band === 'weak') p = { kind: 'catch', n: zn * 0.5 - 0.6, y: 1.5, h: 16, curve: 4, topSpin: 1, keeper: 'catch' };
+    // the ideal power: bent into the top corner on his left / at him (pushed out) / to his side (held)
+    else if (zone === 'left') p = { kind: 'goal', n: 2.85, y: 2.3, h: 26, curve: 15, topSpin: 0, keeper: 'beaten' };
+    else if (zone === 'right') p = { kind: 'catch', n: -2.6, y: 2.0, h: 21, curve: 4, topSpin: 2, keeper: 'catch' };
+    else p = { kind: 'parry', n: 0.2, y: 2.3, h: 22, curve: 4, topSpin: 2, keeper: 'parry' };
+    return { band, zone, ...p };
   }
 
-  /** Jeremy hits it: the locked power, the direction held now. */
+  /** Jeremy hits it: the locked power, the direction held now — a driven, bending shot. */
   _lobStrike() {
     const e = this.engine;
     const q = this.lob;
@@ -1244,21 +1291,28 @@ export class ComebackMode {
     hero.pos.x = ball.pos.x - q.runDir.x * 0.72;
     hero.pos.z = ball.pos.z - q.runDir.z * 0.72;
     const a = attackDir('red');
-    const plane = oppGoalX('red') - a * (plan.at || 0);
-    const v = solveChip(ball, hero.pos, plane, -a * plan.n, plan.y, plan.apex);
+    const v = solveCurl(ball, hero.pos, oppGoalX('red'), -a * plan.n, plan.y, plan.h, plan.curve, plan.topSpin);
     hero.hasBall = false;
     hero.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     hero.animState = 'kick';
     hero.yaw = yawFromDir(v.vx, v.vz, hero.yaw);
-    launchBall(ball, hero, v.vx, v.vy, v.vz, { isShot: true, passTargetId: null, pickupCooldown: 0.35, shotPower: 0.6 });
+    q.strikeAt = { x: hero.pos.x, z: hero.pos.z };
+    launchBall(ball, hero, v.vx, v.vy, v.vz, {
+      isShot: true,
+      passTargetId: null,
+      pickupCooldown: 0.35,
+      shotPower: Math.min(1, pw),
+      curve: plan.curve, // + bends to the left of the flight: Jeremy's left
+      topSpin: plan.topSpin,
+    });
     if (e.stats?.shots) e.stats.shots.red += 1;
     if (plan.kind !== 'over' && e.stats?.onTarget) e.stats.onTarget.red += 1;
     e._emitEvent?.({
       type: 'shot',
-      kind: 'chip',
-      style: 'chip',
+      kind: 'shot',
+      style: 'finesse',
       team: 'red',
-      power: 0.55,
+      power: Math.min(1, pw),
       playerId: hero.id,
       pos: { ...hero.pos },
       perfect: plan.kind === 'goal',
@@ -1283,7 +1337,7 @@ export class ComebackMode {
     this._lobResolve();
   }
 
-  /** The shot is settled (caught, tipped, in, off the bar, out): the engine has everybody again. */
+  /** The shot is settled (held, pushed out, in, off the bar, out): the engine has everybody again. */
   _lobResolve({ keepKeeper = false } = {}) {
     const q = this.lob;
     if (!q || q.resolved) return;
@@ -1299,13 +1353,14 @@ export class ComebackMode {
     if (e.userControlLocks) e.userControlLocks.red = false;
   }
 
-  /** Everybody else while the sequence is scripted: the marking, the runs, the jog back once it is hit. */
+  /** Everybody else while the sequence is scripted: the pressing, the runs, the turn towards goal once it is hit. */
   _lobCast(dt) {
     const q = this.lob;
     const e = this.engine;
     const ball = e.ball;
     const passer = this._lobPlayer(q.passerId);
     const hit = q.struck;
+    const m = this.scenario.lob.meet;
     for (const p of e.players) {
       const role = q.roles[p.id];
       if (!role || p.isGK) continue;
@@ -1315,40 +1370,39 @@ export class ComebackMode {
       let sp = 0;
       if (role === 'passer') {
         if (!hit) continue;
-        tgt = this._lobAt(6.5, -1.2); // in for anything that drops
-        sp = 4.6;
+        tgt = this._lobAt(9, -4.2); // in for a rebound, wide of the line of the shot (the shot camera)
+        sp = 5.5;
       } else if (role === 'hero') continue;
       else if (role === 'runner') {
-        tgt = this._lobAt(8.5, 4.8);
-        sp = 4.4;
+        tgt = this._lobAt(8, 4.6);
+        sp = 6.2;
       } else if (role === 'jog') {
-        tgt = this._lobAt(h[0] - 5, h[1] * 0.8);
-        sp = 2.2;
+        tgt = this._lobAt(h[0] - 7, h[1] * 0.8);
+        sp = 4;
       } else if (role === 'marker') {
         if (hit) {
-          tgt = this._lobAt(3.5, -0.6);
-          sp = 4.2;
+          tgt = this._lobAt(4, -0.6);
+          sp = 5.5;
         } else if (passer) {
           const a = attackDir('red');
-          tgt = { x: passer.pos.x + a * 1.0, z: passer.pos.z - 0.3 * Math.sign(passer.pos.z || 1) };
-          sp = 2.4;
+          tgt = { x: passer.pos.x + a * 0.9, z: passer.pos.z - 0.3 * Math.sign(passer.pos.z || 1) };
+          sp = 3.6;
         }
       } else if (role === 'box') {
-        tgt = hit ? this._lobAt(Math.max(1.5, h[0] - 6), h[1] * 0.6) : this._lobAt(h[0] + 0.6, h[1]);
-        sp = hit ? 4.4 : 1.0;
+        tgt = hit ? this._lobAt(Math.max(1.5, h[0] - 5), h[1] * 0.6) : this._lobAt(h[0] + 1.5, h[1] * 0.8);
+        sp = hit ? 5 : 2.4;
       } else if (role === 'tracker') {
-        const m = this.scenario.lob.meet;
-        tgt = hit ? this._lobAt(9, 1.5) : this._lobAt(m[0] - 0.8, m[1] + 2.6); // closes Jeremy down, a step short
-        sp = hit ? 4.6 : 3.0;
+        tgt = hit ? this._lobAt(9, 1.5) : this._lobAt(m[0] - 0.8, m[1] + 2.4); // closes Jeremy down, a step short
+        sp = hit ? 5 : 5.2;
       } else if (role === 'wide') {
-        tgt = hit ? this._lobAt(12, -4) : this._lobAt(h[0] - 1.5, h[1] + 1);
-        sp = hit ? 4 : 1.6;
+        tgt = hit ? this._lobAt(12, -4) : this._lobAt(h[0] - 2.5, h[1] + 1.5);
+        sp = hit ? 5 : 3.2;
       }
       if (tgt) this._moveTo(p, tgt.x, tgt.z, sp, dt, { face });
     }
   }
 
-  /** Their keeper while the lob is in the air: beaten (back-pedals, a late leap), under it to catch, or the tip. */
+  /** Their keeper while the shot flies: beaten (a late dive short of it), across to hold it, or pushing it out. */
   _lobKeeper(gk, dt) {
     const e = this.engine;
     const q = this.lob;
@@ -1360,35 +1414,37 @@ export class ComebackMode {
     const down = gk.diveTimer > 0 || gk.gkDownTimer > 0;
     if (down) settleGoalkeeperFall(gk, dt);
     const toBall = { x: ball.pos.x - gk.pos.x, z: ball.pos.z - gk.pos.z };
+    const planeX = gx - a * LT.KEEPER_PLANE;
+    const c = predictBallCrossing(ball, planeX, 3);
+    const half = PITCH.GOAL_HALF_WIDTH + 1;
+    const lift = (y) => Math.max(0, Math.min(1, (y - 0.5) / 2.2));
     if (plan.keeper === 'beaten') {
       if (down) return;
-      const c = predictBallCrossing(ball, gk.pos.x, 3);
-      if (!q.dived && c && c.t < 0.42) {
+      if (!q.dived && c && c.t < 0.3) {
+        // goes for it, but the bend takes it away from him
         q.dived = true;
         const side = Math.sign(c.z - gk.pos.z) || 1;
-        this._lobLeap(gk, side * Math.min(5.5, Math.abs(c.z - gk.pos.z) * 2.2 + 1), 1);
+        this._lobLeap(gk, side * Math.min(4.5, Math.abs(c.z - gk.pos.z) * 1.2 + 1), lift(c.y));
         return;
       }
-      // back-pedals towards his line, but he will not get there in time
-      const tz = gk.pos.z + (c ? Math.max(-0.6, Math.min(0.6, (c.z - gk.pos.z) * 0.25)) : 0);
-      this._moveTo(gk, gx - a * 2.8, tz, 3.4, dt, { face: toBall, anim: true });
+      // set, a shuffle towards it (he reads the start of the flight, not the bend)
+      const tz = gk.pos.z + (c ? Math.max(-0.5, Math.min(0.5, (c.z - gk.pos.z) * 0.2)) : 0);
+      this._moveTo(gk, planeX, tz, 2.2, dt, { face: toBall });
       return;
     }
-    const planeX = gx - a * plan.keeperD;
-    const c = predictBallCrossing(ball, planeX, 4);
-    const half = PITCH.GOAL_HALF_WIDTH + 1;
     const tz = c ? Math.max(-half, Math.min(half, c.z)) : gk.pos.z;
-    if (!down) this._moveTo(gk, planeX, tz, 6.2, dt, { face: toBall });
-    const handsY = plan.keeper === 'tip' ? 2.7 : 1.7;
-    const near = Math.hypot(ball.pos.x - gk.pos.x, (ball.pos.y - handsY) * 0.7, ball.pos.z - gk.pos.z) < 1.35;
-    const past = (ball.pos.x - planeX) * a > 0.05;
-    if (plan.keeper === 'tip' && !q.dived && c && c.t < 0.3) {
+    if (!down) this._moveTo(gk, planeX, tz, 7.5, dt, { face: toBall });
+    if (!q.dived && c && c.t < 0.22 && Math.abs(c.z - gk.pos.z) > 0.6) {
       q.dived = true;
-      this._lobLeap(gk, (Math.sign(c.z - gk.pos.z) || 1) * 1.2, 1);
+      this._lobLeap(gk, Math.sign(c.z - gk.pos.z) * Math.min(6, Math.abs(c.z - gk.pos.z) * 3), lift(c.y));
     }
+    const hy = c ? c.y : 1.6;
+    const near = Math.hypot(ball.pos.x - gk.pos.x, (ball.pos.y - hy) * 0.5, ball.pos.z - gk.pos.z) < 1.4;
+    const past = (ball.pos.x - planeX) * a > 0.05;
     if (!near && !past) return;
-    if (Math.abs(ball.pos.z - gk.pos.z) > 0.9) gk.pos.z += Math.max(-1.2, Math.min(1.2, ball.pos.z - gk.pos.z - Math.sign(ball.pos.z - gk.pos.z) * 0.5));
-    if (plan.keeper === 'tip') this._lobTip(gk);
+    // never visibly short: his hands are where the ball is
+    if (Math.abs(ball.pos.z - gk.pos.z) > 0.7) gk.pos.z += Math.max(-1.4, Math.min(1.4, ball.pos.z - gk.pos.z - Math.sign(ball.pos.z - gk.pos.z) * 0.45));
+    if (plan.keeper === 'parry') this._lobParry(gk);
     else this._lobCatch(gk);
   }
 
@@ -1402,11 +1458,11 @@ export class ComebackMode {
     gk.gkDiveTheta = 1.15;
     gk.gkDiveLift = lift;
     gk.gkDiveKind = 'dive';
-    gk.gkSaveKind = lift > 0.55 ? 'top' : 'side';
+    gk.gkSaveKind = lift > 0.55 ? 'top' : lift < 0.12 ? 'low' : 'side';
     gk.gkSaveReach = 0;
     gk.gkPose = 'dive';
     gk.animState = 'dive';
-    gk.vel.x = a * 0.8; // back towards his goal
+    gk.vel.x = a * 0.4;
     gk.vel.z = vz;
     gk.yaw = yawFromDir(-a, 0, gk.yaw);
   }
@@ -1420,21 +1476,21 @@ export class ComebackMode {
     this._lobResolve();
   }
 
-  /** Back-pedalling, he gets a fingertip to it: over the bar (a corner). */
-  _lobTip(gk) {
+  /** Right at him and hard: he can only push it out, wide of the post (a corner). */
+  _lobParry(gk) {
     const e = this.engine;
     const q = this.lob;
     const ball = e.ball;
     const a = attackDir('red');
-    const side = Math.sign(ball.pos.z - gk.pos.z) || 1;
-    launchBall(ball, null, a * 7, 6.5, side * 1.2, { isShot: false, pickupCooldown: 0.6 });
+    const side = Math.sign(ball.pos.z - gk.pos.z) || Math.sign(gk.pos.z) || -1;
+    launchBall(ball, null, a * 8.5, 4.2, side * 7.5, { isShot: false, pickupCooldown: 0.8 });
     setBallTouch(ball, gk);
     ball.lastShotTeam = null;
     ball.lastShotPlayer = null;
     gk.gkSaveCooldown = 1.2;
     if (e.stats?.saves) e.stats.saves.blue += 1;
-    e._emitEvent?.({ type: 'save', team: 'blue', playerId: gk.id, pos: { ...ball.pos }, caught: false, kind: 'tip', spectacular: true });
-    q.tipped = true;
+    e._emitEvent?.({ type: 'save', team: 'blue', playerId: gk.id, pos: { ...ball.pos }, caught: false, kind: 'parry', spectacular: true });
+    q.parried = true;
     this._lobResolve({ keepKeeper: true });
   }
 
