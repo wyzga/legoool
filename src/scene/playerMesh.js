@@ -9,6 +9,7 @@ import {
   klocuchRig,
 } from './klocuchFigure.js';
 import { getKitTextures } from '../fortress/kitTextures.js';
+import { attachKitDirt } from './kitDirtFx.js';
 import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
 import { diveArc, diveAirEnd } from '../game/gkSaves.js';
 import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContact.js';
@@ -1722,6 +1723,7 @@ export class LegoPlayerVisual {
     this.curSpin = 0;
     this.curLock = 1;
     this.ownedMaterials = [];
+    this.kitDirt = null; // BRUDNE STROJE: his dirt uniforms (scene/kitDirtFx.js), match figures only
 
     // Procedural animation state (see _animate). _cur = the applied pose (all channels; the legacy
     // cur* fields above mirror it for celebrations / super shots / GUI, which may also write them).
@@ -1831,6 +1833,11 @@ export class LegoPlayerVisual {
       lastGazeX: 0,
       speedFocused: false,
     };
+  }
+
+  /** BRUDNE STROJE: his kit's dirt now (game/kitDirt.js levels(id); scene/kitDirtFx.js). Cheap: no-op until they change. */
+  setKitDirt(levels) {
+    this.kitDirt?.set(levels);
   }
 
   /** Briefly hold a reactive facial expression (e.g. 'joy' on a big tackle/save, 'shock' on near-miss). */
@@ -4636,6 +4643,8 @@ export class PlayerMeshFactory {
       faceController,
     });
     visual.ownedMaterials = fig.materials;
+    // BRUDNE STROJE: mud / grass / snow on the kit (a match figure; the menu's figures stay clean)
+    if (!isGuiFigure(id)) visual.kitDirt = attachKitDirt(visual, fig);
     // what a re-dress needs (game/legend.js): the figure's dims, its swappable materials, the kit
     // coverHex: a woven print has no single cloth colour to read back from the texture (scene/legendLook.js)
     visual.figure = { dims: fig.dims, parts: fig.parts, head: fig.nodes.head, root: fig.root, kit: null, jerseyHex: baseHex, coverHex: kit === 'black' ? baseHex : null, isGkKit };
@@ -4697,6 +4706,8 @@ export class PlayerMeshFactory {
       faceController,
     });
     visual.ownedMaterials = fig.materials;
+    // BRUDNE STROJE: mud / grass / snow on the kit (a match figure; the menu's figures stay clean)
+    if (!isGuiFigure(id)) visual.kitDirt = attachKitDirt(visual, fig);
     visual.figure = { dims: fig.dims, parts: fig.parts, head: fig.nodes.head, root: fig.root, kit, jerseyHex: kit.jersey, isGkKit };
     visual.kitColor = new THREE.Color(kit.sleeve || kit.jersey);
     visual.partColors = {

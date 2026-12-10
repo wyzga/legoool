@@ -1060,6 +1060,7 @@ async function bootstrap() {
       matchHud?.clearSavedClips?.();
       // ZMIANY W PRZERWIE: the rematch kicks off with the starting six, so the changed men are rebuilt
       if (halftimeChanged && lastMatchConfig) world.spawnMatchTeams(lastMatchConfig.redSquad, lastMatchConfig.blueSquad);
+      else world.resetKitDirt?.(); // BRUDNE STROJE: the rematch starts in clean kits
       halftimeChanged = false;
       matchHud.resetMatchUi();
       matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');

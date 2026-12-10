@@ -9,6 +9,9 @@ import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender, OBJECT_BLUR_TUNING } from './postfx.js';
 import { PitchMarks } from './pitchMarks.js';
+import { KitDirt } from '../game/kitDirt.js';
+import { richFxOn, setRichFxRuntimeOff } from './richFx.js';
+
 import { ControlMarker } from './controlMarker.js';
 import { PitchReflection, PITCH_REFLECTION, tagReflected } from './pitchReflection.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
@@ -23,6 +26,9 @@ import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { PlayCues } from './playCues.js';
 import { BallContactDirector, VolleyRing } from './ballContact.js';
 import { BodyLanguage } from './bodyLanguage.js';
+
+// phases in which the men can pick up dirt (game/kitDirt.js): play, and the restarts a foul / fall leads into
+const LIVE_DIRT_PHASES = new Set(['playing', 'set_piece', 'kickoff']);
 
 // |z| (towards the camera side) beyond which a cinematic camera is inside the cut stand (rows start ~25)
 const CUTAWAY_CAMERA_Z = 24;
@@ -144,6 +150,9 @@ export class LegoNightWorld {
     this.volleyRingLead = 0;
     this.volleyRingTeam = null; // online: this device's side only
 
+    // BRUDNE STROJE: mud / grass / snow each man picks up (game/kitDirt.js; scene/kitDirtFx.js draws it)
+    this.kitDirt = new KitDirt();
+
     // Maps for fast 1-to-1 sync regardless of exact player id format
     this.playerVisuals = [];
     this.playerById = new Map();
@@ -232,6 +241,11 @@ export class LegoNightWorld {
 
   spawnMatchTeams(redSquad = [], blueSquad = []) {
     this._clearPlayers();
+    // a new match: every kit clean
+    this.kitDirt.reset([
+      ...redSquad.map((data, slot) => ({ id: `red_${slot}`, data })),
+      ...blueSquad.map((data, slot) => ({ id: `blue_${slot}`, data })),
+    ]);
     this._lastGoalKey = null;
     this.ballContact.reset();
     this.pyro.reset();
@@ -271,6 +285,12 @@ export class LegoNightWorld {
     this._prewarmPrograms();
   }
 
+  /** BRUDNE STROJE: every kit clean again (a rematch on the same minifigs; spawnMatchTeams does it itself). */
+  resetKitDirt() {
+    this.kitDirt.reset(this.playerVisuals.map((v) => ({ id: v.id, data: v.playerData ?? null })));
+    for (const v of this.playerVisuals) v.setKitDirt?.(this.kitDirt.levels(v.id));
+  }
+
   /**
    * ZMIANY W PRZERWIE (game/halftimeSubs.js): the man in slot `slot` of `team` changed. His minifig is
    * rebuilt (the kit carries his name and number) where the old one stood; the next syncState moves it.
@@ -279,6 +299,9 @@ export class LegoNightWorld {
     const id = `${team}_${slot}`;
     const old = this.playerById.get(id);
     const visual = this.playerFactory.createPlayerVisual({ id, team, slot, isGK: slot === 0, playerData });
+    // BRUDNE STROJE: a man off the bench comes on in a clean kit (two men who swapped keep their own dirt)
+    this.kitDirt.replace(id, playerData);
+    visual.setKitDirt?.(this.kitDirt.levels(id));
     if (old) {
       visual.root.position.copy(old.root.position);
       visual.root.rotation.copy(old.root.rotation);
@@ -416,6 +439,8 @@ export class LegoNightWorld {
             yawConvention: this.yawConvention,
             match: matchState,
           });
+          // BRUDNE STROJE: his kit's dirt (a no-op until his quantized levels change)
+          if (visual.kitDirt) visual.setKitDirt(this.kitDirt.levels(pState.id));
           // a boot dug in (hard cut, sudden stop, first step): turf flies the way he was going
           const plant = visual.plantFx;
           // rain: a running boot that lands flicks up droplets and a ring on the water (footSplash.js)
@@ -498,6 +523,11 @@ export class LegoNightWorld {
       // slide streaks, wear and snow tracks (the live match only: a replay leaves nothing new)
       if (this.pitchMarks && !matchState.paused && !this.hideDecor && matchState.phase === 'playing') {
         this.pitchMarks.update(matchState, step, this.weather.pitchEnv());
+      }
+      // BRUDNE STROJE: slides, dives, falls, running in the rain / snow (live play only: a replay adds nothing;
+      // offline and online alike, from the snapshot). Read by the figures from the next frame. Strong devices only.
+      if (richFxOn() && !matchState.paused && !this.hideDecor && !matchState.replay && LIVE_DIRT_PHASES.has(matchState.phase)) {
+        this.kitDirt.update(matchState, step, this.weather.pitchEnv());
       }
       // (a dry pitch closes its scuffs up again, through stoppages too)
       if (this.pitchMarks && !matchState.paused) this.pitchMarks.settle(step, this.weather.pitchEnv());
@@ -970,6 +1000,12 @@ export class LegoNightWorld {
     if (this.lightShow?.enabled) {
       this.lightShow.setEnabled(false); // (a strong device's extra)
       notes.push('light show off');
+    }
+    if (richFxOn()) {
+      // BRUDNE STROJE and the radar's ribbon (richFx.js): strong-device extras, off from here on
+      setRichFxRuntimeOff();
+      for (const v of this.playerVisuals || []) v.kitDirt?.disable();
+      notes.push('kit dirt / shot ribbon off');
     }
     setKlocuchDetail(0.5); // figures built from now on (the next match)
     if (!getKlocuchKitAtlas()) {

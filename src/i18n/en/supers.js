@@ -114,6 +114,11 @@ export default {
   '{name} — powtórka': '{name} — replay',
   Rozbieg: 'Run-up',
   'Przez mur': 'Through the wall',
+  // RADAR STRZAŁU (game/shotRadar.js: the replay strip, the clips)
+  'Radar strzału': 'Shot radar',
+  'Rzut karny': 'Penalty',
+  Podkręcony: 'Curled',
+  'NOWY REKORD!': 'NEW RECORD!',
 
   // play cues (ui/playCuesHud.js)
   Klepka: 'One-two',

@@ -349,7 +349,7 @@ export class HighlightReel {
         own: Boolean(goal.isOwnGoal),
         score: { ...(tape?.score || goal.score || run.score) },
         names: { red: TEAM_NAMES.red.full, blue: TEAM_NAMES.blue.full },
-      });
+      }, this.replay?.radar && this.replay.radarK > 0 ? { radar: this.replay.radar, k: this.replay.radarK } : null); // (RADAR STRZAŁU strip)
     }
     this._progressBar(g, cv.width, cv.height);
   }

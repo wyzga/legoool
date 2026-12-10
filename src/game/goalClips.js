@@ -10,8 +10,11 @@
 // super shot) have no replay of their own: the cutscene is the replay. So the cutscene itself is recorded
 // live, from its first frame to the end of the goal (paused with the game), and becomes that goal's
 // clip; a cutscene with no goal leaves nothing. The match reel (highlightReel.js) plays such clips too.
+// RADAR STRZAŁU: while the replay shows its strip (replay.js radar / radarK), the clip draws the same one over
+// the scorer's line (drawRadarStrip; the reel uses it too).
 import { TEAM_NAMES, getSurname, getShirtNumber } from '../ui/playerHelpers.js';
 import { t } from '../i18n.js';
+import { radarParts } from './shotRadar.js';
 
 export const CLIP_TUNING = Object.freeze({
   WIDTH: 1280, // the clip's width (height from the screen's aspect, even)
@@ -50,6 +53,72 @@ function pickMime() {
 export function clipSharesFile() {
   if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') return false;
   return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+}
+
+/**
+ * RADAR STRZAŁU in a clip / the match reel: a TV strip above the scorer's line — a red "RADAR STRZAŁU" tab,
+ * the pieces ("Wolej • 96 km/h • 14,2 m", the speed large) on navy, and a gold "NOWY REKORD!" when the goal
+ * beat the device's fastest. k = 0..1: slides in from the left and fades with the replay's strip.
+ */
+export function drawRadarStrip(g, W, H, radar, k = 1) {
+  const parts = radarParts(radar);
+  if (!parts.length || !(k > 0)) return;
+  const s = H / 720;
+  const e = 1 - Math.pow(1 - Math.min(1, k), 3);
+  const font = (px, w = 900, style = 'italic') => `${style} ${w} ${Math.round(px * s)}px Archivo, "Arial Narrow", sans-serif`;
+  g.save();
+  if ('fontStretch' in g) g.fontStretch = 'condensed';
+  g.globalAlpha = e;
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  const x0 = 28 * s - (1 - e) * 40 * s;
+  const h = 40 * s;
+  const y0 = H - 92 * s - 12 * s - h;
+  const kicker = t('Radar strzału').toUpperCase();
+  g.font = font(15, 800);
+  const wK = g.measureText(kicker).width + 24 * s;
+  // the pieces' widths
+  const gap = 12 * s;
+  const dotW = 14 * s;
+  let wP = 18 * s;
+  const sized = parts.map((p, i) => {
+    g.font = p.main ? font(27) : font(21, 800);
+    const w = g.measureText(p.text).width;
+    wP += w + (i ? dotW + gap : 0);
+    return { ...p, w };
+  });
+  wP += 18 * s;
+  g.fillStyle = '#c8102e';
+  g.fillRect(x0, y0, wK, h);
+  g.fillStyle = 'rgba(4, 12, 29, 0.88)';
+  g.fillRect(x0 + wK, y0, wP, h);
+  g.fillStyle = '#ffffff';
+  g.font = font(15, 800);
+  g.fillText(kicker, x0 + 12 * s, y0 + h / 2 + 1 * s);
+  let x = x0 + wK + 18 * s;
+  sized.forEach((p, i) => {
+    if (i) {
+      g.fillStyle = '#ff4a5f';
+      g.font = font(20, 800, 'normal');
+      g.fillText('•', x + (dotW - 8 * s) / 2, y0 + h / 2 + 1 * s);
+      x += dotW + gap / 2;
+    }
+    g.fillStyle = p.main ? '#ffffff' : '#c9d4e8';
+    g.font = p.main ? font(27) : font(21, 800);
+    g.fillText(p.text, x, y0 + h / 2 + 1 * s);
+    x += p.w + (i < sized.length - 1 ? gap / 2 : 0);
+  });
+  if (radar.record) {
+    const rec = t('NOWY REKORD!');
+    g.font = font(17);
+    const wR = g.measureText(rec).width + 24 * s;
+    const rx = x0 + wK + wP;
+    g.fillStyle = '#ffd23f';
+    g.fillRect(rx, y0, wR, h);
+    g.fillStyle = '#06142e';
+    g.fillText(rec, rx + 12 * s, y0 + h / 2 + 1 * s);
+  }
+  g.restore();
 }
 
 const slug = (s) =>
@@ -104,6 +173,7 @@ export class GoalClips {
    */
   frame(replay, { cine = false, paused = false } = {}) {
     const on = Boolean(replay && (replay.phase === 'play' || replay.phase === 'out'));
+    this._replay = on ? replay : null; // (its radar strip goes into the clip)
     if (this.rec?.live) {
       if (this._liveStep(cine, paused, on)) return;
     }
@@ -283,7 +353,8 @@ export class GoalClips {
     } catch {
       return;
     }
-    this._overlay(g, c.width, c.height, r.clip);
+    const rp = r.live ? null : this._replay;
+    this._overlay(g, c.width, c.height, r.clip, rp?.radar && rp.radarK > 0 ? { radar: rp.radar, k: rp.radarK } : null);
     try {
       r.video?.requestFrame?.();
     } catch {
@@ -291,8 +362,11 @@ export class GoalClips {
     }
   }
 
-  /** Score bug top left, the scorer bottom left, the game's name and address bottom right. */
-  _overlay(g, W, H, clip) {
+  /**
+   * Score bug top left, the scorer bottom left, the game's name and address bottom right; radar = { radar, k }
+   * (RADAR STRZAŁU: the strip over the scorer's line, k = its fade 0..1) or null.
+   */
+  _overlay(g, W, H, clip, radar = null) {
     if (!clip) return;
     if (clip.live && !clip.scored) {
       // a cutscene before its goal: only the score bug and the game's name
@@ -352,6 +426,7 @@ export class GoalClips {
     g.fillText(line, x0 + wTag + 17 * s, by + 27 * s);
     this._site(g, W, H, s, font);
     g.restore();
+    if (radar?.radar && radar.k > 0) drawRadarStrip(g, W, H, radar.radar, radar.k);
   }
 
   /** The game and where to play it, bottom right. */

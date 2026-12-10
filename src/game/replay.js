@@ -61,6 +61,12 @@
 // timeScale; handlePauseRequest(); cancel(); dispose(); fkShots() -> the super shot instances whose
 // free kicks are replayed. world.js: world.hideDecor hides rings / tags.
 //
+// RADAR STRZAŁU (shotRadar.js): when a goal's replay is about to start, its strike is read back from these frames
+// (ballFrames): km/h, metres, the kind of finish, the arc. An ordinary goal replay shows it as a strip at the
+// bottom once the slow-motion angle reaches the strike, and every angle draws the arc as a ribbon on the pitch
+// as the ball flies (scene/shotRibbon.js); the video clip / match reel draw the same strip (radarK, radar).
+// The fastest goal of a human side is kept on the device ("Najszybsza bomba"); beating it says so on the strip.
+//
 // Debug (?debug=1): window.__replay — status(), skip(), setEnabled(bool).
 import * as THREE from 'three';
 import '../ui/replay.css';
@@ -72,6 +78,10 @@ import { fkRunLimbs, strikeLimbs, followThroughLimbs } from './superFreeKickCore
 import { SUPER_TUNING, poseKeeperKnock } from './superShot.js';
 import { t } from '../i18n.js';
 import { REPLAY_CAMERAS, replayAngle } from '../scene/camera.js';
+import { analyzeShot, radarParts, submitFastestGoal } from './shotRadar.js';
+import { ShotRibbon } from '../scene/shotRibbon.js';
+import { richFxOn } from '../scene/richFx.js';
+import { getSurname } from '../ui/playerHelpers.js';
 
 export const REPLAY_TUNING = Object.freeze({
   BUFFER_SEC: 6.5, // game time kept in the ring buffer
@@ -342,8 +352,16 @@ export class SnapshotRecorder {
     };
     this.slots = {
       ballX: find(b, m.length, 'pos', 'x'),
+      ballVX: find(b, m.length, 'vel', 'x'),
+      ballCurve: find(b, m.length, 'curve', null),
       ballShot: find(b, m.length, 'shotInFlight', null),
       phase: find(m, 0, 'phase', null),
+      spType: find(m, 0, 'setPieceType', null),
+      // per player (offset inside a player's group)
+      pX: p.findIndex((e) => e.key === 'pos' && e.sub === 'x'),
+      pZ: p.findIndex((e) => e.key === 'pos' && e.sub === 'z'),
+      pGK: p.findIndex((e) => e.key === 'isGK' && e.sub == null),
+      pHidden: p.findIndex((e) => e.key === 'hidden' && e.sub == null),
     };
   }
 
@@ -619,6 +637,56 @@ export class SnapshotRecorder {
     return -1;
   }
 
+  /**
+   * RADAR STRZAŁU: the ball every frame from t0 to t1 ({ t, x, y, z, vx, vy, vz, curve, shot, sp, near, nearGK }:
+   * sp = the set piece being taken, near = the nearest man's distance across the ground, nearGK = he is a keeper).
+   */
+  ballFrames(t0 = -Infinity, t1 = Infinity) {
+    const out = [];
+    const sl = this.slots;
+    const s = this.schema;
+    if (!this.count || !s || !sl || sl.ballX < 0) return out;
+    const num = (base, slot) => (slot >= 0 && this.tags[base + slot] === TAG_NUM ? this.vals[base + slot] : 0);
+    const pl = s.p.length;
+    for (let l = 0; l < this.count; l++) {
+      const ph = this._phys(l);
+      const t = this.times[ph];
+      if (t < t0 || t > t1) continue;
+      const base = ph * this.stride;
+      const x = num(base, sl.ballX);
+      const z = num(base, sl.ballX + 2);
+      let near = Infinity;
+      let nearGK = false;
+      if (sl.pX >= 0 && sl.pZ >= 0) {
+        for (let i = 0; i < s.nP; i++) {
+          const pb = base + s.pOff + i * pl;
+          if (sl.pHidden >= 0 && this.tags[pb + sl.pHidden] === TAG_TRUE) continue;
+          const d = Math.hypot(num(pb, sl.pX) - x, num(pb, sl.pZ) - z);
+          if (d < near) {
+            near = d;
+            nearGK = sl.pGK >= 0 && this.tags[pb + sl.pGK] === TAG_TRUE;
+          }
+        }
+      }
+      const sp = sl.spType >= 0 ? this._dec(base + sl.spType) : null;
+      out.push({
+        t,
+        x,
+        y: num(base, sl.ballX + 1),
+        z,
+        vx: num(base, sl.ballVX),
+        vy: sl.ballVX >= 0 ? num(base, sl.ballVX + 1) : 0,
+        vz: sl.ballVX >= 0 ? num(base, sl.ballVX + 2) : 0,
+        curve: num(base, sl.ballCurve),
+        shot: sl.ballShot >= 0 && this.tags[base + sl.ballShot] === TAG_TRUE,
+        sp: typeof sp === 'string' ? sp : null,
+        near,
+        nearGK,
+      });
+    }
+    return out;
+  }
+
   /** Game time of the last rising edge of ball.shotInFlight before tEnd (or -1). */
   lastShotStart(tEnd) {
     const slot = this.slots?.ballShot ?? -1;
@@ -654,6 +722,11 @@ class ReplayHud {
         <span>${t('Pomiń')}</span><span class="replay-skip-arrow" aria-hidden="true">▶▶</span>
         <span class="replay-skip-keys" aria-hidden="true"></span>
       </button>
+      <div class="replay-radar" aria-live="polite">
+        <span class="replay-radar-kicker">${t('Radar strzału')}</span>
+        <span class="replay-radar-line"></span>
+        <span class="replay-radar-record">${t('NOWY REKORD!')}</span>
+      </div>
       <button type="button" class="replay-cam" data-replay-cam aria-label="${t('Zmień kamerę powtórki')}">
         ${icon('camera')}<span class="replay-cam-text"><span class="replay-cam-kicker">${t('Kamera')}</span><span class="replay-cam-label"></span></span>
         <span class="replay-cam-keys" aria-hidden="true"></span>
@@ -672,6 +745,9 @@ class ReplayHud {
     this.camBtn = this.root.querySelector('.replay-cam');
     this.camLabelEl = this.root.querySelector('.replay-cam-label');
     this.camKeysEl = this.root.querySelector('.replay-cam-keys');
+    this.radarEl = this.root.querySelector('.replay-radar');
+    this.radarLineEl = this.root.querySelector('.replay-radar-line');
+    this._radarOn = false;
     this._progress = -1;
     this._wipeOn = false;
 
@@ -750,6 +826,34 @@ class ReplayHud {
     else delete this.root.dataset.kind;
   }
 
+  /** RADAR STRZAŁU: the strip's pieces (shotRadar.js radarParts) and the record badge; null = none. */
+  setRadar(parts, record = false) {
+    const el = this.radarLineEl;
+    el.textContent = '';
+    (parts || []).forEach((part, i) => {
+      if (i) {
+        const dot = document.createElement('i');
+        dot.className = 'replay-radar-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        dot.textContent = '•';
+        el.appendChild(dot);
+      }
+      const span = document.createElement('span');
+      span.className = part.main ? 'replay-radar-main' : 'replay-radar-part';
+      span.textContent = part.text;
+      el.appendChild(span);
+    });
+    this.radarEl.classList.toggle('is-record', Boolean(record));
+    this.showRadar(false);
+  }
+
+  showRadar(on) {
+    on = Boolean(on);
+    if (on === this._radarOn) return;
+    this._radarOn = on;
+    this.radarEl.classList.toggle('is-on', on);
+  }
+
   setProgress(p) {
     const v = Math.round(clamp(p, 0, 1) * 200) / 200;
     if (v === this._progress) return;
@@ -760,6 +864,7 @@ class ReplayHud {
   hide() {
     this.root.classList.remove('is-on');
     document.body.classList.remove('replay-on');
+    this.showRadar(false);
   }
 
   /** Wipe position w in [0, 1]: 0 = off screen left, 0.5 = last band covers the screen, 1 = gone right. */
@@ -842,6 +947,15 @@ export class GoalReplay {
     this.onStart = onStart;
     this.enabled = readEnabled();
     this.rec = new SnapshotRecorder();
+    // RADAR STRZAŁU: the numbers of the goal on screen (shotRadar.js) and its arc on the pitch (shotRibbon.js)
+    this.radar = null; // the radar of the replay playing now (null: none / a hiper or free kick replay)
+    this.radarK = 0; // the strip's visibility 0..1 (goalClips.js / highlightReel.js draw it with this)
+    this.ribbon = null; // strong devices only (scene/richFx.js); the strip shows everywhere
+    try {
+      if (world?.matchGroup && richFxOn()) this.ribbon = new ShotRibbon(world.matchGroup);
+    } catch {
+      this.ribbon = null; // (no ribbon: the strip still shows)
+    }
     this.hud = new ReplayHud({
       hudRoot,
       onSkip: () => this.skip(),
@@ -911,6 +1025,7 @@ export class GoalReplay {
       buffered: +(this.rec.newest - this.rec.oldest).toFixed(2),
       frames: this.rec.count,
       goal: this.goal ? { t: +this.goal.t.toFixed(2), cinematic: this.goal.cinematic, hyper: this.goal.hyper } : null,
+      radar: this.radar ? { kmh: this.radar.kmh, meters: this.radar.meters, kind: this.radar.kind, curled: this.radar.curled, record: this.radar.record, k: +this.radarK.toFixed(2) } : null,
       replays: this.replays,
       hyper: this.hy ? { kind: this.hy.clip.kind, tS: +this.hy.tS.toFixed(3), tg: +this.hy.tg.toFixed(3), stage: this._hyF[0], u: +this._hyF[1].toFixed(3), post: +this._hyF[3].toFixed(3), posed: this._hyPosed } : null,
       hyperClip: this._hyClip ? { seq: this._hyClip.seq, kind: this._hyClip.kind } : null,
@@ -1048,6 +1163,7 @@ export class GoalReplay {
       // the goal phase ends this frame: replay instead (or let it go)
       const goal = this.goal;
       this.goal = null;
+      this._measureGoal(goal); // (before the tape: it keeps the radar for the clip at full time)
       this._keepTape(goal);
       if (!this.enabled) return false;
       // a hyper shot goal: its own replay (the hyper shot idles in its outro until the kickoff)
@@ -1143,6 +1259,7 @@ export class GoalReplay {
       this._fkSnap = snap;
     }
     this._updateCamera(frameDt);
+    this._updateRadar(frameDt);
     if (this.engine?.paused) this.timeScale = 0;
     if (this.hy) this._updateHyperView(snap, frameDt);
     if (this.fk) this._updateFkView(snap, frameDt);
@@ -1155,6 +1272,7 @@ export class GoalReplay {
   _plan(goal) {
     this.hy = null;
     this.fk = null;
+    this.radar = goal?.radar || null;
     const rec = this.rec;
     if (rec.count < 4) return false;
     const tg = Math.min(goal.t, rec.newest);
@@ -1194,6 +1312,7 @@ export class GoalReplay {
   _planHyper(goal) {
     this.hy = null;
     this.fk = null;
+    this.radar = null;
     const rec = this.rec;
     const clip = this._hyClip;
     if (!clip || rec.count < 4) return false;
@@ -1252,6 +1371,7 @@ export class GoalReplay {
   _planFk(goal) {
     this.hy = null;
     this.fk = null;
+    this.radar = null;
     const rec = this.rec;
     const clip = this._fkClip;
     const ss = clip?.ss;
@@ -1385,6 +1505,7 @@ export class GoalReplay {
     } else {
       this.hud.setTitle(t('Powtórka'));
     }
+    this._radarStart();
     this.hud.show(this.engine?.input);
     this.hud.setCamera(this.camMode, this.canPickCamera);
     this._consumeActions();
@@ -1474,11 +1595,89 @@ export class GoalReplay {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // RADAR STRZAŁU
+  // -------------------------------------------------------------------------
+  /**
+   * The goal phase ends: read the strike back from the frames (an ordinary goal; the super shots / hiper /
+   * free kick goals have their own cinematics) and hold it against the device's record.
+   */
+  _measureGoal(goal) {
+    if (!goal || goal.radar !== undefined) return;
+    goal.radar = null;
+    if (goal.fk || goal.hyper || goal.cinematic || this.rec.count < 4) return;
+    try {
+      const rec = this.rec;
+      const tg = Math.min(goal.t, rec.newest);
+      const sign = Math.sign(rec.ballAt(tg, this._v).x) || 0;
+      const radar = analyzeShot(rec.ballFrames(tg - T.BUFFER_SEC, tg + 0.5), {
+        goalT: tg,
+        sign,
+        maxPoints: this.ribbon?.maxPoints,
+      });
+      if (!radar) return;
+      const e = this.engine;
+      const scorer = e?.scorers?.[e.scorers.length - 1] || null;
+      radar.name = scorer?.player ? getSurname(scorer.player) : '';
+      radar.team = scorer?.team || null;
+      radar.record = false;
+      // "Najszybsza bomba": a human side's goal (not an own goal) beating the device's fastest
+      const human = typeof e?.isHumanTeam === 'function' ? e.isHumanTeam(scorer?.team) : true;
+      if (scorer && !scorer.isOwnGoal && human) radar.record = submitFastestGoal(radar, radar.name).isNew;
+      goal.radar = radar;
+    } catch (err) {
+      console.warn('[replay] radar:', err);
+    }
+  }
+
+  /** Under the cut-in wipe: the strip's text and the ribbon's arc for this replay. */
+  _radarStart() {
+    const r = this.radar;
+    this.radarK = 0;
+    if (this.ribbon && !richFxOn()) {
+      // the frame rate did not hold up (world.js _applyRuntimeLowEnd): no ribbon from here on
+      this.ribbon.dispose();
+      this.ribbon = null;
+    }
+    if (r) {
+      this.hud.setRadar(radarParts(r), r.record);
+      this.ribbon?.setPoints(r.points);
+    } else {
+      this.hud.setRadar(null);
+      this.ribbon?.clear();
+    }
+  }
+
+  /** Every replay frame: the ribbon grows with the ball; the strip shows on the slow-motion angle from the strike. */
+  _updateRadar(dt) {
+    const r = this.radar;
+    const s = this.shots[this.shotIdx];
+    if (!r || !s) {
+      this.ribbon?.update(this.head, false, dt);
+      this.hud.showRadar(false);
+      this.radarK = 0;
+      return;
+    }
+    this.ribbon?.update(this.head, true, dt);
+    const slow = s.id === 'reverse' || this.shotIdx === this.shots.length - 1;
+    const on = slow && this.head >= r.t0 - 0.02;
+    this.hud.showRadar(on);
+    this.radarK = on ? Math.min(1, this.radarK + dt / 0.3) : Math.max(0, this.radarK - dt / 0.2);
+  }
+
+  _radarEnd() {
+    this.ribbon?.hide();
+    this.hud.showRadar(false);
+    this.radarK = 0;
+    this.radar = null;
+  }
+
   /** Back to the live match (under the wipe); the engine runs again from the next update. */
   _restore() {
     const w = this.world;
     this._undressTape();
     w.hideDecor = false;
+    this._radarEnd();
     w.cameraController?.setCinematic(null);
     w.postfx?.setFocus(null);
     w.postfx?.setGrade(null, { rate: 8 });
@@ -2224,6 +2423,7 @@ export class GoalReplay {
       this._endFk();
     }
     this.hud.setWipe(1);
+    this._radarEnd();
     this.phase = 'idle';
     this.t = 0;
     this.timeScale = 1;
@@ -2296,6 +2496,8 @@ export class GoalReplay {
   dispose() {
     this.cancel();
     window.removeEventListener('keydown', this._onKeyDown, true);
+    this.ribbon?.dispose();
+    this.ribbon = null;
     this.hud.dispose();
     if (window.__replay === this) delete window.__replay;
   }

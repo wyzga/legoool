@@ -409,6 +409,165 @@ body.replay-on .goal-banner {
   }
 }
 
+/* --- RADAR STRZAŁU (game/shotRadar.js): the strike's numbers, bottom centre, on the slow-motion angle --- */
+.replay-radar {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(20px, 5.4vh, 46px);
+  display: flex;
+  align-items: stretch;
+  height: 40px;
+  max-width: calc(100vw - 32px);
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.45));
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  transition: opacity 0.22s ease, transform 0.36s var(--ease-out, ease-out);
+  white-space: nowrap;
+}
+
+.replay-radar.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.replay-radar-kicker,
+.replay-radar-line,
+.replay-radar-record {
+  display: flex;
+  align-items: center;
+  font-stretch: 68%;
+  font-style: italic;
+  text-transform: uppercase;
+}
+
+.replay-radar-kicker {
+  padding: 0 12px 0 16px;
+  background: var(--red, #c8102e);
+  color: var(--white, #fff);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  clip-path: polygon(var(--cut, 12px) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.replay-radar-line {
+  gap: 10px;
+  padding: 0 18px 0 16px;
+  background: rgba(4, 12, 29, 0.9);
+  color: var(--text-2, #c9d4e8);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+}
+
+.replay-radar-main {
+  color: var(--white, #fff);
+  font-size: 25px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-radar-dot {
+  color: #ff4a5f;
+  font-style: normal;
+}
+
+/* "Najszybsza bomba": the device's fastest goal was just beaten */
+.replay-radar-record {
+  display: none;
+  padding: 0 18px 0 12px;
+  background: #ffd23f;
+  color: var(--ink-900, #06142e);
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
+}
+
+.replay-radar.is-record .replay-radar-record {
+  display: flex;
+}
+
+.replay-radar.is-record.is-on .replay-radar-record {
+  animation: replay-radar-record 0.9s var(--ease-out, ease-out) 0.25s both;
+}
+
+@keyframes replay-radar-record {
+  0% {
+    transform: scale(0.6);
+    filter: brightness(2);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: none;
+    filter: none;
+  }
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  .replay-radar {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 40px);
+    height: 30px;
+  }
+
+  .replay-radar-kicker {
+    display: none;
+  }
+
+  .replay-radar-line {
+    gap: 7px;
+    padding: 0 12px 0 14px;
+    font-size: 13px;
+    clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%);
+  }
+
+  .replay-radar-main {
+    font-size: 18px;
+  }
+
+  .replay-radar-record {
+    padding: 0 14px 0 10px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .replay-radar {
+    max-width: calc(100vw - 16px);
+    height: 28px;
+  }
+
+  .replay-radar-line {
+    gap: 5px;
+    padding: 0 9px 0 12px;
+    font-size: 11px;
+  }
+
+  .replay-radar-main {
+    font-size: 15px;
+  }
+
+  .replay-radar-record {
+    padding: 0 11px 0 7px;
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .replay-radar {
+    transition: opacity 0.2s ease;
+    transform: translate(-50%, 0);
+  }
+
+  .replay-radar.is-record.is-on .replay-radar-record {
+    animation: none;
+  }
+}
+
 /* --- SKRÓT MECZU (game/highlightReel.js): the reel's title cards, shown as they are recorded --- */
 .reel-stage {
   position: fixed;

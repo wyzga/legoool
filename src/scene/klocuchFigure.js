@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { richFxTier } from './richFx.js';
 
 /*
  * "Klocuch" - the game's own block-figure (replacement for the minifig-style body).
@@ -259,7 +260,7 @@ function createKitAtlas(scale, like, maxAnisotropy) {
   material.vertexColors = true;
   material.roughness = 1;
   material.onBeforeCompile = patchVertexRoughness;
-  material.customProgramCacheKey = () => 'klocuchVertexColor|wx1';
+  material.customProgramCacheKey = () => `klocuchVertexColor|wx1${richFxTier() ? '|kd' : ''}`;
   material.addEventListener('dispose', () => tex.dispose());
   const px = {};
   for (const [slot, [x, y, w, h]] of Object.entries(KIT_ATLAS_SLOTS)) {
@@ -1691,15 +1692,91 @@ if (uKfWet > 0.001 || uKfSnow > 0.001) {
   }
 }`;
 
-/** onBeforeCompile of every figure material: the weather term above (shared uniforms). */
+// ---------------------------------------------------------------- a dirty kit (game/kitDirt.js)
+// Mud, grass burns and packed snow on one man's kit, from his own levels (scene/kitDirtFx.js sets them;
+// a figure without any reads the shared zero set). Placed in the figure's rest pose (the skinned meshes'
+// own space), so a stain stays on the knee it was made on however he moves. Blocky patches in a grid
+// about a stud across: knees and shins first, the shorts' sides, then (upper: dives, falls) the shirt's
+// sides and the arms; the shirt's back (name and number) and the face stay clean. Same program for every
+// figure (the term is skipped by a uniform branch), so nothing recompiles mid-match. Compiled in on strong
+// devices only (richFx.js richFxTier): the weak tier's figure shader has no dirt term at all.
+export const KLOCUCH_DIRT_NONE = {
+  uKdLv: { value: new THREE.Vector4(0, 0, 0, 0) }, // mud, grass, snow, upper
+  uKdDim: { value: new THREE.Vector4(0.37, 0.64, 1.42, 0.41) }, // kneeY, hipY, torsoTopY, torso half width
+  uKdMisc: { value: new THREE.Vector4(0, 0, 1, 0) }, // wet mud 0..1, seed, detail (1 = speckles too), -
+};
+const KF_DIRT_FRAG_PARS = /* glsl */ `
+uniform vec4 uKdLv;
+uniform vec4 uKdDim;
+uniform vec4 uKdMisc;
+float kdBlocks(vec3 p, float cell, float scale, float salt) {
+  return kfNoise(floor(p / cell) * cell * scale + vec3(salt + uKdMisc.y));
+}
+float kdMask(float n, float cover) {
+  // stretch the value noise (mostly 0.2..0.8) so cover 0..1 really spans none..most
+  float s = clamp((n - 0.22) / 0.56, 0.0, 1.0);
+  return smoothstep(1.0 - cover, 1.0 - cover + 0.05, s);
+}`;
+const KF_DIRT_FRAG = /* glsl */ `
+if (uKdLv.x + uKdLv.y + uKdLv.z > 0.003) {
+  vec3 kp = vKfP;
+  vec3 kn = normalize(vKfN);
+  float ky = kp.y;
+  float kHead = step(uKdDim.z + 0.01, ky);
+  float kSideArm = smoothstep(uKdDim.w + 0.03, uKdDim.w + 0.08, abs(kp.x)) * step(uKdDim.y, ky) * (1.0 - kHead);
+  // the sleeves only (the bare forearms and the hands stay clean)
+  float kArm = kSideArm * smoothstep(uKdDim.z - 0.46, uKdDim.z - 0.38, ky);
+  float kTorso = step(uKdDim.y + 0.04, ky) * (1.0 - kHead) * (1.0 - kSideArm);
+  float kLegs = 1.0 - smoothstep(uKdDim.y - 0.04, uKdDim.y + 0.06, ky);
+  float kShin = 1.0 - smoothstep(uKdDim.x - 0.02, uKdDim.x + 0.1, ky);
+  float kd = (ky - uKdDim.x) / 0.1;
+  float kKnee = exp(-kd * kd) * smoothstep(-0.25, 0.45, kn.z);
+  float kBack = smoothstep(-0.12, -0.5, kn.z); // the shirt's back: name and number
+  float kSide = smoothstep(0.3, 0.8, abs(kn.x));
+  float up = uKdLv.w;
+  // where each kind sits, then how much of that area it covers (capped: the kit's colours stay readable)
+  float wMud = kShin + kLegs * (0.45 + 0.25 * kSide) + (kTorso * (0.25 + 0.4 * kSide) * (1.0 - 0.92 * kBack) + kArm * 0.75) * up;
+  float wGrass = kKnee + kLegs * kSide * 0.75 + kShin * 0.3 + (kTorso * kSide * 0.6 * (1.0 - kBack) + kArm * 0.85) * up;
+  float capT = mix(0.62, 0.3, kTorso) * (1.0 - 0.85 * kBack * kTorso);
+  float nM = kdBlocks(kp, 0.045, 5.0, 3.1) * 0.7 + kdBlocks(kp, 0.045, 13.0, 9.7) * 0.3;
+  float nG = kdBlocks(kp, 0.045, 6.0, 21.3) * 0.75 + kdBlocks(kp, 0.045, 15.0, 4.2) * 0.25;
+  float mM = kdMask(nM, min(capT, uKdLv.x * wMud * 0.7));
+  float mG = kdMask(nG, min(capT, uKdLv.y * wGrass * 0.7)) * (1.0 - 0.6 * mM);
+  if (uKdMisc.z > 0.5) {
+    // flicked-up speckles on the socks and the shorts (the wet mud)
+    float sp = kfHash(floor(kp / 0.028) + vec3(uKdMisc.y));
+    mM = max(mM, step(1.0 - 0.16 * uKdLv.x * uKdMisc.x, sp) * kLegs * (1.0 - kKnee));
+  }
+  vec3 mudCol = mix(vec3(0.26, 0.16, 0.078), vec3(0.062, 0.028, 0.011), uKdMisc.x);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.19, 0.022), mG * 0.74);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mudCol, mM * mix(0.72, 0.86, uKdMisc.x));
+  roughnessFactor = mix(roughnessFactor, mix(0.82, 0.32, uKdMisc.x), max(mM, mG * 0.55));
+  if (uKdLv.z > 0.003) {
+    // his snow: packed on the boots / shins / knees, dusted over whatever faces up (hair, shoulders, arms)
+    vec3 kdNw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    float nS = kdBlocks(kp, 0.04, 7.0, 13.7);
+    float topS = smoothstep(0.45, 0.8, kdNw.y + (nS - 0.5) * 0.6) * min(1.0, uKdLv.z * 1.3) * (1.0 - kBack * kTorso * 0.7);
+    float packS = kdMask(nS, min(0.6, uKdLv.z * (kShin + kKnee * 0.8 + kLegs * 0.25) * 0.75));
+    float mS = clamp(max(topS * 0.9, packS * 0.85), 0.0, 1.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96), mS);
+    roughnessFactor = mix(roughnessFactor, 0.78, mS);
+  }
+}`;
+
+/**
+ * onBeforeCompile of every figure material: the weather term above (shared uniforms) + his dirt (his own).
+ * The dirt term is compiled in on strong devices only (richFx.js): weak ones never pay for it.
+ */
 function patchKlocuchWeather(sh) {
+  const dirt = richFxTier();
   Object.assign(sh.uniforms, KLOCUCH_WEATHER);
+  if (dirt) Object.assign(sh.uniforms, this?.userData?.kitDirt || KLOCUCH_DIRT_NONE);
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>\n${KF_WX_VERT}`)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvKfP = position;\n\tvKfN = normal;');
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', `#include <common>\n${KF_WX_FRAG_PARS}`)
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${KF_WX_FRAG}`);
+    .replace('#include <common>', `#include <common>\n${KF_WX_FRAG_PARS}${dirt ? `\n${KF_DIRT_FRAG_PARS}` : ''}`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${dirt ? `${KF_DIRT_FRAG}\n` : ''}${KF_WX_FRAG}`);
 }
 
 // ---------------------------------------------------------------- plastic shine
@@ -2112,7 +2189,7 @@ function patchVertexRoughness(sh) {
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vKRough;')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKRough;');
-  patchKlocuchWeather(sh);
+  patchKlocuchWeather.call(this, sh); // (this = the material: its own dirt uniforms, if it has any)
 }
 
 function klocuchVertexColorMaterial(key, like) {
@@ -2124,7 +2201,7 @@ function klocuchVertexColorMaterial(key, like) {
   m.vertexColors = true;
   m.roughness = 1;
   m.onBeforeCompile = patchVertexRoughness;
-  m.customProgramCacheKey = () => 'klocuchVertexColor|wx1';
+  m.customProgramCacheKey = () => `klocuchVertexColor|wx1${richFxTier() ? '|kd' : ''}`;
   VC_MATERIALS.set(key, m);
   return m;
 }
