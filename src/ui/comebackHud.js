@@ -285,7 +285,7 @@ export class ComebackHud {
         <button type="button" class="cb-card${done ? ' is-done' : ''}" data-cb-pick="${s.id}" role="listitem" style="--club:${info.club?.ui?.color || '#2a4fb0'}">
           <span class="cb-card-key" aria-hidden="true">${i + 1}</span>
           <span class="cb-card-top">
-            <span class="cb-card-crests">${crestImg(WISLA_CREST_URL, 'is-wisla')}<b class="cb-card-res">1:1</b>${crestImg(info.club?.crestUrl, 'is-away')}</span>
+            <span class="cb-card-crests">${crestImg(WISLA_CREST_URL, 'is-wisla')}<b class="cb-card-score">1:1</b>${crestImg(info.club?.crestUrl, 'is-away')}</span>
             <span class="cb-minute">${escapeHtml(info.minute)}</span>
           </span>
           <span class="cb-card-vs">Wisła – ${escapeHtml(info.clubName)}</span>

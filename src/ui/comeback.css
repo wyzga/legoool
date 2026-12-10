@@ -238,7 +238,7 @@ body.comeback-on [data-action='tactic'] {
   height: 58px;
 }
 
-.cb-card-res {
+.cb-card-score {
   font-size: 40px;
   font-weight: 900;
   font-style: italic;
@@ -712,7 +712,7 @@ body.comeback-on [data-action='tactic'] {
     height: 46px;
   }
 
-  .cb-card-res {
+  .cb-card-score {
     font-size: 32px;
   }
 }
@@ -765,7 +765,7 @@ body.comeback-on [data-action='tactic'] {
     height: 36px;
   }
 
-  .cb-card-res {
+  .cb-card-score {
     font-size: 26px;
   }
 
