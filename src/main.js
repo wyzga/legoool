@@ -56,6 +56,7 @@ import { OnlineScreen } from './ui/onlineScreen.js';
 import { VenueTv } from './ui/venueTv.js';
 import { TIE_LABELS } from './ui/venueView.js';
 import { packInputFrame } from './game/remoteInput.js';
+import { venuePadConnected, savedStrefa } from './net/venueDevice.js';
 import { MatchStats } from './game/matchStats.js';
 import { GoalReplay } from './game/replay.js';
 import { SetPieceHud } from './ui/setPieceHud.js';
@@ -242,6 +243,7 @@ async function bootstrap() {
   let tvReturnTimer = 0;
   let tvStartTimer = 0;
   let onlineLastInputMs = 0;
+  let venuePadToastAt = 0; // STREFA: the last "unplug the controller" toast in a tournament match
   let pingBadgeEl = null;
   let dcBannerEl = null;
   // AFK (server/room.js): "Jesteś tam?" for this player, "Rywal nie gra" for the other, with a countdown
@@ -1746,7 +1748,11 @@ async function bootstrap() {
       onFortress: () => showFortress('hub'),
       onTraining: () => startTraining(),
       onComeback: () => openComebackPicker(),
-      onOnline: () => openOnlineHub(),
+      // STREFA: a phone that was in the Strefa this evening goes back there (net/venueDevice.js savedStrefa)
+      onOnline: () => {
+        const strefa = savedStrefa();
+        openOnlineHub(strefa ? { venueToken: strefa } : {});
+      },
       onAchievements: () => openAchievements(),
       onToggleMute: onSoundButton,
       muted: Boolean(audio?.muted),
@@ -2360,6 +2366,7 @@ async function bootstrap() {
       // STREFA (server/venue.js)
       onVenue: (m) => onlineScreen?.setVenue(m),
       onVenueNote: (m) => onlineScreen?.setVenueNote(m),
+      onOnlineOff: (off) => onlineScreen?.setOnlineOff(off), // ONLY THE STREFA: ordinary online play off for a tournament
       onVenueTv: (m) => {
         venueTv?.set(m);
         // the TV back after a dropped line: the match it was showing is over (no spectate_end came to this socket)
@@ -2396,6 +2403,7 @@ async function bootstrap() {
         onlineScreen?.setLobby(null);
         if (reason === 'settled') onlineScreen?.setError(t('Organizator Strefy rozstrzygnął albo przełożył ten mecz.'));
         else if (reason === 'alone') onlineScreen?.setVenueNote({ key: 'alone' });
+        else if (reason === 'idle') onlineScreen?.setVenueNote({ key: 'idle' }); // the pitch went to those waiting
       },
       onReconnected: (m) => {
         dcBannerEl?.classList.remove('is-on');
@@ -2649,10 +2657,13 @@ async function bootstrap() {
     const venueToken = new URLSearchParams(window.location.search).get('s');
     // STREFA NA TELEWIZORZE: the venue's big screen (?tv=TOKEN) shows the board and the cup live
     const tvToken = new URLSearchParams(window.location.search).get('tv');
+    const strefaBack = venueToken || inviteRoomCode ? null : savedStrefa(); // the page closed during the evening: back in
     if (tvToken && /^[A-Za-z0-9]{6,40}$/.test(tvToken)) {
       openVenueTv(tvToken);
     } else if (venueToken && /^[A-Za-z0-9]{6,40}$/.test(venueToken)) {
       openOnlineHub({ venueToken });
+    } else if (strefaBack) {
+      openOnlineHub({ venueToken: strefaBack });
     } else if (inviteRoomCode) {
       openOnlineHub({ autoJoinCode: inviteRoomCode });
     } else if (fortressRun.resolvedForfeit) {
@@ -2721,7 +2732,15 @@ async function bootstrap() {
       if (appMode === 'online_match') {
         const basis = world.getScreenBasis?.();
         if (basis) engine.setScreenBasis?.(basis);
-        const pkt = packInputFrame(engine.input);
+        let pkt = packInputFrame(engine.input);
+        // STREFA: the tournament is played by touch only; with a controller connected the player stands still
+        if (!onlineSpectating && onlineScreen?.lobby?.venue && onlineScreen?.venue?.phoneOnly !== false && venuePadConnected()) {
+          pkt = { mx: 0, mz: 0, mag: 0, hold: 0, edge: 0 };
+          if (now - venuePadToastAt > 4000) {
+            venuePadToastAt = now;
+            matchHud?.showToast(t('Odłącz kontroler: w turnieju gramy tylko dotykiem.'), 3800);
+          }
+        }
         onlineScuffle?.decoratePacket(pkt); // ZWARCIE duel: our latency + the panel's USPOKÓJ hold
         onlineDuels?.notePacket(pkt);
         const hasEdge = (pkt.edge | 0) !== 0;

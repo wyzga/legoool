@@ -101,6 +101,26 @@
   height: 28px;
 }
 
+/* only a phone, never with a controller (net/venueDevice.js): why the buttons are locked */
+.vz-block {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  border-color: rgba(245, 184, 51, 0.7);
+  border-left: 4px solid var(--amber);
+  background: rgba(70, 44, 6, 0.88);
+}
+
+.vz-block .vz-card-title {
+  color: var(--amber);
+  font-size: 19px;
+}
+
+.vz-block .vz-card-sub {
+  color: var(--text-1, #fff);
+}
+
 /* nick + the prize-desk code */
 .vz-me {
   display: flex;
@@ -845,7 +865,8 @@
   .vz-ch-ico {
     display: none;
   }
-  .vz-closed {
+  .vz-closed,
+  .vz-block {
     grid-template-columns: minmax(0, 1fr);
   }
   .vz-closed-ico {

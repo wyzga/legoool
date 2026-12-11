@@ -20,11 +20,12 @@ import {
 import { CLUBS, getClub } from '../fortress/clubs.js';
 import { pickAutoSquads } from '../game/constants.js';
 import { t, isEn } from '../i18n.js';
-import { serverText } from '../net/onlineClient.js';
+import { serverText, onlineOffUntil } from '../net/onlineClient.js';
 import { openLegal } from './legalPanel.js';
 import { healthUrl } from '../net/presence.js';
 import { isOffensiveName } from '../net/nameFilter.js';
-import { renderVenue, venueTitle, tieLeft, TIE_LABELS } from './venueView.js';
+import { renderVenue, venueTitle, tieLeft, TIE_LABELS, venueBlockHtml } from './venueView.js';
+import { venueBlock, rememberStrefa, forgetStrefa } from '../net/venueDevice.js';
 import { LobbyJuggle } from './lobbyJuggle.js';
 
 const RANKING_MS = 30_000; // the RANKING tab refreshes this often while it is open
@@ -123,6 +124,7 @@ export class OnlineScreen {
     this.el.addEventListener('input', this._onInput);
     this.el.addEventListener('error', this._onImgError, true);
 
+    this.getAudio = getAudio; // STREFA: the whistle of a cup call
     // KLOCKOWA ŻONGLERKA (lobbyJuggle.js): one widget, moved into the slot of whatever is drawn while waiting
     this.juggle = new LobbyJuggle({
       getAudio,
@@ -167,6 +169,10 @@ export class OnlineScreen {
     this._pickTick = null;
     clearInterval(this._vzTimer);
     this._vzTimer = null;
+    clearInterval(this._vzBlockTimer);
+    this._vzBlockTimer = null;
+    if (this._wake && !this._wake.released) this._wake.release().catch(() => {});
+    this._wake = null;
     this._stopLive();
     this.el.classList.add('hidden');
     this.client.setKeepAlive?.(false);
@@ -456,6 +462,15 @@ export class OnlineScreen {
     if (this.visible) this.render();
   }
 
+  /** ONLY THE STREFA (server/venue.js): ordinary online play off for a venue's tournament (null: back on). */
+  setOnlineOff(off) {
+    if (off) {
+      this.queued = false;
+      this.errorMsg = '';
+    }
+    if (this.visible) this.render();
+  }
+
   setQueueStatus({ queued }) {
     this.queued = Boolean(queued);
     if (this.visible) this.render();
@@ -483,6 +498,7 @@ export class OnlineScreen {
     if (!this.venueToken) return;
     if (!msg?.ok) {
       // a wrong or old link: the ordinary online hub, with a word why
+      forgetStrefa();
       this.venueToken = null;
       this.venue = null;
       this.client.venueLeave?.();
@@ -493,6 +509,9 @@ export class OnlineScreen {
     const prev = this.venue;
     this.venue = msg;
     this.venueAt = Date.now();
+    // the way back without the QR code (net/venueDevice.js): kept while the Strefa is open, dropped once it closes
+    if (msg.open || msg.opensAt) rememberStrefa(this.venueToken);
+    else forgetStrefa();
     const drawnAt = msg.cup?.drawnAt || 0;
     if (drawnAt && drawnAt !== this._drawSeen) {
       // the cup was just drawn: show the bracket with the draw (once)
@@ -517,7 +536,15 @@ export class OnlineScreen {
         try {
           navigator.vibrate?.([180, 90, 180]);
         } catch {
-          /* no vibration */
+          /* no vibration (an iPhone has none) */
+        }
+        // a cup call: also the referee's whistle (a loud venue, a phone on the table; muted with the game's sound)
+        if (msg.myTie && !prev?.myTie) {
+          try {
+            this.getAudio?.()?.playWhistle?.('fulltime');
+          } catch {
+            /* no sound */
+          }
         }
       }
     }
@@ -535,7 +562,11 @@ export class OnlineScreen {
             ? t('Grasz w pucharze: czekaj na wezwanie na swój mecz.')
             : key === 'alone'
               ? t('Rywal wyszedł z szatni. Poszukaj kolejnego meczu.')
-              : '';
+              : key === 'full'
+                ? t('Wszystkie boiska są zajęte. Spróbujcie za chwilę albo kliknij „Szukam rywala”, żeby stanąć w kolejce.')
+                : key === 'idle'
+                  ? t('Za długo w szatni, a inni czekają na boisko. Kliknij „Szukam rywala”, żeby wrócić do kolejki.')
+                  : '';
     clearTimeout(this._vzNoteTimer);
     this._vzNoteTimer = setTimeout(() => {
       this.venueNote = '';
@@ -769,6 +800,8 @@ export class OnlineScreen {
       return;
     }
     if (action === 'back') {
+      // STREFA: a cup player who leaves misses the call (3 min, then a walkover): ask first
+      if (this.venueToken && this.venue?.me?.inCup && !window.confirm(t('Grasz w pucharze. Jeśli wyjdziesz ze Strefy, nie dostaniesz wezwania na mecz i po 3 minutach przegrasz walkowerem. Wyjść?'))) return;
       if (this.venueToken) {
         this.client.venueQueue(false);
         this.client.venueLeave();
@@ -884,6 +917,7 @@ export class OnlineScreen {
 
     if (action === 'toggle-ready' && this.lobby) {
       const me = this.lobby[this.client.team];
+      if (!me?.ready && this.lobby.venue && venueBlock(this.venue?.phoneOnly !== false)) return this.render(); // STREFA: only a phone, no controller
       this.client.updateLobby({ ready: !me?.ready });
       return;
     }
@@ -948,6 +982,8 @@ export class OnlineScreen {
 
   _venueAction(action, val) {
     this.errorMsg = '';
+    // only a phone, never with a controller (net/venueDevice.js): nothing that starts a match
+    if ((action === 'v-queue' || action === 'v-challenge' || action === 'v-accept') && venueBlock(this.venue?.phoneOnly !== false)) return this.render();
     if (action === 'v-queue') this.client.venueQueue(true);
     else if (action === 'v-cancel') this.client.venueQueue(false);
     else if (action === 'v-challenge' && val) this.client.venueChallenge(val);
@@ -958,6 +994,7 @@ export class OnlineScreen {
       this.venueSide = val === 'cup' ? 'cup' : 'table';
       this.render();
     } else if (action === 'v-normal') {
+      forgetStrefa(); // ordinary online play chosen: "Gra online" opens the hub again
       this.client.venueLeave();
       this.venueToken = null;
       this.venue = null;
@@ -1010,6 +1047,7 @@ export class OnlineScreen {
     const caret = focusField && typeof active.selectionStart === 'number' ? active.selectionStart : null;
 
     const inLobby = this.view === 'lobby' && this.lobby;
+    this._vzBlock = this._inVenue() ? venueBlock(this.venue?.phoneOnly !== false) : null; // STREFA: only a phone, never with a controller
     // the same screen drawn again (a Strefa update, a lobby change, the ranking): no entrance animations
     // again (they would flash on every update) and the scrolled lists stay where they were
     const viewKey = `${inLobby ? `lobby:${this.lobby.code}` : this.venueToken ? `venue:${this.venue ? (this.venue.open ? 'open' : 'closed') : 'wait'}` : `hub:${this.tab}`}`;
@@ -1042,6 +1080,7 @@ export class OnlineScreen {
     this._syncCooldownTick();
     this._syncVenueTick();
     this._syncPickTick();
+    this._syncBlockWatch();
   }
 
   /** KLOCKOWA ŻONGLERKA: into the drawn slot (waiting for a rival / in the room / the Strefa), else away. */
@@ -1072,7 +1111,66 @@ export class OnlineScreen {
       side: this.venueSide,
       drawing: this.venueDrawing,
       receivedAt: this.venueAt,
+      block: this._vzBlock,
     });
+  }
+
+  /** In the Strefa or its dressing room: playing is only for a phone without a controller (net/venueDevice.js). */
+  _inVenue() {
+    return Boolean(this.visible && (this.venueToken || this.lobby?.venue));
+  }
+
+  /**
+   * STREFA: the screen stays on while the phone waits for something (a rival, an answer, a cup call, the dressing
+   * room): a phone that sleeps loses the connection and misses the call (3 min, then a walkover).
+   */
+  _syncWake() {
+    const me = this.venue?.me;
+    const want = Boolean(
+      this._inVenue() &&
+        document.visibilityState === 'visible' &&
+        (this.view === 'lobby' || me?.queued || me?.out || me?.inCup || this.venue?.myTie || this.venue?.incoming?.length)
+    );
+    if (want && (!this._wake || this._wake.released) && !this._wakeAsking) {
+      this._wakeAsking = true;
+      Promise.resolve(navigator.wakeLock?.request?.('screen'))
+        .then((lock) => {
+          this._wake = lock || null;
+        })
+        .catch(() => {})
+        .finally(() => {
+          this._wakeAsking = false;
+        });
+    } else if (!want && this._wake && !this._wake.released) {
+      this._wake.release().catch(() => {});
+      this._wake = null;
+    }
+  }
+
+  /** Watch the device while in the Strefa: a controller plugged in locks the buttons at once, unplugged frees them. */
+  _syncBlockWatch() {
+    if (!this._inVenue()) {
+      if (this._wake && !this._wake.released) this._wake.release().catch(() => {});
+      this._wake = null;
+      clearInterval(this._vzBlockTimer);
+      this._vzBlockTimer = null;
+      return;
+    }
+    if (this._vzBlockTimer) return;
+    this._vzBlockTimer = setInterval(() => {
+      if (!this._inVenue()) return this._syncBlockWatch();
+      this._syncWake();
+      const block = venueBlock(this.venue?.phoneOnly !== false);
+      if (block === this._vzBlock) return;
+      this._vzBlock = block;
+      if (block) {
+        // a controller just plugged in: out of the search, the challenge and "ready"
+        if (this.venue?.me?.queued) this.client.venueQueue(false);
+        if (this.venue?.me?.out) this.client.venueChallenge(null);
+        if (this.view === 'lobby' && this.lobby?.venue && this.lobby[this.client.team]?.ready) this.client.updateLobby({ ready: false });
+      }
+      this.render();
+    }, 700);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1253,7 +1351,24 @@ export class OnlineScreen {
           </article>`;
   }
 
+  /** ONLY THE STREFA: one card instead of the three modes while a venue's tournament has the server. */
+  _offHtml(o) {
+    const until = onlineOffUntil(o);
+    return `
+          <article class="ol-mode ol-wait ol-off" style="--i:0" role="status">
+            <span class="ol-mode-ico">${icon('clock')}</span>
+            <div class="ol-mode-copy">
+              <h2 class="ol-mode-title">${t('Tymczasowo niedostępne')}</h2>
+              <p class="ol-mode-sub">${until ? escapeHtml(t('Zapraszamy po {until}.', { until })) : t('Zapraszamy wkrótce.')}</p>
+            </div>
+            <div class="ol-mode-act">
+              <button type="button" class="fx-btn" data-action="back">${icon('back')}<span>${t('Menu główne')}</span></button>
+            </div>
+          </article>`;
+  }
+
   _renderHub() {
+    const onlineOff = this.client.onlineOff;
     const off = this.connected ? '' : 'disabled';
     const cd = this.client.cooldownSec;
     const quick = this.queued
@@ -1283,8 +1398,8 @@ export class OnlineScreen {
         <section class="ol-modes${this.tab === 'ranking' ? ' is-ranking' : ''}" aria-label="${t('Tryby gry online')}">
           ${this._tabsHtml()}
           ${this._noticeHtml()}
-          ${this._errorHtml()}
-          ${this.tab === 'ranking' ? this._rankingHtml() : this.waitLine ? this._waitHtml() + this._juggleSlotHtml() : `
+          ${onlineOff && this.tab !== 'ranking' ? '' : this._errorHtml()}
+          ${this.tab === 'ranking' ? this._rankingHtml() : onlineOff ? this._offHtml(onlineOff) : this.waitLine ? this._waitHtml() + this._juggleSlotHtml() : `
           <article class="ol-mode is-quick ol-hero" style="--i:0" data-mark="${t('1 na 1')}">
             <span class="ol-mode-ico">${icon('bolt')}</span>
             <div class="ol-mode-copy">
@@ -1597,6 +1712,7 @@ export class OnlineScreen {
       <div class="ol-body ol-lobby-body${vz ? ' is-venue' : ''}">
         ${this._renderBench('red', l.red, { isMe: myTeam === 'red' })}
         <section class="ol-center" aria-label="${t('Pokój meczowy')}">
+          ${vz ? venueBlockHtml(this._vzBlock) : ''}
           ${this._errorHtml()}
           <div class="ol-code-block${vz ? ' vz-room-head' : ''}">
             <span class="fx-next-kicker">${vz ? escapeHtml(vzKind) : t('Kod pokoju')}</span>
@@ -1629,7 +1745,7 @@ export class OnlineScreen {
             ? `<div class="ol-pick-clock${this._pickLeft() <= 10 ? ' is-low' : ''}" title="${t('Potem mecz rusza sam, a miejsca bez wyboru dobieramy losowo.')}">${icon('clock')}<span>${t('Wybór składu')}</span><b data-pick-clock>${mmss(this._pickLeft())}</b></div>`
             : ''
         }
-        <button type="button" class="start-match-cta ol-ready-cta${me?.ready ? ' is-armed' : bothIn ? ' is-ready' : ''}" data-action="toggle-ready" ${bothIn ? '' : 'disabled'}>
+        <button type="button" class="start-match-cta ol-ready-cta${me?.ready ? ' is-armed' : bothIn ? ' is-ready' : ''}" data-action="toggle-ready" ${bothIn && !(vz && this._vzBlock && !me?.ready) ? '' : 'disabled'}>
           ${me?.ready ? `${icon('check')}<span>${t('Gotowy')}<span class="ol-cta-extra"> · ${t('cofnij')}</span></span>` : `<span>${t('Gotowy do gry')}</span>`}
         </button>
       </footer>
@@ -1639,6 +1755,7 @@ export class OnlineScreen {
 
   dispose() {
     clearInterval(this._pickTick);
+    clearInterval(this._vzBlockTimer);
     this.juggle?.dispose();
     this.el.removeEventListener('click', this._onClick);
     this.el.removeEventListener('change', this._onChange);

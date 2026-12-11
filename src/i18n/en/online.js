@@ -221,6 +221,12 @@ export default {
   'Kod ma 5 znaków, jest na ekranie komputera.': 'The code has 5 characters, it is on the computer screen.',
   'Rozłączono. Możesz połączyć się ponownie tym samym kodem.': 'Disconnected. You can connect again with the same code.',
   'Za opuszczanie meczów masz przerwę od szybkich meczów. Prywatny pokój z kodem działa normalnie.': 'You left matches, so quick matches are on a break for you. Private rooms with a code work as usual.',
+  // ONLY THE STREFA (server/venue.js setOnly): online play off while a venue's tournament runs
+  'Tymczasowo niedostępne': 'Temporarily unavailable',
+  'Zapraszamy po {until}.': 'Come back after {until}.',
+  'Zapraszamy wkrótce.': 'Come back soon.',
+  'Tymczasowo niedostępne, zapraszamy po {until}.': 'Temporarily unavailable, come back after {until}.',
+  'Tymczasowo niedostępne, zapraszamy wkrótce.': 'Temporarily unavailable, come back soon.',
   'Pierwszy walkower w ciągu doby to tylko ostrzeżenie. Następny oznacza przerwę od szybkich meczów.': 'The first walkover in a day is just a warning. The next one means a break from quick matches.',
   'To {n}. walkower w ciągu doby: {min} min przerwy od szybkich meczów. Prywatny pokój z kodem działa normalnie.': 'Walkover no. {n} in a day: a {min} min break from quick matches. Private rooms with a code work as usual.',
   'Przegrana walkowerem: wyjście z meczu albo brak ruchu': 'Lost by walkover: you left the match or stopped playing',

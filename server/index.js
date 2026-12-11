@@ -54,6 +54,10 @@ try {
 // socket only ever acts for the seat it holds right now (MatchRoom.teamOf).
 const MAX_CONNECTIONS = 3000; // LimitNOFILE=4096 in the systemd unit
 const MAX_CONN_PER_IP = 16; // a household / school behind one IP still fits
+// STREFA: a venue's guests share its Wi-Fi (one address): while the Strefa is open or its plan is near, more per address
+const MAX_CONN_PER_IP_VENUE = 400; // ~100+ phones, and sockets of a shaky Wi-Fi linger up to 40 s (heartbeat)
+const JOIN_FAILS_MAX_VENUE = 80; // an old QR code on a table should not lock the whole venue out for a minute
+const connLimitPerIp = () => (venue.expectsCrowd() ? MAX_CONN_PER_IP_VENUE : MAX_CONN_PER_IP);
 const MAX_ROOMS = 400;
 // Players online at once: seats in rooms (lobby, match, a dropped player's seat held for reconnect) plus the
 // quick-match queue. Over it no new room / join / queue (a player already seated still reconnects).
@@ -137,7 +141,7 @@ function joinBlocked(ip, now) {
     joinFails.delete(ip);
     return false;
   }
-  return f.n >= JOIN_FAILS_MAX;
+  return f.n >= (venue.expectsCrowd() ? JOIN_FAILS_MAX_VENUE : JOIN_FAILS_MAX);
 }
 
 function noteJoinFail(ip, now) {
@@ -296,9 +300,9 @@ function removeFromQueue(ws) {
 }
 
 /** Players holding a seat in a room or waiting in the quick-match queue (MAX_PLAYERS). */
-function onlinePlayers() {
+function onlinePlayers({ venueAfterMatch = true } = {}) {
   let n = 0;
-  for (const r of rooms.values()) n += r.playerCount;
+  for (const r of rooms.values()) if (venueAfterMatch || !(r.venue && r.status === 'fulltime')) n += r.playerCount;
   for (const q of quickQueue) if (q.ws.readyState === 1) n++;
   return n;
 }
@@ -454,7 +458,36 @@ const venue = new Venue({
     if (ws._spectating && ws._spectating !== room) ws._spectating.removeSpectator(ws);
     room.addSpectator(ws);
   },
+  onOnlineChange: (off) => tellOnlineOff(off),
+  // the server's strength (HWG_MAX_PLAYERS): table games and friendlies wait for a free pitch; a cup match never does
+  // (a Strefa pair on the summary screen does not count: nothing is played there; venue.js frees that pitch soon)
+  canSeat: (reserve = 0) => onlinePlayers({ venueAfterMatch: false }) + 2 + reserve <= MAX_PLAYERS,
 });
+
+/** ONLY THE STREFA (venue.js setOnly): what every page hears; the quick-match queue and the waiting line empty out. */
+function onlineOffMsg(off = venue.onlineOff()) {
+  return { type: 'online_off', on: Boolean(off), until: off?.until || '', place: off?.place || '' };
+}
+
+function tellOnlineOff(off) {
+  if (off) {
+    for (const q of quickQueue.splice(0)) sendJson(q.ws, { type: 'queue_status', queued: false, position: 0 });
+    for (const w of waitLine.splice(0)) sendJson(w.ws, { type: 'wait_line', waiting: false, admitted: false });
+  }
+  const msg = onlineOffMsg(off);
+  for (const ws of wss.clients) if (ws.readyState === 1) sendJson(ws, msg);
+  console.log(`[venue] online play ${off ? `off for the Strefa${off.until ? ` until ${off.until}` : ''}` : 'back on'}`);
+}
+
+/** ONLY THE STREFA: a request for ordinary online play is refused (true) while a tournament runs. */
+function refuseOnlineOff(ws) {
+  const off = venue.onlineOff();
+  if (!off) return false;
+  // (message: what an older cached page shows; a current one builds the same text from `until`)
+  const message = off.until ? `Tymczasowo niedostępne, zapraszamy po ${off.until}.` : 'Tymczasowo niedostępne, zapraszamy wkrótce.';
+  sendJson(ws, { type: 'error', code: 'ONLINE_OFF', until: off.until, place: off.place, message });
+  return true;
+}
 
 /** The admin's key for /venue-admin (scripts/strefa.mjs reads it from the state directory). */
 const venueKey = (() => {
@@ -474,7 +507,7 @@ const venueKey = (() => {
   }
 })();
 
-/** /venue-admin?key=…&cmd=… (127.0.0.1 only; nginx passes only /ws and /ws-health): open, close, cup, wo, replay, undo, token, tvtoken, name, status. */
+/** /venue-admin?key=…&cmd=… (127.0.0.1 only; nginx passes only /ws and /ws-health): open, close, only, plan, cup, wo, replay, undo, token, tvtoken, name, status. */
 function venueAdmin(req, q) {
   const addr = req.socket?.remoteAddress || '';
   const local = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
@@ -483,7 +516,10 @@ function venueAdmin(req, q) {
   if (key.length !== venueKey.length || !crypto.timingSafeEqual(Buffer.from(key), Buffer.from(venueKey))) return null;
   const cmd = q.get('cmd') || 'status';
   let r = { ok: true };
-  if (cmd === 'open') r = venue.open({ keep: q.get('keep') === '1' });
+  if (cmd === 'open') r = venue.open({ keep: q.get('keep') === '1', only: q.get('only') === '1' });
+  else if (cmd === 'only') r = venue.setOnly(q.get('on') === '1', q.get('until') || '');
+  else if (cmd === 'phones') r = venue.setPhoneOnly(q.get('on') === '1');
+  else if (cmd === 'plan') r = q.get('off') === '1' ? venue.clearPlan() : venue.setPlan(q.get('day') || '', q.get('start') || '', q.get('cup') || '', q.get('end') || '');
   else if (cmd === 'close') r = venue.close();
   else if (cmd === 'cup') r = venue.startCup();
   else if (cmd === 'wo') r = venue.walkover(q.get('tie') || '', q.get('win') || '');
@@ -664,6 +700,8 @@ const server = http.createServer((req, res) => {
         online: onlinePlayers(), // seats + queue
         full: onlinePlayers() >= MAX_PLAYERS, // at the player limit (the number itself is not published)
         waiting: waitLine.length, // in the line for a place (online is full)
+        onlineOff: Boolean(venue.onlineOff()), // ONLY THE STREFA: ordinary online play switched off for a tournament
+        strefaOpen: venue.expectsCrowd(), // STREFA open (or its plan near): deploy/vps/auto-update.sh holds a restart back
         playing: presence.snapshot(), // pages with the game open right now, by screen (also vs the computer)
         padLinks: padLinks.size,
         matchesPlayed: matchStats.snapshot(), // every match since the game started (an estimate before 'estimated.until')
@@ -694,7 +732,7 @@ const wss = new WebSocketServer({
   verifyClient: ({ origin, req }, done) => {
     if (!originAllowed(origin)) return done(false, 403, 'Forbidden');
     if (wss.clients.size >= MAX_CONNECTIONS) return done(false, 503, 'Server busy');
-    if ((connPerIp.get(ipKey(clientIp(req))) || 0) >= MAX_CONN_PER_IP) return done(false, 429, 'Too many connections');
+    if ((connPerIp.get(ipKey(clientIp(req))) || 0) >= connLimitPerIp()) return done(false, 429, 'Too many connections');
     return done(true);
   },
   perMessageDeflate: {
@@ -728,6 +766,7 @@ wss.on('connection', (ws, req) => {
     onlinePlayers: wss.clients.size,
     queueSize: quickQueue.length,
   });
+  if (venue.onlineOff()) sendJson(ws, onlineOffMsg()); // ONLY THE STREFA: the hub shows why online play is off
 
   ws.on('message', (raw) => {
     const now = Date.now();
@@ -830,6 +869,7 @@ function handleMessage(ws, msg, now, admitted = false) {
     case 'create_room': {
       removeFromQueue(ws);
       leaveSeat(ws);
+      if (refuseOnlineOff(ws)) return;
       if (rooms.size >= MAX_ROOMS) {
         sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
         return;
@@ -862,6 +902,7 @@ function handleMessage(ws, msg, now, admitted = false) {
     case 'join_room': {
       removeFromQueue(ws);
       leaveSeat(ws);
+      if (refuseOnlineOff(ws)) return;
       if (joinBlocked(ws._ip, now)) {
         sendJson(ws, { type: 'error', code: 'TOO_MANY_ATTEMPTS', message: 'Za dużo prób. Odczekaj minutę.' });
         return;
@@ -898,6 +939,7 @@ function handleMessage(ws, msg, now, admitted = false) {
     case 'quick_match': {
       leaveSeat(ws);
       removeFromQueue(ws);
+      if (refuseOnlineOff(ws)) return;
       // walked out of recent quick matches: a break first (private rooms stay open)
       const waitMs = rep.cooldownMs(devOf(ws), ws._ip);
       if (waitMs > 0) {
@@ -952,7 +994,14 @@ function handleMessage(ws, msg, now, admitted = false) {
 
     case 'rematch': {
       const seat = seatOf(ws);
-      if (seat) seat.room.voteRematch(seat.team);
+      if (!seat) return;
+      if (!seat.room.venue && refuseOnlineOff(ws)) return; // ONLY THE STREFA: no new match outside it (the Strefa's own rooms go on)
+      if (seat.room.venue && venue.full) {
+        // every pitch taken and others waiting: back to the Strefa's line instead of a rematch
+        sendJson(ws, { type: 'error', code: 'VENUE_FULL', message: 'Inni czekają na boisko: wróć do Strefy i kliknij „Szukam rywala”.' });
+        return;
+      }
+      seat.room.voteRematch(seat.team);
       return;
     }
 

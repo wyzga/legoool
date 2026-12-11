@@ -9,9 +9,11 @@
 #     commit's setup-vps.sh (checkout, npm ci, unit files, restart, health check)
 #   - new commits that don't -> just move the checkout forward (no restart, no dropped matches)
 #   - prod waits for activeMatches == 0 before a restart, at most PROD_MAX_WAIT seconds
+#   - prod does not restart at all while the Strefa is open (/health strefaOpen), at most STREFA_MAX_WAIT seconds
 set -uo pipefail
 
 PROD_MAX_WAIT="${PROD_MAX_WAIT:-1800}"
+STREFA_MAX_WAIT="${STREFA_MAX_WAIT:-21600}" # a venue's tournament (/health strefaOpen): up to 6 h without a restart
 STATE_DIR="${STATE_DIR:-/var/lib/legoool-autoupdate}"
 SERVER_PATHS=(server src/game src/fortress public/assets/roster.json package.json package-lock.json deploy/vps)
 
@@ -57,6 +59,20 @@ update_env() {
   if [ "$env" = "prod" ]; then
     local health active now since
     health="$(curl -fs --max-time 3 "http://127.0.0.1:$port/health" || true)"
+    # STREFA open (a venue's tournament, or its plan near): no restart at all, up to STREFA_MAX_WAIT
+    # (its own clock: the 30-min wait for matches below starts only once the Strefa has closed)
+    if printf '%s' "$health" | grep -q '"strefaOpen":true'; then
+      now="$(date +%s)"
+      [ -f "$pending.strefa" ] || echo "$now" > "$pending.strefa"
+      since="$(cat "$pending.strefa")"
+      if [ $((now - since)) -lt "$STREFA_MAX_WAIT" ]; then
+        log "$env" "${remote_sha:0:7} waiting: the Strefa is open (a tournament), no restart ($((now - since)) s)"
+        return 0
+      fi
+      log "$env" "waited ${STREFA_MAX_WAIT} s for the Strefa, updating anyway"
+    else
+      rm -f "$pending.strefa"
+    fi
     active="$(printf '%s' "$health" | grep -o '"activeMatches":[0-9]*' | cut -d: -f2)"
     if [ -n "$active" ] && [ "$active" -gt 0 ]; then
       now="$(date +%s)"
@@ -74,7 +90,7 @@ update_env() {
   local script
   script="$(mktemp)"
   if "${git[@]}" show "$remote_sha:deploy/vps/setup-vps.sh" > "$script" && bash "$script" "$env"; then
-    rm -f "$pending"
+    rm -f "$pending" "$pending.strefa"
     log "$env" "updated to ${remote_sha:0:7}"
   else
     log "$env" "update FAILED (see the lines above)"

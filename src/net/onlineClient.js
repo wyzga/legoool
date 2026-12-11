@@ -13,7 +13,20 @@ const SERVER_ERRORS = {
   ROOM_EXPIRED: () => t('Pokój wygasł po dłuższej bezczynności.'),
   ROOM_ERROR: () => t('Błąd serwera w tym meczu. Pokój został zamknięty.'),
   QUIT_COOLDOWN: () => t('Za opuszczanie meczów masz przerwę od szybkich meczów. Prywatny pokój z kodem działa normalnie.'),
+  ONLINE_OFF: (_code, m) => onlineOffText(m),
+  VENUE_FULL: () => t('Inni czekają na boisko: wróć do Strefy i kliknij „Szukam rywala”.'),
 };
+
+/** ONLY THE STREFA (server/venue.js setOnly): the time online play comes back ('HH:MM'), '' when none was given. */
+export function onlineOffUntil(m) {
+  return /^\d{2}:\d{2}$/.test(m?.until || '') ? m.until : '';
+}
+
+/** ONLY THE STREFA: the whole notice in one line (a refused request). */
+export function onlineOffText(m) {
+  const until = onlineOffUntil(m);
+  return until ? t('Tymczasowo niedostępne, zapraszamy po {until}.', { until }) : t('Tymczasowo niedostępne, zapraszamy wkrótce.');
+}
 
 // The device id the server signed (reputation.js): quick-match quits and finished matches count for it
 const DEV_KEY = 'hwg-online-dev';
@@ -106,6 +119,7 @@ export class OnlineClient {
     this._waitAsk = null; // the request the line holds: asked again when the socket comes back
     this.tvToken = null; // STREFA on the big screen (?tv=…): watches, never plays
     this.venueToken = null; // STREFA (server/venue.js): the secret link's token; asked in again after a reconnect
+    this.onlineOff = null; // ONLY THE STREFA: { until, place } while ordinary online play is off for a tournament
   }
 
   _setWaiting(w) {
@@ -279,6 +293,11 @@ export class OnlineClient {
     switch (msg.type) {
       case 'welcome':
         this.onlinePlayers = msg.onlinePlayers || 1;
+        // a fresh connection: online play is on unless an 'online_off' follows (it may have changed while away)
+        if (this.onlineOff) {
+          this.onlineOff = null;
+          this.handlers.onOnlineOff?.(null);
+        }
         this.handlers.onWelcome?.(msg);
         break;
       case 'pong':
@@ -387,6 +406,12 @@ export class OnlineClient {
         break;
       case 'venue_tv':
         this.handlers.onVenueTv?.(msg);
+        break;
+      case 'online_off':
+        // ONLY THE STREFA: ordinary online play switched off (or back on) while a venue's tournament runs
+        this.onlineOff = msg.on ? { until: msg.until || '', place: msg.place || '' } : null;
+        if (this.onlineOff && this.waiting) this._setWaiting(null);
+        this.handlers.onOnlineOff?.(this.onlineOff);
         break;
       case 'spectate_end':
         this.handlers.onSpectateEnd?.(msg);

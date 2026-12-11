@@ -13,6 +13,12 @@
 //     and not here for CALL_MS loses by walkover (both away: it waits).
 //   - the TV (?tv=TVTOKEN, a computer by the big screen): the table, who plays, the draw, the bracket, and each cup
 //     match live (MatchRoom spectators), then the champion.
+//   - ONLY THE STREFA (the admin's `only on [HH:MM]`): ordinary online play (quick match, private rooms, rematches outside
+//     the Strefa) is switched off for everyone else while a tournament runs, so the server keeps its strength for it.
+//     Matches already being played finish. Off again with `only off`, with `close`, or by itself at HH:MM (Warsaw time).
+//   - THE PLAN (the admin's `plan DAY START CUP END`, Warsaw time): at START the Strefa opens a new evening with online
+//     play off for the others until END, at CUP the cup is drawn (tried again while too few have played 3 games), at
+//     END online play is back, and half an hour after END (or after the final, when it ends later) the Strefa closes.
 // Counted matches lock the settings (MatchRoom `venue`). The evening survives a restart (venue.json).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,8 +72,80 @@ function freshEvening(prev = {}) {
     games: [], // counted league games: { id, at, a, b, ga, gb, so: 'a'|'b'|null, wo: 'a'|'b'|null } (wo: the side that left)
     names: {}, // dev -> the last nick seen in the Strefa this evening
     cup: null, // { drawnAt, seeds: [dev], ties: { sf1: { a, b, status, calledAt, roomCode, roomAt, ga, gb, so, wo, winner } , ... } }
+    // ONLY THE STREFA: ordinary online play off for everyone else (it carries over into a new evening; `close` ends it)
+    only: Boolean(prev.only),
+    onlyUntil: prev.onlyUntil || '', // 'HH:MM' shown to the others ('' = no time given)
+    onlyUntilAt: prev.onlyUntilAt || 0, // when it switches itself off (0 = only by the admin's word)
+    // THE PLAN (the admin's `plan DAY START CUP END`): the tournament runs itself; see setPlan
+    plan: prev.plan || null,
+    // only a phone without a controller may play (the admin's `phones off` lifts it if a phone is wrongly refused)
+    phoneOnly: prev.phoneOnly !== false,
   };
 }
+
+// ------------------------------------------------------------------ Warsaw time (the server's own zone may be UTC)
+const WARSAW = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+
+/** The Warsaw calendar and clock at a moment: { year, month, day, hour, minute, second }. */
+function warsawParts(at) {
+  return Object.fromEntries(
+    WARSAW.formatToParts(new Date(at))
+      .filter((p) => p.type !== 'literal')
+      .map((p) => [p.type, Number(p.value)])
+  );
+}
+
+/** Warsaw's offset from UTC at a moment (+1 h in winter, +2 h in summer). */
+function warsawOffset(at) {
+  const p = warsawParts(at);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(at / 1000) * 1000;
+}
+
+/** A Warsaw date and time -> the moment (ms). */
+function warsawToUtc(y, mo, d, h, mi) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  const at = guess - warsawOffset(guess);
+  return guess - warsawOffset(at); // once more: the offset of the moment itself (a day the clocks change)
+}
+
+const parseHhmm = (s) => {
+  const m = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(String(s || '').trim());
+  return m ? { h: Number(m[1]), mi: Number(m[2]), label: `${m[1].padStart(2, '0')}:${m[2]}` } : null;
+};
+
+/** 'HH:MM' (Warsaw time) -> the next moment it is that time (today, or tomorrow when it has passed); null: not a time. */
+export function warsawTimeAt(hhmm, now = Date.now()) {
+  const t = parseHhmm(hhmm);
+  if (!t) return null;
+  const p = warsawParts(now);
+  let at = warsawToUtc(p.year, p.month, p.day, t.h, t.mi);
+  if (at <= now) {
+    const n = warsawParts(now + 24 * 3600_000);
+    at = warsawToUtc(n.year, n.month, n.day, t.h, t.mi);
+  }
+  return { at, label: t.label };
+}
+
+/** A day in Warsaw: 'YYYY-MM-DD', 'DD.MM.YYYY', 'DD.MM' (this year), 'dzis' / 'dziś' / 'jutro' -> { y, mo, d } or null. */
+export function warsawDay(s, now = Date.now()) {
+  const v = String(s || '').trim().toLowerCase();
+  if (v === 'dzis' || v === 'dziś' || v === 'jutro') {
+    const p = warsawParts(now + (v === 'jutro' ? 24 * 3600_000 : 0));
+    return { y: p.year, mo: p.month, d: p.day };
+  }
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v);
+  let y, mo, d;
+  if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else if ((m = /^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$/.exec(v))) [d, mo, y] = [Number(m[1]), Number(m[2]), m[3] ? Number(m[3]) : warsawParts(now).year];
+  else return null;
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null; // 31.02
+  return { y, mo, d };
+}
+
+const PLAN_CLOSE_AFTER_MS = 30 * 60_000; // the champion stays on the screens this long after the end (and after the final)
+const AFTER_MATCH_MS = 60_000; // pairs waiting for a pitch: a finished match's room closes this long after the whistle
+const PLAN_CUP_WAIT_MS = 6 * 60_000; // at CUP time the draw waits for table games still being played, at most this long
 
 export class Venue {
   /**
@@ -80,8 +158,11 @@ export class Venue {
    * @param {(ws, room) => void} [o.spectate]  let a TV screen watch a room's match
    * @param {(room, reason) => void} o.closeRoom  end a room nobody plays in any more (the players back to the Strefa);
    *   reason: 'settled' (the organiser / a walkover), 'retry' (a cup match set up again), 'alone' (the rival left)
+   * @param {(off) => void} [o.onOnlineChange]  ONLY THE STREFA switched on or off (off: onlineOff())
+   * @param {(reserve) => boolean} [o.canSeat]  two more players fit the server's limit (HWG_MAX_PLAYERS), keeping
+   *   `reserve` seats free; a cup match is seated regardless (one at a time, two players)
    */
-  constructor({ dir = null, send, seatOf, createRoom, getRoom, closeRoom, spectate = null, now = () => Date.now() } = {}) {
+  constructor({ dir = null, send, seatOf, createRoom, getRoom, closeRoom, spectate = null, onOnlineChange = null, canSeat = () => true, now = () => Date.now() } = {}) {
     this.dir = dir;
     this.send = send;
     this.seatOf = seatOf;
@@ -89,6 +170,10 @@ export class Venue {
     this.getRoom = getRoom;
     this.closeRoom = closeRoom;
     this.spectate = spectate;
+    this.onOnlineChange = onOnlineChange;
+    this.canSeat = canSeat; // (reserve) => a new table game / friendly fits the server's player limit
+    this.full = false; // pairs wait for a free pitch (the phones are told)
+    this._ftAt = new Map(); // room code -> when its match ended (a pitch held on the summary screen)
     this.now = now;
     this.members = new Map(); // ws -> { id, dev, name, queuedAt, challengeTo, challengeAt, sig }
     this.tvs = new Set(); // the TV screens (they watch; never members)
@@ -256,6 +341,13 @@ export class Venue {
       this._dirty();
       return;
     }
+    if (!this.canSeat()) {
+      // every pitch taken (the server's player limit): try again in a moment
+      this._note(ws, 'full', from.m.name);
+      this._note(from.ws, 'full', me.name);
+      this._dirty();
+      return;
+    }
     from.m.queuedAt = 0;
     me.queuedAt = 0;
     me.challengeTo = null;
@@ -288,8 +380,10 @@ export class Venue {
       q.push({ ws, m });
     }
     q.sort((x, y) => x.m.queuedAt - y.m.queuedAt);
-    const league = this.s.phase === 'league';
-    while (q.length >= 2) {
+    const league = this.s.phase === 'league' && !this._cupDue(); // the cup about to be drawn: friendlies only
+    // the server's player limit: pairs wait for a free pitch (two seats kept for a cup match being called)
+    const reserve = this.s.cup && Object.values(this.s.cup.ties).some((t) => t.status === 'called') ? 2 : 0;
+    while (q.length >= 2 && this.canSeat(reserve)) {
       let pick = null;
       // the oldest with the first who still has counted games left with them; else, after a while, the two oldest (a friendly)
       for (let i = 0; i < q.length && !pick; i++) {
@@ -314,6 +408,12 @@ export class Venue {
       changed = true;
       const counted = league && this.pairCount(a.m.dev, b.m.dev) < VENUE_RULES.PAIR_MAX;
       this.createRoom({ ws: a.ws, name: a.m.name }, { ws: b.ws, name: b.m.name }, { kind: counted ? 'league' : 'friendly', evening: this.s.evening, locked: counted });
+    }
+    // (after the pairing: two or more still in line and no pitch left)
+    const full = q.length >= 2 && !this.canSeat(reserve);
+    if (full !== this.full) {
+      this.full = full;
+      changed = true;
     }
     if (changed) this._dirty();
   }
@@ -545,7 +645,7 @@ export class Venue {
   }
 
   // ------------------------------------------------------------------ the admin
-  open({ keep = false } = {}) {
+  open({ keep = false, only = false } = {}) {
     if (!keep || !this.s.openedAt) {
       const prev = this.s;
       this.s = freshEvening(prev);
@@ -554,12 +654,164 @@ export class Venue {
     this.s.openedAt = this.now();
     this.s.closedAt = 0;
     for (const m of this.members.values()) this._noteName(m.dev, m.name);
+    if (only && !this.s.only) this.setOnly(true);
     this._save(true);
     this._dirty(true);
     return { ok: true };
   }
 
+  /** ONLY THE STREFA on / off. until: 'HH:MM' (Warsaw time) when it switches itself off and the others are told so. */
+  setOnly(on, until = '') {
+    if (!on) {
+      const was = this.s.only;
+      Object.assign(this.s, { only: false, onlyUntil: '', onlyUntilAt: 0 });
+      this._save(true);
+      if (was) this.onOnlineChange?.(null);
+      return { ok: true };
+    }
+    let at = null;
+    if (until) {
+      at = warsawTimeAt(until, this.now());
+      if (!at) return { ok: false, error: `Zła godzina: ${until} (np. 17:15).` };
+    }
+    Object.assign(this.s, { only: true, onlyUntil: at ? at.label : '', onlyUntilAt: at ? at.at : 0 });
+    this._save(true);
+    this.onOnlineChange?.(this.onlineOff());
+    return { ok: true };
+  }
+
+  /**
+   * THE PLAN: the tournament runs itself on one day (Warsaw time). day: see warsawDay; start, cup, end: 'HH:MM'.
+   * Steps (each once, also after a restart): open (a new evening, online play off until END), cup (drawn; tried again
+   * while too few qualify), end (online play back), close (30 min after END or after the final, whichever is later).
+   */
+  setPlan(day, start, cup, end) {
+    const now = this.now();
+    const d = warsawDay(day, now);
+    const ts = [start, cup, end].map(parseHhmm);
+    if (!d) return { ok: false, error: `Zły dzień: ${day || '—'} (np. 2026-12-13, 13.12 albo dzis).` };
+    if (ts.some((x) => !x)) return { ok: false, error: 'Podaj trzy godziny: start, puchar, koniec (np. 14:00 16:30 17:00).' };
+    const [a, c, e] = ts.map((x) => warsawToUtc(d.y, d.mo, d.d, x.h, x.mi));
+    if (!(a < c && c < e)) return { ok: false, error: 'Godziny muszą iść po kolei: start < puchar < koniec.' };
+    if (e <= now) return { ok: false, error: 'Ten turniej już się skończył (koniec w przeszłości).' };
+    this.s.plan = {
+      day: `${d.y}-${String(d.mo).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`,
+      labels: { start: ts[0].label, cup: ts[1].label, end: ts[2].label },
+      start: a,
+      cup: c,
+      end: e,
+      did: { open: 0, cup: 0, end: 0, close: 0 },
+      cupErr: '',
+    };
+    this._save(true);
+    console.log(`[venue] plan: ${this.s.plan.day} start ${ts[0].label}, cup ${ts[1].label}, end ${ts[2].label}`);
+    return { ok: true };
+  }
+
+  /** Only a phone, never with a controller: on (the default) or off (a phone wrongly refused on the day). */
+  setPhoneOnly(on) {
+    this.s.phoneOnly = Boolean(on);
+    this._save(true);
+    this._dirty(true);
+    return { ok: true };
+  }
+
+  clearPlan() {
+    this.s.plan = null;
+    this._save(true);
+    return { ok: true };
+  }
+
+  _tickPlan(now) {
+    const p = this.s.plan;
+    if (!p || p.did.close) return;
+    const step = (what) => {
+      p.did[what] = now;
+      this._save(true);
+      console.log(`[venue] plan: ${what}`);
+    };
+    if (!p.did.open && now >= p.start && now < p.end) {
+      // always a clean table at START (games of a test or of a warm-up before it do not count)
+      this.open({ keep: false });
+      this._onlyUntil(p.labels.end, p.end);
+      step('open');
+    }
+    if (p.did.open && !p.did.cup && now >= p.cup && now < p.end && this.s.open) {
+      // table games still being played count first (no new ones are paired now: pair()), at most PLAN_CUP_WAIT_MS
+      const busy = this._leagueRoomsBusy();
+      if (this.s.phase !== 'league') step('cup'); // drawn by hand already
+      else if (busy && now < p.cup + PLAN_CUP_WAIT_MS) {
+        if (!p.cupWait) {
+          p.cupWait = now;
+          console.log(`[venue] plan: the cup waits for ${busy} table game(s) to end`);
+        }
+      } else {
+        const r = this.startCup();
+        if (r.ok) {
+          p.cupErr = '';
+          step('cup');
+        } else if (r.error !== p.cupErr) {
+          p.cupErr = r.error; // tried again on each tick (someone may finish a 3rd game); said once
+          this._save();
+          console.log(`[venue] plan: cup not drawn yet: ${r.error}`);
+        }
+      }
+    }
+    if (!p.did.end && now >= p.end) {
+      if (this.s.only) this.setOnly(false);
+      step('end');
+    }
+    if (p.did.end && !p.did.close) {
+      if (!p.did.open || !this.s.open) return step('close'); // never opened, or closed by hand
+      if (this.s.phase === 'cup') return; // the cup still being played: it ends first
+      const finalAt = this.s.cup?.ties?.final?.doneAt || 0;
+      if (now >= Math.max(p.end, finalAt) + PLAN_CLOSE_AFTER_MS) {
+        this.close();
+        step('close');
+      }
+    }
+  }
+
+  /** The Strefa is open, or its plan starts within 2 h / ended under 2 h ago: guests on one Wi-Fi, no restarts please. */
+  expectsCrowd() {
+    if (this.s.open) return true;
+    const p = this.s.plan;
+    const now = this.now();
+    return Boolean(p && !p.did.close && now >= p.start - 2 * 3600_000 && now <= p.end + 2 * 3600_000);
+  }
+
+  /** The plan's CUP time has come and the cup is not drawn yet: no new table games are paired. */
+  _cupDue() {
+    const p = this.s.plan;
+    return Boolean(p && p.did.open && !p.did.cup && this.now() >= p.cup);
+  }
+
+  /** Table games being picked or played right now (rooms of the Strefa's members). */
+  _leagueRoomsBusy() {
+    const seen = new Set();
+    for (const ws of this.members.keys()) {
+      const room = this.seatOf(ws)?.room;
+      if (room?.venue?.kind === 'league' && room.status !== 'fulltime' && room.venue.evening === this.s.evening) seen.add(room.code);
+    }
+    return seen.size;
+  }
+
+  /** Online play off for the others until a known moment (the plan's END). */
+  _onlyUntil(label, at) {
+    Object.assign(this.s, { only: true, onlyUntil: label, onlyUntilAt: at });
+    this._save(true);
+    this.onOnlineChange?.(this.onlineOff());
+  }
+
+  /** ONLY THE STREFA as the others see it: { until: 'HH:MM' | '', place: 'R22' }, or null (online play is on). */
+  onlineOff() {
+    if (!this.s.only) return null;
+    return { until: this.s.onlyUntil || '', place: String(this.s.name || 'R22').split(' · ')[0] || 'R22' };
+  }
+
   close() {
+    if (this.s.only) this.setOnly(false); // the tournament is over: online play back for everyone
+    this.full = false;
     this.s.open = false;
     this.s.closedAt = this.now();
     for (const m of this.members.values()) {
@@ -604,6 +856,12 @@ export class Venue {
       token: this.s.token,
       tv: this.s.tv,
       tvScreens: this.tvs.size,
+      only: this.s.only,
+      onlyUntil: this.s.onlyUntil || '',
+      phoneOnly: this.s.phoneOnly !== false,
+      plan: this.s.plan
+        ? { day: this.s.plan.day, ...this.s.plan.labels, did: Object.fromEntries(Object.entries(this.s.plan.did).map(([k, v]) => [k, Boolean(v)])), cupErr: this.s.plan.cupErr || '' }
+        : null,
       phase: this.s.phase,
       openedAt: this.s.openedAt ? new Date(this.s.openedAt).toISOString() : null,
       members: this.members.size,
@@ -632,6 +890,8 @@ export class Venue {
   // ------------------------------------------------------------------ the clock (index.js, every 2 s)
   tick() {
     const now = this.now();
+    if (this.s.only && this.s.onlyUntilAt && now >= this.s.onlyUntilAt) this.setOnly(false);
+    this._tickPlan(now);
     for (const m of this.members.values()) {
       if (m.challengeTo && now - m.challengeAt > VENUE_RULES.CHALLENGE_MS) {
         m.challengeTo = null;
@@ -643,6 +903,7 @@ export class Venue {
       const room = this.seatOf(ws)?.room;
       if (room?.venue && room.venue.kind !== 'cup' && room.status === 'lobby' && room.playerCount < 2) this.closeRoom(room, 'alone');
     }
+    this._freePitches(now);
     if (this.s.open) this.pair();
     if (this.s.open && this.s.phase === 'cup') this._tickCup(now);
     // live scores and who is in a match: re-send when they changed
@@ -652,6 +913,29 @@ export class Venue {
       this._liveSig = sig;
       this._dirty();
     }
+  }
+
+  /**
+   * Every pitch taken and pairs waiting (this.full): a pitch is not held by a pair on the summary screen for more than
+   * AFTER_MATCH_MS (they stay on it, the room goes) or by a pair in the dressing room for more than CALL_MS.
+   */
+  _freePitches(now) {
+    const seen = new Set();
+    for (const ws of this.members.keys()) {
+      const room = this.seatOf(ws)?.room;
+      if (!room?.venue || room.venue.kind === 'cup' || seen.has(room.code)) continue;
+      seen.add(room.code);
+      if (room.status !== 'fulltime') this._ftAt.delete(room.code);
+      else if (!this._ftAt.has(room.code)) this._ftAt.set(room.code, now);
+      if (!this.full) continue;
+      if (room.status === 'fulltime' && now - this._ftAt.get(room.code) > AFTER_MATCH_MS) {
+        this._ftAt.delete(room.code);
+        this.closeRoom(room, 'done');
+      } else if (room.status === 'lobby' && room.playerCount === 2 && now - (room.createdAt || now) > VENUE_RULES.CALL_MS) {
+        this.closeRoom(room, 'idle');
+      }
+    }
+    for (const code of this._ftAt.keys()) if (!seen.has(code)) this._ftAt.delete(code);
   }
 
   _tickCup(now) {
@@ -784,7 +1068,10 @@ export class Venue {
   viewFor(ws, m, shared = this._shared()) {
     const s = this.s;
     if (!s.open) {
-      return { type: 'venue', ok: true, open: false, name: s.name };
+      // the plan opens it later today: the hour on the closed screen (and the phone keeps the link)
+      const p = s.plan;
+      const opensAt = p && !p.did.open && this.expectsCrowd() ? p.labels.start : null;
+      return { type: 'venue', ok: true, open: false, name: s.name, ...(opensAt ? { opensAt } : {}) };
     }
     const nm = (dev) => (dev ? s.names[dev] || 'Kibic' : null);
     const seat = this.seatOf(ws);
@@ -801,11 +1088,16 @@ export class Venue {
       open: true,
       name: s.name,
       phase: s.phase,
+      cupSoon: s.phase === 'league' && this._cupDue(), // the draw waits for the last table games: new ones are friendlies
+      full: this.full, // every pitch taken: those looking for a rival wait for a free one
+      phoneOnly: s.phoneOnly !== false, // only a phone, never with a controller (the page checks: net/venueDevice.js)
       code: this.codeOf(m.dev),
       rules: { best: VENUE_RULES.BEST, min: VENUE_RULES.MIN_GAMES, pair: VENUE_RULES.PAIR_MAX, cup: VENUE_RULES.CUP_SIZE },
       me: {
         id: m.id,
         queued: Boolean(m.queuedAt),
+        // every pitch taken: the place in the line for one (pairs go oldest first)
+        waitPos: this.full && m.queuedAt ? 1 + [...this.members.values()].filter((o) => o.queuedAt && o.queuedAt < m.queuedAt).length : null,
         inRoom: Boolean(seat),
         inCup: this.inCup(m.dev),
         out: outTo ? { id: outTo.id, name: outTo.name } : null,
@@ -813,8 +1105,9 @@ export class Venue {
         pos: meRow?.pos || null,
       },
       incoming,
-      people: shared.people.slice(0, 80).map((p) => ({ id: p.id, name: p.name, st: p.st, vs: p.vs, sc: p.sc, cup: p.cup, me: p.dev === m.dev })),
-      table: shared.table.slice(0, 60).map((r) => ({
+      // (a long evening: the first 80 / 60, and always the viewer's own line)
+      people: withMine(shared.people, 80, (p) => p.dev === m.dev).map((p) => ({ id: p.id, name: p.name, st: p.st, vs: p.vs, sc: p.sc, cup: p.cup, me: p.dev === m.dev })),
+      table: withMine(shared.table, 60, (r) => r.dev === m.dev).map((r) => ({
         pos: r.pos,
         name: r.name,
         pts: r.pts,
@@ -964,6 +1257,14 @@ export class Venue {
       current,
     };
   }
+}
+
+/** The first n of a list, and the viewer's own entry after them when it is further down. */
+function withMine(list, n, isMine) {
+  const head = list.slice(0, n);
+  if (head.some(isMine)) return head;
+  const mine = list.find(isMine);
+  return mine ? [...head, mine] : head;
 }
 
 function safeEqual(a, b) {
