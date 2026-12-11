@@ -192,7 +192,9 @@ export class DayLight {
   }
 
   _syncCutShadows() {
-    if (this.cutShadows) this.cutShadows.visible = this.day && Boolean(this.world.stadium?.matchCutawayActive);
+    // (the cut-away main stand's shade: not at the training ground, where there is no stand)
+    const stadium = this.world.stadium;
+    if (this.cutShadows) this.cutShadows.visible = this.day && Boolean(stadium?.matchCutawayActive) && stadium?.venue !== 'training';
   }
 
   /** 'night' | 'day'. Returns the kind in force. */
@@ -350,6 +352,7 @@ export class DayLight {
     }
     // the brick neighbourhood (surroundings.js): walls lit by day, windows and street lamps by night
     stadium.surroundings?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
+    stadium.trainingGround?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
 
     // --- lamps: glass, beams (weather.js has just set them for the night), lamp-head glare, flares
     const glassK = Math.max(D ? T.LAMP_GLASS : 1, lampK);

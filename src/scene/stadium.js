@@ -9,6 +9,7 @@ import { LedBoards } from './ledBoards.js';
 import { CornerFlags } from './cornerFlags.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 import { Surroundings } from './surroundings.js';
+import { TrainingGround } from './trainingGround.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t, isEn } from '../i18n.js';
 import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
@@ -1031,6 +1032,7 @@ export class NightStadium {
 
   async init(scene, gltfLoader, manifest, maxAnisotropy = 8) {
     scene.add(this.group);
+    this._maxAniso = maxAnisotropy;
 
     // 1. Starry night sky dome & dark night horizon fog
     scene.background = new THREE.Color(0x030712);
@@ -1516,7 +1518,56 @@ export class NightStadium {
       obj.visible = !next;
     }
     this.crowd.setMatchCutaway(next);
+    if (this.venue === 'training') this._applyVenue();
     this.onMatchCutaway?.(next);
+  }
+
+  /**
+   * OŚRODEK TRENINGOWY (Trening): 'training' hides the stadium (the model, the city, the LED boards, the
+   * sector lamps, the floodlight beams, the crowd) and shows Wisła's training ground round the same pitch,
+   * goals and corner flags (trainingGround.js, built on the first call); 'stadium' brings it all back.
+   * Returns the venue in force.
+   */
+  setVenue(kind) {
+    const training = kind === 'training';
+    if (training && !this.trainingGround) {
+      try {
+        this.trainingGround = new TrainingGround({ maxAnisotropy: this._maxAniso || 8, low: LOW_END || SOFTWARE_GPU });
+        this.group.add(this.trainingGround.group);
+      } catch (err) {
+        console.warn('[NightStadium] training ground not built:', err);
+        this.trainingGround = null;
+        return this.venue || 'stadium';
+      }
+    }
+    const next = training ? 'training' : 'stadium';
+    if (next === (this.venue || 'stadium')) return next;
+    this.venue = next;
+    this._applyVenue();
+    this.onMatchCutaway?.(this.matchCutawayActive);
+    return next;
+  }
+
+  _applyVenue() {
+    const stadium = this.venue !== 'training';
+    if (this.stadiumModel) this.stadiumModel.visible = stadium;
+    if (this.surroundings) this.surroundings.group.visible = stadium;
+    if (this.ledBoards) this.ledBoards.group.visible = stadium;
+    if (this.tableFloor) this.tableFloor.visible = stadium;
+    if (this.sectorLamps) {
+      this.sectorLamps.main.visible = stadium;
+      this.sectorLamps.cutaway.visible = stadium && !this.matchCutawayActive;
+    }
+    for (const cone of this.floodlightCones) cone.visible = stadium;
+    for (const fs of this.floodlightSprites) fs.sprite.visible = stadium;
+    for (const b of this.fallbackBoards || []) b.visible = stadium && (!this.cutawayObjects.includes(b) || !this.matchCutawayActive);
+    const crowd = this.crowd;
+    if (crowd?.mainGroup) crowd.mainGroup.visible = stadium && !crowd.empty;
+    if (crowd?.cutawayGroup) crowd.cutawayGroup.visible = stadium && !this.matchCutawayActive && !crowd.empty;
+    if (this.trainingGround) {
+      this.trainingGround.group.visible = !stadium;
+      this.trainingGround.setNearVisible(!this.matchCutawayActive);
+    }
   }
 
   _buildFallbackScoreboards() {
@@ -1533,6 +1584,7 @@ export class NightStadium {
       board.add(screen);
       board.position.set(0, 19.2, sz * 25.5);
       this.group.add(board);
+      (this.fallbackBoards ||= []).push(board);
       if (sz === this.cutawaySide) {
         board.visible = !this.matchCutawayActive;
         this.cutawayObjects.push(board);

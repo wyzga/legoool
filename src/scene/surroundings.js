@@ -40,7 +40,7 @@ export const SURROUND = Object.freeze({
 });
 
 // LEGO-ish colours
-const C = {
+export const C = {
   grass: 0x4c8a3c,
   grassDark: 0x3d7432,
   turf: 0x2f6f3a,
@@ -94,7 +94,7 @@ function canvasTex(w, h, draw, { srgb = true, aniso = 8 } = {}) {
 }
 
 /** One stud per tile (the corners are flat plate: smooth tops sample uv 0.04, 0.04). */
-function studTexture(aniso) {
+export function studTexture(aniso) {
   return canvasTex(64, 64, (g, w) => {
     g.fillStyle = '#ebebeb';
     g.fillRect(0, 0, w, w);
@@ -116,7 +116,7 @@ function studTexture(aniso) {
 }
 
 /** Brick courses on the walls: 4 studs wide x 2 bricks tall, staggered vertical joints. */
-function brickTexture(aniso) {
+export function brickTexture(aniso) {
   return canvasTex(128, 64, (g, w, h) => {
     g.fillStyle = '#ececec';
     g.fillRect(0, 0, w, h);
@@ -132,10 +132,10 @@ function brickTexture(aniso) {
 }
 
 // ------------------------------------------------------------------------------------- merged builder
-const MAT_TOP = 0;
-const MAT_SIDE = 1;
+export const MAT_TOP = 0;
+export const MAT_SIDE = 1;
 
-class BrickBuilder {
+export class BrickBuilder {
   constructor() {
     this.parts = [0, 1].map(() => ({ pos: [], nor: [], uv: [], col: [] }));
     this._c = new THREE.Color();
@@ -390,7 +390,7 @@ const PARK = {
 };
 
 // -------------------------------------------------------------------------------------- building it
-function mulberry(seed) {
+export function mulberry(seed) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -1235,14 +1235,14 @@ export class Surroundings {
   }
 }
 
-function boxAt(w, h, d, x, y, z) {
+export function boxAt(w, h, d, x, y, z) {
   const g = new THREE.BoxGeometry(w, h, d);
   g.translate(x, y, z);
   return g;
 }
 
 /** Merge non-indexed copies of box geometries (position / normal / uv). */
-function mergeBoxGeos(geos) {
+export function mergeBoxGeos(geos) {
   const pos = [];
   const nor = [];
   const uv = [];

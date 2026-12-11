@@ -1282,8 +1282,10 @@ async function bootstrap() {
     // ---------------------------------------------------------------------------------------------
     // TRENING: 60 s of one drill on the match engine (game/trainingMode.js); the start menu's tile
     // ---------------------------------------------------------------------------------------------
-    // the training ground: an empty stadium (no fans, no capo, no doping or cheers) and no referee
+    // the training ground: OŚRODEK TRENINGOWY instead of the stadium (scene/trainingGround.js), so no fans,
+    // no capo, no doping or cheers, and no referee
     const setEmptyStadium = (on) => {
+      world?.setVenue?.(on ? 'training' : 'stadium');
       world?.stadium?.crowd?.setEmpty?.(on);
       if (capoFan?.group) capoFan.group.visible = !on;
       if (world) world.noReferee = on;
@@ -1300,7 +1302,8 @@ async function bootstrap() {
       fortressScreen?.hide();
       onlineScreen?.hide();
       clearOpponentClub();
-      clearWeather(); // a clear night at Reymonta (no slips: weatherRules)
+      clearWeather(); // clear (no slips: weatherRules)...
+      world.setDaytime?.('day'); // ...on a sunny late afternoon at the training ground
       const squads = pickAutoSquads(roster);
       matchHud?.setMyTeam?.('red');
       // (no Twierdza / online context left over from the last match: "Wyjdź z treningu" warned that the
@@ -1360,6 +1363,7 @@ async function bootstrap() {
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       setEmptyStadium(false);
+      world.setDaytime?.('night'); // (the menu's stadium by night again)
       matchHud.setTraining?.(false);
       matchHud.resetMatchUi();
       matchHud.hide();
@@ -2605,6 +2609,9 @@ async function bootstrap() {
           return appMode;
         },
         menu: () => showStartMenu({ animate: false }),
+        /** Trening at the training ground: 'freekick' | 'volley' | 'feint' | 'crossbar' (tests, screenshots). */
+        training: (drill) => startTraining(drill),
+        exitTraining: () => exitTraining(),
         openFriendly: () => openFriendlyDraft(),
         openControls: () => {
           showStartMenu({ animate: false });

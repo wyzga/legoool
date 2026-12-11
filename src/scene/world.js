@@ -947,6 +947,7 @@ export class LegoNightWorld {
 
   _lightKickoffSmoke() {
     this._kickoffSmoke = 'done';
+    if (this.stadium?.venue === 'training') return; // (no stand, no fans at the training ground)
     // the stand opposite the match cameras (cameras on side s -> flares at z = -s)
     this.pyro.smokeFlares(-this.cameraController.side);
   }
@@ -963,6 +964,13 @@ export class LegoNightWorld {
   /** 'night' | 'day' (a late-afternoon sun instead of the floodlights; visuals only: dayLight.js) */
   setDaytime(kind) {
     return this.dayLight?.set(kind) || 'night';
+  }
+
+  /** 'stadium' | 'training' (OŚRODEK TRENINGOWY for the Trening mode: stadium.setVenue, trainingGround.js) */
+  setVenue(kind) {
+    const venue = this.stadium?.setVenue?.(kind) || 'stadium';
+    if (this.stadium?.trainingGround && this.dayLight?._attached) this.dayLight.refresh?.();
+    return venue;
   }
 
   cycleCamera() {
