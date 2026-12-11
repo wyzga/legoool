@@ -37,6 +37,7 @@ export default {
   'Poprzeczka!': 'Crossbar!',
   'Słupek!': 'Post!',
   'Klepka!': 'One-two!',
+  'Opaska kapitana: {name}': "Captain's armband: {name}",
   'Minimalnie obok': 'Just wide',
   'Co za parada bramkarza!': 'What a save!',
   'Parada bramkarza': 'Keeper save',

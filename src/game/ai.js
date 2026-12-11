@@ -8,6 +8,7 @@
 //   and accurate shooting inside range scaled by difficulty!
 
 import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, MOVE_TUNING, PRESS_TUNING, TACKLE_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
+import { CAPTAIN_TUNING } from './captain.js';
 import { tackleContact, tackleFoulPicture } from './fouls.js';
 import { tacticOf, TACTIC_PRESS } from './tactics.js';
 import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
@@ -324,7 +325,11 @@ export function movePlayerToward(
     const drain = (isControlled ? 0.23 : 0.18) * (player.dopingBoost ? MOMENTUM_TUNING.DRAIN_MULT : 1);
     player.stamina = clamp(player.stamina - drain * dt, 0, 1);
   } else {
-    const regen = (player.speed < 0.8 ? 0.31 : isControlled ? 0.21 : 0.27) * (player.dopingBoost ? MOMENTUM_TUNING.REGEN_MULT : 1);
+    // (OPASKA KAPITANA: near his captain a man gets his breath back faster, captain.js)
+    const regen =
+      (player.speed < 0.8 ? 0.31 : isControlled ? 0.21 : 0.27) *
+      (player.dopingBoost ? MOMENTUM_TUNING.REGEN_MULT : 1) *
+      (player.captainAura ? CAPTAIN_TUNING.REGEN : 1);
     player.stamina = clamp(player.stamina + regen * dt, 0, 1);
   }
 

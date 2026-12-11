@@ -21,6 +21,7 @@ import { WEATHER_CHOICES, DAYTIME_CHOICES } from '../game/weatherRules.js';
 import { TRAITS, traitOf } from '../game/traits.js';
 import { getLiveMinifigs, mountLiveMinifig } from './liveMinifig.js';
 import { t, tl, isEn } from '../i18n.js';
+import { captainSlot } from '../game/captain.js';
 
 const DIFFICULTIES = [
   { key: 'easy', label: t('Łatwy') },
@@ -91,6 +92,7 @@ export class DraftScreen {
     this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | variable | random (resolved at kickoff)
     this.daytime = 'night'; // Pora: night | day (a late afternoon)
     this.players = 1; // Wiślacki mecz: 1 = against the computer | 2 = MECZ WE DWÓCH | 4 = MECZ WE CZWORO (2 na 2)
+    this.captainKey = { red: null, blue: null }; // OPASKA KAPITANA: the C on a card (player key; null: Uryga / the best-rated)
     this.drawRule = 'pens'; // Remis (friendly): 'draw' stays a draw | 'pens' penalty shootout (shootout.js)
     this.noticeText = '';
     this.noticeTone = '';
@@ -435,7 +437,25 @@ export class DraftScreen {
       daytime: this.daytime,
       shootout: this.drawRule === 'pens',
       players: this.isFortress ? 1 : this.players,
+      captains: this.getCaptains(),
     });
+  }
+
+  /** OPASKA KAPITANA: the slot (1..5) with the armband in a team's six (captain.js picks when none is chosen). */
+  _captainSlot(team) {
+    const list = this.squads[team] || [];
+    const key = this.captainKey?.[team];
+    const chosen = key ? list.findIndex((p) => p && getPlayerKey(p) === key) : -1;
+    return captainSlot(list, chosen);
+  }
+
+  /** The captains' slots of both sides, for startMatch({ captains }). */
+  getCaptains() {
+    const slot = (team) => {
+      const s = this._captainSlot(team);
+      return s >= 1 ? s : null;
+    };
+    return { red: slot('red'), blue: slot('blue') };
   }
 
   /** Current menu settings (Twierdza hub shows them). */
@@ -446,6 +466,7 @@ export class DraftScreen {
       weatherChoice: this.weatherChoice,
       daytime: this.daytime,
       shootout: this.drawRule === 'pens',
+      captains: this.getCaptains(),
       halfLabel: HALF_DURATIONS.find((h) => h.sec === this.halfDurationSec)?.label || '',
       levelLabel: DIFFICULTIES.find((d) => d.key === this.difficulty)?.label || '',
     };
@@ -576,6 +597,18 @@ export class DraftScreen {
     if (action === 'set-difficulty') {
       this.difficulty = target.dataset.value || 'normal';
       this.render();
+      return;
+    }
+
+    if (action === 'captain') {
+      // OPASKA KAPITANA: the C on an outfielder's card (the slot button around it does nothing then)
+      event.stopPropagation();
+      const team = target.dataset.team;
+      const p = this.squads[team]?.[Number(target.dataset.slot)];
+      if (p && !isGoalkeeperPlayer(p) && !(this.isFortress && team === 'blue')) {
+        this.captainKey[team] = getPlayerKey(p);
+        this.render();
+      }
       return;
     }
 
@@ -770,8 +803,17 @@ export class DraftScreen {
     const visitors = this.isFortress && team === 'blue';
     const roleLabel = this.isFortress ? (visitors ? t('Goście') : t('Ty')) : this.players > 1 ? (this.players > 2 ? t('Gracze') : t('Gracz')) : TEAM_ROLE[team];
 
+    const capSlot = this._captainSlot(team);
     const slotsHtml = SLOT_ROLES.map((role) => {
       const player = list[role.index];
+      // OPASKA KAPITANA: a C on each outfielder (lit: the captain); the visitors' captain only shows it
+      const canCap = Boolean(player) && role.index >= 1 && !isGoalkeeperPlayer(player);
+      const isCap = canCap && role.index === capSlot;
+      const capHtml = !canCap || (visitors && !isCap)
+        ? ''
+        : visitors
+        ? `<span class="slot-cap is-on is-static" title="${escapeHtml(t('Kapitan'))}">C</span>`
+        : `<span class="slot-cap${isCap ? ' is-on' : ''}" data-action="captain" data-team="${team}" data-slot="${role.index}" role="button" aria-pressed="${isCap}" title="${escapeHtml(isCap ? t('{name}: kapitan', { name: player.display }) : t('{name}: daj opaskę kapitana', { name: player.display }))}">C</span>`;
       const slotClasses = [
         'bench-slot',
         role.isGK ? 'is-gk-slot' : '',
@@ -808,7 +850,7 @@ export class DraftScreen {
         <li>
           <button
             type="button"
-            class="${slotClasses}${visitors ? ' is-visitor' : ''}"
+            class="${slotClasses}${visitors ? ' is-visitor' : ''}${capHtml ? ' has-cap' : ''}"
             ${visitors ? '' : 'data-action="slot-click"'}
             data-team="${team}"
             data-slot="${role.index}"
@@ -826,6 +868,7 @@ export class DraftScreen {
             <span class="slot-name">${escapeHtml(getSurname(player))}</span>
             <span class="slot-ovr">${getOverallRating(player)}</span>
             ${visitors ? '' : `<span class="slot-remove-x" aria-hidden="true">${icon('close')}</span>`}
+            ${capHtml}
           </button>
         </li>
       `;

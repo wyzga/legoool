@@ -12,11 +12,15 @@
 //               fills in HOLD_SEC; letting go drains it (HOLD_DECAY / s), re-pressing quickly (mashing)
 //               costs MASH_COST, a shove press of your own costs SHOVE_BREAKS_CALM. Full: everybody walks
 //               away, no cards — unless the other side out-shoves him first.
+//   OPASKA KAPITANA: a side whose man in the middle wears the armband fills composure CAPTAIN_TUNING.CALM x
+//               faster (calmMult, set by scuffleCore.js); an AI captain is a cooler head (HOT less).
 //   Same tick: a full shove meter beats a full composure meter; two full shove meters: the higher one
 //   (better rhythm), then a coin toss. Nobody gets there before the heat boils over (scuffleCore): the
 //   referee books one player of each side (the old default).
 // A hold that was already on when the scuffle started (S held to contain) only counts after a release or
 // a fresh press.
+
+import { CAPTAIN_TUNING } from './captain.js';
 
 export const RHYTHM_TUNING = Object.freeze({
   BEAT_SEC: 0.5, // 120 BPM
@@ -68,7 +72,9 @@ export class RhythmDuel {
     this._lastBeat = {};
     this._armed = {};
     this._lastCalmPress = {};
+    this.calmMult = {}; // OPASKA KAPITANA: the captain's composure fills faster (scuffleCore.js sets it)
     for (const t of teams) {
+      this.calmMult[t] = 1;
       this.shoveM[t] = 0;
       this.calmM[t] = 0;
       this.holding[t] = false;
@@ -113,7 +119,7 @@ export class RhythmDuel {
     if (!held) this._armed[team] = true;
     const on = Boolean(held) && this._armed[team];
     this.holding[team] = on;
-    if (on) this.calmM[team] = Math.min(1, this.calmM[team] + dt / R.HOLD_SEC);
+    if (on) this.calmM[team] = Math.min(1, this.calmM[team] + (dt * (this.calmMult[team] || 1)) / R.HOLD_SEC);
     else this.calmM[team] = Math.max(0, this.calmM[team] - R.HOLD_DECAY * dt);
   }
 
@@ -165,6 +171,7 @@ export class ScuffleRhythmAi {
     let hot = 0.42 + (def - 70) / 90 + (player?.role === 'DEF' ? 0.06 : 0);
     if ((player?.yellowCards || 0) > 0) hot -= 0.38; // a second yellow is a red
     if (player?.trait === 'lider') hot -= 0.2;
+    if (player?.captain) hot -= CAPTAIN_TUNING.HOT; // the armband: a cooler head
     hot += (rng() - 0.5) * 0.45;
     this.hot = clamp(hot, 0.08, 0.88);
     this.plan = rng() < this.hot ? 'shove' : 'calm';

@@ -922,6 +922,12 @@ export class OnlineScreen {
       return;
     }
 
+    if (action === 'captain' && this.lobby) {
+      // OPASKA KAPITANA: the armband to one of my outfielders (the server keeps the slug)
+      if (btn.dataset.val) this.client.updateLobby({ captain: btn.dataset.val });
+      return;
+    }
+
     if (action === 'shuffle-squad' && this.lobby) {
       const squad = this._randomWislaSquad();
       this.pickSlot = null;
@@ -1502,6 +1508,17 @@ export class OnlineScreen {
       ? `<img class="ol-bench-crest" src="${club.crestUrl}" alt="" width="100" height="120" />`
       : `<span class="ol-bench-crest">${WISLA_CREST_IMG}</span>`;
     const state = !slot ? t('Wolne') : slot.ready ? t('Gotowy') : t('Wybiera');
+    // OPASKA KAPITANA: the server's captain slot (null: none of my places chosen yet); a C on each of my
+    // chosen outfielders (lit: the captain), the rival's captain only shows it
+    const capSlot = Number.isInteger(slot?.captain) ? slot.captain : -1;
+    const canCap = isMe && slot && !slot.ready;
+    const capHtml = (p, i) => {
+      if (i < 1 || !chosen(i) || p?.pos === 'Bramkarze') return '';
+      const on = i === capSlot;
+      if (!canCap) return on ? `<span class="ol-slot-cap is-on is-static" title="${escapeHtml(t('Kapitan'))}">C</span>` : '';
+      const name = p?.display || getSurname(p);
+      return `<button type="button" class="ol-slot-cap${on ? ' is-on' : ''}" data-action="captain" data-val="${escapeHtml(slot.slugs?.[i] || p?.slug || '')}" aria-pressed="${on}" title="${escapeHtml(on ? t('{name}: kapitan', { name }) : t('{name}: daj opaskę kapitana', { name }))}">C</button>`;
+    };
 
     const rows = slot
       ? local
@@ -1522,14 +1539,16 @@ export class OnlineScreen {
             }
             const src = getPlayerPortraitUrl(p, team);
             const fb = getTeamPortraitUrl(p, team);
+            const cap = capHtml(p, i);
             return `
-              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}">
+              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}${cap ? ' has-cap' : ''}">
                 ${hit}
                 <span class="ol-slot-role">${roles[i]}</span>
                 <img class="ol-slot-portrait" src="${escapeHtml(src)}" alt="" data-fallback="${escapeHtml(fb)}" />
                 <span class="ol-slot-num">${escapeHtml(getShirtNumber(p))}</span>
                 <span class="ol-slot-name">${escapeHtml(getSurname(p))}</span>
                 <span class="ol-slot-ovr">${getOverallRating(p)}</span>
+                ${cap}
               </li>`;
           })
           .join('')

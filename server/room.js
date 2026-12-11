@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
 import { MatchStats } from '../src/game/matchStats.js';
+import { CAPTAIN_TUNING, captainRating } from '../src/game/captain.js';
 import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
 import { ServerSuperDirector } from './superDirector.js';
 import { ServerScuffleDirector } from './scuffleDirector.js';
@@ -200,6 +201,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       sentOff: p.sentOff,
       hidden: p.hidden,
       yellowCards: p.yellowCards,
+      captain: p.captain || undefined, // OPASKA KAPITANA (only the two with the armband carry it)
       pos: { x: r2(p.pos.x), y: r2(p.pos.y), z: r2(p.pos.z) },
       vel: { x: r2(p.vel.x), y: r2(p.vel.y), z: r2(p.vel.z) },
       yaw: r2(p.yaw),
@@ -377,6 +379,7 @@ export class MatchRoom {
       squad: this.defaultSquads[team].slice(0, 6),
       slugs: this.defaultSquads[team].slice(0, 6).map((p) => p?.slug || ''), // the six by roster slug
       picked: NONE_PICKED(), // which places the player chose (the rest are drawn when the match starts)
+      captainSlug: null, // OPASKA KAPITANA: the outfielder with the armband (null: Uryga / the best-rated)
       input: new RemoteInput(),
       idleSec: 0, // AFK: live play seconds without a move or a button
       afkLeft: null, // AFK: seconds left of the warning (null: not warned)
@@ -587,6 +590,11 @@ export class MatchRoom {
         slot.picked = Array.isArray(msg.picked) ? NONE_PICKED().map((_, i) => Boolean(msg.picked[i])) : NONE_PICKED().map(() => true);
       }
     }
+    // OPASKA KAPITANA: a slug of one of my outfielders (or null: the default)
+    if ('captain' in msg) {
+      const c = msg.captain;
+      slot.captainSlug = typeof c === 'string' && slot.slugs.indexOf(c) >= 1 ? c : null;
+    }
     // Host (red) controls match settings (duration, weather, goldenGoal, shootout)
     if (team === 'red' && !locked) {
       if ([60, 120, 180].includes(Number(msg.halfDurationSec))) {
@@ -628,6 +636,36 @@ export class MatchRoom {
       this.status = 'lobby';
       this._stopLoop();
     }
+  }
+
+  /** OPASKA KAPITANA: is this slug a keeper (the six on the server carries no position). */
+  _isKeeperSlug(team, slug) {
+    const club = team === 'blue' && this.settings.blueClubId ? CLUB_BY_ID.get(this.settings.blueClubId) : null;
+    const c = (club ? (club._pool ||= poolOf(club.squad)) : this._wislaPool)?.get(slug);
+    return Boolean(c?.isGK) || c?.pos === 'Bramkarze';
+  }
+
+  /**
+   * OPASKA KAPITANA: the slot (1..5) of a seat's captain — the one chosen when he is still in the six (a place
+   * the player chose), else Uryga's, else the best-rated outfielder the player chose; null: no place chosen yet
+   * (the engine takes the best-rated outfielder of the drawn six, captain.js).
+   */
+  _captainSlot(team) {
+    const slot = this.slots[team];
+    if (!slot || !Array.isArray(slot.slugs)) return null;
+    const ok = (i) => i >= 1 && i < 6 && (!Array.isArray(slot.picked) || slot.picked[i]);
+    const chosen = slot.captainSlug ? slot.slugs.indexOf(slot.captainSlug) : -1;
+    if (ok(chosen) && !this._isKeeperSlug(team, slot.captainSlug)) return chosen;
+    const ury = slot.slugs.indexOf(CAPTAIN_TUNING.DEFAULT_SLUG);
+    if (ok(ury)) return ury;
+    const isGk = (i) => this._isKeeperSlug(team, slot.slugs[i]);
+    let best = null;
+    for (let i = 1; i < 6; i++) {
+      const d = slot.squad?.[i];
+      if (!ok(i) || !d || isGk(i)) continue;
+      if (best == null || captainRating(d) > captainRating(slot.squad[best])) best = i;
+    }
+    return best;
   }
 
   /** The places a player did not choose: random players of the pool (a keeper in goal), none twice. */
@@ -853,6 +891,7 @@ export class MatchRoom {
       halfDurationSec: this.settings.halfDurationSec,
       goldenGoal: this.settings.goldenGoal,
       shootout: this.settings.shootout !== false,
+      captains: { red: this._captainSlot('red'), blue: this._captainSlot('blue') }, // OPASKA KAPITANA
     });
 
     // Zmienna pogoda: the server rolls when the weather turns (match clock), so both clients change
@@ -1033,6 +1072,7 @@ export class MatchRoom {
             squad: this.slots.red.squad,
             slugs: this.slots.red.slugs,
             picked: this.slots.red.picked,
+            captain: this._captainSlot('red'), // OPASKA KAPITANA: the armband's slot (null: the best-rated)
             rep: this.slots.red.rep,
           }
         : null,
@@ -1044,6 +1084,7 @@ export class MatchRoom {
             squad: this.slots.blue.squad,
             slugs: this.slots.blue.slugs,
             picked: this.slots.blue.picked,
+            captain: this._captainSlot('blue'),
             rep: this.slots.blue.rep,
           }
         : null,

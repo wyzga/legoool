@@ -468,6 +468,11 @@ async function bootstrap() {
       else if (ev.tactic !== 'balanced') matchHud?.showToast(t('Rywale: {tactic}', { tactic: label }), 1800);
     };
 
+    // OPASKA KAPITANA (captain.js): ours went off / was sent off, the armband passed on
+    const captainFeedback = (ev, myTeam) => {
+      if (ev.team === myTeam && ev.name) matchHud?.showToast(t('Opaska kapitana: {name}', { name: ev.name }), 1800);
+    };
+
     // Headers / diving headers / volleys at goal in open play (aerials.js): a short call for our side
     const AERIAL_CALLS = { header: t('Główka!'), dive: t('Szczupak!'), volley: t('Wolej!') };
     const aerialFeedback = (ev, myTeam) => {
@@ -656,6 +661,9 @@ async function bootstrap() {
           break;
         case 'tactic':
           tacticFeedback(eventObj, mineTeam(eventObj.team));
+          break;
+        case 'captain':
+          captainFeedback(eventObj, mineTeam(eventObj.team));
           break;
         case 'aerial':
           aerialFeedback(eventObj, mineTeam(eventObj.team));
@@ -1031,6 +1039,7 @@ async function bootstrap() {
         goldenGoal: Boolean(config.goldenGoal),
         shootout: Boolean(config.shootout),
         halftimeSubs: true, // ZMIANY W PRZERWIE: the line-up board before the 2nd half
+        captains: config.captains || null, // OPASKA KAPITANA: the draft's C (captain.js)
       });
       presenceEvent('ms', { k: matchKind(config), df: config.difficulty?.id, hd: config.halfDurationSec });
       highlightReel?.reset();
@@ -2220,6 +2229,8 @@ async function bootstrap() {
           dopingFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'tactic') {
           tacticFeedback(ev, onlineMyTeam);
+        } else if (ev.type === 'captain') {
+          captainFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'aerial') {
           aerialFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'halftime') {

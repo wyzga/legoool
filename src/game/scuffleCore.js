@@ -18,6 +18,7 @@ import { yawFromDir, lerpAngle } from './ai.js';
 import { bookPlayer } from './fouls.js';
 import { releaseSetPieceHold } from './setPieces.js';
 import { RhythmDuel, RHYTHM_TUNING } from './scuffleRhythm.js';
+import { CAPTAIN_TUNING } from './captain.js';
 import { sequenceGapOpen } from './sequenceGap.js';
 
 export const SCUFFLE_TUNING = Object.freeze({
@@ -255,13 +256,13 @@ export class ScuffleCore {
       if (i >= players.length) break;
     }
     // each human side's man: the one nearest to the spot who isn't taking the free kick (a red card must
-    // not take the taker away)
+    // not take the taker away); OPASKA KAPITANA: the captain, when he is in the pack, steps in instead
     const takerId = e.setPiece?.takerId;
     this.mes = {};
     this.peace = {};
     for (const team of this.humans) {
       const mine = this.actors.filter((a) => a.p.team === team);
-      const me = mine.find((a) => a.p.id !== takerId) || mine[0] || null;
+      const me = mine.find((a) => a.p.captain && a.p.id !== takerId) || mine.find((a) => a.p.id !== takerId) || mine[0] || null;
       if (me) this.mes[team] = me;
       this.peace[team] = false;
     }
@@ -270,6 +271,7 @@ export class ScuffleCore {
     this.heat = T.HEAT_START;
     this.heatBase = T.HEAT_START;
     this.duel = new RhythmDuel(Object.keys(this.mes));
+    for (const team of Object.keys(this.mes)) if (this.mes[team].p.captain) this.duel.calmMult[team] = CAPTAIN_TUNING.CALM;
     this.t = 0;
     this._bumpIn = 0.4;
     this._oppIn = 0;

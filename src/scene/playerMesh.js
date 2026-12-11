@@ -2000,6 +2000,7 @@ export class LegoPlayerVisual {
   ) {
     if (!state) return;
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+    if (state.captain || this._armband) this._syncArmband(Boolean(state.captain));
 
     const px = state.pos?.x ?? 0;
     const py = Math.max(0, state.pos?.y ?? 0);
@@ -2205,6 +2206,23 @@ export class LegoPlayerVisual {
   // -------------------------------------------------------------------------
 
   /** Builds the target pose for this frame, smooths toward it and applies it. Returns the body height. */
+  /** OPASKA KAPITANA: the armband on the upper left sleeve (built the first time he wears it). */
+  _syncArmband(on) {
+    if (!this._armband) {
+      if (!on) return;
+      const arm = this.nodes?.armL;
+      const holder = arm?.children.find((o) => o.isGroup) || arm; // the splayed inner group (klocuchFigure makeArm)
+      if (!holder) return;
+      const { geo, mats } = getArmbandParts();
+      this._armband = new THREE.Mesh(geo, mats);
+      this._armband.name = 'Captain_Armband';
+      this._armband.position.y = ARMBAND.Y;
+      this._armband.castShadow = false;
+      holder.add(this._armband);
+    }
+    this._armband.visible = on;
+  }
+
   _animate(state, step, { shotCharge = 0, ballPos = null, elapsed = 0, match = null }) {
     const T = ANIM_TUNING;
     const A = this._anim;
@@ -4523,6 +4541,36 @@ export class LegoPlayerVisual {
       if (o.isMesh && o.userData.ownGeometry) o.geometry.dispose();
     });
   }
+}
+
+// OPASKA KAPITANA (game/captain.js): a yellow band with a C round the captain's upper left sleeve. One shared
+// geometry and two shared materials (never disposed with a figure); shown while his state carries captain.
+const ARMBAND = Object.freeze({ W: 0.255, H: 0.075, D: 0.275, Y: -0.17, COLOR: '#ffc21a', INK: '#14110a' });
+let armbandParts = null;
+function getArmbandParts() {
+  if (armbandParts) return armbandParts;
+  const geo = new THREE.BoxGeometry(ARMBAND.W, ARMBAND.H, ARMBAND.D);
+  const plain = new THREE.MeshStandardMaterial({ color: ARMBAND.COLOR, roughness: 0.62, metalness: 0 });
+  let lettered = plain;
+  if (typeof document !== 'undefined') {
+    const cv = document.createElement('canvas');
+    cv.width = 144;
+    cv.height = 40;
+    const g = cv.getContext('2d');
+    g.fillStyle = ARMBAND.COLOR;
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = ARMBAND.INK;
+    g.font = '900 34px Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('C', cv.width / 2, cv.height / 2 + 2);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    lettered = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62, metalness: 0 });
+  }
+  // box faces: +X (outside of the left arm), -X (against the body), +Y, -Y, +Z (front), -Z (back)
+  armbandParts = { geo, mats: [lettered, plain, plain, plain, lettered, lettered] };
+  return armbandParts;
 }
 
 export class PlayerMeshFactory {

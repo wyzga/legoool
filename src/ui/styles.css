@@ -763,6 +763,46 @@ img[hidden] {
   opacity: 0.6;
 }
 
+/* OPASKA KAPITANA: the C under the role tag (lit: the captain's armband) */
+.bench-slot.has-cap .slot-role-tag {
+  grid-row: 1;
+  align-self: end;
+}
+
+.slot-cap {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: start;
+  justify-self: start;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-3);
+  background: rgba(10, 31, 68, 0.6);
+  cursor: pointer;
+}
+
+.slot-cap:hover {
+  color: var(--white);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+.slot-cap.is-on {
+  color: #1a1400;
+  background: #ffc21a;
+  border-color: #ffc21a;
+}
+
+.slot-cap.is-static {
+  cursor: default;
+}
+
 .slot-empty-label {
   grid-column: 3 / span 2;
   font-size: 14px;
@@ -2633,6 +2673,16 @@ body.match-paused .replay-wipe * {
   .bench-slot .slot-role-tag {
     order: 0;
     font-size: 10px;
+  }
+
+  .slot-cap {
+    position: absolute;
+    grid-area: auto; /* (a grid area would be its containing block) */
+    top: 16px;
+    right: 2px;
+    width: 20px;
+    height: 20px;
+    font-size: 12px;
   }
 
   .slot-portrait {
@@ -4917,5 +4967,28 @@ body.is-touch .draft-sound-key {
 @media (prefers-reduced-motion: reduce) {
   .ft-clip-note.is-new {
     animation: none;
+  }
+}
+
+/* OPASKA KAPITANA on a landscape phone: the benches are one-line rows, the C sits before the rating */
+@media (max-height: 540px) and (orientation: landscape) {
+  .bench-slot.has-cap .slot-role-tag {
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .slot-cap {
+    position: absolute;
+    grid-area: auto; /* (a grid area would be its containing block) */
+    top: 50%;
+    right: 30px;
+    width: 18px;
+    height: 18px;
+    margin-top: -9px;
+    font-size: 11px;
+  }
+
+  .bench-slot.has-cap .slot-name {
+    padding-right: 22px;
   }
 }

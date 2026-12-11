@@ -72,6 +72,7 @@ import {
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
 import { checkTackleFoul, awardFoul, stepSentOff, tackleContact } from './fouls.js';
 import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
+import { initCaptains, stepCaptains } from './captain.js';
 import { stepVarHold } from './varCore.js';
 import { beginWindDown, stepWindDown, skipFullTimeCeremony } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
@@ -516,7 +517,7 @@ export class MatchEngine {
     });
   }
 
-  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false } = {}) {
+  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null } = {}) {
     this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
     this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, 6) : [];
     // difficulty: a preset key ('easy' | 'normal' | 'hard') or a full tuning object (Twierdza Reymonta
@@ -573,6 +574,9 @@ export class MatchEngine {
       ...this._createTeamPlayers('red', this.redSquadData),
       ...this._createTeamPlayers('blue', this.blueSquadData),
     ];
+    // OPASKA KAPITANA (captain.js): the chosen slots { red, blue } (none: Uryga / the best-rated outfielder)
+    this.captainChoice = captains && typeof captains === 'object' ? { red: captains.red ?? null, blue: captains.blue ?? null } : null;
+    initCaptains(this, this.captainChoice);
 
     for (const inp of allHumanInputs(this)) {
       inp?.setInMatch?.(true);
@@ -594,6 +598,7 @@ export class MatchEngine {
       goldenGoal: this.goldenGoal,
       shootout: this.shootoutEnabled,
       halftimeSubs: this.halftimeSubs,
+      captains: this.captainChoice,
     });
   }
 
@@ -3754,6 +3759,7 @@ export class MatchEngine {
     stepMomentum(this, dt);
     stepAiTactics(this, dt);
     if (this.sentOff.length) stepSentOff(this, dt); // red card: the walk off (fouls.js)
+    stepCaptains(this); // OPASKA KAPITANA: the armband (passed on when he is gone) and his aura (captain.js)
 
     const consumeAllActions = () => {
       const out = {};
@@ -4122,6 +4128,7 @@ export class MatchEngine {
         sentOff: Boolean(p.sentOff),
         hidden: Boolean(p.offPitch),
         yellowCards: p.yellowCards || 0,
+        captain: Boolean(p.captain), // OPASKA KAPITANA (captain.js): the armband
         pos: { x: p.pos.x, y: p.pos.y + (p.airY || 0), z: p.pos.z }, // airY: free-kick wall jump
         vel: { x: p.vel.x, y: p.vel.y, z: p.vel.z },
         yaw: p.yaw,
