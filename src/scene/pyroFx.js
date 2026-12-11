@@ -8,6 +8,9 @@
 //                         whole front of the long stand opposite the match cameras: blue - white - red
 //                         from left to right as the camera sees it. They go off at once like the CO2
 //                         cannons (a fast coloured blast straight up), then keep burning as slow columns
+//   bengals(points)       Twierdza Reymonta intro (introTifo.js): red hand flares held up round the Młyn,
+//                         lit one by one at random, each a fierce red-white head with a big red halo,
+//                         sparks and a pink-red smoke column; heat() says how much of the stand they light
 //
 // Pools: 'glow' (additive, sparks / stars / flare cores, velocity-stretched streaks) and 'smoke'
 // (alpha-blended puffs from a small procedural atlas, sorted back to front). Nothing here touches the
@@ -55,7 +58,10 @@ const SMOKE_TINT = {
   blue: new THREE.Color(0.1, 0.27, 0.92),
   white: new THREE.Color(0.93, 0.94, 0.96),
   red: new THREE.Color(0.95, 0.17, 0.16),
+  bengal: new THREE.Color(0.92, 0.42, 0.44), // the pink-red smoke of a red hand flare
 };
+// Hand flares (bengals): burn time, halo size, smoke puffs per second
+const BENGALS = Object.freeze({ DUR: 24, HALO: 5.2, CORE_RATE: 50, HALO_RATE: 12, SMOKE_RATE: 5 });
 
 // ---------------------------------------------------------------------------
 // Shaders
@@ -410,6 +416,7 @@ export class StadiumPyro {
     this.wind = new THREE.Vector3(0.6, 0, 0.35);
     this.jets = []; // active CO2 shows: { x, t }
     this.flares = null; // { z, t, emitAcc }
+    this.bengalList = null; // { t, list } (bengals)
     this.rockets = [];
     this.fireworksOn = false;
     this._nextRocket = 0;
@@ -623,6 +630,137 @@ export class StadiumPyro {
       rotV: rand(-0.8, 0.8),
       fadeIn: 0.03,
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Hand flares (race) round the Młyn: Twierdza Reymonta intro (introTifo.js)
+  // -------------------------------------------------------------------------
+  /**
+   * Light red hand flares at the given points ({ x, y, z, delay } world units, delay in s); each burns
+   * BENGALS.DUR seconds. Replaces any still burning.
+   */
+  bengals(points) {
+    const list = (points || []).map((p) => ({ x: p.x, y: p.y, z: p.z, delay: Math.max(0, p.delay || 0), acc: Math.random(), hAcc: Math.random(), cAcc: Math.random(), flick: Math.random() * 10 }));
+    this.bengalList = list.length ? { t: 0, list } : null;
+  }
+
+  clearBengals() {
+    this.bengalList = null;
+  }
+
+  /** 0..~1: how much the burning flares light their surroundings now (flickers; 0 when none burn). */
+  heat() {
+    const b = this.bengalList;
+    if (!b) return 0;
+    let n = 0;
+    for (const fl of b.list) {
+      const lt = b.t - fl.delay;
+      if (lt <= 0 || lt > BENGALS.DUR + 1) continue;
+      n += Math.min(1, lt / 0.4) * (lt > BENGALS.DUR ? 1 - (lt - BENGALS.DUR) : 1);
+    }
+    const k = Math.min(1, n / Math.max(1, b.list.length * 0.6));
+    return k * (0.86 + 0.14 * Math.sin(b.t * 23) * Math.sin(b.t * 7.3 + 1));
+  }
+
+  _updateBengals(dt) {
+    const b = this.bengalList;
+    if (!b) return;
+    b.t += dt;
+    if (b.t > BENGALS.DUR + 8 + Math.max(...b.list.map((f) => f.delay))) {
+      this.bengalList = null;
+      return;
+    }
+    const low = this._low();
+    for (const fl of b.list) {
+      const lt = b.t - fl.delay;
+      if (lt < 0 || lt > BENGALS.DUR) continue;
+      const ramp = Math.min(1, lt / 0.35);
+      // held up in a hand: it sways a little
+      const x = fl.x + Math.sin(lt * 1.3 + fl.flick) * 0.1;
+      const y = fl.y + Math.sin(lt * 2.1 + fl.flick * 2) * 0.12;
+      const z = fl.z + Math.sin(lt * 1.7 + fl.flick * 3) * 0.16;
+      // the burning head: a white-hot core in a red flame, flickering
+      fl.cAcc += dt * BENGALS.CORE_RATE * (low ? 0.55 : 1);
+      while (fl.cAcc >= 1) {
+        fl.cAcc -= 1;
+        const hot = Math.random() < 0.4;
+        this.glow.spawn({
+          x: x + rand(-0.08, 0.08),
+          y: y + rand(0, 0.18),
+          z: z + rand(-0.08, 0.08),
+          vx: rand(-0.4, 0.4),
+          vy: rand(0.4, 1.6),
+          vz: rand(-0.4, 0.4),
+          life: rand(0.12, 0.26),
+          s0: rand(0.9, 1.5) * ramp,
+          s1: 0.35,
+          a: 1.5,
+          color: hot ? COLORS.white : COLORS.red,
+          drag: 1,
+          grav: -2,
+        });
+      }
+      // the halo: the red light the flare throws on the fans round it
+      fl.hAcc += dt * BENGALS.HALO_RATE * (low ? 0.55 : 1);
+      while (fl.hAcc >= 1) {
+        fl.hAcc -= 1;
+        this.glow.spawn({
+          x,
+          y: y + 0.2,
+          z,
+          vx: 0,
+          vy: 0.2,
+          vz: 0,
+          life: rand(0.18, 0.3),
+          s0: rand(BENGALS.HALO * 0.8, BENGALS.HALO * 1.1) * ramp,
+          s1: BENGALS.HALO * 0.9,
+          a: rand(0.4, 0.55),
+          color: COLORS.red,
+          drag: 1,
+          grav: 0,
+        });
+      }
+      // sparks spitting off it
+      if (!low && Math.random() < dt * 14) {
+        this.glow.spawn({
+          x,
+          y: y + 0.15,
+          z,
+          vx: rand(-2.2, 2.2),
+          vy: rand(1.5, 4),
+          vz: rand(-2.2, 2.2),
+          life: rand(0.35, 0.7),
+          s0: 0.12,
+          s1: 0.05,
+          a: 1.1,
+          color: COLORS.gold,
+          drag: 0.6,
+          grav: 6,
+        });
+      }
+      // a pink-red smoke column, leaning back over the stand
+      fl.acc += dt * BENGALS.SMOKE_RATE * (low ? 0.5 : 1) * ramp;
+      while (fl.acc >= 1) {
+        fl.acc -= 1;
+        this.smoke.spawn({
+          x: x + rand(-0.2, 0.2),
+          y: y + rand(0.2, 0.5),
+          z: z + rand(-0.2, 0.2),
+          vx: rand(0.3, 1.1), // back over the Młyn (+x)
+          vy: rand(1.6, 2.6),
+          vz: rand(-0.5, 0.5),
+          life: rand(3.4, 5),
+          s0: rand(0.8, 1.2),
+          s1: rand(4.5, 6.5),
+          a: rand(0.38, 0.52),
+          color: SMOKE_TINT.bengal,
+          drag: 0.5,
+          grav: 0.35,
+          rotV: rand(-0.3, 0.3),
+          fadeIn: 0.1,
+        });
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -893,7 +1031,7 @@ export class StadiumPyro {
 
   // -------------------------------------------------------------------------
   get active() {
-    return this.smoke.n > 0 || this.glow.n > 0 || this.jets.length > 0 || this.flares != null || this.rockets.length > 0 || this.fireworksOn;
+    return this.smoke.n > 0 || this.glow.n > 0 || this.jets.length > 0 || this.flares != null || this.bengalList != null || this.rockets.length > 0 || this.fireworksOn;
   }
 
   /** Per frame (scene time step, so slow motion slows the pyro too). */
@@ -904,6 +1042,7 @@ export class StadiumPyro {
     this._cam = camera || null;
     this._updateJets(step);
     this._updateFlares(step);
+    this._updateBengals(step);
     this._updateRockets(step);
     this.smoke.step(step, this.wind, null);
     this.glow.step(step, this.wind, this._trail);
@@ -916,6 +1055,7 @@ export class StadiumPyro {
   reset() {
     this.jets.length = 0;
     this.flares = null;
+    this.bengalList = null;
     this.clearFireworks();
     this.smoke.clear();
     this.glow.clear();

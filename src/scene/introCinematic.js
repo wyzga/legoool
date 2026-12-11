@@ -26,12 +26,14 @@ import {
   horizonTilt,
   tiltLook,
   FINALE,
+  TIFO_SHOT,
   TUNNEL,
 } from './introShots.js';
 import { IntroDragon, loadDragonAsset } from './dragon.js';
 import { GateFans } from './introFans.js';
 import { assignIntroGestures, applyIntroGesture } from './introGestures.js';
 import { IntroFlag } from './introFlag.js';
+import { MlynTifo } from './introTifo.js';
 import { createInflatableTunnel } from './introProps.js';
 import { dressReferee, pickRefereeData } from './refereeVisual.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
@@ -302,7 +304,10 @@ export class IntroCinematic {
     this.realT = 0;
     this._sdt = 1 / 60;
     this.runTime = 0;
-    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset) });
+    // the Młyn's choreo: only before the first match of a Twierdza Reymonta attempt (introTifo.js)
+    this._tifoOn = this.config.mode === 'fortress' && Number(this.config.fortress?.matchIndex) === 0;
+    this._bengalsLit = false;
+    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset), tifo: this._tifoOn });
     this.smoother.reset();
     this._tilt = null;
     this._lineupCaptionAt = this._pickAnthemCaptionTime();
@@ -356,7 +361,20 @@ export class IntroCinematic {
       } catch (err) {
         console.warn('[Intro] dragon unavailable:', err);
         this.dragon = null;
-        this.tl = buildTimeline(this.cues);
+        this.tl = buildTimeline(this.cues, { tifo: this._tifoOn });
+        this._lineupCaptionAt = this._pickAnthemCaptionTime();
+        this._captionList = this._captions();
+      }
+    }
+    this.tifo = null;
+    if (this._tifoOn) {
+      try {
+        const aniso = world.renderer?.capabilities?.getMaxAnisotropy?.() || 4;
+        this.tifo = new MlynTifo({ stadium: world.stadium, maxAnisotropy: Math.min(8, aniso) });
+        this.tifo.attach(this.group);
+      } catch (err) {
+        console.warn('[Intro] Młyn choreo unavailable:', err);
+        this.tifo = null;
       }
     }
     this._startAudio();
@@ -465,6 +483,9 @@ export class IntroCinematic {
     }
     this.gateFans?.dispose();
     this.gateFans = null;
+    this.tifo?.dispose();
+    this.tifo = null;
+    this.world?.pyro?.clearBengals?.();
     if (this.group) {
       this.group.parent?.remove(this.group);
       this.group = null;
@@ -569,6 +590,16 @@ export class IntroCinematic {
       // (through the whole look round the bowl, when the intro has one: introShots.js SPIN)
       const on = orbit || (t >= tl.climax - 0.3 && t < Math.max(tl.climax + 6.5, (tl.spin1 ?? 0) - 0.4));
       if (on !== pyro.fireworksOn) pyro.setFireworks(on, { height: orbit ? 'low' : 'high' });
+    }
+
+    // The Młyn's choreo: the race go up round the stand a moment into its shot and burn on through
+    // the anthem; their red glow on the cards
+    if (this.tifo) {
+      if (!this._bengalsLit && t >= tl.tifo0 + TIFO_SHOT.flares) {
+        this._bengalsLit = true;
+        pyro?.bengals?.(MlynTifo.flarePoints());
+      }
+      this.tifo.update(pyro?.heat?.() || 0, t);
     }
 
     // The dragon: flight, perch, roar and fire (introShots.js dragonState)
@@ -689,11 +720,23 @@ export class IntroCinematic {
       {
         key: 'teams',
         from: tl.walk0 + 2.4,
-        to: tl.walk0 + 8.6,
+        to: tl.tifo0 != null ? Math.min(tl.walk0 + 8.6, tl.tifo0 - 0.15) : tl.walk0 + 8.6,
         kicker: t('Wyjście drużyn'),
         titleHtml: `<span class="t-red">${TEAM_IDENTITY.red.title}</span><span class="vs">vs</span><span class="t-blue">${TEAM_IDENTITY.blue.title}</span>`,
         sub: gkR && gkB ? t('Na czele bramkarze: {a} i {b}', { a: gkR, b: gkB }) : t('Na czele sędzia i bramkarze'),
       },
+      ...(tl.tifo0 != null
+        ? [
+            {
+              key: 'tifo',
+              from: tl.tifo0 + 0.6,
+              to: tl.tifo0 + 4.4, // (gone before all the race are up: the whole stand in the frame)
+              kicker: t('Sektor C · Młyn'),
+              title: t('Witamy w Twierdzy!'),
+              sub: t('Mecz 1 z {n}', { n: this.config.fortress?.total || 17 }),
+            },
+          ]
+        : []),
       {
         key: 'anthem',
         from: this._lineupCaptionAt,

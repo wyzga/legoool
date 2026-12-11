@@ -78,6 +78,21 @@ export const FINALE = Object.freeze({
 // The dragon's two appearances (dragonState): the glide over the roof crown in the opening orbit
 // and the perch on the south roof. (In between it stays out of sight: from inside the bowl the roof
 // hides everything that flies outside its opening.)
+// The Młyn's choreo (introTifo.js) before the first Twierdza match: a moment into the walkout the
+// camera cuts away to sector C, close on the crest, the king and the cards, and slowly pulls back to the
+// whole stand with the banner along its front, while the race go up along its top and both ends
+// (TIFO_SHOT.flares s into the shot); then it cuts back to the teams fanning out into the line. The
+// walkout runs on meanwhile (the cut back to it comes TIFO_SHOT.extend s later than without the choreo).
+export const TIFO_SHOT = Object.freeze({
+  at: 5.0, // after fpv1 (the first figure is out 1.5 s before fpv1)
+  dur: 7.4,
+  flares: 2.2,
+  extend: 4.2,
+  // high enough that the goal in front stays under the banner along the front of the stand
+  from: Object.freeze({ pos: [11, 8.8, -2.0], look: [46, 10.0, 1.5], fov: 46 }),
+  to: Object.freeze({ pos: [2.5, 6.4, 3.0], look: [46, 8.8, 0.5], fov: 55 }),
+});
+
 export const DRAGON_PATH = Object.freeze({
   // (d0 -> d1: its bearing from the stadium centre relative to the orbiting camera's, radians)
   fly: { t0: 0.15, d0: 0.72, d1: -0.55, r0: 56, r1: 54, y0: 36, y1: 30, leave: -0.3, climb: 2.4, gone: 6.5, scale: 1.35, flapAmp: 0.62, beat: 2.3, beatAt: 0.45, climbLead: 0.9, climbBeat: 1.9, sway: 0.045 },
@@ -99,15 +114,18 @@ function spinEase(b, e = 0.2) {
 
 /**
  * @param {null|{duration:number, fadeOutStart?:number, phrases?:Array, climax?:number}} cues
- * @param {{ finale?: boolean }} [opts] finale: the dragon's closing beat after the anthem (FINALE)
+ * @param {{ finale?: boolean, tifo?: boolean }} [opts] finale: the dragon's closing beat after the anthem (FINALE);
+ *   tifo: the cut away to the Młyn's choreo in the walkout (TIFO_SHOT)
  */
-export function buildTimeline(cues = null, { finale = false } = {}) {
+export function buildTimeline(cues = null, { finale = false, tifo = false } = {}) {
   const orbit0 = 0;
   const fpv0 = FALLBACK.orbitDur;
   const fpv1 = fpv0 + FALLBACK.fpvDur;
   const walk0 = fpv1 - 1.5; // first figure (referee) appears at the inflatable's mouth as the drone settles
   const walkDone = walk0 + walkoutDuration();
-  const cut = walkDone + 1.0; // fade-through-black cut from walkout tracking to the anthem dolly
+  const tifo0 = tifo ? fpv1 + TIFO_SHOT.at : null;
+  const tifo1 = tifo ? tifo0 + TIFO_SHOT.dur : null;
+  const cut = walkDone + 1.0 + (tifo ? TIFO_SHOT.extend : 0); // fade-through-black cut from walkout tracking to the anthem dolly
   const lineup0 = cut + 0.3;
   const climaxMin = lineup0 + 10;
   const climaxMax = lineup0 + 24;
@@ -180,6 +198,8 @@ export function buildTimeline(cues = null, { finale = false } = {}) {
     fpv1,
     walk0,
     walkDone,
+    tifo0,
+    tifo1,
     cut,
     lineup0,
     climax,
@@ -506,7 +526,7 @@ export class CameraSmoother {
     const target = this._target.copy(pose.look).sub(pose.pos);
     const dist = Math.max(1e-3, target.length());
     target.divideScalar(dist);
-    const hardCut = this.shot === 'walkout' && pose.shot === 'lineup';
+    const hardCut = (this.shot === 'walkout' && pose.shot === 'lineup') || (this.shot !== pose.shot && (this.shot === 'tifo' || pose.shot === 'tifo'));
     if (!this.ready || hardCut) {
       this.dir.copy(target);
       this.dirVel.set(0, 0, 0);
@@ -667,7 +687,13 @@ export function walkerState(plan, t, out) {
 // ---------------------------------------------------------------------------
 export function walkoutPose(t, tl, out) {
   // t: absolute timeline seconds
-  const a = clamp01((t - tl.fpv1) / Math.max(1, tl.cut - tl.fpv1));
+  let a = clamp01((t - tl.fpv1) / Math.max(1, tl.cut - tl.fpv1));
+  if (tl.tifo0 != null) {
+    // the choreo's cut away (TIFO_SHOT): the tracking up to it at the usual pace, and back from it to
+    // the second phase, the lines fanning out (the teams walked on meanwhile)
+    const base = tl.cut - TIFO_SHOT.extend;
+    a = t < tl.tifo0 ? clamp01((t - tl.fpv1) / Math.max(1, base - tl.fpv1)) : lerp(0.62, 1, clamp01((t - tl.tifo1) / Math.max(1, tl.cut - tl.tifo1)));
+  }
   // Phase 1 (0 → .55): low side tracking alongside the columns as they leave the tunnel
   // Phase 2 (.55 → 1): rise and drift back to watch the two lines fan out into the row
   const p1 = easeInOut(a / 0.55);
@@ -686,6 +712,19 @@ export function walkoutPose(t, tl, out) {
   return out;
 }
 const _v = new THREE.Vector3();
+
+// Shot C2 — the Młyn's choreo (TIFO_SHOT): a slow pull-back from the pitch on sector C
+export function tifoPose(t, tl, out) {
+  const a = easeInOut(clamp01((t - tl.tifo0) / TIFO_SHOT.dur));
+  const A = TIFO_SHOT.from;
+  const B = TIFO_SHOT.to;
+  out.pos.set(lerp(A.pos[0], B.pos[0], a), lerp(A.pos[1], B.pos[1], a), lerp(A.pos[2], B.pos[2], a));
+  out.look.set(lerp(A.look[0], B.look[0], a), lerp(A.look[1], B.look[1], a), lerp(A.look[2], B.look[2], a));
+  out.fov = lerp(A.fov, B.fov, a);
+  out.roll = 0;
+  out.bank = 0;
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // Shot D — anthem: slow dolly along the faces, then crane to a wide shot on the climax
@@ -878,6 +917,9 @@ export function cameraAt(t, tl, fpv, out) {
   } else if (t < tl.fpv1) {
     fpv.pose((t - tl.fpv0) / (tl.fpv1 - tl.fpv0), out);
     out.shot = 'fpv';
+  } else if (tl.tifo0 != null && t >= tl.tifo0 && t < tl.tifo1) {
+    tifoPose(t, tl, out);
+    out.shot = 'tifo';
   } else if (t < tl.cut) {
     walkoutPose(t, tl, out);
     out.shot = 'walkout';
