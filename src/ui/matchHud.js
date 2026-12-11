@@ -371,7 +371,7 @@ export class MatchHud {
               </div>
               <div class="modal-actions modal-actions-stack" data-el="pause-actions">
                 <button type="button" class="modal-btn modal-btn-primary" data-action="resume">
-                  ${icon('play')}<span>${t('Wznów grę')}</span><span class="modal-btn-key" data-el="resume-glyph"></span>
+                  ${icon('play')}<span data-el="pause-resume-label">${t('Wznów grę')}</span><span class="modal-btn-key" data-el="resume-glyph"></span>
                 </button>
                 <button type="button" class="modal-btn" data-action="rematch" data-el="pause-rematch">
                   ${icon('rematch')}<span>${t('Zacznij od nowa')}</span>
@@ -453,7 +453,8 @@ export class MatchHud {
     else if (action === 'to-draft') {
       // Twierdza Reymonta / online: leaving a match in progress is a defeat (online: a walkover), ask first
       // (never in TRENING / POWROTY: leaving those costs nothing)
-      if ((this._fortress || this._online) && !this._training && !this._comeback && !this._lastFulltime) this._showForfeitConfirm(true);
+      // (OGLĄDANIE: a watcher just leaves the stands)
+      if ((this._fortress || (this._online && !this._online.watch)) && !this._training && !this._comeback && !this._lastFulltime) this._showForfeitConfirm(true);
       else this.onReturnToDraft?.();
     } else if (action === 'forfeit-cancel') {
       this._showForfeitConfirm(false);
@@ -500,6 +501,8 @@ export class MatchHud {
     this._online = ctx?.online || null; // { quick, nicks: { red, blue } }: an online match (leaving = walkover)
     // STREFA NA TELEWIZORZE: the big screen only watches (no pause, tactic or player card; no buttons at full time)
     this.containerEl.querySelector('.hud-root')?.classList.toggle('is-tv', Boolean(this._online?.tv));
+    // OGLĄDANIE: somebody watching a room's match with its code: no tactic or player card, a menu to leave by
+    this.containerEl.querySelector('.hud-root')?.classList.toggle('is-watch', Boolean(this._online?.watch));
     this._fortressOutcome = null;
     this.applyTeamIdentity();
   }
@@ -543,8 +546,19 @@ export class MatchHud {
     this._els['pause-actions']?.querySelectorAll('.replay-toggle').forEach((b) => b.classList.toggle('hidden', Boolean(this._training)));
     set(
       'pause-to-draft-label',
-      this._training ? t('Wyjdź z treningu') : this._comeback ? t('Wyjdź z wyzwania') : this._fortress ? t('Przerwij mecz') : this._online ? t('Opuść mecz') : t('Zmień składy')
+      this._training
+        ? t('Wyjdź z treningu')
+        : this._comeback
+          ? t('Wyjdź z wyzwania')
+          : this._fortress
+            ? t('Przerwij mecz')
+            : this._online?.watch
+              ? t('Przestań oglądać')
+              : this._online
+                ? t('Opuść mecz')
+                : t('Zmień składy')
     );
+    set('pause-resume-label', this._online?.watch ? t('Oglądaj dalej') : t('Wznów grę')); // OGLĄDANIE: nothing to resume, only to watch
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
   }
 
@@ -1410,6 +1424,10 @@ export class MatchHud {
         </button>`
         }`;
     if (this._online?.tv) actions = `<p class="ft-tv-note">${icon('clock')}<span>${t('Za chwilę wracamy do tablicy Strefy')}</span></p>`;
+    if (this._online?.watch) {
+      actions = `<p class="ft-tv-note">${icon('eye')}<span>${t('Jeśli zagrają rewanż, zobaczysz go tutaj')}</span></p>
+        <button type="button" class="modal-btn" data-action="to-draft">${icon('back')}<span>${t('Przestań oglądać')}</span></button>`;
+    }
     if (f && o) {
       const et = state.extraTime > 0 ? t(' po dogrywce') : '';
       if (o.completed) {

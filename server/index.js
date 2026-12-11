@@ -68,11 +68,15 @@ const MSG_RATE = 150; // every message, per socket per s (input ~40/s + presses,
 const MSG_BURST = 300;
 const CMD_RATE = 4; // room / lobby commands per socket per s
 const CMD_BURST = 12;
+// OGLĄDANIE: watchers with a room's code (not players: they hold no seat and never count against MAX_PLAYERS;
+// each costs one more copy of the room's state stream, so a few per room and a cap for the server)
+const MAX_WATCHERS_PER_ROOM = 6;
+const MAX_WATCHERS = Math.max(6, Number(process.env.HWG_MAX_WATCHERS) || 60);
 const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
 const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
 const MAX_BUFFERED = 1.5 * 1024 * 1024; // bytes queued for one socket (room.js has the same cap)
 const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
-const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close', 'venue_join', 'venue_queue', 'venue_challenge', 'venue_answer', 'venue_leave', 'venue_tv']);
+const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'watch_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close', 'venue_join', 'venue_queue', 'venue_challenge', 'venue_answer', 'venue_leave', 'venue_tv']);
 // Browsers send Origin: only the game's own pages may open a socket (other tools send none)
 const ALLOWED_ORIGINS = new Set([
   'https://web.wyzga.com',
@@ -171,6 +175,19 @@ function leaveSeat(ws) {
   const seat = seatOf(ws);
   if (seat) seat.room.leavePlayer(seat.team);
   ws._ctx = null;
+  stopWatching(ws);
+}
+
+/** OGLĄDANIE: a watcher takes a seat, asks for another room or leaves: no longer watching (the TV is not a watcher). */
+function stopWatching(ws) {
+  if (ws._watcher && ws._spectating) ws._spectating.removeSpectator(ws);
+}
+
+/** OGLĄDANIE: watchers on the whole server. */
+function watcherTotal() {
+  let n = 0;
+  for (const room of rooms.values()) n += room.watcherCount;
+  return n;
 }
 
 function generateRoomCode() {
@@ -312,7 +329,7 @@ function onlinePlayers({ venueAfterMatch = true } = {}) {
 // line, oldest first, with what it asked for. When a place frees, the server lets the first one in
 // and runs that request itself. Those who wait hold no seat: they do not count as online players.
 const waitLine = []; // [{ ws, msg: { type, name, code }, sent }]
-const WAIT_ENDERS = new Set(['create_room', 'join_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'leave_room']);
+const WAIT_ENDERS = new Set(['create_room', 'join_room', 'watch_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'leave_room']);
 
 function leaveWaitLine(ws) {
   const i = waitLine.findIndex((w) => w.ws === ws);
@@ -933,6 +950,36 @@ function handleMessage(ws, msg, now, admitted = false) {
         token: slot.token,
         lobby: room.getLobbySnapshot(),
       });
+      return;
+    }
+
+    case 'watch_room': {
+      // OGLĄDANIE: watch the match in a room whose code a player gave: no seat, no input, no walkover to fear
+      removeFromQueue(ws);
+      leaveSeat(ws);
+      if (seatOf(ws) || ws._spectating) return; // (the Strefa's TV keeps to its own matches)
+      if (refuseOnlineOff(ws)) return;
+      if (joinBlocked(ws._ip, now)) {
+        sendJson(ws, { type: 'error', code: 'TOO_MANY_ATTEMPTS', message: 'Za dużo prób. Odczekaj minutę.' });
+        return;
+      }
+      const code = wireText(msg.code, 8).toUpperCase();
+      const room = rooms.get(code);
+      if (!room || room.venue) {
+        noteJoinFail(ws._ip, now);
+        sendJson(ws, { type: 'error', code: 'ROOM_NOT_FOUND', message: `Nie znaleziono pokoju ${code}.` });
+        return;
+      }
+      if (room.watcherCount >= MAX_WATCHERS_PER_ROOM) {
+        sendJson(ws, { type: 'error', code: 'WATCH_FULL', max: MAX_WATCHERS_PER_ROOM, message: `Ten mecz ogląda już ${MAX_WATCHERS_PER_ROOM} osób.` });
+        return;
+      }
+      if (watcherTotal() >= MAX_WATCHERS) {
+        sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
+        return;
+      }
+      ws._name = cleanName(msg.name) || ws._name;
+      room.addSpectator(ws, { watcher: true });
       return;
     }
 

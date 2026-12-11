@@ -73,6 +73,7 @@ export class OnlineScreen {
     this.copied = false;
     this.countdownSec = 0;
     this.lobby = null;
+    this.watch = null; // OGLĄDANIE: watching a room by its code before its match starts: { code, lobby, countdown }
     this.pickSlot = null; // the bench place whose player list is open (0..5), null: closed
     this._pickEnd = null; // performance.now() when the quick match's time to pick runs out
     this._pickTick = null;
@@ -621,6 +622,31 @@ export class OnlineScreen {
     if (this.visible) this.render();
   }
 
+  /** OGLĄDANIE: in the stands of a room (patch: { code, lobby, countdown } merged in; null: out). */
+  setWatch(patch) {
+    if (!patch) {
+      this.watch = null;
+    } else {
+      if (!this.watch) {
+        this.tab = 'play';
+        this.queued = false;
+        this.waitLine = null;
+        this.errorMsg = '';
+      }
+      this.watch = { ...(this.watch || {}), ...patch };
+      if (patch.lobby && patch.lobby.status !== 'countdown') this.watch.countdown = 0;
+      this.view = 'hub';
+    }
+    if (this.visible) this.render();
+  }
+
+  /** OGLĄDANIE: how many watch the room (a player's lobby or the watcher's own card). */
+  setWatchers(n) {
+    if (this.lobby) this.lobby.watchers = n;
+    if (this.watch?.lobby) this.watch.lobby.watchers = n;
+    if (this.visible && (this.lobby || this.watch)) this.render();
+  }
+
   /** The nick sent to the server: an offensive one (the server refuses it anyway) goes as the default. */
   _wireNick() {
     return this.nick && !isOffensiveName(this.nick) ? this.nick : t('Kibic R22');
@@ -806,6 +832,8 @@ export class OnlineScreen {
         this.client.venueQueue(false);
         this.client.venueLeave();
       }
+      this.client.stopWatching?.();
+      this.watch = null;
       this.client.cancelWait?.();
       this.waitLine = null;
       this.client.cancelQueue();
@@ -887,6 +915,28 @@ export class OnlineScreen {
       } catch (err) {
         this.setError(err?.message || t('Nie udało się dołączyć.'));
       }
+      return;
+    }
+
+    if (action === 'watch') {
+      const code = this.joinCodeInput.trim().toUpperCase();
+      if (code.length < 3) {
+        this.setError(t('Wpisz 4-znakowy kod pokoju.'));
+        return;
+      }
+      this.errorMsg = '';
+      try {
+        await this.client.watchRoom(code, this._wireNick());
+      } catch (err) {
+        this.setError(err?.message || t('Nie udało się dołączyć.'));
+      }
+      return;
+    }
+
+    if (action === 'stop-watch') {
+      this.client.stopWatching();
+      this.watch = null;
+      this.render();
       return;
     }
 
@@ -1056,7 +1106,7 @@ export class OnlineScreen {
     this._vzBlock = this._inVenue() ? venueBlock(this.venue?.phoneOnly !== false) : null; // STREFA: only a phone, never with a controller
     // the same screen drawn again (a Strefa update, a lobby change, the ranking): no entrance animations
     // again (they would flash on every update) and the scrolled lists stay where they were
-    const viewKey = `${inLobby ? `lobby:${this.lobby.code}` : this.venueToken ? `venue:${this.venue ? (this.venue.open ? 'open' : 'closed') : 'wait'}` : `hub:${this.tab}`}`;
+    const viewKey = `${inLobby ? `lobby:${this.lobby.code}` : this.venueToken ? `venue:${this.venue ? (this.venue.open ? 'open' : 'closed') : 'wait'}` : `hub:${this.tab}${this.watch ? `:watch:${this.watch.code}` : ''}`}`;
     const steady = this._viewKey === viewKey;
     this._viewKey = viewKey;
     const scrolls = steady ? SCROLLERS.map((sel) => this.el.querySelector(sel)?.scrollTop || 0) : null;
@@ -1202,7 +1252,7 @@ export class OnlineScreen {
         ? this.el.querySelector('[data-action="cancel-wait"]')
         : this.queued
           ? this.el.querySelector('[data-action="cancel-queue"]')
-          : this.el.querySelector('[data-action="leave-room"], [data-action="back"]');
+          : this.el.querySelector('[data-action="stop-watch"], [data-action="leave-room"], [data-action="back"]');
       back?.click();
       return;
     }
@@ -1252,6 +1302,7 @@ export class OnlineScreen {
       pick('[data-action="pick-player"]') ||
       pick('[data-action="toggle-ready"]') ||
       pick('[data-action="cancel-wait"]') ||
+      pick('[data-action="stop-watch"]') ||
       pick('[data-action="quick"], [data-action="cancel-queue"]') ||
       pick('.ol-club.is-on') ||
       items[0]
@@ -1357,6 +1408,37 @@ export class OnlineScreen {
           </article>`;
   }
 
+  /** OGLĄDANIE: one card instead of the three modes while the watched room has not started its match. */
+  _watchHtml() {
+    const w = this.watch;
+    const l = w.lobby || {};
+    const player = (p, fallback) =>
+      p
+        ? `<li class="${p.ready ? 'is-ready' : ''}">${icon(p.ready ? 'check' : 'shirt')}<b>${escapeHtml(serverText(p.name) || t('Kibic R22'))}</b><span>${p.ready ? t('czeka na start') : t('wybiera skład')}</span></li>`
+        : `<li class="is-empty">${icon('clock')}<b>${fallback}</b></li>`;
+    const status = w.countdown > 0
+      ? t('Mecz startuje za {n}…', { n: w.countdown })
+      : l.red && l.blue
+        ? t('Gracze szykują się do meczu. Obraz pojawi się sam, gdy zacznie się mecz.')
+        : t('Czekamy na drugiego gracza. Obraz pojawi się sam, gdy zacznie się mecz.');
+    return `
+          <article class="ol-mode ol-wait ol-watch" style="--i:0" role="status">
+            <span class="ol-mode-ico">${icon('eye')}</span>
+            <div class="ol-mode-copy">
+              <h2 class="ol-mode-title">${t('Oglądasz pokój {code}', { code: escapeHtml(w.code || l.code || '') })}</h2>
+              <p class="ol-mode-sub" aria-live="polite">${escapeHtml(status)}</p>
+              <ul class="ol-watch-players">
+                ${player(l.red, t('Nie ma gospodarza'))}
+                ${player(l.blue, t('Czekamy na rywala'))}
+              </ul>
+              ${l.watchers ? `<p class="ol-note ol-watchers">${icon('eye')}<span>${t('Oglądają: {n}', { n: l.watchers })}</span></p>` : ''}
+            </div>
+            <div class="ol-mode-act ol-wait-act">
+              <button type="button" class="fx-btn" data-action="stop-watch">${icon('close')}<span>${t('Przestań oglądać')}</span></button>
+            </div>
+          </article>`;
+  }
+
   /** ONLY THE STREFA: one card instead of the three modes while a venue's tournament has the server. */
   _offHtml(o) {
     const until = onlineOffUntil(o);
@@ -1405,7 +1487,7 @@ export class OnlineScreen {
           ${this._tabsHtml()}
           ${this._noticeHtml()}
           ${onlineOff && this.tab !== 'ranking' ? '' : this._errorHtml()}
-          ${this.tab === 'ranking' ? this._rankingHtml() : onlineOff ? this._offHtml(onlineOff) : this.waitLine ? this._waitHtml() + this._juggleSlotHtml() : `
+          ${this.tab === 'ranking' ? this._rankingHtml() : onlineOff ? this._offHtml(onlineOff) : this.watch ? this._watchHtml() : this.waitLine ? this._waitHtml() + this._juggleSlotHtml() : `
           <article class="ol-mode is-quick ol-hero" style="--i:0" data-mark="${t('1 na 1')}">
             <span class="ol-mode-ico">${icon('bolt')}</span>
             <div class="ol-mode-copy">
@@ -1434,12 +1516,13 @@ export class OnlineScreen {
             <span class="ol-mode-ico">${icon('globe')}</span>
             <div class="ol-mode-copy">
               <h2 class="ol-mode-title">${t('Dołącz kodem')}</h2>
-              <p class="ol-mode-sub">${t('Masz kod od znajomego? Wpisz go i zagraj Wisłą na wyjeździe albo klubem z Twierdzy.')}</p>
+              <p class="ol-mode-sub">${t('Masz kod od znajomego? Wpisz go i zagraj albo tylko oglądaj mecz.')}</p>
             </div>
             <div class="ol-mode-act ol-join">
               <input class="ol-code-input" data-field="join-code" maxlength="6" value="${escapeHtml(this.joinCodeInput)}"
                 placeholder="${t('KOD')}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="${t('Kod pokoju')}" />
               <button type="button" class="fx-btn ol-btn-strong" data-action="join" ${off}>${icon('right')}<span>${t('Wejdź')}</span></button>
+              <button type="button" class="fx-btn ol-btn-watch" data-action="watch" ${off} title="${t('Oglądaj mecz w tym pokoju')}">${icon('eye')}<span>${t('Oglądaj')}</span></button>
             </div>
           </article>
           </div>`}
@@ -1744,6 +1827,7 @@ export class OnlineScreen {
                   : ''
             }
           </div>
+          ${l.watchers && !vz ? `<p class="ol-note ol-watchers">${icon('eye')}<span>${t('Ten mecz oglądają: {n}', { n: l.watchers })}</span></p>` : ''}
           ${this._juggleSlotHtml()}
           ${
             vzFixed ||

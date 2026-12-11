@@ -15,6 +15,7 @@ const SERVER_ERRORS = {
   QUIT_COOLDOWN: () => t('Za opuszczanie meczów masz przerwę od szybkich meczów. Prywatny pokój z kodem działa normalnie.'),
   ONLINE_OFF: (_code, m) => onlineOffText(m),
   VENUE_FULL: () => t('Inni czekają na boisko: wróć do Strefy i kliknij „Szukam rywala”.'),
+  WATCH_FULL: (_code, m) => t('Ten mecz ogląda już {n} osób. Spróbuj później.', { n: Number(m?.max) || 6 }),
 };
 
 /** ONLY THE STREFA (server/venue.js setOnly): the time online play comes back ('HH:MM'), '' when none was given. */
@@ -118,6 +119,8 @@ export class OnlineClient {
     this._lastAsk = null; // the last request for a place (create / join / quick match)
     this._waitAsk = null; // the request the line holds: asked again when the socket comes back
     this.tvToken = null; // STREFA on the big screen (?tv=…): watches, never plays
+    this.watchCode = null; // OGLĄDANIE: the room this page watches with its code (no seat)
+    this.watchers = 0; // how many watch the room this page plays or watches in
     this.venueToken = null; // STREFA (server/venue.js): the secret link's token; asked in again after a reconnect
     this.onlineOff = null; // ONLY THE STREFA: { until, place } while ordinary online play is off for a tournament
   }
@@ -167,7 +170,7 @@ export class OnlineClient {
     if (this._keepAlive) {
       this._retryDelay = 0;
       if (!this.connected && !this.connecting) this._scheduleReconnect(0);
-    } else if (!(this.code && this.token) && !this.tvToken) {
+    } else if (!(this.code && this.token) && !this.tvToken && !this.watchCode) {
       clearTimeout(this._reconnectTimer);
     }
   }
@@ -228,6 +231,8 @@ export class OnlineClient {
         }
         if (this.venueToken) this.send({ type: 'venue_join', token: this.venueToken, name: this.name });
         if (this.tvToken) this.send({ type: 'venue_tv', token: this.tvToken });
+        // OGLĄDANIE: back on the line, back in the stands (the server forgot this socket)
+        if (this.watchCode && !(this.code && this.token)) this.send({ type: 'watch_room', code: this.watchCode, name: this.name });
         if (!settled) {
           settled = true;
           resolve();
@@ -280,7 +285,7 @@ export class OnlineClient {
 
   _scheduleReconnect(delay = null) {
     if (this._intentionalClose) return;
-    if (!this._keepAlive && !(this.code && this.token) && !this.tvToken) return; // (the TV: always back on)
+    if (!this._keepAlive && !(this.code && this.token) && !this.tvToken && !this.watchCode) return; // (the TV: always back on)
     clearTimeout(this._reconnectTimer);
     const wait = delay ?? (this._retryDelay = Math.min(RETRY_MAX_MS, Math.max(RETRY_MIN_MS, (this._retryDelay || 0) * 2)));
     this._reconnectTimer = setTimeout(() => {
@@ -319,8 +324,19 @@ export class OnlineClient {
         this._setRecord(msg, notice);
         break;
       }
+      case 'watch_joined':
+        this.watchCode = msg.code;
+        this.watchers = Math.max(0, Number(msg.lobby?.watchers) || 0);
+        this.handlers.onWatchJoined?.(msg);
+        break;
+      case 'watchers':
+        this.watchers = Math.max(0, Number(msg.n) || 0);
+        this.handlers.onWatchers?.(this.watchers);
+        break;
       case 'room_joined':
         if (this.waiting) this._setWaiting(null);
+        this.watchCode = null;
+        this.watchers = Math.max(0, Number(msg.lobby?.watchers) || 0);
         this.code = msg.code;
         this.team = msg.team;
         this.token = msg.token;
@@ -415,6 +431,7 @@ export class OnlineClient {
         break;
       case 'spectate_end':
         this.handlers.onSpectateEnd?.(msg);
+        if (this.watchCode && (!msg.code || msg.code === this.watchCode)) this.watchCode = null; // (the room is gone)
         break;
       case 'room_closed':
         // STREFA: the organiser settled the match (walkover) or set it to be played again
@@ -443,6 +460,7 @@ export class OnlineClient {
 
   async createRoom(name) {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
+    this.watchCode = null; // (a seat ends the watching: server leaveSeat)
     await this.connect();
     this._ask({ type: 'create_room', name: this.name });
   }
@@ -450,12 +468,31 @@ export class OnlineClient {
   async joinRoom(code, name) {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
     this._joinCode = String(code || '').trim().toUpperCase();
+    this.watchCode = null;
     await this.connect();
     this._ask({ type: 'join_room', code: this._joinCode, name: this.name });
   }
 
+  /** OGLĄDANIE: watch the match in the room with this code (the lobby first; the server answers watch_joined). */
+  async watchRoom(code, name) {
+    this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
+    this._joinCode = String(code || '').trim().toUpperCase();
+    this.watchCode = null; // (set by watch_joined: a wrong code must not be asked again on every reconnect)
+    await this.connect();
+    this.send({ type: 'watch_room', code: this._joinCode, name: this.name });
+  }
+
+  /** OGLĄDANIE: out of the stands. */
+  stopWatching() {
+    if (!this.watchCode) return;
+    this.send({ type: 'leave_room' });
+    this.watchCode = null;
+    this.watchers = 0;
+  }
+
   async quickMatch(name) {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
+    this.watchCode = null;
     await this.connect();
     this._ask({ type: 'quick_match', name: this.name });
   }

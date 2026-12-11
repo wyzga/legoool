@@ -21,6 +21,9 @@ import { isOffensiveName } from '../src/net/nameFilter.js';
 
 // what a watching screen (STREFA on TV) gets: the match, not the lobby, rematch votes or seat messages
 const SPECTATOR_TYPES = new Set(['match_start', 'state', 'match_forfeit', 'countdown', 'peer_disconnected', 'peer_reconnected']);
+// OGLĄDANIE: a watcher who came in with the room's code also follows the lobby, the rematch votes and its own count
+// (not the Strefa's TV: it has the venue's board for that)
+const WATCHER_TYPES = new Set(['lobby', 'rematch_status', 'peer_left', 'watchers']);
 const CLUB_BY_ID = new Map(CLUBS.map((c) => [c.id, c]));
 
 const SIM_HZ = 60;
@@ -1064,6 +1067,7 @@ export class MatchRoom {
       settings: { ...this.settings },
       // the quick match's time to pick (ms left when sent; the client counts down from its own clock)
       pickLeftMs: this.pickDeadline && this.status === 'lobby' ? Math.max(0, this.pickDeadline - Date.now()) : null,
+      watchers: this.watcherCount, // OGLĄDANIE: how many watch with the room's code
       red: this.slots.red
         ? {
             name: this.slots.red.name,
@@ -1105,11 +1109,29 @@ export class MatchRoom {
     }
   }
 
-  /** STREFA on TV: a screen that watches this room's match (joining a match under way: from now on). */
-  addSpectator(ws) {
+  /** Watchers who came in with the room's code (OGLĄDANIE; the Strefa's TV screens are not counted). */
+  get watcherCount() {
+    let n = 0;
+    for (const ws of this.spectators) if (ws._watcher) n++;
+    return n;
+  }
+
+  /** OGLĄDANIE: everyone in the room (players and watchers) hears how many watch. */
+  _watchersChanged() {
+    this.broadcast({ type: 'watchers', n: this.watcherCount });
+  }
+
+  /**
+   * A screen that watches this room's match (joining a match under way: from now on): the Strefa's TV, or
+   * (watcher: true) somebody who was given the room's code (OGLĄDANIE): it gets the lobby first and waits there.
+   */
+  addSpectator(ws, { watcher = false } = {}) {
     if (!ws || this.spectators.has(ws)) return;
     this.spectators.add(ws);
     ws._spectating = this;
+    ws._watcher = Boolean(watcher);
+    if (watcher) this._sendRaw(ws, JSON.stringify({ type: 'watch_joined', code: this.code, lobby: this.getLobbySnapshot() }));
+    if (watcher) this._watchersChanged();
     if (this.engine && this._startPlayers && (this.status === 'playing' || this.status === 'fulltime')) {
       this._sendRaw(ws, JSON.stringify({
         type: 'match_start',
@@ -1126,6 +1148,10 @@ export class MatchRoom {
   removeSpectator(ws) {
     if (!this.spectators.delete(ws)) return;
     if (ws._spectating === this) ws._spectating = null;
+    if (ws._watcher) {
+      ws._watcher = false;
+      this._watchersChanged();
+    }
   }
 
   _sendRaw(ws, raw) {
@@ -1140,7 +1166,10 @@ export class MatchRoom {
 
   broadcast(payload) {
     const raw = JSON.stringify(payload);
-    if (this.spectators.size && SPECTATOR_TYPES.has(payload.type)) for (const ws of this.spectators) this._sendRaw(ws, raw);
+    if (this.spectators.size && (SPECTATOR_TYPES.has(payload.type) || WATCHER_TYPES.has(payload.type))) {
+      const all = SPECTATOR_TYPES.has(payload.type);
+      for (const ws of this.spectators) if (all || ws._watcher) this._sendRaw(ws, raw);
+    }
     for (const team of ['red', 'blue']) {
       const ws = this.slots[team]?.ws;
       if (ws && ws.readyState === 1) {
@@ -1168,6 +1197,7 @@ export class MatchRoom {
     for (const ws of this.spectators) {
       this._sendRaw(ws, JSON.stringify({ type: 'spectate_end', code: this.code }));
       if (ws._spectating === this) ws._spectating = null;
+      ws._watcher = false;
     }
     this.spectators.clear();
     this._stopLoop();

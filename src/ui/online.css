@@ -3566,3 +3566,97 @@
     padding-right: 24px;
   }
 }
+
+/* OGLĄDANIE: a room's match watched with its code (matchHud .is-watch): no tactic, no player card, no key hints */
+.hud-root.is-watch .hud-tactic-btn,
+.hud-root.is-watch .hud-player-card,
+.hud-root.is-watch .hud-tool-key,
+.hud-root.is-watch .pause-touch-layout,
+.hud-root.is-watch .pause-controls {
+  display: none !important;
+}
+
+/* OGLĄDANIE: "Oglądaj" next to "Wejdź", the watcher's card and the watchers' count */
+.ol-join .ol-btn-watch {
+  min-width: 0;
+}
+
+.ol-watch .ol-mode-ico {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.ol-watch-players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ol-watch-players li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+.ol-watch-players li b {
+  overflow: hidden;
+  max-width: 180px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--white);
+}
+
+.ol-watch-players li span {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.ol-watch-players li.is-ready svg,
+.ol-watch-players li.is-ready span {
+  color: var(--ok);
+}
+
+.ol-watch-players li.is-empty b {
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.ol-watch-players svg,
+.ol-watchers svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.ol-watchers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ol-center > .ol-watchers {
+  margin: 0;
+  padding: 0 12px;
+}
+
+@media (max-width: 860px), (max-height: 560px) {
+  .ol-watch-players {
+    margin-top: 6px;
+  }
+  .ol-watch-players li {
+    font-size: 13px;
+  }
+  .ol-watch-players li b {
+    max-width: 120px;
+  }
+}

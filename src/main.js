@@ -240,6 +240,8 @@ async function bootstrap() {
   let onlineMenuOpen = false;
   // STREFA NA TELEWIZORZE (?tv=…): this screen only watches the cup matches (no input, no pause, back to the board)
   let onlineSpectating = false;
+  // OGLĄDANIE: watching a room's match with the code a player gave (also onlineSpectating; a menu to leave by)
+  let onlineWatching = false;
   let venueTv = null;
   let tvReturnTimer = 0;
   let tvStartTimer = 0;
@@ -328,7 +330,7 @@ async function bootstrap() {
 
     const togglePause = () => {
       if (appMode === 'online_match') {
-        if (onlineSpectating) return; // the TV: nobody to pause for
+        if (onlineSpectating && !onlineWatching) return; // the TV: nobody to pause for (a watcher gets its menu)
         onlineMenuOpen = !onlineMenuOpen;
         return;
       }
@@ -449,7 +451,8 @@ async function bootstrap() {
         matchHud?.showToast(ev.scored ? t('Gol!') : ev.saved ? t('Obronił!') : t('Pudło!'), 1500);
       } else if (ev.type === 'shootout_end') {
         world?.triggerCrowdExcitement?.(ev.winner === myTeam ? 1.2 : 0.6);
-        matchHud?.showToast(ev.winner === myTeam ? t('Wygrana w rzutach karnych!') : t('Przegrana w rzutach karnych'), 2800);
+        // (the TV and a watcher have no side: neither won nor lost)
+        matchHud?.showToast(myTeam === 'tv' ? t('Koniec rzutów karnych') : ev.winner === myTeam ? t('Wygrana w rzutach karnych!') : t('Przegrana w rzutach karnych'), 2800);
       }
     };
 
@@ -457,13 +460,14 @@ async function bootstrap() {
     const dopingFeedback = (ev, myTeam) => {
       const mine = ev.team === myTeam;
       world?.triggerCrowdExcitement?.(mine ? 0.95 : 0.5);
-      matchHud?.showToast(mine ? t('Doping! Trybuny niosą twoją drużynę') : t('Doping dla rywali'), 1800);
+      matchHud?.showToast(myTeam === 'tv' ? t('Doping! Trybuny niosą drużynę') : mine ? t('Doping! Trybuny niosą twoją drużynę') : t('Doping dla rywali'), 1800);
       if (mine) engine?.rumble?.({ duration: 160, strong: 0.25, weak: 0.4 });
     };
 
     // Tactics (tactics.js): ours on every change, the rival's when it switches to something
     const tacticFeedback = (ev, myTeam) => {
       const label = TACTIC_META[ev.tactic]?.label || ev.label; // this client's language, not the server's
+      if (myTeam === 'tv') return; // (no "rivals" for the TV or a watcher)
       if (ev.team === myTeam) matchHud?.showToast(t('Taktyka: {tactic}', { tactic: label }), 1500);
       else if (ev.tactic !== 'balanced') matchHud?.showToast(t('Rywale: {tactic}', { tactic: label }), 1800);
     };
@@ -1241,7 +1245,9 @@ async function bootstrap() {
       clearTimeout(tvReturnTimer);
       tvReturnTimer = 0;
       const wasTv = onlineSpectating;
+      const wasWatching = onlineWatching;
       onlineSpectating = false;
+      onlineWatching = false;
       closingTension?.reset();
       onlineMatchActive = false;
       onlineMenuOpen = false;
@@ -1254,7 +1260,8 @@ async function bootstrap() {
       pingBadgeEl?.classList.remove('is-on');
       dcBannerEl?.classList.remove('is-on');
       hideAfk();
-      if (!wasTv) onlineClient?.leaveRoom();
+      if (wasWatching) onlineClient?.stopWatching();
+      else if (!wasTv) onlineClient?.leaveRoom();
       engine?.input?.setInMatch?.(false);
       engine?.input?.setPaused?.(false);
       setPieceHud?.reset();
@@ -1272,6 +1279,7 @@ async function bootstrap() {
       menuMusic?.start();
       if (toHub) {
         onlineScreen?.setLobby(null);
+        onlineScreen?.setWatch?.(null);
         onlineScreen?.show();
         appMode = 'online_lobby';
       } else {
@@ -2121,6 +2129,16 @@ async function bootstrap() {
     pingBadgeEl.className = 'ol-ping-badge';
     pingBadgeEl.textContent = 'ONLINE · -- ms';
     document.body.appendChild(pingBadgeEl);
+    // OGLĄDANIE: the badge also tells that this screen only watches, and how many watch the match
+    let lastWatchers = 0;
+    const syncPingBadge = (ms = onlineClient?.pingMs) => {
+      if (!pingBadgeEl) return;
+      const n = onlineClient?.watchers || 0;
+      const parts = [`ONLINE · ${ms > 0 ? ms : '--'} ms`];
+      if (onlineWatching) parts.push(t('oglądasz'));
+      if (n > (onlineWatching ? 1 : 0)) parts.push(t('oglądają: {n}', { n })); // (a lone watcher: only "oglądasz")
+      pingBadgeEl.textContent = parts.join(' · ');
+    };
 
     dcBannerEl = document.createElement('div');
     dcBannerEl.className = 'ol-dc-banner';
@@ -2287,10 +2305,13 @@ async function bootstrap() {
       world.spawnMatchTeams(redSquad, blueSquad);
 
       // the TV watches: no side of its own ('tv' is nobody's: no ring, no power bar, no QTE to press)
-      onlineSpectating = Boolean(onlineClient.tvToken) && !onlineClient.team;
+      // (OGLĄDANIE: a watcher with a room's code is a spectator too, but not the TV: its own way out, no board)
+      onlineWatching = Boolean(onlineClient.watchCode) && !onlineClient.team;
+      onlineSpectating = onlineWatching || (Boolean(onlineClient.tvToken) && !onlineClient.team);
+      const onTv = onlineSpectating && !onlineWatching;
       clearTimeout(tvReturnTimer);
       tvReturnTimer = 0;
-      if (onlineSpectating) venueTv?.hide();
+      if (onTv) venueTv?.hide();
       onlineMyTeam = onlineSpectating ? 'tv' : onlineClient.team || 'red';
       matchHud?.setMyTeam?.(onlineMyTeam);
       onlineMatchActive = true;
@@ -2326,9 +2347,10 @@ async function bootstrap() {
       matchHud.setMatchContext({
         online: {
           quick: Boolean(onlineScreen?.lobby?.isQuickMatch),
-          cup: onlineSpectating || onlineScreen?.lobby?.venue?.kind === 'cup', // STREFA's cup: played once, no rematch
-          venue: onlineSpectating || Boolean(onlineScreen?.lobby?.venue), // STREFA: the way out is back to the venue's lobby
-          tv: onlineSpectating, // the big screen: no buttons, back to the board by itself
+          cup: onTv || onlineScreen?.lobby?.venue?.kind === 'cup', // STREFA's cup: played once, no rematch
+          venue: onTv || Boolean(onlineScreen?.lobby?.venue), // STREFA: the way out is back to the venue's lobby
+          tv: onTv, // the big screen: no buttons, back to the board by itself
+          watch: onlineWatching, // OGLĄDANIE: no side, no tactic; the menu and the summary only let him leave
           nicks: { red: msg.players?.red?.name || '', blue: msg.players?.blue?.name || '' },
         },
       });
@@ -2349,6 +2371,12 @@ async function bootstrap() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 
       appMode = 'online_match';
+      lastWatchers = onlineClient?.watchers || 0;
+      syncPingBadge();
+      if (onlineWatching) {
+        matchHud.showToast(t('Oglądasz mecz: {red} – {blue}', { red: msg.players?.red?.name || '', blue: msg.players?.blue?.name || '' }), 3600);
+        return;
+      }
       if (onlineSpectating) {
         const tie = TIE_LABELS()[venueTv?.msg?.current?.id] || t('Puchar Strefy');
         matchHud.showToast(t('{tie} na żywo: {red} – {blue}', { tie, red: msg.players?.red?.name || '', blue: msg.players?.blue?.name || '' }), 4200);
@@ -2361,7 +2389,7 @@ async function bootstrap() {
     // the TV after the final whistle: the summary for a while, then the board again
     const TV_FULLTIME_MS = 16000;
     const tvBackToBoard = (ms) => {
-      if (!onlineSpectating) return;
+      if (!onlineSpectating || onlineWatching) return; // (a watcher stays on the summary: a rematch may follow)
       clearTimeout(tvReturnTimer);
       tvReturnTimer = setTimeout(() => {
         tvReturnTimer = 0;
@@ -2380,7 +2408,7 @@ async function bootstrap() {
       onWelcome: (m) => onlineScreen?.setMeta({ onlinePlayers: m.onlinePlayers || 1 }),
       onPing: (ms, online) => {
         onlineScreen?.setMeta({ pingMs: ms, onlinePlayers: online, waiting: onlineClient?.waitingCount || 0 });
-        if (pingBadgeEl) pingBadgeEl.textContent = `ONLINE · ${ms} ms`;
+        syncPingBadge(ms);
       },
       onQueueStatus: (m) => onlineScreen?.setQueueStatus(m),
       onWaitLine: (w) => onlineScreen?.setWaitLine(w),
@@ -2395,6 +2423,17 @@ async function bootstrap() {
       // the controller he plays with (quick-match pairing + what the rival sees): the last one he used
       getController: currentController,
       onRoomJoined: (m) => onlineScreen?.setLobby(m.lobby),
+      // OGLĄDANIE: in the stands of a room (its lobby first, or straight into the match under way)
+      onWatchJoined: (m) => onlineScreen?.setWatch?.({ code: m.code, lobby: m.lobby }),
+      onWatchers: (n) => {
+        syncPingBadge();
+        onlineScreen?.setWatchers?.(n);
+        // the players hear when somebody starts watching their match
+        if (onlineMatchActive && !onlineSpectating && n > (lastWatchers || 0)) {
+          matchHud?.showToast(t('Ten mecz oglądają: {n}', { n }), 2200);
+        }
+        lastWatchers = n;
+      },
       // STREFA (server/venue.js)
       onVenue: (m) => onlineScreen?.setVenue(m),
       onVenueNote: (m) => onlineScreen?.setVenueNote(m),
@@ -2411,6 +2450,21 @@ async function bootstrap() {
       // the cup room closed under the TV: after the whistle the summary stays a while, otherwise back now
       onSpectateEnd: () => {
         clearTimeout(tvStartTimer); // a match held back for the draw that ended before it started
+        // OGLĄDANIE: the players left the room: after the whistle the summary stays (its button leads out)
+        if (onlineWatching && appMode === 'online_match') {
+          const st = onlineInterp.sample(performance.now());
+          if (st?.phase === 'fulltime') matchHud?.showToast(t('Gracze opuścili pokój.'), 2600);
+          else {
+            leaveOnlineMatch({ toHub: true });
+            onlineScreen?.setError(t('Pokój został zamknięty.'));
+          }
+          return;
+        }
+        if (onlineScreen?.watch && !onlineMatchActive) {
+          onlineScreen.setWatch(null);
+          onlineScreen.setError(t('Pokój został zamknięty.'));
+          return;
+        }
         if (!onlineSpectating || appMode !== 'online_match') return;
         const st = onlineInterp.sample(performance.now());
         if (st?.phase === 'fulltime') {
@@ -2446,8 +2500,9 @@ async function bootstrap() {
         }
       },
       onTeamAssigned: () => onlineScreen?.render(),
-      onLobby: (lobby) => onlineScreen?.setLobby(lobby),
-      onCountdown: (sec) => onlineScreen?.setCountdown(sec),
+      // (OGLĄDANIE: a watcher's lobby is the stands' card, not the players' lobby)
+      onLobby: (lobby) => (onlineClient?.watchCode && !onlineClient.team ? onlineScreen?.setWatch?.({ lobby }) : onlineScreen?.setLobby(lobby)),
+      onCountdown: (sec) => (onlineClient?.watchCode && !onlineClient.team ? onlineScreen?.setWatch?.({ countdown: sec }) : onlineScreen?.setCountdown(sec)),
       onMatchStart: (msg) => {
         // the TV: the cup draw plays out first (a quick pair can be ready before the names have landed)
         clearTimeout(tvStartTimer);
@@ -2517,6 +2572,11 @@ async function bootstrap() {
         matchHud?.showToast(t('Rywal wrócił do gry!'), 1800);
       },
       onRematchStatus: (votes) => {
+        if (onlineWatching) {
+          const n = (votes?.red ? 1 : 0) + (votes?.blue ? 1 : 0);
+          if (n) matchHud?.showToast(t('Rewanż? Chętni: {n}/2', { n }), 2200);
+          return;
+        }
         const opp = onlineMyTeam === 'red' ? 'blue' : 'red';
         if (votes?.[opp] && !votes?.[onlineMyTeam]) {
           matchHud?.showToast(t('Rywal chce rewanżu! Kliknij Rewanż.'), 2800);
