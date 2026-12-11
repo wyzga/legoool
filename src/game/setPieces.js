@@ -112,6 +112,13 @@ export const SET_PIECE_TUNING = Object.freeze({
   // Distances the defending side keeps from the ball
   CORNER_MIN_DIST: 9.15,
   THROW_MIN_DIST: 3.8,
+  // throw-in marking (computeSetPieceLayout): each receiver gets a marker this far goal-side of him, tight
+  // when he is within THROW_MARK_NEAR of the goal line; the spare man covers THROW_COVER_BEHIND behind the
+  // deepest receiver
+  THROW_MARK_NEAR: 18,
+  THROW_MARK_TIGHT: 1.4,
+  THROW_MARK_LOOSE: 3.0,
+  THROW_COVER_BEHIND: 3.5,
   GOAL_KICK_DEPTH: 3.0, // ball placed this far out from the goal line (inside the 6-yard box, depth 4)
   TAKER_BEHIND: 0.9, // taker stands this far behind a ball on the ground (goal kick)
   // Corner: he waits a few steps back and runs up to a cross (ROZBIEG); a short one he just steps up to.
@@ -554,11 +561,28 @@ export function computeSetPieceLayout(players, sp, taker) {
       const t = computeTacticalTarget(m, pseudoBall, pseudoOwner, allMates, allOpps);
       spots.set(m.id, { x: t.x, z: t.z, label: 'shape' });
     }
-    // opponents: loose marks on the short options, the rest in their defensive shape, all off the taker
-    const markers = assignSpots(opps, options.map((o) => markSpot(o, gx, 2.2)));
+    // opponents: every man the throw can go to is marked goal-side, the most dangerous (nearest the goal)
+    // first: tight near the goal, looser up the pitch; a spare man covers in front of the goal; all off the
+    // taker. (Before, only the three short options were marked: the defenders went to the touchline and the
+    // striker waited alone in the middle, quick throw or not.)
+    const depth = (q) => (gx - q.x) * a; // from the goal line the throw attacks
+    const receivers = mates
+      .map((m) => spots.get(m.id))
+      .filter(Boolean)
+      .sort((p, q) => Math.hypot(gx - p.x, p.z) - Math.hypot(gx - q.x, q.z));
+    const marks = receivers
+      .slice(0, opps.length)
+      .map((r) => markSpot(r, gx, depth(r) < T.THROW_MARK_NEAR ? T.THROW_MARK_TIGHT : T.THROW_MARK_LOOSE));
+    const markers = assignSpots(opps, marks);
+    const deepest = receivers.length ? depth(receivers[0]) : PITCH.HALF_LENGTH;
+    let cover = { x: X(clamp(deepest - T.THROW_COVER_BEHIND, 6.5, 16)), z: ball.z * 0.2, label: 'cover' };
     for (const o of opps) {
       let t = markers.get(o.id);
-      if (!t) {
+      if (!t && cover) {
+        t = cover; // the spare man covers in front of the goal...
+        cover = null;
+      } else if (!t) {
+        // ...any more of them (a man up) keep their shape
         const tt = computeTacticalTarget(o, pseudoBall, pseudoOwner, allOpps, allMates);
         t = { x: tt.x, z: tt.z, label: 'shape' };
       }
