@@ -2230,8 +2230,16 @@ async function bootstrap() {
       if (wxPlan?.changes.length) applyWeather({ weatherPlan: { ...wxPlan, variable: true }, daytime });
       else applyWeather({ weather: normalizeWeather(msg.settings?.weather), daytime });
 
-      const redSquad = msg.players?.red?.squad || [];
-      const blueSquad = msg.players?.blue?.squad || [];
+      // the server's squads carry no slug / idx / number / print key / look (room.js sanitizeSquad): without
+      // them the minifigs asked for torso_back_01_player.png (no such file: a black back, no name, no number)
+      // and all wore the same face and hair. The local roster (the Wisła squad and the Twierdza clubs, matched
+      // by name as the lobby bench does) gives them back; the server's own fields (stats, rating, kit) win.
+      const withRoster = (p) => {
+        const l = p && onlineScreen?._lookupPlayer?.(p);
+        return l ? { ...l, ...p } : p;
+      };
+      const redSquad = (msg.players?.red?.squad || []).map(withRoster);
+      const blueSquad = (msg.players?.blue?.squad || []).map(withRoster);
       world.setDraftMode(false);
       world.spawnMatchTeams(redSquad, blueSquad);
 
@@ -2247,15 +2255,8 @@ async function bootstrap() {
       onlineSummary = null;
       matchTracker?.reset();
       closingTension?.reset();
-      // the server's squads carry no portrait slug / idx / number (room.js sanitizeSquad): the HUD card, the
-      // goal banner and the summary get them back from the local roster, as the lobby bench does
-      const withPhoto = (p) => {
-        const l = p && onlineScreen?._lookupPlayer?.(p);
-        if (!l) return p;
-        const { idx, num, slug, pos, texKey, portraitRed, portraitBlue, portraitGk } = l;
-        return { ...p, idx, num, slug, pos, texKey, portraitRed, portraitBlue, portraitGk };
-      };
-      onlineInterp.reset({ myTeam: onlineMyTeam, redSquad: redSquad.map(withPhoto), blueSquad: blueSquad.map(withPhoto) });
+      // (the same players for the HUD card, the goal banner and the summary: portraits, numbers)
+      onlineInterp.reset({ myTeam: onlineMyTeam, redSquad, blueSquad });
       microHitStop.reset();
       chargePredictor.reset();
       if (msg.state) onlineInterp.push(msg.state, performance.now());
