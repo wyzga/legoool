@@ -54,6 +54,8 @@ import { Duels } from './game/duels.js';
 import { trackSequences } from './game/sequenceGap.js';
 import { OnlineDuels } from './net/onlineDuels.js';
 import { OnlineScreen } from './ui/onlineScreen.js';
+import { OnlineEmotes } from './ui/onlineEmotes.js';
+import './ui/onlineEmotes.css';
 import { VenueTv } from './ui/venueTv.js';
 import { TIE_LABELS } from './ui/venueView.js';
 import { packInputFrame } from './game/remoteInput.js';
@@ -226,6 +228,7 @@ async function bootstrap() {
   let fortressRecorded = false; // the current fortress match result is stored (once, at full time)
   let onlineClient = null;
   let onlineScreen = null;
+  let onlineEmotes = null; // SZYBKIE REAKCJE Z BOISKA (ui/onlineEmotes.js)
   let onlineSuperFx = null;
   let onlineCine = null; // PvP super / hyper shot camera + FX (both players see the film)
   let onlineScuffle = null; // PvP ZWARCIE: panel, camera and poses of the server-run scuffle
@@ -1965,6 +1968,8 @@ async function bootstrap() {
     // Capo with a megaphone on the Młyn nest (rides on the stadium clock + goal banner)
     capoFan = attachCapo(world, { engine });
     referee = attachReferee({ world, roster });
+    // KLOCKOWA PIANKA SĘDZIEGO (scene/refSpray.js): the can's hiss on the Efekty slider
+    world.onRefSpray = (part) => audio?.playSpray?.(part);
     // the coaches in the technical areas (bald Mariusz Jop for Wisła; reactions to the match events)
     attachCoach({ world, roster });
     // the assistant referees with their chequered flags on both touchlines (visual only)
@@ -2582,6 +2587,8 @@ async function bootstrap() {
           matchHud?.showToast(t('Rywal chce rewanżu! Kliknij Rewanż.'), 2800);
         }
       },
+      // SZYBKIE REAKCJE: a reaction from the room (the rival's, or one's own echo: dropped there)
+      onEmote: (m) => onlineEmotes?.receive(m),
       onError: (message) => {
         if (onlineMatchActive) matchHud?.showToast(message, 2600);
         else onlineScreen?.setError(message);
@@ -2593,6 +2600,26 @@ async function bootstrap() {
       client: onlineClient,
       onBack: () => showStartMenu({ animate: true }),
       getAudio: () => audio, // KLOCKOWA ŻONGLERKA's kick (the game's mute applies)
+    });
+
+    // SZYBKIE REAKCJE Z BOISKA: the room's lobby, the match (live and its replays) and the full-time card of a
+    // player with a seat (never a watcher or the Strefa's TV); 1-4 / the bubble button / L3 off the pitch
+    onlineEmotes = new OnlineEmotes({
+      getContext: () => {
+        const team = onlineClient?.team;
+        if ((team !== 'red' && team !== 'blue') || onlineSpectating) return null;
+        const name = onlineClient?.name || '';
+        if (appMode === 'online_lobby' && onlineScreen?.visible && onlineScreen.view === 'lobby' && onlineScreen.lobby) {
+          return { kind: 'lobby', team, name, slot: onlineScreen.emoteSlot?.() || null, anchor: (tm) => onlineScreen?.emoteAnchor?.(tm) || null };
+        }
+        if (appMode === 'online_match' && onlineMatchActive && (onlineMyTeam === 'red' || onlineMyTeam === 'blue')) {
+          const ft = Boolean(matchHud?.isFullTimeOpen?.());
+          return { kind: ft ? 'summary' : 'match', team: onlineMyTeam, name, replay: Boolean(world?.hideDecor), slot: matchHud?.emoteSlot?.(ft) || null, anchor: () => matchHud?.emoteAnchor?.(ft) || null };
+        }
+        return null;
+      },
+      onSend: (id) => onlineClient?.sendEmote?.(id),
+      getAudio: () => audio,
     });
 
     // "playing now" count on the server's /health, and the status page's counters (net/presence.js)

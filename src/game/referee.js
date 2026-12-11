@@ -18,9 +18,14 @@
 // Klockowy VAR (varCore.js): 'var_check' — he stops, hand to his ear; 'var_replay' — off to the pitch-side
 // monitor, bent over it; 'var_signal' — turns to the pitch and draws the TV rectangle; 'var_decision' —
 // points to the spot / waves it off (the booking for a dive comes as a 'card' event).
+// KLOCKOWA PIANKA SĘDZIEGO (vanishing spray): a direct free kick with a wall (and a quick one near goal):
+// he cuts his signal short, marks a dot under the ball, walks the line in front of the wall bent over with the
+// can ('spray' gesture, gPart 'dot' / 'line'), then shows a booking. scene/refSpray.js paints the foam as he
+// goes; a kick taken first drops the rest like any signal (_abortPlan).
 import { PITCH } from './constants.js';
 import { attackDir } from './sides.js';
 import { varMonitorSpot } from './varCore.js';
+import { freeKickSprayLine, sameSprayLine, sprayLinePoint } from './setPieces.js';
 
 export const REFEREE_TUNING = Object.freeze({
   WALK: 1.5,
@@ -64,6 +69,13 @@ export const REFEREE_TUNING = Object.freeze({
   VAR_TELEPORT: 3.0, // at the TV signal: still this far from the monitor -> he is simply there (a cut)
   WIND_BRAKE: 2.3, // half / full time: same braking as the players (whistleWindDown.js)
   WIND_STROLL_DELAY: 1.1,
+  // KLOCKOWA PIANKA SĘDZIEGO
+  SPRAY_POINT_SEC: 0.9, // the free-kick signal is cut to this (he has a line to paint)
+  SPRAY_DOT_SEC: 0.5, // bent over the ball
+  SPRAY_DOT_STAND: 0.85, // beside the ball, on his side of it
+  SPRAY_LINE_SEC: 1.3, // walking the line
+  SPRAY_LINE_BACK: 0.75, // his path: this far toward the ball from the line (the wall's boots are past it)
+  SPRAY_WALK: 4.2, // pace along the line (u/s cap: a brisk walk, the line is 3-5 m)
 });
 
 const T = REFEREE_TUNING;
@@ -107,6 +119,7 @@ export class Referee {
       gDir: 0, // world yaw the arm points along (point)
       gElev: 0, // pointing elevation (rad, < 0 = down)
       card: null, // 'yellow' | 'red' while the card is up
+      gPart: null, // spray: 'dot' (under the ball) | 'line' (in front of the wall)
       tp: 0, // teleport counter (kick-offs): the mesh snaps instead of sliding
     };
     this._tmp = { x: 0, z: 0 };
@@ -120,6 +133,7 @@ export class Referee {
     this.plan = []; // sequential steps: { kind: 'move' | 'point' | 'card' | 'wait', ... }
     this.whistle = null; // { t, dur } hand-to-mouth overlay
     this.spPos = null; // current set piece spot (from its event)
+    this.sprayLine = null; // KLOCKOWA PIANKA: the free kick he planned the spray for (freeKickSprayLine)
     this.wind = null; // half / full time wind-down { t, kind }
     this.phase = null;
     this.prevPhase = null;
@@ -340,6 +354,7 @@ export class Referee {
     if (this.plan.length && state.phase === 'playing' && this.prevPhase === 'set_piece') {
       this._abortPlan();
     }
+    this._planSpray(state);
     if (this.whistle) {
       this.whistle.t += dt;
       if (this.whistle.t >= this.whistle.dur) this.whistle = null;
@@ -398,6 +413,24 @@ export class Referee {
         cur.show = true;
       }
       if (cur.show && cur.t >= cur.dur) this.plan.shift();
+    } else if (cur && cur.kind === 'spray') {
+      // KLOCKOWA PIANKA: bent over the ball (the dot), then walking the line with the can
+      if (cur.part === 'line') {
+        const u = clamp(cur.t / cur.dur, 0, 1);
+        const p = sprayLinePoint(cur.line, cur.a0 + (cur.a1 - cur.a0) * u, T.SPRAY_LINE_BACK);
+        tx = p.x;
+        tz = p.z;
+        cap = T.SPRAY_WALK;
+        tol = 0.2;
+        const q = sprayLinePoint(cur.line, cur.a1, T.SPRAY_LINE_BACK);
+        if (Math.hypot(q.x - this.pos.x, q.z - this.pos.z) > 0.3) faceYaw = Math.atan2(q.x - this.pos.x, q.z - this.pos.z);
+      } else {
+        tx = this.pos.x;
+        tz = this.pos.z;
+        cap = 0;
+        faceYaw = Math.atan2(cur.line.ball.x - this.pos.x, cur.line.ball.z - this.pos.z);
+      }
+      if (cur.t >= cur.dur) this.plan.shift();
     } else if (cur && cur.kind === 'var') {
       // VAR gestures: standing still
       tx = this.pos.x;
@@ -429,7 +462,7 @@ export class Referee {
           this.plan.shift();
           // still short of the spot: carry on there without the arm
           const mv = cur.move;
-          if (mv && Math.hypot(mv.x - this.pos.x, mv.z - this.pos.z) > 1.5) this.plan.unshift({ ...mv, t: 0, maxT: 2.5 });
+          if (mv && !cur.sprayNext && Math.hypot(mv.x - this.pos.x, mv.z - this.pos.z) > 1.5) this.plan.unshift({ ...mv, t: 0, maxT: 2.5 });
         }
       } else if (cur.t >= cur.dur) this.plan.shift();
     } else {
@@ -531,6 +564,56 @@ export class Referee {
     const dy = wrapAngle(faceYaw - this.yaw);
     const k = 1 - Math.exp(-T.YAW_SNAP * dt);
     this.yaw = wrapAngle(this.yaw + clamp(dy * k, -T.YAW_RATE * dt, T.YAW_RATE * dt));
+  }
+
+  /**
+   * KLOCKOWA PIANKA: a direct free kick (or a quick one near goal) seen for the first time: the free-kick
+   * signal is cut short, then the dot under the ball and the line in front of the wall, before any booking.
+   */
+  _planSpray(state) {
+    if (state.phase !== 'set_piece') {
+      this.sprayLine = null;
+      return;
+    }
+    const line = freeKickSprayLine(state);
+    if (!line || sameSprayLine(line, this.sprayLine)) return;
+    this.sprayLine = line;
+    if (this.wind) return;
+    // the free-kick signal: shorter (the arm goes out now if he is still running in)
+    for (const st of this.plan) {
+      if (st.kind !== 'point' || st.penalty) continue;
+      if (st.active === false) st.active = true;
+      st.sprayNext = true; // (no run on to the foul spot after it: the spray steps take him to the ball)
+      st.dur = Math.min(st.dur, Math.max(st.t + 0.3, T.SPRAY_POINT_SEC));
+    }
+    // his side of the ball, then the end of the line nearer him
+    const bx = line.ball.x;
+    const bz = line.ball.z;
+    let ox = this.pos.x - bx;
+    let oz = this.pos.z - bz;
+    const od = Math.hypot(ox, oz);
+    if (od < 0.3) {
+      ox = -line.perp.x;
+      oz = -line.perp.z;
+    } else {
+      ox /= od;
+      oz /= od;
+    }
+    const dot = { x: clamp(bx + ox * T.SPRAY_DOT_STAND, -L - 1, L + 1), z: clamp(bz + oz * T.SPRAY_DOT_STAND, -W - 0.8, W + 0.8) };
+    const ends = [-line.halfAngle, line.halfAngle];
+    const pts = ends.map((a) => sprayLinePoint(line, a, T.SPRAY_LINE_BACK));
+    const near = Math.hypot(pts[0].x - dot.x, pts[0].z - dot.z) <= Math.hypot(pts[1].x - dot.x, pts[1].z - dot.z) ? 0 : 1;
+    const start = pts[near];
+    const steps = [
+      { kind: 'move', x: dot.x, z: dot.z, tol: 0.5, t: 0, maxT: 3.5, sprint: true },
+      { kind: 'spray', part: 'dot', t: 0, dur: T.SPRAY_DOT_SEC, line },
+      { kind: 'move', x: start.x, z: start.z, tol: 0.45, t: 0, maxT: 3, sprint: true },
+      { kind: 'spray', part: 'line', t: 0, dur: T.SPRAY_LINE_SEC, line, a0: ends[near], a1: ends[1 - near] },
+    ];
+    // after the (shortened) signal, before a booking
+    const at = this.plan.findIndex((q) => q.kind === 'card');
+    if (at < 0) this.plan.push(...steps);
+    else this.plan.splice(at, 0, ...steps);
   }
 
   _abortPlan() {
@@ -686,6 +769,7 @@ export class Referee {
     // gesture: the whistle overlay wins (it is short), then the plan's signal
     const cur = this.plan[0];
     s.card = null;
+    s.gPart = null; // KLOCKOWA PIANKA: 'dot' | 'line' while g === 'spray'
     if (this.whistle) {
       s.g = 'whistle';
       s.gT = this.whistle.t;
@@ -695,6 +779,11 @@ export class Referee {
       s.g = cur.cower ? 'cower' : 'panic';
       s.gT = cur.t;
       s.gDur = cur.dur;
+    } else if (cur && cur.kind === 'spray') {
+      s.g = 'spray';
+      s.gT = cur.t;
+      s.gDur = cur.dur;
+      s.gPart = cur.part;
     } else if (cur && cur.kind === 'var') {
       s.g = cur.g;
       s.gT = cur.t;

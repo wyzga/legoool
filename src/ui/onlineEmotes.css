@@ -1,0 +1,374 @@
+/* SZYBKIE REAKCJE Z BOISKA (ui/onlineEmotes.js): the docked bubble button, its bar of four, the brick bubbles */
+
+.oemo-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50; /* over the HUD and its full-time card (40), under the rotate-the-phone card (60) */
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* ---- the dock: lives in a slot of the lobby's footer, the HUD's tool row, the summary's buttons */
+.oemo-slot {
+  display: contents;
+}
+
+.oemo-dock {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  pointer-events: auto;
+  font-family: var(--font);
+}
+
+.oemo-toggle {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  background: rgba(10, 31, 68, 0.92);
+  color: var(--white);
+  cursor: pointer;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+
+.oemo-toggle:hover,
+.oemo-dock.is-open .oemo-toggle {
+  background: var(--ink-700);
+}
+
+.oemo-toggle:focus-visible,
+.oemo-btn:focus-visible,
+.oemo-mute:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* the cooldown: an amber bar draining along the bottom edge */
+.oemo-cd {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: calc(var(--oemo-cd, 0) * 100%);
+  background: var(--amber);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.oemo-toggle.is-cooling .oemo-cd {
+  opacity: 1;
+}
+
+.oemo-toggle.is-cooling .oemo-ico {
+  opacity: 0.55;
+}
+
+.oemo-toggle.is-denied {
+  animation: oemoDeny 0.32s;
+}
+
+@keyframes oemoDeny {
+  20%,
+  60% {
+    translate: -3px 0;
+  }
+  40%,
+  80% {
+    translate: 3px 0;
+  }
+}
+
+/* ---- the bar of four: opens away from where the dock sits */
+.oemo-bar {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+  background: var(--ink-900);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  animation: oemoBarIn 0.16s var(--ease-out);
+}
+
+.oemo-bar[hidden] {
+  display: none;
+}
+
+/* lobby footer / summary buttons: up, from the left edge */
+.oemo-dock[data-kind='lobby'] .oemo-bar,
+.oemo-dock[data-kind='summary'] .oemo-bar {
+  left: 0;
+  bottom: calc(100% + 8px);
+}
+
+/* the HUD's corner (top right): down, right-aligned */
+.oemo-dock[data-kind='match'] .oemo-bar {
+  right: 0;
+  top: calc(100% + 8px);
+}
+
+@keyframes oemoBarIn {
+  from {
+    opacity: 0;
+    translate: 0 calc(6px * var(--motion, 1));
+  }
+}
+
+.oemo-btn,
+.oemo-mute {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 64px;
+  min-height: 52px;
+  padding: 6px 8px 5px;
+  border: 0;
+  background: var(--ink);
+  color: var(--text);
+  font: 700 12px/1.1 var(--font);
+  cursor: pointer;
+}
+
+.oemo-btn:hover:not(:disabled),
+.oemo-btn.is-pad {
+  background: var(--ink-600);
+}
+
+.oemo-btn.is-pad {
+  box-shadow: inset 0 0 0 2px var(--amber);
+}
+
+.oemo-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.oemo-btn .oemo-ico {
+  width: 22px;
+  height: 22px;
+  color: var(--amber);
+}
+
+.oemo-key {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  font: 700 9px/1 var(--font);
+  color: var(--text-3);
+}
+
+.oemo-mute {
+  min-width: 58px;
+  margin-left: 4px;
+  background: transparent;
+  border-left: 1px solid var(--line);
+  color: var(--text-2);
+  font-weight: 600;
+  font-size: 10px;
+  white-space: normal;
+  max-width: 84px;
+  text-align: center;
+}
+
+.oemo-mute.is-on {
+  color: var(--red-ink);
+}
+
+.oemo-mute .oemo-ico {
+  width: 18px;
+  height: 18px;
+}
+
+.oemo-padhint {
+  display: none;
+  align-self: center;
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.oemo-dock.is-pad .oemo-padhint {
+  display: inline;
+}
+
+/* the HUD's row: the same size as its tool buttons */
+.hud-icon-controls .oemo-toggle {
+  border: 0;
+  clip-path: none;
+}
+
+/* a watcher / the Strefa's TV has no seat: never a dock (main.js gives them no context anyway) */
+.hud-root.is-tv .oemo-dock,
+.hud-root.is-watch .oemo-dock {
+  display: none;
+}
+
+/* ---- the bubble: a white brick speech bubble with two studs, the sender's side on its edge */
+.oemo-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(260px, 70vw);
+  padding: 7px 12px 7px 8px;
+  background: #fbfcfe;
+  color: var(--ink-900);
+  border-left: 5px solid var(--red);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  font-family: var(--font);
+  animation:
+    oemoPop 0.28s var(--ease-out),
+    oemoOut 0.3s ease-in 2.2s forwards;
+  will-change: transform, opacity;
+}
+
+.oemo-bubble.is-blue {
+  border-left-color: var(--blue);
+}
+
+/* the studs */
+.oemo-bubble::before,
+.oemo-bubble::after {
+  content: '';
+  position: absolute;
+  top: -5px;
+  width: 14px;
+  height: 5px;
+  background: #fbfcfe;
+  border-radius: 2px 2px 0 0;
+  box-shadow: inset 0 -1px 0 rgba(10, 31, 68, 0.12);
+}
+
+.oemo-bubble::before {
+  left: 18px;
+}
+
+.oemo-bubble::after {
+  left: 40px;
+}
+
+.oemo-bubble-ico {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  background: var(--ink);
+  color: var(--amber);
+}
+
+.oemo-bubble-ico .oemo-ico {
+  width: 20px;
+  height: 20px;
+}
+
+.oemo-bubble-txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.oemo-bubble-txt b {
+  overflow: hidden;
+  max-width: 180px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--red);
+}
+
+.oemo-bubble.is-blue .oemo-bubble-txt b {
+  color: var(--blue);
+}
+
+.oemo-bubble-txt span {
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+@keyframes oemoPop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+  70% {
+    scale: 1.06;
+  }
+}
+
+@keyframes oemoOut {
+  to {
+    opacity: 0;
+    scale: 0.92;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oemo-bubble {
+    animation: oemoOut 0.3s ease-in 2.2s forwards;
+  }
+  .oemo-bar {
+    animation: none;
+  }
+}
+
+/* ---- phones: smaller, the labels go (the icons and the bubble say it) */
+@media (max-width: 760px), (max-height: 520px) {
+  .oemo-toggle {
+    width: 38px;
+    height: 38px;
+  }
+  .oemo-btn {
+    min-width: 46px;
+    min-height: 44px;
+    padding: 5px;
+  }
+  .oemo-btn-label,
+  .oemo-key,
+  .oemo-mute-label {
+    display: none;
+  }
+  .oemo-mute {
+    min-width: 40px;
+    max-width: none;
+  }
+  .oemo-bubble {
+    padding: 5px 10px 5px 6px;
+  }
+  .oemo-bubble-ico {
+    width: 26px;
+    height: 26px;
+  }
+  .oemo-bubble-txt span {
+    font-size: 14px;
+  }
+}
+
+/* ---- the summary: the button as tall as Rewanż / Nowe składy next to it */
+.ft-actions .oemo-toggle {
+  width: 54px;
+  height: 54px;
+}
+@media (max-height: 540px) and (min-width: 520px) and (orientation: landscape) {
+  .ft-actions .oemo-toggle {
+    width: 40px;
+    height: 32px;
+  }
+}

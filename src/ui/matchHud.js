@@ -268,6 +268,7 @@ export class MatchHud {
         </div>
 
         <div class="hud-icon-controls">
+          <span class="oemo-slot" data-el="emote-slot"></span>
           <span class="gamepad-pill hidden" data-el="gamepad-pill" title="${t('Sterowanie padem')}">
             ${icon('pad')}<span data-el="gamepad-name">Pad</span>
           </span>
@@ -490,6 +491,23 @@ export class MatchHud {
     const btns = this._getActiveModalButtons().btns.filter((b) => !b.closest('.hidden'));
     this._modalBtnIndex = on ? Math.max(0, btns.findIndex((b) => b.dataset.action === 'forfeit-cancel')) : 0;
     this._updateModalFocus();
+  }
+
+  /** SZYBKIE REAKCJE (onlineEmotes.js): the full-time card is up. */
+  isFullTimeOpen() {
+    const m = this._els['fulltime-modal'];
+    return Boolean(m && !m.classList.contains('hidden'));
+  }
+
+  /** SZYBKIE REAKCJE: where the bubble button docks (the tool row in the match, the buttons at full time). */
+  emoteSlot(fullTime = this.isFullTimeOpen()) {
+    if (!this._online || this._online.tv || this._online.watch) return null;
+    return fullTime ? this._els['fulltime-content']?.querySelector('[data-ft-emote-slot]') || null : this._els['emote-slot'] || null;
+  }
+
+  /** SZYBKIE REAKCJE: what a bubble sits next to (the scorebug; at full time the card's scoreline). */
+  emoteAnchor(fullTime = this.isFullTimeOpen()) {
+    return fullTime ? this._els['fulltime-content']?.querySelector('.ft-board') || null : this.containerEl.querySelector('.scorebug');
   }
 
   /**
@@ -1495,7 +1513,7 @@ export class MatchHud {
         ${statRow(t('Czerwone kartki'), stats.redCards?.red ?? 0, stats.redCards?.blue ?? 0)}
       </div>`
       }
-      <div class="modal-actions ft-actions">${actions}
+      <div class="modal-actions ft-actions">${actions}${this._online && !this._online.tv && !this._online.watch ? '<span class="oemo-slot" data-ft-emote-slot></span>' : ''}
       </div>
     `;
     // Post-match summary (src/ui/matchSummary.js): player of the match, stats / ratings tabs

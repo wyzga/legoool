@@ -18,6 +18,7 @@ import { trackSequences } from '../src/game/sequenceGap.js';
 import { CLUBS } from '../src/fortress/clubs.js';
 import { ONLINE_WEATHER_CHOICES, rollWeatherPlan } from '../src/game/weatherRules.js';
 import { isOffensiveName } from '../src/net/nameFilter.js';
+import { EMOTE_IDS, EMOTE_COOLDOWN_MS } from '../src/ui/onlineEmotes.js';
 
 // what a watching screen (STREFA on TV) gets: the match, not the lobby, rematch votes or seat messages
 const SPECTATOR_TYPES = new Set(['match_start', 'state', 'match_forfeit', 'countdown', 'peer_disconnected', 'peer_reconnected']);
@@ -735,6 +736,21 @@ export class MatchRoom {
       this.slots.blue.rematchVote = false;
       this._beginMatch();
     }
+  }
+
+  /**
+   * SZYBKIE REAKCJE (src/ui/onlineEmotes.js): { type: 'emote', id } from a seat, in the lobby, the match or
+   * after it. Only the four fixed ids, one per EMOTE_COOLDOWN_MS per seat (faster ones are dropped quietly,
+   * never a disconnect), then to both players. No free text, no effect on the match (nor on AFK: it is not
+   * playing). Returns true when it went out.
+   */
+  sendEmote(team, id, now = Date.now()) {
+    const slot = this.slots[team];
+    if (!slot || typeof id !== 'string' || !EMOTE_IDS.includes(id)) return false;
+    if (Number.isFinite(slot.lastEmoteAt) && now - slot.lastEmoteAt < EMOTE_COOLDOWN_MS) return false;
+    slot.lastEmoteAt = now;
+    this.broadcast({ type: 'emote', id, team, name: slot.name || '' });
+    return true;
   }
 
   applyInput(team, pkt) {

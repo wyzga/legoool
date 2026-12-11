@@ -17,6 +17,7 @@ import { PitchReflection, PITCH_REFLECTION, tagReflected } from './pitchReflecti
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { FootSplash } from './footSplash.js';
+import { RefSpray } from './refSpray.js';
 import { BreathVapor } from './breathVapor.js';
 import { WeatherFx } from './weather.js';
 import { DayLight } from './dayLight.js';
@@ -140,6 +141,9 @@ export class LegoNightWorld {
     this.matchGroup.add(this.brickFx.group);
     // rain: droplets and rings under the running boots, a splash when someone slips (strong devices only)
     this.footSplash = LOW_END ? null : new FootSplash(this.matchGroup);
+    // KLOCKOWA PIANKA SĘDZIEGO: the referee's foam at a direct free kick (refSpray.js); onRefSpray (main.js): the hiss
+    this.onRefSpray = null;
+    this.refSpray = new RefSpray(this.matchGroup, { lowEnd: LOW_END, onSpray: (part) => this.onRefSpray?.(part) });
     // frost (snow): little white clouds of breath out of every mouth (strong devices only)
     this.breathVapor = LOW_END ? null : new BreathVapor(this.matchGroup);
     this._mouth = new THREE.Vector3();
@@ -228,6 +232,7 @@ export class LegoNightWorld {
     this.stadium.setMatchCutaway(!this.draftMode);
     this.matchGroup.visible = !this.draftMode;
     this.ballVisual.setVisible(!this.draftMode);
+    if (this.draftMode) this.refSpray?.clear(); // back to the menu: a clean pitch
   }
 
   /** Dispose a minifig now, or once the shader warm-up running now is done (see _prewarmPrograms). */
@@ -264,6 +269,7 @@ export class LegoNightWorld {
     this.ballContact.reset();
     this.pyro.reset();
     this.lightShow?.reset();
+    this.refSpray?.clear();
     this._kickoffSmoke = 'idle';
 
     const spawnSide = (squad, team) => {
@@ -551,6 +557,13 @@ export class LegoNightWorld {
       this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
       this.footSplash?.update(matchState.paused ? 0 : step, this.renderer.domElement.height);
       this.breathVapor?.update(matchState.paused ? 0 : step, this.renderer.domElement.height);
+      // KLOCKOWA PIANKA SĘDZIEGO: painted as the referee goes (by itself with no referee), gone ~20 s after the kick;
+      // nothing in a replay or on the full-time films (clean TV picture)
+      this.refSpray.update(matchState, step, {
+        refereeOn: Boolean(matchState.referee) && Boolean(this.refereeVisual) && !this.noReferee && !this.hideReferee,
+        hidden: Boolean(this.hideDecor) || Number.isFinite(matchState.fullTimeT),
+        snow: (this.weather?.snowCover || 0) > 0.03,
+      });
       // slide streaks, wear and snow tracks (the live match only: a replay leaves nothing new)
       if (this.pitchMarks && !matchState.paused && !this.hideDecor && matchState.phase === 'playing') {
         this.pitchMarks.update(matchState, step, this.weather.pitchEnv());
@@ -836,6 +849,8 @@ export class LegoNightWorld {
   /** Engine events -> brick debris; won balls also get a small shake + 'hit' pulse. */
   handleBrickFxEvent(evt) {
     this.bodyLanguage?.handleEvent(evt); // (offline and online events both come through here)
+    // KLOCKOWA PIANKA: a match (re)starts / the 2nd half: a clean pitch
+    if (evt?.type === 'kickoff' || evt?.type === 'second_half') this.refSpray?.clear();
     this._pyroEvent(evt);
     if (evt?.type === 'kick' && evt.block && evt.playerId) {
       const v = this.playerById.get(evt.playerId);
@@ -1169,6 +1184,7 @@ export class LegoNightWorld {
     this.brickFx.dispose();
     this.footSplash?.dispose();
     this.breathVapor?.dispose();
+    this.refSpray?.dispose();
     this.playCues?.dispose();
     this.volleyRing?.dispose();
     this.playerFactory.dispose();

@@ -1454,6 +1454,40 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * KLOCKOWA PIANKA SĘDZIEGO (scene/refSpray.js): the can's soft hiss, a quick psst for the dot under the
+   * ball, a longer one along the line. Quiet (the referee is out on the pitch). Web Audio, the Efekty slider.
+   */
+  playSpray(part = 'line') {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      const long = part === 'line';
+      this._noiseBurst(ctx, t0, long ? 0.46 : 0.2, 0.05 * KICK_VOL, 5200, 3900, 0.7, 0.03);
+      this._noiseBurst(ctx, t0 + 0.012, long ? 0.4 : 0.16, 0.035 * KICK_VOL, 8600, 6800, 1.1, 0.02);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
+   * SZYBKIE REAKCJE (ui/onlineEmotes.js): a light "pop" as a reaction bubble opens (a touch lower for the
+   * rival's). Web Audio, the Efekty slider (M mutes it like everything else).
+   */
+  playEmotePop(mine = true) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.005;
+      const f = mine ? 880 : 700;
+      this._tone(ctx, t0, 0.11, 0.07, f, f * 1.6);
+      this._noiseBurst(ctx, t0, 0.05, 0.03, 2400, 1800, 1.2, 0.003);
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** Ball on the woodwork: a hollow metal ring (three partials) over a thud, louder with the impact speed (u/s). */
   playPostClang(speed = 25) {
     const ctx = this._synthCtx();

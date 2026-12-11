@@ -617,6 +617,17 @@ export class OnlineScreen {
     if (this.visible) this.render();
   }
 
+  /** SZYBKIE REAKCJE (onlineEmotes.js): where the bubble button docks in the room (its footer), or null. */
+  emoteSlot() {
+    return this.visible && this.view === 'lobby' && this.lobby ? this.el.querySelector('[data-emote-slot]') : null;
+  }
+
+  /** SZYBKIE REAKCJE: the player's card a bubble shows by (the bench's name plate of that side). */
+  emoteAnchor(team) {
+    if (!this.visible || (team !== 'red' && team !== 'blue')) return null;
+    return this.el.querySelector(`.ol-bench.is-${team} .ol-bench-who`);
+  }
+
   setCountdown(sec) {
     this.countdownSec = sec || 0;
     if (this.visible) this.render();
@@ -1842,6 +1853,7 @@ export class OnlineScreen {
       </div>
 
       <footer class="ol-footer">
+        <div class="oemo-slot" data-emote-slot></div>
         <div class="draft-status-msg ${statusCls}" role="status" aria-live="polite">${icon(statusIco)}<span>${escapeHtml(statusTxt)}</span></div>
         ${
           this._pickEnd != null && l.status === 'lobby' && bothIn

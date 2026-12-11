@@ -1032,6 +1032,14 @@ function handleMessage(ws, msg, now, admitted = false) {
       return;
     }
 
+    case 'emote': {
+      // SZYBKIE REAKCJE: one of four fixed reactions (room.js checks the id and the 4 s cooldown); a socket
+      // without a seat (a watcher, the Strefa's TV) sends none
+      const seat = seatOf(ws);
+      if (seat) seat.room.sendEmote(seat.team, msg.id, now);
+      return;
+    }
+
     case 'away': {
       // the tab hidden / the phone screen off during a match (AFK: room.js warns at once)
       const seat = seatOf(ws);

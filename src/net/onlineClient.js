@@ -2,6 +2,7 @@
 //   - Auto-resolves WS URL: ?ws=... override -> localhost:3223 -> wss://web.wyzga.com/<base>ws
 //   - Manages room lifecycle, quick-match queue, 2.5 s ping measurement, and mid-match reconnect
 import { t } from '../i18n.js';
+import { EMOTE_IDS } from '../ui/onlineEmotes.js';
 
 // Server errors arrive with a Polish `message`: show the translated text by `code` (unknown codes: the server's text).
 const SERVER_ERRORS = {
@@ -433,6 +434,12 @@ export class OnlineClient {
         this.handlers.onSpectateEnd?.(msg);
         if (this.watchCode && (!msg.code || msg.code === this.watchCode)) this.watchCode = null; // (the room is gone)
         break;
+      case 'emote':
+        // SZYBKIE REAKCJE (ui/onlineEmotes.js): only the four known ids from a seat; anything else is dropped
+        if (EMOTE_IDS.includes(msg.id) && (msg.team === 'red' || msg.team === 'blue')) {
+          this.handlers.onEmote?.({ id: msg.id, team: msg.team, name: String(serverText(typeof msg.name === 'string' ? msg.name : '') || '').slice(0, 18) });
+        }
+        break;
       case 'room_closed':
         // STREFA: the organiser settled the match (walkover) or set it to be played again
         this.code = null;
@@ -564,6 +571,12 @@ export class OnlineClient {
 
   voteRematch() {
     this.send({ type: 'rematch' });
+  }
+
+  /** SZYBKIE REAKCJE: one of the four reactions (ui/onlineEmotes.js) to the room; only with a seat. */
+  sendEmote(id) {
+    if (!this.code || !this.team || !EMOTE_IDS.includes(id)) return false;
+    return this.send({ type: 'emote', id });
   }
 
   leaveRoom() {

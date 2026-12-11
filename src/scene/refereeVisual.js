@@ -95,6 +95,9 @@ const CARD_COLORS = { yellow: 0xffd21a, red: 0xe01822 };
 const EAR_POSE = { armR: -1.75, sprR: -0.62, elbR: 2.15, twist: -0.12, head: -0.22, nod: 0.08, armL: 0.12, sprL: 0.3, elbL: 0.9 };
 const WATCH_POSE = { armL: 0.55, armR: 0.55, sprL: 0.12, sprR: -0.12, elbL: 1.1, elbR: 1.1, nod: 0.32, lean: 0.2 };
 const TV_PERIOD = 1.05;
+// KLOCKOWA PIANKA SĘDZIEGO (game/referee.js 'spray'): bent over, the can in the right mitten aimed at the turf;
+// the dot under the ball a little lower, the line walked with a small sweep of the arm
+const SPRAY_POSE = { armR: -0.62, sprR: 0.1, elbR: 0.32, armL: 0.32, sprL: 0.2, elbL: 0.55, lean: 0.44, nod: 0.36, twist: 0.12 };
 const VAR_GESTURES = new Set(['ear', 'watch', 'tv', 'no']);
 
 /**
@@ -164,6 +167,32 @@ export class RefereeVisual {
     this.card.position.set(0, -0.33, 0.01);
     this.card.visible = false;
     v.nodes?.handR?.add(this.card);
+
+    // KLOCKOWA PIANKA: the white brick spray can (a stud on its cap, a grey nozzle at the bottom end, which
+    // points at the turf when the arm is down), only in his hand while he sprays
+    this.canMats = [
+      new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.35, metalness: 0.05 }),
+      new THREE.MeshStandardMaterial({ color: 0x8a96a6, roughness: 0.5, metalness: 0.2 }),
+      new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.45, metalness: 0 }),
+    ];
+    this.canGeos = [new THREE.CylinderGeometry(0.065, 0.065, 0.2, 12), new THREE.CylinderGeometry(0.03, 0.038, 0.05, 8), new THREE.CylinderGeometry(0.068, 0.068, 0.022, 12)];
+    this.can = new THREE.Group();
+    this.can.name = 'RefereeSprayCan';
+    const body = new THREE.Mesh(this.canGeos[0], this.canMats[0]);
+    const nozzle = new THREE.Mesh(this.canGeos[1], this.canMats[1]);
+    nozzle.position.y = -0.125;
+    const band = new THREE.Mesh(this.canGeos[2], this.canMats[2]); // a red band round the can
+    band.position.y = 0.04;
+    const stud = new THREE.Mesh(this.canGeos[1], this.canMats[0]);
+    stud.position.y = 0.118;
+    stud.scale.set(1.2, 0.5, 1.2);
+    for (const m of [body, nozzle, band, stud]) {
+      m.castShadow = true;
+      this.can.add(m);
+    }
+    this.can.position.set(0, -0.24, 0.03);
+    this.can.visible = false;
+    v.nodes?.handR?.add(this.can);
 
     this.gesture = { pose: {}, w: 0 };
     v.gesture = this.gesture;
@@ -242,6 +271,7 @@ export class RefereeVisual {
     const t = snap.gT || 0;
     const dur = snap.gDur || 0;
     const key = kind ? `${kind}:${snap.tp}` : null;
+    this.can.visible = false;
     if (!kind || dur <= 0) {
       g.w = 0;
       this.card.visible = false;
@@ -250,6 +280,23 @@ export class RefereeVisual {
     }
     const pose = g.pose;
     for (const k in pose) delete pose[k];
+    if (kind === 'spray') {
+      // KLOCKOWA PIANKA: bent over the ball / walking the line, the can out (short ins and outs: he goes
+      // straight from the dot to the line)
+      g.w = smooth(0, 0.16, t) * (1 - smooth(dur - 0.16, dur, t));
+      Object.assign(pose, SPRAY_POSE);
+      if (snap.gPart === 'dot') {
+        pose.lean += 0.12;
+        pose.armR += 0.18;
+        pose.sprR += Math.sin(t * 14) * 0.1; // a little circle round the ball
+      } else {
+        pose.sprR += Math.sin(t * 7) * 0.14; // the sweep along the line
+      }
+      this.card.visible = false;
+      this.can.visible = g.w > 0.25;
+      this._gKey = `${kind}:${snap.tp}`;
+      return;
+    }
     if (kind === 'whistle') {
       // hand at the mouth fast (the sound plays on the event), down again after
       g.w = smooth(0, 0.1, t) * (1 - smooth(dur - 0.25, dur, t));
@@ -307,6 +354,9 @@ export class RefereeVisual {
     this.card.parent?.remove(this.card);
     this.cardGeo.dispose();
     this.cardMat.dispose();
+    this.can.parent?.remove(this.can);
+    for (const g of this.canGeos) g.dispose();
+    for (const m of this.canMats) m.dispose();
     this.visual.dispose();
   }
 }

@@ -388,14 +388,8 @@ function restartGeometry(oob) {
  */
 function computeWall(team, ball, nDefenders) {
   const gx = oppGoalX(team);
-  const a = attackDir(team);
   const side = Math.sign(ball.z) || (Math.random() < 0.5 ? -1 : 1); // near-post side (world z sign)
-  const aimPt = { x: gx, z: side * PITCH.GOAL_HALF_WIDTH * T.WALL_AIM_NEAR };
-  const dir = norm(aimPt.x - ball.x, aimPt.z - ball.z);
-  const depth = (gx - ball.x) * a;
-  const wd = Math.min(T.WALL_DIST, Math.max(2.5, (depth - 1.5) / Math.max(0.2, Math.abs(dir.x))));
-  const center = { x: ball.x + dir.x * wd, z: ball.z + dir.z * wd };
-  const perp = { x: -dir.z, z: dir.x };
+  const { center, dir, perp } = freeKickWallLine(ball, gx, side);
   const dist = Math.hypot(gx - ball.x, ball.z);
   let n = dist <= T.WALL_THREE_DIST && Math.abs(ball.z) < 6 ? 3 : 2;
   n = Math.max(1, Math.min(n, nDefenders - 1));
@@ -405,6 +399,87 @@ function computeWall(team, ball, nDefenders) {
     spots.push({ x: center.x + perp.x * o, z: center.z + perp.z * o, label: 'wall' });
   }
   return { spots, side, center, dir, perp, n };
+}
+
+/**
+ * The direct free kick wall's line (computeWall, and KLOCKOWA PIANKA SĘDZIEGO: game/referee.js and
+ * scene/refSpray.js rebuild it from the set piece snapshot): from the ball toward the near half of the goal
+ * on the line x = goalX, `side` = the near post's world z sign. { center, dir, perp, dist } (dist: ball to
+ * the wall's centre, WALL_DIST or less close to the goal line).
+ */
+export function freeKickWallLine(ball, goalX, side) {
+  const a = Math.sign(goalX) || 1;
+  const s = side < 0 ? -1 : 1;
+  const aimPt = { x: goalX, z: s * PITCH.GOAL_HALF_WIDTH * T.WALL_AIM_NEAR };
+  const dir = norm(aimPt.x - ball.x, aimPt.z - ball.z);
+  const depth = (goalX - ball.x) * a;
+  const wd = Math.min(T.WALL_DIST, Math.max(2.5, (depth - 1.5) / Math.max(0.2, Math.abs(dir.x))));
+  return {
+    center: { x: ball.x + dir.x * wd, z: ball.z + dir.z * wd },
+    dir,
+    perp: { x: -dir.z, z: dir.x },
+    dist: wd,
+  };
+}
+
+// KLOCKOWA PIANKA SĘDZIEGO (vanishing spray): where the referee marks the turf
+export const SPRAY_LINE = Object.freeze({
+  FRONT: 0.55, // the arc this far in front of the wall's line (the side of the ball: just before the boots)
+  MARGIN: 0.7, // past each end of the wall
+  QUICK_RANGE: 25, // a quick free kick this close to the goal centre gets its line too (POWROTY: ~23)
+  QUICK_MIN_DEPTH: 5,
+  QUICK_BACK: 0.35, // ...at the distance the defenders keep (FK_MIN_DIST) less this
+  QUICK_HALF: 1.7, // half its length
+  SAME_SPOT: 1.5, // the same set piece while its ball stays this close (an online ball jitters a little)
+});
+
+/**
+ * The spray's line for the set piece in this match state, or null: an arc round the ball (its centre) at
+ * `radius`, from -halfAngle to +halfAngle about `dir` (perp = dir turned +90°). A direct free kick: in front
+ * of the wall (radius = the wall's distance less FRONT). A quick one near goal: at the distance the defenders
+ * keep, toward the goal centre. Built only from the snapshot (setPieceSnapshot, sidesSnapshot, the ball), so
+ * offline, online and in a replay it is the same line.
+ */
+export function freeKickSprayLine(state) {
+  const sp = state?.setPiece;
+  if (!sp || state.phase !== 'set_piece') return null;
+  const S = SPRAY_LINE;
+  if (sp.type === 'free_kick' && sp.shot?.restPos && Number.isFinite(sp.shot.goalX)) {
+    const ball = { x: Number(sp.shot.restPos.x) || 0, z: Number(sp.shot.restPos.z) || 0 };
+    const n = clamp(Array.isArray(sp.shot.wallIds) && sp.shot.wallIds.length ? sp.shot.wallIds.length : 2, 1, 3);
+    const side = sp.shot.wallSide || Math.sign(ball.z) || 1;
+    const w = freeKickWallLine(ball, sp.shot.goalX, side);
+    const radius = Math.max(1.8, w.dist - S.FRONT);
+    const half = ((n - 1) / 2) * T.WALL_SPACING + T.WALL_BODY_R + S.MARGIN;
+    return { kind: 'wall', type: sp.type, team: sp.team, ball, dir: w.dir, perp: w.perp, radius, halfAngle: Math.min(1.2, half / radius), wallDist: w.dist, n };
+  }
+  if (sp.type === 'free_kick_quick' && sp.stage === 'placed' && state.ball?.pos) {
+    const ball = { x: Number(state.ball.pos.x) || 0, z: Number(state.ball.pos.z) || 0 };
+    const a = state.attackDir?.[sp.team] ?? (sp.team === 'red' ? 1 : -1);
+    const gx = (a < 0 ? -1 : 1) * PITCH.HALF_LENGTH;
+    const depth = (gx - ball.x) * (a < 0 ? -1 : 1);
+    if (depth < S.QUICK_MIN_DEPTH || Math.hypot(gx - ball.x, ball.z) > S.QUICK_RANGE) return null;
+    const dir = norm(gx - ball.x, -ball.z);
+    const radius = T.FK_MIN_DIST - S.QUICK_BACK;
+    return { kind: 'quick', type: sp.type, team: sp.team, ball, dir, perp: { x: -dir.z, z: dir.x }, radius, halfAngle: S.QUICK_HALF / radius, wallDist: T.FK_MIN_DIST, n: 0 };
+  }
+  return null;
+}
+
+/** Two spray lines of the same set piece (same kind of kick, same side, the ball where it was). */
+export function sameSprayLine(a, b) {
+  return Boolean(a && b && a.type === b.type && a.team === b.team && Math.hypot(a.ball.x - b.ball.x, a.ball.z - b.ball.z) < SPRAY_LINE.SAME_SPOT);
+}
+
+/** A point of a spray line: angle `ang` (rad) along the arc, `back` toward the ball from it. */
+export function sprayLinePoint(line, ang, back = 0) {
+  const r = line.radius - back;
+  const c = Math.cos(ang);
+  const s = Math.sin(ang);
+  return {
+    x: line.ball.x + (line.dir.x * c + line.perp.x * s) * r,
+    z: line.ball.z + (line.dir.z * c + line.perp.z * s) * r,
+  };
 }
 
 /** Penalty: spots outside the box and the arc, `count` of them, interleaved for the two teams. */
