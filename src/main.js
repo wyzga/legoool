@@ -22,6 +22,7 @@ import { playVersusCard } from './ui/versusCard.js';
 import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
 import { attachCoach } from './scene/coach.js';
+import { attachAssistantReferees } from './scene/assistantReferees.js';
 import { attachStoppageBoard } from './scene/stoppageBoard.js';
 import { ClosingTension } from './game/closingTension.js';
 import { MatchTracker } from './ui/matchTracker.js';
@@ -1945,6 +1946,8 @@ async function bootstrap() {
     referee = attachReferee({ world, roster });
     // the coaches in the technical areas (bald Mariusz Jop for Wisła; reactions to the match events)
     attachCoach({ world, roster });
+    // the assistant referees with their chequered flags on both touchlines (visual only)
+    attachAssistantReferees({ world, roster });
     // the fourth official's board with the added minutes, raised when stoppage time starts (visual only)
     attachStoppageBoard({ world });
 

@@ -53,6 +53,9 @@ export default {
   Sędzia: 'Referee',
   SĘDZIA: 'REFEREE',
 
+  // assistantReferees.js
+  'Sędzia liniowy': 'Assistant referee',
+
   // celebrations.js
   'Ślizg na kolanach': 'Knee slide',
   Samolot: 'Aeroplane',
