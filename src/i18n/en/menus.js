@@ -37,6 +37,10 @@ export default {
   'Wyciszone': 'Muted',
   'głośność': 'volume',
   'wycisz': 'mute',
+  wybierz: 'select',
+  Kibice: 'Crowd',
+  Efekty: 'Effects',
+  'Spiker i głosy': 'Announcer & voices',
   'zamknij': 'close',
   // startScreen.js
   'WIŚLACKI MECZ': 'WISŁA MATCH',

@@ -231,7 +231,7 @@ export class GoalAnnouncer {
           gain.gain.setValueAtTime(this.volume, t0);
         }
         src.connect(gain);
-        gain.connect(this.audio.masterGain);
+        gain.connect(this.audio.bus?.('voice') || this.audio.masterGain); // (GŁOŚNOŚĆ: the voice slider)
         src.onended = () => {
           if (this.job === job && job.src === src) job.ended = true;
         };
@@ -259,7 +259,7 @@ export class GoalAnnouncer {
     }
     try {
       const el = job.html || new Audio(this.url);
-      el.volume = Math.min(1, this.volume);
+      el.volume = Math.min(1, this.volume * (this.audio?.mix?.voice ?? 1) ** 2); // (GŁOŚNOŚĆ: the voice slider)
       el.muted = Boolean(this.audio?.muted);
       if (offset > 0) el.currentTime = offset;
       el.onended = () => {

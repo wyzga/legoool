@@ -1,9 +1,10 @@
 // GŁOŚNOŚĆ: a small panel by the sound button (menu, squad picker, Twierdza, match HUD). A click on
 // any sound button opens it instead of muting straight away: a slider for the master volume
-// (MatchAudio.setVolume, saved in this browser) and a square mute button. The M key still mutes
-// directly (main.js) and the panel follows it.
-// Keyboard while it is open: left / right (and up / down) change the volume by 5%, M mutes, Esc or
-// Enter closes. Pad (main.js routes the menu input here first): left / right, A mutes, B closes.
+// (MatchAudio.setVolume, saved in this browser) and a square mute button, and under them the mix: Kibice,
+// Efekty, Spiker i głosy (MatchAudio.setMix, game/audio.js MIX_KINDS). The M key still mutes directly
+// (main.js) and the panel follows it.
+// Keyboard while it is open: up / down pick a slider, left / right change it by 5%, M mutes, Esc or
+// Enter closes. Pad (main.js routes the menu input here first): up / down, left / right, A mutes, B closes.
 // Over the menus it owns the keyboard; in a match it only takes the keys it uses and closes itself
 // after a few seconds without a touch, so the game goes on under it.
 import './volumePanel.css';
@@ -11,17 +12,27 @@ import { icon, keyCap } from './playerHelpers.js';
 import { t } from '../i18n.js';
 
 const STEP = 5; // % per key / pad press
+// the mix sliders under the master one (MatchAudio.mix / setMix)
+const MIX_ROWS = [
+  { kind: 'crowd', label: () => t('Kibice') },
+  { kind: 'sfx', label: () => t('Efekty') },
+  { kind: 'voice', label: () => t('Spiker i głosy') },
+];
 const MATCH_IDLE_CLOSE_MS = 5000;
 
 let panel = null;
 let opts = null;
 let returnFocus = null;
 let idleTimer = null;
+let sel = 0; // the slider the arrows move: 0 master, 1.. MIX_ROWS
 
 export const isVolumeOpen = () => Boolean(panel);
 
 const percent = () => Math.round((opts?.audio?.volume ?? 1) * 100);
 const isMuted = () => Boolean(opts?.audio?.muted);
+const mixPercent = (kind) => Math.round((opts?.audio?.mix?.[kind] ?? 1) * 100);
+const hasMix = () => typeof opts?.audio?.setMix === 'function';
+const rowCount = () => (hasMix() ? 1 + MIX_ROWS.length : 1);
 
 function touchOnly() {
   try {
@@ -47,6 +58,17 @@ function render() {
   slider.style.setProperty('--vol-fill', `${v}%`);
   slider.setAttribute('aria-valuetext', isMuted() ? t('wyciszone') : `${v}%`);
   panel.querySelector('[data-vol="value"]').textContent = isMuted() ? t('Wyciszone') : `${v}%`;
+  for (const row of MIX_ROWS) {
+    const el = panel.querySelector(`[data-mix="${row.kind}"]`);
+    if (!el) continue;
+    const m = mixPercent(row.kind);
+    if (Number(el.value) !== m) el.value = String(m);
+    el.style.setProperty('--vol-fill', `${m}%`);
+    el.setAttribute('aria-valuetext', `${m}%`);
+    const out = panel.querySelector(`[data-mix-value="${row.kind}"]`);
+    if (out) out.textContent = `${m}%`;
+  }
+  panel.querySelectorAll('[data-row]').forEach((el) => el.classList.toggle('is-sel', Number(el.dataset.row) === sel));
 }
 
 function place(anchor) {
@@ -88,6 +110,37 @@ function setVolume(pct) {
   armIdleClose();
 }
 
+function setMix(kind, pct) {
+  const a = opts?.audio;
+  if (!a?.setMix) return;
+  a.setMix(kind, Math.min(100, Math.max(0, Math.round(pct))) / 100);
+  render();
+  armIdleClose();
+}
+
+/** The arrows: left / right change the selected slider. */
+function nudge(dir) {
+  if (sel === 0) setVolume(percent() + dir * STEP);
+  else {
+    const kind = MIX_ROWS[sel - 1].kind;
+    setMix(kind, mixPercent(kind) + dir * STEP);
+  }
+}
+
+/** Up / down: the next slider (the focus follows when it is on one of them). */
+function select(dir) {
+  sel = (sel + dir + rowCount()) % rowCount();
+  try {
+    const focusIn = panel?.contains(document.activeElement);
+    const el = panel?.querySelector(`[data-row="${sel}"] input`);
+    if (focusIn && el) el.focus({ preventScroll: true });
+  } catch {
+    /* no focus on this device */
+  }
+  render();
+  armIdleClose();
+}
+
 function toggleMute() {
   opts?.onToggleMute?.();
   // unmuting at 0% would still be silent: back to a sensible level
@@ -97,7 +150,13 @@ function toggleMute() {
 }
 
 function onInput(e) {
-  if (e.target?.dataset?.vol === 'slider') setVolume(Number(e.target.value));
+  if (e.target?.dataset?.vol === 'slider') {
+    sel = 0;
+    setVolume(Number(e.target.value));
+  } else if (e.target?.dataset?.mix) {
+    sel = 1 + MIX_ROWS.findIndex((r) => r.kind === e.target.dataset.mix);
+    setMix(e.target.dataset.mix, Number(e.target.value));
+  }
 }
 
 function onClick(e) {
@@ -116,12 +175,15 @@ function onKeyDown(e) {
   if (code === 'Escape' || code === 'Enter' || code === 'NumpadEnter' || code === 'Backspace') {
     e.preventDefault();
     closeVolume();
-  } else if (code === 'ArrowLeft' || code === 'ArrowDown') {
+  } else if (code === 'ArrowLeft') {
     e.preventDefault();
-    setVolume(percent() - STEP);
-  } else if (code === 'ArrowRight' || code === 'ArrowUp') {
+    nudge(-1);
+  } else if (code === 'ArrowRight') {
     e.preventDefault();
-    setVolume(percent() + STEP);
+    nudge(1);
+  } else if (code === 'ArrowUp' || code === 'ArrowDown') {
+    e.preventDefault();
+    select(code === 'ArrowUp' ? -1 : 1);
   } else if (code === 'KeyM' && !e.repeat) {
     e.preventDefault();
     toggleMute();
@@ -145,6 +207,7 @@ export function openVolume(anchor, options) {
     if (same) return; // the button again: closes it
   }
   opts = { ...options, anchor };
+  sel = 0;
   returnFocus = document.activeElement;
   panel = document.createElement('div');
   panel.className = 'vol-panel';
@@ -152,13 +215,24 @@ export function openVolume(anchor, options) {
   panel.setAttribute('aria-label', t('Głośność'));
   const hints = touchOnly()
     ? ''
-    : `<div class="vol-hints">${keyCap('left')}${keyCap('right')}<span>${t('głośność')}</span>${keyCap('M')}<span>${t('wycisz')}</span>${keyCap('Esc')}<span>${t('zamknij')}</span></div>`;
+    : `<div class="vol-hints">${hasMix() ? `${keyCap('up')}${keyCap('down')}<span>${t('wybierz')}</span>` : ''}${keyCap('left')}${keyCap('right')}<span>${t('głośność')}</span>${keyCap('M')}<span>${t('wycisz')}</span>${keyCap('Esc')}<span>${t('zamknij')}</span></div>`;
+  const mixHtml = hasMix()
+    ? `<div class="vol-mix">${MIX_ROWS.map(
+        (row, i) => `
+      <label class="vol-mix-row" data-row="${i + 1}">
+        <span class="vol-mix-label">${row.label()}</span>
+        <input type="range" class="vol-slider vol-slider-mix" data-mix="${row.kind}" min="0" max="100" step="1" aria-label="${row.label()}" />
+        <span class="vol-mix-value" data-mix-value="${row.kind}"></span>
+      </label>`
+      ).join('')}</div>`
+    : '';
   panel.innerHTML = `
     <div class="vol-head"><span class="vol-title">${t('Głośność')}</span><span class="vol-value" data-vol="value"></span></div>
-    <div class="vol-row">
+    <div class="vol-row" data-row="0">
       <button type="button" class="vol-mute" data-vol="mute"></button>
       <input type="range" class="vol-slider" data-vol="slider" min="0" max="100" step="1" aria-label="${t('Głośność')}" />
     </div>
+    ${mixHtml}
     ${hints}`;
   document.body.appendChild(panel);
   panel.addEventListener('input', onInput);
@@ -203,7 +277,7 @@ export function syncVolumePanel() {
 export function volumeHandleNav(nav) {
   if (!panel || !nav) return;
   if (nav.cancel || nav.start) closeVolume();
-  else if (nav.dx) setVolume(percent() + Math.sign(nav.dx) * STEP);
-  else if (nav.dy) setVolume(percent() - Math.sign(nav.dy) * STEP);
+  else if (nav.dx) nudge(Math.sign(nav.dx));
+  else if (nav.dy) select(Math.sign(nav.dy));
   else if (nav.confirm) toggleMute();
 }

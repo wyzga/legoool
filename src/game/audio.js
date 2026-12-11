@@ -53,6 +53,30 @@ function readStoredVolume() {
   }
 }
 
+// GŁOŚNOŚĆ, the mix (ui/volumePanel.js): three sliders under the master one, 0..1 each, kept in this browser.
+//   crowd: the stands (the doping loop, chants, olé, applause, ooh, whistles, the murmur);
+//   sfx:   the pitch (boots, the referee's whistle, woodwork, net, bricks, saves, the scuffle drum, VAR, the
+//          super shot's own bus);
+//   voice: the players' shouts (GŁOS Z BOISKA) and the stadium announcer (announcer.js).
+// Music (menu, the anthem in the intro) and the weather stay on the master slider alone.
+export const MIX_KINDS = Object.freeze(['crowd', 'sfx', 'voice']);
+const MIX_KEY = 'hwg-mix';
+function readStoredMix() {
+  const mix = { crowd: 1, sfx: 1, voice: 1 };
+  try {
+    const raw = JSON.parse(window.localStorage?.getItem(MIX_KEY) || 'null');
+    for (const k of MIX_KINDS) {
+      const v = Number(raw?.[k]);
+      if (raw && k in raw && Number.isFinite(v)) mix[k] = Math.min(1, Math.max(0, v));
+    }
+  } catch {
+    /* defaults */
+  }
+  return mix;
+}
+/** The mix channel of a sample by its name (play()). */
+const kindOfSound = (name) => (name === 'kick1' || name === 'kick2' || name === 'whistle' ? 'sfx' : name.startsWith('call_') ? 'voice' : 'crowd');
+
 // gestures that may (re)start Web Audio (see MatchAudio._bindUnlockListeners)
 const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'touchstart', 'touchend', 'click', 'keydown'];
 
@@ -63,6 +87,9 @@ export class MatchAudio {
     this.masterGain = null;
     this.outputGain = null; // master volume, the last node before the speakers (everything goes through it)
     this.volume = typeof window === 'undefined' ? 1 : readStoredVolume();
+    this.mix = typeof window === 'undefined' ? { crowd: 1, sfx: 1, voice: 1 } : readStoredMix();
+    this.buses = null; // { crowd, sfx, voice }: GainNodes into masterGain (the mix sliders)
+    this.sfxDirect = null; // the sfx level for a bus that skips masterGain (the super shot's)
     this.buffers = new Map();
     this.htmlPool = new Map();
 
@@ -120,6 +147,16 @@ export class MatchAudio {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : 1;
       this.masterGain.connect(this.outputGain);
+      this.buses = {};
+      for (const k of MIX_KINDS) {
+        const g = this.ctx.createGain();
+        g.gain.value = volumeGain(this.mix[k]);
+        g.connect(this.masterGain);
+        this.buses[k] = g;
+      }
+      this.sfxDirect = this.ctx.createGain();
+      this.sfxDirect.gain.value = volumeGain(this.mix.sfx);
+      this.sfxDirect.connect(this.outputGain);
       // iOS suspends / interrupts the context (call, app switch): the next gesture resumes it
       const ctx = this.ctx;
       ctx.addEventListener?.('statechange', () => {
@@ -129,6 +166,8 @@ export class MatchAudio {
       this.ctx = null;
       this.masterGain = null;
       this.outputGain = null;
+      this.buses = null;
+      this.sfxDirect = null;
     }
     return this.ctx;
   }
@@ -136,6 +175,44 @@ export class MatchAudio {
   /** Where a sound bus outside masterGain connects (the super shot's own bus): the master volume. */
   get outputNode() {
     return this.outputGain || this.ctx?.destination || null;
+  }
+
+  /** The node a sound of a mix channel connects to ('crowd' | 'sfx' | 'voice'); masterGain without the buses. */
+  bus(kind) {
+    return this.buses?.[kind] || this.masterGain;
+  }
+
+  /** The sfx level for a bus outside masterGain (superShotAudio.js): into the master volume after it. */
+  get sfxOutputNode() {
+    return this.sfxDirect || this.outputNode;
+  }
+
+  /** One mix slider 0..1 (saved in this browser). Returns the value set. */
+  setMix(kind, v) {
+    if (!MIX_KINDS.includes(kind)) return null;
+    const vol = Math.min(1, Math.max(0, Number(v) || 0));
+    this.mix = { ...this.mix, [kind]: vol };
+    try {
+      window.localStorage?.setItem(MIX_KEY, JSON.stringify(this.mix));
+    } catch {
+      /* private mode: this session only */
+    }
+    const nodes = [this.buses?.[kind], kind === 'sfx' ? this.sfxDirect : null].filter(Boolean);
+    for (const node of nodes) {
+      const g = node.gain;
+      try {
+        if (this.ctx.state !== 'running') {
+          g.cancelScheduledValues(0);
+          g.value = volumeGain(vol);
+        } else {
+          g.setTargetAtTime(volumeGain(vol), this.ctx.currentTime, 0.03);
+        }
+      } catch {
+        g.value = volumeGain(vol);
+      }
+    }
+    if (kind === 'crowd' && this.ambientHtml) this.ambientHtml.muted = this.muted || this.volume === 0 || vol === 0;
+    return vol;
   }
 
   /** Master volume 0..1 (saved in this browser). Returns the value set. */
@@ -307,7 +384,7 @@ export class MatchAudio {
         gain.gain.linearRampToValueAtTime(this.ambientVolume, this.ctx.currentTime + 0.8);
 
         src.connect(gain);
-        gain.connect(this.masterGain);
+        gain.connect(this.bus('crowd'));
         src.start(0, buf === doping ? DOPING_LOOP_START : 0);
 
         this.ambientSource = src;
@@ -325,7 +402,7 @@ export class MatchAudio {
         const el = template.cloneNode(true);
         el.loop = true;
         el.volume = this.ambientVolume;
-        el.muted = this.muted;
+        el.muted = this.muted || this.mix.crowd === 0;
         const p = el.play();
         if (p && typeof p.catch === 'function') {
           p.catch(() => {
@@ -431,7 +508,7 @@ export class MatchAudio {
       gain.gain.setValueAtTime(C.volume, t + Math.max(C.fadeIn, buf.duration - out));
       gain.gain.linearRampToValueAtTime(0.0001, t + buf.duration);
       src.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.bus('crowd'));
       src.start(t);
       const chant = { src, gain };
       src.onended = () => {
@@ -581,7 +658,7 @@ export class MatchAudio {
       gain.gain.setValueAtTime(vol, t + Math.max(1, durSec - 1.5));
       gain.gain.linearRampToValueAtTime(0.0001, t + durSec);
       src.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.bus('crowd'));
       src.start(0, Math.random() * Math.max(0, buf.duration - durSec - 1));
       src.stop(t + durSec + 0.05);
       const m = { src, gain };
@@ -625,7 +702,7 @@ export class MatchAudio {
         gain.gain.value = Math.max(0, Math.min(1.5, volume));
 
         src.connect(gain);
-        gain.connect(this.masterGain);
+        gain.connect(this.bus(kindOfSound(name)));
         src.start(delay > 0 ? this.ctx.currentTime + delay : 0);
       } catch {
         // Ignore audio errors
@@ -638,7 +715,7 @@ export class MatchAudio {
     if (template) {
       try {
         const el = template.cloneNode(true);
-        el.volume = Math.max(0, Math.min(1, volume));
+        el.volume = Math.max(0, Math.min(1, volume * volumeGain(this.mix[kindOfSound(name)] ?? 1)));
         el.playbackRate = Math.max(0.5, Math.min(2.0, rate));
         const go = () => {
           const p = el.play();
@@ -734,7 +811,7 @@ export class MatchAudio {
       g.gain.setValueAtTime(volume, end - 0.9);
       g.gain.linearRampToValueAtTime(0.0001, end);
       src.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.bus('crowd'));
       src.start(t0, Math.min(from, Math.max(0, buf.duration - len)));
       src.stop(end + 0.05);
     } catch {
@@ -773,7 +850,7 @@ export class MatchAudio {
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.linearRampToValueAtTime(volume, t0 + 0.05);
       src.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.bus('crowd'));
       src.start(t0);
       const ole = { src, g };
       this._ole = ole;
@@ -827,7 +904,7 @@ export class MatchAudio {
       src.connect(hp);
       hp.connect(lp);
       lp.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.bus('voice'));
       src.start(t0);
       const call = { src, g };
       this._call = call;
@@ -866,7 +943,7 @@ export class MatchAudio {
         g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
         src.connect(f);
         f.connect(g);
-        g.connect(this.masterGain);
+        g.connect(this.bus('sfx'));
         src.start(at, Math.random() * 0.15, dur + 0.02);
       };
       // tight low-end impact thump so clean steals & slide tackles feel weighty
@@ -879,7 +956,7 @@ export class MatchAudio {
       og.gain.exponentialRampToValueAtTime(0.32 * v, t0 + 0.006);
       og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.095);
       osc.connect(og);
-      og.connect(this.masterGain);
+      og.connect(this.bus('sfx'));
       osc.start(t0);
       osc.stop(t0 + 0.11);
 
@@ -922,7 +999,7 @@ export class MatchAudio {
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
       src.connect(f);
       f.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.bus('sfx'));
       src.start(t0);
       src.stop(t0 + 0.3);
     } catch {
@@ -956,7 +1033,7 @@ export class MatchAudio {
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.27);
       src.connect(f);
       f.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.bus('sfx'));
       src.start(t0, 0, 0.29);
     } catch {
       // cosmetic
@@ -979,7 +1056,7 @@ export class MatchAudio {
       og.gain.exponentialRampToValueAtTime(0.4 * v, t0 + 0.005);
       og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
       osc.connect(og);
-      og.connect(this.masterGain);
+      og.connect(this.bus('sfx'));
       osc.start(t0);
       osc.stop(t0 + 0.12);
       if (spectacular) this.playBrickCrunch(0.55);
@@ -1154,7 +1231,7 @@ export class MatchAudio {
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = 1400;
-      lp.connect(this.masterGain);
+      lp.connect(this.bus('sfx'));
       const thump = (at, dur, peak, f0, f1, type = 'sine') => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
@@ -1224,7 +1301,7 @@ export class MatchAudio {
         g.gain.setValueAtTime(vol, at + dur * 0.7);
         g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
         osc.connect(g);
-        g.connect(this.masterGain);
+        g.connect(this.bus('crowd'));
         osc.start(at);
         lfo.start(at);
         osc.stop(at + dur + 0.02);
@@ -1264,7 +1341,7 @@ export class MatchAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     src.connect(f);
     f.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.bus('sfx'));
     src.start(at, Math.random() * 0.2);
     src.stop(at + dur + 0.02);
   }
@@ -1280,7 +1357,7 @@ export class MatchAudio {
     g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), at + 0.005);
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.bus('sfx'));
     osc.start(at);
     osc.stop(at + dur + 0.02);
   }

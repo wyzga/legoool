@@ -34,7 +34,7 @@ export class SuperShotAudio {
       this.inserted = false;
       this.bus = ctx.createGain();
       this.bus.gain.value = 0.9;
-      this.bus.connect(a.outputNode || ctx.destination); // through the master volume
+      this.bus.connect(a.sfxOutputNode || a.outputNode || ctx.destination); // through the effects and master volume
       this.filter = ctx.createBiquadFilter();
       this.filter.type = 'lowpass';
       this.filter.frequency.value = 20000;
