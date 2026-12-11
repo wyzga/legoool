@@ -452,7 +452,8 @@ export class MatchHud {
     else if (action === 'to-menu') this.onReturnToMenu?.();
     else if (action === 'to-draft') {
       // Twierdza Reymonta / online: leaving a match in progress is a defeat (online: a walkover), ask first
-      if ((this._fortress || this._online) && !this._lastFulltime) this._showForfeitConfirm(true);
+      // (never in TRENING / POWROTY: leaving those costs nothing)
+      if ((this._fortress || this._online) && !this._training && !this._comeback && !this._lastFulltime) this._showForfeitConfirm(true);
       else this.onReturnToDraft?.();
     } else if (action === 'forfeit-cancel') {
       this._showForfeitConfirm(false);

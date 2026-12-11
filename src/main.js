@@ -1289,6 +1289,9 @@ async function bootstrap() {
       clearWeather(); // a clear night at Reymonta (no slips: weatherRules)
       const squads = pickAutoSquads(roster);
       matchHud?.setMyTeam?.('red');
+      // (no Twierdza / online context left over from the last match: "Wyjdź z treningu" warned that the
+      // fortress would fall, then dropped the player in the Twierdza hub with the empty stadium still on)
+      matchHud.setMatchContext?.(null);
       matchHud.resetMatchUi();
       matchHud.setCameraMode(world.getCameraMode?.() || 'broadcast');
       matchHud.setGamepadStatus?.(engine?.getGamepadInfo?.());
