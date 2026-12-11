@@ -196,6 +196,12 @@ export class LegoNightWorld {
       this.ballVisual.init(this.gltfLoader, resolvedManifest),
     ]);
 
+    // PEŁNE TRYBUNY: on the low crowd density the thinned-out seats get flat fans (flatFans.js)
+    try {
+      this.stadium.crowd?.bakeFlatFans?.(this.renderer);
+    } catch (err) {
+      console.warn('[world] flat fans', err);
+    }
     this.setDraftMode(true);
     this.resize();
     this.cameraController.update(null, 0.016);

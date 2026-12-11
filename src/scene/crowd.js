@@ -12,6 +12,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { FAN_RIG, buildKlocuchFanParts, drawKlocuchFanFace } from './klocuchFan.js';
 import { LOW_END, STRONG_MOBILE } from './perfTier.js';
+import { FlatFans } from './flatFans.js';
 
 function createRng(seed = 190606) {
   let s = seed >>> 0;
@@ -881,6 +882,26 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
   const seats = [];
   const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
   const keep = density === 'low' ? LOW_DENSITY_KEEP : 1;
+  // PEŁNE TRYBUNY: the seats the low density thins out get a flat fan (FlatFans) instead; their own rng, so
+  // the 3D fans' places and looks are the same as before
+  const fills = [];
+  const fillRand = createRng(13041906);
+  const addFill = (x, y, z, yaw, { upperSide = 0, isUltra = false, standing = false, jitter = 1 } = {}) => {
+    fills.push({
+      x: x + (fillRand() - 0.5) * 0.14 * jitter,
+      y,
+      z: z + (fillRand() - 0.5) * 0.12 * jitter,
+      yaw,
+      scale: 0.95 + fillRand() * 0.1,
+      upperSide,
+      isUltra,
+      standing,
+      phase: fillRand() * Math.PI * 2,
+      bobSpeed: 1.9 + fillRand() * 1.6,
+      jumpAmp: 0.34 + fillRand() * 0.26,
+      pick: fillRand(), // the look (FlatFans.bake)
+    });
+  };
 
   // upperSide: -1 = North upper tier (AU + NE upper corner), +1 = South upper tier (EU + SE/SW
   // upper corners), 0 = never cut. Fans on the match-camera side's upper tier are hidden in
@@ -910,11 +931,11 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
     });
   };
   // One draw per candidate (always, so both densities share the same seeded sequence):
-  // ~4% random empty seats, plus the low-density thinning.
+  // ~4% random empty seats, plus the low-density thinning. 0: empty seat, 1: a fan, 2: thinned out (a flat fan)
   const take = (empty) => {
     const r = rand();
     const lod = rand();
-    return r >= empty && lod < keep;
+    return r < empty ? 0 : lod < keep ? 1 : 2;
   };
 
   // Long stands: 5 lower rows (AL / EL) + 6 upper rows (AU / EU) on the printed seat ramps,
@@ -927,7 +948,9 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
       const y = y0 + r * dy;
       for (let x = -xMax + (r % 2) * SEAT * 0.5; x <= xMax; x += SEAT) {
         if (Math.abs(x) < 0.85 || Math.abs(Math.abs(x) - 15.2) < 0.85) continue; // stairways
-        if (!take(0.04)) continue;
+        const k = take(0.04);
+        if (k === 2) addFill(x, y, z, sz < 0 ? 0 : Math.PI, { upperSide });
+        if (k !== 1) continue;
         addFan(x, y, z, sz < 0 ? 0 : Math.PI, { upperSide });
       }
     }
@@ -945,7 +968,9 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
     for (let z = -22.35 + (r % 2) * step * 0.5; z <= 22.4; z += step) {
       if (r <= 1 && Math.abs(z) < 2.2) continue; // players tunnel arch!
       if (Math.abs(Math.abs(z) - 10.5) < 0.82) continue; // stairways
-      if (!take(0.025)) continue;
+      const k = take(0.025);
+      if (k === 2) addFill(x, y, z, -Math.PI / 2, { isUltra: true, standing: r <= 8 && fillRand() < 0.72 });
+      if (k !== 1) continue;
       addFan(x, y, z, -Math.PI / 2, { isUltra: true, standing: r <= 8 && rand() < 0.72 });
     }
   }
@@ -956,7 +981,9 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
     const y = 1.63 + r * 1.315;
     for (let z = -22.35 + (r % 2) * SEAT * 0.5; z <= 22.4; z += SEAT) {
       if (Math.abs(Math.abs(z) - 10.5) < 0.82) continue;
-      if (!take(0.04)) continue;
+      const k = take(0.04);
+      if (k === 2) addFill(x, y, z, Math.PI / 2);
+      if (k !== 1) continue;
       addFan(x, y, z, Math.PI / 2);
     }
   }
@@ -985,17 +1012,18 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
           nx = -nx;
           nz = -nz;
         }
-        if (!take(0.04)) continue;
+        const k = take(0.04);
+        if (!k) continue;
         // seats buried in the solid back block of the chamfer
         if (pts[i * 2] > 46.9 && pts[i * 2 + 1] > 32.9 && y < 16) continue;
-        addFan(sx * pts[i * 2], y, sz * pts[i * 2 + 1], Math.atan2(sx * nx, sz * nz), {
-          upperSide: y > 8 ? sz : 0,
-          jitter: 0.4,
-        });
+        const where = [sx * pts[i * 2], y, sz * pts[i * 2 + 1], Math.atan2(sx * nx, sz * nz), { upperSide: y > 8 ? sz : 0, jitter: 0.4 }];
+        if (k === 2) addFill(...where);
+        else addFan(...where);
       }
     }
   }
 
+  seats.fills = fills;
   return seats;
 }
 
@@ -1108,6 +1136,10 @@ function commitPacked(e) {
 }
 
 export class StadiumCrowd {
+  // (for FlatFans: its bake set uses the same looks and the anthem pose)
+  static createLook = createFanLook;
+  static ANTHEM_TOTAL = ANTHEM_TOTAL;
+
   /**
    * @param {{ cutawaySide?: number, density?: 'high' | 'low' }} [opts] cutawaySide: long side (-1 North,
    *   +1 South) whose upper tier hides in Match mode; density: see detectCrowdDensity()
@@ -1174,6 +1206,8 @@ export class StadiumCrowd {
     this._scarfPivotY = this.kit.parts.raisedScarf?.pivotY || this.kit.shoulderY;
 
     const seats = generateSeatPlacements(createRng(1906), this.kit, { density: this.density });
+    // PEŁNE TRYBUNY: the thinned-out seats get flat fans (baked by bakeFlatFans once the renderer is there)
+    this.flatFans = seats.fills?.length ? new FlatFans(this, seats.fills) : null;
     // Upper body base: standing fans carry the seated-pose torso on the walker legs
     for (const s of seats) {
       s.anthemDelay = (s.phase / (Math.PI * 2)) * ANTHEM.STAGGER;
@@ -1312,6 +1346,32 @@ export class StadiumCrowd {
     };
   }
 
+  /**
+   * PEŁNE TRYBUNY (flatFans.js): bakes the flat fans' pictures and puts them on the thinned-out seats.
+   * world.js calls it once after the stadium is built (low density only; a no-op otherwise).
+   */
+  bakeFlatFans(renderer) {
+    const ff = this.flatFans;
+    if (!ff) return 0;
+    let off = false;
+    try {
+      off = new URLSearchParams(window.location.search).get('flatfans') === 'off'; // (A / B: the thinned stands)
+    } catch {
+      /* no location */
+    }
+    if (off) {
+      this.flatFans = null;
+      return 0;
+    }
+    if (!ff.bake(renderer)) {
+      ff.dispose();
+      this.flatFans = null;
+      return 0;
+    }
+    ff.build();
+    return ff.count;
+  }
+
   setMatchCutaway(enabled) {
     this.matchCutawayActive = Boolean(enabled);
     this.cutawayGroup.visible = !this.matchCutawayActive && !this.empty;
@@ -1407,6 +1467,18 @@ export class StadiumCrowd {
       }
     }
 
+    if (this.flatFans) {
+      const goal = this.celebrationTimer > 0 ? Math.min(1, this.celebrationTimer / 0.8) : 0;
+      this.flatFans.update({
+        t: this.elapsed,
+        goal,
+        excite: !goal && this.excitementTimer > 0 ? Math.min(1, this.excitementTimer / 0.6) : 0,
+        gloom: this._gloomWeight(),
+        waveHead: !goal && this.waveTimer > 0 ? (5.5 - this.waveTimer) * 1.45 : -100,
+        anthemT: this.anthemT,
+      });
+    }
+
     const flagRate = this.celebrationTimer > 0 ? 1.9 : this.excitementTimer > 0 ? 1.4 : 1;
     this._flagTime.value += step * flagRate * (1 - 0.9 * this._gloomWeight()); // lowered flags hang still
     // instance data is written in prepareRender(), once the frame's camera is known
@@ -1419,6 +1491,7 @@ export class StadiumCrowd {
    * @param {number} viewHeightPx drawing-buffer height the LOD threshold is measured against
    */
   prepareRender(camera, viewHeightPx = 1080) {
+    if (this.flatFans && camera) this.flatFans.setCamera(camera, this.mainGroup);
     if (this.throttle && this._reuseLastFrame(camera)) return;
     for (const bucket of this.buckets) {
       if (!bucket.group.visible) continue;
@@ -1736,6 +1809,8 @@ export class StadiumCrowd {
   }
 
   dispose() {
+    this.flatFans?.dispose();
+    this.flatFans = null;
     for (const d of this.disposables) {
       d?.dispose?.();
     }
