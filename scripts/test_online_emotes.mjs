@@ -25,9 +25,9 @@ const sock = () => ({ readyState: 1, bufferedAmount: 0, sent: [], send(m) { this
 const emotesIn = (ws) => ws.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'emote');
 
 // ---- the fixed set
-ok(EMOTE_IDS.join() === 'class,rocket,post,gg', 'exactly four ids: class, rocket, post, gg');
+ok(EMOTE_IDS.join() === 'class,rocket,sorry,gg', 'exactly four ids: class, rocket, sorry, gg');
 ok(EMOTES.length === 4 && EMOTES.every((e, i) => e.key === String(i + 1) && e.label), 'keys 1-4, every one labelled');
-ok(emoteLabel('class') === 'Klasa!' && emoteLabel('rocket') === 'Ale bomba!' && emoteLabel('post') === 'Słupek!' && emoteLabel('gg') === 'Dobry mecz!', 'Polish labels');
+ok(emoteLabel('class') === 'Klasa!' && emoteLabel('rocket') === 'Ale bomba!' && emoteLabel('sorry') === 'Sorki!' && emoteLabel('gg') === 'Dobry mecz!', 'Polish labels');
 ok(EMOTE_COOLDOWN_MS === 4000 && EMOTE_SHOW_MS === 2500, '4 s cooldown, 2.5 s on screen');
 ok(!isEmoteId('hello') && !isEmoteId(null) && !isEmoteId({}) && isEmoteId('gg'), 'isEmoteId');
 
@@ -88,8 +88,8 @@ ok(!isEmoteId('hello') && !isEmoteId(null) && !isEmoteId({}) && isEmoteId('gg'),
   ok(st.receive({ id: 'hack', team: 'blue' }, 'red') === null && st.receive({ id: 'gg', team: 'tv' }, 'red') === null, 'unknown id / no side: dropped');
   const long = st.receive({ id: 'gg', team: 'blue', name: 'X'.repeat(60) }, 'red');
   ok(long.name.length === 18, 'the name capped at 18');
-  const own = st.own('post', 'blue', 'Ja');
-  ok(own.mine && own.team === 'blue' && own.label === 'Słupek!', 'own bubble');
+  const own = st.own('sorry', 'blue', 'Ja');
+  ok(own.mine && own.team === 'blue' && own.label === 'Sorki!', 'own bubble');
 
   // mute the rival, kept in storage
   ok(!st.muteRival, 'not muted by default');
@@ -108,7 +108,7 @@ ok(!isEmoteId('hello') && !isEmoteId(null) && !isEmoteId({}) && isEmoteId('gg'),
   ok(st.keyAction(key('Digit1'), { context: 'match' }) === 'class', '1 in a match: Klasa!');
   ok(st.keyAction(key('Digit4'), { context: 'lobby' }) === 'gg', '4 in the lobby: Dobry mecz!');
   ok(st.keyAction(key('Numpad2'), { context: 'summary' }) === 'rocket', 'numpad 2 on the summary: Ale bomba!');
-  ok(st.keyAction(key('Digit3'), { context: 'match' }) === 'post', '3: Słupek!');
+  ok(st.keyAction(key('Digit3'), { context: 'match' }) === 'sorry', '3: Sorki!');
   ok(st.keyAction(key('Digit5'), { context: 'match' }) === null && st.keyAction(key('Digit0'), { context: 'match' }) === null, '0 / 5: nothing');
   ok(st.keyAction(key('Digit1'), { context: null }) === null, 'not online (offline match, menus): nothing');
   ok(st.keyAction(key('Digit1'), { context: 'match', celebrationOpen: true }) === null, 'the goal\'s celebration pick open: its keys first');

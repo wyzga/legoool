@@ -1,5 +1,5 @@
 // SZYBKIE REAKCJE Z BOISKA: four fixed, friendly reactions in an online 1v1 (quick match, private room, the
-// Strefa): "Klasa!", "Ale bomba!", "Słupek!", "Dobry mecz!". No free text, so nothing to moderate.
+// Strefa): "Klasa!", "Ale bomba!", "Sorki!", "Dobry mecz!". No free text, so nothing to moderate.
 //
 //   where     the room's lobby (picking the six / waiting for ready), the match (live, its replays) and the
 //             full-time summary; never for a watcher or the Strefa's TV (no seat);
@@ -17,9 +17,9 @@
 // The pure part (EmoteState: ids, cooldown, mute, the keys) runs in node too (scripts/test_online_emotes.mjs);
 // OnlineEmotes is the DOM: main.js creates it with getContext() (where we are, see below), onSend(id) and
 // getAudio(), and passes every received { id, team, name } to receive(). CSS: onlineEmotes.css (main.js).
-import { t, tl } from '../i18n.js';
+import { t } from '../i18n.js';
 
-export const EMOTE_IDS = Object.freeze(['class', 'rocket', 'post', 'gg']);
+export const EMOTE_IDS = Object.freeze(['class', 'rocket', 'sorry', 'gg']);
 export const EMOTE_COOLDOWN_MS = 4000;
 export const EMOTE_SHOW_MS = 2500;
 export const EMOTE_MUTE_KEY = 'hwg-emotes-mute-rival';
@@ -35,8 +35,8 @@ const ICONS = {
   class: '<path d="M7.2 9.6 4.9 7.3a1.2 1.2 0 0 1 1.7-1.7l3.6 3.6"/><path d="m8.6 6.6-.9-.9a1.2 1.2 0 0 1 1.7-1.7l4.8 4.8a4.6 4.6 0 0 1-6.5 6.5L4.6 12.2a1.2 1.2 0 0 1 1.7-1.7l1.7 1.7"/><path d="M14.4 3.2l.7-1.4M16.6 5l1.4-.7M17.1 7.8h1.5"/>',
   // a flame
   rocket: '<path d="M10 18.2c-3.3 0-5.6-2.3-5.6-5.4 0-2.6 1.7-4.2 2.9-5.6.2 1.6.9 2.6 1.9 3 0-3.1 1.4-5.6 3.6-8 .3 2.5 1.2 4 2.4 5.6 1 1.3 1.5 2.7 1.5 4.6 0 3.3-2.6 5.8-6.7 5.8Z"/><path d="M10 18.2c-1.4 0-2.4-1-2.4-2.4 0-1.5 1.2-2.4 2-3.4.6 1.2 2.8 1.8 2.8 3.6 0 1.3-1 2.2-2.4 2.2Z"/>',
-  // the post and crossbar, the ball off it
-  post: '<path d="M2.5 17.5V4.2h10.2v13.3"/><path d="M2.5 4.2h10.2"/><circle cx="15.6" cy="9" r="2.1"/><path d="M14.1 5.4l-.8-1.3M17.3 5.6l.9-1.2M18.2 11.4l1.2.6"/>',
+  // a raised open hand: my bad (after Lucide's 'hand', ISC)
+  sorry: '<g transform="scale(.8333)" stroke-width="2.1"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></g>',
   // a handshake
   gg: '<path d="m1.8 9.2 3.4-3.4 3 1.2 2.4-1.4 3.2.9 4.4 3.3"/><path d="m18.2 9.8-3.3 3.3"/><path d="M5 12.8 8.6 9.3a1.3 1.3 0 0 1 1.9 0l.1.1"/><path d="m6.6 14.4 2.8-2.7M8.4 16l2.6-2.5M10.4 17.3l2.4-2.3 2.1-1.9"/><path d="M1.8 9.2 5 12.8"/>',
   // the dock's button: a speech bubble with two studs
@@ -51,7 +51,7 @@ const svg = (name, cls = '') =>
 export const EMOTES = Object.freeze([
   Object.freeze({ id: 'class', key: '1', label: t('Klasa!') }),
   Object.freeze({ id: 'rocket', key: '2', label: t('Ale bomba!') }),
-  Object.freeze({ id: 'post', key: '3', label: tl({ pl: 'Słupek!', en: 'Woodwork!' }) }), // (t('Słupek!') is the HUD's 'Post!')
+  Object.freeze({ id: 'sorry', key: '3', label: t('Sorki!') }), // after a foul, an own goal, a slow restart
   Object.freeze({ id: 'gg', key: '4', label: t('Dobry mecz!') }),
 ]);
 

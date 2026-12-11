@@ -326,9 +326,10 @@ export default {
   'Rewanż? Chętni: {n}/2': 'Rematch? Up for it: {n}/2',
   'Koniec rzutów karnych': 'Penalty shootout over',
   'Doping! Trybuny niosą drużynę': 'Crowd support! The stands carry a team',
-  // --- SZYBKIE REAKCJE Z BOISKA (ui/onlineEmotes.js; 'Słupek!' is tl() there: 'Woodwork!', not the HUD's 'Post!')
+  // --- SZYBKIE REAKCJE Z BOISKA (ui/onlineEmotes.js)
   'Klasa!': 'Class!',
   'Ale bomba!': 'What a strike!',
+  'Sorki!': 'Sorry!',
   'Dobry mecz!': 'Good game!',
   'Szybkie reakcje': 'Quick reactions',
   'Szybkie reakcje (klawisze 1–4)': 'Quick reactions (keys 1–4)',
