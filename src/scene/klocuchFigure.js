@@ -1988,7 +1988,7 @@ function fillPlasticEnvNight(data) {
   }
 }
 
-function klocuchPlasticEnv() {
+export function klocuchPlasticEnv() {
   if (PLASTIC_ENV) return PLASTIC_ENV;
   const W = PLASTIC_ENV_W;
   const H = PLASTIC_ENV_H;

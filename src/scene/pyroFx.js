@@ -641,7 +641,9 @@ export class StadiumPyro {
    */
   bengals(points) {
     const list = (points || []).map((p) => ({ x: p.x, y: p.y, z: p.z, delay: Math.max(0, p.delay || 0), acc: Math.random(), hAcc: Math.random(), cAcc: Math.random(), flick: Math.random() * 10 }));
-    this.bengalList = list.length ? { t: 0, list } : null;
+    // many flares share the smoke pool with the fireworks: fewer, bigger puffs each past ~26 of them
+    const smokeK = Math.min(1, 26 / Math.max(1, list.length));
+    this.bengalList = list.length ? { t: 0, list, smokeK } : null;
   }
 
   clearBengals() {
@@ -739,7 +741,7 @@ export class StadiumPyro {
         });
       }
       // a pink-red smoke column, leaning back over the stand
-      fl.acc += dt * BENGALS.SMOKE_RATE * (low ? 0.5 : 1) * ramp;
+      fl.acc += dt * BENGALS.SMOKE_RATE * (low ? 0.5 : 1) * ramp * b.smokeK;
       while (fl.acc >= 1) {
         fl.acc -= 1;
         this.smoke.spawn({
@@ -751,7 +753,7 @@ export class StadiumPyro {
           vz: rand(-0.5, 0.5),
           life: rand(3.4, 5),
           s0: rand(0.8, 1.2),
-          s1: rand(4.5, 6.5),
+          s1: rand(4.5, 6.5) * (1 + (1 - b.smokeK) * 0.6),
           a: rand(0.38, 0.52),
           color: SMOKE_TINT.bengal,
           drag: 0.5,

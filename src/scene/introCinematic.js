@@ -370,7 +370,7 @@ export class IntroCinematic {
     if (this._tifoOn) {
       try {
         const aniso = world.renderer?.capabilities?.getMaxAnisotropy?.() || 4;
-        this.tifo = new MlynTifo({ stadium: world.stadium, maxAnisotropy: Math.min(8, aniso) });
+        this.tifo = new MlynTifo({ stadium: world.stadium, maxAnisotropy: Math.min(8, aniso), quality: world.postfx?.quality });
         this.tifo.attach(this.group);
       } catch (err) {
         console.warn('[Intro] Młyn choreo unavailable:', err);
@@ -597,7 +597,7 @@ export class IntroCinematic {
     if (this.tifo) {
       if (!this._bengalsLit && t >= tl.tifo0 + TIFO_SHOT.flares) {
         this._bengalsLit = true;
-        pyro?.bengals?.(MlynTifo.flarePoints());
+        pyro?.bengals?.(MlynTifo.flarePoints({ low: !this.tifo.fine }));
       }
       this.tifo.update(pyro?.heat?.() || 0, t);
     }

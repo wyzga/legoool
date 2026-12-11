@@ -3,8 +3,8 @@
 //   - KARTONIADA: every fan of the Młyn holds up a card; together a red / blue chequerboard of big blocks;
 //   - SEKTORÓWKA: on the right (as seen from the pitch) a painted sheet over the rows: a bearded king in a
 //     crown and an ermine cloak with the Wisła star on his chain;
-//   - FLAGA: a pennant with the Wisła star, pointed at the bottom, hung straight from the roof on ropes,
-//     square to the pitch, in front of the cards;
+//   - FLAGA: a pennant (blue / red chequerboard, the white star, a yellow edge) pointed at the bottom,
+//     hung straight from the roof on ropes, square to the pitch, in front of the cards;
 //   - TWIERDZA REYMONTA: a long red banner with gold letters along the front of the stand;
 //   - a moment into the shot the race (pyroFx.js bengals) go up round the stand, one by one, and their red
 //     light falls on the cards (heat).
@@ -13,6 +13,7 @@
 // deck over the Młyn is at y ≈ 17.36. Each row's cards are one vertical strip just in front of its fans,
 // tall enough to hide them (raised scarves too); the next row's strip shows above it.
 import * as THREE from 'three';
+import { klocuchPlasticEnv } from './klocuchFigure.js';
 
 export const TIFO = Object.freeze({
   ROWS: 11,
@@ -33,7 +34,7 @@ export const TIFO = Object.freeze({
   BLOCK_CARDS: 5,
   BANNER: Object.freeze({ x: 35.05, y0: 0.98, y1: 3.0 }), // along the front wall, over the LED boards
   // the pennant: between the first two rows' cards (its point clears the front row's), under the roof
-  FLAG: Object.freeze({ x: 37.75, z: -3.6, w: 8.4, h: 10.5, top: 15.9, roof: 17.36 }),
+  FLAG: Object.freeze({ x: 37.75, z: 0, w: 8.4, h: 10.5, top: 15.9, roof: 17.36 }),
   RED: '#c8102e',
   BLUE: '#1f4fd6',
 });
@@ -101,23 +102,27 @@ function drawSheet() {
   return cv;
 }
 
-/** The sektorówka: a bearded king (blocky, in the game's style) on deep red, gold outline round him. */
+/**
+ * The sektorówka: a stern old king with a scowl (blocky, in the game's style): a fur cap under a gold
+ * crown, long dark hair, brows knitted over hard narrow eyes, a drooping moustache over a downturned
+ * mouth, a full beard; a red cloak with an ermine collar and the Wisła star on his chain.
+ */
 function drawKing(g, x0, y0, w, h) {
   g.save();
   g.translate(x0, y0);
   // the sheet
   const bg = g.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#5e0a14');
-  bg.addColorStop(1, '#8f1020');
+  bg.addColorStop(0, '#4a0710');
+  bg.addColorStop(1, '#86101e');
   g.fillStyle = bg;
   g.fillRect(0, 0, w, h);
   // a few folds of the cloth
   g.fillStyle = 'rgba(0,0,0,0.12)';
   for (let i = 1; i < 6; i++) g.fillRect((w * i) / 6 - 3, 0, 6, h);
   const cx = w * 0.5;
-  const s = Math.min(w / 820, h / 1024); // design units: 820 x 1024
+  const s = Math.min(w / 820, h / 1024); // design units: 820 x 1024, x from the middle
   const P = (x, y) => [cx + x * s, y * s];
-  const poly = (pts, fill, stroke = null, lw = 0) => {
+  const path = (pts) => {
     g.beginPath();
     pts.forEach(([x, y], i) => {
       const [px, py] = P(x, y);
@@ -125,6 +130,9 @@ function drawKing(g, x0, y0, w, h) {
       else g.moveTo(px, py);
     });
     g.closePath();
+  };
+  const poly = (pts, fill, stroke = null, lw = 0) => {
+    path(pts);
     if (fill) {
       g.fillStyle = fill;
       g.fill();
@@ -144,65 +152,144 @@ function drawKing(g, x0, y0, w, h) {
     else g.rect(px, py, rw * s, rh * s);
     g.fill();
   };
+  const line = (pts, color, lw) => {
+    g.beginPath();
+    pts.forEach(([x, y], i) => {
+      const [px, py] = P(x, y);
+      if (i) g.lineTo(px, py);
+      else g.moveTo(px, py);
+    });
+    g.strokeStyle = color;
+    g.lineWidth = lw * s;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.stroke();
+  };
+  const dot = (x, y, r, fill) => {
+    const [px, py] = P(x, y);
+    g.fillStyle = fill;
+    g.beginPath();
+    g.arc(px, py, r * s, 0, Math.PI * 2);
+    g.fill();
+  };
   const GOLD = '#f2c14e';
-  // the cloak: shoulders out to the sheet's edges, the ermine collar
-  poly([[-410, 1024], [-400, 760], [-250, 640], [250, 640], [400, 760], [410, 1024]], '#b3141f', GOLD, 14);
-  poly([[-260, 650], [-120, 610], [120, 610], [260, 650], [200, 760], [0, 720], [-200, 760]], '#f4f1ea');
-  g.fillStyle = '#16161a';
-  for (const [ex, ey] of [[-190, 670], [-120, 650], [-40, 640], [40, 640], [120, 650], [190, 670], [-150, 705], [-70, 690], [70, 690], [150, 705]]) {
-    const [px, py] = P(ex, ey);
-    g.fillRect(px - 5 * s, py - 9 * s, 10 * s, 18 * s);
+  const GOLD_D = '#b8861d';
+  const HAIR = '#2b1a10';
+  const HAIR_L = '#3f2716';
+  const SKIN = '#dfa57d';
+  const SKIN_D = '#b9795a';
+  const SKIN_DD = '#94573f';
+
+  // a dark glow behind the head: the face stands out from far off
+  {
+    const [hx, hy] = P(0, 400);
+    const vg = g.createRadialGradient(hx, hy, 60 * s, hx, hy, 420 * s);
+    vg.addColorStop(0, 'rgba(10,0,2,0.55)');
+    vg.addColorStop(1, 'rgba(10,0,2,0)');
+    g.fillStyle = vg;
+    g.fillRect(0, 0, w, h);
+  }
+  // the cloak: shoulders out to the sheet's edges, gold edged
+  poly([[-410, 1024], [-405, 790], [-300, 680], [300, 680], [405, 790], [410, 1024]], '#a8121e', GOLD, 14);
+  poly([[-300, 700], [-200, 690], [-170, 1024], [-330, 1024]], 'rgba(0,0,0,0.18)');
+  poly([[300, 700], [200, 690], [170, 1024], [330, 1024]], 'rgba(0,0,0,0.18)');
+  // long hair falling behind the shoulders
+  for (const k of [-1, 1]) {
+    poly([[k * 160, 200], [k * 205, 215], [k * 222, 360], [k * 238, 520], [k * 262, 690], [k * 236, 712], [k * 250, 760], [k * 180, 770], [k * 168, 560], [k * 168, 260]], HAIR);
+    for (const x of [190, 212, 232]) line([[k * (x - 10), 300], [k * x, 520], [k * (x + 12), 720]], HAIR_L, 5);
+  }
+  // the ermine collar
+  poly([[-300, 690], [-140, 640], [140, 640], [300, 690], [230, 800], [0, 760], [-230, 800]], '#f1ede4');
+  for (const [ex, ey] of [[-230, 700], [-160, 680], [-90, 700], [90, 700], [160, 680], [230, 700], [-190, 750], [-120, 735], [120, 735], [190, 750]]) {
+    rect(ex - 6, ey - 11, 12, 22, '#15151a');
   }
   // the gold chain and the star medallion
-  poly([[-150, 700], [0, 860], [150, 700], [135, 690], [0, 835], [-135, 690]], GOLD);
+  poly([[-170, 730], [0, 890], [170, 730], [152, 720], [0, 862], [-152, 720]], GOLD);
   {
-    const [mx, my] = P(0, 880);
+    const [mx, my] = P(0, 905);
     g.fillStyle = '#1f4fd6';
     g.beginPath();
-    g.arc(mx, my, 58 * s, 0, Math.PI * 2);
+    g.arc(mx, my, 56 * s, 0, Math.PI * 2);
     g.fill();
     g.lineWidth = 10 * s;
     g.strokeStyle = GOLD;
     g.stroke();
-    star(g, mx, my, 40 * s, 17 * s, '#ffffff');
+    star(g, mx, my, 38 * s, 16 * s, '#ffffff');
   }
-  // the neck and the head (a Klocuch block with rounded corners)
-  rect(-80, 520, 160, 120, '#d99c74', 20);
-  rect(-175, 230, 350, 330, '#e8b48a', 46);
-  // the beard: a big dark spade down to the collar
-  poly([[-178, 400], [-170, 520], [-110, 640], [0, 700], [110, 640], [170, 520], [178, 400], [120, 440], [60, 470], [0, 478], [-60, 470], [-120, 440]], '#3b2416');
-  // the moustache over it
-  poly([[-120, 455], [-60, 425], [0, 440], [60, 425], [120, 455], [70, 470], [0, 458], [-70, 470]], '#2a170d');
-  // the mouth gap in the beard
-  rect(-34, 478, 68, 16, '#5a1a14', 6);
-  // the nose
-  poly([[-16, 340], [16, 340], [26, 420], [-26, 420]], '#cf8f66');
-  // stern eyes under heavy brows
-  rect(-120, 320, 70, 26, '#ffffff', 8);
-  rect(50, 320, 70, 26, '#ffffff', 8);
-  rect(-98, 322, 26, 24, '#1b1b22', 6);
-  rect(72, 322, 26, 24, '#1b1b22', 6);
-  poly([[-140, 300], [-40, 290], [-36, 308], [-138, 318]], '#2a170d');
-  poly([[140, 300], [40, 290], [36, 308], [138, 318]], '#2a170d');
-  // the crown: a red cap in a gold band with points and jewels
-  poly([[-170, 240], [-150, 120], [150, 120], [170, 240]], '#9e0f1c');
-  rect(-190, 200, 380, 60, GOLD, 10);
-  poly([[-190, 205], [-190, 90], [-130, 150], [-65, 60], [0, 140], [65, 60], [130, 150], [190, 90], [190, 205]], GOLD, '#b8861d', 8);
-  for (const [jx, jy, jc] of [[-120, 230, '#1f4fd6'], [0, 230, '#c8102e'], [120, 230, '#1f4fd6']]) {
-    const [px, py] = P(jx, jy);
-    g.fillStyle = jc;
-    g.beginPath();
-    g.arc(px, py, 16 * s, 0, Math.PI * 2);
-    g.fill();
+  // the neck under the beard
+  rect(-85, 560, 170, 110, SKIN_D, 18);
+  // the head: a Klocuch block, a touch longer and harder than the players'
+  rect(-170, 230, 340, 340, SKIN, 40);
+  // hollows of the cheeks, the shadow under the cap
+  rect(-170, 230, 340, 40, SKIN_D, 20);
+  poly([[-165, 400], [-120, 410], [-110, 470], [-160, 480]], 'rgba(120,60,40,0.35)');
+  poly([[165, 400], [120, 410], [110, 470], [160, 480]], 'rgba(120,60,40,0.35)');
+  // forehead lines
+  line([[-80, 268], [-20, 262], [40, 266], [85, 262]], SKIN_DD, 5);
+  line([[-60, 286], [0, 281], [60, 285]], SKIN_DD, 4);
+  // the eyes: hard, narrow, under heavy lids, sunk in shadow
+  poly([[-150, 322], [-38, 322], [-38, 372], [-150, 372]], SKIN_D);
+  poly([[150, 322], [38, 322], [38, 372], [150, 372]], SKIN_D);
+  poly([[-136, 340], [-46, 333], [-48, 366], [-134, 364]], '#f4efe6');
+  poly([[136, 340], [46, 333], [48, 366], [134, 364]], '#f4efe6');
+  rect(-96, 334, 34, 31, '#3b2416', 6); // dark brown irises, black pupils: a hard stare
+  rect(62, 334, 34, 31, '#3b2416', 6);
+  rect(-88, 340, 18, 19, '#0c0c10', 4);
+  rect(70, 340, 18, 19, '#0c0c10', 4);
+  dot(-76, 344, 4.5, '#ffffff');
+  dot(82, 344, 4.5, '#ffffff');
+  // heavy upper lids
+  poly([[-134, 333], [-46, 326], [-46, 342], [-132, 349]], SKIN_DD);
+  poly([[134, 333], [46, 326], [46, 342], [132, 349]], SKIN_DD);
+  // the brows: thick, knitted down to the middle
+  poly([[-164, 290], [-104, 296], [-26, 326], [-22, 352], [-104, 330], [-166, 322]], HAIR);
+  poly([[164, 290], [104, 296], [26, 326], [22, 352], [104, 330], [166, 322]], HAIR);
+  // the frown between them
+  line([[-12, 300], [-8, 340]], SKIN_DD, 5);
+  line([[12, 300], [8, 340]], SKIN_DD, 5);
+  // the nose: long and broad, shaded down one side
+  poly([[-20, 340], [20, 340], [36, 438], [-36, 438]], '#d6946c');
+  poly([[20, 340], [36, 438], [8, 438], [6, 345]], SKIN_D);
+  rect(-38, 428, 76, 18, SKIN_DD, 8);
+  rect(-30, 436, 16, 10, '#5a2c1e', 4); // nostrils flared
+  rect(14, 436, 16, 10, '#5a2c1e', 4);
+  // cheekbones in shadow
+  poly([[-152, 396], [-80, 402], [-124, 428], [-162, 428]], 'rgba(120,58,38,0.22)');
+  poly([[152, 396], [80, 402], [124, 428], [162, 428]], 'rgba(120,58,38,0.22)');
+  // the hard lines from the nose down and the bags under the eyes
+  line([[-44, 428], [-82, 470]], SKIN_DD, 6);
+  line([[44, 428], [82, 470]], SKIN_DD, 6);
+  line([[-128, 380], [-60, 386]], SKIN_DD, 4);
+  line([[128, 380], [60, 386]], SKIN_DD, 4);
+  // the beard: full and dark, down to a point on the collar
+  rect(-178, 300, 40, 140, HAIR, 8); // sideburns
+  rect(138, 300, 40, 140, HAIR, 8);
+  poly([[-178, 400], [-178, 590], [-130, 670], [-60, 722], [0, 742], [60, 722], [130, 670], [178, 590], [178, 400], [130, 450], [70, 468], [0, 474], [-70, 468], [-130, 450]], HAIR);
+  for (const x of [-120, -80, -40, 0, 40, 80, 120]) line([[x, 520], [x * 0.85, 640 - Math.abs(x) * 0.3]], HAIR_L, 5);
+  // the mouth: a hard downturned line in the beard
+  poly([[-52, 530], [-26, 514], [0, 511], [26, 514], [52, 530], [45, 538], [0, 523], [-45, 538]], '#22080a');
+  poly([[-34, 536], [0, 526], [34, 536], [28, 548], [0, 543], [-28, 548]], '#6b2a22');
+  // the moustache: heavy, drooping past the corners of the mouth
+  for (const k of [-1, 1]) {
+    poly([[k * 4, 446], [k * 66, 448], [k * 116, 474], [k * 132, 540], [k * 124, 584], [k * 100, 580], [k * 92, 512], [k * 46, 490], [0, 486]], '#3a2415');
+    line([[k * 30, 458], [k * 84, 470], [k * 112, 530]], '#4b311c', 5);
   }
-  {
-    const [px, py] = P(0, 40);
-    g.fillStyle = GOLD;
-    g.beginPath();
-    g.arc(px, py, 22 * s, 0, Math.PI * 2);
-    g.fill();
+  // the cap: dark fur under the crown
+  rect(-196, 160, 392, 108, '#1d140e', 34);
+  for (let x = -176; x <= 176; x += 32) {
+    dot(x, 236, 15, '#2e2117');
+    dot(x + 16, 254, 12, '#271b12');
   }
-  // the gold outline round the whole figure (as painted sheets have)
+  // the crown: a gold band with points and jewels over the fur
+  poly([[-180, 190], [-180, 70], [-125, 130], [-62, 40], [0, 120], [62, 40], [125, 130], [180, 70], [180, 190]], GOLD, GOLD_D, 8);
+  rect(-185, 150, 370, 56, GOLD, 8);
+  line([[-185, 160], [185, 160]], GOLD_D, 4);
+  for (const [jx, jc] of [[-120, '#1f4fd6'], [0, '#c8102e'], [120, '#1f4fd6']]) dot(jx, 178, 17, jc);
+  dot(0, 30, 20, GOLD);
+  dot(-62, 34, 11, GOLD);
+  dot(62, 34, 11, GOLD);
+
+  // the gold outline round the sheet
   g.strokeStyle = GOLD;
   g.lineWidth = 12 * s;
   g.strokeRect(10, 10, w - 20, h - 20);
@@ -232,8 +319,9 @@ function star(g, cx, cy, ro, ri, fill, stroke = null, lw = 0) {
 }
 
 /**
- * The flag hung from the roof, a pennant pointed at the bottom: blue / white / red fields, a big white
- * star edged in red. Transparent round the point (the material alpha-tests it).
+ * The flag hung from the roof, a pennant pointed at the bottom: a blue / red chequerboard of four
+ * fields, a big white star over the middle, a yellow edge all round. Transparent round the point (the
+ * material alpha-tests it).
  */
 function drawFlag() {
   const cv = document.createElement('canvas');
@@ -242,42 +330,30 @@ function drawFlag() {
   const g = cv.getContext('2d');
   const W = cv.width;
   const H = cv.height;
-  const E = 7; // half the dark edge
+  const E = 16; // half the yellow edge
   const pennant = () => {
     g.beginPath();
     g.moveTo(E, E);
     g.lineTo(W - E, E);
     g.lineTo(W - E, H * 0.6);
-    g.lineTo(W / 2, H - E * 2);
+    g.lineTo(W / 2, H - E * 2.2);
     g.lineTo(E, H * 0.6);
     g.closePath();
   };
+  const midY = H * 0.43;
   g.save();
   pennant();
   g.clip();
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, W, H);
-  // blue over the top left, red down the right, a white band between
   g.fillStyle = TIFO.BLUE;
-  g.beginPath();
-  g.moveTo(0, 0);
-  g.lineTo(W * 0.62, 0);
-  g.lineTo(W * 0.18, H);
-  g.lineTo(0, H);
-  g.closePath();
-  g.fill();
+  g.fillRect(0, 0, W / 2, midY);
+  g.fillRect(W / 2, midY, W / 2, H - midY);
   g.fillStyle = TIFO.RED;
-  g.beginPath();
-  g.moveTo(W * 0.78, 0);
-  g.lineTo(W, 0);
-  g.lineTo(W, H);
-  g.lineTo(W * 0.36, H);
-  g.closePath();
-  g.fill();
-  star(g, W * 0.5, H * 0.42, W * 0.37, W * 0.15, '#ffffff', TIFO.RED, 24);
+  g.fillRect(W / 2, 0, W / 2, midY);
+  g.fillRect(0, midY, W / 2, H - midY);
+  star(g, W * 0.5, midY + H * 0.02, W * 0.4, W * 0.16, '#ffffff');
   g.restore();
   pennant();
-  g.strokeStyle = '#11131a';
+  g.strokeStyle = '#f2c31b';
   g.lineWidth = E * 2;
   g.lineJoin = 'miter';
   g.stroke();
@@ -410,7 +486,7 @@ varying float vGlint;`,
         `#include <beginnormal_vertex>
 float cTT = uTime * aCard.y + aCard.x;
 float cWave = (sin(cTT) + 0.5 * sin(cTT * 2.3 + aCard.x * 1.7)) * aCard.z;
-objectNormal = normalize(objectNormal + vec3(0.0, sin(cTT * 0.9) * 0.28, cos(cTT * 1.3) * 0.22) * aCard.z);`,
+objectNormal = normalize(objectNormal + (vec3(0.0, sin(aCard.x * 3.1) * 0.22, cos(aCard.x * 2.3) * 0.22) + vec3(0.0, sin(cTT * 0.9) * 0.34, cos(cTT * 1.3) * 0.28)) * sign(aCard.z));`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -510,8 +586,11 @@ function facingPitchPlane(x, z0, z1, y0, y1) {
 // ---------------------------------------------------------------------------------------------
 
 export class MlynTifo {
-  /** @param {{ stadium?: any, maxAnisotropy?: number }} opts */
-  constructor({ stadium = null, maxAnisotropy = 8 } = {}) {
+  /**
+   * @param {{ stadium?: any, maxAnisotropy?: number, quality?: string }} opts quality (postfx.js): on
+   *   'high' the cards are foil-like, mirroring the floodlit bowl (the minifigs' plastic env map)
+   */
+  constructor({ stadium = null, maxAnisotropy = 8, quality = 'high' } = {}) {
     this.stadium = stadium;
     this.group = new THREE.Group();
     this.group.name = 'MlynTifo';
@@ -538,8 +617,17 @@ export class MlynTifo {
     // the cards
     const cardsTex = canvasTexture(drawMosaic(), maxAnisotropy);
     const cardsMat = mk(cardsTex);
-    cardsMat.roughness = 0.34; // glossy card stock
-    cardsMat.metalness = 0.22;
+    this.fine = !['low', 'lite', 'off'].includes(quality);
+    if (this.fine) {
+      // foil-like cards: each one mirrors the floodlight banks round the bowl as it tips in the hands
+      cardsMat.envMap = klocuchPlasticEnv();
+      cardsMat.envMapIntensity = 1.9;
+      cardsMat.roughness = 0.14;
+      cardsMat.metalness = 0.55;
+    } else {
+      cardsMat.roughness = 0.34; // glossy card stock
+      cardsMat.metalness = 0.22;
+    }
     this.uTime = { value: 0 };
     animateCards(cardsMat, this.uTime);
     const cards = new THREE.Mesh(buildCardGeometry(), cardsMat);
@@ -618,27 +706,32 @@ export class MlynTifo {
   }
 
   /**
-   * Points for the race: along the top of the stand and up both its ends (none at the front), each lit
-   * after a random delay. The top row's stay clear of the king's crown.
+   * Points for the race: a line of them along the top of the stand and a blaze up both its ends (none
+   * at the front), each lit after a random delay; half as many on weak devices. The top row's stay
+   * clear of the king's crown.
    */
-  static flarePoints(spread = 3.2) {
+  static flarePoints({ spread = 3.6, low = false } = {}) {
     const pts = [];
     const rnd = (a, b) => a + Math.random() * (b - a);
     const crownZ = (KING_Z0 + TIFO.Z1) / 2;
     // the top: held up over the last row's cards, under the roof
     const rTop = TIFO.ROWS - 1;
     const yTop = Math.min(rowY(rTop) + TIFO.CARD_TOP + 0.05, TIFO.FLAG.roof - 0.75);
-    for (const z of [-20, -15.5, -11, -6.5, -2, 2.5, 7, 18.5]) {
-      const zz = z + rnd(-0.7, 0.7);
-      if (Math.abs(zz - crownZ) < 3.6) continue;
+    for (let z = -21.5; z <= 21.6; z += 2.4) {
+      const zz = z + rnd(-0.5, 0.5);
+      if (Math.abs(zz - crownZ) < 3.4) continue;
       pts.push({ x: rowX(rTop) - 0.2, y: yTop, z: zz });
     }
-    // the two ends of the stand, all the way up
+    // ...and a second line a row lower over the chequerboard
+    for (let z = -20.3; z < KING_Z0 - 1; z += 3.1) pts.push({ x: rowX(rTop - 1) - 0.2, y: rowY(rTop - 1) + TIFO.CARD_TOP + 0.05, z: z + rnd(-0.5, 0.5) });
+    // the two ends of the stand, all the way up, two deep
     for (const sz of [-1, 1]) {
-      for (const r of [1, 3, 5, 7, 9]) pts.push({ x: rowX(r) - 0.15, y: rowY(r) + TIFO.CARD_TOP + 0.1, z: sz * (TIFO.Z1 - 0.4) });
+      for (let r = 1; r < TIFO.ROWS; r++) pts.push({ x: rowX(r) - 0.15, y: rowY(r) + TIFO.CARD_TOP + 0.1, z: sz * (TIFO.Z1 - 0.4) });
+      for (const r of [2, 4, 6, 8]) pts.push({ x: rowX(r) - 0.15, y: rowY(r) + TIFO.CARD_TOP + 0.1, z: sz * (TIFO.Z1 - 1.9) });
     }
-    for (const p of pts) p.delay = Math.random() * spread;
-    return pts;
+    const list = low ? pts.filter((_, i) => i % 2 === 0) : pts;
+    for (const p of list) p.delay = Math.random() * spread;
+    return list;
   }
 
   dispose() {
