@@ -1,9 +1,14 @@
 // KAMERA KIBICA: at the half-time whistle the hung scoreboard turns into a fan cam.
 //
-// For ~2 s of the 2.5 s half-time pause (engine phase 'halftime', 1st half only: not before extra time or
-// the shootout) the match camera cuts to the far hung scoreboard and slowly pushes in on it, while the board
-// shows a live close-up from the stands: a fan holding his scarf up, a random fan, or the Młyn (sector C)
-// in a wide shot, with a KAMERA KIBICA header and a caption belt ("POZDRAWIAMY SEKTOR C!").
+// At the half-time whistle (engine phase 'halftime', 1st half only: not before extra time or the shootout)
+// the match camera cuts to the far hung scoreboard and slowly pushes in on it, while the board shows a live
+// close-up from the stands: a fan holding his scarf up, a random fan, or the Młyn (sector C) in a wide shot,
+// with a KAMERA KIBICA header and a caption belt ("POZDRAWIAMY SEKTOR C!").
+//
+// Offline (hooks.extended: main.js) the half-time pause waits for it (engine.holdHalftime): first the
+// players leave for the dressing room (whistleWindDown.js) for LONG.DELAY s on the match camera, then the
+// board shot runs LONG.SHOT s with two different pictures; POMIŃ (a key, the pad, a tap) ends it and the
+// pause with it (engine.releaseHalftime). Online the server keeps the 2.5 s pause: the short shot below.
 //
 // The picture comes from a small helper camera (FAN_CAM.W x FAN_CAM.H) rendered into its own target a few
 // times a second (world._render calls renderFrame when frameDue), read back and painted onto the scoreboard
@@ -12,6 +17,8 @@
 import * as THREE from 'three';
 import { LOW_END } from './perfTier.js';
 import { t } from '../i18n.js';
+import { keyCap, padGlyph } from '../ui/playerHelpers.js';
+import '../ui/replay.css';
 
 export const FAN_CAM = Object.freeze({
   DELAY: 0.3, // s after the whistle before the cut
@@ -33,6 +40,14 @@ export const FAN_CAM = Object.freeze({
   FAN_FOV: 34,
   HEAD_OVER_SHOULDER: 0.32, // fan units: head centre over the shoulder pivot
   BLANK_SPREAD: 6, // a picture flatter than this (brightness std dev) is the inside of a flag
+  // offline: the long version (the engine's half-time pause waits for it)
+  LONG: Object.freeze({
+    DELAY: 2.2, // the players set off for the tunnel on the match camera first
+    SHOT: 5.8, // the board shot
+    SWITCH: 2.9, // the second picture from here
+    TAIL: 0.4, // the pause runs on this long after the shot, if nobody skipped
+    SHOT_DIST: [15.5, 10.2],
+  }),
 });
 
 const KINDS = ['scarf', 'fan', 'mlyn'];
@@ -59,6 +74,9 @@ export class FanCam {
     this.image = this.ctx.createImageData(FAN_CAM.W, FAN_CAM.H);
     this.shot = null; // { t, pose, kind, caption, subject, nextFrame, seq }
     this._prevPhase = null;
+    /** main.js: { extended(): boolean, hold(sec), release(), input } (the offline long version) */
+    this.hooks = null;
+    this._skipUi = null;
     this._clear = new THREE.Color();
     this._look = new THREE.Vector3();
   }
@@ -82,10 +100,10 @@ export class FanCam {
     if (matchState.paused) return;
     s.t += dt;
     if (!s.started) {
-      if (s.t < FAN_CAM.DELAY) return;
+      if (s.t < s.delay) return;
       if (this.cc.cinematic) {
         // somebody else's film camera (a replay...): no fan cam this time
-        this.shot = null;
+        this.stop();
         return;
       }
       s.started = true;
@@ -94,8 +112,15 @@ export class FanCam {
       this.cc.setCinematic(s.pose);
       s.nextFrame = 0;
       document.body.classList.add('fancam-on'); // a clean picture: no player card / minimap (celebrations.css)
+      if (s.ext) this._showSkip(true);
     }
-    const k = (s.t - s.t0) / FAN_CAM.SHOT_SEC;
+    // the long version: a second, different picture halfway
+    if (s.ext && !s.switched && s.t - s.t0 >= FAN_CAM.LONG.SWITCH) {
+      s.switched = true;
+      this._pick(s, s.kind);
+      s.nextFrame = s.t; // the new picture right away
+    }
+    const k = (s.t - s.t0) / s.dur;
     if (k >= 1) {
       this.stop();
       return;
@@ -188,17 +213,72 @@ export class FanCam {
     return Math.sqrt(Math.max(0, sum2 / n - mean * mean));
   }
 
-  stop() {
+  stop({ skipped = false } = {}) {
     const s = this.shot;
     this.shot = null;
     if (!s) return;
     if (s.started && this.cc.cinematic === s.pose) this.cc.setCinematic(null);
     this.stadium?.setFanCam?.(null);
     document.body.classList.remove('fancam-on');
+    this._showSkip(false);
+    // the long version: the half-time pause goes on now (at once when skipped)
+    if (s.ext) this.hooks?.release?.(skipped ? 0 : FAN_CAM.LONG.TAIL);
+  }
+
+  /** POMIŃ (main.js keys / pad, the tap layer): the long version only; true if it ended a running shot. */
+  skip() {
+    // (one key press reaches more than one handler in main.js: the later ones see it consumed)
+    if (!this.shot?.ext) return performance.now() - (this._skippedAt || -1e9) < 300;
+    this._skippedAt = performance.now();
+    this.stop({ skipped: true });
+    return true;
+  }
+
+  /** The POMIŃ hint, bottom right, and a tap anywhere under the HUD bar (the replay's look: replay.css). */
+  _showSkip(on) {
+    if (!on) {
+      if (this._skipUi) {
+        this._skipUi.classList.remove('is-on');
+        document.body.classList.remove('replay-on');
+      }
+      return;
+    }
+    if (!this._skipUi) {
+      const el = document.createElement('div');
+      el.className = 'replay-layer fancam-skip-layer';
+      el.innerHTML = `<div class="replay-catch" data-fancam-skip></div>
+        <button type="button" class="replay-skip" data-fancam-skip aria-label="${t('Pomiń kamerę kibica')}">
+          <span>${t('Pomiń')}</span><span class="replay-skip-arrow" aria-hidden="true">▶▶</span>
+          <span class="replay-skip-keys" aria-hidden="true"></span>
+        </button>`;
+      el.addEventListener('pointerdown', (e) => {
+        if (!e.target.closest?.('[data-fancam-skip]')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.skip();
+      });
+      document.body.appendChild(el);
+      this._skipUi = el;
+    }
+    const input = this.hooks?.input;
+    const src = input?.lastInputSource;
+    const device = src === 'gamepad' ? 'gamepad' : src === 'touch' || (src == null && document.body.classList.contains('is-touch')) ? 'touch' : 'keyboard';
+    const isPS = Boolean(input?.getGamepadInfo?.().isPlayStation);
+    this._skipUi.dataset.device = device;
+    this._skipUi.querySelector('.replay-skip-keys').innerHTML =
+      device === 'gamepad'
+        ? `${padGlyph('a', isPS)}${padGlyph('start', isPS)}`
+        : device === 'touch'
+          ? `<span class="replay-skip-touch">${t('dotknij ekranu')}</span>`
+          : `${keyCap(t('Spacja'))}${keyCap('Esc')}`;
+    this._skipUi.classList.add('is-on');
+    document.body.classList.add('replay-on'); // (the touch buttons step aside: main.js getSequence)
   }
 
   dispose() {
     this.stop();
+    this._skipUi?.remove();
+    this._skipUi = null;
     this.target?.dispose();
     this.target = null;
   }
@@ -211,29 +291,41 @@ export class FanCam {
     const side = this.cc.side < 0 ? -1 : 1;
     const seats = candidateSeats(crowd, side);
     if (!seats.length) return;
-    let kind = KINDS[Math.floor(Math.random() * KINDS.length)];
-    let pool = kind === 'scarf' ? seats.filter((s) => s.hasRaisedScarf) : kind === 'mlyn' ? seats.filter((s) => s.isUltra) : seats;
-    if (!pool.length) {
-      kind = 'fan';
-      pool = seats;
-    }
-    // a front-ish row: the camera in front of him stays over the heads of the row below
-    const subject = pool[Math.floor(Math.random() * pool.length)];
-    const caption =
-      kind === 'mlyn' ? t('POZDRAWIAMY SEKTOR C!') : kind === 'scarf' ? t('SZALIK W GÓRĘ!') : t('POMACHAJ DO KAMERY!');
-    this.shot = {
+    const ext = Boolean(this.hooks?.extended?.());
+    const s = {
       t: 0,
       t0: 0,
       started: false,
-      kind,
-      caption,
-      subject,
-      pool,
+      ext,
+      switched: false,
+      delay: ext ? FAN_CAM.LONG.DELAY : FAN_CAM.DELAY,
+      dur: ext ? FAN_CAM.LONG.SHOT : FAN_CAM.SHOT_SEC,
+      seats,
       side,
       nextFrame: 0,
       seq: 0,
       pose: { position: new THREE.Vector3(), lookAt: new THREE.Vector3(), fov: FAN_CAM.SHOT_FOV, roll: 0, shot: 'fancam' },
     };
+    this._pick(s, null);
+    this.shot = s;
+    // offline: the half-time pause waits for the whole shot (released in stop)
+    if (ext) this.hooks?.hold?.(s.delay + s.dur + FAN_CAM.LONG.TAIL + 0.5);
+  }
+
+  /** A subject for the board picture (another kind than `not`, when there is one). */
+  _pick(s, not) {
+    const seats = s.seats;
+    const kinds = KINDS.filter((k) => k !== not);
+    let kind = kinds[Math.floor(Math.random() * kinds.length)];
+    let pool = kind === 'scarf' ? seats.filter((x) => x.hasRaisedScarf) : kind === 'mlyn' ? seats.filter((x) => x.isUltra) : seats;
+    if (!pool.length) {
+      kind = 'fan';
+      pool = seats;
+    }
+    s.kind = kind;
+    s.pool = pool;
+    s.subject = pool[Math.floor(Math.random() * pool.length)];
+    s.caption = kind === 'mlyn' ? t('POZDRAWIAMY SEKTOR C!') : kind === 'scarf' ? t('SZALIK W GÓRĘ!') : t('POMACHAJ DO KAMERY!');
   }
 
   /** The match camera on the far hung board, k = 0..1 over the shot (a push-in with a little drift). */
@@ -241,7 +333,8 @@ export class FanCam {
     const s = this.shot;
     const e = k * k * (3 - 2 * k);
     const boardZ = -s.side * FAN_CAM.BOARD_Z; // the far side (the board on the camera's own side is cut away)
-    const dist = FAN_CAM.SHOT_DIST[0] + (FAN_CAM.SHOT_DIST[1] - FAN_CAM.SHOT_DIST[0]) * e;
+    const D = s.ext ? FAN_CAM.LONG.SHOT_DIST : FAN_CAM.SHOT_DIST;
+    const dist = D[0] + (D[1] - D[0]) * e;
     const x = FAN_CAM.SHOT_X[0] + (FAN_CAM.SHOT_X[1] - FAN_CAM.SHOT_X[0]) * e;
     s.pose.position.set(x, FAN_CAM.SHOT_Y + e * 0.6, boardZ + s.side * dist);
     s.pose.lookAt.set(x * 0.3, FAN_CAM.BOARD_Y - 0.6, boardZ);

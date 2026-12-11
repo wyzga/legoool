@@ -629,6 +629,23 @@ export class MatchEngine {
     return skipFullTimeCeremony(this);
   }
 
+  /**
+   * KAMERA KIBICA (scene/fanCam.js, offline only): the half-time pause lasts at least `sec` more, so the
+   * players walk off and the board shot runs before the 2nd half (or the line-up board).
+   */
+  holdHalftime(sec) {
+    if (this.phase !== 'halftime') return false;
+    this.phaseTimer = Math.max(this.phaseTimer, sec);
+    return true;
+  }
+
+  /** ...and the shot is over (or skipped): the pause ends within `sec`. */
+  releaseHalftime(sec = 0) {
+    if (this.phase !== 'halftime') return false;
+    this.phaseTimer = Math.min(this.phaseTimer, Math.max(0.0001, sec));
+    return true;
+  }
+
   togglePause(forcePaused) {
     if (this.phase === 'idle' || this.phase === 'fulltime') return this.paused;
     if (awaitingSubs(this)) return this.paused; // the line-up board is open: no pause menu over it

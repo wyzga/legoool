@@ -7,7 +7,10 @@
 //     no goals, outs, corners or events after the whistle;
 //   - players brake from their current speed (no more chasing), turn toward the centre spot, and a
 //     few of them walk slowly toward the middle; tackles / kicks / stumbles finish on their timers;
-//   - keepers relax (a dive in progress lands and he gets up), set / block / hold poses drop.
+//   - keepers relax (a dive in progress lands and he gets up), set / block / hold poses drop;
+//   - at the end of the 1st half everybody heads for the dressing room instead: a walk toward the
+//     tunnel under the main stand (TUNNEL), keepers a moment later (the offline fan cam keeps the
+//     pause running while they go: scene/fanCam.js, MatchEngine.holdHalftime).
 // The reaction poses (hands on hips, shrug, hands on head for the losers at full time) are visual
 // only: playerMesh.js picks them up from the phase change.
 //
@@ -38,6 +41,9 @@ const BRAKE_RATE = 2.3; // 1/s: exponential slow-down from a sprint (~7 u/s -> a
 const WALK_SPEED_MULT = 0.2; // movePlayerToward jog x this ~= a slow walk (1.3..1.6 u/s)
 const WALK_SHARE = 0.45; // share of outfielders who stroll toward the middle
 const FACE_RATE = 3.2; // turning toward the centre once (almost) stopped
+// half time: the way to the dressing room, under the main stand (-Z, the cameras' side), and the pace
+const TUNNEL = Object.freeze({ x: 0, z: -20.5, spread: 3.2 });
+const TUNNEL_WALK_MULT = 0.3;
 const KEEPER_DOWN_SEC = 0.55; // a keeper still diving at the whistle: on the grass this long
 
 // deterministic per-player 0..1 (stable for one whistle)
@@ -62,8 +68,13 @@ export function beginWindDown(engine, kind) {
   ball.ownerId = null;
   ball.passTargetId = null;
   const plans = new Map();
+  const offToTunnel = kind === 'halftime' && engine.half === 1;
   for (const p of engine.players) {
     const r = hash01(`${p.id}:${kind}:${engine.score.red}-${engine.score.blue}:${engine.half}`);
+    if (offToTunnel) {
+      plans.set(p.id, { walk: true, tunnel: true, delay: (p.isGK ? 0.9 : 0.35) + r * 0.8, tx: TUNNEL.x + (r - 0.5) * TUNNEL.spread, tz: TUNNEL.z });
+      continue;
+    }
     const walk = !p.isGK && r < WALK_SHARE;
     // stroll a good part of the way toward the centre spot, slightly spread out
     const k = 0.45 + r * 0.25;
@@ -319,9 +330,9 @@ export function stepWindDown(engine, dt) {
     if (strolling && speed < 2.2) {
       movePlayerToward(p, plan.tx, plan.tz, dt, {
         sprint: false,
-        speedMult: WALK_SPEED_MULT,
+        speedMult: plan.tunnel ? TUNNEL_WALK_MULT : WALK_SPEED_MULT,
         arrivalRadius: 0.7,
-        facePoint: centre,
+        facePoint: plan.tunnel ? { x: plan.tx, z: plan.tz } : centre,
       });
     } else {
       // stop chasing: brake from the current velocity
@@ -338,7 +349,8 @@ export function stepWindDown(engine, dt) {
       if (p.speed > 0.9) {
         p.yaw = lerpAngle(p.yaw, yawFromDir(p.vel.x, p.vel.z, p.yaw), 1 - Math.exp(-8 * dt));
       } else if (wd.t > (plan?.delay ?? 0.4) * 0.6) {
-        const fy = yawFromDir(centre.x - p.pos.x, centre.z - p.pos.z, p.yaw);
+        const look = plan?.tunnel ? { x: plan.tx, z: plan.tz } : centre;
+        const fy = yawFromDir(look.x - p.pos.x, look.z - p.pos.z, p.yaw);
         p.yaw = lerpAngle(p.yaw, fy, 1 - Math.exp(-FACE_RATE * dt));
       }
     }

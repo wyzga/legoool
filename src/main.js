@@ -341,6 +341,7 @@ async function bootstrap() {
       if (halftimeBoard?.isOpen) return; // ZMIANY W PRZERWIE: the board has the keys and the pads
       if (appMode === 'match' && replay?.handlePauseRequest()) return; // goal replay: skip it
       if (appMode === 'match' && varReview?.handlePauseRequest()) return; // VAR review: skip it
+      if (appMode === 'match' && world?.fanCam?.skip()) return; // KAMERA KIBICA at half time: skip it
       if ((appMode === 'match' || appMode === 'comeback') && celebrations?.handlePauseRequest()) return;
       togglePause();
     };
@@ -775,6 +776,7 @@ async function bootstrap() {
       } else if (appMode === 'match') {
         if (halftimeBoard?.isOpen) return; // the line-up board reads every pad itself
         if ((nav.confirm || nav.start) && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.()) return;
+        if ((nav.confirm || nav.start) && world?.fanCam?.skip()) return; // KAMERA KIBICA at half time
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.());
       } else if (appMode === 'online_lobby') {
         onlineScreen?.handleGamepadNav?.(nav);
@@ -1926,6 +1928,17 @@ async function bootstrap() {
     // Goal celebrations: scorer close-up, S / D / A (pad A / B / X, touch prompt) picks, skippable
     celebrations = new GoalCelebrations({ world, engine, onSkip: () => matchHud?.hideGoalBanner?.() });
 
+    // KAMERA KIBICA: offline the half-time pause waits for its long version (fanCam.js); online the
+    // server keeps its 2.5 s and the board shot stays short
+    if (world?.fanCam) {
+      world.fanCam.hooks = {
+        extended: () => appMode === 'match' && engine.phase === 'halftime' && engine.half === 1,
+        hold: (sec) => engine.holdHalftime(sec),
+        release: (sec) => engine.releaseHalftime(sec),
+        input: engine.input,
+      };
+    }
+
     intro = new IntroCinematic({ world, audio, roster });
     // Capo with a megaphone on the Młyn nest (rides on the stadium clock + goal banner)
     capoFan = attachCapo(world, { engine });
@@ -2695,8 +2708,10 @@ async function bootstrap() {
     };
     window.addEventListener('keydown', onMuteKey);
 
-    // Full-time ceremony (handshakes before the summary): Enter / Space / Esc or a tap skips it
-    const skipCeremony = () => appMode === 'match' && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.();
+    // Full-time ceremony (handshakes before the summary): Enter / Space / Esc or a tap skips it; the same
+    // keys skip KAMERA KIBICA at half time (its tap layer is its own: fanCam.js)
+    const skipCeremony = () =>
+      (appMode === 'match' && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.()) || (appMode === 'match' && world?.fanCam?.skip());
     window.addEventListener('keydown', (e) => {
       if (e.repeat || !['Enter', 'Space', 'Escape', 'NumpadEnter'].includes(e.code)) return;
       if (skipCeremony()) e.preventDefault();

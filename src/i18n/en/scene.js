@@ -43,6 +43,7 @@ export default {
   'POZDRAWIAMY SEKTOR C!': 'HELLO, SECTOR C!',
   'SZALIK W GÓRĘ!': 'SCARVES UP!',
   'POMACHAJ DO KAMERY!': 'WAVE TO THE CAMERA!',
+  'Pomiń kamerę kibica': 'Skip the fan cam',
 
   // stadium.js: scoreboard header
   'DOGRYWKA {n}': 'EXTRA TIME {n}',
