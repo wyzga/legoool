@@ -6,8 +6,8 @@
 //
 // Positioning (the classic diagonal system): each one runs his half of the touchline, level with the
 // second-last defender of the team defending that end (or the ball, when it is nearer the goal line), never
-// past the halfway line. The north one (the touchline of the technical area) has the +X half; the south one,
-// the -X half. He runs just outside the touchline and steps onto the line to pass the coaches / the VAR monitor
+// past the halfway line. The north one (the touchline of the technical area, the near side for the broadcast
+// camera) has the -X half, the right of the screen; the south one (far side) the +X half. He runs just outside the touchline and steps onto the line to pass the coaches / the VAR monitor
 // (and out a little for a player), so he never walks through Jop or the visitors' coach.
 // Signals (the flag first straight up, then):
 //   throw-in     the flag 45° up toward the attacking direction of the side that takes it (the touchline's own)
@@ -514,9 +514,9 @@ export function attachAssistantReferees({ world, roster = [] } = {}) {
     clear();
     try {
       if (this.playerFactory?.ready !== false && !isLowEnd()) {
-        // north (technical area side) runs the +X half, south the -X half
-        pair.north = new LinesmanVisual(this.playerFactory, linesmanData(roster, redSquad, blueSquad, 0), -1, 1);
-        pair.south = new LinesmanVisual(this.playerFactory, linesmanData(roster, redSquad, blueSquad, 1), 1, -1);
+        // north (technical area side, near the camera) runs the -X half (screen right), south the +X half
+        pair.north = new LinesmanVisual(this.playerFactory, linesmanData(roster, redSquad, blueSquad, 0), -1, -1);
+        pair.south = new LinesmanVisual(this.playerFactory, linesmanData(roster, redSquad, blueSquad, 1), 1, 1);
         for (const l of [pair.north, pair.south]) {
           l.root.visible = false;
           this.playersGroup.add(l.root);
