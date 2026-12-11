@@ -7,6 +7,7 @@ export default {
   'Kamera: transmisja': 'Camera: broadcast',
   'Kamera: akcja': 'Camera: action',
   'Kamera: murawa': 'Camera: pitch level',
+  'Kamera: z góry': 'Camera: top-down',
   'Kamera: taktyczna': 'Camera: tactical',
   'Kamera: {mode}': 'Camera: {mode}',
 

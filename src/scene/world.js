@@ -746,10 +746,11 @@ export class LegoNightWorld {
   _syncCutaway(camera) {
     const stadium = this.stadium;
     if (!stadium) return;
-    // (the low 'pitch' camera on the grass looks along the pitch: the whole main stand is in its picture)
+    // (the low 'pitch' camera on the grass looks along the pitch: the whole main stand is in its picture;
+    // the 'top' camera looks down from over the pitch: both stands are only at the edges, none in the way)
     const blocked = this.cameraController.cinematic
       ? camera.position.z * stadium.cutawaySide > CUTAWAY_CAMERA_Z
-      : !this.cameraController.pitchActive;
+      : !this.cameraController.pitchActive && !this.cameraController.topActive;
     const want = !this.draftMode && blocked;
     if (want !== stadium.matchCutawayActive) stadium.setMatchCutaway(want);
     // the brick city around the stadium: not drawn while the camera cannot see past the plaza

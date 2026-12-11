@@ -111,6 +111,7 @@ const CAMERA_TOASTS = {
   action: t('Kamera: akcja'),
   tactical: t('Kamera: taktyczna'),
   pitch: t('Kamera: murawa'),
+  top: t('Kamera: z góry'),
 };
 
 // Loading screen: "BUDOWANIE STADIONU" over a tray of LEGO bricks (index.html). Progress drops the bricks

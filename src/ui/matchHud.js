@@ -46,6 +46,7 @@ const CAMERA_LABELS = {
   action: t('Akcja'),
   tactical: t('Taktyczna'),
   pitch: t('Murawa'),
+  top: t('Z góry'),
 };
 
 // Portraits start hidden and are revealed only once a real image has decoded,

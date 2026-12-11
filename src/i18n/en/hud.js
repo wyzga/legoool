@@ -118,6 +118,7 @@ export default {
   'Akcja': 'Action',
   'Taktyczna': 'Tactical',
   'Murawa': 'Pitch level',
+  'Z góry': 'Top-down',
   'Strzał': 'Shoot',
   'Podanie': 'Pass',
   'Na dobieg': 'Through ball',

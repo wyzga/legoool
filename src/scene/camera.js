@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const MODES = ['broadcast', 'action', 'tactical', 'pitch'];
+const MODES = ['broadcast', 'action', 'tactical', 'pitch', 'top'];
 
 // Which long side of the pitch the match cameras sit on.
 // -1 = North stand side (negative Z, looking toward +Z / South stand),
@@ -56,6 +56,21 @@ const PITCH_CAM = Object.freeze({
   ENTRY_OMEGA_K: 0.35, // ...starting at this share of their stiffness
   SHAKE_K: 0.3, // screen shake / shot kick are in metres: a lens 3 m off the grass feels them far more
   KICK_K: 0.5,
+});
+
+// 'top' (Z góry): the old-school top-down view of the 2D arcade footie games. High over the ball, the pitch
+// standing up the screen (the human's side attacks up the screen; ends change at half time with a cut), a
+// narrow lens so it reads almost flat, a tight follow of the ball. The arrows / stick follow it (screen-up =
+// toward the goal he attacks), like the 'pitch' camera.
+const TOP_CAM = Object.freeze({
+  HEIGHT: 42, // lens height over the grass...
+  BACK: 13, // ...and this far behind the framed point (down the screen): ~73° down, nearly straight down
+  FOV: 32, // vertical FOV: ~26 m of pitch length on screen, the whole width (38 m) on 16:9
+  LEAD: 0.22, // s of ball travel framed ahead (capped at LEAD_SPEED): a long ball does not leave the picture
+  LEAD_SPEED: 14,
+  OMEGA: 4.2, // 1/s: the framed point's spring (tighter than the TV cameras: the ball stays near the centre)
+  MAX_X: 23, // the framed point stays this far from the centre spot along the pitch (goal line at 30)...
+  MAX_Z: 5, // ...and across it (touchline at 19)
 });
 
 /** Critically damped spring, exact step (frame-rate independent). s: { x, v } scalar state. */
@@ -164,6 +179,10 @@ export class StadiumCameraController {
     const sp = () => ({ x: 0, v: 0 });
     this._ps = { mx: sp(), mz: sp(), bx: sp(), bz: sp(), cx: sp(), cy: sp(), cz: sp(), lx: sp(), ly: sp(), lz: sp(), fov: sp() };
     this._pitchEntry = 0;
+    // 'top' camera: screen-up along (topAxis, 0, 0); its framed point (world x, z) rides a spring
+    this.topAxis = 1;
+    this.topActive = false;
+    this._top = { x: sp(), z: sp(), init: false };
     // KOŃCÓWKA NA STYKU: wanted FOV share to take off (0..~0.06) and the eased value in use
     this.tensionZoom = 0;
     this._tz = 0;
@@ -199,9 +218,9 @@ export class StadiumCameraController {
       const fz = steer.z / l;
       return { right: { x: -fz, z: fx }, down: { x: -fx, z: -fz } };
     }
-    if (this.mode === 'pitch' && !this.draftMode) {
+    if ((this.mode === 'pitch' || this.mode === 'top') && !this.draftMode) {
       // looking along (axis, 0, 0): screen-right is (0, 0, axis), screen-down back toward the lens
-      const a = this.pitchAxis;
+      const a = this.mode === 'top' ? this.topAxis : this.pitchAxis;
       return { right: { x: 0, z: a }, down: { x: -a, z: 0 } };
     }
     return this.getSideBasis();
@@ -379,6 +398,8 @@ export class StadiumCameraController {
     this._updateShotKick(this.draftMode ? null : matchState, step);
     let baseFov = MATCH_FOV;
     this.pitchActive = false;
+    const topWas = this.topActive;
+    this.topActive = false;
 
     if (this.goalFocusTimer > 0) {
       this.goalFocusTimer = Math.max(0, this.goalFocusTimer - step);
@@ -459,7 +480,16 @@ export class StadiumCameraController {
       let lookY = 1.0;
       let lookZ = focusZ * 0.48;
 
-      if (this.goalFocusTimer > 0 || matchState.phase === 'goal') {
+      if (mode === 'top') {
+        // world coordinates here, like 'pitch' (the side mirror below is undone); it stays up over the goal too
+        const tf = this._topFrame(matchState, controlled, step, topWas);
+        camX = tf.camX;
+        camY = tf.camY;
+        camZ = tf.camZ * side;
+        lookX = tf.lookX;
+        lookY = tf.lookY;
+        lookZ = tf.lookZ * side;
+      } else if (this.goalFocusTimer > 0 || matchState.phase === 'goal') {
         const gx = this.goalFocusPos.x || Math.sign(ball.x || 1) * 28;
         const gz = (this.goalFocusPos.z || 0) * side;
         const inward = gx >= 0 ? -1 : 1;
@@ -522,8 +552,14 @@ export class StadiumCameraController {
         this.pitchActive = true;
         baseFov = this._pitchFov;
       }
-      const posRate = shot?.posRate ?? (this.goalFocusTimer > 0 ? 4.2 : mode === 'action' ? 5.2 : 4.6);
-      const lookRate = shot?.lookRate ?? (this.goalFocusTimer > 0 ? 6.0 : 6.8);
+      const topOn = mode === 'top' && !shot;
+      if (topOn) {
+        this.topActive = true;
+        baseFov = TOP_CAM.FOV;
+      }
+      // (the 'top' framing is already sprung in _topFrame: the lens follows it almost rigidly)
+      const posRate = shot?.posRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 4.2 : mode === 'action' ? 5.2 : 4.6);
+      const lookRate = shot?.lookRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 6.0 : 6.8);
       if (pitchOn) {
         this._pitchSpring(step);
       } else {
@@ -637,6 +673,58 @@ export class StadiumCameraController {
     if (shape === 0) k.t = -1;
     k.o = SHOT_KICK.PUSH * k.gain * shape;
     k.punch = SHOT_KICK.PUNCH_FOV * k.gain * shape; // the punch-in rides the same curve (applied in update)
+  }
+
+  /**
+   * 'top' framing in world coordinates: the ball (a little of the controlled man, a little ahead along the
+   * ball's run) on a spring, clamped inside the pitch, the lens high behind it along the human's attack
+   * direction. Also sets topAxis (screen basis).
+   */
+  _topFrame(matchState, controlled, step, wasActive) {
+    const T = TOP_CAM;
+    const S = this._top;
+    const team = matchState.localVersus ? 'red' : controlled?.team || 'red';
+    const axis = (matchState.attackDir?.[team] ?? 1) < 0 ? -1 : 1;
+    let reset = !wasActive || this.snapNext || !S.init;
+    if (axis !== this.topAxis) {
+      this.topAxis = axis;
+      reset = true; // ends changed (half time): cut, do not swing round over the pitch
+      this.snapNext = true;
+    }
+    const b = matchState.ball?.pos || { x: 0, z: 0 };
+    let bvx = matchState.ball?.vel?.x || 0;
+    let bvz = matchState.ball?.vel?.z || 0;
+    const bsp = Math.hypot(bvx, bvz);
+    if (bsp > T.LEAD_SPEED) {
+      bvx *= T.LEAD_SPEED / bsp;
+      bvz *= T.LEAD_SPEED / bsp;
+    }
+    let tx = (b.x || 0) + bvx * T.LEAD;
+    let tz = (b.z || 0) + bvz * T.LEAD;
+    if (controlled?.pos && !matchState.localVersus) {
+      tx = tx * 0.85 + controlled.pos.x * 0.15;
+      tz = tz * 0.85 + controlled.pos.z * 0.15;
+    }
+    tx = THREE.MathUtils.clamp(tx, -T.MAX_X, T.MAX_X);
+    tz = THREE.MathUtils.clamp(tz, -T.MAX_Z, T.MAX_Z);
+    if (reset) {
+      S.x.x = tx;
+      S.z.x = tz;
+      S.x.v = 0;
+      S.z.v = 0;
+      S.init = true;
+    } else {
+      springTo(S.x, tx, T.OMEGA, step);
+      springTo(S.z, tz, T.OMEGA, step);
+    }
+    return {
+      camX: S.x.x - axis * T.BACK,
+      camY: T.HEIGHT,
+      camZ: S.z.x,
+      lookX: S.x.x,
+      lookY: 0,
+      lookZ: S.z.x,
+    };
   }
 
   /**

@@ -699,7 +699,7 @@ export class WeatherFx {
     if (LOW_END) f = Math.min(f, look.mode === 1 ? 0.3 : 0.42); // phones: snow flakes are soft discs (fill-heavy)
     // the high tactical camera sees the whole field of flakes from 40 m up, where they are specks anyway
     const cam = this.world.cameraController;
-    if (cam?.mode === 'tactical' && !cam.cinematic) f *= LOW_END ? 0.5 : 0.7;
+    if ((cam?.mode === 'tactical' || cam?.mode === 'top') && !cam.cinematic) f *= LOW_END ? 0.5 : 0.7;
     return Math.min(MAX_INSTANCES, Math.round(look.particles * f * k));
   }
 
