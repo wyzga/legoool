@@ -1,4 +1,4 @@
-// TRENING (game/trainingMode.js): the overlay of a session — the three drills as tabs (1 / 2 / 3, a click or
+// TRENING (game/trainingMode.js): the overlay of a session — the four drills as tabs (1 – 4, a click or
 // a tap), the clock, the points, the streak multiplier and the drill's record; a call in the middle after
 // every go ("+150 OKIENKO!", "Obrona"…), the "3 · 2 · 1" before the clock runs and the end card with the
 // result (record or not) and its buttons: again (Enter / A), the next drill (N / X / ← →) and the menu
@@ -6,7 +6,7 @@
 import './training.css';
 import { escapeHtml, keyCap, padGlyph, icon } from './playerHelpers.js';
 import { t } from '../i18n.js';
-import { DRILLS } from '../game/trainingMode.js';
+import { DRILLS, TRAINING_TUNING } from '../game/trainingMode.js';
 
 export const DRILL_INFO = {
   freekick: {
@@ -21,6 +21,10 @@ export const DRILL_INFO = {
     label: t('Zwody 1 na 1'),
     hint: t('Miń obrońcę zwodem (R / prawa gałka): każdy nabrany rywal to +25, potem wykończ akcję.'),
   },
+  crossbar: {
+    label: t('Król poprzeczki'),
+    hint: t('Traf w poprzeczkę: każde trafienie cofa piłkę o 3 m, od 16 do 28 m, potem bomba z połowy. Mocny strzał leci wyżej.'),
+  },
 };
 
 const CALLS = {
@@ -34,7 +38,12 @@ const CALLS = {
   lost: () => t('Strata'),
   foul: () => t('Faul: od nowa'),
   streak_end: () => t('Koniec serii'),
+  bar: () => t('POPRZECZKA!'),
+  king: () => t('KRÓL POPRZECZKI!'),
+  net: () => t('W siatce, nie w poprzeczce'),
+  creep: () => t('Strzelaj z miejsca'),
 };
+const GOOD_CALLS = new Set(['corner', 'post', 'goal', 'feint', 'bar', 'king']);
 
 const fmtTime = (s) => {
   const v = Math.max(0, Math.ceil(s));
@@ -138,7 +147,7 @@ export class TrainingHud {
     if (!this.visible || e.ctrlKey || e.metaKey || e.altKey) return;
     if (document.body.classList.contains('match-paused') && !this.resultsOpen) return; // the pause menu has the keys
     const code = e.code || '';
-    const digit = /^(Digit|Numpad)([1-3])$/.exec(code);
+    const digit = /^(Digit|Numpad)([1-4])$/.exec(code);
     if (digit && !e.repeat) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -221,14 +230,18 @@ export class TrainingHud {
     }
   }
 
-  /** The call after a go: { kind, points, mult, golden, streak }. */
-  call({ kind, points = 0, golden = false, streak = 0 }) {
+  /** The call after a go: { kind, points, mult, golden, streak, next (m), bomb }. */
+  call({ kind, points = 0, golden = false, streak = 0, next = 0, bomb = false }) {
     const el = this.els.call;
     const word = CALLS[kind]?.() || '';
-    const good = kind === 'corner' || kind === 'post' || kind === 'goal' || kind === 'feint';
+    const good = GOOD_CALLS.has(kind);
     let extra = '';
     if (golden) extra += `<span class="tr-call-tag is-gold">${t('Złoty wolej ×1,5')}</span>`;
+    if (kind === 'king') extra += `<span class="tr-call-tag is-gold">${t('Cała poprzeczka +{n}', { n: TRAINING_TUNING.BAR_ALL_BONUS })}</span>`;
     if (good && kind !== 'feint' && streak >= 2) extra += `<span class="tr-call-tag">${t('Seria {n}', { n: streak })}</span>`;
+    // Król Poprzeczki: where the next go is from
+    if (bomb) extra += `<span class="tr-call-tag is-gold">${t('Teraz bomba z połowy!')}</span>`;
+    else if (next && (kind === 'bar' || kind === 'king')) extra += `<span class="tr-call-tag">${t('Teraz {n} m', { n: next })}</span>`;
     el.innerHTML = `${good && points ? `<b class="tr-call-pts">+${points}</b>` : ''}<span class="tr-call-word">${escapeHtml(word)}</span>${extra}`;
     el.className = `tr-call is-${good ? 'good' : 'bad'} is-${kind}`;
     void el.offsetWidth;
@@ -249,11 +262,19 @@ export class TrainingHud {
         : t('Pierwszy wynik w tym ćwiczeniu')
       : t('Rekord: {n}', { n: res.best });
     this.els['res-best'].classList.toggle('is-record', Boolean(res.record));
-    const rows = [
-      [t('Gole / strzały'), `${res.goals} / ${res.shots}`],
-      [t('Trafione klocki'), String(res.targetsHit)],
-      [t('Najdłuższa seria'), String(res.bestStreak)],
-    ];
+    const rows =
+      res.drill === 'crossbar'
+        ? [
+            [t('Poprzeczki / strzały'), `${res.bars} / ${res.shots}`],
+            [t('Najdalej'), res.maxDist ? `${res.maxDist} m` : '–'],
+            [t('Najdłuższa seria'), String(res.bestStreak)],
+          ]
+        : [
+            [t('Gole / strzały'), `${res.goals} / ${res.shots}`],
+            [t('Trafione klocki'), String(res.targetsHit)],
+            [t('Najdłuższa seria'), String(res.bestStreak)],
+          ];
+    if (res.drill === 'crossbar' && res.kings) rows.push([t('Cała poprzeczka'), String(res.kings)]);
     if (res.drill === 'feint') rows.push([t('Udane zwody'), String(res.feints)]);
     if (res.drill === 'volley') rows.push([t('Złote woleje'), String(res.goldens)]);
     this.els['res-stats'].innerHTML = rows.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');

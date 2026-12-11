@@ -32,7 +32,7 @@
   const BROWSERS = { chrome: 'Chrome', safari: 'Safari', firefox: 'Firefox', edge: 'Edge', opera: 'Opera', samsung: 'Samsung Internet', other: 'Inna' };
   const CTLS = { kb: 'Klawiatura', pad: 'Pad', touch: 'Dotyk', padlink: 'Telefon jako pad' };
   const DIFFS = { easy: 'Łatwy', normal: 'Normalny', hard: 'Trudny' };
-  const DRILLS = { freekick: 'Rzuty wolne', volley: 'Złoty wolej', feint: 'Zwody 1 na 1' };
+  const DRILLS = { freekick: 'Rzuty wolne', volley: 'Złoty wolej', feint: 'Zwody 1 na 1', crossbar: 'Król poprzeczki' };
   const SESSION_BUCKETS = ['< 1 min', '1–5 min', '5–15 min', '15–30 min', '30–60 min', '> 1 h'];
   const WEEKDAYS = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb', 'Nd'];
   const BLUE_RAMP = ['#0f4a96', '#1757ac', '#1b64be', '#2370cd', '#257de0', '#338ced', '#519ced', '#6aabf1', '#84b9f3', '#9dc8f7'];
@@ -610,6 +610,7 @@
     ['drill_freekick', 'Trening: rzuty wolne', (r) => `${fmt(r.v)} pkt`],
     ['drill_volley', 'Trening: złoty wolej', (r) => `${fmt(r.v)} pkt`],
     ['drill_feint', 'Trening: zwody 1 na 1', (r) => `${fmt(r.v)} pkt`],
+    ['drill_crossbar', 'Trening: król poprzeczki', (r) => `${fmt(r.v)} pkt`],
   ];
   function recordCards() {
     const rec = data.records || {};

@@ -448,10 +448,18 @@ body.training-on .pause-meta {
     display: none;
   }
 
+  /* four drills in the strip: equal tabs, a long name on two balanced lines */
   .tr-tab {
-    height: 28px;
-    padding: 0 9px 0 7px;
-    font-size: 12px;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    height: auto;
+    min-height: 28px;
+    padding: 3px 6px;
+    font-size: 11px;
+    line-height: 1.05;
+    text-align: center;
+    text-wrap: balance;
   }
 
   .tr-tab-key {

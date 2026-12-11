@@ -35,7 +35,7 @@ export const SCREENS = ['menu', 'intro', 'draft', 'side_select', 'match', 'fortr
 const CTLS = new Set(['kb', 'pad', 'touch', 'padlink']);
 const KINDS = new Set(['cpu', '2p', 'fortress']);
 const DIFFS = new Set(['easy', 'normal', 'hard', 'legend', 'versus']);
-const DRILLS = new Set(['freekick', 'volley', 'feint']);
+const DRILLS = new Set(['freekick', 'volley', 'feint', 'crossbar']);
 const DEVICES = new Set(['phone', 'tablet', 'desktop']);
 const SYSTEMS = new Set(['android', 'ios', 'windows', 'mac', 'linux', 'chromeos', 'other']);
 const BROWSERS = new Set(['chrome', 'safari', 'firefox', 'edge', 'opera', 'samsung', 'other']);
@@ -315,7 +315,7 @@ export class StatsBook {
    * Something a page reports (presence.js event beats):
    *   ms  a match began: k cpu | 2p | fortress, df difficulty, hd seconds a half
    *   me  a match ended: k, df, r w | d | l (the human side; 2p: from red's side), gf, ga
-   *   tr  a training drill ended: dr freekick | volley | feint, pt points
+   *   tr  a training drill ended: dr freekick | volley | feint | crossbar, pt points
    */
   pageEvent(ev, q, now = this._now()) {
     const d = this.today(now);

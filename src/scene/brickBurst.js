@@ -492,7 +492,9 @@ export class BrickBurst {
    * TRENING (game/trainingMode.js): a brick target in the goal mouth struck: its bricks fly back out of the net
    * (dirX = towards the pitch), a ring on the grass in front of the goal and the points over it.
    */
-  targetBurst(pos, { dirX = -1, text = '', team = 'red', gold = false } = {}) {
+  targetBurst(pos, { dirX = -1, text = '', team = 'red', gold = false, palette = null } = {}) {
+    // palette 'wood': white bricks off the painted bar (TRENING, Król Poprzeczki)
+    const wood = palette === 'wood';
     if (!pos) return;
     const tier = SOFTWARE_GPU ? BRICK_FX.CHIP_TIER_SOFTWARE : LOW_END ? BRICK_FX.CHIP_TIER_LOW : 1;
     this._burst({
@@ -505,11 +507,11 @@ export class BrickBurst {
       count: (gold ? 30 : 22) * tier,
       speed: [3, 8],
       up: [2.5, 7],
-      palette: gold ? [PALETTE.gold, PALETTE.red] : [PALETTE.red, PALETTE.wood],
+      palette: wood ? [PALETTE.wood, PALETTE.wood, PALETTE.gold] : gold ? [PALETTE.gold, PALETTE.red] : [PALETTE.red, PALETTE.wood],
       scale: [0.75, 1.25],
       life: [0.9, 1.6],
     });
-    this._ring((pos.x ?? 0) + dirX * 0.6, pos.z ?? 0, 1.6, gold ? 0xffd400 : 0xd9102e, 0.9);
+    this._ring((pos.x ?? 0) + dirX * 0.6, pos.z ?? 0, 1.6, wood ? 0xf4f5f7 : gold ? 0xffd400 : 0xd9102e, 0.9);
     if (text) this._pop(text, pos.x ?? 0, (pos.y ?? 1) + 0.9, pos.z ?? 0, team);
   }
 

@@ -113,7 +113,7 @@ const MENU_ITEMS = [
     id: 'training',
     label: t('TRENING'),
     kicker: t('Solo'),
-    sub: t('60 sekund na Reymonta · rzuty wolne, złote woleje i zwody 1 na 1 · klocki w okienkach i rekordy'),
+    sub: t('60 sekund na Reymonta · rzuty wolne, złote woleje, zwody 1 na 1 i poprzeczka · klocki w okienkach i rekordy'),
     icon: 'ball',
     disabled: false,
   },

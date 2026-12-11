@@ -1,5 +1,5 @@
 // TRENING: a solo offline session at Reymonta — 60 seconds of one drill on the real match engine, points for
-// every go, a streak multiplier and a local record per drill. Three drills, switchable at any time:
+// every go, a streak multiplier and a local record per drill. Four drills, switchable at any time:
 //
 //   'freekick'  RZUTY WOLNE  — a direct free kick 16–21 m out with a three-man wall and the keeper; curl it
 //                              over or round the wall (the set piece's own aim / power / curl, setPieces.js).
@@ -7,6 +7,12 @@
 //                              the ring of ballContact.js shows the gold moment (a golden volley scores × 1.5).
 //   'feint'     ZWODY 1 NA 1 — on the ball 22 m out, one defender and the keeper: every defender (or keeper)
 //                              wrong-footed by a skill move is a bonus, then finish.
+//   'crossbar'  KRÓL POPRZECZKI — alone with the ball 16 m out, no keeper: hit the crossbar (physics.js 'post'
+//                              event with bar: true). Every hit moves the ball 3 m back (16, 19, 22, 25, 28 m),
+//                              then the bomb from the halfway line; the farther, the more points. A hit rings a
+//                              gong (audio.playGong), bursts white bricks off the bar and lights its segment of
+//                              the bar (trainingTargets.js); all five lit is a bonus. In the net / a post / wide
+//                              is a miss (the distance stays); dribbling in closer than the spot ends the go.
 //
 // Brick targets hang in the goal mouth (scene/trainingTargets.js): the two top corners ("okienko", 150) and
 // low by both posts (100); any other goal is 50. A target struck bursts into bricks (brickBurst.targetBurst).
@@ -43,6 +49,15 @@ export const TRAINING_TUNING = Object.freeze({
   STREAK_STEP: 0.25,
   STREAK_MAX: 4, // × 2 at most
   STORAGE_KEY: 'hwg-training-best',
+  // KRÓL POPRZECZKI: the spot of each stage (m from the goal line; the last one is the halfway line) and its
+  // points for a hit (× the streak), the bar's lit segments and the bonus when all of them are lit
+  BAR_DIST: Object.freeze([16, 19, 22, 25, 28, PITCH.HALF_LENGTH]),
+  BAR_POINTS: Object.freeze([100, 125, 150, 175, 200, 300]),
+  BAR_SEGMENTS: 5,
+  BAR_ALL_BONUS: 250,
+  BAR_SHOOT_SEC: 6, // no shot within this: a miss
+  BAR_CREEP: 2.0, // carried this much closer to goal than the spot: the go is over
+  BAR_Z: 4, // the spot's |z| at most (the bomb is on the centre spot)
 });
 
 const T = TRAINING_TUNING;
@@ -50,14 +65,28 @@ const HL = PITCH.HALF_LENGTH;
 const GHW = PITCH.GOAL_HALF_WIDTH;
 const GH = PITCH.GOAL_HEIGHT;
 
-export const DRILLS = Object.freeze(['freekick', 'volley', 'feint']);
+export const DRILLS = Object.freeze(['freekick', 'volley', 'feint', 'crossbar']);
 
 // who plays each drill (the rest sit out): FORMATIONS_6V6 slots, constants.js
 const LINEUPS = {
   freekick: ['red_0', 'red_5', 'blue_0', 'blue_1', 'blue_2', 'blue_3'],
   volley: ['red_0', 'red_5', 'red_4', 'blue_0'],
   feint: ['red_0', 'red_5', 'blue_0', 'blue_2'],
+  crossbar: ['red_0', 'red_5'],
 };
+
+/** KRÓL POPRZECZKI: points for a crossbar hit at `stage` (BAR_DIST index), the streak before it. */
+export function barPoints({ stage = 0, streak = 0 } = {}) {
+  const i = Math.max(0, Math.min(T.BAR_POINTS.length - 1, stage | 0));
+  const mult = 1 + T.STREAK_STEP * Math.min(Math.max(0, streak), T.STREAK_MAX);
+  return { points: Math.round(T.BAR_POINTS[i] * mult), mult };
+}
+
+/** Which of the bar's BAR_SEGMENTS a hit at z falls in (0 = the -z post). */
+export function barSegment(z) {
+  const k = (z + GHW) / (2 * GHW);
+  return Math.max(0, Math.min(T.BAR_SEGMENTS - 1, Math.floor(k * T.BAR_SEGMENTS)));
+}
 
 /** The four targets of the goal `dir` (attackDir of the shooting side): top corners and low by the posts. */
 export function targetSpots(dir) {
@@ -99,7 +128,7 @@ export function readBest() {
     for (const d of DRILLS) out[d] = Math.max(0, Math.floor(Number(raw?.[d]) || 0));
     return out;
   } catch {
-    return { freekick: 0, volley: 0, feint: 0 };
+    return Object.fromEntries(DRILLS.map((d) => [d, 0]));
   }
 }
 
@@ -120,10 +149,12 @@ export class TrainingMode {
    * @param {object} [opts.world] the scene (brick bursts)
    * @param {import('../scene/trainingTargets.js').TrainingTargets} [opts.targets]
    * @param {object} [opts.hud] ui/trainingHud.js
+   * @param {object} [opts.audio] game/audio.js (the crossbar gong)
    * @param {(evt: object) => void} [opts.onFinish] the 60 s are up: { drill, points, best, record, ... }
    */
-  constructor({ engine, world = null, targets = null, hud = null, onFinish = null } = {}) {
+  constructor({ engine, world = null, targets = null, hud = null, audio = null, onFinish = null } = {}) {
     this.engine = engine;
+    this.audio = audio;
     this.world = world;
     this.targets = targets;
     this.hud = hud;
@@ -155,6 +186,13 @@ export class TrainingMode {
     this.targetsHit = 0;
     this.feints = 0;
     this.goldens = 0;
+    // KRÓL POPRZECZKI: the stage (BAR_DIST index), crossbar hits, the lit segments, the farthest hit (m)
+    this.barStage = 0;
+    this.bars = 0;
+    this.barLit = new Array(T.BAR_SEGMENTS).fill(false);
+    this.kings = 0;
+    this.maxDist = 0;
+    this._barShown = -1;
     this.readyT = 0;
     this.overtime = 0;
     this.rep = null;
@@ -361,6 +399,18 @@ export class TrainingMode {
       this._resetBall(wx + Math.sin(wing?.yaw || 0) * 0.7, wz + Math.cos(wing?.yaw || 0) * 0.7);
       e.ball.pickupIgnoreId = wing?.id || null;
       e.ball.pickupCooldown = T.SETUP_SEC + 1;
+    } else if (this.drill === 'crossbar') {
+      const dist = T.BAR_DIST[this.barStage];
+      const bomb = this.barStage === T.BAR_DIST.length - 1;
+      const z = bomb ? 0 : (r() - 0.5) * 2 * T.BAR_Z;
+      spot = { x: goalX - dir * dist, z };
+      this._place(st, spot.x, spot.z, face(spot, goalX, 0));
+      this._resetBall(spot.x, spot.z);
+      // the spot's distance over it whenever it changes (and on the first go)
+      if (this._barShown !== this.barStage) {
+        this._barShown = this.barStage;
+        this.world?.brickFx?._pop?.(`${dist} m`, spot.x, 2.6, spot.z, 'red');
+      }
     } else {
       const sx = goalX - dir * 22;
       const sz = (r() - 0.5) * 8;
@@ -373,7 +423,7 @@ export class TrainingMode {
       this._resetBall(sx, sz);
     }
     if (st) {
-      if (this.drill === 'feint') {
+      if (this.drill === 'feint' || this.drill === 'crossbar') {
         e._giveBallTo(st);
         e.ball.pos.x = st.pos.x + Math.sin(st.yaw) * 0.9;
         e.ball.pos.z = st.pos.z + Math.cos(st.yaw) * 0.9;
@@ -384,8 +434,10 @@ export class TrainingMode {
       e._setupSetPiece({ type: 'free_kick', team: 'red', pos: spot, foul: { foulerId: 'blue_1', victimId: 'red_5' } });
       this._settleSetPiece();
     }
-    this.spots = targetSpots(dir);
+    this.spots = this.drill === 'crossbar' ? [] : targetSpots(dir);
     this.targets?.setTargets(this.spots);
+    if (this.drill === 'crossbar') this.targets?.showBar?.(dir, this.barLit);
+    else this.targets?.hideBar?.();
     this.rep = {
       stage: 'setup', // 'setup' | 'live' | 'shot' | 'over'
       t: 0,
@@ -399,6 +451,7 @@ export class TrainingMode {
       cross: null, // { y, z } where the ball crossed the goal line
       result: null,
       dir,
+      spot, // KRÓL POPRZECZKI: where the go started (carrying it closer ends the go)
     };
     this._prevBall = { x: e.ball.pos.x, y: e.ball.pos.y, z: e.ball.pos.z };
     this.goes += 1;
@@ -532,7 +585,7 @@ export class TrainingMode {
     this._prevBall = { x: b.pos.x, y: b.pos.y, z: b.pos.z };
     if (rep.stage === 'over') {
       rep.t += dt;
-      if (rep.t >= (rep.result === 'goal' ? T.GOAL_NEXT_SEC : T.NEXT_SEC) && this.timeLeft > 0) this._stage();
+      if (rep.t >= (rep.result === 'goal' || rep.result === 'bar' ? T.GOAL_NEXT_SEC : T.NEXT_SEC) && this.timeLeft > 0) this._stage();
       return;
     }
     if (rep.stage === 'setup') return;
@@ -557,6 +610,11 @@ export class TrainingMode {
       }
     } else if (this.drill === 'volley') {
       if (rep.crossed && rep.liveT >= T.CROSS_TIMEOUT_SEC + (st?.hasBall ? 2 : 0)) return this._end('miss');
+    } else if (this.drill === 'crossbar') {
+      // a strike from the spot: carried in closer, it does not count
+      if (st && rep.spot && (st.pos.x - rep.spot.x) * rep.dir > T.BAR_CREEP) return this._end('creep');
+      rep.looseT = b.ownerId ? 0 : rep.looseT + dt;
+      if (rep.looseT >= T.LOOSE_SEC || rep.liveT >= T.BAR_SHOOT_SEC) return this._end('miss');
     } else {
       const owner = b.ownerId ? e.players.find((p) => p.id === b.ownerId) : null;
       if (owner && owner.team === 'blue') return this._end('lost');
@@ -593,6 +651,11 @@ export class TrainingMode {
         break;
       case 'post':
       case 'crossbar':
+        // KRÓL POPRZECZKI: the bar of the goal he shoots at, from his shot
+        if (this.drill === 'crossbar' && rep.stage === 'shot' && (evt.bar || evt.type === 'crossbar') && Math.sign(evt.side ?? rep.dir) === rep.dir) {
+          this._barHit(evt);
+          break;
+        }
         rep.woodwork = true;
         break;
       case 'save':
@@ -622,6 +685,10 @@ export class TrainingMode {
       this._end('miss');
       return;
     }
+    if (this.drill === 'crossbar') {
+      this._end(rep.woodwork ? 'woodwork' : 'net'); // in the net, not off the bar: no points
+      return;
+    }
     const cross = rep.cross || { y: goal?.pos?.y ?? 1, z: goal?.pos?.z ?? 0 };
     const target = targetHit(this.spots, cross.y, cross.z);
     const golden = Boolean(rep.shot?.golden);
@@ -643,17 +710,50 @@ export class TrainingMode {
     this._end('goal');
   }
 
+  /** KRÓL POPRZECZKI: a crossbar hit — points by the distance, the gong, the bricks, the lit segment, 3 m back. */
+  _barHit(evt) {
+    const rep = this.rep;
+    const stage = this.barStage;
+    const last = T.BAR_DIST.length - 1;
+    const { points, mult } = barPoints({ stage, streak: this.streak });
+    this.points += points;
+    this.streak += 1;
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
+    this.bars += 1;
+    this.maxDist = Math.max(this.maxDist, T.BAR_DIST[stage]);
+    const at = evt.pos || { x: rep.dir * HL, y: GH, z: 0 };
+    const seg = barSegment(at.z ?? 0);
+    this.barLit[seg] = true;
+    const king = this.barLit.every(Boolean);
+    this.targets?.lightBar?.(seg);
+    this.audio?.playGong?.(stage / last);
+    this.world?.brickFx?.targetBurst?.({ x: rep.dir * HL, y: GH, z: at.z ?? 0 }, { dirX: -rep.dir, text: `+${points}`, team: 'red', palette: 'wood' });
+    this.barStage = Math.min(last, stage + 1);
+    if (king) {
+      // the whole bar lit: the bonus, and the bar goes dark for the next round
+      this.points += T.BAR_ALL_BONUS;
+      this.kings += 1;
+      this.barLit.fill(false);
+      this.targets?.flashBar?.();
+    }
+    const next = T.BAR_DIST[this.barStage];
+    const bomb = this.barStage === last && stage < last;
+    this.hud?.call({ kind: king ? 'king' : 'bar', points: points + (king ? T.BAR_ALL_BONUS : 0), mult, streak: this.streak, next, bomb });
+    this._end('bar');
+  }
+
   _end(result) {
     const rep = this.rep;
     if (!rep || rep.stage === 'over') return;
     rep.stage = 'over';
     rep.t = 0;
     rep.result = result;
-    if (result !== 'goal' && result !== 'foul') {
+    const good = result === 'goal' || result === 'bar';
+    if (!good && result !== 'foul') {
       if (this.streak >= 2) this.hud?.call({ kind: 'streak_end', streak: this.streak });
       this.streak = 0;
     }
-    if (result !== 'goal') this.hud?.call({ kind: result });
+    if (!good) this.hud?.call({ kind: result });
   }
 
   _finish() {
@@ -686,6 +786,11 @@ export class TrainingMode {
       targetsHit: this.targetsHit,
       feints: this.feints,
       goldens: this.goldens,
+      bars: this.bars,
+      kings: this.kings,
+      barStage: this.barStage,
+      distance: T.BAR_DIST[this.barStage],
+      maxDist: this.maxDist,
       best: this.best[this.drill] || 0,
       readyLeft: Math.max(0, T.READY_SEC - this.readyT),
     };

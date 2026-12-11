@@ -2011,6 +2011,7 @@ async function bootstrap() {
       world,
       targets: new TrainingTargets(world.matchGroup || world.scene),
       hud: trainingHud,
+      audio, // Król Poprzeczki: the gong of a crossbar hit
       onFinish: (res) => presenceEvent('tr', { dr: res?.drill, pt: res?.points }), // status page
     });
     // Blue's super shot (shares the red one's fx / audio / title HUD): never during a red super / hiper

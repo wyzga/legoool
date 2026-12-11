@@ -327,8 +327,8 @@ export default {
   'Wyjdź z treningu': 'Leave training',
   'TRENING': 'TRAINING',
   'Solo': 'Solo',
-  '60 sekund na Reymonta · rzuty wolne, złote woleje i zwody 1 na 1 · klocki w okienkach i rekordy':
-    '60 seconds at Reymonta · free kicks, golden volleys and 1v1 skill moves · brick targets in the corners and records',
+  '60 sekund na Reymonta · rzuty wolne, złote woleje, zwody 1 na 1 i poprzeczka · klocki w okienkach i rekordy':
+    '60 seconds at Reymonta · free kicks, golden volleys, 1v1 skill moves and the crossbar · brick targets in the corners and records',
   'Rzuty wolne': 'Free kicks',
   'Podkręć piłkę nad murem albo obok niego: klocki w okienkach to 150 punktów, przy słupkach 100.':
     'Curl it over or around the wall: the bricks in the top corners are worth 150 points, by the posts 100.',
@@ -365,4 +365,18 @@ export default {
   'Najdłuższa seria': 'Longest streak',
   'Udane zwody': 'Skill moves that worked',
   'Złote woleje': 'Golden volleys',
+  // TRENING: Król Poprzeczki
+  'Król poprzeczki': 'Crossbar King',
+  'Traf w poprzeczkę: każde trafienie cofa piłkę o 3 m, od 16 do 28 m, potem bomba z połowy. Mocny strzał leci wyżej.':
+    'Hit the crossbar: every hit moves the ball 3 m back, from 16 to 28 m, then a bomb from halfway. A hard shot flies higher.',
+  'POPRZECZKA!': 'CROSSBAR!',
+  'KRÓL POPRZECZKI!': 'CROSSBAR KING!',
+  'W siatce, nie w poprzeczce': 'In the net, not off the bar',
+  'Strzelaj z miejsca': 'Shoot from the spot',
+  'Cała poprzeczka +{n}': 'Whole bar +{n}',
+  'Teraz bomba z połowy!': 'Now a bomb from halfway!',
+  'Teraz {n} m': 'Now {n} m',
+  'Poprzeczki / strzały': 'Crossbars / shots',
+  'Najdalej': 'Farthest',
+  'Cała poprzeczka': 'Whole bar lit',
 };

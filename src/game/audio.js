@@ -1424,6 +1424,40 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * TRENING, Król Poprzeczki: a crossbar hit sounds a gong over the clang — a low struck plate (gong-like
+   * inharmonic partials, long decay) with a soft mallet thump; k 0..1 (16 m .. the bomb from halfway) makes
+   * it deeper, longer and louder. Web Audio only.
+   */
+  playGong(k = 0) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const w = Math.max(0, Math.min(1, Number(k) || 0));
+      const v = 0.5 + 0.35 * w;
+      const t0 = ctx.currentTime + 0.05; // just after the clang of the bar
+      const f = (168 - 52 * w) * (0.99 + Math.random() * 0.02);
+      const len = 2.1 + 1.3 * w;
+      const P = [
+        [1, 0.2, 1],
+        [1.47, 0.13, 0.85],
+        [2.09, 0.1, 0.7],
+        [2.56, 0.075, 0.55],
+        [3.37, 0.05, 0.42],
+        [4.52, 0.035, 0.3],
+      ];
+      for (const [r, a, d] of P) this._tone(ctx, t0, len * d, a * v, f * r * 1.012, f * r);
+      // the slow shimmer of a big plate: two close tones beating
+      this._tone(ctx, t0 + 0.02, len * 0.9, 0.06 * v, f * 0.995);
+      this._tone(ctx, t0 + 0.02, len * 0.9, 0.05 * v, f * 1.018);
+      // the mallet
+      this._tone(ctx, t0, 0.12, 0.28 * v, 95, 52);
+      this._noiseBurst(ctx, t0, 0.05, 0.12 * v, 900, 400, 0.9, 0.003);
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** Ball into the net: a soft rush of mesh and the thump of the ball dropping in, under the cheer. */
   playNetSwish(strength = 0.8) {
     const ctx = this._synthCtx();
