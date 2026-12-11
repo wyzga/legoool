@@ -408,7 +408,7 @@ export class TrainingGround {
     }
   }
 
-  // -- a small car park east of the clubhouse with a few cars
+  // -- a small car park east of the clubhouse (empty: no cars at the training ground)
   _carPark(b) {
     const x0 = 46;
     const x1 = 70;
@@ -418,15 +418,6 @@ export class TrainingGround {
     for (let x = x0 + 1.5; x < x1; x += 2.6) {
       b.box(x, z0 + 3.2, 0.12, 5, GY + 0.02, 0.01, C.white, { top: 'smooth', sides: false });
       b.box(x, z1 - 3.2, 0.12, 5, GY + 0.02, 0.01, C.white, { top: 'smooth', sides: false });
-    }
-    const cols = [0xc91a09, 0xf2f3f2, 0x2b2d31, 0x0055bf, 0xa0a5a9, 0x6c6e68, 0x184632];
-    for (let x = x0 + 2.8; x < x1 - 1; x += 2.6) {
-      for (const zr of [z0 + 3.2, z1 - 3.2]) {
-        if (this.rnd() < 0.35) continue;
-        const c = cols[Math.floor(this.rnd() * cols.length)];
-        b.box(x, zr, 1.7, 4.0, GY, 0.85, c, { top: 'smooth' });
-        b.box(x, zr + 0.2, 1.5, 2.1, GY + 0.85, 0.6, 0x3d5f80, { top: 'smooth', roof: c });
-      }
     }
     this.blockers.push([x0 - 2, x1 + 2, z0 - 2, z1 + 2]);
   }
