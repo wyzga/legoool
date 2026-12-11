@@ -69,7 +69,7 @@ export function forgetStrefa() {
 export function savedStrefa() {
   try {
     const v = JSON.parse(localStorage.getItem(STREFA_KEY) || 'null');
-    if (!v || typeof v.token !== 'string' || !/^[A-Za-z0-9]{6,40}$/.test(v.token)) return null;
+    if (!v || typeof v.token !== 'string' || !/^[A-Za-z0-9]{5,40}$/.test(v.token)) return null; // (5: TURNIEJ ZNAJOMYCH)
     if (!(Date.now() - Number(v.at) < STREFA_KEEP_MS)) return null;
     return v.token;
   } catch {

@@ -494,17 +494,41 @@ export class OnlineScreen {
   }
 
   // ---- STREFA
+  /** TURNIEJ ZNAJOMYCH: this page's tournament (a 5-character code; the Strefa's link has 12). */
+  _isTour() {
+    return this.venue?.kind === 'friends' || /^[A-Z0-9]{5}$/.test(this.venueToken || '');
+  }
+
+  /** TURNIEJ ZNAJOMYCH: the tournament just created (server tour_created): its lobby comes next. */
+  setTour(code) {
+    this.venueToken = String(code || '').slice(0, 8) || null;
+    this.venue = null;
+    this.errorMsg = '';
+    this.watch = null;
+    if (this.visible) this.render();
+  }
+
   /** The server's venue message (server/venue.js viewFor). */
   setVenue(msg) {
     if (!this.venueToken) return;
-    if (!msg?.ok) {
+    // TURNIEJ ZNAJOMYCH: the owner ended it (closed) or it is gone: the ordinary hub, with a word why
+    const tour = this._isTour();
+    if (!msg?.ok || (tour && msg.open === false)) {
       // a wrong or old link: the ordinary online hub, with a word why
       forgetStrefa();
       this.venueToken = null;
       this.venue = null;
       this.client.venueLeave?.();
       this._dropVenueParam();
-      this.setError(t('Ten link do Strefy jest nieaktywny. Zeskanuj aktualny kod QR w lokalu.'));
+      this.setError(
+        !tour
+          ? t('Ten link do Strefy jest nieaktywny. Zeskanuj aktualny kod QR w lokalu.')
+          : msg?.full
+            ? t('Ten turniej jest pełny.')
+            : msg?.ended || msg?.open === false
+              ? t('Turniej się zakończył.')
+              : t('Nie ma turnieju o tym kodzie. Sprawdź kod.')
+      );
       return;
     }
     const prev = this.venue;
@@ -580,8 +604,9 @@ export class OnlineScreen {
   _dropVenueParam() {
     try {
       const u = new URL(window.location.href);
-      if (u.searchParams.has('s')) {
+      if (u.searchParams.has('s') || u.searchParams.has('t')) {
         u.searchParams.delete('s');
+        u.searchParams.delete('t'); // (TURNIEJ ZNAJOMYCH: a friend's link)
         window.history.replaceState(window.history.state, '', u.toString());
       }
     } catch {
@@ -590,7 +615,12 @@ export class OnlineScreen {
   }
 
   _syncVenueTick() {
-    const ticking = Boolean(this.visible && this.venueToken && this.view === 'hub' && this.venue?.myTie?.leftSec != null && !this.venue.myTie.here);
+    const ticking = Boolean(
+      this.visible &&
+        this.venueToken &&
+        this.view === 'hub' &&
+        ((this.venue?.myTie?.leftSec != null && !this.venue.myTie.here) || this.venue?.tour?.cupLeftSec > 0) // (TURNIEJ ZNAJOMYCH: the cup's countdown)
+    );
     if (!ticking) {
       clearInterval(this._vzTimer);
       this._vzTimer = null;
@@ -598,10 +628,12 @@ export class OnlineScreen {
     }
     if (this._vzTimer) return;
     this._vzTimer = setInterval(() => {
+      const cupEl = this.el.querySelector('[data-vz-cup]');
+      if (cupEl) cupEl.textContent = mmss(Math.max(0, (this.venue?.tour?.cupLeftSec || 0) - (Date.now() - this.venueAt) / 1000));
       const el = this.el.querySelector('[data-vz-left]');
       const left = tieLeft(this.venue, this.venueAt);
-      if (!el || left == null) return this._syncVenueTick();
-      el.textContent = mmss(left);
+      if (!cupEl && (!el || left == null)) return this._syncVenueTick();
+      if (el && left != null) el.textContent = mmss(left);
     }, 1000);
   }
 
@@ -812,6 +844,14 @@ export class OnlineScreen {
     }, 250);
   }
 
+  /** TURNIEJ ZNAJOMYCH: the link a friend opens the tournament with (?t=CODE). */
+  _tourUrl(code) {
+    const u = new URL(window.location.href);
+    for (const k of ['room', 's', 'tv']) u.searchParams.delete(k);
+    u.searchParams.set('t', String(code || ''));
+    return u.toString();
+  }
+
   _inviteUrl(code) {
     const u = new URL(window.location.href);
     u.searchParams.set('room', code);
@@ -838,7 +878,7 @@ export class OnlineScreen {
     }
     if (action === 'back') {
       // STREFA: a cup player who leaves misses the call (3 min, then a walkover): ask first
-      if (this.venueToken && this.venue?.me?.inCup && !window.confirm(t('Grasz w pucharze. Jeśli wyjdziesz ze Strefy, nie dostaniesz wezwania na mecz i po 3 minutach przegrasz walkowerem. Wyjść?'))) return;
+      if (this.venueToken && this.venue?.me?.inCup && !window.confirm(this._isTour() ? t('Grasz w pucharze. Jeśli wyjdziesz z turnieju, nie dostaniesz wezwania na mecz i po 3 minutach przegrasz walkowerem. Wyjść?') : t('Grasz w pucharze. Jeśli wyjdziesz ze Strefy, nie dostaniesz wezwania na mecz i po 3 minutach przegrasz walkowerem. Wyjść?'))) return;
       if (this.venueToken) {
         this.client.venueQueue(false);
         this.client.venueLeave();
@@ -904,6 +944,17 @@ export class OnlineScreen {
       return;
     }
 
+    if (action === 'tour-create') {
+      // TURNIEJ ZNAJOMYCH: a new tournament (server tour_created -> setTour, then its lobby)
+      this.errorMsg = '';
+      try {
+        await this.client.tourCreate(this._wireNick());
+      } catch (err) {
+        this.setError(err?.message || t('Nie udało się założyć turnieju.'));
+      }
+      return;
+    }
+
     if (action === 'create') {
       this.errorMsg = '';
       try {
@@ -921,6 +972,14 @@ export class OnlineScreen {
         return;
       }
       this.errorMsg = '';
+      if (/^[A-Z0-9]{5}$/.test(code)) {
+        // TURNIEJ ZNAJOMYCH: 5 characters is a tournament's code (a room's has 4)
+        this.venueToken = code;
+        this.venue = null;
+        this.render();
+        this.client.venueJoin(code, this._wireNick()).catch(() => {});
+        return;
+      }
       try {
         await this.client.joinRoom(code, this._wireNick());
       } catch (err) {
@@ -933,6 +992,10 @@ export class OnlineScreen {
       const code = this.joinCodeInput.trim().toUpperCase();
       if (code.length < 3) {
         this.setError(t('Wpisz 4-znakowy kod pokoju.'));
+        return;
+      }
+      if (code.length === 5) {
+        this.setError(t('To kod turnieju. Kliknij „Wejdź”, a w turnieju obejrzysz mecze znajomych.'));
         return;
       }
       this.errorMsg = '';
@@ -1060,6 +1123,36 @@ export class OnlineScreen {
     else if (action === 'v-side') {
       this.venueSide = val === 'cup' ? 'cup' : 'table';
       this.render();
+    } else if (action === 'v-tmin' && val) {
+      this.client.tourSet(Number(val)); // TURNIEJ ZNAJOMYCH: the owner's cup time
+    } else if (action === 'v-tcup') {
+      if (window.confirm(t('Zacząć puchar teraz? Mecze do tabeli, które trwają, zostaną dokończone. Potem tabela się zamknie.'))) this.client.tourCup();
+    } else if (action === 'v-tend') {
+      if (window.confirm(t('Zakończyć turniej dla wszystkich? Tabela i puchar znikną.'))) this.client.tourEnd();
+    } else if (action === 'v-tcopy') {
+      const link = this._tourUrl(this.venue?.tour?.code || this.venueToken);
+      navigator.clipboard
+        ?.writeText(link)
+        .then(() => {
+          this.copied = true;
+          this.render();
+          setTimeout(() => {
+            this.copied = false;
+            if (this.visible) this.render();
+          }, 2000);
+        })
+        .catch(() => this.setError(t('Link do turnieju: {link}', { link })));
+    } else if (action === 'v-watch' && val) {
+      this.client.watchRoom(val, this._wireNick()).catch((err) => this.setError(err?.message || t('Nie udało się dołączyć.')));
+    } else if (action === 'v-leave') {
+      if (this.venue?.me?.inCup && !window.confirm(t('Grasz w pucharze. Jeśli wyjdziesz z turnieju, nie dostaniesz wezwania na mecz i po 3 minutach przegrasz walkowerem. Wyjść?'))) return;
+      forgetStrefa();
+      this.client.venueQueue(false);
+      this.client.venueLeave();
+      this.venueToken = null;
+      this.venue = null;
+      this._dropVenueParam();
+      this.render();
     } else if (action === 'v-normal') {
       forgetStrefa(); // ordinary online play chosen: "Gra online" opens the hub again
       this.client.venueLeave();
@@ -1125,7 +1218,7 @@ export class OnlineScreen {
     this.el.innerHTML = `
       <div class="ol-shell ${inLobby ? 'is-lobby' : 'is-hub'}${steady ? ' is-steady' : ''}">
         ${this._renderTop(inLobby)}
-        ${inLobby ? this._renderLobby() : this.venueToken ? this._renderVenue() : this._renderHub()}
+        ${inLobby ? this._renderLobby() : this.venueToken && !this.watch ? this._renderVenue() : this._renderHub()}
       </div>
     `;
 
@@ -1179,6 +1272,8 @@ export class OnlineScreen {
       drawing: this.venueDrawing,
       receivedAt: this.venueAt,
       block: this._vzBlock,
+      friends: this._isTour(), // TURNIEJ ZNAJOMYCH
+      copied: this.copied,
     });
   }
 
@@ -1369,7 +1464,14 @@ export class OnlineScreen {
            ${icon(this.copied ? 'check' : 'globe')}<span>${this.copied ? t('Skopiowano') : t('Kopiuj link')}</span>
          </button>`
       : '';
-    const vt = this.venueToken ? venueTitle(this.venue?.name) : null;
+    const vt = this.venueToken && !this.watch
+      ? this._isTour()
+        ? {
+            h1: t('Turniej znajomych'),
+            kicker: this.venue?.tour ? t('Kod {code} · organizuje {name}', { code: this.venue.tour.code, name: serverText(this.venue.tour.ownerName) || t('Kibic R22') }) : t('Kod {code}', { code: this.venueToken }),
+          }
+        : venueTitle(this.venue?.name)
+      : null;
     return `
       <header class="fx-top ol-top${vt ? ' is-venue' : ''}">
         <span class="fx-top-crest">${WISLA_CREST_IMG}</span>
@@ -1517,10 +1619,11 @@ export class OnlineScreen {
             <span class="ol-mode-ico">${icon('tower')}</span>
             <div class="ol-mode-copy">
               <h2 class="ol-mode-title">${t('Prywatny pokój')}</h2>
-              <p class="ol-mode-sub">${t('Załóż pokój i wyślij link znajomemu. Ty ustawiasz długość meczu i pogodę.')}</p>
+              <p class="ol-mode-sub">${t('Pokój na mecz ze znajomym albo turniej dla całej paczki: tabela i puchar.')}</p>
             </div>
             <div class="ol-mode-act">
               <button type="button" class="fx-btn ol-btn-strong" data-action="create" ${off}>${icon('shirt')}<span>${t('Stwórz pokój')}</span></button>
+              <button type="button" class="fx-btn ol-btn-tour" data-action="tour-create" ${off} title="${t('Turniej znajomych z tabelą i pucharem')}">${icon('trophy')}<span>${t('Turniej')}</span></button>
             </div>
           </article>
           <article class="ol-mode is-join ol-tile" style="--i:2">
@@ -1808,7 +1911,19 @@ export class OnlineScreen {
 
     // STREFA: no code to share; a counted (table / cup) match has its settings fixed
     const vz = l.venue || null;
-    const vzKind = vz ? (vz.kind === 'cup' ? `${t('Puchar Strefy')} · ${TIE_LABELS()[vz.tie] || ''}` : vz.kind === 'league' ? t('Mecz do tabeli Strefy') : t('Mecz towarzyski w Strefie')) : '';
+    const vzKind = !vz
+      ? ''
+      : vz.tour // TURNIEJ ZNAJOMYCH
+        ? vz.kind === 'cup'
+          ? `${t('Puchar turnieju')} · ${TIE_LABELS()[vz.tie] || ''}`
+          : vz.kind === 'league'
+            ? t('Mecz do tabeli turnieju')
+            : t('Mecz towarzyski w turnieju')
+        : vz.kind === 'cup'
+          ? `${t('Puchar Strefy')} · ${TIE_LABELS()[vz.tie] || ''}`
+          : vz.kind === 'league'
+            ? t('Mecz do tabeli Strefy')
+            : t('Mecz towarzyski w Strefie');
     const vzFixed = vz?.locked
       ? `<div class="ol-panel vz-fixed">
           <div class="ol-panel-head"><span class="fx-next-kicker">${t('Ustawienia meczu')}</span><b>${t('Takie same dla wszystkich')}</b></div>

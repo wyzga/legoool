@@ -421,6 +421,11 @@ export class OnlineClient {
       case 'venue_note':
         this.handlers.onVenueNote?.(msg);
         break;
+      case 'tour_created':
+        // TURNIEJ ZNAJOMYCH: the new tournament's code (the server puts its owner in it at once)
+        this.venueToken = String(msg.code || '').slice(0, 8) || null;
+        this.handlers.onTourCreated?.(msg);
+        break;
       case 'venue_tv':
         this.handlers.onVenueTv?.(msg);
         break;
@@ -535,6 +540,29 @@ export class OnlineClient {
 
   venueAnswer(id, ok) {
     this.send({ type: 'venue_answer', from: id, ok: Boolean(ok) });
+  }
+
+  // ---- TURNIEJ ZNAJOMYCH (server/friendsTournament.js): the Strefa's evening for friends, with a 5-character code
+  async tourCreate(name) {
+    this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
+    this.watchCode = null;
+    await this.connect();
+    this.send({ type: 'tour_create', name: this.name });
+  }
+
+  /** The owner: the cup this many minutes after the start. */
+  tourSet(min) {
+    this.send({ type: 'tour_set', min: Number(min) || 0 });
+  }
+
+  /** The owner: the cup now (it waits for table games still being played). */
+  tourCup() {
+    this.send({ type: 'tour_cup' });
+  }
+
+  /** The owner: the tournament ends for everyone. */
+  tourEnd() {
+    this.send({ type: 'tour_end' });
   }
 
   cancelQueue() {

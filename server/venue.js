@@ -58,7 +58,7 @@ export function newVenueToken() {
   return rid(12);
 }
 
-function freshEvening(prev = {}) {
+export function freshEvening(prev = {}) {
   return {
     v: 1,
     token: prev.token || newVenueToken(),
@@ -162,8 +162,13 @@ export class Venue {
    * @param {(reserve) => boolean} [o.canSeat]  two more players fit the server's limit (HWG_MAX_PLAYERS), keeping
    *   `reserve` seats free; a cup match is seated regardless (one at a time, two players)
    */
-  constructor({ dir = null, send, seatOf, createRoom, getRoom, closeRoom, spectate = null, onOnlineChange = null, canSeat = () => true, now = () => Date.now() } = {}) {
+  constructor({ dir = null, send, seatOf, createRoom, getRoom, closeRoom, spectate = null, onOnlineChange = null, canSeat = () => true, now = () => Date.now(), file = FILE, maxMembers = MAX_MEMBERS, rules = VENUE_RULES, kind = 'strefa' } = {}) {
     this.dir = dir;
+    // TURNIEJ ZNAJOMYCH (friendsTournament.js): the same evening for a group of friends, with its own file, size and rules
+    this.file = file;
+    this.maxMembers = maxMembers;
+    this.rules = rules;
+    this.kind = kind; // 'strefa' | 'friends'
     this.send = send;
     this.seatOf = seatOf;
     this.createRoom = createRoom;
@@ -187,7 +192,7 @@ export class Venue {
   _load() {
     if (!this.dir) return null;
     try {
-      const raw = JSON.parse(fs.readFileSync(path.join(this.dir, FILE), 'utf8'));
+      const raw = JSON.parse(fs.readFileSync(path.join(this.dir, this.file), 'utf8'));
       if (!raw || raw.v !== 1 || typeof raw.token !== 'string') return null;
       const s = { ...freshEvening(raw), ...raw };
       s.games = Array.isArray(raw.games) ? raw.games.slice(-MAX_GAMES) : [];
@@ -209,7 +214,7 @@ export class Venue {
     clearTimeout(this._saveTimer);
     const write = () => {
       try {
-        const file = path.join(this.dir, FILE);
+        const file = path.join(this.dir, this.file);
         fs.writeFileSync(`${file}.tmp`, JSON.stringify(this.s));
         fs.renameSync(`${file}.tmp`, file);
       } catch (err) {
@@ -235,7 +240,7 @@ export class Venue {
     if (!ws._dev) return false;
     let m = this.members.get(ws);
     if (!m) {
-      if (this.members.size >= MAX_MEMBERS) {
+      if (this.members.size >= this.maxMembers) {
         this.send(ws, { type: 'venue', ok: true, open: this.s.open, name: this.s.name, full: true });
         return true;
       }
@@ -389,14 +394,14 @@ export class Venue {
       for (let i = 0; i < q.length && !pick; i++) {
         for (let j = i + 1; j < q.length; j++) {
           if (q[i].m.dev === q[j].m.dev) continue;
-          if (!league || this.pairCount(q[i].m.dev, q[j].m.dev) < VENUE_RULES.PAIR_MAX) {
+          if (!league || this.pairCount(q[i].m.dev, q[j].m.dev) < this.rules.PAIR_MAX) {
             pick = [i, j];
             break;
           }
         }
       }
       if (!pick) {
-        if (this.now() - q[0].m.queuedAt < VENUE_RULES.FRIENDLY_AFTER_MS) break;
+        if (this.now() - q[0].m.queuedAt < this.rules.FRIENDLY_AFTER_MS) break;
         const j = q.findIndex((x, k) => k > 0 && x.m.dev !== q[0].m.dev);
         if (j === -1) break;
         pick = [0, j];
@@ -406,7 +411,7 @@ export class Venue {
       a.m.queuedAt = 0;
       b.m.queuedAt = 0;
       changed = true;
-      const counted = league && this.pairCount(a.m.dev, b.m.dev) < VENUE_RULES.PAIR_MAX;
+      const counted = league && this.pairCount(a.m.dev, b.m.dev) < this.rules.PAIR_MAX;
       this.createRoom({ ws: a.ws, name: a.m.name }, { ws: b.ws, name: b.m.name }, { kind: counted ? 'league' : 'friendly', evening: this.s.evening, locked: counted });
     }
     // (after the pairing: two or more still in line and no pitch left)
@@ -431,7 +436,7 @@ export class Venue {
     const wo = quit === 'red' ? 'a' : quit === 'blue' ? 'b' : null;
     if (v.kind === 'league') {
       if (!this.s.open || this.s.phase !== 'league' || !a || !b || a === b) return;
-      if (this.pairCount(a, b) >= VENUE_RULES.PAIR_MAX) return; // a rematch over the limit: a friendly
+      if (this.pairCount(a, b) >= this.rules.PAIR_MAX) return; // a rematch over the limit: a friendly
       this.s.games.push({ id: rid(6), at: this.now(), a, b, ga, gb, so, wo });
       if (this.s.games.length > MAX_GAMES) this.s.games.shift();
       for (const [dev, slot] of [[a, room.slots.red], [b, room.slots.blue]]) if (slot?.name) this._noteName(dev, slot.name);
@@ -495,7 +500,7 @@ export class Venue {
       const best = list
         .slice()
         .sort((x, y) => y.pts - x.pts || y.gf - y.ga - (x.gf - x.ga) || y.gf - x.gf || x.at - y.at)
-        .slice(0, VENUE_RULES.BEST);
+        .slice(0, this.rules.BEST);
       const pts = best.reduce((s, x) => s + x.pts, 0);
       const gf = best.reduce((s, x) => s + x.gf, 0);
       const ga = best.reduce((s, x) => s + x.ga, 0);
@@ -510,7 +515,7 @@ export class Venue {
         gf,
         ga,
         at: best.reduce((s, x) => Math.max(s, x.at), 0),
-        eligible: list.length >= VENUE_RULES.MIN_GAMES,
+        eligible: list.length >= this.rules.MIN_GAMES,
         form: list.slice(-5).map((x) => x.r),
       });
     }
@@ -575,9 +580,9 @@ export class Venue {
     if (this.s.phase !== 'league') return { ok: false, error: 'Puchar już trwa albo się skończył.' };
     const top = this.table()
       .filter((r) => r.eligible)
-      .slice(0, VENUE_RULES.CUP_SIZE)
+      .slice(0, this.rules.CUP_SIZE)
       .map((r) => r.dev);
-    if (top.length < 2) return { ok: false, error: `Za mało graczy z ${VENUE_RULES.MIN_GAMES} meczami (${top.length}).` };
+    if (top.length < 2) return { ok: false, error: `Za mało graczy z ${this.rules.MIN_GAMES} meczami (${top.length}).` };
     const now = this.now();
     const tie = (a, b, status) => ({ a, b, status, calledAt: status === 'called' ? now : 0, roomCode: null, roomAt: 0, ga: 0, gb: 0, so: null, wo: null, winner: null });
     let ties;
@@ -893,7 +898,7 @@ export class Venue {
     if (this.s.only && this.s.onlyUntilAt && now >= this.s.onlyUntilAt) this.setOnly(false);
     this._tickPlan(now);
     for (const m of this.members.values()) {
-      if (m.challengeTo && now - m.challengeAt > VENUE_RULES.CHALLENGE_MS) {
+      if (m.challengeTo && now - m.challengeAt > this.rules.CHALLENGE_MS) {
         m.challengeTo = null;
         this._dirty();
       }
@@ -931,7 +936,7 @@ export class Venue {
       if (room.status === 'fulltime' && now - this._ftAt.get(room.code) > AFTER_MATCH_MS) {
         this._ftAt.delete(room.code);
         this.closeRoom(room, 'done');
-      } else if (room.status === 'lobby' && room.playerCount === 2 && now - (room.createdAt || now) > VENUE_RULES.CALL_MS) {
+      } else if (room.status === 'lobby' && room.playerCount === 2 && now - (room.createdAt || now) > this.rules.CALL_MS) {
         this.closeRoom(room, 'idle');
       }
     }
@@ -954,7 +959,7 @@ export class Venue {
         }
         if (room.status === 'fulltime') continue; // the result is on its way (or the players are leaving)
         // in the room but not ready for CALL_MS: the one who is ready wins by walkover
-        if (room.status === 'lobby' && now - tie.roomAt > VENUE_RULES.CALL_MS) {
+        if (room.status === 'lobby' && now - tie.roomAt > this.rules.CALL_MS) {
           const ra = Boolean(room.slots.red?.ready);
           const rb = Boolean(room.slots.blue?.ready);
           if (ra !== rb) {
@@ -992,7 +997,7 @@ export class Venue {
         }
         continue;
       }
-      if (now - tie.calledAt > VENUE_RULES.CALL_MS) {
+      if (now - tie.calledAt > this.rules.CALL_MS) {
         const ha = wa.length > 0;
         const hb = wb.length > 0;
         if (ha !== hb) {
@@ -1060,7 +1065,7 @@ export class Venue {
         const s = room.engine?.score;
         if (st === 'play' && s) sc = seat.team === 'red' ? `${s.red}:${s.blue}` : `${s.blue}:${s.red}`;
       }
-      people.push({ id: m.id, dev: m.dev, name: m.name, st, vs, sc, cup: this.inCup(m.dev) });
+      people.push({ id: m.id, dev: m.dev, name: m.name, st, vs, sc, cup: this.inCup(m.dev), room: room?.code || null });
     }
     return { table, people };
   }
@@ -1086,13 +1091,14 @@ export class Venue {
       type: 'venue',
       ok: true,
       open: true,
+      kind: this.kind,
       name: s.name,
       phase: s.phase,
       cupSoon: s.phase === 'league' && this._cupDue(), // the draw waits for the last table games: new ones are friendlies
       full: this.full, // every pitch taken: those looking for a rival wait for a free one
       phoneOnly: s.phoneOnly !== false, // only a phone, never with a controller (the page checks: net/venueDevice.js)
       code: this.codeOf(m.dev),
-      rules: { best: VENUE_RULES.BEST, min: VENUE_RULES.MIN_GAMES, pair: VENUE_RULES.PAIR_MAX, cup: VENUE_RULES.CUP_SIZE },
+      rules: { best: this.rules.BEST, min: this.rules.MIN_GAMES, pair: this.rules.PAIR_MAX, cup: this.rules.CUP_SIZE },
       me: {
         id: m.id,
         queued: Boolean(m.queuedAt),
@@ -1106,7 +1112,17 @@ export class Venue {
       },
       incoming,
       // (a long evening: the first 80 / 60, and always the viewer's own line)
-      people: withMine(shared.people, 80, (p) => p.dev === m.dev).map((p) => ({ id: p.id, name: p.name, st: p.st, vs: p.vs, sc: p.sc, cup: p.cup, me: p.dev === m.dev })),
+      people: withMine(shared.people, 80, (p) => p.dev === m.dev).map((p) => ({
+        id: p.id,
+        name: p.name,
+        st: p.st,
+        vs: p.vs,
+        sc: p.sc,
+        cup: p.cup,
+        me: p.dev === m.dev,
+        // TURNIEJ ZNAJOMYCH: a match being played can be watched with its room code (never the Strefa's: it has the TV)
+        ...(this.kind === 'friends' && p.st === 'play' && p.room && p.dev !== m.dev ? { room: p.room } : {}),
+      })),
       table: withMine(shared.table, 60, (r) => r.dev === m.dev).map((r) => ({
         pos: r.pos,
         name: r.name,
@@ -1153,6 +1169,7 @@ export class Venue {
         wo: t.wo,
         winner: t.winner,
         live,
+        ...(this.kind === 'friends' && room && room.status !== 'fulltime' ? { room: room.code } : {}), // (watched by code)
       });
       if (t.status === 'called' || t.status === 'room') {
         current = {
@@ -1161,7 +1178,7 @@ export class Venue {
           b: nm(t.b),
           stage: t.status === 'called' ? 'called' : room?.status === 'playing' ? 'play' : room?.status === 'countdown' ? 'countdown' : room?.status === 'fulltime' ? 'fulltime' : 'lobby',
           live,
-          leftSec: t.status === 'called' ? Math.max(0, Math.ceil((t.calledAt + VENUE_RULES.CALL_MS - this.now()) / 1000)) : null,
+          leftSec: t.status === 'called' ? Math.max(0, Math.ceil((t.calledAt + this.rules.CALL_MS - this.now()) / 1000)) : null,
         };
       }
       if (!meDev || (t.a !== meDev && t.b !== meDev)) continue;
@@ -1171,7 +1188,7 @@ export class Venue {
           id,
           vs: nm(mineA ? t.b : t.a),
           status: t.status === 'room' ? 'play' : 'called',
-          leftSec: t.status === 'called' ? Math.max(0, Math.ceil((t.calledAt + VENUE_RULES.CALL_MS - this.now()) / 1000)) : null,
+          leftSec: t.status === 'called' ? Math.max(0, Math.ceil((t.calledAt + this.rules.CALL_MS - this.now()) / 1000)) : null,
           here: this._socketsOf(mineA ? t.b : t.a).length > 0,
         };
       } else if (t.status === 'wait' && !myNext) {
@@ -1250,7 +1267,7 @@ export class Venue {
       name: s.name,
       phase: s.phase,
       present: shared.people.length,
-      rules: { best: VENUE_RULES.BEST, min: VENUE_RULES.MIN_GAMES, cup: VENUE_RULES.CUP_SIZE },
+      rules: { best: this.rules.BEST, min: this.rules.MIN_GAMES, cup: this.rules.CUP_SIZE },
       live: live.slice(0, 6),
       table: shared.table.slice(0, 12).map((r) => ({ pos: r.pos, name: r.name, pts: r.pts, n: r.n, w: r.w, d: r.d, l: r.l, gf: r.gf, ga: r.ga, form: r.form, q: s.cup ? s.cup.qualified?.includes(r.dev) : false })),
       cup,

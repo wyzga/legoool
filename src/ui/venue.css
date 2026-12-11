@@ -978,3 +978,114 @@
     animation: none !important;
   }
 }
+
+/* TURNIEJ ZNAJOMYCH (venueView.js tourCardHtml): the code's link, the cup's countdown, the owner's controls */
+.vz-tour {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+  border-left: 4px solid var(--amber);
+}
+
+.vz-tour .vz-play-ico {
+  background: rgba(245, 184, 51, 0.15);
+  color: var(--amber);
+}
+
+.vz-tour-when {
+  margin: 0;
+  color: var(--white);
+  font: 800 16px/1.3 var(--font);
+}
+
+.vz-tour-left {
+  color: var(--amber);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vz-tour-copy .vz-card-sub {
+  margin-top: 4px;
+}
+
+.vz-tour-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+
+.vz-tour-set .pill-btn {
+  min-width: 0;
+  padding: 0 10px;
+}
+
+.vz-tour-act {
+  display: flex;
+  grid-column: 2;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vz-tour-act .fx-btn {
+  justify-content: flex-start;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.vz-code.is-tour b {
+  letter-spacing: 0.12em;
+}
+
+/* a friend's match: watch it */
+.vz-watch svg,
+.vz-bwatch svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vz-bwatch {
+  width: 100%;
+  min-height: 30px;
+  margin-top: 6px;
+  justify-content: center;
+  font-size: 12px;
+}
+
+/* the hub's room tile: "Turniej" next to "Stwórz pokój" */
+.ol-mode-act .ol-btn-tour {
+  min-width: 0;
+}
+
+@media (max-width: 860px), (max-height: 560px) {
+  .vz-tour {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .vz-tour .vz-play-ico {
+    display: none;
+  }
+  .vz-tour-when {
+    font-size: 14px;
+  }
+  .vz-tour-left {
+    font-size: 17px;
+  }
+  .vz-tour-act {
+    grid-column: 1;
+  }
+  .vz-tour-act .fx-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 32px;
+    font-size: 12px;
+  }
+  .vz-tour-set .pill-btn {
+    height: 28px;
+    font-size: 12px;
+  }
+}

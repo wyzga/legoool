@@ -2354,6 +2354,7 @@ async function bootstrap() {
           quick: Boolean(onlineScreen?.lobby?.isQuickMatch),
           cup: onTv || onlineScreen?.lobby?.venue?.kind === 'cup', // STREFA's cup: played once, no rematch
           venue: onTv || Boolean(onlineScreen?.lobby?.venue), // STREFA: the way out is back to the venue's lobby
+          tour: !onTv && Boolean(onlineScreen?.lobby?.venue?.tour), // TURNIEJ ZNAJOMYCH: back to the friends' tournament
           tv: onTv, // the big screen: no buttons, back to the board by itself
           watch: onlineWatching, // OGLĄDANIE: no side, no tactic; the menu and the summary only let him leave
           nicks: { red: msg.players?.red?.name || '', blue: msg.players?.blue?.name || '' },
@@ -2427,7 +2428,13 @@ async function bootstrap() {
       },
       // the controller he plays with (quick-match pairing + what the rival sees): the last one he used
       getController: currentController,
-      onRoomJoined: (m) => onlineScreen?.setLobby(m.lobby),
+      onRoomJoined: (m) => {
+        // TURNIEJ ZNAJOMYCH: called to a cup match while watching a friends' match: out of the stands first
+        // (the client dropped the watch code already, so nothing is sent for it)
+        if (onlineWatching && onlineMatchActive) leaveOnlineMatch({ toHub: true });
+        onlineScreen?.setLobby(m.lobby);
+      },
+      onTourCreated: (m) => onlineScreen?.setTour?.(m.code),
       // OGLĄDANIE: in the stands of a room (its lobby first, or straight into the match under way)
       onWatchJoined: (m) => onlineScreen?.setWatch?.({ code: m.code, lobby: m.lobby }),
       onWatchers: (n) => {
@@ -2481,7 +2488,7 @@ async function bootstrap() {
       onRoomClosed: (m) => {
         const reason = m?.reason;
         if (onlineMatchActive) {
-          if (reason === 'settled') matchHud?.showToast(t('Organizator Strefy rozstrzygnął ten mecz.'), 3200);
+          if (reason === 'settled') matchHud?.showToast(onlineScreen?.venue?.kind === 'friends' ? t('Ten mecz został rozstrzygnięty.') : t('Organizator Strefy rozstrzygnął ten mecz.'), 3200);
           // closed mid-match (the organiser's walkover): nothing more will come, back to the Strefa
           const st = onlineInterp.sample(performance.now());
           if (st?.phase !== 'fulltime') {
@@ -2492,7 +2499,7 @@ async function bootstrap() {
           return;
         }
         onlineScreen?.setLobby(null);
-        if (reason === 'settled') onlineScreen?.setError(t('Organizator Strefy rozstrzygnął albo przełożył ten mecz.'));
+        if (reason === 'settled') onlineScreen?.setError(onlineScreen?.venue?.kind === 'friends' ? t('Ten mecz został rozstrzygnięty walkowerem.') : t('Organizator Strefy rozstrzygnął albo przełożył ten mecz.'));
         else if (reason === 'alone') onlineScreen?.setVenueNote({ key: 'alone' });
         else if (reason === 'idle') onlineScreen?.setVenueNote({ key: 'idle' }); // the pitch went to those waiting
       },
@@ -2779,11 +2786,15 @@ async function bootstrap() {
     const venueToken = new URLSearchParams(window.location.search).get('s');
     // STREFA NA TELEWIZORZE: the venue's big screen (?tv=TOKEN) shows the board and the cup live
     const tvToken = new URLSearchParams(window.location.search).get('tv');
-    const strefaBack = venueToken || inviteRoomCode ? null : savedStrefa(); // the page closed during the evening: back in
+    // TURNIEJ ZNAJOMYCH: a friend's link (?t=CODE) opens the tournament
+    const tourCode = (new URLSearchParams(window.location.search).get('t') || '').toUpperCase();
+    const strefaBack = venueToken || inviteRoomCode || tourCode ? null : savedStrefa(); // the page closed during the evening: back in
     if (tvToken && /^[A-Za-z0-9]{6,40}$/.test(tvToken)) {
       openVenueTv(tvToken);
     } else if (venueToken && /^[A-Za-z0-9]{6,40}$/.test(venueToken)) {
       openOnlineHub({ venueToken });
+    } else if (/^[A-Z2-9]{5}$/.test(tourCode)) {
+      openOnlineHub({ venueToken: tourCode });
     } else if (strefaBack) {
       openOnlineHub({ venueToken: strefaBack });
     } else if (inviteRoomCode) {

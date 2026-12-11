@@ -1432,7 +1432,7 @@ export class MatchHud {
         </button>`
     }
         <button type="button" class="modal-btn${this._online?.cup ? ' modal-btn-primary' : ''}" data-action="to-draft">
-          ${this._online?.venue ? `${icon('back')}<span>${t('Wróć do Strefy')}</span>` : `${icon('shirt')}<span>${t('Nowe składy')}</span>`}
+          ${this._online?.venue ? `${icon('back')}<span>${this._online.tour ? t('Wróć do turnieju') : t('Wróć do Strefy')}</span>` : `${icon('shirt')}<span>${t('Nowe składy')}</span>`}
         </button>${
           this._online || this._training
             ? ''

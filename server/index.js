@@ -19,6 +19,7 @@ import { MatchStats } from './matchStats.js';
 import { StatsBook } from './statsBook.js';
 import { lookupGeo, geoSource } from './geo.js';
 import { Venue } from './venue.js';
+import { FriendsTournament, isTourCode, newTourCode } from './friendsTournament.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HOST = process.env.HOST || '127.0.0.1';
@@ -76,7 +77,7 @@ const JOIN_FAILS_MAX = 8; // wrong room codes per IP...
 const JOIN_FAILS_WINDOW_MS = 60_000; // ...per minute (4 chars of 32 = ~1M codes: no brute force)
 const MAX_BUFFERED = 1.5 * 1024 * 1024; // bytes queued for one socket (room.js has the same cap)
 const IDLE_ROOM_MS = 30 * 60_000; // a lobby / finished room with nothing happening closes
-const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'watch_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close', 'venue_join', 'venue_queue', 'venue_challenge', 'venue_answer', 'venue_leave', 'venue_tv']);
+const COMMANDS = new Set(['hello', 'create_room', 'join_room', 'watch_room', 'quick_match', 'cancel_queue', 'cancel_wait', 'update_lobby', 'rematch', 'away', 'leave_room', 'pad_host', 'pad_join', 'pad_close', 'venue_join', 'venue_queue', 'venue_challenge', 'venue_answer', 'venue_leave', 'venue_tv', 'tour_create', 'tour_set', 'tour_cup', 'tour_end']);
 // Browsers send Origin: only the game's own pages may open a socket (other tools send none)
 const ALLOWED_ORIGINS = new Set([
   'https://web.wyzga.com',
@@ -275,10 +276,10 @@ function onRoomResult({ room, quit }) {
     })
   );
   rankingCache = null; // the RANKING tab shows the new result at once
-  // STREFA: the evening's table / the cup (venue.js)
+  // STREFA: the evening's table / the cup (venue.js); TURNIEJ ZNAJOMYCH: its own (friendsTournament.js)
   if (room.venue) {
     try {
-      venue.onResult(room, { quit, score: eng?.score, shootout: eng?.shootout?.winner || null, winner: rs === 1 ? 'red' : rs === 0 ? 'blue' : null });
+      eveningOfRoom(room)?.onResult(room, { quit, score: eng?.score, shootout: eng?.shootout?.winner || null, winner: rs === 1 ? 'red' : rs === 0 ? 'blue' : null });
     } catch (err) {
       console.warn('[venue] result failed:', err?.message || err);
     }
@@ -480,6 +481,37 @@ const venue = new Venue({
   // (a Strefa pair on the summary screen does not count: nothing is played there; venue.js frees that pitch soon)
   canSeat: (reserve = 0) => onlinePlayers({ venueAfterMatch: false }) + 2 + reserve <= MAX_PLAYERS,
 });
+
+// ---------------------------------------------------------------- TURNIEJ ZNAJOMYCH (friendsTournament.js)
+// The Strefa's evening for a group of friends: a 5-character code from the online screen, its rooms are the same
+// venue rooms (room.venue.tour = the code), its table and cup run on the same clock as the Strefa's.
+const MAX_TOURS = 40;
+const tours = new Map(); // code -> FriendsTournament
+const tourDeps = (code) => ({
+  dir: stateDir,
+  send: sendJson,
+  seatOf,
+  createRoom: (a, b, info) => venueRoom(a, b, { ...info, tour: code }),
+  getRoom: (c) => (c && rooms.get(c)) || null,
+  closeRoom: (room, reason) => {
+    room.closeForVenue(reason);
+    rooms.delete(room.code);
+  },
+  // (ONLY THE STREFA: while a venue's tournament has the server, friends' pairs wait for a pitch like at a full server)
+  canSeat: (reserve = 0) => !venue.onlineOff() && onlinePlayers({ venueAfterMatch: false }) + 2 + reserve <= MAX_PLAYERS,
+});
+for (const t of FriendsTournament.loadAll(stateDir, tourDeps)) tours.set(t.code, t);
+
+/** The evening a socket is in: its friends' tournament, or the Strefa. */
+const eveningOf = (ws) => ws._tour || venue;
+/** The evening a venue room belongs to (null: its tournament is over). */
+const eveningOfRoom = (room) => (room?.venue?.tour ? tours.get(room.venue.tour) || null : venue);
+
+function leaveTour(ws) {
+  if (!ws._tour) return;
+  ws._tour.leave(ws);
+  ws._tour = null;
+}
 
 /** ONLY THE STREFA (venue.js setOnly): what every page hears; the quick-match queue and the waiting line empty out. */
 function onlineOffMsg(off = venue.onlineOff()) {
@@ -822,6 +854,7 @@ wss.on('connection', (ws, req) => {
     padLinks.dropSocket(ws);
     venue.leave(ws);
     venue.tvLeave(ws);
+    leaveTour(ws);
     ws._spectating?.removeSpectator(ws);
     const seat = seatOf(ws);
     if (seat) seat.room.handleDisconnect(seat.team);
@@ -965,7 +998,8 @@ function handleMessage(ws, msg, now, admitted = false) {
       }
       const code = wireText(msg.code, 8).toUpperCase();
       const room = rooms.get(code);
-      if (!room || room.venue) {
+      if (!room || (room.venue && !room.venue.tour)) {
+        // (a tournament's match may be watched by its friends; the Strefa's has the TV)
         noteJoinFail(ws._ip, now);
         sendJson(ws, { type: 'error', code: 'ROOM_NOT_FOUND', message: `Nie znaleziono pokoju ${code}.` });
         return;
@@ -1051,7 +1085,7 @@ function handleMessage(ws, msg, now, admitted = false) {
       const seat = seatOf(ws);
       if (!seat) return;
       if (!seat.room.venue && refuseOnlineOff(ws)) return; // ONLY THE STREFA: no new match outside it (the Strefa's own rooms go on)
-      if (seat.room.venue && venue.full) {
+      if (seat.room.venue && eveningOfRoom(seat.room)?.full) {
         // every pitch taken and others waiting: back to the Strefa's line instead of a rematch
         sendJson(ws, { type: 'error', code: 'VENUE_FULL', message: 'Inni czekają na boisko: wróć do Strefy i kliknij „Szukam rywala”.' });
         return;
@@ -1075,12 +1109,69 @@ function handleMessage(ws, msg, now, admitted = false) {
       devOf(ws);
       const name = cleanName(msg.name);
       if (name) ws._name = name;
-      if (!venue.join(ws, wireText(msg.token, 40), name || ws._name || null)) noteJoinFail(ws._ip, now);
+      const token = wireText(msg.token, 40);
+      // TURNIEJ ZNAJOMYCH: a tournament's code (5 characters; the Strefa's link has 12)
+      if (isTourCode(token.toUpperCase())) {
+        const tour = tours.get(token.toUpperCase());
+        venue.leave(ws);
+        if (ws._tour && ws._tour !== tour) leaveTour(ws);
+        if (!tour) {
+          noteJoinFail(ws._ip, now);
+          sendJson(ws, { type: 'venue', ok: false });
+          return;
+        }
+        if (tour.join(ws, tour.code, name || ws._name || null)) ws._tour = tour;
+        return;
+      }
+      leaveTour(ws);
+      if (!venue.join(ws, token, name || ws._name || null)) noteJoinFail(ws._ip, now);
       return;
     }
 
+    // --- TURNIEJ ZNAJOMYCH (friendsTournament.js)
+    case 'tour_create': {
+      removeFromQueue(ws);
+      if (leaveWaitLine(ws)) tellWaitLine();
+      if (refuseOnlineOff(ws)) return;
+      devOf(ws);
+      const name = cleanName(msg.name) || ws._name || 'Kibic';
+      ws._name = name;
+      // one at a time per device: its open tournament again
+      let tour = [...tours.values()].find((x) => x.s.owner === ws._dev && !x.expired());
+      if (!tour) {
+        if (tours.size >= MAX_TOURS) {
+          sendJson(ws, { type: 'error', code: 'SERVER_FULL', message: 'Serwer jest pełny, spróbuj za chwilę.' });
+          return;
+        }
+        let code;
+        do code = newTourCode();
+        while (tours.has(code));
+        tour = new FriendsTournament({ ...tourDeps(code), code, ownerDev: ws._dev, ownerName: name });
+        tours.set(code, tour);
+        console.log(`[tour] ${code} created (${tours.size} open)`);
+      }
+      venue.leave(ws);
+      if (ws._tour !== tour) leaveTour(ws);
+      sendJson(ws, { type: 'tour_created', code: tour.code });
+      if (tour.join(ws, tour.code, name)) ws._tour = tour;
+      return;
+    }
+
+    case 'tour_set':
+      ws._tour?.setCupMinutes(ws, msg.min);
+      return;
+
+    case 'tour_cup':
+      ws._tour?.cupNow(ws);
+      return;
+
+    case 'tour_end':
+      ws._tour?.end(ws);
+      return;
+
     case 'venue_leave':
       venue.leave(ws);
+      leaveTour(ws);
       venue.tvLeave(ws);
       ws._spectating?.removeSpectator(ws);
       return;
@@ -1101,15 +1192,15 @@ function handleMessage(ws, msg, now, admitted = false) {
         removeFromQueue(ws);
         if (leaveWaitLine(ws)) tellWaitLine();
       }
-      venue.queue(ws, msg.on === true);
+      eveningOf(ws).queue(ws, msg.on === true);
       return;
 
     case 'venue_challenge':
-      venue.challenge(ws, msg.to ? wireText(msg.to, 12) : null);
+      eveningOf(ws).challenge(ws, msg.to ? wireText(msg.to, 12) : null);
       return;
 
     case 'venue_answer':
-      venue.answer(ws, wireText(msg.from, 12), msg.ok === true);
+      eveningOf(ws).answer(ws, wireText(msg.from, 12), msg.ok === true);
       return;
 
     // --- Telefon jako pad (padLink.js)
@@ -1178,6 +1269,18 @@ const queueTimer = setInterval(() => {
   } catch (err) {
     console.warn('[venue] tick failed:', err?.message || err);
   }
+  for (const [code, tour] of tours) {
+    try {
+      tour.tick();
+      if (tour.expired()) {
+        tour.remove();
+        tours.delete(code);
+        console.log(`[tour] ${code} closed (${tours.size} open)`);
+      }
+    } catch (err) {
+      console.warn('[tour] tick failed:', err?.message || err);
+    }
+  }
 }, 2000);
 
 // The waiting line moves as places free (a match ends, a player leaves, a held seat times out)
@@ -1208,6 +1311,7 @@ function shutdown() {
   clearInterval(bookTimer);
   book.dispose(); // open sessions end here; saved for the next process
   venue.dispose(); // the evening's table and cup survive the restart
+  for (const tour of tours.values()) tour.dispose(); // (the friends' tournaments too)
   for (const room of rooms.values()) room.dispose();
   for (const ws of wss.clients) {
     try {

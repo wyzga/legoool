@@ -1079,7 +1079,7 @@ export class MatchRoom {
       code: this.code,
       status: this.status,
       isQuickMatch: this.isQuickMatch,
-      venue: this.venue ? { kind: this.venue.kind, tie: this.venue.tie || null, locked: Boolean(this.venue.locked) } : null,
+      venue: this.venue ? { kind: this.venue.kind, tie: this.venue.tie || null, locked: Boolean(this.venue.locked), tour: Boolean(this.venue.tour) } : null,
       settings: { ...this.settings },
       // the quick match's time to pick (ms left when sent; the client counts down from its own clock)
       pickLeftMs: this.pickDeadline && this.status === 'lobby' ? Math.max(0, this.pickDeadline - Date.now()) : null,

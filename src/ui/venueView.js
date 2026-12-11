@@ -2,6 +2,10 @@
 // the hub when the page was opened with ?s=TOKEN). Pure HTML builders; the actions (data-action="v-…") are handled
 // by OnlineScreen: v-queue, v-cancel, v-challenge (val: member id), v-uncall, v-accept / v-decline (val: member id),
 // v-side (val: 'table' | 'cup'), v-normal (the Strefa is closed: the ordinary online hub).
+// TURNIEJ ZNAJOMYCH (server/friendsTournament.js, v.kind === 'friends'): the same lobby for a group of friends, with its
+// own words and a card of its own: the code and its link (v-tcopy), the cup's countdown, the owner's cup time (v-tmin,
+// val: minutes), "the cup now" (v-tcup), "end it" (v-tend), "leave" (v-leave); a friend's match is watched (v-watch,
+// val: the room's code). No prize code, no phone-only rule, no big screen.
 import './venue.css';
 import { escapeHtml, icon } from './playerHelpers.js';
 import { t } from '../i18n.js';
@@ -39,16 +43,47 @@ export function tieLeft(v, receivedAt, now = Date.now()) {
   return Math.max(0, left - (now - receivedAt) / 1000);
 }
 
+/** The words that differ between the Strefa and a friends' tournament. */
+const words = (f) =>
+  f
+    ? {
+        place: t('Turniej'),
+        champ: t('Mistrz turnieju'),
+        cup: t('Puchar turnieju'),
+        here: t('Rywal jest w turnieju. Za chwilę zaczynacie.'),
+        seeking: t('Szukam rywala w turnieju…'),
+        league: t('Losujemy rywala spośród graczy turnieju. 2 × 2 min, obaj gracie Wisłą, remis rozstrzygają karne.'),
+        nextCup: t('Mecze pucharowe gramy po kolei. Twój jest następny: nie zamykaj tej strony, wezwiemy Cię tutaj. Bieżący mecz obejrzysz w zakładce Puchar.'),
+        people: t('W turnieju'),
+        table: t('Tabela turnieju'),
+        rules: t('Zasady turnieju'),
+      }
+    : {
+        place: t('Strefa'),
+        champ: t('Mistrz Strefy'),
+        cup: t('Puchar Strefy'),
+        here: t('Rywal jest w Strefie. Za chwilę zaczynacie.'),
+        seeking: t('Szukam rywala w Strefie…'),
+        league: t('Losujemy rywala spośród gości w Strefie. 2 × 2 min, obaj gracie Wisłą, remis rozstrzygają karne.'),
+        nextCup: t('Mecze pucharowe gramy po kolei. Twój jest następny: oglądaj bieżący mecz na dużym ekranie i nie zamykaj tej strony, wezwiemy Cię tutaj.'),
+        people: t('W Strefie'),
+        table: t('Tabela wieczoru'),
+        rules: t('Zasady wieczoru'),
+      };
+
 /**
  * @param {object} v  the server's venue message
- * @param {object} c  { nick, nickBad, connected, errorHtml, note, side, drawing, receivedAt, block }
+ * @param {object} c  { nick, nickBad, connected, errorHtml, note, side, drawing, receivedAt, block, friends, copied }
  *   block: 'pad' | 'device' | null (net/venueDevice.js): playing is locked on this device
+ *   friends: a friends' tournament (also before its first message), copied: its link was just copied
  */
 export function renderVenue(v, c) {
   if (!v) {
     return `<div class="ol-body vz-body is-loading"><section class="vz-main"><div class="vz-card vz-loading" role="status">
-      <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${t('Wchodzę do Strefy…')}</span></div>${c.errorHtml || ''}</section></div>`;
+      <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${c.friends ? t('Wchodzę do turnieju…') : t('Wchodzę do Strefy…')}</span></div>${c.errorHtml || ''}</section></div>`;
   }
+  c = { ...c, friends: c.friends || v.kind === 'friends' };
+  c.w = words(c.friends);
   if (!v.open) {
     // opening later today (the organiser's plan): the hour, and the screen changes by itself
     const soon = /^\d{2}:\d{2}$/.test(v.opensAt || '') ? v.opensAt : '';
@@ -71,15 +106,16 @@ export function renderVenue(v, c) {
   const side = v.cup && c.side !== 'table' ? 'cup' : 'table';
   return `
     <div class="ol-body vz-body">
-      <section class="vz-main" aria-label="${t('Strefa')}">
+      <section class="vz-main" aria-label="${c.w.place}">
         ${nickRow(v, c)}
         ${venueBlockHtml(c.block)}
         ${c.errorHtml || ''}
         ${c.note ? `<div class="vz-note" role="status">${icon('warn')}<span>${escapeHtml(c.note)}</span></div>` : ''}
-        ${championHtml(v)}
+        ${championHtml(v, c)}
         ${myTieHtml(v, c)}
         ${(v.incoming || []).map((ch) => incomingHtml(ch, c)).join('')}
         ${playCardHtml(v, c)}
+        ${c.friends ? tourCardHtml(v, c) : ''}
         ${c.juggleHtml || ''}
         ${peopleHtml(v, c)}
       </section>
@@ -92,8 +128,8 @@ export function renderVenue(v, c) {
               </div>`
             : ''
         }
-        ${side === 'cup' ? bracketHtml(v, c) : tableHtml(v)}
-        ${rulesHtml(v)}
+        ${side === 'cup' ? bracketHtml(v, c) : tableHtml(v, c)}
+        ${rulesHtml(v, c)}
       </aside>
     </div>`;
 }
@@ -106,27 +142,81 @@ function nickRow(v, c) {
         <input id="ol-nick-inp" class="ol-text-input${c.nickBad ? ' is-bad' : ''}" data-field="nick" maxlength="18" value="${escapeHtml(c.nick)}"
           placeholder="${t('Kibic R22')}" autocomplete="nickname" spellcheck="false"${c.nickBad ? ' aria-invalid="true"' : ''} />
       </label>
-      <div class="vz-code" title="${t('Pokaż ten kod obsłudze przy odbiorze nagrody')}">
+      ${
+        c.friends
+          ? `<div class="vz-code is-tour" title="${t('Podaj ten kod znajomym albo wyślij im link')}">
+        <span>${t('Kod turnieju')}</span><b>${escapeHtml(v.tour?.code || '-----')}</b>
+      </div>`
+          : `<div class="vz-code" title="${t('Pokaż ten kod obsłudze przy odbiorze nagrody')}">
         <span>${t('Twój kod')}</span><b>${escapeHtml(v.code || '----')}</b>
-      </div>
+      </div>`
+      }
     </div>
     <span class="ol-field-bad" data-ol-nick-bad${c.nickBad ? '' : ' hidden'}>${t('Ten nick jest obraźliwy. Rywal i ranking zobaczą:')} <b>„${t('Kibic R22')}”</b></span>`;
 }
 
-function championHtml(v) {
+/** TURNIEJ ZNAJOMYCH: the code and its link, when the cup starts, the owner's controls, the way out. */
+function tourCardHtml(v, c) {
+  const tr = v.tour || {};
+  const owner = Boolean(tr.owner);
+  const league = v.phase === 'league';
+  let when;
+  if (!league) when = v.phase === 'cup' ? t('Tabela zamknięta, trwa puchar.') : t('Puchar rozstrzygnięty. Gratulacje dla mistrza!');
+  else if (tr.cupShort) when = t('Czas na puchar! Wylosujemy go, gdy dwie osoby rozegrają po {min} mecze do tabeli.', { min: v.rules?.min || 3 });
+  else if (tr.cupWait) when = t('Za chwilę losowanie pucharu: czekamy, aż skończą się trwające mecze do tabeli.');
+  else when = `${t('Puchar za')} <b class="vz-tour-left" data-vz-cup>${mmss(tr.cupLeftSec || 0)}</b>`;
+  const mins = (tr.cupMinutes || [30, 45, 60, 90, 120])
+    .map(
+      (m) =>
+        `<button type="button" class="pill-btn${tr.cupMin === m ? ' is-active' : ''}" data-action="v-tmin" data-val="${m}" aria-pressed="${tr.cupMin === m}">${m} ${t('min')}</button>`
+    )
+    .join('');
+  return `
+    <article class="vz-card vz-tour">
+      <span class="vz-play-ico">${icon('trophy')}</span>
+      <div class="vz-tour-copy">
+        <p class="vz-tour-when">${when}</p>
+        ${
+          !league
+            ? ''
+            : `<p class="vz-card-sub">${
+          owner
+            ? t('Ty organizujesz: ustaw, po ilu minutach od startu zaczyna się puchar, albo zacznij go wcześniej. Grasz razem ze wszystkimi.')
+            : t('Kiedy zaczyna się puchar, ustala {name}. Do pucharu wchodzi czwórka najlepszych z tabeli.', { name: `<b>${escapeHtml(tr.ownerName || t('Kibic R22'))}</b>` })
+        }</p>`
+        }
+        ${
+          owner && league
+            ? `<div class="vz-tour-set">
+                <span class="setting-label">${t('Puchar po')}</span>
+                <div class="pill-group">${mins}</div>
+              </div>`
+            : ''
+        }
+      </div>
+      <div class="vz-tour-act">
+        <button type="button" class="fx-btn${c.copied ? ' is-done' : ''}" data-action="v-tcopy">${icon(c.copied ? 'check' : 'globe')}<span>${c.copied ? t('Skopiowano') : t('Kopiuj link')}</span></button>
+        ${owner && league && !tr.cupWait && !tr.cupShort ? `<button type="button" class="fx-btn ol-btn-strong" data-action="v-tcup">${icon('trophy')}<span>${t('Zacznij puchar')}</span></button>` : ''}
+        ${owner ? `<button type="button" class="fx-btn" data-action="v-tend">${icon('close')}<span>${t('Zakończ turniej')}</span></button>` : ''}
+        <button type="button" class="fx-btn" data-action="v-leave">${icon('back')}<span>${t('Wyjdź z turnieju')}</span></button>
+      </div>
+    </article>`;
+}
+
+function championHtml(v, c) {
   const cup = v.cup;
   if (!cup?.champion) return '';
   return `
     <article class="vz-card vz-champ${cup.meChampion ? ' is-me' : ''}">
       <span class="vz-champ-cup">${icon('trophy')}</span>
       <div class="vz-champ-copy">
-        <span class="vz-kicker">${t('Mistrz Strefy')}</span>
+        <span class="vz-kicker">${c.w.champ}</span>
         <h2 class="vz-champ-name">${escapeHtml(cup.champion)}</h2>
         <p class="vz-champ-podium">
           ${cup.second ? `<span><i>2.</i>${escapeHtml(cup.second)}</span>` : ''}
           ${cup.third ? `<span><i>3.</i>${escapeHtml(cup.third)}</span>` : ''}
         </p>
-        ${cup.meChampion ? `<p class="vz-champ-claim">${t('Gratulacje! Pokaż obsłudze ten ekran i kod {code}.', { code: `<b>${escapeHtml(v.code)}</b>` })}</p>` : ''}
+        ${cup.meChampion && !c.friends ? `<p class="vz-champ-claim">${t('Gratulacje! Pokaż obsłudze ten ekran i kod {code}.', { code: `<b>${escapeHtml(v.code)}</b>` })}</p>` : ''}
       </div>
     </article>`;
 }
@@ -137,14 +227,14 @@ function myTieHtml(v, c) {
   const label = TIE_LABELS()[tie.id] || tie.id;
   let status;
   if (tie.status === 'play') status = `${icon('play')}<span>${t('Wchodzicie do meczu. Powodzenia!')}</span>`;
-  else if (tie.here) status = `${icon('check')}<span>${t('Rywal jest w Strefie. Za chwilę zaczynacie.')}</span>`;
+  else if (tie.here) status = `${icon('check')}<span>${c.w.here}</span>`;
   else {
     const left = tieLeft(v, c.receivedAt);
     status = `${icon('clock')}<span>${t('Czekam na rywala. Walkower za')} <b data-vz-left>${mmss(left ?? 0)}</b></span>`;
   }
   return `
     <article class="vz-card vz-tie is-${tie.id}">
-      <span class="vz-kicker">${t('Puchar Strefy')} · ${escapeHtml(label)}</span>
+      <span class="vz-kicker">${c.w.cup} · ${escapeHtml(label)}</span>
       <h2 class="vz-tie-vs"><span>${t('Ty')}</span><i>vs</i><span>${escapeHtml(tie.vs || t('Rywal'))}</span></h2>
       <p class="vz-tie-status">${status}</p>
       <p class="vz-card-sub">${t('Mecz pucharowy: 2 × 2 min, obaj gracie Wisłą, remis rozstrzygają karne. Bez rewanżu.')}</p>
@@ -176,7 +266,7 @@ function playCardHtml(v, c) {
       <div><h2 class="vz-card-title">${next?.vs ? t('{tie}: Ty vs {name}', { tie: escapeHtml(label), name: escapeHtml(next.vs) }) : t('Jesteś w pucharze!')}</h2>
       <p class="vz-card-sub">${
         next
-          ? t('Mecze pucharowe gramy po kolei. Twój jest następny: oglądaj bieżący mecz na dużym ekranie i nie zamykaj tej strony, wezwiemy Cię tutaj.')
+          ? c.w.nextCup
           : t('Czekaj na swój mecz. Gdy przyjdzie pora, wezwiemy Cię tutaj, nie zamykaj tej strony.')
       }</p></div>
     </article>`;
@@ -188,7 +278,7 @@ function playCardHtml(v, c) {
     const wait = v.full && me.waitPos ? t('Wszystkie boiska zajęte. Jesteś {n}. w kolejce, zagrasz, gdy skończy się jakiś mecz.', { n: me.waitPos }) : '';
     act = `<div class="ol-queue${wait ? ' is-full' : ''}">
       <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="ol-queue-txt">${wait ? escapeHtml(wait) : t('Szukam rywala w Strefie…')}</span>
+      <span class="ol-queue-txt">${wait ? escapeHtml(wait) : c.w.seeking}</span>
       <button type="button" class="fx-btn" data-action="v-cancel">${icon('close')}<span>${t('Anuluj')}</span></button>
     </div>`;
   } else if (me.out) {
@@ -216,7 +306,7 @@ function playCardHtml(v, c) {
         <h2 class="vz-card-title">${league ? t('Mecz do tabeli') : v.cupSoon ? t('Za chwilę losowanie pucharu') : t('Mecz towarzyski')}</h2>
         <p class="vz-card-sub">${
           league
-            ? t('Losujemy rywala spośród gości w Strefie. 2 × 2 min, obaj gracie Wisłą, remis rozstrzygają karne.')
+            ? c.w.league
             : v.cupSoon
               ? t('Kończą się ostatnie mecze do tabeli, potem losujemy pary pucharu. Nowe mecze są już towarzyskie.')
               : v.phase === 'cup'
@@ -243,9 +333,11 @@ function peopleHtml(v, c) {
       else if (p.st === 'queue') st = `<span class="vz-st is-queue">${t('szuka rywala')}</span>`;
       else st = `<span class="vz-st is-free">${p.cup ? t('w pucharze') : t('wolny')}</span>`;
       const call =
-        !p.me && p.st !== 'play' && p.st !== 'lobby' && !p.cup
-          ? `<button type="button" class="fx-btn vz-call" data-action="v-challenge" data-val="${escapeHtml(p.id)}" ${canCall ? '' : 'disabled'}>${icon('bolt')}<span>${t('Wyzwij')}</span></button>`
-          : '';
+        p.room && !me.inRoom // TURNIEJ ZNAJOMYCH: a friend's match is watched with its room's code
+          ? `<button type="button" class="fx-btn vz-call vz-watch" data-action="v-watch" data-val="${escapeHtml(p.room)}" ${c.connected ? '' : 'disabled'}>${icon('eye')}<span>${t('Oglądaj')}</span></button>`
+          : !p.me && p.st !== 'play' && p.st !== 'lobby' && !p.cup
+            ? `<button type="button" class="fx-btn vz-call" data-action="v-challenge" data-val="${escapeHtml(p.id)}" ${canCall ? '' : 'disabled'}>${icon('bolt')}<span>${t('Wyzwij')}</span></button>`
+            : '';
       return `<li class="vz-person${p.me ? ' is-me' : ''}">
         <span class="vz-person-name">${escapeHtml(p.name)}${p.me ? ` <i>${t('(Ty)')}</i>` : ''}${p.cup ? ` <span class="vz-cup-ico" title="${t('Gra w pucharze')}">${icon('trophy')}</span>` : ''}</span>
         ${st}${call}
@@ -254,18 +346,18 @@ function peopleHtml(v, c) {
     .join('');
   return `
     <section class="vz-card vz-people">
-      <header class="vz-head"><h3>${t('W Strefie')}</h3><b>${people.length}</b></header>
+      <header class="vz-head"><h3>${c.w.people}</h3><b>${people.length}</b></header>
       <ul class="vz-people-list">${rows}</ul>
       <p class="vz-foot">${t('„Wyzwij” to mecz towarzyski: nie liczy się do tabeli.')}</p>
     </section>`;
 }
 
-function tableHtml(v) {
+function tableHtml(v, c) {
   const rows = v.table || [];
   const cupSize = v.rules?.cup || 4;
   const min = v.rules?.min || 3;
   if (!rows.length) {
-    return `<section class="vz-card vz-table is-empty"><header class="vz-head"><h3>${t('Tabela wieczoru')}</h3></header>
+    return `<section class="vz-card vz-table is-empty"><header class="vz-head"><h3>${c.w.table}</h3></header>
       <p class="vz-foot">${t('Pierwszy mecz do tabeli jeszcze przed Wami. Kliknij „Szukam rywala”!')}</p></section>`;
   }
   let body = '';
@@ -290,7 +382,7 @@ function tableHtml(v) {
   }
   return `
     <section class="vz-card vz-table">
-      <header class="vz-head"><h3>${v.phase === 'league' ? t('Tabela wieczoru') : t('Tabela (zamknięta)')}</h3></header>
+      <header class="vz-head"><h3>${v.phase === 'league' ? c.w.table : t('Tabela (zamknięta)')}</h3></header>
       <div class="vz-trow is-head" aria-hidden="true"><span>#</span><span>${t('Gracz')}</span><span>${t('Forma')}</span><span>${t('M')}</span><span>${t('Bramki')}</span><span>${t('Pkt')}</span></div>
       <ol class="vz-tlist">${body}</ol>
     </section>`;
@@ -322,15 +414,18 @@ function bracketHtml(v, c) {
           : tie.status === 'done'
             ? `<span class="vz-bst">${tie.wo ? t('walkower') : tie.so ? t('po karnych') : t('koniec')}</span>`
             : `<span class="vz-bst">${t('czeka')}</span>`;
+    // TURNIEJ ZNAJOMYCH: the cup match being played is watched from here (not by its own players)
+    const mine = tie.a?.me || tie.b?.me;
+    const watch = tie.room && !mine ? `<button type="button" class="fx-btn vz-bwatch" data-action="v-watch" data-val="${escapeHtml(tie.room)}">${icon('eye')}<span>${t('Oglądaj')}</span></button>` : '';
     return `<article class="vz-bcard is-${tie.id} is-${tie.status}">
       <header><span>${escapeHtml(labels[tie.id] || tie.id)}</span>${st}</header>
-      ${side(tie.a, 'a')}${side(tie.b, 'b')}
+      ${side(tie.a, 'a')}${side(tie.b, 'b')}${watch}
     </article>`;
   };
   const semis = byId.sf1 || byId.sf2;
   return `
     <section class="vz-card vz-bracket${c.drawing ? ' is-drawing' : ''}">
-      <header class="vz-head"><h3>${t('Puchar Strefy')}</h3>${c.drawing ? `<b class="vz-draw-tag">${t('Losowanie!')}</b>` : ''}</header>
+      <header class="vz-head"><h3>${c.w.cup}</h3>${c.drawing ? `<b class="vz-draw-tag">${t('Losowanie!')}</b>` : ''}</header>
       <div class="vz-bgrid${semis ? '' : ' is-final-only'}">
         ${semis ? `<div class="vz-bcol"><span class="vz-bcol-h">${t('Półfinały')}</span>${card(byId.sf1)}${card(byId.sf2)}</div>` : ''}
         <div class="vz-bcol"><span class="vz-bcol-h">${t('Finał')}</span>${card(byId.final)}${byId.third ? card(byId.third) : ''}</div>
@@ -338,11 +433,11 @@ function bracketHtml(v, c) {
     </section>`;
 }
 
-function rulesHtml(v) {
+function rulesHtml(v, c) {
   const r = v.rules || { best: 6, min: 3, pair: 2, cup: 4 };
   return `
     <details class="vz-rules">
-      <summary>${icon('book')}<span>${t('Zasady wieczoru')}</span></summary>
+      <summary>${icon('book')}<span>${c.w.rules}</span></summary>
       <ul>
         <li>${t('Wygrana 3 pkt, wygrana po karnych 2 pkt, przegrana po karnych 1 pkt, porażka 0.')}</li>
         <li>${t('Liczy się {best} najlepszych wyników. Do pucharu trzeba rozegrać co najmniej {min} mecze.', { best: r.best, min: r.min })}</li>
@@ -350,8 +445,12 @@ function rulesHtml(v) {
         <li>${t('Walkower: kto wyszedł, ma porażkę, a zwycięzca nie dostaje punktów.')}</li>
         <li>${t('Przy równej liczbie punktów decydują: mecz bezpośredni, różnica bramek, więcej goli, kto pierwszy zdobył punkty.')}</li>
         <li>${t('Puchar: czwórka najlepszych, pary półfinałów losowane, potem mecz o 3. miejsce i finał, jeden mecz po drugim. Kto nie stawi się w 3 minuty, przegrywa walkowerem.')}</li>
-        <li>${t('Gramy tylko na telefonie, dotykiem. Z podłączonym kontrolerem nie można grać.')}</li>
-        <li>${t('Nagrodę odbiera się osobiście: pokaż obsłudze nick i swój kod.')}</li>
+        ${
+          c.friends
+            ? `<li>${t('Puchar zaczyna się o czasie ustawionym przez organizatora. Trwające mecze do tabeli są jeszcze dokończone.')}</li>`
+            : `<li>${t('Gramy tylko na telefonie, dotykiem. Z podłączonym kontrolerem nie można grać.')}</li>
+        <li>${t('Nagrodę odbiera się osobiście: pokaż obsłudze nick i swój kod.')}</li>`
+        }
       </ul>
     </details>`;
 }
