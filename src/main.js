@@ -1895,20 +1895,21 @@ async function bootstrap() {
       input: engine.input,
       onPause: togglePause,
       onCamera: cycleCamera,
-      // goal sequence: cieszynka pick (S / D / A on the touch buttons), then PODANIE skips it / the replay
+      // goal sequence: cieszynka pick (S / D / A on the touch buttons). The cieszynka, the replay and the VAR
+      // review carry their own POMIŃ button (the cieszynka and the replay also skip on a tap anywhere, above
+      // the touch layer), so the touch buttons step aside instead of showing a second POMIŃ under it
       getSequence: () => {
-        // replay: skippable while it plays; blank under the closing wipe; the 'reveal' tail is live play
+        // replay: no buttons while it plays and under the closing wipe; the 'reveal' tail is live play
         const duelSeq = duels?.touchSequence || onlineDuels?.touchSequence; // SAM NA SAM picks / RATUNEK NA LINII
         if (duelSeq) return duelSeq;
         if (appMode === 'comeback' && comeback?.qteOn) return 'lob'; // POWROTY: Jeremy's lob (STRZAŁ + the stick)
         if (scuffle?.choosing || onlineScuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
-        if (varReview?.skippable || onlineVar?.skippable) return 'skip'; // VAR review: PODANIE skips it
+        if (varReview?.skippable || onlineVar?.skippable) return 'wait'; // VAR review: its own POMIŃ
         const rp = replay?.phase;
-        if (rp === 'in' || rp === 'play') return 'skip';
-        if (rp === 'out') return 'wait';
+        if (rp === 'in' || rp === 'play' || rp === 'out') return 'wait';
         const c = celebrations?.getStatus?.();
         if (!c?.active) return null;
-        return c.choosing ? 'pick' : c.celebration ? 'skip' : 'wait';
+        return c.choosing ? 'pick' : 'wait';
       },
     });
 

@@ -38,9 +38,9 @@ const LABELS = {
   'sp-free_kick': { shoot: t('Strzał'), pass: t('Krótko'), through: t('◀ Podkręć'), lob: t('Wrzutka'), sprint: t('Podkręć ▶'), skill: '', finesse: '' },
   'sp-free_kick_quick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '' },
   // goal sequence (celebrations.js / replay.js): the human side picks a cieszynka with the same buttons
-  // as the keyboard (S = pass, D = shoot, A = lob); once it plays, PODANIE skips it / the replay
+  // as the keyboard (S = pass, D = shoot, A = lob); once it plays (and in the replay / VAR review) the
+  // buttons hide: those layers have their own POMIŃ button and take the tap
   'seq-pick': { shoot: t('Samolot'), pass: t('Ślizg'), through: '', lob: t('Całus'), sprint: '', skill: '', finesse: '' },
-  'seq-skip': { shoot: '', pass: t('Pomiń'), through: '', lob: '', sprint: '', skill: '', finesse: '' },
   'seq-wait': { shoot: '', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
   // post-foul scuffle (scuffle.js, RYTMICZNA PRZEPYCHANKA): HOLD PODANIE to calm it down, tap STRZAŁ on
   // the beat to shove a rival (a card)
@@ -88,7 +88,7 @@ export class TouchControls {
    * @param {import('./controls.js').InputController} opts.input  shared input controller (engine.input)
    * @param {() => void} [opts.onPause]   opens the existing pause menu
    * @param {() => void} [opts.onCamera]  cycles the match camera
-   * @param {() => ('pick' | 'skip' | 'wait' | null)} [opts.getSequence]  goal celebration / replay state
+   * @param {() => (string | null)} [opts.getSequence]  goal celebration / replay / duel state ('pick', 'wait', ...)
    * @param {HTMLElement} [opts.parent]
    */
   constructor({ input, onPause = null, onCamera = null, getSequence = null, parent = document.body } = {}) {
