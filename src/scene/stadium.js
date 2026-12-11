@@ -1695,6 +1695,71 @@ export class NightStadium {
     this.sbLastKey = '';
   }
 
+  /**
+   * KAMERA KIBICA (scene/fanCam.js): the hung scoreboards show the fan cam picture. frame: { picture (canvas),
+   * caption, seq (a new picture), t (s into the shot) } | null (back to the score).
+   */
+  setFanCam(frame) {
+    this.fanCamBoard = frame || null;
+    this.sbLastKey = '';
+  }
+
+  _drawFanCamBoard() {
+    const f = this.fanCamBoard;
+    const blink = Math.floor((f.t || 0) * 2.5) % 2 === 0;
+    const key = `fancam:${f.seq}:${blink ? 1 : 0}`;
+    if (key === this.sbLastKey) return;
+    this.sbLastKey = key;
+    const ctx = this.sbCtx;
+    const W = this.sbCanvas.width;
+    const H = this.sbCanvas.height;
+    ctx.fillStyle = '#070c16';
+    ctx.fillRect(0, 0, W, H);
+    // the Wisła tri-colour strip, as on the score
+    ctx.fillStyle = '#c8102e';
+    ctx.fillRect(0, 0, W / 3, 18);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(W / 3, 0, W / 3, 18);
+    ctx.fillStyle = '#0a4bc4';
+    ctx.fillRect((W * 2) / 3, 0, W / 3, 18);
+    // header: a blinking REC dot + KAMERA KIBICA
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.font = 'italic 900 40px "Arial Black", Impact, sans-serif';
+    const title = t('KAMERA KIBICA');
+    const tw = Math.min(W - 90, ctx.measureText(title).width);
+    const dotX = W / 2 - tw / 2 - 26;
+    if (blink) {
+      ctx.fillStyle = '#ff2d3a';
+      ctx.beginPath();
+      ctx.arc(dotX, 50, 11, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(title, W / 2 + 6, 51, W - 90);
+    // the picture (16:9), framed
+    const px = 16;
+    const py = 80;
+    const pw = W - 32;
+    const ph = Math.round((pw * 9) / 16);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(f.picture, px, py, pw, ph);
+    // LED rows over the picture
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    for (let y = py; y < py + ph; y += 4) ctx.fillRect(px, y, pw, 1);
+    ctx.strokeStyle = '#ffd24c';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(px - 2, py - 2, pw + 4, ph + 4);
+    // the caption belt under it
+    const by = py + ph + 10;
+    ctx.fillStyle = '#c8102e';
+    ctx.fillRect(px - 2, by, pw + 4, H - by - 10);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 34px "Arial Black", Arial, sans-serif';
+    ctx.fillText(f.caption || '', W / 2, by + (H - by - 10) / 2 + 2, pw - 20);
+    this.sbTexture.needsUpdate = true;
+  }
+
   _drawVarBoard() {
     const vb = this.varBoard;
     const age = this.elapsed - vb.t0;
@@ -1748,6 +1813,10 @@ export class NightStadium {
   updateScoreboard(score = { red: 0, blue: 0 }, clockSec = 0, half = 1, goalFlashTeam = null, stoppageSec = 0) {
     if (this.varBoard) {
       this._drawVarBoard();
+      return;
+    }
+    if (this.fanCamBoard) {
+      this._drawFanCamBoard();
       return;
     }
     const r = score?.red ?? 0;

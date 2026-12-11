@@ -290,10 +290,14 @@
   }
 }
 
-/* Broadcast close-up: tuck the live-play HUD (player card, minimap, control hints) away */
+/* Broadcast close-up: tuck the live-play HUD (player card, minimap, control hints) away; the same for the
+   half-time KAMERA KIBICA shot of the scoreboard (scene/fanCam.js) */
 body.celeb-on .hud-player-card,
 body.celeb-on .hud-minimap-wrap,
-body.celeb-on .hud-controls-hint {
+body.celeb-on .hud-controls-hint,
+body.fancam-on .hud-player-card,
+body.fancam-on .hud-minimap-wrap,
+body.fancam-on .hud-controls-hint {
   opacity: 0 !important;
   transition: opacity 0.3s ease;
 }

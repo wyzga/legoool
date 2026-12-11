@@ -26,6 +26,7 @@ import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { PlayCues } from './playCues.js';
 import { BallContactDirector, VolleyRing } from './ballContact.js';
 import { BodyLanguage } from './bodyLanguage.js';
+import { FanCam } from './fanCam.js';
 
 // phases in which the men can pick up dirt (game/kitDirt.js): play, and the restarts a foul / fall leads into
 const LIVE_DIRT_PHASES = new Set(['playing', 'set_piece', 'kickoff']);
@@ -208,6 +209,8 @@ export class LegoNightWorld {
       // the wet pitch mirrors the boards, the lamps, the ball and (top level) the players: pitchReflection.js
       this.pitchReflection = new PitchReflection(this.renderer, { halfFloat: Boolean(this.postfx?.supported) });
     }
+    // KAMERA KIBICA: the hung scoreboard shows a fan in the stands at the half-time whistle (fanCam.js)
+    this.fanCam = new FanCam({ renderer: this.renderer, scene: this.scene, stadium: this.stadium, cameraController: this.cameraController });
     this.dayLight.attach();
     this.weather.prewarm(this.renderer, this.cameraController.camera);
     this._render(0.016);
@@ -596,6 +599,7 @@ export class LegoNightWorld {
     this.stadium.cornerFlags?.update(step, this.weather?.look?.wind || null, this.draftMode ? null : matchState);
 
     this._updateFullTimeCam(this.draftMode ? null : matchState, realStep);
+    this.fanCam?.update(this.draftMode ? null : matchState, realStep, { hidden: Boolean(this.hideDecor) });
     this.cameraController.update(this.draftMode ? null : matchState, realStep);
     if (this._kickoffSmoke === 'armed' && this.elapsed - this._kickoffSmokeAt > 10) this._lightKickoffSmoke(); // no kick event came
     this.pyro.update(step, this.cameraController.camera);
@@ -650,6 +654,8 @@ export class LegoNightWorld {
     camera.updateMatrixWorld();
     this._syncCutaway(camera);
     this._syncFigureLod(camera);
+    // KAMERA KIBICA: its own small picture first (it re-classifies the crowd for its camera)
+    if (this.fanCam?.frameDue) this.fanCam.renderFrame();
     // crowd: view culling + near/far LOD against this frame's camera
     this.stadium?.crowd?.prepareRender(camera, this.renderer.domElement.height);
     this.pitchMarks?.flush();
@@ -1157,6 +1163,7 @@ export class LegoNightWorld {
     this.pitchMarks?.dispose();
     this.controlMarker?.dispose();
     this.pitchReflection?.dispose();
+    this.fanCam?.dispose();
     this.dayLight?.dispose();
     this.pyro?.dispose();
     this.lightShow?.dispose();

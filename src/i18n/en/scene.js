@@ -38,6 +38,11 @@ export default {
   BRAK: 'NO',
   'RZUTU KARNEGO': 'PENALTY',
   SYMULACJA: 'DIVE',
+  // fanCam.js: KAMERA KIBICA on the hung scoreboard at half-time
+  'KAMERA KIBICA': 'FAN CAM',
+  'POZDRAWIAMY SEKTOR C!': 'HELLO, SECTOR C!',
+  'SZALIK W GÓRĘ!': 'SCARVES UP!',
+  'POMACHAJ DO KAMERY!': 'WAVE TO THE CAMERA!',
 
   // stadium.js: scoreboard header
   'DOGRYWKA {n}': 'EXTRA TIME {n}',

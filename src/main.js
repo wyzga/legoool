@@ -1908,6 +1908,7 @@ async function bootstrap() {
         if (appMode === 'comeback' && comeback?.qteOn) return 'lob'; // POWROTY: Jeremy's lob (STRZAŁ + the stick)
         if (scuffle?.choosing || onlineScuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
         if (varReview?.skippable || onlineVar?.skippable) return 'wait'; // VAR review: its own POMIŃ
+        if (world?.fanCam?.active) return 'wait'; // KAMERA KIBICA (half-time shot of the scoreboard)
         const rp = replay?.phase;
         if (rp === 'in' || rp === 'play' || rp === 'out') return 'wait';
         const c = celebrations?.getStatus?.();
