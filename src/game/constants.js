@@ -270,6 +270,16 @@ export const GK_TUNING = Object.freeze({
   BLOCK_RADIUS: 0.6, // set "spread" stance when ball comes straight at him
   BLOCK_REACH: 0.7, // |dz| at the keeper plane he can cover without diving
   BLOCK_SHUFFLE_SPEED: 6.5,
+  // Chip / lob over him (ai.js): the ball passes his plane above LOB_REACH_Y and drops under the bar behind him;
+  // no dive under it, he backpedals (speed lerp by rating, accel cap) to where it comes down into reach and
+  // saves there in the last LOB_SAVE_T s; reading the loop roots him for LOB_READ_DELAY * (1.25 - 0.5 * rating) s
+  LOB_READ_DELAY: 0.2,
+  LOB_REACH_Y: 2.75,
+  LOB_MAX_HSPEED: 21, // a looping ball (chips fly ~8-17 u/s); a drive is faster and gets the dive
+  LOB_BACK_SPEED_MIN: 4.0,
+  LOB_BACK_SPEED_MAX: 5.0,
+  LOB_BACK_ACCEL: 14,
+  LOB_SAVE_T: 0.3,
   // Handling: catch chance falls between these shot speeds (u/s)
   CATCH_SPEED_EASY: 24,
   CATCH_SPEED_HARD: 40,

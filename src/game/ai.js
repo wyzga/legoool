@@ -703,6 +703,7 @@ export function resetGoalkeeperState(p) {
   p.gkSupportT = 0;
   p.gkRecoverT = 0;
   p.gkRushT = 0;
+  p.gkLobKey = null;
   p.gkHoldSpot = null;
   clearSaveState(p);
 }
@@ -1098,6 +1099,59 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     const readZ = cross.z + gk.gkReadErr;
     const dz = readZ - gk.pos.z;
     const tLeft = Math.max(0.05, cross.t);
+
+    // CHIP / LOB OVER HIM: the ball passes his plane out of reach and drops under the bar behind him. A dive
+    // there only puts him on the grass under it (the chip that went in nine times out of ten): he backpedals
+    // to the first plane where the drop comes into reach and saves there (block / dive below) in the last moment.
+    // (a looping ball, falling between him and the line: not a high drive that is still rising, he dives at that)
+    if (
+      gk.gkLobKey !== gk.gkThreatKey &&
+      cross.y > T.LOB_REACH_Y &&
+      threat.y < PITCH.GOAL_HEIGHT + 0.4 &&
+      threat.y < cross.y - 0.4 &&
+      Math.hypot(ball.vel.x, ball.vel.z) < T.LOB_MAX_HSPEED
+    ) {
+      gk.gkLobKey = gk.gkThreatKey;
+      // reading the loop over him takes a beat (the better the keeper, the shorter): rooted, then the backpedal
+      const read = T.LOB_READ_DELAY * (1.25 - 0.5 * norm);
+      if (read > 0.01) {
+        gk.gkReactTimer = read;
+        return;
+      }
+    }
+    if (gk.gkLobKey === gk.gkThreatKey && (cross.y > T.LOB_REACH_Y || tLeft > T.LOB_SAVE_T)) {
+      const lineX = goalX + fwdX * 0.35;
+      let tx = lineX;
+      let tz = threat.z;
+      for (let k = 0; k <= 8; k++) {
+        const px = gk.pos.x + (lineX - gk.pos.x) * (k / 8);
+        const c = k === 0 ? cross : predictBallCrossing(ball, px, 1.9, { curveScale });
+        if (c && c.y <= T.LOB_REACH_Y) {
+          tx = px;
+          tz = c.z;
+          break;
+        }
+      }
+      tz += gk.gkReadErr;
+      const spd = T.LOB_BACK_SPEED_MIN + (T.LOB_BACK_SPEED_MAX - T.LOB_BACK_SPEED_MIN) * norm;
+      const wx = tx - gk.pos.x;
+      const wz = tz - gk.pos.z;
+      const wd = Math.hypot(wx, wz);
+      const v = Math.min(spd, wd * 5);
+      const dvx = (wd > 1e-3 ? (wx / wd) * v : 0) - gk.vel.x;
+      const dvz = (wd > 1e-3 ? (wz / wd) * v : 0) - gk.vel.z;
+      const dl = Math.hypot(dvx, dvz);
+      const sc = dl > T.LOB_BACK_ACCEL * dt ? (T.LOB_BACK_ACCEL * dt) / dl : 1;
+      gk.vel.x += dvx * sc;
+      gk.vel.z += dvz * sc;
+      gk.pos.x += gk.vel.x * dt;
+      gk.pos.z = keeperBand(gk.pos.z + gk.vel.z * dt, gk.pos.z, -PITCH.GOAL_HALF_WIDTH - 0.6, PITCH.GOAL_HALF_WIDTH + 0.6);
+      gk.speed = Math.hypot(gk.vel.x, gk.vel.z);
+      gk.yaw = lerpAngle(gk.yaw, yawFromDir(ball.pos.x - gk.pos.x, ball.pos.z - gk.pos.z, gk.yaw), 1 - Math.exp(-12 * dt));
+      gk.animState = gk.speed > 0.8 ? 'run' : 'idle';
+      gk.gkPose = 'set';
+      return;
+    }
 
     // a slow lob / chip dropping onto me (still within a stretch of the arms): stand tall and claim it
     const loopingAtMe = cross.y < T.STAND_TOP + 0.9 && Math.hypot(ball.vel.x, ball.vel.z) < 22;
