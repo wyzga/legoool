@@ -75,7 +75,7 @@ export function jopData(roster = [], red = [], blue = []) {
   };
 }
 
-/** The visitors' coach: another roster face, greying short hair and a short beard. */
+/** The visitors' coach: another roster face (light skin, whoever's face it is), greying short hair, a short beard. */
 export function rivalCoachData(roster = [], red = [], blue = []) {
   const used = new Set([...(red || []), ...(blue || [])].map((p) => p?.slug).filter(Boolean));
   const pool = (roster || []).filter((p) => p && !used.has(p.slug) && p.pos !== 'Bramkarze');
@@ -85,6 +85,8 @@ export function rivalCoachData(roster = [], red = [], blue = []) {
     display: 'Trener',
     surname: '',
     num: '',
+    skin: 'light_nougat',
+    skinHex: '#EFC39A',
     hairStyle: 'side_part_swept',
     hairHex: '#77706A',
     beard: 'short_beard',
