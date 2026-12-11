@@ -5,7 +5,8 @@
 //   - OD TYŁU!: a yellow-card badge over our controlled defender while a slide now would go through the
 //     carrier from behind (slideRiskFromBehind, src/game/foulRisk.js; the control ring turns orange too);
 //   - PUŚĆ!: a short pop over the player who let the pass run through his legs (the 'dummy' event,
-//     src/game/letItRun.js), for both sides (flashDummy, from world.handleBrickFxEvent).
+//     src/game/letItRun.js), for both sides (flashDummy, from world.handleBrickFxEvent);
+//   - the KLEPKA run arrow: faint green chevrons on the turf ahead of that runner, along his run.
 // Square badges (canvas sprites), hidden in replays / cinematics with the rest of the decor (world.hideDecor).
 import * as THREE from 'three';
 import { slideRiskFromBehind } from '../game/foulRisk.js';
@@ -116,6 +117,63 @@ function dummyTexture() {
   );
 }
 
+// KLEPKA run arrow: a faint green arrow on the turf ahead of the runner, along his run (the direction is
+// read off his figure's own movement, so it needs nothing new in the snapshot and works online as well)
+export const RUN_ARROW = Object.freeze({
+  LEN: 3.4, // m, along the run
+  WIDTH: 1.25, // m
+  START: 0.8, // m ahead of his feet
+  Y: 0.06, // over the studs (as the switch-hint ring)
+  OPACITY: 0.62,
+  FADE_IN: 7, // 1/s
+  FADE_OUT: 5,
+  DIR_SMOOTH: 9, // 1/s: how fast the arrow swings to his running direction
+  MOVING: 1.2, // m/s: slower than this he has arrived: the arrow keeps its direction and dims...
+  IDLE: 0.4, // ...to this share
+});
+
+/** Three chevrons pointing to the top of the canvas, the nearest faintest. */
+function runArrowTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 128;
+  cv.height = 352;
+  const g = cv.getContext('2d');
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const tipY = 30 + i * 108; // i = 0: the far chevron (top), the brightest
+    g.strokeStyle = `rgba(125, 255, 164, ${1 - i * 0.3})`;
+    g.lineWidth = 22;
+    g.beginPath();
+    g.moveTo(18, tipY + 62);
+    g.lineTo(64, tipY);
+    g.lineTo(110, tipY + 62);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makeRunArrow() {
+  const A = RUN_ARROW;
+  const geo = new THREE.PlaneGeometry(A.WIDTH, A.LEN);
+  geo.translate(0, A.LEN / 2, 0); // base at the origin, the tip (canvas top) along local +Y...
+  geo.rotateX(-Math.PI / 2); // ...flat on the turf: the tip along -Z
+  const mat = new THREE.MeshBasicMaterial({
+    map: runArrowTexture(),
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 3;
+  mesh.visible = false;
+  return mesh;
+}
+
 const DUMMY_SEC = 1.0; // the PUŚĆ! pop: on screen this long, popping in over the first POP_SEC
 const POP_SEC = 0.14;
 
@@ -138,7 +196,9 @@ export class PlayCues {
     this.behind = makeSprite(behindTexture(), 0.62);
     this.dummy = makeSprite(dummyTexture(), 0.62);
     this.dummyScale = this.dummy.scale.clone();
-    this.group.add(this.klepka, this.behind, this.dummy);
+    this.runArrow = makeRunArrow();
+    this.group.add(this.klepka, this.behind, this.dummy, this.runArrow);
+    this._arrow = { id: null, k: 0, dirX: 0, dirZ: 1, lastX: 0, lastZ: 0, velX: 0, velZ: 0, last: null };
     this._dummy = null; // { id, t } while the PUŚĆ! pop shows
     this.risk = null; // last slideRiskFromBehind() result (world passes it to the controlled player's ring)
   }
@@ -157,10 +217,75 @@ export class PlayCues {
     }
     // the hint is for the man on (or about to be on) the ball: not after he lost it
     const onBall = ctrl && (ctrl.hasBall || state.ball?.passTargetId === ctrl.id);
-    this._place(this.klepka, !hidden && runner && onBall ? findVisual(runner) : null, elapsed, 5);
+    const runnerVis = !hidden && runner && onBall ? findVisual(runner) : null;
+    if (hidden) this._arrow.k = 0; // a replay / cinematic: gone at once, no fade
+    this._place(this.klepka, runnerVis, elapsed, 5);
+    this._updateRunArrow(runnerVis?.root ? runner.id : null, runnerVis, elapsed, Boolean(state?.paused));
     const def = this.risk ? state.players.find((p) => p.id === this.risk.defenderId) : null;
     this._place(this.behind, !hidden && def ? findVisual(def) : null, elapsed, 9);
     this._updateDummy(state, findVisual, hidden);
+  }
+
+  /**
+   * The KLEPKA run arrow under the runner (id / visual; null = none: it fades out where it was). Follows his
+   * figure: the arrow turns with his actual run, smoothed, and his facing while he barely moves.
+   */
+  _updateRunArrow(id, visual, elapsed, paused) {
+    const A = RUN_ARROW;
+    const a = this._arrow;
+    const mesh = this.runArrow;
+    const dt = a.last == null ? 0 : Math.min(0.1, Math.max(0, elapsed - a.last));
+    a.last = elapsed;
+    const root = visual?.root;
+    if (root && id !== a.id) {
+      // a new run: start from his facing, the movement takes over
+      a.id = id;
+      if (a.k <= 0) a.k = 0;
+      a.lastX = root.position.x;
+      a.lastZ = root.position.z;
+      a.velX = 0;
+      a.velZ = 0;
+      const yaw = Number.isFinite(visual.curYaw) ? visual.curYaw : 0;
+      a.dirX = Math.sin(yaw);
+      a.dirZ = Math.cos(yaw);
+    }
+    if (root) {
+      if (dt > 0 && !paused) {
+        const vx = (root.position.x - a.lastX) / dt;
+        const vz = (root.position.z - a.lastZ) / dt;
+        const s = 1 - Math.exp(-12 * dt);
+        a.velX += (vx - a.velX) * s;
+        a.velZ += (vz - a.velZ) * s;
+      }
+      a.lastX = root.position.x;
+      a.lastZ = root.position.z;
+      const sp = Math.hypot(a.velX, a.velZ);
+      // running: the arrow follows his run; arrived and waiting (or turning back to face the ball): it keeps
+      // the last run direction and dims
+      const moving = sp > A.MOVING;
+      if (moving) {
+        const s = 1 - Math.exp(-A.DIR_SMOOTH * dt);
+        a.dirX += (a.velX / sp - a.dirX) * s;
+        a.dirZ += (a.velZ / sp - a.dirZ) * s;
+        const l = Math.hypot(a.dirX, a.dirZ) || 1;
+        a.dirX /= l;
+        a.dirZ /= l;
+      }
+      const target = moving ? 1 : A.IDLE;
+      a.k = a.k < target ? Math.min(target, a.k + A.FADE_IN * dt) : Math.max(target, a.k - A.FADE_OUT * dt);
+    } else {
+      a.k = Math.max(0, a.k - A.FADE_OUT * dt);
+      if (a.k <= 0) a.id = null;
+    }
+    if (a.k <= 0 || a.id == null) {
+      mesh.visible = false;
+      return;
+    }
+    mesh.visible = true;
+    mesh.material.opacity = A.OPACITY * a.k * (0.85 + 0.15 * Math.sin(elapsed * 6));
+    mesh.position.set(a.lastX + a.dirX * A.START, A.Y, a.lastZ + a.dirZ * A.START);
+    // the tip lies along local -Z: turn it onto (dirX, dirZ)
+    mesh.rotation.y = Math.atan2(a.dirX, a.dirZ) + Math.PI;
   }
 
   /** PUŚĆ! (game/letItRun.js): pop the badge over the player who let the ball through his legs. */
@@ -216,6 +341,9 @@ export class PlayCues {
       s.material.map?.dispose();
       s.material.dispose();
     }
+    this.runArrow.geometry.dispose();
+    this.runArrow.material.map?.dispose();
+    this.runArrow.material.dispose();
     this.group.removeFromParent();
   }
 }

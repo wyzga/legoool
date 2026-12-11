@@ -1166,6 +1166,15 @@ const CUES = {
     o[L ? 'elbL' : 'elbR'] = 0.18;
     o.head = clampN(c.rel, -1.0, 1.0);
   },
+  // KLEPKA: the give-and-go runner's hand up on his sprint, "back to me!"; up and out to the side, so it
+  // still reads from the high match cameras (straight up it hides behind his head)
+  klepka(c, o) {
+    const L = c.side > 0;
+    o[L ? 'armL' : 'armR'] = -3.3 + Math.sin(c.t * 7) * 0.06; // past vertical: the sprint leans him forward
+    o[L ? 'sprL' : 'sprR'] = L ? 0.55 : -0.55;
+    o[L ? 'elbL' : 'elbR'] = 0.12;
+    o.head = clampN(c.rel, -0.9, 0.9);
+  },
   // arm out at a point: "run there" / "he's free"
   point(c, o) {
     const L = c.rel >= 0;
@@ -3180,6 +3189,14 @@ export class LegoPlayerVisual {
       seed: this._seed,
     };
     return true;
+  }
+
+  /** Ends the running cue of this kind early (fading out over its usual last 0.3 s). */
+  endCue(kind) {
+    const c = this._cue;
+    if (!c || c.kind !== kind) return;
+    if (c.t < 0) this._cue = null;
+    else c.dur = Math.min(c.dur, c.t + 0.3);
   }
 
   /** The cue running now (kind) or null. */

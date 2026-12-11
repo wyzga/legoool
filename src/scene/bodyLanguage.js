@@ -3,6 +3,7 @@
 //
 //   - a free team-mate raises a hand for the ball (the human's pass target first: it shows who is free)
 //   - a through ball: the passer points where the run should go
+//   - KLEPKA (give-and-go): the runner's hand stays up on his run until the return comes or the run ends
 //   - foul: the fouled side appeals with both arms, the fouler shows his palms
 //   - won ball / interception / save: a team-mate claps; the dispossessed man throws his arms out
 //   - corner / free kick: arms out into the man beside you in the box, the keeper organises his wall
@@ -29,10 +30,12 @@ const T = {
   SHOULDER_PASS_MIN: 10, // a pass at least this long: the receiver looks over his shoulder
   SHOULDER_CHANCE: 0.5,
   JOSTLE_DIST: 1.8,
+  KLEPKA_DELAY: 0.12, // s after the pass: the hand goes up as he sets off
+  KLEPKA_MAX_SEC: 3.2, // the longest it stays up (the run ends it sooner: ONE_TWO_TUNING.RUN_SEC 2.6 s + a rolling pass)
 };
 
 // a cue only replaces one of lower or equal weight
-const PRIORITY = { rest: 1, jostle: 1, call: 2, clap: 2, organize: 2, point: 3, shrug: 3, appeal: 4, innocent: 4 };
+const PRIORITY = { rest: 1, jostle: 1, call: 2, clap: 2, organize: 2, point: 3, shrug: 3, klepka: 3, appeal: 4, innocent: 4 };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const wrap = (a) => {
@@ -58,6 +61,7 @@ export class BodyLanguage {
     this.prevPassTarget = null;
     this.restWanted = new Map(); // id -> 'knees' | 'hips' while the stoppage lasts
     this.organizeAt = -99;
+    this.klepkaOn = new Map(); // id -> the team-mate he makes a KLEPKA run for (the hand is up)
   }
 
   /** Match events (offline engine or online server): queued, read with the positions of the next update. */
@@ -125,11 +129,41 @@ export class BodyLanguage {
     }
     this.prevPassTarget = pt;
 
+    this._klepkaRuns(byId, visualOf, phase);
+
     this.evalT -= dt;
     if (this.evalT > 0) return;
     this.evalT = T.EVAL_SEC;
     if (phase === 'playing') this._openPlay(match, byId, visualOf);
     else if (phase === 'set_piece') this._setPiece(match, byId, visualOf);
+  }
+
+  /**
+   * KLEPKA (the give-and-go, players[].oneTwoFor in the snapshot, both teams): the runner puts a hand up
+   * the moment he sets off and keeps it up while the run is on, looking back at the man with the ball;
+   * it comes down when the run ends (the return played, the run over, the ball lost).
+   */
+  _klepkaRuns(byId, visualOf, phase) {
+    const now = new Map();
+    if (phase === 'playing') {
+      for (const p of byId.values()) if (p.oneTwoFor != null && !p.hasBall && !p.isGK) now.set(p.id, p.oneTwoFor);
+    }
+    for (const [id, forId] of now) {
+      if (this.klepkaOn.get(id) === forId) continue;
+      const v = visualOf(id);
+      const mate = byId.get(forId);
+      const p = byId.get(id);
+      if (!v || !mate || !p) continue;
+      // the hand on the side of the team-mate he runs for
+      const rel = wrap(Math.atan2(mate.pos.x - p.pos.x, mate.pos.z - p.pos.z) - (v.curYaw ?? p.yaw ?? 0));
+      this._cue(v, id, 'klepka', { dur: T.KLEPKA_MAX_SEC, delay: T.KLEPKA_DELAY, side: rel >= 0 ? 1 : -1, tx: mate.pos.x, tz: mate.pos.z });
+      this.klepkaOn.set(id, forId);
+    }
+    for (const id of this.klepkaOn.keys()) {
+      if (now.has(id)) continue;
+      visualOf(id)?.endCue?.('klepka');
+      this.klepkaOn.delete(id);
+    }
   }
 
   _cue(v, id, kind, opts) {
