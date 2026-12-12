@@ -32,7 +32,6 @@
   background: rgba(10, 31, 68, 0.92);
   color: var(--white);
   cursor: pointer;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
 }
 
 .oemo-toggle:hover,

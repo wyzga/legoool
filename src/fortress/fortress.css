@@ -11,7 +11,7 @@
   /* a static backdrop in the start menu's style (no live 3D stadium behind Twierdza), as in the draft:
      brick studs over the navy-to-blue glow, a floodlight top left, a faint red and white sash */
   background:
-    linear-gradient(115deg, transparent 0 58%, rgba(200, 16, 46, 0.16) 58% 63%, rgba(255, 255, 255, 0.07) 63% 64.2%, transparent 64.2%),
+    linear-gradient(90deg, transparent 0 58%, rgba(200, 16, 46, 0.16) 58% 63%, rgba(255, 255, 255, 0.07) 63% 64.2%, transparent 64.2%),
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.045) 0 30%, rgba(0, 0, 0, 0.14) 34%, transparent 38%) 0 0 / 30px 30px,
     radial-gradient(48% 60% at 8% -6%, rgba(226, 236, 255, 0.22) 0%, rgba(120, 160, 255, 0.08) 40%, transparent 70%),
     radial-gradient(70% 90% at 80% 34%, rgba(64, 120, 255, 0.4) 0%, rgba(64, 120, 255, 0) 62%),
@@ -435,7 +435,7 @@
   width: 7px;
   height: 7px;
   background: rgba(255, 255, 255, 0.18);
-  transform: skewX(-12deg);
+  transform: none;
 }
 
 .fx-dots i.is-on {
@@ -958,7 +958,6 @@
   text-transform: uppercase;
   color: var(--text-2);
   white-space: nowrap;
-  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 100%, 0 100%);
 }
 
 .sb-fortress-tag .ico {
@@ -1312,7 +1311,6 @@
     height: 28px;
     padding: 0 8px 0 6px;
     font-size: 10px;
-    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 100%, 0 100%);
   }
 }
 

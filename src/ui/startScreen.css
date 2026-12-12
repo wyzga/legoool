@@ -86,7 +86,7 @@
   position: absolute;
   inset: -20% -10% 0 -10%;
   background: repeating-linear-gradient(
-    112deg,
+    90deg,
     rgba(180, 205, 255, 0) 0 70px,
     rgba(180, 205, 255, 0.05) 70px 110px,
     rgba(180, 205, 255, 0) 110px 190px
@@ -111,7 +111,7 @@
   transition: transform 0.5s var(--ease-out), opacity 0.45s var(--ease-out);
 }
 
-/* a tilted panel behind him: Wisła red over navy, studs, white frame */
+/* a panel behind him: Wisła red over navy, studs, white frame */
 .sm-hero-plate {
   position: absolute;
   left: 30%;
@@ -123,7 +123,7 @@
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.16) 0 30%, rgba(0, 0, 0, 0.18) 34%, transparent 38%) 0 0 / 30px 30px,
     linear-gradient(162deg, #e0213f 0%, #c8102e 38%, #7c0a1f 72%, rgba(10, 31, 68, 0.7) 100%);
   box-shadow: 0 30px 80px rgba(2, 8, 24, 0.55), inset 0 0 0 10px rgba(255, 255, 255, 0.06);
-  transform: rotate(4deg);
+  transform: none;
 }
 
 .sm-hero-plate::after {
@@ -238,7 +238,7 @@
   bottom: 30%;
   display: flex;
   align-items: stretch;
-  transform: rotate(-4deg);
+  transform: none;
   font-stretch: 68%;
   font-style: italic;
   font-weight: 900;
@@ -640,7 +640,7 @@
   background: #fff;
   border-color: #fff;
   color: var(--red);
-  transform: rotate(-6deg) scale(1.06);
+  transform: scale(1.06);
   box-shadow: 0 6px 16px rgba(80, 0, 14, 0.35);
 }
 

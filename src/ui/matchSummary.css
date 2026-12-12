@@ -1275,7 +1275,7 @@ body.is-touch #hud-layer .hud-fulltime .ms-portrait > .lm-canvas.is-clickable {
 }
 
 .mgx-ico-red { background: #e8213b; }
-.mgx-ico-red.is-second { background: linear-gradient(135deg, #ffd34d 0 48%, #e8213b 52%); }
+.mgx-ico-red.is-second { background: linear-gradient(90deg, #ffd34d 0 50%, #e8213b 50%); }
 
 .mgx-ico-combo {
   min-width: 20px;

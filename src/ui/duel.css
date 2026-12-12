@@ -52,7 +52,6 @@
 .du-flag {
   padding: 4px 34px;
   background: linear-gradient(95deg, #8e0a20 0%, var(--red, #c8102e) 50%, #8e0a20 100%);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
 }
 
@@ -74,7 +73,7 @@
 }
 
 @keyframes duSlam {
-  0% { transform: scale(1.6) skewX(-12deg); opacity: 0; }
+  0% { transform: scale(1.6); opacity: 0; }
   60% { transform: scale(0.97); opacity: 1; }
   100% { transform: none; opacity: 1; }
 }
@@ -357,7 +356,6 @@
   transform: translateX(-50%);
   padding: 3px 18px 4px 12px;
   background: var(--red, #c8102e);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   font-size: 16px;
   font-weight: 900;
   font-style: italic;
@@ -443,8 +441,8 @@
 }
 
 @keyframes duBanner {
-  0% { opacity: 0; transform: translateX(calc(-50% - 60px)) skewX(-8deg); }
-  12% { opacity: 1; transform: translateX(calc(-50% + 6px)) skewX(0); }
+  0% { opacity: 0; transform: translateX(calc(-50% - 60px)); }
+  12% { opacity: 1; transform: translateX(calc(-50% + 6px)); }
   18% { transform: translateX(-50%); }
   84% { opacity: 1; transform: translateX(-50%); }
   100% { opacity: 0; transform: translateX(calc(-50% + 50px)); }
@@ -453,7 +451,6 @@
 .du-banner-flag {
   padding: 6px 36px 7px;
   background: linear-gradient(180deg, #fff 0 14%, var(--red, #c8102e) 14% 86%, var(--ink, #0a1f44) 86%);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
 }
 

@@ -15,7 +15,6 @@
   height: 26px;
   padding: 0 14px 0 8px;
   background: rgba(4, 12, 29, 0.92);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   pointer-events: none;
 }
 
@@ -240,7 +239,6 @@ body.sv-qte-on .tc-btn-shoot .tc-btn-label::after {
     right: 0;
     height: 18px;
     padding: 0 6px 0 11px;
-    clip-path: polygon(var(--cut, 10px) 0, 100% 0, 100% 100%, 0 100%);
   }
 
   .kg-star {

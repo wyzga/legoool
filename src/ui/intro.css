@@ -89,7 +89,6 @@
   font-style: italic;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--intro-cut)) 100%, 0 100%);
 }
 .intro-lt-title {
   padding: 8px 34px 6px 14px;
@@ -101,7 +100,6 @@
   line-height: 1.02;
   text-transform: uppercase;
   letter-spacing: 0.005em;
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--intro-cut)) 100%, 0 100%);
 }
 .intro-lt-title .vs {
   color: var(--intro-text-2);
@@ -121,7 +119,6 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--intro-text-2);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--intro-cut)) 100%, 0 100%);
 }
 
 /* --- Skip control ------------------------------------------------------------ */
@@ -145,7 +142,6 @@
   text-transform: uppercase;
   cursor: pointer;
   pointer-events: auto;
-  clip-path: polygon(var(--intro-cut) 0, 100% 0, 100% 100%, 0 100%);
   opacity: 0;
   transition:
     opacity 0.5s var(--intro-ease),

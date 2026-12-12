@@ -388,7 +388,7 @@
 }
 
 .htb-six-item.is-off-pos .htb-role {
-  background: repeating-linear-gradient(135deg, var(--tc) 0 6px, rgba(0, 0, 0, 0.3) 6px 9px);
+  background: repeating-linear-gradient(90deg, var(--tc) 0 6px, rgba(0, 0, 0, 0.3) 6px 9px);
 }
 
 .htb-face {

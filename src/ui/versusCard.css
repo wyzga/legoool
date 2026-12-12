@@ -24,17 +24,16 @@
   pointer-events: none;
 }
 
-/* the two halves, sliding in from their side; the split runs from top-right to bottom-left of centre */
+/* the two halves, sliding in from their side; the split is a straight vertical line at centre */
 .vs-bg {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 58%;
+  width: 50%;
 }
 
 .vs-bg-a {
   left: 0;
-  clip-path: polygon(0 0, 100% 0, 78% 100%, 0 100%);
   background:
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.12) 0 30%, rgba(0, 0, 0, 0.16) 34%, transparent 38%) 0 0 / 34px 34px,
     radial-gradient(90% 80% at 30% 40%, color-mix(in srgb, var(--vs-a) 88%, #fff) 0%, var(--vs-a) 38%, #5e0716 78%, #2a030a 100%);
@@ -43,7 +42,6 @@
 
 .vs-bg-b {
   right: 0;
-  clip-path: polygon(22% 0, 100% 0, 100% 100%, 0 100%);
   background:
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.12) 0 30%, rgba(0, 0, 0, 0.16) 34%, transparent 38%) 0 0 / 34px 34px,
     radial-gradient(90% 80% at 70% 40%, color-mix(in srgb, var(--vs-b) 82%, #fff) 0%, var(--vs-b) 38%, color-mix(in srgb, var(--vs-b) 45%, #040c1d) 78%, #040c1d 100%);
@@ -79,7 +77,7 @@
   box-shadow:
     0 0 24px rgba(255, 255, 255, 0.9),
     0 0 80px rgba(170, 200, 255, 0.6);
-  transform: skewX(-12.5deg) scaleY(0);
+  transform: scaleY(0);
   transform-origin: 50% 0;
   animation: vs-split 0.3s var(--vs-ease) 0.3s both;
 }
@@ -321,18 +319,18 @@
 
 @keyframes vs-split {
   to {
-    transform: skewX(-12.5deg) scaleY(1);
+    transform: scaleY(1);
   }
 }
 
 @keyframes vs-slam {
   0% {
     opacity: 0;
-    transform: translate(-50%, -54%) scale(3.2) rotate(-8deg);
+    transform: translate(-50%, -54%) scale(3.2);
   }
   60% {
     opacity: 1;
-    transform: translate(-50%, -54%) scale(0.92) rotate(1deg);
+    transform: translate(-50%, -54%) scale(0.92);
   }
   100% {
     opacity: 1;
@@ -440,7 +438,7 @@
   }
 
   .vs-split {
-    transform: skewX(-12.5deg);
+    transform: none;
   }
 
   .vs-rays {

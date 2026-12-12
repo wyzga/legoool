@@ -161,7 +161,6 @@
   transform: translateX(-50%);
   padding: 3px 16px 4px 12px;
   background: var(--hs-blue);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   font-size: 15px;
   font-weight: 900;
   font-style: italic;
@@ -288,7 +287,6 @@
   margin-left: 10px;
   padding: 4px 22px 5px 14px;
   background: var(--ink-950, #040c1d);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   font-size: 16px;
   font-weight: 900;
   font-style: italic;
@@ -303,7 +301,6 @@
   align-items: center;
   padding: 0 48px 0 24px;
   background: linear-gradient(100deg, var(--hs-blue) 0 72%, #2b62e8);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px) * 1.6) 100%, 0 100%);
   box-shadow: inset 0 -6px 0 var(--hs-gold);
 }
 
@@ -325,8 +322,8 @@
 }
 
 @keyframes hsSlam {
-  0% { transform: scale(1.7) skewX(-14deg); opacity: 0; filter: blur(6px); }
-  60% { transform: scale(0.96) skewX(-4deg); opacity: 1; filter: blur(0); }
+  0% { transform: scale(1.7); opacity: 0; filter: blur(6px); }
+  60% { transform: scale(0.96); opacity: 1; filter: blur(0); }
   100% { transform: none; opacity: 1; }
 }
 
@@ -336,7 +333,6 @@
   max-height: 0;
   overflow: hidden;
   background: var(--ink, #0a1f44);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   font-size: 18px;
   font-weight: 800;
   letter-spacing: 0.08em;

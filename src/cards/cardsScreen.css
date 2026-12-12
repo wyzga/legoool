@@ -100,7 +100,6 @@
   text-transform: uppercase;
   cursor: pointer;
   touch-action: manipulation;
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
   transition:
     background 0.2s var(--ease-out),
     transform 0.2s var(--ease-out);
@@ -139,7 +138,6 @@
   border-top-color: var(--gold-hi);
   background: linear-gradient(180deg, #ffd977 0%, var(--gold) 55%, var(--gold-deep) 100%);
   color: var(--gold-ink);
-  clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%);
 }
 
 .wc-album-btn:hover {
@@ -178,7 +176,7 @@
   padding: 8px;
   background: linear-gradient(180deg, #ffd977 0%, var(--gold) 55%, var(--gold-deep) 100%);
   color: var(--gold-ink);
-  transform: rotate(-6deg);
+  transform: none;
   box-shadow: 0 6px 18px rgba(242, 193, 78, 0.35);
 }
 
@@ -441,7 +439,7 @@
 .wc-seg {
   height: 8px;
   background: rgba(255, 255, 255, 0.12);
-  transform: skewX(-18deg);
+  transform: none;
 }
 
 .wc-seg.is-on {

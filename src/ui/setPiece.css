@@ -91,7 +91,6 @@
   padding: 10px 16px 12px 14px;
   background: rgba(6, 20, 46, 0.86);
   border-left: 4px solid var(--red);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
   transform: translateY(12px);
   opacity: 0;
   transition:
@@ -152,7 +151,7 @@
 }
 
 .spk-over {
-  background: repeating-linear-gradient(-45deg, rgba(200, 16, 46, 0.55) 0 4px, rgba(200, 16, 46, 0.25) 4px 8px);
+  background: repeating-linear-gradient(90deg, rgba(200, 16, 46, 0.55) 0 4px, rgba(200, 16, 46, 0.25) 4px 8px);
 }
 
 .spk-fill {
@@ -184,7 +183,7 @@
   width: 16px;
   height: 8px;
   background: rgba(255, 255, 255, 0.16);
-  transform: skewX(-14deg);
+  transform: none;
 }
 
 .spk-pip.is-mid {
@@ -472,7 +471,7 @@
   background: var(--amber);
   border-radius: 2px;
   box-shadow: 0 1px 0 rgba(10, 31, 68, 0.3);
-  transform: rotate(-8deg);
+  transform: none;
 }
 
 .spk-card.is-visible .spk-card-shape {
@@ -522,10 +521,10 @@
 
 @keyframes spk-card-raise {
   from {
-    transform: translateY(14px) rotate(6deg);
+    transform: translateY(14px);
   }
   to {
-    transform: translateY(0) rotate(-8deg);
+    transform: translateY(0);
   }
 }
 
@@ -681,5 +680,5 @@
   background: var(--red);
   border-radius: 1px;
   box-shadow: 0 0 0 1.5px var(--white);
-  transform: rotate(-6deg);
+  transform: none;
 }

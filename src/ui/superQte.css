@@ -246,10 +246,10 @@
 }
 
 @keyframes sqBanner {
-  0% { opacity: 0; transform: translateX(-50%) scale(1.35) skewX(-8deg); }
-  10% { opacity: 1; transform: translateX(-50%) scale(1) skewX(-8deg); }
-  80% { opacity: 1; transform: translateX(-50%) scale(1) skewX(-8deg); }
-  100% { opacity: 0; transform: translateX(-50%) scale(1) skewX(-8deg); }
+  0% { opacity: 0; transform: translateX(-50%) scale(1.35); }
+  10% { opacity: 1; transform: translateX(-50%) scale(1); }
+  80% { opacity: 1; transform: translateX(-50%) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) scale(1); }
 }
 
 /* --- RAJD LEGENDY: the arrow prompt --- */

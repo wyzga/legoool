@@ -339,7 +339,7 @@ img[hidden] {
   /* a static backdrop in the start menu's style (no live 3D stadium behind the draft):
      brick studs over the navy-to-blue glow, a floodlight top left, a faint red and white sash */
   background:
-    linear-gradient(115deg, transparent 0 58%, rgba(200, 16, 46, 0.16) 58% 63%, rgba(255, 255, 255, 0.07) 63% 64.2%, transparent 64.2%),
+    linear-gradient(90deg, transparent 0 58%, rgba(200, 16, 46, 0.16) 58% 63%, rgba(255, 255, 255, 0.07) 63% 64.2%, transparent 64.2%),
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.045) 0 30%, rgba(0, 0, 0, 0.14) 34%, transparent 38%) 0 0 / 30px 30px,
     radial-gradient(48% 60% at 8% -6%, rgba(226, 236, 255, 0.22) 0%, rgba(120, 160, 255, 0.08) 40%, transparent 70%),
     radial-gradient(70% 90% at 80% 34%, rgba(64, 120, 255, 0.4) 0%, rgba(64, 120, 255, 0) 62%),
@@ -575,7 +575,6 @@ img[hidden] {
   min-width: 0;
   gap: 10px;
   padding: 12px 26px 10px 16px;
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
   transition: background-color 0.2s var(--ease-out);
 }
 
@@ -1368,7 +1367,6 @@ body.match-paused .replay-wipe * {
   justify-content: center;
   padding: 0 30px 0 14px;
   background: var(--ink);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
 }
 
 .sb-time {
@@ -1980,7 +1978,6 @@ body.match-paused .replay-wipe * {
   align-items: center;
   padding: 0 40px 0 28px;
   background: var(--red);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut) * 1.6) 100%, 0 100%);
   margin-right: calc(var(--cut) * -1.6);
   position: relative;
   z-index: 1;
@@ -2366,7 +2363,6 @@ body.match-paused .replay-wipe * {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 100%, 0 100%);
 }
 
 .ft-crest {
@@ -4062,7 +4058,6 @@ body.is-touch .pause-touch-layout {
     flex: none;
     margin-right: calc(var(--cut) * -1.4);
     padding: 0 22px 0 14px;
-    clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut) * 1.4) 100%, 0 100%);
   }
 
   .gb-scorer {

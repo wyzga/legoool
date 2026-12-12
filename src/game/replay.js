@@ -883,7 +883,7 @@ class ReplayHud {
       const local = clamp((w - 0.5) / (1 - 2 * lag) + 0.5 + (n - 1 - i) * lag, 0, 1);
       const e = local < 0.5 ? 0.5 * (1 - Math.pow(1 - local * 2, 2.2)) : 0.5 + 0.5 * Math.pow((local - 0.5) * 2, 2.2);
       const x = (e - 0.5) * 260; // vw
-      this.bands[i].style.transform = `translate3d(${x.toFixed(2)}vw,0,0) skewX(-14deg)`;
+      this.bands[i].style.transform = `translate3d(${x.toFixed(2)}vw,0,0)`;
     }
   }
 

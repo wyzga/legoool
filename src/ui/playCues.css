@@ -65,13 +65,13 @@
   width: 11px;
   height: 16px;
   background: #ffd400;
-  transform: rotate(-8deg);
+  transform: none;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
 /* already booked: the second yellow is a red */
 .pc-card.is-second {
-  background: linear-gradient(135deg, #ffd400 0 50%, #e4002b 50% 100%);
+  background: linear-gradient(90deg, #ffd400 0 50%, #e4002b 50% 100%);
 }
 
 .pc-touch {

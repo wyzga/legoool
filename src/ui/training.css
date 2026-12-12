@@ -59,7 +59,6 @@ body.training-on .pause-meta {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   background: var(--red, #c8102e);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
 }
 
 .tr-kicker svg {
@@ -229,7 +228,6 @@ body.training-on .pause-meta {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   background: var(--red, #c8102e);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
 }
 
 .tr-call.is-bad .tr-call-word {

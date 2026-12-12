@@ -50,7 +50,6 @@ body.comeback-on [data-action='tactic'] {
   font-style: italic;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
-  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   white-space: nowrap;
 }
 
@@ -76,7 +75,7 @@ body.comeback-on [data-action='tactic'] {
   background:
     radial-gradient(120% 80% at 85% 0%, rgba(200, 16, 46, 0.42) 0%, rgba(200, 16, 46, 0) 55%),
     radial-gradient(90% 70% at 0% 100%, rgba(47, 107, 255, 0.28) 0%, rgba(47, 107, 255, 0) 60%),
-    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 22px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 22px),
     linear-gradient(180deg, #0a1f44 0%, #040c1d 100%);
   pointer-events: none;
 }
@@ -140,7 +139,6 @@ body.comeback-on [data-action='tactic'] {
   font-style: italic;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
 }
 
 .cb-pick-title {

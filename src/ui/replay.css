@@ -57,7 +57,6 @@
   width: 44px;
   padding-left: 6px;
   background: var(--red, #c8102e);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, 100% 100%, 0 100%);
 }
 
 /* HIPER STRZAŁ replay: the gold of its QTE ring / trail on the mark */
@@ -149,7 +148,6 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
   cursor: pointer;
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, 100% 100%, 0 100%);
   touch-action: manipulation;
   opacity: 0;
   transform: translateY(6px);
@@ -212,7 +210,7 @@
   bottom: -10vh;
   left: -15vw;
   width: 130vw;
-  transform: translate3d(-130vw, 0, 0) skewX(-14deg);
+  transform: translate3d(-130vw, 0, 0);
   will-change: transform;
   /* LEGO studs: soft round highlights on a 26px grid */
   background-image: radial-gradient(circle at 50% 46%, rgba(255, 255, 255, 0.2) 0 5px, rgba(0, 0, 0, 0.14) 5.5px 6.5px, transparent 7px);
@@ -236,7 +234,7 @@
 }
 
 .rw-navy span {
-  transform: skewX(14deg);
+  transform: none;
   color: var(--white, #fff);
   font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
   font-stretch: 68%;
@@ -323,7 +321,6 @@ body.replay-on .goal-banner {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   touch-action: manipulation;
   opacity: 0;
   transform: translateY(6px);
@@ -447,7 +444,6 @@ body.replay-on .goal-banner {
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.1em;
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, 100% 100%, 0 100%);
 }
 
 .replay-radar-line {
@@ -482,7 +478,6 @@ body.replay-on .goal-banner {
   font-size: 15px;
   font-weight: 900;
   letter-spacing: 0.04em;
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
 }
 
 .replay-radar.is-record .replay-radar-record {
@@ -521,7 +516,6 @@ body.replay-on .goal-banner {
     gap: 7px;
     padding: 0 12px 0 14px;
     font-size: 13px;
-    clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%);
   }
 
   .replay-radar-main {

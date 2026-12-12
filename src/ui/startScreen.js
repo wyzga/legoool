@@ -220,7 +220,7 @@ const TILE_ICONS = {
 
 const STAR_PATH = 'M0 -90 L20.2 -27.8 L85.6 -27.8 L32.7 10.6 L52.9 72.8 L0 34.4 L-52.9 72.8 L-32.7 10.6 L-85.6 -27.8 L-20.2 -27.8 Z';
 
-/** Wisła-coloured shards behind the hero (deterministic, generated once): slanted strokes with ragged ends. */
+/** Wisła-coloured shards behind the hero (deterministic, generated once): upright bars, square corners only. */
 const SHARDS_SVG = (() => {
   let s = 11;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -252,14 +252,17 @@ const SHARDS_SVG = (() => {
       const cy = b.y0 + rnd() * (b.y1 - b.y0);
       const len = 50 + rnd() * 190;
       const th = 8 + rnd() * 26;
-      const a = ((-58 + (rnd() - 0.5) * 18) * Math.PI) / 180;
+      rnd(); // the old tilt; kept so the rest of the sequence (and the layout) stays the same
+      const a = -Math.PI / 2;
       const ux = Math.cos(a);
       const uy = Math.sin(a);
       const nx = -uy;
       const ny = ux;
       const h = len / 2;
-      const j1 = (rnd() - 0.5) * th * 1.6;
-      const j2 = (rnd() - 0.5) * th * 1.6;
+      rnd();
+      rnd();
+      const j1 = 0;
+      const j2 = 0;
       const pts = [
         [cx - ux * h + nx * th * 0.5 + ux * j1, cy - uy * h + ny * th * 0.5 + uy * j1],
         [cx + ux * h + nx * th * 0.5, cy + uy * h + ny * th * 0.5],

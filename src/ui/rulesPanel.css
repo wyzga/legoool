@@ -288,7 +288,7 @@
   top: 50%;
   height: 5px;
   background: var(--red);
-  transform: rotate(-8deg);
+  transform: none;
 }
 
 .jg-warn-chip {
@@ -299,7 +299,7 @@
   font-stretch: 75%;
   font-style: italic;
   font-weight: 900;
-  transform: skewX(-8deg);
+  transform: none;
 }
 
 .jg-warn-chip.is-red {
@@ -313,7 +313,7 @@
   height: 56px;
   border-radius: 4px;
   box-shadow: 0 8px 16px rgba(0, 0, 0, 0.45), inset 0 0 0 2px rgba(255, 255, 255, 0.25);
-  transform: rotate(-8deg);
+  transform: none;
 }
 
 .jg-card.is-yellow {
@@ -322,7 +322,7 @@
 
 .jg-card.is-red {
   background: linear-gradient(160deg, #ff4258 0%, #c8102e 100%);
-  transform: rotate(6deg);
+  transform: none;
   margin-left: -18px;
 }
 

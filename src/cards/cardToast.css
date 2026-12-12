@@ -32,7 +32,6 @@
   overflow: hidden;
   background: linear-gradient(180deg, #ffd977 0%, var(--gold) 55%, var(--gold-deep) 100%);
   color: var(--gold-ink);
-  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.45));
 }
 
@@ -65,17 +64,17 @@
   width: 42px;
   height: 58px;
   background: center / contain no-repeat;
-  transform: rotate(-8deg);
+  transform: none;
   filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
   animation: ct-wiggle 1.2s 0.5s ease-in-out 2;
 }
 
 @keyframes ct-wiggle {
   25% {
-    transform: rotate(-14deg) scale(1.06);
+    transform: scale(1.06);
   }
   60% {
-    transform: rotate(-3deg);
+    transform: none;
   }
 }
 

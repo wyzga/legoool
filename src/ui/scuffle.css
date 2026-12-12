@@ -32,7 +32,6 @@
 .sc-flag {
   padding: 4px 30px;
   background: linear-gradient(95deg, #8e0a20 0%, var(--red, #c8102e) 50%, #8e0a20 100%);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
 }
 
@@ -409,7 +408,6 @@
   padding: 6px 26px;
   background: #fff;
   color: var(--ink, #0a1f44);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   font-size: 36px;
   font-weight: 900;
   font-style: italic;
@@ -464,8 +462,8 @@
 }
 
 @keyframes kpIn {
-  0% { opacity: 0; transform: translateX(-60px) skewX(-8deg); }
-  12% { opacity: 1; transform: translateX(6px) skewX(0); }
+  0% { opacity: 0; transform: translateX(-60px); }
+  12% { opacity: 1; transform: translateX(6px); }
   18% { transform: translateX(0); }
   84% { opacity: 1; transform: translateX(0); }
   100% { opacity: 0; transform: translateX(50px); }
@@ -476,7 +474,6 @@
   padding: 6px 34px 7px;
   background:
     linear-gradient(180deg, #fff 0 14%, var(--red, #c8102e) 14% 86%, var(--ink, #0a1f44) 86%);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
   overflow: hidden;
 }
@@ -490,7 +487,7 @@
   left: -40%;
   width: 30%;
   background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
-  transform: skewX(-18deg);
+  transform: none;
 }
 
 .kp-layer.is-on .kp-flag::after {

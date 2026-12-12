@@ -15,7 +15,6 @@
   height: 24px;
   padding: 0 8px 0 18px;
   background: rgba(4, 12, 29, 0.9);
-  clip-path: polygon(var(--cut, 12px) 0, 100% 0, 100% 100%, 0 100%);
   pointer-events: none;
   transition: background 0.2s, box-shadow 0.2s;
 }
@@ -216,7 +215,6 @@
   background: linear-gradient(95deg, #0b4a8c 0%, #1598d8 52%, #0a2d62 100%);
   border: 2px solid #9ef2ff;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55), 0 0 26px rgba(72, 224, 255, 0.72);
-  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
 }
 
 .st-title-word {
@@ -277,7 +275,6 @@ body.st-in-zone .tc-btn-lob {
     left: 0;
     height: 17px;
     padding: 0 10px 0 6px;
-    clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 10px)) 100%, 0 100%);
   }
 
   .st-shield {

@@ -540,7 +540,7 @@ function renderFlow(tl, red, blue) {
               <linearGradient id="mgf-blue" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4f9bff" stop-opacity="0.12" /><stop offset="1" stop-color="#4f9bff" stop-opacity="0.95" /></linearGradient>
               <clipPath id="mgf-top"><rect x="0" y="-1" width="100" height="1" /></clipPath>
               <clipPath id="mgf-bottom"><rect x="0" y="0" width="100" height="1" /></clipPath>
-              <pattern id="mgf-hatch" width="1.2" height="0.3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.5" height="0.3" fill="rgba(245,184,51,0.28)" /></pattern>
+              <pattern id="mgf-hatch" width="1.2" height="0.3" patternUnits="userSpaceOnUse"><rect width="0.5" height="0.3" fill="rgba(245,184,51,0.28)" /></pattern>
             </defs>
             <rect class="mgf-half-bg" x="0" y="-1" width="${x45}" height="2" />
             ${extra ? `<rect x="${x90}" y="-1" width="${(100 - Number(x90)).toFixed(2)}" height="2" fill="url(#mgf-hatch)" />` : ''}
