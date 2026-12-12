@@ -66,25 +66,35 @@ body.training-on .pause-meta {
   height: 14px;
 }
 
+/* the drills: equal columns as wide as the board under them; a long name goes on two balanced lines and
+   the tab grows with it (all tabs in the row stay the same height) */
 .tr-tabs {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
+  width: 100%;
   pointer-events: auto;
 }
 
 .tr-tab {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 14px 0 10px;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 5px 10px;
   border: 0;
   border-radius: 0;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   font-style: italic;
+  line-height: 1.1;
   letter-spacing: 0.03em;
+  text-align: left;
+  text-wrap: balance;
   text-transform: uppercase;
   color: var(--text-2, #b4c1d9);
   background: rgba(4, 12, 29, 0.78);
@@ -104,6 +114,7 @@ body.training-on .pause-meta {
 
 .tr-tab-key {
   display: inline-grid;
+  flex: none;
   place-items: center;
   min-width: 18px;
   height: 18px;
@@ -446,12 +457,8 @@ body.training-on .pause-meta {
     display: none;
   }
 
-  /* four drills in the strip: equal tabs, a long name on two balanced lines */
+  /* the drills in the strip: equal tabs, a long name on two balanced lines */
   .tr-tab {
-    flex: 1 1 0;
-    min-width: 0;
-    justify-content: center;
-    height: auto;
     min-height: 28px;
     padding: 3px 6px;
     font-size: 11px;
