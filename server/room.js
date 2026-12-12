@@ -144,12 +144,15 @@ function sanitizeSquad(squad, fallbackSquad, pool) {
     const canon = slug ? pool.get(slug) : null;
     if (!canon || seen.has(slug)) return null;
     seen.add(slug);
-    out.push(
-      sanitizePlayer(
+    // the roster slug stays on the player: the goal event carries it, and WISŁA CARDS (src/cards/catalog.js) find
+    // the scorer's card by it (without it no online goal earned a card)
+    out.push({
+      ...sanitizePlayer(
         { display: canon.display, surname: canon.surname, stats: canon.stats, rating: canon.ovr, look: canon.look, kit: canon.kit },
         fallbackSquad[i]
-      )
-    );
+      ),
+      slug: canon.slug,
+    });
   }
   return out;
 }
