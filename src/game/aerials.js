@@ -27,7 +27,10 @@
 //
 // Engine hooks (matchEngine.js): stepAerials(engine, dt) before the ball pickup each 'playing' frame,
 // players with p.aerial are skipped by the AI and the user controls (the jump moves them), snapshot
-// `aerial: { kind, t, contactT, side }` (playerMesh.js AERIALS poses) and pos.y += airY.
+// `aerial: { kind, t, contactT, side, style }` (playerMesh.js AERIALS poses) and pos.y += airY.
+// style (headers only, the look, the touch does not depend on it): 'hdPower' a leap and a whip of the whole
+// body at goal, 'hdNod' a short hop and a nod at goal, 'hdClear' up through it with the elbows out, 'hdFlick'
+// a glance on off the side of the head, 'hdBack' a flick-on over his own head (he keeps facing the ball).
 //
 // ZŁOTY WOLEJ (goldenVolley.js): a volley struck from a shot press in the gold moment carries
 // `volleyPerfect: true` (+ the contact point) on its 'shot' and 'aerial' events. Feedback only: the strike
@@ -268,6 +271,7 @@ function startAerial(engine, p, kind, pass, plan) {
   if (kind === 'header') {
     // always a real leap (a header is never flat-footed); the touch radius covers the extra height
     a.H = clamp(pass.y - T.HEAD_Y + 0.15, T.JUMP_MIN, T.JUMP_MAX);
+    a.style = headerStyle(p, plan, a.H);
   } else if (ACRO.has(kind)) {
     // nożyce / przewrotka: off the ground, the hips up to the ball, down on his back after the strike
     a.H = clamp(pass.y - 0.85, 0.25, 0.8);
@@ -296,6 +300,20 @@ function startAerial(engine, p, kind, pass, plan) {
 }
 
 const ACRO = new Set(['scissor', 'bicycle']);
+
+/**
+ * How the header looks (playerMesh AERIALS hd*; the touch itself does not depend on it). He already faces
+ * the ball: a flick-on aimed behind him goes over his own head.
+ */
+function headerStyle(p, plan, H) {
+  if (plan.action === 'clear') return 'hdClear';
+  if (plan.action === 'goal') return H < 0.36 ? 'hdNod' : 'hdPower';
+  const intent = plan.intent;
+  const wx = intent && Number.isFinite(intent.aimX) ? intent.aimX : attackDir(p.team);
+  const wz = intent && Number.isFinite(intent.aimZ) ? intent.aimZ : 0;
+  const dot = (wx * Math.sin(p.yaw) + wz * Math.cos(p.yaw)) / (Math.hypot(wx, wz) || 1);
+  return dot < -0.35 ? 'hdBack' : 'hdFlick';
+}
 
 /** Scissors or a bicycle kick (the ball coming from in front of him toward the goal at his back), or null. */
 function acroKind(engine, p, ball) {
@@ -498,7 +516,8 @@ function flickHeader(engine, p, intent) {
     const vx = ((tx - p.pos.x) / t) * boost;
     const vz = ((tz - p.pos.z) / t) * boost;
     launchFrom(ball, p, vx, vy, vz, { passTargetId: best.id, pickupCooldown: 0.22 });
-    p.yaw = yawFromDir(vx, vz, p.yaw);
+    // (a flick-on over his head: he lands still facing where the ball came from)
+    if (p.aerial?.style !== 'hdBack') p.yaw = yawFromDir(vx, vz, p.yaw);
     if (engine.isHumanTeam(p.team) && engine.isControlledId(p.id)) engine._setControlled(best.id, p.team);
   } else {
     launchFrom(ball, p, wx * T.KNOCK_SPEED, 1.8, wz * T.KNOCK_SPEED, { pickupCooldown: 0.12 });
@@ -746,5 +765,5 @@ export function resetAerial(p) {
 export function aerialSnapshot(p) {
   const a = p.aerial;
   if (!a) return null;
-  return { kind: a.kind, t: Math.round(a.t * 100) / 100, contactT: Math.round(a.contactT * 100) / 100, side: a.side };
+  return { kind: a.kind, t: Math.round(a.t * 100) / 100, contactT: Math.round(a.contactT * 100) / 100, side: a.side, style: a.style || null };
 }

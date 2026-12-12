@@ -299,6 +299,7 @@ function takeOff(engine, q, p, team) {
     contactT,
     side: dx * fz - dz * fx >= 0 ? 1 : -1,
     action: attacking ? 'goal' : 'clear',
+    style: attacking ? 'hdPower' : 'hdClear', // the look (aerials.js headerStyle)
     intent: null,
     done: false,
     duel: true, // aerials.js: this jump is resolved here, not by its contact test
