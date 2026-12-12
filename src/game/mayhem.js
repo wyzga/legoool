@@ -16,7 +16,8 @@
 //   skrzynki       crates drop on the pitch; the first player to reach one gets it for his team:
 //                  'bomb' (super shot ready), 'turbo' (the team runs faster), 'frost' (the rivals freeze),
 //                  'mason' (own wall repaired), 'hammer' (bricks out of the rivals' wall)
-//   smoczyca       lands on the pitch unannounced, knocks away who stands there, breathes fire and leaves a
+//   smoczyca       lands on the pitch unannounced: the stadium shakes and the men nearest to her go down;
+//                  she breathes fire and leaves a
 //                  scorched patch: a ball on the ground dies in it (play over it), players wade through it
 //   piorun         now and then lightning hits the turf where the ball is: everybody on the pitch goes down
 //                  and gets up, the ball flies off and lands somewhere else
@@ -105,8 +106,10 @@ export const MAYHEM = Object.freeze({
   DRAGON_FIRE_SEC: 1.35,
   DRAGON_OUT_SEC: 1.5,
   DRAGON_BODY_R: 2.3,
-  DRAGON_LAND_KNOCK_R: 3.2,
-  DRAGON_LAND_STUN: 1.1,
+  DRAGON_LAND_FALL_R: 8, // the ground shakes when she lands: who stands this close goes down...
+  DRAGON_LAND_MIN: 2, // ...and the nearest this many always do, however far they are
+  DRAGON_LAND_STUN: 1.3, // on the floor and up again (the slip pose, as after the lightning)
+  DRAGON_LAND_PUSH: 6.5, // thrown away from her at up to this speed (right next to her)
   DRAGON_FIRE_DIST: 6.2, // the scorched patch's centre, this far in front of her
   SCORCH_R: 5.2,
   SCORCH_SEC: 26,
@@ -658,6 +661,21 @@ function dropBall(engine, p) {
   ball.pickupIgnoreId = p.id;
 }
 
+/** A man goes down on his backside and gets up (the slip pose, playerMesh.js), thrown away from (fromX, fromZ) at `push` u/s. */
+function floorPlayer(engine, p, fromX, fromZ, stun, push = 0) {
+  dropBall(engine, p);
+  p.stunTimer = Math.max(p.stunTimer || 0, stun);
+  p.slipT = stun;
+  p.tackleTimer = 0;
+  p.animState = 'idle';
+  const dx = p.pos.x - fromX;
+  const dz = p.pos.z - fromZ;
+  const d = Math.hypot(dx, dz);
+  p.vel.x = d > 0.01 ? (dx / d) * push : 0;
+  p.vel.z = d > 0.01 ? (dz / d) * push : 0;
+  p.speed = push;
+}
+
 function knockPlayer(engine, p, fromX, fromZ, stun, cause) {
   if ((p.stunTimer || 0) >= stun) return;
   dropBall(engine, p);
@@ -701,18 +719,8 @@ function strikeBolt(engine) {
   const z = clamp(ball.pos.z, -PITCH.HALF_WIDTH + 1, PITCH.HALF_WIDTH - 1);
   // everybody goes down (the keepers too) and gets up; who stood close is thrown back
   for (const p of engine.players) {
-    dropBall(engine, p);
-    p.stunTimer = Math.max(p.stunTimer || 0, M.BOLT_STUN);
-    p.slipT = M.BOLT_STUN; // (the slip pose, playerMesh.js)
-    p.tackleTimer = 0;
-    p.animState = 'idle';
-    const dx = p.pos.x - x;
-    const dz = p.pos.z - z;
-    const d = Math.hypot(dx, dz);
-    const k = d < M.BOLT_PUSH_R ? 1 - d / M.BOLT_PUSH_R : 0;
-    p.vel.x = d > 0.01 ? (dx / d) * 6 * k : 0;
-    p.vel.z = d > 0.01 ? (dz / d) * 6 * k : 0;
-    p.speed = 6 * k;
+    const d = Math.hypot(p.pos.x - x, p.pos.z - z);
+    floorPlayer(engine, p, x, z, M.BOLT_STUN, d < M.BOLT_PUSH_R ? 6 * (1 - d / M.BOLT_PUSH_R) : 0);
   }
   // the ball: up and away to a random place on the pitch
   let tx = 0;
@@ -768,9 +776,13 @@ function stepDragon(engine, dt) {
     if (dr.t >= M.DRAGON_IN_SEC) {
       dr.phase = 'sit';
       dr.t = 0;
-      for (const p of engine.players) {
-        if (Math.hypot(p.pos.x - dr.x, p.pos.z - dr.z) <= M.DRAGON_LAND_KNOCK_R) knockPlayer(engine, p, dr.x, dr.z, M.DRAGON_LAND_STUN, 'land');
-      }
+      // the stadium shakes: the men nearest to where she came down lose their feet
+      const byDist = engine.players.map((p) => ({ p, d: Math.hypot(p.pos.x - dr.x, p.pos.z - dr.z) })).sort((a, b) => a.d - b.d);
+      byDist.forEach(({ p, d }, i) => {
+        if (d > M.DRAGON_LAND_FALL_R && i >= M.DRAGON_LAND_MIN) return;
+        floorPlayer(engine, p, dr.x, dr.z, M.DRAGON_LAND_STUN, M.DRAGON_LAND_PUSH * Math.max(0, 1 - d / M.DRAGON_LAND_FALL_R));
+        emit(engine, { type: 'mayhem_knock', playerId: p.id, team: p.team, pos: { ...p.pos }, cause: 'land' });
+      });
       engine._requestShake?.(1);
       emit(engine, { type: 'mayhem_dragon_land', id: dr.id, pos: { x: dr.x, y: 0, z: dr.z } });
     }

@@ -29,6 +29,7 @@ const GLASS_H = M.GLASS_HEIGHT;
 const DRAGON_SCALE = 0.58; // (the intro's dragon is ≈17 long: here ≈10)
 const DRAGON_GROUND_Y = 1.25; // her body's height over the grass when she sits
 const DIM_EXPOSURE = 0.6; // PRZYGASZONE ŚWIATŁA: the whole picture's exposure while the mode is on
+const QUAKE_SEC = 1.15; // SMOCZYCA lands: the stadium shakes this long
 const BOLT_SEGS = 30; // PIORUN: the main channel + two forks (boxes)
 const BOLT_SEC = 0.42; // it is in the sky this long (struck twice: a flicker)
 const BOLT_TOP = 46;
@@ -289,6 +290,7 @@ export class MayhemFx {
     posts.instanceMatrix.needsUpdate = true;
     cage.add(posts);
     this.group.add(cage);
+    this.cage = cage; // (it rattles when SMOCZYCA lands: _syncQuake)
 
     // ripples where the ball hits the glass
     const ringGeo = this._own(new THREE.RingGeometry(0.72, 1, 40));
@@ -610,6 +612,20 @@ export class MayhemFx {
     this._calm = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
   }
 
+  /** SMOCZYCA has landed: the camera keeps shaking and the cage rattles while the quake dies away. */
+  _syncQuake(dt) {
+    if (!(this._quake > 0)) return;
+    this._quake = Math.max(0, this._quake - dt);
+    const k = this._quake / QUAKE_SEC;
+    this.world.cameraController?.addShake?.(1.1 * k * k);
+    if (this._calm || this._quake <= 0) {
+      this.cage.position.set(0, 0, 0);
+      return;
+    }
+    const a = 0.09 * k;
+    this.cage.position.set(Math.sin(this.time * 71) * a, Math.abs(Math.sin(this.time * 53)) * a * 1.4, Math.cos(this.time * 67) * a);
+  }
+
   /** A fresh path down to (x, z): the channel and two forks that die out in the air. */
   _drawBolt(x, z) {
     const up = this._s.set(0, 1, 0);
@@ -805,6 +821,8 @@ export class MayhemFx {
     for (const m of this.ice) m.visible = false;
     this._bolt = null;
     this._rumble = 0;
+    this._quake = 0;
+    this.cage.position.set(0, 0, 0);
     this.bolt.visible = false;
     this.boltGlow.visible = false;
     this.trailAge.fill(9);
@@ -870,9 +888,14 @@ export class MayhemFx {
         this.onSound?.('dragon');
         break;
       case 'mayhem_dragon_land':
-        fx?.slam?.(evt.pos.x, evt.pos.z, 0.5);
-        w.cameraController?.addShake?.(0.7);
-        w.postfx?.pulse?.('hit', 0.45);
+        // the stadium shakes: a long camera quake, the glass rattles, turf thrown up all round her, the stands jump
+        this._quake = QUAKE_SEC;
+        fx?.slam?.(evt.pos.x, evt.pos.z, 1);
+        fx?._ring?.(evt.pos.x, evt.pos.z, 8, 0xf4f5f7, 0.6);
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 0.3, count: 30, fwd: 0, speed: [5, 14], up: [5, 13], palette: [[0x2a8a3a, 0x1f6b2c, 0x3aa34b, 0xf4f5f7]], scale: [0.8, 1.5], life: [1, 1.9] });
+        w.cameraController?.addShake?.(1.1);
+        w.triggerCrowdExcitement?.(1);
+        w.postfx?.pulse?.('hit', 0.7);
         this.onSound?.('land');
         break;
       case 'mayhem_fire':
@@ -922,6 +945,7 @@ export class MayhemFx {
     this._syncDragon(m.dragon, dt);
     this._syncTrail(Boolean(m.superBall), state.ball, dt);
     // lightning lights the dimmed stadium up for a moment
+    this._syncQuake(dt);
     const lit = this._syncBolt(dt);
     const renderer = this.world.renderer;
     if (renderer && this._exposure != null) renderer.toneMappingExposure = this._exposure * DIM_EXPOSURE * (1 + 1.5 * lit);
