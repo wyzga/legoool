@@ -1,5 +1,6 @@
 import './debugGate.js'; // first: drops ?debug / ?supershot on the real site before anything reads them
 import { attachDiag } from './ui/diagOverlay.js'; // ?diag=1: GPU, tier, the neighbourhood, logged errors (read-only)
+import { keepScreenOn } from './ui/screenWake.js';
 import './ui/styles.css';
 import { LegoNightWorld } from './scene/world.js';
 import { MatchEngine } from './game/matchEngine.js';
@@ -100,6 +101,9 @@ import { TACTIC_META } from './game/tactics.js';
 import { t } from './i18n.js';
 import { isLegalOpen, legalHandleNav } from './ui/legalPanel.js';
 import { isVolumeOpen, openVolume, closeVolume, syncVolumePanel, volumeHandleNav } from './ui/volumePanel.js';
+
+// EKRAN NIE GAŚNIE: modes that play on their own (screenWake.js)
+const SCREEN_ON_MODES = new Set(['intro', 'match', 'online_match', 'training', 'comeback']);
 
 initPwa(); // before the loading screen: the browser's install prompt can come at any moment
 installMobileFullscreen();
@@ -2873,6 +2877,8 @@ async function bootstrap() {
 
       engine?.pollInput?.(dt);
       intro?.update(dt);
+      // EKRAN NIE GAŚNIE (screenWake.js): the intro, a match, training, a comeback keep the phone's screen on
+      keepScreenOn(SCREEN_ON_MODES.has(appMode), now / 1000);
       // phone held sideways: menus lay out as a taller window, scaled to the screen (mobileFullscreen.js)
       syncMenuViewport(appMode !== 'match' && appMode !== 'online_match' && appMode !== 'intro' && appMode !== 'training' && appMode !== 'comeback');
 

@@ -84,6 +84,10 @@ export const REFEREE_TUNING = Object.freeze({
   SPRAY_LINE_SEC: 1.3, // walking the line
   SPRAY_LINE_BACK: 0.75, // his path: this far toward the ball from the line (the wall's boots are past it)
   SPRAY_WALK: 4.2, // pace along the line (u/s cap: a brisk walk, the line is 3-5 m)
+  // the free kick waits for him (setPieces.js SPRAY_HOLD_SEC, snapshot setPiece.sh = seconds left): running late, the
+  // dot and the line are cut short (to this share at most) so he is done this much before the kick may come
+  SPRAY_FIT_MARGIN: 0.25,
+  SPRAY_FIT_MIN_K: 0.3,
 });
 
 const T = REFEREE_TUNING;
@@ -389,6 +393,8 @@ export class Referee {
     let tol = 0.45;
     const cur = this.plan[0] || null;
     if (cur) cur.t += dt;
+    const sprayLeft = state.phase === 'set_piece' ? Number(state.setPiece?.sh) : NaN;
+    if (Number.isFinite(sprayLeft)) this._fitSpray(sprayLeft);
 
     if (this.wind) {
       this.wind.t += dt;
@@ -441,7 +447,8 @@ export class Referee {
         const p = sprayLinePoint(cur.line, cur.a0 + (cur.a1 - cur.a0) * u, T.SPRAY_LINE_BACK);
         tx = p.x;
         tz = p.z;
-        cap = T.SPRAY_WALK;
+        // (a line cut short: a quicker walk, so he keeps up with the painted end)
+        cap = Math.max(T.SPRAY_WALK, ((cur.line.radius * Math.abs(cur.a1 - cur.a0)) / Math.max(cur.dur, 0.2)) * 1.3);
         tol = 0.2;
         const q = sprayLinePoint(cur.line, cur.a1, T.SPRAY_LINE_BACK);
         if (Math.hypot(q.x - this.pos.x, q.z - this.pos.z) > 0.3) faceYaw = Math.atan2(q.x - this.pos.x, q.z - this.pos.z);
@@ -635,6 +642,47 @@ export class Referee {
     const at = this.plan.findIndex((q) => q.kind === 'card');
     if (at < 0) this.plan.push(...steps);
     else this.plan.splice(at, 0, ...steps);
+  }
+
+  /**
+   * KLOCKOWA PIANKA: the kick may come in `left` s (snapshot setPiece.sh): what is left of his spray (the runs
+   * at a sprint, the signal, the dot, the line) must fit; if not, the dot and the line are cut short.
+   */
+  _fitSpray(left) {
+    let last = -1;
+    for (let i = 0; i < this.plan.length; i++) if (this.plan[i].kind === 'spray') last = i;
+    if (last < 0) return;
+    let total = 0;
+    let spray = 0;
+    let px = this.pos.x;
+    let pz = this.pos.z;
+    for (let i = 0; i <= last; i++) {
+      const q = this.plan[i];
+      if (q.kind === 'spray') {
+        const r = Math.max(0, q.dur - q.t);
+        total += r;
+        spray += r;
+        if (q.part === 'line') {
+          const e = sprayLinePoint(q.line, q.a1, T.SPRAY_LINE_BACK);
+          px = e.x;
+          pz = e.z;
+        }
+      } else if (q.kind === 'move') {
+        const d = Math.hypot(q.x - px, q.z - pz);
+        total += d / T.SPRINT + (d > 0.5 ? 0.25 : 0);
+        px = q.x;
+        pz = q.z;
+      } else if (Number.isFinite(q.dur)) {
+        total += Math.max(0, q.dur - q.t);
+      }
+    }
+    const room = left - T.SPRAY_FIT_MARGIN;
+    if (total <= room || spray < 1e-3) return;
+    const k = clamp(1 - (total - room) / spray, T.SPRAY_FIT_MIN_K, 1);
+    for (let i = 0; i <= last; i++) {
+      const q = this.plan[i];
+      if (q.kind === 'spray') q.dur = q.t + Math.max(0, q.dur - q.t) * k;
+    }
   }
 
   _abortPlan() {

@@ -469,6 +469,7 @@ export class SetPieceHud {
       (sp.type === 'corner' || sp.type === 'free_kick') &&
       sp.takerSet &&
       sp.ready &&
+      !(sp.sh > 0) && // (KLOCKOWA PIANKA: not while the referee paints the line)
       !sp.rt &&
       !sp.shot?.runup &&
       !sp.shot?.charging;
@@ -507,7 +508,7 @@ export class SetPieceHud {
     const humanTaker = Boolean(shot && framed.team === me);
     const keeperPick = Boolean(shot && framed.team !== me && framed.type === 'penalty');
     this.root.classList.toggle('is-aiming', humanTaker && !shot.runup);
-    this.root.classList.toggle('is-ready', Boolean(framed?.ready));
+    this.root.classList.toggle('is-ready', Boolean(framed?.ready && !(framed.sh > 0))); // (not while the referee paints)
     this.root.classList.toggle('is-fk', framed?.type === 'free_kick');
     this.root.classList.toggle('is-keeper', keeperPick && !shot.runup);
     // MECZ WE DWÓCH: both players watch one screen, so on a penalty the reticle would show the keeper the

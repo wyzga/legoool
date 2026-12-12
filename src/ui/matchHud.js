@@ -1245,10 +1245,12 @@ export class MatchHud {
       const spAny = state.phase === 'set_piece' ? state.setPiece : null;
       const sp = spAny?.team === 'red' || spAny?.type === 'penalty' ? spAny : null;
       const spType = sp && sp.team !== 'red' ? 'penalty_keeper' : sp?.type;
-      const spKey = sp ? `${spType}:${sp.ready ? 1 : 0}` : '';
+      // (KLOCKOWA PIANKA: still dimmed while the referee paints the free kick's line, setPiece.sh)
+      const spReady = Boolean(sp?.ready && !(sp.sh > 0));
+      const spKey = sp ? `${spType}:${spReady ? 1 : 0}` : '';
       if (spKey !== (this._setPieceHintKey || '')) {
         this._setPieceHintKey = spKey;
-        this._setPieceHint = sp ? { type: spType, ready: Boolean(sp.ready) } : null;
+        this._setPieceHint = sp ? { type: spType, ready: spReady } : null;
         this._renderHints(onBall);
       }
 

@@ -204,6 +204,9 @@ export const SET_PIECE_TUNING = Object.freeze({
   // AI takers
   PEN_AI_WAIT: Object.freeze([1.8, 2.6]), // after ready (time for the human keeper to pick a side)
   FK_AI_WAIT: Object.freeze([1.1, 1.8]),
+  // KLOCKOWA PIANKA: a free kick the referee sprays (freeKickSprayLine) is not taken before he is done: the kick
+  // waits this long from when its line is there (a press meanwhile is kept and played then; referee.js hurries to it)
+  SPRAY_HOLD_SEC: 4.3,
   FK_AI_SHOT_RANGE: 22.0,
   HUMAN_SHOT_AUTO_SEC: 10.0, // red penalty / free kick: no input for this long -> AI takes it for him
   HUMAN_SHOT_MAX_WAIT: 16.0,
@@ -471,6 +474,25 @@ export function freeKickSprayLine(state) {
     return { kind: 'quick', type: sp.type, team: sp.team, ball, dir, perp: { x: -dir.z, z: dir.x }, radius, halfAngle: S.QUICK_HALF / radius, wallDist: T.FK_MIN_DIST, n: 0 };
   }
   return null;
+}
+
+/**
+ * KLOCKOWA PIANKA: seconds before this free kick may be taken (the referee still painting its line), 0 = free.
+ * The line's moment is noted the first frame it exists (the same snapshot data the referee reads).
+ */
+function sprayHoldLeft(engine, sp) {
+  if (sp.type !== 'free_kick' && sp.type !== 'free_kick_quick') return 0;
+  if (sp.sprayAt == null) {
+    const state = {
+      phase: 'set_piece',
+      setPiece: setPieceSnapshot(sp),
+      ball: engine.ball,
+      attackDir: { red: attackDir('red'), blue: attackDir('blue') },
+    };
+    if (!freeKickSprayLine(state)) return 0;
+    sp.sprayAt = sp.elapsed;
+  }
+  return Math.max(0, T.SPRAY_HOLD_SEC - (sp.elapsed - sp.sprayAt));
 }
 
 /** Two spray lines of the same set piece (same kind of kick, same side, the ball where it was). */
@@ -2006,9 +2028,31 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
   if (!sp.ready) return;
   sp.readyElapsed += dt;
   sp.idleSec += dt;
+  // KLOCKOWA PIANKA: the referee still paints the line: the kick waits for him (a routine picked meanwhile is kept)
+  const hold = sprayHoldLeft(engine, sp) > 0;
+  if (hold) sp.idleSec = 0;
 
   if (human) {
-    if (!k.charging && actions.shootPressed) {
+    if (sp.heldPlan) {
+      // released (or a routine picked) while he painted: played the moment he is done
+      if (!hold) {
+        const plan = sp.heldPlan;
+        sp.heldPlan = null;
+        executePlan(engine, sp, taker, plan, { ai: false });
+      }
+      return;
+    }
+    const play = (plan) => {
+      if (hold) {
+        sp.heldPlan = plan;
+        k.charging = false;
+      } else executePlan(engine, sp, taker, plan, { ai: false });
+    };
+    // (pressed while he paints: the bar starts filling when he is done, if the button is still held)
+    if (!k.charging && hold && actions.shootPressed) k.waitPress = true;
+    if (k.waitPress && !takerInp.isShootHeld()) k.waitPress = false;
+    if (!k.charging && !hold && (actions.shootPressed || k.waitPress)) {
+      k.waitPress = false;
       k.charging = true;
       k.power = 0;
       k.overT = 0;
@@ -2020,13 +2064,11 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
       // SUPER RZUT WOLNY: the bar held full with the three SUPER stars lit is the super free kick instead of the
       // over-hit. The hook decides (stars, the side): offline the local red SuperShot's (superFreeKick.js), online
       // the server's director (server/superDirector.js, both players).
-      if (k.power >= 1 && sp.type === 'free_kick' && !sp.shootout && takerInp.isShootHeld() && !engine.localVersus && engine.onSuperFreeKick?.(taker, sp)) {
+      if (k.power >= 1 && !hold && sp.type === 'free_kick' && !sp.shootout && takerInp.isShootHeld() && !engine.localVersus && engine.onSuperFreeKick?.(taker, sp)) {
         return;
       }
       const release = actions.shootReleased || !takerInp.isShootHeld() || k.overT >= T.OVERHOLD_SEC;
-      if (release) {
-        executePlan(engine, sp, taker, { kind: 'shot', z: k.z, y: k.y, curl: k.curl, power: k.power }, { ai: false });
-      }
+      if (release) play({ kind: 'shot', z: k.z, y: k.y, curl: k.curl, power: k.power });
       return;
     }
     if (sp.type === 'penalty' && actions.lobPressed) {
@@ -2036,10 +2078,10 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
     }
     if (sp.type === 'free_kick' && (actions.passPressed || actions.lobPressed)) {
       // routines: S 'Krótko i strzał z dystansu', A 'Dośrodkowanie na wbiegającego'
-      executePlan(engine, sp, taker, { kind: 'routine', id: actions.passPressed ? 'short_shot' : 'cross_run' }, { ai: false });
+      play({ kind: 'routine', id: actions.passPressed ? 'short_shot' : 'cross_run' });
       return;
     }
-    if (sp.idleSec >= T.HUMAN_SHOT_AUTO_SEC || sp.readyElapsed >= T.HUMAN_SHOT_MAX_WAIT) {
+    if (!hold && (sp.idleSec >= T.HUMAN_SHOT_AUTO_SEC || sp.readyElapsed >= T.HUMAN_SHOT_MAX_WAIT)) {
       const plan = sp.type === 'penalty' ? aiPenaltyPlan(taker) : aiFreeKickPlan(engine, sp, taker);
       executePlan(engine, sp, taker, plan, { ai: true });
     }
@@ -2047,7 +2089,7 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
   }
 
   if (!sp.aiPlan) sp.aiPlan = sp.type === 'penalty' ? aiPenaltyPlan(taker) : aiFreeKickPlan(engine, sp, taker);
-  if (sp.readyElapsed >= sp.aiTakeAt) {
+  if (sp.readyElapsed >= sp.aiTakeAt && !hold) {
     // SUPER RZUT WOLNY: the AI's super shot may take this one instead (asked once per free kick; rivalSuperShot.js)
     if (sp.type === 'free_kick' && !sp.shootout && !sp.superFkAsked && engine.onAiSuperFreeKick && !engine.localVersus) {
       sp.superFkAsked = true;
@@ -2087,6 +2129,7 @@ export function updateSetPiece(engine, dt, actions) {
     return;
   }
   sp.elapsed += dt;
+  sprayHoldLeft(engine, sp); // (notes when the referee's spray line is there: the hold counts from it)
   const taker = engine.players.find((p) => p.id === sp.takerId) || null;
   if (!taker) {
     engine.setPiece = null;
@@ -2224,6 +2267,20 @@ export function updateSetPiece(engine, dt, actions) {
   if (!sp.ready) return;
   sp.readyElapsed += dt;
   sp.idleSec += dt;
+  // KLOCKOWA PIANKA (a quick free kick near goal): nobody plays it while the referee paints; a press is kept
+  if (sprayHoldLeft(engine, sp) > 0) {
+    sp.idleSec = 0;
+    const a = human ? takerActions || {} : null;
+    if (a && (a.passPressed || a.throughPressed || a.lobPressed || a.shootPressed)) {
+      sp.queuedPress = {
+        passPressed: Boolean(a.passPressed),
+        throughPressed: Boolean(a.throughPressed),
+        lobPressed: Boolean(a.lobPressed),
+        shootPressed: Boolean(a.shootPressed),
+      };
+    }
+    return;
+  }
 
   if (human) {
     // a press kept from the regroup counts as this frame's
@@ -2390,6 +2447,8 @@ export function setPieceSnapshot(sp) {
     rt: sp.routine ? sp.routine.id : null, // routine under way (schematy)
     ku: sp.keeperUp === 'on' ? 2 : sp.keeperUp === 'offer' ? 1 : 0, // Bramkarz w pole karne: 1 offered, 2 called (keeperUp.js)
   };
+  // KLOCKOWA PIANKA: seconds the kick still waits for the referee's spray (referee.js fits his painting into it)
+  if (sp.sprayAt != null) snap.sh = Math.round(Math.max(0, T.SPRAY_HOLD_SEC - (sp.elapsed - sp.sprayAt)) * 100) / 100;
   if (sp.type === 'throw_in' || sp.type === 'corner') {
     // the taker's camera (setPieceHud): behind him, looking the way he plays it in
     snap.spot = { x: sp.restPos.x, z: sp.restPos.z };

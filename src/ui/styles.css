@@ -1955,10 +1955,22 @@ body.match-paused .replay-wipe * {
   position: absolute;
   left: 50%;
   top: auto;
-  bottom: max(22px, env(safe-area-inset-bottom));
+  bottom: calc(max(22px, env(safe-area-inset-bottom)) + var(--gb-lift, 0px));
   transform: translateX(-50%);
   display: none;
   pointer-events: none;
+  transition: bottom 0.4s var(--ease-out, ease-out);
+}
+
+/* the film letterbox of a super / hyper shot or the Smoczyca (superShot.css, hyperShot.css, smoczyca.css): the
+   banner stands on the bottom bar while it is in, then slides down to its place as the bars go */
+body.ss-cine,
+body.smok-cine {
+  --gb-lift: 9vh;
+}
+
+body.hs-cine {
+  --gb-lift: 10vh;
 }
 
 .goal-banner.is-visible {
@@ -3074,7 +3086,7 @@ body.match-paused .replay-wipe * {
 
   .goal-banner {
     top: auto;
-    bottom: max(16px, env(safe-area-inset-bottom));
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + var(--gb-lift, 0px));
     transform: translateX(-50%);
     width: calc(100% - 20px);
   }
@@ -4043,7 +4055,7 @@ body.is-touch .pause-touch-layout {
 @media (max-height: 500px) {
   .goal-banner {
     top: auto;
-    bottom: max(10px, env(safe-area-inset-bottom));
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + var(--gb-lift, 0px));
     transform: translateX(-50%);
     width: auto;
     max-width: calc(100vw - 20px);
