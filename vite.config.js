@@ -147,6 +147,8 @@ export default defineConfig({
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
         pad: fileURLToPath(new URL('./pad.html', import.meta.url)),
+        // privacy.html: the privacy policy / terms / licences as a public page (src/legal/legalPage.js), gol.wislakrakow.com/prywatnosc
+        privacy: fileURLToPath(new URL('./privacy.html', import.meta.url)),
       },
     },
   },
