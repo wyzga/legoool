@@ -4,6 +4,7 @@ import { StadiumCrowd } from './crowd.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.js';
 import { applyBrickCorners } from './brickCorners.js';
+import { buildSkyboxes } from './skyboxes.js';
 import { createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
 import { CornerFlags } from './cornerFlags.js';
@@ -1080,7 +1081,8 @@ export class NightStadium {
         if (
           lname.includes('11_wisla_players') ||
           lname.includes('wisla_players') ||
-          lname.includes('microplayer')
+          lname.includes('microplayer') ||
+          lname === '03_stands_bowl_print_crest' // replaced by the raised star above the main stand suites
         ) {
           node.visible = false;
           return;
@@ -1175,6 +1177,9 @@ export class NightStadium {
 
       this.stadiumModel = model;
       this.group.add(model);
+      this.suites = buildSkyboxes(this.cutawaySide);
+      this.group.add(this.suites.main, this.suites.cutaway);
+      this.cutawayObjects.push(this.suites.cutaway);
     } catch (err) {
       console.warn('[NightStadium] Failed to load stadium-night.glb, building fallback arena shell:', err);
     }
@@ -1551,6 +1556,10 @@ export class NightStadium {
   _applyVenue() {
     const stadium = this.venue !== 'training';
     if (this.stadiumModel) this.stadiumModel.visible = stadium;
+    if (this.suites) {
+      this.suites.main.visible = stadium;
+      this.suites.cutaway.visible = stadium && !this.matchCutawayActive;
+    }
     if (this.surroundings) this.surroundings.group.visible = stadium;
     if (this.ledBoards) this.ledBoards.group.visible = stadium;
     if (this.tableFloor) this.tableFloor.visible = stadium;

@@ -1064,6 +1064,11 @@ export class LegoNightWorld {
     if (active && !this.stadiumProbe) {
       this.stadiumProbe = new StadiumProbe(this.renderer);
       this.stadiumProbe.attachBall(this.ballVisual.ballModel);
+      const glass = this.stadium.suites?.glass;
+      if (glass) {
+        glass.uniforms.uStadium = this.stadiumProbe.uniforms.uStadium;
+        glass.uniforms.uStadiumGain = this.stadiumProbe.uniforms.uStadiumGain;
+      }
     }
     if (!active) this.stadiumProbe?.dispose();
     this.weather.pitchU.uWxUltra.value = active ? 1 : 0;

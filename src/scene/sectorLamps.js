@@ -17,6 +17,7 @@
 //   open corners NE / SE / SW (NW is the Okrąglak): two lamps each under the corner roof (y 21)
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { suiteRuns } from './skyboxes.js';
 
 /** Tunables (read when the stadium is built; the shared uniforms below are live). */
 export const SECTOR_LAMPS = {
@@ -53,8 +54,16 @@ export function sectorLampLayout() {
         const x = c + o;
         // upper tier: roof-front beam
         lamps.push({ x, y: 20.2, z: sz * 27.2, out: [0, sz], kind: 'roof', scale: 1 });
-        // lower tier: under the upper-tier balcony lip
-        lamps.push({ x, y: 8.0, z: sz * 33.0, out: [0, sz], kind: 'balcony', scale: 0.72 });
+      }
+    }
+    // One lamp on the fascia above each glazed suite, clear of the star at x = 0.
+    for (const { x, z, nx, nz, width, count } of suiteRuns(sz)) {
+      for (let i = 0; i < count; i++) {
+        const t = width * ((i + 0.5) / count - 0.5);
+        lamps.push({
+          x: x + nz * t + nx * 0.43, y: 8.78, z: z - nx * t + nz * 0.43,
+          out: [-nx, -nz], kind: 'balcony', scale: 0.55,
+        });
       }
     }
   }

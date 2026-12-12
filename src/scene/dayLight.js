@@ -271,6 +271,7 @@ export class DayLight {
     const stadium = world.stadium;
     const N = this.night;
     const D = this.day;
+    if (stadium.suites) stadium.suites.glass.uniforms.uDay.value = D ? 1 : 0;
     const cloud = D ? smoothstep(0.15, 0.75, cover) : 0; // 0 clear afternoon .. 1 grey daylight
     const sunK = D ? 1 - cloud : 0;
     const lampK = D ? T.LAMPS_CLOUD * smoothstep(0.3, 0.8, cover) : 1;
