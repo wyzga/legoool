@@ -135,24 +135,14 @@ function crateTexture(kind) {
     path([[-36, -40], [36, -40], [36, -10], [-36, -10]]);
     g.restore();
   } else if (kind === 'mushroom') {
-    // GRZYBEK: a white mushroom, a red Wisła star on its cap
+    // GRZYBEK: a plain white mushroom
     g.beginPath();
-    g.moveTo(16, 70);
-    g.bezierCurveTo(16, 22, 112, 22, 112, 70);
+    g.moveTo(16, 74);
+    g.bezierCurveTo(16, 26, 112, 26, 112, 74);
     g.closePath();
     g.stroke();
     g.fill();
-    path([[48, 70], [80, 70], [84, 110], [44, 110]]);
-    const pts = [];
-    for (let i = 0; i < 10; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      const r = i % 2 ? 7 : 17;
-      pts.push([64 + Math.cos(a) * r, 52 + Math.sin(a) * r]);
-    }
-    g.fillStyle = '#d9102e';
-    g.strokeStyle = '#d9102e';
-    g.lineWidth = 2;
-    path(pts);
+    path([[48, 74], [80, 74], [84, 110], [44, 110]]);
   } else {
     // mason: three bricks
     path([[20, 70], [60, 70], [60, 98], [20, 98]]);
