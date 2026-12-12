@@ -49,6 +49,15 @@ export const FOUL_TUNING = Object.freeze({
   SLIDE_BEHIND_CLOSING: 2.0, // ...while the slide still closes on him at this speed (u/s), not sliding past
   SLIDE_MULT: 1.35,
   POKE_MULT: 0.55,
+  // The human's slide that took the ball cleanly can still take the man with it (the follow-through): within
+  // FOLLOW_DIST of the carrier, FOLLOW_FRONT_P head-on / FOLLOW_SIDE_P from the side, x clamp(speed / 9, 0.6,
+  // 1.2), then x SLIDE_MULT like every slide [was 0: a clean front slide never fouled, sim 6-8% fouls head-on]
+  FOLLOW_DIST: 2.0,
+  FOLLOW_FRONT_P: 0.2,
+  FOLLOW_SIDE_P: 0.2,
+  // ...and slides in a row: the human's next slide within SERIES_SEC of the last one fouls SERIES_MULT[n] as often
+  SERIES_SEC: 4,
+  SERIES_MULT: [1, 1.5, 1.8],
   AI_FOUL_MULT: 0.72, // AI tacklers stay slightly more disciplined than a human spamming slide
   BOOKED_AI_MULT: 0.5, // ...and a booked AI player even more so
   BOX_AI_MULT: 0.78, // ...and so is an AI defender in his own penalty area
@@ -183,20 +192,44 @@ export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCa
   if (!tackler || !carrier || tackler.isGK || carrier.isGK) return null;
   if (!wonBall && !bodyHit) return null;
   const pic = tackleFoulPicture(tackler, carrier, { distToBall, distToCarrier, bodyHit });
-  const { fromBehind, lateBy, slide, speed, kind } = pic;
-  let p = pic.p;
+  const { fromBehind, lateBy, slide, speed } = pic;
+  let { p, kind } = pic;
+  const human = engine.isControlledId ? engine.isControlledId(tackler.id) : tackler.id === engine.controlledId;
+  // the human's clean slide: the follow-through may still take the man (FOLLOW_*)
+  if (p <= 0 && human && slide && wonBall && !fromBehind && distToCarrier <= F.FOLLOW_DIST) {
+    p = followThroughP(pic);
+    kind = 'clumsy';
+  }
   if (p <= 0) return null;
+  if (human && slide) p *= seriesMult(tackler);
   p *= slide ? F.SLIDE_MULT : F.POKE_MULT;
   // ZASTAWIENIE (shielding.js): through a man holding the ball up with his back to you is a foul more often
   if (carrier.shield && fromBehind) p *= SHIELD_TUNING.FOUL_BEHIND_MULT;
   p *= clamp(1 - ((tackler.stats?.def ?? 70) - 70) * F.DEF_SKILL_K, 0.75, 1.25);
-  const human = engine.isControlledId ? engine.isControlledId(tackler.id) : tackler.id === engine.controlledId;
   if (!human) {
     p *= F.AI_FOUL_MULT * ((tackler.yellowCards || 0) > 0 ? F.BOOKED_AI_MULT : 1);
     if (foulRestartType(tackler.team, carrier.pos) === 'penalty') p *= F.BOX_AI_MULT;
   }
   if (Math.random() >= clamp(p, 0, 0.97)) return null;
   return { fromBehind, slide, speed, lateBy, kind, human };
+}
+
+const followThroughP = (pic) => (pic.cosA > 0.35 ? F.FOLLOW_FRONT_P : F.FOLLOW_SIDE_P) * clamp(pic.speed / 9, 0.6, 1.2);
+const seriesMult = (tackler) => F.SERIES_MULT[Math.min(tackler.slideSeries || 0, F.SERIES_MULT.length - 1)];
+
+/**
+ * The human's slide that cut out a pass right at the passer's feet: the follow-through may take the passer
+ * (FOLLOW_*; from behind BEHIND_SLIDE_CLIP_P), slides in a row more often (SERIES_MULT). null = a clean block.
+ */
+export function slideCutFoul(engine, tackler, passer) {
+  if (!tackler || !passer || tackler.isGK || passer.isGK || tackler.team === passer.team) return null;
+  const d = Math.hypot(passer.pos.x - tackler.pos.x, passer.pos.z - tackler.pos.z);
+  if (d > F.FOLLOW_DIST) return null;
+  const pic = tackleFoulPicture(tackler, passer, { distToBall: 0, distToCarrier: d, bodyHit: false });
+  let p = pic.fromBehind ? F.BEHIND_SLIDE_CLIP_P : followThroughP(pic);
+  p *= F.SLIDE_MULT * seriesMult(tackler) * clamp(1 - ((tackler.stats?.def ?? 70) - 70) * F.DEF_SKILL_K, 0.75, 1.25);
+  if (Math.random() >= clamp(p, 0, 0.97)) return null;
+  return { fromBehind: pic.fromBehind, slide: true, speed: pic.speed, lateBy: pic.lateBy, kind: pic.fromBehind ? 'behind' : 'clumsy', human: true };
 }
 
 /** Card for this foul: { card: 'yellow' | 'red' | null, secondYellow, reason }. */

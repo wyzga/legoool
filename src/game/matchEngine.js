@@ -80,6 +80,8 @@ import {
   flushPendingCards,
   clearAdvantage,
   advantageSnapshot,
+  FOUL_TUNING,
+  slideCutFoul,
 } from './fouls.js';
 import { canShield, stepShield, shieldPassiveMult, shieldWinMult, shieldBodyMult } from './shielding.js';
 import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
@@ -2195,6 +2197,11 @@ export class MatchEngine {
     player.vel.z = nz * lungeSpeed;
     player.yaw = yawFromDir(nx, nz, player.yaw);
     player.tackleTimer = isSlide ? TT.SLIDE_DURATION : TT.POKE_DURATION;
+    if (isSlide) {
+      // slides in a row (fouls.js checkTackleFoul: the referee is quicker to whistle the next one)
+      player.slideSeries = player.slideSeriesT > 0 ? (player.slideSeries || 0) + 1 : 0;
+      player.slideSeriesT = FOUL_TUNING.SERIES_SEC;
+    }
     player.tackleCooldown = cooldown != null ? cooldown : isSlide ? TT.SLIDE_COOLDOWN : TT.POKE_COOLDOWN;
     player.animState = 'tackle';
     player.stamina = clamp(player.stamina - (isSlide ? TT.SLIDE_STAMINA : TT.POKE_STAMINA), 0, 1);
@@ -3225,7 +3232,7 @@ export class MatchEngine {
               // shielding beats the AI: jogging with close control, not standing still on the ball
               const shield = humanTackler || currentOwner.animState === 'sprint' || csp < P.STILL_SPEED ? 0 : P.WIN_SHIELD;
               const baseWin = humanTackler ? (isSlide ? P.WIN_SLIDE_USER : P.WIN_USER) : P.WIN_AI;
-              const angleAdj = isSlide ? front * P.WIN_SLIDE_FRONT_K : Math.max(0, front) * P.WIN_FRONT_K;
+              const angleAdj = isSlide ? front * (humanTackler ? P.WIN_SLIDE_FRONT_K_USER : P.WIN_SLIDE_FRONT_K) : Math.max(0, front) * P.WIN_FRONT_K;
               const winP =
                 clamp(
                   baseWin +
@@ -3440,8 +3447,11 @@ export class MatchEngine {
           if (cutOut && ball.passTargetId != null && !ball.shotInFlight) {
             // Cutting out a pass: sure on a slow ball, a real chance on a firm one (PRESS_TUNING.INTERCEPT_*)
             const P = PRESS_TUNING;
+            const humanSlide = this.isControlledId(bestPicker.id) && bestPicker.tackleTimer > 0 && bestPicker.tackleKind === 'slide';
             const base =
-              this.isControlledId(bestPicker.id)
+              humanSlide
+                ? P.SLIDE_CUT_USER
+                : this.isControlledId(bestPicker.id)
                 ? P.USER_INTERCEPT
                 : !this.isHumanTeam(bestPicker.team)
                   ? (this.difficulty.aiInterceptChance ?? 0.62)
@@ -3449,9 +3459,19 @@ export class MatchEngine {
             const slowK = clamp((P.INTERCEPT_FAST_SPEED - ballSpeed) / (P.INTERCEPT_FAST_SPEED - P.INTERCEPT_SLOW_SPEED), 0, 1);
             // struck from a yard away: an AI defender has little time to react (the human's blocks stay as they were)
             const early = ball.pickupCooldown > 0 && !this.isControlledId(bestPicker.id) ? P.INTERCEPT_EARLY_MULT : 1;
-            if (Math.random() >= (base + (1 - base) * slowK) * early) {
+            if (Math.random() >= (base + (1 - base) * slowK * (humanSlide ? P.SLIDE_CUT_SLOW_K : 1)) * early) {
               bestPicker.interceptMissTimer = P.INTERCEPT_MISS_SEC; // it runs past his boot
               return;
+            }
+            // ...and a slide that blocks it at the passer's feet may take him too (fouls.js slideCutFoul)
+            if (humanSlide) {
+              const passer = this.players.find((q) => q.id === ball.lastTouchPlayerId);
+              const foul = slideCutFoul(this, bestPicker, passer);
+              if (foul) {
+                this._emitEvent({ type: 'tackle_fail', team: bestPicker.team, playerId: bestPicker.id, pos: { ...passer.pos } }); // contact puff
+                awardFoul(this, bestPicker, passer, foul);
+                return;
+              }
             }
           }
           const received = !cutOut && ball.passTargetId === bestPicker.id;
@@ -3748,6 +3768,7 @@ export class MatchEngine {
       }
       if (p.tackleTimer > 0) p.tackleTimer = Math.max(0, p.tackleTimer - dt);
       if (p.tackleCooldown > 0) p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
+      if (p.slideSeriesT > 0) p.slideSeriesT = Math.max(0, p.slideSeriesT - dt);
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - dt);
       if (p.slipT > 0) p.slipT = Math.max(0, p.slipT - dt);
       if (p.gkTaunt && this.phase !== 'set_piece') p.gkTaunt = null; // the penalty keeper's dance (setPieces.js)

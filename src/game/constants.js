@@ -810,8 +810,10 @@ export const PRESS_TUNING = Object.freeze({
   // timing is his skill). Clamped to WIN_MIN..WIN_MAX.
   WIN_AI: 0.4, // [0.32, when the AI lunged at the man from any angle: now it goes when the ball is there to be won]
   WIN_USER: 0.78,
-  WIN_SLIDE_USER: 0.58, // slides require front/clean timing; reckless side/back slides lose reliability & risk fouls
-  WIN_SLIDE_FRONT_K: 0.24, // bonus for clean head-on slide, penalty when chasing from behind
+  WIN_SLIDE_USER: 0.45, // slides require front/clean timing; reckless side/back slides lose reliability & risk fouls
+  // [0.58 + front * 0.24: a head-on human slide that reached the ball won it ~80% (sim: 76-81% of slides with contact)]
+  WIN_SLIDE_FRONT_K: 0.24, // bonus for clean head-on slide, penalty when chasing from behind (AI slides)
+  WIN_SLIDE_FRONT_K_USER: 0.15, // ...the human's: head-on ~60%, from the side ~45%, the rest he rides
   WIN_DEF_K: 0.006,
   WIN_FRONT_K: 0.1,
   WIN_SHIELD: 0.15,
@@ -855,6 +857,11 @@ export const PRESS_TUNING = Object.freeze({
   INTERCEPT_MISS_SEC: 0.45,
   INTERCEPT_EARLY_MULT: 0.5, // AI x this while the pass is fresh off the boot (ball.pickupCooldown, first 0.24 s)
   USER_INTERCEPT: 0.92,
+  // the human's SLIDE into an opponent's pass (it reaches 1.92 instead of INTERCEPT_REACH): SLIDE_CUT_USER on a
+  // firm pass, + (1 - it) * slowK * SLIDE_CUT_SLOW_K as it slows [was USER_INTERCEPT: the AI passes away from a
+  // slide and ~90% of those passes ended at the slider's boot, most of the "won" slides in the sim]
+  SLIDE_CUT_USER: 0.5,
+  SLIDE_CUT_SLOW_K: 0.6,
   RED_INTERCEPT: 0.5,
   // AI pass choice (ai.findBestPassTarget avoidBlocked): an opponent within PASS_BLOCK_RADIUS of the lane, between
   // passer and receiver, costs the option up to PASS_BLOCK_PENALTY score (the human's aimed passes are unaffected)
