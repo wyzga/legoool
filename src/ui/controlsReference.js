@@ -55,6 +55,7 @@ export const CONTROL_GROUPS = [
       { label: t('Górna piłka: zgranie głową do partnera'), kb: ['A'], pad: ['b'] },
       { label: t('Krycie / doskok (przytrzymaj)'), kb: ['S'], pad: ['a'] },
       { label: t('Zmiana zawodnika'), kb: ['Q', 'Tab'], pad: ['lb'] },
+      { label: t('Wyjście bramkarza, gdy rywal ma piłkę (przytrzymaj; krótko = zmiana zawodnika)'), kb: ['W'], pad: ['y'] },
     ],
   },
   {
@@ -238,6 +239,7 @@ function basicsTab(padActive, isPlayStation) {
     <div class="jg-tips">
       ${tip(t('Z pierwszej piłki'), t('Gdy podanie leci do Ciebie, wciśnij wcześniej Podanie, Strzał albo Lob: zagrasz bez przyjęcia, także z woleja.'))}
       ${tip(t('Zmiana zawodnika'), t('{keys} przełącza zawodnika, którym sterujesz.', { keys: keys(['Q', 'Tab'], ['lb']) }))}
+      ${tip(t('Wyjście bramkarza'), t('Rywal ma piłkę: przytrzymaj {keys}, a bramkarz wybiegnie do niego i rzuci się pod nogi. Puść, a wróci na linię. Za wcześnie wyjdzie, to przelobują go albo miną.', { keys: keys(['W'], ['y']) }))}
       ${tip(t('Zwód'), t('{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.', { keys: keys(['R'], ['rs']) }))}
       ${tip(t('Zmyłki'), t('Ładujesz strzał i od razu wciskasz Podanie: zamach-zmyłka. Zwód tuż przed podaniem po ziemi, gdy partner jest wolny za Tobą: puszczasz piłkę między nogami.'))}
       ${tip(t('Zastaw piłkę'), t('Przytrzymaj {keys} przy piłce: stajesz plecami do rywala i trudniej Ci ją odebrać, ale tracisz kondycję. Kto wejdzie od tyłu, często fauluje.', { keys: keys(['F'], ['lt']) }))}

@@ -4,7 +4,8 @@
 //
 //   PLECY!  a rival closes in from behind on your ball carrier (the one you control): the nearest teammate warns
 //   CZAS!   your carrier has room, nobody near him: the nearest teammate tells him to take his time
-//   MOJA!   a keeper (either side) goes for a cross dropping into his area
+//   MOJA!   a keeper (either side) goes for a cross dropping into his area, and every time his human calls him off
+//           his line (WYJŚCIE BRAMKARZA NA ŻĄDANIE, state gkCalled): that one always, it answers a button
 //
 // Each at most once per possession / per ball in the air, and only now and then (a chance, long gaps between
 // any two): muffled and quiet in audio.js, voices from out on the pitch, not a commentary.
@@ -34,6 +35,7 @@ export const FIELD_CALLS = Object.freeze({
   MINE_REACH: 4.5, // ...where he can get to it...
   MINE_P: 0.6,
   MINE_GAP_SEC: 10,
+  CALLED_GAP_SEC: 2.5, // his human's call (gkCalled): at most once in this long per keeper
   // who shouts
   MATE_RANGE: 22,
   GAP_SEC: 12, // any two calls at least this far apart: they shout now and then, not all the time
@@ -91,6 +93,7 @@ export class FieldCalls {
     this._backDone = false;
     this._timeDone = false;
     this._mineKey = null;
+    this._called = new Map(); // keeper id -> { on, last } (WYJŚCIE NA ŻĄDANIE)
   }
 
   update(state, dt) {
@@ -115,6 +118,23 @@ export class FieldCalls {
       if (!this._timeDone && !this._backDone) this._checkTime(players, carrier);
     }
     this._checkMine(state, players);
+    this._checkCalled(players);
+  }
+
+  /** WYJŚCIE BRAMKARZA NA ŻĄDANIE: the keeper his human just called out shouts, every time (not the random chance). */
+  _checkCalled(players) {
+    for (const k of players) {
+      if (!k.isGK) continue;
+      let c = this._called.get(k.id);
+      if (!c) this._called.set(k.id, (c = { on: false, last: -99 }));
+      const on = Boolean(k.gkCalled) && !k.hidden && !k.sentOff;
+      if (on && !c.on && this.t - c.last >= C.CALLED_GAP_SEC) {
+        c.last = this.t;
+        this._lastMine = this.t;
+        this._say('moja', 'MOJA!', k);
+      }
+      c.on = on;
+    }
   }
 
   _ready(gap, last) {

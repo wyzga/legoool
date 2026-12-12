@@ -2310,11 +2310,14 @@ export class LegoPlayerVisual {
     }
 
     // Teammate pass-target ring
-    const isPassTgt = Boolean(state.isPassTarget) && !isCtrl;
+    // (the same ring in gold, pulsing faster, under a keeper his human is calling out: WYJŚCIE NA ŻĄDANIE)
+    const isCalled = Boolean(state.gkCalled);
+    const isPassTgt = (Boolean(state.isPassTarget) && !isCtrl) || isCalled;
     this.passRingMesh.visible = isPassTgt;
     if (isPassTgt) {
-      const pPulse = 1 + Math.sin(elapsed * 8.0) * 0.06;
+      const pPulse = 1 + Math.sin(elapsed * (isCalled ? 14.0 : 8.0)) * (isCalled ? 0.1 : 0.06);
       this.passRingMesh.scale.set(pPulse, pPulse, 1);
+      this.passRingMat.color.setHex(isCalled ? 0xffd54a : 0x62f2ff);
     }
 
     // PODPOWIEDŹ ZMIANY: fades in / out (HINT_RING_FADE_SEC), turns slowly

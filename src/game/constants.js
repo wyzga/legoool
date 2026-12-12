@@ -321,6 +321,12 @@ export const GK_TUNING = Object.freeze({
   // 1v1: come off the line and smother at the attacker's feet
   RUSH_TRIGGER_DIST: 11.5, // carrier distance to goal centre
   RUSH_MAX_OUT: 6.2,
+  // WYJŚCIE BRAMKARZA NA ŻĄDANIE: W / Y (touch ZMIANA) held in defence while a rival outfielder has the ball calls
+  // him off his line at the carrier (matchEngine._stepKeeperCall -> ai.js updateGoalkeeperAI), let go: back he goes
+  CALL_HOLD_SEC: 0.25, // a shorter press is still the switch (made on release)
+  CALL_MAX_DIST: 34, // the carrier further than this from the goal: no call (nothing to come out for)
+  CALL_BOX_PAD: 0.6, // he comes out no further than this inside his penalty area (hands: a smother stays legal)
+  CALL_SPEED_MULT: 1.04,
   SMOTHER_RANGE: 2.7,
   SMOTHER_SPEED: 9.0,
   SMOTHER_REACH: 1.9,

@@ -127,6 +127,7 @@ export default {
   'Wślizg': 'Slide',
   'Krycie': 'Jockey',
   'Zmiana': 'Switch',
+  'Wyjście GK': 'GK rush',
   'Rzut rożny — dośrodkuj (A/D)': 'Corner — cross (A/D)',
   'Rzut rożny — dośrodkuj': 'Corner — cross',
   'Dośrodkowanie': 'Cross',
@@ -408,6 +409,8 @@ export default {
   'Amiga się nie przegrzeje.': "The Amiga won't overheat.",
   'Graj dalej!': 'Play on!',
   '— zastaw piłkę': '— shield the ball',
+  'Sam na sam': 'One on one',
+  '(przytrzymaj) — wyjście bramkarza': '(hold) — keeper rushes out',
   'Zastaw piłkę ciałem (przytrzymaj): plecami do rywala, trudniej odebrać, zjada kondycję; wejście od tyłu to częsty faul. Na padzie krótkie kliknięcie dalej zmienia taktykę':
     'Shield the ball (hold): back to the rival, harder to tackle, costs stamina; going in from behind is often a foul. On a pad a short click still changes the tactic',
   'Przytrzymaj {keys} przy piłce: stajesz plecami do rywala i trudniej Ci ją odebrać, ale tracisz kondycję. Kto wejdzie od tyłu, często fauluje.':

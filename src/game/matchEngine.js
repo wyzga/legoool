@@ -252,6 +252,9 @@ export class MatchEngine {
       blue: { charging: false, time: 0, value: 0, lofted: false, sweet: null },
     };
     this._firstTouchBuffers = { red: null, blue: null };
+    // WYJŚCIE BRAMKARZA NA ŻĄDANIE: the W / Y hold of each human (by the man he controls: MECZ WE CZWORO has several)
+    this._gkCalls = new Map();
+    this._ctlStep = 0;
     this._receivePt = { x: 0, z: 0, t: 0 }; // receiver assist scratch (_receivePoint)
     this._passKind = { seq: -1, kind: null, toX: null, toZ: null, lofted: false }; // what the pass in flight is (ball.flightSeq), for the receiver assist
     // the move in progress (PASS_CHAIN_TUNING): whose it is, passes so far, the carrier's time on the ball
@@ -2233,6 +2236,53 @@ export class MatchEngine {
     });
   }
 
+  /**
+   * WYJŚCIE BRAMKARZA NA ŻĄDANIE: W / Y pressed while a rival outfielder has the ball starts a hold; held past
+   * GK_TUNING.CALL_HOLD_SEC it calls the keeper off his line (ai.js reads _keeperCallOn) for as long as it is held,
+   * let go sooner it was the switch: returns true on that release (the caller switches).
+   */
+  _stepKeeperCall(team, owner, rivalOnBall, inp, actions, dt) {
+    const key = this.controlledIds[team];
+    let c = this._gkCalls.get(key);
+    if (!c) {
+      c = { team, down: false, t: 0, tap: false, on: false, step: -1 };
+      this._gkCalls.set(key, c);
+    }
+    if (actions.throughPressed && rivalOnBall) {
+      c.down = true;
+      c.t = 0;
+      c.tap = true;
+    }
+    let tapSwitch = false;
+    if (c.down) {
+      if (inp.isThroughHeld?.()) c.t += dt;
+      else {
+        c.down = false;
+        tapSwitch = c.tap && c.t < GK_TUNING.CALL_HOLD_SEC && rivalOnBall;
+        c.tap = false;
+      }
+    }
+    const gk = this.players.find((p) => p.team === team && p.isGK && !p.sentOff && !p.hidden);
+    const near =
+      rivalOnBall && gk && Math.hypot(owner.pos.x - teamOwnGoalX(team), owner.pos.z) < GK_TUNING.CALL_MAX_DIST && !gk.keeperUp;
+    c.on = Boolean(c.down && c.t >= GK_TUNING.CALL_HOLD_SEC && near);
+    if (c.down && c.t >= GK_TUNING.CALL_HOLD_SEC) c.tap = false; // held: the call, never the switch
+    c.step = this._ctlStep;
+    return tapSwitch;
+  }
+
+  /** The rival outfielder on the ball (against this team), or null. */
+  _rivalCarrier(team) {
+    const o = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
+    return o && o.team !== team && !o.isGK ? o : null;
+  }
+
+  /** Is a human of this team holding the keeper's call this step (_stepKeeperCall)? */
+  _keeperCallOn(team) {
+    for (const c of this._gkCalls.values()) if (c.team === team && c.on && c.step === this._ctlStep) return true;
+    return false;
+  }
+
   _handleUserControls(dt, actions, team = 'red') {
     const inp = this.getInput(team);
     const ch = this._charge[team];
@@ -2249,9 +2299,12 @@ export class MatchEngine {
     const move = inp.getMoveVector();
     const sprinting = inp.isSprinting();
     const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
+    // a rival outfielder on the ball: W / Y is the keeper's call when held, the switch when tapped (on release)
+    const rivalOnBall = Boolean(owner && owner.team !== team && !owner.isGK);
+    const tapSwitch = this._stepKeeperCall(team, owner, rivalOnBall, inp, actions, dt);
 
     // Q / Tab always manually switches controlled outfielder
-    if (actions.switchPressed) {
+    if (actions.switchPressed || tapSwitch) {
       this.switchPlayer(team);
     }
 
@@ -2790,7 +2843,8 @@ export class MatchEngine {
       return;
     }
     if (actions.throughPressed) {
-      this.switchPlayer(team);
+      // a rival on the ball: the press may be the keeper's call (_stepKeeperCall decides on release / hold)
+      if (!rivalOnBall) this.switchPlayer(team);
       return;
     }
 
@@ -4029,6 +4083,7 @@ export class MatchEngine {
     stepKickWinds(this, dt);
 
     // Update human-controlled players (Red offline; Red + Blue online!)
+    this._ctlStep++; // WYJŚCIE BRAMKARZA NA ŻĄDANIE: a call counts only in the step it was held
     for (const hTeam of this.humanTeams) {
       if (hasSeats(this, hTeam)) {
         // MECZ WE CZWORO: each human of the team in turn, with his own presses (seats.js)
@@ -4066,6 +4121,8 @@ export class MatchEngine {
       possessionSec: owner ? this._possSec || 0 : 0,
       difficulty: this.difficulty,
       actions: this._aiActions,
+      // WYJŚCIE BRAMKARZA NA ŻĄDANIE: the human holding W / Y calls his keeper out (_stepKeeperCall)
+      keeperCall: { red: this._keeperCallOn('red'), blue: this._keeperCallOn('blue') },
     };
 
     // Update all AI-driven players (skipping human-controlled and scripted players)
@@ -4240,6 +4297,8 @@ export class MatchEngine {
         diveDir: p.diveDir,
         diveTimer: p.diveTimer,
         gkPose: p.gkPose || null,
+        // WYJŚCIE NA ŻĄDANIE: "MOJA!" + his ring (only while a rival outfielder still has it: not on the frame he wins it)
+        gkCalled: Boolean(p.isGK && p.gkCalled && this._keeperCallOn(p.team) && this._rivalCarrier(p.team)),
         gkTaunt: p.gkTaunt ? p.gkTaunt.t : 0, // the penalty keeper waving at the taker (playerMesh.js)
         gkDiveLift: p.gkDiveLift || 0,
         gkDiveTheta: p.gkDiveTheta || 0,

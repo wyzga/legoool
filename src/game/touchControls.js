@@ -309,6 +309,8 @@ export class TouchControls {
     // (a pass on its way to him counts as having it: the buttons queue his first-time action, and the labels
     // no longer flip to the defensive set for the half second every pass takes)
     const onBall = Boolean(active?.hasBall || (active && state.ball?.passTargetId != null && state.ball.passTargetId === active.id));
+    // a rival outfielder on the ball: ZMIANA goes as the through button (tap: the switch, hold: WYJŚCIE BRAMKARZA)
+    this._rivalOnBall = Boolean(active && players.some((p) => p.hasBall && !p.isGK && p.team !== active.team));
     const seq = this.getSequence?.() || null;
     const ctx = seq && LABELS[`seq-${seq}`]
       ? `seq-${seq}`
@@ -448,8 +450,9 @@ export class TouchControls {
     this.buttonPointers.set(e.pointerId, name);
     btn.classList.add('is-pressed');
     // in defence PRZEZ is ZMIANA: a switch to the next man (switchPlayer cycles), sent as the switch itself so
-    // a pass arriving at that moment never turns it into a through ball
-    const act = name === 'through' && this.context === 'defend' ? 'switch' : name;
+    // a pass arriving at that moment never turns it into a through ball; with a rival on the ball it goes as the
+    // through button, which the engine reads as tap = the switch, hold = WYJŚCIE BRAMKARZA (matchEngine._stepKeeperCall)
+    const act = name === 'through' && this.context === 'defend' && !this._rivalOnBall ? 'switch' : name;
     this._btnActs.set(e.pointerId, act);
     this.input?.setTouchButton(act, true);
     vibrate(name === 'shoot' ? 14 : 8);

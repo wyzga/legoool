@@ -8,6 +8,8 @@
 //     perfect flag, src/game/shotSweetSpot.js);
 //   - ZASTAW: our man on the ball has a rival right on his back -> "F — zastaw piłkę" (shielding.js). Only
 //     until he has shielded once (then the player knows it; for the rest of the session).
+//   - WYJŚCIE: a rival outfielder runs at our goal with nobody goal-side of him -> "W (przytrzymaj) — wyjście
+//     bramkarza" (matchEngine._stepKeeperCall). Only until our keeper has been called out once (state gkCalled).
 //   - RETRO (camera.js 'top', Z góry): after 5 s of live play in the top-down camera, a wink at the old 16-bit
 //     top-down footie: a floppy and "Amiga się nie przegrzeje. Graj dalej!". Once a session, gone at once when
 //     the camera changes. (getCameraMode is set by main.js.)
@@ -22,6 +24,8 @@ const PERFECT_MS = 950;
 // ZASTAW hint: a rival this close (m) behind / beside our carrier (cos vs his facing below BEHIND_COS), our
 // man not running away from him (speed below MAX_SPEED)
 const SHIELD_HINT = { RANGE: 2.8, BEHIND_COS: 0.25, MAX_SPEED: 5.5 };
+// WYJŚCIE hint: the rival carrier between NEAR and FAR m of our goal, none of ours within LANE m of his line to it
+const KEEPER_HINT = { NEAR: 7, FAR: 22, LANE: 1.6 };
 // RETRO: live play (s) in the top-down camera before the wink, and how long it stays (ms)
 const RETRO = { AFTER_SEC: 5, SHOW_MS: 4600, OUT_MS: 420 };
 
@@ -33,6 +37,7 @@ export class PlayCuesHud {
       <div class="pc-pill pc-klepka" data-pc="klepka" role="status" aria-live="polite"></div>
       <div class="pc-pill pc-behind" data-pc="behind" role="status" aria-live="polite"></div>
       <div class="pc-pill pc-shield" data-pc="shield" role="status" aria-live="polite"></div>
+      <div class="pc-pill pc-keeper" data-pc="keeper" role="status" aria-live="polite"></div>
       <div class="pc-perfect" data-pc="perfect" aria-live="polite"><span>${t('Idealnie!')}</span></div>
       <div class="pc-retro" data-pc="retro" role="status" aria-live="polite">
         <span class="pcr-disk" aria-hidden="true"><i class="pcr-shutter"></i><i class="pcr-label"></i><i class="pcr-led"></i></span>
@@ -48,6 +53,8 @@ export class PlayCuesHud {
     this._behindKey = '';
     this._shieldKey = '';
     this._shieldLearned = false; // he has shielded once: the hint is not needed any more
+    this._keeperKey = '';
+    this._keeperLearned = false; // he has called his keeper out once
     this._perfectTimer = null;
     // RETRO
     this.getCameraMode = null; // () => 'broadcast' | ... | 'top' (main.js)
@@ -63,6 +70,7 @@ export class PlayCuesHud {
     let klepka = false;
     let risk = null;
     let shieldHint = false;
+    let keeperHint = false;
     if (state && team && state.phase === 'playing' && !state.paused) {
       const ctrlId = state.controlledIds?.[team] ?? state.controlledId ?? null;
       const ctrl = ctrlId != null ? state.players?.find((p) => p.id === ctrlId) : null;
@@ -72,6 +80,9 @@ export class PlayCuesHud {
       if (ctrl?.shield) this._shieldLearned = true;
       // (the simple touch layout has no ZASTAW button: no hint for a button that is not there)
       else if (!this._shieldLearned && ctrl?.hasBall && !ctrl.isGK && !(device === 'touch' && getTouchLayout() === 'simple')) shieldHint = this._rivalOnBack(state, ctrl);
+      const ourGk = state.players?.find((p) => p.team === team && p.isGK && !p.hidden && !p.sentOff);
+      if (ourGk?.gkCalled) this._keeperLearned = true;
+      else if (!this._keeperLearned && ourGk && !onBall) keeperHint = this._rivalThrough(state, team, ourGk);
     }
     const dev = device || 'keyboard';
     const kKey = klepka ? `${dev}:${isPlayStation}` : '';
@@ -107,6 +118,32 @@ export class PlayCuesHud {
       }
       el.classList.toggle('is-on', shieldHint);
     }
+    const gKey = keeperHint ? `${dev}:${isPlayStation}` : '';
+    if (gKey !== this._keeperKey) {
+      this._keeperKey = gKey;
+      const el = this.el.keeper;
+      if (keeperHint) {
+        el.innerHTML = `<span class="pc-tag">${t('Sam na sam')}</span>${this._glyph(dev, isPlayStation, 'W', 'y', t('Zmiana'))}<span>${t('(przytrzymaj) — wyjście bramkarza')}</span>`;
+      }
+      el.classList.toggle('is-on', keeperHint);
+    }
+  }
+
+  /** A rival outfielder on the ball running at our goal, nobody of ours goal-side of him (the WYJŚCIE hint). */
+  _rivalThrough(state, team, gk) {
+    const c = state.players.find((p) => p.hasBall && p.team !== team && !p.isGK);
+    if (!c) return false;
+    const goalX = Math.sign(gk.pos.x || 1) * 30; // (his goal: the keeper stands in front of it)
+    const d = Math.hypot(c.pos.x - goalX, c.pos.z);
+    if (d < KEEPER_HINT.NEAR || d > KEEPER_HINT.FAR) return false;
+    const ux = (goalX - c.pos.x) / d;
+    const uz = -c.pos.z / d;
+    return !state.players.some((p) => {
+      if (p.team !== team || p.isGK || p.hidden || p.sentOff) return false;
+      const along = (p.pos.x - c.pos.x) * ux + (p.pos.z - c.pos.z) * uz;
+      if (along < 0.3 || along > d) return false;
+      return Math.abs((p.pos.x - c.pos.x) * uz - (p.pos.z - c.pos.z) * ux) < KEEPER_HINT.LANE;
+    });
   }
 
   /** RETRO: counts live play in the top-down camera (set pieces / replays / pauses do not count, nor reset). */

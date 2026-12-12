@@ -110,6 +110,8 @@ export default {
   'Górna piłka: zgranie głową do partnera': 'High ball: head it down to a teammate',
   'Krycie / doskok (przytrzymaj)': 'Jockey / close down (hold)',
   'Zmiana zawodnika': 'Switch player',
+  'Wyjście bramkarza, gdy rywal ma piłkę (przytrzymaj; krótko = zmiana zawodnika)': 'Keeper rushes out when the rival has the ball (hold; a tap = switch player)',
+  'Wyjście bramkarza': 'Keeper rush',
   'Taktyka: normalnie, pressing, kontra, autobus': 'Tactics: balanced, press, counter, park the bus',
   'Bramkarz w pole karne (rożny lub daleki wolny, ostatnie 30 s, przegrywasz jedną bramką)':
     'Keeper up (corner or long free kick, last 30 s, one goal down)',
@@ -381,6 +383,7 @@ export default {
   'Warto wiedzieć': 'Good to know',
   'Gdy podanie leci do Ciebie, wciśnij wcześniej Podanie, Strzał albo Lob: zagrasz bez przyjęcia, także z woleja.': 'When a pass is coming to you, press Pass, Shoot or Lob early: you play it first time, even on the volley.',
   '{keys} przełącza zawodnika, którym sterujesz.': '{keys} switches the player you control.',
+  'Rywal ma piłkę: przytrzymaj {keys}, a bramkarz wybiegnie do niego i rzuci się pod nogi. Puść, a wróci na linię. Za wcześnie wyjdzie, to przelobują go albo miną.': 'The rival has the ball: hold {keys} and your keeper rushes out and dives at their feet. Let go and he goes back to his line. Out too early, he gets lobbed or rounded.',
   '{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.': '{keys}: sideways a step-over, forward a roulette, back a drag-back. While sprinting an elastico and a rainbow flick.',
   Zmyłki: 'Fakes',
   'Ładujesz strzał i od razu wciskasz Podanie: zamach-zmyłka. Zwód tuż przed podaniem po ziemi, gdy partner jest wolny za Tobą: puszczasz piłkę między nogami.':

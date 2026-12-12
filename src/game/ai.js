@@ -1255,20 +1255,30 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
   gk.gkReactTimer = 0;
   if (gk.gkPose === 'set' || gk.gkPose === 'block') gk.gkPose = null;
 
-  // 5. 1v1: attacker through on goal with nobody covering -> come off the line, smother at his feet
+  // 5. 1v1: attacker through on goal with nobody covering -> come off the line, smother at his feet.
+  //    WYJŚCIE NA ŻĄDANIE: his human holds W / Y (ctx.keeperCall, matchEngine._stepKeeperCall) -> he comes at the
+  //    carrier now, covered or not, as far as the edge of his area; let go, he is back to his own reading
+  gk.gkCalled = false;
   if (owner && owner.team !== gk.team && !owner.isGK) {
     const dGoal = Math.hypot(owner.pos.x - goalX, owner.pos.z);
-    if (dGoal < T.RUSH_TRIGGER_DIST && Math.abs(owner.pos.z) < PITCH.PENALTY_HALF_WIDTH) {
-      const covered = teammates.some((m) => {
-        if (m.isGK || m.stunTimer > 0) return false;
-        const ahead = (owner.pos.x - m.pos.x) * fwdX > 0.4; // between carrier and goal
-        return ahead && distPointToSegment(m.pos.x, m.pos.z, owner.pos.x, owner.pos.z, goalX, 0) < 1.4;
-      });
+    const called = Boolean(ctx.keeperCall?.[gk.team]);
+    if (called || (dGoal < T.RUSH_TRIGGER_DIST && Math.abs(owner.pos.z) < PITCH.PENALTY_HALF_WIDTH)) {
+      const covered =
+        !called &&
+        teammates.some((m) => {
+          if (m.isGK || m.stunTimer > 0) return false;
+          const ahead = (owner.pos.x - m.pos.x) * fwdX > 0.4; // between carrier and goal
+          return ahead && distPointToSegment(m.pos.x, m.pos.z, owner.pos.x, owner.pos.z, goalX, 0) < 1.4;
+        });
       // once he has committed to come out he does not dither back to his line as a defender flickers across
       if (!covered) gk.gkRushT = 0.4;
       if (gk.gkRushT > 0) {
+        gk.gkCalled = called;
         const dBall = Math.hypot(ball.pos.x - gk.pos.x, ball.pos.z - gk.pos.z);
-        if (dBall < T.SMOTHER_RANGE && gk.tackleCooldown <= 0) {
+        // (called out: he dives at it only inside his area, out there it would be hands)
+        const ballInBox =
+          (ball.pos.x - goalX) * fwdX < PITCH.PENALTY_DEPTH && Math.abs(ball.pos.z) < PITCH.PENALTY_HALF_WIDTH;
+        if (dBall < T.SMOTHER_RANGE && gk.tackleCooldown <= 0 && (!called || ballInBox)) {
           const nx = (ball.pos.x - gk.pos.x) / (dBall || 1);
           const nz = (ball.pos.z - gk.pos.z) / (dBall || 1);
           gk.diveDir = Math.sign(nz) || 1;
@@ -1288,16 +1298,27 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
           actions?.gkDive?.(gk, false);
           return;
         }
-        const out = clamp(dGoal - 2.3, 1.5, T.RUSH_MAX_OUT);
         const ux = (owner.pos.x - goalX) / (dGoal || 1);
         const uz = owner.pos.z / (dGoal || 1);
-        movePlayerToward(gk, goalX + ux * out, uz * out, dt, {
+        let tx;
+        let tz;
+        if (called) {
+          // at the carrier (just short of his feet: the smother above takes it from there), never out of his area
+          const out = Math.max(1.5, dGoal - 1.2);
+          tx = goalX + fwdX * clamp(ux * out * fwdX, 0, PITCH.PENALTY_DEPTH - T.CALL_BOX_PAD);
+          tz = clamp(uz * out, -(PITCH.PENALTY_HALF_WIDTH - T.CALL_BOX_PAD), PITCH.PENALTY_HALF_WIDTH - T.CALL_BOX_PAD);
+        } else {
+          const out = clamp(dGoal - 2.3, 1.5, T.RUSH_MAX_OUT);
+          tx = goalX + ux * out;
+          tz = uz * out;
+        }
+        movePlayerToward(gk, tx, tz, dt, {
           sprint: true,
-          speedMult: 0.98 + norm * 0.08,
+          speedMult: (0.98 + norm * 0.08) * (called ? T.CALL_SPEED_MULT : 1),
           arrivalRadius: 0.2,
           facePoint: ball.pos,
           smoothArrive: true,
-          faceLock: Math.hypot(goalX + ux * out - gk.pos.x, uz * out - gk.pos.z) < T.FACE_LOCK_ON,
+          faceLock: Math.hypot(tx - gk.pos.x, tz - gk.pos.z) < T.FACE_LOCK_ON,
           turnRate: T.TURN_RATE * 1.3,
         });
         // the attacker right on him: he sets big (low, arms out wide), ready to spread into the star
