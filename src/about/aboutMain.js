@@ -46,7 +46,15 @@ const mqRows = $$('.mq-row');
 const fan = $('#fan');
 // Browsers without scroll-driven animations get the same drift from here (about.css: [style*='--par'])
 const nativeDrift = CSS.supports('(animation-timeline: view()) and (animation-range: entry)');
-const driftEls = nativeDrift ? [] : $$('[style*="--par"]').map((el) => ({ el, par: Number(el.style.getPropertyValue('--par')) || 0 }));
+const driftEls = nativeDrift
+  ? []
+  : $$('[style*="--par"]').map((el) => ({
+      el,
+      par: Number(el.style.getPropertyValue('--par')) || 0,
+      parx: Number(el.style.getPropertyValue('--parx')) || 0, // a ball also drifts sideways...
+      spin: Number(el.style.getPropertyValue('--spin')) || 0, // ...and turns
+      ball: el.classList.contains('fb') ? el.firstElementChild : null,
+    }));
 let goals = 0;
 let scrollQueued = false;
 
@@ -68,7 +76,8 @@ function onScroll() {
       // 0 when the element enters at the bottom, 1 when it has left at the top (its own drift taken out)
       const cur = parseFloat(d.el.style.translate?.split(' ')[1]) || 0;
       const prog = clamp01((H - (r.top - cur)) / (H + r.height));
-      d.el.style.translate = `0 ${((1 - 2 * prog) * d.par).toFixed(1)}px`;
+      d.el.style.translate = `${((1 - 2 * prog) * d.parx).toFixed(1)}px ${((1 - 2 * prog) * d.par).toFixed(1)}px`;
+      if (d.ball) d.ball.style.rotate = `${((2 * prog - 1) * d.spin).toFixed(1)}deg`;
     }
     if (marquee) {
       const r = marquee.getBoundingClientRect();
@@ -102,6 +111,35 @@ function addGoal() {
   scoreEl.classList.remove('pop');
   void scoreEl.offsetWidth;
   scoreEl.classList.add('pop');
+}
+
+// ---------------------------------------------------------------------------------------------
+// The air: with a mouse the balls and stars also lean away from the pointer, the near ones the most
+// ---------------------------------------------------------------------------------------------
+if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+  const reach = (el) => (el.classList.contains('fb-near') ? 34 : el.classList.contains('fb-mid') ? 16 : el.classList.contains('fb') ? 6 : 10);
+  const airEls = $$('.air .fb, .air .fs').map((el) => ({ el, reach: reach(el) }));
+  let tx = 0; // where the pointer is, -1..1 from the middle of the screen
+  let ty = 0;
+  let cx = 0; // ...and where the air has got to
+  let cy = 0;
+  let raf = 0;
+  const lean = () => {
+    cx += (tx - cx) * 0.085;
+    cy += (ty - cy) * 0.085;
+    for (const a of airEls) a.el.style.transform = `translate3d(${(-cx * a.reach).toFixed(1)}px,${(-cy * a.reach).toFixed(1)}px,0)`;
+    raf = Math.abs(tx - cx) + Math.abs(ty - cy) > 0.002 ? requestAnimationFrame(lean) : 0;
+  };
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      if (e.pointerType !== 'mouse' || reduced()) return;
+      tx = (e.clientX / window.innerWidth) * 2 - 1;
+      ty = (e.clientY / window.innerHeight) * 2 - 1;
+      if (!raf) raf = requestAnimationFrame(lean);
+    },
+    { passive: true }
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -283,6 +321,8 @@ async function startFigures() {
     }
     return;
   }
+
+  if (import.meta.env.DEV) window.__stage = stage; // (development: stage.peek(1) from the console)
 
   // a click on a figure's box
   for (const slot of $$('.fig-slot')) {

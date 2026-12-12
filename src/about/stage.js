@@ -10,6 +10,8 @@
 //                    celebrate  a celebration on arrival, the next one every few seconds
 //                  poke(slot) = a click on him: the next celebration, or another shot.
 //   the dragon     scene/dragon.js IntroDragon perched in .dragon-slot; roar() = she rears up and breathes fire.
+//   the peek       a second dragon, drawn huge: while the page scrolls past a [data-peek="right|left"] element her
+//                  head slides in from that edge of the screen, looks at the visitor (or the pointer) and goes back.
 //
 // One unrotated perspective camera per actor, moved sideways / up so that the actor's origin lands on its slot:
 // a world unit at z = 0 is exactly 1 / k CSS pixels, so the ball can be aimed at a DOM element, and a figure high
@@ -36,6 +38,19 @@ const DRAGON_FRAME_H = 11.2; // world units the .dragon-slot's height shows
 const DRAGON_LOOK_DEPTH = 5.5; // as LOOK_DEPTH, for her
 const DRAGON_FEET_AT = 0.86;
 const FIRE_GAIN = 0.34; // share of the game's flame brightness (see DragonActor)
+// the peek: her head from the edge of the screen (PeekDragon)
+const PEEK_IN = 0.55; // s sliding in
+const PEEK_HOLD = 2.6; // s looking at us
+const PEEK_OUT = 0.42; // s going back
+const PEEK_HEAD_U = 3.0; // world units that take the head's size on the screen (smaller = a bigger head)
+const PEEK_YAW = 0.75; // how far she stands turned away from the camera (0 = nose at us, the body behind the head)
+const PEEK_NECK = 0.5; // neck and head pitch while she looks straight at us (+ = down)
+const PEEK_HEAD = -0.5;
+const PEEK_FACE = 0.42; // head yaw (toward the screen's middle) with which she looks straight at the visitor
+const PEEK_LOOK_DEPTH = 7; // as LOOK_DEPTH, for the big head
+const PEEK_LINE = 0.55; // a [data-peek] element's top crossing this share of the screen height calls her
+const PEEK_GAP_MS = 7000; // not more often than this
+const PEEK_AGAIN_MS = 25000; // ...and from the same element
 const FAKE_MATCH = Object.freeze({ phase: 'kickoff', players: Object.freeze([]) });
 const BRICK_COLORS = [0xc8102e, 0xf4f6f9, 0x0a1f44, 0x2563d9, 0xffd34d, 0xf4f6f9];
 const CONFETTI_N = 44;
@@ -834,6 +849,18 @@ function celebPose(C, kind, t, dur) {
   return { spin, lock };
 }
 
+/** Night light for the dragon: a warm key from the front, the fire's orange and a cool blue from behind. */
+function dragonLights(scene, side = 1) {
+  scene.add(new THREE.HemisphereLight(0xcfd9ff, 0x1c1016, 1.25));
+  const key = new THREE.DirectionalLight(0xfff0dc, 2.6);
+  key.position.set(-6 * side, 14, 20);
+  const rim = new THREE.DirectionalLight(0xff5a2c, 2.2);
+  rim.position.set(10 * side, 8, -14);
+  const cool = new THREE.DirectionalLight(0x6d98ff, 1.1);
+  cool.position.set(-14 * side, 6, -8);
+  scene.add(key, rim, cool);
+}
+
 // ---------------------------------------------------------------------------------------------
 // The dragon on her perch
 // ---------------------------------------------------------------------------------------------
@@ -841,14 +868,7 @@ class DragonActor {
   constructor(asset, hooks) {
     this.hooks = hooks;
     this.scene = new THREE.Scene();
-    this.scene.add(new THREE.HemisphereLight(0xcfd9ff, 0x1c1016, 1.25));
-    const key = new THREE.DirectionalLight(0xfff0dc, 2.6);
-    key.position.set(-6, 14, 20);
-    const rim = new THREE.DirectionalLight(0xff5a2c, 2.2);
-    rim.position.set(10, 8, -14);
-    const cool = new THREE.DirectionalLight(0x6d98ff, 1.1);
-    cool.position.set(-14, 6, -8);
-    this.scene.add(key, rim, cool);
+    dragonLights(this.scene);
     this.camera = new THREE.PerspectiveCamera(22, 1, 1, 400);
     this.dragon = new IntroDragon(asset);
     this.scene.add(this.dragon.group, ...this.dragon.extras);
@@ -959,6 +979,123 @@ class DragonActor {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The peek: her head, huge, from the edge of the screen
+// ---------------------------------------------------------------------------------------------
+class PeekDragon {
+  constructor(asset) {
+    this.scene = new THREE.Scene();
+    dragonLights(this.scene);
+    this.camera = new THREE.PerspectiveCamera(22, 1, 1, 400);
+    this.dragon = new IntroDragon(asset); // (no fire here: her extras stay out of the scene)
+    this.scene.add(this.dragon.group);
+    this.st = {
+      visible: true,
+      mode: 'perch',
+      pos: new THREE.Vector3(0, 0, 0),
+      yaw: 0,
+      pitch: 0,
+      bank: 0,
+      scale: 1,
+      flapRate: 0.3,
+      roar: 0,
+      fire: 0,
+      sweep: 0,
+      lift: 1.9,
+      pose: { spread: 0.12, flapAmp: 0.03, tail: 0.1 },
+      poseRate: 10,
+    };
+    this.t = -1; // seconds into the peek, < 0 = out of sight
+    this.side = 1; // 1 = from the right edge, -1 = from the left
+    this.hold = PEEK_HOLD;
+    this.startedAt = 0;
+    this.look = { yaw: 0, pitch: 0 };
+    this._c = new THREE.Vector3();
+    this.dragon.update(1 / 60, this.st, this.camera); // posed and visible, so her shaders can be compiled ahead
+  }
+
+  get active() {
+    return this.t >= 0;
+  }
+
+  /** @param {number} side 1 = from the right edge, -1 = from the left @param {number} now ms @param {number} [hold] s */
+  start(side, now, hold = PEEK_HOLD) {
+    if (this.active) return false;
+    this.side = side < 0 ? -1 : 1;
+    this.t = 0;
+    this.hold = hold;
+    this.startedAt = now;
+    this.look.yaw = 0;
+    this.look.pitch = 0;
+    this.dragon.pose.mode = ''; // the pose snaps to the first frame instead of easing in from the last peek
+    return true;
+  }
+
+  /** Enough: she goes back now (the page has scrolled on, or the pointer came too close). */
+  leave() {
+    if (this.active && this.t < PEEK_IN + this.hold) this.hold = Math.max(0, this.t - PEEK_IN);
+  }
+
+  /**
+   * One frame: her pose, and the camera put so that her head is where the peek has it on the screen.
+   * @param {{ x: number, y: number, at: number, now: number }} ptr the pointer (CSS px, when it last moved)
+   * @returns {boolean} false: she is gone again, nothing to draw
+   */
+  update(dt, ptr, W, H) {
+    const t = (this.t += dt);
+    if (t >= PEEK_IN + this.hold + PEEK_OUT) {
+      this.t = -1;
+      return false;
+    }
+    // 0 = behind the edge .. 1 = out (a little past it on the way in)
+    let out;
+    if (t < PEEK_IN) {
+      const u = t / PEEK_IN - 1;
+      out = 1 + 2.1 * u * u * u + 1.1 * u * u;
+    } else if (t < PEEK_IN + this.hold) out = 1;
+    else {
+      const u = (t - PEEK_IN - this.hold) / PEEK_OUT;
+      out = 1 - u * u * u;
+    }
+    const side = this.side;
+    const size = Math.min(H * 0.54, W * 0.64, 620); // her head on the screen, px
+    const k = PEEK_HEAD_U / size;
+    const sx = W / 2 + side * (W / 2 + size * (0.6 - 0.98 * out));
+    const sy = H * 0.57 + size * (0.1 * (1 - out) + 0.014 * Math.sin(t * 2.3));
+
+    // her eyes: on the pointer while it moves, else straight out of the screen
+    const st = this.st;
+    st.yaw = -side * PEEK_YAW;
+    const L = this.look;
+    const following = ptr.now - ptr.at < LOOK_HOLD_MS;
+    const dx = following ? (ptr.x - sx) * k : 0;
+    const dy = following ? (sy - ptr.y) * k : 0;
+    const yaw = Math.max(-1.2, Math.min(1.2, Math.atan2(dx, PEEK_LOOK_DEPTH) + side * PEEK_FACE));
+    const pitch = Math.max(-0.5, Math.min(0.5, -Math.atan2(dy, Math.hypot(dx, PEEK_LOOK_DEPTH))));
+    const ease = 1 - Math.exp(-dt * 8);
+    L.yaw += (yaw - L.yaw) * ease;
+    L.pitch += (pitch - L.pitch) * ease;
+    // the pointer came right up to her: she ducks back at once
+    if (t > PEEK_IN + 0.5 && ptr.at > this.startedAt + 400 && Math.hypot(ptr.x - sx, ptr.y - sy) < size * 0.4) this.leave();
+    const w = clamp01(out);
+    const sniff = Math.sin(t * 5.2) * 0.035 * smoothstep(PEEK_IN + 0.5, PEEK_IN + 0.9, t) * (1 - smoothstep(PEEK_IN + 1.5, PEEK_IN + 2.0, t));
+    st.sweep = L.yaw * (0.25 + 0.75 * w); // she turns to us as she comes out
+    st.bank = side * (0.16 * (1 - w) + 0.07 * Math.sin(t * 1.4)); // head a little to one side, like a curious dog
+    st.pose.neck = PEEK_NECK + 0.35 * L.pitch;
+    st.pose.head = PEEK_HEAD + 0.75 * L.pitch + sniff;
+    this.dragon.update(dt, st, this.camera);
+
+    // the middle of her head (between the head hinge and the mouth) goes to (sx, sy)
+    const c = this.dragon.parts.head.getWorldPosition(this._c).add(this.dragon._mouthPos).multiplyScalar(0.5);
+    frameCamera(this.camera, W / 2, H / 2, k, W, H);
+    const dist = this.camera.position.z;
+    const px = (k * (dist - c.z)) / dist; // world units per pixel at her head's depth
+    this.camera.position.set(c.x - (sx - W / 2) * px, c.y + (sy - H / 2) * px, dist);
+    this.camera.updateMatrixWorld(true);
+    return true;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The stage
 // ---------------------------------------------------------------------------------------------
 /**
@@ -966,7 +1103,7 @@ class DragonActor {
  * @param {HTMLCanvasElement} o.canvas
  * @param {object} o.hooks onCharge(0..1, charging), onKick(byClick), onGoal(byClick), onCelebrate(kind), onLand(),
  *   onFire(on)
- * @returns {Promise<{ factory, ballModel, roster, poke(name), roar(), pointer(x, y) } | null>} null: no WebGL
+ * @returns {Promise<{ factory, ballModel, roster, poke(name), roar(), peek(side, hold), pointer(x, y) } | null>} null: no WebGL
  */
 export async function createStage({ canvas, hooks = {} }) {
   let renderer;
@@ -1012,6 +1149,10 @@ export async function createStage({ canvas, hooks = {} }) {
   }));
   const dragonEl = document.getElementById('dragon-slot');
   const dragon = dragonAsset && dragonEl ? new DragonActor(dragonAsset, hooks) : null;
+  const peekMarks = [...document.querySelectorAll('[data-peek]')].map((el) => ({ el, side: el.dataset.peek === 'left' ? -1 : 1, above: null, at: -1e9 }));
+  const peek = dragonAsset && peekMarks.length ? new PeekDragon(dragonAsset) : null;
+  let lastPeek = -1e9;
+  let peekY = 0; // the scroll offset where she came out
 
   let W = 0;
   let H = 0;
@@ -1061,19 +1202,21 @@ export async function createStage({ canvas, hooks = {} }) {
     }
 
     renderer.clear();
+    ptr.x = pointer.x;
+    ptr.y = pointer.y;
+    ptr.at = hero.pointer.at;
+    ptr.now = now;
 
     // ---- the dragon
+    let dragonSeen = false; // her own chapter is on the screen: no second dragon then
     if (dragon) {
       const r = dragonEl.getBoundingClientRect();
       const on = r.width > 0 && r.bottom > -H * 0.5 && r.top < H * 1.5;
+      dragonSeen = r.width > 0 && r.bottom > 0 && r.top < H;
       if (on || dragon.busy) {
         // (a phone: the slot is as wide as the screen, so she is drawn smaller and her wings stay on it)
         const k = (r.width < 520 ? DRAGON_FRAME_H * 1.04 : DRAGON_FRAME_H) / Math.max(1, r.height);
         frameCamera(dragon.camera, r.left + r.width * 0.51, r.top + r.height * DRAGON_FEET_AT, k, W, H);
-        ptr.x = pointer.x;
-        ptr.y = pointer.y;
-        ptr.at = hero.pointer.at;
-        ptr.now = now;
         ptr.k = k;
         ptr.W = W;
         ptr.H = H;
@@ -1099,12 +1242,35 @@ export async function createStage({ canvas, hooks = {} }) {
       frameCamera(heroCam, hero.px, hero.py, hero.k, W, H);
       renderer.render(heroScene, heroCam);
     }
+
+    // ---- the peek: the page scrolled a [data-peek] element across the line
+    if (peek) {
+      const line = H * PEEK_LINE;
+      for (const m of peekMarks) {
+        const above = m.el.getBoundingClientRect().top < line;
+        const crossed = m.above !== null && above !== m.above;
+        m.above = above;
+        if (!crossed || peek.active || dragonSeen || reduced()) continue;
+        if (now - lastPeek < PEEK_GAP_MS || now - m.at < PEEK_AGAIN_MS) continue;
+        peek.start(m.side, now);
+        peekY = window.scrollY;
+        m.at = now;
+        lastPeek = now;
+      }
+      // she belongs to the place where she came out: a screen further on (or in her own chapter) she is gone
+      if (peek.active && (dragonSeen || Math.abs(window.scrollY - peekY) > H * 1.1)) peek.leave();
+      if (peek.active && peek.update(dt, ptr, W, H)) {
+        renderer.clearDepth();
+        renderer.render(peek.scene, peek.camera);
+      }
+    }
   };
 
   // shaders compiled before the first visible frame where the browser can do it off the main thread
   try {
     await renderer.compileAsync?.(heroScene, heroCam);
     if (dragon) await renderer.compileAsync?.(dragon.scene, dragon.camera);
+    if (peek) await renderer.compileAsync?.(peek.scene, peek.camera);
   } catch {
     /* compiled on first use instead */
   }
@@ -1120,6 +1286,13 @@ export async function createStage({ canvas, hooks = {} }) {
     },
     roar() {
       return dragon ? dragon.roar() : false;
+    },
+    /** Her head from the edge of the screen now (side: 1 right, -1 left; hold: seconds she stays). */
+    peek(side = 1, hold) {
+      if (!peek || reduced()) return false;
+      lastPeek = performance.now();
+      peekY = window.scrollY;
+      return peek.start(side, lastPeek, hold);
     },
     pointer(x, y) {
       pointer.x = x;

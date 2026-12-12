@@ -28,7 +28,10 @@
   </head>
   <body>
     <!-- O GRZE: the game's story page (src/about/aboutMain.js). One WebGL canvas over the page draws the game's own
-         figures (Ángel Rodado, the brick dragon) where the .fig-slot / .dragon-slot boxes are. -->
+         figures (Ángel Rodado, the brick dragon) where the .fig-slot / .dragon-slot boxes are.
+         .air: balls (.fb) and white stars (.fs) at three depths; each drifts with the scroll by its own --par
+         (and --parx sideways), so the near ones fly past faster than the page and the far ones lag behind.
+         data-peek="right|left": scrolling past this element brings the dragon's head in from that edge. -->
     <a class="skip" href="#zwiastun">Przejdź do treści</a>
 
     <header class="bar" id="bar">
@@ -45,6 +48,14 @@
     </header>
 
     <main>
+      <!-- balls close to the lens: big, out of focus, in front of the page -->
+      <div class="air air-front" aria-hidden="true">
+        <i class="fb fb-near" style="--x: 97%; --y: 13%; --s: 250px; --par: 430; --parx: 70; --spin: 220"><b></b></i>
+        <i class="fb fb-near fb-b" style="--x: 2%; --y: 35%; --s: 300px; --par: 520; --parx: -90; --spin: -260"><b></b></i>
+        <i class="fb fb-near" style="--x: 98%; --y: 61%; --s: 220px; --par: 380; --parx: 60; --spin: 190"><b></b></i>
+        <i class="fb fb-near fb-b" style="--x: 3%; --y: 85%; --s: 270px; --par: 460; --parx: -70; --spin: -230"><b></b></i>
+      </div>
+
       <!-- ============ 0' : otwarcie ============ -->
       <section class="hero" id="start">
         <div class="bg-stripes" aria-hidden="true">
@@ -55,6 +66,11 @@
           <i class="stripe s-w" style="--x: 60%; --y: 88%; --w: 320px; --par: 70"></i>
         </div>
         <div class="ghost" style="--par: 140" aria-hidden="true">R22</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-far wide" style="--x: 47%; --y: 13%; --s: 46px; --par: -70; --parx: 20; --spin: 90"><b></b></i>
+          <i class="fs" style="--x: 2.5%; --y: 17%; --s: 20px; --par: 90; --r: -12deg"></i>
+          <i class="fs tw" style="--x: 55%; --y: 84%; --s: 14px; --par: 150; --r: 18deg"></i>
+        </div>
 
         <div class="wrap hero-grid">
           <div class="hero-copy">
@@ -112,6 +128,11 @@
       <!-- ============ zwiastun ============ -->
       <section class="trailer" id="zwiastun">
         <div class="ghost ghost-left" style="--par: 120" aria-hidden="true">1:14</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-mid" style="--x: 99.5%; --y: 20%; --s: 160px; --par: 190; --parx: 40; --spin: 150"><b></b></i>
+          <i class="fb fb-far fb-b wide" style="--x: 2%; --y: 80%; --s: 52px; --par: -90; --parx: -20; --spin: -80"><b></b></i>
+          <i class="fs" style="--x: 78%; --y: 9%; --s: 18px; --par: 120; --r: 10deg"></i>
+        </div>
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="kicker"><i></i><span>Zwiastun</span></p>
@@ -142,6 +163,12 @@
       <!-- ============ przed meczem: skład ============ -->
       <section class="chapter squad" id="sklad">
         <div class="ghost" style="--par: 160" aria-hidden="true">28</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-mid fb-b" style="--x: 0.5%; --y: 40%; --s: 180px; --par: 230; --parx: -50; --spin: -170"><b></b></i>
+          <i class="fb fb-far wide" style="--x: 98%; --y: 66%; --s: 58px; --par: -110; --parx: 25; --spin: 100"><b></b></i>
+          <i class="fs tw" style="--x: 90%; --y: 12%; --s: 24px; --par: 140; --r: -8deg"></i>
+          <i class="fs wide" style="--x: 2.5%; --y: 80%; --s: 16px; --par: 80; --r: 20deg"></i>
+        </div>
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="kicker"><i></i><span>Przed meczem</span></p>
@@ -162,7 +189,7 @@
         </div>
 
         <div class="wrap">
-          <ul class="minis reveal-group">
+          <ul class="minis reveal-group" data-peek="right">
             <li class="mini mini-red">
               <div class="kv-card kv-red"><div class="face"></div></div>
               <span class="mini-seal"><svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="25" r="18" /><path d="M22.5 40.5 17 58l8-3.5 4 6.5 2-15.5M41.5 40.5 47 58l-8-3.5-4 6.5-2-15.5" /><polygon class="st" points="32,13.5 34.8,21.1 42.9,21.4 36.6,26.5 38.8,34.3 32,29.8 25.2,34.3 27.4,26.5 21.1,21.4 29.2,21.1" /></svg></span>
@@ -195,6 +222,12 @@
           <i class="stripe s-r" style="--x: -5%; --y: 40%; --w: 200px; --par: 130"></i>
         </div>
         <div class="ghost ghost-left" style="--par: 150" aria-hidden="true">1'</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-mid" style="--x: 99.5%; --y: 34%; --s: 170px; --par: 210; --parx: 45; --spin: 160"><b></b></i>
+          <i class="fb fb-far fb-b" style="--x: 1.5%; --y: 62%; --s: 50px; --par: -100; --parx: -20; --spin: -90"><b></b></i>
+          <i class="fs" style="--x: 98%; --y: 80%; --s: 20px; --par: 110; --r: 14deg"></i>
+          <i class="fs tw wide" style="--x: 2.5%; --y: 18%; --s: 22px; --par: 170; --r: -16deg"></i>
+        </div>
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="kicker"><i></i><span>Pierwszy gwizdek</span></p>
@@ -232,7 +265,7 @@
             </figure>
           </div>
 
-          <ul class="ticker reveal" aria-label="Co jeszcze jest w meczu">
+          <ul class="ticker reveal" aria-label="Co jeszcze jest w meczu" data-peek="left">
             <li>Rzuty rożne i wolne</li>
             <li>Karne z panenką</li>
             <li>Złota bramka</li>
@@ -249,6 +282,11 @@
       <!-- ============ 34' : super moce ============ -->
       <section class="chapter powers" id="moce">
         <div class="ghost" style="--par: 170" aria-hidden="true">34'</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-mid fb-b" style="--x: 0.5%; --y: 58%; --s: 170px; --par: 220; --parx: -45; --spin: -150"><b></b></i>
+          <i class="fb fb-far wide" style="--x: 98%; --y: 10%; --s: 54px; --par: -90; --parx: 20; --spin: 110"><b></b></i>
+          <i class="fs" style="--x: 97.5%; --y: 70%; --s: 18px; --par: 130; --r: -10deg"></i>
+        </div>
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="kicker"><i></i><span>Super moce</span></p>
@@ -363,6 +401,11 @@
           <i class="stripe s-b" style="--x: -5%; --y: 70%; --w: 240px; --par: 120"></i>
         </div>
         <div class="ghost ghost-left" style="--par: 150" aria-hidden="true">90'</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-mid" style="--x: 99.5%; --y: 46%; --s: 165px; --par: 200; --parx: 40; --spin: 170"><b></b></i>
+          <i class="fb fb-far fb-b wide" style="--x: 2%; --y: 24%; --s: 48px; --par: -80; --parx: -20; --spin: -100"><b></b></i>
+          <i class="fs tw" style="--x: 2.5%; --y: 88%; --s: 22px; --par: 150; --r: 12deg"></i>
+        </div>
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="kicker"><i></i><span>Po ostatnim gwizdku</span></p>
@@ -409,7 +452,7 @@
             </li>
           </ul>
 
-          <div class="cards-row">
+          <div class="cards-row" data-peek="right">
             <div class="cards-copy reveal">
               <p class="kicker"><i></i><span>Osiągnięcia</span></p>
               <h3 class="display d-m">Wisła <b>Cards</b></h3>
@@ -432,6 +475,10 @@
       <!-- ============ sterowanie ============ -->
       <section class="chapter howto" id="sterowanie">
         <div class="ghost" style="--par: 150" aria-hidden="true">GRA</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-mid fb-b" style="--x: 0.5%; --y: 70%; --s: 150px; --par: 190; --parx: -40; --spin: -140"><b></b></i>
+          <i class="fs" style="--x: 97.5%; --y: 14%; --s: 20px; --par: 120; --r: -14deg"></i>
+        </div>
         <div class="wrap">
           <div class="sec-head reveal">
             <p class="kicker"><i></i><span>Bez instalowania</span></p>
@@ -480,6 +527,9 @@
           <i class="stripe s-w" style="--x: -4%; --y: 78%; --w: 300px; --par: 60"></i>
         </div>
         <div class="ghost ghost-final" style="--par: 120" aria-hidden="true">90+3'</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-mid fb-b" style="--x: 0.5%; --y: 78%; --s: 150px; --par: 170; --parx: -40; --spin: -160"><b></b></i>
+        </div>
         <div class="wrap final-grid">
           <div class="final-copy">
             <p class="kicker kicker-light reveal"><i></i><span>Doliczony czas</span></p>

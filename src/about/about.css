@@ -374,9 +374,99 @@ a {
   left: -0.06em;
 }
 
+/* ---------- the air: balls (.fb) and white stars (.fs) at three depths ----------
+   --x / --y: where the middle is, --s: the size, --par / --parx: px of drift with the scroll (below),
+   --spin: degrees a ball turns either way while it crosses the screen, --r: a star's tilt.
+   The ball is a picture of the game's ball lit from the front (public/about-media/ball-*.webp), so it can turn;
+   the light and the shade on it are drawn over the picture and stay put. */
+main {
+  position: relative;
+}
+.air {
+  --air-k: 1;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.air-front {
+  z-index: 15;
+  overflow: clip;
+}
+.fb,
+.fs {
+  --d: calc(var(--s) * var(--air-k));
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) * -0.5) 0 0 calc(var(--d) * -0.5);
+}
+.fb b {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: url('/about-media/ball-a.webp') center / 100% 100% no-repeat;
+}
+.fb-b b {
+  background-image: url('/about-media/ball-b.webp');
+}
+.fb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 23%, rgba(255, 255, 255, 0.36), transparent 46%),
+    radial-gradient(circle at 76% 82%, rgba(5, 9, 28, 0.66), transparent 62%);
+  box-shadow:
+    inset calc(var(--d) * -0.05) calc(var(--d) * -0.04) calc(var(--d) * 0.11) rgba(36, 73, 201, 0.55),
+    inset calc(var(--d) * 0.03) calc(var(--d) * 0.03) calc(var(--d) * 0.08) rgba(255, 255, 255, 0.16);
+}
+.fb-near {
+  filter: blur(calc(var(--d) * 0.02));
+}
+.fb-far {
+  filter: blur(1.2px);
+  opacity: 0.62;
+}
+.fs {
+  background: #fff;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  rotate: var(--r, 0deg);
+  opacity: 0.7;
+}
+@keyframes ball-bob {
+  from {
+    translate: 0 -5%;
+  }
+  to {
+    translate: 0 5%;
+  }
+}
+@keyframes fs-twinkle {
+  from {
+    opacity: 0.3;
+    scale: 0.78;
+  }
+  to {
+    opacity: 0.95;
+    scale: 1.12;
+  }
+}
+
 /* scroll-linked drift of anything carrying --par (px of travel either side of the middle of the screen);
-   aboutMain.js does the same where scroll-driven animations are missing (html.no-sda) */
+   aboutMain.js does the same where scroll-driven animations are missing */
 @media (prefers-reduced-motion: no-preference) {
+  .fb b {
+    animation: ball-bob 5.4s ease-in-out infinite alternate;
+  }
+  .fb-b b {
+    animation-duration: 6.6s;
+  }
+  .fs.tw {
+    animation: fs-twinkle 2.7s ease-in-out infinite alternate;
+  }
   @supports ((animation-timeline: view()) and (animation-range: entry)) {
     @keyframes par {
       from {
@@ -386,10 +476,50 @@ a {
         translate: 0 calc(var(--par) * -1px);
       }
     }
+    @keyframes fly {
+      from {
+        translate: calc(var(--parx, 0) * 1px) calc(var(--par) * 1px);
+      }
+      to {
+        translate: calc(var(--parx, 0) * -1px) calc(var(--par) * -1px);
+      }
+    }
+    @keyframes ball-spin {
+      from {
+        rotate: calc(var(--spin, 120) * -1deg);
+      }
+      to {
+        rotate: calc(var(--spin, 120) * 1deg);
+      }
+    }
     [style*='--par'] {
       animation: par linear both;
       animation-timeline: view();
       animation-range: cover 0% cover 100%;
+    }
+    .air .fb {
+      animation-name: fly;
+    }
+    .air .fb b {
+      animation:
+        ball-spin linear both,
+        ball-bob 5.4s ease-in-out infinite alternate;
+      animation-timeline: view(), auto;
+      animation-range:
+        cover 0% cover 100%,
+        normal;
+    }
+    .air .fb-b b {
+      animation-duration: auto, 6.6s;
+    }
+    .air .fs.tw {
+      animation:
+        par linear both,
+        fs-twinkle 2.7s ease-in-out infinite alternate;
+      animation-timeline: view(), auto;
+      animation-range:
+        cover 0% cover 100%,
+        normal;
     }
   }
 }
@@ -1885,6 +2015,22 @@ html.no-3d .dragon-fallback {
    Bigger crest and figures, sections closer together (the desktop's air is too much on a narrow screen), the squad
    as a row to swipe through instead of three small cards. */
 @media (max-width: 640px) {
+  /* the air: fewer and smaller */
+  .air {
+    --air-k: 0.62;
+  }
+  .air .wide,
+  .air .fs {
+    display: none;
+  }
+  /* (no margins here: the balls stand further out, so they only look in over the edge of the text) */
+  .air .fb {
+    left: calc(50% + (var(--x) - 50%) * 1.08);
+  }
+  .air-front .fb {
+    left: calc(50% + (var(--x) - 50%) * 1.24);
+  }
+
   :root {
     --bar-h: 60px;
   }
