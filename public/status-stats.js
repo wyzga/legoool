@@ -345,7 +345,7 @@
     const t = A.t || {};
     const totalTime = Object.values(t).reduce((a, v) => a + num(v), 0);
     const matchTime = num(t.match) + num(t.online_match);
-    const matchesAll = num(m.cpu) + num(m['2p']) + num(m.fortress) + num(m.mayhem) + num(m.online);
+    const matchesAll = num(m.cpu) + num(m['2p']) + num(m.fortress) + num(m.mayhem) + num(m.online) + num(m.training); // treningi też
     const endedSessions = (A.sh || []).reduce((a, v) => a + num(v), 0);
     const pLabel = period === 1 ? 'dziś' : period > 0 ? `w ${period} dni` : `od ${dayLabel(data.days[0]?.day, true)}`;
     const out = [];
@@ -359,7 +359,7 @@
         kpi('Odwiedzający', fmt(A.v), `${pLabel} · nowi: ${fmt(A.nv)} (${pct(A.nv, A.v)})`),
         kpi('Sesje', fmt(A.s), `średnio ${endedSessions ? dur(num(A.sd) / endedSessions) : '–'} · urządzenia słabsze: ${pct(A.low, A.s)}`),
         kpi('Czas w grze', hours(totalTime), `w meczach: ${hours(matchTime)} (${pct(matchTime, totalTime)})`),
-        kpi('Mecze', fmt(matchesAll), `online: ${fmt(m.online)} · treningi: ${fmt(m.training)}`),
+        kpi('Mecze', fmt(matchesAll), `w tym online: ${fmt(m.online)} · treningi: ${fmt(m.training)}`),
         kpi('Najwięcej naraz', fmt(A.pk), `graczy online naraz: ${fmt(A.po)} · meczów online: ${fmt(A.pm)}`)
       )
     );
