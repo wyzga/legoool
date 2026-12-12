@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patchStadiumReflection } from './stadiumProbe.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { richFxTier } from './richFx.js';
 
@@ -1836,7 +1837,8 @@ if (uKdLv.x + uKdLv.y + uKdLv.z > 0.003) {
  * onBeforeCompile of every figure material: the weather term above (shared uniforms) + his dirt (his own).
  * The dirt term is compiled in on strong devices only (richFx.js): weak ones never pay for it.
  */
-function patchKlocuchWeather(sh) {
+function patchKlocuchWeather(sh, renderer) {
+  patchStadiumReflection(sh, renderer);
   const dirt = richFxTier();
   Object.assign(sh.uniforms, KLOCUCH_WEATHER);
   if (dirt) Object.assign(sh.uniforms, this?.userData?.kitDirt || KLOCUCH_DIRT_NONE);
@@ -2251,14 +2253,14 @@ function vertexColorKey(m, receiveShadow, withMap = false) {
 }
 
 /** Roughness from the kRough vertex attribute (+ the weather patch): materials that batch parts of several plastics. */
-function patchVertexRoughness(sh) {
+function patchVertexRoughness(sh, renderer) {
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float kRough;\nvarying float vKRough;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvKRough = kRough;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vKRough;')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKRough;');
-  patchKlocuchWeather.call(this, sh); // (this = the material: its own dirt uniforms, if it has any)
+  patchKlocuchWeather.call(this, sh, renderer); // (this = the material: its own dirt uniforms, if it has any)
 }
 
 function klocuchVertexColorMaterial(key, like) {

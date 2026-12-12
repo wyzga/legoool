@@ -21,14 +21,16 @@
 //   postfx.setFocus(Vector3 | Object3D | {x,y,z} | distance | null, strength = 1)  DOF focus
 //   postfx.pulse('goal' | 'hit' | 'flash' | 'cut', strength = 1)
 //   postfx.setGrade({ saturation, tint: [r, g, b] } | null, { rate })  colour grade (super shot)
-//   postfx.setQuality('auto' | 'high' | 'medium' | 'low' | 'lite' | 'off')
+//   postfx.setQuality('auto' | 'ultra' | 'high' | 'medium' | 'low' | 'lite' | 'off')
 //   postfx.getStatus()
 // Without any calls it reads the camera controller every frame: intro cinematic pose
 // (cameraController.cinematic, optional .shot), goal-celebration shot provider, goal focus,
 // camera-mode switches and the draft orbit, and derives cinematic amount, focus and DOF.
 // Motion blur always follows the real camera velocity (reprojected through depth).
 import * as THREE from 'three';
-import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
+import { LOW_END, SOFTWARE_GPU, ULTRA_GPU } from './perfTier.js';
+
+const defaultQuality = () => SOFTWARE_GPU ? 'off' : LOW_END ? 'low' : ULTRA_GPU ? 'ultra' : 'high';
 
 const MAX_LIGHTS = 10;
 const MAX_MB_SAMPLES = 16;
@@ -40,15 +42,16 @@ const MAX_DOF_SAMPLES = 32;
 // pixels; under bloom, grading and MSAA the difference is hard to spot.
 const QUALITY = Object.freeze({
   // lens: the strong-device look (anamorphic streaks, rich lens flares, veiling glare, oval bokeh);
-  // the first automatic step down ('medium') already drops it
+  // 'medium' and below drop it
   // mbObjects: how many moving things (the ball first, then the fastest figures) get their own motion blur
+  ultra: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 32, pixelRatioCap: 1.75, lens: true, mbObjects: 8, ao: true },
   high: { samples: 4, bloomLevels: 5, mbSamples: 12, dofSamples: 24, pixelRatioCap: 1.5, lens: true, mbObjects: 8 },
   medium: { samples: 4, bloomLevels: 5, mbSamples: 8, dofSamples: 16, pixelRatioCap: 1.35, mbObjects: 5 },
   low: { samples: 2, bloomLevels: 4, mbSamples: 6, dofSamples: 12, pixelRatioCap: 1.25 },
   // last automatic step (phones still slow on 'low'): the scene at 1x DPR, a shorter bloom chain
   lite: { samples: 2, bloomLevels: 3, mbSamples: 4, dofSamples: 8, pixelRatioCap: 1.0 },
 });
-const QUALITY_ORDER = ['high', 'medium', 'low', 'lite', 'off'];
+const QUALITY_ORDER = ['ultra', 'high', 'medium', 'low', 'lite', 'off'];
 const OFF_STAGES = 3; // automatic steps after 'off' (see _watchPerfOff)
 // Frame pacing (see _pace): a device that cannot hold ~45 fps is paced at a steady 30
 const PACE_FPS = 30;
@@ -141,6 +144,69 @@ const SAFE_FN = /* glsl */ `
 // NaN / Inf / negative guard (max() returns the non-NaN operand on GPUs; isnan() gets optimised away on D3D)
 vec3 safe3(vec3 c) { return min(max(c, vec3(0.0)), vec3(60000.0)); }
 `;
+
+// Screen-space contact shading. Work in camera units so the radius stays the same on the
+// wide match camera and in replays. Use the nearer derivative on either side of a silhouette.
+const OCCLUSION = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tDepth;
+uniform vec2 uTexel;
+uniform vec2 uInvFocal;
+${DEPTH_FN}
+vec3 pointAt(vec2 uv) {
+  float z = linearDepth(texture2D(tDepth, uv).x);
+  return vec3((uv * 2.0 - 1.0) * uInvFocal, -1.0) * z;
+}
+vec3 slope(vec2 uv, vec2 d, vec3 p) {
+  vec3 a = pointAt(uv + d) - p, b = p - pointAt(uv - d);
+  return abs(a.z) < abs(b.z) ? a : b;
+}
+void main() {
+  vec2 uv = (floor(vUv / uTexel) + 0.5) * uTexel;
+  vec3 p = pointAt(uv);
+  float z = -p.z;
+  if (z > 85.0) { gl_FragColor = vec4(1.0, z, 0.0, 1.0); return; }
+  vec3 n = normalize(cross(slope(uv, vec2(uTexel.x, 0.0), p), slope(uv, vec2(0.0, uTexel.y), p)));
+  float radius = min(0.72, z * 0.095);
+  float px = radius / (2.0 * z * uInvFocal.y * uTexel.y);
+  float a = 6.283185 * fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
+  vec2 dir = vec2(cos(a), sin(a));
+  float sum = 0.0;
+  for (int i = 0; i < 16; ++i) {
+    float r = (float(i) + 0.5) / 16.0;
+    vec2 sampleUv = uv + round(dir * (1.0 + px * r * r)) * uTexel;
+    vec3 v = pointAt(sampleUv) - p;
+    float d2 = max(dot(v, v), 1e-7);
+    float k = max(0.0, 1.0 - d2 / (radius * radius));
+    sum += max(0.0, dot(n, v) * inversesqrt(d2) - 0.075) * k * k;
+    dir = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * dir;
+  }
+  gl_FragColor = vec4(max(0.43, 1.0 - sum * (2.65 / 16.0)), z, 0.0, 1.0);
+}`;
+
+// Joint bilateral upsample. Far-side turf must never darken a foreground boot or a flying ball.
+const OCCLUSION_RESOLVE = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tDepth, tColor, tAO;
+uniform vec2 uHalfTexel;
+${DEPTH_FN}
+void main() {
+  float z = linearDepth(texture2D(tDepth, vUv).x);
+  vec2 center = (floor(vUv / uHalfTexel) + 0.5) * uHalfTexel;
+  float ao = 0.001, weight = 0.001;
+  for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+    vec2 uv = center + vec2(i, j) * uHalfTexel;
+    vec2 s = texture2D(tAO, uv).rg;
+    vec2 delta = (uv - vUv) / uHalfTexel;
+    float dz = (s.y - z) / (0.014 + z * 0.004);
+    float w = exp2(-dot(delta, delta) * 0.8 - dz * dz);
+    ao += s.x * w;
+    weight += w;
+  }
+  vec4 c = texture2D(tColor, vUv);
+  float emissive = smoothstep(0.9, 2.0, max(c.r, max(c.g, c.b)));
+  gl_FragColor = vec4(c.rgb * mix(ao / weight, 1.0, emissive), c.a);
+}`;
 
 const BLOOM_PREFILTER = /* glsl */ `
 ${SAFE_FN}
@@ -693,7 +759,7 @@ export function postfxWillRender() {
 export class PostFX {
   /**
    * @param {THREE.WebGLRenderer} renderer
-   * @param {{ quality?: string }} [opts] quality: 'auto' (default) | 'high' | 'medium' | 'low' | 'lite' | 'off'.
+   * @param {{ quality?: string }} [opts] quality: 'auto' (default) | 'ultra' | 'high' | 'medium' | 'low' | 'lite' | 'off'.
    *   URL ?postfx=<quality> overrides it and disables auto-lowering.
    */
   constructor(renderer, { quality = 'auto' } = {}) {
@@ -712,7 +778,7 @@ export class PostFX {
       /* no location */
     }
     this.autoQuality = q === 'auto';
-    this.quality = q === 'auto' ? (SOFTWARE_GPU ? 'off' : LOW_END ? 'low' : 'high') : q;
+    this.quality = q === 'auto' ? defaultQuality() : q;
     this.offStage = 0; // automatic scene steps after 'off' (see _watchPerfOff)
     this.frameCap = 0; // 0 | PACE_FPS: the main loop draws at most this many frames a second (see _pace)
     if (q === 'auto') this._restoreAutoLevel();
@@ -787,6 +853,14 @@ export class PostFX {
     const cocU = () => ({ uFocus: { value: 20 }, uRange: { value: 2 }, uAperture: { value: 0 } });
 
     this.mat = {
+      ao: makeMaterial(OCCLUSION, {
+        tDepth: { value: null }, uTexel: { value: new THREE.Vector2() },
+        uInvFocal: { value: new THREE.Vector2() }, ...depthU(),
+      }),
+      aoResolve: makeMaterial(OCCLUSION_RESOLVE, {
+        tDepth: { value: null }, tColor: { value: null }, tAO: { value: null },
+        uHalfTexel: { value: new THREE.Vector2() }, ...depthU(),
+      }),
       prefilter: makeMaterial(BLOOM_PREFILTER, {
         tSrc: { value: null },
         uTexel: { value: new THREE.Vector2() },
@@ -1111,7 +1185,7 @@ export class PostFX {
     const prev = this.quality;
     if (q === 'auto') {
       this.autoQuality = true;
-      this.quality = SOFTWARE_GPU ? 'off' : LOW_END ? 'low' : 'high';
+      this.quality = defaultQuality();
     } else if (QUALITY_ORDER.includes(q)) {
       this.autoQuality = false;
       this.quality = q;
@@ -1210,6 +1284,26 @@ export class PostFX {
     const far = camera.far;
     let base = T.scene.texture;
 
+    // Reuse the half-size bokeh scratch texture, and the composite target outside cinematic shots.
+    if (cfg.ao) {
+      const { ao, aoResolve } = this.mat;
+      for (const m of [ao, aoResolve]) {
+        m.uniforms.uNear.value = near;
+        m.uniforms.uFar.value = far;
+        m.uniforms.tDepth.value = T.scene.depthTexture;
+      }
+      const p = camera.projectionMatrix.elements;
+      ao.uniforms.uInvFocal.value.set(1 / p[0], 1 / p[5]);
+      ao.uniforms.uTexel.value.set(1 / T.w, 1 / T.h);
+      this._pass(ao, T.dofA);
+      aoResolve.uniforms.tColor.value = base;
+      aoResolve.uniforms.tAO.value = T.dofA.texture;
+      aoResolve.uniforms.uHalfTexel.value.set(1 / T.hw, 1 / T.hh);
+      const dst = fx.dof > 0.002 ? (T.shaded ??= makeTarget(T.w, T.h)) : T.comp;
+      this._pass(aoResolve, dst);
+      base = dst.texture;
+    }
+
     // 2. depth of field (half res gather, full-res composite)
     if (fx.dof > 0.002) {
       const ap = fx.dof * 1.9;
@@ -1222,7 +1316,7 @@ export class PostFX {
         m.uniforms.uAperture.value = ap;
       }
       const prep = this.mat.dofPrep;
-      prep.uniforms.tColor.value = T.scene.texture;
+      prep.uniforms.tColor.value = base;
       prep.uniforms.tDepth.value = T.scene.depthTexture;
       prep.uniforms.uTexel.value.set(1 / T.w, 1 / T.h);
       this._pass(prep, T.dofA);
@@ -1234,7 +1328,7 @@ export class PostFX {
       blur.uniforms.uSamples.value = cfg.dofSamples;
       this._pass(blur, T.dofB);
       const comp = this.mat.dofComposite;
-      comp.uniforms.tColor.value = T.scene.texture;
+      comp.uniforms.tColor.value = base;
       comp.uniforms.tDepth.value = T.scene.depthTexture;
       comp.uniforms.tBlur.value = T.dofB.texture;
       comp.uniforms.uHalfTexel.value.set(1 / T.hw, 1 / T.hh);
@@ -1427,6 +1521,7 @@ export class PostFX {
     const prevMat = this._quad.material;
     try {
       for (const [name, m] of Object.entries(this.mat)) {
+        if ((name === 'ao' || name === 'aoResolve') && !QUALITY[this.quality].ao) continue;
         this._quad.material = m;
         renderer.setRenderTarget(name === 'final' ? null : this.targets.comp);
         if (typeof renderer.compileAsync === 'function') {
@@ -1515,6 +1610,8 @@ export class PostFX {
   _disposeTargets() {
     const T = this.targets;
     if (!T) return;
+    T.shaded?.dispose();
+    T.shaft?.dispose();
     for (const rt of [T.scene, T.comp, T.dofA, T.dofB, T.flare, T.flareVis, ...T.bloom, ...(T.streak || []), ...(T.streakUp || []), ...(T.veil || [])]) {
       rt.depthTexture?.dispose();
       rt.dispose();
@@ -1694,7 +1791,7 @@ export class PostFX {
     out.bloomCap = 1.6 + 1.6 * cin + 4 * flash;
     out.bloomSpread = 0.75 + 0.2 * cin + 0.2 * flash; // weight of the wider mip levels
 
-    out.vignette = 0.6 * cin;
+    out.vignette = this.quality === 'ultra' ? 0.22 + 0.38 * cin : 0.6 * cin;
     out.ca = 0.4 * cin + 0.6 * flash + 0.2 * this.transition;
     out.grain = 0.022 * cin;
     out.exposure = 1 + 0.5 * flash;
@@ -1930,8 +2027,8 @@ export class PostFX {
     p.n = 0;
     if (this.quality === 'lite' && this._pace(avg)) return;
     // On 'lite', drop to 'off' (no bloom / grade at all) only under ~30 fps (paced at 30: when frames are
-    // missed, a held 30 averages 33.3 ms); higher tiers step down below ~42 fps.
-    const threshold = this.quality === 'lite' ? (this.frameCap ? 0.036 : 0.034) : 0.024;
+    // missed, a held 30 averages 33.3 ms). Ultra yields to High below ~53 fps, High to Medium below ~42.
+    const threshold = this.quality === 'ultra' ? 0.019 : this.quality === 'lite' ? (this.frameCap ? 0.036 : 0.034) : 0.024;
     if (avg > threshold) p.bad += 1;
     else {
       p.bad = 0;

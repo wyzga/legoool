@@ -110,6 +110,17 @@ const initialMobile = isMobileDevice();
 export let GPU_INFO = { tier: 'unknown', weak: false, software: false, renderer: '' };
 export let LOW_END = initialOverride === 'low' ? true : initialOverride === 'high' ? false : initialMobile;
 export let SOFTWARE_GPU = false;
+// Keep automatic Ultra conservative. Unknown/masked renderers and phones keep their old defaults.
+export let ULTRA_GPU = false;
+
+export function supportsUltra(renderer, mobile = false) {
+  if (mobile || classifyGpuRenderer(renderer).tier !== 'discrete') return false;
+  return /\bRTX\s*(?:20[678]\d|[3-5]0[5-9]\d)\b/i.test(renderer)
+    || /\bRX\s*(?:6[6-9]\d\d|7[6-9]\d\d|90[6-9]\d)\b/i.test(renderer)
+    || /\bArc(?:\(TM\))?\s+(?:A7\d\d|B5\d\d)\b/i.test(renderer)
+    || /\bApple M[2-9] (?:Pro|Max|Ultra)\b/i.test(renderer);
+}
+
 /** A phone with a flagship-class GPU (isStrongMobile): the full tier, full stands. */
 export let STRONG_MOBILE = false;
 /** Highest canvas device-pixel ratio: the post FX scene target of the 'low' tier is 1.25 anyway. */
@@ -126,6 +137,7 @@ export function initPerfTier(gl) {
   const info = classifyGpuRenderer(rendererStr);
 
   GPU_INFO = info;
+  ULTRA_GPU = !override && supportsUltra(rendererStr, mobile);
   SOFTWARE_GPU = override === 'high' ? false : info.software;
   const strongMobile = mobile && !info.software && isStrongMobile(rendererStr);
   STRONG_MOBILE = strongMobile && override !== 'low';
@@ -141,6 +153,7 @@ export function initPerfTier(gl) {
   }
   return {
     lowEnd: LOW_END,
+    ultra: ULTRA_GPU,
     software: SOFTWARE_GPU,
     maxPixelRatio: MAX_PIXEL_RATIO,
     override,

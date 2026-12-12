@@ -14,6 +14,7 @@ import { richFxOn, setRichFxRuntimeOff } from './richFx.js';
 
 import { ControlMarker } from './controlMarker.js';
 import { PitchReflection, PITCH_REFLECTION, tagReflected } from './pitchReflection.js';
+import { StadiumProbe } from './stadiumProbe.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { FootSplash } from './footSplash.js';
@@ -107,6 +108,7 @@ export class LegoNightWorld {
 
     // Bloom, lens flares, camera motion blur, DOF & cinematic grading (world.postfx.* drives it)
     this.postfx = new PostFX(this.renderer);
+    this.ultra = false;
     this.postfx.attachCamera(this.cameraController);
     this.postfx.setFlareSources(() => this.dayLight?.flareSources() ?? this.stadium.floodlightSprites);
     this.postfx.onQualityChange = (quality, prev, meta) => this._onPostfxQualityChange(quality, prev, meta);
@@ -222,6 +224,7 @@ export class LegoNightWorld {
     // KAMERA KIBICA: the hung scoreboard shows a fan in the stands at the half-time whistle (fanCam.js)
     this.fanCam = new FanCam({ renderer: this.renderer, scene: this.scene, stadium: this.stadium, cameraController: this.cameraController });
     this.dayLight.attach();
+    this._syncUltra();
     this.weather.prewarm(this.renderer, this.cameraController.camera);
     this._render(0.016);
   }
@@ -259,6 +262,7 @@ export class LegoNightWorld {
   }
 
   spawnMatchTeams(redSquad = [], blueSquad = []) {
+    this._reflTagged = false;
     this._clearPlayers();
     // a new match: every kit clean
     this.kitDirt.reset([
@@ -316,6 +320,7 @@ export class LegoNightWorld {
    * rebuilt (the kit carries his name and number) where the old one stood; the next syncState moves it.
    */
   replacePlayer(team, slot, playerData) {
+    this._reflTagged = false;
     const id = `${team}_${slot}`;
     const old = this.playerById.get(id);
     const visual = this.playerFactory.createPlayerVisual({ id, team, slot, isGK: slot === 0, playerData });
@@ -672,6 +677,7 @@ export class LegoNightWorld {
     if (this._singlePassFrame === 1) this._singlePassTransparent();
     camera.updateMatrixWorld();
     this._syncCutaway(camera);
+    if (this.ultra && !this.draftMode) this.stadiumProbe?.update(this);
     this._syncFigureLod(camera);
     // KAMERA KIBICA: its own small picture first (it re-classifies the crowd for its camera)
     if (this.fanCam?.frameDue) this.fanCam.renderFrame();
@@ -683,13 +689,16 @@ export class LegoNightWorld {
     this.postfx.render(this.scene, camera, dt);
   }
 
-  /** The mirrored view for the wet pitch (rain; 'high' / 'medium' graphics), then its uniforms for the pitch shader. */
+  /** The mirrored view of the pitch. Ultra keeps a soft sheen even between showers. */
   _renderPitchReflection(camera) {
     const refl = this.pitchReflection;
     if (!refl) return;
     const P = PITCH_REFLECTION;
     const wet = this.weather.pitchU.uWxWet.value;
-    refl.setQuality(this.postfx.enabled && this.postfx.supported ? this.postfx.quality : 'off');
+    this.weather.pitchU.uWxLampPower.value = this.stadium.venue === 'training' ? 0
+      : this.dayLight.lampK * (1 + this.stadium.lampSurge);
+    const q = this.postfx.enabled && this.postfx.supported ? this.postfx.quality : 'off';
+    refl.setQuality(q === 'ultra' && this.draftMode ? 'high' : q);
     if (!refl.wanted(wet)) {
       if (refl.active) {
         refl.active = false;
@@ -715,7 +724,10 @@ export class LegoNightWorld {
       });
     }
     if (refl.render(this.scene, camera, wet)) {
-      const k = P.STRENGTH * Math.min(1, (wet - P.MIN_WET) / (0.6 - P.MIN_WET));
+      const rain = THREE.MathUtils.smoothstep(wet, P.MIN_WET, 0.6);
+      const k = refl.quality === 'ultra'
+        ? THREE.MathUtils.lerp(0.31, P.STRENGTH, rain)
+        : P.STRENGTH * Math.min(1, (wet - P.MIN_WET) / (0.6 - P.MIN_WET));
       this.weather.setPitchReflection(refl.texture, refl.matrix, k);
     } else {
       this.weather.setPitchReflection(null, null, 0);
@@ -1045,12 +1057,27 @@ export class LegoNightWorld {
     }
   }
 
+  _syncUltra() {
+    const active = this.postfx.quality === 'ultra' && !LOW_END;
+    if (active === this.ultra) return;
+    this.ultra = active;
+    if (active && !this.stadiumProbe) {
+      this.stadiumProbe = new StadiumProbe(this.renderer);
+      this.stadiumProbe.attachBall(this.ballVisual.ballModel);
+    }
+    if (!active) this.stadiumProbe?.dispose();
+    this.weather.pitchU.uWxUltra.value = active ? 1 : 0;
+    this.stadium.setShadowSize(active ? 4096 : 2048);
+    this.dayLight.refresh();
+  }
+
   /**
    * When PostFX auto-quality steps down to 'low', 'lite' or 'off', also step down heavy scene
    * settings (2048 PCFSoft shadows -> 1024 PCF, hide the 6 decorative PointLights, cap canvas DPR)
    * unless ?perf=high explicitly locked desktop high settings.
    */
   _onPostfxQualityChange(quality, _prev, meta) {
+    this._syncUltra();
     if (!meta?.auto || getPerfOverride() === 'high') return;
     if (quality !== 'low' && quality !== 'lite' && quality !== 'off') return;
     this._applyRuntimeLowEnd(quality, meta.stage || 0);
@@ -1158,7 +1185,7 @@ export class LegoNightWorld {
       if (!root) continue;
       const m = root.matrixWorld.elements;
       const px = k / Math.max(0.5, Math.hypot(m[12] - e[12], m[13] + FIGURE_LOD.HEIGHT / 2 - e[13], m[14] - e[14]));
-      const low = px < (v._lodLow ? FIGURE_LOD.FULL_PX : FIGURE_LOD.LOW_PX);
+      const low = px < (v._lodLow ? FIGURE_LOD.FULL_PX : FIGURE_LOD.LOW_PX) * (this.ultra ? 0.58 : 1);
       if (low !== v._lodLow) {
         v._lodLow = low;
         setKlocuchLod(root, low);
@@ -1194,6 +1221,7 @@ export class LegoNightWorld {
     this.pitchMarks?.dispose();
     this.controlMarker?.dispose();
     this.pitchReflection?.dispose();
+    this.stadiumProbe?.dispose();
     this.fanCam?.dispose();
     this.dayLight?.dispose();
     this.pyro?.dispose();

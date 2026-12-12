@@ -5,18 +5,18 @@
 // puddles, broken up by the studs and faint on the merely wet plates, stronger the flatter the view.
 //
 // Only what matters in a wet pitch is drawn into it, picked by render layer (never the stands or the crowd):
-//   LAYER_GLOW   LED boards, floodlight lamp heads, the ball                 ('medium' and 'high')
-//   LAYER_SOLID  the players, goals and corner flags                         ('high' only)
+//   LAYER_GLOW   LED boards, floodlight lamp heads, the ball                 ('medium' and up)
+//   LAYER_SOLID  the players, goals and corner flags                         ('high' and 'ultra')
 // so the pass costs a handful of draw calls on 'medium' and the figures' own draws at a quarter of the
-// pixels on 'high'. Off entirely on a dry pitch and on the lower graphics levels.
+// pixels on 'high'. Ultra also catches a soft reflection on polished dry plastic.
 import * as THREE from 'three';
 
 export const PITCH_REFLECTION = {
   LAYER_GLOW: 3,
   LAYER_SOLID: 4,
   MIN_WET: 0.12, // pitch wetness (weather.js uWxWet) below which nothing is rendered
-  SCALE: { high: 0.5, medium: 0.34 }, // target size relative to the picture...
-  MAX_HEIGHT: { high: 560, medium: 320 }, // ...and its cap (pixels)
+  SCALE: { ultra: 0.625, high: 0.5, medium: 0.34 }, // target size relative to the picture...
+  MAX_HEIGHT: { ultra: 720, high: 560, medium: 320 }, // ...and its cap (pixels)
   STRENGTH: 0.95, // at full wetness, in a puddle, at a grazing view
   CLIP_BIAS: 0.02, // the mirror plane sits this far above the pitch (keeps ground-hugging things out)
 };
@@ -55,14 +55,21 @@ export class PitchReflection {
     this.stats = { draws: 0, w: 0, h: 0 };
   }
 
-  /** 'high' | 'medium' draw it (see the header); anything else switches it off. */
   setQuality(q) {
+    if (q === this.quality) return;
     this.quality = q;
+    // Sample a wider reflection lobe on dry studs, a narrow one on wet plates.
+    const mip = q === 'ultra';
+    if (this.texture.generateMipmaps !== mip) {
+      this.target.dispose();
+      this.texture.generateMipmaps = mip;
+      this.texture.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+    }
   }
 
   wanted(wet) {
     const P = PITCH_REFLECTION;
-    return wet >= P.MIN_WET && Boolean(P.SCALE[this.quality]);
+    return this.quality === 'ultra' || (wet >= P.MIN_WET && Boolean(P.SCALE[this.quality]));
   }
 
   /**
@@ -95,7 +102,7 @@ export class PitchReflection {
     vc.projectionMatrix.copy(camera.projectionMatrix);
     vc.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     vc.layers.set(P.LAYER_GLOW);
-    if (this.quality === 'high') vc.layers.enable(P.LAYER_SOLID);
+    if (this.quality !== 'medium') vc.layers.enable(P.LAYER_SOLID);
 
     // world -> uv of the mirrored picture
     this.matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);

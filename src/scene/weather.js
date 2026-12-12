@@ -70,7 +70,7 @@ export const WEATHER_LOOKS = Object.freeze({
   },
 });
 
-const QUALITY_SCALE = { high: 1, medium: 0.75, low: 0.42, lite: 0.32, off: 0.32 };
+const QUALITY_SCALE = { ultra: 1, high: 1, medium: 0.75, low: 0.42, lite: 0.32, off: 0.32 };
 const SNOW_START = 0.25; // dusting at kickoff (0..1), grows to full over SNOW_FULL_SEC of play
 const SNOW_FULL_SEC = 300;
 const SNOW_DUST_SEC = 40; // a snowfall that starts mid-match (Zmienna) dusts the pitch up to SNOW_START this fast
@@ -312,6 +312,9 @@ vec3 wxMk = vec3(0.0);
 uniform sampler2D uWxRefl;
 uniform mat4 uWxReflMat;
 uniform float uWxReflK;
+uniform float uWxUltra;
+uniform float uWxLampPower;
+float wxSnowMask = 0.0;
 float wxPudG = 0.0;
 float wxHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float wxNoise(vec2 p) {
@@ -355,7 +358,8 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
   #endif
   wxCover *= 1.0 - min(1.0, wxMk.g) * 0.94; // tracks: runners and the ball clear it down to the green
   // the first dusting fades in (a snowfall starting mid-match never pops a white edge in)
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), clamp(wxCover, 0.0, 0.92) * smoothstep(0.0, ${SNOW_START.toFixed(2)}, uWxSnow));
+  wxSnowMask = clamp(wxCover, 0.0, 0.92) * smoothstep(0.0, ${SNOW_START.toFixed(2)}, uWxSnow);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), wxSnowMask);
   }
 }`;
 
@@ -373,10 +377,36 @@ if (uWxReflK > 0.0) {
   #endif
   vec4 wxRc = uWxReflMat * vec4(vWxPos.x + wxOff.x, 0.0, vWxPos.y + wxOff.y, 1.0);
   vec2 wxUv = wxRc.xy / wxRc.w;
-  float wxSt = mix(0.012, 0.003, wxPudG);
-  vec4 wxR = texture2D(uWxRefl, wxUv) * 0.34
-    + (texture2D(uWxRefl, wxUv + vec2(0.0, wxSt)) + texture2D(uWxRefl, wxUv - vec2(0.0, wxSt))) * 0.22
-    + (texture2D(uWxRefl, wxUv + vec2(0.0, wxSt * 2.3)) + texture2D(uWxRefl, wxUv - vec2(0.0, wxSt * 2.3))) * 0.11;
+  vec4 wxR;
+  if (uWxUltra > 0.0) {
+    // Broaden the reflected image on the satin-finish plastic, preserving sharp local
+    // details in puddles. Scuffs and settled snow cover the polish.
+    float wet = smoothstep(0.05, 0.85, uWxWet);
+    float lod = mix(2.45, mix(1.65, 0.15, wxPudG), wet);
+    vec2 spread = vec2(0.0, mix(0.006, 0.001, wxPudG));
+    wxR = textureLod(uWxRefl, wxUv, lod) * 0.5
+      + (textureLod(uWxRefl, wxUv + spread, lod) + textureLod(uWxRefl, wxUv - spread, lod)) * 0.25;
+    wxK *= mix(1.8 - 1.08 * wxF, 1.0, wet) * (1.0 - 0.72 * min(1.0, wxMk.r));
+    wxK *= 1.0 - wxSnowMask;
+    #ifdef BP_LINES
+    // Intersect the reflected ray with the roof. The regular spacing of the two banks of
+    // five lights lets us find the closest panel without a ten-light loop per pixel.
+    vec3 ray = reflect(-wxV, bpN);
+    vec2 roof = vWxPos + ray.xz * (33.72 / max(0.15, ray.y));
+    vec2 bank = vec2(12.54 * clamp(round(roof.x / 12.54), -2.0, 2.0), sign(roof.y) * 19.57);
+    vec2 delta = (roof - bank) / mix(vec2(6.6, 9.0), vec2(2.6, 4.0), wet);
+    float glint = exp2(-dot(delta, delta)) * smoothstep(0.25, 0.55, ray.y);
+    outgoingLight += vec3(0.74, 0.87, 1.0) * glint * uWxLampPower * bpAO
+      * mix(0.043, 0.15, wet) * (1.0 - wxSnowMask) * (1.0 - 0.6 * bpLineK);
+    #endif
+    vec2 edge = min(wxUv, 1.0 - wxUv);
+    wxK *= smoothstep(0.0, 0.018, min(edge.x, edge.y));
+  } else {
+    float wxSt = mix(0.012, 0.003, wxPudG);
+    wxR = texture2D(uWxRefl, wxUv) * 0.34
+      + (texture2D(uWxRefl, wxUv + vec2(0.0, wxSt)) + texture2D(uWxRefl, wxUv - vec2(0.0, wxSt))) * 0.22
+      + (texture2D(uWxRefl, wxUv + vec2(0.0, wxSt * 2.3)) + texture2D(uWxRefl, wxUv - vec2(0.0, wxSt * 2.3))) * 0.11;
+  }
   outgoingLight = outgoingLight * (1.0 - wxK * min(1.0, wxR.a)) + wxR.rgb * wxK;
 }`;
 
@@ -522,6 +552,8 @@ export class WeatherFx {
       uWxRefl: { value: null },
       uWxReflMat: { value: new THREE.Matrix4() },
       uWxReflK: { value: 0 },
+      uWxUltra: { value: 0 },
+      uWxLampPower: { value: 0 },
     };
     this._pitchEnv = { wet: 0, snow: 0, snowfall: 0 };
     this._ballMats = [];
@@ -720,7 +752,7 @@ export class WeatherFx {
     U.uAlpha.value = this._lk(look, 'alpha') * (0.55 + 0.45 * k); // a drizzle is fewer and fainter drops
     U.uAmb.value = this.day ? look.day?.amb ?? 0.4 : 0.035;
     const gq = this.world.postfx?.quality;
-    U.uGlint.value = !LOW_END && !this.day && (gq === 'high' || gq === 'medium') ? 1 : 0;
+    U.uGlint.value = !LOW_END && !this.day && (gq === 'ultra' || gq === 'high' || gq === 'medium') ? 1 : 0;
     U.uFogK.value = look.fogK;
     U.uColor.value.setRGB(look.color[0], look.color[1], look.color[2]);
   }
@@ -769,6 +801,11 @@ export class WeatherFx {
       scene.fog.density = lerp(A.fogDensity ?? B.fogDensity, Z.fogDensity ?? B.fogDensity, s);
       const fc = this.day ? this._fogColsDay : this._fogCols;
       scene.fog.color.copy(fc[this.from]).lerp(fc[this.to], s);
+      if (world.ultra && !this.day) {
+        // A little blue air between the lit pitch and the back rows, fading into the weather fog.
+        scene.fog.density = Math.max(scene.fog.density, 0.0055);
+        scene.fog.color.lerp(this._c1.setHex(0x385588), 1 - cover);
+      }
     }
 
     // floodlight beams & lamp halos

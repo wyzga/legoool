@@ -2086,6 +2086,36 @@ export class NightStadium {
     this.crowd.update(step);
   }
 
+  setShadowSize(size) {
+    const shadow = this.keyLight?.shadow;
+    if (!shadow || (shadow.mapSize.x === size && shadow.mapSize.y === size)) return false;
+    shadow.mapSize.setScalar(size);
+    shadow.map?.dispose();
+    shadow.map = null;
+    return true;
+  }
+
+  // The key throws a shadow towards the camera. Add the two softer crossing shadows
+  // from the opposite bank at night, using the same low-poly casters as the key.
+  setCrossShadows(enabled) {
+    for (let i = 0; i < 2; i++) {
+      const spot = this.pitchSpots[i];
+      if (spot.castShadow === enabled) continue;
+      spot.castShadow = enabled;
+      const s = spot.shadow;
+      if (enabled) {
+        s.mapSize.setScalar(1536);
+        s.camera.near = 12;
+        s.bias = -0.00055;
+        s.normalBias = 0.035;
+        s.intensity = 0.78;
+      } else {
+        s.dispose();
+        s.map = null;
+      }
+    }
+  }
+
   /**
    * Runtime lighting & shadow downgrade (called by world.js when FPS drops on an unrecognised weak GPU).
    * Hiding the 6 decorative PointLights removes them from Three.js's active light list (NUM_POINT_LIGHTS -> 0),
@@ -2094,7 +2124,7 @@ export class NightStadium {
   setLowEndLighting(enabled) {
     const low = Boolean(enabled);
     let lightsChanged = false;
-    let shadowResized = false;
+    const shadowResized = this.setShadowSize(SOFTWARE_GPU ? 512 : low ? 1024 : 2048);
 
     if (this.accentLights.length > 0) {
       for (const pl of this.accentLights) {
@@ -2108,17 +2138,6 @@ export class NightStadium {
       const wantIntensity = low ? 0.44 : 0.36;
       if (this.hemiLight.intensity !== wantIntensity) {
         this.hemiLight.intensity = wantIntensity;
-      }
-    }
-    if (this.keyLight?.shadow) {
-      const targetSize = SOFTWARE_GPU ? 512 : low ? 1024 : 2048;
-      if (this.keyLight.shadow.mapSize.x !== targetSize || this.keyLight.shadow.mapSize.y !== targetSize) {
-        this.keyLight.shadow.mapSize.setScalar(targetSize);
-        if (this.keyLight.shadow.map) {
-          this.keyLight.shadow.map.dispose();
-          this.keyLight.shadow.map = null;
-        }
-        shadowResized = true;
       }
     }
 
@@ -2143,6 +2162,7 @@ export class NightStadium {
 
   dispose(scene) {
     for (const l of this.lights) {
+      l.shadow?.dispose();
       scene?.remove(l);
       if (l.target) scene?.remove(l.target);
     }

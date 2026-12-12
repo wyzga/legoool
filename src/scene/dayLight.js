@@ -8,7 +8,7 @@
 // Nothing is created per mode: the stadium's own lights are re-aimed and re-coloured (the key light
 // becomes the sun, the floodlight spots go out), the sky dome switches to its day shader, lamps and
 // LED fittings dim, the stand grade lifts, the minifigs' plastic reflects a day sky. The light count
-// never changes, so switching does not recompile a single lit material.
+// stays fixed. Ultra also switches the two night-only spot shadow maps.
 //
 // Weather stacks on top: weather.js calls apply(cover) whenever the cloud cover changes. Under a
 // rain / snow / mist deck the sun fades to a soft grey daylight (faint shadows) and the floodlights
@@ -294,10 +294,14 @@ export class DayLight {
       key.position.copy(N.key.pos);
       key.target.position.copy(N.key.target);
       key.color.copy(N.key.color);
-      key.intensity = N.key.intensity;
+      key.intensity = N.key.intensity * (world.ultra ? 1.18 : 1);
       Object.assign(cam, N.key.cam);
       key.shadow.bias = N.key.bias;
       key.shadow.normalBias = N.key.normalBias;
+    }
+    if (world.ultra) {
+      key.shadow.bias *= 0.6;
+      key.shadow.normalBias *= 0.62;
     }
     cam.updateProjectionMatrix();
     key.target.updateMatrixWorld();
@@ -326,8 +330,14 @@ export class DayLight {
         fill.intensity = N.fill.intensity;
       }
     }
+    // Narrow the three overlapping pools. Warm backlight from the far stand, cooler
+    // cross-light from the near corners. The daylight rig still follows the cloud cover.
+    stadium.setCrossShadows?.(Boolean(world.ultra && !D));
     (stadium.pitchSpots || []).forEach((l, i) => {
-      l.intensity = N.spots[i] * lampK;
+      l.angle = world.ultra ? 0.58 : Math.PI / 3.1;
+      l.penumbra = world.ultra ? 0.85 : 0.62;
+      l.color.setHex(world.ultra ? (i === 2 ? 0xffe6c6 : 0xcaddff) : 0xf6faff);
+      l.intensity = N.spots[i] * lampK * (world.ultra ? 1.42 : 1);
     });
     const accentK = D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
     (stadium.accentLights || []).forEach((l, i) => {
@@ -389,6 +399,11 @@ export class DayLight {
       wg.tint.set(wg.tint.x * lerp(1, g.tint[0], sunK), wg.tint.y * lerp(1, g.tint[1], sunK), wg.tint.z * lerp(1, g.tint[2], sunK));
       wg.exposure *= lerp(1, g.exposure, sunK);
       wg.bloom *= g.bloom;
+    }
+    if (wg && world.ultra) {
+      wg.sat *= D ? 1.02 : 1.07;
+      wg.bloom *= 1.18;
+      wg.shaft *= 1.35;
     }
   }
 
