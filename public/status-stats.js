@@ -102,13 +102,22 @@
       { class: 'facts' },
       items.map(([dt, dd, title]) => h('div', { title: title || null }, h('dt', { text: dt }), h('dd', { text: dd })))
     );
+  /** A section head: marker, title, rule; `when` names the period the numbers cover. */
+  const secHead = (id, title, when = '', sub = true) =>
+    h('header', { class: sub ? 'sec-head sub' : 'sec-head', id }, h('h2', { text: title }), when ? h('span', { class: 'when', text: when }) : null);
+  /** n gold stars out of five, the rest dimmed. */
+  const starsNode = (n) =>
+    h('span', { class: 'st-stars', 'aria-label': `${n} na 5 gwiazdek` }, '★'.repeat(n), h('span', { class: 'off', 'aria-hidden': 'true', text: '★'.repeat(5 - n) }));
+  /** Facts in titled groups: [[title, items]]. */
+  const factGroups = (groups) => h('div', { class: 'fgroups' }, groups.map(([title, items]) => h('div', { class: 'fgroup' }, h('h3', { text: title }), facts(items))));
   function kpi(label, value, sub) {
     return h('article', { class: 'card' }, h('p', { class: 'label', text: label }), h('p', { class: 'value', text: value }), h('p', { class: 'sub', text: sub || ' ' }));
   }
 
   /** Ranked bars: [[name, value, shown?]] largest first. */
-  function ranked(list, { show = (v) => fmt(v), limit = 12, empty = 'Brak danych z tego okresu.' } = {}) {
-    const rows = list.filter((r) => num(r[1]) > 0).sort((a, b) => b[1] - a[1]);
+  function ranked(list, { show = (v) => fmt(v), limit = 12, empty = 'Brak danych z tego okresu.', sort = true } = {}) {
+    const rows = list.filter((r) => num(r[1]) > 0);
+    if (sort) rows.sort((a, b) => b[1] - a[1]);
     if (!rows.length) return h('p', { class: 'empty', text: empty });
     const total = rows.reduce((a, r) => a + r[1], 0);
     const shown = rows.slice(0, limit);
@@ -121,10 +130,11 @@
       shown.map(([name, v]) =>
         h(
           'li',
-          { class: 'row', title: `${name}: ${show(v)} (${pct(v, total, 1)})` },
-          h('span', { class: 'name', text: name }),
-          h('span', { class: 'bar' }, Object.assign(h('i'), { style: `width:${(v / top) * 100}%` })),
-          h('span', { class: 'num', text: show(v) })
+          { class: 'row', title: `${name instanceof Node ? name.getAttribute('aria-label') || name.textContent : name}: ${show(v)} (${pct(v, total, 1)})` },
+          h('span', { class: 'name' }, name),
+          h('span', { class: 'bar' }, Object.assign(h('i'), { style: `width:${Math.max(1, (v / top) * 100)}%` })),
+          h('span', { class: 'num', text: show(v) }),
+          h('span', { class: 'pct', text: pct(v, total) })
         )
       )
     );
@@ -338,7 +348,8 @@
     const pLabel = period === 1 ? 'dziś' : period > 0 ? `w ${period} dni` : `od ${dayLabel(data.days[0]?.day, true)}`;
     const out = [];
 
-    // --- KPIs ---
+    // --- traffic: headline numbers, matches and visitors over time, when they play ---
+    out.push(secHead('st-ruch', 'Ruch', pLabel));
     out.push(
       h(
         'section',
@@ -389,34 +400,42 @@
 
     // --- when ---
     out.push(h('section', { class: 'grid one' }, card('Kiedy grają', heatmap(days), note('Rozpoczęte mecze (wszystkie rodzaje) według dnia tygodnia i godziny, czas polski.'))));
+    out.push(secHead('st-skad', 'Skąd grają', pLabel));
 
     // --- where ---
     const geo = A.geo || {};
     const cityList = Object.entries(geo.city || {}).map(([name, e]) => [name, num(e[0])]);
-    const regionList = Object.entries(geo.r || {}).map(([name, v]) => [`woj. ${name}`, v]);
+    const regionList = Object.entries(geo.r || {}).map(([name, v]) => [name, v]);
     const countryList = Object.entries(geo.c || {}).map(([cc, v]) => [regionName(cc), v]);
     out.push(
       h(
         'section',
         { class: 'grid two' },
-        card('Gdzie grają', polandMap(geo), note('Odwiedzający według miejsca, które wskazuje adres IP (lokalna baza, adres nie jest zapisywany). Dokładność dla sieci komórkowych bywa niska: operator często „wychodzi” w innym mieście.')),
-        card('Miasta', ranked(cityList, { limit: 15 }), h('h2', { class: 'st-sub', text: 'Województwa' }), ranked(regionList, { limit: 16 }))
+        card('Mapa', polandMap(geo), note('Odwiedzający według miejsca, które wskazuje adres IP (lokalna baza, adres nie jest zapisywany). Dokładność dla sieci komórkowych bywa niska: operator często „wychodzi” w innym mieście.')),
+        card('Miasta', ranked(cityList, { limit: 14 }))
       ),
-      h('section', { class: 'grid three' }, card('Kraje', ranked(countryList, { limit: 12 })), card('Język przeglądarki', ranked(Object.entries(A.lg || {}).map(([k, v]) => [k.toUpperCase(), v]))), card('Urządzenia', ranked(Object.entries(A.dv || {}).map(([k, v]) => [DEVICES[k] || k, v]))))
+      h('section', { class: 'grid three' }, card('Województwa', ranked(regionList, { limit: 12 })), card('Kraje', ranked(countryList, { limit: 12 })), card('Język przeglądarki', ranked(Object.entries(A.lg || {}).map(([k, v]) => [k.toUpperCase(), v]))))
     );
 
     // --- on what ---
+    out.push(secHead('st-sprzet', 'Na czym grają', pLabel));
     out.push(
       h(
         'section',
         { class: 'grid three' },
+        h(
+          'div',
+          { class: 'stack' },
+          card('Urządzenia', ranked(Object.entries(A.dv || {}).map(([k, v]) => [DEVICES[k] || k, v]))),
+          card('Kontrolery (czas gry)', ranked(Object.entries(A.ct || {}).map(([k, v]) => [CTLS[k] || k, v]), { show: hours }), note('Ostatnio użyte urządzenie sterujące.'))
+        ),
         card('Systemy', ranked(Object.entries(A.os || {}).map(([k, v]) => [SYSTEMS[k] || k, v]))),
-        card('Przeglądarki', ranked(Object.entries(A.br || {}).map(([k, v]) => [BROWSERS[k] || k, v]))),
-        card('Kontrolery (czas gry)', ranked(Object.entries(A.ct || {}).map(([k, v]) => [CTLS[k] || k, v]), { show: hours }), note('Ostatnio użyte urządzenie sterujące.'))
+        card('Przeglądarki', ranked(Object.entries(A.br || {}).map(([k, v]) => [BROWSERS[k] || k, v])))
       )
     );
 
-    // --- time ---
+    // --- how they play: time, sessions, matches with the computer, online ---
+    out.push(secHead('st-gra', 'Jak grają', pLabel));
     out.push(
       h(
         'section',
@@ -424,7 +443,7 @@
         card('Gdzie spędzają czas', ranked(Object.entries(t).map(([k, v]) => [SCREENS[k] || k, v]), { show: hours })),
         card(
           'Długość sesji',
-          ranked(SESSION_BUCKETS.map((b, i) => [b, num((A.sh || [])[i])]).filter((r) => r[1] > 0), { limit: 6 }),
+          ranked(SESSION_BUCKETS.map((b, i) => [b, num((A.sh || [])[i])]).filter((r) => r[1] > 0), { limit: 6, sort: false }),
           facts([
             ['Średnio', endedSessions ? dur(num(A.sd) / endedSessions) : '–'],
             ['Sesje zakończone', fmt(endedSessions)],
@@ -436,13 +455,20 @@
     );
 
     // --- vs the computer ---
+    const drillRows = Object.entries(DRILLS).map(([k, name]) => {
+      const e = (A.tr || {})[k] || {};
+      const rec = data.records?.[`drill_${k}`];
+      return [name, fmt(e.n), e.n ? fmt(num(e.sum) / e.n) : '–', e.n ? fmt(e.best) : '–', rec ? fmt(rec.v) : '–'];
+    });
     const cpu = A.cpu || {};
     const cpuN = num(cpu.w) + num(cpu.d) + num(cpu.l);
     const diffRows = Object.entries(cpu.diff || {}).map(([k, r]) => {
       const n = num(r.w) + num(r.d) + num(r.l);
       return [DIFFS[k] || k, fmt(n), fmt(r.w), fmt(r.d), fmt(r.l), pct(r.w, n)];
     });
-    const hdList = Object.entries(A.hd || {}).map(([k, v]) => [`${Math.round(Number(k) / 60) || 1} min połowa`, v]);
+    const hdList = Object.entries(A.hd || {})
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([k, v]) => [`${Math.round(Number(k) / 60) || 1} min połowa`, v]);
     out.push(
       h(
         'section',
@@ -460,7 +486,16 @@
           diffRows.length ? h('div', { class: 'tablewrap st-gap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Poziom', 'Mecze', 'W', 'R', 'P', 'Wygrane'].map((x) => h('th', { text: x })))), h('tbody', {}, diffRows.map((r) => h('tr', {}, r.map((c) => h('td', { text: c }))))))) : null,
           note('Wynik po regulaminowym czasie (z dogrywką), z perspektywy gracza.')
         ),
-        card('Długość meczu', ranked(hdList), note('Wybrana długość połowy w meczach z komputerem, we dwóch i w Twierdzy.'))
+        h(
+          'div',
+          { class: 'stack' },
+          card('Długość meczu', ranked(hdList, { sort: false }), note('Wybrana długość połowy w meczach z komputerem, we dwóch i w Twierdzy.')),
+          card(
+            'Trening',
+            h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Ćwiczenie', 'Podejścia', 'Średnio', 'Najlepszy', 'Rekord'].map((x) => h('th', { text: x })))), h('tbody', {}, drillRows.map((r) => h('tr', {}, r.map((c) => h('td', { text: c }))))))),
+            note('Punkty. Rekord: najlepszy wynik od początku liczenia.')
+          )
+        )
       )
     );
 
@@ -471,23 +506,38 @@
         { class: 'grid one' },
         card(
           'Online',
-          facts([
-            ['Mecze', fmt(on.n)],
-            ['Rewanże', pct(on.rm, on.n)],
-            ['Dokończone', fmt(on.done)],
-            ['Wyjścia z meczu', pct(on.quit, on.done)],
-            ['Gole na mecz', on.done - on.quit > 0 ? fmt(num(on.goals) / (on.done - on.quit), 1) : '–'],
-            ['Remisy', fmt(on.draw)],
-            ['Złota bramka', fmt(on.gg)],
-            ['Rzuty karne', fmt(on.so)],
-            ['Pary szybkiego meczu', fmt(on.pairs)],
-            ['Ten sam kontroler', pct(on.same, on.pairs)],
-            ['Średnie czekanie', on.waitN ? dur(num(on.wait) / on.waitN) : '–'],
-            ['Najdłuższe czekanie', on.waitN ? dur(on.waitMax) : '–'],
-            ['Średni ping', on.pingN ? `${fmt(num(on.ping) / on.pingN)} ms` : '–'],
-            ['Zerwane połączenia', fmt(num(on.drop) + num(on.back))],
-            ['Powroty do meczu', pct(on.back, num(on.drop) + num(on.back))],
-            ['Mecze rankingowe', fmt(on.rated)],
+          factGroups([
+            [
+              'Mecze',
+              [
+                ['Mecze', fmt(on.n)],
+                ['Dokończone', fmt(on.done)],
+                ['Rankingowe', fmt(on.rated)],
+                ['Rewanże', pct(on.rm, on.n)],
+                ['Wyjścia z meczu', pct(on.quit, on.done)],
+                ['Gole na mecz', on.done - on.quit > 0 ? fmt(num(on.goals) / (on.done - on.quit), 1) : '–'],
+                ['Remisy', fmt(on.draw)],
+                ['Złota bramka', fmt(on.gg)],
+                ['Rzuty karne', fmt(on.so)],
+              ],
+            ],
+            [
+              'Szybki mecz',
+              [
+                ['Pary', fmt(on.pairs)],
+                ['Ten sam kontroler', pct(on.same, on.pairs)],
+                ['Średnie czekanie', on.waitN ? dur(num(on.wait) / on.waitN) : '–'],
+                ['Najdłuższe czekanie', on.waitN ? dur(on.waitMax) : '–'],
+              ],
+            ],
+            [
+              'Połączenie',
+              [
+                ['Średni ping', on.pingN ? `${fmt(num(on.ping) / on.pingN)} ms` : '–'],
+                ['Zerwane połączenia', fmt(num(on.drop) + num(on.back))],
+                ['Powroty do meczu', pct(on.back, num(on.drop) + num(on.back))],
+              ],
+            ],
           ])
         )
       )
@@ -496,53 +546,72 @@
     // --- ranking + training ---
     const rk = data.ranking || {};
     const stars = rk.stars || [];
-    const drillRows = Object.entries(DRILLS).map(([k, name]) => {
-      const e = (A.tr || {})[k] || {};
-      const rec = data.records?.[`drill_${k}`];
-      return [name, fmt(e.n), e.n ? fmt(num(e.sum) / e.n) : '–', e.n ? fmt(e.best) : '–', rec ? fmt(rec.v) : '–'];
-    });
+    out.push(secHead('st-ranking', 'Ranking online', 'teraz'));
     out.push(
       h(
         'section',
-        { class: 'grid two' },
+        { class: 'grid rank' },
         card(
-          'Ranking',
+          'Najlepsza dziesiątka',
           (rk.top || []).length
             ? h(
                 'div',
                 { class: 'tablewrap' },
                 h(
                   'table',
-                  {},
+                  { class: 'st-rank' },
                   h('thead', {}, h('tr', {}, ['#', 'Gracz', 'Ranking', 'Gwiazdki', 'Mecze'].map((x) => h('th', { text: x })))),
                   h(
                     'tbody',
                     {},
-                    rk.top.map((e, i) => h('tr', {}, h('td', { text: String(i + 1) }), h('td', { text: e.name }), h('td', { text: fmt(e.elo) }), h('td', { class: 'st-stars', text: starsText(e.elo) }), h('td', { text: fmt(e.games) })))
+                    rk.top.map((e, i) =>
+                      h(
+                        'tr',
+                        {},
+                        h('td', {}, h('span', { class: 'st-pos', 'data-p': String(i + 1), text: String(i + 1) })),
+                        h('td', { text: e.name }),
+                        h('td', { text: fmt(e.elo) }),
+                        h('td', {}, starsNode(starsOf(e.elo))),
+                        h('td', { text: fmt(e.games) })
+                      )
+                    )
                   )
                 )
               )
             : h('p', { class: 'empty', text: 'Nikt jeszcze nie rozegrał 5 meczów rankingowych.' }),
-          h('h2', { class: 'st-sub', text: `Gwiazdki (${fmt(rk.rated)} graczy z rankingiem)` }),
-          ranked([5, 4, 3, 2, 1].map((n) => [`${'★'.repeat(n)}${'☆'.repeat(5 - n)}`, num(stars[n - 1])]), { limit: 5, empty: 'Brak meczów rankingowych.' }),
           note('Nick z ostatniego meczu online. Na liście gracze po co najmniej 5 meczach rankingowych.')
         ),
         card(
-          'Trening',
-          h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Ćwiczenie', 'Podejścia', 'Średnio pkt', 'Najlepszy', 'Rekord'].map((x) => h('th', { text: x })))), h('tbody', {}, drillRows.map((r) => h('tr', {}, r.map((c) => h('td', { text: c }))))))),
-          note('Rekord: najlepszy wynik od początku liczenia.')
+          'Gwiazdki',
+          ranked([5, 4, 3, 2, 1].map((n) => [starsNode(n), num(stars[n - 1])]), { limit: 5, empty: 'Brak meczów rankingowych.', sort: false }),
+          facts([
+            ['Gracze z rankingiem', fmt(rk.rated)],
+            [`Mecze rankingowe ${pLabel}`, fmt(on.rated)],
+            ['Najwyższy ranking', data.records?.highestElo ? fmt(data.records.highestElo.v) : '–'],
+          ]),
+          note('Ranking za mecze rankingowe online (szybki mecz). Gwiazdki: 1 do 849 pkt, 2 od 850, 3 od 950, 4 od 1100, 5 od 1250.')
         )
       )
     );
 
-    // --- records ---
-    out.push(h('h2', { class: 'st-section', text: 'Rekordy' }), note('Od początku liczenia, niezależnie od wybranego okresu.'), h('section', { class: 'grid records' }, ...recordCards()));
+    // --- records, in three groups (RECORDS order kept inside each) ---
+    const recCards = recordCards();
+    const REC_GROUPS = [
+      ['Frekwencja', (k) => ['pages', 'onlinePlayers', 'onlineMatches', 'visitorsDay', 'matchesDay', 'matchesHour', 'longestSession'].includes(k)],
+      ['Online', (k) => ['highestElo', 'winStreak', 'biggestWin', 'mostGoals', 'fastestGoal'].includes(k)],
+      ['Z komputerem i trening', (k) => k === 'cpuWin_hard' || k.startsWith('drill_')],
+    ];
+    out.push(secHead('rekordy', 'Rekordy', 'od początku liczenia', false));
+    for (const [title, test] of REC_GROUPS) {
+      const cards = RECORDS.map(([key], i) => (test(key) ? recCards[i] : null)).filter(Boolean);
+      if (cards.length) out.push(h('h3', { class: 'rec-group', text: title }), h('section', { class: 'grid records' }, cards));
+    }
 
     // --- server ---
     const net = data.net || {};
     const nA = A.net || {};
     out.push(
-      h('h2', { class: 'st-section', text: 'Serwer' }),
+      secHead('serwer', 'Serwer', '', false),
       h(
         'section',
         { class: 'grid two' },
@@ -586,12 +655,13 @@
     if (since) since.textContent = data.days?.length ? `Liczone od ${dayLabel(data.days[0].day, true)} · dane co minutę` : '';
   }
 
-  function starsText(elo) {
+  function starsOf(elo) {
     const from = [0, 850, 950, 1100, 1250];
     let n = 1;
     for (let i = 0; i < from.length; i++) if (elo >= from[i]) n = i + 1;
-    return '★'.repeat(n) + '☆'.repeat(5 - n);
+    return n;
   }
+  const starsText = (elo) => '★'.repeat(starsOf(elo)) + '☆'.repeat(5 - starsOf(elo));
 
   const RECORDS = [
     ['pages', 'Najwięcej grających naraz', (r) => fmt(r.v)],

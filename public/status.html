@@ -145,7 +145,7 @@
       }
 
       .kpis {
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
       }
 
       .two {
@@ -154,6 +154,7 @@
       }
 
       .card {
+        container-type: inline-size;
         min-width: 0;
         padding: 16px 18px 18px;
         background: var(--surface);
@@ -164,6 +165,121 @@
       .card.total {
         border-left: 4px solid var(--series);
         padding-left: 15px;
+      }
+
+      /* ---- jump bar: one line of section links, stays on top while scrolling ---- */
+      .jump {
+        position: sticky;
+        top: 0;
+        z-index: 6;
+        display: flex;
+        gap: 4px;
+        margin: 0 -16px 18px;
+        padding: 8px 16px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        background: rgba(4, 12, 29, 0.94);
+        border-bottom: 1px solid var(--line);
+        backdrop-filter: blur(6px);
+      }
+
+      .jump::-webkit-scrollbar {
+        display: none;
+      }
+
+      .jump a {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        height: 34px;
+        padding: 0 12px;
+        border: 1px solid transparent;
+        color: var(--text-2);
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .jump a:hover {
+        color: var(--text);
+        border-color: var(--line);
+      }
+
+      .jump a[aria-current='true'] {
+        background: var(--text);
+        color: var(--page);
+      }
+
+      [id] {
+        scroll-margin-top: 64px;
+      }
+
+      /* ---- section heads: a square marker, the title and a rule to the edge ---- */
+      .sec-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 34px 0 12px;
+      }
+
+      .sec-head h2,
+      .hist-head h2 {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0;
+        font-size: 22px;
+      }
+
+      .sec-head h2::before,
+      .hist-head h2::before {
+        content: '';
+        flex: none;
+        width: 10px;
+        height: 10px;
+        background: var(--brand);
+      }
+
+      .sec-head::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+      }
+
+      .sec-head .when {
+        order: 2;
+        flex: none;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-3);
+      }
+
+      .sec-head.sub {
+        margin: 30px 0 12px;
+      }
+
+      .sec-head.sub h2 {
+        font-size: 16px;
+        color: var(--text-2);
+        letter-spacing: 0.02em;
+      }
+
+      .sec-head.sub h2::before {
+        width: 8px;
+        height: 8px;
+        background: var(--series);
+      }
+
+      .sec-desc {
+        margin: -4px 0 12px;
+        font-size: 13px;
+        color: var(--text-3);
       }
 
       .totals {
@@ -177,6 +293,17 @@
       .card.hero {
         border-top: 4px solid var(--brand);
         padding-top: 13px;
+      }
+
+      .card[data-accent] {
+        border-top: 4px solid var(--accent);
+        padding-top: 13px;
+      }
+
+      .card.total[data-accent] {
+        border-top: 1px solid var(--line);
+        border-left: 4px solid var(--accent);
+        padding-top: 16px;
       }
 
       .label {
@@ -220,7 +347,7 @@
 
       h2 {
         margin: 0 0 14px;
-        font-size: 20px;
+        font-size: 17px;
         font-weight: 900;
         font-style: italic;
         text-transform: uppercase;
@@ -263,7 +390,7 @@
 
       .rows {
         display: grid;
-        gap: 12px;
+        gap: 10px;
         margin: 0;
         padding: 0;
         list-style: none;
@@ -271,9 +398,17 @@
 
       .row {
         display: grid;
-        grid-template-columns: minmax(120px, 34%) minmax(0, 1fr) 56px;
+        grid-template-columns: minmax(110px, 32%) minmax(0, 1fr) minmax(48px, auto) 40px;
         align-items: center;
         column-gap: 12px;
+      }
+
+      .row .pct {
+        text-align: right;
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-3);
       }
 
       .row .name {
@@ -291,6 +426,7 @@
 
       .bar {
         height: 10px;
+        background: rgba(255, 255, 255, 0.05);
         border-left: 1px solid var(--axis);
       }
 
@@ -614,6 +750,118 @@
         margin-top: 12px;
       }
 
+      .rank {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+        margin-top: 12px;
+      }
+
+      @media (min-width: 900px) {
+        .rank {
+          grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        }
+      }
+
+      /* narrow cards: name, number and share on one line, the bar full width below */
+      @container (max-width: 440px) {
+        .row {
+          grid-template-columns: minmax(0, 1fr) auto 40px;
+          row-gap: 5px;
+        }
+        .row .bar {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
+        .st-rank th:nth-child(4),
+        .st-rank td:nth-child(4) {
+          display: none;
+        }
+        .st-rank th,
+        .st-rank td {
+          padding: 7px 8px;
+        }
+      }
+
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .stack > .card:last-child {
+        flex: 1;
+      }
+
+      .rec-group {
+        margin: 20px 0 0;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--text-3);
+      }
+
+      .rec-group + .records {
+        margin-top: 8px;
+      }
+
+      .fgroups {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+        gap: 16px 20px;
+      }
+
+      .fgroup h3 {
+        margin: 0;
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--line);
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--text-2);
+      }
+
+      .fgroup .facts {
+        margin-top: 10px;
+      }
+
+      .st-rank td:nth-child(2),
+      .st-rank th:nth-child(2) {
+        width: 100%;
+        text-align: left;
+      }
+
+      .st-rank td:nth-child(2) {
+        font-weight: 700;
+        color: var(--text);
+      }
+
+      .st-pos {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        background: var(--surface-2);
+        font-weight: 800;
+      }
+
+      .st-pos[data-p='1'] {
+        background: #ffc83d;
+        color: #2a1d00;
+      }
+
+      .st-pos[data-p='2'] {
+        background: #cfd8e6;
+        color: #101a2c;
+      }
+
+      .st-pos[data-p='3'] {
+        background: #d68a4c;
+        color: #2a1200;
+      }
+
       #stats > .kpis .value {
         font-size: 34px;
       }
@@ -786,6 +1034,11 @@
       .st-stars {
         color: #ffc83d;
         letter-spacing: 0.05em;
+        white-space: nowrap;
+      }
+
+      .st-stars .off {
+        color: rgba(255, 255, 255, 0.18);
       }
 
       .st-rec-v {
@@ -818,7 +1071,7 @@
           font-size: 54px;
         }
         .row {
-          grid-template-columns: minmax(0, 1fr) 48px;
+          grid-template-columns: minmax(0, 1fr) auto 40px;
           row-gap: 5px;
         }
         .row .bar {
@@ -850,23 +1103,35 @@
         </ul>
       </header>
 
-      <section class="grid kpis" aria-label="Najważniejsze liczby">
+      <nav class="jump" id="jump" aria-label="Sekcje strony">
+        <a href="#teraz">Teraz</a>
+        <a href="#historia">Historia</a>
+        <a href="#st-ruch">Ruch</a>
+        <a href="#st-skad">Skąd grają</a>
+        <a href="#st-sprzet">Na czym</a>
+        <a href="#st-gra">Jak grają</a>
+        <a href="#st-ranking">Ranking</a>
+        <a href="#rekordy">Rekordy</a>
+        <a href="#serwer">Serwer</a>
+      </nav>
+
+      <section class="grid kpis" id="teraz" aria-label="Najważniejsze liczby">
         <article class="card hero">
           <p class="label">Grają teraz</p>
           <p class="value" id="k-playing">–</p>
           <p class="sub" id="k-playing-sub">&nbsp;</p>
         </article>
-        <article class="card">
+        <article class="card" data-accent style="--accent: #e76624">
           <p class="label">Mecze online teraz</p>
           <p class="value" id="k-matches">–</p>
           <p class="sub" id="k-matches-sub">&nbsp;</p>
         </article>
-        <article class="card">
+        <article class="card" data-accent style="--accent: #e76624">
           <p class="label">Gracze online</p>
           <p class="value" id="k-online">–</p>
           <p class="sub" id="k-online-sub">&nbsp;</p>
         </article>
-        <article class="card">
+        <article class="card" data-accent style="--accent: #d28e05">
           <p class="label">Kolejka do serwera</p>
           <p class="value" id="k-waiting">–</p>
           <p class="sub" id="k-waiting-sub">&nbsp;</p>
@@ -879,7 +1144,7 @@
           <p class="value" id="t-all">–</p>
           <p class="sub" id="t-all-sub">&nbsp;</p>
         </article>
-        <article class="card total">
+        <article class="card total" data-accent style="--accent: #e76624">
           <p class="label">W tym mecze online</p>
           <p class="value" id="t-online">–</p>
           <p class="sub" id="t-online-sub">&nbsp;</p>
@@ -921,7 +1186,7 @@
         </article>
       </section>
 
-      <div class="hist-head">
+      <div class="hist-head" id="historia">
         <h2>Historia</h2>
         <div class="ranges" id="hist-ranges" role="group" aria-label="Zakres czasu">
           <button type="button" data-h="1" aria-pressed="false">1 h</button>
@@ -942,7 +1207,7 @@
         </div>
       </details>
 
-      <div class="hist-head">
+      <div class="hist-head" id="statystyki">
         <h2>Statystyki</h2>
         <div class="ranges" id="st-ranges" role="group" aria-label="Okres statystyk">
           <button type="button" data-d="1" aria-pressed="false">Dziś</button>
@@ -976,7 +1241,7 @@
         ];
         const CHARTS = [
           { key: 1, title: 'Grający', unit: '', digits: 0 },
-          { key: 3, title: 'Mecze online', unit: '', digits: 0 },
+          { key: 3, title: 'Mecze online', unit: '', digits: 0, color: '#e76624', wash: 'rgba(231, 102, 36, 0.14)' },
           { key: 4, title: 'Pętla serwera', unit: '%', digits: 1, limit: 70, limitLabel: '70% ostrzeżenie' },
         ];
         const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1019,9 +1284,11 @@
           const v = document.createElement('span');
           v.className = 'num';
           v.textContent = '–';
-          li.append(n, bar, v);
+          const share = document.createElement('span');
+          share.className = 'pct';
+          li.append(n, bar, v, share);
           $('modes').appendChild(li);
-          modeRows.set(key, { fill, v });
+          modeRows.set(key, { fill, v, share });
         }
 
         // ---- matches played since the game started (an estimate from the logs before estimated.until) ----
@@ -1073,11 +1340,13 @@
 
           const modes = p.modes || {};
           const top = Math.max(1, ...MODES.map(([k]) => num(modes[k])));
+          const all = MODES.reduce((a, [k]) => a + num(modes[k]), 0);
           for (const [key] of MODES) {
             const r = modeRows.get(key);
             const v = num(modes[key]);
             r.fill.style.width = `${(v / top) * 100}%`;
             r.v.textContent = fmt(v);
+            r.share.textContent = all > 0 ? `${Math.round((v / all) * 100)}%` : '';
           }
 
           const L = h.load || {};
@@ -1130,6 +1399,35 @@
           }
         }
 
+        // ---- jump bar: mark the section in view (the statistics sections appear after their first load) ----
+        const jumpLinks = [...document.querySelectorAll('#jump a')];
+        let jumpQueued = false;
+        function markJump() {
+          jumpQueued = false;
+          let cur = jumpLinks[0];
+          for (const a of jumpLinks) {
+            const target = document.getElementById(a.getAttribute('href').slice(1));
+            if (target && target.getBoundingClientRect().top <= 90) cur = a;
+          }
+          for (const a of jumpLinks) a.setAttribute('aria-current', String(a === cur));
+          const box = $('jump');
+          const l = cur.offsetLeft - 16;
+          const r = cur.offsetLeft + cur.offsetWidth + 16;
+          if (l < box.scrollLeft) box.scrollLeft = l;
+          else if (r > box.scrollLeft + box.clientWidth) box.scrollLeft = r - box.clientWidth;
+        }
+        window.addEventListener(
+          'scroll',
+          () => {
+            if (!jumpQueued) {
+              jumpQueued = true;
+              requestAnimationFrame(markJump);
+            }
+          },
+          { passive: true }
+        );
+        markJump();
+
         setInterval(() => {
           set('m-age', lastOkAt ? `${span((Date.now() - lastOkAt) / 1000)} temu` : '–');
         }, 1000);
@@ -1165,6 +1463,7 @@
         for (const cfg of CHARTS) {
           const fig = document.createElement('figure');
           fig.className = 'card chart';
+          if (cfg.color) fig.style.cssText = `--series: ${cfg.color}; --series-wash: ${cfg.wash}`;
           fig.tabIndex = 0;
           const cap = document.createElement('figcaption');
           const title = document.createElement('span');
