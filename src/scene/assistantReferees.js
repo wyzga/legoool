@@ -54,7 +54,8 @@ export const LINESMAN_TUNING = Object.freeze({
   ARRIVE_NEAR: 1.6, // a corner / goal kick: signals once this close to his spot...
   ARRIVE_MAX: 2.6, // ...or after this long on the way
   UP_SEC: 0.45, // the flag straight up first
-  CORNER_SAME: 5.5, // corner on his own touchline: stands this far up the line from the goal line
+  CORNER_SAME: 9, // corner on his own touchline: stands this far up the line from the goal line (the taker walks to the
+  // flag outside the touchline: at 5.5 he brushed past him, ~1 m; at 9 he passes 2 m off at least)
   GOAL_JOG_X: 2.2, // after a goal: back to this far from the halfway line
   TUNNEL: { x: 0, z: -20.5 }, // whistleWindDown.js
   TUNNEL_DELAY: 0.8,
