@@ -1,0 +1,55 @@
+{
+  "packageId": "com.wislakrakow.gol",
+  "host": "gol.wislakrakow.com",
+  "name": "HEJ WISŁA GOOOL!",
+  "launcherName": "WISŁA GOOOL!",
+  "display": "fullscreen",
+  "themeColor": "#06142E",
+  "themeColorDark": "#06142E",
+  "navigationColor": "#06142E",
+  "navigationColorDark": "#06142E",
+  "navigationDividerColor": "#06142E",
+  "navigationDividerColorDark": "#06142E",
+  "backgroundColor": "#06142E",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://gol.wislakrakow.com/hejwislagoool/assets/brand/icon-512.png",
+  "maskableIconUrl": "https://gol.wislakrakow.com/hejwislagoool/assets/brand/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "C:/Users/dariu/.hwg-android/upload.keystore",
+    "alias": "upload"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://gol.wislakrakow.com/hejwislagoool/manifest-root.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": false,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://gol.wislakrakow.com/",
+  "minSdkVersion": 24,
+  "orientation": "landscape",
+  "fingerprints": [
+    {
+      "name": "upload key (C:/Users/dariu/.hwg-android/upload.keystore)",
+      "value": "91:D0:A8:8C:79:F5:60:3D:1E:A3:85:82:E1:36:01:B1:94:F1:83:2E:0E:5E:66:E6:4C:8D:20:D7:8C:81:6B:D9"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "protocolHandlers": [],
+  "fileHandlers": [],
+  "launchHandlerClientMode": "",
+  "displayOverride": [
+    "fullscreen",
+    "standalone"
+  ],
+  "appVersion": "1.0.0"
+}

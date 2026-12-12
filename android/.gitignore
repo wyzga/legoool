@@ -1,0 +1,12 @@
+# build outputs (bubblewrap build): rebuilt from this project, uploaded to Google Play by hand
+*.aab
+*.apk
+*.idsig
+build.log
+.gradle/
+build/
+app/build/
+local.properties
+# the upload key and its password never go into the repo (C:\Users\dariu\.hwg-android\)
+*.keystore
+*.jks

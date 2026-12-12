@@ -1,10 +1,14 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.wislakrakow.gol",
-      "sha256_cert_fingerprints": []
+      "sha256_cert_fingerprints": [
+        "91:D0:A8:8C:79:F5:60:3D:1E:A3:85:82:E1:36:01:B1:94:F1:83:2E:0E:5E:66:E6:4C:8D:20:D7:8C:81:6B:D9"
+      ]
     }
   }
 ]
