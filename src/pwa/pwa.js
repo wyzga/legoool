@@ -1,15 +1,22 @@
 // Installable app (PWA), the page side: registers the service worker (src/pwa/sw.js, built to sw.js under
-// the base path), keeps the browser's install prompt for the "Zainstaluj grę" button and tells the start
-// screen when a new version waits. Imported early by main.js: `beforeinstallprompt` can fire before the
-// game has loaded, and a prompt nobody listened for is gone.
+// the base path, or as /sw.js on a domain that serves the game at its root), keeps the browser's install
+// prompt for the "Zainstaluj grę" button, tells the start screen when a new version waits and, in the
+// installed app (home-screen PWA or the Android app), downloads the offline pack. Imported early by
+// main.js: `beforeinstallprompt` can fire before the game has loaded, and a prompt nobody listened for is gone.
 //
 // State for the UI (subscribe() calls back on every change):
 //   canInstall    the browser offered an install prompt (Chrome / Edge / Samsung Internet on Android, desktop)
 //   iosHint       iPhone / iPad Safari, not installed: no prompt exists, show "Udostępnij → Do ekranu początkowego"
 //   installed     running as the installed app, or just installed from here
 //   updateReady   a new service worker waits: "Nowa wersja – odśwież" (applyUpdate reloads into it)
+//   offline       the offline pack's first download: { phase: 'downloading' | 'ready' | 'paused', done, total }
 
 const UPDATE_CHECK_MS = 30 * 60 * 1000; // an app left open (installed games often are) looks for a deploy this often
+const PACK_START_MS = 6000; // the offline pack waits this long after the worker is ready (the game's own loading first)
+const PACK_FLAG = 'hwg-offline-pack'; // localStorage: 'ready' once the whole pack was in the cache
+const PACK_TWA = 'hwg-twa'; // sessionStorage: this tab was opened by the Android app (Trusted Web Activity)
+const PACK_WORKERS = 4;
+const PACK_DONE_SHOW_MS = 6000; // "Gotowa do gry bez internetu" stays this long
 
 const listeners = new Set();
 let deferredPrompt = null;
@@ -22,6 +29,8 @@ const state = {
   iosHint: false,
   installed: false,
   updateReady: false,
+  // offline pack of the installed app: null, or { phase: 'downloading' | 'ready' | 'paused', done, total } (bytes)
+  offline: null,
 };
 
 const mq = (q) => Boolean(window.matchMedia?.(q).matches);
@@ -144,17 +153,147 @@ function sendLoadedUrls(worker) {
   }
 }
 
+/** The Android app (Trusted Web Activity) opened this tab: its first page load has an android-app:// referrer. */
+function openedByAndroidApp() {
+  try {
+    if (document.referrer.startsWith('android-app://')) sessionStorage.setItem(PACK_TWA, '1');
+    return sessionStorage.getItem(PACK_TWA) === '1';
+  } catch {
+    return document.referrer.startsWith('android-app://');
+  }
+}
+
+function readFlag() {
+  try {
+    return localStorage.getItem(PACK_FLAG);
+  } catch {
+    return null;
+  }
+}
+
+function writeFlag(v) {
+  try {
+    localStorage.setItem(PACK_FLAG, v);
+  } catch {
+    /* private mode: the pack is checked again next start anyway */
+  }
+}
+
+/** The worker's list of the offline pack: [{ url, bytes, cached }], or null (no answer). */
+function askPackList(worker) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), 8000);
+    channel.port1.onmessage = (e) => {
+      clearTimeout(timer);
+      resolve(Array.isArray(e.data?.files) ? e.data.files : null);
+    };
+    try {
+      worker.postMessage({ type: 'offline-pack-list' }, [channel.port2]);
+    } catch {
+      clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+let packRunning = false;
+let packDoneTimer = 0;
+
+/**
+ * Offline pack (installed app only): every file the game can load goes into the worker's cache, so the
+ * app starts and plays without a network (online modes excepted). The files are fetched through the
+ * worker, which stores them (assetFirst); an interrupted download carries on at the next start or when
+ * the network comes back. After a deploy only the changed files are missing: those load quietly.
+ */
+async function runOfflinePack() {
+  const worker = navigator.serviceWorker?.controller;
+  if (packRunning || !worker || navigator.onLine === false) return;
+  packRunning = true;
+  try {
+    navigator.storage?.persist?.().catch(() => {}); // keep Android from clearing the cache when space runs low
+    const files = await askPackList(worker);
+    if (!files) return;
+    const total = files.reduce((s, f) => s + (f.bytes || 0), 0);
+    let done = files.reduce((s, f) => s + (f.cached ? f.bytes || 0 : 0), 0);
+    const queue = files.filter((f) => !f.cached);
+    if (!queue.length) {
+      writeFlag('ready');
+      if (state.offline?.phase === 'paused') set({ offline: null });
+      return;
+    }
+    // the first download shows its progress; after a deploy the few changed files load quietly
+    const visible = readFlag() !== 'ready';
+    if (visible) set({ offline: { phase: 'downloading', done, total } });
+    let failed = 0;
+    let lastShown = 0;
+    const show = () => {
+      if (!visible || Date.now() - lastShown < 250) return;
+      lastShown = Date.now();
+      set({ offline: { phase: 'downloading', done, total } });
+    };
+    const pull = async () => {
+      for (let f = queue.shift(); f; f = queue.shift()) {
+        try {
+          // no-cache: revalidated (304 when unchanged), never an old copy out of the HTTP cache
+          const res = await fetch(f.url, { cache: 'no-cache' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          await res.arrayBuffer(); // the worker stores its own copy
+          done += f.bytes || 0;
+          show();
+        } catch {
+          failed++;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: PACK_WORKERS }, pull));
+    if (failed) {
+      if (visible) set({ offline: { phase: 'paused', done, total } });
+      return;
+    }
+    writeFlag('ready');
+    if (visible) {
+      set({ offline: { phase: 'ready', done: total, total } });
+      clearTimeout(packDoneTimer);
+      packDoneTimer = setTimeout(() => {
+        if (state.offline?.phase === 'ready') set({ offline: null });
+      }, PACK_DONE_SHOW_MS);
+    }
+  } finally {
+    packRunning = false;
+  }
+}
+
+function startOfflinePack() {
+  if (!(state.installed || openedByAndroidApp())) return; // a browser tab: no 40 MB unasked
+  const go = () => setTimeout(() => runOfflinePack(), PACK_START_MS);
+  if (navigator.serviceWorker.controller) go();
+  else navigator.serviceWorker.addEventListener('controllerchange', go, { once: true }); // first install
+  window.addEventListener('online', () => runOfflinePack());
+}
+
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   const base = import.meta.env.BASE_URL;
   let reg;
+  // a domain that serves the game at its root (gol.wislakrakow.com): the page is "/", outside the base
+  // path, so the worker must own "/" (nginx serves the build's sw.js as /sw.js); an older server without
+  // it falls back to the worker of the base path (no offline start there)
+  if (base !== '/' && !window.location.pathname.startsWith(base)) {
+    try {
+      reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    } catch {
+      reg = null;
+    }
+  }
   try {
-    reg = await navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
+    if (!reg) reg = await navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
   } catch (err) {
     console.warn('[pwa] service worker registration failed', err);
     return;
   }
   trackWaiting(reg);
+  startOfflinePack();
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     // only a hand-over the player asked for in this tab reloads (the first install just claims the page;

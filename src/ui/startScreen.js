@@ -1208,7 +1208,7 @@ export class StartScreen {
   /** Fills the PWA slots (tool bar + bottom-right) without re-rendering the whole screen. */
   _syncPwa() {
     if (!this.visible) return;
-    const { canInstall, iosHint, installed, updateReady } = this.pwa || {};
+    const { canInstall, iosHint, installed, updateReady, offline } = this.pwa || {};
     const installSlot = this.el.querySelector('[data-pwa-slot="install"]');
     if (installSlot) {
       installSlot.innerHTML =
@@ -1218,6 +1218,17 @@ export class StartScreen {
     }
     const noteSlot = this.el.querySelector('[data-pwa-slot="note"]');
     if (noteSlot) {
+      const pct = offline?.total ? Math.min(100, Math.floor((offline.done / offline.total) * 100)) : 0;
+      // the offline pack's progress ticks several times a second: only the number and the bar change,
+      // the note itself is not rebuilt (its fade-in would replay on every tick)
+      const sig = [updateReady, iosHint, installed, canInstall, offline?.phase].join('|');
+      const bar = noteSlot.querySelector('.sm-offline-note');
+      if (noteSlot.dataset.sig === sig && bar && offline?.phase === 'downloading') {
+        bar.querySelector('[data-pct]').textContent = `${pct}%`;
+        bar.style.setProperty('--pct', `${pct}%`);
+        return;
+      }
+      noteSlot.dataset.sig = sig;
       const parts = [];
       if (updateReady) {
         parts.push(
@@ -1228,6 +1239,19 @@ export class StartScreen {
       if (iosHint && !installed && !canInstall && !iosFullscreenHelp()) {
         parts.push(
           `<span class="sm-ios-hint" role="note">${icon('share')}<span><b>${t('Zainstaluj grę:')}</b> ${t('Udostępnij → Do ekranu początkowego')}</span></span>`
+        );
+      }
+      // the installed app's offline pack (src/pwa/pwa.js): progress, then "ready" for a few seconds
+      if (offline?.phase === 'downloading') {
+        const mb = Math.max(1, Math.round(offline.total / 1048576));
+        parts.push(
+          `<span class="sm-offline-note" role="status" style="--pct:${pct}%">${icon('install')}<span>${t('Pobieranie gry do grania bez internetu ({mb} MB)', { mb })} <b data-pct>${pct}%</b></span></span>`
+        );
+      } else if (offline?.phase === 'ready') {
+        parts.push(`<span class="sm-offline-note is-ready" role="status">${icon('check')}<span>${t('Gra gotowa do grania bez internetu')}</span></span>`);
+      } else if (offline?.phase === 'paused') {
+        parts.push(
+          `<span class="sm-offline-note is-paused" role="status" style="--pct:${pct}%">${icon('install')}<span>${t('Pobieranie przerwane ({pct}%), dokończy się po połączeniu z internetem', { pct })}</span></span>`
         );
       }
       noteSlot.innerHTML = parts.join('');

@@ -1,17 +1,29 @@
 /* eslint-env serviceworker */
-// HEJ WISŁA GOOOL! — service worker (installable app + offline start).
+// HEJ WISŁA GOOOL! — service worker (installable app + offline play).
 // Not bundled by Vite: vite.config.js (pwaServiceWorker) copies this file to dist/sw.js at build time and
 // fills in SW_CONFIG below with the build's facts:
 //   version / build  package.json "version" + the commit (cache names)
+//   base             the build's base path (/hejwislagoool/): where its files live
 //   shell            the app shell: '' (index.html = the scope URL), the manifest and every hashed JS/CSS file
 //   revs             public/assets/** -> short content hash (runtime-cache keys; an unchanged GLB survives a deploy)
+//   sizes            public/assets/** -> bytes (the offline pack's progress)
 //
-// Strategies (all paths are relative to the registration scope, e.g. /hejwislagoool/):
-//   navigations / index.html   network first (a new deploy shows up at once), the cached shell when offline
+// Two places: SCOPE is where the page (index.html) is served, FILES where the build's files are. Under the
+// base path (web.wyzga.com/hejwislagoool/) they are the same. A domain that serves the game at its root
+// (gol.wislakrakow.com, hejwislagoool.pl) registers this worker as /sw.js (nginx) with scope "/": the page
+// is "/" there, the files stay under /hejwislagoool/ (and "/assets/…", the root manifest's icons, are the
+// same files).
+//
+// Strategies:
+//   the page (index.html)      network first (a new deploy shows up at once), the cached shell when offline
 //   shell files                precache, cache first (hashed names never change)
 //   assets/**                  cache first, filled on first use (and from what the page loaded before the SW
 //                              took over, see the 'cache-urls' message)
-//   everything else            not touched: cross-origin (fonts), non-GET, the WebSocket (/ws) and /ws-health
+//   everything else            not touched: cross-origin, non-GET, the WebSocket (/ws), /ws-health, pad.html
+//
+// Offline pack (the installed app, src/pwa/pwa.js): 'offline-pack-list' answers which public/assets files
+// the game can use and which of them are cached; the page then fetches the missing ones through this worker
+// (assetFirst stores them), so the whole game runs without a network afterwards.
 //
 // A new version waits (no skipWaiting on its own): the page shows "Nowa wersja – odśwież", the click sends
 // 'skip-waiting', the page reloads on controllerchange. Old caches of this scope go on activate; an asset
@@ -20,6 +32,11 @@
 const SW_CONFIG = __SW_CONFIG__;
 
 const SCOPE = new URL(self.registration.scope);
+const FILES = (() => {
+  const base = SW_CONFIG.base || '/';
+  if (!base.startsWith('/') || SCOPE.pathname.startsWith(base)) return SCOPE;
+  return new URL(base, SCOPE.origin);
+})();
 // prod (/hejwislagoool/) and test (/hejwislagoool-test/) share an origin, so the cache names carry the scope
 const PREFIX = `hwg${SCOPE.pathname}`;
 const SHELL_CACHE = `${PREFIX}shell-v${SW_CONFIG.version}+${SW_CONFIG.build || 'dev'}`;
@@ -27,22 +44,36 @@ const ASSET_CACHE = `${PREFIX}assets-v${SW_CONFIG.version}+${SW_CONFIG.build || 
 const INDEX_URL = SCOPE.href;
 const NAV_TIMEOUT_MS = 6000; // a stalled network (stadium wifi) falls back to the cached shell after this
 const NEVER = new Set(['sw.js', 'ws', 'ws-health']);
+// not part of the offline pack: link-preview images (og:image), never loaded by the game itself
+const PACK_SKIP = /^assets\/keyart\//;
 
-const abs = (rel) => new URL(rel, SCOPE).href;
-const SHELL_URLS = new Set(SW_CONFIG.shell.map(abs));
+const SHELL_URLS = new Set(SW_CONFIG.shell.map((rel) => (rel === '' ? INDEX_URL : new URL(rel, FILES).href)));
 
-/** Path inside the scope ('assets/ball.glb'), or null outside it. */
-function relPath(url) {
-  if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return null;
-  return url.pathname.slice(SCOPE.pathname.length);
+/** This scope's own caches (a worker at "/" must not touch those of a worker at /hejwislagoool/). */
+const ownCache = (name) => name.startsWith(PREFIX) && /^(shell|assets)-v/.test(name.slice(PREFIX.length));
+
+function isIndex(url) {
+  return url.origin === SCOPE.origin && (url.pathname === SCOPE.pathname || url.pathname === `${SCOPE.pathname}index.html`);
 }
 
-/** Runtime-cache key: a public asset with its content hash (?rev=), any other file as it is. */
+/** Path of a build file ('assets/ball.glb', 'manifest.webmanifest'), or null for anything else. */
+function relPath(url) {
+  if (url.origin !== SCOPE.origin) return null;
+  if (url.pathname.startsWith(FILES.pathname)) return url.pathname.slice(FILES.pathname.length);
+  if (FILES !== SCOPE && url.pathname.startsWith(SCOPE.pathname)) {
+    // a site-root domain's "/assets/…" (nginx serves the base's files there)
+    const rel = url.pathname.slice(SCOPE.pathname.length);
+    return rel.startsWith('assets/') ? rel : null;
+  }
+  return null;
+}
+
+/** Runtime-cache key: a public asset with its content hash (?rev=, one key whichever URL asked), any other file as it is. */
 function assetKey(url) {
   const rel = relPath(url);
   const rev = rel && SW_CONFIG.revs[rel];
   if (!rev) return url.origin + url.pathname + url.search;
-  return `${url.origin}${url.pathname}?rev=${rev}`;
+  return `${new URL(rel, FILES).href}?rev=${rev}`;
 }
 
 const cacheable = (res) => res && res.status === 200 && res.type === 'basic';
@@ -67,7 +98,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const names = (await caches.keys()).filter((n) => n.startsWith(PREFIX));
+      const names = (await caches.keys()).filter(ownCache);
       const fresh = await caches.open(ASSET_CACHE);
       // carry over assets whose content did not change (their key holds the same ?rev=)
       for (const name of names) {
@@ -99,8 +130,22 @@ self.addEventListener('message', (event) => {
     // files the page fetched before this worker controlled it (the very first visit): mostly still in
     // the HTTP cache, so this costs no extra download
     event.waitUntil(backfill(data.urls));
+  } else if (data.type === 'offline-pack-list' && event.ports && event.ports[0]) {
+    event.waitUntil(packList().then((files) => event.ports[0].postMessage({ files })));
   }
 });
+
+/** The offline pack: [{ url, bytes, cached }] for every public/assets file the game can load. */
+async function packList() {
+  const cache = await caches.open(ASSET_CACHE);
+  const have = new Set((await cache.keys()).map((req) => req.url));
+  return Object.keys(SW_CONFIG.revs)
+    .filter((rel) => !PACK_SKIP.test(rel))
+    .map((rel) => {
+      const url = new URL(rel, FILES).href;
+      return { url, bytes: SW_CONFIG.sizes?.[rel] || 0, cached: have.has(assetKey(new URL(url))) };
+    });
+}
 
 async function backfill(urls) {
   const cache = await caches.open(ASSET_CACHE);
@@ -132,13 +177,16 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  const rel = relPath(url);
-  if (rel === null || NEVER.has(rel)) return; // cross-origin, outside the scope, the game server
-
-  if (req.mode === 'navigate' || rel === '' || rel === 'index.html') {
-    if (rel === '' || rel === 'index.html') event.respondWith(networkFirstIndex(req));
+  if (isIndex(url)) {
+    event.respondWith(networkFirstIndex(req));
     return;
   }
+  const rel = relPath(url);
+  if (rel === null || NEVER.has(rel)) return; // cross-origin, outside the game, the game server
+  // other pages (pad.html, status.html): the network as usual; a page of the game's own assets (the intro
+  // card assets/brand/wse-intro.html in its iframe) comes out of the cache like any asset
+  if (req.mode === 'navigate' && !rel.startsWith('assets/')) return;
+
   if (SHELL_URLS.has(url.origin + url.pathname)) {
     event.respondWith(shellFirst(req, url));
     return;

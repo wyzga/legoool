@@ -1388,6 +1388,54 @@
   font-weight: 800;
 }
 
+/* offline pack of the installed app: a note with its own progress bar along the bottom edge */
+.sm-offline-note {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px 8px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--red);
+  background: rgba(6, 20, 46, 0.86);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+  overflow: hidden;
+  animation: sm-pwa-in 0.5s var(--ease-out) both;
+}
+
+.sm-offline-note::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: var(--pct, 0%);
+  background: var(--red);
+  transition: width 0.25s linear;
+}
+
+.sm-offline-note.is-ready::after {
+  display: none;
+}
+
+.sm-offline-note.is-paused::after {
+  opacity: 0.45;
+}
+
+.sm-offline-note b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.sm-offline-note .ico {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
 @keyframes sm-pwa-in {
   from {
     opacity: 0;
@@ -1405,7 +1453,8 @@
   }
 
   .sm-update-btn,
-  .sm-ios-hint {
+  .sm-ios-hint,
+  .sm-offline-note {
     padding: 5px 9px;
     font-size: 11px;
   }
@@ -1413,7 +1462,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sm-update-btn,
-  .sm-ios-hint {
+  .sm-ios-hint,
+  .sm-offline-note {
     animation: none;
   }
 }

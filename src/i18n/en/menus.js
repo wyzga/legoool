@@ -74,6 +74,10 @@ export default {
   'Nowa wersja – odśwież': 'New version – refresh',
   'Zainstaluj grę:': 'Install game:',
   'Udostępnij → Do ekranu początkowego': 'Share → Add to Home Screen',
+  'Pobieranie gry do grania bez internetu ({mb} MB)': 'Downloading the game for offline play ({mb} MB)',
+  'Gra gotowa do grania bez internetu': 'The game is ready to play offline',
+  'Pobieranie przerwane ({pct}%), dokończy się po połączeniu z internetem':
+    'Offline download paused ({pct}%), it will finish once you are back online',
 
   // controlsReference.js
   Ruch: 'Movement',

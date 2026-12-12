@@ -27,31 +27,38 @@ function listFiles(dir, root = dir) {
 
 // Service worker (src/pwa/sw.js -> dist/sw.js, build only): fills in the precache list (index + every
 // hashed JS/CSS file of this build + the manifest) and a content hash per public/assets file, so the
-// runtime cache knows which GLBs / textures / sounds a deploy really changed. Base-path free: the worker
-// resolves everything against its registration scope, so the same file works under /hejwislagoool/ and
-// /hejwislagoool-test/.
+// runtime cache knows which GLBs / textures / sounds a deploy really changed (and which files the offline
+// pack of the installed app downloads). The build's base path goes in too: under the base path the worker's
+// scope is the base itself, on a domain that serves the game at its root (gol.wislakrakow.com, served /sw.js
+// by nginx) the scope is "/" while the files stay under the base.
 function pwaServiceWorker() {
   let publicDir = '';
+  let base = '/';
   return {
     name: 'hwg-pwa-service-worker',
     apply: 'build',
     configResolved(config) {
       publicDir = config.publicDir;
+      base = config.base || '/';
     },
     generateBundle(_options, bundle) {
       const shell = [
         '',
         'manifest.webmanifest',
+        ...(publicDir ? ['manifest-root.webmanifest'] : []), // written below: the site-root domains' manifest
         ...Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map')),
       ];
       const revs = {};
+      const sizes = {}; // bytes per public/assets file: the offline pack's progress bar
       if (publicDir) {
         for (const rel of listFiles(path.join(publicDir, 'assets'))) {
-          const hash = createHash('sha1').update(readFileSync(path.join(publicDir, 'assets', rel)));
-          revs[`assets/${rel}`] = hash.digest('hex').slice(0, 10);
+          const data = readFileSync(path.join(publicDir, 'assets', rel));
+          revs[`assets/${rel}`] = createHash('sha1').update(data).digest('hex').slice(0, 10);
+          sizes[`assets/${rel}`] = data.length;
         }
       }
-      const config = { version: pkg.version, build, shell, revs };
+      // base: where the build's files live (/hejwislagoool/), for a worker that serves a site root (scope "/")
+      const config = { version: pkg.version, build, base, shell, revs, sizes };
       const template = readFileSync(new URL('./src/pwa/sw.js', import.meta.url), 'utf8');
       const slot = 'const SW_CONFIG = __SW_CONFIG__;';
       if (!template.includes(slot)) this.error(`src/pwa/sw.js: "${slot}" not found`);
