@@ -1,8 +1,8 @@
 // POWROTY NA REYMONTA (game/comebackMode.js): the overlay of the mode — the scenario picker (a card each:
 // the rival's crest, the date, the minute, the score, what happens and the hero, a tick once it is won), the
 // scenario card before the action (any key / tap / pad button skips it), a small chip while the action
-// runs, the lob's QTE panel (Wieczni: the goal seen from behind Jeremy with the aim, the power meter with
-// its green band) and the result card: UDAŁO SIĘ with the scorer, or NIE UDAŁO SIĘ with why, and its
+// runs, the lob's QTE panel (Wieczni / Koziołki: the goal seen from behind the shooter with the aim, the
+// power meter with its green band) and the result card: UDAŁO SIĘ with the scorer, or NIE UDAŁO SIĘ with why, and its
 // buttons — again (Enter / A), the next scenario (N / → / X) and the main menu (Esc / B).
 // Keys are taken in the capture phase while a card is up (as trainingHud.js), so the match's own keys
 // never see them; the pad comes in through handleNav (main.js handleUiNav).
@@ -32,8 +32,21 @@ export function comebackInfo(id) {
       side: t('Piętka Mikulca, Jeremy z 30 metrów'),
       desc: t('Mikulec cofa piętą do nabiegającego Jérémy’ego Guillemenot, a bramkarz Wiecznych stoi wysoko, bliżej prawego słupka. Uderz mocno i z podkrętką.'),
       heroName: 'Jérémy Guillemenot',
+      heroGen: t('Jeremy’ego'), // (who the ball ran past: the genitive)
       heroRole: t('podkręcony strzał z 30 metrów'),
       title: t('Jedna piętka, jeden strzał'),
+      tag: t('Akcja meczu'),
+    };
+  }
+  if (sc.id === 'koziolki') {
+    return {
+      ...base,
+      side: t('Dośrodkowanie Duarte, wolej Youana'),
+      desc: t('Frederico Duarte dośrodkowuje z prawej strony spod linii końcowej, a piłka spada do Élie Youana na skraju pola karnego. Bramkarz Koziołków stoi przy bliższym słupku. Uderz z woleja bardzo mocno, prosto pod poprzeczkę.'),
+      heroName: 'Élie Youan',
+      heroGen: t('Youana'),
+      heroRole: t('wolej pod poprzeczkę'),
+      title: t('Jedno dośrodkowanie, jeden wolej'),
       tag: t('Akcja meczu'),
     };
   }
@@ -63,22 +76,31 @@ const REASONS = {
   foul: () => t('Faul w ataku: koniec akcji.'),
   time: () => t('Akcja wygasła i sędzia odgwizdał koniec.'),
   conceded: () => t('Rywale strzelili gola w ostatniej akcji.'),
-  // the lob (Wieczni, 79': no final whistle in it)
+  // the lob / the volley (79': no final whistle in it)
   over: () => t('Strzał przeleciał nad poprzeczką.'),
+  wide: () => t('Wolej minął słupek.'),
   parried: () => t('Bramkarz odbił piłkę.'),
-  late: () => t('Za późno: piłka minęła Jeremy’ego bez strzału.'),
 };
-// the lob's open-play verdicts (79': no full time)
+// the open-play verdicts (79': no full time); s = the score the goal would have made
 const LOB_REASONS = {
-  out: () => t('Piłka wyszła poza boisko: szansa na 2:0 przepadła.'),
-  time: () => t('Akcja wygasła: szansa na 2:0 przepadła.'),
-  conceded: () => t('Rywale wyrównali w tej akcji.'),
+  out: (s) => t('Piłka wyszła poza boisko: szansa na {score} przepadła.', { score: s }),
+  time: (s) => t('Akcja wygasła: szansa na {score} przepadła.', { score: s }),
+  conceded: (s, lead) => (lead ? t('Rywale wyrównali w tej akcji.') : t('Rywale strzelili gola w tej akcji.')),
+  late: (s, lead, gen) => t('Za późno: piłka minęła {name} bez strzału.', { name: gen }),
 };
 
 /** The lob's hint on the card: what to change (the power band, the side). */
-function lobHint(lob) {
+function lobHint(lob, volley = false) {
   if (!lob || lob.kind === 'goal' || lob.kind === 'late') return '';
   const pre = lob.bar ? `${t('Poprzeczka!')} ` : '';
+  if (volley) {
+    if (lob.band === 'early') return t('Za wcześnie: puść strzał dopiero, gdy piłka spadnie do nogi i miga TERAZ!');
+    if (lob.band === 'short' || lob.band === 'weak') return t('Za słabo: wolej musi być bardzo mocny, puść strzał w zielonym polu.');
+    if (lob.band === 'strong' || lob.band === 'over') return `${pre}${t('Za dużo siły: puść strzał wcześniej, w zielonym polu.')}`;
+    if (lob.zone === 'right') return t('Tam stał bramkarz: uderz prosto, pod poprzeczkę.');
+    if (lob.zone === 'left') return t('Za bardzo w bok: uderz prosto, pod poprzeczkę.');
+    return pre.trim();
+  }
   if (lob.band === 'early') return t('Za wcześnie: puść strzał dopiero, gdy piłka dojdzie do nogi i miga TERAZ!');
   if (lob.band === 'short' || lob.band === 'weak') return `${pre}${t('Za mało siły: puść strzał w zielonym polu.')}`;
   if (lob.band === 'strong' || lob.band === 'over') return `${pre}${t('Za dużo siły: puść strzał wcześniej, w zielonym polu.')}`;
@@ -119,7 +141,7 @@ export class ComebackHud {
             <button type="button" class="cb-back" data-cb-act="back" aria-label="${t('Wróć do menu')}">${icon('back')}<span>${t('Menu')}</span><span class="cb-keys" data-cb="key-back"></span></button>
             <p class="cb-kicker">${t('Wyzwanie solo')}</p>
             <h1 class="cb-pick-title" id="cb-pick-title">${t('POWROTY NA REYMONTA')}</h1>
-            <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie albo podkręcony strzał z 30 metrów. Strzel gola, a Wisła wygra.')}</p>
+            <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów albo wolej po dośrodkowaniu. Strzel gola jak wtedy.')}</p>
           </header>
           <div class="cb-cards" data-cb="cards" role="list"></div>
           <p class="cb-pick-foot" data-cb="pick-foot"></p>
@@ -341,7 +363,7 @@ export class ComebackHud {
             <span class="cb-minute">${escapeHtml(info.minute)}</span>
           </span>
           <span class="cb-card-vs">Wisła – ${escapeHtml(info.clubName)}</span>
-          <span class="cb-card-date">${escapeHtml(s.dateLabel)} · ${t('Reymonta, noc')}</span>
+          <span class="cb-card-date">${escapeHtml(s.dateLabel)} · ${s.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc')}</span>
           <span class="cb-card-side">${escapeHtml(info.side)}</span>
           <span class="cb-card-desc">${escapeHtml(info.desc)}</span>
           <span class="cb-card-foot">
@@ -376,7 +398,7 @@ export class ComebackHud {
     this.els.results.hidden = true;
     this.root.classList.add('is-playing');
     document.body.classList.add('comeback-on');
-    this.els['intro-date'].textContent = `${info.sc.dateLabel} · ${t('Reymonta, noc')}`;
+    this.els['intro-date'].textContent = `${info.sc.dateLabel} · ${info.sc.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc')}`;
     this.els['intro-minute'].textContent = info.minute;
     this.els['intro-res'].textContent = info.score;
     this.els['intro-title'].textContent = info.title;
@@ -432,13 +454,13 @@ export class ComebackHud {
   /** The heel pass is on its way: the panel (comebackMode qteView()). */
   showQte(v) {
     const el = this.els.qte;
-    const B = LOB_TUNING;
-    // the meter's bands (as fractions of full power)
-    el.style.setProperty('--qte-weak', `${B.SHORT * 100}%`);
-    el.style.setProperty('--qte-ideal', `${B.WEAK * 100}%`);
-    el.style.setProperty('--qte-strong', `${B.IDEAL * 100}%`);
-    el.style.setProperty('--qte-over', `${B.STRONG * 100}%`);
-    // the keeper in the goal (seen from behind Jeremy): n of the scenario's keeper over the goal's width
+    // the meter's bands (as fractions of full power; the volley's green field sits higher)
+    const B = v?.bands || { short: LOB_TUNING.SHORT, weak: LOB_TUNING.WEAK, ideal: LOB_TUNING.IDEAL, strong: LOB_TUNING.STRONG };
+    el.style.setProperty('--qte-weak', `${B.short * 100}%`);
+    el.style.setProperty('--qte-ideal', `${B.weak * 100}%`);
+    el.style.setProperty('--qte-strong', `${B.ideal * 100}%`);
+    el.style.setProperty('--qte-over', `${B.strong * 100}%`);
+    // the keeper in the goal (seen from behind the shooter): n of the scenario's keeper over the goal's width
     const kn = getComebackScenario(this._scenario)?.lob?.keeper?.[1] ?? 0;
     el.style.setProperty('--qte-keeper', `${50 - (kn / 7.6) * 100}%`);
     this.els['qte-grade'].hidden = true;
@@ -544,8 +566,10 @@ export class ComebackHud {
       const name = s.own ? t('samobój rywala') : s.name || s.surname || '';
       this.els['res-line'].textContent = t('Gol na {score}: {name} ({minute})', { score: goalScore, name, minute: info.minute });
     } else {
-      const why = (lobKind && LOB_REASONS[res.reason]?.()) || REASONS[res.reason]?.() || REASONS.time();
-      const hint = lobKind ? lobHint(res.lob) : '';
+      const s0 = comebackStartScore(info.sc);
+      const goalAt = `${s0.red + 1}:${s0.blue}`;
+      const why = (lobKind && LOB_REASONS[res.reason]?.(goalAt, s0.red > s0.blue, info.heroGen || info.heroName)) || REASONS[res.reason]?.() || REASONS.time();
+      const hint = lobKind ? lobHint(res.lob, info.sc.shot === 'volley') : '';
       this.els['res-line'].textContent = hint ? `${why} ${hint}` : why;
     }
     this.els['res-hero'].hidden = !res.heroGoal;

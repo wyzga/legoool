@@ -465,10 +465,23 @@ export default {
   // POWROTY NA REYMONTA (startScreen.js tile, ui/comebackHud.js, matchHud.js)
   'POWROTY NA REYMONTA': 'REYMONTA COMEBACKS',
   'Wyzwanie solo': 'Solo challenge',
-  'Jedna akcja z prawdziwego meczu · Medaliki, Wojskowi i Wieczni': 'One move from a real match · Medaliki, Wojskowi and Wieczni',
+  'Jedna akcja z prawdziwego meczu · Medaliki, Wojskowi, Wieczni i Koziołki': 'One move from a real match · Medaliki, Wojskowi, Wieczni and Koziołki',
   'Wygrane: {n}/{total}': 'Won: {n}/{total}',
-  'Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie albo podkręcony strzał z 30 metrów. Strzel gola, a Wisła wygra.':
-    'One move from a real Wisła match: a free kick in added time or a curler from 30 metres. Score and Wisła win.',
+  'Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów albo wolej po dośrodkowaniu. Strzel gola jak wtedy.':
+    'One move from a real Wisła match: a free kick in added time, a curler from 30 metres or a volley from a cross. Score it like they did.',
+  'Reymonta, dzień': 'Reymonta, day',
+  // the volley (Koziołki Lublin, 79')
+  'Dośrodkowanie Duarte, wolej Youana': 'Duarte’s cross, Youan’s volley',
+  'Frederico Duarte dośrodkowuje z prawej strony spod linii końcowej, a piłka spada do Élie Youana na skraju pola karnego. Bramkarz Koziołków stoi przy bliższym słupku. Uderz z woleja bardzo mocno, prosto pod poprzeczkę.':
+    'Frederico Duarte crosses from the right by the byline and the ball drops to Élie Youan at the edge of the box. The Koziołki keeper stands at his near post. Volley it very hard, straight under the bar.',
+  'wolej pod poprzeczkę': 'a volley under the bar',
+  'Jedno dośrodkowanie, jeden wolej': 'One cross, one volley',
+  'Wolej minął słupek.': 'The volley flew past the post.',
+  'Rywale strzelili gola w tej akcji.': 'They scored in this move.',
+  'Za wcześnie: puść strzał dopiero, gdy piłka spadnie do nogi i miga TERAZ!': 'Too early: let go of shoot only once the ball drops to his foot and NOW! flashes.',
+  'Za słabo: wolej musi być bardzo mocny, puść strzał w zielonym polu.': 'Too soft: the volley has to be very hard, let go of shoot in the green.',
+  'Tam stał bramkarz: uderz prosto, pod poprzeczkę.': 'The keeper was there: hit it straight, under the bar.',
+  'Za bardzo w bok: uderz prosto, pod poprzeczkę.': 'Too far to the side: hit it straight, under the bar.',
   // the lob (Wieczni Kraków, 79')
   'Piętka Mikulca, Jeremy z 30 metrów': 'Mikulec’s back-heel, Jeremy from 30 metres',
   'Mikulec cofa piętą do nabiegającego Jérémy’ego Guillemenot, a bramkarz Wiecznych stoi wysoko, bliżej prawego słupka. Uderz mocno i z podkrętką.':
@@ -478,9 +491,11 @@ export default {
   'Akcja meczu': 'The big moment',
   'Strzał przeleciał nad poprzeczką.': 'The shot flew over the bar.',
   'Bramkarz odbił piłkę.': 'The keeper pushed it away.',
-  'Za późno: piłka minęła Jeremy’ego bez strzału.': 'Too late: the ball ran past Jeremy without a shot.',
-  'Piłka wyszła poza boisko: szansa na 2:0 przepadła.': 'The ball went out of play: the chance for 2:0 is gone.',
-  'Akcja wygasła: szansa na 2:0 przepadła.': 'The move fizzled out: the chance for 2:0 is gone.',
+  'Za późno: piłka minęła {name} bez strzału.': 'Too late: the ball ran past {name} without a shot.',
+  'Jeremy’ego': 'Jeremy',
+  'Youana': 'Youan',
+  'Piłka wyszła poza boisko: szansa na {score} przepadła.': 'The ball went out of play: the chance for {score} is gone.',
+  'Akcja wygasła: szansa na {score} przepadła.': 'The move fizzled out: the chance for {score} is gone.',
   'Rywale wyrównali w tej akcji.': 'They equalised in this move.',
   'Za mało siły: puść strzał w zielonym polu.': 'Not enough power: let go of shoot in the green.',
   'Za dużo siły: puść strzał wcześniej, w zielonym polu.': 'Too much power: let go earlier, in the green.',

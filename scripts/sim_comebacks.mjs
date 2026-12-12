@@ -29,7 +29,7 @@ import { normalizeDaytime, normalizeWeather } from '../src/game/weatherRules.js'
 import { StadiumCameraController, MATCH_CAMERA_SIDE } from '../src/scene/camera.js';
 
 const N = Number(process.argv[2]) || 80;
-// the free-kick scenarios (the 'lob' one: scripts/sim_comeback_lob.mjs)
+// the free-kick scenarios (the 'lob' ones: scripts/sim_comeback_lob.mjs, scripts/sim_comeback_volley.mjs)
 const FREE_KICKS = COMEBACK_SCENARIOS.filter((s) => !s.kind);
 const DT = 1 / 60;
 const roster = JSON.parse(readFileSync(new URL('../public/assets/roster.json', import.meta.url), 'utf8'));

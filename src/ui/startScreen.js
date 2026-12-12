@@ -122,7 +122,7 @@ const MENU_ITEMS = [
     id: 'comeback',
     label: t('POWROTY NA REYMONTA'),
     kicker: t('Wyzwanie solo'),
-    sub: t('Jedna akcja z prawdziwego meczu · Medaliki, Wojskowi i Wieczni'),
+    sub: t('Jedna akcja z prawdziwego meczu · Medaliki, Wojskowi, Wieczni i Koziołki'),
     icon: 'ball',
     disabled: false,
   },
@@ -1058,7 +1058,7 @@ export class StartScreen {
           <div class="sm-ladder-bar" aria-hidden="true">${segs}</div>
         </div>`;
     } else if (item.id === 'comeback') {
-      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">90+10'</span><span class="sm-focus-chip is-live">90+3'</span><span class="sm-focus-note">${t('Wygrane: {n}/{total}', { n: this.comebackDone, total: this.comebackTotal })}</span></div>`;
+      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">90+10'</span><span class="sm-focus-chip is-live">90+3'</span><span class="sm-focus-chip is-live">79'</span><span class="sm-focus-note">${t('Wygrane: {n}/{total}', { n: this.comebackDone, total: this.comebackTotal })}</span></div>`;
     } else if (item.id === 'online') {
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">1v1 PvP</span><span class="sm-focus-note">${t('Pokój na link albo szybki mecz')}</span></div>`;
     } else if (item.id === 'achievements') {

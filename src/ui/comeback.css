@@ -160,10 +160,17 @@ body.comeback-on [data-action='tactic'] {
   line-height: 1.4;
 }
 
+/* four comebacks: a row of four, two by two on a narrower screen */
 .cb-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px;
+}
+
+@media (max-width: 1000px) and (min-width: 761px) {
+  .cb-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .cb-card {
@@ -746,11 +753,8 @@ body.comeback-on [data-action='tactic'] {
 }
 
 .cb-qte-how {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
   margin: 0;
+  line-height: 1.75;
   font-size: 12px;
   font-weight: 700;
   color: rgba(255, 255, 255, 0.78);
@@ -758,6 +762,7 @@ body.comeback-on [data-action='tactic'] {
 
 .cb-qte-how .kc,
 .cb-qte-how .pb {
+  vertical-align: middle;
   transform: scale(0.9);
 }
 
@@ -959,8 +964,8 @@ body.comeback-on [data-action='tactic'] {
   }
 
   .cb-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .cb-card {
