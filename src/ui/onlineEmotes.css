@@ -1,4 +1,4 @@
-/* SZYBKIE REAKCJE Z BOISKA (ui/onlineEmotes.js): the docked bubble button, its bar of four, the brick bubbles */
+/* SZYBKI CZAT (ui/onlineEmotes.js): the docked bubble button, its panel (a row per group), the brick bubbles */
 
 .oemo-layer {
   position: fixed;
@@ -81,19 +81,55 @@
   }
 }
 
-/* ---- the bar of four: opens away from where the dock sits */
+/* ---- the panel: a row per group, opens away from where the dock sits (JS nudges it back on screen) */
 .oemo-bar {
   position: absolute;
   z-index: 5;
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   gap: 4px;
+  width: min(600px, calc(100vw - 16px));
+  max-height: calc(100vh - 80px);
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
   padding: 6px;
   background: var(--ink-900);
   border: 1px solid var(--line-strong);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-  white-space: nowrap;
+  translate: var(--oemo-nudge, 0) 0;
   animation: oemoBarIn 0.16s var(--ease-out);
+}
+
+.oemo-row {
+  display: grid;
+  grid-template-columns: 92px repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.oemo-grp {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  color: var(--text-3);
+  font: 700 10px/1.1 var(--font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.oemo-grp .oemo-ico {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--amber);
+}
+
+.oemo-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
 }
 
 .oemo-bar[hidden] {
@@ -124,18 +160,23 @@
 .oemo-mute {
   position: relative;
   display: inline-flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-width: 64px;
-  min-height: 52px;
-  padding: 6px 8px 5px;
+  gap: 5px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 5px 8px;
   border: 0;
   background: var(--ink);
   color: var(--text);
   font: 700 12px/1.1 var(--font);
+  text-align: center;
   cursor: pointer;
+}
+
+/* the groups' phrases: text only (the group's icon sits in the row's label) */
+.oemo-row:not(.is-quick) .oemo-btn .oemo-ico {
+  display: none;
 }
 
 .oemo-btn:hover:not(:disabled),
@@ -153,8 +194,9 @@
 }
 
 .oemo-btn .oemo-ico {
-  width: 22px;
-  height: 22px;
+  flex: none;
+  width: 18px;
+  height: 18px;
   color: var(--amber);
 }
 
@@ -167,16 +209,11 @@
 }
 
 .oemo-mute {
-  min-width: 58px;
-  margin-left: 4px;
+  min-height: 30px;
   background: transparent;
-  border-left: 1px solid var(--line);
   color: var(--text-2);
   font-weight: 600;
-  font-size: 10px;
-  white-space: normal;
-  max-width: 84px;
-  text-align: center;
+  font-size: 11px;
 }
 
 .oemo-mute.is-on {
@@ -190,8 +227,7 @@
 
 .oemo-padhint {
   display: none;
-  align-self: center;
-  margin-left: 6px;
+  margin-left: auto;
   font-size: 10px;
   color: var(--text-3);
 }
@@ -328,25 +364,39 @@
   }
 }
 
-/* ---- phones: smaller, the labels go (the icons and the bubble say it) */
+/* ---- phones: smaller; the quick ones keep only their icons, the phrases stay (they are the point) */
 @media (max-width: 760px), (max-height: 520px) {
   .oemo-toggle {
     width: 38px;
     height: 38px;
   }
-  .oemo-btn {
-    min-width: 46px;
-    min-height: 44px;
-    padding: 5px;
+  .oemo-bar {
+    gap: 3px;
+    padding: 4px;
   }
-  .oemo-btn-label,
+  .oemo-row {
+    grid-template-columns: 26px repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .oemo-grp {
+    justify-content: center;
+    padding: 0;
+  }
+  .oemo-grp > span {
+    display: none;
+  }
+  .oemo-btn {
+    min-height: 36px;
+    padding: 3px 4px;
+    font-size: 11px;
+  }
+  .oemo-row.is-quick .oemo-btn-label,
   .oemo-key,
   .oemo-mute-label {
     display: none;
   }
   .oemo-mute {
-    min-width: 40px;
-    max-width: none;
+    min-height: 30px;
   }
   .oemo-bubble {
     padding: 5px 10px 5px 6px;

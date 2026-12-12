@@ -1,4 +1,4 @@
-// SZYBKIE REAKCJE Z BOISKA: the server's checks (server/room.js sendEmote: four fixed ids, 4 s per seat, both
+// SZYBKIE REAKCJE Z BOISKA / SZYBKI CZAT: the server's checks (server/room.js sendEmote: twenty fixed ids, 4 s per seat, both
 // players get it, faster ones dropped quietly), the client's state (ui/onlineEmotes.js EmoteState: cooldown,
 // "Wycisz reakcje rywala" kept in storage, keys 1-4 only where they belong, the own echo / unknown ids dropped)
 // and, end to end, two sockets on a throwaway local server (server/index.js on a free port, its state in a temp
@@ -12,7 +12,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const { MatchRoom } = await import('../server/room.js');
-const { EmoteState, EMOTE_IDS, EMOTE_COOLDOWN_MS, EMOTE_SHOW_MS, EMOTE_MUTE_KEY, EMOTES, emoteLabel, isEmoteId } = await import('../src/ui/onlineEmotes.js');
+const { EmoteState, EMOTE_IDS, EMOTE_COOLDOWN_MS, EMOTE_SHOW_MS, EMOTE_MUTE_KEY, EMOTES, EMOTE_GROUPS, emoteLabel, emoteIcon, isEmoteId } = await import('../src/ui/onlineEmotes.js');
 
 let fails = 0;
 const ok = (cond, msg) => {
@@ -25,8 +25,18 @@ const sock = () => ({ readyState: 1, bufferedAmount: 0, sent: [], send(m) { this
 const emotesIn = (ws) => ws.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'emote');
 
 // ---- the fixed set
-ok(EMOTE_IDS.join() === 'class,rocket,sorry,gg', 'exactly four ids: class, rocket, sorry, gg');
-ok(EMOTES.length === 4 && EMOTES.every((e, i) => e.key === String(i + 1) && e.label), 'keys 1-4, every one labelled');
+ok(EMOTE_IDS.length === 20 && EMOTE_IDS.slice(0, 4).join() === 'class,rocket,sorry,gg', 'twenty ids, the four quick ones first (old clients know those)');
+ok(new Set(EMOTE_IDS).size === 20 && EMOTE_IDS.every((id) => /^[a-z]+$/.test(id)), 'unique, plain ids');
+ok(EMOTES.length === 20 && EMOTES.every((e, i) => e.id === EMOTE_IDS[i] && e.label), 'every one labelled, in the wire order');
+ok(EMOTES.slice(0, 4).every((e, i) => e.key === String(i + 1)) && EMOTES.slice(4).every((e) => !e.key), 'keys 1-4 on the quick ones only');
+ok(EMOTE_GROUPS.map((g) => g.id).join() === 'quick,praise,feel,fair,after' && EMOTE_GROUPS.every((g) => EMOTES.filter((e) => e.group === g.id).length === 4), 'five groups of four');
+ok(emoteLabel('nice') === 'Ładna akcja!' && emoteLabel('hej') === 'Hej Wisła!' && emoteLabel('rematch') === 'Rewanż?' && emoteLabel('bye') === 'Do zobaczenia!', 'the phrases');
+ok(emoteIcon('class') === 'class' && emoteIcon('thanks') === 'fair' && emoteIcon('nope') === 'bubble', 'icons: own for the quick ones, the group icon for the rest');
+{
+  const dict = (await import('../src/i18n/en/online.js')).default;
+  const miss = [...EMOTES.map((e) => e.label), ...EMOTE_GROUPS.map((g) => g.label)].filter((l) => !(l in dict));
+  ok(miss.length === 0, `English for every phrase and group${miss.length ? `: missing ${miss.join(', ')}` : ''}`);
+}
 ok(emoteLabel('class') === 'Klasa!' && emoteLabel('rocket') === 'Ale bomba!' && emoteLabel('sorry') === 'Sorki!' && emoteLabel('gg') === 'Dobry mecz!', 'Polish labels');
 ok(EMOTE_COOLDOWN_MS === 4000 && EMOTE_SHOW_MS === 2500, '4 s cooldown, 2.5 s on screen');
 ok(!isEmoteId('hello') && !isEmoteId(null) && !isEmoteId({}) && isEmoteId('gg'), 'isEmoteId');

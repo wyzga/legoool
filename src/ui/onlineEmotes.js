@@ -1,13 +1,16 @@
-// SZYBKIE REAKCJE Z BOISKA: four fixed, friendly reactions in an online 1v1 (quick match, private room, the
-// Strefa): "Klasa!", "Ale bomba!", "Sorki!", "Dobry mecz!". No free text, so nothing to moderate.
+// SZYBKIE REAKCJE Z BOISKA / SZYBKI CZAT: fixed, friendly phrases in an online 1v1 (quick match, private room,
+// the Strefa). Four quick reactions on keys 1-4 ("Klasa!", "Ale bomba!", "Sorki!", "Dobry mecz!") and sixteen
+// more in four groups (Pochwała, Emocje, Fair play, Po meczu) in the bubble button's panel. No free text, so
+// nothing to moderate, no personal data to send, nothing kept: the server passes on a known id only, and each
+// side reads the phrase in its own language (PL / EN).
 //
 //   where     the room's lobby (picking the six / waiting for ready), the match (live, its replays) and the
 //             full-time summary; never for a watcher or the Strefa's TV (no seat);
-//   sending   keys 1-4 (online only, not while typing, not while the goal's celebration pick is open); the
-//             small bubble button docked in the lobby's footer / the HUD's corner / the summary's buttons
-//             opens a compact bar of four (it hides again after a pick); a pad: L3 (the left stick's click,
-//             never used off the pitch) in the lobby / a replay / the summary opens the bar and steps through
-//             it, the highlighted one goes 1.4 s after the last click;
+//   sending   keys 1-4 (online only, not while typing, not while the goal's celebration pick is open) send
+//             the four quick ones; the small bubble button docked in the lobby's footer / the HUD's corner /
+//             the summary's buttons opens the panel of all twenty, a row per group (it hides again after a
+//             pick); a pad: L3 (the left stick's click, never used off the pitch) in the lobby / a replay / the
+//             summary opens the panel and steps through it, the highlighted one goes 1.4 s after the last click;
 //   showing   a brick speech bubble with the sender's side and name for 2.5 s by the scoreboard (match, replay,
 //             summary) or by the player's card (lobby), and a light "pop" on the Efekty slider;
 //   limits    4 s between two of one's own (here and on the server: server/room.js sendEmote drops faster ones
@@ -19,12 +22,19 @@
 // getAudio(), and passes every received { id, team, name } to receive(). CSS: onlineEmotes.css (main.js).
 import { t } from '../i18n.js';
 
-export const EMOTE_IDS = Object.freeze(['class', 'rocket', 'sorry', 'gg']);
+// the four quick ones first (keys 1-4), then the panel's groups; ids are the wire format: append, never rename
+export const EMOTE_IDS = Object.freeze([
+  'class', 'rocket', 'sorry', 'gg',
+  'nice', 'save', 'goal', 'shot',
+  'close', 'unlucky', 'oops', 'hej',
+  'noharm', 'thanks', 'gl', 'respect',
+  'rematch', 'onemore', 'gotta', 'bye',
+]);
 export const EMOTE_COOLDOWN_MS = 4000;
 export const EMOTE_SHOW_MS = 2500;
 export const EMOTE_MUTE_KEY = 'hwg-emotes-mute-rival';
 export const EMOTE_TUNING = Object.freeze({
-  BAR_IDLE_MS: 5000, // the open bar folds up by itself
+  BAR_IDLE_MS: 9000, // the open panel folds up by itself
   PAD_SEND_MS: 1400, // pad: the highlighted reaction goes this long after the last L3 click
   PAD_BUTTON: 10, // L3 (left stick click): free off the pitch (controls.js uses it nowhere on a real pad)
 });
@@ -39,6 +49,11 @@ const ICONS = {
   sorry: '<g transform="scale(.8333)" stroke-width="2.1"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></g>',
   // a handshake
   gg: '<path d="m1.8 9.2 3.4-3.4 3 1.2 2.4-1.4 3.2.9 4.4 3.3"/><path d="m18.2 9.8-3.3 3.3"/><path d="M5 12.8 8.6 9.3a1.3 1.3 0 0 1 1.9 0l.1.1"/><path d="m6.6 14.4 2.8-2.7M8.4 16l2.6-2.5M10.4 17.3l2.4-2.3 2.1-1.9"/><path d="M1.8 9.2 5 12.8"/>',
+  // the panel's groups: a star (praise), a bolt (emotions), a heart (fair play), a flag (after the match)
+  praise: '<path d="M10 2.6 12.2 7.2l5 .7-3.6 3.5.9 5L10 14l-4.5 2.4.9-5-3.6-3.5 5-.7Z"/>',
+  feel: '<path d="M11.4 2.4 4.6 11h4.6l-1 6.6 6.8-8.6h-4.6Z"/>',
+  fair: '<path d="M10 16.8s-6.4-3.9-6.4-8.6A3.4 3.4 0 0 1 10 6.3a3.4 3.4 0 0 1 6.4 1.9c0 4.7-6.4 8.6-6.4 8.6Z"/>',
+  after: '<path d="M5 17.6V3"/><path d="M5 3.6h10.4L13 7.2l2.4 3.6H5"/>',
   // the dock's button: a speech bubble with two studs
   bubble: '<path d="M3.2 5.6h13.6v8.2H8.6l-3.6 3v-3H3.2Z"/><path d="M6.6 5.6V4.2h2.2v1.4M11.2 5.6V4.2h2.2v1.4"/>',
   // the rival muted / heard
@@ -48,15 +63,40 @@ const ICONS = {
 const svg = (name, cls = '') =>
   `<svg class="ico oemo-ico${cls ? ` ${cls}` : ''}" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
+export const EMOTE_GROUPS = Object.freeze([
+  Object.freeze({ id: 'quick', label: t('Szybkie') }),
+  Object.freeze({ id: 'praise', label: t('Pochwała') }),
+  Object.freeze({ id: 'feel', label: t('Emocje') }),
+  Object.freeze({ id: 'fair', label: t('Fair play') }),
+  Object.freeze({ id: 'after', label: t('Po meczu') }),
+]);
+const E = (id, group, label, key = null) => Object.freeze({ id, group, key, label, icon: group === 'quick' ? id : group });
 export const EMOTES = Object.freeze([
-  Object.freeze({ id: 'class', key: '1', label: t('Klasa!') }),
-  Object.freeze({ id: 'rocket', key: '2', label: t('Ale bomba!') }),
-  Object.freeze({ id: 'sorry', key: '3', label: t('Sorki!') }), // after a foul, an own goal, a slow restart
-  Object.freeze({ id: 'gg', key: '4', label: t('Dobry mecz!') }),
+  E('class', 'quick', t('Klasa!'), '1'),
+  E('rocket', 'quick', t('Ale bomba!'), '2'),
+  E('sorry', 'quick', t('Sorki!'), '3'), // after a foul, an own goal, a slow restart
+  E('gg', 'quick', t('Dobry mecz!'), '4'),
+  E('nice', 'praise', t('Ładna akcja!')),
+  E('save', 'praise', t('Świetna obrona!')),
+  E('goal', 'praise', t('Co za gol!')),
+  E('shot', 'praise', t('Dobry strzał!')),
+  E('close', 'feel', t('Prawie!')),
+  E('unlucky', 'feel', t('Ale pech!')),
+  E('oops', 'feel', t('Ups!')),
+  E('hej', 'feel', t('Hej Wisła!')),
+  E('noharm', 'fair', t('Bez urazy')),
+  E('thanks', 'fair', t('Dzięki!')),
+  E('gl', 'fair', t('Powodzenia!')),
+  E('respect', 'fair', t('Szacunek!')),
+  E('rematch', 'after', t('Rewanż?')),
+  E('onemore', 'after', t('Jeszcze jeden?')),
+  E('gotta', 'after', t('Muszę lecieć')),
+  E('bye', 'after', t('Do zobaczenia!')),
 ]);
 
 export const isEmoteId = (id) => typeof id === 'string' && EMOTE_IDS.includes(id);
 export const emoteLabel = (id) => EMOTES.find((e) => e.id === id)?.label || '';
+export const emoteIcon = (id) => EMOTES.find((e) => e.id === id)?.icon || 'bubble';
 const CONTEXTS = new Set(['lobby', 'match', 'summary']);
 
 function browserStorage() {
@@ -152,7 +192,7 @@ export class EmoteState {
     const m = /^(?:Digit|Numpad)([1-4])$/.exec(String(e.code || ''));
     const k = m ? m[1] : /^[1-4]$/.test(String(e.key || '')) && !e.code ? e.key : null;
     if (!k) return null;
-    return EMOTES[Number(k) - 1].id;
+    return EMOTES.find((em) => em.key === k)?.id || null;
   }
 }
 
@@ -190,17 +230,27 @@ export class OnlineEmotes {
     this.dock = doc.createElement('div');
     this.dock.className = 'oemo-dock';
     this.dock.innerHTML = `
-      <button type="button" class="oemo-toggle" data-oemo="toggle" aria-expanded="false" aria-haspopup="true" title="${escapeHtml(t('Szybkie reakcje (klawisze 1–4)'))}" aria-label="${escapeHtml(t('Szybkie reakcje'))}">
+      <button type="button" class="oemo-toggle" data-oemo="toggle" aria-expanded="false" aria-haspopup="true" title="${escapeHtml(t('Szybki czat (klawisze 1–4: szybkie reakcje)'))}" aria-label="${escapeHtml(t('Szybki czat'))}">
         ${svg('bubble')}<i class="oemo-cd" aria-hidden="true"></i>
       </button>
-      <div class="oemo-bar" role="toolbar" aria-label="${escapeHtml(t('Szybkie reakcje'))}" hidden>
-        ${EMOTES.map(
-          (e, i) => `<button type="button" class="oemo-btn" data-oemo="send" data-id="${e.id}" data-i="${i}" title="${escapeHtml(e.label)} (${e.key})" aria-label="${escapeHtml(e.label)}">
-            ${svg(e.id)}<span class="oemo-btn-label">${escapeHtml(e.label)}</span><kbd class="oemo-key" aria-hidden="true">${e.key}</kbd>
-          </button>`
+      <div class="oemo-bar" role="toolbar" aria-label="${escapeHtml(t('Szybki czat'))}" hidden>
+        ${EMOTE_GROUPS.map(
+          (g) => `<div class="oemo-row is-${g.id}" role="group" aria-label="${escapeHtml(g.label)}">
+            <span class="oemo-grp">${svg(g.id === 'quick' ? 'bubble' : g.id)}<span>${escapeHtml(g.label)}</span></span>
+            ${EMOTES.map((e, i) => ({ e, i }))
+              .filter(({ e }) => e.group === g.id)
+              .map(
+                ({ e, i }) => `<button type="button" class="oemo-btn" data-oemo="send" data-id="${e.id}" data-i="${i}" title="${escapeHtml(e.label)}${e.key ? ` (${e.key})` : ''}" aria-label="${escapeHtml(e.label)}">
+                  ${svg(e.icon)}<span class="oemo-btn-label">${escapeHtml(e.label)}</span>${e.key ? `<kbd class="oemo-key" aria-hidden="true">${e.key}</kbd>` : ''}
+                </button>`
+              )
+              .join('')}
+          </div>`
         ).join('')}
-        <button type="button" class="oemo-mute" data-oemo="mute" aria-pressed="false"></button>
-        <span class="oemo-padhint" aria-hidden="true">${escapeHtml(t('L3: następna · wysyła sama'))}</span>
+        <div class="oemo-foot">
+          <button type="button" class="oemo-mute" data-oemo="mute" aria-pressed="false"></button>
+          <span class="oemo-padhint" aria-hidden="true">${escapeHtml(t('L3: następna · wysyła sama'))}</span>
+        </div>
       </div>`;
     this.toggleEl = this.dock.querySelector('[data-oemo="toggle"]');
     this.barEl = this.dock.querySelector('.oemo-bar');
@@ -305,6 +355,7 @@ export class OnlineEmotes {
     if (!this.barEl) return;
     this.barEl.hidden = !this.open;
     this.dock.classList.toggle('is-open', this.open);
+    if (this.open) this._fitBar();
     this.toggleEl.setAttribute('aria-expanded', String(this.open));
     if (!this.open) {
       this._padHi = -1;
@@ -315,6 +366,20 @@ export class OnlineEmotes {
 
   _touch() {
     this._lastUse = performance.now();
+  }
+
+  /** The panel is wider than the old bar of four: slide it sideways back onto the screen. */
+  _fitBar() {
+    const bar = this.barEl;
+    bar.style.setProperty('--oemo-nudge', '0px');
+    const r = bar.getBoundingClientRect?.();
+    const vw = this.doc.defaultView?.innerWidth || 0;
+    if (!r || !vw || !r.width) return;
+    const m = 8;
+    let dx = 0;
+    if (r.right > vw - m) dx = vw - m - r.right;
+    if (r.left + dx < m) dx = m - r.left;
+    bar.style.setProperty('--oemo-nudge', `${Math.round(dx)}px`);
   }
 
   _syncMute() {
@@ -339,7 +404,7 @@ export class OnlineEmotes {
     const el = this.doc.createElement('div');
     el.className = `oemo-bubble is-${b.team}${b.mine ? ' is-mine' : ''} is-${this.kind || 'match'}`;
     el.setAttribute('role', 'status');
-    el.innerHTML = `<span class="oemo-bubble-ico">${svg(b.id)}</span><span class="oemo-bubble-txt"><b>${escapeHtml(b.name || (b.team === 'red' ? t('Czerwoni') : t('Niebiescy')))}</b><span>${escapeHtml(b.label)}</span></span>`;
+    el.innerHTML = `<span class="oemo-bubble-ico">${svg(emoteIcon(b.id))}</span><span class="oemo-bubble-txt"><b>${escapeHtml(b.name || (b.team === 'red' ? t('Czerwoni') : t('Niebiescy')))}</b><span>${escapeHtml(b.label)}</span></span>`;
     this.layer.appendChild(el);
     const until = performance.now() + EMOTE_SHOW_MS;
     this.bubbles.set(b.team, { el, until, team: b.team });
