@@ -615,8 +615,20 @@ function flagMaterial(map, timeUniform) {
   if ( aWave > -0.5 ) vMapUv.y += aFlagDesign * ${f6(FLAG_CELL_V)};
 #endif`
       );
+    // WISŁA on the flag reads right whichever side faces the camera: the texture's own orientation on screen decides
+    // (u should run to the right while v, top to bottom on the canvas, runs down: a positive determinant of the
+    // screen gradients is the mirror image -> flip u). Covers the back of the cloth and the mirrored bearers alike.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+  vec2 flagUv = vMapUv;
+  float flagDet = dFdx( flagUv.x ) * dFdy( flagUv.y ) - dFdy( flagUv.x ) * dFdx( flagUv.y );
+  if ( flagDet > 0.0 ) flagUv.x = 1.0 - flagUv.x;
+  diffuseColor *= texture2D( map, flagUv );
+#endif`
+    );
   };
-  m.customProgramCacheKey = () => 'fanFlags1';
+  m.customProgramCacheKey = () => 'fanFlags2';
   return m;
 }
 
