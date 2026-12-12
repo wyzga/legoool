@@ -51,6 +51,10 @@ export const REFEREE_TUNING = Object.freeze({
   LINE_CLEAR: 2.7, // clearance from pass / shot / camera lines
   LANE_LEN: 17, // the carrier's lane toward goal is checked this far
   CAM_LINE_LEN: 14,
+  // NA ROGU: at a corner he waits outside the box on the corner's side, this far from the goal line and in
+  // from the touchline: out of the picture of the camera behind the taker (setPieceHud) and off the crosses
+  CORNER_BACK: 15,
+  CORNER_IN: 5,
   SEP_TARGET: 2.5, // his spot keeps this far from any player
   SEP_SELF: 1.9, // running past players: steering away inside this
   BODY_GAP: 1.2, // hard minimum centre distance to a player
@@ -138,6 +142,7 @@ export class Referee {
     this.whistle = null; // { t, dur } hand-to-mouth overlay
     this.adv = null; // PRZYWILEJ KORZYŚCI: { t, dur, dir } both arms forward, over his run
     this.spPos = null; // current set piece spot (from its event)
+    this.spType = null; // ...and its type
     this.sprayLine = null; // KLOCKOWA PIANKA: the free kick he planned the spray for (freeKickSprayLine)
     this.wind = null; // half / full time wind-down { t, kind }
     this.phase = null;
@@ -199,12 +204,14 @@ export class Referee {
       case 'corner':
       case 'goal_kick':
         if (evt.pos) this.spPos = { x: evt.pos.x, z: evt.pos.z };
+        this.spType = type;
         this._whistle('short');
         break;
       case 'free_kick':
       case 'free_kick_quick':
       case 'penalty':
         if (evt.pos) this.spPos = { x: evt.pos.x, z: evt.pos.z };
+        this.spType = type;
         if (type === 'penalty' && evt.pos) this._retargetPenalty(evt.pos);
         break;
       case 'foul':
@@ -697,6 +704,11 @@ export class Referee {
     const want = clamp(d, T.DIST_MIN, T.DIST_MAX);
     px = lx + (vx / d) * want;
     pz = lz + (vz / d) * want;
+    if (sp && this.spType === 'corner') {
+      // NA ROGU: outside the box on the corner's side (not between the camera behind the taker and the box)
+      px = (sp.x >= 0 ? 1 : -1) * (L - T.CORNER_BACK);
+      pz = (sp.z >= 0 ? 1 : -1) * (W - T.CORNER_IN);
+    }
 
     // keep off the lines the ball may travel and the camera's line of sight
     const segs = [];

@@ -73,6 +73,21 @@ const TOP_CAM = Object.freeze({
   MAX_Z: 5, // ...and across it (touchline at 19)
 });
 
+// DŁUGA PIŁKA: a long ball in flight (a keeper's punt / goal kick, a long pass, not a shot) under the TV cameras
+// (Transmisja, Akcja, Taktyczna): the framing leads the ball along its flight, leans less on the man the human
+// controls (he is left behind) and its springs stiffen, so the picture keeps up with the ball instead of trailing it.
+const LONG_BALL = Object.freeze({
+  FROM: 13, // free ball pace (m/s, along the grass) where it starts...
+  TO: 21, // ...and is in full
+  LEAD_SEC: 0.32, // framed this far ahead along the flight...
+  LEAD_MAX: 7.5, // ...at most (m)
+  MAN_K: 0.75, // share of the controlled man's weight taken off
+  OMEGA_K: 0.7, // focus spring stiffer by this share
+  RATE_K: 0.6, // lens / aim follow faster by this share
+  IN_RATE: 9, // 1/s: how fast it takes over (the strike)...
+  OUT_RATE: 2.2, // ...and lets go (the ball is controlled / dies)
+});
+
 /** Critically damped spring, exact step (frame-rate independent). s: { x, v } scalar state. */
 function springTo(s, target, omega, dt) {
   const e = Math.exp(-omega * dt);
@@ -146,6 +161,7 @@ export class StadiumCameraController {
     // Heavy, inertial follow: the framing focus is a critically damped spring that
     // trails the ball/player instead of snapping to every touch.
     this.focus = { x: 0, z: 0, ax: 0, az: 0, vx: 0, vz: 0, lead: 0, init: false };
+    this._long = 0; // DŁUGA PIŁKA: 0..1, eased
     this.orbitAngle = -2.35;
     this.elapsed = 0;
 
@@ -439,19 +455,37 @@ export class StadiumCameraController {
       // camera sits at +Z. 'side' mirrors Z into world space (side = -1 -> North).
       const side = this.side;
       const ball = matchState.ball?.pos || { x: 0, y: 0.44, z: 0 };
-      let focusX = ball.x || 0;
-      let focusZ = (ball.z || 0) * side;
+      const players = matchState.players || [];
+      const mode = this.mode;
+      // DŁUGA PIŁKA: how much a long free ball in flight drives the framing (0..1, eased)
+      const bv = matchState.ball?.vel;
+      const longOn = bv && matchState.phase === 'playing' && !matchState.ball?.shotInFlight && !players.some((p) => p.hasBall);
+      const longWant = longOn ? THREE.MathUtils.smoothstep(Math.hypot(bv.x, bv.z), LONG_BALL.FROM, LONG_BALL.TO) : 0;
+      this._long += (longWant - this._long) * (1 - Math.exp(-(longWant > this._long ? LONG_BALL.IN_RATE : LONG_BALL.OUT_RATE) * step));
+      if (this.snapNext) this._long = longWant;
+      const lk = this._long;
+      let leadX = 0;
+      let leadZ = 0;
+      if (lk > 0.001 && bv) {
+        const hs = Math.hypot(bv.x, bv.z) || 1;
+        const lead = Math.min(hs * LONG_BALL.LEAD_SEC, LONG_BALL.LEAD_MAX) * lk;
+        leadX = (bv.x / hs) * lead;
+        leadZ = (bv.z / hs) * lead;
+      }
+      let focusX = (ball.x || 0) + leadX;
+      let focusZ = ((ball.z || 0) + leadZ) * side;
 
       // Blend with controlled Red player for crisp spatial awareness
-      const players = matchState.players || [];
       // (MECZ WE DWÓCH: two players on one screen, the ball alone, neither one favoured)
       const controlled = matchState.localVersus ? null : players.find((p) => p.isControlled || p.id === matchState.controlledId);
       if (controlled?.pos) {
-        focusX = focusX * 0.68 + controlled.pos.x * 0.32;
-        focusZ = focusZ * 0.70 + controlled.pos.z * side * 0.30;
+        const manK = 1 - LONG_BALL.MAN_K * lk;
+        const wx = 0.32 * manK;
+        const wz = 0.30 * manK;
+        focusX = focusX * (1 - wx) + controlled.pos.x * wx;
+        focusZ = focusZ * (1 - wz) + controlled.pos.z * side * wz;
       }
 
-      const mode = this.mode;
 
       // Inertia: spring the focus toward its target (omega = stiffness; lower = lazier camera)
       const f = this.focus;
@@ -474,7 +508,7 @@ export class StadiumCameraController {
         if (Math.abs(ex) > DZX) f.ax += ex - Math.sign(ex) * DZX;
         if (Math.abs(ez) > DZZ) f.az += ez - Math.sign(ez) * DZZ;
         // Critically damped spring toward the anchor: still weighty, but settles quickly (no float)
-        const omega = mode === 'tactical' ? 2.6 : mode === 'action' ? 3.2 : 2.9;
+        const omega = (mode === 'tactical' ? 2.6 : mode === 'action' ? 3.2 : 2.9) * (1 + LONG_BALL.OMEGA_K * lk);
         const k = omega * omega;
         const c = 2 * omega;
         f.vx += (k * (f.ax - f.x) - c * f.vx) * step;
@@ -570,8 +604,9 @@ export class StadiumCameraController {
         baseFov = TOP_CAM.FOV;
       }
       // (the 'top' framing is already sprung in _topFrame: the lens follows it almost rigidly)
-      const posRate = shot?.posRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 4.2 : mode === 'action' ? 5.2 : 4.6);
-      const lookRate = shot?.lookRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 6.0 : 6.8);
+      const longRate = shot || topOn || this.goalFocusTimer > 0 ? 1 : 1 + LONG_BALL.RATE_K * lk;
+      const posRate = shot?.posRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 4.2 : mode === 'action' ? 5.2 : 4.6) * longRate;
+      const lookRate = shot?.lookRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 6.0 : 6.8) * longRate;
       if (pitchOn) {
         this._pitchSpring(step);
       } else {

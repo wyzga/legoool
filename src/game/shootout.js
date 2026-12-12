@@ -12,7 +12,7 @@
 // Who kicks first is a coin toss.
 
 import { PITCH, BALL_RADIUS } from './constants.js';
-import { stepBallPhysics, resetBallAt } from './physics.js';
+import { stepBallPhysics, resetBallAt, updateDribbleMagnetism } from './physics.js';
 import { updateGoalkeeperAI, yawFromDir, lerpAngle } from './ai.js';
 import { beginSetPiece, clearLiveSetPiece, updateLiveSetPiece } from './setPieces.js';
 import { attackDir } from './sides.js';
@@ -310,6 +310,15 @@ export function stepShootout(engine, dt) {
       } else {
         standStill(p, dt, so.stage === 'intro' ? { x: 0, z: 0 } : ball.pos);
       }
+    }
+    if (ball.ownerId) {
+      // caught: the ball rides the keeper's hands / chest (still on the floor after the dive) and its velocity is
+      // his, not the shot's (a held ball kept spinning in his hands at the pace of the kick)
+      const holder = engine.players.find((p) => p.id === ball.ownerId);
+      if (holder) updateDribbleMagnetism(ball, holder, dt);
+      else ball.vel.x = ball.vel.y = ball.vel.z = 0;
+      ball.curve = 0;
+      ball.topSpin = 0;
     }
     so.t -= dt;
     if (so.t > 0) return;
