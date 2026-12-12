@@ -226,6 +226,18 @@ export class StadiumCameraController {
     return this.getSideBasis();
   }
 
+  /**
+   * The minimap's basis: the pitch the way the stands see it, except under the top-down camera, where the
+   * map stands up like the picture (our goal at the bottom).
+   */
+  getMapBasis() {
+    if (this.mode === 'top' && !this.draftMode) {
+      const a = this.topAxis;
+      return { right: { x: 0, z: a }, down: { x: -a, z: 0 } };
+    }
+    return this.getSideBasis();
+  }
+
   /** The side cameras' basis whatever the mode (the minimap keeps the pitch the way the stands see it). */
   getSideBasis() {
     return {

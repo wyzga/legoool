@@ -13,7 +13,7 @@
   align-items: center;
   gap: 3px;
   height: 26px;
-  padding: 0 18px 0 8px;
+  padding: 0 14px 0 8px;
   background: rgba(4, 12, 29, 0.92);
   clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut, 12px)) 100%, 0 100%);
   pointer-events: none;
@@ -50,7 +50,10 @@
   stroke-linecap: round;
 }
 
+/* the compact player card (styles.css) has no room for the word next to the red SUPER chip: the glove says it
+   (the chip's aria-label still names it) */
 .kg-label {
+  display: none;
   margin-right: 4px;
   font-size: 11px;
   font-weight: 900;

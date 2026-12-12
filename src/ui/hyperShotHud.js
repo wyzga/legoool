@@ -3,7 +3,7 @@
 // pop "IDEALNIE!" / "DOBRZE!" / "ZA WCZEŚNIE" / "ZA PÓŹNO"), the title card ("HIPER STRZAŁ" tag +
 // shot name such as "PRZEWROTKA!"), the outcome line, cinematic letterbox, impact flash, vignette.
 import './hyperShot.css';
-import { keyCap, actionPadGlyph } from './playerHelpers.js';
+import { keyCap, actionKeyCap, actionPadGlyph } from './playerHelpers.js';
 import { t } from '../i18n.js';
 
 export class HyperShotHud {
@@ -56,7 +56,7 @@ export class HyperShotHud {
     let html;
     if (d === 'touch') html = `<span class="hs-touch-btn">${t('Strzał')}</span>`;
     else if (d === 'gamepad') html = actionPadGlyph('x', isPlayStation);
-    else html = keyCap('D');
+    else html = actionKeyCap('D');
     this.el.btn.innerHTML = html;
   }
 

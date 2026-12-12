@@ -1,6 +1,7 @@
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t } from '../i18n.js';
 import { padFace } from '../game/padLayout.js';
+import { kbFace } from '../game/inputBindings.js';
 
 // Official TS Wisła crest (1200×1706, taller than wide). Loaded as an image so the
 // 70 KB of traced path data is fetched once and cached, never inlined per use.
@@ -72,6 +73,22 @@ export function arrowKeys() {
   return `<span class="kc-cluster" aria-label="${t('Strzałki')}">${keyCap('left')}${keyCap('up')}${keyCap('down')}${keyCap('right')}</span>`;
 }
 
+/**
+ * Key cap of a match action named by its default key ('D' = shoot, 'Spacja', 'Shift', 'left'...): shows the
+ * key the player set (WŁASNE KLAWISZE, game/inputBindings.js). '' = a second default key that no longer works.
+ */
+export function actionKeyCap(label) {
+  const k = kbFace(label);
+  return k == null ? '' : keyCap(k);
+}
+
+/** The four run keys as set (the arrows by default). */
+export function actionArrowKeys() {
+  const dirs = ['left', 'up', 'down', 'right'];
+  if (dirs.every((d) => kbFace(d) === d)) return arrowKeys();
+  return `<span class="kc-cluster" aria-label="${t('Bieg')}">${dirs.map((d) => actionKeyCap(d)).join('')}</span>`;
+}
+
 const PS_FACE_SVG = {
   a: '<path d="M5 5l8 8M13 5l-8 8"/>',
   b: '<circle cx="9" cy="9" r="4.6"/>',
@@ -80,8 +97,8 @@ const PS_FACE_SVG = {
 };
 
 const PAD_LABELS = {
-  xbox: { lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Start', back: 'Back', ls: 'L', rs: 'R', r3: 'R3' },
-  ps: { lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', back: 'Share', ls: 'L', rs: 'R', r3: 'R3' },
+  xbox: { lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT', start: 'Start', back: 'Back', ls: 'L', rs: 'R', r3: 'R3', l3: 'L3' },
+  ps: { lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2', start: 'Options', back: 'Share', ls: 'L', rs: 'R', r3: 'R3', l3: 'L3' },
 };
 
 /**
@@ -113,8 +130,8 @@ export function padGlyph(btn, isPlayStation = false) {
   if (b === 'dpad') {
     return `<span class="pb pb-dpad" role="img" aria-label="${t('Krzyżak')}"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M6.5 1.5h5v5h5v5h-5v5h-5v-5h-5v-5h5z" fill="currentColor"/></svg></span>`;
   }
-  if (b === 'ls' || b === 'rs' || b === 'r3') {
-    const aria = b === 'ls' ? t('Lewy drążek') : b === 'rs' ? t('Prawy drążek') : 'R3';
+  if (b === 'ls' || b === 'rs' || b === 'r3' || b === 'l3') {
+    const aria = b === 'ls' ? t('Lewy drążek') : b === 'rs' ? t('Prawy drążek') : b.toUpperCase();
     return `<span class="pb pb-stick" role="img" aria-label="${aria}">${PAD_LABELS[family][b]}</span>`;
   }
   if (['lb', 'rb', 'lt', 'rt'].includes(b)) {

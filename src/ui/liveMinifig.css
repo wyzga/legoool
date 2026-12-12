@@ -16,8 +16,7 @@ img.lm-replaced {
 }
 
 /* Containers that only style their <img> */
-.gb-portrait > .lm-canvas,
-.hud-player-portrait-box > .lm-canvas {
+.gb-portrait > .lm-canvas {
   width: 100%;
   height: 100%;
 }

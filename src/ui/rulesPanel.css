@@ -1163,3 +1163,141 @@
   fill: #fff;
   stroke: #fff;
 }
+
+/* PRZYPISZ (controlsReference.js bindTab, startScreen.js _startBind): own keys and pad buttons, square cells */
+.cg-bind-hint,
+.cg-bind-note {
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cg-bind-hint .kc,
+.cg-bind-hint .pb,
+.cg-bind-note .kc,
+.cg-bind-note .pb {
+  vertical-align: middle;
+}
+
+.cg-bind-note {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.ctl-table.cg-bind-table tbody tr th,
+.ctl-table.cg-bind-table tbody td {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.ctl-table.cg-bind-table tbody tr th {
+  font-size: 14px;
+}
+
+.cg-bind-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.cg-bind-btn:hover,
+.cg-bind-btn:focus-visible {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+
+.cg-bind-btn.is-wait {
+  border-color: #fff;
+  background: var(--red);
+  animation: cgBindWait 0.9s ease-in-out infinite alternate;
+}
+
+.cg-bind-wait {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@keyframes cgBindWait {
+  from { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.5); }
+  to { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0); }
+}
+
+.cg-bind-table tr.is-sel th {
+  color: #fff;
+  box-shadow: inset 4px 0 0 var(--red);
+}
+
+.cg-bind-table tr.is-sel .ctl-pad .cg-bind-btn {
+  border-color: #fff;
+}
+
+.cg-bind-fixed {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.55;
+}
+
+.cg-bind-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.cg-bind-msg {
+  min-height: 1em;
+  color: #7dffa4;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cg-bind-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.cg-bind-reset:hover:not(:disabled),
+.cg-bind-reset:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+
+.cg-bind-reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cg-bind-btn.is-wait {
+    animation: none;
+  }
+}

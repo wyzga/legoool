@@ -553,4 +553,30 @@ export default {
   'Następny powrót: {club}': 'Next comeback: {club}',
   'Wyjdź z wyzwania': 'Leave the challenge',
   'Doliczony czas': 'Added time',
+  // WŁASNE KLAWISZE (game/inputBindings.js, controlsReference.js bindTab, startScreen.js)
+  'Bieg w górę': 'Run up',
+  'Bieg w dół': 'Run down',
+  'Bieg w lewo': 'Run left',
+  'Bieg w prawo': 'Run right',
+  'Podanie / krycie': 'Pass / contain',
+  'Strzał / odbiór': 'Shoot / tackle',
+  'Lob / wślizg': 'Lob / slide tackle',
+  'Podkręcenie (przytrzymaj)': 'Finesse (hold)',
+  Przypisz: 'Remap',
+  'Klawisz: {action}': 'Key: {action}',
+  'Wciśnij klawisz': 'Press a key',
+  'Przycisk pada: {action}': 'Controller button: {action}',
+  'Wciśnij przycisk': 'Press a button',
+  '{a} zmień przycisk wybranej akcji · {x} przywróć domyślne · {start} anuluj czekanie':
+    '{a} change the selected action’s button · {x} restore defaults · {start} stop waiting',
+  'Kliknij klawisz albo przycisk pada i wciśnij nowy. Zajęty zamienia się miejscami. {esc} anuluje.':
+    'Click a key or controller button, then press the new one. One already in use swaps places. {esc} cancels.',
+  'Na stałe: pauza {pause}, wyciszenie {mute}, reakcje online {emotes}. W menu pad zawsze: {a} wybór, {b} wstecz.':
+    'Fixed: pause {pause}, mute {mute}, online reactions {emotes}. In menus the controller always uses {a} select, {b} back.',
+  'Przywróć domyślne': 'Restore defaults',
+  'Zmienione: {action}. Zamiana z: {other}': 'Changed: {action}. Swapped with: {other}',
+  'Zmienione: {action}': 'Changed: {action}',
+  'Tego klawisza nie można przypisać: pauza, wyciszenie, reakcje i menu mają swoje.':
+    'That key can’t be used: pause, mute, reactions and menus keep theirs.',
+  'Przywrócone domyślne klawisze i przyciski': 'Default keys and buttons restored',
 };

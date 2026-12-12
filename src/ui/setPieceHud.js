@@ -20,7 +20,7 @@
 
 import * as THREE from 'three';
 import './setPiece.css';
-import { escapeHtml, getShirtNumber, getSurname, TEAM_NAMES, keyCap, actionPadGlyph, padGlyph } from './playerHelpers.js';
+import { escapeHtml, getShirtNumber, getSurname, TEAM_NAMES, keyCap, actionKeyCap, actionPadGlyph, padGlyph } from './playerHelpers.js';
 import { SET_PIECE_ROUTINES } from '../game/setPieces.js';
 import { SetPieceQteHud } from './setPieceQteHud.js';
 import { t } from '../i18n.js';
@@ -453,7 +453,7 @@ export class SetPieceHud {
     if (key === this._kuKey) return;
     this._kuKey = key;
     this.els['ku-key'].innerHTML =
-      ku === 2 ? '' : device === 'touch' ? '' : device === 'gamepad' ? padGlyph('lb', ps) : keyCap('Q');
+      ku === 2 ? '' : device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph('lb', ps) : actionKeyCap('Q');
     this.els['ku-sub'].textContent = ku === 2 ? t('Biegnie przez całe boisko…') : t('Pusta bramka przy kontrze');
   }
 
@@ -478,7 +478,7 @@ export class SetPieceHud {
     if (key === this._rtKey) return;
     this._rtKey = key;
     const list = sp.type === 'corner' ? [...SET_PIECE_ROUTINES.corner, CORNER_AIM] : SET_PIECE_ROUTINES.free_kick;
-    const glyph = (k) => (device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph(RT_PAD[k], ps) : keyCap(RT_KEYS[k]));
+    const glyph = (k) => (device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph(RT_PAD[k], ps) : actionKeyCap(RT_KEYS[k]));
     this.els['rt-title'].textContent = sp.type === 'corner' ? t('Rzut rożny — schemat') : t('Rzut wolny — schemat');
     this.els['rt-opts'].innerHTML = list
       .map(

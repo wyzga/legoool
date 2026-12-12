@@ -1,7 +1,8 @@
 import './rulesPanel.css';
-import { keyCap, arrowKeys, actionPadGlyph, padGlyph, icon } from './playerHelpers.js';
+import { keyCap, actionKeyCap, actionArrowKeys, actionPadGlyph, padGlyph, icon } from './playerHelpers.js';
 import { t } from '../i18n.js';
-import { getPadLayout } from '../game/padLayout.js';
+import { getPadLayout, realPadButtonMap } from '../game/padLayout.js';
+import { BIND_ACTIONS, PAD_BTN_NAMES, codeLabel, getKbBinding, isKbDefault, isPadDefault } from '../game/inputBindings.js';
 import { getTouchLayout } from '../game/touchLayout.js';
 
 // Shared control reference: the Start Screen's STEROWANIE panel (renderControlsPanel, tabs in the
@@ -70,19 +71,83 @@ export const CONTROL_TABS = [
   { id: 'ball', label: t('Z piłką'), icon: 'ball', groups: ['ball'] },
   { id: 'defend', label: t('Bez piłki'), icon: 'shield', groups: ['defend'] },
   { id: 'match', label: t('Ruch i mecz'), icon: 'bolt', groups: ['move', 'match'] },
+  { id: 'bind', label: t('Przypisz'), icon: 'shuffle' },
 ];
 
+/**
+ * PRZYPISZ (WŁASNE KLAWISZE, game/inputBindings.js): every match action with its key and its pad button;
+ * click one (or pick a row with the pad and press A) and press the new key / button. A key another action
+ * had swaps over. bind = { capture: { kind: 'kb' | 'pad', id } | null, sel: row index, msg }.
+ */
+function bindTab(padConnected, isPlayStation, bind = {}) {
+  const cap = bind.capture || null;
+  const padMap = realPadButtonMap();
+  const rows = BIND_ACTIONS.map((a, i) => {
+    const kbWait = cap?.kind === 'kb' && cap.id === a.id;
+    const padWait = cap?.kind === 'pad' && cap.id === a.id;
+    const kbBtn = `<button type="button" class="cg-bind-btn${kbWait ? ' is-wait' : ''}" data-action="bind-kb" data-bind="${a.id}"
+        aria-label="${t('Klawisz: {action}', { action: a.label })}">${kbWait ? `<span class="cg-bind-wait">${t('Wciśnij klawisz')}</span>` : keyCap(codeLabel(getKbBinding(a.id)))}</button>`;
+    const padBtn =
+      a.pad === false
+        ? `<span class="cg-bind-fixed">${padGlyph('ls', isPlayStation)}<span class="or">/</span>${padGlyph('dpad', isPlayStation)}</span>`
+        : `<button type="button" class="cg-bind-btn${padWait ? ' is-wait' : ''}" data-action="bind-pad" data-bind="${a.id}"
+        aria-label="${t('Przycisk pada: {action}', { action: a.label })}">${padWait ? `<span class="cg-bind-wait">${t('Wciśnij przycisk')}</span>` : padGlyph(PAD_BTN_NAMES[padMap[a.id]], isPlayStation)}</button>`;
+    return `
+      <tr class="${padConnected && bind.sel === i ? 'is-sel' : ''}" data-bind-row="${i}">
+        <th scope="row">${a.label}</th>
+        <td class="ctl-kb">${kbBtn}</td>
+        <td class="ctl-pad">${padBtn}</td>
+      </tr>`;
+  }).join('');
+  const dirty = !isKbDefault() || !isPadDefault();
+  const hint = padConnected
+    ? t('{a} zmień przycisk wybranej akcji · {x} przywróć domyślne · {start} anuluj czekanie', {
+        a: padGlyph('a', isPlayStation),
+        x: padGlyph('x', isPlayStation),
+        start: padGlyph('start', isPlayStation),
+      })
+    : t('Kliknij klawisz albo przycisk pada i wciśnij nowy. Zajęty zamienia się miejscami. {esc} anuluje.', { esc: keyCap('Esc') });
+  return `
+    <div class="cg-bind">
+      <p class="cg-bind-hint">${hint}</p>
+      <table class="ctl-table cg-bind-table">
+        <thead>
+          <tr>
+            <th scope="col"><span class="sr-only">${t('Akcja')}</span></th>
+            <th scope="col" class="ctl-kb">${t('Klawiatura')}</th>
+            <th scope="col" class="ctl-pad">${t('Pad')}</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p class="cg-bind-note">${t('Na stałe: pauza {pause}, wyciszenie {mute}, reakcje online {emotes}. W menu pad zawsze: {a} wybór, {b} wstecz.', {
+        pause: `${keyCap('Esc')}${keyCap('P')}${padGlyph('start', isPlayStation)}`,
+        mute: keyCap('M'),
+        emotes: `${keyCap('1')}–${keyCap('4')}`,
+        a: padGlyph('a', isPlayStation),
+        b: padGlyph('b', isPlayStation),
+      })}</p>
+      <div class="cg-bind-foot">
+        <span class="cg-bind-msg" role="status" aria-live="polite">${bind.msg || ''}</span>
+        <button type="button" class="cg-bind-reset" data-action="bind-reset"${dirty ? '' : ' disabled'}>${icon('rematch')}<span>${t('Przywróć domyślne')}</span></button>
+      </div>
+    </div>`;
+}
+
+// keys are named by their defaults and shown as set (WŁASNE KLAWISZE, game/inputBindings.js); '' = a
+// second default key that no longer works
 function renderKbToken(key) {
   const k = String(key);
-  if (k === '@arrows') return arrowKeys();
+  if (k === '@arrows') return actionArrowKeys();
   if (k.length > 1 && k.includes('+')) {
-    return k
-      .split('+')
-      .map((part) => keyCap(part))
-      .join('<span class="or">+</span>');
+    const parts = k.split('+').map((part) => actionKeyCap(part));
+    return parts.some((p) => !p) ? '' : parts.join('<span class="or">+</span>');
   }
-  return keyCap(k);
+  return actionKeyCap(k);
 }
+
+/** Tokens joined with '/', the empty ones (keys no longer in use) and repeats left out. */
+const joinTokens = (list) => [...new Set(list.filter(Boolean))].join('<span class="or">/</span>');
 
 function renderPadToken(btn, isPlayStation) {
   const b = String(btn);
@@ -100,7 +165,7 @@ function renderPadToken(btn, isPlayStation) {
  * The column of the device in use is lit, the other one dimmed.
  */
 export function renderControlsTableHtml({ padActive = false, isPlayStation = false, groups = null } = {}) {
-  const kbCell = (keys) => (keys.length ? keys.map(renderKbToken).join('<span class="or">/</span>') : '<span class="ctl-dash">—</span>');
+  const kbCell = (keys) => joinTokens(keys.map(renderKbToken)) || '<span class="ctl-dash">—</span>';
   const padCell = (btns) =>
     btns.length ? btns.map((b) => renderPadToken(b, isPlayStation)).join('<span class="or">/</span>') : '<span class="ctl-dash">—</span>';
 
@@ -154,7 +219,7 @@ function basicsTab(padActive, isPlayStation) {
     </div>`;
   const tip = (title, text) => `<div class="jg-tip"><b>${title}</b><span>${text}</span></div>`;
   const keys = (kbKeys, padBtns) =>
-    padActive ? padBtns.map(pad).join('<span class="or">/</span>') : kbKeys.map(kb).join('<span class="or">/</span>');
+    padActive ? joinTokens(padBtns.map(pad)) : joinTokens(kbKeys.map(kb));
   return `
     <div class="jg-facts">
       ${fact('S', 'a', t('Podanie'), t('Z piłką podajesz do partnera. Bez piłki przytrzymaj, żeby kryć i doskoczyć do rywala.'))}
@@ -228,7 +293,7 @@ export function renderTouchLayoutSwitch() {
 }
 
 /** The whole STEROWANIE panel (a dialog over the menu), built like the rules panel. */
-export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStation = false, touch = false } = {}) {
+export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStation = false, touch = false, bind = null } = {}) {
   const i = Math.max(0, Math.min(CONTROL_TABS.length - 1, tabIndex | 0));
   const tab = CONTROL_TABS[i];
   const tabs = CONTROL_TABS.map(
@@ -238,9 +303,12 @@ export function renderControlsPanel(tabIndex, { padConnected = false, isPlayStat
   ).join('');
   const prev = padConnected ? padGlyph('lb', isPlayStation) : keyCap('left');
   const next = padConnected ? padGlyph('rb', isPlayStation) : keyCap('right');
-  const body = tab.groups
-    ? renderControlsTableHtml({ padActive: padConnected, isPlayStation, groups: tab.groups })
-    : basicsTab(padConnected, isPlayStation);
+  const body =
+    tab.id === 'bind'
+      ? bindTab(padConnected, isPlayStation, bind || {})
+      : tab.groups
+        ? renderControlsTableHtml({ padActive: padConnected, isPlayStation, groups: tab.groups })
+        : basicsTab(padConnected, isPlayStation);
   return `
     <div class="sm-controls-backdrop jg-backdrop" role="dialog" aria-modal="true" aria-labelledby="sm-ctl-title">
       <div class="jg-panel cg-panel">

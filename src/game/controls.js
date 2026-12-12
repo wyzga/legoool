@@ -39,33 +39,33 @@
 // one input state whichever device is used. lastInputSource tells the UI which device was used last.
 
 import { virtualPads, listGamepads } from './virtualPads.js';
-import { padActionButtons } from './padLayout.js';
+import { padButtonMap } from './padLayout.js';
+import { KB_SETS, allKbCodes, onBindingsChange } from './inputBindings.js';
 
-const UP_CODES = new Set(['ArrowUp']);
-const DOWN_CODES = new Set(['ArrowDown']);
-const LEFT_CODES = new Set(['ArrowLeft']);
-const RIGHT_CODES = new Set(['ArrowRight']);
-const SPRINT_CODES = new Set(['KeyE']);
+// The keys above are the defaults: WŁASNE KLAWISZE (inputBindings.js) can change every one of them, and the
+// pad buttons below too (padButtonMap). The Sets are refilled in place when the player changes a key.
+const UP_CODES = KB_SETS.up;
+const DOWN_CODES = KB_SETS.down;
+const LEFT_CODES = KB_SETS.left;
+const RIGHT_CODES = KB_SETS.right;
+const SPRINT_CODES = KB_SETS.sprint;
 // Shift = finesse modifier while shooting (no longer a second sprint key)
-const FINESSE_CODES = new Set(['ShiftLeft', 'ShiftRight']);
-const SKILL_CODES = new Set(['KeyR']);
-const PASS_CODES = new Set(['KeyS']);
-const SHOOT_CODES = new Set(['KeyD', 'Space']);
-const LOB_CODES = new Set(['KeyA']);
-const THROUGH_CODES = new Set(['KeyW']);
-const SWITCH_CODES = new Set(['KeyQ', 'Tab']);
-const CAMERA_CODES = new Set(['KeyC']);
-const TACTIC_CODES = new Set(['KeyT']); // in-match tactics (tactics.js): next plan
-const PAUSE_CODES = new Set(['Escape', 'KeyP']);
+const FINESSE_CODES = KB_SETS.finesse;
+const SKILL_CODES = KB_SETS.skill;
+const PASS_CODES = KB_SETS.pass;
+const SHOOT_CODES = KB_SETS.shoot;
+const LOB_CODES = KB_SETS.lob;
+const THROUGH_CODES = KB_SETS.through;
+const SWITCH_CODES = KB_SETS.switch;
+const CAMERA_CODES = KB_SETS.camera;
+const TACTIC_CODES = KB_SETS.tactic; // in-match tactics (tactics.js): next plan
+const PAUSE_CODES = new Set(['Escape', 'KeyP']); // fixed
 
-const PREVENT_DEFAULT_CODES = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  'Space',
-  'Tab',
-]);
+// the browser's own use of a match key (scrolling, focus, quick find...) is stopped during play
+let PREVENT_DEFAULT_CODES = allKbCodes();
+onBindingsChange(() => {
+  PREVENT_DEFAULT_CODES = allKbCodes();
+});
 
 const STICK_DEADZONE = 0.18;
 const STICK_MAX = 0.95;
@@ -370,17 +370,21 @@ export class InputController {
         return;
       }
 
-      if (rising[8] && typeof this.onCameraToggle === 'function') {
+      // Pad map (WŁASNE KLAWISZE + UKŁAD PADA, padLayout.js): by default A(✕) pass · X(□) shoot · B(○) lob /
+      // cross · Y(△) through ball · LB switch · RB finesse · LT tactic · RT sprint · Back camera · R3 skill
+      const B = padButtonMap(pad);
+
+      if (rising[B.camera] && typeof this.onCameraToggle === 'function') {
         this.onCameraToggle();
       }
 
       // RT sprints; RB is the finesse-shot modifier
-      this.padSprint = Boolean(nowBtns[7]);
-      this.padFinesse = Boolean(nowBtns[5]);
+      this.padSprint = Boolean(nowBtns[B.sprint]);
+      this.padFinesse = Boolean(nowBtns[B.finesse]);
 
       // Right-stick flick -> skill move in the flick direction (screen space -> world like the left stick)
       const padDt = Math.min(Math.max(dt || 0.016, 0.001), 0.1);
-      this._rtPressAge = rising[7] ? 0 : this._rtPressAge + padDt;
+      this._rtPressAge = rising[B.sprint] ? 0 : this._rtPressAge + padDt;
       const standard = pad.mapping === 'standard';
       const rsX = Number.isFinite(axes[2]) ? axes[2] : 0;
       const rsY = Number.isFinite(axes[3]) ? axes[3] : 0;
@@ -400,15 +404,14 @@ export class InputController {
         }
       }
 
-      // Pad layout: A(✕) pass · X(□) shoot · B(○) lob / cross · Y(△) through ball; the classic (PES)
-      // layout swaps shoot and lob (padLayout.js; a real pad only, the phone pad keeps its labels)
-      const { shoot: SHOOT_BTN, lob: LOB_BTN } = padActionButtons(pad);
-      if (rising[0]) this.pending.passPressed = true;
-      if (rising[LOB_BTN]) this.pending.lobPressed = true;
-      if (rising[3]) this.pending.throughPressed = true;
-      if (rising[4]) this.pending.switchPressed = true;
-      if (rising[6]) this.pending.tacticPressed = true; // LT: next tactic
-      if ((rising[11] || (rising[10] && virtualPads.has(pad))) && !this.pending.skillPressed) {
+      // the classic (PES) layout swaps shoot and lob (a real pad only, the phone pad keeps its labels)
+      const SHOOT_BTN = B.shoot;
+      if (rising[B.pass]) this.pending.passPressed = true;
+      if (rising[B.lob]) this.pending.lobPressed = true;
+      if (rising[B.through]) this.pending.throughPressed = true;
+      if (rising[B.switch]) this.pending.switchPressed = true;
+      if (rising[B.tactic]) this.pending.tacticPressed = true; // LT: next tactic
+      if ((rising[B.skill] || (rising[10] && virtualPads.has(pad))) && !this.pending.skillPressed) {
         // R3 (right stick click), or the phone pad's ZWÓD button (sent as L3): skill move where the left
         // stick points. Not L3 on a real pad: a left stick pushed hard in a sprint clicks in by itself, and
         // that was a rainbow every time. (A push of the right stick this frame keeps its own direction.)
@@ -419,8 +422,8 @@ export class InputController {
 
       const otherShootHeld = this._anyHeld(SHOOT_CODES) || this.touchHeld.has('shoot');
       this.padShootHeld = Boolean(nowBtns[SHOOT_BTN]);
-      this.padPassHeld = Boolean(nowBtns[0]);
-      this.padThroughHeld = Boolean(nowBtns[3]);
+      this.padPassHeld = Boolean(nowBtns[B.pass]);
+      this.padThroughHeld = Boolean(nowBtns[B.through]);
       if (rising[SHOOT_BTN]) {
         this.pending.shootPressed = true;
       } else if (falling[SHOOT_BTN] && !otherShootHeld) {

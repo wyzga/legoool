@@ -83,7 +83,7 @@
 .spk-panel {
   position: absolute;
   left: 24px;
-  bottom: 140px; /* above the player card, clear of the ball and the goal mouth */
+  bottom: 146px; /* above the player card and its SUPER chips / shields, clear of the ball and the goal mouth */
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -634,6 +634,14 @@
 
   .spk-card-name {
     font-size: 15px;
+  }
+}
+
+/* phone landscape: the player card is a strip under the scorebug with its SUPER chips and shields hanging
+   below it (styles.css, superShot / superSave / superTackle.css): the panel starts under them */
+@media (max-height: 500px) {
+  .spk-panel {
+    top: calc(max(6px, env(safe-area-inset-top)) + 112px + var(--hud-so-shift, 0px));
   }
 }
 

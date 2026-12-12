@@ -8,7 +8,7 @@
 // Markup / class names follow superShotHud.js (stars) and hyperShotHud.js (QTE ring).
 import './superSave.css';
 import { HyperShotHud } from './hyperShotHud.js';
-import { keyCap, actionPadGlyph } from './playerHelpers.js';
+import { keyCap, actionKeyCap, actionPadGlyph } from './playerHelpers.js';
 import { t } from '../i18n.js';
 
 const STAR_PATH =
@@ -143,7 +143,7 @@ export class SuperSaveQteHud extends HyperShotHud {
     let html;
     if (d === 'touch') html = `<span class="hs-touch-btn">${t('Obrona')}</span>`;
     else if (d === 'gamepad') html = actionPadGlyph('x', isPlayStation);
-    else html = keyCap('D');
+    else html = actionKeyCap('D');
     this.el.btn.innerHTML = html;
   }
 }

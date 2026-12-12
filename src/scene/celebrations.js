@@ -26,7 +26,7 @@
 
 import * as THREE from 'three';
 import '../ui/celebrations.css';
-import { keyCap, actionPadGlyph, padGlyph, escapeHtml } from '../ui/playerHelpers.js';
+import { keyCap, actionKeyCap, actionPadGlyph, padGlyph, escapeHtml } from '../ui/playerHelpers.js';
 import { attackDir, oppGoalX } from '../game/sides.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { SantaHat, wantsSantaHat } from './santaHat.js';
@@ -503,7 +503,7 @@ class CelebrationPrompt {
       el.classList.remove('is-picked');
       if (!c) return;
       if (c.own) el.title = c.name;
-      this.glyphEls[i].innerHTML = device === 'gamepad' ? actionPadGlyph(c.pad, isPS) : device === 'touch' ? '' : keyCap(c.key);
+      this.glyphEls[i].innerHTML = device === 'gamepad' ? actionPadGlyph(c.pad, isPS) : device === 'touch' ? '' : actionKeyCap(c.key);
     });
     this.root.dataset.device = device;
     this.timerEl.style.animationDuration = `${windowSec}s`;

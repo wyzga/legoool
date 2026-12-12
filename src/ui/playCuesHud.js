@@ -8,7 +8,7 @@
 //     perfect flag, src/game/shotSweetSpot.js).
 // Prompts show the key / pad glyph / touch button of the device in use (input.lastInputSource).
 import './playCues.css';
-import { keyCap, actionPadGlyph } from './playerHelpers.js';
+import { keyCap, actionKeyCap, actionPadGlyph } from './playerHelpers.js';
 import { slideRiskFromBehind } from '../game/foulRisk.js';
 import { t } from '../i18n.js';
 
@@ -74,7 +74,7 @@ export class PlayCuesHud {
   _glyph(device, isPlayStation, key, pad, touch) {
     if (device === 'touch') return `<span class="pc-touch">${touch}</span>`;
     if (device === 'gamepad') return actionPadGlyph(pad, isPlayStation);
-    return keyCap(key);
+    return actionKeyCap(key);
   }
 
   /** Our shot was released in the sweet spot. */

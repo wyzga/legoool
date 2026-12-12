@@ -10,6 +10,8 @@ import {
   formatClock,
   icon,
   keyCap,
+  actionKeyCap,
+  actionPadGlyph,
   arrowKeys,
   padGlyph,
 } from './playerHelpers.js';
@@ -279,12 +281,12 @@ export class MatchHud {
           <button type="button" class="hud-tool-btn hud-tool-wide hud-tactic-btn" data-action="tactic" data-el="tactic-btn" title="${t('Taktyka drużyny: kliknij, żeby zmienić')}" aria-label="${t('Taktyka')}">
             <span class="hud-tool-ico">${icon('bolt')}</span>
             <span class="hud-tool-label" data-el="tactic-label">${t('Normalnie')}</span>
-            <span class="hud-tool-key" data-el="tactic-key">${keyCap('T')}</span>
+            <span class="hud-tool-key" data-el="tactic-key">${actionKeyCap('T')}</span>
           </button>
           <button type="button" class="hud-tool-btn hud-tool-wide" data-action="cycle-camera" title="${t('Zmień kamerę')}" aria-label="${t('Kamera')}">
             <span class="hud-tool-ico">${icon('camera')}</span>
             <span class="hud-tool-label" data-el="camera-label">${t('Transmisja')}</span>
-            <span class="hud-tool-key" data-el="camera-key">${keyCap('C')}</span>
+            <span class="hud-tool-key" data-el="camera-key">${actionKeyCap('C')}</span>
           </button>
           <button type="button" class="hud-tool-btn hud-tool-wide" data-action="toggle-pause" title="${t('Pauza')}" aria-label="${t('Pauza')}">
             <span class="hud-tool-ico">${icon('pause')}</span>
@@ -293,9 +295,6 @@ export class MatchHud {
         </div>
 
         <div class="hud-player-card" data-el="player-card">
-          <div class="hud-player-portrait-box" data-el="player-portrait-box">
-            <img class="hud-player-portrait" data-el="player-portrait" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="" hidden />
-          </div>
           <div class="hud-player-meta">
             <div class="hud-player-header">
               <span class="hud-player-num" data-el="player-num">9</span>
@@ -424,16 +423,16 @@ export class MatchHud {
     this._renderHints(false, true);
   }
 
-  _setupMinimapCanvas() {
+  _setupMinimapCanvas(vertical = false) {
     const canvas = this._els.minimap;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = MINIMAP_W * dpr;
-    canvas.height = MINIMAP_H * dpr;
+    this._minimapDpr = dpr;
+    this._minimapVertical = vertical;
+    canvas.width = (vertical ? MINIMAP_H : MINIMAP_W) * dpr;
+    canvas.height = (vertical ? MINIMAP_W : MINIMAP_H) * dpr;
+    canvas.closest('.hud-minimap-wrap')?.classList.toggle('is-vertical', vertical);
     this._minimapCtx = canvas.getContext('2d');
-    if (this._minimapCtx) {
-      this._minimapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
   }
 
   _handleClick(event) {
@@ -664,8 +663,8 @@ export class MatchHud {
     }
     this.containerEl.querySelector('.hud-root')?.classList.toggle('has-pad', connected);
 
-    if (this._els['camera-key']) this._els['camera-key'].innerHTML = connected ? this._pad('back') : keyCap('C');
-    if (this._els['tactic-key']) this._els['tactic-key'].innerHTML = connected ? this._pad('lt') : keyCap('T');
+    if (this._els['camera-key']) this._els['camera-key'].innerHTML = connected ? actionPadGlyph('back', this.gamepadInfo.isPlayStation) : actionKeyCap('C');
+    if (this._els['tactic-key']) this._els['tactic-key'].innerHTML = connected ? actionPadGlyph('lt', this.gamepadInfo.isPlayStation) : actionKeyCap('T');
     if (this._els['pause-key']) this._els['pause-key'].innerHTML = connected ? this._pad('start') : keyCap('Esc');
 
     this._renderControlsTable();
@@ -1191,16 +1190,8 @@ export class MatchHud {
         if (swapped) this._animateCardSwap();
         this._els['player-num'].textContent = getShirtNumber(data);
         this._els['player-name'].textContent = getSurname(data) || t('ZAWODNIK');
-
-        const isGk = Boolean(active.isGK || isGoalkeeperPlayer(data));
-        this._els['player-portrait-box'].classList.toggle('is-gk', isGk);
-        const img = this._els['player-portrait'];
-        const portrait = getPlayerPortraitUrl(data, 'red', this.gkManifest);
-        const fallback = getTeamPortraitUrl(data, 'red');
-        loadPortrait(img, portrait, fallback);
-        // live minifig over the photo (src/ui/liveMinifig.js); click it and he celebrates
-        this._cardMinifig ??= mountLiveMinifig(img, { framing: 'bust', fps: 0, clickable: true });
-        this._cardMinifig?.setPlayer(data, active.team || 'red', { isGK: isGk });
+        // (a compact card: number, name, ball, stamina and the power bar; no portrait)
+        this._els['player-card'].classList.toggle('is-gk', Boolean(active.isGK || isGoalkeeperPlayer(data)));
       }
 
       const hasBall = Boolean(active.hasBall);
@@ -1534,10 +1525,28 @@ export class MatchHud {
     const pw = W - padX * 2;
     const ph = H - padY * 2;
 
-    // Match the minimap to what the 3D camera shows: screen-right / screen-down on the pitch
+    // Match the minimap to what the 3D camera shows: screen-right / screen-down on the pitch. The top-down
+    // camera (camera.js 'top') stands the pitch up, our goal at the bottom: the map turns with it (drawn as
+    // usual, world +X to the right, then rotated a quarter turn onto a portrait canvas).
     const basis = this.getScreenBasis ? this.getScreenBasis() : null;
-    const sx = Math.sign(basis?.right?.x ?? 1) || 1;
-    const sz = Math.sign(basis?.down?.z ?? 1) || 1;
+    const vertical = Math.abs(basis?.right?.x ?? 1) < 0.5;
+    if (vertical !== Boolean(this._minimapVertical)) {
+      this._setupMinimapCanvas(vertical);
+      if (!this._minimapCtx) return;
+    }
+    const dpr = this._minimapDpr || 1;
+    let sx = Math.sign(basis?.right?.x ?? 1) || 1;
+    let sz = Math.sign(basis?.down?.z ?? 1) || 1;
+    if (vertical) {
+      sx = 1;
+      sz = 1;
+      // screen-up = world +X * a: a = 1 turns the map anticlockwise ((x, y) -> (y, W - x)), a = -1 clockwise
+      const a = Math.sign(-(basis?.down?.x ?? -1)) || 1;
+      if (a > 0) ctx.setTransform(0, -dpr, dpr, 0, 0, W * dpr);
+      else ctx.setTransform(0, dpr, -dpr, 0, H * dpr, 0);
+    } else {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
 
     const toX = (x) => padX + ((Math.max(-32.5, Math.min(32.5, sx * x)) + 30) / 60) * pw;
     const toY = (z) => padY + ((Math.max(-20, Math.min(20, sz * z)) + 19) / 38) * ph;
@@ -1687,7 +1696,6 @@ export class MatchHud {
 
   _animateCardSwap() {
     const meta = this.containerEl.querySelector('.hud-player-header');
-    const box = this._els['player-portrait-box'];
     const reduce = prefersReducedMotion();
     if (meta?.animate) {
       meta.animate(
@@ -1698,15 +1706,6 @@ export class MatchHud {
               { clipPath: 'inset(0 0 0 0)', transform: 'none' },
             ],
         { duration: reduce ? 160 : 320, easing: EASE_OUT }
-      );
-    }
-    if (box?.animate && !reduce) {
-      box.animate(
-        [
-          { clipPath: 'inset(100% 0 0 0)' },
-          { clipPath: 'inset(0 0 0 0)' },
-        ],
-        { duration: 340, easing: EASE_OUT }
       );
     }
   }

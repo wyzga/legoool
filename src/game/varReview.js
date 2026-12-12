@@ -35,6 +35,7 @@ import { varGesturePose } from '../scene/refereeVisual.js';
 import { VarHud } from '../ui/varHud.js';
 import { getSurname, getShirtNumber } from '../ui/playerHelpers.js';
 import { t, isEn } from '../i18n.js';
+import { isKbAction } from './inputBindings.js';
 
 export const VAR_REVIEW_TUNING = Object.freeze({
   SAMPLE_HZ: 64,
@@ -1136,7 +1137,8 @@ export class VarReview {
   _onKeyDown(e) {
     if (!this.skippable) return;
     const code = e.code || '';
-    const isSkip = code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape' || code === 'KeyD' || code === 'KeyS';
+    const isSkip =
+      code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape' || isKbAction(code, 'shoot') || isKbAction(code, 'pass');
     if (!isSkip || this.engine?.paused) return;
     e.preventDefault();
     e.stopImmediatePropagation();

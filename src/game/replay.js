@@ -72,7 +72,8 @@ import * as THREE from 'three';
 import '../ui/replay.css';
 import { PITCH } from './constants.js';
 import { attackDir } from './sides.js';
-import { keyCap, padGlyph, icon } from '../ui/playerHelpers.js';
+import { keyCap, actionKeyCap, actionPadGlyph, padGlyph, icon } from '../ui/playerHelpers.js';
+import { isKbAction } from './inputBindings.js';
 import { FK_REPLAY_FRAME_LEN, fkReplayFrame, fkReplayClip, knockHeight, poseWallAt } from './superFreeKick.js';
 import { fkRunLimbs, strikeLimbs, followThroughLimbs } from './superFreeKickCore.js';
 import { SUPER_TUNING, poseKeeperKnock } from './superShot.js';
@@ -802,7 +803,7 @@ class ReplayHud {
         : device === 'touch'
           ? `<span class="replay-skip-touch">${t('dotknij ekranu')}</span>`
           : `${keyCap(t('Spacja'))}${keyCap('Esc')}`;
-    this.camKeysEl.innerHTML = device === 'gamepad' ? padGlyph('back', isPS) : device === 'touch' ? '' : keyCap('C');
+    this.camKeysEl.innerHTML = device === 'gamepad' ? actionPadGlyph('back', isPS) : device === 'touch' ? '' : actionKeyCap('C');
     this._progress = -1;
     this.root.classList.add('is-on');
     document.body.classList.add('replay-on');
@@ -2389,7 +2390,7 @@ export class GoalReplay {
   _onKeyDown(e) {
     if (!this.holding) return;
     const code = e.code || '';
-    if (code === 'KeyC' && !this.engine?.paused) {
+    if (isKbAction(code, 'camera') && !this.engine?.paused) {
       // the replay's angle, not the match camera (controls.js would cycle that)
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -2400,7 +2401,7 @@ export class GoalReplay {
       return;
     }
     const isSkip =
-      code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape' || code === 'KeyD' || code === 'KeyS';
+      code === 'Space' || code === 'Enter' || code === 'NumpadEnter' || code === 'Escape' || isKbAction(code, 'shoot') || isKbAction(code, 'pass');
     if (!isSkip) return;
     if (this.engine?.paused) return; // the pause menu owns the keys
     // keep the key away from the match input / pause toggle while the replay owns the screen

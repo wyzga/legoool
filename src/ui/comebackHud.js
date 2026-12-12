@@ -7,7 +7,7 @@
 // Keys are taken in the capture phase while a card is up (as trainingHud.js), so the match's own keys
 // never see them; the pad comes in through handleNav (main.js handleUiNav).
 import './comeback.css';
-import { escapeHtml, keyCap, padGlyph, actionPadGlyph, icon, WISLA_CREST_URL } from './playerHelpers.js';
+import { escapeHtml, keyCap, actionKeyCap, padGlyph, actionPadGlyph, icon, WISLA_CREST_URL } from './playerHelpers.js';
 import { t } from '../i18n.js';
 import { COMEBACK_SCENARIOS, getComebackScenario, otherComebackScenario, comebackStartScore, LOB_TUNING } from '../game/comebackMode.js';
 import { getClub } from '../fortress/clubs.js';
@@ -396,7 +396,7 @@ export class ComebackHud {
     } else if (isTouch()) {
       how = escapeHtml(t('LOB: dośrodkowanie, a gdy piłka leci do Urygi: GŁÓWKA w dobrym momencie'));
     } else {
-      how = t('{lob} dośrodkowanie lobem, a gdy piłka leci do Urygi: {head} w dobrym momencie', { lob: keyCap('A'), head: keyCap('D') });
+      how = t('{lob} dośrodkowanie lobem, a gdy piłka leci do Urygi: {head} w dobrym momencie', { lob: actionKeyCap('A'), head: actionKeyCap('D') });
     }
     if (info.sc.knockDownTo) how += ` <span class="cb-how-more">${escapeHtml(t('Duda uderza z pierwszej piłki (strzał = dobitka)'))}</span>`;
     this.els['intro-how'].innerHTML = how;
@@ -424,8 +424,8 @@ export class ComebackHud {
       return t('{dir} kierunek · przytrzymaj {shoot}, puść na TERAZ! w zielonym polu', { dir: padGlyph('ls', ps), shoot: actionPadGlyph('x', ps) });
     }
     if (isTouch()) return escapeHtml(t('Gałka: kierunek · przytrzymaj STRZAŁ, puść na TERAZ! w zielonym polu'));
-    const dir = long ? `${keyCap('up')}${keyCap('down')} ${escapeHtml(t('lub'))} ${keyCap('left')}${keyCap('right')}` : `${keyCap('up')}${keyCap('left')}${keyCap('down')}${keyCap('right')}`;
-    return t('{dir} kierunek · przytrzymaj {shoot}, puść na TERAZ! w zielonym polu', { dir, shoot: keyCap('D') });
+    const dir = long ? `${actionKeyCap('up')}${actionKeyCap('down')} ${escapeHtml(t('lub'))} ${actionKeyCap('left')}${actionKeyCap('right')}` : `${actionKeyCap('up')}${actionKeyCap('left')}${actionKeyCap('down')}${actionKeyCap('right')}`;
+    return t('{dir} kierunek · przytrzymaj {shoot}, puść na TERAZ! w zielonym polu', { dir, shoot: actionKeyCap('D') });
   }
 
   // ---- the lob's QTE ---------------------------------------------------------------------------

@@ -14,7 +14,8 @@
 import './startScreen.css';
 import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { CONTROL_TABS, renderControlsPanel } from './controlsReference.js';
-import { getPadLayout, setPadLayout } from '../game/padLayout.js';
+import { getPadLayout, setPadLayout, setRealPadButton } from '../game/padLayout.js';
+import { BIND_ACTIONS, codeLabel, kbCodeAllowed, padButtonAllowed, resetKbBindings, resetPadBindings, setKbBinding } from '../game/inputBindings.js';
 import { setTouchLayout } from '../game/touchLayout.js';
 import { RULE_TABS, renderRulesPanel } from './rulesPanel.js';
 import { renderPhonePadPanel } from './phonePadPanel.js';
@@ -319,6 +320,12 @@ export class StartScreen {
     this.rulesOpen = false;
     this.rulesTab = 0;
     this.controlsTab = 0;
+    // PRZYPISZ tab (WŁASNE KLAWISZE): waiting for a key / pad button, the pad's row and the last change
+    this.bindCapture = null; // { kind: 'kb' | 'pad', id }
+    this.bindSel = BIND_ACTIONS.findIndex((a) => a.pad !== false);
+    this.bindMsg = '';
+    this._bindNavBlockUntil = 0;
+    this._onBindKey = this._handleBindKey.bind(this);
     this.phoneOpen = false; // TELEFON JAKO PAD pairing panel
     // the link's state shows in the tool bar and the open panel
     for (const host of phonePads) {
@@ -451,6 +458,7 @@ export class StartScreen {
 
 
   hide() {
+    this._endBind();
     this.visible = false;
     this.controlsOpen = false;
     this.rulesOpen = false;
@@ -470,7 +478,108 @@ export class StartScreen {
 
   closeControls() {
     if (!this.controlsOpen) return;
+    this._endBind();
+    this.bindMsg = '';
     this.controlsOpen = false;
+    this.render();
+  }
+
+  // ---- PRZYPISZ: own keys / pad buttons (game/inputBindings.js) ----
+  _bindLabel(id) {
+    return BIND_ACTIONS.find((a) => a.id === id)?.label || id;
+  }
+
+  /** Wait for the next key ('kb') or pad button ('pad') for this action. */
+  _startBind(kind, id) {
+    this._endBind();
+    const row = BIND_ACTIONS.findIndex((a) => a.id === id);
+    if (row < 0 || (kind === 'pad' && BIND_ACTIONS[row].pad === false)) return;
+    this.bindSel = row;
+    this.bindCapture = { kind, id };
+    this.bindMsg = '';
+    this._bindTimer = setTimeout(() => this._endBind(true), 10000);
+    if (kind === 'kb') {
+      window.addEventListener('keydown', this._onBindKey, true);
+    } else {
+      // pads already held down (the A that asked for this) must be let go first
+      const prev = new Map();
+      const pads = () => Array.from(navigator.getGamepads?.() || []).filter((p) => p && p.connected);
+      for (const p of pads()) prev.set(p.index, p.buttons.map((b) => Boolean(b.pressed || b.value > 0.5)));
+      const poll = () => {
+        if (!this.bindCapture || this.bindCapture.kind !== 'pad') return;
+        for (const p of pads()) {
+          const was = prev.get(p.index) || [];
+          const now = p.buttons.map((b) => Boolean(b.pressed || b.value > 0.5));
+          prev.set(p.index, now);
+          const hit = now.findIndex((d, i) => d && !was[i]);
+          if (hit < 0) continue;
+          if (hit === 9) {
+            this._endBind(true); // Start: cancel
+            return;
+          }
+          if (!padButtonAllowed(hit)) continue; // d-pad, home: keep waiting
+          const res = setRealPadButton(id, hit);
+          this._afterBind(id, res, null);
+          return;
+        }
+        this._bindRaf = requestAnimationFrame(poll);
+      };
+      this._bindRaf = requestAnimationFrame(poll);
+    }
+    this.render();
+  }
+
+  _afterBind(id, res, keyLabel) {
+    const action = keyLabel ? `${this._bindLabel(id)}: ${keyLabel}` : this._bindLabel(id);
+    this.bindMsg = res.swapped
+      ? t('Zmienione: {action}. Zamiana z: {other}', { action, other: this._bindLabel(res.swapped) })
+      : t('Zmienione: {action}', { action });
+    this._endBind(false);
+    this.render();
+  }
+
+  /** Stop waiting (cancelled = show it and re-render). */
+  _endBind(cancelled = false) {
+    clearTimeout(this._bindTimer);
+    cancelAnimationFrame(this._bindRaf);
+    window.removeEventListener('keydown', this._onBindKey, true);
+    if (!this.bindCapture) return;
+    this.bindCapture = null;
+    // the press that picked the key must not also close the panel or move to a tab
+    this._bindNavBlockUntil = performance.now() + 350;
+    if (cancelled) {
+      this.bindMsg = '';
+      this.render();
+    }
+  }
+
+  _handleBindKey(e) {
+    if (!this.bindCapture || this.bindCapture.kind !== 'kb') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    const code = e.code || '';
+    if (!code) return;
+    if (code === 'Escape') {
+      this._endBind(true);
+      return;
+    }
+    if (!kbCodeAllowed(code)) {
+      this.bindMsg = t('Tego klawisza nie można przypisać: pauza, wyciszenie, reakcje i menu mają swoje.');
+      this.render();
+      return;
+    }
+    const { id } = this.bindCapture;
+    const res = setKbBinding(id, code);
+    const label = codeLabel(code);
+    this._afterBind(id, res, ['up', 'down', 'left', 'right'].includes(label) ? null : label);
+  }
+
+  _resetBinds() {
+    this._endBind();
+    resetKbBindings();
+    resetPadBindings();
+    this.bindMsg = t('Przywrócone domyślne klawisze i przyciski');
     this.render();
   }
 
@@ -511,6 +620,8 @@ export class StartScreen {
 
   /** Next / previous tab of the open controls panel. */
   _switchControlsTab(dir) {
+    this._endBind();
+    this.bindMsg = '';
     this.controlsTab = (this.controlsTab + dir + CONTROL_TABS.length) % CONTROL_TABS.length;
     this.render();
   }
@@ -728,7 +839,17 @@ export class StartScreen {
       this.render();
       return;
     }
+    if (action === 'bind-kb' || action === 'bind-pad') {
+      this._startBind(action === 'bind-kb' ? 'kb' : 'pad', target.dataset.bind);
+      return;
+    }
+    if (action === 'bind-reset') {
+      this._resetBinds();
+      return;
+    }
     if (action === 'controls-tab') {
+      this._endBind();
+      this.bindMsg = '';
       this.controlsTab = Number(target.dataset.tab) || 0;
       this.render();
       return;
@@ -852,6 +973,20 @@ export class StartScreen {
       return;
     }
     if (this.controlsOpen) {
+      if (this.bindCapture || performance.now() < this._bindNavBlockUntil) return; // PRZYPISZ: the pad is picking a button
+      if (CONTROL_TABS[this.controlsTab]?.id === 'bind' && (nav.dy || nav.confirm || nav.altX)) {
+        if (nav.altX) this._resetBinds();
+        else if (nav.confirm) this._startBind('pad', BIND_ACTIONS[this.bindSel]?.id);
+        else {
+          // only the rows a pad button can take (the run directions are the stick and the d-pad)
+          const rows = BIND_ACTIONS.flatMap((a, i) => (a.pad === false ? [] : [i]));
+          const at = Math.max(0, rows.indexOf(this.bindSel));
+          this.bindSel = rows[(at + Math.sign(nav.dy) + rows.length) % rows.length];
+          this.render();
+          this.uiEl.querySelector(`[data-bind-row="${this.bindSel}"]`)?.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
       if (nav.altY) {
         // Y: UKŁAD PADA alternative <-> classic
         setPadLayout(getPadLayout() === 'classic' ? 'alt' : 'classic');
@@ -966,6 +1101,7 @@ export class StartScreen {
 
     const controlsHtml = this.controlsOpen ? renderControlsPanel(this.controlsTab, {
           padConnected,
+          bind: { capture: this.bindCapture, sel: this.bindSel, msg: this.bindMsg },
           isPlayStation: isPS,
           // STEROWANIE DOTYKIEM: on a touch screen (or a touch used here), not on a desktop with a mouse
           touch: COARSE || document.body.classList.contains('is-touch'),

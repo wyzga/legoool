@@ -9,7 +9,7 @@
 // Every option (and the ring) is tappable: a tap sends the same button press keyboard and pad send
 // (input.setTouchButton), so the online server reads it like any press.
 import './duel.css';
-import { keyCap, actionPadGlyph } from './playerHelpers.js';
+import { actionKeyCap, actionPadGlyph } from './playerHelpers.js';
 import { SHOT_CHOICE_KEYS } from '../game/superShotPaths.js';
 import { t } from '../i18n.js';
 
@@ -128,12 +128,12 @@ export class DuelHud {
     SHOT_CHOICE_KEYS.forEach((k, i) => {
       const el = this.el[`key${i}`];
       if (!el) return;
-      el.innerHTML = d === 'gamepad' ? actionPadGlyph(k.pad, isPlayStation) : d === 'touch' ? '' : keyCap(k.key);
+      el.innerHTML = d === 'gamepad' ? actionPadGlyph(k.pad, isPlayStation) : d === 'touch' ? '' : actionKeyCap(k.key);
     });
     let q;
     if (d === 'gamepad') q = `${actionPadGlyph('x', isPlayStation)}<span class="du-or">/</span>${actionPadGlyph('b', isPlayStation)}`;
     else if (d === 'touch') q = `<span class="du-touch-btn">${t('Wybij')}</span>`;
-    else q = `${keyCap('D')}<span class="du-or">/</span>${keyCap('A')}`;
+    else q = `${actionKeyCap('D')}<span class="du-or">/</span>${actionKeyCap('A')}`;
     this.el.qbtn.innerHTML = q;
   }
 

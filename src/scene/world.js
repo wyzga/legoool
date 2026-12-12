@@ -1002,9 +1002,9 @@ export class LegoNightWorld {
     return this.cameraController.getScreenBasis();
   }
 
-  /** The side cameras' basis whatever the mode: the minimap's orientation. */
+  /** The minimap's orientation: the side cameras' basis, or the top-down camera's (the pitch stood up). */
   getMapBasis() {
-    return this.cameraController.getSideBasis();
+    return this.cameraController.getMapBasis();
   }
 
   /**

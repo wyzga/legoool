@@ -3,7 +3,7 @@
 // glyphs / touch text + auto-fire countdown, cinematic letterbox, impact flash and speed lines.
 // Touch: while aiming, a drag anywhere on screen (except the action buttons) moves the reticle.
 import './superShot.css';
-import { keyCap, actionPadGlyph, arrowKeys, escapeHtml } from './playerHelpers.js';
+import { keyCap, actionKeyCap, actionPadGlyph, actionArrowKeys, escapeHtml } from './playerHelpers.js';
 import { SHOT_CHOICE_KEYS, SHOT_CHOICE_NAMES } from '../game/superShotPaths.js';
 import { t } from '../i18n.js';
 
@@ -137,7 +137,7 @@ export class SuperShotHud {
           } else if (d === 'gamepad') {
             prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${actionPadGlyph('x', isPlayStation)}${full}`;
           } else {
-            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${keyCap('D')}${full}`;
+            prompt.innerHTML = `<span class="ss-zone-sep">·</span>${t('Przytrzymaj')} ${actionKeyCap('D')}${full}`;
           }
         }
       }
@@ -187,7 +187,7 @@ export class SuperShotHud {
     } else if (d === 'gamepad') {
       html = `<span>${t('Celuj')}</span>${actionPadGlyph('ls', isPlayStation)}<span class="ss-dot">·</span><span>${t('Zatwierdź strzał')}</span>${actionPadGlyph('x', isPlayStation)}`;
     } else {
-      html = `<span>${t('Celuj')}</span>${arrowKeys()}<span class="ss-dot">·</span><span>${t('Zatwierdź strzał')}</span>${keyCap('D')}`;
+      html = `<span>${t('Celuj')}</span>${actionArrowKeys()}<span class="ss-dot">·</span><span>${t('Zatwierdź strzał')}</span>${actionKeyCap('D')}`;
     }
     this.el['hint-row'].innerHTML = html;
   }
@@ -224,7 +224,7 @@ export class SuperShotHud {
         .slice(0, SHOT_CHOICE_KEYS.length)
         .map((kind, i) => {
           const k = SHOT_CHOICE_KEYS[i];
-          const glyph = device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph(k.pad, isPS) : keyCap(k.key);
+          const glyph = device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph(k.pad, isPS) : actionKeyCap(k.key);
           return `<button type="button" class="ss-choice" data-choice="${i}">${glyph}<span>${SHOT_CHOICE_NAMES[kind] ? t(SHOT_CHOICE_NAMES[kind]) : escapeHtml(kind)}</span></button>`;
         })
         .join('');
