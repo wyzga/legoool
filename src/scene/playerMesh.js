@@ -13,9 +13,11 @@ import { getKitTextures } from '../fortress/kitTextures.js';
 import { attachKitDirt } from './kitDirtFx.js';
 import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
 import { diveArc, diveAirEnd } from '../game/gkSaves.js';
+import { MAYHEM } from '../game/mayhem.js';
 import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContact.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
+const GIANT_SCALE = MAYHEM.GIANT_SCALE; // ROZWAŁKA: OLBRZYM
 // Control ring on the receiver of a pass just struck: starts this much wider and settles in this time
 const HINT_RING_OPACITY = 0.5; // PODPOWIEDŹ ZMIANY: the faint ring (the control ring is 0.92)
 const HINT_RING_FADE_SEC = 0.12;
@@ -2245,7 +2247,23 @@ export class LegoPlayerVisual {
 
     // Ground shadow reacts gently to jumps / dives
     const lift = Math.max(0, bodyY + py);
-    const shScale = 1 + lift * 0.25;
+    // ROZWAŁKA: OLBRZYM (the mushroom crate) is twice the size: he grows / shrinks on a bouncy spring
+    const giantGoal = state.giant ? GIANT_SCALE : 1;
+    if (giantGoal !== 1 || this._giantS !== 1) {
+      this._giantS ??= 1;
+      this._giantV ??= 0;
+      this._giantV += ((giantGoal - this._giantS) * 140 - this._giantV * 9) * step;
+      this._giantS += this._giantV * step;
+      if (giantGoal === 1 && Math.abs(this._giantS - 1) < 0.004 && Math.abs(this._giantV) < 0.02) {
+        this._giantS = 1;
+        this._giantV = 0;
+      }
+      const s = Math.max(0.6, this._giantS);
+      this.yawGroup.scale.setScalar(s);
+      this._tagBaseY ??= this.nametagSprite.position.y;
+      this.nametagSprite.position.y = this._tagBaseY * s;
+    }
+    const shScale = (1 + lift * 0.25) * (this._giantS || 1);
     this.shadowMesh.scale.set(shScale, shScale, 1);
     this.shadowMat.opacity = (BLOB_SHADOW_STRONG ? 1 : 0.52) / (1 + lift * 0.55);
     this.shadowMesh.position.y = BLOB_SHADOW_STRONG ? 0.055 : 0.02;

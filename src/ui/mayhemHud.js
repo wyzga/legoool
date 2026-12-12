@@ -1,5 +1,5 @@
 // ROZWAŁKA's HUD (game/mayhem.js; read from the engine's snapshot state.mayhem every frame): for each side
-// how much of its wall still stands and its SUPER STRZAŁ meter, the crate powers running (turbo, frost), and
+// how much of its wall still stands and its SUPER STRZAŁ meter, the crate powers running (turbo, frost, giant), and
 // a line for the human side when its next shot is the super shot.
 import './mayhem.css';
 import { t } from '../i18n.js';
@@ -24,6 +24,7 @@ export class MayhemHud {
         <div class="mh-chips">
           <span class="mh-chip mh-turbo" data-mh="${team}-turbo">${t('Turbo')}</span>
           <span class="mh-chip mh-frost" data-mh="${team}-frost">${t('Mróz')}</span>
+          <span class="mh-chip mh-giant" data-mh="${team}-giant">${t('Olbrzym')}</span>
         </div>
       </div>`;
     layer.innerHTML = `${side('red')}${side('blue')}
@@ -72,6 +73,12 @@ export class MayhemHud {
       });
       this._set(`${team}-turbo`, m.turbo[team] > 0, (on) => this.el[`${team}-turbo`].classList.toggle('is-on', on));
       this._set(`${team}-frost`, m.frost[team] > 0, (on) => this.el[`${team}-frost`].classList.toggle('is-on', on));
+      // OLBRZYM: the seconds he has left
+      const g = m.giant && m.giant.team === team ? Math.ceil(m.giant.t) : 0;
+      this._set(`${team}-giant`, g, (v) => {
+        this.el[`${team}-giant`].classList.toggle('is-on', v > 0);
+        if (v > 0) this.el[`${team}-giant`].textContent = `${t('Olbrzym')} ${v}`;
+      });
     }
     this._set('ready', live && state.phase === 'playing' && m.meter[myTeam] >= 1, (on) => this.el.ready.classList.toggle('is-on', on));
   }

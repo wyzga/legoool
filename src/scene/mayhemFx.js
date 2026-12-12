@@ -42,6 +42,7 @@ export const CRATE_LOOK = Object.freeze({
   frost: { color: 0x7fd4ff, dark: '#1c5f8f', label: t('MRÓZ!') },
   hammer: { color: 0xff5a36, dark: '#8f2410', label: t('MŁOT!') },
   mason: { color: 0xd9a066, dark: '#7a4a1e', label: t('MURARZ!') },
+  mushroom: { color: 0xa24bff, dark: '#4a1478', label: t('OLBRZYM!') }, // GRZYBEK: once a match
 });
 
 // the walls' bricks, by course: Wisła's red-white-blue, the rivals' blues
@@ -133,6 +134,25 @@ function crateTexture(kind) {
     path([[-8, -14], [8, -14], [8, 50], [-8, 50]]);
     path([[-36, -40], [36, -40], [36, -10], [-36, -10]]);
     g.restore();
+  } else if (kind === 'mushroom') {
+    // GRZYBEK: a white mushroom, a red Wisła star on its cap
+    g.beginPath();
+    g.moveTo(16, 70);
+    g.bezierCurveTo(16, 22, 112, 22, 112, 70);
+    g.closePath();
+    g.stroke();
+    g.fill();
+    path([[48, 70], [80, 70], [84, 110], [44, 110]]);
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 ? 7 : 17;
+      pts.push([64 + Math.cos(a) * r, 52 + Math.sin(a) * r]);
+    }
+    g.fillStyle = '#d9102e';
+    g.strokeStyle = '#d9102e';
+    g.lineWidth = 2;
+    path(pts);
   } else {
     // mason: three bricks
     path([[20, 70], [60, 70], [60, 98], [20, 98]]);
@@ -398,7 +418,7 @@ export class MayhemFx {
       this.crateMats[kind] = this._own(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22 }));
     }
     this.crates = [];
-    for (let i = 0; i < M.CRATE_MAX + 1; i++) {
+    for (let i = 0; i < M.CRATE_MAX + 2; i++) { // (+ one landing, + GRZYBEK)
       const g = new THREE.Group();
       const mesh = new THREE.Mesh(box, this.crateMats.bomb);
       const beam = new THREE.Mesh(
@@ -435,6 +455,7 @@ export class MayhemFx {
         slot.beam.material.color.setHex(look.color);
         slot.ring.material.color.setHex(look.color);
         slot.g.position.set(c.x, 0, c.z);
+        slot.g.scale.setScalar(c.kind === 'mushroom' ? 1.35 : 1); // GRZYBEK: the big one
         slot.g.visible = true;
       }
       const u = Math.min(1, c.age / M.CRATE_FALL_SEC);
@@ -446,7 +467,7 @@ export class MayhemFx {
       slot.beam.material.opacity = landed ? 0.07 + 0.03 * Math.sin(this.time * 5) : 0.16;
       slot.ring.scale.setScalar(landed ? 1 + 0.08 * Math.sin(this.time * 5) : 0.4 + 0.6 * u);
       // the last seconds: it blinks
-      const left = M.CRATE_FALL_SEC + M.CRATE_LIFE_SEC - c.age;
+      const left = M.CRATE_FALL_SEC + (c.life ?? M.CRATE_LIFE_SEC) - c.age;
       slot.mesh.visible = left > 3 || Math.sin(this.time * 18) > -0.2;
       if (landed && !slot.landed) {
         slot.landed = true;
@@ -881,6 +902,26 @@ export class MayhemFx {
         this.onSound?.('pickup', evt.kind);
         break;
       }
+      case 'mayhem_crate':
+        // GRZYBEK: everybody should see it coming
+        if (evt.kind === 'mushroom') {
+          fx?._pop?.(t('GRZYBEK!'), evt.pos.x, 5, evt.pos.z, 'red');
+          this.onSound?.('pickup');
+        }
+        break;
+      case 'mayhem_giant': {
+        // OLBRZYM: he grows (playerMesh.js), the turf jumps round him
+        fx?.slam?.(evt.pos.x, evt.pos.z, 0.8);
+        fx?._ring?.(evt.pos.x, evt.pos.z, 5, CRATE_LOOK.mushroom.color, 1);
+        w.cameraController?.addShake?.(0.6);
+        w.postfx?.pulse?.('hit', 0.5);
+        w.triggerCrowdExcitement?.(0.8);
+        this.onSound?.('land');
+        break;
+      }
+      case 'mayhem_giant_end':
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 1.6, count: 14, fwd: 0, speed: [2, 6], up: [2, 6], palette: [[CRATE_LOOK.mushroom.color, 0xffffff]], scale: [0.7, 1.2], life: [0.7, 1.2] });
+        break;
       case 'mayhem_crate_gone':
         fx?._ring?.(evt.pos.x, evt.pos.z, 1.6, 0x9aa3b5, 0);
         break;

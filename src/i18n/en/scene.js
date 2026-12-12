@@ -91,4 +91,6 @@ export default {
   'MRÓZ!': 'FROST!',
   'MŁOT!': 'HAMMER!',
   'MURARZ!': 'MASON!',
+  'OLBRZYM!': 'GIANT!',
+  'GRZYBEK!': 'MUSHROOM!',
 };

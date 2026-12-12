@@ -419,5 +419,6 @@ export default {
   Mur: 'Wall',
   Turbo: 'Turbo',
   'Mróz': 'Frost',
+  'Olbrzym': 'Giant',
   'Super strzał gotowy: strzelaj!': 'Super shot ready: shoot!',
 };

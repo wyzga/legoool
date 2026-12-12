@@ -55,6 +55,7 @@ export function slipSurface() {
 function eligible(engine, p) {
   return (
     !p.isGK &&
+    !p.mayhemGiant &&
     !p.sentOff &&
     !p.scripted &&
     !p.aerial &&

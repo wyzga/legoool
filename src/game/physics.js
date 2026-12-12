@@ -690,7 +690,8 @@ export function resolvePlayerCollisions(players) {
 
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
-    const massA = 0.86 + clamp(((a.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
+    // (ROZWAŁKA's giant, mayhem.js: the others bounce off him)
+    const massA = a.mayhemGiant ? 40 : 0.86 + clamp(((a.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
     for (let j = i + 1; j < players.length; j++) {
       const b = players[j];
       let dx = b.pos.x - a.pos.x;
@@ -705,7 +706,7 @@ export function resolvePlayerCollisions(players) {
           dz = 0.25;
           dist = Math.hypot(dx, dz);
         }
-        const massB = 0.86 + clamp(((b.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
+        const massB = b.mayhemGiant ? 40 : 0.86 + clamp(((b.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
         const invSum = 1 / (massA + massB);
         const shareA = massB * invSum;
         const shareB = massA * invSum;

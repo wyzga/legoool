@@ -4294,6 +4294,7 @@ export class MatchEngine {
         tackleKind: p.tackleKind || null,
         stunTimer: p.stunTimer,
         slipT: p.slipT || 0, // POŚLIZG (slips.js): the stun is a slip (playerMesh.js pose)
+        giant: Boolean(p.mayhemGiant), // ROZWAŁKA: OLBRZYM (the mushroom crate), drawn twice the size
         diveDir: p.diveDir,
         diveTimer: p.diveTimer,
         gkPose: p.gkPose || null,

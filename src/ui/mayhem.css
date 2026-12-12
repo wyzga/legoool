@@ -170,6 +170,10 @@
 .mh-frost {
   background: #7fd4ff;
 }
+.mh-giant {
+  background: #a24bff;
+  color: #fff;
+}
 
 .mh-ready {
   position: absolute;

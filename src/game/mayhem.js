@@ -22,6 +22,9 @@
 //   piorun         now and then lightning hits the turf where the ball is: everybody on the pitch goes down
 //                  and gets up, the ball flies off and lands somewhere else
 //   ślisko         the pitch is slick: the players lose their footing all the time (slips.js MAYHEM_SLIP)
+//   grzybek        once a match a special crate falls at midfield: who takes it grows to twice his size for
+//                  GIANT_SEC. The ball flies to him, everybody bounces off him (the rivals go down), nothing
+//                  knocks him over, and at the rivals' goal he goes through the wall with the ball (OLBRZYM)
 //
 // The engine calls: beginMayhem (startMatch), mayhemOnKickoff (_setupKickoff), stepMayhem (every tick of open
 // play), mayhemCage (the ball's physics, physics.js `cage`), mayhemOnShot (_executeShot), mayhemSnapshot
@@ -29,7 +32,7 @@
 // ui/mayhemHud.js).
 import { PITCH, BALL_RADIUS, PLAYER_RADIUS } from './constants.js';
 import { attackDir, oppGoalX, ownGoalX, teamDefendingEnd } from './sides.js';
-import { GRAVITY, predictBallCrossing } from './physics.js';
+import { GRAVITY, predictBallCrossing, setBallTouch } from './physics.js';
 import { movePlayerToward } from './ai.js';
 
 const G = PITCH.GOAL_HALF_WIDTH;
@@ -127,6 +130,22 @@ export const MAYHEM = Object.freeze({
   BOLT_FLIGHT_SEC: 1.7, // the ball is in the air this long on its way to a random place
   BOLT_MIN_DIST: 12, // ...at least this far from where it was
   FIRE_STUN: 1.5,
+  // GRZYBEK: once a match, a crate at midfield that makes the man who takes it a giant (twice the size)
+  MUSHROOM_MIN: 45, // seconds of open play before it falls...
+  MUSHROOM_MAX: 135, // ...at the latest
+  MUSHROOM_RANGE: 40, // the computer's men run for it from this far (a keeper does not)
+  GIANT_SEC: 10,
+  GIANT_SCALE: 2, // (the picture's)
+  GIANT_SPEED: 1.18,
+  GIANT_BODY_R: 1.7, // nobody comes closer than this + PLAYER_RADIUS: they bounce off him...
+  GIANT_STUN: 1.1, // ...and a rival goes down this long
+  GIANT_FLING: 9, // thrown off at this speed
+  GIANT_CALL_SEC: 0.55, // the ball flies to him when he grows (and when a team-mate has it)
+  GIANT_GRAB_R: 2.3, // a loose ball this near is his
+  GIANT_GRAB_H: 3.6,
+  GIANT_SMASH_DIST: 2.2, // this near the rivals' goal line in the mouth he goes through the wall...
+  GIANT_HOLE_HALF: 1.4, // ...every brick within this of him (every course) goes...
+  GIANT_BALL_SPEED: 20, // ...and the ball he carries goes in through the hole
 });
 const M = MAYHEM;
 
@@ -274,6 +293,8 @@ export function beginMayhem(engine) {
     bolt: null, // { t }: the warning runs
     boltT: rand(M.BOLT_FIRST_MIN, M.BOLT_FIRST_MAX),
     crumbleT: M.CRUMBLE_SEC,
+    mushroomT: rand(M.MUSHROOM_MIN, M.MUSHROOM_MAX), // null once it has fallen (once a match)
+    giant: null, // { id, team, t, call, smashCd, scripted }
     aiT: 0,
     aiShotCd: { red: 0, blue: 0 },
     aiShotAge: { red: 99, blue: 99 }, // seconds since the side's last shot
@@ -310,6 +331,7 @@ export function mayhemOnKickoff(engine) {
     m.rebuild = null;
   }
   endSuperBall(engine);
+  endGiant(engine);
   m.bolt = null;
   m.frost.red = 0;
   m.frost.blue = 0;
@@ -552,11 +574,26 @@ function spawnCrate(engine) {
     const z = rand(-PITCH.HALF_WIDTH + 4, PITCH.HALF_WIDTH - 4);
     if (m.zones.some((zn) => Math.hypot(x - zn.x, z - zn.z) < zn.r + 1)) continue;
     if (m.crates.some((c) => Math.hypot(x - c.x, z - c.z) < 6)) continue;
-    const crate = { id: ++m.seq, kind: pickKind(), x, z, age: 0 };
+    const crate = { id: ++m.seq, kind: pickKind(), x, z, age: 0, life: M.CRATE_LIFE_SEC };
     m.crates.push(crate);
     emit(engine, { type: 'mayhem_crate', id: crate.id, kind: crate.kind, pos: { x, y: 0, z } });
     return;
   }
+}
+
+/** GRZYBEK: once a match, near the centre spot; it stays until somebody takes it. */
+function spawnMushroom(engine) {
+  const m = engine.mayhem;
+  let x = 0;
+  let z = 0;
+  for (let tries = 0; tries < 10; tries++) {
+    x = rand(-8, 8);
+    z = rand(-PITCH.HALF_WIDTH + 6, PITCH.HALF_WIDTH - 6);
+    if (!m.zones.some((zn) => Math.hypot(x - zn.x, z - zn.z) < zn.r + 1) && !m.crates.some((c) => Math.hypot(x - c.x, z - c.z) < 5)) break;
+  }
+  const crate = { id: ++m.seq, kind: 'mushroom', x, z, age: 0, life: Infinity };
+  m.crates.push(crate);
+  emit(engine, { type: 'mayhem_crate', id: crate.id, kind: crate.kind, pos: { x, y: 0, z } });
 }
 
 function applyCrate(engine, crate, player) {
@@ -574,7 +611,7 @@ function applyCrate(engine, crate, player) {
   } else if (kind === 'frost') {
     m.frost[foe] = M.FROST_SEC;
     for (const p of engine.players) {
-      if (p.team !== foe) continue;
+      if (p.team !== foe || p.mayhemGiant) continue;
       p.stunTimer = Math.max(p.stunTimer || 0, M.FROST_SEC);
       if (engine.ball.ownerId === p.id) dropBall(engine, p);
     }
@@ -600,6 +637,213 @@ function applyCrate(engine, crate, player) {
     if (bricks.length) emit(engine, { type: 'mayhem_rebuild', team, bricks, all: false });
   }
   emit(engine, { type: 'mayhem_pickup', id: crate.id, kind, team, playerId: player.id, pos: { x: crate.x, y: 0, z: crate.z } });
+  if (kind === 'mushroom') startGiant(engine, player);
+}
+
+// ----------------------------------------------------------------------------------------------------
+// OLBRZYM (the mushroom crate)
+// ----------------------------------------------------------------------------------------------------
+function startGiant(engine, p) {
+  const m = engine.mayhem;
+  endGiant(engine);
+  m.giant = { id: p.id, team: p.team, t: M.GIANT_SEC, call: 0, smashCd: 0, scripted: false };
+  p.mayhemGiant = true;
+  p.stunTimer = 0;
+  p.slipT = 0;
+  if (p.mayhemRun != null) {
+    p.scripted = false;
+    p.mayhemRun = null;
+  }
+  // the human's side: he is the man to play now
+  if (engine.isHumanTeam(p.team)) engine._setControlled(p.id, p.team);
+  callBall(engine, p);
+  engine._requestShake?.(0.6);
+  emit(engine, { type: 'mayhem_giant', playerId: p.id, team: p.team, pos: { ...p.pos } });
+}
+
+function endGiant(engine) {
+  const m = engine.mayhem;
+  const g = m?.giant;
+  if (!g) return;
+  m.giant = null;
+  const p = engine.players.find((q) => q.id === g.id) || engine.sentOff.find((q) => q.id === g.id);
+  if (!p) return;
+  p.mayhemGiant = false;
+  if (g.scripted) p.scripted = false;
+  emit(engine, { type: 'mayhem_giant_end', playerId: p.id, team: p.team, pos: { ...p.pos } });
+}
+
+/** The ball flies to the giant (whoever has it lets go): it lands at his feet in GIANT_CALL_SEC. */
+function callBall(engine, p) {
+  const m = engine.mayhem;
+  const ball = engine.ball;
+  if (ball.ownerId === p.id) return;
+  if (ball.ownerId) {
+    const owner = engine.players.find((q) => q.id === ball.ownerId);
+    if (owner) {
+      owner.hasBall = false;
+      owner.passTurn = null;
+    }
+    ball.ownerId = null;
+  }
+  endSuperBall(engine);
+  ball.passTargetId = null;
+  ball.shotInFlight = false;
+  ball.pos.y = Math.max(ball.pos.y, BALL_RADIUS + 0.2);
+  const T = M.GIANT_CALL_SEC;
+  ball.vel.x = (p.pos.x - ball.pos.x) / T;
+  ball.vel.z = (p.pos.z - ball.pos.z) / T;
+  ball.vel.y = (BALL_RADIUS + 0.4 - ball.pos.y) / T - 0.5 * GRAVITY * T;
+  ball.curve = 0;
+  ball.topSpin = 0;
+  ball.reservedTimer = T + 0.1; // nobody else takes it on its way
+  ball.reservedFor = p.id;
+  ball.reservedAlt = null;
+  m.giant.call = T;
+}
+
+/** Every tick while he is a giant (after the players' moves and collisions). */
+function stepGiant(engine, dt) {
+  const m = engine.mayhem;
+  const g = m.giant;
+  if (!g) return;
+  const p = engine.players.find((q) => q.id === g.id);
+  g.t -= dt;
+  if (!p || p.sentOff || g.t <= 0) {
+    endGiant(engine);
+    return;
+  }
+  const ball = engine.ball;
+  const team = p.team;
+  // nothing puts him down: no stun, no slip, no tackle takes the ball
+  p.stunTimer = 0;
+  p.slipT = 0;
+  p.stealImmuneTimer = Math.max(p.stealImmuneTimer || 0, 0.3);
+  p.mayhemSpeed = M.GIANT_SPEED;
+  if (g.smashCd > 0) g.smashCd = Math.max(0, g.smashCd - dt);
+
+  // the ball: on its way to him it homes on his feet; a loose one near him is his
+  if (g.call > 0) {
+    g.call = Math.max(0, g.call - dt);
+    if (!ball.ownerId) {
+      const left = Math.max(0.06, g.call);
+      ball.vel.x = (p.pos.x - ball.pos.x) / left;
+      ball.vel.z = (p.pos.z - ball.pos.z) / left;
+    } else {
+      g.call = 0;
+    }
+  }
+  let has = ball.ownerId === p.id;
+  if (!has && !ball.ownerId && !ball.superShot && !(ball.pickupCooldown > 0 && ball.pickupIgnoreId === p.id)) {
+    if (Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z) < M.GIANT_GRAB_R && ball.pos.y < M.GIANT_GRAB_H) {
+      g.call = 0;
+      engine._giveBallTo(p);
+      has = true;
+    }
+  }
+  // a team-mate the computer plays has it: it goes to him
+  if (!has && !g.call && ball.ownerId) {
+    const owner = engine.players.find((q) => q.id === ball.ownerId);
+    if (owner && owner.team === team && !engine.isControlledId(owner.id)) callBall(engine, p);
+  }
+
+  // everybody bounces off him: the rivals go down, the team-mates are shoved aside
+  const reach = M.GIANT_BODY_R + PLAYER_RADIUS;
+  for (const q of engine.players) {
+    if (q === p || q.sentOff || q.offPitch) continue;
+    const dx = q.pos.x - p.pos.x;
+    const dz = q.pos.z - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= reach) continue;
+    const nx = d > 1e-3 ? dx / d : 1;
+    const nz = d > 1e-3 ? dz / d : 0;
+    q.pos.x = p.pos.x + nx * reach;
+    q.pos.z = p.pos.z + nz * reach;
+    if (q.team !== team) {
+      if (!(q.stunTimer > 0)) {
+        knockPlayer(engine, q, p.pos.x, p.pos.z, M.GIANT_STUN, 'giant');
+        q.vel.x = nx * M.GIANT_FLING;
+        q.vel.z = nz * M.GIANT_FLING;
+        q.speed = M.GIANT_FLING;
+      }
+    } else {
+      const vn = q.vel.x * nx + q.vel.z * nz;
+      if (vn < 4) {
+        q.vel.x += nx * (4 - vn);
+        q.vel.z += nz * (4 - vn);
+      }
+    }
+  }
+
+  // at the rivals' goal: through the wall, and the ball he carries goes in through the hole
+  const goalX = oppGoalX(team);
+  const side = Math.sign(goalX) || 1;
+  const foe = other(team);
+  if (!g.smashCd && side * p.pos.x > PITCH.HALF_LENGTH - M.GIANT_SMASH_DIST && Math.abs(p.pos.z) < G + 0.5) {
+    const zc = clamp(has ? ball.pos.z : p.pos.z, -G + 0.8, G - 0.8);
+    const wall = m.walls[foe];
+    const bricks = [];
+    for (let i = 0; i < WALL_BRICKS.length; i++) {
+      const b = WALL_BRICKS[i];
+      if (wall[i] && b.z1 > zc - M.GIANT_HOLE_HALF && b.z0 < zc + M.GIANT_HOLE_HALF) {
+        wall[i] = 0;
+        bricks.push(i);
+      }
+    }
+    if (bricks.length) {
+      m.wallSeq[foe] += 1;
+      g.smashCd = 0.6;
+      engine._requestShake?.(1);
+      emit(engine, { type: 'mayhem_wall', team: foe, side, bricks, pos: { x: side * PITCH.HALF_LENGTH, y: 1.2, z: zc }, speed: 30, super: true, by: team, giant: true, left: standing(wall) });
+    }
+    if (has) {
+      // in it goes: flat and hard through the hole (whoever stands in the way goes down)
+      p.hasBall = false;
+      ball.ownerId = null;
+      ball.passTargetId = null;
+      ball.pos.x = side * (PITCH.HALF_LENGTH - 0.9);
+      ball.pos.y = BALL_RADIUS + 0.25;
+      ball.pos.z = zc;
+      ball.vel.x = side * M.GIANT_BALL_SPEED;
+      ball.vel.y = 1.2;
+      ball.vel.z = 0;
+      ball.curve = 0;
+      ball.topSpin = 0;
+      ball.pickupCooldown = 0.6;
+      ball.pickupIgnoreId = p.id;
+      setBallTouch(ball, p);
+      ball.lastShotTeam = team;
+      ball.lastShotPlayer = p.data;
+      ball.shotInFlight = true;
+      ball.shotTeam = team;
+      ball.superShot = true;
+      m.superBall = { team, left: 0.8, hit: new Set([p.id]), shooterId: p.id, bounces: 0, giant: true };
+      g.smashCd = 1.2;
+    }
+  }
+
+  // the computer's giant: straight for the goal with the ball, else after it
+  const ai = !engine.isControlledId(p.id);
+  if (ai) {
+    let tx;
+    let tz;
+    if (has) {
+      tx = side * (PITCH.HALF_LENGTH + 1);
+      tz = clamp(p.pos.z * 0.5, -(G - 1.2), G - 1.2);
+    } else if (!ball.ownerId || engine.players.find((q) => q.id === ball.ownerId)?.team !== team) {
+      tx = ball.pos.x;
+      tz = ball.pos.z;
+    } else {
+      tx = side * (PITCH.HALF_LENGTH - 7);
+      tz = clamp(p.pos.z, -G, G);
+    }
+    p.scripted = true;
+    g.scripted = true;
+    movePlayerToward(p, tx, tz, dt, { sprint: true, arrivalRadius: 0.2 });
+  } else if (g.scripted) {
+    p.scripted = false;
+    g.scripted = false;
+  }
 }
 
 /**
@@ -618,9 +862,10 @@ function runForCrate(engine, crate, dt) {
       p = null;
     }
     if (!p) {
-      let best = M.AI_CRATE_RANGE;
+      const shroom = crate.kind === 'mushroom';
+      let best = shroom ? M.MUSHROOM_RANGE : M.AI_CRATE_RANGE;
       for (const q of engine.players) {
-        if (q.team !== team || q.scripted || busy(q)) continue;
+        if (q.team !== team || q.scripted || busy(q) || (shroom && (q.isGK || q.mayhemGiant))) continue;
         const d = Math.hypot(q.pos.x - crate.x, q.pos.z - crate.z);
         if (d < best) {
           best = d;
@@ -651,7 +896,7 @@ function releaseRunners(engine, crate) {
 /** The ball leaves a man who is knocked over / frozen: it stays where it is, anybody's. */
 function dropBall(engine, p) {
   const ball = engine.ball;
-  if (ball.ownerId !== p.id) return;
+  if (ball.ownerId !== p.id || p.mayhemGiant) return;
   ball.ownerId = null;
   p.hasBall = false;
   ball.vel.x = p.vel.x * 0.4;
@@ -663,6 +908,7 @@ function dropBall(engine, p) {
 
 /** A man goes down on his backside and gets up (the slip pose, playerMesh.js), thrown away from (fromX, fromZ) at `push` u/s. */
 function floorPlayer(engine, p, fromX, fromZ, stun, push = 0) {
+  if (p.mayhemGiant) return; // (OLBRZYM: nothing puts him down)
   dropBall(engine, p);
   p.stunTimer = Math.max(p.stunTimer || 0, stun);
   p.slipT = stun;
@@ -677,7 +923,7 @@ function floorPlayer(engine, p, fromX, fromZ, stun, push = 0) {
 }
 
 function knockPlayer(engine, p, fromX, fromZ, stun, cause) {
-  if ((p.stunTimer || 0) >= stun) return;
+  if ((p.stunTimer || 0) >= stun || p.mayhemGiant) return;
   dropBall(engine, p);
   p.stunTimer = stun;
   p.tackleTimer = 0;
@@ -780,6 +1026,7 @@ function stepDragon(engine, dt) {
       const byDist = engine.players.map((p) => ({ p, d: Math.hypot(p.pos.x - dr.x, p.pos.z - dr.z) })).sort((a, b) => a.d - b.d);
       byDist.forEach(({ p, d }, i) => {
         if (d > M.DRAGON_LAND_FALL_R && i >= M.DRAGON_LAND_MIN) return;
+        if (p.mayhemGiant) return;
         floorPlayer(engine, p, dr.x, dr.z, M.DRAGON_LAND_STUN, M.DRAGON_LAND_PUSH * Math.max(0, 1 - d / M.DRAGON_LAND_FALL_R));
         emit(engine, { type: 'mayhem_knock', playerId: p.id, team: p.team, pos: { ...p.pos }, cause: 'land' });
       });
@@ -904,16 +1151,28 @@ export function stepMayhem(engine, dt) {
   m.crateT -= dt;
   if (m.crateT <= 0) {
     m.crateT = rand(M.CRATE_GAP_MIN, M.CRATE_GAP_MAX);
-    if (m.crates.length < M.CRATE_MAX) spawnCrate(engine);
+    if (m.crates.filter((c) => c.kind !== 'mushroom').length < M.CRATE_MAX) spawnCrate(engine);
+  }
+  // GRZYBEK: once a match (not while a giant is about or SMOCZYCA is down)
+  if (m.mushroomT != null) {
+    m.mushroomT -= dt;
+    if (m.mushroomT <= 0 && engine.phase === 'playing') {
+      if (m.dragon || m.giant) m.mushroomT = 2;
+      else {
+        m.mushroomT = null;
+        spawnMushroom(engine);
+      }
+    }
   }
   for (let i = m.crates.length - 1; i >= 0; i--) {
     const c = m.crates[i];
     c.age += dt;
     if (c.age < M.CRATE_FALL_SEC) continue;
+    const shroom = c.kind === 'mushroom';
     let taker = null;
-    let best = M.CRATE_REACH;
+    let best = M.CRATE_REACH * (shroom ? 1.2 : 1);
     for (const p of engine.players) {
-      if (p.stunTimer > 0) continue;
+      if (p.stunTimer > 0 || (shroom && (p.isGK || p.mayhemGiant))) continue;
       const d = Math.hypot(p.pos.x - c.x, p.pos.z - c.z);
       if (d < best) {
         best = d;
@@ -924,7 +1183,7 @@ export function stepMayhem(engine, dt) {
       m.crates.splice(i, 1);
       releaseRunners(engine, c);
       applyCrate(engine, c, taker);
-    } else if (c.age > M.CRATE_FALL_SEC + M.CRATE_LIFE_SEC) {
+    } else if (c.age > M.CRATE_FALL_SEC + (c.life ?? M.CRATE_LIFE_SEC)) {
       m.crates.splice(i, 1);
       releaseRunners(engine, c);
       emit(engine, { type: 'mayhem_crate_gone', id: c.id, pos: { x: c.x, y: 0, z: c.z } });
@@ -933,6 +1192,7 @@ export function stepMayhem(engine, dt) {
     }
   }
 
+  stepGiant(engine, dt);
   stepDragon(engine, dt);
   stepBolt(engine, dt);
 
@@ -998,5 +1258,6 @@ export function mayhemSnapshot(engine) {
     crates: m.crates,
     zones: m.zones,
     dragon: m.dragon,
+    giant: m.giant ? { id: m.giant.id, team: m.giant.team, t: m.giant.t, dur: M.GIANT_SEC } : null, // OLBRZYM
   };
 }

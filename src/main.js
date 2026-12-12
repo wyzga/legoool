@@ -1221,6 +1221,7 @@ async function bootstrap() {
       frost: t('Skrzynka: mróz! Rywale stoją w lodzie'),
       hammer: t('Skrzynka: młot! Klocki z muru rywali'),
       mason: t('Skrzynka: murarz! Twój mur naprawiony'),
+      mushroom: t('Grzybek! Olbrzym: wjedź z piłką do bramki'),
     };
     const MAYHEM_TOASTS_RIVAL = {
       bomb: t('Rywale mają super strzał!'),
@@ -1228,6 +1229,7 @@ async function bootstrap() {
       frost: t('Mróz! Stoisz w lodzie'),
       hammer: t('Młot rywali wali w twój mur!'),
       mason: t('Rywale naprawili swój mur'),
+      mushroom: t('Rywale mają olbrzyma!'),
     };
     const handleMayhemEvent = (evt) => {
       mayhemFx?.handleEvent(evt);
@@ -1236,6 +1238,12 @@ async function bootstrap() {
         case 'mayhem_pickup':
           matchHud?.showToast((evt.team === 'red' ? MAYHEM_TOASTS : MAYHEM_TOASTS_RIVAL)[evt.kind] || '', 2200);
           if (evt.team === 'red') engine?.rumble?.({ duration: 140, strong: 0.4, weak: 0.5 });
+          break;
+        case 'mayhem_crate':
+          if (evt.kind === 'mushroom') matchHud?.showToast(t('Grzybek na boisku! Biegnij po niego'), 2400);
+          break;
+        case 'mayhem_giant':
+          engine?.rumble?.({ duration: 300, strong: 0.8, weak: 0.6 });
           break;
         case 'mayhem_dragon_land':
           matchHud?.showToast(t('Smoczyca!'), 1600);
