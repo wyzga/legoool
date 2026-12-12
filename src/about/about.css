@@ -1843,7 +1843,9 @@ html.no-3d .dragon-fallback {
   .cards-row {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* one column: as tall as its content (a full screen of height left big empty bands over and under it) */
   .hero {
+    min-height: 0;
     padding-top: calc(var(--bar-h) + 6px);
   }
   .kv {
@@ -1879,42 +1881,124 @@ html.no-3d .dragon-fallback {
   }
 }
 
+/* ---------- the phone ----------
+   Bigger crest and figures, sections closer together (the desktop's air is too much on a narrow screen), the squad
+   as a row to swipe through instead of three small cards. */
 @media (max-width: 640px) {
   :root {
-    --bar-h: 56px;
+    --bar-h: 60px;
   }
-  .kv .kv-star {
-    top: 8%; /* clear of the Zagraj button in the bar */
+  /* the crest hangs out under the bar */
+  .bar {
+    align-items: flex-start;
+    padding-top: 10px;
   }
   .bar-crest {
-    height: 40px;
+    height: 70px;
+    margin-top: -4px;
   }
   .bar-board > .bb-team {
     display: none;
   }
+
+  /* sections closer together */
+  .chapter,
+  .trailer {
+    padding: 54px 0;
+  }
+  .sec-head {
+    margin-bottom: 24px;
+  }
+  .hero {
+    min-height: 0;
+    padding: calc(var(--bar-h) + 14px) 0 46px;
+  }
+  .hero .d-xl {
+    font-size: clamp(52px, 15.6vw, 96px);
+  }
+  .hero-copy {
+    margin-top: 54px; /* the hint under Rodado's name tag */
+  }
+  .kv {
+    max-width: none;
+    aspect-ratio: 0.92;
+  }
+  .kv .kv-star {
+    top: 9%; /* clear of the Zagraj button in the bar */
+  }
+  .cta-row {
+    margin-top: 26px;
+  }
+  .stats {
+    margin-top: 30px;
+  }
+  .stat dd {
+    font-size: 11.5px;
+  }
+  .marquee {
+    margin: 30px 0 38px;
+  }
+  .ticker {
+    gap: 9px 10px;
+    margin-top: 32px;
+  }
+  .ticker li {
+    padding: 9px 13px;
+    font-size: 13.5px;
+  }
+  .shots {
+    gap: 30px;
+  }
+  .cards-row {
+    margin-top: 44px;
+  }
+  .final {
+    padding: 34px 0 60px;
+  }
+
   .minis,
   .mode-grid,
   .ways {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .minis {
+    gap: 62px;
   }
   .shot,
   .shot-wide,
   .shots-3 .shot {
     grid-column: 1 / -1;
   }
+
+  /* the squad: all five figures, big, in a row to swipe through (the next one peeks in from the right) */
   .lineup {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px 10px;
+    display: flex;
+    gap: 16px;
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 14px var(--gutter) 44px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: none;
   }
-  .lu {
-    font-size: 10.5px;
-  }
-  .lu:nth-child(n + 4) {
+  .lineup::-webkit-scrollbar {
     display: none;
   }
+  .lu {
+    flex: 0 0 min(60vw, 250px);
+    font-size: 16px;
+    scroll-snap-align: center;
+  }
+
+  /* the shooting range: Rodado and the goal as tall as the screen allows */
   .range {
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    min-height: 240px;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    gap: 6px;
+    min-height: 318px;
+  }
+  .range-fig {
+    min-height: 290px;
   }
   .range-meter {
     grid-column: 1 / -1;
@@ -1923,18 +2007,52 @@ html.no-3d .dragon-fallback {
     align-items: center;
     padding-bottom: 6px;
   }
-  .stats {
-    margin-top: 34px;
-  }
-  .stat dd {
-    font-size: 11.5px;
-  }
+
   .steps li {
     padding-left: 62px;
   }
   .steps li::before {
     left: 16px;
     font-size: 38px;
+  }
+  .dragon-stage {
+    min-height: 0;
+    aspect-ratio: 1.12;
+    margin-bottom: 30px; /* the hint stands under her, not on her */
+  }
+  .hint-dragon {
+    bottom: -32px;
+  }
+  .fan {
+    height: 320px;
+  }
+  .fan-card {
+    width: 38vw;
+  }
+
+  /* ways to play: the icon beside the text, not over it */
+  .ways {
+    gap: 26px;
+  }
+  .way {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr);
+    column-gap: 16px;
+    padding-left: 16px;
+  }
+  .way .star-ico {
+    grid-row: 1 / span 2;
+    width: 62px;
+    height: 62px;
+  }
+  .way h3 {
+    margin-top: 4px;
+  }
+  .way p {
+    margin-top: 6px;
+  }
+  .final-fig {
+    max-width: 340px;
   }
 }
 

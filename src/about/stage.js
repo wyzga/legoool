@@ -1068,7 +1068,7 @@ export async function createStage({ canvas, hooks = {} }) {
       const on = r.width > 0 && r.bottom > -H * 0.5 && r.top < H * 1.5;
       if (on || dragon.busy) {
         // (a phone: the slot is as wide as the screen, so she is drawn smaller and her wings stay on it)
-        const k = (r.width < 520 ? DRAGON_FRAME_H * 1.2 : DRAGON_FRAME_H) / Math.max(1, r.height);
+        const k = (r.width < 520 ? DRAGON_FRAME_H * 1.04 : DRAGON_FRAME_H) / Math.max(1, r.height);
         frameCamera(dragon.camera, r.left + r.width * 0.51, r.top + r.height * DRAGON_FEET_AT, k, W, H);
         ptr.x = pointer.x;
         ptr.y = pointer.y;
