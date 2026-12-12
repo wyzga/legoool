@@ -2767,6 +2767,19 @@
   color: var(--text-2);
 }
 
+/* W-R-P counts from 10.12.2026 (statsBook), the line under it is every rated match (reputation) */
+.ol-rrow-wdl {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ol-rrow-wdl > i {
+  color: var(--text-3);
+  font: 600 11.5px/1.2 var(--font);
+  font-style: normal;
+}
+
 .ol-rrow-elo {
   display: flex;
   flex-direction: column;

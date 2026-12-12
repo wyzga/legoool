@@ -254,7 +254,7 @@ export default {
   'Forma': 'Form',
   'W-R-P': 'W-D-L',
   'Elo': 'Elo',
-  'Elo z szybkich meczów, w rankingu po 5 meczach. Bilans, bramki i wyniki liczą się od 10 grudnia 2026.': 'Elo from quick matches; you enter the ranking after 5 matches. Records, goals and results count from 10 December 2026.',
+  'Elo z szybkich meczów, w rankingu po 5 meczach. „Mecze” to wszystkie szybkie mecze gracza; bilans, bramki i wyniki liczą się od 10 grudnia 2026.': 'Elo from quick matches; you enter the ranking after 5 matches. “Matches” is every quick match a player has played; records, goals and results count from 10 December 2026.',
   'Gracz bez nicku': 'Player without a nick',
   'W': 'W',
   'R': 'D',

@@ -322,10 +322,10 @@ export class OnlineScreen {
             <b class="ol-rrow-pos">${e.pos}</b>
             <span class="ol-rrow-who">
               <span class="ol-rrow-name">${this._rankName(e)}</span>
-              <span class="ol-rrow-best">${this._rankMatch(e.best, 'best') || this._rankMatch(e.wild, 'wild') || `<i>${t('Mecze: {n}', { n: fmt(e.games) })}</i>`}</span>
+              <span class="ol-rrow-best">${this._rankMatch(e.best, 'best') || this._rankMatch(e.wild, 'wild')}</span>
             </span>
             ${this._formHtml(e)}
-            <span class="ol-rrow-wdl">${this._wdlHtml(e)}</span>
+            <span class="ol-rrow-wdl"><span>${this._wdlHtml(e)}</span><i>${t('Mecze: {n}', { n: fmt(e.games) })}</i></span>
             <span class="ol-rrow-goals">${e.gf || e.ga ? `${e.gf}:${e.ga}` : '—'}</span>
             <span class="ol-rrow-elo"><b>${e.elo}</b>${this._starsHtml(e.stars)}</span>
           </li>`
@@ -353,7 +353,7 @@ export class OnlineScreen {
             : ''
         }
         ${me ? `<p class="ol-rank-me">${icon('ball')}<span>${me}</span></p>` : ''}
-        <p class="ol-rank-note">${t('Elo z szybkich meczów, w rankingu po 5 meczach. Bilans, bramki i wyniki liczą się od 10 grudnia 2026.')}</p>
+        <p class="ol-rank-note">${t('Elo z szybkich meczów, w rankingu po 5 meczach. „Mecze” to wszystkie szybkie mecze gracza; bilans, bramki i wyniki liczą się od 10 grudnia 2026.')}</p>
       </section>`;
   }
 
