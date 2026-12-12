@@ -41,3 +41,8 @@ export BUBBLEWRAP_KEY_PASSWORD="$BUBBLEWRAP_KEYSTORE_PASSWORD"
 ```
 
 Każdy plik `.aab` wgrany do Google Play musi mieć wyższy `appVersionCode` niż poprzedni.
+
+`enableSiteSettingsShortcut` w `twa-manifest.json` musi zostać `true`. Przy `false` (wersja 1.0.0)
+aplikacja na Androidzie 17 zamyka się od razu po starcie: biblioteka androidbrowserhelper przy każdym
+uruchomieniu włącza albo wyłącza ekran `ManageDataLauncherActivity`, a bez niego w manifeście system
+rzuca `IllegalArgumentException: Component class … does not exist`.
