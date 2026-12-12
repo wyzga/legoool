@@ -16,6 +16,11 @@ import { t } from '../i18n.js';
 import { getTouchLayout, onTouchLayoutChange } from './touchLayout.js';
 
 const STICK_RADIUS = 60; // px, max knob travel
+// ZOOM NA iPHONIE: iOS Safari ignores touch-action / user-scalable for its pinch and double-tap zoom, and once the
+// page was zoomed in during play (touch-action: none) it could not be pinched back. While the layer is up the
+// gestures are stopped by hand, and a zoom that got in anyway is snapped back to 1 (ZOOM_RESET_MS apart at most).
+const DOUBLE_TAP_MS = 350;
+const ZOOM_RESET_MS = 600;
 const STICK_DEADZONE = 0.14; // fraction of the radius
 // Full speed from this fraction of the radius outwards: a thumb rarely sits exactly on the rim, and
 // anything short of it would run slower than a held arrow key
@@ -121,6 +126,28 @@ export class TouchControls {
     this._onBtnUp = this._handleBtnUp.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
     this._onTopClick = this._handleTopClick.bind(this);
+    // ZOOM NA iPHONIE (only while the layer is up: menus keep the browser's own zoom)
+    this._lastTouchEnd = 0;
+    this._zoomCheckAt = 0;
+    this._onGesture = (e) => {
+      if (this.visible) e.preventDefault();
+    };
+    this._onTouchMoveZoom = (e) => {
+      if (this.visible && e.touches && e.touches.length > 1) e.preventDefault(); // a pinch
+    };
+    this._onTouchEndZoom = (e) => {
+      if (!this.visible) return;
+      const now = e.timeStamp || performance.now();
+      // a double tap on the pitch / the pad's buttons (pointer events): no zoom. Real buttons and links keep their
+      // click (pause, camera, a sequence's buttons: touch-action manipulation already keeps them from zooming)
+      const tappable =
+        !e.target?.closest?.('[data-btn]') && e.target?.closest?.('button, a, input, select, textarea, [role="button"], [data-top]');
+      if (!tappable && now - this._lastTouchEnd < DOUBLE_TAP_MS && e.cancelable) e.preventDefault();
+      this._lastTouchEnd = now;
+    };
+    for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, this._onGesture, { passive: false });
+    document.addEventListener('touchmove', this._onTouchMoveZoom, { passive: false });
+    document.addEventListener('touchend', this._onTouchEndZoom, { passive: false });
 
     window.addEventListener('pointerdown', this._onWindowPointerDown, { capture: true, passive: true });
     this.zoneEl.addEventListener('pointerdown', this._onStickDown);
@@ -241,6 +268,7 @@ export class TouchControls {
     this.visible = visible;
     this.rootEl.classList.toggle('is-visible', visible);
     document.body.classList.toggle('tc-playing', visible);
+    if (visible) this._resetPageZoom();
     if (!visible) {
       this._releaseAll();
     } else {
@@ -287,6 +315,14 @@ export class TouchControls {
     this._syncBodyClass();
 
     this._refreshVisibility(state);
+    if (this.visible) {
+      const now = performance.now();
+      if (now >= this._zoomCheckAt) {
+        // (a zoom that does not give way after a few tries: only now and then, not a viewport swap every 0.6 s)
+        this._zoomCheckAt = now + ((this._zoomTries || 0) >= 3 ? 10000 : ZOOM_RESET_MS);
+        this._resetPageZoom();
+      }
+    }
 
     if (!state) {
       this._lastRedScore = null;
@@ -489,8 +525,31 @@ export class TouchControls {
     this.input?.clearTouch();
   }
 
+  /**
+   * ZOOM NA iPHONIE: the page zoomed in (visualViewport.scale > 1) -> back to 1. iOS has no API for it; a viewport
+   * with maximum-scale=1 clamps the zoom at once, and the original tag comes back a moment later (menus can zoom).
+   */
+  _resetPageZoom() {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (vv && !(vv.scale > 1.01)) this._zoomTries = 0;
+    if (!vv || !(vv.scale > 1.01) || this._zoomResetting) return;
+    this._zoomTries = (this._zoomTries || 0) + 1;
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (!meta) return;
+    const orig = meta.getAttribute('content') || '';
+    this._zoomResetting = true;
+    meta.setAttribute('content', `${orig.replace(/,? *maximum-scale=[^,]*/g, '')}, maximum-scale=1.0`);
+    setTimeout(() => {
+      meta.setAttribute('content', orig);
+      this._zoomResetting = false;
+    }, 400);
+  }
+
   dispose() {
     this._offLayout?.();
+    for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.removeEventListener(g, this._onGesture);
+    document.removeEventListener('touchmove', this._onTouchMoveZoom);
+    document.removeEventListener('touchend', this._onTouchEndZoom);
     this._releaseAll();
     window.removeEventListener('pointerdown', this._onWindowPointerDown, { capture: true });
     this.rootEl.remove();
