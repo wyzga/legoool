@@ -42,10 +42,10 @@ export function comebackInfo(id) {
     return {
       ...base,
       side: t('Dośrodkowanie Duarte, wolej Youana'),
-      desc: t('Frederico Duarte dośrodkowuje z prawej strony spod linii końcowej, a piłka spada do Élie Youana na skraju pola karnego. Bramkarz Koziołków stoi przy bliższym słupku. Uderz z woleja bardzo mocno, prosto pod poprzeczkę.'),
+      desc: t('Frederico Duarte dośrodkowuje z prawej strony spod linii końcowej, a piłka spada do Élie Youana w polu karnym. Youan stoi bokiem do bramki, bramkarz Koziołków przy bliższym słupku. Uderz z woleja, z półobrotu, bardzo mocno i prosto pod poprzeczkę.'),
       heroName: 'Élie Youan',
       heroGen: t('Youana'),
-      heroRole: t('wolej pod poprzeczkę'),
+      heroRole: t('wolej z półobrotu'),
       title: t('Jedno dośrodkowanie, jeden wolej'),
       tag: t('Akcja meczu'),
     };

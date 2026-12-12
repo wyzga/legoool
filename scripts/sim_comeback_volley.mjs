@@ -5,7 +5,8 @@
 //
 // Checks: the staging (0:0, the boards at 78:09, Duarte wide right by the byline, Youan outside the box, their
 // keeper on his line at the near post), the slow motion while the cross flies, the ball dropping to Youan at
-// volley height ~17 m out, then every direction x power: only the CENTRE with the high green power scores
+// volley height in the box ~12 m out, Youan side-on to the goal (the half-turn volley) and turned to the shot
+// after it, then every direction x power: only the CENTRE with the high green power scores
 // (1:0, the hero's goal, under the bar); left flies past the far post, right is saved, too weak / too early
 // held, too strong off the bar (centre / left) or over; no shot = late.
 import { readFileSync } from 'node:fs';
@@ -102,7 +103,13 @@ console.log(`KOZIOŁKI — ${getClub(sc.clubId).name}, ${sc.dateLabel}, ${sc.min
   const dj = Math.hypot(b.pos.x - you.pos.x, b.pos.z - you.pos.z);
   check(dj < 1.2, 'at Youan\'s foot', `${dj.toFixed(2)}`);
   const sd = depthFromGoal(b.pos.x);
-  check(metres(sd) > 15 && metres(sd) < 20, 'at the edge of the box', `${metres(sd).toFixed(1)} m`);
+  check(sd < PITCH.PENALTY_DEPTH && metres(sd) > 10 && metres(sd) < 14, 'in the box', `${metres(sd).toFixed(1)} m`);
+  const g = oppGoalX('red');
+  const offGoal = (p) => {
+    const gy = Math.atan2(g - p.pos.x, -p.pos.z);
+    return Math.abs(Math.atan2(Math.sin(p.yaw - gy), Math.cos(p.yaw - gy))) * 180 / Math.PI;
+  };
+  check(offGoal(you) > 75 && offGoal(you) < 125, 'Youan side-on to the goal (the half-turn)', `${offGoal(you).toFixed(0)}° off the goal`);
   let waitReal = 0;
   step(ctx, 60 * 8, () => {
     if (ctx.mode.lob.phase === 'wait') waitReal += DT;
@@ -129,12 +136,19 @@ function go(dir, hold, { early = false, screenLeft = false } = {}) {
   // in the pass: press after 0.4 s real (early) or wait for the ball at his foot
   let t = 0;
   // the flight: launch pace, apex, the bend (the widest gap to the straight line from the strike to the line)
-  const flight = { kmh: 0, apex: 0, bend: 0, path: [] };
+  const flight = { kmh: 0, apex: 0, bend: 0, path: [], turned: null };
+  let P0 = false;
   step(ctx, 60 * 12, () => {
     t += DT;
     const q = ctx.mode.lob;
     if (q.struck && q.phase === 'flight' && !q.resolved && e.ball.shotInFlight) {
       const b = e.ball;
+      if (flight.turned == null && q.turnYaw == null && P0) {
+        const you = e.players.find((p) => p.id === q.heroId);
+        const sy = Math.atan2(b.vel.x, b.vel.z);
+        flight.turned = Math.abs(Math.atan2(Math.sin(you.yaw - sy), Math.cos(you.yaw - sy))) * 180 / Math.PI;
+      }
+      P0 = true;
       if (!flight.path.length) flight.kmh = toKmh(Math.hypot(b.vel.x, b.vel.y, b.vel.z));
       flight.apex = Math.max(flight.apex, b.pos.y);
       flight.path.push({ x: b.pos.x, z: b.pos.z });
@@ -163,7 +177,7 @@ function go(dir, hold, { early = false, screenLeft = false } = {}) {
     for (const p of P) flight.bend = Math.max(flight.bend, Math.abs(((B.x - A.x) * (p.z - A.z) - (B.z - A.z) * (p.x - A.x)) / L));
   }
   const shot = ctx.events.find((x) => x.type === 'shot');
-  return { res: ctx.result, plan: ctx.mode.lob?.plan, bar, save, shot, fl: flight, events: ctx.events.map((x) => x.type) };
+  return { res: ctx.result, plan: ctx.mode.lob?.plan, bar, save, shot, fl: flight, turned: flight.turned, events: ctx.events.map((x) => x.type) };
 }
 
 // hold (real s) / CHARGE_SEC = the power: short < .40 < weak < .75 < IDEAL <= .90 < strong <= .97 < over
@@ -194,6 +208,7 @@ for (const [dir, hold, want, kind, opts] of CASES) {
     check(r.res?.heroGoal === true && r.res.score.red === 1 && r.res.score.blue === 0, '  1:0, the hero\'s goal');
     check(r.shot?.style === 'volley', '  a volley (the radar: Wolej)');
     check(r.fl.kmh > 95, '  a very hard hit', `${r.fl.kmh.toFixed(0)} km/h, apex ${r.fl.apex.toFixed(2)}`);
+    check(r.turned != null && r.turned < 10, '  turned round with the shot', `${r.turned?.toFixed(0)}° off its line`);
   }
   if (kind === 'bar') check(r.bar, '  off the bar');
 }

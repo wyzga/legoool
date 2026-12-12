@@ -19,11 +19,11 @@
 //            strike a pitch-level camera follows the bend (comebackShotCam.js).
 //   'koziolki' Koziołki Lublin (the fictional Motor of clubs.js), 28.11.2026, 79' (the clock 78:09), 0:0. Open
 //            play, the same QTE (kind 'lob', shot 'volley'): Frederico Duarte crosses from the right by the
-//            byline, the ball drops to Élie Youan at the edge of the box and he volleys it first time, hard and
-//            straight under the bar. The cross flies in slow motion; the green field sits high on the meter
-//            (a very hard hit). Only the centre with that power scores: their keeper stands at his near post
-//            (Youan's right: he saves it there), to the left the volley flies past the far post, harder still it
-//            smashes the bar, then over.
+//            byline, the ball drops to Élie Youan in the box, side-on to the goal, and he volleys it first time
+//            on the half-turn, hard and straight under the bar. The cross flies in slow motion; the green field
+//            sits high on the meter (a very hard hit). Only the centre with that power scores: their keeper
+//            stands at his near post (Youan's right: he saves it there), to the left the volley flies past the
+//            far post, harder still it clips the bar, then over.
 //
 // All: a clear night under the floodlights, Wisła attacking the goal on the RIGHT of the match camera
 // (the 2nd half's ends: red attacks −X while MATCH_CAMERA_SIDE = −1, scene/camera.js).
@@ -261,7 +261,7 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     squad: Object.freeze(['lubik', 'uryga', 'duda', 'duarte', 'rodado', 'youan']),
     difficulty: 'normal',
     weather: 'clear',
-    daytime: 'day', // a winter afternoon, snow by the touchlines
+    daytime: 'night', // a Saturday evening under the floodlights
     lob: Object.freeze({
       cross: Object.freeze({ y: 1.05, curve: -2.5 }), // in the air to Youan's volley height, curling away from goal
       setupSec: 0.5,
@@ -273,17 +273,19 @@ export const COMEBACK_SCENARIOS = Object.freeze([
       bands: Object.freeze({ short: 0.4, weak: 0.75, ideal: 0.9, strong: 0.97 }),
       red: Object.freeze({
         duarte: [6.6, -10.8], // on the right wing, running at the byline
-        youan: [15.6, 3.4], // outside the box, left of the D: drifting in for the cross
+        youan: [12.6, 3.4], // just outside the box, left of the D: running in for the cross
         rodado: [5.4, -2.2], // the near-post run
         uryga: [17.5, -5.5],
         duda: [21, 4.5],
       }),
       runs: Object.freeze({ rodado: Object.freeze([3.0, -2.6, 5.5]) }), // in towards the near post
-      trackerAfter: Object.freeze([12.2, 6.6]), // Youan's marker turns away from the volley
+      trackerAt: Object.freeze([1.6, 2.0]), // Youan's marker at his back, a step short (off the volley's lanes)
+      trackerAfter: Object.freeze([10.6, 6.4]), // ...turning away from the volley
       carry: [3.6, -11.6], // Duarte's last touch: the cross from here, by the byline...
-      meet: [12.0, 2.2], // ...to Youan's volley at the edge of the box, ~17.5 m out
+      meet: [8.4, 1.4], // ...to Youan's volley in the box, ~12.5 m out, on the half-turn
+      turnFrom: [9.4, -10], // side-on before the strike: facing the right touchline (the cross), back half to goal
       // theirs: on Duarte, two in the box, one tracking Youan (a step short), one on the near post
-      blue: Object.freeze([[5.0, -9.6], [6.2, 1.2], [4.4, -3.6], [13.6, 5.6], [9.0, -5.4]]),
+      blue: Object.freeze([[5.0, -9.6], [5.2, 6.4], [4.4, -3.6], [12.4, 5.4], [8.8, -5.0]]),
       keeper: [1.1, -1.4], // on his line at the near post (Youan's right)
     }),
   }),
@@ -1097,6 +1099,9 @@ export class ComebackMode {
       bands: L.bands ? { ...L.bands } : { short: LT.SHORT, weak: LT.WEAK, ideal: LT.IDEAL, strong: LT.STRONG },
       keeperPlane: L.keeperPlane ?? LT.KEEPER_PLANE,
       volley: sc.shot === 'volley',
+      // Koziołki: side-on to the goal until the strike (the half-turn volley), then turned to the shot
+      turnFrom: L.turnFrom ? this._lobAt(L.turnFrom[0], L.turnFrom[1]) : null,
+      turnYaw: null,
       // the QTE
       armed: false, // the shoot key let go once since the QTE opened
       holding: false,
@@ -1225,6 +1230,12 @@ export class ComebackMode {
     const q = this.lob;
     const e = this.engine;
     q.clock += simDt;
+    // too late: the whistle comes whatever the engine does meanwhile (a tackle on him, a restart)
+    if (q.phase === 'late') {
+      q.lateT += simDt;
+      if (q.lateT >= LT.LATE_HOLD) this._whistle('late');
+      return;
+    }
     if (e.phase !== 'playing') {
       if (q.struck && !q.resolved) this._lobResolve();
       return;
@@ -1259,12 +1270,22 @@ export class ComebackMode {
         hero.vel.x = q.runDir.x * 5;
         hero.vel.z = q.runDir.z * 5;
         hero.speed = 5;
-        hero.yaw = yawFromDir(goal.x - hero.pos.x, goal.z - hero.pos.z, hero.yaw);
+        const f = q.turnFrom || goal;
+        hero.yaw = yawFromDir(f.x - hero.pos.x, f.z - hero.pos.z, hero.yaw);
         if (!(hero.kickTimer > 0)) hero.animState = 'run';
       }
       if (q.waitT >= LT.WAIT_MAX && !q.holding && !q.locked) this._lobLate();
     } else if (q.phase === 'flight') {
       q.flightT += simDt;
+      if (hero && q.turnYaw != null) {
+        // the half-turn: round to the shot through the strike (~0.12 game s)
+        const dy = Math.atan2(Math.sin(q.turnYaw - hero.yaw), Math.cos(q.turnYaw - hero.yaw));
+        const st = 14 * simDt;
+        if (Math.abs(dy) <= st) {
+          hero.yaw = q.turnYaw;
+          q.turnYaw = null;
+        } else hero.yaw += Math.sign(dy) * st;
+      }
       if (hero && !q.resolved) {
         if (hero.kickTimer > 0) hero.kickTimer = Math.max(0, hero.kickTimer - simDt);
         else this._moveTo(hero, hero.pos.x + attackDir('red') * 3, hero.pos.z, 3, simDt);
@@ -1281,9 +1302,6 @@ export class ComebackMode {
         const behind = (ball.pos.x - goal.x) * attackDir('red');
         if (behind > 0.3 || q.flightT >= LT.RESOLVE_MAX || (q.resolveAt != null && q.flightT >= q.resolveAt)) this._lobResolve();
       }
-    } else if (q.phase === 'late') {
-      q.lateT += simDt;
-      if (q.lateT >= LT.LATE_HOLD) this._whistle('late');
     }
   }
 
@@ -1295,7 +1313,9 @@ export class ComebackMode {
     const d = Math.hypot(q.foot.x - hero.pos.x, q.foot.z - hero.pos.z);
     const sp = Math.max(2.5, Math.min(8.5, d / left));
     const goal = { x: oppGoalX('red'), z: 0 };
-    this._moveTo(hero, q.foot.x, q.foot.z, sp, dt, { face: d < 1.2 ? { x: goal.x - hero.pos.x, z: goal.z - hero.pos.z } : null });
+    // Koziołki: the last strides side-on, opening up to the cross (the half-turn comes with the strike)
+    const f = q.turnFrom && d < 2.4 ? q.turnFrom : d < 1.2 ? goal : null;
+    this._moveTo(hero, q.foot.x, q.foot.z, sp, dt, { face: f ? { x: f.x - hero.pos.x, z: f.z - hero.pos.z } : null });
   }
 
   /** Mikulec's back-heel: back to Jeremy's run, paced to get there in PASS_SEC (the ground's rolling drag). */
@@ -1393,7 +1413,7 @@ export class ComebackMode {
     if (band === 'over') p = { kind: 'over', n: zn, y: H + 2.2, h: 30, curve: 0, topSpin: 0, keeper: 'beaten' };
     // too much: it smashes the bar (centre / left), or flies over
     else if (band === 'strong')
-      p = zone === 'right' ? { kind: 'over', n: zn, y: H + 1.2, h: 30, curve: 0, topSpin: 0, keeper: 'beaten' } : { kind: 'bar', n: zone === 'left' ? 2.2 : 0.6, y: H + 0.12, h: 30, curve: 0, topSpin: 0, keeper: 'beaten' };
+      p = zone === 'right' ? { kind: 'over', n: zn, y: H + 1.2, h: 30, curve: 0, topSpin: 0, keeper: 'beaten' } : { kind: 'bar', n: zone === 'left' ? 2.2 : 0.6, y: H + 0.24, h: 30, curve: 0, topSpin: 0, keeper: 'beaten' };
     // let go before the ball dropped to him: an air shot off his shin, the keeper gathers it
     else if (band === 'early') p = { kind: 'catch', n: zn * 0.3 - 0.5, y: 0.7, h: 12, curve: 0, topSpin: 0, keeper: 'catch' };
     else if (band === 'short') p = { kind: 'catch', n: zn * 0.3 - 0.6, y: 0.9, h: 13, curve: 0, topSpin: 0, keeper: 'catch' };
@@ -1433,7 +1453,13 @@ export class ComebackMode {
     hero.hasBall = false;
     hero.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     hero.animState = 'kick';
-    hero.yaw = yawFromDir(v.vx, v.vz, hero.yaw);
+    if (q.volley) {
+      hero.kickKind = 'volley'; // the volley animation (playerMesh KICKS)
+      hero.kickPower = Math.min(1, pw);
+    }
+    // the half-turn volley: he strikes it side-on and comes round with it (the flight phase); else squared up
+    if (q.turnFrom) q.turnYaw = yawFromDir(v.vx, v.vz, hero.yaw);
+    else hero.yaw = yawFromDir(v.vx, v.vz, hero.yaw);
     q.strikeAt = { x: hero.pos.x, z: hero.pos.z };
     launchBall(ball, hero, v.vx, v.vy, v.vz, {
       isShot: true,
@@ -1474,6 +1500,8 @@ export class ComebackMode {
     e.ball.pickupCooldown = 0.2;
     this.hud?.qteResult?.({ late: true });
     this._lobResolve();
+    // ...but theirs stay put until the whistle (no tackle from behind on him, no penalty after "too late")
+    for (const p of e.players) if (p.team === 'blue') p.scripted = true;
   }
 
   /** The shot is settled (held, pushed out, in, off the bar, out): the engine has everybody again. */
@@ -1536,7 +1564,8 @@ export class ComebackMode {
         sp = hit ? 5 : 2.4;
       } else if (role === 'tracker') {
         const after = this.scenario.lob.trackerAfter || [9, 1.5]; // (out of the volley's lane)
-        tgt = hit ? this._lobAt(after[0], after[1]) : this._lobAt(m[0] - 0.8, m[1] + 2.4); // closes Jeremy down, a step short
+        const at = this.scenario.lob.trackerAt || [-0.8, 2.4]; // (from the meeting point)
+        tgt = hit ? this._lobAt(after[0], after[1]) : this._lobAt(m[0] + at[0], m[1] + at[1]); // closes the hero down, a step short
         sp = hit ? 5 : 5.2;
       } else if (role === 'wide') {
         tgt = hit ? this._lobAt(12, -4) : this._lobAt(h[0] - 2.5, h[1] + 1.5);

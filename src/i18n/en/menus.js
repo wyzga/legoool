@@ -472,9 +472,9 @@ export default {
   'Reymonta, dzień': 'Reymonta, day',
   // the volley (Koziołki Lublin, 79')
   'Dośrodkowanie Duarte, wolej Youana': 'Duarte’s cross, Youan’s volley',
-  'Frederico Duarte dośrodkowuje z prawej strony spod linii końcowej, a piłka spada do Élie Youana na skraju pola karnego. Bramkarz Koziołków stoi przy bliższym słupku. Uderz z woleja bardzo mocno, prosto pod poprzeczkę.':
-    'Frederico Duarte crosses from the right by the byline and the ball drops to Élie Youan at the edge of the box. The Koziołki keeper stands at his near post. Volley it very hard, straight under the bar.',
-  'wolej pod poprzeczkę': 'a volley under the bar',
+  'Frederico Duarte dośrodkowuje z prawej strony spod linii końcowej, a piłka spada do Élie Youana w polu karnym. Youan stoi bokiem do bramki, bramkarz Koziołków przy bliższym słupku. Uderz z woleja, z półobrotu, bardzo mocno i prosto pod poprzeczkę.':
+    'Frederico Duarte crosses from the right by the byline and the ball drops to Élie Youan in the box. Youan is side-on to the goal, the Koziołki keeper at his near post. Swivel and volley it very hard, straight under the bar.',
+  'wolej z półobrotu': 'a half-turn volley',
   'Jedno dośrodkowanie, jeden wolej': 'One cross, one volley',
   'Wolej minął słupek.': 'The volley flew past the post.',
   'Rywale strzelili gola w tej akcji.': 'They scored in this move.',
