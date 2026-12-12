@@ -1,0 +1,322 @@
+// O GRZE (about.html, served as gol.wislakrakow.com/about): the game's story page.
+//
+// This file is the page itself: entrances, the scroll-linked drift of the backdrop, the match clock in the top
+// bar, the trailer, the squad strip. The figures are drawn by src/about/stage.js (loaded after the first paint:
+// it brings three.js and the game's figure code); without WebGL the page stays complete, with portraits
+// (html.no-3d).
+import './about.css';
+
+const BASE = import.meta.env.BASE_URL;
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const reducedMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => reducedMQ.matches;
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+document.documentElement.classList.add('js');
+const verEl = $('#ver');
+if (verEl) verEl.textContent = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
+
+// ---------------------------------------------------------------------------------------------
+// Entrances: .reveal / .reveal-group get .in once they come on screen
+// ---------------------------------------------------------------------------------------------
+{
+  const io = new IntersectionObserver(
+    (records) => {
+      for (const rec of records) {
+        if (!rec.isIntersecting) continue;
+        rec.target.classList.add('in');
+        io.unobserve(rec.target);
+      }
+    },
+    { rootMargin: '0px 0px -12% 0px', threshold: 0.08 }
+  );
+  for (const el of $$('.reveal, .reveal-group')) io.observe(el);
+  for (const group of $$('.reveal-group')) [...group.children].forEach((child, i) => child.style.setProperty('--n', i));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scroll: the bar, the match clock, the drift fallback, the squad strip, the fan of cards
+// ---------------------------------------------------------------------------------------------
+const bar = $('#bar');
+const clockEl = $('#bb-clock');
+const scoreEl = $('#bb-score');
+const marquee = $('#marquee');
+const mqRows = $$('.mq-row');
+const fan = $('#fan');
+// Browsers without scroll-driven animations get the same drift from here (about.css: [style*='--par'])
+const nativeDrift = CSS.supports('(animation-timeline: view()) and (animation-range: entry)');
+const driftEls = nativeDrift ? [] : $$('[style*="--par"]').map((el) => ({ el, par: Number(el.style.getPropertyValue('--par')) || 0 }));
+let goals = 0;
+let scrollQueued = false;
+
+function onScroll() {
+  scrollQueued = false;
+  const y = window.scrollY;
+  const H = window.innerHeight;
+  const max = Math.max(1, document.documentElement.scrollHeight - H);
+  bar.classList.toggle('is-stuck', y > 40);
+
+  // the match clock: the page is one match, 0' at the top, added time at the last call to play
+  const p = clamp01(y / max);
+  const minute = Math.round(p * 93);
+  clockEl.textContent = minute > 90 ? `90+${minute - 90}'` : `${minute}'`;
+
+  if (!reduced()) {
+    for (const d of driftEls) {
+      const r = d.el.getBoundingClientRect();
+      // 0 when the element enters at the bottom, 1 when it has left at the top (its own drift taken out)
+      const cur = parseFloat(d.el.style.translate?.split(' ')[1]) || 0;
+      const prog = clamp01((H - (r.top - cur)) / (H + r.height));
+      d.el.style.translate = `0 ${((1 - 2 * prog) * d.par).toFixed(1)}px`;
+    }
+    if (marquee) {
+      const r = marquee.getBoundingClientRect();
+      if (r.bottom > -100 && r.top < H + 100) {
+        const prog = (H - r.top) / (H + r.height);
+        for (const row of mqRows) {
+          const dir = Number(row.dataset.dir) || 1;
+          const span = Math.max(0, row.scrollWidth - window.innerWidth);
+          row.style.transform = `translate3d(${(-(dir < 0 ? prog : 1 - prog) * span).toFixed(1)}px,0,0)`;
+        }
+      }
+    }
+    if (fan) {
+      const r = fan.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < H) fan.style.setProperty('--open', (0.2 + 1.0 * clamp01((H - r.top) / (H * 0.75))).toFixed(3));
+    }
+  }
+}
+function queueScroll() {
+  if (scrollQueued) return;
+  scrollQueued = true;
+  requestAnimationFrame(onScroll);
+}
+window.addEventListener('scroll', queueScroll, { passive: true });
+window.addEventListener('resize', queueScroll);
+onScroll();
+
+function addGoal() {
+  goals += 1;
+  scoreEl.textContent = `${goals}:0`;
+  scoreEl.classList.remove('pop');
+  void scoreEl.offsetWidth;
+  scoreEl.classList.add('pop');
+}
+
+// ---------------------------------------------------------------------------------------------
+// The trailer: nothing is downloaded before the click (the video has preload="none")
+// ---------------------------------------------------------------------------------------------
+{
+  const player = $('#player');
+  const video = $('#trailer');
+  const play = $('#play');
+  if (video && play) {
+    video.controls = false;
+    play.addEventListener('click', () => {
+      video.controls = true;
+      player.classList.add('is-playing');
+      video.play().catch(() => {});
+      video.focus({ preventScroll: true });
+    });
+    video.addEventListener('ended', () => {
+      player.classList.remove('is-playing');
+      video.controls = false;
+      video.load(); // back to the poster
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sounds: only after the visitor has clicked something, and only as an answer to a click
+// ---------------------------------------------------------------------------------------------
+const sounds = new Map();
+function playSound(name, volume = 0.6) {
+  try {
+    let a = sounds.get(name);
+    if (!a) {
+      a = new Audio(`${BASE}assets/audio/${name}.mp3`);
+      sounds.set(name, a);
+    }
+    a.currentTime = 0;
+    a.volume = volume;
+    a.play().catch(() => {});
+  } catch {
+    /* no sound */
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The squad: a strip of all 28 and five figures to click
+// ---------------------------------------------------------------------------------------------
+const LINEUP = [
+  { slug: 'letkiewicz', team: 'red', gk: true },
+  { slug: 'uryga', team: 'red' },
+  { slug: 'duda', team: 'blue' },
+  { slug: 'duarte', team: 'red' },
+  { slug: 'youan', team: 'blue' },
+];
+const POS_SHORT = { Bramkarze: 'BR', Obrońcy: 'OBR', Pomocnicy: 'POM', Napastnicy: 'NAP' };
+const asset = (path) => `${BASE}${String(path || '').replace(/^\.?\//, '')}`;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function buildSquad(roster) {
+  const lineup = $('#lineup');
+  const picks = [];
+  if (lineup) {
+    lineup.innerHTML = LINEUP.map((pick) => {
+      const p = roster.find((r) => r.slug === pick.slug);
+      if (!p) return '';
+      const kit = pick.gk ? 'pink' : pick.team;
+      const src = asset(pick.gk ? p.portraitGk || p.portraitRed : pick.team === 'blue' ? p.portraitBlue : p.portraitRed);
+      picks.push({ ...pick, player: p });
+      return `<div class="lu" data-slug="${esc(p.slug)}">
+        <div class="kv-card kv-${kit}"><div class="face"></div></div>
+        <img class="lu-fig" src="${esc(src)}" alt="${esc(p.display)}" width="240" height="300" loading="lazy" />
+        <div class="tag tag-${kit}"><span class="n">${esc(p.num)}</span><span class="nm">${esc(p.surname)}</span></div>
+      </div>`;
+    }).join('');
+  }
+  const chip = (p) =>
+    `<span class="mq"><img src="${esc(asset(p.portraitRed))}" alt="" width="44" height="55" loading="lazy" />${esc(p.surname)} <small>${esc(POS_SHORT[p.pos] || '')}</small> <em>${esc(p.ovr ?? '')}</em></span>`;
+  const half = Math.ceil(roster.length / 2);
+  if (mqRows[0]) mqRows[0].innerHTML = roster.slice(0, half).map(chip).join('');
+  if (mqRows[1]) mqRows[1].innerHTML = roster.slice(half).map(chip).join('');
+  queueScroll();
+  return picks;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The figures
+// ---------------------------------------------------------------------------------------------
+const meterFill = $('#meter-fill');
+const stars = $$('.stars i');
+const goal = $('#goal');
+const dragonSection = $('#smoczyca');
+let interacted = false;
+window.addEventListener('pointerdown', () => (interacted = true), { once: true, capture: true });
+window.addEventListener('keydown', () => (interacted = true), { once: true, capture: true });
+
+// ---- the white star in the hero: glows and leans toward the pointer, spins when clicked or when Rodado celebrates
+const star = $('#kv-star');
+function popStar() {
+  if (!star) return;
+  star.classList.remove('pop');
+  void star.offsetWidth;
+  star.classList.add('pop');
+}
+if (star) {
+  let raf = 0;
+  let lx = 0;
+  let ly = 0;
+  const react = () => {
+    raf = 0;
+    const r = star.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) return;
+    const dx = lx - (r.left + r.width / 2);
+    const dy = ly - (r.top + r.height / 2);
+    const near = clamp01(1 - Math.hypot(dx, dy) / (r.width * 2.8));
+    const pull = (v) => Math.max(-14, Math.min(14, v * 0.14)) * near;
+    star.style.setProperty('--near', near.toFixed(3));
+    star.style.setProperty('--mx', pull(dx).toFixed(1));
+    star.style.setProperty('--my', pull(dy).toFixed(1));
+    star.style.setProperty('--tilt', (pull(dx) * 1.2).toFixed(1));
+  };
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      lx = e.clientX;
+      ly = e.clientY;
+      if (!raf) raf = requestAnimationFrame(react);
+    },
+    { passive: true }
+  );
+  star.addEventListener('click', popStar);
+}
+
+const hooks = {
+  onCelebrate() {
+    popStar();
+  },
+  onCharge(c) {
+    if (meterFill) meterFill.style.scale = `${c.toFixed(3)} 1`;
+    stars.forEach((s, i) => s.classList.toggle('on', c >= (i + 1) / 3 - 0.02));
+  },
+  onKick(byClick) {
+    if (byClick && interacted) playSound('kick1', 0.7);
+  },
+  onGoal(byClick) {
+    addGoal();
+    if (goal) {
+      goal.classList.remove('hit');
+      void goal.offsetWidth;
+      goal.classList.add('hit');
+    }
+    if (byClick && interacted) playSound('cheer', 0.35);
+  },
+  onFire(on) {
+    dragonSection?.classList.toggle('is-fire', on);
+  },
+};
+
+async function startFigures() {
+  const canvas = document.createElement('canvas');
+  canvas.id = 'stage';
+  canvas.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(canvas);
+  let stage = null;
+  let squad = null;
+  try {
+    const { createStage } = await import('./stage.js');
+    stage = await createStage({ canvas, hooks });
+  } catch (err) {
+    console.info('[about] figures off:', err?.message || err);
+  }
+  if (!stage) {
+    canvas.remove();
+    document.documentElement.classList.add('no-3d');
+    try {
+      const res = await fetch(`${BASE}assets/roster.json`);
+      if (res.ok) buildSquad(await res.json());
+    } catch {
+      /* the strip stays empty */
+    }
+    return;
+  }
+
+  // a click on a figure's box
+  for (const slot of $$('.fig-slot')) {
+    $('.fig-hit', slot)?.addEventListener('click', () => stage.poke(slot.dataset.slot));
+  }
+  star?.addEventListener('click', () => stage.poke('hero')); // the star spins, Rodado answers with a celebration
+  $('#dragon-hit')?.addEventListener('click', () => {
+    if (stage.roar() && !reduced()) playSound('dragon_roar', 0.8);
+  });
+  window.addEventListener('pointermove', (e) => stage.pointer(e.clientX, e.clientY), { passive: true });
+
+  // the five in the squad section: the menu's live figures (click = a celebration), portraits where they are off
+  squad = buildSquad(stage.roster);
+  try {
+    const { initLiveMinifigs, mountLiveMinifig } = await import('../ui/liveMinifig.js');
+    if (initLiveMinifigs({ factory: stage.factory, ballModel: stage.ballModel })) {
+      for (const pick of squad) {
+        const img = $(`.lu[data-slug="${pick.slug}"] img.lu-fig`);
+        if (!img) continue;
+        mountLiveMinifig(img, {
+          player: pick.player,
+          team: pick.team,
+          isGK: Boolean(pick.gk),
+          framing: 'full',
+          clickable: true,
+          label: `${pick.player.display}. Kliknij, żeby pokazał cieszynkę.`,
+        });
+      }
+    }
+  } catch (err) {
+    console.info('[about] squad figures off:', err?.message || err);
+  }
+}
+
+// after the first paint: the text and the layout never wait for three.js
+if (document.readyState === 'complete') startFigures();
+else window.addEventListener('load', startFigures, { once: true });

@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d1838" />
+    <title>O grze · HEJ WISŁA GOOOL!</title>
+    <meta name="description" content="HEJ WISŁA GOOOL! to gra piłkarska Wisły Kraków z klocków: nocny mecz 6 na 6 przy Reymonta, super moce, smoczyca, Twierdza Reymonta i gra online. Grasz w przeglądarce, bez instalowania." />
+    <link rel="canonical" href="https://gol.wislakrakow.com/about" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="HEJ WISŁA GOOOL!" />
+    <meta property="og:title" content="HEJ WISŁA GOOOL! – poznaj grę piłkarską Wisły Kraków z klocków" />
+    <meta property="og:description" content="Nocny mecz 6 na 6 przy Reymonta, super moce, smoczyca, Twierdza Reymonta i gra online 1 na 1. Zobacz zwiastun i zagraj w przeglądarce." />
+    <meta property="og:url" content="https://gol.wislakrakow.com/about" />
+    <meta property="og:locale" content="pl_PL" />
+    <meta property="og:image" content="https://gol.wislakrakow.com/hejwislagoool/assets/keyart/og-image.jpg?v=3" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // entrances start hidden only where this script ran (about.css: html.js .reveal)
+      document.documentElement.className = 'js';
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/assets/brand/wisla-crest.svg" />
+    <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
+    <!-- Archivo from our own server (no request to Google Fonts) -->
+    <link rel="stylesheet" href="/assets/fonts/archivo.css" />
+  </head>
+  <body>
+    <!-- O GRZE: the game's story page (src/about/aboutMain.js). One WebGL canvas over the page draws the game's own
+         figures (Ángel Rodado, the brick dragon) where the .fig-slot / .dragon-slot boxes are. -->
+    <a class="skip" href="#zwiastun">Przejdź do treści</a>
+
+    <header class="bar" id="bar">
+      <a class="bar-crest" href="./" aria-label="HEJ WISŁA GOOOL! – przejdź do gry">
+        <img src="/assets/brand/wisla-crest.svg" alt="Herb Wisły Kraków" width="1200" height="1706" />
+      </a>
+      <div class="bar-board" aria-hidden="true">
+        <span class="bb-clock" id="bb-clock">0'</span>
+        <span class="bb-team">WISŁA</span>
+        <span class="bb-score" id="bb-score">0:0</span>
+        <span class="bb-team bb-away">GOŚCIE</span>
+      </div>
+      <a class="btn btn-small" href="./">Zagraj</a>
+    </header>
+
+    <main>
+      <!-- ============ 0' : otwarcie ============ -->
+      <section class="hero" id="start">
+        <div class="bg-stripes" aria-hidden="true">
+          <i class="stripe s-w" style="--x: 78%; --y: 9%; --w: 260px; --par: 60"></i>
+          <i class="stripe s-r" style="--x: 82%; --y: 15%; --w: 300px; --par: 110"></i>
+          <i class="stripe s-b" style="--x: -4%; --y: 62%; --w: 220px; --par: 90"></i>
+          <i class="stripe s-r" style="--x: -4%; --y: 68%; --w: 170px; --par: 150"></i>
+          <i class="stripe s-w" style="--x: 60%; --y: 88%; --w: 320px; --par: 70"></i>
+        </div>
+        <div class="ghost" style="--par: 140" aria-hidden="true">R22</div>
+
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="kicker"><i></i><span>Oficjalna gra <em>Wisły Kraków</em></span></p>
+            <h1 class="display d-xl">
+              <span class="ln"><span>Zagraj</span></span>
+              <span class="ln"><span><b>przy</b></span></span>
+              <span class="ln"><span>Reymonta</span></span>
+            </h1>
+            <p class="lead">
+              Nocny mecz 6 na 6 na stadionie Wisły zbudowanym z klocków. Otwierasz stronę i grasz: na komputerze,
+              na telefonie albo z padem.
+            </p>
+            <div class="cta-row">
+              <a class="btn" href="./">Zagraj teraz</a>
+              <a class="btn btn-ghost" href="#zwiastun">Zobacz zwiastun</a>
+            </div>
+            <dl class="stats">
+              <div class="stat"><dt>28</dt><dd>piłkarzy Wisły w kadrze</dd></div>
+              <div class="stat"><dt>17</dt><dd>meczów w Twierdzy Reymonta</dd></div>
+              <div class="stat"><dt>32</dt><dd>karty do zdobycia golami</dd></div>
+            </dl>
+          </div>
+
+          <div class="kv" id="kv">
+            <div class="kv-card kv-red" style="--par: 40"><div class="face"></div></div>
+            <div class="kv-card kv-blue" style="--par: 90"><div class="face"></div></div>
+            <svg class="kv-arc" viewBox="0 0 560 320" aria-hidden="true">
+              <path id="kv-arc-path" d="M95 215 C 170 70, 350 10, 470 78" />
+              <path class="dots" d="M95 215 C 170 70, 350 10, 470 78" />
+              <g class="kv-ball">
+                <circle r="30" fill="#fff" stroke="#1b1b1b" stroke-width="2.5" />
+                <polygon points="0,-11 10.5,-3.4 6.5,8.9 -6.5,8.9 -10.5,-3.4" fill="#1b1b1b" />
+                <path d="M0 -11 L0 -28 M10.5 -3.4 L26 -9 M6.5 8.9 L16 23 M-6.5 8.9 L-16 23 M-10.5 -3.4 L-26 -9" stroke="#1b1b1b" stroke-width="2.5" />
+              </g>
+            </svg>
+            <button class="kv-star" id="kv-star" type="button" style="--par: 30" aria-label="Biała gwiazda. Kliknij, a Rodado się ucieszy.">
+              <svg viewBox="-60 -60 120 120" aria-hidden="true">
+                <polygon class="echo" points="0,-46 10.8,-14.9 43.7,-14.2 17.5,5.7 27,37.2 0,18.4 -27,37.2 -17.5,5.7 -43.7,-14.2 -10.8,-14.9" />
+                <polygon class="echo e2" points="0,-46 10.8,-14.9 43.7,-14.2 17.5,5.7 27,37.2 0,18.4 -27,37.2 -17.5,5.7 -43.7,-14.2 -10.8,-14.9" />
+                <polygon class="core" points="0,-46 10.8,-14.9 43.7,-14.2 17.5,5.7 27,37.2 0,18.4 -27,37.2 -17.5,5.7 -43.7,-14.2 -10.8,-14.9" />
+              </svg>
+            </button>
+            <div class="fig-slot" data-slot="hero" data-act="idle">
+              <img class="fig-fallback" src="/assets/portraits/red/27_9_rodado.webp" alt="" width="240" height="300" />
+              <button class="fig-hit" type="button" aria-label="Ángel Rodado. Kliknij, żeby się ucieszył."></button>
+            </div>
+            <div class="tag tag-hero"><span class="n">9</span><span class="nm">Rodado</span><span class="rl">Napastnik</span></div>
+            <p class="hint hint-hero"><span class="hint-dot"></span>Kliknij Rodado</p>
+          </div>
+        </div>
+        <a class="scroll-cue" href="#zwiastun" aria-label="Przewiń do zwiastuna"><span></span></a>
+      </section>
+
+      <!-- ============ zwiastun ============ -->
+      <section class="trailer" id="zwiastun">
+        <div class="ghost ghost-left" style="--par: 120" aria-hidden="true">1:14</div>
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="kicker"><i></i><span>Zwiastun</span></p>
+            <h2 class="display d-l">74 sekundy <b>przy Reymonta</b></h2>
+          </div>
+          <div class="player reveal" id="player">
+            <video
+              id="trailer"
+              width="1280"
+              height="720"
+              preload="none"
+              playsinline
+              controls
+              loading="lazy"
+              poster="/about-media/trailer-poster.webp"
+              aria-label="Zwiastun gry HEJ WISŁA GOOOL!"
+            >
+              <source src="/about-media/trailer.mp4" type="video/mp4" />
+            </video>
+            <button class="play" id="play" type="button" aria-label="Odtwórz zwiastun">
+              <span class="play-ico" aria-hidden="true"></span>
+              <span class="play-txt">Odtwórz zwiastun</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ przed meczem: skład ============ -->
+      <section class="chapter squad" id="sklad">
+        <div class="ghost" style="--par: 160" aria-hidden="true">28</div>
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="kicker"><i></i><span>Przed meczem</span></p>
+            <h2 class="display d-l">Wybierz <b>swoją</b> szóstkę</h2>
+            <p class="lead">
+              W kadrze jest 28 piłkarzy Wisły. Każdy ma swoją figurkę, twarz, numer na plecach i oceny: szybkość,
+              strzał, podanie i obronę. Wystawiasz bramkarza i pięciu w polu, a jednemu zakładasz opaskę kapitana.
+            </p>
+          </div>
+
+          <div class="lineup" id="lineup" aria-label="Figurki piłkarzy. Kliknij figurkę, żeby pokazała cieszynkę."></div>
+          <p class="hint hint-center reveal"><span class="hint-dot"></span>Kliknij figurkę, a pokaże cieszynkę</p>
+        </div>
+
+        <div class="marquee" id="marquee" aria-hidden="true">
+          <div class="mq-row" data-dir="-1"></div>
+          <div class="mq-row" data-dir="1"></div>
+        </div>
+
+        <div class="wrap">
+          <ul class="minis reveal-group">
+            <li class="mini mini-red">
+              <div class="kv-card kv-red"><div class="face"></div></div>
+              <span class="mini-seal"><svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="25" r="18" /><path d="M22.5 40.5 17 58l8-3.5 4 6.5 2-15.5M41.5 40.5 47 58l-8-3.5-4 6.5-2-15.5" /><polygon class="st" points="32,13.5 34.8,21.1 42.9,21.4 36.6,26.5 38.8,34.3 32,29.8 25.2,34.3 27.4,26.5 21.1,21.4 29.2,21.1" /></svg></span>
+              <span class="chip">Cechy gwiazd</span>
+              <h3>Snajper, Drybler, Lider</h3>
+              <p>Najlepsi w strzale, dryblingu i podaniu dostają złotą plakietkę na karcie i grają po swojemu.</p>
+            </li>
+            <li class="mini mini-navy">
+              <div class="kv-card kv-navy"><div class="face"></div></div>
+              <span class="mini-seal"><svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><path d="M12 28A21 21 0 0 1 50 21M50 10.5V21H39.5M52 36A21 21 0 0 1 14 43M14 53.5V43h10.5" /><polygon class="st" points="32,21.5 34.6,28.4 42,28.8 36.2,33.4 38.2,40.5 32,36.4 25.8,40.5 27.8,33.4 22,28.8 29.4,28.4" /></svg></span>
+              <span class="chip">Przerwa</span>
+              <h3>Zmiany w składzie</h3>
+              <p>Po pierwszej połowie wymieniasz zmęczonych. Na ławce czeka cała kadra.</p>
+            </li>
+            <li class="mini mini-blue">
+              <div class="kv-card kv-blue"><div class="face"></div></div>
+              <span class="mini-seal"><svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4v7M11 11l5 5M53 11l-5 5M3 31h7M61 31h-7" /><path d="M13 50l3.5 3.5M49.5 55l3.5-3.5M31 58.5h2" /><polygon class="st" points="29.8,17.2 35.2,27.1 46.4,26 38.6,34.2 43.1,44.5 32.9,39.7 24.5,47.1 26,35.9 16.2,30.2 27.3,28.2" /></svg></span>
+              <span class="chip">Po golu</span>
+              <h3>Własne cieszynki</h3>
+              <p>Duarte robi salto, Rodado pstryka palcami, Božić sunie na kolanach. Wybierasz ją jednym przyciskiem.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============ 1' : mecz ============ -->
+      <section class="chapter match" id="mecz">
+        <div class="bg-stripes" aria-hidden="true">
+          <i class="stripe s-b" style="--x: 86%; --y: 6%; --w: 280px; --par: 80"></i>
+          <i class="stripe s-r" style="--x: -5%; --y: 40%; --w: 200px; --par: 130"></i>
+        </div>
+        <div class="ghost ghost-left" style="--par: 150" aria-hidden="true">1'</div>
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="kicker"><i></i><span>Pierwszy gwizdek</span></p>
+            <h2 class="display d-l">Stadion <b>żyje</b> razem z tobą</h2>
+            <p class="lead">
+              Trybuny śpiewają, kapo prowadzi doping, a na Młynie rozwija się oprawa. Zwody, odbiory i gole ładują
+              pasek kibiców. Pełny daje całej drużynie siedem sekund szybszego biegu.
+            </p>
+          </div>
+
+          <div class="shots">
+            <figure class="shot shot-wide tilt-l reveal" style="--par: 30">
+              <img src="/about-media/stadium.webp" alt="Stadion Wisły zbudowany z klocków, widok z góry" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Reymonta 22 z klocków</b>Stadion z okolicą: bloki, ulice i parkingi wokół płyty.</figcaption>
+            </figure>
+            <figure class="shot tilt-r reveal" style="--par: 70">
+              <img src="/about-media/tunnel.webp" alt="Piłkarze wychodzą z tunelu" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Wyjście z tunelu</b>Hymn, szaliki na trybunach i płachta z gwiazdą na kole środkowym.</figcaption>
+            </figure>
+            <figure class="shot tilt-l reveal" style="--par: 50">
+              <img src="/about-media/pitchcam.webp" alt="Kamera z murawy za plecami zawodnika" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Pięć kamer</b>Transmisja, Akcja, Taktyczna, Murawa i widok z góry jak w starych piłkarzykach.</figcaption>
+            </figure>
+            <figure class="shot tilt-r reveal" style="--par: 90">
+              <img src="/about-media/winter.webp" alt="Mecz w padającym śniegu" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Pogoda zmienia mecz</b>Deszcz, śnieg i mgła. Na mokrej murawie łatwo o poślizg, a stroje brudzą się z każdym wślizgiem.</figcaption>
+            </figure>
+            <figure class="shot tilt-l reveal" style="--par: 40">
+              <img src="/about-media/keeper.webp" alt="Bramkarz rzuca się do piłki" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Bramkarze z charakterem</b>Parada wynika z lotu piłki. W ostatnich sekundach bramkarz biegnie w pole karne rywala.</figcaption>
+            </figure>
+            <figure class="shot shot-wide tilt-r reveal" style="--par: 60">
+              <img src="/about-media/derby.webp" alt="Dwóch piłkarzy bark w bark przy piłce" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Walka o każdy metr</b>Zastawianie piłki, przepychanki i faule. Sędzia ma gwizdek, kartki, piankę do muru i VAR przy karnych.</figcaption>
+            </figure>
+          </div>
+
+          <ul class="ticker reveal" aria-label="Co jeszcze jest w meczu">
+            <li>Rzuty rożne i wolne</li>
+            <li>Karne z panenką</li>
+            <li>Złota bramka</li>
+            <li>Przywilej korzyści</li>
+            <li>Taktyka: pressing, kontra, autobus</li>
+            <li>Powtórki z kilku kamer</li>
+            <li>Klipy goli do wysłania znajomym</li>
+            <li>Statystyki i xG</li>
+            <li>Mecz w nocy albo w dzień</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============ 34' : super moce ============ -->
+      <section class="chapter powers" id="moce">
+        <div class="ghost" style="--par: 170" aria-hidden="true">34'</div>
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="kicker"><i></i><span>Super moce</span></p>
+            <h2 class="display d-l">Naładuj pasek. <b>Uderz.</b></h2>
+            <p class="lead">
+              Odbiory, przechwyty i czyste wślizgi dają gwiazdki. Trzy gwiazdki to super strzał, po którym
+              bramkarzowi odpadają klocki.
+            </p>
+          </div>
+
+          <div class="range" id="range">
+            <div class="range-fig">
+              <div class="kv-card kv-red"><div class="face"></div></div>
+              <div class="fig-slot" data-slot="shoot" data-act="shoot" data-enter="left" data-target="#goal">
+                <button class="fig-hit" type="button" aria-label="Ángel Rodado. Kliknij, żeby strzelił jeszcze raz."></button>
+              </div>
+              <div class="tag"><span class="n">9</span><span class="nm">Rodado</span><span class="rl">Strzał 93</span></div>
+            </div>
+            <div class="range-meter" aria-hidden="true">
+              <div class="stars"><i></i><i></i><i></i></div>
+              <div class="meter"><span id="meter-fill"></span></div>
+              <p class="meter-lbl">Super</p>
+            </div>
+            <div class="goal" id="goal">
+              <svg viewBox="0 0 420 260" aria-hidden="true">
+                <defs>
+                  <pattern id="net" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <path d="M0 0H18M0 0V18" stroke="rgba(255,255,255,.34)" stroke-width="1.6" fill="none" />
+                  </pattern>
+                </defs>
+                <rect class="net" x="22" y="26" width="376" height="214" fill="url(#net)" />
+                <path d="M14 248 V18 H406 V248" fill="none" stroke="#fff" stroke-width="14" stroke-linejoin="round" />
+                <path d="M0 250 H420" stroke="rgba(255,255,255,.35)" stroke-width="4" />
+              </svg>
+              <span class="goal-shout" id="goal-shout">Goool!</span>
+            </div>
+          </div>
+          <p class="hint hint-center"><span class="hint-dot"></span>Kliknij Rodado, a uderzy jeszcze raz</p>
+
+          <div class="shots shots-3">
+            <figure class="shot tilt-l reveal" style="--par: 40">
+              <img src="/about-media/supershot.webp" alt="Bramkarz rozpada się na klocki po super strzale" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Super strzał</b>Celownik ucieka poza bramkę, a ty go gonisz. Im dłużej celujesz, tym trudniej.</figcaption>
+            </figure>
+            <figure class="shot tilt-r reveal" style="--par: 80">
+              <img src="/about-media/scorpion.webp" alt="Strzał skorpionem w powietrzu" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Hiper strzał</b>Skorpion, przewrotka, nożyce albo wolej, gdy górna piłka spada pod bramką.</figcaption>
+            </figure>
+            <figure class="shot tilt-l reveal" style="--par: 55">
+              <img src="/about-media/legend.webp" alt="Legenda uderza piłkę, wokół lecą klocki murawy" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Legenda</b>Trzeci super strzał w meczu zamienia strzelca w Kazimierza Kmiecika. Rajd kończy atomowe uderzenie.</figcaption>
+            </figure>
+            <figure class="shot tilt-r reveal" style="--par: 35">
+              <img src="/about-media/sombrero.webp" alt="Piłka przerzucona nad głową rywala" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Zwody</b>Tęcza, elastico, ruletka i sombrero. Udany zwód dostaje zwolnione tempo z bocznej kamery.</figcaption>
+            </figure>
+            <figure class="shot tilt-l reveal" style="--par: 75">
+              <img src="/about-media/krakoska.webp" alt="Podanie między dwoma rywalami" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Krakoska piłka</b>Siedem podań z rzędu i trybuny krzyczą „Oleee!” przy każdym następnym.</figcaption>
+            </figure>
+            <figure class="shot tilt-r reveal" style="--par: 50">
+              <img src="/about-media/bicycle.webp" alt="Przewrotka w polu karnym" width="1120" height="504" loading="lazy" />
+              <figcaption><b>Z pierwszej piłki</b>Woleje, szczupaki i przewrotki, kiedy dośrodkowanie spada w pole karne.</figcaption>
+            </figure>
+          </div>
+
+          <ul class="ticker reveal" aria-label="Pozostałe super moce">
+            <li>Super odbiór</li>
+            <li>Super obrona</li>
+            <li>Super rzut wolny</li>
+            <li>Klepka</li>
+            <li>Złoty wolej</li>
+            <li>Idealny moment strzału</li>
+            <li>Sam na sam z bramkarzem</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============ 6:0 : smoczyca ============ -->
+      <section class="chapter dragon" id="smoczyca">
+        <div class="dragon-bg" style="--par: 60" aria-hidden="true"></div>
+        <div class="heat" aria-hidden="true"></div>
+        <div class="ghost" style="--par: 140" aria-hidden="true">6:0</div>
+        <div class="wrap dragon-grid">
+          <div class="dragon-copy">
+            <div class="sec-head reveal">
+              <p class="kicker"><i></i><span>Sześć do zera</span></p>
+              <h2 class="display d-l">Budzi się <b>smoczyca</b></h2>
+            </div>
+            <ol class="steps reveal-group">
+              <li><b>Strzel sześć goli i nie strać żadnego.</b> Kiedy rywal wznowi grę, a ty odbierzesz mu piłkę, mecz się zatrzyma.</li>
+              <li><b>Wciśnij „Aktywuj smoczycę”.</b> Klockowa smoczyca zeskakuje z dachu trybuny i ląduje na twojej połowie tak, że piłkarze podskakują.</li>
+              <li><b>Ogień czyści drogę do bramki.</b> Rywale i sędzia uciekają za linie boczne, a twój bramkarz biegnie przez całe boisko i strzela głową do pustej bramki.</li>
+            </ol>
+            <p class="note reveal">Raz na mecz, tylko w grze z komputerem.</p>
+          </div>
+          <div class="dragon-stage">
+            <div class="dragon-slot" id="dragon-slot">
+              <img class="dragon-fallback" src="/about-media/dragon-fire.webp" alt="" width="1120" height="504" loading="lazy" />
+              <button class="fig-hit" type="button" id="dragon-hit" aria-label="Smoczyca. Kliknij, żeby zionęła ogniem."></button>
+            </div>
+            <p class="hint hint-dragon"><span class="hint-dot"></span>Kliknij smoczycę</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ tryby ============ -->
+      <section class="chapter modes" id="tryby">
+        <div class="bg-stripes" aria-hidden="true">
+          <i class="stripe s-r" style="--x: 84%; --y: 4%; --w: 300px; --par: 100"></i>
+          <i class="stripe s-w" style="--x: 80%; --y: 9%; --w: 240px; --par: 60"></i>
+          <i class="stripe s-b" style="--x: -5%; --y: 70%; --w: 240px; --par: 120"></i>
+        </div>
+        <div class="ghost ghost-left" style="--par: 150" aria-hidden="true">90'</div>
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="kicker"><i></i><span>Po ostatnim gwizdku</span></p>
+            <h2 class="display d-l">Wybierz <b>swój</b> mecz</h2>
+            <p class="lead">Jeden mecz trwa kilka minut. Trybów wystarczy na cały sezon.</p>
+          </div>
+
+          <ul class="mode-grid reveal-group">
+            <li class="mode mode-red">
+              <span class="mode-big">1–4</span>
+              <span class="mode-cap">graczy na jednym ekranie</span>
+              <h3>Wiślacki mecz</h3>
+              <p>Czerwoni na niebieskich. Grasz sam, we dwóch pad na pad albo dwóch na dwóch z telefonami w roli padów.</p>
+            </li>
+            <li class="mode">
+              <span class="mode-big">17</span>
+              <span class="mode-cap">meczów u siebie</span>
+              <h3>Twierdza Reymonta</h3>
+              <p>Siedemnaście klubów w losowej kolejności i trzy poziomy trudności. Remisu nie ma, a jedna porażka kończy serię.</p>
+            </li>
+            <li class="mode">
+              <span class="mode-big">79'</span>
+              <span class="mode-cap">jedna akcja, jeden strzał</span>
+              <h3>Powroty na Reymonta</h3>
+              <p>Cztery końcówki do rozstrzygnięcia: rzut wolny w doliczonym czasie, strzał z 30 metrów albo wolej z półobrotu.</p>
+            </li>
+            <li class="mode">
+              <span class="mode-big">5</span>
+              <span class="mode-cap">ćwiczeń na Ośrodku</span>
+              <h3>Trening</h3>
+              <p>Rzuty wolne, Złoty wolej, Zwody 1 na 1, Król poprzeczki i Slalom. Klubowe boisko, słoneczne popołudnie.</p>
+            </li>
+            <li class="mode mode-blue">
+              <span class="mode-big">1 v 1</span>
+              <span class="mode-cap">ranking i TOP 20</span>
+              <h3>Gra online</h3>
+              <p>Szybki mecz z rywalem na twoim poziomie, prywatny pokój na kod i oglądanie meczu znajomych.</p>
+            </li>
+            <li class="mode">
+              <span class="mode-big">QR</span>
+              <span class="mode-cap">tabela i puchar</span>
+              <h3>Turniej znajomych</h3>
+              <p>Turniej dla paczki bez organizatora. W lokalach działa Strefa: skanujesz kod ze stolika i grasz o finał.</p>
+            </li>
+          </ul>
+
+          <div class="cards-row">
+            <div class="cards-copy reveal">
+              <p class="kicker"><i></i><span>Osiągnięcia</span></p>
+              <h3 class="display d-m">Wisła <b>Cards</b></h3>
+              <p class="lead">
+                Gole odkrywają paczki z kartami piłkarzy. Do zebrania są 32 karty, wśród nich złote. Album czeka w menu
+                pod kaflem z koroną.
+              </p>
+            </div>
+            <div class="fan" id="fan" aria-hidden="true">
+              <img class="fan-card" style="--i: -2" src="/assets/wislacards/cards/frederico-duarte.thumb.webp" alt="" loading="lazy" />
+              <img class="fan-card" style="--i: -1" src="/assets/wislacards/cards/alan-uryga.thumb.webp" alt="" loading="lazy" />
+              <img class="fan-card" style="--i: 0" src="/assets/wislacards/cards/angel-rodado.thumb.webp" alt="" loading="lazy" />
+              <img class="fan-card" style="--i: 1" src="/assets/wislacards/cards/golden-kacper-duda.thumb.webp" alt="" loading="lazy" />
+              <img class="fan-card" style="--i: 2" src="/assets/wislacards/cards/jeremy-guillemenot.thumb.webp" alt="" loading="lazy" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ sterowanie ============ -->
+      <section class="chapter howto" id="sterowanie">
+        <div class="ghost" style="--par: 150" aria-hidden="true">GRA</div>
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="kicker"><i></i><span>Bez instalowania</span></p>
+            <h2 class="display d-l">Graj na tym, co masz <b>pod ręką</b></h2>
+          </div>
+          <ul class="ways reveal-group">
+            <li class="way">
+              <svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><rect x="7" y="9" width="50" height="46" rx="9" /><rect x="13.5" y="12" width="37" height="34" rx="6" /><polygon class="st" points="32,18.5 34.6,25.4 42,25.8 36.2,30.4 38.2,37.5 32,33.4 25.8,37.5 27.8,30.4 22,25.8 29.4,25.4" /></svg>
+              <h3>Klawiatura</h3>
+              <p>Każdą akcję przypiszesz do własnego klawisza.</p>
+            </li>
+            <li class="way">
+              <svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 20h28c7 0 12 6 13 16l1 7c1 6-6 9-10 4l-5-7H19l-5 7c-4 5-11 2-10-4l1-7c1-10 6-16 13-16z" /><path d="M21 27v9M16.5 31.5h9" /><polygon class="st" points="44,23 46.1,28.6 52.1,28.9 47.4,32.6 49,38.4 44,35.1 39,38.4 40.6,32.6 35.9,28.9 41.9,28.6" /></svg>
+              <h3>Pad</h3>
+              <p>Xbox albo PlayStation, dwa układy przycisków do wyboru.</p>
+            </li>
+            <li class="way">
+              <svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><rect x="5" y="15" width="54" height="34" rx="8" /><circle cx="20" cy="32" r="7" /><circle cx="20" cy="32" r="1.4" /><polygon class="st" points="43,22.5 45.3,28.8 52,29.1 46.8,33.2 48.6,39.7 43,36 37.4,39.7 39.2,33.2 34,29.1 40.7,28.8" /></svg>
+              <h3>Telefon</h3>
+              <p>Dotyk w poziomie: pełne sterowanie albo proste, z krzyżakiem.</p>
+            </li>
+            <li class="way">
+              <svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><rect x="3" y="9" width="40" height="28" rx="4" /><path d="M14 47h18M23 37v10" /><rect x="47" y="24" width="14" height="29" rx="4" /><path d="M52 47.5h4" /><polygon class="st" points="23,14 25.2,19.9 31.6,20.2 26.6,24.2 28.3,30.3 23,26.8 17.7,30.3 19.4,24.2 14.4,20.2 20.8,19.9" /></svg>
+              <h3>Telefon jako pad</h3>
+              <p>Gra na dużym ekranie, a telefon po zeskanowaniu kodu QR staje się padem. Do czterech telefonów naraz.</p>
+            </li>
+            <li class="way">
+              <svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><rect x="5" y="5" width="38" height="38" rx="10" /><path d="M51 26v22M42.5 40l8.5 8.5 8.5-8.5M40 59h22" /><polygon class="st" points="24,13 26.7,20.3 34.5,20.6 28.4,25.4 30.5,32.9 24,28.6 17.5,32.9 19.6,25.4 13.5,20.6 21.3,20.3" /></svg>
+              <h3>Jak aplikacja</h3>
+              <p>Przycisk „Zainstaluj grę” dodaje ją do ekranu telefonu albo pulpitu.</p>
+            </li>
+            <li class="way">
+              <svg class="star-ico" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 8h34a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H25l-10 9v-9h-5a6 6 0 0 1-6-6V14a6 6 0 0 1 6-6z" /><path d="M55.5 22a6 6 0 0 1 4.500 5.800V45a6 6 0 0 1-6 6h-2v8l-9-8h-9" /><polygon class="st" points="27,14 29.5,20.6 36.5,20.9 31,25.3 32.9,32.1 27,28.2 21.1,32.1 23,25.3 17.5,20.9 24.5,20.6" /></svg>
+              <h3>Po polsku i po angielsku</h3>
+              <p>Język zmienisz jednym przełącznikiem w menu głównym.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ============ 90+3' : finał ============ -->
+      <section class="final" id="graj">
+        <div class="bg-stripes" aria-hidden="true">
+          <i class="stripe s-w" style="--x: 80%; --y: 12%; --w: 280px; --par: 70"></i>
+          <i class="stripe s-b" style="--x: -4%; --y: 30%; --w: 220px; --par: 110"></i>
+          <i class="stripe s-w" style="--x: -4%; --y: 78%; --w: 300px; --par: 60"></i>
+        </div>
+        <div class="ghost ghost-final" style="--par: 120" aria-hidden="true">90+3'</div>
+        <div class="wrap final-grid">
+          <div class="final-copy">
+            <p class="kicker kicker-light reveal"><i></i><span>Doliczony czas</span></p>
+            <h2 class="display d-xl reveal">
+              <span class="ln"><span>Twoja</span></span>
+              <span class="ln"><span>akcja</span></span>
+            </h2>
+            <p class="lead reveal">Bez zapisów i bez instalowania. Otwórz grę, wybierz szóstkę i wyjdź z tunelu.</p>
+            <div class="cta-row reveal">
+              <a class="btn btn-white" href="./">Zagraj teraz</a>
+            </div>
+          </div>
+          <div class="final-fig">
+            <div class="fig-slot" data-slot="final" data-act="celebrate" data-enter="right">
+              <button class="fig-hit" type="button" aria-label="Ángel Rodado. Kliknij, żeby pokazał kolejną cieszynkę."></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-grid">
+        <a class="foot-logo" href="./" aria-label="HEJ WISŁA GOOOL! – zagraj">
+          <img src="/assets/brand/logo-hej-wisla-gooool.svg" alt="HEJ WISŁA GOOOL!" width="1608" height="913" loading="lazy" />
+        </a>
+        <div class="foot-meta">
+          <p class="foot-url">gol.wislakrakow.com</p>
+          <ul class="foot-links">
+            <li><a href="./">Zagraj</a></li>
+            <li><a href="#zwiastun">Zwiastun</a></li>
+            <li><a href="https://wislakrakow.com/" rel="noopener">Wisła Kraków</a></li>
+          </ul>
+          <p class="foot-ver">Wersja <span id="ver"></span></p>
+        </div>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/about/aboutMain.js"></script>
+  </body>
+</html>
