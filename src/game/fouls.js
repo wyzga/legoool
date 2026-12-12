@@ -190,6 +190,7 @@ export function tackleFoulPicture(tackler, carrier, { distToBall, distToCarrier,
  */
 export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCarrier, wonBall, bodyHit }) {
   if (!tackler || !carrier || tackler.isGK || carrier.isGK) return null;
+  if (engine.mayhem) return null; // ROZWAŁKA: no referee, no fouls (mayhem.js)
   if (!wonBall && !bodyHit) return null;
   const pic = tackleFoulPicture(tackler, carrier, { distToBall, distToCarrier, bodyHit });
   const { fromBehind, lateBy, slide, speed } = pic;
@@ -223,6 +224,7 @@ const seriesMult = (tackler) => F.SERIES_MULT[Math.min(tackler.slideSeries || 0,
  */
 export function slideCutFoul(engine, tackler, passer) {
   if (!tackler || !passer || tackler.isGK || passer.isGK || tackler.team === passer.team) return null;
+  if (engine.mayhem) return null; // ROZWAŁKA: no fouls
   const d = Math.hypot(passer.pos.x - tackler.pos.x, passer.pos.z - tackler.pos.z);
   if (d > F.FOLLOW_DIST) return null;
   const pic = tackleFoulPicture(tackler, passer, { distToBall: 0, distToCarrier: d, bodyHit: false });

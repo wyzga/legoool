@@ -398,7 +398,7 @@ function collideGoalFramesAndNets(ball, prevX, prevZ, prevY, events) {
  * Steps 3D ball physics with sub-stepping for fast shots.
  * Returns { goalScored: 'red' | 'blue' | null, outOfBounds: { type, team, pos } | null, events: [] }
  */
-export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = {}) {
+export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cage = null } = {}) {
   const result = {
     goalScored: null,
     outOfBounds: null,
@@ -426,6 +426,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
     ball.topSpin = 0;
     ball.landCheck = 0;
     updateDribbleMagnetism(ball, owner, dt);
+    if (cage) cage(ball, ball.pos.x, ball.pos.y, ball.pos.z, dt, result.events);
   } else {
     // Sub-step free ball so screaming shots cannot tunnel through goalposts or nets
     const speed = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);
@@ -517,6 +518,8 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null } = 
 
       // Goalposts, crossbar & nets
       collideGoalFramesAndNets(ball, prevX, prevZ, prevY, result.events);
+      // ROZWAŁKA (mayhem.js mayhemCage): glass on the lines, a brick wall in each goal, scorched ground
+      if (cage) cage(ball, prevX, prevY, prevZ, subDt, result.events);
 
       // Keep stadium containment so out-of-bounds balls never fly into infinity
       const maxOuterX = PITCH.HALF_LENGTH + PITCH.GOAL_DEPTH + 3.0;

@@ -87,6 +87,8 @@ import { HalftimeBoard } from './ui/halftimeBoard.js';
 import { GoalClips, clipSharesFile } from './game/goalClips.js';
 import { HighlightReel } from './game/highlightReel.js';
 import { TrainingMode } from './game/trainingMode.js';
+import { MayhemFx } from './scene/mayhemFx.js';
+import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
 import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, otherComebackScenario, readComebackProgress, COMEBACK_IDS } from './game/comebackMode.js';
@@ -195,6 +197,9 @@ async function bootstrap() {
   let highlightReel = null; // SKRÓT MECZU: every taped goal of the match in one clip, at full time (game/highlightReel.js)
   let training = null; // TRENING: 60 s solo drills on the match engine (game/trainingMode.js), appMode 'training'
   let trainingHud = null;
+  // ROZWAŁKA (game/mayhem.js): a match without rules, a variant of the normal match (config.mayhem)
+  let mayhemFx = null; // the glass, the walls in the goals, crates, scorched turf, the dragon (scene/mayhemFx.js)
+  let mayhemHud = null; // walls and super-shot meters (ui/mayhemHud.js)
   // POWROTY NA REYMONTA: one free kick at 1:1 in added time (game/comebackMode.js); appModes 'comeback_menu' / 'comeback'
   let comeback = null;
   let comebackHud = null;
@@ -222,7 +227,7 @@ async function bootstrap() {
     return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb';
   };
   // the status page's counters (net/presence.js): which match, and how it ended (red = the human side)
-  const matchKind = (config) => (config?.mode === 'fortress' ? 'fortress' : config?.versus ? '2p' : 'cpu');
+  const matchKind = (config) => (config?.mayhem ? 'mayhem' : config?.mode === 'fortress' ? 'fortress' : config?.versus ? '2p' : 'cpu');
   const reportMatchEnd = () => {
     const sc = engine?.score;
     if (!sc || !lastMatchConfig) return;
@@ -593,10 +598,13 @@ async function bootstrap() {
       }
       // MECZ WE DWÓCH: the super powers, the rival's shots and the scuffle are one player's extras (off)
       const versus = Boolean(engine?.localVersus);
+      // ROZWAŁKA: its own powers instead of the match's (no films, no scuffle)
+      const mayhemOn = Boolean(engine?.mayhem);
+      if (mayhemOn) handleMayhemEvent(eventObj);
       // whose feedback: one player = red; two players = the team of the event (each has a pad)
       const mineTeam = (team) => (versus ? (team === 'blue' ? 'blue' : 'red') : 'red');
       const isMine = (team) => team === 'red' || (versus && team === 'blue');
-      if (!versus) {
+      if (!versus && !mayhemOn) {
         superShot?.handleEvent(eventObj); // SUPER stars for ball wins
         hyperShot?.handleEvent(eventObj); // HIPER: new ball flights, woodwork during its cinematic
         rivalShot?.handleEvent(eventObj); // blue SUPER stars (ball wins), keeper stars (our saves)
@@ -607,7 +615,7 @@ async function bootstrap() {
       foulCam?.handleEvent(eventObj); // slow-mo close-up + popped-off LEGO limb on fouls
       // a penalty foul may go to the VAR (then no scuffle: the restart is held for the review)
       const varTook = varReview?.handleEvent(eventObj);
-      if (!varTook && !versus) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
+      if (!varTook && !versus && !mayhemOn) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       matchTracker?.handleEvent(eventObj); // shot map, pass runs, the player of the match's title
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
@@ -1044,6 +1052,7 @@ async function bootstrap() {
       // MECZ WE DWÓCH: each team's controller on its own pad / phone (null = one player v the computer)
       engine.setLocalVersus(config.versus || null);
       document.body.classList.toggle('local-versus', Boolean(config.versus));
+      setMayhem(Boolean(config.mayhem));
       engine.startMatch({
         redSquad: config.redSquad,
         blueSquad: config.blueSquad,
@@ -1051,8 +1060,9 @@ async function bootstrap() {
         halfDurationSec: config.halfDurationSec,
         goldenGoal: Boolean(config.goldenGoal),
         shootout: Boolean(config.shootout),
-        halftimeSubs: true, // ZMIANY W PRZERWIE: the line-up board before the 2nd half
+        halftimeSubs: !config.mayhem, // ZMIANY W PRZERWIE: the line-up board before the 2nd half
         captains: config.captains || null, // OPASKA KAPITANA: the draft's C (captain.js)
+        mayhem: Boolean(config.mayhem), // ROZWAŁKA (game/mayhem.js)
       });
       presenceEvent('ms', { k: matchKind(config), df: config.difficulty?.id, hd: config.halfDurationSec });
       highlightReel?.reset();
@@ -1090,7 +1100,8 @@ async function bootstrap() {
       // Zmienna: the rematch starts in the evening's first weather again, with the same changes
       if (lastMatchConfig.weatherPlan?.changes?.length) applyWeather(lastMatchConfig);
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      if (!intro) {
+      // (ROZWAŁKA starts without the film)
+      if (!intro || lastMatchConfig.mayhem) {
         beginRematch();
         return;
       }
@@ -1148,6 +1159,7 @@ async function bootstrap() {
       matchTracker?.reset();
       closingTension?.reset();
       setPieceHud?.reset();
+      setMayhem(Boolean(lastMatchConfig?.mayhem));
       if (typeof engine.rematch === 'function') {
         engine.rematch();
       } else {
@@ -1158,8 +1170,97 @@ async function bootstrap() {
       matchHud.showToast(t('Rewanż'), 1500);
     };
 
+    // ---------------------------------------------------------------------------------------------
+    // ROZWAŁKA: a match without rules (game/mayhem.js). Straight from the menu, no draft and no film:
+    // the automatic squads (a keeper and three outfield players a side are used), the draft's last level,
+    // 2 × 2 minutes, golden goal on a draw, always at night in a drizzle.
+    // ---------------------------------------------------------------------------------------------
+    const setMayhem = (on) => {
+      mayhemFx?.setActive(on);
+      if (on) mayhemHud?.show();
+      else mayhemHud?.hide();
+      if (world) world.noReferee = on; // no referee, linesmen or medic (they read world.noReferee)
+      // a light drizzle: part of the way to the rain's look (the rules are the rain's: a slick pitch, slips.js)
+      if (on) world?.weather?.blend?.('clear', 'rain', 0.55);
+      document.body.classList.toggle('is-mayhem', on);
+    };
+
+    const startMayhem = () => {
+      const squads = pickAutoSquads(roster);
+      const settings = draftScreen?.getSettings?.() || {};
+      const config = {
+        mode: 'friendly',
+        mayhem: true,
+        redSquad: squads.red,
+        blueSquad: squads.blue,
+        difficulty: settings.difficulty || 'normal',
+        halfDurationSec: 120,
+        goldenGoal: true,
+        shootout: false,
+        weather: 'rain', // always a drizzly night under dimmed floodlights (setMayhem, scene/mayhemFx.js)
+        daytime: 'night',
+        versus: null,
+      };
+      lastMatchConfig = config;
+      fortressRecorded = false;
+      clearOpponentClub();
+      getLiveMinifigs()?.purgeUnused?.();
+      releaseKitTextures([]);
+      matchHud.setMatchContext(null);
+      audio?.unlock?.();
+      applyWeather(config);
+      menuMusic?.stop();
+      beginMatch(config);
+      setTimeout(() => appMode === 'match' && engine?.mayhem && matchHud?.showToast(t('Rozwałka: bez zasad, bez sędziego. Rozbij mur w bramce!'), 3200), 600);
+    };
+
+    // the mode's events: sounds, toasts for the human side's crates, the pad
+    const MAYHEM_TOASTS = {
+      bomb: t('Skrzynka: super strzał gotowy!'),
+      turbo: t('Skrzynka: turbo! Biegasz szybciej'),
+      frost: t('Skrzynka: mróz! Rywale stoją w lodzie'),
+      hammer: t('Skrzynka: młot! Klocki z muru rywali'),
+      mason: t('Skrzynka: murarz! Twój mur naprawiony'),
+    };
+    const MAYHEM_TOASTS_RIVAL = {
+      bomb: t('Rywale mają super strzał!'),
+      turbo: t('Rywale mają turbo!'),
+      frost: t('Mróz! Stoisz w lodzie'),
+      hammer: t('Młot rywali wali w twój mur!'),
+      mason: t('Rywale naprawili swój mur'),
+    };
+    const handleMayhemEvent = (evt) => {
+      mayhemFx?.handleEvent(evt);
+      mayhemHud?.handleEvent(evt);
+      switch (evt.type) {
+        case 'mayhem_pickup':
+          matchHud?.showToast((evt.team === 'red' ? MAYHEM_TOASTS : MAYHEM_TOASTS_RIVAL)[evt.kind] || '', 2200);
+          if (evt.team === 'red') engine?.rumble?.({ duration: 140, strong: 0.4, weak: 0.5 });
+          break;
+        case 'mayhem_dragon_land':
+          matchHud?.showToast(t('Smoczyca!'), 1600);
+          engine?.rumble?.({ duration: 320, strong: 0.9, weak: 0.6 });
+          break;
+        case 'mayhem_wall':
+          if (evt.bricks?.length) engine?.rumble?.({ duration: evt.super ? 260 : 90, strong: evt.super ? 0.9 : 0.35, weak: 0.3 });
+          break;
+        case 'mayhem_bolt':
+          matchHud?.showToast(t('Piorun!'), 1500);
+          engine?.rumble?.({ duration: 380, strong: 1, weak: 0.8 });
+          break;
+        case 'mayhem_super':
+          matchHud?.showToast(evt.team === 'red' ? t('Super strzał!') : t('Super strzał rywali!'), 1400);
+          break;
+        case 'mayhem_rebuild':
+          if (evt.all) matchHud?.showToast(evt.team === 'red' ? t('Twój mur stoi od nowa') : t('Mur rywali stoi od nowa'), 1800);
+          break;
+        default:
+      }
+    };
+
     // Leave a running / finished match for a menu screen (no result is stored here)
     const leaveMatch = () => {
+      setMayhem(false);
       closingTension?.reset();
       highlightReel?.cancel();
       replay?.cancel();
@@ -1780,6 +1881,7 @@ async function bootstrap() {
       onFriendly: openFriendlyDraft,
       onFortress: () => showFortress('hub'),
       onTraining: () => startTraining(),
+      onMayhem: () => startMayhem(),
       onComeback: () => openComebackPicker(),
       // STREFA: a phone that was in the Strefa this evening goes back there (net/venueDevice.js savedStrefa)
       onOnline: () => {
@@ -2045,6 +2147,28 @@ async function bootstrap() {
     });
     syncComebackMeta();
     comebackShotCam = new ComebackShotCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
+    mayhemHud = new MayhemHud();
+    mayhemFx = new MayhemFx(world, { getSfx: () => smoczyca?.sfx || superShot?.sfx || null });
+    // the mode's sounds: the match's own samples (game/audio.js), pitched to the event
+    mayhemFx.onSound = (kind, k = 0.6, big = false) => {
+      if (kind === 'glass') audio?.playShieldThud?.(Math.min(1, 0.35 + k / 40));
+      else if (kind === 'wall') {
+        audio?.playBrickCrunch?.(0.6 + 0.4 * k);
+        if (big) audio?.playShotImpact?.(1);
+      } else if (kind === 'wall_thud') audio?.playShieldThud?.(0.5);
+      else if (kind === 'rebuild') audio?.playGateChime?.(2);
+      else if (kind === 'pickup') audio?.playPerfectChime?.();
+      else if (kind === 'crate_land') audio?.playConeKnock?.(true);
+      else if (kind === 'land') audio?.playShotImpact?.(1);
+      else if (kind === 'knock') audio?.playBrickCrunch?.(0.7);
+      else if (kind === 'super') audio?.playShotImpact?.(1);
+      else if (kind === 'fire') audio?.playOoh?.({ volume: 0.6 });
+      else if (kind === 'rumble') audio?.playThunder?.(false);
+      else if (kind === 'thunder') {
+        audio?.playThunder?.(true);
+        audio?.playOoh?.({ delay: 0.25, volume: 0.7 });
+      }
+    };
     training = new TrainingMode({
       engine,
       world,
@@ -2700,6 +2824,11 @@ async function bootstrap() {
     menuMusic = new MenuMusic({ audio });
     menuMusic.start();
 
+    // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
+    if (new URLSearchParams(window.location.search).get('debug') === '1') {
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud };
+    }
+
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
       window.__fortress = {
@@ -3016,7 +3145,8 @@ async function bootstrap() {
         const fxDt = paused ? 0 : dt;
         // MECZ WE DWÓCH: super / hiper / the rival's shots, SUPER ODBIÓR, SMOCZYCA, the duels and the
         // scuffle are built for one player against the computer: off (the engine skips its hooks too)
-        const solo = !engine.localVersus;
+        // (ROZWAŁKA: the same, its own powers run in the engine without films)
+        const solo = !engine.localVersus && !engine.mayhem;
         const ssScale = superShot && solo ? superShot.preUpdate(dt) : 1;
         const hsScale = hyperShot && solo ? hyperShot.preUpdate(dt) : 1;
         const rsScale = rivalShot && solo ? rivalShot.preUpdate(dt) : 1;
@@ -3037,6 +3167,10 @@ async function bootstrap() {
         replay?.record(state, simDt);
         varReview?.record(state, simDt);
         matchStats?.update(state, simDt);
+        if (state.mayhem) {
+          mayhemFx?.update(state, fxDt);
+          mayhemHud?.update(state, 'red');
+        }
         if (solo) {
           superShot?.update(state, fxDt);
           hyperShot?.update(state, fxDt);

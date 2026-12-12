@@ -1,0 +1,243 @@
+/* ROZWAŁKA's HUD (ui/mayhemHud.js): each side's wall and SUPER STRZAŁ meter under the scoreboard, the crate
+   powers running, and the "super shot ready" line. */
+.mh-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 33; /* with the play cues: above the touch layer, under the full-screen layers */
+  display: none;
+  pointer-events: none;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+}
+.mh-layer.is-on.is-live {
+  display: block;
+}
+
+.mh-side {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 110px); /* under the scorebug and its event toast */
+  display: grid;
+  gap: 5px;
+  width: clamp(132px, 17vw, 210px);
+  padding: 8px 10px;
+  background: rgba(4, 12, 29, 0.86);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  color: #fff;
+}
+.mh-red {
+  left: calc(env(safe-area-inset-left, 0px) + 14px);
+  border-left: 4px solid var(--red, #c8102e);
+}
+.mh-blue {
+  right: calc(env(safe-area-inset-right, 0px) + 14px);
+  border-right: 4px solid var(--blue, #2563d9);
+}
+
+.mh-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 16px;
+}
+.mh-blue .mh-row {
+  flex-direction: row-reverse;
+}
+.mh-lab {
+  flex: none;
+  width: 30px;
+  color: var(--text-2, #b4c1d9);
+  font: italic 800 11px/1 var(--font, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.mh-blue .mh-lab {
+  text-align: right;
+}
+.mh-row b {
+  flex: none;
+  width: 20px;
+  font: 800 12px/1 var(--font, sans-serif);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.mh-blue .mh-row b {
+  text-align: left;
+}
+
+.mh-bar {
+  position: relative;
+  flex: 1;
+  height: 9px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.mh-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  transition: width 0.25s var(--ease-out, ease-out);
+}
+.mh-blue .mh-bar i {
+  inset: 0 0 0 auto;
+}
+/* the wall: bricks */
+.mh-wall .mh-bar i {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(4, 12, 29, 0.55) 9px 10px),
+    var(--red, #c8102e);
+}
+.mh-blue .mh-wall .mh-bar i {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(4, 12, 29, 0.55) 9px 10px),
+    var(--blue, #2563d9);
+}
+.mh-side.is-breached .mh-wall b {
+  color: var(--amber, #f5b833);
+}
+/* the super shot */
+.mh-star {
+  flex: none;
+  width: 30px;
+  display: flex;
+  justify-content: flex-start;
+}
+.mh-blue .mh-star {
+  justify-content: flex-end;
+}
+.mh-star svg,
+.mh-ready svg {
+  width: 15px;
+  height: 15px;
+  fill: rgba(255, 255, 255, 0.5);
+}
+.mh-super .mh-bar {
+  margin-inline-end: 27px; /* (lines up with the wall's bar: its number sits here) */
+}
+.mh-blue .mh-super .mh-bar {
+  margin-inline: 27px 0;
+}
+.mh-super .mh-bar i {
+  background: linear-gradient(90deg, #fff, var(--amber, #f5b833));
+}
+.mh-side.is-ready .mh-star svg {
+  fill: var(--amber, #f5b833);
+}
+.mh-side.is-ready .mh-super .mh-bar i {
+  background: var(--amber, #f5b833);
+  animation: mh-pulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes mh-pulse {
+  to {
+    filter: brightness(1.5);
+  }
+}
+.mh-side.is-hit {
+  animation: mh-hit 0.32s ease-out;
+}
+@keyframes mh-hit {
+  25% {
+    translate: -4px 0;
+  }
+  50% {
+    translate: 4px 0;
+  }
+  75% {
+    translate: -2px 0;
+  }
+}
+
+.mh-chips {
+  display: flex;
+  gap: 5px;
+  min-height: 0;
+}
+.mh-blue .mh-chips {
+  justify-content: flex-end;
+}
+.mh-chip {
+  display: none;
+  padding: 3px 7px;
+  font: italic 800 10.5px/1 var(--font, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #04121f;
+}
+.mh-chip.is-on {
+  display: inline-block;
+}
+.mh-turbo {
+  background: #2ee6a6;
+}
+.mh-frost {
+  background: #7fd4ff;
+}
+
+.mh-ready {
+  position: absolute;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 122px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px 7px 10px;
+  background: var(--amber, #f5b833);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  color: #1a1200;
+  font: italic 800 13px/1 var(--font, sans-serif);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -8px);
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+.mh-ready svg {
+  fill: #1a1200;
+}
+.mh-ready.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* a replay runs: its own badges sit here */
+body.replay-on .mh-layer {
+  display: none !important;
+}
+
+/* the match's own powers are off in the mode (main.js body.is-mayhem), so are their meters */
+body.is-mayhem .ss-stars,
+body.is-mayhem .st-shields,
+body.is-mayhem .kg-stars,
+body.is-mayhem .rs-meter {
+  display: none !important;
+}
+
+/* a phone held sideways: smaller, under the player's card (left) and the minimap (right), which sit in
+   the top corners there (styles.css max-height: 500px) */
+@media (max-height: 520px) {
+  .mh-side {
+    top: calc(env(safe-area-inset-top, 0px) + 112px);
+    width: clamp(110px, 16vw, 150px);
+    padding: 5px 7px;
+    gap: 3px;
+  }
+  .mh-bar {
+    height: 7px;
+  }
+  .mh-ready {
+    top: calc(env(safe-area-inset-top, 0px) + 60px);
+    padding: 5px 10px 5px 8px;
+    font-size: 11.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mh-side.is-ready .mh-super .mh-bar i,
+  .mh-side.is-hit {
+    animation: none;
+  }
+}
+
+/* the pause menu covers the pitch: the mode's meters would sit on top of it */
+body.match-paused .mh-layer {
+  display: none !important;
+}

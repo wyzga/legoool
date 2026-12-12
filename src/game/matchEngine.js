@@ -129,6 +129,7 @@ import {
   consumeSeatActions,
   seatKickoff,
 } from './seats.js';
+import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemSnapshot } from './mayhem.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -288,13 +289,20 @@ export class MatchEngine {
     this.fx = { shakeSeq: 0, shake: 0 };
     // Bramkarz w pole karne (keeperUp.js): { team, id, phase, ... } while a keeper is up the pitch
     this.keeperUp = null;
+    // ROZWAŁKA (mayhem.js): the mode's state while a match without rules is on, else null
+    this.mayhem = null;
+    this.mayhemOn = false;
 
     // Reusable AI action bridge
     this._aiActions = {
       groundPass: (passer, target, opts) => this._playPass('pass', passer, target, opts),
       throughPass: (passer, target, opts) => this._playPass('through', passer, target, opts),
       lobPass: (passer, target, opts) => this._playPass('lob', passer, target, opts),
-      shoot: (shooter, targetZ, power, opts) => this._executeShot(shooter, targetZ, power, opts),
+      shoot: (shooter, targetZ, power, opts) => {
+        // ROZWAŁKA: the computer's shots are spaced out and aimed at the wall's gaps (mayhem.js)
+        const z = this.mayhem ? mayhemAiShot(this, shooter) : targetZ;
+        if (z != null) this._executeShot(shooter, z, power, opts);
+      },
       tackle: (player, dx, dz, cd, kind) => this._executeTackle(player, dx, dz, cd, kind),
       clearBall: (player, dx, dz, opts) => this._executeClearance(player, dx, dz, opts),
       gkDive: (gk, high) =>
@@ -536,7 +544,7 @@ export class MatchEngine {
     });
   }
 
-  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null } = {}) {
+  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null, mayhem = false } = {}) {
     this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
     this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, 6) : [];
     // difficulty: a preset key ('easy' | 'normal' | 'hard') or a full tuning object (Twierdza Reymonta
@@ -594,6 +602,10 @@ export class MatchEngine {
       ...this._createTeamPlayers('red', this.redSquadData),
       ...this._createTeamPlayers('blue', this.blueSquadData),
     ];
+    // ROZWAŁKA (mayhem.js): 4 na 4 without keepers, the glass, the bricked-up goals, crates, SMOCZYCA
+    this.mayhemOn = Boolean(mayhem);
+    this.mayhem = null;
+    if (this.mayhemOn) beginMayhem(this);
     // OPASKA KAPITANA (captain.js): the chosen slots { red, blue } (none: Uryga / the best-rated outfielder)
     this.captainChoice = captains && typeof captains === 'object' ? { red: captains.red ?? null, blue: captains.blue ?? null } : null;
     initCaptains(this, this.captainChoice);
@@ -619,6 +631,7 @@ export class MatchEngine {
       shootout: this.shootoutEnabled,
       halftimeSubs: this.halftimeSubs,
       captains: this.captainChoice,
+      mayhem: this.mayhemOn,
     });
   }
 
@@ -1105,6 +1118,7 @@ export class MatchEngine {
       this._setControlled(fwd ? fwd.id : `${hTeam}_5`, hTeam);
     }
 
+    if (this.mayhem) mayhemOnKickoff(this); // ROZWAŁKA: the beaten wall is whole again
     this._emitEvent({ type: kickoffKind, half: this.half, team });
   }
 
@@ -2099,6 +2113,8 @@ export class MatchEngine {
     });
     // keepers read a deliberate curler a little late (ai.js readIncomingThreat curve read)
     this.ball.finesseSeq = finesse ? this.ball.shotSeq : -1;
+    // ROZWAŁKA: the team's super shot if its meter is full, else a little help onto a gap in the wall
+    if (this.mayhem) mayhemOnShot(this, shooter, { ai, chip, power: p });
 
     // Update match stats: shots & shots on target (full trajectory prediction incl. curl & dip)
     this.stats.shots[shooter.team] += 1;
@@ -2638,7 +2654,7 @@ export class MatchEngine {
         updateSweetSpot(ch, active, inp.isFinesseHeld?.()); // IDEALNY MOMENT STRZAŁU (shotSweetSpot.js)
 
         // Full charge near the box with a full SUPER meter -> the super shot takes over (human only)
-        if (ch.value >= 1 && inp.isShootHeld() && !this.localVersus && this.onFullCharge?.(active)) {
+        if (ch.value >= 1 && inp.isShootHeld() && !this.localVersus && !this.mayhem && this.onFullCharge?.(active)) {
           this._resetShotCharge(team);
           return;
         }
@@ -2794,7 +2810,7 @@ export class MatchEngine {
       // (a fresh press wins over a remembered one)
       const wantSlide = tacklePressed ? Boolean(actions.lobPressed) : track.tackle.slide;
       track.tackle = null;
-      if (owner && owner.team !== active.team && !this.localVersus && this.onSuperTackle?.(active, owner)) {
+      if (owner && owner.team !== active.team && !this.localVersus && !this.mayhem && this.onSuperTackle?.(active, owner)) {
         return;
       }
       let dirX = move.active ? move.x : Math.sin(active.yaw);
@@ -3521,6 +3537,7 @@ export class MatchEngine {
 
   _handleGoalScored(scoringTeam) {
     this.score[scoringTeam] += 1;
+    if (this.mayhem) mayhemOnGoal(this, scoringTeam);
     // PRZYWILEJ KORZYŚCI: the goal is the advantage played (its card is shown at this stoppage)
     if (this.advantage || this.pendingCards?.length) flushPendingCards(this);
     this.phase = 'goal';
@@ -4067,13 +4084,15 @@ export class MatchEngine {
     resolvePlayerCollisions(this.players);
     this._keepRivalsOffKeeper(dt);
     if (this.slipsEnabled) stepSlips(this, dt); // POŚLIZG (slips.js): offline, rain / snow
+    if (this.mayhem) stepMayhem(this, dt); // ROZWAŁKA: crates, SMOCZYCA, the super shot in flight (mayhem.js)
 
     // Step 3D ball physics (dribble magnetism or free 3D trajectory + posts + nets + OOB)
     if (this.setPieceLive) updateLiveSetPiece(this, dt);
     this._resolveGoalkeeperContacts(dt);
 
     const currentOwner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
-    const phys = stepBallPhysics(this.ball, dt, { checkRules: true, owner: currentOwner });
+    // (ROZWAŁKA: the glass cage and the walls in the goals bounce the ball, mayhem.js mayhemCage)
+    const phys = stepBallPhysics(this.ball, dt, { checkRules: true, owner: currentOwner, cage: this.mayhem ? this.mayhem.cage : null });
 
     for (const evt of phys.events) {
       if (evt.type === 'post') this._hitStop(FEEL_TUNING.HIT_STOP_POST);
@@ -4088,7 +4107,7 @@ export class MatchEngine {
     // a throw-in winding up holds the ball over the taker's head, behind the touchline he stands on: it is
     // in his hands, not out of play (it was read as out again and the same throw-in restarted forever)
     const throwInHeld = this.players.some((p) => p.kickWind?.deadBall && p.kickWind.kind === 'throwin');
-    if (phys.outOfBounds && !throwInHeld) {
+    if (phys.outOfBounds && !throwInHeld && !this.mayhem) {
       // PRZYWILEJ KORZYŚCI on: out of play brings the free kick back (a corner for the fouled side stands)
       if (this.advantage && advantageBallOut(this, phys.outOfBounds)) return;
       this._setupSetPiece(phys.outOfBounds);
@@ -4246,6 +4265,7 @@ export class MatchEngine {
       controlledId: this.controlledIds.red,
       controlledIds: { red: this.controlledIds.red, blue: this.controlledIds.blue },
       localVersus: this.localVersus, // MECZ WE DWÓCH: the camera keeps to the ball (no one player favoured)
+      mayhem: this.mayhem ? mayhemSnapshot(this) : null, // ROZWAŁKA: walls, meters, crates, scorched ground, SMOCZYCA
       passTargetIds: { red: this.passTargetIds.red, blue: this.passTargetIds.blue },
       switchHintIds: hintOn ? { red: hintFor('red'), blue: hintFor('blue') } : null,
       shotCharge: this._charge.red.value,

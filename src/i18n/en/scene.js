@@ -85,4 +85,10 @@ export default {
   'Pomiń intro': 'Skip intro',
   Spacja: 'Space',
   'dotknij ekranu': 'tap the screen',
+  // ROZWAŁKA's crates (scene/mayhemFx.js)
+  'SUPER STRZAŁ!': 'SUPER SHOT!',
+  'TURBO!': 'TURBO!',
+  'MRÓZ!': 'FROST!',
+  'MŁOT!': 'HAMMER!',
+  'MURARZ!': 'MASON!',
 };

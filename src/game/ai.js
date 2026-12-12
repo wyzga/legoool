@@ -237,7 +237,9 @@ export function movePlayerToward(
   const P = PACE_TUNING;
   const paceNorm = clamp((player.stats.pac - 60) / 35, 0, 1);
   const gkMult = player.isGK ? P.GK_SPEED_MULT : 1.0;
-  const counterBoost = (player.superCounterBoost > 0 ? 1.22 : 1.0) * (player.dopingBoost ? MOMENTUM_TUNING.SPEED_MULT : 1.0);
+  // (mayhemSpeed: ROZWAŁKA's turbo crate / scorched ground, mayhem.js)
+  const counterBoost =
+    (player.superCounterBoost > 0 ? 1.22 : 1.0) * (player.dopingBoost ? MOMENTUM_TUNING.SPEED_MULT : 1.0) * (player.mayhemSpeed || 1);
   const jogSpeed = (P.JOG_BASE + paceNorm * P.JOG_PACE) * speedMult * gkMult * counterBoost;
   const sprintSpeed = (P.SPRINT_BASE + paceNorm * P.SPRINT_PACE) * speedMult * gkMult * counterBoost;
   // Running with the ball is slower than without it (more so flat-out) so defenders can recover

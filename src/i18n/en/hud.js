@@ -412,4 +412,9 @@ export default {
     'Shield the ball (hold): back to the rival, harder to tackle, costs stamina; going in from behind is often a foul. On a pad a short click still changes the tactic',
   'Przytrzymaj {keys} przy piłce: stajesz plecami do rywala i trudniej Ci ją odebrać, ale tracisz kondycję. Kto wejdzie od tyłu, często fauluje.':
     'Hold {keys} on the ball: you turn your back to the rival and he finds it harder to take it, but it costs stamina. Whoever goes in from behind often fouls.',
+  // ROZWAŁKA's HUD (ui/mayhemHud.js)
+  Mur: 'Wall',
+  Turbo: 'Turbo',
+  'Mróz': 'Frost',
+  'Super strzał gotowy: strzelaj!': 'Super shot ready: shoot!',
 };

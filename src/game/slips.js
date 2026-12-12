@@ -36,6 +36,16 @@ export const SLIP_TUNING = Object.freeze({
 
 const S = SLIP_TUNING;
 
+// ROZWAŁKA (game/mayhem.js): the pitch is slick whatever the weather and the players go down all the time
+// (scripts/sim_mayhem.mjs counts them)
+export const MAYHEM_SLIP = Object.freeze({
+  CHANCE: 0.3, // per risky move
+  CONTROLLED_MULT: 0.6,
+  BURST_MULT: 0.3,
+  PLAYER_COOLDOWN_SEC: 5,
+  MATCH_GAP_SEC: 1.2,
+});
+
 /** 'rain' | 'snow' when the pitch is slippery now, else null. */
 export function slipSurface() {
   const k = WEATHER_RULES.kind;
@@ -61,7 +71,8 @@ function eligible(engine, p) {
 /** Per live-play frame (MatchEngine). */
 export function stepSlips(engine, dt) {
   if (!engine.slipsEnabled || dt <= 0) return;
-  const surface = slipSurface();
+  const mh = engine.mayhem ? MAYHEM_SLIP : null;
+  const surface = slipSurface() || (mh ? 'rain' : null);
   const live = engine.phase === 'playing' && !engine.setPiece && !engine.setPieceLive && !engine.windDown;
   const a = 1 - Math.exp(-dt / S.SMOOTH_SEC);
   const cosTurn = Math.cos((S.TURN_DEG * Math.PI) / 180);
@@ -90,9 +101,9 @@ export function stepSlips(engine, dt) {
     if (!turned && !stopped && !burst) continue;
     p._slipArm = S.RISK_REARM_SEC;
     if (p._slipCd > 0 || engine._slipGap > 0) continue;
-    let chance = S.CHANCE[surface] || 0;
-    if (engine.isControlledId?.(p.id)) chance *= S.CONTROLLED_MULT;
-    if (!turned && !stopped) chance *= S.BURST_MULT;
+    let chance = mh ? mh.CHANCE : S.CHANCE[surface] || 0;
+    if (engine.isControlledId?.(p.id)) chance *= (mh || S).CONTROLLED_MULT;
+    if (!turned && !stopped) chance *= (mh || S).BURST_MULT;
     if (Math.random() >= chance) continue;
     // the boots go the way he was going (a cut / stop) or the way he pushes off (a burst)
     const kind = turned ? 'cut' : stopped ? 'stop' : 'burst';
@@ -103,8 +114,9 @@ export function stepSlips(engine, dt) {
 
 function slip(engine, p, dx, dz, speed, surface, kind = 'cut') {
   const ball = engine.ball;
-  p._slipCd = S.PLAYER_COOLDOWN_SEC;
-  engine._slipGap = S.MATCH_GAP_SEC;
+  const T = engine.mayhem ? MAYHEM_SLIP : S;
+  p._slipCd = T.PLAYER_COOLDOWN_SEC;
+  engine._slipGap = T.MATCH_GAP_SEC;
   p.stunTimer = Math.max(p.stunTimer || 0, S.STUN_SEC);
   p.slipT = S.STUN_SEC; // the visual reads it with the stun: the slip pose, not a stumble
   p.vel.x = dx * speed * S.SLIDE_KEEP;

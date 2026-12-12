@@ -8,12 +8,14 @@
   const root = document.getElementById('stats');
   if (!root) return;
 
-  // categorical slots (validated for the dark surface #0a1f44: dataviz validate_palette, 5 slots pass)
+  // categorical slots (validated for the dark surface #0a1f44: dataviz validate_palette, 5 slots pass;
+  // the sixth, ROZWAŁKA's violet, was added by eye)
   const KINDS = [
     ['cpu', 'Z komputerem', '#338ced'],
     ['online', 'Online', '#e76624'],
     ['fortress', 'Twierdza', '#00a888'],
     ['2p', 'We dwóch', '#d28e05'],
+    ['mayhem', 'Rozwałka', '#9a7cf2'],
     ['training', 'Trening', '#e24d8b'],
   ];
   const SCREENS = {
@@ -21,7 +23,7 @@
     intro: 'Intro meczu',
     draft: 'Wybór składu',
     side_select: 'Wybór stron',
-    match: 'Mecz z komputerem / we dwóch',
+    match: 'Mecz z komputerem / we dwóch / Rozwałka',
     fortress: 'Twierdza (plansza)',
     training: 'Trening',
     online_lobby: 'Lobby online',
@@ -343,7 +345,7 @@
     const t = A.t || {};
     const totalTime = Object.values(t).reduce((a, v) => a + num(v), 0);
     const matchTime = num(t.match) + num(t.online_match);
-    const matchesAll = num(m.cpu) + num(m['2p']) + num(m.fortress) + num(m.online);
+    const matchesAll = num(m.cpu) + num(m['2p']) + num(m.fortress) + num(m.mayhem) + num(m.online);
     const endedSessions = (A.sh || []).reduce((a, v) => a + num(v), 0);
     const pLabel = period === 1 ? 'dziś' : period > 0 ? `w ${period} dni` : `od ${dayLabel(data.days[0]?.day, true)}`;
     const out = [];

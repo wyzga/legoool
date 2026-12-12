@@ -1,0 +1,88 @@
+// ROZWAŁKA's HUD (game/mayhem.js; read from the engine's snapshot state.mayhem every frame): for each side
+// how much of its wall still stands and its SUPER STRZAŁ meter, the crate powers running (turbo, frost), and
+// a line for the human side when its next shot is the super shot.
+import './mayhem.css';
+import { t } from '../i18n.js';
+
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6l3.1 6.9 7.5.8-5.6 5 1.6 7.4L12 17.9l-6.6 3.8 1.6-7.4-5.6-5 7.5-.8z"/></svg>';
+
+export class MayhemHud {
+  constructor() {
+    const layer = document.createElement('div');
+    layer.className = 'mh-layer';
+    const side = (team) => `
+      <div class="mh-side mh-${team}" data-mh="${team}">
+        <div class="mh-row mh-wall" title="${t('Mur')}">
+          <span class="mh-lab">${t('Mur')}</span>
+          <span class="mh-bar"><i data-mh="${team}-wall"></i></span>
+          <b data-mh="${team}-left">0</b>
+        </div>
+        <div class="mh-row mh-super" title="${t('Super strzał')}">
+          <span class="mh-star">${STAR}</span>
+          <span class="mh-bar"><i data-mh="${team}-meter"></i></span>
+        </div>
+        <div class="mh-chips">
+          <span class="mh-chip mh-turbo" data-mh="${team}-turbo">${t('Turbo')}</span>
+          <span class="mh-chip mh-frost" data-mh="${team}-frost">${t('Mróz')}</span>
+        </div>
+      </div>`;
+    layer.innerHTML = `${side('red')}${side('blue')}
+      <div class="mh-ready" data-mh="ready" role="status" aria-live="polite">${STAR}<span>${t('Super strzał gotowy: strzelaj!')}</span></div>`;
+    document.body.appendChild(layer);
+    this.layer = layer;
+    this.el = {};
+    layer.querySelectorAll('[data-mh]').forEach((n) => {
+      this.el[n.dataset.mh] = n;
+    });
+    this._shown = {};
+  }
+
+  show() {
+    this.layer.classList.add('is-on');
+  }
+
+  hide() {
+    this.layer.classList.remove('is-on');
+    this._shown = {};
+  }
+
+  _set(key, value, apply) {
+    if (this._shown[key] === value) return;
+    this._shown[key] = value;
+    apply(value);
+  }
+
+  /** Per frame. myTeam: the human side (its "ready" line). */
+  update(state, myTeam = 'red') {
+    const m = state?.mayhem;
+    const live = Boolean(m) && state.phase !== 'idle' && state.phase !== 'fulltime';
+    this.layer.classList.toggle('is-live', live);
+    if (!m) return;
+    for (const team of ['red', 'blue']) {
+      const left = m.left[team];
+      this._set(`${team}-left`, left, (v) => {
+        this.el[`${team}-left`].textContent = String(v);
+        this.el[`${team}-wall`].style.width = `${Math.round((v / m.total) * 100)}%`;
+        this.el[team].classList.toggle('is-breached', v < m.total * 0.7);
+      });
+      const pct = Math.round(Math.min(1, m.meter[team]) * 100);
+      this._set(`${team}-meter`, pct, (v) => {
+        this.el[`${team}-meter`].style.width = `${v}%`;
+        this.el[team].classList.toggle('is-ready', v >= 100);
+      });
+      this._set(`${team}-turbo`, m.turbo[team] > 0, (on) => this.el[`${team}-turbo`].classList.toggle('is-on', on));
+      this._set(`${team}-frost`, m.frost[team] > 0, (on) => this.el[`${team}-frost`].classList.toggle('is-on', on));
+    }
+    this._set('ready', live && state.phase === 'playing' && m.meter[myTeam] >= 1, (on) => this.el.ready.classList.toggle('is-on', on));
+  }
+
+  /** The engine's events: a wall that takes a hit shakes. */
+  handleEvent(evt) {
+    if (evt?.type !== 'mayhem_wall' || !evt.bricks?.length) return;
+    const el = this.el[evt.team];
+    if (!el) return;
+    el.classList.remove('is-hit');
+    void el.offsetWidth; // restart the CSS animation
+    el.classList.add('is-hit');
+  }
+}

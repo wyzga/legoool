@@ -1,0 +1,961 @@
+// ROZWAŁKA on the pitch (game/mayhem.js runs the rules; this only draws them, from the engine's snapshot
+// state.mayhem and its 'mayhem_*' events):
+//
+//   the cage     glass panes on the four lines (an opening for each goal), steel posts and a top rail, and a
+//                ripple where the ball hits the glass
+//   the walls    the bricked-up goal mouths (game/mayhem.js WALL_BRICKS): one instanced brick each; a brick
+//                knocked out is gone at once and flies off as small bricks (world.brickFx), a wall built
+//                again pops back in course by course
+//   the crates   a brick crate with its power's sign on it, dropped down a beam of light
+//   the scorch   charred turf plates on the pitch's stud grid where SMOCZYCA breathed fire
+//   SMOCZYCA     the intro's dragon (scene/dragon.js, the instance of scene/legendDragon.js), flown in,
+//                landed, breathing fire, gone
+//   frost        blocks of ice round the frozen side; the super shot's burning trail
+//
+// One group under world.matchGroup, shown only while a ROZWAŁKA match is on (setActive).
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { PITCH } from '../game/constants.js';
+import { MAYHEM as M, WALL_BRICKS } from '../game/mayhem.js';
+import { ownGoalX } from '../game/sides.js';
+import { legendDragonFor } from './legendDragon.js';
+import { makeDragonState } from './introShots.js';
+import { t } from '../i18n.js';
+
+const HL = PITCH.HALF_LENGTH;
+const HW = PITCH.HALF_WIDTH;
+const G = PITCH.GOAL_HALF_WIDTH;
+const GLASS_H = M.GLASS_HEIGHT;
+const DRAGON_SCALE = 0.58; // (the intro's dragon is ≈17 long: here ≈10)
+const DRAGON_GROUND_Y = 1.25; // her body's height over the grass when she sits
+const DIM_EXPOSURE = 0.6; // PRZYGASZONE ŚWIATŁA: the whole picture's exposure while the mode is on
+const BOLT_SEGS = 30; // PIORUN: the main channel + two forks (boxes)
+const BOLT_SEC = 0.42; // it is in the sky this long (struck twice: a flicker)
+const BOLT_TOP = 46;
+const SCORCH_CELL = 0.8; // the pitch's stud grid
+const SCORCH_CAP = 180;
+
+export const CRATE_LOOK = Object.freeze({
+  bomb: { color: 0xffc400, dark: '#8a5a00', label: t('SUPER STRZAŁ!') },
+  turbo: { color: 0x2ee6a6, dark: '#0b6b4c', label: t('TURBO!') },
+  frost: { color: 0x7fd4ff, dark: '#1c5f8f', label: t('MRÓZ!') },
+  hammer: { color: 0xff5a36, dark: '#8f2410', label: t('MŁOT!') },
+  mason: { color: 0xd9a066, dark: '#7a4a1e', label: t('MURARZ!') },
+});
+
+// the walls' bricks, by course: Wisła's red-white-blue, the rivals' blues
+const WALL_COLORS = {
+  red: [0xd9102e, 0xf4f5f7, 0x0a3c9c],
+  blue: [0x0340a8, 0x267dff, 0xe8eaee],
+};
+const WALL_BURST = {
+  red: [[0xd9102e, 0xd9102e, 0xf4f5f7, 0x0a3c9c]],
+  blue: [[0x0340a8, 0x267dff, 0xe8eaee]],
+};
+
+const smooth = (a, b, x) => {
+  const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+const lerp = (a, b, k) => a + (b - a) * k;
+
+/** A crate's face: planks in the power's colour with its sign in white. */
+function crateTexture(kind) {
+  const look = CRATE_LOOK[kind];
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const col = `#${look.color.toString(16).padStart(6, '0')}`;
+  g.fillStyle = col;
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = look.dark;
+  g.lineWidth = 10;
+  g.strokeRect(5, 5, 118, 118);
+  g.lineWidth = 3;
+  g.globalAlpha = 0.35;
+  for (const y of [44, 84]) {
+    g.beginPath();
+    g.moveTo(10, y);
+    g.lineTo(118, y);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  g.fillStyle = '#fff';
+  g.strokeStyle = look.dark;
+  g.lineWidth = 5;
+  g.lineJoin = 'round';
+  const path = (pts) => {
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+    g.stroke();
+    g.fill();
+  };
+  if (kind === 'bomb') {
+    // the white star
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 ? 17 : 42;
+      pts.push([64 + Math.cos(a) * r, 66 + Math.sin(a) * r]);
+    }
+    path(pts);
+  } else if (kind === 'turbo') {
+    path([[74, 18], [34, 72], [60, 72], [50, 112], [94, 54], [68, 54]]);
+  } else if (kind === 'frost') {
+    g.lineCap = 'round';
+    for (const w of [11, 6]) {
+      g.lineWidth = w;
+      g.strokeStyle = w > 8 ? look.dark : '#fff';
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI) / 3;
+        g.beginPath();
+        g.moveTo(64 - Math.cos(a) * 42, 64 - Math.sin(a) * 42);
+        g.lineTo(64 + Math.cos(a) * 42, 64 + Math.sin(a) * 42);
+        g.stroke();
+        for (const s of [-1, 1]) {
+          for (const b of [-0.6, 0.6]) {
+            const bx = 64 + Math.cos(a) * 28 * s;
+            const by = 64 + Math.sin(a) * 28 * s;
+            g.beginPath();
+            g.moveTo(bx, by);
+            g.lineTo(bx + Math.cos(a + b) * 13 * s, by + Math.sin(a + b) * 13 * s);
+            g.stroke();
+          }
+        }
+      }
+    }
+  } else if (kind === 'hammer') {
+    g.save();
+    g.translate(64, 64);
+    g.rotate(-0.6);
+    path([[-8, -14], [8, -14], [8, 50], [-8, 50]]);
+    path([[-36, -40], [36, -40], [36, -10], [-36, -10]]);
+    g.restore();
+  } else {
+    // mason: three bricks
+    path([[20, 70], [60, 70], [60, 98], [20, 98]]);
+    path([[66, 70], [108, 70], [108, 98], [66, 98]]);
+    path([[42, 36], [86, 36], [86, 64], [42, 64]]);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Faint diagonal streaks: the floodlights on the panes. */
+function glassTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(160, 210, 255, 0.055)';
+  g.fillRect(0, 0, 256, 128);
+  for (const [x, w, a] of [[30, 26, 0.1], [70, 8, 0.07], [150, 40, 0.06], [214, 10, 0.09]]) {
+    const gr = g.createLinearGradient(x, 0, x + w, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,0)');
+    gr.addColorStop(0.5, `rgba(255,255,255,${a})`);
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.save();
+    g.transform(1, 0, -0.55, 1, 60, 0);
+    g.fillRect(x, 0, w, 128);
+    g.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
+function glowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export class MayhemFx {
+  /**
+   * @param {import('./world.js').LegoNightWorld} world
+   * @param {object} [o]
+   * @param {() => object} [o.getSfx] SuperShotAudio, for her roar (scene/legendDragon.js playRoar)
+   */
+  constructor(world, { getSfx = null } = {}) {
+    this.world = world;
+    this.getSfx = getSfx;
+    this.group = new THREE.Group();
+    this.group.name = 'Mayhem';
+    this.group.visible = false;
+    world.matchGroup.add(this.group);
+    this.active = false;
+    this.time = 0;
+    this.owned = [];
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._s = new THREE.Vector3();
+    this._p = new THREE.Vector3();
+    this._c = new THREE.Color();
+    this._dragonState = makeDragonState();
+    this._legend = null;
+    this._dragonId = null;
+    this._buildCage();
+    this._buildWalls();
+    this._buildCrates();
+    this._buildScorch();
+    this._buildExtras();
+    this._buildBolt();
+  }
+
+  _own(...things) {
+    this.owned.push(...things);
+    return things[0];
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The cage
+  // ---------------------------------------------------------------------------------------------
+  _buildCage() {
+    const tex = this._own(glassTexture());
+    const glass = (repeat) => {
+      const t = tex.clone();
+      t.needsUpdate = true;
+      t.repeat.set(repeat, 1);
+      this._own(t);
+      return this._own(new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    };
+    const cage = new THREE.Group();
+    cage.name = 'MayhemCage';
+    // the long sides
+    const sideGeo = this._own(new THREE.PlaneGeometry(HL * 2, GLASS_H));
+    const sideMat = glass(6);
+    for (const s of [-1, 1]) {
+      const m = new THREE.Mesh(sideGeo, sideMat);
+      m.position.set(0, GLASS_H / 2, s * HW);
+      m.renderOrder = 4;
+      cage.add(m);
+    }
+    // the ends: a pane with the goal mouth cut out
+    const shape = new THREE.Shape();
+    shape.moveTo(-HW, 0);
+    shape.lineTo(HW, 0);
+    shape.lineTo(HW, GLASS_H);
+    shape.lineTo(-HW, GLASS_H);
+    shape.closePath();
+    const hole = new THREE.Path();
+    hole.moveTo(-G, 0);
+    hole.lineTo(-G, PITCH.GOAL_HEIGHT);
+    hole.lineTo(G, PITCH.GOAL_HEIGHT);
+    hole.lineTo(G, 0);
+    hole.closePath();
+    shape.holes.push(hole);
+    const endGeo = this._own(new THREE.ShapeGeometry(shape));
+    // (ShapeGeometry's uvs are the shape's own coordinates: bring them to 0..1 like the plane's)
+    const uv = endGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) + HW) / (HW * 2), uv.getY(i) / GLASS_H);
+    const endMat = glass(4);
+    for (const s of [-1, 1]) {
+      const m = new THREE.Mesh(endGeo, endMat);
+      m.rotation.y = Math.PI / 2;
+      m.position.set(s * HL, 0, 0);
+      m.renderOrder = 4;
+      cage.add(m);
+    }
+    // steel: a rail on top, posts every few steps
+    const steel = this._own(new THREE.MeshStandardMaterial({ color: 0xd7deea, roughness: 0.35, metalness: 0.7 }));
+    const railX = this._own(new THREE.BoxGeometry(HL * 2 + 0.3, 0.14, 0.14));
+    const railZ = this._own(new THREE.BoxGeometry(0.14, 0.14, HW * 2 + 0.3));
+    for (const s of [-1, 1]) {
+      const a = new THREE.Mesh(railX, steel);
+      a.position.set(0, GLASS_H, s * HW);
+      const b = new THREE.Mesh(railZ, steel);
+      b.position.set(s * HL, GLASS_H, 0);
+      cage.add(a, b);
+    }
+    const spots = [];
+    for (let x = -HL; x <= HL + 1e-3; x += 7.5) spots.push([x, -HW], [x, HW]);
+    for (const z of [-12.5, -6.2, 6.2, 12.5]) spots.push([-HL, z], [HL, z]);
+    const postGeo = this._own(new THREE.BoxGeometry(0.14, GLASS_H, 0.14));
+    const posts = new THREE.InstancedMesh(postGeo, steel, spots.length);
+    spots.forEach(([x, z], i) => posts.setMatrixAt(i, this._m.makeTranslation(x, GLASS_H / 2, z)));
+    posts.instanceMatrix.needsUpdate = true;
+    cage.add(posts);
+    this.group.add(cage);
+
+    // ripples where the ball hits the glass
+    const ringGeo = this._own(new THREE.RingGeometry(0.72, 1, 40));
+    this.ripples = [];
+    for (let i = 0; i < 6; i++) {
+      const mat = this._own(
+        new THREE.MeshBasicMaterial({ color: 0xcfeaff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false })
+      );
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 5;
+      this.group.add(mesh);
+      this.ripples.push({ mesh, t: 0, k: 1 });
+    }
+    this._ripple = 0;
+  }
+
+  _glassRipple(pos, n, speed) {
+    const r = this.ripples[this._ripple];
+    this._ripple = (this._ripple + 1) % this.ripples.length;
+    r.t = 0.0001;
+    r.k = Math.min(1, speed / 28);
+    r.mesh.position.set(pos.x - (n?.x || 0) * 0.03, Math.max(0.3, pos.y), pos.z - (n?.z || 0) * 0.03);
+    r.mesh.rotation.set(0, Math.abs(n?.x || 0) > 0.5 ? Math.PI / 2 : 0, 0);
+    r.mesh.visible = true;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The walls
+  // ---------------------------------------------------------------------------------------------
+  _buildWalls() {
+    const geo = this._own(new THREE.BoxGeometry(1, 1, 1));
+    this.walls = {};
+    for (const team of ['red', 'blue']) {
+      const mat = this._own(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.02 }));
+      const mesh = new THREE.InstancedMesh(geo, mat, WALL_BRICKS.length);
+      mesh.name = `MayhemWall_${team}`;
+      mesh.frustumCulled = false;
+      const cols = WALL_COLORS[team];
+      WALL_BRICKS.forEach((b, i) => {
+        // courses in the club's colours, the odd brick a shade off so the wall reads as bricks
+        this._c.setHex(cols[b.row % cols.length]);
+        if ((i * 7 + b.row) % 3 === 0) this._c.multiplyScalar(0.86);
+        mesh.setColorAt(i, this._c);
+      });
+      mesh.instanceColor.needsUpdate = true;
+      this.group.add(mesh);
+      this.walls[team] = {
+        mesh,
+        seq: -1,
+        side: 0,
+        scale: new Float32Array(WALL_BRICKS.length).fill(1), // each brick's drawn size 0..1
+        delay: new Float32Array(WALL_BRICKS.length), // a brick coming back waits this long
+        moving: true,
+      };
+    }
+  }
+
+  _layoutWall(team, wallState, dt) {
+    const w = this.walls[team];
+    const side = Math.sign(ownGoalX(team)) || 1;
+    let dirty = w.moving || side !== w.side;
+    w.side = side;
+    w.moving = false;
+    for (let i = 0; i < WALL_BRICKS.length; i++) {
+      const want = wallState[i] ? 1 : 0;
+      let s = w.scale[i];
+      if (want === 0 && s !== 0) {
+        s = 0; // knocked out: gone at once (the flying bricks take over)
+        dirty = true;
+      } else if (want === 1 && s < 1) {
+        if (w.delay[i] > 0) w.delay[i] -= dt;
+        else s = Math.min(1, s + dt * 6);
+        w.moving = true;
+        dirty = true;
+      }
+      w.scale[i] = s;
+    }
+    if (!dirty) return;
+    const gap = 0.03;
+    for (let i = 0; i < WALL_BRICKS.length; i++) {
+      const b = WALL_BRICKS[i];
+      const s = w.scale[i];
+      // (a brick coming back overshoots a little: it is pressed into place)
+      const pop = s <= 0 ? 0 : s < 1 ? s * (1.18 - 0.18 * s) : 1;
+      this._p.set(side * (HL + M.DEPTH / 2), b.cy, b.cz);
+      this._s.set(M.DEPTH * pop, (b.y1 - b.y0 - gap) * pop, (b.z1 - b.z0 - gap) * pop);
+      w.mesh.setMatrixAt(i, this._m.compose(this._p, this._q, this._s));
+    }
+    w.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Crates
+  // ---------------------------------------------------------------------------------------------
+  _buildCrates() {
+    const box = this._own(new THREE.BoxGeometry(1.15, 1.15, 1.15));
+    const beamGeo = this._own(new THREE.CylinderGeometry(0.85, 0.85, 1, 20, 1, true));
+    beamGeo.translate(0, 0.5, 0);
+    const ringGeo = this._own(new THREE.RingGeometry(1.15, 1.45, 36));
+    ringGeo.rotateX(-Math.PI / 2);
+    this.crateMats = {};
+    for (const kind of Object.keys(CRATE_LOOK)) {
+      const tex = this._own(crateTexture(kind));
+      this.crateMats[kind] = this._own(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22 }));
+    }
+    this.crates = [];
+    for (let i = 0; i < M.CRATE_MAX + 1; i++) {
+      const g = new THREE.Group();
+      const mesh = new THREE.Mesh(box, this.crateMats.bomb);
+      const beam = new THREE.Mesh(
+        beamGeo,
+        this._own(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }))
+      );
+      beam.scale.y = 16;
+      const ring = new THREE.Mesh(
+        ringGeo,
+        this._own(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
+      );
+      ring.position.y = 0.05;
+      g.add(mesh, beam, ring);
+      g.visible = false;
+      this.group.add(g);
+      this.crates.push({ g, mesh, beam, ring, id: null, landed: false });
+    }
+  }
+
+  _syncCrates(list) {
+    for (const slot of this.crates) if (slot.id != null && !list.some((c) => c.id === slot.id)) {
+      slot.id = null;
+      slot.g.visible = false;
+    }
+    for (const c of list) {
+      let slot = this.crates.find((s) => s.id === c.id);
+      if (!slot) {
+        slot = this.crates.find((s) => s.id == null);
+        if (!slot) continue;
+        slot.id = c.id;
+        slot.landed = false;
+        const look = CRATE_LOOK[c.kind] || CRATE_LOOK.bomb;
+        slot.mesh.material = this.crateMats[c.kind] || this.crateMats.bomb;
+        slot.beam.material.color.setHex(look.color);
+        slot.ring.material.color.setHex(look.color);
+        slot.g.position.set(c.x, 0, c.z);
+        slot.g.visible = true;
+      }
+      const u = Math.min(1, c.age / M.CRATE_FALL_SEC);
+      const landed = u >= 1;
+      const since = c.age - M.CRATE_FALL_SEC;
+      slot.mesh.position.y = landed ? 0.62 + Math.abs(Math.sin(since * 2.2)) * 0.16 * Math.exp(-since * 0.25) + 0.05 * Math.sin(this.time * 2.4) : 0.6 + M.CRATE_FALL_HEIGHT * (1 - u * u);
+      slot.mesh.rotation.y = landed ? this.time * 0.9 : this.time * 5;
+      slot.mesh.rotation.z = landed ? 0 : 0.3;
+      slot.beam.material.opacity = landed ? 0.07 + 0.03 * Math.sin(this.time * 5) : 0.16;
+      slot.ring.scale.setScalar(landed ? 1 + 0.08 * Math.sin(this.time * 5) : 0.4 + 0.6 * u);
+      // the last seconds: it blinks
+      const left = M.CRATE_FALL_SEC + M.CRATE_LIFE_SEC - c.age;
+      slot.mesh.visible = left > 3 || Math.sin(this.time * 18) > -0.2;
+      if (landed && !slot.landed) {
+        slot.landed = true;
+        this.world.brickFx?._ring?.(c.x, c.z, 2.2, (CRATE_LOOK[c.kind] || CRATE_LOOK.bomb).color, 0.5);
+        this.onSound?.('crate_land');
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Scorched turf
+  // ---------------------------------------------------------------------------------------------
+  _buildScorch() {
+    const plate = new THREE.BoxGeometry(SCORCH_CELL * 0.95, 0.08, SCORCH_CELL * 0.95);
+    plate.translate(0, 0.04, 0);
+    const stud = new THREE.CylinderGeometry(0.2, 0.2, 0.07, 10);
+    stud.translate(0, 0.115, 0);
+    const geo = this._own(mergeGeometries([plate, stud]));
+    plate.dispose();
+    stud.dispose();
+    const mat = this._own(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 }));
+    const glowTex = this._own(glowTexture());
+    const glowGeo = this._own(new THREE.PlaneGeometry(1, 1));
+    glowGeo.rotateX(-Math.PI / 2);
+    this.zones = [];
+    for (let i = 0; i < M.SCORCH_MAX; i++) {
+      const mesh = new THREE.InstancedMesh(geo, mat, SCORCH_CAP);
+      mesh.count = 0;
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      const glow = new THREE.Mesh(
+        glowGeo,
+        this._own(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xff6a1a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
+      );
+      glow.visible = false;
+      glow.renderOrder = 3;
+      this.group.add(mesh, glow);
+      this.zones.push({ mesh, glow, id: null, cells: [], from: { x: 0, z: 0 } });
+    }
+  }
+
+  _layScorch(slot, zone, from) {
+    slot.id = zone.id;
+    slot.cells = [];
+    slot.from = from || { x: zone.x, z: zone.z };
+    const n0 = Math.ceil(zone.r / SCORCH_CELL);
+    const gx0 = Math.round(zone.x / SCORCH_CELL);
+    const gz0 = Math.round(zone.z / SCORCH_CELL);
+    for (let ix = -n0; ix <= n0; ix++) {
+      for (let iz = -n0; iz <= n0; iz++) {
+        const x = (gx0 + ix) * SCORCH_CELL;
+        const z = (gz0 + iz) * SCORCH_CELL;
+        const d = Math.hypot(x - zone.x, z - zone.z);
+        if (d > zone.r || Math.abs(x) > HL - 0.4 || Math.abs(z) > HW - 0.4) continue;
+        const rim = d / zone.r;
+        if (Math.random() < Math.max(0, rim - 0.72) * 2.6) continue; // a ragged edge
+        if (slot.cells.length >= SCORCH_CAP) break;
+        const k = Math.random();
+        // charcoal in the middle, burnt brown at the rim (sRGB values: the stadium's lights lift them a lot)
+        this._c.setRGB(0.1 + k * 0.07 + rim * 0.12, 0.085 + k * 0.045 + rim * 0.1, 0.075 + k * 0.03 + rim * 0.03, THREE.SRGBColorSpace);
+        slot.mesh.setColorAt(slot.cells.length, this._c);
+        slot.cells.push({ x, z, at: Math.hypot(x - slot.from.x, z - slot.from.z) / 24 });
+      }
+    }
+    slot.mesh.count = slot.cells.length;
+    slot.mesh.visible = true;
+    if (slot.mesh.instanceColor) slot.mesh.instanceColor.needsUpdate = true;
+    slot.glow.position.set(zone.x, 0.14, zone.z);
+    slot.glow.scale.set(zone.r * 2.5, 1, zone.r * 2.5);
+    slot.glow.visible = true;
+    slot.settled = false;
+  }
+
+  _syncScorch(list) {
+    for (const slot of this.zones) if (slot.id != null && !list.some((z) => z.id === slot.id)) {
+      slot.id = null;
+      slot.mesh.visible = false;
+      slot.glow.visible = false;
+    }
+    for (const z of list) {
+      let slot = this.zones.find((s) => s.id === z.id);
+      if (!slot) {
+        slot = this.zones.find((s) => s.id == null);
+        if (!slot) continue;
+        this._layScorch(slot, z, this._fireFrom);
+      }
+      // embers for the first seconds, a last glimmer before it burns out
+      slot.glow.material.opacity = 0.75 * Math.exp(-z.age * 0.7) + 0.1 * smooth(3, 0, z.left) + 0.045 * (1 + Math.sin(this.time * 3 + z.id));
+      const sinking = z.left < 1.4;
+      if (slot.settled && !sinking) continue;
+      const sink = sinking ? (1 - z.left / 1.4) * 0.2 : 0;
+      let settled = true;
+      for (let i = 0; i < slot.cells.length; i++) {
+        const c = slot.cells[i];
+        const k = Math.min(1, Math.max(0, (z.age - c.at) * 7));
+        if (k < 1) settled = false;
+        this._p.set(c.x, 0.002 - sink, c.z);
+        this._s.set(k, k, k);
+        slot.mesh.setMatrixAt(i, this._m.compose(this._p, this._q, this._s));
+      }
+      slot.mesh.instanceMatrix.needsUpdate = true;
+      slot.settled = settled;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Ice blocks, the super shot's trail
+  // ---------------------------------------------------------------------------------------------
+  _buildExtras() {
+    const ice = this._own(new THREE.BoxGeometry(1.5, 2.7, 1.5));
+    ice.translate(0, 1.35, 0);
+    const iceMat = this._own(new THREE.MeshStandardMaterial({ color: 0xa8e0ff, transparent: true, opacity: 0.42, roughness: 0.08, metalness: 0.1, emissive: 0x2b7fc2, emissiveIntensity: 0.35, depthWrite: false }));
+    this.ice = [];
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(ice, iceMat);
+      m.visible = false;
+      m.renderOrder = 6;
+      this.group.add(m);
+      this.ice.push(m);
+    }
+    // trail: a ring buffer of points behind the ball
+    const N = 28;
+    this.trailN = N;
+    this.trailPos = new Float32Array(N * 3);
+    this.trailCol = new Float32Array(N * 3);
+    this.trailAge = new Float32Array(N).fill(9);
+    const tg = this._own(new THREE.BufferGeometry());
+    tg.setAttribute('position', new THREE.BufferAttribute(this.trailPos, 3));
+    tg.setAttribute('color', new THREE.BufferAttribute(this.trailCol, 3));
+    this.trail = new THREE.Points(
+      tg,
+      this._own(new THREE.PointsMaterial({ size: 2.1, map: this._own(glowTexture()), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false }))
+    );
+    this.trail.frustumCulled = false;
+    this.trail.visible = false;
+    this.trail.renderOrder = 7;
+    this.group.add(this.trail);
+    this._trailAt = 0;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // PIORUN: a jagged channel of bright boxes from the sky to the turf, a glow where it lands
+  // ---------------------------------------------------------------------------------------------
+  _buildBolt() {
+    const seg = this._own(new THREE.BoxGeometry(1, 1, 1));
+    const mat = this._own(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    mat.color.setRGB(2.6, 3.2, 4.6); // (over 1: the bloom picks it up)
+    this.bolt = new THREE.InstancedMesh(seg, mat, BOLT_SEGS);
+    this.bolt.count = 0;
+    this.bolt.visible = false;
+    this.bolt.frustumCulled = false;
+    this.bolt.renderOrder = 9;
+    const glowGeo = this._own(new THREE.PlaneGeometry(1, 1));
+    glowGeo.rotateX(-Math.PI / 2);
+    this.boltGlow = new THREE.Mesh(
+      glowGeo,
+      this._own(new THREE.MeshBasicMaterial({ map: this._own(glowTexture()), color: 0xa9d6ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
+    );
+    this.boltGlow.visible = false;
+    this.boltGlow.renderOrder = 4;
+    this.group.add(this.bolt, this.boltGlow);
+    this._bolt = null; // { t, x, z, drawn }
+    this._calm = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  }
+
+  /** A fresh path down to (x, z): the channel and two forks that die out in the air. */
+  _drawBolt(x, z) {
+    const up = this._s.set(0, 1, 0);
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    let n = 0;
+    const run = (x0, y0, z0, x1, y1, z1, steps, jag, thick) => {
+      a.set(x0, y0, z0);
+      for (let i = 1; i <= steps && n < BOLT_SEGS; i++) {
+        const k = i / steps;
+        const j = jag * (i === steps ? 0 : 1);
+        b.set(lerp(x0, x1, k) + (Math.random() * 2 - 1) * j, lerp(y0, y1, k), lerp(z0, z1, k) + (Math.random() * 2 - 1) * j);
+        dir.subVectors(b, a);
+        const len = dir.length() || 0.01;
+        this._q.setFromUnitVectors(up, dir.multiplyScalar(1 / len));
+        this._p.addVectors(a, b).multiplyScalar(0.5);
+        const th = thick * (1 - 0.35 * k);
+        this._m.compose(this._p, this._q, dir.set(th, len * 1.04, th));
+        this.bolt.setMatrixAt(n++, this._m);
+        if (steps > 6 && (i === 5 || i === 9) && n < BOLT_SEGS - 6) {
+          // a fork: off to the side and down, thinner
+          const fx = b.x + (Math.random() * 2 - 1) * 9;
+          const fz = b.z + (Math.random() * 2 - 1) * 9;
+          const keep = a.clone();
+          const from = b.clone();
+          run(from.x, from.y, from.z, fx, from.y - 9 - Math.random() * 5, fz, 5, 1.1, thick * 0.45);
+          a.copy(keep);
+          b.copy(from);
+        }
+        a.copy(b);
+      }
+    };
+    run(x + (Math.random() * 2 - 1) * 9, BOLT_TOP, z + (Math.random() * 2 - 1) * 9, x, 0.05, z, 16, 1.7, 0.3);
+    this.bolt.count = n;
+    this.bolt.instanceMatrix.needsUpdate = true;
+  }
+
+  _strike(pos) {
+    this._bolt = { t: 0, x: pos.x, z: pos.z, drawn: 0 };
+    this._drawBolt(pos.x, pos.z);
+    this._bolt.drawn = 1;
+    this.bolt.visible = true;
+    this.boltGlow.position.set(pos.x, 0.16, pos.z);
+    this.boltGlow.visible = true;
+  }
+
+  /** The bolt's frame; returns how much the whole picture lights up (0..1). */
+  _syncBolt(dt) {
+    const s = this._bolt;
+    if (!s) return this._rumble > 0 ? (this._rumble = Math.max(0, this._rumble - dt * 2.4)) * 0.3 : 0;
+    s.t += dt;
+    if (s.t >= BOLT_SEC) {
+      this._bolt = null;
+      this.bolt.visible = false;
+      this.boltGlow.visible = false;
+      return 0;
+    }
+    // struck twice: there, gone for a blink, there again by another path, fading
+    const gap = !this._calm && s.t > 0.08 && s.t < 0.13;
+    if (!this._calm && s.t >= 0.13 && s.drawn < 2) {
+      this._drawBolt(s.x, s.z);
+      s.drawn = 2;
+    }
+    const fade = 1 - smooth(0.2, BOLT_SEC, s.t);
+    this.bolt.visible = !gap;
+    this.bolt.material.opacity = fade;
+    const g = gap ? 0.25 : fade;
+    this.boltGlow.material.opacity = 0.9 * g;
+    this.boltGlow.scale.setScalar(16 + 10 * (1 - fade));
+    return this._calm ? 0 : g;
+  }
+
+  _syncTrail(on, ball, dt) {
+    let any = false;
+    if (on && ball?.pos) {
+      const i = this._trailAt;
+      this._trailAt = (i + 1) % this.trailN;
+      this.trailPos[i * 3] = ball.pos.x;
+      this.trailPos[i * 3 + 1] = ball.pos.y;
+      this.trailPos[i * 3 + 2] = ball.pos.z;
+      this.trailAge[i] = 0;
+    }
+    for (let i = 0; i < this.trailN; i++) {
+      this.trailAge[i] += dt;
+      const k = Math.max(0, 1 - this.trailAge[i] / 0.45);
+      if (k > 0) any = true;
+      this.trailCol[i * 3] = k;
+      this.trailCol[i * 3 + 1] = k * k * 0.55;
+      this.trailCol[i * 3 + 2] = k * k * k * 0.15;
+    }
+    this.trail.visible = any;
+    if (any) {
+      this.trail.geometry.attributes.position.needsUpdate = true;
+      this.trail.geometry.attributes.color.needsUpdate = true;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // SMOCZYCA
+  // ---------------------------------------------------------------------------------------------
+  _syncDragon(dr, dt) {
+    const legend = (this._legend ||= legendDragonFor(this.world));
+    const d = legend?.dragon;
+    if (!d) return;
+    const st = this._dragonState;
+    if (!dr) {
+      if (this._dragonId != null) {
+        this._dragonId = null;
+        st.visible = false;
+        d.update(dt, st, this.world.cameraController?.camera || null);
+      }
+      return;
+    }
+    if (this._dragonId !== dr.id) {
+      this._dragonId = dr.id;
+      d.pose.mode = ''; // snap into the first pose
+    }
+    const cam = this.world.cameraController?.camera || null;
+    const fx = Math.sin(dr.yaw);
+    const fz = Math.cos(dr.yaw);
+    st.visible = true;
+    st.scale = DRAGON_SCALE;
+    st.yaw = dr.yaw;
+    st.bank = 0;
+    st.phase = null;
+    st.glide = 0;
+    st.roar = 0;
+    st.fire = 0;
+    st.sweep = 0;
+    st.pitch = 0;
+    st.lift = 1.5;
+    if (dr.phase === 'in') {
+      // down out of the night, from behind where she will look
+      const u = Math.min(1, dr.t / M.DRAGON_IN_SEC);
+      const k = 1 - (1 - u) * (1 - u);
+      st.mode = 'fly';
+      st.pos.set(dr.x - fx * 30 * (1 - k), DRAGON_GROUND_Y + 30 * (1 - k) * (1 - k * 0.2), dr.z - fz * 30 * (1 - k));
+      st.pitch = lerp(0.5, -0.25, smooth(0.55, 1, u)); // a dive, then she flares
+      st.flapRate = lerp(1.2, 2.6, u);
+      st.flapAmp = 0.6;
+    } else if (dr.phase === 'sit') {
+      st.mode = 'perch';
+      st.pos.set(dr.x, DRAGON_GROUND_Y, dr.z);
+      st.flapRate = 1.1;
+      st.roar = smooth(0.1, M.DRAGON_SIT_SEC, dr.t);
+    } else if (dr.phase === 'fire') {
+      st.mode = 'perch';
+      st.pos.set(dr.x, DRAGON_GROUND_Y, dr.z);
+      st.flapRate = 1.3;
+      st.roar = 1;
+      st.fire = smooth(0, 0.18, dr.t) * smooth(M.DRAGON_FIRE_SEC, M.DRAGON_FIRE_SEC - 0.25, dr.t);
+      st.sweep = Math.sin(dr.t * 4.2) * 0.32;
+    } else {
+      const u = Math.min(1, dr.t / M.DRAGON_OUT_SEC);
+      st.mode = 'fly';
+      st.pos.set(dr.x + fx * 16 * u * u, DRAGON_GROUND_Y + 34 * u * u, dr.z + fz * 16 * u * u);
+      st.pitch = -0.45 * smooth(0, 0.5, u);
+      st.flapRate = 2.4;
+      st.flapAmp = 0.65;
+    }
+    d.update(dt, st, cam);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The match
+  // ---------------------------------------------------------------------------------------------
+  /** A ROZWAŁKA match starts / is over: show or clear everything. */
+  setActive(on) {
+    this.active = Boolean(on);
+    this.group.visible = this.active;
+    // the floodlights turned down: fire, crates and the super shot's trail stand out against the dark
+    const renderer = this.world.renderer;
+    if (renderer) {
+      if (this._exposure == null) this._exposure = renderer.toneMappingExposure;
+      renderer.toneMappingExposure = this._exposure * (this.active ? DIM_EXPOSURE : 1);
+    }
+    for (const w of Object.values(this.walls)) {
+      w.scale.fill(1);
+      w.delay.fill(0);
+      w.moving = true;
+    }
+    for (const c of this.crates) {
+      c.id = null;
+      c.g.visible = false;
+    }
+    for (const z of this.zones) {
+      z.id = null;
+      z.mesh.visible = false;
+      z.glow.visible = false;
+    }
+    for (const r of this.ripples) r.mesh.visible = false;
+    for (const m of this.ice) m.visible = false;
+    this._bolt = null;
+    this._rumble = 0;
+    this.bolt.visible = false;
+    this.boltGlow.visible = false;
+    this.trailAge.fill(9);
+    this.trail.visible = false;
+    if (this.active) {
+      this._legend ||= legendDragonFor(this.world);
+      this._legend?.preload(this.getSfx?.() || null); // her model (and her roar, once the sound is unlocked)
+    } else if (this._dragonId != null) {
+      this._syncDragon(null, 0);
+    }
+  }
+
+  /** The engine's events of the mode (main.js handleMatchEvent). */
+  handleEvent(evt) {
+    if (!this.active || !evt) return;
+    const w = this.world;
+    const fx = w.brickFx;
+    switch (evt.type) {
+      case 'mayhem_glass':
+        this._glassRipple(evt.pos, evt.n, evt.speed);
+        this.onSound?.('glass', evt.speed);
+        break;
+      case 'mayhem_wall': {
+        const side = evt.side;
+        const k = Math.min(1, evt.bricks.length / 8);
+        for (const i of evt.bricks) {
+          const b = WALL_BRICKS[i];
+          // most of a brick is driven into the net, a few chips come back onto the pitch
+          fx?._burst?.({ x: side * (HL + 0.3), z: b.cz, y: b.cy, dx: side, dz: 0, fwd: 0.55, count: evt.super ? 7 : 5, speed: [3, 9], up: [1.5, 7], palette: WALL_BURST[evt.team], scale: [1.1, 1.9], life: [1.1, 1.9] });
+          fx?._burst?.({ x: side * (HL - 0.4), z: b.cz, y: b.cy, dx: -side, dz: 0, fwd: 0.6, count: 2, speed: [3, 8], up: [2, 6], palette: WALL_BURST[evt.team], scale: [0.8, 1.3], life: [0.9, 1.5] });
+        }
+        if (evt.bricks.length) {
+          fx?._ring?.(side * (HL - 0.8), evt.pos.z, evt.super ? 5 : 1.6 + 2 * k, evt.super ? 0xffc400 : 0xf4f5f7, evt.super ? 1 : 0.5);
+          w.cameraController?.addShake?.(evt.super ? 0.55 : 0.1 + 0.2 * k);
+          if (evt.super) w.postfx?.pulse?.('hit', 0.5);
+          if (evt.super) fx?._pop?.('BUM!', evt.pos.x, evt.pos.y + 1.6, evt.pos.z, evt.by || 'red');
+        }
+        this.onSound?.(evt.bricks.length ? 'wall' : 'wall_thud', k, evt.super);
+        break;
+      }
+      case 'mayhem_rebuild': {
+        const wall = this.walls[evt.team];
+        for (const i of evt.bricks) {
+          wall.scale[i] = 0;
+          wall.delay[i] = WALL_BRICKS[i].row * 0.07 + Math.random() * 0.08;
+        }
+        wall.moving = true;
+        this.onSound?.('rebuild');
+        break;
+      }
+      case 'mayhem_pickup': {
+        const look = CRATE_LOOK[evt.kind] || CRATE_LOOK.bomb;
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 0.6, count: 20, fwd: 0, speed: [3, 9], up: [4, 10], palette: [[look.color, look.color, 0xffffff]], scale: [0.9, 1.5], life: [0.9, 1.5] });
+        fx?._ring?.(evt.pos.x, evt.pos.z, 3.2, look.color, 1);
+        fx?._pop?.(look.label, evt.pos.x, 2.6, evt.pos.z, evt.team);
+        this.onSound?.('pickup', evt.kind);
+        break;
+      }
+      case 'mayhem_crate_gone':
+        fx?._ring?.(evt.pos.x, evt.pos.z, 1.6, 0x9aa3b5, 0);
+        break;
+      case 'mayhem_dragon':
+        this.onSound?.('dragon');
+        break;
+      case 'mayhem_dragon_land':
+        fx?.slam?.(evt.pos.x, evt.pos.z, 0.5);
+        w.cameraController?.addShake?.(0.7);
+        w.postfx?.pulse?.('hit', 0.45);
+        this.onSound?.('land');
+        break;
+      case 'mayhem_fire':
+        this._fireFrom = { x: evt.pos.x, z: evt.pos.z };
+        this.onSound?.('fire');
+        break;
+      case 'mayhem_knock': {
+        const pal = evt.team === 'blue' ? [[0x0340a8, 0x267dff, 0xf4f5f7]] : [[0xd9102e, 0xf4f5f7, 0x0a3c9c]];
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 0.9, count: evt.cause === 'super' ? 16 : 10, fwd: 0, speed: [3, 8], up: [4, 9], palette: pal, scale: [0.8, 1.3], life: [0.9, 1.5] });
+        w.triggerPlayerExpression?.(evt.playerId, 'wince', 1.3);
+        this.onSound?.('knock');
+        break;
+      }
+      case 'mayhem_storm':
+        // the sky flickers before it strikes
+        this._rumble = 1;
+        this.onSound?.('rumble');
+        break;
+      case 'mayhem_bolt':
+        this._strike(evt.pos);
+        fx?.slam?.(evt.pos.x, evt.pos.z, 1);
+        fx?._ring?.(evt.pos.x, evt.pos.z, 7, 0xbfe3ff, 1);
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 0.3, count: 26, fwd: 0, speed: [4, 13], up: [6, 15], palette: [[0xbfe3ff, 0xffffff, 0x2a8a3a, 0x1f6b2c]], scale: [0.8, 1.4], life: [1, 1.8] });
+        w.cameraController?.addShake?.(1);
+        if (!this._calm) w.postfx?.pulse?.('flash', 0.9);
+        this.onSound?.('thunder');
+        break;
+      case 'mayhem_super':
+        fx?._ring?.(evt.pos.x, evt.pos.z, 4, 0xffc400, 1);
+        w.cameraController?.addShake?.(0.5);
+        w.postfx?.pulse?.('hit', 0.4);
+        this.onSound?.('super');
+        break;
+      default:
+    }
+  }
+
+  /** Every frame of a ROZWAŁKA match, before world.syncState. dt 0 while the match is paused. */
+  update(state, dt) {
+    const m = state?.mayhem;
+    if (!this.active || !m) return;
+    this.time += dt;
+    this._layoutWall('red', m.walls.red, dt);
+    this._layoutWall('blue', m.walls.blue, dt);
+    this._syncCrates(m.crates || []);
+    this._syncScorch(m.zones || []);
+    this._syncDragon(m.dragon, dt);
+    this._syncTrail(Boolean(m.superBall), state.ball, dt);
+    // lightning lights the dimmed stadium up for a moment
+    const lit = this._syncBolt(dt);
+    const renderer = this.world.renderer;
+    if (renderer && this._exposure != null) renderer.toneMappingExposure = this._exposure * DIM_EXPOSURE * (1 + 1.5 * lit);
+    // ripples on the glass
+    for (const r of this.ripples) {
+      if (!r.mesh.visible) continue;
+      r.t += dt;
+      const u = r.t / 0.42;
+      if (u >= 1) {
+        r.mesh.visible = false;
+        continue;
+      }
+      r.mesh.scale.setScalar(0.5 + (1.4 + 1.6 * r.k) * u);
+      r.mesh.material.opacity = (0.25 + 0.5 * r.k) * (1 - u) * (1 - u);
+    }
+    // the frozen side stands in ice
+    let n = 0;
+    for (const team of ['red', 'blue']) {
+      if (!(m.frost?.[team] > 0)) continue;
+      for (const p of state.players || []) {
+        if (p.team !== team || p.sentOff || p.hidden || n >= this.ice.length) continue;
+        const ice = this.ice[n++];
+        ice.position.set(p.pos.x, 0, p.pos.z);
+        ice.scale.y = Math.min(1, 0.3 + (M.FROST_SEC - m.frost[team]) * 6) * smooth(0, 0.25, m.frost[team]);
+        ice.visible = true;
+      }
+    }
+    for (; n < this.ice.length; n++) this.ice[n].visible = false;
+  }
+
+  dispose() {
+    this.group.parent?.remove(this.group);
+    for (const o of this.owned) o.dispose?.();
+    for (const w of Object.values(this.walls)) w.mesh.dispose?.();
+    for (const z of this.zones) z.mesh.dispose?.();
+  }
+}

@@ -33,7 +33,7 @@ const hourOf = (ms) => Number(HOUR_FMT.format(ms)) % 24;
 
 export const SCREENS = ['menu', 'intro', 'draft', 'side_select', 'match', 'fortress', 'training', 'online_lobby', 'online_match'];
 const CTLS = new Set(['kb', 'pad', 'touch', 'padlink']);
-const KINDS = new Set(['cpu', '2p', 'fortress']);
+const KINDS = new Set(['cpu', '2p', 'fortress', 'mayhem']); // (mayhem: ROZWAŁKA, src/game/mayhem.js)
 const DIFFS = new Set(['easy', 'normal', 'hard', 'legend', 'versus']);
 const DRILLS = new Set(['freekick', 'volley', 'feint', 'crossbar', 'slalom']);
 const DEVICES = new Set(['phone', 'tablet', 'desktop']);
@@ -103,7 +103,7 @@ function emptyDay(day) {
     mh: Array(24).fill(0), // matches begun by hour (all kinds)
     t: {}, // visible seconds by screen
     ct: {}, // seconds by controller
-    m: { cpu: 0, '2p': 0, fortress: 0, online: 0, training: 0 },
+    m: { cpu: 0, '2p': 0, fortress: 0, mayhem: 0, online: 0, training: 0 },
     pk: 0, // most pages open at once, most players seated online, most online matches at once
     po: 0,
     pm: 0,
@@ -141,7 +141,7 @@ function emptyDay(day) {
 }
 
 function emptyTotals() {
-  return { s: 0, sd: 0, v: 0, nv: 0, t: {}, m: { cpu: 0, '2p': 0, fortress: 0, online: 0, training: 0 }, goals: 0, net: { out: 0, in: 0 } };
+  return { s: 0, sd: 0, v: 0, nv: 0, t: {}, m: { cpu: 0, '2p': 0, fortress: 0, mayhem: 0, online: 0, training: 0 }, goals: 0, net: { out: 0, in: 0 } };
 }
 
 export class StatsBook {
@@ -199,7 +199,7 @@ export class StatsBook {
     d.m[kind] = (d.m[kind] || 0) + 1;
     this.tot.m[kind] = (this.tot.m[kind] || 0) + 1;
     d.mh[hourOf(now)]++;
-    const all = d.m.cpu + d.m['2p'] + d.m.fortress + d.m.online;
+    const all = d.m.cpu + d.m['2p'] + d.m.fortress + (d.m.mayhem || 0) + d.m.online; // (a day begun before ROZWAŁKA has no mayhem)
     if (kind !== 'training') this._record('matchesDay', all, { x: d.day });
     if (kind === 'training') return;
     const hk = `${d.day} ${String(hourOf(now)).padStart(2, '0')}`;
@@ -313,7 +313,7 @@ export class StatsBook {
 
   /**
    * Something a page reports (presence.js event beats):
-   *   ms  a match began: k cpu | 2p | fortress, df difficulty, hd seconds a half
+   *   ms  a match began: k cpu | 2p | fortress | mayhem, df difficulty, hd seconds a half
    *   me  a match ended: k, df, r w | d | l (the human side; 2p: from red's side), gf, ga
    *   tr  a training drill ended: dr freekick | volley | feint | crossbar, pt points
    */

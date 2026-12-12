@@ -111,6 +111,14 @@ const MENU_ITEMS = [
     disabled: false,
   },
   {
+    id: 'mayhem',
+    label: t('ROZWAŁKA'),
+    kicker: t('Mecz bez zasad'),
+    sub: t('4 na 4 w szklanej klatce · bez sędziego i autów · zamurowane bramki, skrzynki z mocami, smoczyca i pioruny'),
+    icon: 'ball',
+    disabled: false,
+  },
+  {
     id: 'training',
     label: t('TRENING'),
     kicker: t('Solo'),
@@ -179,6 +187,12 @@ const TILE_ICONS = {
     'tower',
     `<path ${W} d="M10 5h7.5v5h3.5V5h6v5h3.5V5H38v13l-3 3v24H13V21l-3-3Z"/>`,
     `<path ${K} d="M19 45V37a5 5 0 0 1 10 0v8ZM24 19.5L25.37 23.2L29.32 23.37L26.23 25.83L27.29 29.63L24 27.45L20.71 29.63L21.77 25.83L18.68 23.37L22.63 23.2Z"/><path ${KS} d="M13 18h22"/>`
+  ),
+  // ROZWAŁKA: a brick wall with a hole knocked through it
+  mayhem: tileSvg(
+    'wall',
+    `<path ${W} d="M3 8h42v32H3Z"/>`,
+    `<path ${KS} d="M3 18.7h42M3 29.3h42M17 8v10.7M31 8v10.7M10 18.7v10.6M38 18.7v10.6M17 29.3V40M31 29.3V40"/><path ${K} d="M24 12.5l4.2 3.6 5.3-.9-1.6 5.2 3.1 4.5-5.4 1.2-2.4 5-3.9-3.9-5.5.5 1.9-5.1-3.4-4.3 5.4-.9Z"/>`
   ),
   // a training cone with a ball beside it
   training: tileSvg(
@@ -289,6 +303,7 @@ export class StartScreen {
       onFriendly,
       onFortress,
       onTraining = null,
+      onMayhem = null,
       onComeback = null,
       onOnline,
       onAchievements = null,
@@ -303,6 +318,7 @@ export class StartScreen {
     this.onFriendly = onFriendly;
     this.onFortress = onFortress;
     this.onTraining = onTraining;
+    this.onMayhem = onMayhem;
     this.onComeback = onComeback;
     this.comebackDone = 0; // POWROTY NA REYMONTA: scenarios won (setComebackMeta)
     this.comebackTotal = 2;
@@ -719,6 +735,8 @@ export class StartScreen {
       this.onFriendly?.();
     } else if (id === 'fortress') {
       this.onFortress?.();
+    } else if (id === 'mayhem') {
+      this.onMayhem?.();
     } else if (id === 'training') {
       this.onTraining?.();
     } else if (id === 'comeback') {

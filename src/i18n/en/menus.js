@@ -598,4 +598,9 @@ export default {
   'Tego klawisza nie można przypisać: pauza, wyciszenie, reakcje i menu mają swoje.':
     'That key can’t be used: pause, mute, reactions and menus keep theirs.',
   'Przywrócone domyślne klawisze i przyciski': 'Default keys and buttons restored',
+  // ROZWAŁKA: the start menu's tile
+  'ROZWAŁKA': 'MAYHEM',
+  'Mecz bez zasad': 'A match with no rules',
+  '4 na 4 w szklanej klatce · bez sędziego i autów · zamurowane bramki, skrzynki z mocami, smoczyca i pioruny':
+    '4 v 4 in a glass cage · no referee, no throw-ins · bricked-up goals, power crates, the dragon and lightning',
 };

@@ -1,0 +1,990 @@
+// ROZWAŁKA (mecz bez zasad): the rules of the mode, run by the match engine while engine.mayhem is set
+// (MatchEngine.startMatch({ mayhem: true })). Offline only for now; nothing here touches a normal match.
+//
+//   4 na 4         a goalkeeper, a defender, a midfielder and a striker a side (the keeper guards the brick
+//                  wall: what he stops does not reach it); the players not needed sit out the way TRENING's
+//                  do (engine.sentOff + offPitch)
+//   szyba          a glass cage on the lines: the ball bounces off it, so no throw-ins, corners or goal kicks
+//   bez sędziego   no fouls, cards or free kicks (fouls.js asks engine.mayhem)
+//   mur w bramce   each goal mouth is bricked up (WALL_BRICKS: 6 courses, half a brick apart). A ball that
+//                  hits the wall knocks bricks out, more of them the harder it is struck; it only goes in
+//                  through a hole the ball fits. The wall of the side that conceded is built again for the
+//                  kickoff. In extra time both walls crumble by themselves.
+//   super strzał   a meter per team (time + bricks knocked out + a crate): full, the team's next shot flies
+//                  flat and very fast, knocks over everybody in its way and blows a big hole in the wall.
+//                  No film, no slow motion.
+//   skrzynki       crates drop on the pitch; the first player to reach one gets it for his team:
+//                  'bomb' (super shot ready), 'turbo' (the team runs faster), 'frost' (the rivals freeze),
+//                  'mason' (own wall repaired), 'hammer' (bricks out of the rivals' wall)
+//   smoczyca       lands on the pitch unannounced, knocks away who stands there, breathes fire and leaves a
+//                  scorched patch: a ball on the ground dies in it (play over it), players wade through it
+//   piorun         now and then lightning hits the turf where the ball is: everybody on the pitch goes down
+//                  and gets up, the ball flies off and lands somewhere else
+//   ślisko         the pitch is slick: the players lose their footing all the time (slips.js MAYHEM_SLIP)
+//
+// The engine calls: beginMayhem (startMatch), mayhemOnKickoff (_setupKickoff), stepMayhem (every tick of open
+// play), mayhemCage (the ball's physics, physics.js `cage`), mayhemOnShot (_executeShot), mayhemSnapshot
+// (getState). The scene and the HUD read the snapshot and the 'mayhem_*' events (scene/mayhemFx.js,
+// ui/mayhemHud.js).
+import { PITCH, BALL_RADIUS, PLAYER_RADIUS } from './constants.js';
+import { attackDir, oppGoalX, ownGoalX, teamDefendingEnd } from './sides.js';
+import { GRAVITY, predictBallCrossing } from './physics.js';
+import { movePlayerToward } from './ai.js';
+
+const G = PITCH.GOAL_HALF_WIDTH;
+
+export const MAYHEM = Object.freeze({
+  SLOTS: Object.freeze([0, 2, 3, 5]), // GK, DEF_R, MID_L (the kickoff partner, the other flank), FWD
+  // the cage
+  GLASS_HEIGHT: 6.5, // (the picture's; the ball bounces at any height)
+  GLASS_BOUNCE: 0.78,
+  GLASS_EVENT_SPEED: 4.5,
+  PLAYER_MARGIN: 0.55, // players keep this far inside the glass
+  // the wall
+  ROWS: 6,
+  COLS: 8,
+  DEPTH: 0.5, // (the picture's: the bricks stand inside the goal, flush with the line)
+  FIT_R: BALL_RADIUS * 0.6, // the ball goes through a gap this much of it clears
+  WALL_BOUNCE: 0.42,
+  KNOCK_SPEED: 9, // slower than this the ball just comes back off the wall
+  KNOCK_STEP: 9, // + one brick for every this much speed above it...
+  KNOCK_MAX: 3, // ...up to this many
+  KNOCK_JITTER: 0.85, // how far from the point of impact the bricks may come from ("randomowo")
+  SUPER_BLAST_R: 1.25, // a super shot takes every brick within this of the impact...
+  SUPER_BLAST_MIN: 7, // ...and at least this many
+  CRUMBLE_SEC: 1.6, // extra time: a brick falls out of each wall this often
+  // the super shot
+  METER_PER_SEC: 1 / 90,
+  METER_PER_BRICK: 0.015,
+  SUPER_SPEED: 52,
+  SUPER_SEC: 1.6,
+  SUPER_KNOCK_R: 1.35,
+  SUPER_KNOCK_STUN: 1.35,
+  SUPER_MIN_POWER: 0.4,
+  // the aim on a hole: how much of the miss to the nearest gap is steered away (the human / the computer)
+  AIM_HELP_USER: 0.75,
+  AIM_HELP_AI: 0.3,
+  AIM_HELP_REACH: 1.5,
+  // the computer shoots at the wall from range
+  AI_RANGE: 24,
+  AI_THINK_SEC: 0.4,
+  AI_SHOOT_P: 0.2, // a think: the chance of a shot from the edge of the box (less from farther out)
+  AI_SHOT_GAP_MIN: 7, // the computer's side waits this long between its shots (a full meter does not wait)
+  AI_SHOT_GAP_MAX: 11,
+  AI_CLOSE_DIST: 5, // this near the wall it shoots at once instead of walking the ball into the bricks...
+  AI_CLOSE_GAP: 4, // ...with this much between its shots
+  AI_CRATE_RANGE: 15, // a free man this near a crate runs for it
+  // crates
+  CRATE_FIRST_SEC: 9,
+  CRATE_GAP_MIN: 11,
+  CRATE_GAP_MAX: 17,
+  CRATE_MAX: 2,
+  CRATE_FALL_SEC: 1.15,
+  CRATE_FALL_HEIGHT: 16,
+  CRATE_LIFE_SEC: 16,
+  CRATE_REACH: 1.45,
+  CRATE_KINDS: Object.freeze([
+    ['bomb', 0.2],
+    ['turbo', 0.24],
+    ['frost', 0.2],
+    ['hammer', 0.16],
+    ['mason', 0.2],
+  ]),
+  TURBO_SEC: 7,
+  TURBO_MULT: 1.3,
+  FROST_SEC: 1.9,
+  HAMMER_BRICKS: 5,
+  MASON_BRICKS: 9,
+  // SMOCZYCA
+  DRAGON_FIRST_MIN: 20,
+  DRAGON_FIRST_MAX: 28,
+  DRAGON_GAP_MIN: 30,
+  DRAGON_GAP_MAX: 44,
+  DRAGON_IN_SEC: 1.5,
+  DRAGON_SIT_SEC: 0.65,
+  DRAGON_FIRE_SEC: 1.35,
+  DRAGON_OUT_SEC: 1.5,
+  DRAGON_BODY_R: 2.3,
+  DRAGON_LAND_KNOCK_R: 3.2,
+  DRAGON_LAND_STUN: 1.1,
+  DRAGON_FIRE_DIST: 6.2, // the scorched patch's centre, this far in front of her
+  SCORCH_R: 5.2,
+  SCORCH_SEC: 26,
+  SCORCH_MAX: 3,
+  SCORCH_BALL_DRAG: 9.5, // a ball on the ground in the patch: its speed dies at this rate (1/s)
+  SCORCH_PLAYER_MULT: 0.62,
+  // PIORUN
+  BOLT_FIRST_MIN: 16,
+  BOLT_FIRST_MAX: 24,
+  BOLT_GAP_MIN: 30,
+  BOLT_GAP_MAX: 46,
+  BOLT_WARN_SEC: 0.75, // the sky rumbles this long before it strikes
+  BOLT_STUN: 1.3, // everybody is on the floor this long (the slip pose: down on his backside and up again)
+  BOLT_PUSH_R: 7, // ...and who stood this close is thrown away from it
+  BOLT_FLIGHT_SEC: 1.7, // the ball is in the air this long on its way to a random place
+  BOLT_MIN_DIST: 12, // ...at least this far from where it was
+  FIRE_STUN: 1.5,
+});
+const M = MAYHEM;
+
+/**
+ * The bricks of a goal's wall, the same for both goals: z along the goal line (−G..G), y up. Even courses are
+ * 8 whole bricks, odd ones start and end on a half brick, so the joints never line up.
+ */
+export const WALL_BRICKS = (() => {
+  const out = [];
+  const h = PITCH.GOAL_HEIGHT / M.ROWS;
+  const w = (G * 2) / M.COLS;
+  for (let r = 0; r < M.ROWS; r++) {
+    const y0 = r * h;
+    const push = (z0, z1) => out.push(Object.freeze({ z0, z1, y0, y1: y0 + h, row: r, cz: (z0 + z1) / 2, cy: y0 + h / 2, half: z1 - z0 < w * 0.75 }));
+    if (r % 2 === 0) {
+      for (let c = 0; c < M.COLS; c++) push(-G + c * w, -G + (c + 1) * w);
+    } else {
+      push(-G, -G + w / 2);
+      for (let c = 0; c < M.COLS - 1; c++) push(-G + w / 2 + c * w, -G + w / 2 + (c + 1) * w);
+      push(G - w / 2, G);
+    }
+  }
+  return Object.freeze(out);
+})();
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const other = (team) => (team === 'red' ? 'blue' : 'red');
+
+function emit(engine, evt) {
+  engine._emitEvent(evt);
+}
+
+// ----------------------------------------------------------------------------------------------------
+// The wall
+// ----------------------------------------------------------------------------------------------------
+/** Does the ball (centre z, y) touch a standing brick of this wall? r: the part of the ball that counts. */
+function wallBlocks(wall, z, y, r = M.FIT_R) {
+  const r2 = r * r;
+  for (let i = 0; i < WALL_BRICKS.length; i++) {
+    if (!wall[i]) continue;
+    const b = WALL_BRICKS[i];
+    const dz = z < b.z0 ? b.z0 - z : z > b.z1 ? z - b.z1 : 0;
+    const dy = y < b.y0 ? b.y0 - y : y > b.y1 ? y - b.y1 : 0;
+    if (dz * dz + dy * dy < r2) return true;
+  }
+  return false;
+}
+
+/** How far the nearest standing brick is from (z, y), 0 on a brick; the posts, the bar and the grass count. */
+function wallClearance(wall, z, y) {
+  let best = Math.min(G - Math.abs(z), PITCH.GOAL_HEIGHT - y, y + 0.2);
+  for (let i = 0; i < WALL_BRICKS.length; i++) {
+    if (!wall[i]) continue;
+    const b = WALL_BRICKS[i];
+    const dz = z < b.z0 ? b.z0 - z : z > b.z1 ? z - b.z1 : 0;
+    const dy = y < b.y0 ? b.y0 - y : y > b.y1 ? y - b.y1 : 0;
+    const d = Math.hypot(dz, dy);
+    if (d < best) best = d;
+    if (best <= 0) return 0;
+  }
+  return best;
+}
+
+/**
+ * The best gap to shoot through near (z, y): the roomiest spot within `reach`, null when the wall has no gap
+ * there the ball fits.
+ */
+function findGap(wall, z, y, reach) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (let gy = BALL_RADIUS; gy <= PITCH.GOAL_HEIGHT - 0.3; gy += 0.25) {
+    for (let gz = -G + 0.3; gz <= G - 0.3; gz += 0.2375) {
+      const d = Math.hypot(gz - z, (gy - y) * 1.2);
+      if (d > reach) continue;
+      const c = wallClearance(wall, gz, gy);
+      if (c < M.FIT_R + 0.06) continue;
+      const score = Math.min(c, 1.1) - d * 0.3;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { z: gz, y: gy, room: c };
+      }
+    }
+  }
+  return best;
+}
+
+/** Bricks out of `team`'s wall around (z, y): the nearest standing ones, shuffled by `jitter`. Returns their indexes. */
+function knockBricks(m, team, z, y, count, jitter = M.KNOCK_JITTER) {
+  const wall = m.walls[team];
+  const cands = [];
+  for (let i = 0; i < WALL_BRICKS.length; i++) {
+    if (!wall[i]) continue;
+    const b = WALL_BRICKS[i];
+    cands.push({ i, d: Math.hypot(b.cz - z, b.cy - y) + Math.random() * jitter });
+  }
+  cands.sort((a, b) => a.d - b.d);
+  const out = [];
+  for (let k = 0; k < cands.length && out.length < count; k++) {
+    wall[cands[k].i] = 0;
+    out.push(cands[k].i);
+  }
+  if (out.length) m.wallSeq[team] += 1;
+  return out;
+}
+
+function standing(wall) {
+  let n = 0;
+  for (let i = 0; i < wall.length; i++) n += wall[i];
+  return n;
+}
+
+/** Bricks back into `team`'s wall (count: how many, Infinity = all), lowest courses first. Returns the indexes. */
+function rebuildWall(m, team, count = Infinity) {
+  const wall = m.walls[team];
+  const out = [];
+  for (let i = 0; i < WALL_BRICKS.length && out.length < count; i++) {
+    if (wall[i]) continue;
+    wall[i] = 1;
+    out.push(i);
+  }
+  if (out.length) m.wallSeq[team] += 1;
+  return out;
+}
+
+// ----------------------------------------------------------------------------------------------------
+// Start / kickoff
+// ----------------------------------------------------------------------------------------------------
+/** startMatch({ mayhem }): the mode's state, and four outfield players a side. */
+export function beginMayhem(engine) {
+  const wall = () => new Uint8Array(WALL_BRICKS.length).fill(1);
+  engine.mayhem = {
+    walls: { red: wall(), blue: wall() },
+    wallSeq: { red: 0, blue: 0 },
+    rebuild: null, // the side whose wall is built again at the next kickoff
+    meter: { red: 0, blue: 0 },
+    superBall: null, // { team, left, hit: Set<playerId>, shooterId }
+    crates: [],
+    crateT: M.CRATE_FIRST_SEC,
+    turbo: { red: 0, blue: 0 },
+    frost: { red: 0, blue: 0 },
+    zones: [],
+    dragon: null,
+    dragonT: rand(M.DRAGON_FIRST_MIN, M.DRAGON_FIRST_MAX),
+    bolt: null, // { t }: the warning runs
+    boltT: rand(M.BOLT_FIRST_MIN, M.BOLT_FIRST_MAX),
+    crumbleT: M.CRUMBLE_SEC,
+    aiT: 0,
+    aiShotCd: { red: 0, blue: 0 },
+    aiShotAge: { red: 99, blue: 99 }, // seconds since the side's last shot
+    glassCd: 0,
+    seq: 0,
+    cage: null,
+  };
+  engine.mayhem.cage = (ball, prevX, prevY, prevZ, dt, events) => mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events);
+  // 4 na 4: three outfield players and the keeper (as TrainingMode._lineup: the rest sit out, hidden)
+  const all = [...engine.players, ...engine.sentOff];
+  const keep = (p) => M.SLOTS.includes(p.slotIndex);
+  engine.players = all.filter(keep);
+  engine.sentOff = all.filter((p) => !keep(p));
+  for (const p of engine.sentOff) {
+    p.sentOff = true;
+    p.offPitch = true;
+    p.hasBall = false;
+    p.pos.x = 0;
+    p.pos.z = -PITCH.HALF_WIDTH - 8;
+    p.vel.x = 0;
+    p.vel.z = 0;
+    p.speed = 0;
+  }
+  for (const p of engine.players) p.mayhemSpeed = 1;
+}
+
+/** _setupKickoff: after a goal the beaten wall is whole again; no super ball / crate effect is carried over the restart. */
+export function mayhemOnKickoff(engine) {
+  const m = engine.mayhem;
+  if (!m) return;
+  if (m.rebuild) {
+    const bricks = rebuildWall(m, m.rebuild);
+    if (bricks.length) emit(engine, { type: 'mayhem_rebuild', team: m.rebuild, bricks, all: true });
+    m.rebuild = null;
+  }
+  endSuperBall(engine);
+  m.bolt = null;
+  m.frost.red = 0;
+  m.frost.blue = 0;
+  for (const c of m.crates) releaseRunners(engine, c);
+}
+
+/** _handleGoalScored: the side that let it in gets its wall back for the kickoff. */
+export function mayhemOnGoal(engine, scoringTeam) {
+  const m = engine.mayhem;
+  if (!m) return;
+  m.rebuild = other(scoringTeam);
+  endSuperBall(engine);
+}
+
+function endSuperBall(engine) {
+  const m = engine.mayhem;
+  if (m?.superBall) {
+    m.superBall = null;
+    engine.ball.superShot = false;
+  }
+}
+
+// ----------------------------------------------------------------------------------------------------
+// The ball: glass, wall, scorched ground (physics.js calls this every sub-step; with an owner once a tick)
+// ----------------------------------------------------------------------------------------------------
+export function mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events) {
+  const m = engine.mayhem;
+  if (!m) return;
+  const r = ball.radius || BALL_RADIUS;
+  const owned = Boolean(ball.ownerId);
+  const glassEvt = (speed, nx, nz) => {
+    if (owned || speed < M.GLASS_EVENT_SPEED || m.glassCd > 0) return;
+    m.glassCd = 0.12;
+    events.push({ type: 'mayhem_glass', pos: { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z }, speed, n: { x: nx, z: nz } });
+    if (m.superBall) m.superBall.bounces = (m.superBall.bounces || 0) + 1;
+  };
+
+  // the side glass
+  const maxZ = PITCH.HALF_WIDTH - r;
+  if (Math.abs(ball.pos.z) > maxZ) {
+    const s = Math.sign(ball.pos.z);
+    ball.pos.z = s * maxZ;
+    if (ball.vel.z * s > 0) {
+      const sp = Math.abs(ball.vel.z);
+      ball.vel.z = -ball.vel.z * M.GLASS_BOUNCE;
+      ball.curve = 0;
+      glassEvt(sp, 0, -s);
+    }
+  }
+
+  // the ends: the wall in the goal mouth, glass beside and above it
+  const side = Math.sign(ball.pos.x) || 1;
+  const front = PITCH.HALF_LENGTH; // the wall's face is the goal line
+  const lead = side * ball.pos.x + r;
+  if (lead > front) {
+    const inMouth = Math.abs(ball.pos.z) < G && ball.pos.y < PITCH.GOAL_HEIGHT;
+    const wasFront = side * prevX <= front - r * 0.25; // (a ball already in the net is left to the nets)
+    const inward = ball.vel.x * side > 0;
+    if (!inMouth) {
+      if (wasFront || side * ball.pos.x < front + r) {
+        ball.pos.x = side * (front - r);
+        if (inward) {
+          const sp = Math.abs(ball.vel.x);
+          ball.vel.x = -ball.vel.x * M.GLASS_BOUNCE;
+          ball.curve = 0;
+          glassEvt(sp, -side, 0);
+        }
+      }
+    } else if (side * ball.pos.x < front + M.DEPTH) {
+      const team = teamDefendingEnd(side);
+      const wall = m.walls[team];
+      if (wallBlocks(wall, ball.pos.z, ball.pos.y)) {
+        const speed = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);
+        const hit = { x: side * front, y: ball.pos.y, z: ball.pos.z };
+        ball.pos.x = side * (front - r);
+        if (inward) {
+          ball.vel.x = -ball.vel.x * M.WALL_BOUNCE;
+          ball.vel.z = ball.vel.z * 0.7 + (Math.random() - 0.5) * 3;
+          ball.vel.y = ball.vel.y * 0.6 + 1.5;
+          ball.curve = 0;
+          ball.topSpin = 0;
+        }
+        if (!owned && inward && !m.wallCd) {
+          m.wallCd = 0.1;
+          const sup = Boolean(m.superBall);
+          let bricks = [];
+          if (sup) {
+            const near = [];
+            for (let i = 0; i < WALL_BRICKS.length; i++) {
+              if (wall[i] && Math.hypot(WALL_BRICKS[i].cz - hit.z, WALL_BRICKS[i].cy - hit.y) <= M.SUPER_BLAST_R) near.push(i);
+            }
+            for (const i of near) wall[i] = 0;
+            if (near.length) m.wallSeq[team] += 1;
+            bricks = near.concat(knockBricks(m, team, hit.z, hit.y, Math.max(0, M.SUPER_BLAST_MIN - near.length), 0.3));
+          } else if (speed >= M.KNOCK_SPEED) {
+            bricks = knockBricks(m, team, hit.z, hit.y, clamp(1 + Math.floor((speed - M.KNOCK_SPEED) / M.KNOCK_STEP), 1, M.KNOCK_MAX));
+          }
+          const by = ball.lastTouchTeam || null;
+          if (bricks.length && by && by !== team) m.meter[by] = Math.min(1, m.meter[by] + bricks.length * M.METER_PER_BRICK * (sup ? 0.3 : 1));
+          events.push({ type: 'mayhem_wall', team, side, bricks, pos: hit, speed, super: sup, by, left: standing(wall) });
+          if (sup) endSuperBall(engine);
+        }
+      }
+    }
+  }
+
+  // scorched ground: a ball on the grass dies in it
+  if (!owned && m.zones.length && ball.pos.y <= r + 0.06) {
+    for (const z of m.zones) {
+      const d = Math.hypot(ball.pos.x - z.x, ball.pos.z - z.z);
+      if (d > z.r) continue;
+      const k = Math.exp(-M.SCORCH_BALL_DRAG * dt);
+      ball.vel.x *= k;
+      ball.vel.z *= k;
+      ball.curve = 0;
+      break;
+    }
+  }
+
+  // SMOCZYCA on the grass is in the way
+  const dr = m.dragon;
+  if (dr && !owned && (dr.phase === 'sit' || dr.phase === 'fire') && ball.pos.y < 3.2) {
+    const dx = ball.pos.x - dr.x;
+    const dz = ball.pos.z - dr.z;
+    const d = Math.hypot(dx, dz);
+    const rr = M.DRAGON_BODY_R + r;
+    if (d < rr && d > 1e-3) {
+      const nx = dx / d;
+      const nz = dz / d;
+      ball.pos.x = dr.x + nx * rr;
+      ball.pos.z = dr.z + nz * rr;
+      const vn = ball.vel.x * nx + ball.vel.z * nz;
+      if (vn < 0) {
+        ball.vel.x -= 1.6 * vn * nx;
+        ball.vel.z -= 1.6 * vn * nz;
+        glassEvt(-vn, nx, nz);
+      }
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------------------------------
+// The shot: the super shot, or a little help onto a gap in the wall
+// ----------------------------------------------------------------------------------------------------
+/** _executeShot, right after the ball is launched. */
+export function mayhemOnShot(engine, shooter, { ai = false, chip = false, power = 1 } = {}) {
+  const m = engine.mayhem;
+  if (!m || !shooter) return;
+  const ball = engine.ball;
+  const team = shooter.team;
+  const goalX = oppGoalX(team);
+  const wall = m.walls[other(team)];
+  const cross = predictBallCrossing(ball, goalX, 3.0);
+
+  if (m.meter[team] >= 1 && !chip && (ai || power >= M.SUPER_MIN_POWER)) {
+    // SUPER STRZAŁ: flat, very fast, straight at where the shot was going
+    m.meter[team] = 0;
+    const tz = clamp(cross ? cross.z : 0, -G + 0.5, G - 0.5);
+    const ty = clamp(cross ? cross.y : 1.2, 0.6, PITCH.GOAL_HEIGHT - 0.6);
+    const dx = goalX - ball.pos.x;
+    const dz = tz - ball.pos.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    const t = dist / M.SUPER_SPEED;
+    ball.vel.x = (dx / dist) * M.SUPER_SPEED;
+    ball.vel.z = (dz / dist) * M.SUPER_SPEED;
+    ball.vel.y = (ty - ball.pos.y) / t - 0.5 * GRAVITY * t;
+    ball.curve = 0;
+    ball.topSpin = 0;
+    ball.superShot = true; // (no pickups while it flies, matchEngine._resolveBallInteractions)
+    m.superBall = { team, left: M.SUPER_SEC, hit: new Set([shooter.id]), shooterId: shooter.id, bounces: 0 };
+    engine._hitStop?.(0.05);
+    engine._requestShake?.(0.9);
+    emit(engine, { type: 'mayhem_super', team, playerId: shooter.id, pos: { ...shooter.pos } });
+    return;
+  }
+
+  // a gap in the wall near where the shot is going: steer most of the miss away
+  if (!cross || chip) return;
+  if (Math.abs(cross.z) > G + 1.2 || cross.y > PITCH.GOAL_HEIGHT + 0.8) return;
+  const gap = findGap(wall, cross.z, cross.y, M.AIM_HELP_REACH);
+  if (!gap) return;
+  const k = ai ? M.AIM_HELP_AI : M.AIM_HELP_USER;
+  const t = Math.max(0.12, cross.t);
+  ball.vel.z += ((gap.z - cross.z) / t) * k;
+  ball.vel.y += ((gap.y - cross.y) / t) * k;
+}
+
+/**
+ * The computer wants to shoot (MatchEngine._aiActions.shoot): null = not yet (its side shot a moment ago),
+ * else where on the goal line to aim: a gap in the wall, or its weakest part.
+ */
+export function mayhemAiShot(engine, shooter) {
+  const m = engine.mayhem;
+  const team = shooter.team;
+  if (m.meter[team] < 1) {
+    const close = Math.abs(oppGoalX(team) - shooter.pos.x) < M.AI_CLOSE_DIST;
+    if (close ? m.aiShotAge[team] < M.AI_CLOSE_GAP : m.aiShotCd[team] > 0) return null;
+    m.aiShotCd[team] = rand(M.AI_SHOT_GAP_MIN, M.AI_SHOT_GAP_MAX);
+  }
+  m.aiShotAge[team] = 0;
+  return aiWallTarget(m, other(team));
+}
+
+/** Where the computer aims on `team`'s wall: a gap if there is one, else by the damage done so far. */
+function aiWallTarget(m, team) {
+  const wall = m.walls[team];
+  const gap = findGap(wall, 0, 1.2, 9);
+  if (gap) return gap.z;
+  // no gap yet: at the weakest part (the fewest bricks standing around it)
+  let bestZ = (Math.random() * 2 - 1) * (G - 0.8);
+  let bestN = Infinity;
+  for (let k = 0; k < 5; k++) {
+    const z = (Math.random() * 2 - 1) * (G - 0.8);
+    let n = 0;
+    for (let i = 0; i < WALL_BRICKS.length; i++) if (wall[i] && Math.abs(WALL_BRICKS[i].cz - z) < 1.1) n += 1;
+    if (n < bestN) {
+      bestN = n;
+      bestZ = z;
+    }
+  }
+  return bestZ;
+}
+
+// ----------------------------------------------------------------------------------------------------
+// Crates
+// ----------------------------------------------------------------------------------------------------
+function pickKind() {
+  let u = Math.random();
+  for (const [kind, w] of M.CRATE_KINDS) {
+    u -= w;
+    if (u <= 0) return kind;
+  }
+  return M.CRATE_KINDS[0][0];
+}
+
+function spawnCrate(engine) {
+  const m = engine.mayhem;
+  for (let tries = 0; tries < 8; tries++) {
+    const x = rand(-PITCH.HALF_LENGTH + 7, PITCH.HALF_LENGTH - 7);
+    const z = rand(-PITCH.HALF_WIDTH + 4, PITCH.HALF_WIDTH - 4);
+    if (m.zones.some((zn) => Math.hypot(x - zn.x, z - zn.z) < zn.r + 1)) continue;
+    if (m.crates.some((c) => Math.hypot(x - c.x, z - c.z) < 6)) continue;
+    const crate = { id: ++m.seq, kind: pickKind(), x, z, age: 0 };
+    m.crates.push(crate);
+    emit(engine, { type: 'mayhem_crate', id: crate.id, kind: crate.kind, pos: { x, y: 0, z } });
+    return;
+  }
+}
+
+function applyCrate(engine, crate, player) {
+  const m = engine.mayhem;
+  const team = player.team;
+  const foe = other(team);
+  let kind = crate.kind;
+  // a whole wall needs no mason: he takes the hammer to theirs instead
+  if (kind === 'mason' && standing(m.walls[team]) === WALL_BRICKS.length) kind = 'hammer';
+  let bricks = null;
+  if (kind === 'bomb') {
+    m.meter[team] = 1;
+  } else if (kind === 'turbo') {
+    m.turbo[team] = M.TURBO_SEC;
+  } else if (kind === 'frost') {
+    m.frost[foe] = M.FROST_SEC;
+    for (const p of engine.players) {
+      if (p.team !== foe) continue;
+      p.stunTimer = Math.max(p.stunTimer || 0, M.FROST_SEC);
+      if (engine.ball.ownerId === p.id) dropBall(engine, p);
+    }
+  } else if (kind === 'hammer') {
+    const z = (Math.random() * 2 - 1) * (G - 1);
+    bricks = knockBricks(m, foe, z, rand(0.5, 2.2), M.HAMMER_BRICKS, 0.5);
+    if (bricks.length) {
+      emit(engine, {
+        type: 'mayhem_wall',
+        team: foe,
+        side: Math.sign(ownGoalX(foe)) || 1,
+        bricks,
+        pos: { x: ownGoalX(foe), y: 1.4, z },
+        speed: 24,
+        super: false,
+        by: team,
+        hammer: true,
+        left: standing(m.walls[foe]),
+      });
+    }
+  } else if (kind === 'mason') {
+    bricks = rebuildWall(m, team, M.MASON_BRICKS);
+    if (bricks.length) emit(engine, { type: 'mayhem_rebuild', team, bricks, all: false });
+  }
+  emit(engine, { type: 'mayhem_pickup', id: crate.id, kind, team, playerId: player.id, pos: { x: crate.x, y: 0, z: crate.z } });
+}
+
+/**
+ * The computer's men go for a crate: of each side, the nearest free man within AI_CRATE_RANGE runs to it
+ * (player.scripted: the team AI leaves him to it), until it is taken, he gets the ball or he is knocked over.
+ */
+function runForCrate(engine, crate, dt) {
+  crate.runners = crate.runners || { red: null, blue: null };
+  for (const team of ['red', 'blue']) {
+    let p = crate.runners[team] ? engine.players.find((q) => q.id === crate.runners[team]) : null;
+    const busy = (q) => q.hasBall || engine.ball.ownerId === q.id || engine.isControlledId(q.id) || q.stunTimer > 0 || q.aerial || q.passTurn || q.kickWind;
+    if (p && busy(p)) {
+      p.scripted = false;
+      p.mayhemRun = null;
+      crate.runners[team] = null;
+      p = null;
+    }
+    if (!p) {
+      let best = M.AI_CRATE_RANGE;
+      for (const q of engine.players) {
+        if (q.team !== team || q.scripted || busy(q)) continue;
+        const d = Math.hypot(q.pos.x - crate.x, q.pos.z - crate.z);
+        if (d < best) {
+          best = d;
+          p = q;
+        }
+      }
+      if (!p) continue;
+      crate.runners[team] = p.id;
+      p.scripted = true;
+      p.mayhemRun = crate.id;
+    }
+    movePlayerToward(p, crate.x, crate.z, dt, { sprint: true, arrivalRadius: 0.3 });
+  }
+}
+
+function releaseRunners(engine, crate) {
+  if (!crate.runners) return;
+  for (const team of ['red', 'blue']) {
+    const p = crate.runners[team] ? engine.players.find((q) => q.id === crate.runners[team]) : null;
+    if (p && p.mayhemRun === crate.id) {
+      p.scripted = false;
+      p.mayhemRun = null;
+    }
+    crate.runners[team] = null;
+  }
+}
+
+/** The ball leaves a man who is knocked over / frozen: it stays where it is, anybody's. */
+function dropBall(engine, p) {
+  const ball = engine.ball;
+  if (ball.ownerId !== p.id) return;
+  ball.ownerId = null;
+  p.hasBall = false;
+  ball.vel.x = p.vel.x * 0.4;
+  ball.vel.z = p.vel.z * 0.4;
+  ball.vel.y = 0;
+  ball.pickupCooldown = 0.3;
+  ball.pickupIgnoreId = p.id;
+}
+
+function knockPlayer(engine, p, fromX, fromZ, stun, cause) {
+  if ((p.stunTimer || 0) >= stun) return;
+  dropBall(engine, p);
+  p.stunTimer = stun;
+  p.tackleTimer = 0;
+  const dx = p.pos.x - fromX;
+  const dz = p.pos.z - fromZ;
+  const d = Math.hypot(dx, dz) || 1;
+  p.vel.x = (dx / d) * 5;
+  p.vel.z = (dz / d) * 5;
+  emit(engine, { type: 'mayhem_knock', playerId: p.id, team: p.team, pos: { ...p.pos }, cause });
+}
+
+// ----------------------------------------------------------------------------------------------------
+// PIORUN
+// ----------------------------------------------------------------------------------------------------
+function stepBolt(engine, dt) {
+  const m = engine.mayhem;
+  if (m.bolt) {
+    m.bolt.t -= dt;
+    if (m.bolt.t <= 0) {
+      m.bolt = null;
+      if (engine.phase === 'playing') strikeBolt(engine);
+    }
+    return;
+  }
+  m.boltT -= dt;
+  if (m.boltT > 0 || engine.phase !== 'playing') return;
+  if (m.dragon || m.superBall) {
+    m.boltT = 1.5; // one disaster at a time
+    return;
+  }
+  m.boltT = rand(M.BOLT_GAP_MIN, M.BOLT_GAP_MAX);
+  m.bolt = { t: M.BOLT_WARN_SEC };
+  emit(engine, { type: 'mayhem_storm' });
+}
+
+function strikeBolt(engine) {
+  const ball = engine.ball;
+  const x = clamp(ball.pos.x, -PITCH.HALF_LENGTH + 1, PITCH.HALF_LENGTH - 1);
+  const z = clamp(ball.pos.z, -PITCH.HALF_WIDTH + 1, PITCH.HALF_WIDTH - 1);
+  // everybody goes down (the keepers too) and gets up; who stood close is thrown back
+  for (const p of engine.players) {
+    dropBall(engine, p);
+    p.stunTimer = Math.max(p.stunTimer || 0, M.BOLT_STUN);
+    p.slipT = M.BOLT_STUN; // (the slip pose, playerMesh.js)
+    p.tackleTimer = 0;
+    p.animState = 'idle';
+    const dx = p.pos.x - x;
+    const dz = p.pos.z - z;
+    const d = Math.hypot(dx, dz);
+    const k = d < M.BOLT_PUSH_R ? 1 - d / M.BOLT_PUSH_R : 0;
+    p.vel.x = d > 0.01 ? (dx / d) * 6 * k : 0;
+    p.vel.z = d > 0.01 ? (dz / d) * 6 * k : 0;
+    p.speed = 6 * k;
+  }
+  // the ball: up and away to a random place on the pitch
+  let tx = 0;
+  let tz = 0;
+  for (let i = 0; i < 12; i++) {
+    tx = rand(-PITCH.HALF_LENGTH + 7, PITCH.HALF_LENGTH - 7);
+    tz = rand(-PITCH.HALF_WIDTH + 4, PITCH.HALF_WIDTH - 4);
+    if (Math.hypot(tx - x, tz - z) >= M.BOLT_MIN_DIST) break;
+  }
+  const T = M.BOLT_FLIGHT_SEC;
+  endSuperBall(engine);
+  ball.ownerId = null;
+  ball.passTargetId = null;
+  ball.pos.y = Math.max(ball.pos.y, BALL_RADIUS);
+  ball.vel.x = (tx - ball.pos.x) / T;
+  ball.vel.z = (tz - ball.pos.z) / T;
+  ball.vel.y = -0.5 * GRAVITY * T;
+  ball.pickupCooldown = 0.4;
+  ball.pickupIgnoreId = null;
+  engine._requestShake?.(1);
+  emit(engine, { type: 'mayhem_bolt', pos: { x, y: 0, z }, to: { x: tx, z: tz } });
+}
+
+// ----------------------------------------------------------------------------------------------------
+// SMOCZYCA
+// ----------------------------------------------------------------------------------------------------
+function startDragon(engine) {
+  const m = engine.mayhem;
+  const ball = engine.ball;
+  // a few steps from the ball, on the pitch, away from the goals
+  const a = Math.random() * Math.PI * 2;
+  const d = rand(5.5, 9);
+  const x = clamp(ball.pos.x + Math.cos(a) * d, -PITCH.HALF_LENGTH + 9, PITCH.HALF_LENGTH - 9);
+  const z = clamp(ball.pos.z + Math.sin(a) * d, -PITCH.HALF_WIDTH + 5, PITCH.HALF_WIDTH - 5);
+  m.dragon = { id: ++m.seq, phase: 'in', t: 0, x, z, yaw: Math.atan2(ball.pos.x - x, ball.pos.z - z), fx: x, fz: z };
+  emit(engine, { type: 'mayhem_dragon', id: m.dragon.id, pos: { x, y: 0, z } });
+}
+
+function stepDragon(engine, dt) {
+  const m = engine.mayhem;
+  const dr = m.dragon;
+  if (!dr) {
+    m.dragonT -= dt;
+    if (m.dragonT <= 0 && engine.phase === 'playing') {
+      m.dragonT = rand(M.DRAGON_GAP_MIN, M.DRAGON_GAP_MAX);
+      startDragon(engine);
+    }
+    return;
+  }
+  dr.t += dt;
+  const ball = engine.ball;
+  if (dr.phase === 'in') {
+    if (dr.t >= M.DRAGON_IN_SEC) {
+      dr.phase = 'sit';
+      dr.t = 0;
+      for (const p of engine.players) {
+        if (Math.hypot(p.pos.x - dr.x, p.pos.z - dr.z) <= M.DRAGON_LAND_KNOCK_R) knockPlayer(engine, p, dr.x, dr.z, M.DRAGON_LAND_STUN, 'land');
+      }
+      engine._requestShake?.(1);
+      emit(engine, { type: 'mayhem_dragon_land', id: dr.id, pos: { x: dr.x, y: 0, z: dr.z } });
+    }
+    return;
+  }
+  if (dr.phase === 'sit') {
+    // she turns her head to the ball
+    const want = Math.atan2(ball.pos.x - dr.x, ball.pos.z - dr.z);
+    let diff = want - dr.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    dr.yaw += diff * (1 - Math.exp(-6 * dt));
+    if (dr.t >= M.DRAGON_SIT_SEC) {
+      dr.phase = 'fire';
+      dr.t = 0;
+      dr.fx = clamp(dr.x + Math.sin(dr.yaw) * M.DRAGON_FIRE_DIST, -PITCH.HALF_LENGTH + 4, PITCH.HALF_LENGTH - 4);
+      dr.fz = clamp(dr.z + Math.cos(dr.yaw) * M.DRAGON_FIRE_DIST, -PITCH.HALF_WIDTH + 3, PITCH.HALF_WIDTH - 3);
+      const zone = { id: ++m.seq, x: dr.fx, z: dr.fz, r: M.SCORCH_R, left: M.SCORCH_SEC, age: 0 };
+      m.zones.push(zone);
+      while (m.zones.length > M.SCORCH_MAX) m.zones.shift();
+      for (const p of engine.players) {
+        if (Math.hypot(p.pos.x - zone.x, p.pos.z - zone.z) <= zone.r) knockPlayer(engine, p, dr.x, dr.z, M.FIRE_STUN, 'fire');
+      }
+      if (!ball.ownerId && Math.hypot(ball.pos.x - zone.x, ball.pos.z - zone.z) <= zone.r && ball.pos.y < 1.2) {
+        ball.vel.x = 0;
+        ball.vel.z = 0;
+      }
+      engine._requestShake?.(0.8);
+      emit(engine, { type: 'mayhem_fire', id: dr.id, zone: { id: zone.id, x: zone.x, z: zone.z, r: zone.r }, pos: { x: dr.x, y: 0, z: dr.z }, yaw: dr.yaw });
+    }
+    return;
+  }
+  if (dr.phase === 'fire') {
+    if (dr.t >= M.DRAGON_FIRE_SEC) {
+      dr.phase = 'out';
+      dr.t = 0;
+    }
+    return;
+  }
+  if (dr.t >= M.DRAGON_OUT_SEC) m.dragon = null;
+}
+
+// ----------------------------------------------------------------------------------------------------
+// Every tick of open play
+// ----------------------------------------------------------------------------------------------------
+export function stepMayhem(engine, dt) {
+  const m = engine.mayhem;
+  if (!m) return;
+  const ball = engine.ball;
+  if (m.glassCd > 0) m.glassCd = Math.max(0, m.glassCd - dt);
+  if (m.wallCd > 0) m.wallCd = Math.max(0, m.wallCd - dt);
+
+  // the meters fill by themselves
+  for (const t of ['red', 'blue']) {
+    const was = m.meter[t];
+    m.meter[t] = Math.min(1, was + M.METER_PER_SEC * dt);
+    if (was < 1 && m.meter[t] >= 1) emit(engine, { type: 'mayhem_ready', team: t });
+    if (m.turbo[t] > 0) m.turbo[t] = Math.max(0, m.turbo[t] - dt);
+    if (m.aiShotCd[t] > 0) m.aiShotCd[t] = Math.max(0, m.aiShotCd[t] - dt);
+    m.aiShotAge[t] += dt;
+    if (m.frost[t] > 0) m.frost[t] = Math.max(0, m.frost[t] - dt);
+  }
+
+  // scorched patches burn out
+  for (const z of m.zones) {
+    z.left -= dt;
+    z.age += dt;
+  }
+  if (m.zones.length && m.zones[0].left <= 0) m.zones = m.zones.filter((z) => z.left > 0);
+
+  // players: inside the glass, slower on scorched ground, faster on turbo, out of the dragon's way
+  const maxX = PITCH.HALF_LENGTH - M.PLAYER_MARGIN;
+  const maxZ = PITCH.HALF_WIDTH - M.PLAYER_MARGIN;
+  const dr = m.dragon;
+  const solid = dr && (dr.phase === 'sit' || dr.phase === 'fire');
+  for (const p of engine.players) {
+    if (p.pos.x > maxX) p.pos.x = maxX;
+    else if (p.pos.x < -maxX) p.pos.x = -maxX;
+    if (p.pos.z > maxZ) p.pos.z = maxZ;
+    else if (p.pos.z < -maxZ) p.pos.z = -maxZ;
+    let mult = m.turbo[p.team] > 0 ? M.TURBO_MULT : 1;
+    for (const z of m.zones) {
+      if (Math.hypot(p.pos.x - z.x, p.pos.z - z.z) <= z.r) {
+        mult *= M.SCORCH_PLAYER_MULT;
+        break;
+      }
+    }
+    p.mayhemSpeed = mult;
+    if (solid) {
+      const dx = p.pos.x - dr.x;
+      const dz = p.pos.z - dr.z;
+      const d = Math.hypot(dx, dz);
+      const rr = M.DRAGON_BODY_R + PLAYER_RADIUS;
+      if (d < rr && d > 1e-3) {
+        p.pos.x = dr.x + (dx / d) * rr;
+        p.pos.z = dr.z + (dz / d) * rr;
+      }
+    }
+  }
+
+  // the super shot in flight: everybody in its way goes down
+  const sb = m.superBall;
+  if (sb) {
+    sb.left -= dt;
+    const speed = Math.hypot(ball.vel.x, ball.vel.z);
+    if (sb.left <= 0 || speed < 16 || sb.bounces >= 2 || ball.ownerId) {
+      endSuperBall(engine);
+    } else if (ball.pos.y < 2.7) {
+      for (const p of engine.players) {
+        if (sb.hit.has(p.id)) continue;
+        if (Math.hypot(p.pos.x - ball.pos.x, p.pos.z - ball.pos.z) > M.SUPER_KNOCK_R) continue;
+        sb.hit.add(p.id);
+        knockPlayer(engine, p, ball.pos.x - ball.vel.x * 0.05, ball.pos.z - ball.vel.z * 0.05, M.SUPER_KNOCK_STUN, 'super');
+      }
+    }
+  }
+
+  // crates
+  m.crateT -= dt;
+  if (m.crateT <= 0) {
+    m.crateT = rand(M.CRATE_GAP_MIN, M.CRATE_GAP_MAX);
+    if (m.crates.length < M.CRATE_MAX) spawnCrate(engine);
+  }
+  for (let i = m.crates.length - 1; i >= 0; i--) {
+    const c = m.crates[i];
+    c.age += dt;
+    if (c.age < M.CRATE_FALL_SEC) continue;
+    let taker = null;
+    let best = M.CRATE_REACH;
+    for (const p of engine.players) {
+      if (p.stunTimer > 0) continue;
+      const d = Math.hypot(p.pos.x - c.x, p.pos.z - c.z);
+      if (d < best) {
+        best = d;
+        taker = p;
+      }
+    }
+    if (taker) {
+      m.crates.splice(i, 1);
+      releaseRunners(engine, c);
+      applyCrate(engine, c, taker);
+    } else if (c.age > M.CRATE_FALL_SEC + M.CRATE_LIFE_SEC) {
+      m.crates.splice(i, 1);
+      releaseRunners(engine, c);
+      emit(engine, { type: 'mayhem_crate_gone', id: c.id, pos: { x: c.x, y: 0, z: c.z } });
+    } else {
+      runForCrate(engine, c, dt);
+    }
+  }
+
+  stepDragon(engine, dt);
+  stepBolt(engine, dt);
+
+  // extra time: the walls crumble by themselves until somebody scores
+  if (engine.inExtraTime) {
+    m.crumbleT -= dt;
+    if (m.crumbleT <= 0) {
+      m.crumbleT = M.CRUMBLE_SEC;
+      for (const t of ['red', 'blue']) {
+        const bricks = knockBricks(m, t, (Math.random() * 2 - 1) * G, rand(0, PITCH.GOAL_HEIGHT), 1, 1.5);
+        if (bricks.length) {
+          const b = WALL_BRICKS[bricks[0]];
+          emit(engine, {
+            type: 'mayhem_wall',
+            team: t,
+            side: Math.sign(ownGoalX(t)) || 1,
+            bricks,
+            pos: { x: ownGoalX(t), y: b.cy, z: b.cz },
+            speed: 6,
+            super: false,
+            by: null,
+            crumble: true,
+            left: standing(m.walls[t]),
+          });
+        }
+      }
+    }
+  }
+
+  // the computer on the ball: it shoots at the wall from range (ai.js only shoots at a keeper's goal)
+  m.aiT -= dt;
+  if (m.aiT <= 0) {
+    m.aiT = M.AI_THINK_SEC * (0.8 + Math.random() * 0.4);
+    const owner = ball.ownerId ? engine.players.find((p) => p.id === ball.ownerId) : null;
+    if (owner && !engine.isControlledId(owner.id) && !engine.isHumanTeam(owner.team) && !owner.kickWind && !(owner.stunTimer > 0) && !owner.scripted) {
+      const gx = oppGoalX(owner.team);
+      const dist = Math.hypot(gx - owner.pos.x, owner.pos.z);
+      const ahead = (gx - owner.pos.x) * attackDir(owner.team);
+      const ready = m.meter[owner.team] >= 1;
+      const close = Math.abs(gx - owner.pos.x) < M.AI_CLOSE_DIST;
+      const want = ready || close ? 0.9 : M.AI_SHOOT_P * (1 - dist / (M.AI_RANGE * 1.5)) * ((engine.difficulty?.aiShotAccuracy ?? 0.7) / 0.7);
+      if (ahead > 0.5 && dist < M.AI_RANGE && Math.random() < want) {
+        const power = clamp(0.62 + dist * 0.012 + Math.random() * 0.15, 0.6, 0.95);
+        engine._aiActions.shoot(owner, 0, power, { accuracy: engine.difficulty?.aiShotAccuracy ?? 0.7, ai: true }); // (aimed by mayhemAiShot)
+      }
+    }
+  }
+}
+
+/** getState(): what the scene and the HUD draw (the arrays are the live ones: offline only, read at once). */
+export function mayhemSnapshot(engine) {
+  const m = engine.mayhem;
+  if (!m) return null;
+  return {
+    walls: m.walls,
+    wallSeq: m.wallSeq,
+    left: { red: standing(m.walls.red), blue: standing(m.walls.blue) },
+    total: WALL_BRICKS.length,
+    meter: m.meter,
+    turbo: m.turbo,
+    frost: m.frost,
+    superBall: m.superBall ? m.superBall.team : null,
+    crates: m.crates,
+    zones: m.zones,
+    dragon: m.dragon,
+  };
+}

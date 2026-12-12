@@ -1385,6 +1385,30 @@ export class MatchAudio {
   }
 
   /**
+   * ROZWAŁKA's PIORUN (game/mayhem.js): `near` = the strike itself (a dry crack, then the roll dying away),
+   * otherwise the far rumble that warns of it. Web Audio only.
+   */
+  playThunder(near = true) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const k = KICK_VOL;
+      const t0 = ctx.currentTime + 0.006;
+      if (near) {
+        this._noiseBurst(ctx, t0, 0.09, 0.5 * k, 5200, 1400, 0.7, 0.001); // the crack
+        this._tone(ctx, t0, 0.5, 0.5 * k, 92, 34); // the thump in the chest
+        this._noiseBurst(ctx, t0 + 0.05, 1.5, 0.34 * k, 620, 90, 0.8, 0.03); // the roll
+        this._noiseBurst(ctx, t0 + 0.55, 1.3, 0.16 * k, 260, 70, 0.9, 0.2);
+      } else {
+        this._noiseBurst(ctx, t0, 0.9, 0.13 * k, 240, 80, 0.9, 0.25);
+        this._tone(ctx, t0, 0.7, 0.12 * k, 58, 40);
+      }
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
    * ZŁOTY WOLEJ (goldenVolley.js): on top of the volley's kick + impact, a deep bass instep thump (a sub sine
    * dropping ~74 -> 38 Hz), a dull "pock" of the laces and a crisp leather snap. Feedback only. Web Audio only.
    */
