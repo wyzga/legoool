@@ -38,6 +38,14 @@
   "orientation": "landscape",
   "fingerprints": [
     {
+      "name": "signature reported by Android 17 for the Play install (pm get-app-links)",
+      "value": "3D:FA:DD:DB:46:E0:DF:BE:5C:90:0E:B5:E3:D0:A6:BB:4F:AE:70:4B:B8:4F:A1:96:53:AB:78:3D:7E:0E:1B:86"
+    },
+    {
+      "name": "Google Play app signing key, classic RSA (read from the installed APK)",
+      "value": "0F:0A:19:0F:2C:AB:3D:77:B7:2A:38:2D:A0:60:9F:2A:96:31:B2:F8:E0:28:93:06:63:81:F6:EA:26:FE:35:39"
+    },
+    {
       "name": "Google Play app signing key",
       "value": "BE:F6:A6:A7:D0:7C:BB:7D:26:C9:BB:FC:33:8C:B6:FA:BB:EE:94:E1:45:D2:05:CE:17:6E:D2:A7:9D:65:49:FE"
     },

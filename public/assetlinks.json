@@ -7,6 +7,8 @@
       "namespace": "android_app",
       "package_name": "com.wislakrakow.gol",
       "sha256_cert_fingerprints": [
+        "0F:0A:19:0F:2C:AB:3D:77:B7:2A:38:2D:A0:60:9F:2A:96:31:B2:F8:E0:28:93:06:63:81:F6:EA:26:FE:35:39",
+        "3D:FA:DD:DB:46:E0:DF:BE:5C:90:0E:B5:E3:D0:A6:BB:4F:AE:70:4B:B8:4F:A1:96:53:AB:78:3D:7E:0E:1B:86",
         "BE:F6:A6:A7:D0:7C:BB:7D:26:C9:BB:FC:33:8C:B6:FA:BB:EE:94:E1:45:D2:05:CE:17:6E:D2:A7:9D:65:49:FE",
         "91:D0:A8:8C:79:F5:60:3D:1E:A3:85:82:E1:36:01:B1:94:F1:83:2E:0E:5E:66:E6:4C:8D:20:D7:8C:81:6B:D9"
       ]
