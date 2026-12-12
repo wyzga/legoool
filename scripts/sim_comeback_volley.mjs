@@ -18,7 +18,7 @@ import { attackDir, oppGoalX } from '../src/game/sides.js';
 import { PITCH } from '../src/game/constants.js';
 import { toKmh } from '../src/game/shotRadar.js';
 
-const DT = 1 / 60;
+let DT = 1 / 60; // the frame (the browser's: 30..144 Hz and more, checked below)
 const LT = LOB_TUNING;
 const roster = JSON.parse(readFileSync(new URL('../public/assets/roster.json', import.meta.url), 'utf8'));
 let failures = 0;
@@ -130,7 +130,7 @@ function go(dir, hold, { early = false, screenLeft = false } = {}) {
   const mx = screenLeft ? -a : 0;
   const move = screenLeft || dir !== 'centre' ? { mx: screenLeft ? mx : 0, mz: screenLeft ? 0 : mz, mag: 1 } : { mx: 0, mz: 0, mag: 0 };
   if (screenLeft) ctx.input.screenBasis = { right: { x: a, z: 0 }, down: { x: 0, z: 1 } };
-  step(ctx, 900, () => ctx.mode.lob.phase !== 'pass');
+  step(ctx, Math.round(15 / DT), () => ctx.mode.lob.phase !== 'pass');
   let held = 0;
   let pressed = false;
   // in the pass: press after 0.4 s real (early) or wait for the ball at his foot
@@ -138,7 +138,7 @@ function go(dir, hold, { early = false, screenLeft = false } = {}) {
   // the flight: launch pace, apex, the bend (the widest gap to the straight line from the strike to the line)
   const flight = { kmh: 0, apex: 0, bend: 0, path: [], turned: null };
   let P0 = false;
-  step(ctx, 60 * 12, () => {
+  step(ctx, Math.round(12 / DT), () => {
     t += DT;
     const q = ctx.mode.lob;
     if (q.struck && q.phase === 'flight' && !q.resolved && e.ball.shotInFlight) {
@@ -180,6 +180,33 @@ function go(dir, hold, { early = false, screenLeft = false } = {}) {
   return { res: ctx.result, plan: ctx.mode.lob?.plan, bar, save, shot, fl: flight, turned: flight.turned, events: ctx.events.map((x) => x.type) };
 }
 
+// --- the cross at any frame rate ------------------------------------------------------------------------
+// (it used to be aimed through an x-plane while it flies across the pitch: on 90-144 Hz it bounced short of
+// Youan or went 40 m up; and in the TERAZ! window it touched the grass: now it hangs at his volley height)
+console.log('\nThe cross at 24 / 30 / 60 / 90 / 144 / 240 Hz');
+for (const fps of [24, 30, 60, 90, 144, 240]) {
+  DT = 1 / fps;
+  const ctx = setup();
+  const e = ctx.engine;
+  const b = e.ball;
+  let launched = false;
+  let grounded = false;
+  let lowWait = 9;
+  let at = null;
+  step(ctx, fps * 12, () => {
+    const ph = ctx.mode.lob.phase;
+    if (ph === 'pass' && b.pos.y > 0.8) launched = true;
+    if (launched && (ph === 'pass' || ph === 'wait') && b.pos.y <= 0.5) grounded = true;
+    if (ph === 'wait') {
+      lowWait = Math.min(lowWait, b.pos.y);
+      if (!at) at = { y: b.pos.y, dm: Math.hypot(b.pos.x - ctx.mode.lob.meet.x, b.pos.z - ctx.mode.lob.meet.z) };
+    }
+    return ph !== 'late' && ctx.mode.state !== 'done';
+  });
+  check(at && at.y > 0.85 && at.y < 1.3 && at.dm < 0.6 && !grounded && lowWait > 0.85, `${fps} Hz: in the air to Youan, no bounce before TERAZ! is over`, at ? `y ${at.y.toFixed(2)}, ${at.dm.toFixed(2)} off, lowest ${lowWait.toFixed(2)}${grounded ? ', BOUNCED' : ''}` : 'never got there');
+}
+DT = 1 / 60;
+
 // hold (real s) / CHARGE_SEC = the power: short < .40 < weak < .75 < IDEAL <= .90 < strong <= .97 < over
 const CASES = [
   ['centre', 0.45, 'success', 'goal'],
@@ -212,5 +239,12 @@ for (const [dir, hold, want, kind, opts] of CASES) {
   }
   if (kind === 'bar') check(r.bar, '  off the bar');
 }
+// the goal on a slow and a fast screen
+for (const fps of [30, 144]) {
+  DT = 1 / fps;
+  const r = go('centre', 0.45);
+  check(r.res?.success && r.res.score.red === 1, `${fps} Hz: centre, held 0.45 s -> goal`, `${r.plan?.band}/${r.plan?.zone} ${r.plan?.kind}, ${r.res?.reason || 'success'}`);
+}
+DT = 1 / 60;
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');
 process.exit(failures ? 1 : 0);

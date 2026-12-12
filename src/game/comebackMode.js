@@ -144,6 +144,27 @@ function solveCurl(ball, from, planeX, z, y, h, curve, topSpin) {
   }
   return best;
 }
+
+/**
+ * solveCurl towards any point on the ground plan: the same flight model in a frame turned so `from` -> `to`
+ * runs along +x (the drag and the side-spin do not care which way the pitch lies). A cross that flies across
+ * the pitch (along the goal line) is badly aimed through an x-plane: a hair of difference in where the crosser
+ * stands (the frame rate) swung it from a bounce short of the volley to a ball 40 m up.
+ * Returns the world velocity and, from the probe, the flight time to `to`.
+ */
+function solveCurlTo(ball, from, to, y, h, curve, topSpin) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  const ux = dx / dist;
+  const uz = dz / dist;
+  // the turned frame: from at the origin, to at (dist, 0)
+  const local = { pos: { x: 0, y: ball.pos.y, z: 0 } };
+  const v = solveCurl(local, { x: 0, z: 0 }, dist, 0, y, h, curve, topSpin);
+  const probe = { pos: { x: 0.85 * Math.sign(v.vx || 1) * (Math.abs(v.vx) / (Math.hypot(v.vx, v.vz) || 1)), y: Math.max(BALL_RADIUS, ball.pos.y), z: 0.85 * (v.vz / (Math.hypot(v.vx, v.vz) || 1)) }, vel: { ...v, x: v.vx, y: v.vy, z: v.vz }, curve, topSpin };
+  const c = predictBallCrossing(probe, dist, 5);
+  return { vx: ux * v.vx - uz * v.vz, vy: v.vy, vz: uz * v.vx + ux * v.vz, t: c ? c.t : null };
+}
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.HALF_WIDTH;
 
@@ -266,7 +287,7 @@ export const COMEBACK_SCENARIOS = Object.freeze([
       cross: Object.freeze({ y: 1.05, curve: -2.5 }), // in the air to Youan's volley height, curling away from goal
       setupSec: 0.5,
       carrySpeed: 5.5, // Duarte's run at the byline (Mikulec only walks it)
-      passSec: 1.05, // game s: the cross's flight
+      passSec: 0.85, // game s: the cross's flight (a whipped cross: apex ~4 m)
       slow: 0.5,
       keeperPlane: 1.1, // their keeper on his line
       // the meter: a very hard hit (green 0.75..0.90 of the bar)
@@ -1102,6 +1123,7 @@ export class ComebackMode {
       // Koziołki: side-on to the goal until the strike (the half-turn volley), then turned to the shot
       turnFrom: L.turnFrom ? this._lobAt(L.turnFrom[0], L.turnFrom[1]) : null,
       turnYaw: null,
+      hang: null, // the volley: the ball held at his volley height through the TERAZ! window
       // the QTE
       armed: false, // the shoot key let go once since the QTE opened
       holding: false,
@@ -1258,11 +1280,30 @@ export class ComebackMode {
       this._lobRun(hero, simDt, q.setupSec + q.t);
       if (passer) this._moveTo(passer, passer.pos.x, passer.pos.z, 0, simDt, { face: { x: ball.pos.x - passer.pos.x, z: ball.pos.z - passer.pos.z } });
       if (q.t >= q.passSec) {
+        // (a low frame rate steps past the drop: back along the flight by the overshoot, at any fps the same spot)
+        const over = Math.min(simDt, q.t - q.passSec);
         q.phase = 'wait';
         q.t = 0;
+        if (q.volley && over > 0) {
+          ball.pos.x -= ball.vel.x * over;
+          ball.pos.y -= ball.vel.y * over;
+          ball.pos.z -= ball.vel.z * over;
+        }
+        // the volley: the cross comes down steeply (gravity), so it would touch the grass within the TERAZ!
+        // window; it hangs at his volley height while time all but stops (let go on: it drops, _lobLate)
+        if (q.volley) q.hang = { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z, vx: ball.vel.x, vy: ball.vel.y, vz: ball.vel.z };
         if (q.locked) this._lobStrike();
       }
     } else if (q.phase === 'wait') {
+      if (q.hang) {
+        const H = q.hang;
+        ball.pos.x = H.x;
+        ball.pos.y = H.y;
+        ball.pos.z = H.z;
+        ball.vel.x = H.vx;
+        ball.vel.y = H.vy;
+        ball.vel.z = H.vz;
+      }
       // right behind the ball, on his run
       if (hero) {
         hero.pos.x = ball.pos.x - q.runDir.x * 0.72;
@@ -1356,7 +1397,7 @@ export class ComebackMode {
     const M = q.meet;
     const dist = Math.hypot(M.x - passer.pos.x, M.z - passer.pos.z);
     // the ground's pace is set so the flight (with the air's drag) takes about passSec
-    const v = solveCurl(ball, passer.pos, M.x, M.z, C.y, (dist - 0.85) / q.passSec * 1.06, C.curve, 0);
+    const v = solveCurlTo(ball, passer.pos, M, C.y, (dist - 0.85) / q.passSec * 1.06, C.curve, 0);
     passer.hasBall = false;
     passer.stealImmuneTimer = 0;
     passer.yaw = yawFromDir(v.vx, v.vz, passer.yaw);
@@ -1364,8 +1405,7 @@ export class ComebackMode {
     passer.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     passer.animState = 'kick';
     // the drop at his foot: the flight's real time to the meeting point
-    const c = predictBallCrossing(ball, M.x, 3);
-    if (c) q.passSec = c.t;
+    if (v.t) q.passSec = v.t;
     // nobody plucks it out of the air on the way (their marker by Duarte, the box men): it is Youan's volley
     ball.reservedFor = '__volley';
     ball.reservedAlt = null;
