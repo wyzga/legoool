@@ -37,6 +37,11 @@ export const CONTROL_GROUPS = [
       { label: t('Zwód w sprincie: w bok elastico, przód tęcza piętą nad rywalem'), kb: ['E+R'], pad: ['rt+rs'] },
       { label: t('Zamach-zmyłka: na początku ładowania strzału wciśnij podanie (zryw w bok, obrońca lub bramkarz daje się nabrać)'), kb: ['D+S'], pad: ['x+a'] },
       { label: t('Puść!: podanie po ziemi do Ciebie, partner wolny za Tobą: zwód tuż przed piłką i przepuszczasz ją między nogami'), kb: ['R'], pad: ['rs'] },
+      {
+        label: t('Zastaw piłkę ciałem (przytrzymaj): plecami do rywala, trudniej odebrać, zjada kondycję; wejście od tyłu to częsty faul. Na padzie krótkie kliknięcie dalej zmienia taktykę'),
+        kb: ['F'],
+        pad: ['lt'],
+      },
     ],
   },
   {
@@ -87,8 +92,10 @@ function bindTab(padConnected, isPlayStation, bind = {}) {
     const padWait = cap?.kind === 'pad' && cap.id === a.id;
     const kbBtn = `<button type="button" class="cg-bind-btn${kbWait ? ' is-wait' : ''}" data-action="bind-kb" data-bind="${a.id}"
         aria-label="${t('Klawisz: {action}', { action: a.label })}">${kbWait ? `<span class="cg-bind-wait">${t('Wciśnij klawisz')}</span>` : keyCap(codeLabel(getKbBinding(a.id)))}</button>`;
-    const padBtn =
-      a.pad === false
+    // ZASTAW: no button of its own on a pad, a hold of the tactic button (shown as set)
+    const padBtn = a.padHold
+      ? `<span class="cg-bind-fixed" title="${t('Przytrzymaj przycisk taktyki')}">${padGlyph(PAD_BTN_NAMES[padMap[a.padHold]], isPlayStation)}<span class="or">${t('przytrzymaj')}</span></span>`
+      : a.pad === false
         ? `<span class="cg-bind-fixed">${padGlyph('ls', isPlayStation)}<span class="or">/</span>${padGlyph('dpad', isPlayStation)}</span>`
         : `<button type="button" class="cg-bind-btn${padWait ? ' is-wait' : ''}" data-action="bind-pad" data-bind="${a.id}"
         aria-label="${t('Przycisk pada: {action}', { action: a.label })}">${padWait ? `<span class="cg-bind-wait">${t('Wciśnij przycisk')}</span>` : padGlyph(PAD_BTN_NAMES[padMap[a.id]], isPlayStation)}</button>`;
@@ -233,6 +240,7 @@ function basicsTab(padActive, isPlayStation) {
       ${tip(t('Zmiana zawodnika'), t('{keys} przełącza zawodnika, którym sterujesz.', { keys: keys(['Q', 'Tab'], ['lb']) }))}
       ${tip(t('Zwód'), t('{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.', { keys: keys(['R'], ['rs']) }))}
       ${tip(t('Zmyłki'), t('Ładujesz strzał i od razu wciskasz Podanie: zamach-zmyłka. Zwód tuż przed podaniem po ziemi, gdy partner jest wolny za Tobą: puszczasz piłkę między nogami.'))}
+      ${tip(t('Zastaw piłkę'), t('Przytrzymaj {keys} przy piłce: stajesz plecami do rywala i trudniej Ci ją odebrać, ale tracisz kondycję. Kto wejdzie od tyłu, często fauluje.', { keys: keys(['F'], ['lt']) }))}
       ${tip(t('Taktyka i pauza'), t('{tactic} zmienia taktykę, {pause} zatrzymuje mecz.', { tactic: keys(['T'], ['lt']), pause: keys(['Esc'], ['start']) }))}
     </div>`;
 }

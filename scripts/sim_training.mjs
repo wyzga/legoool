@@ -6,7 +6,19 @@
 //   node scripts/sim_training.mjs [sessions=3] [seed=1]
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput, HOLD_SHOOT, EDGE_SHOOT_PRESS, EDGE_SHOOT_RELEASE, EDGE_SKILL_PRESS } from '../src/game/remoteInput.js';
-import { TrainingMode, DRILLS, TRAINING_TUNING, goalPoints, targetHit, targetSpots, barPoints, barSegment } from '../src/game/trainingMode.js';
+import {
+  TrainingMode,
+  DRILLS,
+  TRAINING_TUNING,
+  goalPoints,
+  targetHit,
+  targetSpots,
+  barPoints,
+  barSegment,
+  slalomCourse,
+  slalomPoints,
+  gateCrossing,
+} from '../src/game/trainingMode.js';
 import { attackDir } from '../src/game/sides.js';
 import { PITCH } from '../src/game/constants.js';
 
@@ -22,7 +34,7 @@ Math.random = () => {
 };
 const rnd = Math.random;
 const DT = 1 / 60;
-const LINEUP_SIZE = { freekick: 6, volley: 4, feint: 4, crossbar: 2 };
+const LINEUP_SIZE = { freekick: 6, volley: 4, feint: 4, crossbar: 2, slalom: 3 };
 
 let failures = 0;
 const fail = (msg) => {
@@ -48,6 +60,28 @@ const fail = (msg) => {
   const segs = [-3.8, -2, 0, 2, 3.8].map(barSegment).join(',');
   if (segs !== '0,1,2,3,4') fail(`barSegment ${segs} (want 0,1,2,3,4)`);
   if (TRAINING_TUNING.BAR_DIST.join(',') !== '16,19,22,25,28,30') fail(`BAR_DIST ${TRAINING_TUNING.BAR_DIST}`);
+  // SLALOM NA OŚRODKU
+  const S = TRAINING_TUNING.SLALOM;
+  for (const dir of [1, -1]) {
+    const c = slalomCourse(dir, 1, 0.5);
+    if (c.gates.length !== 4) fail(`slalomCourse: ${c.gates.length} gates`);
+    const along = [c.start, ...c.gates, c.dummy].map((q) => q.x * dir);
+    if (along.some((x, i) => i && x <= along[i - 1])) fail(`slalomCourse(${dir}): the course does not run towards the goal: ${along.join(',')}`);
+    if (c.gates.some((g, i) => i && Math.sign(g.z) === Math.sign(c.gates[i - 1].z))) fail('slalomCourse: the gates do not zig-zag');
+    if (Math.abs(c.dummy.x - dir * (PITCH.HALF_LENGTH - PITCH.PENALTY_DEPTH)) > 4 || (c.dummy.x - dir * (PITCH.HALF_LENGTH - PITCH.PENALTY_DEPTH)) * dir > 0)
+      fail(`slalomCourse: the mannequin is not just before the box (x ${c.dummy.x})`);
+    const g = c.gates[0];
+    if (gateCrossing(g, dir, g.x - dir * 0.3, g.x + dir * 0.3, g.z) !== 'clean') fail('gateCrossing: a straight run through the middle is not clean');
+    if (gateCrossing(g, dir, g.x - dir * 0.3, g.x + dir * 0.3, g.z, { knocked: true }) !== 'dirty') fail('gateCrossing: a knocked gate is clean');
+    if (gateCrossing(g, dir, g.x - dir * 0.3, g.x + dir * 0.3, g.z, { ballNear: false }) !== 'dirty') fail('gateCrossing: a gate without the ball is clean');
+    if (gateCrossing(g, dir, g.x - dir * 0.3, g.x + dir * 0.3, g.z + g.halfW + 0.5) !== 'round') fail('gateCrossing: a run round the cone is not "round"');
+    if (gateCrossing(g, dir, g.x + dir * 0.3, g.x - dir * 0.3, g.z) !== null) fail('gateCrossing: running back through it counts');
+    if (gateCrossing(g, dir, g.x - dir * 1, g.x - dir * 0.5, g.z) !== null) fail('gateCrossing: not reaching the line counts');
+  }
+  const sp0 = slalomPoints({ streak: 0 }).points;
+  const sp1 = slalomPoints({ dummy: true, streak: 2 }).points;
+  const sp2 = slalomPoints({ streak: 99 }).points;
+  if (sp0 !== S.GATE_POINTS || sp1 !== Math.round(S.DUMMY_POINTS * 1.5) || sp2 !== S.GATE_POINTS * 2) fail(`slalomPoints ${sp0}/${sp1}/${sp2}`);
 }
 
 function session(drill) {
@@ -85,6 +119,13 @@ function session(drill) {
       if (engine.players.some((p) => p.offPitch || p.sentOff)) fail(`${drill}: a benched player is on the pitch`);
       if (drill === 'freekick' && engine.setPiece?.type !== 'free_kick') fail(`freekick: set piece ${engine.setPiece?.type}`);
       if (drill === 'feint' && engine.ball.ownerId !== 'red_5') fail(`feint: ball owner ${engine.ball.ownerId}`);
+      if (drill === 'slalom') {
+        if (engine.ball.ownerId !== 'red_5') fail(`slalom: ball owner ${engine.ball.ownerId}`);
+        const want = TRAINING_TUNING.SLALOM.START_D;
+        const got = Math.abs(attackDir('red') * PITCH.HALF_LENGTH - (st0()?.pos.x ?? 0));
+        if (Math.abs(got - want) > 0.05) fail(`slalom: the run starts ${got.toFixed(2)} m out (want ${want})`);
+        if (rep.gate !== 0 || rep.down.size || rep.dummy) fail('slalom: the course is not fresh');
+      }
       if (drill === 'crossbar') {
         if (engine.ball.ownerId !== 'red_5') fail(`crossbar: ball owner ${engine.ball.ownerId}`);
         const want = TRAINING_TUNING.BAR_DIST[training.barStage];
@@ -103,6 +144,7 @@ function session(drill) {
     let edge = 0;
     const st = engine.players.find((p) => p.id === 'red_5');
     const dir = attackDir('red');
+    let mz = 0;
     if (training.state === 'running' && rep && rep.stage !== 'setup' && rep.stage !== 'over' && st) {
       if (drill === 'freekick' && engine.setPiece && pressAt < 0) {
         pressAt = frames + 10 + Math.floor(rnd() * 30);
@@ -129,12 +171,34 @@ function session(drill) {
           pressAt = frames;
           holdUntil = frames + 14 + Math.floor(rnd() * 16);
         }
+      } else if (drill === 'slalom' && training._course) {
+        // through the next gate's middle, round the mannequin on its far side, then at goal
+        const c = training._course;
+        const g = c.gates[rep.gate];
+        let tx = dir * PITCH.HALF_LENGTH;
+        let tz = 0;
+        if (g) {
+          tx = g.x + dir * 1.2;
+          tz = g.z;
+        } else if (!rep.dummy && (st.pos.x - c.dummy.x) * dir < 0) {
+          tx = c.dummy.x + dir * 1.5;
+          tz = c.dummy.z + (c.dummy.z > 0 ? -2.4 : 2.4);
+        }
+        const dx = tx - st.pos.x;
+        const dz = tz - st.pos.z;
+        const l = Math.hypot(dx, dz) || 1;
+        mx = dx / l;
+        mz = dz / l;
+        if (pressAt < 0 && st.hasBall && rep.gate >= c.gates.length && Math.abs(dir * PITCH.HALF_LENGTH - st.pos.x) < 13) {
+          pressAt = frames;
+          holdUntil = frames + 14 + Math.floor(rnd() * 16);
+        }
       }
       if (frames === pressAt) edge |= EDGE_SHOOT_PRESS;
       if (pressAt > 0 && frames >= pressAt && frames < holdUntil) hold |= HOLD_SHOOT;
       if (frames === holdUntil) edge |= EDGE_SHOOT_RELEASE;
     }
-    inp.applyPacket({ mx, mz: 0, hold, edge, sdx: dir, sdz: 0.4 });
+    inp.applyPacket({ mx, mz, hold, edge, sdx: dir, sdz: 0.4 });
     training.preUpdate(DT);
     engine.update(DT * training.simScale);
     training.update(engine.getState(), DT);
@@ -150,7 +214,12 @@ function session(drill) {
   if (frames > 60 * (TRAINING_TUNING.DURATION_SEC + TRAINING_TUNING.READY_SEC + TRAINING_TUNING.OVERTIME_MAX_SEC + 1))
     fail(`${drill}: the session ran ${(frames / 60).toFixed(1)} s`);
   if (v.goals !== goalsSeen) fail(`${drill}: ${v.goals} goals counted, ${goalsSeen} gos ended in a goal`);
-  if (v.goals === 0 && v.points > 0 && drill !== 'feint' && drill !== 'crossbar') fail(`${drill}: points without goals`);
+  if (v.goals === 0 && v.points > 0 && drill !== 'feint' && drill !== 'crossbar' && drill !== 'slalom') fail(`${drill}: points without goals`);
+  if (drill === 'slalom') {
+    if (v.gates === 0) fail('slalom: no clean gate in a whole session');
+    const S = TRAINING_TUNING.SLALOM;
+    if (v.points < v.goals * 50 + v.gates * S.GATE_POINTS + v.dummies * S.DUMMY_POINTS) fail(`slalom: ${v.points} points for ${v.goals} goals, ${v.gates} gates, ${v.dummies} mannequins`);
+  }
   if (drill === 'crossbar') {
     if (v.goals !== 0) fail(`crossbar: ${v.goals} goals counted`);
     if (v.bars !== barStages) fail(`crossbar: ${v.bars} bar hits counted, ${barStages} gos ended on the bar`);
@@ -161,7 +230,18 @@ function session(drill) {
   if (v.points < v.goals * 50) fail(`${drill}: ${v.points} points for ${v.goals} goals`);
   training.stop();
   if (engine.sentOff.some((p) => p.offPitch)) fail(`${drill}: players left benched after stop()`);
-  return { drill, sec: +(frames / 60).toFixed(1), goes: v.goes, shots: v.shots, goals: v.goals + (v.bars ? ` bars ${v.bars}` : ''), targets: v.targetsHit, feints: v.feints, points: v.points, bestStreak: v.bestStreak, results };
+  return {
+    drill,
+    sec: +(frames / 60).toFixed(1),
+    goes: v.goes,
+    shots: v.shots,
+    goals: v.goals + (v.bars ? ` bars ${v.bars}` : '') + (drill === 'slalom' ? ` gates ${v.gates} cones ${v.cones} dummies ${v.dummies}` : ''),
+    targets: v.targetsHit,
+    feints: v.feints,
+    points: v.points,
+    bestStreak: v.bestStreak,
+    results,
+  };
 }
 
 for (let i = 0; i < SESSIONS; i++) {

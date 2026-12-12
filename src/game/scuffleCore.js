@@ -170,6 +170,7 @@ export class ScuffleCore {
   /** A 'foul' event: arms the scuffle when it was a hard one. */
   handleEvent(evt) {
     if (!evt || evt.type !== 'foul' || this.phase !== 'idle') return false;
+    if (evt.advantageBack) return false; // PRZYWILEJ KORZYŚCI brought back: the moment has passed (fouls.js)
     const e = this.engine;
     if (e.shootout && !e.shootout.done) return false;
     if (e.varHold) return false; // the VAR reviews this one (varCore.js handles the foul first)

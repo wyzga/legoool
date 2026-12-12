@@ -380,4 +380,33 @@ export default {
   'Poprzeczki / strzały': 'Crossbars / shots',
   'Najdalej': 'Farthest',
   'Cała poprzeczka': 'Whole bar lit',
+  // PRZYWILEJ KORZYŚCI (ui/matchHud.js, scene/brickBurst.js, ui/setPieceHud.js)
+  'PRZYWILEJ KORZYŚCI': 'ADVANTAGE',
+  'GRAMY DALEJ!': 'PLAY ON!',
+  'Korzyść!': 'Advantage!',
+  'Brak korzyści — rzut wolny': 'No advantage — free kick',
+  // SLALOM NA OŚRODKU (ui/trainingHud.js)
+  'Slalom na Ośrodku': 'Centre Circle Slalom',
+  'Prowadź piłkę przez cztery bramki z pachołków, obiegnij manekina i strzel. Czysta bramka podnosi serię, potrącony pachołek ją zeruje.':
+    'Dribble through four gates of cones, round the dummy and shoot. A clean gate raises the streak, a knocked cone resets it.',
+  'BRAMKA!': 'GATE!',
+  'MANEKIN MINIĘTY!': 'DUMMY BEATEN!',
+  'Pachołek!': 'Cone!',
+  'Manekin!': 'Dummy!',
+  'Obok bramki': 'Missed the gate',
+  'Czyste bramki': 'Clean gates',
+  'Minięte manekiny': 'Dummies beaten',
+  'Potrącone pachołki': 'Cones knocked',
+  // ZASTAWIENIE PIŁKI (game/touchControls.js, ui/playCuesHud.js, ui/controlsReference.js)
+  'Zastaw': 'Shield',
+  'Zastaw piłkę': 'Shield the ball',
+  'Zastaw piłkę (przytrzymaj)': 'Shield the ball (hold)',
+  'Przytrzymaj przycisk taktyki': 'Hold the tactics button',
+  'przytrzymaj': 'hold',
+  'Rywal na plecach': 'Rival on your back',
+  '— zastaw piłkę': '— shield the ball',
+  'Zastaw piłkę ciałem (przytrzymaj): plecami do rywala, trudniej odebrać, zjada kondycję; wejście od tyłu to częsty faul. Na padzie krótkie kliknięcie dalej zmienia taktykę':
+    'Shield the ball (hold): back to the rival, harder to tackle, costs stamina; going in from behind is often a foul. On a pad a short click still changes the tactic',
+  'Przytrzymaj {keys} przy piłce: stajesz plecami do rywala i trudniej Ci ją odebrać, ale tracisz kondycję. Kto wejdzie od tyłu, często fauluje.':
+    'Hold {keys} on the ball: you turn your back to the rival and he finds it harder to take it, but it costs stamina. Whoever goes in from behind often fouls.',
 };

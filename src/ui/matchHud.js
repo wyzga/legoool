@@ -19,6 +19,7 @@ import { renderMatchSummary, mountMatchSummary } from './matchSummary.js';
 import { renderControlsTableHtml, renderTouchLayoutSwitch } from './controlsReference.js';
 import { setTouchLayout, onTouchLayoutChange } from '../game/touchLayout.js';
 import './closingTension.css';
+import './advantage.css';
 
 /** A count shown in HUD markup: only a real number gets in (online state is data from the network). */
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0);
@@ -267,6 +268,7 @@ export class MatchHud {
             </span>
           </div>
           <div class="sb-shootout hidden" data-el="shootout" role="img" aria-label="${t('Rzuty karne')}"></div>
+          <div class="sb-advantage hidden" data-el="advantage" role="status" aria-live="polite"><span class="sba-label" data-el="advantageLabel"></span><span class="sba-bar"><i></i></span><b class="sba-sec" data-el="advantageSec"></b></div>
           <div class="hud-event-toast" data-el="toast" role="status" aria-live="polite"></div>
         </div>
 
@@ -894,6 +896,34 @@ export class MatchHud {
   }
 
   /** Penalty shootout strip under the scorebug: one row per team, a dot per kick (scored / missed / next). */
+  /**
+   * PRZYWILEJ KORZYŚCI (game/fouls.js): the amber tag under the scorebug while the referee lets play run on
+   * after a foul. adv = { team, left, dur } while the window runs (the bar drains, seconds count down), then
+   * { team, ended: 'played' } for ~1 s: "GRAMY DALEJ!". A called-back advantage just clears it (the free-kick
+   * whistle and toast take over).
+   */
+  _renderAdvantage(adv) {
+    const el = this._els.advantage;
+    if (!el) return;
+    const key = adv ? (adv.ended ? `e|${adv.team}` : `r|${adv.team}|${Math.ceil(adv.left * 10)}`) : '';
+    if (key === this._lastAdvantageKey) return;
+    this._lastAdvantageKey = key;
+    if (!adv) {
+      el.classList.add('hidden');
+      el.classList.remove('is-ended');
+      return;
+    }
+    const running = !adv.ended;
+    el.classList.remove('hidden', 'is-red', 'is-blue');
+    el.classList.add(adv.team === 'blue' ? 'is-blue' : 'is-red');
+    el.classList.toggle('is-ended', !running);
+    const label = running ? t('PRZYWILEJ KORZYŚCI') : t('GRAMY DALEJ!');
+    if (this._els.advantageLabel.textContent !== label) this._els.advantageLabel.textContent = label;
+    const frac = running ? Math.max(0, Math.min(1, adv.left / (adv.dur || 1))) : 0;
+    el.style.setProperty('--adv', frac.toFixed(3));
+    this._els.advantageSec.textContent = running ? `${Math.max(0, adv.left).toFixed(1)}` : '';
+  }
+
   _renderShootout(so) {
     const el = this._els.shootout;
     if (!el) return;
@@ -1084,6 +1114,8 @@ export class MatchHud {
     if (this._forfeitConfirm) this._showForfeitConfirm(false);
     this._lastShootoutKey = null;
     this._renderShootout(null);
+    this._lastAdvantageKey = null;
+    this._renderAdvantage(null);
     this._lastDoping = null;
     this._renderDoping(null);
     this._lastTactic = null;
@@ -1160,6 +1192,7 @@ export class MatchHud {
       halfText = state.shootout ? t('Koniec · karne') : state.extraTime > 0 ? t('Koniec · dogr.') : t('Koniec');
     } else if (state.shootout) halfText = t('Rzuty karne');
     this._renderShootout(state.shootout || null);
+    this._renderAdvantage(state.advantage || null);
     this._renderDoping(state.shootout ? null : state.momentum || null);
     this._renderTactic(state.tactics || null);
     if (clockText !== this._lastClockText || halfText !== this._lastHalfText) {

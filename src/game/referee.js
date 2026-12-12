@@ -22,6 +22,9 @@
 // he cuts his signal short, marks a dot under the ball, walks the line in front of the wall bent over with the
 // can ('spray' gesture, gPart 'dot' / 'line'), then shows a booking. scene/refSpray.js paints the foam as he
 // goes; a kick taken first drops the rest like any signal (_abortPlan).
+// PRZYWILEJ KORZYŚCI (fouls.js 'advantage'): no whistle; both arms swept forward toward the fouled side's attack
+// (gesture 'advantage', gDir = that way) while he keeps running with play. Brought back, the 'foul' that
+// follows is an ordinary one (whistle, to the spot, the card).
 import { PITCH } from './constants.js';
 import { attackDir } from './sides.js';
 import { varMonitorSpot } from './varCore.js';
@@ -60,6 +63,7 @@ export const REFEREE_TUNING = Object.freeze({
   WHISTLE: { kickoff: 0.8, short: 0.6, halftime: 0.95, fulltime: 1.2 },
   POINT_SEC: 2.2, // (the whistle covers the first ~0.8 s)
   CARD_SEC: 1.8,
+  ADVANTAGE_SEC: 1.9, // both arms forward: "play on!"
   PEN_POINT_SEC: 2.4,
   GOAL_POINT_DELAY: 0.6,
   GOAL_POINT_SEC: 1.5,
@@ -132,6 +136,7 @@ export class Referee {
     this.yaw = 0;
     this.plan = []; // sequential steps: { kind: 'move' | 'point' | 'card' | 'wait', ... }
     this.whistle = null; // { t, dur } hand-to-mouth overlay
+    this.adv = null; // PRZYWILEJ KORZYŚCI: { t, dur, dir } both arms forward, over his run
     this.spPos = null; // current set piece spot (from its event)
     this.sprayLine = null; // KLOCKOWA PIANKA: the free kick he planned the spray for (freeKickSprayLine)
     this.wind = null; // half / full time wind-down { t, kind }
@@ -203,7 +208,12 @@ export class Referee {
         if (type === 'penalty' && evt.pos) this._retargetPenalty(evt.pos);
         break;
       case 'foul':
+        this.adv = null;
         this._onFoul(evt);
+        break;
+      case 'advantage':
+        // play on: no whistle, both arms forward toward the fouled side's attack (he keeps up with play)
+        this.adv = { t: 0, dur: T.ADVANTAGE_SEC, dir: attackDir(evt.victimTeam || 'red') };
         break;
       case 'var_check':
       case 'var_replay':
@@ -358,6 +368,10 @@ export class Referee {
     if (this.whistle) {
       this.whistle.t += dt;
       if (this.whistle.t >= this.whistle.dur) this.whistle = null;
+    }
+    if (this.adv) {
+      this.adv.t += dt;
+      if (this.adv.t >= this.adv.dur || state.phase !== 'playing') this.adv = null;
     }
 
     // ---- where to go, how fast, which way to face
@@ -774,6 +788,13 @@ export class Referee {
       s.g = 'whistle';
       s.gT = this.whistle.t;
       s.gDur = this.whistle.dur;
+    } else if (this.adv) {
+      // PRZYWILEJ KORZYŚCI: both arms forward, the way the fouled side attacks
+      s.g = 'advantage';
+      s.gT = this.adv.t;
+      s.gDur = this.adv.dur;
+      s.gDir = this.adv.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      s.gElev = 0.18;
     } else if (cur && cur.kind === 'panic') {
       // SMOCZYCA (game/smoczyca.js): running for his life, then cowering at the touchline
       s.g = cur.cower ? 'cower' : 'panic';

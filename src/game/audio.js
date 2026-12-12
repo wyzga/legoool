@@ -1472,6 +1472,75 @@ export class MatchAudio {
   }
 
   /**
+   * KLOCKOWY MEDYK (scene/pitchMedic.js): the freeze spray on a knocked-off limb, a frosty "psssst!" — a long
+   * bright hiss with a cold high shimmer and a tiny crackle of ice as it settles. Web Audio, the Efekty slider.
+   */
+  playMedicSpray() {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      this._noiseBurst(ctx, t0, 0.62, 0.07 * KICK_VOL, 6400, 4200, 0.8, 0.025);
+      this._noiseBurst(ctx, t0 + 0.02, 0.55, 0.045 * KICK_VOL, 10500, 8200, 1.4, 0.02);
+      this._tone(ctx, t0 + 0.05, 0.42, 0.012, 3520, 3300, 'triangle'); // the cold shimmer
+      for (let i = 0; i < 3; i++) this._noiseBurst(ctx, t0 + 0.5 + i * 0.07, 0.03, 0.03 * KICK_VOL, 7600, 7000, 2.2, 0.002);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
+   * ZASTAWIENIE PIŁKI CIAŁEM (game/shielding.js): a dull shoulder thump into a man's back — low and short, a
+   * soft body knock with a little plastic click on top. k 0..1 = how hard he leaned in. Web Audio, Efekty.
+   */
+  playShieldThud(k = 0.6) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = Math.max(0.35, Math.min(1, Number(k) || 0.6));
+      const t0 = ctx.currentTime + 0.004;
+      this._tone(ctx, t0, 0.14, 0.3 * v, 118, 52);
+      this._noiseBurst(ctx, t0, 0.09, 0.16 * v, 420, 180, 0.9, 0.003);
+      this._noiseBurst(ctx, t0 + 0.004, 0.025, 0.05 * v, 2600, 2200, 1.4, 0.002);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
+   * TRENING, Slalom: a clean pass through a gate of cones — a bright two-note chime that climbs with the run
+   * of gates (step 0, 1, 2...). Web Audio, the Efekty slider.
+   */
+  playGateChime(step = 0) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const n = Math.max(0, Math.min(7, step | 0));
+      const f = 660 * Math.pow(2, (n * 2) / 12); // a whole tone up for every gate in the run
+      const t0 = ctx.currentTime + 0.005;
+      this._tone(ctx, t0, 0.18, 0.09, f, f, 'triangle');
+      this._tone(ctx, t0 + 0.08, 0.26, 0.08, f * 1.5, f * 1.5, 'triangle');
+      this._tone(ctx, t0 + 0.08, 0.2, 0.025, f * 3, f * 3);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** TRENING, Slalom: a cone (or the mannequin) knocked over — a hollow plastic clatter. Web Audio, Efekty. */
+  playConeKnock(big = false) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.004;
+      this._tone(ctx, t0, 0.09, big ? 0.22 : 0.16, big ? 210 : 320, big ? 90 : 150);
+      this._noiseBurst(ctx, t0, 0.12, 0.12, 1800, 900, 1.1, 0.003);
+      this._noiseBurst(ctx, t0 + 0.07, 0.08, 0.07, 2600, 1500, 1.3, 0.003);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
    * SZYBKIE REAKCJE (ui/onlineEmotes.js): a light "pop" as a reaction bubble opens (a touch lower for the
    * rival's). Web Audio, the Efekty slider (M mutes it like everything else).
    */
@@ -1640,12 +1709,18 @@ export class MatchAudio {
       case 'slip':
         this.playSlip(evt.surface);
         break;
-      case 'foul': {
+      case 'foul':
+      case 'advantage': {
+        // (PRZYWILEJ KORZYŚCI: 'advantage' is the contact; the foul brought back after it is only the whistle)
+        if (evt.advantageBack) break;
         const hard = Boolean(evt.booking === 'red' || evt.booking === 'yellow' || evt.slide || evt.fromBehind);
         this.playKick(hard ? 0.88 : 0.68);
         this.playBrickCrunch(evt.booking === 'red' ? 1.2 : hard ? 1.05 : 0.88);
         break;
       }
+      case 'shield_bump':
+        this.playShieldThud(evt.k ?? 0.6); // ZASTAWIENIE: the shoulder into his back
+        break;
       case 'gk_dive':
         this.playDiveWhoosh();
         break;

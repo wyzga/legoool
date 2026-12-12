@@ -1,5 +1,5 @@
 // TRENING: a solo offline session at Reymonta — 60 seconds of one drill on the real match engine, points for
-// every go, a streak multiplier and a local record per drill. Four drills, switchable at any time:
+// every go, a streak multiplier and a local record per drill. Five drills, switchable at any time:
 //
 //   'freekick'  RZUTY WOLNE  — a direct free kick 16–21 m out with a three-man wall and the keeper; curl it
 //                              over or round the wall (the set piece's own aim / power / curl, setPieces.js).
@@ -13,6 +13,13 @@
 //                              gong (audio.playGong), bursts white bricks off the bar and lights its segment of
 //                              the bar (trainingTargets.js); all five lit is a bonus. In the net / a post / wide
 //                              is a miss (the distance stays); dribbling in closer than the spot ends the go.
+//   'slalom'    SLALOM NA OŚRODKU — on the ball by the centre circle: dribble through four gates of brick
+//                              cones zig-zagging towards goal, round the brick mannequin before the box, then
+//                              finish past the keeper at the goal targets. Every gate taken cleanly (man and
+//                              ball between its cones) scores and raises the streak with a rising chime
+//                              (audio.playGateChime); a cone run into scatters its bricks (brickBurst.coneBurst)
+//                              and breaks the streak, so does the mannequin; a gate gone round is no points.
+//                              The shot ends the run and the course stands up again (trainingTargets.setSlalom).
 //
 // Brick targets hang in the goal mouth (scene/trainingTargets.js): the two top corners ("okienko", 150) and
 // low by both posts (100); any other goal is 50. A target struck bursts into bricks (brickBurst.targetBurst).
@@ -58,6 +65,25 @@ export const TRAINING_TUNING = Object.freeze({
   BAR_SHOOT_SEC: 6, // no shot within this: a miss
   BAR_CREEP: 2.0, // carried this much closer to goal than the spot: the go is over
   BAR_Z: 4, // the spot's |z| at most (the bomb is on the centre spot)
+  // SLALOM NA OŚRODKU: the course (m from the goal line), the gates' zig-zag and width, the mannequin before
+  // the box, the points (× the streak) and the touch radii (cone / mannequin against the man and the ball)
+  SLALOM: Object.freeze({
+    START_D: 44,
+    GATE_D: Object.freeze([38, 32, 26, 20]),
+    GATE_Z: 2.4, // the gates' centres alternate ±this
+    GATE_HALF_W: 1.75, // cones at the centre ± this
+    GATE_IN: 0.15, // the man must cross this far inside the cones
+    DUMMY_D: PITCH.PENALTY_DEPTH + 2.5,
+    DUMMY_Z: 1.5,
+    GATE_POINTS: 30,
+    DUMMY_POINTS: 50,
+    CONE_HIT: 0.55,
+    BALL_CONE_HIT: 0.36,
+    DUMMY_HIT: 0.62,
+    BALL_DUMMY_HIT: 0.45,
+    BALL_NEAR: 2.6, // a gate taken with the ball (on him or this close)
+    TIMEOUT_SEC: 16, // no shot within this: the run is over
+  }),
 });
 
 const T = TRAINING_TUNING;
@@ -65,7 +91,7 @@ const HL = PITCH.HALF_LENGTH;
 const GHW = PITCH.GOAL_HALF_WIDTH;
 const GH = PITCH.GOAL_HEIGHT;
 
-export const DRILLS = Object.freeze(['freekick', 'volley', 'feint', 'crossbar']);
+export const DRILLS = Object.freeze(['freekick', 'volley', 'feint', 'crossbar', 'slalom']);
 
 // who plays each drill (the rest sit out): FORMATIONS_6V6 slots, constants.js
 const LINEUPS = {
@@ -73,7 +99,39 @@ const LINEUPS = {
   volley: ['red_0', 'red_5', 'red_4', 'blue_0'],
   feint: ['red_0', 'red_5', 'blue_0', 'blue_2'],
   crossbar: ['red_0', 'red_5'],
+  slalom: ['red_0', 'red_5', 'blue_0'],
 };
+
+/**
+ * SLALOM NA OŚRODKU: the course of a run towards the goal `dir` (attackDir of the red side); first = +1 / -1,
+ * the side of the first gate. Gates [{ x, z, halfW }] in running order, the mannequin { x, z }, the start.
+ */
+export function slalomCourse(dir, first = 1, dummyZ = 0) {
+  const S = T.SLALOM;
+  const goalX = dir * HL;
+  return {
+    start: { x: goalX - dir * S.START_D, z: 0 },
+    gates: S.GATE_D.map((d, i) => ({ x: goalX - dir * d, z: (i % 2 ? -first : first) * S.GATE_Z, halfW: S.GATE_HALF_W })),
+    dummy: { x: goalX - dir * S.DUMMY_D, z: Math.max(-S.DUMMY_Z, Math.min(S.DUMMY_Z, dummyZ)) },
+  };
+}
+
+/** Points for a clean gate (or the mannequin beaten: dummy = true), the streak before it. */
+export function slalomPoints({ dummy = false, streak = 0 } = {}) {
+  const mult = 1 + T.STREAK_STEP * Math.min(Math.max(0, streak), T.STREAK_MAX);
+  return { points: Math.round((dummy ? T.SLALOM.DUMMY_POINTS : T.SLALOM.GATE_POINTS) * mult), mult };
+}
+
+/**
+ * A gate line crossed by the man (prevX -> x, at z): 'clean' (inside the cones, the ball with him, nothing
+ * knocked), 'dirty' (inside, but a cone went down or the ball was not with him), 'round' (outside the cones);
+ * null = not crossed this step. dir = the run's direction along x.
+ */
+export function gateCrossing(gate, dir, prevX, x, z, { ballNear = true, knocked = false } = {}) {
+  if (!gate || !((prevX - gate.x) * dir < 0 && (x - gate.x) * dir >= 0)) return null;
+  if (Math.abs(z - gate.z) > gate.halfW - T.SLALOM.GATE_IN) return 'round';
+  return ballNear && !knocked ? 'clean' : 'dirty';
+}
 
 /** KRÓL POPRZECZKI: points for a crossbar hit at `stage` (BAR_DIST index), the streak before it. */
 export function barPoints({ stage = 0, streak = 0 } = {}) {
@@ -193,6 +251,10 @@ export class TrainingMode {
     this.kings = 0;
     this.maxDist = 0;
     this._barShown = -1;
+    // SLALOM NA OŚRODKU: clean gates, cones knocked, mannequins beaten
+    this.gates = 0;
+    this.cones = 0;
+    this.dummies = 0;
     this.readyT = 0;
     this.overtime = 0;
     this.rep = null;
@@ -214,6 +276,8 @@ export class TrainingMode {
         e[k] = null;
       }
     }
+    // PRZYWILEJ KORZYŚCI: drills read a foul as a whistle at once (the tackle drill counts them)
+    e.advantageEnabled = false;
     // the kickoff formalities: let the engine reach open play first (as the sim scripts do)
     for (let i = 0; i < 300 && e.phase !== 'playing'; i++) e.update(1 / 60);
     this._stage();
@@ -241,6 +305,7 @@ export class TrainingMode {
       for (const k of HOOKS) if (e[k] == null) e[k] = this._hooks[k];
       this._hooks = null;
     }
+    e.advantageEnabled = true;
     // everybody back on the pitch for the next real match (startMatch builds the players afresh anyway)
     for (const p of e.sentOff || []) {
       p.sentOff = false;
@@ -411,6 +476,15 @@ export class TrainingMode {
         this._barShown = this.barStage;
         this.world?.brickFx?._pop?.(`${dist} m`, spot.x, 2.6, spot.z, 'red');
       }
+    } else if (this.drill === 'slalom') {
+      const first = r() < 0.5 ? -1 : 1;
+      const course = slalomCourse(dir, first, (r() - 0.5) * 2 * T.SLALOM.DUMMY_Z);
+      spot = course.start;
+      this._course = course;
+      this._place(st, spot.x, spot.z, face(spot, course.gates[0].x, course.gates[0].z));
+      this._placeKeeper(gk, course.dummy.x, course.dummy.z);
+      this._resetBall(spot.x, spot.z);
+      this.targets?.setSlalom?.({ gates: course.gates, dummy: { ...course.dummy, yaw: face(course.dummy, spot.x, spot.z) } });
     } else {
       const sx = goalX - dir * 22;
       const sz = (r() - 0.5) * 8;
@@ -423,7 +497,7 @@ export class TrainingMode {
       this._resetBall(sx, sz);
     }
     if (st) {
-      if (this.drill === 'feint' || this.drill === 'crossbar') {
+      if (this.drill === 'feint' || this.drill === 'crossbar' || this.drill === 'slalom') {
         e._giveBallTo(st);
         e.ball.pos.x = st.pos.x + Math.sin(st.yaw) * 0.9;
         e.ball.pos.z = st.pos.z + Math.cos(st.yaw) * 0.9;
@@ -438,6 +512,10 @@ export class TrainingMode {
     this.targets?.setTargets(this.spots);
     if (this.drill === 'crossbar') this.targets?.showBar?.(dir, this.barLit);
     else this.targets?.hideBar?.();
+    if (this.drill !== 'slalom') {
+      this.targets?.hideSlalom?.();
+      this._course = null;
+    }
     this.rep = {
       stage: 'setup', // 'setup' | 'live' | 'shot' | 'over'
       t: 0,
@@ -452,6 +530,12 @@ export class TrainingMode {
       result: null,
       dir,
       spot, // KRÓL POPRZECZKI: where the go started (carrying it closer ends the go)
+      // SLALOM NA OŚRODKU: the next gate, the gates with a cone down, the cones down, the mannequin's fate
+      gate: 0,
+      dirty: new Set(),
+      down: new Set(),
+      dummy: null, // null | 'beaten' | 'hit'
+      prevX: st?.pos.x ?? 0,
     };
     this._prevBall = { x: e.ball.pos.x, y: e.ball.pos.y, z: e.ball.pos.z };
     this.goes += 1;
@@ -610,6 +694,14 @@ export class TrainingMode {
       }
     } else if (this.drill === 'volley') {
       if (rep.crossed && rep.liveT >= T.CROSS_TIMEOUT_SEC + (st?.hasBall ? 2 : 0)) return this._end('miss');
+    } else if (this.drill === 'slalom') {
+      const owner = b.ownerId ? e.players.find((p) => p.id === b.ownerId) : null;
+      if (owner && owner.team === 'blue') return this._end('lost');
+      if (st) this._slalomTrack(st, b);
+      if (rep.stage === 'over') return;
+      rep.looseT = owner ? 0 : rep.looseT + dt;
+      if (rep.looseT >= T.LOOSE_SEC) return this._end('lost');
+      if (rep.liveT >= T.SLALOM.TIMEOUT_SEC) return this._end('miss');
     } else if (this.drill === 'crossbar') {
       // a strike from the spot: carried in closer, it does not count
       if (st && rep.spot && (st.pos.x - rep.spot.x) * rep.dir > T.BAR_CREEP) return this._end('creep');
@@ -675,6 +767,92 @@ export class TrainingMode {
       default:
         break;
     }
+  }
+
+  /**
+   * SLALOM NA OŚRODKU, per live step: cones and the mannequin run into (the man or the ball on the grass), the
+   * gate lines and the mannequin's line crossed.
+   */
+  _slalomTrack(st, b) {
+    const rep = this.rep;
+    const course = this._course;
+    if (!course) return;
+    const S = T.SLALOM;
+    const low = b.pos.y < 0.7;
+    const sp = Math.hypot(st.vel.x, st.vel.z) || 1;
+    course.gates.forEach((g, i) => {
+      for (let k = 0; k < 2; k++) {
+        const key = i * 2 + k;
+        if (rep.down.has(key)) continue;
+        const cz = g.z + (k ? 1 : -1) * g.halfW;
+        const byMan = Math.hypot(st.pos.x - g.x, st.pos.z - cz) < S.CONE_HIT;
+        const byBall = low && Math.hypot(b.pos.x - g.x, b.pos.z - cz) < S.BALL_CONE_HIT;
+        if (!byMan && !byBall) continue;
+        rep.down.add(key);
+        rep.dirty.add(i);
+        this.cones += 1;
+        this.targets?.knockCone?.(i, k);
+        const vx = byMan ? st.vel.x / sp : b.vel.x;
+        const vz = byMan ? st.vel.z / sp : b.vel.z;
+        this.world?.brickFx?.coneBurst?.({ x: g.x, z: cz }, { dirX: vx, dirZ: vz });
+        this.audio?.playConeKnock?.(false);
+        this._slalomBreak('cone');
+      }
+    });
+    const d = course.dummy;
+    if (!rep.dummy) {
+      const byMan = Math.hypot(st.pos.x - d.x, st.pos.z - d.z) < S.DUMMY_HIT;
+      const byBall = b.pos.y < 1.8 && Math.hypot(b.pos.x - d.x, b.pos.z - d.z) < S.BALL_DUMMY_HIT;
+      if (byMan || byBall) {
+        rep.dummy = 'hit';
+        const hx = byMan ? st.pos.x : b.pos.x;
+        const hz = byMan ? st.pos.z : b.pos.z;
+        // it tips away from where it was hit (its local x is the world's side across the run)
+        this.targets?.knockDummy?.(hz <= d.z ? 1 : -1);
+        this.world?.brickFx?.coneBurst?.({ x: d.x, z: d.z }, { dirX: d.x - hx, dirZ: d.z - hz, dummy: true });
+        this.audio?.playConeKnock?.(true);
+        this._slalomBreak('dummy_hit');
+      } else if ((rep.prevX - d.x) * rep.dir < 0 && (st.pos.x - d.x) * rep.dir >= 0) {
+        const near = b.ownerId === st.id || Math.hypot(b.pos.x - st.pos.x, b.pos.z - st.pos.z) < S.BALL_NEAR;
+        if (near) {
+          rep.dummy = 'beaten';
+          this.dummies += 1;
+          this._slalomScore(true, d, course.gates.length);
+        }
+      }
+    }
+    const gi = rep.gate;
+    const gate = course.gates[gi];
+    if (gate) {
+      const ballNear = b.ownerId === st.id || Math.hypot(b.pos.x - st.pos.x, b.pos.z - st.pos.z) < S.BALL_NEAR;
+      const how = gateCrossing(gate, rep.dir, rep.prevX, st.pos.x, st.pos.z, { ballNear, knocked: rep.dirty.has(gi) });
+      if (how) {
+        rep.gate += 1;
+        this.targets?.passGate?.(gi, how === 'clean');
+        if (how === 'clean') {
+          this.gates += 1;
+          this._slalomScore(false, gate, gi);
+        } else if (how === 'round') this._slalomBreak('gate_miss');
+      }
+    }
+    rep.prevX = st.pos.x;
+  }
+
+  _slalomScore(dummy, at, step) {
+    const { points, mult } = slalomPoints({ dummy, streak: this.streak });
+    this.points += points;
+    this.streak += 1;
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
+    this.audio?.playGateChime?.(step);
+    this.world?.brickFx?._pop?.(`+${points}`, at.x, 1.6, at.z, 'red');
+    this.hud?.call({ kind: dummy ? 'dummy' : 'gate', points, mult, streak: this.streak });
+  }
+
+  /** A cone / the mannequin run into, a gate gone round: the streak is over (the run goes on). */
+  _slalomBreak(kind) {
+    if (this.streak >= 2) this.hud?.call({ kind: 'streak_end', streak: this.streak });
+    this.streak = 0;
+    this.hud?.call({ kind });
   }
 
   /** The engine's goal (main.js handleGoal while training). */
@@ -791,6 +969,9 @@ export class TrainingMode {
       barStage: this.barStage,
       distance: T.BAR_DIST[this.barStage],
       maxDist: this.maxDist,
+      gates: this.gates,
+      cones: this.cones,
+      dummies: this.dummies,
       best: this.best[this.drill] || 0,
       readyLeft: Math.max(0, T.READY_SEC - this.readyT),
     };

@@ -69,6 +69,8 @@ const PALETTE = {
   blue: [0x0340a8, 0x267dff, 0xf4f5f7, 0x0a2a6e],
   gk: [0xff2e93, 0xd4ff28, 0xffffff, 0xff7ec4], // Pink Wisła GK gloves + neon-lime flash
   gold: [0xffd400, 0xffe45c, 0xfff6dc, 0xffb000, 0xffffff], // ZŁOTY WOLEJ sparks
+  cone: [0xf06a1a, 0xf06a1a, 0xff8c3a, 0xf2f3f2], // SLALOM NA OŚRODKU: the training cones (trainingTargets.js)
+  dummy: [0xf2cd37, 0xf2cd37, 0xffe27a, 0x2b2d31], // ...and the yellow brick mannequin on its dark base
 };
 
 const KINDS = [
@@ -515,6 +517,31 @@ export class BrickBurst {
     if (text) this._pop(text, pos.x ?? 0, (pos.y ?? 1) + 0.9, pos.z ?? 0, team);
   }
 
+  /**
+   * SLALOM NA OŚRODKU (game/trainingMode.js): a cone knocked over scatters its orange-and-white bricks along
+   * the knock (dirX, dirZ); dummy = the yellow mannequin before the box (more bricks, higher).
+   */
+  coneBurst(pos, { dirX = 0, dirZ = 0, dummy = false } = {}) {
+    if (!pos) return;
+    const tier = SOFTWARE_GPU ? BRICK_FX.CHIP_TIER_SOFTWARE : LOW_END ? BRICK_FX.CHIP_TIER_LOW : 1;
+    const l = Math.hypot(dirX, dirZ);
+    this._burst({
+      x: pos.x ?? 0,
+      z: pos.z ?? 0,
+      y: dummy ? 0.7 : 0.15,
+      dx: l > 1e-3 ? dirX / l : 0,
+      dz: l > 1e-3 ? dirZ / l : 0,
+      fwd: l > 1e-3 ? 0.55 : 0,
+      count: (dummy ? 22 : 12) * tier,
+      speed: dummy ? [2.5, 6.5] : [2, 5.5],
+      up: dummy ? [3, 7] : [2.5, 5.5],
+      palette: [dummy ? PALETTE.dummy : PALETTE.cone],
+      scale: dummy ? [0.8, 1.3] : [0.65, 1.05],
+      life: [0.9, 1.5],
+    });
+    this._ring(pos.x ?? 0, pos.z ?? 0, dummy ? 1.5 : 0.9, dummy ? 0xf2cd37 : 0xf06a1a, 0.5);
+  }
+
   _ring(x, z, radius, hex, flash = 1) {
     const r = this.rings[this._ringCursor];
     this._ringCursor = (this._ringCursor + 1) % RING_POOL;
@@ -858,7 +885,10 @@ export class BrickBurst {
       return spec ? 0.95 : diving ? 0.55 : 0.2;
     }
 
-    if (type === 'foul') {
+    // (PRZYWILEJ KORZYŚCI, game/fouls.js: 'advantage' = the contact, play goes on; a foul brought back after it
+    // is only the whistle: the contact had its bricks)
+    if ((type === 'foul' && !evt.advantageBack) || type === 'advantage') {
+      const adv = type === 'advantage';
       const victim = this._player(evt.victimId);
       const fouler = this._player(evt.playerId);
       const pos = victim?.pos || evt.pos || fouler?.pos;
@@ -923,8 +953,9 @@ export class BrickBurst {
       this._ring(pos.x, pos.z, BRICK_FX.RING_RADIUS_FOUL + (isHard ? 0.9 : 0), ringColor, isHard ? 1.35 : 1.05);
       this._ring(pos.x, pos.z, 3.2, 0xffffff, 0.9);
 
-      const label =
-        evt.restart === 'penalty'
+      const label = adv
+        ? t('Korzyść!')
+        : evt.restart === 'penalty'
           ? t('Karny!')
           : isRed
             ? t('Czerwona!')

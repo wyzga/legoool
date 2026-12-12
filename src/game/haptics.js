@@ -111,9 +111,17 @@ export function hapticsForEvent(ev, myTeam, { rumble = null } = {}) {
       rumble?.({ duration: 85, strong: 0.28, weak: 0.36 });
       return;
     case 'foul':
-      if (ev.victimTeam !== myTeam) return;
+    case 'advantage':
+      // PRZYWILEJ KORZYŚCI: felt once, when the foul happens (the called-back whistle does not buzz again)
+      if (ev.victimTeam !== myTeam || ev.advantageBack) return;
       buzz([20, 40, 35]);
       rumble?.({ duration: 160, strong: 0.5, weak: 0.5 });
+      return;
+    case 'shield_bump':
+      // ZASTAWIENIE PIŁKI: the defender leans into the shielding carrier's back: one short thud
+      if (!mine) return;
+      buzz(Math.round(10 + 14 * Math.min(1, ev.k ?? 0.6)));
+      rumble?.({ duration: 70, strong: 0.38 * Math.min(1, ev.k ?? 0.6) + 0.12, weak: 0.18 });
       return;
     case 'post':
     case 'crossbar':

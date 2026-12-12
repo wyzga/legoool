@@ -7,6 +7,12 @@
 // KRÓL POPRZECZKI: a strip of five segments along the front of the crossbar (showBar). A segment the ball has
 // hit lights up gold and stays lit for the session (lightBar); all five lit flash white and go dark again
 // (flashBar). Visual only as well: the bar itself is physics.js's.
+//
+// SLALOM NA OŚRODKU: four gates of orange brick cones (the training ground's own cones, trainingGround.js) with
+// a glowing strip on the grass between each pair, and a yellow brick mannequin before the box (setSlalom).
+// The next gate to take pulses; a clean pass flashes it green (passGate); a cone run into falls and vanishes
+// in its bricks (knockCone + brickBurst.coneBurst), the mannequin tips over (knockDummy). All back up for the
+// next run. Visual only: the course is judged in trainingMode.js.
 import * as THREE from 'three';
 import { isLowEnd } from './perfTier.js';
 import { PITCH } from '../game/constants.js';
@@ -33,6 +39,22 @@ export const BAR_LOOK = Object.freeze({
   FLASH_SEC: 1.1, // all lit: white flashes, then dark
 });
 
+export const SLALOM_LOOK = Object.freeze({
+  CONE: 0xf06a1a,
+  BAND: 0xf2f3f2,
+  GLOW: 0.35, // cones' emissive at rest...
+  NEXT_GLOW: 1.1, // ...and on the next gate to take (pulsing)
+  STRIP_W: 0.16, // the glowing strip between the cones (m)
+  STRIP_OPACITY: 0.55,
+  PASS: 0x3ddc6a, // a clean pass flashes green
+  MISS: 0x8a93a6, // a gate taken dirty / gone round: grey
+  PASS_SEC: 0.7,
+  KNOCK_SEC: 0.2, // a cone tipping before it vanishes in its bricks
+  DUMMY: 0xf2cd37,
+  DUMMY_BASE: 0x2b2d31,
+  DUMMY_FALL_SEC: 0.45,
+});
+
 const COLORS = {
   corner: [0xffc21a, 0xd9102e],
   post: [0xf4f5f7, 0xd9102e],
@@ -52,7 +74,169 @@ export class TrainingTargets {
     this._mats = new Map();
     this._discMats = [];
     this.bar = null; // { group, segs: [{ mesh, mat, lit, t }], flashT }
+    this.slalom = null; // { group, gates: [{ cones: [{ root, mat, state, t }], strip, stripMat, state, t }], dummy, next }
     this._parent = parent;
+  }
+
+  // ---------------------------------------------------------------- SLALOM NA OŚRODKU
+  _box(w, h, d, mat, y, parent) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.y = y;
+    parent.add(m);
+    return m;
+  }
+
+  _buildCone() {
+    const S = SLALOM_LOOK;
+    const root = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: S.CONE, roughness: 0.45, metalness: 0.02, emissive: S.CONE, emissiveIntensity: S.GLOW });
+    const band = this._mat(S.BAND);
+    this._box(0.46, 0.07, 0.46, mat, 0.035, root);
+    this._box(0.3, 0.24, 0.3, mat, 0.19, root);
+    this._box(0.18, 0.1, 0.18, band, 0.36, root);
+    this._box(0.12, 0.12, 0.12, mat, 0.47, root);
+    return { root, mat, state: 'on', t: 0 };
+  }
+
+  _buildDummy() {
+    const S = SLALOM_LOOK;
+    const root = new THREE.Group();
+    const body = new THREE.Group(); // pivots at the base: it tips over
+    root.add(body);
+    const mat = new THREE.MeshStandardMaterial({ color: S.DUMMY, roughness: 0.5, metalness: 0.02, emissive: S.DUMMY, emissiveIntensity: 0.18 });
+    const base = this._mat(S.DUMMY_BASE);
+    this._box(0.62, 0.1, 0.52, base, 0.05, root);
+    this._box(0.2, 1.25, 0.52, mat, 0.1 + 0.625, body);
+    this._box(0.2, 0.32, 0.38, mat, 1.35 + 0.16, body);
+    this._box(0.18, 0.24, 0.26, mat, 1.67 + 0.12, body);
+    return { root, body, mat, state: 'on', t: 0, side: 1 };
+  }
+
+  /**
+   * The course of a run: gates [{ x, z, halfW }] (cones at z ± halfW, the strip between) and the mannequin
+   * { x, z } (or null). Everything stands up again.
+   */
+  setSlalom({ gates = [], dummy = null } = {}) {
+    const S = SLALOM_LOOK;
+    if (!this.slalom) {
+      const group = new THREE.Group();
+      group.name = 'training-slalom';
+      (this._parent || this.group.parent)?.add?.(group);
+      this.slalom = { group, gates: [], dummy: null, next: 0, t: 0 };
+    }
+    const sl = this.slalom;
+    while (sl.gates.length < gates.length) {
+      const cones = [this._buildCone(), this._buildCone()];
+      const stripMat = new THREE.MeshBasicMaterial({ color: S.CONE, transparent: true, opacity: S.STRIP_OPACITY, depthWrite: false });
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), stripMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.renderOrder = 2;
+      for (const c of cones) sl.group.add(c.root);
+      sl.group.add(strip);
+      sl.gates.push({ cones, strip, stripMat, state: 'on', t: 0 });
+    }
+    sl.gates.forEach((g, i) => {
+      const def = gates[i];
+      const on = Boolean(def);
+      g.strip.visible = on;
+      g.cones.forEach((c, k) => {
+        c.root.visible = on;
+        c.state = 'on';
+        c.t = 0;
+        c.root.rotation.set(0, 0, 0);
+        c.root.scale.setScalar(1);
+        if (on) c.root.position.set(def.x, 0, def.z + (k ? 1 : -1) * def.halfW);
+      });
+      if (!on) return;
+      g.state = 'on';
+      g.t = 0;
+      g.strip.position.set(def.x, 0.03, def.z);
+      g.strip.scale.set(S.STRIP_W, Math.max(0.2, def.halfW * 2 - 0.5), 1);
+      g.stripMat.color.setHex(S.CONE);
+      g.stripMat.opacity = S.STRIP_OPACITY;
+    });
+    if (dummy) {
+      if (!sl.dummy) {
+        sl.dummy = this._buildDummy();
+        sl.group.add(sl.dummy.root);
+      }
+      sl.dummy.root.position.set(dummy.x, 0, dummy.z);
+      sl.dummy.root.rotation.y = Number.isFinite(dummy.yaw) ? dummy.yaw : 0;
+      sl.dummy.body.rotation.set(0, 0, 0);
+      sl.dummy.root.visible = true;
+      sl.dummy.state = 'on';
+      sl.dummy.t = 0;
+    } else if (sl.dummy) sl.dummy.root.visible = false;
+    sl.next = 0;
+    sl.group.visible = true;
+  }
+
+  /** Gate i taken: clean (green flash) or not (grey); the next one starts pulsing. */
+  passGate(i, clean = true) {
+    const g = this.slalom?.gates[i];
+    if (!g) return;
+    g.state = clean ? 'pass' : 'miss';
+    g.t = 0;
+    g.stripMat.color.setHex(clean ? SLALOM_LOOK.PASS : SLALOM_LOOK.MISS);
+    this.slalom.next = Math.max(this.slalom.next, i + 1);
+  }
+
+  /** Cone k (0 = the -z one) of gate i run into: it tips and vanishes (its bricks are brickBurst.coneBurst's). */
+  knockCone(i, k) {
+    const c = this.slalom?.gates[i]?.cones[k];
+    if (!c || c.state !== 'on') return;
+    c.state = 'knock';
+    c.t = 0;
+  }
+
+  /** The mannequin run into: it tips over away from the man (side +1 / -1 along its local x). */
+  knockDummy(side = 1) {
+    const d = this.slalom?.dummy;
+    if (!d || d.state !== 'on') return;
+    d.state = 'fall';
+    d.t = 0;
+    d.side = side >= 0 ? 1 : -1;
+  }
+
+  hideSlalom() {
+    if (this.slalom) this.slalom.group.visible = false;
+  }
+
+  _updateSlalom(dt) {
+    const sl = this.slalom;
+    if (!sl?.group.visible) return;
+    const S = SLALOM_LOOK;
+    sl.t += dt;
+    const pulse = 0.5 + 0.5 * Math.sin(sl.t * 6.5);
+    sl.gates.forEach((g, i) => {
+      if (!g.strip.visible) return;
+      g.t += dt;
+      const isNext = i === sl.next && g.state === 'on';
+      for (const c of g.cones) {
+        if (c.state === 'knock') {
+          c.t += dt;
+          const k = Math.min(1, c.t / S.KNOCK_SEC);
+          c.root.rotation.z = k * 1.3;
+          c.root.scale.setScalar(Math.max(0.001, 1 - k * k));
+          if (k >= 1) {
+            c.state = 'down';
+            c.root.visible = false;
+          }
+          continue;
+        }
+        if (c.state !== 'on') continue;
+        c.mat.emissiveIntensity = g.state === 'pass' ? S.GLOW + 1.4 * Math.max(0, 1 - g.t / S.PASS_SEC) : isNext ? S.GLOW + (S.NEXT_GLOW - S.GLOW) * pulse : S.GLOW;
+      }
+      if (g.state === 'on') g.stripMat.opacity = isNext ? S.STRIP_OPACITY * (0.65 + 0.6 * pulse) : S.STRIP_OPACITY * 0.5;
+      else g.stripMat.opacity = S.STRIP_OPACITY * (g.state === 'pass' ? 0.6 + 0.4 * Math.max(0, 1 - g.t / S.PASS_SEC) : 0.35);
+    });
+    const d = sl.dummy;
+    if (d?.root.visible && d.state === 'fall') {
+      d.t += dt;
+      const k = Math.min(1, d.t / S.DUMMY_FALL_SEC);
+      d.body.rotation.z = -d.side * (Math.PI / 2) * k * k;
+      if (k >= 1) d.state = 'down';
+    }
   }
 
   // ---------------------------------------------------------------- KRÓL POPRZECZKI
@@ -208,6 +392,7 @@ export class TrainingTargets {
 
   hideAll() {
     this.hideBar();
+    this.hideSlalom();
     this.group.visible = false;
     for (const it of this.items.values()) {
       it.root.visible = false;
@@ -217,6 +402,7 @@ export class TrainingTargets {
 
   update(dt) {
     this._updateBar(dt);
+    this._updateSlalom(dt);
     if (!this.group.visible) return;
     const L = TARGET_LOOK;
     this.t += dt;
@@ -241,6 +427,15 @@ export class TrainingTargets {
   }
 
   dispose() {
+    if (this.slalom) {
+      this.slalom.group.parent?.remove(this.slalom.group);
+      this.slalom.group.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry?.dispose();
+        if (o.material && ![...this._mats.values()].includes(o.material)) o.material.dispose();
+      });
+      this.slalom = null;
+    }
     if (this.bar) {
       this.bar.group.parent?.remove(this.bar.group);
       this.bar.geo.dispose();

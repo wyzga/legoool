@@ -55,6 +55,7 @@ export default {
 
   // assistantReferees.js
   'Sędzia liniowy': 'Assistant referee',
+  'Fizjoterapeuta': 'Physio', // KLOCKOWY MEDYK (scene/pitchMedic.js)
 
   // celebrations.js
   'Ślizg na kolanach': 'Knee slide',

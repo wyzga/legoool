@@ -60,6 +60,11 @@ const SWITCH_CODES = KB_SETS.switch;
 const CAMERA_CODES = KB_SETS.camera;
 const TACTIC_CODES = KB_SETS.tactic; // in-match tactics (tactics.js): next plan
 const PAUSE_CODES = new Set(['Escape', 'KeyP']); // fixed
+// ZASTAWIENIE PIŁKI (shielding.js): hold its key with the ball (F by default, WŁASNE KLAWISZE). On a pad it is a
+// HOLD of the tactic button (LT by default): a short click still changes the plan (released before
+// PAD_SHIELD_HOLD_SEC), a longer hold shields instead.
+const SHIELD_CODES = KB_SETS.shield;
+const PAD_SHIELD_HOLD_SEC = 0.28;
 
 // the browser's own use of a match key (scrolling, focus, quick find...) is stopped during play
 let PREVENT_DEFAULT_CODES = allKbCodes();
@@ -156,6 +161,8 @@ export class InputController {
     this.padPassHeld = false;
     this.padThroughHeld = false;
     this.padFinesse = false; // RB held
+    this.padShield = false; // the tactic button (LT) held past PAD_SHIELD_HOLD_SEC: shield the ball
+    this._ltHeldSec = -1; // how long the tactic button has been down (-1 = up)
     this._rsFlickArmed = false; // armed once the right stick is seen at rest
     this._rsOutSec = 0; // how long the right stick has been out of its rest zone
     this._rtPressAge = Infinity; // seconds since RT (sprint) went down
@@ -364,6 +371,8 @@ export class InputController {
         this.padShootHeld = false;
         this.padPassHeld = false;
         this.padThroughHeld = false;
+        this.padShield = false;
+        this._ltHeldSec = -1;
         if (typeof this.onPauseToggle === 'function') {
           this.onPauseToggle();
         }
@@ -410,7 +419,14 @@ export class InputController {
       if (rising[B.lob]) this.pending.lobPressed = true;
       if (rising[B.through]) this.pending.throughPressed = true;
       if (rising[B.switch]) this.pending.switchPressed = true;
-      if (rising[B.tactic]) this.pending.tacticPressed = true; // LT: next tactic
+      // LT: a click = next tactic (on release), a hold = shield the ball (ZASTAWIENIE PIŁKI)
+      if (rising[B.tactic]) this._ltHeldSec = 0;
+      else if (nowBtns[B.tactic] && this._ltHeldSec >= 0) this._ltHeldSec += padDt;
+      if (falling[B.tactic] || (!nowBtns[B.tactic] && this._ltHeldSec >= 0)) {
+        if (this._ltHeldSec >= 0 && this._ltHeldSec < PAD_SHIELD_HOLD_SEC) this.pending.tacticPressed = true;
+        this._ltHeldSec = -1;
+      }
+      this.padShield = this._ltHeldSec >= PAD_SHIELD_HOLD_SEC;
       if ((rising[B.skill] || (rising[10] && virtualPads.has(pad))) && !this.pending.skillPressed) {
         // R3 (right stick click), or the phone pad's ZWÓD button (sent as L3): skill move where the left
         // stick points. Not L3 on a real pad: a left stick pushed hard in a sprint clicks in by itself, and
@@ -435,6 +451,8 @@ export class InputController {
     // Menu / Draft / Pause / Fulltime navigation
     this.padSprint = false;
     this.padFinesse = false;
+    this.padShield = false;
+    this._ltHeldSec = -1;
     this.padShootHeld = false;
     this.padPassHeld = false;
     this.padThroughHeld = false;
@@ -535,6 +553,8 @@ export class InputController {
     this.padPassHeld = false;
     this.padThroughHeld = false;
     this.padFinesse = false;
+    this.padShield = false;
+    this._ltHeldSec = -1;
     this.touchMove = { x: 0, z: 0, magnitude: 0, active: false };
     this.touchHeld.clear();
     this._uiNavDir = { dx: 0, dy: 0 };
@@ -853,6 +873,15 @@ export class InputController {
   /** Through-ball button held (W / pad Y·△ / touch PRZEZ): its pass power charges (matchEngine). */
   isThroughHeld() {
     return this.inMatch && !this.paused && (this._anyHeld(THROUGH_CODES) || this.padThroughHeld || this.touchHeld.has('through'));
+  }
+
+  /**
+   * ZASTAWIENIE PIŁKI (shielding.js): hold its key (F by default), hold the tactic button on a pad (past the
+   * tactic click) or hold the touch ZASTAW button. The engine uses it only on the ball.
+   */
+  isShieldHeld() {
+    if (!this.inMatch || this.paused) return false;
+    return this._anyHeld(SHIELD_CODES) || this.padShield || this.touchHeld.has('shield');
   }
 
   /** Finesse modifier: Shift (keyboard), RB (pad) or the touch PODKRĘĆ toggle. */

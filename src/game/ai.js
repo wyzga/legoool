@@ -15,6 +15,7 @@ import { clamp, GRAVITY, predictBallCrossing } from './physics.js';
 import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorSpot } from './sides.js';
 import { WEATHER_RULES } from './weatherRules.js';
 import { pickDiveStyle, clearSaveState } from './gkSaves.js';
+import { provokedLunge } from './shielding.js';
 
 export function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -1789,6 +1790,19 @@ function aiPressCarrier(player, owner, ball, dt, actions, cfg) {
       !((player.yellowCards || 0) > 0) &&
       Math.abs(owner.pos.x - myGoalX) < T.DESPERATE_ZONE &&
       goalward >= T.DESPERATE_GOALWARD;
+    // ZASTAWIENIE PIŁKI (shielding.js): a carrier holding it up with his back to this man gives him no clean
+    // way in; now and then the frustrated presser goes through his back anyway (a foul from behind, often)
+    if (!(engaged && goodAngle) && !desperate && owner.shield && !boxFight && !warned && !((player.yellowCards || 0) > 0)) {
+      player.aiTackleCheckTimer = Math.max(0, (player.aiTackleCheckTimer || 0) - dt);
+      if (player.aiTackleCheckTimer <= 0) {
+        player.aiTackleCheckTimer = T.LUNGE_CHECK_SEC * (0.8 + Math.random() * 0.4);
+        if (provokedLunge(player, owner, player.pressEngage || 0)) {
+          player.lungeIntent = 'provoked';
+          actions.tackle(player, dx, dz, cfg.cooldown);
+          return true;
+        }
+      }
+    }
     if ((engaged && goodAngle) || desperate) {
       player.aiTackleCheckTimer = Math.max(0, (player.aiTackleCheckTimer || 0) - dt);
       if (player.aiTackleCheckTimer <= 0) {

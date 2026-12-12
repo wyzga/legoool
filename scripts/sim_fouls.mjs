@@ -302,6 +302,9 @@ function runMatch(diff, seed) {
     aiPens: 0,
     aiBoxFouls: 0, // AI fouls in / around its own penalty area
     cards: { red: { yellow: 0, red: 0 }, blue: { yellow: 0, red: 0 } },
+    advantages: 0, // PRZYWILEJ KORZYŚCI: played on / brought back
+    advPlayed: 0,
+    advBack: 0,
     aiLunges: 0,
     aiBoxLunges: 0,
     aiBoxWins: 0, // tackles won in / around its own penalty area
@@ -325,8 +328,20 @@ function runMatch(diff, seed) {
   let engine = null;
   const onEvent = (e) => {
     if (e.shootout) return;
-    if (e.type === 'foul') {
+    // PRZYWILEJ KORZYŚCI (fouls.js): 'advantage' is the foul with play going on, its 'advantage_end' the outcome;
+    // a foul brought back after it is a whistle, not a second foul
+    if (e.type === 'advantage_end') {
+      if (e.outcome === 'back') m.advBack++;
+      else m.advPlayed++;
+      return;
+    }
+    if (e.type === 'foul' && e.advantageBack) {
       m.whistles++;
+      return;
+    }
+    if (e.type === 'foul' || e.type === 'advantage') {
+      if (e.type === 'advantage') m.advantages++;
+      else m.whistles++;
       m.foulTimes.push(m.liveSec);
       if (e.team === 'blue') {
         m.aiFouls++;
@@ -481,6 +496,9 @@ for (const diff of DIFFS) {
     `  poke ${f(sum((m) => m.aiWins.poke) / ms.length)}  slide ${f(sum((m) => m.aiWins.slide) / ms.length)}  body ${f(sum((m) => m.aiWins.body) / ms.length)}  cut-out pass ${f(sum((m) => m.aiWins.intercept) / ms.length)}   (human side tackles won ${f(sum((m) => m.redWins) / ms.length)})`
   );
   console.log(`AI lunges / match         ${f(sum((m) => m.aiLunges) / ms.length)}   fouls per lunge ${f(sum((m) => m.aiFouls) / Math.max(1, sum((m) => m.aiLunges)), 3)}`);
+  console.log(
+    `advantage / match         ${f(sum((m) => m.advantages) / ms.length)}   played on ${f(sum((m) => m.advPlayed) / ms.length)}   brought back ${f(sum((m) => m.advBack) / ms.length)}`
+  );
   const boxSec = sum((m) => m.boxSec);
   const outSec = sum((m) => m.redPossSec) - boxSec;
   console.log(

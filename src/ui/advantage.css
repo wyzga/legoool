@@ -1,0 +1,122 @@
+/* PRZYWILEJ KORZYŚCI (game/fouls.js, ui/matchHud.js _renderAdvantage): an amber tag under the scorebug while
+   the referee lets play run on after a foul. The bar drains over the ~3.5 s window (--adv 1 → 0); the left
+   edge carries the fouled team's colour. When the window runs out (or the team scores) it flashes
+   "GRAMY DALEJ!" for a moment; a called-back advantage just clears it. A picture, never a button. */
+.sb-advantage {
+  --adv: 1;
+  --adv-team: var(--red);
+  display: flex;
+  align-items: stretch;
+  margin: 4px 0 0 40px;
+  height: 24px;
+  pointer-events: none;
+  background: var(--amber);
+  color: var(--ink-950);
+  border-left: 5px solid var(--adv-team);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+  font-size: 11px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  animation: sba-in 0.28s var(--ease-out) both;
+}
+
+.sb-advantage.hidden {
+  display: none;
+}
+
+.sb-advantage.is-blue {
+  --adv-team: var(--blue);
+}
+
+.sba-label {
+  display: flex;
+  align-items: center;
+  padding: 0 10px 0 8px;
+}
+
+.sba-bar {
+  position: relative;
+  align-self: center;
+  width: 64px;
+  height: 6px;
+  margin-right: 8px;
+  background: rgba(4, 12, 29, 0.22);
+  overflow: hidden;
+}
+
+.sba-bar > i {
+  position: absolute;
+  inset: 0;
+  background: var(--ink-950);
+  transform-origin: left center;
+  transform: scaleX(var(--adv));
+  transition: transform 0.12s linear;
+}
+
+.sba-sec {
+  display: flex;
+  align-items: center;
+  min-width: 34px;
+  padding: 0 8px;
+  justify-content: flex-end;
+  background: var(--ink-950);
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+
+/* GRAMY DALEJ!: the bar and the seconds go, the label pops once */
+.sb-advantage.is-ended .sba-bar,
+.sb-advantage.is-ended .sba-sec {
+  display: none;
+}
+
+.sb-advantage.is-ended {
+  animation: sba-pop 0.36s var(--ease-out) both;
+}
+
+@keyframes sba-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes sba-pop {
+  0% {
+    transform: scale(0.9);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* phones: the player card sits right under the scorebug, so the tag goes beside it (next to the clock) */
+@media (max-height: 500px) {
+  .sb-advantage {
+    position: absolute;
+    top: 0;
+    left: 100%;
+    margin: 0 0 0 6px;
+    height: 28px;
+    font-size: 10px;
+  }
+
+  .sba-bar {
+    width: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-advantage,
+  .sb-advantage.is-ended {
+    animation: none;
+  }
+}

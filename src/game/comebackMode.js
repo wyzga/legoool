@@ -379,6 +379,8 @@ export class ComebackMode {
     }
     // the referee's own end-of-half whistle waits for this mode's verdict (an instance override)
     e._whistleDue = () => false;
+    // PRZYWILEJ KORZYŚCI: a foul here is a verdict ('foul' ends the go), so the referee always blows at once
+    e.advantageEnabled = false;
     // the kickoff formalities first (as trainingMode / the sims do), then the scene is set
     for (let i = 0; i < 300 && e.phase !== 'playing'; i++) e.update(1 / 60);
     this._stage();
@@ -410,6 +412,7 @@ export class ComebackMode {
       this._hooks = null;
     }
     delete e._whistleDue; // the prototype's again
+    e.advantageEnabled = true;
     for (const p of e.players || []) {
       p.scripted = false;
       p.knockHold = false;

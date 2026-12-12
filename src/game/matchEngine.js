@@ -70,7 +70,18 @@ import {
   sidesSnapshot,
 } from './sides.js';
 import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
-import { checkTackleFoul, awardFoul, stepSentOff, tackleContact } from './fouls.js';
+import {
+  checkTackleFoul,
+  awardFoul,
+  stepSentOff,
+  tackleContact,
+  stepAdvantage,
+  advantageBallOut,
+  flushPendingCards,
+  clearAdvantage,
+  advantageSnapshot,
+} from './fouls.js';
+import { canShield, stepShield, shieldPassiveMult, shieldWinMult, shieldBodyMult } from './shielding.js';
 import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
 import { initCaptains, stepCaptains } from './captain.js';
 import { stepVarHold } from './varCore.js';
@@ -258,6 +269,12 @@ export class MatchEngine {
     // Fouls & cards (fouls.js): bookings this match, players sent off (walk off, then hidden)
     this.cards = [];
     this.sentOff = [];
+    // PRZYWILEJ KORZYŚCI (fouls.js): the advantage running, its end flash, cards owed until the next stoppage
+    // (advantageEnabled false: TRENING / POWROTY, where a foul has its own meaning)
+    this.advantage = null;
+    this.advantageEnd = null;
+    this.pendingCards = [];
+    this.advantageEnabled = true;
 
     this.score = { red: 0, blue: 0 };
     this.scorers = [];
@@ -565,6 +582,7 @@ export class MatchEngine {
     cancelSpQte(this);
     this.cards = [];
     this.sentOff = [];
+    clearAdvantage(this);
     this._resetShotCharge('red');
     this._resetShotCharge('blue');
     this._firstTouchBuffers.red = null;
@@ -1012,6 +1030,8 @@ export class MatchEngine {
     this.setPiece = null;
     this.scuffleHold = false;
     this.varHold = false;
+    this.advantage = null; // (PRZYWILEJ KORZYŚCI: settled at the goal / the half's end already)
+    this.advantageEnd = null;
     clearLiveSetPiece(this);
     cancelSpQte(this);
     clearKeeperUp(this); // a keeper who went up is back in his goal for the kickoff
@@ -1092,6 +1112,9 @@ export class MatchEngine {
    * taker then plays it (human aims + pass keys, AI after a short beat).
    */
   _setupSetPiece(oob) {
+    // a stoppage: an advantage still on is over, a card it left owing is shown now (fouls.js)
+    if (this.advantage || this.pendingCards?.length) flushPendingCards(this);
+    this.advantageEnd = null; // (the whistle: no "play on" flash over the set piece)
     this.phase = 'set_piece';
     this.phaseTimer = 0;
     this._resetShotCharge('red');
@@ -2382,8 +2405,17 @@ export class MatchEngine {
     // (a rainbow flick keeps running while the ball is in the air: he chases it without having it)
     const skilling =
       (active.hasBall || isRainbowFlying(active)) && updateUserSkillMove(this, active, move, actions, dt, sprinting);
+    // ZASTAWIENIE PIŁKI CIAŁEM (F / held LT·L2 / touch ZASTAW, shielding.js): back to the man, holding it up
+    const shielding = !skilling && Boolean(inp.isShieldHeld?.()) && canShield(active);
+    active.shield = shielding;
+    if (!shielding) {
+      active.shieldFromId = null;
+      active.shieldT = 0;
+    }
     if (skilling) {
       // moved by stepSkillMove
+    } else if (shielding) {
+      stepShield(this, active, move, dt);
     } else if (containTarget) {
       this._containStep(active, containTarget, move, sprinting, dt);
     } else if (receiving) {
@@ -3175,7 +3207,7 @@ export class MatchEngine {
             const foul = checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });
             if (foul) {
               this._emitEvent({ type: 'tackle_fail', team: p.team, playerId: p.id, pos: { ...currentOwner.pos } }); // contact puff
-              awardFoul(this, p, currentOwner, foul);
+              awardFoul(this, p, currentOwner, foul, { allowAdvantage: true }); // (PRZYWILEJ KORZYŚCI may play on)
               return;
             }
             const humanTackler = this.isControlledId(p.id);
@@ -3194,14 +3226,15 @@ export class MatchEngine {
               const shield = humanTackler || currentOwner.animState === 'sprint' || csp < P.STILL_SPEED ? 0 : P.WIN_SHIELD;
               const baseWin = humanTackler ? (isSlide ? P.WIN_SLIDE_USER : P.WIN_USER) : P.WIN_AI;
               const angleAdj = isSlide ? front * P.WIN_SLIDE_FRONT_K : Math.max(0, front) * P.WIN_FRONT_K;
-              const winP = clamp(
-                baseWin +
-                  (p.stats.def - currentOwner.stats.pac) * P.WIN_DEF_K +
-                  angleAdj -
-                  shield,
-                P.WIN_MIN,
-                P.WIN_MAX
-              );
+              const winP =
+                clamp(
+                  baseWin +
+                    (p.stats.def - currentOwner.stats.pac) * P.WIN_DEF_K +
+                    angleAdj -
+                    shield,
+                  P.WIN_MIN,
+                  P.WIN_MAX
+                ) * shieldWinMult(currentOwner, front); // ZASTAWIENIE: from behind / the side (shielding.js)
               if (Math.random() >= winP) {
                 // The carrier rides it: the tackler stumbles (AI: backs off for a while), the carrier gets a breath
                 p.tackleTimer = 0;
@@ -3218,7 +3251,7 @@ export class MatchEngine {
             if (bodyHit) {
               p.tackleTimer = 0; // the challenge is spent either way
               const bodyWinBase = isSlide ? FEEL_TUNING.SLIDE_BODY_WIN : FEEL_TUNING.BODY_TACKLE_WIN;
-              if (Math.random() > bodyWinBase + (p.stats.def - currentOwner.stats.pac) * 0.006) {
+              if (Math.random() > (bodyWinBase + (p.stats.def - currentOwner.stats.pac) * 0.006) * shieldBodyMult(currentOwner)) {
                 p.stunTimer = isSlide ? 0.45 : 0.25;
                 currentOwner.stealImmuneTimer = isSlide ? 0.45 : 0.3;
                 if (!humanTackler) {
@@ -3252,6 +3285,7 @@ export class MatchEngine {
               const dotBehind = ((p.pos.x - currentOwner.pos.x) * cfx + (p.pos.z - currentOwner.pos.z) * cfz) / distToCarrier;
               if (dotBehind < -0.25) stealP *= 0.62;
             }
+            stealP *= shieldPassiveMult(currentOwner); // ZASTAWIENIE (shielding.js)
             if (Math.random() >= stealP) continue;
           }
 
@@ -3467,6 +3501,8 @@ export class MatchEngine {
 
   _handleGoalScored(scoringTeam) {
     this.score[scoringTeam] += 1;
+    // PRZYWILEJ KORZYŚCI: the goal is the advantage played (its card is shown at this stoppage)
+    if (this.advantage || this.pendingCards?.length) flushPendingCards(this);
     this.phase = 'goal';
     this.phaseTimer = MATCH_TIMINGS.GOAL_CELEBRATION_SEC;
     this._resetShotCharge();
@@ -3606,6 +3642,8 @@ export class MatchEngine {
   _endHalf(golden = false) {
     if (!golden) this.clockSec = this._halfEndSec();
     this.stoppageSec = 0;
+    if (this.advantage || this.pendingCards?.length) flushPendingCards(this); // (PRZYWILEJ KORZYŚCI)
+    this.advantageEnd = null;
     this.setPiece = null;
     clearLiveSetPiece(this);
     cancelSpQte(this);
@@ -4030,6 +4068,8 @@ export class MatchEngine {
     // in his hands, not out of play (it was read as out again and the same throw-in restarted forever)
     const throwInHeld = this.players.some((p) => p.kickWind?.deadBall && p.kickWind.kind === 'throwin');
     if (phys.outOfBounds && !throwInHeld) {
+      // PRZYWILEJ KORZYŚCI on: out of play brings the free kick back (a corner for the fouled side stands)
+      if (this.advantage && advantageBallOut(this, phys.outOfBounds)) return;
       this._setupSetPiece(phys.outOfBounds);
       return;
     }
@@ -4051,11 +4091,22 @@ export class MatchEngine {
       this.stats.possessionSec[this.ball.lastTouchTeam] += dt * 0.4;
     }
 
+    // PRZYWILEJ KORZYŚCI: the window runs; the ball lost -> back to the free kick (fouls.js)
+    if ((this.advantage || this.advantageEnd) && this.phase === 'playing') {
+      stepAdvantage(this, dt);
+      if (this.phase !== 'playing') return; // (brought back: the free kick is being set up)
+    }
+
     // Refresh per-player flags cleanly for snapshot
     for (const p of this.players) {
       p.hasBall = this.ball.ownerId === p.id;
       p.isControlled = this.isControlledId(p.id);
       p.isPassTarget = p.id === this.passTargetIds[p.team];
+      // ZASTAWIENIE: only on the ball
+      if (p.shield && (!p.hasBall || !p.isControlled)) {
+        p.shield = false;
+        p.shieldT = 0;
+      }
     }
     this._updateSwitchHints(dt);
   }
@@ -4104,6 +4155,7 @@ export class MatchEngine {
       shootout: shootoutSnapshot(this.shootout), // penalty shootout: { kicks, red, blue, next, done, winner } | null
       shootoutNext: Boolean(this._pendingShootout), // the break before it
       tactics: this.tactics ? { ...this.tactics } : null, // { red, blue } plan keys (tactics.js)
+      advantage: advantageSnapshot(this), // PRZYWILEJ KORZYŚCI: { team, left, dur, mode } | { team, ended, t } | null
       momentum: momentumSnapshot(this), // doping meters { red, blue, boost: { red, blue } (sec left) }
       ...sidesSnapshot(), // sidesSwapped + attackDir { red, blue } (ends change at half time)
       score: { red: this.score.red, blue: this.score.blue },
@@ -4135,6 +4187,7 @@ export class MatchEngine {
         speed: p.speed,
         animState: p.animState,
         jockey: Boolean(p.jockey),
+        shield: Boolean(p.shield), // ZASTAWIENIE PIŁKI CIAŁEM (shielding.js): back to the man, holding it up
         skillMove: skillMoveSnapshot(p), // { kind, t, dur, side } while a zwód runs (playerMesh.js poses)
         aerial: aerialSnapshot(p), // { kind, t, contactT, side } header / diving header (aerials.js)
         animTime: p.animTime,

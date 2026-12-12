@@ -431,7 +431,12 @@ export class MatchStats {
         break;
 
       case 'foul':
-        this._foul(evt);
+        // (PRZYWILEJ KORZYŚCI brought back: counted when it happened, the 'advantage' event)
+        if (!evt.advantageBack) this._foul(evt);
+        break;
+
+      case 'advantage':
+        this._foul(evt); // a foul all the same, the referee just played on (fouls.js)
         break;
 
       case 'var_decision':

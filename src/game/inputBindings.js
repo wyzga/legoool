@@ -29,6 +29,8 @@ export const BIND_ACTIONS = Object.freeze([
   { id: 'through', label: t('Podanie na dobieg') },
   { id: 'finesse', label: t('Podkręcenie (przytrzymaj)') },
   { id: 'skill', label: t('Zwód') },
+  // ZASTAWIENIE PIŁKI (shielding.js): a key of its own; on a pad it is a HOLD of the tactic button (padHold)
+  { id: 'shield', label: t('Zastaw piłkę (przytrzymaj)'), pad: false, padHold: 'tactic' },
   { id: 'switch', label: t('Zmiana zawodnika') },
   { id: 'tactic', label: t('Taktyka') },
   { id: 'camera', label: t('Kamera') },
@@ -46,6 +48,7 @@ const KB_DEFAULT = Object.freeze({
   through: 'KeyW',
   finesse: 'ShiftLeft',
   skill: 'KeyR',
+  shield: 'KeyF',
   switch: 'KeyQ',
   tactic: 'KeyT',
   camera: 'KeyC',
@@ -96,9 +99,28 @@ function writeJson(key, value) {
   }
 }
 
+// an action added after a map was saved (ZASTAW: F) takes its default key if that is free, else the first
+// free one of these, so the player's own keys stay as they were
+const KB_SPARE = Object.freeze(['KeyF', 'KeyG', 'KeyV', 'KeyZ', 'KeyX', 'KeyB', 'KeyH', 'KeyJ', 'KeyK', 'KeyL']);
+
+function fillNewActions(stored) {
+  const missing = KB_ACTIONS.filter((id) => typeof stored[id] !== 'string');
+  if (!missing.length) return stored;
+  const out = { ...stored };
+  const used = new Set(KB_ACTIONS.map((id) => out[id]).filter((c) => typeof c === 'string'));
+  for (const id of missing) {
+    const pick = [KB_DEFAULT[id], ...KB_SPARE].find((c) => c && !used.has(c));
+    if (!pick) continue;
+    out[id] = pick;
+    used.add(pick);
+  }
+  return out;
+}
+
 /** A stored map is used only if it is whole and has no key twice (otherwise the defaults). */
 function sanitizeKb(stored) {
   if (!stored) return { ...KB_DEFAULT };
+  stored = fillNewActions(stored);
   const out = {};
   const seen = new Set();
   for (const id of KB_ACTIONS) {
@@ -262,6 +284,7 @@ const DEFAULT_LABELS = {
   W: ['through', false],
   Shift: ['finesse', false],
   R: ['skill', false],
+  F: ['shield', false],
   Q: ['switch', false],
   T: ['tactic', false],
   C: ['camera', false],
@@ -318,3 +341,6 @@ export function padActionOfDefault(glyph) {
   if (idx < 0) return null;
   return PAD_ACTIONS.find((a) => PAD_DEFAULT[a] === idx) || null;
 }
+
+/** The keyboard map a stored one gives (tests: an older saved map gets the new actions on free keys). */
+export const kbMapFromStored = (stored) => sanitizeKb(stored);

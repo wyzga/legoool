@@ -3,7 +3,8 @@
 // plays in its black third kit, i.e. the Twierdza derby with Pasiaki), with the same face. It runs the
 // players' procedural gait; its signals go through PlayerVisual.gesture (an upper-body layer over the
 // gait): whistle to the mouth, an arm pointing (free-kick direction, penalty spot, centre after a goal),
-// a yellow / red card held up above the head. No ring, arrow or name tag (never controlled).
+// a yellow / red card held up above the head, both arms swept forward for PRZYWILEJ KORZYŚCI (advantagePose).
+// No ring, arrow or name tag (never controlled).
 //
 // attachReferee({ world, roster }) wraps world.spawnMatchTeams (new mesh per match), world.syncState
 // (pose / position before the frame renders; nothing while paused, slow motion like the players) and
@@ -142,6 +143,30 @@ export function varGesturePose(kind, t, dur, pose) {
     return smooth(0, 0.2, t) * (1 - smooth(dur - 0.3, dur, t));
   }
   return 0;
+}
+
+/**
+ * PRZYWILEJ KORZYŚCI: both arms sweep up from the hips to straight out in front (a little above the shoulder),
+ * spread a touch, toward rel (rad, + = his left) where the play goes on; t / dur as the other gestures. Writes
+ * pose, returns the layer weight.
+ */
+export function advantagePose(t, dur, rel = 0, elev = 0.18, pose = {}) {
+  const sweep = smooth(0, 0.38, t); // from low at the hips to out in front
+  const arm = -0.35 + (-Math.PI / 2 - elev + 0.35) * sweep;
+  const turn = clamp(rel, -1.1, 1.1) * sweep;
+  const spread = 0.34 + 0.06 * Math.sin(t * 5) * sweep; // a little "go on, go on" pump
+  Object.assign(pose, {
+    armL: arm,
+    armR: arm,
+    sprL: spread + turn,
+    sprR: -spread + turn,
+    elbL: 0.06,
+    elbR: 0.06,
+    twist: clamp(rel * 0.35, -0.4, 0.4),
+    head: clamp(rel * 0.6, -0.8, 0.8),
+    nod: -0.05,
+  });
+  return smooth(0, 0.16, t) * (1 - smooth(dur - 0.35, dur, t));
 }
 const T_OCC_DIST = 6.5; // cinematic / replay cameras: hidden when this close in front of the lens
 
@@ -320,6 +345,11 @@ export class RefereeVisual {
       this.card.visible = false;
     } else if (VAR_GESTURES.has(kind)) {
       g.w = varGesturePose(kind, t, dur, pose);
+      this.card.visible = false;
+    } else if (kind === 'advantage') {
+      // PRZYWILEJ KORZYŚCI (game/referee.js): both arms swept up and forward, palms out, the way the fouled side
+      // attacks (gDir); held over his run, then down. The sweep turns with him toward that way (spr).
+      g.w = advantagePose(t, dur, wrapAngle((snap.gDir || 0) - this.visual.curYaw), snap.gElev || 0, pose);
       this.card.visible = false;
     } else if (kind === 'point') {
       g.w = smooth(0.05, 0.3, t) * (1 - smooth(dur - 0.3, dur, t));

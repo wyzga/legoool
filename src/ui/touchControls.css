@@ -317,10 +317,24 @@ body.ss-in-zone .tc-btn-shoot {
   color: var(--tc-white);
 }
 
+/* ZASTAW (ZASTAWIENIE PIŁKI, shielding.js): held while on the ball, top left of the arc, above ZWÓD */
+.tc-btn-shield {
+  right: 210px;
+  bottom: 132px;
+  background: rgba(10, 31, 68, 0.66);
+}
+
+.tc-btn-shield.is-pressed {
+  border-color: var(--tc-amber);
+  background: rgba(245, 184, 51, 0.5);
+}
+
 .tc-root[data-context='defend'] .tc-btn-skill,
 .tc-root[data-context='defend'] .tc-btn-finesse,
+.tc-root[data-context='defend'] .tc-btn-shield,
 .tc-root.tc-sp .tc-btn-skill,
-.tc-root.tc-sp .tc-btn-finesse {
+.tc-root.tc-sp .tc-btn-finesse,
+.tc-root.tc-sp .tc-btn-shield {
   opacity: 0;
   pointer-events: none;
 }
@@ -375,7 +389,8 @@ body.ss-in-zone .tc-btn-shoot {
 }
 
 .tc-root[data-layout='simple'] .tc-btn-skill,
-.tc-root[data-layout='simple'] .tc-btn-finesse {
+.tc-root[data-layout='simple'] .tc-btn-finesse,
+.tc-root[data-layout='simple'] .tc-btn-shield {
   display: none;
 }
 

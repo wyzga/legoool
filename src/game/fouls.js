@@ -14,10 +14,23 @@
 // (sendOffPlayer): he walks off, his team plays a man short and its formation is re-slotted.
 //
 // Ends change at half time: everything here uses ownGoalX / oppGoalX (sides.js).
+//
+// PRZYWILEJ KORZYŚCI (advantage): a foul outside the box where the fouled side keeps the ball (the victim rides
+// it) or it runs on to a team-mate already going forward is not whistled at once. engine.advantage runs for
+// ADVANTAGE_TUNING.WINDOW_SEC: the referee spreads both arms forward (referee.js 'advantage'), the HUD counts it
+// down under the scorebug (matchHud.js, state.advantage). The fouled side loses the ball inside the window ->
+// the referee whistles and brings it back: the free kick from the spot of the original foul (+ its card). The
+// window runs out with the move still on, or a goal / a corner comes of it -> play on; a card the foul earned
+// waits (engine.pendingCards) for the next stoppage (flushPendingCards: a set piece, a goal, the end of a half).
+// Penalties (a foul in the box) and straight reds are always whistled at once. Events: 'advantage' (the foul,
+// counted like any foul), 'advantage_end' { outcome: 'played' | 'back' } and, when it comes back, the usual 'foul'
+// with advantageBack: true (no second count). Engine-side only: online the server runs it and the clients get
+// the events and state.advantage like everything else.
 
 import { PITCH, FORMATIONS_6V6, SLOT_ROLES, TACKLE_TUNING, PRESS_TUNING } from './constants.js';
 import { clamp } from './physics.js';
-import { ownGoalX } from './sides.js';
+import { ownGoalX, attackDir } from './sides.js';
+import { SHIELD_TUNING } from './shielding.js';
 
 export const FOUL_TUNING = Object.freeze({
   // Geometry
@@ -174,6 +187,8 @@ export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCa
   let p = pic.p;
   if (p <= 0) return null;
   p *= slide ? F.SLIDE_MULT : F.POKE_MULT;
+  // ZASTAWIENIE (shielding.js): through a man holding the ball up with his back to you is a foul more often
+  if (carrier.shield && fromBehind) p *= SHIELD_TUNING.FOUL_BEHIND_MULT;
   p *= clamp(1 - ((tackler.stats?.def ?? 70) - 70) * F.DEF_SKILL_K, 0.75, 1.25);
   const human = engine.isControlledId ? engine.isControlledId(tackler.id) : tackler.id === engine.controlledId;
   if (!human) {
@@ -221,9 +236,10 @@ export function foulRestartType(foulingTeam, pos) {
 
 /**
  * Whistle for a foul: stats, cards, the possible sending-off, then the restart set piece.
- * `info` from checkTackleFoul.
+ * `info` from checkTackleFoul. allowAdvantage (the engine's own tackle fouls only, not the scuffle's / the
+ * VAR's): the referee may play PRZYWILEJ KORZYŚCI instead (see the header). Returns 'advantage' | 'whistle'.
  */
-export function awardFoul(engine, fouler, victim, info) {
+export function awardFoul(engine, fouler, victim, info, { allowAdvantage = false } = {}) {
   const ball = engine.ball;
   const minute = matchMinute(engine);
   const pos = { x: victim.pos.x, z: victim.pos.z };
@@ -233,6 +249,10 @@ export function awardFoul(engine, fouler, victim, info) {
       ? 'penalty'
       : 'free_kick';
 
+  // a second foul while an advantage is on: that one is over (its card is shown now, at this whistle)
+  const nested = Boolean(engine.advantage);
+  if (nested) endAdvantage(engine, 'played', 'foul');
+
   fouler.fouls = (fouler.fouls || 0) + 1;
   engine.stats.fouls[fouler.team] += 1;
   // the fouling side's AI players take the whistle as a warning (ai.js aiPressCarrier; the timers run in live play)
@@ -240,6 +260,18 @@ export function awardFoul(engine, fouler, victim, info) {
     if (p.team !== fouler.team) continue;
     p.foulCalm = Math.max(p.foulCalm || 0, p === fouler ? PRESS_TUNING.FOUL_CALM_FOULER_SEC : PRESS_TUNING.FOUL_CALM_SEC);
   }
+
+  const card = decideCard(fouler, info);
+
+  // PRZYWILEJ KORZYŚCI: the fouled side carries on (never a penalty, never a red)
+  if (allowAdvantage && !nested && restart === 'free_kick' && card.card !== 'red' && !(card.card === 'yellow' && (fouler.yellowCards || 0) > 0)) {
+    const mode = advantageOutlook(engine, fouler, victim);
+    if (mode && Math.random() < ADVANTAGE_TUNING.REFEREE_P) {
+      beginAdvantage(engine, fouler, victim, info, { mode, pos, card, minute });
+      return 'advantage';
+    }
+  }
+  if (engine.pendingCards?.length) flushPendingCards(engine); // (a stoppage: a card still owed is shown first)
 
   // ball dead: nobody owns it, it rolls on a moment and is placed at the spot (setPieces.js)
   ball.ownerId = null;
@@ -251,7 +283,6 @@ export function awardFoul(engine, fouler, victim, info) {
   fouler.vel.x *= F.FOULER_STOP;
   fouler.vel.z *= F.FOULER_STOP;
 
-  const card = decideCard(fouler, info);
   engine._emitEvent({
     type: 'foul',
     team: fouler.team,
@@ -274,6 +305,262 @@ export function awardFoul(engine, fouler, victim, info) {
   if (card.card) bookPlayer(engine, fouler, card.card, card.reason, card.secondYellow);
 
   engine._setupSetPiece({ type: restart, team: victim.team, pos, foul: { foulerId: fouler.id, victimId: victim.id } });
+  return 'whistle';
+}
+
+// ---------------------------------------------------------------------------------------------------
+// PRZYWILEJ KORZYŚCI (advantage)
+// ---------------------------------------------------------------------------------------------------
+
+export const ADVANTAGE_TUNING = Object.freeze({
+  WINDOW_SEC: 3.5, // the referee waits this long for the advantage to come
+  REFEREE_P: 0.9, // he sees it and plays on (a referee is not a machine)
+  // 'keep': the fouled man rides the challenge and still has the ball
+  KEEP_MIN_SPEED: 2.2, // he was running with it (u/s)...
+  KEEP_FWD_COS: -0.2, // ...not straight back toward his own goal
+  KEEP_CLEAR: 2.4, // no other opponent this close to him
+  KEEP_SLOW: 0.55, // his speed after the knock
+  KEEP_IMMUNE_SEC: 0.65, // a moment to steady himself (steal-immune)
+  // 'loose': knocked over, the ball runs on to a team-mate going forward
+  LOOSE_RUN_SPEED: 4.2, // the ball rolls on at least this fast (u/s), along his run
+  LOOSE_LOOK_SEC: 0.55, // where it will be after this...
+  LOOSE_MATE_RANGE: 11, // ...a team-mate within this of that spot...
+  LOOSE_MATE_MARGIN: 1.6, // ...nearer than any opponent by this (the fouler is on the floor)
+  LOOSE_MATE_BACK: 3, // ...level with it or ahead (at most this far behind, toward his own goal)
+  FOULER_STUN_SEC: 0.55, // the fouler is on the floor after the lunge
+  // a promising move: in the other half, or a counter (few opponents goal-side of the ball)
+  MIN_PROGRESS: 0.38, // share of the pitch from his own goal line
+  COUNTER_GOALSIDE: 3, // or at most this many opponents goal-side
+  END_FLASH_SEC: 1.1, // the HUD shows "GRAMY DALEJ" this long after it is played
+});
+
+const ADV = ADVANTAGE_TUNING;
+
+/**
+ * Can the referee play advantage for this foul (`victim` on the ball, just fouled by `fouler`)? 'keep' (he
+ * rides it and keeps the ball), 'loose' (the ball runs on to a team-mate going forward) or null (whistle).
+ * Pure reading of the positions; no dice.
+ */
+export function advantageOutlook(engine, fouler, victim) {
+  if (!engine || !fouler || !victim || victim.isGK) return null;
+  if (engine.advantageEnabled === false || engine.phase !== 'playing') return null;
+  if ((engine.shootout && !engine.shootout.done) || engine.setPieceLive || engine.ball?.ownerId !== victim.id) return null;
+  const team = victim.team;
+  const fwd = attackDir(team);
+  const ball = engine.ball;
+  const opps = engine.players.filter((p) => p.team !== team && p !== fouler);
+  const mates = engine.players.filter((p) => p.team === team && p !== victim && !p.isGK);
+  // a promising move: up the pitch, or a counter with few men back
+  const progress = (victim.pos.x * fwd + PITCH.HALF_LENGTH) / (2 * PITCH.HALF_LENGTH);
+  const goalside = opps.filter((p) => !p.isGK && (p.pos.x - ball.pos.x) * fwd > 0).length;
+  if (progress < ADV.MIN_PROGRESS && goalside > ADV.COUNTER_GOALSIDE) return null;
+
+  // 'keep': running with it, going forward (or across), nobody else on top of him
+  const sp = Math.hypot(victim.vel.x, victim.vel.z);
+  const fwdCos = sp > 1e-3 ? (victim.vel.x * fwd) / sp : -1;
+  const crowd = opps.some((p) => Math.hypot(p.pos.x - victim.pos.x, p.pos.z - victim.pos.z) < ADV.KEEP_CLEAR);
+  if (sp >= ADV.KEEP_MIN_SPEED && fwdCos >= ADV.KEEP_FWD_COS && !crowd) return 'keep';
+
+  // 'loose': the ball runs on along his run; a team-mate gets there first, level with it or ahead
+  const run = advantageRunOn(victim);
+  const at = { x: ball.pos.x + run.vx * ADV.LOOSE_LOOK_SEC, z: ball.pos.z + run.vz * ADV.LOOSE_LOOK_SEC };
+  let mateD = Infinity;
+  for (const m of mates) {
+    if ((m.pos.x - at.x) * fwd < -ADV.LOOSE_MATE_BACK) continue;
+    mateD = Math.min(mateD, Math.hypot(m.pos.x - at.x, m.pos.z - at.z));
+  }
+  if (mateD > ADV.LOOSE_MATE_RANGE) return null;
+  let oppD = Infinity;
+  for (const o of opps) oppD = Math.min(oppD, Math.hypot(o.pos.x - at.x, o.pos.z - at.z));
+  return mateD + ADV.LOOSE_MATE_MARGIN < oppD ? 'loose' : null;
+}
+
+/** The ball running on from a knocked-over carrier: along his run (or his facing), at least LOOSE_RUN_SPEED. */
+function advantageRunOn(victim) {
+  const sp = Math.hypot(victim.vel.x, victim.vel.z);
+  const fx = sp > 0.5 ? victim.vel.x / sp : Math.sin(victim.yaw);
+  const fz = sp > 0.5 ? victim.vel.z / sp : Math.cos(victim.yaw);
+  const v = Math.max(ADV.LOOSE_RUN_SPEED, sp * 0.85);
+  return { vx: fx * v, vz: fz * v };
+}
+
+/** The referee plays on: engine.advantage, the victim keeps it / the ball runs on, 'advantage' event. */
+function beginAdvantage(engine, fouler, victim, info, { mode, pos, card, minute }) {
+  const ball = engine.ball;
+  fouler.tackleTimer = 0;
+  fouler.vel.x *= F.FOULER_STOP;
+  fouler.vel.z *= F.FOULER_STOP;
+  if (mode === 'keep') {
+    victim.vel.x *= ADV.KEEP_SLOW;
+    victim.vel.z *= ADV.KEEP_SLOW;
+    victim.stealImmuneTimer = Math.max(victim.stealImmuneTimer || 0, ADV.KEEP_IMMUNE_SEC);
+  } else {
+    // knocked over; the ball runs on (not back to the fouler, who is on the floor too)
+    const run = advantageRunOn(victim);
+    ball.ownerId = null;
+    ball.passTargetId = null;
+    victim.hasBall = false;
+    victim.stunTimer = Math.max(victim.stunTimer || 0, F.VICTIM_STUN_SEC);
+    victim.animState = 'idle';
+    fouler.stunTimer = Math.max(fouler.stunTimer || 0, ADV.FOULER_STUN_SEC);
+    ball.vel.x = run.vx;
+    ball.vel.z = run.vz;
+    ball.vel.y = 0;
+    ball.lastTouchTeam = victim.team;
+    ball.pickupIgnoreId = victim.id;
+    ball.pickupCooldown = Math.max(ball.pickupCooldown || 0, 0.35);
+  }
+  engine.advantage = {
+    team: victim.team,
+    foulTeam: fouler.team,
+    foulerId: fouler.id,
+    victimId: victim.id,
+    pos: { x: pos.x, z: pos.z },
+    mode,
+    t: 0,
+    dur: ADV.WINDOW_SEC,
+    secured: mode === 'keep',
+    card: card.card ? { ...card } : null,
+    info: { kind: info.kind, slide: info.slide, fromBehind: info.fromBehind, speed: info.speed, lateBy: info.lateBy, human: info.human },
+    minute,
+  };
+  engine.advantageEnd = null;
+  engine._emitEvent({
+    type: 'advantage',
+    team: fouler.team,
+    playerId: fouler.id,
+    player: fouler.data,
+    victimId: victim.id,
+    victimTeam: victim.team,
+    pos: { x: pos.x, y: 0, z: pos.z },
+    kind: info.kind,
+    slide: info.slide,
+    fromBehind: info.fromBehind,
+    speed: Math.round((info.speed || 0) * 10) / 10,
+    human: info.human,
+    mode,
+    booking: card.card,
+    window: ADV.WINDOW_SEC,
+    minute,
+  });
+}
+
+/**
+ * Per live tick (MatchEngine PLAYING, after the ball interactions): the window runs; the fouled side losing the
+ * ball brings it back, the window running out with the move on is play on.
+ */
+export function stepAdvantage(engine, dt) {
+  const a = engine.advantage;
+  if (engine.advantageEnd) {
+    engine.advantageEnd.t += dt;
+    if (engine.advantageEnd.t >= ADV.END_FLASH_SEC) engine.advantageEnd = null;
+  }
+  if (!a) return;
+  a.t += dt;
+  const ball = engine.ball;
+  const owner = ball.ownerId ? engine.players.find((p) => p.id === ball.ownerId) : null;
+  if (owner) {
+    if (owner.team !== a.team) {
+      callBackAdvantage(engine, 'lost');
+      return;
+    }
+    a.secured = true;
+  } else if (ball.shotInFlight && ball.shotTeam === a.team) {
+    a.secured = true;
+  }
+  if (a.t >= a.dur) {
+    if (a.secured) endAdvantage(engine, 'played', 'time');
+    else callBackAdvantage(engine, 'nothing');
+  }
+}
+
+/**
+ * The ball went out while the advantage was on: a corner for the fouled side is play on (a better restart);
+ * anything else brings the free kick back. Returns true when the free kick was set up instead.
+ */
+export function advantageBallOut(engine, oob) {
+  const a = engine.advantage;
+  if (!a) return false;
+  if (oob?.type === 'corner' && oob.team === a.team) {
+    endAdvantage(engine, 'played', 'corner');
+    return false;
+  }
+  callBackAdvantage(engine, 'out');
+  return true;
+}
+
+/** Play on: the advantage is over (outcome 'played'), its card waits for the next stoppage. */
+export function endAdvantage(engine, outcome = 'played', reason = 'time') {
+  const a = engine.advantage;
+  if (!a) return;
+  engine.advantage = null;
+  if (a.card) (engine.pendingCards ||= []).push({ foulerId: a.foulerId, ...a.card });
+  engine.advantageEnd = { outcome, t: 0, team: a.team };
+  engine._emitEvent({ type: 'advantage_end', outcome, reason, team: a.team, foulTeam: a.foulTeam, playerId: a.foulerId, victimId: a.victimId, pos: { x: a.pos.x, y: 0, z: a.pos.z } });
+}
+
+/** No advantage came: the whistle, the free kick from the original spot, the card shown now. */
+export function callBackAdvantage(engine, reason = 'lost') {
+  const a = engine.advantage;
+  if (!a) return;
+  engine.advantage = null;
+  engine.advantageEnd = null; // (the foul's whistle and toast say it: no "play on" flash)
+  engine._emitEvent({ type: 'advantage_end', outcome: 'back', reason, team: a.team, foulTeam: a.foulTeam, playerId: a.foulerId, victimId: a.victimId, pos: { x: a.pos.x, y: 0, z: a.pos.z } });
+  if (engine.pendingCards?.length) flushPendingCards(engine);
+  const ball = engine.ball;
+  const fouler = engine.players.find((p) => p.id === a.foulerId) || null;
+  ball.ownerId = null;
+  ball.passTargetId = null;
+  ball.shotInFlight = false;
+  for (const p of engine.players) p.hasBall = false;
+  engine._emitEvent({
+    type: 'foul',
+    team: a.foulTeam,
+    playerId: a.foulerId,
+    player: fouler?.data ?? null,
+    victimId: a.victimId,
+    victimTeam: a.team,
+    pos: { x: a.pos.x, y: 0, z: a.pos.z },
+    ...a.info,
+    restart: 'free_kick',
+    booking: fouler && a.card ? a.card.card : null,
+    advantageBack: true, // (counted when it happened: the 'advantage' event)
+    minute: a.minute,
+  });
+  if (fouler && a.card) bookPlayer(engine, fouler, a.card.card, a.card.reason, a.card.secondYellow);
+  engine._setupSetPiece({ type: 'free_kick', team: a.team, pos: { x: a.pos.x, z: a.pos.z }, foul: { foulerId: a.foulerId, victimId: a.victimId } });
+}
+
+/**
+ * A stoppage (set piece, goal, end of a half): an advantage still running is over (played on), and every card
+ * it left owing is shown now (bookPlayer: 'card' events, the referee goes to the man). A man already sent off
+ * (or gone) is skipped.
+ */
+export function flushPendingCards(engine) {
+  if (engine.advantage) endAdvantage(engine, 'played', 'stoppage');
+  const list = engine.pendingCards;
+  if (!list?.length) return;
+  engine.pendingCards = [];
+  for (const c of list) {
+    const p = engine.players.find((q) => q.id === c.foulerId);
+    if (p && !p.sentOff) bookPlayer(engine, p, c.card, c.reason, c.secondYellow);
+  }
+}
+
+/** A new match / kick-off: nothing owed, nothing running. */
+export function clearAdvantage(engine) {
+  engine.advantage = null;
+  engine.advantageEnd = null;
+  engine.pendingCards = [];
+}
+
+/** state.advantage: { team, left, dur, mode } while it runs; { team, ended: 'played' | 'back', t } just after; else null. */
+export function advantageSnapshot(engine) {
+  const a = engine.advantage;
+  if (a) return { team: a.team, left: Math.max(0, Math.round((a.dur - a.t) * 100) / 100), dur: a.dur, mode: a.mode };
+  const e = engine.advantageEnd;
+  if (e) return { team: e.team, ended: e.outcome, t: Math.round(e.t * 100) / 100 };
+  return null;
 }
 
 /**

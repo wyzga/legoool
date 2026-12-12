@@ -24,34 +24,34 @@ const STICK_EDGE = 72; // keep the floating base this far from the screen edges
 const STICK_ZONE_WIDTH = 0.45; // left share of the screen that spawns the joystick
 const TOP_RESERVED = 72; // keep the HUD scorebug / top buttons tappable
 
-// skill (ZWÓD: feint in the joystick direction) and finesse (PODKRĘĆ: toggle, every shot curls into the
-// far corner while on) only show in attack; hold STRZAŁ and tap LOB for a chip
+// skill (ZWÓD: feint in the joystick direction), finesse (PODKRĘĆ: toggle, every shot curls into the
+// far corner while on) and shield (ZASTAW: hold, shielding.js) only show in attack; hold STRZAŁ and tap LOB for a chip
 const LABELS = {
-  attack: { shoot: t('Strzał'), pass: t('Podanie'), through: t('Przez'), lob: 'Lob', sprint: 'Sprint', skill: t('Zwód'), finesse: t('Podkręć') },
-  defend: { shoot: t('Odbiór'), pass: t('Krycie'), through: t('Zmiana'), lob: t('Wślizg'), sprint: 'Sprint', skill: '', finesse: '' },
+  attack: { shoot: t('Strzał'), pass: t('Podanie'), through: t('Przez'), lob: 'Lob', sprint: 'Sprint', skill: t('Zwód'), finesse: t('Podkręć'), shield: t('Zastaw') },
+  defend: { shoot: t('Odbiór'), pass: t('Krycie'), through: t('Zmiana'), lob: t('Wślizg'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   // red set pieces (setPieces.js): shoot / lob cross or kick long, pass plays it short
-  'sp-corner': { shoot: t('Dośrodkuj'), pass: t('Krótko'), through: t('Przez'), lob: t('Dośrodkuj'), sprint: 'Sprint', skill: '', finesse: '' },
-  'sp-throw_in': { shoot: t('Daleko'), pass: t('Wrzut'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '' },
-  'sp-goal_kick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '' },
+  'sp-corner': { shoot: t('Dośrodkuj'), pass: t('Krótko'), through: t('Przez'), lob: t('Dośrodkuj'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
+  'sp-throw_in': { shoot: t('Daleko'), pass: t('Wrzut'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
+  'sp-goal_kick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   // fouls: penalty / direct free kick = joystick aims, hold STRZAŁ for power; free kick curl ◀ / ▶ steps
-  'sp-penalty': { shoot: t('Strzał'), pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
-  'sp-free_kick': { shoot: t('Strzał'), pass: t('Krótko'), through: t('◀ Podkręć'), lob: t('Wrzutka'), sprint: t('Podkręć ▶'), skill: '', finesse: '' },
-  'sp-free_kick_quick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '' },
+  'sp-penalty': { shoot: t('Strzał'), pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '', shield: '' },
+  'sp-free_kick': { shoot: t('Strzał'), pass: t('Krótko'), through: t('◀ Podkręć'), lob: t('Wrzutka'), sprint: t('Podkręć ▶'), skill: '', finesse: '', shield: '' },
+  'sp-free_kick_quick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   // goal sequence (celebrations.js / replay.js): the human side picks a cieszynka with the same buttons
   // as the keyboard (S = pass, D = shoot, A = lob); once it plays (and in the replay / VAR review) the
   // buttons hide: those layers have their own POMIŃ button and take the tap
-  'seq-pick': { shoot: t('Samolot'), pass: t('Ślizg'), through: '', lob: t('Całus'), sprint: '', skill: '', finesse: '' },
-  'seq-wait': { shoot: '', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  'seq-pick': { shoot: t('Samolot'), pass: t('Ślizg'), through: '', lob: t('Całus'), sprint: '', skill: '', finesse: '', shield: '' },
+  'seq-wait': { shoot: '', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '', shield: '' },
   // post-foul scuffle (scuffle.js, RYTMICZNA PRZEPYCHANKA): HOLD PODANIE to calm it down, tap STRZAŁ on
   // the beat to shove a rival (a card)
-  'seq-scuffle': { shoot: t('Odepchnij'), pass: t('Uspokój'), through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  'seq-scuffle': { shoot: t('Odepchnij'), pass: t('Uspokój'), through: '', lob: '', sprint: '', skill: '', finesse: '', shield: '' },
   // SAM NA SAM (oneOnOneCore.js): the attacker's finish / the keeper's answer (S / A / W); RATUNEK NA LINII
   // (lineClearCore.js): either tackle button clears it
-  'seq-duel': { shoot: '', pass: t('Płasko'), through: t('Minięcie'), lob: 'Lob', sprint: '', skill: '', finesse: '' },
-  'seq-duelgk': { shoot: '', pass: t('Wyjście'), through: t('Rzut'), lob: t('Czekaj'), sprint: '', skill: '', finesse: '' },
-  'seq-clear': { shoot: t('Wybij'), pass: '', through: '', lob: t('Wślizg'), sprint: '', skill: '', finesse: '' },
+  'seq-duel': { shoot: '', pass: t('Płasko'), through: t('Minięcie'), lob: 'Lob', sprint: '', skill: '', finesse: '', shield: '' },
+  'seq-duelgk': { shoot: '', pass: t('Wyjście'), through: t('Rzut'), lob: t('Czekaj'), sprint: '', skill: '', finesse: '', shield: '' },
+  'seq-clear': { shoot: t('Wybij'), pass: '', through: '', lob: t('Wślizg'), sprint: '', skill: '', finesse: '', shield: '' },
   // POWROTY NA REYMONTA (comebackMode.js): Jeremy's lob — hold STRZAŁ, let go in the green, the stick aims
-  'seq-lob': { shoot: t('Strzał'), pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '' },
+  'seq-lob': { shoot: t('Strzał'), pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '', shield: '' },
 };
 
 const ACTION_BUTTONS = [
@@ -63,6 +63,7 @@ const ACTION_BUTTONS = [
   ['sprint', 'tc-btn-md'],
   ['skill', 'tc-btn-sm'],
   ['finesse', 'tc-btn-sm'],
+  ['shield', 'tc-btn-sm'], // ZASTAW (shielding.js): held, only on the ball
 ];
 
 const ICONS = {

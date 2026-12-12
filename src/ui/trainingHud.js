@@ -1,4 +1,4 @@
-// TRENING (game/trainingMode.js): the overlay of a session — the four drills as tabs (1 – 4, a click or
+// TRENING (game/trainingMode.js): the overlay of a session — the five drills as tabs (1 – 5, a click or
 // a tap), the clock, the points, the streak multiplier and the drill's record; a call in the middle after
 // every go ("+150 OKIENKO!", "Obrona"…), the "3 · 2 · 1" before the clock runs and the end card with the
 // result (record or not) and its buttons: again (Enter / A), the next drill (N / X / ← →) and the menu
@@ -7,6 +7,7 @@ import './training.css';
 import { escapeHtml, keyCap, padGlyph, icon } from './playerHelpers.js';
 import { t } from '../i18n.js';
 import { DRILLS, TRAINING_TUNING } from '../game/trainingMode.js';
+import { KB_SETS } from '../game/inputBindings.js';
 
 export const DRILL_INFO = {
   freekick: {
@@ -25,6 +26,10 @@ export const DRILL_INFO = {
     label: t('Król poprzeczki'),
     hint: t('Traf w poprzeczkę: każde trafienie cofa piłkę o 3 m, od 16 do 28 m, potem bomba z połowy. Mocny strzał leci wyżej.'),
   },
+  slalom: {
+    label: t('Slalom na Ośrodku'),
+    hint: t('Prowadź piłkę przez cztery bramki z pachołków, obiegnij manekina i strzel. Czysta bramka podnosi serię, potrącony pachołek ją zeruje.'),
+  },
 };
 
 const CALLS = {
@@ -42,8 +47,14 @@ const CALLS = {
   king: () => t('KRÓL POPRZECZKI!'),
   net: () => t('W siatce, nie w poprzeczce'),
   creep: () => t('Strzelaj z miejsca'),
+  // SLALOM NA OŚRODKU
+  gate: () => t('BRAMKA!'),
+  dummy: () => t('MANEKIN MINIĘTY!'),
+  cone: () => t('Pachołek!'),
+  dummy_hit: () => t('Manekin!'),
+  gate_miss: () => t('Obok bramki'),
 };
-const GOOD_CALLS = new Set(['corner', 'post', 'goal', 'feint', 'bar', 'king']);
+const GOOD_CALLS = new Set(['corner', 'post', 'goal', 'feint', 'bar', 'king', 'gate', 'dummy']);
 
 const fmtTime = (s) => {
   const v = Math.max(0, Math.ceil(s));
@@ -147,8 +158,9 @@ export class TrainingHud {
     if (!this.visible || e.ctrlKey || e.metaKey || e.altKey) return;
     if (document.body.classList.contains('match-paused') && !this.resultsOpen) return; // the pause menu has the keys
     const code = e.code || '';
-    const digit = /^(Digit|Numpad)([1-4])$/.exec(code);
-    if (digit && !e.repeat) {
+    // (5 = the fifth drill, unless the player made it a match key: WŁASNE KLAWISZE)
+    const digit = /^(Digit|Numpad)([1-5])$/.exec(code);
+    if (digit && !e.repeat && !Object.values(KB_SETS).some((set) => set.has(code))) {
       e.preventDefault();
       e.stopImmediatePropagation();
       this.onDrill?.(DRILLS[Number(digit[2]) - 1]);
@@ -277,6 +289,10 @@ export class TrainingHud {
     if (res.drill === 'crossbar' && res.kings) rows.push([t('Cała poprzeczka'), String(res.kings)]);
     if (res.drill === 'feint') rows.push([t('Udane zwody'), String(res.feints)]);
     if (res.drill === 'volley') rows.push([t('Złote woleje'), String(res.goldens)]);
+    if (res.drill === 'slalom') {
+      rows.splice(1, 1, [t('Czyste bramki'), String(res.gates)]);
+      rows.push([t('Minięte manekiny'), String(res.dummies)], [t('Potrącone pachołki'), String(res.cones)]);
+    }
     this.els['res-stats'].innerHTML = rows.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join('');
     const pad = document.body.classList.contains('has-pad') || Boolean(navigator.getGamepads?.()?.some?.((g) => g));
     this.els['key-again'].innerHTML = pad ? padGlyph('a', isPS) : keyCap('Enter');

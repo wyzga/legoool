@@ -183,6 +183,8 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
     shootoutNext: state.shootoutNext,
     momentum: state.momentum,
     tactics: state.tactics,
+    // PRZYWILEJ KORZYŚCI (fouls.js): the HUD's countdown under the scorebug; an older client ignores it
+    advantage: state.advantage ? { ...state.advantage, ...(state.advantage.left != null ? { left: r2(state.advantage.left) } : {}) } : null,
     sidesSwapped: state.sidesSwapped,
     attackDir: state.attackDir,
     score: state.score,
@@ -212,6 +214,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       speed: r2(p.speed),
       animState: p.animState,
       jockey: p.jockey,
+      shield: p.shield || undefined, // ZASTAWIENIE PIŁKI CIAŁEM (shielding.js): the pose (only while on)
       skillMove: p.skillMove, // (also ZAMACH-ZMYŁKA 'fakeshot' and PUŚĆ! 'dummy': same shape, no protocol change)
       aerial: p.aerial,
       animTime: r2(p.animTime),

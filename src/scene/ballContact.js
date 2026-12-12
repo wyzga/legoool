@@ -517,7 +517,8 @@ export class BallContactDirector {
           const near = smoothstep(T.SHIELD_RANGE, T.SHIELD_FULL, best);
           const front = 1 - smoothstep(T.SHIELD_FRONT_DOT - 0.35, T.SHIELD_FRONT_DOT, bestDot);
           const fast = 1 - T.SHIELD_FAST_FADE * smoothstep(5, 9.5, owner.speed || 0);
-          const w = near * front * fast;
+          // ZASTAWIENIE PIŁKI (players[].shield, shielding.js): held on purpose, the full crouch whenever a man is near
+          const w = owner.shield ? Math.max(near * front * fast, near) : near * front * fast;
           // side with hysteresis (straight behind him: keep the side he had)
           if (bestLat > 0.22) r.shieldSide = 1;
           else if (bestLat < -0.22) r.shieldSide = -1;

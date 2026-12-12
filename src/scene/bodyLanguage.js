@@ -4,6 +4,8 @@
 //   - a free team-mate raises a hand for the ball (the human's pass target first: it shows who is free)
 //   - a through ball: the passer points where the run should go
 //   - KLEPKA (give-and-go): the runner's hand stays up on his run until the return comes or the run ends
+//   - ZASTAWIENIE PIŁKI (shielding.js, players[].shield): arms out wide and low while he holds it up; a
+//     defender leaning into his back ('shield_bump') jolts both of them
 //   - foul: the fouled side appeals with both arms, the fouler shows his palms
 //   - won ball / interception / save: a team-mate claps; the dispossessed man throws his arms out
 //   - corner / free kick: arms out into the man beside you in the box, the keeper organises his wall
@@ -35,7 +37,8 @@ const T = {
 };
 
 // a cue only replaces one of lower or equal weight
-const PRIORITY = { rest: 1, jostle: 1, call: 2, clap: 2, organize: 2, point: 3, shrug: 3, klepka: 3, appeal: 4, innocent: 4 };
+const PRIORITY = { rest: 1, jostle: 1, call: 2, clap: 2, organize: 2, point: 3, shrug: 3, klepka: 3, appeal: 4, innocent: 4, shield: 5 };
+const SHIELD_CUE_SEC = 60; // a held cue: ended by endCue('shield') when the flag drops
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const wrap = (a) => {
@@ -62,6 +65,7 @@ export class BodyLanguage {
     this.restWanted = new Map(); // id -> 'knees' | 'hips' while the stoppage lasts
     this.organizeAt = -99;
     this.klepkaOn = new Map(); // id -> the team-mate he makes a KLEPKA run for (the hand is up)
+    this.shieldOn = new Set(); // ids holding the ball up (the 'shield' cue runs)
   }
 
   /** Match events (offline engine or online server): queued, read with the positions of the next update. */
@@ -130,6 +134,7 @@ export class BodyLanguage {
     this.prevPassTarget = pt;
 
     this._klepkaRuns(byId, visualOf, phase);
+    this._shielding(byId, visualOf, phase);
 
     this.evalT -= dt;
     if (this.evalT > 0) return;
@@ -166,6 +171,25 @@ export class BodyLanguage {
     }
   }
 
+  /** ZASTAWIENIE PIŁKI: the held 'shield' cue while players[].shield is on (any team, offline and online). */
+  _shielding(byId, visualOf, phase) {
+    for (const p of byId.values()) {
+      const on = phase === 'playing' && Boolean(p.shield) && !p.isGK;
+      if (on && !this.shieldOn.has(p.id)) {
+        if (this._cue(visualOf(p.id), p.id, 'shield', { dur: SHIELD_CUE_SEC })) this.shieldOn.add(p.id);
+      } else if (on && visualOf(p.id)?.cueKind !== 'shield') {
+        // an action took the cue over (a touch, a pass): back to it while he still holds it up
+        this._cue(visualOf(p.id), p.id, 'shield', { dur: SHIELD_CUE_SEC });
+      }
+    }
+    for (const id of this.shieldOn) {
+      const p = byId.get(id);
+      if (p && phase === 'playing' && p.shield && !p.isGK) continue;
+      visualOf(id)?.endCue?.('shield');
+      this.shieldOn.delete(id);
+    }
+  }
+
   _cue(v, id, kind, opts) {
     if (!v?.playCue) return false;
     const cur = v.cueKind;
@@ -196,6 +220,15 @@ export class BodyLanguage {
 
   _onEvent(ev, match, byId, visualOf) {
     switch (ev.type) {
+      case 'shield_bump': {
+        // the defender leans into the shielding man's back: both jolt (he is pushed along dir, the other back)
+        const dx = ev.dir?.x ?? 0;
+        const dz = ev.dir?.z ?? 0;
+        const k = Math.min(1, Math.max(0.2, ev.k ?? 0.6));
+        visualOf(ev.playerId)?.triggerBump?.(dx, dz, 0.55 * k);
+        if (ev.againstId != null) visualOf(ev.againstId)?.triggerBump?.(-dx, -dz, 0.7 * k);
+        break;
+      }
       case 'foul': {
         const fouler = byId.get(ev.playerId);
         const at = ev.pos || fouler?.pos;

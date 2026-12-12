@@ -23,6 +23,7 @@ import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
 import { attachCoach } from './scene/coach.js';
 import { attachAssistantReferees } from './scene/assistantReferees.js';
+import { attachPitchMedic } from './scene/pitchMedic.js';
 import { attachStoppageBoard } from './scene/stoppageBoard.js';
 import { ClosingTension } from './game/closingTension.js';
 import { MatchTracker } from './ui/matchTracker.js';
@@ -1975,6 +1976,13 @@ async function bootstrap() {
     attachCoach({ world, roster });
     // the assistant referees with their chequered flags on both touchlines (visual only)
     attachAssistantReferees({ world, roster });
+    // KLOCKOWY MEDYK (scene/pitchMedic.js): the physio with the freeze spray after a card foul / a popped limb;
+    // his spray: the frosty hiss (Efekty slider) and the limb back in its socket (foulCam.snapBack)
+    attachPitchMedic({ world, roster });
+    world.onMedicSpray = (victimId, reason) => {
+      if (reason !== 'clear') audio?.playMedicSpray?.();
+      foulCam?.snapBack?.(victimId);
+    };
     // the fourth official's board with the added minutes, raised when stoppage time starts (visual only)
     attachStoppageBoard({ world });
 
@@ -2071,6 +2079,8 @@ async function bootstrap() {
       audio,
       isBusy: () => Boolean(superShot?.active || hyperShot?.active || rivalShot?.active || superTackle?.active || replay?.active || celebrations?.active),
     });
+    // KLOCKOWY MEDYK: a popped limb waits on the turf for the physio when he comes (scene/pitchMedic.js)
+    foulCam.onLimbsOff = (info) => Boolean(world?.pitchMedic?.summon?.(info));
     // ZWARCIE after a hard foul: waits for the close-up, holds the restart; ODEPCHNIJ pays a SUPER ODBIÓR shield
     scuffle = new Scuffle({
       engine,
@@ -2704,7 +2714,7 @@ async function bootstrap() {
           return appMode;
         },
         menu: () => showStartMenu({ animate: false }),
-        /** Trening at the training ground: 'freekick' | 'volley' | 'feint' | 'crossbar' (tests, screenshots). */
+        /** Trening at the training ground: 'freekick' | 'volley' | 'feint' | 'crossbar' | 'slalom' (tests, screenshots). */
         training: (drill) => startTraining(drill),
         exitTraining: () => exitTraining(),
         openFriendly: () => openFriendlyDraft(),

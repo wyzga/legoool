@@ -10,6 +10,10 @@
 //
 // Works offline (full slow-mo + close-up camera + limb pop) and online (`camera: false, slowMo: false`:
 // limb pop & bounce in real time without touching the server clock or camera).
+//
+// KLOCKOWY MEDYK (scene/pitchMedic.js): when onLimbsOff(info) says the physio is coming for the man, the limbs
+// stay on the turf after the close-up (`held`, outside `active`, so the scuffle / restart carry on) until
+// snapBack(victimId) at his spray, or MEDIC_HOLD_MAX_SEC at the latest; then they zip back as usual.
 
 import * as THREE from 'three';
 import { PITCH } from './constants.js';
@@ -35,6 +39,8 @@ export const FOUL_CAM_TUNING = Object.freeze({
   LIMB_BOUNCE_Y: 0.2,
   LIMB_RESTITUTION: 0.46,
   LIMB_FRICTION: 0.76,
+  MEDIC_HOLD_MAX_SEC: 7, // the physio never sprayed: the limb goes back by itself after this (real s)
+  MEDIC_SNAP_SEC: 0.3, // the snap back at his spray
 });
 
 const T = FOUL_CAM_TUNING;
@@ -206,6 +212,10 @@ export class FoulCam {
 
     /** @type {Array<{ node: THREE.Object3D, mesh: THREE.Group, mats: THREE.Material[], radius: number, pos: THREE.Vector3, vel: THREE.Vector3, angVel: THREE.Vector3, bounced: number, snapStartPos: THREE.Vector3 | null, snapStartQuat: THREE.Quaternion | null }>} */
     this.limbs = [];
+    // KLOCKOWY MEDYK: (info) => true when the physio comes for the man (his limbs then wait for snapBack)
+    this.onLimbsOff = null;
+    this._holdForMedic = false;
+    this.held = null; // { victimId, limbs, t, snapT }
 
     this._v1 = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
@@ -225,6 +235,8 @@ export class FoulCam {
   handleEvent(evt, { camera = true, slowMo = true } = {}) {
     if (!evt || evt.type !== 'foul') return;
     if (!this.world) return;
+    // PRZYWILEJ KORZYŚCI brought back (fouls.js): the contact was seconds ago, play has moved on: no close-up
+    if (evt.advantageBack) return;
     if (camera && this.isBusy?.()) return;
 
     // Cleanly restore any previous foul before starting a fresh one
@@ -270,6 +282,16 @@ export class FoulCam {
     // Pop 1–2 LEGO limbs off the victim!
     if (victimVisual?.nodes) {
       this._detachLimbs(victimVisual, evt);
+    }
+    this._holdForMedic = false;
+    if (this.limbs.length && typeof this.onLimbsOff === 'function') {
+      try {
+        this._holdForMedic = Boolean(
+          this.onLimbsOff({ victimId: evt.victimId, foulerId: evt.playerId, x: this.impactPos.x, z: this.impactPos.z, booking: evt.booking || null, reason: 'limb' })
+        );
+      } catch {
+        this._holdForMedic = false;
+      }
     }
 
     this.victimId = evt.victimId ?? null;
@@ -448,6 +470,7 @@ export class FoulCam {
 
   /** Called AFTER engine.update(simDt) each frame with real-time fxDt. */
   update(state, realDt) {
+    if (this.held && realDt > 0) this._updateHeld(state, Math.min(realDt, 0.05));
     if (!this.active) return;
     const d = Math.min(realDt || 0, 0.05);
     if (d <= 0) return;
@@ -477,6 +500,7 @@ export class FoulCam {
   }
 
   _reattachProgress() {
+    if (this._holdForMedic) return 0; // KLOCKOWY MEDYK: they wait on the grass for his spray
     if (this.phase === 'out') {
       const start = Math.max(0, T.OUT_SEC - T.REATTACH_SEC);
       return smooth(start, T.OUT_SEC, this.t);
@@ -488,9 +512,9 @@ export class FoulCam {
     return 0;
   }
 
-  _updateLimbs(simDt, snapAlpha) {
-    if (!this.limbs.length) return;
-    for (const limb of this.limbs) {
+  _updateLimbs(simDt, snapAlpha, limbs = this.limbs) {
+    if (!limbs.length) return;
+    for (const limb of limbs) {
       if (snapAlpha > 0) {
         // Magnetic LEGO snap-back into the player's socket!
         if (!limb.snapStartPos) {
@@ -609,13 +633,55 @@ export class FoulCam {
     this.world?.postfx?.setFocus?.(this.pose.lookAt, 1 - outK);
   }
 
-  _restoreLimbs() {
-    for (const limb of this.limbs) {
+  _restoreLimbs(limbs = this.limbs) {
+    for (const limb of limbs) {
       if (limb.node) limb.node.visible = true;
       limb.mesh?.parent?.remove?.(limb.mesh);
       for (const m of limb.mats) m?.dispose?.();
     }
-    this.limbs.length = 0;
+    limbs.length = 0;
+  }
+
+  /**
+   * KLOCKOWY MEDYK: the physio's spray reached victimId (null = whoever): his held limbs snap back now.
+   * True when there was something to put back (held, or still in the close-up: then at its usual beat).
+   */
+  snapBack(victimId = null) {
+    const h = this.held;
+    if (h && (victimId == null || h.victimId === victimId)) {
+      if (h.snapT < 0) h.snapT = 0;
+      return true;
+    }
+    if (this.active && this._holdForMedic && (victimId == null || this.victimId === victimId)) {
+      this._holdForMedic = false;
+      return true;
+    }
+    return false;
+  }
+
+  /** Held limbs: lying where they fell until the spray (or the time limit), then the snap back. */
+  _updateHeld(state, d) {
+    const h = this.held;
+    const p = state?.phase;
+    if (p === 'goal' || p === 'halftime' || p === 'fulltime' || p === 'kickoff' || state?.replay) {
+      this._restoreHeld();
+      return;
+    }
+    h.t += d;
+    if (h.snapT < 0 && h.t >= T.MEDIC_HOLD_MAX_SEC) h.snapT = 0;
+    let alpha = 0;
+    if (h.snapT >= 0) {
+      h.snapT += d;
+      alpha = Math.max(1e-3, smooth(0, T.MEDIC_SNAP_SEC, h.snapT));
+    }
+    this._updateLimbs(d, alpha, h.limbs);
+    if (alpha >= 1) this._restoreHeld();
+  }
+
+  _restoreHeld() {
+    if (!this.held) return;
+    this._restoreLimbs(this.held.limbs);
+    this.held = null;
   }
 
   _releaseCamera(glide = true) {
@@ -644,6 +710,13 @@ export class FoulCam {
   }
 
   _finish() {
+    if (this._holdForMedic && this.limbs.length && this.victimId != null) {
+      // KLOCKOWY MEDYK: the limbs wait on the turf for the physio's spray (snapBack)
+      this._restoreHeld();
+      this.held = { victimId: this.victimId, limbs: this.limbs, t: 0, snapT: -1 };
+      this.limbs = [];
+    }
+    this._holdForMedic = false;
     this._restoreLimbs();
     this._releaseCamera(true);
     this.active = false;
@@ -656,6 +729,8 @@ export class FoulCam {
   }
 
   cancel() {
+    this._restoreHeld();
+    this._holdForMedic = false;
     if (!this.active && !this.limbs.length && !this._cameraActive) return;
     this._restoreLimbs();
     this._releaseCamera(false);

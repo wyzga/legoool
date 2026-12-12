@@ -194,7 +194,10 @@ export class SetPieceHud {
     switch (evt.type) {
       case 'foul': {
         this.audio?.playWhistle?.('kickoff');
-        this.hud?.showToast(evt.restart === 'penalty' ? t('Faul! — rzut karny!') : t('Faul! — rzut wolny'), 1700);
+        this.hud?.showToast(
+          evt.advantageBack ? t('Brak korzyści — rzut wolny') : evt.restart === 'penalty' ? t('Faul! — rzut karny!') : t('Faul! — rzut wolny'),
+          1700
+        );
         if (evt.victimTeam === 'red') this.engine?.rumble?.({ duration: 160, strong: 0.5, weak: 0.3 });
         if (evt.restart === 'penalty') this.world?.triggerCrowdExcitement?.(0.9);
         break;

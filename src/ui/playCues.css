@@ -43,6 +43,15 @@
   border-left: 4px solid #ff8a1c;
 }
 
+.pc-shield {
+  top: 150px;
+  border-left: 4px solid #f5b833;
+}
+
+.pc-shield .pc-tag {
+  color: #ffd27a;
+}
+
 .pc-behind.is-on {
   animation: pcBehindPulse 0.5s steps(2, jump-none) infinite;
 }
@@ -128,7 +137,8 @@
     font-size: 10px;
   }
 
-  .pc-behind {
+  .pc-behind,
+  .pc-shield {
     top: 86px;
   }
 

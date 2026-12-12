@@ -1094,6 +1094,9 @@ const AERIALS = {
 const FLOOR_AERIALS = new Set(['dive', 'scissor', 'bicycle']);
 
 // Pratfall after losing the ball: feet go out, flump onto the backside, bounce back up
+// KLOCKOWY MEDYK (holdFall): the fall's frame he sits in while the physio comes, and the longest wait
+const FALL_HOLD_T = 0.6;
+const FALL_HOLD_MAX_SEC = 7;
 const FALL_KEYS = [
   K(0, { pitch: -0.1, legL: -0.3, legR: -0.4, armL: -1.2, sprL: 0.6, armR: -1.0, sprR: -0.6, lift: 0.05 }),
   K(0.14, { pitch: -0.62, legL: -1.0, legR: -1.2, armL: -2.5, sprL: 0.75, armR: -2.2, sprR: -0.75, lift: 0.28 }, 'out'),
@@ -1174,6 +1177,20 @@ const CUES = {
     o[L ? 'sprL' : 'sprR'] = L ? 0.55 : -0.55;
     o[L ? 'elbL' : 'elbR'] = 0.12;
     o.head = clampN(c.rel, -0.9, 0.9);
+  },
+  // ZASTAWIENIE PIŁKI (shielding.js): holding it up, both arms out wide and low to keep the man off, chest
+  // over the ball, weight down (the bent knees come from the body-contact layer, ballContact.js, so the legs
+  // still walk); a small sway of the arms as he feels for the man behind him
+  shield(c, o) {
+    const sway = Math.sin(c.t * 5.2) * 0.06;
+    o.armL = -0.62 + sway;
+    o.armR = -0.62 - sway;
+    o.sprL = 0.98;
+    o.sprR = -0.98;
+    o.elbL = 0.42;
+    o.elbR = 0.42;
+    o.pitch = 0.17;
+    o.lift = -0.06;
   },
   // arm out at a point: "run there" / "he's free"
   point(c, o) {
@@ -1903,6 +1920,19 @@ export class LegoPlayerVisual {
     this._kick = null;
     this._fidget = null;
     this.triggerExpression('wince', dur + 0.35);
+  }
+
+  /**
+   * KLOCKOWY MEDYK (scene/pitchMedic.js): keep the foul pratfall sitting on the grass (on = true) until the
+   * physio's spray; off = he gets up. Lets go by itself once he is moved on (the engine walks him off) or
+   * after FALL_HOLD_MAX_SEC. Returns whether a fall was there to hold.
+   */
+  holdFall(on = true) {
+    const s = this._stun;
+    if (!s || s.kind !== 'fall') return false;
+    s.hold = Boolean(on);
+    s.holdT = 0;
+    return true;
   }
 
   /** Reactive shoulder-turn & recoil brace when a player blocks a hard shot. */
@@ -3116,6 +3146,12 @@ export class LegoPlayerVisual {
     const s = this._stun;
     // Already running off again: get up quicker
     s.t += step * (s.t > 0.45 && speed > 3 ? 2.2 : 1);
+    if (s.hold) {
+      // KLOCKOWY MEDYK: sitting on the grass, waiting for the spray (holdFall)
+      s.holdT = (s.holdT || 0) + step;
+      if (speed > 2.5 || s.holdT > FALL_HOLD_MAX_SEC) s.hold = false;
+      else if (s.t > FALL_HOLD_T) s.t = FALL_HOLD_T;
+    }
     if (s.t >= s.dur) {
       this._stun = null;
       return 0;
