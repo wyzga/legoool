@@ -160,6 +160,25 @@
         </div>
       </section>
 
+      <!-- ============ noc przed meczem: lądowanie na pustym stadionie ============ -->
+      <!-- (src/about/ground.js: the game's night stadium on a canvas put into .land-pin; the section is taller
+           than the screen and the box sticks, so scrolling through it brings the camera down onto the pitch) -->
+      <section class="landing" id="stadion">
+        <div class="land-pin" id="land-pin">
+          <img class="land-poster" id="land-poster" src="/about-media/r22-sky.webp" alt="Pusty stadion Wisły nocą, widok z góry" width="1280" height="800" loading="lazy" />
+          <div class="land-scrim" aria-hidden="true"></div>
+          <div class="wrap land-copy">
+            <p class="kicker"><i></i><span>Noc przed meczem</span></p>
+            <h2 class="display d-m">Lądujesz na <b>Reymonta 22</b></h2>
+            <p class="lead">Trybuny są jeszcze puste, a jupitery już świecą. Zjedź na murawę i rozejrzyj się, zanim wyjdą piłkarze.</p>
+          </div>
+          <p class="land-hud" aria-hidden="true"><span>Wysokość</span><b id="land-alt">220 m</b></p>
+          <p class="hint land-hint">
+            <span class="hint-dot"></span><span class="by-mouse">Rusz myszką, żeby się rozejrzeć</span><span class="by-touch">Przesuń palcem w bok</span>
+          </p>
+        </div>
+      </section>
+
       <!-- ============ przed meczem: skład ============ -->
       <section class="chapter squad" id="sklad">
         <div class="ghost" style="--par: 160" aria-hidden="true">28</div>

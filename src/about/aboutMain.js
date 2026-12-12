@@ -143,6 +143,63 @@ if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The landing on the empty stadium: the 3D stadium is fetched when the page comes near the section
+// ---------------------------------------------------------------------------------------------
+{
+  const section = $('#stadion');
+  const pin = $('#land-pin');
+  const altEl = $('#land-alt');
+  const poster = $('#land-poster');
+  if (section && pin) {
+    const flat = () => {
+      // no 3D: the picture from the centre circle instead of the flight
+      section.classList.add('is-flat');
+      if (poster) {
+        poster.src = `${BASE}about-media/r22-pitch.webp`;
+        poster.alt = 'Pusty stadion Wisły nocą, widok z koła środkowego';
+      }
+    };
+    const start = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.className = 'land-canvas';
+      canvas.tabIndex = 0;
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', 'Pusty stadion Wisły nocą w 3D. Po wylądowaniu rozejrzysz się myszką, palcem albo strzałkami.');
+      poster ? poster.after(canvas) : pin.prepend(canvas);
+      let ok = false;
+      try {
+        const { createGround } = await import('./ground.js');
+        ok = await createGround({
+          section,
+          pin,
+          canvas,
+          onState({ metres, landed }) {
+            if (altEl) altEl.textContent = `${metres} m`;
+            section.classList.toggle('is-landed', landed);
+          },
+        });
+      } catch (err) {
+        console.info('[about] stadium off:', err?.message || err);
+      }
+      if (ok) section.classList.add('is-live');
+      else {
+        canvas.remove();
+        flat();
+      }
+    };
+    const io = new IntersectionObserver(
+      (records) => {
+        if (!records.some((rec) => rec.isIntersecting)) return;
+        io.disconnect();
+        start();
+      },
+      { rootMargin: '150% 0px' }
+    );
+    io.observe(section);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The trailer: nothing is downloaded before the click (the video has preload="none")
 // ---------------------------------------------------------------------------------------------
 {

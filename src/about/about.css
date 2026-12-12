@@ -1148,6 +1148,171 @@ html.js .reveal.in .ln > span {
   display: none;
 }
 
+/* ---------- the landing on the empty stadium (src/about/ground.js) ----------
+   The section is 2.8 screens tall and its box sticks to the screen: the scroll through it is the way down.
+   .is-live: the 3D stadium is drawn; .is-landed: the camera stands on the grass; .is-flat: no 3D, a picture. */
+.landing {
+  position: relative;
+  height: 280vh;
+  height: 280lvh;
+  background: #070d26;
+}
+.land-pin {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100lvh;
+  overflow: clip;
+}
+.land-poster,
+.land-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.land-poster {
+  object-fit: cover;
+}
+.land-canvas {
+  display: block;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  touch-action: pan-y;
+  outline-offset: -6px;
+}
+.landing.is-live .land-canvas {
+  opacity: 1;
+}
+.land-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(7, 13, 38, 0.9), rgba(7, 13, 38, 0.5) 24%, transparent 48%),
+    linear-gradient(0deg, rgba(7, 13, 38, 0.7), transparent 22%);
+  pointer-events: none;
+}
+.land-copy {
+  position: absolute;
+  inset: calc(var(--bar-h) + clamp(18px, 5vh, 56px)) 0 auto;
+  pointer-events: none;
+}
+.land-copy .display {
+  margin-top: 12px;
+  text-shadow: 0 2px 22px rgba(7, 13, 38, 0.85); /* (the red line runs over red seats when the head turns) */
+}
+.land-copy .lead {
+  max-width: 44ch;
+  margin-top: 14px;
+  transition: opacity 0.5s ease;
+}
+/* (down on the grass the words step back and leave the stadium to look at) */
+.landing.is-landed .land-copy .lead {
+  opacity: 0;
+}
+.land-hud,
+.land-hint {
+  position: absolute;
+  bottom: clamp(64px, 11vh, 110px);
+  transition:
+    opacity 0.45s ease,
+    translate 0.45s ease;
+}
+.land-hud {
+  left: var(--gutter);
+  display: flex;
+  align-items: stretch;
+  rotate: -2deg;
+  font: italic 900 15px/1 'Archivo', sans-serif;
+  font-stretch: 88%;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+}
+.land-hud span,
+.land-hud b {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+}
+.land-hud span {
+  background: var(--navy-2);
+  color: var(--soft);
+}
+.land-hud b {
+  min-width: 92px;
+  justify-content: center;
+  background: #fff;
+  color: var(--navy);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.landing.is-live .land-hud {
+  opacity: 1;
+}
+.landing.is-landed .land-hud {
+  opacity: 0;
+  translate: 0 12px;
+}
+.land-hint {
+  left: 50%;
+  translate: -50% 12px;
+  max-width: calc(100% - 2 * var(--gutter));
+  padding: 10px 16px;
+  background: rgba(7, 13, 38, 0.72);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.landing.is-landed .land-hint {
+  opacity: 1;
+  translate: -50% 0;
+}
+/* (a mouse: no browser bar over the bottom of the box, so the hint sits under the ball on the centre spot) */
+@media (hover: hover) and (pointer: fine) {
+  .land-hint {
+    bottom: clamp(20px, 4vh, 40px);
+  }
+}
+/* (a phone: the words run over the lit pitch on the way down) */
+@media (max-width: 640px) {
+  .land-scrim {
+    background:
+      linear-gradient(180deg, rgba(7, 13, 38, 0.94), rgba(7, 13, 38, 0.8) 30%, transparent 58%),
+      linear-gradient(0deg, rgba(7, 13, 38, 0.7), transparent 22%);
+  }
+}
+.land-hint .by-touch {
+  display: none;
+}
+@media (hover: none), (pointer: coarse) {
+  .land-hint .by-mouse {
+    display: none;
+  }
+  .land-hint .by-touch {
+    display: inline;
+  }
+}
+/* no flight: one screen, the camera (or the picture) already on the grass */
+.landing.is-flat {
+  height: 100vh;
+  height: 100lvh;
+}
+.landing.is-flat .land-hud,
+.landing.is-flat .land-hint {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing {
+    height: 100vh;
+    height: 100lvh;
+  }
+  .land-hud {
+    display: none;
+  }
+}
+
 /* ---------- squad ---------- */
 .squad {
   background:
