@@ -404,6 +404,9 @@ export default {
   'Przytrzymaj przycisk taktyki': 'Hold the tactics button',
   'przytrzymaj': 'hold',
   'Rywal na plecach': 'Rival on your back',
+  // RETRO (ui/playCuesHud.js: the top-down camera wink)
+  'Amiga się nie przegrzeje.': "The Amiga won't overheat.",
+  'Graj dalej!': 'Play on!',
   '— zastaw piłkę': '— shield the ball',
   'Zastaw piłkę ciałem (przytrzymaj): plecami do rywala, trudniej odebrać, zjada kondycję; wejście od tyłu to częsty faul. Na padzie krótkie kliknięcie dalej zmienia taktykę':
     'Shield the ball (hold): back to the rival, harder to tackle, costs stamina; going in from behind is often a foul. On a pad a short click still changes the tactic',

@@ -10,6 +10,8 @@ import { createFanLook } from './crowd.js';
 const DOOR_Z = -44.9;
 const QUEUE_Z = -49.6;
 const SLAB_DOORS = [-13.5, -8.5, -3.0, 3.0, 8.5, 13.5];
+// a walker starts at most this many seconds before his door (introCinematic shows the plaza ~14 s)
+const ENTER_SLACK_SEC = 10;
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -47,7 +49,9 @@ export class GateFans {
 
     // --- Walker paths -------------------------------------------------------
     // Slab streams (from the street edge of the entrance plaza to one of 6 doors) + two side
-    // streams along the facade plaza. Each walker loops: fast approach, stop-and-go queue.
+    // streams along the facade plaza: approach, stop-and-go queue, in through the door. One pass each, no
+    // respawn: at the start of the intro every walker is already somewhere on his way (the far ones out on
+    // ul. Reymonta / along the facade, coming in at full size), and one who went in stays inside.
     const nSide = Math.round(count * 0.22);
     const nSlab = count - nSide;
     for (let i = 0; i < count; i++) {
@@ -58,11 +62,11 @@ export class GateFans {
       if (slab) {
         doorX = SLAB_DOORS[i % SLAB_DOORS.length];
         x0 = THREE.MathUtils.clamp(doorX * 0.9 + (rand() - 0.5) * 7, -13.6, 13.6);
-        z0 = -65.8;
+        z0 = -66 - rand() * 9; // from the street edge, some still a few steps short of the plaza
       } else {
         const side = i % 2 === 0 ? -1 : 1;
         doorX = side * (16.2 + rand() * 0.8);
-        x0 = side * (33 + rand() * 4);
+        x0 = side * (33 + rand() * 9);
         z0 = -47.6 + (rand() - 0.5) * 1.6;
       }
       const qz = slab ? QUEUE_Z : DOOR_Z - 1.8;
@@ -71,6 +75,7 @@ export class GateFans {
       const queueLen = DOOR_Z - qz;
       const tWalk = approach / vWalk;
       const tQueue = queueLen / (slab ? 0.42 : 0.6);
+      const tIn = 0.9; // through the turnstile door, then gone inside
       const look = createFanLook(rand, lookOpts);
       this.fans.push({
         x0,
@@ -79,7 +84,11 @@ export class GateFans {
         qz,
         tWalk,
         tQueue,
-        period: tWalk + tQueue,
+        period: tWalk + tQueue + tIn,
+        tIn,
+        // how far along his way he may be at the start: the plaza must not empty while the drone is outside
+        // (~14 s), so only the last few at the doors go in meanwhile
+        head: Math.max((tWalk + tQueue + tIn) * 0.4, tWalk + tQueue + tIn - ENTER_SLACK_SEC),
         phase: rand(),
         side: slab ? 0 : Math.sign(doorX),
         jx: (rand() - 0.5) * 0.5,
@@ -120,9 +129,13 @@ export class GateFans {
     if (!this.group.visible) return;
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
 
-    // 1. Simulate positions (deterministic loop in time)
+    // 1. Simulate positions (deterministic in time: one pass, never looped back to the start)
     for (const f of this.fans) {
-      const local = (((t / f.period + f.phase) % 1) + 1) % 1 * f.period;
+      const local = f.phase * f.head + Math.max(0, t);
+      if (local >= f.period) {
+        f.grow = 0; // inside the stadium
+        continue;
+      }
       let x;
       let z;
       let speed;
@@ -133,8 +146,8 @@ export class GateFans {
         x = THREE.MathUtils.lerp(f.x0, f.doorX + f.jx * 0.3, bend) + Math.sin(a * 5 + f.phase * 9) * 0.25 * (1 - a);
         z = THREE.MathUtils.lerp(f.z0, f.qz, a);
         speed = 1;
-        f.grow = Math.min(1, local / 0.35);
-      } else {
+        f.grow = 1;
+      } else if (local < f.tWalk + f.tQueue) {
         // Stop-and-go queue: 5 shuffles toward the turnstile, then through the door
         const q = (local - f.tWalk) / f.tQueue;
         const steps = 5;
@@ -145,8 +158,14 @@ export class GateFans {
         x = f.doorX + f.jx * 0.3;
         z = THREE.MathUtils.lerp(f.qz, DOOR_Z, qa);
         speed = fr < 0.45 ? 0.75 : 0;
-        // fade into the doorway on the last shuffle
-        f.grow = q > 0.96 ? Math.max(0, (1 - q) / 0.04) : 1;
+        f.grow = 1;
+      } else {
+        // through the door into the concourse (behind the facade: no shrinking into the ground)
+        const a = (local - f.tWalk - f.tQueue) / f.tIn;
+        x = f.doorX + f.jx * 0.3;
+        z = DOOR_Z + a * 1.4;
+        speed = 0.8;
+        f.grow = 1;
       }
       const dx = x - f.x;
       const dz = z - f.z;

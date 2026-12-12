@@ -2100,6 +2100,7 @@ async function bootstrap() {
     passCombo = new PassCombo({ audio });
     fieldCalls = new FieldCalls({ audio, bubble: (text, id, team) => world.brickFx?.call?.(text, id, team) });
     playCuesHud = new PlayCuesHud();
+    playCuesHud.getCameraMode = () => world?.getCameraMode?.() || null; // the RETRO wink (top-down camera)
     // SAM NA SAM + RATUNEK NA LINII: never during another sequence (the engine side checks set pieces / locks)
     duels = new Duels({
       engine,

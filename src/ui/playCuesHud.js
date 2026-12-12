@@ -8,6 +8,9 @@
 //     perfect flag, src/game/shotSweetSpot.js);
 //   - ZASTAW: our man on the ball has a rival right on his back -> "F — zastaw piłkę" (shielding.js). Only
 //     until he has shielded once (then the player knows it; for the rest of the session).
+//   - RETRO (camera.js 'top', Z góry): after 5 s of live play in the top-down camera, a wink at the old 16-bit
+//     top-down footie: a floppy and "Amiga się nie przegrzeje. Graj dalej!". Once a session, gone at once when
+//     the camera changes. (getCameraMode is set by main.js.)
 // Prompts show the key / pad glyph / touch button of the device in use (input.lastInputSource).
 import './playCues.css';
 import { getTouchLayout } from '../game/touchLayout.js';
@@ -19,6 +22,8 @@ const PERFECT_MS = 950;
 // ZASTAW hint: a rival this close (m) behind / beside our carrier (cos vs his facing below BEHIND_COS), our
 // man not running away from him (speed below MAX_SPEED)
 const SHIELD_HINT = { RANGE: 2.8, BEHIND_COS: 0.25, MAX_SPEED: 5.5 };
+// RETRO: live play (s) in the top-down camera before the wink, and how long it stays (ms)
+const RETRO = { AFTER_SEC: 5, SHOW_MS: 4600, OUT_MS: 420 };
 
 export class PlayCuesHud {
   constructor() {
@@ -28,7 +33,11 @@ export class PlayCuesHud {
       <div class="pc-pill pc-klepka" data-pc="klepka" role="status" aria-live="polite"></div>
       <div class="pc-pill pc-behind" data-pc="behind" role="status" aria-live="polite"></div>
       <div class="pc-pill pc-shield" data-pc="shield" role="status" aria-live="polite"></div>
-      <div class="pc-perfect" data-pc="perfect" aria-live="polite"><span>${t('Idealnie!')}</span></div>`;
+      <div class="pc-perfect" data-pc="perfect" aria-live="polite"><span>${t('Idealnie!')}</span></div>
+      <div class="pc-retro" data-pc="retro" role="status" aria-live="polite">
+        <span class="pcr-disk" aria-hidden="true"><i class="pcr-shutter"></i><i class="pcr-label"></i><i class="pcr-led"></i></span>
+        <span class="pcr-text">${t('Amiga się nie przegrzeje.')} <b>${t('Graj dalej!')}</b></span>
+      </div>`;
     document.body.appendChild(layer);
     this.layer = layer;
     this.el = {};
@@ -40,10 +49,17 @@ export class PlayCuesHud {
     this._shieldKey = '';
     this._shieldLearned = false; // he has shielded once: the hint is not needed any more
     this._perfectTimer = null;
+    // RETRO
+    this.getCameraMode = null; // () => 'broadcast' | ... | 'top' (main.js)
+    this._retroSec = 0;
+    this._retroLast = 0;
+    this._retroShown = false; // once a session
+    this._retroTimer = null;
   }
 
   /** Per frame. team: the human side; device: 'keyboard' | 'gamepad' | 'touch'. */
   update(state, team, device = 'keyboard', isPlayStation = false) {
+    this._updateRetro(state);
     let klepka = false;
     let risk = null;
     let shieldHint = false;
@@ -93,6 +109,49 @@ export class PlayCuesHud {
     }
   }
 
+  /** RETRO: counts live play in the top-down camera (set pieces / replays / pauses do not count, nor reset). */
+  _updateRetro(state) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const dt = this._retroLast ? Math.min(0.1, Math.max(0, (now - this._retroLast) / 1000)) : 0;
+    this._retroLast = now;
+    let mode = null;
+    try {
+      mode = this.getCameraMode?.() ?? null;
+    } catch {
+      mode = null;
+    }
+    if (mode !== 'top') {
+      this._retroSec = 0;
+      if (this.el.retro.classList.contains('is-on')) this._hideRetro(true);
+      return;
+    }
+    if (this._retroShown || !state || state.paused || state.replay || state.phase !== 'playing') return;
+    this._retroSec += dt;
+    if (this._retroSec >= RETRO.AFTER_SEC) this._showRetro();
+  }
+
+  _showRetro() {
+    this._retroShown = true;
+    const el = this.el.retro;
+    el.classList.remove('is-out');
+    void el.offsetWidth; // restart the pop
+    el.classList.add('is-on');
+    clearTimeout(this._retroTimer);
+    this._retroTimer = setTimeout(() => this._hideRetro(false), RETRO.SHOW_MS);
+  }
+
+  /** now = the camera changed (gone at once); else it bows out. */
+  _hideRetro(now) {
+    const el = this.el.retro;
+    clearTimeout(this._retroTimer);
+    if (now || !el.classList.contains('is-on')) {
+      el.classList.remove('is-on', 'is-out');
+      return;
+    }
+    el.classList.add('is-out');
+    this._retroTimer = setTimeout(() => el.classList.remove('is-on', 'is-out'), RETRO.OUT_MS);
+  }
+
   /** A rival right on the back of our carrier (the ZASTAW hint). */
   _rivalOnBack(state, ctrl) {
     if ((ctrl.speed ?? 0) > SHIELD_HINT.MAX_SPEED) return false;
@@ -127,10 +186,12 @@ export class PlayCuesHud {
     this.update(null, null);
     clearTimeout(this._perfectTimer);
     this.el.perfect.classList.remove('is-on');
+    this._hideRetro(true);
   }
 
   dispose() {
     clearTimeout(this._perfectTimer);
+    clearTimeout(this._retroTimer);
     this.layer.remove();
   }
 }
