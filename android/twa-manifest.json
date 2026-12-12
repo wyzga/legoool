@@ -38,6 +38,10 @@
   "orientation": "landscape",
   "fingerprints": [
     {
+      "name": "Google Play app signing key",
+      "value": "BE:F6:A6:A7:D0:7C:BB:7D:26:C9:BB:FC:33:8C:B6:FA:BB:EE:94:E1:45:D2:05:CE:17:6E:D2:A7:9D:65:49:FE"
+    },
+    {
       "name": "upload key (C:/Users/dariu/.hwg-android/upload.keystore)",
       "value": "91:D0:A8:8C:79:F5:60:3D:1E:A3:85:82:E1:36:01:B1:94:F1:83:2E:0E:5E:66:E6:4C:8D:20:D7:8C:81:6B:D9"
     }

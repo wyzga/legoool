@@ -22,7 +22,7 @@ do wgrywania da się wymienić przez Play Console, ale to trwa kilka dni.
 `public/assetlinks.json` → `https://gol.wislakrakow.com/.well-known/assetlinks.json` (nginx,
 `deploy/vps/nginx-gol-wislakrakow.conf`). Muszą w nim być odciski SHA-256:
 
-- klucza podpisywania aplikacji z Play Console (*Konfiguracja → Integralność aplikacji → Podpisywanie aplikacji*),
+- klucza podpisywania aplikacji z Play Console (*Chronione przez Google Play → Podpisywanie aplikacji*, kolumna „Klucz klasyczny”; adres `…/app/<id>/keymanagement`): `BE:F6:A6:…:49:FE`,
 - klucza do wgrywania (do testów `app-release-signed.apk` instalowanego poza sklepem).
 
 ## Nowa wersja aplikacji
