@@ -908,6 +908,8 @@ function handleMessage(ws, msg, now, admitted = false) {
           const slot = room.reconnectPlayer({ ws, token });
           if (slot) {
             ws._ctx = { room, team: slot.team, token: slot.token };
+            // a reloaded page (onlineClient.resumeSeat): it has no match on screen, so it gets the one under way
+            if (msg.resume === true) room.resendStart(ws);
             return;
           }
         }

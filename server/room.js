@@ -1168,6 +1168,24 @@ export class MatchRoom {
     }
   }
 
+  /**
+   * A player whose page was reloaded mid-match is back in the seat (reconnectPlayer): the match under way,
+   * as a watcher joining now gets it (but as a player: no spectate).
+   */
+  resendStart(ws) {
+    if (!ws || !this.engine || !this._startPlayers || this.status !== 'playing') return false;
+    this._sendRaw(ws, JSON.stringify({
+      type: 'match_start',
+      code: this.code,
+      resumed: true,
+      settings: { ...this.settings },
+      weatherPlan: this.weatherPlan,
+      players: this._startPlayers,
+      state: compactState(this.engine.getState(), this.superDirector.getSnapshot(), this.tick, this.scuffleDirector?.snapshot() ?? null, this.duelDirector?.snapshot() ?? null),
+    }));
+    return true;
+  }
+
   removeSpectator(ws) {
     if (!this.spectators.delete(ws)) return;
     if (ws._spectating === this) ws._spectating = null;

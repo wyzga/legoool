@@ -30,6 +30,30 @@ export function onlineOffText(m) {
   return until ? t('Tymczasowo niedostępne, zapraszamy po {until}.', { until }) : t('Tymczasowo niedostępne, zapraszamy wkrótce.');
 }
 
+// A seat in a room outlives a reload of this tab (a phone that dropped the page in the background, a back
+// gesture, a refresh): code + token in sessionStorage, this tab only (another tab must not take the seat
+// over). The fresh page asks to be put back into the match under way (resumeSeat: hello { resume }).
+const SEAT_KEY = 'hwg-online-seat';
+const SEAT_MAX_MS = 3 * 3600 * 1000;
+function saveSeat(code, team, token) {
+  try {
+    if (code && token) sessionStorage.setItem(SEAT_KEY, JSON.stringify({ code, team, token, at: Date.now() }));
+    else sessionStorage.removeItem(SEAT_KEY);
+  } catch {
+    /* no storage: no resume */
+  }
+}
+function loadSeat() {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(SEAT_KEY) || 'null');
+    if (!s || typeof s.code !== 'string' || typeof s.token !== 'string' || !(Date.now() - Number(s.at) < SEAT_MAX_MS)) return null;
+    if (!/^[A-Z0-9]{1,8}$/.test(s.code) || !/^[A-Za-z0-9_-]{1,64}$/.test(s.token)) return null;
+    return { code: s.code, team: s.team === 'blue' ? 'blue' : 'red', token: s.token };
+  } catch {
+    return null;
+  }
+}
+
 // The device id the server signed (reputation.js): quick-match quits and finished matches count for it
 const DEV_KEY = 'hwg-online-dev';
 function loadDev() {
@@ -104,6 +128,7 @@ export class OnlineClient {
     this.code = null;
     this.team = null; // 'red' | 'blue'
     this.token = null;
+    this._resuming = false; // a fresh page asking for its seat back (resumeSeat)
     this.name = 'Kibic';
     this._seq = 0;
     this._pingTimer = null;
@@ -224,7 +249,7 @@ export class OnlineClient {
         this._startPing();
         this.handlers.onConnectionChange?.(true);
         if (this.code && this.token) {
-          this.send({ type: 'hello', name: this.name, code: this.code, token: this.token, dev: loadDev() });
+          this.send({ type: 'hello', name: this.name, code: this.code, token: this.token, dev: loadDev(), resume: this._resuming || undefined });
         } else {
           this.send({ type: 'hello', name: this.name, dev: loadDev() });
           // the socket dropped while waiting for a place: the server forgot it, so ask again (end of the line)
@@ -341,18 +366,36 @@ export class OnlineClient {
         this.code = msg.code;
         this.team = msg.team;
         this.token = msg.token;
+        saveSeat(this.code, this.team, this.token);
         this.handlers.onRoomJoined?.(msg);
         break;
-      case 'reconnected':
+      case 'reconnected': {
         this.code = msg.code;
         this.team = msg.team;
         this.token = msg.token;
-        this.handlers.onReconnected?.(msg);
+        saveSeat(this.code, this.team, this.token);
+        const resumed = this._resuming;
+        this._resuming = false;
+        // a fresh page back in a room whose match is not on (lobby / after the whistle): nothing to go back to
+        if (resumed && msg.status !== 'playing') {
+          this.leaveRoom();
+          this.handlers.onResumeFailed?.();
+          break;
+        }
+        this.handlers.onReconnected?.({ ...msg, resumed });
         break;
+      }
       case 'reconnect_failed':
         this.code = null;
         this.team = null;
         this.token = null;
+        saveSeat(null);
+        if (this._resuming) {
+          // (the match a reloaded page belonged to is over: quietly back to the menu)
+          this._resuming = false;
+          this.handlers.onResumeFailed?.();
+          break;
+        }
         this.handlers.onError?.(t('Sesja meczu wygasła — wróć do lobby.'));
         break;
       case 'team_assigned':
@@ -450,6 +493,7 @@ export class OnlineClient {
         this.code = null;
         this.team = null;
         this.token = null;
+        saveSeat(null);
         this.handlers.onRoomClosed?.(msg);
         break;
       case 'error':
@@ -612,6 +656,22 @@ export class OnlineClient {
     this.code = null;
     this.team = null;
     this.token = null;
+    saveSeat(null);
+  }
+
+  /**
+   * A fresh page (a reload of this tab): back into the seat it had, if any. The server puts the seat back
+   * and sends the match under way (match_start); no match on: onResumeFailed. Returns whether it tries.
+   */
+  resumeSeat() {
+    const s = loadSeat();
+    if (!s || this.code) return false;
+    this.code = s.code;
+    this.team = s.team;
+    this.token = s.token;
+    this._resuming = true;
+    this.connect().catch(() => {}); // (a failed connect retries: code + token keep it wanted)
+    return true;
   }
 
   _startPing() {
@@ -635,11 +695,16 @@ export class OnlineClient {
     }
   }
 
-  disconnect() {
+  /**
+   * keepSeat: the page is going away in the middle of a match (closed, reloaded, a back gesture): the seat
+   * is not given up (no instant walkover). The server holds it for its reconnect grace, and a reload of this
+   * tab gets back into the match (resumeSeat).
+   */
+  disconnect({ keepSeat = false } = {}) {
     this._intentionalClose = true;
     clearTimeout(this._reconnectTimer);
     this._stopPing();
-    this.leaveRoom();
+    if (!keepSeat) this.leaveRoom();
     this.waiting = null;
     this._waitAsk = null;
     if (this.ws) {

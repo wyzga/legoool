@@ -2653,6 +2653,11 @@ async function bootstrap() {
       },
       onReconnected: (m) => {
         dcBannerEl?.classList.remove('is-on');
+        if (m.resumed) {
+          // a reloaded page back in its seat: the match itself comes with match_start (server/index.js hello)
+          matchHud?.showToast(t('Wracasz do meczu!'), 2000);
+          return;
+        }
         if (m.status === 'playing') {
           matchHud?.showToast(t('Połączono ponownie z meczem!'), 1800);
         } else {
@@ -2776,6 +2781,10 @@ async function bootstrap() {
       onSend: (id) => onlineClient?.sendEmote?.(id),
       getAudio: () => audio,
     });
+
+    // a reload of this tab in the middle of an online match (the phone dropped the page in the background, a
+    // back gesture): straight back into the seat and the match under way (onlineClient.resumeSeat)
+    onlineClient.resumeSeat();
 
     // "playing now" count on the server's /health, and the status page's counters (net/presence.js)
     startPresence(() => appMode, { getController: currentController, getPing: () => onlineClient?.pingMs ?? null, lowEnd: isLowEnd() });
@@ -3300,7 +3309,8 @@ async function bootstrap() {
       onlineVar?.dispose?.();
       passCombo?.dispose?.();
       playCuesHud?.dispose?.();
-      onlineClient?.disconnect?.();
+      // a match under way: the seat is kept (the server waits for a reconnect; a reload gets back in)
+      onlineClient?.disconnect?.({ keepSeat: onlineMatchActive && !onlineSpectating });
       onlineScreen?.dispose?.();
       onlineSuperFx?.dispose?.();
       pingBadgeEl?.remove();

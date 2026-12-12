@@ -1151,7 +1151,8 @@
           // switching the language reloads the page (src/i18n.js setLang): straight to the game, no cards
           var skip = false;
           try {
-            skip = sessionStorage.getItem('hwg-skip-splash') === '1';
+            // (+ a reload in the middle of an online match: straight back in, onlineClient.js resumeSeat)
+            skip = sessionStorage.getItem('hwg-skip-splash') === '1' || Boolean(sessionStorage.getItem('hwg-online-seat'));
             sessionStorage.removeItem('hwg-skip-splash');
           } catch (e) {}
           if (skip) {

@@ -67,6 +67,7 @@ export default {
   'Mecz Online! Grasz: {side}': 'Online match! You play as: {side}',
   'Utracono połączenie — próbuję połączyć ponownie…': 'Connection lost — reconnecting…',
   'Połączono ponownie z meczem!': 'Reconnected to the match!',
+  'Wracasz do meczu!': 'Back into the match!',
   'Rywal wrócił do meczu!': 'Opponent is back in the match!',
   'Rywal opuścił mecz — wygrana walkowerem!': 'Opponent left the match — you win by walkover!',
   'Jesteś tam?': 'Are you there?',
