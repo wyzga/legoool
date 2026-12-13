@@ -624,7 +624,7 @@ export function createKlocuchFaceBase(look = {}, { width = FACE_CANVAS_W, height
 /**
  * Draws dynamic mouth, eyes (with blink & subtle gaze) and eyebrows onto a Klocuch face canvas.
  * Expressions: 'neutral' | 'focused' | 'effort' | 'joy' | 'cheer' | 'shock' | 'wince' | 'dejected' | 'shout' | 'smile' |
- * 'menace' (narrowed eyes, a deep frown, a sneer showing the teeth on one side) | 'growl' (the same eyes, teeth bared):
+ * 'menace' (narrowed eyes, a deep frown, a cocky smirk) | 'growl' (the same eyes, a war cry: mouth wide open):
  * ROZWAŁKA's intro close-ups (scene/mayhemIntro.js).
  * Blink: 0 = open, 1 = half-closed eyelid, 2 = fully closed blink.
  * gazeX: -1 | 0 | 1 (subtle glance toward the ball/heading).
@@ -708,54 +708,41 @@ export function drawKlocuchFaceFeatures(
     g.fill();
     g.stroke();
   } else if (isGrowl) {
-    // Teeth bared: a wide dark snarl, the top and bottom rows showing
-    const gw = SX(0.17);
-    const gh = SY(0.078);
-    const gx = X(0) - gw / 2;
-    const gy = Y(-0.152) - gh / 2;
+    // A war cry: a wide open mouth, its top arched and the corners pulled down, one clean strip of
+    // upper teeth and the tongue (a cartoon roar, not a row of bared fangs)
+    const mw = 0.098;
+    const top = -0.118;
+    const bot = -0.222;
     g.fillStyle = '#3a0f0f';
     g.beginPath();
-    g.moveTo(gx, gy + gh * 0.1);
-    g.quadraticCurveTo(X(0), gy - gh * 0.25, gx + gw, gy + gh * 0.1);
-    g.lineTo(gx + gw * 0.92, gy + gh);
-    g.quadraticCurveTo(X(0), gy + gh * 1.18, gx + gw * 0.08, gy + gh);
+    g.moveTo(X(-mw), Y(top - 0.016));
+    g.quadraticCurveTo(X(0), Y(top + 0.012), X(mw), Y(top - 0.016));
+    g.quadraticCurveTo(X(mw * 0.78), Y(bot), X(0), Y(bot));
+    g.quadraticCurveTo(X(-mw * 0.78), Y(bot), X(-mw), Y(top - 0.016));
     g.closePath();
     g.fill();
     g.save();
     g.clip();
     g.fillStyle = '#fbfbfc';
-    g.fillRect(gx, gy - gh * 0.2, gw, gh * 0.46);
-    g.fillRect(gx, gy + gh * 0.74, gw, gh * 0.4);
-    g.strokeStyle = '#9a8f88';
-    g.lineWidth = SY(0.006);
+    g.fillRect(X(-mw), Y(top + 0.02), SX(mw * 2), SY(0.044));
+    g.fillStyle = '#d85a68';
     g.beginPath();
-    for (const frac of [0.22, 0.38, 0.5, 0.62, 0.78]) {
-      g.moveTo(gx + gw * frac, gy - gh * 0.2);
-      g.lineTo(gx + gw * frac, gy + gh * 0.26);
-      g.moveTo(gx + gw * frac, gy + gh * 0.74);
-      g.lineTo(gx + gw * frac, gy + gh * 1.1);
-    }
-    g.stroke();
+    g.ellipse(X(0), Y(bot + 0.012), SX(0.046), SY(0.024), 0, 0, Math.PI * 2);
+    g.fill();
     g.restore();
     g.lineWidth = SY(0.016);
     g.stroke();
   } else if (isMenace) {
-    // A sneer: the mouth drawn tight and pulled up on one side, the teeth showing there
-    g.lineWidth = SY(0.019);
+    // A cocky smirk: the mouth shut tight, pulled up on one side with a dimple at that corner
+    g.lineWidth = SY(0.02);
     g.beginPath();
-    g.moveTo(X(-0.085), Y(-0.162));
-    g.quadraticCurveTo(X(0), Y(-0.15), X(0.05), Y(-0.138));
-    g.lineTo(X(0.088), Y(-0.118));
+    g.moveTo(X(-0.078), Y(-0.158));
+    g.quadraticCurveTo(X(0.0), Y(-0.17), X(0.07), Y(-0.134));
     g.stroke();
-    g.fillStyle = '#fbfbfc';
+    g.lineWidth = SY(0.013);
     g.beginPath();
-    g.moveTo(X(0.012), Y(-0.146));
-    g.lineTo(X(0.078), Y(-0.124));
-    g.lineTo(X(0.07), Y(-0.15));
-    g.lineTo(X(0.014), Y(-0.162));
-    g.closePath();
-    g.fill();
-    g.lineWidth = SY(0.01);
+    g.moveTo(X(0.062), Y(-0.118));
+    g.quadraticCurveTo(X(0.08), Y(-0.13), X(0.078), Y(-0.15));
     g.stroke();
   } else if (isEffort) {
     // Gritted teeth clenched determination! Reads super clearly from camera distance.
