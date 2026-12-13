@@ -607,11 +607,15 @@ function venueAdmin(req, q) {
 function hosted() {
   let matches = 0;
   let players = 0;
+  let mayhem = 0; // of the matches, ROZWAŁKA
   for (const r of rooms.values()) {
-    if (r.status === 'playing') matches++;
+    if (r.status === 'playing') {
+      matches++;
+      if (r.mayhemOn) mayhem++;
+    }
     players += r.connectedCount;
   }
-  return { matches, players };
+  return { matches, players, mayhem };
 }
 const loadMeter = new LoadMeter(hosted);
 // pages with the game open, in any mode; a page going into a match against the computer counts it
@@ -675,7 +679,7 @@ const history = new History({
  * /health?ranking=1: the game's RANKING tab (onlineScreen.js): the top RANKING_TOP rated devices, best first,
  * with their names and results (statsBook.card), never the device ids. Built at most every RANKING_CACHE_MS.
  */
-const RANKING_TOP = 20;
+const RANKING_TOP = 50; // (about 0.6 kB of JSON a place)
 const RANKING_CACHE_MS = 15_000;
 let rankingCache = null;
 function rankingJson() {
@@ -755,7 +759,7 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify(history.snapshot()));
       return;
     }
-    const { matches: activeMatches, players: totalPlayers } = hosted();
+    const { matches: activeMatches, players: totalPlayers, mayhem: mayhemMatches } = hosted();
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -767,6 +771,8 @@ const server = http.createServer((req, res) => {
         rooms: rooms.size,
         activeMatches,
         queue: quickQueue.length,
+        // ROZWAŁKA online right now: of the matches above, and of the queue (the status page shows both)
+        mayhem: { matches: mayhemMatches, queue: quickQueue.filter((q) => q.mayhem).length },
         players: totalPlayers,
         online: onlinePlayers(), // seats + queue
         full: onlinePlayers() >= MAX_PLAYERS, // at the player limit (the number itself is not published)

@@ -97,11 +97,22 @@ now = Date.parse('2026-12-09T23:30:00Z'); // 00:30 on 10 December in Warsaw
 const d2 = book.today(now);
 check('new day (Warsaw)', d2.day === '2026-12-10' && book.days.length === 2, d2.day);
 
+// ROZWAŁKA online: counted among the kickoffs and the pairs, and on its own
+book.pair({ ctl: 'kb', mayhem: true, joinedAt: now }, { ctl: 'pad', mayhem: true, joinedAt: now }, now);
+book.pair({ ctl: 'kb', joinedAt: now }, { ctl: 'pad', joinedAt: now }, now);
+book.onlineStart({ matchNo: 1, mayhemOn: true, slots: {} }, now);
+book.onlineStart({ matchNo: 1, mayhemOn: false, slots: {} }, now);
+book.onlineStart({ matchNo: 1, slots: {} }, now);
+check('ROZWAŁKA online kickoffs', d2.on.mayhem === 1 && d2.on.n === 3 && d2.m.online === 3 && d2.m.mayhem === 0, JSON.stringify(d2.on));
+check('ROZWAŁKA online pairs', d2.on.mayhemPairs === 1 && d2.on.pairs === 2, JSON.stringify(d2.on));
+check('a day before the counter has none', d.on.mayhem === 0 && d.on.mayhemPairs === 0);
+
 // saved and loaded again
 book.dispose();
 const again = new StatsBook({ dir, version: '9.9.10', lookupGeo: geo, now: () => now });
 const back = again.days.find((x) => x.day === '2026-12-09');
 check('reload days', again.days.length === 2 && back.on.goals === 7 && back.geo.city['Kraków'][0] === 1 && back.cpu.diff.hard.w === 1, JSON.stringify(back?.on));
+check('reload ROZWAŁKA online', again.days.at(-1).on.mayhem === 1 && again.days.at(-1).on.mayhemPairs === 1, JSON.stringify(again.days.at(-1).on));
 check('reload records', again.rec.highestElo?.v === 1021 && again.nameOf('dB') === 'Bob');
 check('versions', again.versions.length === 2 && again.versions[1].v === '9.9.10');
 check('snapshot', Array.isArray(again.snapshot({ x: 1 }).days) && again.snapshot({ x: 1 }).x === 1);

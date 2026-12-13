@@ -41,6 +41,10 @@ const GLASS_H = M.GLASS_HEIGHT;
 const DRAGON_SCALE = 0.58; // (the intro's dragon is ≈17 long: here ≈10)
 const DRAGON_GROUND_Y = 1.25; // her body's height over the grass when she sits
 const DIM_EXPOSURE = 0.6; // PRZYGASZONE ŚWIATŁA: the whole picture's exposure while the mode is on
+// FINAŁ: for the last half minute (state.mayhem.finale: also the extra time after it) the floodlights go down
+// much further, to this much of the mode's own dimmed picture; they come back up at the final whistle
+const FINALE_EXPOSURE = 0.45;
+const FINALE_FADE_SEC = 2.6; // the lights blink once, then sink (a plain fade with reduced motion)
 const QUAKE_SEC = 1.15; // SMOCZYCA lands: the stadium shakes this long
 const BOLT_SEGS = 30; // PIORUN: the main channel + two forks (boxes)
 const BOLT_SEC = 0.42; // it is in the sky this long (struck twice: a flicker)
@@ -595,6 +599,7 @@ export class MayhemFx {
     this._dragonState = makeDragonState();
     this._legend = null;
     this._dragonId = null;
+    this._finale = 0; // 0..1: how far the finale's lights are down
     this._buildCage();
     this._buildWalls();
     this._buildCrates();
@@ -1379,6 +1384,26 @@ export class MayhemFx {
     this.cage.position.set(Math.sin(this.time * 71) * a, Math.abs(Math.sin(this.time * 53)) * a * 1.4, Math.cos(this.time * 67) * a);
   }
 
+  /**
+   * FINAŁ: the picture's exposure factor (1: the mode's usual dimmed night, FINALE_EXPOSURE: the lights down).
+   * Driven by the state alone, so a rematch, a page that joins late and a watcher all get it right.
+   */
+  _finaleDim(m, state) {
+    const dark = Boolean(m.finale) && state.phase !== 'fulltime';
+    // (real time, not the match's: the lights also come back through the slow motion after the final whistle)
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const step = Math.min(0.1, Math.max(0, (now - (this._finaleAt ?? now)) / 1000)) / FINALE_FADE_SEC;
+    this._finaleAt = now;
+    this._finale = dark ? Math.min(1, this._finale + step) : Math.max(0, this._finale - step);
+    const f = this._finale;
+    if (f <= 0) return 1;
+    // going down, the floodlights blink once first (one slow dip, no flicker), then sink; coming back up
+    // (and with reduced motion) it is a plain fade
+    const blink = dark && !this._calm;
+    const k = 1 - (1 - FINALE_EXPOSURE) * (blink ? smooth(0.3, 1, f) : smooth(0, 1, f));
+    return blink ? k * (1 - 0.45 * smooth(0, 0.14, f) * (1 - smooth(0.14, 0.3, f))) : k;
+  }
+
   /** A fresh path down to (x, z): the channel and two forks that die out in the air. */
   _drawBolt(x, z) {
     const up = this._s.set(0, 1, 0);
@@ -2046,6 +2071,8 @@ export class MayhemFx {
       if (this._exposure == null) this._exposure = renderer.toneMappingExposure;
       renderer.toneMappingExposure = this._exposure * (this.active ? DIM_EXPOSURE : 1);
     }
+    this._finale = 0;
+    this._finaleAt = null;
     for (const w of Object.values(this.walls)) {
       w.scale.fill(1);
       w.delay.fill(0);
@@ -2403,7 +2430,7 @@ export class MayhemFx {
     this._syncQuake(dt);
     const lit = this._syncBolt(dt);
     const renderer = this.world.renderer;
-    if (renderer && this._exposure != null) renderer.toneMappingExposure = this._exposure * DIM_EXPOSURE * (1 + 1.5 * lit);
+    if (renderer && this._exposure != null) renderer.toneMappingExposure = this._exposure * DIM_EXPOSURE * this._finaleDim(m, state) * (1 + 1.5 * lit);
     // ripples on the glass
     for (const r of this.ripples) {
       if (!r.mesh.visible) continue;

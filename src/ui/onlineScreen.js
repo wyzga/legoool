@@ -64,7 +64,7 @@ export class OnlineScreen {
 
     this.visible = false;
     this.view = 'hub'; // 'hub' | 'lobby'
-    this.tab = 'play'; // the hub's tab: 'play' (the modes) | 'ranking' (TOP 20)
+    this.tab = 'play'; // the hub's tab: 'play' (the modes) | 'ranking' (TOP 50)
     this.ranking = null; // /health?ranking=1 (server index.js rankingJson)
     this.rankingFailed = false;
     this._rankingAt = 0;
@@ -221,7 +221,7 @@ export class OnlineScreen {
     this._liveTimer = null;
   }
 
-  /** RANKING: the TOP 20 from the server's /health?ranking=1 (force: now, else at most every RANKING_MS). */
+  /** RANKING: the TOP 50 from the server's /health?ranking=1 (force: now, else at most every RANKING_MS). */
   async _pullRanking(force = false) {
     const url = healthUrl();
     if (!url || !this.visible || this.tab !== 'ranking') return;
@@ -281,10 +281,10 @@ export class OnlineScreen {
   _tabsHtml() {
     const tab = (id, ico, label) =>
       `<button type="button" class="ol-tab${this.tab === id ? ' is-on' : ''}" role="tab" aria-selected="${this.tab === id}" data-action="tab" data-val="${id}">${icon(ico)}<span>${label}</span></button>`;
-    return `<div class="ol-tabs" role="tablist" aria-label="${t('Gra online')}">${tab('play', 'play', t('Graj'))}${tab('ranking', 'trophy', t('Ranking · TOP 20'))}</div>`;
+    return `<div class="ol-tabs" role="tablist" aria-label="${t('Gra online')}">${tab('play', 'play', t('Graj'))}${tab('ranking', 'trophy', t('Ranking · TOP 50'))}</div>`;
   }
 
-  // ---- RANKING: TOP 20 of the quick matches (server: reputation.js Elo + statsBook.js card) ----
+  // ---- RANKING: TOP 50 of the quick matches (server: reputation.js Elo + statsBook.js card) ----
   _rankingHtml() {
     const data = this.ranking;
     if (!data) {
@@ -1392,6 +1392,9 @@ export class OnlineScreen {
       }
       return;
     }
+    // RANKING: 50 places are a long list with nothing to press in it: up / down scroll it (at its top, up goes
+    // back to the tabs as anywhere else)
+    if (nav.dy && !nav.dx && this.view === 'hub' && this.tab === 'ranking' && this._padScrollRanking(Math.sign(nav.dy))) return;
     if (!items.length) return;
     if (nav.dx || nav.dy) {
       cur = cur ? this._padStep(items, cur, Math.sign(nav.dx || 0), Math.sign(nav.dy || 0)) : this._padDefault(items);
@@ -1408,6 +1411,16 @@ export class OnlineScreen {
     }
     this._padKey = cur ? this._keyOf(cur) : null;
     this._applyPadFocus(true);
+  }
+
+  /** The pad's up / down on the RANKING tab: scroll the board (false: nothing left that way, move the focus). */
+  _padScrollRanking(dir) {
+    const el = ['.ol-modes', '.ol-shell'].map((sel) => this.el.querySelector(sel)).find((e) => e && e.scrollHeight > e.clientHeight + 4);
+    if (!el) return false;
+    const room = dir > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+    if (room < 2) return false;
+    el.scrollBy({ top: dir * Math.round(el.clientHeight * 0.55), behavior: 'smooth' });
+    return true;
   }
 
   _padItems() {

@@ -513,6 +513,7 @@
               'Mecze',
               [
                 ['Mecze', fmt(on.n)],
+                ['W tym Rozwałka', on.n > 0 ? `${fmt(on.mayhem)} (${pct(num(on.mayhem), on.n)})` : fmt(on.mayhem)],
                 ['Dokończone', fmt(on.done)],
                 ['Rankingowe', fmt(on.rated)],
                 ['Rewanże', pct(on.rm, on.n)],
@@ -527,6 +528,7 @@
               'Szybki mecz',
               [
                 ['Pary', fmt(on.pairs)],
+                ['W tym do Rozwałki', fmt(on.mayhemPairs)],
                 ['Ten sam kontroler', pct(on.same, on.pairs)],
                 ['Średnie czekanie', on.waitN ? dur(num(on.wait) / on.waitN) : '–'],
                 ['Najdłuższe czekanie', on.waitN ? dur(on.waitMax) : '–'],

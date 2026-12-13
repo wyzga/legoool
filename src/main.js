@@ -1326,7 +1326,7 @@ async function bootstrap() {
           matchHud?.showToast(t('Trąba powietrzna!'), 1600);
           break;
         case 'mayhem_finale':
-          matchHud?.showToast(t('Ostatnie 30 sekund: mury się kruszą!'), 2600);
+          matchHud?.showToast(t('Ostatnie 30 sekund: światła gasną, mury się kruszą!'), 2600);
           engine?.rumble?.({ duration: 400, strong: 0.6, weak: 0.6 });
           break;
         case 'mayhem_swap':

@@ -201,7 +201,7 @@ export default {
   'Tarcza rywali pękła!': 'The rivals’ shield broke!',
   'Trzęsienie ziemi!': 'Earthquake!',
   'Trąba powietrzna!': 'Whirlwind!',
-  'Ostatnie 30 sekund: mury się kruszą!': 'Last 30 seconds: the walls are crumbling!',
+  'Ostatnie 30 sekund: światła gasną, mury się kruszą!': 'Last 30 seconds: the lights go down, the walls are crumbling!',
   'Smoczyca!': 'The dragon!',
   'Piorun!': 'Lightning!',
   'Super strzał rywali!': 'Rivals’ super shot!',

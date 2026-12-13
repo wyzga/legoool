@@ -1331,12 +1331,14 @@
               : ['Jeszcze nikt od startu serwera'])
           );
           set('k-matches', fmt(h.activeMatches));
-          set('k-matches-sub', `Pokoje: ${fmt(h.rooms)} · gracze przy stole: ${fmt(h.players)}`);
+          // (h.mayhem: ROZWAŁKA online, of the matches and of the queue; a server before 0.131.2 does not send it)
+          const mh = h.mayhem || null;
+          set('k-matches-sub', `Pokoje: ${fmt(h.rooms)} · gracze przy stole: ${fmt(h.players)}${mh ? ` · Rozwałka: ${fmt(mh.matches)}` : ''}`);
           renderTotals(h.matchesPlayed);
           set('k-online', fmt(h.online));
           set('k-online-sub', h.full ? 'Serwer pełny: nowi czekają w kolejce' : 'Są wolne miejsca');
           set('k-waiting', fmt(h.waiting));
-          set('k-waiting-sub', `Szukają rywala w szybkim meczu: ${fmt(h.queue)}`);
+          set('k-waiting-sub', `Szukają rywala w szybkim meczu: ${fmt(h.queue)}${mh ? ` · w tym do Rozwałki: ${fmt(mh.queue)}` : ''}`);
 
           const modes = p.modes || {};
           const top = Math.max(1, ...MODES.map(([k]) => num(modes[k])));

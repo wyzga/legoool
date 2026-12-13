@@ -316,6 +316,9 @@ async function e2e() {
     ok((await waitFor(e, (m) => m.type === 'pong'))?.mq === 1, 'e2e: the others hear that somebody waits for a ROZWAŁKA rival');
     a.say({ type: 'ping', t: 1 });
     ok((await waitFor(a, (m) => m.type === 'pong'))?.mq === 0, '...the one waiting is not told about himself');
+    const health = async () => (await fetch(`http://127.0.0.1:${port}/health`)).json();
+    const h1 = await health();
+    ok(h1.queue === 2 && h1.mayhem?.queue === 1 && h1.mayhem?.matches === 0, `e2e: /health counts the ROZWAŁKA queue apart (${JSON.stringify(h1.mayhem)}, queue ${h1.queue})`);
     b.say({ type: 'quick_match', name: 'Bartek', mode: 'mayhem', mh: 1, ctl: 'kb' });
     d.say({ type: 'quick_match', name: 'Darek', mh: 1, ctl: 'kb' });
     const ja = await waitFor(a, (m) => m.type === 'room_joined');
@@ -354,6 +357,10 @@ async function e2e() {
     b.say({ type: 'update_lobby', ready: true });
     const start = await waitFor(a, (m) => m.type === 'match_start', 6000);
     ok(start?.settings?.mayhem === true && typeof start?.state?.mayhem?.walls?.red === 'string', 'e2e: the match starts as ROZWAŁKA, its state in the first snapshot');
+    const h2 = await health();
+    ok(h2.mayhem?.matches === 1 && h2.activeMatches >= 1, `e2e: /health counts the ROZWAŁKA match under way (${JSON.stringify(h2.mayhem)} of ${h2.activeMatches})`);
+    const book = (await (await fetch(`http://127.0.0.1:${port}/health?stats=1`)).json()).days.at(-1).on;
+    ok(book.mayhem === 1 && book.mayhemPairs === 1 && book.pairs === 2, `e2e: the stats book has it too (kickoffs ${book.mayhem} of ${book.n}, pairs ${book.mayhemPairs} of ${book.pairs})`);
     const st = await waitFor(b, (m) => m.type === 'state' && m.s.mayhem && m.s.tick > 30, 4000);
     ok(Boolean(st), 'e2e: snapshots with the mode\'s state reach the rival');
     b.msgs = b.msgs.filter((m) => m.type !== 'record');

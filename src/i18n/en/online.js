@@ -237,7 +237,7 @@ export default {
   'Ranking {elo}': 'Rating {elo}',
   'Ranking {elo} · pierwsze mecze ustalą Twój poziom': 'Rating {elo} · your first matches will set your level',
   'Ranking {elo} · {n}. miejsce': 'Rating {elo} · #{n} in the ranking',
-  'Ranking · TOP 20': 'Ranking · TOP 20',
+  'Ranking · TOP 50': 'Ranking · TOP 50',
   'Nie udało się pobrać rankingu. Spróbuję za chwilę.': "Couldn't load the ranking. Retrying shortly.",
   'Wczytuję ranking…': 'Loading the ranking…',
   'Bilans': 'Record',

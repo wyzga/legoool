@@ -117,8 +117,9 @@ function emptyDay(day) {
     hd: {}, // match length chosen (seconds of a half)
     tr: {}, // training: drill -> { n, sum, best }
     on: {
-      n: 0, // kickoffs, of them rematches
+      n: 0, // kickoffs, of them rematches, of them ROZWAŁKA (room.mayhemOn)
       rm: 0,
+      mayhem: 0,
       done: 0, // finished (full time or a walk-out), goals in them
       goals: 0,
       quit: 0,
@@ -127,7 +128,8 @@ function emptyDay(day) {
       draw: 0,
       drop: 0, // lines lost mid-match, of them back in time
       back: 0,
-      pairs: 0, // quick-match pairs, of them on the same controller, and the waits before them
+      pairs: 0, // quick-match pairs, of them from the ROZWAŁKA queue, on the same controller, and the waits before them
+      mayhemPairs: 0,
       same: 0,
       wait: 0,
       waitN: 0,
@@ -359,6 +361,7 @@ export class StatsBook {
   pair(a, b, now = this._now()) {
     const on = this.today(now).on;
     on.pairs++;
+    if (a.mayhem && b.mayhem) on.mayhemPairs++;
     if (a.ctl && a.ctl === b.ctl) on.same++;
     for (const e of [a, b]) {
       const w = Math.max(0, now - (e.joinedAt || now)) / 1000;
@@ -371,6 +374,7 @@ export class StatsBook {
   onlineStart(room, now = this._now()) {
     this._matchBegun('online', now);
     if (room.matchNo > 1) this.today(now).on.rm++;
+    if (room.mayhemOn) this.today(now).on.mayhem++;
     this.today(now).on.n++;
   }
 
