@@ -651,12 +651,18 @@
       <ol class="dlg-steps">
         <li>Przełącz Decka w <b>tryb pulpitu</b> i otwórz tę stronę w przeglądarce.</li>
         <li>Pobierz plik przyciskiem niżej i przenieś go do <code>/home/deck/<wbr />Applications/</code>.</li>
-        <li>Kliknij plik prawym przyciskiem i we <b>Właściwościach</b> zaznacz „Wykonywalny”.</li>
+        <li>Kliknij plik prawym przyciskiem, otwórz <b>Właściwości</b>, kartę <b>Uprawnienia</b>, i zaznacz „Jest wykonywalny”.</li>
         <li>Dodaj go w Steamie jako <b>grę spoza Steama</b> i ustaw układ kontrolera <b>Gamepad</b>.</li>
       </ol>
       <div class="dlg-foot">
         <a class="btn" href="https://gol.wislakrakow.com/steamdeck/HejWislaGol.AppImage" rel="noopener" autofocus>Pobierz plik</a>
         <p class="dlg-file">HejWislaGol.AppImage, 126 MB</p>
+      </div>
+      <!-- the library artwork (steamdeck/art/render.mjs builds the zip into public/steamdeck/); aboutMain.js
+           points the link at this build's own copy -->
+      <div class="dlg-foot dlg-art">
+        <a class="btn btn-small btn-art" id="deck-art" href="https://gol.wislakrakow.com/hejwislagoool/steamdeck/HejWislaGol-grafiki-Steam.zip" download>Pobierz grafiki</a>
+        <p class="dlg-file">Ikona, okładki, tło i logo do biblioteki Steama. Plik zip, 2,9 MB</p>
       </div>
     </dialog>
 

@@ -36,6 +36,8 @@ if (verEl) verEl.textContent = typeof __APP_VERSION__ === 'string' ? __APP_VERSI
 {
   const dlg = $('#deck-dialog');
   const badge = $('.store[data-store="deck"]');
+  const art = $('#deck-art'); // the library artwork: this build's own copy (public/steamdeck/)
+  if (art) art.href = `${BASE}steamdeck/HejWislaGol-grafiki-Steam.zip`;
   if (dlg && badge && typeof dlg.showModal === 'function') {
     badge.setAttribute('aria-haspopup', 'dialog');
     badge.addEventListener('click', (e) => {

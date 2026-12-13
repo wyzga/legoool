@@ -2266,7 +2266,7 @@ html.no-3d .dragon-fallback {
 .dlg {
   width: min(600px, calc(100vw - 28px));
   max-height: calc(100dvh - 28px);
-  padding: clamp(24px, 4vw, 40px);
+  padding: clamp(22px, 3.4vw, 34px);
   border: 0;
   border-left: 8px solid var(--red);
   background: var(--navy-2);
@@ -2320,14 +2320,14 @@ html.no-3d .dragon-fallback {
 .dlg-steps {
   counter-reset: step;
   display: grid;
-  gap: 10px;
-  margin-top: 22px;
+  gap: 8px;
+  margin-top: 18px;
 }
 .dlg-steps li {
   counter-increment: step;
   position: relative;
-  min-height: 56px;
-  padding: 14px 16px 14px 62px;
+  min-height: 52px;
+  padding: 11px 16px 11px 62px;
   background: rgba(13, 24, 56, 0.7);
   color: var(--soft);
   line-height: 1.4;
@@ -2336,7 +2336,7 @@ html.no-3d .dragon-fallback {
   content: counter(step);
   position: absolute;
   left: 18px;
-  top: 10px;
+  top: 8px;
   font: italic 900 36px/1 'Archivo', sans-serif;
   color: #ff4d64;
 }
@@ -2355,13 +2355,29 @@ html.no-3d .dragon-fallback {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px 26px;
-  margin-top: 26px;
+  gap: 12px 26px;
+  margin-top: 22px;
   padding-left: 14px;
 }
 .dlg-file {
+  flex: 1 1 12em;
   font-size: 14px;
+  line-height: 1.4;
   color: var(--muted);
+}
+.dlg-art {
+  margin-top: 16px;
+  padding-top: 16px;
+  padding-left: 12px;
+  border-top: 2px solid rgba(255, 255, 255, 0.12);
+}
+.dlg .btn-art {
+  background: var(--navy);
+  box-shadow: -5px 0 0 var(--blue), 0 8px 18px rgba(0, 0, 0, 0.35);
+}
+.dlg .btn-art:hover {
+  background: #101c40;
+  box-shadow: -8px 0 0 var(--blue), 0 10px 20px rgba(0, 0, 0, 0.4);
 }
 
 /* ---------- footer ---------- */

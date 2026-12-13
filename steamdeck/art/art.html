@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Steam library artwork</title>
+    <!-- The pictures for the game's entry in a Steam library (steamdeck/art/render.mjs takes a screenshot of each):
+           ?v=cover   600 x 900    the tall cover of the library grid
+           ?v=wide    920 x 430    the wide cover ("recent games" shelf)
+           ?v=hero    1920 x 620   the background of the game's page (no logo on it: Steam lays the logo over)
+           ?v=logo    1280 x 727   the logo alone, transparent
+         Dev server only (it is not part of the build). Rodado is the game's own figure, drawn by the story page's
+         stage (src/about/stage.js) into the .fig-slot; with "reduced motion" he stands still, and the script at
+         the end keeps him from fidgeting and blinking and turns his head to the picture's --look point. -->
+    <link rel="stylesheet" href="/assets/fonts/archivo.css" />
+    <style>
+      :root {
+        --red: #d8102f;
+        --navy: #0d1838;
+        --navy-3: #0a1330;
+        --blue: #2449c9;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        position: relative;
+        font-family: 'Archivo', system-ui, sans-serif;
+        color: #fff;
+        background:
+          radial-gradient(90% 70% at 78% 12%, rgba(58, 99, 230, 0.75) 0%, rgba(36, 71, 196, 0.35) 38%, transparent 70%),
+          linear-gradient(160deg, #15224a 0%, var(--navy) 45%, #060b1f 100%);
+      }
+      body::after {
+        /* the dotted night of the story page */
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(rgba(255, 255, 255, 0.07) 1.4px, transparent 1.6px) 0 0 / 22px 22px;
+        pointer-events: none;
+      }
+      #stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        z-index: 20;
+        pointer-events: none;
+      }
+      .fig-slot,
+      .card,
+      .stripe,
+      .logo,
+      .crest,
+      .sky,
+      .shade {
+        position: absolute;
+      }
+      .card {
+        border-radius: 10px;
+        background: linear-gradient(160deg, #ec2a44, #c30d29 60%, #a30a22);
+        box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5);
+      }
+      .card::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 10px;
+        background: radial-gradient(rgba(255, 255, 255, 0.16) 1.6px, transparent 1.8px) 0 0 / 22px 22px;
+      }
+      .card::before {
+        content: '';
+        position: absolute;
+        inset: 5%;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+        border-radius: 4px;
+      }
+      .card.blue {
+        background: linear-gradient(160deg, #3a63e6, #2447c4 60%, #1b379e);
+      }
+      .stripe {
+        left: var(--x);
+        top: var(--y);
+        width: var(--w);
+        height: 9px;
+        border-radius: 6px;
+        rotate: -28deg;
+        transform-origin: left center;
+        background: var(--red);
+      }
+      .stripe.b {
+        background: rgba(58, 99, 230, 0.9);
+      }
+      .stripe.w {
+        height: 6px;
+        background: rgba(255, 255, 255, 0.3);
+      }
+      .logo {
+        z-index: 30; /* over the figure: his boots stand behind the lettering */
+        filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.55));
+      }
+      .logo img,
+      .crest img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .v {
+        display: none;
+        position: absolute;
+        inset: 0;
+      }
+      body.v-cover .v.cover,
+      body.v-wide .v.wide,
+      body.v-hero .v.hero,
+      body.v-logo .v.logo-only {
+        display: block;
+      }
+
+      /* ---- cover 600 x 900 ---- */
+      .cover .card.red {
+        left: 15%;
+        top: 5.5%;
+        width: 70%;
+        height: 49%;
+        rotate: -3deg;
+      }
+      .cover .card.blue {
+        right: 3%;
+        top: 17%;
+        width: 40%;
+        height: 33%;
+        rotate: 5deg;
+      }
+      .cover .fig-slot {
+        left: 10%;
+        top: 2%;
+        width: 80%;
+        height: 57%;
+      }
+      .cover .logo {
+        left: 3%;
+        top: 56.5%;
+        width: 94%;
+      }
+      .cover .crest {
+        left: 5%;
+        top: 3%;
+        width: 9.5%;
+        z-index: 30;
+      }
+
+      /* ---- wide 920 x 430 ---- */
+      .wide .card.red {
+        right: 7%;
+        top: 9%;
+        width: 31%;
+        height: 110%;
+        rotate: 3deg;
+      }
+      .wide .card.blue {
+        right: 1.5%;
+        top: 30%;
+        width: 20%;
+        height: 90%;
+        rotate: -5deg;
+      }
+      .wide .fig-slot {
+        right: 4%;
+        top: 13%;
+        width: 37%;
+        height: 150%;
+      }
+      .wide .logo {
+        left: 3%;
+        top: 50%;
+        width: 55%;
+        translate: 0 -50%;
+      }
+
+      /* ---- hero 1920 x 620: the stadium by night, room for Steam's logo bottom left ---- */
+      body.v-hero {
+        background: var(--navy-3);
+      }
+      body.v-hero::after {
+        content: none;
+      }
+      .hero .sky {
+        inset: 0;
+        background: url('/about-media/r22-sky.webp') 38% 46% / 118% auto no-repeat;
+        filter: saturate(1.08) contrast(1.04);
+      }
+      .hero .shade {
+        inset: 0;
+        background:
+          linear-gradient(90deg, rgba(8, 14, 38, 0.92) 0%, rgba(8, 14, 38, 0.62) 24%, rgba(10, 19, 48, 0.05) 52%, rgba(10, 19, 48, 0.3) 100%),
+          linear-gradient(180deg, rgba(8, 14, 38, 0.3) 0%, transparent 28%, transparent 62%, rgba(8, 14, 38, 0.8) 100%);
+      }
+      .hero .card.red {
+        right: 8.5%;
+        top: 10%;
+        width: 17.5%;
+        height: 110%;
+        rotate: 3deg;
+      }
+      .hero .card.blue {
+        right: 4.5%;
+        top: 30%;
+        width: 12%;
+        height: 90%;
+        rotate: -5deg;
+      }
+      .hero .fig-slot {
+        right: 6.5%;
+        top: 9%;
+        width: 21%;
+        height: 150%;
+      }
+
+      /* ---- the logo alone ---- */
+      body.v-logo {
+        background: transparent;
+      }
+      body.v-logo::after {
+        content: none;
+      }
+      .logo-only img {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="v cover">
+      <i class="stripe w" style="--x: -4%; --y: 26%; --w: 46%"></i>
+      <i class="stripe b" style="--x: 58%; --y: 12%; --w: 52%"></i>
+      <i class="stripe" style="--x: -6%; --y: 50%; --w: 30%"></i>
+      <i class="stripe w" style="--x: 52%; --y: 99%; --w: 60%"></i>
+      <i class="stripe b" style="--x: -5%; --y: 97%; --w: 34%"></i>
+      <div class="card blue"></div>
+      <div class="card red"></div>
+      <div class="crest"><img src="/assets/brand/wisla-crest.svg" alt="" /></div>
+      <div class="logo"><img src="/assets/brand/logo-hej-wisla-gooool.svg" alt="" /></div>
+    </div>
+
+    <div class="v wide">
+      <i class="stripe w" style="--x: 30%; --y: 22%; --w: 34%"></i>
+      <i class="stripe b" style="--x: 50%; --y: 104%; --w: 30%"></i>
+      <i class="stripe" style="--x: -3%; --y: 99%; --w: 22%"></i>
+      <i class="stripe" style="--x: 86%; --y: 30%; --w: 20%"></i>
+      <div class="card blue"></div>
+      <div class="card red"></div>
+      <div class="logo"><img src="/assets/brand/logo-hej-wisla-gooool.svg" alt="" /></div>
+    </div>
+
+    <div class="v hero">
+      <div class="sky"></div>
+      <div class="shade"></div>
+      <i class="stripe" style="--x: 62%; --y: 100%; --w: 16%"></i>
+      <i class="stripe w" style="--x: 88%; --y: 34%; --w: 14%"></i>
+      <div class="card blue"></div>
+      <div class="card red"></div>
+    </div>
+
+    <div class="v logo-only"><img src="/assets/brand/logo-hej-wisla-gooool.svg" alt="" /></div>
+
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <script type="module">
+      const v = new URLSearchParams(location.search).get('v') || 'cover';
+      document.body.classList.add(`v-${v}`);
+      // one .fig-slot, in the picture that is shown (the stage puts Rodado into the slot on the screen)
+      const host = v === 'logo' ? null : document.querySelector(`.v.${v}`);
+      // where he looks: a point of the slot's box (share of its width / height; his eyes are at about 0.5 / 0.22)
+      const LOOK = { cover: [0.3, 0.3], wide: [0.05, 0.25], hero: [0.05, 0.25] }[v] || [0.5, 0.22];
+      if (host) {
+        const slot = document.createElement('div');
+        slot.className = 'fig-slot';
+        slot.dataset.slot = 'hero';
+        slot.dataset.act = 'idle';
+        host.appendChild(slot);
+      }
+      // window.__ready: true once the figure is loaded (false: no figure in this picture, or no WebGL)
+      window.__ready = (async () => {
+        await document.fonts.ready;
+        await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));
+        if (!host) return false;
+        // the same figure every time: no fidgets (the game's idle stretches and looks around), no blinks
+        const { PlayerMeshFactory } = await import('/src/scene/playerMesh.js');
+        const create = PlayerMeshFactory.prototype.createPlayerVisual;
+        const figures = [];
+        PlayerMeshFactory.prototype.createPlayerVisual = function (...args) {
+          const fig = create.apply(this, args);
+          figures.push(fig);
+          return fig;
+        };
+        const { createStage } = await import('/src/about/stage.js');
+        const stage = await createStage({ canvas: document.getElementById('stage'), hooks: {} });
+        if (!stage) return false;
+        const slot = host.querySelector('.fig-slot');
+        const still = () => {
+          for (const fig of figures) {
+            fig._fidgetAt = Infinity;
+            fig._fidget = null;
+            if (fig._face) Object.assign(fig._face, { blinkTimer: 60, blinkPhase: 0 });
+          }
+          const r = slot.getBoundingClientRect();
+          stage.pointer(r.left + r.width * LOOK[0], r.top + r.height * LOOK[1]);
+          requestAnimationFrame(still);
+        };
+        still();
+        return true;
+      })();
+    </script>
+  </body>
+</html>

@@ -68,9 +68,23 @@ Reguła w nginx: `location = /steamdeck/HejWislaGol.AppImage` w `deploy/vps/ngin
    (typ pliku: *Wszystkie pliki*).
 4. Prawy przycisk na nowej pozycji → *Właściwości*: nazwa **HEJ WISŁA GOOOL!**. W *Kontrolerze*
    ustaw układ **Gamepad**, żeby gra dostawała zwykłego pada, a nie emulację myszy.
-5. Opcjonalnie dodaj okładkę i tło w bibliotece (np. `public/assets/brand/icon-512.png` i zrzut ze
-   stadionu).
+5. Opcjonalnie dodaj ikonę, okładki, tło i logo w bibliotece. Paczka grafik:
+   **https://gol.wislakrakow.com/hejwislagoool/steamdeck/HejWislaGol-grafiki-Steam.zip** (przycisk „Pobierz
+   grafiki” w oknie Steam Decka na stronie „O grze”). W środku jest `CZYTAJ.txt` z opisem, który plik gdzie
+   ustawić.
 6. Wróć do **Trybu gry**. Gra jest w bibliotece pod *Spoza Steama*. Wyjście: przycisk Steam → *Zakończ grę*.
+
+## Grafiki do biblioteki Steama
+
+`steamdeck/art/art.html` to kompozycje (okładka 600×900, szeroka okładka 920×430, tło 1920×620, logo
+1280×727) z figurką Rodado z gry, a `steamdeck/art/render.mjs` robi z nich PNG i pakuje je razem z ikoną
+(`build/icon.png`) i `CZYTAJ.txt` do `public/steamdeck/HejWislaGol-grafiki-Steam.zip`. Zip jest w repo
+i idzie na serwer z deployem gry. Pliki PNG zostają w `steamdeck/art/out/` (poza repo).
+
+```bash
+npm run dev -- --port 5199                 # w katalogu głównym repo
+node steamdeck/art/render.mjs              # Chrome + Node 22 lub nowszy, bez dodatkowych paczek
+```
 
 Jeśli aplikacja w ogóle się nie uruchamia (komunikat o „SUID sandbox”), dopisz w *Opcjach uruchamiania*
 `--no-sandbox`. Gra działa wtedy bez dodatkowej izolacji procesu, ale wczytuje wyłącznie
