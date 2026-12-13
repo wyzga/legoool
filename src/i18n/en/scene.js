@@ -95,6 +95,7 @@ export default {
   'GRZYBEK!': 'MUSHROOM!',
   'TARCZA!': 'SHIELD!',
   'MAGNES!': 'MAGNET!',
+  'DWIE PIŁKI!': 'MULTIBALL!',
   'TARCZA PĘKA!': 'SHIELD BROKEN!',
   'OSTATNIE 30 SEKUND!': 'LAST 30 SECONDS!',
   // ROZWAŁKA's intro (scene/mayhemIntro.js)

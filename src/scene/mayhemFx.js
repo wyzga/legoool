@@ -26,6 +26,7 @@ import { ownGoalX } from '../game/sides.js';
 import { legendDragonFor } from './legendDragon.js';
 import { makeDragonState } from './introShots.js';
 import { t } from '../i18n.js';
+import { LOW_END } from './perfTier.js';
 
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.HALF_WIDTH;
@@ -43,6 +44,17 @@ const SCORCH_CAP = 180;
 const TORNADO_H = 15; // the whirlwind's height
 const TORNADO_DEBRIS = 70;
 const tornadoR = (h) => 0.55 + 5.4 * Math.pow(Math.max(0, h) / TORNADO_H, 1.7); // its funnel's radius at height h
+// PĘKNIĘCIA SZYBY: a crack where the glass takes a big hit; it heals ("zrasta się") over CRACK_LIFE
+const CRACK_LIFE = 15;
+const CRACK_SPEED = 19; // a ball at least this fast into the glass cracks it (the super shot always)
+// DWIE PIŁKI: the second ball's burning trail
+const XBALL_TRAIL = 30;
+const XBALL_SPARKS = 120; // (LOW_END: half)
+const XBALL_R = 0.44; // (the match ball's drawn radius, ballMesh.js)
+// SZRON / SADZA on the glass (the panes' shader): this many smears of soot and steam at once
+const SOOT_SPOTS = 4;
+const SOOT_SEC = 40; // the soot fades over this long...
+const STEAM_SEC = 7; // ...the steam much sooner
 const SHIELD_COLOR = 0x8fd6ff;
 const MAGNET_COLOR = 0xff3fa4;
 
@@ -55,6 +67,7 @@ export const CRATE_LOOK = Object.freeze({
   mushroom: { color: 0xa24bff, dark: '#4a1478', label: t('OLBRZYM!') }, // GRZYBEK: once a match
   shield: { color: 0xcfe3ff, dark: '#2f4f86', label: t('TARCZA!') },
   magnet: { color: MAGNET_COLOR, dark: '#7a0f4a', label: t('MAGNES!') },
+  multiball: { color: 0xffb21e, dark: '#a3101f', label: t('DWIE PIŁKI!') }, // DWIE PIŁKI: gold and red, rare
 });
 
 // the walls' bricks, by course: Wisła's red-white-blue, the rivals' blues
@@ -185,6 +198,31 @@ function crateTexture(kind) {
     g.stroke();
     g.fill();
     path([[48, 74], [80, 74], [84, 110], [44, 110]]);
+  } else if (kind === 'multiball') {
+    // DWIE PIŁKI: a red band across the gold, two balls on it
+    g.fillStyle = look.dark;
+    g.beginPath();
+    g.moveTo(10, 84);
+    g.lineTo(84, 10);
+    g.lineTo(118, 10);
+    g.lineTo(118, 44);
+    g.lineTo(44, 118);
+    g.lineTo(10, 118);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#fff';
+    g.strokeStyle = '#3a0508';
+    g.lineWidth = 5;
+    for (const [x, y, r] of [[44, 50, 25], [86, 82, 25]]) {
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      // a stud on each: brick-built balls
+      g.fillStyle = '#ffb21e';
+      g.fillRect(x - 7, y - 7, 14, 14);
+      g.fillStyle = '#fff';
+    }
   } else {
     // mason: three bricks
     path([[20, 70], [60, 70], [60, 98], [20, 98]]);
@@ -195,6 +233,119 @@ function crateTexture(kind) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * PĘKNIĘCIE: a brick-built spider web in the glass, drawn on an 8 px grid so its lines are blocky studs, not
+ * hairlines: arms running out from the point of impact, two rough rings, a shattered middle. seed: the variant.
+ */
+function crackTexture(seed = 0) {
+  const S = 256;
+  const C = 8; // the grid
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  let st = (seed + 1) * 9973;
+  const rnd = () => {
+    st = (st * 16807) % 2147483647;
+    return st / 2147483647;
+  };
+  const cells = new Map();
+  const put = (x, y, k = 1) => {
+    const cx = Math.round(x / C);
+    const cy = Math.round(y / C);
+    if (cx < 1 || cy < 1 || cx > S / C - 2 || cy > S / C - 2) return;
+    const key = cx * 1000 + cy;
+    cells.set(key, Math.max(cells.get(key) || 0, k));
+  };
+  const line = (x0, y0, x1, y1, k) => {
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (C * 0.7));
+    for (let i = 0; i <= n; i++) put(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, k);
+  };
+  const mid = S / 2;
+  const arms = 7 + Math.floor(rnd() * 4);
+  const rings = [[], []];
+  for (let a = 0; a < arms; a++) {
+    let ang = (a / arms) * Math.PI * 2 + rnd() * 0.5;
+    let x = mid;
+    let y = mid;
+    const len = 70 + rnd() * 50;
+    let r = 0;
+    while (r < len) {
+      const step = 10 + rnd() * 8;
+      ang += (rnd() - 0.5) * 0.5;
+      const nx = x + Math.cos(ang) * step;
+      const ny = y + Math.sin(ang) * step;
+      line(x, y, nx, ny, 1 - (r / len) * 0.55);
+      x = nx;
+      y = ny;
+      r += step;
+      if (rings[0].length <= a && r > 34) rings[0].push([x, y]);
+      if (rings[1].length <= a && r > 72) rings[1].push([x, y]);
+    }
+  }
+  rings.forEach((ring, k) => {
+    for (let i = 0; i < ring.length; i++) {
+      if (rnd() < 0.2) continue; // (a gap here and there)
+      const [x0, y0] = ring[i];
+      const [x1, y1] = ring[(i + 1) % ring.length];
+      line(x0, y0, x1, y1, k ? 0.55 : 0.8);
+    }
+  });
+  for (let i = 0; i < 14; i++) put(mid + (rnd() - 0.5) * 30, mid + (rnd() - 0.5) * 30, 1); // the shattered middle
+  for (const [key, k] of cells) {
+    const x = Math.floor(key / 1000) * C;
+    const y = (key % 1000) * C;
+    g.fillStyle = `rgba(10, 24, 40, ${0.45 * k})`; // the edge's shadow
+    g.fillRect(x - C / 2 + 1, y - C / 2 + 2, C - 1, C - 1);
+    g.fillStyle = `rgba(236, 246, 255, ${0.95 * k})`;
+    g.fillRect(x - C / 2, y - C / 2, C - 2, C - 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * The panes' shader (on top of the plain glass): SZRON — blocky frost creeping in from the edges (the grass,
+ * the rail, the posts) while a side stands frozen (uFrost 0..1) — and SADZA / PARA — smears of soot and warm
+ * steam where SMOCZYCA flew over the glass or breathed fire at it (uSoot[i] = world x, z, soot, steam).
+ * mhGlass(colour, world position, distance along the pane, post spacing).
+ */
+const GLASS_FX_GLSL = `
+uniform float uFrost;
+uniform float uTime;
+uniform vec4 uSoot[MH_SOOT_N];
+varying vec3 vMhW;
+float mhHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void mhGlass(inout vec4 col, vec3 w, float along, float postGap) {
+  if (uFrost > 0.002) {
+    float dy = min(w.y * 1.15, ${GLASS_H.toFixed(2)} - w.y);
+    float dp = abs(fract(along / postGap + 0.5) - 0.5) * postGap;
+    float edge = min(dy, dp);
+    vec2 cell = floor(vec2(along, w.y) * 5.0); // (a crystal a stud wide)
+    float reach = uFrost * (0.1 + 0.5 * mhHash(cell)); // a ragged rim, at most half a metre in
+    float f = step(edge, reach) * (0.55 + 0.45 * mhHash(cell + 17.0));
+    f = max(f, uFrost * 0.16 * (1.0 - smoothstep(0.0, reach * 1.8 + 0.01, edge))); // a faint rime past it
+    col.rgb = mix(col.rgb, vec3(0.83, 0.94, 1.0), f * 0.75);
+    col.a = max(col.a, f * 0.42);
+  }
+  for (int i = 0; i < MH_SOOT_N; i++) {
+    vec4 s = uSoot[i];
+    if (s.z + s.w > 0.003) {
+      vec2 d = w.xz - s.xy;
+      float r2 = dot(d, d);
+      float up = 0.45 + 0.55 * smoothstep(0.0, 4.5, w.y); // (smoke rises: more of it high up)
+      float streak = 0.72 + 0.28 * mhHash(vec2(floor(along * 2.5), 3.0)); // runs of it down the pane
+      float soot = s.z * exp(-r2 / 40.0) * up * streak;
+      col.rgb = mix(col.rgb, vec3(0.15, 0.115, 0.085), clamp(soot * 1.15, 0.0, 1.0)); // a smoky brown film
+      col.a = max(col.a, clamp(soot, 0.0, 1.0) * 0.72);
+      float steam = s.w * exp(-r2 / 52.0) * (0.72 + 0.28 * sin(uTime * 1.6 + w.y * 1.4 + along * 0.45));
+      col.rgb = mix(col.rgb, vec3(1.0, 0.9, 0.77), clamp(steam, 0.0, 1.0) * 0.6);
+      col.a = max(col.a, clamp(steam, 0.0, 1.0) * 0.34);
+    }
+  }
+}
+`;
 
 /** Faint diagonal streaks: the floodlights on the panes. */
 function glassTexture() {
@@ -339,6 +490,8 @@ export class MayhemFx {
     this._buildShields();
     this._buildMagnet();
     this._buildTornado();
+    this._buildCracks(); // (after the cage: the cracks hang on it)
+    this._buildExtraBall();
   }
 
   _own(...things) {
@@ -388,6 +541,15 @@ export class MayhemFx {
     const uv = endGeo.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) + HW) / (HW * 2), uv.getY(i) / GLASS_H);
     const endMat = glass(4);
+    // SZRON / SADZA: both materials share the uniforms (the side panes run along x, the ends along z)
+    this.glassU = {
+      uFrost: { value: 0 },
+      uTime: { value: 0 },
+      uSoot: { value: Array.from({ length: LOW_END ? 2 : SOOT_SPOTS }, () => new THREE.Vector4()) },
+    };
+    this._glassShader(sideMat, 'x', 7.5);
+    this._glassShader(endMat, 'z', 6.25);
+    this.soot = this.glassU.uSoot.value.map(() => ({ x: 0, z: 0, soot: 0, steam: 0, want: 0 }));
     for (const s of [-1, 1]) {
       const m = new THREE.Mesh(endGeo, endMat);
       m.rotation.y = Math.PI / 2;
@@ -431,6 +593,354 @@ export class MayhemFx {
       this.ripples.push({ mesh, t: 0, k: 1 });
     }
     this._ripple = 0;
+  }
+
+  /** The panes' frost and soot (GLASS_FX_GLSL), hooked into the plain glass material. */
+  _glassShader(mat, along, postGap) {
+    const u = this.glassU;
+    const n = u.uSoot.value.length;
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vMhW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMhW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>\n#define MH_SOOT_N ${n}\n${GLASS_FX_GLSL}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>\nmhGlass(diffuseColor, vMhW, vMhW.${along}, ${postGap.toFixed(2)});`);
+    };
+    mat.customProgramCacheKey = () => `mayhem-glass-${along}-${n}`;
+    mat.needsUpdate = true;
+  }
+
+  /** SADZA / PARA: a smear of soot and steam on the pane nearest to (x, z) (soot, steam 0..1). */
+  _smear(x, z, soot = 0.85, steam = 1) {
+    // the nearest point of the glass
+    const dx = HL - Math.abs(x);
+    const dz = HW - Math.abs(z);
+    let px = x;
+    let pz = z;
+    if (dz <= dx) pz = Math.sign(z || 1) * HW;
+    else {
+      px = Math.sign(x || 1) * HL;
+      if (Math.abs(pz) < G + 2.5) pz = Math.sign(pz || 1) * (G + 2.5); // (no glass in the goal mouth)
+    }
+    px = Math.max(-HL, Math.min(HL, px));
+    pz = Math.max(-HW, Math.min(HW, pz));
+    let slot = this.soot.find((sp) => sp.soot + sp.steam > 0.01 && Math.hypot(sp.x - px, sp.z - pz) < 4);
+    if (!slot) slot = this.soot.reduce((a, b) => (a.soot + a.steam <= b.soot + b.steam ? a : b));
+    if (slot.soot + slot.steam <= 0.01) {
+      slot.soot = 0;
+      slot.steam = 0;
+    }
+    slot.x = px;
+    slot.z = pz;
+    slot.want = Math.min(1, Math.max(slot.want, slot.soot) + soot * (LOW_END ? 0.8 : 1)); // (it darkens in over a moment)
+    slot.steam = Math.max(slot.steam, steam);
+  }
+
+  /** Where a flight from (x, z) along (dx, dz) crosses the glass (the cage's edge). */
+  _glassCrossing(x, z, dx, dz) {
+    let tMin = Infinity;
+    if (Math.abs(dx) > 1e-4) tMin = Math.min(tMin, (Math.sign(dx) * HL - x) / dx);
+    if (Math.abs(dz) > 1e-4) tMin = Math.min(tMin, (Math.sign(dz) * HW - z) / dz);
+    if (!Number.isFinite(tMin)) return null;
+    return { x: x + dx * tMin, z: z + dz * tMin };
+  }
+
+  /** Frost while a side stands frozen, soot and steam after SMOCZYCA; per frame. */
+  _syncGlassFx(m, dt) {
+    const u = this.glassU;
+    u.uTime.value = this.time;
+    const frozen = m.frost && (m.frost.red > 0 || m.frost.blue > 0);
+    const f = u.uFrost.value;
+    // the frost races in, melts away slowly
+    u.uFrost.value = frozen ? Math.min(1, f + dt * 2.6) : Math.max(0, f - dt * 0.35);
+    // SMOCZYCA flies in over the glass, and off again: where her path crosses it, soot and steam
+    const dr = m.dragon;
+    if (dr && this._sootFor !== `${dr.id}:${dr.phase}`) {
+      const fx = Math.sin(dr.yaw);
+      const fz = Math.cos(dr.yaw);
+      let at = null;
+      if (dr.phase === 'in' && dr.t > M.DRAGON_IN_SEC * 0.35) at = this._glassCrossing(dr.x, dr.z, -fx, -fz);
+      else if (dr.phase === 'out' && dr.t > M.DRAGON_OUT_SEC * 0.3) at = this._glassCrossing(dr.x, dr.z, fx, fz);
+      if (at) {
+        this._sootFor = `${dr.id}:${dr.phase}`;
+        this._smear(at.x, at.z, dr.phase === 'in' ? 0.7 : 0.9, 1);
+      }
+    }
+    this.soot.forEach((sp, i) => {
+      if (sp.want > sp.soot) sp.soot = Math.min(sp.want, sp.soot + dt * 1.4);
+      else {
+        sp.soot = Math.max(0, sp.soot - dt / SOOT_SEC);
+        sp.want = sp.soot;
+      }
+      sp.steam = Math.max(0, sp.steam - dt / STEAM_SEC);
+      u.uSoot.value[i].set(sp.x, sp.z, sp.soot, sp.steam);
+    });
+  }
+
+  _clearGlassFx() {
+    this.glassU.uFrost.value = 0;
+    for (const sp of this.soot) {
+      sp.soot = 0;
+      sp.steam = 0;
+      sp.want = 0;
+    }
+    for (const v of this.glassU.uSoot.value) v.set(0, 0, 0, 0);
+    this._sootFor = null;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // PĘKNIĘCIA: cracks in the glass (a pool of flat decals on the panes), healing over CRACK_LIFE
+  // ---------------------------------------------------------------------------------------------
+  _buildCracks() {
+    const tex = [0, 1, 2].map((i) => this._own(crackTexture(i)));
+    const geo = this._own(new THREE.PlaneGeometry(1, 1));
+    this.cracks = [];
+    for (let i = 0; i < (LOW_END ? 6 : 12); i++) {
+      const mat = this._own(new THREE.MeshBasicMaterial({ map: tex[i % tex.length], transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 5; // (over the panes)
+      this.cage.add(mesh); // (rattles with the cage)
+      this.cracks.push({ mesh, t: 0, life: CRACK_LIFE, size: 1 });
+    }
+  }
+
+  /** A crack at pos on the glass whose inward normal is n; k 0..1 = how big. */
+  _crack(pos, n, k = 0.5) {
+    if (!pos || !n) return;
+    const slot = this.cracks.find((c) => !c.mesh.visible) || this.cracks.reduce((a, b) => (a.t >= b.t ? a : b));
+    const size = 1.3 + 1.9 * k;
+    const half = size * 0.45;
+    const y = Math.max(half, Math.min(GLASS_H - half, pos.y));
+    const mesh = slot.mesh;
+    if (Math.abs(n.x) > 0.5) {
+      // an end pane (the glass beside / over the goal mouth)
+      const side = -Math.sign(n.x);
+      let z = Math.max(-HW + half, Math.min(HW - half, pos.z));
+      if (Math.abs(z) < G + half && y < PITCH.GOAL_HEIGHT + half) z = Math.sign(z || 1) * (G + half);
+      mesh.position.set(side * HL - side * 0.03, y, z);
+      mesh.rotation.set(0, Math.PI / 2, Math.random() * Math.PI * 2);
+    } else {
+      const side = -Math.sign(n.z || 1);
+      mesh.position.set(Math.max(-HL + half, Math.min(HL - half, pos.x)), y, side * HW - side * 0.03);
+      mesh.rotation.set(0, 0, Math.random() * Math.PI * 2);
+    }
+    slot.t = 0;
+    slot.size = size;
+    slot.life = CRACK_LIFE * (0.8 + 0.4 * k);
+    mesh.scale.setScalar(size * 0.5);
+    mesh.material.opacity = 1;
+    mesh.visible = true;
+    this.onSound?.('crack', k);
+  }
+
+  _syncCracks(dt) {
+    for (const c of this.cracks) {
+      if (!c.mesh.visible) continue;
+      c.t += dt;
+      if (c.t >= c.life) {
+        c.mesh.visible = false;
+        continue;
+      }
+      // it runs out in a blink, holds, then heals: fading and drawing in a little
+      const heal = smooth(c.life * 0.2, c.life, c.t);
+      const grow = c.t < 0.07 ? 0.5 + (0.5 * c.t) / 0.07 : 1;
+      c.mesh.scale.setScalar(c.size * grow * (1 - 0.2 * heal));
+      c.mesh.material.opacity = 0.95 * (1 - heal);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // DWIE PIŁKI: the second ball, brick-built and burning, with a trail of fire and sparks
+  // ---------------------------------------------------------------------------------------------
+  _buildExtraBall() {
+    const g = new THREE.Group();
+    g.name = 'MayhemSecondBall';
+    g.visible = false;
+    // a faceted ball with a stud at each of the twelve corners of its icosahedron
+    const parts = [new THREE.IcosahedronGeometry(XBALL_R, 1)];
+    const ico = new THREE.IcosahedronGeometry(1, 0).attributes.position;
+    const dirs = [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < ico.count; i++) {
+      v.fromBufferAttribute(ico, i).normalize();
+      if (!dirs.some((d) => d.distanceTo(v) < 1e-3)) dirs.push(v.clone());
+    }
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const d of dirs) {
+      const stud = new THREE.CylinderGeometry(0.09, 0.09, 0.1, 8).toNonIndexed();
+      stud.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d));
+      stud.translate(d.x * XBALL_R * 0.97, d.y * XBALL_R * 0.97, d.z * XBALL_R * 0.97);
+      parts.push(stud);
+    }
+    const geo = this._own(mergeGeometries(parts));
+    for (const p of parts) p.dispose();
+    this.xMat = this._own(new THREE.MeshStandardMaterial({ color: 0xffb21e, emissive: 0xff3a0a, emissiveIntensity: 1.5, roughness: 0.35, metalness: 0.1, flatShading: true }));
+    this.xCore = new THREE.Mesh(geo, this.xMat);
+    this.xCore.castShadow = false;
+    const glowTex = this._own(glowTexture());
+    this.xHalo = new THREE.Sprite(this._own(new THREE.SpriteMaterial({ map: glowTex, color: 0xff7a1a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
+    this.xHalo.scale.setScalar(2.8);
+    this.xHalo.renderOrder = 7;
+    g.add(this.xCore, this.xHalo);
+    // its fire on the grass under it (and where it will land while it falls)
+    const plate = this._own(new THREE.PlaneGeometry(1, 1));
+    plate.rotateX(-Math.PI / 2);
+    this.xGround = new THREE.Mesh(plate, this._own(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xff6a1a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
+    this.xGround.renderOrder = 3;
+    this.xGround.visible = false;
+    // the trail: a ring of points behind it (as the super shot's), and sparks thrown off it
+    const N = XBALL_TRAIL;
+    this.xTrailPos = new Float32Array(N * 3);
+    this.xTrailCol = new Float32Array(N * 3);
+    this.xTrailAge = new Float32Array(N).fill(9);
+    const tg = this._own(new THREE.BufferGeometry());
+    tg.setAttribute('position', new THREE.BufferAttribute(this.xTrailPos, 3));
+    tg.setAttribute('color', new THREE.BufferAttribute(this.xTrailCol, 3));
+    this.xTrail = new THREE.Points(tg, this._own(new THREE.PointsMaterial({ size: 1.5, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false })));
+    this.xTrail.frustumCulled = false;
+    this.xTrail.renderOrder = 7;
+    this.xTrail.visible = false;
+    const S = LOW_END ? XBALL_SPARKS / 2 : XBALL_SPARKS;
+    this.xSpark = { n: S, pos: new Float32Array(S * 3), col: new Float32Array(S * 3), vel: new Float32Array(S * 3), age: new Float32Array(S).fill(9), life: new Float32Array(S).fill(1), next: 0, acc: 0 };
+    const sg = this._own(new THREE.BufferGeometry());
+    sg.setAttribute('position', new THREE.BufferAttribute(this.xSpark.pos, 3));
+    sg.setAttribute('color', new THREE.BufferAttribute(this.xSpark.col, 3));
+    this.xSparks = new THREE.Points(sg, this._own(new THREE.PointsMaterial({ size: 0.32, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false })));
+    this.xSparks.frustumCulled = false;
+    this.xSparks.renderOrder = 8;
+    this.xSparks.visible = false;
+    this.group.add(g, this.xGround, this.xTrail, this.xSparks);
+    this.xBall = g;
+    this.xId = null;
+    this._xTrailAt = 0;
+    this._xSpin = new THREE.Quaternion();
+    this._xAxis = new THREE.Vector3();
+    this._xDq = new THREE.Quaternion();
+  }
+
+  _clearExtraBall() {
+    this.xBall.visible = false;
+    this.xGround.visible = false;
+    this.xTrailAge.fill(9);
+    this.xTrail.visible = false;
+    this.xSpark.age.fill(9);
+    this.xSparks.visible = false;
+    this.xId = null;
+  }
+
+  _syncExtraBall(xb, dt) {
+    const sp = this.xSpark;
+    let sparks = false;
+    if (xb) {
+      if (this.xId !== xb.id) {
+        this._clearExtraBall();
+        this.xId = xb.id;
+        this._xLanded = false;
+      }
+      const { pos, vel } = xb;
+      const speed = Math.hypot(vel.x, vel.y, vel.z);
+      this.xBall.visible = true;
+      this.xBall.position.set(pos.x, Math.max(XBALL_R, pos.y), pos.z);
+      // it rolls / spins with its flight
+      const h = Math.hypot(vel.x, vel.z);
+      if (h > 0.05 && dt > 0) {
+        this._xAxis.set(vel.z / h, 0, -vel.x / h);
+        this._xDq.setFromAxisAngle(this._xAxis, (speed / XBALL_R) * dt);
+        this._xSpin.premultiply(this._xDq);
+        this.xCore.quaternion.copy(this._xSpin);
+      }
+      // it burns: a flicker, and the last seconds it gutters
+      const gutter = xb.left < 3 ? 0.55 + 0.45 * Math.abs(Math.sin(this.time * (9 + (3 - xb.left) * 5))) : 1;
+      const flick = 0.85 + 0.15 * Math.sin(this.time * 31) * Math.sin(this.time * 17);
+      this.xMat.emissiveIntensity = (1.2 + 0.5 * flick) * gutter;
+      this.xHalo.material.opacity = 0.85 * flick * gutter;
+      this.xHalo.scale.setScalar((2.5 + Math.min(1.4, speed * 0.04)) * (0.9 + 0.1 * flick));
+      // the glow on the grass: under it, brighter as it comes down
+      const lowK = 1 - Math.min(1, pos.y / M.XBALL_DROP_Y);
+      this.xGround.visible = true;
+      this.xGround.position.set(pos.x, 0.05, pos.z);
+      this.xGround.scale.setScalar(2.2 + 4 * (1 - lowK));
+      this.xGround.material.opacity = (0.18 + 0.5 * lowK * lowK) * gutter;
+      // lands from the roof
+      if (!this._xLanded && pos.y < 0.8) {
+        this._xLanded = true;
+        this.world.brickFx?._ring?.(pos.x, pos.z, 3, 0xffb21e, 0.8);
+        this.world.cameraController?.addShake?.(0.2);
+        this.onSound?.('xball_land');
+      }
+      // trail
+      const i = this._xTrailAt;
+      this._xTrailAt = (i + 1) % XBALL_TRAIL;
+      this.xTrailPos[i * 3] = pos.x;
+      this.xTrailPos[i * 3 + 1] = Math.max(XBALL_R, pos.y);
+      this.xTrailPos[i * 3 + 2] = pos.z;
+      this.xTrailAge[i] = 0;
+      // sparks: more the faster it goes
+      if (dt > 0) {
+        sp.acc += dt * (14 + speed * 3.2) * (LOW_END ? 0.5 : 1) * gutter;
+        while (sp.acc >= 1) {
+          sp.acc -= 1;
+          const j = sp.next;
+          sp.next = (j + 1) % sp.n;
+          sp.pos[j * 3] = pos.x + (Math.random() - 0.5) * 0.5;
+          sp.pos[j * 3 + 1] = Math.max(XBALL_R, pos.y) + (Math.random() - 0.5) * 0.5;
+          sp.pos[j * 3 + 2] = pos.z + (Math.random() - 0.5) * 0.5;
+          sp.vel[j * 3] = -vel.x * 0.12 + (Math.random() - 0.5) * 4;
+          sp.vel[j * 3 + 1] = -vel.y * 0.1 + 1.5 + Math.random() * 3;
+          sp.vel[j * 3 + 2] = -vel.z * 0.12 + (Math.random() - 0.5) * 4;
+          sp.age[j] = 0;
+          sp.life[j] = 0.35 + Math.random() * 0.5;
+        }
+      }
+    } else if (this.xId != null) {
+      this.xBall.visible = false;
+      this.xGround.visible = false;
+      this.xId = null;
+    }
+    // the trail and the sparks die away (also after it is gone)
+    let trail = false;
+    for (let i = 0; i < XBALL_TRAIL; i++) {
+      this.xTrailAge[i] += dt;
+      const k = Math.max(0, 1 - this.xTrailAge[i] / 0.38);
+      if (k > 0) trail = true;
+      this.xTrailCol[i * 3] = k;
+      this.xTrailCol[i * 3 + 1] = k * k * 0.42;
+      this.xTrailCol[i * 3 + 2] = k * k * k * 0.08;
+    }
+    this.xTrail.visible = trail;
+    if (trail) {
+      this.xTrail.geometry.attributes.position.needsUpdate = true;
+      this.xTrail.geometry.attributes.color.needsUpdate = true;
+    }
+    const drag = Math.exp(-2.2 * dt);
+    for (let j = 0; j < sp.n; j++) {
+      if (sp.age[j] >= sp.life[j]) {
+        sp.col[j * 3] = sp.col[j * 3 + 1] = sp.col[j * 3 + 2] = 0;
+        continue;
+      }
+      sparks = true;
+      sp.age[j] += dt;
+      sp.vel[j * 3] *= drag;
+      sp.vel[j * 3 + 1] = sp.vel[j * 3 + 1] * drag - 5 * dt;
+      sp.vel[j * 3 + 2] *= drag;
+      sp.pos[j * 3] += sp.vel[j * 3] * dt;
+      sp.pos[j * 3 + 1] = Math.max(0.05, sp.pos[j * 3 + 1] + sp.vel[j * 3 + 1] * dt);
+      sp.pos[j * 3 + 2] += sp.vel[j * 3 + 2] * dt;
+      // white-gold, orange, red, out
+      const u = Math.min(1, sp.age[j] / sp.life[j]);
+      const k = 1 - u;
+      sp.col[j * 3] = k * 1.2;
+      sp.col[j * 3 + 1] = k * (0.95 - 0.75 * u);
+      sp.col[j * 3 + 2] = k * Math.max(0, 0.6 - u * 1.4);
+    }
+    this.xSparks.visible = sparks;
+    if (sparks) {
+      this.xSparks.geometry.attributes.position.needsUpdate = true;
+      this.xSparks.geometry.attributes.color.needsUpdate = true;
+    }
   }
 
   _glassRipple(pos, n, speed) {
@@ -1230,6 +1740,11 @@ export class MayhemFx {
     this.tornadoFx.g.visible = false;
     this._windStop?.();
     this._windStop = null;
+    // the second ball, the cracks, the frost and the soot: a clean cage for every match
+    this._clearExtraBall();
+    for (const c of this.cracks) c.mesh.visible = false;
+    this._clearGlassFx();
+    this._superCrackT = 0;
     if (this.active) {
       this._legend ||= legendDragonFor(this.world);
       this._legend?.preload(this.getSfx?.() || null); // her model (and her roar, once the sound is unlocked)
@@ -1244,9 +1759,40 @@ export class MayhemFx {
     const w = this.world;
     const fx = w.brickFx;
     switch (evt.type) {
-      case 'mayhem_glass':
+      case 'mayhem_glass': {
         this._glassRipple(evt.pos, evt.n, evt.speed);
         this.onSound?.('glass', evt.speed);
+        // PĘKNIĘCIE: a hard hit cracks the glass (the super shot's always, and big)
+        const sup = Boolean(evt.super) || this._superCrackT > 0;
+        if (sup || evt.speed >= CRACK_SPEED) this._crack(evt.pos, evt.n, sup ? 1 : Math.min(0.85, 0.35 + (evt.speed - CRACK_SPEED) / 16));
+        break;
+      }
+      case 'mayhem_giant_glass':
+        // OLBRZYM threw a rival into the glass: a big crack where he hit it
+        this._glassRipple(evt.pos, evt.n, 30);
+        this._crack(evt.pos, evt.n, 1);
+        w.cameraController?.addShake?.(0.45);
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: evt.pos.y, count: 12, fwd: 0, speed: [2, 6], up: [2, 6], palette: [[0xcfeaff, 0xffffff, 0x9fc8e8]], scale: [0.6, 1.1], life: [0.7, 1.3] });
+        break;
+      case 'mayhem_multiball': {
+        // DWIE PIŁKI: a second ball falls from the roof
+        const look = CRATE_LOOK.multiball;
+        fx?._pop?.(look.label, evt.pos.x, evt.again ? 3 : 4.5, evt.pos.z, evt.team);
+        if (!evt.again) {
+          fx?._ring?.(evt.pos.x, evt.pos.z, 3.5, look.color, 1);
+          this.onSound?.('xball_drop');
+        }
+        break;
+      }
+      case 'mayhem_xball_kick':
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: evt.pos.y, count: evt.kind === 'save' ? 10 : 7, fwd: 0, speed: [2, 7], up: [2, 6], palette: [[0xffd34a, 0xff7a1a, 0xd9102e]], scale: [0.6, 1.1], life: [0.5, 1] });
+        this.onSound?.('xball_kick', Math.min(1, evt.speed / 30));
+        break;
+      case 'mayhem_multiball_end':
+        // it burns out (time up / a goal): a puff of embers where it was
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: Math.max(0.5, evt.pos.y), count: 16, fwd: 0, speed: [2, 7], up: [3, 8], palette: [[0xffd34a, 0xff7a1a, 0xd9102e, 0x3a2a22]], scale: [0.7, 1.3], life: [0.7, 1.4] });
+        fx?._ring?.(evt.pos.x, evt.pos.z, 2.2, 0xff7a1a, 0.6);
+        if (evt.why !== 'kickoff') this.onSound?.('xball_gone');
         break;
       case 'mayhem_wall': {
         const side = evt.side;
@@ -1322,6 +1868,8 @@ export class MayhemFx {
         this.onSound?.('land');
         break;
       case 'mayhem_fire':
+        // her fire near the glass: soot and steam on it
+        if (evt.zone && Math.min(HL - Math.abs(evt.zone.x), HW - Math.abs(evt.zone.z)) < evt.zone.r + 3) this._smear(evt.zone.x, evt.zone.z, 0.75, 1);
         this._fireFrom = { x: evt.pos.x, z: evt.pos.z };
         this.onSound?.('fire');
         break;
@@ -1397,6 +1945,7 @@ export class MayhemFx {
         break;
       }
       case 'mayhem_super':
+        this._superCrackT = M.SUPER_SEC; // (a pane it hits on its way cracks big)
         fx?._ring?.(evt.pos.x, evt.pos.z, 4, 0xffc400, 1);
         w.cameraController?.addShake?.(0.5);
         w.postfx?.pulse?.('hit', 0.4);
@@ -1420,6 +1969,10 @@ export class MayhemFx {
     this._syncShields(m, state.players || [], dt);
     this._syncMagnet(m, state);
     this._syncTornado(m.tornado, dt);
+    this._syncExtraBall(m.extraBall, dt);
+    this._syncCracks(dt);
+    this._syncGlassFx(m, dt);
+    if (this._superCrackT > 0) this._superCrackT = Math.max(0, this._superCrackT - dt);
     if (state.ball?.pos) this._ballPos = state.ball.pos;
     // lightning lights the dimmed stadium up for a moment
     this._syncQuake(dt);

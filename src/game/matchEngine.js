@@ -129,7 +129,7 @@ import {
   consumeSeatActions,
   seatKickoff,
 } from './seats.js';
-import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemSnapshot } from './mayhem.js';
+import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot } from './mayhem.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -4131,7 +4131,7 @@ export class MatchEngine {
       if (p.isGK) {
         // a keeper up for a late corner runs his own errand (keeperUp.js), home he is a keeper again
         if (p.keeperUp) stepKeeperUpPlay(this, p, aiCtx, dt);
-        else updateGoalkeeperAI(p, aiCtx, dt);
+        else updateGoalkeeperAI(p, this.mayhem ? mayhemKeeperCtx(this, p, aiCtx) : aiCtx, dt); // (ROZWAŁKA: the nearer of two balls)
       } else {
         updateOutfieldAI(p, aiCtx, dt);
       }
@@ -4141,7 +4141,15 @@ export class MatchEngine {
     resolvePlayerCollisions(this.players);
     this._keepRivalsOffKeeper(dt);
     if (this.slipsEnabled) stepSlips(this, dt); // POŚLIZG (slips.js): offline, rain / snow
-    if (this.mayhem) stepMayhem(this, dt); // ROZWAŁKA: crates, SMOCZYCA, the super shot in flight (mayhem.js)
+    if (this.mayhem) {
+      // ROZWAŁKA: crates, SMOCZYCA, the super shot in flight, the second ball (mayhem.js); a goal with the
+      // second ball: it is the match ball now, celebrated as any goal
+      const xGoal = stepMayhem(this, dt);
+      if (xGoal) {
+        this._handleGoalScored(xGoal);
+        return;
+      }
+    }
 
     // Step 3D ball physics (dribble magnetism or free 3D trajectory + posts + nets + OOB)
     if (this.setPieceLive) updateLiveSetPiece(this, dt);

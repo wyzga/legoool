@@ -1235,6 +1235,7 @@ async function bootstrap() {
       mushroom: t('Grzybek! Olbrzym: wjedź z piłką do bramki'),
       shield: t('Skrzynka: tarcza! Bramkarz zamyka bramkę'),
       magnet: t('Skrzynka: magnes! Piłka trzyma się nogi'),
+      multiball: t('Skrzynka: dwie piłki! Druga spada z dachu'),
     };
     const MAYHEM_TOASTS_RIVAL = {
       bomb: t('Rywale mają super strzał!'),
@@ -1245,6 +1246,7 @@ async function bootstrap() {
       mushroom: t('Rywale mają olbrzyma!'),
       shield: t('Bramkarz rywali ma tarczę!'),
       magnet: t('Rywale mają magnes!'),
+      multiball: t('Dwie piłki! Druga spada z dachu'),
     };
     const handleMayhemEvent = (evt) => {
       mayhemFx?.handleEvent(evt);
@@ -2223,6 +2225,11 @@ async function bootstrap() {
       else if (kind === 'rumble') audio?.playThunder?.(false);
       else if (kind === 'shield') audio?.playForceField?.(big);
       else if (kind === 'magnet') audio?.playMagnetClack?.();
+      else if (kind === 'crack') audio?.playGlassCrack?.(k); // the cage's glass cracks
+      else if (kind === 'xball_drop') audio?.playDiveWhoosh?.(); // DWIE PIŁKI: the second ball falls from the roof...
+      else if (kind === 'xball_land') audio?.playShotImpact?.(0.55);
+      else if (kind === 'xball_kick') audio?.playKick?.(Math.min(1, k)); // ...is struck...
+      else if (kind === 'xball_gone') audio?.playBrickCrunch?.(0.45); // ...and burns out
       else if (kind === 'quake') audio?.playQuake?.(k);
       else if (kind === 'jolt') audio?.playShotImpact?.(0.8);
       else if (kind === 'tornado') return audio?.playWhirlwind?.(k) || null;

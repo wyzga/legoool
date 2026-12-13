@@ -1858,6 +1858,37 @@ export class MatchAudio {
   }
 
   /**
+   * ROZWAŁKA (scene/mayhemFx.js): the cage's glass cracks — a sharp high snap, a brittle crackle running out
+   * along the cracks and a short glassy ring. k 0..1 = how big the crack is (a super shot, the giant: 1). Web
+   * Audio, the Efekty slider.
+   */
+  playGlassCrack(k = 0.6) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = Math.max(0.3, Math.min(1, Number(k) || 0.6));
+      const t0 = ctx.currentTime + 0.004;
+      // the snap
+      this._noiseBurst(ctx, t0, 0.05, 0.3 * v, 5200, 3400, 1.1, 0.0015);
+      this._tone(ctx, t0, 0.06, 0.12 * v, 2400, 900, 'square');
+      // the crackle: tiny ticks running out along the cracks, faster at first
+      const ticks = 5 + Math.round(v * 7);
+      let at = t0 + 0.02;
+      for (let i = 0; i < ticks; i++) {
+        at += 0.012 + i * 0.006 + Math.random() * 0.012;
+        const f = 3800 + Math.random() * 3200;
+        this._noiseBurst(ctx, at, 0.018 + Math.random() * 0.014, (0.13 - i * 0.006) * v, f, f * 0.8, 2.2, 0.001);
+      }
+      // the glass rings for a moment (two detuned partials)
+      const f0 = 1850 + Math.random() * 300;
+      this._tone(ctx, t0 + 0.01, 0.32 + 0.2 * v, 0.035 * v, f0, f0, 'triangle');
+      this._tone(ctx, t0 + 0.01, 0.26 + 0.15 * v, 0.022 * v, f0 * 1.51, f0 * 1.51);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
    * TRENING, Slalom: a clean pass through a gate of cones — a bright two-note chime that climbs with the run
    * of gates (step 0, 1, 2...). Web Audio, the Efekty slider.
    */

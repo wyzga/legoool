@@ -1,6 +1,16 @@
 // Executive boxes between the two seating decks. The GLB has solid concrete in front
 // of the original panes. Trace a room behind each new pane, so the furniture and walls
 // move in perspective without cutting holes in the bowl or sorting transparent meshes.
+//
+// ŻYWE LOŻE: the same pass draws the guests and the life in the boxes, all in the shader (no extra draws):
+//   guests      brick-built figures on the padded seats (about two in three taken), swaying with the doping;
+//               more and quicker when the stands get excited (uTension > 0)
+//   screens     the TVs on the back wall show the broadcast: a pitch that flickers and cuts, the ball on it
+//   Wisła goal  uGoalPulse 0..1 (world.js, the light show's envelope): the guests jump up with their scarves
+//               held high, a red-white-blue wave of light runs over the ceilings and through the rooms, gold
+//               sparks flash over the counters
+//   rival goal  uTension < 0 (world.js, rivalGoalSilence.js): the guests sink back into their seats, the rooms dim
+//   uVipDetail  1 on strong devices; 0 (LOW_END, perfTier.js): the guests sit still, no screens' flicker or sparks
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -49,11 +59,21 @@ varying vec2 vPane;
 uniform float uDay;
 uniform samplerCube uStadium;
 uniform float uStadiumGain;
+uniform float uTime;
+uniform float uGoalPulse;
+uniform float uTension;
+uniform float uVipDetail;
 const float bay = ${BAY.toFixed(5)};
 const float height = ${(TOP - SILL).toFixed(5)};
 float rect(vec2 p, vec2 halfSize) {
   vec2 d = abs(p) - halfSize;
   return 1.0 - smoothstep(-0.02, 0.02, max(d.x, d.y));
+}
+float vipHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }
+// the wave of the club's colours after a goal: red, white, blue bands running along the boxes
+vec3 vipWave(float ph) {
+  float k = fract(ph) * 3.0;
+  return k < 1.0 ? vec3(1.0, 0.06, 0.1) : k < 2.0 ? vec3(1.0) : vec3(0.12, 0.3, 1.0);
 }
 void main() {
   float x = vPane.x;
@@ -83,6 +103,15 @@ void main() {
       room = mix(room, vec3(0.008), rect(tv, vec2(0.91,0.53)));
       vec3 screen = vec3(0.035,0.22,0.15);
       screen += vec3(0.36) * (1.0 - smoothstep(0.006,0.03,min(abs(tv.x),abs(length(tv)-0.21))));
+      if (uVipDetail > 0.5) {
+        // the live broadcast: it flickers, now and then the director cuts to a close-up, the ball runs over it
+        float cut = vipHash(vec2(id, floor(uTime / 3.1 + seed * 7.0)));
+        screen = mix(screen, cut > 0.5 ? vec3(0.22, 0.05, 0.06) : vec3(0.05, 0.08, 0.24), step(0.72, cut) * 0.8);
+        vec2 ballAt = vec2(sin(uTime * 0.63 + seed * 9.0) * 0.62, sin(uTime * 0.41 + seed * 4.0) * 0.28);
+        screen += vec3(0.6) * (1.0 - smoothstep(0.02, 0.045, length(tv - ballAt)));
+        screen *= 0.86 + 0.14 * sin(uTime * 13.0 + id) * sin(uTime * 7.3 + seed * 5.0);
+        screen += vipWave(id * 0.31 + uTime * 0.9) * 0.6 * uGoalPulse; // (the replay of the goal, in colour)
+      }
       room = mix(room, screen, rect(tv, vec2(0.83,0.45)));
     } else {
       // Framed panels in the club colours between the screens.
@@ -92,15 +121,29 @@ void main() {
         rect(frame, vec2(0.28,0.48)));
     }
   }
+  // ŻYWE LOŻE: after a Wisła goal a red-white-blue wave runs through the rooms (the ceilings flare with it)
+  float slump = clamp(-uTension, 0.0, 1.0); // after a rival goal
+  vec3 wave = vipWave(vPane.x * 0.45 - uTime * 1.6) * uGoalPulse * (0.55 + 0.45 * sin(vPane.x * 2.3 - uTime * 9.0));
   if (ceiling) {
     room = warm * (0.16 + 0.27 * glow);
     room += warm * 3.5 * rect(vec2(wall.x, depth - 0.83),vec2(1.82,0.085));
+    room += wave * 2.6;
   } else if (depth == hit.y) room = vec3(0.045,0.052,0.075);
+  room += wave * 0.7;
+  room *= 1.0 - 0.3 * slump;
   // A counter with a lit edge, then four separate padded seats closer to the glass.
   if (depth > 1.68) {
     float h = p.y + slope.y * 1.68;
     room = mix(room, vec3(0.04,0.035,0.048), step(h,1.02));
     room += warm * 1.1 * (1.0 - smoothstep(0.015,0.045,abs(h-1.02)));
+    // gold sparks over the counter after a Wisła goal
+    if (uGoalPulse > 0.01 && uVipDetail > 0.5 && h > 1.06 && h < 2.4) {
+      vec2 c = vec2(p.x + slope.x * 1.68, h) / 0.09;
+      vec2 cell = floor(c);
+      float tw = vipHash(cell + vec2(id * 13.0, floor(uTime * 9.0 + vipHash(cell) * 3.0)));
+      float dot_ = 1.0 - smoothstep(0.12, 0.42, length(fract(c) - 0.5));
+      room += vec3(1.0, 0.72, 0.22) * 3.2 * step(0.965, tw) * dot_ * uGoalPulse;
+    }
   }
   if (depth > 0.68) {
     vec2 q = p + slope * 0.68;
@@ -108,6 +151,35 @@ void main() {
     float seat = rect(vec2(a,q.y - 0.45), vec2(0.36,0.57 - 0.08 * smoothstep(0.29,0.36,a)));
     vec3 leather = seed > 0.66 ? vec3(0.18,0.025,0.028) : vec3(0.018,0.033,0.07);
     room = mix(room, leather + warm * 0.1 * smoothstep(0.93,1.04,q.y), seat);
+    // ŻYWE LOŻE: a guest on about two seats in three, brick-built (a block of a body, a square head with a stud)
+    float seatId = floor(q.x * 4.0 / bay);
+    float gh = vipHash(vec2(seatId, id * 3.7 + 1.0));
+    if (gh < 0.66) {
+      float u = (fract(q.x * 4.0 / bay) - 0.5) * bay * 0.25; // metres from the seat's middle
+      float beat = uTime * (2.1 + 0.9 * max(uTension, 0.0)) + gh * 6.283;
+      float amp = uVipDetail * (1.0 - slump) * (0.045 + 0.05 * max(uTension, 0.0));
+      float up = uGoalPulse * (0.5 + 0.12 * abs(sin(uTime * 7.5 + gh * 9.0)) * uVipDetail); // on their feet, jumping
+      float sink = 0.16 * slump; // slumped back
+      float bx = u - sin(beat) * amp; // sways with the doping
+      float by = q.y - up + sink - 0.06 * abs(sin(beat)) * amp * 10.0 * (1.0 - uGoalPulse);
+      vec3 suit = gh < 0.3 ? vec3(0.03, 0.035, 0.06) : gh < 0.5 ? vec3(0.16, 0.02, 0.03) : vec3(0.06, 0.06, 0.07);
+      suit += warm * 0.07;
+      float body = rect(vec2(bx, by - 0.78), vec2(0.17, 0.27));
+      float head = rect(vec2(bx + 0.05 * slump, by - 1.2 + 0.08 * slump), vec2(0.1, 0.1));
+      float stud = rect(vec2(bx + 0.05 * slump, by - 1.33 + 0.08 * slump), vec2(0.05, 0.03));
+      vec3 guest = mix(suit, vec3(0.42, 0.33, 0.1) * (0.55 + 0.45 * glow), max(head, stud));
+      float fig = max(body, max(head, stud));
+      // the scarf: held up over the head in both hands (a Wisła goal), red-white-blue stripes
+      if (uGoalPulse > 0.02) {
+        float arms = rect(vec2(abs(bx) - 0.2, by - 1.32), vec2(0.035, 0.26)) * step(0.5, uGoalPulse);
+        float scarf = rect(vec2(bx, by - 1.56), vec2(0.27, 0.06)) * smoothstep(0.25, 0.6, uGoalPulse);
+        vec3 stripes = vipWave(bx * 3.4 + 0.5);
+        guest = mix(guest, suit, arms);
+        guest = mix(guest, stripes * (0.5 + 0.7 * uGoalPulse), scarf);
+        fig = max(fig, max(arms, scarf));
+      }
+      room = mix(room, guest, fig);
+    }
   }
   // Tinted laminated glass. Ultra uses the stadium's existing HDR probe. The other
   // tiers keep the view-dependent sky, soft diagonal highlights and panel variation.
@@ -207,7 +279,16 @@ export function buildSkyboxes(cutawaySide) {
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.28, roughness: 0.36 });
   const glass = new THREE.ShaderMaterial({
     vertexShader: glassVertex, fragmentShader: glassFragment,
-    uniforms: { uDay: { value: 0 }, uStadium: { value: null }, uStadiumGain: { value: 0 } },
+    uniforms: {
+      uDay: { value: 0 },
+      uStadium: { value: null },
+      uStadiumGain: { value: 0 },
+      // ŻYWE LOŻE (fed by world.js _syncSuites)
+      uTime: { value: 0 },
+      uGoalPulse: { value: 0 },
+      uTension: { value: 0 },
+      uVipDetail: { value: 1 },
+    },
   });
   return { main: buildRow(-cutawaySide, glass, metal), cutaway: buildRow(cutawaySide, glass, metal), glass };
 }

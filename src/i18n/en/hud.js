@@ -420,6 +420,8 @@ export default {
   Turbo: 'Turbo',
   'Mróz': 'Frost',
   'Olbrzym': 'Giant',
+  'Dwie piłki!': 'Multiball!',
+  'Sekundy do końca': 'Seconds left',
   Tarcza: 'Shield',
   Magnes: 'Magnet',
   'Super strzał gotowy: strzelaj!': 'Super shot ready: shoot!',

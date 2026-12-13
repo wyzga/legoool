@@ -1,9 +1,11 @@
 // ROZWAŁKA's HUD (game/mayhem.js; read from the engine's snapshot state.mayhem every frame): for each side
 // how much of its wall still stands and its SUPER STRZAŁ meter, the crate powers running (turbo, frost, giant, shield,
-// magnet), and a line for the human side when its next shot is the super shot.
+// magnet), a line for the human side when its next shot is the super shot, and DWIE PIŁKI's countdown (both
+// sides play the second ball: in the middle, with a burning bar that runs down).
 import './mayhem.css';
 import { t } from '../i18n.js';
 
+const BALLS = '<svg viewBox="0 0 28 18" aria-hidden="true"><circle cx="8" cy="9" r="6.5"/><circle cx="20" cy="9" r="6.5"/></svg>';
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.6l3.1 6.9 7.5.8-5.6 5 1.6 7.4L12 17.9l-6.6 3.8 1.6-7.4-5.6-5 7.5-.8z"/></svg>';
 
 export class MayhemHud {
@@ -30,7 +32,13 @@ export class MayhemHud {
         </div>
       </div>`;
     layer.innerHTML = `${side('red')}${side('blue')}
-      <div class="mh-ready" data-mh="ready" role="status" aria-live="polite">${STAR}<span>${t('Super strzał gotowy: strzelaj!')}</span></div>`;
+      <div class="mh-ready" data-mh="ready" role="status" aria-live="polite">${STAR}<span>${t('Super strzał gotowy: strzelaj!')}</span></div>
+      <div class="mh-multi" data-mh="multi" role="status">
+        <span class="mh-multi-ico">${BALLS}</span>
+        <b>${t('Dwie piłki!')}</b>
+        <span class="mh-multi-sec" data-mh="multi-sec" aria-label="${t('Sekundy do końca')}">0</span>
+        <span class="mh-multi-bar"><i data-mh="multi-bar"></i></span>
+      </div>`;
     document.body.appendChild(layer);
     this.layer = layer;
     this.el = {};
@@ -94,6 +102,18 @@ export class MayhemHud {
       });
     }
     this._set('ready', live && state.phase === 'playing' && m.meter[myTeam] >= 1, (on) => this.el.ready.classList.toggle('is-on', on));
+    // DWIE PIŁKI: the seconds the second ball has left, and its bar burning down
+    const xb = live ? m.extraBall : null;
+    this._set('multi', Boolean(xb), (on) => this.el.multi.classList.toggle('is-on', on));
+    if (xb) {
+      this._set('multi-sec', Math.max(0, Math.ceil(xb.left)), (v) => {
+        this.el['multi-sec'].textContent = String(v);
+        this.el.multi.classList.toggle('is-low', v <= 3);
+      });
+      this._set('multi-bar', Math.round((Math.max(0, xb.left) / (xb.total || 14)) * 200) / 2, (v) => {
+        this.el['multi-bar'].style.width = `${v}%`;
+      });
+    }
   }
 
   /** The engine's events: a wall that takes a hit shakes. */

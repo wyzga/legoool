@@ -180,6 +180,8 @@ export default {
   'Rywale naprawili swój mur': 'The rivals repaired their wall',
   'Skrzynka: tarcza! Bramkarz zamyka bramkę': 'Crate: shield! Your keeper shuts the goal',
   'Skrzynka: magnes! Piłka trzyma się nogi': 'Crate: magnet! The ball sticks to your foot',
+  'Skrzynka: dwie piłki! Druga spada z dachu': 'Crate: multiball! A second ball drops from the roof',
+  'Dwie piłki! Druga spada z dachu': 'Multiball! A second ball drops from the roof',
   'Bramkarz rywali ma tarczę!': 'The rivals’ keeper has a shield!',
   'Rywale mają magnes!': 'The rivals have a magnet!',
   'Tarcza obroniła i pękła': 'The shield saved it and broke',

@@ -50,6 +50,17 @@ export const LIGHT_SHOW = {
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 
+/**
+ * The goal show's strength t seconds after its burst (0 outside it): it comes up in a third of a second and
+ * dies away over its last 1.8 s. The beams and the stands' colour bands follow it, and so do the VIP boxes
+ * (skyboxes.js ŻYWE LOŻE, fed by world.js), also on the devices that have no light show.
+ */
+export function goalShowEnvelope(t) {
+  const L = LIGHT_SHOW;
+  if (!(t >= 0 && t < L.GOAL_SEC)) return 0;
+  return THREE.MathUtils.smoothstep(t, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(t, L.GOAL_SEC - 1.8, L.GOAL_SEC));
+}
+
 function beamMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -253,6 +264,11 @@ export class LightShow {
     for (const b of this.beams) b.color.setHex(order[b.i % 3]);
   }
 
+  /** Seconds since the last goal show burst (negative during the blackout beat before it; huge when none). */
+  goalTime() {
+    return this.time - this._goalAt;
+  }
+
   setEnabled(on) {
     this.enabled = Boolean(on);
     if (!this.enabled) this._quiet();
@@ -333,7 +349,7 @@ export class LightShow {
     this.time += dt;
     const t = this.time - this._goalAt;
     const show = t >= 0 && t < L.GOAL_SEC;
-    const env = show ? THREE.MathUtils.smoothstep(t, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(t, L.GOAL_SEC - 1.8, L.GOAL_SEC)) : 0;
+    const env = goalShowEnvelope(t);
     const dark = L.DAY_K + (1 - L.DAY_K) * THREE.MathUtils.clamp(night, 0, 1);
 
     // --- beams

@@ -25,6 +25,7 @@ import { DayLight } from './dayLight.js';
 import { StadiumPyro } from './pyroFx.js';
 import { LightShow } from './lightShow.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
+import { vipBoxMood } from './vipBoxMood.js';
 import { PlayCues } from './playCues.js';
 import { BallContactDirector, VolleyRing } from './ballContact.js';
 import { BodyLanguage } from './bodyLanguage.js';
@@ -131,6 +132,8 @@ export class LegoNightWorld {
           getStadium: () => this.stadium,
         });
     if (this.lightShow) this.scene.add(this.lightShow.group);
+    // ŻYWE LOŻE (skyboxes.js): the VIP boxes' clock, the last Wisła / rival goal on it (_syncSuites)
+    this._vip = { clock: 0, goalAt: -1e9, rivalAt: -1e9, excite: 0, low: LOW_END };
     this._kickoffSmoke = 'idle'; // 'idle' -> 'armed' (1st-half kickoff) -> 'done' (first kick of the match)
 
     this.matchGroup = new THREE.Group();
@@ -273,6 +276,8 @@ export class LegoNightWorld {
     this.ballContact.reset();
     this.pyro.reset();
     this.lightShow?.reset();
+    this._vip.goalAt = -1e9;
+    this._vip.rivalAt = -1e9;
     this.refSpray?.clear();
     this._kickoffSmoke = 'idle';
 
@@ -631,6 +636,7 @@ export class LegoNightWorld {
       phase: this.draftMode ? null : matchState?.phase,
       night: this.dayLight?.day ? this.dayLight.lampK : 1,
     });
+    this._syncSuites(step);
     this._applyBlackout(); // (after the light show: it sets the beams every frame)
     this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
@@ -794,12 +800,37 @@ export class LegoNightWorld {
     // a Wisła goal (every goal in the friendly, only ours in Twierdza): CO2 cannons behind that goal
     if (!silent) this.pyro.co2Jets(pos.x);
     this.cameraController.triggerGoalFocus(pos);
+    // ŻYWE LOŻE: the VIP boxes go up with a Wisła goal, sink with the rivals' (_syncSuites)
+    if (silent) this._vip.rivalAt = this._vip.clock;
+    else this._vip.goalAt = this._vip.clock; // (with the light show on, its own clock is used: the burst after the dip)
     if (silent) return;
     // the light show (strong devices): at night the floodlights sag for a split second first, and the lens
     // flash lands with the burst (lightShow.js PRZYGASZENIE); elsewhere the flash comes at once
     const flash = () => this.postfx?.pulse('goal');
     if (this.lightShow) this.lightShow.goal(team, { night: this.dayLight?.day ? this.dayLight.lampK ?? 0 : 1, onBurst: flash });
     else flash();
+  }
+
+  /**
+   * ŻYWE LOŻE (skyboxes.js): the VIP boxes' uniforms, every frame (vipBoxMood.js). uGoalPulse follows the
+   * light show's goal envelope (its own clock where there is no light show), uTension is the stands'
+   * excitement, or minus the slump of the silence after a rival goal (rivalGoalSilence.js).
+   * LOW_END (perfTier.js) and after the automatic step down: uVipDetail 0 (no sway, flicker or sparks).
+   */
+  _syncSuites(step) {
+    const u = this.stadium?.suites?.glass?.uniforms;
+    if (!u?.uGoalPulse) return;
+    const v = this._vip;
+    v.clock += step;
+    u.uTime.value = v.clock;
+    const ls = this.lightShow?.enabled ? this.lightShow : null;
+    const crowd = this.stadium.crowd;
+    const excite = crowd?.excitementTimer > 0 ? Math.min(1, crowd.excitementTimer / 0.6) : 0;
+    v.excite += (excite - v.excite) * (1 - Math.exp(-4 * step));
+    const mood = vipBoxMood({ goalT: ls ? ls.goalTime() : v.clock - v.goalAt, rivalT: v.clock - v.rivalAt, excite: v.excite });
+    u.uGoalPulse.value = mood.pulse;
+    u.uTension.value = mood.tension;
+    u.uVipDetail.value = v.low ? 0 : 1;
   }
 
   /**
@@ -1156,6 +1187,7 @@ export class LegoNightWorld {
   _applyRuntimeLowEnd(quality, stage = 0, remembered = false) {
     const notes = [];
     this.ballVisual?.setRichTrail(false); // (a strong device's extra: the plain streak from here on)
+    this._vip.low = true; // ŻYWE LOŻE: the boxes' guests sit still, no flicker or sparks
     if (this.lightShow?.enabled) {
       this.lightShow.setEnabled(false); // (a strong device's extra)
       notes.push('light show off');
