@@ -5,7 +5,7 @@ import './ui/styles.css';
 import { LegoNightWorld } from './scene/world.js';
 import { MatchEngine } from './game/matchEngine.js';
 import { MatchAudio } from './game/audio.js';
-import { MenuMusic, TRAINING_MUSIC_VOLUME } from './game/menuMusic.js';
+import { MenuMusic, TRAINING_MUSIC_VOLUME, MAYHEM_MUSIC } from './game/menuMusic.js';
 import { announceGoal } from './game/announcer.js';
 import { pickAutoSquads, VERSUS_DIFFICULTY } from './game/constants.js';
 import { SideSelect } from './ui/sideSelect.js';
@@ -171,6 +171,8 @@ async function bootstrap() {
   let engine = null;
   let audio = null;
   let menuMusic = null; // squad-selection music (start menu + draft + stadium peek), fades out for the intro
+  let mayhemMusic = null; // ROZWAŁKA's match music (mayhem_music.mp3), from the kick-off to the final whistle
+  let mayhemMusicLevel = 0; // what it was last told: 0 off, else its volume
   let startScreen = null;
   let draftScreen = null;
   let matchHud = null;
@@ -1185,7 +1187,20 @@ async function bootstrap() {
       // a light drizzle: part of the way to the rain's look (the rules are the rain's: a slick pitch, slips.js)
       if (on) world?.weather?.blend?.('clear', 'rain', 0.55);
       audio?.setStorm?.(on); // distant thunder in the background all match long (storm1 / storm2.mp3; the rain is weatherAmbience's)
+      if (on) mayhemMusic?.load(); // (it starts with the match: syncMayhemMusic in the loop)
+      else syncMayhemMusic(null);
       document.body.classList.toggle('is-mayhem', on);
+    };
+
+    // ROZWAŁKA's music follows the match: off during its intro film and after the final whistle (the whistle and
+    // the stands have the end to themselves), quiet while paused and in the break, else at its level.
+    const syncMayhemMusic = (state) => {
+      const playing = Boolean(state?.mayhem) && state.phase !== 'fulltime' && state.phase !== 'idle' && !mayhemIntro?.active;
+      const level = !playing ? 0 : state.paused || state.phase === 'halftime' ? MAYHEM_MUSIC.quiet : MAYHEM_MUSIC.volume;
+      if (level === mayhemMusicLevel) return;
+      mayhemMusicLevel = level;
+      if (level) mayhemMusic?.start({ volume: level });
+      else mayhemMusic?.stop(state?.phase === 'fulltime' ? 2.5 : 1.2);
     };
 
     // picked = the Rozwałka draft's config (its four a side + level, DraftScreen.setMayhemMode); none = auto squads
@@ -2912,11 +2927,12 @@ async function bootstrap() {
 
     // Draft music: scheduled now, audible once the first gesture unlocks the AudioContext
     menuMusic = new MenuMusic({ audio });
+    mayhemMusic = new MenuMusic({ audio, ...MAYHEM_MUSIC });
     menuMusic.start();
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio };
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic };
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests
@@ -3261,6 +3277,7 @@ async function bootstrap() {
         if (state.mayhem) {
           mayhemFx?.update(state, fxDt);
           mayhemHud?.update(state, 'red');
+          syncMayhemMusic(state);
         }
         if (solo) {
           superShot?.update(state, fxDt);
@@ -3363,6 +3380,7 @@ async function bootstrap() {
       window.removeEventListener('keydown', onMuteKey);
       engine?.dispose?.();
       menuMusic?.dispose?.();
+      mayhemMusic?.dispose?.();
       audio?.dispose?.();
       world?.dispose?.();
       draftScreen?.dispose?.();

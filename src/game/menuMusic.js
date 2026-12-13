@@ -4,27 +4,34 @@
 //
 // start() is safe before the first user gesture: the source is scheduled on the (suspended)
 // AudioContext and simply begins when MatchAudio.unlock() resumes it. stop() fades out.
+//
+// The same player runs ROZWAŁKA's match music (main.js: new MenuMusic({ audio, file, cues, volume })):
+// mayhem_music.mp3 / .json, cut from a Google Lyria take by scripts/build_mayhem_music.mjs.
 
 const MUSIC_FILE = 'menu_music.mp3';
 const CUES_FILE = 'menu_music.json';
 const MUSIC_VOLUME = 0.8;
+export const MAYHEM_MUSIC = Object.freeze({ file: 'mayhem_music.mp3', cues: 'mayhem_music.json', volume: 0.32, quiet: 0.13 }); // quiet: paused / the break
 export const TRAINING_MUSIC_VOLUME = 0.2; // TRENING: the same music, quietly under the drill
 const FADE_IN_SEC = 1.5;
 const FADE_OUT_SEC = 1.2;
 
 export class MenuMusic {
-  /** @param {{ audio: import('./audio.js').MatchAudio }} opts */
-  constructor({ audio } = {}) {
+  /** @param {{ audio: import('./audio.js').MatchAudio, file?: string, cues?: string, volume?: number }} opts */
+  constructor({ audio, file = MUSIC_FILE, cues = CUES_FILE, volume = MUSIC_VOLUME } = {}) {
     this.audio = audio;
+    this.file = file;
+    this.cues = cues;
+    this.baseVolume = volume;
     this.basePath = (audio?.basePath || `${import.meta.env.BASE_URL}assets/audio`).replace(/\/+$/, '');
     this.buffer = null;
     this.loop = null; // { loopStart, loopEnd } seconds
     this.loadingPromise = null;
     this.wanted = false;
-    this.volume = MUSIC_VOLUME;
+    this.volume = volume;
     this.current = null; // { src, gain }
     this.disposed = false;
-    if (import.meta.env?.DEV && typeof window !== 'undefined') window.__menuMusic = this;
+    if (import.meta.env?.DEV && typeof window !== 'undefined' && file === MUSIC_FILE) window.__menuMusic = this;
   }
 
   load() {
@@ -34,8 +41,8 @@ export class MenuMusic {
       if (!ctx || typeof fetch !== 'function') return;
       try {
         const [res, cues] = await Promise.all([
-          fetch(`${this.basePath}/${MUSIC_FILE}`),
-          fetch(`${this.basePath}/${CUES_FILE}`)
+          fetch(`${this.basePath}/${this.file}`),
+          fetch(`${this.basePath}/${this.cues}`)
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
         ]);
@@ -61,7 +68,7 @@ export class MenuMusic {
    * Fade the menu music in (restarts from the top unless it is already playing). volume: its level (the
    * training ground plays it quietly); a playing track glides to it.
    */
-  start({ volume = MUSIC_VOLUME } = {}) {
+  start({ volume = this.baseVolume } = {}) {
     if (this.disposed) return;
     this.wanted = true;
     this.volume = volume;

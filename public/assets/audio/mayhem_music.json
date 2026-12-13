@@ -1,0 +1,7 @@
+{
+  "source": "Google Lyria 3.5 (lyria-3.5, Gemini API generateContent); the loop cut by scripts/build_mayhem_music.mjs",
+  "bpm": 120,
+  "loopStart": 46.064,
+  "loopEnd": 108.064,
+  "note": "Web Audio loop points in seconds. 0-46.064 s plays once (the build-up and the first phrases), then 31 bars loop. The last 60 ms before loopEnd are the audio before loopStart, and the file goes on for 1.5 s after loopEnd with what follows loopStart."
+}
