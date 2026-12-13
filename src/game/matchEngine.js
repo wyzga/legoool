@@ -4340,9 +4340,10 @@ export class MatchEngine {
       passSweets: { red: this._throughCharge.red.sweet, blue: this._throughCharge.blue.sweet },
       scorers: this.scorers.map((s) => ({ ...s })),
       cards: this.cards.map((c) => ({ ...c })), // bookings: { team, playerId, player, card, secondYellow, minute }
+      // (ROZWAŁKA: the two a side who sit out its 4 na 4 wait in sentOff, but no one is sent off; no red cards on the scorebug)
       sentOffCount: {
-        red: this.sentOff.filter((p) => p.team === 'red').length,
-        blue: this.sentOff.filter((p) => p.team === 'blue').length,
+        red: this.sentOff.filter((p) => p.team === 'red' && !p.benched).length,
+        blue: this.sentOff.filter((p) => p.team === 'blue' && !p.benched).length,
       },
       stats: this._cloneStats(),
       lastGoal: this.lastGoal ? { ...this.lastGoal, pos: { ...this.lastGoal.pos }, score: { ...this.lastGoal.score } } : null,

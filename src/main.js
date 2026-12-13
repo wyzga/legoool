@@ -1188,15 +1188,17 @@ async function bootstrap() {
       document.body.classList.toggle('is-mayhem', on);
     };
 
-    const startMayhem = () => {
-      const squads = pickAutoSquads(roster);
+    // picked = the Rozwałka draft's config (its four a side + level, DraftScreen.setMayhemMode); none = auto squads
+    const startMayhem = (picked = null) => {
+      const squads = picked?.redSquad && picked?.blueSquad ? { red: picked.redSquad, blue: picked.blueSquad } : pickAutoSquads(roster);
       const settings = draftScreen?.getSettings?.() || {};
       const config = {
         mode: 'friendly',
         mayhem: true,
         redSquad: squads.red,
         blueSquad: squads.blue,
-        difficulty: settings.difficulty || 'normal',
+        captains: picked?.captains || null,
+        difficulty: picked?.difficulty || settings.difficulty || 'normal',
         halfDurationSec: 120,
         goldenGoal: true,
         shootout: false,
@@ -1213,6 +1215,9 @@ async function bootstrap() {
       audio?.unlock?.();
       applyWeather(config);
       menuMusic?.stop();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      startScreen?.hide();
+      draftScreen?.hide();
       beginMatch(config);
       const hint = () => appMode === 'match' && engine?.mayhem && matchHud?.showToast(t('Rozwałka: bez zasad, bez sędziego. Rozbij mur w bramce!'), 3200);
       // its own film first (SMOCZYCA, the faces); the hint once it is over
@@ -1675,6 +1680,17 @@ async function bootstrap() {
       appMode = 'draft';
     };
 
+    // ROZWAŁKA: its own squad pick first (four a side), then startMayhem (requestMatchStart, mode 'mayhem')
+    const openMayhemDraft = () => {
+      startScreen?.hide();
+      fortressScreen?.hide();
+      draftScreen.setMayhemMode();
+      clearOpponentClub();
+      draftScreen.fortressBadge = fortressBadge();
+      draftScreen.show();
+      appMode = 'draft';
+    };
+
     const showFortress = (view = 'hub', opts = {}) => {
       fortressRun.ensureRun();
       const club = fortressRun.currentClub();
@@ -1882,6 +1898,10 @@ async function bootstrap() {
     });
     let pendingVersusConfig = null;
     function requestMatchStart(config) {
+      if (config?.mode === 'mayhem') {
+        startMayhem(config);
+        return;
+      }
       if (config?.players > 1 && config.mode !== 'fortress') {
         pendingVersusConfig = config;
         appMode = 'side_select'; // the overlay reads every pad itself; the menus stay quiet meanwhile
@@ -1915,7 +1935,7 @@ async function bootstrap() {
       onFriendly: openFriendlyDraft,
       onFortress: () => showFortress('hub'),
       onTraining: () => startTraining(),
-      onMayhem: () => startMayhem(),
+      onMayhem: () => openMayhemDraft(),
       onComeback: () => openComebackPicker(),
       // STREFA: a phone that was in the Strefa this evening goes back there (net/venueDevice.js savedStrefa)
       onOnline: () => {

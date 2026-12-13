@@ -370,6 +370,7 @@ export function beginMayhem(engine) {
   engine.sentOff = all.filter((p) => !keep(p));
   for (const p of engine.sentOff) {
     p.sentOff = true;
+    p.benched = true; // sits out, not sent off (no red card on the scorebug: matchEngine sentOffCount)
     p.offPitch = true;
     p.hasBall = false;
     p.pos.x = 0;

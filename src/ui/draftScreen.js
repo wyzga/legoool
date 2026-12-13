@@ -22,6 +22,11 @@ import { TRAITS, traitOf } from '../game/traits.js';
 import { getLiveMinifigs, mountLiveMinifig } from './liveMinifig.js';
 import { t, tl, isEn } from '../i18n.js';
 import { captainSlot } from '../game/captain.js';
+import { MAYHEM } from '../game/mayhem.js';
+
+// ROZWAŁKA plays 4 na 4: only these slots of the six take the field (game/mayhem.js; the rest sit it out)
+const MAYHEM_SLOTS = MAYHEM.SLOTS;
+const MAYHEM_ROLES = SLOT_ROLES.filter((r) => MAYHEM_SLOTS.includes(r.index));
 
 const DIFFICULTIES = [
   { key: 'easy', label: t('Łatwy') },
@@ -67,6 +72,9 @@ export class DraftScreen {
     // Wisła is picked, the right bench shows the visiting club; see setFortressMode)
     this.mode = 'friendly';
     this.fortress = null; // { club, matchNo, total }
+    // ROZWAŁKA (setMayhemMode): the friendly squads, but only the keeper and three outfield players a side
+    // are picked; its rules fix the halves, the weather, the time of day and a draw (golden goal)
+    this.mayhem = false;
     this.onOpenFortress = onOpenFortress;
     this.onFortressBack = onFortressBack;
     this.onBackToMenu = onBackToMenu;
@@ -169,6 +177,7 @@ export class DraftScreen {
       this._friendlySquads = { red: this.squads.red.slice(), blue: this.squads.blue.slice() };
     }
     this.mode = 'fortress';
+    this.mayhem = false;
     this.fortress = { club, matchNo, total };
     const red = this._fortressRed && this._fortressRed.filter(Boolean).length ? this._fortressRed : this._strongestSix();
     this.squads = { red: red.slice(0, 6), blue: club.squad.slice(0, 6) };
@@ -179,6 +188,8 @@ export class DraftScreen {
   }
 
   setFriendlyMode() {
+    if (this.mayhem) this._restoreBenched();
+    this.mayhem = false;
     if (this.mode !== 'fortress') return;
     this._fortressRed = this.squads.red.slice();
     this.mode = 'friendly';
@@ -192,6 +203,57 @@ export class DraftScreen {
 
   get isFortress() {
     return this.mode === 'fortress';
+  }
+
+  /** ROZWAŁKA: the friendly squads (both sides), four a side (MAYHEM_SLOTS). */
+  setMayhemMode() {
+    this.setFriendlyMode();
+    this.mayhem = true;
+    this._dropBenched(true);
+  }
+
+  /** ROZWAŁKA: the slots that sit out stay empty while picking (no player looks taken who isn't shown);
+   *  remember = keep the friendly six's two to give back on leaving (setFriendlyMode). */
+  _dropBenched(remember = false) {
+    if (!this.mayhem) return;
+    if (remember) this._benchedFriendly = { red: this.squads.red.slice(), blue: this.squads.blue.slice() };
+    for (const team of ['red', 'blue']) for (let i = 0; i < 6; i++) if (!MAYHEM_SLOTS.includes(i)) this.squads[team][i] = null;
+  }
+
+  _restoreBenched() {
+    const saved = this._benchedFriendly;
+    this._benchedFriendly = null;
+    for (const team of ['red', 'blue']) {
+      for (let i = 0; i < 6; i++) {
+        if (MAYHEM_SLOTS.includes(i)) continue;
+        const p = saved?.[team]?.[i];
+        this.squads[team][i] = p && !this._findAssignedInfo(getPlayerKey(p)) ? p : null;
+      }
+    }
+    this._fillBenched(); // (one picked meanwhile for the four: a free outfielder from the roster instead)
+  }
+
+  /** The slots that take the field: all six, or ROZWAŁKA's four. */
+  get _slots() {
+    return this.mayhem ? MAYHEM_SLOTS : [0, 1, 2, 3, 4, 5];
+  }
+
+  get _need() {
+    return this._slots.length;
+  }
+
+  /** ROZWAŁKA: the two slots that sit out filled too (the engine lines up six; they stay off the pitch). */
+  _fillBenched() {
+    const used = new Set();
+    for (const team of ['red', 'blue']) for (const p of this.squads[team]) if (p) used.add(getPlayerKey(p));
+    const pool = this.roster.filter((p) => !used.has(getPlayerKey(p)) && !isGoalkeeperPlayer(p));
+    for (const team of ['red', 'blue']) {
+      for (let i = 1; i < 6; i++) {
+        if (this.squads[team][i] || MAYHEM_SLOTS.includes(i)) continue;
+        const p = pool.shift();
+        if (p) this.squads[team][i] = p;
+      }
+    }
   }
 
   /** Strongest Wisła six by position: best keeper, 2 defenders, 2 midfielders, 1 forward. */
@@ -227,6 +289,7 @@ export class DraftScreen {
       pair = pickRandomBalancedSquads(this.roster);
     }
     this.squads = pair;
+    this._dropBenched();
     if (showNotice) {
       this._setNotice(t('Auto-skład: oba zespoły zbalansowane pod względem pozycji.'), 'ready');
     }
@@ -239,6 +302,7 @@ export class DraftScreen {
       return;
     }
     this.squads = pickRandomBalancedSquads(this.roster);
+    this._dropBenched();
     this._setNotice(t('Wylosowano nowe składy.'), 'ready');
   }
 
@@ -252,7 +316,7 @@ export class DraftScreen {
       red: Array(6).fill(null),
       blue: Array(6).fill(null),
     };
-    this._setNotice(t('Składy wyczyszczone. Dobierz po sześciu zawodników.'), 'warn');
+    this._setNotice(this.mayhem ? t('Składy wyczyszczone. Dobierz po czterech zawodników.') : t('Składy wyczyszczone. Dobierz po sześciu zawodników.'), 'warn');
   }
 
   _setNotice(text, tone = '') {
@@ -302,11 +366,11 @@ export class DraftScreen {
       if (list[0] === null) {
         targetSlot = 0;
       } else {
-        targetSlot = list.findIndex((p) => p === null);
+        targetSlot = this._slots.find((i) => list[i] === null) ?? -1;
       }
     } else {
-      for (let i = 1; i < 6; i++) {
-        if (list[i] === null) {
+      for (const i of this._slots) {
+        if (i >= 1 && list[i] === null) {
           targetSlot = i;
           break;
         }
@@ -427,8 +491,9 @@ export class DraftScreen {
   }
 
   _emitStart() {
+    if (this.mayhem) this._fillBenched();
     this.onStartMatch?.({
-      mode: this.mode,
+      mode: this.mayhem ? 'mayhem' : this.mode,
       redSquad: this.squads.red.slice(0, 6),
       blueSquad: this.squads.blue.slice(0, 6),
       difficulty: this.difficulty,
@@ -436,14 +501,15 @@ export class DraftScreen {
       weatherChoice: this.weatherChoice,
       daytime: this.daytime,
       shootout: this.drawRule === 'pens',
-      players: this.isFortress ? 1 : this.players,
+      players: this.isFortress || this.mayhem ? 1 : this.players,
       captains: this.getCaptains(),
     });
   }
 
   /** OPASKA KAPITANA: the slot (1..5) with the armband in a team's six (captain.js picks when none is chosen). */
   _captainSlot(team) {
-    const list = this.squads[team] || [];
+    // (ROZWAŁKA: only the four on the pitch can wear it)
+    const list = (this.squads[team] || []).map((p, i) => (this._slots.includes(i) ? p : null));
     const key = this.captainKey?.[team];
     const chosen = key ? list.findIndex((p) => p && getPlayerKey(p) === key) : -1;
     return captainSlot(list, chosen);
@@ -535,7 +601,7 @@ export class DraftScreen {
     if (nav.cancel) {
       const list = this.squads[this.activeTeam];
       for (let i = 5; i >= 0; i--) {
-        if (list[i]) {
+        if (list[i] && this._slots.includes(i)) {
           this._removeFromSlot(this.activeTeam, i);
           return;
         }
@@ -583,9 +649,11 @@ export class DraftScreen {
   }
 
   _getCounts() {
-    const redCount = this.squads.red.filter(Boolean).length;
-    const blueCount = this.squads.blue.filter(Boolean).length;
-    return { redCount, blueCount, isReady: redCount === 6 && blueCount === 6 };
+    const n = (team) => this._slots.filter((i) => this.squads[team][i]).length;
+    const redCount = n('red');
+    const blueCount = n('blue');
+    const need = this._need;
+    return { redCount, blueCount, isReady: redCount === need && blueCount === need };
   }
 
   _handleClick(event) {
@@ -735,7 +803,14 @@ export class DraftScreen {
     if (action === 'start-match') {
       const { isReady } = this._getCounts();
       if (!isReady) {
-        this._setNotice(this.isFortress ? t('Wisła potrzebuje sześciu zawodników.') : t('Każda drużyna potrzebuje sześciu zawodników.'), 'warn');
+        this._setNotice(
+          this.isFortress
+            ? t('Wisła potrzebuje sześciu zawodników.')
+            : this.mayhem
+              ? t('Każda drużyna potrzebuje czterech zawodników.')
+              : t('Każda drużyna potrzebuje sześciu zawodników.'),
+          'warn'
+        );
         this._updateFooterStatus();
         return;
       }
@@ -771,13 +846,17 @@ export class DraftScreen {
     } else if (this.isFortress) {
       text = t('Brakuje: Wiśle {n}. Dobierz z kadry albo użyj Auto-składu.', { n: 6 - redCount });
       tone = 'warn';
+    } else if (isReady && this.mayhem) {
+      text = t('Rozwałka: 4 na 4, bramkarz i trzech w polu. Kliknij zawodnika w składzie, żeby go zdjąć.');
+      tone = 'ready';
     } else if (isReady) {
       text = t('Składy gotowe. Kliknij zawodnika w składzie, żeby go zdjąć.');
       tone = 'ready';
     } else {
       const parts = [];
-      if (redCount < 6) parts.push(t('Czerwonym {n}', { n: 6 - redCount }));
-      if (blueCount < 6) parts.push(t('Niebieskim {n}', { n: 6 - blueCount }));
+      const need = this._need;
+      if (redCount < need) parts.push(t('Czerwonym {n}', { n: need - redCount }));
+      if (blueCount < need) parts.push(t('Niebieskim {n}', { n: need - blueCount }));
       text = t('Brakuje: {list}. Dobierz z kadry albo użyj Auto-składu.', { list: parts.join(', ') });
       tone = 'warn';
     }
@@ -794,7 +873,7 @@ export class DraftScreen {
     const isRed = team === 'red';
     const isActive = this.activeTeam === team;
     const list = this.squads[team];
-    const filled = list.filter(Boolean);
+    const filled = this._slots.map((i) => list[i]).filter(Boolean);
     const count = filled.length;
     const avgOvr = count
       ? Math.round(filled.reduce((sum, p) => sum + getOverallRating(p), 0) / count)
@@ -804,7 +883,7 @@ export class DraftScreen {
     const roleLabel = this.isFortress ? (visitors ? t('Goście') : t('Ty')) : this.players > 1 ? (this.players > 2 ? t('Gracze') : t('Gracz')) : TEAM_ROLE[team];
 
     const capSlot = this._captainSlot(team);
-    const slotsHtml = SLOT_ROLES.map((role) => {
+    const slotsHtml = (this.mayhem ? MAYHEM_ROLES : SLOT_ROLES).map((role) => {
       const player = list[role.index];
       // OPASKA KAPITANA: a C on each outfielder (lit: the captain); the visitors' captain only shows it
       const canCap = Boolean(player) && role.index >= 1 && !isGoalkeeperPlayer(player);
@@ -888,7 +967,7 @@ export class DraftScreen {
             ${this.isFortress ? '' : `<span class="pad-only">${this._pad(isRed ? 'lb' : 'rb')}</span>`}
           </div>
           <div class="bench-meta">
-            <span class="bench-count ${count === 6 ? 'is-full' : ''}"><b>${count}</b>/6</span>
+            <span class="bench-count ${count === this._need ? 'is-full' : ''}"><b>${count}</b>/${this._need}</span>
             ${avgOvr != null ? `<span class="bench-ovr">${t('śr.')} <b data-avg-team="${team}" data-avg="${avgOvr}">${avgOvr}</b></span>` : ''}
           </div>
         </header>
@@ -1045,17 +1124,17 @@ export class DraftScreen {
     const halfHtml = segButtons(HALF_DURATIONS, 'set-half', (h) => this.halfDurationSec === h.sec, (h) => h.sec);
     // a level friendly: penalty shootout or a draw (one toggle in the footer, beside the start button)
     const pensOn = this.drawRule === 'pens';
-    const two = !this.isFortress && this.players > 1;
+    const two = !this.isFortress && !this.mayhem && this.players > 1;
     const four = two && this.players > 2;
     const playersTitle = four
       ? t('Mecz we czworo: 2 na 2, dwóch graczy w każdej drużynie (kliknij: gra z komputerem)')
       : two
         ? t('Mecz we dwóch: pad na pad albo telefon na telefon (kliknij: mecz we czworo)')
         : t('Gra z komputerem (kliknij: mecz we dwóch)');
-    const playersHtml = this.isFortress
+    const playersHtml = this.isFortress || this.mayhem
       ? ''
       : `<button type="button" class="fortress-entry-btn draft-players-btn ${two ? 'is-two' : ''}" data-action="set-players" aria-pressed="${two}" title="${playersTitle}">${icon('pad')}<span>${four ? t('4 graczy') : two ? t('2 graczy') : t('1 gracz')}</span><span class="pad-only">${this._pad('back')}</span></button>`;
-    const drawHtml = this.isFortress
+    const drawHtml = this.isFortress || this.mayhem
       ? ''
       : `<button type="button" class="fortress-entry-btn draft-pens-btn ${pensOn ? 'is-on' : ''}" data-action="set-draw" data-value="${pensOn ? 'draw' : 'pens'}" aria-pressed="${pensOn}" title="${pensOn ? t('Remis rozstrzygną rzuty karne (kliknij: remis zostaje)') : t('Remis zostaje remisem (kliknij: rzuty karne)')}"><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pensOn ? '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>' : '<path d="M5 10h10"/>'}</svg><span>${pensOn ? t('Remis: karne') : t('Remis: bez karnych')}</span></button>`;
     const weatherHtml = WEATHER_OPTIONS.map((w) => {
@@ -1098,7 +1177,7 @@ export class DraftScreen {
         <div class="wordmark" aria-label="Hej Wisła GOOOL!">
           <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
         </div>
-        <h1 class="draft-heading">${this.isFortress ? t('Twierdza · mecz {n}/{total}', { n: this.fortress.matchNo, total: this.fortress.total }) : t('Wiślacki mecz')}</h1>
+        <h1 class="draft-heading">${this.isFortress ? t('Twierdza · mecz {n}/{total}', { n: this.fortress.matchNo, total: this.fortress.total }) : this.mayhem ? t('Rozwałka') : t('Wiślacki mecz')}</h1>
 
         <div class="draft-settings">
           ${
@@ -1109,7 +1188,10 @@ export class DraftScreen {
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-level">${difficultyHtml}</div>
           </div>`
           }
-          <div class="setting-group">
+          ${
+            this.mayhem
+              ? '' // ROZWAŁKA: 2 × 2 min, golden goal, always a drizzly night (main.js startMayhem)
+              : `<div class="setting-group">
             <span class="setting-label" id="draft-lbl-half">${t('Połowa')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-half">${halfHtml}</div>
           </div>
@@ -1120,7 +1202,8 @@ export class DraftScreen {
           <div class="setting-group">
             <span class="setting-label" id="draft-lbl-daytime">${t('Pora')}</span>
             <div class="pill-group" role="group" aria-labelledby="draft-lbl-daytime">${daytimeHtml}</div>
-          </div>
+          </div>`
+          }
           <button
             type="button"
             class="draft-sound-btn ${this.muted ? 'is-muted' : ''}"
@@ -1204,7 +1287,7 @@ export class DraftScreen {
           data-action="start-match"
           ${isReady ? '' : 'disabled'}
         >
-          <span>${this.isFortress ? t('Graj mecz') : t('Rozpocznij mecz')}</span>${pg('start')}
+          <span>${this.isFortress ? t('Graj mecz') : this.mayhem ? t('Rozpocznij rozwałkę') : t('Rozpocznij mecz')}</span>${pg('start')}
         </button>
       </footer>
     `;
