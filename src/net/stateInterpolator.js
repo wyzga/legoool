@@ -13,6 +13,47 @@ function lerpAngle(a, b, t) {
   return a + d * t;
 }
 
+/** A wall off the wire ('1' / '0' a brick, server/room.js compactMayhem) as the bricks the scene reads. */
+const bricksOf = (w) => (typeof w === 'string' ? Uint8Array.from(w, (c) => (c === '1' ? 1 : 0)) : w);
+
+/**
+ * ROZWAŁKA's state between two snapshots: what moves or runs on a clock is drawn in between (the second ball,
+ * the tornado, SMOCZYCA's entry, a falling crate, the ground's timers); the rest is the newer snapshot's.
+ */
+function lerpMayhem(ma, mb, a) {
+  if (!mb) return ma || null;
+  if (!ma) return mb;
+  const out = { ...mb };
+  const byId = (la, lb, keys) =>
+    (lb || []).map((o) => {
+      const p = la?.find((q) => q.id === o.id);
+      if (!p) return o;
+      const r = { ...o };
+      for (const k of keys) if (typeof p[k] === 'number' && typeof o[k] === 'number') r[k] = lerp(p[k], o[k], a);
+      return r;
+    });
+  out.crates = byId(ma.crates, mb.crates, ['age']);
+  out.zones = byId(ma.zones, mb.zones, ['age', 'left']);
+  out.rubble = byId(ma.rubble, mb.rubble, ['age', 'left']);
+  const xa = ma.extraBall;
+  const xb = mb.extraBall;
+  if (xa && xb && xa.id === xb.id) {
+    out.extraBall = { ...xb, pos: { x: lerp(xa.pos.x, xb.pos.x, a), y: lerp(xa.pos.y, xb.pos.y, a), z: lerp(xa.pos.z, xb.pos.z, a) } };
+  }
+  const ta = ma.tornado;
+  const tb = mb.tornado;
+  if (ta && tb && ta.id === tb.id) {
+    out.tornado = { ...tb, x: lerp(ta.x, tb.x, a), z: lerp(ta.z, tb.z, a), t: ta.phase === tb.phase ? lerp(ta.t, tb.t, a) : tb.t };
+  }
+  const da = ma.dragon;
+  const db = mb.dragon;
+  if (da && db && da.id === db.id && da.phase === db.phase) {
+    out.dragon = { ...db, t: lerp(da.t, db.t, a), x: lerp(da.x, db.x, a), z: lerp(da.z, db.z, a), yaw: lerpAngle(da.yaw, db.yaw, a) };
+  }
+  if (ma.quake && mb.quake && ma.quake.phase === mb.quake.phase) out.quake = { ...mb.quake, t: lerp(ma.quake.t, mb.quake.t, a) };
+  return out;
+}
+
 export class StateInterpolator {
   constructor() {
     this.buffer = []; // [{ recvMs, state }]
@@ -30,6 +71,9 @@ export class StateInterpolator {
 
   push(state, recvMs = performance.now()) {
     if (!state) return;
+    // ROZWAŁKA: the walls arrive as strings
+    const mw = state.mayhem?.walls;
+    if (mw && typeof mw.red === 'string') state.mayhem.walls = { red: bricksOf(mw.red), blue: bricksOf(mw.blue) };
     // Detect hard reset / teleport (kickoff, goal, halftime) and flush old interpolation buffer
     const prev = this.buffer.length ? this.buffer[this.buffer.length - 1].state : null;
     if (prev && (prev.phase !== state.phase || prev.half !== state.half)) {
@@ -128,6 +172,7 @@ export class StateInterpolator {
       shotSweet: src.shotSweets?.[myTeam] ?? null, // the green window on our power bar
       passCharge: src.passCharges?.[myTeam] ?? 0, // the through ball's power bar
       passSweet: src.passSweets?.[myTeam] ?? null,
+      ...(src.mayhem ? { mayhem: lerpMayhem(sa.mayhem, sb ? sb.mayhem : null, alpha) } : {}),
       online: true,
       myTeam,
     };

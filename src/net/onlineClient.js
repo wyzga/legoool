@@ -17,6 +17,9 @@ const SERVER_ERRORS = {
   ONLINE_OFF: (_code, m) => onlineOffText(m),
   VENUE_FULL: () => t('Inni czekają na boisko: wróć do Strefy i kliknij „Szukam rywala”.'),
   WATCH_FULL: (_code, m) => t('Ten mecz ogląda już {n} osób. Spróbuj później.', { n: Number(m?.max) || 6 }),
+  // ROZWAŁKA online: only pages that know the mode sit in / watch such a room (server/room.js)
+  NEEDS_UPDATE: () => t('W tym pokoju gra się w Rozwałkę. Odśwież stronę, żeby mieć nową wersję gry.'),
+  RIVAL_OLD: () => t('Rywal ma starszą wersję gry. Rozwałka online ruszy, gdy odświeży stronę.'),
 };
 
 /** ONLY THE STREFA (server/venue.js setOnly): the time online play comes back ('HH:MM'), '' when none was given. */
@@ -161,7 +164,7 @@ export class OnlineClient {
   _ask(payload) {
     // the controller he plays with: the server pairs quick matches by it and shows it to the rival
     const ctl = this.handlers.getController?.();
-    this._lastAsk = { ...payload, wait: 1, ...(ctl ? { ctl } : {}) };
+    this._lastAsk = { ...payload, wait: 1, mh: 1, ...(ctl ? { ctl } : {}) };
     this.send(this._lastAsk);
   }
 
@@ -249,16 +252,16 @@ export class OnlineClient {
         this._startPing();
         this.handlers.onConnectionChange?.(true);
         if (this.code && this.token) {
-          this.send({ type: 'hello', name: this.name, code: this.code, token: this.token, dev: loadDev(), resume: this._resuming || undefined });
+          this.send({ type: 'hello', name: this.name, code: this.code, token: this.token, dev: loadDev(), mh: 1, resume: this._resuming || undefined });
         } else {
-          this.send({ type: 'hello', name: this.name, dev: loadDev() });
+          this.send({ type: 'hello', name: this.name, dev: loadDev(), mh: 1 }); // mh: this page knows ROZWAŁKA online
           // the socket dropped while waiting for a place: the server forgot it, so ask again (end of the line)
           if (this._waitAsk) this.send(this._waitAsk);
         }
         if (this.venueToken) this.send({ type: 'venue_join', token: this.venueToken, name: this.name });
         if (this.tvToken) this.send({ type: 'venue_tv', token: this.tvToken });
         // OGLĄDANIE: back on the line, back in the stands (the server forgot this socket)
-        if (this.watchCode && !(this.code && this.token)) this.send({ type: 'watch_room', code: this.watchCode, name: this.name });
+        if (this.watchCode && !(this.code && this.token)) this.send({ type: 'watch_room', code: this.watchCode, name: this.name, mh: 1 });
         if (!settled) {
           settled = true;
           resolve();
@@ -324,6 +327,7 @@ export class OnlineClient {
     switch (msg.type) {
       case 'welcome':
         this.onlinePlayers = msg.onlinePlayers || 1;
+        this.serverMayhem = msg.mh === 1; // ROZWAŁKA online on this server (an older one, mid-update, has none)
         // a fresh connection: online play is on unless an 'online_off' follows (it may have changed while away)
         if (this.onlineOff) {
           this.onlineOff = null;
@@ -338,6 +342,7 @@ export class OnlineClient {
         }
         if (typeof msg.online === 'number') this.onlinePlayers = msg.online;
         this.waitingCount = Math.max(0, Number(msg.waiting) || 0);
+        this.mayhemWaiting = Math.max(0, Number(msg.mq) || 0); // others waiting for a ROZWAŁKA rival
         this.handlers.onPing?.(this.pingMs, this.onlinePlayers);
         break;
       case 'device':
@@ -535,7 +540,7 @@ export class OnlineClient {
     this._joinCode = String(code || '').trim().toUpperCase();
     this.watchCode = null; // (set by watch_joined: a wrong code must not be asked again on every reconnect)
     await this.connect();
-    this.send({ type: 'watch_room', code: this._joinCode, name: this.name });
+    this.send({ type: 'watch_room', code: this._joinCode, name: this.name, mh: 1 });
   }
 
   /** OGLĄDANIE: out of the stands. */
@@ -546,11 +551,14 @@ export class OnlineClient {
     this.watchers = 0;
   }
 
-  async quickMatch(name) {
+  /** mayhem: the ROZWAŁKA queue (its own: such players meet only each other; no RANKING). */
+  async quickMatch(name, { mayhem = false } = {}) {
     this.name = String(name || 'Kibic').trim().slice(0, 18) || 'Kibic';
     this.watchCode = null;
     await this.connect();
-    this._ask({ type: 'quick_match', name: this.name });
+    // (a server still on the old version would put him in the normal queue: not asked)
+    if (mayhem && !this.serverMayhem) throw new Error(t('Serwer właśnie się aktualizuje. Rozwałka online ruszy za chwilę.'));
+    this._ask({ type: 'quick_match', name: this.name, ...(mayhem ? { mode: 'mayhem' } : {}) });
   }
 
   // ---- STREFA (server/venue.js)

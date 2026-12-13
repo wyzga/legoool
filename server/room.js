@@ -4,6 +4,10 @@
 //   - Supports Wisła vs Wisła (home/away) AND Wisła vs any Twierdza club
 //   - 40 s reconnect grace window if a player temporarily drops connection (phones lose the line more often)
 //   - onResult({ room, quit }) after every match: quit = the team that walked out (reputation.js), or null
+//   - ROZWAŁKA online (settings.mayhem; src/game/mayhem.js): 4 na 4 in the glass cage, 2 x 2 min, golden goal,
+//     no penalties, no super shots / scuffle / VAR / duels of the normal match (the mode has its own powers).
+//     A quick match keeps the mode of its queue; in a private room the host switches it. Only pages that know
+//     the mode (the socket said mh: 1) may sit in or watch such a room.
 import crypto from 'node:crypto';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
@@ -166,6 +170,30 @@ function sameToken(a, b) {
 const poolOf = (players) => new Map((players || []).filter((p) => p?.slug).map((p) => [p.slug, p]));
 const NONE_PICKED = () => [false, false, false, false, false, false];
 
+/** Numbers of a plain object tree to 2 places (the wire). */
+const roundDeep = (v) =>
+  typeof v === 'number'
+    ? r2(v)
+    : Array.isArray(v)
+      ? v.map(roundDeep)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, roundDeep(x)]))
+        : v;
+const wallBits = (w) => {
+  let s = '';
+  for (let i = 0; i < w.length; i++) s += w[i] ? '1' : '0';
+  return s;
+};
+/** ROZWAŁKA's snapshot for the wire: each wall as a '1' / '0' string (StateInterpolator.push reads it back). */
+function compactMayhem(m) {
+  if (!m) return undefined;
+  const { walls, ...rest } = m;
+  return { ...roundDeep(rest), walls: { red: wallBits(walls.red), blue: wallBits(walls.blue) } };
+}
+
+/** What a match is played with: the lobby's settings, or ROZWAŁKA's fixed ones (the same for everybody). */
+export const MAYHEM_ONLINE = Object.freeze({ halfDurationSec: 120, goldenGoal: true, shootout: false, weather: 'rain', daytime: 'night' });
+
 function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = null) {
   return {
     tick,
@@ -211,6 +239,8 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       hidden: p.hidden,
       yellowCards: p.yellowCards,
       captain: p.captain || undefined, // OPASKA KAPITANA (only the two with the armband carry it)
+      giant: p.giant || undefined, // ROZWAŁKA: OLBRZYM / KLON (only while on)
+      clone: p.clone || undefined,
       pos: { x: r2(p.pos.x), y: r2(p.pos.y), z: r2(p.pos.z) },
       vel: { x: r2(p.vel.x), y: r2(p.vel.y), z: r2(p.vel.z) },
       yaw: r2(p.yaw),
@@ -267,13 +297,14 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
     super: superSnap,
     scuffle: scuffleSnap,
     duel: duelSnap, // SAM NA SAM / RATUNEK NA LINII (duelDirector.js)
+    mayhem: compactMayhem(state.mayhem), // ROZWAŁKA: walls, meters, crates, the second ball... (absent otherwise)
   };
 }
 
 let roomCrashes = 0;
 
 export class MatchRoom {
-  constructor({ code, roster, isQuickMatch = false, venue = null, onEmpty = null, onResult = null, onStart = null, book = null }) {
+  constructor({ code, roster, isQuickMatch = false, mayhem = false, venue = null, onEmpty = null, onResult = null, onStart = null, book = null }) {
     this.code = code;
     this.book = book; // the status page's counters (statsBook.js): goals, lines lost and back
     this.matchNo = 0; // matches begun in this room (2+ = a rematch)
@@ -303,7 +334,9 @@ export class MatchRoom {
       goldenGoal: false,
       shootout: true, // level at the end (after the golden-goal period when that is on): penalties
       blueClubId: null, // null = Wisła Niebiescy (away), else club id from Twierdza Reymonta
+      mayhem: Boolean(mayhem) && !this.venue, // ROZWAŁKA (a quick match: its queue's mode; a room: the host's switch)
     };
+    this.mayhemOn = false; // the match under way (or just played) is ROZWAŁKA
 
     this.slots = {
       red: null,
@@ -387,6 +420,7 @@ export class MatchRoom {
       connected: true,
       ready: false,
       rematchVote: false,
+      mh: Boolean(ws?._mh), // the page knows ROZWAŁKA online
       squad: this.defaultSquads[team].slice(0, 6),
       slugs: this.defaultSquads[team].slice(0, 6).map((p) => p?.slug || ''), // the six by roster slug
       picked: NONE_PICKED(), // which places the player chose (the rest are drawn when the match starts)
@@ -623,6 +657,15 @@ export class MatchRoom {
       if (typeof msg.shootout === 'boolean') {
         this.settings.shootout = msg.shootout;
       }
+      // ROZWAŁKA: the host's switch in a private room (a quick match keeps the mode of its queue)
+      if (typeof msg.mayhem === 'boolean' && !this.isQuickMatch && !this.venue && msg.mayhem !== this.settings.mayhem) {
+        if (!msg.mayhem || [this.slots.red, this.slots.blue].every((s) => !s || s.mh)) {
+          this.settings.mayhem = msg.mayhem;
+          for (const s of [this.slots.red, this.slots.blue]) if (s) s.ready = false; // a new mode: both say "ready" again
+        } else {
+          this._send(slot, { type: 'error', code: 'RIVAL_OLD', message: 'Rywal ma starszą wersję gry. Rozwałka online ruszy, gdy odświeży stronę.' });
+        }
+      }
     }
     if (typeof msg.ready === 'boolean') {
       slot.ready = msg.ready;
@@ -847,6 +890,16 @@ export class MatchRoom {
     }
 
     this.status = 'playing';
+    const mayhem = Boolean(this.settings.mayhem) && !this.venue;
+    this.mayhemOn = mayhem;
+    // a watcher on a page that does not know ROZWAŁKA would see a match without walls: out of the stands
+    if (mayhem) {
+      for (const ws of [...this.spectators]) {
+        if (ws._mh) continue;
+        this._sendRaw(ws, JSON.stringify({ type: 'spectate_end', code: this.code }));
+        this.removeSpectator(ws);
+      }
+    }
     this.matchNo++;
     this.goalsSoFar = 0;
     try {
@@ -869,7 +922,7 @@ export class MatchRoom {
       humanTeams: ['red', 'blue'],
       onEvent: (evt) => {
         this.matchStats.handleEvent(evt);
-        this.superDirector?.handleEvent(evt);
+        if (!this.mayhemOn) this.superDirector?.handleEvent(evt);
         this.varDirector?.handleEvent(evt); // before the scuffle: a reviewed penalty gets none
         this.scuffleDirector?.handleEvent(evt);
         this._pendingEvents.push(evt);
@@ -889,8 +942,16 @@ export class MatchRoom {
       },
     });
 
+    // ROZWAŁKA: its own powers run in the engine (mayhem.js). The super director stays for its (idle) snapshot,
+    // off the engine's hooks and never stepped; no scuffle, VAR or duels.
+    if (mayhem) {
+      this.engine.onFullCharge = null;
+      this.engine.onSuperTackle = null;
+      this.engine.onSuperFreeKick = null;
+    }
+
     // ZWARCIE after a hard foul: both players get USPOKÓJ / ODEPCHNIJ (HWG_SCUFFLE_ALWAYS=1: every foul)
-    this.scuffleDirector = new ServerScuffleDirector({
+    this.scuffleDirector = mayhem ? null : new ServerScuffleDirector({
       engine: this.engine,
       superDirector: this.superDirector,
       always: process.env.HWG_SCUFFLE_ALWAYS === '1',
@@ -898,14 +959,14 @@ export class MatchRoom {
     });
 
     // KLOCKOWY VAR: the server reviews some penalties (HWG_VAR_ALWAYS=1: every one)
-    this.varDirector = new ServerVarDirector({
+    this.varDirector = mayhem ? null : new ServerVarDirector({
       engine: this.engine,
       superDirector: this.superDirector,
       chance: process.env.HWG_VAR_ALWAYS === '1' ? 1 : undefined,
     });
 
     // SAM NA SAM (through on goal: finish vs keeper pick) + RATUNEK NA LINII (ring for the defender)
-    this.duelDirector = new ServerDuelDirector({
+    this.duelDirector = mayhem ? null : new ServerDuelDirector({
       engine: this.engine,
       onEvent: (evt) => this._pendingEvents.push(evt),
     });
@@ -914,15 +975,16 @@ export class MatchRoom {
       redSquad: this.slots.red.squad,
       blueSquad: this.slots.blue.squad,
       difficulty: PVP_DIFFICULTY,
-      halfDurationSec: this.settings.halfDurationSec,
-      goldenGoal: this.settings.goldenGoal,
-      shootout: this.settings.shootout !== false,
+      halfDurationSec: mayhem ? MAYHEM_ONLINE.halfDurationSec : this.settings.halfDurationSec,
+      goldenGoal: mayhem ? MAYHEM_ONLINE.goldenGoal : this.settings.goldenGoal,
+      shootout: mayhem ? MAYHEM_ONLINE.shootout : this.settings.shootout !== false,
       captains: { red: this._captainSlot('red'), blue: this._captainSlot('blue') }, // OPASKA KAPITANA
+      mayhem, // ROZWAŁKA (src/game/mayhem.js)
     });
 
     // Zmienna pogoda: the server rolls when the weather turns (match clock), so both clients change
     // together; a rematch rolls a new evening. The simulation itself plays every weather alike.
-    this.weatherPlan = this.settings.weather === 'variable' ? rollWeatherPlan(this.settings.halfDurationSec) : null;
+    this.weatherPlan = !mayhem && this.settings.weather === 'variable' ? rollWeatherPlan(this.settings.halfDurationSec) : null;
 
     this._startPlayers = {
       red: { name: this.slots.red.name, squad: this.slots.red.squad },
@@ -931,7 +993,7 @@ export class MatchRoom {
     this.broadcast({
       type: 'match_start',
       code: this.code,
-      settings: { ...this.settings },
+      settings: this._matchSettings(),
       weatherPlan: this.weatherPlan,
       players: this._startPlayers,
       state: compactState(this.engine.getState(), this.superDirector.getSnapshot(), 0),
@@ -941,6 +1003,11 @@ export class MatchRoom {
     this._lastSnapshotMs = this._lastStepMs;
     this._accum = 0;
     this._loopTimer = setInterval(() => this._guard(() => this._tickLoop()), 16);
+  }
+
+  /** The settings the match under way is played with (ROZWAŁKA: its fixed ones over the lobby's). */
+  _matchSettings() {
+    return this.mayhemOn ? { ...this.settings, ...MAYHEM_ONLINE, mayhem: true } : { ...this.settings, mayhem: false };
   }
 
   /**
@@ -1007,10 +1074,11 @@ export class MatchRoom {
         this.scuffleDirector?.preStep(SIM_DT); // places the scuffling players before the engine step
         this.varDirector?.preStep(SIM_DT); // the VAR review's clock (holds the penalty meanwhile)
         const busy = Boolean(this.superDirector.active || this.scuffleDirector?.active || this.varDirector?.active);
-        const scale = this.superDirector.preUpdate() * (this.duelDirector ? this.duelDirector.preStep(SIM_DT, busy) : 1);
+        // (ROZWAŁKA: no slow-motion sequences, the super director is not stepped)
+        const scale = this.mayhemOn ? 1 : this.superDirector.preUpdate() * (this.duelDirector ? this.duelDirector.preStep(SIM_DT, busy) : 1);
         const simDt = SIM_DT * scale;
         this.engine.update(simDt);
-        this.superDirector.update(SIM_DT);
+        if (!this.mayhemOn) this.superDirector.update(SIM_DT);
         this.duelDirector?.postStep(SIM_DT, simDt);
         // the gap between slow-motion sequences (sequenceGap.js; the SUPER ODBIÓR lunge is not one)
         const sseq = this.superDirector.seq;
@@ -1160,7 +1228,7 @@ export class MatchRoom {
         type: 'match_start',
         code: this.code,
         spectate: true,
-        settings: { ...this.settings },
+        settings: this._matchSettings(),
         weatherPlan: this.weatherPlan,
         players: this._startPlayers,
         state: compactState(this.engine.getState(), this.superDirector.getSnapshot(), this.tick, this.scuffleDirector?.snapshot() ?? null, this.duelDirector?.snapshot() ?? null),
@@ -1178,7 +1246,7 @@ export class MatchRoom {
       type: 'match_start',
       code: this.code,
       resumed: true,
-      settings: { ...this.settings },
+      settings: this._matchSettings(),
       weatherPlan: this.weatherPlan,
       players: this._startPlayers,
       state: compactState(this.engine.getState(), this.superDirector.getSnapshot(), this.tick, this.scuffleDirector?.snapshot() ?? null, this.duelDirector?.snapshot() ?? null),

@@ -260,7 +260,8 @@ function redScore(room, quit) {
 /** A quick match is over: who finished it, who walked out (MatchRoom onResult); RANKING for both. */
 function onRoomResult({ room, quit }) {
   let ratings = null;
-  if (room.isQuickMatch) ratings = rateQuickMatch(room, quit); // a friend's room: not counted
+  // a friend's room: not counted; a quick ROZWAŁKA: finished / walked out counts, the RANKING does not
+  if (room.isQuickMatch) ratings = rateQuickMatch(room, quit, { rated: !room.mayhemOn });
   const eng = room.engine;
   const shootout = Boolean(eng?.shootout?.winner);
   const rs = redScore(room, quit);
@@ -286,8 +287,11 @@ function onRoomResult({ room, quit }) {
   }
 }
 
-/** Reputation and RANKING for a finished quick match; the new ratings ({ red, blue }) or null. */
-function rateQuickMatch(room, quit) {
+/**
+ * Reputation and RANKING for a finished quick match; the new ratings ({ red, blue }) or null.
+ * rated: false (ROZWAŁKA): only who finished and who walked out, no rating changes.
+ */
+function rateQuickMatch(room, quit, { rated = true } = {}) {
   for (const team of ['red', 'blue']) {
     const slot = room.slots[team];
     if (!slot?.dev) continue;
@@ -298,7 +302,7 @@ function rateQuickMatch(room, quit) {
   const blue = room.slots.blue;
   let ratings = null;
   if (red?.dev && blue?.dev && red.dev !== blue.dev) {
-    const r = rep.noteRated(red.dev, blue.dev, redScore(room, quit));
+    const r = rated ? rep.noteRated(red.dev, blue.dev, redScore(room, quit)) : null;
     if (r) ratings = { red: r.a, blue: r.b };
     // the new rating on their online screen (a walk-out's screen gets it with the notice on the next visit)
     for (const slot of [red, blue]) if (slot.ws?.readyState === 1 && slot.ws._dev === slot.dev) sendRecord(slot.ws);
@@ -311,6 +315,13 @@ const seatRep = (ws) => ({ ...rep.publicInfo(devOf(ws)), ctl: ws._ctl || null })
 
 // Telefon jako pad (padLink.js): phones paired with a game in a computer's browser
 const padLinks = new PadLinks({ send: sendJson, alphabet: CODE_ALPHABET });
+
+/** How many others wait in the quick-match queue for a ROZWAŁKA rival. */
+function mayhemQueued(ws) {
+  let n = 0;
+  for (const q of quickQueue) if (q.mayhem && q.ws !== ws && q.ws.readyState === 1) n++;
+  return n;
+}
 
 function removeFromQueue(ws) {
   const idx = quickQueue.findIndex((q) => q.ws === ws);
@@ -365,7 +376,7 @@ function waitIfFull(ws, msg, admitted) {
     return true;
   }
   ws._name = cleanName(msg.name) || ws._name;
-  waitLine.push({ ws, msg: { type: msg.type, name: ws._name, code: wireText(msg.code, 8) }, sent: 0 });
+  waitLine.push({ ws, msg: { type: msg.type, name: ws._name, code: wireText(msg.code, 8), ...(msg.mode === 'mayhem' ? { mode: 'mayhem' } : {}) }, sent: 0 });
   tellWaitLine();
   return true;
 }
@@ -388,9 +399,19 @@ function drainWaitLine(now = Date.now()) {
   tellWaitLine();
 }
 
-/** The next two to pair (indexes into quickQueue, oldest first): matchmaking.js. */
+/**
+ * The next two to pair (indexes into quickQueue, oldest first): matchmaking.js. The normal match and ROZWAŁKA
+ * are two queues in one list: only players who asked for the same mode meet.
+ */
 function nextPair(now) {
-  return pickPair(quickQueue, now);
+  for (const mayhem of [false, true]) {
+    const idx = [];
+    for (let i = 0; i < quickQueue.length; i++) if (Boolean(quickQueue[i].mayhem) === mayhem) idx.push(i);
+    if (idx.length < 2) continue;
+    const pair = pickPair(idx.map((i) => quickQueue[i]), now);
+    if (pair) return [idx[pair[0]], idx[pair[1]]];
+  }
+  return null;
 }
 
 function pairQuickQueue(now = Date.now()) {
@@ -408,6 +429,7 @@ function pairQuickQueue(now = Date.now()) {
       code,
       roster,
       isQuickMatch: true,
+      mayhem: Boolean(a.mayhem && b.mayhem),
       onEmpty: (c) => rooms.delete(c),
       onResult: onRoomResult,
       onStart: onRoomStart,
@@ -814,6 +836,7 @@ wss.on('connection', (ws, req) => {
     type: 'welcome',
     onlinePlayers: wss.clients.size,
     queueSize: quickQueue.length,
+    mh: 1, // this server runs ROZWAŁKA online (the page offers it only then)
   });
   if (venue.onlineOff()) sendJson(ws, onlineOffMsg()); // ONLY THE STREFA: the hub shows why online play is off
 
@@ -879,6 +902,8 @@ function handleMessage(ws, msg, now, admitted = false) {
   if (!admitted && WAIT_ENDERS.has(msg.type) && leaveWaitLine(ws)) tellWaitLine();
   // the controller he plays with (RANKING / pairing: matchmaking.js), sent with a request for a place
   if (CONTROLLERS.has(msg.ctl)) ws._ctl = msg.ctl;
+  // the page knows ROZWAŁKA online (an older cached page does not: it is kept out of such rooms)
+  if (msg.mh === 1) ws._mh = true;
   switch (msg.type) {
     case 'ping':
       sendJson(ws, {
@@ -886,6 +911,7 @@ function handleMessage(ws, msg, now, admitted = false) {
         t: typeof msg.t === 'number' && Number.isFinite(msg.t) ? msg.t : now,
         online: wss.clients.size,
         waiting: waitLine.length, // in the line for a place: the online screen shows it when there is one
+        mq: mayhemQueued(ws), // others waiting for a ROZWAŁKA rival right now
       });
       return;
 
@@ -970,6 +996,10 @@ function handleMessage(ws, msg, now, admitted = false) {
         sendJson(ws, { type: 'error', code: 'ROOM_IN_PROGRESS', message: 'Mecz w tym pokoju już trwa.' });
         return;
       }
+      if (room.settings.mayhem && !ws._mh) {
+        sendJson(ws, { type: 'error', code: 'NEEDS_UPDATE', message: 'W tym pokoju gra się w Rozwałkę. Odśwież stronę, żeby mieć nową wersję gry.' });
+        return;
+      }
       if (room.playerCount < 2 && waitIfFull(ws, msg, admitted)) return;
       ws._name = cleanName(msg.name) || ws._name;
       const slot = room.addPlayer({ ws, name: ws._name, rep: seatRep(ws) });
@@ -1004,6 +1034,10 @@ function handleMessage(ws, msg, now, admitted = false) {
         // (a tournament's match may be watched by its friends; the Strefa's has the TV)
         noteJoinFail(ws._ip, now);
         sendJson(ws, { type: 'error', code: 'ROOM_NOT_FOUND', message: `Nie znaleziono pokoju ${code}.` });
+        return;
+      }
+      if (room.settings.mayhem && !ws._mh) {
+        sendJson(ws, { type: 'error', code: 'NEEDS_UPDATE', message: 'W tym pokoju gra się w Rozwałkę. Odśwież stronę, żeby mieć nową wersję gry.' });
         return;
       }
       if (room.watcherCount >= MAX_WATCHERS_PER_ROOM) {
@@ -1041,7 +1075,8 @@ function handleMessage(ws, msg, now, admitted = false) {
       }
       if (waitIfFull(ws, msg, admitted)) return;
       ws._name = cleanName(msg.name) || ws._name;
-      quickQueue.push({ ws, name: ws._name, joinedAt: now, tier: rep.tier(ws._dev), elo: rep.rating(ws._dev).elo, ctl: ws._ctl || null });
+      // (ROZWAŁKA has its own queue: only a page that knows the mode can ask for it)
+      quickQueue.push({ ws, name: ws._name, joinedAt: now, tier: rep.tier(ws._dev), elo: rep.rating(ws._dev).elo, ctl: ws._ctl || null, mayhem: msg.mode === 'mayhem' && Boolean(ws._mh) });
       sendJson(ws, { type: 'queue_status', queued: true, position: quickQueue.length });
       pairQuickQueue();
       return;

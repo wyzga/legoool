@@ -173,6 +173,7 @@ async function bootstrap() {
   let menuMusic = null; // squad-selection music (start menu + draft + stadium peek), fades out for the intro
   let mayhemMusic = null; // ROZWAŁKA's match music (mayhem_music.mp3), from the kick-off to the final whistle
   let mayhemMusicLevel = 0; // what it was last told: 0 off, else its volume
+  let onlineMayhem = false; // the online match on screen is ROZWAŁKA (the server's settings.mayhem)
   let startScreen = null;
   let draftScreen = null;
   let matchHud = null;
@@ -1285,13 +1286,14 @@ async function bootstrap() {
       ticking: t('Tykająca piłka! Wybuchnie za 5 sekund, pozbądź się jej'),
       clone: t('Rywale mają klona! Grają w pięciu'),
     };
-    const handleMayhemEvent = (evt) => {
+    // mine: the side whose toasts are "yours" (offline red; online the seat's; a watcher's: red)
+    const handleMayhemEvent = (evt, mine = 'red') => {
       mayhemFx?.handleEvent(evt);
       mayhemHud?.handleEvent(evt);
       switch (evt.type) {
         case 'mayhem_pickup':
-          matchHud?.showToast((evt.team === 'red' ? MAYHEM_TOASTS : MAYHEM_TOASTS_RIVAL)[evt.kind] || '', 2200);
-          if (evt.team === 'red') engine?.rumble?.({ duration: 140, strong: 0.4, weak: 0.5 });
+          matchHud?.showToast((evt.team === mine ? MAYHEM_TOASTS : MAYHEM_TOASTS_RIVAL)[evt.kind] || '', 2200);
+          if (evt.team === mine) engine?.rumble?.({ duration: 140, strong: 0.4, weak: 0.5 });
           break;
         case 'mayhem_crate':
           if (evt.kind === 'mushroom') matchHud?.showToast(t('Grzybek na boisku! Biegnij po niego'), 2400);
@@ -1311,10 +1313,10 @@ async function bootstrap() {
           engine?.rumble?.({ duration: 380, strong: 1, weak: 0.8 });
           break;
         case 'mayhem_super':
-          matchHud?.showToast(evt.team === 'red' ? t('Super strzał!') : t('Super strzał rywali!'), 1400);
+          matchHud?.showToast(evt.team === mine ? t('Super strzał!') : t('Super strzał rywali!'), 1400);
           break;
         case 'mayhem_shield':
-          if (evt.broken) matchHud?.showToast(evt.team === 'red' ? t('Tarcza obroniła i pękła') : t('Tarcza rywali pękła!'), 1500);
+          if (evt.broken) matchHud?.showToast(evt.team === mine ? t('Tarcza obroniła i pękła') : t('Tarcza rywali pękła!'), 1500);
           break;
         case 'mayhem_quake':
           matchHud?.showToast(t('Trzęsienie ziemi!'), 1600);
@@ -1331,14 +1333,14 @@ async function bootstrap() {
           engine?.rumble?.({ duration: 320, strong: 0.7, weak: 0.6 });
           break;
         case 'mayhem_blast':
-          matchHud?.showToast(evt.team === 'red' ? t('Bum! Piłka wybuchła ci przy nodze') : evt.team === 'blue' ? t('Bum! Piłka wybuchła rywalowi przy nodze') : t('Bum! Piłka wybuchła'), 1700);
+          matchHud?.showToast(evt.team === mine ? t('Bum! Piłka wybuchła ci przy nodze') : evt.team ? t('Bum! Piłka wybuchła rywalowi przy nodze') : t('Bum! Piłka wybuchła'), 1700);
           engine?.rumble?.({ duration: 420, strong: 1, weak: 0.8 });
           break;
         case 'mayhem_clone_end':
-          if (evt.team === 'red') matchHud?.showToast(t('Klon zniknął'), 1400);
+          if (evt.team === mine) matchHud?.showToast(t('Klon zniknął'), 1400);
           break;
         case 'mayhem_rebuild':
-          if (evt.all) matchHud?.showToast(evt.team === 'red' ? t('Twój mur stoi od nowa') : t('Mur rywali stoi od nowa'), 1800);
+          if (evt.all) matchHud?.showToast(evt.team === mine ? t('Twój mur stoi od nowa') : t('Mur rywali stoi od nowa'), 1800);
           break;
         default:
       }
@@ -1446,6 +1448,7 @@ async function bootstrap() {
       onlineSpectating = false;
       onlineWatching = false;
       closingTension?.reset();
+      setMayhem(false); // (ROZWAŁKA online: the cage, the HUD, the music)
       onlineMatchActive = false;
       onlineMenuOpen = false;
       onlineSummary = null;
@@ -2503,6 +2506,8 @@ async function bootstrap() {
           continue;
         }
         audio?.handleMatchEvent?.(ev);
+        // ROZWAŁKA online: the mode's own events (the walls, crates, SMOCZYCA...), from our side
+        if (onlineMayhem && ev.type.startsWith('mayhem_')) handleMayhemEvent(ev, onlineMyTeam === 'blue' ? 'blue' : 'red');
         world?.handleBrickFxEvent?.(ev);
         hapticsForEvent(ev, onlineMyTeam, { rumble: (o) => engine?.rumble?.(o) }); // phone + pad, from our side
         // PRAWIE GOL: the freeze lands when the interpolated picture reaches the hit (INTERP_DELAY_MS later)
@@ -2532,6 +2537,11 @@ async function bootstrap() {
         } else if (ev.type === 'one_two') {
           world?.triggerCrowdExcitement?.(0.55);
           matchHud?.showToast(t('Klepka!'), 1200);
+        } else if (ev.type === 'shot_block') {
+          // OFIARNY BLOK: the stands and the toast (as offline; the pad for the side that blocked)
+          world?.triggerCrowdExcitement?.(ev.clean ? 0.9 : 0.6);
+          matchHud?.showToast(ev.outcome === 'glance' ? t('Rykoszet!') : t('Ofiarny blok!'), 1300);
+          if (ev.team === onlineMyTeam) engine?.rumble?.({ duration: 160, strong: 0.6, weak: 0.4 });
         } else if (ev.type === 'doping') {
           dopingFeedback(ev, onlineMyTeam);
         } else if (ev.type === 'tactic') {
@@ -2573,7 +2583,10 @@ async function bootstrap() {
       // Zmienna: the server rolled the plan, so both players' weather turns at the same match clock
       const wxPlan = normalizeWeatherPlan(msg.weatherPlan);
       const daytime = msg.settings?.daytime; // the host's choice: both players see the same time of day
-      if (wxPlan?.changes.length) applyWeather({ weatherPlan: { ...wxPlan, variable: true }, daytime });
+      // ROZWAŁKA online (server/room.js MAYHEM_ONLINE): always the drizzly night, as offline
+      onlineMayhem = Boolean(msg.settings?.mayhem);
+      if (onlineMayhem) applyWeather({ weather: 'rain', daytime: 'night' });
+      else if (wxPlan?.changes.length) applyWeather({ weatherPlan: { ...wxPlan, variable: true }, daytime });
       else applyWeather({ weather: normalizeWeather(msg.settings?.weather), daytime });
 
       // the server's squads carry no slug / idx / number / print key / look (room.js sanitizeSquad): without
@@ -2588,6 +2601,7 @@ async function bootstrap() {
       const blueSquad = (msg.players?.blue?.squad || []).map(withRoster);
       world.setDraftMode(false);
       world.spawnMatchTeams(redSquad, blueSquad);
+      setMayhem(onlineMayhem); // the cage, the walls, the HUD, the music (off again for a normal match)
 
       // the TV watches: no side of its own ('tv' is nobody's: no ring, no power bar, no QTE to press)
       // (OGLĄDANIE: a watcher with a room's code is a spectator too, but not the TV: its own way out, no board)
@@ -2670,7 +2684,8 @@ async function bootstrap() {
         return;
       }
       const sideLabel = onlineMyTeam === 'red' ? t('Czerwoni (Gospodarz)') : t('Niebiescy (Gość)');
-      matchHud.showToast(t('Mecz Online! Grasz: {side}', { side: sideLabel }), 2400);
+      if (onlineMayhem) matchHud.showToast(t('Rozwałka online! Grasz: {side}. Rozbij mur w bramce rywala!', { side: sideLabel }), 3600);
+      else matchHud.showToast(t('Mecz Online! Grasz: {side}', { side: sideLabel }), 2400);
     };
 
     // the TV after the final whistle: the summary for a while, then the board again
@@ -3201,6 +3216,12 @@ async function bootstrap() {
           foulCam?.preUpdate(state.paused ? 0 : dt);
           foulCam?.update(state, state.paused ? 0 : dt);
           audio?.updateMatch?.(state, onlineMyTeam || 'red'); // "Che sera sera" late in 2nd half when leading online too
+          // ROZWAŁKA online: the mode's picture from the server's snapshot (its events: handleOnlineServerEvents)
+          if (state.mayhem) {
+            mayhemFx?.update(state, state.paused ? 0 : dt);
+            mayhemHud?.update(state, onlineMyTeam === 'blue' ? 'blue' : 'red');
+            syncMayhemMusic(state);
+          }
           weatherShift.update(state, state.paused ? 0 : dt); // Zmienna: the server's plan on the server's clock
           // (× the SAM NA SAM / line-clearance slow motion and the set-piece QTE's: header duel / wall jump)
           world.timeScale = (onlineSuperFx?.timeScale ?? 1) * (onlineDuels?.timeScale ?? 1) * (state.spQte?.slow ?? 1);

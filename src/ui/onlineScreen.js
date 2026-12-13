@@ -19,6 +19,7 @@ import {
 } from './playerHelpers.js';
 import { CLUBS, getClub } from '../fortress/clubs.js';
 import { pickAutoSquads } from '../game/constants.js';
+import { MAYHEM } from '../game/mayhem.js';
 import { t, isEn } from '../i18n.js';
 import { serverText, onlineOffUntil } from '../net/onlineClient.js';
 import { openLegal } from './legalPanel.js';
@@ -194,6 +195,11 @@ export class OnlineScreen {
     this.onlinePlayers = onlinePlayers;
     this.waiting = waiting || 0;
     if (this.visible) {
+      // ROZWAŁKA: somebody waits for a rival / the server learned the mode (after its update)
+      const mq = this.el.querySelector('[data-ol-mq]');
+      if (mq) mq.hidden = !(this.client.mayhemWaiting > 0);
+      const mb = this.el.querySelector('[data-action="quick-mayhem"]');
+      if (mb && this.connected) mb.disabled = !this.client.serverMayhem;
       const pill = this.el.querySelector('[data-ol-status]');
       if (pill) pill.innerHTML = this._statusHtml();
       const long = this.el.querySelector('[data-ol-status-long]');
@@ -919,11 +925,12 @@ export class OnlineScreen {
       return;
     }
 
-    if (action === 'quick') {
+    if (action === 'quick' || action === 'quick-mayhem') {
       this.errorMsg = '';
       this.notice = null;
+      this.queuedMayhem = action === 'quick-mayhem'; // (the queue's card says which rival is looked for)
       try {
-        await this.client.quickMatch(this._wireNick());
+        await this.client.quickMatch(this._wireNick(), { mayhem: this.queuedMayhem });
       } catch (err) {
         this.setError(err?.message || t('Błąd połączenia.'));
       }
@@ -1081,6 +1088,12 @@ export class OnlineScreen {
 
     if (action === 'pick-club' && this.lobby && this.client.team === 'blue') {
       this._pickClub(btn.dataset.val || null);
+      return;
+    }
+
+    // ROZWAŁKA: the host's switch in a private room (the server refuses it when the rival's page is old)
+    if (action === 'set-mode' && this.client.team === 'red' && !this.lobby?.isQuickMatch) {
+      this.client.updateLobby({ mayhem: btn.dataset.val === 'mayhem', ready: false });
       return;
     }
 
@@ -1575,14 +1588,17 @@ export class OnlineScreen {
     const quick = this.queued
       ? `<div class="ol-queue">
            <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-           <span class="ol-queue-txt">${t('Szukam rywala…')}</span>
+           <span class="ol-queue-txt">${this.queuedMayhem ? t('Szukam rywala do Rozwałki…') : t('Szukam rywala…')}</span>
            <button type="button" class="fx-btn" data-action="cancel-queue">${icon('close')}<span>${t('Anuluj')}</span></button>
          </div>`
       : cd
         ? `<div class="ol-cooldown" title="${t('Przerwa za opuszczanie szybkich meczów')}">
              ${icon('clock')}<span>${t('Odczekaj')}</span><b data-ol-cd>${mmss(cd)}</b>
            </div>`
-        : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>${t('Szukaj rywala')}</span></button>`;
+        : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>${t('Szukaj rywala')}</span></button>
+           <button type="button" class="fx-btn ol-btn-mayhem" data-action="quick-mayhem" ${this.connected && this.client.serverMayhem ? '' : 'disabled'} title="${t('Rozwałka online: 4 na 4 w klatce, mury w bramkach, skrzynki. Bez rankingu.')}">
+             ${icon('bolt')}<span>${t('Szukaj rywala: Rozwałka')}</span><i class="ol-mh-wait" data-ol-mq ${this.client.mayhemWaiting > 0 ? '' : 'hidden'}>${t('ktoś czeka')}</i>
+           </button>`;
     const rec = this.client.record;
     const rankHtml =
       rec?.elo != null
@@ -1609,9 +1625,9 @@ export class OnlineScreen {
                 cd
                   ? t('Za opuszczanie meczów masz chwilę przerwy. Prywatny pokój z kodem działa normalnie.')
                   : t('Serwer dobierze wolnego rywala. Wyjście w trakcie meczu to walkower i przerwa od szybkich meczów.')
-              }</p>
+              }${cd ? '' : ` ${t('Rozwałka ma osobną kolejkę i nie liczy się do rankingu.')}`}</p>
             </div>
-            <div class="ol-mode-act">${quick}</div>
+            <div class="ol-mode-act ol-quick-act">${quick}</div>
           </article>
           ${this.queued ? this._juggleSlotHtml() : ''}
           <div class="ol-pair">
@@ -1691,7 +1707,10 @@ export class OnlineScreen {
   }
 
   _renderBench(team, slot, { club = null, isMe = false } = {}) {
-    const roles = [t('BR'), t('OBR'), t('OBR'), t('POM'), t('POM'), t('NAP')];
+    // ROZWAŁKA: 4 na 4 (MAYHEM.SLOTS); the other two sit out (one of them comes on as KLON)
+    const mayhem = Boolean(this.lobby?.settings?.mayhem);
+    const sitsOut = (i) => mayhem && !MAYHEM.SLOTS.includes(i);
+    const roles = [t('BR'), t('OBR'), t('OBR'), t('POM'), t('POM'), t('NAP')].map((r, i) => (sitsOut(i) ? t('REZ') : r));
     const bySlug = Array.isArray(slot?.slugs) && slot.slugs.length >= 6 ? slot.slugs.slice(0, 6).map((s) => this._bySlug(s)) : null;
     const local = (slot?.squad || []).slice(0, 6).map((p, i) => bySlug?.[i] || this._lookupPlayer(p) || p);
     // a place not chosen yet is drawn when the match starts: "?" for both players
@@ -1725,7 +1744,7 @@ export class OnlineScreen {
               : '';
             if (!chosen(i)) {
               return `
-              <li class="ol-slot is-open ${i === 0 ? 'is-gk' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}">
+              <li class="ol-slot is-open ${i === 0 ? 'is-gk' : ''}${sitsOut(i) ? ' is-reserve' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}">
                 ${hit}
                 <span class="ol-slot-role">${roles[i]}</span>
                 <span class="ol-slot-portrait ol-slot-q" aria-hidden="true">?</span>
@@ -1738,7 +1757,7 @@ export class OnlineScreen {
             const fb = getTeamPortraitUrl(p, team);
             const cap = capHtml(p, i);
             return `
-              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}${cap ? ' has-cap' : ''}">
+              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}${sitsOut(i) ? ' is-reserve' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}${cap ? ' has-cap' : ''}">
                 ${hit}
                 <span class="ol-slot-role">${roles[i]}</span>
                 <img class="ol-slot-portrait" src="${escapeHtml(src)}" alt="" data-fallback="${escapeHtml(fb)}" />
@@ -1831,8 +1850,30 @@ export class OnlineScreen {
         )
         .join('');
 
-    const settingsHtml = `
+    const mayhem = Boolean(s.mayhem);
+    const canMode = isHost && !l.isQuickMatch;
+    const modePill = (val, label) =>
+      `<button type="button" class="pill-btn ${mayhem === (val === 'mayhem') ? 'is-active' : ''}" data-action="set-mode" data-val="${val}" ${canMode && mayhem !== (val === 'mayhem') ? '' : 'disabled'} aria-pressed="${mayhem === (val === 'mayhem')}">${label}</button>`;
+    const modeRow = `
+        <div class="ol-set-row">
+          <span class="setting-label">${t('Tryb')}</span>
+          <div class="pill-group">${modePill('match', t('Mecz'))}${modePill('mayhem', t('Rozwałka'))}</div>
+        </div>`;
+    const settingsHtml = mayhem
+      ? `
+      <div class="ol-settings ol-settings-mayhem">
+        ${modeRow}
+        <ul class="vz-fixed-list ol-mh-rules">
+          <li>${icon('bolt')}<span>${t('4 na 4 w szklanej klatce: bramkarz i trzech w polu, dwóch rezerwowych')}</span></li>
+          <li>${icon('tower')}<span>${t('Mury w bramkach, skrzynki, smoczyca. Bez sędziego i bez fauli')}</span></li>
+          <li>${icon('clock')}<span>${t('2 × 2 min, remis: złota bramka, bez karnych')}</span></li>
+          <li>${icon('trophy')}<span>${t('Bez rankingu')}</span></li>
+        </ul>
+        ${isHost ? '' : `<p class="ol-note">${l.isQuickMatch ? t('Szybki mecz w Rozwałkę: zasady są stałe.') : t('Ustawienia meczu wybiera gospodarz.')}</p>`}
+      </div>`
+      : `
       <div class="ol-settings">
+        ${l.isQuickMatch ? '' : modeRow}
         <div class="ol-set-row">
           <span class="setting-label">${t('Połowa')}</span>
           <div class="pill-group">${pills('set-half', [60, 120, 180].map((v) => ({ val: v, label: `${v / 60} min` })), s.halfDurationSec)}</div>

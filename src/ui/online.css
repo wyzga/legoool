@@ -3663,3 +3663,62 @@
     max-width: 120px;
   }
 }
+
+/* ==========================================================================
+   ROZWAŁKA online: the second quick-match button, the lobby's fixed rules, the two who sit out
+   ========================================================================== */
+.ol-quick-act {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.ol-mode-act .fx-btn.ol-btn-mayhem,
+.ol-hero .ol-quick-act > .fx-btn.ol-btn-mayhem {
+  position: relative;
+  height: 46px;
+  font-size: 18px;
+  border-color: rgba(150, 215, 255, 0.7);
+  border-top-color: #e4ff3d;
+  background: linear-gradient(180deg, #3aa9f5 0%, #1f86e0 55%, #1466bf 100%);
+  color: #fff;
+}
+
+.ol-mode-act .fx-btn.ol-btn-mayhem:hover:not(:disabled) {
+  background: linear-gradient(180deg, #58bcff 0%, #2f96ee 55%, #1a74d2 100%);
+}
+
+.ol-mode-act .fx-btn.ol-btn-mayhem:disabled {
+  opacity: 0.5;
+}
+
+.ol-mh-wait {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e4ff3d;
+  color: #0b1b3a;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ol-mh-wait[hidden] {
+  display: none;
+}
+
+.ol-mh-rules {
+  flex: 1 1 100%;
+  margin: 2px 0 0;
+}
+
+.ol-slot.is-reserve {
+  opacity: 0.62;
+}
+
+.ol-slot.is-reserve .ol-slot-role {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-2);
+}
