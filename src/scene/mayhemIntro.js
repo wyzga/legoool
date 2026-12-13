@@ -370,6 +370,7 @@ export class MayhemIntro {
     });
     this._once('facesOut', fe, () => this._pop(this.el.cap, false));
     if (!this.noDragon) this._once('roar2', fire0 - 0.1, () => this._roar(3, 1));
+    if (!this.noDragon) this._once('fireSound', fire0, () => a?.playScorch?.(0.9)); // (scorch.mp3: the flames' roar)
     this._once('title', out0 + TL.TITLE, () => {
       this._pop(this.el.title, true);
       a?.playTrailerHit?.(1);

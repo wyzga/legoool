@@ -41,6 +41,7 @@ const KICK_VOL = 0.56;
 const STORM_CLIPS = ['storm1', 'storm2'];
 const STORM_XF = 1.6; // s: the next roll comes in under the last one's tail
 const STORM_VOLUME = 0.36; // (nearly all of it low): a deep bed under the crowd's doping and the rain
+const SCORCH_VOLUME = 0.8; // scorch.mp3 (-14 LUFS): SMOCZYCA's fire hits the turf, the burn dying away
 const THUNDER_VOLUME = 0.85; // thunder.mp3: the crack and the boom of the strike itself (-14 LUFS, peak -0.6 dB)
 const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'scissor', 'bicycle', 'penalty', 'free_kick']);
 
@@ -466,6 +467,7 @@ export class MatchAudio {
       return;
     }
     this._loadLazy('thunder');
+    this._loadLazy('scorch');
     Promise.all(STORM_CLIPS.map((n) => this._loadLazy(n))).then(() => this._startStorm());
   }
 
@@ -576,6 +578,29 @@ export class MatchAudio {
       }, (fade + 0.2) * 1000);
     } catch {
       // already stopped
+    }
+  }
+
+  /**
+   * ROZWAŁKA's SMOCZYCA breathes fire: the flames' whoomp, their roar, then the turf hissing and crackling as it
+   * burns out (scorch.mp3, loaded with the storm). k scales it. false when the sample is not in yet.
+   */
+  playScorch(k = 1) {
+    const buf = this.buffers.get('scorch');
+    const ctx = this.ctx;
+    if (!buf || !ctx || !this.buses) return false;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = 0.95 + Math.random() * 0.08;
+      const g = ctx.createGain();
+      g.gain.value = SCORCH_VOLUME * Math.max(0, Math.min(1.2, k));
+      src.connect(g);
+      g.connect(this.bus('sfx'));
+      src.start(ctx.currentTime + 0.004);
+      return true;
+    } catch {
+      return false;
     }
   }
 

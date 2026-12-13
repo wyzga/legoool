@@ -2196,7 +2196,10 @@ async function bootstrap() {
       else if (kind === 'land') audio?.playShotImpact?.(1);
       else if (kind === 'knock') audio?.playBrickCrunch?.(0.7);
       else if (kind === 'super') audio?.playShotImpact?.(1);
-      else if (kind === 'fire') audio?.playOoh?.({ volume: 0.6 });
+      else if (kind === 'fire') {
+        audio?.playScorch?.(); // the turf burns (scorch.mp3)
+        audio?.playOoh?.({ delay: 0.15, volume: 0.6 });
+      }
       else if (kind === 'rumble') audio?.playThunder?.(false);
       else if (kind === 'shield') audio?.playForceField?.(big);
       else if (kind === 'magnet') audio?.playMagnetClack?.();
