@@ -32,6 +32,7 @@ import { isLowEnd } from './scene/perfTier.js';
 import { getFpsCap, RefreshMeter, skipRefresh } from './game/frameLimit.js';
 import { SuperShot } from './game/superShot.js';
 import { Smoczyca } from './game/smoczyca.js';
+import { MayhemIntro } from './scene/mayhemIntro.js';
 import { legendDataFor } from './scene/legendLook.js';
 import { HyperShot } from './game/hyperShot.js';
 import { RivalSuperShot } from './game/rivalSuperShot.js';
@@ -198,6 +199,7 @@ async function bootstrap() {
   let training = null; // TRENING: 60 s solo drills on the match engine (game/trainingMode.js), appMode 'training'
   let trainingHud = null;
   // ROZWAŁKA (game/mayhem.js): a match without rules, a variant of the normal match (config.mayhem)
+  let mayhemIntro = null; // ROZWAŁKA's own intro film: SMOCZYCA and the faces (scene/mayhemIntro.js)
   let mayhemFx = null; // the glass, the walls in the goals, crates, scorched turf, the dragon (scene/mayhemFx.js)
   let mayhemHud = null; // walls and super-shot meters (ui/mayhemHud.js)
   // POWROTY NA REYMONTA: one free kick at 1:1 in added time (game/comebackMode.js); appModes 'comeback_menu' / 'comeback'
@@ -1211,7 +1213,10 @@ async function bootstrap() {
       applyWeather(config);
       menuMusic?.stop();
       beginMatch(config);
-      setTimeout(() => appMode === 'match' && engine?.mayhem && matchHud?.showToast(t('Rozwałka: bez zasad, bez sędziego. Rozbij mur w bramce!'), 3200), 600);
+      const hint = () => appMode === 'match' && engine?.mayhem && matchHud?.showToast(t('Rozwałka: bez zasad, bez sędziego. Rozbij mur w bramce!'), 3200);
+      // its own film first (SMOCZYCA, the faces); the hint once it is over
+      if (mayhemIntro?.play({ onEnd: () => setTimeout(hint, 300) })) return;
+      setTimeout(hint, 600);
     };
 
     // the mode's events: sounds, toasts for the human side's crates, the pad
@@ -1293,6 +1298,7 @@ async function bootstrap() {
       celebrations?.cancel();
       superShot?.cancel();
       smoczyca?.cancel();
+      mayhemIntro?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -1760,6 +1766,7 @@ async function bootstrap() {
       celebrations?.cancel();
       superShot?.cancel();
       smoczyca?.cancel();
+      mayhemIntro?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -2291,6 +2298,13 @@ async function bootstrap() {
             duels?.active || setPieceHud?.active
         ),
     });
+    mayhemIntro = new MayhemIntro({
+      engine,
+      world,
+      audio,
+      getSfx: () => smoczyca?.sfx || superShot?.sfx || null,
+      container: hudLayer,
+    });
 
     // Fouls / cards / penalties / direct free kicks (rules in game/fouls.js + game/setPieces.js)
     setPieceHud = new SetPieceHud({
@@ -2507,6 +2521,7 @@ async function bootstrap() {
 
       superShot?.cancel();
       smoczyca?.cancel();
+      mayhemIntro?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -3199,8 +3214,9 @@ async function bootstrap() {
         const duScale = duels && solo ? duels.preUpdate(fxDt) : 1; // SAM NA SAM / RATUNEK NA LINII slow motion
         // SMOCZYCA: the engine stands still (0) while its window is open and its film places everybody
         const smScale = smoczyca && solo ? smoczyca.preUpdate(dt) : 1;
+        const miScale = mayhemIntro ? mayhemIntro.preUpdate(dt) : 1; // ROZWAŁKA's intro: the clock waits for its film
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
-        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale * smScale;
+        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale * smScale * miScale;
         microHitStop.update(fxDt);
         if (solo) scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
         varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)

@@ -623,7 +623,9 @@ export function createKlocuchFaceBase(look = {}, { width = FACE_CANVAS_W, height
 
 /**
  * Draws dynamic mouth, eyes (with blink & subtle gaze) and eyebrows onto a Klocuch face canvas.
- * Expressions: 'neutral' | 'focused' | 'effort' | 'joy' | 'cheer' | 'shock' | 'wince' | 'dejected' | 'shout' | 'smile'.
+ * Expressions: 'neutral' | 'focused' | 'effort' | 'joy' | 'cheer' | 'shock' | 'wince' | 'dejected' | 'shout' | 'smile' |
+ * 'menace' (narrowed eyes, a deep frown, a sneer showing the teeth on one side) | 'growl' (the same eyes, teeth bared):
+ * ROZWAŁKA's intro close-ups (scene/mayhemIntro.js).
  * Blink: 0 = open, 1 = half-closed eyelid, 2 = fully closed blink.
  * gazeX: -1 | 0 | 1 (subtle glance toward the ball/heading).
  */
@@ -645,13 +647,16 @@ export function drawKlocuchFaceFeatures(
   const isShock = e === 'shock';
   const isWince = e === 'wince';
   const isDejected = e === 'dejected';
+  const isMenace = e === 'menace';
+  const isGrowl = e === 'growl';
+  const fierce = isMenace || isGrowl;
   const isWink = e === 'wink'; // a smile and the left eye (screen right) shut: the intro lineup winks at the camera
   const isSmile = isWink || /smile|happy|grin/.test(e);
 
   // Subtle rosy flush on joyful celebrations / intense effort
-  if (isJoy || isCheer || isEffort) {
+  if (isJoy || isCheer || isEffort || fierce) {
     g.save();
-    g.fillStyle = isEffort ? 'rgba(215, 72, 62, 0.14)' : 'rgba(235, 92, 92, 0.18)';
+    g.fillStyle = fierce ? 'rgba(190, 40, 30, 0.2)' : isEffort ? 'rgba(215, 72, 62, 0.14)' : 'rgba(235, 92, 92, 0.18)';
     for (const sx of [-1, 1]) {
       g.beginPath();
       g.ellipse(X(sx * 0.185), Y(-0.055), SX(0.052), SY(0.032), 0, 0, Math.PI * 2);
@@ -701,6 +706,56 @@ export function drawKlocuchFaceFeatures(
     g.beginPath();
     g.ellipse(X(0), Y(-0.175), SX(0.032), SY(0.016), 0, 0, Math.PI * 2);
     g.fill();
+    g.stroke();
+  } else if (isGrowl) {
+    // Teeth bared: a wide dark snarl, the top and bottom rows showing
+    const gw = SX(0.17);
+    const gh = SY(0.078);
+    const gx = X(0) - gw / 2;
+    const gy = Y(-0.152) - gh / 2;
+    g.fillStyle = '#3a0f0f';
+    g.beginPath();
+    g.moveTo(gx, gy + gh * 0.1);
+    g.quadraticCurveTo(X(0), gy - gh * 0.25, gx + gw, gy + gh * 0.1);
+    g.lineTo(gx + gw * 0.92, gy + gh);
+    g.quadraticCurveTo(X(0), gy + gh * 1.18, gx + gw * 0.08, gy + gh);
+    g.closePath();
+    g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = '#fbfbfc';
+    g.fillRect(gx, gy - gh * 0.2, gw, gh * 0.46);
+    g.fillRect(gx, gy + gh * 0.74, gw, gh * 0.4);
+    g.strokeStyle = '#9a8f88';
+    g.lineWidth = SY(0.006);
+    g.beginPath();
+    for (const frac of [0.22, 0.38, 0.5, 0.62, 0.78]) {
+      g.moveTo(gx + gw * frac, gy - gh * 0.2);
+      g.lineTo(gx + gw * frac, gy + gh * 0.26);
+      g.moveTo(gx + gw * frac, gy + gh * 0.74);
+      g.lineTo(gx + gw * frac, gy + gh * 1.1);
+    }
+    g.stroke();
+    g.restore();
+    g.lineWidth = SY(0.016);
+    g.stroke();
+  } else if (isMenace) {
+    // A sneer: the mouth drawn tight and pulled up on one side, the teeth showing there
+    g.lineWidth = SY(0.019);
+    g.beginPath();
+    g.moveTo(X(-0.085), Y(-0.162));
+    g.quadraticCurveTo(X(0), Y(-0.15), X(0.05), Y(-0.138));
+    g.lineTo(X(0.088), Y(-0.118));
+    g.stroke();
+    g.fillStyle = '#fbfbfc';
+    g.beginPath();
+    g.moveTo(X(0.012), Y(-0.146));
+    g.lineTo(X(0.078), Y(-0.124));
+    g.lineTo(X(0.07), Y(-0.15));
+    g.lineTo(X(0.014), Y(-0.162));
+    g.closePath();
+    g.fill();
+    g.lineWidth = SY(0.01);
     g.stroke();
   } else if (isEffort) {
     // Gritted teeth clenched determination! Reads super clearly from camera distance.
@@ -852,8 +907,8 @@ export function drawKlocuchFaceFeatures(
     }
 
     // Standard / focused / effort / cheer / dejected eye capsule
-    const effH = isEffort ? h * 0.78 : isFocused ? h * 0.9 : isCheer ? h * 1.06 : h;
-    const effCy = isEffort ? cy + h * 0.08 : cy;
+    const effH = fierce ? h * 0.64 : isEffort ? h * 0.78 : isFocused ? h * 0.9 : isCheer ? h * 1.06 : h;
+    const effCy = fierce ? cy + h * 0.12 : isEffort ? cy + h * 0.08 : cy;
     g.save();
     g.fillStyle = '#1a1411';
     g.beginPath();
@@ -893,14 +948,14 @@ export function drawKlocuchFaceFeatures(
       g.lineTo(cx - w * 0.75, effCy - effH * (sx < 0 ? 0.34 : 0.02));
       g.closePath();
       g.fill();
-    } else if (isEffort) {
+    } else if (isEffort || fierce) {
       // Fierce angled upper lid sloping down inward toward the nose (\ /)
       g.fillStyle = skin;
       g.beginPath();
       g.moveTo(cx - w * 0.75, effCy - effH * 0.7);
       g.lineTo(cx + w * 0.75, effCy - effH * 0.7);
-      g.lineTo(cx + w * 0.75, effCy - effH * (sx < 0 ? 0.04 : 0.42));
-      g.lineTo(cx - w * 0.75, effCy - effH * (sx < 0 ? 0.42 : 0.04));
+      g.lineTo(cx + w * 0.75, effCy - effH * (sx < 0 ? (fierce ? 0.1 : 0.04) : fierce ? 0.62 : 0.42));
+      g.lineTo(cx - w * 0.75, effCy - effH * (sx < 0 ? (fierce ? 0.62 : 0.42) : fierce ? 0.1 : 0.04));
       g.closePath();
       g.fill();
     }
@@ -915,7 +970,10 @@ export function drawKlocuchFaceFeatures(
   const stern = /stern|angry|focus/.test(String(look.browStyle || ''));
   let browY = 0.138;
   let browTilt = stern ? 0.18 : -0.05;
-  if (isEffort) {
+  if (fierce) {
+    browY = 0.104;
+    browTilt = 0.48;
+  } else if (isEffort) {
     browY = 0.116;
     browTilt = 0.34;
   } else if (isFocused) {
@@ -941,8 +999,8 @@ export function drawKlocuchFaceFeatures(
     g.translate(X(sx * 0.12), Y(browY));
     g.rotate(-sx * browTilt);
     if (sx > 0) g.scale(-1, 1);
-    const bw = SX(0.14);
-    const bh = SY(0.04);
+    const bw = SX(fierce ? 0.15 : 0.14);
+    const bh = SY(fierce ? 0.05 : 0.04);
     g.beginPath();
     g.moveTo(-bw / 2, -bh * 0.35);
     g.quadraticCurveTo(0, -bh * 0.75, bw / 2, -bh * 0.5);

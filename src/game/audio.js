@@ -1495,6 +1495,25 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * ROZWAŁKA's intro (scene/mayhemIntro.js): the trailer "BRAAM" under each cut, a deep boom with a bright snap
+   * on top and a low tail. k 0..1.2 scales it (the title hit is the biggest). Web Audio only.
+   */
+  playTrailerHit(k = 1) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = KICK_VOL * Math.max(0, Math.min(1.2, k));
+      const t0 = ctx.currentTime + 0.004;
+      this._tone(ctx, t0, 0.75, 0.5 * v, 88, 38); // the boom
+      this._tone(ctx, t0, 0.45, 0.12 * v, 176, 70, 'triangle'); // its edge
+      this._noiseBurst(ctx, t0, 0.12, 0.28 * v, 2400, 500, 0.8, 0.002); // the snap
+      this._noiseBurst(ctx, t0 + 0.06, 1.1, 0.14 * v, 300, 70, 0.9, 0.08); // the tail
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** ROZWAŁKA's MAGNES: the ball snaps to his feet (a metallic clack). Web Audio only. */
   playMagnetClack() {
     const ctx = this._synthCtx();

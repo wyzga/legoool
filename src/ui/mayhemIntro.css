@@ -1,0 +1,246 @@
+/* ==========================================================================
+   ROZWAŁKA's intro (src/scene/mayhemIntro.js): the letterbox, the black, the name captions on the face
+   close-ups, the ROZWAŁKA title and the skip button. Right angles everywhere.
+   ========================================================================== */
+
+.mi-root {
+  position: fixed;
+  inset: 0;
+  z-index: 37; /* above SMOCZYCA's layer (36) */
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+}
+
+.mi-root.is-on {
+  display: block;
+  pointer-events: auto; /* a tap skips */
+}
+
+/* the mode's own HUD goes too (the match HUD goes with smok-cine) */
+body.mi-cine .mh-layer {
+  display: none !important;
+}
+
+/* --- letterbox --- */
+.mi-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 10vh;
+  background: #000;
+}
+
+.mi-bar-top {
+  top: 0;
+}
+
+.mi-bar-bottom {
+  bottom: 0;
+}
+
+/* --- the black (fades in / out) --- */
+.mi-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 1;
+  pointer-events: none;
+}
+
+/* --- the name on a close-up: the number in the team's colour, the surname in white --- */
+.mi-cap {
+  position: absolute;
+  left: 6vw;
+  bottom: calc(10vh + 4vh);
+  display: flex;
+  align-items: stretch;
+  opacity: 0;
+  filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.55));
+}
+
+.mi-cap.is-right {
+  left: auto;
+  right: 6vw;
+}
+
+.mi-num {
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  font-size: clamp(30px, 5.4vw, 64px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  color: #fff;
+  background: var(--red, #c8102e);
+}
+
+.mi-cap.is-blue .mi-num {
+  background: #1f5fd1;
+}
+
+.mi-name {
+  display: flex;
+  align-items: center;
+  padding: 2px 30px 4px 20px;
+  font-size: clamp(30px, 5.4vw, 64px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #0b1830;
+  background: #fff;
+}
+
+.mi-cap.is-on {
+  animation: miCap 0.26s var(--ease-out, ease-out) both;
+}
+
+.mi-cap.is-right.is-on {
+  animation-name: miCapRight;
+}
+
+@keyframes miCap {
+  0% {
+    opacity: 0;
+    transform: translateX(-60px) skewX(-12deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes miCapRight {
+  0% {
+    opacity: 0;
+    transform: translateX(60px) skewX(12deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- ROZWAŁKA: slammed onto the screen --- */
+.mi-title {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  opacity: 0;
+  transform: translate(-50%, 0);
+  filter: drop-shadow(0 14px 34px rgba(0, 0, 0, 0.6));
+}
+
+.mi-title span {
+  display: block;
+  padding: 6px 56px 10px 40px;
+  font-size: clamp(56px, 12vw, 150px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff;
+  background: linear-gradient(100deg, var(--red, #c8102e) 0 58%, #f07a1a 100%);
+  box-shadow: inset 0 -8px 0 rgba(0, 0, 0, 0.2);
+}
+
+.mi-title.is-on {
+  animation: miTitle 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+@keyframes miTitle {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(2.4);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.mi-sub {
+  position: absolute;
+  left: 50%;
+  top: calc(30% + clamp(70px, 14vw, 176px));
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 8px 24px;
+  opacity: 0;
+  transform: translate(-50%, 0);
+  font-size: clamp(18px, 2.6vw, 32px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff;
+  background: #0b1830;
+}
+
+.mi-sub i {
+  width: 10px;
+  height: 10px;
+  background: #f07a1a;
+}
+
+.mi-sub.is-on {
+  animation: miSub 0.35s var(--ease-out, ease-out) both;
+}
+
+@keyframes miSub {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* --- skip --- */
+.mi-skip {
+  position: absolute;
+  right: 3vw;
+  bottom: calc(5vh - 19px); /* in the bottom bar, out of the name captions' way */
+  padding: 8px 16px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 0;
+  background: rgba(11, 24, 48, 0.6);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.mi-skip:hover,
+.mi-skip:focus-visible {
+  background: var(--red, #c8102e);
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mi-cap.is-on,
+  .mi-cap.is-right.is-on,
+  .mi-title.is-on,
+  .mi-sub.is-on {
+    animation-duration: 0.01s;
+  }
+}

@@ -97,4 +97,8 @@ export default {
   'MAGNES!': 'MAGNET!',
   'TARCZA PĘKA!': 'SHIELD BROKEN!',
   'OSTATNIE 30 SEKUND!': 'LAST 30 SECONDS!',
+  // ROZWAŁKA's intro (scene/mayhemIntro.js)
+  'Rozwałka': 'Mayhem',
+  'Bez zasad': 'No rules',
+  'Bez sędziego': 'No referee',
 };

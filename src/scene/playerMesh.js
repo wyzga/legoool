@@ -3050,7 +3050,7 @@ export class LegoPlayerVisual {
 
     // 2. Natural staggered eye-blinking state machine
     // On mobile: 2-step blink (open -> closed -> open) and skip background blinks on off-ball pitch players
-    const suppressBlink = expr === 'wince' || expr === 'joy' || expr === 'shock';
+    const suppressBlink = expr === 'wince' || expr === 'joy' || expr === 'shock' || expr === 'menace' || expr === 'growl';
     const allowBlink =
       !suppressBlink &&
       (!IS_MOBILE_DEVICE ||
@@ -3105,7 +3105,7 @@ export class LegoPlayerVisual {
     }
 
     if (expr === f.lastExpr && blink === f.lastBlink && gazeX === f.lastGazeX) return;
-    const urgent = expr !== f.lastExpr && (expr === 'joy' || expr === 'cheer' || expr === 'shock' || expr === 'wince');
+    const urgent = expr !== f.lastExpr && (expr === 'joy' || expr === 'cheer' || expr === 'shock' || expr === 'wince' || expr === 'menace' || expr === 'growl');
     if (!takeFaceUploadSlot(urgent)) return;
 
     f.lastExpr = expr;
