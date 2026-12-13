@@ -1408,6 +1408,107 @@ export class MatchAudio {
     }
   }
 
+  /** ROZWAŁKA's TRZĘSIENIE ZIEMI (game/mayhem.js): a deep rumble from under the pitch for dur seconds. Web Audio only. */
+  playQuake(dur = 2.6) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const k = KICK_VOL;
+      const t0 = ctx.currentTime + 0.006;
+      this._noiseBurst(ctx, t0, dur, 0.42 * k, 150, 55, 0.8, 0.2);
+      this._noiseBurst(ctx, t0 + 0.1, dur * 0.8, 0.16 * k, 420, 130, 0.9, 0.12);
+      this._tone(ctx, t0, dur, 0.3 * k, 44, 36);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
+   * ROZWAŁKA's TRĄBA POWIETRZNA: a howling wind that swells, wanders up and down and dies away over dur seconds.
+   * Returns stop() (the whirlwind cut short), or null. Web Audio only.
+   */
+  playWhirlwind(dur = 10) {
+    const ctx = this._synthCtx();
+    if (!ctx) return null;
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      const parts = [];
+      for (const [vol, f0, lo, hi, q] of [
+        [0.3, 320, 240, 820, 2.4], // the howl
+        [0.22, 110, 70, 170, 0.7], // the roar under it
+      ]) {
+        const src = ctx.createBufferSource();
+        src.buffer = this._noiseBuf;
+        src.loop = true;
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.Q.value = q;
+        f.frequency.setValueAtTime(f0, t0);
+        for (let t = 0.45; t < dur; t += 0.45 + Math.random() * 0.4) f.frequency.linearRampToValueAtTime(lo + Math.random() * (hi - lo), t0 + t);
+        const g = ctx.createGain();
+        const v = vol * KICK_VOL;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(v, t0 + 0.9);
+        g.gain.setValueAtTime(v, t0 + Math.max(1, dur - 1));
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        src.connect(f);
+        f.connect(g);
+        g.connect(this.bus('sfx'));
+        src.start(t0, Math.random() * 0.2);
+        src.stop(t0 + dur + 0.05);
+        parts.push({ src, g });
+      }
+      return () => {
+        try {
+          const n = ctx.currentTime;
+          for (const { src, g } of parts) {
+            g.gain.cancelScheduledValues(n);
+            g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), n);
+            g.gain.exponentialRampToValueAtTime(0.0001, n + 0.4);
+            src.stop(n + 0.45);
+          }
+        } catch {
+          // cosmetic
+        }
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** ROZWAŁKA's TARCZA: the ball bounces off the shield (an electric zing), broken = it bursts like glass. Web Audio only. */
+  playForceField(broken = false) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const k = KICK_VOL;
+      const t0 = ctx.currentTime + 0.004;
+      this._tone(ctx, t0, 0.28, 0.14 * k, 820, 1240, 'triangle');
+      this._tone(ctx, t0, 0.18, 0.26 * k, 150, 70);
+      if (broken) {
+        this._noiseBurst(ctx, t0, 0.5, 0.3 * k, 6200, 2600, 0.8, 0.002);
+        this._noiseBurst(ctx, t0 + 0.04, 0.35, 0.16 * k, 3400, 1800, 1.2, 0.002);
+        this._tone(ctx, t0 + 0.02, 0.45, 0.1 * k, 1760, 880, 'triangle');
+      }
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** ROZWAŁKA's MAGNES: the ball snaps to his feet (a metallic clack). Web Audio only. */
+  playMagnetClack() {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const k = KICK_VOL;
+      const t0 = ctx.currentTime + 0.004;
+      this._tone(ctx, t0, 0.09, 0.07 * k, 520, 1040, 'square');
+      this._tone(ctx, t0, 0.14, 0.2 * k, 180, 90);
+    } catch {
+      // cosmetic
+    }
+  }
+
   /**
    * ZŁOTY WOLEJ (goldenVolley.js): on top of the volley's kick + impact, a deep bass instep thump (a sub sine
    * dropping ~74 -> 38 Hz), a dull "pock" of the laces and a crisp leather snap. Feedback only. Web Audio only.

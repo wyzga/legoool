@@ -420,5 +420,7 @@ export default {
   Turbo: 'Turbo',
   'Mróz': 'Frost',
   'Olbrzym': 'Giant',
+  Tarcza: 'Shield',
+  Magnes: 'Magnet',
   'Super strzał gotowy: strzelaj!': 'Super shot ready: shoot!',
 };

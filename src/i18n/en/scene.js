@@ -93,4 +93,8 @@ export default {
   'MURARZ!': 'MASON!',
   'OLBRZYM!': 'GIANT!',
   'GRZYBEK!': 'MUSHROOM!',
+  'TARCZA!': 'SHIELD!',
+  'MAGNES!': 'MAGNET!',
+  'TARCZA PĘKA!': 'SHIELD BROKEN!',
+  'OSTATNIE 30 SEKUND!': 'LAST 30 SECONDS!',
 };

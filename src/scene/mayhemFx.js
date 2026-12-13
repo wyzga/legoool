@@ -11,6 +11,11 @@
 //   SMOCZYCA     the intro's dragon (scene/dragon.js, the instance of scene/legendDragon.js), flown in,
 //                landed, breathing fire, gone
 //   frost        blocks of ice round the frozen side; the super shot's burning trail
+//   TARCZA       a pane of light over the goal mouth (a honeycomb, bowed out to the pitch), a ring round the
+//                keeper who holds it; it ripples when the ball bounces off and bursts into shards when it breaks
+//   MAGNES       pink rings round the man's feet, and sparks drawn from the ball to him while it is pulled
+//   TRĄBA        a whirlwind: three spinning funnels of streaks, turf and bricks whirled up round it
+//   TRZĘSIENIE   the camera and the cage shake, turf jumps all over the pitch
 //
 // One group under world.matchGroup, shown only while a ROZWAŁKA match is on (setActive).
 import * as THREE from 'three';
@@ -35,6 +40,11 @@ const BOLT_SEC = 0.42; // it is in the sky this long (struck twice: a flicker)
 const BOLT_TOP = 46;
 const SCORCH_CELL = 0.8; // the pitch's stud grid
 const SCORCH_CAP = 180;
+const TORNADO_H = 15; // the whirlwind's height
+const TORNADO_DEBRIS = 70;
+const tornadoR = (h) => 0.55 + 5.4 * Math.pow(Math.max(0, h) / TORNADO_H, 1.7); // its funnel's radius at height h
+const SHIELD_COLOR = 0x8fd6ff;
+const MAGNET_COLOR = 0xff3fa4;
 
 export const CRATE_LOOK = Object.freeze({
   bomb: { color: 0xffc400, dark: '#8a5a00', label: t('SUPER STRZAŁ!') },
@@ -43,6 +53,8 @@ export const CRATE_LOOK = Object.freeze({
   hammer: { color: 0xff5a36, dark: '#8f2410', label: t('MŁOT!') },
   mason: { color: 0xd9a066, dark: '#7a4a1e', label: t('MURARZ!') },
   mushroom: { color: 0xa24bff, dark: '#4a1478', label: t('OLBRZYM!') }, // GRZYBEK: once a match
+  shield: { color: 0xcfe3ff, dark: '#2f4f86', label: t('TARCZA!') },
+  magnet: { color: MAGNET_COLOR, dark: '#7a0f4a', label: t('MAGNES!') },
 });
 
 // the walls' bricks, by course: Wisła's red-white-blue, the rivals' blues
@@ -134,6 +146,36 @@ function crateTexture(kind) {
     path([[-8, -14], [8, -14], [8, 50], [-8, 50]]);
     path([[-36, -40], [36, -40], [36, -10], [-36, -10]]);
     g.restore();
+  } else if (kind === 'shield') {
+    // a heater shield with a bar across
+    g.beginPath();
+    g.moveTo(30, 24);
+    g.lineTo(98, 24);
+    g.lineTo(98, 62);
+    g.quadraticCurveTo(98, 96, 64, 112);
+    g.quadraticCurveTo(30, 96, 30, 62);
+    g.closePath();
+    g.stroke();
+    g.fill();
+    g.fillStyle = look.dark;
+    g.fillRect(36, 52, 56, 10);
+  } else if (kind === 'magnet') {
+    // a horseshoe magnet, its poles down
+    g.lineCap = 'butt';
+    g.beginPath();
+    g.arc(64, 56, 30, Math.PI, 0);
+    g.lineTo(94, 100);
+    g.lineTo(74, 100);
+    g.lineTo(74, 56);
+    g.arc(64, 56, 10, 0, Math.PI, true);
+    g.lineTo(54, 100);
+    g.lineTo(34, 100);
+    g.closePath();
+    g.stroke();
+    g.fill();
+    g.fillStyle = look.dark;
+    g.fillRect(36, 86, 16, 12);
+    g.fillRect(76, 86, 16, 12);
   } else if (kind === 'mushroom') {
     // GRZYBEK: a plain white mushroom
     g.beginPath();
@@ -176,6 +218,76 @@ function glassTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** TARCZA: a honeycomb of light, brighter at the rim. */
+function shieldTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, 'rgba(255,255,255,0.32)');
+  gr.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+  gr.addColorStop(1, 'rgba(255,255,255,0.3)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = 'rgba(255,255,255,0.55)';
+  g.lineWidth = 2;
+  const R = 14;
+  const w = R * Math.sqrt(3);
+  for (let row = -1; row < 128 / (R * 1.5) + 1; row++) {
+    for (let col = -1; col < 256 / w + 1; col++) {
+      const cx = col * w + (row % 2 ? w / 2 : 0);
+      const cy = row * R * 1.5;
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 6 + (i * Math.PI) / 3;
+        const x = cx + Math.cos(a) * (R - 1.5);
+        const y = cy + Math.sin(a) * (R - 1.5);
+        if (i) g.lineTo(x, y);
+        else g.moveTo(x, y);
+      }
+      g.closePath();
+      g.stroke();
+    }
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.9)';
+  g.lineWidth = 6;
+  g.strokeRect(3, 3, 250, 122);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** TRĄBA: streaks of wind and dust, darker and lighter, wrapping round. */
+function windTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(205,210,220,0.3)'; // the body of it: dust and rain
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 230; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const len = 40 + Math.random() * 120;
+    const a = 0.12 + Math.random() * 0.4;
+    const light = Math.random() < 0.6;
+    g.strokeStyle = light ? `rgba(235,240,248,${a})` : `rgba(90,80,70,${a * 1.3})`;
+    g.lineWidth = 1 + Math.random() * 5;
+    for (const ox of [-256, 0, 256]) {
+      g.beginPath();
+      g.moveTo(x + ox, y);
+      g.lineTo(x + ox + len, y - len * 0.35);
+      g.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
 
@@ -224,6 +336,9 @@ export class MayhemFx {
     this._buildScorch();
     this._buildExtras();
     this._buildBolt();
+    this._buildShields();
+    this._buildMagnet();
+    this._buildTornado();
   }
 
   _own(...things) {
@@ -627,7 +742,7 @@ export class MayhemFx {
   _syncQuake(dt) {
     if (!(this._quake > 0)) return;
     this._quake = Math.max(0, this._quake - dt);
-    const k = this._quake / QUAKE_SEC;
+    const k = this._quake / (this._quakeDur || QUAKE_SEC);
     this.world.cameraController?.addShake?.(1.1 * k * k);
     if (this._calm || this._quake <= 0) {
       this.cage.position.set(0, 0, 0);
@@ -738,6 +853,268 @@ export class MayhemFx {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // TARCZA: the keeper's shield over the goal mouth
+  // ---------------------------------------------------------------------------------------------
+  _buildShields() {
+    const tex = this._own(shieldTexture());
+    tex.wrapT = THREE.RepeatWrapping;
+    const W = G * 2 + 0.5;
+    const H = PITCH.GOAL_HEIGHT + 0.35;
+    const geo = this._own(new THREE.PlaneGeometry(W, H, 24, 6));
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const u = pos.getX(i) / (W / 2);
+      pos.setZ(i, 0.7 * (1 - u * u)); // bowed out to the pitch
+      pos.setY(i, pos.getY(i) + H / 2);
+    }
+    pos.needsUpdate = true;
+    const ringGeo = this._own(new THREE.RingGeometry(0.85, 1.08, 6)); // a hexagon round the keeper's feet
+    ringGeo.rotateX(-Math.PI / 2);
+    this.shields = {};
+    for (const team of ['red', 'blue']) {
+      const mesh = new THREE.Mesh(
+        geo,
+        this._own(new THREE.MeshBasicMaterial({ map: tex, color: SHIELD_COLOR, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }))
+      );
+      mesh.visible = false;
+      mesh.renderOrder = 6;
+      const ring = new THREE.Mesh(
+        ringGeo,
+        this._own(new THREE.MeshBasicMaterial({ color: SHIELD_COLOR, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
+      );
+      ring.visible = false;
+      ring.renderOrder = 6;
+      this.group.add(mesh, ring);
+      this.shields[team] = { mesh, ring, a: 0, hit: 0 };
+    }
+  }
+
+  _syncShields(m, players, dt) {
+    for (const team of ['red', 'blue']) {
+      const sh = this.shields[team];
+      const left = m.shield?.[team] || 0;
+      const want = left > 0 ? 1 : 0;
+      sh.a += (want - sh.a) * (1 - Math.exp(-(want ? 6 : 9) * dt));
+      if (sh.hit > 0) sh.hit = Math.max(0, sh.hit - dt * 3);
+      const on = sh.a > 0.01;
+      sh.mesh.visible = on;
+      sh.ring.visible = on;
+      if (!on) continue;
+      const side = Math.sign(ownGoalX(team)) || 1;
+      sh.mesh.position.set(side * (HL - 0.08), 0, 0);
+      sh.mesh.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      // its last seconds: it flickers
+      const blink = want && left < 3 && Math.sin(this.time * 22) < 0 ? 0.35 : 1;
+      sh.mesh.material.opacity = Math.min(1, sh.a * blink * (0.5 + 0.12 * Math.sin(this.time * 4.2)) + 0.8 * sh.hit);
+      sh.mesh.material.map.offset.y = (this.time * 0.08) % 1;
+      // the keeper holds it
+      const gk = players.find((p) => p.team === team && p.isGK && !p.hidden && !p.sentOff);
+      if (!gk) {
+        sh.ring.visible = false;
+        continue;
+      }
+      sh.ring.position.set(gk.pos.x, 0.06, gk.pos.z);
+      sh.ring.rotation.y = this.time * 1.5;
+      sh.ring.scale.setScalar(1 + 0.08 * Math.sin(this.time * 5));
+      sh.ring.material.opacity = 0.8 * sh.a * blink;
+    }
+  }
+
+  _shieldHit(evt) {
+    const sh = this.shields[evt.team];
+    if (!sh) return;
+    const fx = this.world.brickFx;
+    sh.hit = evt.broken ? 1 : 0.6;
+    this._glassRipple(evt.pos, { x: -evt.side, z: 0 }, Math.max(14, evt.speed || 0));
+    if (evt.broken) {
+      // it bursts: shards of light all over the mouth
+      for (let i = 0; i < 6; i++) {
+        const z = -G + (G * 2 * (i + 0.5)) / 6;
+        fx?._burst?.({ x: evt.side * (HL - 0.3), z, y: 0.4 + Math.random() * (PITCH.GOAL_HEIGHT - 0.4), dx: -evt.side, dz: 0, fwd: 0.4, count: 5, speed: [3, 9], up: [2, 7], palette: [[SHIELD_COLOR, 0xffffff, 0xcfe3ff]], scale: [0.6, 1.1], life: [0.8, 1.4] });
+      }
+      fx?._ring?.(evt.side * (HL - 0.8), evt.pos.z, 4, SHIELD_COLOR, 1);
+      fx?._pop?.(t('TARCZA PĘKA!'), evt.pos.x, 3.4, evt.pos.z, evt.team);
+      this.world.cameraController?.addShake?.(0.35);
+      this.world.postfx?.pulse?.('hit', 0.35);
+    }
+    this.onSound?.('shield', evt.broken ? 1 : 0.5, Boolean(evt.broken));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // MAGNES: rings round the man's feet, sparks drawn from the ball to him
+  // ---------------------------------------------------------------------------------------------
+  _buildMagnet() {
+    const arc = this._own(new THREE.RingGeometry(0.95, 1.2, 20, 1, 0, Math.PI * 0.45));
+    arc.rotateX(-Math.PI / 2);
+    const inner = this._own(new THREE.RingGeometry(0.5, 0.6, 32));
+    inner.rotateX(-Math.PI / 2);
+    const mat = this._own(new THREE.MeshBasicMaterial({ color: MAGNET_COLOR, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
+    const ring = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const a = new THREE.Mesh(arc, mat);
+      a.rotation.y = (i * Math.PI * 2) / 3;
+      ring.add(a);
+    }
+    ring.add(new THREE.Mesh(inner, mat));
+    ring.visible = false;
+    ring.renderOrder = 6;
+    this.group.add(ring);
+    const N = 14;
+    const geo = this._own(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const sparks = new THREE.Points(
+      geo,
+      this._own(new THREE.PointsMaterial({ size: 0.55, map: this._own(glowTexture()), color: MAGNET_COLOR, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false }))
+    );
+    sparks.frustumCulled = false;
+    sparks.visible = false;
+    sparks.renderOrder = 7;
+    this.group.add(sparks);
+    this.magnetFx = { ring, mat, sparks, n: N };
+  }
+
+  _syncMagnet(m, state) {
+    const F = this.magnetFx;
+    const mg = m.magnet;
+    const p = mg ? (state.players || []).find((q) => q.id === mg.id) : null;
+    if (!p || p.hidden || p.sentOff) {
+      F.ring.visible = false;
+      F.sparks.visible = false;
+      return;
+    }
+    F.ring.visible = true;
+    F.ring.position.set(p.pos.x, 0.07, p.pos.z);
+    F.ring.rotation.y = -this.time * 3.2;
+    F.ring.scale.setScalar(1 + 0.1 * Math.sin(this.time * 7));
+    F.mat.opacity = mg.t < 2 && Math.sin(this.time * 20) < 0 ? 0.3 : 0.85;
+    // the ball on its way to him
+    const b = state.ball?.pos;
+    const held = (state.players || []).some((q) => q.hasBall);
+    const d = b ? Math.hypot(b.x - p.pos.x, b.z - p.pos.z) : Infinity;
+    const pulling = !held && d < M.MAGNET_R && d > 1 && b.y < 2.4;
+    F.sparks.visible = pulling;
+    if (!pulling) return;
+    const arr = F.sparks.geometry.attributes.position.array;
+    for (let i = 0; i < F.n; i++) {
+      const u = (i / F.n + this.time * 1.6) % 1;
+      const w = Math.sin(u * Math.PI) * 0.35;
+      arr[i * 3] = lerp(b.x, p.pos.x, u) + Math.sin(this.time * 9 + i * 1.7) * w;
+      arr[i * 3 + 1] = lerp(b.y, 0.5, u) + Math.cos(this.time * 7 + i * 2.3) * w * 0.6;
+      arr[i * 3 + 2] = lerp(b.z, p.pos.z, u) + Math.cos(this.time * 9 + i * 1.3) * w;
+    }
+    F.sparks.geometry.attributes.position.needsUpdate = true;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // TRĄBA POWIETRZNA: three spinning funnels of streaks, debris whirled up round them, dust at the foot
+  // ---------------------------------------------------------------------------------------------
+  _buildTornado() {
+    const g = new THREE.Group();
+    g.name = 'MayhemTornado';
+    g.visible = false;
+    const tex = this._own(windTexture());
+    const pts = [];
+    for (let i = 0; i <= 18; i++) {
+      const h = (i / 18) * TORNADO_H;
+      pts.push(new THREE.Vector2(tornadoR(h), h));
+    }
+    const geo = this._own(new THREE.LatheGeometry(pts, 40));
+    const layers = [];
+    for (const [k, col, op, rep, spin] of [
+      [0.72, 0x6a635c, 0.85, 2, 5.2],
+      [1, 0xc3ccd8, 0.7, 3, 7],
+      [1.14, 0xe8eef6, 0.4, 4, 9.5],
+    ]) {
+      const tx = tex.clone();
+      tx.needsUpdate = true;
+      tx.repeat.set(rep, 1.4);
+      this._own(tx);
+      const mesh = new THREE.Mesh(geo, this._own(new THREE.MeshBasicMaterial({ map: tx, color: col, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide })));
+      mesh.scale.set(k, 1, k);
+      mesh.renderOrder = 5;
+      g.add(mesh);
+      layers.push({ mesh, tex: tx, op, spin });
+    }
+    // turf, bricks and dust whirled round it
+    const box = this._own(new THREE.BoxGeometry(1, 0.7, 1));
+    const debris = new THREE.InstancedMesh(box, this._own(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 })), TORNADO_DEBRIS);
+    debris.frustumCulled = false;
+    const pal = [0x2a8a3a, 0x1f6b2c, 0x3aa34b, 0x6b5a3e, 0xd9102e, 0xf4f5f7, 0x0a3c9c, 0x267dff];
+    const bits = [];
+    for (let i = 0; i < TORNADO_DEBRIS; i++) {
+      this._c.setHex(pal[i % pal.length]);
+      debris.setColorAt(i, this._c);
+      bits.push({ f: Math.random(), a: Math.random() * Math.PI * 2, s: 0.12 + Math.random() * 0.24, r: 0.75 + Math.random() * 0.5, w: 4 + Math.random() * 3, up: 0.05 + Math.random() * 0.08, tum: Math.random() * 6 });
+    }
+    debris.instanceColor.needsUpdate = true;
+    g.add(debris);
+    const dustGeo = this._own(new THREE.PlaneGeometry(1, 1));
+    dustGeo.rotateX(-Math.PI / 2);
+    const dust = new THREE.Mesh(dustGeo, this._own(new THREE.MeshBasicMaterial({ map: this._own(glowTexture()), color: 0x9b8a6a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
+    dust.position.y = 0.12;
+    dust.renderOrder = 4;
+    g.add(dust);
+    this.group.add(g);
+    this.tornadoFx = { g, layers, debris, bits, dust, id: null, s: 0, x: 0, z: 0, burstT: 0, eu: new THREE.Euler(), q: new THREE.Quaternion() };
+  }
+
+  _syncTornado(tw, dt) {
+    const T = this.tornadoFx;
+    if (tw) {
+      if (T.id !== tw.id) T.id = tw.id;
+      T.x = tw.x;
+      T.z = tw.z;
+      T.s = tw.phase === 'in' ? smooth(0, M.TORNADO_IN_SEC, tw.t) : tw.phase === 'out' ? 1 - smooth(0, M.TORNADO_OUT_SEC, tw.t) : 1;
+    } else if (T.id != null) {
+      // over (or cut short by a restart): it dies away
+      T.s = Math.max(0, T.s - dt * 2);
+      if (T.s <= 0) {
+        T.id = null;
+        this._windStop?.();
+        this._windStop = null;
+      }
+    }
+    const on = T.s > 0.001;
+    T.g.visible = on;
+    if (!on) return;
+    const w = 0.3 + 0.7 * T.s;
+    T.g.position.set(T.x, 0, T.z);
+    T.g.scale.set(w, Math.max(0.05, T.s), w);
+    T.g.rotation.z = Math.sin(this.time * 1.3) * 0.07;
+    T.g.rotation.x = Math.cos(this.time * 1.05) * 0.06;
+    for (const L of T.layers) {
+      L.mesh.rotation.y += L.spin * dt;
+      L.tex.offset.y -= dt * 0.7;
+      L.mesh.material.opacity = L.op * Math.min(1, T.s * 1.5);
+    }
+    for (let i = 0; i < T.bits.length; i++) {
+      const b = T.bits[i];
+      b.f += b.up * dt;
+      if (b.f > 1) b.f -= 1;
+      const h = b.f * TORNADO_H * 0.85 + 0.2;
+      b.a += b.w * (1.4 - b.f) * dt;
+      const r = tornadoR(h) * b.r;
+      this._p.set(Math.cos(b.a) * r, h, Math.sin(b.a) * r);
+      T.eu.set(b.a * 1.3 + b.tum, b.a * 2.1, b.tum);
+      T.q.setFromEuler(T.eu);
+      const sc = b.s * (b.f > 0.9 ? (1 - b.f) * 10 : 1);
+      this._s.set(sc, sc, sc);
+      T.debris.setMatrixAt(i, this._m.compose(this._p, T.q, this._s));
+    }
+    T.debris.instanceMatrix.needsUpdate = true;
+    T.dust.material.opacity = 0.5 * T.s;
+    T.dust.scale.setScalar(8.5 + Math.sin(this.time * 3) * 0.8);
+    // turf thrown up round its foot
+    T.burstT -= dt;
+    if (T.burstT <= 0 && T.s > 0.5) {
+      T.burstT = 0.16;
+      const a = Math.random() * Math.PI * 2;
+      const r = 1.2 + Math.random() * 1.8;
+      this.world.brickFx?._burst?.({ x: T.x + Math.cos(a) * r, z: T.z + Math.sin(a) * r, y: 0.2, dx: -Math.sin(a), dz: Math.cos(a), fwd: 0.7, count: 3, speed: [3, 7], up: [3, 8], palette: [[0x2a8a3a, 0x1f6b2c, 0x3aa34b, 0x6b5a3e]], scale: [0.6, 1], life: [0.6, 1.1] });
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // SMOCZYCA
   // ---------------------------------------------------------------------------------------------
   _syncDragon(dr, dt) {
@@ -840,6 +1217,19 @@ export class MayhemFx {
     this.boltGlow.visible = false;
     this.trailAge.fill(9);
     this.trail.visible = false;
+    for (const sh of Object.values(this.shields)) {
+      sh.a = 0;
+      sh.hit = 0;
+      sh.mesh.visible = false;
+      sh.ring.visible = false;
+    }
+    this.magnetFx.ring.visible = false;
+    this.magnetFx.sparks.visible = false;
+    this.tornadoFx.id = null;
+    this.tornadoFx.s = 0;
+    this.tornadoFx.g.visible = false;
+    this._windStop?.();
+    this._windStop = null;
     if (this.active) {
       this._legend ||= legendDragonFor(this.world);
       this._legend?.preload(this.getSfx?.() || null); // her model (and her roar, once the sound is unlocked)
@@ -922,7 +1312,7 @@ export class MayhemFx {
         break;
       case 'mayhem_dragon_land':
         // the stadium shakes: a long camera quake, the glass rattles, turf thrown up all round her, the stands jump
-        this._quake = QUAKE_SEC;
+        this._quake = this._quakeDur = QUAKE_SEC;
         fx?.slam?.(evt.pos.x, evt.pos.z, 1);
         fx?._ring?.(evt.pos.x, evt.pos.z, 8, 0xf4f5f7, 0.6);
         fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 0.3, count: 30, fwd: 0, speed: [5, 14], up: [5, 13], palette: [[0x2a8a3a, 0x1f6b2c, 0x3aa34b, 0xf4f5f7]], scale: [0.8, 1.5], life: [1, 1.9] });
@@ -956,6 +1346,56 @@ export class MayhemFx {
         if (!this._calm) w.postfx?.pulse?.('flash', 0.9);
         this.onSound?.('thunder');
         break;
+      case 'mayhem_shield':
+        this._shieldHit(evt);
+        break;
+      case 'mayhem_magnet_grab':
+        fx?._ring?.(evt.pos.x, evt.pos.z, 1.8, MAGNET_COLOR, 0.4);
+        this.onSound?.('magnet');
+        break;
+      case 'mayhem_quake_warn':
+        w.cameraController?.addShake?.(0.25);
+        this.onSound?.('rumble');
+        break;
+      case 'mayhem_quake': {
+        // the ground shakes: a long quake, the glass rattles, the stands jump
+        this._quake = this._quakeDur = evt.dur || 2.6;
+        for (let i = 0; i < 5; i++) fx?.slam?.((Math.random() * 2 - 1) * (HL - 8), (Math.random() * 2 - 1) * (HW - 4), 0.7);
+        w.triggerCrowdExcitement?.(0.9);
+        w.postfx?.pulse?.('hit', 0.5);
+        this.onSound?.('quake', evt.dur || 2.6);
+        break;
+      }
+      case 'mayhem_quake_jolt':
+        for (let i = 0; i < 6; i++) {
+          const x = (Math.random() * 2 - 1) * (HL - 6);
+          const z = (Math.random() * 2 - 1) * (HW - 3);
+          fx?._burst?.({ x, z, y: 0.2, count: 6, fwd: 0, speed: [2, 6], up: [4, 9], palette: [[0x2a8a3a, 0x1f6b2c, 0x3aa34b, 0x6b5a3e]], scale: [0.7, 1.2], life: [0.8, 1.4] });
+        }
+        w.cameraController?.addShake?.(0.7);
+        this.onSound?.('jolt');
+        break;
+      case 'mayhem_tornado':
+        this._windStop?.();
+        this._windStop = this.onSound?.('tornado', M.TORNADO_IN_SEC + M.TORNADO_SEC + M.TORNADO_OUT_SEC) || null;
+        break;
+      case 'mayhem_tornado_catch':
+        fx?._ring?.(evt.pos.x, evt.pos.z, 2.5, 0xe3e9f2, 0.3);
+        break;
+      case 'mayhem_tornado_fling':
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: evt.pos.y, count: 12, fwd: 0, speed: [4, 10], up: [1, 5], palette: [[0x2a8a3a, 0x6b5a3e, 0xe3e9f2]], scale: [0.7, 1.2], life: [0.8, 1.4] });
+        this.onSound?.('fling');
+        break;
+      case 'mayhem_finale': {
+        // the last half minute: both walls start to crumble
+        const b = this._ballPos || { x: 0, z: 0 };
+        fx?._pop?.(t('OSTATNIE 30 SEKUND!'), b.x, 5, b.z, 'red');
+        this._quake = this._quakeDur = 0.9;
+        w.triggerCrowdExcitement?.(1);
+        w.postfx?.pulse?.('hit', 0.4);
+        this.onSound?.('finale');
+        break;
+      }
       case 'mayhem_super':
         fx?._ring?.(evt.pos.x, evt.pos.z, 4, 0xffc400, 1);
         w.cameraController?.addShake?.(0.5);
@@ -977,6 +1417,10 @@ export class MayhemFx {
     this._syncScorch(m.zones || []);
     this._syncDragon(m.dragon, dt);
     this._syncTrail(Boolean(m.superBall), state.ball, dt);
+    this._syncShields(m, state.players || [], dt);
+    this._syncMagnet(m, state);
+    this._syncTornado(m.tornado, dt);
+    if (state.ball?.pos) this._ballPos = state.ball.pos;
     // lightning lights the dimmed stadium up for a moment
     this._syncQuake(dt);
     const lit = this._syncBolt(dt);

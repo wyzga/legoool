@@ -15,7 +15,10 @@
 //                  No film, no slow motion.
 //   skrzynki       crates drop on the pitch; the first player to reach one gets it for his team:
 //                  'bomb' (super shot ready), 'turbo' (the team runs faster), 'frost' (the rivals freeze),
-//                  'mason' (own wall repaired), 'hammer' (bricks out of the rivals' wall)
+//                  'mason' (own wall repaired), 'hammer' (bricks out of the rivals' wall),
+//                  'shield' (TARCZA: the team's keeper gets a shield over his goal mouth: every ball bounces off
+//                  it and the first shot that hits it breaks it, a super shot too), 'magnet' (MAGNES: a loose ball
+//                  near the man who took it is pulled to his feet, and nobody takes it off him)
 //   smoczyca       lands on the pitch unannounced: the stadium shakes and the men nearest to her go down;
 //                  she breathes fire and leaves a
 //                  scorched patch: a ball on the ground dies in it (play over it), players wade through it
@@ -25,6 +28,11 @@
 //   grzybek        once a match a special crate falls at midfield: who takes it grows to twice his size for
 //                  GIANT_SEC. The ball flies to him, everybody bounces off him (the rivals go down), nothing
 //                  knocks him over, and at the rivals' goal he goes through the wall with the ball (OLBRZYM)
+//   trzęsienie     now and then the ground shakes: bricks fall out of both walls, the players stagger (some
+//                  go down) and a ball on the grass hops
+//   trąba          a whirlwind wanders over the pitch: it draws the players and the ball in, throws who comes
+//                  into it down and away, and spins the ball up and flings it somewhere else
+//   finał          the last FINALE_SEC of the match: both walls crumble by themselves (as in extra time)
 //
 // The engine calls: beginMayhem (startMatch), mayhemOnKickoff (_setupKickoff), stepMayhem (every tick of open
 // play), mayhemCage (the ball's physics, physics.js `cage`), mayhemOnShot (_executeShot), mayhemSnapshot
@@ -88,17 +96,28 @@ export const MAYHEM = Object.freeze({
   CRATE_LIFE_SEC: 16,
   CRATE_REACH: 1.45,
   CRATE_KINDS: Object.freeze([
-    ['bomb', 0.2],
-    ['turbo', 0.24],
-    ['frost', 0.2],
-    ['hammer', 0.16],
-    ['mason', 0.2],
+    ['bomb', 0.16],
+    ['turbo', 0.18],
+    ['frost', 0.15],
+    ['hammer', 0.13],
+    ['mason', 0.12],
+    ['shield', 0.13],
+    ['magnet', 0.13],
   ]),
   TURBO_SEC: 7,
   TURBO_MULT: 1.3,
   FROST_SEC: 1.9,
   HAMMER_BRICKS: 5,
   MASON_BRICKS: 9,
+  // TARCZA: the keeper's shield over the goal mouth
+  SHIELD_SEC: 18,
+  SHIELD_BOUNCE: 0.55,
+  // MAGNES: the ball sticks to the man who took it
+  MAGNET_SEC: 8,
+  MAGNET_R: 7.5, // a loose ball this near (and low) is pulled to his feet...
+  MAGNET_PULL: 34, // ...this hard (u/s², more the nearer it is)
+  MAGNET_GRAB_R: 1.4, // ...and is his this near
+  MAGNET_KICK_SEC: 1.1, // after he plays it, it is let go this long
   // SMOCZYCA
   DRAGON_FIRST_MIN: 20,
   DRAGON_FIRST_MAX: 28,
@@ -130,6 +149,40 @@ export const MAYHEM = Object.freeze({
   BOLT_FLIGHT_SEC: 1.7, // the ball is in the air this long on its way to a random place
   BOLT_MIN_DIST: 12, // ...at least this far from where it was
   FIRE_STUN: 1.5,
+  // TRZĘSIENIE ZIEMI
+  QUAKE_FIRST_MIN: 48,
+  QUAKE_FIRST_MAX: 70,
+  QUAKE_GAP_MIN: 60,
+  QUAKE_GAP_MAX: 80,
+  QUAKE_WARN_SEC: 0.9, // the ground rumbles this long first
+  QUAKE_SEC: 2.6, // then it shakes this long...
+  QUAKE_JOLTS: 3, // ...in this many jolts...
+  QUAKE_BRICKS: 2, // ...each taking this many bricks out of each wall
+  QUAKE_SLOW: 0.45, // the players stagger: this much of their speed while it shakes
+  QUAKE_FALL_P: 0.4, // the first jolt: this share of them goes down
+  QUAKE_STUN: 1.2,
+  // TRĄBA POWIETRZNA
+  TORNADO_FIRST_MIN: 32,
+  TORNADO_FIRST_MAX: 50,
+  TORNADO_GAP_MIN: 45,
+  TORNADO_GAP_MAX: 65,
+  TORNADO_IN_SEC: 0.9, // it grows (no pull yet)...
+  TORNADO_SEC: 9, // ...wanders this long...
+  TORNADO_OUT_SEC: 0.9, // ...and dies away
+  TORNADO_SPEED: 5,
+  TORNADO_PULL_R: 7.5, // players and the ball this near are drawn in...
+  TORNADO_PULL: 4.2, // ...a player at up to this speed (the nearer the stronger, and round it)...
+  TORNADO_BALL_R: 9.5, // ...the ball from this far...
+  TORNADO_BALL_PULL: 32, // ...at up to this (u/s²)
+  TORNADO_CORE_R: 1.7, // a player who gets this near goes down and is thrown out...
+  TORNADO_STUN: 1.4,
+  TORNADO_FLING: 8,
+  TORNADO_HOLD_SEC: 1, // ...the ball spins up in it this long, then flies off...
+  TORNADO_BALL_SEC: 1.3, // ...in the air this long...
+  TORNADO_BALL_DIST: 11, // ...at least this far
+  // FINAŁ: the last half minute of the match
+  FINALE_SEC: 30,
+  FINALE_CRUMBLE_SEC: 1.05, // a brick falls out of each wall this often
   // GRZYBEK: once a match, a crate at midfield that makes the man who takes it a giant (twice the size)
   MUSHROOM_MIN: 45, // seconds of open play before it falls...
   MUSHROOM_MAX: 135, // ...at the latest
@@ -287,12 +340,19 @@ export function beginMayhem(engine) {
     crateT: M.CRATE_FIRST_SEC,
     turbo: { red: 0, blue: 0 },
     frost: { red: 0, blue: 0 },
+    shield: { red: 0, blue: 0 }, // TARCZA: seconds left
+    magnet: null, // MAGNES: { id, team, t, had, kickCd }
     zones: [],
     dragon: null,
     dragonT: rand(M.DRAGON_FIRST_MIN, M.DRAGON_FIRST_MAX),
     bolt: null, // { t }: the warning runs
     boltT: rand(M.BOLT_FIRST_MIN, M.BOLT_FIRST_MAX),
     crumbleT: M.CRUMBLE_SEC,
+    quake: null, // TRZĘSIENIE ZIEMI: { phase: 'warn' | 'shake', t, jolts, next }
+    quakeT: rand(M.QUAKE_FIRST_MIN, M.QUAKE_FIRST_MAX),
+    tornado: null, // TRĄBA POWIETRZNA: { id, phase, t, x, z, vx, vz, wander, hold, spin, ballCd, cd }
+    tornadoT: rand(M.TORNADO_FIRST_MIN, M.TORNADO_FIRST_MAX),
+    finale: false, // the last FINALE_SEC of the match is on
     mushroomT: rand(M.MUSHROOM_MIN, M.MUSHROOM_MAX), // null once it has fallen (once a match)
     giant: null, // { id, team, t, call, smashCd, scripted }
     aiT: 0,
@@ -332,7 +392,10 @@ export function mayhemOnKickoff(engine) {
   }
   endSuperBall(engine);
   endGiant(engine);
+  endMagnet(engine);
   m.bolt = null;
+  m.quake = null;
+  m.tornado = null; // (it does not wait for the restart: the scene lets it die away)
   m.frost.red = 0;
   m.frost.blue = 0;
   for (const c of m.crates) releaseRunners(engine, c);
@@ -403,7 +466,26 @@ export function mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events) {
     } else if (side * ball.pos.x < front + M.DEPTH) {
       const team = teamDefendingEnd(side);
       const wall = m.walls[team];
-      if (wallBlocks(wall, ball.pos.z, ball.pos.y)) {
+      if (m.shield[team] > 0) {
+        // TARCZA: the whole mouth is shut; the first shot breaks it
+        const speed = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);
+        ball.pos.x = side * (front - r);
+        if (inward) {
+          ball.vel.x = -ball.vel.x * M.SHIELD_BOUNCE;
+          ball.vel.z = ball.vel.z * 0.7 + (Math.random() - 0.5) * 2;
+          ball.vel.y = ball.vel.y * 0.6 + 1;
+          ball.curve = 0;
+          ball.topSpin = 0;
+          if (!owned && !m.wallCd) {
+            m.wallCd = 0.1;
+            const sup = Boolean(m.superBall);
+            const broken = sup || speed >= M.KNOCK_SPEED;
+            if (broken) m.shield[team] = 0;
+            events.push({ type: 'mayhem_shield', team, side, pos: { x: side * front, y: ball.pos.y, z: ball.pos.z }, speed, super: sup, broken, by: ball.lastTouchTeam || null });
+            if (sup) endSuperBall(engine);
+          }
+        }
+      } else if (wallBlocks(wall, ball.pos.z, ball.pos.y)) {
         const speed = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);
         const hit = { x: side * front, y: ball.pos.y, z: ball.pos.z };
         ball.pos.x = side * (front - r);
@@ -635,8 +717,14 @@ function applyCrate(engine, crate, player) {
   } else if (kind === 'mason') {
     bricks = rebuildWall(m, team, M.MASON_BRICKS);
     if (bricks.length) emit(engine, { type: 'mayhem_rebuild', team, bricks, all: false });
+  } else if (kind === 'shield') {
+    m.shield[team] = M.SHIELD_SEC;
+  } else if (kind === 'magnet') {
+    endMagnet(engine);
+    if (!player.mayhemGiant) m.magnet = { id: player.id, team, t: M.MAGNET_SEC, had: false, kickCd: 0 };
   }
-  emit(engine, { type: 'mayhem_pickup', id: crate.id, kind, team, playerId: player.id, pos: { x: crate.x, y: 0, z: crate.z } });
+  const gk = kind === 'shield' ? engine.players.find((q) => q.team === team && q.isGK) : null;
+  emit(engine, { type: 'mayhem_pickup', id: crate.id, kind, team, playerId: player.id, pos: { x: crate.x, y: 0, z: crate.z }, keeperId: gk?.id ?? null });
   if (kind === 'mushroom') startGiant(engine, player);
 }
 
@@ -782,6 +870,11 @@ function stepGiant(engine, dt) {
   if (!g.smashCd && side * p.pos.x > PITCH.HALF_LENGTH - M.GIANT_SMASH_DIST && Math.abs(p.pos.z) < G + 0.5) {
     const zc = clamp(has ? ball.pos.z : p.pos.z, -G + 0.8, G - 0.8);
     const wall = m.walls[foe];
+    if (m.shield[foe] > 0) {
+      // (a shield does not stop him either)
+      m.shield[foe] = 0;
+      emit(engine, { type: 'mayhem_shield', team: foe, side, pos: { x: side * PITCH.HALF_LENGTH, y: 1.2, z: zc }, speed: 30, super: true, broken: true, by: team, giant: true });
+    }
     const bricks = [];
     for (let i = 0; i < WALL_BRICKS.length; i++) {
       const b = WALL_BRICKS[i];
@@ -950,7 +1043,7 @@ function stepBolt(engine, dt) {
   }
   m.boltT -= dt;
   if (m.boltT > 0 || engine.phase !== 'playing') return;
-  if (m.dragon || m.superBall) {
+  if (calamity(m) || m.superBall) {
     m.boltT = 1.5; // one disaster at a time
     return;
   }
@@ -1011,6 +1104,10 @@ function stepDragon(engine, dt) {
   if (!dr) {
     m.dragonT -= dt;
     if (m.dragonT <= 0 && engine.phase === 'playing') {
+      if (calamity(m)) {
+        m.dragonT = 2; // (one disaster at a time)
+        return;
+      }
       m.dragonT = rand(M.DRAGON_GAP_MIN, M.DRAGON_GAP_MAX);
       startDragon(engine);
     }
@@ -1073,6 +1170,286 @@ function stepDragon(engine, dt) {
 }
 
 // ----------------------------------------------------------------------------------------------------
+// MAGNES (a crate): the ball sticks to the man who took it
+// ----------------------------------------------------------------------------------------------------
+function endMagnet(engine) {
+  const m = engine.mayhem;
+  const mg = m?.magnet;
+  if (!mg) return;
+  m.magnet = null;
+  emit(engine, { type: 'mayhem_magnet_end', playerId: mg.id, team: mg.team });
+}
+
+function stepMagnet(engine, dt) {
+  const m = engine.mayhem;
+  const mg = m.magnet;
+  if (!mg) return;
+  mg.t -= dt;
+  const p = engine.players.find((q) => q.id === mg.id);
+  if (!p || p.sentOff || p.offPitch || mg.t <= 0) {
+    endMagnet(engine);
+    return;
+  }
+  const ball = engine.ball;
+  const has = ball.ownerId === p.id;
+  // he has just played it (or lost it): it is let go for a moment
+  if (mg.had && !has) mg.kickCd = M.MAGNET_KICK_SEC;
+  mg.had = has;
+  if (mg.kickCd > 0) mg.kickCd = Math.max(0, mg.kickCd - dt);
+  if (has) {
+    p.stealImmuneTimer = Math.max(p.stealImmuneTimer || 0, 0.3); // nobody takes it off him
+    return;
+  }
+  if (ball.ownerId || ball.superShot || mg.kickCd > 0 || p.stunTimer > 0 || p.aerial || ball.pos.y > 2.4) return;
+  if (ball.reservedTimer > 0 && ball.reservedFor !== p.id) return;
+  // (his own side's shot or pass is not pulled back)
+  if (ball.shotInFlight && ball.shotTeam === p.team) return;
+  if (ball.passTargetId && engine.players.find((q) => q.id === ball.passTargetId)?.team === p.team) return;
+  const dx = p.pos.x - ball.pos.x;
+  const dz = p.pos.z - ball.pos.z;
+  const d = Math.hypot(dx, dz);
+  if (d > M.MAGNET_R) return;
+  if (d < M.MAGNET_GRAB_R && ball.pos.y < 1.3 && !(ball.pickupCooldown > 0 && ball.pickupIgnoreId === p.id)) {
+    engine._giveBallTo(p);
+    mg.had = true;
+    emit(engine, { type: 'mayhem_magnet_grab', playerId: p.id, team: p.team, pos: { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z } });
+    return;
+  }
+  // pulled in: harder the nearer, the sideways drift dies away
+  const a = M.MAGNET_PULL * (1 - 0.6 * (d / M.MAGNET_R)) * dt;
+  const nx = dx / (d || 1);
+  const nz = dz / (d || 1);
+  const vn = ball.vel.x * nx + ball.vel.z * nz;
+  const k = Math.exp(-3 * dt);
+  ball.vel.x = (ball.vel.x - vn * nx) * k + vn * nx + nx * a;
+  ball.vel.z = (ball.vel.z - vn * nz) * k + vn * nz + nz * a;
+  ball.curve = 0;
+}
+
+// ----------------------------------------------------------------------------------------------------
+// TRZĘSIENIE ZIEMI
+// ----------------------------------------------------------------------------------------------------
+/** One disaster at a time (SMOCZYCA, PIORUN, the quake, the whirlwind). */
+function calamity(m) {
+  return Boolean(m.dragon || m.bolt || m.quake || m.tornado);
+}
+
+function stepQuake(engine, dt) {
+  const m = engine.mayhem;
+  const q = m.quake;
+  if (!q) {
+    m.quakeT -= dt;
+    if (m.quakeT > 0 || engine.phase !== 'playing') return;
+    if (calamity(m) || m.superBall) {
+      m.quakeT = 2;
+      return;
+    }
+    m.quakeT = rand(M.QUAKE_GAP_MIN, M.QUAKE_GAP_MAX);
+    m.quake = { phase: 'warn', t: M.QUAKE_WARN_SEC, jolts: 0, next: 0 };
+    emit(engine, { type: 'mayhem_quake_warn' });
+    return;
+  }
+  q.t -= dt;
+  if (q.phase === 'warn') {
+    if (q.t > 0) return;
+    q.phase = 'shake';
+    q.t = M.QUAKE_SEC;
+    engine._requestShake?.(0.9);
+    emit(engine, { type: 'mayhem_quake', dur: M.QUAKE_SEC });
+    // some lose their feet
+    for (const p of engine.players) {
+      if (p.sentOff || p.offPitch || p.mayhemGiant || Math.random() > M.QUAKE_FALL_P) continue;
+      floorPlayer(engine, p, p.pos.x + rand(-1, 1), p.pos.z + rand(-1, 1), M.QUAKE_STUN, 1.5);
+      emit(engine, { type: 'mayhem_knock', playerId: p.id, team: p.team, pos: { ...p.pos }, cause: 'quake' });
+    }
+  }
+  // the jolts: bricks out of both walls, a ball on the grass hops
+  q.next -= dt;
+  if (q.next <= 0 && q.jolts < M.QUAKE_JOLTS) {
+    q.next = M.QUAKE_SEC / M.QUAKE_JOLTS;
+    q.jolts += 1;
+    for (const t of ['red', 'blue']) {
+      const z = (Math.random() * 2 - 1) * G;
+      const bricks = knockBricks(m, t, z, rand(0.8, PITCH.GOAL_HEIGHT), M.QUAKE_BRICKS, 2.5);
+      if (!bricks.length) continue;
+      const b = WALL_BRICKS[bricks[0]];
+      emit(engine, { type: 'mayhem_wall', team: t, side: Math.sign(ownGoalX(t)) || 1, bricks, pos: { x: ownGoalX(t), y: b.cy, z: b.cz }, speed: 8, super: false, by: null, quake: true, left: standing(m.walls[t]) });
+    }
+    const ball = engine.ball;
+    if (!ball.ownerId && ball.pos.y < BALL_RADIUS + 0.3) {
+      ball.vel.y = Math.max(ball.vel.y, rand(3, 5.5));
+      ball.vel.x += rand(-2, 2);
+      ball.vel.z += rand(-2, 2);
+    }
+    emit(engine, { type: 'mayhem_quake_jolt', n: q.jolts });
+  }
+  if (q.t <= 0) m.quake = null;
+}
+
+// ----------------------------------------------------------------------------------------------------
+// TRĄBA POWIETRZNA
+// ----------------------------------------------------------------------------------------------------
+function startTornado(engine) {
+  const m = engine.mayhem;
+  const ball = engine.ball;
+  // a few steps from the ball, away from the goals
+  const a = Math.random() * Math.PI * 2;
+  const d = rand(9, 13);
+  const x = clamp(ball.pos.x + Math.cos(a) * d, -PITCH.HALF_LENGTH + 9, PITCH.HALF_LENGTH - 9);
+  const z = clamp(ball.pos.z + Math.sin(a) * d, -PITCH.HALF_WIDTH + 3, PITCH.HALF_WIDTH - 3);
+  m.tornado = { id: ++m.seq, phase: 'in', t: 0, x, z, vx: 0, vz: 0, wander: Math.random() * Math.PI * 2, hold: 0, spin: 0, ballCd: 0, cd: new Map() };
+  emit(engine, { type: 'mayhem_tornado', id: m.tornado.id, pos: { x, y: 0, z } });
+}
+
+function stepTornado(engine, dt) {
+  const m = engine.mayhem;
+  const tw = m.tornado;
+  if (!tw) {
+    m.tornadoT -= dt;
+    if (m.tornadoT > 0 || engine.phase !== 'playing') return;
+    if (calamity(m) || m.superBall || m.giant) {
+      m.tornadoT = 2;
+      return;
+    }
+    m.tornadoT = rand(M.TORNADO_GAP_MIN, M.TORNADO_GAP_MAX);
+    startTornado(engine);
+    return;
+  }
+  tw.t += dt;
+  if (tw.phase === 'in' && tw.t >= M.TORNADO_IN_SEC) {
+    tw.phase = 'spin';
+    tw.t = 0;
+  } else if (tw.phase === 'spin' && tw.t >= M.TORNADO_SEC) {
+    tw.phase = 'out';
+    tw.t = 0;
+  } else if (tw.phase === 'out' && tw.t >= M.TORNADO_OUT_SEC) {
+    m.tornado = null;
+    return;
+  }
+  const power = tw.phase === 'in' ? 0 : tw.phase === 'out' ? 1 - tw.t / M.TORNADO_OUT_SEC : 1;
+  const ball = engine.ball;
+
+  // it wanders, drawn lazily after the ball
+  tw.wander += rand(-1.5, 1.5) * dt;
+  let gx = ball.pos.x - tw.x;
+  let gz = ball.pos.z - tw.z;
+  const gd = Math.hypot(gx, gz) || 1;
+  gx = (gx / gd) * 0.7 + Math.cos(tw.wander) * 0.3;
+  gz = (gz / gd) * 0.7 + Math.sin(tw.wander) * 0.3;
+  const k = 1 - Math.exp(-1.2 * dt);
+  tw.vx += (gx * M.TORNADO_SPEED - tw.vx) * k;
+  tw.vz += (gz * M.TORNADO_SPEED - tw.vz) * k;
+  tw.x += tw.vx * dt;
+  tw.z += tw.vz * dt;
+  const mx = PITCH.HALF_LENGTH - 7;
+  const mz = PITCH.HALF_WIDTH - 2.5;
+  if (Math.abs(tw.x) > mx) {
+    tw.x = Math.sign(tw.x) * mx;
+    tw.vx *= -0.5;
+    tw.wander = Math.PI - tw.wander;
+  }
+  if (Math.abs(tw.z) > mz) {
+    tw.z = Math.sign(tw.z) * mz;
+    tw.vz *= -0.5;
+    tw.wander = -tw.wander;
+  }
+  if (power <= 0) return;
+
+  // the players: drawn in and round; who reaches the middle goes down and is thrown out
+  for (const [id, left] of tw.cd) {
+    if (left - dt <= 0) tw.cd.delete(id);
+    else tw.cd.set(id, left - dt);
+  }
+  for (const p of engine.players) {
+    if (p.sentOff || p.offPitch || p.mayhemGiant || p.stunTimer > 0 || tw.cd.has(p.id)) continue;
+    const dx = tw.x - p.pos.x;
+    const dz = tw.z - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > M.TORNADO_PULL_R) continue;
+    if (d < M.TORNADO_CORE_R && power > 0.5) {
+      tw.cd.set(p.id, 2.5);
+      floorPlayer(engine, p, tw.x, tw.z, M.TORNADO_STUN, M.TORNADO_FLING);
+      emit(engine, { type: 'mayhem_knock', playerId: p.id, team: p.team, pos: { ...p.pos }, cause: 'tornado' });
+      continue;
+    }
+    const nx = dx / (d || 1);
+    const nz = dz / (d || 1);
+    const pull = M.TORNADO_PULL * (1 - d / M.TORNADO_PULL_R) * power * dt;
+    p.pos.x += (nx - nz * 0.7) * pull;
+    p.pos.z += (nz + nx * 0.7) * pull;
+  }
+
+  // the ball: drawn in, spun up in it, thrown out
+  if (tw.ballCd > 0) tw.ballCd = Math.max(0, tw.ballCd - dt);
+  if (ball.superShot || tw.ballCd > 0) return;
+  let dx = tw.x - ball.pos.x;
+  let dz = tw.z - ball.pos.z;
+  let d = Math.hypot(dx, dz);
+  if (ball.ownerId) {
+    const owner = engine.players.find((q) => q.id === ball.ownerId);
+    if (!owner || owner.mayhemGiant || d > M.TORNADO_CORE_R + 0.4 || power < 0.5) return;
+    dropBall(engine, owner);
+    if (ball.ownerId) return;
+  }
+  if (d > M.TORNADO_BALL_R || ball.pos.y > 9) {
+    tw.hold = 0;
+    return;
+  }
+  ball.passTargetId = null;
+  if (d > M.TORNADO_CORE_R && tw.hold <= 0) {
+    const nx = dx / (d || 1);
+    const nz = dz / (d || 1);
+    const a = M.TORNADO_BALL_PULL * (1 - 0.5 * (d / M.TORNADO_BALL_R)) * power * dt;
+    ball.vel.x += (nx - nz * 0.8) * a;
+    ball.vel.z += (nz + nx * 0.8) * a;
+    ball.curve = 0;
+    return;
+  }
+  // caught: round and up
+  if (tw.hold <= 0) {
+    tw.spin = Math.atan2(-dz, -dx);
+    endSuperBall(engine);
+    ball.shotInFlight = false;
+    emit(engine, { type: 'mayhem_tornado_catch', id: tw.id, pos: { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z } });
+  }
+  tw.hold += dt;
+  tw.spin += 7.5 * dt;
+  const rr = 0.8 + 0.5 * Math.min(1, tw.hold / M.TORNADO_HOLD_SEC);
+  const tx = tw.x + Math.cos(tw.spin) * rr;
+  const tz = tw.z + Math.sin(tw.spin) * rr;
+  const ty = 0.6 + 4.6 * Math.min(1, tw.hold / M.TORNADO_HOLD_SEC);
+  ball.vel.x = (tx - ball.pos.x) * 10 + tw.vx;
+  ball.vel.z = (tz - ball.pos.z) * 10 + tw.vz;
+  ball.vel.y = (ty - ball.pos.y) * 6 - GRAVITY * dt;
+  ball.curve = 0;
+  ball.topSpin = 0;
+  ball.pickupCooldown = 0.2; // (nobody takes it out of the air)
+  ball.pickupIgnoreId = null;
+  ball.reservedTimer = 0.2;
+  ball.reservedFor = -1;
+  ball.reservedAlt = null;
+  if (tw.hold < M.TORNADO_HOLD_SEC && power > 0.3) return;
+  // out it flies, somewhere on the pitch away from it
+  let fx = 0;
+  let fz = 0;
+  for (let i = 0; i < 12; i++) {
+    fx = rand(-PITCH.HALF_LENGTH + 7, PITCH.HALF_LENGTH - 7);
+    fz = rand(-PITCH.HALF_WIDTH + 4, PITCH.HALF_WIDTH - 4);
+    if (Math.hypot(fx - tw.x, fz - tw.z) >= M.TORNADO_BALL_DIST) break;
+  }
+  const T = M.TORNADO_BALL_SEC;
+  ball.vel.x = (fx - ball.pos.x) / T;
+  ball.vel.z = (fz - ball.pos.z) / T;
+  ball.vel.y = (BALL_RADIUS - ball.pos.y) / T - 0.5 * GRAVITY * T;
+  ball.reservedTimer = 0;
+  ball.reservedFor = null;
+  ball.pickupCooldown = 0.3;
+  tw.hold = 0;
+  tw.ballCd = 2.2;
+  emit(engine, { type: 'mayhem_tornado_fling', id: tw.id, pos: { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z }, to: { x: fx, z: fz } });
+}
+
+// ----------------------------------------------------------------------------------------------------
 // Every tick of open play
 // ----------------------------------------------------------------------------------------------------
 export function stepMayhem(engine, dt) {
@@ -1091,6 +1468,7 @@ export function stepMayhem(engine, dt) {
     if (m.aiShotCd[t] > 0) m.aiShotCd[t] = Math.max(0, m.aiShotCd[t] - dt);
     m.aiShotAge[t] += dt;
     if (m.frost[t] > 0) m.frost[t] = Math.max(0, m.frost[t] - dt);
+    if (m.shield[t] > 0) m.shield[t] = Math.max(0, m.shield[t] - dt);
   }
 
   // scorched patches burn out
@@ -1111,6 +1489,7 @@ export function stepMayhem(engine, dt) {
     if (p.pos.z > maxZ) p.pos.z = maxZ;
     else if (p.pos.z < -maxZ) p.pos.z = -maxZ;
     let mult = m.turbo[p.team] > 0 ? M.TURBO_MULT : 1;
+    if (m.quake?.phase === 'shake' && !p.mayhemGiant) mult *= M.QUAKE_SLOW; // (they stagger)
     for (const z of m.zones) {
       if (Math.hypot(p.pos.x - z.x, p.pos.z - z.z) <= z.r) {
         mult *= M.SCORCH_PLAYER_MULT;
@@ -1157,7 +1536,7 @@ export function stepMayhem(engine, dt) {
   if (m.mushroomT != null) {
     m.mushroomT -= dt;
     if (m.mushroomT <= 0 && engine.phase === 'playing') {
-      if (m.dragon || m.giant) m.mushroomT = 2;
+      if (m.dragon || m.giant || m.tornado) m.mushroomT = 2;
       else {
         m.mushroomT = null;
         spawnMushroom(engine);
@@ -1193,14 +1572,24 @@ export function stepMayhem(engine, dt) {
   }
 
   stepGiant(engine, dt);
+  stepMagnet(engine, dt);
   stepDragon(engine, dt);
   stepBolt(engine, dt);
+  stepQuake(engine, dt);
+  stepTornado(engine, dt);
 
-  // extra time: the walls crumble by themselves until somebody scores
-  if (engine.inExtraTime) {
+  // FINAŁ: the last half minute of normal time
+  if (!m.finale && !engine.inExtraTime && engine.half >= 2 && engine.phase === 'playing' && engine.clockSec >= engine.halfDurationSec * 2 - M.FINALE_SEC) {
+    m.finale = true;
+    m.crumbleT = 0.6;
+    engine._requestShake?.(0.5);
+    emit(engine, { type: 'mayhem_finale', sec: M.FINALE_SEC });
+  }
+  // the last half minute and extra time: the walls crumble by themselves until somebody scores
+  if (engine.inExtraTime || m.finale) {
     m.crumbleT -= dt;
     if (m.crumbleT <= 0) {
-      m.crumbleT = M.CRUMBLE_SEC;
+      m.crumbleT = engine.inExtraTime ? M.CRUMBLE_SEC : M.FINALE_CRUMBLE_SEC;
       for (const t of ['red', 'blue']) {
         const bricks = knockBricks(m, t, (Math.random() * 2 - 1) * G, rand(0, PITCH.GOAL_HEIGHT), 1, 1.5);
         if (bricks.length) {
@@ -1254,6 +1643,11 @@ export function mayhemSnapshot(engine) {
     meter: m.meter,
     turbo: m.turbo,
     frost: m.frost,
+    shield: m.shield, // TARCZA: seconds left a side
+    magnet: m.magnet ? { id: m.magnet.id, team: m.magnet.team, t: m.magnet.t, dur: M.MAGNET_SEC } : null, // MAGNES
+    quake: m.quake ? { phase: m.quake.phase, t: m.quake.t } : null, // TRZĘSIENIE ZIEMI
+    tornado: m.tornado ? { id: m.tornado.id, phase: m.tornado.phase, t: m.tornado.t, x: m.tornado.x, z: m.tornado.z, hold: m.tornado.hold } : null, // TRĄBA
+    finale: m.finale,
     superBall: m.superBall ? m.superBall.team : null,
     crates: m.crates,
     zones: m.zones,

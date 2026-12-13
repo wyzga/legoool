@@ -1222,6 +1222,8 @@ async function bootstrap() {
       hammer: t('Skrzynka: młot! Klocki z muru rywali'),
       mason: t('Skrzynka: murarz! Twój mur naprawiony'),
       mushroom: t('Grzybek! Olbrzym: wjedź z piłką do bramki'),
+      shield: t('Skrzynka: tarcza! Bramkarz zamyka bramkę'),
+      magnet: t('Skrzynka: magnes! Piłka trzyma się nogi'),
     };
     const MAYHEM_TOASTS_RIVAL = {
       bomb: t('Rywale mają super strzał!'),
@@ -1230,6 +1232,8 @@ async function bootstrap() {
       hammer: t('Młot rywali wali w twój mur!'),
       mason: t('Rywale naprawili swój mur'),
       mushroom: t('Rywale mają olbrzyma!'),
+      shield: t('Bramkarz rywali ma tarczę!'),
+      magnet: t('Rywale mają magnes!'),
     };
     const handleMayhemEvent = (evt) => {
       mayhemFx?.handleEvent(evt);
@@ -1258,6 +1262,20 @@ async function bootstrap() {
           break;
         case 'mayhem_super':
           matchHud?.showToast(evt.team === 'red' ? t('Super strzał!') : t('Super strzał rywali!'), 1400);
+          break;
+        case 'mayhem_shield':
+          if (evt.broken) matchHud?.showToast(evt.team === 'red' ? t('Tarcza obroniła i pękła') : t('Tarcza rywali pękła!'), 1500);
+          break;
+        case 'mayhem_quake':
+          matchHud?.showToast(t('Trzęsienie ziemi!'), 1600);
+          engine?.rumble?.({ duration: 900, strong: 0.8, weak: 0.9 });
+          break;
+        case 'mayhem_tornado':
+          matchHud?.showToast(t('Trąba powietrzna!'), 1600);
+          break;
+        case 'mayhem_finale':
+          matchHud?.showToast(t('Ostatnie 30 sekund: mury się kruszą!'), 2600);
+          engine?.rumble?.({ duration: 400, strong: 0.6, weak: 0.6 });
           break;
         case 'mayhem_rebuild':
           if (evt.all) matchHud?.showToast(evt.team === 'red' ? t('Twój mur stoi od nowa') : t('Mur rywali stoi od nowa'), 1800);
@@ -2172,7 +2190,16 @@ async function bootstrap() {
       else if (kind === 'super') audio?.playShotImpact?.(1);
       else if (kind === 'fire') audio?.playOoh?.({ volume: 0.6 });
       else if (kind === 'rumble') audio?.playThunder?.(false);
-      else if (kind === 'thunder') {
+      else if (kind === 'shield') audio?.playForceField?.(big);
+      else if (kind === 'magnet') audio?.playMagnetClack?.();
+      else if (kind === 'quake') audio?.playQuake?.(k);
+      else if (kind === 'jolt') audio?.playShotImpact?.(0.8);
+      else if (kind === 'tornado') return audio?.playWhirlwind?.(k) || null;
+      else if (kind === 'fling') audio?.playDiveWhoosh?.();
+      else if (kind === 'finale') {
+        audio?.playThunder?.(false);
+        audio?.playOoh?.({ delay: 0.2, volume: 0.6 });
+      } else if (kind === 'thunder') {
         audio?.playThunder?.(true);
         audio?.playOoh?.({ delay: 0.25, volume: 0.7 });
       }
