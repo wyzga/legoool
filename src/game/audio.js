@@ -37,10 +37,10 @@ const VICTORY_CHANT = Object.freeze({
 // the ball was louder than the crowd
 const KICK_VOL = 0.56;
 // ROZWAŁKA's storm (setStorm, playThunderStrike): loaded on first use, not with the match's own sounds.
-// storm.mp3 = 0.1 s of wrap-around padding + a seamless 30 s loop + 0.1 s padding (hides MP3 encoder delay)
-const STORM_LOOP_START = 0.1;
-const STORM_LOOP_LENGTH = 30; // 1323000 samples @ 44.1 kHz
-const STORM_VOLUME = 0.36; // storm.mp3 (-20 LUFS, nearly all of it low): a deep bed under the crowd's doping
+// storm1.mp3 / storm2.mp3: 15 s each of distant thunder rolling in (quiet, the roll, dying away), both -20 LUFS
+const STORM_CLIPS = ['storm1', 'storm2'];
+const STORM_XF = 1.6; // s: the next roll comes in under the last one's tail
+const STORM_VOLUME = 0.36; // (nearly all of it low): a deep bed under the crowd's doping and the rain
 const THUNDER_VOLUME = 0.85; // thunder.mp3: the crack and the boom of the strike itself (-14 LUFS, peak -0.6 dB)
 const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'scissor', 'bicycle', 'penalty', 'free_kick']);
 
@@ -263,7 +263,7 @@ export class MatchAudio {
       this._unbindUnlockListeners();
     }
     this.unlocked = true;
-    if (this.stormWanted && !this.stormSource) this._startStorm();
+    if (this.stormWanted && !this.stormBus) this._startStorm();
 
     // Start ambient seamlessly if match already requested it before user gesture
     if (this.ambientWanted && !this.ambientSource && !this.ambientHtml) {
@@ -453,9 +453,10 @@ export class MatchAudio {
   }
 
   /**
-   * ROZWAŁKA: the storm (storm.mp3: a deep, dark rumble of the sky, distant thunder rolling in it) looping
-   * under everything while on, faded in and out; the thunder sample comes in with it (playThunderStrike).
-   * Web Audio only.
+   * ROZWAŁKA: the storm far off all match long: the two rolls of distant thunder (storm1 / storm2.mp3) in turn,
+   * each one coming in under the last one's tail, now and then after a few seconds of quiet sky, each a touch
+   * lower or higher, so it never sounds like the same tape. Faded in and out; the rain is the weather's own
+   * (weatherAudio.js). The thunder sample of a strike comes in with it (playThunderStrike). Web Audio only.
    */
   setStorm(on, volume = STORM_VOLUME) {
     this.stormWanted = Boolean(on);
@@ -465,7 +466,7 @@ export class MatchAudio {
       return;
     }
     this._loadLazy('thunder');
-    this._loadLazy('storm').then(() => this._startStorm());
+    Promise.all(STORM_CLIPS.map((n) => this._loadLazy(n))).then(() => this._startStorm());
   }
 
   /** A sound outside the match's set (SOUND_NAMES): fetched and decoded once, on first use. */
@@ -489,43 +490,90 @@ export class MatchAudio {
   }
 
   _startStorm() {
-    if (this.disposed || !this.stormWanted || this.stormSource) return;
-    const buf = this.buffers.get('storm');
+    if (this.disposed || !this.stormWanted || this.stormBus) return;
     const ctx = this.ctx;
-    if (!buf || !ctx || !this.buses) return;
+    if (!ctx || !this.buses || !STORM_CLIPS.some((n) => this.buffers.get(n))) return;
     try {
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      src.loopStart = STORM_LOOP_START;
-      src.loopEnd = STORM_LOOP_START + STORM_LOOP_LENGTH;
-      const g = ctx.createGain();
+      const bus = ctx.createGain();
       const t0 = ctx.currentTime;
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(Math.max(0.001, this.stormVolume), t0 + 2.5);
-      src.connect(g);
-      g.connect(this.bus('sfx'));
-      src.start(0, STORM_LOOP_START + Math.random() * STORM_LOOP_LENGTH * 0.9); // (not the same bar every match)
-      this.stormSource = src;
-      this.stormGain = g;
+      bus.gain.setValueAtTime(0.0001, t0);
+      bus.gain.exponentialRampToValueAtTime(Math.max(0.001, this.stormVolume), t0 + 2.5);
+      bus.connect(this.bus('sfx'));
+      this.stormBus = bus;
+      this._stormClips = new Set();
+      this._stormI = Math.floor(Math.random() * STORM_CLIPS.length);
+      this._stormClip(t0 + 0.05, true);
     } catch {
       // autoplay: the next gesture (unlock) starts it
     }
   }
 
+  /** One roll of the storm at ctx time `at`; schedules the next one. */
+  _stormClip(at, first = false) {
+    const ctx = this.ctx;
+    const bus = this.stormBus;
+    if (!ctx || !bus || this.disposed) return;
+    const bufs = STORM_CLIPS.map((n) => this.buffers.get(n)).filter(Boolean);
+    if (!bufs.length) return;
+    this._stormI = (this._stormI + 1) % bufs.length;
+    const buf = bufs[this._stormI];
+    const rate = 0.93 + Math.random() * 0.1;
+    const off = first ? Math.random() * 5 : 0; // (the first one joins a sky already rumbling)
+    const len = (buf.duration - off) / rate;
+    const t = Math.max(at, ctx.currentTime + 0.02);
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = rate;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(1, t + STORM_XF);
+      g.gain.setValueAtTime(1, t + Math.max(STORM_XF, len - STORM_XF));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      src.connect(g);
+      g.connect(bus);
+      src.start(t, off);
+      src.stop(t + len + 0.05);
+      this._stormClips.add(src);
+      src.onended = () => {
+        this._stormClips?.delete(src);
+        try {
+          g.disconnect();
+        } catch {}
+      };
+    } catch {
+      return;
+    }
+    // the next roll under this one's tail; now and then a few seconds of quiet sky first
+    const gap = Math.random() < 0.35 ? 1 + Math.random() * 4 : 0;
+    const next = t + len - STORM_XF + gap;
+    clearTimeout(this._stormTimer);
+    this._stormTimer = setTimeout(() => this._stormClip(next), Math.max(0, (next - 1.5 - ctx.currentTime) * 1000));
+  }
+
   _stopStorm(fade = 0.6) {
-    const src = this.stormSource;
-    const g = this.stormGain;
-    this.stormSource = null;
-    this.stormGain = null;
-    if (!src || !this.ctx) return;
+    clearTimeout(this._stormTimer);
+    const bus = this.stormBus;
+    const clips = this._stormClips;
+    this.stormBus = null;
+    this._stormClips = null;
+    if (!bus || !this.ctx) return;
     try {
       const n = this.ctx.currentTime;
-      g.gain.cancelScheduledValues(n);
-      g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), n);
-      g.gain.exponentialRampToValueAtTime(0.0001, n + fade);
-      src.stop(n + fade + 0.05);
+      bus.gain.cancelScheduledValues(n);
+      bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), n);
+      bus.gain.exponentialRampToValueAtTime(0.0001, n + fade);
+      for (const src of clips || []) {
+        try {
+          src.stop(n + fade + 0.05);
+        } catch {}
+      }
+      setTimeout(() => {
+        try {
+          bus.disconnect();
+        } catch {}
+      }, (fade + 0.2) * 1000);
     } catch {
       // already stopped
     }

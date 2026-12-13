@@ -1184,7 +1184,7 @@ async function bootstrap() {
       if (world) world.noReferee = on; // no referee, linesmen or medic (they read world.noReferee)
       // a light drizzle: part of the way to the rain's look (the rules are the rain's: a slick pitch, slips.js)
       if (on) world?.weather?.blend?.('clear', 'rain', 0.55);
-      audio?.setStorm?.(on); // distant thunder in the background all match long (storm.mp3)
+      audio?.setStorm?.(on); // distant thunder in the background all match long (storm1 / storm2.mp3; the rain is weatherAmbience's)
       document.body.classList.toggle('is-mayhem', on);
     };
 
