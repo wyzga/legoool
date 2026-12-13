@@ -40,7 +40,7 @@ const KICK_VOL = 0.56;
 // storm.mp3 = 0.1 s of wrap-around padding + a seamless 30 s loop + 0.1 s padding (hides MP3 encoder delay)
 const STORM_LOOP_START = 0.1;
 const STORM_LOOP_LENGTH = 30; // 1323000 samples @ 44.1 kHz
-const STORM_VOLUME = 0.32; // storm.mp3 is at -20 LUFS: about level with the crowd's doping underneath
+const STORM_VOLUME = 0.36; // storm.mp3 (-20 LUFS, nearly all of it low): a deep bed under the crowd's doping
 const THUNDER_VOLUME = 0.85; // thunder.mp3: the crack and the boom of the strike itself (-14 LUFS, peak -0.6 dB)
 const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'scissor', 'bicycle', 'penalty', 'free_kick']);
 
@@ -453,8 +453,9 @@ export class MatchAudio {
   }
 
   /**
-   * ROZWAŁKA: the storm (storm.mp3: heavy rain, wind, a low rumble) looping under everything while on, faded
-   * in and out; the thunder sample comes in with it (playThunderStrike). Web Audio only.
+   * ROZWAŁKA: the storm (storm.mp3: a deep, dark rumble of the sky, distant thunder rolling in it) looping
+   * under everything while on, faded in and out; the thunder sample comes in with it (playThunderStrike).
+   * Web Audio only.
    */
   setStorm(on, volume = STORM_VOLUME) {
     this.stormWanted = Boolean(on);
