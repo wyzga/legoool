@@ -110,7 +110,7 @@ export const MAYHEM = Object.freeze({
     ['mason', 0.12],
     ['shield', 0.13],
     ['magnet', 0.13],
-    ['multiball', 0.06], // DWIE PIŁKI: rare (pickKind weighs them against the sum)
+    ['multiball', 0.12], // DWIE PIŁKI: rarer than the rest (pickKind weighs them against the sum), and one a match for sure (MULTIBALL_SURE_*)
   ]),
   TURBO_SEC: 7,
   TURBO_MULT: 1.3,
@@ -128,6 +128,9 @@ export const MAYHEM = Object.freeze({
   MAGNET_KICK_SEC: 1.1, // after he plays it, it is let go this long
   // DWIE PIŁKI (the 'multiball' crate): a second ball for this long
   MULTIBALL_SEC: 14,
+  MULTIBALL_SURE_MIN: 70, // no DWIE PIŁKI crate yet after this much open play (random between these two)...
+  MULTIBALL_SURE_MAX: 170, // ...one falls anyway (once a match)...
+  MULTIBALL_SURE_LIFE: 30, // ...and lies there longer than the others
   XBALL_DROP_Y: 19, // dropped from the roof...
   XBALL_DROP_X: 9, // ...somewhere over the middle of the pitch (|x| up to this, |z| up to XBALL_DROP_Z)
   XBALL_DROP_Z: 7,
@@ -382,6 +385,7 @@ export function beginMayhem(engine) {
     tornadoT: rand(M.TORNADO_FIRST_MIN, M.TORNADO_FIRST_MAX),
     finale: false, // the last FINALE_SEC of the match is on
     mushroomT: rand(M.MUSHROOM_MIN, M.MUSHROOM_MAX), // null once it has fallen (once a match)
+    multiballT: rand(M.MULTIBALL_SURE_MIN, M.MULTIBALL_SURE_MAX), // DWIE PIŁKI for sure: null once one has fallen
     giant: null, // { id, team, t, call, smashCd, scripted }
     aiT: 0,
     aiShotCd: { red: 0, blue: 0 },
@@ -686,18 +690,21 @@ function pickKind() {
   return M.CRATE_KINDS[0][0];
 }
 
-function spawnCrate(engine) {
+/** kind: this one (the sure DWIE PIŁKI crate), else a random one; returns the crate (null: no free spot). */
+function spawnCrate(engine, kind = null, life = M.CRATE_LIFE_SEC) {
   const m = engine.mayhem;
   for (let tries = 0; tries < 8; tries++) {
     const x = rand(-PITCH.HALF_LENGTH + 7, PITCH.HALF_LENGTH - 7);
     const z = rand(-PITCH.HALF_WIDTH + 4, PITCH.HALF_WIDTH - 4);
     if (m.zones.some((zn) => Math.hypot(x - zn.x, z - zn.z) < zn.r + 1)) continue;
     if (m.crates.some((c) => Math.hypot(x - c.x, z - c.z) < 6)) continue;
-    const crate = { id: ++m.seq, kind: pickKind(), x, z, age: 0, life: M.CRATE_LIFE_SEC };
+    const crate = { id: ++m.seq, kind: kind || pickKind(), x, z, age: 0, life };
+    if (crate.kind === 'multiball') m.multiballT = null; // (one has fallen: no sure one needed)
     m.crates.push(crate);
     emit(engine, { type: 'mayhem_crate', id: crate.id, kind: crate.kind, pos: { x, y: 0, z } });
-    return;
+    return crate;
   }
+  return null;
 }
 
 /** GRZYBEK: once a match, near the centre spot; it stays until somebody takes it. */
@@ -1881,6 +1888,13 @@ export function stepMayhem(engine, dt) {
   if (m.crateT <= 0) {
     m.crateT = rand(M.CRATE_GAP_MIN, M.CRATE_GAP_MAX);
     if (m.crates.filter((c) => c.kind !== 'mushroom').length < M.CRATE_MAX) spawnCrate(engine);
+  }
+  // DWIE PIŁKI: none has fallen by now, so one falls anyway (not while a second ball is in play; retried if no spot)
+  if (m.multiballT != null) {
+    m.multiballT -= dt;
+    if (m.multiballT <= 0 && engine.phase === 'playing') {
+      if (m.extraBall || !spawnCrate(engine, 'multiball', M.MULTIBALL_SURE_LIFE)) m.multiballT = 2;
+    }
   }
   // GRZYBEK: once a match (not while a giant is about or SMOCZYCA is down)
   if (m.mushroomT != null) {

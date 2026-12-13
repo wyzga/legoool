@@ -9,6 +9,8 @@
 //              side, scored by the last man on the second ball; the effect ends, the wall is rebuilt at the kickoff
 //   time       no goal: the second ball is gone when its clock runs out ('time')
 //   giant      a rival the giant (GRZYBEK) throws off into the side glass: 'mayhem_giant_glass' (the glass cracks)
+//   sure       real matches (2 × 120 s, crates as they come): a DWIE PIŁKI crate falls in every one, and the
+//              sure one (none by MULTIBALL_SURE_*) only if none came on its own
 //   matches    whole matches with every crate a multiball: no NaN, both balls stay in the cage, goals with
 //              the second ball happen and end the effect
 //
@@ -80,7 +82,7 @@ function takeMultiball(engine, team = 'red') {
   ok(M.CRATE_KINDS.some(([k]) => k === 'multiball'), 'multiball is one of the crate kinds');
   const sum = M.CRATE_KINDS.reduce((a, k) => a + k[1], 0);
   const w = M.CRATE_KINDS.find(([k]) => k === 'multiball')[1] / sum;
-  ok(w > 0 && w <= 0.1, `multiball is rare (${(w * 100).toFixed(0)}% of crates)`);
+  ok(w > 0 && w <= 0.15, `multiball is rarer than the rest (${(w * 100).toFixed(0)}% of crates)`);
   const p = takeMultiball(e);
   const xb = e.mayhem.extraBall;
   ok(Boolean(xb), 'the crate starts the second ball');
@@ -351,6 +353,50 @@ for (const target of ['blue', 'red']) {
   ok(!nan, 'no NaN on the second ball');
   ok(worst < 0.05, `the second ball stays in the cage (worst ${worst.toFixed(3)})`);
   ok(xGoals > 0, 'goals are scored with the second ball');
+}
+
+// --- real matches: one DWIE PIŁKI crate for sure ---------------------------------------------------------
+{
+  const N = 6;
+  let withOne = 0;
+  let sureOnes = 0;
+  let early = 0;
+  let late = 0;
+  let picked = 0;
+  for (let i = 0; i < N; i++) {
+    let first = null;
+    let t = 0;
+    const engine = new MatchEngine({
+      inputs: { red: new RemoteInput() },
+      humanTeams: ['red'],
+      onEvent: (x) => {
+        if (x.type === 'mayhem_crate' && x.kind === 'multiball' && first == null) {
+          first = t;
+          const c = engine.mayhem.crates.find((q) => q.id === x.id);
+          if (c?.life === M.MULTIBALL_SURE_LIFE) sureOnes++;
+        }
+        if (x.type === 'mayhem_multiball' && !x.again) picked++;
+      },
+    });
+    engine.startMatch({ halfDurationSec: 120, difficulty: 'normal', goldenGoal: true, mayhem: true });
+    engine.slipsEnabled = true;
+    engine.humanTeams = [];
+    engine.controlledIds.red = null;
+    let tick = 0;
+    while (engine.phase !== 'fulltime' && tick < 60 * 120 * 14) {
+      engine.update(dt);
+      if (engine.phase === 'playing') t += dt;
+      tick++;
+    }
+    if (first != null) withOne++;
+    if (first != null && first < M.MULTIBALL_SURE_MIN) early++;
+    if (first != null && first > M.MULTIBALL_SURE_MAX + 30) late++;
+  }
+  console.log(`     ${N} matches: with a DWIE PIŁKI crate ${withOne}, the sure one ${sureOnes}, taken ${picked}`);
+  ok(withOne === N, 'a DWIE PIŁKI crate falls in every match');
+  ok(sureOnes <= N - early, 'the sure one only when none came early on its own');
+  ok(late === 0, 'and never later than the sure time');
+  ok(picked >= N - 1, 'and the second ball is in play (the crate is taken)');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall OK');
