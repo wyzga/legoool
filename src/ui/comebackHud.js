@@ -366,10 +366,8 @@ export class ComebackHud {
           <span class="cb-card-date">${escapeHtml(s.dateLabel)} · ${s.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc')}</span>
           <span class="cb-card-side">${escapeHtml(info.side)}</span>
           <span class="cb-card-desc">${escapeHtml(info.desc)}</span>
-          <span class="cb-card-foot">
-            <span class="cb-hero">${icon('trophy')}<span>${t('Bohater: {name}', { name: info.heroName })} · ${escapeHtml(info.heroRole)}</span></span>
-            ${status}
-          </span>
+          <span class="cb-hero">${icon('trophy')}<span>${t('Bohater: {name}', { name: info.heroName })} · ${escapeHtml(info.heroRole)}</span></span>
+          ${status}
         </button>`;
     }).join('');
     const pad = hasPad();

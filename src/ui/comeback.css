@@ -285,24 +285,23 @@ body.comeback-on [data-action='tactic'] {
   color: #c4d2f2;
 }
 
-.cb-card-foot {
+/* the card's foot: the hero under a rule, then the status badge, each on its own row (see the subgrid below) */
+.cb-hero {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
+  align-items: flex-start;
+  gap: 6px;
   width: 100%;
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.cb-hero {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   font-size: 14px;
   font-weight: 800;
+  line-height: 1.3;
   color: #ffd76a;
+}
+
+.cb-hero .ico {
+  margin-top: 1px;
 }
 
 .cb-hero .ico,
@@ -313,18 +312,22 @@ body.comeback-on [data-action='tactic'] {
   flex: none;
 }
 
+/* (a long label breaks inside a narrow card, it never sticks out of it) */
 .cb-done,
 .cb-tries {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: auto;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 24px;
   padding: 3px 9px;
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  font-stretch: 75%; /* "Wygrany, z golem bohatera" on one line of a card in a row of four */
+  line-height: 1.25;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  white-space: nowrap;
 }
 
 .cb-done {
@@ -340,6 +343,25 @@ body.comeback-on [data-action='tactic'] {
 .cb-tries.is-new {
   background: rgba(255, 215, 106, 0.16);
   color: #ffd76a;
+}
+
+/* cards side by side: every line of a card sits level with the same line of its neighbours (the crests, the
+   title, the date, ..., the hero's rule, the badge), whatever wraps in one of them. Seven rows a card. */
+@supports (grid-template-rows: subgrid) {
+  @media (min-width: 761px), (max-height: 540px) and (orientation: landscape) {
+    .cb-card {
+      display: grid;
+      grid-row: span 7;
+      grid-template-rows: subgrid;
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: start;
+      align-items: start;
+    }
+
+    .cb-hero {
+      margin-top: 0;
+    }
+  }
 }
 
 .cb-pick-foot {
@@ -1002,6 +1024,14 @@ body.comeback-on [data-action='tactic'] {
 
   .cb-card-desc {
     line-height: 1.3;
+  }
+
+  .cb-done,
+  .cb-tries {
+    min-height: 20px;
+    padding: 2px 7px;
+    font-size: 11px;
+    letter-spacing: 0.02em;
   }
 
   .cb-pick-foot {
