@@ -3665,7 +3665,7 @@
 }
 
 /* ==========================================================================
-   ROZWAŁKA online: the second quick-match button, the lobby's fixed rules, the two who sit out
+   ROZWAŁKA online: the second quick-match button, the lobby's fixed rules
    ========================================================================== */
 .ol-quick-act {
   flex-direction: column;
@@ -3712,13 +3712,4 @@
 .ol-mh-rules {
   flex: 1 1 100%;
   margin: 2px 0 0;
-}
-
-.ol-slot.is-reserve {
-  opacity: 0.62;
-}
-
-.ol-slot.is-reserve .ol-slot-role {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--text-2);
 }

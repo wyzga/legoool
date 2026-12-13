@@ -741,11 +741,20 @@ export class OnlineScreen {
     return this._slugIndex.get(slug) || null;
   }
 
-  /** My six by slug and which places I chose (null: an older server that sends no slugs). */
+  /** ROZWAŁKA: a place of the six that only sits out (4 na 4: MAYHEM.SLOTS play); never one to choose. */
+  _sitsOut(i) {
+    return Boolean(this.lobby?.settings?.mayhem) && !MAYHEM.SLOTS.includes(i);
+  }
+
+  /**
+   * My six by slug and which places I chose (null: an older server that sends no slugs).
+   * (ROZWAŁKA: the two who sit out count as not chosen, so the server draws them.)
+   */
   _mySix() {
     const me = this.lobby?.[this.client.team];
     if (!me || !Array.isArray(me.slugs) || me.slugs.length < 6) return null;
-    return { slugs: me.slugs.slice(0, 6), picked: Array.isArray(me.picked) ? me.picked.slice(0, 6).map(Boolean) : ALL_PICKED() };
+    const picked = Array.isArray(me.picked) ? me.picked.slice(0, 6).map(Boolean) : ALL_PICKED();
+    return { slugs: me.slugs.slice(0, 6), picked: picked.map((p, i) => p && !this._sitsOut(i)) };
   }
 
   _canPick() {
@@ -766,7 +775,7 @@ export class OnlineScreen {
 
   _pickPlayer(i, slug) {
     const six = this._mySix();
-    if (!six || !this._bySlug(slug) || i < 0 || i > 5) return;
+    if (!six || !this._bySlug(slug) || i < 0 || i > 5 || this._sitsOut(i)) return;
     const { slugs, picked } = six;
     const j = slugs.indexOf(slug);
     if (j >= 0 && j !== i) {
@@ -778,7 +787,7 @@ export class OnlineScreen {
     picked[i] = true;
     this._sendSix(slugs, picked);
     // the next place still to choose opens by itself (close the list to stop)
-    const next = picked.findIndex((p, k) => !p && k > i);
+    const next = picked.findIndex((p, k) => !p && k > i && !this._sitsOut(k));
     this.pickSlot = next >= 0 ? next : null;
     if (this.pickSlot == null) this._padKey = `pick-slot|${i}`;
     this.render();
@@ -815,7 +824,7 @@ export class OnlineScreen {
         <div class="ol-picker-card">
           <header class="ol-picker-head">
             <div>
-              <span class="fx-next-kicker">${t('Miejsce {n} z 6', { n: i + 1 })} · ${roles[i]}</span>
+              <span class="fx-next-kicker">${this.lobby?.settings?.mayhem ? t('Miejsce {n} z 4', { n: MAYHEM.SLOTS.indexOf(i) + 1 }) : t('Miejsce {n} z 6', { n: i + 1 })} · ${roles[i]}</span>
               <b>${i === 0 ? t('Wybierz bramkarza') : t('Wybierz zawodnika')}</b>
             </div>
             ${this._pickEnd != null ? `<span class="ol-pick-clock">${icon('clock')}<b data-pick-clock>${mmss(this._pickLeft())}</b></span>` : ''}
@@ -1068,7 +1077,7 @@ export class OnlineScreen {
 
     if (action === 'pick-slot' && this._canPick()) {
       const i = Number(btn.dataset.val);
-      this.pickSlot = i >= 0 && i <= 5 ? i : null;
+      this.pickSlot = i >= 0 && i <= 5 && !this._sitsOut(i) ? i : null;
       this.render();
       return;
     }
@@ -1707,15 +1716,15 @@ export class OnlineScreen {
   }
 
   _renderBench(team, slot, { club = null, isMe = false } = {}) {
-    // ROZWAŁKA: 4 na 4 (MAYHEM.SLOTS); the other two sit out (one of them comes on as KLON)
-    const mayhem = Boolean(this.lobby?.settings?.mayhem);
-    const sitsOut = (i) => mayhem && !MAYHEM.SLOTS.includes(i);
-    const roles = [t('BR'), t('OBR'), t('OBR'), t('POM'), t('POM'), t('NAP')].map((r, i) => (sitsOut(i) ? t('REZ') : r));
+    // ROZWAŁKA: 4 na 4, so four places to choose (MAYHEM.SLOTS, as its draft offline). The two who sit out
+    // (one of them comes on as KLON) are not shown: the server draws them when the match starts.
+    const sitsOut = (i) => this._sitsOut(i);
+    const roles = [t('BR'), t('OBR'), t('OBR'), t('POM'), t('POM'), t('NAP')];
     const bySlug = Array.isArray(slot?.slugs) && slot.slugs.length >= 6 ? slot.slugs.slice(0, 6).map((s) => this._bySlug(s)) : null;
     const local = (slot?.squad || []).slice(0, 6).map((p, i) => bySlug?.[i] || this._lookupPlayer(p) || p);
     // a place not chosen yet is drawn when the match starts: "?" for both players
     const chosen = (i) => !Array.isArray(slot?.picked) || Boolean(slot.picked[i]);
-    const known = local.filter((_, i) => chosen(i));
+    const known = local.filter((_, i) => chosen(i) && !sitsOut(i));
     const avg = known.length ? Math.round(known.reduce((a, p) => a + getOverallRating(p), 0) / known.length) : null;
     const canPick = isMe && this._canPick();
     const teamLabel = team === 'red' ? t('Czerwoni') : t('Niebiescy');
@@ -1739,12 +1748,13 @@ export class OnlineScreen {
     const rows = slot
       ? local
           .map((p, i) => {
+            if (sitsOut(i)) return '';
             const hit = canPick
               ? `<button type="button" class="ol-slot-hit" data-action="pick-slot" data-val="${i}" aria-label="${t('Zmień: {role}', { role: roles[i] })}"></button>`
               : '';
             if (!chosen(i)) {
               return `
-              <li class="ol-slot is-open ${i === 0 ? 'is-gk' : ''}${sitsOut(i) ? ' is-reserve' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}">
+              <li class="ol-slot is-open ${i === 0 ? 'is-gk' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}">
                 ${hit}
                 <span class="ol-slot-role">${roles[i]}</span>
                 <span class="ol-slot-portrait ol-slot-q" aria-hidden="true">?</span>
@@ -1757,7 +1767,7 @@ export class OnlineScreen {
             const fb = getTeamPortraitUrl(p, team);
             const cap = capHtml(p, i);
             return `
-              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}${sitsOut(i) ? ' is-reserve' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}${cap ? ' has-cap' : ''}">
+              <li class="ol-slot ${i === 0 ? 'is-gk' : ''}${canPick ? ' can-pick' : ''}${this.pickSlot === i && isMe ? ' is-picking' : ''}${cap ? ' has-cap' : ''}">
                 ${hit}
                 <span class="ol-slot-role">${roles[i]}</span>
                 <img class="ol-slot-portrait" src="${escapeHtml(src)}" alt="" data-fallback="${escapeHtml(fb)}" />
@@ -1864,7 +1874,7 @@ export class OnlineScreen {
       <div class="ol-settings ol-settings-mayhem">
         ${modeRow}
         <ul class="vz-fixed-list ol-mh-rules">
-          <li>${icon('bolt')}<span>${t('4 na 4 w szklanej klatce: bramkarz i trzech w polu, dwóch rezerwowych')}</span></li>
+          <li>${icon('bolt')}<span>${t('4 na 4 w szklanej klatce: wybierasz bramkarza i trzech w polu')}</span></li>
           <li>${icon('tower')}<span>${t('Mury w bramkach, skrzynki, smoczyca. Bez sędziego i bez fauli')}</span></li>
           <li>${icon('clock')}<span>${t('2 × 2 min, remis: złota bramka, bez karnych')}</span></li>
           <li>${icon('trophy')}<span>${t('Bez rankingu')}</span></li>
@@ -1938,7 +1948,7 @@ export class OnlineScreen {
       statusIco = 'check';
       statusCls = 'is-ready';
       statusTxt = rival?.ready ? t('Obaj gotowi!') : t('Jesteś gotowy. Czekam na rywala…');
-    } else if (bothIn && this._canPick() && this._mySix()?.picked.some((p) => !p)) {
+    } else if (bothIn && this._canPick() && this._mySix()?.picked.some((p, i) => !p && !this._sitsOut(i))) {
       statusIco = 'shirt';
       statusCls = 'is-ready';
       statusTxt = t('Kliknij miejsce na swojej ławce i wybierz zawodnika. Miejsca bez wyboru dobierzemy losowo.');

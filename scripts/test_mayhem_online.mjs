@@ -11,6 +11,7 @@
 //
 //   node scripts/test_mayhem_online.mjs [matches=2] [--no-e2e]
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { MAYHEM } from '../src/game/mayhem.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -66,6 +67,25 @@ const last = (ws, type) => msgs(ws, type).pop();
   r.updateLobby('red', { mayhem: false });
   ok(r.settings.mayhem === false, '...and off again');
   r.dispose();
+
+  // four places to choose (4 na 4): the two who sit out are drawn by the server, the armband stays on the pitch
+  {
+    const p = new MatchRoom({ code: 'MR3', roster: players, mayhem: true });
+    p.addPlayer({ ws: sock(), name: 'Ala' });
+    p.addPlayer({ ws: sock(), name: 'Bartek' });
+    const six = p.slots.red.slugs.slice(0, 6);
+    const plays = (i) => MAYHEM.SLOTS.includes(i);
+    p.updateLobby('red', { squad: six.map((slug) => ({ slug })), picked: six.map((_, i) => plays(i)), captain: six[1] });
+    ok(p.slots.red.picked.every((v, i) => v === plays(i)), 'a ROZWAŁKA lobby: the four who play are chosen, the two who sit out are not');
+    ok(plays(p._captainSlot('red')), '...the armband never goes to one who sits out (asked for slot 1, got ' + p._captainSlot('red') + ')');
+    p.updateLobby('red', { ready: true });
+    p.updateLobby('blue', { ready: true });
+    const got = p.slots.red.slugs;
+    ok(p.slots.red.picked.every(Boolean) && new Set(got).size === 6, '...at ready-up the server draws the two who sit out, nobody twice');
+    ok(MAYHEM.SLOTS.every((i) => got[i] === six[i]), '...and keeps the four the player chose');
+    ok(plays(p._captainSlot('red')) && plays(p._captainSlot('blue')), '...both captains are on the pitch');
+    p.dispose();
+  }
 
   const o = new MatchRoom({ code: 'MR2', roster: players });
   const h2 = sock();

@@ -14,6 +14,7 @@ import { RemoteInput } from '../src/game/remoteInput.js';
 import { MatchStats } from '../src/game/matchStats.js';
 import { CAPTAIN_TUNING, captainRating } from '../src/game/captain.js';
 import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
+import { MAYHEM } from '../src/game/mayhem.js';
 import { ServerSuperDirector } from './superDirector.js';
 import { ServerScuffleDirector } from './scuffleDirector.js';
 import { ServerVarDirector } from './varDirector.js';
@@ -707,7 +708,8 @@ export class MatchRoom {
   _captainSlot(team) {
     const slot = this.slots[team];
     if (!slot || !Array.isArray(slot.slugs)) return null;
-    const ok = (i) => i >= 1 && i < 6 && (!Array.isArray(slot.picked) || slot.picked[i]);
+    // (ROZWAŁKA: one of the four who play, not one of the two who sit out)
+    const ok = (i) => i >= 1 && i < 6 && (!this.settings.mayhem || MAYHEM.SLOTS.includes(i)) && (!Array.isArray(slot.picked) || slot.picked[i]);
     const chosen = slot.captainSlug ? slot.slugs.indexOf(slot.captainSlug) : -1;
     if (ok(chosen) && !this._isKeeperSlug(team, slot.captainSlug)) return chosen;
     const ury = slot.slugs.indexOf(CAPTAIN_TUNING.DEFAULT_SLUG);
@@ -722,7 +724,11 @@ export class MatchRoom {
     return best;
   }
 
-  /** The places a player did not choose: random players of the pool (a keeper in goal), none twice. */
+  /**
+   * The places a player did not choose: random players of the pool (a keeper in goal), none twice.
+   * (ROZWAŁKA: the lobby offers the four places that play; the two who sit out are always drawn here,
+   * unless the whole six came at once: a shuffle or a club's squad.)
+   */
   _fillUnpicked(team) {
     const slot = this.slots[team];
     if (!slot || !Array.isArray(slot.picked) || slot.picked.every(Boolean)) return;
