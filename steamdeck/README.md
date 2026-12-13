@@ -46,11 +46,24 @@ cd steamdeck && HWG_URL=http://127.0.0.1:4173/ HWG_DEBUG=1 npm start
 F5 lub Ctrl+R przeładowuje grę. Na serwerze jako root Electron wymaga `--no-sandbox`. Na Decku nie,
 bo działa tam jako użytkownik `deck`.
 
+## Pobieranie
+
+**https://gol.wislakrakow.com/steamdeck/HejWislaGol.AppImage**
+
+Plik nie jest w repo ani w deployu gry. Wgrywa się go ręcznie na serwer (VPS z gol.wislakrakow.com) po
+zbudowaniu nowej nakładki:
+
+```bash
+install -m 644 steamdeck/dist/HejWislaGol.AppImage /var/www/web.wyzga.com/steamdeck/HejWislaGol.AppImage
+```
+
+Reguła w nginx: `location = /steamdeck/HejWislaGol.AppImage` w `deploy/vps/nginx-gol-wislakrakow.conf`.
+
 ## Instalacja na Steam Decku
 
 1. Przełącz Decka w **tryb pulpitu** (przytrzymaj zasilanie → *Przełącz na pulpit*).
-2. Skopiuj `HejWislaGol.AppImage` do `/home/deck/Applications/` (pendrive, KDE Connect / Warpinator
-   albo `scp`). Kliknij plik prawym przyciskiem → *Właściwości → Uprawnienia → Wykonywalny*.
+2. Pobierz `HejWislaGol.AppImage` w przeglądarce na Decku (link wyżej) i przenieś go do
+   `/home/deck/Applications/`. Kliknij plik prawym przyciskiem → *Właściwości → Uprawnienia → Wykonywalny*.
 3. Otwórz Steam (na pulpicie) → *Dodaj grę → Dodaj grę spoza Steam → Przeglądaj…* → wybierz plik
    (typ pliku: *Wszystkie pliki*).
 4. Prawy przycisk na nowej pozycji → *Właściwości*: nazwa **HEJ WISŁA GOOOL!**. W *Kontrolerze*
