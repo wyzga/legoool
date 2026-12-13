@@ -362,7 +362,7 @@ const LICENSES = (lang) => {
     <p>${
       pl
         ? 'Część efektów dźwiękowych (karta startowa gry; burza, piorun i ogień smoczycy w trybie Rozwałka) powstała w ElevenLabs (elevenlabs.io).'
-        : 'Some sound effects (the start card; the storm, the thunder and the dragon's fire in Mayhem) were made with ElevenLabs (elevenlabs.io).'
+        : 'Some sound effects (the start card; the storm, the thunder and the dragon fire in Mayhem) were made with ElevenLabs (elevenlabs.io).'
     }</p>
 
     <h3>${pl ? 'Licencja MIT' : 'The MIT License'}</h3>
