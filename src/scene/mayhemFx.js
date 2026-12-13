@@ -643,6 +643,8 @@ export class MayhemFx {
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     const dir = new THREE.Vector3();
+    // (its own rotation: the walls and the scorched patches compose with this._q and need it unrotated)
+    const q = new THREE.Quaternion();
     let n = 0;
     const run = (x0, y0, z0, x1, y1, z1, steps, jag, thick) => {
       a.set(x0, y0, z0);
@@ -652,10 +654,10 @@ export class MayhemFx {
         b.set(lerp(x0, x1, k) + (Math.random() * 2 - 1) * j, lerp(y0, y1, k), lerp(z0, z1, k) + (Math.random() * 2 - 1) * j);
         dir.subVectors(b, a);
         const len = dir.length() || 0.01;
-        this._q.setFromUnitVectors(up, dir.multiplyScalar(1 / len));
+        q.setFromUnitVectors(up, dir.multiplyScalar(1 / len));
         this._p.addVectors(a, b).multiplyScalar(0.5);
         const th = thick * (1 - 0.35 * k);
-        this._m.compose(this._p, this._q, dir.set(th, len * 1.04, th));
+        this._m.compose(this._p, q, dir.set(th, len * 1.04, th));
         this.bolt.setMatrixAt(n++, this._m);
         if (steps > 6 && (i === 5 || i === 9) && n < BOLT_SEGS - 6) {
           // a fork: off to the side and down, thinner
