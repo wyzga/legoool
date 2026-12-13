@@ -631,6 +631,7 @@ export class LegoNightWorld {
       phase: this.draftMode ? null : matchState?.phase,
       night: this.dayLight?.day ? this.dayLight.lampK : 1,
     });
+    this._applyBlackout(); // (after the light show: it sets the beams every frame)
     this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
     this._render(realStep);
@@ -696,7 +697,7 @@ export class LegoNightWorld {
     const P = PITCH_REFLECTION;
     const wet = this.weather.pitchU.uWxWet.value;
     this.weather.pitchU.uWxLampPower.value = this.stadium.venue === 'training' ? 0
-      : this.dayLight.lampK * (1 + this.stadium.lampSurge);
+      : this.dayLight.lampK * (1 + this.stadium.lampSurge) * (1 - (this._blackout?.k || 0));
     const q = this.postfx.enabled && this.postfx.supported ? this.postfx.quality : 'off';
     refl.setQuality(q === 'ultra' && this.draftMode ? 'high' : q);
     if (!refl.wanted(wet)) {
@@ -987,6 +988,70 @@ export class LegoNightWorld {
   /** 'clear' | 'rain' | 'snow' | 'mist' (visuals only; gameplay: game/weatherRules.js) */
   setWeather(kind) {
     return this.weather?.set(kind) || 'clear';
+  }
+
+  /**
+   * GASNĄ ŚWIATŁA (ROZWAŁKA's intro, scene/mayhemIntro.js): k 0..1 = how far the floodlights are off (the key
+   * light, the pitch spots, the fill, the beams, the lamp glass, the rain they light; the sky light and the warm
+   * lights under the roofs keep a little); lamps (optional) = each floodlight head's own 0..1, so the banks can go
+   * out one by one. The stands' own lamps and the LED boards stay on. 0 puts everything back as it was. Applied every frame (after the light show).
+   */
+  setBlackout(k, lamps = null) {
+    const v = Math.max(0, Math.min(1, Number(k) || 0));
+    if (v <= 0 && !this._blackout) return;
+    this._blackout ||= { k: 0, lamps: null, base: null };
+    this._blackout.k = v;
+    this._blackout.lamps = lamps;
+  }
+
+  _applyBlackout() {
+    const b = this._blackout;
+    const st = this.stadium;
+    if (!b || !st) return;
+    const sprites = st.floodlightSprites || [];
+    const leds = this.dayLight?.floodLeds || [];
+    const cone = st.coneMat?.uniforms?.uOpacity;
+    if (!b.base) {
+      b.base = {
+        key: st.keyLight?.intensity ?? 0,
+        fill: st.fillLight?.intensity ?? 0,
+        hemi: st.hemiLight?.intensity ?? 0,
+        spots: (st.pitchSpots || []).map((l) => l.intensity),
+        accents: (st.accentLights || []).map((l) => l.intensity),
+        masts: (this.weather?.layers || []).map((l) => l.mat.uniforms.uMastCount.value),
+        cone: cone?.value ?? 0,
+        sprites: sprites.map((fs) => ({ opacity: fs.sprite.material.opacity, flareK: fs.flareK })),
+        leds: leds.map((e) => e.m.emissiveIntensity),
+      };
+    }
+    const B = b.base;
+    const k = b.k;
+    const on = 1 - k;
+    if (st.keyLight) st.keyLight.intensity = B.key * on;
+    if (st.fillLight) st.fillLight.intensity = B.fill * (1 - 0.8 * k);
+    if (st.hemiLight) st.hemiLight.intensity = B.hemi * (1 - 0.7 * k);
+    (st.accentLights || []).forEach((l, i) => {
+      if (B.accents[i] != null) l.intensity = B.accents[i] * (1 - 0.7 * k);
+    });
+    // the rain shows only where a floodlight beam catches it
+    (this.weather?.layers || []).forEach((l, i) => {
+      if (B.masts[i] != null) l.mat.uniforms.uMastCount.value = k > 0.5 ? 0 : B.masts[i];
+    });
+    (st.pitchSpots || []).forEach((l, i) => {
+      if (B.spots[i] != null) l.intensity = B.spots[i] * on;
+    });
+    if (cone) cone.value = B.cone * on;
+    sprites.forEach((fs, i) => {
+      const s = B.sprites[i];
+      if (!s) return;
+      const lon = 1 - (b.lamps?.[i] ?? k);
+      fs.sprite.material.opacity = s.opacity * lon;
+      fs.flareK = (s.flareK ?? 1) * lon;
+    });
+    leds.forEach((e, i) => {
+      if (B.leds[i] != null) e.m.emissiveIntensity = B.leds[i] * (1 - 0.92 * k);
+    });
+    if (k <= 0) this._blackout = null; // (all of it is back at its own values)
   }
 
   /** 'night' | 'day' (a late-afternoon sun instead of the floodlights; visuals only: dayLight.js) */

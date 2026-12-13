@@ -1514,6 +1514,29 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * ROZWAŁKA's intro: a floodlight bank's contactor. on = false: a heavy clunk and the hum dying; on = true: the
+   * clunk and a hot buzz as the lamps strike. k 0..1.4 its weight (all banks at once = the biggest). Web Audio only.
+   */
+  playFloodlightClunk(on = false, k = 1) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = KICK_VOL * Math.max(0, Math.min(1.4, k));
+      const t0 = ctx.currentTime + 0.004;
+      this._tone(ctx, t0, 0.16, 0.34 * v, 120, 46); // the contactor's thump
+      this._noiseBurst(ctx, t0, 0.07, 0.24 * v, 1700, 600, 0.9, 0.001); // its clack
+      if (on) {
+        this._tone(ctx, t0 + 0.02, 0.9, 0.06 * v, 100, 100, 'sawtooth'); // the mains buzz of the lamps striking
+        this._noiseBurst(ctx, t0 + 0.02, 0.6, 0.1 * v, 5200, 3000, 1.2, 0.01);
+      } else {
+        this._tone(ctx, t0, 0.5, 0.05 * v, 100, 52, 'sawtooth'); // the hum running down
+      }
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** ROZWAŁKA's MAGNES: the ball snaps to his feet (a metallic clack). Web Audio only. */
   playMagnetClack() {
     const ctx = this._synthCtx();

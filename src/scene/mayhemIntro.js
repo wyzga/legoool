@@ -1,6 +1,9 @@
 // ROZWAŁKA's intro (game/mayhem.js): its own film, nothing like the normal match intro. The players already stand
 // at the kickoff inside the glass cage; the match clock waits (main.js: preUpdate returns 0) while:
 //
+//   dark    wide over the cage: the floodlight masts go out pair by pair (a contactor's clunk each), then three
+//           seconds of dark on the roof, only the stands' lamps, the LED boards and the phones (world.setBlackout);
+//           a flicker, and all of them back at once
 //   roof    night, rain: on the roof of the stand opposite the cameras SMOCZYCA rears up and roars at the sky
 //   flight  she springs off, goes round high over the pitch against the floodlights, dives and slams down on the
 //           far touchline at the halfway line (turf thrown up, the stadium shakes, the crowd roars)
@@ -30,6 +33,12 @@ const WAIT_SEC = 2.5; // the model may still be loading: this long at most, then
 const FADE_IN = 0.7;
 const FACE_SEC = 0.58;
 const TL = Object.freeze({
+  // GASNĄ ŚWIATŁA, before all of it (its own clock: 0 = the film's start, the rest counts from its end)
+  DARK: 4.7, // the lights are back on here: the rest of the film starts
+  DARK_CUT: 2.2, // the wide shot of the stadium ends, the dark roof starts
+  BANKS_AT: 0.7, // the first pair of floodlight masts goes out...
+  BANK_GAP: 0.24, // ...then the next pair along, and the next (all off by ~1.7: 3 s of dark)
+  FLICKER: 0.3, // before they come back: one flicker
   ROAR: 0.35,
   LEAP: 2.4,
   SKY_END: 4.1, // the low shot under her ends, the wide one of the dive and the slam starts
@@ -255,6 +264,8 @@ export class MayhemIntro {
     if (w.cameraController?.cinematic === this.cam) w.cameraController.setCinematic(null);
     w.postfx?.setFocus?.(null);
     w.hideDecor = false;
+    w.setBlackout?.(0);
+    this._darkOn = false;
     this.engine.userControlLock = false;
     this.engine.input?.consumeActions?.();
     document.body.classList.remove('smok-cine', 'mi-cine');
@@ -293,7 +304,7 @@ export class MayhemIntro {
       if (!this.dragon && this._wait < WAIT_SEC) return 0;
       this.phase = 'film';
       this.noDragon = !this.dragon;
-      this.t = this.noDragon ? TL.FACES - 0.4 : 0;
+      this.t = this.noDragon ? TL.FACES - 0.4 : 0; // (no dragon: no dark either, straight to the faces)
       this.world.cameraController?.setCinematic?.(this.cam);
       this.el.fade.style.transition = `opacity ${FADE_IN}s linear`;
       this.el.fade.style.opacity = '0';
@@ -315,7 +326,7 @@ export class MayhemIntro {
   }
 
   _once(key, at, fn) {
-    if (this.t < at || this._beats.has(key)) return;
+    if ((this._T ?? this.t) < at || this._beats.has(key)) return;
     this._beats.add(key);
     fn();
   }
@@ -324,7 +335,11 @@ export class MayhemIntro {
     return TL.FACES + this._cast.length * FACE_SEC;
   }
 
-  _step(T, d) {
+  _step(T0, d) {
+    // (the dark comes first: T counts from the moment the lights are back)
+    const T = T0 - (this.noDragon ? 0 : TL.DARK);
+    this._T = T;
+    if (!this.noDragon) this._darkness(T);
     const fe = this._facesEnd;
     const fire0 = fe + TL.FIRE_IN;
     const out0 = fire0 + TL.FIRE_SEC;
@@ -371,6 +386,53 @@ export class MayhemIntro {
 
     if (!this.noDragon) this._dragon(T, d, fire0, out0);
     this._camera(T, d, fe, fire0, out0);
+  }
+
+  /**
+   * GASNĄ ŚWIATŁA: the floodlight masts go out pair by pair along the stadium (a contactor's clunk each), three
+   * seconds of dark (only the stands' lamps, the LED boards and the phones), a flicker, then all of them at once.
+   */
+  _darkness(T) {
+    const w = this.world;
+    if (T > 0.15) {
+      if (this._darkOn) {
+        this._darkOn = false;
+        w.setBlackout?.(0);
+      }
+      return;
+    }
+    const t = T + TL.DARK;
+    const sprites = w.stadium?.floodlightSprites || [];
+    if (!this._banks || this._banks.length !== sprites.length) {
+      // a bank = the masts at one x (one on each side), in order along the pitch
+      const xs = [...new Set(sprites.map((fs) => Math.round(fs.sprite.position.x)))].sort((a, b) => a - b);
+      this._banks = sprites.map((fs) => xs.indexOf(Math.round(fs.sprite.position.x)));
+      this._nBanks = xs.length;
+    }
+    const lamps = (this._lamps ||= []);
+    lamps.length = sprites.length;
+    const flick = T >= -TL.FLICKER && T < -TL.FLICKER + 0.07 ? 0.6 : 0;
+    let sum = 0;
+    for (let i = 0; i < sprites.length; i++) {
+      const at = TL.BANKS_AT + this._banks[i] * TL.BANK_GAP;
+      let off = smooth(at, at + 0.07, t);
+      off = T >= 0 ? 1 - smooth(0, 0.06, T) : off - flick;
+      lamps[i] = clamp(off, 0, 1);
+      sum += lamps[i];
+    }
+    const k = sprites.length ? sum / sprites.length : smooth(TL.BANKS_AT, TL.BANKS_AT + 1, t) * (T < 0 ? 1 : 0);
+    w.setBlackout?.(k, lamps);
+    this._darkOn = true;
+    // the sounds: a clunk a bank, the crowd, the flicker, and all of them back with a bang
+    const a = this.audio;
+    for (let j = 0; j < (this._nBanks || 0); j++) this._once(`bank${j}`, TL.BANKS_AT + j * TL.BANK_GAP - TL.DARK, () => a?.playFloodlightClunk?.(false, 0.75));
+    this._once('darkCrowd', TL.BANKS_AT + 0.5 - TL.DARK, () => w.triggerCrowdExcitement?.(0.5));
+    this._once('flicker', -TL.FLICKER, () => a?.playFloodlightClunk?.(true, 0.45));
+    this._once('lightsOn', 0, () => {
+      a?.playFloodlightClunk?.(true, 1.4);
+      a?.playTrailerHit?.(1);
+      w.postfx?.pulse?.('flash', 0.35);
+    });
   }
 
   _land() {
@@ -561,7 +623,7 @@ export class MayhemIntro {
     const st = this._st;
     let shot;
     if (this.noDragon) shot = T < TL.FACES ? 'wide' : T < fe ? 'face' : T < out0 ? 'wide' : 'crane';
-    else shot = T < TL.LEAP ? 'roof' : T < TL.SKY_END ? 'sky' : T < TL.FACES ? 'land' : T < fe ? 'face' : T < out0 ? 'fire' : 'crane';
+    else shot = T < TL.DARK_CUT - TL.DARK ? 'est' : T < TL.LEAP ? 'roof' : T < TL.SKY_END ? 'sky' : T < TL.FACES ? 'land' : T < fe ? 'face' : T < out0 ? 'fire' : 'crane';
     const faceI = shot === 'face' ? Math.min(this._cast.length - 1, Math.floor((T - TL.FACES) / FACE_SEC)) : -1;
     const key = shot === 'face' ? `face${faceI}` : shot;
     const snap = key !== this._shot;
@@ -575,8 +637,15 @@ export class MayhemIntro {
     let roll = 0;
     let focus = null;
     let focusK = 0.75;
-    if (shot === 'roof') {
-      // from the pitch below the stand, looking up at her on the roof; a slow push-in
+    if (shot === 'est') {
+      // the dark: wide from high on the cameras' side over the cage to the far stand, its masts going out
+      const k = (T + TL.DARK) / TL.DARK_CUT;
+      pos.set(lerp(-17, -14, k), lerp(9.5, 8.5, k), -s * (HW - 2));
+      look.set(lerp(-3, 0, k), 12, s * 24);
+      fov = 60;
+    } else if (shot === 'roof') {
+      // from the pitch below the stand, looking up at her on the roof; a slow push-in (in the dark first,
+      // T < 0: the same push, so the lights come back on without a cut)
       const k = T / TL.LEAP;
       pos.set(P.x + 5, 4.5, P.z - s * (26 - 3 * k));
       look.set(P.x, P.y + 4, P.z);
