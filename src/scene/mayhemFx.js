@@ -41,10 +41,22 @@ const GLASS_H = M.GLASS_HEIGHT;
 const DRAGON_SCALE = 0.58; // (the intro's dragon is ≈17 long: here ≈10)
 const DRAGON_GROUND_Y = 1.25; // her body's height over the grass when she sits
 const DIM_EXPOSURE = 0.6; // PRZYGASZONE ŚWIATŁA: the whole picture's exposure while the mode is on
-// FINAŁ: for the last half minute (state.mayhem.finale: also the extra time after it) the floodlights go down
-// much further, to this much of the mode's own dimmed picture; they come back up at the final whistle
-const FINALE_EXPOSURE = 0.45;
-const FINALE_FADE_SEC = 2.6; // the lights blink once, then sink (a plain fade with reduced motion)
+// FINAŁ: for the last half minute (state.mayhem.finale: also the extra time after it) the floodlights go out:
+// the stands are almost black, the pitch is dark, and one lamp on the far stand follows the ball with a beam
+// (world.setBlackout + world.setFollowSpot). Everything comes back at the final whistle.
+const FINALE = {
+  FADE_SEC: 2.6, // the lights blink once, then sink (a plain fade with reduced motion)
+  BLACKOUT: 0.9, // how far the floodlights are off (world.setBlackout)
+  EXPOSURE: 0.62, // ...and the picture's exposure on top (the stands' own lamps and the LED boards sink with it)
+  SPOT_INTENSITY: 300, // the follow spot (the pitch's own spots: 68, three of them, very wide)
+  SPOT_ANGLE: 0.13, // half-angle of its cone (rad): a pool about 10 m wide round the ball
+  SPOT_PENUMBRA: 0.6,
+  SPOT_LAG: 7, // 1/s: the lamp swings after the ball like a hand-held follow spot
+  BEAM_OPACITY: 0.42, // the beam in the air
+  BEAM_COLOR: 0xdce8ff,
+};
+const BEAM_AXIS = new THREE.Vector3(0, -1, 0);
+const BEAM_DIR = new THREE.Vector3();
 const QUAKE_SEC = 1.15; // SMOCZYCA lands: the stadium shakes this long
 const BOLT_SEGS = 30; // PIORUN: the main channel + two forks (boxes)
 const BOLT_SEC = 0.42; // it is in the sky this long (struck twice: a flicker)
@@ -600,6 +612,9 @@ export class MayhemFx {
     this._legend = null;
     this._dragonId = null;
     this._finale = 0; // 0..1: how far the finale's lights are down
+    this._finaleHeld = false; // this effect holds the world's blackout and follow spot
+    this._spotAt = null; // where the follow spot points (it lags the ball)
+    this._buildBeam();
     this._buildCage();
     this._buildWalls();
     this._buildCrates();
@@ -1384,24 +1399,116 @@ export class MayhemFx {
     this.cage.position.set(Math.sin(this.time * 71) * a, Math.abs(Math.sin(this.time * 53)) * a * 1.4, Math.cos(this.time * 67) * a);
   }
 
+  /** FINAŁ: the follow spot's beam in the air, from its lamp under the roof down to the ball. */
+  _buildBeam() {
+    const geo = this._own(new THREE.CylinderGeometry(0.07, 1, 1, 32, 1, true));
+    geo.translate(0, -0.5, 0); // the lamp at the origin, the pool at y = -1
+    const mat = this._own(
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        fog: false,
+        uniforms: { uColor: { value: new THREE.Color(FINALE.BEAM_COLOR) }, uOpacity: { value: 0 } },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vV;
+          void main() {
+            vUv = uv;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vV = -mv.xyz;
+            vN = normalMatrix * normal;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vV;
+          void main() {
+            // thick through the middle of the cone, nothing at its rim; bright at the lamp, thin near the grass
+            float core = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+            float along = (0.5 + 0.5 * vUv.y) * smoothstep(0.0, 0.05, vUv.y);
+            gl_FragColor = vec4(uColor * core * along * uOpacity, 1.0);
+          }`,
+      })
+    );
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'MayhemFollowBeam';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 7;
+    mesh.visible = false;
+    this.group.add(mesh);
+    this.beam = { mesh, mat };
+  }
+
+  /** The world's lights back as they were (the finale is over, a new match, the mode is off). */
+  _releaseFinale() {
+    if (this.beam) this.beam.mesh.visible = false;
+    this._spotAt = null;
+    if (!this._finaleHeld) return;
+    this._finaleHeld = false;
+    this.world.setFollowSpot?.(0);
+    this.world.setBlackout?.(0);
+  }
+
   /**
-   * FINAŁ: the picture's exposure factor (1: the mode's usual dimmed night, FINALE_EXPOSURE: the lights down).
-   * Driven by the state alone, so a rematch, a page that joins late and a watcher all get it right.
+   * FINAŁ: the floodlights out, the follow spot on the ball. Returns the picture's exposure factor (1: the
+   * mode's usual dimmed night). Driven by the state alone, so a rematch, a page that joins late and a watcher
+   * all get it right. (The world's blackout is touched only while the finale holds it: the intro film uses it too.)
    */
-  _finaleDim(m, state) {
+  _syncFinale(m, state) {
+    const F = FINALE;
+    const w = this.world;
     const dark = Boolean(m.finale) && state.phase !== 'fulltime';
     // (real time, not the match's: the lights also come back through the slow motion after the final whistle)
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const step = Math.min(0.1, Math.max(0, (now - (this._finaleAt ?? now)) / 1000)) / FINALE_FADE_SEC;
+    const step = Math.min(0.1, Math.max(0, (now - (this._finaleAt ?? now)) / 1000)) / F.FADE_SEC;
     this._finaleAt = now;
     this._finale = dark ? Math.min(1, this._finale + step) : Math.max(0, this._finale - step);
     const f = this._finale;
-    if (f <= 0) return 1;
+    if (f <= 0) {
+      this._releaseFinale();
+      return 1;
+    }
+    this._finaleHeld = true;
     // going down, the floodlights blink once first (one slow dip, no flicker), then sink; coming back up
     // (and with reduced motion) it is a plain fade
     const blink = dark && !this._calm;
-    const k = 1 - (1 - FINALE_EXPOSURE) * (blink ? smooth(0.3, 1, f) : smooth(0, 1, f));
-    return blink ? k * (1 - 0.45 * smooth(0, 0.14, f) * (1 - smooth(0.14, 0.3, f))) : k;
+    const down = blink ? smooth(0.3, 1, f) : smooth(0, 1, f);
+    const dip = blink ? smooth(0, 0.14, f) * (1 - smooth(0.14, 0.3, f)) : 0;
+    w.setBlackout?.(F.BLACKOUT * Math.max(down, 0.75 * dip));
+    // the follow spot comes on once it is dark
+    const on = smooth(0.55, 1, f);
+    const ball = state.ball?.pos;
+    if (ball) {
+      const at = (this._spotAt ||= { x: ball.x, z: ball.z, t: now });
+      const a = 1 - Math.exp(-F.SPOT_LAG * Math.min(0.1, Math.max(0, (now - at.t) / 1000)));
+      at.x += (ball.x - at.x) * a;
+      at.z += (ball.z - at.z) * a;
+      at.t = now;
+      w.setFollowSpot?.(on, at.x, at.z, { intensity: F.SPOT_INTENSITY, angle: F.SPOT_ANGLE, penumbra: F.SPOT_PENUMBRA });
+      const lamp = w.followSpotLamp;
+      const B = this.beam;
+      if (lamp && on > 0.01) {
+        const dx = at.x - lamp.x;
+        const dy = -lamp.y;
+        const dz = at.z - lamp.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        B.mesh.position.copy(lamp);
+        B.mesh.quaternion.setFromUnitVectors(BEAM_AXIS, BEAM_DIR.set(dx / len, dy / len, dz / len));
+        const r = Math.tan(F.SPOT_ANGLE) * len;
+        B.mesh.scale.set(r, len, r);
+        B.mat.uniforms.uOpacity.value = F.BEAM_OPACITY * on;
+        B.mesh.visible = true;
+      } else {
+        B.mesh.visible = false;
+      }
+    }
+    return 1 - (1 - F.EXPOSURE) * down;
   }
 
   /** A fresh path down to (x, z): the channel and two forks that die out in the air. */
@@ -2073,6 +2180,7 @@ export class MayhemFx {
     }
     this._finale = 0;
     this._finaleAt = null;
+    this._releaseFinale();
     for (const w of Object.values(this.walls)) {
       w.scale.fill(1);
       w.delay.fill(0);
@@ -2430,7 +2538,7 @@ export class MayhemFx {
     this._syncQuake(dt);
     const lit = this._syncBolt(dt);
     const renderer = this.world.renderer;
-    if (renderer && this._exposure != null) renderer.toneMappingExposure = this._exposure * DIM_EXPOSURE * this._finaleDim(m, state) * (1 + 1.5 * lit);
+    if (renderer && this._exposure != null) renderer.toneMappingExposure = this._exposure * DIM_EXPOSURE * this._syncFinale(m, state) * (1 + 1.5 * lit);
     // ripples on the glass
     for (const r of this.ripples) {
       if (!r.mesh.visible) continue;

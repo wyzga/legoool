@@ -2298,6 +2298,7 @@ async function bootstrap() {
       else if (kind === 'tornado') return audio?.playWhirlwind?.(k) || null;
       else if (kind === 'fling') audio?.playDiveWhoosh?.();
       else if (kind === 'finale') {
+        audio?.playFloodlightClunk?.(false, 0.9); // the floodlights go out
         audio?.playThunder?.(false);
         audio?.playOoh?.({ delay: 0.2, volume: 0.6 });
       } else if (kind === 'thunder') {

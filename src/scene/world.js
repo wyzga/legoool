@@ -638,6 +638,7 @@ export class LegoNightWorld {
     });
     this._syncSuites(step);
     this._applyBlackout(); // (after the light show: it sets the beams every frame)
+    this._applyFollowSpot(); // (after the blackout: it takes one of the spots the blackout dims)
     this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
     this._render(realStep);
@@ -1033,6 +1034,61 @@ export class LegoNightWorld {
     this._blackout ||= { k: 0, lamps: null, base: null };
     this._blackout.k = v;
     this._blackout.lamps = lamps;
+  }
+
+  /**
+   * SNOP NA PIŁKĘ (ROZWAŁKA's finale, scene/mayhemFx.js): k 0..1 = one of the pitch's floodlight spots (on the
+   * stand opposite the cameras) leaves the wash and follows (x, z) as a narrow, strong beam. No new light: the
+   * spot is borrowed, so no shader is rebuilt. look: { intensity, angle, penumbra } at k = 1. 0 puts the spot
+   * back as it was. Applied every frame, after the blackout.
+   */
+  setFollowSpot(k, x = 0, z = 0, look = null) {
+    const v = Math.max(0, Math.min(1, Number(k) || 0));
+    if (v <= 0 && !this._followSpot) return;
+    this._followSpot ||= { k: 0, x: 0, z: 0, look: null, base: null };
+    Object.assign(this._followSpot, { k: v, x, z, look: look || this._followSpot.look });
+  }
+
+  /** The follow spot's lamp (its place under the roof), or null while none is lit. */
+  get followSpotLamp() {
+    const f = this._followSpot;
+    return f?.base ? this.stadium?.pitchSpots?.[f.base.idx]?.position || null : null;
+  }
+
+  _applyFollowSpot() {
+    const f = this._followSpot;
+    if (!f) return;
+    const spots = this.stadium?.pitchSpots || [];
+    if (!spots.length) {
+      this._followSpot = null;
+      return;
+    }
+    if (!f.base) {
+      // a lamp on the far stand, the one nearest to the ball along the pitch
+      const far = -Math.sign(this.cameraController?.side || 1);
+      let idx = 0;
+      let best = Infinity;
+      spots.forEach((l, i) => {
+        const d = (Math.sign(l.position.z) === far ? 0 : 1000) + Math.abs(l.position.x - f.x);
+        if (d < best) {
+          best = d;
+          idx = i;
+        }
+      });
+      const l = spots[idx];
+      f.base = { idx, own: this._blackout?.base?.spots?.[idx] ?? l.intensity, angle: l.angle, penumbra: l.penumbra, target: l.target.position.clone() };
+    }
+    const B = f.base;
+    const l = spots[B.idx];
+    const k = f.k;
+    const L = f.look || {};
+    const mix = (a, b) => a + (b - a) * k;
+    const washed = B.own * (1 - (this._blackout?.k || 0)); // what the blackout leaves of it
+    l.intensity = mix(washed, L.intensity ?? B.own);
+    l.angle = mix(B.angle, L.angle ?? B.angle);
+    l.penumbra = mix(B.penumbra, L.penumbra ?? B.penumbra);
+    l.target.position.set(mix(B.target.x, f.x), B.target.y, mix(B.target.z, f.z));
+    if (k <= 0) this._followSpot = null; // (the spot is back in the wash)
   }
 
   _applyBlackout() {
