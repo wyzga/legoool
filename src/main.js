@@ -1184,6 +1184,7 @@ async function bootstrap() {
       if (world) world.noReferee = on; // no referee, linesmen or medic (they read world.noReferee)
       // a light drizzle: part of the way to the rain's look (the rules are the rain's: a slick pitch, slips.js)
       if (on) world?.weather?.blend?.('clear', 'rain', 0.55);
+      audio?.setStorm?.(on); // the storm in the background all match long (storm.mp3)
       document.body.classList.toggle('is-mayhem', on);
     };
 
@@ -2207,7 +2208,7 @@ async function bootstrap() {
         audio?.playThunder?.(false);
         audio?.playOoh?.({ delay: 0.2, volume: 0.6 });
       } else if (kind === 'thunder') {
-        audio?.playThunder?.(true);
+        audio?.playThunderStrike?.(); // (thunder.mp3; the synth's crack until it is in)
         audio?.playOoh?.({ delay: 0.25, volume: 0.7 });
       }
     };
@@ -2885,7 +2886,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud };
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio };
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests

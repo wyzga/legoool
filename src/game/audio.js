@@ -36,6 +36,12 @@ const VICTORY_CHANT = Object.freeze({
 // every kick1 / kick2 sample (passes, shots, tackles, clearances) and the shot's boot thud on top: ~-5 dB,
 // the ball was louder than the crowd
 const KICK_VOL = 0.56;
+// ROZWAŁKA's storm (setStorm, playThunderStrike): loaded on first use, not with the match's own sounds.
+// storm.mp3 = 0.1 s of wrap-around padding + a seamless 30 s loop + 0.1 s padding (hides MP3 encoder delay)
+const STORM_LOOP_START = 0.1;
+const STORM_LOOP_LENGTH = 30; // 1323000 samples @ 44.1 kHz
+const STORM_VOLUME = 0.32; // storm.mp3 is at -20 LUFS: about level with the crowd's doping underneath
+const THUNDER_VOLUME = 0.85; // thunder.mp3: the crack and the boom of the strike itself (-14 LUFS, peak -0.6 dB)
 const SHOT_IMPACT_KINDS = new Set(['shot', 'finesse', 'volley', 'scissor', 'bicycle', 'penalty', 'free_kick']);
 
 // Master volume (the sound panel's slider, ui/volumePanel.js): 0..1, kept in this browser. The slider is
@@ -257,6 +263,7 @@ export class MatchAudio {
       this._unbindUnlockListeners();
     }
     this.unlocked = true;
+    if (this.stormWanted && !this.stormSource) this._startStorm();
 
     // Start ambient seamlessly if match already requested it before user gesture
     if (this.ambientWanted && !this.ambientSource && !this.ambientHtml) {
@@ -442,6 +449,108 @@ export class MatchAudio {
         this.ambientHtml.currentTime = 0;
       } catch {}
       this.ambientHtml = null;
+    }
+  }
+
+  /**
+   * ROZWAŁKA: the storm (storm.mp3: heavy rain, wind, a low rumble) looping under everything while on, faded
+   * in and out; the thunder sample comes in with it (playThunderStrike). Web Audio only.
+   */
+  setStorm(on, volume = STORM_VOLUME) {
+    this.stormWanted = Boolean(on);
+    this.stormVolume = volume;
+    if (!this.stormWanted) {
+      this._stopStorm(1.2);
+      return;
+    }
+    this._loadLazy('thunder');
+    this._loadLazy('storm').then(() => this._startStorm());
+  }
+
+  /** A sound outside the match's set (SOUND_NAMES): fetched and decoded once, on first use. */
+  _loadLazy(name) {
+    this._lazy ||= new Map();
+    if (this._lazy.has(name)) return this._lazy.get(name);
+    const ctx = this._ensureContext();
+    const pr =
+      !ctx || typeof fetch !== 'function'
+        ? Promise.resolve(null)
+        : fetch(`${this.basePath}/${name}.mp3`)
+            .then((r) => (r.ok ? r.arrayBuffer() : null))
+            .then((a) => (a ? ctx.decodeAudioData(a) : null))
+            .then((buf) => {
+              if (buf && !this.disposed) this.buffers.set(name, buf);
+              return buf;
+            })
+            .catch(() => null);
+    this._lazy.set(name, pr);
+    return pr;
+  }
+
+  _startStorm() {
+    if (this.disposed || !this.stormWanted || this.stormSource) return;
+    const buf = this.buffers.get('storm');
+    const ctx = this.ctx;
+    if (!buf || !ctx || !this.buses) return;
+    try {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.loopStart = STORM_LOOP_START;
+      src.loopEnd = STORM_LOOP_START + STORM_LOOP_LENGTH;
+      const g = ctx.createGain();
+      const t0 = ctx.currentTime;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.001, this.stormVolume), t0 + 2.5);
+      src.connect(g);
+      g.connect(this.bus('sfx'));
+      src.start(0, STORM_LOOP_START + Math.random() * STORM_LOOP_LENGTH * 0.9); // (not the same bar every match)
+      this.stormSource = src;
+      this.stormGain = g;
+    } catch {
+      // autoplay: the next gesture (unlock) starts it
+    }
+  }
+
+  _stopStorm(fade = 0.6) {
+    const src = this.stormSource;
+    const g = this.stormGain;
+    this.stormSource = null;
+    this.stormGain = null;
+    if (!src || !this.ctx) return;
+    try {
+      const n = this.ctx.currentTime;
+      g.gain.cancelScheduledValues(n);
+      g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), n);
+      g.gain.exponentialRampToValueAtTime(0.0001, n + fade);
+      src.stop(n + fade + 0.05);
+    } catch {
+      // already stopped
+    }
+  }
+
+  /** ROZWAŁKA's PIORUN hits: the thunder sample (thunder.mp3: the crack, the boom, the roll), else the synth's. */
+  playThunderStrike() {
+    const buf = this.buffers.get('thunder');
+    const ctx = this.ctx;
+    if (!buf || !ctx || !this.buses) {
+      this.playThunder(true);
+      return;
+    }
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = 0.94 + Math.random() * 0.12; // (no two strikes quite alike)
+      const g = ctx.createGain();
+      g.gain.value = THUNDER_VOLUME;
+      src.connect(g);
+      g.connect(this.bus('sfx'));
+      src.start(ctx.currentTime + 0.004);
+      // the synth's thump in the chest under it
+      this._tone(ctx, ctx.currentTime + 0.006, 0.45, 0.32 * KICK_VOL, 88, 34);
+    } catch {
+      this.playThunder(true);
     }
   }
 
@@ -1947,6 +2056,7 @@ export class MatchAudio {
   dispose() {
     this.disposed = true;
     this.stopAmbient();
+    this._stopStorm(0.05);
     this._unbindUnlockListeners();
     this.buffers.clear();
     this.htmlPool.clear();
