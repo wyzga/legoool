@@ -245,6 +245,37 @@ a {
   margin-top: 34px;
   padding-left: 10px;
 }
+/* "Pobierz na twoje urządzenie": leads to the download dock in the final section (.get). Two lines like the shop
+   badges there, so it stands beside "Zagraj teraz" in one row. */
+.btn-get {
+  gap: 14px;
+  padding: 8px 28px 8px 20px;
+  background: #fff;
+  color: var(--navy);
+  text-align: left;
+  box-shadow: -8px 0 0 var(--blue), 0 14px 30px rgba(0, 0, 0, 0.4);
+}
+.btn-get:hover {
+  background: #fff;
+  box-shadow: -12px 0 0 var(--blue), 0 18px 34px rgba(0, 0, 0, 0.45);
+}
+.get-ico {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.2;
+}
+.get-txt {
+  display: grid;
+  gap: 4px;
+  white-space: nowrap;
+}
+.get-txt small {
+  font-size: 0.5em;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--blue);
+}
 
 /* ---------- top bar ---------- */
 .bar {
@@ -813,7 +844,16 @@ html.no-3d .hint {
   font-size: clamp(52px, min(7.6vw, 13.2vh), 128px);
 }
 .hero .cta-row {
-  gap: 14px 22px;
+  gap: 14px 20px;
+}
+/* a size smaller than elsewhere: "Zagraj teraz" and "Pobierz na twoje urządzenie" stand in one row */
+.hero .cta-row .btn {
+  min-height: 54px;
+  padding-inline: 26px;
+  font-size: clamp(17px, 0.5vw + 13px, 20px);
+}
+.hero .cta-row .btn-get {
+  padding-inline: 18px 24px;
 }
 .hero .stats {
   display: grid;
@@ -2061,6 +2101,267 @@ html.no-3d .dragon-fallback {
 }
 .final-fig .fig-slot {
   inset: 0;
+}
+
+/* ---------- the download dock (in the final section, under "Twoja akcja") ----------
+   Three shop badges of one cut. The plate and the tile are skewed boxes drawn behind (::before), so the shops'
+   signs and the text stand straight. A badge without href is not out yet: dimmed and tagged "Wkrótce". */
+.get {
+  grid-column: 1 / -1;
+  margin-top: clamp(30px, 4vw, 60px);
+  padding-top: clamp(28px, 3.4vw, 48px);
+  border-top: 5px solid rgba(255, 255, 255, 0.3);
+  scroll-margin-top: 20px;
+}
+.get-title {
+  font: italic 900 clamp(28px, 3.2vw, 48px) / 0.95 'Archivo', sans-serif;
+  font-stretch: 84%;
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  text-shadow: 0 5px 0 rgba(13, 24, 56, 0.35);
+}
+.get-lead {
+  max-width: 34em;
+  margin-top: 12px;
+  font-size: clamp(16px, 0.4vw + 14.5px, 20px);
+  line-height: 1.45;
+}
+.stores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 26px 38px;
+  margin-top: 30px;
+  padding-inline: 16px 8px;
+}
+.store {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 88px;
+  padding: 16px 22px 16px 24px;
+  color: #fff;
+  text-decoration: none;
+  transition: translate 0.18s ease;
+}
+.store::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: skewX(var(--skew));
+  background: var(--navy);
+  box-shadow: -8px 0 0 #fff, 0 14px 30px rgba(0, 0, 0, 0.35);
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+.store-ico {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  color: var(--navy);
+}
+.store-ico::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: skewX(var(--skew));
+  background: #fff;
+}
+.store-ico svg {
+  fill: currentColor;
+}
+.store-txt {
+  display: grid;
+  gap: 6px;
+  font: italic 900 clamp(24px, 1.2vw + 14px, 32px) / 1 'Archivo', sans-serif;
+  font-stretch: 86%;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.store-txt small {
+  font-size: 0.42em;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--soft);
+}
+.store[href]:hover {
+  translate: 4px -2px;
+}
+.store[href]:hover::before {
+  background: var(--navy-2);
+  box-shadow: -12px 0 0 #fff, 0 18px 34px rgba(0, 0, 0, 0.4);
+}
+.store[href]:active {
+  translate: 0 1px;
+}
+/* the tag on the plate's top edge: "Wkrótce" (no address yet) or "Twoje urządzenie" (aboutMain.js: .is-yours) */
+.store:not([href])::after,
+.store.is-yours[href]::after {
+  position: absolute;
+  top: -11px;
+  right: 18px;
+  padding: 5px 11px;
+  transform: skewX(var(--skew));
+  background: #fff;
+  color: var(--navy);
+  font: italic 900 12px / 1 'Archivo', sans-serif;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.store:not([href])::after {
+  content: 'Wkrótce';
+}
+.store.is-yours[href]::after {
+  content: 'Twoje urządzenie';
+  background: var(--gold);
+}
+/* not out yet */
+.store:not([href]) {
+  color: rgba(255, 255, 255, 0.82);
+  cursor: default;
+}
+.store:not([href])::before {
+  background: #571434; /* the navy plate sunk into the red */
+  box-shadow: -8px 0 0 rgba(255, 255, 255, 0.5);
+}
+.store:not([href]) .store-ico::before {
+  background: rgba(255, 255, 255, 0.78);
+}
+.store:not([href]) .store-txt small {
+  color: rgba(255, 255, 255, 0.72);
+}
+/* the visitor's own device: the plate turns white */
+.store.is-yours[href] {
+  color: var(--navy);
+}
+.store.is-yours[href]::before {
+  background: #fff;
+  box-shadow: -8px 0 0 var(--navy), 0 14px 30px rgba(0, 0, 0, 0.35);
+}
+.store.is-yours[href]:hover::before {
+  background: #fff;
+  box-shadow: -12px 0 0 var(--navy), 0 18px 34px rgba(0, 0, 0, 0.4);
+}
+.store.is-yours[href] .store-ico {
+  color: #fff;
+}
+.store.is-yours[href] .store-ico::before {
+  background: var(--navy);
+}
+.store.is-yours[href] .store-txt small {
+  color: var(--blue);
+}
+
+/* ---------- the how-to dialog (#deck-dialog: the Steam Deck badge) ----------
+   A native modal <dialog>: the browser keeps the focus in it, closes it on Esc and puts it over the page and the
+   WebGL stage. (display only under [open]: set always, it would show the closed dialog.) */
+.dlg {
+  width: min(600px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: clamp(24px, 4vw, 40px);
+  border: 0;
+  border-left: 8px solid var(--red);
+  background: var(--navy-2);
+  color: #fff;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  overflow-y: auto;
+}
+.dlg:modal {
+  overscroll-behavior: contain; /* a scroll in the dialog does not go on to the page behind */
+}
+.dlg::backdrop {
+  background: rgba(5, 9, 24, 0.78);
+  overflow: hidden; /* (the backdrop is no scroll container by itself: overscroll-behavior needs this) */
+  overscroll-behavior: contain;
+}
+.dlg-x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+}
+.dlg-x:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.dlg-x svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+.dlg-title {
+  padding-right: 44px;
+  font: italic 900 clamp(28px, 5vw, 42px) / 0.95 'Archivo', sans-serif;
+  font-stretch: 84%;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.dlg-lead {
+  margin-top: 12px;
+  color: var(--soft);
+  line-height: 1.45;
+}
+.dlg-steps {
+  counter-reset: step;
+  display: grid;
+  gap: 10px;
+  margin-top: 22px;
+}
+.dlg-steps li {
+  counter-increment: step;
+  position: relative;
+  min-height: 56px;
+  padding: 14px 16px 14px 62px;
+  background: rgba(13, 24, 56, 0.7);
+  color: var(--soft);
+  line-height: 1.4;
+}
+.dlg-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 18px;
+  top: 10px;
+  font: italic 900 36px/1 'Archivo', sans-serif;
+  color: #ff4d64;
+}
+.dlg-steps b {
+  color: #fff;
+  font-weight: 800;
+}
+.dlg-steps code {
+  padding: 2px 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: 600 0.84em/1.3 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  overflow-wrap: anywhere; /* (the narrowest phones: it breaks at the <wbr> first) */
+}
+.dlg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 26px;
+  margin-top: 26px;
+  padding-left: 14px;
+}
+.dlg-file {
+  font-size: 14px;
+  color: var(--muted);
 }
 
 /* ---------- footer ---------- */

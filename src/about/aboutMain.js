@@ -17,6 +17,53 @@ document.documentElement.classList.add('js');
 const verEl = $('#ver');
 if (verEl) verEl.textContent = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
 
+// The download dock (.stores): the badge for the visitor's own device stands out (about.css: .is-yours).
+// A Steam Deck's browser says nothing about the Deck, so every desktop Linux counts (the file runs there too).
+{
+  const ua = navigator.userAgent || '';
+  const mine = /Android/i.test(ua)
+    ? 'android'
+    : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
+      ? 'ios'
+      : /Linux|X11/i.test(ua)
+        ? 'deck'
+        : '';
+  if (mine) $(`.store[data-store="${mine}"]`)?.classList.add('is-yours');
+}
+
+// The Steam Deck badge opens the how-to (#deck-dialog) instead of starting the download: on the Deck the file
+// needs four steps. Without this script the badge stays a plain link to the file.
+{
+  const dlg = $('#deck-dialog');
+  const badge = $('.store[data-store="deck"]');
+  if (dlg && badge && typeof dlg.showModal === 'function') {
+    badge.setAttribute('aria-haspopup', 'dialog');
+    badge.addEventListener('click', (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // "open in a new tab" and the like: the link itself
+      e.preventDefault();
+      if (dlg.open) return;
+      dlg.showModal();
+      dlg.scrollTop = 0; // (a low screen: the focus on "Pobierz plik" scrolled the dialog down to it)
+    });
+    // A click beside the dialog closes it: closedby="any" where the browser knows it, this where it does not
+    // (Safari). The pointer's place, not event.target (the dialog is the target for its own padding too); pressed
+    // and released outside, so a text selection that ends on the backdrop does not close it.
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dlg.addEventListener('pointerdown', (e) => {
+        pressedOutside = outside(e);
+      });
+      dlg.addEventListener('pointerup', (e) => {
+        if (pressedOutside && outside(e)) dlg.close();
+      });
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Entrances: .reveal / .reveal-group get .in once they come on screen
 // ---------------------------------------------------------------------------------------------
@@ -390,6 +437,8 @@ async function startFigures() {
     if (stage.roar() && !reduced()) playSound('dragon_roar', 0.8);
   });
   window.addEventListener('pointermove', (e) => stage.pointer(e.clientX, e.clientY), { passive: true });
+  // "Pobierz na twoje urządzenie" flies down the whole page: the dragon's head stays out of the way of the badges
+  $('.btn-get')?.addEventListener('click', () => stage.quiet(3000));
 
   // the five in the squad section: the menu's live figures (click = a celebration), portraits where they are off
   squad = buildSquad(stage.roster);

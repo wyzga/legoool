@@ -1153,6 +1153,8 @@ export async function createStage({ canvas, hooks = {} }) {
   const peek = dragonAsset && peekMarks.length ? new PeekDragon(dragonAsset) : null;
   let lastPeek = -1e9;
   let peekY = 0; // the scroll offset where she came out
+  let quietUntil = 0; // no peek before this time (quiet(): the page is jumping to a section)
+  const peekOff = [...document.querySelectorAll('[data-peek-off]')]; // on the screen: her head would cover them
 
   let W = 0;
   let H = 0;
@@ -1246,11 +1248,15 @@ export async function createStage({ canvas, hooks = {} }) {
     // ---- the peek: the page scrolled a [data-peek] element across the line
     if (peek) {
       const line = H * PEEK_LINE;
+      const keepOff = peekOff.some((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.bottom > 0 && r.top < H;
+      });
       for (const m of peekMarks) {
         const above = m.el.getBoundingClientRect().top < line;
         const crossed = m.above !== null && above !== m.above;
         m.above = above;
-        if (!crossed || peek.active || dragonSeen || reduced()) continue;
+        if (!crossed || peek.active || dragonSeen || keepOff || reduced() || now < quietUntil) continue;
         if (now - lastPeek < PEEK_GAP_MS || now - m.at < PEEK_AGAIN_MS) continue;
         peek.start(m.side, now);
         peekY = window.scrollY;
@@ -1258,7 +1264,7 @@ export async function createStage({ canvas, hooks = {} }) {
         lastPeek = now;
       }
       // she belongs to the place where she came out: a screen further on (or in her own chapter) she is gone
-      if (peek.active && (dragonSeen || Math.abs(window.scrollY - peekY) > H * 1.1)) peek.leave();
+      if (peek.active && (dragonSeen || keepOff || Math.abs(window.scrollY - peekY) > H * 1.1)) peek.leave();
       if (peek.active && peek.update(dt, ptr, W, H)) {
         renderer.clearDepth();
         renderer.render(peek.scene, peek.camera);
@@ -1293,6 +1299,11 @@ export async function createStage({ canvas, hooks = {} }) {
       lastPeek = performance.now();
       peekY = window.scrollY;
       return peek.start(side, lastPeek, hold);
+    },
+    /** No peek for this many ms, and she goes if she is out: a jump to a section flies past her marks. */
+    quiet(ms) {
+      quietUntil = performance.now() + ms;
+      if (peek?.active) peek.leave();
     },
     pointer(x, y) {
       pointer.x = x;
