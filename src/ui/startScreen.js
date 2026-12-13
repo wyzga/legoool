@@ -24,7 +24,7 @@ import { phonePad, phonePads } from '../net/phonePad.js';
 import { shouldShowPhoneTip, notePhoneTipShown, notePhoneTipSnoozed, notePhoneTipDone, renderPhoneTip } from './phonePadTip.js';
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
-import { applyUpdate, promptInstall, subscribePwa } from '../pwa/pwa.js';
+import { applyUpdate, isDesktopShell, promptInstall, subscribePwa } from '../pwa/pwa.js';
 import { iosFullscreenHelp } from '../game/mobileFullscreen.js';
 import { t, LANG, setLang } from '../i18n.js';
 import { cardProgress } from '../cards/cardProgress.js';
@@ -1225,6 +1225,12 @@ export class StartScreen {
   _syncPwa() {
     if (!this.visible) return;
     const { canInstall, iosHint, installed, updateReady, offline } = this.pwa || {};
+    // the desktop app (Steam Deck) takes a new version by itself while the start menu is up (no match to
+    // lose): played with a controller, there is no reason to make the player find the button
+    if (updateReady && isDesktopShell() && !this._autoUpdating) {
+      this._autoUpdating = true;
+      applyUpdate();
+    }
     const installSlot = this.el.querySelector('[data-pwa-slot="install"]');
     if (installSlot) {
       installSlot.innerHTML =

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src file:; connect-src https: http:" />
+    <title>HEJ WISŁA GOOOL!</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: radial-gradient(ellipse at 50% 35%, #12306b 0%, #06142e 70%);
+        color: #fff;
+        font: 600 18px/1.45 system-ui, sans-serif;
+      }
+      main {
+        height: 100%;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 14px;
+        text-align: center;
+        padding: 0 24px;
+      }
+      img {
+        width: 120px;
+        height: 120px;
+        border-radius: 22px;
+      }
+      h1 {
+        margin: 6px 0 0;
+        font-size: 30px;
+        letter-spacing: 0.02em;
+      }
+      p {
+        margin: 0;
+        max-width: 34em;
+        color: #c9d6f2;
+      }
+      .en {
+        font-size: 15px;
+        color: #8ea3cf;
+      }
+      button {
+        margin-top: 10px;
+        padding: 12px 28px;
+        border: 0;
+        border-radius: 10px;
+        background: #d8102c;
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 3px solid #fff;
+        outline-offset: 3px;
+      }
+      .dots::after {
+        content: '';
+        animation: dots 1.5s steps(4) infinite;
+      }
+      @keyframes dots {
+        0% { content: ''; }
+        25% { content: '.'; }
+        50% { content: '..'; }
+        75% { content: '...'; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dots::after { animation: none; content: '...'; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="build/icon.png" alt="" />
+      <h1>Brak internetu</h1>
+      <p>Przy pierwszym uruchomieniu gra musi się pobrać. Połącz Steam Decka z internetem, a gra wystartuje sama<span class="dots"></span></p>
+      <p class="en">No internet. The game downloads on its first start: connect to the internet and it starts by itself.</p>
+      <button id="retry" type="button" autofocus>Spróbuj ponownie (A) · Try again</button>
+    </main>
+    <script>
+      const url = new URLSearchParams(location.search).get('url') || 'https://gol.wislakrakow.com/';
+      let busy = false;
+      async function retry() {
+        if (busy) return;
+        busy = true;
+        try {
+          await fetch(url, { mode: 'no-cors', cache: 'no-store' });
+          location.replace(url);
+        } catch {
+          busy = false;
+        }
+      }
+      document.getElementById('retry').addEventListener('click', retry);
+      addEventListener('online', retry);
+      setInterval(retry, 5000);
+      // the A button on the controller (gamepads are only read while the page asks)
+      let held = false;
+      (function poll() {
+        const pad = [...(navigator.getGamepads?.() || [])].find(Boolean);
+        const a = Boolean(pad?.buttons?.[0]?.pressed);
+        if (a && !held) retry();
+        held = a;
+        requestAnimationFrame(poll);
+      })();
+    </script>
+  </body>
+</html>

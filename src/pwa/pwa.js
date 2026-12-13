@@ -17,6 +17,9 @@ const PACK_FLAG = 'hwg-offline-pack'; // localStorage: 'ready' once the whole pa
 const PACK_TWA = 'hwg-twa'; // sessionStorage: this tab was opened by the Android app (Trusted Web Activity)
 const PACK_WORKERS = 4;
 const PACK_DONE_SHOW_MS = 6000; // "Gotowa do gry bez internetu" stays this long
+// the desktop app (isDesktopShell): a new version found this soon after the start goes in at once (the
+// player is still at the white star or the intro cards, no match yet); later, in the start menu
+const DESKTOP_EARLY_UPDATE_MS = 15000;
 
 const listeners = new Set();
 let deferredPrompt = null;
@@ -35,11 +38,25 @@ const state = {
 
 const mq = (q) => Boolean(window.matchMedia?.(q).matches);
 
+/**
+ * The desktop app (steamdeck/: Electron on the Steam Deck and other Linux machines) opens this page with
+ * "HWGDesktop/<version>" in its user agent. It counts as the installed app (the offline pack, no install
+ * button) and takes a new version by itself, in the start menu (startScreen.js).
+ */
+export function isDesktopShell() {
+  try {
+    return /\bHWGDesktop\//.test(navigator.userAgent || '');
+  } catch {
+    return false;
+  }
+}
+
 export function isStandaloneApp() {
   // a browser tab put full screen by mobileFullscreen.js (Fullscreen API) matches display-mode: fullscreen
   // in Chrome too: that tab is not the installed app and keeps its install button
   const tabFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   return (
+    isDesktopShell() ||
     (mq('(display-mode: fullscreen)') && !tabFullscreen) ||
     mq('(display-mode: standalone)') ||
     mq('(display-mode: minimal-ui)') ||
@@ -128,6 +145,7 @@ function trackWaiting(reg) {
     if (!worker || !navigator.serviceWorker.controller) return;
     waitingWorker = worker;
     set({ updateReady: true });
+    if (isDesktopShell() && performance.now() < DESKTOP_EARLY_UPDATE_MS) applyUpdate();
   };
   if (reg.waiting) offer(reg.waiting);
   reg.addEventListener('updatefound', () => {

@@ -1,0 +1,43 @@
+{
+  "name": "hej-wisla-gol-desktop",
+  "productName": "HEJ WISLA GOOOL",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HEJ WISŁA GOOOL! na Steam Decka i Linuksa: okno bez paska przeglądarki z grą z gol.wislakrakow.com",
+  "author": "Wisła Kraków",
+  "license": "UNLICENSED",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --linux AppImage --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.wislakrakow.gol.desktop",
+    "productName": "HEJ WISLA GOOOL",
+    "artifactName": "HejWislaGol.AppImage",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "offline.html",
+      "build/icon.png"
+    ],
+    "linux": {
+      "target": "AppImage",
+      "category": "Game",
+      "executableName": "hej-wisla-gol",
+      "icon": "build/icon.png",
+      "synopsis": "Nocny mecz 6 na 6 na stadionie Wisły Kraków",
+      "syncDesktopName": true
+    },
+    "publish": null
+  },
+  "desktopName": "hej-wisla-gol.desktop"
+}
