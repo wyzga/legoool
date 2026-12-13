@@ -975,6 +975,19 @@ const TACKLES = {
       K(0.44, { pitch: 0.06, legR: -0.15, legL: 0.12, armL: -0.18, sprL: 0.14, armR: -0.15, sprR: -0.14 }),
     ],
   },
+  // Ofiarny blok (matchEngine._startBlock): he throws himself into the shot's way, as big as he can make himself:
+  // leaning back, the leading leg stretched across the line, the other knee bent under him, both arms flung wide
+  block: {
+    dur: 0.62,
+    fade: 0.4,
+    keys: [
+      K(0, { pitch: 0.1, legR: -0.3, legL: 0.25, armL: -0.3, sprL: 0.5, armR: -0.3, sprR: -0.5 }),
+      K(0.07, { pitch: -0.5, legR: -1.25, legL: 0.55, kneeL: 0.9, footR: 0.4, legZL: 0.35, legZR: -0.45, armL: 0.4, sprL: 1.35, armR: 0.4, sprR: -1.35, roll: 0.16, twist: 0.3, nod: 0.3, lift: 0.1 }, 'out'),
+      K(0.3, { pitch: -0.62, legR: -1.3, legL: 0.5, kneeL: 1.0, footR: 0.42, legZL: 0.35, legZR: -0.45, armL: 0.5, sprL: 1.4, armR: 0.5, sprR: -1.4, roll: 0.14, twist: 0.26, nod: 0.3 }),
+      K(0.46, { pitch: -0.12, legR: -0.3, legL: 0.45, armL: -0.4, sprL: 0.6, armR: -0.6, sprR: -0.6, lift: 0.1 }, 'out'),
+      K(0.62, { pitch: 0.06, armL: -0.15, sprL: 0.12, armR: -0.15, sprR: -0.12 }),
+    ],
+  },
 };
 
 // Skill moves / zwody (engine: src/game/skillMoves.js, snapshot `skillMove: { kind, t, dur, side }`).
@@ -3209,8 +3222,8 @@ export class LegoPlayerVisual {
   }
 
   _startTackle(state) {
-    const kind = state.tackleKind === 'poke' ? 'poke' : 'slide';
-    this._tackle = { kind, t: 0, power: 1, mirror: kind === 'slide' ? Math.random() < 0.3 : this.leftFooted };
+    const kind = state.tackleKind === 'poke' ? 'poke' : state.tackleKind === 'block' ? 'block' : 'slide';
+    this._tackle = { kind, t: 0, power: 1, mirror: kind === 'poke' ? this.leftFooted : Math.random() < (kind === 'block' ? 0.5 : 0.3) };
     this._kick = null;
     this._fidget = null;
   }

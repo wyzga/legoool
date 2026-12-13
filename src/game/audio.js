@@ -96,6 +96,7 @@ export class MatchAudio {
     this.volume = typeof window === 'undefined' ? 1 : readStoredVolume();
     this.mix = typeof window === 'undefined' ? { crowd: 1, sfx: 1, voice: 1 } : readStoredMix();
     this.buses = null; // { crowd, sfx, voice }: GainNodes into masterGain (the mix sliders)
+    this.duck = { crowd: 1, sfx: 1, voice: 1 }; // a mode's own level on top of a slider (ROZWAŁKA: the stands under its music)
     this.sfxDirect = null; // the sfx level for a bus that skips masterGain (the super shot's)
     this.buffers = new Map();
     this.htmlPool = new Map();
@@ -157,7 +158,7 @@ export class MatchAudio {
       this.buses = {};
       for (const k of MIX_KINDS) {
         const g = this.ctx.createGain();
-        g.gain.value = volumeGain(this.mix[k]);
+        g.gain.value = volumeGain(this.mix[k]) * (this.duck[k] ?? 1);
         g.connect(this.masterGain);
         this.buses[k] = g;
       }
@@ -194,6 +195,37 @@ export class MatchAudio {
     return this.sfxDirect || this.outputNode;
   }
 
+  /** A mix channel's bus (and the sfx side bus) to its slider's level times its duck, over tau seconds. */
+  _applyBusLevel(kind, tau = 0.03) {
+    const level = volumeGain(this.mix[kind]) * (this.duck[kind] ?? 1);
+    const nodes = [this.buses?.[kind], kind === 'sfx' ? this.sfxDirect : null].filter(Boolean);
+    for (const node of nodes) {
+      const g = node.gain;
+      try {
+        if (this.ctx.state !== 'running') {
+          g.cancelScheduledValues(0);
+          g.value = level;
+        } else {
+          g.setTargetAtTime(level, this.ctx.currentTime, tau);
+        }
+      } catch {
+        g.value = level;
+      }
+    }
+  }
+
+  /**
+   * A mode's own level for a mix channel, on top of the player's slider (1 = the slider alone). ROZWAŁKA holds
+   * the stands down under its match music. Not saved; glides there in about a second.
+   */
+  setDuck(kind, k = 1) {
+    if (!MIX_KINDS.includes(kind)) return;
+    const v = Math.min(1, Math.max(0, Number(k)));
+    if (this.duck[kind] === v) return;
+    this.duck[kind] = v;
+    this._applyBusLevel(kind, 0.35);
+  }
+
   /** One mix slider 0..1 (saved in this browser). Returns the value set. */
   setMix(kind, v) {
     if (!MIX_KINDS.includes(kind)) return null;
@@ -204,20 +236,7 @@ export class MatchAudio {
     } catch {
       /* private mode: this session only */
     }
-    const nodes = [this.buses?.[kind], kind === 'sfx' ? this.sfxDirect : null].filter(Boolean);
-    for (const node of nodes) {
-      const g = node.gain;
-      try {
-        if (this.ctx.state !== 'running') {
-          g.cancelScheduledValues(0);
-          g.value = volumeGain(vol);
-        } else {
-          g.setTargetAtTime(volumeGain(vol), this.ctx.currentTime, 0.03);
-        }
-      } catch {
-        g.value = volumeGain(vol);
-      }
-    }
+    this._applyBusLevel(kind);
     if (kind === 'crowd' && this.ambientHtml) this.ambientHtml.muted = this.muted || this.volume === 0 || vol === 0;
     return vol;
   }
@@ -1729,6 +1748,48 @@ export class MatchAudio {
       const t0 = ctx.currentTime + 0.004;
       this._tone(ctx, t0, 0.09, 0.07 * k, 520, 1040, 'square');
       this._tone(ctx, t0, 0.14, 0.2 * k, 180, 90);
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** ROZWAŁKA, KAUCZUK: the bouncy ball comes off the grass (a short rising "boing"). k 0..1: how hard. Web Audio only. */
+  playBoing(k = 0.6) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = KICK_VOL * (0.5 + 0.5 * k);
+      const t0 = ctx.currentTime + 0.004;
+      this._tone(ctx, t0, 0.16, 0.2 * v, 170 + 60 * k, 430 + 160 * k);
+      this._tone(ctx, t0 + 0.02, 0.1, 0.07 * v, 340 + 120 * k, 860 + 320 * k, 'triangle');
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** ROZWAŁKA, TYKAJĄCA PIŁKA: a tick of its clock, higher as the time runs out (k 0..1). Web Audio only. */
+  playBombTick(k = 0) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.004;
+      const f = 880 + 700 * Math.max(0, Math.min(1, k));
+      this._tone(ctx, t0, 0.06, 0.1 * KICK_VOL, f, f, 'square');
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /** ROZWAŁKA, TYKAJĄCA PIŁKA: it goes off (a sub drop, a crack of noise). Web Audio only. */
+  playBlast() {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const k = KICK_VOL;
+      const t0 = ctx.currentTime + 0.004;
+      this._tone(ctx, t0, 0.55, 0.5 * k, 96, 30);
+      this._tone(ctx, t0, 0.2, 0.2 * k, 260, 70, 'triangle');
+      this._noiseBurst(ctx, t0, 0.32, 0.34 * k, 2400, 300, 0.8, 0.002);
     } catch {
       // cosmetic
     }

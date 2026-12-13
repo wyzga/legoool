@@ -160,6 +160,7 @@ export class InputController {
     this.padShootHeld = false;
     this.padPassHeld = false;
     this.padThroughHeld = false;
+    this.padLobHeld = false;
     this.padFinesse = false; // RB held
     this.padShield = false; // the tactic button (LT) held past PAD_SHIELD_HOLD_SEC: shield the ball
     this._ltHeldSec = -1; // how long the tactic button has been down (-1 = up)
@@ -235,6 +236,7 @@ export class InputController {
       this.padShootHeld = false;
     this.padPassHeld = false;
     this.padThroughHeld = false;
+    this.padLobHeld = false;
       this._padPrevBtns.fill(false);
       this._uiNavDir = { dx: 0, dy: 0 };
       this._uiNavTimer = 0;
@@ -371,6 +373,7 @@ export class InputController {
         this.padShootHeld = false;
         this.padPassHeld = false;
         this.padThroughHeld = false;
+        this.padLobHeld = false;
         this.padShield = false;
         this._ltHeldSec = -1;
         if (typeof this.onPauseToggle === 'function') {
@@ -440,6 +443,7 @@ export class InputController {
       this.padShootHeld = Boolean(nowBtns[SHOOT_BTN]);
       this.padPassHeld = Boolean(nowBtns[B.pass]);
       this.padThroughHeld = Boolean(nowBtns[B.through]);
+      this.padLobHeld = Boolean(nowBtns[B.lob]);
       if (rising[SHOOT_BTN]) {
         this.pending.shootPressed = true;
       } else if (falling[SHOOT_BTN] && !otherShootHeld) {
@@ -456,6 +460,7 @@ export class InputController {
     this.padShootHeld = false;
     this.padPassHeld = false;
     this.padThroughHeld = false;
+    this.padLobHeld = false;
 
     if (this.inMatch && this.paused && rising[9]) {
       if (typeof this.onPauseToggle === 'function') {
@@ -552,6 +557,7 @@ export class InputController {
     this.padShootHeld = false;
     this.padPassHeld = false;
     this.padThroughHeld = false;
+    this.padLobHeld = false;
     this.padFinesse = false;
     this.padShield = false;
     this._ltHeldSec = -1;
@@ -873,6 +879,11 @@ export class InputController {
   /** Through-ball button held (W / pad Y·△ / touch PRZEZ): its pass power charges (matchEngine). */
   isThroughHeld() {
     return this.inMatch && !this.paused && (this._anyHeld(THROUGH_CODES) || this.padThroughHeld || this.touchHeld.has('through'));
+  }
+
+  /** Lob button held (A / pad B·○ / touch LOB): PRZERZUT's power charges (matchEngine). */
+  isLobHeld() {
+    return this.inMatch && !this.paused && (this._anyHeld(LOB_CODES) || this.padLobHeld || this.touchHeld.has('lob'));
   }
 
   /**

@@ -1,7 +1,8 @@
 // ROZWAŁKA's HUD (game/mayhem.js; read from the engine's snapshot state.mayhem every frame): for each side
 // how much of its wall still stands and its SUPER STRZAŁ meter, the crate powers running (turbo, frost, giant, shield,
-// magnet), a line for the human side when its next shot is the super shot, and DWIE PIŁKI's countdown (both
-// sides play the second ball: in the middle, with a burning bar that runs down).
+// magnet, clone), a line for the human side when its next shot is the super shot, DWIE PIŁKI's countdown (both
+// sides play the second ball: in the middle, with a burning bar that runs down), and under it the powers that
+// change the ball for everybody: KAUCZUK and TYKAJĄCA PIŁKA with their seconds.
 import './mayhem.css';
 import { t } from '../i18n.js';
 
@@ -29,6 +30,7 @@ export class MayhemHud {
           <span class="mh-chip mh-giant" data-mh="${team}-giant">${t('Olbrzym')}</span>
           <span class="mh-chip mh-shield" data-mh="${team}-shield">${t('Tarcza')}</span>
           <span class="mh-chip mh-magnet" data-mh="${team}-magnet">${t('Magnes')}</span>
+          <span class="mh-chip mh-clone" data-mh="${team}-clone">${t('Klon')}</span>
         </div>
       </div>`;
     layer.innerHTML = `${side('red')}${side('blue')}
@@ -38,6 +40,10 @@ export class MayhemHud {
         <b>${t('Dwie piłki!')}</b>
         <span class="mh-multi-sec" data-mh="multi-sec" aria-label="${t('Sekundy do końca')}">0</span>
         <span class="mh-multi-bar"><i data-mh="multi-bar"></i></span>
+      </div>
+      <div class="mh-globals" role="status">
+        <span class="mh-pill mh-ticking" data-mh="ticking">${t('Tykająca piłka')} <b data-mh="ticking-sec">0</b></span>
+        <span class="mh-pill mh-rubber" data-mh="rubber">${t('Kauczuk')} <b data-mh="rubber-sec">0</b></span>
       </div>`;
     document.body.appendChild(layer);
     this.layer = layer;
@@ -100,11 +106,32 @@ export class MayhemHud {
         this.el[`${team}-magnet`].classList.toggle('is-on', v > 0);
         if (v > 0) this.el[`${team}-magnet`].textContent = `${t('Magnes')} ${v}`;
       });
+      // KLON: the seconds the fifth man has left
+      const cl = m.clone && m.clone.team === team ? Math.ceil(m.clone.t) : 0;
+      this._set(`${team}-clone`, cl, (v) => {
+        this.el[`${team}-clone`].classList.toggle('is-on', v > 0);
+        if (v > 0) this.el[`${team}-clone`].textContent = `${t('Klon')} ${v}`;
+      });
     }
     this._set('ready', live && state.phase === 'playing' && m.meter[myTeam] >= 1, (on) => this.el.ready.classList.toggle('is-on', on));
     // DWIE PIŁKI: the seconds the second ball has left, and its bar burning down
     const xb = live ? m.extraBall : null;
-    this._set('multi', Boolean(xb), (on) => this.el.multi.classList.toggle('is-on', on));
+    this._set('multi', Boolean(xb), (on) => {
+      this.el.multi.classList.toggle('is-on', on);
+      this.layer.classList.toggle('has-multi', on); // (the pills below move down)
+    });
+    // KAUCZUK / TYKAJĄCA PIŁKA: the seconds left (for both sides: in the middle)
+    const tick = live && m.ticking ? Math.max(1, Math.ceil(m.ticking.t)) : 0;
+    this._set('ticking', tick, (v) => {
+      this.el.ticking.classList.toggle('is-on', v > 0);
+      this.el.ticking.classList.toggle('is-low', v > 0 && v <= 2);
+      if (v > 0) this.el['ticking-sec'].textContent = String(v);
+    });
+    const rub = live && m.rubber ? Math.max(1, Math.ceil(m.rubber.t)) : 0;
+    this._set('rubber', rub, (v) => {
+      this.el.rubber.classList.toggle('is-on', v > 0);
+      if (v > 0) this.el['rubber-sec'].textContent = String(v);
+    });
     if (xb) {
       this._set('multi-sec', Math.max(0, Math.ceil(xb.left)), (v) => {
         this.el['multi-sec'].textContent = String(v);

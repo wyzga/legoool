@@ -569,6 +569,7 @@ export const MOMENTUM_TUNING = Object.freeze({
     DUMMY: 0.07, // PUŚĆ!: the ball let through the legs to the man behind (letItRun.js)...
     DUMMY_BEAT: 0.13, // ...and the marker bought it
     GOAL: 0.3,
+    BLOCK: 0.13, // OFIARNY BLOK: a shot stopped by a man thrown into its way (not a glancing one)
   }),
   OPP_DRAIN: 0.3, // the other team's meter drops by this share of the gain
   GOAL_DRAIN: 1.2, // ... a goal silences them more
@@ -601,6 +602,61 @@ export const TACKLE_TUNING = Object.freeze({
   // First-touch / one-touch input buffering when a friendly pass is travelling toward the controlled player:
   // the press is kept until that pass arrives (or is lost), this long at most
   FIRST_TOUCH_BUFFER_SEC: 1.6,
+});
+
+// OSTRE WSTRZELENIE and PRZERZUT (matchEngine._executeLobPass): the two other balls of the lob button.
+export const CROSS_TUNING = Object.freeze({
+  // OSTRE WSTRZELENIE: Shift / RB + A / pad B out wide in the attacking third: low and hard along the goal mouth
+  DRIVEN_ZONE_X: 21, // the man on the ball is within this of the rivals' goal line...
+  DRIVEN_MIN_Z: 5.5, // ...and at least this far from the middle of the pitch
+  DRIVEN_BOX_X: 16, // who it is for: a team-mate within this of the goal line...
+  DRIVEN_BOX_Z: 10.5, // ...and this of the middle (aerials.js ZONE_*: he can meet it first time)
+  DRIVEN_INSIDE: 2.5, // ...at least this far inside of the crosser
+  DRIVEN_CORRIDOR_X: 5.5, // nobody there: across the goal mouth this far from the line...
+  DRIVEN_CORRIDOR_Z: 3.2, // ...to beyond the far post
+  DRIVEN_SPEED_BASE: 19, // its pace: BASE + dist * K...
+  DRIVEN_SPEED_K: 0.45,
+  DRIVEN_SPEED_MIN: 22, // ...within these
+  DRIVEN_SPEED_MAX: 29,
+  DRIVEN_Y: 0.78, // the ball's height where it gets to him (knee to hip: a volley, a diving header, a tap-in)
+  DRIVEN_VY_MIN: 3.4,
+  DRIVEN_VY_MAX: 5.8,
+  DRIVEN_AI_P: 0.35, // the computer's cross from that zone is the driven one this often
+  // PRZERZUT: A / pad B held: a long, flat, fast ball to the man on the other side of the pitch
+  SWITCH_TAP_SEC: 0.2, // let go sooner: the ordinary lob
+  SWITCH_CHARGE_SEC: 0.6, // empty to full bar (after the tap time): how far ahead of him it is played
+  SWITCH_AUTO_RELEASE_SEC: 1.1, // held this long: played at full power
+  SWITCH_MIN_WIDTH: 11, // "the other side": a team-mate at least this far across the pitch
+  SWITCH_VY_BASE: 6.2, // how much it is lifted: BASE + dist * K...
+  SWITCH_VY_K: 0.075,
+  SWITCH_VY_MIN: 7, // ...within these (the lob: 9.2 to 12.8)
+  SWITCH_VY_MAX: 8.8,
+  SWITCH_SPEED_MIN: 25, // its pace over the grass...
+  SWITCH_SPEED_MAX: 36, // ...(the lob: 26.5 at most)
+  SWITCH_CARRY: 0.84, // it comes down this share of the way and skids on
+  SWITCH_LEAD_MIN: 2, // played this far ahead of him (empty bar)...
+  SWITCH_LEAD_MAX: 10, // ...to this far (full bar)
+});
+
+// OFIARNY BLOK (matchEngine._startBlock / _resolveShotBlock): a man thrown into the way of a rival's shot.
+export const BLOCK_TUNING = Object.freeze({
+  RANGE: 4.4, // a tackle already on within this of the shooter, in the shot's way, becomes the block
+  LANE: 1.9, // ...the shot's line passing within this of him
+  FLIGHT_RANGE: 9, // D / A with the shot in flight: the ball this far away at most...
+  FLIGHT_LANE: 3.2, // ...and passing within this of him
+  DURATION: 0.46,
+  COOLDOWN: 0.95,
+  SPEED: 8.5, // the dive (u/s at the start; TACKLE_TUNING.SLIDE_DECAY slows it: about 1.5 m)
+  STAMINA: 0.08,
+  REACH: 1.7, // the ball within this of him is blocked...
+  HEIGHT: 1.95, // ...no higher than this
+  MIN_SPEED: 12, // (a shot that has slowed to less is just a loose ball)
+  GLANCE_BASE: 0.12, // it goes on goalwards on a new line this often (square on the body)...
+  GLANCE_EDGE: 0.4, // ...and this much more at the edge of his reach
+  LOOP_P: 0.2, // it loops up into the air this often
+  AI_RANGE: 7, // the computer's man up to this far down the shot's line...
+  AI_LANE: 2.8, // ...and this far off it at most (he dives the rest of the way)...
+  AI_CHANCE: Object.freeze({ easy: 0.14, normal: 0.24, hard: 0.34 }), // ...throws himself at it this often
 });
 
 // ---------------------------------------------------------------------------

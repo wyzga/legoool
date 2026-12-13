@@ -48,7 +48,9 @@ for (let i = 0; i < MATCHES; i++) {
       const inGoal = Math.abs(b.z) < PITCH.GOAL_HALF_WIDTH && b.y < PITCH.GOAL_HEIGHT;
       const out = Math.max(Math.abs(b.z) - PITCH.HALF_WIDTH, inGoal ? 0 : Math.abs(b.x) - PITCH.HALF_LENGTH);
       if (out > worstOut) worstOut = out;
-      if (engine.players.length !== 8) throw new Error(`players on the pitch: ${engine.players.length}`);
+      // (KLON: a fifth man for the side that took the crate)
+      const want = 8 + (engine.mayhem.clone ? 1 : 0);
+      if (engine.players.length !== want) throw new Error(`players on the pitch: ${engine.players.length} (should be ${want})`);
     }
     if (engine.phase === 'set_piece') throw new Error(`a set piece in ROZWAŁKA: ${engine.setPiece?.type}`);
   }

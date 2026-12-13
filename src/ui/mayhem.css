@@ -181,6 +181,9 @@
   background: #ff3fa4;
   color: #fff;
 }
+.mh-clone {
+  background: #35e0ff;
+}
 
 .mh-ready {
   position: absolute;
@@ -273,6 +276,56 @@
   color: #ffe7a0;
 }
 
+/* KAUCZUK / TYKAJĄCA PIŁKA: what the ball is for everybody right now, with the seconds left (under the
+   "ready" line; under DWIE PIŁKI when that is on too) */
+.mh-globals {
+  position: absolute;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 156px);
+  display: flex;
+  gap: 6px;
+  transform: translateX(-50%);
+  transition: top 0.2s ease;
+}
+.mh-layer.has-multi .mh-globals {
+  top: calc(env(safe-area-inset-top, 0px) + 206px);
+}
+.mh-pill {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px 6px 11px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  font: italic 800 12.5px/1 var(--font, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.mh-pill.is-on {
+  display: inline-flex;
+}
+.mh-pill b {
+  min-width: 1.5em;
+  padding: 2px 5px;
+  background: rgba(4, 12, 29, 0.6);
+  color: #fff;
+  font: 800 13.5px/1 var(--font, sans-serif);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.mh-rubber {
+  background: #b6e21e;
+  color: #14240a;
+}
+.mh-ticking {
+  background: #e3122b;
+  color: #fff;
+}
+.mh-ticking.is-low b {
+  animation: mh-pulse 0.25s ease-in-out infinite alternate;
+  color: #ffe7a0;
+}
+
 /* a replay runs: its own badges sit here */
 body.replay-on .mh-layer {
   display: none !important;
@@ -308,9 +361,20 @@ body.is-mayhem .rs-meter {
     padding: 5px 9px 6px;
     font-size: 11.5px;
   }
+  .mh-globals {
+    top: calc(env(safe-area-inset-top, 0px) + 90px);
+  }
+  .mh-layer.has-multi .mh-globals {
+    top: calc(env(safe-area-inset-top, 0px) + 132px);
+  }
+  .mh-pill {
+    padding: 4px 5px 4px 8px;
+    font-size: 11px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .mh-multi.is-low .mh-multi-sec,
+  .mh-ticking.is-low b,
   .mh-side.is-ready .mh-super .mh-bar i,
   .mh-side.is-hit {
     animation: none;

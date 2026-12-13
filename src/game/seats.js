@@ -18,7 +18,7 @@ function blankState() {
     controlledId: null,
     passTargetId: null,
     charge: { charging: false, time: 0, value: 0, finesse: false, sweet: null },
-    throughCharge: { charging: false, time: 0, value: 0, lofted: false, sweet: null },
+    throughCharge: { charging: false, time: 0, value: 0, lofted: false, sweet: null, kind: 'through' },
     firstTouch: null,
     lock: false,
     track: { fresh: false, stale: null, tackle: null },

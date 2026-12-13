@@ -96,6 +96,11 @@ export default {
   'TARCZA!': 'SHIELD!',
   'MAGNES!': 'MAGNET!',
   'DWIE PIŁKI!': 'MULTIBALL!',
+  'ZAMIANA MURÓW!': 'WALL SWAP!',
+  'ZAMIANA!': 'SWAPPED!',
+  'KAUCZUK!': 'RUBBER BALL!',
+  'TYKAJĄCA PIŁKA!': 'TICKING BALL!',
+  'KLON!': 'CLONE!',
   'TARCZA PĘKA!': 'SHIELD BROKEN!',
   'OSTATNIE 30 SEKUND!': 'LAST 30 SECONDS!',
   // ROZWAŁKA's intro (scene/mayhemIntro.js)

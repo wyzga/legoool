@@ -18,8 +18,17 @@
 //                  'mason' (own wall repaired), 'hammer' (bricks out of the rivals' wall),
 //                  'shield' (TARCZA: the team's keeper gets a shield over his goal mouth: every ball bounces off
 //                  it and the first shot that hits it breaks it, a super shot too), 'magnet' (MAGNES: a loose ball
-//                  near the man who took it is pulled to his feet, and nobody takes it off him), and the rare
-//                  'multiball' (DWIE PIŁKI!: a second, burning ball drops from the roof for MULTIBALL_SEC)
+//                  near the man who took it is pulled to his feet, and nobody takes it off him), the rare
+//                  'multiball' (DWIE PIŁKI!: a second, burning ball drops from the roof for MULTIBALL_SEC),
+//                  'swap' (ZAMIANA MURÓW: the two walls change goals, for good: the side with the holes gets
+//                  the whole one. With both walls alike it is a hammer), 'rubber' (KAUCZUK: for RUBBER_SEC the
+//                  ball is a bouncy ball: it keeps nearly all its pace off the grass and comes off the glass
+//                  faster than it went in), 'ticking' (TYKAJĄCA PIŁKA: the match ball ticks for TICK_SEC and
+//                  goes off: who has it then, and everybody close, is blown off his feet, a wall near it
+//                  loses bricks and the ball flies away) and 'clone' (KLON: a fifth man of the side that took
+//                  it runs on for CLONE_SEC, one of the two who sit out)
+//   gruz           bricks knocked out of a wall lie in heaps in front of that goal for RUBBLE_SEC: a ball
+//                  along the grass kicks up off a heap and changes its line, a man wading through is slower
 //   dwie piłki     the second ball (m.extraBall) runs on the same physics as the match ball (physics.js
 //                  stepBallPhysics + this cage): it bounces off the glass, knocks bricks out of both walls and
 //                  scores. Nobody keeps it: a man who reaches it strikes it first time (at the rivals' wall,
@@ -110,7 +119,11 @@ export const MAYHEM = Object.freeze({
     ['mason', 0.12],
     ['shield', 0.13],
     ['magnet', 0.13],
-    ['multiball', 0.12], // DWIE PIŁKI: rarer than the rest (pickKind weighs them against the sum), and one a match for sure (MULTIBALL_SURE_*)
+    ['multiball', 0.17], // DWIE PIŁKI: rarer than the rest (pickKind weighs them against the sum), and one a match for sure (MULTIBALL_SURE_*)
+    ['swap', 0.08], // ZAMIANA MURÓW
+    ['rubber', 0.11], // KAUCZUK
+    ['ticking', 0.11], // TYKAJĄCA PIŁKA
+    ['clone', 0.1], // KLON
   ]),
   TURBO_SEC: 7,
   TURBO_MULT: 1.3,
@@ -147,6 +160,40 @@ export const MAYHEM = Object.freeze({
   XBALL_CLEAR_SPEED: 17, // farther out: a lofted clearance up the pitch
   XBALL_PARRY_SPEED: 11,
   XBALL_CHASE_R: 15, // the computer's nearest free man this near it goes for it
+  // KAUCZUK (the 'rubber' crate): both balls are bouncy balls for this long
+  RUBBER_SEC: 10,
+  RUBBER_GROUND: 0.93, // what the ball keeps of its fall off the grass (physics.js ball.bouncy; 0.55 otherwise)
+  RUBBER_GLASS: 1.25, // off the glass it comes back faster than it went in...
+  RUBBER_WALL: 1, // ...off the bricks with all its pace
+  RUBBER_MAX_SPEED: 42, // ...but never faster than this
+  // TYKAJĄCA PIŁKA (the 'ticking' crate): the match ball goes off after this long
+  TICK_SEC: 5,
+  TICK_BLAST_R: 3.6, // everybody this near it (and the man who has it) is blown off his feet...
+  TICK_STUN: 1.5,
+  TICK_FLING: 8.5, // ...and thrown away from it at up to this speed
+  TICK_WALL_R: 9, // a goal mouth this near: that wall loses...
+  TICK_BRICKS: 4, // ...this many bricks
+  TICK_FLIGHT_SEC: 1.5, // the ball flies off, in the air this long...
+  TICK_MIN_DIST: 11, // ...at least this far
+  TICK_AI_DUMP_SEC: 1.6, // the computer's man on the ball gets rid of it with this much left
+  // KLON (the 'clone' crate): a fifth man for this long
+  CLONE_SEC: 12,
+  // GRUZ: bricks knocked out of a wall lie in front of that goal
+  RUBBLE_SEC: 15, // a heap is gone after this long
+  RUBBLE_MAX: 4, // heaps a goal (a new one takes the oldest's place)
+  RUBBLE_R: 1.35, // a heap's radius (each one a little more or less)
+  RUBBLE_NEAR: 2.2, // this far out from the goal line...
+  RUBBLE_FAR: 9.6, // ...at most (inside the box)
+  RUBBLE_LAND_SEC: 0.45, // the bricks are in the air this long on their way from the wall (the picture's; no hops off it yet)
+  RUBBLE_PER_HEAP: 3, // one heap for every this many bricks knocked out at once (up to three heaps)
+  RUBBLE_CRUMBLE_P: 0.3, // a brick that crumbles away by itself (the finale, extra time) leaves a heap this often
+  RUBBLE_BALL_H: 0.45, // a ball no higher than this over the grass...
+  RUBBLE_BALL_SPEED: 2.5, // ...and at least this fast hits a heap:
+  RUBBLE_TURN: 0.65, // it turns by up to this (rad, either way)...
+  RUBBLE_KEEP: 0.72, // ...keeps this much of its pace...
+  RUBBLE_HOP_MIN: 3.2, // ...and hops (u/s up; more the faster it came)
+  RUBBLE_HOP_MAX: 6.2,
+  RUBBLE_PLAYER_MULT: 0.78, // an outfield player wading through a heap
   // SMOCZYCA
   DRAGON_FIRST_MIN: 20,
   DRAGON_FIRST_MAX: 28,
@@ -393,9 +440,15 @@ export function beginMayhem(engine) {
     glassCd: 0,
     wallCd: 0,
     extraBall: null, // DWIE PIŁKI: { id, ball, left, glassCd, wallCd, touchCd, lastId, lastT, team, runners, cage }
+    rubber: 0, // KAUCZUK: seconds left
+    ticking: null, // TYKAJĄCA PIŁKA: { id, team, t }
+    clone: null, // KLON: { id, team, t }
+    rubble: [], // GRUZ: { id, team, x, z, r, left, age, n }
+    rubbleCd: 0, // (the match ball: between two hops off a heap)
     seq: 0,
     cage: null,
   };
+  engine.ball.bouncy = 0;
   engine.mayhem.cage = (ball, prevX, prevY, prevZ, dt, events) => mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events);
   // 4 na 4: three outfield players and the keeper (as TrainingMode._lineup: the rest sit out, hidden)
   const all = [...engine.players, ...engine.sentOff];
@@ -413,7 +466,10 @@ export function beginMayhem(engine) {
     p.vel.z = 0;
     p.speed = 0;
   }
-  for (const p of engine.players) p.mayhemSpeed = 1;
+  for (const p of all) {
+    p.mayhemSpeed = 1;
+    p.mayhemClone = false;
+  }
 }
 
 /** _setupKickoff: after a goal the beaten wall is whole again; no super ball / crate effect is carried over the restart. */
@@ -429,6 +485,10 @@ export function mayhemOnKickoff(engine) {
   endExtraBall(engine, 'kickoff');
   endGiant(engine);
   endMagnet(engine);
+  endRubber(engine);
+  endTicking(engine);
+  endClone(engine);
+  m.rubble = []; // GRUZ: the boxes are swept for the restart
   m.bolt = null;
   m.quake = null;
   m.tornado = null; // (it does not wait for the restart: the scene lets it die away)
@@ -444,6 +504,7 @@ export function mayhemOnGoal(engine, scoringTeam) {
   m.rebuild = other(scoringTeam);
   endSuperBall(engine);
   endExtraBall(engine, 'goal');
+  endTicking(engine);
 }
 
 function endSuperBall(engine) {
@@ -466,6 +527,10 @@ export function mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events) {
   const main = ball === engine.ball;
   const cd = main ? m : m.extraBall || m;
   const extra = !main;
+  // KAUCZUK: the glass gives the ball more than it took, the bricks nearly all of it back
+  const rubber = m.rubber > 0;
+  const glassK = rubber ? M.RUBBER_GLASS : M.GLASS_BOUNCE;
+  const wallK = rubber ? M.RUBBER_WALL : M.WALL_BOUNCE;
   const glassEvt = (speed, nx, nz) => {
     if (owned || speed < M.GLASS_EVENT_SPEED || cd.glassCd > 0) return;
     cd.glassCd = 0.12;
@@ -480,7 +545,7 @@ export function mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events) {
     ball.pos.z = s * maxZ;
     if (ball.vel.z * s > 0) {
       const sp = Math.abs(ball.vel.z);
-      ball.vel.z = -ball.vel.z * M.GLASS_BOUNCE;
+      ball.vel.z = -ball.vel.z * glassK;
       ball.curve = 0;
       glassEvt(sp, 0, -s);
     }
@@ -499,7 +564,7 @@ export function mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events) {
         ball.pos.x = side * (front - r);
         if (inward) {
           const sp = Math.abs(ball.vel.x);
-          ball.vel.x = -ball.vel.x * M.GLASS_BOUNCE;
+          ball.vel.x = -ball.vel.x * glassK;
           ball.curve = 0;
           glassEvt(sp, -side, 0);
         }
@@ -531,7 +596,7 @@ export function mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events) {
         const hit = { x: side * front, y: ball.pos.y, z: ball.pos.z };
         ball.pos.x = side * (front - r);
         if (inward) {
-          ball.vel.x = -ball.vel.x * M.WALL_BOUNCE;
+          ball.vel.x = -ball.vel.x * wallK;
           ball.vel.z = ball.vel.z * 0.7 + (Math.random() - 0.5) * 3;
           ball.vel.y = ball.vel.y * 0.6 + 1.5;
           ball.curve = 0;
@@ -555,8 +620,32 @@ export function mayhemCage(engine, ball, prevX, prevY, prevZ, dt, events) {
           const by = ball.lastTouchTeam || null;
           if (bricks.length && by && by !== team) m.meter[by] = Math.min(1, m.meter[by] + bricks.length * M.METER_PER_BRICK * (sup ? 0.3 : 1));
           events.push({ type: 'mayhem_wall', team, side, bricks, pos: hit, speed, super: sup, by, left: standing(wall), extra });
+          if (bricks.length) dropRubble(engine, team, hit.z, bricks.length, events);
           if (sup) endSuperBall(engine);
         }
+      }
+    }
+  }
+
+  // GRUZ: a ball along the grass kicks up off a heap of bricks and changes its line (not the super shot)
+  if (!owned && m.rubble.length && !(cd.rubbleCd > 0) && ball.pos.y <= r + M.RUBBLE_BALL_H && !(main && m.superBall)) {
+    const sp = Math.hypot(ball.vel.x, ball.vel.z);
+    if (sp >= M.RUBBLE_BALL_SPEED) {
+      for (const h of m.rubble) {
+        if (h.age < M.RUBBLE_LAND_SEC || Math.hypot(ball.pos.x - h.x, ball.pos.z - h.z) > h.r) continue;
+        const a = (Math.random() * 2 - 1) * M.RUBBLE_TURN;
+        const c = Math.cos(a);
+        const sn = Math.sin(a);
+        const vx = ball.vel.x;
+        const vz = ball.vel.z;
+        ball.vel.x = (vx * c - vz * sn) * M.RUBBLE_KEEP;
+        ball.vel.z = (vx * sn + vz * c) * M.RUBBLE_KEEP;
+        ball.vel.y = Math.max(ball.vel.y, clamp(M.RUBBLE_HOP_MIN + sp * 0.16 * Math.random(), M.RUBBLE_HOP_MIN, M.RUBBLE_HOP_MAX));
+        ball.curve = 0;
+        ball.topSpin = 0;
+        cd.rubbleCd = 0.4;
+        events.push({ type: 'mayhem_rubble_hit', id: h.id, pos: { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z }, speed: sp, extra });
+        break;
       }
     }
   }
@@ -729,6 +818,10 @@ function applyCrate(engine, crate, player) {
   let kind = crate.kind;
   // a whole wall needs no mason: he takes the hammer to theirs instead
   if (kind === 'mason' && standing(m.walls[team]) === WALL_BRICKS.length) kind = 'hammer';
+  // two walls alike: nothing to swap, so it is a hammer too
+  if (kind === 'swap' && sameWalls(m)) kind = 'hammer';
+  // nobody on the bench to run on (he is on already: his clock is wound back up below)
+  if (kind === 'clone' && !(m.clone && m.clone.team === team) && !benchMan(engine, team)) kind = 'turbo';
   let bricks = null;
   if (kind === 'bomb') {
     m.meter[team] = 1;
@@ -757,7 +850,16 @@ function applyCrate(engine, crate, player) {
         hammer: true,
         left: standing(m.walls[foe]),
       });
+      dropRubble(engine, foe, z, bricks.length);
     }
+  } else if (kind === 'swap') {
+    swapWalls(engine, team);
+  } else if (kind === 'rubber') {
+    m.rubber = M.RUBBER_SEC;
+  } else if (kind === 'ticking') {
+    m.ticking = { id: ++m.seq, team, t: M.TICK_SEC, dumpCd: 0 };
+  } else if (kind === 'clone') {
+    startClone(engine, player);
   } else if (kind === 'mason') {
     bricks = rebuildWall(m, team, M.MASON_BRICKS);
     if (bricks.length) emit(engine, { type: 'mayhem_rebuild', team, bricks, all: false });
@@ -911,6 +1013,9 @@ function stepGiant(engine, dt) {
     }
   }
 
+  // GRUZ: a heap he walks over is crushed
+  if (m.rubble.length) m.rubble = m.rubble.filter((h) => Math.hypot(h.x - p.pos.x, h.z - p.pos.z) > h.r + 0.7);
+
   // at the rivals' goal: through the wall, and the ball he carries goes in through the hole
   const goalX = oppGoalX(team);
   const side = Math.sign(goalX) || 1;
@@ -936,6 +1041,7 @@ function stepGiant(engine, dt) {
       g.smashCd = 0.6;
       engine._requestShake?.(1);
       emit(engine, { type: 'mayhem_wall', team: foe, side, bricks, pos: { x: side * PITCH.HALF_LENGTH, y: 1.2, z: zc }, speed: 30, super: true, by: team, giant: true, left: standing(wall) });
+      dropRubble(engine, foe, zc, bricks.length);
     }
     if (has) {
       // in it goes: flat and hard through the hole (whoever stands in the way goes down)
@@ -993,20 +1099,24 @@ function stepGiant(engine, dt) {
  */
 function runForCrate(engine, crate, dt) {
   crate.runners = crate.runners || { red: null, blue: null };
+  const m = engine.mayhem;
   for (const team of ['red', 'blue']) {
     let p = crate.runners[team] ? engine.players.find((q) => q.id === crate.runners[team]) : null;
     const busy = (q) => q.hasBall || engine.ball.ownerId === q.id || engine.isControlledId(q.id) || q.stunTimer > 0 || q.aerial || q.passTurn || q.kickWind;
-    if (p && busy(p)) {
+    // ZAMIANA MURÓW: a side whose own wall is the better one leaves that crate alone
+    const unwanted = crate.kind === 'swap' && standing(m.walls[team]) > standing(m.walls[other(team)]);
+    if (p && (busy(p) || unwanted)) {
       p.scripted = false;
       p.mayhemRun = null;
       crate.runners[team] = null;
       p = null;
     }
     if (!p) {
+      if (unwanted) continue;
       const shroom = crate.kind === 'mushroom';
       let best = shroom ? M.MUSHROOM_RANGE : M.AI_CRATE_RANGE;
       for (const q of engine.players) {
-        if (q.team !== team || q.scripted || busy(q) || (shroom && (q.isGK || q.mayhemGiant))) continue;
+        if (q.team !== team || q.scripted || busy(q) || (shroom && (q.isGK || q.mayhemGiant || q.mayhemClone))) continue;
         const d = Math.hypot(q.pos.x - crate.x, q.pos.z - crate.z);
         if (d < best) {
           best = d;
@@ -1322,6 +1432,7 @@ function stepQuake(engine, dt) {
       if (!bricks.length) continue;
       const b = WALL_BRICKS[bricks[0]];
       emit(engine, { type: 'mayhem_wall', team: t, side: Math.sign(ownGoalX(t)) || 1, bricks, pos: { x: ownGoalX(t), y: b.cy, z: b.cz }, speed: 8, super: false, by: null, quake: true, left: standing(m.walls[t]) });
+      dropRubble(engine, t, b.cz, bricks.length);
     }
     const ball = engine.ball;
     if (!ball.ownerId && ball.pos.y < BALL_RADIUS + 0.3) {
@@ -1524,6 +1635,7 @@ function startExtraBall(engine, team) {
     left: M.MULTIBALL_SEC,
     glassCd: 0,
     wallCd: 0,
+    rubbleCd: 0,
     touchCd: 0,
     lastId: null, // the last man to strike it...
     lastT: 9, // ...this long ago
@@ -1722,6 +1834,7 @@ function stepExtraBall(engine, dt) {
   xb.lastT += dt;
   if (xb.glassCd > 0) xb.glassCd = Math.max(0, xb.glassCd - dt);
   if (xb.wallCd > 0) xb.wallCd = Math.max(0, xb.wallCd - dt);
+  if (xb.rubbleCd > 0) xb.rubbleCd = Math.max(0, xb.rubbleCd - dt);
   if (xb.touchCd > 0) xb.touchCd = Math.max(0, xb.touchCd - dt);
   if (xb.left <= 0) {
     endExtraBall(engine, 'time');
@@ -1789,6 +1902,317 @@ export function mayhemKeeperCtx(engine, gk, ctx) {
 }
 
 // ----------------------------------------------------------------------------------------------------
+// GRUZ: bricks knocked out of a wall lie in heaps in front of that goal
+// ----------------------------------------------------------------------------------------------------
+/**
+ * `count` bricks came out of `team`'s wall round z: a heap (one for every RUBBLE_PER_HEAP of them, up to three)
+ * lands in the box in front of that goal. events: the physics step's list (the cage), else it is emitted.
+ */
+function dropRubble(engine, team, z, count, events = null) {
+  const m = engine.mayhem;
+  const side = Math.sign(ownGoalX(team)) || 1;
+  const heaps = clamp(Math.ceil(count / M.RUBBLE_PER_HEAP), 1, 3);
+  for (let k = 0; k < heaps; k++) {
+    let x = 0;
+    let hz = 0;
+    let ok = false;
+    for (let tries = 0; tries < 6 && !ok; tries++) {
+      x = side * (PITCH.HALF_LENGTH - rand(M.RUBBLE_NEAR, M.RUBBLE_FAR));
+      hz = clamp(z + rand(-3.4, 3.4), -PITCH.PENALTY_HALF_WIDTH + 1, PITCH.PENALTY_HALF_WIDTH - 1);
+      ok = !m.rubble.some((h) => Math.hypot(h.x - x, h.z - hz) < M.RUBBLE_R * 1.7);
+    }
+    if (!ok) continue;
+    // a goal has RUBBLE_MAX heaps at most: the oldest makes room
+    const mine = m.rubble.filter((h) => h.team === team);
+    if (mine.length >= M.RUBBLE_MAX) m.rubble.splice(m.rubble.indexOf(mine[0]), 1);
+    const heap = { id: ++m.seq, team, x, z: hz, r: M.RUBBLE_R * rand(0.85, 1.15), left: M.RUBBLE_SEC, age: 0, n: clamp(Math.ceil(count / heaps), 1, 4) };
+    m.rubble.push(heap);
+    const evt = { type: 'mayhem_rubble', id: heap.id, team, pos: { x, y: 0, z: hz }, from: { x: side * PITCH.HALF_LENGTH, y: 1.3, z: clamp(z, -G, G) } };
+    if (events) events.push(evt);
+    else emit(engine, evt);
+  }
+}
+
+// ----------------------------------------------------------------------------------------------------
+// ZAMIANA MURÓW (the 'swap' crate): the two walls change goals
+// ----------------------------------------------------------------------------------------------------
+function sameWalls(m) {
+  for (let i = 0; i < WALL_BRICKS.length; i++) if (m.walls.red[i] !== m.walls.blue[i]) return false;
+  return true;
+}
+
+function swapWalls(engine, team) {
+  const m = engine.mayhem;
+  const red = m.walls.red;
+  const blue = m.walls.blue;
+  // (what each goal gets and loses, for the picture: bricks pop in / fly off)
+  const diff = (now, was) => {
+    const got = [];
+    const lost = [];
+    for (let i = 0; i < WALL_BRICKS.length; i++) {
+      if (now[i] && !was[i]) got.push(i);
+      else if (!now[i] && was[i]) lost.push(i);
+    }
+    return { got, lost };
+  };
+  const dRed = diff(blue, red);
+  const dBlue = diff(red, blue);
+  m.walls.red = blue;
+  m.walls.blue = red;
+  m.wallSeq.red += 1;
+  m.wallSeq.blue += 1;
+  engine._requestShake?.(0.6);
+  emit(engine, {
+    type: 'mayhem_swap',
+    team,
+    got: { red: dRed.got, blue: dBlue.got },
+    lost: { red: dRed.lost, blue: dBlue.lost },
+    left: { red: standing(m.walls.red), blue: standing(m.walls.blue) },
+  });
+}
+
+// ----------------------------------------------------------------------------------------------------
+// KAUCZUK (the 'rubber' crate): both balls are bouncy balls
+// ----------------------------------------------------------------------------------------------------
+function endRubber(engine, say = false) {
+  const m = engine.mayhem;
+  if (!m) return;
+  const was = m.rubber > 0;
+  m.rubber = 0;
+  engine.ball.bouncy = 0;
+  if (m.extraBall) m.extraBall.ball.bouncy = 0;
+  if (say && was) emit(engine, { type: 'mayhem_rubber_end' });
+}
+
+function stepRubber(engine, dt) {
+  const m = engine.mayhem;
+  if (!(m.rubber > 0)) return;
+  m.rubber -= dt;
+  if (m.rubber <= 0) {
+    m.rubber = 1e-6; // (endRubber says it is over only if it was on)
+    endRubber(engine, true);
+    return;
+  }
+  for (const b of [engine.ball, m.extraBall?.ball]) {
+    if (!b) continue;
+    b.bouncy = M.RUBBER_GROUND;
+    if (b.ownerId || b.superShot) continue;
+    // (the glass gives it pace: never past RUBBER_MAX_SPEED)
+    const sp = Math.hypot(b.vel.x, b.vel.y, b.vel.z);
+    if (sp > M.RUBBER_MAX_SPEED) {
+      const k = M.RUBBER_MAX_SPEED / sp;
+      b.vel.x *= k;
+      b.vel.y *= k;
+      b.vel.z *= k;
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------------------------------
+// TYKAJĄCA PIŁKA (the 'ticking' crate): the match ball goes off
+// ----------------------------------------------------------------------------------------------------
+function endTicking(engine) {
+  const m = engine.mayhem;
+  const tk = m?.ticking;
+  if (!tk) return;
+  m.ticking = null;
+  emit(engine, { type: 'mayhem_ticking_end', id: tk.id });
+}
+
+function stepTicking(engine, dt) {
+  const m = engine.mayhem;
+  const tk = m.ticking;
+  if (!tk) return;
+  tk.t -= dt;
+  if (tk.t <= 0) {
+    m.ticking = null;
+    if (engine.phase === 'playing') blowBall(engine, tk);
+    else emit(engine, { type: 'mayhem_ticking_end', id: tk.id });
+    return;
+  }
+  // the computer's man on the ball gets rid of it in time: at the wall if he is near, else up the pitch
+  if (tk.dumpCd > 0) tk.dumpCd = Math.max(0, tk.dumpCd - dt);
+  if (tk.t > M.TICK_AI_DUMP_SEC || tk.dumpCd > 0) return;
+  const ball = engine.ball;
+  const owner = ball.ownerId ? engine.players.find((p) => p.id === ball.ownerId) : null;
+  if (!owner || engine.isControlledId(owner.id) || owner.mayhemGiant || owner.kickWind || owner.stunTimer > 0 || owner.scripted) return;
+  tk.dumpCd = 0.5;
+  const gx = oppGoalX(owner.team);
+  if (Math.hypot(gx - owner.pos.x, owner.pos.z) < M.AI_RANGE) {
+    engine._executeShot(owner, aiWallTarget(m, other(owner.team)), 0.8, { accuracy: engine.difficulty?.aiShotAccuracy ?? 0.7, ai: true });
+  } else {
+    engine._executeClearance(owner, attackDir(owner.team), clamp(-owner.pos.z * 0.04, -0.5, 0.5) + rand(-0.3, 0.3), { feet: true });
+  }
+}
+
+/** It goes off: who has it and everybody near is blown off his feet, a wall near it loses bricks, the ball flies away. */
+function blowBall(engine, tk) {
+  const m = engine.mayhem;
+  const ball = engine.ball;
+  const x = clamp(ball.pos.x, -PITCH.HALF_LENGTH + 1, PITCH.HALF_LENGTH - 1);
+  const z = clamp(ball.pos.z, -PITCH.HALF_WIDTH + 1, PITCH.HALF_WIDTH - 1);
+  const owner = ball.ownerId ? engine.players.find((p) => p.id === ball.ownerId) : null;
+  const hit = [];
+  for (const p of engine.players) {
+    const d = Math.hypot(p.pos.x - x, p.pos.z - z);
+    if (p !== owner && d > M.TICK_BLAST_R) continue;
+    if (p.mayhemGiant) continue; // (OLBRZYM only loses the ball)
+    floorPlayer(engine, p, x, z, M.TICK_STUN, M.TICK_FLING * (p === owner ? 1 : Math.max(0.35, 1 - d / M.TICK_BLAST_R)));
+    hit.push(p.id);
+    emit(engine, { type: 'mayhem_knock', playerId: p.id, team: p.team, pos: { ...p.pos }, cause: 'blast' });
+  }
+  // a goal mouth near it: the shield goes, else bricks out of that wall
+  for (const t of ['red', 'blue']) {
+    const gx = ownGoalX(t);
+    if (Math.hypot(gx - x, Math.max(0, Math.abs(z) - G)) > M.TICK_WALL_R) continue;
+    const side = Math.sign(gx) || 1;
+    const wz = clamp(z, -G + 0.5, G - 0.5);
+    if (m.shield[t] > 0) {
+      m.shield[t] = 0;
+      emit(engine, { type: 'mayhem_shield', team: t, side, pos: { x: gx, y: 1.2, z: wz }, speed: 30, super: true, broken: true, by: null, blast: true });
+      continue;
+    }
+    const bricks = knockBricks(m, t, wz, rand(0.4, 1.7), M.TICK_BRICKS, 0.7);
+    if (!bricks.length) continue;
+    emit(engine, { type: 'mayhem_wall', team: t, side, bricks, pos: { x: gx, y: 1.2, z: wz }, speed: 26, super: false, by: null, blast: true, left: standing(m.walls[t]) });
+    dropRubble(engine, t, wz, bricks.length);
+  }
+  // the ball: up and away to a random place on the pitch
+  let tx = 0;
+  let tz = 0;
+  for (let i = 0; i < 12; i++) {
+    tx = rand(-PITCH.HALF_LENGTH + 7, PITCH.HALF_LENGTH - 7);
+    tz = rand(-PITCH.HALF_WIDTH + 4, PITCH.HALF_WIDTH - 4);
+    if (Math.hypot(tx - x, tz - z) >= M.TICK_MIN_DIST) break;
+  }
+  const T = M.TICK_FLIGHT_SEC;
+  endSuperBall(engine);
+  if (owner) {
+    owner.hasBall = false;
+    owner.passTurn = null;
+  }
+  ball.ownerId = null;
+  ball.passTargetId = null;
+  ball.shotInFlight = false;
+  ball.pos.y = Math.max(ball.pos.y, BALL_RADIUS);
+  ball.vel.x = (tx - ball.pos.x) / T;
+  ball.vel.z = (tz - ball.pos.z) / T;
+  ball.vel.y = -0.5 * GRAVITY * T;
+  ball.curve = 0;
+  ball.topSpin = 0;
+  ball.pickupCooldown = 0.4;
+  ball.pickupIgnoreId = null;
+  engine._requestShake?.(1);
+  emit(engine, { type: 'mayhem_blast', id: tk.id, pos: { x, y: 0, z }, to: { x: tx, z: tz }, ownerId: owner?.id ?? null, team: owner?.team ?? null, hit });
+}
+
+// ----------------------------------------------------------------------------------------------------
+// KLON (the 'clone' crate): a fifth man for the side that took it (one of the two who sit out)
+// ----------------------------------------------------------------------------------------------------
+function benchMan(engine, team) {
+  return engine.sentOff.find((q) => q.team === team && q.benched && !q.isGK) || null;
+}
+
+function startClone(engine, picker) {
+  const m = engine.mayhem;
+  const team = picker.team;
+  if (m.clone && m.clone.team === team) {
+    m.clone.t = M.CLONE_SEC; // (taken again: his clock is wound back up)
+    return;
+  }
+  endClone(engine);
+  const p = benchMan(engine, team);
+  if (!p) return;
+  engine.sentOff.splice(engine.sentOff.indexOf(p), 1);
+  engine.players.push(p);
+  p.sentOff = false;
+  p.benched = false;
+  p.offPitch = false;
+  p.walkOff = null;
+  p.mayhemClone = true;
+  p.mayhemSpeed = 1;
+  p.scripted = false;
+  p.mayhemRun = null;
+  // beside the man who took the crate, on the side of the middle of the pitch
+  const sz = picker.pos.z > 0 ? -1 : 1;
+  p.pos.x = clamp(picker.pos.x, -PITCH.HALF_LENGTH + 2, PITCH.HALF_LENGTH - 2);
+  p.pos.y = 0;
+  p.pos.z = clamp(picker.pos.z + sz * 2.4, -PITCH.HALF_WIDTH + 2, PITCH.HALF_WIDTH - 2);
+  p.vel.x = 0;
+  p.vel.z = 0;
+  p.speed = 0;
+  p.yaw = picker.yaw;
+  p.animState = 'idle';
+  p.hasBall = false;
+  p.stamina = 1;
+  p.sprintExhausted = false;
+  p.stunTimer = 0;
+  p.slipT = 0;
+  p.tackleTimer = 0;
+  p.tackleCooldown = 0;
+  p.kickTimer = 0;
+  m.clone = { id: p.id, team, t: M.CLONE_SEC };
+  emit(engine, { type: 'mayhem_clone', playerId: p.id, team, pos: { ...p.pos } });
+}
+
+/** He is gone: back on the bench (the ball stays where it was, the human gets his nearest man). */
+function endClone(engine) {
+  const m = engine.mayhem;
+  const c = m?.clone;
+  if (!c) return;
+  m.clone = null;
+  const p = engine.players.find((q) => q.id === c.id);
+  if (!p) return;
+  const pos = { x: p.pos.x, y: 0, z: p.pos.z };
+  if (m.magnet?.id === p.id) endMagnet(engine);
+  const ball = engine.ball;
+  if (ball.ownerId === p.id) dropBall(engine, p);
+  if (ball.passTargetId === p.id) ball.passTargetId = null;
+  if (ball.reservedFor === p.id) {
+    ball.reservedFor = null;
+    ball.reservedTimer = 0;
+  }
+  engine.players.splice(engine.players.indexOf(p), 1);
+  engine.sentOff.push(p);
+  p.sentOff = true;
+  p.benched = true;
+  p.offPitch = true;
+  p.mayhemClone = false;
+  p.hasBall = false;
+  p.isControlled = false;
+  p.scripted = false;
+  p.mayhemRun = null;
+  p.kickWind = null;
+  p.kickTimer = 0;
+  p.kickKind = null;
+  p.passTurn = null;
+  p.aerial = null;
+  p.oneTwo = null;
+  p.stunTimer = 0;
+  p.tackleTimer = 0;
+  p.pos.x = 0;
+  p.pos.z = -PITCH.HALF_WIDTH - 8;
+  p.vel.x = 0;
+  p.vel.z = 0;
+  p.speed = 0;
+  if (engine.switchHintIds?.[c.team] === p.id) engine.switchHintIds[c.team] = null;
+  // the human had him: the nearest man is his now
+  if (engine.isHumanTeam(c.team) && engine.controlledIds?.[c.team] === p.id) {
+    engine.controlledIds[c.team] = null;
+    engine._switchToNearest(c.team);
+  }
+  emit(engine, { type: 'mayhem_clone_end', playerId: c.id, team: c.team, pos });
+}
+
+function stepClone(engine, dt) {
+  const m = engine.mayhem;
+  const c = m.clone;
+  if (!c) return;
+  c.t -= dt;
+  if (c.t <= 0 || !engine.players.some((q) => q.id === c.id)) endClone(engine);
+}
+
+// ----------------------------------------------------------------------------------------------------
 // Every tick of open play
 // ----------------------------------------------------------------------------------------------------
 export function stepMayhem(engine, dt) {
@@ -1797,6 +2221,7 @@ export function stepMayhem(engine, dt) {
   const ball = engine.ball;
   if (m.glassCd > 0) m.glassCd = Math.max(0, m.glassCd - dt);
   if (m.wallCd > 0) m.wallCd = Math.max(0, m.wallCd - dt);
+  if (m.rubbleCd > 0) m.rubbleCd = Math.max(0, m.rubbleCd - dt);
 
   // the meters fill by themselves
   for (const t of ['red', 'blue']) {
@@ -1816,6 +2241,17 @@ export function stepMayhem(engine, dt) {
     z.age += dt;
   }
   if (m.zones.length && m.zones[0].left <= 0) m.zones = m.zones.filter((z) => z.left > 0);
+
+  // GRUZ: the heaps are cleared away after RUBBLE_SEC
+  if (m.rubble.length) {
+    let gone = false;
+    for (const h of m.rubble) {
+      h.left -= dt;
+      h.age += dt;
+      if (h.left <= 0) gone = true;
+    }
+    if (gone) m.rubble = m.rubble.filter((h) => h.left > 0);
+  }
 
   // players: inside the glass, slower on scorched ground, faster on turbo, out of the dragon's way
   const maxX = PITCH.HALF_LENGTH - M.PLAYER_MARGIN;
@@ -1851,6 +2287,15 @@ export function stepMayhem(engine, dt) {
       if (Math.hypot(p.pos.x - z.x, p.pos.z - z.z) <= z.r) {
         mult *= M.SCORCH_PLAYER_MULT;
         break;
+      }
+    }
+    // GRUZ: wading through a heap of bricks (not the keepers in their own box, not the giant)
+    if (m.rubble.length && !p.isGK && !p.mayhemGiant) {
+      for (const h of m.rubble) {
+        if (h.age >= M.RUBBLE_LAND_SEC && Math.hypot(p.pos.x - h.x, p.pos.z - h.z) <= h.r) {
+          mult *= M.RUBBLE_PLAYER_MULT;
+          break;
+        }
       }
     }
     p.mayhemSpeed = mult;
@@ -1915,7 +2360,7 @@ export function stepMayhem(engine, dt) {
     let taker = null;
     let best = M.CRATE_REACH * (shroom ? 1.2 : 1);
     for (const p of engine.players) {
-      if (p.stunTimer > 0 || (shroom && (p.isGK || p.mayhemGiant))) continue;
+      if (p.stunTimer > 0 || (shroom && (p.isGK || p.mayhemGiant || p.mayhemClone))) continue;
       const d = Math.hypot(p.pos.x - c.x, p.pos.z - c.z);
       if (d < best) {
         best = d;
@@ -1941,6 +2386,9 @@ export function stepMayhem(engine, dt) {
   stepBolt(engine, dt);
   stepQuake(engine, dt);
   stepTornado(engine, dt);
+  stepRubber(engine, dt);
+  stepTicking(engine, dt);
+  stepClone(engine, dt);
 
   // FINAŁ: the last half minute of normal time
   if (!m.finale && !engine.inExtraTime && engine.half >= 2 && engine.phase === 'playing' && engine.clockSec >= engine.halfDurationSec * 2 - M.FINALE_SEC) {
@@ -1970,6 +2418,7 @@ export function stepMayhem(engine, dt) {
             crumble: true,
             left: standing(m.walls[t]),
           });
+          if (Math.random() < M.RUBBLE_CRUMBLE_P) dropRubble(engine, t, b.cz, 1);
         }
       }
     }
@@ -2020,6 +2469,10 @@ export function mayhemSnapshot(engine) {
     zones: m.zones,
     dragon: m.dragon,
     giant: m.giant ? { id: m.giant.id, team: m.giant.team, t: m.giant.t, dur: M.GIANT_SEC } : null, // OLBRZYM
+    rubber: m.rubber > 0 ? { t: m.rubber, dur: M.RUBBER_SEC } : null, // KAUCZUK
+    ticking: m.ticking ? { id: m.ticking.id, team: m.ticking.team, t: m.ticking.t, dur: M.TICK_SEC } : null, // TYKAJĄCA PIŁKA
+    clone: m.clone ? { id: m.clone.id, team: m.clone.team, t: m.clone.t, dur: M.CLONE_SEC } : null, // KLON
+    rubble: m.rubble, // GRUZ (live, like the zones)
     // DWIE PIŁKI: the second ball (live objects, like the rest)
     extraBall: m.extraBall ? { id: m.extraBall.id, pos: m.extraBall.ball.pos, vel: m.extraBall.ball.vel, left: m.extraBall.left, total: M.MULTIBALL_SEC, team: m.extraBall.team } : null,
   };

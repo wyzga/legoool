@@ -31,6 +31,8 @@ export const CONTROL_GROUPS = [
       { label: t('Strzał podkręcony (w dalszy róg)'), kb: ['Shift+D'], pad: ['rb+x'] },
       { label: t('Podcinka (strzał, potem lob)'), kb: ['D+A'], pad: ['x+b'] },
       { label: t('Lob / wrzutka'), kb: ['A'], pad: ['b'] },
+      { label: t('Przerzut na drugie skrzydło (przytrzymaj lob: długa, płaska i szybka piłka; pasek = jak daleko przed partnera)'), kb: ['A'], pad: ['b'] },
+      { label: t('Ostre wstrzelenie wzdłuż bramki (ze skrzydła pod polem karnym: nisko i mocno pod nogi lub na szczupaka)'), kb: ['Shift+A'], pad: ['rb+b'] },
       { label: t('Podanie na dobieg (przytrzymaj = siła, puść w zielonym polu paska = idealnie)'), kb: ['W'], pad: ['y'] },
       { label: t('Prostopadła górą (nad linią obrony)'), kb: ['Shift+W'], pad: ['rb+y'] },
       { label: t('Zwód: w bok przerzutka, przód ruleta, tył cofnięcie'), kb: ['R'], pad: ['rs', 'r3'] },
@@ -50,6 +52,7 @@ export const CONTROL_GROUPS = [
     rows: [
       { label: t('Odbiór stojący (szybki wypad)'), kb: ['D', t('Spacja')], pad: ['x'] },
       { label: t('Wślizg (dłuższy zasięg; od tyłu w nogi = faul i kartka)'), kb: ['A'], pad: ['b'] },
+      { label: t('Ofiarny blok: odbiór lub wślizg w chwili strzału rywala, stojąc mu na drodze; piłka odbija się od zawodnika, czasem rykoszetem dalej w stronę bramki'), kb: ['D', 'A'], pad: ['x', 'b'] },
       { label: t('Górna piłka: strzał głową, szczupak lub wolej'), kb: ['D', t('Spacja')], pad: ['x'] },
       { label: t('Złoty wolej: strzał, gdy pierścień pod spadającą piłką zrobi się złoty (efekt i dźwięk, siła strzału bez zmian)'), kb: ['D', t('Spacja')], pad: ['x'] },
       { label: t('Górna piłka: zgranie głową do partnera'), kb: ['A'], pad: ['b'] },

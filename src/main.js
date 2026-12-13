@@ -742,6 +742,19 @@ async function bootstrap() {
             }
           }
           break;
+        case 'shot_block':
+          // OFIARNY BLOK: the stands rise for a clean one; a glancing one is a ricochet still on its way
+          if (eventObj?.clean) {
+            world?.triggerCrowdExcitement?.(0.9);
+            world?.triggerPlayerExpression?.(eventObj?.playerId, 'joy', 1.1);
+            audio?.playOoh?.({ delay: 0.05, volume: 0.6 });
+            matchHud?.showToast(t('Ofiarny blok!'), 1300);
+          } else {
+            world?.triggerCrowdExcitement?.(0.7);
+            matchHud?.showToast(t('Rykoszet!'), 1100);
+          }
+          if (isMine(eventObj?.team)) engine?.rumble?.({ duration: 150, strong: 0.6, weak: 0.5 }, eventObj.team);
+          break;
         case 'interception':
           world?.triggerPlayerExpression?.(eventObj?.playerId, 'joy', 0.7);
           if (isMine(eventObj?.team)) {
@@ -1189,6 +1202,7 @@ async function bootstrap() {
       audio?.setStorm?.(on); // distant thunder in the background all match long (storm1 / storm2.mp3; the rain is weatherAmbience's)
       if (on) mayhemMusic?.load(); // (it starts with the match: syncMayhemMusic in the loop)
       else syncMayhemMusic(null);
+      audio?.setDuck?.('crowd', on ? MAYHEM_MUSIC.crowdDuck : 1); // the stands a step back, so the music is heard
       document.body.classList.toggle('is-mayhem', on);
     };
 
@@ -1251,6 +1265,10 @@ async function bootstrap() {
       shield: t('Skrzynka: tarcza! Bramkarz zamyka bramkę'),
       magnet: t('Skrzynka: magnes! Piłka trzyma się nogi'),
       multiball: t('Skrzynka: dwie piłki! Druga spada z dachu'),
+      swap: t('Skrzynka: zamiana murów! Bronisz teraz ich muru'),
+      rubber: t('Skrzynka: kauczuk! Piłka skacze jak szalona'),
+      ticking: t('Tykająca piłka! Wybuchnie za 5 sekund, pozbądź się jej'),
+      clone: t('Skrzynka: klon! Gracie w pięciu'),
     };
     const MAYHEM_TOASTS_RIVAL = {
       bomb: t('Rywale mają super strzał!'),
@@ -1262,6 +1280,10 @@ async function bootstrap() {
       shield: t('Bramkarz rywali ma tarczę!'),
       magnet: t('Rywale mają magnes!'),
       multiball: t('Dwie piłki! Druga spada z dachu'),
+      swap: t('Rywale zamienili mury!'),
+      rubber: t('Kauczuk! Piłka skacze jak szalona'),
+      ticking: t('Tykająca piłka! Wybuchnie za 5 sekund, pozbądź się jej'),
+      clone: t('Rywale mają klona! Grają w pięciu'),
     };
     const handleMayhemEvent = (evt) => {
       mayhemFx?.handleEvent(evt);
@@ -1304,6 +1326,16 @@ async function bootstrap() {
         case 'mayhem_finale':
           matchHud?.showToast(t('Ostatnie 30 sekund: mury się kruszą!'), 2600);
           engine?.rumble?.({ duration: 400, strong: 0.6, weak: 0.6 });
+          break;
+        case 'mayhem_swap':
+          engine?.rumble?.({ duration: 320, strong: 0.7, weak: 0.6 });
+          break;
+        case 'mayhem_blast':
+          matchHud?.showToast(evt.team === 'red' ? t('Bum! Piłka wybuchła ci przy nodze') : evt.team === 'blue' ? t('Bum! Piłka wybuchła rywalowi przy nodze') : t('Bum! Piłka wybuchła'), 1700);
+          engine?.rumble?.({ duration: 420, strong: 1, weak: 0.8 });
+          break;
+        case 'mayhem_clone_end':
+          if (evt.team === 'red') matchHud?.showToast(t('Klon zniknął'), 1400);
           break;
         case 'mayhem_rebuild':
           if (evt.all) matchHud?.showToast(evt.team === 'red' ? t('Twój mur stoi od nowa') : t('Mur rywali stoi od nowa'), 1800);
@@ -2245,6 +2277,19 @@ async function bootstrap() {
       else if (kind === 'xball_land') audio?.playShotImpact?.(0.55);
       else if (kind === 'xball_kick') audio?.playKick?.(Math.min(1, k)); // ...is struck...
       else if (kind === 'xball_gone') audio?.playBrickCrunch?.(0.45); // ...and burns out
+      else if (kind === 'swap') {
+        audio?.playGateChime?.(2); // ZAMIANA MURÓW
+        audio?.playBrickCrunch?.(0.8);
+      } else if (kind === 'rubble') audio?.playBrickCrunch?.(0.4); // GRUZ: a heap lands...
+      else if (kind === 'rubble_hit') audio?.playConeKnock?.(k > 0.6); // ...the ball kicks up off it
+      else if (kind === 'boing') audio?.playBoing?.(k); // KAUCZUK
+      else if (kind === 'tick') audio?.playBombTick?.(k); // TYKAJĄCA PIŁKA...
+      else if (kind === 'blast') {
+        audio?.playBlast?.(); // ...goes off
+        audio?.playBrickCrunch?.(1);
+        audio?.playOoh?.({ delay: 0.2, volume: 0.7 });
+      } else if (kind === 'clone') audio?.playForceField?.(false); // KLON
+      else if (kind === 'clone_end') audio?.playForceField?.(true);
       else if (kind === 'quake') audio?.playQuake?.(k);
       else if (kind === 'jolt') audio?.playShotImpact?.(0.8);
       else if (kind === 'tornado') return audio?.playWhirlwind?.(k) || null;

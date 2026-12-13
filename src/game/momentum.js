@@ -1,4 +1,4 @@
-// Doping (crowd momentum): good moments fill a team's meter (zwód, odbiór, przechwyt, obrona, strzał, klepka,
+// Doping (crowd momentum): good moments fill a team's meter (zwód, odbiór, przechwyt, blok, obrona, strzał, klepka,
 // puść, gol); a full meter sets the stands roaring: ~7 s of a little more pace and quicker stamina for the whole
 // team. The meter drains slowly while play runs. Engine side, so the online server runs it the same way.
 import { MOMENTUM_TUNING } from './constants.js';
@@ -29,6 +29,8 @@ function gainFor(evt) {
       return (evt.power || 0) >= 0.8 ? G.SHOT_HARD : G.SHOT;
     case 'one_two':
       return G.ONE_TWO;
+    case 'shot_block': // OFIARNY BLOK (matchEngine._resolveShotBlock)
+      return evt.clean ? G.BLOCK : 0;
     case 'dummy': // PUŚĆ! (letItRun.js)
       return evt.beatId ? G.DUMMY_BEAT : G.DUMMY;
     case 'goal':

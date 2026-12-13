@@ -472,10 +472,11 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
         ball.pos.y = BALL_RADIUS;
         if (ball.vel.y < -1.15) {
           const impactVy = -ball.vel.y;
-          const restit = clamp(BOUNCE_RESTITUTION - Math.max(0, impactVy - 8) * 0.006, 0.45, 0.58);
+          // (ball.bouncy: ROZWAŁKA's KAUCZUK crate, mayhem.js)
+          const restit = ball.bouncy > 0 ? ball.bouncy : clamp(BOUNCE_RESTITUTION - Math.max(0, impactVy - 8) * 0.006, 0.45, 0.58);
           ball.vel.y = impactVy * restit * WX.bounce;
           // Tangential turf grip: dry grass slows slightly, wet rain skids faster, snow digs in
-          const skidMult = WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid;
+          const skidMult = ball.bouncy > 0 ? 0.985 : WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid; // (a bouncy ball keeps its pace)
           const hPre = Math.hypot(ball.vel.x, ball.vel.z);
           const spinBite = ball.topSpin && hPre > 1.5 ? 1 + clamp(ball.topSpin * 0.022, -0.14, 0.14) : 1;
           ball.vel.x *= skidMult * spinBite;
@@ -859,9 +860,9 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
       y = BALL_RADIUS;
       if (vy < -1.15) {
         const impactVy = -vy;
-        const restit = clamp(BOUNCE_RESTITUTION - Math.max(0, impactVy - 8) * 0.006, 0.45, 0.58);
+        const restit = ball.bouncy > 0 ? ball.bouncy : clamp(BOUNCE_RESTITUTION - Math.max(0, impactVy - 8) * 0.006, 0.45, 0.58);
         vy = impactVy * restit * WX.bounce;
-        const skidMult = WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid;
+        const skidMult = ball.bouncy > 0 ? 0.985 : WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid; // (a bouncy ball keeps its pace)
         const hPre = Math.hypot(vx, vz);
         const spinBite = topSpin && hPre > 1.5 ? 1 + clamp(topSpin * 0.022, -0.14, 0.14) : 1;
         vx *= skidMult * spinBite;

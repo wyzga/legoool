@@ -93,6 +93,12 @@ export default {
   'Strzał podkręcony (w dalszy róg)': 'Curled shot (far corner)',
   'Podcinka (strzał, potem lob)': 'Chip (shoot, then lob)',
   'Lob / wrzutka': 'Lob / cross',
+  'Przerzut na drugie skrzydło (przytrzymaj lob: długa, płaska i szybka piłka; pasek = jak daleko przed partnera)':
+    'Switch of play (hold lob: a long, flat, fast ball to the other wing; the bar = how far ahead of your team-mate)',
+  'Ostre wstrzelenie wzdłuż bramki (ze skrzydła pod polem karnym: nisko i mocno pod nogi lub na szczupaka)':
+    'Driven cross along the goal mouth (from the wing near the box: low and hard, to feet or for a diving header)',
+  'Ofiarny blok: odbiór lub wślizg w chwili strzału rywala, stojąc mu na drodze; piłka odbija się od zawodnika, czasem rykoszetem dalej w stronę bramki':
+    'Shot block: tackle or slide as the rival shoots while standing in his way; the ball comes off your player, sometimes deflecting on towards goal',
   'Podanie na dobieg': 'Through ball',
   'Podanie na dobieg (przytrzymaj = siła, puść w zielonym polu paska = idealnie)': 'Through ball (hold = power, release in the green zone of the bar = perfect)',
   'Prostopadła górą (nad linią obrony)': 'Lofted through ball (over the back line)',

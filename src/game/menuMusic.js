@@ -11,7 +11,8 @@
 const MUSIC_FILE = 'menu_music.mp3';
 const CUES_FILE = 'menu_music.json';
 const MUSIC_VOLUME = 0.8;
-export const MAYHEM_MUSIC = Object.freeze({ file: 'mayhem_music.mp3', cues: 'mayhem_music.json', volume: 0.32, quiet: 0.13 }); // quiet: paused / the break
+// volume: in play; quiet: paused / the break; crowdDuck: the stands (the crowd channel) held to this under it
+export const MAYHEM_MUSIC = Object.freeze({ file: 'mayhem_music.mp3', cues: 'mayhem_music.json', volume: 0.58, quiet: 0.2, crowdDuck: 0.55 });
 export const TRAINING_MUSIC_VOLUME = 0.2; // TRENING: the same music, quietly under the drill
 const FADE_IN_SEC = 1.5;
 const FADE_OUT_SEC = 1.2;

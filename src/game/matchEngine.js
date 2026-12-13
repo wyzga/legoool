@@ -19,6 +19,8 @@ import {
   RECEIVE_TUNING,
   ONE_TWO_TUNING,
   TACKLE_TUNING,
+  CROSS_TUNING,
+  BLOCK_TUNING,
   CONTROL_TUNING,
   FEEL_TUNING,
   PACE_TUNING,
@@ -248,9 +250,9 @@ export class MatchEngine {
     };
     // the through ball's power bar (hold W / Y, release to play it; PASS_TUNING.THROUGH_*)
     this._throughCharge = {
-      red: { charging: false, time: 0, value: 0, lofted: false, sweet: null },
-      blue: { charging: false, time: 0, value: 0, lofted: false, sweet: null },
-    };
+      red: { charging: false, time: 0, value: 0, lofted: false, sweet: null, kind: 'through' },
+      blue: { charging: false, time: 0, value: 0, lofted: false, sweet: null, kind: 'through' },
+    }; // (kind 'switch': the same bar charges PRZERZUT, the lob button held)
     this._firstTouchBuffers = { red: null, blue: null };
     // WYJŚCIE BRAMKARZA NA ŻĄDANIE: the W / Y hold of each human (by the man he controls: MECZ WE CZWORO has several)
     this._gkCalls = new Map();
@@ -300,7 +302,13 @@ export class MatchEngine {
     this._aiActions = {
       groundPass: (passer, target, opts) => this._playPass('pass', passer, target, opts),
       throughPass: (passer, target, opts) => this._playPass('through', passer, target, opts),
-      lobPass: (passer, target, opts) => this._playPass('lob', passer, target, opts),
+      // (out wide in the attacking third the computer's cross is now and then the driven one: OSTRE WSTRZELENIE)
+      lobPass: (passer, target, opts) => {
+        const driven =
+          target && !opts?.isCorner && !opts?.aimPoint && !opts?.isGKDistribution && !opts?.setPiece && this.phase === 'playing' &&
+          this._inDrivenCrossZone(passer) && this._inDrivenBox(passer, target) && Math.random() < CROSS_TUNING.DRIVEN_AI_P;
+        this._playPass('lob', passer, target, driven ? { ...opts, driven: true } : opts);
+      },
       shoot: (shooter, targetZ, power, opts) => {
         // ROZWAŁKA: the computer's shots are spaced out and aimed at the wall's gaps (mayhem.js)
         const z = this.mayhem ? mayhemAiShot(this, shooter) : targetZ;
@@ -608,6 +616,7 @@ export class MatchEngine {
     // ROZWAŁKA (mayhem.js): 4 na 4 without keepers, the glass, the bricked-up goals, crates, SMOCZYCA
     this.mayhemOn = Boolean(mayhem);
     this.mayhem = null;
+    this.ball.bouncy = 0; // (KAUCZUK: the ball outlives the match it was bouncy in)
     if (this.mayhemOn) beginMayhem(this);
     // OPASKA KAPITANA (captain.js): the chosen slots { red, blue } (none: Uryga / the best-rated outfielder)
     this.captainChoice = captains && typeof captains === 'object' ? { red: captains.red ?? null, blue: captains.blue ?? null } : null;
@@ -1853,9 +1862,16 @@ export class MatchEngine {
   _executeLobPass(passer, target, opts = {}) {
     if (!passer) return;
     const { accuracy = 0.94, isGKDistribution = false, isCorner = false, aimPoint = null } = opts;
-    const kickKind = opts.woundKind || this._passKickKind(passer, 'lob', opts, target);
-    if (this._windPass(passer, target, 'lob', kickKind, 0.7, '_executeLobPass', opts)) return;
+    const plain = !isGKDistribution && !isCorner && !aimPoint && !opts.setPiece && !opts.throwIn && !(passer.gkHoldTimer > 0);
+    // OSTRE WSTRZELENIE (low and hard along the goal mouth) / PRZERZUT (long, flat and fast across the pitch):
+    // both are struck through the ball like a through pass, not scooped
+    const driven = plain && Boolean(opts.driven);
+    const swPower = plain && !driven && opts.switchPower != null ? clamp(opts.switchPower, 0, 1) : null;
+    const flat = driven || swPower != null;
+    const kickKind = opts.woundKind || (flat ? 'through' : this._passKickKind(passer, 'lob', opts, target));
+    if (this._windPass(passer, target, 'lob', kickKind, flat ? 0.85 : 0.7, '_executeLobPass', opts)) return;
     const hands = isHandsKick(kickKind);
+    const CR = CROSS_TUNING;
     const chain = this._chainBump(passer, isGKDistribution || isCorner || hands || Boolean(opts.setPiece || aimPoint));
     passer.passTurn = null;
 
@@ -1876,13 +1892,53 @@ export class MatchEngine {
       toX = aimPoint.x;
       toZ = aimPoint.z;
     }
-    const spread = (1 - accuracy) * 3.0 + this._chainLobSpread(passer, chain);
+    if (driven) {
+      const goalX = teamOppGoalX(passer.team);
+      if (target) {
+        // into his run, never behind the goal line
+        toX = target.pos.x + attackDir * clamp(1.6 + target.speed * 0.3, 1.2, 4.2);
+        toX = attackDir > 0 ? Math.min(toX, goalX - 2.2) : Math.max(toX, goalX + 2.2);
+        toZ = target.pos.z + target.vel.z * 0.3;
+      } else {
+        // nobody in the box: across the goal mouth to beyond the far post, for whoever gets there
+        toX = goalX - attackDir * CR.DRIVEN_CORRIDOR_X;
+        toZ = -(Math.sign(passer.pos.z) || 1) * CR.DRIVEN_CORRIDOR_Z;
+      }
+    } else if (swPower != null && target) {
+      // the bar: how far ahead of him it is played
+      const lead = CR.SWITCH_LEAD_MIN + (CR.SWITCH_LEAD_MAX - CR.SWITCH_LEAD_MIN) * swPower;
+      toX = clamp(target.pos.x + attackDir * lead + target.vel.x * 0.4, -PITCH.HALF_LENGTH + 2.5, PITCH.HALF_LENGTH - 2.5);
+      toZ = clamp(target.pos.z + target.vel.z * 0.5, -PITCH.HALF_WIDTH + 1.8, PITCH.HALF_WIDTH - 1.8);
+    }
+    const spread = ((1 - accuracy) * 3.0 + this._chainLobSpread(passer, chain)) * (driven ? 0.6 : 1);
     toX += (Math.random() - 0.5) * spread;
     toZ += (Math.random() - 0.5) * spread;
 
     const dist = Math.hypot(toX - passer.pos.x, toZ - passer.pos.z);
-    const loftVy = isGKDistribution ? 12.2 : isCorner ? 11.4 : clamp(9.2 + dist * 0.12, 9.2, 12.8);
-    const { vx, vy, vz } = computeLobVelocity(passer.pos.x, passer.pos.z, toX, toZ, loftVy);
+    let vx;
+    let vy;
+    let vz;
+    if (flat) {
+      const ux = dist > 0.01 ? (toX - passer.pos.x) / dist : Math.sin(passer.yaw);
+      const uz = dist > 0.01 ? (toZ - passer.pos.z) / dist : Math.cos(passer.yaw);
+      let sp;
+      if (driven) {
+        // hard and low: knee to hip high where it gets to him (a volley, a diving header, a tap-in)
+        sp = clamp(CR.DRIVEN_SPEED_BASE + dist * CR.DRIVEN_SPEED_K, CR.DRIVEN_SPEED_MIN, CR.DRIVEN_SPEED_MAX);
+        const tt = Math.max(0.2, (dist - 0.85) / sp) * 1.06;
+        vy = clamp((CR.DRIVEN_Y - BALL_RADIUS) / tt - 0.5 * GRAVITY * tt, CR.DRIVEN_VY_MIN, CR.DRIVEN_VY_MAX);
+      } else {
+        // lifted just over a boot: it comes down SWITCH_CARRY of the way and skids on to him
+        vy = clamp(CR.SWITCH_VY_BASE + dist * CR.SWITCH_VY_K, CR.SWITCH_VY_MIN, CR.SWITCH_VY_MAX);
+        const air = (2 * vy) / Math.abs(GRAVITY);
+        sp = clamp(((dist * CR.SWITCH_CARRY) / air) * (1 + AIR_DRAG * air * 0.42), CR.SWITCH_SPEED_MIN, CR.SWITCH_SPEED_MAX);
+      }
+      vx = ux * sp;
+      vz = uz * sp;
+    } else {
+      const loftVy = isGKDistribution ? 12.2 : isCorner ? 11.4 : clamp(9.2 + dist * 0.12, 9.2, 12.8);
+      ({ vx, vy, vz } = computeLobVelocity(passer.pos.x, passer.pos.z, toX, toZ, loftVy));
+    }
 
     passer.hasBall = false;
     passer.gkHoldTimer = 0;
@@ -1899,7 +1955,7 @@ export class MatchEngine {
       passTargetId: target ? target.id : null,
       pickupCooldown: 0.26,
       curve: lobCurve,
-      topSpin: -1.0,
+      topSpin: flat ? 0.7 : -1.0, // (the flat ones dip and skid on; a floated lob holds up)
       startOffset: hands ? handsReleaseFwd(kickKind) : 0.85,
     });
     this._markPass('lob');
@@ -1912,10 +1968,90 @@ export class MatchEngine {
       type: 'kick',
       kind: 'lob',
       team: passer.team,
-      power: clamp(dist / 32, 0.45, 0.75), // (the sound: a longer ball is a fuller strike)
+      power: flat ? 0.82 : clamp(dist / 32, 0.45, 0.75), // (the sound: a longer ball is a fuller strike)
       playerId: passer.id,
       pos: { ...passer.pos },
+      driven, // OSTRE WSTRZELENIE
+      switch: swPower != null, // PRZERZUT
     });
+  }
+
+  /** OSTRE WSTRZELENIE: is the man on the ball where it is on (the attacking third, out wide)? */
+  _inDrivenCrossZone(p) {
+    const C = CROSS_TUNING;
+    const depth = (teamOppGoalX(p.team) - p.pos.x) * teamAttackDir(p.team);
+    return !p.isGK && depth >= -0.5 && depth <= C.DRIVEN_ZONE_X && Math.abs(p.pos.z) >= C.DRIVEN_MIN_Z;
+  }
+
+  /** ...and is this team-mate where it can be played to (in the box, inside of the crosser)? */
+  _inDrivenBox(passer, q) {
+    const C = CROSS_TUNING;
+    const depth = (teamOppGoalX(passer.team) - q.pos.x) * teamAttackDir(passer.team);
+    const inside = (q.pos.z - passer.pos.z) * -(Math.sign(passer.pos.z) || 1);
+    return !q.isGK && depth >= 0.8 && depth <= C.DRIVEN_BOX_X && Math.abs(q.pos.z) <= C.DRIVEN_BOX_Z && inside >= C.DRIVEN_INSIDE;
+  }
+
+  /**
+   * OSTRE WSTRZELENIE: who it is for: the team-mate in the box who is the most free, about six metres out
+   * (the stick picks among them); null = nobody, it goes across the goal mouth.
+   */
+  _drivenCrossTarget(passer, move = null) {
+    const dir = teamAttackDir(passer.team);
+    const goalX = teamOppGoalX(passer.team);
+    let best = null;
+    let bestS = Infinity;
+    for (const q of this.players) {
+      if (q.team !== passer.team || q === passer || q.stunTimer > 0 || q.sentOff || !this._inDrivenBox(passer, q)) continue;
+      let near = 9;
+      for (const o of this.players) {
+        if (o.team !== passer.team && !o.isGK) near = Math.min(near, Math.hypot(o.pos.x - q.pos.x, o.pos.z - q.pos.z));
+      }
+      let score = Math.abs((goalX - q.pos.x) * dir - 6.5) * 0.5 - Math.min(near, 4) * 0.9 + Math.abs(q.pos.z) * 0.12;
+      if (move?.active) {
+        const dx = q.pos.x - passer.pos.x;
+        const dz = q.pos.z - passer.pos.z;
+        const d = Math.hypot(dx, dz) || 1;
+        score -= ((dx / d) * move.x + (dz / d) * move.z) * 3;
+      }
+      if (score < bestS) {
+        bestS = score;
+        best = q;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * PRZERZUT: the team-mate on the other side of the pitch: far across, not far behind the ball, free (the
+   * stick picks among them); null = nobody is that wide.
+   */
+  _switchTarget(passer, move = null) {
+    const C = CROSS_TUNING;
+    const dir = teamAttackDir(passer.team);
+    let best = null;
+    let bestS = -Infinity;
+    for (const q of this.players) {
+      if (q.team !== passer.team || q === passer || q.isGK || q.stunTimer > 0 || q.sentOff) continue;
+      const width = Math.abs(q.pos.z - passer.pos.z);
+      const fwd = (q.pos.x - passer.pos.x) * dir;
+      if (width < C.SWITCH_MIN_WIDTH || fwd < -10) continue;
+      let near = 9;
+      for (const o of this.players) {
+        if (o.team !== passer.team && !o.isGK) near = Math.min(near, Math.hypot(o.pos.x - q.pos.x, o.pos.z - q.pos.z));
+      }
+      let score = width * 0.5 + clamp(fwd, -10, 16) * 0.35 + Math.min(near, 7) * 0.8;
+      if (move?.active) {
+        const dx = q.pos.x - passer.pos.x;
+        const dz = q.pos.z - passer.pos.z;
+        const d = Math.hypot(dx, dz) || 1;
+        score += ((dx / d) * move.x + (dz / d) * move.z) * 5;
+      }
+      if (score > bestS) {
+        bestS = score;
+        best = q;
+      }
+    }
+    return best;
   }
 
   /**
@@ -2118,6 +2254,7 @@ export class MatchEngine {
     this.ball.finesseSeq = finesse ? this.ball.shotSeq : -1;
     // ROZWAŁKA: the team's super shot if its meter is full, else a little help onto a gap in the wall
     if (this.mayhem) mayhemOnShot(this, shooter, { ai, chip, power: p });
+    this._shotBlockOnLaunch(shooter, chip); // OFIARNY BLOK: a tackle on in its way becomes the block
 
     // Update match stats: shots & shots on target (full trajectory prediction incl. curl & dip)
     this.stats.shots[shooter.team] += 1;
@@ -2195,6 +2332,184 @@ export class MatchEngine {
       playerId: player.id,
       pos: { ...player.pos },
     });
+  }
+
+  /**
+   * OFIARNY BLOK: he throws himself into the shot's way (tackleKind 'block'; the pose: playerMesh.js
+   * TACKLES.block), towards the point (toX, toZ) of its line.
+   */
+  _startBlock(p, toX, toZ) {
+    const B = BLOCK_TUNING;
+    const ball = this.ball;
+    const dx = toX - p.pos.x;
+    const dz = toZ - p.pos.z;
+    const d = Math.hypot(dx, dz);
+    const sp = Math.min(B.SPEED, d * 5.5); // (no farther than the line)
+    p.vel.x = d > 0.05 ? (dx / d) * sp : 0;
+    p.vel.z = d > 0.05 ? (dz / d) * sp : 0;
+    p.yaw = yawFromDir(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z, p.yaw); // he faces the strike
+    p.tackleKind = 'block';
+    p.tackleTimer = B.DURATION;
+    p.tackleCooldown = B.COOLDOWN;
+    p.blockDone = false;
+    p.passTurn = null;
+    p.animState = 'tackle';
+    p.stamina = clamp(p.stamina - B.STAMINA, 0, 1);
+    this._emitEvent({ type: 'tackle', team: p.team, success: false, slide: false, tackleKind: 'block', playerId: p.id, pos: { ...p.pos } });
+  }
+
+  /** Where the shot's line passes him: { x, z, along (u ahead of the ball), lateral, sp } (null: the ball is not going anywhere). */
+  _shotLinePoint(p) {
+    const ball = this.ball;
+    const sp = Math.hypot(ball.vel.x, ball.vel.z);
+    if (sp < 1) return null;
+    const ux = ball.vel.x / sp;
+    const uz = ball.vel.z / sp;
+    const rx = p.pos.x - ball.pos.x;
+    const rz = p.pos.z - ball.pos.z;
+    const along = rx * ux + rz * uz;
+    return { x: ball.pos.x + ux * along, z: ball.pos.z + uz * along, along, lateral: Math.abs(rx * uz - rz * ux), sp };
+  }
+
+  /** D / A with a rival's shot on its way past him: the block, not the tackle. True = he went for it. */
+  _tryShotBlock(p) {
+    const B = BLOCK_TUNING;
+    const ball = this.ball;
+    if (p.isGK || ball.ownerId || !ball.shotInFlight || ball.shotTeam === p.team || ball.superShot || ball.hyperShot) return false;
+    const pt = this._shotLinePoint(p);
+    if (!pt || pt.sp < B.MIN_SPEED || pt.along < -0.4 || pt.along > B.FLIGHT_RANGE || pt.lateral > B.FLIGHT_LANE) return false;
+    this._startBlock(p, pt.x, pt.z);
+    return true;
+  }
+
+  /**
+   * A shot has just left the boot. A rival's tackle already on, within BLOCK_TUNING.RANGE of the shooter and in
+   * the shot's way, becomes the block (the human: D / A as the strike comes); the computer's man nearest the
+   * shooter in its way (up to AI_RANGE down its line) throws himself at it now and then (AI_CHANCE by level).
+   */
+  _shotBlockOnLaunch(shooter, chip = false) {
+    const B = BLOCK_TUNING;
+    const ball = this.ball;
+    if (chip || this.phase !== 'playing' || this.shootout || this.setPiece || ball.superShot || ball.hyperShot) return;
+    let ai = null;
+    let aiD = Infinity;
+    for (const q of this.players) {
+      if (q.team === shooter.team || q.isGK || q.stunTimer > 0 || q.scripted || q.aerial || q.mayhemGiant) continue;
+      const d = Math.hypot(q.pos.x - shooter.pos.x, q.pos.z - shooter.pos.z);
+      const pt = this._shotLinePoint(q);
+      if (!pt || pt.along < 0.2 || pt.lateral > B.AI_LANE) continue;
+      if (q.tackleTimer > 0) {
+        if (d <= B.RANGE && pt.lateral <= B.LANE && q.tackleKind !== 'block') {
+          q.tackleKind = 'block';
+          q.tackleTimer = Math.max(q.tackleTimer, B.DURATION * 0.6);
+          q.blockDone = false;
+        }
+        continue;
+      }
+      if (this.isControlledId(q.id) || q.tackleCooldown > 0 || q.hasBall) continue;
+      if (pt.along <= B.AI_RANGE && d < aiD) {
+        aiD = d;
+        ai = q;
+      }
+    }
+    if (ai && Math.random() < (B.AI_CHANCE[this.difficultyKey] ?? B.AI_CHANCE.normal)) {
+      const pt = this._shotLinePoint(ai);
+      this._startBlock(ai, pt.x, pt.z);
+    }
+  }
+
+  /**
+   * OFIARNY BLOK: a rival's shot meets a man thrown into its way. Square on him it drops back out the way it
+   * came ('solid') or loops up ('loop'); off the edge of his reach it may go on goalwards on a new line
+   * ('glance': still the shot, a new one for the keeper, who may already be going the other way). A clean
+   * block lifts the stands ('shot_block', momentum.js). True = the ball is gone off him.
+   */
+  _resolveShotBlock() {
+    const B = BLOCK_TUNING;
+    const ball = this.ball;
+    if (ball.ownerId || !ball.shotInFlight || ball.superShot || ball.hyperShot || ball.pos.y > B.HEIGHT) return false;
+    const speed = Math.hypot(ball.vel.x, ball.vel.z);
+    if (speed < B.MIN_SPEED) return false;
+    let hit = null;
+    let hitD = Infinity;
+    for (const p of this.players) {
+      if (p.team === ball.shotTeam || p.isGK || p.tackleKind !== 'block' || !(p.tackleTimer > 0) || p.blockDone || p.stunTimer > 0) continue;
+      const d = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
+      if (d <= B.REACH && d < hitD) {
+        hitD = d;
+        hit = p;
+      }
+    }
+    if (!hit) return false;
+    const ux = ball.vel.x / speed;
+    const uz = ball.vel.z / speed;
+    // how square on him it is: how far its line passes from him (not how far the ball is right now)
+    const off = Math.abs((hit.pos.x - ball.pos.x) * uz - (hit.pos.z - ball.pos.z) * ux);
+    const edge = clamp(off / B.REACH, 0, 1);
+    const glanceP = B.GLANCE_BASE + B.GLANCE_EDGE * edge * edge;
+    const roll = Math.random();
+    const outcome = roll < glanceP ? 'glance' : roll < glanceP + B.LOOP_P ? 'loop' : 'solid';
+    // (which side of him it struck: it comes off that way)
+    const side = Math.sign((ball.pos.x - hit.pos.x) * uz - (ball.pos.z - hit.pos.z) * ux) || (Math.random() < 0.5 ? -1 : 1);
+    let ang;
+    let out;
+    let vy;
+    let curve = 0;
+    if (outcome === 'glance') {
+      ang = -side * (0.22 + Math.random() * 0.4);
+      out = speed * (0.55 + Math.random() * 0.17);
+      vy = clamp(ball.vel.y * 0.4 + 1.5 + Math.random() * 3.5, 1, 6.5);
+      curve = side * (2 + Math.random() * 3);
+    } else if (outcome === 'loop') {
+      ang = Math.PI + (Math.random() - 0.5) * 2.4;
+      out = 3 + Math.random() * 4;
+      vy = 8 + Math.random() * 3.5;
+    } else {
+      ang = Math.PI - side * (0.25 + Math.random() * 0.7);
+      out = clamp(speed * (0.22 + Math.random() * 0.14), 5, 12);
+      vy = 2.4 + Math.random() * 2.6;
+    }
+    const c = Math.cos(ang);
+    const sn = Math.sin(ang);
+    setBallTouch(ball, hit);
+    ball.vel.x = (ux * c - uz * sn) * out;
+    ball.vel.z = (ux * sn + uz * c) * out;
+    ball.vel.y = vy;
+    ball.curve = curve;
+    ball.topSpin = outcome === 'glance' ? 0 : -1.2;
+    ball.flightSeq = (ball.flightSeq || 0) + 1;
+    ball.landCheck = 0;
+    ball.passTargetId = null;
+    ball.pickupCooldown = 0.24;
+    ball.pickupIgnoreId = hit.id;
+    ball.nearMissReported = false;
+    ball.finesseSeq = -1;
+    ball.aerialShot = null;
+    if (outcome === 'glance') {
+      ball.shotSeq = (ball.shotSeq || 0) + 1; // (still the shooter's shot: a new one for the keeper to read)
+    } else {
+      ball.shotInFlight = false;
+      ball.shotTeam = null;
+    }
+    hit.blockDone = true;
+    hit.tackleTimer = Math.min(hit.tackleTimer, 0.2);
+    hit.vel.x = hit.vel.x * 0.4 + ux * 1.8; // (it knocks him back)
+    hit.vel.z = hit.vel.z * 0.4 + uz * 1.8;
+    this._hitStop(FEEL_TUNING.HIT_STOP_BLOCK * 1.4);
+    this._requestShake(FEEL_TUNING.SHAKE_BLOCK * 1.3);
+    const pos = { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z };
+    this._emitEvent({ type: 'kick', kind: 'block', block: true, team: hit.team, power: clamp(speed / 36, 0.45, 0.85), playerId: hit.id, pos });
+    this._emitEvent({
+      type: 'shot_block',
+      team: hit.team,
+      playerId: hit.id,
+      outcome,
+      clean: outcome !== 'glance',
+      human: this.isControlledId(hit.id),
+      speed,
+      pos,
+    });
+    return true;
   }
 
   _executeTackle(player, dirX, dirZ, cooldown = null, kind = null) {
@@ -2572,6 +2887,11 @@ export class MatchEngine {
             allowGK: !active.isGK,
             isLob: true,
           });
+          if ((buf.driven || inp.isFinesseHeld?.()) && this._inDrivenCrossZone(active)) {
+            // OSTRE WSTRZELENIE first time
+            this._playPass('lob', active, this._drivenCrossTarget(active, move), { accuracy: 0.94, driven: true }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
+            return;
+          }
           this._playPass('lob', active, target, { accuracy: 0.96 }, PASS_FEEL_TUNING.FIRST_TIME_FACE_DEG);
           return;
         }
@@ -2644,9 +2964,10 @@ export class MatchEngine {
         if (ch.charging) ch.fakeLock = true; // (as the ground pass: no first-time shot from the held button)
         this._resetShotCharge(team);
         tc.charging = true;
+        tc.kind = 'through';
         tc.lofted = Boolean(inp.isFinesseHeld?.()); // + Shift / RB / PODKRĘĆ: prostopadła górą
       }
-      if (tc.charging) {
+      if (tc.charging && tc.kind !== 'switch') {
         const PT = PASS_TUNING;
         tc.time += dt;
         tc.lofted = tc.lofted || Boolean(inp.isFinesseHeld?.());
@@ -2679,16 +3000,45 @@ export class MatchEngine {
         return;
       }
 
-      // A / Pad B(Circle) -> Lob / Cross
-      if (actions.lobPressed) {
-        this._resetShotCharge(team);
+      // A / Pad B(Circle) -> Lob / Cross. A tap: the lob. + Shift / RB out wide in the attacking third: OSTRE
+      // WSTRZELENIE, low and hard along the goal mouth. Held: the power bar fills and on release it is PRZERZUT,
+      // long, flat and fast to the man on the other side (CROSS_TUNING). An input without the held state (an
+      // older online client) always plays the lob at once.
+      const lobTarget = () => {
         const aimX = move.active ? move.x : Math.sin(active.yaw);
         const aimZ = move.active ? move.z : Math.cos(active.yaw);
-        const target = findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
+        return findBestPassTarget(active, myTeammates, oppPlayers, aimX, aimZ, { favorId, aimed: true, stickyId: ringId,
           allowGK: !active.isGK,
           isLob: true,
         });
-        this._playPass('lob', active, target, { accuracy: 0.95 });
+      };
+      if (actions.lobPressed && !tc.charging) {
+        if (ch.charging) ch.fakeLock = true;
+        this._resetShotCharge(team);
+        if (inp.isFinesseHeld?.() && this._inDrivenCrossZone(active)) {
+          this._playPass('lob', active, this._drivenCrossTarget(active, move), { accuracy: 0.95, driven: true });
+          return;
+        }
+        if (typeof inp.isLobHeld !== 'function' || active.isGK) {
+          this._playPass('lob', active, lobTarget(), { accuracy: 0.95 });
+          return;
+        }
+        tc.charging = true;
+        tc.kind = 'switch';
+        tc.lofted = false;
+      }
+      if (tc.charging && tc.kind === 'switch') {
+        const C = CROSS_TUNING;
+        tc.time += dt;
+        tc.value = clamp((tc.time - C.SWITCH_TAP_SEC) / C.SWITCH_CHARGE_SEC, 0, 1);
+        tc.sweet = null;
+        if (!inp.isLobHeld() || tc.time >= C.SWITCH_AUTO_RELEASE_SEC) {
+          const tap = tc.time < C.SWITCH_TAP_SEC;
+          const power = tc.value;
+          this._resetShotCharge(team);
+          if (tap) this._playPass('lob', active, lobTarget(), { accuracy: 0.95 });
+          else this._playPass('lob', active, this._switchTarget(active, move) || lobTarget(), { accuracy: 0.95, switchPower: power });
+        }
         return;
       }
 
@@ -2779,7 +3129,7 @@ export class MatchEngine {
         return;
       }
       if (actions.lobPressed) {
-        this._firstTouchBuffers[team] = { playerId: active.id, kind: 'lob', aimX, aimZ, timer: bufSec };
+        this._firstTouchBuffers[team] = { playerId: active.id, kind: 'lob', driven: Boolean(inp.isFinesseHeld?.()), aimX, aimZ, timer: bufSec };
         this._resetShotCharge(team);
         return;
       }
@@ -2851,6 +3201,11 @@ export class MatchEngine {
     // D / Space / Pad X(Square) -> Rapid Standing Tackle (poke); A / Pad B(Circle) -> Sweeping Slide Tackle!
     // When SUPER ODBIÓR is charged & in range of the opponent carrier, either button triggers it cleanly!
     // a ball in the air near him (cross, corner, long ball): the press goes for it with the head / a volley
+    // OFIARNY BLOK: a rival's shot on its way past him: either button throws him into its way
+    if ((actions.shootPressed || actions.lobPressed) && !owner && active.tackleCooldown <= 0 && !(active.tackleTimer > 0) && this._tryShotBlock(active)) {
+      track.tackle = null;
+      return;
+    }
     if ((actions.shootPressed || actions.lobPressed) && !owner) {
       const ax = move.active ? move.x : Math.sin(active.yaw);
       const az = move.active ? move.z : Math.cos(active.yaw);
@@ -3241,6 +3596,7 @@ export class MatchEngine {
         for (const p of this.players) {
           // (feintedTimer: he bought a zwód, skillMoves.js: out of this duel for a moment)
           if (p.team === currentOwner.team || p.stunTimer > 0 || p.feintedTimer > 0) continue;
+          if (p.tackleKind === 'block' && p.tackleTimer > 0) continue; // OFIARNY BLOK: thrown at a shot, not at the man
 
           const distToBall = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
           const distToCarrier = Math.hypot(currentOwner.pos.x - p.pos.x, currentOwner.pos.z - p.pos.z);
@@ -3411,6 +3767,9 @@ export class MatchEngine {
       }
       return;
     }
+
+    // OFIARNY BLOK: a shot into a man thrown in its way comes off him (never to his feet)
+    if (!currentOwner && this._resolveShotBlock()) return;
 
     // 3. Free Ball Pickup / First-Touch Reception by Outfield Players
     // (a ball still climbing out of a kick/punt cannot be plucked out of the air)
@@ -4303,6 +4662,7 @@ export class MatchEngine {
         stunTimer: p.stunTimer,
         slipT: p.slipT || 0, // POŚLIZG (slips.js): the stun is a slip (playerMesh.js pose)
         giant: Boolean(p.mayhemGiant), // ROZWAŁKA: OLBRZYM (the mushroom crate), drawn twice the size
+        clone: Boolean(p.mayhemClone), // ROZWAŁKA: KLON (the fifth man, in his hologram glow)
         diveDir: p.diveDir,
         diveTimer: p.diveTimer,
         gkPose: p.gkPose || null,

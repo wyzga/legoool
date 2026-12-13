@@ -16,6 +16,12 @@
 //   MAGNES       pink rings round the man's feet, and sparks drawn from the ball to him while it is pulled
 //   TRĄBA        a whirlwind: three spinning funnels of streaks, turf and bricks whirled up round it
 //   TRZĘSIENIE   the camera and the cage shake, turf jumps all over the pitch
+//   GRUZ         heaps of small bricks in the box where a wall lost some: they fly out of the wall, lie there
+//                and sink into the grass when their time is up
+//   ZAMIANA      the walls change goals: the bricks a goal gets pop in, the ones it loses fly off
+//   KAUCZUK      a lime glow round the ball(s), a ring on the grass at every bounce
+//   TYKAJĄCA     a red glow, the seconds counted down over the ball, the blast's ring on the grass
+//   KLON         a tube of light round the fifth man, a scan line running up it
 //
 // One group under world.matchGroup, shown only while a ROZWAŁKA match is on (setActive).
 import * as THREE from 'three';
@@ -57,6 +63,14 @@ const SOOT_SEC = 40; // the soot fades over this long...
 const STEAM_SEC = 7; // ...the steam much sooner
 const SHIELD_COLOR = 0x8fd6ff;
 const MAGNET_COLOR = 0xff3fa4;
+const RUBBER_COLOR = 0xb6e21e;
+const TICK_COLOR = 0xff2d3d;
+const CLONE_COLOR = 0x35e0ff;
+// GRUZ: small bricks a heap, heaps at once (RUBBLE_MAX a goal)
+const RUBBLE_BRICKS = 12;
+const RUBBLE_HEAPS = M.RUBBLE_MAX * 2 + 2;
+const RUBBLE_SINK_SEC = 1.3; // a heap's last moments: it sinks into the grass
+const RUBBLE_STAGGER = 0.16; // its bricks leave the wall within this long
 
 export const CRATE_LOOK = Object.freeze({
   bomb: { color: 0xffc400, dark: '#8a5a00', label: t('SUPER STRZAŁ!') },
@@ -68,6 +82,10 @@ export const CRATE_LOOK = Object.freeze({
   shield: { color: 0xcfe3ff, dark: '#2f4f86', label: t('TARCZA!') },
   magnet: { color: MAGNET_COLOR, dark: '#7a0f4a', label: t('MAGNES!') },
   multiball: { color: 0xffb21e, dark: '#a3101f', label: t('DWIE PIŁKI!') }, // DWIE PIŁKI: gold and red, rare
+  swap: { color: 0x6f7cff, dark: '#1d2380', label: t('ZAMIANA MURÓW!') },
+  rubber: { color: RUBBER_COLOR, dark: '#3f6a00', label: t('KAUCZUK!') },
+  ticking: { color: TICK_COLOR, dark: '#4a0510', label: t('TYKAJĄCA PIŁKA!') },
+  clone: { color: CLONE_COLOR, dark: '#075a6e', label: t('KLON!') },
 });
 
 // the walls' bricks, by course: Wisła's red-white-blue, the rivals' blues
@@ -223,12 +241,108 @@ function crateTexture(kind) {
       g.fillRect(x - 7, y - 7, 14, 14);
       g.fillStyle = '#fff';
     }
+  } else if (kind === 'swap') {
+    // ZAMIANA MURÓW: two arrows, there and back
+    path([[22, 36], [78, 36], [78, 22], [108, 46], [78, 70], [78, 56], [22, 56]]);
+    path([[106, 72], [50, 72], [50, 58], [20, 82], [50, 106], [50, 92], [106, 92]]);
+  } else if (kind === 'rubber') {
+    // KAUCZUK: a ball and the bounces behind it
+    g.lineCap = 'round';
+    for (const w of [12, 6]) {
+      g.lineWidth = w;
+      g.strokeStyle = w > 8 ? look.dark : '#fff';
+      g.beginPath();
+      g.moveTo(14, 106);
+      g.quadraticCurveTo(26, 52, 40, 106);
+      g.quadraticCurveTo(56, 30, 72, 78);
+      g.stroke();
+    }
+    g.lineWidth = 5;
+    g.strokeStyle = look.dark;
+    g.beginPath();
+    g.arc(88, 42, 24, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = look.dark;
+    g.fillRect(81, 35, 14, 14);
+  } else if (kind === 'ticking') {
+    // TYKAJĄCA PIŁKA: a round bomb with a clock's hands, its fuse lit
+    g.lineCap = 'round';
+    for (const w of [11, 5]) {
+      g.lineWidth = w;
+      g.strokeStyle = w > 8 ? look.dark : '#fff';
+      g.beginPath();
+      g.moveTo(74, 44);
+      g.quadraticCurveTo(84, 22, 100, 26);
+      g.stroke();
+    }
+    g.lineWidth = 5;
+    g.strokeStyle = look.dark;
+    g.beginPath();
+    g.arc(58, 76, 34, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(58, 54);
+    g.lineTo(58, 76);
+    g.lineTo(76, 84);
+    g.stroke();
+    const spark = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const r = i % 2 ? 5 : 13;
+      spark.push([104 + Math.cos(a) * r, 24 + Math.sin(a) * r]);
+    }
+    g.lineWidth = 4;
+    g.fillStyle = '#ffd34a';
+    path(spark);
+  } else if (kind === 'clone') {
+    // KLON: a man and his copy (the copy only an outline)
+    const man = (x, solid) => {
+      g.fillStyle = solid ? '#fff' : look.dark;
+      g.strokeStyle = solid ? look.dark : '#fff';
+      g.lineWidth = solid ? 5 : 6;
+      g.beginPath();
+      g.arc(x, 38, 15, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.beginPath();
+      g.moveTo(x - 12, 60);
+      g.lineTo(x + 12, 60);
+      g.lineTo(x + 20, 108);
+      g.lineTo(x - 20, 108);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    };
+    man(86, false);
+    man(42, true);
   } else {
     // mason: three bricks
     path([[20, 70], [60, 70], [60, 98], [20, 98]]);
     path([[66, 70], [108, 70], [108, 98], [66, 98]]);
     path([[42, 36], [86, 36], [86, 64], [42, 64]]);
   }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** TYKAJĄCA PIŁKA: a second of its countdown, shown over the ball. */
+function digitTexture(n) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 96;
+  const g = c.getContext('2d');
+  g.font = '900 78px "Arial Black", Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = 14;
+  g.strokeStyle = '#4a0510';
+  g.strokeText(String(n), 48, 52);
+  g.fillStyle = '#fff';
+  g.fillText(String(n), 48, 52);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -492,6 +606,9 @@ export class MayhemFx {
     this._buildTornado();
     this._buildCracks(); // (after the cage: the cracks hang on it)
     this._buildExtraBall();
+    this._buildRubble();
+    this._buildBallFx();
+    this._buildClone();
   }
 
   _own(...things) {
@@ -1196,7 +1313,7 @@ export class MayhemFx {
     ice.translate(0, 1.35, 0);
     const iceMat = this._own(new THREE.MeshStandardMaterial({ color: 0xa8e0ff, transparent: true, opacity: 0.42, roughness: 0.08, metalness: 0.1, emissive: 0x2b7fc2, emissiveIntensity: 0.35, depthWrite: false }));
     this.ice = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) { // (four men a side, and KLON)
       const m = new THREE.Mesh(ice, iceMat);
       m.visible = false;
       m.renderOrder = 6;
@@ -1693,6 +1810,232 @@ export class MayhemFx {
   // ---------------------------------------------------------------------------------------------
   // The match
   // ---------------------------------------------------------------------------------------------
+  // GRUZ: heaps of small bricks in the box (one instanced mesh for all of them)
+  // ---------------------------------------------------------------------------------------------
+  _buildRubble() {
+    const body = new THREE.BoxGeometry(0.62, 0.3, 0.32);
+    body.translate(0, 0.15, 0);
+    const studs = [-0.16, 0.16].map((x) => {
+      const st = new THREE.CylinderGeometry(0.09, 0.09, 0.07, 8);
+      st.translate(x, 0.335, 0);
+      return st;
+    });
+    const geo = this._own(mergeGeometries([body, ...studs]));
+    body.dispose();
+    for (const st of studs) st.dispose();
+    const mat = this._own(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.02 }));
+    this.rubble = new THREE.InstancedMesh(geo, mat, RUBBLE_HEAPS * RUBBLE_BRICKS);
+    this.rubble.name = 'MayhemRubble';
+    this.rubble.count = 0;
+    this.rubble.visible = false;
+    this.rubble.frustumCulled = false;
+    this.rubble.castShadow = true;
+    this.group.add(this.rubble);
+    this.rubbleSlots = new Map(); // heap id -> { team, bricks, from, landed }
+    this._rubbleFrom = new Map(); // heap id -> where in the wall its bricks came from ('mayhem_rubble')
+    this._e = new THREE.Euler();
+    this._q2 = new THREE.Quaternion();
+  }
+
+  /** A heap's bricks: two courses and a top, the same for a heap every time (seeded with its id). */
+  _layRubble(h) {
+    let seed = (h.id * 9301 + 49297) % 233280;
+    const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const cols = WALL_COLORS[h.team] || WALL_COLORS.red;
+    const n = Math.min(RUBBLE_BRICKS, 6 + (h.n || 1) * 2);
+    const bricks = [];
+    for (let i = 0; i < n; i++) {
+      const layer = i < n * 0.6 ? 0 : i < n * 0.9 ? 1 : 2;
+      const rad = h.r * (layer === 0 ? 0.25 + 0.55 * Math.sqrt(rnd()) : layer === 1 ? 0.42 * rnd() : 0.12 * rnd());
+      const a = rnd() * Math.PI * 2;
+      bricks.push({
+        dx: Math.cos(a) * rad,
+        dz: Math.sin(a) * rad,
+        y: layer * 0.27,
+        yaw: rnd() * Math.PI,
+        tilt: (rnd() - 0.5) * (layer ? 0.7 : 0.22),
+        roll: (rnd() - 0.5) * (layer ? 0.5 : 0.14),
+        at: rnd() * RUBBLE_STAGGER,
+        col: cols[Math.floor(rnd() * cols.length) % cols.length],
+        k: 0.85 + rnd() * 0.3,
+      });
+    }
+    const from = this._rubbleFrom.get(h.id) || { x: h.x, y: 5, z: h.z };
+    this._rubbleFrom.delete(h.id);
+    return { team: h.team, bricks, from, landed: false };
+  }
+
+  _syncRubble(list) {
+    const mesh = this.rubble;
+    if (!list.length) {
+      if (mesh.count || this.rubbleSlots.size) {
+        mesh.count = 0;
+        mesh.visible = false;
+        this.rubbleSlots.clear();
+      }
+      return;
+    }
+    for (const id of this.rubbleSlots.keys()) if (!list.some((h) => h.id === id)) this.rubbleSlots.delete(id);
+    const fly = M.RUBBLE_LAND_SEC - RUBBLE_STAGGER;
+    let n = 0;
+    for (const h of list) {
+      let slot = this.rubbleSlots.get(h.id);
+      if (!slot) {
+        slot = this._layRubble(h);
+        this.rubbleSlots.set(h.id, slot);
+      }
+      if (!slot.landed && h.age >= M.RUBBLE_LAND_SEC) {
+        slot.landed = true;
+        this.world.brickFx?._burst?.({ x: h.x, z: h.z, y: 0.2, count: 6, fwd: 0, speed: [1.5, 4], up: [2, 5], palette: WALL_BURST[h.team], scale: [0.5, 0.9], life: [0.6, 1] });
+        this.onSound?.('rubble');
+      }
+      const sink = h.left < RUBBLE_SINK_SEC ? 1 - Math.max(0, h.left) / RUBBLE_SINK_SEC : 0;
+      for (const b of slot.bricks) {
+        if (n >= mesh.instanceMatrix.count) break;
+        const u = Math.max(0, Math.min(1, (h.age - b.at) / fly));
+        if (u <= 0) continue; // (still in the wall)
+        const air = 1 - u;
+        const size = b.k * (1 - sink * 0.85);
+        this._p.set(lerp(slot.from.x, h.x + b.dx, u), lerp(slot.from.y, b.y, u) + 1.7 * Math.sin(Math.PI * u) - sink * 0.28, lerp(slot.from.z, h.z + b.dz, u));
+        this._e.set(b.tilt + air * 5, b.yaw + air * 7, b.roll + air * 4);
+        this._q2.setFromEuler(this._e);
+        this._s.set(size, size, size);
+        mesh.setMatrixAt(n, this._m.compose(this._p, this._q2, this._s));
+        this._c.setHex(b.col);
+        mesh.setColorAt(n, this._c);
+        n++;
+      }
+    }
+    mesh.count = n;
+    mesh.visible = n > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // KAUCZUK and TYKAJĄCA PIŁKA: what the ball wears
+  // ---------------------------------------------------------------------------------------------
+  _buildBallFx() {
+    const tex = this._own(glowTexture());
+    const glow = (color) => {
+      const sp = new THREE.Sprite(this._own(new THREE.SpriteMaterial({ map: tex, color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
+      sp.visible = false;
+      sp.renderOrder = 7;
+      this.group.add(sp);
+      return sp;
+    };
+    this.rubberGlow = [glow(RUBBER_COLOR), glow(RUBBER_COLOR)]; // the match ball, the second ball
+    this._bounceVy = [0, 0];
+    this.tickGlow = glow(TICK_COLOR);
+    this.tickTex = [1, 2, 3, 4, 5].map((n) => this._own(digitTexture(n)));
+    this.tickNum = new THREE.Sprite(this._own(new THREE.SpriteMaterial({ map: this.tickTex[4], transparent: true, depthWrite: false, depthTest: false, fog: false })));
+    this.tickNum.visible = false;
+    this.tickNum.renderOrder = 12;
+    const ringGeo = this._own(new THREE.RingGeometry(0.94, 1, 56));
+    ringGeo.rotateX(-Math.PI / 2);
+    this.tickRing = new THREE.Mesh(ringGeo, this._own(new THREE.MeshBasicMaterial({ color: TICK_COLOR, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
+    this.tickRing.visible = false;
+    this.tickRing.renderOrder = 4;
+    this.group.add(this.tickNum, this.tickRing);
+    this._tickBeat = null;
+  }
+
+  _syncBallFx(m, state, dt) {
+    // KAUCZUK: a lime glow, a ring and a boing where it comes off the grass
+    const rub = m.rubber;
+    const balls = [state.ball, m.extraBall];
+    for (let i = 0; i < 2; i++) {
+      const b = balls[i];
+      const g = this.rubberGlow[i];
+      const on = Boolean(rub && b?.pos);
+      g.visible = on;
+      if (!on) {
+        this._bounceVy[i] = 0;
+        continue;
+      }
+      const blink = rub.t < 2 && Math.sin(this.time * 20) < 0 ? 0.35 : 1;
+      g.position.set(b.pos.x, b.pos.y, b.pos.z);
+      g.scale.setScalar(2.2 + 0.3 * Math.sin(this.time * 9 + i));
+      g.material.opacity = 0.8 * blink;
+      const vy = b.vel?.y || 0;
+      if (dt > 0 && this._bounceVy[i] < -2.5 && vy > 1 && b.pos.y < 1.3) {
+        this.world.brickFx?._ring?.(b.pos.x, b.pos.z, 1.7, RUBBER_COLOR, 0.4);
+        this.onSound?.('boing', Math.min(1, -this._bounceVy[i] / 16));
+      }
+      this._bounceVy[i] = vy;
+    }
+    // TYKAJĄCA PIŁKA: it pulses faster and faster, the seconds over it, the blast's reach on the grass
+    const tk = m.ticking;
+    const bp = state.ball?.pos;
+    const on = Boolean(tk && bp);
+    this.tickGlow.visible = on;
+    this.tickNum.visible = on;
+    this.tickRing.visible = on;
+    if (!on) {
+      this._tickBeat = null;
+      return;
+    }
+    const last = tk.t < 2;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * (last ? 26 : 11));
+    this.tickGlow.position.set(bp.x, bp.y, bp.z);
+    this.tickGlow.scale.setScalar(2.5 + 1 * pulse);
+    this.tickGlow.material.opacity = 0.5 + 0.45 * pulse;
+    const sec = Math.max(1, Math.min(5, Math.ceil(tk.t)));
+    this.tickNum.material.map = this.tickTex[sec - 1];
+    this.tickNum.position.set(bp.x, bp.y + 2.3, bp.z);
+    this.tickNum.scale.setScalar(1.7 + 0.9 * Math.max(0, tk.t - (sec - 1) - 0.6)); // (each new second pops)
+    this.tickRing.position.set(bp.x, 0.06, bp.z);
+    this.tickRing.scale.setScalar(M.TICK_BLAST_R);
+    this.tickRing.material.opacity = 0.3 + 0.4 * pulse;
+    // a tick a second, four a second at the end
+    const beat = last ? Math.ceil(tk.t * 4) : 100 + sec;
+    if (beat !== this._tickBeat) {
+      this._tickBeat = beat;
+      if (dt > 0) this.onSound?.('tick', 1 - tk.t / M.TICK_SEC);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // KLON: a tube of light round the fifth man
+  // ---------------------------------------------------------------------------------------------
+  _buildClone() {
+    const tube = this._own(new THREE.CylinderGeometry(0.82, 0.82, 2.7, 24, 1, true));
+    tube.translate(0, 1.35, 0);
+    const ringGeo = this._own(new THREE.RingGeometry(0.82, 1.02, 32));
+    ringGeo.rotateX(-Math.PI / 2);
+    const tubeMat = this._own(new THREE.MeshBasicMaterial({ color: CLONE_COLOR, transparent: true, opacity: 0.15, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
+    const ringMat = this._own(new THREE.MeshBasicMaterial({ color: CLONE_COLOR, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
+    const g = new THREE.Group();
+    g.name = 'MayhemClone';
+    const foot = new THREE.Mesh(ringGeo, ringMat);
+    foot.position.y = 0.06;
+    const scan = new THREE.Mesh(ringGeo, ringMat);
+    g.add(new THREE.Mesh(tube, tubeMat), foot, scan);
+    g.visible = false;
+    g.renderOrder = 6;
+    this.group.add(g);
+    this.cloneFx = { g, tubeMat, ringMat, scan };
+  }
+
+  _syncClone(m, state) {
+    const F = this.cloneFx;
+    const c = m.clone;
+    const p = c ? (state.players || []).find((q) => q.id === c.id) : null;
+    if (!p || p.hidden || p.sentOff) {
+      F.g.visible = false;
+      return;
+    }
+    F.g.visible = true;
+    F.g.position.set(p.pos.x, 0, p.pos.z);
+    // his last seconds: the picture breaks up
+    const fade = c.t < 2.5 && Math.sin(this.time * 24) < 0 ? 0.3 : 1;
+    const glitch = Math.sin(this.time * 31) * Math.sin(this.time * 7.3) > 0.82 ? 0.14 : 0;
+    F.tubeMat.opacity = (0.13 + 0.04 * Math.sin(this.time * 13) + glitch) * fade;
+    F.ringMat.opacity = 0.85 * fade;
+    F.scan.position.y = 0.15 + 2.5 * ((this.time * 0.8) % 1);
+  }
+
+  // ---------------------------------------------------------------------------------------------
   /** A ROZWAŁKA match starts / is over: show or clear everything. */
   setActive(on) {
     this.active = Boolean(on);
@@ -1745,6 +2088,18 @@ export class MayhemFx {
     for (const c of this.cracks) c.mesh.visible = false;
     this._clearGlassFx();
     this._superCrackT = 0;
+    // the heaps, the ball's glows, the clone's light
+    this.rubble.count = 0;
+    this.rubble.visible = false;
+    this.rubbleSlots.clear();
+    this._rubbleFrom.clear();
+    for (const g of this.rubberGlow) g.visible = false;
+    this._bounceVy.fill(0);
+    this.tickGlow.visible = false;
+    this.tickNum.visible = false;
+    this.tickRing.visible = false;
+    this._tickBeat = null;
+    this.cloneFx.g.visible = false;
     if (this.active) {
       this._legend ||= legendDragonFor(this.world);
       this._legend?.preload(this.getSfx?.() || null); // her model (and her roar, once the sound is unlocked)
@@ -1944,6 +2299,73 @@ export class MayhemFx {
         this.onSound?.('finale');
         break;
       }
+      case 'mayhem_rubble':
+        // GRUZ: the bricks of the heap come out of the wall here
+        this._rubbleFrom.set(evt.id, evt.from);
+        if (this._rubbleFrom.size > 24) this._rubbleFrom.delete(this._rubbleFrom.keys().next().value);
+        break;
+      case 'mayhem_rubble_hit': {
+        const heap = this.rubbleSlots.get(evt.id);
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 0.3, count: 5, fwd: 0, speed: [2, 5], up: [2, 6], palette: WALL_BURST[heap?.team || 'red'], scale: [0.5, 0.9], life: [0.6, 1.1] });
+        this.onSound?.('rubble_hit', Math.min(1, (evt.speed || 0) / 22));
+        break;
+      }
+      case 'mayhem_swap': {
+        // ZAMIANA MURÓW: what a goal gets pops in course by course, what it loses flies off
+        const look = CRATE_LOOK.swap;
+        for (const team of ['red', 'blue']) {
+          const wall = this.walls[team];
+          const side = Math.sign(ownGoalX(team)) || 1;
+          for (const i of evt.got?.[team] || []) {
+            wall.scale[i] = 0;
+            wall.delay[i] = 0.2 + WALL_BRICKS[i].row * 0.06 + Math.random() * 0.1;
+          }
+          const lost = evt.lost?.[team] || [];
+          const step = Math.max(1, Math.ceil(lost.length / 14)); // (a few of them: the rest just go)
+          for (let k = 0; k < lost.length; k += step) {
+            const b = WALL_BRICKS[lost[k]];
+            fx?._burst?.({ x: side * (HL - 0.3), z: b.cz, y: b.cy, dx: -side, dz: 0, fwd: 0.4, count: 3, speed: [2, 7], up: [3, 8], palette: WALL_BURST[team], scale: [0.9, 1.5], life: [0.9, 1.5] });
+          }
+          wall.moving = true;
+          fx?._ring?.(side * (HL - 0.8), 0, 7, look.color, 1);
+          fx?._pop?.(t('ZAMIANA!'), side * (HL - 3), 4.2, 0, team);
+        }
+        w.cameraController?.addShake?.(0.5);
+        w.postfx?.pulse?.('hit', 0.45);
+        w.triggerCrowdExcitement?.(0.8);
+        this.onSound?.('swap');
+        break;
+      }
+      case 'mayhem_rubber_end': {
+        const b = this._ballPos || { x: 0, z: 0 };
+        fx?._ring?.(b.x, b.z, 1.6, RUBBER_COLOR, 0);
+        break;
+      }
+      case 'mayhem_blast': {
+        // TYKAJĄCA PIŁKA went off
+        const { x, z } = evt.pos;
+        fx?.slam?.(x, z, 0.9);
+        fx?._ring?.(x, z, M.TICK_BLAST_R * 2, TICK_COLOR, 1);
+        fx?._ring?.(x, z, 4, 0xffc400, 0.6);
+        fx?._burst?.({ x, z, y: 0.6, count: 34, fwd: 0, speed: [5, 15], up: [5, 14], palette: [[TICK_COLOR, 0xffc400, 0x30343f, 0xffffff]], scale: [0.8, 1.5], life: [1, 1.8] });
+        fx?._pop?.('BUM!', x, 3.6, z, evt.team || 'red');
+        w.cameraController?.addShake?.(0.95);
+        if (!this._calm) w.postfx?.pulse?.('flash', 0.6);
+        w.postfx?.pulse?.('hit', 0.6);
+        w.triggerCrowdExcitement?.(1);
+        this.onSound?.('blast');
+        break;
+      }
+      case 'mayhem_clone':
+        fx?._ring?.(evt.pos.x, evt.pos.z, 3, CLONE_COLOR, 1);
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 1.2, count: 16, fwd: 0, speed: [2, 6], up: [3, 8], palette: [[CLONE_COLOR, 0xffffff, 0x9af1ff]], scale: [0.6, 1.1], life: [0.7, 1.3] });
+        this.onSound?.('clone');
+        break;
+      case 'mayhem_clone_end':
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 1.2, count: 18, fwd: 0, speed: [2, 6], up: [2, 7], palette: [[CLONE_COLOR, 0xffffff, 0x9af1ff]], scale: [0.6, 1.1], life: [0.6, 1.1] });
+        fx?._ring?.(evt.pos.x, evt.pos.z, 2, CLONE_COLOR, 0);
+        this.onSound?.('clone_end');
+        break;
       case 'mayhem_super':
         this._superCrackT = M.SUPER_SEC; // (a pane it hits on its way cracks big)
         fx?._ring?.(evt.pos.x, evt.pos.z, 4, 0xffc400, 1);
@@ -1970,6 +2392,9 @@ export class MayhemFx {
     this._syncMagnet(m, state);
     this._syncTornado(m.tornado, dt);
     this._syncExtraBall(m.extraBall, dt);
+    this._syncRubble(m.rubble || []);
+    this._syncBallFx(m, state, dt);
+    this._syncClone(m, state);
     this._syncCracks(dt);
     this._syncGlassFx(m, dt);
     if (this._superCrackT > 0) this._superCrackT = Math.max(0, this._superCrackT - dt);
@@ -2011,5 +2436,6 @@ export class MayhemFx {
     for (const o of this.owned) o.dispose?.();
     for (const w of Object.values(this.walls)) w.mesh.dispose?.();
     for (const z of this.zones) z.mesh.dispose?.();
+    this.rubble.dispose?.();
   }
 }

@@ -424,5 +424,8 @@ export default {
   'Sekundy do końca': 'Seconds left',
   Tarcza: 'Shield',
   Magnes: 'Magnet',
+  Klon: 'Clone',
+  'Tykająca piłka': 'Ticking ball',
+  Kauczuk: 'Rubber ball',
   'Super strzał gotowy: strzelaj!': 'Super shot ready: shoot!',
 };
