@@ -52,6 +52,15 @@
 //     late = ATOM_QTE.P_GOAL it still goes in, else the post / the bar / the keeper's save (_atomStop: no goal,
 //     the camera holds on it and hands back, play goes on); on top of the aim's outcome (mergeAtom).
 //
+// KUBA (game/kubaRun.js): offline against the computer, the 2nd half, once a match: their goal that puts us three
+// behind arms it; at our kickoff, the moment the man the kickoff pass goes to touches the ball, the dragon roars and
+// breathes fire, he turns into Kuba Błaszczykowski (scene/legendLook.js 'kuba'), runs down the right wing past them
+// all (the rajd on legendRun.js kubaRunLayout, nothing to press), is brought down at the corner of their box
+// ('kfoul'), and the free kick from there is the super free kick at once ('kset', then superFreeKick.js) with one
+// very short press during the run-up (the ring): in the window = through the wall, the keeper and the net.
+// Debug (?debug=1): window.__superShot.kubaArm() (armed: the next kickoff of ours), kubaNow() (now, the man we
+// control), autoKuba(offsetSec from the sweet spot | null), forceRisk('goal' | 'save' | 'post').
+//
 // Debug: ?supershot=fill keeps the stars full; ?debug=1 exposes window.__superShot
 // (fill(), status(), aimAt(y, z), fire(), forceVariant('classic' | 'juggle' | 'one2' | 'legend' |
 // 'legend-atom' | 'legend-rajd'), autoAtom(offsetSec from the sweet spot | null), forceAtomOutcome('goal' |
@@ -82,8 +91,28 @@ import { LEGEND, LEGEND_TUNING as LT, legendIntroLimbs, legendIntroCamera, legen
 import { HEAD_POP_P, shotChoices, choicePressed, variantKinds, pickFrom } from './superShotPaths.js';
 import { startLegendMorph, isLegendVisual } from '../scene/legendLook.js';
 import { legendDragonFor } from '../scene/legendDragon.js';
-import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt, setLegendRunResults, legendRunFinale } from './legendRun.js';
-import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET } from './superQte.js';
+import { RAJD, RAJD_TUNING as RJ, rajdOpponents, legendRunLayout, legendRunPlan, legendRunFrame, legendRunLimbs, legendRunCamera, legendRunKeep, storyAt, setLegendRunResults, legendRunFinale, kubaRunLayout, legendRunLineZ } from './legendRun.js';
+import {
+  KUBA,
+  KUBA_FOUL,
+  KUBA_FK,
+  KUBA_OPEN,
+  KUBA_SWEET,
+  KUBA_STRIKE,
+  kubaFoulRate,
+  kubaFoulFrame,
+  kubaFoulerFrame,
+  kubaFallLimbs,
+  kubaFoulerLimbs,
+  kubaFoulCamera,
+  kubaRunClock,
+  kubaGrade,
+  kubaOutcome,
+  kubaRing,
+  kubaAim,
+  kubaNeutralPose,
+} from './kubaRun.js';
+import { RajdJudge, RAJD_QTE, screenDir, ATOM_QTE, ATOM_SWEET, woodworkTarget } from './superQte.js';
 import { swaySeed, swayAmp, swayOffset, releasePoint, riskOutcome, riskTarget, riskOdds, isSuperMiss, pullStep, SUPER_RISK_TUNING } from './superShotRisk.js';
 import { SuperQteHud } from '../ui/superQteHud.js';
 import {
@@ -102,6 +131,7 @@ import {
   fkStandUp,
   fkReset,
   fkStatus,
+  fkEngageScripted,
 } from './superFreeKick.js';
 import { strikeLimbs, followThroughLimbs } from './superFreeKickCore.js';
 import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
@@ -167,10 +197,10 @@ const CORNERS = [
   { y: T.TARGET_Y_MIN, z: -T.TARGET_Z_MAX },
 ];
 
-const PRE_GOAL = new Set(['aim', 'legend', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2', 'rajd', 'fkrun']);
+const PRE_GOAL = new Set(['aim', 'legend', 'windup', 'strike', 'freeze', 'flight', 'juggle', 'one2', 'rajd', 'fkrun', 'kfoul', 'kset']);
 // the shot's own build-up phases (classic wind-up, superShotVariants.js juggle / one-two, the legend's run):
 // keeper scripted, world slowed
-const BUILD_UP = new Set(['legend', 'windup', 'strike', 'juggle', 'one2', 'rajd', 'fkrun']);
+const BUILD_UP = new Set(['legend', 'windup', 'strike', 'juggle', 'one2', 'rajd', 'fkrun', 'kfoul', 'kset']);
 // share of LEGENDA shots that are the RAJD LEGENDY instead of the ATOMOWE UDERZENIE
 const RAJD_CHANCE = 0.5;
 
@@ -252,6 +282,17 @@ export class SuperShot {
     this._shown = { y: 0, z: 0 };
     this._fk = null; // SUPER RZUT WOLNY in progress (superFreeKick.js)
     this._fkHeads = null; // its wall heads (scene/superFreeKickFx.js), made on the first one
+    // KUBA (game/kubaRun.js): armed by their goal that puts us three behind in the 2nd half, once a match
+    this._kubaArmed = false;
+    this._kubaUsed = false;
+    this._kubaAnyHalf = false; // (debug kubaArm: whatever the half)
+    this._kubaWatch = null; // our kickoff under way: { passer, t } until the receiver's first touch
+    this._kuba = null; // the sequence in progress
+    this._kubaKeep = false; // the goal replay is on: he stays Kuba through it
+    this._kubaHeld = null; // ...his look, reverted at the kickoff
+    this._kubaFr = null;
+    this._autoKuba = null;
+    this.kubaBusy = null; // main.js: another film, the replay or the celebration is on
 
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
@@ -298,6 +339,12 @@ export class SuperShot {
     this.superCount = 0;
     this._bluePass = false;
     this._prevOwnerId = null;
+    this._kubaArmed = false;
+    this._kubaUsed = false;
+    this._kubaAnyHalf = false;
+    this._kubaWatch = null;
+    this._kubaHeld?.revert();
+    this._kubaHeld = null;
     this.hud.setStars(this.stars, this.stars >= T.STARS);
     if (this.team === 'red') {
       this.world.superShotReady = false;
@@ -309,6 +356,7 @@ export class SuperShot {
   handleEvent(evt) {
     // the atomic volley sent at the woodwork: it rang off the post / bar
     if (evt?.type === 'post' && this.phase === 'flight' && (this._atomOut === 'post' || this._atomOut === 'bar')) this._woodHit = true;
+    this._kubaEvent(evt);
     if (!evt || this.phase !== 'idle') return;
     const team = evt.team;
     // Only ball wins by the player the human controls count (AI teammates' tackles don't),
@@ -338,6 +386,7 @@ export class SuperShot {
   endForReplay() {
     if (this.phase !== 'outro') return false;
     this._fxLinger = 0;
+    this._kubaKeep = Boolean(this._kuba); // Kuba's goal: he is Kuba in the replay too
     this._finish();
     return true;
   }
@@ -387,6 +436,18 @@ export class SuperShot {
       rajdFinale: this._rajdFinale?.tier || null,
       rajdPrompt: this._rajdJudge && this._rajdPlan ? this._rajdJudge.current(this.t) : -1,
       fk: fkStatus(this),
+      kuba: this._kuba
+        ? {
+            fc: this._kuba.fc != null ? +this._kuba.fc.toFixed(3) : null,
+            fouler: this._kuba.foulerId,
+            grade: this._kuba.qte?.grade || null,
+            out: this._kuba.qte?.out || null,
+            ring: Boolean(this._kuba.qte?.shown && !this._kuba.qte.grade),
+          }
+        : null,
+      kubaArmed: this._kubaArmed,
+      kubaUsed: this._kubaUsed,
+      kubaWatch: Boolean(this._kubaWatch),
     };
   }
 
@@ -423,6 +484,31 @@ export class SuperShot {
   forceAtomOutcome(o) {
     this._forcedAtomOut = ['goal', 'post', 'bar', 'save'].includes(o) ? o : null;
     return this._forcedAtomOut;
+  }
+
+  /** Debug: Kuba armed (the next kickoff of ours starts him, whatever the score / the half). */
+  kubaArm() {
+    this._kubaUsed = false;
+    this._kubaArmed = true;
+    this._kubaAnyHalf = true;
+    legendDragonFor(this.world)?.preload(this.sfx);
+    return this._kubaArmed;
+  }
+
+  /** Debug: Kuba now, from the man we control (the ball given to him). */
+  kubaNow() {
+    const e = this.engine;
+    if (this.phase !== 'idle' || e.phase !== 'playing') return false;
+    const p = e.players.find((x) => x.id === e.controlledId && x.team === this.team && !x.isGK);
+    if (!p) return false;
+    if (e.ball.ownerId !== p.id) e._giveBallTo?.(p);
+    return this._kubaStart(p);
+  }
+
+  /** Debug: press Kuba's free-kick ring automatically `off` s (real) after the sweet spot (negative = early); null = off. */
+  autoKuba(off) {
+    this._autoKuba = Number.isFinite(off) ? off : null;
+    return this._autoKuba;
   }
 
   /** Debug: answer the rajd's arrows automatically: 'hit' | 'miss' | [true, false, ...] per defender | null. */
@@ -825,21 +911,10 @@ export class SuperShot {
   // ===========================================================================
   // Fire -> wind-up -> strike
   // ===========================================================================
-  _fire() {
-    const e = this.engine;
+  /** The keeper is ours from here: on his line (or where he rushed out to), scripted until the hand-back. */
+  _prepKeeper() {
     const s = this.shooter;
-    const shown = this._sway ? { ...this._shownAim() } : { y: this.aim.y, z: this.aim.z };
-    this.phase = 'windup';
-    this.t = 0;
-    this.target = { y: shown.y, z: shown.z };
-    this.hud.hideAim();
-    this.hud.title(false);
-    this.hud.cine(true);
-    this.fx.showReticle(false);
-    s.yaw = yawFromDir(this.GX - s.pos.x, this.target.z - s.pos.z, s.yaw);
-    this.camSide = this._cameraSide(s);
     const D = this.D;
-
     const gk = this.gk;
     gk.scripted = true;
     gk.diveTimer = 0;
@@ -863,6 +938,25 @@ export class SuperShot {
     this.gkZ0 = rushed ? clamp(gk.pos.z, -6, 6) : 0;
     // a keeper smothering at the shooter's feet is reset to a stance a few metres out (hidden by the camera cut)
     if (rushed) gk.pos.x = this.gkX;
+  }
+
+  _fire() {
+    const e = this.engine;
+    const s = this.shooter;
+    const shown = this._sway ? { ...this._shownAim() } : { y: this.aim.y, z: this.aim.z };
+    this.phase = 'windup';
+    this.t = 0;
+    this.target = { y: shown.y, z: shown.z };
+    this.hud.hideAim();
+    this.hud.title(false);
+    this.hud.cine(true);
+    this.fx.showReticle(false);
+    s.yaw = yawFromDir(this.GX - s.pos.x, this.target.z - s.pos.z, s.yaw);
+    this.camSide = this._cameraSide(s);
+    const D = this.D;
+
+    this._prepKeeper();
+    const gk = this.gk;
     if (this._fk) {
       // SUPER RZUT WOLNY: its own outcome, run-up and wall (superFreeKick.js)
       fkFire(this);
@@ -931,7 +1025,7 @@ export class SuperShot {
   _legendStart() {
     this.phase = 'legend';
     this.t = 0;
-    this._legendMorph = startLegendMorph(this.shooterVisual, this.world.playerFactory);
+    this._legendMorph = startLegendMorph(this.shooterVisual, this.world.playerFactory, this._kuba ? 'kuba' : 'kmiecik');
     this._legendStage = 0;
     this._legendCut = -1;
     this._legendHidCut = -1;
@@ -961,7 +1055,7 @@ export class SuperShot {
       this.hud.flash(0.6);
     }
     this._hideNear(this.shooter, 4.6);
-    this.hud.theme?.({ word: LEGEND.word, sub: LEGEND.name });
+    this.hud.theme?.({ word: this._kuba ? KUBA.word : LEGEND.word, sub: this._kuba ? KUBA.name : LEGEND.name });
   }
 
   /** One real-time frame of the intro (preUpdate): the print, the flash, the title, then the keepy-ups. */
@@ -1055,17 +1149,44 @@ export class SuperShot {
       p.animState = 'idle';
       this._rajdDefs.push(p);
     }
+    const k = this._kuba;
+    if (k) {
+      // the one who will bring him down: waits by their box, then the slide (kubaRun.js)
+      const f = e.players.find((x) => x.id === k.foulerId) || null;
+      k.fouler = f;
+      if (f) {
+        f.scripted = true;
+        f.hasBall = false;
+        f.vel.x = 0;
+        f.vel.z = 0;
+        f.speed = 0;
+        f.animState = 'idle';
+        const fv = this.world.playerById?.get(f.id) || null;
+        k.fv = fv;
+        if (fv) {
+          k.foulerPose = (vv) => this._poseKubaFouler(vv);
+          fv.poseOverride = k.foulerPose;
+          fv.root.visible = true;
+        }
+      }
+    }
     this._hideRajdPath();
     this.rajdFx.start(plan, (id) => this.world.playerById?.get(id) || null);
-    this.hud.theme?.({ word: RAJD.word, sub: LEGEND.name });
+    this.hud.theme?.({ word: k ? KUBA.rajd : RAJD.word, sub: k ? KUBA.name : LEGEND.name });
     this.hud.title(true);
     this.matchAudio?.playCheer?.();
     this.sfx.whoosh(0.8, { from: 300, to: 2200, vol: 0.2 });
-    // the arrows: one per defender (game/superQte.js)
-    setLegendRunResults(plan, plan.defs.map(() => null));
-    this._rajdJudge = new RajdJudge(plan, { grace: RAJD_QTE.GRACE, auto: this._autoRajd });
-    const info = e.getGamepadInfo?.();
-    this.qteHud?.showDirs(plan.defs.length, e.input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
+    if (k) {
+      // Kuba's run is his own: every trick clean, nothing to press (his one press is the free kick's)
+      setLegendRunResults(plan, plan.defs.map(() => 1));
+      this._rajdJudge = null;
+    } else {
+      // the arrows: one per defender (game/superQte.js)
+      setLegendRunResults(plan, plan.defs.map(() => null));
+      this._rajdJudge = new RajdJudge(plan, { grace: RAJD_QTE.GRACE, auto: this._autoRajd });
+      const info = e.getGamepadInfo?.();
+      this.qteHud?.showDirs(plan.defs.length, e.input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
+    }
     this._rajdPlace();
   }
 
@@ -1104,10 +1225,11 @@ export class SuperShot {
     const plan = this._rajdPlan;
     const map = this.world.playerById;
     const ids = new Set(plan.defs.map((d) => d.id));
+    if (plan.foul) ids.add(plan.foul.id);
     for (const p of this.engine.players) {
       if (p === this.shooter || p === this.gk || ids.has(p.id)) continue;
       const u = p.pos.x * plan.D;
-      const zc = plan.zS + ((plan.zF - plan.zS) * (u - plan.uS)) / Math.max(1, plan.uF - plan.uS);
+      const zc = legendRunLineZ(plan, u);
       if (u < plan.uS - 6 || u > plan.uF + 3 || Math.abs(p.pos.z - zc) > 7.5) continue;
       const v = map?.get(p.id);
       if (v?.root?.visible) {
@@ -1121,6 +1243,10 @@ export class SuperShot {
   _rajdStep() {
     const plan = this._rajdPlan;
     const t = this.t;
+    if (this._kuba && plan.foul && t >= plan.foul.t - KUBA_FOUL.LEAD) {
+      this._kubaFoulStart(); // the slide on its way: the foul's own film
+      return;
+    }
     if (t >= plan.strikeAt) {
       this._rajdStrike();
       return;
@@ -1152,11 +1278,12 @@ export class SuperShot {
     this._rajdPlace();
   }
 
-  _rajdPlace() {
+  _rajdPlace(t = this.t) {
     const plan = this._rajdPlan;
     const s = this.shooter;
     const b = this.engine.ball;
-    const fr = legendRunFrame(plan, this.t);
+    const fr = legendRunFrame(plan, t);
+    if (this._kuba && plan.foul) this._placeKubaFouler(t - plan.foul.t);
     this._rajdFrame = fr;
     s.pos.x = fr.shooter.x;
     s.pos.z = fr.shooter.z;
@@ -1239,6 +1366,9 @@ export class SuperShot {
     this.world.hideReferee = false;
     for (const p of this._rajdDefs || []) p.scripted = false;
     this._rajdDefs = null;
+    const k = this._kuba;
+    if (k?.fouler) k.fouler.scripted = false;
+    if (k?.fv && k.fv.poseOverride === k.foulerPose) k.fv.poseOverride = null;
   }
 
   /** The freeze-frame from three cameras: every cut re-fires the strike's rings / flash / bang. */
@@ -1525,7 +1655,11 @@ export class SuperShot {
     let pitch = 0;
     let roll = 0;
     let lift = 0;
-    if (ph === 'aim') {
+    if (ph === 'kfoul') {
+      this._poseKubaFall(v);
+      return;
+    }
+    if (ph === 'aim' || ph === 'kset') {
       const k = smooth(0, 0.7, t);
       legR = 0.35 * k;
       armL = -0.45 * k;
@@ -1600,9 +1734,9 @@ export class SuperShot {
   }
 
   /** The run: the full Klocuch pose (knees, elbows), the facing exact (the ruletka turns him right round). */
-  _poseRajdShooter(v) {
+  _poseRajdShooter(v, t = this.t) {
     const s = this.shooter;
-    applyRajdPose(v, legendRunLimbs(this._rajdPlan, this.t, this.fx.time));
+    applyRajdPose(v, legendRunLimbs(this._rajdPlan, t, this.fx.time));
     v.curYaw = s.yaw;
     v.yawGroup.rotation.y = s.yaw;
     v.root.position.set(s.pos.x, s.airY || 0, s.pos.z);
@@ -1742,10 +1876,26 @@ export class SuperShot {
         ts = T.WINDUP_TIME_SCALE;
         this._legendStep();
         break;
-      case 'fkrun':
-        e.input.consumeActions();
+      case 'fkrun': {
+        const acts = e.input.consumeActions();
+        if (this._kuba?.qte) this._kubaQte(acts); // Kuba's one press (the ring)
         ts = fkStep(this);
-        if (this.phase === 'strike') ts = T.WINDUP_TIME_SCALE;
+        if (this.phase === 'strike') {
+          ts = T.WINDUP_TIME_SCALE;
+          if (this._kuba?.qte && !this._kuba.qte.grade) this._kubaResolve(null); // no press: late
+        }
+        break;
+      }
+      case 'kfoul':
+        e.input.consumeActions();
+        ts = T.WINDUP_TIME_SCALE;
+        this._kubaFoulStep();
+        break;
+      case 'kset':
+        this._holdBall();
+        e.input.consumeActions();
+        ts = T.WINDUP_TIME_SCALE;
+        if (this.t >= KUBA_FK.SET_SEC) this._kubaFire();
         break;
       case 'rajd':
         e.input.consumeActions();
@@ -1874,16 +2024,24 @@ export class SuperShot {
 
     // the run's defenders / legs (they lie there through the shot; reattach() at the hand-back)
     if (this._dragonOn && !paused) legendDragonFor(this.world)?.update(d, this.t);
-    if (this.rajdFx.active && !paused) this.rajdFx.update(this.phase === 'rajd' ? this.t : this.rajdFx.t + d, d);
+    if (this.rajdFx.active && !paused) {
+      // (the foul's film before the contact: the run's own clock)
+      const kf = this.phase === 'kfoul' && this._kuba?.fc < 0 ? this._rajdPlan.foul.t + this._kuba.fc : null;
+      this.rajdFx.update(this.phase === 'rajd' ? this.t : kf ?? this.rajdFx.t + d, d);
+    }
     this._updateCamera(d);
     if (this.phase === 'juggle') this._atomRingHud();
+    if (this.phase === 'fkrun' && this._kuba?.qte) this._kubaRingHud();
     let fxScale = this.phase === 'freeze' ? (this.legend ? LT.FX_SCALE : 0.08) : this.phase === 'legend' ? 0.6 : Math.max(this.timeScale, 0.05);
     if (this.phase === 'rajd') fxScale = this._rajdRate;
+    if (this.phase === 'kfoul') fxScale = this._kuba?.rate ?? 0.5;
     this.fx.update(d, paused ? 0 : d * fxScale, this._ballPos());
     this.sfx.update(d);
   }
 
   _idleUpdate(state, d) {
+    this._kubaStep(state);
+    if (this.phase !== 'idle') return; // Kuba started (his first frame comes from preUpdate)
     this._trackPossession(state);
     this._lastCtrl = this.engine.controlledId;
     const ready = this._ready(state);
@@ -2180,7 +2338,18 @@ export class SuperShot {
     this._rajdRelease();
     this._rajdPlan = null;
     // the kickoff after the goal and its celebration (or a shot cut short): Kmiecik goes, the man he was is back
-    if (this._legendMorph) this._legendMorph.revert();
+    // (Kuba's goal with the replay on: he stays Kuba through it, _kubaStep reverts him at the kickoff)
+    const kf = this._kuba;
+    if (kf?.fouler) kf.fouler.scripted = false;
+    if (kf?.fv && kf.fv.poseOverride === kf.foulerPose) kf.fv.poseOverride = null;
+    if (this._legendMorph) {
+      if (this._kubaKeep) this._kubaHeld = this._legendMorph;
+      else this._legendMorph.revert();
+    }
+    this._kubaKeep = false;
+    this._kuba = null;
+    this.fkBallInFrame = false;
+    this._kubaFr = null;
     this._legendMorph = null;
     if (this._dragonOn) legendDragonFor(this.world)?.stop(true); // (cut short mid-roar)
     this._dragonOn = false;
@@ -2251,6 +2420,27 @@ export class SuperShot {
 
     if (this._fk && fkCamera(this, pos, look)) {
       // superFreeKick.js placed the camera (the run-up, the wall)
+    } else if (ph === 'kfoul') {
+      // Kuba brought down (kubaRun.js): low, side-on, from the touchline side
+      const c = kubaFoulCamera(this._rajdPlan, this._kuba.fc, this._kubaFr, { pos, look });
+      fx.setCamera(pos, look, c.fov, c.roll);
+      pf?.setFocus(this.shooterVisual?.root || look, 0.6);
+    } else if (ph === 'kset') {
+      // past him at the ball, the wall and the goal beyond, a slow push-in
+      const sp = this._fk?.spot || s.pos;
+      const gx = GX - sp.x;
+      const gz = tz * 0.5 - sp.z;
+      const gl = Math.hypot(gx, gz) || 1;
+      const ux = gx / gl;
+      const uz = gz / gl;
+      const k = easeInOut(clamp(this.t / KUBA_FK.SET_SEC, 0, 1));
+      const back = lerp(7.8, 5.4, k);
+      // a step to the side of the match camera (never across the wall's line from it)
+      const side = (L.x * -uz + L.z * ux >= 0 ? 1 : -1) * 2.2;
+      pos.set(sp.x - ux * back - uz * side, lerp(3.3, 2.4, k), sp.z - uz * back + ux * side);
+      look.set(sp.x + ux * 11, 1.25, sp.z + uz * 11);
+      fx.setCamera(pos, look, lerp(50, 43, k), 0);
+      pf?.setFocus(this.shooterVisual?.root || look, 0.5);
     } else if (ph === 'rajd') {
       const plan = this._rajdPlan;
       const c = legendRunCamera(plan, this.t, this._rajdFrame || legendRunFrame(plan, this.t), L, { pos, look });
@@ -2361,6 +2551,469 @@ export class SuperShot {
       this._focus.set(GX + 0.6 * dir, 1.2, tz * 0.6);
       pf?.setFocus(this._focus, 0.4);
     }
+  }
+
+  // ===========================================================================
+  // KUBA (game/kubaRun.js)
+  // ===========================================================================
+  /** Their goal that puts us three behind in the 2nd half arms him (once a match). */
+  _kubaEvent(evt) {
+    if (evt?.type !== 'goal' || this.team !== 'red' || this._kubaUsed || this._kubaArmed) return;
+    const e = this.engine;
+    if (evt.team !== this.opp || (e.half || 1) !== 2 || e.localVersus || e.mayhem) return;
+    const sc = evt.score || e.score || {};
+    if ((sc[this.opp] ?? 0) - (sc[this.team] ?? 0) !== 3) return;
+    this._kubaArmed = true;
+    legendDragonFor(this.world)?.preload(this.sfx); // the roar at our kickoff: in by then
+  }
+
+  /**
+   * Idle frames: our kickoff while armed -> watch the kickoff pass; the first touch of the man it goes to
+   * starts him. Theirs first (an interception), or nobody's in 6 s: wait for our next kickoff.
+   */
+  _kubaStep(state) {
+    const e = this.engine;
+    if (this._kubaHeld && e.phase !== 'goal') {
+      this._kubaHeld.revert(); // the replay is over: the man he was is back for the kickoff
+      this._kubaHeld = null;
+    }
+    if (!this._kubaArmed) return;
+    if (((e.half || 1) !== 2 && !this._kubaAnyHalf) || e.localVersus || e.mayhem) {
+      this._kubaWatch = null;
+      if ((e.half || 1) > 2 || e.phase === 'fulltime') this._kubaArmed = false;
+      return;
+    }
+    if (e.phase === 'kickoff') {
+      this._kubaWatch = e.kickoffTeam === this.team ? { passer: null, t: 0 } : null;
+      return;
+    }
+    const w = this._kubaWatch;
+    if (!w) return;
+    if (e.phase !== 'playing' || state?.phase !== 'playing') {
+      this._kubaWatch = null;
+      return;
+    }
+    const b = e.ball;
+    if (!w.passer) w.passer = b.lastTouchPlayerId || b.ownerId || 'none';
+    w.t += this._realDt || 1 / 60;
+    if (w.t > 6) {
+      this._kubaWatch = null;
+      return;
+    }
+    if (!b.ownerId) return;
+    const p = e.players.find((x) => x.id === b.ownerId);
+    if (!p) return;
+    if (p.id === w.passer) return; // still on it (the kickoff pass's wind-up)
+    if (p.team !== this.team || p.isGK) {
+      this._kubaWatch = null; // theirs first: our next kickoff
+      return;
+    }
+    if (this.kubaBusy?.() || e.userControlLock) return; // another film on: the next frame
+    this._kubaWatch = null;
+    this._kubaStart(p);
+  }
+
+  /** He turns into Kuba (the dragon first), then the run (the RAJD on Kuba's layout). False if it cannot go. */
+  _kubaStart(p) {
+    const e = this.engine;
+    const w = this.world;
+    if (this.phase !== 'idle') return false;
+    const v = w.playerById?.get(p.id) || null;
+    const gk = e.players.find((q) => q.isGK && q.team === this.opp);
+    if (!gk || !v?.figure || isLegendVisual(v)) return false;
+    const D = attackDir(this.team);
+    const lay = kubaRunLayout({ p0: p.pos, D, opponents: rajdOpponents(e.players, this.team), seed: Math.floor(Math.random() * 1e9) });
+    if (!lay) return false;
+    this._kubaArmed = false;
+    this._kubaAnyHalf = false;
+    this._kubaWatch = null;
+    this._kubaUsed = true;
+    this._dir = D;
+    this.hud.theme?.(null);
+    this.fx.setTheme?.('red');
+    this.shooter = p;
+    this.gk = gk;
+    this.t = 0;
+    this.contacted = false;
+    this.goalSeen = false;
+    this.deferred = null;
+    this.plan = null;
+    this.knock = null;
+    this._var = null;
+    this._choice = null;
+    this.releasedHold = false;
+    this._releaseHandled = false;
+    this._fxLinger = 0;
+    this._atomOut = null;
+    this._atomGrade = null;
+    this._atomEnd = null;
+    this._woodHit = false;
+    this._rajdJudge = null;
+    this._rajdFinale = null;
+    this._risk = null;
+    this._riskOdds = null;
+    this._sway = null;
+    this.qteHud?.reset();
+    this.hud.setChoices?.(null);
+
+    e.userControlLock = true;
+    p.vel.x = 0;
+    p.vel.z = 0;
+    p.speed = 0;
+    p.animState = 'idle';
+    p.kickTimer = 0;
+    p.stealImmuneTimer = 9;
+    p.yaw = yawFromDir(this.GX - p.pos.x, -p.pos.z, p.yaw);
+
+    const plan = legendRunPlan(lay);
+    this._rajdPlan = plan;
+    this.target = kubaAim(plan.foul.z);
+    this.aim = { ...this.target };
+    this._kuba = {
+      foulerId: plan.foul.id,
+      fouler: null,
+      fv: null,
+      foulerPose: null,
+      fc: null,
+      ffc: null,
+      rate: 1,
+      hit: false,
+      whistle: false,
+      banner: false,
+      qte: null,
+      forced: null,
+    };
+
+    // the camera: from the match camera (the dragon cuts away at once)
+    const cc = w.cameraController;
+    this.camStart = { pos: cc.camera.position.clone(), look: cc.currentLook.clone(), fov: cc.camera.fov };
+    this.fx.setCamera(this.camStart.pos, this.camStart.look, this.camStart.fov, 0);
+    this.fx.update(0, 0, null);
+    cc.setCinematic(this.fx.pose);
+    this.camSide = this._cameraSide(p);
+    w.postfx?.setCinematic(0.9);
+    this.hud.cine(true);
+    this.sfx.enter();
+    this.sfx.setMuffle(0.55, 0.2);
+
+    this.shooterVisual = v;
+    v.poseOverride = (vv) => this._poseShooter(vv);
+    this.gkVisual = w.playerById?.get(gk.id) || null;
+    this._prepKeeper();
+
+    this.legend = true;
+    this.legendKind = 'rajd';
+    this.variant = 'rajd';
+    this._legendStart();
+    if (!this._dragonOn) this.sfx.chargeUp(LT.SWAP_AT);
+    w.postfx?.setGrade({ saturation: 0.55, tint: [1.12, 0.9, 0.94] }, { rate: 4 });
+    w.triggerCrowdExcitement?.(0.9);
+    e.rumble?.({ duration: 600, strong: 0.3, weak: 0.6 });
+    e.input.consumeActions();
+    return true;
+  }
+
+  /** The fouler at foul clock fc (during the run he waits by their box). */
+  _placeKubaFouler(fc) {
+    const k = this._kuba;
+    const f = k?.fouler;
+    if (!f) return;
+    const fr = kubaFoulerFrame(this._rajdPlan, fc);
+    f.pos.x = fr.x;
+    f.pos.z = fr.z;
+    f.vel.x = 0;
+    f.vel.z = 0;
+    f.speed = 0;
+    f.yaw = yawFromDir(fr.face.x, fr.face.z, f.yaw);
+    k.ffc = fc;
+  }
+
+  /** The slide is on its way: the foul's own film (slow motion round the contact). */
+  _kubaFoulStart() {
+    const k = this._kuba;
+    const plan = this._rajdPlan;
+    this.phase = 'kfoul';
+    this.t = 0;
+    k.fc = -KUBA_FOUL.LEAD;
+    k.rate = kubaFoulRate(k.fc);
+    this.hud.title(false);
+    this.rajdFx.unocclude();
+    this.world.postfx?.pulse('cut', 0.6);
+    this.sfx.whoosh(0.9, { from: 300, to: 1800, vol: 0.16 });
+    this._kubaFoulPlace();
+    // anyone between that camera and the two of them steps out (not the fouler)
+    kubaFoulCamera(plan, k.fc, this._kubaFr, { pos: this._camPos, look: this._camLook });
+    this._hideFromCamera(this._camPos, this._camLook);
+    if (k.fv && this._hidden?.includes(k.fv)) {
+      k.fv.root.visible = true;
+      this._hidden = this._hidden.filter((x) => x !== k.fv);
+    }
+  }
+
+  /** Everybody where the foul clock says: before the contact the run's own frame, after it the tumble. */
+  _kubaFoulPlace() {
+    const k = this._kuba;
+    const plan = this._rajdPlan;
+    const s = this.shooter;
+    const b = this.engine.ball;
+    if (k.fc < 0) {
+      this._rajdPlace(plan.foul.t + k.fc);
+      this._kubaFr = this._rajdFrame;
+      return;
+    }
+    const fr = kubaFoulFrame(plan, k.fc);
+    this._kubaFr = fr;
+    s.pos.x = fr.shooter.x;
+    s.pos.z = fr.shooter.z;
+    s.airY = fr.shooter.airY;
+    s.yaw = yawFromDir(fr.shooter.face.x, fr.shooter.face.z, s.yaw);
+    s.vel.x = 0;
+    s.vel.z = 0;
+    s.speed = 0;
+    s.stealImmuneTimer = 9;
+    this._placeKubaFouler(k.fc);
+    const rd = Math.max(this._realDt || 1 / 60, 1 / 240);
+    const last = this._rajdLast;
+    if (last) {
+      b.vel.x = (fr.ball.x - last.x) / rd;
+      b.vel.y = 0;
+      b.vel.z = (fr.ball.z - last.z) / rd;
+    }
+    this._rajdLast = { x: fr.ball.x, y: fr.ball.y, z: fr.ball.z };
+    b.pos.x = fr.ball.x;
+    b.pos.y = fr.ball.y;
+    b.pos.z = fr.ball.z;
+    b.ownerId = null;
+  }
+
+  /** One real frame of the foul: the contact, the whistle, "Faul!", then the cut to the free kick. */
+  _kubaFoulStep() {
+    const k = this._kuba;
+    const e = this.engine;
+    const s = this.shooter;
+    k.rate = kubaFoulRate(k.fc);
+    k.fc += (this._realDt || 1 / 60) * k.rate;
+    this._kubaFoulPlace();
+    if (!k.hit && k.fc >= 0) {
+      k.hit = true;
+      const at = this._ball.set(s.pos.x, 0.06, s.pos.z);
+      this.fx.ring(at, this._v2.set(0, 1, 0), { from: 0.3, to: 4.2, dur: 0.6, color: LEGEND_WHITE });
+      this.fx.shake(0.55);
+      this.hud.flash(0.45);
+      this.world.postfx?.pulse('hit', 1.3);
+      this.sfx.crunch();
+      this.matchAudio?.playOoh?.();
+      this.world.triggerCrowdExcitement?.(1.0);
+      e.rumble?.({ duration: 420, strong: 0.9, weak: 0.7 });
+    }
+    if (!k.whistle && k.fc >= KUBA_FOUL.WHISTLE_AT) {
+      k.whistle = true;
+      this.matchAudio?.playWhistle?.('short');
+    }
+    if (!k.banner && k.fc >= KUBA_FOUL.BANNER_AT) {
+      k.banner = true;
+      this.qteHud?.banner(t('Faul!'), 'red');
+    }
+    if (k.fc >= KUBA_FOUL.END_AT) this._kubaFreeKick();
+  }
+
+  /** The free kick from the spot of the foul, set up at once (a cut), then superFreeKick.js has it. */
+  _kubaFreeKick() {
+    const e = this.engine;
+    const k = this._kuba;
+    const plan = this._rajdPlan;
+    const s = this.shooter;
+    const spot = { x: plan.D * plan.foul.u, z: plan.foul.z };
+    this.qteHud?.banner('');
+    // the film's people are players again: the run's legs back on, the defenders and the fouler unscripted
+    this.rajdFx.clear();
+    this._rajdRelease();
+    this._showOccluders();
+    if (k.fv) k.fv.root.visible = true;
+    this._rajdPlan = null;
+    s.airY = 0;
+    e.ball.superShot = false;
+    e._setupSetPiece?.({ type: 'free_kick', team: this.team, pos: spot, takerId: s.id, foul: { foulerId: k.foulerId, victimId: s.id } });
+    const sp = e.setPiece;
+    if (!sp || sp.type !== 'free_kick' || sp.takerId !== s.id) {
+      this.cancel(); // (not a direct one after all: the engine's own free kick goes on)
+      return;
+    }
+    // everybody already where the free kick wants them (setPieces.js would walk them over: seconds)
+    sp.stage = 'placed';
+    sp.elapsed = Math.max(sp.elapsed || 0, sp.outRoll || 0);
+    const rest = sp.restPos;
+    for (const p of e.players) {
+      const at = p.id === sp.takerId ? sp.takerSpot : sp.spots?.get?.(p.id);
+      if (!at) continue;
+      p.pos.x = at.x;
+      p.pos.z = at.z;
+      p.vel.x = 0;
+      p.vel.z = 0;
+      p.speed = 0;
+      p.airY = 0;
+      p.yaw = yawFromDir(rest.x - p.pos.x, rest.z - p.pos.z, p.yaw);
+      const pv = this.world.playerById?.get(p.id);
+      if (pv) {
+        pv.hasSynced = false; // (a snap, not a glide in slow motion)
+        // out of the film's poses at once (the animator would ease them out in slow motion: lying for seconds)
+        if (pv.poseOverride && pv !== this.shooterVisual && !pv.poseOverride._ssChained) pv.poseOverride = null;
+        applyRajdPose(pv, kubaNeutralPose());
+      }
+    }
+    sp.react?.clear?.();
+    e.ball.pos.x = rest.x;
+    e.ball.pos.y = BALL_RADIUS;
+    e.ball.pos.z = rest.z;
+    e.ball.vel.x = 0;
+    e.ball.vel.y = 0;
+    e.ball.vel.z = 0;
+    if (!fkEngageScripted(this, sp)) {
+      this.cancel();
+      return;
+    }
+    this.phase = 'kset';
+    this.t = 0;
+    this.aim = kubaAim(spot.z);
+    this.target = { ...this.aim };
+    s.yaw = yawFromDir(this.GX - s.pos.x, this.target.z - s.pos.z, s.yaw);
+    if (this.shooterVisual) this.shooterVisual.curYaw = s.yaw;
+    this.camSide = this._cameraSide(s);
+    this._prepKeeper();
+    this.world.postfx?.pulse('cut', 0.9);
+    this.hud.flash(0.7);
+    this.hud.theme?.({ word: KUBA.fk, sub: KUBA.name });
+    this.hud.title(true, t('Przez mur, bramkarza i siatkę!'));
+    this.matchAudio?.playCheer?.();
+    this.world.triggerCrowdExcitement?.(1.0);
+    this.sfx.setHeartbeat(true);
+    this.sfx.setMuffle(0.8, 0.2);
+  }
+
+  /** The free kick goes: the super free kick's run-up (its outcome is the ring's: _kubaResolve). */
+  _kubaFire() {
+    const k = this._kuba;
+    k.forced = ['goal', 'save', 'post'].includes(this._forcedRisk) ? this._forcedRisk : null;
+    const keep = this._forcedRisk;
+    this._forcedRisk = 'goal'; // the run-up and the strike lined up on the top corner (the ring may change it)
+    this._fire();
+    this._forcedRisk = keep;
+    k.qte = { shown: false, grade: null, out: null, autoFired: false, ring: null };
+    this.fkBallInFrame = true; // the run-up's camera keeps the ball (the ring) in the frame
+    this.hud.theme?.({ word: KUBA.fk, sub: KUBA.name });
+    this.hud.title(false);
+  }
+
+  /** Kuba's run-up clock (superFreeKick.js fkStep / fkPose / fkCamera): it slows towards the ball for the ring. */
+  fkRunTime() {
+    return this._kuba?.qte && this.phase === 'fkrun' ? kubaRunClock(this.t) : this.t;
+  }
+
+  /** Run-up s per real s now (his strides slow down with it). */
+  fkRunRate() {
+    if (!(this._kuba?.qte && this.phase === 'fkrun')) return 1;
+    return (kubaRunClock(this.t + 0.002) - kubaRunClock(this.t)) / 0.002;
+  }
+
+  /** The run-up's length in real s (its charge-up sound); null = the free kick's own. */
+  fkRunLen() {
+    return this._kuba ? KUBA_STRIKE : null;
+  }
+
+  /** The ring over the ball during the run-up: the press (or the auto-press of ?debug=1). */
+  _kubaQte(acts) {
+    const q = this._kuba.qte;
+    if (q.grade) return;
+    const e = this.engine;
+    const rt = this.t;
+    if (!q.shown && rt >= KUBA_OPEN) {
+      q.shown = true;
+      const info = e.getGamepadInfo?.();
+      this.qteHud?.showRing(e.input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation), { tag: KUBA.fk });
+      this.sfx.setMuffle?.(0.85, 0.08);
+      e.rumble?.({ duration: 140, strong: 0.2, weak: 0.45 });
+    }
+    if (!q.shown) return;
+    q.ring = kubaRing(rt);
+    let pressed = Boolean(acts?.shootPressed) && rt >= KUBA_OPEN + KUBA_FK.ARM;
+    if (this._autoKuba != null && !q.autoFired && rt >= KUBA_SWEET + this._autoKuba) {
+      q.autoFired = true;
+      pressed = true;
+    }
+    if (pressed) this._kubaResolve(rt - KUBA_SWEET);
+  }
+
+  /** The press decides: the perfect shot (the goal) or the keeper / the post. err null = no press. */
+  _kubaResolve(err) {
+    const k = this._kuba;
+    const q = k.qte;
+    q.grade = kubaGrade(err);
+    const out = k.forced || kubaOutcome(q.grade);
+    q.out = out;
+    this._atomOut = out;
+    this._risk = out;
+    if (out === 'post') this.target = woodworkTarget('post', this.target);
+    if (out !== 'goal' && this._fk?.headSet) {
+      this._forcedHead = null;
+      this._fk.headSet = false;
+    }
+    this.qteHud?.hideRing();
+    this.qteHud?.grade(q.grade);
+    this.sfx.setHeartbeat(false);
+    this.sfx.setMuffle?.(0.4, 0.06);
+    if (out === 'goal') {
+      this.hud.flash(0.35);
+      this.engine.rumble?.({ duration: 200, strong: 0.5, weak: 0.8 });
+    }
+  }
+
+  /** The ring over the ball (screen px) while it waits for the press. */
+  _kubaRingHud() {
+    const q = this._kuba?.qte;
+    const hud = this.qteHud;
+    const cam = this.world.cameraController?.camera;
+    if (!q?.shown || q.grade || !hud || !cam) return;
+    const b = this.engine.ball.pos;
+    const p = this._v.set(b.x, Math.max(BALL_RADIUS, b.y), b.z).project(cam);
+    const rect = this.world.renderer?.domElement?.getBoundingClientRect?.();
+    const W = rect?.width || window.innerWidth;
+    const H = rect?.height || window.innerHeight;
+    const x = (rect?.left || 0) + ((p.x + 1) / 2) * W;
+    const y = (rect?.top || 0) + ((1 - p.y) / 2) * H;
+    const r = q.ring;
+    const info = this.engine.getGamepadInfo?.();
+    hud.setDevice(this.engine.input.lastInputSource || 'keyboard', Boolean(info?.isPlayStation));
+    hud.updateRing(clamp(x, 70, W - 70), clamp(y, 120, H - 110), r?.k ?? 1, Boolean(r?.hot));
+  }
+
+  /** Kuba through the foul: the run's last strides, then the legs taken, the flight, the turf. */
+  _poseKubaFall(v) {
+    const k = this._kuba;
+    const plan = this._rajdPlan;
+    const s = this.shooter;
+    if (!k || !plan) return;
+    if (k.fc < 0) {
+      this._poseRajdShooter(v, plan.foul.t + k.fc);
+      return;
+    }
+    applyRajdPose(v, kubaFallLimbs(plan, k.fc, this.fx.time));
+    v.curYaw = s.yaw;
+    v.yawGroup.rotation.y = s.yaw;
+    v.root.position.set(s.pos.x, s.airY || 0, s.pos.z);
+    if (v.controlRingGroup) v.controlRingGroup.visible = false;
+    if (v.nametagSprite) v.nametagSprite.visible = false;
+  }
+
+  /** The fouler: set, the slide, down, the arm up (kubaRun.js). */
+  _poseKubaFouler(v) {
+    const k = this._kuba;
+    const f = k?.fouler;
+    if (!f) return;
+    applyRajdPose(v, kubaFoulerLimbs(k.ffc ?? -9, this.fx.time));
+    v.curYaw = f.yaw;
+    v.yawGroup.rotation.y = f.yaw;
+    v.root.position.set(f.pos.x, 0, f.pos.z);
+    if (v.controlRingGroup) v.controlRingGroup.visible = false;
   }
 
   dispose() {

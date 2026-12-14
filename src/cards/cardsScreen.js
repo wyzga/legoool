@@ -23,7 +23,7 @@ export const CROWN_SVG =
 const SECTIONS = [
   { rarity: 'base', title: () => t('Kadra Wisły'), note: () => t('Gol tym zawodnikiem w meczu') },
   { rarity: 'golden', title: () => t('Golden'), note: () => t('Gol z konkretnym rywalem') },
-  { rarity: 'silver', title: () => t('Silver · Legenda'), note: () => t('Gol Kazimierza Kmiecika') },
+  { rarity: 'silver', title: () => t('Silver · Legenda'), note: () => t('Gol Kazimierza Kmiecika albo Kuby Błaszczykowskiego') },
 ];
 
 export class CardsScreen {

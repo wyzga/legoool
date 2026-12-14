@@ -3,6 +3,8 @@
 // 10 KMIECIK behind a golden scan line (wipe(k)), then swap(): the 1970s mop (long, straight, brown, a
 // fringe swept to one side), the face, fair skin, the nametag. Works on both kinds of kit: the baked prints (the old name / number painted over in the
 // jersey colour, the sponsor kept) and the Twierdza procedural kits (fortress/kitTextures.js redraws it).
+// The same change can turn him into another star (LEGEND_STARS: startLegendMorph(visual, factory, 'kuba') makes him
+// Jakub Błaszczykowski, 16 BŁASZCZYKOWSKI on the back).
 import * as THREE from 'three';
 import { restyleKlocuchHair } from './klocuchFigure.js';
 import { createNametagSprite } from './playerMesh.js';
@@ -20,6 +22,26 @@ export const LEGEND_LOOK = Object.freeze({
   expr: 'confident_neutral',
 });
 
+// GWIAZDA (Jakub "Kuba" Błaszczykowski, 16): short dark-blond hair with a quiff swept up to one side, a short
+// trimmed beard a shade darker, stern brows and a tight, unsmiling mouth.
+export const KUBA_LOOK = Object.freeze({
+  hairStyle: 'short_quiff',
+  hairHex: '#86653F',
+  browHex: '#5E4429',
+  browStyle: 'stern',
+  beard: 'short_beard',
+  beardHex: '#735234',
+  skin: 'light_nougat',
+  skinHex: '#F2C89E',
+  expr: 'focused',
+});
+
+/** Who a player can turn into: the back print, the HUD's name and the look. */
+export const LEGEND_STARS = Object.freeze({
+  kmiecik: Object.freeze({ surname: LEGEND.surname, num: LEGEND.num, display: 'K. Kmiecik', look: LEGEND_LOOK }),
+  kuba: Object.freeze({ surname: 'BŁASZCZYKOWSKI', num: '16', display: 'J. Błaszczykowski', look: KUBA_LOOK }),
+});
+
 const GOLD = '#ffd76a';
 
 /** Has this minifig already become the legend? */
@@ -31,21 +53,25 @@ export function isLegendVisual(v) {
  * Start the change on `visual` (a LegoPlayerVisual from PlayerMeshFactory; needs visual.figure).
  * Returns the morph: wipe(k) 0..1, swap(), finish() (both at once), or null when it cannot be done.
  */
-export function startLegendMorph(visual, factory) {
+export function startLegendMorph(visual, factory, star = 'kmiecik') {
   const fig = visual?.figure;
   if (!fig?.parts?.mTorsoB) return null;
   if (visual._legend) return visual._legend;
-  const m = new LegendMorph(visual, factory);
+  const m = new LegendMorph(visual, factory, star);
   visual._legend = m;
   return m;
 }
 
 class LegendMorph {
-  constructor(visual, factory) {
+  constructor(visual, factory, star = 'kmiecik') {
     this.v = visual;
     this.factory = factory;
     this.fig = visual.figure;
-    this.pd = { ...(visual.playerData || {}), num: LEGEND.num, surname: LEGEND.surname };
+    this.starId = LEGEND_STARS[star] ? star : 'kmiecik';
+    this.star = LEGEND_STARS[this.starId];
+    // (Kmiecik keeps the texture key he always had)
+    this.texKey = this.starId === 'kmiecik' ? `legend_${visual.id}` : `legend_${this.starId}_${visual.id}`;
+    this.pd = { ...(visual.playerData || {}), num: this.star.num, surname: this.star.surname };
     this.swapped = false;
     this.k = -1;
     const parts = this.fig.parts;
@@ -70,12 +96,12 @@ class LegendMorph {
     this._skinTex = this._skinTextures(); // loads now: ready by the swap
   }
 
-  /** 10 KMIECIK on this kit's back, full size. */
+  /** The star's name and number (10 KMIECIK, 16 BŁASZCZYKOWSKI) on this kit's back, full size. */
   _finalBack(img, W, H) {
     const fig = this.fig;
     if (fig.kit) {
       // procedural kit: drawn from scratch with the new name / number
-      const t = getKitTextures(fig.kit, { ...this.pd, skin: LEGEND_LOOK.skin, texKey: `legend_${this.v.id}` });
+      const t = getKitTextures(fig.kit, { ...this.pd, skin: this.star.look.skin, texKey: this.texKey });
       this._procTex = t;
       return t.torsoBack.image;
     }
@@ -119,7 +145,7 @@ class LegendMorph {
     g.quadraticCurveTo(1160, 175, 1295, 305);
     g.stroke();
     g.globalAlpha = 1;
-    drawBackPrint(g, { surname: LEGEND.surname, num: LEGEND.num, ink: contrastInk(hex), polo: this.v.team === 'blue' && !fig.isGkKit });
+    drawBackPrint(g, { surname: this.star.surname, num: this.star.num, ink: contrastInk(hex), polo: this.v.team === 'blue' && !fig.isGkKit });
     g.restore();
     return cv;
   }
@@ -128,18 +154,18 @@ class LegendMorph {
   _skinTextures() {
     const pd = this.v.playerData || {};
     const key = pd.skin || 'light_nougat';
-    if (key === LEGEND_LOOK.skin) return null;
+    if (key === this.star.look.skin) return null;
     if (this._procTex) return { torsoFront: this._procTex.torsoFront, legsBack: this._procTex.legsBack };
     const parts = this.fig.parts;
     const swapUrl = (tex) => {
       const src = tex?.image?.currentSrc || tex?.image?.src;
       if (!src || !src.includes(`_${key}.`)) return null;
-      return this.factory?._loadTexture?.(src.replace(`_${key}.`, `_${LEGEND_LOOK.skin}.`), false) || null;
+      return this.factory?._loadTexture?.(src.replace(`_${key}.`, `_${this.star.look.skin}.`), false) || null;
     };
     return { torsoFront: swapUrl(parts.mTorsoF?.map), legsBack: swapUrl(parts.mLegsB?.map) };
   }
 
-  /** k 0..1: the golden scan line runs down his back, 10 KMIECIK above it. */
+  /** k 0..1: the golden scan line runs down his back, the star's print above it. */
   wipe(k) {
     const kk = Math.max(0, Math.min(1, k));
     if (kk === this.k) return;
@@ -182,7 +208,8 @@ class LegendMorph {
     const v = this.v;
     const fig = this.fig;
     const parts = fig.parts;
-    const look = { ...(v.playerData || {}), ...LEGEND_LOOK, num: LEGEND.num, surname: LEGEND.surname };
+    const L = this.star.look;
+    const look = { ...(v.playerData || {}), ...L, num: this.star.num, surname: this.star.surname };
     // what revert() puts back
     this._orig = {
       skinHex: parts.mSkin ? `#${parts.mSkin.color.getHexString()}` : null,
@@ -195,15 +222,15 @@ class LegendMorph {
     };
     // skin + prints that show it
     if (this._skinTex) {
-      parts.mSkin?.color.set(LEGEND_LOOK.skinHex);
+      parts.mSkin?.color.set(L.skinHex);
       if (this._skinTex.torsoFront && parts.mTorsoF?.map) parts.mTorsoF.map = this._skinTex.torsoFront;
       if (this._skinTex.legsBack && parts.mLegsB?.map) parts.mLegsB.map = this._skinTex.legsBack;
     }
     // hair (rebuilds the skinned meshes: the skin colour too)
-    restyleKlocuchHair(fig.root, fig.head, fig.dims, LEGEND_LOOK.hairStyle, LEGEND_LOOK.hairHex);
+    restyleKlocuchHair(fig.root, fig.head, fig.dims, L.hairStyle, L.hairHex);
     // face
     if (this.factory?._createFaceController && parts.mFace) {
-      const fc = this.factory._createFaceController({ ...look, texKey: `legend_${v.id}` }, v.id);
+      const fc = this.factory._createFaceController({ ...look, texKey: this.texKey }, v.id);
       this._orig.face = v.faceController; // kept for revert()
       parts.mFace.map = fc.texture;
       v.faceController = fc;
@@ -211,10 +238,11 @@ class LegendMorph {
     }
     setNametag(v, look);
     v._legendOrig = v.playerData || null;
-    v.playerData = { ...(v.playerData || {}), ...LEGEND_LOOK, num: LEGEND.num, surname: LEGEND.surname, display: 'K. Kmiecik', legend: true };
+    // legend: Kmiecik's card (cards/catalog.js); star: who he became
+    v.playerData = { ...(v.playerData || {}), ...L, num: this.star.num, surname: this.star.surname, display: this.star.display, legend: this.starId === 'kmiecik', star: this.starId };
     if (v.partColors) {
-      v.partColors.hair = LEGEND_LOOK.hairHex;
-      v.partColors.skin = LEGEND_LOOK.skinHex;
+      v.partColors.hair = L.hairHex;
+      v.partColors.skin = L.skinHex;
     }
   }
 

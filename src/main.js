@@ -2199,6 +2199,9 @@ async function bootstrap() {
     attachStoppageBoard({ world });
 
     superShot = new SuperShot({ engine, world, audio, onToast: (text, ms) => matchHud?.showToast(text, ms) });
+    // KUBA (game/kubaRun.js): his film waits while another one (or the replay / the celebration) is on
+    superShot.kubaBusy = () =>
+      Boolean(hyperShot?.active || rivalShot?.active || superTackle?.active || foulCam?.active || smoczyca?.active || replay?.active || celebrations?.getStatus?.()?.active || duels?.active || scuffle?.active || varReview?.active);
     hyperShot = new HyperShot({
       engine,
       world,

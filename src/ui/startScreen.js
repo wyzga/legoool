@@ -1081,7 +1081,7 @@ export class StartScreen {
       const packs = cardProgress.packCount;
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-gold">${t('Kolekcja {n}/{total}', { n: cardProgress.ownedCount, total: cardProgress.total })}</span>${
         packs ? `<span class="sm-focus-chip is-gold-new">${t('Paczki do otwarcia: {n}', { n: packs })}</span>` : ''
-      }<span class="sm-focus-note">${t('Golden: Duda, Carbó, Uryga · Silver: Kmiecik')}</span></div>`;
+      }<span class="sm-focus-note">${t('Golden: Duda, Carbó, Uryga · Silver: Kmiecik, Błaszczykowski')}</span></div>`;
     } else if (item.id === 'rules') {
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip">${t('Przepisy')}</span><span class="sm-focus-chip is-live">${t('Super Moce')}</span><span class="sm-focus-chip">${t('Twierdza')}</span></div>`;
     } else if (item.id === 'controls') {

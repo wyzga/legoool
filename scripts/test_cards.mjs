@@ -27,7 +27,7 @@ const roster = JSON.parse(readFileSync(new URL('../public/assets/roster.json', i
 const bySlug = new Map(roster.map((p) => [p.slug, p]));
 
 // ---- the set: every man of the game's squad has his card and its pictures ----
-ok(CARDS.length === 32, `32 cards (28 + G2-G4 + S1), got ${CARDS.length}`);
+ok(CARDS.length === 33, `33 cards (28 + G2-G4 + S1 + S8), got ${CARDS.length}`);
 for (const p of roster) ok(CARDS.some((c) => c.rarity === 'base' && c.slug === p.slug), `a base card for ${p.slug}`);
 for (const c of CARDS) {
   if (c.slug) ok(bySlug.has(c.slug), `${c.id}: roster slug ${c.slug}`);
@@ -69,6 +69,10 @@ ok(ids(cardsForGoal(goal('uryga'))) === 'alan-uryga', 'Uryga in a friendly: base
 const legend = { ...bySlug.get('duarte'), surname: 'KMIECIK', legend: true };
 ok(ids(cardsForGoal({ team: 'red', player: legend })) === 'silver-kazimierz-kmiecik', "Kmiecik's goal: S1 (not the man he was)");
 ok(ids(cardsForGoal({ team: 'red', player: { ...bySlug.get('duda'), legend: true } }, { clubId: 'medaliki' })) === 'silver-kazimierz-kmiecik', 'Kmiecik as Duda v Medaliki: S1 only');
+// Kuba Błaszczykowski (star: 'kuba'): S8, never S1 or the man he was
+const kuba = { ...bySlug.get('duda'), surname: 'BŁASZCZYKOWSKI', star: 'kuba', legend: false };
+ok(ids(cardsForGoal({ team: 'red', player: kuba }, { clubId: 'medaliki' })) === 'silver-jakub-blaszczykowski', "Kuba's goal (as Duda v Medaliki): S8 only");
+ok(ids(cardsForGoal({ team: 'blue', player: kuba })) === '', "Kuba for the other side: nothing");
 
 // ---- the store: sealed packs, then the album; nothing twice ----
 cardProgress.reset();
@@ -94,5 +98,6 @@ const fresh = await import(`../src/cards/cardProgress.js?again=${Date.now()}`);
 ok(fresh.cardProgress.ownedCount === 1 && fresh.cardProgress.isOwned('kacper-duda'), 'reload: unknown ids dropped');
 ok(fresh.cardProgress.packCount === 1 && fresh.cardProgress.nextPack().id === 'angel-rodado', 'reload: an owned card is no pack');
 ok(CARD_BY_ID.get('silver-kazimierz-kmiecik').no === 'S1', 'S1 is Kmiecik');
+ok(CARD_BY_ID.get('silver-jakub-blaszczykowski').no === 'S8', 'S8 is Błaszczykowski');
 
 console.log(`test_cards: ${checks} checks OK`);

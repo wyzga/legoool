@@ -145,11 +145,74 @@ export function legendRunLayout({ p0, D, aimZ = 0, opponents, seed = 1 }) {
   return { D, uS: +uS.toFixed(3), zS: +zS.toFixed(3), uF: +uF.toFixed(3), zF: +zF.toFixed(3), defs, seed };
 }
 
+// KUBA (game/kubaRun.js): the run down the RIGHT wing from the kickoff to the corner of their box, where the
+// last of them takes him down (the free kick). Distances up the pitch (u) from the halfway line.
+export const KUBA_RUN = Object.freeze({
+  MAX_DEF: 4, // beaten on the way (the fifth one fouls him)
+  WING_Z: 13.2, // the right wing (the attacker's right: world z = D · WING_Z)
+  OUT_LEN: 8.5, // m up the pitch over which he goes out to the wing
+  FOUL_OUT: 1.1, // the foul: this far outside the box line...
+  FOUL_Z: 10.4, // ...and this far across (the box's side line is at 9.5): the corner of the box
+  CUT_LEN: 6.5, // m over which he comes in off the wing towards it
+  BRAKE: 2.4, // the plan runs on this far past the foul (so he is at full tilt when he is hit)
+});
+
+/**
+ * Kuba's layout (the same shape as legendRunLayout, plus `flank` and `foul`): p0 = where he took the kickoff
+ * pass, D = attack direction, opponents from rajdOpponents(). The opponent nearest the corner of the box fouls
+ * him (foul.id); up to MAX_DEF of the others, the nearest to the halfway line first, are beaten on the way (one
+ * of them always with the przeskok: he jumps the slide). null with fewer than two opponents.
+ */
+export function kubaRunLayout({ p0, D, opponents, seed = 1 }) {
+  if (!opponents || opponents.length < 2) return null;
+  const K = KUBA_RUN;
+  const rnd = rng(seed);
+  const uFoul = HL - PITCH.PENALTY_DEPTH - K.FOUL_OUT;
+  const zF = D * K.FOUL_Z;
+  const zW = D * K.WING_Z;
+  const near = (o) => Math.hypot(D * o.x - uFoul, o.z - zF);
+  const fouler = opponents.slice().sort((a, b) => near(a) - near(b))[0];
+  const picked = opponents
+    .filter((o) => o.id !== fouler.id)
+    .sort((a, b) => D * a.x - D * b.x)
+    .slice(0, K.MAX_DEF);
+  const n = picked.length;
+  const need = RT.LEAD + (n - 1) * RT.GAP + RT.TAIL;
+  const uS = Math.min(D * p0.x, uFoul - need);
+  const zS = clamp(p0.z, -6, 6);
+  const kinds = RAJD.kinds.slice();
+  for (let i = kinds.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [kinds[i], kinds[j]] = [kinds[j], kinds[i]];
+  }
+  const use = kinds.slice(0, n);
+  if (!use.includes('slide')) use[Math.floor(rnd() * n)] = 'slide'; // he always jumps one
+  // on the wing: the first swerve goes infield, then they alternate
+  const s0 = -Math.sign(D) || -1;
+  const defs = picked.map((p, i) => {
+    const kind = use[i];
+    return { id: p.id, kind, side: i % 2 ? -s0 : s0, legs: LEGS[kind], leg: rnd() < 0.5 ? 'legL' : 'legR' };
+  });
+  for (const d of defs) d.dir = DIR_OF[d.kind] || (rnd() < 0.5 ? 'left' : 'right');
+  return {
+    D,
+    uS: +uS.toFixed(3),
+    zS: +zS.toFixed(3),
+    uF: +(uFoul + K.BRAKE).toFixed(3),
+    zF: +zF.toFixed(3),
+    defs,
+    seed,
+    flank: { zW: +zW.toFixed(3), outLen: K.OUT_LEN, uIn0: +(uFoul - K.CUT_LEN).toFixed(3), uIn1: +uFoul.toFixed(3) },
+    foul: { id: fouler.id, u: +uFoul.toFixed(3), z: +zF.toFixed(3) },
+  };
+}
+
 /** Expands a layout into the plan everything else reads (deterministic: the same on every machine). */
 export function legendRunPlan(lay) {
   const { D, uS, zS, uF, zF } = lay;
   const V = RT.V_RUN;
   const plan = { D, uS, zS, uF, zF, defs: [], tab: null, tauEnd: 0, runEnd: 0, windEnd: 0, strikeAt: 0, res: null };
+  plan.flank = lay.flank || null; // Kuba's wing route (baseZ)
   plan.defs = lay.defs.map((d, i) => {
     const u = uS + RT.LEAD + i * RT.GAP;
     return { ...d, dir: d.dir || 'up', i, u, z: 0, tau: (u - uS) / V + RT.GO_SEC / 2, t: 0, tPop: 0, tWord: 0, qOpen: 0, qClose: 0 };
@@ -183,6 +246,11 @@ export function legendRunPlan(lay) {
   shots.push({ kind: 'through', i: -1, t0: realAt(plan, last.tau + POP[last.kind] + 0.12) });
   shots.push({ kind: 'wind', i: -1, t0: plan.runEnd });
   plan.shots = shots;
+  if (lay.foul) {
+    // Kuba: the moment the slide takes his legs (at full tilt, before the plan's braking)
+    const tau = (lay.foul.u - uS) / V + RT.GO_SEC / 2;
+    plan.foul = { ...lay.foul, tau, t: realAt(plan, tau) };
+  }
   return plan;
 }
 
@@ -269,7 +337,18 @@ export function storyAt(plan, t) {
   return lerp(tab[i], tab[i + 1], x - i);
 }
 
+/** The run's line across the pitch at u (before the swerves). */
+export function legendRunLineZ(plan, u) {
+  return baseZ(plan, u);
+}
+
 function baseZ(plan, u) {
+  const f = plan.flank;
+  if (f) {
+    // Kuba: out to the wing, down it, then in towards the corner of the box
+    const out = smooth(plan.uS, plan.uS + f.outLen, u);
+    return lerp(lerp(plan.zS, f.zW, out), plan.zF, smooth(f.uIn0, f.uIn1, u));
+  }
   return lerp(plan.zS, plan.zF, clamp((u - plan.uS) / Math.max(1, plan.uF - plan.uS), 0, 1));
 }
 

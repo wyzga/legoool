@@ -8,9 +8,10 @@ export default {
   'Nowe: {n}': 'New: {n}',
   'Kolekcja {n}/{total}': 'Collection {n}/{total}',
   'Paczki do otwarcia: {n}': 'Packs to open: {n}',
-  'Golden: Duda, Carbó, Uryga · Silver: Kmiecik': 'Golden: Duda, Carbó, Uryga · Silver: Kmiecik',
+  'Golden: Duda, Carbó, Uryga · Silver: Kmiecik, Błaszczykowski': 'Golden: Duda, Carbó, Uryga · Silver: Kmiecik, Błaszczykowski',
   // catalog.js
   'Gol LEGENDY: strzał albo rajd': 'A LEGENDA goal: the strike or the run',
+  'Gol Kuby Błaszczykowskiego': 'A goal by Kuba Błaszczykowski',
   'Gol z rywalem: {club}': 'Score against {club}',
   'Gol głową po SMOCZYCY': 'A header after the SMOCZYCA',
   'Strzel nim gola': 'Score a goal with him',
@@ -23,7 +24,7 @@ export default {
   Golden: 'Golden',
   'Silver · Legenda': 'Silver · Legend',
   'Gol z konkretnym rywalem': 'A goal against one particular rival',
-  'Gol Kazimierza Kmiecika': 'A goal by Kazimierz Kmiecik',
+  'Gol Kazimierza Kmiecika albo Kuby Błaszczykowskiego': 'A goal by Kazimierz Kmiecik or Kuba Błaszczykowski',
   'Osiągnięcia: Wisła Cards': 'Achievements: Wisła Cards',
   'Paczka z kartą Wisły Kraków. Enter otwiera paczkę, strzałki ją obracają.':
     'A pack with a Wisła Kraków card. Enter opens the pack, the arrows turn it.',

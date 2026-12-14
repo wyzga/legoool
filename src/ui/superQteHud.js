@@ -103,11 +103,12 @@ export class SuperQteHud {
   }
 
   // ---------------------------------------------------------------- ATOMOWE UDERZENIE ring
-  showRing(device, isPlayStation = false, { watch = false } = {}) {
+  /** tag: the label over the ring (default: the atomic volley's; Kuba's free kick: game/kubaRun.js). */
+  showRing(device, isPlayStation = false, { watch = false, tag = null } = {}) {
     this.setDevice(device, isPlayStation);
     this._ringOn = true;
     this._ringWatch = Boolean(watch);
-    this.el['ring-tag'].textContent = watch ? t('Atomowe uderzenie rywala') : t('Atomowe uderzenie');
+    this.el['ring-tag'].textContent = tag || (watch ? t('Atomowe uderzenie rywala') : t('Atomowe uderzenie'));
     this.layer.classList.toggle('ring-watch', this._ringWatch);
     this.layer.classList.add('is-ring');
     document.body.classList.add('sq-ring-on');

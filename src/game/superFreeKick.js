@@ -89,6 +89,9 @@ const reducedMotion = () => {
 
 let fkSeq = 0;
 
+/** The run-up's clock (real s into it; Kuba's slows down towards the ball: SuperShot.fkRunTime, game/kubaRun.js). */
+const fkRunT = (ss) => (typeof ss.fkRunTime === 'function' ? ss.fkRunTime() : ss.t);
+
 /** A banner over the film (the rival's instance borrows ours: rivalSuperShot.js bannerHud). */
 function fkBanner(ss, text, tone) {
   (ss.bannerHud || ss.qteHud)?.banner?.(text, tone);
@@ -165,6 +168,18 @@ export function fkEngage(ss, taker, sp) {
   ss.hud.title(true, t('Przez mur, bramkarza i siatkę!'));
   ss.world.triggerCrowdExcitement?.(0.7);
   return true;
+}
+
+/**
+ * Kuba (game/kubaRun.js): red's direct free kick, set up by the cinematic itself, is the super free kick at once
+ * (no stars, no aim: the caller fires it). The set piece ends, the wall and the keeper are frozen. True if it did.
+ */
+export function fkEngageScripted(ss, sp) {
+  const e = ss.engine;
+  if (ss.team !== 'red' || !isSuperFkSetPiece(e, sp, 'red')) return false;
+  const gk = e.players.find((p) => p.isGK && p.team === ss.opp);
+  if (!gk || gk !== ss.gk) return false;
+  return Boolean(fkSetup(ss, sp, gk));
 }
 
 /**
@@ -248,7 +263,7 @@ export function fkFire(ss) {
   ss.world.postfx?.pulse('cut', 0.5);
   ss.sfx.setHeartbeat(false);
   ss.sfx.setMuffle(0.55, 0.2);
-  ss.sfx.chargeUp(F.RUN_SEC + 0.09);
+  ss.sfx.chargeUp((typeof ss.fkRunLen === 'function' ? ss.fkRunLen() || F.RUN_SEC : F.RUN_SEC) + 0.09); // (Kuba's run-up is slower)
   const grade = ss.team === 'red' ? { saturation: 0.6, tint: [1.12, 0.92, 0.94] } : { saturation: 0.6, tint: [0.92, 0.98, 1.14] };
   ss.world.postfx?.setGrade(grade, { rate: 4 });
   e.rumble?.({ duration: 900, strong: 0.2, weak: 0.5 });
@@ -293,9 +308,9 @@ export function fkStep(ss) {
   const fk = ss._fk;
   const run = fk.run;
   const s = ss.shooter;
-  const d = ss._realDt || 1 / 60;
+  const d = (ss._realDt || 1 / 60) * (typeof ss.fkRunRate === 'function' ? ss.fkRunRate() : 1); // (his strides slow down with it)
   holdBall(ss);
-  const u = clamp(ss.t / F.RUN_SEC, 0, 1);
+  const u = clamp(fkRunT(ss) / F.RUN_SEC, 0, 1);
   fkRunAt(run, u, s.pos); // accelerating flat out
   s.vel.x = 0;
   s.vel.z = 0;
@@ -322,7 +337,7 @@ export function fkStep(ss) {
 
 /** The run's limbs: a sprint cycle, the kicking leg drawn back over the last COCK_SEC. */
 export function fkPose(ss) {
-  return fkRunLimbs(clamp(ss.t / F.RUN_SEC, 0, 1), ss._fk.stride);
+  return fkRunLimbs(clamp(fkRunT(ss) / F.RUN_SEC, 0, 1), ss._fk.stride);
 }
 
 /** Hide anyone (but the wall and the keeper) standing on the run or between it and the tracking camera. */
@@ -593,18 +608,22 @@ export function fkCamera(ss, pos, look) {
     const run = fk.run;
     const f = run.dir;
     const L = ss.camSide || { x: 0, z: -1 };
-    const u = clamp(ss.t / F.RUN_SEC, 0, 1);
+    const u = clamp(fkRunT(ss) / F.RUN_SEC, 0, 1);
     // establishing: behind him, the ball, the wall and the goal ahead...
     const ax = s.pos.x - f.x * 4.2 + L.x * 1.7;
     const az = s.pos.z - f.z * 4.2 + L.z * 1.7;
     const lx = fk.spot.x + f.x * 6;
     const lz = fk.spot.z + f.z * 6;
-    // ...then tracking him side-on, a step ahead, low
-    const bx = s.pos.x + L.x * 5.0 + f.x * 1.7;
-    const bz = s.pos.z + L.z * 5.0 + f.z * 1.7;
+    // ...then tracking him side-on, a step ahead, low (ss.fkBallInFrame, Kuba's ring over the ball: wider,
+    // the ball in the frame with him)
+    const w = ss.fkBallInFrame ? smooth(0.3, 0.7, u) : 0;
+    const tx = lerp(s.pos.x + f.x * 1.0, (s.pos.x + fk.spot.x) / 2 + f.x * 0.3, w);
+    const tz = lerp(s.pos.z + f.z * 1.0, (s.pos.z + fk.spot.z) / 2 + f.z * 0.3, w);
+    const bx = tx + L.x * (5.0 + 1.6 * w) + f.x * 0.7;
+    const bz = tz + L.z * (5.0 + 1.6 * w) + f.z * 0.7;
     const k = easeInOut(smooth(0.12, 0.6, u));
-    pos.set(lerp(ax, bx, k), lerp(2.5, 1.2, k), lerp(az, bz, k));
-    look.set(lerp(lx, s.pos.x + f.x * 1.0, k), lerp(1.1, 1.0, k), lerp(lz, s.pos.z + f.z * 1.0, k));
+    pos.set(lerp(ax, bx, k), lerp(2.5, 1.2 + 0.25 * w, k), lerp(az, bz, k));
+    look.set(lerp(lx, tx, k), lerp(1.1, 1.0 - 0.3 * w, k), lerp(lz, tz, k));
     fx.setCamera(pos, look, lerp(50, 42, k), 0.03 * k * (L.z * ss.D < 0 ? 1 : -1));
     pf?.setFocus(ss.shooterVisual?.root || look, 0.6);
     return true;
@@ -708,7 +727,7 @@ export function fkReplayFrame(ss, out) {
   out.fill(0);
   if (!stage) return 0;
   out[0] = stage;
-  out[1] = stage === 2 ? clamp(ss.t / F.RUN_SEC, 0, 1) : stage === 3 ? ss.t : 0;
+  out[1] = stage === 2 ? clamp(fkRunT(ss) / F.RUN_SEC, 0, 1) : stage === 3 ? ss.t : 0;
   out[2] = fk.stride || 0;
   out[3] = fk.smashRT != null && fk.knocks.length ? 1 : 0;
   out[4] = fk.knocks.length ? fk.knocks[0].t : 0;

@@ -84,6 +84,10 @@ export default {
   'LEGENDA!': 'LEGEND!',
   'Rajd legendy!': 'Legend run!',
   'Rajd idealny!': 'Perfect run!',
+  // Kuba Błaszczykowski (kubaRun.js)
+  'KUBA!': 'KUBA!',
+  'Rajd Kuby!': "Kuba's run!",
+  'Hiper wolny!': 'Hyper free kick!',
   'Zwód!': 'Skill move!',
   'Siatka!': 'Nutmeg!',
   'Przeskok!': 'Hurdled!',
