@@ -13,6 +13,7 @@ import { getKitTextures } from '../fortress/kitTextures.js';
 import { attachKitDirt } from './kitDirtFx.js';
 import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
 import { diveArc, diveAirEnd } from '../game/gkSaves.js';
+import { SLIDE_LOOKS, SLIP_LOOKS, pickLook, saveLook } from './animLooks.js';
 import { MAYHEM } from '../game/mayhem.js';
 import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContact.js';
 
@@ -964,6 +965,48 @@ const TACKLES = {
       K(0.72, { pitch: 0.06, armL: -0.15, sprL: 0.12, armR: -0.15, sprR: -0.12 }),
     ],
   },
+  // Hak: down on the hip with the body turned side-on, the bottom hand planted on the turf, the leading boot
+  // swept round in an arc from out wide across the ball's path, the top arm flung up; a roll back up off the hand
+  slideHook: {
+    dur: 0.72,
+    fade: 0.52,
+    keys: [
+      K(0, { pitch: 0.24, legR: -0.4, legL: 0.4, armL: -0.5, sprL: 0.55, armR: -0.5, sprR: -0.55 }),
+      K(0.09, { pitch: -0.98, roll: -0.5, legR: -0.95, legZR: -0.7, legL: 0.16, kneeL: 1.35, footR: 0.35, armL: 0.75, sprL: 1.05, elbL: 0.15, armR: -2.55, sprR: -0.85, nod: 0.38, twist: 0.3 }, 'out'),
+      K(0.32, { pitch: -1.02, roll: -0.56, legR: -1.0, legZR: 0.38, hipYaw: -0.38, legL: 0.14, kneeL: 1.4, footR: 0.5, armL: 0.8, sprL: 1.1, elbL: 0.15, armR: -2.8, sprR: -0.95, nod: 0.4, twist: -0.28 }),
+      K(0.5, { pitch: -0.2, roll: -0.22, legR: -0.35, legL: 0.5, kneeL: 0.9, armL: -0.3, sprL: 0.9, armR: -1.0, sprR: -0.7, lift: 0.1 }, 'out'),
+      K(0.72, { pitch: 0.06, armL: -0.15, sprL: 0.12, armR: -0.15, sprR: -0.12 }),
+    ],
+  },
+  // Bączek: down on the backside with both boots out at the ball, and the momentum spins him round a full turn
+  // on the wet grass (TACKLES spin: unsmoothed, like a pirouette), the hands pushing off behind; up facing on
+  slideSpin: {
+    dur: 0.72,
+    fade: 0.52,
+    spin: { from: 0.06, to: 0.5 },
+    keys: [
+      K(0, { pitch: 0.22, legR: -0.4, legL: 0.4, armL: -0.5, sprL: 0.55, armR: -0.5, sprR: -0.55 }),
+      K(0.08, { pitch: -0.72, legR: -1.3, legL: -1.15, kneeL: 0.3, footR: 0.45, footL: 0.4, legZL: 0.2, legZR: -0.2, armL: 0.7, sprL: 0.8, elbL: 0.2, armR: 0.7, sprR: -0.8, elbR: 0.2, nod: 0.3 }, 'out'),
+      K(0.34, { pitch: -0.68, legR: -1.35, legL: -1.2, kneeL: 0.35, footR: 0.45, footL: 0.4, legZL: 0.28, legZR: -0.28, armL: -1.4, sprL: 1.35, armR: -1.4, sprR: -1.35, nod: 0.25 }),
+      K(0.52, { pitch: -0.05, legR: -0.3, legL: 0.5, kneeL: 0.9, armL: -0.6, sprL: 0.6, armR: -0.6, sprR: -0.6, lift: 0.1 }, 'out'),
+      K(0.72, { pitch: 0.06, armL: -0.15, sprL: 0.12, armR: -0.15, sprR: -0.12 }),
+    ],
+  },
+  // Nożyce: a little take-off, the legs scissor through at the ball one after the other in the air, a thump
+  // onto the backside with the hands behind, then up
+  slideScissor: {
+    dur: 0.72,
+    fade: 0.54,
+    keys: [
+      K(0, { pitch: 0.22, legR: -0.4, legL: 0.4, armL: -0.5, sprL: 0.55, armR: -0.5, sprR: -0.55 }),
+      K(0.07, { pitch: -0.5, lift: 0.32, legR: -1.5, footR: 0.5, legL: 0.25, kneeL: 1.0, armL: -2.3, sprL: 0.9, armR: -1.9, sprR: -0.95, nod: 0.3 }, 'out'),
+      K(0.17, { pitch: -0.82, lift: 0.3, legR: -0.55, kneeR: 0.6, legL: -1.6, footL: 0.5, armL: -1.5, sprL: 1.1, armR: -2.6, sprR: -1.0, nod: 0.35, twist: -0.22 }),
+      K(0.27, { pitch: -0.98, lift: 0.04, legR: -1.45, footR: 0.45, legL: -0.75, kneeL: 0.55, armL: 0.55, sprL: 0.85, elbL: 0.2, armR: 0.5, sprR: -0.85, elbR: 0.2, nod: 0.42 }, 'in'),
+      K(0.4, { pitch: -0.9, legR: -1.38, footR: 0.4, legL: -0.8, kneeL: 0.6, armL: 0.5, sprL: 0.8, armR: 0.45, sprR: -0.8, nod: 0.35 }),
+      K(0.55, { pitch: -0.1, legR: -0.3, legL: 0.5, kneeL: 0.9, armL: -0.5, sprL: 0.6, armR: -0.5, sprR: -0.6, lift: 0.1 }, 'out'),
+      K(0.72, { pitch: 0.06, armL: -0.15, sprL: 0.12, armR: -0.15, sprR: -0.12 }),
+    ],
+  },
   // Standing poke: crisp, rapid lunge stabbing the leading boot at the ball with instant recovery
   poke: {
     dur: 0.44,
@@ -1265,6 +1308,51 @@ const SLIP_KEYS = [
   K(0.94, { pitch: 0.24, legL: 0.15, legR: -0.2, armL: -0.6, sprL: 0.4, armR: -0.6, sprR: -0.4, lift: 0.22 }, 'out'),
   K(1.15, { armL: -0.15, sprL: 0.1, armR: -0.15, sprR: -0.1 }),
 ];
+
+// The other slips (animLooks.js SLIP_LOOKS), each over the engine's stun (1.15 s), mirrored at random.
+// Szpagat: the boots shoot out sideways into the splits, arms flung up; a wince, hands on the knees, back up.
+const SLIP_SPLITS_KEYS = [
+  K(0, { pitch: 0.12, legL: 0.35, legR: -0.45, armL: -0.7, sprL: 0.3, armR: -0.5, sprR: -0.3 }),
+  K(0.1, { pitch: 0.04, legZL: 0.6, legZR: -0.6, legL: -0.25, legR: 0.2, armL: -2.5, sprL: 1.0, armR: -2.3, sprR: -1.0, lift: 0.06 }, 'out'),
+  K(0.24, { pitch: 0.14, legZL: 1.38, legZR: -1.38, legL: -0.08, legR: 0.08, footL: 0.4, footR: 0.4, armL: -1.7, sprL: 1.45, armR: -1.7, sprR: -1.45, nod: 0.15 }, 'in'),
+  K(0.56, { pitch: 0.4, legZL: 1.32, legZR: -1.32, legL: -0.1, legR: 0.1, footL: 0.4, footR: 0.4, armL: -0.55, sprL: 0.35, elbL: 0.9, armR: -0.55, sprR: -0.35, elbR: 0.9, nod: 0.5 }),
+  K(0.84, { pitch: 0.55, legZL: 0.5, legZR: -0.5, legL: -0.2, legR: -0.2, kneeL: 0.9, kneeR: 0.9, armL: -0.75, sprL: 0.2, elbL: 0.5, armR: -0.75, sprR: -0.2, elbR: 0.5, nod: 0.3, lift: 0.04 }, 'io'),
+  K(1.15, { armL: -0.15, sprL: 0.1, armR: -0.15, sprR: -0.1 }),
+];
+// Na brzuch: tripped forward off the boots, a belly flop with the arms out ahead (superman), a slide along
+// the wet grass with the heels kicking up, then a push-up onto one knee.
+const SLIP_BELLY_KEYS = [
+  K(0, { pitch: 0.15, legL: 0.35, legR: -0.45, armL: -0.7, sprL: 0.3, armR: -0.5, sprR: -0.3 }),
+  K(0.1, { pitch: 0.75, legL: 0.6, legR: 0.85, kneeR: 0.6, armL: -2.0, sprL: 0.55, armR: -2.2, sprR: -0.55, lift: 0.14, nod: -0.3 }, 'out'),
+  K(0.22, { pitch: 1.45, legL: 0.32, legR: 0.4, kneeL: 0.5, kneeR: 0.7, footL: 0.4, footR: 0.4, armL: -2.9, sprL: 0.35, armR: -2.9, sprR: -0.35, nod: -0.55, lift: 0.04 }, 'in'),
+  K(0.62, { pitch: 1.42, legL: 0.3, legR: 0.38, kneeL: 1.0, kneeR: 1.2, footL: 0.4, footR: 0.4, armL: -2.8, sprL: 0.42, armR: -2.8, sprR: -0.42, nod: -0.65 }),
+  K(0.84, { pitch: 0.85, legL: -0.6, kneeL: 1.45, legR: 0.3, kneeR: 0.5, armL: -0.7, sprL: 0.5, elbL: 0.6, armR: -0.7, sprR: -0.5, elbR: 0.6, lift: 0.04 }, 'out'),
+  K(1.15, { armL: -0.15, sprL: 0.1, armR: -0.15, sprR: -0.1 }),
+];
+// Młynek: a long fight for balance (leaning back, arms windmilling, the boots scrabbling: _runStun), lost
+// all the same, onto the backside, a shake of the head, up.
+const SLIP_WINDMILL_KEYS = [
+  K(0, { pitch: 0.1, legL: 0.3, legR: -0.35, armL: -0.6, sprL: 0.3, armR: -0.5, sprR: -0.3 }),
+  K(0.12, { pitch: -0.3, lean: -0.1, legL: -0.4, legR: 0.3, armL: -2.0, sprL: 0.6, armR: -2.0, sprR: -0.6, lift: 0.04 }),
+  K(0.52, { pitch: -0.42, lean: -0.14, legL: -0.55, legR: 0.2, armL: -2.0, sprL: 0.75, armR: -2.0, sprR: -0.75, lift: 0.04 }),
+  K(0.63, { pitch: -0.62, legL: -1.5, legR: -1.42, armL: -2.4, sprL: 0.85, armR: -2.3, sprR: -0.85, lift: 0.22 }, 'out'),
+  K(0.71, { pitch: -0.46, legL: -1.4, legR: -1.38, armL: -0.9, sprL: 0.95, armR: -0.9, sprR: -0.95 }, 'in'),
+  K(0.9, { pitch: -0.4, legL: -1.35, legR: -1.3, kneeL: 0.3, armL: -0.45, sprL: 0.6, armR: -0.45, sprR: -0.6, nod: 0.3 }),
+  K(1.0, { pitch: 0.22, legL: 0.1, legR: -0.2, armL: -0.6, sprL: 0.4, armR: -0.6, sprR: -0.4, lift: 0.18 }, 'out'),
+  K(1.15, { armL: -0.15, sprL: 0.1, armR: -0.15, sprR: -0.1 }),
+];
+// Piruet: one boot goes, he spins round on the other like on ice, the free leg out and the arms wide
+// (the turn itself: _runStun), sits down still turning, then up.
+const SLIP_SPIN_KEYS = [
+  K(0, { pitch: 0.1, legL: 0.3, legR: -0.35, armL: -0.6, sprL: 0.3, armR: -0.5, sprR: -0.3 }),
+  K(0.1, { pitch: -0.12, legR: -0.85, legZR: -0.35, kneeR: 0.2, legL: 0.05, kneeL: 0.25, armL: -1.55, sprL: 1.4, armR: -1.55, sprR: -1.4, lift: 0.05 }, 'out'),
+  K(0.42, { pitch: -0.2, legR: -1.0, legZR: -0.45, kneeR: 0.15, legL: 0.0, kneeL: 0.35, armL: -1.6, sprL: 1.45, armR: -1.6, sprR: -1.45, lift: 0.04, nod: -0.2 }),
+  K(0.56, { pitch: -0.5, legL: -1.4, legR: -1.42, armL: -1.2, sprL: 1.0, armR: -1.2, sprR: -1.0, lift: 0.12 }, 'in'),
+  K(0.86, { pitch: -0.42, legL: -1.32, legR: -1.38, kneeL: 0.25, armL: -0.5, sprL: 0.7, armR: -0.5, sprR: -0.7, nod: 0.25 }),
+  K(0.98, { pitch: 0.22, legL: 0.1, legR: -0.2, armL: -0.6, sprL: 0.4, armR: -0.6, sprR: -0.4, lift: 0.2 }, 'out'),
+  K(1.15, { armL: -0.15, sprL: 0.1, armR: -0.15, sprR: -0.1 }),
+];
+const SLIP_LOOK_KEYS = { slip: SLIP_KEYS, splits: SLIP_SPLITS_KEYS, belly: SLIP_BELLY_KEYS, windmill: SLIP_WINDMILL_KEYS, spin: SLIP_SPIN_KEYS };
 
 // PROWOKACJA (game/setPieces.js stepKeeperDance): the keeper on his line before a penalty, dancing side to side,
 // points into one corner ("go on, there"), beckons the taker, points into the other, then arms wide: one cycle.
@@ -2018,6 +2106,8 @@ export class LegoPlayerVisual {
     this._stun = null;
     this._gkUp = null;
     this._lastSave = null; // keeper: the technique of the save he is in / just made (gkSaves.js)
+    this._lastLook = null; // ...and its look (animLooks.js SAVE_LOOKS): how he gets up after it
+    this._saveLookNow = null;
     this._gkSeq = null; // engine gkSaveSeq seen last (a new contact starts _gkTouch / _gkCheer)
     this._gkTouch = null; // GK_TOUCH timeline: gather / claim / push on his feet
     this._gkCheer = null; // a reaction after a big save, once the ball is dead or in his hands
@@ -2498,7 +2588,10 @@ export class LegoPlayerVisual {
     else if (tackleT > this._prevTackleT + 0.04) this._startTackle(state);
     if (kickT > this._prevKickT + 0.04) this._startKick(match, state);
     if (this.isGK) {
-      if (diving && state.gkSave) this._lastSave = state.gkSave;
+      if (diving && state.gkSave) {
+        this._lastSave = state.gkSave;
+        this._lastLook = this._saveLookNow || null;
+      }
       else if (!diving && !this._gkUp && !this._wasDiving) this._lastSave = null;
       // a new contact with the ball (engine gkSaveSeq): the gather / claim / push, the cheer after a big one
       const seq = state.gkSaveSeq || 0;
@@ -2841,7 +2934,7 @@ export class LegoPlayerVisual {
     // ---- Action timelines (blend over the base pose)
     let actW = 0;
     if (this._stun) actW = this._runStun(P, step, speed);
-    if (this._tackle) actW = Math.max(actW, this._runTimeline(P, this._tackle, TACKLES[this._tackle.kind], step));
+    if (this._tackle) actW = Math.max(actW, this._runTimeline(P, this._tackle, TACKLES[this._tackle.look || this._tackle.kind], step));
     if (this._kick) actW = Math.max(actW, this._runKick(P, state, step, match));
     if (state.skillMove && !this._kick && !this._stun) actW = Math.max(actW, this._runSkill(P, state.skillMove));
     if (state.aerial && !this._stun) actW = Math.max(actW, this._runAerial(P, state.aerial));
@@ -3044,6 +3137,8 @@ export class LegoPlayerVisual {
       expr = 'dejected';
     } else if (gkPose === 'down') {
       expr = this._thudT >= 0 && this._thudT < 0.22 ? 'wince' : 'focused';
+    } else if (diving && this._saveLookNow === 'brave') {
+      expr = 'wince'; // odważny blok: eyes shut, face turned away from the strike
     } else if (
       diving ||
       this._tackle ||
@@ -3223,7 +3318,9 @@ export class LegoPlayerVisual {
 
   _startTackle(state) {
     const kind = state.tackleKind === 'poke' ? 'poke' : state.tackleKind === 'block' ? 'block' : 'slide';
-    this._tackle = { kind, t: 0, power: 1, mirror: kind === 'poke' ? this.leftFooted : Math.random() < (kind === 'block' ? 0.5 : 0.3) };
+    // the engine's slide is one move; how it looks is rolled here (SLIDE_LOOKS), the poke / block have one look
+    const look = kind === 'slide' ? pickLook(SLIDE_LOOKS, Math.random()) : kind;
+    this._tackle = { kind, look, t: 0, power: 1, mirror: kind === 'poke' ? this.leftFooted : Math.random() < (kind === 'block' ? 0.5 : 0.3) };
     this._kick = null;
     this._fidget = null;
   }
@@ -3238,7 +3335,9 @@ export class LegoPlayerVisual {
       kind = r < T.STUN_SPIN ? 'spin' : r < T.STUN_SPIN + T.STUN_FALL ? 'fall' : 'stumble';
     }
     const dur = kind === 'slip' ? 1.15 : kind === 'spin' ? 0.95 : kind === 'fall' ? 1.1 : 0.75;
-    this._stun = { kind, t: 0, dur, dir: Math.random() < 0.5 ? -1 : 1, mirror: Math.random() < 0.5 };
+    // a slip: one of its looks (animLooks.js SLIP_LOOKS)
+    const look = kind === 'slip' ? pickLook(SLIP_LOOKS, Math.random()) : null;
+    this._stun = { kind, look, t: 0, dur, dir: Math.random() < 0.5 ? -1 : 1, mirror: Math.random() < 0.5 };
     this._tackle = null;
     this._kick = null;
     this._fidget = null;
@@ -3318,6 +3417,11 @@ export class LegoPlayerVisual {
       act.legR *= 0.85 + 0.25 * tl.power;
     }
     if (tl.shape) this._shapeKick(act, tl, def);
+    if (def.spin) {
+      // a full turn (TACKLES slideSpin), back to 0 once it is round: no unwinding in the fade
+      const u = clamp01((tl.t - def.spin.from) / (def.spin.to - def.spin.from));
+      act.spin = u >= 1 ? 0 : EASE.io(u) * Math.PI * 2;
+    }
     if (tl.mirror) mirrorPose(act);
     const w = 1 - smoothstep(def.fade, def.dur, tl.t);
     this._mix(P, act, w);
@@ -3446,6 +3550,8 @@ export class LegoPlayerVisual {
       o.armR += Math.sin(t * 16 + 1.7) * 0.5 * fl;
       o.head = Math.sin(t * 10) * 0.5 * fl;
       if (t > 0.24 && t < 0.42) o.lift += Math.sin(((t - 0.24) / 0.18) * Math.PI) * 0.1; // bounce on the backside
+    } else if (s.kind === 'slip' && s.look && s.look !== 'slip') {
+      this._slipLook(o, s, t);
     } else if (s.kind === 'slip') {
       sampleKeys(o, SLIP_KEYS, t);
       // in the air: legs scissor, arms windmill; on the floor: pedalling in the air, head shaking it off
@@ -3477,6 +3583,49 @@ export class LegoPlayerVisual {
     const w = 1 - smoothstep(s.dur - 0.22, s.dur, t);
     this._mix(P, o, w);
     return w;
+  }
+
+  /** The other slips (animLooks.js SLIP_LOOKS): the keys plus what moves on top of them. */
+  _slipLook(o, s, t) {
+    sampleKeys(o, SLIP_LOOK_KEYS[s.look] || SLIP_KEYS, t);
+    if (s.look === 'splits') {
+      // arms flapping on the way down, a wince (head shaking) in the splits
+      const fly = smoothstep(0.02, 0.08, t) * (1 - smoothstep(0.2, 0.28, t));
+      const hurt = smoothstep(0.3, 0.4, t) * (1 - smoothstep(0.7, 0.82, t));
+      o.armL += Math.sin(t * 28) * 0.6 * fly;
+      o.armR += Math.sin(t * 28 + 2.2) * 0.6 * fly;
+      o.head = Math.sin(t * 15) * 0.45 * hurt;
+      if (t > 0.22 && t < 0.36) o.lift += Math.sin(((t - 0.22) / 0.14) * Math.PI) * 0.06; // the bump into the turf
+    } else if (s.look === 'belly') {
+      // sliding on the belly: the heels kick, the head comes up spitting out the grass
+      const slide = smoothstep(0.24, 0.32, t) * (1 - smoothstep(0.6, 0.72, t));
+      o.kneeL += Math.sin(t * 18) * 0.45 * slide;
+      o.kneeR -= Math.sin(t * 18) * 0.45 * slide;
+      o.nod += 0.35 * smoothstep(0.4, 0.55, t) * (1 - smoothstep(0.7, 0.8, t));
+      o.head = Math.sin(t * 11) * 0.35 * smoothstep(0.5, 0.6, t) * (1 - smoothstep(0.8, 0.9, t));
+      if (t > 0.2 && t < 0.34) o.lift += Math.sin(((t - 0.2) / 0.14) * Math.PI) * 0.08; // the flop bounces
+    } else if (s.look === 'windmill') {
+      // the fight for balance: big arm circles, the boots scrabbling under him, a little hop on each
+      const flail = smoothstep(0.05, 0.12, t) * (1 - smoothstep(0.55, 0.63, t));
+      o.armL += Math.sin(t * 19) * 1.35 * flail;
+      o.armR += Math.sin(t * 19 + Math.PI) * 1.35 * flail;
+      o.sprL += Math.cos(t * 19) * 0.35 * flail;
+      o.sprR -= Math.cos(t * 19) * 0.35 * flail;
+      o.legL += Math.sin(t * 31) * 0.75 * flail;
+      o.legR -= Math.sin(t * 31) * 0.75 * flail;
+      o.lift += Math.abs(Math.sin(t * 31)) * 0.07 * flail;
+      o.roll = Math.sin(t * 7) * 0.16 * flail;
+      o.head = Math.sin(t * 10) * 0.5 * smoothstep(0.72, 0.78, t) * (1 - smoothstep(0.9, 0.98, t));
+      if (t > 0.69 && t < 0.82) o.lift += Math.sin(((t - 0.69) / 0.13) * Math.PI) * 0.12; // bounce on the backside
+    } else if (s.look === 'spin') {
+      // round on one boot (most of a turn standing), the rest of it sitting, wound back to 0 at the end
+      const turn = EASE.out(clamp01((t - 0.08) / 0.5)) * 1.55 + EASE.io(clamp01((t - 0.56) / 0.36)) * 0.45;
+      o.spin = t < 0.93 ? s.dir * turn * Math.PI : 0;
+      o.armL += Math.sin(t * 17) * 0.25 * (1 - smoothstep(0.45, 0.55, t));
+      o.armR += Math.sin(t * 17 + 1.6) * 0.25 * (1 - smoothstep(0.45, 0.55, t));
+      if (t > 0.55 && t < 0.68) o.lift += Math.sin(((t - 0.55) / 0.13) * Math.PI) * 0.1;
+      o.head = Math.sin(t * 12) * 0.4 * smoothstep(0.7, 0.76, t) * (1 - smoothstep(0.88, 0.95, t));
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -4252,8 +4401,11 @@ export class LegoPlayerVisual {
       return true;
     }
     const kind = state.gkSave || 'side';
-    if (kind === 'leg') return this._legSavePose(P, state, diveDir);
-    if (kind === 'star') return this._starSavePose(P, state, diveDir);
+    // this dive's look (animLooks.js SAVE_LOOKS), from the roll at the take-off
+    const look = saveLook(kind, this._diveVar);
+    this._saveLookNow = look;
+    if (kind === 'leg') return this._legSavePose(P, state, diveDir, look);
+    if (kind === 'star') return this._starSavePose(P, state, diveDir, look);
 
     const dir = Math.sign(diveDir || 1);
     // R: +1 = the dive goes to his right (positive roll tips the head toward world (-cos(rotY), sin(rotY)))
@@ -4363,8 +4515,7 @@ export class LegoPlayerVisual {
       P['knee' + bot] = 0.15 * stretch;
       P.footL = 0.42 * stretch;
       P.footR = 0.42 * stretch;
-      const v = this._diveVar;
-      if (v >= 0.4 && v < 0.72) {
+      if (look === 'plank') {
         // ...or flat out like a plank: legs together and long, the head between the arms, both gloves together
         P.lean = -0.06 * arc;
         P.nod = -0.08 * stretch;
@@ -4378,7 +4529,7 @@ export class LegoPlayerVisual {
           P['arm' + bot] = -2.95;
           P['spr' + bot] = outB * 0.04;
         }
-      } else if (v >= 0.72) {
+      } else if (look === 'highLeg') {
         // ...or the top leg kicked high for the extra yard, the bottom one trailing straight
         P.lean = -0.24 * arc;
         P.twist = -R * 0.34 * stretch;
@@ -4387,15 +4538,48 @@ export class LegoPlayerVisual {
         P['legZ' + top] = outT * 0.25 * stretch;
         P['leg' + bot] = 0.45 * stretch;
         P['knee' + bot] = 0.1;
+      } else if (look === 'bicycle') {
+        // ...or rowerek: the legs pedal through the flight as if he could run on the air to the corner
+        const ped = (state.gkDiveElapsed || 0) * 21;
+        const air = arc > 0 ? 1 : 0;
+        P.lean = -0.2 * arc;
+        P['leg' + top] = (-0.55 + Math.sin(ped) * 0.55 * air) * stretch;
+        P['knee' + top] = (0.85 + Math.cos(ped) * 0.6 * air) * stretch;
+        P['leg' + bot] = (-0.1 - Math.sin(ped) * 0.55 * air) * stretch;
+        P['knee' + bot] = (0.85 - Math.cos(ped) * 0.6 * air) * stretch;
+        P.footL = 0.3 * stretch;
+        P.footR = 0.3 * stretch;
       }
     }
-    if (kind === 'top' && this._diveVar >= 0.5) {
+    if (kind === 'top' && look === 'twist') {
       // robinsonada, the other look: twisting toward the pitch, the top leg flung up for the height
       P.twist = -R * 0.6 * stretch;
       P['leg' + top] = -1.05 * stretch;
       P['knee' + top] = 0.4 * stretch;
       P['leg' + bot] = 0.2 * stretch;
       P['knee' + bot] = 0.5 * stretch;
+    } else if (kind === 'top' && look === 'scorpion') {
+      // skorpion: the back arched hard, both heels flicked up behind toward the head, the gloves at full length
+      P.lean = -0.3 - 0.45 * arc;
+      P.nod = -0.6 * stretch;
+      P['leg' + top] = 0.55 * stretch;
+      P['knee' + top] = 1.75 * stretch;
+      P['leg' + bot] = 0.45 * stretch;
+      P['knee' + bot] = 1.6 * stretch;
+      P.footL = -0.35 * stretch;
+      P.footR = -0.35 * stretch;
+    } else if (kind === 'low' && look === 'split') {
+      // down low with the hands stacked one over the other at the ball, the top leg kicked out wide for
+      // the extra cover, the head tucked in behind the gloves
+      P['arm' + top] = -3.08;
+      P['spr' + top] = -outT * 0.04;
+      P['elb' + top] = 0;
+      P['leg' + top] = -0.75 * stretch;
+      P['legZ' + top] = outT * 0.55 * stretch;
+      P['knee' + top] = 0.08;
+      P['leg' + bot] = 0.3 * stretch;
+      P['knee' + bot] = 0.2;
+      P.nod = 0.3 * stretch;
     }
     if (this._gkSlapT >= 0 && !held) {
       // a parry / tip: the glove (both, on a two-handed one) snaps out through the ball and back
@@ -4481,6 +4665,22 @@ export class LegoPlayerVisual {
         L['arm' + top] = -2.75;
         L['spr' + top] = outT * 0.35;
         L.nod = 0.2;
+      } else if (kind === 'tip' && look === 'back') {
+        // pushed it over and went with it: onto his back, legs up, arms out on the grass, eyes on the bar
+        L.roll = R * 0.22;
+        L.pitch = -1.42;
+        L.twist = 0;
+        L.nod = -0.15;
+        L.armL = -2.7;
+        L.armR = -2.7;
+        L.sprL = 1.0;
+        L.sprR = -1.0;
+        L.elbL = L.elbR = 0.2;
+        L.legL = -1.2;
+        L.legR = -1.05;
+        L.kneeL = 0.6;
+        L.kneeR = 0.4;
+        L.footL = L.footR = 0.3;
       } else if (kind === 'low') {
         // flat along the turf, both gloves still out
         L['arm' + top] = -2.95;
@@ -4521,7 +4721,7 @@ export class LegoPlayerVisual {
    * Parada nogą (gkSave 'leg'): down on the standing knee, the near boot shoots out along the turf (the splits),
    * the body over it, the near glove down the leg, the other arm up and out for balance; back into his stance.
    */
-  _legSavePose(P, state, diveDir) {
+  _legSavePose(P, state, diveDir, look = 'splits') {
     const G = GK_TUNING;
     const e = state.gkDiveElapsed || 0;
     const dur = state.gkDiveDuration || G.LEG_SAVE_SEC;
@@ -4549,11 +4749,34 @@ export class LegoPlayerVisual {
     P['spr' + stand] = -oK * 1.15 * ext;
     P['elb' + stand] = 0.3;
     P.lock = 0.35;
+    if (look === 'hipSlide') {
+      // ...or down on the hip like a slide tackle: the boot out along the turf, the near hand on the grass
+      // behind, the far arm up and over for the extra reach
+      P.roll = R * 0.95 * ext;
+      P.lift = -0.05 * ext;
+      P.pitch = -0.25 * ext;
+      P.lean = -0.1 * ext;
+      P.nod = 0.25 * ext;
+      P['legZ' + kick] = oK * 1.15 * ext;
+      P['leg' + kick] = -0.4 * ext;
+      P['knee' + kick] = 0.05;
+      P['foot' + kick] = 0.3 * ext;
+      P['leg' + stand] = -0.5 * ext;
+      P['knee' + stand] = 1.35 * ext;
+      P['legZ' + stand] = oK * 0.2 * ext;
+      P['arm' + kick] = 0.3 * ext;
+      P['spr' + kick] = oK * 0.9 * ext;
+      P['elb' + kick] = 0.15;
+      P['arm' + stand] = -2.6 * ext;
+      P['spr' + stand] = oK * 0.5 * ext;
+      P['elb' + stand] = 0.1;
+      P.lock = 0;
+    }
     return true;
   }
 
   /** Gwiazda (gkSave 'star'): a spring off the turf, arms and legs spread wide into a big X, leaning into it. */
-  _starSavePose(P, state, diveDir) {
+  _starSavePose(P, state, diveDir, look = 'wide') {
     const G = GK_TUNING;
     const e = state.gkDiveElapsed || 0;
     const dur = state.gkDiveDuration || G.STAR_SAVE_SEC;
@@ -4578,6 +4801,17 @@ export class LegoPlayerVisual {
     P.lean = 0.05;
     P.nod = 0.12;
     P.lock = 0.2;
+    if (look === 'brave') {
+      // odważny blok: the face turned away from the strike, eyes shut, one knee up to cover, arms still wide
+      const knee = R > 0 ? 'L' : 'R';
+      P.head = -R * 1.05 * ext;
+      P.nod = 0.3 * ext;
+      P.lean = 0.12 * ext;
+      P['leg' + knee] = -1.0 * ext;
+      P['knee' + knee] = 1.35 * ext;
+      P['legZ' + knee] *= 0.3;
+      P.lift = 0.3 * j - 0.02;
+    }
     return true;
   }
 
@@ -4589,7 +4823,18 @@ export class LegoPlayerVisual {
     const arms = held ? { armL: -1.2, armR: -1.2, sprL: -0.14, sprR: 0.14, elbL: 1.3, elbR: 1.3 } : null;
     let keys;
     let dur = 0.44;
-    if (kind === 'leg' || kind === 'star') {
+    if (kind === 'tip' && this._lastLook === 'back' && !held) {
+      // kip-up off his back: knees to the chest, hands by the ears, rock back, then a kick and a spring
+      // straight up onto his feet, landing in a crouch
+      dur = 0.64;
+      keys = [
+        K(0, { roll: r0, pitch: p0, lift: 0.06, legL: -1.2, legR: -1.05, kneeL: 0.6, kneeR: 0.4, armL: -2.7, armR: -2.7, sprL: 1.0, sprR: -1.0, lock: 0 }),
+        K(0.16, { roll: 0, pitch: -1.62, lift: 0.04, legL: -1.75, legR: -1.75, kneeL: 1.9, kneeR: 1.9, armL: -2.9, armR: -2.9, sprL: 0.35, sprR: -0.35, elbL: 1.7, elbR: 1.7, nod: 0.35, lock: 0 }, 'out'),
+        K(0.3, { pitch: -0.8, lift: 0.5, legL: -1.2, legR: -1.2, kneeL: 0.1, kneeR: 0.1, footL: 0.4, footR: 0.4, armL: -2.6, armR: -2.6, sprL: 0.5, sprR: -0.5, elbL: 0.3, elbR: 0.3, nod: 0.1, lock: 0 }, 'out'),
+        K(0.44, { pitch: 0.28, lift: 0.04, legL: -0.45, legR: -0.45, kneeL: 1.2, kneeR: 1.2, armL: -1.2, armR: -1.2, sprL: 0.9, sprR: -0.9, nod: 0.15, lock: 0.7 }, 'in'),
+        K(0.64, { pitch: 0.12, armL: -0.45, sprL: 0.45, armR: -0.45, sprR: -0.45 }),
+      ];
+    } else if (kind === 'leg' || kind === 'star') {
       // back into the stance from the splits / the X
       dur = 0.32;
       keys = [
