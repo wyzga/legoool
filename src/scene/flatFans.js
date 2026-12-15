@@ -121,7 +121,7 @@ export class FlatFans {
     const height = rows * ch * 2; // two poses
     const rand = mulberry(20260613);
     const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
-    this.looks = Array.from({ length: nLooks }, (_, i) => crowd.constructor.createLook(rand, { ...lookOpts, isUltra: i >= F.LOOKS }));
+    this.looks = Array.from({ length: nLooks }, (_, i) => (crowd.createLook || crowd.constructor.createLook)(rand, { ...lookOpts, isUltra: i >= F.LOOKS }));
 
     // the bake set: one fan per cell, in the crowd's own bucket (same parts, same pose code)
     const seats = [];

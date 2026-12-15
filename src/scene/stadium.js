@@ -11,6 +11,7 @@ import { CornerFlags } from './cornerFlags.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 import { Surroundings } from './surroundings.js';
 import { TrainingGround } from './trainingGround.js';
+import { OldReymonta, oldReymontaSeats, createOldFanLook } from './oldReymonta.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t, isEn } from '../i18n.js';
 import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
@@ -1523,7 +1524,7 @@ export class NightStadium {
       obj.visible = !next;
     }
     this.crowd.setMatchCutaway(next);
-    if (this.venue === 'training') this._applyVenue();
+    if (this.venue && this.venue !== 'stadium') this._applyVenue();
     this.onMatchCutaway?.(next);
   }
 
@@ -1531,11 +1532,14 @@ export class NightStadium {
    * OŚRODEK TRENINGOWY (Trening): 'training' hides the stadium (the model, the city, the LED boards, the
    * sector lamps, the floodlight beams, the crowd) and shows Wisła's training ground round the same pitch,
    * goals and corner flags (trainingGround.js, built on the first call); 'stadium' brings it all back.
+   * STARY STADION (Powroty na Reymonta, 1979): 'reymonta1979' hides the same and shows the old bowl
+   * (oldReymonta.js, built on the first call) with its own crowd (this.crowd is that crowd meanwhile, so
+   * goals, the wave and the rest reach it) and a churned, wintry pitch.
    * Returns the venue in force.
    */
   setVenue(kind) {
-    const training = kind === 'training';
-    if (training && !this.trainingGround) {
+    const want = kind === 'training' || kind === 'reymonta1979' ? kind : 'stadium';
+    if (want === 'training' && !this.trainingGround) {
       try {
         this.trainingGround = new TrainingGround({ maxAnisotropy: this._maxAniso || 8, low: LOW_END || SOFTWARE_GPU });
         this.group.add(this.trainingGround.group);
@@ -1545,16 +1549,64 @@ export class NightStadium {
         return this.venue || 'stadium';
       }
     }
-    const next = training ? 'training' : 'stadium';
+    if (want === 'reymonta1979' && !this.oldGround) {
+      try {
+        this.oldGround = new OldReymonta({ maxAnisotropy: this._maxAniso || 8, low: LOW_END || SOFTWARE_GPU, coneMat: this.coneMat, flareTex: this.flareTex });
+        this.group.add(this.oldGround.group);
+        this.mainCrowd = this.crowd;
+        if (this.mainCrowd?.kit) {
+          const crowd = new StadiumCrowd({
+            cutawaySide: this.cutawaySide,
+            density: this.mainCrowd.density,
+            seats: oldReymontaSeats,
+            createLook: createOldFanLook,
+          });
+          crowd.initWithKit(this.group, this.mainCrowd.kit);
+          crowd.setMatchCutaway(this.matchCutawayActive);
+          this.oldCrowd = crowd;
+        }
+      } catch (err) {
+        console.warn('[NightStadium] old stadium not built:', err);
+        this.oldGround?.dispose();
+        this.oldGround = null;
+        return this.venue || 'stadium';
+      }
+    }
+    const next = want;
     if (next === (this.venue || 'stadium')) return next;
     this.venue = next;
+    // the crowd in force: the old ground's fans there, the stadium's everywhere else
+    this.mainCrowd ||= this.crowd;
+    const crowd = next === 'reymonta1979' && this.oldCrowd ? this.oldCrowd : this.mainCrowd;
+    if (crowd !== this.crowd) {
+      crowd.setMatchCutaway(this.matchCutawayActive);
+      if (this.crowd.empty !== crowd.empty) crowd.setEmpty(this.crowd.empty);
+      this.crowd = crowd;
+    }
+    this._applyPitchLook();
     this._applyVenue();
     this.onMatchCutaway?.(this.matchCutawayActive);
     return next;
   }
 
+  /** The pitch's greens and mud for the venue (brickPitch.js): March 1979 is a tired winter green, churned up. */
+  _applyPitchLook() {
+    const u = this.pitchUniforms;
+    if (!u) return;
+    this._pitchGreens ||= { a: u.uBpGreenA.value.clone(), b: u.uBpGreenB.value.clone() };
+    const old = this.venue === 'reymonta1979';
+    if (old) {
+      u.uBpGreenA.value.set('#56662f');
+      u.uBpGreenB.value.set('#4f5f2c');
+    } else {
+      u.uBpGreenA.value.copy(this._pitchGreens.a);
+      u.uBpGreenB.value.copy(this._pitchGreens.b);
+    }
+    u.uBpMud.value = old ? 1 : 0;
+  }
+
   _applyVenue() {
-    const stadium = this.venue !== 'training';
+    const stadium = !this.venue || this.venue === 'stadium';
     if (this.stadiumModel) this.stadiumModel.visible = stadium;
     if (this.suites) {
       this.suites.main.visible = stadium;
@@ -1570,12 +1622,23 @@ export class NightStadium {
     for (const cone of this.floodlightCones) cone.visible = stadium;
     for (const fs of this.floodlightSprites) fs.sprite.visible = stadium;
     for (const b of this.fallbackBoards || []) b.visible = stadium && (!this.cutawayObjects.includes(b) || !this.matchCutawayActive);
-    const crowd = this.crowd;
-    if (crowd?.mainGroup) crowd.mainGroup.visible = stadium && !crowd.empty;
-    if (crowd?.cutawayGroup) crowd.cutawayGroup.visible = stadium && !this.matchCutawayActive && !crowd.empty;
+    const old = this.venue === 'reymonta1979';
+    // the capo and his nest belong to today's Młyn (capo.js: attachCapo sets stadium.capo)
+    if (this.capo?.group) this.capo.group.visible = stadium;
+    // 1979 under cloud at dusk: the masts' floodlights burn by day too (dayLight.js lamp level)
+    this.dayLamps = old ? 1 : 0;
+    for (const crowd of new Set([this.mainCrowd || this.crowd, this.oldCrowd].filter(Boolean))) {
+      const on = crowd === this.oldCrowd ? old : stadium;
+      if (crowd.mainGroup) crowd.mainGroup.visible = on && !crowd.empty;
+      if (crowd.cutawayGroup) crowd.cutawayGroup.visible = on && !this.matchCutawayActive && !crowd.empty;
+    }
     if (this.trainingGround) {
-      this.trainingGround.group.visible = !stadium;
+      this.trainingGround.group.visible = this.venue === 'training';
       this.trainingGround.setNearVisible(!this.matchCutawayActive);
+    }
+    if (this.oldGround) {
+      this.oldGround.group.visible = old;
+      this.oldGround.setNearVisible(!this.matchCutawayActive);
     }
   }
 
@@ -1871,7 +1934,15 @@ export class NightStadium {
     this.sbTexture.needsUpdate = true;
   }
 
+  /** The 1979 bulb clock's minute held at this (Powroty na Reymonta: the scenario's 85'), null = the match clock. */
+  setBulbMinute(min = null) {
+    this.bulbMinute = Number.isFinite(min) ? min : null;
+  }
+
   updateScoreboard(score = { red: 0, blue: 0 }, clockSec = 0, half = 1, goalFlashTeam = null, stoppageSec = 0) {
+    // the 1979 bowl's bulb clock (oldReymonta.js) shows the same score and minute
+    // (Powroty: the scenario's minute, as the HUD shows it - setBulbMinute)
+    if (this.oldGround && this.venue === 'reymonta1979') this.oldGround.updateClock(score, this.bulbMinute != null ? this.bulbMinute * 60 : clockSec, TEAM_IDENTITY);
     if (this.varBoard) {
       this._drawVarBoard();
       return;
@@ -2184,7 +2255,11 @@ export class NightStadium {
     this.cornerFlags?.dispose();
     this.goals.length = 0;
 
-    this.crowd.dispose();
+    this.oldCrowd?.dispose(); // (first: it shares the main crowd's kit)
+    this.oldCrowd = null;
+    (this.mainCrowd || this.crowd).dispose();
+    this.oldGround?.dispose();
+    this.oldGround = null;
     this.surroundings?.dispose();
     this.surroundings = null;
 

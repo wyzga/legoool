@@ -738,6 +738,8 @@ export function attachCapo(world, opts = {}) {
     return null;
   }
   if (!capo.ok) return null;
+  stadium.capo = capo; // stadium._applyVenue hides him away from today's stadium (old Reymonta, training)
+  if (stadium.venue && stadium.venue !== 'stadium') capo.group.visible = false;
   if (world.perfTier?.lowEnd) {
     // phones / weak GPUs: the capo up in the stand casts no real-time shadow (11 draws of the shadow pass)
     capo.group.traverse((o) => {

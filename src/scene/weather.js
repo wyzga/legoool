@@ -57,6 +57,26 @@ export const WEATHER_LOOKS = Object.freeze({
       grade: { sat: 0.86, tint: [0.96, 0.99, 1.05], exposure: 1.0, bloom: 1.0 },
     },
   },
+  // a grey sky without anything falling (the old stadium of 1979, oldReymonta.js): a low deck, a little haze
+  overcast: {
+    particles: 0, cloud: 0.88, cloudZenith: [0.03, 0.034, 0.042], cloudHorizon: [0.1, 0.105, 0.12],
+    fogDensity: 0.0042, fogColor: 0x343b46, cone: 1.3, halo: 1.08, wet: 0.3, snow: 0,
+    grade: { sat: 0.8, tint: [0.98, 0.99, 1.02], exposure: 0.97, bloom: 1.05 },
+    day: {
+      cloudZenith: [0.47, 0.49, 0.53], cloudHorizon: [0.68, 0.7, 0.73], fogColor: 0xa9aeb3, amb: 0.42,
+      grade: { sat: 0.74, tint: [0.99, 0.99, 1.01], exposure: 0.96, bloom: 1.0 },
+    },
+  },
+  // winter dusk under a low deck (the 1979 comeback): darker than overcast, the floodlights on
+  dusk: {
+    particles: 0, cloud: 0.92, cloudZenith: [0.03, 0.034, 0.042], cloudHorizon: [0.1, 0.105, 0.12],
+    fogDensity: 0.005, fogColor: 0x2c323c, cone: 1.6, halo: 1.15, wet: 0.35, snow: 0,
+    grade: { sat: 0.78, tint: [0.98, 0.99, 1.03], exposure: 0.95, bloom: 1.1 },
+    day: {
+      cloudZenith: [0.13, 0.14, 0.17], cloudHorizon: [0.27, 0.28, 0.31], fogColor: 0x474c55, amb: 0.22, light: 0.5,
+      grade: { sat: 0.72, tint: [0.98, 0.985, 1.03], exposure: 0.9, bloom: 1.35 },
+    },
+  },
   mist: {
     particles: 2200, mode: 2, fall: 0.18, wind: [0.35, 0.12], flake: 0.03, alpha: 0.8,
     color: [0.85, 0.9, 1.0], fogK: 0.004,
@@ -833,6 +853,9 @@ export class WeatherFx {
       const shaftOf = (look) => Math.min(1, 0.14 + (look.cone - 1) * 0.42);
       wg.shaft = lerp(shaftOf(A), shaftOf(Z), s);
     }
+
+    // how much daylight gets through (a look's day.light: dusk under a low deck), dayLight.js scales its rig
+    this.dayDim = lerp(A.day?.light ?? 1, Z.day?.light ?? 1, s);
 
     // time of day (dayLight.js): the sun and the lamps follow the cloud cover; after the beams and
     // the grade above, which it scales

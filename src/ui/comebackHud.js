@@ -38,6 +38,19 @@ export function comebackInfo(id) {
       tag: t('Akcja meczu'),
     };
   }
+  if (sc.id === 'malmo') {
+    return {
+      ...base,
+      side: t('Trzy podania i strzał Kmiecika'),
+      desc: t('Puchar Europy, ćwierćfinał. Nawałko podaje na prawe skrzydło do Kapki, Kapko zagrywa prostopadle do Motycki, a Motycka wycofuje piłkę spod linii końcowej. Kazimierz Kmiecik uderza z pierwszej piłki: bramkarz poszedł do bliższego słupka, więc płasko obok lewego.'),
+      heroName: 'Kazimierz Kmiecik',
+      heroGen: t('Kmiecika'),
+      heroRole: t('płaski strzał z pierwszej piłki'),
+      title: t('Trzy podania, jeden strzał'),
+      tag: t('Puchar Europy 1979'),
+      place: t('stara Reymonta, zmierzch'),
+    };
+  }
   if (sc.id === 'koziolki') {
     return {
       ...base,
@@ -69,6 +82,9 @@ export function comebackInfo(id) {
 }
 
 const REASONS = {
+  // the passes before the shot (Malmö 1979)
+  pass_early: () => t('Podanie za wcześnie: piłkę przejęli rywale.'),
+  pass_late: () => t('Podanie za późno: rywal odebrał piłkę.'),
   out: () => t('Piłka wyszła poza boisko i sędzia zakończył mecz.'),
   cleared: () => t('Rywale wybili piłkę spod bramki.'),
   keeper: () => t('Bramkarz złapał piłkę.'),
@@ -90,9 +106,17 @@ const LOB_REASONS = {
 };
 
 /** The lob's hint on the card: what to change (the power band, the side). */
-function lobHint(lob, volley = false) {
+function lobHint(lob, volley = false, ground = false) {
   if (!lob || lob.kind === 'goal' || lob.kind === 'late') return '';
-  const pre = lob.bar ? `${t('Poprzeczka!')} ` : '';
+  const pre = lob.bar ? `${ground ? t('Słupek!') : t('Poprzeczka!')} ` : '';
+  if (ground) {
+    if (lob.band === 'early') return t('Za wcześnie: puść strzał dopiero, gdy piłka dojdzie do nogi i miga TERAZ!');
+    if (lob.band === 'short' || lob.band === 'weak') return t('Za mało siły: płaski strzał musi być mocny, puść w zielonym polu.');
+    if (lob.band === 'strong' || lob.band === 'over') return `${pre}${t('Za dużo siły: puść strzał wcześniej, w zielonym polu.')}`;
+    if (lob.zone === 'right') return t('Bramkarz stał przy bliższym słupku: uderz płasko obok lewego.');
+    if (lob.zone === 'centre') return t('Środkiem bramkarz zdążył: uderz płasko obok lewego słupka.');
+    return pre.trim();
+  }
   if (volley) {
     if (lob.band === 'early') return t('Za wcześnie: puść strzał dopiero, gdy piłka spadnie do nogi i miga TERAZ!');
     if (lob.band === 'short' || lob.band === 'weak') return t('Za słabo: wolej musi być bardzo mocny, puść strzał w zielonym polu.');
@@ -141,12 +165,21 @@ export class ComebackHud {
             <button type="button" class="cb-back" data-cb-act="back" aria-label="${t('Wróć do menu')}">${icon('back')}<span>${t('Menu')}</span><span class="cb-keys" data-cb="key-back"></span></button>
             <p class="cb-kicker">${t('Wyzwanie solo')}</p>
             <h1 class="cb-pick-title" id="cb-pick-title">${t('POWROTY NA REYMONTA')}</h1>
-            <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów albo wolej po dośrodkowaniu. Strzel gola jak wtedy.')}</p>
+            <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów, wolej po dośrodkowaniu albo gol Kmiecika z Pucharu Europy 1979. Strzel gola jak wtedy.')}</p>
           </header>
           <div class="cb-cards" data-cb="cards" role="list"></div>
           <p class="cb-pick-foot" data-cb="pick-foot"></p>
         </div>
       </section>
+      <div class="cb-film" data-cb="film" hidden>
+        <i class="cb-film-bar is-top" aria-hidden="true"></i>
+        <i class="cb-film-bar is-bot" aria-hidden="true"></i>
+        <div class="cb-film-cap" data-cb="film-cap" aria-live="polite">
+          <p class="cb-film-kicker" data-cb="film-kicker"></p>
+          <h2 class="cb-film-title" data-cb="film-title"></h2>
+        </div>
+        <p class="cb-film-skip" data-cb="film-skip"></p>
+      </div>
       <div class="cb-intro" data-cb="intro" role="dialog" aria-modal="true" aria-labelledby="cb-intro-title" hidden>
         <div class="cb-intro-card">
           <p class="cb-intro-kicker"><span>${t('POWROTY NA REYMONTA')}</span><span data-cb="intro-date"></span></p>
@@ -159,6 +192,7 @@ export class ComebackHud {
           <p class="cb-intro-desc" data-cb="intro-desc"></p>
           <p class="cb-intro-how" data-cb="intro-how"></p>
           <p class="cb-intro-skip" data-cb="intro-skip"></p>
+          <div class="cb-intro-go"><button type="button" class="modal-btn modal-btn-primary cb-intro-start" data-cb-act="start">${icon('play')}<span>START</span><span class="cb-keys" data-cb="key-start"></span></button></div>
           <i class="cb-intro-bar" data-cb="intro-bar" aria-hidden="true"></i>
         </div>
       </div>
@@ -178,6 +212,13 @@ export class ComebackHud {
         </div>
         <p class="cb-qte-grade" data-cb="qte-grade" hidden></p>
         <p class="cb-qte-how" data-cb="qte-how"></p>
+      </div>
+      <div class="cb-qte cb-pass" data-cb="pass" aria-live="polite" hidden>
+        <p class="cb-qte-head"><span class="cb-qte-tag" data-cb="pass-tag">${t('PODANIE')}</span><b class="cb-qte-call" data-cb="pass-call"></b></p>
+        <p class="cb-pass-who" data-cb="pass-who"></p>
+        <div class="cb-pass-meter" aria-hidden="true"><i class="cb-pass-win"></i><i class="cb-pass-mark"></i></div>
+        <p class="cb-qte-grade" data-cb="pass-grade" hidden></p>
+        <p class="cb-qte-how" data-cb="pass-how"></p>
       </div>
       <div class="cb-results" data-cb="results" role="dialog" aria-modal="true" aria-labelledby="cb-res-title" hidden>
         <div class="cb-card-res">
@@ -215,7 +256,14 @@ export class ComebackHud {
         this._act(act);
         return;
       }
-      if (this.introOpen) {
+      // the opening film: a tap skips it (to the card)
+      if (this.filmOpen) {
+        e.preventDefault();
+        this.onSkipIntro?.();
+        return;
+      }
+      // a retry's short card: a tap anywhere goes on; the first card waits for its START
+      if (this.introOpen && this._introRetry) {
         e.preventDefault();
         this.onSkipIntro?.();
       }
@@ -231,6 +279,10 @@ export class ComebackHud {
 
   get pickerOpen() {
     return this.visible && !this.els.pick.hidden;
+  }
+
+  get filmOpen() {
+    return this.visible && !this.els.film.hidden;
   }
 
   get introOpen() {
@@ -250,6 +302,7 @@ export class ComebackHud {
     else if (act === 'other') this.onOther?.();
     else if (act === 'menu') this.onMenu?.();
     else if (act === 'back') this.onBack?.();
+    else if (act === 'start') this.onSkipIntro?.();
   }
 
   _key(e) {
@@ -283,11 +336,18 @@ export class ComebackHud {
       }
       return;
     }
-    if (this.introOpen) {
-      // any key: the free kick is ours (Esc too: the pause menu can wait a second)
+    if (this.filmOpen) {
       if (/^(Shift|Control|Alt|Meta|CapsLock|Tab)/.test(code) || e.key === 'Shift') return;
-      take();
+      take(); // any key: the film is skipped, the card comes up (its START is a new press)
       if (!e.repeat) this.onSkipIntro?.();
+      return;
+    }
+    if (this.introOpen) {
+      if (/^(Shift|Control|Alt|Meta|CapsLock|Tab)/.test(code) || e.key === 'Shift') return;
+      take(); // (the game's keys wait: nothing reaches the match while the card is up)
+      // the first card: START (Enter / Space); a retry's short card: any key goes on
+      const go = this._introRetry || code === 'Enter' || code === 'NumpadEnter' || code === 'Space';
+      if (go && !e.repeat) this.onSkipIntro?.();
       return;
     }
     if (!this.resultsOpen) return;
@@ -309,8 +369,12 @@ export class ComebackHud {
       else if (nav.dx || nav.dy) this._movePick(Math.sign(nav.dx || nav.dy));
       return true;
     }
+    if (this.filmOpen) {
+      if (nav.confirm || nav.start || nav.cancel || nav.altX || nav.altY) this.onSkipIntro?.();
+      return true;
+    }
     if (this.introOpen) {
-      if (nav.confirm || nav.cancel || nav.start || nav.altX || nav.altY) this.onSkipIntro?.();
+      if (nav.confirm || nav.start || (this._introRetry && (nav.cancel || nav.altX || nav.altY))) this.onSkipIntro?.();
       return true;
     }
     if (!this.resultsOpen) return false;
@@ -363,7 +427,7 @@ export class ComebackHud {
             <span class="cb-minute">${escapeHtml(info.minute)}</span>
           </span>
           <span class="cb-card-vs">Wisła – ${escapeHtml(info.clubName)}</span>
-          <span class="cb-card-date">${escapeHtml(s.dateLabel)} · ${s.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc')}</span>
+          <span class="cb-card-date">${escapeHtml(s.dateLabel)} · ${escapeHtml(info.place || (s.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc')))}</span>
           <span class="cb-card-side">${escapeHtml(info.side)}</span>
           <span class="cb-card-desc">${escapeHtml(info.desc)}</span>
           <span class="cb-hero">${icon('trophy')}<span>${t('Bohater: {name}', { name: info.heroName })} · ${escapeHtml(info.heroRole)}</span></span>
@@ -396,7 +460,8 @@ export class ComebackHud {
     this.els.results.hidden = true;
     this.root.classList.add('is-playing');
     document.body.classList.add('comeback-on');
-    this.els['intro-date'].textContent = `${info.sc.dateLabel} · ${info.sc.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc')}`;
+    this.els.film.hidden = true;
+    this.els['intro-date'].textContent = `${info.sc.dateLabel} · ${info.place || (info.sc.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc'))}`;
     this.els['intro-minute'].textContent = info.minute;
     this.els['intro-res'].textContent = info.score;
     this.els['intro-title'].textContent = info.title;
@@ -408,6 +473,7 @@ export class ComebackHud {
     let how;
     if (info.sc.kind === 'lob') {
       how = this._lobHow(pad, ps, true);
+      if (info.sc.lob?.chain) how = `${this._passHow(pad, ps)} <span class="cb-how-more">${escapeHtml(t('Potem strzał:'))} ${how}</span>`;
     } else if (pad) {
       how = t('{lob} dośrodkowanie lobem, a gdy piłka leci do Urygi: {head} w dobrym momencie', {
         lob: actionPadGlyph('b', ps),
@@ -420,13 +486,19 @@ export class ComebackHud {
     }
     if (info.sc.knockDownTo) how += ` <span class="cb-how-more">${escapeHtml(t('Duda uderza z pierwszej piłki (strzał = dobitka)'))}</span>`;
     this.els['intro-how'].innerHTML = how;
+    this._introRetry = Boolean(retry);
+    // the first card stays until START; a retry's short card runs out by itself (its bar)
     this.els['intro-skip'].textContent = pad
       ? t('Dowolny przycisk: zaczynamy')
       : isTouch()
         ? t('Dotknij ekranu: zaczynamy')
         : t('Dowolny klawisz: zaczynamy');
+    this.els['intro-skip'].hidden = !retry;
+    this.els['key-start'].innerHTML = pad ? padGlyph('a', ps) : isTouch() ? '' : keyCap('Enter');
+    this.els.intro.querySelector('.cb-intro-go').hidden = Boolean(retry);
     this.els.intro.classList.toggle('is-retry', Boolean(retry));
-    this.els['intro-bar'].style.setProperty('--dur', `${Math.max(0.3, sec)}s`);
+    this.els['intro-bar'].hidden = !retry || !Number.isFinite(sec);
+    this.els['intro-bar'].style.setProperty('--dur', `${Number.isFinite(sec) ? Math.max(0.3, sec) : 1}s`);
     this.els.intro.hidden = false;
     // the bar restarts with the card
     this.els['intro-bar'].classList.remove('is-on');
@@ -446,6 +518,67 @@ export class ComebackHud {
     if (isTouch()) return escapeHtml(t('Gałka: kierunek · przytrzymaj STRZAŁ, puść na TERAZ! w zielonym polu'));
     const dir = long ? `${actionKeyCap('up')}${actionKeyCap('down')} ${escapeHtml(t('lub'))} ${actionKeyCap('left')}${actionKeyCap('right')}` : `${actionKeyCap('up')}${actionKeyCap('left')}${actionKeyCap('down')}${actionKeyCap('right')}`;
     return t('{dir} kierunek · przytrzymaj {shoot}, puść na TERAZ! w zielonym polu', { dir, shoot: actionKeyCap('D') });
+  }
+
+  /** The passes' controls (Malmö): the pass key while the marker is in the green window. */
+  _passHow(pad, ps) {
+    if (pad) return t('{pass} podanie, gdy znacznik jest w zielonym polu', { pass: actionPadGlyph('a', ps) });
+    if (isTouch()) return escapeHtml(t('PODANIE, gdy znacznik jest w zielonym polu'));
+    return t('{pass} podanie, gdy znacznik jest w zielonym polu', { pass: actionKeyCap('S') });
+  }
+
+  // ---- the passes' QTE (Malmö 1979) ----------------------------------------------------------
+  /** A pass of the chain is due (comebackMode passView()). */
+  showPass(v) {
+    const el = this.els.pass;
+    if (!el || !v) return;
+    clearTimeout(this._passTimer);
+    el.style.setProperty('--win-a', `${v.winA * 100}%`);
+    el.style.setProperty('--win-b', `${v.winB * 100}%`);
+    this.els['pass-tag'].textContent = v.last ? t('WYCOFANIE') : t('PODANIE {i}/{n}', { i: v.i + 1, n: v.total - 1 });
+    this.els['pass-who'].textContent = `${v.from} → ${v.to}`;
+    this.els['pass-grade'].hidden = true;
+    this.els['pass-grade'].className = 'cb-qte-grade';
+    this.els['pass-how'].innerHTML = this._passHow(hasPad(), this.isPlayStation);
+    el.classList.remove('is-done', 'is-now');
+    el.hidden = false;
+    this.els.chip?.classList.add('is-qte');
+    this.updatePass(v);
+  }
+
+  updatePass(v) {
+    const el = this.els.pass;
+    if (!el || !v || el.hidden || el.classList.contains('is-done')) return;
+    el.style.setProperty('--pm', String(Math.max(0, Math.min(1, v.pm || 0))));
+    const now = v.pm >= v.winA && v.pm <= v.winB;
+    el.classList.toggle('is-now', now);
+    const call = !v.armed ? t('Puść podanie') : now ? t('TERAZ!') : t('Czekaj na zielone pole');
+    if (this.els['pass-call'].textContent !== call) this.els['pass-call'].textContent = call;
+  }
+
+  /** The press graded: the word, then the panel waits for the next pass (or goes). */
+  passResult(r) {
+    const el = this.els.pass;
+    if (!el || el.hidden) return;
+    const g = this.els['pass-grade'];
+    const good = r?.grade === 'good';
+    g.textContent = good ? t('CELNIE') : r?.grade === 'early' ? t('ZA WCZEŚNIE') : t('ZA PÓŹNO');
+    g.className = `cb-qte-grade ${good ? 'is-good' : 'is-bad'}`;
+    g.hidden = false;
+    el.classList.add('is-done');
+    el.classList.remove('is-now');
+    clearTimeout(this._passTimer);
+    this._passTimer = setTimeout(() => this.hidePass(), good ? 520 : 1100);
+  }
+
+  hidePass(soon = false) {
+    clearTimeout(this._passTimer);
+    if (soon) {
+      this._passTimer = setTimeout(() => this.hidePass(), 420);
+      return;
+    }
+    if (this.els.pass) this.els.pass.hidden = true;
+    if (this.els.qte?.hidden !== false) this.els.chip?.classList.remove('is-qte');
   }
 
   // ---- the lob's QTE ---------------------------------------------------------------------------
@@ -529,7 +662,42 @@ export class ComebackHud {
   hideQte() {
     clearTimeout(this._qteTimer);
     if (this.els.qte) this.els.qte.hidden = true;
+    if (this.els.pass && !this.els.pass.hidden && this.els.pass.classList.contains('is-done')) this.hidePass();
     this.els.chip?.classList.remove('is-qte');
+  }
+
+  // ---- the opening film (Malmö 1979: game/comebackFilm.js runs the camera and the captions) ------------
+  showFilm(sc) {
+    const info = comebackInfo(sc?.id);
+    this._scenario = info.sc.id;
+    this.root.hidden = false;
+    this.els.pick.hidden = true;
+    this.els.results.hidden = true;
+    this.els.intro.hidden = true;
+    this.els.chip.hidden = true;
+    this.hideQte();
+    this.root.classList.add('is-playing');
+    document.body.classList.add('comeback-on', 'comeback-film');
+    this.els['film-kicker'].textContent = '';
+    this.els['film-title'].textContent = '';
+    this.els['film-cap'].classList.remove('is-on');
+    this.els['film-skip'].textContent = hasPad() ? t('Dowolny przycisk: pomiń') : isTouch() ? t('Dotknij ekranu: pomiń') : t('Dowolny klawisz: pomiń');
+    this.els.film.hidden = false;
+  }
+
+  /** A new shot: its caption slides in. */
+  setFilmCaption(kicker, title) {
+    const cap = this.els['film-cap'];
+    this.els['film-kicker'].textContent = kicker || '';
+    this.els['film-title'].textContent = title || '';
+    cap.classList.remove('is-on');
+    void cap.offsetWidth;
+    cap.classList.add('is-on');
+  }
+
+  hideFilm() {
+    this.els.film.hidden = true;
+    document.body.classList.remove('comeback-film');
   }
 
   /** The card is gone: the free kick is live. */
@@ -566,8 +734,9 @@ export class ComebackHud {
     } else {
       const s0 = comebackStartScore(info.sc);
       const goalAt = `${s0.red + 1}:${s0.blue}`;
-      const why = (lobKind && LOB_REASONS[res.reason]?.(goalAt, s0.red > s0.blue, info.heroGen || info.heroName)) || REASONS[res.reason]?.() || REASONS.time();
-      const hint = lobKind ? lobHint(res.lob, info.sc.shot === 'volley') : '';
+      const groundWide = info.sc.shot === 'ground' && res.reason === 'wide' ? t('Strzał minął słupek.') : '';
+      const why = groundWide || (lobKind && LOB_REASONS[res.reason]?.(goalAt, s0.red > s0.blue, info.heroGen || info.heroName)) || REASONS[res.reason]?.() || REASONS.time();
+      const hint = lobKind ? lobHint(res.lob, info.sc.shot === 'volley', info.sc.shot === 'ground') : '';
       this.els['res-line'].textContent = hint ? `${why} ${hint}` : why;
     }
     this.els['res-hero'].hidden = !res.heroGoal;
@@ -593,6 +762,7 @@ export class ComebackHud {
 
   hide() {
     this.hideQte();
+    this.hideFilm();
     this.root.hidden = true;
     this.els.pick.hidden = true;
     this.els.intro.hidden = true;

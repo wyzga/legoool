@@ -1153,12 +1153,18 @@ export class StadiumCrowd {
   static ANTHEM_TOTAL = ANTHEM_TOTAL;
 
   /**
-   * @param {{ cutawaySide?: number, density?: 'high' | 'low' }} [opts] cutawaySide: long side (-1 North,
-   *   +1 South) whose upper tier hides in Match mode; density: see detectCrowdDensity()
+   * @param {{ cutawaySide?: number, density?: 'high' | 'low', seats?: Function, createLook?: Function }} [opts]
+   *   cutawaySide: long side (-1 North, +1 South) whose upper tier hides in Match mode; density: see
+   *   detectCrowdDensity(); seats / createLook: another ground's places and looks (oldReymonta.js: seats(kit,
+   *   { density }) returns the seats with their looks and seats.fills, as generateSeatPlacements; createLook
+   *   is what its flat fans are baked from), built with initWithKit() on a FanKit shared with the main crowd
    */
-  constructor({ cutawaySide = MATCH_CAMERA_SIDE, density = detectCrowdDensity() } = {}) {
+  constructor({ cutawaySide = MATCH_CAMERA_SIDE, density = detectCrowdDensity(), seats = null, createLook = null } = {}) {
     this.cutawaySide = cutawaySide < 0 ? -1 : 1;
     this.density = density === 'low' ? 'low' : 'high';
+    this.seatsFn = seats;
+    this.createLook = createLook || createFanLook;
+    this.sharedKit = false; // (initWithKit: the kit is the main crowd's, not disposed here)
     this.mainGroup = new THREE.Group();
     this.mainGroup.name = 'StadiumCrowdMain';
 
@@ -1213,11 +1219,25 @@ export class StadiumCrowd {
     parentGroup.add(this.mainGroup);
     parentGroup.add(this.cutawayGroup);
 
-    this.kit = await FanKit.load(gltfLoader, manifest);
+    this._build(await FanKit.load(gltfLoader, manifest));
+  }
+
+  /** Another ground's crowd (the seats / createLook options) on the main crowd's FanKit, built at once. */
+  initWithKit(parentGroup, kit) {
+    parentGroup.add(this.mainGroup);
+    parentGroup.add(this.cutawayGroup);
+    this.sharedKit = true;
+    this._build(kit);
+  }
+
+  _build(kit) {
+    this.kit = kit;
     this._shoulderPivotY = this.kit.shoulderY;
     this._scarfPivotY = this.kit.parts.raisedScarf?.pivotY || this.kit.shoulderY;
 
-    const seats = generateSeatPlacements(createRng(1906), this.kit, { density: this.density });
+    const seats = this.seatsFn
+      ? this.seatsFn(this.kit, { density: this.density })
+      : generateSeatPlacements(createRng(1906), this.kit, { density: this.density });
     // PEŁNE TRYBUNY: the thinned-out seats get flat fans (baked by bakeFlatFans once the renderer is there)
     this.flatFans = seats.fills?.length ? new FlatFans(this, seats.fills) : null;
     // Upper body base: standing fans carry the seated-pose torso on the walker legs
@@ -1829,8 +1849,10 @@ export class StadiumCrowd {
     this.disposables.length = 0;
     this.buckets.length = 0;
     this.flags = null;
-    if (this.kit?.parts) delete this.kit.parts.flag;
-    this.kit?.dispose();
+    if (!this.sharedKit) {
+      if (this.kit?.parts) delete this.kit.parts.flag;
+      this.kit?.dispose();
+    }
     this.kit = null;
     this.mainGroup.parent?.remove(this.mainGroup);
     this.cutawayGroup.parent?.remove(this.cutawayGroup);

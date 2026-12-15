@@ -517,6 +517,25 @@ body.comeback-on [data-action='tactic'] {
   text-transform: uppercase;
 }
 
+.cb-intro-go {
+  display: flex;
+  justify-content: center;
+  margin: 16px 0 2px;
+}
+
+.cb-intro-go[hidden] {
+  display: none;
+}
+
+.cb-intro-start {
+  min-width: 200px;
+  justify-content: center;
+}
+
+.cb-intro-bar[hidden] {
+  display: none;
+}
+
 .cb-intro-bar {
   position: absolute;
   left: 0;
@@ -750,6 +769,61 @@ body.comeback-on [data-action='tactic'] {
 
 .cb-qte.is-locked .cb-qte-fill {
   background: #ffd84a;
+}
+
+/* --- the passes' QTE (Malmö 1979): a marker runs over a bar, the pass key in its green window -- */
+.cb-pass {
+  --pm: 0;
+  --win-a: 58%;
+  --win-b: 82%;
+  width: min(380px, calc(100vw - 32px)); /* "CZEKAJ NA ZIELONE POLE" fits on one line */
+}
+
+.cb-pass[hidden] {
+  display: none;
+}
+
+.cb-pass-who {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #cfd9ee;
+}
+
+.cb-pass-meter {
+  position: relative;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.cb-pass-win {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--win-a);
+  width: calc(var(--win-b) - var(--win-a));
+  background: rgba(62, 224, 138, 0.55);
+}
+
+.cb-pass-mark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: calc(var(--pm) * 100%);
+  width: 4px;
+  margin-left: -2px;
+  background: #fff;
+}
+
+.cb-pass.is-now .cb-pass-mark {
+  background: #ffd84a;
+}
+
+.cb-pass.is-now .cb-qte-call {
+  color: #ffd84a;
 }
 
 .cb-qte-grade {
@@ -1226,5 +1300,112 @@ body.comeback-on [data-action='tactic'] {
 
   .cb-intro-bar.is-on {
     animation: none;
+  }
+}
+
+/* --- the opening film (Malmö 1979, game/comebackFilm.js): letterbox bars, a caption per shot, skip hint -- */
+/* (the player card and the super tackle's shields sit over the layer: off while the film runs) */
+body.comeback-film .st-layer,
+body.comeback-film .hud-player-card {
+  visibility: hidden !important;
+}
+
+.cb-film {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto; /* a tap anywhere skips it */
+  cursor: pointer;
+}
+
+.cb-film[hidden] {
+  display: none;
+}
+
+.cb-film-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 11vh;
+  background: #000;
+  animation: cbFilmBar 0.6s var(--ease-out, ease-out) backwards;
+}
+
+.cb-film-bar.is-top {
+  top: 0;
+  transform-origin: top;
+}
+
+.cb-film-bar.is-bot {
+  bottom: 0;
+  transform-origin: bottom;
+}
+
+@keyframes cbFilmBar {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.cb-film-cap {
+  position: absolute;
+  left: max(24px, 6vw);
+  bottom: calc(11vh + 28px);
+  max-width: min(760px, calc(100vw - 48px));
+  opacity: 0;
+}
+
+.cb-film-cap.is-on {
+  animation: cbFilmCap 0.7s var(--ease-out, ease-out) 0.15s both;
+}
+
+@keyframes cbFilmCap {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.cb-film-kicker {
+  display: inline-block;
+  margin: 0 0 10px;
+  padding: 4px 10px;
+  background: #c8102e;
+  font-size: clamp(12px, 1.25vw, 16px);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.cb-film-title {
+  margin: 0;
+  font-size: clamp(30px, 4.6vw, 72px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 0.98;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  text-shadow: 0 3px 18px rgba(0, 0, 0, 0.65);
+}
+
+.cb-film-skip {
+  position: absolute;
+  right: max(20px, 4vw);
+  bottom: calc(5.5vh - 0.6em);
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cb-film-bar,
+  .cb-film-cap.is-on {
+    animation-duration: 0.01s;
   }
 }

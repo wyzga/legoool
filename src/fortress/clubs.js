@@ -229,6 +229,35 @@ const CLUB_DATA = [
   },
 ];
 
+// POWROTY NA REYMONTA 1979 (game/comebackMode.js 'malmo'): the visitors of a European Cup night, a fictional
+// club of their own (the names a touch changed), never in the league (not in CLUBS / CLUB_IDS: getClub only).
+// prettier-ignore
+const HISTORIC_DATA = [
+  {
+    id: 'malmo79', name: 'Di Blåe Malmö', code: 'MAL', board: 'DI BLÅE', bulb: 'MALMÖ', short: 'Malmö', strength: 4,
+    ui: { color: '#3f86c6', ink: '#cfe6ff' },
+    crest: { shape: 'round', field: 'plain', colors: ['#6FAEE0'], motif: 'crown', motifColor: '#FFFFFF', detail: '#2D5F8E', rim: '#FFFFFF' },
+    home: { jersey: '#8CC4EC', trim: '#FFFFFF', ink: '#FFFFFF', inkStroke: '#4A7FAE', shorts: '#FFFFFF', shortsInk: '#4A7FAE', socks: '#8CC4EC', sockStripe: '#FFFFFF', boot: '#17181B', bootAccent: '#FFFFFF', collar: 'crew', sponsor: '', retro: true },
+    away: { jersey: '#FFFFFF', trim: '#8CC4EC', ink: '#4A7FAE', shorts: '#8CC4EC', socks: '#FFFFFF', sockStripe: '#8CC4EC', boot: '#17181B', collar: 'crew', sponsor: '', retro: true },
+    gk: { jersey: '#2A2C31', trim: '#8CC4EC', glove: '#E6E0D2', boot: '#17181B', retro: true },
+    squad: [
+      ['Jan', 'Möllner', 'f', 1], ['Roland', 'Andersen', 'f', 2], ['Ingemar', 'Erlandsen', 'f', 4],
+      ['Staffan', 'Tappér', 'f', 8], ['Bo', 'Larsen', 'l', 6], ['Tommy', 'Hansen', 'f', 9],
+    ],
+  },
+];
+
+/**
+ * Wisła's own kit of 1979 (comebackMode.js 'malmo'): red shirt, red shorts, white socks, no sponsor, no names,
+ * only the number on the back and the white star on the chest (kitTextures.js retro: no crest -> the star).
+ */
+export function wislaRetroKit(gk = false) {
+  if (gk) {
+    return normalizeKit({ jersey: '#2A2C31', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#2A2C31', socks: '#2A2C31', sockStripe: '#FFFFFF', boot: '#17181B', glove: '#E6E0D2', collar: 'crew', sponsor: '', retro: true }, 'wisla1979-gk', null);
+  }
+  return normalizeKit({ jersey: '#C8102E', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#C8102E', shortsInk: '#FFFFFF', socks: '#F3F3F0', sockStripe: '#C8102E', boot: '#17181B', bootAccent: '#FFFFFF', collar: 'crew', sponsor: '', retro: true }, 'wisla1979-home', null);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Kits
 // ---------------------------------------------------------------------------------------------
@@ -256,6 +285,7 @@ function normalizeKit(raw, id, crestUrl, sponsorFallback) {
     bootAccent: raw.bootAccent || raw.trim || jersey,
     sponsor: raw.sponsor || sponsorFallback || '',
     sponsorItalic: Boolean(raw.sponsorItalic),
+    retro: Boolean(raw.retro), // kitTextures.js: a 1970s shirt (no maker marks, no names)
     glove: raw.glove || '#1B2028',
     crestUrl,
   };
@@ -442,10 +472,11 @@ function buildClub(d, i) {
     id: d.id,
     index: i,
     name: d.name,
-    short: d.name.split(' ')[0],
+    short: d.short || d.name.split(' ')[0],
     city: d.name.split(' ').slice(1).join(' '),
     code: d.code,
     board: d.board,
+    bulb: d.bulb || null, // the 1979 bulb clock's name (oldReymonta.js), else the board's
     boardLong: d.name.toUpperCase(),
     strength: d.strength,
     crest: d.crest,
@@ -474,7 +505,8 @@ function buildClub(d, i) {
 }
 
 export const CLUBS = Object.freeze(CLUB_DATA.map(buildClub));
-const BY_ID = new Map(CLUBS.map((c) => [c.id, c]));
+const HISTORIC = Object.freeze(HISTORIC_DATA.map((d, i) => buildClub(d, CLUB_DATA.length + i)));
+const BY_ID = new Map([...CLUBS, ...HISTORIC].map((c) => [c.id, c]));
 
 export function getClub(id) {
   return BY_ID.get(id) || null;

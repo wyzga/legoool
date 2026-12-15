@@ -9,7 +9,9 @@
 // kit: {
 //   id, jersey, pattern: solid|stripes|hoops|halves|sash|band|pinstripes|vstripe|bands2,
 //   pattern2, pattern3?, sleeve, trim, ink, inkStroke?, collar: crew|polo|vneck,
-//   shorts, shortsInk, socks, sockStripe, sockStripe2, boot, bootAccent, sponsor, crestUrl, glove?
+//   shorts, shortsInk, socks, sockStripe, sockStripe2, boot, bootAccent, sponsor, crestUrl, glove?,
+//   retro?  a 1970s kit (POWROTY 1979): no maker marks, no surname on the back, no number on the shorts;
+//           with no crestUrl the chest carries a plain star in the ink colour (Wisła's white star)
 // }
 import * as THREE from 'three';
 import { crestImage } from './crest.js';
@@ -310,7 +312,7 @@ function drawTorsoFront(ctx, kit, skin, crest) {
   }
 
   // maker mark (figure's right chest = image left) and crest (figure's left chest = image right)
-  makerMark(ctx, 475, 388, 150, kit.ink);
+  if (!kit.retro) makerMark(ctx, 475, 388, 150, kit.ink);
   if (crest) {
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.28)';
@@ -364,7 +366,7 @@ function drawTorsoBack(ctx, kit, player) {
   ctx.stroke();
   ctx.restore();
 
-  drawBackPrint(ctx, { surname: player.surname, num: player.num, ink: kit.ink, stroke: kit.inkStroke || null, polo: kit.collar === 'polo' });
+  drawBackPrint(ctx, { surname: kit.retro ? '' : player.surname, num: player.num, ink: kit.ink, stroke: kit.inkStroke || null, polo: kit.collar === 'polo' });
   if (kit.backSponsor) {
     const stroke = kit.inkStroke || null;
     fitText(ctx, kit.backSponsor, 770, 1090, 120, 760, { fill: kit.ink, stroke, strokeW: stroke ? 16 : 0, sx: 0.9 });
@@ -587,9 +589,9 @@ function drawLegsFront(ctx, kit, player, skin, crest) {
   ctx.stroke();
   ctx.restore();
   const num = String(player?.num || '');
-  if (num) fitText(ctx, num, 385, 408, 196, 300, { font: FONT_NUM, fill: ink, sx: num.length > 1 ? 0.8 : 0.92, sy: 1.05 });
-  if (crest) drawCrest(ctx, crest, 385, 580, 170);
-  makerMark(ctx, 1165, 560, 170, ink);
+  if (num && !kit.retro) fitText(ctx, num, 385, 408, 196, 300, { font: FONT_NUM, fill: ink, sx: num.length > 1 ? 0.8 : 0.92, sy: 1.05 });
+  if (crest && !kit.retro) drawCrest(ctx, crest, 385, 580, 170);
+  if (!kit.retro) makerMark(ctx, 1165, 560, 170, ink);
   // knees
   ctx.fillStyle = skin.base;
   ctx.fillRect(0, 735, W, 210);

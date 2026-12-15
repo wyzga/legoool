@@ -194,7 +194,7 @@ export class DayLight {
   _syncCutShadows() {
     // (the cut-away main stand's shade: not at the training ground, where there is no stand)
     const stadium = this.world.stadium;
-    if (this.cutShadows) this.cutShadows.visible = this.day && Boolean(stadium?.matchCutawayActive) && stadium?.venue !== 'training';
+    if (this.cutShadows) this.cutShadows.visible = this.day && Boolean(stadium?.matchCutawayActive) && (!stadium?.venue || stadium.venue === 'stadium');
   }
 
   /** 'night' | 'day'. Returns the kind in force. */
@@ -274,7 +274,8 @@ export class DayLight {
     if (stadium.suites) stadium.suites.glass.uniforms.uDay.value = D ? 1 : 0;
     const cloud = D ? smoothstep(0.15, 0.75, cover) : 0; // 0 clear afternoon .. 1 grey daylight
     const sunK = D ? 1 - cloud : 0;
-    const lampK = D ? T.LAMPS_CLOUD * smoothstep(0.3, 0.8, cover) : 1;
+    const dim = D ? this.world.weather?.dayDim ?? 1 : 1; // dusk (weather.js look day.light)
+    const lampK = D ? Math.max(T.LAMPS_CLOUD * smoothstep(0.3, 0.8, cover), stadium?.dayLamps || 0) : 1;
     this.sunK = sunK;
     this.lampK = lampK;
 
@@ -287,7 +288,7 @@ export class DayLight {
       key.target.position.set(0, 0, 0);
       this._c.setRGB(...T.SUN_COLOR).lerp(this._c2.setRGB(...T.SUN_COLOR_CLOUD), cloud);
       key.color.copy(this._c);
-      key.intensity = lerp(T.SUN_INTENSITY, T.SUN_INTENSITY_CLOUD, cloud);
+      key.intensity = lerp(T.SUN_INTENSITY, T.SUN_INTENSITY_CLOUD, cloud) * dim;
       Object.assign(cam, this.dayBox);
       key.shadow.bias = T.SHADOW_BIAS;
       key.shadow.normalBias = T.SHADOW_NORMAL_BIAS;
@@ -315,7 +316,7 @@ export class DayLight {
     if (D) {
       hemi.color.setRGB(...T.SKY).lerp(this._c2.setRGB(...T.SKY_CLOUD), cloud);
       hemi.groundColor.setRGB(...T.GROUND).lerp(this._c2.setRGB(...T.GROUND_CLOUD), cloud);
-      hemi.intensity = lerp(T.HEMI, T.HEMI_CLOUD, cloud);
+      hemi.intensity = lerp(T.HEMI, T.HEMI_CLOUD, cloud) * dim;
     } else {
       hemi.color.copy(N.hemiSky);
       hemi.groundColor.copy(N.hemiGround);
@@ -325,7 +326,7 @@ export class DayLight {
     if (fill && N.fill) {
       if (D) {
         fill.color.setRGB(...T.FILL_COLOR).lerp(this._c2.setRGB(...T.FILL_COLOR_CLOUD), cloud);
-        fill.intensity = lerp(T.FILL, T.FILL_CLOUD, cloud);
+        fill.intensity = lerp(T.FILL, T.FILL_CLOUD, cloud) * dim;
       } else {
         fill.color.copy(N.fill.color);
         fill.intensity = N.fill.intensity;
@@ -364,6 +365,8 @@ export class DayLight {
     // the brick neighbourhood (surroundings.js): walls lit by day, windows and street lamps by night
     stadium.surroundings?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
     stadium.trainingGround?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
+    stadium.oldGround?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
+    stadium.oldGround?.setLamps(lampK);
 
     // --- lamps: glass, beams (weather.js has just set them for the night), lamp-head glare, flares
     const glassK = Math.max(D ? T.LAMP_GLASS : 1, lampK);

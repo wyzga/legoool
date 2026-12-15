@@ -161,6 +161,9 @@ uniform float uBpDetail;
 uniform vec3 uBpGreenA;
 uniform vec3 uBpGreenB;
 uniform vec3 uBpWhite;
+uniform float uBpMud;   // STARY STADION (oldReymonta.js): 0 = none .. 1 = the churned pitch of March 1979
+uniform vec3 uBpMudA;
+uniform vec3 uBpMudB;
 varying vec3 vBpWorld;
 
 #define BP_R 0.3        // stud radius (studs)
@@ -200,6 +203,28 @@ float bpPlate(vec2 u, out vec2 id, out vec2 g) {
   if (a.x > 0.0 && a.y > 0.0) g = normalize(a) * sg;
   else g = a.x > a.y ? vec2(sg.x, 0.0) : vec2(0.0, sg.y);
   return sd;
+}
+
+float bpNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(bpHash(i), bpHash(i + vec2(1.0, 0.0)), f.x), mix(bpHash(i + vec2(0.0, 1.0)), bpHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// how churned the pitch is at w (world x, z): the goalmouths and both penalty areas worst, the centre circle,
+// a worn strip down the middle, all broken up by noise
+float bpMudMask(vec2 w) {
+  float ax = abs(w.x);
+  float az = abs(w.y);
+  float n = bpNoise(w * 0.32) * 0.6 + bpNoise(w * 1.05 + 7.3) * 0.4;
+  float box = smoothstep(17.5, 21.0, ax) * (1.0 - smoothstep(8.0, 11.5, az));
+  float mouth = 1.0 - smoothstep(3.5, 8.0, length(vec2((30.0 - ax) * 0.85, az * 0.7)));
+  float centre = 1.0 - smoothstep(3.0, 8.5, length(w));
+  float spine = (1.0 - smoothstep(4.0, 11.0, az)) * 0.42;
+  float m = max(max(box * 0.8, mouth), max(centre * 0.7, spine));
+  m = m * (0.45 + 1.0 * n) + 0.28 * (n - 0.5);
+  float onPitch = (1.0 - smoothstep(30.0, 31.0, ax)) * (1.0 - smoothstep(19.0, 20.0, az));
+  return clamp(m, 0.0, 1.0) * onPitch;
 }
 
 vec3 bpPlateColor(vec2 id) {
@@ -324,6 +349,19 @@ float bpRoughK;
     bpN = normalize(mix(bpN, dN, detail));
     bpRoughK = mix(1.0, dRough, detail);
   }
+  if (uBpMud > 0.001) {
+    // mud: whole studs of brown among the green (a stud is mud when its hash falls under the mask), far off
+    // the mask's share; the markings go a dirty grey-brown where it is muddy
+    float m = bpMudMask(vBpWorld.xz) * uBpMud;
+    vec2 sc = floor(u + 0.5);
+    // patches, not speckles: a coarse noise moves the threshold, a little hash frays the edges stud by stud
+    float studMud = step(0.5, m + (bpNoise(sc * 0.19) - 0.5) * 0.6 + (bpHash(sc * 1.37 + 4.1) - 0.5) * 0.16);
+    float k = mix(m, studMud, detail);
+    vec3 mudC = mix(uBpMudA, uBpMudB, bpHash(sc + 9.7) * detail + 0.5 * (1.0 - detail));
+    vec3 dirtyLine = mix(uBpWhite, uBpMudB * 1.6, 0.55);
+    vec3 grass = mix(bpCol, mudC, k);
+    bpCol = mix(grass, mix(uBpWhite, dirtyLine, smoothstep(0.15, 0.7, m)), bpLineK);
+  }
 }
 diffuseColor.rgb *= bpCol;
 `;
@@ -345,6 +383,9 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
     uBpGreenA: { value: new THREE.Color('#1f833b') },
     uBpGreenB: { value: new THREE.Color('#1a7535') },
     uBpWhite: { value: new THREE.Color('#eef2f4') },
+    uBpMud: { value: 0 },
+    uBpMudA: { value: new THREE.Color('#5b4c3b') },
+    uBpMudB: { value: new THREE.Color('#7a6850') },
   };
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -375,6 +416,6 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
         '#include <lights_fragment_end>\nreflectedLight.directSpecular *= bpAO;\nreflectedLight.indirectSpecular *= bpAO;'
       );
   };
-  material.customProgramCacheKey = () => 'brickPitch1';
+  material.customProgramCacheKey = () => 'brickPitch2';
   return { material, texture, uniforms };
 }

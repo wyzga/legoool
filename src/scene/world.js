@@ -1008,7 +1008,7 @@ export class LegoNightWorld {
 
   _lightKickoffSmoke() {
     this._kickoffSmoke = 'done';
-    if (this.stadium?.venue === 'training') return; // (no stand, no fans at the training ground)
+    if (this.stadium?.venue && this.stadium.venue !== 'stadium') return; // (no stand, no fans at the training ground; no flares in 1979)
     // the stand opposite the match cameras (cameras on side s -> flares at z = -s)
     this.pyro.smokeFlares(-this.cameraController.side);
   }
@@ -1146,10 +1146,23 @@ export class LegoNightWorld {
     return this.dayLight?.set(kind) || 'night';
   }
 
-  /** 'stadium' | 'training' (OŚRODEK TRENINGOWY for the Trening mode: stadium.setVenue, trainingGround.js) */
+  /**
+   * 'stadium' | 'training' (OŚRODEK TRENINGOWY for the Trening mode: stadium.setVenue, trainingGround.js) |
+   * 'reymonta1979' (the old stadium of Powroty na Reymonta: oldReymonta.js)
+   */
   setVenue(kind) {
     const venue = this.stadium?.setVenue?.(kind) || 'stadium';
-    if (this.stadium?.trainingGround && this.dayLight?._attached) this.dayLight.refresh?.();
+    // the old ground's crowd: its flat fans are baked the first time it is shown (as the main crowd's in init)
+    const crowd = this.stadium?.oldCrowd;
+    if (venue === 'reymonta1979' && crowd?.flatFans && !crowd._flatBaked) {
+      crowd._flatBaked = true;
+      try {
+        crowd.bakeFlatFans(this.renderer);
+      } catch (err) {
+        console.warn('[world] old stadium flat fans', err);
+      }
+    }
+    if ((this.stadium?.trainingGround || this.stadium?.oldGround) && this.dayLight?._attached) this.dayLight.refresh?.();
     return venue;
   }
 

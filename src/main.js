@@ -95,7 +95,8 @@ import { TrainingTargets } from './scene/trainingTargets.js';
 import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, otherComebackScenario, readComebackProgress, COMEBACK_IDS } from './game/comebackMode.js';
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
-import { CLUBS, getClub } from './fortress/clubs.js';
+import { ComebackFilm } from './game/comebackFilm.js';
+import { CLUBS, getClub, wislaRetroKit } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
 import { releaseKitTextures } from './fortress/kitTextures.js';
@@ -209,6 +210,7 @@ async function bootstrap() {
   let comeback = null;
   let comebackHud = null;
   let comebackShotCam = null; // Wieczni: the pitch-level camera on Jeremy's curler
+  let comebackFilm = null; // Malmö 1979: the opening film before the card
   let comebackPendingResult = null; // the result card waits for the goal celebration
   let comebackResultWait = 0;
   let halftimeBoard = null; // ZMIANY W PRZERWIE: the line-up board between the halves (ui/halftimeBoard.js)
@@ -1609,18 +1611,22 @@ async function bootstrap() {
       if (club) setOpponentClub(club);
       else clearOpponentClub();
       getLiveMinifigs()?.purgeUnused?.();
-      releaseKitTextures(club ? [`${club.id}-`] : []);
+      releaseKitTextures(club ? [`${club.id}-`, 'wisla1979-'] : ['wisla1979-']);
       weatherShift.stop();
       setWeatherRules(sc.weather || 'clear');
       world.setDaytime?.(sc.daytime || 'night');
       world.setWeather?.(sc.weather || 'clear');
       weatherAmbience.start(sc.weather || 'clear');
       setEmptyStadium(false);
+      // 1979: the old Reymonta (scene/oldReymonta.js) instead of today's stadium
+      if (sc.venue) world.setVenue?.(sc.venue);
+      world.stadium?.setBulbMinute?.(sc.venue ? Number.parseInt(sc.minute, 10) : null);
       return club;
     };
 
     const resetComebackFx = () => {
       comebackShotCam?.reset();
+      comebackFilm?.cancel();
       replay?.cancel();
       celebrations?.cancel();
       superShot?.resetMatch();
@@ -1662,7 +1668,13 @@ async function bootstrap() {
       menuMusic?.stop();
       audio?.startAmbient?.();
       stageComebackNight(sc);
-      const opts = comebackMatchOptions(sc, comebackRedSquad(roster, sc), getClub(sc.clubId)?.squad || []);
+      let redSquad = comebackRedSquad(roster, sc);
+      // 1979: Wisła in the kit of the day (red / red / white, the number and the white star), the crest as a portrait
+      if (sc.era === 1979 && redSquad) {
+        const crest = `${import.meta.env.BASE_URL}assets/brand/wisla-crest.svg`;
+        redSquad = redSquad.map((p) => ({ ...p, kit: wislaRetroKit(p.isGK), portraitRed: p.portraitRed || crest, portraitBlue: p.portraitBlue || crest, portraitGk: p.portraitGk || crest }));
+      }
+      const opts = comebackMatchOptions(sc, redSquad, getClub(sc.clubId)?.squad || []);
       matchHud?.setMyTeam?.('red');
       matchHud.setMatchContext?.(null);
       matchHud.resetMatchUi();
@@ -1710,6 +1722,8 @@ async function bootstrap() {
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       clearWeather();
+      world.setVenue?.('stadium'); // (1979's old Reymonta)
+      world.stadium?.setBulbMinute?.(null);
       clearOpponentClub();
       matchHud.setComeback?.(null);
       matchHud.resetMatchUi();
@@ -2258,6 +2272,7 @@ async function bootstrap() {
     });
     syncComebackMeta();
     comebackShotCam = new ComebackShotCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
+    comebackFilm = new ComebackFilm({ world, hud: comebackHud });
     mayhemHud = new MayhemHud();
     mayhemFx = new MayhemFx(world, { getSfx: () => smoczyca?.sfx || superShot?.sfx || null });
     // the mode's sounds: the match's own samples (game/audio.js), pitched to the event
@@ -3302,6 +3317,7 @@ async function bootstrap() {
         // (the lob's heel pass and strike run in slow motion: the minifigs with them)
         world.timeScale = (state.spQte?.slow ?? 1) * microHitStop.scale * comeback.viewScale;
         comebackShotCam?.update(comeback, engine.ball, fxDt); // Wieczni: the curler from a pitch-level camera
+        comebackFilm?.update(comeback, engine); // Malmö 1979: the opening film (the card after it)
         world.frozen = paused;
         world.volleyRingLead = 0;
         world.volleyRingTeam = null;
