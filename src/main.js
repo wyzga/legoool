@@ -580,7 +580,7 @@ async function bootstrap() {
       showScorerOnBoards(enriched);
       matchHud?.showGoalBanner(enriched);
       engine?.rumble?.({ duration: 420, strong: 0.85, weak: 0.65 });
-      announceGoal(enriched, { audio, engine });
+      if (!sc?.era) announceGoal(enriched, { audio, engine }); // (1979: no PA "GOOOL DLA WISŁY", only the stands' roar)
       if (enriched.team === 'red') celebrations?.start({ ...enriched, player: goalInfo?.player });
       awardCards(enriched, { teams: ['red'] }); // WISŁA CARDS: Duda against Medaliki, Uryga against Wojskowi...
       comeback?.onGoal(goalInfo);
@@ -1666,6 +1666,8 @@ async function bootstrap() {
       onlineScreen?.hide();
       comebackHud?.hidePicker();
       menuMusic?.stop();
+      // 1979: no doping, no chants - the murmur of the old stands, and a roar on the goal (audio.js 'murmur')
+      audio?.setCrowdMode?.(sc.era === 1979 ? 'murmur' : 'doping');
       audio?.startAmbient?.();
       stageComebackNight(sc);
       let redSquad = comebackRedSquad(roster, sc);
@@ -1721,6 +1723,7 @@ async function bootstrap() {
       resetComebackFx();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
+      audio?.setCrowdMode?.('doping');
       clearWeather();
       world.setVenue?.('stadium'); // (1979's old Reymonta)
       world.stadium?.setBulbMinute?.(null);

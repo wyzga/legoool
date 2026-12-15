@@ -41,12 +41,12 @@ export function comebackInfo(id) {
   if (sc.id === 'malmo') {
     return {
       ...base,
-      side: t('Trzy podania i strzał Kmiecika'),
-      desc: t('Puchar Europy, ćwierćfinał. Nawałko podaje na prawe skrzydło do Kapki, Kapko zagrywa prostopadle do Motycki, a Motycka wycofuje piłkę spod linii końcowej. Kazimierz Kmiecik uderza z pierwszej piłki: bramkarz poszedł do bliższego słupka, więc płasko obok lewego.'),
+      side: t('Lewą flanką do woleja Kmiecika'),
+      desc: t('Puchar Europy, ćwierćfinał. Nawałko podaje na lewe skrzydło do Kapki, a Kapko do Motycki, który wbiega w narożnik pola karnego. Wybiega do niego bramkarz: Motycka mija go zwodem i dośrodkowuje z lewej strony. Kazimierz Kmiecik uderza z powietrza. Środek bramki pilnuje obrońca na linii, więc trzeba w lewy dolny róg.'),
       heroName: 'Kazimierz Kmiecik',
       heroGen: t('Kmiecika'),
-      heroRole: t('płaski strzał z pierwszej piłki'),
-      title: t('Trzy podania, jeden strzał'),
+      heroRole: t('wolej z powietrza'),
+      title: t('Dwa podania, zwód i wolej'),
       tag: t('Puchar Europy 1979'),
       place: t('stara Reymonta, zmierzch'),
     };
@@ -85,6 +85,9 @@ const REASONS = {
   // the passes before the shot (Malmö 1979)
   pass_early: () => t('Podanie za wcześnie: piłkę przejęli rywale.'),
   pass_late: () => t('Podanie za późno: rywal odebrał piłkę.'),
+  // the feint past the keeper (Malmö 1979)
+  dribble_early: () => t('Zwód za wcześnie: bramkarz przejął wypuszczoną piłkę.'),
+  dribble_late: () => t('Zwód za późno: bramkarz rzucił się pod nogi i złapał piłkę.'),
   out: () => t('Piłka wyszła poza boisko i sędzia zakończył mecz.'),
   cleared: () => t('Rywale wybili piłkę spod bramki.'),
   keeper: () => t('Bramkarz złapał piłkę.'),
@@ -106,15 +109,16 @@ const LOB_REASONS = {
 };
 
 /** The lob's hint on the card: what to change (the power band, the side). */
-function lobHint(lob, volley = false, ground = false) {
+function lobHint(lob, volley = false, open = false) {
   if (!lob || lob.kind === 'goal' || lob.kind === 'late') return '';
-  const pre = lob.bar ? `${ground ? t('Słupek!') : t('Poprzeczka!')} ` : '';
-  if (ground) {
-    if (lob.band === 'early') return t('Za wcześnie: puść strzał dopiero, gdy piłka dojdzie do nogi i miga TERAZ!');
-    if (lob.band === 'short' || lob.band === 'weak') return t('Za mało siły: płaski strzał musi być mocny, puść w zielonym polu.');
+  const pre = lob.bar ? `${open ? t('Słupek!') : t('Poprzeczka!')} ` : '';
+  if (open) {
+    // Malmö 1979: the keeper is out, a defender on the line in the middle
+    if (lob.band === 'early') return t('Za wcześnie: puść strzał dopiero, gdy piłka spadnie do nogi i miga TERAZ!');
+    if (lob.band === 'short' || lob.band === 'weak') return t('Za słabo: obrońca na linii zdążył do piłki. Puść strzał w zielonym polu.');
     if (lob.band === 'strong' || lob.band === 'over') return `${pre}${t('Za dużo siły: puść strzał wcześniej, w zielonym polu.')}`;
-    if (lob.zone === 'right') return t('Bramkarz stał przy bliższym słupku: uderz płasko obok lewego.');
-    if (lob.zone === 'centre') return t('Środkiem bramkarz zdążył: uderz płasko obok lewego słupka.');
+    if (lob.zone === 'centre') return t('Środek pilnował obrońca na linii: uderz w lewy dolny róg.');
+    if (lob.zone === 'right') return t('Za bardzo w prawo: uderz w lewy dolny róg.');
     return pre.trim();
   }
   if (volley) {
@@ -521,7 +525,12 @@ export class ComebackHud {
   }
 
   /** The passes' controls (Malmö): the pass key while the marker is in the green window. */
-  _passHow(pad, ps) {
+  _passHow(pad, ps, dribble = false) {
+    if (dribble) {
+      if (pad) return t('{pass} zwód, gdy znacznik jest w zielonym polu', { pass: actionPadGlyph('a', ps) });
+      if (isTouch()) return escapeHtml(t('PODANIE (zwód), gdy znacznik jest w zielonym polu'));
+      return t('{pass} zwód, gdy znacznik jest w zielonym polu', { pass: actionKeyCap('S') });
+    }
     if (pad) return t('{pass} podanie, gdy znacznik jest w zielonym polu', { pass: actionPadGlyph('a', ps) });
     if (isTouch()) return escapeHtml(t('PODANIE, gdy znacznik jest w zielonym polu'));
     return t('{pass} podanie, gdy znacznik jest w zielonym polu', { pass: actionKeyCap('S') });
@@ -535,11 +544,12 @@ export class ComebackHud {
     clearTimeout(this._passTimer);
     el.style.setProperty('--win-a', `${v.winA * 100}%`);
     el.style.setProperty('--win-b', `${v.winB * 100}%`);
-    this.els['pass-tag'].textContent = v.last ? t('WYCOFANIE') : t('PODANIE {i}/{n}', { i: v.i + 1, n: v.total - 1 });
-    this.els['pass-who'].textContent = `${v.from} → ${v.to}`;
+    const dribble = v.kind === 'dribble';
+    this.els['pass-tag'].textContent = dribble ? t('ZWÓD') : v.last ? t('WYCOFANIE') : t('PODANIE {i}/{n}', { i: v.i + 1, n: v.passes ?? v.total - 1 });
+    this.els['pass-who'].textContent = dribble ? t('{name} mija bramkarza', { name: v.from }) : `${v.from} → ${v.to}`;
     this.els['pass-grade'].hidden = true;
     this.els['pass-grade'].className = 'cb-qte-grade';
-    this.els['pass-how'].innerHTML = this._passHow(hasPad(), this.isPlayStation);
+    this.els['pass-how'].innerHTML = this._passHow(hasPad(), this.isPlayStation, dribble);
     el.classList.remove('is-done', 'is-now');
     el.hidden = false;
     this.els.chip?.classList.add('is-qte');
@@ -562,7 +572,7 @@ export class ComebackHud {
     if (!el || el.hidden) return;
     const g = this.els['pass-grade'];
     const good = r?.grade === 'good';
-    g.textContent = good ? t('CELNIE') : r?.grade === 'early' ? t('ZA WCZEŚNIE') : t('ZA PÓŹNO');
+    g.textContent = good ? (r?.kind === 'dribble' ? t('MINĄŁ!') : t('CELNIE')) : r?.grade === 'early' ? t('ZA WCZEŚNIE') : t('ZA PÓŹNO');
     g.className = `cb-qte-grade ${good ? 'is-good' : 'is-bad'}`;
     g.hidden = false;
     el.classList.add('is-done');
@@ -734,9 +744,8 @@ export class ComebackHud {
     } else {
       const s0 = comebackStartScore(info.sc);
       const goalAt = `${s0.red + 1}:${s0.blue}`;
-      const groundWide = info.sc.shot === 'ground' && res.reason === 'wide' ? t('Strzał minął słupek.') : '';
-      const why = groundWide || (lobKind && LOB_REASONS[res.reason]?.(goalAt, s0.red > s0.blue, info.heroGen || info.heroName)) || REASONS[res.reason]?.() || REASONS.time();
-      const hint = lobKind ? lobHint(res.lob, info.sc.shot === 'volley', info.sc.shot === 'ground') : '';
+      const why = (lobKind && LOB_REASONS[res.reason]?.(goalAt, s0.red > s0.blue, info.heroGen || info.heroName)) || REASONS[res.reason]?.() || REASONS.time();
+      const hint = lobKind ? lobHint(res.lob, info.sc.shot === 'volley', Boolean(info.sc.lob?.keeperOut)) : '';
       this.els['res-line'].textContent = hint ? `${why} ${hint}` : why;
     }
     this.els['res-hero'].hidden = !res.heroGoal;

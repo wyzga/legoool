@@ -1,23 +1,26 @@
-// POWROTY NA REYMONTA, Malmö 1979 (the European Cup quarter-final, 7.03.1979, 85' at 1:1): three passes on a
-// timing QTE each (comebackMode.js lob.chain: the pass key while the meter's marker is in the green window), then
-// Motycka's cut-back and Kazimierz Kmiecik's first-time shot along the ground (the lob's machinery, shot 'ground')
+// POWROTY NA REYMONTA, Malmö 1979 (the European Cup quarter-final, 7.03.1979, 85' at 1:1): all of it down the
+// LEFT - two passes and Motycka's feint past their keeper, a timing QTE each (comebackMode.js lob.chain: the pass
+// key while the meter's marker is in the green window), then Motycka's cross from the left and Kazimierz Kmiecik's
+// volley at a goal with only a defender on the line (the lob's machinery, shot 'volley', lob.keeperOut)
 // — on the real match engine, headless.
 // Usage: node scripts/sim_comeback_malmo.mjs
 //
-// Checks: the staging (1:1, the boards at 84:26, Nawałko on the ball, Kmiecik at the edge of the box, their keeper
-// at his near post), the chain (a good press moves the ball on; early it runs to theirs, late their man takes it:
-// both end it), the cut-back along the ground to Kmiecik's foot, then direction x power: only the LEFT (the far
-// post) with the ideal power scores (2:1, the hero's goal, low); right / centre the keeper, too weak held, too
-// strong to the left off the post, far too strong wide; no shot = late. Also at 30 / 144 Hz.
+// Checks: the staging (1:1, the boards at 84:26, Nawałko on the ball, Kapko on the left, Kmiecik at the edge of the
+// box, their keeper on his line), the chain (a good press moves the ball on, the keeper rushes out at Motycka in
+// the corner of the box and goes down at his feet on a good feint; a pass early runs to theirs, late their man
+// takes it; the feint early the keeper gathers it, late he smothers it: all end it), the cross in the air to
+// Kmiecik's volley, the man back on the line, then direction x power: only the LEFT (the bottom left corner) with
+// the ideal power scores (2:1, the hero's goal, low); the centre / too soft the man on the line clears it, to the
+// right wide, too hard to the left off the post, far too hard over; let go too early: sliced wide; no shot =
+// late. Also at 30 / 144 Hz.
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput, HOLD_SHOOT, HOLD_PASS } from '../src/game/remoteInput.js';
-import { ComebackMode, getComebackScenario, comebackRedSquad, comebackMatchOptions, depthFromGoal, LOB_TUNING, CHAIN_TUNING } from '../src/game/comebackMode.js';
+import { ComebackMode, getComebackScenario, comebackRedSquad, comebackMatchOptions, depthFromGoal, CHAIN_TUNING } from '../src/game/comebackMode.js';
 import { getClub } from '../src/fortress/clubs.js';
 import { attackDir } from '../src/game/sides.js';
 import { PITCH } from '../src/game/constants.js';
 
 let DT = 1 / 60;
-const LT = LOB_TUNING;
 const CT = CHAIN_TUNING;
 let failures = 0;
 const check = (ok, label, extra = '') => {
@@ -61,12 +64,13 @@ function step(ctx, frames = 1, each = null) {
 }
 
 const bySlug = (e, s) => e.players.find((p) => p.data?.slug === s);
+const nOf = (p) => -attackDir('red') * p.pos.z; // across, + = Kmiecik's left
 
 /**
- * One go. passAt: the meter's share at which each pass is pressed (array of 3; null = never), dir / hold: the
- * shot (real s of the shoot key from the moment the ball is at his foot); returns the result and what happened.
+ * One go. passAt: the meter's share at which each step is pressed (2 passes + the feint; null = never),
+ * dir / hold: the shot (real s of the shoot key from the moment the ball is at his foot; early: from the cross).
  */
-function go({ passAt = [0.7, 0.7, 0.7], dir = 'left', hold = 0.38, shoot = true } = {}) {
+function go({ passAt = [0.7, 0.7, 0.7], dir = 'left', hold = 0.39, shoot = true, early = false } = {}) {
   const ctx = setup();
   const e = ctx.engine;
   const a = attackDir('red');
@@ -74,7 +78,8 @@ function go({ passAt = [0.7, 0.7, 0.7], dir = 'left', hold = 0.38, shoot = true 
   const move = dir !== 'centre' ? { mx: 0, mz, mag: 1 } : { mx: 0, mz: 0, mag: 0 };
   let held = 0;
   let pressing = 0;
-  const seen = { chainSteps: 0, cutY: 0, atFoot: null, scaleChain: 1 };
+  const seen = { chainSteps: 0, crossY: 0, atFoot: null, scaleChain: 1, rush: null, beaten: false, round: false, strike: null };
+  const gk = e.players.find((p) => p.team === 'blue' && p.isGK);
   step(ctx, Math.round(30 / DT), () => {
     const q = ctx.mode.lob;
     let bits = 0;
@@ -82,19 +87,33 @@ function go({ passAt = [0.7, 0.7, 0.7], dir = 'left', hold = 0.38, shoot = true 
       const c = q.chain;
       seen.chainSteps = Math.max(seen.chainSteps, c.i);
       if (c.sub === 'carry') seen.scaleChain = Math.min(seen.scaleChain, ctx.mode.simScale);
+      if (c.sub === 'round') seen.round = true;
+      if (q.keeperBeaten) seen.beaten = true;
       const want = passAt[c.i];
       if (pressing > 0) {
         bits |= HOLD_PASS; // a short press (a few frames)
         pressing -= 1;
-      } else if (c.sub === 'carry' && !c.fail && c.armed && want != null && c.pm >= want) pressing = 3;
+      } else if (c.sub === 'carry' && !c.fail && c.armed && want != null && c.pm >= want) {
+        pressing = 3;
+        if (c.i === 2) {
+          const mot = bySlug(e, 'w79-motycka');
+          seen.rush = { d: depthFromGoal(gk.pos.x), gap: Math.hypot(gk.pos.x - mot.pos.x, gk.pos.z - mot.pos.z), motD: depthFromGoal(mot.pos.x), motN: nOf(mot) };
+        }
+      }
       if (pressing > 0) bits |= HOLD_PASS;
     } else if (q?.phase === 'pass') {
-      seen.cutY = Math.max(seen.cutY, e.ball.pos.y);
+      seen.crossY = Math.max(seen.crossY, e.ball.pos.y);
+      if (!seen.crossFrom) seen.crossFrom = { d: depthFromGoal(e.ball.pos.x), n: -a * e.ball.pos.z };
     } else if (q?.phase === 'wait' && !seen.atFoot) {
       const hero = e.players.find((p) => p.id === q.heroId);
-      seen.atFoot = { dm: Math.hypot(e.ball.pos.x - q.meet.x, e.ball.pos.z - q.meet.z), dj: Math.hypot(e.ball.pos.x - hero.pos.x, e.ball.pos.z - hero.pos.z), d: depthFromGoal(e.ball.pos.x) };
+      seen.atFoot = { dm: Math.hypot(e.ball.pos.x - q.meet.x, e.ball.pos.z - q.meet.z), dj: Math.hypot(e.ball.pos.x - hero.pos.x, e.ball.pos.z - hero.pos.z), d: depthFromGoal(e.ball.pos.x), y: e.ball.pos.y };
     }
-    if (shoot && q && (q.phase === 'wait' || (held > 0 && !q.struck)) && held < hold) {
+    if (q?.struck && !seen.strike) {
+      const liner = e.players.find((p) => p.id === q.linerId);
+      seen.strike = { gkDown: gk.diveTimer > 0 || gk.gkDownTimer > 0, gkD: depthFromGoal(gk.pos.x), linerD: depthFromGoal(liner.pos.x), linerN: nOf(liner) };
+    }
+    const shootNow = early ? q?.phase === 'pass' && q.t > 0.2 : q?.phase === 'wait';
+    if (shoot && q && (shootNow || (held > 0 && !q.struck)) && held < hold) {
       bits |= HOLD_SHOOT;
       held += DT;
     }
@@ -110,83 +129,101 @@ console.log(`MALMÖ 1979 — ${getClub(sc.clubId).name}, ${sc.dateLabel}, ${sc.m
 {
   const ctx = setup();
   const e = ctx.engine;
-  const a = attackDir('red');
   check(e.score.red === 1 && e.score.blue === 1, '1:1', `${e.score.red}:${e.score.blue}`);
   check(ctx.mode.viewClockSec === 84 * 60 + 26, 'the boards read 84:26', `${ctx.mode.viewClockSec}`);
   const naw = bySlug(e, 'w79-nawalko');
+  const kap = bySlug(e, 'w79-kapko');
   const kmi = bySlug(e, 'kmiecik');
-  check(Boolean(naw && kmi), 'Nawałko and Kmiecik on the pitch');
+  check(Boolean(naw && kmi && kap), 'Nawałko, Kapko and Kmiecik on the pitch');
   check(kmi?.data?.num === '10' && kmi?.data?.surname === 'KMIECIK', 'Kmiecik is 10 KMIECIK');
   check(e.ball.ownerId === naw?.id, 'Nawałko on the ball');
+  check(nOf(kap) > 8, 'Kapko on the left wing', `n ${nOf(kap).toFixed(1)}`);
   check(depthFromGoal(kmi.pos.x) > PITCH.PENALTY_DEPTH, 'Kmiecik outside the box', `${depthFromGoal(kmi.pos.x).toFixed(1)} out`);
   const gk = e.players.find((p) => p.team === 'blue' && p.isGK);
-  check(-a * gk.pos.z < -0.8, 'their keeper at his near post (Kmiecik\'s right)', `n ${(-a * gk.pos.z).toFixed(2)}`);
+  check(depthFromGoal(gk.pos.x) < 2, 'their keeper on his line', `${depthFromGoal(gk.pos.x).toFixed(1)} out`);
   check(e.players.every((p) => p.scripted), 'everybody scripted');
   check(ctx.filmOn && ctx.cardAfterFilm, 'the opening film first, a key skips it to the card (START waits)');
   step(ctx, 2);
   check(ctx.mode.qteOn && ctx.mode.lob.phase === 'chain', 'the pass QTE opens with the play');
+  const v = ctx.mode.passView();
+  check(v.kind === 'pass' && v.passes === 2 && v.total === 3, 'the meter: pass 1 of 2, then the feint', `${v.kind} ${v.passes}/${v.total}`);
 }
 
 // --- the chain -----------------------------------------------------------------------------------------
-console.log('\nThe passes');
+console.log('\nThe passes and the feint');
 {
-  const r = go({ passAt: [0.7, 0.7, 0.7], shoot: false });
-  check(r.seen.chainSteps === 2, 'three good passes: the chain gets to the cut-back', `step ${r.seen.chainSteps}`);
-  check(r.seen.scaleChain <= CT.SLOW + 0.02, 'slow motion while the carrier waits for the press', `scale ${r.seen.scaleChain.toFixed(2)}`);
-  check(r.seen.cutY < 0.75, 'the cut-back along the ground', `highest ${r.seen.cutY.toFixed(2)}`);
-  check(r.seen.atFoot && r.seen.atFoot.dm < 1.2 && r.seen.atFoot.dj < 1.3, 'the cut-back at Kmiecik\'s foot', r.seen.atFoot ? `${r.seen.atFoot.dm.toFixed(2)} off the spot, ${r.seen.atFoot.dj.toFixed(2)} from him` : 'never');
-  check(r.seen.atFoot && r.seen.atFoot.d < PITCH.PENALTY_DEPTH, 'in the box', r.seen.atFoot ? `${r.seen.atFoot.d.toFixed(1)} out` : '');
+  const r = go({ shoot: false });
+  const s = r.seen;
+  check(s.chainSteps === 2, 'two good passes: the ball at Motycka for the feint', `step ${s.chainSteps}`);
+  check(s.scaleChain <= CT.SLOW + 0.02, 'slow motion while the carrier waits for the press', `scale ${s.scaleChain.toFixed(2)}`);
+  check(s.rush && s.rush.motD < PITCH.PENALTY_DEPTH + 1.5 && s.rush.motN > 6, 'Motycka at the corner of the box', s.rush ? `${s.rush.motD.toFixed(1)} out, n ${s.rush.motN.toFixed(1)}` : 'never');
+  check(s.rush && s.rush.d > 5 && s.rush.gap < 2.2, 'their keeper has rushed out at him', s.rush ? `keeper ${s.rush.d.toFixed(1)} out, ${s.rush.gap.toFixed(2)} off Motycka` : '');
+  check(s.beaten && s.round, 'the feint: the keeper goes down, Motycka goes round him');
+  check(s.crossFrom && s.crossFrom.n > 7, 'the cross from the left', s.crossFrom ? `from ${s.crossFrom.d.toFixed(1)} out, n ${s.crossFrom.n.toFixed(1)}` : 'never');
+  check(s.crossY > 1.6, 'the cross in the air', `apex ${s.crossY.toFixed(2)}`);
+  check(s.atFoot && s.atFoot.dm < 1.2 && s.atFoot.dj < 1.3 && s.atFoot.y > 0.7, 'it drops to Kmiecik\'s volley', s.atFoot ? `${s.atFoot.dm.toFixed(2)} off the spot, ${s.atFoot.dj.toFixed(2)} from him, ${s.atFoot.y.toFixed(2)} up` : 'never');
+  check(s.atFoot && s.atFoot.d < PITCH.PENALTY_DEPTH, 'in the box', s.atFoot ? `${s.atFoot.d.toFixed(1)} out` : '');
   check(r.res?.reason === 'late' && !r.res.success, 'no shot: too late', `${r.res?.reason}`);
   for (const [i, at, want] of [
     [0, 0.3, 'pass_early'],
     [1, 0.35, 'pass_early'],
-    [2, 0.3, 'pass_early'],
     [0, null, 'pass_late'],
-    [1, null, 'pass_late'],
-    [2, 0.95, 'pass_late'],
+    [1, 0.95, 'pass_late'],
+    [2, 0.3, 'dribble_early'],
+    [2, 0.95, 'dribble_late'],
+    [2, null, 'dribble_late'],
   ]) {
     const passAt = [0.7, 0.7, 0.7];
     passAt[i] = at;
     const g = go({ passAt });
-    check(g.res?.reason === want && !g.res.success && g.res.score.red === 1, `pass ${i + 1} ${at == null ? 'never pressed' : `at ${at}`} -> ${want}`, `${g.res?.reason} ${g.res?.score?.red}:${g.res?.score?.blue}`);
+    check(g.res?.reason === want && !g.res.success && g.res.score.red === 1, `${i < 2 ? `pass ${i + 1}` : 'the feint'} ${at == null ? 'never pressed' : `at ${at}`} -> ${want}`, `${g.res?.reason} ${g.res?.score?.red}:${g.res?.score?.blue}`);
   }
 }
 
-// --- the shot ------------------------------------------------------------------------------------------
-// hold / CHARGE_SEC = the power: short < .36 < weak < .60 < IDEAL <= .78 < strong <= .92 < over
+// --- the volley ----------------------------------------------------------------------------------------
+// hold / CHARGE_SEC (0.55) = the power: short < .36 < weak < .62 < IDEAL <= .80 < strong <= .92 < over
 const CASES = [
-  ['left', 0.38, 'success', 'goal'],
-  ['left', 0.34, 'success', 'goal'],
-  ['left', 0.4, 'success', 'goal'],
-  ['right', 0.38, 'keeper', 'catch'],
-  ['centre', 0.38, null, 'parry'],
-  ['left', 0.25, 'keeper', 'catch'],
-  ['left', 0.1, 'keeper', 'catch'],
+  ['left', 0.39, 'success', 'goal'],
+  ['left', 0.35, 'success', 'goal'],
+  ['left', 0.43, 'success', 'goal'],
+  ['centre', 0.39, 'cleared', 'block'],
+  ['right', 0.39, 'wide', 'wide'],
+  ['left', 0.27, 'cleared', 'block'],
+  ['left', 0.1, 'cleared', 'block'],
   ['left', 0.48, null, 'post'],
-  ['left', 3.0, 'wide', 'wide'],
-  ['right', 3.0, 'over', 'over'],
+  ['right', 0.48, 'over', 'over'],
+  ['left', 3.0, 'over', 'over'],
 ];
-console.log('\nThe shot: direction x power');
+console.log('\nThe volley: direction x power');
 for (const [dir, hold, want, kind] of CASES) {
   const r = go({ dir, hold });
   const got = r.res?.success ? 'success' : r.res?.reason;
-  // (want null: the shot itself does not go in - saved / off the post; after that it is live play, so a rebound
-  // goal by somebody following up is a real outcome too)
+  // (want null: the volley itself does not go in - off the post; after that it is live play, so a rebound goal
+  // by somebody following up is a real outcome too)
   const ev = r.ctx.events;
-  const stopAt = ev.findIndex((x) => (x.type === 'save' && x.team === 'blue') || x.type === 'post' || x.type === 'crossbar');
+  const stopAt = ev.findIndex((x) => x.type === 'post' || x.type === 'crossbar');
   const goalAt = ev.findIndex((x) => x.type === 'goal');
   const okWant = want == null ? !r.res?.success || (stopAt >= 0 && stopAt < goalAt) : got === want;
   check(r.plan?.kind === kind && okWant, `${dir}, held ${hold.toFixed(2)} s -> ${kind}`, `${r.plan?.band}/${r.plan?.zone} ${r.plan?.kind}, ${got}, ${r.res?.score?.red}:${r.res?.score?.blue}${r.bar ? ', post' : ''}`);
   if (want === 'success') {
     check(r.res?.heroGoal === true && r.res.score.red === 2 && r.res.score.blue === 1, '  2:1, Kmiecik\'s goal');
-    check(r.shot && r.shot.playerId === bySlug(r.ctx.engine, 'kmiecik').id, '  his shot');
+    check(r.shot && r.shot.playerId === bySlug(r.ctx.engine, 'kmiecik').id && r.shot.kind === 'volley', '  his volley');
+    const st = r.seen.strike;
+    check(st && st.gkDown && st.gkD > 4, '  their keeper still down, out of his goal', st ? `${st.gkD.toFixed(1)} out` : '');
+    check(st && st.linerD < 1.5 && st.linerN < 0.5, '  a defender on the line, in the middle', st ? `${st.linerD.toFixed(1)} out, n ${st.linerN.toFixed(1)}` : '');
   }
   if (kind === 'post') check(r.bar, '  off the post');
 }
+{
+  const r = go({ dir: 'left', hold: 0.39, early: true });
+  check(r.plan?.band === 'early' && r.plan.kind === 'wide' && !r.res?.success, 'let go during the cross -> sliced wide', `${r.plan?.band} ${r.plan?.kind}, ${r.res?.reason}`);
+}
 for (const fps of [30, 144]) {
   DT = 1 / fps;
-  const r = go({ dir: 'left', hold: 0.38 });
-  check(r.res?.success && r.res.score.red === 2, `${fps} Hz: three passes, left, held 0.38 s -> goal`, `${r.plan?.band}/${r.plan?.zone} ${r.plan?.kind}, ${r.res?.reason || 'success'}`);
+  const r = go({ dir: 'left', hold: 0.39 });
+  check(r.res?.success && r.res.score.red === 2, `${fps} Hz: two passes, the feint, left, held 0.39 s -> goal`, `${r.plan?.band}/${r.plan?.zone} ${r.plan?.kind}, ${r.res?.reason || 'success'}`);
+  const f = go({ passAt: [0.7, 0.7, 0.3] });
+  check(f.res?.reason === 'dribble_early', `${fps} Hz: the feint early -> dribble_early`, `${f.res?.reason}`);
 }
 DT = 1 / 60;
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');

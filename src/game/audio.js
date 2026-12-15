@@ -15,6 +15,9 @@ const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whi
 const DOPING_LOOP_START = 0.1;
 const DOPING_LOOP_LENGTH = 226.427007; // 9985431 samples @ 44.1 kHz
 const CROWD_VOLUME = 0.32;
+// POWROTY 1979 (setCrowdMode('murmur')): no doping, no chants, only the stands' murmur (ambient.mp3, -17.2 LUFS
+// against doping's -18.9: a touch under it), and a goal is a big roar of the whole bowl (playCheer)
+const MURMUR = Object.freeze({ level: 0.72, roarSwell: 2.1, roarHold: 3.2, roarRelease: 3.5 });
 // Goal duck: the chant drops under the cheer SFX, then comes back
 const DUCK_LEVEL = 0.45;
 const DUCK_ATTACK_SEC = 0.15;
@@ -110,6 +113,7 @@ export class MatchAudio {
     this.silenceTimers = [];
     this.murmur = null; // quiet crowd murmur under the silence after a rival goal (Twierdza)
     this.emptyStadium = false; // TRENING: nobody in the stands, no referee (setEmptyStadium)
+    this.crowdMode = 'doping'; // 'murmur': the stands only murmur, no chants (setCrowdMode)
     this.chant = null; // victory chant playing: { src, gain }
     this._chantDone = false; // sung (or cut) this match
     this._chantClock = null; // last match clock seen (a drop = new match / restart)
@@ -375,6 +379,21 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * The stands' sound: 'doping' (the chant loop, olé, "Che sera sera") or 'murmur' (POWROTY 1979: only the
+   * murmur of the crowd, no chants of any kind, and a roar on the goal). A crowd loop already playing is swapped.
+   */
+  setCrowdMode(mode = 'doping') {
+    const next = mode === 'murmur' ? 'murmur' : 'doping';
+    if (next === this.crowdMode) return;
+    this.crowdMode = next;
+    if (next === 'murmur') this.stopVictoryChant(0.3, false);
+    if (!this.ambientWanted) return;
+    const vol = this.ambientVolume;
+    this.stopAmbient();
+    this.startAmbient(vol);
+  }
+
   startAmbient(volume = CROWD_VOLUME) {
     if (this.disposed || this.emptyStadium) return;
     this.ambientVolume = volume;
@@ -390,8 +409,9 @@ export class MatchAudio {
 
     // Web Audio looping ambient with smooth fade-in
     // Wait for the chant to finish decoding; use the old ambient only if it failed
-    const doping = this.buffers.get('doping');
-    const buf = doping || (this.loaded ? this.buffers.get('ambient') : null);
+    const murmur = this.crowdMode === 'murmur';
+    const doping = murmur ? null : this.buffers.get('doping');
+    const buf = doping || (this.loaded || murmur ? this.buffers.get('ambient') : null);
     if (this.ctx && this.masterGain && buf) {
       if (this.ambientSource) return;
       try {
@@ -408,7 +428,7 @@ export class MatchAudio {
 
         const gain = this.ctx.createGain();
         gain.gain.setValueAtTime(0.001, this.ctx.currentTime);
-        gain.gain.linearRampToValueAtTime(this.ambientVolume, this.ctx.currentTime + 0.8);
+        gain.gain.linearRampToValueAtTime(this._crowdFull(), this.ctx.currentTime + 0.8);
 
         src.connect(gain);
         gain.connect(this.bus('crowd'));
@@ -423,12 +443,12 @@ export class MatchAudio {
     }
 
     // HTMLAudio fallback
-    const template = this.htmlPool.get('doping') || this.htmlPool.get('ambient');
+    const template = (murmur ? null : this.htmlPool.get('doping')) || this.htmlPool.get('ambient');
     if (template && !this.ambientHtml) {
       try {
         const el = template.cloneNode(true);
         el.loop = true;
-        el.volume = this.ambientVolume;
+        el.volume = this._crowdFull();
         el.muted = this.muted || this.mix.crowd === 0;
         const p = el.play();
         if (p && typeof p.catch === 'function') {
@@ -649,6 +669,7 @@ export class MatchAudio {
 
   /** Doping level the crowd returns to: lower while the victory chant is sung over it. */
   _crowdFull() {
+    if (this.crowdMode === 'murmur') return this.ambientVolume * MURMUR.level;
     return this.ambientVolume * (this.chant ? VICTORY_CHANT.bed : 1);
   }
 
@@ -684,7 +705,7 @@ export class MatchAudio {
       this.stopVictoryChant();
       return;
     }
-    if (this._chantDone || this.chant || lead <= 0) return;
+    if (this._chantDone || this.chant || lead <= 0 || this.crowdMode === 'murmur') return;
     if (state.half !== 2 || state.extraTime || state.paused || state.phase !== 'playing') return;
     const H = Number(state.halfDurationSec) || 0;
     if (H <= 0 || H * 2 - clock > H * VICTORY_CHANT.remainingFrac) return;
@@ -985,9 +1006,45 @@ export class MatchAudio {
 
   playCheer() {
     if (this.emptyStadium) return;
+    if (this.crowdMode === 'murmur') {
+      this._playRoar();
+      return;
+    }
     this._clearSilence();
     this._duckAmbient();
     this.play('cheer', { volume: 1.3, rate: 1.0 });
+  }
+
+  /**
+   * POWROTY 1979, the goal: the whole bowl goes up at once - "JEEEEE!" - two takes of the cheer a hair apart
+   * (one a little lower, so it sounds like more people, not louder ones), and the murmur under it swells with the
+   * roar and dies back down slowly. No chant follows it.
+   */
+  _playRoar() {
+    this._clearSilence();
+    clearTimeout(this.duckTimer);
+    this.play('cheer', { volume: 1.35, rate: 1.0 });
+    this.play('cheer', { volume: 0.95, rate: 0.9, delay: 0.07 });
+    const full = this._crowdFull();
+    const top = full * MURMUR.roarSwell;
+    if (this.ambientGain && this.ctx) {
+      try {
+        const g = this.ambientGain.gain;
+        const t = this.ctx.currentTime;
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(g.value, t);
+        g.linearRampToValueAtTime(top, t + 0.25);
+        g.setValueAtTime(top, t + 0.25 + MURMUR.roarHold);
+        g.linearRampToValueAtTime(full, t + 0.25 + MURMUR.roarHold + MURMUR.roarRelease);
+      } catch {
+        // cosmetic
+      }
+    } else if (this.ambientHtml) {
+      this.ambientHtml.volume = Math.min(1, top);
+      this.duckTimer = setTimeout(() => {
+        if (this.ambientHtml) this.ambientHtml.volume = full;
+      }, (MURMUR.roarHold + MURMUR.roarRelease) * 1000);
+    }
   }
 
   /**
@@ -1027,7 +1084,7 @@ export class MatchAudio {
    * Web Audio only; nothing without it.
    */
   playOle({ volume = 1.0 } = {}) {
-    if (this.disposed || this.muted) return;
+    if (this.disposed || this.muted || this.crowdMode === 'murmur') return;
     const buf = this.buffers.get('ole');
     const ctx = this.ctx;
     if (!ctx || !this.masterGain || !buf) return;

@@ -27,12 +27,14 @@
 //   'malmo'  Di Blåe Malmö (a fictional Malmö of clubs.js HISTORIC_DATA), 7.03.1979, European Cup quarter-final,
 //            85', 1:1. The old Reymonta of 1979 (scene/oldReymonta.js: world.setVenue('reymonta1979')), a winter
 //            dusk with the floodlights on (weather 'dusk', daytime 'day'), the 1979 kits (clubs.js wislaRetroKit:
-//            red / red / white, the number and the white star, no names). Open play (kind 'lob', shot 'ground'):
-//            three passes, each a timing QTE (lob.chain: the pass key while the meter's marker is in the green
-//            window) - Nawałko to Kapko on the right, Kapko through for Motycka's overlap, Motycka's low cut-back
-//            from the byline - then Kazimierz Kmiecik's first-time shot along the ground: only his LEFT (the far
-//            post: their keeper has gone to the near one for the cross) with the ideal power scores, 2:1. A pass
-//            too early runs to one of theirs, too late and their man takes it off him: full time.
+//            red / red / white, the number and the white star, no names). Open play (kind 'lob', shot 'volley'),
+//            all of it down the LEFT: two passes and a dribble, each a timing QTE (lob.chain: the pass key while
+//            the meter's marker is in the green window) - Nawałko out to Kapko on the left wing, Kapko on to
+//            Motycka's run into the corner of their box, their keeper rushes out at him and Motycka takes it round
+//            him (the feint: the same key) and crosses from the left - then Kazimierz Kmiecik's volley: their goal
+//            is empty but for a defender back on the line in the middle, so only low into the bottom LEFT corner
+//            with the ideal power scores, 2:1. A pass too early runs to one of theirs, too late and their man takes
+//            it off him; the feint too early and the keeper gathers it, too late and he smothers it: full time.
 //
 // All (but 'malmo'): a clear night under the floodlights, Wisła attacking the goal on the RIGHT of the match camera
 // (the 2nd half's ends: red attacks −X while MATCH_CAMERA_SIDE = −1, scene/camera.js).
@@ -98,6 +100,13 @@ export const CHAIN_TUNING = Object.freeze({
   SLOW: 0.55, // game speed while the carrier waits for the press
   CARRY_SPEED: 4.6, // the carrier's run with the ball
   FAIL_SEC: 1.1, // game s from a bad pass to the whistle
+  // the dribble step (kind 'dribble': Malmö's Motycka against their keeper rushing out)
+  KEEPER_RUSH: 7, // their keeper off his line as the ball is played out to the corner of his box
+  GAP_FAR: 4.2, // ...then closing the carrier down: this far off him when the meter opens...
+  GAP_NEAR: 0.9, // ...this close at 0.9 of it (the green window: he is right on him)
+  ROUND_SLOW: 0.75, // game speed while the carrier goes round the keeper
+  ROUND_SPEED: 6.8,
+  ROUND_MAX_SEC: 2.2, // game s: round him by then (the cross goes anyway)
 });
 const CT = CHAIN_TUNING;
 
@@ -109,6 +118,7 @@ export const LOB_TUNING = Object.freeze({
   SLOW: 0.4, // game speed while the heel pass rolls (the QTE)
   WAIT_SLOW: 0.15, // the ball at his foot and no shot yet: time slows right down...
   WAIT_MAX: 0.45, // ...for this long (real s), then he is too late
+  CLEARED_SEC: 1.0, // s after the man on the line has cleared it (Malmö): the whistle
   // (the shot goes only once the ball is at his foot, TERAZ!: let go during the heel pass = too early, a scuff)
   EASE: 14, // 1/s: how fast the game speed follows its target
   FLIGHT_SLOW: 0.5, // the strike: slow for FLIGHT_SLOW_SEC real s, then full speed
@@ -365,8 +375,8 @@ export const COMEBACK_SCENARIOS = Object.freeze([
   }),
   Object.freeze({
     id: 'malmo',
-    kind: 'lob', // open play: three QTE passes (lob.chain), Motycka's cut-back and Kmiecik's first-time shot
-    shot: 'ground',
+    kind: 'lob', // open play down the left: two QTE passes and the feint past the keeper (lob.chain), the cross, the volley
+    shot: 'volley',
     clubId: 'malmo79', // Malmö FF = "Di Blåe Malmö" (clubs.js HISTORIC_DATA: not a league club)
     date: '1979-03-07',
     dateLabel: '07.03.1979',
@@ -376,9 +386,9 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     clockStartSec: 84 * 60 + 26,
     added: 0,
     score: Object.freeze({ red: 1, blue: 1 }),
-    passer: 'w79-motycka', // the cut-back
+    passer: 'w79-motycka', // the cross
     hero: 'kmiecik',
-    heroRole: 'ground',
+    heroRole: 'volley',
     squad: Object.freeze(WISLA_1979.map((p) => p.slug)),
     redSquad: WISLA_1979, // (no roster.json players in 1979)
     era: 1979,
@@ -388,36 +398,44 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     film: true, // the opening film first (comebackFilm.js COMEBACK_FILMS.malmo): the bowl, the clock, the crowd, Kmiecik
     daytime: 'day',
     lob: Object.freeze({
-      // the passes before the cut-back: by -> to (the receiver's spot 'at', his run's pace), the carrier's run
+      // down the left: by -> to (the receiver's spot 'at', his run's pace), the carrier's run; the last step is
+      // Motycka's feint past their keeper (kind 'dribble': rushTo = the keeper off his line, round = the way
+      // round him on the outside), then the cross (lob.cross) to Kmiecik
       chain: Object.freeze([
-        Object.freeze({ by: 'w79-nawalko', carry: [25.2, -4.8], to: 'w79-kapko', at: [21.4, -13.6], run: 5.5, roll: 0.8 }),
-        Object.freeze({ by: 'w79-kapko', carry: [17.4, -14.4], to: 'w79-motycka', at: [7.4, -15.6], run: 8.4, roll: 0.95 }),
-        Object.freeze({ by: 'w79-motycka', carry: [3.6, -13.8], to: 'kmiecik' }), // the cut-back: lob.meet
+        Object.freeze({ by: 'w79-nawalko', carry: [26.8, 4.0], to: 'w79-kapko', at: [21.8, 13.6], run: 5.5, roll: 0.85 }),
+        Object.freeze({ by: 'w79-kapko', carry: [19.6, 14.4], to: 'w79-motycka', at: [11.6, 10.2], run: 8.4, roll: 0.95 }),
+        Object.freeze({ by: 'w79-motycka', kind: 'dribble', carry: [9.4, 8.6], rushTo: [6.0, 5.6], round: Object.freeze([[9.0, 10.9], [6.4, 10.6]]), to: 'kmiecik' }),
       ]),
-      preRun: [13.4, 2.8], // Kmiecik drifts here while the passes go, then attacks the cut-back
-      groundCross: true, // the cut-back along the ground (not a cross in the air)
+      preRun: [14.8, 0.6], // Kmiecik drifts here while the passes go...
+      heroRound: [12.0, 0.4], // ...and in towards the penalty spot as Motycka goes round the keeper
+      cross: Object.freeze({ y: 1.05, curve: 2.5 }), // in the air to Kmiecik's volley height, curling away from goal
+      keeperOut: true, // their keeper is down at the corner of his box: the goal is empty but for lob.liner
+      liner: Object.freeze([0.6, -1.0]), // their centre-back back on the goal line, in the middle (the right half of it)
       setupSec: 0,
-      passSec: 0.8, // game s: the cut-back's roll to Kmiecik's foot
+      passSec: 0.85, // game s: the cross's flight
       slow: 0.5,
-      keeperPlane: 1.3,
-      // the meter: a firm, low drive (green 0.60..0.78 of the bar)
-      bands: Object.freeze({ short: 0.36, weak: 0.6, ideal: 0.78, strong: 0.92 }),
+      keeperPlane: 1.1,
+      // the meter: a firm volley (green 0.62..0.80 of the bar)
+      bands: Object.freeze({ short: 0.36, weak: 0.62, ideal: 0.8, strong: 0.92 }),
       red: Object.freeze({
-        'w79-nawalko': [28.6, -2.6], // on the ball past the halfway line
-        'w79-kapko': [24.6, -11.4], // on the right
-        'w79-motycka': [31.6, -8.4], // the right back, about to overlap
-        kmiecik: [17.6, 4.4], // the edge of the box, left of centre
+        'w79-nawalko': [28.6, 2.4], // on the ball past the halfway line
+        'w79-kapko': [24.6, 11.0], // the left wing
+        'w79-motycka': [27.5, 7.5], // about to go on the run into the box
+        kmiecik: [18.6, -1.6], // the edge of the D, just right of centre
         'w79-macalewicz': [41, 3],
       }),
       // where the men who have passed go next (the chain is done with them)
-      support: Object.freeze({ 'w79-nawalko': [18.5, -3.5], 'w79-kapko': [12, -9.5], 'w79-motycka': [4.5, -10.5] }),
-      carry: [3.6, -13.8], // Motycka's cut-back from here, by the byline...
-      meet: [9.6, 0.9], // ...to Kmiecik's first-time shot, just inside the box
-      // theirs, outfield in slot order: on the ball, two centre-backs, one on Kmiecik, one chasing the overlap
-      blue: Object.freeze([[26.6, -5.4], [6.2, -3.6], [3.0, -6.5], [13.2, 3.6], [19.5, -9.6]]),
-      trackerAt: Object.freeze([1.5, 1.7]), // Kmiecik's marker a step behind him
-      trackerAfter: Object.freeze([9.5, 4.5]),
-      keeper: [1.3, -1.4], // gone to his near post for the cut-back (Kmiecik's right): the far post is open
+      support: Object.freeze({ 'w79-nawalko': [19.5, 5.5], 'w79-kapko': [13.5, 13.0], 'w79-motycka': [6.6, 11.2] }),
+      carry: [6.4, 10.6], // Motycka's cross from here (round the keeper)...
+      meet: [8.6, -0.4], // ...to Kmiecik's volley, just short of the penalty spot
+      turnFrom: [8.8, 11.5], // side-on before the strike: facing the cross from the left
+      // theirs, outfield in slot order: on the ball, the centre-back who drops on to the line, the other one
+      // (staying wide of the lanes), one on Kmiecik, the full-back on Kapko
+      blue: Object.freeze([[26.0, 4.2], [6.6, -1.2], [5.6, -5.8], [13.0, -3.4], [21.5, 11.0]]),
+      blueRoles: Object.freeze(['marker', 'liner', 'hold', 'tracker', 'wide']),
+      trackerAt: Object.freeze([2.4, -2.4]), // Kmiecik's marker a step behind him, on his right
+      trackerAfter: Object.freeze([12, -5.5]),
+      keeper: [1.2, 1.6], // on his line: he comes out once the ball goes to the corner of his box
     }),
   }),
 ]);
@@ -977,6 +995,11 @@ export class ComebackMode {
       return;
     }
     rep.t += dt;
+    // Malmö: booted off the line - that was the chance (no scramble after it)
+    if (this.lob?.cleared) {
+      this.lob.clearT = (this.lob.clearT || 0) + dt;
+      if (this.lob.clearT >= LT.CLEARED_SEC) return this._whistle('cleared');
+    }
     const owner = b.ownerId ? e.players.find((p) => p.id === b.ownerId) : null;
     if (owner) rep.lastTouchTeam = owner.team;
     else if (b.lastTouchTeam) rep.lastTouchTeam = b.lastTouchTeam;
@@ -991,7 +1014,7 @@ export class ComebackMode {
     // one of theirs keeps it
     if (owner && owner.team === 'blue' && !owner.isGK) {
       rep.lostT += dt;
-      if (rep.lostT >= T.LOST_HOLD_SEC) return this._whistle('lost');
+      if (rep.lostT >= T.LOST_HOLD_SEC) return this._whistle(this.lob?.cleared ? 'cleared' : 'lost');
     } else rep.lostT = 0;
 
     const depth = depthFromGoal(b.pos.x);
@@ -1065,7 +1088,7 @@ export class ComebackMode {
         if (this.state === 'play' && rep?.kicked) {
           // the shot: over the bar / pushed out by the keeper say so on the card
           const lk = this.lob?.plan?.kind;
-          const lobWhy = (lk === 'over' || lk === 'wide') && !this.lob.hitBar ? lk : this.lob?.parried ? 'parried' : 'out';
+          const lobWhy = this.lob?.cleared ? 'cleared' : (lk === 'over' || lk === 'wide') && !this.lob.hitBar ? lk : this.lob?.parried ? 'parried' : 'out';
           rep.pending = rep.pending || (this.lob ? lobWhy : 'out');
         }
         break;
@@ -1186,7 +1209,7 @@ export class ComebackMode {
       roles[p.id] = chainSlugs.has(slug) ? 'chain' : p === passer ? 'passer' : p === hero ? 'hero' : L.runs?.[slug] ? 'run' : slug === 'ertlthaler' ? 'runner' : 'jog';
     }
     const mik = starter ? { x: starter.pos.x, z: starter.pos.z } : { x: gx, z: 0 };
-    const BLUE_ROLES = ['marker', 'box', 'box', 'tracker', 'wide'];
+    const BLUE_ROLES = L.blueRoles || ['marker', 'box', 'box', 'tracker', 'wide'];
     e.players
       .filter((q) => q.team === 'blue' && !q.isGK)
       .forEach((p, i) => {
@@ -1236,8 +1259,12 @@ export class ComebackMode {
       scale: 1,
       // the man on the ball (the chain: whoever has it now; their marker follows him)
       passerId: (starter || passer)?.id || null,
-      chain: L.chain ? { i: 0, sub: 'carry', t: 0, pm: 0, armed: false, prev: false, shown: false, grade: null, fail: null, failT: 0, thiefId: null, rollSec: 0, done: 0 } : null,
-      ground: sc.shot === 'ground',
+      chain: L.chain ? { i: 0, sub: 'carry', t: 0, pm: 0, armed: false, prev: false, shown: false, grade: null, fail: null, failT: 0, thiefId: null, rollSec: 0, done: 0, leg: 0 } : null,
+      // Malmö: their keeper out at the corner of his box (the dribble), a defender on the line (_lobLiner)
+      keeperOut: Boolean(L.keeperOut),
+      keeperBeaten: false, // gone down at Motycka's feet: he stays down until the shot is settled
+      linerId: e.players.find((p) => roles[p.id] === 'liner')?.id || null,
+      cleared: false, // the man on the line cleared it
       heroId: hero?.id || null,
       gkId: gk?.id || null,
       roles,
@@ -1304,7 +1331,7 @@ export class ComebackMode {
     const q = this.lob;
     // the game speed: slow while the heel pass rolls, all but still at his foot, a slow strike, then full
     let target = 1;
-    if (q.phase === 'chain') target = q.chain.sub === 'carry' && !q.chain.fail ? CT.SLOW : 1;
+    if (q.phase === 'chain') target = q.chain.fail ? 1 : q.chain.sub === 'carry' ? CT.SLOW : q.chain.sub === 'round' ? CT.ROUND_SLOW : 1;
     else if (q.phase === 'pass') target = q.slow;
     else if (q.phase === 'wait') target = LT.WAIT_SLOW;
     else if (q.phase === 'flight' && q.flightReal < LT.FLIGHT_SLOW_SEC) target = LT.FLIGHT_SLOW;
@@ -1407,6 +1434,7 @@ export class ComebackMode {
     const goal = { x: oppGoalX('red'), z: 0 };
     q.t += simDt;
     if (!q.resolved) this._lobCast(simDt);
+    if (q.keeperOut && gk && !q.resolved && q.phase !== 'chain') this._keeperDown(gk, simDt);
     if (q.phase === 'chain') {
       this._stepChain(simDt);
       return;
@@ -1473,7 +1501,10 @@ export class ComebackMode {
         if (hero.kickTimer > 0) hero.kickTimer = Math.max(0, hero.kickTimer - simDt);
         else this._moveTo(hero, hero.pos.x + attackDir('red') * 3, hero.pos.z, 3, simDt);
       }
-      if (gk && !q.resolved) this._lobKeeper(gk, simDt);
+      if (q.keeperOut) {
+        const liner = this._lobPlayer(q.linerId);
+        if (liner && !q.resolved) this._lobLiner(liner, simDt);
+      } else if (gk && !q.resolved) this._lobKeeper(gk, simDt);
       else if (gk && q.keeperHold) {
         if (gk.diveTimer > 0 || gk.gkDownTimer > 0) settleGoalkeeperFall(gk, simDt);
         if (q.flightT >= (q.resolveAt ?? q.flightT) + 1.2) {
@@ -1500,7 +1531,8 @@ export class ComebackMode {
       const p = this._bySlug(slug);
       return p?.data?.surname || p?.data?.display || '';
     };
-    return { i: c.i, total: steps.length, pm: c.pm, winA: CT.WIN_A, winB: CT.WIN_B, armed: c.armed, from: name(s.by), to: name(s.to), last: c.i === steps.length - 1 };
+    const passes = steps.filter((x) => !x.kind && x.to !== this.scenario.hero).length;
+    return { i: c.i, total: steps.length, passes, kind: s.kind || 'pass', pm: c.pm, winA: CT.WIN_A, winB: CT.WIN_B, armed: c.armed, from: name(s.by), to: name(s.to), last: c.i === steps.length - 1 };
   }
 
   /** Real dt: the meter runs while the carrier waits; the pass key's press grades it. */
@@ -1551,9 +1583,10 @@ export class ComebackMode {
     const hero = this._lobPlayer(q.heroId);
     const last = c.i === L.chain.length - 1;
     c.grade = grade;
-    this.hud?.passResult?.({ grade, last });
+    this.hud?.passResult?.({ grade, last, kind: step.kind || 'pass' });
     const ball = e.ball;
     if (!by) return;
+    if (step.kind === 'dribble') return this._chainDribble(grade, step, by);
     if (grade === 'late') {
       // their man was on him: he takes it
       const thief = this._nearestBlue(by.pos.x, by.pos.z);
@@ -1586,25 +1619,133 @@ export class ComebackMode {
       this._chainKick(by, to, 0.75, thief?.id || null);
       return;
     }
-    if (last) {
-      // the cut-back: Kmiecik attacks it from where he is now
-      if (hero) {
-        const M = q.meet;
-        const rl = Math.hypot(M.x - hero.pos.x, M.z - hero.pos.z) || 1;
-        q.runDir = { x: (M.x - hero.pos.x) / rl, z: (M.z - hero.pos.z) / rl };
-        q.foot = { x: M.x - q.runDir.x * 0.7, z: M.z - q.runDir.z * 0.7 };
-      }
-      q.chain.done = 1;
-      this.hud?.hidePass?.(true);
-      this._lobHeel(by, hero);
-      return;
-    }
+    if (last) return this._chainFinal(by, hero);
     const rec = this._bySlug(step.to);
     this._chainKick(by, tgt, step.roll ?? 0.85, rec?.id || null);
     c.sub = 'roll';
     c.t = 0;
     c.rollSec = step.roll ?? 0.85;
     void ball;
+  }
+
+  /** The chain's last ball, to the hero (the cut-back / the cross): he attacks it from where he is now. */
+  _chainFinal(by, hero) {
+    const q = this.lob;
+    if (hero) {
+      const M = q.meet;
+      const rl = Math.hypot(M.x - hero.pos.x, M.z - hero.pos.z) || 1;
+      q.runDir = { x: (M.x - hero.pos.x) / rl, z: (M.z - hero.pos.z) / rl };
+      q.foot = { x: M.x - q.runDir.x * 0.7, z: M.z - q.runDir.z * 0.7 };
+    }
+    q.chain.done = 1;
+    this.hud?.hidePass?.(true);
+    this._lobHeel(by, hero);
+  }
+
+  /**
+   * Malmö, the feint (the dribble step): their keeper has rushed out at Motycka. In time: he goes down at his
+   * feet and Motycka takes it round him on the outside (sub 'round', then the cross); too early: the ball is
+   * pushed on too far and the keeper gathers it; too late: the keeper smothers it at his feet.
+   */
+  _chainDribble(grade, step, by) {
+    const e = this.engine;
+    const q = this.lob;
+    const c = q.chain;
+    const gk = this._lobPlayer(q.gkId);
+    const ball = e.ball;
+    if (grade === 'good') {
+      c.sub = 'round';
+      c.t = 0;
+      c.leg = 0;
+      if (gk) {
+        this._keeperSmother(gk, { x: by.pos.x, z: by.pos.z }, 7);
+        q.keeperBeaten = true;
+      }
+      return;
+    }
+    c.thiefId = gk?.id || null;
+    c.failT = 0;
+    if (grade === 'early') {
+      // pushed on too far, into the keeper's path: he gathers it
+      c.fail = 'dribble_early';
+      const r0 = this._lobAt(step.round[0][0], step.round[0][1]);
+      const to = gk ? { x: (gk.pos.x + r0.x) / 2, z: (gk.pos.z + r0.z) / 2 } : r0;
+      this._chainKick(by, to, 0.55, gk?.id || null);
+      return;
+    }
+    // too late: he is on him, down at his feet, and has it
+    c.fail = 'dribble_late';
+    if (!gk) return;
+    by.hasBall = false;
+    by.stealImmuneTimer = 0;
+    by.animState = 'idle';
+    e._giveBallTo(gk, { isGKCatch: true });
+    this._keeperSmother(gk, { x: by.pos.x, z: by.pos.z }, 4);
+    if (e.stats?.saves) e.stats.saves.blue += 1;
+    e._emitEvent?.({ type: 'save', team: 'blue', playerId: gk.id, pos: { ...ball.pos }, caught: true, kind: 'smother', spectacular: true });
+  }
+
+  /** The keeper dives at a man's feet (ai.js's smother): low, head first, towards `at`. */
+  _keeperSmother(gk, at, speed) {
+    const dx = at.x - gk.pos.x;
+    const dz = at.z - gk.pos.z;
+    const l = Math.hypot(dx, dz) || 1;
+    gk.diveDir = Math.sign(dz) || 1;
+    gk.diveTimer = 0.42;
+    gk.gkDiveDuration = 0.42;
+    gk.gkDiveElapsed = 0;
+    gk.gkDiveKind = 'smother';
+    gk.gkPose = 'smother';
+    gk.gkDiveTheta = 1.4;
+    gk.gkDiveLift = 0;
+    gk.gkSmotherRolled = true; // (the engine's own smother roll: not this one)
+    gk.animState = 'dive';
+    gk.vel.x = (dx / l) * speed;
+    gk.vel.z = (dz / l) * speed;
+    gk.yaw = yawFromDir(dx, dz, gk.yaw);
+    this.engine._emitEvent?.({ type: 'gk_dive', team: 'blue', playerId: gk.id, pos: { ...gk.pos } });
+  }
+
+  /** Malmö: their keeper comes off his line as the ball goes out to the corner of his box, then at the carrier. */
+  _chainKeeper(dt) {
+    const q = this.lob;
+    const c = q.chain;
+    const gk = this._lobPlayer(q.gkId);
+    if (!gk) return;
+    if (gk.diveTimer > 0 || gk.gkDownTimer > 0 || q.keeperBeaten) {
+      this._keeperDown(gk, dt);
+      return;
+    }
+    const L = this.scenario.lob;
+    const di = L.chain.findIndex((s) => s.kind === 'dribble');
+    if (di < 0) return;
+    const step = L.chain[di];
+    const ball = this.engine.ball;
+    gk.gkSaveCooldown = Math.max(gk.gkSaveCooldown || 0, 0.5);
+    const face = { x: ball.pos.x - gk.pos.x, z: ball.pos.z - gk.pos.z };
+    if (c.i === di - 1 && c.sub === 'roll' && step.rushTo) {
+      const at = this._lobAt(step.rushTo[0], step.rushTo[1]);
+      this._moveTo(gk, at.x, at.z, CT.KEEPER_RUSH, dt, { face });
+    } else if (c.i === di && c.sub === 'carry' && !c.fail) {
+      const by = this._bySlug(step.by);
+      if (!by) return;
+      // closing him down from the goal's side: the gap shrinks with the meter
+      const gx = oppGoalX('red');
+      const l = Math.hypot(gx - by.pos.x, by.pos.z) || 1;
+      const gap = CT.GAP_FAR + (CT.GAP_NEAR - CT.GAP_FAR) * Math.min(1, c.pm / 0.9);
+      this._moveTo(gk, by.pos.x + ((gx - by.pos.x) / l) * gap, by.pos.z + (-by.pos.z / l) * gap, 11, dt, { face });
+    }
+  }
+
+  /** A keeper who has gone down (the feint, the smother): the dive plays out and, beaten, he stays down. */
+  _keeperDown(gk, dt) {
+    const q = this.lob;
+    gk.gkSaveCooldown = Math.max(gk.gkSaveCooldown || 0, 0.5);
+    if (gk.diveTimer > 0 || gk.gkDownTimer > 0) settleGoalkeeperFall(gk, dt);
+    if (q.keeperBeaten && !(gk.diveTimer > 0)) {
+      gk.gkDownTimer = Math.max(gk.gkDownTimer || 0, 0.4);
+      gk.animState = 'dive';
+    }
   }
 
   /** A pass along the ground from `by` to (x, z) in `sec` game s (the ground's rolling drag). */
@@ -1642,10 +1783,16 @@ export class ComebackMode {
       c.failT += dt;
       const thief = this._lobPlayer(c.thiefId);
       if (thief && !thief.hasBall && Math.hypot(ball.pos.x - thief.pos.x, ball.pos.z - thief.pos.z) < 1.3) {
-        e._giveBallTo(thief);
+        e._giveBallTo(thief, thief.isGK ? { isGKCatch: true } : undefined);
         thief.stealImmuneTimer = 99;
       }
-      if (thief?.hasBall) this._moveTo(thief, thief.pos.x - attackDir('red') * 2, thief.pos.z, 3, dt);
+      if (thief?.isGK) {
+        // the keeper: on to the ball (pushed on too far), or down on it
+        if (thief.diveTimer > 0 || thief.gkDownTimer > 0) settleGoalkeeperFall(thief, dt);
+        else if (!thief.hasBall) this._moveTo(thief, ball.pos.x, ball.pos.z, 7, dt, { face: { x: ball.pos.x - thief.pos.x, z: ball.pos.z - thief.pos.z } });
+        else this._moveTo(thief, thief.pos.x, thief.pos.z, 0, dt);
+        thief.gkSaveCooldown = Math.max(thief.gkSaveCooldown || 0, 0.5);
+      } else if (thief?.hasBall) this._moveTo(thief, thief.pos.x - attackDir('red') * 2, thief.pos.z, 3, dt);
       if (c.failT >= CT.FAIL_SEC) {
         this.hud?.hidePass?.();
         this._whistle(c.fail);
@@ -1654,11 +1801,30 @@ export class ComebackMode {
     }
     const step = L.chain[c.i];
     const by = this._bySlug(step.by);
+    this._chainKeeper(dt);
     if (c.sub === 'carry') {
       if (by) {
         by.stealImmuneTimer = 99;
         const to = this._lobAt(step.carry[0], step.carry[1]);
         this._moveTo(by, to.x, to.z, CT.CARRY_SPEED, dt);
+      }
+    } else if (c.sub === 'round') {
+      // round the keeper on the outside, then the cross
+      if (by) {
+        by.stealImmuneTimer = 99;
+        const pts = step.round;
+        const at = this._lobAt(pts[c.leg][0], pts[c.leg][1]);
+        this._moveTo(by, at.x, at.z, CT.ROUND_SPEED, dt);
+        const there = Math.hypot(at.x - by.pos.x, at.z - by.pos.z) < 0.2;
+        if (there && c.leg < pts.length - 1) c.leg += 1;
+        else if (there || c.t >= CT.ROUND_MAX_SEC) {
+          if (by.hasBall) this._chainFinal(by, hero);
+          return;
+        }
+      }
+      if (hero && L.heroRound) {
+        const hr = this._lobAt(L.heroRound[0], L.heroRound[1]);
+        this._moveTo(hero, hr.x, hr.z, 5, dt, { face: { x: ball.pos.x - hero.pos.x, z: ball.pos.z - hero.pos.z } });
       }
     } else {
       const rec = this._bySlug(step.to);
@@ -1702,7 +1868,7 @@ export class ComebackMode {
     }
     if (by?.kickTimer > 0) by.kickTimer = Math.max(0, by.kickTimer - dt);
     // Kmiecik: drifting in, checking his run, facing their goal
-    if (hero && L.preRun) {
+    if (hero && L.preRun && c.sub !== 'round') {
       const pr = this._lobAt(L.preRun[0], L.preRun[1]);
       this._moveTo(hero, pr.x, pr.z, 3, dt, { face: { x: goal.x - hero.pos.x, z: goal.z - hero.pos.z } });
     }
@@ -1791,8 +1957,8 @@ export class ComebackMode {
    */
   _lobPlan(band, zone) {
     const H = PITCH.GOAL_HEIGHT;
+    if (this.lob?.keeperOut) return this._openPlan(band, zone);
     if (this.lob?.volley) return this._volleyPlan(band, zone);
-    if (this.lob?.ground) return this._groundPlan(band, zone);
     const zn = zone === 'left' ? 2.85 : zone === 'right' ? -2.6 : 0.25;
     let p;
     if (band === 'over') p = { kind: 'over', n: zn * 0.9, y: H + 1.9, h: 25, curve: 6, topSpin: 0, keeper: 'beaten' };
@@ -1838,27 +2004,30 @@ export class ComebackMode {
   }
 
   /**
-   * Malmö: Kmiecik's first-time shot along the ground. Their keeper has gone to his near post (Kmiecik's right)
-   * for the cut-back: only the far post (his LEFT) with the ideal power scores, low inside it.
+   * Malmö: Kmiecik's volley at a goal without its keeper (down at the corner of his box), a centre-back back on
+   * the line in the middle. Only low into the bottom LEFT corner with the ideal power scores; at the man on the
+   * line (the centre, or too soft anywhere) he clears it; to the right it flies past the far post; too hard it
+   * hits the left post or flies over. (scripts/sim_comeback_malmo.mjs)
    */
-  _groundPlan(band, zone) {
+  _openPlan(band, zone) {
     const H = PITCH.GOAL_HEIGHT;
     const GW = PITCH.GOAL_HALF_WIDTH;
-    const zn = zone === 'left' ? GW - 0.65 : zone === 'right' ? -2.4 : 0.3;
+    const liner = this._lobPlayer(this.lob?.linerId);
+    const ln = liner ? -attackDir('red') * liner.pos.z : this.scenario.lob.liner?.[1] ?? 0; // his n on the line
+    const zn = zone === 'left' ? GW - 0.6 : zone === 'right' ? -(GW - 0.6) : 0;
+    const P = { curve: 0, topSpin: 0, keeper: 'out' };
     let p;
-    // too much: it rises over the bar, or (to the left) it is dragged wide of the far post
-    if (band === 'over') p = zone === 'left' ? { kind: 'wide', n: GW + 1.4, y: 0.9, h: 27, curve: 0, topSpin: 0, keeper: 'beaten' } : { kind: 'over', n: zn, y: H + 1.1, h: 27, curve: 0, topSpin: 0, keeper: 'beaten' };
-    else if (band === 'strong')
-      p = zone === 'left' ? { kind: 'post', n: GW + 0.05, y: 0.6, h: 26, curve: 0, topSpin: 0, keeper: 'beaten' } : { kind: 'over', n: zn, y: H + 0.6, h: 26, curve: 0, topSpin: 0, keeper: 'beaten' };
-    // let go before the ball got to him: a scuff the keeper gathers
-    else if (band === 'early') p = { kind: 'catch', n: zn * 0.3 - 0.5, y: 0.5, h: 11, curve: 0, topSpin: 0, keeper: 'catch' };
-    else if (band === 'short') p = { kind: 'catch', n: zn * 0.4 - 0.5, y: 0.5, h: 12, curve: 0, topSpin: 0, keeper: 'catch' };
-    // a decent shot but not firm enough: he gets across and holds it
-    else if (band === 'weak') p = { kind: 'catch', n: zn * 0.7 - 0.2, y: 0.5, h: 16, curve: 0, topSpin: 0, keeper: 'catch' };
-    else if (zone === 'left') p = { kind: 'goal', n: GW - 0.6, y: 0.48, h: 24, curve: 0, topSpin: 0, keeper: 'beaten' };
-    else if (zone === 'right') p = { kind: 'catch', n: -2.2, y: 0.5, h: 22, curve: 0, topSpin: 0, keeper: 'catch' };
-    else p = { kind: 'parry', n: 0.2, y: 0.55, h: 23, curve: 0, topSpin: 0, keeper: 'parry' };
-    return { band, zone, ...p };
+    if (band === 'over') p = { kind: 'over', n: zn, y: H + 2.0, h: 28 };
+    else if (band === 'strong') p = zone === 'left' ? { kind: 'post', n: GW + 0.05, y: 0.75, h: 27 } : { kind: 'over', n: zn, y: H + 0.9, h: 28 };
+    // let go before the ball dropped to him: sliced off his shin, wide of the right post
+    else if (band === 'early') p = { kind: 'wide', n: -(GW + 1.8), y: 0.5, h: 13 };
+    // too soft: the man on the line gets to it
+    else if (band === 'short') p = { kind: 'block', n: ln + 0.2, y: 0.45, h: 12 };
+    else if (band === 'weak') p = { kind: 'block', n: ln + 0.35, y: 0.7, h: 17 };
+    else if (zone === 'left') p = { kind: 'goal', n: GW - 0.9, y: 0.5, h: 26 }; // (inside the post, clear of it)
+    else if (zone === 'right') p = { kind: 'wide', n: -(GW + 0.8), y: 0.6, h: 27 };
+    else p = { kind: 'block', n: ln, y: 0.9, h: 24 };
+    return { band, zone, ...P, ...p };
   }
 
   /** Jeremy hits it: the locked power, the direction held now — a driven, bending shot. */
@@ -1900,13 +2069,13 @@ export class ComebackMode {
     launchBall(ball, hero, v.vx, v.vy, v.vz, {
       isShot: true,
       passTargetId: null,
-      pickupCooldown: 0.35,
+      pickupCooldown: q.keeperOut ? 1.0 : 0.35, // (Malmö: the man on the line blocks it, _lobLiner, not the engine)
       shotPower: Math.min(1, pw),
       curve: plan.curve, // + bends to the left of the flight: Jeremy's left
       topSpin: plan.topSpin,
     });
     if (e.stats?.shots) e.stats.shots.red += 1;
-    if (plan.kind !== 'over' && plan.kind !== 'wide' && e.stats?.onTarget) e.stats.onTarget.red += 1;
+    if (plan.kind !== 'over' && plan.kind !== 'wide' && plan.kind !== 'post' && e.stats?.onTarget) e.stats.onTarget.red += 1;
     e._emitEvent?.({
       type: 'shot',
       kind: q.volley ? 'volley' : 'shot',
@@ -2012,6 +2181,19 @@ export class ComebackMode {
       } else if (role === 'wide') {
         tgt = hit ? this._lobAt(12, -4) : this._lobAt(h[0] - 2.5, h[1] + 1.5);
         sp = hit ? 5 : 3.2;
+      } else if (role === 'liner') {
+        if (hit) continue; // (_lobLiner)
+        // back on to the line once their keeper has gone out (the ball played out to the corner of the box)
+        const L = this.scenario.lob;
+        const di = L.chain ? L.chain.findIndex((s) => s.kind === 'dribble') : -1;
+        const c = q.chain;
+        const back = q.phase !== 'chain' || (c && di >= 0 && (c.i >= di || (c.i === di - 1 && c.sub === 'roll')));
+        tgt = back && L.liner ? this._lobAt(L.liner[0], L.liner[1]) : this._lobAt(h[0] - 0.5, h[1]);
+        sp = back ? 6.5 : 2.2;
+      } else if (role === 'hold') {
+        // wide of the cross's and the volley's lanes: a step back, no further
+        tgt = this._lobAt(Math.max(2, h[0] - 1), h[1]);
+        sp = 2;
       }
       if (tgt) this._moveTo(p, tgt.x, tgt.z, sp, dt, { face });
     }
@@ -2063,6 +2245,45 @@ export class ComebackMode {
     else this._lobCatch(gk);
   }
 
+  /**
+   * Malmö: the centre-back on the line while the volley flies. At him (the plan 'block'): across to it and
+   * cleared, high and wide; anywhere else he can only shuffle after it.
+   */
+  _lobLiner(liner, dt) {
+    const e = this.engine;
+    const q = this.lob;
+    const ball = e.ball;
+    const a = attackDir('red');
+    const planeX = liner.pos.x;
+    const c = predictBallCrossing(ball, planeX, 3);
+    const face = { x: ball.pos.x - liner.pos.x, z: ball.pos.z - liner.pos.z };
+    if (q.plan.kind !== 'block') {
+      const tz = c ? liner.pos.z + Math.max(-0.9, Math.min(0.9, c.z - liner.pos.z)) : liner.pos.z;
+      this._moveTo(liner, planeX, tz, 3.5, dt, { face });
+      return;
+    }
+    if (c) this._moveTo(liner, planeX, c.z, 7.5, dt, { face });
+    const near = Math.hypot(ball.pos.x - liner.pos.x, ball.pos.z - liner.pos.z) < 1.3 && ball.pos.y < 2.2;
+    const past = (ball.pos.x - planeX) * a > -0.15;
+    if (!near && !past) return;
+    // on the line: booted away, high and out towards the right touchline
+    ball.pos.x = liner.pos.x - a * 0.45;
+    ball.pos.z = liner.pos.z;
+    ball.pos.y = Math.max(BALL_RADIUS, Math.min(1.1, ball.pos.y));
+    const vx = -a * 6.5;
+    const vz = a * 7; // (n < 0: Kmiecik's right)
+    launchBall(ball, liner, vx, 8, vz, { isShot: false, pickupCooldown: 0.6 });
+    setBallTouch(ball, liner);
+    ball.lastShotTeam = null;
+    ball.lastShotPlayer = null;
+    liner.yaw = yawFromDir(vx, vz, liner.yaw);
+    liner.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
+    liner.animState = 'kick';
+    e._emitEvent?.({ type: 'kick', team: 'blue', power: 0.85, playerId: liner.id, pos: { ...liner.pos } });
+    q.cleared = true;
+    this._lobResolve();
+  }
+
   /** A keeper's leap (oneOnOneCore's dive): vz across, lift 0..1 (1 = the top corner). */
   _lobLeap(gk, vz, lift) {
     const a = attackDir('red');
@@ -2100,9 +2321,6 @@ export class ComebackMode {
     const side = Math.sign(ball.pos.z - gk.pos.z) || Math.sign(gk.pos.z) || -1;
     // on his line (the volley): tipped up over the bar; high in his box (the curler): pushed out wide of the post
     if (q.volley) launchBall(ball, null, a * 5.5, 9, side * 0.6, { isShot: false, pickupCooldown: 0.8 });
-    // on his line, along the ground (the 1979 shot): palmed sideways and out, away from his goal (never off a post
-    // and back in)
-    else if (q.ground) launchBall(ball, null, -a * 2.5, 1.2, side * 9, { isShot: false, pickupCooldown: 0.8 });
     else launchBall(ball, null, a * 8.5, 4.2, side * 7.5, { isShot: false, pickupCooldown: 0.8 });
     setBallTouch(ball, gk);
     ball.lastShotTeam = null;
