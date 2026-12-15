@@ -398,7 +398,8 @@ function collideGoalFramesAndNets(ball, prevX, prevZ, prevY, events) {
  * Steps 3D ball physics with sub-stepping for fast shots.
  * Returns { goalScored: 'red' | 'blue' | null, outOfBounds: { type, team, pos } | null, events: [] }
  */
-export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cage = null } = {}) {
+// gravityScale: ROZWAŁKA's KSIĘŻYCOWA KLATKA (mayhem.js 'moon' crate) floats the free ball; 1 everywhere else
+export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cage = null, gravityScale = 1 } = {}) {
   const result = {
     goalScored: null,
     outOfBounds: null,
@@ -439,7 +440,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
       const prevZ = ball.pos.z;
 
       // Gravity + aerodynamic drag + vertical Magnus topspin dip / backspin float
-      ball.vel.y += GRAVITY * subDt;
+      ball.vel.y += GRAVITY * gravityScale * subDt;
       const airFactor = Math.exp(-AIR_DRAG * subDt);
       ball.vel.x *= airFactor;
       ball.vel.z *= airFactor;

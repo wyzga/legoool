@@ -131,7 +131,7 @@ import {
   consumeSeatActions,
   seatKickoff,
 } from './seats.js';
-import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot } from './mayhem.js';
+import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot, mayhemGravityScale } from './mayhem.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -4516,7 +4516,13 @@ export class MatchEngine {
 
     const currentOwner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
     // (ROZWAŁKA: the glass cage and the walls in the goals bounce the ball, mayhem.js mayhemCage)
-    const phys = stepBallPhysics(this.ball, dt, { checkRules: true, owner: currentOwner, cage: this.mayhem ? this.mayhem.cage : null });
+    // (and KSIĘŻYCOWA KLATKA floats it: mayhemGravityScale, 1 in any other match)
+    const phys = stepBallPhysics(this.ball, dt, {
+      checkRules: true,
+      owner: currentOwner,
+      cage: this.mayhem ? this.mayhem.cage : null,
+      gravityScale: this.mayhem ? mayhemGravityScale(this) : 1,
+    });
 
     for (const evt of phys.events) {
       if (evt.type === 'post') this._hitStop(FEEL_TUNING.HIT_STOP_POST);
@@ -4605,7 +4611,7 @@ export class MatchEngine {
       subsBoard: awaitingSubs(this), // ZMIANY W PRZERWIE: the line-up board holds the 2nd half
       setPieceType: this.setPiece ? this.setPiece.type : null,
       setPieceTeam: this.setPiece ? this.setPiece.team : null,
-      setPiece: setPieceSnapshot(this.setPiece), // { type, team, takerId, stage, takerSet, ready, rt } | null
+      setPiece: setPieceSnapshot(this.setPiece, this), // { type, team, takerId, stage, takerSet, ready, rt, shot.dm } | null
       spQte: spQteSnapshot(this), // corner header duel / wall jump QTE (setPieceQte.js) | null
       keeperUp: keeperUpSnapshot(this), // Bramkarz w pole karne: { team, id, ph: 'up' | 'back' } | null (keeperUp.js)
       clockSec: this.clockSec,

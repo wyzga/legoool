@@ -190,6 +190,7 @@ export default {
   'Rywale zamienili mury!': 'The rivals swapped the walls!',
   'Skrzynka: kauczuk! Piłka skacze jak szalona': 'Crate: rubber ball! It bounces like mad',
   'Kauczuk! Piłka skacze jak szalona': 'Rubber ball! It bounces like mad',
+  'Księżycowa klatka! Piłka unosi się przez 12 sekund': 'Moon cage! The ball floats for 12 seconds',
   'Tykająca piłka! Wybuchnie za 5 sekund, pozbądź się jej': 'Ticking ball! It blows up in 5 seconds, get rid of it',
   'Skrzynka: klon! Gracie w pięciu': 'Crate: clone! You play with five',
   'Rywale mają klona! Grają w pięciu': 'The rivals have a clone! They play with five',

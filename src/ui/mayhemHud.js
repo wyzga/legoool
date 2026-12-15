@@ -44,6 +44,7 @@ export class MayhemHud {
       <div class="mh-globals" role="status">
         <span class="mh-pill mh-ticking" data-mh="ticking">${t('Tykająca piłka')} <b data-mh="ticking-sec">0</b></span>
         <span class="mh-pill mh-rubber" data-mh="rubber">${t('Kauczuk')} <b data-mh="rubber-sec">0</b></span>
+        <span class="mh-pill mh-moon" data-mh="moon">${t('Księżycowa klatka')} <b data-mh="moon-sec" aria-label="${t('Sekundy do końca')}">0</b></span>
       </div>`;
     document.body.appendChild(layer);
     this.layer = layer;
@@ -131,6 +132,13 @@ export class MayhemHud {
     this._set('rubber', rub, (v) => {
       this.el.rubber.classList.toggle('is-on', v > 0);
       if (v > 0) this.el['rubber-sec'].textContent = String(v);
+    });
+    // KSIĘŻYCOWA KLATKA: the seconds of low gravity left
+    const moon = live && m.moon ? Math.max(1, Math.ceil(m.moon.t)) : 0;
+    this._set('moon', moon, (v) => {
+      this.el.moon.classList.toggle('is-on', v > 0);
+      this.el.moon.classList.toggle('is-low', v > 0 && v <= 2);
+      if (v > 0) this.el['moon-sec'].textContent = String(v);
     });
     if (xb) {
       this._set('multi-sec', Math.max(0, Math.ceil(xb.left)), (v) => {

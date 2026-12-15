@@ -1678,6 +1678,58 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * ROZWAŁKA's KSIĘŻYCOWA KLATKA (the 'moon' crate): a soft, spacey shimmer — two detuned sine glides rising
+   * through a slow tremolo, an airy breath under them, a few high glints. `end` = gravity is back: the same,
+   * falling and shorter. Quiet on purpose; on the Efekty slider (the sfx bus). Web Audio only.
+   */
+  playMoonChime(end = false) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      const dur = end ? 0.9 : 1.6;
+      const out = ctx.createGain();
+      out.gain.value = KICK_VOL * 0.5;
+      // the tremolo (the "wobble" of the weightless glide)
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      lfo.frequency.value = 6.5;
+      lfoG.gain.value = 0.35;
+      const trem = ctx.createGain();
+      trem.gain.value = 0.65;
+      lfo.connect(lfoG);
+      lfoG.connect(trem.gain);
+      trem.connect(out);
+      out.connect(this.bus('sfx'));
+      for (const [f0, f1, v, det] of [
+        [end ? 660 : 330, end ? 300 : 700, 0.16, 0],
+        [end ? 666 : 333, end ? 303 : 706, 0.12, 7],
+        [end ? 990 : 495, end ? 450 : 1050, 0.05, -5],
+      ]) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.detune.value = det;
+        o.frequency.setValueAtTime(f0, t0);
+        o.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.8);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(v, t0 + 0.18);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g);
+        g.connect(trem);
+        o.start(t0);
+        o.stop(t0 + dur + 0.05);
+      }
+      lfo.start(t0);
+      lfo.stop(t0 + dur + 0.05);
+      this._noiseBurst(ctx, t0, dur * 0.8, 0.05 * KICK_VOL, 2600, end ? 900 : 5200, 0.7, 0.2); // the airy breath
+      if (!end) for (let i = 0; i < 3; i++) this._tone(ctx, t0 + 0.25 + i * 0.22, 0.25, 0.035 * KICK_VOL, 1760 + i * 440, 2100 + i * 520, 'triangle');
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** ROZWAŁKA's TARCZA: the ball bounces off the shield (an electric zing), broken = it bursts like glass. Web Audio only. */
   playForceField(broken = false) {
     const ctx = this._synthCtx();

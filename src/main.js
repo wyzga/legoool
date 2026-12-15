@@ -1270,6 +1270,7 @@ async function bootstrap() {
       rubber: t('Skrzynka: kauczuk! Piłka skacze jak szalona'),
       ticking: t('Tykająca piłka! Wybuchnie za 5 sekund, pozbądź się jej'),
       clone: t('Skrzynka: klon! Gracie w pięciu'),
+      moon: t('Księżycowa klatka! Piłka unosi się przez 12 sekund'),
     };
     const MAYHEM_TOASTS_RIVAL = {
       bomb: t('Rywale mają super strzał!'),
@@ -1285,6 +1286,7 @@ async function bootstrap() {
       rubber: t('Kauczuk! Piłka skacze jak szalona'),
       ticking: t('Tykająca piłka! Wybuchnie za 5 sekund, pozbądź się jej'),
       clone: t('Rywale mają klona! Grają w pięciu'),
+      moon: t('Księżycowa klatka! Piłka unosi się przez 12 sekund'),
     };
     // mine: the side whose toasts are "yours" (offline red; online the seat's; a watcher's: red)
     const handleMayhemEvent = (evt, mine = 'red') => {
@@ -2266,7 +2268,10 @@ async function bootstrap() {
         if (big) audio?.playShotImpact?.(1);
       } else if (kind === 'wall_thud') audio?.playShieldThud?.(0.5);
       else if (kind === 'rebuild') audio?.playGateChime?.(2);
-      else if (kind === 'pickup') audio?.playPerfectChime?.();
+      else if (kind === 'pickup') {
+        if (k === 'moon') audio?.playMoonChime?.(); // KSIĘŻYCOWA KLATKA: a soft, spacey shimmer
+        else audio?.playPerfectChime?.();
+      } else if (kind === 'moon_end') audio?.playMoonChime?.(true);
       else if (kind === 'crate_land') audio?.playConeKnock?.(true);
       else if (kind === 'land') audio?.playShotImpact?.(1);
       else if (kind === 'knock') audio?.playBrickCrunch?.(0.7);
@@ -2369,6 +2374,7 @@ async function bootstrap() {
     fieldCalls = new FieldCalls({ audio, bubble: (text, id, team) => world.brickFx?.call?.(text, id, team) });
     playCuesHud = new PlayCuesHud();
     playCuesHud.getCameraMode = () => world?.getCameraMode?.() || null; // the RETRO wink (top-down camera)
+    playCuesHud.getCameraController = () => world?.cameraController || null; // arrows to team-mates out of frame
     // SAM NA SAM + RATUNEK NA LINII: never during another sequence (the engine side checks set pieces / locks)
     duels = new Duels({
       engine,

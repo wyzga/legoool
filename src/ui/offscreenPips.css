@@ -1,0 +1,116 @@
+/* STRZAŁKI DO PARTNERÓW POZA KADREM (src/ui/offscreenPips.js): a small arrow + shirt number at the screen edge */
+.op-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 29; /* over the match HUD, under the touch layer (30) and the play cues (33) */
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+}
+
+.op-pip {
+  --op-team: #e0213b;
+  --op-ring: rgba(255, 255, 255, 0.85);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  transition: opacity 0.16s ease-out;
+  will-change: transform;
+}
+
+.op-pip.is-on {
+  opacity: 0.92;
+}
+
+.op-pip.is-blue {
+  --op-team: #2166d6;
+}
+
+/* the number disc, centred on the spot */
+.op-num {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--op-team);
+  box-shadow: 0 0 0 2px var(--op-ring), 0 3px 10px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the arrow head, turned round the disc towards the team-mate */
+.op-arrow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.op-arrow::after {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: -8px;
+  border-style: solid;
+  border-width: 8px 0 8px 12px;
+  border-color: transparent transparent transparent var(--op-team);
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+}
+
+/* worth the pass: a klepka run or open space -> green pulse */
+.op-pip.is-open {
+  --op-ring: #3ddc6a;
+}
+
+.op-pip.is-open .op-num {
+  animation: op-pulse 0.9s ease-in-out infinite;
+}
+
+.op-pip.is-open .op-arrow::after {
+  border-left-color: #3ddc6a;
+}
+
+@keyframes op-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px #3ddc6a, 0 0 0 2px rgba(61, 220, 106, 0.6), 0 3px 10px rgba(0, 0, 0, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 2px #3ddc6a, 0 0 0 9px rgba(61, 220, 106, 0), 0 3px 10px rgba(0, 0, 0, 0.45);
+  }
+}
+
+@media (max-width: 760px), (max-height: 480px) {
+  .op-num {
+    left: -10px;
+    top: -10px;
+    width: 20px;
+    height: 20px;
+    font-size: 10.5px;
+  }
+  .op-arrow::after {
+    left: 11px;
+    top: -7px;
+    border-width: 7px 0 7px 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .op-pip.is-open .op-num {
+    animation: none;
+    box-shadow: 0 0 0 3px #3ddc6a, 0 3px 10px rgba(0, 0, 0, 0.45);
+  }
+}

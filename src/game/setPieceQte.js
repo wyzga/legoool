@@ -17,6 +17,12 @@
 // = coming down, a low / driven shot goes under; too late (or no jump) = a ball over the wall goes over.
 // AI-defended walls keep the automatic jump.
 //
+// DWÓCH PRZY PIŁCE (zmyłka) — the taker's decoy steps over the ball first (setPieces.js startDummy): a human-run
+// wall gets the very same ring, closing on the moment the decoy is over the ball (startDummyWallQte). A press
+// sends the wall up at nothing ('bit', revealed by finishDummyWallQte): if the real kick follows while it is still
+// caught out (DUMMY_FRESH_SEC), its QTE starts graded 'miss' (no jump left: a ball over it goes over). Holding
+// firm costs nothing: the real kick gets the ordinary QTE.
+//
 // State: engine.spQte (one at a time) + engine.spFollow (the 'Krótko i strzał' first-time shot, see
 // setPieces.js routines). Engine hooks (matchEngine.js): spQteTimeScale(engine) scales dt at the top of
 // update(); preSpQte(engine, dt, allActions) right after the presses are consumed (set_piece and playing:
@@ -503,8 +509,23 @@ export function startWallQte(engine, sp) {
   if (sp?.type !== 'free_kick' || !sp.runup || !sp.wallIds?.length || sp.shootout) return false;
   const defTeam = other(sp.team);
   if (!isHuman(engine, defTeam)) return false;
+  if (engine.spQte?.dummy && !engine.spQte.done) finishDummyWallQte(engine); // (the kick came before the reveal)
   if (engine.spQte) cancelSpQte(engine);
   sp.runup.dur = Math.max(sp.runup.dur, Q.WJ_RUNUP_MIN);
+  const q = newWallQte(engine, sp, defTeam, sp.runup.dur);
+  // the wall bit on the step-over and is still caught out: no jump left in it
+  const d = sp.dummy;
+  if (d?.res === 'bit' && !d.stale) {
+    q.grade = 'miss';
+    q.bitten = true;
+  }
+  engine.spQte = q;
+  return true;
+}
+
+let wallSerial = 0;
+
+function newWallQte(engine, sp, defTeam, strikeT) {
   const ids = sp.wallIds.slice();
   let cx = 0;
   let cz = 0;
@@ -514,12 +535,14 @@ export function startWallQte(engine, sp) {
     cx += p.pos.x / ids.length;
     cz += p.pos.z / ids.length;
   }
-  engine.spQte = {
+  wallSerial = (wallSerial + 1) % 100000;
+  return {
     kind: 'wall',
+    n: wallSerial, // (the HUD tells one ring from the next: the step-over's and the real kick's share the spot)
     team: defTeam,
     attTeam: sp.team,
     t: 0,
-    strikeT: sp.runup.dur,
+    strikeT,
     struck: false,
     pressT: null,
     grade: null,
@@ -527,8 +550,39 @@ export function startWallQte(engine, sp) {
     center: { x: cx, z: cz },
     done: false,
     linger: 0,
+    dummy: false,
+    bitten: false,
+    revealed: false,
   };
+}
+
+/**
+ * setPieces.js startDummy: the decoy is on his way over the ball and a human runs the wall: the same ring as a
+ * real kick, closing on the moment he is over it (overT s from now). Nothing on screen says it is a dummy.
+ */
+export function startDummyWallQte(engine, sp, overT) {
+  if (sp?.type !== 'free_kick' || !sp.wallIds?.length || sp.shootout) return false;
+  const defTeam = other(sp.team);
+  if (!isHuman(engine, defTeam)) return false;
+  if (engine.spQte) cancelSpQte(engine);
+  const q = newWallQte(engine, sp, defTeam, overT);
+  q.dummy = true;
+  engine.spQte = q;
   return true;
+}
+
+/** The step-over is revealed: did the human-run wall go up for it? (Ends the ring; the jump plays out.) */
+export function finishDummyWallQte(engine) {
+  const q = engine.spQte;
+  if (q?.kind !== 'wall' || !q.dummy) return false;
+  if (!q.revealed) {
+    q.revealed = true;
+    q.done = true;
+    // the linger lets a jump in progress come down (stepWallQte)
+    const left = q.pressT === null ? 0 : Math.max(0, Q.WJ_DUR - (q.t - q.pressT));
+    q.linger = Math.max(0.5, left + 0.05);
+  }
+  return q.bitten;
 }
 
 /** setPieces.js takeShotPiece: the ball is struck now. */
@@ -563,6 +617,16 @@ export function wallQteJumpOver(q, tAfterStrike) {
 function stepWallQte(engine, q, dt) {
   if (q.done) {
     q.linger -= dt;
+    if (q.dummy) {
+      // the jump at nothing comes down (the ring is gone)
+      const h = q.linger > 0 ? wallQteJump(q, q.t - q.strikeT) : 0;
+      for (const id of q.ids) {
+        const p = byId(engine, id);
+        if (p && !p.scripted) p.airY = h;
+      }
+      if (q.linger <= 0) engine.spQte = null;
+      return;
+    }
     if (q.linger <= 0 && !engine.setPieceLive) engine.spQte = null;
     return;
   }
@@ -649,7 +713,8 @@ export function preSpQte(engine, dt, allActions) {
     if (pressed && q.t >= Q.WJ_ARM) {
       q.pressT = q.t;
       q.grade = gradeOf(q.t - q.strikeT, Q.WJ_PERFECT, Q.WJ_GOOD);
-      engine._emitEvent?.({ type: 'wall_jump', team: q.team, grade: q.grade });
+      if (q.dummy) q.bitten = true; // up for the step-over: it looks right, until the reveal
+      else engine._emitEvent?.({ type: 'wall_jump', team: q.team, grade: q.grade });
     }
   }
 }
@@ -700,6 +765,12 @@ export function cancelSpQte(engine) {
   if (q?.kind === 'header' && !q.done) {
     releaseDuellist(engine, q, q.attId);
     releaseDuellist(engine, q, q.defId);
+  }
+  if (q?.kind === 'wall' && q.dummy) {
+    for (const id of q.ids) {
+      const p = byId(engine, id);
+      if (p && !p.scripted) p.airY = 0;
+    }
   }
   engine.spQte = null;
   engine.spFollow = null;
@@ -777,6 +848,7 @@ export function spQteSnapshot(engine) {
   }
   return {
     k: 'wj',
+    n: q.n,
     team: q.team,
     att: q.attTeam,
     t: r3(q.t),
@@ -786,6 +858,8 @@ export function spQteSnapshot(engine) {
     g: q.grade,
     done: q.done,
     slow,
+    // DWÓCH PRZY PIŁCE: only once revealed ('bit' / 'held'); a real kick after a bite: 'bit' from the start
+    dm: q.dummy ? (q.revealed ? (q.bitten ? 'bit' : 'held') : 0) : q.bitten ? 'bit' : 0,
   };
 }
 

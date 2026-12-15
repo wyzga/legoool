@@ -13,12 +13,16 @@
 //   - RETRO (camera.js 'top', Z góry): after 5 s of live play in the top-down camera, a wink at the old 16-bit
 //     top-down footie: a floppy and "Amiga się nie przegrzeje. Graj dalej!". Once a session, gone at once when
 //     the camera changes. (getCameraMode is set by main.js.)
+//   - STRZAŁKI DO PARTNERÓW: on the close cameras, while we have the ball, team-mates out of frame get an arrow
+//     with their number at the screen edge, green when worth the pass (offscreenPips.js; getCameraController
+//     is set by main.js). Hidden with the rest of the cues (replays, VAR, pause, menus).
 // Prompts show the key / pad glyph / touch button of the device in use (input.lastInputSource).
 import './playCues.css';
 import { getTouchLayout } from '../game/touchLayout.js';
 import { keyCap, actionKeyCap, actionPadGlyph } from './playerHelpers.js';
 import { slideRiskFromBehind } from '../game/foulRisk.js';
 import { t } from '../i18n.js';
+import { OffscreenPips } from './offscreenPips.js';
 
 const PERFECT_MS = 950;
 // ZASTAW hint: a rival this close (m) behind / beside our carrier (cos vs his facing below BEHIND_COS), our
@@ -62,11 +66,21 @@ export class PlayCuesHud {
     this._retroLast = 0;
     this._retroShown = false; // once a session
     this._retroTimer = null;
+    // STRZAŁKI DO PARTNERÓW (offscreenPips.js)
+    this.getCameraController = null; // () => world.cameraController (main.js)
+    this.pips = new OffscreenPips();
   }
 
   /** Per frame. team: the human side; device: 'keyboard' | 'gamepad' | 'touch'. */
   update(state, team, device = 'keyboard', isPlayStation = false) {
     this._updateRetro(state);
+    let camCtl = null;
+    try {
+      camCtl = this.getCameraController?.() ?? null;
+    } catch {
+      camCtl = null;
+    }
+    this.pips.update(state, team, camCtl);
     let klepka = false;
     let risk = null;
     let shieldHint = false;
@@ -229,6 +243,7 @@ export class PlayCuesHud {
   dispose() {
     clearTimeout(this._perfectTimer);
     clearTimeout(this._retroTimer);
+    this.pips.dispose();
     this.layer.remove();
   }
 }

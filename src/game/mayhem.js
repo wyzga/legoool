@@ -25,8 +25,10 @@
 //                  ball is a bouncy ball: it keeps nearly all its pace off the grass and comes off the glass
 //                  faster than it went in), 'ticking' (TYKAJĄCA PIŁKA: the match ball ticks for TICK_SEC and
 //                  goes off: who has it then, and everybody close, is blown off his feet, a wall near it
-//                  loses bricks and the ball flies away) and 'clone' (KLON: a fifth man of the side that took
-//                  it runs on for CLONE_SEC, one of the two who sit out)
+//                  loses bricks and the ball flies away), 'clone' (KLON: a fifth man of the side that took
+//                  it runs on for CLONE_SEC, one of the two who sit out) and the rare silver-violet 'moon'
+//                  (KSIĘŻYCOWA KLATKA: for MOON_SEC gravity in the cage drops to MOON_GRAVITY for both balls:
+//                  everything floats, lobs hang, the glass plays pinball; a lid at MOON_CEIL keeps it in)
 //   gruz           bricks knocked out of a wall lie in heaps in front of that goal for RUBBLE_SEC: a ball
 //                  along the grass kicks up off a heap and changes its line, a man wading through is slower
 //   dwie piłki     the second ball (m.extraBall) runs on the same physics as the match ball (physics.js
@@ -124,6 +126,7 @@ export const MAYHEM = Object.freeze({
     ['rubber', 0.11], // KAUCZUK
     ['ticking', 0.11], // TYKAJĄCA PIŁKA
     ['clone', 0.1], // KLON
+    ['moon', 0.09], // KSIĘŻYCOWA KLATKA: rare
   ]),
   TURBO_SEC: 7,
   TURBO_MULT: 1.3,
@@ -166,6 +169,11 @@ export const MAYHEM = Object.freeze({
   RUBBER_GLASS: 1.25, // off the glass it comes back faster than it went in...
   RUBBER_WALL: 1, // ...off the bricks with all its pace
   RUBBER_MAX_SPEED: 42, // ...but never faster than this
+  // KSIĘŻYCOWA KLATKA (the 'moon' crate): low gravity in the cage for this long (both balls; the players keep theirs)
+  MOON_SEC: 12,
+  MOON_GRAVITY: 0.42, // physics.js stepBallPhysics gravityScale
+  MOON_CEIL: 15, // the cage's lid: a ball floating up to it comes back down...
+  MOON_CEIL_BOUNCE: 0.62, // ...with this much of its pace
   // TYKAJĄCA PIŁKA (the 'ticking' crate): the match ball goes off after this long
   TICK_SEC: 5,
   TICK_BLAST_R: 3.6, // everybody this near it (and the man who has it) is blown off his feet...
@@ -441,6 +449,7 @@ export function beginMayhem(engine) {
     wallCd: 0,
     extraBall: null, // DWIE PIŁKI: { id, ball, left, glassCd, wallCd, touchCd, lastId, lastT, team, runners, cage }
     rubber: 0, // KAUCZUK: seconds left
+    moonTimer: 0, // KSIĘŻYCOWA KLATKA: seconds left
     ticking: null, // TYKAJĄCA PIŁKA: { id, team, t }
     clone: null, // KLON: { id, team, t }
     rubble: [], // GRUZ: { id, team, x, z, r, left, age, n }
@@ -486,6 +495,7 @@ export function mayhemOnKickoff(engine) {
   endGiant(engine);
   endMagnet(engine);
   endRubber(engine);
+  endMoon(engine);
   endTicking(engine);
   endClone(engine);
   m.rubble = []; // GRUZ: the boxes are swept for the restart
@@ -856,6 +866,8 @@ function applyCrate(engine, crate, player) {
     swapWalls(engine, team);
   } else if (kind === 'rubber') {
     m.rubber = M.RUBBER_SEC;
+  } else if (kind === 'moon') {
+    m.moonTimer = M.MOON_SEC; // (a second one winds the clock back up)
   } else if (kind === 'ticking') {
     m.ticking = { id: ++m.seq, team, t: M.TICK_SEC, dumpCd: 0 };
   } else if (kind === 'clone') {
@@ -1841,7 +1853,7 @@ function stepExtraBall(engine, dt) {
     return null;
   }
   const b = xb.ball;
-  const phys = stepBallPhysics(b, dt, { checkRules: true, cage: xb.cage });
+  const phys = stepBallPhysics(b, dt, { checkRules: true, cage: xb.cage, gravityScale: mayhemGravityScale(engine) });
   // (the glass, the walls and the posts; a near miss of it is no news: the match ball's modules read engine.ball)
   for (const evt of phys.events) {
     if (evt.type === 'post') emit(engine, { ...evt, extra: true });
@@ -2004,6 +2016,42 @@ function stepRubber(engine, dt) {
       b.vel.x *= k;
       b.vel.y *= k;
       b.vel.z *= k;
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------------------------------
+// KSIĘŻYCOWA KLATKA (the 'moon' crate): low gravity in the cage
+// ----------------------------------------------------------------------------------------------------
+/** The ball's gravity multiplier this tick (physics.js stepBallPhysics): MOON_GRAVITY while the moon crate is on, else 1. */
+export function mayhemGravityScale(engine) {
+  const m = engine?.mayhem;
+  return m && m.moonTimer > 0 ? M.MOON_GRAVITY : 1;
+}
+
+function endMoon(engine, say = false) {
+  const m = engine.mayhem;
+  if (!m) return;
+  const was = m.moonTimer > 0;
+  m.moonTimer = 0;
+  if (say && was) emit(engine, { type: 'mayhem_moon_end', pos: { x: engine.ball.pos.x, y: 0, z: engine.ball.pos.z } });
+}
+
+function stepMoon(engine, dt) {
+  const m = engine.mayhem;
+  if (!(m.moonTimer > 0)) return;
+  m.moonTimer -= dt;
+  if (m.moonTimer <= 0) {
+    m.moonTimer = 1e-6; // (endMoon says it is over only if it was on)
+    endMoon(engine, true);
+    return;
+  }
+  // the lid: a floating ball does not leave the cage (and the camera)
+  for (const b of [engine.ball, m.extraBall?.ball]) {
+    if (!b || b.ownerId) continue;
+    if (b.pos.y > M.MOON_CEIL && b.vel.y > 0) {
+      b.pos.y = M.MOON_CEIL;
+      b.vel.y = -b.vel.y * M.MOON_CEIL_BOUNCE;
     }
   }
 }
@@ -2387,6 +2435,7 @@ export function stepMayhem(engine, dt) {
   stepQuake(engine, dt);
   stepTornado(engine, dt);
   stepRubber(engine, dt);
+  stepMoon(engine, dt);
   stepTicking(engine, dt);
   stepClone(engine, dt);
 
@@ -2470,6 +2519,7 @@ export function mayhemSnapshot(engine) {
     dragon: m.dragon,
     giant: m.giant ? { id: m.giant.id, team: m.giant.team, t: m.giant.t, dur: M.GIANT_SEC } : null, // OLBRZYM
     rubber: m.rubber > 0 ? { t: m.rubber, dur: M.RUBBER_SEC } : null, // KAUCZUK
+    moon: m.moonTimer > 0 ? { t: m.moonTimer, dur: M.MOON_SEC, g: M.MOON_GRAVITY } : null, // KSIĘŻYCOWA KLATKA (moonTimer)
     ticking: m.ticking ? { id: m.ticking.id, team: m.ticking.team, t: m.ticking.t, dur: M.TICK_SEC } : null, // TYKAJĄCA PIŁKA
     clone: m.clone ? { id: m.clone.id, team: m.clone.team, t: m.clone.t, dur: M.CLONE_SEC } : null, // KLON
     rubble: m.rubble, // GRUZ (live, like the zones)

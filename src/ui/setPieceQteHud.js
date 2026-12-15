@@ -105,12 +105,13 @@ export class SetPieceQteHud {
       this._key = '';
       return;
     }
-    const key = q.k === 'hd' ? `hd:${q.ids?.join(',')}:${q.c}` : `wj:${q.p?.join(',')}`;
+    const key = q.k === 'hd' ? `hd:${q.ids?.join(',')}:${q.c}` : `wj:${q.p?.join(',')}:${q.n ?? ''}`;
     if (key !== this._key) {
       this._key = key;
       this._t = q.t;
       this._graded = false;
       this._outcome = false;
+      this._dmShown = false;
       this._pop('', '');
     }
     // the clock: the snapshot's, carried forward smoothly between (online) snapshots at the slow-mo rate
@@ -120,6 +121,12 @@ export class SetPieceQteHud {
     this._setLook(q.k, attacking);
 
     const grade = q.k === 'hd' ? q.g?.[me] : q.g;
+    // DWÓCH PRZY PIŁCE: the ring was a step-over (revealed), or the real kick meets a wall that bit on it
+    if (q.k === 'wj' && q.dm && !this._dmShown) {
+      this._dmShown = true;
+      this._graded = true;
+      this._pop(q.dm === 'bit' ? t('Zmyłka! Mur w powietrzu') : t('Zimna krew!'), q.dm === 'bit' ? 'g-weak' : 'g-good');
+    }
     if (grade && !this._graded) {
       this._graded = true;
       if (grade === 'miss') this._pop(q.k === 'wj' ? t('Mur nie skoczył') : t('Spóźniony skok'), 'g-weak');

@@ -317,6 +317,19 @@
   background: #b6e21e;
   color: #14240a;
 }
+/* KSIĘŻYCOWA KLATKA: silver-violet */
+.mh-moon {
+  background: linear-gradient(135deg, #e6e1ff, #b9a8ff 55%, #8f7ae6);
+  color: #1d1240;
+}
+.mh-moon.is-low {
+  animation: mh-moon-blink 0.5s steps(2, jump-none) infinite;
+}
+@keyframes mh-moon-blink {
+  50% {
+    opacity: 0.55;
+  }
+}
 .mh-ticking {
   background: #e3122b;
   color: #fff;
@@ -375,6 +388,7 @@ body.is-mayhem .rs-meter {
 @media (prefers-reduced-motion: reduce) {
   .mh-multi.is-low .mh-multi-sec,
   .mh-ticking.is-low b,
+  .mh-moon.is-low,
   .mh-side.is-ready .mh-super .mh-bar i,
   .mh-side.is-hit {
     animation: none;

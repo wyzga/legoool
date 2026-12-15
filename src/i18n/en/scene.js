@@ -99,6 +99,7 @@ export default {
   'ZAMIANA MURÓW!': 'WALL SWAP!',
   'ZAMIANA!': 'SWAPPED!',
   'KAUCZUK!': 'RUBBER BALL!',
+  'KSIĘŻYCOWA KLATKA!': 'MOON CAGE!',
   'TYKAJĄCA PIŁKA!': 'TICKING BALL!',
   'KLON!': 'CLONE!',
   'TARCZA PĘKA!': 'SHIELD BROKEN!',

@@ -25,8 +25,8 @@ import { SET_PIECE_ROUTINES } from '../game/setPieces.js';
 import { SetPieceQteHud } from './setPieceQteHud.js';
 import { t } from '../i18n.js';
 
-const RT_KEYS = { pass: 'S', lob: 'A', through: 'W', shoot: 'D' };
-const RT_PAD = { pass: 'a', lob: 'b', through: 'y', shoot: 'x' };
+const RT_KEYS = { pass: 'S', lob: 'A', through: 'W', shoot: 'D', skill: 'R' };
+const RT_PAD = { pass: 'a', lob: 'b', through: 'y', shoot: 'x', skill: 'r3' };
 // corner: D still crosses it to the team-mate picked with the stick
 const CORNER_AIM = Object.freeze({ id: 'aim', label: t('Do wskazanego'), key: 'shoot' });
 // routine labels shown here, by routine id (setPieces.js keeps its Polish labels: it also runs on the server)
@@ -37,6 +37,8 @@ const RT_LABELS = Object.freeze({
   shot: t('Strzał'),
   cross_run: t('Dośrodkowanie na wbiegającego'),
   short_shot: t('Krótko i strzał z dystansu'),
+  dummy: t('Zmyłka'), // DWÓCH PRZY PIŁCE: the decoy steps over the ball
+
 });
 
 export const SET_PIECE_HUD_TUNING = Object.freeze({
@@ -208,6 +210,16 @@ export class SetPieceHud {
       case 'wall_block':
         this.hud?.showToast(t('Zablokowane przez mur'), 1200);
         break;
+      case 'free_kick_dummy': {
+        // DWÓCH PRZY PIŁCE: the step-over's outcome, from the taker's side or the wall's
+        const text =
+          evt.team === this._me
+            ? { jump: t('Zmyłka! Mur wyskoczył za wcześnie'), split: t('Zmyłka! Mur się rozsunął'), read: t('Mur nie dał się nabrać'), bit: t('Zmyłka! Mur wyskoczył za wcześnie'), held: t('Mur nie dał się nabrać') }[evt.result]
+            : { jump: t('Mur dał się nabrać na zmyłkę!'), split: t('Mur dał się nabrać na zmyłkę!'), read: t('Mur czytał zmyłkę'), bit: t('Mur dał się nabrać na zmyłkę!'), held: t('Zimna krew — mur stoi') }[evt.result];
+        if (text) this.hud?.showToast(text, 1500);
+        if (evt.result === 'jump' || evt.result === 'split' || evt.result === 'bit') this.world?.triggerCrowdExcitement?.(0.45);
+        break;
+      }
       case 'set_piece_routine':
         if (evt.team === this._me && evt.label) this.hud?.showToast(t('Schemat: {label}', { label: RT_LABELS[evt.routine] || evt.label }), 1300);
         break;
@@ -472,16 +484,18 @@ export class SetPieceHud {
       !(sp.sh > 0) && // (KLOCKOWA PIANKA: not while the referee paints the line)
       !sp.rt &&
       !sp.shot?.runup &&
-      !sp.shot?.charging;
+      !sp.shot?.charging &&
+      !sp.shot?.dm?.on; // (DWÓCH PRZY PIŁCE: not while the decoy steps over it)
     el.classList.toggle('is-on', Boolean(open));
     if (!open) return;
     const input = this.engine?.input;
     const device = input?.lastInputSource || 'keyboard';
     const ps = Boolean(this.engine?.getGamepadInfo?.()?.isPlayStation);
-    const key = `${sp.type}:${device}:${ps}`;
+    const dummy = sp.type === 'free_kick' && Boolean(sp.shot?.dm?.a); // the step-over: once, with the decoy by the ball
+    const key = `${sp.type}:${device}:${ps}:${dummy}`;
     if (key === this._rtKey) return;
     this._rtKey = key;
-    const list = sp.type === 'corner' ? [...SET_PIECE_ROUTINES.corner, CORNER_AIM] : SET_PIECE_ROUTINES.free_kick;
+    const list = sp.type === 'corner' ? [...SET_PIECE_ROUTINES.corner, CORNER_AIM] : SET_PIECE_ROUTINES.free_kick.filter((r) => r.id !== 'dummy' || dummy);
     const glyph = (k) => (device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph(RT_PAD[k], ps) : actionKeyCap(RT_KEYS[k]));
     this.els['rt-title'].textContent = sp.type === 'corner' ? t('Rzut rożny — schemat') : t('Rzut wolny — schemat');
     this.els['rt-opts'].innerHTML = list

@@ -22,6 +22,8 @@
 //   KAUCZUK      a lime glow round the ball(s), a ring on the grass at every bounce
 //   TYKAJĄCA     a red glow, the seconds counted down over the ball, the blast's ring on the grass
 //   KLON         a tube of light round the fifth man, a scan line running up it
+//   KSIĘŻYC      (the 'moon' crate, low gravity) a cool silver-violet sheen on the panes, motes of dust
+//                floating up in the cage and a ring of light round the ball(s); thinned out on LOW_END
 //
 // One group under world.matchGroup, shown only while a ROZWAŁKA match is on (setActive).
 import * as THREE from 'three';
@@ -32,7 +34,7 @@ import { ownGoalX } from '../game/sides.js';
 import { legendDragonFor } from './legendDragon.js';
 import { makeDragonState } from './introShots.js';
 import { t } from '../i18n.js';
-import { LOW_END } from './perfTier.js';
+import { LOW_END, isLowEnd } from './perfTier.js';
 
 const HL = PITCH.HALF_LENGTH;
 const HW = PITCH.HALF_WIDTH;
@@ -82,6 +84,11 @@ const MAGNET_COLOR = 0xff3fa4;
 const RUBBER_COLOR = 0xb6e21e;
 const TICK_COLOR = 0xff2d3d;
 const CLONE_COLOR = 0x35e0ff;
+// KSIĘŻYCOWA KLATKA: silver-violet; motes of dust in the cage (LOW_END: fewer), how fast it all fades in / out
+const MOON_COLOR = 0xb9a8ff;
+const MOON_DUST = 150;
+const MOON_DUST_LOW = 56;
+const MOON_FADE_SEC = 0.7;
 // GRUZ: small bricks a heap, heaps at once (RUBBLE_MAX a goal)
 const RUBBLE_BRICKS = 12;
 const RUBBLE_HEAPS = M.RUBBLE_MAX * 2 + 2;
@@ -102,6 +109,7 @@ export const CRATE_LOOK = Object.freeze({
   rubber: { color: RUBBER_COLOR, dark: '#3f6a00', label: t('KAUCZUK!') },
   ticking: { color: TICK_COLOR, dark: '#4a0510', label: t('TYKAJĄCA PIŁKA!') },
   clone: { color: CLONE_COLOR, dark: '#075a6e', label: t('KLON!') },
+  moon: { color: MOON_COLOR, dark: '#3b2a78', label: t('KSIĘŻYCOWA KLATKA!') }, // rare: low gravity
 });
 
 // the walls' bricks, by course: Wisła's red-white-blue, the rivals' blues
@@ -334,11 +342,61 @@ function crateTexture(kind) {
     };
     man(86, false);
     man(42, true);
+  } else if (kind === 'moon') {
+    // KSIĘŻYCOWA KLATKA: a crescent moon and two stars
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(58, 66, 38, 0, Math.PI * 2);
+    g.arc(76, 54, 31, 0, Math.PI * 2, true);
+    g.fill('evenodd');
+    g.save();
+    g.beginPath();
+    g.arc(58, 66, 38, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+    g.fillStyle = look.dark;
+    g.beginPath();
+    g.arc(76, 54, 31, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#fff';
+    for (const [x, y, r] of [[96, 30, 10], [104, 82, 7]]) {
+      const star = [];
+      for (let i = 0; i < 8; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 4;
+        star.push([x + Math.cos(a) * (i % 2 ? r * 0.38 : r), y + Math.sin(a) * (i % 2 ? r * 0.38 : r)]);
+      }
+      g.lineWidth = 3;
+      path(star);
+    }
   } else {
     // mason: three bricks
     path([[20, 70], [60, 70], [60, 98], [20, 98]]);
     path([[66, 70], [108, 70], [108, 98], [66, 98]]);
     path([[42, 36], [86, 36], [86, 64], [42, 64]]);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** KSIĘŻYCOWA KLATKA: a thin bright ring with a few beads of light on it (a billboard round the ball). */
+function moonRingTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(235,228,255,0.95)';
+  g.shadowColor = 'rgba(185,168,255,1)';
+  g.shadowBlur = 10;
+  g.lineWidth = 4;
+  g.beginPath();
+  g.arc(64, 64, 50, 0, Math.PI * 2);
+  g.stroke();
+  g.fillStyle = '#fff';
+  for (let i = 0; i < 5; i++) {
+    const a = (i * Math.PI * 2) / 5;
+    g.beginPath();
+    g.arc(64 + Math.cos(a) * 50, 64 + Math.sin(a) * 50, 4.5, 0, Math.PI * 2);
+    g.fill();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -444,10 +502,18 @@ function crackTexture(seed = 0) {
 const GLASS_FX_GLSL = `
 uniform float uFrost;
 uniform float uTime;
+uniform float uMoon;
 uniform vec4 uSoot[MH_SOOT_N];
 varying vec3 vMhW;
 float mhHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void mhGlass(inout vec4 col, vec3 w, float along, float postGap) {
+  if (uMoon > 0.002) {
+    // KSIĘŻYCOWA KLATKA: a cool silver-violet sheen, slow bands of it drifting up the glass
+    float band = 0.55 + 0.45 * sin(uTime * 1.3 - w.y * 0.9 + along * 0.12);
+    float top = smoothstep(0.0, ${GLASS_H.toFixed(2)}, w.y);
+    col.rgb = mix(col.rgb, vec3(0.8, 0.74, 1.0), uMoon * (0.28 + 0.22 * band) * (0.6 + 0.4 * top));
+    col.a = max(col.a, uMoon * (0.12 + 0.12 * band));
+  }
   if (uFrost > 0.002) {
     float dy = min(w.y * 1.15, ${GLASS_H.toFixed(2)} - w.y);
     float dp = abs(fract(along / postGap + 0.5) - 0.5) * postGap;
@@ -628,6 +694,7 @@ export class MayhemFx {
     this._buildExtraBall();
     this._buildRubble();
     this._buildBallFx();
+    this._buildMoon(); // KSIĘŻYCOWA KLATKA
     this._buildClone();
   }
 
@@ -681,6 +748,7 @@ export class MayhemFx {
     // SZRON / SADZA: both materials share the uniforms (the side panes run along x, the ends along z)
     this.glassU = {
       uFrost: { value: 0 },
+      uMoon: { value: 0 }, // KSIĘŻYCOWA KLATKA (_syncMoon)
       uTime: { value: 0 },
       uSoot: { value: Array.from({ length: LOW_END ? 2 : SOOT_SPOTS }, () => new THREE.Vector4()) },
     };
@@ -818,6 +886,7 @@ export class MayhemFx {
 
   _clearGlassFx() {
     this.glassU.uFrost.value = 0;
+    this.glassU.uMoon.value = 0;
     for (const sp of this.soot) {
       sp.soot = 0;
       sp.steam = 0;
@@ -2072,6 +2141,115 @@ export class MayhemFx {
     this._tickBeat = null;
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // KSIĘŻYCOWA KLATKA: the panes' sheen, motes of dust floating in the cage, a ring of light round the ball(s)
+  // ---------------------------------------------------------------------------------------------
+  _buildMoon() {
+    const n = isLowEnd() ? MOON_DUST_LOW : MOON_DUST;
+    const pos = new Float32Array(n * 3);
+    this.moonDust = [];
+    for (let i = 0; i < n; i++) {
+      const d = { x: 0, y: 0, z: 0, vy: 0, ph: Math.random() * Math.PI * 2, sw: 0.25 + Math.random() * 0.5 };
+      this._moonMote(d, true);
+      this.moonDust.push(d);
+    }
+    const geo = this._own(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    const mat = this._own(
+      new THREE.PointsMaterial({
+        map: this._own(glowTexture()),
+        color: MOON_COLOR,
+        size: isLowEnd() ? 0.5 : 0.36,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+      })
+    );
+    this.moonPoints = new THREE.Points(geo, mat);
+    this.moonPoints.frustumCulled = false;
+    this.moonPoints.visible = false;
+    this.moonPoints.renderOrder = 6;
+    this.group.add(this.moonPoints);
+    // the ring round the ball (a billboard), and its soft halo: the match ball, the second ball
+    const ringTex = this._own(moonRingTexture());
+    const halo = this._own(glowTexture());
+    this.moonRings = [0, 1].map(() => {
+      const ring = new THREE.Sprite(this._own(new THREE.SpriteMaterial({ map: ringTex, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
+      const glow = new THREE.Sprite(this._own(new THREE.SpriteMaterial({ map: halo, color: MOON_COLOR, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })));
+      ring.visible = false;
+      glow.visible = false;
+      ring.renderOrder = 8;
+      glow.renderOrder = 7;
+      this.group.add(glow, ring);
+      return { ring, glow };
+    });
+    this._moon = 0;
+  }
+
+  /** A mote somewhere in the cage (fresh: anywhere in it, else from the grass). */
+  _moonMote(d, fresh = false) {
+    d.x = (Math.random() * 2 - 1) * (HL - 1);
+    d.z = (Math.random() * 2 - 1) * (HW - 1);
+    d.y = fresh ? Math.random() * GLASS_H * 1.3 : 0.1 + Math.random() * 0.4;
+    d.vy = 0.22 + Math.random() * 0.4;
+  }
+
+  _syncMoon(m, state, dt) {
+    const mo = m.moon;
+    const want = mo ? 1 : 0;
+    const k = dt > 0 ? dt / MOON_FADE_SEC : 0;
+    this._moon = want > this._moon ? Math.min(want, this._moon + k) : Math.max(want, this._moon - k);
+    // (it blinks out over its last two seconds)
+    const blink = mo && mo.t < 2 ? 0.55 + 0.45 * Math.cos(this.time * 14) : 1;
+    const a = this._moon * blink;
+    this.glassU.uMoon.value = a;
+    const on = this._moon > 0.001;
+    this.moonPoints.visible = on;
+    if (on && dt > 0) {
+      const arr = this.moonPoints.geometry.attributes.position.array;
+      for (let i = 0; i < this.moonDust.length; i++) {
+        const d = this.moonDust[i];
+        d.y += d.vy * dt;
+        d.ph += dt * d.sw;
+        if (d.y > GLASS_H * 1.4) this._moonMote(d);
+        arr[i * 3] = d.x + Math.sin(d.ph) * 0.6;
+        arr[i * 3 + 1] = d.y;
+        arr[i * 3 + 2] = d.z + Math.cos(d.ph * 0.8) * 0.6;
+      }
+      this.moonPoints.geometry.attributes.position.needsUpdate = true;
+    }
+    this.moonPoints.material.opacity = 0.75 * a;
+    const balls = [state.ball, m.extraBall];
+    for (let i = 0; i < 2; i++) {
+      const b = balls[i];
+      const r = this.moonRings[i];
+      const vis = on && Boolean(b?.pos);
+      r.ring.visible = vis;
+      r.glow.visible = vis;
+      if (!vis) continue;
+      r.ring.position.set(b.pos.x, b.pos.y, b.pos.z);
+      r.glow.position.set(b.pos.x, b.pos.y, b.pos.z);
+      r.ring.scale.setScalar(1.75 + 0.18 * Math.sin(this.time * 3.2 + i));
+      r.ring.material.rotation = this.time * 0.9 * (i ? -1 : 1);
+      r.ring.material.opacity = 0.9 * a;
+      r.glow.scale.setScalar(2.6);
+      r.glow.material.opacity = 0.35 * a;
+    }
+  }
+
+  _clearMoon() {
+    this._moon = 0;
+    this.glassU.uMoon.value = 0;
+    this.moonPoints.visible = false;
+    this.moonPoints.material.opacity = 0;
+    for (const r of this.moonRings) {
+      r.ring.visible = false;
+      r.glow.visible = false;
+    }
+  }
+
   _syncBallFx(m, state, dt) {
     // KAUCZUK: a lime glow, a ring and a boing where it comes off the grass
     const rub = m.rubber;
@@ -2234,6 +2412,7 @@ export class MayhemFx {
     this.tickNum.visible = false;
     this.tickRing.visible = false;
     this._tickBeat = null;
+    this._clearMoon();
     this.cloneFx.g.visible = false;
     if (this.active) {
       this._legend ||= legendDragonFor(this.world);
@@ -2471,6 +2650,12 @@ export class MayhemFx {
         this.onSound?.('swap');
         break;
       }
+      case 'mayhem_moon_end': {
+        // KSIĘŻYCOWA KLATKA: gravity is back: a ring where the ball is, a soft fall of the note
+        if (evt.pos) fx?._ring?.(evt.pos.x, evt.pos.z, 2.4, MOON_COLOR, 0);
+        this.onSound?.('moon_end');
+        break;
+      }
       case 'mayhem_rubber_end': {
         const b = this._ballPos || { x: 0, z: 0 };
         fx?._ring?.(b.x, b.z, 1.6, RUBBER_COLOR, 0);
@@ -2529,6 +2714,7 @@ export class MayhemFx {
     this._syncExtraBall(m.extraBall, dt);
     this._syncRubble(m.rubble || []);
     this._syncBallFx(m, state, dt);
+    this._syncMoon(m, state, dt);
     this._syncClone(m, state);
     this._syncCracks(dt);
     this._syncGlassFx(m, dt);

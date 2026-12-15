@@ -1,7 +1,9 @@
 // Pre-match intro cinematic ("HEJ WISŁA GOOOL!").
 //   A  establishing orbit over the night stadium (fans streaming to the main gate below)
 //   B  FPV drone dive: main gate → past the Okrąglak → over its roof → corner gap → pitch → tunnel
-//   C  walkout: referee + both drafted sixes walk out of the inflatable tunnel in two columns
+//   C  walkout: referee + both drafted sixes walk out of the inflatable tunnel in two columns, every player
+//      with a mini Klocuch kid in his team's shirt at his side (KLOCKOWA ESKORTA, introShots.js ESCORT;
+//      not on the low tier)
 //   D  anthem lineup facing the main stand: slow dolly across the faces; on the climax a full look round
 //      the bowl from the centre circle (stands, roof, floodlights, fireworks), then the wide shot
 //   E  fade to black → match players at kickoff, cutaway on → fade in, normal kickoff
@@ -16,7 +18,10 @@ import * as THREE from 'three';
 import {
   buildTimeline,
   buildWalkPlans,
+  buildEscortPlans,
   cameraAt,
+  escortState,
+  ESCORT,
   CameraSmoother,
   createFpvRig,
   dragonState,
@@ -39,6 +44,7 @@ import { dressReferee, pickRefereeData } from './refereeVisual.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t } from '../i18n.js';
 import { listGamepads } from '../game/virtualPads.js';
+import { isLowEnd } from './perfTier.js';
 
 const ANTHEM_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.mp3`;
 const CUES_URL = `${import.meta.env.BASE_URL}assets/audio/anthem.json`;
@@ -50,6 +56,34 @@ const CUT_FADE = 0.32; // walkout → lineup dip to black (each way)
 const END_FADE = 0.6; // lineup → black
 const POST_FADE = 0.6; // black → match
 const SKIP_FADE = 0.35;
+
+// KLOCKOWA ESKORTA: the kids' own look over a roster face: fair skin, no beard, a plain short cut in a natural
+// colour, a smile (no grown-up's stubble or fancy hairdo on a mascot)
+const KID_HAIR = ['short_crop', 'side_part_swept', 'fringe_straight', 'short_textured_crop'];
+const KID_HAIR_HEX = ['#6A4E35', '#B6894D', '#3B2617', '#8A6A42', '#C9A36A', '#4B3524'];
+const KID_SKIN = [
+  ['light_nougat', '#F2C89E'],
+  ['fair_nougat', '#F6D0AE'],
+];
+function kidLook(p, i) {
+  const [skin, skinHex] = KID_SKIN[i % KID_SKIN.length];
+  const hairHex = KID_HAIR_HEX[(i * 5 + 1) % KID_HAIR_HEX.length];
+  return {
+    ...(p || {}),
+    display: '',
+    surname: '',
+    num: '',
+    skin,
+    skinHex,
+    hairStyle: KID_HAIR[i % KID_HAIR.length],
+    hairHex,
+    browHex: hairHex,
+    browStyle: 'straight',
+    beard: 'none',
+    beardHex: null,
+    expr: i % 2 ? 'big_smile' : 'slight_smile',
+  };
+}
 
 const isHtmlResponse = (res) => /text\/html/i.test(res.headers.get('content-type') || '');
 
@@ -346,6 +380,7 @@ export class IntroCinematic {
       const ref = this.walkers?.find((w) => w.isRef);
       const refSlug = ref && this._refereeData(red, blue)?.slug;
       if (refSlug) used.add(refSlug);
+      this._spawnEscort(used);
       this.flag = new IntroFlag({ factory: this.world.playerFactory, roster: this.roster, usedSlugs: used });
       this.group.add(this.flag.group);
     } catch (err) {
@@ -396,6 +431,7 @@ export class IntroCinematic {
       }
     };
     this.walkers?.forEach((w) => show(w.visual.root));
+    this.escort?.forEach((k) => show(k.visual.root));
     show(this.gateFans?.group);
     show(this.dragon?.group);
     this.dragon?.extras.forEach(show);
@@ -455,6 +491,97 @@ export class IntroCinematic {
     assignIntroGestures(this.walkers); // the lineup: everyone does a little something of his own
   }
 
+  /**
+   * KLOCKOWA ESKORTA: a mini Klocuch beside every player of both sixes, in his team's shirt (introShots.js
+   * ESCORT). Only in the
+   * R22 matches the film is made for (friendly / Twierdza, never Trening or ROZWAŁKA) and not on the low tier.
+   * Faces from the roster (none of them on the pitch or under the flag: their slugs go into `used`), in the kids'
+   * own look (kidLook: fair skin, no beard, a plain short cut).
+   */
+  _spawnEscort(used) {
+    this.escort = [];
+    const factory = this.world.playerFactory;
+    const mode = this.config.mode;
+    const r22 = !this.config.mayhem && !this.config.training && (!mode || mode === 'friendly' || mode === 'fortress');
+    if (!factory?.ready || !this.walkers?.length || !r22 || isLowEnd()) return;
+    try {
+      const plans = buildEscortPlans(this.walkers.map((w) => w.plan)); // both sixes
+      const pool = this.roster.filter((p) => p?.slug && !used.has(p.slug) && p.pos !== 'Bramkarze');
+      // each kid in his team's shirt: the outfield kit of that six (a Twierdza club's own kit, Wisła's black
+      // variant), Wisła red / blue otherwise
+      const teamKit = {};
+      for (const team of ['red', 'blue']) {
+        const squad = Array.isArray(this.config[`${team}Squad`]) ? this.config[`${team}Squad`] : [];
+        const m = squad.find((q) => q && q.pos !== 'Bramkarze' && !q.isGK) || null;
+        teamKit[team] = { kit: m?.kit || undefined, kitVariant: m?.kitVariant || undefined };
+      }
+      plans.forEach((plan, i) => {
+        const p = pool.length ? pool[(i * 5 + 2) % pool.length] : null;
+        if (p) used.add(p.slug);
+        const visual = factory.createPlayerVisual({
+          id: `intro_${plan.key}`,
+          team: plan.team,
+          slot: 1 + (plan.slot % 5),
+          isGK: false,
+          playerData: { ...kidLook(p, i), ...teamKit[plan.team] },
+        });
+        visual.root.scale.setScalar(ESCORT.scale);
+        visual.root.visible = false;
+        this.group.add(visual.root);
+        this.escort.push({
+          plan,
+          visual,
+          st: { visible: false, x: 0, z: 0, yaw: 0, speed: 0, arrived: false, phase: 'wait' },
+          state: { id: visual.id, pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, animState: 'idle', isControlled: false },
+          // waving to the Młyn (introGestures.js): most with the right hand, every third the arm up to the stand
+          gesture: {
+            kind: i % 3 === 2 ? 'toStands' : 'wave',
+            phase: Math.random() * 2,
+            period: 3.2 + Math.random() * 1.2,
+            on: 0.8 + Math.random() * 0.1,
+            weight: 0,
+          },
+        });
+      });
+    } catch (err) {
+      console.warn('[Intro] escort unavailable:', err);
+      this._disposeEscort();
+    }
+  }
+
+  _updateEscort(t, step) {
+    if (!this.escort?.length) return;
+    const tl = this.tl;
+    const inLineup = t >= tl.lineup0 - 0.4;
+    for (const k of this.escort) {
+      const st = escortState(k.plan, t, tl, k.st);
+      const v = k.visual;
+      v.root.visible = st.visible;
+      if (!st.visible) continue;
+      const s = k.state;
+      s.pos.x = st.x;
+      s.pos.z = st.z;
+      s.yaw = st.yaw;
+      const moving = st.speed > 0.01;
+      // the gait locks its stride to a full-size figure's legs: the kid's short legs take quicker steps
+      s.speed = moving ? st.speed / ESCORT.scale : 0;
+      s.animState = moving ? 'run' : 'idle';
+      v.sync(s, step, { elapsed: t, yawConvention: 'z_forward' });
+      for (const key of ['controlRingGroup', 'passRingMesh', 'hintRingMesh', 'teamRingMesh', 'nametagSprite']) {
+        if (v[key]) v[key].visible = false;
+      }
+      applyIntroGesture(k, t, step, st.arrived && inLineup);
+    }
+  }
+
+  _disposeEscort() {
+    for (const k of this.escort || []) {
+      k.visual.root.parent?.remove(k.visual.root);
+      k.visual.dispose();
+    }
+    this.escort = null;
+  }
+
   _refereeData(red, blue) {
     // same face / hair as the match referee (scene/refereeVisual.js), who takes over at the kick-off
     return pickRefereeData(this.roster, red, blue);
@@ -472,6 +599,7 @@ export class IntroCinematic {
       }
       this.walkers = null;
     }
+    this._disposeEscort();
     this.tunnel?.dispose();
     this.tunnel = null;
     this.flag?.dispose();
@@ -627,6 +755,7 @@ export class IntroCinematic {
     }
 
     this.flag?.update(t, step, tl);
+    this._updateEscort(t, step);
 
     if (!this.walkers) return;
     const tw = t - tl.walk0;

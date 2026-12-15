@@ -683,6 +683,211 @@ export function walkerState(plan, t, out) {
 }
 
 // ---------------------------------------------------------------------------
+// KLOCKOWA ESKORTA: a mini Klocuch kid in his team's shirt walks out beside every player of both sixes (on
+// the outer side of each, so the two columns still pass abreast through the arch), stands in a front row
+// before him through the anthem waving to the Młyn (east stand), and trots back into the inflatable before
+// the final fade. Pure geometry: introCinematic.js owns the figures.
+// ---------------------------------------------------------------------------
+export const ESCORT = Object.freeze({
+  scale: 0.55, // of a full Klocuch (2.35 m): a ~1.3 m kid
+  side: 0.98, // beside his player, on the outer side, clear of his hanging hand (in the arch: |x| 1.48 + 0.42 < 1.95)
+  turn: 1.12, // ...a little wider on the way round to the line (the hands swing wider on the turn)
+  front: 0.95, // in front of the player in the line (towards the main stand)
+  halfW: 0.42, // half the kid's shoulder width (the full figure's 1.45 × scale, rounded up)
+  mlyn: Object.freeze({ x: 38, z: 0 }), // sector C on the east stand
+  toMlyn: 0.6, // how far the kid turns from the main stand towards the Młyn (0 = camera, 1 = Młyn)
+  runSpeed: 3.4, // the trot back
+  runLead: 6.6, // no look round the bowl: the first kid leaves this long before the anthem's last shot ends...
+  runAfterClimax: 0.6, // ...but never before the climax (+ this)
+  runSpinLead: 1.6, // look round (SPIN), no finale: off this long before the lens is back (in before the fade)
+  runWideLead: 0.9, // look round + dragon finale: off as the closing wide shot finds the line (it is on it ~1.5 s)...
+  runFadeMargin: 0.8, // ...and in the inflatable while the lens is on the dragon, this long before the fade
+  runFinaleGrace: 1.2, // no look round, dragon finale: the last ones may still be on their way as the lens tilts up
+  runGap: 0.2, // one after another, the nearest to the tunnel first
+  hideZ: TUNNEL.zMouth - 0.9, // inside the inflatable (its dark back wall masks the rest)
+});
+
+/** The line spot of the kid in front of walker k of team side (red = -1). */
+export function escortSpot(side, k) {
+  const p = lineupSpot(side, k);
+  return { x: p.x, z: p.z - ESCORT.front };
+}
+
+/**
+ * Escort plans, one kid per player of each team (default: both): { key, team, slot, side, delay, curve, length,
+ * walker (the player's plan), spot, run, runLength, runOrder, runMax }. They walk the walker's path fraction
+ * for fraction (abreast of him all the way, on his outer side), then hold the front-row spot.
+ * @param {Array} walkPlans buildWalkPlans() output
+ * @param {string[]} [teams]
+ */
+export function buildEscortPlans(walkPlans, teams = ['red', 'blue']) {
+  const list = Array.isArray(teams) ? teams : [teams];
+  const mk = (pts) => {
+    const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal');
+    c.arcLengthDivisions = 300;
+    return c;
+  };
+  const z0 = -21.4;
+  const out = [];
+  for (const w of walkPlans || []) {
+    if (!list.includes(w.team)) continue;
+    const team = w.team;
+    const side = team === 'red' ? -1 : 1;
+    const k = w.slot;
+    const spot = escortSpot(side, k);
+    // the player's own control points, pushed out to his outer side (right of him for Wisła walking out,
+    // then on the main stand's side once he turns along the line); the last one is the kid's line spot
+    const wp = w.curve.points;
+    const pts = wp.map((p, i) => {
+      if (i === wp.length - 1) return [spot.x, spot.z];
+      const a = wp[Math.max(0, i - 1)];
+      const b = wp[Math.min(wp.length - 1, i + 1)];
+      const tx = b.x - a.x;
+      const tz = b.z - a.z;
+      const n = Math.hypot(tx, tz) || 1;
+      const off = i < 2 ? ESCORT.side : ESCORT.turn;
+      const x = p.x + (side * tz * off) / n;
+      // (the line's inner end, where the player curls back onto his spot: the kid goes straight in front)
+      if (i === wp.length - 2 && side * x > side * spot.x) return [p.x + side * 0.4, p.z - ESCORT.front - 0.45];
+      return [x, p.z - (side * tx * off) / n];
+    });
+    const curve = mk(pts);
+    // the trot back: across the front of the line to the arch, then in along the outer lane
+    const back = side * 0.95;
+    const run = mk([
+      [spot.x, spot.z],
+      [lerp(spot.x, back, 0.55), LINEUP.z - 3.6],
+      [back, -15.6],
+      [back, TUNNEL.zMouth + 0.2],
+      [back, z0],
+    ]);
+    out.push({
+      key: `escort_${team}_${k}`,
+      team,
+      slot: k,
+      side,
+      delay: w.delay,
+      curve,
+      length: curve.getLength(),
+      walker: w,
+      spot,
+      run,
+      runLength: run.getLength(),
+      runOrder: 5 - k, // the one nearest the arch (k = 5) goes first
+    });
+  }
+  // (one pace for all: nobody catches up the kid ahead)
+  const runMax = Math.max(0, ...out.map((p) => p.runLength));
+  for (const p of out) p.runMax = runMax;
+  return out;
+}
+
+/** The facing of a kid standing in the line: between the main stand (PI) and the Młyn. */
+export function escortYaw(plan) {
+  const toMlyn = Math.atan2(ESCORT.mlyn.x - plan.spot.x, ESCORT.mlyn.z - plan.spot.z);
+  let d = toMlyn - Math.PI;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return Math.PI + d * ESCORT.toMlyn;
+}
+
+/** Timeline seconds (absolute) when this kid sets off back to the tunnel. */
+export function escortRunStart(plan, tl) {
+  return escortRunWindow(tl).first + plan.runOrder * ESCORT.runGap;
+}
+
+/**
+ * When the six trot off: { first (the first kid leaves), deadline (the last one is in) }, absolute timeline
+ * seconds. The lens must be on the line to see it: after the look round the bowl (SPIN) when there is one,
+ * in the closing wide shot otherwise; all in before the shot leaves the players (finale) or the fade.
+ */
+export function escortRunWindow(tl) {
+  const after = tl.climax + ESCORT.runAfterClimax;
+  if (tl.spin1 != null && tl.finale0 != null) {
+    // the look round the bowl leaves the line out of frame until the wide shot is nearly there: the trot
+    // starts in it, the rest of the way runs on under the finale
+    return { first: Math.max(after, tl.wideEnd - ESCORT.runWideLead), deadline: tl.end - ESCORT.runFadeMargin };
+  }
+  if (tl.spin1 != null) return { first: Math.max(after, tl.spin1 - ESCORT.runSpinLead), deadline: tl.wideEnd };
+  const deadline = tl.finale0 != null ? tl.wideEnd + ESCORT.runFinaleGrace : tl.wideEnd;
+  return { first: Math.max(after, tl.wideEnd - ESCORT.runLead), deadline };
+}
+
+const _et = new THREE.Vector3();
+/**
+ * The trot speed, the same for all six (so nobody catches up the kid ahead): ESCORT.runSpeed, quicker only
+ * when the anthem's tail is too short for the last one to be in before the shot ends.
+ */
+export function escortRunSpeed(plan, tl) {
+  const w = escortRunWindow(tl);
+  const room = w.deadline - w.first - 5 * ESCORT.runGap - 0.25;
+  return Math.max(ESCORT.runSpeed, plan.runMax / Math.max(1.2, room) + 0.4);
+}
+
+/**
+ * Kid state at absolute timeline time t: { visible, x, z, yaw, speed (m/s), arrived, phase }.
+ * phase: 'wait' | 'walk' | 'line' | 'run' | 'gone'.
+ */
+export function escortState(plan, t, tl, out) {
+  const run0 = escortRunStart(plan, tl);
+  out.arrived = false;
+  if (t >= run0) {
+    const v = escortRunSpeed(plan, tl);
+    const r = t - run0;
+    const s = Math.min(plan.runLength, v * (r < 0.35 ? (r * r) / 0.7 : r - 0.175));
+    const u = clamp01(s / plan.runLength);
+    plan.run.getPointAt(u, _et);
+    out.x = _et.x;
+    out.z = _et.z;
+    plan.run.getTangentAt(u, _et);
+    out.yaw = Math.atan2(_et.x, _et.z);
+    out.speed = u < 1 ? v : 0;
+    out.visible = u < 1 && out.z > ESCORT.hideZ;
+    out.phase = out.visible ? 'run' : 'gone';
+    return out;
+  }
+  // abreast of his player: the same share of the way at his pace (walkerState), the kid's path a little
+  // shorter or longer; in the line once the whole way is walked (no snap onto the spot)
+  const tl0 = t - tl.walk0 - plan.walker.delay;
+  if (tl0 <= 0) {
+    plan.curve.getPointAt(0, _et);
+    out.x = _et.x;
+    out.z = _et.z;
+    out.yaw = 0;
+    out.speed = 0;
+    out.visible = false;
+    out.phase = 'wait';
+    return out;
+  }
+  out.visible = true;
+  const sw = WALK_SPEED * (tl0 < 0.4 ? (tl0 * tl0) / 0.8 : tl0 - 0.2);
+  if (sw < plan.walker.length) {
+    const u = clamp01(sw / plan.walker.length);
+    plan.curve.getPointAt(u, _et);
+    out.x = _et.x;
+    out.z = _et.z;
+    plan.curve.getTangentAt(u, _et);
+    out.yaw = Math.atan2(_et.x, _et.z);
+    out.speed = (WALK_SPEED * plan.length) / plan.walker.length;
+    out.phase = 'walk';
+    return out;
+  }
+  out.x = plan.spot.x;
+  out.z = plan.spot.z;
+  plan.curve.getTangentAt(1, _et);
+  const yawEnd = Math.atan2(_et.x, _et.z);
+  let d = escortYaw(plan) - yawEnd;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  const since = (sw - plan.walker.length) / WALK_SPEED;
+  out.yaw = yawEnd + d * easeInOut(since / 0.8);
+  out.speed = 0;
+  out.arrived = true;
+  out.phase = 'line';
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Shot C — walkout tracking (low, from the blue side of the columns)
 // ---------------------------------------------------------------------------
 export function walkoutPose(t, tl, out) {

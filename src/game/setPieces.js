@@ -78,6 +78,8 @@ import {
   wallQteJumpOver,
   wallCoverage,
   armFirstTimeShot,
+  startDummyWallQte,
+  finishDummyWallQte,
 } from './setPieceQte.js';
 import { offerKeeperUp, stepKeeperUpOffer, keeperUpHoldsRestart, keeperUpTarget } from './keeperUp.js';
 
@@ -226,6 +228,31 @@ export const SET_PIECE_TUNING = Object.freeze({
   // under a wall that went up too early) or a shot over a standing wall (a well-timed jump blocks it)
   AI_FK_LOW_UNDER: 0.3,
   AI_FK_OVER: 0.5,
+  // DWÓCH PRZY PIŁCE (direct free kick): the second man on the ball and his step-over ('Zmyłka', startDummy)
+  DUMMY_BACK: 1.25, // the decoy waits this far behind the ball...
+  DUMMY_SIDE: 1.9, // ...and this far beside the taker's line (the infield side)
+  DUMMY_PAST: 1.4, // his run ends this far past the ball...
+  DUMMY_PAST_SIDE: 2.5, // ...and this far across the line (well off the shot's path)
+  DUMMY_SPEED: 6.2, // his run (u/s): over the ball at overT, done at dur
+  DUMMY_MIN_SEC: 0.6,
+  DUMMY_MAX_SEC: 1.1,
+  DUMMY_HOP: 0.34, // the hop over the ball (visual)
+  DUMMY_HOP_SEC: 0.26,
+  DUMMY_REACH: 4.5, // the step-over is on only while the decoy is this close to the ball
+  DUMMY_STRIKE_GAP: 0.12, // the real kick waits for the decoy to clear the ball (s after he is over it)
+  DUMMY_REVEAL: 0.3, // a human-run wall: the step-over is revealed this long after it (setPieceQte.js)
+  DUMMY_FRESH_SEC: 2.6, // a wall that bit stays caught out this long, then it re-sets
+  // an AI wall bites on it (by difficulty, + the decoy's shooting threat): jumps too early or splits half a step
+  DUMMY_BITE: Object.freeze({ easy: 0.62, normal: 0.5, hard: 0.38 }),
+  DUMMY_BITE_STAT: 0.1, // (sho - 70) / 30 * this
+  DUMMY_SPLIT_P: 0.45, // of the bites: the wall splits (a gap opens), else it jumps at nothing
+  DUMMY_SPLIT: 0.34, // each side of the gap shuffles this far (the gap: 0.74 -> ~1.4 m, a ball is 0.88)
+  DUMMY_SPLIT_SPEED: 2.6,
+  DUMMY_WALL_HOP_H: 0.9, // the AI wall's jump at nothing (visual; what it covers after: 'stand')
+  DUMMY_WALL_HOP_SEC: 0.55,
+  DUMMY_WALL_HOP_DELAY: 0.04,
+  AI_FK_DUMMY: 0.32, // an AI taker shooting against a human-run wall tries the step-over first
+  AI_DUMMY_FOLLOW: Object.freeze([0.2, 0.7]), // ...then strikes this long after the reveal
 });
 
 const T = SET_PIECE_TUNING;
@@ -637,6 +664,15 @@ export function computeSetPieceLayout(players, sp, taker) {
     const s = wall.side;
     const perpShort = norm(-sp.defaultAim.z, sp.defaultAim.x);
     const shortSide = Math.sign(perpShort.z * -ball.z) || 1; // the short option stands infield
+    // DWÓCH PRZY PIŁCE: the nearest outfielder after the taker stands beside the ball on the far side of the
+    // taker's line: the decoy for the step-over (startDummy) and the short option. Only with a man to spare.
+    sp.decoyId = null;
+    const fit = mates.filter((m) => !m.sentOff && !m.offPitch);
+    if (fit.length >= 2) {
+      const decoy = fit.reduce((b, m) => (dist2(m.pos, ball) < dist2(b.pos, ball) ? m : b));
+      sp.decoyId = decoy.id;
+      spots.set(decoy.id, { ...dummyGeometry(sp).spot, label: 'decoy' });
+    }
     const attackSpots = [
       { x: X(3.6), z: -s * 2.2, label: 'far_post' },
       { x: X(PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X), z: -s * 0.4, label: 'spot' },
@@ -648,7 +684,13 @@ export function computeSetPieceLayout(players, sp, taker) {
       },
       { x: X(PITCH.PENALTY_DEPTH + 2.0), z: -s * 5.0, label: 'edge' },
     ];
-    const att = assignSpots(mates, attackSpots);
+    // (with a decoy he is the short option: the others go into the box)
+    const att = sp.decoyId
+      ? assignSpots(
+          mates.filter((m) => m.id !== sp.decoyId),
+          attackSpots.filter((x) => x.label !== 'short')
+        )
+      : assignSpots(mates, attackSpots);
     att.forEach((v, k) => spots.set(k, v));
     const rest = opps.filter((o) => !wallMap.has(o.id));
     const marks = assignSpots(
@@ -942,6 +984,7 @@ function movePlayers(engine, sp, taker, dt) {
   for (const p of engine.players) {
     if (p.scripted) continue;
     if (p.gkTaunt) continue; // the penalty keeper dancing on his line (stepKeeperDance)
+    if (sp.dummy?.running && p.id === sp.dummy.decoyId) continue; // the decoy's step-over (stepDummy)
     const isTaker = taker && p.id === taker.id;
     // keepers caught mid-dive / on the floor get up first
     if (p.diveTimer > 0 || p.gkDownTimer > 0) {
@@ -1084,6 +1127,7 @@ function handControlToDefender(engine, ref, exclude = [], team = 'red') {
 
 /** Play the ball: the set piece ends and the ball is live from this touch. */
 function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint = null } = {}) {
+  releaseDummy(engine, sp);
   engine.setPiece = null;
   engine.phase = 'playing';
   engine.passTargetId = null;
@@ -1156,6 +1200,8 @@ export const SET_PIECE_ROUTINES = Object.freeze({
     Object.freeze({ id: 'shot', label: 'Strzał', key: 'shoot' }),
     Object.freeze({ id: 'cross_run', label: 'Dośrodkowanie na wbiegającego', key: 'lob' }),
     Object.freeze({ id: 'short_shot', label: 'Krótko i strzał z dystansu', key: 'pass' }),
+    // DWÓCH PRZY PIŁCE: the decoy steps over the ball (once per free kick; the kick itself is still to come)
+    Object.freeze({ id: 'dummy', label: 'Zmyłka', key: 'skill' }),
   ]),
 });
 
@@ -1251,12 +1297,12 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
   } else {
     // 'short_shot': square to the short man, a step wider and back (room for the first-time strike)
     let base = null;
-    for (const m of mates) if (sp.spots.get(m.id)?.label === 'short') base = sp.spots.get(m.id);
+    for (const m of mates) if (['short', 'decoy'].includes(sp.spots.get(m.id)?.label)) base = sp.spots.get(m.id);
     if (!base) base = { x: ball.x - a * 1.0, z: ball.z - s * 3.2 };
     const side = norm(base.x - ball.x, base.z - ball.z, 0, -s);
     dest = clampToPitch({ x: ball.x + side.x * 4.2 - a * 1.2, z: ball.z + side.z * 4.2 }, 1.5);
     kind = 'ground';
-    prefer = ['short'];
+    prefer = ['short', 'decoy'];
     short = true;
   }
   // the keeper up in the box (keeperUp.js) attacks the cross himself
@@ -1338,6 +1384,236 @@ function stepRoutine(engine, sp, taker, dt) {
   aimTaker(sp, taker, sp.aim, dt);
   if (r.t < r.deliverAt) return;
   play();
+}
+
+// ---------------------------------------------------------------------------------------------------
+// DWÓCH PRZY PIŁCE: Przeskok i Zmyłka (direct free kick)
+// ---------------------------------------------------------------------------------------------------
+// The decoy (sp.decoyId, computeSetPieceLayout) waits beside the ball. Zwód (R / pad R3 / right stick, touch: the
+// 'Zmyłka' routine button) sends him on a quick run over the ball (a hop as he crosses it) and on past it; the
+// taker keeps the ball and still has his shot / routines to play. Once per free kick. When he is over the ball:
+//   - an AI wall may bite (DUMMY_BITE by difficulty, + his shooting threat): it jumps at nothing (and stands
+//     flat-footed for the real kick: 'stand') or splits half a step (a gap opens); for DUMMY_FRESH_SEC, then it re-sets;
+//   - a human-run wall gets the same ring as a real kick (setPieceQte.js startDummyWallQte): a press sends it up
+//     at nothing ("bit": no jump left for the real kick within DUMMY_FRESH_SEC), holding firm ("held") costs nothing.
+// An AI taker tries it against a human-run wall (AI_FK_DUMMY) and then shoots over a wall that bit.
+// Everything is server-side state: online it travels in state.setPiece.shot.dm, state.spQte and the
+// 'free_kick_dummy' event, the press itself through the ordinary input (EDGE_SKILL_PRESS).
+
+/** Where the decoy waits, the point over the ball and where his run ends. */
+function dummyGeometry(sp) {
+  const ball = sp.restPos;
+  const aim = sp.defaultAim;
+  const perp = { x: -aim.z, z: aim.x };
+  const s = sp.wall?.side || Math.sign(ball.z) || 1;
+  const k = Math.sign(perp.z * -s) || 1; // the infield side (away from the near post the wall covers)
+  const at = (along, side) => ({ x: ball.x + aim.x * along + perp.x * k * side, z: ball.z + aim.z * along + perp.z * k * side });
+  return {
+    spot: clampToPitch(at(-T.DUMMY_BACK, T.DUMMY_SIDE), 0.6),
+    over: at(-0.1, 0),
+    end: clampToPitch(at(T.DUMMY_PAST, -T.DUMMY_PAST_SIDE), 0.6),
+  };
+}
+
+const byIdSp = (engine, id) => (id ? engine.players.find((p) => p.id === id) || null : null);
+
+/** The step-over can be played now: a direct free kick with a decoy near the ball, not used yet. */
+export function dummyAvailable(engine, sp) {
+  if (!sp || sp.type !== 'free_kick' || sp.shootout || sp.dummy || sp.routine || sp.runup || !sp.decoyId) return false;
+  if (!sp.wallIds?.length) return false;
+  const p = byIdSp(engine, sp.decoyId);
+  if (!p || p.sentOff || p.offPitch || p.scripted || p.stunTimer > 0) return false;
+  return dist2(p.pos, sp.restPos) <= T.DUMMY_REACH;
+}
+
+/** A dummy that still holds the real kick back: until the decoy has cleared the ball and the wall's reaction is known. */
+function dummyHolds(sp) {
+  const d = sp.dummy;
+  return Boolean(d && (!d.res || d.t < d.overT + T.DUMMY_STRIKE_GAP));
+}
+
+/** A wall caught out by the step-over, still not re-set (the real kick now meets it as it is). */
+export function dummyCaughtWall(sp) {
+  const d = sp?.dummy;
+  return Boolean(d && !d.stale && (d.res === 'jump' || d.res === 'split' || d.res === 'bit'));
+}
+
+function startDummy(engine, sp, taker, { ai = false } = {}) {
+  const p = byIdSp(engine, sp.decoyId);
+  if (!p) return false;
+  const g = dummyGeometry(sp);
+  const from = { x: p.pos.x, z: p.pos.z };
+  const l1 = dist2(from, g.over);
+  const l2 = dist2(g.over, g.end);
+  const dur = clamp((l1 + l2) / T.DUMMY_SPEED, T.DUMMY_MIN_SEC, T.DUMMY_MAX_SEC);
+  const defTeam = sp.team === 'red' ? 'blue' : 'red';
+  sp.dummy = {
+    decoyId: p.id,
+    t: 0,
+    dur,
+    overT: dur * (l1 / Math.max(1e-3, l1 + l2)),
+    from,
+    over: g.over,
+    end: g.end,
+    running: true,
+    ai,
+    humanWall: humanTeam(engine, defTeam),
+    res: null, // 'jump' | 'split' | 'read' (AI wall), 'bit' | 'held' (human-run wall)
+    stale: false,
+    followAt: 0,
+    shift: null, // split: wall id -> { from, to }
+    replanned: false,
+  };
+  sp.idleSec = 0;
+  if (sp.kick) sp.kick.charging = false;
+  // a human-run wall: the same ring as a real kick, closing on the moment he is over the ball
+  if (sp.dummy.humanWall) startDummyWallQte(engine, sp, sp.dummy.overT);
+  return true;
+}
+
+/** The AI wall's reaction when the decoy is over the ball. */
+function aiWallReact(engine, sp, d) {
+  const decoy = byIdSp(engine, d.decoyId);
+  const base = T.DUMMY_BITE[engine.difficultyKey] ?? T.DUMMY_BITE.normal;
+  const sho = decoy?.stats?.sho ?? 70;
+  const p = clamp(base + ((sho - 70) / 30) * T.DUMMY_BITE_STAT, 0.15, 0.85);
+  if (Math.random() >= p) return 'read';
+  const ids = sp.wallIds.filter((id) => byIdSp(engine, id));
+  if (Math.random() < T.DUMMY_SPLIT_P && ids.length && sp.wall) {
+    // half a step apart at one of the gaps (a lone man steps off the line to one side)
+    const perp = sp.wall.perp;
+    const c = sp.wall.center;
+    const off = (q) => (q.x - c.x) * perp.x + (q.z - c.z) * perp.z;
+    const sorted = ids.map((id) => ({ id, o: off(sp.spots.get(id) || byIdSp(engine, id).pos) })).sort((a, b) => a.o - b.o);
+    let g;
+    if (sorted.length === 1) g = sorted[0].o + (Math.random() < 0.5 ? -0.01 : 0.01);
+    else {
+      const i = Math.floor(Math.random() * (sorted.length - 1));
+      g = (sorted[i].o + sorted[i + 1].o) / 2;
+    }
+    d.shift = {};
+    for (const { id, o } of sorted) {
+      const s0 = sp.spots.get(id) || byIdSp(engine, id).pos;
+      const sgn = o < g ? -1 : 1;
+      d.shift[id] = {
+        from: { x: s0.x, z: s0.z },
+        to: { x: s0.x + perp.x * sgn * T.DUMMY_SPLIT, z: s0.z + perp.z * sgn * T.DUMMY_SPLIT },
+      };
+    }
+    return 'split';
+  }
+  return 'jump';
+}
+
+/** One frame of the step-over (every set-piece frame while it lasts; the decoy is driven here, not by movePlayers). */
+function stepDummy(engine, sp, dt) {
+  const d = sp.dummy;
+  if (!d) return;
+  d.t += dt;
+  const p = byIdSp(engine, d.decoyId);
+  if (d.running) {
+    if (!p || p.sentOff || p.offPitch) d.running = false;
+    else {
+      const tt = Math.min(d.t, d.dur);
+      let x;
+      let z;
+      if (tt <= d.overT) {
+        const u = d.overT > 0 ? tt / d.overT : 1;
+        x = d.from.x + (d.over.x - d.from.x) * u;
+        z = d.from.z + (d.over.z - d.from.z) * u;
+      } else {
+        const u = (tt - d.overT) / Math.max(1e-3, d.dur - d.overT);
+        x = d.over.x + (d.end.x - d.over.x) * u;
+        z = d.over.z + (d.end.z - d.over.z) * u;
+      }
+      const vx = (x - p.pos.x) / Math.max(dt, 1e-4);
+      const vz = (z - p.pos.z) / Math.max(dt, 1e-4);
+      p.pos.x = x;
+      p.pos.z = z;
+      p.vel.x = vx;
+      p.vel.z = vz;
+      p.speed = Math.hypot(vx, vz);
+      if (p.speed > 0.5) p.yaw = lerpAngle(p.yaw, yawFromDir(vx, vz, p.yaw), 1 - Math.exp(-16 * dt));
+      p.animState = 'run';
+      // the step over: a quick hop as he crosses the ball
+      const h = (d.t - d.overT) / T.DUMMY_HOP_SEC;
+      p.airY = Math.abs(h) < 0.5 ? T.DUMMY_HOP * Math.cos(Math.PI * h) : 0;
+      if (d.t >= d.dur) {
+        d.running = false;
+        p.airY = 0;
+        p.vel.x *= 0.4;
+        p.vel.z *= 0.4;
+        sp.spots.set(p.id, { x: d.end.x, z: d.end.z, label: 'decoy' });
+      }
+    }
+  }
+  const defTeam = sp.team === 'red' ? 'blue' : 'red';
+  if (!d.res && !d.humanWall && d.t >= d.overT) {
+    d.res = aiWallReact(engine, sp, d);
+    d.followAt = d.t;
+    engine._emitEvent({ type: 'free_kick_dummy', team: sp.team, defTeam, playerId: d.decoyId, result: d.res, ai: d.ai });
+  }
+  if (!d.res && d.humanWall && d.t >= d.overT + T.DUMMY_REVEAL) {
+    d.res = finishDummyWallQte(engine) ? 'bit' : 'held';
+    d.followAt = d.t + T.AI_DUMMY_FOLLOW[0] + Math.random() * (T.AI_DUMMY_FOLLOW[1] - T.AI_DUMMY_FOLLOW[0]);
+    engine._emitEvent({ type: 'free_kick_dummy', team: sp.team, defTeam, playerId: d.decoyId, result: d.res, ai: d.ai });
+  }
+  if (d.res && !d.stale && d.t >= d.overT + T.DUMMY_FRESH_SEC) d.stale = true; // the wall re-sets
+  // the AI wall's jump at nothing (visual)
+  if (d.res === 'jump') {
+    const u = (d.t - d.overT - T.DUMMY_WALL_HOP_DELAY) / T.DUMMY_WALL_HOP_SEC;
+    const h = u > 0 && u < 1 ? T.DUMMY_WALL_HOP_H * Math.sin(Math.PI * u) : 0;
+    for (const id of sp.wallIds) {
+      const w = byIdSp(engine, id);
+      if (w && !w.scripted) w.airY = h;
+    }
+  }
+  // the split: half a step apart, back together once it re-sets
+  if (d.res === 'split' && d.shift) {
+    for (const [id, s] of Object.entries(d.shift)) {
+      const w = byIdSp(engine, id);
+      if (!w || w.scripted) continue;
+      const to = d.stale ? s.from : s.to;
+      sp.spots.set(id, { x: to.x, z: to.z, label: 'wall' });
+      const dx = to.x - w.pos.x;
+      const dz = to.z - w.pos.z;
+      const l = Math.hypot(dx, dz);
+      if (l < 0.01) continue;
+      const step = Math.min(l, T.DUMMY_SPLIT_SPEED * dt);
+      w.pos.x += (dx / l) * step;
+      w.pos.z += (dz / l) * step;
+      w.animState = 'run';
+      w.speed = T.DUMMY_SPLIT_SPEED;
+    }
+  }
+}
+
+/** The set piece is played (or dropped): nobody stays in the air from the step-over. */
+function releaseDummy(engine, sp) {
+  const d = sp?.dummy;
+  if (!d) return;
+  const p = byIdSp(engine, d.decoyId);
+  if (p) p.airY = 0;
+  if (d.res === 'jump') {
+    for (const id of sp.wallIds) {
+      const w = byIdSp(engine, id);
+      if (w) w.airY = 0;
+    }
+  }
+  d.running = false;
+}
+
+/** The step-over's state for the snapshot (HUD: the routine button, the toasts). */
+function dummySnapshot(engine, sp) {
+  if (sp.type !== 'free_kick' || !sp.decoyId) return null;
+  const d = sp.dummy;
+  return {
+    id: sp.decoyId,
+    a: dummyAvailable(engine, sp) ? 1 : 0,
+    on: d ? (d.running || !d.res ? 1 : 0) : 0,
+    r: d?.res || null,
+    c: dummyCaughtWall(sp) ? 1 : 0,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1532,7 +1808,7 @@ function aiPenaltyPlan(taker = null) {
 }
 
 /** AI direct free kick: a shot that clears the wall (tries a few), or a cross into the box. */
-function aiFreeKickPlan(engine, sp, taker) {
+function aiFreeKickPlan(engine, sp, taker, { overWall = false } = {}) {
   const ball = sp.restPos;
   const dist = Math.hypot(sp.goalX - ball.x, ball.z);
   const depth = Math.abs(sp.goalX - ball.x);
@@ -1541,8 +1817,8 @@ function aiFreeKickPlan(engine, sp, taker) {
   // a human runs the wall (setPieceQte.js): shots that clear it standing (a good jump blocks them) or a
   // low drive at it (under a wall that went up too early)
   const humanWall = humanTeam(engine, sp.team === 'red' ? 'blue' : 'red') && sp.wallIds?.length > 0;
-  if (Math.random() < shootP) {
-    if (Math.random() < T.AI_FK_SHORT_SHOT) return { kind: 'routine', id: 'short_shot' };
+  if (overWall || Math.random() < shootP) {
+    if (!overWall && Math.random() < T.AI_FK_SHORT_SHOT) return { kind: 'routine', id: 'short_shot' };
     const s = sp.wall?.side || 1;
     const tryShots = (gen, ok) => {
       for (let i = 0; i < 18; i++) {
@@ -1556,7 +1832,7 @@ function aiFreeKickPlan(engine, sp, taker) {
       return null;
     };
     if (humanWall) {
-      const r = Math.random();
+      const r = overWall ? T.AI_FK_LOW_UNDER : Math.random(); // (a wall that bit on the step-over: over it)
       let plan = null;
       if (r < T.AI_FK_LOW_UNDER) {
         plan = tryShots(
@@ -1674,6 +1950,9 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
   const keeper = engine.players.find((p) => p.team !== sp.team && p.isGK) || null;
   const wallIds = sp.wallIds.slice();
   const wallQte = wallQteStrike(engine); // a human runs the wall: his timing decides what it covers
+  // DWÓCH PRZY PIŁCE: an AI wall that jumped at the step-over is still flat-footed: it does not go up again
+  const wallMode = !wallQte && sp.dummy?.res === 'jump' && dummyCaughtWall(sp) ? 'stand' : null;
+  releaseDummy(engine, sp);
 
   engine.setPiece = null;
   engine.phase = 'playing';
@@ -1773,6 +2052,7 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     shotSeq: ball.shotSeq,
     pendingDive,
     wallQte,
+    wallMode,
   };
 
   if (k.power >= 0.84) engine._hitStop?.(0.05);
@@ -2029,7 +2309,8 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
   sp.readyElapsed += dt;
   sp.idleSec += dt;
   // KLOCKOWA PIANKA: the referee still paints the line: the kick waits for him (a routine picked meanwhile is kept)
-  const hold = sprayHoldLeft(engine, sp) > 0;
+  // (DWÓCH PRZY PIŁCE: and while the decoy steps over the ball: the real kick follows him)
+  const hold = sprayHoldLeft(engine, sp) > 0 || dummyHolds(sp);
   if (hold) sp.idleSec = 0;
 
   if (human) {
@@ -2076,6 +2357,16 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
       executePlan(engine, sp, taker, { kind: 'shot', panenka: true, z: clamp(k.z, -T.PANENKA_Z_MAX, T.PANENKA_Z_MAX), y: T.PANENKA_Y, power: 0.4 }, { ai: false });
       return;
     }
+    // DWÓCH PRZY PIŁCE: Zwód (R / pad R3, touch 'Zmyłka') sends the decoy over the ball; the kick is still his
+    // (pressed while the referee paints: he goes the moment the line is done)
+    if (sp.type === 'free_kick' && actions.skillPressed && !k.charging && dummyAvailable(engine, sp)) sp.dummyQueued = true;
+    if (sp.dummyQueued && !hold) {
+      sp.dummyQueued = false;
+      if (!k.charging && dummyAvailable(engine, sp)) {
+        startDummy(engine, sp, taker, { ai: false });
+        return;
+      }
+    }
     if (sp.type === 'free_kick' && (actions.passPressed || actions.lobPressed)) {
       // routines: S 'Krótko i strzał z dystansu', A 'Dośrodkowanie na wbiegającego'
       play({ kind: 'routine', id: actions.passPressed ? 'short_shot' : 'cross_run' });
@@ -2094,6 +2385,23 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
     if (sp.type === 'free_kick' && !sp.shootout && !sp.superFkAsked && engine.onAiSuperFreeKick && !engine.localVersus) {
       sp.superFkAsked = true;
       if (engine.onAiSuperFreeKick(taker, sp)) return;
+    }
+    // DWÓCH PRZY PIŁCE: against a human-run wall the AI may try the step-over first (asked once per free kick)
+    if (sp.type === 'free_kick' && !sp.dummyAsked) {
+      sp.dummyAsked = true;
+      const humanWall = humanTeam(engine, sp.team === 'red' ? 'blue' : 'red');
+      if (humanWall && sp.aiPlan?.kind === 'shot' && dummyAvailable(engine, sp) && Math.random() < T.AI_FK_DUMMY) {
+        startDummy(engine, sp, taker, { ai: true });
+        return;
+      }
+    }
+    if (sp.dummy) {
+      if (sp.dummy.t < sp.dummy.followAt) return; // a beat after the reveal
+      // the wall bit: it will not jump now, so over it
+      if (sp.dummy.res === 'bit' && !sp.dummy.stale && !sp.dummy.replanned) {
+        sp.dummy.replanned = true;
+        sp.aiPlan = aiFreeKickPlan(engine, sp, taker, { overWall: true });
+      }
     }
     executePlan(engine, sp, taker, sp.aiPlan, { ai: true });
   }
@@ -2147,6 +2455,7 @@ export function updateSetPiece(engine, dt, actions) {
 
   movePlayers(engine, sp, taker, dt);
   resolvePlayerCollisions(engine.players);
+  stepDummy(engine, sp, dt); // DWÓCH PRZY PIŁCE: the decoy's step-over (after the collisions: his run is exact)
 
   // the taker reaches the ball once it is there: he now holds it
   if (!sp.takerSet && sp.stage === 'placed' && dist2(taker.pos, sp.takerSpot) < T.TAKER_RADIUS) {
@@ -2346,7 +2655,7 @@ function wallContact(engine, live, dt) {
     y: Math.max(BALL_RADIUS, ball.pos.y + ball.vel.y * dt + 0.5 * GRAVITY * dt * dt),
     z: ball.pos.z + ball.vel.z * dt,
   };
-  for (const c of wallCapsules(engine, live.wallIds, live.t, live.wallQte || null)) {
+  for (const c of wallCapsules(engine, live.wallIds, live.t, live.wallQte || live.wallMode || null)) {
     const hit = segmentSegmentDistance(p0, p1, c.a, c.b);
     if (hit.dist > c.r + BALL_RADIUS) continue;
     const p = engine.players.find((q) => q.id === c.id);
@@ -2397,7 +2706,7 @@ export function updateLiveSetPiece(engine, dt) {
   live.t += dt;
   const ball = engine.ball;
   // the wall: in the air for WALL_JUMP_SEC (a human-run wall: when he sent it up), then the players are free again
-  const jump = live.wallQte ? wallQteJump(live.wallQte, live.t) : wallJumpHeight(live.t);
+  const jump = live.wallQte ? wallQteJump(live.wallQte, live.t) : live.wallMode === 'stand' ? 0 : wallJumpHeight(live.t);
   const jumpOver = live.wallQte ? wallQteJumpOver(live.wallQte, live.t) : live.t >= T.WALL_JUMP_DELAY + T.WALL_JUMP_SEC;
   for (const id of live.wallIds) {
     const p = engine.players.find((q) => q.id === id);
@@ -2435,7 +2744,7 @@ export function updateLiveSetPiece(engine, dt) {
 }
 
 /** Snapshot block for HUD / touch controls. */
-export function setPieceSnapshot(sp) {
+export function setPieceSnapshot(sp, engine = null) {
   if (!sp) return null;
   const snap = {
     type: sp.type,
@@ -2473,6 +2782,8 @@ export function setPieceSnapshot(sp) {
       wallIds: sp.wallIds.slice(),
       wallSide: sp.wall ? sp.wall.side : 0,
     };
+    const dm = engine ? dummySnapshot(engine, sp) : null; // DWÓCH PRZY PIŁCE (the step-over)
+    if (dm) snap.shot.dm = dm;
   }
   return snap;
 }

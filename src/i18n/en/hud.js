@@ -427,5 +427,6 @@ export default {
   Klon: 'Clone',
   'Tykająca piłka': 'Ticking ball',
   Kauczuk: 'Rubber ball',
+  'Księżycowa klatka': 'Moon cage',
   'Super strzał gotowy: strzelaj!': 'Super shot ready: shoot!',
 };
