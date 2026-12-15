@@ -61,7 +61,7 @@ import { LegendRunFx, applyRajdPose } from '../scene/legendRunFx.js';
 import { setLegendRunResults, RAJD_FINALE } from '../game/legendRun.js';
 import { atomClock, atomRing, RAJD_QTE } from '../game/superQte.js';
 import { SUPER_FK_TUNING as FK, fkRunLimbs, fkStrideStep } from '../game/superFreeKickCore.js';
-import { knockWallPlayer, wallImpactFx, stepWallKnocks, standUpWallKnock } from '../game/superFreeKick.js';
+import { knockWallPlayer, wallImpactFx, stepWallKnocks, standUpWallKnock, wallStyleStart, wallStyle } from '../game/superFreeKick.js';
 import { WallSmashFx } from '../scene/superFreeKickFx.js';
 import { t } from '../i18n.js';
 import { serverText } from './onlineClient.js';
@@ -1812,12 +1812,13 @@ export class OnlineCinematics {
     const reduced = reducedMotion();
     this._clearFkWall();
     const knocks = [];
+    const style0 = wallStyleStart();
     for (const id of fs.wall || []) {
       const sp = this._player(state, id);
       if (!sp) continue;
       // a copy of his place: the server leaves him standing, here he flies (the visual only)
       const p = { pos: { x: sp.pos.x, z: sp.pos.z }, vel: { x: 0, z: 0 }, yaw: sp.yaw };
-      knocks.push(knockWallPlayer(p, map?.get(id) || null, dir, at, { fx: c.fx, heads: this.fkHeads, reduced }));
+      knocks.push(knockWallPlayer(p, map?.get(id) || null, dir, at, { fx: c.fx, heads: this.fkHeads, reduced, style: wallStyle(style0, knocks.length) }));
     }
     this._fkWall = { t: 0, knocks };
     wallImpactFx({ fx: c.fx, hud: c.hud, world: this.world, sfx: this.sfx, audio: this.audio, at, dir, reduced });

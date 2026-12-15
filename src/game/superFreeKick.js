@@ -419,11 +419,13 @@ function smashWall(ss) {
   fk.camPos = ss.fx.basePos.clone();
   fk.camLook = ss.fx.baseLook.clone();
   const at = ss._ballPos();
+  const style0 = wallStyleStart();
   for (const id of fk.wallIds) {
     const p = e.players.find((q) => q.id === id);
     if (!p) continue;
     p.scripted = true;
-    fk.knocks.push(knockWallPlayer(p, map?.get(p.id) || null, dir, at, { fx: ss.fx, heads: ss._fkHeads, reduced: red }));
+    const style = wallStyle(style0, fk.knocks.length);
+    fk.knocks.push(knockWallPlayer(p, map?.get(p.id) || null, dir, at, { fx: ss.fx, heads: ss._fkHeads, reduced: red, style }));
   }
   wallImpactFx({ fx: ss.fx, hud: ss.hud, world: ss.world, sfx: ss.sfx, audio: ss.matchAudio, at, dir, reduced: red });
   e.rumble?.({ duration: 420, strong: 1, weak: 0.8 });
@@ -434,12 +436,25 @@ const _kv = new THREE.Vector3();
 const _kv2 = new THREE.Vector3();
 
 /**
+ * How a wall player goes down (k.style), so two or three of them never fall the same way: 0 spun round and
+ * onto his side, 1 a back somersault spread like a starfish, landing on his back, 2 a cartwheel to the side,
+ * arms over his head. Each wall gets them in turn from a random first one (wallStyleStart / wallStyle).
+ */
+export const WALL_STYLES = 3;
+export function wallStyleStart() {
+  return Math.floor(Math.random() * WALL_STYLES);
+}
+export function wallStyle(start, i) {
+  return (start + i) % WALL_STYLES;
+}
+
+/**
  * One wall player hit by the super free kick (offline and online, net/onlineCinematics.js): knocked aside off
  * the ball's path (p.pos moves on the knock's clock: offline the real player, online a copy of his place), his
  * visual posed spinning down on his side (poseWall), plastic chips off his shirt, his head popped (heads:
  * scene/superFreeKickFx.js WallSmashFx). dir: the shot's unit ground direction, ball: where it is now.
  */
-export function knockWallPlayer(p, v, dir, ball, { fx = null, heads = null, reduced = false } = {}) {
+export function knockWallPlayer(p, v, dir, ball, { fx = null, heads = null, reduced = false, style = 0 } = {}) {
   const perp = { x: -dir.z, z: dir.x };
   const off = (p.pos.x - ball.x) * perp.x + (p.pos.z - ball.z) * perp.z;
   const side = Math.abs(off) > 0.2 ? Math.sign(off) : Math.random() < 0.5 ? -1 : 1;
@@ -458,6 +473,7 @@ export function knockWallPlayer(p, v, dir, ball, { fx = null, heads = null, redu
     spin: side * rand(F.KNOCK_SPIN),
     roll: side * 1.5,
     side,
+    style,
   };
   k.vy0 = k.vy; // (the goal replay: knockHeight)
   if (p.vel) {
@@ -537,22 +553,42 @@ export function standUpWallKnock(k) {
   if (!v) return;
   if (v.poseOverride === k.fn) v.poseOverride = null;
   v.bodyPivot.rotation.set(0, 0, 0);
-  v.bodyPivot.position.y = 0;
+  v.bodyPivot.position.set(0, 0, 0);
   v.root.position.y = 0;
   v.curBodyRoll = 0;
 }
 
-/** A knocked wall player's poseOverride: spinning, arms and legs flailing, landing on his side. */
+/** A knocked wall player's poseOverride: down the way of his k.style (WALL_STYLES). */
 function poseWall(k, v) {
   poseWallAt(k, v, k.t, k.p.pos.x, k.y, k.p.pos.z);
 }
 
 /**
- * A knocked wall player at t s of the wall's clock, standing at (x, y, z). k: { yaw0, spin, roll } (the knock, or
- * the goal replay's copy of it: fkReplayClip).
+ * A knocked wall player at t s of the wall's clock, standing at (x, y, z). k: { yaw0, spin, roll, vy0, side, style }
+ * (the knock, or the goal replay's copy of it: fkReplayClip).
  */
 export function poseWallAt(k, v, t, x, y, z) {
   v.root.position.set(x, y, z);
+  v.bodyPivot.position.x = 0;
+  v.bodyPivot.position.z = 0;
+  if (k.style === 1) poseWallFlip(k, v, t);
+  else if (k.style === 2) poseWallWheel(k, v, t);
+  else poseWallSpin(k, v, t);
+  if (v.teamRingMesh) v.teamRingMesh.visible = false;
+  if (v.controlRingGroup) v.controlRingGroup.visible = false;
+  if (v.nametagSprite) v.nametagSprite.visible = false;
+}
+
+const WALL_HIP = 1.0; // the somersault / cartwheel turn round his middle, not his feet
+const TAU = Math.PI * 2;
+
+/** When a knocked wall player lands (s of the wall's clock): knockHeight's flight. */
+function wallLandAt(k) {
+  return Math.max(0.3, (-2 * (k.vy0 ?? F.KNOCK_VY[0])) / F.KNOCK_GRAV);
+}
+
+/** Style 0: spun round, arms and legs flailing, landing on his side. */
+function poseWallSpin(k, v, t) {
   const spun = (k.spin * (1 - Math.exp(-t * 2.4))) / 2.4;
   v.yawGroup.rotation.y = k.yaw0 + spun;
   v.curYaw = v.yawGroup.rotation.y;
@@ -574,9 +610,68 @@ export function poseWallAt(k, v, t, x, y, z) {
     v.nodes.armR.rotation.x = (-1.9 + Math.sin(t * 17 + 1.3) * 0.6 * flail) * sign;
     v.nodes.armR.rotation.z = -0.5 * sign;
   }
-  if (v.teamRingMesh) v.teamRingMesh.visible = false;
-  if (v.controlRingGroup) v.controlRingGroup.visible = false;
-  if (v.nametagSprite) v.nametagSprite.visible = false;
+}
+
+/**
+ * Style 1: blown backwards head over heels (one and a quarter turns round his middle, hardly any spin), arms and
+ * legs spread like a starfish, down flat on his back; the arms and legs still twitch when he lands.
+ */
+function poseWallFlip(k, v, t) {
+  const land = wallLandAt(k);
+  v.yawGroup.rotation.y = k.yaw0 + k.side * 0.25 * smooth(0, land, t);
+  v.curYaw = v.yawGroup.rotation.y;
+  const u = Math.min(1, t / land);
+  const a = -(TAU + Math.PI / 2) * (1 - (1 - u) * (1 - u));
+  // round his middle in the air, round his feet once he lies there (so he lies on the grass)
+  const c = WALL_HIP * (1 - smooth(land - 0.12, land + 0.1, t));
+  v.bodyPivot.rotation.set(a, 0, 0);
+  v.bodyPivot.position.y = c - c * Math.cos(a);
+  v.bodyPivot.position.z = -c * Math.sin(a);
+  v.curBodyRoll = 0;
+  const sign = v.limbSwingSign || 1;
+  const spread = smooth(0, 0.18, t);
+  const twitch = t > land ? Math.exp(-(t - land) * 3) * Math.sin(t * 26) * 0.25 : 0;
+  if (v.nodes.legL) v.nodes.legL.rotation.x = (0.9 * spread + twitch) * sign;
+  if (v.nodes.legR) v.nodes.legR.rotation.x = (-0.9 * spread - twitch) * sign;
+  if (v.nodes.armL) {
+    v.nodes.armL.rotation.x = (-1.4 * spread + twitch) * sign;
+    v.nodes.armL.rotation.z = 1.25 * spread * sign;
+  }
+  if (v.nodes.armR) {
+    v.nodes.armR.rotation.x = (-1.4 * spread - twitch) * sign;
+    v.nodes.armR.rotation.z = -1.25 * spread * sign;
+  }
+}
+
+/**
+ * Style 2: a cartwheel to the side he was knocked to (one and a quarter turns round his middle, no spin), arms
+ * straight over his head and legs scissoring, down on his side with the arms still up.
+ */
+function poseWallWheel(k, v, t) {
+  const land = wallLandAt(k);
+  v.yawGroup.rotation.y = k.yaw0;
+  v.curYaw = v.yawGroup.rotation.y;
+  const u = Math.min(1, t / land);
+  const a = -k.side * (TAU + Math.PI / 2) * (1 - (1 - u) * (1 - u) * (1 - u));
+  const c = WALL_HIP * (1 - smooth(land - 0.12, land + 0.1, t));
+  v.bodyPivot.rotation.set(0, 0, a);
+  // rotation.z turns +Y toward -X
+  v.bodyPivot.position.y = c - c * Math.cos(a);
+  v.bodyPivot.position.x = c * Math.sin(a);
+  v.curBodyRoll = a;
+  const sign = v.limbSwingSign || 1;
+  const up = smooth(0, 0.12, t);
+  const kick = Math.sin(t * 14) * 0.7 * Math.exp(-t * 1.2);
+  if (v.nodes.legL) v.nodes.legL.rotation.x = kick * sign;
+  if (v.nodes.legR) v.nodes.legR.rotation.x = -kick * sign;
+  if (v.nodes.armL) {
+    v.nodes.armL.rotation.x = -2.9 * up * sign;
+    v.nodes.armL.rotation.z = 0.2 * up * sign;
+  }
+  if (v.nodes.armR) {
+    v.nodes.armR.rotation.x = -2.9 * up * sign;
+    v.nodes.armR.rotation.z = -0.2 * up * sign;
+  }
 }
 
 /** Flight time scale (null: superShot.js's own): the hit-stop on the wall, then slow motion while it holds. */
@@ -741,7 +836,7 @@ export function fkReplayFrame(ss, out) {
 
 /**
  * The sequence's constants for the replay (prev: the clip so far, filled in as the wall and the keeper go):
- * actors, the run, the shot direction, each wall knock (yaw0 / spin / roll / vy0 / side) and the keeper's.
+ * actors, the run, the shot direction, each wall knock (yaw0 / spin / roll / vy0 / side / style) and the keeper's.
  */
 export function fkReplayClip(ss, prev = null) {
   const fk = ss?._fk;
@@ -769,7 +864,7 @@ export function fkReplayClip(ss, prev = null) {
     };
   }
   if (!c.knocks && fk.knocks.length) {
-    c.knocks = fk.knocks.map((k) => ({ id: k.p.id, yaw0: k.yaw0, spin: k.spin, roll: k.roll, vy0: k.vy0 ?? k.vy, side: k.side ?? 1 }));
+    c.knocks = fk.knocks.map((k) => ({ id: k.p.id, yaw0: k.yaw0, spin: k.spin, roll: k.roll, vy0: k.vy0 ?? k.vy, side: k.side ?? 1, style: k.style ?? 0 }));
   }
   if (!c.gk && ss.contacted && ss.knock) {
     c.gk = { yaw0: ss.knock.yaw0, roll0: ss.knock.roll0, spin: ss.knock.spin };
