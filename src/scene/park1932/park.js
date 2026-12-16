@@ -5,7 +5,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {Bricks,random,paint} from './bricks.js';
 import {grandstand,entrance} from './stand.js';
-import {climbers,peepers,spectators} from './crowd.js';
+import {climbers,peepers} from './crowd.js';
 import {HL,TC,TR,TW,
   STAND_END,TURRET_X,FX,FB,FF,FG,FC,GATE} from './layout.js';
 
@@ -244,8 +244,7 @@ export function parkGier({low=false}={}){
   park.userData.compact=true;
   if(low)park.userData.low=true;
   park.name='Park Gier TS Wisła 1932';
-  ground(park);field(park);grandstand(park);fence(park);garden(park);spectators(park);
-  park.userData.crowdUniforms=park.children.find(c=>c.userData.uniforms)?.userData.uniforms||null;
+  ground(park);field(park);grandstand(park);fence(park);garden(park);
   park.userData.gateDoors=gateDoors(park);
   return park;
 }

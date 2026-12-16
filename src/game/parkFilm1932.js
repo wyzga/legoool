@@ -14,6 +14,7 @@ import { t } from '../i18n.js';
 import { parkPoint } from '../scene/park1932.js';
 import { GATE, FG } from '../scene/park1932/layout.js';
 import { dressReferee, pickRefereeData } from '../scene/refereeVisual.js';
+import { ParkQueueFans } from '../scene/park1932/queueFans.js';
 
 const P = parkPoint; // makieta metres -> the game's world
 
@@ -245,6 +246,15 @@ export class ParkFilmStage1932 {
     this.group = new THREE.Group();
     this.group.name = 'ParkFilm1932';
     world.scene.add(this.group);
+    // the queue walking in at the gate: the crowd's Klocuch fans (queueFans.js), until the kickoff shot
+    this.queue = null;
+    try {
+      const kit = world.stadium?.crowd?.kit;
+      if (kit) this.queue = new ParkQueueFans(kit, this.group);
+    } catch (err) {
+      console.warn('[ParkFilm1932] the queue is unavailable:', err);
+    }
+    this._cheered = false;
     this.walk0 = (parkShotStart('walkout') ?? 16) - PARK_WALK.lead;
     this.kick0 = parkShotStart('kickoff') ?? 30;
     this.meet0 = parkShotStart('captains') ?? this.kick0;
@@ -318,8 +328,15 @@ export class ParkFilmStage1932 {
   /** Each frame of the film (t: its clock). */
   update(t, step) {
     const kick = t >= this.kick0;
-    this.park?.setQueueTime(t); // (the queue shuffles on to the gate)
-    this.park?.setCheer(t >= this.walk0 && !kick ? Math.min(1, (t - this.walk0) / 1.5) : 0); // (up for the teams)
+    this.queue?.setVisible(!kick);
+    this.queue?.update(t); // (the queue shuffles on to the gate)
+    // the stands rise for the teams coming out (and once more as they line up)
+    if (!kick && t >= this.walk0 && t < this.meet0) {
+      if (!this._cheered || t - this._cheered > 1.4) {
+        this.world.stadium?.triggerCrowdExcitement?.(1);
+        this._cheered = t;
+      }
+    }
     // the match's own figures (and its ball, referee) only from the kickoff shot; the gate shut then
     const world = this.world;
     if (this._matchShown !== kick) {
@@ -368,9 +385,10 @@ export class ParkFilmStage1932 {
       w.visual.dispose?.();
     }
     this.walkers = [];
+    this.queue?.dispose();
+    this.queue = null;
     this.group.removeFromParent();
     this.park?.setMatchMode(true);
-    this.park?.setCheer(0);
     this.world.hideMatch = false;
     if (this.world.matchGroup) this.world.matchGroup.visible = !this.world.draftMode;
   }

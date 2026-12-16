@@ -15,7 +15,9 @@ import { getClub, wislaRetroKit, CLUB_IDS } from '../src/fortress/clubs.js';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
 import { HL, HW, GOAL_HW, TC, TR } from '../src/scene/park1932/layout.js';
-import { PARK_1932, parkPoint } from '../src/scene/park1932.js';
+import { PARK_1932, parkPoint, parkSeats, createParkFanLook, parkQueuePlaces } from '../src/scene/park1932.js';
+import { crowdPlaces } from '../src/scene/park1932/crowd.js';
+import { queueWalkerAt, QUEUE_WALK } from '../src/scene/park1932/queueFans.js';
 import { PARK_FILM_1932, PARK_WALK, PARK_MEET, parkMeetPose, parkShotStart, parkWalkerAt } from '../src/game/parkFilm1932.js';
 import { MATCH_FILMS } from '../src/game/comebackFilm.js';
 import { GATE, FG, TW } from '../src/scene/park1932/layout.js';
@@ -100,11 +102,9 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
 
 // ---- the gate: open with the queue in the film, shut for the match with the queue inside
 {
-  const cr = src('scene/park1932/crowd.js');
-  ok(/bucket='queue:'/.test(cr) && /bucket='inside:'/.test(cr) && cr.includes('parent.userData.crowdQueue=groups.queue'), 'the queue and the people already in: their own meshes');
   ok(src('scene/park1932/park.js').includes('park.userData.gateDoors=gateDoors(park)'), 'the gate has leaves (gateDoors)');
   const pk = src('scene/park1932.js');
-  ok(pk.includes('u.gateDoors.visible = Boolean(on)') && pk.includes('u.crowdQueue.visible = !on') && pk.includes('u.crowdInside.visible = Boolean(on)'), 'setMatchMode: the gate shut, the queue in');
+  ok(pk.includes('u.gateDoors.visible = Boolean(on)'), 'setMatchMode: the gate shut');
   ok(pk.includes('this.setMatchMode(true);'), 'built shut (a restart, a skipped film: the match state)');
   const g = parkPoint(GATE, 0, FG);
   ok(g[0] < -40 && g[2] > 34, `the gate in the game: behind the stand's end (x ${g[0].toFixed(1)}, z ${g[2].toFixed(1)})`);
@@ -127,17 +127,40 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
   ok(src('ui/oldFilm.css').includes('body.film-on #canvas-container > canvas'), 'the picture faded and warm (the 3D view only, under the HUD)');
 }
 
-// ---- the crowd alive: sways, the queue shuffles on, up on their toes for the teams
+// ---- the crowd: the game's Klocuch fans (as Reymonta 1979) in the makieta's places
 {
-  const cr = src('scene/park1932/crowd.js');
-  ok(cr.includes("'crowdWalk'") && cr.includes('mod(uQueueT*.6,5.34)') && cr.includes('uCheer'), 'the crowd sways, the queue walks to the gate, a cheer for the teams');
-  ok(src('scene/stadium.js').includes("if (this.venue === 'park1932') this.parkGround?.update();"), 'its clock runs every frame (real time)');
-  const fm = src('game/parkFilm1932.js');
-  ok(fm.includes('this.park?.setQueueTime(t)') && fm.includes('this.park?.setCheer(0)'), 'the film drives the queue and the cheer, and calms them at the end');
-  // the queue's cycle wraps (a jump back of 3 places) only after its own shot
+  const places = crowdPlaces();
+  const by = (k) => places.filter((p) => p.pose === k).length;
+  ok(by('sit') > 300 && by('stand') > 200 && by('tree') === 10 && by('peek') === 10 && by('walk') > 30, `the makieta's places: ${['sit', 'stand', 'tree', 'peek', 'walk'].map((k) => k + ' ' + by(k)).join(', ')}`);
+  const kit = { hairKeys: ['hair0', 'hair1', 'hair2', 'hair3', 'hair4', 'hair5'], faceCount: 16 };
+  const seats = parkSeats(kit);
+  ok(seats.length === places.length - by('walk') && seats.fills.length === 0, `${seats.length} fans in the stands and round the rail (the queue walks in the film; no flat fans)`);
+  ok(seats.every((s) => s.standing === !(s.pose === 'sit' || s.pose === 'tree')), 'seated on the benches and the branches, on their feet elsewhere');
+  ok(seats.every((s) => s.scale > 0.85 && s.scale < 1.75 && Number.isFinite(s.x + s.y + s.z + s.yaw)), 'near the players in size (fan scale)');
+  const g = parkPoint(GATE, 0, FG);
+  const inside = places.filter((p) => p.group === 'inside').map((p) => parkPoint(p.x, 0, p.z));
+  ok(inside.length > 50 && inside.every(([x, , z]) => z < g[2]), `${inside.length} already in by the gate (inside the fence)`);
+  const looks = Array.from({ length: 400 }, (_, i) => createParkFanLook(((s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296))(i + 7), kit, i % 10 === 0));
+  const hats = looks.filter((l) => l.headgear === 'hat').length / looks.length;
+  ok(hats > 0.4 && looks.every((l) => !l.hasRaisedScarf && l.outfit === 6), `hats of the day (${Math.round(hats * 100)} %), coats, no scarves held up`);
+  ok(looks.filter((_, i) => i % 10 === 0).every((l) => l.headgear !== 'hat'), 'the boys in caps or bare-headed');
+  const cr = src('scene/crowd.js');
+  ok(cr.includes("return look.headgear === 'hat';") && src('scene/klocuchFan.js').includes('hat: { geometry: hatGeometry(), pivotY: 0 },'), 'the fan figure has a hat (FanKit part)');
+  const st = src('scene/stadium.js');
+  ok(st.includes('seats: parkSeats,') && st.includes('createLook: createParkFanLook,') && st.includes("next === 'park1932' && this.parkCrowd ? this.parkCrowd"), 'stadium: a StadiumCrowd of the park on the shared kit, the crowd in force there (goals reach it)');
+  ok(!src('scene/park1932/park.js').includes('spectators(park)'), "the makieta's own figures are gone");
+  // the queue walks to the gate in the film; its rows repeat only after its own shot
+  const qp = parkQueuePlaces();
+  const f = { ...qp[0], phase: 0 };
+  const a = queueWalkerAt(f, 0);
+  const b = queueWalkerAt(f, 2);
+  ok(qp.length > 30 && Math.hypot(b.x - g[0], b.z - g[2]) < Math.hypot(a.x - g[0], a.z - g[2]), `${qp.length} in the queue, walking to the gate`);
+  const wrap = QUEUE_WALK.cycle / QUEUE_WALK.speed;
   const q = parkShotStart('queue');
-  const wrap = 5.34 / 0.6;
   ok(wrap > q + PARK_FILM_1932.find((s) => s.id === 'queue').sec, `the queue's cycle wraps at ${wrap.toFixed(1)} s, after its shot`);
+  const fm = src('game/parkFilm1932.js');
+  ok(fm.includes('new ParkQueueFans(kit, this.group)') && fm.includes('this.queue?.setVisible(!kick)'), 'the film walks the queue in until the kickoff shot');
+  ok(fm.includes('this.world.stadium?.triggerCrowdExcitement?.(1)'), 'the stands rise for the teams coming out');
 }
 
 // ---- the ball of its day: brown leather (scene/ballMesh.js)

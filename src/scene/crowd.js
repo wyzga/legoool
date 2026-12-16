@@ -734,7 +734,7 @@ export class FanKit {
       if (key === 'arms') return mats.arms;
       if (key === 'neckScarf' || key === 'raisedScarf') return mats.scarf;
       if (key === 'hoodUp') return mats.hood;
-      if (key === 'beanie' || key === 'hoodDown') return mats.cloth;
+      if (key === 'beanie' || key === 'hat' || key === 'hoodDown') return mats.cloth;
       if (key.startsWith('hair') || key === 'cap') return mats.hair;
       return mats.body;
     };
@@ -768,6 +768,8 @@ export class FanKit {
         return look.headgear === 'cap';
       case 'beanie':
         return look.headgear === 'beanie';
+      case 'hat':
+        return look.headgear === 'hat'; // (1932: park1932.js createParkFanLook)
       case 'hoodUp':
         return look.headgear === 'hood';
       case 'hoodDown':
@@ -807,6 +809,7 @@ export class FanKit {
       head: (l) => l.skinHex,
       cap: (l) => l.hatHex,
       beanie: (l) => l.hatHex,
+      hat: (l) => l.hatHex,
       hoodUp: (l) => l.hoodHex,
       hoodDown: (l) => l.hoodHex,
       legsSeated: (l) => l.legHex,
@@ -1040,7 +1043,7 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
 }
 
 // Parts that ride on the (bobbing, leaning) upper body
-const BODY_KEYS = ['torso', 'head', 'cap', 'beanie', 'hoodUp', 'hoodDown', 'neckScarf'];
+const BODY_KEYS = ['torso', 'head', 'cap', 'beanie', 'hat', 'hoodUp', 'hoodDown', 'neckScarf'];
 // Standing fans: walker hips (ride with the body) + legs (instead of the seated legs)
 const STANDING_KEYS = ['hips', 'legL', 'legR'];
 

@@ -2,7 +2,7 @@
 // crowd.js. Same proportions as the players' Klocuch (klocuchFigure.js, 'standard' preset) at
 // fan scale, built from cheap chamfered blocks (44 tris each) so ~2k fans stay inside the old
 // crowd triangle budget of the previous figure. Part keys, pivots and UV conventions are the ones FanKit expects:
-//   - body parts (torso, head, hair*, cap, beanie, hoodUp, hoodDown, neckScarf, hips, legsSeated)
+//   - body parts (torso, head, hair*, cap, beanie, hat, hoodUp, hoodDown, neckScarf, hips, legsSeated)
 //     live in the seated body frame (y = 0 at the seat, standing fans are lifted by FAN_RIG.lift);
 //   - legL / legR hang from the standing hip pivot, arms + raisedScarf from the shoulder axle;
 //   - torso UVs point into one 4 x 2 torso atlas cell (front band, back band, side texel);
@@ -311,6 +311,13 @@ function beanieGeometry() {
   return finish([top, band, pom], DROP);
 }
 
+/** A hat of the 1930s (the 1932 crowd: felt hats and straw boaters, one colour): a wide flat brim, a crown. */
+function hatGeometry() {
+  const brim = at(chamferBox(HW + 0.36, 0.045, HD + 0.36, 0.05), 0, HEAD_TOP - 0.06, -0.01);
+  const top = at(chamferBox(HW + 0.05, 0.27, HD + 0.03, 0.09), 0, HEAD_TOP + 0.08, -0.01);
+  return finish([brim, top], DROP);
+}
+
 function hoodUpGeometry() {
   // shell around the head, open at the front (DoubleSide material) and at the bottom
   const g = chamferBox(HW + 0.12, D.headH + 0.14, HD + 0.1, 0.16, null, [3, 4]);
@@ -375,6 +382,7 @@ function buildParts() {
     head: { geometry: headGeometry(), pivotY: 0 },
     cap: { geometry: capGeometry(), pivotY: 0 },
     beanie: { geometry: beanieGeometry(), pivotY: 0 },
+    hat: { geometry: hatGeometry(), pivotY: 0 },
     hoodUp: { geometry: hoodUpGeometry(), pivotY: 0 },
     hoodDown: { geometry: hoodDownGeometry(), pivotY: 0 },
     neckScarf: { geometry: neckScarfGeometry(), pivotY: 0 },

@@ -12,7 +12,7 @@ import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 import { Surroundings } from './surroundings.js';
 import { TrainingGround } from './trainingGround.js';
 import { OldReymonta, oldReymontaSeats, createOldFanLook } from './oldReymonta.js';
-import { Park1932 } from './park1932.js';
+import { Park1932, parkSeats, createParkFanLook } from './park1932.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t, isEn } from '../i18n.js';
 import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
@@ -1611,6 +1611,19 @@ export class NightStadium {
       try {
         this.parkGround = new Park1932({ low: LOW_END || SOFTWARE_GPU });
         this.group.add(this.parkGround.group);
+        // its crowd: the same Klocuch fans as 1979 (the main crowd's FanKit) in the makieta's places
+        this.mainCrowd ||= this.crowd;
+        if (this.mainCrowd?.kit) {
+          const crowd = new StadiumCrowd({
+            cutawaySide: this.cutawaySide,
+            density: this.mainCrowd.density,
+            seats: parkSeats,
+            createLook: createParkFanLook,
+          });
+          crowd.initWithKit(this.group, this.mainCrowd.kit);
+          crowd.setMatchCutaway(this.matchCutawayActive);
+          this.parkCrowd = crowd;
+        }
       } catch (err) {
         console.warn('[NightStadium] park ground not built:', err);
         this.parkGround?.dispose();
@@ -1656,7 +1669,7 @@ export class NightStadium {
     this.venue = next;
     // the crowd in force: the old ground's fans there, the stadium's everywhere else
     this.mainCrowd ||= this.crowd;
-    const crowd = next === 'reymonta1979' && this.oldCrowd ? this.oldCrowd : this.mainCrowd;
+    const crowd = next === 'reymonta1979' && this.oldCrowd ? this.oldCrowd : next === 'park1932' && this.parkCrowd ? this.parkCrowd : this.mainCrowd;
     if (crowd !== this.crowd) {
       crowd.setMatchCutaway(this.matchCutawayActive);
       if (this.crowd.empty !== crowd.empty) crowd.setEmpty(this.crowd.empty);
@@ -1720,8 +1733,8 @@ export class NightStadium {
     if (this.capo?.group) this.capo.group.visible = stadium;
     // 1979 under cloud at dusk: the masts' floodlights burn by day too (dayLight.js lamp level)
     this.dayLamps = old ? 1 : 0;
-    for (const crowd of new Set([this.mainCrowd || this.crowd, this.oldCrowd].filter(Boolean))) {
-      const on = crowd === this.oldCrowd ? old : stadium;
+    for (const crowd of new Set([this.mainCrowd || this.crowd, this.oldCrowd, this.parkCrowd].filter(Boolean))) {
+      const on = crowd === this.oldCrowd ? old : crowd === this.parkCrowd ? this.venue === 'park1932' : stadium;
       if (crowd.mainGroup) crowd.mainGroup.visible = on && !crowd.empty;
       if (crowd.cutawayGroup) crowd.cutawayGroup.visible = on && !this.matchCutawayActive && !crowd.empty;
     }
@@ -2257,7 +2270,6 @@ export class NightStadium {
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
     this.elapsed += step;
     if (this.venue === 'reymonta1979') this.oldGround?.updateFlags(this.elapsed);
-    if (this.venue === 'park1932') this.parkGround?.update(); // (its crowd sways)
 
     this.ledBoards?.update(step);
 
@@ -2389,6 +2401,8 @@ export class NightStadium {
 
     this.oldCrowd?.dispose(); // (first: it shares the main crowd's kit)
     this.oldCrowd = null;
+    this.parkCrowd?.dispose();
+    this.parkCrowd = null;
     (this.mainCrowd || this.crowd).dispose();
     this.oldGround?.dispose();
     this.oldGround = null;
