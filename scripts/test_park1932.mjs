@@ -14,7 +14,11 @@ import {
 import { getClub, wislaRetroKit, CLUB_IDS } from '../src/fortress/clubs.js';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
-import { HL, HW, GOAL_HW } from '../src/scene/park1932/layout.js';
+import { HL, HW, GOAL_HW, TC, TR } from '../src/scene/park1932/layout.js';
+import { PARK_1932, parkPoint } from '../src/scene/park1932.js';
+import { PARK_FILM_1932, PARK_WALK, parkShotStart, parkWalkerAt } from '../src/game/parkFilm1932.js';
+import { MATCH_FILMS } from '../src/game/comebackFilm.js';
+import { GATE, FG } from '../src/scene/park1932/layout.js';
 import { PITCH } from '../src/game/constants.js';
 
 let failed = 0;
@@ -67,12 +71,18 @@ ok(club.squad.every((p) => ['none', 'mustache_thin'].includes(p.beard)), 'clean-
 
 // ---- the ground: the makieta in the game's dimensions
 ok(HL * 2 === PITCH.LENGTH && HW * 2 === PITCH.WIDTH && GOAL_HW === PITCH.GOAL_HALF_WIDTH, 'the makieta pitch is the game pitch (60 x 38, goal 7.6)');
+// the ground scaled up so its track goes round the game's pitch overlay (|x| 31.55, |z| 20.45) with room
+const clear = (x, z) => TR * PARK_1932.SCALE - Math.hypot(Math.max(0, x - TC * PARK_1932.SCALE), z);
+ok(clear(31.55, 20.45) > 2, `the pitch's corners clear of the track (${clear(31.55, 20.45).toFixed(2)} m)`);
+ok(clear(30, 19) > 4, `the corner flags on the grass (${clear(30, 19).toFixed(2)} m from the track)`);
+ok(PARK_1932.SCALE <= 1.2, "only a little bigger than the makieta (the fans stay near the players' size)");
 const st = src('scene/stadium.js');
 ok(/kind === 'park1932'/.test(st) && /new Park1932\(/.test(st), "stadium.setVenue('park1932') builds the park lazily");
 ok(/this\.parkGround\.group\.visible = this\.venue === 'park1932'/.test(st), 'shown only at that venue');
 ok(/rotation\.y = Math\.PI/.test(src('scene/park1932.js')), 'turned round: the grandstand across from the match camera');
 ok(!/RoundedBoxGeometry/.test(src('scene/park1932/crowd.js')), 'the crowd in plain boxes (a ninth of the triangles)');
 ok(/venue !== 'park1932'/.test(src('scene/world.js')), 'no CO2 cannons / light show in 1932');
+ok(/uBpScatter\.value = park \? 0\.75/.test(st) && /uBpScatter \* smoothstep/.test(src('scene/brickPitch.js')), 'a pitch of its day: faded, worn through in patches all over');
 
 // ---- main.js: open from the start, the rules of an old match
 const mn = src('main.js');
@@ -81,6 +91,55 @@ ok(/if \(isMatchOnly\(sc\)\) return startComebackMatch\(sc\.id\)/.test(mn), 'its
 ok(/setRetroCrt\(sc\.era === 1979\)/.test(mn), 'no old-TV picture in 1932');
 ok(/retro: retro \? sc\.era : null/.test(mn), 'the engine is told the era (no spray, no bench, no VAR / legends)');
 ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanishing spray in 1932 either');
+
+// ---- the gate: open with the queue in the film, shut for the match with the queue inside
+{
+  const cr = src('scene/park1932/crowd.js');
+  ok(/bucket='queue:'/.test(cr) && /bucket='inside:'/.test(cr) && cr.includes('parent.userData.crowdQueue=groups.queue'), 'the queue and the people already in: their own meshes');
+  ok(src('scene/park1932/park.js').includes('park.userData.gateDoors=gateDoors(park)'), 'the gate has leaves (gateDoors)');
+  const pk = src('scene/park1932.js');
+  ok(pk.includes('u.gateDoors.visible = Boolean(on)') && pk.includes('u.crowdQueue.visible = !on') && pk.includes('u.crowdInside.visible = Boolean(on)'), 'setMatchMode: the gate shut, the queue in');
+  ok(pk.includes('this.setMatchMode(true);'), 'built shut (a restart, a skipped film: the match state)');
+  const g = parkPoint(GATE, 0, FG);
+  ok(g[0] < -40 && g[2] > 34, `the gate in the game: behind the stand's end (x ${g[0].toFixed(1)}, z ${g[2].toFixed(1)})`);
+}
+
+// ---- the film before the match
+{
+  const ids = PARK_FILM_1932.map((s) => s.id);
+  ok(MATCH_FILMS.pasy32 === PARK_FILM_1932, 'the 1932 match has its film (comebackFilm.js MATCH_FILMS)');
+  ok(['park', 'queue', 'trees', 'fence', 'stand', 'walkout', 'faces', 'kickoff'].every((id, i) => ids[i] === id), `the shots: ${ids.join(', ')}`);
+  const total = PARK_FILM_1932.reduce((s, x) => s + x.sec, 0);
+  ok(total > 25 && total < 36, `${total.toFixed(1)} s (skippable)`);
+  ok(PARK_FILM_1932.every((s) => typeof s.kicker() === 'string' && typeof s.pose === 'function'), 'every shot: a caption and a camera');
+  // the walkout: every man on his spot and facing the camera before the faces shot
+  const walk0 = parkShotStart('walkout') - PARK_WALK.lead;
+  const faces0 = parkShotStart('faces');
+  let worst = 0;
+  let facing = true;
+  for (let j = 0; j < 6; j++) {
+    for (const side of [1, -1]) {
+      const plan = { from: { x: side * PARK_WALK.fileX, z: PARK_WALK.startZ + j * PARK_WALK.gap }, to: { x: side * (PARK_WALK.inner + j * PARK_WALK.spacing), z: PARK_WALK.lineZ } };
+      const st = parkWalkerAt(plan, faces0 - walk0);
+      worst = Math.max(worst, Math.hypot(st.x - plan.to.x, st.z - plan.to.z));
+      if (!st.arrived || Math.abs(Math.cos(st.yaw) + 1) > 0.02) facing = false;
+      const mid = parkWalkerAt(plan, 1.0);
+      if (!mid.moving) facing = false;
+    }
+  }
+  ok(worst < 0.01 && facing, 'both sixes trot out and stand in line facing the camera before the faces shot');
+  ok(PARK_WALK.lineZ > 5.5 && PARK_WALK.startZ > 20.45, 'out of the stand (off the pitch) to a line clear of the centre circle');
+  // the faces: the camera passes the six, the name follows (the keeper first, the captain last)
+  const faces = [8.2, 6.9, 5.6, 4.3, 3.0, 1.7].map((x, i) => ({ x, kicker: 'K', title: `n${i}` }));
+  const shot = PARK_FILM_1932.find((s) => s.id === 'faces');
+  const pose = shot.pose({ faces });
+  ok(pose.from.l[0] > 7.5 && pose.to.l[0] < 2.0, 'the pass goes from the keeper to the captain');
+  ok(shot.caption({ faces }, { x: 8.1 })[1] === 'n0' && shot.caption({ faces }, { x: 1.4 })[1] === 'n5', 'the caption: the name of the face in the middle');
+  const fm = src('game/parkFilm1932.js');
+  ok(fm.includes('world.hideMatch = !kick') && fm.includes('this.park?.setMatchMode(kick)'), "the match's figures and the shut gate only from the kickoff shot");
+  ok(src('scene/world.js').includes('this.matchGroup.visible = !this.hideMatch'), 'world.syncState lets a film hide the match');
+  ok(src('main.js').includes('comebackMatchFilm?.play(sc, config)'), 'main.js plays it with the match config (the squads)');
+}
 
 // ---- a real engine: the match plays
 {

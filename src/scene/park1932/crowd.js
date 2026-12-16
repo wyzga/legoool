@@ -1,7 +1,7 @@
 // PARK GIER TS WISŁA 1932 (scene/park1932.js): skopiowane z makiety design/park-gier/src/crowd.js.
 import * as T from 'three';
 import {random,yaw} from './bricks.js';
-import {TC,TR,TW,STAND_Z,FF,GATE,FG} from './layout.js';
+import {TC,TR,TW,STAND_Z,FF,FX,GATE,FG} from './layout.js';
 
 // The opening is cut in the same plank that the onlooker is facing.
 // Heights are the eye line above the grass, including the baseplate studs.
@@ -29,7 +29,10 @@ export function spectators(parent){
     button:new T.CylinderGeometry(.5,.5,1,12),skirt:new T.CylinderGeometry(.325,.52,1,8),
     dome:new T.SphereGeometry(.5,12,7),cap:new T.CylinderGeometry(.35,.52,1,10)
   };
+  // (bucket: the queue at the gate and the people already in by kickoff are their own meshes: scene/park1932.js
+  // setMatchMode shows one or the other)
   const batches=new Map(),up=vec(0,1,0);
+  let bucket='';
   let count=0;
   function person(x,y,z,a,scale,pose='stand',child=false){
     const sitting=pose==='sit'||pose==='tree',peek=pose==='peek',walking=pose==='walk';
@@ -42,8 +45,9 @@ export function spectators(parent){
     function piece(shape,c,u,v,w,dx,dy,dz,q){
       const offset=vec(u,v,w).multiplyScalar(scale).applyQuaternion(rot).add(base);
       const mat=new T.Matrix4().compose(offset,q?rot.clone().multiply(q):rot,vec(dx,dy,dz).multiplyScalar(scale));
-      if(!batches.has(shape))batches.set(shape,[]);
-      batches.get(shape).push([mat,c,x,y,z,scale,pose]);
+      const key=bucket+shape;
+      if(!batches.has(key))batches.set(key,[]);
+      batches.get(key).push([mat,c,x,y,z,scale,pose]);
     }
     const block=(...p)=>piece('block',...p),soft=(...p)=>piece('round',...p);
     function rod(c,A,B,w,d=w){
@@ -164,6 +168,7 @@ export function spectators(parent){
       person(u,(s===1?4.44:3.58),v,Math.atan2(-u*.46,-v),.765+s*.042,'tree',true);
     }
   }
+  bucket='queue:';
   for(let j=0;j<20;j++){
     const z=FG-22.4+1.78*j;
     if(Math.abs(z-FG)<2.1)continue;
@@ -172,13 +177,37 @@ export function spectators(parent){
       person(x,.092,z+rnd()*.4,z<FG+.4?0:-.96,.81+rnd()*.22,'walk',i===3);
     }
   }
-  for(const [shape,parts] of batches){
+  // THE MATCH (scene/park1932.js setMatchMode): the queue is in by kickoff and the gate is shut: on the rail
+  // by the gate (the stretch the path from the gate keeps clear before the match) and two rows more behind it
+  bucket='inside:';
+  for(let row=0;row<5;row++){
+    const n=81+row*3,r0=TR+TW+.97;
+    for(let i=0;i<n;i++){
+      const angle=Math.PI*(i+.33)/n,r=r0+row*1.04+rnd()*.19;
+      const x=TC+r*Math.sin(angle),z=-r*Math.cos(angle);
+      if(z>=-14.2||z< -29.4||x>FX-1.2||rnd()>.86-row*.12)continue;
+      if(climbers.some(([u,v])=>Math.hypot(x-u,z-v)<3.8))continue;
+      const kid=!row&&rnd()<.16;
+      person(x,.093,z,Math.atan2(-x,-z)+(rnd()-.5)*.51,kid?.68+rnd()*.095:.87+rnd()*.145,'stand',kid);
+    }
+  }
+  bucket='';
+  const groups={};
+  for(const name of ['queue','inside']){
+    groups[name]=new T.Group();
+    groups[name].name='Kibice • '+(name==='queue'?'kolejka do bramy':'już w środku');
+    crowd.add(groups[name]);
+  }
+  parent.userData.crowdQueue=groups.queue;
+  parent.userData.crowdInside=groups.inside;
+  for(const [key,parts] of batches){
+    const [group,shape]=key.includes(':')?key.split(':'):['',key];
     const mesh=new T.InstancedMesh(shapes[shape],new T.MeshStandardMaterial({roughness:.43}),parts.length);
     if(parent.userData.film)mesh.geometry.setAttribute('crowdPivot',new T.InstancedBufferAttribute(new Float32Array(
       parts.flatMap(([, ,x,y,z,scale,pose])=>[x,y,z,pose==='peek'?-1:scale])
     ),4));
     parts.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new T.Color(c))});
-    mesh.name='Kibice • '+shape;mesh.castShadow=mesh.receiveShadow=true;crowd.add(mesh);
+    mesh.name='Kibice • '+shape;mesh.castShadow=mesh.receiveShadow=true;(group?groups[group]:crowd).add(mesh);
   }
   crowd.userData.spectators=count;
 }

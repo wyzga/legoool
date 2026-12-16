@@ -11,7 +11,16 @@ import { parkGier } from './park1932/park.js';
 
 export const PARK_1932 = Object.freeze({
   Y: -0.03, // the makieta's turf just under the game's pitch overlay (+0.004)
+  // the whole ground a little bigger than the makieta: its track (layout.js TC 19.2, TR 22) round the game's pitch
+  // overlay with room at the corners (|x| 31.55, |z| 20.45: the corner flags on the grass, not on the cinders)
+  SCALE: 1.15,
 });
+
+/** A point of the makieta (park1932/layout.js, crowd.js: metres, the grandstand at -z) in the game's world. */
+export function parkPoint(x, y, z) {
+  const s = PARK_1932.SCALE;
+  return [-x * s, y * s + PARK_1932.Y, -z * s]; // (turned round: rotation.y = PI)
+}
 
 export class Park1932 {
   constructor({ low = false } = {}) {
@@ -19,16 +28,29 @@ export class Park1932 {
     this.group.name = 'Park1932';
     this.group.rotation.y = Math.PI; // the grandstand across from the camera
     this.group.position.y = PARK_1932.Y;
+    this.group.scale.setScalar(PARK_1932.SCALE);
     this.group.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = false;
         o.receiveShadow = false;
       }
     });
+    this.setMatchMode(true);
     this.group.updateMatrixWorld(true);
     this.group.traverse((o) => {
       o.matrixAutoUpdate = false;
     });
+  }
+
+  /**
+   * The match: the gate shut and the queue in (by the rail at the gate); off: the gate open and the queue going in
+   * (the film before the match, game/parkFilm1932.js).
+   */
+  setMatchMode(on) {
+    const u = this.group.userData;
+    if (u.gateDoors) u.gateDoors.visible = Boolean(on);
+    if (u.crowdQueue) u.crowdQueue.visible = !on;
+    if (u.crowdInside) u.crowdInside.visible = Boolean(on);
   }
 
   dispose() {

@@ -1,0 +1,307 @@
+// POWROTY NA REYMONTA, MECZ Z 1932 (comebackMode.js 'pasy32'): the film before the match on the timber ground of
+// the Park Gier TS Wisła (scene/park1932.js). The match is set up and waits under it (comebackFilm.js
+// ComebackMatchFilm, as Malmö's film before its whole match): the park from above with the gate open, the queue
+// going in, the boys up the trees, the onlookers at the knot holes of the fence, the grandstand of hats and
+// coats, both sides trotting out of the stand behind the referee, a slow pass along Wisła's six (the name under
+// each face), then the centre spot. Any key / tap / pad button skips it. At the kickoff shot the walkers go, the
+// gate is shut and the queue is in (Park1932.setMatchMode), the match's own figures come back.
+//
+// The figures here are the film's own (world.playerFactory, as the pre-match intro's walkout:
+// scene/introCinematic.js): the match's group (players, ball, referee) is hidden until the kickoff shot.
+import * as THREE from 'three';
+import { t } from '../i18n.js';
+import { parkPoint } from '../scene/park1932.js';
+import { GATE, FG } from '../scene/park1932/layout.js';
+import { dressReferee, pickRefereeData } from '../scene/refereeVisual.js';
+
+const P = parkPoint; // makieta metres -> the game's world
+
+/** The walkout: both files out of the stand behind the referee, then a line each side of him facing the camera. */
+export const PARK_WALK = Object.freeze({
+  lead: 2.0, // s before the walkout shot they set off (the end of the stand shot sees them come out)
+  speed: 3.4, // a trot, as the old films have them
+  startZ: 22.5, // just off the touchline on the stand's side (the track)
+  fileX: 1.0,
+  gap: 1.3, // between the men of a file
+  lineZ: 8, // the line (between the centre circle and the stand)
+  inner: 1.7, // the captains' distance from the referee
+  spacing: 1.3,
+  turn: 0.5, // s to face the camera once there
+});
+
+const POS_KICKER = {
+  Bramkarze: () => t('BRAMKARZ'),
+  Obrońcy: () => t('OBROŃCA'),
+  Pomocnicy: () => t('POMOCNIK'),
+  Napastnicy: () => t('NAPASTNIK'),
+};
+const cap = (s) => (s ? s[0] + s.slice(1).toLocaleLowerCase('pl') : '');
+const fullName = (p) => [p?.firstName, cap(p?.surname || '')].filter(Boolean).join(' ') || p?.display || '';
+
+/** The line from the referee outwards: the captain first, the keeper at the far end. */
+function lineOrder(squad, captainSlug) {
+  const six = squad.filter(Boolean);
+  const gk = six.find((p) => p.pos === 'Bramkarze' || p.isGK) || null;
+  const capt = six.find((p) => p !== gk && String(p.slug || '').toLowerCase() === captainSlug) || six.filter((p) => p !== gk).at(-1) || null;
+  const rest = six.filter((p) => p !== gk && p !== capt).reverse();
+  return [capt, ...rest, gk].filter(Boolean);
+}
+
+/**
+ * The shots (comebackFilm.js format: sec, kicker, title, pose(ctx) -> { from, to }; caption(ctx, look): a
+ * caption that follows the camera). Game metres; P(...) for the park's own places.
+ */
+export const PARK_FILM_1932 = Object.freeze([
+  {
+    id: 'park',
+    sec: 4.2,
+    dof: 0.15,
+    kicker: () => t('KRAKÓW · 12 CZERWCA 1932'),
+    title: () => t('Park Gier TS Wisła'),
+    // from high over the park outside the gate, a slow crane over the queue to the grandstand
+    pose: () => ({
+      from: { p: P(54, 30, -66), l: P(12, 0, -10), fov: 50 },
+      to: { p: P(42, 23, -60), l: P(6, 0, -8), fov: 46 },
+    }),
+  },
+  {
+    id: 'queue',
+    sec: 3.6,
+    dof: 0.35,
+    kicker: () => t('PRZED BRAMĄ'),
+    title: () => t('Kolejka na derby'),
+    // low beside the queue, a push towards the open gate and its sign
+    pose: () => ({
+      from: { p: P(GATE + 8.2, 2.7, FG - 19), l: P(GATE - 0.5, 2.6, FG - 1), fov: 42 },
+      to: { p: P(GATE + 7.2, 2.9, FG - 11), l: P(GATE - 0.5, 3.3, FG), fov: 40 },
+    }),
+  },
+  {
+    id: 'trees',
+    sec: 3.0,
+    dof: 0.35,
+    kicker: () => t('BEZ BILETU'),
+    title: () => t('Najlepsze miejsca są na drzewach'),
+    // from the grass by the corner, up at the boys on the branches (crowd.js climbers [40.7, 23.2])
+    pose: () => ({
+      from: { p: P(34.4, 2.5, 15.4), l: P(40.7, 4.2, 22.2), fov: 36 },
+      to: { p: P(35.6, 2.9, 16.8), l: P(40.7, 4.5, 22.2), fov: 31 },
+    }),
+  },
+  {
+    id: 'fence',
+    sec: 3.0,
+    dof: 0.4,
+    kicker: () => t('SĘK W DESCE'),
+    title: () => t('Przez płot też widać'),
+    // outside, along the plank fence: the two onlookers pressed to their knot holes (crowd.js peepers at FF)
+    pose: () => ({
+      from: { p: P(-6.8, 1.6, 34.5), l: P(-12.4, 1.3, 33.5), fov: 32 },
+      to: { p: P(-8.2, 1.5, 34.3), l: P(-12.4, 1.35, 33.5), fov: 28 },
+    }),
+  },
+  {
+    id: 'stand',
+    sec: 3.4,
+    dof: 0.3,
+    kicker: () => t('TRYBUNA · GODZ. 17:30'),
+    title: () => t('Kapelusze, płaszcze i pełne ławki'),
+    // from the pitch, a long lens along the grandstand (the two sides come out of it at the end)
+    pose: () => ({
+      from: { p: [-18, 3.2, 12], l: [-12, 5, 38], fov: 32 },
+      to: { p: [6, 3.4, 12], l: [12, 5, 38], fov: 32 },
+    }),
+  },
+  {
+    id: 'walkout',
+    sec: 5.5,
+    dof: 0.3,
+    kicker: () => t('I LIGA · 7. KOLEJKA'),
+    title: () => t('Wychodzą Wisła i Pasy'),
+    // from the pitch, the two files trotting at the camera from the stand, which backs off as they fan out
+    pose: () => ({
+      from: { p: [5, 1.4, -3], l: [0, 1.7, 16], fov: 44 },
+      to: { p: [1, 2.0, -5], l: [0, 1.4, 8], fov: 46 },
+    }),
+  },
+  {
+    id: 'faces',
+    sec: 6.6,
+    dof: 0.6,
+    kicker: () => 'WISŁA KRAKÓW',
+    title: () => '',
+    // a slow pass along Wisła's six, from the keeper to the captain (the name follows the face in the middle)
+    pose: ({ faces }) => {
+      const a = faces?.[0]?.x ?? 8;
+      const b = faces?.at(-1)?.x ?? 1.7;
+      const z = PARK_WALK.lineZ - 5.4;
+      const d = Math.sign(b - a) || -1;
+      return {
+        from: { p: [a - d * 0.6, 2.2, z], l: [a + d * 0.3, 1.6, PARK_WALK.lineZ], fov: 30 },
+        to: { p: [b + d * 0.2, 2.2, z], l: [b + d * 0.6, 1.6, PARK_WALK.lineZ], fov: 30 },
+      };
+    },
+    caption: ({ faces }, look) => {
+      let best = null;
+      for (const f of faces || []) if (!best || Math.abs(f.x - look.x) < Math.abs(best.x - look.x)) best = f;
+      return best ? [best.kicker, best.title] : null;
+    },
+  },
+  {
+    id: 'kickoff',
+    sec: 3.0,
+    dof: 0.8,
+    kicker: () => t('ŚRODEK BOISKA'),
+    title: () => t('Wtedy było 2:2. A dziś?'),
+    // low behind the ball on the centre spot (the match's own figures again), the goal Wisła attack beyond it
+    pose: ({ goal: u }) => {
+      const sx = -u.z;
+      const sz = u.x;
+      return {
+        from: { p: [-u.x * 9 + sx * 4, 2.4, -u.z * 9 + sz * 4], l: [u.x * 6, 0.8, u.z * 6], fov: 40 },
+        to: { p: [-u.x * 5.5 + sx * 1.6, 1.3, -u.z * 5.5 + sz * 1.6], l: [u.x * 4, 0.7, u.z * 4], fov: 34 },
+      };
+    },
+  },
+]);
+
+/** Start (s) of a shot of the film. */
+export function parkShotStart(id) {
+  let t0 = 0;
+  for (const s of PARK_FILM_1932) {
+    if (s.id === id) return t0;
+    t0 += s.sec;
+  }
+  return null;
+}
+
+/** Where a walker is at tw seconds after setting off (pure: the test runs it). */
+export function parkWalkerAt(w, tw, out = {}) {
+  const dx = w.to.x - w.from.x;
+  const dz = w.to.z - w.from.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  const d = Math.min(dist, Math.max(0, tw) * PARK_WALK.speed);
+  out.x = w.from.x + (dx / dist) * d;
+  out.z = w.from.z + (dz / dist) * d;
+  out.moving = tw > 0 && d < dist;
+  const walkYaw = Math.atan2(dx, dz); // ('z_forward': yaw 0 looks down +z)
+  const arrivedAt = dist / PARK_WALK.speed;
+  const k = tw <= arrivedAt ? 0 : Math.min(1, (tw - arrivedAt) / PARK_WALK.turn);
+  let turn = Math.PI - walkYaw; // to face the camera (-z)
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  out.yaw = walkYaw + turn * k * k * (3 - 2 * k);
+  out.arrived = tw >= arrivedAt;
+  return out;
+}
+
+/** The film's own scene: the park in its before-the-match state, the walkout's figures. */
+export class ParkFilmStage1932 {
+  constructor({ world, config, roster = [], captain = 'w32-reyman' }) {
+    this.world = world;
+    this.park = world.stadium?.parkGround || null;
+    this.park?.setMatchMode(false); // the gate open, the queue going in
+    this.group = new THREE.Group();
+    this.group.name = 'ParkFilm1932';
+    world.scene.add(this.group);
+    this.walk0 = (parkShotStart('walkout') ?? 16) - PARK_WALK.lead;
+    this.kick0 = parkShotStart('kickoff') ?? 30;
+    this.walkers = [];
+    this.faces = [];
+    this._st = {};
+    this._matchShown = null;
+    const factory = world.playerFactory;
+    if (!factory?.ready) return;
+    const red = Array.isArray(config?.redSquad) ? config.redSquad : [];
+    const blue = Array.isArray(config?.blueSquad) ? config.blueSquad : [];
+    const W = PARK_WALK;
+    // Wisła on the screen's left of the referee (x > 0: the match camera looks down +z), Pasy on its right
+    const sides = [
+      { team: 'red', squad: red, side: 1, order: lineOrder(red, captain) },
+      { team: 'blue', squad: blue, side: -1, order: lineOrder(blue, '') },
+    ];
+    try {
+      const ref = pickRefereeData(roster, red, blue);
+      const v = factory.createPlayerVisual({ id: 'park32_ref', team: 'red', slot: 3, isGK: false, playerData: ref });
+      dressReferee(v, ref?.refereeKit);
+      this._add(v, { from: { x: 0, z: W.startZ - 1.6 }, to: { x: 0, z: W.lineZ } });
+      for (const { team, squad, side, order } of sides) {
+        order.forEach((p, j) => {
+          const v2 = factory.createPlayerVisual({
+            id: `park32_${team}_${j}`,
+            team,
+            slot: Math.max(0, squad.indexOf(p)),
+            isGK: p.pos === 'Bramkarze' || Boolean(p.isGK),
+            playerData: p,
+          });
+          const x = side * (W.inner + j * W.spacing);
+          this._add(v2, { from: { x: side * W.fileX, z: W.startZ + j * W.gap }, to: { x, z: W.lineZ } });
+          if (team === 'red') {
+            const role = String(p.slug || '').toLowerCase() === captain ? t('KAPITAN') : (POS_KICKER[p.pos] || (() => ''))();
+            this.faces.push({ x, kicker: `WISŁA · ${role}`, title: fullName(p) });
+          }
+        });
+      }
+      this.faces.reverse(); // the pass goes from the keeper to the captain
+    } catch (err) {
+      console.warn('[ParkFilm1932] the walkout is unavailable:', err);
+    }
+  }
+
+  _add(visual, plan) {
+    visual.root.visible = false;
+    this.group.add(visual.root);
+    this.walkers.push({
+      visual,
+      plan,
+      state: { id: visual.id, pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, animState: 'idle', isControlled: false },
+    });
+  }
+
+  ctx() {
+    return { faces: this.faces };
+  }
+
+  /** Each frame of the film (t: its clock). */
+  update(t, step) {
+    const kick = t >= this.kick0;
+    // the match's own figures (and its ball, referee) only from the kickoff shot; the gate shut then
+    const world = this.world;
+    if (this._matchShown !== kick) {
+      this._matchShown = kick;
+      world.hideMatch = !kick; // (world.syncState shows the match's group unless a film hides it)
+      if (world.matchGroup) world.matchGroup.visible = kick && !world.draftMode;
+      this.park?.setMatchMode(kick);
+    }
+    const on = !kick && t >= this.walk0;
+    const tw = t - this.walk0;
+    for (const w of this.walkers) {
+      const v = w.visual;
+      v.root.visible = on;
+      if (!on) continue;
+      const st = parkWalkerAt(w.plan, tw, this._st);
+      const s = w.state;
+      s.pos.x = st.x;
+      s.pos.z = st.z;
+      s.yaw = st.yaw;
+      s.speed = st.moving ? PARK_WALK.speed : 0;
+      s.animState = st.moving ? 'run' : 'idle';
+      v.sync(s, step, { elapsed: t, yawConvention: 'z_forward' });
+      for (const key of ['controlRingGroup', 'passRingMesh', 'hintRingMesh', 'teamRingMesh', 'nametagSprite']) {
+        if (v[key]) v[key].visible = false;
+      }
+    }
+  }
+
+  dispose() {
+    for (const w of this.walkers) {
+      w.visual.root.parent?.remove(w.visual.root);
+      w.visual.dispose?.();
+    }
+    this.walkers = [];
+    this.group.removeFromParent();
+    this.park?.setMatchMode(true);
+    this.world.hideMatch = false;
+    if (this.world.matchGroup) this.world.matchGroup.visible = !this.world.draftMode;
+  }
+}
+

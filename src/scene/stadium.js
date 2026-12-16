@@ -1608,20 +1608,30 @@ export class NightStadium {
   _applyPitchLook() {
     const u = this.pitchUniforms;
     if (!u) return;
-    this._pitchGreens ||= { a: u.uBpGreenA.value.clone(), b: u.uBpGreenB.value.clone() };
+    this._pitchGreens ||= { a: u.uBpGreenA.value.clone(), b: u.uBpGreenB.value.clone(), mudA: u.uBpMudA.value.clone(), mudB: u.uBpMudB.value.clone() };
+    const park = this.venue === 'park1932';
     const old = this.venue === 'reymonta1979';
     if (old) {
       u.uBpGreenA.value.set('#56662f');
       u.uBpGreenB.value.set('#4f5f2c');
-    } else if (this.venue === 'park1932') {
-      // June 1932: the park's softer, sunburnt green (the makieta's turf, park1932/park.js)
-      u.uBpGreenA.value.set('#5f8a3c');
-      u.uBpGreenB.value.set('#587f37');
+    } else if (park) {
+      // June 1932: a pitch of its day - faded, sunburnt grass, worn through to dry earth in the goalmouths, the
+      // centre and in patches all over (uBpScatter)
+      u.uBpGreenA.value.set('#7d9450');
+      u.uBpGreenB.value.set('#768d4b');
     } else {
       u.uBpGreenA.value.copy(this._pitchGreens.a);
       u.uBpGreenB.value.copy(this._pitchGreens.b);
     }
-    u.uBpMud.value = old ? 1 : 0;
+    u.uBpMud.value = old ? 1 : park ? 0.85 : 0;
+    if (u.uBpScatter) u.uBpScatter.value = park ? 0.75 : 0;
+    if (park) {
+      u.uBpMudA.value.set('#9a8058'); // dry, sandy earth (the 1979 mud is dark and wet)
+      u.uBpMudB.value.set('#b49a6c');
+    } else {
+      u.uBpMudA.value.copy(this._pitchGreens.mudA);
+      u.uBpMudB.value.copy(this._pitchGreens.mudB);
+    }
   }
 
   _applyVenue() {

@@ -1767,8 +1767,9 @@ async function bootstrap() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       beginMatch(config);
       if (retro) world._kickoffSmoke = 'done'; // (no smoke flares along today's stand)
-      // Malmö: the comeback's opening film first, with the kickoff's captions (comebackFilm.js MATCH_FILMS)
-      if (comebackMatchFilm?.play(sc)) return;
+      // Malmö: the comeback's opening film first, with the kickoff's captions; 1932: the park's own film (the queue,
+      // the trees, the fence, the walkout, Wisła's faces: parkFilm1932.js) (comebackFilm.js MATCH_FILMS)
+      if (comebackMatchFilm?.play(sc, config)) return;
       const name = club?.short || club?.name || '';
       const toast = sc.era === 1932
         ? t('12 czerwca 1932, I liga: Wisła – Pasy. Wtedy było 2:2')
@@ -2410,7 +2411,7 @@ async function bootstrap() {
     comebackShotCam = new ComebackShotCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
     comebackChainCam = new ComebackChainCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
     comebackFilm = new ComebackFilm({ world, hud: comebackHud });
-    comebackMatchFilm = new ComebackMatchFilm({ engine, world, hud: comebackHud });
+    comebackMatchFilm = new ComebackMatchFilm({ engine, world, hud: comebackHud, roster });
     mayhemHud = new MayhemHud();
     mayhemFx = new MayhemFx(world, { getSfx: () => smoczyca?.sfx || superShot?.sfx || null });
     // the mode's sounds: the match's own samples (game/audio.js), pitched to the event
@@ -3176,7 +3177,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic };
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; } }; // (matchFilm: the comebacks' match films)
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests

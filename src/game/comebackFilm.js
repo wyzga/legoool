@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { t } from '../i18n.js';
 import { oppGoalX } from './sides.js';
 import { oldClockCentre as clockAt } from '../scene/oldReymonta.js';
+import { PARK_FILM_1932, ParkFilmStage1932 } from './parkFilm1932.js';
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -184,14 +185,23 @@ const KICKOFF_SHOTS = (films) => {
 
 export const MATCH_FILMS = Object.freeze({
   malmo: KICKOFF_SHOTS(COMEBACK_FILMS.malmo),
+  pasy32: PARK_FILM_1932, // 1932: the park, the queue, the trees, the fence, the walkout, the faces (parkFilm1932.js)
 });
 
+// A film's own scene (its figures, the venue's state while it runs): new Stage({ world, config, roster, captain }),
+// then update(t, step) each frame, ctx() into the shots' ctx, dispose() at the end
+const MATCH_FILM_STAGES = Object.freeze({ pasy32: ParkFilmStage1932 });
+
 export class ComebackMatchFilm {
-  /** engine: MatchEngine; hud: comebackHud (its film layer and captions). */
-  constructor({ engine, world, hud = null }) {
+  /** engine: MatchEngine; hud: comebackHud (its film layer and captions); roster: the referee's face. */
+  constructor({ engine, world, hud = null, roster = [] }) {
     this.engine = engine;
     this.world = world;
     this.hud = hud;
+    this.roster = roster;
+    this._stage = null;
+    this._cap = null;
+    this._dt = 1 / 60;
     this.active = false;
     this.t = 0;
     this._shots = null;
@@ -203,8 +213,8 @@ export class ComebackMatchFilm {
     this._end = 0;
   }
 
-  /** Right after beginMatch: the film for this scenario (false: it has none). */
-  play(sc) {
+  /** Right after beginMatch: the film for this scenario (false: it has none). config: the match's (its squads). */
+  play(sc, config = null) {
     const shots = MATCH_FILMS[sc?.id];
     if (!shots?.length || !this.engine || !this.world) return false;
     this._sc = sc;
@@ -219,6 +229,14 @@ export class ComebackMatchFilm {
     this.world.postfx?.setCinematic?.(1, { duration: 0 });
     document.body.classList.add('smok-cine'); // (the match HUD goes: superShot.css)
     this.hud?.showFilm?.(sc);
+    this._cap = null;
+    const Stage = MATCH_FILM_STAGES[sc.id];
+    try {
+      this._stage = Stage ? new Stage({ world: this.world, config: config || {}, roster: this.roster, captain: sc.hero }) : null;
+    } catch (err) {
+      console.warn('[ComebackMatchFilm] no scene for the film:', err);
+      this._stage = null;
+    }
     return true;
   }
 
@@ -232,7 +250,8 @@ export class ComebackMatchFilm {
     if (this.engine.paused) return 0;
     this._pollPad();
     if (!this.active) return 1;
-    this.t += Math.min(0.1, Math.max(0, dt || 0));
+    this._dt = Math.min(0.1, Math.max(0, dt || 0));
+    this.t += this._dt;
     if (this.t >= this._end) {
       this._finish();
       return 1;
@@ -252,14 +271,23 @@ export class ComebackMatchFilm {
     const k = smooth(Math.min(1, Math.max(0, (this.t - t0) / s.sec)));
     if (i !== this._shot) {
       this._shot = i;
+      this._cap = null;
       if (i > 0) this.world.postfx?.pulse?.('cut', 1);
-      this.hud?.setFilmCaption?.(s.kicker(), s.title(), i);
+      if (!s.caption) this.hud?.setFilmCaption?.(s.kicker(), s.title(), i);
     }
-    const { from: A, to: B } = s.pose(this._ctx());
+    this._stage?.update(this.t, Math.min(0.05, Math.max(0.001, this._dt)));
+    const ctx = this._ctx();
+    const { from: A, to: B } = s.pose(ctx);
     const pose = this._pose;
     pose.position.set(lerp(A.p[0], B.p[0], k), lerp(A.p[1], B.p[1], k), lerp(A.p[2], B.p[2], k));
     pose.lookAt.set(lerp(A.l[0], B.l[0], k), lerp(A.l[1], B.l[1], k), lerp(A.l[2], B.l[2], k));
     pose.fov = lerp(A.fov, B.fov, k);
+    // (a caption that follows the camera: the name of the face in the middle of the frame)
+    const c = s.caption?.(ctx, pose.lookAt);
+    if (c && c[1] !== this._cap) {
+      this._cap = c[1];
+      this.hud?.setFilmCaption?.(c[0], c[1], i);
+    }
     if (cc && cc.cinematic !== pose) cc.setCinematic(pose);
     this.world.postfx?.setFocus?.(this._focus.copy(pose.lookAt), s.dof ?? 0.8);
   }
@@ -274,7 +302,7 @@ export class ComebackMatchFilm {
     const l = Math.hypot(dx, dz) || 1;
     // (the kickoff shot: from the centre spot to their goal)
     const gl = Math.abs(gx) || 1;
-    return { hero, dir: { x: dx / l, z: dz / l }, goal: { x: gx / gl, z: 0 }, clock: clockAt() };
+    return { hero, dir: { x: dx / l, z: dz / l }, goal: { x: gx / gl, z: 0 }, clock: clockAt(), ...(this._stage?.ctx() || {}) };
   }
 
   _pollPad() {
@@ -291,6 +319,8 @@ export class ComebackMatchFilm {
     if (!this.active) return;
     this.active = false;
     this._shot = -1;
+    this._stage?.dispose(); // (1932: the gate shut, the queue in, the match's figures back)
+    this._stage = null;
     const cc = this.world.cameraController;
     if (cc?.cinematic === this._pose) cc.setCinematic(null, { glide: true });
     this.world.hideDecor = false;

@@ -439,7 +439,7 @@ export class LegoNightWorld {
     this.stadium.update(step);
 
     if (matchState && !this.draftMode) {
-      this.matchGroup.visible = true;
+      this.matchGroup.visible = !this.hideMatch; // (hideMatch: a film with its own figures, game/parkFilm1932.js)
       this.ballVisual.setVisible(true);
 
       const ballPos = matchState.ball?.pos || null;

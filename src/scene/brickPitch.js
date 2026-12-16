@@ -164,6 +164,7 @@ uniform vec3 uBpWhite;
 uniform float uBpMud;   // STARY STADION (oldReymonta.js): 0 = none .. 1 = the churned pitch of March 1979
 uniform vec3 uBpMudA;
 uniform vec3 uBpMudB;
+uniform float uBpScatter; // 1932 (park1932.js): worn bare spots all over the pitch, not only the goalmouths
 varying vec3 vBpWorld;
 
 #define BP_R 0.3        // stud radius (studs)
@@ -222,6 +223,7 @@ float bpMudMask(vec2 w) {
   float centre = 1.0 - smoothstep(3.0, 8.5, length(w));
   float spine = (1.0 - smoothstep(4.0, 11.0, az)) * 0.42;
   float m = max(max(box * 0.8, mouth), max(centre * 0.7, spine));
+  m = max(m, uBpScatter * smoothstep(0.5, 0.78, bpNoise(w * 0.42 + 3.1) * 0.7 + bpNoise(w * 1.3 + 11.7) * 0.3));
   m = m * (0.45 + 1.0 * n) + 0.28 * (n - 0.5);
   float onPitch = (1.0 - smoothstep(30.0, 31.0, ax)) * (1.0 - smoothstep(19.0, 20.0, az));
   return clamp(m, 0.0, 1.0) * onPitch;
@@ -386,6 +388,7 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
     uBpMud: { value: 0 },
     uBpMudA: { value: new THREE.Color('#5b4c3b') },
     uBpMudB: { value: new THREE.Color('#7a6850') },
+    uBpScatter: { value: 0 },
   };
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,

@@ -5,7 +5,7 @@ import * as T from 'three';
 import {Bricks,random,paint} from './bricks.js';
 import {grandstand,entrance} from './stand.js';
 import {climbers,peepers,spectators} from './crowd.js';
-import {HL,HW,PEN_D,PEN_HW,AREA_D,AREA_HW,CIRCLE,SPOT,CORNER,TC,TR,TW,
+import {HL,TC,TR,TW,
   STAND_END,TURRET_X,FX,FB,FF,FG,FC,GATE} from './layout.js';
 
 const width=160.2,depth=130.2,cz=-6,cols=267,rows=217;
@@ -35,10 +35,9 @@ function ground(parent) {
     for(let i=0;i<cols;i++) for(let j=0;j<rows;j++){
       const x=(i+.5)*.6-width/2,z=(j+.5)*.6-depth/2+cz;
       const r=track(x,z);
-      const touch=Math.abs(z)<HW && Math.abs(x)<HL;
       const wear=Math.min(Math.hypot(x,z)*.9,Math.hypot((Math.abs(x)-HL+2.4)*1,z*.9));
       const dirt=Math.sin(x*.73+z*.39)+Math.sin(z*1.35-x*.45)+Math.cos(x*.21-z*.33)+rnd()*2;
-      let c=touch?[99,136,61]:[108,136,63];
+      let c=[108,136,63];
       const dry=Math.max(0,Math.min(1,(dirt+2.7-wear*.76)*.23 + Math.max(0,dirt-2.7)*.15));
       const paved=(z<-TO+1.2&&z>FB+3.4&&Math.abs(x)<FC) || (r>TO&&z<-16.2&&z>FG-2.4&&x>FC-.6&&x<GATE+4)
         || paths(x,z)<0 || (r>TO&&r<TO+1.8);
@@ -78,19 +77,7 @@ function ground(parent) {
       g.fillStyle='#f0d7b3';g.fillRect(16*s,TR*s,.15,TW*s);
       for(let j=0;j<4;j++)g.fillRect((15-j*1.6)*s,(TR+1.2*j)*s,.1,1.2*s);
     }
-    // Linie jak na boisku w grze (src/scene/brickPitch.js): pole karne 10,5 x 19, bramkowe 4 x 10,8, koło 5,5.
-    g.strokeStyle=g.fillStyle='#fff9dc';g.lineWidth=.19;
-    g.strokeRect(-HL,-HW,2*HL,2*HW);g.fillRect(-.095,-HW,.19,2*HW);
-    g.beginPath();g.arc(0,0,CIRCLE,0,Math.PI*2);g.stroke();
-    g.beginPath();g.arc(0,0,.24,0,Math.PI*2);g.fill();
-    for(const s of [-1,1]){
-      g.strokeRect(s*HL,-PEN_HW,-s*PEN_D,2*PEN_HW);
-      g.strokeRect(s*HL,-AREA_HW,-s*AREA_D,2*AREA_HW);
-      g.beginPath();g.arc(s*SPOT,0,.21,0,Math.PI*2);g.fill();
-      for(const k of [-1,1]){
-        g.save();g.translate(s*HL,k*HW);g.scale(-s,-k);g.beginPath();g.arc(0,0,CORNER,0,Math.PI/2);g.stroke();g.restore();
-      }
-    }
+    // (no pitch markings painted here: the game's pitch has its own; scaled up, these would show double)
   });
   const grass=new T.Mesh(new T.PlaneGeometry(width,depth),new T.MeshStandardMaterial({map:turf,roughness:.82}));
   grass.rotation.x=-Math.PI/2;
@@ -205,6 +192,19 @@ function garden(parent){
   b.finish();
 }
 
+// The gate's two leaves, shut for the match (scene/park1932.js setMatchMode; the film before it has the gate open
+// and the queue going in): planks from the middle to the posts (entrance(): posts at GATE ±3.48), ledges and a
+// brace on the outside face.
+function gateDoors(parent){
+  const b=new Bricks(parent,'Wrota bramy');
+  for(const s of [-1,1]){
+    for(let k=0;k<8;k++)b.box(GATE+s*(.2+k*.39),FG,.37,.14,.06,2.62+(k%2)*.1,0x81502f,false,0,.7+b.rng()*.38);
+    for(const y of [.55,2.15])b.box(GATE+s*1.6,FG-.13,3,.1,y,.24,0x543322);
+    b.beam([GATE+s*.35,.72,FG-.14],[GATE+s*2.85,2.2,FG-.14],.2,.08,0x543322);
+  }
+  return b.finish();
+}
+
 // Boisko ma wymiary boiska z gry (layout.js), a wszystko wokół jest w skali figurek.
 export function parkGier({low=false}={}){
   const park=new T.Group();
@@ -212,5 +212,6 @@ export function parkGier({low=false}={}){
   if(low)park.userData.low=true;
   park.name='Park Gier TS Wisła 1932';
   ground(park);field(park);grandstand(park);fence(park);garden(park);spectators(park);
+  park.userData.gateDoors=gateDoors(park);
   return park;
 }
