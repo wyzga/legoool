@@ -9,8 +9,28 @@ const CENTRE = 7.8;
 const RISE = 0.34;
 const ROW = 0.88;
 const ROWS = 12;
+const COURSE = 0.36;
 const wood = 0x684433, frame = 0xa57951, dark = 0x382820, cream = 0xedd9af;
 const roof = 0x554847, edging = 0x796054;
+// Brick colours vary a little from piece to piece, as on the 1932 stand.
+const creams = [0xedd9af, 0xe6cfa1, 0xf2e1bd, 0xe1c89a];
+const boards = [0x684433, 0x5e3c2d, 0x714a37, 0x63402f];
+const frames = [0xa57951, 0x9a6e48, 0xb0845b, 0xa07450];
+const walls = [0x382820, 0x3f2d24, 0x31231c, 0x433129];
+const tiles = [0x554847, 0x625250, 0x5a4a49, 0x4f4241];
+const pick = (b, list) => list[Math.floor(b.rng() * list.length)];
+
+// Lay x0..x1 in bricks of 2.4 (four studs), the joints offset row by row.
+function run(x0, x1, row, lay) {
+  const lo = Math.min(x0, x1), hi = Math.max(x0, x1);
+  let u = lo, len = row % 2 ? 1.2 : 2.4;
+  while (u < hi - 0.01) {
+    const l = Math.min(len, hi - u);
+    lay(u + l / 2, l);
+    u += l;
+    len = 2.4;
+  }
+}
 
 // One layout for the stepped decking, bench ends, aisles and seated crowd.
 // Keep the middle open up to the directors' balcony over the passage.
@@ -42,12 +62,15 @@ export function standSeats1936(person) {
 }
 
 function terraces(b, pin) {
-  benches((side, lo, hi, y, z) => {
+  benches((side, lo, hi, y, z, r) => {
     const x = side * (hi + lo) / 2, w = hi - lo;
     b.box(x, z, w, ROW, 0, y - 0.45, dark);
-    b.box(x, z, w, ROW - 0.02, y - 0.45, 0.12, wood);
-    b.box(x, z - 0.09, w, 0.16, y - 0.33, 0.22, frame);
-    b.box(x, z, w - 0.015, 0.53, y - 0.11, 0.11, cream, false, 0, 0.84 + b.rng() * 0.14);
+    // Each bench is a row of studded plates on its own riser board.
+    run(side * lo, side * hi, r + (side > 0 ? 1 : 0), (u, l) => {
+      b.box(u, z, l - 0.02, ROW - 0.02, y - 0.45, 0.12, pick(b, boards));
+      b.box(u, z - 0.09, l - 0.025, 0.16, y - 0.33, 0.22, pick(b, frames));
+      b.box(u, z, l - 0.035, 0.53, y - 0.11, 0.11, pick(b, creams), true, 0, 0.86 + b.rng() * 0.12);
+    });
   });
   for (const s of [-1, 1]) {
     for (const x of [3.04, 13.75, 27.9]) {
@@ -62,10 +85,15 @@ function terraces(b, pin) {
     b.beam([s * 28.55, 1, FRONT + 0.3], [s * 28.55, 5, BACK], 0.14, 0.14, cream);
     for (let r = 0; r < ROWS; r += 2) b.box(s * 28.55, FRONT - ROW * r, 0.1, 0.1, RISE * r, 1.1, frame);
   }
-  // White trackside rail with a break at the players' entrance.
+  // White trackside rail with a break at the players' entrance: posts, thin pickets, three rails.
   for (const s of [-1, 1]) {
-    for (let i = 0; i <= 16; i++) b.box(s * (2.4 + i * 1.65), -28, 0.1, 0.1, 0, 0.93, cream);
-    for (const y of [0.24, 0.89]) b.box(s * 15.6, -28, 26.5, 0.12, y, 0.08, cream);
+    for (let i = 0; i <= 16; i++) {
+      const x = s * (2.4 + i * 1.65);
+      b.box(x, -28, 0.13, 0.13, 0, 0.97, cream);
+      b.box(x, -28, 0.17, 0.17, 0.97, 0.06, cream, false, 0, 0.94);
+      if (i < 16) for (const k of [1, 2]) b.box(x + s * k * 0.55, -28, 0.06, 0.06, 0.05, 0.86, cream, false, 0, 0.95);
+    }
+    for (const y of [0.24, 0.56, 0.89]) b.box(s * 15.6, -28, 26.5, 0.1, y, y > 0.8 ? 0.09 : 0.06, cream);
   }
 }
 
@@ -148,6 +176,21 @@ function arcade(b, x, span, radius, sill) {
     b.face([[a, u, z], [c, v, z], [c, v, rear], [a, u, rear]], frame);
   }
   b.box(x, z, 2 * radius + 0.14, 0.32, sill - 0.09, 0.09, frame);
+  // Brick courses on the face (below the benches' top row nothing shows): full bricks on the piers
+  // and under the sill, a joint line in the spandrels round the arch.
+  for (let k = 10; k * COURSE < top - 0.05; k++) {
+    const y0 = k * COURSE, y1 = Math.min(top, y0 + COURSE);
+    const lay = (a, c) => run(a, c, k, (u, l) => b.box(u, z + 0.025, l - 0.03, 0.05, y0 + 0.008, y1 - y0 - 0.016, pick(b, walls)));
+    if (y1 <= sill + 0.01) lay(x - span / 2, x + span / 2);
+    else if (y0 >= sill - 0.01) {
+      for (const s of [-1, 1]) if (span / 2 - radius > 0.05) lay(x + s * radius, x + s * span / 2);
+      const h = y0 - sill;
+      if (h > 0 && h < radius) {
+        const hw = Math.sqrt(radius * radius - h * h);
+        for (const s of [-1, 1]) b.box(x + s * (hw + radius) / 2, z + 0.006, radius - hw, 0.012, y0 - 0.012, 0.024, 0x261b16);
+      } else if (h >= radius) b.box(x, z + 0.006, 2 * radius, 0.012, y0 - 0.012, 0.024, 0x261b16);
+    }
+  }
 }
 
 function canopy(b, pin) {
@@ -175,26 +218,30 @@ function canopy(b, pin) {
   for (const s of [-1, 0, 1]) {
     const x = s * 18.3, w = s ? 21 : 15.6, h = s ? 8.08 : 8.96;
     const front = s ? -27.82 : -27.32;
-    const n = s ? 7 : 5;
+    const n = s ? 14 : 10;
     const slope = (h - 7.93) / (front + 40.95);
     const level = z => h + (z - front) * slope;
+    const pw = w / n, nk = Math.max(1, Math.round(pw / 0.6));
     for (let i = 0; i < n; i++) {
       const u = x - w / 2 + w * (i + 0.5) / n;
       for (let j = 0; j < 4; j++) {
         const d = (front + 40.95) / 4;
         const z = front - j * d;
-        const c = (i + j) % 2 ? roof : 0x625250;
-        b.beam([u, level(z), z], [u, level(z - d), z - d], w / n - 0.018, 0.2, c);
+        const c = pick(b, tiles);
+        b.beam([u, level(z), z], [u, level(z - d), z - d], pw - 0.018, 0.2, c);
         // Keep a sparse row along each joint on the low-detail model.
-        for (let k = -2; k <= 2; k++) {
+        for (let k = 0; k < nk; k++) {
+          const o = (k - (nk - 1) / 2) * 0.6;
           for (let r = 0; r < (b.low ? 1 : 5); r++) {
             const v = z - d / 2 + (r - 2) * 0.6;
-            if (b.low) pin(u + k * 0.6, level(v) + 0.15, v, 0.36, c, true);
-            else b.stud(u + k * 0.6, level(v) + 0.095, v, c);
+            if (b.low) pin(u + o, level(v) + 0.15, v, 0.36, c, true);
+            else b.stud(u + o, level(v) + 0.095, v, c);
           }
         }
       }
     }
+    // Battens under the boards, seen from the pitch under the dark roof.
+    for (let z = front - 1.1; z > -40.4; z -= 1.55) b.box(x, z, w - 0.3, 0.11, level(z) - 0.27, 0.13, pick(b, boards));
     b.box(x, front, w, 0.21, 7.8, 0.39, edging);
     if (s) {
       for (let i = 0; i < 7; i++) {

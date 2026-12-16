@@ -9,7 +9,7 @@ import { CLUB_IDS, getClub, wislaRetroKit } from '../src/fortress/clubs.js';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
 import { MATCH_FILMS } from '../src/game/comebackFilm.js';
-import { parkShotStart, ParkFilmStage1932 } from '../src/game/parkFilm1932.js';
+import { parkShotStart, parkMeetPose, lineOrder, ParkFilmStage1932 } from '../src/game/parkFilm1932.js';
 import { eraOfVenue, isParkVenue, showsCards } from '../src/game/retroEra.js';
 import { crowdPlaces, climbers } from '../src/scene/park1932/crowd.js';
 import { TC, TR, TW, FX, FF, GATE } from '../src/scene/park1932/layout.js';
@@ -62,7 +62,7 @@ assert.doesNotMatch(shots.map(s => s.kicker() + s.title()).join(' '), /1932|derb
 
 // Stub only the painting API. Build the actual park, switch seasons and probe the
 // physical openings from the pitch with rays rather than relying on mesh names.
-const ctx = new Proxy({}, { get: (_, k) => k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => {} });
+const ctx = new Proxy({}, { get: (_, k) => /^create(Radial|Linear)Gradient$/.test(k) ? () => ({ addColorStop() {} }) : () => {} });
 globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
 globalThis.Path2D = class {};
 const park = new Park1932({ venue: sc.venue, low: true });
@@ -114,7 +114,14 @@ const world = {
   scene: new THREE.Scene(), stadium: { parkGround: park }, matchGroup: new THREE.Group(),
   playerFactory: {
     ready: true,
-    createPlayerVisual: ({ id }) => ({ id, root: new THREE.Group(), ownedMaterials: [], sync() {} }),
+    createPlayerVisual: ({ id, isGK }) => {
+      const root = new THREE.Group();
+      const nodes = {};
+      for (const k of ['torso', 'head', 'armL', 'armR', 'elbowL', 'elbowR', 'handL', 'handR']) root.add(nodes[k] = new THREE.Object3D());
+      nodes.handL.position.set(0.2, 1.2, 0.2);
+      nodes.handR.position.set(-0.2, 1.2, 0.2);
+      return { id, isGK, root, nodes, ownedMaterials: [], sync(s) { root.position.set(s.pos.x, 0, s.pos.z); } };
+    },
   },
 };
 const config = { redSquad: red, blueSquad: blues.squad };
@@ -128,9 +135,32 @@ assert.ok(world.hideMatch && !park.group.userData.gateDoors.visible);
 assert.ok(stage.walkers.every(w => !w.visual.root.visible));
 stage.update(stage.walk0 + 0.1, 1 / 60);
 assert.ok(stage.walkers.every(w => w.visual.root.visible && Math.abs(w.state.pos.x) <= 1 && w.state.pos.z > 32));
+// the Blues come out behind their captain with the leather ball, the keeper (all in black) right behind him
+const bluesGk = blues.squad.find(p => p.isGK);
+assert.equal(bluesGk.kit.jersey, '#1D1C21');
+assert.deepEqual(lineOrder(blues.squad, '', true).slice(0, 2).map(p => Boolean(p.isGK)), [false, true]);
+assert.equal(lineOrder(red, sc.captain).at(-1).isGK, true); // (Wisła: the keeper last, as in 1932)
+const blueWalk = stage.walkers.filter(w => w.visual.id.startsWith('park32_blue_'));
+assert.ok(!blueWalk[0].visual.isGK && blueWalk[1].visual.isGK);
+assert.equal(stage.carrier, blueWalk[0]);
+assert.ok(stage.ball.visible && stage.ball.parent === stage.group);
+assert.ok(blueWalk[0].carry && blueWalk[0].visual.poseOverride === blueWalk[0].poseFn);
+const bp = stage.ball.position, cp = blueWalk[0].state.pos;
+assert.ok(Math.hypot(bp.x - cp.x, bp.z - cp.z) < 1 && bp.y > 0.5 && bp.y < 1.4, "the ball in the captain's hands");
 stage.update(parkShotStart('faces', shots), 1 / 60);
 assert.ok(stage.walkers.every(w => w.state.speed === 0 && w.state.pos.z === 8));
+// the toss: nobody bows (the Blues did not bow to Wisła), all three look down; the ball on the centre spot
+assert.equal(stage.bow, false);
+stage.update(stage.meet0 + 2, 1 / 60);
+for (const w of stage.walkers.filter(x => x.meet)) assert.ok(w.pose.lean < 0.15 && w.pose.nod > 0.3 && w.pose.look === 0);
+assert.ok(!stage.carrier.carry && stage.ball.visible && Math.hypot(stage.ball.position.x, stage.ball.position.z) < 0.5);
+for (const c of [0, 1, 2, 3, 4]) for (const role of ['blue', 'red', 'ref']) assert.ok(parkMeetPose(role, c, false).lean < 0.15);
+assert.ok(parkMeetPose('blue', 2.6).lean > 0.7); // (1932: Pasy's captain still bows to Reyman)
+stage.update(stage.kick0 + 0.1, 1 / 60);
+assert.ok(!stage.ball.visible);
+const walkBall = stage.ball;
 stage.dispose();
+assert.ok(!walkBall.parent && stage.ball === null);
 assert.ok(!world.hideMatch && park.group.userData.gateDoors.visible);
 const full = grandstand1936(new THREE.Group());
 assert.ok(full.children.some(c => c.isInstancedMesh && c.count >= 1900));

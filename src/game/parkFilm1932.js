@@ -3,15 +3,17 @@
 // ComebackMatchFilm, as Malmö's film before its whole match): the park from above with the gate open, the queue
 // going in, the boys up the trees, the onlookers at the knot holes of the fence, the grandstand of hats and
 // coats, both sides trotting out of the stand behind the referee, a slow pass along Wisła's six (the name under
-// each face), the captains with the referee on the centre spot (Pasy's captain bows to Reyman), then the centre
-// spot. Any key / tap / pad button skips it. At the kickoff shot the walkers go, the
+// each face), the captains with the referee on the centre spot (Pasy's captain bows to Reyman; in 1936 nobody
+// bows, all three look down at the toss), then the centre spot. 1936: the Blues' captain leads his side out
+// with the leather ball in his hands, his keeper behind him; the ball lies on the centre spot at the toss. Any key / tap / pad button skips it. At the kickoff shot the walkers go, the
 // gate is shut and the queue is in (Park1932.setMatchMode), the match's own figures come back.
 //
 // The figures here are the film's own (world.playerFactory, as the pre-match intro's walkout:
 // scene/introCinematic.js): the match's group (players, ball, referee) is hidden until the kickoff shot.
 import * as THREE from 'three';
+import { createLeatherBall } from '../scene/ballMesh.js';
 import { t } from '../i18n.js';
-import { parkPoint } from '../scene/park1932.js';
+import { parkPoint, PARK_1932, PARK_FAN_SCALE } from '../scene/park1932.js';
 import { GATE, FG } from '../scene/park1932/layout.js';
 import { dressReferee, pickRefereeData } from '../scene/refereeVisual.js';
 import { ParkQueueFans } from '../scene/park1932/queueFans.js';
@@ -39,6 +41,9 @@ export const PARK_MEET = Object.freeze({
   red: { x: -1.3, z: 0, yaw: Math.atan2(1, -0.3) }, // Reyman
 });
 
+const _hand1 = new THREE.Vector3();
+const _hand2 = new THREE.Vector3();
+
 const ease = (x) => {
   const k = Math.min(1, Math.max(0, x));
   return k * k * (3 - 2 * k);
@@ -47,9 +52,14 @@ const ease = (x) => {
 /**
  * The bow (pure: the test runs it). c: s into the captains' shot. lean: the body forward from the waist, nod: the
  * head down, look: the head turned (+ = to the figure's left). Pasy's captain bows low and holds it, Reyman nods
- * back, the referee looks from the bow to Reyman.
+ * back, the referee looks from the bow to Reyman. bow false (1936: the Blues did not bow to Wisła): no bow,
+ * the two captains and the referee look down at the toss and stay so.
  */
-export function parkMeetPose(role, c) {
+export function parkMeetPose(role, c, bow = true) {
+  if (!bow) {
+    const d = ease((c - 0.3) / 0.7);
+    return role === 'ref' ? { lean: 0.06 * d, nod: 0.36 * d, look: 0 } : { lean: 0.1 * d, nod: 0.42 * d, look: 0 };
+  }
   if (role === 'blue') {
     const b = ease((c - 1.0) / 1.4) - ease((c - 3.5) / 1.2);
     return { lean: 0.8 * b, nod: 0.22 * b, look: 0 };
@@ -70,13 +80,16 @@ const POS_KICKER = {
 const cap = (s) => (s ? s[0] + s.slice(1).toLocaleLowerCase('pl') : '');
 const fullName = (p) => [p?.firstName, cap(p?.surname || '')].filter(Boolean).join(' ') || p?.display || '';
 
-/** The line from the referee outwards: the captain first, the keeper at the far end. */
-function lineOrder(squad, captainSlug) {
+/**
+ * The line from the referee outwards: the captain first, the keeper at the far end (keeperSecond, the Blues
+ * of 1936: the keeper right behind the captain, as they came out).
+ */
+export function lineOrder(squad, captainSlug, keeperSecond = false) {
   const six = squad.filter(Boolean);
   const gk = six.find((p) => p.pos === 'Bramkarze' || p.isGK) || null;
   const capt = six.find((p) => p !== gk && String(p.slug || '').toLowerCase() === captainSlug) || six.filter((p) => p !== gk).at(-1) || null;
   const rest = six.filter((p) => p !== gk && p !== capt).reverse();
-  return [capt, ...rest, gk].filter(Boolean);
+  return (keeperSecond ? [capt, gk, ...rest] : [capt, ...rest, gk]).filter(Boolean);
 }
 
 /**
@@ -271,9 +284,11 @@ export const PARK_FILM_1936 = Object.freeze([
     // Let the printed dates above the entrance speak for themselves.
     kicker: () => '',
     title: () => '',
+    // Low and wide, as in the photograph of the teams coming out: the dates over the entrance, the people
+    // either side of the way out; the camera backs off ahead of the players.
     pose: () => ({
-      from: { p: [0.8, 1.3, 22], l: [0, 2.85, 38], fov: 24 },
-      to: { p: [-1, 1.5, 9], l: [0, 2.3, 31], fov: 32 },
+      from: { p: [0.5, 1.45, 24.2], l: [0, 2.75, 37], fov: 44 },
+      to: { p: [-0.6, 1.55, 12], l: [0, 2.2, 31], fov: 40 },
     }),
   },
   {
@@ -332,6 +347,30 @@ export function parkWalkerAt(w, tw, out = {}) {
   return out;
 }
 
+/**
+ * 1936: the people either side of the players' way out of the tunnel (pure: the test runs it). Two ranks a
+ * side on the cinders between the rail and the pitch, opening out towards the pitch, turned to the way out
+ * and a little towards the camera.
+ */
+export function parkCorridorPlaces() {
+  const out = [];
+  const y = PARK_1932.Y + 0.092 * PARK_1932.SCALE;
+  let s = 1936;
+  const rand = () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296;
+  for (const side of [1, -1]) {
+    for (let i = 0; i < 6; i++) {
+      const z0 = 31.0 - i * 1.15;
+      const x0 = 3.0 + (31.0 - z0) * 0.32;
+      for (let rank = 0; rank < 2; rank++) {
+        const x = side * (x0 + rank * 0.95 + (rand() - 0.5) * 0.25);
+        const z = z0 + rank * 0.45 + (rand() - 0.5) * 0.3;
+        out.push({ x, y, z, yaw: Math.atan2(-side, -0.35 - rand() * 0.3), scale: PARK_FAN_SCALE * (0.92 + rand() * 0.1), child: false });
+      }
+    }
+  }
+  return out;
+}
+
 /** The film's own scene: the park in its before-the-match state, the walkout's figures. */
 export class ParkFilmStage1932 {
   constructor({ world, config, roster = [], captain = 'w32-reyman', shots = PARK_FILM_1932 }) {
@@ -351,10 +390,34 @@ export class ParkFilmStage1932 {
     }
     this._cheered = false;
     const tunnel = parkShotStart('tunnel', shots);
+    this.y1936 = tunnel !== null; // (only the 1936 film has the tunnel shot)
+    this.bow = !this.y1936;
+    // 1936: the leather match ball, in the Blues' captain's hands on the way out, on the centre spot at the toss
+    this.ball = null;
+    if (this.y1936) {
+      try {
+        this.ball = createLeatherBall();
+        this.ball.name = 'Park1936WalkoutBall';
+        this.ball.rotation.set(0.4, 1.1, 0.2);
+        this.ball.visible = false;
+        this.group.add(this.ball);
+      } catch (err) {
+        console.warn('[ParkFilm1932] the walkout ball is unavailable:', err);
+      }
+    }
+    // 1936 (its film has the tunnel shot): people stand either side of the way out
+    this.corridor = null;
+    try {
+      const kit = world.stadium?.crowd?.kit;
+      if (kit && tunnel !== null) this.corridor = new ParkQueueFans(kit, this.group, { places: parkCorridorPlaces(), walk: false, name: 'Park1936Corridor', seed: 1936 });
+    } catch (err) {
+      console.warn('[ParkFilm1932] the people at the tunnel are unavailable:', err);
+    }
     this.walk0 = tunnel ?? parkShotStart('walkout', shots) - PARK_WALK.lead;
     this.kick0 = parkShotStart('kickoff', shots);
     this.meet0 = parkShotStart('captains', shots);
     this.walkers = [];
+    this.carrier = null; // (1936: the walker with the ball)
     this.faces = [];
     this._st = {};
     this._matchShown = null;
@@ -368,7 +431,7 @@ export class ParkFilmStage1932 {
     // Wisła on the screen's left of the referee (x > 0: the match camera looks down +z), Pasy on its right
     const sides = [
       { team: 'red', squad: red, side: 1, order: lineOrder(red, captain) },
-      { team: 'blue', squad: blue, side: -1, order: lineOrder(blue, '') },
+      { team: 'blue', squad: blue, side: -1, order: lineOrder(blue, '', this.y1936) },
     ];
     try {
       const ref = pickRefereeData(roster, red, blue);
@@ -385,7 +448,8 @@ export class ParkFilmStage1932 {
             playerData: p,
           });
           const x = side * (W.inner + j * W.spacing);
-          this._add(v2, { ...route, from: { x: side * W.fileX, z: startZ + j * W.gap }, to: { x, z: W.lineZ } }, j === 0 ? team : null);
+          const w2 = this._add(v2, { ...route, from: { x: side * W.fileX, z: startZ + j * W.gap }, to: { x, z: W.lineZ } }, j === 0 ? team : null);
+          if (this.ball && team === 'blue' && j === 0) this.carrier = w2;
           if (team === 'red') {
             const role = String(p.slug || '').toLowerCase() === captain ? t('KAPITAN') : (POS_KICKER[p.pos] || (() => ''))();
             this.faces.push({ x, kicker: `WISŁA · ${role}`, title: fullName(p) });
@@ -410,13 +474,47 @@ export class ParkFilmStage1932 {
     };
     // (playerMesh.js poseOverride: runs after the idle pose of the frame)
     w.poseFn = (v) => {
+      const n = v.nodes;
       const p = w.pose;
-      if (!p || !v.nodes?.torso) return;
-      v.nodes.torso.rotation.x = p.lean;
-      v.nodes.head.rotation.x = p.nod;
-      v.nodes.head.rotation.y += p.look;
+      if (p && n?.torso) {
+        n.torso.rotation.x = p.lean;
+        n.head.rotation.x = p.nod;
+        n.head.rotation.y += p.look;
+      }
+      if (w.carry && n?.armL && n.armR) {
+        // both hands under the ball in front of the belly, the elbows bent
+        n.armL.rotation.x = n.armR.rotation.x = -0.55;
+        n.armL.rotation.z = -0.18;
+        n.armR.rotation.z = 0.18;
+        if (n.elbowL && n.elbowR) n.elbowL.rotation.x = n.elbowR.rotation.x = -0.55;
+      }
     };
     this.walkers.push(w);
+    return w;
+  }
+
+  /** 1936: the ball between the carrier's hands (on the way out), on the centre spot (at the toss). */
+  _placeBall(on, meet) {
+    const ball = this.ball;
+    if (!ball) return;
+    const w = this.carrier;
+    ball.visible = on && Boolean(w);
+    if (!ball.visible) return;
+    if (meet) {
+      ball.position.set(0, 0.44, 0.2);
+      return;
+    }
+    const n = w.visual.nodes;
+    if (!n?.handL || !n.handR) {
+      ball.visible = false;
+      return;
+    }
+    w.visual.root.updateMatrixWorld(true);
+    const a = n.handL.getWorldPosition(_hand1);
+    a.add(n.handR.getWorldPosition(_hand2)).multiplyScalar(0.5);
+    this.group.worldToLocal(a);
+    const y = w.state.yaw;
+    ball.position.set(a.x + Math.sin(y) * 0.36, a.y - 0.2, a.z + Math.cos(y) * 0.36);
   }
 
   ctx() {
@@ -428,6 +526,8 @@ export class ParkFilmStage1932 {
     const kick = t >= this.kick0;
     this.queue?.setVisible(!kick);
     this.queue?.update(t); // (the queue shuffles on to the gate)
+    this.corridor?.setVisible(!kick);
+    this.corridor?.update(t);
     // the stands rise for the teams coming out (and once more as they line up)
     if (!kick && t >= this.walk0 && t < this.meet0) {
       if (!this._cheered || t - this._cheered > 1.4) {
@@ -458,7 +558,8 @@ export class ParkFilmStage1932 {
         s.yaw = m.yaw;
         s.speed = 0;
         s.animState = 'idle';
-        w.pose = parkMeetPose(w.meet, t - this.meet0);
+        w.pose = parkMeetPose(w.meet, t - this.meet0, this.bow);
+        w.carry = false;
         v.poseOverride = w.poseFn;
       } else {
         const st = parkWalkerAt(w.plan, tw, this._st);
@@ -467,13 +568,17 @@ export class ParkFilmStage1932 {
         s.yaw = st.yaw;
         s.speed = st.moving ? w.plan.speed ?? PARK_WALK.speed : 0;
         s.animState = st.moving ? 'run' : 'idle';
-        if (v.poseOverride === w.poseFn) v.poseOverride = null;
+        w.pose = null;
+        w.carry = w === this.carrier;
+        if (w.carry) v.poseOverride = w.poseFn;
+        else if (v.poseOverride === w.poseFn) v.poseOverride = null;
       }
       v.sync(s, step, { elapsed: t, yawConvention: 'z_forward' });
       for (const key of ['controlRingGroup', 'passRingMesh', 'hintRingMesh', 'teamRingMesh', 'nametagSprite']) {
         if (v[key]) v[key].visible = false;
       }
     }
+    this._placeBall(on, meet);
   }
 
   dispose() {
@@ -483,8 +588,20 @@ export class ParkFilmStage1932 {
       w.visual.dispose?.();
     }
     this.walkers = [];
+    this.carrier = null;
+    if (this.ball) {
+      this.ball.removeFromParent();
+      this.ball.geometry.dispose();
+      for (const m of this.ball.material) {
+        m.map?.dispose();
+        m.dispose();
+      }
+      this.ball = null;
+    }
     this.queue?.dispose();
     this.queue = null;
+    this.corridor?.dispose();
+    this.corridor = null;
     this.group.removeFromParent();
     this.park?.setMatchMode(true);
     this.world.hideMatch = false;

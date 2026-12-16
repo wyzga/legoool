@@ -290,7 +290,8 @@ function leatherFace(vertical, lace, seed) {
   return tex;
 }
 
-function createLeatherBall() {
+/** The 1932 / 1936 leather ball (also the 1936 film's walkout ball: game/parkFilm1932.js). */
+export function createLeatherBall() {
   const geo = new THREE.BoxGeometry(1, 1, 1, 10, 10, 10);
   const p = geo.attributes.position;
   const v = new THREE.Vector3();

@@ -32,23 +32,28 @@ export function queueWalkerAt(f, t, out = {}) {
 }
 
 export class ParkQueueFans {
-  constructor(kit, parent) {
+  /**
+   * places: { x, y, z, yaw, scale, child } in the game's world (default: the queue at the gate); walk: false
+   * keeps them standing where they are (1936: the people either side of the players' way out of the tunnel).
+   */
+  constructor(kit, parent, { places = null, walk = true, name = 'Park1932QueueFans', seed = 1932 } = {}) {
     this.kit = kit;
+    this.walk = walk;
     this.group = new THREE.Group();
-    this.group.name = 'Park1932QueueFans';
+    this.group.name = name;
     this.owned = [];
     this.meshes = {};
     this._obj = new THREE.Object3D();
     this._p = {};
-    const rand = rng(1932);
+    const rand = rng(seed);
     const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
-    this.fans = parkQueuePlaces().map((p) => ({ ...p, phase: rand() * Math.PI * 2, look: createParkFanLook(rand, lookOpts, p.child) }));
+    this.fans = (places || parkQueuePlaces()).map((p) => ({ ...p, phase: rand() * Math.PI * 2, look: createParkFanLook(rand, lookOpts, p.child) }));
     const looks = this.fans.map((f) => f.look);
     const keys = ['legL', 'legR', 'hips', 'torso', 'arms', 'head', ...kit.hairKeys, 'cap', 'beanie', 'hat', 'hoodUp', 'hoodDown', 'neckScarf'];
     for (const key of keys) {
       const indices = [];
       for (let i = 0; i < looks.length; i++) if (kit.hasPart(looks[i], key)) indices.push(i);
-      const im = kit.makeMesh(key, indices.map((i) => looks[i]), `Park1932QueueFans_${key}`);
+      const im = kit.makeMesh(key, indices.map((i) => looks[i]), `${name}_${key}`);
       if (!im) continue;
       this.group.add(im);
       this.owned.push(im, im.geometry);
@@ -72,7 +77,12 @@ export class ParkQueueFans {
       const { mesh, indices, pivot } = this.meshes[key];
       for (let k = 0; k < indices.length; k++) {
         const f = this.fans[indices[k]];
-        queueWalkerAt(f, t, p);
+        if (this.walk) queueWalkerAt(f, t, p);
+        else {
+          p.x = f.x;
+          p.z = f.z;
+          p.stride = 0;
+        }
         const sc = f.scale;
         const sw = Math.sin(p.stride);
         const bob = Math.abs(Math.cos(p.stride)) * 0.04 * sc;
