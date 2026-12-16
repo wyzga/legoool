@@ -3347,8 +3347,9 @@ async function bootstrap() {
         const view = state.stoppageSec || viewClock != null ? { ...state, stoppageSec: 0, ...(viewClock != null ? { clockSec: viewClock } : {}) } : state;
         world.syncState(view, dt);
         setPieceHud?.update(state, fxDt);
+        // (1979: no red pulsing tension frame, heartbeat or zoom over the old-TV picture)
         closingTension?.update(state, dt, {
-          hold: Boolean(paused || comeback.state !== 'play' || comebackPendingResult || celebrations?.getStatus?.()?.active),
+          hold: Boolean(paused || comeback.state !== 'play' || comebackPendingResult || celebrations?.getStatus?.()?.active || comeback.scenario?.era === 1979),
         });
         matchHud.update(state);
         // (the lob's scripted heel pass and QTE: no play cues, the QTE panel says it all)
