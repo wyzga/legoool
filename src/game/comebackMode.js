@@ -272,7 +272,7 @@ export const WISLA_1932 = Object.freeze([
   P32('w32-oleksik', 'Obrońcy', 3, 'Eugeniusz', 'Oleksik', { hairStyle: 'parted_wavy', hairHex: '#241710', browHex: '#1b110b', beard: 'mustache_thin', beardHex: '#1f140d' }, { pac: 68, sho: 54, pas: 64, def: 81, gk: 60 }),
   P32('w32-kotlarczyk', 'Pomocnicy', 5, 'Józef', 'Kotlarczyk', { hairStyle: 'side_part_swept', hairHex: '#362216', browHex: '#2a190f' }, { pac: 74, sho: 68, pas: 82, def: 74, gk: 60 }),
   P32('w32-balcer', 'Pomocnicy', 11, 'Mieczysław', 'Balcer', { hairStyle: 'short_side_slick', hairHex: '#664B34', browHex: '#4f3a28' }, { pac: 80, sho: 76, pas: 76, def: 62, gk: 60 }),
-  P32('w32-reyman', 'Napastnicy', 9, 'Henryk', 'Reyman', { hairStyle: 'side_part_swept', hairHex: '#241710', browHex: '#1b110b' }, { pac: 99, sho: 99, pas: 99, def: 99, gk: 60 }, { legend: true }), // LEGENDA: the best at everything (traits.js LEGEND_TUNING)
+  P32('w32-reyman', 'Napastnicy', 9, 'Henryk', 'Reyman', { hairStyle: 'side_part_swept', hairHex: '#241710', browHex: '#1b110b' }, { pac: 99, sho: 99, pas: 99, def: 99, gk: 60 }, { legendary: true }), // LEGENDA: the best at everything (traits.js LEGEND_TUNING)
 ]);
 
 /**

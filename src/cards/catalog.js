@@ -10,6 +10,7 @@
 //            Wrocław (Śląsk): the goals on the real cards, so the right rival is the condition (Twierdza or a
 //            POWRÓT NA REYMONTA)
 //   silver   S1 Kazimierz Kmiecik: a goal by the LEGENDA (his atomic strike or his RAJD LEGENDY)
+//            S2 Henryk Reyman: a goal by Reyman himself (the 1932 match of POWROTY NA REYMONTA, comebackMode.js)
 //            S8 Jakub Błaszczykowski: a goal by the shooter turned into Kuba (scene/legendLook.js, star 'kuba'); his card
 //            is S8 of the set's Legends (wislacards card/tools/render.mjs)
 import { t } from '../i18n.js';
@@ -59,6 +60,7 @@ export const CARDS = Object.freeze([
   Object.freeze({ id: 'golden-marc-carbo', slug: 'carbo', no: 'G3', first: 'Marc', last: 'Carbó', pos: 'mid', rarity: 'golden', club: 'pasiaki' }),
   Object.freeze({ id: 'golden-alan-uryga', slug: 'uryga', no: 'G4', first: 'Alan', last: 'Uryga', pos: 'def', rarity: 'golden', club: 'krasnale' }),
   Object.freeze({ id: 'silver-kazimierz-kmiecik', slug: null, no: 'S1', first: 'Kazimierz', last: 'Kmiecik', pos: 'fwd', rarity: 'silver', club: null, legend: true }),
+  Object.freeze({ id: 'silver-henryk-reyman', slug: 'w32-reyman', no: 'S2', first: 'Henryk', last: 'Reyman', pos: 'fwd', rarity: 'silver', club: null }),
   Object.freeze({ id: 'silver-jakub-blaszczykowski', slug: null, no: 'S8', first: 'Jakub', last: 'Błaszczykowski', pos: 'mid', rarity: 'silver', club: null, star: 'kuba' }),
 ]);
 
@@ -67,6 +69,7 @@ export const CARD_BY_ID = new Map(CARDS.map((c) => [c.id, c]));
 /** What earns the card, for its empty slot in the album (the name stands above it). */
 export function cardRule(card) {
   if (card.star === 'kuba') return t('Gol Kuby Błaszczykowskiego');
+  if (card.id === 'silver-henryk-reyman') return t('Gol Reymanem w meczu z 1932');
   if (card.rarity === 'silver') return t('Gol LEGENDY: strzał albo rajd');
   if (card.rarity === 'golden') return t('Gol z rywalem: {club}', { club: CLUB_NAME[card.club] || card.club });
   if (card.pos === 'gk') return t('Gol głową po SMOCZYCY');
@@ -98,6 +101,7 @@ export function cardsForGoal(goal, ctx = {}) {
   const out = [];
   const slug = String(p?.slug || '').toLowerCase();
   if (!slug) return out;
+  // (the silver cards of real men: Reyman's goal in 1932 is his card, whoever the rival)
   for (const card of CARDS) {
     if (card.slug !== slug) continue;
     if (card.rarity === 'base') {
@@ -105,6 +109,8 @@ export function cardsForGoal(goal, ctx = {}) {
       if (card.pos === 'gk' && !ctx.smoczyca) continue;
       out.push(card);
     } else if (card.rarity === 'golden' && ctx.clubId && ctx.clubId === card.club) {
+      out.push(card);
+    } else if (card.rarity === 'silver') {
       out.push(card);
     }
   }

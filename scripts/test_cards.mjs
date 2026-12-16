@@ -27,10 +27,10 @@ const roster = JSON.parse(readFileSync(new URL('../public/assets/roster.json', i
 const bySlug = new Map(roster.map((p) => [p.slug, p]));
 
 // ---- the set: every man of the game's squad has his card and its pictures ----
-ok(CARDS.length === 33, `33 cards (28 + G2-G4 + S1 + S8), got ${CARDS.length}`);
+ok(CARDS.length === 34, `34 cards (28 + G2-G4 + S1 + S2 + S8), got ${CARDS.length}`);
 for (const p of roster) ok(CARDS.some((c) => c.rarity === 'base' && c.slug === p.slug), `a base card for ${p.slug}`);
 for (const c of CARDS) {
-  if (c.slug) ok(bySlug.has(c.slug), `${c.id}: roster slug ${c.slug}`);
+  if (c.slug) ok(bySlug.has(c.slug) || c.slug.startsWith('w32-'), `${c.id}: roster slug ${c.slug}`); // (w32-: the 1932 six, comebackMode.js)
   if (c.rarity === 'base') ok((c.pos === 'gk') === Boolean(bySlug.get(c.slug)?.isGK), `${c.id}: keeper flag matches the roster`);
   for (const ext of ['webp', 'mask.webp', 'thumb.webp']) {
     ok(existsSync(new URL(`../public/assets/wislacards/cards/${c.id}.${ext}`, import.meta.url)), `${c.id}.${ext} is there`);
@@ -73,6 +73,13 @@ ok(ids(cardsForGoal({ team: 'red', player: { ...bySlug.get('duda'), legend: true
 const kuba = { ...bySlug.get('duda'), surname: 'BŁASZCZYKOWSKI', star: 'kuba', legend: false };
 ok(ids(cardsForGoal({ team: 'red', player: kuba }, { clubId: 'medaliki' })) === 'silver-jakub-blaszczykowski', "Kuba's goal (as Duda v Medaliki): S8 only");
 ok(ids(cardsForGoal({ team: 'blue', player: kuba })) === '', "Kuba for the other side: nothing");
+// Henryk Reyman (the 1932 match, comebackMode.js WISLA_1932): S2 for his own goal, never S1 (he is legendary, not
+// the Kmiecik look), nothing for the other side
+const { WISLA_1932 } = await import('../src/game/comebackMode.js');
+const rey = WISLA_1932.find((p) => p.slug === 'w32-reyman');
+ok(ids(cardsForGoal({ team: 'red', player: rey }, { clubId: 'pasy32' })) === 'silver-henryk-reyman', "Reyman's goal in 1932: S2");
+ok(ids(cardsForGoal({ team: 'red', player: WISLA_1932.find((p) => p.slug === 'w32-balcer') }, { clubId: 'pasy32' })) === '', 'Balcer in 1932: no card');
+ok(ids(cardsForGoal({ team: 'blue', player: rey })) === '', 'Reyman for the other side: nothing');
 
 // ---- the store: sealed packs, then the album; nothing twice ----
 cardProgress.reset();
@@ -99,5 +106,6 @@ ok(fresh.cardProgress.ownedCount === 1 && fresh.cardProgress.isOwned('kacper-dud
 ok(fresh.cardProgress.packCount === 1 && fresh.cardProgress.nextPack().id === 'angel-rodado', 'reload: an owned card is no pack');
 ok(CARD_BY_ID.get('silver-kazimierz-kmiecik').no === 'S1', 'S1 is Kmiecik');
 ok(CARD_BY_ID.get('silver-jakub-blaszczykowski').no === 'S8', 'S8 is Błaszczykowski');
+ok(CARD_BY_ID.get('silver-henryk-reyman').no === 'S2' && cardRule(CARD_BY_ID.get('silver-henryk-reyman')).includes('1932'), 'S2 is Reyman (a goal by him in 1932)');
 
 console.log(`test_cards: ${checks} checks OK`);

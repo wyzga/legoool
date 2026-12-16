@@ -243,7 +243,7 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
   ce.startMatch({ redSquad: six, blueSquad: club.squad.slice(0, 6), retro: 1932, captains: { red: six.findIndex((p) => p.slug === sc.captain), blue: null } });
   ce.update(1 / 60);
   ok(ce.players.find((p) => p.captain && p.team === 'red')?.data?.slug === 'w32-reyman', 'the engine: the armband on Reyman');
-  ok(rey.legend && ['pac', 'sho', 'pas', 'def'].every((k) => rey.stats[k] === 99) && WISLA_1932.filter((p) => p.legend).length === 1, 'Reyman: 99 everywhere, the only legend');
+  ok(rey.legendary && !rey.legend && ['pac', 'sho', 'pas', 'def'].every((k) => rey.stats[k] === 99) && WISLA_1932.filter((p) => p.legendary).length === 1, 'Reyman: 99 everywhere, the only legend');
   const L = LEGEND_TUNING;
   ok(L.SPEED_MULT >= 1.15 && L.SHOT_SPEED_MULT > 1.1 && L.SHOT_ERR_MULT < 1 && L.DRAIN_MULT < 0.5 && L.REGEN_MULT > 2, 'faster, harder and cleaner shots, a tank that hardly empties');
   const topAny = PACE_TUNING.SPRINT_BASE + PACE_TUNING.SPRINT_PACE; // (any man at the top pace of the game)

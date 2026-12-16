@@ -27,7 +27,7 @@ export const TRAITS = Object.freeze({
 });
 
 /**
- * LEGENDA (Henryk Reyman in the 1932 match, comebackMode.js WISLA_1932: data.legend): the best of everyone at
+ * LEGENDA (Henryk Reyman in the 1932 match, comebackMode.js WISLA_1932: data.legendary): the best of everyone at
  * everything on top of his stats of 99: faster than any man in the game (sprint and jog), the hardest and the
  * cleanest shot, a tank that hardly empties and fills right back. Engine: ai.js (pace, stamina),
  * matchEngine._executeShot (power, spread), the pass and through-ball leads (his pace).
@@ -40,9 +40,9 @@ export const LEGEND_TUNING = Object.freeze({
   REGEN_MULT: 2.6, // stamina recovery
 });
 
-/** Is the player a legend (data.legend)? */
+/** Is the player a legend (data.legendary)? */
 export function legendOf(playerData) {
-  return Boolean(playerData?.legend);
+  return Boolean(playerData?.legendary); // (not .legend: that marks the Kmiecik look, cards/catalog.js)
 }
 
 /** Pace multiplier of a match player (the legend: LEGEND_TUNING.SPEED_MULT). */

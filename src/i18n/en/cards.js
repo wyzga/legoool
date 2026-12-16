@@ -25,6 +25,8 @@ export default {
   'Silver · Legenda': 'Silver · Legend',
   'Gol z konkretnym rywalem': 'A goal against one particular rival',
   'Gol Kazimierza Kmiecika albo Kuby Błaszczykowskiego': 'A goal by Kazimierz Kmiecik or Kuba Błaszczykowski',
+  'Gol Kazimierza Kmiecika, Henryka Reymana albo Kuby Błaszczykowskiego': 'A goal by Kazimierz Kmiecik, Henryk Reyman or Kuba Błaszczykowski',
+  'Gol Reymanem w meczu z 1932': 'A goal by Reyman in the 1932 match',
   'Osiągnięcia: Wisła Cards': 'Achievements: Wisła Cards',
   'Paczka z kartą Wisły Kraków. Enter otwiera paczkę, strzałki ją obracają.':
     'A pack with a Wisła Kraków card. Enter opens the pack, the arrows turn it.',
