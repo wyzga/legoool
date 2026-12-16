@@ -150,5 +150,12 @@ ok(/syncState\(matchState, dt = 0\.016, perfDt = null\)/.test(world) && /this\.p
 ok(/const perfStep = Number\.isFinite\(this\.perfDt\) \? clamp\(this\.perfDt, 1 \/ 240, 0\.1\) : step;\s*this\.perfDt = null;\s*if \(step > 0\) this\._watchPerf\(perfStep\);/.test(postfx), 'the speed watch measures the real frame, not the film step');
 ok(/const filmStep = Boolean\(replayView && replay\.filmStepDt > 0\);\s*world\.syncState\(replayView \|\| varView \|\| state, filmStep \? replay\.filmStepDt : dt, filmStep \? dt : null\);/.test(main), 'main.js: a film frame steps the scene by its 1/16 s, the watch gets dt');
 
+// ---- 1932: the goal replay in black and white (live play keeps the faded colour)
+const film = src('ui/oldFilm.css');
+ok(/body\.film-on\.replay-on #canvas-container > canvas \{\s*filter: grayscale\(1\)/.test(film), '1932 replay: grayscale(1) while body.replay-on');
+ok(/body\.film-on #canvas-container > canvas \{\s*filter: grayscale\(0\.38\)/.test(film), '1932 live play: still the faded colour');
+const rp = src('game/replay.js');
+ok(/hide\(\) \{[\s\S]{0,80}classList\.remove\('replay-on'\)/.test(rp) && rp.includes("document.body.classList.add('replay-on')"), 'replay-on comes and goes with the replay');
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

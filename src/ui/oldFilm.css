@@ -41,6 +41,11 @@ body.film-on #canvas-container > canvas {
   filter: grayscale(0.38) sepia(0.22) contrast(1.1) brightness(1.03);
 }
 
+/* the goal replay: the newsreel's own black and white (live play keeps the faded colour; replay.js body.replay-on) */
+body.film-on.replay-on #canvas-container > canvas {
+  filter: grayscale(1) contrast(1.22) brightness(1.04);
+}
+
 @keyframes film-grain {
   0% { transform: translate(0, 0); }
   17% { transform: translate(-37px, 21px); }
