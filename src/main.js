@@ -21,6 +21,7 @@ import { GoalCelebrations } from './scene/celebrations.js';
 import { IntroCinematic } from './scene/introCinematic.js';
 import { OldFilm } from './ui/oldFilm.js';
 import { currentEra } from './game/retroEra.js';
+import { installRetroTheme } from './ui/retroTheme.js';
 import { playVersusCard } from './ui/versusCard.js';
 import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
@@ -95,7 +96,7 @@ import { MayhemFx } from './scene/mayhemFx.js';
 import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
-import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, isMatchOnly, otherComebackScenario, readComebackProgress, COMEBACK_ACTION_IDS } from './game/comebackMode.js';
+import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, isMatchOnly, otherComebackScenario, readComebackProgress, readMatchLevel, COMEBACK_ACTION_IDS } from './game/comebackMode.js';
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
 import { ComebackChainCam } from './game/comebackChainCam.js';
@@ -1674,6 +1675,10 @@ async function bootstrap() {
       comebackResultWait = 0;
     };
 
+    // MECZE Z KRONIKI: the whole interface in the look of the day while body.film-on / body.crt-on is set
+    // (ui/retroTheme.js: the game's own CSS rewritten for the era; retroHud.css: the hand-tuned pieces)
+    installRetroTheme();
+
     // 1979: a delicate old-TV look over the 3D view only (scanlines, the tube's dark edge, a faint flicker
     // and a slow rolling band; comeback.css .crt-1979), under the HUD; off again when the comeback ends
     const setRetroCrt = (on) => {
@@ -1771,7 +1776,7 @@ async function bootstrap() {
         versus: null,
         redSquad,
         blueSquad: (club?.squad || []).slice(0, 6),
-        difficulty: menu.difficulty || 'normal',
+        difficulty: comebackHud?.matchLevel || readMatchLevel(), // POZIOM MECZU: the picker's own, kept between visits
         halfDurationSec: menu.halfDurationSec || 120,
         shootout: false,
         captains: capSlot > 0 ? { red: capSlot, blue: null } : null,
@@ -3609,7 +3614,9 @@ async function bootstrap() {
         world.frozenLive = Boolean(replayView || goalClips?.rec || highlightReel?.run);
         world.volleyRingLead = 0; // (offline: the picture is the engine)
         world.volleyRingTeam = null;
-        world.syncState(replayView || varView || state, replayView && replay.filmStepDt > 0 ? replay.filmStepDt : dt);
+        // (the film frame's step drives the scene; the post FX speed watch keeps the real frame time)
+        const filmStep = Boolean(replayView && replay.filmStepDt > 0);
+        world.syncState(replayView || varView || state, filmStep ? replay.filmStepDt : dt, filmStep ? dt : null);
         // the goal replay just rendered: into its clip; a cutscene (SMOCZYCA, a super shot, LEGENDA) is recorded
         // as it plays and becomes the clip of the goal it brings
         goalClips?.frame(replay, { cine: Boolean(smoczyca?.active || superShot?.active || rivalShot?.active), paused });

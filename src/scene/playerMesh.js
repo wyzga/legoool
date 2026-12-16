@@ -16,6 +16,7 @@ import { diveArc, diveAirEnd } from '../game/gkSaves.js';
 import { SLIDE_LOOKS, SLIP_LOOKS, pickLook, saveLook } from './animLooks.js';
 import { MAYHEM } from '../game/mayhem.js';
 import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContact.js';
+import { currentEra } from '../game/retroEra.js';
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 const GIANT_SCALE = MAYHEM.GIANT_SCALE; // ROZWAŁKA: OLBRZYM
@@ -135,6 +136,13 @@ export function createNametagSprite(playerData, team, isGkKit, seat = '') {
   const label = (playerData?.surname || playerData?.display || 'WISŁA').toUpperCase();
   const fullText = num ? `${num} ${label}` : label;
 
+  // MECZE Z KRONIKI: the tag in the look of the day (the era is on <body> before the match builds its figures)
+  const era = currentEra();
+  if (era) {
+    drawRetroNametag(ctx, era, num, label, playerData?.kit?.accent || (team === 'red' ? '#c8102e' : '#2e5fa8'), isGkKit, seat);
+    return nametagSprite(canvas);
+  }
+
   ctx.font = '900 25px "Segoe UI", Arial, sans-serif';
   const badgeW = seat ? 46 : 0;
   const textW = Math.min(seat ? 168 : 220, ctx.measureText(fullText).width);
@@ -189,7 +197,10 @@ export function createNametagSprite(playerData, team, isGkKit, seat = '') {
   ctx.textBaseline = 'middle';
   ctx.fillText(fullText, x0 + pillW / 2 + 3, y0 + pillH / 2 + 1, pillW - 22);
   ctx.shadowBlur = 0;
+  return nametagSprite(canvas);
+}
 
+function nametagSprite(canvas) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearFilter;
@@ -206,6 +217,80 @@ export function createNametagSprite(playerData, team, isGkKit, seat = '') {
   sprite.position.set(0, TARGET_MINIFIG_HEIGHT + 0.68, 0);
   sprite.renderOrder = 10;
   return { sprite, tex, mat };
+}
+
+/**
+ * MECZE Z KRONIKI: the tag in the look of the day, on the same 256 x 64 canvas.
+ *   1932: a newsreel's caption card - cream paper, square corners, a thin double ink frame, a serif in sepia
+ *         ink; the side as a small muted square.
+ *   1979: a 1970s TV caption - a dark box, white blocky letters, the number in amber, the side's colour square.
+ */
+export const RETRO_NAMETAG = Object.freeze({
+  1932: { paper: '#efe4c8', ink: '#2a1d10', font: '700 25px Georgia, "Times New Roman", serif' },
+  1979: { box: 'rgba(6, 7, 9, 0.9)', ink: '#f4f1e6', amber: '#ffc845', font: '700 24px Consolas, "Lucida Console", "Courier New", monospace' },
+});
+
+function drawRetroNametag(ctx, era, num, label, accent, isGkKit, seat) {
+  const look = RETRO_NAMETAG[era] || RETRO_NAMETAG[1979];
+  const text = num ? `${num} ${label}` : label;
+  ctx.font = look.font;
+  const badgeW = seat ? 46 : 0;
+  const textW = Math.min(seat ? 168 : 214, ctx.measureText(text).width);
+  const w = Math.max(104, textW + 48);
+  const h = 40;
+  const x0 = (256 - w - badgeW) / 2 + badgeW;
+  const y0 = 12;
+  const side = isGkKit ? '#8a6a52' : accent;
+  if (seat) {
+    ctx.fillStyle = era === 1932 ? look.ink : look.amber;
+    ctx.fillRect(x0 - badgeW, y0, badgeW - 4, h);
+    ctx.fillStyle = era === 1932 ? look.paper : '#060709';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(seat, x0 - badgeW / 2 - 2, y0 + h / 2 + 1, badgeW - 8);
+    ctx.font = look.font;
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (era === 1932) {
+    ctx.fillStyle = look.paper;
+    ctx.fillRect(x0, y0, w, h);
+    ctx.strokeStyle = look.ink;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0 + 1, y0 + 1, w - 2, h - 2);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 4.5, y0 + 4.5, w - 9, h - 9);
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = side;
+    ctx.fillRect(x0 + 9, y0 + 13, 6, h - 26);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = look.ink;
+    ctx.fillText(text, x0 + w / 2 + 6, y0 + h / 2 + 1, w - 34);
+    return;
+  }
+  ctx.fillStyle = look.box;
+  ctx.fillRect(x0, y0, w, h);
+  ctx.fillStyle = side;
+  ctx.fillRect(x0 + 8, y0 + 14, 9, 12);
+  // the number in amber, the name in white, side by side as one centred line
+  const numText = num ? `${num} ` : '';
+  const numW = ctx.measureText(numText).width;
+  const nameW = ctx.measureText(label).width;
+  const scale = Math.min(1, (w - 34) / Math.max(1, numW + nameW));
+  const startX = x0 + w / 2 + 7 - ((numW + nameW) * scale) / 2;
+  ctx.save();
+  ctx.translate(startX, y0 + h / 2 + 1);
+  ctx.scale(scale, 1);
+  ctx.textAlign = 'left';
+  ctx.shadowColor = 'rgba(255, 232, 180, 0.55)';
+  ctx.shadowBlur = 5;
+  if (numText) {
+    ctx.fillStyle = look.amber;
+    ctx.fillText(numText, 0, 0);
+  }
+  ctx.fillStyle = look.ink;
+  ctx.fillText(label, numW, 0);
+  ctx.restore();
 }
 
 // Shot power arc on the grass round the controlled player: one full-span ring, revealed by draw range

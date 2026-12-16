@@ -1252,7 +1252,10 @@ export class PostFX {
     this._vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
 
     this._updateDrive(camera, step);
-    if (step > 0) this._watchPerf(step);
+    // (perfDt: the real frame time when the scene steps by more, world.syncState - a 1932 replay's film frames)
+    const perfStep = Number.isFinite(this.perfDt) ? clamp(this.perfDt, 1 / 240, 0.1) : step;
+    this.perfDt = null;
+    if (step > 0) this._watchPerf(perfStep);
 
     if (!this.enabled || this.quality === 'off' || !this.supported) {
       renderer.setRenderTarget(null);

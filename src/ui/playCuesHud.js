@@ -22,6 +22,7 @@ import { getTouchLayout } from '../game/touchLayout.js';
 import { keyCap, actionKeyCap, actionPadGlyph } from './playerHelpers.js';
 import { slideRiskFromBehind } from '../game/foulRisk.js';
 import { t } from '../i18n.js';
+import { currentEra, showsCards } from '../game/retroEra.js';
 import { OffscreenPips } from './offscreenPips.js';
 
 const PERFECT_MS = 950;
@@ -108,7 +109,9 @@ export class PlayCuesHud {
       }
       el.classList.toggle('is-on', klepka);
     }
-    const bKey = risk ? `${dev}:${isPlayStation}:${risk.booked ? 1 : 0}` : '';
+    // MECZ Z 1932 (retroEra.js): no cards - the referee books a name (Upomnienie), a second one sends him off
+    const cards = showsCards(currentEra());
+    const bKey = risk ? `${dev}:${isPlayStation}:${risk.booked ? 1 : 0}:${cards ? 1 : 0}` : '';
     if (bKey !== this._behindKey) {
       this._behindKey = bKey;
       const el = this.el.behind;
@@ -119,7 +122,7 @@ export class PlayCuesHud {
           'A',
           'b',
           t('Wślizg')
-        )}<span>${risk.booked ? t('= druga żółta') : t('= kartka')}</span>`;
+        )}<span>${cards ? (risk.booked ? t('= druga żółta') : t('= kartka')) : risk.booked ? t('= wykluczenie') : t('= upomnienie')}</span>`;
       }
       el.classList.toggle('is-on', Boolean(risk));
     }

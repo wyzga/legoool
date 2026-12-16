@@ -535,3 +535,87 @@ body.film-on .spk-card.is-blue-team .spk-card-num {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   The rest of the interface: ui/retroTheme.js rewrites the colours, the type and the italics of every rule for
+   the era; here only what a colour cannot say.
+   ========================================================================== */
+
+/* the minimap is drawn on a canvas: toned like the picture */
+body.film-on .hud-minimap-canvas {
+  filter: sepia(0.8) saturate(0.75) brightness(0.96);
+}
+
+body.crt-on .hud-minimap-canvas {
+  filter: saturate(0.72) contrast(1.04);
+}
+
+/* 1932: square cards with an intertitle's thin double frame (a cream line, a dark gap, a fainter line) */
+body.film-on .hud-tool-btn,
+body.film-on .hud-player-card,
+body.film-on .hud-minimap-wrap,
+body.film-on .kg-stars,
+body.film-on .ss-stars,
+body.film-on .st-shields {
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 1px rgba(239, 228, 200, 0.5),
+    inset 0 0 0 3px rgba(21, 14, 8, 0.6),
+    inset 0 0 0 4px rgba(239, 228, 200, 0.2),
+    0 6px 16px rgba(0, 0, 0, 0.32);
+}
+
+/* 1979: flat caption boxes, no rounding, no drop shadow (the old tube had none) */
+body.crt-on .hud-tool-btn,
+body.crt-on .hud-player-card,
+body.crt-on .hud-minimap-wrap,
+body.crt-on .kg-stars,
+body.crt-on .ss-stars,
+body.crt-on .st-shields {
+  border-radius: 0;
+  box-shadow: 0 0 0 1px rgba(244, 241, 230, 0.1);
+}
+
+/* 1932: Georgia is wider than the game's condensed type: the tight labels a size smaller (scripts: no wrap, no overlap) */
+body.film-on .spk-label {
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body.film-on .modal-btn.replay-toggle .replay-toggle-label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.78em;
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* the touch buttons: a printed word in the serif ("Strzał", "Podkręć"), not capitals: they fit the circles
+   (relative sizes: every button size keeps its scale) */
+body.film-on .tc-btn {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+body.film-on .tc-btn-label {
+  font-size: 0.96em;
+}
+
+body.film-on .tc-btn.is-long .tc-btn-label {
+  font-size: 0.8em;
+  overflow-wrap: normal;
+}
+
+body.film-on .modal-btn.replay-toggle .replay-toggle-state {
+  padding-left: 8px;
+}
+
+/* 1932: no cards - the "from behind" hint shows the referee's notebook page (playCuesHud.js: "= upomnienie") */
+body.film-on .pc-card,
+body.film-on .pc-card.is-second {
+  background:
+    repeating-linear-gradient(180deg, transparent 0 3px, rgba(91, 70, 48, 0.75) 3px 4px) 2px 3px / 7px 10px no-repeat,
+    #efe4c8;
+}

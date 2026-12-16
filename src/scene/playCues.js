@@ -11,12 +11,22 @@
 import * as THREE from 'three';
 import { slideRiskFromBehind } from '../game/foulRisk.js';
 import { t } from '../i18n.js';
+import { currentEra } from '../game/retroEra.js';
+import { remapColors } from '../ui/retroTheme.js';
 
 const Y = 3.85; // over the head, the height of the shot gauge (never on the same player at once)
 const FONT = "900 italic 44px 'Archivo', 'Arial Narrow', system-ui, sans-serif";
+// MECZE Z KRONIKI: the badges in the look of the day (the HUD's tones, ui/retroTheme.js; an upright period face)
+const ERA_FONT = Object.freeze({
+  1932: "700 42px Georgia, 'Times New Roman', 'Noto Serif', serif",
+  1979: "700 40px Consolas, 'Lucida Console', 'Courier New', monospace",
+});
+const fontOf = (era) => ERA_FONT[era] || FONT;
+const tone = (era, c) => (era ? remapColors(era, c) : c);
 
 /** Canvas badge: an icon area of iconW, then the label; the width follows the measured text. */
-function badgeTexture(draw, label, iconW, h) {
+function badgeTexture(draw, label, iconW, h, era = null) {
+  const FONT = fontOf(era);
   const cv = document.createElement('canvas');
   const m = cv.getContext('2d');
   m.font = FONT;
@@ -27,7 +37,7 @@ function badgeTexture(draw, label, iconW, h) {
   draw(g, w, h);
   g.font = FONT;
   g.textBaseline = 'middle';
-  g.fillStyle = '#ffffff';
+  g.fillStyle = tone(era, '#ffffff');
   g.fillText(label, iconW, h / 2 + 2);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -36,16 +46,16 @@ function badgeTexture(draw, label, iconW, h) {
   return tex;
 }
 
-function klepkaTexture() {
+function klepkaTexture(era = null) {
   return badgeTexture(
     (g, w, h) => {
-      g.fillStyle = 'rgba(4, 12, 29, 0.92)';
+      g.fillStyle = tone(era, 'rgba(4, 12, 29, 0.92)');
       g.fillRect(0, 0, w, h);
-      g.fillStyle = '#3ddc6a';
+      g.fillStyle = tone(era, '#3ddc6a');
       g.fillRect(0, 0, w, 6);
       g.fillRect(0, h - 6, w, 6);
       // return arrow (give-and-go)
-      g.strokeStyle = '#7dffa4';
+      g.strokeStyle = tone(era, '#7dffa4');
       g.lineWidth = 7;
       g.beginPath();
       g.moveTo(22, 46);
@@ -53,7 +63,7 @@ function klepkaTexture() {
       g.arc(50, 34, 12, Math.PI / 2, -Math.PI / 2, true);
       g.lineTo(30, 22);
       g.stroke();
-      g.fillStyle = '#7dffa4';
+      g.fillStyle = tone(era, '#7dffa4');
       g.beginPath();
       g.moveTo(18, 22);
       g.lineTo(32, 12);
@@ -63,42 +73,52 @@ function klepkaTexture() {
     },
     t('KLEPKA'),
     70,
-    68
+    68,
+    era
   );
 }
 
-function behindTexture() {
+function behindTexture(era = null) {
   return badgeTexture(
     (g, w, h) => {
-      g.fillStyle = 'rgba(4, 12, 29, 0.92)';
+      g.fillStyle = tone(era, 'rgba(4, 12, 29, 0.92)');
       g.fillRect(0, 0, w, h);
-      g.fillStyle = '#ff8a1c';
+      g.fillStyle = tone(era, '#ff8a1c');
       g.fillRect(0, 0, w, 6);
       g.fillRect(0, h - 6, w, 6);
-      // yellow card
       g.save();
       g.translate(34, h / 2);
       g.rotate(-0.16);
-      g.fillStyle = '#ffd400';
-      g.fillRect(-13, -19, 26, 38);
+      if (era === 1932) {
+        // 1932 had no cards: the referee's notebook (retroEra.js), a cream page with its ruled lines
+        g.fillStyle = '#efe4c8';
+        g.fillRect(-14, -18, 28, 36);
+        g.fillStyle = '#5b4630';
+        for (let y = -10; y <= 10; y += 6) g.fillRect(-9, y, 18, 2);
+      } else {
+        // yellow card
+        g.fillStyle = tone(era, '#ffd400');
+        g.fillRect(-13, -19, 26, 38);
+      }
       g.restore();
     },
     t('OD TYŁU!'),
     62,
-    68
+    68,
+    era
   );
 }
 
-function dummyTexture() {
+function dummyTexture(era = null) {
   return badgeTexture(
     (g, w, h) => {
-      g.fillStyle = 'rgba(4, 12, 29, 0.92)';
+      g.fillStyle = tone(era, 'rgba(4, 12, 29, 0.92)');
       g.fillRect(0, 0, w, h);
-      g.fillStyle = '#ffd400';
+      g.fillStyle = tone(era, '#ffd400');
       g.fillRect(0, 0, w, 6);
       g.fillRect(0, h - 6, w, 6);
       // open legs (an upside-down V) with the ball running through
-      g.strokeStyle = '#ffffff';
+      g.strokeStyle = tone(era, '#ffffff');
       g.lineWidth = 7;
       g.lineCap = 'round';
       g.beginPath();
@@ -106,14 +126,15 @@ function dummyTexture() {
       g.lineTo(34, 16);
       g.lineTo(52, 54);
       g.stroke();
-      g.fillStyle = '#ffd400';
+      g.fillStyle = tone(era, '#ffd400');
       g.beginPath();
       g.arc(34, 50, 8, 0, Math.PI * 2);
       g.fill();
     },
     t('PUŚĆ!'),
     68,
-    68
+    68,
+    era
   );
 }
 
@@ -196,6 +217,7 @@ export class PlayCues {
     this.behind = makeSprite(behindTexture(), 0.62);
     this.dummy = makeSprite(dummyTexture(), 0.62);
     this.dummyScale = this.dummy.scale.clone();
+    this._era = null; // (the badges as drawn: null = today's)
     this.runArrow = makeRunArrow();
     this.group.add(this.klepka, this.behind, this.dummy, this.runArrow);
     this._arrow = { id: null, k: 0, dirX: 0, dirZ: 1, lastX: 0, lastZ: 0, velX: 0, velZ: 0, last: null };
@@ -205,6 +227,8 @@ export class PlayCues {
 
   /** findVisual(pState) -> the player's visual (root position). hidden: replay / cinematic decor off. */
   update(state, team, elapsed, findVisual, hidden = false) {
+    const era = currentEra();
+    if (era !== this._era) this.setEra(era);
     this.risk = state && team ? slideRiskFromBehind(state, team) : null;
     let runner = null;
     let ctrl = null;
@@ -334,6 +358,22 @@ export class PlayCues {
     sprite.visible = true;
     const p = visual.root.position;
     sprite.position.set(p.x, p.y + Y + Math.sin(elapsed * pulseHz) * 0.06, p.z);
+  }
+
+  /** MECZE Z KRONIKI: the three badges drawn again for the era (null: today's). */
+  setEra(era) {
+    this._era = era ?? null;
+    const redraw = (sprite, tex, h) => {
+      const mat = sprite.material;
+      mat.map?.dispose();
+      mat.map = tex;
+      mat.needsUpdate = true;
+      sprite.scale.set((h * tex.image.width) / tex.image.height, h, 1);
+    };
+    redraw(this.klepka, klepkaTexture(this._era), 0.62);
+    redraw(this.behind, behindTexture(this._era), 0.62);
+    redraw(this.dummy, dummyTexture(this._era), 0.62);
+    this.dummyScale.copy(this.dummy.scale);
   }
 
   dispose() {

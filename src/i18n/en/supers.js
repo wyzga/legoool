@@ -128,6 +128,8 @@ export default {
   Wślizg: 'Slide',
   '= druga żółta': '= second yellow',
   '= kartka': '= card',
+  '= upomnienie': '= caution',
+  '= wykluczenie': '= sent off',
 
   // rainbow flick (game/rainbowCam.js)
   'Tęcza!': 'Rainbow flick!',

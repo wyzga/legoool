@@ -504,6 +504,10 @@ export default {
   'Zagraj cały mecz': 'Play the whole match',
   'Cały mecz': 'The whole match',
   'cały mecz': 'whole match',
+  'Poziom meczu': 'Match level',
+  'poziom meczu': 'match level',
+  'Poziom meczów z 1932 i 1979 oraz całego meczu po wygranej akcji. Same akcje mają stały poziom.':
+    'Level of the 1932 and 1979 matches and of the whole match after a won action. The actions themselves keep a fixed level.',
   'Wisła – Malmö': 'Wisła v Malmö',
   '1. MINUTA': '1ST MINUTE',
   '45 000 na trybunach': '45,000 in the stands',

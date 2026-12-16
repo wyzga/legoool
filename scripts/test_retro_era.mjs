@@ -204,7 +204,7 @@ const E = await import('../src/game/retroEra.js');
   ok(/this\._begin\(tape\.goal\)/.test(rs), 'a tape at full time gets its own card');
   const main = src('main.js');
   ok(/const filmHold = Boolean\(replayView && replay\.filmHold\);\s*world\.frozen = paused \|\| filmHold;/.test(main), 'main.js holds the scene still between the frames');
-  ok(/replay\.filmStepDt > 0 \? replay\.filmStepDt : dt/.test(main), '...and moves it on by the step');
+  ok(/filmStep \? replay\.filmStepDt : dt/.test(main), '...and moves it on by the step');
 }
 
 // ---- the HUD and the replay's look (CSS)

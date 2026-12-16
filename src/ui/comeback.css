@@ -98,7 +98,7 @@ body.comeback-on [data-action='tactic'] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
-    'back back'
+    'back level'
     'titles count';
   align-items: end;
   gap: 18px 24px;
@@ -134,6 +134,72 @@ body.comeback-on [data-action='tactic'] {
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #8fb4ff;
+}
+
+/* POZIOM MECZU: the whole matches' level, three pills by the header (comebackHud.setMatchLevel) */
+.cb-level {
+  grid-area: level;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cb-level-lbl {
+  color: #8fb4ff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cb-level-pills {
+  display: inline-flex;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(6, 20, 46, 0.7);
+}
+
+.cb-level-btn {
+  height: 36px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: #b9c8e6;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cb-level-btn + .cb-level-btn {
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.cb-level-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cb-level-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  color: #fff;
+}
+
+.cb-level-btn.is-on {
+  background: #fff;
+  color: var(--ink-950, #040c1d);
+}
+
+.cb-level .cb-keys:empty {
+  display: none;
 }
 
 .cb-back {
@@ -1260,6 +1326,19 @@ body.comeback-on [data-action='tactic'] {
     font-size: 15px;
   }
 
+  /* POZIOM MECZU: its own line under the titles */
+  .cb-pick-head {
+    grid-template-areas:
+      'back back'
+      'titles count'
+      'level level';
+  }
+
+  .cb-level {
+    justify-self: start;
+    flex-wrap: wrap;
+  }
+
   /* a row: the score and the status, the match, the action, the two buttons side by side */
   .cb-row {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -1300,9 +1379,29 @@ body.comeback-on [data-action='tactic'] {
   }
 
   .cb-pick-head {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: 'back titles count';
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'back titles level count';
     align-items: center;
+    column-gap: 14px;
+  }
+
+  .cb-level {
+    gap: 6px;
+  }
+
+  .cb-level-lbl {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+
+  .cb-level-btn {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .cb-level .cb-keys {
+    display: none;
   }
 
   .cb-pick-count b {

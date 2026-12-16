@@ -11,7 +11,7 @@
 import './comeback.css';
 import { escapeHtml, keyCap, actionKeyCap, padGlyph, actionPadGlyph, icon, WISLA_CREST_URL } from './playerHelpers.js';
 import { t } from '../i18n.js';
-import { COMEBACK_SCENARIOS, COMEBACK_ACTION_IDS, getComebackScenario, isMatchOnly, otherComebackScenario, comebackStartScore, LOB_TUNING } from '../game/comebackMode.js';
+import { COMEBACK_SCENARIOS, COMEBACK_ACTION_IDS, getComebackScenario, isMatchOnly, otherComebackScenario, comebackStartScore, LOB_TUNING, MATCH_LEVELS, readMatchLevel, writeMatchLevel } from '../game/comebackMode.js';
 import { getClub } from '../fortress/clubs.js';
 
 /** The texts of a scenario (this client's language). */
@@ -156,6 +156,7 @@ function lobHint(lob, volley = false, open = false) {
 const crestImg = (url, cls = '') => (url ? `<img class="cb-crest ${cls}" src="${url}" alt="" decoding="async" />` : '');
 
 const hasPad = () => document.body.classList.contains('has-pad') || Boolean(navigator.getGamepads?.()?.some?.((g) => g));
+const LEVEL_LABEL = { easy: () => t('Łatwy'), normal: () => t('Normalny'), hard: () => t('Trudny') };
 const isTouch = () => document.body.classList.contains('is-touch') || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
 
 export class ComebackHud {
@@ -178,6 +179,7 @@ export class ComebackHud {
     this.isPlayStation = false;
     this._pickFocus = 0;
     this._scenario = COMEBACK_SCENARIOS[0].id;
+    this.matchLevel = readMatchLevel(); // POZIOM MECZU: the whole matches' level (main.js startComebackMatch)
 
     this.root = document.createElement('div');
     this.root.className = 'cb-layer';
@@ -194,6 +196,11 @@ export class ComebackHud {
               <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły. Strzel gola jak wtedy, a potem zagraj cały mecz.')}</p>
             </div>
             <p class="cb-pick-count" data-cb="pick-count"></p>
+            <div class="cb-level" data-cb="level" role="group" aria-labelledby="cb-level-lbl" title="${escapeHtml(t('Poziom meczów z 1932 i 1979 oraz całego meczu po wygranej akcji. Same akcje mają stały poziom.'))}">
+              <span class="cb-level-lbl" id="cb-level-lbl">${t('Poziom meczu')}</span>
+              <span class="cb-level-pills">${MATCH_LEVELS.map((k) => `<button type="button" class="cb-level-btn" data-cb-level="${k}" aria-pressed="false">${LEVEL_LABEL[k]()}</button>`).join('')}</span>
+              <span class="cb-keys" data-cb="key-level"></span>
+            </div>
           </header>
           <div class="cb-rows" data-cb="cards" role="list"></div>
           <p class="cb-pick-foot" data-cb="pick-foot"></p>
@@ -284,6 +291,12 @@ export class ComebackHud {
     this.root.querySelectorAll('[data-cb]').forEach((n) => (this.els[n.dataset.cb] = n));
 
     this._onClick = (e) => {
+      const lvl = e.target.closest('[data-cb-level]');
+      if (lvl) {
+        e.preventDefault();
+        this.setMatchLevel(lvl.dataset.cbLevel);
+        return;
+      }
       const full = e.target.closest('[data-cb-full]');
       if (full) {
         e.preventDefault();
@@ -399,6 +412,13 @@ export class ComebackHud {
     };
     if (this.pickerOpen) {
       if (e.target?.closest?.('input, textarea')) return;
+      // a level button with the focus (Tab): its own Enter / Space press, not the row's START
+      if (e.target?.closest?.('[data-cb-level]') && (code === 'Enter' || code === 'NumpadEnter' || code === 'Space')) return;
+      if (code === 'KeyL') {
+        take();
+        if (!e.repeat) this.cycleMatchLevel(e.shiftKey ? -1 : 1);
+        return;
+      }
       if (code === 'ArrowUp' || code === 'KeyW') {
         take();
         this._movePick(-1);
@@ -467,6 +487,7 @@ export class ComebackHud {
       if (nav.cancel) this.onBack?.();
       else if (nav.confirm || nav.start) this._pickGo(this._pickCol);
       else if (nav.altY) this._pickGo(1);
+      else if (nav.altX) this.cycleMatchLevel(1);
       else if (nav.dy) this._movePick(Math.sign(nav.dy));
       else if (nav.dx) this._movePickCol(nav.dx < 0 ? 0 : 1);
       return true;
@@ -507,6 +528,27 @@ export class ComebackHud {
   _movePickCol(col) {
     this._pickCol = col && this._pickUnlocked() ? 1 : 0;
     this._syncPick();
+  }
+
+  /** POZIOM MECZU: easy / normal / hard for the whole matches; kept between visits (comebackMode.writeMatchLevel). */
+  setMatchLevel(level) {
+    this.matchLevel = writeMatchLevel(level);
+    this._syncLevel();
+    return this.matchLevel;
+  }
+
+  cycleMatchLevel(step = 1) {
+    const i = MATCH_LEVELS.indexOf(this.matchLevel);
+    const n = MATCH_LEVELS.length;
+    return this.setMatchLevel(MATCH_LEVELS[(((i < 0 ? 1 : i) + step) % n + n) % n]);
+  }
+
+  _syncLevel() {
+    this.els.level?.querySelectorAll('[data-cb-level]').forEach((b) => {
+      const on = b.dataset.cbLevel === this.matchLevel;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
   }
 
   /** col 0: the action; 1: the whole match (a won comeback only). */
@@ -597,6 +639,9 @@ export class ComebackHud {
     }).join('');
     this.els['pick-count'].innerHTML = `<b>${won}/${COMEBACK_ACTION_IDS.length}</b><span>${escapeHtml(t('wygranych'))}</span>`;
     this.els['key-back'].innerHTML = pad ? padGlyph('b', ps) : keyCap('Esc');
+    this.matchLevel = readMatchLevel(); // (another tab may have changed it)
+    this._syncLevel();
+    this.els['key-level'].innerHTML = keys ? (pad ? padGlyph('x', ps) : keyCap('L')) : '';
     const sep = ' <i class="cb-foot-sep"></i> ';
     this.els['pick-foot'].innerHTML = isTouch() && !pad
       ? escapeHtml(t('Wygraj akcję, a odblokujesz cały mecz'))
@@ -605,12 +650,14 @@ export class ComebackHud {
             `${padGlyph('dpad', ps)} ${escapeHtml(t('wybór'))}`,
             `${padGlyph('a', ps)} ${escapeHtml(t('graj'))}`,
             `${padGlyph('y', ps)} ${escapeHtml(t('cały mecz'))}`,
+            `${padGlyph('x', ps)} ${escapeHtml(t('poziom meczu'))}`,
             `${padGlyph('b', ps)} ${escapeHtml(t('wróć'))}`,
           ].join(sep)
         : [
             `${keyCap('↑')}${keyCap('↓')} ${escapeHtml(t('wybór'))}`,
             `${keyCap('Enter')} ${escapeHtml(t('graj'))}`,
             `${keyCap('M')} ${escapeHtml(t('cały mecz'))}`,
+            `${keyCap('L')} ${escapeHtml(t('poziom meczu'))}`,
             `${keyCap('Esc')} ${escapeHtml(t('wróć'))}`,
           ].join(sep);
     this.els.pick.hidden = false;

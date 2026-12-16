@@ -408,8 +408,14 @@ export class LegoNightWorld {
     return null;
   }
 
-  syncState(matchState, dt = 0.016) {
+  /**
+   * @param {number} dt the scene's step (a 1932 replay: the time since its last film frame, main.js)
+   * @param {number|null} perfDt the real frame time, when it is not dt: the post FX speed watch measures the device
+   *   with it (a film frame's 60 ms step is no slow frame: it once stepped the auto quality down for good)
+   */
+  syncState(matchState, dt = 0.016, perfDt = null) {
     if (this.disposed) return;
+    this.postfx.perfDt = Number.isFinite(perfDt) ? perfDt : null;
     const realStep = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
     // Pause (main.js sets world.frozen): nothing in the 3D scene advances (players, ball, crowd,
     // FX, camera drift, weather, film grain); the frame is just re-rendered under the pause menu

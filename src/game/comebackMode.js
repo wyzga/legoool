@@ -631,6 +631,38 @@ function writeComebackProgress(progress) {
   }
 }
 
+// POZIOM CAŁEGO MECZU: the picker's own level for the whole matches (1932, 1979, CAŁY MECZ after a won comeback),
+// kept between visits; the actions themselves keep their fixed level (each scenario's own)
+export const MATCH_LEVELS = Object.freeze(['easy', 'normal', 'hard']);
+export const MATCH_LEVEL_KEY = 'hwg-comeback-level';
+
+export function normMatchLevel(level) {
+  return MATCH_LEVELS.includes(level) ? level : 'normal';
+}
+
+let memMatchLevel = null; // (private mode: storage refuses, the choice still holds for this visit)
+
+export function readMatchLevel() {
+  let stored = null;
+  try {
+    stored = localStorage.getItem(MATCH_LEVEL_KEY);
+  } catch {
+    stored = null;
+  }
+  return MATCH_LEVELS.includes(stored) ? stored : normMatchLevel(memMatchLevel);
+}
+
+export function writeMatchLevel(level) {
+  const v = normMatchLevel(level);
+  memMatchLevel = v;
+  try {
+    localStorage.setItem(MATCH_LEVEL_KEY, v);
+  } catch {
+    /* private mode: the level lives for this visit */
+  }
+  return v;
+}
+
 const HOOKS = ['onFullCharge', 'onSuperFreeKick', 'onAiSuperFreeKick', 'onSuperTackle'];
 
 export class ComebackMode {
