@@ -4,7 +4,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {Bricks,random,paint} from './bricks.js';
-import {grandstand,entrance} from './stand.js';
+import {entrance} from './stand.js';
 import {climbers,peepers} from './crowd.js';
 import {HL,TC,TR,TW,
   STAND_END,TURRET_X,FX,FB,FF,FG,FC,GATE} from './layout.js';
@@ -163,23 +163,25 @@ function fence(parent){
 
 function garden(parent){
   const b=new Bricks(parent,'Zieleń wokół parku'),rnd=random(1906);
-  function tree(x,z,h){
+  const behind=new Bricks(parent,'Drzewa za trybuną');
+  function tree(x,z,h,bricks=b){
     const c=[0x4a772e,0x6a8f31,0x426831,0x769336,0x467742,0x878e30][Math.floor(rnd()*6)];
-    b.box(x,z,.85,.82,0,h*.67,0x624129);
-    for(const s of [-1,1])b.beam([x,h*.25,z],[x+s*1.52,h*.56,z+.4],.38,.36,0x6d462a);
+    bricks.box(x,z,.85,.82,0,h*.67,0x624129);
+    for(const s of [-1,1])bricks.beam([x,h*.25,z],[x+s*1.52,h*.56,z+.4],.38,.36,0x6d462a);
     for(let i=0;i<5;i++){
       const d=[3.6,4.8,4.2,3,1.8][i],w=d+(rnd()>.5?.6:0);
-      b.box(x+(i%2?.3:0),z+(i%3?.3:0),w,d,h*(.36+i*.125),h*.127,c,i===4,0,.68+.13*i);
-      if(i===1||i===2)for(const s of [-1,1])b.box(x+s*d*.46,z+.3,1.8,2.4,h*(.32+i*.13),h*.135,c,true,0,.8+rnd()*.38);
+      bricks.box(x+(i%2?.3:0),z+(i%3?.3:0),w,d,h*(.36+i*.125),h*.127,c,i===4,0,.68+.13*i);
+      if(i===1||i===2)for(const s of [-1,1])bricks.box(x+s*d*.46,z+.3,1.8,2.4,h*(.32+i*.13),h*.135,c,true,0,.8+rnd()*.38);
     }
   }
   for(let i=0;i<18;i++){
     const x=-51+i*6;
-    if(x<GATE-8||x>GATE+8)tree(x,FB-3.6+rnd()*1.8,6+rnd()*7);
+    if(x<GATE-8||x>GATE+8)tree(x,FB-3.6+rnd()*1.8,6+rnd()*7,Math.abs(x)<32?behind:b);
     if(i%5!==3)tree(x,FF+3.9+rnd()*.9,6+rnd()*7);
     if(!peepers.some(([u,v])=>v===FF&&Math.abs(u-x)<3.8))
       b.box(x,FF+1.6,5.97,1.8,0,1.5+rnd()*.6,0x537734,true);
   }
+  parent.userData.behindStand=behind.finish();
   // Luka w rzędzie drzew na wprost podglądaczy przy płocie.
   for(const s of [-1,1])for(let i=-2;i<=12;i++){
     const z=(s<0?-7.2:8.1)+(i-6)*6.4;
@@ -244,7 +246,7 @@ export function parkGier({low=false}={}){
   park.userData.compact=true;
   if(low)park.userData.low=true;
   park.name='Park Gier TS Wisła 1932';
-  ground(park);field(park);grandstand(park);fence(park);garden(park);
+  ground(park);field(park);fence(park);garden(park);
   park.userData.gateDoors=gateDoors(park);
   return park;
 }

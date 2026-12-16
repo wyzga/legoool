@@ -173,6 +173,49 @@ const MOTIFS = {
   star: (c, k) => `<polygon points="${starPts(50, 52, 36)}" fill="${c}" stroke="${k}" stroke-width="2.4" stroke-linejoin="round"/>`,
 };
 
+// Blues Londyn, 1936. The lettering and buckle belong to the rim itself.
+// Keep the portrait's strong silhouette even at scorebug size.
+function pensionerBadge(id, ink, paper) {
+  const medals = [98, 110, 122, 134].map((x, i) => `
+    <g transform="translate(${x} ${133 - (i > 1 ? i - 1 : 0)})">
+      <path d="M-5 0H5L3 10H-3Z" fill="${i % 2 ? paper : ink}"/>
+      <path d="M0 0V9" stroke="${i % 2 ? ink : paper}"/>
+      <circle cy="14" r="4.6" fill="${paper}"/>
+    </g>`).join('');
+  return `<g transform="translate(0 10) scale(.5)" stroke="${ink}" stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <path id="${id}-belt" d="M100 180A80 80 0 1 1 100.01 180"/>
+      <clipPath id="${id}-bust"><circle cx="100" cy="100" r="74"/></clipPath>
+    </defs>
+    <circle cx="100" cy="100" r="97" fill="${paper}" stroke-width="4"/>
+    <circle cx="100" cy="100" r="74" fill="none" stroke-width="3"/>
+    <text fill="${ink}" stroke="none" font-family="Arial, sans-serif" font-weight="800" font-size="16" letter-spacing="2.1" text-anchor="middle">
+      <textPath href="#${id}-belt" startOffset="50%">BLUES LONDYN FOOTBALL CLUB</textPath>
+    </text>
+    <g clip-path="url(#${id}-bust)" stroke-width="3.3" fill="${paper}">
+      <path d="M27 169Q34 131 53 124L83 116L91 94L119 87L126 112L150 121Q171 127 182 158V185H27Z"/>
+      <path d="M78 117L84 108L122 99L127 114Q105 126 78 117Z" fill="${ink}"/>
+      <path d="M80 118Q71 135 63 169M52 125L49 136M142 119L158 129L153 132L133 122" fill="none"/>
+      <polygon points="${starPts(107, 112, 6)}" stroke="none"/>
+      <g fill="${ink}" stroke="none"><circle cx="84" cy="130" r="2.8"/><circle cx="79" cy="145" r="2.8"/><circle cx="75" cy="160" r="2.8"/></g>
+      <g stroke-width="1.85">${medals}</g>
+      <path d="M80 54Q69 61 68 70L60 79Q59 82 68 83L68 89Q65 92 70 95L69 103Q70 110 81 108L94 106L103 111L123 102L127 81L108 61Z"/>
+      <path d="M80 58L93 65L90 78L98 72Q109 68 108 80Q107 89 99 89L104 99L119 103L127 81L109 60Z" fill="${ink}"/>
+      <path d="M102 91Q106 98 116 96M110 82L116 85M116 88L122 90" fill="none" stroke="${paper}" stroke-width="2"/>
+      <path d="M69 68Q78 61 86 69L76 68L71 71Z" fill="${ink}" stroke-width="1.8"/>
+      <circle cx="75" cy="72" r="2.3" fill="${ink}" stroke="none"/>
+      <path d="M98 81Q99 75 103 78L100 84M80 75L85 74M73 80L77 79M71 96L78 95M87 98L94 94" stroke-width="2" fill="none"/>
+      <path d="M68 84Q75 79 82 84Q86 88 93 86Q88 95 76 90L65 92Z" fill="${ink}" stroke-width="1.8"/>
+      <path d="M76 58L83 34Q111 35 142 51L125 80Q103 59 76 58Z"/>
+      <path d="M76 56L78 49Q102 50 129 72L125 80Q101 62 76 60L55 70Q53 64 76 56Z" fill="${ink}"/>
+      <path d="M88 37L85 46M94 38L92 46M100 40L98 47M106 42L104 49" stroke-width="1.7" fill="none"/>
+      <circle cx="114" cy="66" r="3" fill="${paper}" stroke="none"/>
+    </g>
+    <g fill="${ink}" stroke="none">${[-38, -26, -14, 14, 26, 38].map(a => `<circle transform="rotate(${a} 100 100)" cx="100" cy="185" r="2.6"/>`).join('')}</g>
+    <path d="M94 176H107V196H94ZM89 186H101" stroke-width="3.5" fill="none"/>
+  </g>`;
+}
+
 /** SVG markup of a crest (viewBox 0 0 100 120). */
 export function crestSvg(spec, { size = null } = {}) {
   const [c1, c2 = c1] = spec.colors || ['#ffffff', '#000000'];
@@ -181,12 +224,15 @@ export function crestSvg(spec, { size = null } = {}) {
   const rim = spec.rim || '#ffffff';
   const path = shapePath(spec.shape);
   const id = `cr${Math.random().toString(36).slice(2, 8)}`;
+  const wh = size ? ` width="${size}" height="${Math.round(size * 1.2)}"` : '';
+  if (spec.motif === 'pensioner') {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VB_W} ${VB_H}"${wh}>${pensionerBadge(id, motifColor, c1)}</svg>`;
+  }
   const motif = (MOTIFS[spec.motif] || MOTIFS.star)(motifColor, detail);
   // motif box sits in the shield's upper-centre (the heater narrows at the bottom)
   const my = spec.shape === 'round' ? 10 : spec.field === 'chief' ? 20 : 12;
   const ms = spec.shape === 'round' ? 0.82 : spec.field === 'chief' ? 0.78 : 0.84;
   const stars = (spec.stars || 0) > 0 ? chiefStars(spec.stars, spec.starColor || motifColor) : '';
-  const wh = size ? ` width="${size}" height="${Math.round(size * 1.2)}"` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VB_W} ${VB_H}"${wh}>
 <defs><clipPath id="${id}"><path d="${path}"/></clipPath></defs>
 <path d="${path}" fill="${rim}" transform="translate(50 60) scale(1.0) translate(-50 -60)"/>

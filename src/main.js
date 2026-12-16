@@ -1793,11 +1793,13 @@ async function bootstrap() {
       // the trees, the fence, the walkout, Wisła's faces: parkFilm1932.js) (comebackFilm.js MATCH_FILMS)
       if (comebackMatchFilm?.play(sc, config)) return;
       const name = club?.short || club?.name || '';
-      const toast = sc.era === 1932
-        ? t('12 czerwca 1932, I liga: Wisła – Pasy. Wtedy było 2:2')
-        : retro
-          ? t('Puchar Europy 1979: Wisła – Malmö, cały mecz')
-          : t('Wisła – {club}, cały mecz', { club: name });
+      const toast = sc.id === 'blues36'
+        ? t('24 maja 1936 · Wisła – Blues Londyn · Wtedy było 1:0')
+        : sc.id === 'pasy32'
+          ? t('12 czerwca 1932, I liga: Wisła – Pasy. Wtedy było 2:2')
+          : retro
+            ? t('Puchar Europy 1979: Wisła – Malmö, cały mecz')
+            : t('Wisła – {club}, cały mecz', { club: name });
       matchHud?.showToast(toast, 3200);
     };
 

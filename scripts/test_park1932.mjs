@@ -43,7 +43,7 @@ ok(isMatchOnly(sc) && sc.kind === 'match', 'a whole match only (kind match): no 
 ok(sc.date === '1932-06-12' && sc.dateLabel === '12.06.1932' && sc.kickoff === '17:30', 'dated 12 June 1932, 17:30');
 ok(sc.result.red === 2 && sc.result.blue === 2, 'that day it ended 2:2 (shown as "Wtedy 2:2")');
 ok(sc.era === 1932 && sc.venue === 'park1932' && sc.daytime === 'day', 'era 1932, the park ground, by day');
-ok(!COMEBACK_ACTION_IDS.includes('pasy32') && COMEBACK_ACTION_IDS.length === COMEBACK_SCENARIOS.length - 1, 'not counted among the comebacks to win');
+ok(!COMEBACK_ACTION_IDS.includes('pasy32') && COMEBACK_ACTION_IDS.length === COMEBACK_SCENARIOS.length - 2, 'the two pre-war matches do not count among the comebacks to win');
 ok(COMEBACK_SCENARIOS.every((s) => otherComebackScenario(s.id).id !== 'pasy32'), '"another comeback" never lands on it');
 
 // ---- Wisła 1932: the real names
@@ -87,11 +87,11 @@ ok(RING_STUDS.pitchX * PARK_1932.SCALE < 31.55 + 0.4 && RING_STUDS.pitchZ * PARK
 ok(RING_STUDS.outer > TR + TW + 0.3, "ring studs: out past the track and its rail");
 ok(src('scene/park1932/park.js').includes('if(!parent.userData.low)ringStuds('), "ring studs: left out on weaker devices (like the other studs)");
 const st = src('scene/stadium.js');
-ok(/kind === 'park1932'/.test(st) && /new Park1932\(/.test(st), "stadium.setVenue('park1932') builds the park lazily");
-ok(/this\.parkGround\.group\.visible = this\.venue === 'park1932'/.test(st), 'shown only at that venue');
+ok(st.includes('isParkVenue(kind)') && /new Park1932\(/.test(st), "stadium.setVenue('park1932') builds the park lazily");
+ok(st.includes('this.parkGround.group.visible = isParkVenue(this.venue)'), 'shown only at the park');
 ok(/rotation\.y = Math\.PI/.test(src('scene/park1932.js')), 'turned round: the grandstand across from the match camera');
 ok(!/RoundedBoxGeometry/.test(src('scene/park1932/crowd.js')) && !src('scene/park1932/crowd.js').includes('InstancedMesh'), "the crowd: only the makieta's places (the figures are the game's fans)");
-ok(/venue !== 'park1932'/.test(src('scene/world.js')), 'no CO2 cannons / light show in 1932');
+ok(src('scene/world.js').split('!isParkVenue(this.stadium?.venue)').length === 3, 'no CO2 cannons / light show in the park');
 ok(/uBpScatter\.value = park \? 0\.75/.test(st) && /uBpScatter \* smoothstep/.test(src('scene/brickPitch.js')), 'a pitch of its day: faded, worn through in patches all over');
 
 // ---- main.js: open from the start, the rules of an old match
@@ -115,7 +115,7 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
 // ---- the goals of the day: timber
 {
   const st = src('scene/stadium.js');
-  ok(st.includes("g.setWooden(this.venue === 'park1932')") && st.includes('function buildWoodenGoalFrame(side)'), 'timber goals in 1932 (square posts, iron brackets), the white frame of today elsewhere');
+  ok(st.includes('g.setWooden(isParkVenue(this.venue))') && st.includes('function buildWoodenGoalFrame(side)'), 'timber goals in the park (square posts, iron brackets), the white frame of today elsewhere');
   ok(st.includes('for (const m of this.frame || []) m.visible = !on;'), 'the white frame hidden, the nets kept');
 }
 
@@ -149,7 +149,7 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
   const cr = src('scene/crowd.js');
   ok(cr.includes("return look.headgear === 'hat';") && src('scene/klocuchFan.js').includes('hat: { geometry: hatGeometry(), pivotY: 0 },'), 'the fan figure has a hat (FanKit part)');
   const st = src('scene/stadium.js');
-  ok(st.includes('seats: parkSeats,') && st.includes('createLook: createParkFanLook,') && st.includes("next === 'park1932' && this.parkCrowd ? this.parkCrowd"), 'stadium: a StadiumCrowd of the park on the shared kit, the crowd in force there (goals reach it)');
+  ok(st.includes('parkSeats(kit, { ...opts, venue: want })') && st.includes('createLook: createParkFanLook,') && st.includes('isParkVenue(next) && this.parkCrowd ? this.parkCrowd'), 'stadium: a StadiumCrowd of the park on the shared kit, the crowd in force there (goals reach it)');
   ok(!src('scene/park1932/park.js').includes('spectators(park)'), "the makieta's own figures are gone");
   // the queue walks to the gate in the film; its rows repeat only after its own shot
   const qp = parkQueuePlaces();
@@ -169,7 +169,7 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
 {
   const bm = src('scene/ballMesh.js');
   ok(bm.includes('function createLeatherBall()') && bm.includes('setLeather(on)') && bm.includes('if (this.leather) wrapper.visible = false;'), 'a brown leather ball in 18 panels with a lace (the modern one hidden, even if it loads later)');
-  ok(src('scene/world.js').includes("this.ballVisual?.setLeather?.(venue === 'park1932')"), 'only on the 1932 ground (every other venue: the modern ball)');
+  ok(src('scene/world.js').includes('this.ballVisual?.setLeather?.(isParkVenue(venue))'), 'only in the park (every other venue: the modern ball)');
   ok(src('ui/oldFilm.css').includes('sepia(0.22)'), 'a lighter touch of sepia');
 }
 

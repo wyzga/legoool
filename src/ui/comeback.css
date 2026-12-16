@@ -1795,6 +1795,40 @@ body.comeback-film .hud-player-card {
   text-shadow: 0 3px 18px rgba(0, 0, 0, 0.65);
 }
 
+.cb-film-badge {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  width: min(19vh, 154px);
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.48));
+}
+
+.cb-film-cap.is-lineup {
+  left: 50%;
+  bottom: 50%;
+  translate: -50% 50%;
+  width: min(91vw, 940px);
+  max-width: none;
+  padding: clamp(10px, 3vh, 36px) 8px;
+  box-sizing: border-box;
+  background: #231910ef;
+  color: var(--film-paper);
+  border: 5px double currentColor;
+  text-align: center;
+}
+
+.cb-film-cap.is-lineup .cb-film-title {
+  font: 600 clamp(12px, min(2.85vw, 5vh), 30px)/1.44 var(--film-font);
+  text-transform: none;
+  white-space: pre-line;
+}
+
+.cb-film-cap.is-lineup .cb-film-kicker {
+  color: var(--film-paper);
+  background: transparent;
+  font-size: clamp(11px, 2.5vh, 18px);
+}
+
 .cb-film-skip {
   position: absolute;
   right: max(20px, 4vw);

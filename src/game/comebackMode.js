@@ -244,16 +244,16 @@ const WISLA_1979 = Object.freeze([
 // I liga's 7th round, 2:2 at the Stadion Wisły), six of the eleven in the engine's slots: Koźmin in goal,
 // Szczepanik and Oleksik at the back, Kotlarczyk and Balcer (who scored that day), Reyman the captain up front.
 // main.js gives them the 1932 kit (clubs.js wislaRetroKit(gk, 1932): no numbers on the shirts yet).
-const P32 = (slug, pos, num, first, last, look, stats, extra = {}) =>
+const prewarPlayer = (base, prefix) => (slug, pos, num, first, last, look, stats, extra = {}) =>
   Object.freeze({
-    idx: 930 + Number(num),
+    idx: base + Number(num),
     pos,
     num: String(num),
     display: `${first[0]}. ${last}`,
     firstName: first,
     surname: last.toUpperCase(),
     slug,
-    texKey: `w32_${slug}`,
+    texKey: `${prefix}_${slug}`,
     skin: 'light_nougat',
     skinHex: '#F2C89E',
     browStyle: 'straight',
@@ -266,6 +266,7 @@ const P32 = (slug, pos, num, first, last, look, stats, extra = {}) =>
     era: 1932,
     ...extra,
   });
+const P32 = prewarPlayer(930, 'w32');
 export const WISLA_1932 = Object.freeze([
   P32('w32-kozmin', 'Bramkarze', 1, 'Maksymilian', 'Koźmin', { hairStyle: 'short_side_slick', hairHex: '#362216', browHex: '#2a190f' }, { pac: 58, sho: 48, pas: 60, def: 58, gk: 78 }),
   P32('w32-szczepanik', 'Obrońcy', 2, 'Stanisław', 'Szczepanik', { hairStyle: 'high_part_swept', hairHex: '#4B3524', browHex: '#3a2819' }, { pac: 70, sho: 56, pas: 66, def: 80, gk: 60 }),
@@ -273,6 +274,30 @@ export const WISLA_1932 = Object.freeze([
   P32('w32-kotlarczyk', 'Pomocnicy', 5, 'Józef', 'Kotlarczyk', { hairStyle: 'side_part_swept', hairHex: '#362216', browHex: '#2a190f' }, { pac: 74, sho: 68, pas: 82, def: 74, gk: 60 }),
   P32('w32-balcer', 'Pomocnicy', 11, 'Mieczysław', 'Balcer', { hairStyle: 'short_side_slick', hairHex: '#664B34', browHex: '#4f3a28' }, { pac: 80, sho: 76, pas: 76, def: 62, gk: 60 }),
   P32('w32-reyman', 'Napastnicy', 9, 'Henryk', 'Reyman', { hairStyle: 'side_part_swept', hairHex: '#241710', browHex: '#1b110b' }, { pac: 99, sho: 99, pas: 99, def: 99, gk: 60 }, { legendary: true }), // LEGENDA: the best at everything (traits.js LEGEND_TUNING)
+]);
+
+// 24 May 1936, 30th anniversary. Starting XI in 2–3–5 order, before the substitutions.
+// https://www.tswisla.pl/z-kart-historii-wisla-lepsza-od-chelsea/
+// https://www.historiawisly.pl/wiki/index.php?title=1936.05.24_Wis%C5%82a_Krak%C3%B3w_-_Chelsea_Londyn_1:0
+export const WISLA_1936_XI = Object.freeze([
+  'Edward Madejski',
+  'Władysław Szumilas', 'Alojzy Sitko',
+  'Józef Kotlarczyk', 'Jan Kotlarczyk', 'Mieczysław Jezierski',
+  'Bolesław Habowski', 'Henryk Kopeć', 'Władysław Szewczyk', 'Artur Woźniak', 'Antoni Łyko',
+]);
+const player36 = prewarPlayer(945, 'w36');
+const P36 = (n, slug, pos, hairStyle, hairHex, stats) => {
+  const [first, last] = WISLA_1936_XI[n - 1].split(' ');
+  return player36(`w36-${slug}`, pos, n, first, last, { hairStyle, hairHex, browHex: hairHex }, stats);
+};
+export const WISLA_1936 = Object.freeze([
+  P36(1, 'madejski', 'Bramkarze', 'short_side_slick', '#422818', { pac: 63, sho: 48, pas: 71, def: 66, gk: 92 }),
+  P36(3, 'sitko', 'Obrońcy', 'high_part_swept', '#251b16', { pac: 79, sho: 58, pas: 73, def: 89, gk: 60 }),
+  P36(2, 'szumilas', 'Obrońcy', 'parted_wavy', '#352119', { pac: 74, sho: 55, pas: 69, def: 82, gk: 60 }),
+  // The left winger takes MID_L in the game's 2–2–1.
+  P36(11, 'lyko', 'Pomocnicy', 'short_side_slick', '#523b28', { pac: 94, sho: 88, pas: 86, def: 61, gk: 60 }),
+  P36(5, 'kotlarczyk', 'Pomocnicy', 'side_part_swept', '#362216', { pac: 78, sho: 72, pas: 89, def: 85, gk: 60 }),
+  P36(10, 'wozniak', 'Napastnicy', 'parted_wavy', '#2b1d17', { pac: 84, sho: 91, pas: 79, def: 52, gk: 60 }),
 ]);
 
 /**
@@ -508,12 +533,34 @@ const SCENARIOS = [
     weather: 'clear',
     daytime: 'day', // a June afternoon
   }),
+  Object.freeze({
+    id: 'blues36',
+    kind: 'match',
+    clubId: 'blues36',
+    date: '1936-05-24',
+    dateLabel: '24.05.1936',
+    season: '1936',
+    competition: 'friendly',
+    kickoff: '17:30',
+    result: Object.freeze({ red: 1, blue: 0 }),
+    minute: '0',
+    score: Object.freeze({ red: 0, blue: 0 }),
+    hero: 'w36-lyko',
+    captain: 'w36-kotlarczyk',
+    squad: Object.freeze(WISLA_1936.map((p) => p.slug)),
+    redSquad: WISLA_1936,
+    era: 1932, // the pre-war rules, kit and newsreel preset (retroEra.js)
+    venue: 'park1936',
+    difficulty: 'normal',
+    weather: 'clear',
+    daytime: 'day',
+  }),
 ];
 
-/** The comebacks in the picker's order: from the oldest in the club's history to the newest (keys 1-6). */
+/** The comebacks in the picker's order: from the oldest in the club's history to the newest. */
 export const COMEBACK_SCENARIOS = Object.freeze([...SCENARIOS].sort((a, b) => a.date.localeCompare(b.date)));
 
-/** A whole match only (no action to win): 1932. */
+/** A whole match only (no action to win). */
 export function isMatchOnly(sc) {
   return sc?.kind === 'match';
 }

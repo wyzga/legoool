@@ -14,6 +14,7 @@
 // rain / snow / mist deck the sun fades to a soft grey daylight (faint shadows) and the floodlights
 // come back on at part power, as they do on a gloomy afternoon.
 import * as THREE from 'three';
+import { isParkVenue } from '../game/retroEra.js';
 import { SECTOR_LAMP_UNIFORMS } from './sectorLamps.js';
 import { setKlocuchPlasticEnvDay, SHADOW_PROXY_MAT } from './klocuchFigure.js';
 
@@ -342,7 +343,7 @@ export class DayLight {
       l.intensity = N.spots[i] * lampK * (world.ultra ? 1.42 : 1);
     });
     // The cyan canopy and warm roof lights belong to the modern ground only.
-    const accentK = stadium.venue === 'reymonta1979' || stadium.venue === 'park1932' ? 0 : D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
+    const accentK = stadium.venue === 'reymonta1979' || isParkVenue(stadium.venue) ? 0 : D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
     (stadium.accentLights || []).forEach((l, i) => {
       l.intensity = N.accents[i] * accentK;
     });

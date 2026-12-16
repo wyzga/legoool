@@ -15,6 +15,7 @@ import { parkPoint } from '../scene/park1932.js';
 import { GATE, FG } from '../scene/park1932/layout.js';
 import { dressReferee, pickRefereeData } from '../scene/refereeVisual.js';
 import { ParkQueueFans } from '../scene/park1932/queueFans.js';
+import { WISLA_1936_XI } from './comebackMode.js';
 
 const P = parkPoint; // makieta metres -> the game's world
 
@@ -208,10 +209,91 @@ export const PARK_FILM_1932 = Object.freeze([
   },
 ]);
 
+// The jubilee film shares the park's walkout and portrait shots. Leave the centre
+// of the wide shot free for the new stand, then move in on its lettering and box.
+const parkShot = (id) => PARK_FILM_1932.find((s) => s.id === id);
+export const PARK_FILM_1936 = Object.freeze([
+  {
+    ...parkShot('park'),
+    kicker: () => t('KRAKÓW · 24 MAJA 1936'),
+    title: () => t('Wisła – Blues Londyn'),
+  },
+  {
+    ...parkShot('queue'),
+    kicker: () => t('30-LECIE TS WISŁA'),
+    title: () => t('Przed bramą stadionu'),
+  },
+  {
+    id: 'rail',
+    sec: 3.2,
+    dof: 0.12,
+    kicker: () => t('KRAKÓW · 24 MAJA 1936'),
+    title: () => t('Dziesięć tysięcy widzów'),
+    // From the corner, along the standing crowd towards the far goal.
+    pose: () => ({
+      from: { p: P(-30, 5.9, 10), l: P(-9, 0.8, 29), fov: 40 },
+      to: { p: P(-20, 4.1, 16), l: P(12, 0.5, 28), fov: 36 },
+    }),
+  },
+  {
+    ...parkShot('trees'),
+    id: 'lineup',
+    sec: 6.5,
+    kicker: () => t('WISŁA · WYJŚCIOWA JEDENASTKA'),
+    title: () => [[0, 1], [1, 3], [3, 6], [6, 9], [9, 11]].map(([a, b]) => WISLA_1936_XI.slice(a, b).join('  ·  ')).join('\n'),
+  },
+  {
+    id: 'panorama',
+    sec: 4.7,
+    dof: 0.1,
+    kicker: () => t('PO HURAGANIE Z 1935 ROKU'),
+    title: () => t('Nowa trybuna Wisły'),
+    pose: () => ({
+      from: { p: P(-7, 2.4, 24), l: P(0, 1.8, -31), fov: 41 },
+      to: { p: P(0, 2.7, 21), l: P(0, 2, -31), fov: 39 },
+    }),
+  },
+  {
+    id: 'stand',
+    sec: 3.8,
+    dof: 0.12,
+    kicker: () => t('TRYBUNA · GODZ. 17:30'),
+    title: () => t('Loża honorowa'),
+    pose: () => ({
+      from: { p: P(14, 2.4, -6), l: P(2, 5.8, -31), fov: 39 },
+      to: { p: P(5, 2.9, -8), l: P(0, 5.8, -31), fov: 38 },
+    }),
+  },
+  {
+    id: 'tunnel',
+    sec: 3.6,
+    dof: 0.1,
+    // Let the printed dates above the entrance speak for themselves.
+    kicker: () => '',
+    title: () => '',
+    pose: () => ({
+      from: { p: [0.8, 1.3, 22], l: [0, 2.85, 38], fov: 24 },
+      to: { p: [-1, 1.5, 9], l: [0, 2.3, 31], fov: 32 },
+    }),
+  },
+  {
+    ...parkShot('walkout'),
+    kicker: () => t('MECZ JUBILEUSZOWY'),
+    title: () => t('Wychodzą Wisła i Blues Londyn'),
+  },
+  parkShot('faces'),
+  { ...parkShot('captains'), title: () => t('Kapitan Wisły · Jan Kotlarczyk') },
+  {
+    ...parkShot('kickoff'),
+    kicker: () => t('45′ · ANTONI ŁYKO Z KARNEGO'),
+    title: () => t('Wtedy było 1:0. A dziś?'),
+  },
+]);
+
 /** Start (s) of a shot of the film. */
-export function parkShotStart(id) {
+export function parkShotStart(id, shots = PARK_FILM_1932) {
   let t0 = 0;
-  for (const s of PARK_FILM_1932) {
+  for (const s of shots) {
     if (s.id === id) return t0;
     t0 += s.sec;
   }
@@ -220,15 +302,28 @@ export function parkShotStart(id) {
 
 /** Where a walker is at tw seconds after setting off (pure: the test runs it). */
 export function parkWalkerAt(w, tw, out = {}) {
+  // 1936: stay in file until clear of the tunnel and its flanking rails.
+  const exit = w.exitZ ?? w.from.z;
+  const speed = w.speed ?? PARK_WALK.speed;
+  const run = (w.from.z - exit) / speed;
+  if (tw < run) {
+    out.x = w.from.x;
+    out.z = w.from.z - Math.max(0, tw) * speed;
+    out.moving = tw > 0;
+    out.yaw = Math.PI;
+    out.arrived = false;
+    return out;
+  }
+  tw -= run;
   const dx = w.to.x - w.from.x;
-  const dz = w.to.z - w.from.z;
+  const dz = w.to.z - exit;
   const dist = Math.hypot(dx, dz) || 1;
-  const d = Math.min(dist, Math.max(0, tw) * PARK_WALK.speed);
+  const d = Math.min(dist, Math.max(0, tw) * speed);
   out.x = w.from.x + (dx / dist) * d;
-  out.z = w.from.z + (dz / dist) * d;
+  out.z = exit + (dz / dist) * d;
   out.moving = tw > 0 && d < dist;
   const walkYaw = Math.atan2(dx, dz); // ('z_forward': yaw 0 looks down +z)
-  const arrivedAt = dist / PARK_WALK.speed;
+  const arrivedAt = dist / speed;
   const k = tw <= arrivedAt ? 0 : Math.min(1, (tw - arrivedAt) / PARK_WALK.turn);
   let turn = Math.PI - walkYaw; // to face the camera (-z)
   turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -239,7 +334,7 @@ export function parkWalkerAt(w, tw, out = {}) {
 
 /** The film's own scene: the park in its before-the-match state, the walkout's figures. */
 export class ParkFilmStage1932 {
-  constructor({ world, config, roster = [], captain = 'w32-reyman' }) {
+  constructor({ world, config, roster = [], captain = 'w32-reyman', shots = PARK_FILM_1932 }) {
     this.world = world;
     this.park = world.stadium?.parkGround || null;
     this.park?.setMatchMode(false); // the gate open, the queue going in
@@ -255,9 +350,10 @@ export class ParkFilmStage1932 {
       console.warn('[ParkFilm1932] the queue is unavailable:', err);
     }
     this._cheered = false;
-    this.walk0 = (parkShotStart('walkout') ?? 16) - PARK_WALK.lead;
-    this.kick0 = parkShotStart('kickoff') ?? 30;
-    this.meet0 = parkShotStart('captains') ?? this.kick0;
+    const tunnel = parkShotStart('tunnel', shots);
+    this.walk0 = tunnel ?? parkShotStart('walkout', shots) - PARK_WALK.lead;
+    this.kick0 = parkShotStart('kickoff', shots);
+    this.meet0 = parkShotStart('captains', shots);
     this.walkers = [];
     this.faces = [];
     this._st = {};
@@ -267,6 +363,8 @@ export class ParkFilmStage1932 {
     const red = Array.isArray(config?.redSquad) ? config.redSquad : [];
     const blue = Array.isArray(config?.blueSquad) ? config.blueSquad : [];
     const W = PARK_WALK;
+    const startZ = tunnel === null ? W.startZ : 35.2;
+    const route = tunnel === null ? {} : { exitZ: 32, speed: 4.15 };
     // Wisła on the screen's left of the referee (x > 0: the match camera looks down +z), Pasy on its right
     const sides = [
       { team: 'red', squad: red, side: 1, order: lineOrder(red, captain) },
@@ -276,7 +374,7 @@ export class ParkFilmStage1932 {
       const ref = pickRefereeData(roster, red, blue);
       const v = factory.createPlayerVisual({ id: 'park32_ref', team: 'red', slot: 3, isGK: false, playerData: ref });
       dressReferee(v, ref?.refereeKit);
-      this._add(v, { from: { x: 0, z: W.startZ - 1.6 }, to: { x: 0, z: W.lineZ } }, 'ref');
+      this._add(v, { ...route, from: { x: 0, z: startZ - 1.6 }, to: { x: 0, z: W.lineZ } }, 'ref');
       for (const { team, squad, side, order } of sides) {
         order.forEach((p, j) => {
           const v2 = factory.createPlayerVisual({
@@ -287,7 +385,7 @@ export class ParkFilmStage1932 {
             playerData: p,
           });
           const x = side * (W.inner + j * W.spacing);
-          this._add(v2, { from: { x: side * W.fileX, z: W.startZ + j * W.gap }, to: { x, z: W.lineZ } }, j === 0 ? team : null);
+          this._add(v2, { ...route, from: { x: side * W.fileX, z: startZ + j * W.gap }, to: { x, z: W.lineZ } }, j === 0 ? team : null);
           if (team === 'red') {
             const role = String(p.slug || '').toLowerCase() === captain ? t('KAPITAN') : (POS_KICKER[p.pos] || (() => ''))();
             this.faces.push({ x, kicker: `WISŁA · ${role}`, title: fullName(p) });
@@ -367,7 +465,7 @@ export class ParkFilmStage1932 {
         s.pos.x = st.x;
         s.pos.z = st.z;
         s.yaw = st.yaw;
-        s.speed = st.moving ? PARK_WALK.speed : 0;
+        s.speed = st.moving ? w.plan.speed ?? PARK_WALK.speed : 0;
         s.animState = st.moving ? 'run' : 'idle';
         if (v.poseOverride === w.poseFn) v.poseOverride = null;
       }

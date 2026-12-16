@@ -10,6 +10,8 @@
 // (camera.js MATCH_CAMERA_SIDE = -1), as in the photograph of the derby. Static: no update per frame.
 import * as THREE from 'three';
 import { parkGier } from './park1932/park.js';
+import { grandstand } from './park1932/stand.js';
+import { grandstand1936 } from './park1932/stand1936.js';
 import { crowdPlaces } from './park1932/crowd.js';
 
 export const PARK_1932 = Object.freeze({
@@ -96,15 +98,15 @@ function mulberry(seed) {
  * The crowd of the park (crowd.js seats: x, y, z, yaw, standing, scale, look...): everybody of the makieta but the
  * queue (the film's walkers). On the benches and the branches seated, the rest on their feet. No flat fans.
  */
-export function parkSeats(kit, { density = 'high' } = {}) {
+export function parkSeats(kit, { density = 'high', venue = 'park1932' } = {}) {
   const lookRand = mulberry(1932);
   const rand = mulberry(612);
   const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
   const seats = [];
-  for (const p of crowdPlaces()) {
+  for (const p of crowdPlaces(venue, density)) {
     if (p.group === 'queue') continue;
     // (a weaker device: a third fewer on their feet round the rail; the stand stays full)
-    if (density === 'low' && p.pose === 'stand' && rand() < 0.33) continue;
+    if (venue === 'park1932' && density === 'low' && p.pose === 'stand' && rand() < 0.33) continue;
     const [x, y, z] = parkPoint(p.x, p.y, p.z);
     const look = createParkFanLook(lookRand, lookOpts, p.child);
     const seated = p.pose === 'sit' || p.pose === 'tree';
@@ -140,21 +142,40 @@ export function parkQueuePlaces() {
 }
 
 export class Park1932 {
-  constructor({ low = false } = {}) {
+  constructor({ low = false, venue = 'park1932' } = {}) {
     this.group = parkGier({ low });
-    this.group.name = 'Park1932';
+    this.stands = new Map();
+    this.setStand(venue);
     this.group.rotation.y = Math.PI; // the grandstand across from the camera
     this.group.position.y = PARK_1932.Y;
     this.group.scale.setScalar(PARK_1932.SCALE);
-    this.group.traverse((o) => {
+    this._freeze(this.group);
+    this.setMatchMode(true);
+  }
+
+  // The park, trees, track and gate are shared. Build only the requested architecture.
+  setStand(venue) {
+    if (!this.stands.has(venue)) {
+      const build = venue === 'park1936' ? grandstand1936 : grandstand;
+      const stand = build(this.group);
+      this._freeze(stand);
+      this.stands.set(venue, stand);
+    }
+    for (const [id, stand] of this.stands) stand.visible = id === venue;
+    // Keep daylight through the new arcade as in the pitch-side photographs.
+    const trees = this.group.userData.behindStand;
+    trees.scale.y = venue === 'park1936' ? 0.44 : 1;
+    trees.updateMatrix();
+    this.group.name = venue === 'park1936' ? 'Park1936' : 'Park1932';
+  }
+
+  _freeze(root) {
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = false;
         o.receiveShadow = false;
       }
-    });
-    this.setMatchMode(true);
-    this.group.updateMatrixWorld(true);
-    this.group.traverse((o) => {
       o.matrixAutoUpdate = false;
     });
   }

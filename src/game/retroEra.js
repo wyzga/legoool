@@ -17,7 +17,8 @@
 import { t } from '../i18n.js';
 
 /** The venue a retro match is played at -> its era (scene/stadium.js setVenue). */
-export const RETRO_VENUE_ERA = Object.freeze({ reymonta1979: 1979, park1932: 1932 });
+export const RETRO_VENUE_ERA = Object.freeze({ reymonta1979: 1979, park1932: 1932, park1936: 1932 });
+export const isParkVenue = (venue) => venue === 'park1932' || venue === 'park1936';
 
 /** 1979 | 1932 | null for a venue name. */
 export function eraOfVenue(venue) {

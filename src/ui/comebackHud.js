@@ -40,6 +40,17 @@ export function comebackInfo(id) {
       tag: t('Akcja meczu'),
     };
   }
+  if (sc.id === 'blues36') {
+    return {
+      ...base,
+      minute: sc.kickoff,
+      side: t('30-lecie Wisły · Nowa trybuna'),
+      heroName: t('45′ · Antoni Łyko z karnego'),
+      tag: t('Jubileusz 1936'),
+      place: t('Stadion Wisły, dzień'),
+      result: `${sc.result.red}:${sc.result.blue}`,
+    };
+  }
   if (sc.id === 'pasy32') {
     // 1932: no action - the fixture itself (the kick-off time where the others have the minute)
     return {
@@ -193,10 +204,10 @@ export class ComebackHud {
             <div class="cb-pick-titles">
               <p class="cb-kicker">${t('Wyzwanie solo')}</p>
               <h1 class="cb-pick-title" id="cb-pick-title">${t('POWROTY NA REYMONTA')}</h1>
-              <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły. Strzel gola jak wtedy, a potem zagraj cały mecz.')}</p>
+              <p class="cb-pick-lead">${t('Zagraj przedwojenny mecz lub odtwórz słynną akcję Wisły i odblokuj całe spotkanie.')}</p>
             </div>
             <p class="cb-pick-count" data-cb="pick-count"></p>
-            <div class="cb-level" data-cb="level" role="group" aria-labelledby="cb-level-lbl" title="${escapeHtml(t('Poziom meczów z 1932 i 1979 oraz całego meczu po wygranej akcji. Same akcje mają stały poziom.'))}">
+            <div class="cb-level" data-cb="level" role="group" aria-labelledby="cb-level-lbl" title="${escapeHtml(t('Poziom dotyczy całych meczów. Same akcje mają stały poziom.'))}">
               <span class="cb-level-lbl" id="cb-level-lbl">${t('Poziom meczu')}</span>
               <span class="cb-level-pills">${MATCH_LEVELS.map((k) => `<button type="button" class="cb-level-btn" data-cb-level="${k}" aria-pressed="false">${LEVEL_LABEL[k]()}</button>`).join('')}</span>
               <span class="cb-keys" data-cb="key-level"></span>
@@ -210,6 +221,7 @@ export class ComebackHud {
         <i class="cb-film-bar is-top" aria-hidden="true"></i>
         <i class="cb-film-bar is-bot" aria-hidden="true"></i>
         <div class="cb-film-cap" data-cb="film-cap" aria-live="polite">
+          <img class="cb-film-badge" data-cb="film-badge" alt="" hidden />
           <p class="cb-film-kicker" data-cb="film-kicker"></p>
           <h2 class="cb-film-title" data-cb="film-title"></h2>
         </div>
@@ -912,8 +924,13 @@ export class ComebackHud {
   }
 
   /** A new shot: its caption slides in. */
-  setFilmCaption(kicker, title) {
+  setFilmCaption(kicker, title, shot) {
     const cap = this.els['film-cap'];
+    cap.hidden = !kicker && !title;
+    cap.classList.toggle('is-lineup', shot === 'lineup');
+    const badge = this.els['film-badge'];
+    badge.hidden = this._scenario !== 'blues36' || shot !== 'park';
+    if (!badge.hidden) badge.src = getClub(this._scenario).crestUrl;
     this.els['film-kicker'].textContent = kicker || '';
     this.els['film-title'].textContent = title || '';
     cap.classList.remove('is-on');

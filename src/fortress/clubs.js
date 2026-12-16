@@ -260,6 +260,19 @@ const HISTORIC_DATA = [
       ['Edmund', 'Sitarz', 'l', 5], ['Bolesław', 'Marchewka', 'l', 8], ['Feliks', 'Zając', 'l', 9],
     ],
   },
+  // The visiting London side at the 1936 jubilee. Fictional surnames and badge.
+  {
+    id: 'blues36', name: 'Blues Londyn', code: 'BLU', board: 'BLUES', bulb: 'BLUES', short: 'Blues Londyn', strength: 5, keepKit: true, era: 1932,
+    ui: { color: '#1748a2', ink: '#dceaff' },
+    crest: { shape: 'round', field: 'plain', colors: ['#fffdf4'], motif: 'pensioner', motifColor: '#15171c', rim: '#15171c' },
+    home: { jersey: '#1749A6', trim: '#F6F1DF', shorts: '#F4F1E8', socks: '#202338', sockStripe: '#F4F1E8', boot: '#2A1E16', bootAccent: '#2A1E16', collar: 'crew', sponsor: '', retro: true, bare: true },
+    away: { jersey: '#F4F1E8', trim: '#1749A6', shorts: '#1749A6', socks: '#202338', sockStripe: '#F4F1E8', boot: '#2A1E16', collar: 'crew', sponsor: '', retro: true, bare: true },
+    gk: { jersey: '#447044', trim: '#22412B', shorts: '#242327', socks: '#202338', sockStripe: '#F4F1E8', glove: '#E6E0D2', boot: '#2A1E16', retro: true, bare: true },
+    squad: [
+      ['Victor', 'Woodford', 'f', 1], ['John', 'Oakes', 'l', 2], ['George', 'Barker', 'l', 3],
+      ['Allan', 'Crawley', 'f', 5], ['Harry', 'Burton', 'l', 10], ['George', 'Milton', 'f', 9],
+    ],
+  },
 ];
 
 /**

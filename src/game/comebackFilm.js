@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { t } from '../i18n.js';
 import { oppGoalX } from './sides.js';
 import { oldClockCentre as clockAt } from '../scene/oldReymonta.js';
-import { PARK_FILM_1932, ParkFilmStage1932 } from './parkFilm1932.js';
+import { PARK_FILM_1932, PARK_FILM_1936, ParkFilmStage1932 } from './parkFilm1932.js';
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -186,11 +186,12 @@ const KICKOFF_SHOTS = (films) => {
 export const MATCH_FILMS = Object.freeze({
   malmo: KICKOFF_SHOTS(COMEBACK_FILMS.malmo),
   pasy32: PARK_FILM_1932, // 1932: the park, the queue, the trees, the fence, the walkout, the faces (parkFilm1932.js)
+  blues36: PARK_FILM_1936,
 });
 
 // A film's own scene (its figures, the venue's state while it runs): new Stage({ world, config, roster, captain }),
 // then update(t, step) each frame, ctx() into the shots' ctx, dispose() at the end
-const MATCH_FILM_STAGES = Object.freeze({ pasy32: ParkFilmStage1932 });
+const MATCH_FILM_STAGES = Object.freeze({ pasy32: ParkFilmStage1932, blues36: ParkFilmStage1932 });
 
 export class ComebackMatchFilm {
   /** engine: MatchEngine; hud: comebackHud (its film layer and captions); roster: the referee's face. */
@@ -232,7 +233,7 @@ export class ComebackMatchFilm {
     this._cap = null;
     const Stage = MATCH_FILM_STAGES[sc.id];
     try {
-      this._stage = Stage ? new Stage({ world: this.world, config: config || {}, roster: this.roster, captain: sc.hero }) : null;
+      this._stage = Stage ? new Stage({ world: this.world, config: config || {}, roster: this.roster, captain: sc.captain ?? sc.hero, shots }) : null;
     } catch (err) {
       console.warn('[ComebackMatchFilm] no scene for the film:', err);
       this._stage = null;
@@ -273,7 +274,7 @@ export class ComebackMatchFilm {
       this._shot = i;
       this._cap = null;
       if (i > 0) this.world.postfx?.pulse?.('cut', 1);
-      if (!s.caption) this.hud?.setFilmCaption?.(s.kicker(), s.title(), i);
+      if (!s.caption) this.hud?.setFilmCaption?.(s.kicker(), s.title(), s.id);
     }
     this._stage?.update(this.t, Math.min(0.05, Math.max(0.001, this._dt)));
     const ctx = this._ctx();
