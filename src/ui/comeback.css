@@ -216,31 +216,27 @@ body.comeback-on [data-action='tactic'] {
   row-gap: 6px;
   min-height: 78px;
   padding: 10px 14px 10px 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-left: 6px solid var(--club);
-  background: linear-gradient(180deg, rgba(14, 39, 83, 0.92) 0%, rgba(6, 20, 46, 0.96) 100%); /* (no color-mix) */
-  background:
-    linear-gradient(90deg, color-mix(in srgb, var(--club) 24%, transparent) 0%, rgba(6, 20, 46, 0) 34%),
-    linear-gradient(180deg, rgba(14, 39, 83, 0.92) 0%, rgba(6, 20, 46, 0.96) 100%);
+  /* one look for every row (no club colours): the crests carry the clubs, red marks the chosen row */
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 4px solid rgba(255, 255, 255, 0.1);
+  background: rgba(8, 24, 54, 0.82);
   color: #dbe6ff;
   cursor: pointer;
   transition:
-    transform 0.2s var(--ease-out, ease-out),
-    border-color 0.2s var(--ease-out, ease-out),
-    box-shadow 0.2s var(--ease-out, ease-out);
+    background-color 0.2s var(--ease-out, ease-out),
+    border-color 0.2s var(--ease-out, ease-out);
 }
 
 .cb-row:hover {
-  border-color: rgba(255, 255, 255, 0.34);
+  border-color: rgba(255, 255, 255, 0.22);
   color: #fff;
 }
 
 .cb-row.is-focused {
-  transform: translateX(6px);
-  border-color: #ff6a7d;
-  border-left-color: var(--club);
+  border-color: rgba(255, 255, 255, 0.3);
+  border-left-color: var(--red, #c8102e);
+  background: rgba(16, 42, 90, 0.94);
   color: #fff;
-  box-shadow: 0 14px 34px rgba(200, 16, 46, 0.26), 0 0 0 2px var(--red, #c8102e);
 }
 
 .cb-row-key {
@@ -275,8 +271,11 @@ body.comeback-on [data-action='tactic'] {
 }
 
 .cb-row-score .cb-minute {
-  margin-left: 4px;
-  font-size: 13px;
+  margin-left: 6px;
+  padding: 0;
+  background: none;
+  color: #8fb4ff;
+  font-size: 15px;
 }
 
 .cb-row-main,
@@ -341,8 +340,12 @@ body.comeback-on [data-action='tactic'] {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.25;
+  color: #8fb4ff;
+}
+
+.cb-hero .ico {
   color: #ffd76a;
 }
 
@@ -402,17 +405,32 @@ body.comeback-on [data-action='tactic'] {
 }
 
 .cb-row-full {
-  border-color: #ffd76a;
-  background: rgba(255, 215, 106, 0.14);
-  color: #ffd76a;
+  border-color: rgba(255, 255, 255, 0.34);
+  background: transparent;
+  color: #fff;
+}
+
+/* the key caps only on the chosen row (kept in place, so the buttons keep their width) */
+.cb-row:not(.is-focused) .cb-row-btn .cb-keys {
+  visibility: hidden;
 }
 
 .cb-row-play:hover {
   background: #e0213f;
 }
 
+/* one red button on the screen: the chosen (or pointed) row's; the others wait in outline */
+.cb-row:not(.is-focused):not(:hover) .cb-row-play {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: transparent;
+}
+
+.cb-row:not(.is-focused):not(:hover) .cb-row-play .ico {
+  color: var(--red, #c8102e);
+}
+
 .cb-row-full:hover {
-  background: rgba(255, 215, 106, 0.26);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .cb-row-btn.is-focused,
@@ -425,9 +443,9 @@ body.comeback-on [data-action='tactic'] {
 .cb-row-lock {
   flex-direction: column;
   gap: 1px;
-  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.12);
   background: transparent;
-  color: #7d8fb6;
+  color: #6f86b8;
   cursor: default;
   line-height: 1.05;
 }
@@ -458,25 +476,7 @@ body.comeback-on [data-action='tactic'] {
   letter-spacing: 0.08em;
 }
 
-/* 1979: the European Cup night on the old ground - sepia, a film grain, gold instead of the club colour */
-.cb-row.is-retro {
-  --club: #c9a45c;
-  border-left-color: #c9a45c; /* (the inline --club is Malmö's blue) */
-  background:
-    linear-gradient(90deg, rgba(201, 164, 92, 0.24) 0%, rgba(201, 164, 92, 0) 36%),
-    repeating-linear-gradient(0deg, rgba(255, 240, 210, 0.03) 0 1px, transparent 1px 3px),
-    linear-gradient(180deg, #231e16 0%, #110f0b 100%);
-  color: #e9dcc0;
-}
-
-.cb-row.is-retro .cb-row-vs {
-  color: #f6e8c8;
-}
-
-.cb-row.is-retro .cb-row-date {
-  color: #c9b48a;
-}
-
+/* 1979: the European Cup night on the old ground - the same row, only its gold tag and sepia crests */
 .cb-row.is-retro .cb-crest {
   filter: sepia(0.45) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
 }
@@ -507,19 +507,23 @@ body.comeback-on [data-action='tactic'] {
   flex: none;
 }
 
+/* the status is text, not a badge: a green tick once won */
+.cb-done,
+.cb-tries {
+  padding: 0;
+  background: none;
+}
+
 .cb-done {
-  background: #1f9d55;
-  color: #fff;
+  color: #5fd08a;
 }
 
 .cb-tries {
-  background: rgba(255, 255, 255, 0.1);
-  color: #dbe6ff;
+  color: #8fb4ff;
 }
 
 .cb-tries.is-new {
-  background: rgba(255, 215, 106, 0.16);
-  color: #ffd76a;
+  color: #fff;
 }
 
 /* a narrower screen: two lines a row (the action and the buttons under the match) */
@@ -1364,7 +1368,6 @@ body.comeback-on [data-action='tactic'] {
 
   .cb-row-score .cb-minute {
     margin-left: 2px;
-    padding: 2px 6px 1px;
     font-size: 12px;
   }
 
@@ -1397,7 +1400,6 @@ body.comeback-on [data-action='tactic'] {
   .cb-done,
   .cb-tries {
     min-height: 20px;
-    padding: 2px 7px;
     font-size: 11px;
     letter-spacing: 0.02em;
   }
