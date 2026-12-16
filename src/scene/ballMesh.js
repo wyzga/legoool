@@ -209,6 +209,106 @@ function createFallbackSoccerBall() {
   return mesh;
 }
 
+// MECZ Z 1932 (world.setVenue('park1932')): the ball of its day - brown leather in 18 panels (three strips to each
+// face of a cube, the strips of the next face across them), dark stitched seams, puffy panels, worn patches and a
+// laced slot on one panel. A cube made round (each face a texture: strips one way or the other).
+function leatherFace(vertical, lace, seed) {
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const g = canvas.getContext('2d');
+  let s = seed;
+  const rnd = () => ((s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296);
+  if (vertical) {
+    g.translate(S, 0);
+    g.rotate(Math.PI / 2);
+  }
+  const tones = ['#6e3b1d', '#62331a', '#74411f'];
+  for (let i = 0; i < 3; i++) {
+    const y0 = (i * S) / 3;
+    const h = S / 3;
+    g.fillStyle = tones[(i + seed) % 3];
+    g.fillRect(0, y0, S, h);
+    // the panel's puff: lighter across its middle, darker at the seams
+    const gr = g.createLinearGradient(0, y0, 0, y0 + h);
+    gr.addColorStop(0, 'rgba(20,8,2,0.55)');
+    gr.addColorStop(0.25, 'rgba(255,200,150,0.05)');
+    gr.addColorStop(0.5, 'rgba(255,214,170,0.12)');
+    gr.addColorStop(0.75, 'rgba(255,200,150,0.04)');
+    gr.addColorStop(1, 'rgba(20,8,2,0.55)');
+    g.fillStyle = gr;
+    g.fillRect(0, y0, S, h);
+  }
+  // the ends of the strips (the cube's edges) darker too
+  for (const x of [0, S]) {
+    const gr = g.createLinearGradient(x, 0, x === 0 ? 26 : S - 26, 0);
+    gr.addColorStop(0, 'rgba(20,8,2,0.55)');
+    gr.addColorStop(1, 'rgba(20,8,2,0)');
+    g.fillStyle = gr;
+    g.fillRect(x === 0 ? 0 : S - 26, 0, 26, S);
+  }
+  // worn leather: lighter scuffs and dark grain
+  for (let k = 0; k < 90; k++) {
+    g.fillStyle = rnd() < 0.5 ? `rgba(196,140,90,${0.04 + rnd() * 0.08})` : `rgba(30,12,4,${0.05 + rnd() * 0.1})`;
+    g.beginPath();
+    g.ellipse(rnd() * S, rnd() * S, 2 + rnd() * 14, 1 + rnd() * 6, rnd() * Math.PI, 0, Math.PI * 2);
+    g.fill();
+  }
+  // the seams with their stitches (between the strips and round the face)
+  g.strokeStyle = '#1e0d05';
+  g.lineWidth = 3;
+  g.beginPath();
+  for (const y of [S / 3, (2 * S) / 3]) {
+    g.moveTo(0, y);
+    g.lineTo(S, y);
+  }
+  g.rect(1.5, 1.5, S - 3, S - 3);
+  g.stroke();
+  g.fillStyle = 'rgba(214,170,120,0.55)';
+  for (const y of [S / 3, (2 * S) / 3]) for (let x = 6; x < S; x += 12) g.fillRect(x, y - 4, 2, 8);
+  // the lace: a slot with the crossed thong in the middle strip
+  if (lace) {
+    const cx = S / 2;
+    const cy = S / 2;
+    g.fillStyle = '#2a1408';
+    g.fillRect(cx - 46, cy - 9, 92, 18);
+    g.strokeStyle = '#c9a77a';
+    g.lineWidth = 3;
+    g.beginPath();
+    for (let x = cx - 40; x <= cx + 34; x += 12) {
+      g.moveTo(x, cy - 12);
+      g.lineTo(x + 6, cy + 12);
+      g.moveTo(x + 6, cy - 12);
+      g.lineTo(x, cy + 12);
+    }
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createLeatherBall() {
+  const geo = new THREE.BoxGeometry(1, 1, 1, 10, 10, 10);
+  const p = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize().multiplyScalar(TARGET_BALL_RADIUS);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  // faces px nx py ny pz nz: strips along y on the x faces, along z on the y faces, along x on the z faces
+  const mat = (vertical, lace, seed) =>
+    new THREE.MeshStandardMaterial({ map: leatherFace(vertical, lace, seed), roughness: 0.58, metalness: 0 });
+  const mesh = new THREE.Mesh(geo, [mat(true, false, 3), mat(true, false, 7), mat(true, false, 11), mat(true, false, 13), mat(false, true, 17), mat(false, false, 19)]);
+  mesh.name = 'Ball_Leather_1932';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 export class BallVisual {
   constructor() {
     this.group = new THREE.Group();
@@ -441,11 +541,24 @@ export class BallVisual {
 
       this.ballModel = wrapper;
       this.ballSpin.add(wrapper);
+      if (this.leather) wrapper.visible = false; // (1932 chosen before the model came)
     } catch (err) {
       console.warn('[BallVisual] Failed to load ball.glb, using procedural soccer ball:', err);
       this.ballModel = createFallbackSoccerBall();
       this.ballSpin.add(this.ballModel);
+      if (this.leather) this.ballModel.visible = false;
     }
+  }
+
+  /** MECZ Z 1932: the brown leather ball of its day instead of today's (built on the first use); off: today's. */
+  setLeather(on) {
+    this.leather = Boolean(on);
+    if (on && !this.leatherModel) {
+      this.leatherModel = createLeatherBall();
+      this.ballSpin.add(this.leatherModel);
+    }
+    if (this.leatherModel) this.leatherModel.visible = this.leather;
+    if (this.ballModel) this.ballModel.visible = !this.leather;
   }
 
   setVisible(visible) {
@@ -932,6 +1045,14 @@ export class BallVisual {
   }
 
   dispose() {
+    if (this.leatherModel) {
+      this.leatherModel.geometry.dispose();
+      for (const m of this.leatherModel.material) {
+        m.map?.dispose();
+        m.dispose();
+      }
+      this.leatherModel = null;
+    }
     this.shadowTex.dispose();
     this.glowTex.dispose();
     this.shadowMesh.geometry.dispose();

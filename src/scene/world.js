@@ -1155,6 +1155,7 @@ export class LegoNightWorld {
    */
   setVenue(kind) {
     const venue = this.stadium?.setVenue?.(kind) || 'stadium';
+    this.ballVisual?.setLeather?.(venue === 'park1932'); // (1932: the brown leather ball of its day)
     // the old ground's crowd: its flat fans are baked the first time it is shown (as the main crowd's in init)
     const crowd = this.stadium?.oldCrowd;
     if (venue === 'reymonta1979' && crowd?.flatFans && !crowd._flatBaked) {

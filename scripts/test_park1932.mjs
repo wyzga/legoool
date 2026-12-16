@@ -134,6 +134,14 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
   ok(wrap > q + PARK_FILM_1932.find((s) => s.id === 'queue').sec, `the queue's cycle wraps at ${wrap.toFixed(1)} s, after its shot`);
 }
 
+// ---- the ball of its day: brown leather (scene/ballMesh.js)
+{
+  const bm = src('scene/ballMesh.js');
+  ok(bm.includes('function createLeatherBall()') && bm.includes('setLeather(on)') && bm.includes('if (this.leather) wrapper.visible = false;'), 'a brown leather ball in 18 panels with a lace (the modern one hidden, even if it loads later)');
+  ok(src('scene/world.js').includes("this.ballVisual?.setLeather?.(venue === 'park1932')"), 'only on the 1932 ground (every other venue: the modern ball)');
+  ok(src('ui/oldFilm.css').includes('sepia(0.22)'), 'a lighter touch of sepia');
+}
+
 // ---- the film before the match
 {
   const ids = PARK_FILM_1932.map((s) => s.id);
