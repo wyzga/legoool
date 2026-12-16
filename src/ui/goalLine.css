@@ -1,0 +1,153 @@
+/* KLOCKOWE OKO JASTRZĘBIA (src/ui/goalLineHud.js): the goal-line verdict panel, top-right corner.
+   Square-edged like the rest of the HUD. --gl-top / --gl-right / --gl-scale are set by its layout (under the
+   top-right buttons, above the touch buttons). */
+.gl-hud {
+  position: fixed;
+  top: var(--gl-top, 84px);
+  right: var(--gl-right, 24px);
+  z-index: 28; /* over the match HUD, under the off-screen pips (29) and the touch layer (30) */
+  width: 232px;
+  pointer-events: none;
+  background: rgba(10, 31, 68, 0.96);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  color: var(--text, #f4f7fc);
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  transform-origin: top right;
+  transform: translateX(calc(100% + 48px)) scale(var(--gl-scale, 1));
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    transform 0.28s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity 0.2s ease-out,
+    visibility 0s linear 0.28s;
+}
+
+.gl-hud.is-on {
+  transform: translateX(0) scale(var(--gl-scale, 1));
+  opacity: 1;
+  visibility: visible;
+  transition:
+    transform 0.28s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity 0.2s ease-out,
+    visibility 0s;
+}
+
+.gl-hud.is-on.is-out {
+  transform: translateX(calc(100% + 48px)) scale(var(--gl-scale, 1));
+  opacity: 0;
+}
+
+/* the title row with the Wisła tri-colour on top */
+.gl-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 25px;
+  padding: 3px 9px 0;
+  background: var(--ink-900, #06142e);
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.gl-head::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #c8102e 0 33.3%, #ffffff 33.3% 66.6%, #0a4bc4 66.6% 100%);
+}
+
+.gl-brand {
+  flex: none;
+  font-weight: 900;
+}
+
+.gl-sub {
+  color: var(--text-3, #8192b3);
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gl-cut {
+  display: block;
+  width: 232px;
+  height: 124px;
+}
+
+/* the verdict belt: grey while the ball runs, the verdict's colour once it is measured */
+.gl-verdict {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  background: var(--ink-800, #0e2753);
+  color: var(--text-3, #8192b3);
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.12s, color 0.12s;
+}
+
+.gl-verdict > * {
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity 0.16s ease-out, transform 0.2s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.gl-dot {
+  font-style: normal;
+}
+
+.gl-hud.is-revealed .gl-verdict > * {
+  opacity: 1;
+  transform: none;
+}
+
+.gl-hud.is-goal.is-revealed .gl-verdict {
+  background: #5fd48a;
+  color: var(--ink-900, #06142e);
+}
+
+.gl-hud.is-nogoal.is-revealed .gl-verdict {
+  background: #ff4d5e;
+  color: #ffffff;
+}
+
+.gl-cm {
+  text-transform: none;
+}
+
+/* for screen readers: the verdict as one line */
+.gl-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gl-hud,
+  .gl-hud.is-on,
+  .gl-hud.is-on.is-out {
+    transform: scale(var(--gl-scale, 1));
+  }
+  .gl-verdict > * {
+    transform: none;
+  }
+}

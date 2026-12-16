@@ -48,7 +48,8 @@ import { ChargePredictor } from './net/chargePredictor.js';
 import { startPresence, presenceEvent } from './net/presence.js';
 import { OnlineClient } from './net/onlineClient.js';
 import { hapticsForEvent, rumbleNearMiss, GOLDEN_VOLLEY_HAPTICS, tensionPulse } from './game/haptics.js';
-import { nearMissOf, nearMissHitStopSec, MicroHitStop } from './game/nearMiss.js';
+import { nearMissOf, nearMissHitStopSec, MicroHitStop, goalLineAllowed } from './game/nearMiss.js';
+import { GoalLineHud } from './ui/goalLineHud.js';
 import { StateInterpolator, INTERP_DELAY_MS } from './net/stateInterpolator.js';
 import { OnlineSuperFx } from './net/onlineSuperFx.js';
 import { OnlineCinematics } from './net/onlineCinematics.js';
@@ -196,6 +197,7 @@ async function bootstrap() {
   let fieldCalls = null; // GŁOS Z BOISKA: PLECY! / CZAS! / MOJA!
   let smoczyca = null; // SMOCZYCA (offline): 5 goals up, their kickoff, our ball -> AKTYWUJ SMOCZYCĘ, the dragon's film and goal
   let playCuesHud = null; // KLEPKA hint, OD TYŁU! slide warning, IDEALNIE! flash (ui/playCuesHud.js)
+  let goalLine = null; // KLOCKOWE OKO JASTRZĘBIA: the goal-line verdict in cm (ui/goalLineHud.js; match + online)
   const chargePredictor = new ChargePredictor(); // online: our power bar from the local button (net/chargePredictor.js)
   let replay = null; // POWTÓRKA: goal replay after the celebration (records the last seconds of play)
   let matchStats = null; // post-match stats, ratings, player of the match (from engine events + snapshots)
@@ -612,6 +614,7 @@ async function bootstrap() {
       const versus = Boolean(engine?.localVersus);
       // ROZWAŁKA: its own powers instead of the match's (no films, no scuffle)
       const mayhemOn = Boolean(engine?.mayhem);
+      goalLine?.handleEvent(eventObj); // OKO JASTRZĘBIA: goals / line clearances / saves / woodwork (off in ROZWAŁKA)
       if (mayhemOn) handleMayhemEvent(eventObj);
       // whose feedback: one player = red; two players = the team of the event (each has a pad)
       const mineTeam = (team) => (versus ? (team === 'blue' ? 'blue' : 'red') : 'red');
@@ -1071,6 +1074,7 @@ async function bootstrap() {
       onlineVar?.cancel();
       passCombo?.hide();
       playCuesHud?.hide();
+      goalLine?.reset();
       matchStats?.reset();
       matchTracker?.reset();
       closingTension?.reset();
@@ -1182,6 +1186,7 @@ async function bootstrap() {
       onlineVar?.cancel();
       passCombo?.hide();
       playCuesHud?.hide();
+      goalLine?.reset();
       matchStats?.reset();
       matchTracker?.reset();
       closingTension?.reset();
@@ -1378,6 +1383,7 @@ async function bootstrap() {
       onlineVar?.cancel();
       passCombo?.hide();
       playCuesHud?.hide();
+      goalLine?.reset();
       setPieceHud?.reset();
       halftimeBoard?.hide();
       highlightReel?.reset();
@@ -1551,6 +1557,7 @@ async function bootstrap() {
       duels?.resetMatch();
       passCombo?.hide();
       playCuesHud?.hide();
+      goalLine?.reset();
       matchStats?.reset();
       matchTracker?.reset();
       closingTension?.reset();
@@ -1579,6 +1586,7 @@ async function bootstrap() {
       if (engine?.paused) engine.togglePause(false);
       setPieceHud?.reset();
       playCuesHud?.hide();
+      goalLine?.reset();
       passCombo?.hide();
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
@@ -1650,6 +1658,7 @@ async function bootstrap() {
       duels?.resetMatch();
       passCombo?.hide();
       playCuesHud?.hide();
+      goalLine?.reset();
       matchStats?.reset();
       matchTracker?.reset();
       closingTension?.reset();
@@ -1981,6 +1990,7 @@ async function bootstrap() {
       onlineVar?.cancel();
       passCombo?.hide();
       playCuesHud?.hide();
+      goalLine?.reset();
       setPieceHud?.reset();
       halftimeBoard?.hide();
       highlightReel?.reset();
@@ -2510,6 +2520,7 @@ async function bootstrap() {
     passCombo = new PassCombo({ audio });
     fieldCalls = new FieldCalls({ audio, bubble: (text, id, team) => world.brickFx?.call?.(text, id, team) });
     playCuesHud = new PlayCuesHud();
+    goalLine = new GoalLineHud({ audio, getStadium: () => world?.stadium || null });
     playCuesHud.getCameraMode = () => world?.getCameraMode?.() || null; // the RETRO wink (top-down camera)
     playCuesHud.getCameraController = () => world?.cameraController || null; // arrows to team-mates out of frame
     // SAM NA SAM + RATUNEK NA LINII: never during another sequence (the engine side checks set pieces / locks)
@@ -2635,6 +2646,8 @@ async function bootstrap() {
         if (!ev || !ev.type) continue;
         if (NET_REPAIR_EVENTS.has(ev.type)) world?.stadium?.repairNets?.();
         matchTracker?.handleEvent(ev);
+        // OKO JASTRZĘBIA: measured on the ball this screen draws, which runs INTERP_DELAY_MS behind the events
+        goalLine?.handleEvent(ev, { delaySec: INTERP_DELAY_MS / 1000 });
         if (ev.type === 'goal_scored') {
           const cur = onlineInterp.sample(performance.now());
           const enriched = { ...ev, player: legendDataFor(world, ev.player), score: ev.score || cur?.score };
@@ -2785,6 +2798,7 @@ async function bootstrap() {
       onlineVar?.cancel();
       passCombo?.hide();
       playCuesHud?.hide();
+      goalLine?.reset();
       setPieceHud?.reset();
       onlineSuperFx.startMatch(onlineMyTeam);
       onlineCine?.startMatch(onlineMyTeam);
@@ -3137,6 +3151,23 @@ async function bootstrap() {
     mayhemMusic = new MenuMusic({ audio, ...MAYHEM_MUSIC });
     menuMusic.start();
 
+    // Debug (?debug=1): window.__goalLine — KLOCKOWE OKO JASTRZĘBIA from tests (show a verdict, read its state)
+    if (new URLSearchParams(window.location.search).get('debug') === '1') {
+      window.__goalLine = {
+        hud: goalLine,
+        show: (v) => goalLine?.show({ verdict: 'goal', cm: 3, margin: 0.12, y: 0.44, side: 1, cause: 'goal', ...v }),
+        status: () => ({
+          active: Boolean(goalLine?.active),
+          t: goalLine?.cur?.t ?? null,
+          on: Boolean(goalLine?.el?.classList.contains('is-on')),
+          board: Boolean(world?.stadium?.goalLineBoard),
+          hasMainScoreboard: Boolean(world?.stadium?.hasMainScoreboard),
+          pending: goalLine?.watch?.pending?.length ?? 0,
+          rect: goalLine?.el?.getBoundingClientRect?.()?.toJSON?.() || null,
+        }),
+      };
+    }
+
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
       window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic };
@@ -3386,6 +3417,12 @@ async function bootstrap() {
             hold: Boolean(varView || onlineMenuOpen || onlineSuperFx?.active || onlineCine?.active || onlineScuffle?.active),
           });
           matchHud.update(onlineMenuOpen ? { ...state, paused: true } : state);
+          // OKO JASTRZĘBIA: hidden (and forgotten) under the menu, the pause, the VAR feed and the films
+          goalLine?.update(state, state.paused ? 0 : dt, {
+            allowed: goalLineAllowed({ mode: 'online', mayhem: Boolean(state.mayhem) }),
+            hold: Boolean(state.paused || onlineMenuOpen || varView || onlineSuperFx?.active || onlineCine?.active),
+            simDt: state.paused ? 0 : dt * world.timeScale, // (the server's slow motion is in the snapshots: play time)
+          });
           playCuesHud?.update(varView || onlineSpectating ? null : state, onlineMyTeam || 'red', engine.input?.lastInputSource, Boolean(gInfo?.isPlayStation));
           touchControls?.update(onlineSpectating ? null : state);
         }
@@ -3408,6 +3445,7 @@ async function bootstrap() {
         setPieceHud?.update(state, fxDt);
         matchHud.update(state);
         const live = !paused && training.state === 'running';
+        goalLine?.update(null, 0, { allowed: goalLineAllowed({ mode: 'training' }) }); // (never on the training ground)
         playCuesHud?.update(live ? state : null, 'red', engine.input?.lastInputSource, Boolean(engine.getGamepadInfo?.()?.isPlayStation));
         touchControls?.update(training.state === 'finished' ? null : state);
       } else if (appMode === 'comeback') {
@@ -3455,6 +3493,7 @@ async function bootstrap() {
           hold: Boolean(paused || comeback.state !== 'play' || comebackPendingResult || celebrations?.getStatus?.()?.active || comeback.scenario?.era === 1979),
         });
         matchHud.update(state);
+        goalLine?.update(null, 0, { allowed: goalLineAllowed({ mode: 'comeback' }) }); // (scripted scenes: none)
         // (the lob's scripted heel pass and QTE: no play cues, the QTE panel says it all)
         const live = !paused && comeback.state === 'play' && !comeback.lobScripted;
         playCuesHud?.update(live ? state : null, 'red', engine.input?.lastInputSource, Boolean(engine.getGamepadInfo?.()?.isPlayStation));
@@ -3566,6 +3605,13 @@ async function bootstrap() {
           ),
         });
         matchHud.update(state);
+        // OKO JASTRZĘBIA: not in ROZWAŁKA (walled goals) nor the 1979 match; hidden and forgotten under the
+        // pause, a replay, the VAR feed and the super / hiper / rival shot and SMOCZYCA films
+        goalLine?.update(state, fxDt, {
+          allowed: goalLineAllowed({ mode: 'match', mayhem: Boolean(engine.mayhem), retro: retroMatch }),
+          hold: Boolean(paused || replayView || varView || superShot?.active || hyperShot?.active || rivalShot?.active || smoczyca?.active),
+          simDt,
+        });
         playCuesHud?.update(
           replayView || varView || paused ? null : state,
           'red',
@@ -3587,6 +3633,8 @@ async function bootstrap() {
           appMode === 'comeback_menu'; // POWROTY NA REYMONTA's picker: its own backdrop
         if (!opaqueMenu) world.syncState(null, dt);
         touchControls?.update(null);
+        goalLine?.update(null, 0, { allowed: false }); // menus: nothing on screen
+
       }
     };
     rafId = requestAnimationFrame(tick);
@@ -3619,6 +3667,7 @@ async function bootstrap() {
       onlineVar?.dispose?.();
       passCombo?.dispose?.();
       playCuesHud?.dispose?.();
+      goalLine?.dispose?.();
       // a match under way: the seat is kept (the server waits for a reconnect; a reload gets back in)
       onlineClient?.disconnect?.({ keepSeat: onlineMatchActive && !onlineSpectating });
       onlineScreen?.dispose?.();

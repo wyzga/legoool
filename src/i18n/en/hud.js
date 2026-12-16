@@ -429,4 +429,9 @@ export default {
   Kauczuk: 'Rubber ball',
   'Księżycowa klatka': 'Moon cage',
   'Super strzał gotowy: strzelaj!': 'Super shot ready: shoot!',
+  // KLOCKOWE OKO JASTRZĘBIA (ui/goalLineHud.js, the scoreboard's frame)
+  'OKO JASTRZĘBIA': "HAWK'S EYE",
+  'LINIA BRAMKOWA': 'GOAL LINE',
+  GOL: 'GOAL',
+  'BRAK GOLA': 'NO GOAL',
 };

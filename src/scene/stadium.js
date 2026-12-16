@@ -15,6 +15,7 @@ import { OldReymonta, oldReymontaSeats, createOldFanLook } from './oldReymonta.j
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t, isEn } from '../i18n.js';
 import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
+import { drawGoalLineBoard } from '../ui/goalLineDraw.js';
 
 const PITCH_LEN = 60;
 const PITCH_WID = 38;
@@ -1258,6 +1259,7 @@ export class NightStadium {
     }
 
     // 6. If GLB didn't expose Scoreboard_Main material, mount twin clean stadium LED scoreboards
+    this.hasMainScoreboard = hookedNativeScoreboard; // (the goal-line frame goes on the real one only: setGoalLine)
     if (!hookedNativeScoreboard) {
       this.sbTexture.flipY = true;
       this._buildFallbackScoreboards();
@@ -1828,6 +1830,37 @@ export class NightStadium {
     this.sbLastKey = '';
   }
 
+  /**
+   * KLOCKOWE OKO JASTRZĘBIA (ui/goalLineHud.js): the hung Scoreboard_Main shows the goal-line cut and the
+   * verdict. frame: { v: { verdict, cm, margin, y }, k (the ball's run 0..1), reveal (0..1) } | null (back to
+   * the score). Only on today's stadium with its own Scoreboard_Main (the old ground, the training pitch and
+   * the fallback boards keep their picture).
+   */
+  setGoalLine(frame) {
+    if (!frame) {
+      if (this.goalLineBoard) {
+        this.goalLineBoard = null;
+        this.sbLastKey = '';
+      }
+      return;
+    }
+    if (!this.hasMainScoreboard || (this.venue && this.venue !== 'stadium')) return;
+    this.goalLineBoard = frame;
+  }
+
+  _drawGoalLineBoard() {
+    const f = this.goalLineBoard;
+    const v = f.v || {};
+    const k = Math.min(1, Math.max(0, f.k ?? 1));
+    const reveal = Math.min(1, Math.max(0, f.reveal ?? 1));
+    // the texture is uploaded only when the picture changes: the run in 10 steps, the reveal in 3
+    const key = `goalline:${v.verdict}:${v.cm}:${Math.round(k * 10)}:${Math.round(reveal * 3)}`;
+    if (key === this.sbLastKey) return;
+    this.sbLastKey = key;
+    drawGoalLineBoard(this.sbCtx, this.sbCanvas.width, this.sbCanvas.height, v, Math.round(k * 10) / 10, Math.round(reveal * 3) / 3);
+    this.sbTexture.needsUpdate = true;
+  }
+
   _drawFanCamBoard() {
     const f = this.fanCamBoard;
     const blink = Math.floor((f.t || 0) * 2.5) % 2 === 0;
@@ -1945,6 +1978,10 @@ export class NightStadium {
     if (this.oldGround && this.venue === 'reymonta1979') this.oldGround.updateClock(score, this.bulbMinute != null ? this.bulbMinute * 60 : clockSec, TEAM_IDENTITY);
     if (this.varBoard) {
       this._drawVarBoard();
+      return;
+    }
+    if (this.goalLineBoard) {
+      this._drawGoalLineBoard();
       return;
     }
     if (this.fanCamBoard) {

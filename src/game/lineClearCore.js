@@ -25,6 +25,10 @@
 // AI defending side (offline blue): no QTE; AI_BASE + AI_DEF x his DEF rating chance of a clearance
 // (AI_CLEAR_SHARE of them clean, the rest a corner), played the same way with a short slow motion.
 //
+// KLOCKOWE OKO JASTRZĘBIA: seq.lineMargin keeps the ball's smallest reserve to the whole-ball-over line
+// (nearMiss.js ballLineMargin: game units, + = all over) up to the touch; status() reports it. Local only:
+// snapshot() does not carry it (the clients measure the ball they draw, nearMiss.js GoalLineWatch).
+//
 // Caller: preStep(realDt, busy) -> time scale for the engine step, engine.update(dt * scale),
 // postStep(realDt, simDt), press(team), snapshot(), cancel(), resetMatch().
 import { PITCH, BALL_RADIUS } from './constants.js';
@@ -33,6 +37,7 @@ import { yawFromDir } from './ai.js';
 import { setSidesSwapped, ownGoalX } from './sides.js';
 import { engineBusy } from './oneOnOneCore.js';
 import { sequenceGapOpen } from './sequenceGap.js';
+import { ballLineMargin } from './nearMiss.js';
 
 export const LINE_CLEAR_TUNING = Object.freeze({
   // --- trigger
@@ -130,7 +135,7 @@ export class LineClearCore {
     return {
       phase: this.phase,
       timeScale: this.timeScale,
-      ...(s ? { team: s.team, human: s.human, grade: s.grade, outcome: s.outcome, result: s.result, t: s.t } : {}),
+      ...(s ? { team: s.team, human: s.human, grade: s.grade, outcome: s.outcome, result: s.result, t: s.t, lineMargin: s.lineMargin } : {}),
     };
   }
 
@@ -258,6 +263,7 @@ export class LineClearCore {
       result: null,
       applied: false,
       from: { x: p.pos.x, z: p.pos.z },
+      lineMargin: ballLineMargin(e.ball.pos, info.dir), // the ball's deepest point so far (game units)
     };
     this._last[info.def] = this._clock;
     p.scripted = true;
@@ -321,6 +327,7 @@ export class LineClearCore {
     }
     const dt = Math.max(0, simDt || 0);
     const b = e.ball;
+    if (!s.applied) s.lineMargin = Math.max(s.lineMargin ?? -Infinity, ballLineMargin(b.pos, s.dir));
     const gk = s.gkId ? e.players.find((x) => x.id === s.gkId) : null;
     if (gk && !s.applied) gk.gkSaveCooldown = Math.max(gk.gkSaveCooldown || 0, 0.3); // he was beaten
     if (!s.applied && Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z) < 3.5) {

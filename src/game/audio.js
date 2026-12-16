@@ -2143,6 +2143,29 @@ export class MatchAudio {
     }
   }
 
+  /**
+   * KLOCKOWE OKO JASTRZĘBIA (ui/goalLineHud.js): the referee's watch as the goal-line verdict lands — a tiny
+   * piezo double beep over the buzz of the watch's vibration; a goal beeps higher and three times. Quiet and
+   * short; Web Audio, the Efekty slider (the sfx bus).
+   */
+  playGoalLineBeep(goal = true) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.005;
+      const f = goal ? 3520 : 2960;
+      const n = goal ? 3 : 2;
+      for (let i = 0; i < n; i++) {
+        const at = t0 + i * 0.095;
+        this._tone(ctx, at, 0.055, 0.05, f, f, 'square');
+        this._tone(ctx, at, 0.05, 0.03, f * 0.5, f * 0.5, 'triangle'); // (the piezo's body)
+      }
+      this._tone(ctx, t0, 0.07 + n * 0.095, 0.05, 165, 150, 'sawtooth'); // the buzz on the wrist
+    } catch {
+      // cosmetic
+    }
+  }
+
   /** Ball on the woodwork: a hollow metal ring (three partials) over a thud, louder with the impact speed (u/s). */
   playPostClang(speed = 25) {
     const ctx = this._synthCtx();
