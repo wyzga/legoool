@@ -1,12 +1,14 @@
 // node scripts/test_old_reymonta.mjs
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { OLD_REYMONTA as O, oldClockCentre, oldReymontaSeats, rowsAt } from '../src/scene/oldReymonta.js';
+import { OLD_REYMONTA as O, endKind, oldClockCentre, oldReymontaSeats, rowsAt } from '../src/scene/oldReymonta.js';
 import { COMEBACK_FILMS, MATCH_FILMS } from '../src/game/comebackFilm.js';
 
 for (const r of [O.ROW0, O.ROW0 + O.ROW_D * O.CURVE_ROWS]) {
   assert.equal(rowsAt(-O.S - r, 0), 0);
-  assert.equal(rowsAt(O.S + r, 0), O.CURVE_ROWS);
+  assert.equal(rowsAt(O.S + r, 0), O.PORTICO_ROWS, 'only a few steps in front of the clock portico');
+  assert.equal(endKind(-O.S - r, 20), 'bank', 'a grass bank behind the gate-end goal');
+  assert.equal(rowsAt(-O.S - r, 20), 0);
   assert.equal(rowsAt(0, r), O.ROWS);
 }
 for (const density of ['low', 'high']) {
@@ -14,6 +16,13 @@ for (const density of ['low', 'high']) {
   const crowd = seats.concat(seats.fills);
   assert.ok(crowd.some(p => p.x > 59 && Math.abs(p.z) < 5), 'spectators under the clock');
   assert.ok(crowd.some(p => p.y > 16 && p.upperSide === -1), 'rooftop group hides with the stand');
+  const kind = p => endKind(p.x, p.z);
+  assert.ok(crowd.some(p => kind(p) === 'flank' && p.y > 3), 'higher terraces beside the portico');
+  const portico = O.GY + 0.55 + O.PORTICO_ROWS * O.ROW_RISE;
+  assert.ok(crowd.filter(p => kind(p) === 'apex' && Math.atan2(p.x - O.S, Math.abs(p.z)) > O.PORTICO_FROM + 0.03).every(p => p.y <= portico + 0.05), 'fans stand low before the portico');
+  const bank = crowd.filter(p => kind(p) === 'bank' && Math.atan2(-p.x - O.S, Math.abs(p.z)) > O.CURVE_FROM + 0.05);
+  assert.ok(bank.length > 40, 'fans standing on the gate-end bank');
+  assert.ok(bank.every(p => p.y < O.GY + O.BANK_H + 0.2), 'nobody stands above the bank');
   for (const { x, z } of crowd) {
     assert.ok(x > -O.S || Math.abs(z) > 8.5, 'entrance between pavilions is clear');
     if (z > 0) assert.ok(Math.abs(x) > 0.9, 'central stairway is clear');

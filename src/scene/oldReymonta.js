@@ -5,11 +5,15 @@
 //                 both penalty areas and round the centre circle (brickPitch.js uBpMud, set by the stadium);
 //   the track     a cinder running track round it (dark red-brown studs, a white kerb), the infield behind
 //                 the goals in the same tired grass, heaps of shovelled snow along the touchlines;
-//   the bowl      a low concrete wall with white advertising cloths of the time, then one ring of open
-//                 terraces on the embankment, row on row of grey concrete steps all round the oval, snow
-//                 lying on the upper rows and the aisles;
+//   the bowl      a low concrete wall with white advertising cloths of the time, then open terraces on the
+//                 embankment: tall along both straights, lower round the clock end's curve, only four steps in
+//                 front of the colonnade (a white parapet, then people standing at the foot of the columns), and
+//                 none at the gate end - a grass bank there; snow lying on the upper rows and the aisles;
+//   the crest     a row of advertising boards on legs along the top of the stand by Park Jordan and of both
+//                 curves (the bank's top too), as in the photos of the time;
 //   main stand    behind the match camera: open colonnade, projecting press cabin and flagpoles;
-//   opposite end  facing the clock, two separate entrance pavilions either side of the open marathon gate;
+//   opposite end  facing the clock, two separate pavilions on the bank either side of the open marathon gate:
+//                 the way in runs down between them to the track, not up through the terraces;
 //   the clock     on the roof of the colonnade behind the left goal, the bulb board of the time: one lamp box
 //                 per letter, the score, the names and the minute in amber bulbs ("1 MALMÖ 85 WISŁA 1", the
 //                 guests on the left);
@@ -47,6 +51,16 @@ export const OLD_REYMONTA = Object.freeze({
   // radians from where it leaves the straight: 0 .. PI/2 at the apex behind the goal)
   CURVE_ROWS: 9,
   CURVE_FROM: Math.PI / 7,
+  // the clock end's middle, in front of the portico (from this far into the curve): only a few steps, then a
+  // standing deck at the foot of the columns behind a white parapet (the Malmö photos)
+  PORTICO_ROWS: 4,
+  PORTICO_FROM: 1.1,
+  // the gate end: no terraces, a grass bank (turf steps up to a flat top with the pavilions, then down outside)
+  BANK_TOP: 37, // the flat top from here...
+  BANK_TOP_OUT: 43, // ...to here
+  BANK_OUT: 49, // the outer foot
+  BANK_H: 2.8,
+  CREST_BOARD_H: 1.9, // the advertising boards along the crest
   STAND_HALF: 30, // the main stand: half its length...
   STAND_VIP: 10, // ...half its middle (the VIP box and the press box)
   STAND_H: 7.1, // clearance below the main stand roof
@@ -136,13 +150,46 @@ export function onLowCurve(x, z) {
   return ax > O.S && Math.atan2(ax - O.S, Math.abs(z)) > O.CURVE_FROM;
 }
 
-/** Terrace rows at a point of the oval (the straights full height, the curves lower). */
+/**
+ * What stands at a point of the oval: 'gate' (the cut), 'tall' (the straights' full terraces), 'flank' (the clock
+ * end's lower curve), 'apex' (the few steps in front of the clock's portico), 'bank' (the gate end's grass bank).
+ */
+export function endKind(x, z) {
+  if (inGate(x, z)) return 'gate';
+  if (!onLowCurve(x, z)) return 'tall';
+  if (x < 0) return 'bank';
+  return Math.atan2(x - O.S, Math.abs(z)) >= O.PORTICO_FROM ? 'apex' : 'flank';
+}
+
+/** Terrace rows at a point of the oval (the straights full height, the clock end lower, the gate end none). */
 export function rowsAt(x, z, rows = O.ROWS) {
-  if (inGate(x, z)) return 0;
-  return onLowCurve(x, z) ? Math.min(rows, O.CURVE_ROWS) : rows;
+  const kind = endKind(x, z);
+  if (kind === 'gate' || kind === 'bank') return 0;
+  if (kind === 'apex') return Math.min(rows, O.PORTICO_ROWS);
+  return kind === 'flank' ? Math.min(rows, O.CURVE_ROWS) : rows;
 }
 
 const inGate = (x, z) => x < -O.S && Math.abs(z) < (-x - O.S) * Math.tan(O.GATE_HALF);
+
+/** The gate end's grass bank: [r0, r1, top] turf steps from the walkway up, the flat top, then down outside. */
+const BANK_BANDS = (() => {
+  const out = [];
+  const y0 = GY + 0.55;
+  const yTop = GY + O.BANK_H;
+  const up = 6;
+  for (let k = 0; k < up; k++) {
+    const r0 = O.ROW0 + ((O.BANK_TOP - O.ROW0) * k) / up;
+    const r1 = O.ROW0 + ((O.BANK_TOP - O.ROW0) * (k + 1)) / up;
+    out.push([r0, r1, y0 + ((yTop - y0) * (k + 1)) / up]);
+  }
+  out.push([O.BANK_TOP, O.BANK_TOP_OUT, yTop]);
+  const down = 4;
+  const run = O.BANK_OUT - O.BANK_TOP_OUT;
+  for (let k = 0; k < down; k++) {
+    out.push([O.BANK_TOP_OUT + (run * k) / down, O.BANK_TOP_OUT + (run * (k + 1)) / down, GY + 0.05 + ((O.BANK_H - 0.05) * (down - 1 - k)) / down]);
+  }
+  return out;
+})();
 const AISLES = [-24, -12, 0, 12, 24];
 const FLAG_POLES = [-9.5, 9.5];
 
@@ -163,7 +210,8 @@ const rowTop = (n) => ({ r: O.ROW0 + n * O.ROW_D, y: GY + 0.55 + n * O.ROW_RISE 
 
 // One target for the board, the bulb mesh and both opening films.
 export function oldClockCentre() {
-  const { r, y } = rowTop(O.CURVE_ROWS);
+  const { r } = rowTop(O.CURVE_ROWS);
+  const { y } = rowTop(O.PORTICO_ROWS); // (the columns stand on the low deck in front of the curve)
   return { x: O.S + r + 0.88, y: y + O.CLOCK.COLUMN_H + 1.05 + O.CLOCK.H / 2, z: 0 };
 }
 
@@ -304,6 +352,69 @@ function adTexture(aniso) {
   return { tex: t, count: ADS.length };
 }
 
+// The boards on the crest: painted panels, taller than the cloths (about 2.8 : 1), one or two lines of plain
+// period slogans (no brands).
+const CREST_ADS = [
+  ['ZAKŁADY PIŁKARSKIE', '#ffffff', '#1d3f8f'],
+  ['WISŁA KRAKÓW', '#c8102e', '#ffffff'],
+  ['PRASA SPORTOWA', '#ffffff', '#1b1b1b'],
+  ['BIURO PODRÓŻY', '#f2d34a', '#1d3f8f'],
+  ['KOSMETYKI KRAKOWSKIE', '#f3eddf', '#ae3126'],
+  ['UBEZPIECZ MIENIE', '#ffffff', '#2d6b2d'],
+  ['RADIO I TELEWIZJA', '#1d3f8f', '#ffffff'],
+  ['NAPOJE CHŁODZĄCE', '#ffffff', '#c8102e'],
+  ['PIJ MLEKO', '#ffffff', '#1d3f8f'],
+  ['OSZCZĘDZAJ W KASIE', '#f3eddf', '#2d6b2d'],
+  ['SPORT TO ZDROWIE', '#ffffff', '#c8102e'],
+  ['JEDŹ KOLEJĄ', '#1b1b1b', '#f2d34a'],
+];
+
+function crestTexture(aniso) {
+  const cw = 512;
+  const ch = 184;
+  const cv = document.createElement('canvas');
+  cv.width = cw;
+  cv.height = ch * CREST_ADS.length;
+  const g = cv.getContext('2d');
+  CREST_ADS.forEach(([text, bg, ink], i) => {
+    const y = i * ch;
+    g.fillStyle = bg;
+    g.fillRect(0, y, cw, ch);
+    // a painted border and the weather on the boards
+    g.strokeStyle = ink;
+    g.globalAlpha = 0.55;
+    g.lineWidth = 6;
+    g.strokeRect(12, y + 12, cw - 24, ch - 24);
+    g.globalAlpha = 1;
+    const words = (isEn && ADS_EN[text]) || text;
+    const parts = words.split(' ');
+    let lines = [words];
+    g.font = '800 70px "Arial Narrow", Arial, sans-serif';
+    if (g.measureText(words).width > cw - 60 && parts.length > 1) {
+      const cut = Math.ceil(parts.length / 2);
+      lines = [parts.slice(0, cut).join(' '), parts.slice(cut).join(' ')];
+    }
+    const size = lines.length > 1 ? 56 : 70;
+    g.font = `800 ${size}px "Arial Narrow", Arial, sans-serif`;
+    g.fillStyle = ink;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    lines.forEach((line, k) => {
+      const ly = y + ch / 2 + (k - (lines.length - 1) / 2) * (size + 6) + 2;
+      g.fillText(line, cw / 2, ly, cw - 50);
+    });
+    const dirt = g.createLinearGradient(0, y, 0, y + ch);
+    dirt.addColorStop(0, 'rgba(0,0,0,0)');
+    dirt.addColorStop(1, 'rgba(60,50,40,0.18)');
+    g.fillStyle = dirt;
+    g.fillRect(0, y, cw, ch);
+  });
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = aniso;
+  return { tex: t, count: CREST_ADS.length };
+}
+
 // ------------------------------------------------------------------------------------------------ the venue
 export class OldReymonta {
   constructor({ maxAnisotropy = 8, low = false, coneMat = null, flareTex = null } = {}) {
@@ -331,6 +442,7 @@ export class OldReymonta {
     this._terraces(far, near);
     this._mainStand(near);
     this._towers(far);
+    this._crestFrames(far, near);
     this._floodlights(far, near);
     this._skyline(far);
 
@@ -473,43 +585,64 @@ export class OldReymonta {
         (i, mid) => (r < rowsAt(mid.x, mid.z, rows) ? side(mid) : null)
       );
     }
-    // the backs: a railing along the top, earth sloping down behind (the curves: the colonnade's deck first)
+    // the backs, per kind: a railing along the top, earth sloping down behind; round the clock end the
+    // colonnade's deck first (in front of the portico the deck is low: a white parapet after the fourth step,
+    // people standing on it up to the columns); the gate end is a grass bank instead
     this.top = rowTop(rows);
     this.curveTop = rowTop(lowRows);
-    for (const lowPart of [false, true]) {
-      const { r: rTop, y: yTop } = lowPart ? this.curveTop : this.top;
-      const only = (i, mid) => (onLowCurve(mid.x, mid.z) === lowPart ? side(mid) : null);
-      ovalBand(rTop, rTop + 0.3, GY - 0.01, yTop + (lowPart ? 0.5 : 0.9), () => COL.concreteDark, only, { top: 'smooth', inner: false, outer: true });
+    this.porticoTop = rowTop(Math.min(rows, O.PORTICO_ROWS));
+    this.deckOut = this.curveTop.r + 0.3 + 5.2;
+    const earth = () => (this.rnd() < 0.3 ? COL.snowDirty : COL.earth);
+    for (const kind of ['tall', 'flank', 'apex']) {
+      const { r: rTop, y: yTop } = kind === 'tall' ? this.top : kind === 'flank' ? this.curveTop : this.porticoTop;
+      const only = (i, mid) => (endKind(mid.x, mid.z) === kind ? side(mid) : null);
+      const rail = kind === 'tall' ? 0.9 : kind === 'apex' ? 1.05 : 0.5;
+      ovalBand(rTop, rTop + 0.3, GY - 0.01, yTop + rail, () => (kind === 'apex' ? COL.cream : COL.concreteDark), only, { top: 'smooth', inner: kind === 'apex', outer: true });
       let r0 = rTop + 0.3;
-      if (lowPart) {
-        ovalBand(r0, r0 + 5.2, GY - 0.01, yTop, () => COL.concreteB, only, { top: 'smooth', inner: false, outer: true });
-        r0 += 5.2;
+      if (kind !== 'tall') {
+        ovalBand(r0, this.deckOut, GY - 0.01, yTop, () => COL.concreteB, only, { top: 'smooth', inner: false, outer: true });
+        r0 = this.deckOut;
       }
       for (let k = 0; k < 6; k++) {
-        ovalBand(r0 + k * 1.4, r0 + (k + 1) * 1.4, GY - 0.01, yTop - k * (yTop / 6.2), () => (this.rnd() < 0.3 ? COL.snowDirty : COL.earth), only, { inner: false, outer: k === 5 });
+        ovalBand(r0 + k * 1.4, r0 + (k + 1) * 1.4, GY - 0.01, yTop - k * (yTop / 6.2), earth, only, { inner: false, outer: k === 5 });
       }
     }
-    this._curveEnds(far, near, rows, lowRows);
+    // the gate end: turf steps up to the flat top (old snow lying in patches), then down outside
+    const bank = (i, mid) => (endKind(mid.x, mid.z) === 'bank' ? side(mid) : null);
+    BANK_BANDS.forEach(([r0, r1, y], k) => {
+      const down = r0 >= O.BANK_TOP_OUT;
+      const turf = () => (this.rnd() < 0.24 ? (this.rnd() < 0.5 ? COL.snow : COL.snowDirty) : k % 2 ? COL.grass : COL.grassB);
+      ovalBand(r0, r1, GY - 0.01, y, turf, bank, { inner: !down, outer: down });
+    });
+    this._curveEnds(far, near, rows);
     this._ends(far, near);
     this._aisles(far, near);
   }
 
-  // where a curve's low terraces meet the straight's tall ones: a concrete side wall over the step and the bank
-  _curveEnds(far, near, rows, lowRows) {
-    const hi = rowTop(rows);
-    const lo = rowTop(lowRows);
-    const ref = ovalPoints(lo.r);
+  // wherever the rows change round the oval (the straights' tall terraces, the clock end's lower curve, the four
+  // steps before the portico, the gate end's bank): a concrete side wall over the higher steps and their back
+  _curveEnds(far, near, rows) {
+    const ref = ovalPoints(O.ROW0 + 1);
     const n = ref.length;
-    const out = (k, r) => ovalPoints(r)[k];
+    const cache = new Map();
+    const out = (k, r) => {
+      if (!cache.has(r)) cache.set(r, ovalPoints(r));
+      return cache.get(r)[k];
+    };
+    const rowsOf = (m) => (endKind(m.x, m.z) === 'gate' ? -1 : rowsAt(m.x, m.z, rows));
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const k = (j + 1) % n;
       const midA = { x: (ref[i].x + ref[j].x) / 2, z: (ref[i].z + ref[j].z) / 2 };
       const midB = { x: (ref[j].x + ref[k].x) / 2, z: (ref[j].z + ref[k].z) / 2 };
-      const la = onLowCurve(midA.x, midA.z);
-      if (la === onLowCurve(midB.x, midB.z)) continue;
+      const ra = rowsOf(midA);
+      const rb = rowsOf(midB);
+      if (ra === rb || ra < 0 || rb < 0) continue;
       // the wall stands at point j; it faces the low side
-      const lowMid = la ? midA : midB;
+      const lowMid = ra < rb ? midA : midB;
+      const highMid = ra < rb ? midB : midA;
+      const lo = rowTop(Math.min(ra, rb));
+      const hi = rowTop(Math.max(ra, rb));
       const p = ref[j];
       const tn = [lowMid.x - p.x, 0, lowMid.z - p.z];
       const tl = Math.hypot(tn[0], tn[2]) || 1;
@@ -522,28 +655,30 @@ export class OldReymonta {
       const uv = [[0.04, 0.04], [0.04, 0.04], [0.04, 0.04], [0.04, 0.04]];
       // over the steps: from the low top up to the high railing
       quad(bld, MAT_SIDE, [P(lo.r, GY), P(hi.r + 0.3, GY), P(hi.r + 0.3, hi.y + 0.9), P(lo.r, lo.y)], nn, COL.concreteDark, uv);
-      // the bank behind the tall part, down to the ground
-      quad(bld, MAT_SIDE, [P(hi.r + 0.3, GY), P(hi.r + 0.3 + 8.4, GY), P(hi.r + 0.3 + 8.4, GY + 0.3), P(hi.r + 0.3, hi.y)], nn, COL.earth, uv);
+      // the higher side's deck (round the clock end), then its bank down to the ground
+      let back = hi.r + 0.3;
+      if (endKind(highMid.x, highMid.z) === 'flank') {
+        quad(bld, MAT_SIDE, [P(back, GY), P(this.deckOut, GY), P(this.deckOut, hi.y), P(back, hi.y)], nn, COL.concreteDark, uv);
+        back = this.deckOut;
+      }
+      quad(bld, MAT_SIDE, [P(back, GY), P(back + 8.4, GY), P(back + 8.4, GY + 0.3), P(back, hi.y)], nn, COL.earth, uv);
     }
   }
 
   // The aerial view shows two very different ends. At +X a straight portico crosses
   // the arc. At -X the track opens out between two small free-standing pavilions.
   _ends(far, near) {
-    const { r, y } = this.curveTop;
+    const { r } = this.curveTop;
+    const y = this.porticoTop.y; // the portico stands on the low deck, at the foot of the people standing there
     const x = O.S + r;
     const h = O.CLOCK.COLUMN_H;
     const roof = y + h;
     const slab = { top: 'smooth' };
     const cap = { ...slab, roof: COL.snowDirty };
     const pier = { top: false };
-    // Rectangular apron over the bank, central gallery and the pale parapet below the clock.
+    // Rectangular apron over the bank (the floor of the portico, level with the standing deck in front).
     far.box(x + 2.4, 0, 5.2, 32, GY, y - GY, COL.concreteB, slab);
-    far.box(x - 1.65, 0, 3.8, 11.6, GY, y - GY, COL.concrete, slab);
-    far.box(x - 3.52, 0, 0.24, 11.8, y, 0.9, COL.creamDark, slab);
-    far.box(x - 3.62, 0, 0.22, 12, y + 0.88, 0.14, COL.cream, slab);
     for (const s of [-1, 1]) {
-      far.box(x - 1.6, s * 5.85, 4.1, 0.28, y, 1, COL.cream, slab);
       // Paired piers framing a recessed entrance at each end.
       for (const z of [12, 15.45]) {
         far.box(x + 2.5, s * z, 4.75, 0.82, y, h + 0.25, COL.cream, pier);
@@ -560,29 +695,31 @@ export class OldReymonta {
     far.box(x + 2.5, 0, 5.1, 32.2, roof - 0.35, 1.04, COL.creamDark, slab);
     soffit(far, x + 2.5, 0, 5.1, 32.2, roof - 0.35);
     far.box(x + 2.5, 0, 5.55, 32.7, roof + 0.69, 0.21, COL.cream, cap);
-    // Opposite gate. Cap the sides of the cut through the bank along the same radial
-    // lines as the missing terrace segments. The passage remains clear to ground level.
+    // Opposite gate: no terraces at this end, a grass bank (_terraces). The two pavilions stand on its flat
+    // top either side of the cut; the way in runs down between them to the track at ground level. Low
+    // retaining walls line the cut, stepping with the bank.
     const a = O.GATE_HALF;
+    const yb = GY + O.BANK_H;
+    const roofB = yb + h;
     far.box(-x - 3.5, 0, 25.8, 12, GY - 0.08, 0.075, COL.concreteB, slab);
     for (const s of [-1, 1]) {
       const b = s < 0 ? near : far;
       const rot = s * a;
-      for (let k = 0; k < O.CURVE_ROWS + 2; k++) {
-        const d = k < O.CURVE_ROWS ? O.ROW_D : 5.6;
-        const rad = O.ROW0 + Math.min(k, O.CURVE_ROWS) * O.ROW_D + (k > O.CURVE_ROWS ? d : 0) + d / 2;
-        const top = rowTop(Math.min(O.CURVE_ROWS, k + 1)).y + 0.6;
-        b.box(-O.S - rad * Math.cos(a), s * rad * Math.sin(a), d, 0.32, GY, top - GY, COL.creamDark, { rot, top: 'smooth' });
+      for (const [r0, r1, top] of BANK_BANDS) {
+        const rad = (r0 + r1) / 2;
+        b.box(-O.S - rad * Math.cos(a), s * rad * Math.sin(a), r1 - r0 + 0.02, 0.32, GY, top + 0.32 - GY, COL.creamDark, { rot, top: 'smooth' });
       }
       const z = s * 11.7;
-      b.box(-x - 1.6, z, 5.7, 6.7, GY, y - GY, COL.concrete, slab);
+      b.box(-x - 1.6, z, 5.7, 6.7, GY, yb + 0.3 - GY, COL.concrete, slab);
       for (const dz of [-2.7, 0, 2.7]) {
-        for (const dx of [-0.55, 3.85]) b.box(-x - dx, z + dz, 0.7, 0.64, y, h, COL.cream, pier);
+        for (const dx of [-0.55, 3.85]) b.box(-x - dx, z + dz, 0.7, 0.64, yb + 0.3, h, COL.cream, pier);
       }
-      b.box(-x - 1.6, z, 5.4, 6.3, roof - 0.42, 0.82, COL.creamDark, slab);
-      soffit(b, -x - 1.6, z, 5.4, 6.3, roof - 0.42);
-      b.box(-x - 1.6, z, 5.9, 6.8, roof + 0.4, 0.25, COL.cream, cap);
-      for (let k = 0; k < 10; k++) {
-        b.box(-x - 1.7 + k * 0.82, s * 7.55, 0.83, 1.65, GY, (y - GY) * (1 - k / 10), COL.concrete, slab);
+      b.box(-x - 1.6, z, 5.4, 6.3, roofB - 0.12, 0.82, COL.creamDark, slab);
+      soffit(b, -x - 1.6, z, 5.4, 6.3, roofB - 0.12);
+      b.box(-x - 1.6, z, 5.9, 6.8, roofB + 0.7, 0.25, COL.cream, cap);
+      // steps from each pavilion's plinth down into the cut
+      for (let k = 0; k < 8; k++) {
+        b.box(-x - 1.7 + k * 0.82, s * 7.55, 0.83, 1.65, GY, (yb + 0.3 - GY) * (1 - k / 8), COL.concrete, slab);
       }
     }
   }
@@ -789,7 +926,6 @@ export class OldReymonta {
 
   // Low masonry stair towers at the ends of the uncovered straight.
   _towers(b) {
-    b.box(0, this.top.r + 0.16, 60, 0.25, this.top.y + 0.89, 1.13, COL.concreteDark, { top: 'smooth' });
     for (const s of [-1, 1]) {
       const x = s * 35;
       const z = this.top.r - 0.12;
@@ -806,6 +942,59 @@ export class OldReymonta {
     this.clockAt = { x, y: y - C.H / 2 };
     b.box(x + 0.37, 0, 0.67, w + 0.12, this.clockAt.y - 0.08, C.H + 0.18, COL.clockBox, { top: 'smooth', roof: COL.snow });
     b.box(x + 0.35, 0, 0.94, w + 0.45, this.clockAt.y - 0.15, 0.13, COL.creamDark, { top: 'smooth' });
+  }
+
+  // Advertising boards on legs along the crest, facing the pitch: over the whole stand by Park Jordan and round
+  // both curves (behind the top railing; on the gate end's bank along the front of its flat top), none along the
+  // main stand, the portico or the gate. Their backs and legs here, the painted faces in _adCloths.
+  _crestFrames(far, near) {
+    const H = O.CREST_BOARD_H;
+    const rnd = mulberry(1903);
+    const ref = ovalPoints(O.ROW0 + 1);
+    const n = ref.length;
+    const cache = new Map();
+    const pts = (r) => {
+      if (!cache.has(r)) cache.set(r, ovalPoints(r));
+      return cache.get(r);
+    };
+    const towerZ = this.top.r - 0.12;
+    this.crestBoards = [];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const mid = { x: (ref[i].x + ref[j].x) / 2, z: (ref[i].z + ref[j].z) / 2 };
+      const kind = endKind(mid.x, mid.z);
+      if (kind === 'gate' || kind === 'apex') continue;
+      if (mid.z < 0 && Math.abs(mid.x) < O.STAND_HALF + 3) continue; // the main stand
+      const bank = kind === 'bank';
+      const top = kind === 'tall' ? this.top : this.curveTop;
+      const r = bank ? O.BANK_TOP + 0.8 : top.r + 0.75;
+      const base = bank ? GY + O.BANK_H : top.y;
+      const p = pts(r)[i];
+      const q = pts(r)[j];
+      const cx0 = (p.x + q.x) / 2;
+      const cz0 = (p.z + q.z) / 2;
+      if (kind === 'tall' && cz0 > 0 && Math.hypot(Math.abs(cx0) - 35, cz0 - towerZ) < 4.4) continue; // the stair towers
+      if (bank && Math.abs(cz0) < 15.6) continue; // the pavilions
+      if (rnd() < 0.07) continue;
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      const ux = (q.x - p.x) / len;
+      const uz = (q.z - p.z) / len;
+      const ol = Math.hypot(p.nx + q.nx, p.nz + q.nz) || 1;
+      const ox = (p.nx + q.nx) / ol;
+      const oz = (p.nz + q.nz) / ol;
+      const y0 = base + (bank ? 0.4 : 0.95);
+      const nearSide = mid.z < O.NEAR_Z;
+      const b = nearSide ? near : far;
+      const rot = Math.atan2(-uz, ux);
+      const w = len - 0.3;
+      b.box(cx0 + ox * 0.09, cz0 + oz * 0.09, w + 0.08, 0.1, y0 - 0.06, H + 0.12, COL.frame, { rot, top: 'smooth' });
+      for (const s of [-1, 1]) {
+        const lx = cx0 + ux * s * (w / 2 - 0.45) + ox * 0.2;
+        const lz = cz0 + uz * s * (w / 2 - 0.45) + oz * 0.2;
+        b.box(lx, lz, 0.14, 0.14, base - 0.5, y0 - base + 0.5, COL.mast, { top: false });
+      }
+      this.crestBoards.push({ p, q, y0, h: H, near: nearSide, pick: rnd() });
+    }
   }
 
   _clockBoard() {
@@ -1042,8 +1231,7 @@ export class OldReymonta {
     const end = (z) => ({ x: this.clockAt.x - 0.98, z, nx: 1, nz: 0 });
     for (const z of [-13.7, 13.7]) board(end(z + 1.7), end(z - 1.7), this.clockAt.y - 2.3, 1.54, count - 2);
     board(end(5.1), end(-5.1), this.clockAt.y - 1.38, 1.03, count - 1);
-    const crest = (x) => ({ x, z: this.top.r - 0.04, nx: 0, nz: 1 });
-    for (let x = -30; x < 30; x += 6) board(crest(x), crest(x + 6), this.top.y + 0.94, 1.05, Math.floor(rnd() * (count - 2)));
+    this._crestFaces(aniso);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -1052,6 +1240,57 @@ export class OldReymonta {
     const mesh = new THREE.Mesh(geo, this.adMat);
     mesh.name = 'OldReymontaAds';
     this.group.add(mesh);
+  }
+
+  // the painted faces of the crest boards (_crestFrames): one mesh beyond the camera's side, one on it (cutaway)
+  _crestFaces(aniso) {
+    const { tex, count } = crestTexture(aniso);
+    this.crestTex = tex;
+    this.crestMat = new THREE.MeshLambertMaterial({ map: tex });
+    const bufs = [
+      { pos: [], uv: [], nor: [], parent: this.group },
+      { pos: [], uv: [], nor: [], parent: this.nearGroup },
+    ];
+    for (const { p, q, y0, h, near, pick } of this.crestBoards || []) {
+      const out = bufs[near ? 1 : 0];
+      const k = Math.floor(pick * count) % count;
+      const v0 = 1 - (k + 1) / count;
+      const v1 = 1 - k / count;
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      const ix = (q.x - p.x) / len;
+      const iz = (q.z - p.z) / len;
+      const a = { x: p.x + ix * 0.15, z: p.z + iz * 0.15 };
+      const c = { x: q.x - ix * 0.15, z: q.z - iz * 0.15 };
+      const nl = Math.hypot(p.nx + q.nx, p.nz + q.nz) || 1;
+      const nx = -(p.nx + q.nx) / nl;
+      const nz = -(p.nz + q.nz) / nl;
+      const v = [
+        [a.x, y0, a.z, 1, v0],
+        [c.x, y0, c.z, 0, v0],
+        [c.x, y0 + h, c.z, 0, v1],
+        [a.x, y0, a.z, 1, v0],
+        [c.x, y0 + h, c.z, 0, v1],
+        [a.x, y0 + h, a.z, 1, v1],
+      ];
+      const flip = -(c.z - a.z) * nx + (c.x - a.x) * nz < 0;
+      for (const o of flip ? [0, 2, 1, 3, 5, 4] : [0, 1, 2, 3, 4, 5]) {
+        const [x, y, z, u, vv] = v[o];
+        out.pos.push(x, y, z);
+        out.uv.push(u, vv); // (u = 1 at a: the text reads left to right from the pitch, as the cloths)
+        out.nor.push(nx, 0, nz);
+      }
+    }
+    bufs.forEach((bf, i) => {
+      if (!bf.pos.length) return;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(bf.pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(bf.nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(bf.uv, 2));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, this.crestMat);
+      mesh.name = i ? 'OldReymontaCrestAdsNear' : 'OldReymontaCrestAds';
+      bf.parent.add(mesh);
+    });
   }
 
   // -- the lamp panels on the masts: a grid of round lamps on a dark frame, turned to the centre spot
@@ -1236,7 +1475,7 @@ export class OldReymonta {
   setDaylight(k = 1) {
     const wall = O.NIGHT_WALL + (1 - O.NIGHT_WALL) * k;
     for (const m of Object.values(this.mats)) m.color.setScalar(wall);
-    for (const m of [...(this.treeMats || []), this.housingMat, this.adMat, this.clockMat, this.pressMat].filter(Boolean)) {
+    for (const m of [...(this.treeMats || []), this.housingMat, this.adMat, this.crestMat, this.clockMat, this.pressMat].filter(Boolean)) {
       m.userData.base ??= m.color.clone();
       m.color.copy(m.userData.base).multiplyScalar(wall);
     }
@@ -1268,9 +1507,9 @@ export class OldReymonta {
       flag.material.dispose();
     }
     this.group.traverse((o) => o.geometry?.dispose());
-    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), this.lampMat, this.housingMat, this.adMat, this.clockMat]) m?.dispose();
+    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.clockMat]) m?.dispose();
     for (const s of this.lampSprites || []) s.material.dispose(); // (the flare texture and beam shader are the stadium's)
-    for (const t of [...Object.values(this.tex), this.adTex, this.lampTex, this.clock?.face.t, this.clock?.glow.t]) t?.dispose?.();
+    for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.clock?.face.t, this.clock?.glow.t]) t?.dispose?.();
   }
 }
 
@@ -1427,10 +1666,31 @@ export function oldReymontaSeats(kit, { density = 'high', rows = O.ROWS } = {}) 
     const y = yTop + r * 0.32 + 0.32 + 0.16;
     for (let x = -ch + 1 + (r % 2) * 0.7; x <= ch - 1; x += 1.4) place(-x, y, -z, 0, false, -1);
   }
-  // Spectators leaning over the gallery under the score, and the small group
-  // visible on the roof above the press windows in the touchline photos.
-  const gallery = rowTop(O.CURVE_ROWS);
-  for (let z = -4.7; z <= 4.7; z += 1.12) place(O.S + gallery.r - 2.55, gallery.y, z, -Math.PI / 2, true, 0);
+  // The clock end: a crowd standing on the low deck between the white parapet and the columns (the Malmö
+  // photos), and the small group visible on the roof above the press windows in the touchline photos.
+  const deck = rowTop(O.PORTICO_ROWS);
+  const portico = O.S + rowTop(O.CURVE_ROWS).r;
+  for (let x = O.S + deck.r + 0.85; x < portico - 0.5; x += 1.05) {
+    for (let z = -15.4; z <= 15.4; z += 1.12) {
+      if (endKind(x, z) !== 'apex' || ovalRadius(x, z) < deck.r + 0.6) continue;
+      place(x, deck.y, z + (rand() - 0.5) * 0.3, -Math.PI / 2, true, 0);
+    }
+  }
+  // the gate end's grass bank: people standing on the turf steps and along the top, thinner than the terraces
+  BANK_BANDS.forEach(([r0, r1, top], k) => {
+    if (k === 0 || r0 >= O.BANK_TOP_OUT) return;
+    const rad = r0 >= O.BANK_TOP ? r0 + 0.55 : (r0 + r1) / 2;
+    const n = Math.floor((Math.PI * rad) / O.FAN_STEP);
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 - ((i + 0.5 + (k % 2) * 0.5) / n) * Math.PI;
+      const x = -S + Math.cos(a) * rad;
+      const z = Math.sin(a) * rad;
+      if (endKind(x, z) !== 'bank' || Math.abs(z) < 8.7) continue;
+      if (x < -60 && Math.abs(Math.abs(z) - 11.7) < 4.2) continue; // (the pavilions)
+      if (rand() < (r0 >= O.BANK_TOP ? 0.5 : 0.3)) continue;
+      place(x, top, z, Math.atan2(-Math.cos(a), -Math.sin(a)), true, z < O.NEAR_Z ? -1 : 0);
+    }
+  });
   for (const x of [-4, -2.8, -1.6, 0.5, 1.7, 2.9, 4.1]) {
     place(x, yTop + O.STAND_H + O.ROOF_H, -z0 - 0.65, 0, true, -1);
   }
