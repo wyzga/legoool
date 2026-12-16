@@ -1411,10 +1411,11 @@ body.comeback-film .hud-player-card {
 }
 
 /* --------------------------------------------------------------------------
-   1979 (main.js setRetroCrt): a delicate old-TV look over the 3D view only - it sits in #canvas-container,
-   so the HUD stays sharp above it. Fine scanlines, a faint RGB grille, the tube's darker rounded edge,
-   a barely-there flicker and a soft band rolling down the picture every few seconds. Static gradients
-   (composited once) plus two opacity / transform animations: cheap on phones too.
+   1979 (main.js setRetroCrt): an old-TV look over the 3D view only - it sits in #canvas-container,
+   so the HUD stays sharp above it. Clear scanlines, a faint RGB grille, the tube's darker rounded edge,
+   a slight flicker and a band of horizontal static rolling down the picture every few seconds. Static
+   gradients and one small tiled noise image, animated by opacity / transform / background-position only:
+   cheap on phones too.
    -------------------------------------------------------------------------- */
 .crt-1979 {
   position: absolute;
@@ -1422,9 +1423,9 @@ body.comeback-film .hud-player-card {
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(ellipse 78% 74% at 50% 50%, transparent 62%, rgba(8, 6, 4, 0.2) 86%, rgba(4, 3, 2, 0.5) 100%),
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 2px, rgba(0, 0, 0, 0.11) 2px, rgba(0, 0, 0, 0.11) 3px),
-    repeating-linear-gradient(to right, rgba(255, 60, 40, 0.025) 0 1px, rgba(60, 255, 90, 0.02) 1px 2px, rgba(60, 90, 255, 0.025) 2px 3px);
+    radial-gradient(ellipse 78% 74% at 50% 50%, transparent 62%, rgba(8, 6, 4, 0.22) 86%, rgba(4, 3, 2, 0.52) 100%),
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 2px, rgba(0, 0, 0, 0.2) 2px, rgba(0, 0, 0, 0.2) 4px),
+    repeating-linear-gradient(to right, rgba(255, 60, 40, 0.03) 0 1px, rgba(60, 255, 90, 0.025) 1px 2px, rgba(60, 90, 255, 0.03) 2px 3px);
   box-shadow: inset 0 0 4vmin rgba(0, 0, 0, 0.35);
 }
 
@@ -1433,20 +1434,29 @@ body.comeback-film .hud-player-card {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(255, 236, 200, 0.03);
+  background: rgba(255, 236, 200, 0.035);
   animation: crt-flicker 0.18s steps(3) infinite;
 }
 
-/* the rolling band */
+/* the rolling band of static: bright horizontal streaks (stretched turbulence, its brighter half kept as white, the rest clear), fading out at its top and
+   bottom edges, boiling (the tile jumps every few frames) while it slides down the picture */
 .crt-roll {
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
-  height: 18%;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(255, 250, 235, 0.035) 50%, rgba(255, 255, 255, 0));
+  height: 13%;
+  background:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(255, 250, 235, 0.12) 50%, rgba(255, 255, 255, 0)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.9' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 0.94 3.2 0 0 0 -1.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 100% 100%, 256px 128px;
+  opacity: 0.6;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
   transform: translateY(-100%);
-  animation: crt-roll 7.5s linear infinite;
+  animation:
+    crt-roll 6s linear infinite,
+    crt-boil 0.24s steps(4) infinite;
   will-change: transform;
 }
 
@@ -1461,9 +1471,18 @@ body.crt-on #canvas-container canvas {
   100% { opacity: 0.75; }
 }
 
+/* down the whole picture in ~3 s, then a pause before the next pass */
 @keyframes crt-roll {
   0% { transform: translateY(-100%); }
-  70%, 100% { transform: translateY(560%); }
+  55%, 100% { transform: translateY(780%); }
+}
+
+@keyframes crt-boil {
+  0% { background-position: 0 0, 0 0; }
+  25% { background-position: 0 0, -91px 37px; }
+  50% { background-position: 0 0, 53px -71px; }
+  75% { background-position: 0 0, -137px -19px; }
+  100% { background-position: 0 0, 0 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
