@@ -799,7 +799,8 @@ export class LegoNightWorld {
     const silent = isRivalGoalSilence(team);
     if (!silent) this.ballVisual.triggerGoalBurst(team, pos);
     // a Wisła goal (every goal in the friendly, only ours in Twierdza): CO2 cannons behind that goal
-    if (!silent) this.pyro.co2Jets(pos.x);
+    // (not at 1979's old Reymonta: no cannons, no smoke behind the goals then)
+    if (!silent && this.stadium?.venue !== 'reymonta1979') this.pyro.co2Jets(pos.x);
     this.cameraController.triggerGoalFocus(pos);
     // ŻYWE LOŻE: the VIP boxes go up with a Wisła goal, sink with the rivals' (_syncSuites)
     if (silent) this._vip.rivalAt = this._vip.clock;

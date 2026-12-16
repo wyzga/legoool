@@ -17,7 +17,8 @@
 //   the clock     on the roof of the colonnade behind the left goal, the bulb board of the time: one lamp box
 //                 per letter, the score, the names and the minute in amber bulbs ("1 MALMÖ 85 WISŁA 1", the
 //                 guests on the left);
-//   floodlights   four tall lattice masts at the corners, each with a wide panel of lamps turned to the pitch;
+//   floodlights   four tall, slender masts at the corners, painted sky blue: a tapering tube with a long narrow
+//                 head of lamps along its top, a column of tilted reflectors turned to the pitch;
 //   round it      a winter park: bare trees, dark pines, snowy lawns, 1970s blocks of flats on the skyline.
 //
 // The fans (StadiumCrowd with the seats and looks below, sharing the main crowd's FanKit) stand on the terraces
@@ -72,6 +73,8 @@ export const OLD_REYMONTA = Object.freeze({
   NEAR_Z: -9, // terrace segments with their middle below this are on the camera's side (cutaway)
   CLOCK: Object.freeze({ CELLS: 20, CELL: 1.13, H: 1.5, COLUMN_H: 6.5 }),
   MAST_H: 36,
+  MAST_HEAD: 10.6, // the column of lamps along the top of each mast
+  MAST_LAMPS: 13,
   MASTS: [
     [-58, -39],
     [58, -39],
@@ -112,6 +115,8 @@ const COL = {
   frame: 0x403e39,
   bench: 0x7a5b3c,
   mast: 0x5e6266,
+  mastBlue: 0x86c1ea, // the floodlight masts: painted sky blue
+  mastCollar: 0x6aa0c8,
   earth: 0x6b6150,
   trunk: 0x4b3a2c,
   branch: 0x5a4838,
@@ -1115,32 +1120,25 @@ export class OldReymonta {
     K.glow.t.needsUpdate = true;
   }
 
-  // -- floodlights: four tall lattice masts at the corners; the panels of lamps: _lampPanels
+  // -- floodlights: four slender sky-blue masts at the corners, as in the photos of the time: a tube tapering
+  // from the footing to a collar, above it the long head of lamps (_lampPanels) in line with the tube
   _floodlights(far, near) {
     for (const [x, z] of O.MASTS) {
       const b = z < 0 ? near : far;
-      const H = O.MAST_H;
-      b.box(x, z, 2.4, 2.4, GY, 1.0, COL.concreteDark, { top: 'smooth' });
-      // a tapering lattice: four corner legs, cross bars every few units
-      const seg = 9;
+      const top = GY + O.MAST_H + 4.4;
+      const headY = top - O.MAST_HEAD; // the collar: the head of lamps from here up
+      b.box(x, z, 1.9, 1.9, GY, 0.8, COL.concreteDark, { top: 'smooth' });
+      // the tube: square sections with a quarter-turned twin, so it reads round (octagonal), 1.05 -> 0.5 wide
+      const seg = 10;
       for (let k = 0; k < seg; k++) {
-        const y0 = GY + 1 + (k * (H - 1)) / seg;
-        const h = (H - 1) / seg;
-        const w = 1.7 - (k / seg) * 0.9;
-        for (const [sx, sz] of [
-          [-1, -1],
-          [1, -1],
-          [-1, 1],
-          [1, 1],
-        ]) {
-          b.box(x + (sx * w) / 2, z + (sz * w) / 2, 0.18, 0.18, y0, h, COL.mast, { top: false });
-        }
-        b.box(x, z - w / 2, w, 0.1, y0 + h - 0.1, 0.12, COL.mast, { top: false });
-        b.box(x, z + w / 2, w, 0.1, y0 + h - 0.1, 0.12, COL.mast, { top: false });
-        b.box(x - w / 2, z, 0.1, w, y0 + h - 0.1, 0.12, COL.mast, { top: false });
-        b.box(x + w / 2, z, 0.1, w, y0 + h - 0.1, 0.12, COL.mast, { top: false });
+        const y0 = GY + 0.8 + (k * (headY - GY - 0.8)) / seg;
+        const h = (headY - GY - 0.8) / seg + 0.02;
+        const w = 1.05 - (k / seg) * 0.55;
+        b.box(x, z, w, w, y0, h, COL.mastBlue, { top: false });
+        b.box(x, z, w, w, y0, h, COL.mastBlue, { top: false, rot: Math.PI / 4 });
       }
-      this.masts.push({ x, z, h: H, near: z < 0 });
+      b.box(x, z, 0.78, 0.78, headY - 0.3, 0.42, COL.mastCollar, { top: 'smooth' });
+      this.masts.push({ x, z, h: O.MAST_H, headY, top, near: z < 0 });
     }
   }
 
@@ -1293,60 +1291,83 @@ export class OldReymonta {
     });
   }
 
-  // -- the lamp panels on the masts: a grid of round lamps on a dark frame, turned to the centre spot
+  // -- the heads of lamps on the masts: a narrow spine in line with the tube, a column of reflector boxes on
+  // its pitch side, each tilted down to the pitch (the saw-tooth edge of the photos), one round lamp in each
   _lampPanels() {
     const cv = document.createElement('canvas');
-    cv.width = 128;
-    cv.height = 96;
+    cv.width = 64;
+    cv.height = 40;
     const g = cv.getContext('2d');
-    g.fillStyle = '#2a2d31';
-    g.fillRect(0, 0, 128, 96);
-    for (let r = 0; r < 4; r++) {
-      for (let c = 0; c < 6; c++) {
-        const x = 12 + c * 20.8;
-        const y = 13 + r * 23;
-        const gr = g.createRadialGradient(x, y, 1, x, y, 9);
-        gr.addColorStop(0, '#ffffff');
-        gr.addColorStop(0.6, '#fff1cf');
-        gr.addColorStop(1, '#8c826b');
-        g.fillStyle = gr;
-        g.beginPath();
-        g.arc(x, y, 8.5, 0, Math.PI * 2);
-        g.fill();
-      }
-    }
+    g.fillStyle = '#2b3036';
+    g.fillRect(0, 0, 64, 40);
+    g.fillStyle = '#5d646b';
+    g.fillRect(4, 3, 56, 34);
+    const gr = g.createRadialGradient(32, 20, 1, 32, 20, 17);
+    gr.addColorStop(0, '#ffffff');
+    gr.addColorStop(0.55, '#fff1cf');
+    gr.addColorStop(1, '#8c826b');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.ellipse(32, 20, 23, 15, 0, 0, Math.PI * 2);
+    g.fill();
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     this.lampTex = tex;
     this.lampMat = new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.6 });
-    this.housingMat = new THREE.MeshLambertMaterial({ color: 0x3a3d41 });
+    this.housingMat = new THREE.MeshLambertMaterial({ color: COL.mastBlue });
+    // the glare along a head: a soft round glow (stretched tall on the sprite), no streaks - the stadium's flare
+    // with its cross streak would turn the narrow head into a glowing cross
+    const gc = document.createElement('canvas');
+    gc.width = gc.height = 64;
+    const gg = gc.getContext('2d');
+    const glow = gg.createRadialGradient(32, 32, 0, 32, 32, 32);
+    glow.addColorStop(0, 'rgba(255,255,255,0.7)');
+    glow.addColorStop(0.3, 'rgba(255,255,255,0.36)');
+    glow.addColorStop(0.62, 'rgba(255,255,255,0.1)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    gg.fillStyle = glow;
+    gg.fillRect(0, 0, 64, 64);
+    this.glowTex = new THREE.CanvasTexture(gc);
+    this.glowTex.colorSpace = THREE.SRGBColorSpace;
     this.lampSprites = [];
     this.beams = [];
-    const panel = new THREE.PlaneGeometry(6.4, 4.8);
-    const back = new THREE.BoxGeometry(6.8, 5.2, 0.35);
+    // one head, built round its middle, facing +z: the spine, the reflector boxes, their lamp faces
+    const HEAD = O.MAST_HEAD;
+    const n = O.MAST_LAMPS;
+    const step = (HEAD - 0.5) / n;
+    const tilt = 0.42; // the reflectors look down to the pitch
+    const at = (geo, y, zOff) => geo.applyMatrix4(new THREE.Matrix4().makeRotationX(tilt).premultiply(new THREE.Matrix4().makeTranslation(0, y, zOff)));
+    const shell = [new THREE.BoxGeometry(0.62, HEAD, 0.5).translate(0, 0, -0.05)];
+    const faces = [];
+    for (let i = 0; i < n; i++) {
+      const y = -HEAD / 2 + 0.35 + step * (i + 0.5);
+      shell.push(at(new THREE.BoxGeometry(1.18, step * 0.86, 0.5), y, 0.42));
+      faces.push(at(new THREE.PlaneGeometry(1.06, step * 0.76).translate(0, 0, 0.26), y, 0.42));
+    }
+    shell.push(new THREE.BoxGeometry(0.74, 0.22, 0.74).translate(0, HEAD / 2 + 0.11, 0)); // the cap
+    const shellGeo = mergeBoxGeos(shell);
+    const faceGeo = mergeBoxGeos(faces);
     for (const m of this.masts) {
+      const midY = (m.headY + m.top) / 2;
       const head = new THREE.Group();
-      head.position.set(m.x, GY + m.h + 2.2, m.z);
-      head.lookAt(0, 0, 0);
-      const housing = new THREE.Mesh(back, this.housingMat);
-      housing.position.z = -0.2;
-      const face = new THREE.Mesh(panel, this.lampMat);
-      head.add(housing, face);
+      head.position.set(m.x, midY, m.z);
+      head.rotation.y = Math.atan2(-m.x, -m.z); // +z to the centre spot
+      head.add(new THREE.Mesh(shellGeo, this.housingMat), new THREE.Mesh(faceGeo, this.lampMat));
       const parent = m.near ? this.nearGroup : this.group;
       parent.add(head);
-      // lit: a glare round the head and a beam down to the pitch through the damp air
+      // lit: a tall glare along the head and a beam down to the pitch through the damp air
       if (this.flareTex) {
-        const mat = new THREE.SpriteMaterial({ map: this.flareTex, color: 0xfff4dc, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+        const mat = new THREE.SpriteMaterial({ map: this.glowTex, color: 0xfff4dc, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
         const s = new THREE.Sprite(mat);
         const toC = new THREE.Vector3(-m.x, 0, -m.z).normalize();
-        s.position.set(m.x + toC.x * 0.8, GY + m.h + 2.2, m.z + toC.z * 0.8);
-        s.scale.set(17, 12, 1);
+        s.position.set(m.x + toC.x * 1.1, midY, m.z + toC.z * 1.1);
+        s.scale.set(7, 16, 1);
         s.renderOrder = 3;
         parent.add(s);
         this.lampSprites.push(s);
       }
       if (this.coneMat) {
-        const apex = new THREE.Vector3(m.x, GY + m.h + 2.2, m.z);
+        const apex = new THREE.Vector3(m.x, midY, m.z);
         const aim = new THREE.Vector3(m.x * 0.3, 0, m.z * 0.2);
         const len = apex.distanceTo(aim);
         const geo = new THREE.ConeGeometry(len * 0.26, len, 18, 1, true);
@@ -1509,7 +1530,7 @@ export class OldReymonta {
     this.group.traverse((o) => o.geometry?.dispose());
     for (const m of [...Object.values(this.mats), ...(this.treeMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.clockMat]) m?.dispose();
     for (const s of this.lampSprites || []) s.material.dispose(); // (the flare texture and beam shader are the stadium's)
-    for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.clock?.face.t, this.clock?.glow.t]) t?.dispose?.();
+    for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.glowTex, this.clock?.face.t, this.clock?.glow.t]) t?.dispose?.();
   }
 }
 

@@ -1,5 +1,6 @@
 // node scripts/test_old_reymonta.mjs
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { OLD_REYMONTA as O, endKind, oldClockCentre, oldReymontaSeats, rowsAt } from '../src/scene/oldReymonta.js';
 import { COMEBACK_FILMS, MATCH_FILMS } from '../src/game/comebackFilm.js';
@@ -44,4 +45,12 @@ for (const shots of [COMEBACK_FILMS.malmo, MATCH_FILMS.malmo]) {
     }
   }
 }
+
+// 1979: no CO2 smoke behind the goals; the stands' murmur a seamless loop (ambient.mp3 faded to silence every 20 s)
+const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
+assert.match(src('scene/world.js'), /venue !== 'reymonta1979'\) this\.pyro\.co2Jets/, 'no CO2 cannons on goals in 1979');
+assert.ok(existsSync(new URL('../public/assets/audio/murmur.mp3', import.meta.url)), 'murmur.mp3 (scripts/build_murmur_loop.mjs)');
+assert.match(src('game/audio.js'), /murmur \? this\.buffers\.get\('murmur'\)/, 'the 1979 crowd loops murmur.mp3');
+assert.ok(O.MAST_HEAD > 0 && O.MAST_LAMPS > 0, 'floodlight masts with a column of lamps');
+
 console.log('Reymonta 1979 checks passed');

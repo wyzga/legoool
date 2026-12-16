@@ -1,5 +1,5 @@
 // MatchAudio — Web Audio API controller with HTMLAudio fallback for the Night LEGO Stadium match.
-// Loads /assets/audio/{ambient,doping,cheer,kick1,kick2,ooh,whistle,che_sera,ole}.mp3
+// Loads /assets/audio/{ambient,doping,murmur,cheer,kick1,kick2,ooh,whistle,che_sera,ole}.mp3
 // The match crowd loop is `doping` (Wisła fans' chant); `ambient` is only the fallback if it fails to decode.
 // Auto-unlocks cleanly on first user gesture with zero unhandled promise rejections.
 
@@ -9,15 +9,20 @@ import { NEAR_MISS_TUNING, nearMissOf } from './nearMiss.js';
 // GŁOS Z BOISKA: call_<kind>_<voice>.mp3, four voices of each shout (pitched -3, -1, +1, +3 semitones, same tempo)
 export const CALL_VOICES = 4;
 const CALL_NAMES = ['plecy', 'moja', 'czas1', 'czas2'].flatMap((c) => Array.from({ length: CALL_VOICES }, (_, i) => `call_${c}_${i}`));
-const SOUND_NAMES = ['ambient', 'doping', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera', 'ole', ...CALL_NAMES];
+const SOUND_NAMES = ['ambient', 'doping', 'murmur', 'cheer', 'kick1', 'kick2', 'ooh', 'whistle', 'che_sera', 'ole', ...CALL_NAMES];
 
 // doping.mp3 = 0.1 s of wrap-around padding + seamless loop + 0.1 s padding (hides MP3 encoder delay)
 const DOPING_LOOP_START = 0.1;
 const DOPING_LOOP_LENGTH = 226.427007; // 9985431 samples @ 44.1 kHz
 const CROWD_VOLUME = 0.32;
-// POWROTY 1979 (setCrowdMode('murmur')): no doping, no chants, only the stands' murmur (ambient.mp3, -17.2 LUFS
-// against doping's -18.9: a touch under it), and a goal is a big roar of the whole bowl (playCheer)
-const MURMUR = Object.freeze({ level: 0.72, roarSwell: 2.1, roarHold: 3.2, roarRelease: 3.5 });
+// POWROTY 1979 (setCrowdMode('murmur')): no doping, no chants, only the stands' murmur, and a goal is a big roar
+// of the whole bowl (playCheer). murmur.mp3 (scripts/build_murmur_loop.mjs, from ambient.mp3: one steady level,
+// no swell, no fade to silence, -19.5 LUFS) is a seamless loop padded like doping.mp3; it plays twice over,
+// the second layer a touch slower (layerRate) and half a loop on, so the bowl sounds bigger and the 11.6 s loop
+// never comes round the same. Before it decodes (or without it) ambient.mp3 loops as it is.
+const MURMUR = Object.freeze({ level: 0.72, roarSwell: 2.1, roarHold: 3.2, roarRelease: 3.5, layerRate: 0.94 });
+const MURMUR_LOOP_START = 0.1;
+const MURMUR_LOOP_LENGTH = 11.6; // 511560 samples @ 44.1 kHz
 // Goal duck: the chant drops under the cheer SFX, then comes back
 const DUCK_LEVEL = 0.45;
 const DUCK_ATTACK_SEC = 0.15;
@@ -105,6 +110,7 @@ export class MatchAudio {
     this.htmlPool = new Map();
 
     this.ambientSource = null;
+    this.ambientLayer = null; // POWROTY 1979: the murmur's second, slower layer
     this.ambientGain = null;
     this.ambientHtml = null;
     this.ambientWanted = false;
@@ -411,28 +417,50 @@ export class MatchAudio {
     // Wait for the chant to finish decoding; use the old ambient only if it failed
     const murmur = this.crowdMode === 'murmur';
     const doping = murmur ? null : this.buffers.get('doping');
-    const buf = doping || (this.loaded || murmur ? this.buffers.get('ambient') : null);
+    const murmurLoop = murmur ? this.buffers.get('murmur') : null;
+    const buf = doping || murmurLoop || (this.loaded ? this.buffers.get('ambient') : null);
     if (this.ctx && this.masterGain && buf) {
       if (this.ambientSource) return;
       try {
         if (this.ctx.state === 'suspended') {
           this.ctx.resume().catch(() => {});
         }
-        const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-        if (buf === doping) {
-          src.loopStart = DOPING_LOOP_START;
-          src.loopEnd = DOPING_LOOP_START + DOPING_LOOP_LENGTH;
-        }
+        const loopAt = (rate = 1) => {
+          const s = this.ctx.createBufferSource();
+          s.buffer = buf;
+          s.loop = true;
+          s.playbackRate.value = rate;
+          if (buf === doping) {
+            s.loopStart = DOPING_LOOP_START;
+            s.loopEnd = DOPING_LOOP_START + DOPING_LOOP_LENGTH;
+          } else if (buf === murmurLoop) {
+            s.loopStart = MURMUR_LOOP_START;
+            s.loopEnd = MURMUR_LOOP_START + MURMUR_LOOP_LENGTH;
+          }
+          return s;
+        };
+        const src = loopAt();
 
         const gain = this.ctx.createGain();
         gain.gain.setValueAtTime(0.001, this.ctx.currentTime);
         gain.gain.linearRampToValueAtTime(this._crowdFull(), this.ctx.currentTime + 0.8);
 
-        src.connect(gain);
         gain.connect(this.bus('crowd'));
-        src.start(0, buf === doping ? DOPING_LOOP_START : 0);
+        if (buf === murmurLoop) {
+          // two layers of the murmur, each at -3 dB (uncorrelated: the sum keeps the level)
+          const layer = loopAt(MURMUR.layerRate);
+          const mix = this.ctx.createGain();
+          mix.gain.value = Math.SQRT1_2;
+          src.connect(mix);
+          layer.connect(mix);
+          mix.connect(gain);
+          src.start(0, MURMUR_LOOP_START);
+          layer.start(0, MURMUR_LOOP_START + MURMUR_LOOP_LENGTH / 2);
+          this.ambientLayer = layer;
+        } else {
+          src.connect(gain);
+          src.start(0, buf === doping ? DOPING_LOOP_START : 0);
+        }
 
         this.ambientSource = src;
         this.ambientGain = gain;
@@ -443,7 +471,7 @@ export class MatchAudio {
     }
 
     // HTMLAudio fallback
-    const template = (murmur ? null : this.htmlPool.get('doping')) || this.htmlPool.get('ambient');
+    const template = (murmur ? this.htmlPool.get('murmur') : this.htmlPool.get('doping')) || this.htmlPool.get('ambient');
     if (template && !this.ambientHtml) {
       try {
         const el = template.cloneNode(true);
@@ -468,6 +496,13 @@ export class MatchAudio {
     clearTimeout(this.duckTimer);
     this._clearSilence();
     this.stopVictoryChant(0.3, false);
+    if (this.ambientLayer) {
+      try {
+        this.ambientLayer.stop();
+        this.ambientLayer.disconnect();
+      } catch {}
+      this.ambientLayer = null;
+    }
     if (this.ambientSource) {
       try {
         this.ambientSource.stop();
