@@ -50,6 +50,7 @@ import {
   normalizeAngle,
   yawFromDir,
   findBestPassTarget,
+  chooseAiKickoff,
   movePlayerToward,
   brakeRun,
   assignTeamAIRoles,
@@ -557,6 +558,7 @@ export class MatchEngine {
 
   startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null, mayhem = false, retro = null } = {}) {
     this.retro = retro;
+    this._lastAiKickoff = { red: null, blue: null };
     this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
     this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, 6) : [];
     // difficulty: a preset key ('easy' | 'normal' | 'hard') or a full tuning object (Twierdza Reymonta
@@ -1050,6 +1052,8 @@ export class MatchEngine {
 
   _setupKickoff(team, kickoffKind = 'kickoff') {
     this.kickoffTeam = team;
+    // Cover the first few passes, then go back to normal attacking decisions.
+    this._aiOpeningLeft = this.isHumanTeam(team) ? 0 : 4;
     this.phase = 'kickoff';
     this.phaseTimer = MATCH_TIMINGS.KICKOFF_HOLD_SEC;
     this._kickoffElapsed = 0;
@@ -1146,6 +1150,7 @@ export class MatchEngine {
     if (this.advantage || this.pendingCards?.length) flushPendingCards(this);
     this.advantageEnd = null; // (the whistle: no "play on" flash over the set piece)
     this.phase = 'set_piece';
+    this._aiOpeningLeft = 0;
     this.phaseTimer = 0;
     this._resetShotCharge('red');
     this._resetShotCharge('blue');
@@ -4154,7 +4159,7 @@ export class MatchEngine {
 
   /**
    * Kickoff: the striker on the centre spot plays it to a team-mate; that pass puts the ball in play.
-   * aim = stick vector (human) or null -> the partner beside / behind him.
+   * A human without stick input gets the usual partner. The computer varies the outlet.
    */
   _kickoffPass(taker, aim, kind = 'pass') {
     const mates = this.players.filter((p) => p.team === taker.team);
@@ -4166,7 +4171,10 @@ export class MatchEngine {
         .filter((p) => p.id !== taker.id && !p.isGK)
         .sort((a, b) => Math.hypot(a.pos.x - taker.pos.x, a.pos.z - taker.pos.z) - Math.hypot(b.pos.x - taker.pos.x, b.pos.z - taker.pos.z))[0];
     let target = partner || null;
-    if (aim) {
+    if (!this.isHumanTeam(taker.team)) {
+      target = chooseAiKickoff(taker, mates, this._lastAiKickoff[taker.team]) || partner;
+      this._lastAiKickoff[taker.team] = target?.id;
+    } else if (aim) {
       target =
         findBestPassTarget(taker, mates, opps, aim.x, aim.z, {
           allowGK: false,
@@ -4458,6 +4466,9 @@ export class MatchEngine {
     const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
     const roles = assignTeamAIRoles(this.players, this.ball, this.seats ? humanIds(this) : this.controlledIds, this._aiRoles);
     this._aiRoles = roles; // sticky presser (PRESS_TUNING.PRESSER_SWAP_MARGIN)
+    if (this._aiOpeningLeft > 0) {
+      this._aiOpeningLeft = this.ball.lastTouchTeam === this.kickoffTeam ? this._aiOpeningLeft - dt : 0;
+    }
     // Team possession clock (AI builds up instead of shooting the instant it wins the ball)
     if (owner && owner.team !== this._possTeam) {
       this._possTeam = owner.team;
@@ -4479,6 +4490,7 @@ export class MatchEngine {
       owner,
       roles,
       humanTeams: this.humanTeams,
+      openingTeam: this._aiOpeningLeft > 0 ? this.kickoffTeam : null,
       possessionSec: owner ? this._possSec || 0 : 0,
       difficulty: this.difficulty,
       actions: this._aiActions,

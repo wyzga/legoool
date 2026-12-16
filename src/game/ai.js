@@ -43,6 +43,61 @@ function distPointToSegment(px, pz, ax, az, bx, bz) {
   return Math.hypot(px - (ax + abx * t), pz - (az + abz * t));
 }
 
+// Computer teams only. At the spot both midfielders and both defenders are options.
+// Prefer a short start, but make a repeat to the same player less likely.
+export function chooseAiKickoff(taker, mates, previousId) {
+  const options = mates.filter((m) => m !== taker && !m.isGK && !m.sentOff);
+  return weightedMate(options, (m) => (m.role === 'MID' ? 3 : 1.5) * (m.id === previousId ? 0.18 : 1));
+}
+
+function weightedMate(mates, weight) {
+  const weights = mates.map(weight);
+  let roll = Math.random() * weights.reduce((sum, w) => sum + w, 0);
+  for (let i = 0; i < mates.length; i++) {
+    roll -= weights[i];
+    if (roll < 0) return mates[i];
+  }
+  return null;
+}
+
+// Playing out from the back: look for space at the time of the pass, including
+// a defender running across the lane. A marked forward isn't a mandatory outlet.
+export function chooseBuildUpPass(player, mates, opponents, pressured) {
+  const dir = teamAttackDir(player.team);
+  const { x, z } = player.pos;
+  return weightedMate(mates, (m) => {
+    if (m === player || m.isGK || m.sentOff || m.stunTimer > 0 || m.tackleTimer > 0) return 0;
+    const dist = Math.hypot(m.pos.x - x, m.pos.z - z);
+    if (dist < 3.5 || dist > 22) return 0;
+    // Short horizon: beyond about half a second a runner can change course.
+    const lead = Math.min(0.55, dist / 20) * PASS_TUNING.LEAD_MULT;
+    const dx = m.pos.x + m.vel.x * lead - x;
+    const dz = m.pos.z + m.vel.z * lead - z;
+    const length = Math.hypot(dx, dz);
+    if (length < 3 || length > 24) return 0;
+    const facing = (Math.sin(player.yaw) * dx + Math.cos(player.yaw) * dz) / length;
+    const release = 0.1 + Math.max(0, -facing) * 0.18;
+    let space = 6;
+    let lane = 4;
+    for (const o of opponents) {
+      const rx = o.pos.x - x, rz = o.pos.z - z;
+      const along = clamp((rx * dx + rz * dz) / length, 0, length);
+      const t = Math.min(0.55, release + along / 20);
+      const ox = rx + o.vel.x * t, oz = rz + o.vel.z * t;
+      space = Math.min(space, Math.hypot(ox - dx, oz - dz));
+      // The man closing from behind doesn't block a ball played away from him.
+      if (ox * dx + oz * dz > 0) {
+        lane = Math.min(lane, distPointToSegment(ox, oz, 0, 0, dx, dz));
+      }
+    }
+    if (lane < PRESS_TUNING.PASS_BLOCK_RADIUS || space < 2.2) return 0;
+    const gain = clamp(dir * dx, -12, 12);
+    const progress = gain * (pressured ? 0.06 : 0.16);
+    const safety = (lane - 4) * 1.1 + (space - 6) * 0.65;
+    return Math.exp(progress + safety + facing * 0.65 - Math.abs(length - 11) * 0.07);
+  });
+}
+
 /**
  * Finds the best teammate to pass to given a desired aim direction (aimX, aimZ).
  * Used both for Red user passing (+ live pass-target indicator) and AI passing.
@@ -1950,6 +2005,8 @@ export function updateOutfieldAI(player, ctx, dt) {
   }
 
   const aiSpeedMult = isBlue ? difficulty.aiSpeedMult : 0.98;
+  const isHumanTeam = ctx.humanTeams ? ctx.humanTeams.includes(player.team) : !isBlue;
+  const opening = ctx.openingTeam === player.team;
 
   // KLEPKA RUN: just played a give-and-go pass (matchEngine sets player.oneTwo) -> sprint into the space
   // for the return ball; a pass already rolling to him is picked up by CASE 2 instead
@@ -2070,19 +2127,27 @@ export function updateOutfieldAI(player, ctx, dt) {
       }
 
       // 1C. PASS progressively upfield or away from pressure
-      const underPressure = nearestThreatDist < 4.4;
-      const passTarget = findBestPassTarget(player, teammates, opponents, attackDir, 0, {
-        allowGK: false,
-        preferForward: true,
-        avoidBlocked: true,
-        minDist: 4.2,
-        maxDist: 30.0,
-      });
+      const building = opening && player.pos.x * attackDir < 8;
+      // Read the approach, not the tackle button. Leave time to turn and wind up.
+      const closing = building && nearestThreat && nearestThreatDist > 0
+        ? ((player.pos.x - nearestThreat.pos.x) * nearestThreat.vel.x +
+           (player.pos.z - nearestThreat.pos.z) * nearestThreat.vel.z) / nearestThreatDist : 0;
+      const rushed = closing > 3 && nearestThreatDist < 4.4 + Math.min(3, closing * 0.38);
+      const underPressure = nearestThreatDist < 4.4 || rushed;
+      const passTarget = building
+        ? chooseBuildUpPass(player, teammates, opponents, underPressure)
+        : findBestPassTarget(player, teammates, opponents, attackDir, 0, {
+            allowGK: false,
+            preferForward: true,
+            avoidBlocked: true,
+            minDist: 4.2,
+            maxDist: 30.0,
+          });
 
       if (passTarget) {
         const forwardGain = (passTarget.pos.x - player.pos.x) * attackDir;
         const passTrigger =
-          (underPressure && Math.random() < 0.78) ||
+          (underPressure && Math.random() < (rushed ? 0.9 : 0.78)) ||
           (forwardGain > 6.5 && Math.random() < 0.52) ||
           (player.role === 'DEF' && forwardGain > 3.5 && Math.random() < 0.68);
 
@@ -2162,7 +2227,6 @@ export function updateOutfieldAI(player, ctx, dt) {
   // =========================================================================
   // CASE 2: LOOSE BALL CHASE (only pass target OR single closest player per team)
   // =========================================================================
-  const isHumanTeam = ctx.humanTeams ? ctx.humanTeams.includes(player.team) : !isBlue;
   const myClosestAiId = isBlue ? roles.blueClosestAiId ?? roles.bluePresserId : roles.redClosestAiId;
 
   if (ball.ownerId === null) {
@@ -2174,10 +2238,10 @@ export function updateOutfieldAI(player, ctx, dt) {
     const interceptX = clamp(ball.pos.x + ball.vel.x * leadT, -PITCH.HALF_LENGTH + 1, PITCH.HALF_LENGTH - 1);
     const interceptZ = clamp(ball.pos.z + ball.vel.z * leadT, -PITCH.HALF_WIDTH + 1, PITCH.HALF_WIDTH - 1);
 
-    // The human's side: a pass on its way to a team-mate is his (the passer used to run after his own pass
-    // and race the receiver for it); the helper only goes once it has all but stopped
+    // Let the intended receiver go for it. Chasing our own pass collapses the
+    // triangle and leaves nobody behind the ball if the first touch goes wrong.
     const matesPass =
-      isHumanTeam &&
+      (isHumanTeam || opening) &&
       !isDesignatedReceiver &&
       ball.passTargetId != null &&
       ball.lastTouchTeam === player.team &&
@@ -2281,6 +2345,17 @@ export function updateOutfieldAI(player, ctx, dt) {
   // CASE 5: TACTICAL FORMATION / OVERLAPPING RUNS / MARKING
   // =========================================================================
   const tactical = computeTacticalTarget(player, ball, owner, teammates, opponents);
+  // During build-up the near defender offers width. The far one stays deeper
+  // and tucks in, including while a pass is travelling, to cover a turnover.
+  if (opening && player.role === 'DEF' && ball.pos.x * attackDir < 8 &&
+      (owner ? owner.team === player.team : ball.passTargetId && ball.lastTouchTeam === player.team)) {
+    const farSide = player.slot === (ball.pos.z * attackDir > 0 ? 'DEF_L' : 'DEF_R');
+    if (farSide) {
+      const depth = clamp(13 - ball.pos.x * attackDir * 0.6, 10, 22);
+      tactical.x = -attackDir * Math.max(depth, -attackDir * tactical.x);
+      tactical.z = 0.25 * tactical.z + 0.22 * ball.pos.z;
+    }
+  }
   const distToTarget = Math.hypot(tactical.x - player.pos.x, tactical.z - player.pos.z);
 
   movePlayerToward(player, tactical.x, tactical.z, dt, {
