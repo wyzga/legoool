@@ -496,6 +496,13 @@ export default {
   'wolej z powietrza': 'a volley',
   'Dwa podania, zwód i wolej': 'Two passes, a feint and a volley',
   'Puchar Europy 1979': 'European Cup 1979',
+  // MECZ Z 1979 (the offer after a won Malmö comeback)
+  'Rozegraj cały mecz': 'Play the whole match',
+  'Wisła – Malmö od pierwszej minuty, na starym stadionie przy Reymonta: stroje z 1979 roku, szum trybun i obraz starego telewizora.':
+    'Wisła v Malmö from the first minute, at the old ground on Reymonta: the 1979 kits, the murmur of the stands and an old-TV picture.',
+  'Bez Smoczycy, Kuby Błaszczykowskiego i specjalnych akcji Kmiecika.': 'No Dragon, no Kuba Błaszczykowski and no Kmiecik special moves.',
+  'Zagraj cały mecz': 'Play the whole match',
+  'Puchar Europy 1979: Wisła – Malmö, cały mecz': 'European Cup 1979: Wisła v Malmö, the whole match',
   'stara Reymonta, zmierzch': 'old Reymonta, dusk',
   'Podanie za wcześnie: piłkę przejęli rywale.': 'Pass too early: they picked it off.',
   'Podanie za późno: rywal odebrał piłkę.': 'Pass too late: their man took it off him.',

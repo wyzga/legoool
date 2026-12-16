@@ -808,7 +808,8 @@ export class LegoNightWorld {
     // the light show (strong devices): at night the floodlights sag for a split second first, and the lens
     // flash lands with the burst (lightShow.js PRZYGASZENIE); elsewhere the flash comes at once
     const flash = () => this.postfx?.pulse('goal');
-    if (this.lightShow) this.lightShow.goal(team, { night: this.dayLight?.day ? this.dayLight.lampK ?? 0 : 1, onBurst: flash });
+    // (1979's old Reymonta: no coloured beams or strobe from the stands, only the lens flash)
+    if (this.lightShow && this.stadium?.venue !== 'reymonta1979') this.lightShow.goal(team, { night: this.dayLight?.day ? this.dayLight.lampK ?? 0 : 1, onBurst: flash });
     else flash();
   }
 

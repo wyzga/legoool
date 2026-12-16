@@ -998,6 +998,57 @@ body.comeback-on [data-action='tactic'] {
   justify-content: flex-start;
 }
 
+/* --- MECZ Z 1979: the offer over a won Malmö's result card (comebackHud _showFull) ---------------- */
+.cb-full {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(4, 12, 29, 0.55);
+  pointer-events: auto;
+}
+
+.cb-card-full {
+  position: relative;
+  width: min(440px, 100%);
+  max-height: calc(100% - 12px);
+  overflow: visible auto;
+  padding: 24px 24px 18px;
+  background: var(--ink, #0a1f44);
+  border-top: 4px solid #ffd76a;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 215, 106, 0.35);
+  animation: cbCardIn 0.38s var(--ease-out, ease-out) backwards;
+  box-sizing: border-box;
+}
+
+.cb-full-title {
+  margin: 0 0 10px;
+  font-size: 34px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 1;
+  text-transform: uppercase;
+  color: #ffd76a;
+}
+
+.cb-full-line {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #dbe6ff;
+}
+
+.cb-full-no {
+  margin: 8px 0 16px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #8192b3;
+}
+
 /* --- phones ---------------------------------------------------------------------- */
 @media (max-width: 760px) {
   .cb-cards {

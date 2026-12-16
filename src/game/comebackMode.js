@@ -393,6 +393,7 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     redSquad: WISLA_1979, // (no roster.json players in 1979)
     era: 1979,
     venue: 'reymonta1979', // the old stadium (scene/oldReymonta.js)
+    fullMatch: true, // won: the result card offers the whole match (main.js startRetroMatch)
     difficulty: 'normal',
     weather: 'dusk', // a March dusk under a low deck, the floodlights on
     film: true, // the opening film first (comebackFilm.js COMEBACK_FILMS.malmo): the bowl, the clock, the crowd, Kmiecik

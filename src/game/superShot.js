@@ -257,6 +257,9 @@ export class SuperShot {
     this.stars = this.debugFill ? T.STARS : 0;
     this.superCount = 0; // super shots fired this match (the LEGEND.AT-th one: game/legendPaths.js)
     this.legend = false;
+    // the 1979 match (main.js startRetroMatch): no LEGENDA (Kmiecik's own actions, the dragon) and no Kuba;
+    // the super shots stay. Kept over resetMatch: main.js sets it per match.
+    this.noLegends = false;
     this._dragonOn = false; // the LEGENDA's dragon cutaway is running (scene/legendDragon.js)
     this._dragonSec = 0; // its length this time (0: no dragon model, straight to the intro)
     this.phase = 'idle';
@@ -721,7 +724,7 @@ export class SuperShot {
     if (this.team !== 'red') return;
     const v = this.shooterVisual;
     const legend =
-      (this._forcedLegend || this.superCount + 1 === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
+      !this.noLegends && (this._forcedLegend || this.superCount + 1 === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
     const list = shotChoices(this.engine.players, p, this.D, legend);
     let def;
     if (legend) def = this._forcedLegendKind || (Math.random() < RAJD_CHANCE ? 'rajd' : 'atom');
@@ -969,7 +972,7 @@ export class SuperShot {
     if (this.team === 'red') this.superCount += 1;
     const v = this.shooterVisual;
     this.legend =
-      this.team === 'red' && (this._forcedLegend || this.superCount === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
+      this.team === 'red' && !this.noLegends && (this._forcedLegend || this.superCount === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
     this._forcedLegend = false;
     const chosen = this._choice ? this._choice.list[this._choice.idx] : null;
     const chosenLegend = this._choice?.legend ? chosen : null;
@@ -2558,7 +2561,7 @@ export class SuperShot {
   // ===========================================================================
   /** Their goal that puts us three behind in the 2nd half arms him (once a match). */
   _kubaEvent(evt) {
-    if (evt?.type !== 'goal' || this.team !== 'red' || this._kubaUsed || this._kubaArmed) return;
+    if (evt?.type !== 'goal' || this.team !== 'red' || this._kubaUsed || this._kubaArmed || this.noLegends) return;
     const e = this.engine;
     if (evt.team !== this.opp || (e.half || 1) !== 2 || e.localVersus || e.mayhem) return;
     const sc = evt.score || e.score || {};

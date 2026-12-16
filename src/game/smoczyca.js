@@ -157,6 +157,7 @@ export class Smoczyca {
     this.phase = 'idle'; // 'idle' | 'offer' | 'film' | 'hold'
     this.used = false;
     this.armed = false;
+    this.disabled = false; // the 1979 match (main.js startRetroMatch): no dragon
     this.t = 0;
     this.timeScale = 1; // the engine's
     this.worldScale = 1; // the minifigs' / effects' (0 while the window is open, slow motion round the header)
@@ -275,7 +276,7 @@ export class Smoczyca {
       if (this.t >= SMOK.GRACE && (a.passPressed || a.shootPressed || a.throughPressed || a.lobPressed)) this._activate();
       return;
     }
-    if (this.phase !== 'idle' || this.used) return;
+    if (this.phase !== 'idle' || this.used || this.disabled) return;
     const ours = state.score?.red ?? 0;
     const clean = (state.score?.blue ?? 0) === 0;
     if (clean && ours >= SMOK.GOALS - 1) this._preload();
