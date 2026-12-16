@@ -36,7 +36,8 @@ const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
 // ---- the entry: a match, nothing to win first
 const sc = getComebackScenario('pasy32');
 ok(Boolean(sc), 'the 1932 entry is in the list');
-ok(COMEBACK_SCENARIOS[COMEBACK_SCENARIOS.length - 1] === sc, 'the last row of the picker (key 6)');
+ok(COMEBACK_SCENARIOS[0] === sc, 'the first row of the picker (key 1): the oldest');
+ok(COMEBACK_SCENARIOS.every((s, i) => !i || COMEBACK_SCENARIOS[i - 1].date <= s.date), `from the oldest to the newest: ${COMEBACK_SCENARIOS.map((s) => s.date.slice(0, 4)).join(', ')}`);
 ok(isMatchOnly(sc) && sc.kind === 'match', 'a whole match only (kind match): no action');
 ok(sc.date === '1932-06-12' && sc.dateLabel === '12.06.1932' && sc.kickoff === '17:30', 'dated 12 June 1932, 17:30');
 ok(sc.result.red === 2 && sc.result.blue === 2, 'that day it ended 2:2 (shown as "Wtedy 2:2")');
@@ -88,14 +89,14 @@ const st = src('scene/stadium.js');
 ok(/kind === 'park1932'/.test(st) && /new Park1932\(/.test(st), "stadium.setVenue('park1932') builds the park lazily");
 ok(/this\.parkGround\.group\.visible = this\.venue === 'park1932'/.test(st), 'shown only at that venue');
 ok(/rotation\.y = Math\.PI/.test(src('scene/park1932.js')), 'turned round: the grandstand across from the match camera');
-ok(!/RoundedBoxGeometry/.test(src('scene/park1932/crowd.js')), 'the crowd in plain boxes (a ninth of the triangles)');
+ok(!/RoundedBoxGeometry/.test(src('scene/park1932/crowd.js')) && !src('scene/park1932/crowd.js').includes('InstancedMesh'), "the crowd: only the makieta's places (the figures are the game's fans)");
 ok(/venue !== 'park1932'/.test(src('scene/world.js')), 'no CO2 cannons / light show in 1932');
 ok(/uBpScatter\.value = park \? 0\.75/.test(st) && /uBpScatter \* smoothstep/.test(src('scene/brickPitch.js')), 'a pitch of its day: faded, worn through in patches all over');
 
 // ---- main.js: open from the start, the rules of an old match
 const mn = src('main.js');
 ok(/!isMatchOnly\(sc\) && !readComebackProgress\(\)\[sc\.id\]\?\.done/.test(mn), 'the picker does not lock it');
-ok(/if \(isMatchOnly\(sc\)\) return startComebackMatch\(sc\.id\)/.test(mn), 'its row (Enter, a click, key 6) starts the match');
+ok(/if \(isMatchOnly\(sc\)\) return startComebackMatch\(sc\.id\)/.test(mn), 'its row (Enter, a click, key 1) starts the match');
 ok(/setRetroCrt\(sc\.era === 1979\)/.test(mn), 'no old-TV picture in 1932');
 ok(/retro: retro \? sc\.era : null/.test(mn), 'the engine is told the era (no spray, no bench, no VAR / legends)');
 ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanishing spray in 1932 either');

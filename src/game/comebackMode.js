@@ -278,7 +278,7 @@ export const WISLA_1932 = Object.freeze([
  * fkSide: +1 = the touchline further from the camera (top of the screen), −1 = nearer (bottom). Box spots
  * are given as depth d (metres out from their goal line) and n (metres across, + = the free kick's side).
  */
-export const COMEBACK_SCENARIOS = Object.freeze([
+const SCENARIOS = [
   Object.freeze({
     id: 'rakow',
     clubId: 'medaliki', // Raków Częstochowa in the game's fictional league (clubs.js)
@@ -506,7 +506,10 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     weather: 'clear',
     daytime: 'day', // a June afternoon
   }),
-]);
+];
+
+/** The comebacks in the picker's order: from the oldest in the club's history to the newest (keys 1-6). */
+export const COMEBACK_SCENARIOS = Object.freeze([...SCENARIOS].sort((a, b) => a.date.localeCompare(b.date)));
 
 /** A whole match only (no action to win): 1932. */
 export function isMatchOnly(sc) {
@@ -642,7 +645,7 @@ export class ComebackMode {
     this.hud = hud;
     this.onResult = onResult;
     this.progress = readComebackProgress();
-    this.scenario = COMEBACK_SCENARIOS[0];
+    this.scenario = getComebackScenario(COMEBACK_ACTION_IDS[0]);
     this.active = false;
     this.state = 'off'; // 'intro' | 'play' | 'whistle' | 'done' | 'off'
     this.rep = null;
@@ -654,7 +657,7 @@ export class ComebackMode {
 
   /** Engine started by main.js (startMatch with the scenario's squads + spawnMatchTeams). */
   start(scenarioId, { retry = false } = {}) {
-    this.scenario = getComebackScenario(scenarioId) || COMEBACK_SCENARIOS[0];
+    this.scenario = getComebackScenario(scenarioId) || getComebackScenario(COMEBACK_ACTION_IDS[0]);
     const e = this.engine;
     this.active = true;
     this.result = null;
