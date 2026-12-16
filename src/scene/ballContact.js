@@ -786,6 +786,17 @@ export class BallContactDirector {
       tx = bodyZ2 * sn + bodyX * cs;
       tz = bodyZ2 * cs - bodyX * sn;
       ty = hop;
+      // running a curve, the drawn body faces the run ahead of the engine yaw that places the physics ball
+      // (playerMesh.js YAW_TRACK_*): the drawn ball comes round with it and stays in front of his boots
+      const lead = Math.max(-0.6, Math.min(0.6, v.yawLead || 0));
+      if (lead) {
+        const rx = ball.pos.x - v.root.position.x;
+        const rz = ball.pos.z - v.root.position.z;
+        const cl = Math.cos(lead);
+        const sl = Math.sin(lead);
+        tx += rx * cl + rz * sl - rx;
+        tz += rz * cl - rx * sl - rz;
+      }
 
       // ---- First touch: the ball's own path, handed over to the dribble spot at the end
       if (ft) {

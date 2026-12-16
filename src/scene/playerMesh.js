@@ -443,6 +443,7 @@ function wrapAngleDiff(target, current) {
 //   roll                  whole-body tip (+ = toward the player's right)
 //   lean                  upper-body lean at the waist (+ = forward), nod = head pitch (+ = down)
 //   head                  neck yaw relative to the hips (+ = look left)
+//   tilt                  head tipped to a side (+ = toward the player's right, like roll)
 //   twist                 shoulder yaw (small; + = right shoulder forward), hipYaw = pelvis yaw (same sign)
 //   spin                  whole-body yaw (stumble pirouettes; applied unsmoothed)
 //   lock                  0..1: drop / raise the body so the lowest boot / hip touches the turf
@@ -492,14 +493,45 @@ export const ANIM_TUNING = {
   TORSO_LEAN_SPRINT: 0.12,
   TWIST_RUN: 0.13, // shoulder counter-rotation (pelvis turns the other way)
   HIP_YAW_RUN: 0.1,
-  TURN_LEAN_K: 0.011, // roll = -turnRate (velocity heading, rad/s) * speed * K
-  TURN_LEAN_MAX: 0.36,
+  // Running a curve (the stick swung round): he banks into it, roll = -MAX * tanh(turnRate (velocity
+  // heading, rad/s) * speed * K / MAX), a soft limit instead of a hard stop at the cap; from TURN_SPEED_LO
+  // (nothing) to TURN_SPEED_HI u/s (all of it)
+  TURN_LEAN_K: 0.012,
+  TURN_LEAN_MAX: 0.44,
+  TURN_SPEED_LO: 2.2,
+  TURN_SPEED_HI: 5.5,
+  TURN_LEAN_TIGHT: 0.3, // rad per u of the circle's radius: the most he banks in a very tight one
+  TURN_HEAD_LEVEL: 0.55, // share of the bank his head takes back (eyes level)
+  // ...and the rest of the body turns with it, all x the same -1..1 share of the full bank (_turnK, + = left):
+  TURN_CADENCE: 0.22, // quicker, shorter steps
+  TURN_CROUCH: 0.055, // hips lower (u)
+  TURN_SWING: 0.22, // boots kept nearer the turf (share of the swing height)
+  TURN_TWIST: 0.2, // shoulders turned into the curve (rad)
+  TURN_HIP_YAW: 0.07, // ...the pelvis a little
+  TURN_HEAD: 0.42, // the head looks where he is going (rad)
+  TURN_ARM_OUT: 0.3, // outside arm out and a little straighter for balance...
+  TURN_ARM_ELBOW: 0.22,
+  TURN_ARM_IN: 0.16, // ...the inside one tucked in, elbow tighter
+  TURN_STEP_IN: 0.035, // boots land toward the inside of the curve (u): the body leans, the feet stay under it
   ACCEL_LEAN_K: 0.008, // pitch = acceleration along his facing (u/s^2) * K: into the sprint, back on the brakes
   BRAKE_DECEL: 22, // u/s^2 deceleration that triggers the plant-and-stop pose
   DRIBBLE_TOUCH: 0.32, // extra forward poke of the strong foot once per stride while carrying
   // Facing: critically damped spring toward the engine yaw, with a turn-rate cap
   YAW_OMEGA: 15, // spring stiffness (1/s): ~0.13 s settle, no overshoot
   YAW_MAX_RATE: 9, // rad/s
+  // A turn at a run (the stick swung round): the spring follows the turn of the run itself (the rate of the
+  // velocity heading, eased in and let go at once), so the body keeps facing where it runs instead of
+  // trailing the turn by 2 * rate / YAW_OMEGA plus the engine's own 1/15 s and skating sideways.
+  YAW_TRACK_IN: 12, // 1/s: how fast the followed rate builds up...
+  YAW_TRACK_ACCEL: 45, // ...at no more than this (rad/s^2)
+  YAW_TRACK_OUT: 60, // ...and how fast it is dropped once the turn stops (little overshoot)
+  YAW_TRACK_MAX: 16, // rad/s
+  YAW_TRACK_CARRY: 0.5, // share of his own turning that carries on when the turn lets go (the follow-through)
+  YAW_TRACK_FULL: 2.5, // rad/s: followed rate from which he faces the run itself, not the engine yaw behind it
+  YAW_TRACK_LEAD: 0.012, // s: ...and this far into the curve ahead of it
+  YAW_TRACK_ANGLE: 1.3, // rad: only while the engine yaw is this near the run (not backpedalling / side-on)
+  YAW_TRACK_SPEED_LO: 1.5, // u/s: none while he stands and turns on the spot...
+  YAW_TRACK_SPEED_HI: 3.5, // ...all of it from here
   YAW_OMEGA_CUT: 28, // ...during a sharp cut
   YAW_MAX_CUT: 20,
   CUT_ANGLE: 1.7, // rad between the facing and the new heading that triggers a plant-and-cut
@@ -581,7 +613,7 @@ const UPPER_FROM = BODY_PTS.length - KLOCUCH_RIG.UPPER_PTS; // shoulders + head 
 const POSE_KEYS = [
   'legL', 'legR', 'legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR',
   'armL', 'armR', 'sprL', 'sprR', 'elbL', 'elbR',
-  'lift', 'pitch', 'roll', 'lean', 'nod', 'head', 'twist', 'hipYaw', 'spin', 'lock',
+  'lift', 'pitch', 'roll', 'lean', 'nod', 'head', 'tilt', 'twist', 'hipYaw', 'spin', 'lock',
   // whole body moved along its facing / to its side (figure units): a dive or an overhead kick turns
   // about the hips, not hinged at the boots
   'fwd', 'sway',
@@ -617,6 +649,7 @@ function mirrorPose(p) {
   swap('legZL', 'legZR', true);
   p.roll = -p.roll;
   p.head = -p.head;
+  p.tilt = -p.tilt;
   p.twist = -p.twist;
   p.hipYaw = -p.hipYaw;
   p.spin = -p.spin;
@@ -1710,7 +1743,7 @@ const LEGACY = [
   ['roll', 'curBodyRoll'], ['head', 'curHeadYaw'], ['twist', 'curTwist'], ['lock', 'curLock'],
 ];
 // Joints the external poses (poseOverride) do not drive: back to neutral while they run
-const OVERRIDE_NEUTRAL = ['legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR', 'elbL', 'elbR', 'hipYaw', 'lean', 'nod'];
+const OVERRIDE_NEUTRAL = ['legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR', 'elbL', 'elbR', 'hipYaw', 'lean', 'nod', 'tilt'];
 
 /**
  * Boot sole point (toe or heel) in the figure frame for one leg chain: hip pin (flex `leg`, abduction
@@ -2032,6 +2065,11 @@ export class LegoPlayerVisual {
     this._out = newPose(); // legacy values written last frame (external writes are absorbed)
     this._yawVel = 0;
     this._yawErr = 0;
+    this._yawTrack = 0; // the turn rate the facing spring follows (rad/s)
+    this.yawLead = 0; // rad: his facing goal ahead of the engine yaw while he follows a turn (ballContact.js)
+    this._yawHead = null; // the run's heading last frame...
+    this._yawHeadRate = 0; // ...and its turn rate
+    this._turnK = 0; // -1..1: how hard he banks into a curve (+ = to his left), see ANIM_TUNING.TURN_*
     this._cut = null;
     this._gaitPh = 0; // last gait phase (cycles) for the dribble touch
     // Ball / body contact (scene/ballContact.js drives these; see _runFirstTouch / _contactLayer)
@@ -2299,29 +2337,67 @@ export class LegoPlayerVisual {
 
     // Facing: critically damped spring (no overshoot, no floating) with a turn-rate cap; a plant-and-cut
     // (see _animate) lets it whip round faster
-    const diff = wrapAngleDiff(targetRotY, this.curYaw);
+    let yawGoal = targetRotY;
     if (teleported) {
       this.curYaw = targetRotY;
       this._yawVel = 0;
+      this._yawTrack = 0;
+      this._yawHead = null;
+      this._yawHeadRate = 0;
     } else {
       const T = ANIM_TUNING;
+      // The run's own heading and how fast it turns. While he faces his run (the engine yaw near it) and
+      // the run keeps turning, the spring follows that turn: eased in, let go at once when it stops
+      // (keepers keep their own footwork)
+      const hvx = state.vel?.x || 0;
+      const hvz = state.vel?.z || 0;
+      const sp = Math.hypot(hvx, hvz);
+      const heading = sp > T.YAW_TRACK_SPEED_LO && !this.isGK ? Math.atan2(hvx, hvz) : null;
+      const headRaw = heading !== null && this._yawHead !== null ? wrapAngleDiff(heading, this._yawHead) / step : 0;
+      this._yawHead = heading;
+      this._yawHeadRate += (THREE.MathUtils.clamp(headRaw, -T.YAW_TRACK_MAX, T.YAW_TRACK_MAX) - this._yawHeadRate) * (1 - Math.exp(-40 * step));
+      const ahead = heading !== null ? wrapAngleDiff(heading, targetRotY) : 0; // the run ahead of the engine yaw
+      const facesRun = heading !== null && Math.abs(ahead) < T.YAW_TRACK_ANGLE;
+      const follow = facesRun ? this._yawHeadRate * smoothstep(T.YAW_TRACK_SPEED_LO, T.YAW_TRACK_SPEED_HI, sp) : 0;
+      const trackWas = this._yawTrack;
+      const building = follow * trackWas >= 0 && Math.abs(follow) > Math.abs(trackWas);
+      let dTrack = (follow - trackWas) * (1 - Math.exp(-(building ? T.YAW_TRACK_IN : T.YAW_TRACK_OUT) * step));
+      // (building: his body can only start turning so fast, a single sharp change of direction is over
+      // before it has built up much and keeps the spring's soft turn)
+      if (building) dTrack = THREE.MathUtils.clamp(dTrack, -T.YAW_TRACK_ACCEL * step, T.YAW_TRACK_ACCEL * step);
+      this._yawTrack = trackWas + dTrack;
+      const track = this._yawTrack;
+      // while he follows a turn he faces the run itself (the engine yaw trails it by ~1/15 s of the turn),
+      // a touch into the curve; never back from an engine yaw that is ahead of the run
+      if (facesRun && ahead * track > 0) yawGoal += ahead * clamp01(Math.abs(track) / T.YAW_TRACK_FULL);
+      yawGoal += track * T.YAW_TRACK_LEAD;
+      const diff = wrapAngleDiff(yawGoal, this.curYaw);
+
+      // the spring, in the frame of a goal that turns at `track` (no lag behind a steady turn);
+      // change: how far the facing was from the goal a step ago, where that goal stood then
       const omega = this._cut ? T.YAW_OMEGA_CUT : T.YAW_OMEGA;
-      const maxRate = this._cut ? T.YAW_MAX_CUT : T.YAW_MAX_RATE;
-      const goal = this.curYaw + diff;
+      const maxRate = Math.max(this._cut ? T.YAW_MAX_CUT : T.YAW_MAX_RATE, Math.abs(track) * 1.2 + 4);
       const maxChange = (maxRate * 2) / omega;
-      const change = THREE.MathUtils.clamp(-diff, -maxChange, maxChange);
+      const change = THREE.MathUtils.clamp(track * step - diff, -maxChange, maxChange);
       const x = omega * step;
       const ex = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-      const temp = (this._yawVel + omega * change) * step;
-      this._yawVel = (this._yawVel - omega * temp) * ex;
-      let yaw = this.curYaw - change + (change + temp) * ex;
-      if (goal - this.curYaw > 0 === yaw > goal) {
-        yaw = goal;
-        this._yawVel = 0;
+      // (the turn lets go: most of the body's own turning stops with it, the rest carries on a little)
+      let rel = this._yawVel - trackWas;
+      if (Math.abs(track) < Math.abs(trackWas)) rel -= (track - trackWas) * T.YAW_TRACK_CARRY;
+      else rel -= track - trackWas;
+      const temp = (rel + omega * change) * step;
+      rel = (rel - omega * temp) * ex;
+      let err = (change + temp) * ex; // facing - goal after the step
+      if (change !== 0 && change > 0 !== err > 0) {
+        // through the goal: stop on it
+        err = 0;
+        rel = 0;
       }
-      this.curYaw = wrapAngleDiff(yaw, 0);
+      this._yawVel = rel + track;
+      this.curYaw = wrapAngleDiff(this.curYaw - change + track * step + err, 0);
     }
-    this._yawErr = wrapAngleDiff(targetRotY, this.curYaw);
+    this._yawErr = wrapAngleDiff(yawGoal, this.curYaw);
+    this.yawLead = wrapAngleDiff(yawGoal, targetRotY); // how far a followed turn has him ahead of the engine yaw
     this.yawGroup.rotation.y = this.curYaw;
 
     if (teleported) {
@@ -2561,6 +2637,12 @@ export class LegoPlayerVisual {
       this._prevHeading = null;
     }
     this._turnRate += (THREE.MathUtils.clamp(turnRaw, -12, 12) - this._turnRate) * (1 - Math.exp(-12 * step));
+    // how hard he banks into the curve: the sideways pull (turn rate x speed), soft-limited, -1..1 (+ = left);
+    // only running forward (a side-step that changes sides is not a curve)
+    this._turnK =
+      Math.tanh((this._turnRate * speed * T.TURN_LEAN_K) / T.TURN_LEAN_MAX) *
+      smoothstep(T.TURN_SPEED_LO, T.TURN_SPEED_HI, speed) *
+      (speed > 0.5 ? smoothstep(0.3, 0.8, vf / speed) : 0);
     const accRaw = (speed - this._prevSpeed) / step;
     this._accel += (THREE.MathUtils.clamp(accRaw, -90, 90) - this._accel) * (1 - Math.exp(-14 * step));
     // ...and the acceleration itself (world space): braking into a plant he leans back, driving out of it
@@ -2832,13 +2914,18 @@ export class LegoPlayerVisual {
         P.kneeR += dip;
         P.nod += 0.22 * env;
       }
-      // Lean into curves (centripetal: heading rate x speed); the head leads the turn of the body
-      const turnK = smoothstep(3.5, 8, speed);
-      P.roll += THREE.MathUtils.clamp(-this._turnRate * speed * T.TURN_LEAN_K, -T.TURN_LEAN_MAX, T.TURN_LEAN_MAX) * turnK;
-      P.head += THREE.MathUtils.clamp(this._turnRate * 0.07, -0.45, 0.45) * turnK;
+      // Lean into curves (_turnK: heading rate x speed); the head leads the turn of the body and stays nearer
+      // level than it (the stride, hips, shoulders and arms of a curve are in _gait). A very tight circle: no
+      // further over than TURN_LEAN_TIGHT x its radius, or his head would stand still in the middle while the
+      // boots run round it
+      const bankMax = Math.abs(this._turnRate) > 0.5 ? (T.TURN_LEAN_TIGHT * speed) / Math.abs(this._turnRate) : Infinity;
+      const bank = THREE.MathUtils.clamp(T.TURN_LEAN_MAX * this._turnK, -bankMax, bankMax);
+      P.roll -= bank;
+      P.tilt += T.TURN_HEAD_LEVEL * bank;
+      P.head += T.TURN_HEAD * this._turnK;
       // Lean into acceleration, back when braking
       if (live) {
-        const accF = this._accX * fX + this._accZ * fZ; // along his facing
+        const accF = this._accForward(speed, vf);
         P.pitch += THREE.MathUtils.clamp(accF * T.ACCEL_LEAN_K, -0.18, 0.15);
         P.lean += THREE.MathUtils.clamp(accF * 0.005, -0.06, 0.09);
       }
@@ -3975,12 +4062,25 @@ export class LegoPlayerVisual {
     }
   }
 
+  /**
+   * Acceleration along his facing (u/s^2): into the sprint, back on the brakes. From a standstill and through
+   * a plant it is the (smoothed) change of his velocity; at a run only the change of his speed counts: the
+   * sideways pull of a curve trails the turn once smoothed and would read as a push forward (the bank and
+   * the stride of a curve are TURN_*, not a drive phase).
+   */
+  _accForward(speed, vf) {
+    const world = this._accX * Math.sin(this.curYaw) + this._accZ * Math.cos(this.curYaw);
+    const k = smoothstep(2.5, 4.5, speed);
+    if (k <= 0) return world;
+    return world + ((this._accel * vf) / speed - world) * k;
+  }
+
   _locomotion(P, speed, vf, vs, step, state, anim) {
     const T = ANIM_TUNING;
     const sprinting = anim === 'sprint' || speed > T.SPRINT_SPEED;
     this._sprintW += ((sprinting ? 1 : 0) - this._sprintW) * (1 - Math.exp(-5 * step));
     // drive phase: accelerating hard along his facing (in quickly, out slowly)
-    const accF = this._accX * Math.sin(this.curYaw) + this._accZ * Math.cos(this.curYaw);
+    const accF = this._accForward(speed, vf);
     const drive = vf > 1 ? smoothstep(T.DRIVE_ACC_LO, T.DRIVE_ACC_HI, accF) * smoothstep(1.2, 3.5, speed) : 0;
     this._driveW += (drive - this._driveW) * (1 - Math.exp(-(drive > this._driveW ? 10 : 3.5) * step));
     this._gait(P, speed, vf, vs, step, state, GAIT_RUN);
@@ -4011,7 +4111,10 @@ export class LegoPlayerVisual {
     const top = o === GAIT_RUN ? sw * (1 - dr) * fwd : 0;
 
     // cadence, duty factor, contact length (= ground speed x contact time, capped by what the legs reach)
-    const f = Math.min(T.CAD_MAX, T.CAD_BASE + T.CAD_PER_SPEED * v) * (o.cadence || 1) * sty.cad * (1 + T.DRIVE_CADENCE * dr);
+    // running a curve (_turnK): quicker, shorter steps on lower hips, the boots kept near the turf
+    const tk = o === GAIT_RUN ? this._turnK : 0;
+    const tka = Math.abs(tk);
+    const f = Math.min(T.CAD_MAX, T.CAD_BASE + T.CAD_PER_SPEED * v) * (o.cadence || 1) * sty.cad * (1 + T.DRIVE_CADENCE * dr) * (1 + T.TURN_CADENCE * tka);
     const duty = o.shuffle ? 0.62 : T.DUTY_WALK + (T.DUTY_RUN + (T.DUTY_SPRINT - T.DUTY_RUN) * sw - T.DUTY_WALK) * runW;
     this.stridePhase += step * f * Math.PI * 2;
     if (this.stridePhase > 2e4) this.stridePhase -= Math.PI * 2 * 3000;
@@ -4029,6 +4132,7 @@ export class LegoPlayerVisual {
       RIG.HIP_Y -
       (0.006 + T.HIP_DROP_RUN * runW + T.HIP_DROP_SPRINT * sw) * mv -
       (o.crouch || 0) -
+      T.TURN_CROUCH * tka * mv -
       (T.BOB_RUN * runW - T.BOB_WALK * walkW) * mv * bobPh * sty.bob;
     // whole-body lean about the feet (backpedalling: a little back)
     const tired = this._tired || 0;
@@ -4042,7 +4146,7 @@ export class LegoPlayerVisual {
     const land = ((runW * (0.05 + 0.24 * sw) - walkW * 0.16) * fwd + 0.12 * (1 - fwd)) * mv;
     const toeOff = (T.TOE_OFF * (0.45 + 0.55 * runW) * fwd + 0.15 * (1 - fwd)) * mv;
     const peel = toeOff + (0.12 + 0.38 * runW) * mv * fwd; // the trailing toe keeps peeling after it leaves
-    const hs = (T.SWING_H_WALK * walkW + (T.SWING_H_RUN + (T.SWING_H_SPRINT - T.SWING_H_RUN) * sw) * runW) * mv * (o.swingK ?? 1) * (1 - 0.4 * dr);
+    const hs = (T.SWING_H_WALK * walkW + (T.SWING_H_RUN + (T.SWING_H_SPRINT - T.SWING_H_RUN) * sw) * runW) * mv * (o.swingK ?? 1) * (1 - 0.4 * dr) * (1 - T.TURN_SWING * tka);
     const wide = o.wide || 0;
     const narrow = 0.035 * runW * fwd; // running boots land close to the line under the body
     let inAir = 2;
@@ -4094,7 +4198,7 @@ export class LegoPlayerVisual {
         }
       }
       // ankle relative to the hip pin: world-aligned axes, then into the pitched body frame
-      let ax = dx * zg + side * (wide - narrow);
+      let ax = dx * zg + side * (wide - narrow) + T.TURN_STEP_IN * tk;
       ax = side > 0 ? Math.max(ax, 0.07 - RIG.HIP_X) : Math.min(ax, RIG.HIP_X - 0.07); // never cross the midline
       const az = dz * zg + rollZ + side * (o.stagger || 0);
       // swinging, the ankle never rises to the hip: the long boot pitched at the toe-off plus a sprint's swing
@@ -4139,6 +4243,21 @@ export class LegoPlayerVisual {
     G.sprR -= 0.08 * tired * sw * mv;
     // weight shift over the stance boot; side-steps lean into the step
     G.roll = -(0.022 * walkW + 0.014 * runW) * mv * Math.sin(Math.PI * 2 * ph) - THREE.MathUtils.clamp(vs * (o.shuffle ? 0.03 : 0.012), -0.14, 0.14);
+    if (tka > 0.01) {
+      // a curve: the shoulders turn into it ahead of the hips, the outside arm goes out (and straighter) for
+      // balance while the inside one tucks in; with the ball at his feet the arms already do it (below)
+      const armK = (state?.hasBall ? 0.45 : 1) * (o.armK ?? 1);
+      G.twist += T.TURN_TWIST * tk;
+      G.hipYaw += T.TURN_HIP_YAW * tk;
+      const left = Math.max(0, tk); // turning left: the right arm is the outside one
+      const right = Math.max(0, -tk);
+      G.sprL += (T.TURN_ARM_OUT * right - 0.04 * left) * armK;
+      G.sprR -= (T.TURN_ARM_OUT * left - 0.04 * right) * armK;
+      G.elbL += (T.TURN_ARM_IN * left - T.TURN_ARM_ELBOW * right) * armK;
+      G.elbR += (T.TURN_ARM_IN * right - T.TURN_ARM_ELBOW * left) * armK;
+      G.armL -= 0.1 * right * armK; // the outside hand a little forward of the body
+      G.armR -= 0.1 * left * armK;
+    }
     G.head = 0;
     G.spin = 0;
     G.lock = 1;

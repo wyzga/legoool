@@ -2544,5 +2544,6 @@ export function applyKlocuchPose(nodes, p) {
   if (nodes.elbowR) nodes.elbowR.rotation.set(-eR, 0, 0.16 * Math.min(1, eR));
   if (nodes.hips) nodes.hips.rotation.y = hipYaw;
   nodes.torso.rotation.set(lean, twist - hipYaw, 0);
-  nodes.head.rotation.set(p.nod || 0, (p.head || 0) - twist, 0);
+  // (tilt: the head tipped to a side, + = toward the figure's right; it stays level while the body banks)
+  nodes.head.rotation.set(p.nod || 0, (p.head || 0) - twist, p.tilt || 0);
 }
