@@ -157,3 +157,158 @@ export class ComebackFilm {
     this.hud?.hideFilm?.();
   }
 }
+
+// ---- MECZ Z 1979 (main.js startComebackMatch): the same film before the whole match -----------------------
+// The shots of the comeback's opening film with the captions of a kickoff (0:0, the 1st minute), then the two
+// sides at the centre spot. The match is set up (beginMatch) and stands still under it (preUpdate returns 0,
+// the user's control is locked); any key / tap / pad button skips it, then the camera glides back to the
+// game's and the referee's whistle starts the match.
+const KICKOFF_SHOTS = (films) => {
+  const [bowl, clock, terraces, hero] = films;
+  return [
+    { ...bowl },
+    { ...clock, title: () => t('Wisła – Malmö') },
+    { ...terraces, kicker: () => t('1. MINUTA'), title: () => t('45 000 na trybunach') },
+    { ...hero },
+    {
+      sec: 3.0,
+      kicker: () => t('ŚRODEK BOISKA'),
+      title: () => t('Początek meczu'),
+      // low behind the ball on the centre spot, the line of Wisła's six and the goal they attack beyond it
+      pose: ({ goal: u }) => {
+        const sx = -u.z;
+        const sz = u.x;
+        return {
+          from: { p: [-u.x * 9 + sx * 4, 2.4, -u.z * 9 + sz * 4], l: [u.x * 6, 0.8, u.z * 6], fov: 40 },
+          to: { p: [-u.x * 5.5 + sx * 1.6, 1.3, -u.z * 5.5 + sz * 1.6], l: [u.x * 4, 0.7, u.z * 4], fov: 34 },
+        };
+      },
+    },
+  ];
+};
+
+export const MATCH_FILMS = Object.freeze({
+  malmo: KICKOFF_SHOTS(COMEBACK_FILMS.malmo),
+});
+
+export class ComebackMatchFilm {
+  /** engine: MatchEngine; hud: comebackHud (its film layer and captions). */
+  constructor({ engine, world, hud = null }) {
+    this.engine = engine;
+    this.world = world;
+    this.hud = hud;
+    this.active = false;
+    this.t = 0;
+    this._shots = null;
+    this._sc = null;
+    this._pose = { position: new THREE.Vector3(), lookAt: new THREE.Vector3(), fov: 45, roll: 0 };
+    this._focus = new THREE.Vector3();
+    this._shot = -1;
+    this._padUp = false;
+    this._end = 0;
+  }
+
+  /** Right after beginMatch: the film for this scenario (false: it has none). */
+  play(sc) {
+    const shots = MATCH_FILMS[sc?.id];
+    if (!shots?.length || !this.engine || !this.world) return false;
+    this._sc = sc;
+    this._shots = shots;
+    this._end = shots.reduce((s, x) => s + x.sec, 0);
+    this.t = 0;
+    this._shot = -1;
+    this._padUp = false;
+    this.active = true;
+    this.engine.userControlLock = true;
+    this.world.hideDecor = true;
+    this.world.postfx?.setCinematic?.(1, { duration: 0 });
+    document.body.classList.add('smok-cine'); // (the match HUD goes: superShot.css)
+    this.hud?.showFilm?.(sc);
+    return true;
+  }
+
+  skip() {
+    if (this.active) this._finish();
+  }
+
+  /** The frame, before engine.update: the match waits (0) while the film runs. */
+  preUpdate(dt) {
+    if (!this.active) return 1;
+    if (this.engine.paused) return 0;
+    this._pollPad();
+    if (!this.active) return 1;
+    this.t += Math.min(0.1, Math.max(0, dt || 0));
+    if (this.t >= this._end) {
+      this._finish();
+      return 1;
+    }
+    this._frame();
+    return 0;
+  }
+
+  _frame() {
+    const cc = this.world.cameraController;
+    if (cc?.cinematic && cc.cinematic !== this._pose) return;
+    const shots = this._shots;
+    let t0 = 0;
+    let i = 0;
+    while (i < shots.length - 1 && this.t >= t0 + shots[i].sec) t0 += shots[i++].sec;
+    const s = shots[i];
+    const k = smooth(Math.min(1, Math.max(0, (this.t - t0) / s.sec)));
+    if (i !== this._shot) {
+      this._shot = i;
+      if (i > 0) this.world.postfx?.pulse?.('cut', 1);
+      this.hud?.setFilmCaption?.(s.kicker(), s.title(), i);
+    }
+    const { from: A, to: B } = s.pose(this._ctx());
+    const pose = this._pose;
+    pose.position.set(lerp(A.p[0], B.p[0], k), lerp(A.p[1], B.p[1], k), lerp(A.p[2], B.p[2], k));
+    pose.lookAt.set(lerp(A.l[0], B.l[0], k), lerp(A.l[1], B.l[1], k), lerp(A.l[2], B.l[2], k));
+    pose.fov = lerp(A.fov, B.fov, k);
+    if (cc && cc.cinematic !== pose) cc.setCinematic(pose);
+    this.world.postfx?.setFocus?.(this._focus.copy(pose.lookAt), 0.8);
+  }
+
+  _ctx() {
+    const slug = this._sc?.hero;
+    const p = this.engine.players?.find((x) => String(x.data?.slug || '').toLowerCase() === slug) || null;
+    const hero = p ? { x: p.pos.x, z: p.pos.z } : { x: 0, z: 0 };
+    const gx = oppGoalX('red');
+    const dx = gx - hero.x;
+    const dz = -hero.z;
+    const l = Math.hypot(dx, dz) || 1;
+    // (the kickoff shot: from the centre spot to their goal)
+    const gl = Math.abs(gx) || 1;
+    return { hero, dir: { x: dx / l, z: dz / l }, goal: { x: gx / gl, z: 0 }, clock: clockAt() };
+  }
+
+  _pollPad() {
+    let down = false;
+    for (const g of navigator.getGamepads?.() || []) {
+      if (g?.buttons?.some?.((b, i) => i < 10 && b?.pressed)) down = true;
+    }
+    // (a press held from the menu does not count: only a new one)
+    if (down && this._padUp) this._finish();
+    this._padUp = !down;
+  }
+
+  _finish() {
+    if (!this.active) return;
+    this.active = false;
+    this._shot = -1;
+    const cc = this.world.cameraController;
+    if (cc?.cinematic === this._pose) cc.setCinematic(null, { glide: true });
+    this.world.hideDecor = false;
+    this.world.postfx?.setCinematic?.(null);
+    this.world.postfx?.setFocus?.(null);
+    document.body.classList.remove('smok-cine');
+    this.hud?.hide?.();
+    this.engine.userControlLock = false;
+    this.engine.input?.consumeActions?.();
+  }
+
+  /** The match was left while the film ran. */
+  cancel() {
+    this._finish();
+  }
+}

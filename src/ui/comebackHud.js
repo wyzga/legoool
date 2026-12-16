@@ -1,5 +1,7 @@
-// POWROTY NA REYMONTA (game/comebackMode.js): the overlay of the mode — the scenario picker (a card each:
-// the rival's crest, the date, the minute, the score, what happens and the hero, a tick once it is won), the
+// POWROTY NA REYMONTA (game/comebackMode.js): the overlay of the mode — the scenario picker (a row each:
+// the crests, the score and the minute, the match and its date, the action in a line and the hero, the status,
+// and AKCJA / CAŁY MECZ - the whole match is locked until the action is won; ↑↓ rows, ←→ the button, M / Y the
+// whole match), the
 // scenario card before the action (any key / tap / pad button skips it), a small chip while the action
 // runs, the lob's QTE panel (Wieczni / Koziołki: the goal seen from behind the shooter with the aim, the
 // power meter with its green band) and the result card: UDAŁO SIĘ with the scorer, or NIE UDAŁO SIĘ with why, and its
@@ -145,10 +147,13 @@ const isTouch = () => document.body.classList.contains('is-touch') || Boolean(wi
 export class ComebackHud {
   /**
    * @param {HTMLElement} parent
-   * @param {{ onPick(id: string): void, onBack(): void, onAgain(): void, onOther(): void, onMenu(): void, onSkipIntro(): void, onFullMatch(): void }} callbacks
+   * @param {{ onPick(id: string): void, onPickFull(id: string): void, onBack(): void, onAgain(): void, onOther(): void, onMenu(): void, onSkipIntro(): void, onFullMatch(): void }} callbacks
    */
-  constructor(parent, { onPick = null, onBack = null, onAgain = null, onOther = null, onMenu = null, onSkipIntro = null, onFullMatch = null } = {}) {
+  constructor(parent, { onPick = null, onPickFull = null, onBack = null, onAgain = null, onOther = null, onMenu = null, onSkipIntro = null, onFullMatch = null } = {}) {
     this.onFullMatch = onFullMatch;
+    this.onPickFull = onPickFull; // the picker's CAŁY MECZ (a won comeback's whole match)
+    this._pickCol = 0; // the focused row's button: 0 the action, 1 the whole match
+    this._pickProgress = {};
     this._fullTimer = 0;
     this.onPick = onPick;
     this.onBack = onBack;
@@ -169,11 +174,14 @@ export class ComebackHud {
         <div class="cb-pick-inner">
           <header class="cb-pick-head">
             <button type="button" class="cb-back" data-cb-act="back" aria-label="${t('Wróć do menu')}">${icon('back')}<span>${t('Menu')}</span><span class="cb-keys" data-cb="key-back"></span></button>
-            <p class="cb-kicker">${t('Wyzwanie solo')}</p>
-            <h1 class="cb-pick-title" id="cb-pick-title">${t('POWROTY NA REYMONTA')}</h1>
-            <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów, wolej po dośrodkowaniu albo gol Kmiecika z Pucharu Europy 1979. Strzel gola jak wtedy.')}</p>
+            <div class="cb-pick-titles">
+              <p class="cb-kicker">${t('Wyzwanie solo')}</p>
+              <h1 class="cb-pick-title" id="cb-pick-title">${t('POWROTY NA REYMONTA')}</h1>
+              <p class="cb-pick-lead">${t('Jedna akcja z prawdziwego meczu Wisły. Strzel gola jak wtedy, a potem zagraj cały mecz.')}</p>
+            </div>
+            <p class="cb-pick-count" data-cb="pick-count"></p>
           </header>
-          <div class="cb-cards" data-cb="cards" role="list"></div>
+          <div class="cb-rows" data-cb="cards" role="list"></div>
           <p class="cb-pick-foot" data-cb="pick-foot"></p>
         </div>
       </section>
@@ -262,6 +270,13 @@ export class ComebackHud {
     this.root.querySelectorAll('[data-cb]').forEach((n) => (this.els[n.dataset.cb] = n));
 
     this._onClick = (e) => {
+      const full = e.target.closest('[data-cb-full]');
+      if (full) {
+        e.preventDefault();
+        if (!full.disabled) this.onPickFull?.(full.dataset.cbFull);
+        return;
+      }
+      if (e.target.closest('.cb-row-lock')) return; // (a locked whole match: nothing)
       const card = e.target.closest('[data-cb-pick]');
       if (card) {
         e.preventDefault();
@@ -370,15 +385,21 @@ export class ComebackHud {
     };
     if (this.pickerOpen) {
       if (e.target?.closest?.('input, textarea')) return;
-      if (code === 'ArrowLeft' || code === 'ArrowUp' || code === 'KeyA' || code === 'KeyW') {
+      if (code === 'ArrowUp' || code === 'KeyW') {
         take();
         this._movePick(-1);
-      } else if (code === 'ArrowRight' || code === 'ArrowDown' || code === 'KeyD' || code === 'KeyS') {
+      } else if (code === 'ArrowDown' || code === 'KeyS') {
         take();
         this._movePick(1);
+      } else if (code === 'ArrowLeft' || code === 'KeyA' || code === 'ArrowRight' || code === 'KeyD') {
+        take();
+        this._movePickCol(code === 'ArrowLeft' || code === 'KeyA' ? 0 : 1);
       } else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
         take();
-        if (!e.repeat) this.onPick?.(COMEBACK_SCENARIOS[this._pickFocus].id);
+        if (!e.repeat) this._pickGo(this._pickCol);
+      } else if (code === 'KeyM') {
+        take();
+        if (!e.repeat) this._pickGo(1);
       } else if (code === 'Escape' || code === 'Backspace') {
         take();
         if (!e.repeat) this.onBack?.();
@@ -430,8 +451,10 @@ export class ComebackHud {
     if (!nav) return false;
     if (this.pickerOpen) {
       if (nav.cancel) this.onBack?.();
-      else if (nav.confirm || nav.start) this.onPick?.(COMEBACK_SCENARIOS[this._pickFocus].id);
-      else if (nav.dx || nav.dy) this._movePick(Math.sign(nav.dx || nav.dy));
+      else if (nav.confirm || nav.start) this._pickGo(this._pickCol);
+      else if (nav.altY) this._pickGo(1);
+      else if (nav.dy) this._movePick(Math.sign(nav.dy));
+      else if (nav.dx) this._movePickCol(nav.dx < 0 ? 0 : 1);
       return true;
     }
     if (this.filmOpen) {
@@ -454,19 +477,44 @@ export class ComebackHud {
     return true;
   }
 
-  // ---- the picker ------------------------------------------------------------------------------
+  // ---- the picker: one row a comeback (the action; once won, its whole match too) ---------------
+  _pickUnlocked(i = this._pickFocus) {
+    const sc = COMEBACK_SCENARIOS[i];
+    return Boolean(sc && this._pickProgress[sc.id]?.done && this.onPickFull);
+  }
+
   _movePick(step) {
     const n = COMEBACK_SCENARIOS.length;
     this._pickFocus = (this._pickFocus + step + n) % n;
+    if (!this._pickUnlocked()) this._pickCol = 0;
     this._syncPick();
   }
 
+  _movePickCol(col) {
+    this._pickCol = col && this._pickUnlocked() ? 1 : 0;
+    this._syncPick();
+  }
+
+  /** col 0: the action; 1: the whole match (a won comeback only). */
+  _pickGo(col) {
+    const sc = COMEBACK_SCENARIOS[this._pickFocus];
+    if (!sc) return;
+    if (col === 1) {
+      if (this._pickUnlocked()) this.onPickFull?.(sc.id);
+      return;
+    }
+    this.onPick?.(sc.id);
+  }
+
   _syncPick() {
-    const cards = [...this.els.cards.querySelectorAll('[data-cb-pick]')];
-    cards.forEach((c, i) => {
+    const rows = [...this.els.cards.querySelectorAll('[data-cb-row]')];
+    rows.forEach((r, i) => {
       const on = i === this._pickFocus;
-      c.classList.toggle('is-focused', on);
-      if (on && document.activeElement !== c && this.pickerOpen) c.focus({ preventScroll: true });
+      r.classList.toggle('is-focused', on);
+      const btn = r.querySelector(on && this._pickCol === 1 ? '[data-cb-full]' : '.cb-row-play');
+      r.querySelectorAll('.cb-row-btn').forEach((x) => x.classList.toggle('is-focused', on && x === btn));
+      if (on && btn && document.activeElement !== btn && this.pickerOpen) btn.focus({ preventScroll: true });
+      if (on && this.pickerOpen) r.scrollIntoView?.({ block: 'nearest' });
     });
   }
 
@@ -479,40 +527,69 @@ export class ComebackHud {
     this.els.chip.hidden = true;
     this.root.classList.remove('is-playing');
     document.body.classList.remove('comeback-on');
+    this._pickProgress = progress || {};
     const idx = COMEBACK_SCENARIOS.findIndex((s) => s.id === focusId);
     if (idx >= 0) this._pickFocus = idx;
+    this._pickCol = 0;
+    const pad = hasPad();
+    const ps = this.isPlayStation;
+    const keys = !isTouch() || pad;
+    let won = 0;
     this.els.cards.innerHTML = COMEBACK_SCENARIOS.map((s, i) => {
       const info = comebackInfo(s.id);
-      const p = progress[s.id] || {};
+      const p = this._pickProgress[s.id] || {};
       const done = Boolean(p.done);
+      if (done) won++;
+      const retro = s.era === 1979;
       const status = done
         ? `<span class="cb-done">${icon('check')}<span>${p.hero ? t('Wygrany, z golem bohatera') : t('Wygrany')}</span></span>`
         : p.tries
           ? `<span class="cb-tries">${t('Próby: {n}', { n: p.tries })}</span>`
           : `<span class="cb-tries is-new">${t('Nowe wyzwanie')}</span>`;
+      const place = info.place || (s.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc'));
+      const full = done && this.onPickFull
+        ? `<button type="button" class="cb-row-btn cb-row-full" data-cb-full="${s.id}">${icon('ball')}<span>${t('Cały mecz')}</span>${keys ? `<span class="cb-keys">${pad ? padGlyph('y', ps) : keyCap('M')}</span>` : ''}</button>`
+        : `<span class="cb-row-btn cb-row-lock" title="${escapeHtml(t('Wygraj akcję, żeby odblokować cały mecz'))}">${icon('lock')}<span>${t('Cały mecz')}</span><small>${t('po wygranej')}</small></span>`;
       return `
-        <button type="button" class="cb-card${done ? ' is-done' : ''}" data-cb-pick="${s.id}" role="listitem" style="--club:${info.club?.ui?.color || '#2a4fb0'}">
-          <span class="cb-card-key" aria-hidden="true">${i + 1}</span>
-          <span class="cb-card-top">
-            <span class="cb-card-crests">${crestImg(WISLA_CREST_URL, 'is-wisla')}<b class="cb-card-score">${escapeHtml(info.score)}</b>${crestImg(info.club?.crestUrl, 'is-away')}</span>
+        <div class="cb-row${done ? ' is-done' : ''}${retro ? ' is-retro' : ''}" data-cb-row="${s.id}" data-cb-pick="${s.id}" role="listitem" style="--club:${info.club?.ui?.color || '#2a4fb0'}">
+          <span class="cb-row-key" aria-hidden="true">${i + 1}</span>
+          <span class="cb-row-score">
+            ${crestImg(WISLA_CREST_URL, 'is-wisla')}<b>${escapeHtml(info.score)}</b>${crestImg(info.club?.crestUrl, 'is-away')}
             <span class="cb-minute">${escapeHtml(info.minute)}</span>
           </span>
-          <span class="cb-card-vs">Wisła – ${escapeHtml(info.clubName)}</span>
-          <span class="cb-card-date">${escapeHtml(s.dateLabel)} · ${escapeHtml(info.place || (s.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc')))}</span>
-          <span class="cb-card-side">${escapeHtml(info.side)}</span>
-          <span class="cb-card-desc">${escapeHtml(info.desc)}</span>
-          <span class="cb-hero">${icon('trophy')}<span>${t('Bohater: {name}', { name: info.heroName })} · ${escapeHtml(info.heroRole)}</span></span>
-          ${status}
-        </button>`;
+          <span class="cb-row-main">
+            <span class="cb-row-vs" title="Wisła – ${escapeHtml(info.clubName)}">Wisła – ${escapeHtml(info.club?.short || info.clubName)}</span>
+            <span class="cb-row-date">${retro ? `<em class="cb-row-tag">${escapeHtml(info.tag)}</em>` : ''}${escapeHtml(s.dateLabel)} · ${escapeHtml(place)}</span>
+          </span>
+          <span class="cb-row-task">
+            <span class="cb-row-side">${escapeHtml(info.side)}</span>
+            <span class="cb-hero">${icon('trophy')}<span>${escapeHtml(info.heroName)}</span></span>
+          </span>
+          <span class="cb-row-status">${status}</span>
+          <span class="cb-row-acts">
+            <button type="button" class="cb-row-btn cb-row-play">${icon('play')}<span>${t('Akcja')}</span></button>
+            ${full}
+          </span>
+        </div>`;
     }).join('');
-    const pad = hasPad();
-    const ps = this.isPlayStation;
+    this.els['pick-count'].innerHTML = `<b>${won}/${COMEBACK_SCENARIOS.length}</b><span>${escapeHtml(t('wygranych'))}</span>`;
     this.els['key-back'].innerHTML = pad ? padGlyph('b', ps) : keyCap('Esc');
+    const sep = ' <i class="cb-foot-sep"></i> ';
     this.els['pick-foot'].innerHTML = isTouch() && !pad
-      ? escapeHtml(t('Dotknij karty, żeby zagrać'))
+      ? escapeHtml(t('Wygraj akcję, a odblokujesz cały mecz'))
       : pad
-        ? `${padGlyph('dpad', ps)} ${escapeHtml(t('wybór'))} · ${padGlyph('a', ps)} ${escapeHtml(t('graj'))} · ${padGlyph('b', ps)} ${escapeHtml(t('wróć'))}`
-        : `${keyCap('←')}${keyCap('→')} ${escapeHtml(t('wybór'))} · ${keyCap('Enter')} ${escapeHtml(t('graj'))} · ${keyCap('Esc')} ${escapeHtml(t('wróć'))}`;
+        ? [
+            `${padGlyph('dpad', ps)} ${escapeHtml(t('wybór'))}`,
+            `${padGlyph('a', ps)} ${escapeHtml(t('graj'))}`,
+            `${padGlyph('y', ps)} ${escapeHtml(t('cały mecz'))}`,
+            `${padGlyph('b', ps)} ${escapeHtml(t('wróć'))}`,
+          ].join(sep)
+        : [
+            `${keyCap('↑')}${keyCap('↓')} ${escapeHtml(t('wybór'))}`,
+            `${keyCap('Enter')} ${escapeHtml(t('graj'))}`,
+            `${keyCap('M')} ${escapeHtml(t('cały mecz'))}`,
+            `${keyCap('Esc')} ${escapeHtml(t('wróć'))}`,
+          ].join(sep);
     this.els.pick.hidden = false;
     requestAnimationFrame(() => this._syncPick());
   }

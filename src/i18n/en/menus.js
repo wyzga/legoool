@@ -503,6 +503,18 @@ export default {
   'Bez Smoczycy, Kuby Błaszczykowskiego i specjalnych akcji Kmiecika.': 'No Dragon, no Kuba Błaszczykowski and no Kmiecik special moves.',
   'Zagraj cały mecz': 'Play the whole match',
   'Cały mecz': 'The whole match',
+  'cały mecz': 'whole match',
+  'Wisła – Malmö': 'Wisła v Malmö',
+  '1. MINUTA': '1ST MINUTE',
+  '45 000 na trybunach': '45,000 in the stands',
+  'ŚRODEK BOISKA': 'CENTRE SPOT',
+  'Początek meczu': 'Kickoff',
+  'Jedna akcja z prawdziwego meczu Wisły. Strzel gola jak wtedy, a potem zagraj cały mecz.':
+    'One move from a real Wisła match. Score the goal they scored, then play the whole match.',
+  'Wygraj akcję, żeby odblokować cały mecz': 'Win the move to unlock the whole match',
+  'po wygranej': 'after a win',
+  'wygranych': 'won',
+  'Wygraj akcję, a odblokujesz cały mecz': 'Win the move to unlock the whole match',
   'Wisła – {club} od pierwszej minuty, w tych samych składach i strojach co w tym powrocie.':
     'Wisła v {club} from the first minute, with the same line-ups and kits as in this comeback.',
   'Wisła – {club}, cały mecz': 'Wisła v {club}, the whole match',

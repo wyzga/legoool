@@ -84,8 +84,8 @@ body.comeback-on [data-action='tactic'] {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 22px;
-  width: min(1120px, 100%);
+  gap: 20px;
+  width: min(1280px, 100%);
   min-height: 100%;
   margin: 0 auto;
   padding: max(28px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom))
@@ -95,13 +95,50 @@ body.comeback-on [data-action='tactic'] {
 
 .cb-pick-head {
   position: relative;
-  padding-top: 46px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'back back'
+    'titles count';
+  align-items: end;
+  gap: 18px 24px;
+}
+
+.cb-pick-titles {
+  grid-area: titles;
+  min-width: 0;
+}
+
+.cb-pick-count {
+  grid-area: count;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0;
+  line-height: 1;
+}
+
+.cb-pick-count b {
+  font-size: 44px;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-pick-count span {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8fb4ff;
 }
 
 .cb-back {
-  position: absolute;
-  top: 0;
-  left: 0;
+  grid-area: back;
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -143,7 +180,7 @@ body.comeback-on [data-action='tactic'] {
 
 .cb-pick-title {
   margin: 0;
-  font-size: clamp(38px, 6vw, 76px);
+  font-size: clamp(34px, 4.4vw, 60px);
   font-weight: 900;
   font-style: italic;
   font-stretch: 62%;
@@ -153,44 +190,39 @@ body.comeback-on [data-action='tactic'] {
 }
 
 .cb-pick-lead {
-  max-width: 640px;
-  margin: 12px 0 0;
+  max-width: 820px;
+  margin: 8px 0 0;
   color: #c4d2f2;
   font-size: 17px;
   line-height: 1.4;
 }
 
-/* four comebacks: a row of four, two by two on a narrower screen */
-.cb-cards {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
-}
-
-@media (max-width: 1000px) and (min-width: 761px) {
-  .cb-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.cb-card {
-  --club: #2a4fb0;
-  position: relative;
+/* five comebacks: a fixture list, one row each - the score and the minute, the match, the action, its
+   status, and the buttons: AKCJA, and once the action is won CAŁY MECZ (locked before) */
+.cb-rows {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding: 18px 20px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-top: 4px solid var(--club);
+  gap: 10px;
+}
+
+.cb-row {
+  --club: #2a4fb0;
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px 200px minmax(0, 1.15fr) minmax(0, 1fr) 150px auto;
+  grid-template-areas: 'key score main task status acts';
+  align-items: center;
+  column-gap: 20px;
+  row-gap: 6px;
+  min-height: 78px;
+  padding: 10px 14px 10px 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 6px solid var(--club);
   background: linear-gradient(180deg, rgba(14, 39, 83, 0.92) 0%, rgba(6, 20, 46, 0.96) 100%); /* (no color-mix) */
   background:
-    linear-gradient(150deg, color-mix(in srgb, var(--club) 26%, transparent) 0%, rgba(6, 20, 46, 0) 46%),
+    linear-gradient(90deg, color-mix(in srgb, var(--club) 24%, transparent) 0%, rgba(6, 20, 46, 0) 34%),
     linear-gradient(180deg, rgba(14, 39, 83, 0.92) 0%, rgba(6, 20, 46, 0.96) 100%);
   color: #dbe6ff;
-  font: inherit;
-  text-align: left;
   cursor: pointer;
   transition:
     transform 0.2s var(--ease-out, ease-out),
@@ -198,54 +230,42 @@ body.comeback-on [data-action='tactic'] {
     box-shadow 0.2s var(--ease-out, ease-out);
 }
 
-.cb-card:hover {
-  border-color: rgba(255, 255, 255, 0.4);
+.cb-row:hover {
+  border-color: rgba(255, 255, 255, 0.34);
   color: #fff;
 }
 
-.cb-card.is-focused {
-  transform: translateY(-6px);
+.cb-row.is-focused {
+  transform: translateX(6px);
   border-color: #ff6a7d;
-  border-top-color: #fff;
+  border-left-color: var(--club);
   color: #fff;
-  box-shadow: 0 18px 40px rgba(200, 16, 46, 0.34), 0 0 0 2px var(--red, #c8102e);
+  box-shadow: 0 14px 34px rgba(200, 16, 46, 0.26), 0 0 0 2px var(--red, #c8102e);
 }
 
-.cb-card:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 3px;
+.cb-row-key {
+  grid-area: key;
+  justify-self: end;
+  font-size: 15px;
+  font-weight: 900;
+  font-style: italic;
+  color: #6f86b8;
 }
 
-.cb-card-key {
-  position: absolute;
-  top: 12px;
-  right: 14px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  font-size: 13px;
-  font-weight: 800;
-  color: #a9c1ff;
+.cb-row.is-focused .cb-row-key {
+  color: #fff;
 }
 
-.cb-card-top {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.cb-card-crests {
+.cb-row-score {
+  grid-area: score;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 58px;
+  gap: 8px;
+  height: 46px;
 }
 
-.cb-card-score {
-  font-size: 40px;
+.cb-row-score > b {
+  font-size: 34px;
   font-weight: 900;
   font-style: italic;
   font-stretch: 62%;
@@ -254,65 +274,214 @@ body.comeback-on [data-action='tactic'] {
   font-variant-numeric: tabular-nums;
 }
 
-.cb-card-vs {
-  margin-top: 2px;
-  font-size: clamp(24px, 2.6vw, 34px);
+.cb-row-score .cb-minute {
+  margin-left: 4px;
+  font-size: 13px;
+}
+
+.cb-row-main,
+.cb-row-task {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cb-row-main {
+  grid-area: main;
+}
+
+.cb-row-task {
+  grid-area: task;
+}
+
+.cb-row-vs {
+  font-size: clamp(22px, 2vw, 30px);
   font-weight: 900;
   font-style: italic;
   font-stretch: 62%;
   line-height: 1;
   text-transform: uppercase;
   color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cb-card-date {
-  font-size: 13px;
+.cb-row-date {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #8fb4ff;
 }
 
-.cb-card-side {
+.cb-row-tag {
+  padding: 2px 7px 1px;
+  background: #c9a45c;
+  color: #1a1408;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.cb-row-side {
   font-size: 15px;
   font-weight: 800;
+  line-height: 1.25;
   color: #fff;
 }
 
-.cb-card-desc {
-  font-size: 15px;
-  line-height: 1.4;
-  color: #c4d2f2;
-}
-
-/* the card's foot: the hero under a rule, then the status badge, each on its own row (see the subgrid below) */
 .cb-hero {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
-  width: 100%;
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.25;
   color: #ffd76a;
 }
 
-.cb-hero .ico {
-  margin-top: 1px;
+.cb-row-status {
+  grid-area: status;
+  min-width: 0;
 }
 
-.cb-hero .ico,
-.cb-done .ico,
-.cb-res-hero .ico {
-  width: 16px;
-  height: 16px;
+.cb-row-acts {
+  grid-area: acts;
+  display: flex;
+  gap: 8px;
+}
+
+.cb-row-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 118px;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cb-row-btn .ico {
+  width: 18px;
+  height: 18px;
   flex: none;
 }
 
-/* (a long label breaks inside a narrow card, it never sticks out of it) */
+.cb-row-btn .cb-keys {
+  margin-left: 2px;
+}
+
+.cb-row-play {
+  width: 124px;
+  border-color: var(--red, #c8102e);
+  background: var(--red, #c8102e);
+}
+
+/* (the same width locked or not: the columns stay level from row to row) */
+.cb-row-full,
+.cb-row-lock {
+  width: 178px;
+}
+
+.cb-row-full {
+  border-color: #ffd76a;
+  background: rgba(255, 215, 106, 0.14);
+  color: #ffd76a;
+}
+
+.cb-row-play:hover {
+  background: #e0213f;
+}
+
+.cb-row-full:hover {
+  background: rgba(255, 215, 106, 0.26);
+}
+
+.cb-row-btn.is-focused,
+.cb-row-btn:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+/* the whole match before the action is won: locked */
+.cb-row-lock {
+  flex-direction: column;
+  gap: 1px;
+  border-style: dashed;
+  background: transparent;
+  color: #7d8fb6;
+  cursor: default;
+  line-height: 1.05;
+}
+
+.cb-row-lock .ico {
+  display: none;
+}
+
+.cb-row-lock > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cb-row-lock > span::before {
+  content: '';
+  width: 10px;
+  height: 11px;
+  background: currentColor;
+  -webkit-mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 11"><path d="M1 5h8v6H1zM2.6 5V3.4a2.4 2.4 0 0 1 4.8 0V5" fill="none" stroke="black" stroke-width="1.6"/><rect x="1" y="5" width="8" height="6"/></svg>') center / contain no-repeat;
+  mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 11"><path d="M1 5h8v6H1zM2.6 5V3.4a2.4 2.4 0 0 1 4.8 0V5" fill="none" stroke="black" stroke-width="1.6"/><rect x="1" y="5" width="8" height="6"/></svg>') center / contain no-repeat;
+}
+
+.cb-row-lock small {
+  font-size: 10px;
+  font-weight: 800;
+  font-style: normal;
+  letter-spacing: 0.08em;
+}
+
+/* 1979: the European Cup night on the old ground - sepia, a film grain, gold instead of the club colour */
+.cb-row.is-retro {
+  --club: #c9a45c;
+  border-left-color: #c9a45c; /* (the inline --club is Malmö's blue) */
+  background:
+    linear-gradient(90deg, rgba(201, 164, 92, 0.24) 0%, rgba(201, 164, 92, 0) 36%),
+    repeating-linear-gradient(0deg, rgba(255, 240, 210, 0.03) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #231e16 0%, #110f0b 100%);
+  color: #e9dcc0;
+}
+
+.cb-row.is-retro .cb-row-vs {
+  color: #f6e8c8;
+}
+
+.cb-row.is-retro .cb-row-date {
+  color: #c9b48a;
+}
+
+.cb-row.is-retro .cb-crest {
+  filter: sepia(0.45) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+}
+
+/* (a long label breaks inside a narrow column, it never sticks out of it) */
 .cb-done,
 .cb-tries {
   display: inline-flex;
@@ -324,10 +493,18 @@ body.comeback-on [data-action='tactic'] {
   padding: 3px 9px;
   font-size: 12px;
   font-weight: 800;
-  font-stretch: 75%; /* "Wygrany, z golem bohatera" on one line of a card in a row of four */
+  font-stretch: 75%;
   line-height: 1.25;
   letter-spacing: 0.03em;
   text-transform: uppercase;
+}
+
+.cb-hero .ico,
+.cb-done .ico,
+.cb-res-hero .ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 
 .cb-done {
@@ -345,30 +522,38 @@ body.comeback-on [data-action='tactic'] {
   color: #ffd76a;
 }
 
-/* cards side by side: every line of a card sits level with the same line of its neighbours (the crests, the
-   title, the date, ..., the hero's rule, the badge), whatever wraps in one of them. Seven rows a card. */
-@supports (grid-template-rows: subgrid) {
-  @media (min-width: 761px), (max-height: 540px) and (orientation: landscape) {
-    .cb-card {
-      display: grid;
-      grid-row: span 7;
-      grid-template-rows: subgrid;
-      grid-template-columns: minmax(0, 1fr);
-      justify-items: start;
-      align-items: start;
-    }
+/* a narrower screen: two lines a row (the action and the buttons under the match) */
+@media (max-width: 1240px) and (min-width: 761px) {
+  .cb-row {
+    grid-template-columns: 26px 196px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'key score main status'
+      'key score task acts';
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
 
-    .cb-hero {
-      margin-top: 0;
-    }
+  .cb-row-status {
+    justify-self: end;
   }
 }
 
 .cb-pick-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   color: #8192b3;
   font-size: 14px;
   font-weight: 700;
+}
+
+.cb-foot-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 6px;
+  background: rgba(255, 255, 255, 0.18);
 }
 
 .cb-pick-foot .kc,
@@ -1051,9 +1236,8 @@ body.comeback-on [data-action='tactic'] {
 
 /* --- phones ---------------------------------------------------------------------- */
 @media (max-width: 760px) {
-  .cb-cards {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+  .cb-pick-count b {
+    font-size: 34px;
   }
 
   .cb-pick-inner {
@@ -1067,20 +1251,34 @@ body.comeback-on [data-action='tactic'] {
     font-size: 15px;
   }
 
-  .cb-card {
-    padding: 14px 14px 12px;
+  /* a row: the score and the status, the match, the action, the two buttons side by side */
+  .cb-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'score status'
+      'main main'
+      'task task'
+      'acts acts';
+    row-gap: 8px;
+    padding: 12px 12px 12px 12px;
   }
 
-  .cb-card.is-focused {
+  .cb-row.is-focused {
     transform: none;
   }
 
-  .cb-card-crests {
-    height: 46px;
+  .cb-row-key {
+    display: none;
   }
 
-  .cb-card-score {
-    font-size: 32px;
+  .cb-row-score {
+    height: 40px;
+  }
+
+  .cb-row-acts > * {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
   }
 }
 
@@ -1093,8 +1291,13 @@ body.comeback-on [data-action='tactic'] {
   }
 
   .cb-pick-head {
-    padding-top: 0;
-    padding-left: 150px; /* the back button with its Esc cap */
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'back titles count';
+    align-items: center;
+  }
+
+  .cb-pick-count b {
+    font-size: 28px;
   }
 
   .cb-kicker {
@@ -1110,45 +1313,85 @@ body.comeback-on [data-action='tactic'] {
     font-size: 13px;
   }
 
-  .cb-cards {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .cb-card {
-    gap: 4px;
-    padding: 10px 12px;
-  }
-
-  .cb-card.is-focused {
-    transform: none;
-  }
-
-  .cb-card-key {
+  .cb-pick-lead {
     display: none;
   }
 
-  .cb-card-crests {
-    height: 36px;
+  .cb-rows {
+    gap: 6px;
   }
 
-  .cb-card-score {
-    font-size: 26px;
+  /* one line a row: the score, the match, the status, the buttons (the action's text goes) */
+  .cb-row {
+    grid-template-columns: 176px minmax(0, 1fr) 132px auto;
+    grid-template-areas: 'score main status acts';
+    column-gap: 12px;
+    min-height: 0;
+    padding: 6px 8px 6px 10px;
   }
 
-  .cb-card-vs {
-    font-size: 20px;
+  .cb-row.is-focused {
+    transform: none;
   }
 
-  .cb-card-date,
-  .cb-card-side,
-  .cb-card-desc,
-  .cb-hero {
+  .cb-row-key,
+  .cb-row-task {
+    display: none;
+  }
+
+  .cb-row-score {
+    height: 32px;
+  }
+
+  .cb-row-score > b {
+    font-size: 24px;
+  }
+
+  .cb-row-vs {
+    font-size: 19px;
+  }
+
+  .cb-row-date {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .cb-row-tag {
+    display: none;
+  }
+
+  .cb-row-score .cb-minute {
+    margin-left: 2px;
+    padding: 2px 6px 1px;
     font-size: 12px;
   }
 
-  .cb-card-desc {
-    line-height: 1.3;
+  .cb-row-status .cb-done,
+  .cb-row-status .cb-tries {
+    font-size: 10px;
+  }
+
+  .cb-row-play {
+    width: 92px;
+  }
+
+  .cb-row-full,
+  .cb-row-lock {
+    width: 124px;
+  }
+
+  .cb-row-btn {
+    min-width: 0;
+    height: 36px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .cb-row-btn .cb-keys,
+  .cb-row-lock small {
+    display: none;
   }
 
   .cb-done,
@@ -1336,7 +1579,7 @@ body.comeback-on [data-action='tactic'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cb-card,
+  .cb-row,
   .cb-intro-card,
   .cb-card-res,
   .cb-chip,

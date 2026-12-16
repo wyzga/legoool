@@ -96,7 +96,7 @@ import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenar
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
 import { ComebackChainCam } from './game/comebackChainCam.js';
-import { ComebackFilm } from './game/comebackFilm.js';
+import { ComebackFilm, ComebackMatchFilm } from './game/comebackFilm.js';
 import { CLUBS, getClub, wislaRetroKit } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
@@ -213,6 +213,7 @@ async function bootstrap() {
   let comebackShotCam = null; // Wieczni: the pitch-level camera on Jeremy's curler
   let comebackChainCam = null; // Malmö 1979: the film camera on the whole action (passes, the hurdle, the volley)
   let comebackFilm = null; // Malmö 1979: the opening film before the card
+  let comebackMatchFilm = null; // MECZ Z 1979: the same film before the whole match's kickoff
   let comebackPendingResult = null; // the result card waits for the goal celebration
   let comebackResultWait = 0;
   let halftimeBoard = null; // ZMIANY W PRZERWIE: the line-up board between the halves (ui/halftimeBoard.js)
@@ -1684,7 +1685,8 @@ async function bootstrap() {
 
     // CAŁY MECZ: a won comeback's result card offers the whole match (comebackHud onFullMatch): Wisła (the
     // comeback's six) v its club from the first minute, in the comeback's kits, weather and light, at the
-    // menu's level and half length, no intro film. MECZ Z 1979 (Malmö): on the old Reymonta at dusk in the
+    // menu's level and half length, no pre-match intro (Malmö: the comeback's opening film with the kickoff's
+    // captions, comebackFilm.js ComebackMatchFilm). Won once, the picker offers it too. MECZ Z 1979 (Malmö): on the old Reymonta at dusk in the
     // kits of the day, the murmur of the stands and the old-TV picture, the bulbs following the match clock;
     // no PA, no tension frame, no half-time board (no bench), and none of SMOCZYCA, Kuba's legend or
     // Kmiecik's own LEGENDA (superShot.noLegends, smoczyca.disabled), no VAR (varCore.disabled) and no
@@ -1700,6 +1702,7 @@ async function bootstrap() {
       if (world) world.noRefSpray = retroMatch;
     };
     const endRetroMatch = () => {
+      comebackMatchFilm?.cancel();
       if (!retroMatch && !comebackMatch) return;
       comebackMatch = null;
       if (retroMatch) {
@@ -1711,10 +1714,15 @@ async function bootstrap() {
       }
       clearOpponentClub();
     };
-    const startComebackMatch = () => {
-      const sc = comeback?.scenario ? getComebackScenario(comeback.scenario.id) : null;
-      if (!sc || appMode !== 'comeback') return;
+    // id: from the picker (a won comeback's CAŁY MECZ); none: the comeback just won (its result card's offer)
+    const startComebackMatch = (id = comeback?.scenario?.id) => {
+      const sc = id ? getComebackScenario(id) : null;
+      if (!sc || (appMode !== 'comeback' && appMode !== 'comeback_menu')) return;
+      if (appMode === 'comeback_menu' && !readComebackProgress()[sc.id]?.done) return; // (locked until won)
       const retro = sc.era === 1979;
+      audio?.unlock?.();
+      comebackHud?.hidePicker();
+      menuMusic?.stop();
       // out of the comeback without the menu in between
       comeback?.stop();
       if (engine?.paused) engine.togglePause(false);
@@ -1752,6 +1760,8 @@ async function bootstrap() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       beginMatch(config);
       if (retro) world._kickoffSmoke = 'done'; // (no smoke flares along today's stand)
+      // Malmö: the comeback's opening film first, with the kickoff's captions (comebackFilm.js MATCH_FILMS)
+      if (comebackMatchFilm?.play(sc)) return;
       const name = club?.short || club?.name || '';
       matchHud?.showToast(retro ? t('Puchar Europy 1979: Wisła – Malmö, cały mecz') : t('Wisła – {club}, cały mecz', { club: name }), 2800);
     };
@@ -2361,6 +2371,7 @@ async function bootstrap() {
     // POWROTY NA REYMONTA: the scenario picker / cards and the mode on the match engine
     comebackHud = new ComebackHud(document.body, {
       onPick: (id) => startComeback(id),
+      onPickFull: (id) => startComebackMatch(id),
       onBack: () => {
         comebackHud?.hide();
         showStartMenu();
@@ -2368,7 +2379,7 @@ async function bootstrap() {
       onAgain: () => restartComeback(),
       onOther: () => restartComeback(otherComebackScenario(comeback?.scenario?.id).id),
       onMenu: () => exitComeback(),
-      onSkipIntro: () => comeback?.skipIntro(),
+      onSkipIntro: () => (comebackMatchFilm?.active ? comebackMatchFilm.skip() : comeback?.skipIntro()),
       onFullMatch: () => startComebackMatch(),
     });
     comeback = new ComebackMode({
@@ -2385,6 +2396,7 @@ async function bootstrap() {
     comebackShotCam = new ComebackShotCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
     comebackChainCam = new ComebackChainCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
     comebackFilm = new ComebackFilm({ world, hud: comebackHud });
+    comebackMatchFilm = new ComebackMatchFilm({ engine, world, hud: comebackHud });
     mayhemHud = new MayhemHud();
     mayhemFx = new MayhemFx(world, { getSfx: () => smoczyca?.sfx || superShot?.sfx || null });
     // the mode's sounds: the match's own samples (game/audio.js), pitched to the event
@@ -3468,8 +3480,9 @@ async function bootstrap() {
         // SMOCZYCA: the engine stands still (0) while its window is open and its film places everybody
         const smScale = smoczyca && solo ? smoczyca.preUpdate(dt) : 1;
         const miScale = mayhemIntro ? mayhemIntro.preUpdate(dt) : 1; // ROZWAŁKA's intro: the clock waits for its film
+        const cmScale = comebackMatchFilm ? comebackMatchFilm.preUpdate(dt) : 1; // MECZ Z 1979: its opening film
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
-        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale * smScale * miScale;
+        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale * smScale * miScale * cmScale;
         microHitStop.update(fxDt);
         if (solo) scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
         varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)
