@@ -61,7 +61,7 @@
 // (sp.crossIn: the corner's in-swinger and the header-duel QTE, setPieces.js). The final whistle is the
 // engine's own (_endHalf -> wind-down ceremony -> 'fulltime'); main.js keeps the HUD's full-time card away
 // and shows this mode's result card instead. Offline only: nothing here crosses the network.
-import { PITCH, BALL_RADIUS, MATCH_TIMINGS } from './constants.js';
+import { PITCH, BALL_RADIUS, MATCH_TIMINGS, MATE_DIFFICULTY } from './constants.js';
 import { attackDir, oppGoalX, setSidesSwapped } from './sides.js';
 import { computeKeeperSetPosition, resetGoalkeeperState, yawFromDir, settleGoalkeeperFall } from './ai.js';
 import { resetBallAt, launchBall, predictBallCrossing, setBallTouch, GROUND_FRICTION, AIR_DRAG, GRAVITY } from './physics.js';
@@ -488,9 +488,17 @@ export function comebackRivalSquad(scenario, blueSquad) {
   );
 }
 
+/**
+ * The rival of a comeback: the scenario's level as it was up to 0.141 (MATE_DIFFICULTY). The comebacks are set
+ * puzzles balanced by their sims (sim_comebacks.mjs ...); the stronger 0.142 computer is for whole matches.
+ */
+export function comebackTuning(key) {
+  return MATE_DIFFICULTY[key] || MATE_DIFFICULTY.normal;
+}
+
 /** engine.startMatch options of a scenario (main.js and the sim): the squads come from comebackRedSquad / clubs.js. */
 export function comebackMatchOptions(scenario, redSquad, blueSquad) {
-  return { redSquad, blueSquad: comebackRivalSquad(scenario, blueSquad), difficulty: scenario?.difficulty || 'normal', halfDurationSec: T.HALF_SEC, retro: scenario?.era ?? null };
+  return { redSquad, blueSquad: comebackRivalSquad(scenario, blueSquad), difficulty: comebackTuning(scenario?.difficulty), halfDurationSec: T.HALF_SEC, retro: scenario?.era ?? null };
 }
 
 /** Ends for the comeback: red attacks the goal on the right of the match camera. */
@@ -613,7 +621,7 @@ export class ComebackMode {
   restart(scenarioId = this.scenario.id) {
     const e = this.engine;
     const sc = getComebackScenario(scenarioId) || this.scenario;
-    e.startMatch({ redSquad: e.redSquadData, blueSquad: e.blueSquadData, difficulty: sc.difficulty, halfDurationSec: T.HALF_SEC });
+    e.startMatch({ redSquad: e.redSquadData, blueSquad: e.blueSquadData, difficulty: comebackTuning(sc.difficulty), halfDurationSec: T.HALF_SEC });
     this.start(scenarioId, { retry: scenarioId === this.scenario.id });
   }
 

@@ -9,6 +9,7 @@ import {
   FORMATIONS_6V6,
   KICKOFF_POSITIONS_6V6,
   DIFFICULTY,
+  MATE_DIFFICULTY,
   MATCH_TIMINGS,
   GK_TUNING,
   KEEPER_HANDS_ROOM,
@@ -230,6 +231,7 @@ export class MatchEngine {
 
     this.difficultyKey = 'normal';
     this.difficulty = DIFFICULTY.normal;
+    this.mateDifficulty = MATE_DIFFICULTY.normal;
     this.halfDurationSec = 120;
     this.half = 1;
     this.sidesSwapped = false;
@@ -572,6 +574,10 @@ export class MatchEngine {
       this.difficultyKey = DIFFICULTY[difficulty] ? difficulty : 'normal';
       this.difficulty = DIFFICULTY[this.difficultyKey];
     }
+    // the human side's AI mates: the level as it was (constants.js MATE_DIFFICULTY), so a stronger computer
+    // means a stronger rival only; a tuning object brings its own (Twierdza: .mates) or plays for both
+    // sides (PvP, MECZ WE DWÓCH)
+    this.mateDifficulty = this.customDifficulty ? this.customDifficulty.mates || this.customDifficulty : MATE_DIFFICULTY[this.difficultyKey];
     // golden goal: a level score at full time goes to extra time (GOLDEN_GOAL_PERIOD_SEC periods), the
     // first goal in it ends the match
     this.goldenGoal = Boolean(goldenGoal);
@@ -4493,6 +4499,7 @@ export class MatchEngine {
       openingTeam: this._aiOpeningLeft > 0 ? this.kickoffTeam : null,
       possessionSec: owner ? this._possSec || 0 : 0,
       difficulty: this.difficulty,
+      mateDifficulty: this.mateDifficulty, // (the human side's AI mates, ai.js tuningFor)
       actions: this._aiActions,
       // WYJŚCIE BRAMKARZA NA ŻĄDANIE: the human holding W / Y calls his keeper out (_stepKeeperCall)
       keeperCall: { red: this._keeperCallOn('red'), blue: this._keeperCallOn('blue') },

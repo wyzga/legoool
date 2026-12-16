@@ -100,10 +100,93 @@ export const KICKOFF_POSITIONS_6V6 = Object.freeze({
   }),
 });
 
-// 0.80.0: the computer got stronger on every level, the most on Trudny (players won 84 % / 66 % / 83 % of
-// their matches on Łatwy / Normalny / Trudny); the online match's AI mates (server/room.js PVP_DIFFICULTY)
-// and MECZ WE DWÓCH build on Normalny, the same on both sides.
+// The computer's team on each level. 0.80.0: stronger on every level (players had won 84 % / 66 % / 83 % of
+// their matches on Łatwy / Normalny / Trudny). 0.142.0: much stronger again, each level about a step up and
+// Trudny past the old one (players still won 79 % / 62 % / 85 %, 11-16.12.2026). Only the computer's side:
+// the human's AI mates keep MATE_DIFFICULTY (below, the levels as they were), and so do the online match
+// (server/room.js PVP_DIFFICULTY) and MECZ WE DWÓCH. [values up to 0.141 in brackets]
 export const DIFFICULTY = Object.freeze({
+  easy: Object.freeze({
+    id: 'easy',
+    label: 'Łatwy',
+    aiReactionSec: 0.19, // [0.31]
+    aiDecisionInterval: 0.24, // [0.36]
+    aiSpeedMult: 0.97, // [0.86]
+    aiSprintChance: 0.62, // [0.4]
+    aiPassAccuracy: 0.9, // [0.82]
+    aiShotAccuracy: 0.71, // [0.6]
+    aiShotPowerMult: 0.96, // [0.88]
+    // Pressing / tackling (ai.js aiPressCarrier, see PRESS_TUNING): sprint-to-press range, lunge range
+    // (to the carrier), cooldown after a lunge, chance per lunge check, time the presser must jockey
+    // the carrier before he may lunge, and the chance to cut out a fast pass he reaches.
+    // aiTackleChance is only the defender's "reading" of a feint now (skillMoves.js wrong-foot chance).
+    aiPressRange: 14.0, // [11]
+    aiTackleRange: 2.0, // [1.75]
+    aiTackleCooldown: 2.05, // [2.7]
+    aiTackleChance: 0.74, // [0.56]
+    aiLungeChance: 0.8, // [0.65]
+    aiEngageSec: 0.58, // [0.9]
+    aiInterceptChance: 0.57, // [0.46]
+    gkReactionMult: 1.0, // [0.9] Blue GK reaction speed multiplier (higher = faster)
+    gkSkillBonus: -0.06, // [-0.24] added to Blue GK normalized rating (0..1)
+    redGkSkillBonus: 0.06, // user's own keeper gets a small helping hand on easy
+    gkLongShotAssist: 0.5, // both keepers: shots from 16+ m are read early, no premature dive (ai.js)
+    aiShotSelectivity: 0.56, // [0.62] min chance quality for AI to shoot (higher = fewer, better shots)
+    aiPatienceSec: 2.4, // team possession time before AI accepts ordinary chances
+  }),
+  normal: Object.freeze({
+    id: 'normal',
+    label: 'Normalny',
+    aiReactionSec: 0.11, // [0.17]
+    aiDecisionInterval: 0.15, // [0.23]
+    aiSpeedMult: 1.04, // [0.98]
+    aiSprintChance: 0.8, // [0.66]
+    aiPassAccuracy: 0.95, // [0.91]
+    aiShotAccuracy: 0.81, // [0.73]
+    aiShotPowerMult: 1.04, // [0.98]
+    aiPressRange: 17.0, // [14.5]
+    aiTackleRange: 2.2, // [2.05]
+    aiTackleCooldown: 1.6, // [2.0]
+    aiTackleChance: 0.88, // [0.78]
+    aiLungeChance: 0.9, // [0.84]
+    aiEngageSec: 0.38, // [0.55]
+    aiInterceptChance: 0.7, // [0.58]
+    gkReactionMult: 1.1, // [0.98]
+    gkSkillBonus: 0.04, // [-0.1]
+    redGkSkillBonus: 0.0,
+    gkLongShotAssist: 0.5,
+    aiShotSelectivity: 0.5, // [0.58]
+    aiPatienceSec: 2.4, // [3.0] (calmer build-up than Trudny: longer possessions before ordinary chances)
+  }),
+  hard: Object.freeze({
+    id: 'hard',
+    label: 'Trudny',
+    aiReactionSec: 0.045, // [0.07]
+    aiDecisionInterval: 0.075, // [0.1]
+    aiSpeedMult: 1.14, // [1.08]
+    aiSprintChance: 0.95, // [0.92]
+    aiPassAccuracy: 0.985, // [0.97]
+    aiShotAccuracy: 0.91, // [0.86]
+    aiShotPowerMult: 1.12, // [1.08]
+    aiPressRange: 22.0, // [19]
+    aiTackleRange: 2.4, // [2.3]
+    aiTackleCooldown: 1.1, // [1.35]
+    aiTackleChance: 0.97, // [0.95]
+    aiLungeChance: 0.97, // [0.95]
+    aiEngageSec: 0.18, // [0.28]
+    aiInterceptChance: 0.88, // [0.78]
+    gkReactionMult: 1.36, // [1.2]
+    gkSkillBonus: 0.3, // [0.14]
+    redGkSkillBonus: 0.0,
+    gkLongShotAssist: 0.5,
+    aiShotSelectivity: 0.4, // [0.44]
+    aiPatienceSec: 1.3, // [1.5]
+  }),
+});
+
+// The human's side: its AI mates (and the online match, MECZ WE DWÓCH) play the levels as they were up to
+// 0.141, so the stronger computer above makes only the rival stronger (ai.js: ctx.mateDifficulty).
+export const MATE_DIFFICULTY = Object.freeze({
   easy: Object.freeze({
     id: 'easy',
     label: 'Łatwy',
@@ -114,10 +197,6 @@ export const DIFFICULTY = Object.freeze({
     aiPassAccuracy: 0.82,
     aiShotAccuracy: 0.6,
     aiShotPowerMult: 0.88,
-    // Pressing / tackling (ai.js aiPressCarrier, see PRESS_TUNING): sprint-to-press range, lunge range
-    // (to the carrier), cooldown after a lunge, chance per lunge check, time the presser must jockey
-    // the carrier before he may lunge, and the chance to cut out a fast pass he reaches.
-    // aiTackleChance is only the defender's "reading" of a feint now (skillMoves.js wrong-foot chance).
     aiPressRange: 11.0,
     aiTackleRange: 1.75,
     aiTackleCooldown: 2.7,
@@ -125,8 +204,8 @@ export const DIFFICULTY = Object.freeze({
     aiLungeChance: 0.65,
     aiEngageSec: 0.9,
     aiInterceptChance: 0.46,
-    gkReactionMult: 0.9, // Blue GK reaction speed multiplier (higher = faster)
-    gkSkillBonus: -0.24, // added to Blue GK normalized rating (0..1)
+    gkReactionMult: 0.9,
+    gkSkillBonus: -0.24,
     redGkSkillBonus: 0.06, // user's own keeper gets a small helping hand on easy
     gkLongShotAssist: 0.5, // both keepers: shots from 16+ m are read early, no premature dive (ai.js)
     aiShotSelectivity: 0.62, // min chance quality for AI to shoot (higher = fewer, better shots)
@@ -154,7 +233,7 @@ export const DIFFICULTY = Object.freeze({
     redGkSkillBonus: 0.0,
     gkLongShotAssist: 0.5,
     aiShotSelectivity: 0.58,
-    aiPatienceSec: 3.0, // [2.4] calmer build-up: longer possessions, so the "settled" shot threshold comes later
+    aiPatienceSec: 3.0,
   }),
   hard: Object.freeze({
     id: 'hard',
@@ -181,11 +260,10 @@ export const DIFFICULTY = Object.freeze({
     aiPatienceSec: 1.5,
   }),
 });
-
 // MECZ WE DWÓCH (two players on one computer): the same level for both sides, no AI-rival bonuses (the
 // online match's PVP_DIFFICULTY in server/room.js; both teams' AI mates run at the red side's 0.98, ai.js)
 export const VERSUS_DIFFICULTY = Object.freeze({
-  ...DIFFICULTY.normal,
+  ...MATE_DIFFICULTY.normal,
   id: 'normal',
   gkSkillBonus: 0,
   redGkSkillBonus: 0,

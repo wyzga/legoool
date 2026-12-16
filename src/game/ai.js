@@ -896,7 +896,8 @@ export function computeKeeperSetPosition(gk, refX, refZ) {
  * loose-ball collection and distribution. Ball contact (catch / parry / tip / punch) lives in MatchEngine.
  */
 export function updateGoalkeeperAI(gk, ctx, dt) {
-  const { ball, players, difficulty, actions, owner } = ctx;
+  const { ball, players, actions, owner } = ctx;
+  const difficulty = tuningFor(gk, ctx);
   const T = GK_TUNING;
   const isRed = gk.team === 'red';
   const goalX = ownGoalX(gk.team);
@@ -1971,8 +1972,18 @@ function aiPressCarrier(player, owner, ball, dt, actions, cfg) {
 /**
  * Outfield AI for BOTH the 5 Red teammates and the 5 Blue outfield opponents.
  */
+/**
+ * The tuning an AI player plays to: the computer's side the chosen level (ctx.difficulty, with the adaptive AI),
+ * the human side's AI mates the level as it was (ctx.mateDifficulty, constants.js MATE_DIFFICULTY).
+ */
+function tuningFor(player, ctx) {
+  const human = ctx.humanTeams ? ctx.humanTeams.includes(player.team) : player.team !== 'blue';
+  return (human && ctx.mateDifficulty) || ctx.difficulty;
+}
+
 export function updateOutfieldAI(player, ctx, dt) {
-  const { ball, players, owner, roles, difficulty, actions } = ctx;
+  const { ball, players, owner, roles, actions } = ctx;
+  const difficulty = tuningFor(player, ctx);
   const isBlue = player.team === 'blue';
   const attackDir = teamAttackDir(player.team);
   const oppGoalX = teamOppGoalX(player.team);

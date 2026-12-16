@@ -12,7 +12,7 @@
 //
 // Leaving a fortress match early (pause menu "Przerwij", a refresh) is a defeat: the current score
 // when Wisła is behind, otherwise a 0:3 walkover (forfeitScore).
-import { DIFFICULTY } from '../game/constants.js';
+import { DIFFICULTY, MATE_DIFFICULTY } from '../game/constants.js';
 import { CLUB_IDS, getClub } from './clubs.js';
 
 const STORAGE_KEY = 'hejwislagoool.twierdza.v1';
@@ -296,19 +296,29 @@ export function fortressLevel(baseKey, strength, matchIndex) {
   return Math.max(0, Math.min(2, lvl));
 }
 
-/** Engine difficulty object: the numeric fields of the presets blended at `level`. */
-export function fortressDifficulty(baseKey, strength, matchIndex) {
-  const level = fortressLevel(baseKey, strength, matchIndex);
+/** The numeric fields of one preset table blended at level (0..2). */
+function blendLevel(presets, level) {
   const i = Math.min(1, Math.floor(level));
   const t = level - i;
-  const a = DIFFICULTY[LEVEL_KEYS[i]];
-  const b = DIFFICULTY[LEVEL_KEYS[i + 1]];
+  const a = presets[LEVEL_KEYS[i]];
+  const b = presets[LEVEL_KEYS[i + 1]];
   const out = {};
   for (const key of Object.keys(a)) {
     const va = a[key];
     const vb = b[key];
     out[key] = typeof va === 'number' && typeof vb === 'number' ? va + (vb - va) * t : va;
   }
+  return out;
+}
+
+/**
+ * Engine difficulty object: the numeric fields of the presets blended at `level`; .mates: the same level of the
+ * human side's AI mates (MATE_DIFFICULTY, MatchEngine.mateDifficulty).
+ */
+export function fortressDifficulty(baseKey, strength, matchIndex) {
+  const level = fortressLevel(baseKey, strength, matchIndex);
+  const out = blendLevel(DIFFICULTY, level);
+  out.mates = Object.freeze({ ...blendLevel(MATE_DIFFICULTY, level), id: LEVEL_KEYS[Math.round(level)] });
   out.id = LEVEL_KEYS[Math.round(level)];
   out.label = `Twierdza ${level.toFixed(2)}`;
   out.fortressLevel = Math.round(level * 100) / 100;

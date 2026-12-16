@@ -13,7 +13,7 @@ import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
 import { MatchStats } from '../src/game/matchStats.js';
 import { CAPTAIN_TUNING, captainRating } from '../src/game/captain.js';
-import { pickAutoSquads, DIFFICULTY } from '../src/game/constants.js';
+import { pickAutoSquads, MATE_DIFFICULTY } from '../src/game/constants.js';
 import { MAYHEM } from '../src/game/mayhem.js';
 import { ServerSuperDirector } from './superDirector.js';
 import { ServerScuffleDirector } from './scuffleDirector.js';
@@ -52,9 +52,12 @@ const AFK_LIVE_PHASES = new Set(['kickoff', 'playing', 'set_piece']);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-/** Symmetrical balanced difficulty for fair PvP (both keepers equal, no AI rubber-banding). */
+/**
+ * Symmetrical balanced difficulty for fair PvP (both keepers equal, no AI rubber-banding). Both sides' AI mates:
+ * Normalny as it was (MATE_DIFFICULTY: the stronger 0.142 computer is for the rival in matches against it).
+ */
 const PVP_DIFFICULTY = Object.freeze({
-  ...DIFFICULTY.normal,
+  ...MATE_DIFFICULTY.normal,
   id: 'normal',
   gkSkillBonus: 0,
   redGkSkillBonus: 0,
