@@ -93,7 +93,7 @@ import { MayhemFx } from './scene/mayhemFx.js';
 import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
-import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, otherComebackScenario, readComebackProgress, COMEBACK_IDS } from './game/comebackMode.js';
+import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, isMatchOnly, otherComebackScenario, readComebackProgress, COMEBACK_ACTION_IDS } from './game/comebackMode.js';
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
 import { ComebackChainCam } from './game/comebackChainCam.js';
@@ -1606,7 +1606,7 @@ async function bootstrap() {
     // ---------------------------------------------------------------------------------------------
     const syncComebackMeta = () => {
       const progress = readComebackProgress();
-      startScreen?.setComebackMeta?.({ done: COMEBACK_IDS.filter((id) => progress[id]?.done).length, total: COMEBACK_IDS.length });
+      startScreen?.setComebackMeta?.({ done: COMEBACK_ACTION_IDS.filter((id) => progress[id]?.done).length, total: COMEBACK_ACTION_IDS.length });
     };
 
     const openComebackPicker = (focusId = null) => {
@@ -1627,16 +1627,16 @@ async function bootstrap() {
       if (club) setOpponentClub(club);
       else clearOpponentClub();
       getLiveMinifigs()?.purgeUnused?.();
-      releaseKitTextures(club ? [`${club.id}-`, 'wisla1979-'] : ['wisla1979-']);
+      releaseKitTextures(club ? [`${club.id}-`, 'wisla1979-', 'wisla1932-'] : ['wisla1979-', 'wisla1932-']);
       weatherShift.stop();
       setWeatherRules(sc.weather || 'clear');
       world.setDaytime?.(sc.daytime || 'night');
       world.setWeather?.(sc.weather || 'clear');
       weatherAmbience.start(sc.weather || 'clear');
       setEmptyStadium(false);
-      // 1979: the old Reymonta (scene/oldReymonta.js) instead of today's stadium
+      // 1979: the old Reymonta (scene/oldReymonta.js), 1932: the park's timber ground (park1932.js) instead of today's stadium
       if (sc.venue) world.setVenue?.(sc.venue);
-      world.stadium?.setBulbMinute?.(sc.venue ? Number.parseInt(sc.minute, 10) : null);
+      world.stadium?.setBulbMinute?.(sc.venue === 'reymonta1979' ? Number.parseInt(sc.minute, 10) : null);
       return club;
     };
 
@@ -1690,7 +1690,7 @@ async function bootstrap() {
     // 1979: Wisła in the kit of the day (red / red / white, the number and the white star), the crest as a portrait
     const retroRedSquad = (sc) => {
       const crest = `${import.meta.env.BASE_URL}assets/brand/wisla-crest.svg`;
-      return (comebackRedSquad(roster, sc) || []).map((p) => ({ ...p, kit: wislaRetroKit(p.isGK), portraitRed: p.portraitRed || crest, portraitBlue: p.portraitBlue || crest, portraitGk: p.portraitGk || crest }));
+      return (comebackRedSquad(roster, sc) || []).map((p) => ({ ...p, kit: wislaRetroKit(p.isGK, sc.era), portraitRed: p.portraitRed || crest, portraitBlue: p.portraitBlue || crest, portraitGk: p.portraitGk || crest }));
     };
 
     // CAŁY MECZ: a won comeback's result card offers the whole match (comebackHud onFullMatch): Wisła (the
@@ -1725,8 +1725,8 @@ async function bootstrap() {
     const startComebackMatch = (id = comeback?.scenario?.id) => {
       const sc = id ? getComebackScenario(id) : null;
       if (!sc || (appMode !== 'comeback' && appMode !== 'comeback_menu')) return;
-      if (appMode === 'comeback_menu' && !readComebackProgress()[sc.id]?.done) return; // (locked until won)
-      const retro = sc.era === 1979;
+      if (appMode === 'comeback_menu' && !isMatchOnly(sc) && !readComebackProgress()[sc.id]?.done) return; // (locked until won; 1932: open)
+      const retro = Boolean(sc.era); // 1979 (Malmö) or 1932 (Pasy)
       audio?.unlock?.();
       comebackHud?.hidePicker();
       menuMusic?.stop();
@@ -1743,13 +1743,13 @@ async function bootstrap() {
       if (retro) {
         world.stadium?.setBulbMinute?.(null); // the bulbs follow the match clock
         setRetroRules(true);
-        setRetroCrt(true);
+        setRetroCrt(sc.era === 1979); // (the old-TV picture: 1979 only - nobody televised 1932)
         audio?.setCrowdMode?.('murmur');
       }
       const menu = draftScreen?.getSettings?.() || {};
       const config = {
         mode: 'friendly',
-        retro: retro ? 1979 : null,
+        retro: retro ? sc.era : null,
         comebackMatch: sc.id,
         versus: null,
         redSquad: retro ? retroRedSquad(sc) : comebackRedSquad(roster, sc) || [],
@@ -1770,12 +1770,18 @@ async function bootstrap() {
       // Malmö: the comeback's opening film first, with the kickoff's captions (comebackFilm.js MATCH_FILMS)
       if (comebackMatchFilm?.play(sc)) return;
       const name = club?.short || club?.name || '';
-      matchHud?.showToast(retro ? t('Puchar Europy 1979: Wisła – Malmö, cały mecz') : t('Wisła – {club}, cały mecz', { club: name }), 2800);
+      const toast = sc.era === 1932
+        ? t('12 czerwca 1932, I liga: Wisła – Pasy. Wtedy było 2:2')
+        : retro
+          ? t('Puchar Europy 1979: Wisła – Malmö, cały mecz')
+          : t('Wisła – {club}, cały mecz', { club: name });
+      matchHud?.showToast(toast, 3200);
     };
 
     const startComeback = (id) => {
       const sc = getComebackScenario(id);
       if (!comeback || !sc) return;
+      if (isMatchOnly(sc)) return startComebackMatch(sc.id); // 1932: no action, the match itself
       endRetroMatch();
       audio?.unlock?.();
       if (engine?.paused) engine.togglePause(false);

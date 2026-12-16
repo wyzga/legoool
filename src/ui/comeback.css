@@ -410,6 +410,11 @@ body.comeback-on [data-action='tactic'] {
   color: #fff;
 }
 
+/* 1932: one button, as wide as AKCJA and CAŁY MECZ together (the columns stay level) */
+.cb-row-full.cb-row-match {
+  width: 310px;
+}
+
 /* the key caps only on the chosen row (kept in place, so the buttons keep their width) */
 .cb-row:not(.is-focused) .cb-row-btn .cb-keys {
   visibility: hidden;
@@ -1383,6 +1388,10 @@ body.comeback-on [data-action='tactic'] {
   .cb-row-full,
   .cb-row-lock {
     width: 124px;
+  }
+
+  .cb-row-full.cb-row-match {
+    width: 224px;
   }
 
   .cb-row-btn {

@@ -366,7 +366,7 @@ function drawTorsoBack(ctx, kit, player) {
   ctx.stroke();
   ctx.restore();
 
-  drawBackPrint(ctx, { surname: kit.retro ? '' : player.surname, num: player.num, ink: kit.ink, stroke: kit.inkStroke || null, polo: kit.collar === 'polo' });
+  drawBackPrint(ctx, { surname: kit.retro ? '' : player.surname, num: kit.bare ? '' : player.num, ink: kit.ink, stroke: kit.inkStroke || null, polo: kit.collar === 'polo' });
   if (kit.backSponsor) {
     const stroke = kit.inkStroke || null;
     fitText(ctx, kit.backSponsor, 770, 1090, 120, 760, { fill: kit.ink, stroke, strokeW: stroke ? 16 : 0, sx: 0.9 });

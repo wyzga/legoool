@@ -703,7 +703,7 @@ export class LegoNightWorld {
     if (!refl) return;
     const P = PITCH_REFLECTION;
     const wet = this.weather.pitchU.uWxWet.value;
-    this.weather.pitchU.uWxLampPower.value = this.stadium.venue === 'training' ? 0
+    this.weather.pitchU.uWxLampPower.value = this.stadium.venue === 'training' || this.stadium.venue === 'park1932' ? 0
       : this.dayLight.lampK * (1 + this.stadium.lampSurge) * (1 - (this._blackout?.k || 0));
     const q = this.postfx.enabled && this.postfx.supported ? this.postfx.quality : 'off';
     refl.setQuality(q === 'ultra' && this.draftMode ? 'high' : q);
@@ -800,7 +800,7 @@ export class LegoNightWorld {
     if (!silent) this.ballVisual.triggerGoalBurst(team, pos);
     // a Wisła goal (every goal in the friendly, only ours in Twierdza): CO2 cannons behind that goal
     // (not at 1979's old Reymonta: no cannons, no smoke behind the goals then)
-    if (!silent && this.stadium?.venue !== 'reymonta1979') this.pyro.co2Jets(pos.x);
+    if (!silent && this.stadium?.venue !== 'park1932' && this.stadium?.venue !== 'reymonta1979') this.pyro.co2Jets(pos.x);
     this.cameraController.triggerGoalFocus(pos);
     // ŻYWE LOŻE: the VIP boxes go up with a Wisła goal, sink with the rivals' (_syncSuites)
     if (silent) this._vip.rivalAt = this._vip.clock;
@@ -810,7 +810,7 @@ export class LegoNightWorld {
     // flash lands with the burst (lightShow.js PRZYGASZENIE); elsewhere the flash comes at once
     const flash = () => this.postfx?.pulse('goal');
     // (1979's old Reymonta: no coloured beams or strobe from the stands, only the lens flash)
-    if (this.lightShow && this.stadium?.venue !== 'reymonta1979') this.lightShow.goal(team, { night: this.dayLight?.day ? this.dayLight.lampK ?? 0 : 1, onBurst: flash });
+    if (this.lightShow && this.stadium?.venue !== 'reymonta1979' && this.stadium?.venue !== 'park1932') this.lightShow.goal(team, { night: this.dayLight?.day ? this.dayLight.lampK ?? 0 : 1, onBurst: flash });
     else flash();
   }
 
@@ -1150,7 +1150,8 @@ export class LegoNightWorld {
 
   /**
    * 'stadium' | 'training' (OŚRODEK TRENINGOWY for the Trening mode: stadium.setVenue, trainingGround.js) |
-   * 'reymonta1979' (the old stadium of Powroty na Reymonta: oldReymonta.js)
+   * 'reymonta1979' (the old stadium of Powroty na Reymonta: oldReymonta.js) |
+   * 'park1932' (the timber ground of the club's park, Powroty 1932: park1932.js)
    */
   setVenue(kind) {
     const venue = this.stadium?.setVenue?.(kind) || 'stadium';
@@ -1164,7 +1165,7 @@ export class LegoNightWorld {
         console.warn('[world] old stadium flat fans', err);
       }
     }
-    if ((this.stadium?.trainingGround || this.stadium?.oldGround) && this.dayLight?._attached) this.dayLight.refresh?.();
+    if ((this.stadium?.trainingGround || this.stadium?.oldGround || this.stadium?.parkGround) && this.dayLight?._attached) this.dayLight.refresh?.();
     return venue;
   }
 

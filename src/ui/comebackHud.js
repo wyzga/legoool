@@ -11,7 +11,7 @@
 import './comeback.css';
 import { escapeHtml, keyCap, actionKeyCap, padGlyph, actionPadGlyph, icon, WISLA_CREST_URL } from './playerHelpers.js';
 import { t } from '../i18n.js';
-import { COMEBACK_SCENARIOS, getComebackScenario, otherComebackScenario, comebackStartScore, LOB_TUNING } from '../game/comebackMode.js';
+import { COMEBACK_SCENARIOS, COMEBACK_ACTION_IDS, getComebackScenario, isMatchOnly, otherComebackScenario, comebackStartScore, LOB_TUNING } from '../game/comebackMode.js';
 import { getClub } from '../fortress/clubs.js';
 
 /** The texts of a scenario (this client's language). */
@@ -38,6 +38,20 @@ export function comebackInfo(id) {
       heroRole: t('podkręcony strzał z 30 metrów'),
       title: t('Jedna piętka, jeden strzał'),
       tag: t('Akcja meczu'),
+    };
+  }
+  if (sc.id === 'pasy32') {
+    // 1932: no action - the fixture itself (the kick-off time where the others have the minute)
+    return {
+      ...base,
+      minute: sc.kickoff,
+      side: t('Cały mecz I ligi, od pierwszej minuty'),
+      desc: t('I liga, 7. kolejka. Wisła podejmuje Pasy na drewnianym stadionie w swoim parku. Kapitanem jest Henryk Reyman.'),
+      heroName: t('Kapitan: Henryk Reyman'),
+      title: t('Mecz ligowy z 1932 roku'),
+      tag: t('I liga 1932'),
+      place: t('Stadion Wisły, dzień'),
+      result: `${sc.result.red}:${sc.result.blue}`,
     };
   }
   if (sc.id === 'malmo') {
@@ -480,7 +494,7 @@ export class ComebackHud {
   // ---- the picker: one row a comeback (the action; once won, its whole match too) ---------------
   _pickUnlocked(i = this._pickFocus) {
     const sc = COMEBACK_SCENARIOS[i];
-    return Boolean(sc && this._pickProgress[sc.id]?.done && this.onPickFull);
+    return Boolean(sc && (isMatchOnly(sc) || this._pickProgress[sc.id]?.done) && this.onPickFull);
   }
 
   _movePick(step) {
@@ -499,6 +513,10 @@ export class ComebackHud {
   _pickGo(col) {
     const sc = COMEBACK_SCENARIOS[this._pickFocus];
     if (!sc) return;
+    if (isMatchOnly(sc)) {
+      this.onPickFull?.(sc.id); // 1932: the match is the only button
+      return;
+    }
     if (col === 1) {
       if (this._pickUnlocked()) this.onPickFull?.(sc.id);
       return;
@@ -511,7 +529,7 @@ export class ComebackHud {
     rows.forEach((r, i) => {
       const on = i === this._pickFocus;
       r.classList.toggle('is-focused', on);
-      const btn = r.querySelector(on && this._pickCol === 1 ? '[data-cb-full]' : '.cb-row-play');
+      const btn = r.querySelector(on && this._pickCol === 1 ? '[data-cb-full]' : '.cb-row-play') || r.querySelector('[data-cb-full]');
       r.querySelectorAll('.cb-row-btn').forEach((x) => x.classList.toggle('is-focused', on && x === btn));
       if (on && btn && document.activeElement !== btn && this.pickerOpen) btn.focus({ preventScroll: true });
       if (on && this.pickerOpen) r.scrollIntoView?.({ block: 'nearest' });
@@ -538,20 +556,25 @@ export class ComebackHud {
     this.els.cards.innerHTML = COMEBACK_SCENARIOS.map((s, i) => {
       const info = comebackInfo(s.id);
       const p = this._pickProgress[s.id] || {};
-      const done = Boolean(p.done);
+      const only = isMatchOnly(s); // 1932: the match, nothing to win first
+      const done = !only && Boolean(p.done);
       if (done) won++;
-      const retro = s.era === 1979;
-      const status = done
+      const retro = Boolean(s.era);
+      const status = only
+        ? `<span class="cb-tries">${t('Wtedy {score}', { score: info.result })}</span>`
+        : done
         ? `<span class="cb-done">${icon('check')}<span>${p.hero ? t('Wygrany, z golem bohatera') : t('Wygrany')}</span></span>`
         : p.tries
           ? `<span class="cb-tries">${t('Próby: {n}', { n: p.tries })}</span>`
           : `<span class="cb-tries is-new">${t('Nowe wyzwanie')}</span>`;
       const place = info.place || (s.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc'));
-      const full = done && this.onPickFull
+      const full = only
+        ? `<button type="button" class="cb-row-btn cb-row-full cb-row-match" data-cb-full="${s.id}">${icon('play')}<span>${t('Mecz')}</span></button>`
+        : done && this.onPickFull
         ? `<button type="button" class="cb-row-btn cb-row-full" data-cb-full="${s.id}">${icon('ball')}<span>${t('Cały mecz')}</span>${keys ? `<span class="cb-keys">${pad ? padGlyph('y', ps) : keyCap('M')}</span>` : ''}</button>`
         : `<span class="cb-row-btn cb-row-lock" title="${escapeHtml(t('Wygraj akcję, żeby odblokować cały mecz'))}">${icon('lock')}<span>${t('Cały mecz')}</span><small>${t('po wygranej')}</small></span>`;
       return `
-        <div class="cb-row${done ? ' is-done' : ''}${retro ? ' is-retro' : ''}" data-cb-row="${s.id}" data-cb-pick="${s.id}" role="listitem" style="--club:${info.club?.ui?.color || '#2a4fb0'}">
+        <div class="cb-row${done ? ' is-done' : ''}${retro ? ' is-retro' : ''}${only ? ' is-match' : ''}" data-cb-row="${s.id}" data-cb-pick="${s.id}" role="listitem" style="--club:${info.club?.ui?.color || '#2a4fb0'}">
           <span class="cb-row-key" aria-hidden="true">${i + 1}</span>
           <span class="cb-row-score">
             ${crestImg(WISLA_CREST_URL, 'is-wisla')}<b>${escapeHtml(info.score)}</b>${crestImg(info.club?.crestUrl, 'is-away')}
@@ -567,12 +590,12 @@ export class ComebackHud {
           </span>
           <span class="cb-row-status">${status}</span>
           <span class="cb-row-acts">
-            <button type="button" class="cb-row-btn cb-row-play">${icon('play')}<span>${t('Akcja')}</span></button>
+            ${only ? '' : `<button type="button" class="cb-row-btn cb-row-play">${icon('play')}<span>${t('Akcja')}</span></button>`}
             ${full}
           </span>
         </div>`;
     }).join('');
-    this.els['pick-count'].innerHTML = `<b>${won}/${COMEBACK_SCENARIOS.length}</b><span>${escapeHtml(t('wygranych'))}</span>`;
+    this.els['pick-count'].innerHTML = `<b>${won}/${COMEBACK_ACTION_IDS.length}</b><span>${escapeHtml(t('wygranych'))}</span>`;
     this.els['key-back'].innerHTML = pad ? padGlyph('b', ps) : keyCap('Esc');
     const sep = ' <i class="cb-foot-sep"></i> ';
     this.els['pick-foot'].innerHTML = isTouch() && !pad

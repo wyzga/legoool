@@ -12,6 +12,7 @@ import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 import { Surroundings } from './surroundings.js';
 import { TrainingGround } from './trainingGround.js';
 import { OldReymonta, oldReymontaSeats, createOldFanLook } from './oldReymonta.js';
+import { Park1932 } from './park1932.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t, isEn } from '../i18n.js';
 import { RIVAL_GOAL_SILENCE, SILENCE_TOTAL, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
@@ -1540,7 +1541,19 @@ export class NightStadium {
    * Returns the venue in force.
    */
   setVenue(kind) {
-    const want = kind === 'training' || kind === 'reymonta1979' ? kind : 'stadium';
+    const want = kind === 'training' || kind === 'reymonta1979' || kind === 'park1932' ? kind : 'stadium';
+    // 1932: the timber ground of the club's park (scene/park1932.js), its own crowd built in
+    if (want === 'park1932' && !this.parkGround) {
+      try {
+        this.parkGround = new Park1932({ low: LOW_END || SOFTWARE_GPU });
+        this.group.add(this.parkGround.group);
+      } catch (err) {
+        console.warn('[NightStadium] park ground not built:', err);
+        this.parkGround?.dispose();
+        this.parkGround = null;
+        return this.venue || 'stadium';
+      }
+    }
     if (want === 'training' && !this.trainingGround) {
       try {
         this.trainingGround = new TrainingGround({ maxAnisotropy: this._maxAniso || 8, low: LOW_END || SOFTWARE_GPU });
@@ -1600,6 +1613,10 @@ export class NightStadium {
     if (old) {
       u.uBpGreenA.value.set('#56662f');
       u.uBpGreenB.value.set('#4f5f2c');
+    } else if (this.venue === 'park1932') {
+      // June 1932: the park's softer, sunburnt green (the makieta's turf, park1932/park.js)
+      u.uBpGreenA.value.set('#5f8a3c');
+      u.uBpGreenB.value.set('#587f37');
     } else {
       u.uBpGreenA.value.copy(this._pitchGreens.a);
       u.uBpGreenB.value.copy(this._pitchGreens.b);
@@ -1642,6 +1659,7 @@ export class NightStadium {
       this.oldGround.group.visible = old;
       this.oldGround.setNearVisible(!this.matchCutawayActive);
     }
+    if (this.parkGround) this.parkGround.group.visible = this.venue === 'park1932';
   }
 
   _buildFallbackScoreboards() {
@@ -2298,6 +2316,8 @@ export class NightStadium {
     (this.mainCrowd || this.crowd).dispose();
     this.oldGround?.dispose();
     this.oldGround = null;
+    this.parkGround?.dispose();
+    this.parkGround = null;
     this.surroundings?.dispose();
     this.surroundings = null;
 

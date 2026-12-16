@@ -342,7 +342,7 @@ export class DayLight {
       l.intensity = N.spots[i] * lampK * (world.ultra ? 1.42 : 1);
     });
     // The cyan canopy and warm roof lights belong to the modern ground only.
-    const accentK = stadium.venue === 'reymonta1979' ? 0 : D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
+    const accentK = stadium.venue === 'reymonta1979' || stadium.venue === 'park1932' ? 0 : D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
     (stadium.accentLights || []).forEach((l, i) => {
       l.intensity = N.accents[i] * accentK;
     });

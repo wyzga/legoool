@@ -483,7 +483,7 @@ export default {
   // POWROTY NA REYMONTA (startScreen.js tile, ui/comebackHud.js, matchHud.js)
   'POWROTY NA REYMONTA': 'REYMONTA COMEBACKS',
   'Wyzwanie solo': 'Solo challenge',
-  'Jedna akcja z prawdziwego meczu · Medaliki, Wojskowi, Wieczni, Koziołki i Malmö 1979': 'One move from a real match · Medaliki, Wojskowi, Wieczni, Koziołki and Malmö 1979',
+  'Jedna akcja z prawdziwego meczu · Medaliki, Wojskowi, Wieczni, Koziołki, Malmö 1979 i mecz z Pasami z 1932': 'One move from a real match · Medaliki, Wojskowi, Wieczni, Koziołki, Malmö 1979 and the 1932 match against Pasy',
   'Wygrane: {n}/{total}': 'Won: {n}/{total}',
   'Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów, wolej po dośrodkowaniu albo gol Kmiecika z Pucharu Europy 1979. Strzel gola jak wtedy.':
     'One move from a real Wisła match: a free kick in added time, a curler from 30 metres, a volley from a cross or Kmiecik’s goal from the 1979 European Cup. Score it like they did.',
@@ -519,6 +519,15 @@ export default {
     'Wisła v {club} from the first minute, with the same line-ups and kits as in this comeback.',
   'Wisła – {club}, cały mecz': 'Wisła v {club}, the whole match',
   'Puchar Europy 1979: Wisła – Malmö, cały mecz': 'European Cup 1979: Wisła v Malmö, the whole match',
+  // 1932 (comebackMode.js 'pasy32'): the whole league match on the park's timber ground
+  '12 czerwca 1932, I liga: Wisła – Pasy. Wtedy było 2:2': '12 June 1932, I liga: Wisła v Pasy. It ended 2:2 that day',
+  'Cały mecz I ligi, od pierwszej minuty': 'A whole I liga match, from the first minute',
+  'I liga, 7. kolejka. Wisła podejmuje Pasy na drewnianym stadionie w swoim parku. Kapitanem jest Henryk Reyman.': 'I liga, round 7. Wisła host Pasy at the timber ground in their park. Henryk Reyman is the captain.',
+  'Kapitan: Henryk Reyman': 'Captain: Henryk Reyman',
+  'Mecz ligowy z 1932 roku': 'A league match from 1932',
+  'I liga 1932': 'I liga 1932',
+  'Stadion Wisły, dzień': 'Stadion Wisły, afternoon',
+  'Wtedy {score}': 'That day {score}',
   'stara Reymonta, zmierzch': 'old Reymonta, dusk',
   'Podanie za wcześnie: piłkę przejęli rywale.': 'Pass too early: they picked it off.',
   'Podanie za późno: rywal odebrał piłkę.': 'Pass too late: their man took it off him.',

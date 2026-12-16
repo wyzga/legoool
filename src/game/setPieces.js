@@ -813,7 +813,7 @@ export function beginSetPiece(engine, oob) {
   const sp = {
     type: oob.type,
     // In 1979 neither the referee nor the clock should wait for a spray line.
-    noSpray: engine.retro === 1979,
+    noSpray: Boolean(engine.retro), // (1979, 1932: no vanishing spray yet)
     team: oob.team,
     takerId: taker ? taker.id : null,
     pos: { x: geo.ball.x, z: geo.ball.z }, // restart spot (where the ball will rest)

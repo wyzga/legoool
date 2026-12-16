@@ -240,6 +240,40 @@ const WISLA_1979 = Object.freeze([
   P79('kmiecik', 'Napastnicy', 10, 'Kazimierz', 'Kmiecik', { hairStyle: 'seventies_long', hairHex: '#5b3a21', browHex: '#4a2e19' }, { pac: 84, sho: 90, pas: 74, def: 50, gk: 60 }),
 ]);
 
+// Wisła 1932 (Pasy, 12 June 1932): the men of that afternoon by their own names (the club's history pages: the
+// I liga's 7th round, 2:2 at the Stadion Wisły), six of the eleven in the engine's slots: Koźmin in goal,
+// Szczepanik and Oleksik at the back, Kotlarczyk and Balcer (who scored that day), Reyman the captain up front.
+// main.js gives them the 1932 kit (clubs.js wislaRetroKit(gk, 1932): no numbers on the shirts yet).
+const P32 = (slug, pos, num, first, last, look, stats) =>
+  Object.freeze({
+    idx: 930 + Number(num),
+    pos,
+    num: String(num),
+    display: `${first[0]}. ${last}`,
+    firstName: first,
+    surname: last.toUpperCase(),
+    slug,
+    texKey: `w32_${slug}`,
+    skin: 'light_nougat',
+    skinHex: '#F2C89E',
+    browStyle: 'straight',
+    expr: 'confident_neutral',
+    beard: 'none',
+    ...look,
+    isGK: pos === 'Bramkarze',
+    stats: Object.freeze(stats),
+    ovr: Math.round((stats.pac + stats.sho + stats.pas + stats.def) / 4),
+    era: 1932,
+  });
+export const WISLA_1932 = Object.freeze([
+  P32('w32-kozmin', 'Bramkarze', 1, 'Maksymilian', 'Koźmin', { hairStyle: 'short_side_slick', hairHex: '#362216', browHex: '#2a190f' }, { pac: 58, sho: 48, pas: 60, def: 58, gk: 78 }),
+  P32('w32-szczepanik', 'Obrońcy', 2, 'Stanisław', 'Szczepanik', { hairStyle: 'high_part_swept', hairHex: '#4B3524', browHex: '#3a2819' }, { pac: 70, sho: 56, pas: 66, def: 80, gk: 60 }),
+  P32('w32-oleksik', 'Obrońcy', 3, 'Eugeniusz', 'Oleksik', { hairStyle: 'parted_wavy', hairHex: '#241710', browHex: '#1b110b', beard: 'mustache_thin', beardHex: '#1f140d' }, { pac: 68, sho: 54, pas: 64, def: 81, gk: 60 }),
+  P32('w32-kotlarczyk', 'Pomocnicy', 5, 'Józef', 'Kotlarczyk', { hairStyle: 'side_part_swept', hairHex: '#362216', browHex: '#2a190f' }, { pac: 74, sho: 68, pas: 82, def: 74, gk: 60 }),
+  P32('w32-balcer', 'Pomocnicy', 11, 'Mieczysław', 'Balcer', { hairStyle: 'short_side_slick', hairHex: '#664B34', browHex: '#4f3a28' }, { pac: 80, sho: 76, pas: 76, def: 62, gk: 60 }),
+  P32('w32-reyman', 'Napastnicy', 9, 'Henryk', 'Reyman', { hairStyle: 'side_part_swept', hairHex: '#241710', browHex: '#1b110b' }, { pac: 80, sho: 88, pas: 76, def: 52, gk: 60 }),
+]);
+
 /**
  * fkSide: +1 = the touchline further from the camera (top of the screen), −1 = nearer (bottom). Box spots
  * are given as depth d (metres out from their goal line) and n (metres across, + = the free kick's side).
@@ -447,7 +481,40 @@ export const COMEBACK_SCENARIOS = Object.freeze([
       keeper: [1.2, 1.6], // on his line: he comes out once the ball goes to the corner of his box
     }),
   }),
+  // 1932: no action to win, only the match itself - the derby of 12 June 1932 (I liga, 7th round, 17:30;
+  // that day 2:2), from the first minute on the timber ground of the club's park (scene/park1932.js). Open
+  // from the start (main.js startComebackMatch), not counted among the comebacks won.
+  Object.freeze({
+    id: 'pasy32',
+    kind: 'match',
+    clubId: 'pasy32', // "Pasy" (clubs.js HISTORIC_DATA: the names made up)
+    date: '1932-06-12',
+    dateLabel: '12.06.1932',
+    season: '1932',
+    competition: 'league',
+    round: 7,
+    kickoff: '17:30',
+    result: Object.freeze({ red: 2, blue: 2 }), // how it ended that day
+    minute: '0',
+    score: Object.freeze({ red: 0, blue: 0 }),
+    hero: 'w32-reyman',
+    squad: Object.freeze(WISLA_1932.map((p) => p.slug)),
+    redSquad: WISLA_1932,
+    era: 1932,
+    venue: 'park1932',
+    difficulty: 'normal',
+    weather: 'clear',
+    daytime: 'day', // a June afternoon
+  }),
 ]);
+
+/** A whole match only (no action to win): 1932. */
+export function isMatchOnly(sc) {
+  return sc?.kind === 'match';
+}
+
+/** The comebacks with an action to win (the picker's count, "another comeback"). */
+export const COMEBACK_ACTION_IDS = Object.freeze(COMEBACK_SCENARIOS.filter((s) => !isMatchOnly(s)).map((s) => s.id));
 
 /** The score a scenario starts from (the free kicks: 1:1). */
 export function comebackStartScore(sc) {
@@ -462,8 +529,9 @@ export function getComebackScenario(id) {
 
 /** The next scenario (the result card's "next" button): round the list. */
 export function otherComebackScenario(id) {
-  const i = COMEBACK_SCENARIOS.findIndex((s) => s.id === id);
-  return COMEBACK_SCENARIOS[(i + 1) % COMEBACK_SCENARIOS.length] || COMEBACK_SCENARIOS[0];
+  const list = COMEBACK_SCENARIOS.filter((s) => !isMatchOnly(s));
+  const i = list.findIndex((s) => s.id === id);
+  return list[(i + 1) % list.length] || list[0];
 }
 
 /** The Wisła six of a scenario from roster.json (slot order); null when a player is missing. */

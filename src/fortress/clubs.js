@@ -245,13 +245,36 @@ const HISTORIC_DATA = [
       ['Staffan', 'Tappér', 'f', 8], ['Bo', 'Larsen', 'l', 6], ['Tommy', 'Hansen', 'f', 9],
     ],
   },
+  // POWROTY NA REYMONTA 1932 (game/comebackMode.js 'pasy32'): the derby of 12 June 1932 on the timber ground
+  // of the club's park; the visitors as "Pasy", in their stripes (keepKit: Wisła's red with the star beside
+  // them, as in the photographs), the names made up. No shirt numbers yet (bare).
+  {
+    id: 'pasy32', name: 'Pasy', code: 'PAS', board: 'PASY', bulb: 'PASY', short: 'Pasy', strength: 3, keepKit: true, era: 1932,
+    ui: { color: '#b3263a', ink: '#ffd9de' },
+    crest: { shape: 'heater', field: 'stripes', colors: ['#FFFFFF', '#C8102E'], motif: 'tower', motifColor: '#2B2B2B', detail: '#2B2B2B', rim: '#2B2B2B' },
+    home: { jersey: '#F4F1E8', pattern: 'stripes', pattern2: '#C8102E', trim: '#F4F1E8', ink: '#2B2B2B', shorts: '#F4F1E8', shortsInk: '#2B2B2B', socks: '#2B2B2B', sockStripe: '#C8102E', boot: '#2A1E16', bootAccent: '#2A1E16', collar: 'crew', sponsor: '', retro: true, bare: true },
+    away: { jersey: '#F4F1E8', trim: '#C8102E', ink: '#2B2B2B', shorts: '#2B2B2B', socks: '#2B2B2B', sockStripe: '#F4F1E8', boot: '#2A1E16', collar: 'crew', sponsor: '', retro: true, bare: true },
+    gk: { jersey: '#97662D', trim: '#5A3A1A', ink: '#F4F1E8', shorts: '#2B2B2B', socks: '#2B2B2B', sockStripe: '#97662D', glove: '#E6E0D2', boot: '#2A1E16', retro: true, bare: true },
+    squad: [
+      ['Zenon', 'Wierzbicki', 'l', 1], ['Tadeusz', 'Gromek', 'l', 2], ['Władysław', 'Kunc', 'l', 3],
+      ['Edmund', 'Sitarz', 'l', 5], ['Bolesław', 'Marchewka', 'l', 8], ['Feliks', 'Zając', 'l', 9],
+    ],
+  },
 ];
 
 /**
  * Wisła's own kit of 1979 (comebackMode.js 'malmo'): red shirt, red shorts, white socks, no sponsor, no names,
  * only the number on the back and the white star on the chest (kitTextures.js retro: no crest -> the star).
  */
-export function wislaRetroKit(gk = false) {
+export function wislaRetroKit(gk = false, era = 1979) {
+  // 1932 (comebackMode.js 'pasy32'): the red shirt with the white star, white shorts, dark socks with a red
+  // turn-over, no numbers yet; the keeper in a navy sweater with the white star (as the makieta's)
+  if (era === 1932) {
+    if (gk) {
+      return normalizeKit({ jersey: '#1F2D4D', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#2B2B2B', socks: '#2B2B2B', sockStripe: '#1F2D4D', boot: '#2A1E16', glove: '#E6E0D2', collar: 'crew', sponsor: '', retro: true, bare: true }, 'wisla1932-gk', null);
+    }
+    return normalizeKit({ jersey: '#B5172D', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#F4F1E8', shortsInk: '#B5172D', socks: '#2B2B2B', sockStripe: '#B5172D', boot: '#2A1E16', bootAccent: '#2A1E16', collar: 'crew', sponsor: '', retro: true, bare: true }, 'wisla1932-home', null);
+  }
   if (gk) {
     return normalizeKit({ jersey: '#2A2C31', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#2A2C31', socks: '#2A2C31', sockStripe: '#FFFFFF', boot: '#17181B', glove: '#E6E0D2', collar: 'crew', sponsor: '', retro: true }, 'wisla1979-gk', null);
   }
@@ -286,6 +309,7 @@ function normalizeKit(raw, id, crestUrl, sponsorFallback) {
     sponsor: raw.sponsor || sponsorFallback || '',
     sponsorItalic: Boolean(raw.sponsorItalic),
     retro: Boolean(raw.retro), // kitTextures.js: a 1970s shirt (no maker marks, no names)
+    bare: Boolean(raw.bare), // kitTextures.js: a 1930s shirt (no number either)
     glove: raw.glove || '#1B2028',
     crestUrl,
   };
@@ -368,6 +392,8 @@ const HAIR_HEX = {
   deep_brown: ['#141212', '#121111', '#1B1310', '#181413'],
   very_deep_brown: ['#141212', '#121111', '#1B1310'],
 };
+const HAIR_1932 = ['short_side_slick', 'parted_wavy', 'side_part_swept', 'high_part_swept', 'short_crop'];
+const BEARDS_1932 = ['none', 'none', 'none', 'mustache_thin'];
 const BEARDS = ['none', 'none', 'none', 'none', 'stubble_very_light', 'stubble_light', 'mustache_stubble', 'short_beard', 'full_beard', 'goatee_mustache', 'thin_mustache_goatee', 'full_beard_thick', 'mustache_thin'];
 const EXPRS = ['confident_neutral', 'slight_smile', 'big_smile', 'warm_smirk', 'confident_neutral'];
 const BROWS = ['straight', 'thick', 'arched', 'normal', 'stern'];
@@ -419,6 +445,9 @@ function buildPlayer(club, clubIndex, row, slot, kit, gkKit) {
   let hairStyle = pick(r, dark ? HAIR_DARK : HAIR_LIGHT);
   if (hairStyle === 'curly_afro_blond' && !dark) hairStyle = 'curly_top_fade';
   if (hairStyle === 'fringe_messy_blond' && !/^#[9ABC]/.test(hairHex)) hairStyle = 'fringe_straight';
+  // 1932 (pasy32): the cuts and the moustaches of the day
+  const old = club.era === 1932;
+  if (old) hairStyle = pick(r, HAIR_1932);
   const level = 70 + club.strength * 3.2 + (slot === 5 && club.strength >= 4 ? 2 : 0);
   const stats = makeStats(role, level, r);
   const pos = POS[role];
@@ -437,7 +466,7 @@ function buildPlayer(club, clubIndex, row, slot, kit, gkKit) {
     hairStyle,
     hairHex,
     browHex: shade(hairHex, -0.18),
-    beard: pick(r, BEARDS),
+    beard: pick(r, old ? BEARDS_1932 : BEARDS),
     beardHex: shade(hairHex, -0.06),
     expr: pick(r, EXPRS),
     browStyle: pick(r, BROWS),
@@ -465,7 +494,7 @@ function buildClub(d, i) {
   for (const k of [home, away, gk]) k.accent = shade(d.ui.color, 0.18);
   // wislaKit: Wisła changes its own kit for this match (public/assets/tex/<kit>), so nothing clashes with red
   const wislaKit = d.wislaKit || null;
-  const clash = !wislaKit && kitClashes(home);
+  const clash = !wislaKit && !d.keepKit && kitClashes(home);
   const matchKit = clash ? away : home;
   const uiColor = d.ui.color;
   const club = {
@@ -486,6 +515,7 @@ function buildClub(d, i) {
     homeClashes: clash,
     matchKit,
     wislaKit,
+    era: d.era || null,
     ui: {
       color: uiColor,
       hover: shade(uiColor, 0.12),
