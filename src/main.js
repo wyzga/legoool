@@ -1654,6 +1654,21 @@ async function bootstrap() {
       comebackResultWait = 0;
     };
 
+    // 1979: a delicate old-TV look over the 3D view only (scanlines, the tube's dark edge, a faint flicker
+    // and a slow rolling band; comeback.css .crt-1979), under the HUD; off again when the comeback ends
+    const setRetroCrt = (on) => {
+      let el = canvasContainer?.querySelector('.crt-1979');
+      if (on && !el && canvasContainer) {
+        el = document.createElement('div');
+        el.className = 'crt-1979';
+        el.setAttribute('aria-hidden', 'true');
+        el.innerHTML = '<i class="crt-roll"></i>';
+        canvasContainer.appendChild(el);
+      }
+      if (!on) el?.remove();
+      document.body.classList.toggle('crt-on', Boolean(on));
+    };
+
     const startComeback = (id) => {
       const sc = getComebackScenario(id);
       if (!comeback || !sc) return;
@@ -1669,6 +1684,7 @@ async function bootstrap() {
       // 1979: no doping, no chants - the murmur of the old stands, and a roar on the goal (audio.js 'murmur')
       audio?.setCrowdMode?.(sc.era === 1979 ? 'murmur' : 'doping');
       audio?.startAmbient?.();
+      setRetroCrt(sc.era === 1979);
       stageComebackNight(sc);
       let redSquad = comebackRedSquad(roster, sc);
       // 1979: Wisła in the kit of the day (red / red / white, the number and the white star), the crest as a portrait
@@ -1724,6 +1740,7 @@ async function bootstrap() {
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       audio?.setCrowdMode?.('doping');
+      setRetroCrt(false);
       clearWeather();
       world.setVenue?.('stadium'); // (1979's old Reymonta)
       world.stadium?.setBulbMinute?.(null);
