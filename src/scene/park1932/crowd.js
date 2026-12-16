@@ -47,7 +47,7 @@ export function spectators(parent){
       const mat=new T.Matrix4().compose(offset,q?rot.clone().multiply(q):rot,vec(dx,dy,dz).multiplyScalar(scale));
       const key=bucket+shape;
       if(!batches.has(key))batches.set(key,[]);
-      batches.get(key).push([mat,c,x,y,z,scale,pose]);
+      batches.get(key).push([mat,c,x,y,z,scale,pose,a]);
     }
     const block=(...p)=>piece('block',...p),soft=(...p)=>piece('round',...p);
     function rod(c,A,B,w,d=w){
@@ -200,14 +200,50 @@ export function spectators(parent){
   }
   parent.userData.crowdQueue=groups.queue;
   parent.userData.crowdInside=groups.inside;
+  // THE CROWD ALIVE (the makieta's film.js, here always): every figure sways and bobs a little round its own feet
+  // (crowdPivot: its feet, its scale or -1 for an onlooker at the fence, who moves as a whole), out of step with
+  // the next; the queue shuffles on to the gate (crowdWalk: its heading; uQueueT: the film's clock, three places a
+  // cycle so the rows repeat); uCheer: up on their toes for the teams. crowd.userData.uniforms (scene/park1932.js).
+  const uniforms={uCrowdT:{value:0},uQueueT:{value:0},uCheer:{value:0}};
+  crowd.userData.uniforms=uniforms;
+  const alive=(material)=>{
+    material.onBeforeCompile=(shader)=>{
+      Object.assign(shader.uniforms,uniforms);
+      shader.vertexShader=['uniform float uCrowdT;','uniform float uQueueT;','uniform float uCheer;','attribute vec4 crowdPivot;','attribute vec2 crowdWalk;',''].join('\n')+
+        shader.vertexShader.replace('#include <project_vertex>',`
+          vec4 mvPosition=vec4(transformed,1.);
+          #ifdef USE_INSTANCING
+            mvPosition=instanceMatrix*mvPosition;
+          #endif
+          float phase=dot(crowdPivot.xz,vec2(4.21,3.55));
+          float level=clamp((mvPosition.y-crowdPivot.y)*.71,0.,1.);
+          level=mix(level,.39,step(crowdPivot.w,0.));
+          float pace=1.+.28*sin(phase*1.7);
+          mvPosition.x+=.075*level*sin(uCrowdT*2.7*pace+phase);
+          mvPosition.z+=.055*level*cos(uCrowdT*2.23*pace+phase);
+          mvPosition.y+=.06*level*max(0.,sin(uCrowdT*4.8*pace+phase*.91))*(1.+3.*uCheer);
+          float walking=step(.001,abs(crowdWalk.x)+abs(crowdWalk.y));
+          mvPosition.xz+=walking*crowdWalk*mod(uQueueT*.6,5.34);
+          mvPosition.y+=walking*.07*abs(sin(uQueueT*5.6+phase))*crowdPivot.w;
+          mvPosition=modelViewMatrix*mvPosition;
+          gl_Position=projectionMatrix*mvPosition;`);
+    };
+    material.customProgramCacheKey=()=>'park1932-crowd';
+    return material;
+  };
   for(const [key,parts] of batches){
     const [group,shape]=key.includes(':')?key.split(':'):['',key];
-    const mesh=new T.InstancedMesh(shapes[shape],new T.MeshStandardMaterial({roughness:.43}),parts.length);
-    if(parent.userData.film)mesh.geometry.setAttribute('crowdPivot',new T.InstancedBufferAttribute(new Float32Array(
+    const mesh=new T.InstancedMesh(shapes[shape].clone(),alive(new T.MeshStandardMaterial({roughness:.43})),parts.length);
+    mesh.geometry.setAttribute('crowdPivot',new T.InstancedBufferAttribute(new Float32Array(
       parts.flatMap(([, ,x,y,z,scale,pose])=>[x,y,z,pose==='peek'?-1:scale])
     ),4));
+    mesh.geometry.setAttribute('crowdWalk',new T.InstancedBufferAttribute(new Float32Array(
+      parts.flatMap(([, , , , , , pose,a])=>pose==='walk'?[Math.sin(a),Math.cos(a)]:[0,0])
+    ),2));
+    mesh.frustumCulled=false; // (the sway moves them past their bounds a little)
     parts.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new T.Color(c))});
     mesh.name='Kibice • '+shape;mesh.castShadow=mesh.receiveShadow=true;(group?groups[group]:crowd).add(mesh);
   }
+  for(const g of Object.values(shapes))g.dispose();
   crowd.userData.spectators=count;
 }

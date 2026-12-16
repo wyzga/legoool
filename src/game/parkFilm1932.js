@@ -264,6 +264,8 @@ export class ParkFilmStage1932 {
   /** Each frame of the film (t: its clock). */
   update(t, step) {
     const kick = t >= this.kick0;
+    this.park?.setQueueTime(t); // (the queue shuffles on to the gate)
+    this.park?.setCheer(t >= this.walk0 && !kick ? Math.min(1, (t - this.walk0) / 1.5) : 0); // (up for the teams)
     // the match's own figures (and its ball, referee) only from the kickoff shot; the gate shut then
     const world = this.world;
     if (this._matchShown !== kick) {
@@ -300,6 +302,7 @@ export class ParkFilmStage1932 {
     this.walkers = [];
     this.group.removeFromParent();
     this.park?.setMatchMode(true);
+    this.park?.setCheer(0);
     this.world.hideMatch = false;
     if (this.world.matchGroup) this.world.matchGroup.visible = !this.world.draftMode;
   }

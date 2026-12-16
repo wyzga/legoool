@@ -212,6 +212,7 @@ export function parkGier({low=false}={}){
   if(low)park.userData.low=true;
   park.name='Park Gier TS Wisła 1932';
   ground(park);field(park);grandstand(park);fence(park);garden(park);spectators(park);
+  park.userData.crowdUniforms=park.children.find(c=>c.userData.uniforms)?.userData.uniforms||null;
   park.userData.gateDoors=gateDoors(park);
   return park;
 }

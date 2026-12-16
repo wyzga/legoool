@@ -121,6 +121,19 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
   ok(src('ui/oldFilm.css').includes('body.film-on #canvas-container > canvas'), 'the picture faded and warm (the 3D view only, under the HUD)');
 }
 
+// ---- the crowd alive: sways, the queue shuffles on, up on their toes for the teams
+{
+  const cr = src('scene/park1932/crowd.js');
+  ok(cr.includes("'crowdWalk'") && cr.includes('mod(uQueueT*.6,5.34)') && cr.includes('uCheer'), 'the crowd sways, the queue walks to the gate, a cheer for the teams');
+  ok(src('scene/stadium.js').includes("if (this.venue === 'park1932') this.parkGround?.update();"), 'its clock runs every frame (real time)');
+  const fm = src('game/parkFilm1932.js');
+  ok(fm.includes('this.park?.setQueueTime(t)') && fm.includes('this.park?.setCheer(0)'), 'the film drives the queue and the cheer, and calms them at the end');
+  // the queue's cycle wraps (a jump back of 3 places) only after its own shot
+  const q = parkShotStart('queue');
+  const wrap = 5.34 / 0.6;
+  ok(wrap > q + PARK_FILM_1932.find((s) => s.id === 'queue').sec, `the queue's cycle wraps at ${wrap.toFixed(1)} s, after its shot`);
+}
+
 // ---- the film before the match
 {
   const ids = PARK_FILM_1932.map((s) => s.id);

@@ -42,6 +42,24 @@ export class Park1932 {
     });
   }
 
+  /** Each frame (stadium.update): the crowd's own clock (real time: it sways under a paused engine too). */
+  update() {
+    const u = this.group.userData.crowdUniforms;
+    if (u) u.uCrowdT.value = (performance.now() / 1000) % 3600;
+  }
+
+  /** The film's clock for the queue shuffling on to the gate (game/parkFilm1932.js). */
+  setQueueTime(t) {
+    const u = this.group.userData.crowdUniforms;
+    if (u) u.uQueueT.value = Math.max(0, t || 0);
+  }
+
+  /** The crowd's excitement 0..1 (the film: the teams coming out). */
+  setCheer(k) {
+    const u = this.group.userData.crowdUniforms;
+    if (u) u.uCheer.value = Math.min(1, Math.max(0, k || 0));
+  }
+
   /**
    * The match: the gate shut and the queue in (by the rail at the gate); off: the gate open and the queue going in
    * (the film before the match, game/parkFilm1932.js).
