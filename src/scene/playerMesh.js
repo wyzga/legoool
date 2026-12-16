@@ -13,7 +13,7 @@ import { getKitTextures } from '../fortress/kitTextures.js';
 import { attachKitDirt } from './kitDirtFx.js';
 import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
 import { diveArc, diveAirEnd } from '../game/gkSaves.js';
-import { SLIDE_LOOKS, SLIP_LOOKS, pickLook, saveLook } from './animLooks.js';
+import { SLIDE_LOOKS, SLIP_LOOKS, pickLook, saveLook, kickLook, kickRoll } from './animLooks.js';
 import { MAYHEM } from '../game/mayhem.js';
 import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContact.js';
 import { currentEra } from '../game/retroEra.js';
@@ -806,17 +806,68 @@ function hashStr(s) {
 // on the launch frame; everything after it plays at real speed. A kick the engine struck at once (no
 // wind-up: a volley on a dropping ball, a scripted strike tagged with a kind) starts at the contact key.
 // dur = total, fade = when the blend back to locomotion starts, contact = the boot meets the ball.
+// Looks: the engine's pass / shot / through ball / lob / clearance each come in several swings (animLooks.js
+// KICK_LOOKS, rolled per kick in _startKick); a look names the engine kind it is a look of in `base` (the
+// power scaling, the shot watch and the follow-through shaping go by the base).
+// The swing itself: the backswing folds the knee (the heel up behind), the thigh leads into the ball with the
+// knee still bent, the lower leg whips through at the contact and the leg is straight only after it; the
+// standing knee gives under the weight.
 const KICKS = {
+  // inside of the foot: the hips open on the backswing, the boot turned out, the body over the ball
   pass: {
     contact: 0.07,
     dur: 0.5,
     fade: 0.26,
     keys: [
-      K(0, { legR: 0.55, legL: -0.08, armL: -0.45, sprL: 0.45, armR: 0.3, sprR: -0.25, twist: 0.22, pitch: 0.05, head: -0.1 }),
-      K(0.07, { legR: -0.95, legL: 0.16, armL: 0.08, sprL: 0.6, armR: -0.45, sprR: -0.32, twist: -0.18, pitch: 0.1 }, 'in'),
-      K(0.17, { legR: -1.08, legL: 0.18, armL: 0.12, sprL: 0.55, armR: -0.5, sprR: -0.3, twist: -0.2, pitch: 0.08 }, 'out'),
-      K(0.3, { legR: -0.5, legL: 0.12, kneeL: 0.25, armL: 0.02, sprL: 0.38, armR: -0.3, sprR: -0.22, twist: -0.1, pitch: 0.06, nod: 0.08 }),
-      K(0.5, { legR: -0.12, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
+      K(0, { legR: 0.5, kneeR: 0.95, legZR: -0.12, legL: -0.1, kneeL: 0.28, hipYaw: -0.22, armL: -0.75, sprL: 0.55, armR: 0.55, sprR: -0.35, twist: 0.24, pitch: 0.1, nod: 0.22, head: -0.08 }),
+      K(0.07, { legR: -0.62, kneeR: 0.24, legZR: 0.14, footR: -0.12, legL: 0.14, kneeL: 0.4, hipYaw: 0.16, armL: 0.25, sprL: 0.68, armR: -0.6, sprR: -0.42, twist: -0.2, pitch: 0.14, nod: 0.3 }, 'in'),
+      K(0.17, { legR: -0.98, kneeR: 0.08, legZR: 0.24, footR: -0.1, legL: 0.18, kneeL: 0.3, hipYaw: 0.24, armL: 0.4, sprL: 0.66, armR: -0.75, sprR: -0.42, twist: -0.28, pitch: 0.1, lift: 0.04, nod: 0.18 }, 'out'),
+      K(0.3, { legR: -0.44, kneeR: 0.3, legZR: 0.1, legL: 0.1, kneeL: 0.3, hipYaw: 0.1, armL: 0.0, sprL: 0.38, armR: -0.28, sprR: -0.22, twist: -0.1, pitch: 0.06, nod: 0.08 }),
+      K(0.5, { legR: -0.1, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
+    ],
+  },
+  // a firm pass with the laces: the heel right up behind, toe down, the lower leg whips and the shoulders turn
+  passDrive: {
+    base: 'pass',
+    contact: 0.07,
+    dur: 0.52,
+    fade: 0.28,
+    keys: [
+      K(0, { legR: 0.7, kneeR: 1.35, legL: -0.12, kneeL: 0.3, armL: -0.95, sprL: 0.6, armR: 0.7, sprR: -0.4, twist: 0.36, pitch: 0.02, nod: 0.2 }),
+      K(0.07, { legR: -0.68, kneeR: 0.32, footR: 0.4, legL: 0.16, kneeL: 0.4, armL: 0.35, sprL: 0.65, armR: -0.8, sprR: -0.45, twist: -0.28, pitch: 0.2, nod: 0.28, lift: 0.03 }, 'in'),
+      K(0.16, { legR: -1.36, kneeR: 0.04, footR: 0.45, legL: 0.26, kneeL: 0.4, armL: 0.55, sprL: 0.66, armR: -0.95, sprR: -0.48, twist: -0.38, pitch: 0.2, lift: 0.12, nod: 0.15 }, 'out'),
+      K(0.32, { legR: -0.6, kneeR: 0.36, legL: 0.14, kneeL: 0.34, armL: 0.05, sprL: 0.4, armR: -0.35, sprR: -0.25, twist: -0.14, pitch: 0.1 }),
+      K(0.52, { legR: -0.1, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
+    ],
+  },
+  // the outside of the boot: the leg starts across the body and flicks away from it, toe turned in, the hips
+  // closed, the body leaning off the ball, the arms out for balance
+  passOutside: {
+    base: 'pass',
+    contact: 0.07,
+    dur: 0.5,
+    fade: 0.28,
+    keys: [
+      K(0, { legR: 0.45, kneeR: 1.0, legZR: 0.2, legL: -0.08, kneeL: 0.26, hipYaw: 0.18, twist: -0.14, armL: -0.35, sprL: 0.75, armR: 0.2, sprR: -0.6, pitch: 0.06, roll: -0.05, nod: 0.2 }),
+      K(0.07, { legR: -0.6, kneeR: 0.32, legZR: -0.08, footR: 0.3, legL: 0.12, kneeL: 0.36, hipYaw: -0.12, twist: 0.14, armL: -0.15, sprL: 0.95, armR: -0.2, sprR: -0.9, pitch: 0.08, roll: -0.13, nod: 0.25 }, 'in'),
+      K(0.16, { legR: -0.9, kneeR: 0.1, legZR: -0.46, footR: 0.35, legL: 0.14, kneeL: 0.32, hipYaw: -0.3, twist: 0.32, armL: -0.1, sprL: 1.05, armR: -0.3, sprR: -1.15, pitch: 0.04, roll: -0.22, lift: 0.03, head: -0.2 }, 'out'),
+      K(0.3, { legR: -0.4, kneeR: 0.3, legZR: -0.18, legL: 0.1, kneeL: 0.28, hipYaw: -0.1, twist: 0.1, sprL: 0.5, armR: -0.2, sprR: -0.55, roll: -0.07 }),
+      K(0.5, { legR: -0.1, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
+    ],
+  },
+  // in his stride: hardly a backswing, a quick jab off the knee, and the standing leg is already coming through
+  // for the next step: he never stops running
+  passStride: {
+    base: 'pass',
+    contact: 0.07,
+    dur: 0.46,
+    fade: 0.26,
+    keys: [
+      K(0, { legR: 0.35, kneeR: 0.85, legL: -0.3, kneeL: 0.15, armL: -0.7, sprL: 0.25, armR: 0.6, sprR: -0.2, twist: 0.18, pitch: 0.2, lean: 0.06, nod: 0.12 }),
+      K(0.07, { legR: -0.55, kneeR: 0.36, footR: 0.15, legL: 0.25, kneeL: 0.2, armL: 0.3, sprL: 0.3, armR: -0.6, sprR: -0.25, twist: -0.15, pitch: 0.22, lean: 0.08, lift: 0.03, nod: 0.18 }, 'in'),
+      K(0.15, { legR: -0.82, kneeR: 0.14, legL: 0.5, kneeL: 0.6, armL: 0.5, sprL: 0.3, armR: -0.8, sprR: -0.25, twist: -0.2, pitch: 0.2, lift: 0.08 }, 'out'),
+      K(0.28, { legR: -0.2, kneeR: 0.25, legL: 0.6, kneeL: 1.0, armL: 0.2, sprL: 0.25, armR: -0.4, sprR: -0.2, pitch: 0.16, lift: 0.02 }),
+      K(0.46, { legR: 0.1, legL: -0.1, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1, pitch: 0.08 }),
     ],
   },
   shot: {
@@ -824,12 +875,60 @@ const KICKS = {
     dur: 0.74,
     fade: 0.46,
     keys: [
-      K(0, { legR: 1.05, legL: -0.15, armL: -1.15, sprL: 0.75, armR: 0.75, sprR: -0.6, twist: 0.45, pitch: -0.12, lift: 0.03 }),
-      K(0.075, { legR: -1.6, legL: 0.3, armL: 0.6, sprL: 0.85, armR: -1.3, sprR: -0.75, twist: -0.42, pitch: 0.2, lift: 0.14 }, 'in'),
-      K(0.22, { legR: -1.4, legL: 0.38, armL: 0.55, sprL: 0.8, armR: -1.2, sprR: -0.7, twist: -0.38, pitch: 0.24, lift: 0.22 }, 'out'),
-      K(0.4, { legR: -0.25, legL: 0.45, kneeL: 0.5, armL: 0.15, sprL: 0.5, armR: -0.55, sprR: -0.45, twist: -0.15, pitch: 0.14, lift: 0.0 }),
+      K(0, { legR: 1.05, kneeR: 1.45, legL: -0.15, kneeL: 0.3, armL: -1.15, sprL: 0.75, armR: 0.75, sprR: -0.6, twist: 0.45, hipYaw: 0.1, pitch: -0.08, nod: 0.2, lift: 0.03 }),
+      K(0.075, { legR: -1.15, kneeR: 0.3, footR: 0.5, legL: 0.3, kneeL: 0.36, armL: 0.6, sprL: 0.85, armR: -1.3, sprR: -0.75, twist: -0.42, hipYaw: -0.14, pitch: 0.2, nod: 0.3, lift: 0.12 }, 'in'),
+      K(0.21, { legR: -1.62, kneeR: 0.02, footR: 0.5, legL: 0.38, kneeL: 0.5, armL: 0.55, sprL: 0.8, armR: -1.2, sprR: -0.7, twist: -0.4, pitch: 0.22, lift: 0.22, nod: 0.15 }, 'out'),
+      K(0.4, { legR: -0.3, kneeR: 0.3, legL: 0.45, kneeL: 0.6, armL: 0.15, sprL: 0.5, armR: -0.55, sprR: -0.45, twist: -0.15, pitch: 0.14, lift: 0.0 }),
       K(0.54, { legR: 0.3, legL: 0.1, kneeR: 0.55, kneeL: 0.3, armL: -0.05, sprL: 0.32, armR: -0.32, sprR: -0.28, twist: -0.05, pitch: 0.1 }),
       K(0.74, { legR: 0, legL: 0.05, armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.06 }),
+    ],
+  },
+  // side-on: the hips open and the boot out wide on the backswing, the body leaning away with the arms spread,
+  // the leg swept right across the body and the hips and shoulders turning through after the ball
+  shotSweep: {
+    base: 'shot',
+    contact: 0.075,
+    dur: 0.78,
+    fade: 0.5,
+    keys: [
+      K(0, { legR: 0.95, legZR: -0.3, kneeR: 1.35, legL: -0.12, kneeL: 0.32, hipYaw: -0.38, twist: 0.3, roll: -0.12, armL: -0.9, sprL: 1.1, armR: 0.5, sprR: -0.85, pitch: -0.04, nod: 0.2, lift: 0.02 }),
+      K(0.075, { legR: -1.05, legZR: 0.2, kneeR: 0.26, footR: 0.4, legL: 0.26, kneeL: 0.4, hipYaw: 0.25, twist: -0.2, roll: -0.3, armL: 0.2, sprL: 1.3, armR: -0.9, sprR: -1.05, pitch: 0.08, nod: 0.28, lift: 0.08 }, 'in'),
+      K(0.21, { legR: -1.5, legZR: 0.62, kneeR: 0.04, footR: 0.45, legL: 0.34, kneeL: 0.5, hipYaw: 0.55, twist: -0.3, roll: -0.36, armL: 0.35, sprL: 1.25, armR: -1.1, sprR: -1.0, pitch: 0.06, lift: 0.18, head: 0.15 }, 'out'),
+      K(0.4, { legR: -0.55, legZR: 0.2, kneeR: 0.35, legL: 0.3, kneeL: 0.6, hipYaw: 0.32, twist: 0.12, roll: -0.14, armL: 0.1, sprL: 0.8, armR: -0.5, sprR: -0.6, pitch: 0.1, lift: 0.02 }),
+      K(0.56, { legR: 0.15, legZR: 0.02, kneeR: 0.5, legL: 0.05, kneeL: 0.3, hipYaw: 0.15, twist: 0.05, sprL: 0.4, armR: -0.25, sprR: -0.3, pitch: 0.08 }),
+      K(0.78, { armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.04 }),
+    ],
+  },
+  // z czuba: almost no backswing, the thigh stays put and the knee cocks and snaps, the toe punches through and
+  // stops; compact arms, he stays on his feet and is ready again at once
+  shotSnap: {
+    base: 'shot',
+    contact: 0.07,
+    dur: 0.56,
+    fade: 0.32,
+    keys: [
+      K(0, { legR: 0.3, kneeR: 1.5, legL: -0.08, kneeL: 0.34, armL: -0.5, sprL: 0.5, armR: 0.4, sprR: -0.4, twist: 0.18, pitch: 0.1, nod: 0.25 }),
+      K(0.07, { legR: -0.72, kneeR: 0.36, footR: 0.1, legL: 0.14, kneeL: 0.42, armL: 0.15, sprL: 0.55, armR: -0.5, sprR: -0.45, twist: -0.16, pitch: 0.16, nod: 0.3 }, 'snap'),
+      K(0.15, { legR: -1.08, kneeR: 0.02, footR: -0.15, legL: 0.16, kneeL: 0.36, armL: 0.25, sprL: 0.6, armR: -0.6, sprR: -0.5, twist: -0.22, pitch: 0.1, lift: 0.05, nod: 0.15 }, 'out'),
+      K(0.3, { legR: -0.4, kneeR: 0.5, legL: 0.1, kneeL: 0.3, armL: 0.0, sprL: 0.4, armR: -0.3, sprR: -0.3, twist: -0.08, pitch: 0.08 }),
+      K(0.56, { armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.12, pitch: 0.04 }),
+    ],
+  },
+  // struck on the run: low over it, the strike takes him off the standing foot, he lands on the kicking boot
+  // and the momentum carries him two more steps, the arms pumping
+  shotStep: {
+    base: 'shot',
+    contact: 0.07,
+    dur: 0.76,
+    fade: 0.48,
+    keys: [
+      K(0, { legR: 1.0, kneeR: 1.4, legL: -0.35, kneeL: 0.22, armL: -1.1, sprL: 0.6, armR: 0.8, sprR: -0.5, twist: 0.4, pitch: 0.2, lean: 0.1, nod: 0.22, lift: 0.03 }),
+      K(0.07, { legR: -1.0, kneeR: 0.26, footR: 0.5, legL: 0.28, kneeL: 0.25, armL: 0.6, sprL: 0.75, armR: -1.1, sprR: -0.65, twist: -0.4, pitch: 0.26, lean: 0.14, nod: 0.3, lift: 0.08 }, 'in'),
+      K(0.18, { legR: -1.55, kneeR: 0.05, footR: 0.5, legL: 0.6, kneeL: 0.9, armL: 0.8, sprL: 0.8, armR: -1.25, sprR: -0.7, twist: -0.45, pitch: 0.16, lean: 0.06, lift: 0.26, nod: 0.18 }, 'out'),
+      K(0.32, { legR: -0.35, kneeR: 0.35, legL: 0.7, kneeL: 1.25, armL: 0.3, sprL: 0.5, armR: -0.6, sprR: -0.45, twist: -0.15, pitch: 0.22, lift: 0.06 }),
+      K(0.46, { legR: 0.45, kneeR: 0.3, legL: -0.55, kneeL: 0.5, armL: -0.6, sprL: 0.3, armR: 0.5, sprR: -0.3, twist: 0.12, pitch: 0.18, lift: 0.03 }),
+      K(0.6, { legR: -0.3, kneeR: 0.6, legL: 0.35, kneeL: 0.2, armL: 0.35, sprL: 0.25, armR: -0.4, sprR: -0.25, twist: -0.08, pitch: 0.12 }),
+      K(0.76, { armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.06 }),
     ],
   },
   // A plain shot struck flat out (kickPower >= SHOT_POWER_FROM): the big backswing, laces right through it and
@@ -847,6 +946,22 @@ const KICKS = {
       K(0.8, { armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.05 }),
     ],
   },
+  // młot: a huge wind-up, arched back with the arm thrown high, and the swing is so big it turns him round: the
+  // hips come right through, he lands side-on on the kicking foot
+  shotHammer: {
+    base: 'shotPower',
+    contact: 0.075,
+    dur: 0.86,
+    fade: 0.56,
+    keys: [
+      K(0, { legR: 1.4, kneeR: 1.5, legL: -0.22, kneeL: 0.34, armL: -1.6, sprL: 1.0, armR: 1.1, sprR: -0.8, twist: 0.65, hipYaw: 0.16, pitch: -0.16, nod: 0.1, lift: 0.03 }),
+      K(0.075, { legR: -1.5, kneeR: 0.08, footR: 0.5, legL: 0.3, kneeL: 0.34, armL: 0.8, sprL: 1.0, armR: -1.5, sprR: -0.9, twist: -0.55, hipYaw: -0.2, pitch: 0.22, lean: 0.1, nod: 0.3, lift: 0.14 }, 'in'),
+      K(0.2, { legR: -2.0, legZR: 0.3, footR: 0.5, legL: 0.5, kneeL: 0.9, armL: 1.0, sprL: 1.1, armR: -1.6, sprR: -1.0, twist: -0.75, hipYaw: 0.3, roll: -0.12, pitch: 0.1, lift: 0.36, nod: 0.15 }, 'out'),
+      K(0.36, { legR: -0.6, legZR: 0.35, kneeR: 0.4, legL: 0.6, kneeL: 1.1, hipYaw: 0.55, twist: -0.35, roll: -0.08, armL: 0.4, sprL: 0.8, armR: -0.8, sprR: -0.7, pitch: 0.24, lift: 0.1 }),
+      K(0.54, { legR: 0.1, kneeR: 0.4, legL: -0.25, kneeL: 0.4, hipYaw: 0.3, twist: -0.1, armL: -0.1, sprL: 0.45, armR: -0.3, sprR: -0.35, pitch: 0.16 }),
+      K(0.86, { armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.05 }),
+    ],
+  },
   // ...and a soft one (kickPower < SHOT_PLACED_UNDER): side-foot, the hips open on the backswing, the body over
   // the ball and the head down, the boot follows it a short way and he is set again at once
   shotPlaced: {
@@ -859,6 +974,36 @@ const KICKS = {
       K(0.18, { legR: -0.9, legZR: 0.3, kneeR: 0.15, footR: -0.08, legL: 0.16, kneeL: 0.45, hipYaw: 0.28, twist: 0.12, armL: -0.2, sprL: 0.7, armR: -0.4, sprR: -0.5, pitch: 0.14, lean: 0.1, nod: 0.35 }, 'out'),
       K(0.34, { legR: -0.35, legZR: 0.12, kneeR: 0.3, legL: 0.1, kneeL: 0.32, hipYaw: 0.12, armL: -0.1, sprL: 0.4, armR: -0.2, sprR: -0.3, pitch: 0.1, nod: 0.15 }),
       K(0.58, { armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.12, pitch: 0.04 }),
+    ],
+  },
+  // a pass into the corner: relaxed and upright, the hips open, a short follow-through, and the head is up
+  // watching it go before the boot is back down
+  shotRoll: {
+    base: 'shotPlaced',
+    contact: 0.07,
+    dur: 0.56,
+    fade: 0.32,
+    keys: [
+      K(0, { legR: 0.5, legZR: -0.26, kneeR: 0.8, legL: -0.06, kneeL: 0.22, hipYaw: -0.4, armL: -0.4, sprL: 0.7, armR: 0.2, sprR: -0.5, pitch: 0.04, nod: 0.25 }),
+      K(0.07, { legR: -0.6, legZR: 0.16, kneeR: 0.22, footR: -0.12, legL: 0.12, kneeL: 0.3, hipYaw: 0.14, twist: 0.06, armL: -0.25, sprL: 0.8, armR: -0.2, sprR: -0.6, pitch: 0.06, nod: 0.3 }, 'in'),
+      K(0.2, { legR: -0.95, legZR: 0.3, kneeR: 0.3, footR: -0.1, legL: 0.14, kneeL: 0.28, hipYaw: 0.26, twist: 0.14, armL: -0.3, sprL: 0.9, armR: -0.25, sprR: -0.7, pitch: 0.0, nod: -0.1, head: 0.12 }, 'out'),
+      K(0.36, { legR: -0.4, legZR: 0.14, kneeR: 0.4, legL: 0.08, kneeL: 0.24, hipYaw: 0.12, sprL: 0.5, armR: -0.15, sprR: -0.4, nod: -0.08 }),
+      K(0.56, { armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.12, pitch: 0.03 }),
+    ],
+  },
+  // a scooping dig: the knee leads, the toe goes under the ball and lifts it, and the knee finishes high with
+  // the arms low and wide (no big lean back)
+  lobScoop: {
+    base: 'lob',
+    contact: 0.08,
+    dur: 0.6,
+    fade: 0.36,
+    keys: [
+      K(0, { legR: 0.5, kneeR: 1.1, legL: -0.06, kneeL: 0.34, armL: -0.4, sprL: 0.75, armR: 0.25, sprR: -0.6, twist: 0.15, pitch: 0.1, nod: 0.3 }),
+      K(0.08, { legR: -0.7, kneeR: 0.5, footR: -0.4, legL: 0.1, kneeL: 0.44, armL: -0.7, sprL: 1.0, armR: -0.4, sprR: -0.9, twist: -0.1, pitch: -0.1, nod: 0.25 }, 'in'),
+      K(0.22, { legR: -1.25, kneeR: 1.0, footR: -0.45, legL: 0.12, kneeL: 0.3, armL: -1.0, sprL: 1.1, armR: -0.6, sprR: -1.0, twist: -0.12, pitch: -0.22, lift: 0.07, nod: -0.05 }, 'out'),
+      K(0.38, { legR: -0.6, kneeR: 0.7, legL: 0.08, kneeL: 0.3, armL: -0.5, sprL: 0.6, armR: -0.3, sprR: -0.5, pitch: -0.08 }),
+      K(0.6, { legR: -0.1, armL: -0.2, sprL: 0.15, armR: -0.15, sprR: -0.12 }),
     ],
   },
   lob: {
@@ -952,6 +1097,21 @@ const KICKS = {
       K(0.6, { legR: -0.12, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
     ],
   },
+  // clipped through with the inside of the foot: the body open to the pass, the boot wrapping round it a little,
+  // the shoulders following the ball
+  throughClip: {
+    base: 'through',
+    contact: 0.07,
+    dur: 0.56,
+    fade: 0.32,
+    keys: [
+      K(0, { legR: 0.62, kneeR: 1.05, legZR: -0.22, legL: -0.1, kneeL: 0.26, hipYaw: -0.3, twist: 0.05, armL: -0.55, sprL: 0.7, armR: 0.3, sprR: -0.5, pitch: 0.06, nod: 0.2 }),
+      K(0.07, { legR: -0.72, kneeR: 0.26, legZR: 0.18, footR: -0.05, legL: 0.16, kneeL: 0.38, hipYaw: 0.2, twist: 0.1, roll: -0.06, armL: -0.2, sprL: 0.95, armR: -0.35, sprR: -0.75, pitch: 0.1, nod: 0.26 }, 'in'),
+      K(0.19, { legR: -1.16, kneeR: 0.06, legZR: 0.46, legL: 0.2, kneeL: 0.34, hipYaw: 0.4, twist: 0.38, roll: -0.12, armL: -0.1, sprL: 1.05, armR: -0.5, sprR: -0.9, pitch: 0.04, lift: 0.08, head: 0.1 }, 'out'),
+      K(0.34, { legR: -0.6, kneeR: 0.3, legZR: 0.18, legL: 0.12, kneeL: 0.3, hipYaw: 0.16, twist: 0.08, sprL: 0.45, armR: -0.25, sprR: -0.35, pitch: 0.06 }),
+      K(0.56, { legR: -0.1, armL: -0.1, sprL: 0.12, armR: -0.12, sprR: -0.1 }),
+    ],
+  },
   // Placed curler (Shift / RB): inside of the foot. The hips open at the backswing (kicking hip back, boot
   // swung out), then the leg sweeps across the body and wraps round the ball; he leans away from it,
   // arms wide, shoulders turning after the ball
@@ -1039,6 +1199,22 @@ const KICKS = {
       K(0.44, { legR: -0.5, legL: 0.4, kneeL: 0.55, armL: 0.2, sprL: 0.6, armR: -0.6, sprR: -0.5, twist: -0.2, pitch: 0.1 }),
       K(0.6, { legR: 0.2, kneeR: 0.5, legL: 0.1, kneeL: 0.3, armL: -0.05, sprL: 0.3, armR: -0.3, sprR: -0.3, pitch: 0.08 }),
       K(0.82, { legL: 0.05, armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.04 }),
+    ],
+  },
+  // hooked away side-on: the boot out wide behind him, the body falling away from the ball, the leg hooks it
+  // across and up, the arms flung wide; he comes down turned after it
+  clearHook: {
+    base: 'clear',
+    contact: 0.08,
+    dur: 0.84,
+    fade: 0.54,
+    keys: [
+      K(0, { legR: 1.1, legZR: -0.35, kneeR: 1.3, legL: -0.15, kneeL: 0.3, hipYaw: -0.4, roll: -0.15, twist: 0.4, armL: -1.1, sprL: 1.2, armR: 0.6, sprR: -0.9, pitch: -0.1, lift: 0.04 }),
+      K(0.08, { legR: -1.3, legZR: 0.3, kneeR: 0.1, footR: 0.3, legL: 0.25, kneeL: 0.3, hipYaw: 0.3, roll: -0.42, twist: -0.3, armL: 0.3, sprL: 1.4, armR: -1.0, sprR: -1.1, pitch: -0.2, lift: 0.16 }, 'in'),
+      K(0.24, { legR: -1.9, legZR: 0.7, footR: 0.4, legL: 0.35, kneeL: 0.6, hipYaw: 0.55, roll: -0.52, twist: -0.5, armL: 0.4, sprL: 1.4, armR: -1.2, sprR: -1.1, pitch: -0.26, lift: 0.3 }, 'out'),
+      K(0.44, { legR: -0.6, legZR: 0.4, kneeR: 0.3, legL: 0.4, kneeL: 0.7, hipYaw: 0.4, roll: -0.2, twist: -0.2, armL: 0.1, sprL: 0.9, armR: -0.5, sprR: -0.6, pitch: 0.06, lift: 0.04 }),
+      K(0.62, { legR: 0.15, kneeR: 0.5, legL: 0.0, kneeL: 0.35, hipYaw: 0.15, sprL: 0.4, armR: -0.3, sprR: -0.3, pitch: 0.08 }),
+      K(0.84, { legL: 0.05, armL: -0.12, sprL: 0.12, armR: -0.15, sprR: -0.12, pitch: 0.04 }),
     ],
   },
   // Throw-in: both hands behind the head, arch back, whip forward and release over the head
@@ -3436,10 +3612,13 @@ export class LegoPlayerVisual {
     let tagged = state?.kickKind && KICKS[state.kickKind] ? state.kickKind : null;
     if (tagged === 'shot') tagged = this._shotVariant(Number(state.kickPower) || 0);
     if (tagged) {
-      const def = KICKS[tagged];
+      const look = this._kickLook(tagged, state, Number(state.kickPower) || 0);
+      const def = KICKS[look];
       const ci = Math.max(0, Number(state.kickContactIn) || 0);
       this._kick = {
-        kind: tagged,
+        kind: look,
+        base: tagged,
+        vary: this._kickVary(state),
         power: clamp01(Number(state.kickPower) || 0),
         mirror: !KICK_NO_MIRROR.has(tagged) && this.leftFooted,
         // winding: play [0, contact] over the engine's wind-up; struck already: start on the contact
@@ -3475,10 +3654,49 @@ export class LegoPlayerVisual {
     }
     // (a keeper's punt / throw is authored with its long wind-up: an untagged one starts on the release)
     const t0 = kind === 'punt' || kind === 'throw' ? KICKS[kind].contact : 0;
-    this._kick = { kind, power, t: t0, mirror: !KICK_NO_MIRROR.has(kind) && this.leftFooted, rate: 1, waiting: false, legacy: true };
+    const look = this._kickLook(kind, state, power);
+    this._kick = { kind: look, base: kind, vary: this._kickVary(state), power, t: t0, mirror: !KICK_NO_MIRROR.has(kind) && this.leftFooted, rate: 1, waiting: false, legacy: true };
     this._kickShape(this._kick, match);
     this._tackle = null;
     this._fidget = null;
+  }
+
+  /**
+   * The look of this kick (animLooks.js KICK_LOOKS): rolled from his own start and the engine's count of his
+   * kicks (state.kickSeq), so a replay and the other screen online show the same swing; the moment (his speed,
+   * the power) shifts the odds. Without the count (an old server, a scripted strike): his own counter.
+   */
+  _kickLook(kind, state, power) {
+    const seq = this._kickSeqOf(state);
+    const speed = Number.isFinite(state?.speed) ? state.speed : Math.hypot(state?.vel?.x || 0, state?.vel?.z || 0);
+    const look = kickLook(kind, kickRoll(this._kickSeed(), seq), { speed, power });
+    return KICKS[look] ? look : kind;
+  }
+
+  _kickSeed() {
+    if (this._kickSeedV == null) this._kickSeedV = hashStr(`kick:${this.id}:${this.playerData?.idx ?? this.playerData?.name ?? ''}`);
+    return this._kickSeedV;
+  }
+
+  _kickSeqOf(state) {
+    const seq = Number(state?.kickSeq);
+    if (Number.isFinite(seq) && seq > 0) return seq;
+    this._kickN = (this._kickN || 0) + 1;
+    return this._kickN;
+  }
+
+  /**
+   * No two swings quite alike: how wide the arms go, how hard the shoulders coil and a touch of lean, from the
+   * same roll as the look (so a replay repeats them too).
+   */
+  _kickVary(state) {
+    const seed = this._kickSeed();
+    const seq = Number(state?.kickSeq) > 0 ? Number(state.kickSeq) : this._kickN || 0;
+    return {
+      arm: 0.86 + 0.3 * kickRoll(seed * 3.7 + 0.11, seq + 7),
+      coil: 0.9 + 0.2 * kickRoll(seed * 5.3 + 0.29, seq + 13),
+      lean: (kickRoll(seed * 7.9 + 0.47, seq + 29) - 0.5) * 0.08,
+    };
   }
 
   /** A plain shot by its power: the laces drive, the side-foot placement, or the plain strike. */
@@ -3542,7 +3760,7 @@ export class LegoPlayerVisual {
       } else {
         tl.waiting = false;
         tl.t = Math.max(tl.t, def.contact);
-        if (KICK_SHOTS.has(tl.kind)) this._shotWatchT = 0;
+        if (KICK_SHOTS.has(tl.base || tl.kind)) this._shotWatchT = 0;
       }
     } else {
       tl.t += step;
@@ -3555,13 +3773,15 @@ export class LegoPlayerVisual {
     sampleKeys(act, def.keys, Math.min(def.dur, tl.t + T.KICK_LEAD));
     autoKnees(act);
     const p = tl.power;
-    if (KICK_DRIVEN.has(tl.kind)) {
+    const base = tl.base || tl.kind;
+    if (KICK_DRIVEN.has(base)) {
       act.legR *= 0.8 + 0.28 * p;
       act.lift *= 0.55 + 0.6 * p;
       act.twist *= 0.8 + 0.3 * p;
-    } else if (tl.kind === 'pass' || tl.kind === 'through') {
+    } else if (base === 'pass' || base === 'through') {
       act.legR *= 0.85 + 0.25 * p;
     }
+    this._varyKick(act, tl);
     if (tl.shape) this._shapeKick(act, tl, def);
     if (tl.mirror) mirrorPose(act);
     const w = 1 - smoothstep(def.fade, def.dur, tl.t);
@@ -3580,14 +3800,16 @@ export class LegoPlayerVisual {
     const act = this._anim.act;
     sampleKeys(act, def.keys, tl.t);
     autoKnees(act);
-    if (KICK_DRIVEN.has(tl.kind) || tl.kind === 'clear') {
-      const p = tl.kind === 'clear' ? 0.8 : tl.power;
+    const base = tl.base || tl.kind;
+    if (KICK_DRIVEN.has(base) || base === 'clear') {
+      const p = base === 'clear' ? 0.8 : tl.power;
       act.legR *= 0.8 + 0.28 * p;
       act.lift *= 0.55 + 0.6 * p;
       act.twist *= 0.8 + 0.3 * p;
-    } else if (tl.kind === 'pass') {
+    } else if (base === 'pass') {
       act.legR *= 0.85 + 0.25 * tl.power;
     }
+    if (tl === this._kick) this._varyKick(act, tl);
     if (tl.shape) this._shapeKick(act, tl, def);
     if (def.spin) {
       // a full turn (TACKLES slideSpin), back to 0 once it is round: no unwinding in the fade
@@ -3607,7 +3829,7 @@ export class LegoPlayerVisual {
    */
   _kickShape(tl, match) {
     tl.shaped = true;
-    if ((KICK_SHAPE_K[tl.kind] ?? 1) <= 0) return;
+    if ((KICK_SHAPE_K[tl.base || tl.kind] ?? 1) <= 0) return;
     const v = match?.ball?.vel;
     if (!v) return;
     const hs = Math.hypot(v.x || 0, v.z || 0);
@@ -3618,10 +3840,22 @@ export class LegoPlayerVisual {
     tl.shape = { across, hi: Math.max(0, up), lo: Math.max(0, -up) * smoothstep(8, 18, hs) };
   }
 
+  /** This kick's own measure (tl.vary, _kickVary): the arms, the coil of the shoulders, a touch of lean. */
+  _varyKick(act, tl) {
+    const v = tl.vary;
+    if (!v || KICK_NO_MIRROR.has(tl.base || tl.kind) || tl.kind === 'punt') return;
+    act.armL *= v.arm;
+    act.armR *= v.arm;
+    act.sprL *= v.arm;
+    act.sprR *= v.arm;
+    act.twist *= v.coil;
+    act.roll += v.lean;
+  }
+
   /** The follow-through after the contact bent toward the ball's flight (see KICK_SHAPE_K). */
   _shapeKick(act, tl, def) {
     const sh = tl.shape;
-    const k = (KICK_SHAPE_K[tl.kind] ?? 1) * smoothstep(def.contact, def.contact + 0.07, tl.t);
+    const k = (KICK_SHAPE_K[tl.base || tl.kind] ?? 1) * smoothstep(def.contact, def.contact + 0.07, tl.t);
     if (!(k > 0)) return;
     const { hi, lo } = sh;
     const ac = Math.max(0, sh.across);

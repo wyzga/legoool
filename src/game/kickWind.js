@@ -24,7 +24,8 @@
 //
 // Snapshot (players[]): kickKind ('pass' | 'through' | 'lob' | 'shot' | 'oneTimer' | 'runStrike' | 'finesse' | 'chip' | 'volley' |
 // 'clear' | 'throw' | 'roll' | 'punt' | 'throwin' | 'punch' | null), kickPower (0..1), kickContactIn (s until the
-// boot meets the ball, 0 once it has). The online server copies them (server/room.js), the replay records
+// boot meets the ball, 0 once it has), kickSeq (his kicks counted: the visual rolls the look of the kick from it,
+// scene/animLooks.js kickLook, so a replay and the other screen online show the very same swing). The online server copies them (server/room.js), the replay records
 // them (any primitive snapshot field).
 
 import { MATCH_TIMINGS } from './constants.js';
@@ -144,6 +145,9 @@ const clockNow = (engine) => (engine.clockSec || 0) + (engine.stoppageSec || 0);
 
 /** Tag the kick for the visual (kind / power). Called on the press and again on the launch. */
 export function setKickVisual(p, kind, power = 0.5) {
+  // a new kick: one more (the launch of a wound kick is the same kick: windKick holds the count for it)
+  if (p.kickSeqHeld) p.kickSeqHeld = false;
+  else p.kickSeq = ((p.kickSeq | 0) + 1) % 100000;
   p.kickKind = kind;
   p.kickPower = Math.max(0, Math.min(1, Number(power) || 0));
 }
@@ -187,6 +191,7 @@ export function windKick(engine, p, method, args, spec) {
   }
   p.passTurn = null;
   setKickVisual(p, spec.kind, spec.power);
+  p.kickSeqHeld = true; // (the launch tags it again: still this kick)
   p.kickTimer = spec.dur + MATCH_TIMINGS.KICK_ANIM_SEC;
   p.animState = 'kick';
   return true;
@@ -198,6 +203,7 @@ export function cancelKickWind(p) {
   if (!w) return;
   if (w.hands) p.handBall = null;
   p.kickWind = null;
+  p.kickSeqHeld = false;
   p.kickTimer = 0;
   p.kickKind = null;
   if (p.animState === 'kick') p.animState = p.speed < 0.5 ? 'idle' : 'run';
@@ -277,6 +283,7 @@ export function stepKickWinds(engine, dt) {
     args[args.length - 1] = { ...(args[args.length - 1] || {}), wound: true, woundKind: w.kind };
     if (w.deadBall) ball.pickupCooldown = 0;
     engine[w.method](...args);
+    p.kickSeqHeld = false; // (a launch that gave up before its tag: the next kick still counts)
     // what the caller wanted done once the ball is away (setPieces.js: the corner header duel)
     const after = args[args.length - 1]?.afterLaunch;
     if (typeof after === 'function') after();
@@ -296,5 +303,6 @@ export function kickWindSnapshot(p) {
     kickKind: live ? p.kickKind || null : null,
     kickPower: live ? Math.round((p.kickPower || 0) * 100) / 100 : 0,
     kickContactIn: p.kickWind ? Math.round(Math.max(0, p.kickWind.left) * 1000) / 1000 : 0,
+    kickSeq: p.kickSeq | 0,
   };
 }
