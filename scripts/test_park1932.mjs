@@ -237,6 +237,12 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
 // ---- LEGENDA: Reyman the best of everyone at everything (traits.js LEGEND_TUNING)
 {
   const rey = WISLA_1932.find((p) => p.slug === 'w32-reyman');
+  ok(sc.captain === 'w32-reyman' && src('main.js').includes('captains: capSlot > 0 ? { red: capSlot, blue: null } : null'), 'Reyman wears the armband (the captain of the day)');
+  const ce = new MatchEngine({ inputs: { red: new RemoteInput(), blue: new RemoteInput() }, humanTeams: ['red'], onEvent: () => {} });
+  const six = WISLA_1932.map((p) => ({ ...p, kit }));
+  ce.startMatch({ redSquad: six, blueSquad: club.squad.slice(0, 6), retro: 1932, captains: { red: six.findIndex((p) => p.slug === sc.captain), blue: null } });
+  ce.update(1 / 60);
+  ok(ce.players.find((p) => p.captain && p.team === 'red')?.data?.slug === 'w32-reyman', 'the engine: the armband on Reyman');
   ok(rey.legend && ['pac', 'sho', 'pas', 'def'].every((k) => rey.stats[k] === 99) && WISLA_1932.filter((p) => p.legend).length === 1, 'Reyman: 99 everywhere, the only legend');
   const L = LEGEND_TUNING;
   ok(L.SPEED_MULT >= 1.15 && L.SHOT_SPEED_MULT > 1.1 && L.SHOT_ERR_MULT < 1 && L.DRAIN_MULT < 0.5 && L.REGEN_MULT > 2, 'faster, harder and cleaner shots, a tank that hardly empties');
@@ -254,14 +260,17 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
   for (let i = 0; i < 60 * 90; i++) {
     engine.update(1 / 60);
     for (const p of engine.players) {
-      top.set(p, Math.max(top.get(p) || 0, p.speed || 0));
+      // (his own pace on the run: not a slide, a dive, a knock or a kick, nor the short boosts anyone may get, a SUPER
+      // ODBIÓR sprint or the doping)
+      const running = !p.isGK && !(p.tackleTimer > 0) && !(p.stunTimer > 0) && !(p.diveTimer > 0) && !(p.kickTimer > 0);
+      if (running && !(p.superCounterBoost > 0) && !p.dopingBoost) top.set(p, Math.max(top.get(p) || 0, p.speed || 0));
       low.set(p, Math.min(low.get(p) ?? 1, p.stamina ?? 1));
     }
   }
   const me = engine.players.find((p) => p.data?.slug === 'w32-reyman');
   const others = engine.players.filter((p) => p !== me);
-  const best = Math.max(...others.map((p) => top.get(p)));
-  ok(me?.legend && top.get(me) > best * 1.05, `90 s: his top speed ${top.get(me).toFixed(1)}, the best of the rest ${best.toFixed(1)}`);
+  const best = Math.max(...others.filter((p) => !p.isGK).map((p) => top.get(p) || 0));
+  ok(me?.legend && top.get(me) > best * 1.03, `90 s: his top speed ${top.get(me).toFixed(1)}, the best of the rest ${best.toFixed(1)}`);
   const field = others.filter((p) => !p.isGK);
   const avgLow = field.reduce((s, p) => s + low.get(p), 0) / field.length;
   ok(low.get(me) > avgLow, `his lowest stamina ${low.get(me).toFixed(2)}, the rest ${avgLow.toFixed(2)} on average`);

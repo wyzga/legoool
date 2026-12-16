@@ -499,6 +499,7 @@ const SCENARIOS = [
     minute: '0',
     score: Object.freeze({ red: 0, blue: 0 }),
     hero: 'w32-reyman',
+    captain: 'w32-reyman', // the armband (main.js startComebackMatch: captains)
     squad: Object.freeze(WISLA_1932.map((p) => p.slug)),
     redSquad: WISLA_1932,
     era: 1932,

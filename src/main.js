@@ -1758,17 +1758,20 @@ async function bootstrap() {
         audio?.setCrowdMode?.('murmur');
       }
       const menu = draftScreen?.getSettings?.() || {};
+      const redSquad = retro ? retroRedSquad(sc) : comebackRedSquad(roster, sc) || [];
+      // OPASKA KAPITANA: the captain of the day (1932: Henryk Reyman), else the usual pick (captain.js)
+      const capSlot = sc.captain ? redSquad.findIndex((p) => p?.slug === sc.captain) : -1;
       const config = {
         mode: 'friendly',
         retro: retro ? sc.era : null,
         comebackMatch: sc.id,
         versus: null,
-        redSquad: retro ? retroRedSquad(sc) : comebackRedSquad(roster, sc) || [],
+        redSquad,
         blueSquad: (club?.squad || []).slice(0, 6),
         difficulty: menu.difficulty || 'normal',
         halfDurationSec: menu.halfDurationSec || 120,
         shootout: false,
-        captains: null,
+        captains: capSlot > 0 ? { red: capSlot, blue: null } : null,
         weather: sc.weather || 'clear',
         daytime: sc.daytime || 'night',
       };
