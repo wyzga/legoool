@@ -490,8 +490,8 @@ export default {
   'Reymonta, dzień': 'Reymonta, day',
   // Malmö 1979 (the European Cup, 85'): down the left, two QTE passes, the feint past the keeper, Kmiecik's volley
   'Lewą flanką do woleja Kmiecika': 'Down the left to Kmiecik’s volley',
-  'Puchar Europy, ćwierćfinał. Nawałko podaje na lewe skrzydło do Kapki, a Kapko do Motycki, który wbiega w narożnik pola karnego. Wybiega do niego bramkarz: Motycka mija go zwodem i dośrodkowuje z lewej strony. Kazimierz Kmiecik uderza z powietrza. Środek bramki pilnuje obrońca na linii, więc trzeba w lewy dolny róg.':
-    'European Cup quarter-final. Nawałko plays it out to Kapko on the left wing, and Kapko finds Motycka running into the corner of the box. The keeper rushes out at him: Motycka sells him a feint, goes round him and crosses from the left. Kazimierz Kmiecik volleys it. A defender is back on the line in the middle, so it has to go into the bottom left corner.',
+  'Puchar Europy, ćwierćfinał. Nawałkowicz podaje na lewe skrzydło do Kapkowskiego, a Kapkowski do Motyczki, który wbiega w narożnik pola karnego. Wybiega do niego bramkarz: Motyczka mija go zwodem i dośrodkowuje z lewej strony. Kazimierz Kmiecik uderza z powietrza. Środek bramki pilnuje obrońca na linii, więc trzeba w lewy dolny róg.':
+    'European Cup quarter-final. Nawałkowicz plays it out to Kapkowski on the left wing, and Kapkowski finds Motyczka running into the corner of the box. The keeper rushes out at him: Motyczka sells him a feint, goes round him and crosses from the left. Kazimierz Kmiecik volleys it. A defender is back on the line in the middle, so it has to go into the bottom left corner.',
   'Kmiecika': 'Kmiecik',
   'wolej z powietrza': 'a volley',
   'Dwa podania, zwód i wolej': 'Two passes, a feint and a volley',

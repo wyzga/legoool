@@ -42,7 +42,7 @@ export function comebackInfo(id) {
     return {
       ...base,
       side: t('Lewą flanką do woleja Kmiecika'),
-      desc: t('Puchar Europy, ćwierćfinał. Nawałko podaje na lewe skrzydło do Kapki, a Kapko do Motycki, który wbiega w narożnik pola karnego. Wybiega do niego bramkarz: Motycka mija go zwodem i dośrodkowuje z lewej strony. Kazimierz Kmiecik uderza z powietrza. Środek bramki pilnuje obrońca na linii, więc trzeba w lewy dolny róg.'),
+      desc: t('Puchar Europy, ćwierćfinał. Nawałkowicz podaje na lewe skrzydło do Kapkowskiego, a Kapkowski do Motyczki, który wbiega w narożnik pola karnego. Wybiega do niego bramkarz: Motyczka mija go zwodem i dośrodkowuje z lewej strony. Kazimierz Kmiecik uderza z powietrza. Środek bramki pilnuje obrońca na linii, więc trzeba w lewy dolny róg.'),
       heroName: 'Kazimierz Kmiecik',
       heroGen: t('Kmiecika'),
       heroRole: t('wolej z powietrza'),

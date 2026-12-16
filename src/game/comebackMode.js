@@ -29,8 +29,8 @@
 //            dusk with the floodlights on (weather 'dusk', daytime 'day'), the 1979 kits (clubs.js wislaRetroKit:
 //            red / red / white, the number and the white star, no names). Open play (kind 'lob', shot 'volley'),
 //            all of it down the LEFT: two passes and a dribble, each a timing QTE (lob.chain: the pass key while
-//            the meter's marker is in the green window) - Nawałko out to Kapko on the left wing, Kapko on to
-//            Motycka's run into the corner of their box, their keeper rushes out at him and Motycka takes it round
+//            the meter's marker is in the green window) - Nawałkowicz out to Kapkowski on the left wing, Kapkowski on to
+//            Motyczka's run into the corner of their box, their keeper rushes out at him and Motyczka takes it round
 //            him (the feint: the same key) and crosses from the left - then Kazimierz Kmiecik's volley: their goal
 //            is empty but for a defender back on the line in the middle, so only low into the bottom LEFT corner
 //            with the ideal power scores, 2:1. A pass too early runs to one of theirs, too late and their man takes
@@ -100,7 +100,7 @@ export const CHAIN_TUNING = Object.freeze({
   SLOW: 0.55, // game speed while the carrier waits for the press
   CARRY_SPEED: 4.6, // the carrier's run with the ball
   FAIL_SEC: 1.1, // game s from a bad pass to the whistle
-  // the dribble step (kind 'dribble': Malmö's Motycka against their keeper rushing out)
+  // the dribble step (kind 'dribble': Malmö's Motyczka against their keeper rushing out)
   KEEPER_RUSH: 7, // their keeper off his line as the ball is played out to the corner of his box
   GAP_FAR: 4.2, // ...then closing the carrier down: this far off him when the meter opens...
   GAP_NEAR: 0.9, // ...this close at 0.9 of it (the green window: he is right on him)
@@ -225,11 +225,11 @@ const P79 = (slug, pos, num, first, last, look, stats) =>
     era: 1979,
   });
 const WISLA_1979 = Object.freeze([
-  P79('w79-gonat', 'Bramkarze', 1, 'Stanisław', 'Gonat', { hairStyle: 'parted_wavy', hairHex: '#4B3524', browHex: '#3a2819' }, { pac: 60, sho: 50, pas: 64, def: 60, gk: 80 }),
-  P79('w79-macalewicz', 'Obrońcy', 4, 'Henryk', 'Macalewicz', { hairStyle: 'short_side_slick', hairHex: '#362216', browHex: '#2a190f', beard: 'mustache_thin', beardHex: '#2e1c11' }, { pac: 72, sho: 58, pas: 70, def: 82, gk: 60 }),
-  P79('w79-motycka', 'Obrońcy', 2, 'Marek', 'Motycka', { hairStyle: 'seventies_long', hairHex: '#6A4E35', browHex: '#56402b' }, { pac: 82, sho: 62, pas: 76, def: 78, gk: 60 }),
-  P79('w79-nawalko', 'Pomocnicy', 6, 'Adam', 'Nawałko', { hairStyle: 'parted_wavy', hairHex: '#241710', browHex: '#1b110b' }, { pac: 78, sho: 74, pas: 84, def: 70, gk: 60 }),
-  P79('w79-kapko', 'Pomocnicy', 8, 'Zdzisław', 'Kapko', { hairStyle: 'slicked_back_long', hairHex: '#4B3524', browHex: '#3a2819', beard: 'mustache_thin', beardHex: '#3f2c1d' }, { pac: 80, sho: 72, pas: 82, def: 66, gk: 60 }),
+  P79('w79-gonat', 'Bramkarze', 1, 'Stanisław', 'Gonetowski', { hairStyle: 'parted_wavy', hairHex: '#4B3524', browHex: '#3a2819' }, { pac: 60, sho: 50, pas: 64, def: 60, gk: 80 }),
+  P79('w79-macalewicz', 'Obrońcy', 4, 'Henryk', 'Maculewiczowski', { hairStyle: 'short_side_slick', hairHex: '#362216', browHex: '#2a190f', beard: 'mustache_thin', beardHex: '#2e1c11' }, { pac: 72, sho: 58, pas: 70, def: 82, gk: 60 }),
+  P79('w79-motycka', 'Obrońcy', 2, 'Marek', 'Motyczka', { hairStyle: 'seventies_long', hairHex: '#6A4E35', browHex: '#56402b' }, { pac: 82, sho: 62, pas: 76, def: 78, gk: 60 }),
+  P79('w79-nawalko', 'Pomocnicy', 6, 'Adam', 'Nawałkowicz', { hairStyle: 'parted_wavy', hairHex: '#241710', browHex: '#1b110b' }, { pac: 78, sho: 74, pas: 84, def: 70, gk: 60 }),
+  P79('w79-kapko', 'Pomocnicy', 8, 'Zdzisław', 'Kapkowski', { hairStyle: 'slicked_back_long', hairHex: '#4B3524', browHex: '#3a2819', beard: 'mustache_thin', beardHex: '#3f2c1d' }, { pac: 80, sho: 72, pas: 82, def: 66, gk: 60 }),
   // Kazimierz Kmiecik as the LEGENDA has him (scene/legendLook.js LEGEND_LOOK, game/legendPaths.js LEGEND: 10)
   P79('kmiecik', 'Napastnicy', 10, 'Kazimierz', 'Kmiecik', { hairStyle: 'seventies_long', hairHex: '#5b3a21', browHex: '#4a2e19' }, { pac: 84, sho: 90, pas: 74, def: 50, gk: 60 }),
 ]);
@@ -400,7 +400,7 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     daytime: 'day',
     lob: Object.freeze({
       // down the left: by -> to (the receiver's spot 'at', his run's pace), the carrier's run; the last step is
-      // Motycka's feint past their keeper (kind 'dribble': rushTo = the keeper off his line, round = the way
+      // Motyczka's feint past their keeper (kind 'dribble': rushTo = the keeper off his line, round = the way
       // round him on the outside), then the cross (lob.cross) to Kmiecik
       chain: Object.freeze([
         Object.freeze({ by: 'w79-nawalko', carry: [26.8, 4.0], to: 'w79-kapko', at: [21.8, 13.6], run: 5.5, roll: 0.85 }),
@@ -408,7 +408,7 @@ export const COMEBACK_SCENARIOS = Object.freeze([
         Object.freeze({ by: 'w79-motycka', kind: 'dribble', carry: [9.4, 8.6], rushTo: [6.0, 5.6], round: Object.freeze([[9.0, 10.9], [6.4, 10.6]]), to: 'kmiecik' }),
       ]),
       preRun: [14.8, 0.6], // Kmiecik drifts here while the passes go...
-      heroRound: [12.0, 0.4], // ...and in towards the penalty spot as Motycka goes round the keeper
+      heroRound: [12.0, 0.4], // ...and in towards the penalty spot as Motyczka goes round the keeper
       cross: Object.freeze({ y: 1.05, curve: 2.5 }), // in the air to Kmiecik's volley height, curling away from goal
       keeperOut: true, // their keeper is down at the corner of his box: the goal is empty but for lob.liner
       liner: Object.freeze([0.6, -1.0]), // their centre-back back on the goal line, in the middle (the right half of it)
@@ -427,11 +427,11 @@ export const COMEBACK_SCENARIOS = Object.freeze([
       }),
       // where the men who have passed go next (the chain is done with them)
       support: Object.freeze({ 'w79-nawalko': [19.5, 5.5], 'w79-kapko': [13.5, 13.0], 'w79-motycka': [6.6, 11.2] }),
-      carry: [6.4, 10.6], // Motycka's cross from here (round the keeper)...
+      carry: [6.4, 10.6], // Motyczka's cross from here (round the keeper)...
       meet: [8.6, -0.4], // ...to Kmiecik's volley, just short of the penalty spot
       turnFrom: [8.8, 11.5], // side-on before the strike: facing the cross from the left
       // theirs, outfield in slot order: on the ball, the centre-back who drops on to the line, the other one
-      // (staying wide of the lanes), one on Kmiecik, the full-back on Kapko
+      // (staying wide of the lanes), one on Kmiecik, the full-back on Kapkowski
       blue: Object.freeze([[26.0, 4.2], [6.6, -1.2], [5.6, -5.8], [13.0, -3.4], [21.5, 11.0]]),
       blueRoles: Object.freeze(['marker', 'liner', 'hold', 'tracker', 'wide']),
       trackerAt: Object.freeze([2.4, -2.4]), // Kmiecik's marker a step behind him, on his right
@@ -1263,7 +1263,7 @@ export class ComebackMode {
       chain: L.chain ? { i: 0, sub: 'carry', t: 0, pm: 0, armed: false, prev: false, shown: false, grade: null, fail: null, failT: 0, thiefId: null, rollSec: 0, done: 0, leg: 0 } : null,
       // Malmö: their keeper out at the corner of his box (the dribble), a defender on the line (_lobLiner)
       keeperOut: Boolean(L.keeperOut),
-      keeperBeaten: false, // gone down at Motycka's feet: he stays down until the shot is settled
+      keeperBeaten: false, // gone down at Motyczka's feet: he stays down until the shot is settled
       linerId: e.players.find((p) => roles[p.id] === 'liner')?.id || null,
       cleared: false, // the man on the line cleared it
       heroId: hero?.id || null,
@@ -1644,8 +1644,8 @@ export class ComebackMode {
   }
 
   /**
-   * Malmö, the feint (the dribble step): their keeper has rushed out at Motycka. In time: he goes down at his
-   * feet and Motycka takes it round him on the outside (sub 'round', then the cross); too early: the ball is
+   * Malmö, the feint (the dribble step): their keeper has rushed out at Motyczka. In time: he goes down at his
+   * feet and Motyczka takes it round him on the outside (sub 'round', then the cross); too early: the ball is
    * pushed on too far and the keeper gathers it; too late: the keeper smothers it at his feet.
    */
   _chainDribble(grade, step, by) {
