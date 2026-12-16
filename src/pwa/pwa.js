@@ -1,7 +1,7 @@
 // Installable app (PWA), the page side: registers the service worker (src/pwa/sw.js, built to sw.js under
 // the base path, or as /sw.js on a domain that serves the game at its root), keeps the browser's install
 // prompt for the "Zainstaluj grę" button, tells the start screen when a new version waits and, in the
-// installed app (home-screen PWA or the Android app), downloads the offline pack. Imported early by
+// installed app (home-screen PWA, the Android or the iOS app), downloads the offline pack. Imported early by
 // main.js: `beforeinstallprompt` can fire before the game has loaded, and a prompt nobody listened for is gone.
 //
 // State for the UI (subscribe() calls back on every change):
@@ -51,12 +51,26 @@ export function isDesktopShell() {
   }
 }
 
+/**
+ * The iOS app (ios/: a WKWebView on gol.wislakrakow.com, App Store) adds "HWGiOS/<version>" to its user
+ * agent. It counts as the installed app: the offline pack (its domain is an App-Bound Domain, so the service
+ * worker runs there), no install button and no "add to the home screen" hint (mobileFullscreen.js).
+ */
+export function isIosShell() {
+  try {
+    return /\bHWGiOS\//.test(navigator.userAgent || '');
+  } catch {
+    return false;
+  }
+}
+
 export function isStandaloneApp() {
   // a browser tab put full screen by mobileFullscreen.js (Fullscreen API) matches display-mode: fullscreen
   // in Chrome too: that tab is not the installed app and keeps its install button
   const tabFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   return (
     isDesktopShell() ||
+    isIosShell() ||
     (mq('(display-mode: fullscreen)') && !tabFullscreen) ||
     mq('(display-mode: standalone)') ||
     mq('(display-mode: minimal-ui)') ||

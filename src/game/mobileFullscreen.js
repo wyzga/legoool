@@ -8,11 +8,14 @@
 // home screen (manifest.webmanifest + apple-mobile-web-app-capable give a chrome-less app from there).
 
 import { t } from '../i18n.js';
+import { isIosShell } from '../pwa/pwa.js';
 
 const isTouchDevice = () =>
   (navigator.maxTouchPoints || 0) > 0 && window.matchMedia?.('(pointer: coarse)').matches;
 
+// the iOS app (ios/) is full screen and landscape by itself, though its page reports display-mode: browser
 const isStandalone = () =>
+  isIosShell() ||
   window.matchMedia?.('(display-mode: fullscreen)').matches ||
   window.matchMedia?.('(display-mode: standalone)').matches ||
   window.navigator.standalone === true;

@@ -67,7 +67,7 @@ function pageInfo() {
           ? 'firefox'
           : /Chrome|CriOS/.test(ua)
             ? 'chrome'
-            : /Safari/.test(ua)
+            : /Safari|\bHWGiOS\//.test(ua) // the iOS app (ios/): WKWebView, no "Safari" in its user agent
               ? 'safari'
               : 'other';
   const lg = String(navigator.language || '')

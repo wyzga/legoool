@@ -1,0 +1,40 @@
+# The iOS app (ios/, see ios/README.md), built on a Mac at Codemagic (https://codemagic.io) and sent to
+# TestFlight. Started by hand in Codemagic ("Start new build"): the game itself reaches the app with every
+# push to main, a new app build is needed only when the shell in ios/ changes.
+#
+# In Codemagic once (Team settings / Integrations): the App Store Connect API key of the Club's account,
+# named as `app_store_connect` below. Code signing (the certificate and the App Store profile for
+# com.wislakrakow.gol) Codemagic fetches or creates through that key.
+workflows:
+  ios-testflight:
+    name: iOS → TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    integrations:
+      app_store_connect: HWG App Store Connect
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.wislakrakow.gol
+      vars:
+        # App Store Connect → the app → App Information → Apple ID (a number)
+        APP_STORE_APPLE_ID: "0000000000"
+      xcode: latest
+    scripts:
+      - name: Xcode project and icon
+        script: sh ios/prepare.sh
+      - name: Signing profiles
+        script: xcode-project use-profiles --project ios/HejWislaGol.xcodeproj
+      - name: Build number
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null) || LATEST=0
+          cd ios && agvtool new-version -all $((LATEST + 1))
+      - name: Build .ipa
+        script: xcode-project build-ipa --project ios/HejWislaGol.xcodeproj --scheme HejWislaGol
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

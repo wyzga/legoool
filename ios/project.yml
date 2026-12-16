@@ -1,0 +1,38 @@
+# The Xcode project of the iOS app, for XcodeGen (https://github.com/yonaskolb/XcodeGen): `sh ios/prepare.sh`
+# writes ios/HejWislaGol.xcodeproj (not in git) on a Mac or on Codemagic (codemagic.yaml). See ios/README.md.
+name: HejWislaGol
+options:
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"     # the version in the App Store: raise it for every new shell sent to review
+    CURRENT_PROJECT_VERSION: "1"   # the build number: Codemagic sets the next free one (agvtool)
+    VERSIONING_SYSTEM: apple-generic
+    SWIFT_VERSION: "5.0"
+targets:
+  HejWislaGol:
+    type: application
+    platform: iOS
+    sources:
+      - path: HejWislaGol
+    settings:
+      base:
+        PRODUCT_NAME: HejWislaGol
+        PRODUCT_BUNDLE_IDENTIFIER: com.wislakrakow.gol
+        INFOPLIST_FILE: HejWislaGol/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        SUPPORTS_MACCATALYST: NO
+schemes:
+  HejWislaGol:
+    build:
+      targets:
+        HejWislaGol: all
+    run:
+      config: Debug
+    archive:
+      config: Release
