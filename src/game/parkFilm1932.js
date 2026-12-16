@@ -181,8 +181,8 @@ export const PARK_FILM_1932 = Object.freeze([
     id: 'captains',
     sec: 5.2,
     dof: 0.5,
-    kicker: () => t('PRZED LOSOWANIEM'),
-    title: () => t('Kapitan Pasów kłania się Reymanowi'),
+    kicker: () => t('KAPITANOWIE I SĘDZIA'),
+    title: () => t('Losowanie przed meczem'),
     // close on the three at the centre spot, the grandstand behind: a slow push in through the bow
     pose: () => ({
       from: { p: [1.6, 1.75, -7.6], l: [0.75, 1.15, 0.4], fov: 30 },
