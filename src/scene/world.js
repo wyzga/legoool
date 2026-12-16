@@ -571,7 +571,7 @@ export class LegoNightWorld {
       // nothing in a replay or on the full-time films (clean TV picture)
       this.refSpray.update(matchState, step, {
         refereeOn: Boolean(matchState.referee) && Boolean(this.refereeVisual) && !this.noReferee && !this.hideReferee,
-        hidden: Boolean(this.hideDecor) || Number.isFinite(matchState.fullTimeT) || Boolean(this.noRefSpray), // (1979: none)
+        hidden: Boolean(this.hideDecor) || Number.isFinite(matchState.fullTimeT),
         snow: (this.weather?.snowCover || 0) > 0.03,
       });
       // slide streaks, wear and snow tracks (the live match only: a replay leaves nothing new)

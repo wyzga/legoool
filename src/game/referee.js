@@ -135,7 +135,6 @@ export class Referee {
       tp: 0, // teleport counter (kick-offs): the mesh snaps instead of sliding
     };
     this._tmp = { x: 0, z: 0 };
-    this.noSpray = false; // the 1979 match (main.js setRetroRules): no can of foam yet (kept over reset)
     this.reset();
   }
 
@@ -600,7 +599,7 @@ export class Referee {
    * signal is cut short, then the dot under the ball and the line in front of the wall, before any booking.
    */
   _planSpray(state) {
-    if (state.phase !== 'set_piece' || this.noSpray) {
+    if (state.phase !== 'set_piece') {
       this.sprayLine = null;
       return;
     }

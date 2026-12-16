@@ -490,7 +490,7 @@ export function comebackRivalSquad(scenario, blueSquad) {
 
 /** engine.startMatch options of a scenario (main.js and the sim): the squads come from comebackRedSquad / clubs.js. */
 export function comebackMatchOptions(scenario, redSquad, blueSquad) {
-  return { redSquad, blueSquad: comebackRivalSquad(scenario, blueSquad), difficulty: scenario?.difficulty || 'normal', halfDurationSec: T.HALF_SEC };
+  return { redSquad, blueSquad: comebackRivalSquad(scenario, blueSquad), difficulty: scenario?.difficulty || 'normal', halfDurationSec: T.HALF_SEC, retro: scenario?.era ?? null };
 }
 
 /** Ends for the comeback: red attacks the goal on the right of the match camera. */

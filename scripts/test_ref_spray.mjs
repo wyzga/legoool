@@ -7,6 +7,9 @@
 import * as THREE from 'three';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { Referee } from '../src/game/referee.js';
+import { attachReferee } from '../src/scene/refereeVisual.js';
+import { comebackMatchOptions, getComebackScenario } from '../src/game/comebackMode.js';
+import { getClub } from '../src/fortress/clubs.js';
 import { RefSpray, REF_SPRAY, sprayTiles } from '../src/scene/refSpray.js';
 import { freeKickSprayLine, freeKickWallLine, sprayLinePoint, SPRAY_LINE, SET_PIECE_TUNING } from '../src/game/setPieces.js';
 import { PITCH } from '../src/game/constants.js';
@@ -209,6 +212,42 @@ function run({ refereeOn = true, lowEnd = false, teleportRef = true, spot = { x:
   for (let i = 0; i < 60 * (REF_SPRAY.OLD_FADE + 0.5); i++) sp.update({ ...mk(16, 13), phase: 'playing', setPiece: null }, DT, {});
   ok(sp.sprays.length === 1, `the old foam gone within ${REF_SPRAY.OLD_FADE} s`);
   sp.dispose();
+}
+
+// Malmö, its rematch and a subsequent modern match on the same engine and referee.
+{
+  const ref = attachReferee({ world: {} });
+  const engine = new MatchEngine({ onEvent: ref.handleEvent });
+  const sc = getComebackScenario('malmo');
+  const hisses = [];
+  const spray = new RefSpray(new THREE.Group(), { onSpray: part => hisses.push(part) });
+  function checkKick(spot, kind, expectSpray, label) {
+    spray.clear();
+    hisses.length = 0;
+    for (let i = 0; i < 90; i++) engine.update(DT);
+    engine._setupSetPiece({ type: 'free_kick', team: 'blue', pos: spot, foul: { foulerId: 'red_2', victimId: 'blue_4' } });
+    ok(engine.setPiece.type === kind && (kind !== 'free_kick' || engine.setPiece.wall), label + ': correct restart and wall');
+    let gesture = false, waiting = false, foam = false;
+    for (let i = 0; i < 60 * 15 && engine.phase === 'set_piece'; i++) {
+      engine.update(DT);
+      const state = engine.getState();
+      ref.update(state, DT);
+      spray.update(state, DT, { refereeOn: true });
+      gesture ||= state.referee?.g === 'spray';
+      waiting ||= state.setPiece?.sh > 0;
+      foam ||= spray.visibleTileCount() > 0;
+    }
+    ok(engine.phase !== 'set_piece', label + ': kick taken');
+    ok(gesture === expectSpray && waiting === expectSpray && foam === expectSpray && Boolean(hisses.length) === expectSpray,
+      label + ': gesture, hold, foam, sound = ' + [gesture, waiting, foam, Boolean(hisses.length)].join(', '));
+  }
+  engine.startMatch(comebackMatchOptions(sc, sc.redSquad, getClub(sc.clubId).squad));
+  checkKick({ x: -13, z: -5 }, 'free_kick', false, '1979 direct');
+  engine.rematch();
+  checkKick({ x: -15, z: 17.5 }, 'free_kick_quick', false, '1979 rematch quick');
+  engine.startMatch();
+  checkKick({ x: -13, z: -5 }, 'free_kick', true, 'modern after 1979');
+  spray.dispose();
 }
 
 // ---- sprayLinePoint: back toward the ball

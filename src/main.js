@@ -1086,6 +1086,7 @@ async function bootstrap() {
         halfDurationSec: config.halfDurationSec,
         goldenGoal: Boolean(config.goldenGoal),
         shootout: Boolean(config.shootout),
+        retro: config.retro,
         halftimeSubs: !config.mayhem && !config.retro, // ZMIANY W PRZERWIE: the line-up board before the 2nd half (1979: no bench)
         captains: config.captains || null, // OPASKA KAPITANA: the draft's C (captain.js)
         mayhem: Boolean(config.mayhem), // ROZWAŁKA (game/mayhem.js)
@@ -1690,16 +1691,13 @@ async function bootstrap() {
     // kits of the day, the murmur of the stands and the old-TV picture, the bulbs following the match clock;
     // no PA, no tension frame, no half-time board (no bench), and none of SMOCZYCA, Kuba's legend or
     // Kmiecik's own LEGENDA (superShot.noLegends, smoczyca.disabled), no VAR (varCore.disabled) and no
-    // referee's foam at free kicks (referee.noSpray, world.noRefSpray); the super shots stay.
+    // referee's foam at free kicks (setPieces.js reads the match era); the super shots stay.
     // endRetroMatch() puts today's stadium and the friendly's rival back (leaveMatch and every other start).
     const setRetroRules = (on) => {
       retroMatch = Boolean(on);
       if (superShot) superShot.noLegends = retroMatch;
       if (smoczyca) smoczyca.disabled = retroMatch;
-      // no VAR and no referee's foam at free kicks in 1979
       if (varReview?.core) varReview.core.disabled = retroMatch;
-      if (referee) referee.noSpray = retroMatch;
-      if (world) world.noRefSpray = retroMatch;
     };
     const endRetroMatch = () => {
       comebackMatchFilm?.cancel();

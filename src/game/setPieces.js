@@ -479,7 +479,7 @@ export const SPRAY_LINE = Object.freeze({
  */
 export function freeKickSprayLine(state) {
   const sp = state?.setPiece;
-  if (!sp || state.phase !== 'set_piece') return null;
+  if (!sp || sp.noSpray || state.phase !== 'set_piece') return null;
   const S = SPRAY_LINE;
   if (sp.type === 'free_kick' && sp.shot?.restPos && Number.isFinite(sp.shot.goalX)) {
     const ball = { x: Number(sp.shot.restPos.x) || 0, z: Number(sp.shot.restPos.z) || 0 };
@@ -508,7 +508,7 @@ export function freeKickSprayLine(state) {
  * The line's moment is noted the first frame it exists (the same snapshot data the referee reads).
  */
 function sprayHoldLeft(engine, sp) {
-  if (sp.type !== 'free_kick' && sp.type !== 'free_kick_quick') return 0;
+  if (sp.noSpray || (sp.type !== 'free_kick' && sp.type !== 'free_kick_quick')) return 0;
   if (sp.sprayAt == null) {
     const state = {
       phase: 'set_piece',
@@ -812,6 +812,8 @@ export function beginSetPiece(engine, oob) {
 
   const sp = {
     type: oob.type,
+    // In 1979 neither the referee nor the clock should wait for a spray line.
+    noSpray: engine.retro === 1979,
     team: oob.team,
     takerId: taker ? taker.id : null,
     pos: { x: geo.ball.x, z: geo.ball.z }, // restart spot (where the ball will rest)
@@ -2757,6 +2759,7 @@ export function setPieceSnapshot(sp, engine = null) {
     ku: sp.keeperUp === 'on' ? 2 : sp.keeperUp === 'offer' ? 1 : 0, // Bramkarz w pole karne: 1 offered, 2 called (keeperUp.js)
   };
   // KLOCKOWA PIANKA: seconds the kick still waits for the referee's spray (referee.js fits his painting into it)
+  if (sp.noSpray) snap.noSpray = true;
   if (sp.sprayAt != null) snap.sh = Math.round(Math.max(0, T.SPRAY_HOLD_SEC - (sp.elapsed - sp.sprayAt)) * 100) / 100;
   if (sp.type === 'throw_in' || sp.type === 'corner') {
     // the taker's camera (setPieceHud): behind him, looking the way he plays it in
