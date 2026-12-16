@@ -247,10 +247,10 @@ export class ComebackHud {
       </div>
       <div class="cb-full" data-cb="full" role="dialog" aria-modal="true" aria-labelledby="cb-full-title" hidden>
         <div class="cb-card-full">
-          <span class="cb-res-tab">${t('Puchar Europy 1979')}</span>
+          <span class="cb-res-tab" data-cb="full-tab"></span>
           <h2 class="cb-full-title" id="cb-full-title">${t('Rozegraj cały mecz')}</h2>
-          <p class="cb-full-line">${t('Wisła – Malmö od pierwszej minuty, na starym stadionie przy Reymonta: stroje z 1979 roku, szum trybun i obraz starego telewizora.')}</p>
-          <p class="cb-full-no">${t('Bez Smoczycy, Kuby Błaszczykowskiego i specjalnych akcji Kmiecika.')}</p>
+          <p class="cb-full-line" data-cb="full-line"></p>
+          <p class="cb-full-no" data-cb="full-no"></p>
           <div class="cb-res-actions">
             <button type="button" class="modal-btn modal-btn-primary" data-cb-act="full">${icon('play')}<span>${t('Zagraj cały mecz')}</span><span class="cb-keys" data-cb="key-full"></span></button>
             <button type="button" class="modal-btn" data-cb-act="full-no">${icon('close')}<span>${t('Nie teraz')}</span><span class="cb-keys" data-cb="key-full-no"></span></button>
@@ -334,10 +334,19 @@ export class ComebackHud {
     }
   }
 
-  // ---- MECZ Z 1979: the offer over a won Malmö's result card (main.js startRetroMatch) ----------
+  // ---- CAŁY MECZ: the offer over a won comeback's result card (main.js startComebackMatch) -------
   _showFull() {
     this._fullTimer = 0;
     if (!this.resultsOpen) return;
+    const info = this._fullInfo;
+    const retro = info?.sc?.era === 1979;
+    const club = info?.club?.short || info?.clubName || '';
+    this.els['full-tab'].textContent = retro ? t('Puchar Europy 1979') : t('Cały mecz');
+    this.els['full-line'].textContent = retro
+      ? t('Wisła – Malmö od pierwszej minuty, na starym stadionie przy Reymonta: stroje z 1979 roku, szum trybun i obraz starego telewizora.')
+      : t('Wisła – {club} od pierwszej minuty, w tych samych składach i strojach co w tym powrocie.', { club });
+    this.els['full-no'].textContent = retro ? t('Bez Smoczycy, Kuby Błaszczykowskiego i specjalnych akcji Kmiecika.') : '';
+    this.els['full-no'].hidden = !retro;
     const pad = hasPad();
     const ps = this.isPlayStation;
     this.els['key-full'].innerHTML = pad ? padGlyph('a', ps) : keyCap('Enter');
@@ -822,9 +831,11 @@ export class ComebackHud {
     this.els['key-menu'].innerHTML = pad ? padGlyph('b', ps) : keyCap('Esc');
     this.els.results.hidden = false;
     requestAnimationFrame(() => this.root.querySelector('[data-cb-act="again"]')?.focus({ preventScroll: true }));
-    // won with a whole match behind it (Malmö 1979): the offer comes up over the card a moment later
+    // won: the whole match is offered over the card a moment later
     this._hideFull();
-    if (ok && info.sc.fullMatch && this.onFullMatch) this._fullTimer = setTimeout(() => this._showFull(), 1300);
+    // (every won comeback: its whole match, main.js startComebackMatch)
+    this._fullInfo = info;
+    if (ok && this.onFullMatch) this._fullTimer = setTimeout(() => this._showFull(), 1300);
   }
 
   /** Back to play (a restart): the result card and the chip go. */

@@ -157,7 +157,7 @@ export class Smoczyca {
     this.phase = 'idle'; // 'idle' | 'offer' | 'film' | 'hold'
     this.used = false;
     this.armed = false;
-    this.disabled = false; // the 1979 match (main.js startRetroMatch): no dragon
+    this.disabled = false; // the 1979 match (main.js startComebackMatch): no dragon
     this.t = 0;
     this.timeScale = 1; // the engine's
     this.worldScale = 1; // the minifigs' / effects' (0 while the window is open, slow motion round the header)

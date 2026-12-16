@@ -95,6 +95,7 @@ import { TrainingTargets } from './scene/trainingTargets.js';
 import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, otherComebackScenario, readComebackProgress, COMEBACK_IDS } from './game/comebackMode.js';
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
+import { ComebackChainCam } from './game/comebackChainCam.js';
 import { ComebackFilm } from './game/comebackFilm.js';
 import { CLUBS, getClub, wislaRetroKit } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
@@ -210,6 +211,7 @@ async function bootstrap() {
   let comeback = null;
   let comebackHud = null;
   let comebackShotCam = null; // Wieczni: the pitch-level camera on Jeremy's curler
+  let comebackChainCam = null; // Malmö 1979: the film camera on the whole action (passes, the hurdle, the volley)
   let comebackFilm = null; // Malmö 1979: the opening film before the card
   let comebackPendingResult = null; // the result card waits for the goal celebration
   let comebackResultWait = 0;
@@ -220,7 +222,8 @@ async function bootstrap() {
   let capoFan = null; // the capo with the megaphone up on his nest (scene/capo.js)
   let matchTracker = null; // MAPA STRZAŁÓW + the player of the match's title (ui/matchTracker.js), client only
   let closingTension = null; // KOŃCÓWKA NA STYKU: vignette, heartbeat, zoom, haptics (game/closingTension.js), presentation only
-  let retroMatch = false; // MECZ Z 1979 (startRetroMatch): the whole Wisła - Malmö match on the old Reymonta
+  let retroMatch = false; // MECZ Z 1979 (startComebackMatch): the whole Wisła - Malmö match on the old Reymonta
+  let comebackMatch = null; // CAŁY MECZ after a won comeback (startComebackMatch): its scenario id
   let syncTensionToggle = () => {};
   let rafId = 0;
   let appMode = 'menu'; // 'menu' (plansza startowa) | 'draft' | 'fortress' (Twierdza ladder / triumph) | 'intro' | 'match'
@@ -1629,6 +1632,7 @@ async function bootstrap() {
 
     const resetComebackFx = () => {
       comebackShotCam?.reset();
+      comebackChainCam?.reset();
       comebackFilm?.cancel();
       replay?.cancel();
       celebrations?.cancel();
@@ -1678,29 +1682,39 @@ async function bootstrap() {
       return (comebackRedSquad(roster, sc) || []).map((p) => ({ ...p, kit: wislaRetroKit(p.isGK), portraitRed: p.portraitRed || crest, portraitBlue: p.portraitBlue || crest, portraitGk: p.portraitGk || crest }));
     };
 
-    // MECZ Z 1979: after the Malmö comeback is won, its result card offers the whole match (comebackHud
-    // onFullMatch): Wisła 1979 v Malmö from the first minute on the old Reymonta at dusk, the kits of the
-    // day, the murmur of the stands and the old-TV picture, the bulbs following the match clock. The menu's
-    // level and half length; no intro film, no PA, no tension frame, no half-time board (no bench), and none
-    // of SMOCZYCA, Kuba's legend or Kmiecik's own LEGENDA (superShot.noLegends, smoczyca.disabled); the
-    // super shots stay. endRetroMatch() puts today's stadium back (leaveMatch and every other start).
+    // CAŁY MECZ: a won comeback's result card offers the whole match (comebackHud onFullMatch): Wisła (the
+    // comeback's six) v its club from the first minute, in the comeback's kits, weather and light, at the
+    // menu's level and half length, no intro film. MECZ Z 1979 (Malmö): on the old Reymonta at dusk in the
+    // kits of the day, the murmur of the stands and the old-TV picture, the bulbs following the match clock;
+    // no PA, no tension frame, no half-time board (no bench), and none of SMOCZYCA, Kuba's legend or
+    // Kmiecik's own LEGENDA (superShot.noLegends, smoczyca.disabled), no VAR (varCore.disabled) and no
+    // referee's foam at free kicks (referee.noSpray, world.noRefSpray); the super shots stay.
+    // endRetroMatch() puts today's stadium and the friendly's rival back (leaveMatch and every other start).
     const setRetroRules = (on) => {
       retroMatch = Boolean(on);
       if (superShot) superShot.noLegends = retroMatch;
       if (smoczyca) smoczyca.disabled = retroMatch;
+      // no VAR and no referee's foam at free kicks in 1979
+      if (varReview?.core) varReview.core.disabled = retroMatch;
+      if (referee) referee.noSpray = retroMatch;
+      if (world) world.noRefSpray = retroMatch;
     };
     const endRetroMatch = () => {
-      if (!retroMatch) return;
-      setRetroRules(false);
-      setRetroCrt(false);
-      audio?.setCrowdMode?.('doping');
-      world.setVenue?.('stadium');
-      world.stadium?.setBulbMinute?.(null);
+      if (!retroMatch && !comebackMatch) return;
+      comebackMatch = null;
+      if (retroMatch) {
+        setRetroRules(false);
+        setRetroCrt(false);
+        audio?.setCrowdMode?.('doping');
+        world.setVenue?.('stadium');
+        world.stadium?.setBulbMinute?.(null);
+      }
       clearOpponentClub();
     };
-    const startRetroMatch = () => {
-      const sc = getComebackScenario('malmo');
+    const startComebackMatch = () => {
+      const sc = comeback?.scenario ? getComebackScenario(comeback.scenario.id) : null;
       if (!sc || appMode !== 'comeback') return;
+      const retro = sc.era === 1979;
       // out of the comeback without the menu in between
       comeback?.stop();
       if (engine?.paused) engine.togglePause(false);
@@ -1709,17 +1723,21 @@ async function bootstrap() {
       matchHud.setComeback?.(null);
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
-      const club = stageComebackNight(sc); // Malmö's kits and crest, the dusk, the old ground
-      world.stadium?.setBulbMinute?.(null); // the bulbs follow the match clock
-      setRetroRules(true);
-      setRetroCrt(true);
-      audio?.setCrowdMode?.('murmur');
+      const club = stageComebackNight(sc); // the rival's kits and crest, the comeback's weather and light (1979: the old ground)
+      comebackMatch = sc.id;
+      if (retro) {
+        world.stadium?.setBulbMinute?.(null); // the bulbs follow the match clock
+        setRetroRules(true);
+        setRetroCrt(true);
+        audio?.setCrowdMode?.('murmur');
+      }
       const menu = draftScreen?.getSettings?.() || {};
       const config = {
         mode: 'friendly',
-        retro: 1979,
+        retro: retro ? 1979 : null,
+        comebackMatch: sc.id,
         versus: null,
-        redSquad: retroRedSquad(sc),
+        redSquad: retro ? retroRedSquad(sc) : comebackRedSquad(roster, sc) || [],
         blueSquad: (club?.squad || []).slice(0, 6),
         difficulty: menu.difficulty || 'normal',
         halfDurationSec: menu.halfDurationSec || 120,
@@ -1733,8 +1751,9 @@ async function bootstrap() {
       matchHud.setMatchContext(null);
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       beginMatch(config);
-      world._kickoffSmoke = 'done'; // (no smoke flares along today's stand)
-      matchHud?.showToast(t('Puchar Europy 1979: Wisła – Malmö, cały mecz'), 2800);
+      if (retro) world._kickoffSmoke = 'done'; // (no smoke flares along today's stand)
+      const name = club?.short || club?.name || '';
+      matchHud?.showToast(retro ? t('Puchar Europy 1979: Wisła – Malmö, cały mecz') : t('Wisła – {club}, cały mecz', { club: name }), 2800);
     };
 
     const startComeback = (id) => {
@@ -1918,7 +1937,8 @@ async function bootstrap() {
         leaveOnlineMatch({ toHub: true });
         return;
       }
-      if (retroMatch) {
+      if (retroMatch || comebackMatch) {
+        // (a comeback's whole match has no draft behind it: the start menu)
         leaveMatch();
         menuMusic?.start();
         showStartMenu({ animate: true });
@@ -2349,7 +2369,7 @@ async function bootstrap() {
       onOther: () => restartComeback(otherComebackScenario(comeback?.scenario?.id).id),
       onMenu: () => exitComeback(),
       onSkipIntro: () => comeback?.skipIntro(),
-      onFullMatch: () => startRetroMatch(),
+      onFullMatch: () => startComebackMatch(),
     });
     comeback = new ComebackMode({
       engine,
@@ -2363,6 +2383,7 @@ async function bootstrap() {
     });
     syncComebackMeta();
     comebackShotCam = new ComebackShotCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
+    comebackChainCam = new ComebackChainCam({ world, isBusy: () => Boolean(celebrations?.getStatus?.()?.active || replay?.active) });
     comebackFilm = new ComebackFilm({ world, hud: comebackHud });
     mayhemHud = new MayhemHud();
     mayhemFx = new MayhemFx(world, { getSfx: () => smoczyca?.sfx || superShot?.sfx || null });
@@ -3408,6 +3429,7 @@ async function bootstrap() {
         // (the lob's heel pass and strike run in slow motion: the minifigs with them)
         world.timeScale = (state.spQte?.slow ?? 1) * microHitStop.scale * comeback.viewScale;
         comebackShotCam?.update(comeback, engine.ball, fxDt); // Wieczni: the curler from a pitch-level camera
+        comebackChainCam?.update(comeback, engine, fxDt); // Malmö 1979: the action on a film camera
         comebackFilm?.update(comeback, engine); // Malmö 1979: the opening film (the card after it)
         world.frozen = paused;
         world.volleyRingLead = 0;

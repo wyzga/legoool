@@ -79,6 +79,7 @@ export class VarCore {
     this.engine = engine;
     this.hooks = hooks;
     this.chance = chance;
+    this.disabled = false; // the 1979 match (main.js setRetroRules): no VAR in those days
     this.phase = 'idle'; // 'idle' | 'armed' | 'check' | 'replay' | 'signal' | 'decision'
     this.t = 0;
     this.info = null; // { outcome, team (penalty for), foulTeam, foulerId, victimId, pos }
@@ -125,7 +126,7 @@ export class VarCore {
       this.cancel();
       return false;
     }
-    if (evt.type !== 'foul' || evt.restart !== 'penalty' || this.phase !== 'idle') return false;
+    if (evt.type !== 'foul' || evt.restart !== 'penalty' || this.phase !== 'idle' || this.disabled) return false;
     const e = this.engine;
     if (e.shootout && !e.shootout.done) return false;
     const forced = this.forced;

@@ -713,6 +713,7 @@ class ReplayHud {
     this.root.className = 'replay-layer';
     this.root.innerHTML = `
       <div class="replay-catch" data-replay-skip></div>
+      <span class="replay-retro-r" aria-hidden="true"><svg viewBox="0 0 5 7" width="40" height="56" shape-rendering="crispEdges" fill="currentColor"><rect x="0" y="0" width="1.02" height="1.02"/><rect x="1" y="0" width="1.02" height="1.02"/><rect x="2" y="0" width="1.02" height="1.02"/><rect x="3" y="0" width="1.02" height="1.02"/><rect x="0" y="1" width="1.02" height="1.02"/><rect x="4" y="1" width="1.02" height="1.02"/><rect x="0" y="2" width="1.02" height="1.02"/><rect x="4" y="2" width="1.02" height="1.02"/><rect x="0" y="3" width="1.02" height="1.02"/><rect x="1" y="3" width="1.02" height="1.02"/><rect x="2" y="3" width="1.02" height="1.02"/><rect x="3" y="3" width="1.02" height="1.02"/><rect x="0" y="4" width="1.02" height="1.02"/><rect x="2" y="4" width="1.02" height="1.02"/><rect x="0" y="5" width="1.02" height="1.02"/><rect x="3" y="5" width="1.02" height="1.02"/><rect x="0" y="6" width="1.02" height="1.02"/><rect x="4" y="6" width="1.02" height="1.02"/></svg></span>
       <div class="replay-bug" aria-live="polite">
         <span class="replay-bug-mark" aria-hidden="true"><i></i><i></i></span>
         <span class="replay-bug-text">${t('Powtórka')}</span>

@@ -35,7 +35,8 @@ export class ComebackShotCam {
   /** Each frame in the comeback branch (before world.syncState). dt: real seconds (0 when paused). */
   update(comeback, ball, dt) {
     const q = comeback?.lob;
-    const playing = Boolean(comeback?.active && comeback.state === 'play' && q);
+    // (Malmö's chain: comebackChainCam.js films the whole action, the strike too)
+    const playing = Boolean(comeback?.active && comeback.state === 'play' && q && !q.chain);
     if (!this.active) {
       if (!playing || !q.struck || q.plan?.kind === 'late' || this._seq === q || !q.strikeAt) return;
       this._start(q);

@@ -107,6 +107,12 @@ export const CHAIN_TUNING = Object.freeze({
   ROUND_SLOW: 0.75, // game speed while the carrier goes round the keeper
   ROUND_SPEED: 6.8,
   ROUND_MAX_SEC: 2.2, // game s: round him by then (the cross goes anyway)
+  // the hurdle: the keeper lunges into his path and he leaps over him (comebackChainCam.js orbits it)
+  LEAP_LUNGE: 1.4, // m ahead of him along his way round: where the keeper goes down
+  LEAP_AT: 0.04, // game s into the way round: the take-off
+  LEAP_SEC: 0.5, // game s in the air
+  LEAP_H: 1.25, // m at the top
+  LEAP_SLOW: 0.24, // game speed in the air
 });
 const CT = CHAIN_TUNING;
 
@@ -393,7 +399,6 @@ export const COMEBACK_SCENARIOS = Object.freeze([
     redSquad: WISLA_1979, // (no roster.json players in 1979)
     era: 1979,
     venue: 'reymonta1979', // the old stadium (scene/oldReymonta.js)
-    fullMatch: true, // won: the result card offers the whole match (main.js startRetroMatch)
     difficulty: 'normal',
     weather: 'dusk', // a March dusk under a low deck, the floodlights on
     film: true, // the opening film first (comebackFilm.js COMEBACK_FILMS.malmo): the bowl, the clock, the crowd, Kmiecik
@@ -411,6 +416,9 @@ export const COMEBACK_SCENARIOS = Object.freeze([
       heroRound: [12.0, 0.4], // ...and in towards the penalty spot as Motyczka goes round the keeper
       cross: Object.freeze({ y: 1.05, curve: 2.5 }), // in the air to Kmiecik's volley height, curling away from goal
       keeperOut: true, // their keeper is down at the corner of his box: the goal is empty but for lob.liner
+      // the volley's contact in deep slow motion (comebackChainCam.js: the close-up, then the cut to the goal)
+      flightSlow: 0.2,
+      flightSlowSec: 0.5,
       liner: Object.freeze([0.6, -1.0]), // their centre-back back on the goal line, in the middle (the right half of it)
       setupSec: 0,
       passSec: 0.85, // game s: the cross's flight
@@ -1332,10 +1340,14 @@ export class ComebackMode {
     const q = this.lob;
     // the game speed: slow while the heel pass rolls, all but still at his foot, a slow strike, then full
     let target = 1;
-    if (q.phase === 'chain') target = q.chain.fail ? 1 : q.chain.sub === 'carry' ? CT.SLOW : q.chain.sub === 'round' ? CT.ROUND_SLOW : 1;
+    if (q.phase === 'chain') {
+      const c = q.chain;
+      const air = c.sub === 'round' && c.leapK != null && c.leapK < 1;
+      target = c.fail ? 1 : c.sub === 'carry' ? CT.SLOW : air ? CT.LEAP_SLOW : c.sub === 'round' ? CT.ROUND_SLOW : 1;
+    }
     else if (q.phase === 'pass') target = q.slow;
     else if (q.phase === 'wait') target = LT.WAIT_SLOW;
-    else if (q.phase === 'flight' && q.flightReal < LT.FLIGHT_SLOW_SEC) target = LT.FLIGHT_SLOW;
+    else if (q.phase === 'flight' && q.flightReal < (this.scenario.lob.flightSlowSec ?? LT.FLIGHT_SLOW_SEC)) target = this.scenario.lob.flightSlow ?? LT.FLIGHT_SLOW;
     if (!(dt > 0)) return; // paused: nothing moves, nothing is read (Esc would let go of the shoot key)
     q.scale += (target - q.scale) * Math.min(1, dt * LT.EASE);
     if (Math.abs(q.scale - target) < 0.004) q.scale = target;
@@ -1639,6 +1651,7 @@ export class ComebackMode {
       q.foot = { x: M.x - q.runDir.x * 0.7, z: M.z - q.runDir.z * 0.7 };
     }
     q.chain.done = 1;
+    if (by) by.pos.y = 0; // (landed)
     this.hud?.hidePass?.(true);
     this._lobHeel(by, hero);
   }
@@ -1658,8 +1671,14 @@ export class ComebackMode {
       c.sub = 'round';
       c.t = 0;
       c.leg = 0;
+      c.leapK = 0;
       if (gk) {
-        this._keeperSmother(gk, { x: by.pos.x, z: by.pos.z }, 7);
+        // he goes down into Motyczka's path round him: the hurdle goes over him
+        const r0 = this._lobAt(step.round[0][0], step.round[0][1]);
+        const dx = r0.x - by.pos.x;
+        const dz = r0.z - by.pos.z;
+        const l = Math.hypot(dx, dz) || 1;
+        this._keeperSmother(gk, { x: by.pos.x + (dx / l) * CT.LEAP_LUNGE, z: by.pos.z + (dz / l) * CT.LEAP_LUNGE }, 7);
         q.keeperBeaten = true;
       }
       return;
@@ -1810,12 +1829,17 @@ export class ComebackMode {
         this._moveTo(by, to.x, to.z, CT.CARRY_SPEED, dt);
       }
     } else if (c.sub === 'round') {
-      // round the keeper on the outside, then the cross
+      // round the keeper on the outside (over him: the hurdle), then the cross
       if (by) {
         by.stealImmuneTimer = 99;
         const pts = step.round;
         const at = this._lobAt(pts[c.leg][0], pts[c.leg][1]);
         this._moveTo(by, at.x, at.z, CT.ROUND_SPEED, dt);
+        if (c.leapK != null) {
+          const k = (c.t - CT.LEAP_AT) / CT.LEAP_SEC;
+          c.leapK = Math.max(0, k);
+          by.pos.y = k > 0 && k < 1 ? CT.LEAP_H * 4 * k * (1 - k) : 0;
+        }
         const there = Math.hypot(at.x - by.pos.x, at.z - by.pos.z) < 0.2;
         if (there && c.leg < pts.length - 1) c.leg += 1;
         else if (there || c.t >= CT.ROUND_MAX_SEC) {

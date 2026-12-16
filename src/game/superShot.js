@@ -257,7 +257,7 @@ export class SuperShot {
     this.stars = this.debugFill ? T.STARS : 0;
     this.superCount = 0; // super shots fired this match (the LEGEND.AT-th one: game/legendPaths.js)
     this.legend = false;
-    // the 1979 match (main.js startRetroMatch): no LEGENDA (Kmiecik's own actions, the dragon) and no Kuba;
+    // the 1979 match (main.js startComebackMatch): no LEGENDA (Kmiecik's own actions, the dragon) and no Kuba;
     // the super shots stay. Kept over resetMatch: main.js sets it per match.
     this.noLegends = false;
     this._dragonOn = false; // the LEGENDA's dragon cutaway is running (scene/legendDragon.js)

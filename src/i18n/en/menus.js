@@ -502,6 +502,10 @@ export default {
     'Wisła v Malmö from the first minute, at the old ground on Reymonta: the 1979 kits, the murmur of the stands and an old-TV picture.',
   'Bez Smoczycy, Kuby Błaszczykowskiego i specjalnych akcji Kmiecika.': 'No Dragon, no Kuba Błaszczykowski and no Kmiecik special moves.',
   'Zagraj cały mecz': 'Play the whole match',
+  'Cały mecz': 'The whole match',
+  'Wisła – {club} od pierwszej minuty, w tych samych składach i strojach co w tym powrocie.':
+    'Wisła v {club} from the first minute, with the same line-ups and kits as in this comeback.',
+  'Wisła – {club}, cały mecz': 'Wisła v {club}, the whole match',
   'Puchar Europy 1979: Wisła – Malmö, cały mecz': 'European Cup 1979: Wisła v Malmö, the whole match',
   'stara Reymonta, zmierzch': 'old Reymonta, dusk',
   'Podanie za wcześnie: piłkę przejęli rywale.': 'Pass too early: they picked it off.',
