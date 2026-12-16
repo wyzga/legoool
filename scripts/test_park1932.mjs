@@ -104,6 +104,23 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
   ok(g[0] < -40 && g[2] > 34, `the gate in the game: behind the stand's end (x ${g[0].toFixed(1)}, z ${g[2].toFixed(1)})`);
 }
 
+// ---- the goals of the day: timber
+{
+  const st = src('scene/stadium.js');
+  ok(st.includes("g.setWooden(this.venue === 'park1932')") && st.includes('function buildWoodenGoalFrame(side)'), 'timber goals in 1932 (square posts, iron brackets), the white frame of today elsewhere');
+  ok(st.includes('for (const m of this.frame || []) m.visible = !on;'), 'the white frame hidden, the nets kept');
+}
+
+// ---- the old film reel over the 1932 match (ui/oldFilm.js)
+{
+  const mn = src('main.js');
+  const of = src('ui/oldFilm.js');
+  ok(mn.includes('setOldFilm(sc.era === 1932)') && mn.split('setOldFilm(false)').length - 1 >= 3, 'the reel on for 1932 only, off when the match ends');
+  ok(['scratches', 'hairs', 'this.burn', 'this.cue', 'dustPerFrame'].every((k) => of.includes(k)), 'flicker, scratches, dust, hairs, a cue mark, a film burn');
+  ok(of.includes("audio.bus?.('sfx')") && of.includes('src.loop = true'), "the projector's crackle on the Efekty slider");
+  ok(src('ui/oldFilm.css').includes('body.film-on #canvas-container > canvas'), 'the picture faded and warm (the 3D view only, under the HUD)');
+}
+
 // ---- the film before the match
 {
   const ids = PARK_FILM_1932.map((s) => s.id);

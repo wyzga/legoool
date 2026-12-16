@@ -276,6 +276,58 @@ function createNetTexture() {
   return tex;
 }
 
+// PARK GIER 1932 (venue 'park1932'): a goal of its day - square timber posts and crossbar, iron brackets at the
+// corners, thin wooden poles holding the net behind; built on the first use (AnimatedGoal.setWooden)
+const WOOD_GOAL = Object.freeze({ post: 0.2, pole: 0.085, wood: 0x9c6b3d, pole_wood: 0x7a522e, iron: 0x34312e });
+function buildWoodenGoalFrame(side) {
+  const gx = side * HALF_X;
+  const bx = side * (HALF_X + GOAL_DEPTH);
+  const W = WOOD_GOAL;
+  const parts = { wood: [], pole: [], iron: [] };
+  const box = (list, w, h, d, x, y, z) => list.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z));
+  const beam = (list, a, b, s) => {
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const g = new THREE.BoxGeometry(s, dir.length(), s);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    g.applyQuaternion(q).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    list.push(g);
+  };
+  const p = W.post;
+  // the posts (to the crossbar's top) and the crossbar across them
+  for (const z of [-GOAL_HALF_W, GOAL_HALF_W]) box(parts.wood, p, GOAL_H + p / 2, p, gx, (GOAL_H + p / 2) / 2, z);
+  box(parts.wood, p, p, GOAL_HALF_W * 2 + p, gx, GOAL_H, 0);
+  // iron brackets at the top corners, a band near the foot of each post
+  for (const z of [-GOAL_HALF_W, GOAL_HALF_W]) {
+    box(parts.iron, p + 0.03, 0.07, p * 2.2, gx, GOAL_H - p * 0.2, z - Math.sign(z) * p * 0.55);
+    box(parts.iron, p + 0.03, 0.05, p + 0.03, gx, 0.32, z);
+  }
+  // the net's poles behind, as today's frame (so the nets hang the same)
+  const v = (x, y, z) => new THREE.Vector3(x, y, z);
+  for (const z of [-GOAL_HALF_W, GOAL_HALF_W]) {
+    beam(parts.pole, v(gx, GOAL_H, z), v(bx, GOAL_H * 0.92, z), W.pole);
+    beam(parts.pole, v(bx, GOAL_H * 0.92, z), v(bx, 0.04, z), W.pole);
+    beam(parts.pole, v(gx, 0.05, z), v(bx, 0.05, z), W.pole);
+  }
+  beam(parts.pole, v(bx, GOAL_H * 0.92, -GOAL_HALF_W), v(bx, GOAL_H * 0.92, GOAL_HALF_W), W.pole);
+  beam(parts.pole, v(bx, 0.05, -GOAL_HALF_W), v(bx, 0.05, GOAL_HALF_W), W.pole);
+  const group = new THREE.Group();
+  group.name = 'Goal_Wooden_1932';
+  const mats = {
+    wood: new THREE.MeshStandardMaterial({ color: W.wood, roughness: 0.82, metalness: 0 }),
+    pole: new THREE.MeshStandardMaterial({ color: W.pole_wood, roughness: 0.88, metalness: 0 }),
+    iron: new THREE.MeshStandardMaterial({ color: W.iron, roughness: 0.55, metalness: 0.45 }),
+  };
+  for (const k of Object.keys(parts)) {
+    const geo = mergeGeometries(parts[k], false);
+    parts[k].forEach((g) => g.dispose());
+    const mesh = new THREE.Mesh(geo, mats[k]);
+    mesh.castShadow = k === 'wood';
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}
+
 class AnimatedGoal {
   /** Bake the static frame meshes built so far into one mesh per material (+ shadow flag). */
   _mergeFrame() {
@@ -306,6 +358,16 @@ class AnimatedGoal {
       }
       this.group.add(mesh);
     }
+  }
+
+  /** PARK GIER 1932: the timber goal instead of today's white frame (the nets stay); off: today's frame. */
+  setWooden(on) {
+    if (on && !this.wooden) {
+      this.wooden = buildWoodenGoalFrame(this.side);
+      this.group.add(this.wooden);
+    }
+    for (const m of this.frame || []) m.visible = !on;
+    if (this.wooden) this.wooden.visible = Boolean(on);
   }
 
   constructor(side, netTex) {
@@ -388,6 +450,8 @@ class AnimatedGoal {
     // The frame never moves: its 15 bars, joints and collars become one mesh per material (3 draw calls
     // instead of 15, and one shadow caster instead of 5)
     this._mergeFrame();
+    this.frame = this.group.children.filter((c) => c.isMesh); // (today's white frame: setWooden hides it)
+    this.wooden = null;
 
     // Animated dynamic net panels (ripple: triggerRipple / update; torn by some super shots: _startTear)
     this.netPanels = [];
@@ -1670,6 +1734,7 @@ export class NightStadium {
       this.oldGround.setNearVisible(!this.matchCutawayActive);
     }
     if (this.parkGround) this.parkGround.group.visible = this.venue === 'park1932';
+    for (const g of this.goals || []) g.setWooden(this.venue === 'park1932'); // (1932: timber goals)
   }
 
   _buildFallbackScoreboards() {

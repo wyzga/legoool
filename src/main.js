@@ -19,6 +19,7 @@ import { getLiveMinifigs, initLiveMinifigs } from './ui/liveMinifig.js';
 import { TouchControls } from './game/touchControls.js';
 import { GoalCelebrations } from './scene/celebrations.js';
 import { IntroCinematic } from './scene/introCinematic.js';
+import { OldFilm } from './ui/oldFilm.js';
 import { playVersusCard } from './ui/versusCard.js';
 import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
@@ -1687,6 +1688,14 @@ async function bootstrap() {
       document.body.classList.toggle('crt-on', Boolean(on));
     };
 
+    // 1932: the picture as an old film reel (grain, flicker, scratches, dust, burns, the projector's crackle:
+    // ui/oldFilm.js), the film before the match included; off with the old-TV look
+    let oldFilm = null;
+    const setOldFilm = (on) => {
+      if (on && !oldFilm) oldFilm = new OldFilm({ container: canvasContainer, audio });
+      oldFilm?.setOn(on);
+    };
+
     // 1979: Wisła in the kit of the day (red / red / white, the number and the white star), the crest as a portrait
     const retroRedSquad = (sc) => {
       const crest = `${import.meta.env.BASE_URL}assets/brand/wisla-crest.svg`;
@@ -1715,6 +1724,7 @@ async function bootstrap() {
       if (retroMatch) {
         setRetroRules(false);
         setRetroCrt(false);
+        setOldFilm(false);
         audio?.setCrowdMode?.('doping');
         world.setVenue?.('stadium');
         world.stadium?.setBulbMinute?.(null);
@@ -1744,6 +1754,7 @@ async function bootstrap() {
         world.stadium?.setBulbMinute?.(null); // the bulbs follow the match clock
         setRetroRules(true);
         setRetroCrt(sc.era === 1979); // (the old-TV picture: 1979 only - nobody televised 1932)
+        setOldFilm(sc.era === 1932); // (1932: an old film reel instead)
         audio?.setCrowdMode?.('murmur');
       }
       const menu = draftScreen?.getSettings?.() || {};
@@ -1797,6 +1808,7 @@ async function bootstrap() {
       audio?.setCrowdMode?.(sc.era === 1979 ? 'murmur' : 'doping');
       audio?.startAmbient?.();
       setRetroCrt(sc.era === 1979);
+      setOldFilm(false);
       stageComebackNight(sc);
       const redSquad = sc.era === 1979 ? retroRedSquad(sc) : comebackRedSquad(roster, sc);
       const opts = comebackMatchOptions(sc, redSquad, getClub(sc.clubId)?.squad || []);
@@ -1848,6 +1860,7 @@ async function bootstrap() {
       audio?.stopAmbient?.();
       audio?.setCrowdMode?.('doping');
       setRetroCrt(false);
+      setOldFilm(false);
       clearWeather();
       world.setVenue?.('stadium'); // (1979's old Reymonta)
       world.stadium?.setBulbMinute?.(null);
@@ -3177,7 +3190,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; } }; // (matchFilm: the comebacks' match films)
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get oldFilm() { return oldFilm; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests

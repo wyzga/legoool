@@ -1,0 +1,58 @@
+/* MECZ Z 1932: the old film reel over the 3D view (oldFilm.js), under the HUD */
+.film-1932 {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.film-1932 > * {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* the grain: fine noise, the tile jumping every few frames (a boiling emulsion) */
+.film-grain {
+  inset: -60px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
+  opacity: 0.22;
+  mix-blend-mode: overlay;
+  animation: film-grain 0.25s steps(6) infinite;
+  will-change: transform;
+}
+
+.film-fx {
+  width: 100%;
+  height: 100%;
+}
+
+/* the projector's light: bright in the middle, falling off unevenly to dark corners */
+.film-vignette {
+  background:
+    radial-gradient(ellipse 72% 68% at 51% 48%, transparent 55%, rgba(20, 12, 4, 0.3) 82%, rgba(8, 5, 2, 0.62) 100%),
+    radial-gradient(ellipse 40% 30% at 18% 82%, rgba(30, 18, 6, 0.12), transparent 70%);
+  box-shadow: inset 0 0 5vmin rgba(0, 0, 0, 0.4);
+}
+
+/* the picture itself: faded, warm, half sepia (the colours still tell the sides apart) */
+body.film-on #canvas-container > canvas {
+  filter: grayscale(0.5) sepia(0.42) contrast(1.12) brightness(1.03);
+}
+
+@keyframes film-grain {
+  0% { transform: translate(0, 0); }
+  17% { transform: translate(-37px, 21px); }
+  33% { transform: translate(24px, -43px); }
+  50% { transform: translate(-12px, 48px); }
+  67% { transform: translate(41px, 9px); }
+  83% { transform: translate(-29px, -26px); }
+  100% { transform: translate(0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .film-grain {
+    animation: none;
+  }
+}
