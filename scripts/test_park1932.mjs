@@ -22,7 +22,8 @@ import { PARK_FILM_1932, PARK_WALK, PARK_MEET, parkMeetPose, parkShotStart, park
 import { MATCH_FILMS } from '../src/game/comebackFilm.js';
 import { GATE, FG, TW } from '../src/scene/park1932/layout.js';
 import { RING_STUDS } from '../src/scene/park1932/park.js';
-import { PITCH } from '../src/game/constants.js';
+import { PITCH, PACE_TUNING } from '../src/game/constants.js';
+import { LEGEND_TUNING } from '../src/game/traits.js';
 
 let failed = 0;
 let passed = 0;
@@ -231,6 +232,39 @@ ok(/noSpray: Boolean\(engine\.retro\)/.test(src('game/setPieces.js')), 'no vanis
   const reds = engine.players.filter((p) => p.team === 'red').map((p) => p.data?.surname || p.name || '');
   ok(engine.retro === 1932, 'engine.retro = 1932');
   ok(engine.players.filter((p) => p.team === 'red').length === 6 && engine.players.filter((p) => p.team === 'blue').length === 6, `6 v 6 (${reds.join(', ')})`);
+}
+
+// ---- LEGENDA: Reyman the best of everyone at everything (traits.js LEGEND_TUNING)
+{
+  const rey = WISLA_1932.find((p) => p.slug === 'w32-reyman');
+  ok(rey.legend && ['pac', 'sho', 'pas', 'def'].every((k) => rey.stats[k] === 99) && WISLA_1932.filter((p) => p.legend).length === 1, 'Reyman: 99 everywhere, the only legend');
+  const L = LEGEND_TUNING;
+  ok(L.SPEED_MULT >= 1.15 && L.SHOT_SPEED_MULT > 1.1 && L.SHOT_ERR_MULT < 1 && L.DRAIN_MULT < 0.5 && L.REGEN_MULT > 2, 'faster, harder and cleaner shots, a tank that hardly empties');
+  const topAny = PACE_TUNING.SPRINT_BASE + PACE_TUNING.SPRINT_PACE; // (any man at the top pace of the game)
+  ok(topAny * L.SPEED_MULT > topAny * 1.15, `his sprint ${(topAny * L.SPEED_MULT).toFixed(1)} m/s, the fastest anyone else: ${topAny.toFixed(1)}`);
+  const ms = src('game/matchEngine.js');
+  ok(ms.includes('hSpeed *= LEGEND_TUNING.SHOT_SPEED_MULT') && ms.includes('sigma *= LEGEND_TUNING.SHOT_ERR_MULT') && ms.includes('legend: legendOf(data)'), 'the engine: his shot, his aim, the flag on the man');
+  const ai = src('game/ai.js');
+  ok(ai.includes('(player.legend ? LEGEND_TUNING.SPEED_MULT : 1)') && ai.includes('(player.legend ? LEGEND_TUNING.DRAIN_MULT : 1)') && ai.includes('(player.legend ? LEGEND_TUNING.REGEN_MULT : 1)'), 'ai.js: his pace, his breath');
+  // a real match, both sides on the computer: nobody runs as fast as he does, his tank stays fuller
+  const engine = new MatchEngine({ inputs: { red: new RemoteInput(), blue: new RemoteInput() }, humanTeams: [], onEvent: () => {} });
+  engine.startMatch({ redSquad: WISLA_1932.map((p) => ({ ...p, kit })), blueSquad: club.squad.slice(0, 6), difficulty: 'normal', halfDurationSec: 120, retro: 1932 });
+  const top = new Map();
+  const low = new Map();
+  for (let i = 0; i < 60 * 90; i++) {
+    engine.update(1 / 60);
+    for (const p of engine.players) {
+      top.set(p, Math.max(top.get(p) || 0, p.speed || 0));
+      low.set(p, Math.min(low.get(p) ?? 1, p.stamina ?? 1));
+    }
+  }
+  const me = engine.players.find((p) => p.data?.slug === 'w32-reyman');
+  const others = engine.players.filter((p) => p !== me);
+  const best = Math.max(...others.map((p) => top.get(p)));
+  ok(me?.legend && top.get(me) > best * 1.05, `90 s: his top speed ${top.get(me).toFixed(1)}, the best of the rest ${best.toFixed(1)}`);
+  const field = others.filter((p) => !p.isGK);
+  const avgLow = field.reduce((s, p) => s + low.get(p), 0) / field.length;
+  ok(low.get(me) > avgLow, `his lowest stamina ${low.get(me).toFixed(2)}, the rest ${avgLow.toFixed(2)} on average`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

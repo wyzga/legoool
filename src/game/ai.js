@@ -9,6 +9,7 @@
 
 import { KEEPER_LEARN_TUNING } from './keeperLearn.js';
 import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, MOVE_TUNING, PRESS_TUNING, TACKLE_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
+import { LEGEND_TUNING } from './traits.js';
 import { CAPTAIN_TUNING } from './captain.js';
 import { tackleContact, tackleFoulPicture } from './fouls.js';
 import { tacticOf, TACTIC_PRESS } from './tactics.js';
@@ -295,7 +296,8 @@ export function movePlayerToward(
   const gkMult = player.isGK ? P.GK_SPEED_MULT : 1.0;
   // (mayhemSpeed: ROZWAŁKA's turbo crate / scorched ground, mayhem.js)
   const counterBoost =
-    (player.superCounterBoost > 0 ? 1.22 : 1.0) * (player.dopingBoost ? MOMENTUM_TUNING.SPEED_MULT : 1.0) * (player.mayhemSpeed || 1);
+    (player.superCounterBoost > 0 ? 1.22 : 1.0) * (player.dopingBoost ? MOMENTUM_TUNING.SPEED_MULT : 1.0) * (player.mayhemSpeed || 1) *
+    (player.legend ? LEGEND_TUNING.SPEED_MULT : 1); // (LEGENDA, traits.js: faster than anyone)
   const jogSpeed = (P.JOG_BASE + paceNorm * P.JOG_PACE) * speedMult * gkMult * counterBoost;
   const sprintSpeed = (P.SPRINT_BASE + paceNorm * P.SPRINT_PACE) * speedMult * gkMult * counterBoost;
   // Running with the ball is slower than without it (more so flat-out) so defenders can recover
@@ -381,14 +383,15 @@ export function movePlayerToward(
 
   // Stamina drain / recovery
   if (isSprintingNow && player.speed > jogSpeed * 0.95) {
-    const drain = (isControlled ? 0.23 : 0.18) * (player.dopingBoost ? MOMENTUM_TUNING.DRAIN_MULT : 1);
+    const drain = (isControlled ? 0.23 : 0.18) * (player.dopingBoost ? MOMENTUM_TUNING.DRAIN_MULT : 1) * (player.legend ? LEGEND_TUNING.DRAIN_MULT : 1);
     player.stamina = clamp(player.stamina - drain * dt, 0, 1);
   } else {
     // (OPASKA KAPITANA: near his captain a man gets his breath back faster, captain.js)
     const regen =
       (player.speed < 0.8 ? 0.31 : isControlled ? 0.21 : 0.27) *
       (player.dopingBoost ? MOMENTUM_TUNING.REGEN_MULT : 1) *
-      (player.captainAura ? CAPTAIN_TUNING.REGEN : 1);
+      (player.captainAura ? CAPTAIN_TUNING.REGEN : 1) *
+      (player.legend ? LEGEND_TUNING.REGEN_MULT : 1);
     player.stamina = clamp(player.stamina + regen * dt, 0, 1);
   }
 

@@ -94,7 +94,7 @@ import { stepVarHold } from './varCore.js';
 import { beginWindDown, stepWindDown, skipFullTimeCeremony } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
-import { traitOf, TRAIT_TUNING } from './traits.js';
+import { traitOf, TRAIT_TUNING, legendOf, legendSpeed, LEGEND_TUNING } from './traits.js';
 import { resetTactics, cycleTactic, stepAiTactics } from './tactics.js';
 import { stepAerials, armAerialIntent, resetAerial, aerialSnapshot, AERIAL_TUNING } from './aerials.js';
 import { SHOT_STYLE_TUNING } from './constants.js';
@@ -507,6 +507,7 @@ export class MatchEngine {
         data,
         stats: getPlayerStats(data),
         trait: traitOf(data), // cechy gwiazd: 'snajper' | 'drybler' | 'lider' | null (traits.js)
+        legend: legendOf(data), // LEGENDA (Reyman 1932): faster, harder shots, a tank that hardly empties
         pos: { ...mirrorSpot(anchor), y: 0 },
         vel: { x: 0, y: 0, z: 0 },
         yaw: forwardYaw(team),
@@ -1013,7 +1014,7 @@ export class MatchEngine {
     const top = tired
       ? PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE
       : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
-    const run = top * T.THROUGH_RUN_K;
+    const run = top * legendSpeed(target) * T.THROUGH_RUN_K;
     const going = clamp((ux * target.vel.x + uz * target.vel.z) / top, 0, 1); // already running along it
     // ...plus the time his sprint takes to build up from a jog (MOVE_TUNING.SPRINT_RATE), unless he is already going
     const jog = PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE;
@@ -1611,7 +1612,7 @@ export class MatchEngine {
     const top = tired
       ? PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE
       : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
-    const run = top * (player.isGK ? PACE_TUNING.GK_SPEED_MULT : 1) * R.RUN_SPEED_K;
+    const run = top * (player.isGK ? PACE_TUNING.GK_SPEED_MULT : 1) * legendSpeed(player) * R.RUN_SPEED_K;
     const maxX = PITCH.HALF_LENGTH - 0.4;
     const maxZ = PITCH.HALF_WIDTH - 0.4;
     const hasGoal = Boolean(throughTarget);
@@ -2138,6 +2139,7 @@ export class MatchEngine {
     }
     sigma *= 1.2 - shoNorm * S.ERR_SHO_SKILL;
     if (shooter.trait === 'snajper') sigma *= TRAIT_TUNING.SNAJPER_ERR_MULT; // cechy gwiazd (traits.js)
+    if (shooter.legend) sigma *= LEGEND_TUNING.SHOT_ERR_MULT;
     if (chip) sigma *= 0.8;
     if (finesse) sigma *= FS.FINESSE_ERR_MULT;
     const SW = SWEET_SPOT_TUNING;
@@ -2152,6 +2154,7 @@ export class MatchEngine {
     let hSpeed = (S.SPEED_MIN + (S.SPEED_MAX - S.SPEED_MIN) * p) * (0.93 + shoNorm * S.SHO_SPEED_SPREAD);
     if (chip) hSpeed = clamp(10 + distToGoal * 0.55, 13, 19);
     else if (perfect) hSpeed *= SW.SPEED_MULT;
+    if (shooter.legend && !chip && !finesse) hSpeed *= LEGEND_TUNING.SHOT_SPEED_MULT; // (the hardest shot in the game)
 
     // Finesse curl for placed shots aimed at a side: launched outside the target, bends back in
     let curve = 0;

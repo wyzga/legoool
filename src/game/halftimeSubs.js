@@ -6,7 +6,7 @@
 // come on or go off, a man taken off can come back, and two men on the pitch can trade places.
 // A man sent off stays off: his slot is locked and he is not on the bench.
 import { getPlayerStats } from './constants.js';
-import { traitOf } from './traits.js';
+import { traitOf, legendOf } from './traits.js';
 
 /** True while the engine holds the 2nd-half kickoff for the board. */
 export function awaitingSubs(engine) {
@@ -59,6 +59,7 @@ export function applyLineup(engine, team, lineup) {
     p.data = data;
     p.stats = getPlayerStats(data);
     p.trait = traitOf(data);
+    p.legend = legendOf(data);
     p.yellowCards = memo.get(data) || 0;
     p.stamina = 1;
     p.sprintExhausted = false;

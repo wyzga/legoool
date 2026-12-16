@@ -26,6 +26,30 @@ export const TRAITS = Object.freeze({
   lider: Object.freeze({ key: 'lider', label: t('Lider'), desc: t('Doping drużyny rośnie szybciej') }),
 });
 
+/**
+ * LEGENDA (Henryk Reyman in the 1932 match, comebackMode.js WISLA_1932: data.legend): the best of everyone at
+ * everything on top of his stats of 99: faster than any man in the game (sprint and jog), the hardest and the
+ * cleanest shot, a tank that hardly empties and fills right back. Engine: ai.js (pace, stamina),
+ * matchEngine._executeShot (power, spread), the pass and through-ball leads (his pace).
+ */
+export const LEGEND_TUNING = Object.freeze({
+  SPEED_MULT: 1.2, // over the top pace of the game (a pac of 95+)
+  SHOT_SPEED_MULT: 1.16,
+  SHOT_ERR_MULT: 0.7,
+  DRAIN_MULT: 0.3, // sprint stamina drain
+  REGEN_MULT: 2.6, // stamina recovery
+});
+
+/** Is the player a legend (data.legend)? */
+export function legendOf(playerData) {
+  return Boolean(playerData?.legend);
+}
+
+/** Pace multiplier of a match player (the legend: LEGEND_TUNING.SPEED_MULT). */
+export function legendSpeed(p) {
+  return p?.legend ? LEGEND_TUNING.SPEED_MULT : 1;
+}
+
 /** Trait key of a roster player ('snajper' | 'drybler' | 'lider') or null. */
 export function traitOf(playerData) {
   if (!playerData) return null;
