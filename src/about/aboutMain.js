@@ -272,6 +272,125 @@ if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Kronika: the stills of 1932 and 1979 (.reel). The track scrolls by itself (swipe, wheel, the arrow keys);
+// this gives the two step buttons their work, builds one numbered button per still and says "Kadr 2 z 4"
+// to a screen reader once the track has come to rest. The scroll position is the only state: the buttons
+// start a scroll, what is lit and what is said follows where the track really is.
+// ---------------------------------------------------------------------------------------------
+for (const reel of $$('.reel')) {
+  const track = $('.reel-track', reel);
+  const slides = $$('.reel-slide', reel);
+  const nums = $('.reel-nums', reel);
+  const status = $('.reel-status', reel);
+  const prev = $('[data-step="-1"]', reel);
+  const next = $('[data-step="1"]', reel);
+  if (!track || !nums || !prev || !next || slides.length < 2) continue;
+  const last = slides.length - 1;
+  let lit = -1; // the numbered button lit now
+  let rested = 0; // the still the track last came to rest on
+  let pending = -1; // where a button is taking it (-1: nowhere)
+  let pendingAt = 0;
+  let snowT = 0;
+
+  const leftOf = (i) => slides[i].offsetLeft - slides[0].offsetLeft;
+  const nearest = () => {
+    let best = 0;
+    let gap = Infinity;
+    for (let i = 0; i <= last; i++) {
+      const d = Math.abs(leftOf(i) - track.scrollLeft);
+      if (d < gap) {
+        gap = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+  const light = (i) => {
+    if (i === lit) return;
+    lit = i;
+    numBtns.forEach((b, k) => (k === i ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
+  };
+  const ends = (i) => {
+    // (a button that is about to go dead hands the focus to the other one)
+    if (i === 0 && document.activeElement === prev) next.focus({ preventScroll: true });
+    if (i === last && document.activeElement === next) prev.focus({ preventScroll: true });
+    prev.disabled = i === 0;
+    next.disabled = i === last;
+  };
+  const go = (i) => {
+    const to = Math.max(0, Math.min(last, i));
+    if (to === (pending >= 0 ? pending : nearest())) return;
+    pending = to;
+    pendingAt = performance.now();
+    light(to); // the number changes with the click, not after the picture has moved
+    if (reel.classList.contains('reel-tv') && !reduced()) {
+      // a new channel: a short burst of snow (about.css: .is-tuning)
+      reel.classList.remove('is-tuning');
+      void reel.offsetWidth;
+      reel.classList.add('is-tuning');
+      clearTimeout(snowT);
+      snowT = setTimeout(() => reel.classList.remove('is-tuning'), 360);
+    }
+    track.scrollTo({ left: leftOf(to) }); // (smooth where about.css allows it)
+  };
+  const numBtns = slides.map((slide, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'reel-num';
+    b.textContent = String(i + 1);
+    b.setAttribute('aria-label', `Kadr ${i + 1}: ${slide.dataset.name || ''}`);
+    b.addEventListener('click', () => go(i));
+    nums.appendChild(b);
+    return b;
+  });
+  prev.addEventListener('click', () => go((pending >= 0 ? pending : nearest()) - 1));
+  next.addEventListener('click', () => go((pending >= 0 ? pending : nearest()) + 1));
+
+  // the visitor's own hand on the track: no button is leading it any more
+  const letGo = () => (pending = -1);
+  track.addEventListener('pointerdown', letGo, { passive: true });
+  track.addEventListener('wheel', letGo, { passive: true });
+  track.addEventListener('keydown', letGo);
+
+  let queued = false;
+  const onTrackScroll = () => {
+    queued = false;
+    if (pending < 0) light(nearest());
+  };
+  const rest = () => {
+    // (the end of an earlier scroll while a button's own is still on its way: not yet)
+    if (pending >= 0 && Math.abs(track.scrollLeft - leftOf(pending)) > 2 && performance.now() - pendingAt < 1500) return;
+    pending = -1;
+    const i = nearest();
+    light(i);
+    ends(i);
+    if (i !== rested) {
+      rested = i;
+      if (status) status.textContent = `Kadr ${i + 1} z ${slides.length}: ${slides[i].dataset.name || ''}`;
+    }
+  };
+  let restT = 0;
+  const hasScrollEnd = 'onscrollend' in window;
+  track.addEventListener(
+    'scroll',
+    () => {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(onTrackScroll);
+      }
+      if (!hasScrollEnd) {
+        clearTimeout(restT);
+        restT = setTimeout(rest, 140);
+      }
+    },
+    { passive: true }
+  );
+  if (hasScrollEnd) track.addEventListener('scrollend', rest);
+  light(0);
+  ends(0);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Sounds: only after the visitor has clicked something, and only as an answer to a click
 // ---------------------------------------------------------------------------------------------
 const sounds = new Map();

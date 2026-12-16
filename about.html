@@ -98,7 +98,7 @@
             <dl class="stats">
               <div class="stat"><dt>28</dt><dd>piłkarzy Wisły w kadrze</dd></div>
               <div class="stat"><dt>17</dt><dd>meczów w Twierdzy Reymonta</dd></div>
-              <div class="stat"><dt>32</dt><dd>karty do zdobycia golami</dd></div>
+              <div class="stat"><dt>34</dt><dd>karty do zdobycia golami</dd></div>
             </dl>
           </div>
 
@@ -456,7 +456,7 @@
               <span class="mode-big">79'</span>
               <span class="mode-cap">jedna akcja, jeden strzał</span>
               <h3>Powroty na Reymonta</h3>
-              <p>Cztery końcówki do rozstrzygnięcia: rzut wolny w doliczonym czasie, strzał z 30 metrów albo wolej z półobrotu.</p>
+              <p>Pięć końcówek do rozstrzygnięcia: rzut wolny w doliczonym czasie, strzał z 30 metrów albo wolej z półobrotu. Do tego dwa mecze z kroniki klubu.</p>
             </li>
             <li class="mode">
               <span class="mode-big">5</span>
@@ -483,7 +483,7 @@
               <p class="kicker"><i></i><span>Osiągnięcia</span></p>
               <h3 class="display d-m">Wisła <b>Cards</b></h3>
               <p class="lead">
-                Gole odkrywają paczki z kartami piłkarzy. Do zebrania są 32 karty, wśród nich złote. Album czeka w menu
+                Gole odkrywają paczki z kartami piłkarzy. Do zebrania są 34 karty, wśród nich złote. Album czeka w menu
                 pod kaflem z koroną.
               </p>
             </div>
@@ -495,6 +495,161 @@
               <img class="fan-card" style="--i: 2" src="/assets/wislacards/cards/jeremy-guillemenot.thumb.webp" alt="" loading="lazy" />
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- ============ kronika: the two matches from the club's past (POWROTY NA REYMONTA) ============
+           Each match has its own screen, in the picture the game gives it: 1932 a strip of film, 1979 a TV set.
+           .reel = a carousel on native scroll snap: the stills scroll sideways in .reel-track (swipe, wheel, arrows),
+           aboutMain.js wires the buttons and builds one numbered button per still in .reel-nums.
+           data-peek-off on the first heading: the dragon's head (called by the cards above) would cover its facts. -->
+      <section class="chapter retro" id="kronika">
+        <div class="ghost" style="--par: 150" aria-hidden="true">1932</div>
+        <div class="ghost ghost-left ghost-low" style="--par: 150" aria-hidden="true">1979</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-far wide" style="--x: 97.5%; --y: 44%; --s: 52px; --par: -90; --parx: 20; --spin: 100"><b></b></i>
+          <i class="fs tw" style="--x: 2.5%; --y: 8%; --s: 22px; --par: 140; --r: -12deg"></i>
+          <i class="fs wide" style="--x: 97.5%; --y: 92%; --s: 18px; --par: 100; --r: 16deg"></i>
+        </div>
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="kicker"><i></i><span>Powroty na Reymonta</span></p>
+            <h2 class="display d-l">Dwa mecze z <b>kroniki</b></h2>
+            <p class="lead">
+              W Powrotach na Reymonta czekają też dwa mecze z historii Wisły. Każdy ma swój stadion, stroje z epoki
+              i obraz z tamtych lat: pierwszy leci jak ze starej taśmy filmowej, drugi jak z telewizora.
+            </p>
+          </div>
+
+          <!-- 12.06.1932: Wisła – Pasy -->
+          <article class="era era-32 reveal">
+            <header class="era-head" data-peek-off>
+              <div class="era-title">
+                <p class="era-year" aria-hidden="true">1932</p>
+                <h3 class="display d-m"><b>Wisła</b> – Pasy</h3>
+              </div>
+              <dl class="era-facts">
+                <div><dt>Kiedy</dt><dd>12 czerwca 1932, godz. 17:30</dd></div>
+                <div><dt>Mecz</dt><dd>I liga, 7. kolejka</dd></div>
+                <div><dt>Gdzie</dt><dd>Park Gier TS Wisła</dd></div>
+              </dl>
+            </header>
+
+            <div class="reel reel-film" role="region" aria-roledescription="karuzela" aria-label="Kadry z meczu Wisła – Pasy z 1932 roku">
+              <div class="reel-frame">
+                <div class="reel-track" tabindex="0" role="group" aria-label="Kadry, przewijane w bok">
+                  <figure class="reel-slide" role="group" aria-roledescription="kadr" aria-label="1 z 4" data-name="Park Gier z góry">
+                    <img src="/about-media/retro32-park.webp" alt="Drewniany stadion z klocków w parku, widok z góry: trybuna z wieżyczkami, bieżnia i drzewa dookoła" width="1400" height="630" loading="lazy" />
+                    <figcaption>Park Gier z góry</figcaption>
+                  </figure>
+                  <figure class="reel-slide" role="group" aria-roledescription="kadr" aria-label="2 z 4" data-name="Kolejka przed bramą">
+                    <img src="/about-media/retro32-queue.webp" alt="Kibice w płaszczach i kapeluszach stoją w kolejce przed bramą z szyldem Wisły" width="1400" height="630" loading="lazy" />
+                    <figcaption>Kolejka przed bramą</figcaption>
+                  </figure>
+                  <figure class="reel-slide" role="group" aria-roledescription="kadr" aria-label="3 z 4" data-name="Szóstka Wisły przed meczem">
+                    <img src="/about-media/retro32-six.webp" alt="Piłkarze Wisły w czerwonych koszulkach z białą gwiazdą stoją w szeregu przed trybuną" width="1400" height="630" loading="lazy" />
+                    <figcaption>Szóstka Wisły przed meczem</figcaption>
+                  </figure>
+                  <figure class="reel-slide" role="group" aria-roledescription="kadr" aria-label="4 z 4" data-name="Mecz na przetartej murawie">
+                    <img src="/about-media/retro32-match.webp" alt="Mecz na wyblakłej murawie przed drewnianą trybuną pełną kibiców" width="1400" height="630" loading="lazy" />
+                    <figcaption>Mecz na przetartej murawie</figcaption>
+                  </figure>
+                </div>
+              </div>
+              <div class="reel-deck">
+                <button class="reel-step" type="button" data-step="-1" aria-label="Poprzedni kadr">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+                </button>
+                <div class="reel-nums" role="group" aria-label="Wybierz kadr"></div>
+                <button class="reel-step" type="button" data-step="1" aria-label="Następny kadr">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+                </button>
+              </div>
+              <p class="reel-status" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="era-body">
+              <div class="era-say">
+                <p class="era-lead">
+                  Derby na drewnianym stadionie w parku. Wtedy skończyło się 2:2. Teraz grasz cały mecz od pierwszej
+                  minuty, a szóstkę Wisły prowadzi kapitan Henryk Reyman, który wszystkie umiejętności ma na 99.
+                  Gol strzelony Reymanem daje jego srebrną kartę do albumu Wisła Cards.
+                </p>
+                <p class="note">Otwarty od razu</p>
+              </div>
+              <ul class="era-list">
+                <li><b>Film przed meczem</b>Kolejka przed bramą, chłopcy na drzewach, podglądacze przy płocie i losowanie kapitanów.</li>
+                <li><b>Nazwiska z tamtego dnia</b>Koźmin, Szczepanik, Oleksik, Kotlarczyk, Balcer i Reyman.</li>
+                <li><b>Sprzęt z epoki</b>Brązowa skórzana piłka ze sznurowaniem, drewniane bramki i koszulki bez numerów.</li>
+                <li><b>Obraz ze starej taśmy</b>Ziarno, rysy, wypalenia i trzaski projektora.</li>
+              </ul>
+            </div>
+          </article>
+
+          <!-- 7.03.1979: Wisła – Malmö -->
+          <article class="era era-79 reveal">
+            <header class="era-head">
+              <div class="era-title">
+                <p class="era-year" aria-hidden="true">1979</p>
+                <h3 class="display d-m"><b>Wisła</b> – Malmö</h3>
+              </div>
+              <dl class="era-facts">
+                <div><dt>Kiedy</dt><dd>7 marca 1979</dd></div>
+                <div><dt>Mecz</dt><dd>Puchar Europy, ćwierćfinał</dd></div>
+                <div><dt>Gdzie</dt><dd>Stary stadion przy Reymonta</dd></div>
+              </dl>
+            </header>
+
+            <div class="reel reel-tv" role="region" aria-roledescription="karuzela" aria-label="Kadry z meczu Wisła – Malmö z 1979 roku">
+              <div class="reel-frame">
+                <div class="reel-track" tabindex="0" role="group" aria-label="Kadry, przewijane w bok">
+                  <figure class="reel-slide" role="group" aria-roledescription="kadr" aria-label="1 z 4" data-name="Stary stadion o zmierzchu">
+                    <img src="/about-media/retro79-stadium.webp" alt="Stary stadion Wisły z klocków o zmierzchu: owal z bieżnią, pełne trybuny i zapalone jupitery" width="1400" height="630" loading="lazy" />
+                    <figcaption>Stary stadion o zmierzchu</figcaption>
+                  </figure>
+                  <figure class="reel-slide" role="group" aria-roledescription="kadr" aria-label="2 z 4" data-name="Żarówkowy zegar na kolumnadzie">
+                    <img src="/about-media/retro79-clock.webp" alt="Kolumnada za bramką z żarówkową tablicą wyników Malmö – Wisła" width="1400" height="630" loading="lazy" />
+                    <figcaption>Żarówkowy zegar na kolumnadzie</figcaption>
+                  </figure>
+                  <figure class="reel-slide" role="group" aria-roledescription="kadr" aria-label="3 z 4" data-name="Kazimierz Kmiecik, numer 10">
+                    <img src="/about-media/retro79-kmiecik.webp" alt="Figurka Kazimierza Kmiecika w czerwonym stroju z białą gwiazdą przy piłce na środku boiska" width="1400" height="630" loading="lazy" />
+                    <figcaption>Kazimierz Kmiecik, numer 10</figcaption>
+                  </figure>
+                  <figure class="reel-slide" role="group" aria-roledescription="kadr" aria-label="4 z 4" data-name="Mecz w obrazie z kineskopu">
+                    <img src="/about-media/retro79-match.webp" alt="Mecz na starym stadionie, na obrazie poziome linie starego telewizora" width="1400" height="630" loading="lazy" />
+                    <figcaption>Mecz w obrazie z kineskopu</figcaption>
+                  </figure>
+                </div>
+              </div>
+              <div class="reel-deck">
+                <button class="reel-step" type="button" data-step="-1" aria-label="Poprzedni kadr">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+                </button>
+                <div class="reel-nums" role="group" aria-label="Wybierz kadr"></div>
+                <button class="reel-step" type="button" data-step="1" aria-label="Następny kadr">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+                </button>
+              </div>
+              <p class="reel-status" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="era-body">
+              <div class="era-say">
+                <p class="era-lead">
+                  85. minuta, 1:1. Dwa podania na czas, przeskok nad bramkarzem, dośrodkowanie i wolej Kazimierza
+                  Kmiecika w lewy dolny róg. Tak padł gol na 2:1. Kiedy trafisz, gra otworzy cały mecz na starym
+                  stadionie.
+                </p>
+                <p class="note">Cały mecz po wygranej akcji</p>
+              </div>
+              <ul class="era-list">
+                <li><b>Stadion sprzed lat</b>Owal z bieżnią, kolumnada z żarówkowym zegarem, błękitne maszty jupiterów i 45 000 kibiców.</li>
+                <li><b>Obraz jak z telewizora</b>Poziome linie kineskopu i pas zakłóceń, który co chwilę przechodzi przez ekran.</li>
+                <li><b>Zasady z 1979 roku</b>Bez VAR i bez pianki sędziego, a na powtórce miga litera R.</li>
+                <li><b>Sam szum trybun</b>Bez dopingu i spikera. Po golu ryczy cały stadion.</li>
+              </ul>
+            </div>
+          </article>
         </div>
       </section>
 
