@@ -43,6 +43,7 @@ import { launchBall, predictBallCrossing, GRAVITY, AIR_DRAG } from './physics.js
 import { yawFromDir, settleGoalkeeperFall } from './ai.js';
 import { attackDir, setSidesSwapped } from './sides.js';
 import { sequenceGapOpen } from './sequenceGap.js';
+import { duelGuess, learnDuelPick } from './keeperLearn.js';
 import { t } from '../i18n.js';
 
 export const ONE_ON_ONE_TUNING = Object.freeze({
@@ -415,8 +416,13 @@ export class OneOnOneCore {
     this.hooks.onStart?.(this.seq);
   }
 
-  /** AI keeper's pick: reads the finish this often (GK rating), else by distance. */
-  aiKeeperChoice(attack, gk, dist) {
+  /**
+   * AI keeper's pick: first the finish this human keeps picking (BRAMKARZ SIĘ UCZY, keeperLearn.js: the more
+   * often the same one, the surer he is), then a read of the finish this often (GK rating), else by distance.
+   */
+  aiKeeperChoice(attack, gk, dist, team = null) {
+    const guess = team ? duelGuess(this.engine, team) : null;
+    if (guess?.attack && Math.random() < guess.p) return COUNTER_KEEP[guess.attack];
     const read = T.AI_READ_BASE + T.AI_READ_GK * clamp(statNorm(gk?.stats?.gk), 0, 1);
     if (attack && Math.random() < read) return COUNTER_KEEP[attack];
     // far out: come and narrow the angle; close: stay big / guess a side
@@ -458,9 +464,10 @@ export class OneOnOneCore {
     }
     if (s.keep == null) {
       const dist = Math.hypot(s.gx - att.pos.x, att.pos.z);
-      s.keep = s.keeperHuman ? T.DEFAULT_KEEP : this.aiKeeperChoice(s.attack, gk, dist);
+      s.keep = s.keeperHuman ? T.DEFAULT_KEEP : this.aiKeeperChoice(s.attack, gk, dist, s.team);
       s.autoKeep = s.keeperHuman;
     }
+    learnDuelPick(e, s.team, s.attack); // remembered for the next one (only a computer keeper learns)
     s.pGoal = this.goalChance(s.attack, s.keep, att, gk);
     s.outcome = Math.random() < s.pGoal ? 'goal' : Math.random() < T.MISS_WIDE[s.attack] ? 'wide' : 'save';
     if (this.forceOutcome) s.outcome = this.forceOutcome;

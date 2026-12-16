@@ -278,6 +278,7 @@ export class TrainingMode {
     }
     // PRZYWILEJ KORZYŚCI: drills read a foul as a whistle at once (the tackle drill counts them)
     e.advantageEnabled = false;
+    e.keeperLearnEnabled = false; // the drills' keeper does not learn the shots (keeperLearn.js)
     // the kickoff formalities: let the engine reach open play first (as the sim scripts do)
     for (let i = 0; i < 300 && e.phase !== 'playing'; i++) e.update(1 / 60);
     this._stage();
@@ -306,6 +307,7 @@ export class TrainingMode {
       this._hooks = null;
     }
     e.advantageEnabled = true;
+    e.keeperLearnEnabled = true;
     // everybody back on the pitch for the next real match (startMatch builds the players afresh anyway)
     for (const p of e.sentOff || []) {
       p.sentOff = false;

@@ -129,6 +129,7 @@ export const DIFFICULTY = Object.freeze({
     aiInterceptChance: 0.57, // [0.46]
     gkReactionMult: 1.0, // [0.9] Blue GK reaction speed multiplier (higher = faster)
     gkSkillBonus: -0.06, // [-0.24] added to Blue GK normalized rating (0..1)
+    gkLearn: 0.6, // BRAMKARZ SIĘ UCZY (keeperLearn.js): how fast the computer keeper reads repeated finishes
     redGkSkillBonus: 0.06, // user's own keeper gets a small helping hand on easy
     gkLongShotAssist: 0.5, // both keepers: shots from 16+ m are read early, no premature dive (ai.js)
     aiShotSelectivity: 0.56, // [0.62] min chance quality for AI to shoot (higher = fewer, better shots)
@@ -153,6 +154,7 @@ export const DIFFICULTY = Object.freeze({
     aiInterceptChance: 0.7, // [0.58]
     gkReactionMult: 1.1, // [0.98]
     gkSkillBonus: 0.04, // [-0.1]
+    gkLearn: 0.85,
     redGkSkillBonus: 0.0,
     gkLongShotAssist: 0.5,
     aiShotSelectivity: 0.5, // [0.58]
@@ -177,6 +179,7 @@ export const DIFFICULTY = Object.freeze({
     aiInterceptChance: 0.88, // [0.78]
     gkReactionMult: 1.36, // [1.2]
     gkSkillBonus: 0.3, // [0.14]
+    gkLearn: 1,
     redGkSkillBonus: 0.0,
     gkLongShotAssist: 0.5,
     aiShotSelectivity: 0.4, // [0.44]
@@ -206,6 +209,7 @@ export const MATE_DIFFICULTY = Object.freeze({
     aiInterceptChance: 0.46,
     gkReactionMult: 0.9,
     gkSkillBonus: -0.24,
+    gkLearn: 0, // the mates' keeper and the comebacks' rival never learn (keeperLearn.js)
     redGkSkillBonus: 0.06, // user's own keeper gets a small helping hand on easy
     gkLongShotAssist: 0.5, // both keepers: shots from 16+ m are read early, no premature dive (ai.js)
     aiShotSelectivity: 0.62, // min chance quality for AI to shoot (higher = fewer, better shots)
@@ -230,6 +234,7 @@ export const MATE_DIFFICULTY = Object.freeze({
     aiInterceptChance: 0.58,
     gkReactionMult: 0.98,
     gkSkillBonus: -0.1,
+    gkLearn: 0,
     redGkSkillBonus: 0.0,
     gkLongShotAssist: 0.5,
     aiShotSelectivity: 0.58,
@@ -254,6 +259,7 @@ export const MATE_DIFFICULTY = Object.freeze({
     aiInterceptChance: 0.78,
     gkReactionMult: 1.2,
     gkSkillBonus: 0.14,
+    gkLearn: 0,
     redGkSkillBonus: 0.0,
     gkLongShotAssist: 0.5,
     aiShotSelectivity: 0.44,
@@ -484,6 +490,12 @@ export const SHOT_TUNING = Object.freeze({
   // User aim: stick Z -> target Z across the goal mouth
   USER_AIM_Z: 3.05,
   USER_ACCURACY: 0.95,
+  // STRZAŁ Z PIERWSZEJ PIŁKI: a team-mate's pass struck first time (pressed while it travels, or tapped within
+  // FIRST_TIME_LATE_SEC of it reaching him) goes at least this hard without waiting for the bar: the ball's
+  // own pace does the work. Held longer it still charges up to full; a finesse one-timer keeps its placed range.
+  FIRST_TIME_POWER: 0.8,
+  FIRST_TIME_FINESSE_POWER: 0.6,
+  FIRST_TIME_LATE_SEC: 0.3,
   HIT_STOP_POWER: 0.84, // shots from this power up get the full hit-stop / shake (FEEL_TUNING.HIT_STOP_SHOT_MAX)
 });
 

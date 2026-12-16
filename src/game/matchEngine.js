@@ -100,6 +100,7 @@ import { stepAerials, armAerialIntent, resetAerial, aerialSnapshot, AERIAL_TUNIN
 import { SHOT_STYLE_TUNING } from './constants.js';
 import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
+import { createKeeperLearn, updateKeeperLearn, learnShot, learnGoal, keeperLearnSnapshot } from './keeperLearn.js';
 import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying, startFakeShot, SKILL_MOVE_TUNING } from './skillMoves.js';
 import { tryLetRun, isLettingRun, tickLetRun } from './letItRun.js';
 import { markVolleyPress, tickVolleyPress } from './goldenVolley.js';
@@ -593,6 +594,7 @@ export class MatchEngine {
     // Adaptive AI (adaptiveAi.js): this.difficulty becomes the base pick blended with blue's intensity
     this.baseDifficulty = this.difficulty;
     this.adaptive = createAdaptiveAi();
+    this.keeperLearn = createKeeperLearn(); // BRAMKARZ SIĘ UCZY (keeperLearn.js): a fresh memory every match
     this.halfDurationSec = Math.max(30, Number(halfDurationSec) || 120);
 
     this.half = 1;
@@ -980,6 +982,7 @@ export class MatchEngine {
     c.time = 0;
     c.value = 0;
     c.finesse = false;
+    c.firstTime = false;
     c.sweet = null; // IDEALNY MOMENT STRZAŁU window (shotSweetSpot.js)
     // (any other action, or the ball gone, also drops a through ball being powered up)
     const tc = this._throughCharge?.[team];
@@ -1193,6 +1196,8 @@ export class MatchEngine {
       this.ball.lastShotTeam = null;
       this.ball.lastShotPlayer = null;
     }
+    // a team-mate's pass reaching him (STRZAŁ Z PIERWSZEJ PIŁKI: a quick tap right after it is a first-time strike)
+    const fromPass = this.ball.passTargetId === player.id && this.ball.lastTouchTeam === player.team && !isGKCatch;
     this.ball.passTargetId = null;
     this.ball.reservedFor = null;
     this.ball.reservedTimer = 0;
@@ -1213,6 +1218,7 @@ export class MatchEngine {
       this._passChain.n = 0;
     }
     this._passChain.holdSec = 0;
+    this._passChain.fromPass = fromPass;
 
     if (player.isGK) {
       // Caught in the air (a dive / smother): the flight goes on with the ball in his gloves and he lands on it
@@ -2265,6 +2271,9 @@ export class MatchEngine {
     });
     // keepers read a deliberate curler a little late (ai.js readIncomingThreat curve read)
     this.ball.finesseSeq = finesse ? this.ball.shotSeq : -1;
+    // BRAMKARZ SIĘ UCZY: a human's finish is filed; the ball carries how familiar it already was
+    if (!ai) learnShot(this, shooter, { targetZ: wantedZ, chip, finesse, power: p, goalX });
+    else this.ball.learnSeq = -1;
     // ROZWAŁKA: the team's super shot if its meter is full, else a little help onto a gap in the wall
     if (this.mayhem) mayhemOnShot(this, shooter, { ai, chip, power: p });
     this._shotBlockOnLaunch(shooter, chip); // OFIARNY BLOK: a tackle on in its way becomes the block
@@ -2909,7 +2918,9 @@ export class MatchEngine {
           return;
         }
         if (buf.kind === 'shoot') {
-          const power = clamp(buf.charge || 0.56, 0.35, 0.96);
+          // STRZAŁ Z PIERWSZEJ PIŁKI: no waiting for the bar, the pass's pace goes into it (SHOT_TUNING.FIRST_TIME_*)
+          const ftFloor = buf.finesse || inp.isFinesseHeld?.() ? SHOT_TUNING.FIRST_TIME_FINESSE_POWER : SHOT_TUNING.FIRST_TIME_POWER;
+          const power = clamp(Math.max(buf.charge || 0.56, ftFloor), 0.35, 0.96);
           const fx = Math.sin(active.yaw);
           const fz = Math.cos(active.yaw);
           const goalX = teamOppGoalX(team);
@@ -3062,6 +3073,9 @@ export class MatchEngine {
         ch.time = 0;
         ch.value = 0.08;
         ch.finesse = inp.isFinesseHeld?.() || false; // Shift / RB at the press...
+        // pressed the moment a team-mate's pass reached him: a first-time strike (STRZAŁ Z PIERWSZEJ PIŁKI)
+        const pc = this._passChain;
+        ch.firstTime = Boolean(pc.fromPass && pc.team === team && pc.holdSec <= SHOT_TUNING.FIRST_TIME_LATE_SEC);
       }
 
       if (ch.charging) {
@@ -3094,11 +3108,14 @@ export class MatchEngine {
             const side = move.active && Math.abs(move.z) > 0.3 ? Math.sign(move.z) : -(Math.sign(active.pos.z) || 1);
             targetZ = side * SHOT_STYLE_TUNING.FINESSE_TARGET_Z;
           }
-          const power = ch.value;
+          // a first-time strike (tapped as the pass arrived): at least FIRST_TIME_POWER, and struck at once
+          const firstTime = Boolean(ch.firstTime) && ch.time <= SHOT_TUNING.FIRST_TIME_LATE_SEC + 0.1;
+          const ftFloor = finesse ? SHOT_TUNING.FIRST_TIME_FINESSE_POWER : SHOT_TUNING.FIRST_TIME_POWER;
+          const power = firstTime ? Math.max(ch.value, ftFloor) : ch.value;
           // released inside the green window (not the auto-release at the end of the bar)
           const perfect = ch.time < MATCH_TIMINGS.SHOT_AUTO_RELEASE_DURATION && isSweetRelease(ch, power);
           this._resetShotCharge(team);
-          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse, perfect });
+          this._executeShot(active, targetZ, power, { accuracy: SHOT_TUNING.USER_ACCURACY, finesse, perfect, firstTime });
           return;
         }
       }
@@ -4019,6 +4036,7 @@ export class MatchEngine {
           : null,
     };
 
+    learnGoal(this, scoringTeam, isOwnGoal); // BRAMKARZ SIĘ UCZY: the finish that beat him
     this.scorers.push({
       team: scoringTeam,
       minute,
@@ -4490,6 +4508,7 @@ export class MatchEngine {
     }
     // Adaptive AI: only in single-player vs AI (fair symmetric play in 2P PvP!)
     if (this.humanTeams.length <= 1) updateAdaptiveAi(this, dt);
+    updateKeeperLearn(this, dt); // the computer keeper's memory of the human's finishes (keeperLearn.js)
     const aiCtx = {
       ball: this.ball,
       players: this.players,
@@ -4749,6 +4768,7 @@ export class MatchEngine {
       fullTimeT: this.phase === 'fulltime' && this.windDown?.kind === 'fulltime' && this.windDown.left > 0 ? this.windDown.t : null,
       difficulty: this.difficultyKey,
       ...adaptiveSnapshot(this), // aiIntensity (-1..1), aiTarget, aiDominance, aiHeatSeq (HUD cue)
+      ...keeperLearnSnapshot(this), // gkLearnSeq, gkLearnTeam (HUD cue: the keeper has read a finish)
       fx: { shakeSeq: this.fx.shakeSeq, shake: this.fx.shake, hitStop: this.hitStopTimer > 0 },
     };
   }

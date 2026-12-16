@@ -1269,6 +1269,10 @@ export class MatchHud {
     const heatSeq = Number(state.aiHeatSeq) || 0;
     if (this._lastAiHeatSeq != null && heatSeq > this._lastAiHeatSeq) this.showToast(t('{team} podkręcają tempo!', { team: TEAM_NAMES.blue.short || TEAM_NAMES.blue.full }), 2200);
     this._lastAiHeatSeq = heatSeq;
+    // BRAMKARZ SIĘ UCZY (keeperLearn.js): the computer keeper has read a finish the human keeps scoring with
+    const learnSeq = Number(state.gkLearnSeq) || 0;
+    if (this._lastGkLearnSeq != null && learnSeq > 0 && learnSeq !== this._lastGkLearnSeq) this.showToast(t('Bramkarz rywali zna już ten strzał!'), 2400);
+    this._lastGkLearnSeq = learnSeq;
 
     // Shot power: the bar's colour says what the shot will be (same zones as the gauge over the player,
     // playerMesh._updateShotArc): placed, then harder but less accurate, then over-hit

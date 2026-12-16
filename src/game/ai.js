@@ -7,6 +7,7 @@
 //   ball carrier while 1 covers and others mark), progressive passing upfield, dribbling around tackles,
 //   and accurate shooting inside range scaled by difficulty!
 
+import { KEEPER_LEARN_TUNING } from './keeperLearn.js';
 import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, MOVE_TUNING, PRESS_TUNING, TACKLE_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
 import { CAPTAIN_TUNING } from './captain.js';
 import { tackleContact, tackleFoulPicture } from './fouls.js';
@@ -1102,6 +1103,10 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     (T.CURVE_READ_MIN + (T.CURVE_READ_MAX - T.CURVE_READ_MIN) * normEff) *
     (finesseShot ? SHOT_STYLE_TUNING.FINESSE_GK_CURVE_READ + (1 - SHOT_STYLE_TUNING.FINESSE_GK_CURVE_READ) * longShot : 1);
   if (fkShot) curveScale = Math.max(curveScale, FK_CURVE_READ_MIN + (1 - FK_CURVE_READ_MIN) * norm);
+  // BRAMKARZ SIĘ UCZY (keeperLearn.js): a finish of the human's he has already seen this match (0..1)
+  const learnF =
+    ball.shotInFlight && ball.learnSeq != null && ball.learnSeq === ball.shotSeq && ball.learnTeam !== gk.team ? ball.learnF || 0 : 0;
+  if (learnF > 0) curveScale += (1 - curveScale) * KEEPER_LEARN_TUNING.CURVE_READ * learnF;
   // how much of the dive is timed to the gloves (long shot / free kick) and when it is thrown
   const timed = fkShot ? Math.max(longShot, FK_TIMED) : longShot;
   const diveWindow = fkShot ? FK_DIVE_WINDOW : LONG_SHOT_DIVE_WINDOW;
@@ -1124,14 +1129,16 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
       if (Math.random() < T.READ_CHANCE_BASE + T.READ_CHANCE_SKILL * nRead) react = T.READ_REACT;
       react += (Math.random() * 2 - 1) * T.REACT_JITTER;
       if (unset) react += T.UNSET_REACT_PENALTY * (1 - ls);
-      if (finesseShot) react += SHOT_STYLE_TUNING.FINESSE_GK_REACT_EXTRA * (1 - ls); // the curler from outside the post freezes him
+      if (finesseShot) react += SHOT_STYLE_TUNING.FINESSE_GK_REACT_EXTRA * (1 - ls) * (1 - KEEPER_LEARN_TUNING.FINESSE_FREEZE_CUT * learnF); // the curler from outside the post freezes him (less once he knows it)
       react *= 1 - 0.4 * ls;
+      react *= 1 - KEEPER_LEARN_TUNING.REACT_CUT * learnF; // he has seen this one before
       let err =
         gaussian() * T.READ_ERROR * (1.15 - 0.75 * nRead) * clamp(threat.speed / 35, 0.5, 1.4) * (1 - 0.55 * ls);
       if (Math.random() < T.MISTAKE_CHANCE * (1.4 - nRead) * (1 - 0.7 * ls)) {
         react += T.MISTAKE_EXTRA_REACT;
         err += (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.6);
       }
+      err *= 1 - KEEPER_LEARN_TUNING.ERR_CUT * learnF;
       gk.gkReactTimer = Math.max(0.05, react);
       gk.gkReadErr = err;
       gk.trackingShot = true;
@@ -1172,7 +1179,7 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
     ) {
       gk.gkLobKey = gk.gkThreatKey;
       // reading the loop over him takes a beat (the better the keeper, the shorter): rooted, then the backpedal
-      const read = T.LOB_READ_DELAY * (1.25 - 0.5 * norm);
+      const read = T.LOB_READ_DELAY * (1.25 - 0.5 * norm) * (1 - KEEPER_LEARN_TUNING.LOB_READ_CUT * learnF);
       if (read > 0.01) {
         gk.gkReactTimer = read;
         return;
@@ -1448,6 +1455,11 @@ export function updateGoalkeeperAI(gk, ctx, dt) {
 
   const ref = owner && owner.team !== gk.team ? owner.pos : ball.pos;
   const set = computeKeeperSetPosition(gk, ref.x, ref.z);
+  // BRAMKARZ SIĘ UCZY: leaning toward the corner the human keeps beating him in (keeperLearn.js)
+  if (gk.gkLearnShade && owner && owner.team !== gk.team) {
+    const lim = PITCH.GOAL_HALF_WIDTH - T.POST_INSET;
+    set.z = clamp(set.z + gk.gkLearnShade, -lim, lim);
+  }
   const rawDist = Math.hypot(set.x - gk.pos.x, set.z - gk.pos.z);
   const threatClose = owner && owner.team !== gk.team && Math.hypot(owner.pos.x - goalX, owner.pos.z) < 24;
   if (threatClose) gk.gkSetLatch = T.SET_LATCH_SEC; // stays set through a pass / loose touch near his box

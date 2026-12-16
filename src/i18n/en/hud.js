@@ -210,6 +210,7 @@ export default {
   'Koniec': 'Full time',
   'ZAWODNIK': 'PLAYER',
   '{team} podkręcają tempo!': '{team} turn up the tempo!',
+  'Bramkarz rywali zna już ten strzał!': 'The keeper has read that finish!',
   'Remis': 'Draw',
   '{winner} po karnych': '{winner} on penalties',
   'Bez bramki': 'No goals',
