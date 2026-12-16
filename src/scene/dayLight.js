@@ -341,7 +341,8 @@ export class DayLight {
       l.color.setHex(world.ultra ? (i === 2 ? 0xffe6c6 : 0xcaddff) : 0xf6faff);
       l.intensity = N.spots[i] * lampK * (world.ultra ? 1.42 : 1);
     });
-    const accentK = D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
+    // The cyan canopy and warm roof lights belong to the modern ground only.
+    const accentK = stadium.venue === 'reymonta1979' ? 0 : D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
     (stadium.accentLights || []).forEach((l, i) => {
       l.intensity = N.accents[i] * accentK;
     });

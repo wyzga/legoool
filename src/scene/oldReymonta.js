@@ -8,9 +8,8 @@
 //   the bowl      a low concrete wall with white advertising cloths of the time, then one ring of open
 //                 terraces on the embankment, row on row of grey concrete steps all round the oval, snow
 //                 lying on the upper rows and the aisles;
-//   main stand    on the far side (the top of the match picture), on top of the terraces: a long covered
-//                 stand under a flat roof slab on a row of tall square cream columns (the colonnade), its
-//                 left end a glazed press box, bench rows under the roof; at both ends a tall portal tower;
+//   main stand    behind the match camera: open colonnade, projecting press cabin and flagpoles;
+//   opposite end  facing the clock, two separate entrance pavilions either side of the open marathon gate;
 //   the clock     on the roof of the colonnade behind the left goal, the bulb board of the time: one lamp box
 //                 per letter, the score, the names and the minute in amber bulbs ("1 MALMÖ 85 WISŁA 1", the
 //                 guests on the left);
@@ -47,15 +46,17 @@ export const OLD_REYMONTA = Object.freeze({
   // the curves behind the goals: lower terraces with a colonnade on top (from this far into the curve, in
   // radians from where it leaves the straight: 0 .. PI/2 at the apex behind the goal)
   CURVE_ROWS: 9,
-  CURVE_FROM: 0.42,
+  CURVE_FROM: Math.PI / 7,
   STAND_HALF: 30, // the main stand: half its length...
-  STAND_VIP: 8.5, // ...half its middle (the VIP box and the press box)
+  STAND_VIP: 10, // ...half its middle (the VIP box and the press box)
+  STAND_H: 7.1, // clearance below the main stand roof
+  ROOF_H: 0.92,
   TUNNEL_HALF: 3.2, // the tunnel block down the main stand's terraces (half its width)...
   TUNNEL_ROWS: 6, // ...up to this row
-  COLONNADE_HALF: 0.5, // the colonnade: the middle of each curve only (this many radians either side of the apex)
-  CURVE_SEG: 26, // segments of each half circle
+  GATE_HALF: Math.PI / 14, // two segments either side of the axis
+  CURVE_SEG: 28, // segments of each half circle
   NEAR_Z: -9, // terrace segments with their middle below this are on the camera's side (cutaway)
-  CLOCK: Object.freeze({ CELLS: 20, CELL: 1.0, H: 1.4 }), // the bulb clock: lamp boxes, each this wide; its height
+  CLOCK: Object.freeze({ CELLS: 20, CELL: 1.13, H: 1.5, COLUMN_H: 6.5 }),
   MAST_H: 36,
   MASTS: [
     [-58, -39],
@@ -93,8 +94,8 @@ const COL = {
   cream: 0xe6dfcc,
   creamDark: 0xcfc7b2,
   roof: 0xb9b3a3,
-  glass: 0x4f6576,
-  frame: 0xe9e6dc,
+  glass: 0x465765,
+  frame: 0x403e39,
   bench: 0x7a5b3c,
   mast: 0x5e6266,
   earth: 0x6b6150,
@@ -137,16 +138,34 @@ export function onLowCurve(x, z) {
 
 /** Terrace rows at a point of the oval (the straights full height, the curves lower). */
 export function rowsAt(x, z, rows = O.ROWS) {
+  if (inGate(x, z)) return 0;
   return onLowCurve(x, z) ? Math.min(rows, O.CURVE_ROWS) : rows;
 }
 
-/** True on the middle of a curve, where the colonnade stands behind the low terraces. */
-function onColonnade(x, z) {
-  const ax = Math.abs(x);
-  return ax > O.S && Math.atan2(ax - O.S, Math.abs(z)) > Math.PI / 2 - O.COLONNADE_HALF;
-}
+const inGate = (x, z) => x < -O.S && Math.abs(z) < (-x - O.S) * Math.tan(O.GATE_HALF);
+const AISLES = [-24, -12, 0, 12, 24];
+const FLAG_POLES = [-9.5, 9.5];
+
+// Club names in seven-bit lamp rows. Bold browser fonts lose the openings in
+// M and W at this scale. Keep the score and minute heavier than the names.
+const CLOCK_LETTERS = {
+  A: [0x08, 0x14, 0x22, 0x41, 0x41, 0x7f, 0x41, 0x41, 0x41],
+  I: [0x3e, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x3e],
+  L: [0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x3f],
+  M: [0x41, 0x63, 0x63, 0x55, 0x55, 0x49, 0x41, 0x41, 0x41],
+  S: [0x3e, 0x41, 0x40, 0x20, 0x1c, 0x02, 0x01, 0x41, 0x3e],
+  W: [0x41, 0x41, 0x41, 0x49, 0x49, 0x55, 0x55, 0x22, 0x22],
+  Ö: [0x22, 0, 0x3e, 0x41, 0x41, 0x41, 0x41, 0x41, 0x3e],
+  Ł: [0x20, 0x20, 0x24, 0x28, 0x30, 0x60, 0x20, 0x20, 0x3f],
+};
 
 const rowTop = (n) => ({ r: O.ROW0 + n * O.ROW_D, y: GY + 0.55 + n * O.ROW_RISE });
+
+// One target for the board, the bulb mesh and both opening films.
+export function oldClockCentre() {
+  const { r, y } = rowTop(O.CURVE_ROWS);
+  return { x: O.S + r + 0.88, y: y + O.CLOCK.COLUMN_H + 1.05 + O.CLOCK.H / 2, z: 0 };
+}
 
 /** How far a point lies from the oval's centre line (the radius of the oval through it). */
 export function ovalRadius(x, z) {
@@ -174,6 +193,14 @@ function quad(b, mat, p, n, color, uvs) {
 }
 
 const studUv = (q) => [q[0] / SURROUND.STUD, q[2] / SURROUND.STUD];
+
+// BrickBuilder boxes are open underneath. The camera looks up through the porticoes.
+function soffit(b, x, z, width, depth, y) {
+  const w = width / 2;
+  const d = depth / 2;
+  const corners = [[x-w,y,z-d], [x+w,y,z-d], [x+w,y,z+d], [x-w,y,z+d]];
+  quad(b, MAT_TOP, corners, [0, -1, 0], COL.concreteDark, Array(4).fill([0.04, 0.04]));
+}
 
 /**
  * A band of the oval between radii r0 and r1, top at y1 (studded or smooth), with its inner riser down to y0
@@ -218,15 +245,17 @@ function ovalBand(r0, r1, y0, y1, colorOf, pick, { top = 'stud', inner = true, o
 // ----------------------------------------------------------------------------------------------- ad cloths
 const ADS = [
   ['WISŁA KRAKÓW', '#c8102e', '#ffffff'],
-  ['PUCHAR EUROPY', '#ffffff', '#1d3f8f'],
+  ['PUCHAR EUROPY', '#f4efdf', '#1d3f8f'],
   ['SPORT TO ZDROWIE', '#ffffff', '#c8102e'],
   ['KRAKÓW WITA GOŚCI', '#ffffff', '#1b1b1b'],
   ['OSZCZĘDZAJ W KASIE', '#ffffff', '#2d6b2d'],
   ['JEDŹ KOLEJĄ', '#f2d34a', '#1b1b1b'],
   ['PIJ MLEKO', '#ffffff', '#1d3f8f'],
-  ['BEZPIECZNIE NA DRODZE', '#ffffff', '#c8102e'],
+  ['zakłady gastronomiczne', '#f3eddf', '#382c27'],
   ['TS WISŁA 1906', '#ffffff', '#c8102e'],
-  ['KUPUJ KRAJOWE', '#ffffff', '#1b1b1b'],
+  ['książeczki lokacyjne', '#a53830', '#fff8e6'],
+  ['Sport', '#f3eddf', '#ae3126'],
+  ['KRAKÓW', '#f3eddf', '#252836'],
 ];
 const ADS_EN = {
   'WISŁA KRAKÓW': 'WISŁA KRAKÓW',
@@ -255,10 +284,16 @@ function adTexture(aniso) {
       g.fillRect(gx - 18, y, 36, ch);
     }
     g.fillStyle = ink;
-    g.font = '700 30px "Arial Narrow", Arial, sans-serif';
+    g.font = text === 'Sport' ? 'italic 900 39px Georgia, serif' : '700 30px "Arial Narrow", Arial, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(isEn && ADS_EN[text] ? ADS_EN[text] : text, cw / 2, y + ch / 2 + 1, cw - 30);
+    g.save();
+    g.translate(cw / 2, y + ch / 2 + 1);
+    // The short boards over the two entrances are almost square.
+    const stretch = text === 'Sport' ? 4.1 : 1;
+    g.scale(stretch, 1);
+    g.fillText(isEn && ADS_EN[text] ? ADS_EN[text] : text, 0, 0, (cw - 30) / stretch);
+    g.restore();
     g.fillStyle = 'rgba(0,0,0,0.18)';
     g.fillRect(0, y, cw, 2);
     g.fillRect(0, y + ch - 2, cw, 2);
@@ -311,6 +346,8 @@ export class OldReymonta {
     this.group.add(this.farMesh, this.nearGroup);
 
     this._adCloths(aniso);
+    this._flags();
+    this._pressWindows(aniso);
     this._clockBoard();
     this._lampPanels();
     this._trees();
@@ -387,22 +424,27 @@ export class OldReymonta {
   _track(b) {
     ovalBand(O.TRACK_IN, O.TRACK_IN + 0.22, GY - 0.02, GY + 0.1, () => COL.kerb, () => b, { top: 'smooth' });
     ovalBand(O.TRACK_IN + 0.22, O.TRACK_OUT, GY - 0.06, GY - 0.01, (i) => (i % 3 ? COL.cinder : COL.cinderB), () => b, { inner: false });
-    // the lane lines, faint chalk
-    for (let k = 1; k < 4; k++) {
-      const r = O.TRACK_IN + 0.22 + k * ((O.TRACK_OUT - O.TRACK_IN - 0.22) / 4);
-      ovalBand(r - 0.04, r + 0.04, GY - 0.01, GY - 0.005, () => 0xbdb3a8, () => b, { inner: false, top: 'smooth' });
+    const lane = (O.TRACK_OUT - O.TRACK_IN - 0.22) / 6;
+    for (let k = 1; k <= 6; k++) {
+      const r = O.TRACK_IN + 0.22 + k * lane;
+      ovalBand(r - 0.032, r + 0.032, GY - 0.01, GY + 0.006, () => 0xd7cec0, () => b, { inner: false, top: 'smooth' });
+      for (const s of [-1, 1]) {
+        const z = s * (r - lane / 2);
+        for (const x of [19.5, 20, -23 + 2.4 * k]) b.box(s * x, z, 0.09, lane, GY, 0.012, COL.kerb, { sides: false, top: 'smooth' });
+      }
     }
     // snow lying on the track's outer edge in places
     ovalBand(O.TRACK_OUT - 0.9, O.TRACK_OUT, GY - 0.01, GY + 0.04, () => COL.snowDirty, (i) => (this.rnd() < 0.45 ? b : null), { inner: false });
     // the wall: concrete, a lighter coping
-    ovalBand(O.WALL_IN, O.WALL_OUT, GY - 0.01, GY + O.WALL_H, () => COL.concreteDark, () => b, { top: 'smooth', outer: false });
-    ovalBand(O.WALL_IN - 0.06, O.WALL_OUT + 0.06, GY + O.WALL_H, GY + O.WALL_H + 0.12, () => COL.concrete, () => b, { top: 'smooth' });
+    const wall = (i, p) => inGate(p.x, p.z) ? null : b;
+    ovalBand(O.WALL_IN, O.WALL_OUT, GY - 0.01, GY + O.WALL_H, () => COL.concreteDark, wall, { top: 'smooth', outer: true });
+    ovalBand(O.WALL_IN - 0.06, O.WALL_OUT + 0.06, GY + O.WALL_H, GY + O.WALL_H + 0.12, () => COL.concrete, wall, { top: 'smooth' });
   }
 
   // -- the terraces: one ring of concrete steps on the embankment, aisles, snow on the upper rows
   _terraces(far, near) {
     const rnd = this.rnd;
-    const side = (mid) => (mid.z < O.NEAR_Z ? near : far);
+    const side = (mid) => inGate(mid.x, mid.z) ? null : (mid.z < O.NEAR_Z ? near : far);
     const pick = (i, mid) => side(mid);
     // the walkway behind the wall, then the steps
     ovalBand(O.WALL_OUT, O.ROW0, GY - 0.01, GY + 0.55, () => COL.concreteB, pick, { inner: false });
@@ -448,7 +490,8 @@ export class OldReymonta {
       }
     }
     this._curveEnds(far, near, rows, lowRows);
-    this._colonnades(far, near);
+    this._ends(far, near);
+    this._aisles(far, near);
   }
 
   // where a curve's low terraces meet the straight's tall ones: a concrete side wall over the step and the bank
@@ -484,175 +527,285 @@ export class OldReymonta {
     }
   }
 
-  // -- the curves' colonnades: square cream columns in two rows on a deck behind the low terraces, a flat roof
-  _colonnades(far, near) {
-    const { r: rTop, y: yTop } = this.curveTop;
-    const colH = 5.6;
-    const roofY = yTop + colH;
-    const rF = rTop + 1.2;
-    const rB = rTop + 4.6;
-    this.colonnade = { rTop, yTop, roofY };
-    const low = (i, mid) => (onColonnade(mid.x, mid.z) ? (mid.z < O.NEAR_Z ? near : far) : null);
-    // the roof slab with its fascia, a skin of snow on top
-    ovalBand(rTop + 0.55, rTop + 5.4, roofY, roofY + 0.6, () => COL.cream, low, { top: 'smooth', inner: true, outer: true });
-    ovalBand(rTop + 0.75, rTop + 5.2, roofY + 0.6, roofY + 0.66, () => COL.snowDirty, low, { top: 'smooth', inner: false, outer: false });
-    ovalBand(rTop + 0.5, rTop + 5.45, roofY - 0.35, roofY, () => COL.creamDark, low, { top: false, inner: true, outer: true });
-    // a plinth course along the front
-    ovalBand(rTop + 0.75, rTop + 1.65, yTop, yTop + 0.35, () => COL.creamDark, low, { top: 'smooth', inner: true });
-    // columns: at every point of the curve's polyline and halfway between, where both ends are on the low part
-    for (const [r, front] of [
-      [rF, true],
-      [rB, false],
-    ]) {
-      const pts = ovalPoints(r);
-      const n = pts.length;
-      for (let i = 0; i < n; i++) {
-        const p = pts[i];
-        const q = pts[(i + 1) % n];
-        const mid = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, nx: (p.nx + q.nx) / 2, nz: (p.nz + q.nz) / 2 };
-        if (!onColonnade(mid.x, mid.z)) continue;
-        for (const c of [p, mid]) {
-          const bld = c.z < O.NEAR_Z ? near : far;
-          const rot = Math.atan2(c.nx, c.nz);
-          bld.box(c.x, c.z, 0.66, 0.66, yTop, colH, COL.cream, { rot, top: false });
-          if (front) bld.box(c.x, c.z, 0.95, 0.95, roofY - 0.35, 0.35, COL.creamDark, { rot, top: false });
+  // The aerial view shows two very different ends. At +X a straight portico crosses
+  // the arc. At -X the track opens out between two small free-standing pavilions.
+  _ends(far, near) {
+    const { r, y } = this.curveTop;
+    const x = O.S + r;
+    const h = O.CLOCK.COLUMN_H;
+    const roof = y + h;
+    const slab = { top: 'smooth' };
+    const cap = { ...slab, roof: COL.snowDirty };
+    const pier = { top: false };
+    // Rectangular apron over the bank, central gallery and the pale parapet below the clock.
+    far.box(x + 2.4, 0, 5.2, 32, GY, y - GY, COL.concreteB, slab);
+    far.box(x - 1.65, 0, 3.8, 11.6, GY, y - GY, COL.concrete, slab);
+    far.box(x - 3.52, 0, 0.24, 11.8, y, 0.9, COL.creamDark, slab);
+    far.box(x - 3.62, 0, 0.22, 12, y + 0.88, 0.14, COL.cream, slab);
+    for (const s of [-1, 1]) {
+      far.box(x - 1.6, s * 5.85, 4.1, 0.28, y, 1, COL.cream, slab);
+      // Paired piers framing a recessed entrance at each end.
+      for (const z of [12, 15.45]) {
+        far.box(x + 2.5, s * z, 4.75, 0.82, y, h + 0.25, COL.cream, pier);
+        far.box(x + 0.1, s * z, 0.55, 1.05, y, 0.58, COL.creamDark, slab);
+      }
+      far.box(x + 2.45, s * 13.72, 5, 3.6, roof - 0.85, 1.56, COL.creamDark, slab);
+    }
+    for (let k = -5; k <= 5; k++) {
+      for (const dx of [0.55, 4.35]) {
+        far.box(x + dx, k * 2, 0.58, 0.47, y, h, dx < 1 ? COL.cream : COL.concreteB, pier);
+        far.box(x + dx, k * 2, 0.74, 0.66, roof - 0.48, 0.48, COL.creamDark, pier);
+      }
+    }
+    far.box(x + 2.5, 0, 5.1, 32.2, roof - 0.35, 1.04, COL.creamDark, slab);
+    soffit(far, x + 2.5, 0, 5.1, 32.2, roof - 0.35);
+    far.box(x + 2.5, 0, 5.55, 32.7, roof + 0.69, 0.21, COL.cream, cap);
+    // Opposite gate. Cap the sides of the cut through the bank along the same radial
+    // lines as the missing terrace segments. The passage remains clear to ground level.
+    const a = O.GATE_HALF;
+    far.box(-x - 3.5, 0, 25.8, 12, GY - 0.08, 0.075, COL.concreteB, slab);
+    for (const s of [-1, 1]) {
+      const b = s < 0 ? near : far;
+      const rot = s * a;
+      for (let k = 0; k < O.CURVE_ROWS + 2; k++) {
+        const d = k < O.CURVE_ROWS ? O.ROW_D : 5.6;
+        const rad = O.ROW0 + Math.min(k, O.CURVE_ROWS) * O.ROW_D + (k > O.CURVE_ROWS ? d : 0) + d / 2;
+        const top = rowTop(Math.min(O.CURVE_ROWS, k + 1)).y + 0.6;
+        b.box(-O.S - rad * Math.cos(a), s * rad * Math.sin(a), d, 0.32, GY, top - GY, COL.creamDark, { rot, top: 'smooth' });
+      }
+      const z = s * 11.7;
+      b.box(-x - 1.6, z, 5.7, 6.7, GY, y - GY, COL.concrete, slab);
+      for (const dz of [-2.7, 0, 2.7]) {
+        for (const dx of [-0.55, 3.85]) b.box(-x - dx, z + dz, 0.7, 0.64, y, h, COL.cream, pier);
+      }
+      b.box(-x - 1.6, z, 5.4, 6.3, roof - 0.42, 0.82, COL.creamDark, slab);
+      soffit(b, -x - 1.6, z, 5.4, 6.3, roof - 0.42);
+      b.box(-x - 1.6, z, 5.9, 6.8, roof + 0.4, 0.25, COL.cream, cap);
+      for (let k = 0; k < 10; k++) {
+        b.box(-x - 1.7 + k * 0.82, s * 7.55, 0.83, 1.65, GY, (y - GY) * (1 - k / 10), COL.concrete, slab);
+      }
+    }
+  }
+
+  _aisles(far, near) {
+    // White-painted handrails running down the stairways, cross rails at mid-height.
+    for (const s of [-1, 1]) {
+      const b = s < 0 ? near : far;
+      for (const x of AISLES) {
+        if (s < 0 && !x) continue;
+        const at = (i) => [GY + 0.55 + i * O.ROW_RISE, s * (O.ROW0 + (i - 0.5) * O.ROW_D)];
+        for (let i = 1; i <= O.ROWS; i++) {
+          const [y, z] = at(i);
+          b.box(x, z, 1.42, O.ROW_D, y, 0.045, COL.concreteDark, { top: 'smooth' });
+          if (i % 3 === 1 || i === O.ROWS) b.box(x, z, 0.085, 0.085, y, 1.02, COL.kerb, { top: false });
         }
+        const [y0, z0] = at(1);
+        const [y1, z1] = at(O.ROWS);
+        const uv = Array(4).fill([0.04, 0.04]);
+        for (const sign of [-1, 1]) {
+          const xx = x + sign * 0.055;
+          quad(b, MAT_SIDE, [[xx,y0+0.93,z0], [xx,y1+0.93,z1], [xx,y1+1.04,z1], [xx,y0+1.04,z0]], [sign,0,0], COL.kerb, uv);
+        }
+        quad(b, MAT_TOP, [[x-0.055,y0+1.04,z0], [x-0.055,y1+1.04,z1], [x+0.055,y1+1.04,z1], [x+0.055,y0+1.04,z0]], [0,1,0], COL.kerb, uv);
       }
-    }
-    // solid piers closing both ends of each colonnade
-    const pm = ovalPoints(rTop + 2.95);
-    for (let i = 0; i < pm.length; i++) {
-      const p = pm[i];
-      const prev = pm[(i - 1 + pm.length) % pm.length];
-      const next = pm[(i + 1) % pm.length];
-      const inA = onColonnade((prev.x + p.x) / 2, (prev.z + p.z) / 2);
-      const inB = onColonnade((p.x + next.x) / 2, (p.z + next.z) / 2);
-      if (inA === inB) continue;
-      const bld = p.z < O.NEAR_Z ? near : far;
-      bld.box(p.x, p.z, 1.2, 5.2, yTop, colH + 0.6, COL.cream, { rot: Math.atan2(p.nx, p.nz), top: 'smooth', roof: COL.snowDirty });
+      for (let x = -30; x <= 30; x += 12) {
+        const { r, y } = rowTop(11);
+        const z = s * r;
+        b.box(x, z, 10.1, 0.11, y + 0.98, 0.12, COL.cream, { top: 'smooth' });
+        for (let j = -5; j <= 5; j += 2.5) b.box(x + j, z, 0.09, 0.1, y, 1, COL.cream, { top: false });
+      }
     }
   }
 
-  // -- the main stand on the camera's side (-z, behind the match camera), as it stood in the 1970s: a long
-  // colonnade on top of the terraces (bench rows under a thin flat roof on tall cream columns) left and right, and
-  // in the middle the VIP box (red seats in front of a cream wall) with the glazed press box over it. Below it a
-  // cream tunnel block with a sign comes down the terraces to the track. Laid out as if on +z and turned half round
-  // (x, z -> -x, -z), so it faces the pitch.
-  _mainStand(nb) {
-    const b = { box: (x, z, w, d, y0, h, color, opts) => nb.box(-x, -z, w, d, y0, h, color, opts) };
-    const { r: rTop, y: yTop } = this.top;
-    const z0 = rTop + 0.3; // its front, on top of the terraces' back
-    const depth = 7.2;
-    const z1 = z0 + depth;
-    const xh = O.STAND_HALF; // half its length
-    const ch = O.STAND_VIP; // half the middle (the VIP box, the press box over it)
-    const colH = 6.4;
-    const roofY = yTop + colH;
-    this.mainStand = { z0, z1, yTop, roofY };
-    // the deck it stands on (solid down to the ground behind the embankment)
-    b.box(0, (z0 + z1) / 2, 2 * xh + 2, depth, GY, yTop - GY, COL.creamDark, { top: 'smooth' });
-    // left and right: bench rows rising to the back
-    const wings = [
-      [-xh + 0.4, -ch - 0.4],
-      [ch + 0.4, xh - 0.4],
-    ];
-    for (let r = 0; r < 6; r++) {
-      const z = z0 + 0.6 + r * 1.0;
-      const y = yTop + r * 0.42;
-      for (const [xa, xb] of wings) {
-        b.box((xa + xb) / 2, z, xb - xa, 1.0, yTop, y + 0.42 - yTop, r % 2 ? COL.concrete : COL.concreteB, { top: 'smooth' });
-        b.box((xa + xb) / 2, z - 0.1, xb - xa, 0.36, y + 0.42, 0.12, COL.bench, { top: 'stud' });
+  // The colonnade is open to the sky behind the benches. Only the projecting
+  // glazed cabin in the middle has a back wall. Local depth increases away from the pitch.
+  _mainStand(b) {
+    const { r, y } = this.top;
+    const front = r + 0.3;
+    const depth = 6.4;
+    const roof = y + O.STAND_H;
+    const ch = O.STAND_VIP;
+    const xh = O.STAND_HALF;
+    const box = (x, d, w, l, base, height, colour, top = 'smooth') =>
+      b.box(x, -front - d, w, l, base, height, colour, { top });
+    box(0, depth / 2, 2 * xh + 1, depth, GY, y - GY, COL.creamDark);
+    for (const s of [-1, 1]) {
+      const centre = s * (ch + xh) / 2;
+      for (let i = 0; i < 4; i++) {
+        const d = 1.4 + i;
+        box(centre, d, xh - ch - 1, 1, y, (i + 1) * 0.42, COL.concreteB);
+        box(centre, d - 0.1, xh - ch - 1, 0.38, y + (i + 1) * 0.42, 0.12, COL.bench, 'stud');
+      }
+      for (let k = 0; k <= 7; k++) {
+        const x = s * (ch + (xh - ch) * k / 7);
+        const w = k === 7 || !k ? 0.85 : 0.48;
+        for (const d of [0.35, depth - 0.5]) {
+          box(x, d, w, 0.65, y, roof - y, d < 1 ? COL.cream : COL.concrete, false);
+          box(x, d, w + 0.22, 0.85, roof - 0.45, 0.45, COL.creamDark, false);
+        }
+        box(x, depth / 2, w, depth, roof - 0.32, 0.35, COL.concreteB, false);
       }
     }
-    // back wall with small windows
-    b.box(0, z1 - 0.2, 2 * xh + 2, 0.4, yTop, colH, COL.cream, { top: 'smooth' });
-    for (let x = -xh + 2; x <= xh - 2; x += 3.2) b.box(x, z1 - 0.42, 1.3, 0.06, yTop + colH - 2.2, 1.1, COL.window, { top: false });
-    // the middle, low: the VIP box - a parapet, three rows of red seats, a cream wall with dark doors behind them
-    const vipH = 2.7;
-    b.box(0, z0 + 0.25, 2 * ch, 0.3, yTop, 0.75, COL.cream, { top: 'smooth' });
-    for (let r = 0; r < 3; r++) {
-      const z = z0 + 0.9 + r * 0.9;
-      const y = yTop + r * 0.32;
-      b.box(0, z, 2 * ch - 0.4, 0.9, yTop, y + 0.32 - yTop, COL.concreteB, { top: 'smooth' });
-      b.box(0, z - 0.08, 2 * ch - 0.8, 0.34, y + 0.32, 0.16, COL.vipSeat, { top: 'stud' });
+    box(0, depth / 2, 2 * xh + 1.2, depth + 0.6, roof, 0.76, COL.cream);
+    soffit(b, 0, -front - depth / 2, 2 * xh + 1.2, depth + 0.6, roof);
+    box(0, depth / 2, 2 * xh + 1.8, depth + 1.05, roof + 0.76, O.ROOF_H - 0.76, COL.snowDirty);
+    // VIP rows below the cantilever. The glazed bay projects beyond the front columns.
+    for (let i = 0; i < 3; i++) {
+      box(0, 0.9 + i * 0.9, 2 * ch - 1, 0.9, y, 0.32 * (i + 1), COL.concreteB);
+      box(0, 0.82 + i * 0.9, 2 * ch - 1, 0.34, y + 0.32 * (i + 1), 0.16, COL.vipSeat, 'stud');
     }
-    b.box(0, z0 + 3.9, 2 * ch, 0.5, yTop, vipH, COL.cream, { top: 'smooth' });
-    for (let x = -ch + 1.6; x <= ch - 1.6; x += 2.4) b.box(x, z0 + 3.62, 1.1, 0.06, yTop + 0.9, 1.6, COL.window, { top: false });
-    // ...and over it the glazed press box: two bands of panes on a cream frame, set right under the roof
-    const gy0 = yTop + vipH;
-    b.box(0, (z0 + 3.4 + z1) / 2, 2 * ch, z1 - z0 - 3.4, gy0, roofY - gy0, COL.cream, { top: 'smooth' });
-    b.box(0, z0 + 2.6, 2 * ch + 0.2, 1.6, gy0 - 0.25, 0.3, COL.creamDark, { top: 'smooth' }); // its floor slab, out over the seats
-    for (let x = -ch + 0.75; x < ch - 0.3; x += 1.3) {
-      for (const [y, h] of [
-        [gy0 + 0.35, 1.35],
-        [gy0 + 1.95, 1.35],
-      ]) {
-        b.box(x + 0.55, z0 + 3.38, 1.05, 0.06, y, h, COL.glass, { top: false });
+    const sill = y + 2.85;
+    box(0, 4.7, 2 * ch, 3.4, y, roof - y, COL.concreteDark);
+    box(0, 1.05, 2 * ch + 0.4, 4.5, sill - 0.22, 0.22, COL.creamDark);
+    box(0, 0.95, 2 * ch + 0.2, 4.7, sill, 0.68, COL.frame);
+    box(0, 0.95, 2 * ch + 0.3, 4.85, roof - 0.68, 0.78, COL.frame);
+    // Dark steel mullions and side returns. The panes sit just behind the bars.
+    const panes = 16;
+    const pane = 2 * ch / panes;
+    for (let i = 0; i <= panes; i++) {
+      const x = -ch + i * pane;
+      box(x, -1.32, 0.085, 0.16, sill, roof - sill, 0x282825, false);
+    }
+    for (const s of [-1, 1]) {
+      box(s * ch, 0.95, 0.12, 4.5, sill + 0.68, roof - sill - 1.36, COL.glass);
+      for (let j = 0; j < 4; j++) box(s * ch, -1.3 + j * 1.12, 0.18, 0.09, sill, roof - sill, COL.frame, false);
+      // Rooftop aerials and paired horn loudspeakers on squat brackets.
+      box(s * 5, 1.25, 0.055, 0.055, roof + 0.92, 3.1, COL.mast);
+      for (const x of [s * 13, s * 14]) {
+        box(x, 0.32, 0.12, 0.14, roof + 0.92, 0.65, COL.mast);
+        box(x, 0.38, 0.42, 0.66, roof + 1.38, 0.38, COL.mast);
+        box(x, 0, 0.68, 0.22, roof + 1.25, 0.62, COL.frame);
       }
     }
-    b.box(0, z0 + 3.36, 2 * ch, 0.1, gy0 + 1.73, 0.18, COL.frame, { top: 'smooth' });
-    // left and right: the colonnade, tall slim square columns along the front and the back
-    for (const [xa, xb] of wings) {
-      const n = Math.round((xb - xa) / 2.1);
-      for (let k = 0; k <= n; k++) {
-        const x = xa + ((xb - xa) * k) / n;
-        b.box(x, z0 + 0.35, 0.5, 0.5, yTop, colH, COL.cream, { top: false });
-        b.box(x, z1 - 0.55, 0.5, 0.5, yTop, colH, COL.cream, { top: false });
-        b.box(x, z0 + 0.35, 0.72, 0.72, roofY - 0.25, 0.25, COL.creamDark, { top: false });
-      }
+    box(0, -1.35, 2 * ch, 0.1, roof - 1.46, 0.08, COL.frame);
+    this.pressAt = { z: -front + 1.28, y: (sill + roof) / 2, height: roof - sill - 1.34 };
+    for (const x of FLAG_POLES) {
+      b.box(x, -O.WALL_IN, 0.12, 0.12, GY, 14.35, COL.mast, { top: 'smooth' });
+      b.box(x, -O.WALL_IN, 0.22, 0.22, 14.33, 0.2, COL.cream, { top: 'smooth' });
     }
-    // the middle's corners: broad piers
-    for (const sx of [-1, 1]) b.box(sx * ch, (z0 + z1) / 2, 0.9, depth - 0.4, yTop, colH, COL.cream, { top: false });
-    // the roof slab and its fascia (thin)
-    b.box(0, (z0 + z1) / 2 - 0.3, 2 * xh + 3.2, depth + 1.6, roofY, 0.4, COL.roof, { top: 'smooth', roof: COL.snowDirty });
-    b.box(0, z0 - 0.45, 2 * xh + 3.2, 0.25, roofY - 0.15, 0.6, COL.cream, { top: false });
-    // stairs from the terraces up to the stand
-    for (const x of [-xh + 8, -ch - 3, ch + 3, xh - 8]) {
-      for (let k = 0; k < 4; k++) b.box(x, z0 - 0.2 - k * 0.5, 2.4, 0.5, yTop - (k + 1) * 0.42, 0.42, COL.concreteB, { top: 'smooth' });
-    }
-    // the tunnel block down the terraces in the middle: cream, a dark mouth on the track, a white sign over it
     const tr0 = O.WALL_OUT + 0.1;
-    const tr1 = O.ROW0 + O.TUNNEL_ROWS * O.ROW_D;
-    const th = GY + 0.55 + O.TUNNEL_ROWS * O.ROW_RISE + 0.3;
-    b.box(0, (tr0 + tr1) / 2, 2 * O.TUNNEL_HALF, tr1 - tr0, GY, th - GY, COL.cream, { top: 'smooth' });
-    b.box(0, tr0 - 0.02, 2.6, 0.06, GY, 2.1, COL.window, { top: false });
-    b.box(0, tr0 - 0.06, 2 * O.TUNNEL_HALF - 0.4, 0.1, th - 1.0, 0.75, COL.kerb, { top: false });
-    for (const sx of [-1, 1]) b.box(sx * (O.TUNNEL_HALF + 0.6), tr0 + 1.4, 1.2, 2.8, GY, 1.0, COL.concreteB, { top: 'smooth' });
+    const tr1 = rowTop(O.TUNNEL_ROWS).r;
+    const th = rowTop(O.TUNNEL_ROWS).y + 0.45;
+    b.box(0, -(tr0 + tr1) / 2, 2 * O.TUNNEL_HALF, tr1 - tr0, GY, th - GY, COL.cream, { top: 'smooth' });
+    b.box(0, -tr0 + 0.04, 4, 0.1, GY, th - 0.75, 0x262525, { top: false });
+    b.box(0, -tr0 + 0.45, 8, 1.7, th - 0.66, 0.69, COL.concreteDark, { top: 'smooth' });
   }
 
-  // -- the tall portal towers at both ends of the far terraces; the bulb clock on the left colonnade (_clockFrame)
-  _towers(b) {
-    const z0 = this.top.r + 0.3;
-    const yTop = this.top.y;
-    const tower = (x, z, rot, h, y0 = yTop) => {
-      const P = (lx, lz) => [x + lx * Math.cos(rot) + lz * Math.sin(rot), z - lx * Math.sin(rot) + lz * Math.cos(rot)];
-      // two pylons and a block across the top with a dark opening under it
-      for (const s of [-1, 1]) {
-        const [px, pz] = P(s * 1.55, 0);
-        b.box(px, pz, 0.95, 1.6, GY, y0 - 1 + h - GY, COL.cream, { rot, top: 'smooth' });
+  _pressWindows(aniso) {
+    const cv = document.createElement('canvas');
+    cv.width = 1024;
+    cv.height = 144;
+    const g = cv.getContext('2d');
+    const glass = g.createLinearGradient(0, 0, 0, cv.height);
+    glass.addColorStop(0, '#243039');
+    glass.addColorStop(0.55, '#617180');
+    glass.addColorStop(1, '#363639');
+    g.fillStyle = glass;
+    g.fillRect(0, 0, cv.width, cv.height);
+    const rnd = mulberry(197903);
+    for (let x = 0; x < cv.width; x += 64) {
+      g.fillStyle = 'rgba(0,0,0,' + 0.26 * rnd() + ')';
+      g.fillRect(x, 0, 64, cv.height);
+      if (rnd() < 0.67) {
+        const dx = x + 8 + rnd() * 26;
+        const dy = 85 + rnd() * 13;
+        g.fillStyle = '#24262a';
+        g.fillRect(dx + 6, dy - 4, 10, 4);
+        g.fillRect(dx, dy, 22, 21);
+        g.fillRect(dx + 5, dy + 20, 12, 6);
+        g.fillRect(dx - 7, dy + 25, 36, 36);
       }
-      const [cx, cz] = P(0, 0);
-      b.box(cx, cz, 4.1, 1.8, y0 - 1 + h, 2.6, COL.cream, { rot, top: 'smooth', roof: COL.snow });
-      b.box(cx, cz, 2.0, 1.9, y0 - 1 + h + 0.7, 1.2, COL.window, { rot, top: false });
-      b.box(cx, cz, 4.4, 2.1, y0 - 1 + h - 0.25, 0.25, COL.creamDark, { rot, top: false });
-    };
-    tower(-34.5, z0 + 1.2, 0, 9.5);
-    tower(34.5, z0 + 1.2, 0, 9.5);
-    this._clockFrame(b);
+    }
+    g.shadowColor = '#ffe4aa';
+    g.shadowBlur = 14;
+    g.fillStyle = '#ffefcb';
+    for (let x = 80; x < cv.width; x += 256) g.fillRect(x, 50, 34, 5);
+    g.shadowBlur = 0;
+    g.fillStyle = 'rgba(210,225,230,0.12)';
+    g.transform(1, 0, -0.75, 1, 0, 0);
+    for (const x of [115, 185, 554, 924]) g.fillRect(x, 0, 20 + rnd() * 40, cv.height);
+    const map = new THREE.CanvasTexture(cv);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = aniso;
+    this.tex.press = map;
+    this.pressMat = new THREE.MeshBasicMaterial({ map });
+    const { height, y, z } = this.pressAt;
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(2 * O.STAND_VIP, height), this.pressMat);
+    pane.position.set(0, y, z);
+    pane.name = 'OldReymontaPress';
+    this.nearGroup.add(pane);
   }
 
-  // -- the bulb clock: a long dark housing standing on the roof of the colonnade behind the left goal (+x: the
-  // match camera looks from -z, so +x is on the left of its picture), over its middle, facing the pitch (-x); the lamp boxes themselves are a canvas on the housing's face (_clockBoard),
-  // redrawn when the score / minute change. (Straight, on a curved roof: its ends stay on the slab.)
-  _clockFrame(b) {
+  // Two vertical standards at the track. The hoist edge remains pinned to the mast.
+  _flags() {
+    this.flags = FLAG_POLES.map((x, i) => {
+      const cv = document.createElement('canvas');
+      cv.width = 192;
+      cv.height = 384;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#c51c2a';
+      g.fillRect(0, 0, 192, 384);
+      g.fillStyle = '#fffaf0';
+      if (!i) {
+        g.beginPath();
+        for (let j = 0; j < 10; j++) {
+          const a = j * Math.PI / 5;
+          const r = j % 2 ? 31 : 79;
+          g.lineTo(96 + Math.sin(a) * r, 192 - Math.cos(a) * r);
+        }
+        g.fill();
+      } else {
+        g.fillRect(64, 0, 64, 384);
+        g.fillStyle = '#254583';
+        g.fillRect(128, 0, 64, 384);
+      }
+      const map = new THREE.CanvasTexture(cv);
+      map.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.22 });
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 4.8, 12, 8), mat);
+      flag.position.set(x, 14.1, -O.WALL_IN);
+      flag.name = 'OldReymontaFlag';
+      this.nearGroup.add(flag);
+      return flag;
+    });
+    this.updateFlags(0);
+  }
+
+  updateFlags(time) {
+    if (!this.nearGroup.visible) return;
+    for (const flag of this.flags) {
+      const geo = flag.geometry;
+      const { uv, position } = geo.attributes;
+      for (let i = 0; i < uv.count; i++) {
+        const u = uv.getX(i);
+        const v = 1 - uv.getY(i);
+        const phase = 7 * u + 2 * v - time * 2.8 + flag.position.x;
+        position.setXYZ(i, u * (2.24 + 0.12 * Math.cos(phase)), -4.8 * v - 0.27 * u * u, u * (0.25 + 0.32 * Math.sin(phase)));
+      }
+      position.needsUpdate = true;
+      geo.computeVertexNormals();
+    }
+  }
+
+  // Low masonry stair towers at the ends of the uncovered straight.
+  _towers(b) {
+    b.box(0, this.top.r + 0.16, 60, 0.25, this.top.y + 0.89, 1.13, COL.concreteDark, { top: 'smooth' });
+    for (const s of [-1, 1]) {
+      const x = s * 35;
+      const z = this.top.r - 0.12;
+      const y = this.top.y;
+      b.box(x, z, 4.1, 3.5, GY, y + 3.65 - GY, COL.cream, { top: 'smooth' });
+      b.box(x, z - 1.8, 2.85, 0.16, y + 2.85, 1.6, COL.window, { top: false });
+      for (const dx of [-1.75, 0, 1.75]) b.box(x + dx, z - 1.9, 0.21, 0.23, y, 4.55, COL.cream, { top: false });
+      b.box(x, z, 4.1, 3.5, y + 3.65, 0.86, COL.window, { top: false });
+      b.box(x, z, 4.65, 4.35, y + 4.51, 0.28, COL.creamDark, { top: 'smooth', roof: COL.snowDirty });
+    }
     const C = O.CLOCK;
-    const { rTop, roofY } = this.colonnade;
-    const w = C.CELLS * C.CELL + 0.6;
-    const y0 = roofY + 0.66;
-    const x = O.S + rTop + 1.25;
-    b.box(x + 0.3, 0, 0.6, w, y0, C.H + 0.3, COL.clockBox, { top: 'smooth', roof: COL.snow });
-    b.box(x - 0.05, 0, 0.12, w + 0.2, y0 - 0.02, 0.12, COL.creamDark, { top: false });
-    this.clockAt = { x: x - 0.02, y: y0 + 0.15 };
+    const { x, y } = oldClockCentre();
+    const w = C.CELLS * C.CELL;
+    this.clockAt = { x, y: y - C.H / 2 };
+    b.box(x + 0.37, 0, 0.67, w + 0.12, this.clockAt.y - 0.08, C.H + 0.18, COL.clockBox, { top: 'smooth', roof: COL.snow });
+    b.box(x + 0.35, 0, 0.94, w + 0.45, this.clockAt.y - 0.15, 0.13, COL.creamDark, { top: 'smooth' });
   }
 
   _clockBoard() {
@@ -686,6 +839,14 @@ export class OldReymonta {
     if (this._glyphs.has(ch)) return this._glyphs.get(ch);
     const GW = 9;
     const GH = 13;
+    const on = [];
+    if (CLOCK_LETTERS[ch]) {
+      CLOCK_LETTERS[ch].forEach((bits, y) => {
+        for (let x = 0; x < 7; x++) if (bits & (64 >> x)) on.push([x + 1, y + 3]);
+      });
+      this._glyphs.set(ch, { GW, GH, on });
+      return this._glyphs.get(ch);
+    }
     const c = document.createElement('canvas');
     c.width = GW;
     c.height = GH;
@@ -696,7 +857,6 @@ export class OldReymonta {
     g.textBaseline = 'alphabetic';
     g.fillText(ch, GW / 2, GH - 1);
     const d = g.getImageData(0, 0, GW, GH).data;
-    const on = [];
     for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (d[(y * GW + x) * 4 + 3] > 110) on.push([x, y]);
     const out = { GW, GH, on };
     this._glyphs.set(ch, out);
@@ -799,16 +959,14 @@ export class OldReymonta {
   _skyline(b) {
     const blocks = [
       // x, z, w, d, h
-      [-150, 120, 46, 12, 34],
-      [-95, 150, 40, 12, 40],
-      [-30, 175, 54, 12, 30],
-      [40, 165, 40, 12, 44],
-      [105, 140, 50, 12, 34],
-      [165, 90, 14, 44, 38],
-      [175, 10, 14, 50, 30],
-      [-175, 40, 14, 48, 36],
-      [-170, -60, 14, 40, 28],
-      [150, -110, 44, 12, 26],
+      [-150, 120, 46, 12, 12],
+      [-95, 170, 40, 12, 18],
+      [-30, 175, 54, 12, 10],
+      [40, 165, 40, 12, 14],
+      [105, 140, 50, 12, 12],
+      [165, 90, 14, 44, 10],
+      [-170, -60, 14, 40, 9],
+      [150, -110, 44, 12, 9],
     ];
     for (const [x, z, w, d, h] of blocks) {
       b.box(x, z, w, d, GY - 0.05, h, COL.block, { top: 'smooth', roof: COL.snowDirty });
@@ -836,20 +994,13 @@ export class OldReymonta {
     const { tex, count } = adTexture(aniso);
     this.adTex = tex;
     this.adMat = new THREE.MeshLambertMaterial({ map: tex });
-    const pts = ovalPoints(O.WALL_IN - 0.02, 20, 10);
+    const pts = ovalPoints(O.WALL_IN - 0.07, O.CURVE_SEG, 10);
     const pos = [];
     const uv = [];
     const nor = [];
     const rnd = mulberry(7);
-    const h = 0.8;
-    const y0 = GY + 0.12;
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i];
-      const q = pts[(i + 1) % pts.length];
+    const board = (p, q, y0, h, k) => {
       const len = Math.hypot(q.x - p.x, q.z - p.z);
-      if (len < 0.5) continue;
-      if (rnd() < 0.18) continue; // gaps between the cloths
-      const k = Math.floor(rnd() * count);
       const v0 = 1 - (k + 1) / count;
       const v1 = 1 - k / count;
       const nx = -(p.nx + q.nx) / 2;
@@ -880,7 +1031,19 @@ export class OldReymonta {
         uv.push(u, v);
         nor.push(nx, 0, nz);
       }
+    };
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const q = pts[(i + 1) % pts.length];
+      if (inGate((p.x + q.x) / 2, (p.z + q.z) / 2) || rnd() < 0.18) continue;
+      board(p, q, GY + 0.12, 0.8, Math.floor(rnd() * (count - 2)));
     }
+    // Painted panels spanning the end piers and signs on the crest of the opposite bank.
+    const end = (z) => ({ x: this.clockAt.x - 0.98, z, nx: 1, nz: 0 });
+    for (const z of [-13.7, 13.7]) board(end(z + 1.7), end(z - 1.7), this.clockAt.y - 2.3, 1.54, count - 2);
+    board(end(5.1), end(-5.1), this.clockAt.y - 1.38, 1.03, count - 1);
+    const crest = (x) => ({ x, z: this.top.r - 0.04, nx: 0, nz: 1 });
+    for (let x = -30; x < 30; x += 6) board(crest(x), crest(x + 6), this.top.y + 0.94, 1.05, Math.floor(rnd() * (count - 2)));
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -970,6 +1133,14 @@ export class OldReymonta {
       if (ovalRadius(x, z) < 60) return;
       spots.push({ x, z, s, pine });
     };
+    // Break up the horizon just beyond the banks. Leave the gate approach clear.
+    for (let i = 0; i < Math.floor(max * 0.45); i++) {
+      const a = i * 2.4;
+      const x = Math.cos(a) * (92 + rnd() * 18);
+      const z = Math.sin(a) * (66 + rnd() * 19);
+      if ((x < 0 && Math.abs(z) < 10) || (z < -60 && Math.abs(x) < 37)) continue;
+      tryAdd(x, z, 1 + rnd() * 1.02, rnd() < 0.38);
+    }
     let guard = 0;
     while (spots.length < max && guard++ < 8000) {
       const a = rnd() * Math.PI * 2;
@@ -984,9 +1155,13 @@ export class OldReymonta {
       [0.32, 3.0, 0.32, -0.75, 5.2, 0.2, 0.6, 0],
       [0.28, 2.6, 0.28, 0, 6.2, 0.8, 0, 0.55],
       [0.26, 2.4, 0.26, 0.1, 5.8, -0.8, 0, -0.6],
-      [0.24, 2.2, 0.24, 0, 7.4, 0, 0, 0],
-      [0.2, 1.6, 0.2, 1.6, 7.4, 0, -0.9, 0],
-      [0.2, 1.5, 0.2, -1.5, 6.9, 0.3, 0.9, 0],
+      [0.24, 3.5, 0.24, 0, 6.8, 0, 0, 0],
+      [0.2, 1.6, 0.2, 2.1, 7.3, 0, -0.9, 0],
+      [0.2, 1.5, 0.2, -2.04, 6.8, 0.2, 0.9, 0],
+      [0.16, 1.9, 0.16, -1.45, 7.1, 0.2, 0.08, 0],
+      [0.16, 1.8, 0.16, 1.46, 7.45, 0, 0.14, 0],
+      [0.18, 1.7, 0.18, 0, 7.45, -1.8, 0, -0.76],
+      [0.18, 1.8, 0.18, 0, 7.78, 2.1, 0, 0.84],
     ]) {
       const g = new THREE.BoxGeometry(w, h, d);
       g.rotateZ(rz);
@@ -1061,7 +1236,7 @@ export class OldReymonta {
   setDaylight(k = 1) {
     const wall = O.NIGHT_WALL + (1 - O.NIGHT_WALL) * k;
     for (const m of Object.values(this.mats)) m.color.setScalar(wall);
-    for (const m of [...(this.treeMats || []), this.housingMat, this.adMat, this.clockMat].filter(Boolean)) {
+    for (const m of [...(this.treeMats || []), this.housingMat, this.adMat, this.clockMat, this.pressMat].filter(Boolean)) {
       m.userData.base ??= m.color.clone();
       m.color.copy(m.userData.base).multiplyScalar(wall);
     }
@@ -1087,6 +1262,11 @@ export class OldReymonta {
 
   dispose() {
     this.group.parent?.remove(this.group);
+    this.pressMat.dispose();
+    for (const flag of this.flags) {
+      flag.material.map.dispose();
+      flag.material.dispose();
+    }
     this.group.traverse((o) => o.geometry?.dispose());
     for (const m of [...Object.values(this.mats), ...(this.treeMats || []), this.lampMat, this.housingMat, this.adMat, this.clockMat]) m?.dispose();
     for (const s of this.lampSprites || []) s.material.dispose(); // (the flare texture and beam shader are the stadium's)
@@ -1181,7 +1361,7 @@ export function oldReymontaSeats(kit, { density = 'high', rows = O.ROWS } = {}) 
   const S = O.S;
   for (let r = 0; r < rows; r++) {
     const rad = O.ROW0 + r * O.ROW_D + O.ROW_D * 0.45;
-    const y = GY + 0.55 + (r + 1) * O.ROW_RISE + 0.45;
+    const y = rowTop(r + 1).y;
     const per = 4 * S + 2 * Math.PI * rad;
     const n = Math.floor(per / O.FAN_STEP);
     const off = (r % 2) * 0.5;
@@ -1216,8 +1396,10 @@ export function oldReymontaSeats(kit, { density = 'high', rows = O.ROWS } = {}) 
         nx = Math.cos(a);
         nz = Math.sin(a);
       }
-      // aisles (as the terraces' darker strips): roughly every 6th segment's first third
       if (r >= rowsAt(x, z, rows)) continue;
+      if (Math.abs(x) <= S && AISLES.some((a) => Math.abs(x - a) < 1.05) && (z > 0 || Math.abs(x) > 2)) continue;
+      if (x > S + rowTop(O.CURVE_ROWS).r - 4.1 && Math.abs(z) < 6.35) continue; // clock gallery
+      if (x < -S && Math.abs(z) < 8.7) continue; // gate stairs
       if (z < 0 && Math.abs(x) < O.TUNNEL_HALF + 0.5 && r < O.TUNNEL_ROWS + 1) continue; // the tunnel block
       const yaw = Math.atan2(-nx, -nz);
       place(x, y, z, yaw, true, z < O.NEAR_Z ? -1 : 0);
@@ -1229,8 +1411,8 @@ export function oldReymontaSeats(kit, { density = 'high', rows = O.ROWS } = {}) 
   const z0 = rTop + 0.3;
   const xh = O.STAND_HALF;
   const ch = O.STAND_VIP;
-  for (let r = 0; r < 6; r++) {
-    const z = z0 + 0.6 + r * 1.0 - 0.05;
+  for (let r = 0; r < 4; r++) {
+    const z = z0 + 1.35 + r;
     const y = yTop + r * 0.42 + 0.42 + 0.12;
     for (const [xa, xb] of [
       [-xh + 1, -ch - 0.8],
@@ -1244,6 +1426,13 @@ export function oldReymontaSeats(kit, { density = 'high', rows = O.ROWS } = {}) 
     const z = z0 + 0.9 + r * 0.9 - 0.05;
     const y = yTop + r * 0.32 + 0.32 + 0.16;
     for (let x = -ch + 1 + (r % 2) * 0.7; x <= ch - 1; x += 1.4) place(-x, y, -z, 0, false, -1);
+  }
+  // Spectators leaning over the gallery under the score, and the small group
+  // visible on the roof above the press windows in the touchline photos.
+  const gallery = rowTop(O.CURVE_ROWS);
+  for (let z = -4.7; z <= 4.7; z += 1.12) place(O.S + gallery.r - 2.55, gallery.y, z, -Math.PI / 2, true, 0);
+  for (const x of [-4, -2.8, -1.6, 0.5, 1.7, 2.9, 4.1]) {
+    place(x, yTop + O.STAND_H + O.ROOF_H, -z0 - 0.65, 0, true, -1);
   }
   seats.fills = fills;
   return seats;

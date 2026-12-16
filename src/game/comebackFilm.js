@@ -10,18 +10,10 @@
 import * as THREE from 'three';
 import { t } from '../i18n.js';
 import { oppGoalX } from './sides.js';
-import { OLD_REYMONTA } from '../scene/oldReymonta.js';
+import { oldClockCentre as clockAt } from '../scene/oldReymonta.js';
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const lerp = (a, b, k) => a + (b - a) * k;
-
-// the bulb clock on the colonnade's roof behind the left goal (+x: the left of the match picture)
-function clockAt() {
-  const O = OLD_REYMONTA;
-  const rTop = O.ROW0 + O.CURVE_ROWS * O.ROW_D;
-  const roofY = O.GY + 0.55 + O.CURVE_ROWS * O.ROW_RISE + 5.6;
-  return { x: O.S + rTop + 1.2, y: roofY + 0.81 + O.CLOCK.H / 2, z: 0 };
-}
 
 /**
  * The shots: sec (real), the caption, and pose(k, ctx) -> { from, to } camera poses (eased by k 0..1).
@@ -31,6 +23,7 @@ export const COMEBACK_FILMS = Object.freeze({
   malmo: [
     {
       sec: 3.8,
+      dof: 0.18,
       kicker: () => t('KRAKÓW · 7 MARCA 1979'),
       title: () => t('Stary stadion przy Reymonta'),
       // from high over the far terraces, a slow crane across the whole bowl to the main stand (its colonnades,
@@ -43,22 +36,24 @@ export const COMEBACK_FILMS = Object.freeze({
     },
     {
       sec: 3.4,
+      dof: 0.2,
       kicker: () => t('PUCHAR EUROPY · ĆWIERĆFINAŁ'),
       title: () => t('Wisła – Malmö 1:1'),
       // the bulb clock on the colonnade, from the pitch, a slow push in
       pose: ({ clock: c }) => ({
-        from: { p: [c.x - 34, 5, -15], l: [c.x, c.y, c.z], fov: 32 },
-        to: { p: [c.x - 24, 7, -7], l: [c.x, c.y, c.z], fov: 24 },
+        from: { p: [c.x - 35, 4, -12], l: [c.x, c.y - 2.8, c.z], fov: 33 },
+        to: { p: [c.x - 27, 7, -4], l: [c.x, c.y - 1, c.z], fov: 31 },
       }),
     },
     {
       sec: 2.9,
+      dof: 0.4,
       kicker: () => t('85. MINUTA'),
       title: () => t('45 000 czeka na gola'),
-      // low along the far terraces: coats, fur hats, the odd red and white scarf
+      // Across the main terrace, past the flags and the glazed press booth.
       pose: () => ({
-        from: { p: [-15, 4.5, 15], l: [-7, 8.5, 36], fov: 42 },
-        to: { p: [11, 4.5, 15], l: [19, 8.5, 36], fov: 40 },
+        from: { p: [-5, 6, 1], l: [-2, 9.5, -42], fov: 36 },
+        to: { p: [4, 5.5, -2], l: [3, 9.5, -42], fov: 34 },
       }),
     },
     {
@@ -123,7 +118,7 @@ export class ComebackFilm {
     pose.lookAt.set(lerp(A.l[0], B.l[0], k), lerp(A.l[1], B.l[1], k), lerp(A.l[2], B.l[2], k));
     pose.fov = lerp(A.fov, B.fov, k);
     if (cc && cc.cinematic !== pose) cc.setCinematic(pose);
-    this.world.postfx?.setFocus?.(this._focus.copy(pose.lookAt), 0.8);
+    this.world.postfx?.setFocus?.(this._focus.copy(pose.lookAt), s.dof ?? 0.8);
   }
 
   _ctx(comeback, engine) {
@@ -266,7 +261,7 @@ export class ComebackMatchFilm {
     pose.lookAt.set(lerp(A.l[0], B.l[0], k), lerp(A.l[1], B.l[1], k), lerp(A.l[2], B.l[2], k));
     pose.fov = lerp(A.fov, B.fov, k);
     if (cc && cc.cinematic !== pose) cc.setCinematic(pose);
-    this.world.postfx?.setFocus?.(this._focus.copy(pose.lookAt), 0.8);
+    this.world.postfx?.setFocus?.(this._focus.copy(pose.lookAt), s.dof ?? 0.8);
   }
 
   _ctx() {

@@ -2126,6 +2126,7 @@ export class NightStadium {
   update(dt) {
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
     this.elapsed += step;
+    if (this.venue === 'reymonta1979') this.oldGround?.updateFlags(this.elapsed);
 
     this.ledBoards?.update(step);
 
