@@ -55,7 +55,7 @@ export function spectators(parent){
       piece('round',c,...mid.toArray(),w,len+.055,d,new T.Quaternion().setFromUnitVectors(up,dir.normalize()));
     }
     count++;
-    const wave=!peek&&!walking&&!sitting&&rnd()<.11,step=walking?.155:0;
+    const wave=!peek&&!walking&&!sitting&&rnd()<.11,step=0; // (the queue walks in the shader: legs and arms swing)
     for(const s of [-1,1]){
       const knee=sitting?.315:0;
       if(sitting)soft(bottom,s*.134,.797,.145,.255,.195,.51);
@@ -223,8 +223,28 @@ export function spectators(parent){
           mvPosition.z+=.055*level*cos(uCrowdT*2.23*pace+phase);
           mvPosition.y+=.06*level*max(0.,sin(uCrowdT*4.8*pace+phase*.91))*(1.+3.*uCheer);
           float walking=step(.001,abs(crowdWalk.x)+abs(crowdWalk.y));
+          if(walking>0.){
+            // a real step: each leg swings from the hip, the arm on its other side from the shoulder, in time
+            // with the shuffle to the gate (0.6 m/s, a stride of about 1.1 m); the body rides up over each step
+            vec3 centre=crowdPivot.xyz;
+            #ifdef USE_INSTANCING
+              centre=instanceMatrix[3].xyz;
+            #endif
+            float s=max(crowdPivot.w,.1);
+            vec2 right=vec2(crowdWalk.y,-crowdWalk.x);
+            float lat=dot(centre.xz-crowdPivot.xz,right)/s;
+            float stride=uQueueT*3.5+phase;
+            float swing=.34*sin(stride);
+            float leg=abs(lat)<.25?sign(lat)*smoothstep(.03,.1,abs(lat)):0.;
+            float arm=abs(lat)>=.25?-sign(lat):0.;
+            float hip=crowdPivot.y+.9*s,shoulder=crowdPivot.y+1.31*s;
+            float dl=max(0.,hip-mvPosition.y),da=max(0.,shoulder-mvPosition.y);
+            float a=leg*swing,b=arm*swing*.8;
+            mvPosition.xz+=crowdWalk*(dl*sin(a)+da*sin(b));
+            mvPosition.y+=dl*(1.-cos(a))+da*(1.-cos(b));
+            mvPosition.y+=.035*s*abs(cos(stride));
+          }
           mvPosition.xz+=walking*crowdWalk*mod(uQueueT*.6,5.34);
-          mvPosition.y+=walking*.07*abs(sin(uQueueT*5.6+phase))*crowdPivot.w;
           mvPosition=modelViewMatrix*mvPosition;
           gl_Position=projectionMatrix*mvPosition;`);
     };

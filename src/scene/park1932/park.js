@@ -2,6 +2,7 @@
 // Zmiany wobec makiety: boisko z gry (brickPitch.js) leży nad murawą makiety, więc pod nim nie ma wypustek;
 // bramki i chorągiewki są z gry; na słabszych urządzeniach murawa w mniejszej rozdzielczości i bez wypustek.
 import * as T from 'three';
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {Bricks,random,paint} from './bricks.js';
 import {grandstand,entrance} from './stand.js';
 import {climbers,peepers,spectators} from './crowd.js';
@@ -82,7 +83,39 @@ function ground(parent) {
   const grass=new T.Mesh(new T.PlaneGeometry(width,depth),new T.MeshStandardMaterial({map:turf,roughness:.82}));
   grass.rotation.x=-Math.PI/2;
   grass.position.z=cz;grass.receiveShadow=true;grass.name='Boisko i bieżnia';parent.add(grass);
-  // (the makieta's stud plate is left out in the game: a million triangles; the pitch has its own studs)
+  // (the makieta's whole stud plate is left out in the game: a million triangles; the pitch has its own studs)
+  if(!parent.userData.low)ringStuds(parent,turf.image,px);
+}
+
+// Studs on the ring right around the game's pitch: the grass between the pitch and the track, the cinder
+// track and the paved strip by the rail, one 6-sided pin per 0.6 cell in the colour painted under it.
+export const RING_STUDS={pitchX:27.45,pitchZ:17.8,outer:TO+2.4};
+function ringStuds(parent,canvas,px){
+  const {pitchX,pitchZ,outer}=RING_STUDS;
+  const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+  const cells=[];
+  for(let i=0;i<cols;i++) for(let j=0;j<rows;j++){
+    const x=(i+.5)*.6-width/2,z=(j+.5)*.6-depth/2+cz;
+    if(Math.abs(x)<pitchX&&Math.abs(z)<pitchZ)continue;
+    if(track(x,z)>outer)continue;
+    const u=Math.round((x+width/2)*px),v=Math.round((z+depth/2-cz)*px);
+    const k=(v*canvas.width+u)*4;
+    cells.push([x,z,data[k],data[k+1],data[k+2]]);
+  }
+  // (no bottom cap: nobody sees it; 18 triangles a pin, about 150 thousand for the ring)
+  const side=new T.CylinderGeometry(.177,.185,.115,6,1,true),cap=new T.CircleGeometry(.177,6);
+  cap.rotateX(-Math.PI/2).rotateY(Math.PI/2).translate(0,.0575,0);
+  const pin=mergeGeometries([side,cap]);side.dispose();cap.dispose();
+  const studs=new T.InstancedMesh(pin,new T.MeshStandardMaterial({roughness:.74}),cells.length);
+  const m=new T.Matrix4(),c=new T.Color();
+  cells.forEach(([x,z,r,g,b],n)=>{
+    studs.setMatrixAt(n,m.makeTranslation(x,.0575,z));
+    studs.setColorAt(n,c.setRGB(r/255*1.04,g/255*1.04,b/255*1.04,T.SRGBColorSpace));
+  });
+  studs.name='Boisko i bieżnia • wypustki';
+  studs.receiveShadow=true;
+  parent.add(studs);
+  return studs;
 }
 
 function field(parent){
