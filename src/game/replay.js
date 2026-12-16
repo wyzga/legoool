@@ -83,6 +83,7 @@ import { analyzeShot, radarParts, submitFastestGoal } from './shotRadar.js';
 import { ShotRibbon } from '../scene/shotRibbon.js';
 import { richFxOn } from '../scene/richFx.js';
 import { getSurname } from '../ui/playerHelpers.js';
+import { currentEra, replayWipeSec, replayFilmFps, filmCardText, filmCardOpacity, irisRadius, vcrNoise, RETRO_REPLAY } from './retroEra.js';
 
 export const REPLAY_TUNING = Object.freeze({
   BUFFER_SEC: 6.5, // game time kept in the ring buffer
@@ -736,10 +737,23 @@ class ReplayHud {
     this.wipe = document.createElement('div');
     this.wipe.className = 'replay-wipe';
     this.wipe.setAttribute('aria-hidden', 'true');
-    this.wipe.innerHTML = `<i class="rw-band rw-red"></i><i class="rw-band rw-white"></i><i class="rw-band rw-navy"><span>${t('Powtórka')}</span></i>`;
+    this.wipe.innerHTML = `<i class="rw-band rw-red"></i><i class="rw-band rw-white"></i><i class="rw-band rw-navy"><span>${t('Powtórka')}</span></i>
+      <div class="rw-film"><div class="rw-film-frame"><span class="rw-film-title"></span><span class="rw-film-rule"></span><span class="rw-film-name"></span></div></div>
+      <i class="rw-iris"></i>
+      <div class="rw-vcr">${'<i class="rw-vcr-bar"></i>'.repeat(RETRO_REPLAY.VCR_BARS)}</div>`;
     document.body.appendChild(this.root);
     document.body.appendChild(this.wipe);
     this.bands = [...this.wipe.querySelectorAll('.rw-band')];
+    // MECZE Z KRONIKI (retroEra.js): 1932's title card and iris, 1979's VCR static instead of the bands
+    this.era = null;
+    this.wipeKind = 'in';
+    this.filmEl = this.wipe.querySelector('.rw-film');
+    this.filmTitleEl = this.wipe.querySelector('.rw-film-title');
+    this.filmNameEl = this.wipe.querySelector('.rw-film-name');
+    this.filmRuleEl = this.wipe.querySelector('.rw-film-rule');
+    this.irisEl = this.wipe.querySelector('.rw-iris');
+    this.vcrEl = this.wipe.querySelector('.rw-vcr');
+    this.vcrBars = [...this.wipe.querySelectorAll('.rw-vcr-bar')];
     this.angleEl = this.root.querySelector('.replay-bug-angle');
     this.titleEl = this.root.querySelector('.replay-bug-text');
     this.progressEl = this.root.querySelector('.replay-bug-progress > i');
@@ -876,7 +890,18 @@ class ReplayHud {
       this._wipeOn = on;
       this.wipe.classList.toggle('is-on', on);
     }
-    if (!on) return;
+    if (!on) {
+      if (this.era) document.body.classList.remove('vcr-jump');
+      return;
+    }
+    if (this.era === 1932) {
+      this._filmWipe(w);
+      return;
+    }
+    if (this.era === 1979) {
+      this._vcrWipe(w);
+      return;
+    }
     const n = this.bands.length;
     const lag = 0.09;
     for (let i = 0; i < n; i++) {
@@ -888,7 +913,50 @@ class ReplayHud {
     }
   }
 
+  /** The era of the cuts (1979 | 1932 | null = the brick wipe), set as a replay starts. */
+  setEra(era) {
+    this.era = era || null;
+    if (this.era) this.wipe.dataset.era = String(this.era);
+    else delete this.wipe.dataset.era;
+    document.body.classList.remove('vcr-jump');
+  }
+
+  /** 1932: the title card's words ({ title, name }: filmCardText). */
+  setCard({ title = '', name = '' } = {}) {
+    this.filmTitleEl.textContent = title;
+    this.filmNameEl.textContent = name;
+    this.filmNameEl.hidden = !name;
+    this.filmRuleEl.hidden = !name; // (an own goal: the title alone)
+  }
+
+  /** 1932: in, the title card fades up over the cut; out, an iris closes on the picture and opens on the match. */
+  _filmWipe(w) {
+    if (this.wipeKind === 'in') {
+      this.filmEl.style.opacity = filmCardOpacity(w).toFixed(3);
+      this.irisEl.style.opacity = '0';
+      return;
+    }
+    this.filmEl.style.opacity = '0';
+    const r = irisRadius(w);
+    this.irisEl.style.opacity = '1';
+    this.irisEl.style.setProperty('--iris', `${(r * 75).toFixed(2)}vmax`);
+  }
+
+  /** 1979: static over the cut, the tracking bars rolling through it and the picture jumping (body.vcr-jump). */
+  _vcrWipe(w) {
+    const k = vcrNoise(w);
+    this.vcrEl.style.opacity = k.toFixed(3);
+    const seed = Math.floor(w * 23);
+    this.vcrBars.forEach((bar, i) => {
+      const y = ((seed * (37 + i * 19) + i * 31) % 100) - 8;
+      bar.style.transform = `translate3d(0, ${y}vh, 0) scaleY(${(0.6 + ((seed + i) % 3) * 0.5).toFixed(2)})`;
+    });
+    document.body.classList.toggle('vcr-jump', k > 0.25 && k < 0.98);
+    document.body.style.setProperty('--vcr-y', `${((seed % 5) - 2) * 6}px`);
+  }
+
   dispose() {
+    document.body.classList.remove('vcr-jump');
     this.root.removeEventListener('pointerdown', this._onPointer);
     this.root.remove();
     this.wipe.remove();
@@ -965,6 +1033,15 @@ export class GoalReplay {
       onCamera: () => this.cycleCamera(),
     });
     this.camMode = 'auto'; // the viewer's pick, kept for the next replays (REPLAY_CAMERAS)
+    // MECZE Z KRONIKI (retroEra.js): the era of the replay playing (1979 | 1932 | null), its cuts' length, and in
+    // 1932 the hand-cranked frame rate: every frame held (filmHold: main.js freezes the scene) until the next
+    this.era = null;
+    this._wipeSec = T.WIPE_SEC;
+    this.filmFps = 0;
+    this.filmHold = false;
+    this.filmStepDt = 0;
+    this._filmAcc = 0;
+    this._filmSnap = null;
     this.hud.setToggle(this.enabled);
 
     this.simTime = 0;
@@ -1072,7 +1149,9 @@ export class GoalReplay {
     const hy = this._hyperFrame();
     const fk = hy ? 0 : this._fkFrame();
     if (phase === 'goal' && prev !== 'goal') {
-      this.goal = { t: this.simTime + step, cinematic: Boolean(this.isBusy()), sign: 0, hyper: this._hyperGoal(), fk: this._fkGoal() };
+      const lg = this.engine?.lastGoal;
+      const who = lg ? { team: lg.team, player: lg.player || null, isOwnGoal: Boolean(lg.isOwnGoal) } : null; // (1932's title card)
+      this.goal = { t: this.simTime + step, cinematic: Boolean(this.isBusy()), sign: 0, hyper: this._hyperGoal(), fk: this._fkGoal(), who };
     }
     if (fk >= 2) this._fkRealAcc += this._realDt;
     if (step <= 0) {
@@ -1176,7 +1255,7 @@ export class GoalReplay {
       } else if (hyper) {
         if (!this._planHyper(goal)) return false;
       } else if (goal.cinematic || this.isBusy() || !this._plan(goal)) return false;
-      this._begin();
+      this._begin(goal);
       return true;
     }
 
@@ -1191,13 +1270,13 @@ export class GoalReplay {
     this._readSkipInput();
 
     if (this.phase === 'in') {
-      this.hud.setWipe(clamp(this.t / T.WIPE_SEC, 0, 1));
-      if (this.t >= T.WIPE_SEC * 0.5) {
+      this.hud.setWipe(clamp(this.t / this._wipeSec, 0, 1));
+      if (this.t >= this._wipeSec * 0.5) {
         if (this.skipRequested) {
           // skipped before the first frame: straight back to the match
           this.lastSkipped = true;
           this._restore();
-          this._enter('reveal', T.WIPE_SEC * 0.5);
+          this._enter('reveal', this._wipeSec * 0.5);
           return false;
         }
         this._cutIn();
@@ -1205,23 +1284,23 @@ export class GoalReplay {
       return true;
     }
     if (this.phase === 'play') {
-      this.hud.setWipe(clamp(0.5 + this.t / T.WIPE_SEC, 0, 1));
+      this.hud.setWipe(clamp(0.5 + this.t / this._wipeSec, 0, 1));
       this._advance(real);
       return true;
     }
     if (this.phase === 'out') {
-      this.hud.setWipe(clamp(this.t / T.WIPE_SEC, 0, 1));
+      this.hud.setWipe(clamp(this.t / this._wipeSec, 0, 1));
       this._advance(real);
-      if (this.t >= T.WIPE_SEC * 0.5) {
+      if (this.t >= this._wipeSec * 0.5) {
         this._restore();
-        this._enter('reveal', T.WIPE_SEC * 0.5);
+        this._enter('reveal', this._wipeSec * 0.5);
         return false;
       }
       return true;
     }
     if (this.phase === 'reveal') {
-      this.hud.setWipe(clamp(this.t / T.WIPE_SEC, 0, 1));
-      if (this.t >= T.WIPE_SEC) {
+      this.hud.setWipe(clamp(this.t / this._wipeSec, 0, 1));
+      if (this.t >= this._wipeSec) {
         this.hud.setWipe(1);
         this.phase = 'idle';
         if (this.studio) this._endStudio(!this.lastSkipped);
@@ -1236,8 +1315,23 @@ export class GoalReplay {
       this.timeScale = 1;
       return null;
     }
+    // 1932: the hand-cranked camera - the frame is held (main.js keeps the scene still) until the next one is due
+    // (not the hiper / free kick replays: their own poses run on every frame)
+    const film = this.filmFps > 0 && !this.hy && !this.fk && !this.engine?.paused;
+    this.filmHold = false;
+    this.filmStepDt = 0;
+    if (film) {
+      this._filmAcc += Math.max(0, dt || 0);
+      if (this._filmSnap && this._filmAcc < 1 / this.filmFps - 1e-4) {
+        this.filmHold = true;
+        return this._filmSnap;
+      }
+      this.filmStepDt = this._filmSnap ? Math.min(this._filmAcc, 0.1) : Math.max(0, dt || 0);
+      this._filmAcc = 0;
+    }
     const snap = this.rec.sample(this.head);
     if (!snap) return null;
+    if (film) this._filmSnap = snap;
     // the scoreboard keeps the live score / clock (no flicker back to the old score); a tape at full time
     // keeps its own (the score and minute of that goal)
     const live = this.studio ? null : this.engine;
@@ -1254,7 +1348,7 @@ export class GoalReplay {
       this._snapVisuals = false;
       this._snapTo(snap);
     }
-    const frameDt = this.engine?.paused ? 0 : dt;
+    const frameDt = this.engine?.paused ? 0 : film ? this.filmStepDt : dt;
     if (this.hy) this.rec.hyperAt(this.head, this._hyF);
     if (this.fk) {
       this.rec.fkAt(this.head, this._fkF);
@@ -1433,9 +1527,22 @@ export class GoalReplay {
   _enter(phase, t = 0) {
     this.phase = phase;
     this.t = t;
+    // (the cuts' length by era: 1932's title card in / iris out, 1979's VCR jump, else the brick wipe)
+    if (phase === 'in' || phase === 'out') {
+      this._wipeSec = replayWipeSec(this.era, phase, T.WIPE_SEC);
+      this.hud.wipeKind = phase;
+    }
   }
 
-  _begin() {
+  _begin(goal = null) {
+    this.era = currentEra();
+    this.hud.setEra(this.era);
+    this.filmFps = replayFilmFps(this.era);
+    this._filmSnap = null;
+    this._filmAcc = 0;
+    this.filmHold = false;
+    this.filmStepDt = 0;
+    if (this.era === 1932) this.hud.setCard(filmCardText(goal?.who || this.engine?.lastGoal));
     this.skipRequested = false;
     this.lastSkipped = false;
     this.playT = 0;
@@ -1512,7 +1619,7 @@ export class GoalReplay {
     this.hud.setCamera(this.camMode, this.canPickCamera);
     this._consumeActions();
     this._startShot(0);
-    this._enter('play', this.t - T.WIPE_SEC * 0.5); // the wipe keeps running: 'play' clock 0 = cover point
+    this._enter('play', this.t - this._wipeSec * 0.5); // the wipe keeps running: 'play' clock 0 = cover point
   }
 
   _startShot(i) {
@@ -1522,6 +1629,7 @@ export class GoalReplay {
     this._shotT = 0;
     this._snapCam = true;
     this._snapVisuals = true;
+    this._filmSnap = null; // (a new angle: its first frame at once)
     this.hud.setAngle(this.canPickCamera && this.camMode !== 'auto' ? CAM_LABELS[this.camMode] : s.label);
     if (i > 0) {
       // TV cut between angles: a quick flash
@@ -1694,6 +1802,8 @@ export class GoalReplay {
     this._endFk();
     w.stadium?.setNetTearHidden?.(false);
     this.hud.setTitle(t('Powtórka'));
+    this._filmSnap = null;
+    this.filmHold = false;
     this.shots = [];
     this.shotIdx = -1;
     this.skipRequested = false;
@@ -2479,7 +2589,7 @@ export class GoalReplay {
       this.studio = null;
       return false;
     }
-    this._begin();
+    this._begin(tape.goal);
     return true;
   }
 

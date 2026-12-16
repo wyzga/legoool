@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { isLowEnd } from './perfTier.js';
 import { t } from '../i18n.js';
+import { eraOfWorld, showsStoppageBoard } from '../game/retroEra.js';
 
 export const STOPPAGE_BOARD = Object.freeze({
   X: 0, // the halfway line...
@@ -200,7 +201,8 @@ export function attachStoppageBoard({ world } = {}) {
   const sync = world.syncState;
   world.syncState = function stoppageSync(matchState, dt = 0.016, ...rest) {
     try {
-      if (!matchState || this.draftMode) board.update(null, 0);
+      // (MECZE Z KRONIKI: no lit board for added time in 1932 or 1979, retroEra.js)
+      if (!matchState || this.draftMode || !showsStoppageBoard(eraOfWorld(this))) board.update(null, 0);
       else {
         const ts = Number.isFinite(this.timeScale) ? clamp(this.timeScale, 0, 1) : 1;
         const step = this.frozen ? 0 : clamp(dt || 0.016, 0, 0.05) * ts;

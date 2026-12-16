@@ -31,6 +31,7 @@ import { attackDir, oppGoalX } from '../game/sides.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { SantaHat, wantsSantaHat } from './santaHat.js';
 import { t } from '../i18n.js';
+import { RETRO_CELEBRATIONS, eraOfWorld, normEra } from '../game/retroEra.js';
 
 // Świąteczne cieszynki (scene/santaHat.js): the hat pops on once the camera has found the scorer
 const SANTA_HAT_AT = 0.85;
@@ -49,8 +50,12 @@ export const SIGNATURE_CELEBRATIONS = Object.freeze({
 });
 const OWN_BINDING = Object.freeze({ key: 'W', pad: 'y', action: 'throughPressed' });
 
-/** The celebrations a scorer can pick from: the three for everyone, plus "Własna" for some. */
-export function celebrationOptions(playerData) {
+/**
+ * The celebrations a scorer can pick from: the three for everyone, plus "Własna" for some. MECZE Z KRONIKI (era
+ * 1979 / 1932, retroEra.js): the three of the day instead (an arm up, a leap, a bow), no "Własna".
+ */
+export function celebrationOptions(playerData, era = null) {
+  if (normEra(era)) return RETRO_CELEBRATIONS;
   const sig = SIGNATURE_CELEBRATIONS[playerData?.slug];
   return sig ? [...CELEBRATIONS, Object.freeze({ ...sig, ...OWN_BINDING, own: true })] : CELEBRATIONS;
 }
@@ -503,6 +508,10 @@ class CelebrationPrompt {
       el.classList.remove('is-picked');
       if (!c) return;
       if (c.own) el.title = c.name;
+      else {
+        const name = el.querySelector('.celeb-name'); // (the era's own three: retroEra.js RETRO_CELEBRATIONS)
+        if (name && name.textContent !== c.name) name.textContent = c.name;
+      }
       this.glyphEls[i].innerHTML = device === 'gamepad' ? actionPadGlyph(c.pad, isPS) : device === 'touch' ? '' : actionKeyCap(c.key);
     });
     this.root.dataset.device = device;
@@ -691,6 +700,122 @@ const SCRIPTS = {
       t.pitch = -0.04;
       t.lift = 0;
       t.headY = -ctl.crowdTurn * 0.3;
+    }
+  },
+
+  // ---- the celebrations of the day (MECZE Z KRONIKI, retroEra.js RETRO_CELEBRATIONS) -------------
+
+  // 1932 / 1979: trot back toward halfway with the right arm straight up, then turn to the camera and wave it
+  armUp(ctl, a, tau, dt) {
+    const t = a.target;
+    a.groundLock = false;
+    if (tau < 2.5) {
+      const home = yawTo(-a.x * 0.85, -a.z * 0.4);
+      a.steer(home, tau < 2.0 ? 4.4 : 1.2, dt, { turn: 3.2, accel: 8 });
+      a.runPose(dt);
+      a.blendRate = 11;
+      t.armR = -2.95;
+      t.spreadR = -0.12 + Math.sin(tau * 2.4) * 0.05;
+      t.headY = 0.1;
+      return;
+    }
+    a.speed = 0;
+    a.turnRate = 0;
+    a.yaw += wrapAngle(ctl.faceCameraYaw(a) - a.yaw) * damp(4, dt);
+    a.blendRate = 9;
+    t.legL = 0;
+    t.legR = 0;
+    t.lift = 0;
+    t.pitch = -0.04;
+    t.roll = 0;
+    t.armR = -2.8;
+    t.spreadR = -0.25 + Math.sin((tau - 2.5) * 7) * 0.32; // the wave
+    t.armL = 0.1;
+    t.spreadL = 0.12;
+    t.headY = 0;
+  },
+
+  // a stop, a leap with the right fist punched at the sky, both fists up, a second smaller leap
+  leap(ctl, a, tau, dt) {
+    const t = a.target;
+    a.groundLock = false;
+    const faceYaw = ctl.faceCameraYaw(a);
+    if (tau < 0.55) {
+      a.steer(faceYaw, 0, dt, { turn: 6, accel: 15 });
+      a.runPose(dt);
+      a.blendRate = 12;
+      return;
+    }
+    a.speed = 0;
+    a.turnRate = 0;
+    a.yaw += wrapAngle(faceYaw - a.yaw) * damp(4, dt);
+    a.blendRate = 13;
+    const hop1 = Math.max(0, Math.sin(((tau - 0.6) * Math.PI) / 0.5)) * (tau > 0.6 && tau < 1.1 ? 1 : 0);
+    const hop2 = Math.max(0, Math.sin(((tau - 2.3) * Math.PI) / 0.4)) * (tau > 2.3 && tau < 2.7 ? 1 : 0);
+    const tuck = Math.max(hop1, hop2 * 0.7);
+    t.lift = hop1 * 0.6 + hop2 * 0.36;
+    t.legL = tuck * 0.5;
+    t.legR = tuck * 0.5;
+    t.roll = 0;
+    t.headY = 0;
+    if (tau < 1.25) {
+      // the punch at the sky on the way up
+      t.armR = -3.0;
+      t.spreadR = -0.1;
+      t.armL = -0.6 * tuck;
+      t.spreadL = 0.3;
+      t.pitch = -0.14 * tuck;
+    } else {
+      const pump = Math.sin((tau - 1.25) * 9) * 0.14;
+      t.armL = -2.85 + pump;
+      t.armR = -2.85 - pump;
+      t.spreadL = 0.3;
+      t.spreadR = -0.3;
+      t.pitch = -0.1;
+    }
+  },
+
+  // turn to the stands, arms up and open to them, then a bow from the waist, and a raised hand to thank them
+  bow(ctl, a, tau, dt) {
+    const t = a.target;
+    a.groundLock = false;
+    const faceYaw = ctl.faceCameraYaw(a) + ctl.crowdTurn * 0.6;
+    if (tau < 0.6) {
+      a.steer(faceYaw, 0, dt, { turn: 6, accel: 15 });
+      a.runPose(dt);
+      a.blendRate = 12;
+      return;
+    }
+    a.speed = 0;
+    a.turnRate = 0;
+    a.yaw += wrapAngle(faceYaw - a.yaw) * damp(4, dt);
+    a.blendRate = 8;
+    t.legL = 0;
+    t.legR = 0;
+    t.lift = 0;
+    t.roll = 0;
+    t.headY = 0;
+    if (tau < 1.9) {
+      const open = smoothstep(0.6, 1.1, tau);
+      t.armL = -2.5 * open;
+      t.armR = -2.5 * open;
+      t.spreadL = 0.55 * open;
+      t.spreadR = -0.55 * open;
+      t.pitch = -0.08 * open;
+    } else if (tau < 3.0) {
+      // the bow: forward from the waist, the arms down by the sides
+      const down = smoothstep(1.9, 2.3, tau) * (1 - smoothstep(2.65, 3.0, tau));
+      t.armL = 0.15;
+      t.armR = 0.15;
+      t.spreadL = 0.1;
+      t.spreadR = -0.1;
+      t.pitch = 0.62 * down;
+    } else {
+      t.pitch = 0;
+      t.armR = -2.5;
+      t.spreadR = -0.2 + Math.sin((tau - 3.0) * 6) * 0.16;
+      t.armL = 0.1;
+      t.spreadL = 0.12;
     }
   },
 
@@ -1083,7 +1208,7 @@ export class GoalCelebrations {
       visual.root.updateMatrixWorld(true);
       this.scorer.hipY = Math.max(0.5, visual.nodes.legL.getWorldPosition(this._v).y - visual.root.position.y - visual.bodyPivot.position.y);
     }
-    this.options = celebrationOptions(scorerState.data);
+    this.options = celebrationOptions(scorerState.data, eraOfWorld(world));
     // a snowy match in the Christmas season: he celebrates in a Santa hat
     if (wantsSantaHat(world.weather?.kind) && visual.nodes?.head) this.hat = new SantaHat(visual.nodes.head);
     // Run-off target: toward the corner on the camera side of the scoring end
@@ -1485,6 +1610,14 @@ export class GoalCelebrations {
       dist = THREE.MathUtils.lerp(6.0, 3.9, push);
       height = THREE.MathUtils.lerp(2.0, 1.85, push);
       lat = THREE.MathUtils.lerp(1.0, -0.5, smoothstep(0.6, dur, tau));
+    } else if (pick === 'leap' || pick === 'bow' || (pick === 'armUp' && tau > 2.5)) {
+      // the celebrations of the day facing the camera: a steady medium shot (the whole figure: the leap, the bow)
+      wantYaw = this.faceCameraYaw(a);
+      if (tau > 0.6) wantYaw = this._camYaw;
+      const push = smoothstep(0.5, 2.0, tau);
+      dist = THREE.MathUtils.lerp(6.6, 5.4, push);
+      height = pick === 'bow' ? 2.2 : 1.95;
+      lat = 0.5;
     } else if (pick === 'bozic') {
       wantYaw = this.faceCameraYaw(a);
       if (tau > 0.6) wantYaw = this._camYaw;
@@ -1508,7 +1641,7 @@ export class GoalCelebrations {
     }
 
     const targetYaw = this._clampCamYaw(wantYaw);
-    const holdYaw = (pick === 'kiss' || pick === 'snap' || pick === 'bozic' || pick === 'backflip') && tau > 0.6;
+    const holdYaw = (pick === 'kiss' || pick === 'snap' || pick === 'bozic' || pick === 'backflip' || pick === 'leap' || pick === 'bow') && tau > 0.6;
     const yawRate = pick === 'plane' ? 1.2 : holdYaw ? 0.6 : 2.0;
     this._camYaw = wrapAngle(this._camYaw + wrapAngle(targetYaw - this._camYaw) * damp(yawRate, step));
     this._camYaw = this._clampCamYaw(this._camYaw);

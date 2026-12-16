@@ -695,3 +695,156 @@ body.replay-on .goal-banner {
     animation: none;
   }
 }
+
+/* --- MECZE Z KRONIKI (game/retroEra.js; replay.js ReplayHud setEra): the era's cuts instead of the brick wipe -----
+   1932 (data-era 1932): in, a silent film's title card (black, an ornamental double frame, the words in a classic
+   serif: "BRAMKA DLA WISŁY!" and the scorer), out, an iris closing on the picture and opening on the match.
+   1979 (data-era 1979): the VCR's jump, static with tracking bars over the cut and the picture rolling a little. */
+.rw-film,
+.rw-iris,
+.rw-vcr {
+  position: absolute;
+  inset: 0;
+  display: none;
+  opacity: 0;
+}
+
+.replay-wipe[data-era] .rw-band {
+  display: none;
+}
+
+.replay-wipe[data-era='1932'] .rw-film,
+.replay-wipe[data-era='1932'] .rw-iris,
+.replay-wipe[data-era='1979'] .rw-vcr {
+  display: block;
+}
+
+.rw-film {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse 80% 70% at 50% 50%, rgba(40, 32, 22, 0.55), transparent 75%),
+    #0b0907;
+}
+
+.replay-wipe[data-era='1932'] .rw-film {
+  display: flex;
+}
+
+.rw-film-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 1.6vh, 16px);
+  max-width: 86vw;
+  padding: clamp(22px, 5vh, 52px) clamp(28px, 7vw, 96px);
+  border: 3px double #e9dcc0;
+  outline: 1px solid rgba(233, 220, 192, 0.55);
+  outline-offset: 7px;
+  color: #efe4c8;
+  font-family: Georgia, 'Times New Roman', 'Noto Serif', 'DejaVu Serif', serif;
+  text-align: center;
+  text-shadow: 0 0 6px rgba(255, 240, 210, 0.25);
+}
+
+/* the corner ornaments: a small diamond at each corner of the frame */
+.rw-film-frame {
+  position: relative;
+}
+
+.rw-film-frame::before,
+.rw-film-frame::after {
+  content: '\25C6 \00A0 \25C6';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: #e9dcc0;
+  background: #0b0907;
+  padding: 0 10px;
+}
+
+.rw-film-frame::before {
+  top: -9px;
+}
+
+.rw-film-frame::after {
+  bottom: -9px;
+}
+
+.rw-film-title {
+  font-size: clamp(26px, 5vw, 60px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+}
+
+.rw-film-rule {
+  width: min(240px, 40vw);
+  height: 1px;
+  background: linear-gradient(to right, transparent, #e9dcc0 20%, #e9dcc0 80%, transparent);
+}
+
+.rw-film-name {
+  font-size: clamp(18px, 2.8vw, 34px);
+  font-style: italic;
+  letter-spacing: 0.14em;
+}
+
+.rw-film-rule[hidden],
+.rw-film-name[hidden] {
+  display: none;
+}
+
+/* the iris: black all round a circle that shrinks to nothing at the cut (--iris: its radius) */
+.rw-iris {
+  --iris: 75vmax;
+  background: radial-gradient(circle at 50% 50%, transparent calc(var(--iris) - 1px), #050403 var(--iris));
+}
+
+/* the tape's static: boiling white noise, three bright tracking bars rolling through it */
+.rw-vcr {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9 0.35' numOctaves='2' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    #4a4a48;
+  background-size: 240px 160px;
+  animation: vcr-snow 0.12s steps(3) infinite;
+}
+
+.rw-vcr-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 7vh;
+  background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.75) 45%, rgba(230, 230, 230, 0.4) 60%, transparent);
+  mix-blend-mode: screen;
+}
+
+/* the picture under the HUD rolls a few pixels while the tape jumps (ReplayHud._vcrWipe) */
+body.crt-on.vcr-jump #canvas-container canvas {
+  transform: translate3d(0, var(--vcr-y, 0), 0);
+}
+
+@keyframes vcr-snow {
+  0% { background-position: 0 0, 0 0; }
+  33% { background-position: -83px 41px, 0 0; }
+  66% { background-position: 57px -29px, 0 0; }
+  100% { background-position: 0 0, 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rw-vcr {
+    animation: none;
+  }
+  body.crt-on.vcr-jump #canvas-container canvas {
+    transform: none;
+  }
+}
+
+/* 1932: no broadcast bug during the replay - the projector's picture alone */
+body.film-on .replay-bug {
+  display: none;
+}

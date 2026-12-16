@@ -20,6 +20,7 @@ import { renderControlsTableHtml, renderTouchLayoutSwitch } from './controlsRefe
 import { setTouchLayout, onTouchLayoutChange } from '../game/touchLayout.js';
 import './closingTension.css';
 import './advantage.css';
+import './retroHud.css';
 
 /** A count shown in HUD markup: only a real number gets in (online state is data from the network). */
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0);
@@ -29,6 +30,7 @@ import { TACTIC_META } from '../game/tactics.js';
 import { SHOT_TUNING } from '../game/constants.js';
 import { clipSharesFile } from '../game/goalClips.js';
 import { t } from '../i18n.js';
+import { currentEra } from '../game/retroEra.js';
 import { isFpsLimited, toggleFpsLimit, onFpsCapChange } from '../game/frameLimit.js';
 
 /** Crest of a side: the Wisła crest, or the visiting club's procedural crest (Twierdza Reymonta). */
@@ -808,7 +810,9 @@ export class MatchHud {
     const subdued = isRivalGoalSilence(team);
     banner.classList.toggle('is-subdued', subdued);
     const word = banner.querySelector('.gb-word');
-    if (word) word.textContent = subdued ? t('Gol') : 'Gooool!';
+    // MECZE Z KRONIKI (retroHud.css): 1979's caption says GOL!, 1932's newsreel card Bramka!
+    const era = currentEra();
+    if (word) word.textContent = subdued ? t('Gol') : era === 1932 ? t('Bramka!') : era === 1979 ? t('GOL!') : 'Gooool!';
     this._els['goal-team-kicker'].textContent = TEAM_NAMES[team].full;
 
     const img = this._els['goal-portrait'];

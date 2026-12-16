@@ -20,6 +20,7 @@ import { TouchControls } from './game/touchControls.js';
 import { GoalCelebrations } from './scene/celebrations.js';
 import { IntroCinematic } from './scene/introCinematic.js';
 import { OldFilm } from './ui/oldFilm.js';
+import { currentEra } from './game/retroEra.js';
 import { playVersusCard } from './ui/versusCard.js';
 import { attachCapo } from './scene/capo.js';
 import { attachReferee } from './scene/refereeVisual.js';
@@ -1686,6 +1687,7 @@ async function bootstrap() {
       }
       if (!on) el?.remove();
       document.body.classList.toggle('crt-on', Boolean(on));
+      audio?.setEra?.(currentEra()); // (the sound of the day: retroEra.js, audio.js setEra)
     };
 
     // 1932: the picture as an old film reel (grain, flicker, scratches, dust, burns, the projector's crackle:
@@ -1694,6 +1696,7 @@ async function bootstrap() {
     const setOldFilm = (on) => {
       if (on && !oldFilm) oldFilm = new OldFilm({ container: canvasContainer, audio });
       oldFilm?.setOn(on);
+      audio?.setEra?.(currentEra());
     };
 
     // 1979: Wisła in the kit of the day (red / red / white, the number and the white star), the crest as a portrait
@@ -3598,12 +3601,15 @@ async function bootstrap() {
         if (replayView) world.timeScale = replay.timeScale;
         const varView = replayView ? null : varReview?.view(fxDt); // VAR feed: the foul again
         if (varView) world.timeScale = varReview.timeScale;
-        world.frozen = paused;
+        // MECZ Z 1932 (retroEra.js): the replay runs at a hand-cranked camera's frame rate - between its frames the
+        // scene holds still (as in the pause), and each new frame moves it on by the time since the last one
+        const filmHold = Boolean(replayView && replay.filmHold);
+        world.frozen = paused || filmHold;
         // (a replay / clip / reel being recorded copies the canvas every frame: the pause keeps drawing then)
         world.frozenLive = Boolean(replayView || goalClips?.rec || highlightReel?.run);
         world.volleyRingLead = 0; // (offline: the picture is the engine)
         world.volleyRingTeam = null;
-        world.syncState(replayView || varView || state, dt);
+        world.syncState(replayView || varView || state, replayView && replay.filmStepDt > 0 ? replay.filmStepDt : dt);
         // the goal replay just rendered: into its clip; a cutscene (SMOCZYCA, a super shot, LEGENDA) is recorded
         // as it plays and becomes the clip of the goal it brings
         goalClips?.frame(replay, { cine: Boolean(smoczyca?.active || superShot?.active || rivalShot?.active), paused });

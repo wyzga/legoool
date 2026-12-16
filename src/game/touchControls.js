@@ -13,6 +13,7 @@
 
 import '../ui/touchControls.css';
 import { t } from '../i18n.js';
+import { currentEra } from './retroEra.js';
 import { getTouchLayout, onTouchLayoutChange } from './touchLayout.js';
 
 const STICK_RADIUS = 60; // px, max knob travel
@@ -46,6 +47,8 @@ const LABELS = {
   // as the keyboard (S = pass, D = shoot, A = lob); once it plays (and in the replay / VAR review) the
   // buttons hide: those layers have their own POMIŃ button and take the tap
   'seq-pick': { shoot: t('Samolot'), pass: t('Ślizg'), through: '', lob: t('Całus'), sprint: '', skill: '', finesse: '', shield: '' },
+  // MECZE Z KRONIKI (retroEra.js RETRO_CELEBRATIONS): the celebrations of the day on the same buttons
+  'seq-pick-retro': { shoot: t('Skok'), pass: t('Ręka'), through: '', lob: t('Ukłon'), sprint: '', skill: '', finesse: '', shield: '' },
   'seq-wait': { shoot: '', pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '', shield: '' },
   // post-foul scuffle (scuffle.js, RYTMICZNA PRZEPYCHANKA): HOLD PODANIE to calm it down, tap STRZAŁ on
   // the beat to shove a rival (a card)
@@ -347,7 +350,8 @@ export class TouchControls {
     const onBall = Boolean(active?.hasBall || (active && state.ball?.passTargetId != null && state.ball.passTargetId === active.id));
     // a rival outfielder on the ball: ZMIANA goes as the through button (tap: the switch, hold: WYJŚCIE BRAMKARZA)
     this._rivalOnBall = Boolean(active && players.some((p) => p.hasBall && !p.isGK && p.team !== active.team));
-    const seq = this.getSequence?.() || null;
+    let seq = this.getSequence?.() || null;
+    if (seq === 'pick' && currentEra()) seq = 'pick-retro';
     const ctx = seq && LABELS[`seq-${seq}`]
       ? `seq-${seq}`
       : sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : onBall ? 'attack' : 'defend';

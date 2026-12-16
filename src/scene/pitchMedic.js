@@ -17,6 +17,7 @@ import { PITCH } from '../game/constants.js';
 import { isLowEnd, isSoftwareGpu } from './perfTier.js';
 import { refreshKlocuchSkin } from './klocuchFigure.js';
 import { t } from '../i18n.js';
+import { eraOfWorld, medicStyle } from '../game/retroEra.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -57,6 +58,11 @@ const TREAT_POSE = { pitch: 0.34, lean: 0.26, legL: -1.05, kneeL: 1.25, footL: -
 const VEST = 0xc8102e;
 const SHORTS = 0x0a1f44;
 const MIST_COLORS = [0xffffff, 0xeaf6ff, 0xbfe3ff, 0x8fcaff];
+// MECZE Z KRONIKI (retroEra.js medicStyle 'sponge'): the trainer of the day - a long white coat over dark trousers,
+// a tin bucket in the left hand and the "magic sponge" in the right; water drips and splashes instead of the mist
+const SPONGE = Object.freeze({ coat: 0xf1eee6, trousers: 0x2a2a2d, bucket: 0x8f979e, water: 0x6f8f9f, sponge: 0xe2bd4a });
+const WATER_COLORS = [0xe8f4fa, 0xcde5f0, 0xa8cfe0, 0xf6fbfd];
+const WATER_GRAVITY = 7.5; // the drops fall (the spray's cold puff floats: 1.2)
 
 /** A face for the physio: a roster player in neither squad (not the linesmen's picks). */
 export function medicData(roster = [], red = [], blue = []) {
@@ -77,14 +83,14 @@ export function medicAllowed() {
   return !isLowEnd() && !isSoftwareGpu();
 }
 
-function dressMedic(visual) {
+function dressMedic(visual, { vestHex = VEST, shortsHex = SHORTS } = {}) {
   const head = visual.nodes?.head;
   let skinMat = null;
   visual.nodes?.handR?.traverse((c) => {
     if (!skinMat && c.isMesh) skinMat = c.material;
   });
-  const vest = new THREE.MeshStandardMaterial({ color: VEST, roughness: 0.55, metalness: 0.02 });
-  const shorts = new THREE.MeshStandardMaterial({ color: SHORTS, roughness: 0.4, metalness: 0.02 });
+  const vest = new THREE.MeshStandardMaterial({ color: vestHex, roughness: 0.55, metalness: 0.02 });
+  const shorts = new THREE.MeshStandardMaterial({ color: shortsHex, roughness: 0.4, metalness: 0.02 });
   visual.ownedMaterials?.push(vest, shorts);
   const legNodes = [visual.nodes?.legL, visual.nodes?.legR].filter(Boolean);
   const under = (node, anc) => {
@@ -106,10 +112,12 @@ function dressMedic(visual) {
 }
 
 export class PitchMedic {
-  constructor(factory, playerData, { shadows = true } = {}) {
+  constructor(factory, playerData, { shadows = true, style = 'spray' } = {}) {
     const v = factory.createPlayerVisual({ id: 'pitch_medic', team: 'red', slot: 4, isGK: false, playerData });
+    this.style = style === 'sponge' ? 'sponge' : 'spray';
+    const sponge = this.style === 'sponge';
     try {
-      dressMedic(v);
+      dressMedic(v, sponge ? { vestHex: SPONGE.coat, shortsHex: SPONGE.trousers } : undefined);
     } catch {
       // the club kit then: still reads as one of ours
     }
@@ -155,6 +163,7 @@ export class PitchMedic {
     this.can.add(body, noz);
     this.can.position.set(0, -0.24, 0.03);
     v.nodes?.handR?.add(this.can);
+    if (sponge) this._periodKit(v);
     for (const g of [this.bag, this.can]) g.traverse((c) => c.isMesh && (c.castShadow = shadows));
 
     // the mist (InstancedMesh of tiny flecks, coloured per instance)
@@ -166,7 +175,8 @@ export class PitchMedic {
     this.mist.frustumCulled = false;
     this.mist.count = 0;
     const col = new THREE.Color();
-    for (let i = 0; i < T.MIST_MAX; i++) this.mist.setColorAt(i, col.setHex(MIST_COLORS[i % MIST_COLORS.length]));
+    const flecks = sponge ? WATER_COLORS : MIST_COLORS;
+    for (let i = 0; i < T.MIST_MAX; i++) this.mist.setColorAt(i, col.setHex(flecks[i % flecks.length]));
     if (this.mist.instanceColor) this.mist.instanceColor.needsUpdate = true;
     this._fl = Array.from({ length: T.MIST_MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, s: 1 }));
     this._flN = 0;
@@ -194,6 +204,42 @@ export class PitchMedic {
     this.job = null; // { victimId, entry, stage: 'in' | 'treat' | 'out', t, sprayed, reason }
     this.onSpray = null; // (victimId) => void: the hiss, the limb back (world.onMedicSpray, main.js)
     this.getVisual = null; // (id) => LegoPlayerVisual
+  }
+
+  /** 'sponge': the bag and the freeze can swapped for a tin bucket and a sponge (the same hands, the same poses). */
+  _periodKit(v) {
+    for (const g of [this.bag, this.can]) g.parent?.remove(g);
+    const geos = [new THREE.CylinderGeometry(0.15, 0.115, 0.24, 14, 1, true), new THREE.CircleGeometry(0.135, 14), new THREE.TorusGeometry(0.15, 0.008, 4, 16, Math.PI), new THREE.BoxGeometry(0.13, 0.075, 0.1)];
+    const mats = [
+      new THREE.MeshStandardMaterial({ color: SPONGE.bucket, roughness: 0.45, metalness: 0.55, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: SPONGE.water, roughness: 0.15, metalness: 0.1 }),
+      new THREE.MeshStandardMaterial({ color: SPONGE.sponge, roughness: 0.95, metalness: 0 }),
+    ];
+    this._geos.push(...geos);
+    this._mats.push(...mats);
+    const [wallG, waterG, handleG, spongeG] = geos;
+    const [tin, water, yellow] = mats;
+    this.bag = new THREE.Group();
+    this.bag.name = 'MedicBucket';
+    const wall = new THREE.Mesh(wallG, tin);
+    const bottom = new THREE.Mesh(waterG, tin);
+    bottom.rotation.x = Math.PI / 2;
+    bottom.position.y = -0.12;
+    bottom.scale.setScalar(0.85);
+    const surface = new THREE.Mesh(waterG, water);
+    surface.rotation.x = -Math.PI / 2;
+    surface.position.y = 0.05;
+    surface.scale.setScalar(0.95);
+    const handle = new THREE.Mesh(handleG, tin); // the wire handle in the mitten, the bucket hanging under it
+    handle.position.y = 0.12;
+    this.bag.add(wall, bottom, surface, handle);
+    this.bag.position.set(0, -0.36, 0);
+    v.nodes?.handL?.add(this.bag);
+    this.can = new THREE.Group();
+    this.can.name = 'MedicSponge';
+    this.can.add(new THREE.Mesh(spongeG, yellow));
+    this.can.position.set(0, -0.2, 0.04);
+    v.nodes?.handR?.add(this.can);
   }
 
   get active() {
@@ -377,10 +423,11 @@ export class PitchMedic {
       const f = this._fl[i];
       f.age += step;
       if (f.age >= f.life) continue;
-      // a cold puff: slows fast, drifts down a little
-      const drag = Math.exp(-3.2 * step);
+      // a cold puff: slows fast, drifts down a little (the sponge's water: drops falling to the grass)
+      const water = this.style === 'sponge';
+      const drag = Math.exp((water ? -1.2 : -3.2) * step);
       f.vx *= drag;
-      f.vy = f.vy * drag - 1.2 * step;
+      f.vy = f.vy * drag - (water ? WATER_GRAVITY : 1.2) * step;
       f.vz *= drag;
       f.x += f.vx * step;
       f.y = Math.max(0.02, f.y + f.vy * step);
@@ -391,7 +438,7 @@ export class PitchMedic {
         this._fl[i] = o;
       }
       const u = f.age / f.life;
-      const k = f.s * (0.6 + 1.6 * u) * (1 - smooth(0.55, 1, u)); // puffs out, then fades
+      const k = water ? f.s * 0.75 * (1 - smooth(0.7, 1, u)) : f.s * (0.6 + 1.6 * u) * (1 - smooth(0.55, 1, u)); // puffs out, then fades (a drop just falls)
       this._p.set(f.x, f.y, f.z);
       this._s.set(k, k, k);
       this._q.identity();
@@ -481,7 +528,7 @@ export function attachPitchMedic({ world, roster = [] } = {}) {
     clear();
     try {
       if (this.playerFactory?.ready !== false && medicAllowed()) {
-        medic = new PitchMedic(this.playerFactory, medicData(roster, redSquad, blueSquad));
+        medic = new PitchMedic(this.playerFactory, medicData(roster, redSquad, blueSquad), { style: medicStyle(eraOfWorld(this)) });
         medic.getVisual = (id) => this.playerById?.get?.(id) || null;
         medic.onSpray = (id, reason) => this.onMedicSpray?.(id, reason);
         this.playersGroup.add(medic.root);

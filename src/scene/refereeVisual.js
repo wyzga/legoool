@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { Referee } from '../game/referee.js';
 import { refreshKlocuchSkin } from './klocuchFigure.js';
 import { t } from '../i18n.js';
+import { eraOfWorld, refereeKitOf, showsCards } from '../game/retroEra.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -51,6 +52,8 @@ const REF_SHIRT = {
   black: { color: 0x15171c, roughness: 0.32, metalness: 0.02 },
   // fluorescent referee yellow (no emissive: it stays batchable with the other plain parts, klocuchFigure.js)
   yellow: { color: 0xeaf51c, roughness: 0.4, metalness: 0.02 },
+  // MECZ Z 1932 (retroEra.js refereeKitOf): a black wool jacket (a white collar added on top: RefereeVisual)
+  jacket1932: { color: 0x1b1b20, roughness: 0.86, metalness: 0 },
 };
 
 /**
@@ -91,7 +94,11 @@ export function dressReferee(visual, kit = 'black') {
 const WHISTLE_POSE = { armR: -1.62, sprR: 0.4, elbR: 1.0, twist: 0.42, armL: 0.08, sprL: 0.12, elbL: 0.25 };
 const CARD_POSE = { armR: -3.0, sprR: -0.1, elbR: 0.04, armL: 0.05, sprL: 0.1, elbL: 0.2, nod: -0.1, twist: 0 };
 const CARD_COLORS = { yellow: 0xffd21a, red: 0xe01822 };
-// Klockowy VAR (game/varCore.js): hand cupped at the ear (listening to the VAR room), hands behind the back
+// 1932 (no cards until 1970): a wagged finger, then the name in the black notebook (left hand up at the chest, the
+// right one writing); a sending-off: the wag, then the arm out to the touchline (rules as ever: game/referee.js)
+const WAG_SEC = 0.85;
+const NOTE_POSE = { armL: -1.05, sprL: -0.32, elbL: 1.45, armR: -0.95, sprR: 0.3, elbR: 1.35, nod: 0.3, twist: 0.05 };
+const OFF_POSE = { armR: -1.62, sprR: -1.15, elbR: 0.04, armL: 0.06, sprL: 0.1, elbL: 0.25, nod: -0.06 };// Klockowy VAR (game/varCore.js): hand cupped at the ear (listening to the VAR room), hands behind the back
 // bent over the monitor, the TV rectangle drawn with both hands, arms crossing to wave a penalty off
 const EAR_POSE = { armR: -1.75, sprR: -0.62, elbR: 2.15, twist: -0.12, head: -0.22, nod: 0.08, armL: 0.12, sprL: 0.3, elbL: 0.9 };
 const WATCH_POSE = { armL: 0.55, armR: 0.55, sprL: 0.12, sprR: -0.12, elbL: 1.1, elbR: 1.1, nod: 0.32, lean: 0.2 };
@@ -171,9 +178,15 @@ export function advantagePose(t, dur, rel = 0, elev = 0.18, pose = {}) {
 const T_OCC_DIST = 6.5; // cinematic / replay cameras: hidden when this close in front of the lens
 
 export class RefereeVisual {
-  constructor(factory, playerData) {
+  constructor(factory, playerData, { era = null } = {}) {
     const v = factory.createPlayerVisual({ id: 'referee', team: 'red', slot: 3, isGK: false, playerData });
-    dressReferee(v, playerData?.refereeKit);
+    this.era = era;
+    this.noCards = !showsCards(era);
+    const periodKit = refereeKitOf(era);
+    dressReferee(v, periodKit || playerData?.refereeKit);
+    this._extraGeos = [];
+    this._extraMats = [];
+    if (periodKit) this._addCollar(v);
     v.official = true;
     v.controlRingGroup.visible = false;
     v.passRingMesh.visible = false;
@@ -219,6 +232,26 @@ export class RefereeVisual {
     this.can.visible = false;
     v.nodes?.handR?.add(this.can);
 
+    // 1932: the black notebook (left mitten), shown while he notes a name
+    this.notebook = null;
+    if (this.noCards) {
+      const g = new THREE.BoxGeometry(0.17, 0.23, 0.035);
+      const m = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.7, metalness: 0 });
+      const band = new THREE.MeshStandardMaterial({ color: 0x5a4a36, roughness: 0.8, metalness: 0 });
+      const bg = new THREE.BoxGeometry(0.02, 0.235, 0.04);
+      this._extraGeos.push(g, bg);
+      this._extraMats.push(m, band);
+      this.notebook = new THREE.Group();
+      this.notebook.name = 'RefereeNotebook';
+      const book = new THREE.Mesh(g, m);
+      const strap = new THREE.Mesh(bg, band);
+      strap.position.x = 0.055;
+      this.notebook.add(book, strap);
+      this.notebook.position.set(0, -0.3, 0.02);
+      this.notebook.visible = false;
+      v.nodes?.handL?.add(this.notebook);
+    }
+
     this.gesture = { pose: {}, w: 0 };
     v.gesture = this.gesture;
     this.state = {
@@ -239,6 +272,31 @@ export class RefereeVisual {
     this._gKey = null;
     this.noOcclude = false; // debug / capture: never hidden by the occluder check
     this.featured = false; // a shot about him (VAR review): never hidden either
+  }
+
+  /** 1932: a white shirt collar showing above the jacket (a thin band round the top of the torso). */
+  _addCollar(v) {
+    const torso = v.nodes?.torso;
+    if (!torso) return;
+    let tm = null;
+    torso.traverse((c) => {
+      if (!tm && c.isMesh && /^TorsoMesh/.test(String(c.name))) tm = c;
+    });
+    const geo = tm?.geometry;
+    if (!geo) return;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const b = geo.boundingBox;
+    const w = b.max.x - b.min.x;
+    const d = b.max.z - b.min.z;
+    const g = new THREE.BoxGeometry(w * 0.56, 0.075, d + 0.025);
+    const m = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.5, metalness: 0 });
+    this._extraGeos.push(g);
+    this._extraMats.push(m);
+    const collar = new THREE.Mesh(g, m);
+    collar.name = 'RefereeCollar1932';
+    collar.position.y = tm.position.y + b.max.y - 0.02;
+    collar.castShadow = false;
+    torso.add(collar);
   }
 
   /** snap: matchState.referee (live or replayed). */
@@ -297,6 +355,7 @@ export class RefereeVisual {
     const dur = snap.gDur || 0;
     const key = kind ? `${kind}:${snap.tp}` : null;
     this.can.visible = false;
+    if (this.notebook) this.notebook.visible = false;
     if (!kind || dur <= 0) {
       g.w = 0;
       this.card.visible = false;
@@ -327,6 +386,23 @@ export class RefereeVisual {
       g.w = smooth(0, 0.1, t) * (1 - smooth(dur - 0.25, dur, t));
       Object.assign(pose, WHISTLE_POSE);
       this.card.visible = false;
+    } else if (kind === 'card' && this.noCards) {
+      // 1932: the finger wagged at him, then the notebook (a caution) or the arm to the touchline (off)
+      g.w = smooth(0, 0.22, t) * (1 - smooth(dur - 0.3, dur, t));
+      this.card.visible = false;
+      if (t < WAG_SEC) {
+        Object.assign(pose, { armR: -1.95, sprR: -0.08 + Math.sin(t * 16) * 0.2, elbR: 0.55, armL: 0.06, sprL: 0.12, elbL: 0.25, nod: -0.06, head: Math.sin(t * 16) * 0.05 });
+        if (this.notebook) this.notebook.visible = false;
+      } else if (snap.card === 'red') {
+        Object.assign(pose, OFF_POSE);
+        pose.head = -0.5;
+        if (this.notebook) this.notebook.visible = false;
+      } else {
+        Object.assign(pose, NOTE_POSE);
+        pose.sprR += Math.sin(t * 11) * 0.05; // the pencil
+        pose.elbR += Math.sin(t * 7) * 0.04;
+        if (this.notebook) this.notebook.visible = g.w > 0.3;
+      }
     } else if (kind === 'card') {
       g.w = smooth(0, 0.28, t) * (1 - smooth(dur - 0.3, dur, t));
       Object.assign(pose, CARD_POSE);
@@ -381,6 +457,9 @@ export class RefereeVisual {
 
   dispose() {
     this.root.parent?.remove(this.root);
+    this.notebook?.parent?.remove(this.notebook);
+    for (const g of this._extraGeos) g.dispose();
+    for (const m of this._extraMats) m.dispose();
     this.card.parent?.remove(this.card);
     this.cardGeo.dispose();
     this.cardMat.dispose();
@@ -407,7 +486,7 @@ export function attachReferee({ world, roster = [] } = {}) {
       rv?.dispose();
       rv = null;
       if (this.playerFactory?.ready !== false) {
-        rv = new RefereeVisual(this.playerFactory, pickRefereeData(roster, redSquad, blueSquad));
+        rv = new RefereeVisual(this.playerFactory, pickRefereeData(roster, redSquad, blueSquad), { era: eraOfWorld(this) });
         rv.root.visible = false; // until the first referee snapshot
         this.playersGroup.add(rv.root);
       }

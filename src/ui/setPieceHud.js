@@ -24,6 +24,7 @@ import { escapeHtml, getShirtNumber, getSurname, TEAM_NAMES, keyCap, actionKeyCa
 import { SET_PIECE_ROUTINES } from '../game/setPieces.js';
 import { SetPieceQteHud } from './setPieceQteHud.js';
 import { t } from '../i18n.js';
+import { bookingWords, currentEra } from '../game/retroEra.js';
 
 const RT_KEYS = { pass: 'S', lob: 'A', through: 'W', shoot: 'D', skill: 'R' };
 const RT_PAD = { pass: 'a', lob: 'b', through: 'y', shoot: 'x', skill: 'r3' };
@@ -252,7 +253,8 @@ export class SetPieceHud {
     if (!el) return;
     const red = evt.card === 'red';
     const p = evt.player || null;
-    const kind = red ? (evt.secondYellow ? t('Druga żółta — czerwona kartka') : t('Czerwona kartka')) : t('Żółta kartka');
+    // (1932: no cards yet - a caution in the notebook / a sending-off: retroEra.js)
+    const kind = bookingWords(currentEra(), evt.card, evt.secondYellow) || (red ? (evt.secondYellow ? t('Druga żółta — czerwona kartka') : t('Czerwona kartka')) : t('Żółta kartka'));
     const num = p ? getShirtNumber(p) : '';
     const name = p ? getSurname(p) : TEAM_NAMES[evt.team]?.full || '';
     this.els['card-kind'].textContent = kind;

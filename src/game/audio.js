@@ -5,6 +5,24 @@
 
 import { RIVAL_GOAL_SILENCE, isRivalGoalSilence } from './rivalGoalSilence.js';
 import { NEAR_MISS_TUNING, nearMissOf } from './nearMiss.js';
+import { retroAudio, normEra, filmApplause } from './retroEra.js';
+
+// MECZE Z KRONIKI (setEra, retroEra.js RETRO_AUDIO): the stands and the pitch through the sound of the day - a
+// high-pass and a low-pass on the crowd and sfx buses (1979: a TV set's small speaker, 1932: a film's optical
+// track, folded to mono), a soft saturation (the old amplifiers' warm compression) and a faint 50 Hz mains hum.
+// Off (today): the filters wide open, the curve off, no hum. The voices and the music stay as they are.
+const ERA_CHAIN_KINDS = Object.freeze(['crowd', 'sfx']);
+const ERA_OPEN = Object.freeze({ lowCut: 10, highCut: 22000, q: 0.5 });
+const ERA_DRIVE = 1.6; // the saturation: y = tanh(k·x) / k (unity at low levels, the peaks rounded off)
+/** The soft-saturation curve (a WaveShaper's), n points over -1..1. */
+export function eraSaturationCurve(n = 1024, k = ERA_DRIVE) {
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    c[i] = Math.tanh(k * x) / k;
+  }
+  return c;
+}
 
 // GŁOS Z BOISKA: call_<kind>_<voice>.mp3, four voices of each shout (pitched -3, -1, +1, +3 semitones, same tempo)
 export const CALL_VOICES = 4;
@@ -120,6 +138,9 @@ export class MatchAudio {
     this.murmur = null; // quiet crowd murmur under the silence after a rival goal (Twierdza)
     this.emptyStadium = false; // TRENING: nobody in the stands, no referee (setEmptyStadium)
     this.crowdMode = 'doping'; // 'murmur': the stands only murmur, no chants (setCrowdMode)
+    this.era = null; // MECZE Z KRONIKI: 1979 | 1932 | null (setEra: the period filter, the wooden post, the applause)
+    this._eraChain = null; // { crowd: { hp, lp, shaper }, sfx: {...} } between the buses and masterGain
+    this._hum = null; // the mains hum while an era is on: { oscs, gain }
     this.chant = null; // victory chant playing: { src, gain }
     this._chantDone = false; // sung (or cut) this match
     this._chantClock = null; // last match clock seen (a drop = new match / restart)
@@ -166,12 +187,28 @@ export class MatchAudio {
       this.masterGain.gain.value = this.muted ? 0 : 1;
       this.masterGain.connect(this.outputGain);
       this.buses = {};
+      this._eraChain = {};
       for (const k of MIX_KINDS) {
         const g = this.ctx.createGain();
         g.gain.value = volumeGain(this.mix[k]) * (this.duck[k] ?? 1);
-        g.connect(this.masterGain);
+        if (ERA_CHAIN_KINDS.includes(k)) {
+          // bus -> high-pass -> low-pass -> saturation -> master (wide open and linear until an era is set)
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          const lp = this.ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          const shaper = this.ctx.createWaveShaper();
+          g.connect(hp);
+          hp.connect(lp);
+          lp.connect(shaper);
+          shaper.connect(this.masterGain);
+          this._eraChain[k] = { hp, lp, shaper };
+        } else {
+          g.connect(this.masterGain);
+        }
         this.buses[k] = g;
       }
+      this._applyEra(0);
       this.sfxDirect = this.ctx.createGain();
       this.sfxDirect.gain.value = volumeGain(this.mix.sfx);
       this.sfxDirect.connect(this.outputGain);
@@ -188,6 +225,103 @@ export class MatchAudio {
       this.sfxDirect = null;
     }
     return this.ctx;
+  }
+
+  /**
+   * MECZE Z KRONIKI: the sound of the day (1979 | 1932) or today's (null). Retunes the filters on the crowd and
+   * sfx buses (a short glide), starts / stops the hum; 1932 also has the wooden post, the heavy leather ball and
+   * the applause (playWoodKnock, playKick, playCheer). Safe before the context exists (applied when it is made).
+   */
+  setEra(era) {
+    const next = normEra(era);
+    if (next === this.era) return;
+    this.era = next;
+    if (this.ctx) this._applyEra(0.08);
+    if (this.ambientGain && this.ctx) this._rampAmbient(this._crowdFull(), 0.6); // (1932: a smaller crowd)
+  }
+
+  _applyEra(glide = 0.08) {
+    const ctx = this.ctx;
+    const chain = this._eraChain;
+    if (!ctx || !chain) return;
+    const prof = retroAudio(this.era);
+    const nyq = ctx.sampleRate / 2 - 100;
+    const lo = prof ? prof.lowCut : ERA_OPEN.lowCut;
+    const hi = Math.min(nyq, prof ? prof.highCut : ERA_OPEN.highCut);
+    const q = prof ? prof.q : ERA_OPEN.q;
+    const now = ctx.currentTime;
+    for (const k of ERA_CHAIN_KINDS) {
+      const c = chain[k];
+      if (!c) continue;
+      try {
+        if (glide > 0 && ctx.state === 'running') {
+          c.hp.frequency.setTargetAtTime(lo, now, glide);
+          c.lp.frequency.setTargetAtTime(hi, now, glide);
+        } else {
+          c.hp.frequency.value = lo;
+          c.lp.frequency.value = hi;
+        }
+        c.hp.Q.value = q;
+        c.lp.Q.value = q;
+        c.shaper.curve = prof?.compress ? (this._eraCurve ||= eraSaturationCurve()) : null;
+        // 1932: one channel (the optical track); else as the source has it
+        const mono = Boolean(prof?.mono);
+        c.hp.channelCountMode = mono ? 'explicit' : 'max';
+        c.hp.channelCount = mono ? 1 : 2;
+      } catch {
+        // an old browser: the sound as it is
+      }
+    }
+    this._setHum(prof?.hum || 0);
+  }
+
+  /** The mains hum (50 Hz and two harmonics) at level (0 = off), into the master so the mute / volume hold it. */
+  _setHum(level) {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain) return;
+    if (level > 0 && !this._hum) {
+      try {
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        gain.connect(this.masterGain);
+        const oscs = [
+          [50, 1],
+          [100, 0.45],
+          [150, 0.2],
+        ].map(([f, a]) => {
+          const o = ctx.createOscillator();
+          o.frequency.value = f;
+          const g = ctx.createGain();
+          g.gain.value = a;
+          o.connect(g);
+          g.connect(gain);
+          o.start();
+          return o;
+        });
+        this._hum = { oscs, gain };
+      } catch {
+        this._hum = null;
+        return;
+      }
+    }
+    if (!this._hum) return;
+    try {
+      this._hum.gain.gain.setTargetAtTime(level, ctx.currentTime, 0.25);
+    } catch {
+      this._hum.gain.gain.value = level;
+    }
+    if (level <= 0) {
+      const h = this._hum;
+      this._hum = null;
+      setTimeout(() => {
+        try {
+          for (const o of h.oscs) o.stop();
+          h.gain.disconnect();
+        } catch {
+          // gone
+        }
+      }, 1500);
+    }
   }
 
   /** Where a sound bus outside masterGain connects (the super shot's own bus): the master volume. */
@@ -704,7 +838,7 @@ export class MatchAudio {
 
   /** Doping level the crowd returns to: lower while the victory chant is sung over it. */
   _crowdFull() {
-    if (this.crowdMode === 'murmur') return this.ambientVolume * MURMUR.level;
+    if (this.crowdMode === 'murmur') return this.ambientVolume * MURMUR.level * (retroAudio(this.era)?.crowd ?? 1);
     return this.ambientVolume * (this.chant ? VICTORY_CHANT.bed : 1);
   }
 
@@ -990,9 +1124,28 @@ export class MatchAudio {
   playKick(power = 0.5) {
     const p = Math.max(0, Math.min(1, power));
     const sound = p >= 0.55 ? 'kick2' : 'kick1';
-    const rate = 0.94 + Math.random() * 0.14 + p * 0.06;
+    const rate = (0.94 + Math.random() * 0.14 + p * 0.06) * this._ballRate();
     const volume = 0.48 + p * 0.42;
     this.play(sound, { volume, rate });
+    if (this.era === 1932) this._leatherThud(p);
+  }
+
+  /** 1932: the heavy laced leather ball - every boot on it lower (the samples slowed). */
+  _ballRate() {
+    return this.era === 1932 ? 0.8 : 1;
+  }
+
+  /** 1932: the dull weight of the leather under the kick sample. */
+  _leatherThud(p = 0.5) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.003;
+      this._tone(ctx, t0, 0.14, (0.16 + 0.2 * p) * KICK_VOL, 120, 58);
+      this._noiseBurst(ctx, t0, 0.05, (0.06 + 0.08 * p) * KICK_VOL, 700, 380, 0.9, 0.003);
+    } catch {
+      // cosmetic
+    }
   }
 
   /**
@@ -1003,7 +1156,7 @@ export class MatchAudio {
    */
   playPass(kind = 'pass', power = 0.32) {
     const p = Math.max(0, Math.min(1, power));
-    const jitter = (Math.random() - 0.5) * 0.05;
+    const jitter = (Math.random() - 0.5) * 0.05 + (this._ballRate() - 1);
     if (kind === 'lob') {
       this.play('kick2', { volume: 0.5 + p * 0.36, rate: 0.9 + jitter });
     } else if (kind === 'through') {
@@ -1042,7 +1195,9 @@ export class MatchAudio {
   playCheer() {
     if (this.emptyStadium) return;
     if (this.crowdMode === 'murmur') {
-      this._playRoar();
+      this._playRoar(this.era === 1932 ? 0.62 : 1);
+      // 1932: a smaller crowd, close by - the shout, then clear applause that goes on a while
+      if (this.era === 1932) this.playApplause({ volume: 0.8 * filmApplause('goal'), from: 1.0, len: 3.6, delay: 0.5 });
       return;
     }
     this._clearSilence();
@@ -1055,13 +1210,13 @@ export class MatchAudio {
    * (one a little lower, so it sounds like more people, not louder ones), and the murmur under it swells with the
    * roar and dies back down slowly. No chant follows it.
    */
-  _playRoar() {
+  _playRoar(k = 1) {
     this._clearSilence();
     clearTimeout(this.duckTimer);
-    this.play('cheer', { volume: 1.35, rate: 1.0 });
-    this.play('cheer', { volume: 0.95, rate: 0.9, delay: 0.07 });
+    this.play('cheer', { volume: 1.35 * k, rate: 1.0 });
+    this.play('cheer', { volume: 0.95 * k, rate: 0.9, delay: 0.07 });
     const full = this._crowdFull();
-    const top = full * MURMUR.roarSwell;
+    const top = full * (1 + (MURMUR.roarSwell - 1) * k);
     if (this.ambientGain && this.ctx) {
       try {
         const g = this.ambientGain.gain;
@@ -1087,7 +1242,7 @@ export class MatchAudio {
    * the cheer sample (from 1.4 s, after its peak), faded in, about 2 s long and well under the chant,
    * which is not ducked.
    */
-  playApplause({ volume = 0.5, from = 1.4, len = 2.1 } = {}) {
+  playApplause({ volume = 0.5, from = 1.4, len = 2.1, delay = 0 } = {}) {
     if (this.disposed || this.muted || this.emptyStadium) return;
     const buf = this.buffers.get('cheer');
     const ctx = this.ctx;
@@ -1098,7 +1253,7 @@ export class MatchAudio {
       src.buffer = buf;
       src.playbackRate.value = 0.97;
       const g = ctx.createGain();
-      const t0 = ctx.currentTime + 0.01;
+      const t0 = ctx.currentTime + 0.01 + Math.max(0, delay);
       const end = t0 + len;
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.linearRampToValueAtTime(volume, t0 + 0.35);
@@ -2033,6 +2188,10 @@ export class MatchAudio {
   playMedicSpray() {
     const ctx = this._synthCtx();
     if (!ctx) return;
+    if (this.era) {
+      this._playSponge(ctx); // (1979, 1932: the bucket and the sponge, scene/pitchMedic.js)
+      return;
+    }
     try {
       const t0 = ctx.currentTime + 0.01;
       this._noiseBurst(ctx, t0, 0.62, 0.07 * KICK_VOL, 6400, 4200, 0.8, 0.025);
@@ -2167,6 +2326,43 @@ export class MatchAudio {
   }
 
   /** Ball on the woodwork: a hollow metal ring (three partials) over a thud, louder with the impact speed (u/s). */
+  /** MECZE Z KRONIKI: the "magic sponge" - a wet squelch on the man and water dripping off it onto the grass. */
+  _playSponge(ctx) {
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      this._noiseBurst(ctx, t0, 0.26, 0.09 * KICK_VOL, 1400, 520, 0.9, 0.02);
+      this._noiseBurst(ctx, t0 + 0.05, 0.18, 0.05 * KICK_VOL, 2600, 1500, 1.4, 0.015);
+      for (let i = 0; i < 5; i++) {
+        const at = t0 + 0.3 + i * (0.09 + Math.random() * 0.07);
+        const f = 1700 + Math.random() * 900;
+        this._tone(ctx, at, 0.05, 0.03, f, f * 0.7); // a drop
+      }
+    } catch {
+      // cosmetic
+    }
+  }
+
+  /**
+   * MECZ Z 1932: the ball on a square timber post or crossbar (scene/stadium.js: the goal of its day) - no ring of
+   * metal, a dull hollow knock of wood and the frame shuddering a little. Web Audio, Efekty.
+   */
+  playWoodKnock(speed = 25, bar = false) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const v = 0.85 * Math.max(0.35, Math.min(1, speed / 34));
+      const t0 = ctx.currentTime + 0.004;
+      const det = (bar ? 1.08 : 1) * (0.96 + Math.random() * 0.08);
+      this._tone(ctx, t0, 0.12, 0.42 * v, 150 * det, 75);
+      this._tone(ctx, t0, 0.18, 0.2 * v, 236 * det, 222 * det, 'triangle'); // the hollow body of the beam
+      this._tone(ctx, t0, 0.09, 0.12 * v, 517 * det, 490 * det);
+      this._noiseBurst(ctx, t0, 0.045, 0.32 * v, 1100, 700, 1.1, 0.002); // the knock itself
+      this._tone(ctx, t0 + 0.05, 0.32, 0.05 * v, 118 * det, 112 * det); // the frame shuddering
+    } catch {
+      // cosmetic
+    }
+  }
+
   playPostClang(speed = 25) {
     const ctx = this._synthCtx();
     if (!ctx) return;
@@ -2337,9 +2533,14 @@ export class MatchAudio {
       case 'crossbar': {
         // a hard one (nearMiss.js): breath held, the metal rings on, then the collective OOOOH
         const nm = this._filmShot ? null : nearMissOf(evt);
-        if (!this._filmShot) this.playPostClang(evt.speed);
+        const wood = this.era === 1932; // (1932: square timber posts, no metal to ring)
+        if (!this._filmShot) {
+          if (wood) this.playWoodKnock(evt.speed, evt.type === 'crossbar');
+          else this.playPostClang(evt.speed);
+        }
+        if (wood && !this._filmShot) this.playApplause({ volume: 0.55 * filmApplause(evt.type), from: 1.2, len: 2.2, delay: 1.1 });
         if (nm) {
-          this.playWoodworkBell(nm.speed, nm.kind === 'bar');
+          if (!wood) this.playWoodworkBell(nm.speed, nm.kind === 'bar');
           this._hushCrowd();
           this.playOoh({ delay: NEAR_MISS_TUNING.HUSH_SEC * 0.7, volume: 0.9 });
         } else {
@@ -2358,6 +2559,8 @@ export class MatchAudio {
         this.playKick(evt.spectacular ? 0.62 : 0.46);
         this.playGloveSave(Boolean(evt.spectacular));
         this.playOoh();
+        // 1932: a good save is applauded (a small crowd, close to the pitch)
+        if (this.era === 1932 && evt.spectacular) this.playApplause({ volume: 0.55 * filmApplause('save'), from: 1.2, len: 2.0, delay: 0.9 });
         break;
       case 'setPiece':
       case 'throw_in':
@@ -2388,6 +2591,7 @@ export class MatchAudio {
 
   dispose() {
     this.disposed = true;
+    this._setHum(0);
     this.stopAmbient();
     this._stopStorm(0.05);
     this._unbindUnlockListeners();

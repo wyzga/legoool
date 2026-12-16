@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import '../ui/brickFx.css';
 import { t } from '../i18n.js';
+import { currentEra, showsCards } from '../game/retroEra.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
 
 export const BRICK_FX = {
@@ -958,9 +959,9 @@ export class BrickBurst {
         : evt.restart === 'penalty'
           ? t('Karny!')
           : isRed
-            ? t('Czerwona!')
+            ? showsCards(currentEra()) ? t('Czerwona!') : t('Wykluczony!')
             : isYellow
-              ? t('Żółta kartka!')
+              ? showsCards(currentEra()) ? t('Żółta kartka!') : t('Upomnienie!')
               : evt.slide && evt.fromBehind
                 ? t('Brutalny faul!')
                 : t('Faul!');

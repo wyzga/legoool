@@ -1,0 +1,537 @@
+/* ==========================================================================
+   MECZE Z KRONIKI (game/retroEra.js): the match HUD in the look of the day. Only colours, type, borders and
+   motion change here: every size and the phone layouts stay styles.css' own.
+   1979 (body.crt-on, main.js setRetroCrt): a late-1970s TV caption generator - blocky white and amber letters
+     straight on a dark box, no gradients, no slants, no photos, a faint phosphor glow; captions appear in steps.
+   1932 (body.film-on, ui/oldFilm.js): a newsreel's title card - cream paper, a thin double frame, a classic serif
+     in dark sepia ink.
+   ========================================================================== */
+
+body.crt-on {
+  --crt-ink: #f4f1e6;
+  --crt-amber: #ffc845;
+  --crt-box: rgba(4, 6, 8, 0.66);
+  --crt-font: 'Consolas', 'Lucida Console', 'Courier New', ui-monospace, monospace;
+  --crt-glow: 0 0 1px rgba(255, 255, 255, 0.9), 0 0 7px rgba(255, 232, 180, 0.5), 2px 2px 0 rgba(0, 0, 0, 0.85);
+}
+
+body.film-on {
+  --film-paper: #efe4c8;
+  --film-ink: #2a1d10;
+  --film-ink-2: #5b4630;
+  --film-red: #8b2318;
+  --film-font: Georgia, 'Times New Roman', 'Noto Serif', 'DejaVu Serif', serif;
+}
+
+/* ---- the scorebug ------------------------------------------------------- */
+body.crt-on .scorebug {
+  filter: none;
+  background: var(--crt-box);
+  box-shadow: 0 0 0 1px rgba(244, 241, 230, 0.12);
+}
+
+body.crt-on .sb-crest {
+  display: none;
+}
+
+body.crt-on .sb-team,
+body.crt-on .sb-score,
+body.crt-on .sb-time,
+body.crt-on .sb-half {
+  font-family: var(--crt-font);
+  font-stretch: normal;
+  font-style: normal;
+  text-shadow: var(--crt-glow);
+}
+
+body.crt-on .sb-team {
+  background: transparent;
+  color: var(--crt-ink);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* the side's colour: a small solid square in front of the name, as the caption cards had */
+body.crt-on .sb-team::before {
+  content: '';
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.45em;
+  background: var(--red);
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.25);
+}
+
+body.crt-on .sb-team-blue::before {
+  order: 2;
+  margin: 0 0 0 0.45em;
+  background: var(--blue);
+}
+
+body.crt-on .sb-score {
+  background: transparent;
+  color: var(--crt-amber);
+  font-weight: 700;
+}
+
+body.crt-on .sb-sep {
+  width: 0.28em;
+  height: 0.28em;
+  background: var(--crt-amber);
+  box-shadow: 0 0.42em 0 var(--crt-amber);
+  transform: translateY(-0.21em);
+}
+
+body.crt-on .sb-clock {
+  background: transparent;
+  border-left: 1px solid rgba(244, 241, 230, 0.25);
+}
+
+body.crt-on .sb-time {
+  color: var(--crt-amber);
+  font-weight: 700;
+}
+
+body.crt-on .sb-half {
+  color: var(--crt-ink);
+  opacity: 0.8;
+  font-weight: 700;
+}
+
+body.crt-on .sb-score.is-flash-red,
+body.crt-on .sb-score.is-flash-blue {
+  animation: crtCaptionBlink 1.3s steps(1);
+}
+
+body.crt-on .sb-score.is-flash-red::before,
+body.crt-on .sb-score.is-flash-blue::before {
+  animation: none;
+}
+
+body.film-on .scorebug {
+  filter: drop-shadow(0 4px 10px rgba(30, 18, 6, 0.35));
+  background: var(--film-paper);
+  border: 3px double var(--film-ink);
+  box-sizing: border-box;
+}
+
+body.film-on .sb-crest {
+  background: transparent;
+  filter: sepia(0.85) saturate(0.7) contrast(1.05);
+}
+
+body.film-on .sb-team,
+body.film-on .sb-score,
+body.film-on .sb-time,
+body.film-on .sb-half {
+  font-family: var(--film-font);
+  font-stretch: normal;
+  font-style: normal;
+}
+
+body.film-on .sb-team {
+  background: transparent;
+  color: var(--film-ink);
+  font-weight: 700;
+  font-variant: small-caps;
+  letter-spacing: 0.03em;
+  text-transform: none;
+}
+
+/* the side: a thin rule under the name in its colour, faded like the print */
+body.film-on .sb-team-red {
+  box-shadow: inset 0 -3px 0 var(--film-red);
+}
+
+body.film-on .sb-team-blue {
+  box-shadow: inset 0 -3px 0 var(--film-ink-2);
+}
+
+body.film-on .sb-score {
+  background: transparent;
+  color: var(--film-ink);
+  font-weight: 700;
+  border-left: 1px solid var(--film-ink);
+  border-right: 1px solid var(--film-ink);
+}
+
+body.film-on .sb-sep {
+  background: var(--film-ink-2);
+}
+
+body.film-on .sb-clock {
+  background: var(--film-ink);
+}
+
+body.film-on .sb-time {
+  color: var(--film-paper);
+  font-weight: 700;
+}
+
+body.film-on .sb-half {
+  color: var(--film-paper);
+  opacity: 0.75;
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+body.film-on .sb-score.is-flash-red::before,
+body.film-on .sb-score.is-flash-blue::before {
+  background: var(--film-ink);
+}
+
+body.film-on .sb-score.is-flash-red,
+body.film-on .sb-score.is-flash-blue {
+  animation: filmInkFlash 1.3s ease-out;
+}
+
+body.film-on .sb-red-card,
+body.crt-on .sb-red-card {
+  border-radius: 0;
+}
+
+/* 1932: no cards yet - a man sent off is a small black cross */
+body.film-on .sb-red-card {
+  background: transparent;
+  box-shadow: none;
+  position: relative;
+}
+
+body.film-on .sb-red-card::before,
+body.film-on .sb-red-card::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 90%;
+  background: var(--film-ink);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+body.film-on .sb-red-card::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+/* the rival's super-shot stars in its block (superSave.css): ink on the paper */
+body.film-on .rs-label {
+  color: var(--film-ink-2);
+  font-family: var(--film-font);
+  font-stretch: normal;
+}
+
+body.film-on .rs-star-shape {
+  stroke: var(--film-ink-2);
+}
+
+body.film-on .rs-star.is-on .rs-star-shape,
+body.film-on .rs-meter.is-ready .rs-star-shape {
+  fill: var(--film-red);
+  stroke: var(--film-red);
+}
+
+/* ---- the toast under the scorebug ---------------------------------------- */
+body.crt-on .hud-event-toast {
+  background: var(--crt-box);
+  color: var(--crt-ink);
+  font-family: var(--crt-font);
+  font-stretch: normal;
+  font-weight: 700;
+  font-style: normal;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: var(--crt-glow);
+  transition: clip-path 0.3s steps(4), opacity 0.2s steps(2);
+}
+
+body.film-on .hud-event-toast {
+  background: var(--film-paper);
+  color: var(--film-ink);
+  border: 3px double var(--film-ink);
+  font-family: var(--film-font);
+  font-stretch: normal;
+  font-weight: 700;
+  font-style: italic;
+}
+
+body.crt-on .hud-toast-kicker {
+  background: transparent;
+  color: var(--crt-amber);
+  font-style: normal;
+}
+
+body.film-on .hud-toast-kicker {
+  background: var(--film-ink);
+  color: var(--film-paper);
+}
+
+/* ---- the goal banner ----------------------------------------------------- */
+body.crt-on .gb-inner,
+body.film-on .gb-inner {
+  filter: none;
+}
+
+body.crt-on .gb-portrait,
+body.film-on .gb-portrait {
+  display: none;
+}
+
+body.crt-on .gb-flag,
+body.film-on .gb-flag {
+  margin-right: 0;
+  clip-path: none;
+}
+
+body.crt-on .gb-scorer,
+body.film-on .gb-scorer {
+  padding-left: 24px;
+}
+
+body.crt-on .gb-word,
+body.crt-on .gb-name,
+body.crt-on .gb-team,
+body.crt-on .gb-minute,
+body.crt-on .gb-code,
+body.crt-on .gb-digits {
+  font-family: var(--crt-font);
+  font-stretch: normal;
+  font-style: normal;
+  text-shadow: var(--crt-glow);
+}
+
+body.crt-on .gb-inner {
+  animation: crtCaptionIn 0.4s steps(5) both;
+}
+
+body.crt-on .gb-flag,
+body.crt-on .goal-banner.is-blue .gb-flag {
+  background: var(--crt-box);
+  border-right: 1px solid rgba(244, 241, 230, 0.2);
+}
+
+body.crt-on .gb-word {
+  color: var(--crt-amber);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  animation: crtCaptionBlink 0.9s steps(1) 0.4s 2 both;
+}
+
+body.crt-on .gb-scorer {
+  background: var(--crt-box);
+  color: var(--crt-ink);
+}
+
+body.crt-on .gb-name {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+body.crt-on .gb-num,
+body.crt-on .goal-banner.is-blue .gb-num {
+  color: var(--crt-amber);
+}
+
+body.crt-on .gb-team {
+  color: var(--crt-ink);
+  opacity: 0.75;
+}
+
+body.crt-on .gb-minute {
+  color: var(--crt-amber);
+}
+
+body.crt-on .gb-score {
+  background: var(--crt-box);
+  border-left: 1px solid rgba(244, 241, 230, 0.2);
+}
+
+body.crt-on .gb-code {
+  color: var(--crt-ink);
+}
+
+body.crt-on .gb-digits {
+  color: var(--crt-amber);
+  font-weight: 700;
+}
+
+body.crt-on .gb-dash {
+  color: var(--crt-ink);
+}
+
+body.film-on .gb-inner {
+  border: 3px double var(--film-ink);
+  outline: 1px solid rgba(42, 29, 16, 0.45);
+  outline-offset: 4px;
+  background: var(--film-paper);
+  box-shadow: 0 10px 24px rgba(30, 18, 6, 0.4);
+  animation: filmCardIn 0.6s ease-out both;
+}
+
+body.film-on .gb-word,
+body.film-on .gb-name,
+body.film-on .gb-team,
+body.film-on .gb-minute,
+body.film-on .gb-code,
+body.film-on .gb-digits {
+  font-family: var(--film-font);
+  font-stretch: normal;
+}
+
+body.film-on .gb-flag,
+body.film-on .goal-banner.is-blue .gb-flag {
+  background: var(--film-ink);
+}
+
+body.film-on .gb-word {
+  color: var(--film-paper);
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  animation: none;
+}
+
+body.film-on .gb-scorer {
+  background: transparent;
+  color: var(--film-ink);
+}
+
+body.film-on .gb-name {
+  font-weight: 700;
+  font-variant: small-caps;
+}
+
+body.film-on .gb-num,
+body.film-on .goal-banner.is-blue .gb-num {
+  color: var(--film-red);
+}
+
+body.film-on .gb-team,
+body.film-on .gb-minute {
+  color: var(--film-ink-2);
+  font-style: italic;
+}
+
+body.film-on .gb-score {
+  background: transparent;
+  border-left: 1px solid var(--film-ink);
+}
+
+body.film-on .gb-code {
+  color: var(--film-ink-2);
+}
+
+body.film-on .gb-digits {
+  color: var(--film-ink);
+  font-weight: 700;
+}
+
+body.film-on .gb-dash {
+  color: var(--film-ink-2);
+}
+
+/* ---- the booking pop (setPieceHud.js) -------------------------------------- */
+body.crt-on .spk-card {
+  background: var(--crt-box);
+  color: var(--crt-ink);
+  transition: clip-path 0.35s steps(4), opacity 0.2s steps(2);
+}
+
+body.crt-on .spk-card-kind,
+body.crt-on .spk-card-name {
+  font-family: var(--crt-font);
+  font-stretch: normal;
+  color: var(--crt-ink);
+  text-shadow: var(--crt-glow);
+}
+
+body.crt-on .spk-card-num {
+  color: var(--crt-amber);
+}
+
+/* 1932: no cards - the referee's black notebook with its elastic band */
+body.film-on .spk-card {
+  background: var(--film-paper);
+  color: var(--film-ink);
+  border: 3px double var(--film-ink);
+}
+
+body.film-on .spk-card-shape,
+body.film-on .spk-card.is-red .spk-card-shape {
+  width: 30px;
+  height: 38px;
+  background:
+    linear-gradient(to right, transparent 72%, #6b5a44 72% 80%, transparent 80%),
+    #17120d;
+  border-radius: 1px 3px 3px 1px;
+  box-shadow: inset 3px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+body.film-on .spk-card.is-second .spk-card-shape {
+  margin-left: 0;
+}
+
+body.film-on .spk-card-kind,
+body.film-on .spk-card-name {
+  font-family: var(--film-font);
+  font-stretch: normal;
+  color: var(--film-ink);
+}
+
+body.film-on .spk-card-kind {
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+body.film-on .spk-card-num,
+body.film-on .spk-card.is-blue-team .spk-card-num {
+  color: var(--film-red);
+}
+
+@keyframes crtCaptionIn {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes crtCaptionBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes filmCardIn {
+  from {
+    opacity: 0;
+    filter: brightness(1.6) sepia(0.4);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+@keyframes filmInkFlash {
+  0%,
+  30% {
+    color: var(--film-paper);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.crt-on .gb-inner,
+  body.crt-on .gb-word,
+  body.film-on .gb-inner {
+    animation: none;
+  }
+}

@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { refreshKlocuchSkin } from './klocuchFigure.js';
 import { isLowEnd } from './perfTier.js';
 import { nearMissOf } from '../game/nearMiss.js';
+import { eraOfWorld, showsCoach } from '../game/retroEra.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -465,7 +466,8 @@ export function attachCoach({ world, roster = [] } = {}) {
     const r = spawn.call(this, redSquad, blueSquad, ...rest);
     clear();
     try {
-      if (this.playerFactory?.ready !== false) {
+      // MECZE Z KRONIKI (retroEra.js): no technical area in 1932 or 1979 - nobody on the touchline
+      if (this.playerFactory?.ready !== false && showsCoach(eraOfWorld(this))) {
         const low = isLowEnd();
         coaches.red = new CoachVisual(this.playerFactory, jopData(roster, redSquad, blueSquad), 'red', {
           jacket: JOP_RED,
