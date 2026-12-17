@@ -11,7 +11,7 @@
 import './comeback.css';
 import { escapeHtml, keyCap, actionKeyCap, padGlyph, actionPadGlyph, icon, WISLA_CREST_URL } from './playerHelpers.js';
 import { t } from '../i18n.js';
-import { COMEBACK_SCENARIOS, COMEBACK_ACTION_IDS, getComebackScenario, isMatchOnly, otherComebackScenario, comebackStartScore, LOB_TUNING, MATCH_LEVELS, readMatchLevel, writeMatchLevel } from '../game/comebackMode.js';
+import { COMEBACK_SCENARIOS, COMEBACK_WIN_IDS, getComebackScenario, hasPenaltyStart, isMatchOnly, otherComebackScenario, comebackStartScore, LOB_TUNING, MATCH_LEVELS, readMatchLevel, writeMatchLevel } from '../game/comebackMode.js';
 import { getClub } from '../fortress/clubs.js';
 
 /** The texts of a scenario (this client's language). */
@@ -43,8 +43,8 @@ export function comebackInfo(id) {
   if (sc.id === 'blues36') {
     return {
       ...base,
-      minute: sc.kickoff,
-      side: t('30-lecie Wisły · Nowa trybuna'),
+      minute: "45'", // (the action: the penalty at 45:00; the whole match from the kickoff)
+      side: t('Karny Łyki, potem wygraj mecz'),
       heroName: t('45′ · Antoni Łyko z karnego'),
       tag: t('Jubileusz 1936'),
       place: t('Stadion Wisły, dzień'),
@@ -568,7 +568,9 @@ export class ComebackHud {
     const sc = COMEBACK_SCENARIOS[this._pickFocus];
     if (!sc) return;
     if (isMatchOnly(sc)) {
-      this.onPickFull?.(sc.id); // 1932: the match is the only button
+      // 1932: the match is the only button; 1936: KARNY (the match from Łyko's penalty) and the whole match
+      if (hasPenaltyStart(sc) && col === 0) this.onPick?.(sc.id);
+      else this.onPickFull?.(sc.id);
       return;
     }
     if (col === 1) {
@@ -610,7 +612,8 @@ export class ComebackHud {
     this.els.cards.innerHTML = COMEBACK_SCENARIOS.map((s, i) => {
       const info = comebackInfo(s.id);
       const p = this._pickProgress[s.id] || {};
-      const only = isMatchOnly(s); // 1932: the match, nothing to win first
+      const pen = hasPenaltyStart(s); // 1936: the match from Łyko's penalty to win, the whole match open too
+      const only = isMatchOnly(s) && !pen; // 1932: the match, nothing to win first
       const done = !only && Boolean(p.done);
       if (done) won++;
       const retro = Boolean(s.era);
@@ -624,6 +627,8 @@ export class ComebackHud {
       const place = info.place || (s.daytime === 'day' ? t('Reymonta, dzień') : t('Reymonta, noc'));
       const full = only
         ? `<button type="button" class="cb-row-btn cb-row-full cb-row-match" data-cb-full="${s.id}">${icon('play')}<span>${t('Mecz')}</span></button>`
+        : pen
+        ? `<button type="button" class="cb-row-btn cb-row-full" data-cb-full="${s.id}">${icon('ball')}<span>${t('Cały mecz')}</span>${keys ? `<span class="cb-keys">${pad ? padGlyph('y', ps) : keyCap('M')}</span>` : ''}</button>`
         : done && this.onPickFull
         ? `<button type="button" class="cb-row-btn cb-row-full" data-cb-full="${s.id}">${icon('ball')}<span>${t('Cały mecz')}</span>${keys ? `<span class="cb-keys">${pad ? padGlyph('y', ps) : keyCap('M')}</span>` : ''}</button>`
         : `<span class="cb-row-btn cb-row-lock" title="${escapeHtml(t('Wygraj akcję, żeby odblokować cały mecz'))}">${icon('lock')}<span>${t('Cały mecz')}</span><small>${t('po wygranej')}</small></span>`;
@@ -644,12 +649,12 @@ export class ComebackHud {
           </span>
           <span class="cb-row-status">${status}</span>
           <span class="cb-row-acts">
-            ${only ? '' : `<button type="button" class="cb-row-btn cb-row-play">${icon('play')}<span>${t('Akcja')}</span></button>`}
+            ${only ? '' : `<button type="button" class="cb-row-btn cb-row-play">${icon('play')}<span>${pen ? t('Karny') : t('Akcja')}</span></button>`}
             ${full}
           </span>
         </div>`;
     }).join('');
-    this.els['pick-count'].innerHTML = `<b>${won}/${COMEBACK_ACTION_IDS.length}</b><span>${escapeHtml(t('wygranych'))}</span>`;
+    this.els['pick-count'].innerHTML = `<b>${won}/${COMEBACK_WIN_IDS.length}</b><span>${escapeHtml(t('wygranych'))}</span>`;
     this.els['key-back'].innerHTML = pad ? padGlyph('b', ps) : keyCap('Esc');
     this.matchLevel = readMatchLevel(); // (another tab may have changed it)
     this._syncLevel();

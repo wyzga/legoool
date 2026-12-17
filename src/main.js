@@ -96,7 +96,8 @@ import { MayhemFx } from './scene/mayhemFx.js';
 import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
-import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, isMatchOnly, otherComebackScenario, readComebackProgress, readMatchLevel, COMEBACK_ACTION_IDS } from './game/comebackMode.js';
+import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, hasPenaltyStart, isMatchOnly, otherComebackScenario, readComebackProgress, readMatchLevel, COMEBACK_WIN_IDS } from './game/comebackMode.js';
+import { PenaltyStart } from './game/penaltyStart.js';
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
 import { ComebackChainCam } from './game/comebackChainCam.js';
@@ -230,6 +231,7 @@ async function bootstrap() {
   let closingTension = null; // KOŃCÓWKA NA STYKU: vignette, heartbeat, zoom, haptics (game/closingTension.js), presentation only
   let retroMatch = false; // MECZ Z 1979 (startComebackMatch): the whole Wisła - Malmö match on the old Reymonta
   let comebackMatch = null; // CAŁY MECZ after a won comeback (startComebackMatch): its scenario id
+  let penaltyStart = null; // KARNY ŁYKI (1936): the match from Łyko's penalty at 45:00 (game/penaltyStart.js)
   let syncTensionToggle = () => {};
   let rafId = 0;
   let appMode = 'menu'; // 'menu' (plansza startowa) | 'draft' | 'fortress' (Twierdza ladder / triumph) | 'intro' | 'match'
@@ -618,6 +620,7 @@ async function bootstrap() {
       // ROZWAŁKA: its own powers instead of the match's (no films, no scuffle)
       const mayhemOn = Boolean(engine?.mayhem);
       goalLine?.handleEvent(eventObj); // OKO JASTRZĘBIA: goals / line clearances / saves / woodwork (off in ROZWAŁKA)
+      penaltyStart?.handleEvent(eventObj); // KARNY ŁYKI: the penalty in, the 2nd half, full time
       if (mayhemOn) handleMayhemEvent(eventObj);
       // whose feedback: one player = red; two players = the team of the event (each has a pad)
       const mineTeam = (team) => (versus ? (team === 'blue' ? 'blue' : 'red') : 'red');
@@ -1202,6 +1205,11 @@ async function bootstrap() {
       }
       world.setDraftMode(false);
       appMode = 'match';
+      // KARNY ŁYKI: the rematch starts from the penalty again
+      if (penaltyStart && lastMatchConfig?.penaltyStart) {
+        penaltyStart.begin();
+        return;
+      }
       matchHud.showToast(t('Rewanż'), 1500);
     };
 
@@ -1609,7 +1617,25 @@ async function bootstrap() {
     // ---------------------------------------------------------------------------------------------
     const syncComebackMeta = () => {
       const progress = readComebackProgress();
-      startScreen?.setComebackMeta?.({ done: COMEBACK_ACTION_IDS.filter((id) => progress[id]?.done).length, total: COMEBACK_ACTION_IDS.length });
+      startScreen?.setComebackMeta?.({ done: COMEBACK_WIN_IDS.filter((id) => progress[id]?.done).length, total: COMEBACK_WIN_IDS.length });
+    };
+
+    // KARNY ŁYKI: what the match from the penalty says (game/penaltyStart.js onCue)
+    const penaltyStartCue = (kind) => {
+      const later = (text, ms, delay) => setTimeout(() => appMode === 'match' && penaltyStart && matchHud?.showToast(text, ms), delay);
+      if (kind === 'start') {
+        matchHud?.showToast(t('45′ · Rzut karny dla Wisły! Strzela Antoni Łyko'), 3200);
+        later(t('Strzel karnego, a potem wygraj mecz'), 3000, 3300);
+      } else if (kind === 'miss') {
+        matchHud?.showToast(t('Nie ma gola! Łyko musi trafić: karny jeszcze raz'), 2400);
+      } else if (kind === 'second_half') {
+        later(t('Druga połowa: utrzymaj prowadzenie do końca'), 2600, 2400);
+      } else if (kind === 'won') {
+        world?.triggerCrowdExcitement?.(1.2);
+        later(t('Wygrana jak 24 maja 1936! Akcja zaliczona'), 3600, 1800);
+      } else if (kind === 'not_won') {
+        later(t('Tym razem bez wygranej. 24 maja 1936 Wisła wygrała 1:0'), 3600, 1800);
+      }
     };
 
     const openComebackPicker = (focusId = null) => {
@@ -1727,6 +1753,8 @@ async function bootstrap() {
     };
     const endRetroMatch = () => {
       comebackMatchFilm?.cancel();
+      penaltyStart?.dispose();
+      penaltyStart = null;
       if (!retroMatch && !comebackMatch) return;
       comebackMatch = null;
       if (retroMatch) {
@@ -1740,7 +1768,8 @@ async function bootstrap() {
       clearOpponentClub();
     };
     // id: from the picker (a won comeback's CAŁY MECZ); none: the comeback just won (its result card's offer)
-    const startComebackMatch = (id = comeback?.scenario?.id) => {
+    // KARNY ŁYKI (penalty: the 1936 match's action): no walkout film, the match set to 45:00 and Łyko's penalty
+    const startComebackMatch = (id = comeback?.scenario?.id, { penalty = false } = {}) => {
       const sc = id ? getComebackScenario(id) : null;
       if (!sc || (appMode !== 'comeback' && appMode !== 'comeback_menu')) return;
       if (appMode === 'comeback_menu' && !isMatchOnly(sc) && !readComebackProgress()[sc.id]?.done) return; // (locked until won; 1932: open)
@@ -1782,6 +1811,7 @@ async function bootstrap() {
         captains: capSlot > 0 ? { red: capSlot, blue: null } : null,
         weather: sc.weather || 'clear',
         daytime: sc.daytime || 'night',
+        penaltyStart: Boolean(penalty && hasPenaltyStart(sc)),
       };
       lastMatchConfig = config;
       fortressRecorded = false;
@@ -1789,6 +1819,11 @@ async function bootstrap() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       beginMatch(config);
       if (retro) world._kickoffSmoke = 'done'; // (no smoke flares along today's stand)
+      if (config.penaltyStart) {
+        penaltyStart = new PenaltyStart({ engine, scenario: sc, onCue: penaltyStartCue });
+        penaltyStart.begin();
+        return;
+      }
       // Malmö: the comeback's opening film first, with the kickoff's captions; 1932: the park's own film (the queue,
       // the trees, the fence, the walkout, Wisła's faces: parkFilm1932.js) (comebackFilm.js MATCH_FILMS)
       if (comebackMatchFilm?.play(sc, config)) return;
@@ -1806,6 +1841,7 @@ async function bootstrap() {
     const startComeback = (id) => {
       const sc = getComebackScenario(id);
       if (!comeback || !sc) return;
+      if (hasPenaltyStart(sc)) return startComebackMatch(sc.id, { penalty: true }); // 1936: the match from the penalty
       if (isMatchOnly(sc)) return startComebackMatch(sc.id); // 1932: no action, the match itself
       endRetroMatch();
       audio?.unlock?.();
@@ -3203,7 +3239,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get oldFilm() { return oldFilm; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests
@@ -3558,6 +3594,7 @@ async function bootstrap() {
         varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
         if (!replay?.preUpdate(simDt, dt)) engine.update(simDt);
+        penaltyStart?.update(simDt); // KARNY ŁYKI: in, or the penalty again
         const state = engine.getState();
         referee?.update(state, simDt); // -> state.referee (recorded by the replay like the players)
         replay?.record(state, simDt);

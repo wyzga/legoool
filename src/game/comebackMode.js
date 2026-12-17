@@ -547,6 +547,9 @@ const SCENARIOS = [
     score: Object.freeze({ red: 0, blue: 0 }),
     hero: 'w36-lyko',
     captain: 'w36-kotlarczyk',
+    // KARNY ŁYKI: the match's action (game/penaltyStart.js): 45:00, 0:0, Łyko's penalty (Woźniak brought down in
+    // the box); scored, the match goes on to full time and only a win ticks the row. The whole match stays open.
+    penaltyStart: Object.freeze({ taker: 'w36-lyko', victim: 'w36-wozniak' }),
     squad: Object.freeze(WISLA_1936.map((p) => p.slug)),
     redSquad: WISLA_1936,
     era: 1932, // the pre-war rules, kit and newsreel preset (retroEra.js)
@@ -567,6 +570,14 @@ export function isMatchOnly(sc) {
 
 /** The comebacks with an action to win (the picker's count, "another comeback"). */
 export const COMEBACK_ACTION_IDS = Object.freeze(COMEBACK_SCENARIOS.filter((s) => !isMatchOnly(s)).map((s) => s.id));
+
+/** KARNY ŁYKI (1936): a whole match with an action of its own - the match from the penalty (game/penaltyStart.js). */
+export function hasPenaltyStart(sc) {
+  return Boolean(sc?.penaltyStart);
+}
+
+/** Everything there is to win: the actions and the match from the penalty (the picker's and the menu's count). */
+export const COMEBACK_WIN_IDS = Object.freeze(COMEBACK_SCENARIOS.filter((s) => !isMatchOnly(s) || hasPenaltyStart(s)).map((s) => s.id));
 
 /** The score a scenario starts from (the free kicks: 1:1). */
 export function comebackStartScore(sc) {
@@ -678,6 +689,27 @@ function writeComebackProgress(progress) {
   }
 }
 
+/** One more go at a scenario played outside ComebackMode (KARNY ŁYKI). */
+export function recordComebackTry(id) {
+  const progress = readComebackProgress();
+  if (!progress[id]) return progress;
+  progress[id].tries += 1;
+  writeComebackProgress(progress);
+  return progress;
+}
+
+/** A scenario won outside ComebackMode (KARNY ŁYKI: the match won after the penalty); hero: the hero scored. */
+export function recordComebackWin(id, { hero = false } = {}) {
+  const progress = readComebackProgress();
+  const p = progress[id];
+  if (!p) return progress;
+  p.done = true;
+  p.wins += 1;
+  if (hero) p.hero = true;
+  writeComebackProgress(progress);
+  return progress;
+}
+
 // POZIOM CAŁEGO MECZU: the picker's own level for the whole matches (1932, 1979, CAŁY MECZ after a won comeback),
 // kept between visits; the actions themselves keep their fixed level (each scenario's own)
 export const MATCH_LEVELS = Object.freeze(['easy', 'normal', 'hard']);
@@ -741,6 +773,7 @@ export class ComebackMode {
     this.scenario = getComebackScenario(scenarioId) || getComebackScenario(COMEBACK_ACTION_IDS[0]);
     const e = this.engine;
     this.active = true;
+    this.progress = readComebackProgress(); // (KARNY ŁYKI writes the record too: never put back an old copy)
     this.result = null;
     if (!this._hooks) {
       this._hooks = {};
