@@ -268,6 +268,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       gkPose: p.gkPose,
       gkCalled: p.gkCalled || undefined, // WYJŚCIE BRAMKARZA NA ŻĄDANIE (only while called: "MOJA!" + his ring)
       gkTaunt: p.gkTaunt ? r2(p.gkTaunt.t) : 0,
+      croc: p.croc || undefined, // KROKODYL ZA MUREM: { u, s } while he lies behind the wall (only then)
       gkDiveLift: r2(p.gkDiveLift),
       gkDiveTheta: r2(p.gkDiveTheta),
       gkDiveElapsed: r2(p.gkDiveElapsed),

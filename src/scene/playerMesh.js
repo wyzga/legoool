@@ -1576,6 +1576,27 @@ Object.assign(AERIALS, {
 });
 // aerials that end with the body on the turf: the real figure is kept above the grass (_keepAboveTurf)
 const FLOOR_AERIALS = new Set(['dive', 'scissor', 'bicycle']);
+// Krokodyl za murem (_crocPose): the lying pose (radians; SWAY in figure units along the roll)
+const CROC_POSE = {
+  ROLL: 1.42,
+  SWAY: 1.05,
+  PITCH: 0.04,
+  NOD: 0.12,
+  TILT: 0.4,
+  HEAD: 0.25,
+  PROP_ARM: -1,
+  PROP_SPR: 1.1,
+  PROP_ELB: 2.3,
+  TOP_ARM: 0.05,
+  TOP_SPR: -0.22,
+  TOP_ELB: 0.3,
+  TOP_LEG: -0.32,
+  TOP_KNEE: 0.45,
+  BOT_LEG: 0.04,
+  BOT_KNEE: 0.08,
+  FOOT: 0.25,
+  LEG_Z: 0.12,
+};
 
 // Pratfall after losing the ball: feet go out, flump onto the backside, bounce back up
 // KLOCKOWY MEDYK (holdFall): the fall's frame he sits in while the physio comes, and the longest wait
@@ -3026,6 +3047,11 @@ export class LegoPlayerVisual {
         rate = T.DIVE_RATE_START + (T.DIVE_RATE - T.DIVE_RATE_START) * push;
       } else rate = T.POSE_RATE;
       layers = false;
+    } else if (state.croc && state.croc.u > 0) {
+      // krokodyl za murem (setPieces.js): down on his side behind the wall, head propped, back up after the shot
+      this._crocPose(P, state.croc, step);
+      rate = T.POSE_RATE * 1.4;
+      layers = false;
     } else if (anim === 'celebrate' || anim === 'celebration') {
       if (phase === 'fulltime') this._ftJoyPose(P, step);
       else this._joyPose(P, clk);
@@ -3424,6 +3450,12 @@ export class LegoPlayerVisual {
     if (this.isGK && (diving || this._gkUp || C.lock < 0.98)) this._keepAboveTurf();
     // szczupak / nożyce / przewrotka end on the turf: hands, elbows and knees stay on the grass
     else if (state.aerial && FLOOR_AERIALS.has(state.aerial.kind)) this._keepAboveTurf(true);
+    // krokodyl: lying on the grass (ground lock off), and on the way down / back up
+    else if (state.croc || this._crocUp > 0) {
+      this._keepAboveTurf(true);
+      // let go without the rise (a reset, a new set piece): the smoothing still eases him up for a moment
+      if (!state.croc) this._crocUp = Math.max(0, this._crocUp - step * 2.5);
+    }
 
     this._updateFace(state, step, { shotCharge, ballRel, match, diving, gkPose, speed });
 
@@ -5146,6 +5178,52 @@ export class LegoPlayerVisual {
       }
     }
     return !lying && td < 0.5;
+  }
+
+  /**
+   * Krokodyl za murem (engine setPieces.js: snapshot croc = { u: 0 standing .. 1 down, s: the side his head
+   * lies to }). The engine pins him just behind the wall facing his own goal, so the roll lays him along the
+   * wall line with his back to the ball: a rigid, readable Klocuch on his side, the bottom elbow on the grass
+   * and the head propped on that hand, the top arm along the hip, the legs long and together (the top knee a
+   * touch forward). u eases him down from his stance and back up when the engine lets him go.
+   */
+  _crocPose(P, croc, step) {
+    const u = clamp01(croc.u);
+    const e = u * u * (3 - 2 * u);
+    const R = croc.s < 0 ? -1 : 1;
+    const top = R > 0 ? 'L' : 'R';
+    const bot = R > 0 ? 'R' : 'L';
+    const outT = top === 'L' ? 1 : -1;
+    const outB = -outT;
+    this._idlePose(P, step, Infinity, null);
+    const L = this._crocL || (this._crocL = newPose());
+    setPose(L, A_ZERO);
+    L.lock = 0;
+    L.lift = 0;
+    L.roll = R * CROC_POSE.ROLL;
+    // the roll turns about his boots: slide the body back over the spot the engine pinned
+    L.sway = CROC_POSE.SWAY * Math.sin(L.roll);
+    L.pitch = CROC_POSE.PITCH;
+    L.nod = CROC_POSE.NOD;
+    L.tilt = R * CROC_POSE.TILT;
+    L.head = R * CROC_POSE.HEAD;
+    L['arm' + bot] = CROC_POSE.PROP_ARM;
+    L['spr' + bot] = outB * CROC_POSE.PROP_SPR;
+    L['elb' + bot] = CROC_POSE.PROP_ELB;
+    L['arm' + top] = CROC_POSE.TOP_ARM;
+    L['spr' + top] = outT * CROC_POSE.TOP_SPR;
+    L['elb' + top] = CROC_POSE.TOP_ELB;
+    L['leg' + top] = CROC_POSE.TOP_LEG;
+    L['knee' + top] = CROC_POSE.TOP_KNEE;
+    L['leg' + bot] = CROC_POSE.BOT_LEG;
+    L['knee' + bot] = CROC_POSE.BOT_KNEE;
+    // the torso is up on the elbow: the legs come down onto the grass
+    L.legZL = outB * CROC_POSE.LEG_Z;
+    L.legZR = outB * CROC_POSE.LEG_Z;
+    L.footL = CROC_POSE.FOOT;
+    L.footR = CROC_POSE.FOOT;
+    this._mix(P, L, e);
+    this._crocUp = e;
   }
 
   /** Which body side a save goes to: +1 = his right (see _divePose). */

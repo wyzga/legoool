@@ -13,8 +13,9 @@
 // SKACZĄCY MUR — a direct free kick against a HUMAN-defended wall: the run-up is stretched a little and
 // slowed, a ring closes on the strike and the human presses S (pad A, touch "Podanie" / the prompt) to send
 // the wall up. The grade sets how much the wall covers when the ball reaches it (wallCoverage, used by
-// setPieces.js wallCapsules): on time = up to the top corner of a jumping wall from the ground up; too early
-// = coming down, a low / driven shot goes under; too late (or no jump) = a ball over the wall goes over.
+// setPieces.js wallCapsules): on time = up to the top corner of a jumping wall, boots off the grass (a low drive
+// along it goes under: PŁASKI STRZAŁ POD MUREM, unless a KROKODYL lies behind the wall); too early = coming down,
+// a low / driven shot goes under; too late (or no jump) = a ball over the wall goes over, one along the grass not.
 // AI-defended walls keep the automatic jump.
 //
 // DWÓCH PRZY PIŁCE (zmyłka) — the taker's decoy steps over the ball first (setPieces.js startDummy): a human-run
@@ -80,10 +81,12 @@ export const SP_QTE_TUNING = Object.freeze({
   WJ_DUR: 0.6, // the human-timed jump (visual): up and down
   WJ_H: 0.95, // (visual: what it covers is WJ_COVER, by grade)
   WJ_H_EARLY: 1.2, // an early press: a big leap that is already coming down when the ball gets there
-  // what the wall covers when the ball reaches it, by grade: capsule axis bottom / top (+ radius)
+  // what the wall covers when the ball reaches it, by grade: capsule axis bottom / top (+ radius). Up in the air
+  // (perfect / good / early) the boots are off the grass: a ball driven along it goes under (PŁASKI STRZAŁ POD
+  // MUREM, setPieces.js; only a krokodyl behind the wall stops that one); still on the way up / no jump: it does not
   WJ_COVER: Object.freeze({
-    perfect: Object.freeze({ bottom: 0.3, top: 2.57, r: 0.47 }),
-    good: Object.freeze({ bottom: 0.3, top: 2.37, r: 0.43 }),
+    perfect: Object.freeze({ bottom: 1.4, top: 2.57, r: 0.47 }),
+    good: Object.freeze({ bottom: 1.36, top: 2.37, r: 0.43 }),
     early: Object.freeze({ bottom: 1.95, top: 2.2, r: 0.42 }), // up too soon, knees tucked on the way down: a low drive goes under
     late: Object.freeze({ bottom: 0.3, top: 2.03, r: 0.42 }), // still on the way up: over it goes
     miss: Object.freeze({ bottom: 0.3, top: 1.95, r: 0.42 }),

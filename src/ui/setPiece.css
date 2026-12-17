@@ -64,6 +64,25 @@
   border-color: var(--amber);
 }
 
+/* PŁASKI STRZAŁ POD MUREM: the reticle lies flat on the grass (a squashed ring, a line under it) */
+.spk-reticle.is-low .spk-ret-ring {
+  height: 16px;
+  border-color: var(--amber);
+  border-radius: 50%;
+}
+
+.spk-reticle.is-low .spk-ret-dot::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 11px;
+  width: 46px;
+  height: 3px;
+  background: var(--amber);
+  box-shadow: 0 0 0 1px rgba(10, 31, 68, 0.55);
+  transform: translateX(-50%);
+}
+
 /* --- free kick flight preview --- */
 .spk-path {
   position: absolute;
@@ -117,6 +136,72 @@
 
 .spk-root.is-fk .spk-curl {
   display: grid;
+}
+
+/* PŁASKI STRZAŁ POD MUREM: the "Po ziemi" toggle (free kick only) */
+.spk-low {
+  display: none;
+  grid-template-columns: 92px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.spk-root.is-fk .spk-low {
+  display: grid;
+}
+
+.spk-low-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  margin: 0;
+  padding: 3px 10px 3px 4px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-2);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 800;
+  font-stretch: 68%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.spk-root.is-aiming .spk-low-btn {
+  pointer-events: auto;
+}
+
+.spk-low-btn.is-on {
+  border-bottom-color: var(--white);
+  background: var(--amber);
+  color: var(--navy, #0a1f44);
+}
+
+.spk-low-key:empty {
+  display: none;
+}
+
+.spk-low-note {
+  display: none;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.spk-root.is-fk .spk-low-note:not(:empty) {
+  display: block;
+}
+
+.spk-low-note.is-warn {
+  color: var(--amber);
 }
 
 .spk-label {
@@ -405,6 +490,26 @@
   display: none;
 }
 
+/* KROKODYL ZA MUREM (setPieceHud.js _drawCroc): the defender's button, tappable both ways; lower than the
+   keeper's (the view is from behind the taker: the wall and the man lying behind it are mid-screen) */
+.spk-croc {
+  bottom: 168px; /* above the minimap */
+}
+
+.spk-croc.is-on {
+  pointer-events: auto;
+}
+
+.spk-croc.is-called {
+  background: rgba(4, 12, 29, 0.86);
+  border-bottom-color: var(--amber);
+}
+
+.spk-croc.is-on:active {
+  background: var(--white);
+  color: var(--red);
+}
+
 .spk-ku-text {
   display: flex;
   flex-direction: column;
@@ -539,9 +644,19 @@
   }
 
   .spk-power,
-  .spk-curl {
+  .spk-curl,
+  .spk-low {
     grid-template-columns: 70px 1fr;
     gap: 6px;
+  }
+
+  .spk-low-btn {
+    padding: 2px 8px 2px 3px;
+    font-size: 10px;
+  }
+
+  .spk-low-note {
+    font-size: 9px;
   }
 
   .spk-label {
@@ -578,6 +693,10 @@
     max-width: calc(100vw - 260px);
     padding: 6px 12px 6px 8px;
     gap: 6px;
+  }
+
+  .spk-croc {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 40px);
   }
 
   .spk-ku-title {

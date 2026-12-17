@@ -11,6 +11,12 @@
 //  - the set-piece QTEs (header duel / wall jump): SetPieceQteHud (setPieceQteHud.js), owned here;
 //  - BRAMKARZ W POLE KARNE (game/keeperUp.js): late, one goal down, our corner / long free kick: a pulsing
 //    button (Q / pad LB, tappable: the same switch press) sends the keeper up; toasts + the stands' surge.
+//  - PŁASKI STRZAŁ POD MUREM (setPieces.js shot.lo): the taker's "Po ziemi" toggle in the aiming panel
+//    (W / pad Y, tappable: the same through press), the reticle drops onto the grass; a warning when the rival
+//    keeps a krokodyl down behind the wall;
+//  - KROKODYL ZA MUREM (setPieces.js shot.cr): the defending human's button (A / pad B, tappable: the same
+//    lob press) lays a man down behind the wall / calls him back; toasts, sparks and the stands for a block by
+//    the krokodyl and for a ball that went under the jumping wall.
 // "The local human" = offline red, online state.myTeam (the defending human's free kick is framed too:
 // the wall jump is timed from behind the taker).
 //
@@ -28,6 +34,9 @@ import { bookingWords, currentEra } from '../game/retroEra.js';
 
 const RT_KEYS = { pass: 'S', lob: 'A', through: 'W', shoot: 'D', skill: 'R' };
 const RT_PAD = { pass: 'a', lob: 'b', through: 'y', shoot: 'x', skill: 'r3' };
+// PŁASKI STRZAŁ POD MUREM / KROKODYL ZA MUREM: the presses they share with the routines' keys
+const LOW_KEY = { kb: 'W', pad: 'y', touch: 'through' };
+const CROC_KEY = { kb: 'A', pad: 'b', touch: 'lob' };
 // corner: D still crosses it to the team-mate picked with the stick
 const CORNER_AIM = Object.freeze({ id: 'aim', label: t('Do wskazanego'), key: 'shoot' });
 // routine labels shown here, by routine id (setPieces.js keeps its Polish labels: it also runs on the server)
@@ -79,6 +88,7 @@ export const SET_PIECE_HUD_TUNING = Object.freeze({
 const DELIVERY_TYPES = new Set(['throw_in', 'corner']);
 
 const H = SET_PIECE_HUD_TUNING;
+const LOW_RETICLE_Y = 0.44; // the low drive's reticle: ball height on the goal line (physics BALL_RADIUS)
 const SHOT_TYPES = new Set(['penalty', 'free_kick']);
 
 export class SetPieceHud {
@@ -120,6 +130,14 @@ export class SetPieceHud {
           <span class="spk-label">${t('Podkręcenie')}</span>
           <span class="spk-pips" data-el="pips"></span>
         </div>
+        <div class="spk-low" data-el="low">
+          <span class="spk-label">${t('Po ziemi')}</span>
+          <button type="button" class="spk-low-btn" data-el="low-btn" tabindex="-1" aria-pressed="false">
+            <span class="spk-low-key" data-el="low-key"></span>
+            <span class="spk-low-state" data-el="low-state"></span>
+          </button>
+        </div>
+        <div class="spk-low-note" data-el="low-note"></div>
       </div>
       <div class="spk-dive" data-el="dive" aria-live="polite">
         <span class="spk-dive-title">${t('Bronisz karnego — wybierz stronę')}</span>
@@ -134,6 +152,13 @@ export class SetPieceHud {
         <span class="spk-ku-text">
           <span class="spk-ku-title">${t('Bramkarz w pole karne!')}</span>
           <span class="spk-ku-sub" data-el="ku-sub"></span>
+        </span>
+      </button>
+      <button type="button" class="spk-ku spk-croc" data-el="croc" tabindex="-1" aria-pressed="false">
+        <span class="spk-ku-key" data-el="croc-key"></span>
+        <span class="spk-ku-text">
+          <span class="spk-ku-title" data-el="croc-title"></span>
+          <span class="spk-ku-sub" data-el="croc-sub"></span>
         </span>
       </button>
       <div class="spk-rt" data-el="rt">
@@ -186,6 +211,22 @@ export class SetPieceHud {
       if (e.pointerType === 'mouse') input.lastInputSource = prev;
     });
     this._kuKey = '';
+    // the low drive's toggle (the through press) and the krokodyl (the lob press): one tap each
+    const tap = (el, key, ok) =>
+      el.addEventListener('pointerdown', (e) => {
+        const input = this.engine?.input;
+        if (!input?.setTouchButton || !ok()) return;
+        e.preventDefault();
+        release();
+        const prev = input.lastInputSource;
+        this._rtHeld = key;
+        input.setTouchButton(key, true);
+        if (e.pointerType === 'mouse') input.lastInputSource = prev;
+      });
+    tap(this.els['low-btn'], LOW_KEY.touch, () => this.root.classList.contains('is-aiming') && this.root.classList.contains('is-fk'));
+    tap(this.els.croc, CROC_KEY.touch, () => this.els.croc.classList.contains('is-on'));
+    this._lowKey = '';
+    this._crocKey = '';
     this._onRtUp = release;
     window.addEventListener('pointerup', this._onRtUp);
     window.addEventListener('pointercancel', this._onRtUp);
@@ -211,6 +252,32 @@ export class SetPieceHud {
       case 'wall_block':
         this.hud?.showToast(t('Zablokowane przez mur'), 1200);
         break;
+      case 'free_kick_croc': {
+        // KROKODYL ZA MUREM: laid down / called back (the taker sees the rival's; the defender his own)
+        const mine = evt.team === this._me;
+        const text = evt.on ? (mine ? t('Krokodyl leży za murem') : t('Rywale kładą krokodyla za murem')) : mine ? t('Krokodyl wstaje') : t('Krokodyl rywali wstaje');
+        this.hud?.showToast(text, 1300);
+        break;
+      }
+      case 'croc_block': {
+        // the low drive into the man lying behind the wall
+        const mine = evt.team === this._me;
+        this.hud?.showToast(mine ? t('Krokodyl zatrzymał płaski strzał!') : t('Krokodyl za murem zablokował strzał'), 1500);
+        if (evt.pos) this.world?.triggerSaveFx?.(evt.pos, evt.team, false);
+        this.world?.cameraController?.addShake?.(0.22);
+        this.world?.triggerCrowdExcitement?.(mine ? 0.85 : 0.6);
+        this.world?.triggerPlayerExpression?.(evt.playerId, 'joy', 1.1);
+        if (mine) this.engine?.rumble?.({ duration: 150, strong: 0.55, weak: 0.45 }, evt.team);
+        break;
+      }
+      case 'wall_under': {
+        // the low drive went under the jumping wall (evt.team: the taker's side)
+        const mine = evt.team === this._me;
+        this.hud?.showToast(mine ? t('Pod murem! Płasko pod skaczącymi') : t('Piłka przeszła pod murem!'), 1400);
+        if (evt.pos) this.world?.ballVisual?.triggerKickSpark?.(evt.pos, 0.6, evt.team);
+        this.world?.triggerCrowdExcitement?.(0.7);
+        break;
+      }
       case 'free_kick_dummy': {
         // DWÓCH PRZY PIŁCE: the step-over's outcome, from the taker's side or the wall's
         const text =
@@ -405,6 +472,7 @@ export class SetPieceHud {
       this._drawOverlay(state, null, null);
       this._drawRoutines(null, me);
       this._drawKeeperUp(null, me);
+      this._drawCroc(null, me);
       this.qteHud.update(state, dt, (x, y, z) => this._project(x, y, z), true);
       return;
     }
@@ -449,6 +517,7 @@ export class SetPieceHud {
     this._drawOverlay(state, sp, framed ? sp : null);
     this._drawRoutines(sp, me);
     this._drawKeeperUp(sp, me);
+    this._drawCroc(framed ? sp : null, me);
     this.qteHud.update(state, dt, (x, y, z) => this._project(x, y, z), false);
   }
 
@@ -472,6 +541,36 @@ export class SetPieceHud {
     this.els['ku-key'].innerHTML =
       ku === 2 ? '' : device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph('lb', ps) : actionKeyCap('Q');
     this.els['ku-sub'].textContent = ku === 2 ? t('Biegnie przez całe boisko…') : t('Pusta bramka przy kontrze');
+  }
+
+  /** The key glyph of a press for the device in use ('' on touch: the button itself is the press). */
+  _glyph(k) {
+    const input = this.engine?.input;
+    const device = input?.lastInputSource || 'keyboard';
+    const ps = Boolean(this.engine?.getGamepadInfo?.()?.isPlayStation);
+    return { key: `${device}:${ps}`, html: device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph(k.pad, ps) : actionKeyCap(k.kb) };
+  }
+
+  /**
+   * KROKODYL ZA MUREM: the defending human's button on a direct free kick at his wall (setPieces.js shot.cr:
+   * a = he can lay one, on = he is down / on his way). Pulses while it is on offer; once down: "call him back".
+   */
+  _drawCroc(sp, me) {
+    const el = this.els.croc;
+    const cr = sp && sp.type === 'free_kick' && sp.team !== me && !sp.shot?.runup && !(sp.sh > 0) ? sp.shot?.cr : null;
+    const show = Boolean(cr && (cr.a || cr.on) && !cr.ai);
+    el.classList.toggle('is-on', show);
+    el.classList.toggle('is-offer', show && !cr.on);
+    el.classList.toggle('is-called', show && Boolean(cr.on));
+    if (!show) return;
+    const g = this._glyph(CROC_KEY);
+    const key = `${cr.on}:${g.key}`;
+    if (key === this._crocKey) return;
+    this._crocKey = key;
+    el.setAttribute('aria-pressed', cr.on ? 'true' : 'false');
+    this.els['croc-key'].innerHTML = g.html;
+    this.els['croc-title'].textContent = cr.on ? t('Krokodyl leży') : t('Krokodyl za murem');
+    this.els['croc-sub'].textContent = cr.on ? t('Pilnuje dołu · naciśnij, by wstał') : t('Zatrzyma płaski strzał · kosztuje krycie w polu karnym');
   }
 
   /** Routine options for the local human's corner / direct free kick (before it is played). */
@@ -531,15 +630,18 @@ export class SetPieceHud {
     // corner; the taker aims blind (the power bar stays)
     this.root.classList.toggle('is-blind', Boolean(state?.localVersus && framed?.type === 'penalty'));
 
-    // reticle on the goal mouth
+    // reticle on the goal mouth (PŁASKI STRZAŁ POD MUREM: down on the grass, the height does not count)
     const ret = this.els.reticle;
+    const low = Boolean(humanTaker && framed.type === 'free_kick' && shot.lo);
     if (humanTaker && !shot.runup) {
-      const p = this._project(shot.goalX, shot.aim.y, shot.aim.z);
+      const p = this._project(shot.goalX, low ? LOW_RETICLE_Y : shot.aim.y, shot.aim.z);
       if (p) {
         ret.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
         ret.classList.toggle('is-charging', shot.charging);
       }
     }
+    ret.classList.toggle('is-low', low);
+    if (humanTaker && framed.type === 'free_kick') this._drawLow(shot);
 
     // free kick: dotted flight preview (first part only)
     const svg = this.els.path;
@@ -587,6 +689,23 @@ export class SetPieceHud {
     }
   }
 
+  /** PŁASKI STRZAŁ POD MUREM: the "Po ziemi" toggle with its key, and the krokodyl warning. */
+  _drawLow(shot) {
+    const g = this._glyph(LOW_KEY);
+    const crocDown = Boolean(shot.cr?.on);
+    const key = `${shot.lo ? 1 : 0}:${crocDown}:${g.key}`;
+    if (key === this._lowKey) return;
+    this._lowKey = key;
+    const btn = this.els['low-btn'];
+    btn.classList.toggle('is-on', Boolean(shot.lo));
+    btn.setAttribute('aria-pressed', shot.lo ? 'true' : 'false');
+    this.els['low-key'].innerHTML = g.html;
+    this.els['low-state'].textContent = shot.lo ? t('Płasko pod murem') : t('Wyłączone');
+    const note = this.els['low-note'];
+    note.textContent = crocDown ? t('Krokodyl za murem — płasko nie przejdzie') : shot.lo ? t('Przejdzie pod skaczącym murem') : '';
+    note.classList.toggle('is-warn', crocDown);
+  }
+
   reset() {
     this._release();
     this.qteHud?.reset();
@@ -594,6 +713,10 @@ export class SetPieceHud {
     this._rtKey = '';
     this.els.ku?.classList.remove('is-on', 'is-offer', 'is-called');
     this._kuKey = '';
+    this.els.croc?.classList.remove('is-on', 'is-offer', 'is-called');
+    this._crocKey = '';
+    this._lowKey = '';
+    this.els.reticle?.classList.remove('is-low');
     if (this._rtHeld) this._onRtUp?.();
     clearTimeout(this._cardTimer);
     this.els.card?.classList.remove('is-visible');

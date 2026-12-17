@@ -39,9 +39,13 @@ const LABELS = {
   'sp-corner': { shoot: t('Dośrodkuj'), pass: t('Krótko'), through: t('Przez'), lob: t('Dośrodkuj'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   'sp-throw_in': { shoot: t('Daleko'), pass: t('Wrzut'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   'sp-goal_kick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
-  // fouls: penalty / direct free kick = joystick aims, hold STRZAŁ for power; free kick curl ◀ / ▶ steps
+  // fouls: penalty / direct free kick = joystick aims, hold STRZAŁ for power; free kick curl ◀ / ▶ steps (◀ goes
+  // as the switch press: the through press, W / pad Y, is PŁASKI STRZAŁ POD MUREM, the HUD's 'Po ziemi' button)
   'sp-penalty': { shoot: t('Strzał'), pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '', shield: '' },
   'sp-free_kick': { shoot: t('Strzał'), pass: t('Krótko'), through: t('◀ Podkręć'), lob: t('Wrzutka'), sprint: t('Podkręć ▶'), skill: '', finesse: '', shield: '' },
+  // KROKODYL ZA MUREM: the rival's direct free kick at our wall: SKOK (the wall jump, the pass press) and
+  // KROKODYL (the lob press: lay a man down behind the wall / call him back)
+  'sp-free_kick_def': { shoot: '', pass: t('Skok'), through: t('Zmiana'), lob: t('Krokodyl'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   'sp-free_kick_quick': { shoot: t('Daleko'), pass: t('Krótko'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   // goal sequence (celebrations.js / replay.js): the human side picks a cieszynka with the same buttons
   // as the keyboard (S = pass, D = shoot, A = lob); once it plays (and in the replay / VAR review) the
@@ -344,7 +348,10 @@ export class TouchControls {
     // Attack / defence context (same rule as the HUD hints)
     const players = Array.isArray(state.players) ? state.players : [];
     const active = players.find((p) => p.id === state.controlledId) || players.find((p) => p.isControlled);
-    const sp = state.phase === 'set_piece' && state.setPiece?.team === 'red' ? state.setPiece : null;
+    const me = state.myTeam || 'red';
+    const sp = state.phase === 'set_piece' && state.setPiece?.team === me ? state.setPiece : null;
+    // the rival's direct free kick at our wall (a krokodyl to lay: setPieces.js shot.cr)
+    const spDef = state.phase === 'set_piece' && state.setPiece?.type === 'free_kick' && state.setPiece.team !== me && state.setPiece.shot?.cr;
     // (a pass on its way to him counts as having it: the buttons queue his first-time action, and the labels
     // no longer flip to the defensive set for the half second every pass takes)
     const onBall = Boolean(active?.hasBall || (active && state.ball?.passTargetId != null && state.ball.passTargetId === active.id));
@@ -354,11 +361,11 @@ export class TouchControls {
     if (seq === 'pick' && currentEra()) seq = 'pick-retro';
     const ctx = seq && LABELS[`seq-${seq}`]
       ? `seq-${seq}`
-      : sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : onBall ? 'attack' : 'defend';
+      : sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : spDef ? 'sp-free_kick_def' : onBall ? 'attack' : 'defend';
     if (ctx !== this.context) {
       this.context = ctx;
       // CSS knows attack / defend / seq (goal sequence: only the labelled buttons stay)
-      this.rootEl.dataset.context = seq ? 'seq' : sp ? 'attack' : ctx;
+      this.rootEl.dataset.context = seq ? 'seq' : sp ? 'attack' : spDef ? 'defend' : ctx;
       this.rootEl.classList.toggle('tc-sp', Boolean(sp) && !seq); // set piece: no ZWÓD / PODKRĘĆ
       for (const [name, el] of Object.entries(this.labelEls)) {
         el.textContent = LABELS[ctx][name];
@@ -492,7 +499,11 @@ export class TouchControls {
     // in defence PRZEZ is ZMIANA: a switch to the next man (switchPlayer cycles), sent as the switch itself so
     // a pass arriving at that moment never turns it into a through ball; with a rival on the ball it goes as the
     // through button, which the engine reads as tap = the switch, hold = WYJŚCIE BRAMKARZA (matchEngine._stepKeeperCall)
-    const act = name === 'through' && this.context === 'defend' && !this._rivalOnBall ? 'switch' : name;
+    // (a direct free kick: ◀ PODKRĘĆ is the switch press, the through press being the low drive's toggle)
+    const act =
+      name === 'through' && ((this.context === 'defend' && !this._rivalOnBall) || this.context === 'sp-free_kick' || this.context === 'sp-free_kick_def')
+        ? 'switch'
+        : name;
     this._btnActs.set(e.pointerId, act);
     this.input?.setTouchButton(act, true);
     vibrate(name === 'shoot' ? 14 : 8);

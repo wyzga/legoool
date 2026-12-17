@@ -73,7 +73,7 @@ import {
   setSidesSwapped,
   sidesSnapshot,
 } from './sides.js';
-import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece } from './setPieces.js';
+import { beginSetPiece, updateSetPiece, setPieceSnapshot, updateLiveSetPiece, clearLiveSetPiece, holdSetPiece, stepFkCroc } from './setPieces.js';
 import {
   checkTackleFoul,
   awardFoul,
@@ -272,6 +272,9 @@ export class MatchEngine {
     this.setPiece = null;
     // After a penalty / direct free kick shot: wall jump + block, whistle hold (setPieces.js)
     this.setPieceLive = null;
+    // KROKODYL ZA MUREM after the kick (setPieces.js stepFkCroc) + the low free kicks each side tried this match
+    this.fkCroc = null;
+    this.fkLowTries = { red: 0, blue: 0 };
     // Set-piece QTEs: corner header duel / human-run wall jump, + the short free kick's first-time shot (setPieceQte.js)
     this.spQte = null;
     this.spFollow = null;
@@ -614,7 +617,9 @@ export class MatchEngine {
     this.paused = false;
     this.windDown = null;
     this.setPiece = null;
+    clearLiveSetPiece(this); // (and any krokodyl up)
     this.setPieceLive = null;
+    this.fkLowTries = { red: 0, blue: 0 }; // PŁASKI STRZAŁ POD MUREM: the AI walls forget it with a new match
     cancelSpQte(this);
     this.cards = [];
     this.sentOff = [];
@@ -3837,6 +3842,11 @@ export class MatchEngine {
 
       for (const p of this.players) {
         if (p.stunTimer > 0) continue;
+        // a free-kick wall in the air: a ball along the grass goes on under his boots (PŁASKI STRZAŁ POD MUREM); the
+        // krokodyl lying behind it stops the ball with his own contact (setPieces.js stepFkCroc)
+        if (p.croc || (p.airY > 0 && ball.pos.y + (ball.radius || 0.44) < p.airY + 0.15)) continue;
+        // (...and the wall still in its jump does not pluck the shot that got past it: its capsule had the say)
+        if (p.scripted && ball.shotInFlight && this.setPieceLive?.wallIds?.includes(p.id)) continue;
         if (passLive && ball.passTargetId !== p.id && ball.lastTouchTeam === p.team) continue;
         if (p.isGK) {
           // Goalkeeper can receive friendly back-passes or pick up balls with feet when targeted/controlled
@@ -4571,6 +4581,7 @@ export class MatchEngine {
 
     // Step 3D ball physics (dribble magnetism or free 3D trajectory + posts + nets + OOB)
     if (this.setPieceLive) updateLiveSetPiece(this, dt);
+    stepFkCroc(this, dt); // KROKODYL ZA MUREM: down for the ball (it may stop on him), then up (setPieces.js)
     this._resolveGoalkeeperContacts(dt);
 
     const currentOwner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
@@ -4734,6 +4745,7 @@ export class MatchEngine {
         // WYJŚCIE NA ŻĄDANIE: "MOJA!" + his ring (only while a rival outfielder still has it: not on the frame he wins it)
         gkCalled: Boolean(p.isGK && p.gkCalled && this._keeperCallOn(p.team) && this._rivalCarrier(p.team)),
         gkTaunt: p.gkTaunt ? p.gkTaunt.t : 0, // the penalty keeper waving at the taker (playerMesh.js)
+        croc: p.croc ? { u: p.croc.u, s: p.croc.s } : null, // KROKODYL ZA MUREM: lying behind the wall (playerMesh.js)
         gkDiveLift: p.gkDiveLift || 0,
         gkDiveTheta: p.gkDiveTheta || 0,
         gkDiveElapsed: p.gkDiveElapsed || 0,

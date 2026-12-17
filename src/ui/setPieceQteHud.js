@@ -1,7 +1,8 @@
 // Set-piece QTE prompt (engine side: src/game/setPieceQte.js, state.spQte):
 //  - GŁÓWKA PRZY ROŻNYM: a ring closes on the moment to jump, pinned over the meeting point of the cross
 //    (attack: "Główka!", defence: "Wybij głową!"), key D / pad X / touch: tap the prompt;
-//  - SKACZĄCY MUR: the same ring over the wall, closing on the strike ("Skok muru!"), key S / pad A / tap.
+//  - SKACZĄCY MUR: the same ring over the wall, closing on the strike ("Skok muru!"), key S / pad A / tap
+//    (a krokodyl down behind the wall: the hint says the low drive is covered).
 // The grade pops mid-screen ("Idealnie!" / "Dobrze!" / "Za wcześnie" / "Za późno"), the duel's outcome is a
 // toast. Only for the local human's side: offline red, online state.myTeam. Owned by SetPieceHud
 // (update(state, dt, project) once per frame after world.syncState, reset()).
@@ -55,11 +56,11 @@ export class SetPieceQteHud {
     });
   }
 
-  _setLook(kind, attacking) {
+  _setLook(kind, attacking, crocOn = false) {
     const input = this.engine?.input;
     const device = input?.lastInputSource || 'keyboard';
     const ps = Boolean(this.engine?.getGamepadInfo?.()?.isPlayStation);
-    const look = `${kind}:${attacking}:${device}:${ps}`;
+    const look = `${kind}:${attacking}:${device}:${ps}:${crocOn}`;
     if (look === this._look) return;
     this._look = look;
     const wall = kind === 'wj';
@@ -72,8 +73,11 @@ export class SetPieceQteHud {
     this.el.btn.innerHTML = btn;
     this.el.btn.setAttribute('aria-label', wall ? t('Skok muru') : attacking ? t('Główka') : t('Wybij głową'));
     const touch = device === 'touch';
+    // KROKODYL ZA MUREM: with a man down behind the wall the jump leaves nothing open underneath
     this.el.hint.textContent = wall
-      ? touch
+      ? crocOn
+        ? t('Krokodyl pilnuje dołu — skacz śmiało')
+        : touch
         ? t('Stuknij w chwili strzału')
         : t('Wciśnij w chwili strzału')
       : touch
@@ -118,7 +122,7 @@ export class SetPieceQteHud {
     const slow = Number.isFinite(q.slow) ? q.slow : 1;
     this._t = Math.max(q.t, Math.min(q.t + 0.06, this._t + dt * slow));
     const attacking = q.k === 'hd' && q.att === me;
-    this._setLook(q.k, attacking);
+    this._setLook(q.k, attacking, q.k === 'wj' && Boolean(state.setPiece?.shot?.cr?.on));
 
     const grade = q.k === 'hd' ? q.g?.[me] : q.g;
     // DWÓCH PRZY PIŁCE: the ring was a step-over (revealed), or the real kick meets a wall that bit on it

@@ -2551,6 +2551,18 @@ export class MatchAudio {
       case 'keeper_up':
         if (!evt.again) this.playKeeperUpSurge(evt.team === 'red'); // red = Wisła, the home end
         break;
+      // KROKODYL ZA MUREM (setPieces.js): down onto the grass behind the wall; the low drive thumps into him
+      case 'free_kick_croc':
+        if (evt.on) this.playSlideTurf();
+        break;
+      case 'croc_block':
+        this.playBrickCrunch(0.85);
+        this.playOoh({ delay: 0.08, volume: 0.55 });
+        break;
+      // PŁASKI STRZAŁ POD MUREM: under the jumping wall, the stands gasp
+      case 'wall_under':
+        this.playOoh({ delay: 0.05, volume: 0.7 });
+        break;
       case 'near_miss':
       case 'nearMiss':
         this.playOoh();

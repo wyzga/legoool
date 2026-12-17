@@ -17,6 +17,10 @@ export const GROUND_COULOMB = 0.95;
 export const AIR_DRAG = 0.26;
 export const BOUNCE_RESTITUTION = 0.55;
 export const POST_RESTITUTION = 0.72;
+// PŁASKI STRZAŁ POD MUREM (setPieces.js): a free kick driven along the grass skids (ball.skim): this share of the
+// rolling resistance and no constant drag while it is still quick; a bounce, a new kick or a slow ball ends it
+export const SKIM_FRICTION_K = 0.16;
+export const SKIM_MIN_SPEED = 5;
 export const DRIBBLE_OFFSET = 1.06;
 
 export function clamp(v, min, max) {
@@ -107,6 +111,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
     topSpin = 0,
     shotPower = 0,
     landCheck = 0,
+    skim = false, // PŁASKI STRZAŁ POD MUREM: a drive along the grass that skids (SKIM_FRICTION_K)
   } = options;
 
   const sx = sanitizeNum(vx, 0);
@@ -150,6 +155,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
   ball.netRippled = false;
   ball.curve = sanitizeNum(curve, 0);
   ball.topSpin = sanitizeNum(topSpin, 0);
+  ball.skim = Boolean(skim);
   if (isShot) {
     ball.shotSeq = (ball.shotSeq || 0) + 1;
     ball.shotPower = shotPower;
@@ -491,6 +497,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
           }
           ball.curve *= 0.45;
           ball.topSpin *= 0.4;
+          ball.skim = false; // (a bounce: no longer skidding along the turf)
           if (ball.landCheck > 0) {
             // backspin bites on the first bounce: the ball checks up for the runner
             ball.vel.x *= ball.landCheck;
@@ -502,12 +509,15 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
           if (ball.topSpin) ball.topSpin *= Math.exp(-5 * subDt);
         }
 
-        const groundFactor = Math.exp(-GROUND_FRICTION * WX.friction * subDt);
+        if (ball.skim && (ball.ownerId || Math.hypot(ball.vel.x, ball.vel.z) < SKIM_MIN_SPEED)) ball.skim = false;
+        const groundFactor = Math.exp(-GROUND_FRICTION * WX.friction * (ball.skim ? SKIM_FRICTION_K : 1) * subDt);
         ball.vel.x *= groundFactor;
         ball.vel.z *= groundFactor;
 
         const hSpeed = Math.hypot(ball.vel.x, ball.vel.z);
-        if (hSpeed > 0.001) {
+        if (ball.skim) {
+          // (skidding: no constant drag)
+        } else if (hSpeed > 0.001) {
           const drop = Math.min(hSpeed, GROUND_COULOMB * WX.coulomb * subDt);
           const scale = (hSpeed - drop) / hSpeed;
           ball.vel.x *= scale;
@@ -692,10 +702,13 @@ export function resolvePlayerCollisions(players) {
 
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
+    // (KROKODYL ZA MUREM, setPieces.js: lying on the grass behind the wall, out of the shoving: stepped over)
+    if (a.croc) continue;
     // (ROZWAŁKA's giant, mayhem.js: the others bounce off him)
     const massA = a.mayhemGiant ? 40 : 0.86 + clamp(((a.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
     for (let j = i + 1; j < players.length; j++) {
       const b = players[j];
+      if (b.croc) continue;
       let dx = b.pos.x - a.pos.x;
       let dz = b.pos.z - a.pos.z;
       let distSq = dx * dx + dz * dz;
@@ -810,6 +823,7 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
   let vz = ball.vel.z;
   let curve = (ball.curve || 0) * curveScale;
   let topSpin = ball.topSpin || 0;
+  let skim = Boolean(ball.skim); // PŁASKI STRZAŁ POD MUREM: skidding along the grass
   const side = Math.sign(planeX - x) || 1;
   if (vx * side <= 0.5) return null;
   const air = Math.exp(-AIR_DRAG * step);
@@ -876,10 +890,12 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
         }
         curve *= 0.45;
         topSpin *= 0.4;
+        skim = false;
       } else {
         vy = 0;
       }
-      const g = Math.exp(-GROUND_FRICTION * WX.friction * step);
+      if (skim && Math.hypot(vx, vz) < SKIM_MIN_SPEED) skim = false;
+      const g = Math.exp(-GROUND_FRICTION * WX.friction * (skim ? SKIM_FRICTION_K : 1) * step);
       vx *= g;
       vz *= g;
     }

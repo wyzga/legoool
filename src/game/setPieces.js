@@ -19,8 +19,10 @@
 //   'free_kick_quick' — far from goal: plays exactly like the other set pieces (a pass, opponents 6 m off);
 //   'free_kick'       — direct, within DIRECT_FK_RANGE of goal: a wall of 2–3 defenders WALL_DIST from the
 //                       ball, the keeper sets up. Red: aim reticle on the goal mouth (stick), curl Q / E
-//                       (pad LB / RT, touch "Przez" / "Sprint"), hold-and-release shoot for power, or play
-//                       it short (S) / cross it (A). Blue AI: picks a shot that clears the wall, or a cross;
+//                       (pad LB / RT, touch "◀ Podkręć" / "Podkręć ▶"), hold-and-release shoot for power, or play
+//                       it short (S) / cross it (A); W (pad Y, touch 'Po ziemi') toggles the low drive under the
+//                       wall (PŁASKI STRZAŁ POD MUREM). The defending side may lay a KROKODYL behind its wall
+//                       (A / pad B / touch 'Krokodyl'). Blue AI: picks a shot that clears the wall, or a cross;
 //   'penalty'         — ball on the spot, keeper on his line, everyone else outside the box and the arc.
 //                       Red shoots: reticle + hold-and-release power with a sweet spot (too much = over the
 //                       bar); the AI keeper guesses a side. Blue shoots: the human picks the red keeper's
@@ -58,6 +60,8 @@ import {
   computeLobVelocity,
   GRAVITY,
   AIR_DRAG,
+  GROUND_FRICTION,
+  SKIM_FRICTION_K,
 } from './physics.js';
 import {
   lerpAngle,
@@ -253,6 +257,42 @@ export const SET_PIECE_TUNING = Object.freeze({
   DUMMY_WALL_HOP_DELAY: 0.04,
   AI_FK_DUMMY: 0.32, // an AI taker shooting against a human-run wall tries the step-over first
   AI_DUMMY_FOLLOW: Object.freeze([0.2, 0.7]), // ...then strikes this long after the reveal
+  // PŁASKI STRZAŁ POD MUREM (direct free kick, the taker's toggle: W / pad Y / touch 'Po ziemi'): driven along the
+  // grass (no lift, the ball skids: physics.js SKIM_FRICTION_K). Under a wall that jumps, into the boots of one that
+  // stays down, and the KROKODYL behind the wall stops it.
+  LOW_CURL_K: 0.5, // side-spin on the ground: this share of the curl
+  LOW_OVER_VY: 5.0, // over-hit (power past OVER_FROM): it pops up off the turf, up to this vy at 100 %
+  // The AI wall (no human runs it) times its jump on the ball: the top of the jump when the ball gets there
+  // (± WALL_JUMP_JITTER), knees tucked (WALL_TUCK: only a ball along the grass clears under it, and only near the
+  // top). Or it reads the low one and stays down: WALL_STAND_AI by difficulty + WALL_STAND_MEM per low free kick
+  // this side has already tried this match (never with a krokodyl behind it: then it always jumps).
+  WALL_TUCK: 0.38,
+  WALL_JUMP_JITTER: Object.freeze({ easy: 0.07, normal: 0.05, hard: 0.03 }),
+  WALL_STAND_AI: Object.freeze({ easy: 0.1, normal: 0.18, hard: 0.26 }),
+  WALL_STAND_MEM: 0.1,
+  WALL_STAND_MAX: 0.55,
+  WALL_UNDER_Y: 1.0, // 'wall_under': a ball this low that got past a wall in the air
+  // KROKODYL ZA MUREM (direct free kick, the defending side's toggle: A / pad B / touch 'Krokodyl'): a spare defender
+  // (not in the wall: one of the box markers, his man is left free) lies on his side just behind the wall, head
+  // propped on his hand. A capsule along the turf parallel to the wall: a ball along the grass stops on him.
+  CROC_BEHIND: 0.95, // his body this far behind the wall's line (away from the ball)
+  CROC_HALF: 0.95, // capsule axis half-length along the wall (+ CROC_R: about a two-man wall)
+  CROC_R: 0.36,
+  CROC_Y: 0.34, // axis height
+  CROC_ARRIVE: 0.4, // he gets down once this close to his spot
+  CROC_DOWN_SEC: 0.5, // getting down onto the grass...
+  CROC_UP_SEC: 0.55, // ...and back up
+  CROC_ACTIVE_U: 0.8, // it stops the ball from this much of the way down
+  CROC_HOLD_SEC: 1.0, // after a shot he stays down this long at most (up sooner once it is past him)...
+  CROC_PASS_UP_SEC: 0.2, // ...a free kick played short / crossed: up after this beat
+  CROC_BLOCK_UP_SEC: 0.3, // ...after he stopped it
+  CROC_RESTITUTION: 0.3,
+  // an AI-defended wall lays one now and then: by difficulty, + per low free kick this taker's side has tried
+  CROC_AI: Object.freeze({ easy: 0.12, normal: 0.24, hard: 0.34 }),
+  CROC_AI_MEM: 0.18,
+  CROC_AI_MAX: 0.8,
+  AI_FK_LOW_VS_AI: 0.14, // an AI taker vs an AI wall (no krokodyl): the low drive this often
+  AI_FK_CROC_CROSS: 0.42, // a krokodyl down: the AI taker crosses to the man left free this often (else over it)
 });
 
 const T = SET_PIECE_TUNING;
@@ -864,11 +904,16 @@ export function beginSetPiece(engine, oob) {
       overT: 0,
       sweet: [lo, hi],
       sprintHeld: true, // a sprint key still held from open play is not a curl press
+      low: false, // PŁASKI STRZAŁ POD MUREM (free kick): along the grass, under a wall that jumps
     };
     const wait = sp.type === 'penalty' ? T.PEN_AI_WAIT : T.FK_AI_WAIT;
     sp.aiTakeAt = wait[0] + Math.random() * (wait[1] - wait[0]);
   }
   sp.spots = computeSetPieceLayout(players, sp, taker);
+  // KROKODYL ZA MUREM: an AI-defended wall may lay one from the start (he takes his place behind it as they regroup)
+  sp.croc = null;
+  sp.crocRev = 0;
+  if (sp.type === 'free_kick') aiCrocDecide(engine, sp);
   // BRAMKARZ W POLE KARNE (keeperUp.js): late, one goal down — the offer; a keeper already up stays / heads home
   offerKeeperUp(engine, sp);
 
@@ -1130,6 +1175,7 @@ function handControlToDefender(engine, ref, exclude = [], team = 'red') {
 /** Play the ball: the set piece ends and the ball is live from this touch. */
 function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint = null } = {}) {
   releaseDummy(engine, sp);
+  handOverCroc(engine, sp, false); // KROKODYL ZA MUREM: no shot after all, up he gets
   engine.setPiece = null;
   engine.phase = 'playing';
   engine.passTargetId = null;
@@ -1619,6 +1665,344 @@ function dummySnapshot(engine, sp) {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// KROKODYL ZA MUREM i PŁASKI STRZAŁ POD MUREM (direct free kick)
+// ---------------------------------------------------------------------------------------------------
+// The taker may drive it along the grass (sp.kick.low, W / pad Y / touch 'Po ziemi': computeKick's low branch, the
+// ball skids, physics.js ball.skim). It goes under a wall that jumps (the AI wall times its jump on the ball,
+// WALL_TUCK; a human-run wall that went up on time, setPieceQte.js WJ_COVER) and into the boots of one that stays
+// down. The defending side's answer: the krokodyl (sp.croc; A / pad B / touch 'Krokodyl', the AI by difficulty and
+// by how often this taker's side has gone low already, engine.fkLowTries): a spare defender — one of the box
+// markers, so his man is left free for a cross or the short one — lies on his side just behind the wall, head
+// propped on his hand (playerMesh.js croc pose, the snapshot player.croc { u, s }). A capsule along the turf
+// (crocGeometry) stops anything along the grass, so the wall can jump at everything else. He can be called back
+// up before the run-up. After the kick (engine.fkCroc, stepFkCroc each 'playing' frame) he stays down until the
+// ball is past him (or he stopped it: 'croc_block'), then gets up and plays on.
+// Server-side like the rest: online it travels in state.setPiece.shot.lo / .cr, player.croc and the events
+// ('free_kick_croc', 'croc_block', 'wall_under'); the presses are the ordinary through / lob edges.
+
+const otherTeam = (team) => (team === 'red' ? 'blue' : 'red');
+
+/** Where the krokodyl lies: behind the middle of the wall, his body along it, facing his own goal. */
+export function crocGeometry(wall) {
+  const c = { x: wall.center.x + wall.dir.x * T.CROC_BEHIND, z: wall.center.z + wall.dir.z * T.CROC_BEHIND };
+  return {
+    center: c,
+    dir: { x: wall.dir.x, z: wall.dir.z },
+    perp: { x: wall.perp.x, z: wall.perp.z },
+    a: { x: c.x - wall.perp.x * T.CROC_HALF, y: T.CROC_Y, z: c.z - wall.perp.z * T.CROC_HALF },
+    b: { x: c.x + wall.perp.x * T.CROC_HALF, y: T.CROC_Y, z: c.z + wall.perp.z * T.CROC_HALF },
+    yaw: yawFromDir(wall.dir.x, wall.dir.z, 0),
+  };
+}
+
+/** The defender who would lie down: not in the wall, not the keeper; the one whose spot is nearest. */
+function crocCandidate(engine, sp) {
+  const defTeam = otherTeam(sp.team);
+  const g = crocGeometry(sp.wall);
+  let best = null;
+  let bestD = Infinity;
+  for (const p of engine.players) {
+    if (p.team !== defTeam || p.isGK || p.sentOff || p.offPitch || p.scripted || p.keeperUp) continue;
+    if (sp.wallIds.includes(p.id)) continue;
+    const d = dist2(sp.spots?.get(p.id) || p.pos, g.center);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+/** The krokodyl can be laid / called back now (a direct free kick, before the run-up or a routine). */
+export function crocAvailable(engine, sp) {
+  if (!sp || sp.type !== 'free_kick' || sp.shootout || !sp.wall || !sp.wallIds?.length || sp.runup || sp.routine) return false;
+  if (sp.croc) return Boolean(byIdSp(engine, sp.croc.id));
+  return Boolean(crocCandidate(engine, sp));
+}
+
+/** Lay the krokodyl (on) or call him back up (off). Returns whether anything changed. */
+export function setCroc(engine, sp, on, { ai = false } = {}) {
+  if (!crocAvailable(engine, sp)) return false;
+  if (on) {
+    if (sp.croc?.on) return false;
+    if (!sp.croc) {
+      const p = crocCandidate(engine, sp);
+      if (!p) return false;
+      sp.croc = { id: p.id, on: true, u: 0, side: sp.wall.side || 1, ai, mark: sp.spots.get(p.id) || null, geo: crocGeometry(sp.wall) };
+    }
+    sp.croc.on = true;
+    sp.croc.ai = ai;
+    const g = sp.croc.geo;
+    sp.spots.set(sp.croc.id, { x: g.center.x, z: g.center.z, label: 'croc' });
+  } else {
+    if (!sp.croc?.on) return false;
+    sp.croc.on = false;
+    // back to the man he marked (his own spot from the layout)
+    const m = sp.croc.mark;
+    if (m) sp.spots.set(sp.croc.id, m);
+  }
+  sp.crocRev = (sp.crocRev || 0) + 1;
+  engine._emitEvent({ type: 'free_kick_croc', team: otherTeam(sp.team), on: Boolean(on), playerId: sp.croc.id, ai });
+  return true;
+}
+
+/** An AI-defended wall: a krokodyl now and then (difficulty, + the low ones this taker's side already tried). */
+function aiCrocDecide(engine, sp) {
+  const defTeam = otherTeam(sp.team);
+  if (humanTeam(engine, defTeam) || !crocAvailable(engine, sp)) return;
+  const base = T.CROC_AI[engine.difficultyKey] ?? T.CROC_AI.normal;
+  const mem = engine.fkLowTries?.[sp.team] || 0;
+  if (Math.random() < Math.min(T.CROC_AI_MAX, base + mem * T.CROC_AI_MEM)) setCroc(engine, sp, true, { ai: true });
+}
+
+/** Lying (or getting up): pinned to his spot, facing his goal; the pose for playerMesh.js. */
+function pinCroc(p, g, u, side, dt) {
+  p.scripted = true;
+  if (g) {
+    const k = 1 - Math.exp(-12 * dt);
+    p.pos.x += (g.center.x - p.pos.x) * k;
+    p.pos.z += (g.center.z - p.pos.z) * k;
+    p.yaw = lerpAngle(p.yaw, g.yaw, 1 - Math.exp(-10 * dt));
+  }
+  p.vel.x = 0;
+  p.vel.z = 0;
+  p.speed = 0;
+  p.airY = 0;
+  p.animState = 'idle';
+  p.croc = { u: Math.round(u * 1000) / 1000, s: side < 0 ? -1 : 1 };
+}
+
+function releaseCrocPlayer(p) {
+  if (!p) return;
+  if (p.croc) p.scripted = false;
+  p.croc = null;
+}
+
+/** Every set-piece frame of a direct free kick: down onto the grass once at his spot, back up when called off. */
+function stepCrocSetPiece(engine, sp, dt) {
+  const c = sp.croc;
+  if (!c) return;
+  const p = byIdSp(engine, c.id);
+  if (!p || p.sentOff || p.offPitch) {
+    releaseCrocPlayer(p);
+    sp.croc = null;
+    return;
+  }
+  if (c.on) {
+    if (c.u > 0 || dist2(p.pos, c.geo.center) < T.CROC_ARRIVE) {
+      c.u = Math.min(1, c.u + dt / T.CROC_DOWN_SEC);
+      pinCroc(p, c.geo, c.u, c.side, dt);
+    }
+  } else if (c.u > 0) {
+    c.u = Math.max(0, c.u - dt / T.CROC_UP_SEC);
+    pinCroc(p, c.geo, c.u, c.side, dt);
+    if (c.u <= 0) releaseCrocPlayer(p); // (up: he runs back to his man)
+  }
+}
+
+/** The free kick is played (shot or not): the krokodyl stays down for the ball, then gets up (stepFkCroc). */
+function handOverCroc(engine, sp, shot) {
+  const c = sp.croc;
+  sp.croc = null;
+  if (!c) return;
+  const p = byIdSp(engine, c.id);
+  if (!p) return;
+  if (c.u <= 0) {
+    releaseCrocPlayer(p);
+    return;
+  }
+  engine.fkCroc = {
+    id: c.id,
+    team: p.team,
+    side: c.side,
+    u: c.u,
+    t: 0,
+    on: c.on,
+    active: c.on && c.u >= T.CROC_ACTIVE_U,
+    hold: c.on ? (shot ? T.CROC_HOLD_SEC : T.CROC_PASS_UP_SEC) : 0,
+    rising: !c.on,
+    geo: c.geo,
+    blocked: false,
+    blockT: 0,
+    passed: false,
+    passT: 0,
+  };
+}
+
+/** Get every krokodyl up at once (a restart, a goal, the whistle). */
+export function releaseCrocs(engine) {
+  for (const p of engine.players) if (p.croc) releaseCrocPlayer(p);
+  engine.fkCroc = null;
+}
+
+/** Ball vs the krokodyl this frame (swept): it stops on him (a ball along the grass, or one that comes down on him). */
+function crocContact(engine, c, p, dt) {
+  const ball = engine.ball;
+  if (ball.ownerId || ball.superShot || ball.hyperShot) return false;
+  const g = c.geo;
+  const p0 = { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z };
+  const p1 = {
+    x: ball.pos.x + ball.vel.x * dt,
+    y: Math.max(BALL_RADIUS, ball.pos.y + ball.vel.y * dt + 0.5 * GRAVITY * dt * dt),
+    z: ball.pos.z + ball.vel.z * dt,
+  };
+  const hit = segmentSegmentDistance(p0, p1, g.a, g.b);
+  if (hit.dist > T.CROC_R + BALL_RADIUS) return false;
+  const contact = { x: p0.x + (p1.x - p0.x) * hit.s, y: p0.y + (p1.y - p0.y) * hit.s, z: p0.z + (p1.z - p0.z) * hit.s };
+  const onAxis = { x: g.a.x + (g.b.x - g.a.x) * hit.t, y: g.a.y, z: g.a.z + (g.b.z - g.a.z) * hit.t };
+  let nx = contact.x - onAxis.x;
+  let ny = contact.y - onAxis.y;
+  let nz = contact.z - onAxis.z;
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  nx /= nl;
+  ny /= nl;
+  nz /= nl;
+  const v = ball.vel;
+  const vn = v.x * nx + v.y * ny + v.z * nz;
+  if (vn < 0) {
+    const e = 1 + T.CROC_RESTITUTION;
+    v.x -= e * vn * nx;
+    v.y -= e * vn * ny;
+    v.z -= e * vn * nz;
+  }
+  v.x *= 0.55;
+  v.z *= 0.55;
+  v.y = Math.max(v.y * 0.5, 1.2 + Math.random() * 1.6); // up off his ribs
+  v.z += (Math.random() - 0.5) * 3;
+  const sep = T.CROC_R + BALL_RADIUS + 0.03;
+  ball.pos.x = onAxis.x + nx * sep;
+  ball.pos.y = Math.max(BALL_RADIUS, onAxis.y + ny * sep);
+  ball.pos.z = onAxis.z + nz * sep;
+  ball.curve = 0;
+  ball.skim = false;
+  ball.shotInFlight = false;
+  ball.shotTeam = null;
+  ball.passTargetId = null;
+  setBallTouch(ball, p); // a block: the shooter keeps lastShot* (a deflected goal is still his)
+  ball.pickupIgnoreId = p.id;
+  ball.pickupCooldown = 0.3;
+  c.blocked = true;
+  c.blockT = c.t;
+  c.active = false;
+  const live = engine.setPieceLive;
+  const under = Boolean(live?.underPend);
+  if (live) {
+    live.blocked = true;
+    live.wallActive = false;
+    live.underPend = false;
+  }
+  engine._emitEvent({ type: 'kick', kind: 'block', team: p.team, power: 0.45, playerId: p.id, pos: { ...ball.pos } });
+  engine._emitEvent({ type: 'croc_block', team: p.team, playerId: p.id, pos: { ...ball.pos }, under });
+  return true;
+}
+
+/**
+ * Every 'playing' frame (matchEngine, next to updateLiveSetPiece): the krokodyl after the kick — still down while the
+ * ball comes (it may stop on him), then up and back in the game. A krokodyl nobody owns any more (the restart
+ * taken some other way) gets up too.
+ */
+export function stepFkCroc(engine, dt) {
+  for (const p of engine.players) {
+    if (!p.croc || engine.fkCroc?.id === p.id || engine.setPiece?.croc?.id === p.id) continue;
+    if (engine.fkCroc) releaseCrocPlayer(p);
+    else {
+      engine.fkCroc = { id: p.id, team: p.team, side: p.croc.s, u: p.croc.u, t: 0, on: false, active: false, hold: 0, rising: true, geo: null };
+    }
+  }
+  const c = engine.fkCroc;
+  if (!c) return;
+  const p = byIdSp(engine, c.id);
+  if (!p || p.sentOff || p.offPitch) {
+    releaseCrocPlayer(p);
+    engine.fkCroc = null;
+    return;
+  }
+  c.t += dt;
+  const ball = engine.ball;
+  if (c.active) {
+    if (ball.ownerId) c.active = false;
+    else if (!crocContact(engine, c, p, dt)) {
+      const g = c.geo;
+      const along = (ball.pos.x - g.center.x) * g.dir.x + (ball.pos.z - g.center.z) * g.dir.z;
+      if (along > T.CROC_R + BALL_RADIUS + 0.4) {
+        // past him: through under the wall and over / round him -> under the wall after all
+        c.active = false;
+        c.passed = true;
+        c.passT = c.t;
+        const live = engine.setPieceLive;
+        if (live?.underPend) {
+          live.underPend = false;
+          engine._emitEvent({ type: 'wall_under', team: live.team, playerId: live.takerId, pos: { ...ball.pos }, croc: true });
+        }
+      }
+    }
+  }
+  if (!c.rising) {
+    if (c.on && c.u < 1) c.u = Math.min(1, c.u + dt / T.CROC_DOWN_SEC);
+    let upAt = c.hold;
+    if (c.blocked) upAt = Math.min(upAt, c.blockT + T.CROC_BLOCK_UP_SEC);
+    else if (c.passed) upAt = Math.min(upAt, c.passT + 0.15);
+    if (c.t >= upAt) c.rising = true;
+  }
+  if (c.rising) c.u = Math.max(0, c.u - dt / T.CROC_UP_SEC);
+  if (c.u <= 0) {
+    releaseCrocPlayer(p);
+    engine.fkCroc = null;
+    return;
+  }
+  pinCroc(p, null, c.u, c.side, dt);
+}
+
+/** Smallest clearance of a sampled flight past the krokodyl (Infinity: none laid). */
+function crocClearance(sp, pts) {
+  const g = sp.croc?.on ? sp.croc.geo : null;
+  if (!g) return Infinity;
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const d = segmentSegmentDistance(pts[i - 1], pts[i], g.a, g.b).dist - T.CROC_R - BALL_RADIUS;
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** The krokodyl's state for the snapshot (HUD: his button, the taker's notice). */
+function crocSnapshot(engine, sp) {
+  if (sp.type !== 'free_kick' || !sp.wall || sp.shootout) return null;
+  const c = sp.croc;
+  const a = crocAvailable(engine, sp) ? 1 : 0;
+  if (!c && !a) return null;
+  return { id: c?.id ?? null, on: c?.on ? 1 : 0, u: c ? Math.round(c.u * 100) / 100 : 0, a, ai: c?.ai ? 1 : 0 };
+}
+
+/**
+ * The AI wall's jump for a flight `pts` (samplePath): the top of the jump when the ball gets to the wall (as soon as it
+ * can be: never before the kick). { aiJump: true, t0 } (wallCapsules' mode).
+ */
+function aiWallJumpFor(sp, pts, jitter = 0) {
+  let tA = null;
+  const w = sp.wall;
+  if (w) {
+    const reach = Math.hypot(w.center.x - sp.restPos.x, w.center.z - sp.restPos.z) - (T.WALL_BODY_R + BALL_RADIUS);
+    for (const q of pts) {
+      if ((q.x - sp.restPos.x) * w.dir.x + (q.z - sp.restPos.z) * w.dir.z >= reach) {
+        tA = q.t;
+        break;
+      }
+    }
+  }
+  const t0 = tA === null ? T.WALL_JUMP_DELAY : Math.max(0, tA - T.WALL_JUMP_SEC / 2 + jitter);
+  return { aiJump: true, t0 };
+}
+
+/** The AI wall reads the low one and stays down (no krokodyl behind it, by difficulty and the side's low tries). */
+function aiWallStands(engine, sp) {
+  if (sp.croc?.on && sp.croc.u >= T.CROC_ACTIVE_U) return false;
+  const base = T.WALL_STAND_AI[engine.difficultyKey] ?? T.WALL_STAND_AI.normal;
+  const mem = engine.fkLowTries?.[sp.team] || 0;
+  return Math.random() < Math.min(T.WALL_STAND_MAX, base + mem * T.WALL_STAND_MEM);
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Penalties & direct free kicks: reticle, curl, power, run-up, the kick, keepers, the wall
 // ---------------------------------------------------------------------------------------------------
 
@@ -1637,7 +2021,9 @@ function screenStick(engine, move, team = 'red') {
  * Ball flight sampler (same integrator as predictBallCrossing / stepBallPhysics, no frame / players):
  * points until it reaches the goal plane `gx`, every `every` steps.
  */
-function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 2 } = {}) {
+function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 2, skim = false } = {}) {
+  // (skim: PŁASKI STRZAŁ POD MUREM, the low drive skidding along the grass: its small rolling resistance)
+  const skid = skim ? Math.exp(-GROUND_FRICTION * SKIM_FRICTION_K * step) : 1;
   let x = start.x;
   let y = start.y;
   let z = start.z;
@@ -1667,8 +2053,10 @@ function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 
     z += vz * step;
     if (y <= BALL_RADIUS) {
       y = BALL_RADIUS;
+      if (!skim || vy < -1.15) c *= 0.5; // (skidding: the spin only bleeds off on a bounce, as in physics.js)
       vy = vy < -1.15 ? -vy * 0.55 : 0;
-      c *= 0.5;
+      vx *= skid;
+      vz *= skid;
     }
     i++;
     if ((x - gx) * side >= 0) {
@@ -1708,6 +2096,25 @@ function solveLaunch(start, gx, tz, ty, h, curve) {
   return { x: dir.x * h, y: vy, z: dir.z * h };
 }
 
+/**
+ * PŁASKI STRZAŁ POD MUREM: launch velocity of a drive along the grass (vy: only an over-hit's pop) so it reaches the
+ * goal plane at z = tz. h = horizontal speed; the aim is corrected from predictBallCrossing (skidding, with curl).
+ */
+function solveGroundLaunch(start, gx, tz, h, curve, vy = 0) {
+  let aimZ = tz;
+  let dir = norm(gx - start.x, aimZ - start.z);
+  for (let i = 0; i < 9; i++) {
+    const fake = { pos: { ...start }, vel: { x: dir.x * h, y: vy, z: dir.z * h }, curve, skim: true };
+    const c = predictBallCrossing(fake, gx, 3.2);
+    if (!c) break;
+    const ez = tz - c.z;
+    if (Math.abs(ez) < 0.02) break;
+    aimZ += ez * 0.95;
+    dir = norm(gx - start.x, aimZ - start.z);
+  }
+  return { x: dir.x * h, y: vy, z: dir.z * h };
+}
+
 /** Where the ball is launched from (launchBall puts it 0.85 in front of the taker = the rest spot). */
 const kickStart = (sp) => ({ x: sp.restPos.x, y: BALL_RADIUS, z: sp.restPos.z });
 
@@ -1734,6 +2141,23 @@ function computeKick(engine, sp, taker, shot, { ai = false, exact = false } = {}
   const gx = sp.goalX;
   let tz = shot.z;
   let ty = shot.y;
+  if (!pen && shot.low) {
+    // PŁASKI STRZAŁ POD MUREM: along the grass (the height of the reticle does not count), side-spin halved; an
+    // over-hit pops up off the turf (into the wall)
+    let vy = 0;
+    if (!exact) {
+      const dev = p < lo ? lo - p : p > hi ? p - hi : 0;
+      const dist = Math.hypot(gx - start.x, start.z);
+      let sigma = (T.KICK_ERR_BASE + dev * T.KICK_ERR_DEV) * (1.2 - sho * 0.4) * (0.75 + dist / 40);
+      if (ai) sigma += T.KICK_ERR_AI * (1.15 - (engine.difficulty?.aiShotAccuracy ?? 0.85));
+      tz += gauss() * sigma;
+      if (p > T.OVER_FROM) vy = ((p - T.OVER_FROM) / (1 - T.OVER_FROM)) * T.LOW_OVER_VY * (0.75 + Math.random() * 0.5);
+    }
+    const h = (spd[0] + (spd[1] - spd[0]) * p) * (0.96 + sho * 0.08);
+    const curve = -clamp(shot.curl || 0, -T.CURL_MAX, T.CURL_MAX) * T.CURL_STEP * T.LOW_CURL_K;
+    const vel = solveGroundLaunch(start, gx, tz, h, curve, vy);
+    return { start, vel, curve, target: { z: tz, y: BALL_RADIUS }, power: p, low: true };
+  }
   if (!exact) {
     const dev = p < lo ? lo - p : p > hi ? p - hi : 0;
     const dist = Math.hypot(gx - start.x, start.z);
@@ -1760,14 +2184,17 @@ function wallCapsules(engine, ids, t, mode = null) {
   let bottom;
   let top;
   let r;
-  if (mode && typeof mode === 'object') {
+  if (mode && typeof mode === 'object' && !mode.aiJump) {
     const c = wallCoverage(mode);
     bottom = c.bottom;
     top = c.top;
     r = c.r;
   } else {
-    const jump = mode === 'stand' ? 0 : wallJumpHeight(t);
-    bottom = T.WALL_BODY_BOTTOM + jump;
+    // the AI wall ({ aiJump, t0 }: timed on the ball; null: the old fixed timing): up by the jump, the feet by
+    // the leap shown and the knees tucked at the top (PŁASKI STRZAŁ POD MUREM: a ball along the grass clears under)
+    const jump = mode === 'stand' ? 0 : aiWallJump(mode, t);
+    const k = jump / T.WALL_JUMP_H;
+    bottom = T.WALL_BODY_BOTTOM + jump * T.WALL_JUMP_SHOW + T.WALL_TUCK * k * k;
     top = T.WALL_TOP + jump;
     r = T.WALL_BODY_R;
   }
@@ -1779,9 +2206,19 @@ function wallCapsules(engine, ids, t, mode = null) {
   return out;
 }
 
-function wallJumpHeight(t) {
-  const u = clamp((t - T.WALL_JUMP_DELAY) / T.WALL_JUMP_SEC, 0, 1);
+function wallJumpHeight(t, t0 = T.WALL_JUMP_DELAY) {
+  const u = clamp((t - t0) / T.WALL_JUMP_SEC, 0, 1);
   return T.WALL_JUMP_H * Math.sin(Math.PI * u);
+}
+
+/** The AI wall's jump `t` s after the kick (mode { aiJump, t0 }, or null: the fixed WALL_JUMP_DELAY). */
+function aiWallJump(mode, t) {
+  return wallJumpHeight(t, mode?.aiJump ? mode.t0 : T.WALL_JUMP_DELAY);
+}
+
+/** The AI wall's jump is over (the players are free again). */
+function aiWallJumpOver(mode, t) {
+  return t >= (mode?.aiJump ? mode.t0 : T.WALL_JUMP_DELAY) + T.WALL_JUMP_SEC;
 }
 
 /** Smallest clearance of a sampled flight past the wall (negative = it hits the wall). */
@@ -1817,30 +2254,40 @@ function aiFreeKickPlan(engine, sp, taker, { overWall = false } = {}) {
   const central = Math.abs(ball.z) / Math.max(1, depth) < 1.1;
   const shootP = dist <= T.FK_AI_SHOT_RANGE && central ? 0.78 : 0.22;
   // a human runs the wall (setPieceQte.js): shots that clear it standing (a good jump blocks them) or a
-  // low drive at it (under a wall that went up too early)
+  // low drive along the grass at it (under a wall that goes up: PŁASKI STRZAŁ POD MUREM)
   const humanWall = humanTeam(engine, sp.team === 'red' ? 'blue' : 'red') && sp.wallIds?.length > 0;
+  // KROKODYL ZA MUREM: one lying behind the wall shuts the low one out and has left a man free in the box
+  const croc = Boolean(sp.croc?.on);
   if (overWall || Math.random() < shootP) {
+    if (!overWall && croc && Math.random() < T.AI_FK_CROC_CROSS) return { kind: 'routine', id: 'cross_run' };
     if (!overWall && Math.random() < T.AI_FK_SHORT_SHOT) return { kind: 'routine', id: 'short_shot' };
     const s = sp.wall?.side || 1;
     const tryShots = (gen, ok) => {
       for (let i = 0; i < 18; i++) {
         const shot = gen();
         const k = computeKick(engine, sp, taker, shot, { exact: true });
-        const pts = samplePath(k.start, k.vel, k.curve, sp.goalX);
+        const pts = samplePath(k.start, k.vel, k.curve, sp.goalX, { skim: Boolean(k.low) });
         const last = pts[pts.length - 1];
         if ((last.x - sp.goalX) * Math.sign(sp.goalX - ball.x) < -0.1) continue; // never got there
         if (ok(pts)) return { kind: 'shot', ...shot };
       }
       return null;
     };
+    // the low drive: into the boots of the wall standing, under it in the air, nowhere near a krokodyl
+    const lowShot = () =>
+      croc
+        ? null
+        : tryShots(
+            () => ({ low: true, z: s * (0.8 + Math.random() * 2.6), y: BALL_RADIUS, curl: 0, power: 0.55 + Math.random() * 0.25 }),
+            (pts) =>
+              wallClearance(engine, sp, pts, 'stand') < 0 &&
+              wallClearance(engine, sp, pts, humanWall ? { grade: 'perfect' } : aiWallJumpFor(sp, pts)) > 0.03
+          );
     if (humanWall) {
       const r = overWall ? T.AI_FK_LOW_UNDER : Math.random(); // (a wall that bit on the step-over: over it)
       let plan = null;
       if (r < T.AI_FK_LOW_UNDER) {
-        plan = tryShots(
-          () => ({ z: s * (0.8 + Math.random() * 2.6), y: 0.3 + Math.random() * 0.3, curl: 0, power: 0.72 + Math.random() * 0.12 }),
-          (pts) => wallClearance(engine, sp, pts, 'stand') < 0 && wallClearance(engine, sp, pts, { grade: 'early' }) > 0.05
-        );
+        plan = lowShot();
       } else if (r < T.AI_FK_LOW_UNDER + T.AI_FK_OVER) {
         plan = tryShots(
           () => ({
@@ -1852,6 +2299,9 @@ function aiFreeKickPlan(engine, sp, taker, { overWall = false } = {}) {
           (pts) => wallClearance(engine, sp, pts, 'stand') > 0.12 && wallClearance(engine, sp, pts, { grade: 'perfect' }) < 0
         );
       }
+      if (plan) return plan;
+    } else if (!overWall && Math.random() < T.AI_FK_LOW_VS_AI) {
+      const plan = lowShot();
       if (plan) return plan;
     }
     const plan = tryShots(
@@ -1865,7 +2315,7 @@ function aiFreeKickPlan(engine, sp, taker, { overWall = false } = {}) {
           power: 0.5 + Math.random() * 0.24,
         };
       },
-      (pts) => wallClearance(engine, sp, pts, humanWall ? 'stand' : null) > 0.12
+      (pts) => wallClearance(engine, sp, pts, humanWall ? 'stand' : aiWallJumpFor(sp, pts)) > 0.12
     );
     if (plan) return plan;
   }
@@ -1953,7 +2403,22 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
   const wallIds = sp.wallIds.slice();
   const wallQte = wallQteStrike(engine); // a human runs the wall: his timing decides what it covers
   // DWÓCH PRZY PIŁCE: an AI wall that jumped at the step-over is still flat-footed: it does not go up again
-  const wallMode = !wallQte && sp.dummy?.res === 'jump' && dummyCaughtWall(sp) ? 'stand' : null;
+  let wallMode = !wallQte && sp.dummy?.res === 'jump' && dummyCaughtWall(sp) ? 'stand' : null;
+  // PŁASKI STRZAŁ POD MUREM: any other AI wall jumps on the ball (the top of its jump as the ball gets there) or
+  // reads the low one and stays down (never with a krokodyl behind it)
+  if (!wallQte && !wallMode && wallIds.length && sp.type === 'free_kick') {
+    if (aiWallStands(engine, sp)) wallMode = 'stand';
+    else {
+      const jit = T.WALL_JUMP_JITTER[engine.difficultyKey] ?? T.WALL_JUMP_JITTER.normal;
+      wallMode = aiWallJumpFor(sp, samplePath(k.start, k.vel, k.curve, sp.goalX, { skim: Boolean(k.low) }), gauss() * jit);
+    }
+  }
+  if (k.low && !sp.shootout) {
+    engine.fkLowTries ||= { red: 0, blue: 0 };
+    engine.fkLowTries[sp.team] = (engine.fkLowTries[sp.team] || 0) + 1; // (the AI walls / krokodyl remember it)
+  }
+  const crocId = sp.croc?.on ? sp.croc.id : null;
+  handOverCroc(engine, sp, true); // KROKODYL: down for the ball, then up
   releaseDummy(engine, sp);
 
   engine.setPiece = null;
@@ -1985,6 +2450,7 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     pickupCooldown: 0.3,
     curve: k.curve,
     shotPower: k.power,
+    skim: Boolean(k.low), // PŁASKI STRZAŁ POD MUREM: it skids along the grass
   });
 
   // stats like any shot (not the shootout kicks: they are not part of the match)
@@ -2055,17 +2521,23 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     pendingDive,
     wallQte,
     wallMode,
+    // PŁASKI STRZAŁ POD MUREM: the wall's line and width ('wall_under': a low ball through where it stood)
+    wallLine: sp.wall && wallIds.length ? wallLineOf(engine, sp.wall, wallIds) : null,
+    low: Boolean(k.low),
+    underPend: false,
+    underDone: false,
   };
 
   if (k.power >= 0.84) engine._hitStop?.(0.05);
   const takerHuman = engine.isHumanTeam ? engine.isHumanTeam(taker.team) : taker.team === 'red';
   if (takerHuman) engine._requestShake?.(0.18);
   const defTeam = taker.team === 'red' ? 'blue' : 'red';
-  handControlToDefender(engine, { x: sp.goalX, z: 0 }, wallIds, defTeam);
+  handControlToDefender(engine, { x: sp.goalX, z: 0 }, crocId ? [...wallIds, crocId] : wallIds, defTeam);
 
   engine._emitEvent({
     type: 'shot',
     kind: sp.type === 'penalty' ? 'penalty' : 'free_kick',
+    low: Boolean(k.low),
     panenka: Boolean(k.panenka),
     team: taker.team,
     power: Math.max(0.6, k.power),
@@ -2083,7 +2555,25 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     curl: shot.curl || 0,
     power: k.power,
     panenka: Boolean(k.panenka),
+    low: Boolean(k.low),
+    croc: Boolean(crocId),
   });
+}
+
+/** The wall at the kick: its centre, along / across, and how far its bodies reach either side (+ a ball). */
+function wallLineOf(engine, wall, ids) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const id of ids) {
+    const p = byIdSp(engine, id);
+    if (!p) continue;
+    const o = (p.pos.x - wall.center.x) * wall.perp.x + (p.pos.z - wall.center.z) * wall.perp.z;
+    lo = Math.min(lo, o);
+    hi = Math.max(hi, o);
+  }
+  if (!Number.isFinite(lo)) return null;
+  const pad = T.WALL_BODY_R + BALL_RADIUS * 0.5;
+  return { center: { ...wall.center }, dir: { ...wall.dir }, perp: { ...wall.perp }, lo: lo - pad, hi: hi + pad };
 }
 
 /**
@@ -2216,11 +2706,11 @@ const aimDirTo = (sp, z) => norm(sp.goalX - sp.restPos.x, z - sp.restPos.z);
 function updatePreview(engine, sp, taker) {
   const k = sp.kick;
   const p = k.charging ? k.power : (k.sweet[0] + k.sweet[1]) / 2;
-  const key = `${k.z.toFixed(2)}|${k.y.toFixed(2)}|${k.curl}|${p.toFixed(2)}`;
+  const key = `${k.z.toFixed(2)}|${k.y.toFixed(2)}|${k.curl}|${p.toFixed(2)}|${k.low ? 1 : 0}`;
   if (key === sp.previewKey) return;
   sp.previewKey = key;
-  const kk = computeKick(engine, sp, taker, { z: k.z, y: k.y, curl: k.curl, power: p }, { exact: true });
-  sp.preview = samplePath(kk.start, kk.vel, kk.curve, sp.goalX, { every: 3 }).map((q) => [q.x, q.y, q.z]);
+  const kk = computeKick(engine, sp, taker, { z: k.z, y: k.y, curl: k.curl, power: p, low: Boolean(k.low) }, { exact: true });
+  sp.preview = samplePath(kk.start, kk.vel, kk.curve, sp.goalX, { every: 3, skim: Boolean(kk.low) }).map((q) => [q.x, q.y, q.z]);
 }
 
 /** Taker's reticle (penalty / free kick) and curl while lining it up. */
@@ -2234,13 +2724,19 @@ function humanAim(engine, sp, dt, actions) {
     const rate = k.charging ? 0.55 : 1; // finer while charging
     // camera behind the ball looking at goal: screen right = world +z * attackDir
     k.z = clamp(k.z + s.x * a * T.AIM_RATE * s.mag * rate * dt, -T.AIM_Z_MAX, T.AIM_Z_MAX);
-    k.y = clamp(k.y - s.y * T.AIM_Y_RATE * s.mag * rate * dt, T.AIM_Y_MIN, T.AIM_Y_MAX);
+    // (the low drive goes along the grass: the reticle stays on the goal line, up / down does nothing)
+    if (!k.low) k.y = clamp(k.y - s.y * T.AIM_Y_RATE * s.mag * rate * dt, T.AIM_Y_MIN, T.AIM_Y_MAX);
     sp.idleSec = 0;
   }
   if (sp.type === 'free_kick') {
-    // curl: Q / pad LB / touch "Przez" one step left, E / pad RT / touch "Sprint" one step right
-    if (actions.switchPressed || actions.throughPressed) {
+    // curl: Q / pad LB / touch "◀ Podkręć" (the switch press) one step left, E / pad RT / touch "Podkręć ▶" one step right
+    if (actions.switchPressed) {
       k.curl = Math.max(-T.CURL_MAX, k.curl - 1);
+      sp.idleSec = 0;
+    }
+    // PŁASKI STRZAŁ POD MUREM: W / pad Y / touch 'Po ziemi' (the through press) toggles the low drive (not mid-charge)
+    if (actions.throughPressed && !k.charging) {
+      k.low = !k.low;
       sp.idleSec = 0;
     }
     const spr = inp.isSprinting();
@@ -2351,7 +2847,7 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
         return;
       }
       const release = actions.shootReleased || !takerInp.isShootHeld() || k.overT >= T.OVERHOLD_SEC;
-      if (release) play({ kind: 'shot', z: k.z, y: k.y, curl: k.curl, power: k.power });
+      if (release) play({ kind: 'shot', z: k.z, y: k.y, curl: k.curl, power: k.power, low: sp.type === 'free_kick' && Boolean(k.low) });
       return;
     }
     if (sp.type === 'penalty' && actions.lobPressed) {
@@ -2381,7 +2877,12 @@ function updateShotSetPiece(engine, sp, taker, dt, actions) {
     return;
   }
 
-  if (!sp.aiPlan) sp.aiPlan = sp.type === 'penalty' ? aiPenaltyPlan(taker) : aiFreeKickPlan(engine, sp, taker);
+  // (KROKODYL ZA MUREM: laid or called back since he planned it: he looks again)
+  const crocRev = sp.crocRev || 0;
+  if (!sp.aiPlan || (sp.type === 'free_kick' && sp.aiPlanCroc !== crocRev && !sp.dummy)) {
+    sp.aiPlan = sp.type === 'penalty' ? aiPenaltyPlan(taker) : aiFreeKickPlan(engine, sp, taker);
+    sp.aiPlanCroc = crocRev;
+  }
   if (sp.readyElapsed >= sp.aiTakeAt && !hold) {
     // SUPER RZUT WOLNY: the AI's super shot may take this one instead (asked once per free kick; rivalSuperShot.js)
     if (sp.type === 'free_kick' && !sp.shootout && !sp.superFkAsked && engine.onAiSuperFreeKick && !engine.localVersus) {
@@ -2458,6 +2959,16 @@ export function updateSetPiece(engine, dt, actions) {
   movePlayers(engine, sp, taker, dt);
   resolvePlayerCollisions(engine.players);
   stepDummy(engine, sp, dt); // DWÓCH PRZY PIŁCE: the decoy's step-over (after the collisions: his run is exact)
+  if (sp.type === 'free_kick') {
+    // KROKODYL ZA MUREM: the defending human lays him / calls him back (A / pad B / touch 'Krokodyl': the lob press)
+    const defT = otherTeam(taker.team);
+    const da = actions && (actions.red || actions.blue) ? actions[defT] : null;
+    if (da?.lobPressed && isHumanTeam(defT) && crocAvailable(engine, sp)) {
+      da.lobPressed = false;
+      setCroc(engine, sp, !sp.croc?.on, { ai: false });
+    }
+    stepCrocSetPiece(engine, sp, dt);
+  }
 
   // the taker reaches the ball once it is there: he now holds it
   if (!sp.takerSet && sp.stage === 'placed' && dist2(taker.pos, sp.takerSpot) < T.TAKER_RADIUS) {
@@ -2634,7 +3145,8 @@ export function updateSetPiece(engine, dt, actions) {
 // ---------------------------------------------------------------------------------------------------
 
 /** Restore everything the live state touched (wall players scripted / in the air). */
-export function clearLiveSetPiece(engine) {
+export function clearLiveSetPiece(engine, { keepCroc = false } = {}) {
+  if (!keepCroc) releaseCrocs(engine); // KROKODYL: a restart / goal / the whistle: up at once
   const live = engine.setPieceLive;
   if (!live) return;
   for (const id of live.wallIds || []) {
@@ -2687,6 +3199,7 @@ function wallContact(engine, live, dt) {
     ball.pos.y = Math.max(BALL_RADIUS, onAxis.y + ny * sep);
     ball.pos.z = onAxis.z + nz * sep;
     ball.curve = 0;
+    ball.skim = false;
     ball.shotInFlight = false;
     ball.shotTeam = null;
     ball.passTargetId = null;
@@ -2708,8 +3221,9 @@ export function updateLiveSetPiece(engine, dt) {
   live.t += dt;
   const ball = engine.ball;
   // the wall: in the air for WALL_JUMP_SEC (a human-run wall: when he sent it up), then the players are free again
-  const jump = live.wallQte ? wallQteJump(live.wallQte, live.t) : live.wallMode === 'stand' ? 0 : wallJumpHeight(live.t);
-  const jumpOver = live.wallQte ? wallQteJumpOver(live.wallQte, live.t) : live.t >= T.WALL_JUMP_DELAY + T.WALL_JUMP_SEC;
+  // (the AI wall: timed on the ball, { aiJump, t0 }; 'stand': it stays down)
+  const jump = live.wallQte ? wallQteJump(live.wallQte, live.t) : live.wallMode === 'stand' ? 0 : aiWallJump(live.wallMode, live.t);
+  const jumpOver = live.wallQte ? wallQteJumpOver(live.wallQte, live.t) : aiWallJumpOver(live.wallMode, live.t);
   for (const id of live.wallIds) {
     const p = engine.players.find((q) => q.id === id);
     if (!p) continue;
@@ -2732,6 +3246,20 @@ export function updateLiveSetPiece(engine, dt) {
     if (!anyAhead || ball.ownerId) live.wallActive = false;
     else wallContact(engine, live, dt);
   }
+  // PŁASKI STRZAŁ POD MUREM: a low ball through where the wall stands while it is in the air -> 'wall_under'
+  // (with a krokodyl down behind it: only once it is past him too, stepFkCroc)
+  const wl = live.wallLine;
+  if (wl && !live.underDone && !live.blocked && !ball.ownerId && ball.shotSeq === live.shotSeq) {
+    const along = (ball.pos.x - wl.center.x) * wl.dir.x + (ball.pos.z - wl.center.z) * wl.dir.z;
+    if (along > T.WALL_BODY_R + BALL_RADIUS) {
+      live.underDone = true;
+      const across = (ball.pos.x - wl.center.x) * wl.perp.x + (ball.pos.z - wl.center.z) * wl.perp.z;
+      if (across >= wl.lo && across <= wl.hi && ball.pos.y < T.WALL_UNDER_Y && jump > 0.12) {
+        if (engine.fkCroc?.active) live.underPend = true;
+        else engine._emitEvent({ type: 'wall_under', team: live.team, playerId: live.takerId, pos: { ...ball.pos }, croc: false });
+      }
+    }
+  }
   // penalty: a guessing keeper commits a beat after the strike
   if (live.pendingDive && live.t >= live.pendingDive.at) {
     const pd = live.pendingDive;
@@ -2742,7 +3270,7 @@ export function updateLiveSetPiece(engine, dt) {
     }
   }
   if (live.holdWhistle && (live.t >= T.WHISTLE_HOLD_SEC || ball.ownerId)) live.holdWhistle = false;
-  if (live.t >= T.LIVE_MAX_SEC && jumpOver) clearLiveSetPiece(engine);
+  if (live.t >= T.LIVE_MAX_SEC && jumpOver) clearLiveSetPiece(engine, { keepCroc: true });
 }
 
 /** Snapshot block for HUD / touch controls. */
@@ -2787,6 +3315,11 @@ export function setPieceSnapshot(sp, engine = null) {
     };
     const dm = engine ? dummySnapshot(engine, sp) : null; // DWÓCH PRZY PIŁCE (the step-over)
     if (dm) snap.shot.dm = dm;
+    if (sp.type === 'free_kick') {
+      snap.shot.lo = k.low ? 1 : 0; // PŁASKI STRZAŁ POD MUREM: the taker's low drive is on
+      const cr = engine ? crocSnapshot(engine, sp) : null; // KROKODYL ZA MUREM: { id, on, u, a, ai }
+      if (cr) snap.shot.cr = cr;
+    }
   }
   return snap;
 }
