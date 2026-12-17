@@ -361,8 +361,8 @@ const LICENSES = (lang) => {
     <h3>${pl ? 'Dźwięki' : 'Sounds'}</h3>
     <p>${
       pl
-        ? 'Część efektów dźwiękowych (karta startowa gry; burza, piorun i ogień smoczycy w trybie Rozwałka) powstała w ElevenLabs (elevenlabs.io).'
-        : 'Some sound effects (the start card; the storm, the thunder and the dragon fire in Mayhem) were made with ElevenLabs (elevenlabs.io).'
+        ? 'Część efektów dźwiękowych (karta startowa gry; burza, piorun i ogień smoczycy w trybie Rozwałka; okrzyki „voy” w blind futbolu) powstała w ElevenLabs (elevenlabs.io).'
+        : 'Some sound effects (the start card; the storm, the thunder and the dragon fire in Mayhem; the “voy” calls in blind football) were made with ElevenLabs (elevenlabs.io).'
     }</p>
 
     <h3>${pl ? 'Licencja MIT' : 'The MIT License'}</h3>
