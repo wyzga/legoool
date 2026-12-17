@@ -2428,7 +2428,9 @@ async function bootstrap() {
         // replay: no buttons while it plays and under the closing wipe; the 'reveal' tail is live play
         const duelSeq = duels?.touchSequence || onlineDuels?.touchSequence; // SAM NA SAM picks / RATUNEK NA LINII
         if (duelSeq) return duelSeq;
-        if (appMode === 'comeback' && comeback?.qteOn) return 'lob'; // POWROTY: Jeremy's lob (STRZAŁ + the stick)
+        // POWROTY: Malmö's chain of passes (PODANIE: each pass, the feint at the keeper); the shot QTEs: Jeremy's
+        // lob, the cut-back's volley (STRZAŁ + the stick)
+        if (appMode === 'comeback' && comeback?.qteOn) return comeback.lob?.phase === 'chain' ? 'chain' : 'lob';
         if (scuffle?.choosing || onlineScuffle?.choosing) return 'scuffle'; // ZWARCIE: PODANIE = USPOKÓJ, STRZAŁ = ODEPCHNIJ
         if (varReview?.skippable || onlineVar?.skippable) return 'wait'; // VAR review: its own POMIŃ
         if (world?.fanCam?.active) return 'wait'; // KAMERA KIBICA (half-time shot of the scoreboard)

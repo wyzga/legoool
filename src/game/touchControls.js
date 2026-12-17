@@ -64,6 +64,8 @@ const LABELS = {
   'seq-clear': { shoot: t('Wybij'), pass: '', through: '', lob: t('Wślizg'), sprint: '', skill: '', finesse: '', shield: '' },
   // POWROTY NA REYMONTA (comebackMode.js): Jeremy's lob — hold STRZAŁ, let go in the green, the stick aims
   'seq-lob': { shoot: t('Strzał'), pass: '', through: '', lob: '', sprint: '', skill: '', finesse: '', shield: '' },
+  // ...and Malmö 1979's passes before it (comebackMode.js _chainInput: the pass press, also the feint at the keeper)
+  'seq-chain': { shoot: '', pass: t('Podanie'), through: '', lob: '', sprint: '', skill: '', finesse: '', shield: '' },
 };
 
 const ACTION_BUTTONS = [
