@@ -1,0 +1,149 @@
+/* BLIND FUTBOL (ui/blindView.js): the start card of the ?blind=1 link and the TRYB OPASKI switch */
+.blind-start {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% 40%, rgba(10, 18, 44, 0.82), rgba(2, 4, 10, 0.96));
+  overflow-y: auto;
+}
+
+.blind-start-card {
+  width: min(560px, 100%);
+  color: #f1f3fa;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  text-align: left;
+}
+
+.blind-start-kicker {
+  margin: 0 0 6px;
+  color: #ffce54;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.blind-start h1 {
+  margin: 0 0 12px;
+  font-size: clamp(34px, 7vw, 54px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.blind-start-lead {
+  margin: 0 0 16px;
+  color: #c9d1e8;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.blind-start-rules {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.blind-start-rules li {
+  padding: 9px 12px;
+  border-left: 3px solid #ffce54;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dfe4f2;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.blind-start-rules b {
+  margin-right: 4px;
+  color: #fff;
+}
+
+.blind-start-tip {
+  margin: 0 0 18px;
+  color: #9aa6c7;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.blind-start-go {
+  min-width: 180px;
+  min-height: 48px;
+  padding: 12px 28px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffce54;
+  color: #0b1024;
+  font: 900 18px/1 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.blind-start-go:hover {
+  background: #ffd977;
+}
+
+.blind-start-go:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+/* TRYB OPASKI: the switch over the match (above the scorebug's corner, clear of the touch sticks) */
+.blind-view-toggle {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 206, 84, 0.55);
+  border-radius: 999px;
+  background: rgba(8, 12, 28, 0.78);
+  color: #fff;
+  font: 700 13px/1 system-ui, sans-serif;
+  cursor: pointer;
+  transform: translate(-50%, 54px);
+}
+
+.blind-view-toggle[hidden] {
+  display: none;
+}
+
+.blind-view-toggle.is-blind {
+  border-color: #ffce54;
+  background: #ffce54;
+  color: #0b1024;
+}
+
+.blind-view-toggle kbd {
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font: 700 11px/1.2 ui-monospace, monospace;
+  opacity: 0.7;
+}
+
+.blind-view-ico {
+  font-size: 16px;
+  line-height: 1;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .blind-view-toggle kbd {
+    display: none;
+  }
+}
+
+/* in the dark the minimap would show everybody */
+body.blind-dark .hud-minimap-wrap {
+  visibility: hidden;
+}

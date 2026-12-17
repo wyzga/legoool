@@ -134,6 +134,7 @@ import {
   consumeSeatActions,
   seatKickoff,
 } from './seats.js';
+import { beginBlind, stepBlind, blindOnTackle, blindSnapshot } from './blindFootball.js';
 import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot, mayhemGravityScale } from './mayhem.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
@@ -301,6 +302,8 @@ export class MatchEngine {
     // ROZWAŁKA (mayhem.js): the mode's state while a match without rules is on, else null
     this.mayhem = null;
     this.mayhemOn = false;
+    this.blind = null; // BLIND FUTBOL (blindFootball.js): the mode's state, else null
+    this.blindOn = false;
 
     // Reusable AI action bridge
     this._aiActions = {
@@ -560,7 +563,7 @@ export class MatchEngine {
     });
   }
 
-  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null, mayhem = false, retro = null } = {}) {
+  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null, mayhem = false, retro = null, blind = false } = {}) {
     this.retro = retro;
     this._lastAiKickoff = { red: null, blue: null };
     this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
@@ -630,6 +633,10 @@ export class MatchEngine {
     this.mayhem = null;
     this.ball.bouncy = 0; // (KAUCZUK: the ball outlives the match it was bouncy in)
     if (this.mayhemOn) beginMayhem(this);
+    // BLIND FUTBOL (blindFootball.js): five a side, boards along the touchlines, VOY!, the guides
+    this.blindOn = Boolean(blind) && !this.mayhemOn;
+    this.blind = null;
+    if (this.blindOn) beginBlind(this);
     // OPASKA KAPITANA (captain.js): the chosen slots { red, blue } (none: Uryga / the best-rated outfielder)
     this.captainChoice = captains && typeof captains === 'object' ? { red: captains.red ?? null, blue: captains.blue ?? null } : null;
     initCaptains(this, this.captainChoice);
@@ -657,6 +664,7 @@ export class MatchEngine {
       captains: this.captainChoice,
       mayhem: this.mayhemOn,
       retro: this.retro,
+      blind: this.blindOn,
     });
   }
 
@@ -684,6 +692,8 @@ export class MatchEngine {
       inp?.setPaused?.(false);
     }
     this.setLocalVersus(null); // MECZ WE DWÓCH ends with the match: the menus are one player's again
+    this.blind = null; // (BLIND FUTBOL ends with the match)
+    this.blindOn = false;
     this._emitStateChange();
   }
 
@@ -2540,8 +2550,13 @@ export class MatchEngine {
   _executeTackle(player, dirX, dirZ, cooldown = null, kind = null) {
     if (!player || player.tackleCooldown > 0 || player.tackleTimer > 0) return;
     // Distinct mechanics & silhouettes: 'slide' (sweeping long-reach slide) vs 'poke' (rapid standing stab)
-    const resolvedKind =
+    let resolvedKind =
       kind || (Math.hypot(this.ball.pos.x - player.pos.x, this.ball.pos.z - player.pos.z) > 2.25 ? 'slide' : 'poke');
+    // BLIND FUTBOL: no slide tackles (a standing poke), and none without "VOY!"
+    if (this.blind) {
+      if (resolvedKind === 'slide') resolvedKind = 'poke';
+      blindOnTackle(this, player);
+    }
     player.tackleKind = resolvedKind;
     const isSlide = resolvedKind === 'slide';
     const TT = TACKLE_TUNING;
@@ -4542,6 +4557,7 @@ export class MatchEngine {
     // Resolve player-player spacing & pitch clamping
     resolvePlayerCollisions(this.players);
     this._keepRivalsOffKeeper(dt);
+    if (this.blind) stepBlind(this, dt); // BLIND FUTBOL: VOY!, the guides, the keepers in their areas
     if (this.slipsEnabled) stepSlips(this, dt); // POŚLIZG (slips.js): offline, rain / snow
     if (this.mayhem) {
       // ROZWAŁKA: crates, SMOCZYCA, the super shot in flight, the second ball (mayhem.js); a goal with the
@@ -4563,7 +4579,7 @@ export class MatchEngine {
     const phys = stepBallPhysics(this.ball, dt, {
       checkRules: true,
       owner: currentOwner,
-      cage: this.mayhem ? this.mayhem.cage : null,
+      cage: this.mayhem ? this.mayhem.cage : this.blind ? this.blind.cage : null, // (BLIND FUTBOL: the boards)
       gravityScale: this.mayhem ? mayhemGravityScale(this) : 1,
     });
 
@@ -4742,6 +4758,7 @@ export class MatchEngine {
       controlledId: this.controlledIds.red,
       controlledIds: { red: this.controlledIds.red, blue: this.controlledIds.blue },
       localVersus: this.localVersus, // MECZ WE DWÓCH: the camera keeps to the ball (no one player favoured)
+      blind: this.blind ? blindSnapshot(this) : null, // BLIND FUTBOL
       mayhem: this.mayhem ? mayhemSnapshot(this) : null, // ROZWAŁKA: walls, meters, crates, scorched ground, SMOCZYCA
       passTargetIds: { red: this.passTargetIds.red, blue: this.passTargetIds.blue },
       switchHintIds: hintOn ? { red: hintFor('red'), blue: hintFor('blue') } : null,

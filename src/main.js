@@ -93,6 +93,9 @@ import { GoalClips, clipSharesFile } from './game/goalClips.js';
 import { HighlightReel } from './game/highlightReel.js';
 import { TrainingMode } from './game/trainingMode.js';
 import { MayhemFx } from './scene/mayhemFx.js';
+import { BlindFootballFx } from './scene/blindFootballFx.js';
+import { BlindAudio } from './game/blindAudio.js';
+import { BlindView, showBlindStart } from './ui/blindView.js';
 import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
@@ -212,6 +215,11 @@ async function bootstrap() {
   // ROZWAŁKA (game/mayhem.js): a match without rules, a variant of the normal match (config.mayhem)
   let mayhemIntro = null; // ROZWAŁKA's own intro film: SMOCZYCA and the faces (scene/mayhemIntro.js)
   let mayhemFx = null; // the glass, the walls in the goals, crates, scorched turf, the dragon (scene/mayhemFx.js)
+  // BLIND FUTBOL (?blind=1 only, not in the menu): the boards, blindfolds and guides; the rattle, VOY!, the
+  // silent stands; the rings of sound and TRYB OPASKI (game/blindFootball.js and the three below)
+  let blindFx = null;
+  let blindAudio = null;
+  let blindView = null;
   let mayhemHud = null; // walls and super-shot meters (ui/mayhemHud.js)
   // POWROTY NA REYMONTA: one free kick at 1:1 in added time (game/comebackMode.js); appModes 'comeback_menu' / 'comeback'
   let comeback = null;
@@ -246,7 +254,7 @@ async function bootstrap() {
     return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'kb';
   };
   // the status page's counters (net/presence.js): which match, and how it ended (red = the human side)
-  const matchKind = (config) => (config?.mayhem ? 'mayhem' : config?.mode === 'fortress' ? 'fortress' : config?.versus ? '2p' : 'cpu');
+  const matchKind = (config) => (config?.blind ? 'blind' : config?.mayhem ? 'mayhem' : config?.mode === 'fortress' ? 'fortress' : config?.versus ? '2p' : 'cpu');
   const reportMatchEnd = () => {
     const sc = engine?.score;
     if (!sc || !lastMatchConfig) return;
@@ -622,6 +630,11 @@ async function bootstrap() {
       goalLine?.handleEvent(eventObj); // OKO JASTRZĘBIA: goals / line clearances / saves / woodwork (off in ROZWAŁKA)
       penaltyStart?.handleEvent(eventObj); // KARNY ŁYKI: the penalty in, the 2nd half, full time
       if (mayhemOn) handleMayhemEvent(eventObj);
+      if (engine?.blind) {
+        blindFx?.handleEvent(eventObj);
+        blindAudio?.handleEvent(eventObj);
+        blindView?.handleEvent(eventObj);
+      }
       // whose feedback: one player = red; two players = the team of the event (each has a pad)
       const mineTeam = (team) => (versus ? (team === 'blue' ? 'blue' : 'red') : 'red');
       const isMine = (team) => team === 'red' || (versus && team === 'blue');
@@ -1089,6 +1102,7 @@ async function bootstrap() {
       engine.setLocalVersus(config.versus || null);
       document.body.classList.toggle('local-versus', Boolean(config.versus));
       setMayhem(Boolean(config.mayhem));
+      setBlind(Boolean(config.blind), config);
       engine.startMatch({
         redSquad: config.redSquad,
         blueSquad: config.blueSquad,
@@ -1097,9 +1111,10 @@ async function bootstrap() {
         goldenGoal: Boolean(config.goldenGoal),
         shootout: Boolean(config.shootout),
         retro: config.retro,
-        halftimeSubs: !config.mayhem && !config.retro, // ZMIANY W PRZERWIE: the line-up board before the 2nd half (1979: no bench)
+        halftimeSubs: !config.mayhem && !config.retro && !config.blind, // ZMIANY W PRZERWIE: the line-up board before the 2nd half (1979: no bench)
         captains: config.captains || null, // OPASKA KAPITANA: the draft's C (captain.js)
         mayhem: Boolean(config.mayhem), // ROZWAŁKA (game/mayhem.js)
+        blind: Boolean(config.blind), // BLIND FUTBOL (game/blindFootball.js)
       });
       presenceEvent('ms', { k: matchKind(config), df: config.difficulty?.id, hd: config.halfDurationSec });
       highlightReel?.reset();
@@ -1138,7 +1153,7 @@ async function bootstrap() {
       if (lastMatchConfig.weatherPlan?.changes?.length) applyWeather(lastMatchConfig);
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       // (ROZWAŁKA starts without the film)
-      if (!intro || lastMatchConfig.mayhem || lastMatchConfig.retro) {
+      if (!intro || lastMatchConfig.mayhem || lastMatchConfig.retro || lastMatchConfig.blind) {
         beginRematch();
         return;
       }
@@ -1198,6 +1213,7 @@ async function bootstrap() {
       closingTension?.reset();
       setPieceHud?.reset();
       setMayhem(Boolean(lastMatchConfig?.mayhem));
+      setBlind(Boolean(lastMatchConfig?.blind), lastMatchConfig);
       if (typeof engine.rematch === 'function') {
         engine.rematch();
       } else {
@@ -1230,6 +1246,52 @@ async function bootstrap() {
       else syncMayhemMusic(null);
       audio?.setDuck?.('crowd', on ? MAYHEM_MUSIC.crowdDuck : 1); // the stands a step back, so the music is heard
       document.body.classList.toggle('is-mayhem', on);
+    };
+
+    // BLIND FUTBOL on / off with the match (beginMatch, the rematch, leaving)
+    const setBlind = (on, config = null) => {
+      blindFx?.setActive(on, { roster, redSquad: config?.redSquad || [], blueSquad: config?.blueSquad || [] });
+      blindAudio?.setActive(on);
+      blindView?.setActive(on);
+      document.body.classList.toggle('is-blind', Boolean(on));
+    };
+
+    // BLIND FUTBOL: Wisła's six (five on the pitch) v a rival on the R22 stadium, straight in (no versus card,
+    // no walkout film), from the link only
+    const startBlind = () => {
+      const squads = pickAutoSquads(roster);
+      const config = {
+        mode: 'friendly',
+        blind: true,
+        redSquad: squads.red,
+        blueSquad: squads.blue,
+        captains: null,
+        difficulty: 'normal',
+        halfDurationSec: 150,
+        goldenGoal: false,
+        shootout: false,
+        weather: 'clear',
+        daytime: 'day',
+        versus: null,
+      };
+      lastMatchConfig = config;
+      fortressRecorded = false;
+      endRetroMatch();
+      clearOpponentClub();
+      getLiveMinifigs()?.purgeUnused?.();
+      releaseKitTextures([]);
+      matchHud.setMatchContext(null);
+      world.setVenue?.('stadium'); // the new R22
+      audio?.unlock?.();
+      applyWeather(config);
+      menuMusic?.stop();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      startScreen?.hide();
+      draftScreen?.hide();
+      fortressScreen?.hide();
+      onlineScreen?.hide();
+      beginMatch(config);
+      setTimeout(() => appMode === 'match' && engine?.blind && matchHud?.showToast(t('Blind futbol: słuchaj grzechotki w piłce. B: tryb opaski'), 4200), 900);
     };
 
     // ROZWAŁKA's music follows the match: off during its intro film and after the final whistle (the whistle and
@@ -1376,6 +1438,7 @@ async function bootstrap() {
     // Leave a running / finished match for a menu screen (no result is stored here)
     const leaveMatch = () => {
       setMayhem(false);
+      setBlind(false);
       closingTension?.reset();
       highlightReel?.cancel();
       replay?.cancel();
@@ -2475,6 +2538,9 @@ async function bootstrap() {
     comebackFilm = new ComebackFilm({ world, hud: comebackHud });
     comebackMatchFilm = new ComebackMatchFilm({ engine, world, hud: comebackHud, roster });
     mayhemHud = new MayhemHud();
+    blindFx = new BlindFootballFx(world);
+    blindAudio = new BlindAudio(audio, world);
+    blindView = new BlindView({ world, onToggle: (mode) => matchHud?.showToast(mode === 'blind' ? t('Tryb opaski: słyszysz, nie widzisz') : t('Opaska zdjęta'), 1600) });
     mayhemFx = new MayhemFx(world, { getSfx: () => smoczyca?.sfx || superShot?.sfx || null });
     // the mode's sounds: the match's own samples (game/audio.js), pitched to the event
     mayhemFx.onSound = (kind, k = 0.6, big = false) => {
@@ -3239,7 +3305,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; }, get blind() { return { fx: blindFx, audio: blindAudio, view: blindView }; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests
@@ -3347,7 +3413,12 @@ async function bootstrap() {
     // TURNIEJ ZNAJOMYCH: a friend's link (?t=CODE) opens the tournament
     const tourCode = (new URLSearchParams(window.location.search).get('t') || '').toUpperCase();
     const strefaBack = venueToken || inviteRoomCode || tourCode ? null : savedStrefa(); // the page closed during the evening: back in
-    if (tvToken && /^[A-Za-z0-9]{6,40}$/.test(tvToken)) {
+    // BLIND FUTBOL: the mode's own link (?blind=1), not in the menu yet
+    const blindLink = new URLSearchParams(window.location.search).get('blind') === '1';
+    if (blindLink) {
+      showStartMenu({ animate: false });
+      showBlindStart(startBlind);
+    } else if (tvToken && /^[A-Za-z0-9]{6,40}$/.test(tvToken)) {
       openVenueTv(tvToken);
     } else if (venueToken && /^[A-Za-z0-9]{6,40}$/.test(venueToken)) {
       openOnlineHub({ venueToken });
@@ -3604,6 +3675,14 @@ async function bootstrap() {
           mayhemFx?.update(state, fxDt);
           mayhemHud?.update(state, 'red');
           syncMayhemMusic(state);
+        }
+        if (state.blind) {
+          // (films, replays and the like: the pitch seen as ever, the ball not heard over them)
+          const plain = Boolean(replay?.active || world.cameraController?.cinematic || superShot?.active || hyperShot?.active || rivalShot?.active || smoczyca?.active || scuffle?.active || varReview?.active || duels?.active);
+          const controlledId = engine.controlledIds?.red ?? null;
+          blindFx?.update(state, fxDt);
+          blindAudio?.update(state, fxDt, { controlledId, paused, cinematic: plain });
+          blindView?.update(state, fxDt, { controlledId, myTeam: 'red', plain, paused });
         }
         if (solo) {
           superShot?.update(state, fxDt);
