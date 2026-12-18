@@ -52,6 +52,10 @@ for (const year of [1998, 1999, 2001]) {
   }
 }
 
+// the scoreboard: on the colonnade's right-hand end seen from the pitch (+x), inside the end of its beam
+const sb = /const x = mainRowHalf\(R\.MAIN_ROWS - 1\) - w \/ 2 - 0\.75;/;
+assert.match(readFileSync(new URL('../src/scene/reymonta1998.js', import.meta.url), 'utf8'), sb, 'scoreboard at the right-hand end');
+
 // wiring: the stadium builds it for a year, the world bakes its flat fans, no CO2 or light show in 1998
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 assert.match(src('scene/stadium.js'), /new Reymonta1998\(\{ year: year98/);

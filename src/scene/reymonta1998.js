@@ -854,14 +854,14 @@ export class Reymonta1998 {
     this.nearGroup.add(mesh);
   }
 
-  // -- the electronic scoreboard on the colonnade's roof, left of the box seen from the pitch (amber dots)
+  // -- the electronic scoreboard on the colonnade's roof, at its right-hand end seen from the pitch (+x; amber dots)
   _scoreboard() {
     if (typeof document === 'undefined') return;
     const zTop = rowZ(R.MAIN_ROWS);
     const y = rowY(R.MAIN_ROWS) + R.COLONNADE.H + R.COLONNADE.BEAM;
     const w = 7.4;
     const h = 2.5;
-    const x = -17;
+    const x = mainRowHalf(R.MAIN_ROWS - 1) - w / 2 - 0.75; // (flush with the end of the colonnade, the red side panel inside its edge)
     const zc = -(zTop + 1.2);
     const frame = new THREE.Group();
     frame.name = 'Reymonta1998Scoreboard';
