@@ -47,9 +47,14 @@ export const REYMONTA_1998 = Object.freeze({
   MAIN_HALF: 44, // the main stand's lower rows run to |x| 44...
   MAIN_TAPER: 0.55, // ...the upper ones each this much shorter at both ends (from row 6)
   MAIN_AISLES: [-36, -27, -18, -10.2, 10.2, 18, 27, 36],
-  VIP_HALF: 9.6, // the blue box (and the red seats below it) between these aisles
-  VIP_ROW: 11, // the box stands from this row up
-  BOX_TOP: 17.4,
+  VIP_HALF: 9.6, // the VIP box (and the red seats below it) between these aisles
+  VIP_ROW: 11, // the loge: armchairs under the box's canopy from this row...
+  LOUNGE_ROW: 14, // ...the lounge's glass wall at this row's front edge, its floor at this row's foot
+  LOUNGE_D: 4.6, // the lounge's depth behind the glass
+  GLASS_TOP: 11.6, // the glass (and the canopy's underside) up to here...
+  BOX_TOP: 15.6, // ...the canopy's blue face up to here (about level with the colonnade: the photos' 2 : 1 box)
+  BOX_LEAN: 0.8, // the face leans out over the loge this much at its top
+  BACK_FLOORS: 3, // the white building behind the stand: rows of windows
   COLONNADE: Object.freeze({ DEPTH: 3.4, H: 4.6, STEP: 2.6, BEAM: 0.9, COL: 0.62 }),
   EAST_ROWS: 16,
   EAST_HALF: 36,
@@ -131,6 +136,19 @@ const COL = {
   blockB: 0xbdb7a9,
   window: 0x3d4a57,
   roof: 0x8d8f91,
+  loge: 0x8f1a22,
+  logeBack: 0x6e141b,
+  carpet: 0x6d2a2e,
+  wall: 0xe9e5dc,
+  ceiling: 0xf1f0ea,
+  mullion: 0xd6dadd,
+  steel: 0x3b3f44,
+  boxSide: 0xd9d8d2,
+  chair: 0x2b2d31,
+  facade: 0xefede7,
+  plinth: 0x9a9890,
+  door: 0x1f3f7a,
+  brick: 0x9b4a32,
 };
 
 // ------------------------------------------------------------------------------------------------ geometry
@@ -139,6 +157,34 @@ const mainRowHalf = (r) => R.MAIN_HALF - Math.max(0, r - 5) * R.MAIN_TAPER;
 export const rowY = (n) => GY + R.Y0 + n * R.ROW_RISE;
 /** The front edge of row r of a long stand (its distance from the halfway line). */
 const rowZ = (r) => R.FRONT + r * R.ROW_D;
+
+/**
+ * The VIP box of the main stand, distances from the halfway line (the stand is at -z): the loge's front edge zl, the
+ * canopy's face at its foot zc0 and at its top zc1 (leaning out), the glass zg, the lounge's back wall zw, the box's
+ * back zb; heights: the lounge floor yf, the glass top yg, the box top yt; the lounge's two rows of chairs [depth
+ * behind the glass, step up].
+ */
+export function vipBox() {
+  const zl = rowZ(R.VIP_ROW);
+  const zc0 = zl + 0.1;
+  const zg = rowZ(R.LOUNGE_ROW);
+  return {
+    BW: 2 * R.VIP_HALF,
+    zl,
+    zc0,
+    zc1: zc0 - R.BOX_LEAN,
+    zg,
+    zw: zg + R.LOUNGE_D,
+    zb: rowZ(R.MAIN_ROWS) + R.COLONNADE.DEPTH,
+    yf: rowY(R.LOUNGE_ROW),
+    yg: R.GLASS_TOP,
+    yt: R.BOX_TOP,
+    chairs: [
+      [1.4, 0],
+      [3.3, 0.42],
+    ],
+  };
+}
 
 /** What stands behind the goals in a year: 'terraces' (1998), 'open' (1999), 'away' (2000 on: the visitors' stand at -x). */
 export function endsOf(year) {
@@ -433,19 +479,22 @@ export class Reymonta1998 {
         if (x1 - x0 < 0.05) continue;
         const aisle = i % 2 === 1;
         const xc = (x0 + x1) / 2;
-        const inBox = Math.abs(xc) < R.VIP_HALF && r >= R.VIP_ROW;
-        if (inBox) {
-          b.box(xc, zc, x1 - x0, D, GY, y1 - GY, COL.boxDark, { top: 'smooth' });
+        const inVip = Math.abs(xc) < R.VIP_HALF;
+        if (inVip && r >= R.LOUNGE_ROW) {
+          // under the lounge: its carpeted floor
+          b.box(xc, zc, x1 - x0, D, GY, rowY(R.LOUNGE_ROW) - GY, COL.carpet, { top: 'smooth' });
           continue;
         }
-        const vip = !aisle && Math.abs(xc) < R.VIP_HALF && r >= 2;
+        const loge = !aisle && inVip && r >= R.VIP_ROW;
+        const vip = !aisle && inVip && r >= 2;
         const top = aisle ? COL.aisle : r % 2 ? COL.concrete : COL.concreteB;
         b.box(xc, zc, x1 - x0, D, GY, y1 - GY, top, { top: 'stud' });
         if (!aisle) {
           // the row of seats: a pan and a back (blue, the VIP sector red)
-          const pan = vip ? COL.vip : r % 3 ? COL.seat : COL.seatB;
-          b.box(xc, -(z0 + D * 0.55), x1 - x0 - 0.1, D * 0.62, y1, 0.14, pan, { top: 'stud' });
-          b.box(xc, -(z0 + D * 0.92), x1 - x0 - 0.1, 0.14, y1, 0.48, vip ? COL.vipBack : COL.seatBack, { top: 'smooth' });
+          // (the loge: upholstered armchairs, taller backs)
+          const pan = loge ? COL.loge : vip ? COL.vip : r % 3 ? COL.seat : COL.seatB;
+          b.box(xc, -(z0 + D * 0.55), x1 - x0 - 0.1, D * 0.62, y1, loge ? 0.2 : 0.14, pan, { top: loge ? 'smooth' : 'stud' });
+          b.box(xc, -(z0 + D * 0.92), x1 - x0 - 0.1, loge ? 0.18 : 0.14, y1, loge ? 0.66 : 0.48, loge ? COL.logeBack : vip ? COL.vipBack : COL.seatBack, { top: 'smooth' });
         } else {
           // the stairway's step nosing
           b.box(xc, -(z0 + 0.06), x1 - x0, 0.12, y1, 0.04, 0xd9a90f, { top: 'smooth', sides: false });
@@ -483,23 +532,92 @@ export class Reymonta1998 {
       // the stairs down the stand's ends
       b.box(s * (L + 1.3), -(zTop + C.DEPTH / 2), 1.6, C.DEPTH, GY, top - GY - 0.3, COL.concreteDark, { top: 'stud' });
     }
-    // the box: from row VIP_ROW back to the colonnade's back, the glass fronts and the crest (_boxFront)
-    const zb0 = rowZ(R.VIP_ROW);
-    const zb1 = zTop + C.DEPTH;
-    this.boxFrontZ = -zb0;
-    const BW = 2 * R.VIP_HALF;
-    b.box(0, -(zb0 + zb1) / 2, BW + 0.4, zb1 - zb0, GY, R.BOX_TOP - GY, COL.box, { top: 'smooth', roof: COL.roof });
-    // the press level juts out a little over the red seats, with a balcony rail
-    const y0 = rowY(R.VIP_ROW);
-    b.box(0, -(zb0 - 0.35), BW + 0.6, 1.3, y0 + 3.0, 0.45, COL.boxDark, { top: 'smooth' });
-    b.box(0, -(zb0 - 0.95), BW + 0.4, 0.08, y0 + 3.45, 0.8, COL.frame, { top: 'smooth' });
-    b.box(0, -(zb0 - 0.05), BW + 0.8, 0.8, R.BOX_TOP - 0.6, 0.6, COL.boxDark, { top: 'smooth' }); // the fascia's coping
+    this._vipBox(b);
+    this._backFacade(b, L, zTop + C.DEPTH, top);
     // the fence on the grass in front: posts, two rails, a yellow gate at each stairway
     const zf = -(R.FRONT - 1.75);
     b.box(0, zf, 2 * R.MAIN_HALF, 0.07, GY + 1.85, 0.08, COL.fence, { top: 'smooth' });
     b.box(0, zf, 2 * R.MAIN_HALF, 0.07, GY + 0.95, 0.07, COL.fence, { top: 'smooth' });
     for (let x = -R.MAIN_HALF; x <= R.MAIN_HALF + 0.01; x += 2.2) b.box(x, zf, 0.1, 0.1, GY, 1.95, COL.fence, { top: 'smooth' });
     for (const a of R.MAIN_AISLES) b.box(a, zf - 0.04, 1.8, 0.06, GY + 0.1, 1.7, COL.gate, { top: 'smooth' });
+  }
+
+  // -- the VIP box (the photos of 1998-2004): over the loge's armchairs a blue canopy leaning out to the pitch on
+  // steel posts (its face with the white star: _boxFront), under it the glazed lounge set back (real panes in light
+  // frames, a press desk and two rows of chairs inside, lamps in the ceiling), light side walls, the roof back to
+  // the colonnade's back
+  _vipBox(b) {
+    const V = vipBox();
+    const { BW, zl, zc0, zc1, zg, zw, zb, yf, yg, yt } = V;
+    const h = BW / 2;
+    // the canopy and the roof (open underneath: the soffit below), the lean's sliver on top
+    b.box(0, -(zc0 + zb) / 2, BW, zb - zc0, yg, yt - yg, COL.box, { top: 'smooth', roof: COL.roof });
+    quad(b, MAT_TOP, [[-h, yt, -zc1], [h, yt, -zc1], [h, yt, -zc0], [-h, yt, -zc0]], [0, 1, 0], COL.roof);
+    quad(b, MAT_TOP, [[-h, yg, -zc0], [h, yg, -zc0], [h, yg, -zw], [-h, yg, -zw]], [0, -1, 0], COL.ceiling);
+    b.box(0, -(zc0 - 0.06), BW + 0.3, 0.3, yt - 0.02, 0.28, COL.boxDark, { top: 'smooth' }); // the coping
+    // behind the lounge: solid to the back, the lounge's back wall its face
+    b.box(0, -(zw + zb) / 2, BW, zb - zw, yf, yg - yf, COL.wall, { top: false });
+    b.box(0, -(zb - 0.1), BW, 0.2, GY, yt - GY, COL.box, { top: false });
+    // the side walls, light, from the canopy's foot to the back, with the lean's wedge on their outer faces
+    for (const s of [-1, 1]) {
+      const x = s * (h + 0.2);
+      b.box(x, -(zc0 + zb) / 2, 0.4, zb - zc0, GY, yt - GY, COL.boxSide, { top: 'smooth' });
+      const xo = s * (h + 0.4);
+      quad(b, MAT_SIDE, [[xo, yg, -zc0], [xo, yt, -zc1], [xo, yt, -zc0], [xo, yt, -zc0]], [s, 0, 0], COL.boxSide);
+      const xi = s * h;
+      quad(b, MAT_SIDE, [[xi, yg, -zc0], [xi, yt, -zc1], [xi, yt, -zc0], [xi, yt, -zc0]], [-s, 0, 0], COL.boxSide);
+    }
+    // the steel posts under the canopy's front edge, the beam along it, the loge's front rail
+    const yl = rowY(R.VIP_ROW);
+    for (const x of [-h + 0.45, -3.2, 3.2, h - 0.45]) b.box(x, -zc0 - 0.12, 0.24, 0.24, yl, yg - yl, COL.steel, { top: false });
+    b.box(0, -zc0 - 0.12, BW, 0.32, yg - 0.38, 0.38, COL.steel, { top: 'smooth' });
+    b.box(0, -(zl - 0.08), BW - 0.2, 0.07, yl + 0.86, 0.08, COL.steel, { top: 'smooth' });
+    for (let x = -h + 0.6; x <= h - 0.5; x += 1.6) b.box(x, -(zl - 0.08), 0.06, 0.06, yl, 0.9, COL.steel, { top: false });
+    // the glass wall's frames (the panes: _boxFront): a sill, a head, a transom, mullions
+    const zf = -zg + 0.07;
+    b.box(0, zf, BW, 0.16, yf, 0.32, COL.mullion, { top: 'smooth' });
+    b.box(0, zf, BW, 0.16, yg - 0.2, 0.2, COL.mullion, { top: false });
+    b.box(0, zf, BW, 0.12, yf + (yg - yf) * 0.74, 0.12, COL.mullion, { top: 'smooth' });
+    for (let k = 0; k <= 8; k++) b.box(-h + (k * BW) / 8, zf, 0.16, 0.16, yf, yg - yf, COL.mullion, { top: false });
+    // inside: the press desk along the glass, two rows of chairs (the back one a step up)
+    b.box(0, -(zg + 0.55), BW - 1.2, 0.55, yf, 0.78, COL.wall, { top: 'smooth' });
+    b.box(0, -(zg + 2.3 + (R.LOUNGE_D - 2.3) / 2), BW, R.LOUNGE_D - 2.3, yf, 0.42, COL.carpet, { top: 'smooth' });
+    for (const [dz, dy] of V.chairs) {
+      for (let x = -h + 1.2; x <= h - 1.1; x += 1.4) {
+        b.box(x, -(zg + dz - 0.05), 0.8, 0.58, yf + dy, 0.45, COL.chair, { top: 'smooth' });
+        b.box(x, -(zg + dz + 0.3), 0.8, 0.12, yf + dy + 0.45, 0.62, COL.chair, { top: 'smooth' });
+      }
+    }
+    this.vip = V;
+  }
+
+  // -- the stand's back (the photo from Reymonta street, 1998): a white building with rows of windows and blue
+  // doors on a grey plinth, a cornice and a balustrade along its top under the colonnade's back row of columns,
+  // brick steps up to the main entrance in the middle
+  _backFacade(b, L, zb, top) {
+    const z = -zb - 0.04; // (just proud of the stand's back)
+    const w = 2 * L + 1;
+    b.box(0, z + 0.02, w, 0.08, GY, top - GY, COL.facade, { top: false });
+    b.box(0, z - 0.06, w + 0.2, 0.3, GY, 0.9, COL.plinth, { top: 'smooth' });
+    b.box(0, z - 0.1, w + 0.3, 0.4, top - 0.45, 0.45, COL.facade, { top: 'smooth' }); // the cornice
+    b.box(0, z + 0.1, w, 0.25, top, 0.85, COL.facade, { top: 'smooth' }); // the balustrade between the columns
+    const fh = (top - 1.4) / R.BACK_FLOORS;
+    for (let f = 0; f < R.BACK_FLOORS; f++) {
+      const y0 = GY + 1.2 + f * fh;
+      for (let x = -L + 2; x <= L - 1.5; x += 3.1) {
+        if (f === 0 && Math.abs(x) < 9) continue; // the entrance
+        const door = f === 0 && Math.round((x + L) / 3.1) % 5 === 2;
+        const wh = door ? 2.3 : fh * 0.5;
+        const wy = door ? GY + 0.9 : y0 + fh * 0.22;
+        b.box(x, z - 0.06, door ? 1.2 : 1.25, 0.1, wy, wh, door ? COL.door : COL.window, { top: false });
+        if (!door) b.box(x, z - 0.1, 1.5, 0.18, wy - 0.12, 0.12, COL.plinth, { top: 'smooth' }); // the sill
+      }
+    }
+    // the main entrance: three glass doors in a frame, the brick steps up to it
+    b.box(0, z - 0.06, 14, 0.1, GY + 0.9, 3.1, COL.window, { top: false });
+    for (let x = -6; x <= 6; x += 3) b.box(x, z - 0.11, 0.25, 0.12, GY + 0.9, 3.1, COL.facade, { top: false });
+    b.box(0, z - 0.11, 14.4, 0.14, GY + 3.95, 0.3, COL.facade, { top: 'smooth' });
+    for (let k = 0; k < 3; k++) b.box(0, z - 0.6 - (2 - k) * 0.8, 18 - k * 1.4, 1.2 + (2 - k) * 1.6, GY, 0.3 * (k + 1), COL.brick, { top: 'stud' });
   }
 
   // -- the east stand (far): eight blocks of blue seats between yellow stairways, boards on legs along the top,
@@ -780,78 +898,64 @@ export class Reymonta1998 {
     if (this.crestBoards.far.length) this.group.add(adFaces(this.crestBoards.far, this.crestMat, 'Reymonta1998Boards'));
   }
 
-  // -- the blue box's front: two glass levels (the VIP lounge, the press), the fascia with the club's crest
+  // -- the VIP box's canopy face (blue, a plain white star in the middle: no crest, no lettering, as in the photos),
+  // the lounge's panes (see-through: the chairs and the people inside), the lamps in its ceiling and under the canopy
   _boxFront() {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || !this.vip) return;
+    const { BW, zc0, zc1, zg, zw, yf, yg, yt } = this.vip;
+    const H = Math.hypot(yt - yg, zc0 - zc1);
     const cv = document.createElement('canvas');
     cv.width = 1024;
-    cv.height = 512;
+    cv.height = Math.round((1024 * H) / BW);
     const g = cv.getContext('2d');
-    const y0 = rowY(R.VIP_ROW);
-    const H = R.BOX_TOP - 0.6 - y0; // up to the coping
-    const W = 2 * R.VIP_HALF;
-    const py = (y) => cv.height * (1 - (y - y0) / H); // canvas y of a height
-    const draw = (img) => {
-      g.fillStyle = '#2054a5';
-      g.fillRect(0, 0, cv.width, cv.height);
-      // the two glass bands with their mullions
-      const band = (ya, yb) => {
-        const top = py(yb);
-        const h = py(ya) - top;
-        const gr = g.createLinearGradient(0, top, 0, top + h);
-        gr.addColorStop(0, '#5f7a93');
-        gr.addColorStop(0.45, '#33475b');
-        gr.addColorStop(1, '#273746');
-        g.fillStyle = gr;
-        g.fillRect(14, top, cv.width - 28, h);
-        g.fillStyle = '#c9d2da';
-        for (let x = 14; x <= cv.width - 14; x += (cv.width - 28) / 12) g.fillRect(x - 3, top, 6, h);
-        g.fillRect(14, top, cv.width - 28, 5);
-        g.fillRect(14, top + h - 5, cv.width - 28, 5);
-      };
-      band(y0 + 0.25, y0 + 2.9);
-      band(y0 + 3.6, y0 + 6.6);
-      // the fascia: a lighter stripe and the crest in the middle
-      const fy = py(R.BOX_TOP - 0.7);
-      const fh = py(y0 + 7.0) - fy;
-      g.fillStyle = '#2a63bd';
-      g.fillRect(0, fy, cv.width, fh);
-      g.fillStyle = '#ffffff';
-      g.fillRect(0, py(y0 + 7.0) - 6, cv.width, 6);
-      const ch = fh * 0.86;
-      const cw = ch * (48 / 68);
-      const cx = cv.width / 2;
-      const cy = fy + fh / 2;
-      // (the crest without the anniversary line under the shield: 1998)
-      if (img) g.drawImage(img, 0, 0, 1200, 1500, cx - cw / 2, cy - ch / 2, cw, ch * (1500 / 1706));
-      else {
-        g.fillStyle = '#c8102e';
-        g.beginPath();
-        g.arc(cx, cy, ch * 0.4, 0, Math.PI * 2);
-        g.fill();
-      }
-      g.fillStyle = '#ffffff';
-      g.font = `900 ${Math.round(fh * 0.34)}px "Arial Black", Arial, sans-serif`;
-      g.textBaseline = 'middle';
-      g.textAlign = 'right';
-      g.fillText('WISŁA', cx - cw * 0.85, cy);
-      g.textAlign = 'left';
-      g.fillText('KRAKÓW', cx + cw * 0.85, cy);
-      tex.needsUpdate = true;
-    };
+    const gr = g.createLinearGradient(0, 0, 0, cv.height);
+    gr.addColorStop(0, '#2a62bb');
+    gr.addColorStop(1, '#1d4d9b');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, cv.width, cv.height);
+    // the cladding's panel joints
+    g.fillStyle = 'rgba(0,0,0,0.14)';
+    for (let k = 1; k < 8; k++) g.fillRect((k * cv.width) / 8 - 2, 0, 4, cv.height);
+    g.fillRect(0, cv.height * 0.5 - 1, cv.width, 2);
+    // the white star
+    const cx = cv.width / 2;
+    const cy = cv.height / 2;
+    const ro = cv.height * 0.36;
+    const ri = ro * 0.4;
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 ? ri : ro;
+      g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    }
+    g.closePath();
+    g.fillStyle = '#ffffff';
+    g.fill();
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     this.boxTex = tex;
-    draw(null);
-    const img = new Image();
-    img.onload = () => draw(img);
-    img.src = `${import.meta.env?.BASE_URL ?? '/'}assets/brand/wisla-crest.svg`;
     this.boxMat = new THREE.MeshLambertMaterial({ map: tex });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, H), this.boxMat);
-    mesh.position.set(0, y0 + H / 2, this.boxFrontZ + 0.02);
-    mesh.name = 'Reymonta1998Box';
-    this.nearGroup.add(mesh);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(BW, H), this.boxMat);
+    face.position.set(0, (yg + yt) / 2, -(zc0 + zc1) / 2 + 0.03);
+    face.rotation.x = Math.atan2(zc0 - zc1, yt - yg); // (the top leans out to the pitch)
+    face.name = 'Reymonta1998BoxFace';
+    // the panes: tinted, see-through
+    this.glassMat = new THREE.MeshLambertMaterial({ color: 0x8fb2cc, transparent: true, opacity: 0.34, depthWrite: false });
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(BW - 0.1, yg - yf), this.glassMat);
+    glass.position.set(0, (yf + yg) / 2, -zg + 0.02);
+    glass.renderOrder = 4;
+    glass.name = 'Reymonta1998BoxGlass';
+    // the lamps: warm panels in the lounge's ceiling and under the canopy
+    this.vipLampMat = new THREE.MeshBasicMaterial({ color: 0xfff1d2 });
+    const lamps = [];
+    for (const z of [zc0 + 1.0, zg + 1.2, zg + 3.3]) {
+      for (let x = -BW / 2 + 1.6; x <= BW / 2 - 1.5; x += 2.8) lamps.push(new THREE.BoxGeometry(1.3, 0.06, 0.45).translate(x, yg - 0.04, -z));
+    }
+    const lampMesh = new THREE.Mesh(mergeBoxGeos(lamps), this.vipLampMat);
+    lampMesh.name = 'Reymonta1998BoxLamps';
+    void zw;
+    this.nearGroup.add(face, glass, lampMesh);
   }
 
   // -- the electronic scoreboard on the colonnade's roof, at its right-hand end seen from the pitch (+x; amber dots)
@@ -1088,9 +1192,14 @@ export class Reymonta1998 {
   setDaylight(k = 1) {
     const wall = R.NIGHT_WALL + (1 - R.NIGHT_WALL) * k;
     for (const m of Object.values(this.mats)) m.color.setScalar(wall);
-    for (const m of [...(this.treeMats || []), ...(this.scoreboardMats || []), this.housingMat, this.adMat, this.crestMat, this.boxMat].filter(Boolean)) {
+    for (const m of [...(this.treeMats || []), ...(this.scoreboardMats || []), this.housingMat, this.adMat, this.crestMat, this.boxMat, this.glassMat].filter(Boolean)) {
       m.userData.base ??= m.color.clone();
       m.color.copy(m.userData.base).multiplyScalar(wall);
+    }
+    // the lounge lit behind its glass after dark (the dusk photo)
+    if (this.glassMat) {
+      this.glassMat.emissive.setHex(0xffd49a).multiplyScalar(0.55 * (1 - k));
+      this.glassMat.opacity = 0.34 + 0.3 * (1 - k);
     }
     this.dayK = k;
     this._applyLamps();
@@ -1115,7 +1224,7 @@ export class Reymonta1998 {
   dispose() {
     this.group.parent?.remove(this.group);
     this.group.traverse((o) => o.geometry?.dispose());
-    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), ...(this.scoreboardMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.boxMat, this.boardMat]) m?.dispose();
+    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), ...(this.scoreboardMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.boxMat, this.boardMat, this.glassMat, this.vipLampMat]) m?.dispose();
     for (const s of this.lampSprites || []) s.material.dispose(); // (the flare texture and beam shader are the stadium's)
     for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.glowTex, this.boxTex, this.board?.tex]) t?.dispose?.();
   }
@@ -1163,9 +1272,14 @@ export function reymonta1998Seats(kit, { density = 'high', year = 1998, createLo
     const y = rowY(r + 1) + 0.14;
     for (let x = -L + (r % 2) * 0.4; x <= L; x += S) {
       if (nearAisle(x, R.MAIN_AISLES)) continue;
-      if (Math.abs(x) < R.VIP_HALF + 0.3 && r >= R.VIP_ROW) continue;
-      place(x, y, z, 0, false, { empty: Math.abs(x) < R.VIP_HALF ? 0.35 : R.FAN_EMPTY });
+      if (Math.abs(x) < R.VIP_HALF + 0.3 && r >= R.LOUNGE_ROW) continue;
+      place(x, y, z, 0, false, { empty: Math.abs(x) < R.VIP_HALF ? (r >= R.VIP_ROW ? 0.3 : 0.35) : R.FAN_EMPTY });
     }
+  }
+  // the VIP lounge behind the glass: two rows of chairs (the back one a step up)
+  const V = vipBox();
+  for (const [dz, dy] of V.chairs) {
+    for (let x = -V.BW / 2 + 1.2; x <= V.BW / 2 - 1.1; x += 1.4) place(x, V.yf + dy + 0.45, -(V.zg + dz), 0, false, { empty: 0.3 });
   }
   // the east stand (far, facing -z): seated, the young ones standing at the back
   for (let r = 0; r < R.EAST_ROWS; r++) {

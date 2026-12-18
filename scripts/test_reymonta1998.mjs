@@ -1,7 +1,7 @@
 // node scripts/test_reymonta1998.mjs — Reymonta ~1998 (scene/reymonta1998.js): the years, the ends, the fans' places
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GATE_T, REYMONTA_1998 as R, endsOf, reymonta1998Seats, reymontaYear, rowY } from '../src/scene/reymonta1998.js';
+import { GATE_T, REYMONTA_1998 as R, endsOf, reymonta1998Seats, reymontaYear, rowY, vipBox } from '../src/scene/reymonta1998.js';
 
 assert.equal(reymontaYear('reymonta1998'), 1998);
 assert.equal(reymontaYear('reymonta2004'), 2004);
@@ -25,12 +25,23 @@ for (const year of [1998, 1999, 2001]) {
     assert.ok(main.every((p) => p.upperSide === -1), 'the main stand hides with the cutaway');
     assert.ok(east.every((p) => p.upperSide === 0 && Math.abs(p.yaw - Math.PI) < 0.2), 'the east stand faces the pitch');
     assert.ok(main.every((p) => Math.abs(p.yaw) < 0.2), 'the main stand faces the pitch');
-    for (const p of main) {
+    // the VIP lounge: behind its glass, on its floor (the back row a step up)
+    const V = vipBox();
+    const inLounge = (p) => Math.abs(p.x) < R.VIP_HALF && -p.z > V.zg + 0.5;
+    const lounge = main.filter(inLounge);
+    const stand = main.filter((p) => !inLounge(p));
+    assert.ok(lounge.length > 8, 'people in the lounge');
+    for (const p of lounge) {
+      assert.ok(Math.abs(p.x) < R.VIP_HALF - 0.5 && -p.z < V.zw - 0.5, 'inside the lounge, behind the glass');
+      assert.ok(V.chairs.some(([, dy]) => Math.abs(p.y - (V.yf + dy + 0.45)) < 0.02), 'on the lounge chairs');
+    }
+    for (const p of stand) {
       assert.ok(!R.MAIN_AISLES.some((a) => Math.abs(p.x - a) < 0.6), 'stairways clear');
       const row = Math.floor((-p.z - R.FRONT) / R.ROW_D);
-      assert.ok(!(Math.abs(p.x) < R.VIP_HALF && row >= R.VIP_ROW), 'nobody inside the box');
+      assert.ok(!(Math.abs(p.x) < R.VIP_HALF && row >= R.LOUNGE_ROW), 'nobody under the lounge floor');
       assert.ok(Math.abs(p.y - (rowY(row + 1) + 0.14)) < 0.02, 'sitting on their row');
     }
+    assert.ok(stand.some((p) => Math.abs(p.x) < R.VIP_HALF && Math.floor((-p.z - R.FRONT) / R.ROW_D) >= R.VIP_ROW), 'the loge under the canopy taken');
     for (const p of east) assert.ok(!R.EAST_AISLES.some((a) => Math.abs(p.x - a) < 0.6), 'stairways clear');
     const ends = all.filter((p) => Math.abs(p.x) > 36 && Math.abs(p.z) < 20);
     if (year === 1998) {
