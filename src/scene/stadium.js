@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { StadiumCrowd } from './crowd.js';
+import { StadiumCrowd, createFanLook } from './crowd.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.js';
 import { applyBrickCorners } from './brickCorners.js';
@@ -13,6 +13,7 @@ import { Surroundings } from './surroundings.js';
 import { TrainingGround } from './trainingGround.js';
 import { OldReymonta, oldReymontaSeats, createOldFanLook } from './oldReymonta.js';
 import { Park1932, parkSeats, createParkFanLook } from './park1932.js';
+import { Reymonta1998, reymonta1998Seats, reymontaYear } from './reymonta1998.js';
 import { isParkVenue } from '../game/retroEra.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
 import { t, isEn } from '../i18n.js';
@@ -1603,10 +1604,44 @@ export class NightStadium {
    * STARY STADION (Powroty na Reymonta, 1979): 'reymonta1979' hides the same and shows the old bowl
    * (oldReymonta.js, built on the first call) with its own crowd (this.crowd is that crowd meanwhile, so
    * goals, the wave and the rest reach it) and a churned, wintry pitch.
+   * REYMONTA ~1998 (the matches of 1999-2004): 'reymonta1998' .. 'reymonta2004' the ground of that year
+   * (reymonta1998.js: the 1998 main and east stands, the ends of the year), built on the first call for a year
+   * (another year rebuilds it), with its seated crowd in the crowd's own looks.
    * Returns the venue in force.
    */
   setVenue(kind) {
-    const want = kind === 'training' || kind === 'reymonta1979' || isParkVenue(kind) ? kind : 'stadium';
+    const year98 = reymontaYear(kind);
+    const want = kind === 'training' || kind === 'reymonta1979' || isParkVenue(kind) || year98 ? kind : 'stadium';
+    if (year98 && this.r98Ground?.year !== year98) {
+      let crowd;
+      let ground;
+      try {
+        ground = new Reymonta1998({ year: year98, maxAnisotropy: this._maxAniso || 8, low: LOW_END || SOFTWARE_GPU, coneMat: this.coneMat, flareTex: this.flareTex });
+        this.mainCrowd ||= this.crowd;
+        if (this.mainCrowd?.kit) {
+          crowd = new StadiumCrowd({
+            cutawaySide: this.cutawaySide,
+            density: this.mainCrowd.density,
+            seats: (kit, opts) => reymonta1998Seats(kit, { ...opts, year: year98, createLook: createFanLook }),
+          });
+          crowd.initWithKit(this.group, this.mainCrowd.kit);
+          crowd.setMatchCutaway(this.matchCutawayActive);
+        }
+      } catch (err) {
+        console.warn('[NightStadium] Reymonta ' + year98 + ' not built:', err);
+        crowd?.dispose();
+        ground?.dispose();
+        return this.venue || 'stadium';
+      }
+      // (the old year's ground and crowd go; if they were in force, the new ones take over below)
+      if (this.crowd === this.r98Crowd) this.crowd = crowd || this.mainCrowd;
+      this.r98Crowd?.dispose();
+      this.r98Ground?.dispose();
+      this.r98Ground = ground;
+      this.r98Crowd = crowd || null;
+      this.group.add(ground.group);
+      if (this.venue === want) this.venue = null; // (re-applied below)
+    }
     if (isParkVenue(want) && want !== this.venue) {
       let crowd;
       try {
@@ -1677,7 +1712,7 @@ export class NightStadium {
     this.venue = next;
     // the crowd in force: the old ground's fans there, the stadium's everywhere else
     this.mainCrowd ||= this.crowd;
-    const crowd = next === 'reymonta1979' && this.oldCrowd ? this.oldCrowd : isParkVenue(next) && this.parkCrowd ? this.parkCrowd : this.mainCrowd;
+    const crowd = next === 'reymonta1979' && this.oldCrowd ? this.oldCrowd : isParkVenue(next) && this.parkCrowd ? this.parkCrowd : reymontaYear(next) && this.r98Crowd ? this.r98Crowd : this.mainCrowd;
     if (crowd !== this.crowd) {
       crowd.setMatchCutaway(this.matchCutawayActive);
       if (this.crowd.empty !== crowd.empty) crowd.setEmpty(this.crowd.empty);
@@ -1741,8 +1776,9 @@ export class NightStadium {
     if (this.capo?.group) this.capo.group.visible = stadium;
     // 1979 under cloud at dusk: the masts' floodlights burn by day too (dayLight.js lamp level)
     this.dayLamps = old ? 1 : 0;
-    for (const crowd of new Set([this.mainCrowd || this.crowd, this.oldCrowd, this.parkCrowd].filter(Boolean))) {
-      const on = crowd === this.oldCrowd ? old : crowd === this.parkCrowd ? isParkVenue(this.venue) : stadium;
+    const r98 = Boolean(reymontaYear(this.venue));
+    for (const crowd of new Set([this.mainCrowd || this.crowd, this.oldCrowd, this.parkCrowd, this.r98Crowd].filter(Boolean))) {
+      const on = crowd === this.oldCrowd ? old : crowd === this.parkCrowd ? isParkVenue(this.venue) : crowd === this.r98Crowd ? r98 : stadium;
       if (crowd.mainGroup) crowd.mainGroup.visible = on && !crowd.empty;
       if (crowd.cutawayGroup) crowd.cutawayGroup.visible = on && !this.matchCutawayActive && !crowd.empty;
     }
@@ -1755,6 +1791,10 @@ export class NightStadium {
       this.oldGround.setNearVisible(!this.matchCutawayActive);
     }
     if (this.parkGround) this.parkGround.group.visible = isParkVenue(this.venue);
+    if (this.r98Ground) {
+      this.r98Ground.group.visible = r98;
+      this.r98Ground.setNearVisible(!this.matchCutawayActive);
+    }
     for (const g of this.goals || []) g.setWooden(isParkVenue(this.venue));
   }
 
@@ -2090,6 +2130,8 @@ export class NightStadium {
     // the 1979 bowl's bulb clock (oldReymonta.js) shows the same score and minute
     // (Powroty: the scenario's minute, as the HUD shows it - setBulbMinute)
     if (this.oldGround && this.venue === 'reymonta1979') this.oldGround.updateClock(score, this.bulbMinute != null ? this.bulbMinute * 60 : clockSec, TEAM_IDENTITY);
+    // Reymonta ~1998: the electronic board on the colonnade
+    if (this.r98Ground && reymontaYear(this.venue)) this.r98Ground.updateBoard(score, clockSec, TEAM_IDENTITY);
     if (this.varBoard) {
       this._drawVarBoard();
       return;
@@ -2411,11 +2453,15 @@ export class NightStadium {
     this.oldCrowd = null;
     this.parkCrowd?.dispose();
     this.parkCrowd = null;
+    this.r98Crowd?.dispose();
+    this.r98Crowd = null;
     (this.mainCrowd || this.crowd).dispose();
     this.oldGround?.dispose();
     this.oldGround = null;
     this.parkGround?.dispose();
     this.parkGround = null;
+    this.r98Ground?.dispose();
+    this.r98Ground = null;
     this.surroundings?.dispose();
     this.surroundings = null;
 

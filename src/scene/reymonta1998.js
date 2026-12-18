@@ -1,0 +1,1210 @@
+// STADION PRZY REYMONTA ~1998 (venue 'reymonta1998' .. 'reymonta2004'): the ground of Wisła's matches of
+// 1999-2004 (the UEFA Cup nights, the titles of 1999-2004), between the old bowl of 1979 (oldReymonta.js) and
+// today's stadium. From the photos of the time (wislasoccer.com) and the stadium's history:
+//
+//   the pitch     the running track gone (1998): grass from the touchlines to the stands, a strip of asphalt at
+//                 their feet, low advertising boards along the touchlines;
+//   main stand    (west, behind the match camera: opened March 1998) blue seats rising steeply, yellow stairways,
+//                 red seats of the VIP sector in the middle; above them the blue box of the VIP lounge and the
+//                 press with its glass fronts and the club's crest; along the top the old colonnade (square
+//                 cream columns under a long beam, the sky seen through it) with the electronic scoreboard on
+//                 its roof; a dark fence with yellow gates on the grass in front;
+//   east stand    (facing the match camera: renovated, 4 800 plastic seats, 1998) lower, blue seats in eight
+//                 blocks between yellow stairways, a row of advertising boards on legs along its top, a square
+//                 cream tower at each end (the camera and speaker towers), grass banks beyond them;
+//   the ends      1998: the old curved terraces behind the goals (concrete, standing), the colonnade portico
+//                 behind the north one and the open gate between two pavilions at the south; from 1999 (the
+//                 "artificial hills" demolished in January 1999) only grass, a fence and the boards; from 2000
+//                 a small temporary stand for the visitors at the south end (3 Maja street side);
+//   floodlights   four tall slender grey masts at the corners, a rectangular lattice head of lamps on each;
+//   round it      summer: Park Jordan's trees behind the east stand, the AGH blocks and the city's flats.
+//
+// Game axes as everywhere: x along the pitch, the match cameras on the -Z side. Everything on the camera's side
+// that rises into the picture (the main stand, the near masts, the near halves of the ends) hides while the match
+// camera's cutaway is on (setNearVisible, from stadium.setMatchCutaway), with the fans sitting there.
+// Built once per year on first use (lazily), static: merged brick meshes, the ad faces, the lamp heads, instanced
+// trees; the scoreboard redraws only when the score or the minute changes. Day / night like the city.
+import * as THREE from 'three';
+import { isEn } from '../i18n.js';
+import { BrickBuilder, MAT_SIDE, MAT_TOP, SURROUND, brickTexture, mergeBoxGeos, mulberry, studTexture } from './surroundings.js';
+
+/** 1998 .. 2004 for a venue 'reymonta1998' .. 'reymonta2004', else null. */
+export function reymontaYear(venue) {
+  const m = /^reymonta(\d{4})$/.exec(venue || '');
+  const y = m ? Number(m[1]) : 0;
+  return y >= 1998 && y <= 2004 ? y : null;
+}
+
+export const REYMONTA_1998 = Object.freeze({
+  GY: -0.02, // top of the ground (the pitch overlay is at +0.004)
+  RADIUS: 300,
+  ROW_D: 0.95, // each row of seats this deep...
+  ROW_RISE: 0.45, // ...and this much higher
+  Y0: 0.6, // the first row's foot above the ground
+  FRONT: 25.2, // both long stands: the front wall's face, this far from the halfway line
+  WALL_H: 1.05,
+  MAIN_ROWS: 22,
+  MAIN_HALF: 44, // the main stand's lower rows run to |x| 44...
+  MAIN_TAPER: 0.55, // ...the upper ones each this much shorter at both ends (from row 6)
+  MAIN_AISLES: [-36, -27, -18, -10.2, 10.2, 18, 27, 36],
+  VIP_HALF: 9.6, // the blue box (and the red seats below it) between these aisles
+  VIP_ROW: 11, // the box stands from this row up
+  BOX_TOP: 17.4,
+  COLONNADE: Object.freeze({ DEPTH: 3.4, H: 4.6, STEP: 2.6, BEAM: 0.9, COL: 0.62 }),
+  EAST_ROWS: 16,
+  EAST_HALF: 36,
+  EAST_AISLES: [-36, -27, -18, -9, 0, 9, 18, 27, 36],
+  TOWER_X: 38.7,
+  TOWER: 4.2,
+  TOWER_H: 13.2,
+  CREST_BOARD_H: 1.7,
+  // the ends of 1998: arcs of terraces round (±END_CX, 0), the front row at END_R0, cut where they would meet the
+  // long stands' corners (|z| of the front row END_ZMAX)
+  END_CX: 10,
+  END_R0: 30,
+  END_ROWS: 11,
+  END_ZMAX: 18,
+  END_SEG: 22, // segments of each arc
+  GATE_SEGS: 4, // the south end's gate: this many segments in the middle of its arc left open
+  END_BOARD_X: 37, // from 1999: the boards behind the goals, straight
+  AWAY_ROWS: 8, // from 2000: the visitors' stand at the south end
+  AWAY_HALF: 8.5,
+  AWAY_X: 38.6,
+  NEAR_Z: -9, // parts with their middle below this are on the camera's side (cutaway)
+  MAST_H: 34,
+  MASTS: [
+    [-47, -33],
+    [47, -33],
+    [-47, 33],
+    [47, 33],
+  ],
+  HEAD_W: 5.4, // the lattice head of lamps
+  HEAD_H: 3.9,
+  LAMP_COLS: 6,
+  LAMP_ROWS: 4,
+  TREES: 460,
+  TREES_LOW: 200,
+  NIGHT_WALL: 0.42,
+  FAN_STEP: 1.12,
+  FAN_3D: 0.4,
+  FAN_3D_LOW: 0.22,
+  FAN_EMPTY: 0.12,
+});
+
+const R = REYMONTA_1998;
+const GY = R.GY;
+
+const COL = {
+  grass: 0x4f8a3a,
+  grassB: 0x47803a,
+  bank: 0x5a8c3c,
+  bankB: 0x51833a,
+  asphalt: 0x606264,
+  seat: 0x1f5cb4,
+  seatB: 0x1b54a6,
+  seatBack: 0x17468f,
+  aisle: 0xf0c31c,
+  vip: 0xb3202a,
+  vipBack: 0x8f1a22,
+  awaySeat: 0x8e9296,
+  concrete: 0xb6b2a6,
+  concreteB: 0xaaa69a,
+  concreteDark: 0x8a877d,
+  stepDark: 0x99958a,
+  cream: 0xdcd0ad,
+  creamDark: 0xc5b792,
+  tower: 0xe3dccb,
+  box: 0x2054a5,
+  boxDark: 0x18427f,
+  glass: 0x3a4e62,
+  frame: 0x34373b,
+  fence: 0x2d3033,
+  gate: 0xf0c31c,
+  mast: 0xcfd3d6,
+  mastDark: 0x9da2a6,
+  earth: 0x6b6150,
+  trunk: 0x5a4532,
+  leaf: 0x3f7a35,
+  leafB: 0x35692f,
+  leafC: 0x4d8a3a,
+  block: 0xd9d5cb,
+  blockB: 0xbdb7a9,
+  window: 0x3d4a57,
+  roof: 0x8d8f91,
+};
+
+// ------------------------------------------------------------------------------------------------ geometry
+const mainRowHalf = (r) => R.MAIN_HALF - Math.max(0, r - 5) * R.MAIN_TAPER;
+/** The top of row n (n rows up from the front: n = 0 is the foot of the first). */
+export const rowY = (n) => GY + R.Y0 + n * R.ROW_RISE;
+/** The front edge of row r of a long stand (its distance from the halfway line). */
+const rowZ = (r) => R.FRONT + r * R.ROW_D;
+
+/** What stands behind the goals in a year: 'terraces' (1998), 'open' (1999), 'away' (2000 on: the visitors' stand at -x). */
+export function endsOf(year) {
+  if (year < 1999) return 'terraces';
+  return year < 2000 ? 'open' : 'away';
+}
+
+/** A quad of the builder, turned so its face points along n (the builder's materials are one-sided). */
+function quad(b, mat, p, n, color, uvs = Array(4).fill([0.04, 0.04])) {
+  const [a, c1, c2] = p;
+  const ux = c1[0] - a[0];
+  const uy = c1[1] - a[1];
+  const uz = c1[2] - a[2];
+  const vx = c2[0] - a[0];
+  const vy = c2[1] - a[1];
+  const vz = c2[2] - a[2];
+  const cx = uy * vz - uz * vy;
+  const cy = uz * vx - ux * vz;
+  const cz = ux * vy - uy * vx;
+  if (cx * n[0] + cy * n[1] + cz * n[2] < 0) b._quad(mat, p[0], p[3], p[2], p[1], n, [uvs[0], uvs[3], uvs[2], uvs[1]], color);
+  else b._quad(mat, p[0], p[1], p[2], p[3], n, uvs, color);
+}
+
+const studUv = (q) => [q[0] / SURROUND.STUD, q[2] / SURROUND.STUD];
+
+/** Points of an end's arc at radius r (sx: +1 north / -1 south), from z = -zmax to +zmax, with outward normals. */
+function arcPoints(sx, r, seg = R.END_SEG) {
+  const a = Math.asin(Math.min(0.999, R.END_ZMAX / R.END_R0));
+  const out = [];
+  for (let i = 0; i <= seg; i++) {
+    const t = -a + (2 * a * i) / seg;
+    out.push({ x: sx * (R.END_CX + Math.cos(t) * r), z: Math.sin(t) * r, nx: sx * Math.cos(t), nz: Math.sin(t), t });
+  }
+  return out;
+}
+
+/**
+ * A band of an end's arc between radii r0 and r1, top at y1, its inner riser (facing the pitch) down to y0 and,
+ * if outer, its outer wall. colorOf(i, mid) and pick(i, mid) (the builder, or null: none) per segment.
+ */
+function arcBand(sx, r0, r1, y0, y1, colorOf, pick, { top = 'stud', inner = true, outer = false } = {}) {
+  const a = arcPoints(sx, r0);
+  const c = arcPoints(sx, r1);
+  for (let i = 0; i < a.length - 1; i++) {
+    const j = i + 1;
+    const mid = { x: (a[i].x + c[j].x) / 2, z: (a[i].z + c[j].z) / 2 };
+    const b = pick(i, mid);
+    if (!b) continue;
+    const color = colorOf(i, mid);
+    const t = [[a[i].x, y1, a[i].z], [a[j].x, y1, a[j].z], [c[j].x, y1, c[j].z], [c[i].x, y1, c[i].z]];
+    quad(b, MAT_TOP, t, [0, 1, 0], color, top === 'stud' ? t.map(studUv) : undefined);
+    const wall = (p, q, s) => {
+      const nx = (p.nx + q.nx) / 2;
+      const nz = (p.nz + q.nz) / 2;
+      const l = Math.hypot(nx, nz) || 1;
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      const u0 = (p.x + p.z) / (SURROUND.STUD * 4);
+      const v0 = y0 / (SURROUND.BRICK_H * 2);
+      const v1 = y1 / (SURROUND.BRICK_H * 2);
+      const uv = [[u0, v0], [u0 + len / (SURROUND.STUD * 4), v0], [u0 + len / (SURROUND.STUD * 4), v1], [u0, v1]];
+      quad(b, MAT_SIDE, [[p.x, y0, p.z], [q.x, y0, q.z], [q.x, y1, q.z], [p.x, y1, p.z]], [(s * nx) / l, 0, (s * nz) / l], color, uv);
+    };
+    if (inner && y1 - y0 > 0.01) wall(a[i], a[j], -1);
+    if (outer && y1 - y0 > 0.01) wall(c[i], c[j], 1);
+  }
+}
+
+/** The half angle of the south gate (radians from the axis), and whether a segment i of an arc is in it. */
+export const GATE_T = (Math.asin(Math.min(0.999, R.END_ZMAX / R.END_R0)) * R.GATE_SEGS) / R.END_SEG;
+const inGate = (i) => Math.abs(i + 0.5 - R.END_SEG / 2) < R.GATE_SEGS / 2;
+
+/** Which way is right for someone looking at a face with outward normal n (horizontal): (nz, -nx). */
+const rightOf = (nx, nz) => [nz, -nx];
+
+// --------------------------------------------------------------------------------------------- the adverts
+// Boards and cloths of the late 1990s: bright, bold, plain words (no real brands).
+const ADS = [
+  ['WISŁA KRAKÓW', '#c8102e', '#ffffff'],
+  ['PUCHAR UEFA', '#0f2f7a', '#ffffff'],
+  ['BIAŁA GWIAZDA', '#ffffff', '#c8102e'],
+  ['TELEFONIA GSM', '#f6d21f', '#111111'],
+  ['KABLE I PRZEWODY', '#ffffff', '#0f2f7a'],
+  ['PIWO JASNE PEŁNE', '#1a6b32', '#ffffff'],
+  ['BANK MIEJSKI', '#ffffff', '#1a6b32'],
+  ['RADIO SPORT FM', '#e4501b', '#ffffff'],
+  ['KRAKÓW 2000', '#0f2f7a', '#f6d21f'],
+  ['TS WISŁA 1906', '#ffffff', '#c8102e'],
+  ['GAZETA SPORTOWA', '#ffffff', '#111111'],
+  ['KOMPUTERY PC', '#2a2a2a', '#5ad1ff'],
+  ['STACJA PALIW', '#d8202a', '#ffe14a'],
+  ['UBEZPIECZENIA', '#ffffff', '#d8202a'],
+];
+const ADS_EN = { 'PUCHAR UEFA': 'UEFA CUP', 'BIAŁA GWIAZDA': 'WHITE STAR', 'TELEFONIA GSM': 'GSM PHONES' };
+
+function adAtlas(aniso, { ch = 64, cw = 512, painted = false } = {}) {
+  const cv = document.createElement('canvas');
+  cv.width = cw;
+  cv.height = ch * ADS.length;
+  const g = cv.getContext('2d');
+  ADS.forEach(([text, bg, ink], i) => {
+    const y = i * ch;
+    g.fillStyle = bg;
+    g.fillRect(0, y, cw, ch);
+    if (painted) {
+      g.strokeStyle = ink;
+      g.globalAlpha = 0.5;
+      g.lineWidth = Math.max(3, ch * 0.035);
+      g.strokeRect(ch * 0.07, y + ch * 0.07, cw - ch * 0.14, ch * 0.86);
+      g.globalAlpha = 1;
+    }
+    const words = (isEn && ADS_EN[text]) || text;
+    let lines = [words];
+    let size = Math.round(ch * (painted ? 0.38 : 0.66));
+    g.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
+    if (painted && g.measureText(words).width > cw * 0.86 && words.includes(' ')) {
+      const parts = words.split(' ');
+      const cut = Math.ceil(parts.length / 2);
+      lines = [parts.slice(0, cut).join(' '), parts.slice(cut).join(' ')];
+      size = Math.round(ch * 0.3);
+      g.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
+    }
+    g.fillStyle = ink;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    lines.forEach((line, k) => {
+      g.fillText(line, cw / 2, y + ch / 2 + (k - (lines.length - 1) / 2) * size * 1.12 + 1, cw * 0.9);
+    });
+    g.fillStyle = 'rgba(0,0,0,0.16)';
+    g.fillRect(0, y, cw, 2);
+    g.fillRect(0, y + ch - 2, cw, 2);
+  });
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = aniso;
+  return t;
+}
+
+/** One mesh of flat ad faces: boards [{ cx, cz, y0, w, h, nx, nz, k }] (k: the atlas row), u left to right. */
+function adFaces(boards, mat, name) {
+  const pos = [];
+  const uv = [];
+  const nor = [];
+  const n = ADS.length;
+  for (const { cx, cz, y0, w, h, nx, nz, k } of boards) {
+    const [rx, rz] = rightOf(nx, nz);
+    const l = { x: cx - (rx * w) / 2 + nx * 0.02, z: cz - (rz * w) / 2 + nz * 0.02 };
+    const r = { x: cx + (rx * w) / 2 + nx * 0.02, z: cz + (rz * w) / 2 + nz * 0.02 };
+    const v0 = 1 - (k + 1) / n;
+    const v1 = 1 - k / n;
+    // (counter-clockwise seen from the front: left-bottom, right-bottom, right-top)
+    const v = [
+      [l.x, y0, l.z, 0, v0],
+      [r.x, y0, r.z, 1, v0],
+      [r.x, y0 + h, r.z, 1, v1],
+      [l.x, y0, l.z, 0, v0],
+      [r.x, y0 + h, r.z, 1, v1],
+      [l.x, y0 + h, l.z, 0, v1],
+    ];
+    for (const [x, y, z, u, vv] of v) {
+      pos.push(x, y, z);
+      uv.push(u, vv);
+      nor.push(nx, 0, nz);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = name;
+  return mesh;
+}
+
+// ------------------------------------------------------------------------------------------------ the venue
+export class Reymonta1998 {
+  constructor({ year = 1998, maxAnisotropy = 8, low = false, coneMat = null, flareTex = null } = {}) {
+    this.year = Math.max(1998, Math.min(2004, Math.round(year)));
+    this.ends = endsOf(this.year);
+    this.coneMat = coneMat; // the stadium's floodlight beam shader (shared: weather / dayLight scale it)
+    this.flareTex = flareTex;
+    this.lampK = 0;
+    this.dayK = 1;
+    this.low = low;
+    this.rnd = mulberry(19980000 + this.year);
+    this.group = new THREE.Group();
+    this.group.name = `Reymonta${this.year}`;
+    const aniso = Math.min(8, maxAnisotropy);
+    this.tex = { stud: studTexture(aniso), brick: brickTexture(aniso) };
+    this.mats = {
+      top: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.stud }),
+      side: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.brick }),
+    };
+    this.masts = [];
+    this.boards = { far: [], near: [] }; // pitch-side boards and the stands' front cloths
+    this.crestBoards = { far: [], near: [] }; // the painted boards on legs (the east stand's top)
+
+    const far = new BrickBuilder();
+    const near = new BrickBuilder();
+    const side = (z) => (z < R.NEAR_Z ? near : far);
+    this._ground(far, near);
+    this._pitchSide(far, near, side);
+    this._mainStand(near);
+    this._eastStand(far);
+    if (this.ends === 'terraces') this._endTerraces(side);
+    else this._openEnds(far, near);
+    if (this.ends === 'away') this._awayStand(far, near);
+    this._corners(far, near);
+    this._floodlights(far, near);
+    this._skyline(far, near);
+
+    const mk = (b, name) => {
+      const mesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side]);
+      mesh.name = name;
+      return mesh;
+    };
+    this.nearGroup = new THREE.Group();
+    this.nearGroup.name = 'Reymonta1998Near';
+    this.nearGroup.add(mk(near, 'Reymonta1998NearBricks'));
+    this.group.add(mk(far, 'Reymonta1998Far'), this.nearGroup);
+
+    this._adMeshes(aniso);
+    this._boxFront(aniso);
+    this._scoreboard();
+    this._lampHeads();
+    this._trees();
+
+    this.group.traverse((o) => {
+      o.matrixAutoUpdate = false;
+      o.updateMatrix();
+      if (o.isMesh) {
+        o.castShadow = false;
+        o.receiveShadow = false;
+      }
+    });
+    this.setDaylight(1);
+  }
+
+  // -- the ground: a round baseplate of summer grass, the infield mown in stripes, asphalt at the stands' feet
+  _ground(far, near) {
+    far.ring(0, 0, 0, R.RADIUS, GY - 3, 3 - 0.08, COL.bankB, 96, 'stud');
+    // the infield round the pitch overlay (|x| < 31.55, |z| < 20.45 sits above it): mown stripes across
+    const X = 52;
+    const stripe = 3;
+    for (let x = -X; x < X; x += stripe) {
+      const c = Math.round((x + X) / stripe) % 2 ? COL.grass : COL.grassB;
+      far.box(x + stripe / 2, 0, stripe, 2 * (R.FRONT - 1.7), GY - 0.07, 0.04, c, { top: 'stud', sides: false });
+    }
+    // the asphalt strip at the foot of both long stands (where the track's outer lanes were)
+    for (const s of [-1, 1]) {
+      const b = s < 0 ? near : far;
+      b.box(0, s * (R.FRONT - 0.85), 2 * R.MAIN_HALF + 4, 1.7, GY - 0.07, 0.05, COL.asphalt, { top: 'smooth' });
+    }
+  }
+
+  // -- along the touchlines: the low boards on frames (the far ones read from the pitch, the near ones too)
+  _pitchSide(far, near, side) {
+    const z = 22.7;
+    const w = 4.6;
+    const h = 0.85;
+    let k = 0;
+    for (const s of [-1, 1]) {
+      for (let x = -34.5 + w / 2; x <= 34.5 - w / 2 + 0.01; x += w + 0.06) {
+        const b = side(s * z);
+        b.box(x, s * (z + 0.12), w + 0.04, 0.2, GY, h + 0.08, COL.frame, { top: 'smooth' });
+        this.boards[s < 0 ? 'near' : 'far'].push({ cx: x, cz: s * z, y0: GY + 0.06, w, h, nx: 0, nz: -s, k: (k++ * 5) % ADS.length });
+      }
+    }
+  }
+
+  // -- the main stand (west, near): steep rows of blue seats, yellow stairways, the red VIP seats, the blue box,
+  // the colonnade along the top with the scoreboard on its roof, the fence with yellow gates in front
+  _mainStand(b) {
+    const D = R.ROW_D;
+    const rows = R.MAIN_ROWS;
+    // the front wall (its face carries the cloths)
+    b.box(0, -(R.FRONT - 0.2), 2 * R.MAIN_HALF, 0.4, GY, R.WALL_H, COL.concreteDark, { top: 'smooth' });
+    for (let x = -R.MAIN_HALF + 2.2; x < R.MAIN_HALF - 2; x += 4.4) {
+      if (Math.abs(x) < R.VIP_HALF) continue;
+      this.boards.near.push({ cx: x, cz: -(R.FRONT - 0.4), y0: GY + 0.12, w: 4.2, h: R.WALL_H - 0.22, nx: 0, nz: 1, k: Math.floor(this.rnd() * ADS.length) });
+    }
+    for (let r = 0; r < rows; r++) {
+      const L = mainRowHalf(r);
+      const z0 = rowZ(r);
+      const zc = -(z0 + D / 2);
+      const y1 = rowY(r + 1);
+      // cut the row at the aisles: [x0, x1, kind]
+      const cuts = [-L, ...R.MAIN_AISLES.filter((a) => Math.abs(a) < L - 0.7).flatMap((a) => [a - 0.6, a + 0.6]), L];
+      for (let i = 0; i < cuts.length - 1; i++) {
+        const x0 = cuts[i];
+        const x1 = cuts[i + 1];
+        if (x1 - x0 < 0.05) continue;
+        const aisle = i % 2 === 1;
+        const xc = (x0 + x1) / 2;
+        const inBox = Math.abs(xc) < R.VIP_HALF && r >= R.VIP_ROW;
+        if (inBox) {
+          b.box(xc, zc, x1 - x0, D, GY, y1 - GY, COL.boxDark, { top: 'smooth' });
+          continue;
+        }
+        const vip = !aisle && Math.abs(xc) < R.VIP_HALF && r >= 2;
+        const top = aisle ? COL.aisle : r % 2 ? COL.concrete : COL.concreteB;
+        b.box(xc, zc, x1 - x0, D, GY, y1 - GY, top, { top: 'stud' });
+        if (!aisle) {
+          // the row of seats: a pan and a back (blue, the VIP sector red)
+          const pan = vip ? COL.vip : r % 3 ? COL.seat : COL.seatB;
+          b.box(xc, -(z0 + D * 0.55), x1 - x0 - 0.1, D * 0.62, y1, 0.14, pan, { top: 'stud' });
+          b.box(xc, -(z0 + D * 0.92), x1 - x0 - 0.1, 0.14, y1, 0.48, vip ? COL.vipBack : COL.seatBack, { top: 'smooth' });
+        } else {
+          // the stairway's step nosing
+          b.box(xc, -(z0 + 0.06), x1 - x0, 0.12, y1, 0.04, 0xd9a90f, { top: 'smooth', sides: false });
+        }
+      }
+      // the stepped end walls (each row's ends: concrete)
+      for (const s of [-1, 1]) b.box(s * (L + 0.25), zc, 0.5, D, GY, y1 - GY + 0.5, COL.concreteDark, { top: 'smooth' });
+    }
+    // the VIP sector's railing round the red seats, the box above them
+    b.box(0, -(rowZ(2) - 0.05), 2 * R.VIP_HALF - 1.2, 0.1, rowY(2), 0.9, COL.frame, { top: 'smooth' });
+    // the top: a walkway, then the colonnade
+    const top = rowY(rows);
+    const zTop = rowZ(rows);
+    const L = mainRowHalf(rows - 1);
+    const C = R.COLONNADE;
+    b.box(0, -(zTop + C.DEPTH / 2), 2 * L + 1, C.DEPTH, GY, top - GY, COL.concreteB, { top: 'smooth' });
+    b.box(0, -(zTop + 0.05), 2 * L, 0.1, top, 1.0, COL.frame, { top: 'smooth' }); // the railing in front of it
+    const colTop = top + C.H;
+    for (let x = -L + 0.5; x <= L - 0.5 + 0.01; x += C.STEP) {
+      if (Math.abs(x) < R.VIP_HALF + 0.3) continue;
+      for (const dz of [0.5, C.DEPTH - 0.45]) {
+        b.box(x, -(zTop + dz), C.COL, C.COL, top, C.H, COL.cream, { top: false });
+        b.box(x, -(zTop + dz), C.COL + 0.18, C.COL + 0.18, top, 0.3, COL.creamDark, { top: false }); // the plinths
+      }
+    }
+    // the beam over the columns (a cornice along its front), its underside so the camera looking up sees a ceiling
+    for (const s of [-1, 1]) {
+      const x0 = s * (R.VIP_HALF + 0.3);
+      const x1 = s * (L + 0.2);
+      const xc = (x0 + x1) / 2;
+      const w = Math.abs(x1 - x0);
+      b.box(xc, -(zTop + C.DEPTH / 2), w, C.DEPTH + 0.3, colTop, C.BEAM, COL.cream, { top: 'smooth', roof: COL.roof });
+      b.box(xc, -(zTop - 0.12), w, 0.2, colTop + C.BEAM - 0.32, 0.32, COL.creamDark, { top: 'smooth' });
+      quad(b, MAT_TOP, [[x0, colTop, -zTop + 0.15], [x1, colTop, -zTop + 0.15], [x1, colTop, -(zTop + C.DEPTH + 0.15)], [x0, colTop, -(zTop + C.DEPTH + 0.15)]], [0, -1, 0], COL.creamDark);
+      // the stairs down the stand's ends
+      b.box(s * (L + 1.3), -(zTop + C.DEPTH / 2), 1.6, C.DEPTH, GY, top - GY - 0.3, COL.concreteDark, { top: 'stud' });
+    }
+    // the box: from row VIP_ROW back to the colonnade's back, the glass fronts and the crest (_boxFront)
+    const zb0 = rowZ(R.VIP_ROW);
+    const zb1 = zTop + C.DEPTH;
+    this.boxFrontZ = -zb0;
+    const BW = 2 * R.VIP_HALF;
+    b.box(0, -(zb0 + zb1) / 2, BW + 0.4, zb1 - zb0, GY, R.BOX_TOP - GY, COL.box, { top: 'smooth', roof: COL.roof });
+    // the press level juts out a little over the red seats, with a balcony rail
+    const y0 = rowY(R.VIP_ROW);
+    b.box(0, -(zb0 - 0.35), BW + 0.6, 1.3, y0 + 3.0, 0.45, COL.boxDark, { top: 'smooth' });
+    b.box(0, -(zb0 - 0.95), BW + 0.4, 0.08, y0 + 3.45, 0.8, COL.frame, { top: 'smooth' });
+    b.box(0, -(zb0 - 0.05), BW + 0.8, 0.8, R.BOX_TOP - 0.6, 0.6, COL.boxDark, { top: 'smooth' }); // the fascia's coping
+    // the fence on the grass in front: posts, two rails, a yellow gate at each stairway
+    const zf = -(R.FRONT - 1.75);
+    b.box(0, zf, 2 * R.MAIN_HALF, 0.07, GY + 1.85, 0.08, COL.fence, { top: 'smooth' });
+    b.box(0, zf, 2 * R.MAIN_HALF, 0.07, GY + 0.95, 0.07, COL.fence, { top: 'smooth' });
+    for (let x = -R.MAIN_HALF; x <= R.MAIN_HALF + 0.01; x += 2.2) b.box(x, zf, 0.1, 0.1, GY, 1.95, COL.fence, { top: 'smooth' });
+    for (const a of R.MAIN_AISLES) b.box(a, zf - 0.04, 1.8, 0.06, GY + 0.1, 1.7, COL.gate, { top: 'smooth' });
+  }
+
+  // -- the east stand (far): eight blocks of blue seats between yellow stairways, boards on legs along the top,
+  // a cream tower at each end, the bank down behind it
+  _eastStand(b) {
+    const D = R.ROW_D;
+    const rows = R.EAST_ROWS;
+    const L = R.EAST_HALF;
+    b.box(0, R.FRONT - 0.2, 2 * L + 1.2, 0.4, GY, R.WALL_H, COL.concreteDark, { top: 'smooth' });
+    for (let x = -L + 2.25; x < L - 2; x += 4.5) {
+      this.boards.far.push({ cx: x, cz: R.FRONT - 0.4, y0: GY + 0.12, w: 4.3, h: R.WALL_H - 0.22, nx: 0, nz: -1, k: Math.floor(this.rnd() * ADS.length) });
+    }
+    for (let r = 0; r < rows; r++) {
+      const z0 = rowZ(r);
+      const zc = z0 + D / 2;
+      const y1 = rowY(r + 1);
+      const cuts = R.EAST_AISLES.flatMap((a) => [a - 0.6, a + 0.6]);
+      for (let i = 0; i < cuts.length - 1; i++) {
+        const x0 = cuts[i];
+        const x1 = cuts[i + 1];
+        const aisle = i % 2 === 0;
+        const xc = (x0 + x1) / 2;
+        b.box(xc, zc, x1 - x0, D, GY, y1 - GY, aisle ? COL.aisle : r % 2 ? COL.concrete : COL.concreteB, { top: 'stud' });
+        if (aisle) {
+          b.box(xc, z0 + 0.06, x1 - x0, 0.12, y1, 0.04, 0xd9a90f, { top: 'smooth', sides: false });
+          continue;
+        }
+        b.box(xc, z0 + D * 0.55, x1 - x0 - 0.1, D * 0.62, y1, 0.14, r % 3 ? COL.seat : COL.seatB, { top: 'stud' });
+        b.box(xc, z0 + D * 0.92, x1 - x0 - 0.1, 0.14, y1, 0.48, COL.seatBack, { top: 'smooth' });
+      }
+    }
+    // the top: a walkway with its railing, the boards on legs, then the bank down to the park
+    const top = rowY(rows);
+    const zTop = rowZ(rows);
+    this.eastTop = { y: top, z: zTop };
+    b.box(0, zTop + 0.9, 2 * L + 1.2, 1.8, GY, top - GY, COL.concreteB, { top: 'smooth' });
+    b.box(0, zTop + 0.05, 2 * L, 0.1, top, 0.95, COL.frame, { top: 'smooth' });
+    const H = R.CREST_BOARD_H;
+    const bw = 4.6;
+    let k = 3;
+    for (let x = -L + 1.2 + bw / 2; x <= L - 1.2 - bw / 2 + 0.01; x += bw + 0.3) {
+      const zc = zTop + 1.35;
+      const yb = top + 0.95;
+      b.box(x, zc + 0.08, bw + 0.08, 0.1, yb - 0.06, H + 0.12, COL.frame, { top: 'smooth' });
+      for (const s of [-1, 1]) b.box(x + s * (bw / 2 - 0.4), zc + 0.2, 0.14, 0.14, top, yb - top, COL.mastDark, { top: false });
+      this.crestBoards.far.push({ cx: x, cz: zc, y0: yb, w: bw, h: H, nx: 0, nz: -1, k: k++ % ADS.length });
+    }
+    for (let i = 0; i < 6; i++) {
+      const z = zTop + 1.8 + i * 1.5;
+      b.box(0, z + 0.75, 2 * L + 1.2 + i * 1.2, 1.5, GY, (top - GY) * (1 - (i + 1) / 6.3), i % 2 ? COL.bank : COL.bankB, { top: 'stud' });
+    }
+    // the side walls over the ends of the rows
+    for (const s of [-1, 1]) b.box(s * (L + 0.85), (R.FRONT + zTop) / 2 + 0.9, 0.5, zTop - R.FRONT + 1.8, GY, top - GY + 0.4, COL.concreteDark, { top: 'smooth' });
+    // the towers: cream, a band of dark windows at the top, a flat roof with an overhang, an ad panel on the face
+    for (const s of [-1, 1]) {
+      const x = s * R.TOWER_X;
+      const zc = R.FRONT + (zTop - R.FRONT) * 0.62;
+      const T = R.TOWER;
+      b.box(x, zc, T, T, GY, R.TOWER_H - GY, COL.tower, { top: 'smooth' });
+      b.box(x, zc - T / 2 - 0.03, T - 0.5, 0.08, R.TOWER_H - 2.3, 1.4, COL.window, { top: false });
+      b.box(x + s * (T / 2 + 0.03), zc, 0.08, T - 0.5, R.TOWER_H - 2.3, 1.4, COL.window, { top: false });
+      b.box(x, zc, T + 0.55, T + 0.55, R.TOWER_H, 0.32, COL.creamDark, { top: 'smooth', roof: COL.roof });
+      b.box(x, zc, 0.12, 0.12, R.TOWER_H + 0.32, 2.4, COL.mastDark, { top: false }); // the aerial
+      // the ad panel on the face (painted), framed
+      b.box(x, zc - T / 2 - 0.06, T - 0.4, 0.1, 5.4, 3.8, COL.frame, { top: 'smooth' });
+      this.crestBoards.far.push({ cx: x, cz: zc - T / 2 - 0.12, y0: 5.55, w: T - 0.7, h: 3.5, nx: 0, nz: -1, k: s < 0 ? 0 : 9 });
+      // the door and the steps up the bank side
+      b.box(x, zc - T / 2 - 0.03, 1.1, 0.08, GY, 2.1, COL.frame, { top: false });
+    }
+  }
+
+  // -- 1998: the old curved terraces behind both goals (concrete, standing), the portico at the north end, the
+  // gate between two pavilions at the south end
+  _endTerraces(side) {
+    const rows = R.END_ROWS;
+    const pick = (sx) => (i, mid) => (sx < 0 && inGate(i) ? null : side(mid.z));
+    for (const sx of [-1, 1]) {
+      // the front wall (the cloths on it), the walkway
+      arcBand(sx, R.END_R0 - 1.7, R.END_R0 - 1.2, GY - 0.01, GY + R.WALL_H, () => COL.concreteDark, pick(sx), { top: 'smooth', outer: true });
+      arcBand(sx, R.END_R0 - 1.2, R.END_R0, GY - 0.01, GY + 0.04, () => COL.asphalt, pick(sx), { top: 'smooth', inner: false });
+      for (let r = 0; r < rows; r++) {
+        const r0 = R.END_R0 + r * R.ROW_D;
+        const y1 = GY + 0.55 + (r + 1) * 0.42;
+        arcBand(sx, r0, r0 + R.ROW_D, GY - 0.01, y1, (i) => (i % 6 === 3 ? COL.aisle : r % 2 ? COL.concrete : COL.stepDark), pick(sx));
+        // a crush barrier every third row
+        if (r % 3 === 2) arcBand(sx, r0 + 0.1, r0 + 0.18, y1, y1 + 0.95, () => COL.fence, (i, mid) => (i % 3 === 1 ? null : pick(sx)(i, mid)), { top: 'smooth', outer: true });
+      }
+      const rTop = R.END_R0 + rows * R.ROW_D;
+      const yTop = GY + 0.55 + rows * 0.42;
+      arcBand(sx, rTop, rTop + 0.3, GY - 0.01, yTop + 0.95, () => COL.concreteDark, pick(sx), { top: 'smooth', outer: true });
+      for (let k = 0; k < 6; k++) {
+        arcBand(sx, rTop + 0.3 + k * 1.5, rTop + 0.3 + (k + 1) * 1.5, GY - 0.01, yTop - (k * yTop) / 6.2, () => (k % 2 ? COL.bank : COL.bankB), pick(sx), { inner: false, outer: k === 5 });
+      }
+      // the end walls where the arc stops (facing the corners)
+      const a = Math.asin(Math.min(0.999, R.END_ZMAX / R.END_R0));
+      for (const sz of [-1, 1]) {
+        const P = (r, y) => [sx * (R.END_CX + Math.cos(a) * r), y, sz * Math.sin(a) * r];
+        const nn = [sx * -Math.sin(a), 0, sz * Math.cos(a)];
+        const l = Math.hypot(nn[0], nn[2]);
+        quad(side(sz * 20), MAT_SIDE, [P(R.END_R0 - 1.7, GY), P(rTop + 9.3, GY), P(rTop + 0.3, yTop + 0.95), P(R.END_R0, GY + 0.6)], [nn[0] / l, 0, nn[2] / l], COL.concreteDark);
+      }
+      // cloths along the front wall
+      const pts = arcPoints(sx, R.END_R0 - 1.75);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i];
+        const q = pts[i + 1];
+        const cz = (p.z + q.z) / 2;
+        if (sx < 0 && inGate(i)) continue;
+        const cx = (p.x + q.x) / 2;
+        const nl = Math.hypot(p.nx + q.nx, p.nz + q.nz) || 1;
+        this.boards[cz < R.NEAR_Z ? 'near' : 'far'].push({ cx, cz, y0: GY + 0.14, w: Math.hypot(q.x - p.x, q.z - p.z) - 0.2, h: R.WALL_H - 0.26, nx: -(p.nx + q.nx) / nl, nz: -(p.nz + q.nz) / nl, k: (i * 3 + (sx > 0 ? 1 : 6)) % ADS.length });
+      }
+    }
+    // the north portico: two rows of cream columns under a beam, straight across the top of the curve
+    const far = side(0);
+    const x = R.END_CX + R.END_R0 + rows * R.ROW_D + 0.6;
+    const y = GY + 0.55 + rows * 0.42;
+    const h = 6.2;
+    far.box(x + 2.4, 0, 5.2, 30, GY, y - GY, COL.concreteB, { top: 'smooth' });
+    for (let z = -13; z <= 13.01; z += 2.6) {
+      for (const dx of [0.6, 4.2]) far.box(x + dx, z, 0.6, 0.6, y, h, COL.cream, { top: false });
+    }
+    far.box(x + 2.4, 0, 5.4, 30.4, y + h, 0.95, COL.cream, { top: 'smooth', roof: COL.roof });
+    quad(far, MAT_TOP, [[x, y + h, -15], [x + 4.8, y + h, -15], [x + 4.8, y + h, 15], [x, y + h, 15]], [0, -1, 0], COL.creamDark);
+    for (const s of [-1, 1]) far.box(x + 2.4, s * 15.8, 5.4, 1.6, y, h + 0.95, COL.creamDark, { top: 'smooth' });
+    // the south gate: the way in cut through the terraces (side walls), two cream pillars and a lintel with the
+    // club's name over it on the crest, asphalt down to the pitch
+    const rTop = R.END_R0 + rows * R.ROW_D;
+    const yTop = GY + 0.55 + rows * 0.42;
+    const rIn = R.END_R0 - 1.7;
+    const rOut = rTop + 9.3;
+    for (const sz of [-1, 1]) {
+      const t = sz * GATE_T;
+      const P = (r, y) => [-(R.END_CX + Math.cos(t) * r), y, Math.sin(t) * r];
+      const b = side(sz * 20);
+      quad(b, MAT_SIDE, [P(rIn, GY), P(rOut, GY), P(rTop + 0.3, yTop + 0.95), P(rIn, GY + R.WALL_H)], [-Math.sin(GATE_T), 0, -sz * Math.cos(GATE_T)], COL.concreteDark);
+      const tp = sz * (GATE_T + 0.03);
+      const rp = rTop + 0.9;
+      b.box(-(R.END_CX + Math.cos(tp) * rp), Math.sin(tp) * rp, 1.1, 1.1, GY, yTop + 4.2 - GY, COL.cream, { top: 'smooth' });
+    }
+    const rp = rTop + 0.9;
+    const zp = Math.sin(GATE_T + 0.03) * rp;
+    const xl = -(R.END_CX + Math.cos(GATE_T + 0.03) * rp);
+    far.box(xl, 0, 1.2, 2 * zp + 1.1, yTop + 4.2, 1.15, COL.cream, { top: 'smooth', roof: COL.roof });
+    this.boards.far.push({ cx: xl + 0.6, cz: 0, y0: yTop + 4.32, w: 2 * zp - 0.4, h: 0.9, nx: 1, nz: 0, k: 9 });
+    far.box(-(R.END_CX + (rIn + rOut) / 2), 0, rOut - rIn, 2 * zp + 1, GY - 0.07, 0.06, COL.asphalt, { top: 'smooth' });
+  }
+
+  // -- 1999 on: the hills behind the goals gone - grass, a straight row of boards and a fence
+  _openEnds(far, near) {
+    const X = R.END_BOARD_X;
+    let k = 2;
+    for (const sx of [-1, 1]) {
+      for (let z = -19.5; z < 19.5; z += 4.7) {
+        const zc = z + 2.3;
+        const b = zc < R.NEAR_Z ? near : far;
+        b.box(sx * (X + 0.12), zc, 0.2, 4.64, GY, 0.93, COL.frame, { top: 'smooth' });
+        this.boards[zc < R.NEAR_Z ? 'near' : 'far'].push({ cx: sx * X, cz: zc, y0: GY + 0.06, w: 4.6, h: 0.85, nx: -sx, nz: 0, k: k++ % ADS.length });
+      }
+      // the fence further back, then the bare ground where the terraces stood
+      for (const s of [-1, 1]) {
+        const b = s < 0 ? near : far;
+        b.box(sx * 44, s * 12, 0.07, 24, GY + 1.9, 0.08, COL.fence, { top: 'smooth' });
+        for (let z = 0.5; z <= 24; z += 2.2) b.box(sx * 44, s * z, 0.1, 0.1, GY, 2.0, COL.fence, { top: 'smooth' });
+      }
+      far.box(sx * 49, 0, 8, 40, GY - 0.07, 0.05, 0x7a7a52, { top: 'stud', sides: false });
+    }
+  }
+
+  // -- 2000 on: the visitors' small stand at the south end: grey seats on a steel frame, caged
+  _awayStand(far, near) {
+    const D = R.ROW_D;
+    const half = R.AWAY_HALF;
+    for (let r = 0; r < R.AWAY_ROWS; r++) {
+      const x0 = R.AWAY_X + r * D;
+      const y1 = rowY(r + 1) + 0.3;
+      for (const s of [-1, 1]) {
+        const b = s < 0 ? near : far;
+        // (split at z = 0 so the cutaway takes the near half)
+        b.box(-(x0 + D / 2), (s * half) / 2, D, half, y1 - 0.25, 0.25, COL.concreteB, { top: 'stud' });
+        b.box(-(x0 + D * 0.55), (s * half) / 2, D * 0.62, half - 0.2, y1, 0.14, COL.awaySeat, { top: 'stud' });
+        b.box(-(x0 + D * 0.92), (s * half) / 2, 0.14, half - 0.2, y1, 0.46, 0x6e7276, { top: 'smooth' });
+      }
+    }
+    // the frame: posts under the rows, the cage round it
+    const xb = R.AWAY_X + R.AWAY_ROWS * D;
+    for (let x = R.AWAY_X; x <= xb + 0.01; x += 2.4) {
+      for (let z = -half; z <= half + 0.01; z += 2.8) {
+        const b = z < R.NEAR_Z ? near : far;
+        b.box(-x, z, 0.14, 0.14, GY, rowY(Math.round((x - R.AWAY_X) / D)) + 0.1, COL.frame, { top: false });
+      }
+    }
+    for (const s of [-1, 1]) {
+      const b = s < 0 ? near : far;
+      b.box(-(R.AWAY_X + xb) / 2, s * (half + 0.1), xb - R.AWAY_X, 0.06, GY, rowY(R.AWAY_ROWS) + 3, 0x3a3d40, { top: 'smooth' });
+    }
+    far.box(-(xb + 0.1), 0, 0.1, 2 * half, GY, rowY(R.AWAY_ROWS) + 3, 0x3a3d40, { top: 'smooth' });
+    for (let z = -half; z <= half + 0.01; z += 1.7) {
+      const b = z < R.NEAR_Z ? near : far;
+      b.box(-(R.AWAY_X - 0.2), z, 0.08, 0.08, GY, 4.4, COL.fence, { top: false });
+    }
+    far.box(-(R.AWAY_X - 0.2), 0, 0.07, 2 * half, GY + 4.3, 0.1, COL.fence, { top: 'smooth' });
+  }
+
+  // -- the corners between the long stands and the ends: grass banks stepping up
+  _corners(far, near) {
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const b = sz < 0 ? near : far;
+        for (let k = 0; k < 5; k++) {
+          const w = 9 - k * 1.4;
+          b.box(sx * (46 + k * 0.6), sz * (28 + k * 0.9), w, w * 0.9, GY - 0.05, 0.5 + k * 0.55, k % 2 ? COL.bank : COL.bankB, { top: 'stud', rot: sx * sz * 0.5 });
+        }
+      }
+    }
+  }
+
+  // -- the floodlights: four slender grey masts, a lattice head of lamps on each (_lampHeads)
+  _floodlights(far, near) {
+    for (const [x, z] of R.MASTS) {
+      const b = z < 0 ? near : far;
+      const headY = GY + R.MAST_H;
+      b.box(x, z, 1.8, 1.8, GY, 0.7, COL.concreteDark, { top: 'smooth' });
+      const seg = 10;
+      for (let k = 0; k < seg; k++) {
+        const y0 = GY + 0.7 + (k * (headY - GY - 0.7)) / seg;
+        const h = (headY - GY - 0.7) / seg + 0.02;
+        const w = 0.95 - (k / seg) * 0.45;
+        b.box(x, z, w, w, y0, h, COL.mast, { top: false });
+        b.box(x, z, w, w, y0, h, COL.mast, { top: false, rot: Math.PI / 4 });
+      }
+      // the service platform under the head
+      const toC = Math.atan2(-x, -z);
+      b.box(x, z, 2.2, 2.2, headY - 0.4, 0.22, COL.mastDark, { top: 'smooth', rot: toC });
+      this.masts.push({ x, z, headY, near: z < 0 });
+    }
+  }
+
+  // -- the city: the AGH blocks behind the main stand, flats on the skyline, the swimming pool
+  _skyline(far, near) {
+    const blocks = [
+      // x, z, w, d, h
+      [-60, -95, 34, 14, 22], // the tall office block (AGH) over the main stand's end
+      [-15, -120, 50, 12, 15],
+      [45, -110, 40, 14, 18],
+      [95, -70, 14, 40, 12],
+      [-110, -40, 14, 46, 14],
+      [-150, 110, 46, 12, 14],
+      [-60, 165, 50, 12, 18],
+      [30, 175, 54, 12, 12],
+      [110, 140, 46, 12, 15],
+      [170, 40, 14, 44, 11],
+    ];
+    for (const [x, z, w, d, h] of blocks) {
+      const b = z < -60 ? near : far;
+      b.box(x, z, w, d, GY - 0.05, h, COL.block, { top: 'smooth', roof: COL.roof });
+      const along = w > d;
+      for (let y = GY + 2.2; y < h - 1; y += 2.8) {
+        if (along) {
+          b.box(x, z - d / 2 - 0.03, w - 1.6, 0.06, y, 1.1, COL.window, { top: false });
+          b.box(x, z + d / 2 + 0.03, w - 1.6, 0.06, y, 1.1, COL.window, { top: false });
+        } else {
+          b.box(x - w / 2 - 0.03, z, 0.06, d - 1.6, y, 1.1, COL.window, { top: false });
+          b.box(x + w / 2 + 0.03, z, 0.06, d - 1.6, y, 1.1, COL.window, { top: false });
+        }
+      }
+    }
+  }
+
+  // -- the ad faces: the boards and cloths (one mesh per side), the painted boards on legs and the towers' panels
+  _adMeshes(aniso) {
+    this.adTex = adAtlas(aniso);
+    this.crestTex = adAtlas(aniso, { ch: 176, painted: true });
+    this.adMat = new THREE.MeshLambertMaterial({ map: this.adTex });
+    this.crestMat = new THREE.MeshLambertMaterial({ map: this.crestTex });
+    if (this.boards.far.length) this.group.add(adFaces(this.boards.far, this.adMat, 'Reymonta1998Ads'));
+    if (this.boards.near.length) this.nearGroup.add(adFaces(this.boards.near, this.adMat, 'Reymonta1998AdsNear'));
+    if (this.crestBoards.far.length) this.group.add(adFaces(this.crestBoards.far, this.crestMat, 'Reymonta1998Boards'));
+  }
+
+  // -- the blue box's front: two glass levels (the VIP lounge, the press), the fascia with the club's crest
+  _boxFront() {
+    if (typeof document === 'undefined') return;
+    const cv = document.createElement('canvas');
+    cv.width = 1024;
+    cv.height = 512;
+    const g = cv.getContext('2d');
+    const y0 = rowY(R.VIP_ROW);
+    const H = R.BOX_TOP - 0.6 - y0; // up to the coping
+    const W = 2 * R.VIP_HALF;
+    const py = (y) => cv.height * (1 - (y - y0) / H); // canvas y of a height
+    const draw = (img) => {
+      g.fillStyle = '#2054a5';
+      g.fillRect(0, 0, cv.width, cv.height);
+      // the two glass bands with their mullions
+      const band = (ya, yb) => {
+        const top = py(yb);
+        const h = py(ya) - top;
+        const gr = g.createLinearGradient(0, top, 0, top + h);
+        gr.addColorStop(0, '#5f7a93');
+        gr.addColorStop(0.45, '#33475b');
+        gr.addColorStop(1, '#273746');
+        g.fillStyle = gr;
+        g.fillRect(14, top, cv.width - 28, h);
+        g.fillStyle = '#c9d2da';
+        for (let x = 14; x <= cv.width - 14; x += (cv.width - 28) / 12) g.fillRect(x - 3, top, 6, h);
+        g.fillRect(14, top, cv.width - 28, 5);
+        g.fillRect(14, top + h - 5, cv.width - 28, 5);
+      };
+      band(y0 + 0.25, y0 + 2.9);
+      band(y0 + 3.6, y0 + 6.6);
+      // the fascia: a lighter stripe and the crest in the middle
+      const fy = py(R.BOX_TOP - 0.7);
+      const fh = py(y0 + 7.0) - fy;
+      g.fillStyle = '#2a63bd';
+      g.fillRect(0, fy, cv.width, fh);
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, py(y0 + 7.0) - 6, cv.width, 6);
+      const ch = fh * 0.86;
+      const cw = ch * (48 / 68);
+      const cx = cv.width / 2;
+      const cy = fy + fh / 2;
+      // (the crest without the anniversary line under the shield: 1998)
+      if (img) g.drawImage(img, 0, 0, 1200, 1500, cx - cw / 2, cy - ch / 2, cw, ch * (1500 / 1706));
+      else {
+        g.fillStyle = '#c8102e';
+        g.beginPath();
+        g.arc(cx, cy, ch * 0.4, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#ffffff';
+      g.font = `900 ${Math.round(fh * 0.34)}px "Arial Black", Arial, sans-serif`;
+      g.textBaseline = 'middle';
+      g.textAlign = 'right';
+      g.fillText('WISŁA', cx - cw * 0.85, cy);
+      g.textAlign = 'left';
+      g.fillText('KRAKÓW', cx + cw * 0.85, cy);
+      tex.needsUpdate = true;
+    };
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    this.boxTex = tex;
+    draw(null);
+    const img = new Image();
+    img.onload = () => draw(img);
+    img.src = `${import.meta.env?.BASE_URL ?? '/'}assets/brand/wisla-crest.svg`;
+    this.boxMat = new THREE.MeshLambertMaterial({ map: tex });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, H), this.boxMat);
+    mesh.position.set(0, y0 + H / 2, this.boxFrontZ + 0.02);
+    mesh.name = 'Reymonta1998Box';
+    this.nearGroup.add(mesh);
+  }
+
+  // -- the electronic scoreboard on the colonnade's roof, left of the box seen from the pitch (amber dots)
+  _scoreboard() {
+    if (typeof document === 'undefined') return;
+    const zTop = rowZ(R.MAIN_ROWS);
+    const y = rowY(R.MAIN_ROWS) + R.COLONNADE.H + R.COLONNADE.BEAM;
+    const w = 7.4;
+    const h = 2.5;
+    const x = -17;
+    const zc = -(zTop + 1.2);
+    const frame = new THREE.Group();
+    frame.name = 'Reymonta1998Scoreboard';
+    const dark = new THREE.MeshLambertMaterial({ color: 0x1b1c1e });
+    const red = new THREE.MeshLambertMaterial({ color: 0xc8102e });
+    const legs = new THREE.Mesh(mergeBoxGeos([new THREE.BoxGeometry(0.25, 1.2, 0.25).translate(-w / 3, 0.6, 0), new THREE.BoxGeometry(0.25, 1.2, 0.25).translate(w / 3, 0.6, 0)]), dark);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, h + 0.3, 0.55).translate(0, 1.2 + h / 2, 0), dark);
+    const sides = new THREE.Mesh(mergeBoxGeos([new THREE.BoxGeometry(0.55, h + 0.3, 0.6).translate(-(w / 2 + 0.42), 1.2 + h / 2, 0), new THREE.BoxGeometry(0.55, h + 0.3, 0.6).translate(w / 2 + 0.42, 1.2 + h / 2, 0)]), red);
+    const cv = document.createElement('canvas');
+    cv.width = 768;
+    cv.height = 256;
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.board = { cv, g: cv.getContext('2d'), tex, key: '' };
+    this.boardMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h).translate(0, 1.2 + h / 2, 0.29), this.boardMat);
+    frame.add(legs, housing, sides, face);
+    frame.position.set(x, y, zc);
+    this.scoreboardMats = [dark, red];
+    this.nearGroup.add(frame);
+    this.updateBoard({ red: 0, blue: 0 }, 0, null, true);
+  }
+
+  /** The scoreboard: both names, the score and the minute (redrawn only when they change). */
+  updateBoard(score = { red: 0, blue: 0 }, clockSec = 0, ids = null, force = false) {
+    const B = this.board;
+    if (!B) return;
+    const name = (id, fb) => String(id?.short || fb).toUpperCase().slice(0, 9);
+    const home = name(ids?.red, 'WISŁA');
+    const away = name(ids?.blue, isEn ? 'GUESTS' : 'GOŚCIE');
+    const min = Math.min(99, Math.floor(Math.max(0, clockSec) / 60) + 1);
+    const key = `${home}|${away}|${score.red}|${score.blue}|${min}`;
+    if (key === B.key && !force) return;
+    B.key = key;
+    const { g, cv } = B;
+    g.fillStyle = '#07080a';
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = '#ffb21c';
+    g.textBaseline = 'middle';
+    g.font = '700 50px "Courier New", monospace';
+    g.textAlign = 'left';
+    g.fillText(home, 22, 72, 250);
+    g.textAlign = 'right';
+    g.fillText(away, cv.width - 22, 72, 250);
+    g.textAlign = 'center';
+    g.font = '700 88px "Courier New", monospace';
+    g.fillText(`${score.red}:${score.blue}`, cv.width / 2, 74, 200);
+    g.fillStyle = '#ff6a1c';
+    g.font = '700 70px "Courier New", monospace';
+    g.fillText(`${min}'`, cv.width / 2, 186);
+    // the dot matrix: dark gaps between the lamps
+    g.fillStyle = 'rgba(0,0,0,0.55)';
+    for (let x = 0; x < cv.width; x += 6) g.fillRect(x, 0, 2, cv.height);
+    for (let y = 0; y < cv.height; y += 6) g.fillRect(0, y, cv.width, 2);
+    B.tex.needsUpdate = true;
+  }
+
+  // -- the lattice heads of lamps: a grey frame, a grid of round lamps tilted down to the pitch, glare and beams
+  _lampHeads() {
+    if (typeof document === 'undefined') return;
+    const cv = document.createElement('canvas');
+    cv.width = 64;
+    cv.height = 64;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#3a3f45';
+    g.fillRect(0, 0, 64, 64);
+    const gr = g.createRadialGradient(32, 32, 1, 32, 32, 26);
+    gr.addColorStop(0, '#ffffff');
+    gr.addColorStop(0.55, '#fff1cf');
+    gr.addColorStop(1, '#7f7765');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(32, 32, 25, 0, Math.PI * 2);
+    g.fill();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.lampTex = tex;
+    this.lampMat = new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.12 });
+    this.housingMat = new THREE.MeshLambertMaterial({ color: COL.mastDark });
+    const gc = document.createElement('canvas');
+    gc.width = gc.height = 64;
+    const gg = gc.getContext('2d');
+    const glow = gg.createRadialGradient(32, 32, 0, 32, 32, 32);
+    glow.addColorStop(0, 'rgba(255,255,255,0.75)');
+    glow.addColorStop(0.3, 'rgba(255,255,255,0.36)');
+    glow.addColorStop(0.62, 'rgba(255,255,255,0.1)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    gg.fillStyle = glow;
+    gg.fillRect(0, 0, 64, 64);
+    this.glowTex = new THREE.CanvasTexture(gc);
+    this.glowTex.colorSpace = THREE.SRGBColorSpace;
+    this.lampSprites = [];
+    this.beams = [];
+    // one head round its middle, facing +z: the lattice frame (outer bars, inner bars between the lamps) and the
+    // lamp faces in front of it
+    const W = R.HEAD_W;
+    const H = R.HEAD_H;
+    const nc = R.LAMP_COLS;
+    const nr = R.LAMP_ROWS;
+    const cw = W / nc;
+    const chh = H / nr;
+    const bars = [
+      new THREE.BoxGeometry(W + 0.3, 0.16, 0.3).translate(0, H / 2, 0),
+      new THREE.BoxGeometry(W + 0.3, 0.16, 0.3).translate(0, -H / 2, 0),
+      new THREE.BoxGeometry(0.16, H + 0.3, 0.3).translate(-W / 2, 0, 0),
+      new THREE.BoxGeometry(0.16, H + 0.3, 0.3).translate(W / 2, 0, 0),
+      new THREE.BoxGeometry(W, H, 0.12).translate(0, 0, -0.18), // the back plate
+      new THREE.BoxGeometry(0.22, 1.6, 0.22).translate(0, -H / 2 - 0.8, -0.1), // the stem down to the mast
+    ];
+    for (let i = 1; i < nc; i++) bars.push(new THREE.BoxGeometry(0.07, H, 0.16).translate(-W / 2 + i * cw, 0, 0.02));
+    for (let j = 1; j < nr; j++) bars.push(new THREE.BoxGeometry(W, 0.07, 0.16).translate(0, -H / 2 + j * chh, 0.02));
+    const faces = [];
+    for (let i = 0; i < nc; i++) {
+      for (let j = 0; j < nr; j++) faces.push(new THREE.PlaneGeometry(cw * 0.84, chh * 0.84).translate(-W / 2 + (i + 0.5) * cw, -H / 2 + (j + 0.5) * chh, 0.12));
+    }
+    const shellGeo = mergeBoxGeos(bars);
+    const faceGeo = mergeBoxGeos(faces);
+    const tilt = 0.38;
+    for (const m of this.masts) {
+      const midY = m.headY + 1.6 + H / 2;
+      const head = new THREE.Group();
+      head.position.set(m.x, midY, m.z);
+      head.rotation.set(0, Math.atan2(-m.x, -m.z), 0, 'YXZ');
+      head.rotateX(tilt);
+      head.add(new THREE.Mesh(shellGeo, this.housingMat), new THREE.Mesh(faceGeo, this.lampMat));
+      const parent = m.near ? this.nearGroup : this.group;
+      parent.add(head);
+      if (this.flareTex) {
+        const mat = new THREE.SpriteMaterial({ map: this.glowTex, color: 0xfff4dc, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+        const s = new THREE.Sprite(mat);
+        const toC = new THREE.Vector3(-m.x, 0, -m.z).normalize();
+        s.position.set(m.x + toC.x * 0.8, midY, m.z + toC.z * 0.8);
+        s.scale.set(11, 9, 1);
+        s.renderOrder = 3;
+        parent.add(s);
+        this.lampSprites.push(s);
+      }
+      if (this.coneMat) {
+        const apex = new THREE.Vector3(m.x, midY, m.z);
+        const aim = new THREE.Vector3(m.x * 0.3, 0, m.z * 0.2);
+        const len = apex.distanceTo(aim);
+        const geo = new THREE.ConeGeometry(len * 0.28, len, 18, 1, true);
+        geo.translate(0, -len / 2, 0);
+        const cone = new THREE.Mesh(geo, this.coneMat);
+        cone.position.copy(apex);
+        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), aim.sub(apex).normalize());
+        cone.renderOrder = 2;
+        parent.add(cone);
+        this.beams.push(cone);
+      }
+    }
+  }
+
+  // -- trees in leaf: Park Jordan thick behind the east stand, the Błonia side thinner, the city further out
+  _trees() {
+    const max = this.low ? R.TREES_LOW : R.TREES;
+    const rnd = this.rnd;
+    const spots = [];
+    const clear = (x, z) => {
+      if (Math.hypot(x, z) > R.RADIUS - 8) return false;
+      if (Math.abs(x) < 62 && Math.abs(z) < 50) return false; // the ground itself
+      if (z > 0 && Math.abs(x) < 50 && z < 52) return false; // the bank behind the east stand
+      return true;
+    };
+    const add = (x, z, s) => {
+      if (spots.length < max && clear(x, z)) spots.push({ x, z, s });
+    };
+    // Park Jordan: a dense belt right behind the east stand's bank (the photos' wall of green)
+    for (let i = 0; i < Math.floor(max * 0.4); i++) add(-75 + rnd() * 150, 53 + rnd() * 30, 1.05 + rnd() * 0.6);
+    // round the ends and the corners
+    for (let i = 0; i < Math.floor(max * 0.2); i++) {
+      const a = rnd() * Math.PI * 2;
+      add(Math.cos(a) * (70 + rnd() * 20), Math.sin(a) * (55 + rnd() * 20), 0.9 + rnd() * 0.5);
+    }
+    let guard = 0;
+    while (spots.length < max && guard++ < 8000) {
+      const a = rnd() * Math.PI * 2;
+      const r = 70 + Math.pow(rnd(), 0.8) * 190;
+      add(Math.cos(a) * r * 1.2, Math.sin(a) * r, 0.9 + rnd() * 0.7);
+    }
+    const trunkGeo = new THREE.BoxGeometry(0.7, 4.6, 0.7).translate(0, 2.3, 0);
+    const crownGeo = mergeBoxGeos([
+      new THREE.BoxGeometry(4.6, 2.2, 4.6).translate(0, 4.6, 0),
+      new THREE.BoxGeometry(3.6, 1.8, 3.6).translate(0.3, 6.4, -0.2),
+      new THREE.BoxGeometry(2.4, 1.4, 2.4).translate(-0.2, 7.9, 0.3),
+      new THREE.BoxGeometry(2.0, 1.2, 1.6).translate(1.9, 5.4, 1.4),
+    ]);
+    const trunkMat = new THREE.MeshLambertMaterial({ color: COL.trunk });
+    const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, spots.length));
+    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, Math.max(1, spots.length));
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const sc = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const col = new THREE.Color();
+    const up = new THREE.Vector3(0, 1, 0);
+    const leaves = [COL.leaf, COL.leafB, COL.leafC];
+    spots.forEach((t, i) => {
+      q.setFromAxisAngle(up, rnd() * Math.PI);
+      sc.set(t.s, t.s * (0.9 + rnd() * 0.4), t.s);
+      p.set(t.x, GY, t.z);
+      m.compose(p, q, sc);
+      trunks.setMatrixAt(i, m);
+      crowns.setMatrixAt(i, m);
+      crowns.setColorAt(i, col.set(leaves[Math.floor(rnd() * leaves.length)]));
+    });
+    trunks.count = crowns.count = spots.length;
+    for (const im of [trunks, crowns]) {
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      this.group.add(im);
+    }
+    this.treeMats = [trunkMat, crownMat];
+  }
+
+  /** Camera-side stand, masts and ends: off while the match camera's cutaway is on (stadium.setMatchCutaway). */
+  setNearVisible(show) {
+    this.nearGroup.visible = Boolean(show);
+  }
+
+  /** k: 0 = night .. 1 = day (dayLight.js, like the city). */
+  setDaylight(k = 1) {
+    const wall = R.NIGHT_WALL + (1 - R.NIGHT_WALL) * k;
+    for (const m of Object.values(this.mats)) m.color.setScalar(wall);
+    for (const m of [...(this.treeMats || []), ...(this.scoreboardMats || []), this.housingMat, this.adMat, this.crestMat, this.boxMat].filter(Boolean)) {
+      m.userData.base ??= m.color.clone();
+      m.color.copy(m.userData.base).multiplyScalar(wall);
+    }
+    this.dayK = k;
+    this._applyLamps();
+  }
+
+  /** Floodlights 0 (off) .. 1 (on: glowing heads, glare, beams) - dayLight.js passes its lamp level. */
+  setLamps(k = 1) {
+    this.lampK = Math.max(0, Math.min(1, k));
+    this._applyLamps();
+  }
+
+  _applyLamps() {
+    const k = this.lampK;
+    if (this.lampMat) this.lampMat.emissiveIntensity = 0.12 + k * (2.2 + 0.8 * (1 - this.dayK));
+    for (const s of this.lampSprites || []) {
+      s.material.opacity = 0.85 * k;
+      s.visible = k > 0.02;
+    }
+    for (const c of this.beams || []) c.visible = k > 0.02;
+  }
+
+  dispose() {
+    this.group.parent?.remove(this.group);
+    this.group.traverse((o) => o.geometry?.dispose());
+    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), ...(this.scoreboardMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.boxMat, this.boardMat]) m?.dispose();
+    for (const s of this.lampSprites || []) s.material.dispose(); // (the flare texture and beam shader are the stadium's)
+    for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.glowTex, this.boxTex, this.board?.tex]) t?.dispose?.();
+  }
+}
+
+// ------------------------------------------------------------------------------------------------- the fans
+/**
+ * The places (crowd.js seats: x, y, z, yaw, ... look): seated on both long stands, standing on the ends' terraces
+ * (1998) or in the visitors' stand (2000 on); the 3D figures' share by density, the rest the flat fans
+ * (seats.fills). createLook: the crowd's look of the day (stadium.js passes crowd.js createFanLook). upperSide −1
+ * (the camera's side) hides with the cutaway.
+ */
+export function reymonta1998Seats(kit, { density = 'high', year = 1998, createLook } = {}) {
+  const rand = mulberry(1998 + year);
+  const lookRand = mulberry(1906);
+  const fillRand = mulberry(2004);
+  const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
+  const share = density === 'low' ? R.FAN_3D_LOW : R.FAN_3D;
+  const seats = [];
+  const fills = [];
+  const place = (x, y, z, yaw, standing, { ultra = false, empty = R.FAN_EMPTY } = {}) => {
+    if (rand() < empty) return;
+    const common = {
+      x: x + (rand() - 0.5) * (standing ? 0.22 : 0.08),
+      y,
+      z: z + (rand() - 0.5) * (standing ? 0.22 : 0.06),
+      yaw: yaw + (rand() - 0.5) * 0.24,
+      upperSide: z < R.NEAR_Z ? -1 : 0,
+      isUltra: ultra,
+      standing,
+    };
+    if (createLook && rand() < share) {
+      const look = createLook(lookRand, { ...lookOpts, isUltra: ultra });
+      seats.push({ ...common, scale: 0.95 + rand() * 0.1, phase: lookRand() * Math.PI * 2, bobSpeed: 1.6 + lookRand() * 1.4, jumpAmp: 0.3 + lookRand() * 0.24, look, hasRaisedScarf: look.hasRaisedScarf });
+    } else {
+      fills.push({ ...common, scale: 0.95 + fillRand() * 0.1, phase: fillRand() * Math.PI * 2, bobSpeed: 1.6 + fillRand() * 1.4, jumpAmp: 0.3 + fillRand() * 0.24, pick: fillRand() });
+    }
+  };
+  const S = R.FAN_STEP;
+  const nearAisle = (x, list) => list.some((a) => Math.abs(x - a) < 0.85);
+  // the main stand (near, facing +z): seated; nobody in the box
+  for (let r = 0; r < R.MAIN_ROWS; r++) {
+    const L = mainRowHalf(r) - 0.6;
+    const z = -(rowZ(r) + R.ROW_D * 0.6);
+    const y = rowY(r + 1) + 0.14;
+    for (let x = -L + (r % 2) * 0.4; x <= L; x += S) {
+      if (nearAisle(x, R.MAIN_AISLES)) continue;
+      if (Math.abs(x) < R.VIP_HALF + 0.3 && r >= R.VIP_ROW) continue;
+      place(x, y, z, 0, false, { empty: Math.abs(x) < R.VIP_HALF ? 0.35 : R.FAN_EMPTY });
+    }
+  }
+  // the east stand (far, facing -z): seated, the young ones standing at the back
+  for (let r = 0; r < R.EAST_ROWS; r++) {
+    const L = R.EAST_HALF - 0.6;
+    const z = rowZ(r) + R.ROW_D * 0.6;
+    const y = rowY(r + 1) + 0.14;
+    for (let x = -L + (r % 2) * 0.4; x <= L; x += S) {
+      if (nearAisle(x, R.EAST_AISLES)) continue;
+      const stand = r > R.EAST_ROWS - 4 && rand() < 0.5;
+      place(x, stand ? y - 0.14 : y, z, Math.PI, stand);
+    }
+  }
+  const ends = endsOf(year);
+  if (ends === 'terraces') {
+    // the old terraces behind the goals: standing, the north one the loudest (scarves up)
+    for (const sx of [-1, 1]) {
+      for (let r = 0; r < R.END_ROWS; r++) {
+        const rad = R.END_R0 + r * R.ROW_D + R.ROW_D * 0.45;
+        const y = GY + 0.55 + (r + 1) * 0.42;
+        const a = Math.asin(Math.min(0.999, R.END_ZMAX / R.END_R0));
+        const n = Math.floor((2 * a * rad) / S);
+        for (let i = 0; i < n; i++) {
+          const t = -a + ((i + 0.5 + (r % 2) * 0.5) / n) * 2 * a;
+          const x = sx * (R.END_CX + Math.cos(t) * rad);
+          const z = Math.sin(t) * rad;
+          if (sx < 0 && Math.abs(t) < GATE_T + 0.02) continue;
+          if (i % 9 === 4) continue; // the aisles
+          place(x, y, z, Math.atan2(-sx * Math.cos(t), -Math.sin(t)), true, { ultra: sx > 0 && rand() < 0.45, empty: sx > 0 ? 0.1 : 0.3 });
+        }
+      }
+    }
+  } else if (ends === 'away') {
+    // the visitors' small stand at the south end (facing +x)
+    for (let r = 0; r < R.AWAY_ROWS; r++) {
+      const x = -(R.AWAY_X + r * R.ROW_D + R.ROW_D * 0.6);
+      const y = rowY(r + 1) + 0.3 + 0.14;
+      for (let z = -R.AWAY_HALF + 0.6; z <= R.AWAY_HALF - 0.6; z += S) place(x, y, z, Math.PI / 2, true, { empty: 0.45 });
+    }
+  }
+  seats.fills = fills;
+  return seats;
+}

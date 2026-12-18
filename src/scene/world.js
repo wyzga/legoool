@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { oppGoalX } from '../game/sides.js';
 import { NightStadium } from './stadium.js';
 import { isParkVenue } from '../game/retroEra.js';
+import { reymontaYear } from './reymonta1998.js';
 import { PlayerMeshFactory, setBlobShadowStrong } from './playerMesh.js';
 import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKitAtlas, setKlocuchLod, setKlocuchLodDetail, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
 import { BallVisual } from './ballMesh.js';
@@ -807,7 +808,7 @@ export class LegoNightWorld {
     if (!silent) this.ballVisual.triggerGoalBurst(team, pos);
     // a Wisła goal (every goal in the friendly, only ours in Twierdza): CO2 cannons behind that goal
     // (not at 1979's old Reymonta: no cannons, no smoke behind the goals then)
-    if (!silent && !isParkVenue(this.stadium?.venue) && this.stadium?.venue !== 'reymonta1979') this.pyro.co2Jets(pos.x);
+    if (!silent && !isParkVenue(this.stadium?.venue) && this.stadium?.venue !== 'reymonta1979' && !reymontaYear(this.stadium?.venue)) this.pyro.co2Jets(pos.x);
     this.cameraController.triggerGoalFocus(pos);
     // ŻYWE LOŻE: the VIP boxes go up with a Wisła goal, sink with the rivals' (_syncSuites)
     if (silent) this._vip.rivalAt = this._vip.clock;
@@ -817,7 +818,7 @@ export class LegoNightWorld {
     // flash lands with the burst (lightShow.js PRZYGASZENIE); elsewhere the flash comes at once
     const flash = () => this.postfx?.pulse('goal');
     // (1979's old Reymonta: no coloured beams or strobe from the stands, only the lens flash)
-    if (this.lightShow && this.stadium?.venue !== 'reymonta1979' && !isParkVenue(this.stadium?.venue)) this.lightShow.goal(team, { night: this.dayLight?.day ? this.dayLight.lampK ?? 0 : 1, onBurst: flash });
+    if (this.lightShow && this.stadium?.venue !== 'reymonta1979' && !isParkVenue(this.stadium?.venue) && !reymontaYear(this.stadium?.venue)) this.lightShow.goal(team, { night: this.dayLight?.day ? this.dayLight.lampK ?? 0 : 1, onBurst: flash });
     else flash();
   }
 
@@ -1158,14 +1159,15 @@ export class LegoNightWorld {
   /**
    * 'stadium' | 'training' (OŚRODEK TRENINGOWY for the Trening mode: stadium.setVenue, trainingGround.js) |
    * 'reymonta1979' (the old stadium of Powroty na Reymonta: oldReymonta.js) |
-   * 'park1932' (the timber ground of the club's park, Powroty 1932: park1932.js)
+   * 'park1932' (the timber ground of the club's park, Powroty 1932: park1932.js) |
+   * 'reymonta1998' .. 'reymonta2004' (Reymonta of the 1999-2004 matches: reymonta1998.js)
    */
   setVenue(kind) {
     const venue = this.stadium?.setVenue?.(kind) || 'stadium';
     this.ballVisual?.setLeather?.(isParkVenue(venue));
     // the old ground's crowd: its flat fans are baked the first time it is shown (as the main crowd's in init)
-    const crowd = this.stadium?.oldCrowd;
-    if (venue === 'reymonta1979' && crowd?.flatFans && !crowd._flatBaked) {
+    const crowd = venue === 'reymonta1979' ? this.stadium?.oldCrowd : reymontaYear(venue) ? this.stadium?.r98Crowd : null;
+    if (crowd?.flatFans && !crowd._flatBaked) {
       crowd._flatBaked = true;
       try {
         crowd.bakeFlatFans(this.renderer);
@@ -1173,7 +1175,7 @@ export class LegoNightWorld {
         console.warn('[world] old stadium flat fans', err);
       }
     }
-    if ((this.stadium?.trainingGround || this.stadium?.oldGround || this.stadium?.parkGround) && this.dayLight?._attached) this.dayLight.refresh?.();
+    if ((this.stadium?.trainingGround || this.stadium?.oldGround || this.stadium?.parkGround || this.stadium?.r98Ground) && this.dayLight?._attached) this.dayLight.refresh?.();
     return venue;
   }
 

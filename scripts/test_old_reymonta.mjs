@@ -48,7 +48,7 @@ for (const shots of [COMEBACK_FILMS.malmo, MATCH_FILMS.malmo]) {
 
 // 1979: no CO2 smoke behind the goals; the stands' murmur a seamless loop (ambient.mp3 faded to silence every 20 s)
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
-assert.match(src('scene/world.js'), /venue !== 'reymonta1979'\) this\.pyro\.co2Jets/, 'no CO2 cannons on goals in 1979');
+assert.match(src('scene/world.js'), /venue !== 'reymonta1979'[^\n]*\) this\.pyro\.co2Jets/, 'no CO2 cannons on goals in 1979');
 assert.ok(existsSync(new URL('../public/assets/audio/murmur.mp3', import.meta.url)), 'murmur.mp3 (scripts/build_murmur_loop.mjs)');
 assert.match(src('game/audio.js'), /murmur \? this\.buffers\.get\('murmur'\)/, 'the 1979 crowd loops murmur.mp3');
 assert.ok(O.MAST_HEAD > 0 && O.MAST_LAMPS > 0, 'floodlight masts with a column of lamps');

@@ -15,6 +15,7 @@
 // come back on at part power, as they do on a gloomy afternoon.
 import * as THREE from 'three';
 import { isParkVenue } from '../game/retroEra.js';
+import { reymontaYear } from './reymonta1998.js';
 import { SECTOR_LAMP_UNIFORMS } from './sectorLamps.js';
 import { setKlocuchPlasticEnvDay, SHADOW_PROXY_MAT } from './klocuchFigure.js';
 
@@ -343,7 +344,7 @@ export class DayLight {
       l.intensity = N.spots[i] * lampK * (world.ultra ? 1.42 : 1);
     });
     // The cyan canopy and warm roof lights belong to the modern ground only.
-    const accentK = stadium.venue === 'reymonta1979' || isParkVenue(stadium.venue) ? 0 : D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
+    const accentK = stadium.venue === 'reymonta1979' || isParkVenue(stadium.venue) || reymontaYear(stadium.venue) ? 0 : D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
     (stadium.accentLights || []).forEach((l, i) => {
       l.intensity = N.accents[i] * accentK;
     });
@@ -369,6 +370,8 @@ export class DayLight {
     stadium.trainingGround?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
     stadium.oldGround?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
     stadium.oldGround?.setLamps(lampK);
+    stadium.r98Ground?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
+    stadium.r98Ground?.setLamps(lampK);
 
     // --- lamps: glass, beams (weather.js has just set them for the night), lamp-head glare, flares
     const glassK = Math.max(D ? T.LAMP_GLASS : 1, lampK);
