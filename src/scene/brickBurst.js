@@ -638,7 +638,7 @@ export class BrickBurst {
       if (!pos) return 0;
       const dx = evt.dir?.x || 0;
       const dz = evt.dir?.z || 0;
-      const snow = evt.surface === 'snow';
+      const snow = evt.surface === 'snow' || evt.surface === 'frost'; // (MROŹNA MURAWA: the hoarfrost flies off the hard turf)
       this._burst({
         x: pos.x + dx * 0.4,
         z: pos.z + dz * 0.4,

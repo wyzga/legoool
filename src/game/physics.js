@@ -9,7 +9,7 @@ import { PITCH, BALL_RADIUS, PLAYER_RADIUS, FEEL_TUNING } from './constants.js';
 import { teamAttackingEnd, teamDefendingEnd, forwardYaw } from './sides.js';
 import { WEATHER_RULES as WX } from './weatherRules.js'; // wet / snowy pitch multipliers
 import { diveHipY } from './gkSaves.js';
-import { WINTER_SURFACE, WINTER_TUNING, winterGrip } from './winterPitch.js'; // ZIMOWA MURAWA: ice patches
+import { WINTER_SURFACE, WINTER_TUNING, winterGrip, FROST_SURFACE, FROST_TUNING, frostBounce } from './winterPitch.js'; // ZIMOWA MURAWA: ice patches; MROŹNA MURAWA: frozen hard
 const GRIP = { friction: 1, coulomb: 1, skid: null };
 
 export const GRAVITY = -24.0;
@@ -489,6 +489,8 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
           // Tangential turf grip: dry grass slows slightly, wet rain skids faster, snow digs in
           let skidMult = ball.bouncy > 0 ? 0.985 : WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid; // (a bouncy ball keeps its pace)
           if (grip?.skid) skidMult += (WINTER_TUNING.ICE_SKID - skidMult) * grip.skid;
+          const frost = FROST_SURFACE.on && !(ball.bouncy > 0); // MROŹNA MURAWA (winterPitch.js): the frozen pitch
+          if (frost) skidMult = FROST_TUNING.SKID;
           const hPre = Math.hypot(ball.vel.x, ball.vel.z);
           const spinBite = ball.topSpin && hPre > 1.5 ? 1 + clamp(ball.topSpin * 0.022, -0.14, 0.14) : 1;
           ball.vel.x *= skidMult * spinBite;
@@ -500,6 +502,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
             ball.vel.x += (ball.vel.z / hPre) * kick;
             ball.vel.z += (-ox / hPre) * kick;
           }
+          if (frost) frostBounce(ball, impactVy); // (higher off the hard ground; a frozen bump now and then)
           ball.curve *= 0.45;
           ball.topSpin *= 0.4;
           ball.skim = false; // (a bounce: no longer skidding along the turf)
@@ -515,7 +518,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
         }
 
         if (ball.skim && (ball.ownerId || Math.hypot(ball.vel.x, ball.vel.z) < SKIM_MIN_SPEED)) ball.skim = false;
-        const groundFactor = Math.exp(-GROUND_FRICTION * WX.friction * (grip ? grip.friction : 1) * (ball.skim ? SKIM_FRICTION_K : 1) * subDt);
+        const groundFactor = Math.exp(-GROUND_FRICTION * WX.friction * (grip ? grip.friction : 1) * (FROST_SURFACE.on ? FROST_TUNING.FRICTION : 1) * (ball.skim ? SKIM_FRICTION_K : 1) * subDt);
         ball.vel.x *= groundFactor;
         ball.vel.z *= groundFactor;
 
@@ -523,7 +526,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
         if (ball.skim) {
           // (skidding: no constant drag)
         } else if (hSpeed > 0.001) {
-          const drop = Math.min(hSpeed, GROUND_COULOMB * WX.coulomb * (grip ? grip.coulomb : 1) * subDt);
+          const drop = Math.min(hSpeed, GROUND_COULOMB * WX.coulomb * (grip ? grip.coulomb : 1) * (FROST_SURFACE.on ? FROST_TUNING.COULOMB : 1) * subDt);
           const scale = (hSpeed - drop) / hSpeed;
           ball.vel.x *= scale;
           ball.vel.z *= scale;
@@ -882,7 +885,9 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
         const impactVy = -vy;
         const restit = ball.bouncy > 0 ? ball.bouncy : clamp(BOUNCE_RESTITUTION - Math.max(0, impactVy - 8) * 0.006, 0.45, 0.58);
         vy = impactVy * restit * WX.bounce;
-        const skidMult = ball.bouncy > 0 ? 0.985 : WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid; // (a bouncy ball keeps its pace)
+        const frost = FROST_SURFACE.on && !(ball.bouncy > 0); // (MROŹNA MURAWA: as the ball's own, without the bumps)
+        if (frost) vy = Math.min(vy * FROST_TUNING.BOUNCE, impactVy * FROST_TUNING.BOUNCE_MAX);
+        const skidMult = frost ? FROST_TUNING.SKID : ball.bouncy > 0 ? 0.985 : WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid; // (a bouncy ball keeps its pace)
         const hPre = Math.hypot(vx, vz);
         const spinBite = topSpin && hPre > 1.5 ? 1 + clamp(topSpin * 0.022, -0.14, 0.14) : 1;
         vx *= skidMult * spinBite;
@@ -900,7 +905,7 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
         vy = 0;
       }
       if (skim && Math.hypot(vx, vz) < SKIM_MIN_SPEED) skim = false;
-      const g = Math.exp(-GROUND_FRICTION * WX.friction * (skim ? SKIM_FRICTION_K : 1) * step);
+      const g = Math.exp(-GROUND_FRICTION * WX.friction * (FROST_SURFACE.on ? FROST_TUNING.FRICTION : 1) * (skim ? SKIM_FRICTION_K : 1) * step);
       vx *= g;
       vz *= g;
     }

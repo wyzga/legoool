@@ -11,7 +11,52 @@
 // (main.js setWinterPitch(winterLayout(seed)) at the match's start, cleared when it ends); the pitch shader
 // draws the same ellipses. OFFLINE ONLY (the comebacks): the online server never turns it on.
 // Emits { type: 'ball_snow', pos, dir, speed } (brickBurst.js puff, audio.js crunch, world.js pitch mark).
+//
+// MROŹNA MURAWA (Wisła – Biancocelesti Rzym, 5 March 2003, comebackMode.js 'lazio03'): no snow, no ice patches -
+// the whole pitch frozen hard (the tie had been put off a week for it): yellowed, frosted turf (weather.js
+// setFrozenPitch), the ball bouncing higher and keeping its pace off a bounce, rolling on further, now and then
+// kicked aside by a frozen bump as it lands; the men lose their footing on a clear night (slips.js). OFFLINE ONLY.
 import { PITCH, BALL_RADIUS } from './constants.js';
+
+// MROŹNA MURAWA: the frozen pitch's ball and boots (physics.js, slips.js; scripts/test_frozen_pitch.mjs)
+export const FROST_TUNING = Object.freeze({
+  BOUNCE: 1.2, // a bounce off the frozen ground this many times as high (the usual restitution: 0.45..0.58)...
+  BOUNCE_MAX: 0.68, // ...but never more than this share of the impact speed
+  SKID: 0.985, // horizontal speed kept through a bounce (the turf's usual 0.945: the hard ground does not grip)
+  FRICTION: 0.72, // share of the ground's rolling friction left (the ball runs on)...
+  COULOMB: 0.7, // ...and of its constant drag
+  KICK_CHANCE: 0.35, // a bounce now and then lands on a frozen bump...
+  KICK_MIN: 0.06, // ...and goes off at an angle of this...
+  KICK_MAX: 0.22, // ...to this much (radians) either way
+  KICK_SPEED: 4, // u/s: only a ball moving at least this fast
+  SLIP_CHANCE: 0.06, // per risky move (a clear night's pitch is otherwise never slippery; rain 0.05, snow 0.065)
+});
+
+/** The frozen pitch now (physics.js, slips.js). on: false everywhere but the frozen match. */
+export const FROST_SURFACE = { on: false };
+
+/** Turn the frozen pitch on or off (main.js, with the pitch's look: weather.js setFrozenPitch). */
+export function setFrozenSurface(on) {
+  FROST_SURFACE.on = Boolean(on);
+}
+
+/**
+ * A bounce off the frozen pitch (physics.js, after the turf's own): higher, keeping its pace, now and then kicked
+ * aside. ball: { vel }; impactVy: the speed it landed at; rnd: the random source (tests pass their own).
+ */
+export function frostBounce(ball, impactVy, rnd = Math.random) {
+  const F = FROST_TUNING;
+  ball.vel.y = Math.min(ball.vel.y * F.BOUNCE, impactVy * F.BOUNCE_MAX);
+  const h = Math.hypot(ball.vel.x, ball.vel.z);
+  if (h < F.KICK_SPEED || rnd() >= F.KICK_CHANCE) return 0;
+  const a = (F.KICK_MIN + rnd() * (F.KICK_MAX - F.KICK_MIN)) * (rnd() < 0.5 ? -1 : 1);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const x = ball.vel.x;
+  ball.vel.x = x * c - ball.vel.z * s;
+  ball.vel.z = x * s + ball.vel.z * c;
+  return a;
+}
 
 export const WINTER_TUNING = Object.freeze({
   // the ice

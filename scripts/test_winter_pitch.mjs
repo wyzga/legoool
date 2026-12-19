@@ -220,7 +220,7 @@ ok(src('game/slips.js').includes('WINTER_TUNING.ICE_SLIP_MULT'), 'slips.js: more
 ok(src('game/matchEngine.js').includes('stepWinterBall(this, dt)'), 'the engine steps the snow');
 ok(src('scene/brickBurst.js').includes("type === 'ball_snow'") && src('game/audio.js').includes("case 'ball_snow':") && src('scene/world.js').includes("evt?.type === 'ball_snow'"), 'the puff, the crunch, the mark');
 const main = src('main.js');
-ok(main.includes('setWinterPitch(sc.winter ? winterLayout(') && /endRetroMatch = \(\) => \{[\s\S]{0,200}setWinterPitch\(null\);\s*if \(!retroMatch/.test(main), 'main.js: on for the match, off whenever it ends');
+ok(main.includes('setWinterPitch(sc.winter ? winterLayout(') && /endRetroMatch = \(\) => \{[\s\S]{0,200}setWinterPitch\(null\);\s*(setFrozenPitch\(false\);\s*)?if \(!retroMatch/.test(main), 'main.js: on for the match, off whenever it ends');
 ok(main.includes('wislaRetroKit(p.isGK, sc.era, crest, sc.kit || null)'), 'main.js: the kit of the day');
 ok(main.includes('world.stadium?.oldGround?.setWinter?.(Boolean(layout))') && main.indexOf('setWinterPitch(sc.winter ? winterLayout(') > main.indexOf('if (sc.venue) world.setVenue?.(sc.venue);'), 'main.js: the old ground white inside the track too (after the venue is built)');
 const old = src('scene/oldReymonta.js');

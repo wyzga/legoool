@@ -14,6 +14,7 @@ import { oldClockCentre as clockAt } from '../scene/oldReymonta.js';
 import { PARK_FILM_1932, PARK_FILM_1936, ParkFilmStage1932 } from './parkFilm1932.js';
 import { TARCZA_FILM_1979, TarczaFilmStage1979 } from './tarczaFilm1979.js';
 import { SARAGOSSA_FILM_2000, SARAGOSSA_ET_2000, SaragossaFilmStage2000 } from './saragossaFilm2000.js';
+import { LAZIO_FILM_2003, LazioFilmStage2003 } from './lazioFilm2003.js';
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -194,11 +195,13 @@ export const MATCH_FILMS = Object.freeze({
   'saragossa:late': SARAGOSSA_FILM_2000,
   // ...and after its 4:1: extra time without a goal, the penalties decide it (main.js, lateStart's 'extra_time' cue)
   'saragossa:et': SARAGOSSA_ET_2000,
+  // 2003 on the frozen pitch: the lit ground, the frost, the giant flag over the east stand, the walkout (lazioFilm2003.js)
+  lazio03: LAZIO_FILM_2003,
 });
 
 // A film's own scene (its figures, the venue's state while it runs): new Stage({ world, config, roster, captain }),
 // then update(t, step) each frame, ctx() into the shots' ctx, dispose() at the end
-const MATCH_FILM_STAGES = Object.freeze({ pasy32: ParkFilmStage1932, blues36: ParkFilmStage1932, tarcza79: TarczaFilmStage1979, 'saragossa:late': SaragossaFilmStage2000, 'saragossa:et': SaragossaFilmStage2000 });
+const MATCH_FILM_STAGES = Object.freeze({ pasy32: ParkFilmStage1932, blues36: ParkFilmStage1932, tarcza79: TarczaFilmStage1979, 'saragossa:late': SaragossaFilmStage2000, 'saragossa:et': SaragossaFilmStage2000, lazio03: LazioFilmStage2003 });
 
 export class ComebackMatchFilm {
   /** engine: MatchEngine; hud: comebackHud (its film layer and captions); roster: the referee's face. */

@@ -359,6 +359,22 @@ export const WISLA_2000_SCORERS = Object.freeze([
   P00('moskal', 'Obrońcy', 7, 'Kazimierz', 'Moskal', { hairStyle: 'short_side_slick', hairHex: '#3a2618', browHex: '#2e1d12' }, { pac: 72, sho: 70, pas: 80, def: 80, gk: 60 }),
 ]);
 
+// Wisła 2003 (Biancocelesti Rzym = Lazio, UEFA Cup 4th round, 2nd leg, 5 March 2003, 18:00, 1:2; 3:3 in Rome): the
+// men of that frozen night by their own names (the same eleven as in Rome, laziostories.com), six of them in the
+// engine's slots: Angelo Hugues in goal, Baszczyński and Głowacki at the back, Kamil Kosowski on the left, Maciej
+// Żurawski and Marcin Kuźba up front (Kuźba's 1:0 in the 4th minute, through from Kalu Uche). The shirt numbers are
+// the game's own (not from a protocol). main.js gives them the kit of 2000 (clubs.js wislaRetroKit(gk, 2000)).
+const P03 = (slug, pos, num, first, last, look, stats) =>
+  Object.freeze({ ...P00(slug, pos, num, first, last, look, stats), idx: 3000 + Number(num), slug: `w03-${slug}`, texKey: `w03_${slug}` });
+export const WISLA_2003 = Object.freeze([
+  P03('hugues', 'Bramkarze', 1, 'Angelo', 'Hugues', { hairStyle: 'receding_short_buzz', hairHex: '#2a1d15', browHex: '#22170f' }, { pac: 60, sho: 48, pas: 64, def: 62, gk: 85 }),
+  P03('baszczynski', 'Obrońcy', 4, 'Marcin', 'Baszczyński', { hairStyle: 'short_side_slick', hairHex: '#2a1b12', browHex: '#21150e' }, { pac: 80, sho: 66, pas: 76, def: 83, gk: 60 }),
+  P03('glowacki', 'Obrońcy', 6, 'Arkadiusz', 'Głowacki', { hairStyle: 'short_textured_crop', hairHex: '#4b3524', browHex: '#3a2819' }, { pac: 75, sho: 62, pas: 70, def: 87, gk: 60 }),
+  P03('kosowski', 'Pomocnicy', 10, 'Kamil', 'Kosowski', { hairStyle: 'short_crop', hairHex: '#b08a55', browHex: '#8a6a40' }, { pac: 88, sho: 76, pas: 85, def: 58, gk: 60 }),
+  P03('zurawski', 'Napastnicy', 9, 'Maciej', 'Żurawski', { hairStyle: 'short_crop', hairHex: '#241710', browHex: '#1b110b' }, { pac: 89, sho: 88, pas: 79, def: 52, gk: 60 }),
+  P03('kuzba', 'Napastnicy', 11, 'Marcin', 'Kuźba', { hairStyle: 'short_quiff', hairHex: '#2c1b12', browHex: '#21150e' }, { pac: 83, sho: 89, pas: 72, def: 50, gk: 60 }),
+]);
+
 /**
  * fkSide: +1 = the touchline further from the camera (top of the screen), −1 = nearer (bottom). Box spots
  * are given as depth d (metres out from their goal line) and n (metres across, + = the free kick's side).
@@ -680,6 +696,36 @@ const SCENARIOS = [
     difficulty: 'normal',
     weather: 'clear',
     daytime: 'day', // a sunny September afternoon
+  }),
+  // 2003, MROŹNA MURAWA: no action to win, only the match itself - Wisła – Lazio ("Biancocelesti Rzym", the names made
+  // up), UEFA Cup 4th round (the last 16), 2nd leg, Wednesday 5 March 2003, 18:00, under the floodlights of the
+  // Reymonta of 2003 (reymonta1998.js) on a pitch frozen hard (the tie had been put off from 27 February for it:
+  // game/winterPitch.js FROST_SURFACE, weather.js setFrozenPitch). 3:3 in Rome, so any draw but 3:3 and up was
+  // enough (away goals); that night 1:2 (Kuźba 4', then 1:1 at half time, 1:2 in the 55th minute) and Wisła went
+  // out. The whole match counts both legs (main.js: shootout + firstLeg). Open from the start. The film before it
+  // (lazioFilm2003.js): the frozen pitch, the giant WISŁA flag over the whole east stand, the walkout.
+  Object.freeze({
+    id: 'lazio03',
+    kind: 'match',
+    clubId: 'lazio03', // "Biancocelesti Rzym" (clubs.js HISTORIC_DATA: the names made up)
+    date: '2003-03-05',
+    dateLabel: '05.03.2003',
+    season: '2002/2003',
+    competition: 'uefa',
+    kickoff: '18:00',
+    result: Object.freeze({ red: 1, blue: 2 }), // how it ended that night (1:1 at half time)
+    firstLeg: Object.freeze({ red: 3, blue: 3 }), // (Wisła's score first: 3:3 in Rome)
+    minute: '0',
+    score: Object.freeze({ red: 0, blue: 0 }),
+    hero: 'w03-kuzba',
+    squad: Object.freeze(WISLA_2003.map((p) => p.slug)),
+    redSquad: WISLA_2003,
+    frozen: true, // MROŹNA MURAWA (winterPitch.js FROST_SURFACE; main.js sets it up from `frozen`)
+    era: 2000, // the rules of the day and Wisła's kit of the time (clubs.js wislaRetroKit), today's broadcast picture
+    venue: 'reymonta2003', // (the floodlights stand from 2001)
+    difficulty: 'normal',
+    weather: 'clear', // a freezing clear night
+    daytime: 'night',
   }),
 ];
 

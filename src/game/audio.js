@@ -2114,7 +2114,8 @@ export class MatchAudio {
 
   /**
    * POŚLIZG (game/slips.js): the boots skid away (a wet hiss in the rain, a dry crunch on snow), then he lands
-   * on his backside (a soft thud, with a splash in the rain). Web Audio only.
+   * on his backside (a soft thud, with a splash in the rain). The frozen pitch (MROŹNA MURAWA): the snow's crunch.
+   * Web Audio only.
    */
   playSlip(surface = 'rain') {
     const ctx = this._synthCtx();
@@ -2122,7 +2123,7 @@ export class MatchAudio {
     try {
       const k = KICK_VOL;
       const t0 = ctx.currentTime + 0.006;
-      if (surface === 'snow') {
+      if (surface === 'snow' || surface === 'frost') {
         this._noiseBurst(ctx, t0, 0.26, 0.2 * k, 2600, 900, 0.7, 0.01);
         this._noiseBurst(ctx, t0 + 0.3, 0.12, 0.16 * k, 1400, 600, 0.8, 0.004);
       } else {

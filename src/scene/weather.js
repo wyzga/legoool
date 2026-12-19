@@ -327,6 +327,8 @@ uniform float uWxSnow;
 uniform vec2 uWxSize;
 // ZIMOWA MURAWA (game/winterPitch.js): the whole pitch under snow, patches of ice (x, z, rx, rz) turned by a
 uniform float uWxFull;
+// MROŹNA MURAWA (game/winterPitch.js FROST_SURFACE): the turf frozen dead, 0..1
+uniform float uWxFrost;
 uniform vec4 uWxIce[${WINTER_TUNING.ICE_MAX}];
 uniform float uWxIceA[${WINTER_TUNING.ICE_MAX}];
 float wxIceK = 0.0;
@@ -360,6 +362,21 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
     float wxPud = smoothstep(0.52, 0.8, wxNoise(wxP * 0.16) * 0.7 + wxNoise(wxP * 0.55) * 0.3);
     diffuseColor.rgb *= mix(1.0, 0.86 - 0.06 * wxPud, uWxWet);
     wxPudG = wxPud;
+  }
+  if (uWxFrost > 0.001) {
+    // MROŹNA MURAWA: the grass frozen dead under the floodlights - straw and dun in big uneven patches (the mowing
+    // stripes still read in it), a bloom of hoarfrost here and there, the white lines left as they are
+    float wxFn = wxNoise(wxP * 0.19) * 0.58 + wxNoise(wxP * 0.83) * 0.29 + wxNoise(wxP * 3.4) * 0.13;
+    vec3 wxDead = mix(vec3(0.38, 0.3, 0.13), vec3(0.6, 0.49, 0.24), smoothstep(0.25, 0.8, wxFn));
+    float wxLum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+    vec3 wxFc = wxDead * clamp(0.62 + wxLum * 1.35, 0.78, 1.2);
+    float wxRime = smoothstep(0.58, 0.86, wxNoise(wxP * 0.31 + 3.1) * 0.7 + wxNoise(wxP * 2.1) * 0.3);
+    wxFc = mix(wxFc, vec3(0.72, 0.72, 0.68), wxRime * 0.3);
+    float wxFk = uWxFrost;
+    #ifdef BP_LINES
+    wxFk *= 1.0 - bpLineK;
+    #endif
+    diffuseColor.rgb = mix(diffuseColor.rgb, wxFc, wxFk);
   }
   if (uWxMarkK > 0.0) {
     // a dry pitch barely shows the wear and takes a lighter scuff (which pitchMarks.js fades out again
@@ -604,6 +621,7 @@ export class WeatherFx {
       uWxUltra: { value: 0 },
       uWxLampPower: { value: 0 },
       uWxFull: { value: 0 },
+      uWxFrost: { value: 0 }, // MROŹNA MURAWA: setFrozenPitch
       uWxIce: { value: Array.from({ length: WINTER_TUNING.ICE_MAX }, () => new THREE.Vector4(0, 0, 0, 0)) },
       uWxIceA: { value: new Array(WINTER_TUNING.ICE_MAX).fill(0) },
     };
@@ -715,7 +733,7 @@ export class WeatherFx {
 #include <opaque_fragment>`);
       };
       const prevKey = pm.customProgramCacheKey?.bind(pm);
-      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx7`;
+      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx8`;
       pm.needsUpdate = true;
     }
 
@@ -756,6 +774,15 @@ export class WeatherFx {
     else if (this.to !== 'snow') this.snowCover = 0;
     this._applySnow();
     this._apply();
+  }
+
+  /**
+   * MROŹNA MURAWA (game/winterPitch.js FROST_SURFACE): the whole pitch frozen dead from the first minute (Wisła –
+   * Biancocelesti Rzym, March 2003), yellowed, frosted in patches, the lines white. false: the pitch as ever.
+   */
+  setFrozenPitch(on) {
+    this.frozen = Boolean(on);
+    this.pitchU.uWxFrost.value = this.frozen ? 1 : 0;
   }
 
   /** 'clear' | 'rain' | 'snow' | 'mist': straight into a steady weather (kickoff, leaving a match). */

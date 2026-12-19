@@ -65,6 +65,20 @@ export function comebackInfo(id) {
       result: `${sc.result.red}:${sc.result.blue}`,
     };
   }
+  if (sc.id === 'lazio03') {
+    // 2003 on the frozen pitch: no action - the fixture itself (the kick-off time where the others have the minute)
+    return {
+      ...base,
+      minute: sc.kickoff,
+      side: t('Cały mecz na zamarzniętym boisku'),
+      desc: t('Puchar UEFA, 1/8 finału, rewanż. W Rzymie było 3:3, więc Wiśle wystarczy remis 0:0, 1:1 albo 2:2. Mecz przełożono o tydzień, bo murawa zamarzła, i dalej jest twarda jak beton: piłka skacze wyżej, dalej się toczy i potrafi odbić się w bok od zmarzliny, a piłkarze łatwiej się poślizgują. Przed meczem kibice rozwijają sektorówkę na całą trybunę.'),
+      heroName: t('Kuźba, Żurawski, Kosowski'),
+      title: t('Mróz i Biancocelesti'),
+      tag: t('Puchar UEFA 2003'),
+      place: t('Reymonta, noc, mróz'),
+      result: `${sc.result.red}:${sc.result.blue}`,
+    };
+  }
   if (sc.id === 'tarcza79') {
     // 1979 on the snow: no action - the fixture itself (the kick-off time where the others have the minute)
     return {

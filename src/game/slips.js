@@ -12,7 +12,7 @@
 // move", counted once per RISK_REARM_SEC, and each risky move slips with the weather's chance.
 // Emits { type: 'slip', ... } (world.js splash / snow spray, audio.js, brickBurst.js pop).
 import { WEATHER_RULES } from './weatherRules.js';
-import { WINTER_SURFACE, WINTER_TUNING, iceAt } from './winterPitch.js'; // ZIMOWA MURAWA: ice
+import { WINTER_SURFACE, WINTER_TUNING, iceAt, FROST_SURFACE, FROST_TUNING } from './winterPitch.js'; // ZIMOWA MURAWA: ice; MROŹNA MURAWA
 
 export const SLIP_TUNING = Object.freeze({
   CHANCE: Object.freeze({ rain: 0.05, snow: 0.065 }), // per risky move (scripts/sim_slips.mjs: ~4 in a match of 2 x 2 min, cuts ~2, bursts ~1)
@@ -74,7 +74,8 @@ function eligible(engine, p) {
 export function stepSlips(engine, dt) {
   if (!engine.slipsEnabled || dt <= 0) return;
   const mh = engine.mayhem ? MAYHEM_SLIP : null;
-  const surface = slipSurface() || (mh ? 'rain' : null);
+  // (MROŹNA MURAWA, winterPitch.js: the frozen pitch is slippery whatever the sky)
+  const surface = slipSurface() || (mh ? 'rain' : FROST_SURFACE.on ? 'frost' : null);
   const live = engine.phase === 'playing' && !engine.setPiece && !engine.setPieceLive && !engine.windDown;
   const a = 1 - Math.exp(-dt / S.SMOOTH_SEC);
   const cosTurn = Math.cos((S.TURN_DEG * Math.PI) / 180);
@@ -103,7 +104,7 @@ export function stepSlips(engine, dt) {
     if (!turned && !stopped && !burst) continue;
     p._slipArm = S.RISK_REARM_SEC;
     if (p._slipCd > 0 || engine._slipGap > 0) continue;
-    let chance = mh ? mh.CHANCE : S.CHANCE[surface] || 0;
+    let chance = mh ? mh.CHANCE : surface === 'frost' ? FROST_TUNING.SLIP_CHANCE : S.CHANCE[surface] || 0;
     if (engine.isControlledId?.(p.id)) chance *= (mh || S).CONTROLLED_MULT;
     if (!turned && !stopped) chance *= (mh || S).BURST_MULT;
     if (WINTER_SURFACE.on) chance = Math.min(1, chance * (1 + (WINTER_TUNING.ICE_SLIP_MULT - 1) * iceAt(p.pos.x, p.pos.z))); // (on ice: far more often)

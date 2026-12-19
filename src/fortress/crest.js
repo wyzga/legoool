@@ -171,6 +171,11 @@ const MOTIFS = {
     <path d="M44,76 C44,86 48,94 50,98 C52,94 56,86 56,76 Z" fill="${c}" stroke="${k}" stroke-width="2"/>
     <ellipse cx="50" cy="70" rx="5" ry="3" fill="${k}" opacity="0.6"/>`,
   star: (c, k) => `<polygon points="${starPts(50, 52, 36)}" fill="${c}" stroke="${k}" stroke-width="2.4" stroke-linejoin="round"/>`,
+  // an eagle with its wings spread (Biancocelesti Rzym, 2003)
+  eagle: (c, k) => `
+    <path d="M50,30 C44,30 41,36 43,42 C34,36 22,26 8,24 C14,32 18,36 26,40 C18,40 14,42 10,46 C20,48 28,48 36,50 C30,54 28,58 26,62 C34,60 40,58 44,56 L42,74 L36,86 L46,80 L50,88 L54,80 L64,86 L58,74 L56,56 C60,58 66,60 74,62 C72,58 70,54 64,50 C72,48 80,48 90,46 C86,42 82,40 74,40 C82,36 86,32 92,24 C78,26 66,36 57,42 C59,36 56,30 50,30 Z" fill="${c}" stroke="${k}" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M50,30 C54,24 60,24 62,28 L55,32 Z" fill="${c}" stroke="${k}" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="52" cy="33" r="1.8" fill="${k}"/>`,
 };
 
 // Blues Londyn, 1936. The lettering and buckle belong to the rim itself.

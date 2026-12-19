@@ -304,6 +304,21 @@ const HISTORIC_DATA = [
       ['Álvaro', 'Monreal', 'l', 8], ['Diego', 'Ferrández', 'w', 10], ['Raúl', 'Cardiel', 'l', 9],
     ],
   },
+  // POWROTY NA REYMONTA 2003 (game/comebackMode.js 'lazio03'): the UEFA Cup visitors of the frozen night of 5 March
+  // 2003 as "Biancocelesti Rzym", the names made up; in the dark navy they wore that night (the TV pictures: navy
+  // shirts, shorts and socks), sky blue trim, an invented sponsor. keepKit: navy beside Wisła's red.
+  {
+    id: 'lazio03', name: 'Biancocelesti Rzym', code: 'BIA', board: 'BIANCOCELESTI', bulb: 'RZYM', short: 'Biancocelesti', strength: 5, keepKit: true,
+    ui: { color: '#5aa7dc', ink: '#e3f3ff' },
+    crest: { shape: 'heater', field: 'plain', colors: ['#8FC6EC'], motif: 'eagle', motifColor: '#FFFFFF', detail: '#1B2645', rim: '#1B2645' },
+    home: { jersey: '#1B2440', trim: '#8FC6EC', ink: '#FFFFFF', shorts: '#1B2440', shortsInk: '#8FC6EC', socks: '#1B2440', sockStripe: '#8FC6EC', boot: '#15171C', bootAccent: '#8FC6EC', collar: 'vneck', sponsor: 'TEVERE', sponsorInk: '#FFFFFF' },
+    away: { jersey: '#8FC6EC', trim: '#FFFFFF', ink: '#1B2440', shorts: '#FFFFFF', socks: '#FFFFFF', sockStripe: '#8FC6EC', collar: 'vneck', sponsor: 'TEVERE', sponsorInk: '#1B2440' },
+    gk: { jersey: '#E2A21E', trim: '#15171C', ink: '#15171C', shorts: '#15171C', socks: '#15171C', sockStripe: '#E2A21E', glove: '#E8E6DF', boot: '#15171C', collar: 'polo', sponsorInk: '#15171C' },
+    squad: [
+      ['Marco', 'Morandi', 'l', 1], ['Paolo', 'Castellani', 'l', 3], ['Rui', 'Valadares', 'l', 5],
+      ['Diego', 'Echeverri', 'l', 14], ['Stefano', 'Ferrucci', 'l', 10], ['Fabio', 'Ricciardi', 'l', 9],
+    ],
+  },
 ];
 
 /**

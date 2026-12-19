@@ -102,7 +102,7 @@ import { TrainingTargets } from './scene/trainingTargets.js';
 import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, hasLateStart, hasPenaltyStart, isMatchOnly, wholeMatchOpen, otherComebackScenario, readComebackProgress, readMatchLevel, COMEBACK_WIN_IDS } from './game/comebackMode.js';
 import { PenaltyStart } from './game/penaltyStart.js';
 import { LateStart } from './game/lateStart.js';
-import { setWinterSurface, winterLayout } from './game/winterPitch.js';
+import { setWinterSurface, winterLayout, setFrozenSurface } from './game/winterPitch.js';
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
 import { ComebackChainCam } from './game/comebackChainCam.js';
@@ -1115,6 +1115,7 @@ async function bootstrap() {
         halfDurationSec: config.halfDurationSec,
         goldenGoal: Boolean(config.goldenGoal),
         shootout: Boolean(config.shootout),
+        firstLeg: config.firstLeg || null, // a second leg (Powroty: Saragossa 2000, Biancocelesti 2003): both legs decide
         retro: config.retro,
         halftimeSubs: !config.mayhem && !config.retro && !config.blind, // ZMIANY W PRZERWIE: the line-up board before the 2nd half (1979: no bench)
         captains: config.captains || null, // OPASKA KAPITANA: the draft's C (captain.js)
@@ -1773,6 +1774,7 @@ async function bootstrap() {
       if (sc.venue) world.setVenue?.(sc.venue);
       world.stadium?.setBulbMinute?.(sc.venue === 'reymonta1979' ? Number.parseInt(sc.minute, 10) : null);
       setWinterPitch(sc.winter ? winterLayout((Math.random() * 0x7fffffff) | 0) : null); // ZIMOWA MURAWA (1979 on the snow)
+      setFrozenPitch(Boolean(sc.frozen)); // MROŹNA MURAWA (2003, Biancocelesti)
       return club;
     };
 
@@ -1781,6 +1783,12 @@ async function bootstrap() {
       setWinterSurface(layout);
       world.weather?.setWinterPitch?.(layout);
       world.stadium?.oldGround?.setWinter?.(Boolean(layout)); // (the old Reymonta: the grass inside the track too)
+    };
+    // MROŹNA MURAWA (game/winterPitch.js FROST_SURFACE): the frozen pitch's ball and boots, its look with it
+    const setFrozenPitch = (on) => {
+      setFrozenSurface(on);
+      world.weather?.setFrozenPitch?.(on);
+      world.stadium?.r98Ground?.setFrozen?.(on); // (the Reymonta of ~2000: the grass round the pitch too)
     };
 
     const resetComebackFx = () => {
@@ -1873,6 +1881,7 @@ async function bootstrap() {
       lateStart = null;
       matchHud?.setClockText?.(null);
       setWinterPitch(null);
+      setFrozenPitch(false);
       if (!retroMatch && !comebackMatch) return;
       comebackMatch = null;
       if (retroMatch) {
@@ -1967,7 +1976,9 @@ async function bootstrap() {
       // the trees, the fence, the walkout, Wisła's faces: parkFilm1932.js) (comebackFilm.js MATCH_FILMS)
       if (comebackMatchFilm?.play(sc, config)) return;
       const name = club?.short || club?.name || '';
-      const toast = sc.id === 'tarcza79'
+      const toast = sc.id === 'lazio03'
+        ? t('5 marca 2003, Puchar UEFA: Wisła – Biancocelesti na zamarzniętym boisku. W Rzymie 3:3, wtedy 1:2')
+        : sc.id === 'tarcza79'
         ? t('14 stycznia 1979, Herbowa Tarcza Krakowa: Wisła – Pasy na śniegu. Wtedy było 5:0')
         : sc.id === 'saragossa'
         ? t('Puchar UEFA 2000 · W Saragossie 1:4 · Wtedy 4:1 i karne 4:3')

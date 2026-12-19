@@ -1767,6 +1767,26 @@ export class Reymonta1998 {
     for (const c of this.beams || []) c.visible = k > 0.02;
   }
 
+  /**
+   * MROŹNA MURAWA (March 2003, game/winterPitch.js): the grass round the pitch frozen dead too, straw and dun in the
+   * same mown stripes (the pitch itself: weather.js setFrozenPitch). Built on the first use.
+   */
+  setFrozen(on) {
+    if (on && !this.frozenMesh) {
+      const b = new LegoBuilder();
+      const X = 52;
+      const stripe = 3;
+      for (let x = -X; x < X; x += stripe) {
+        const c = Math.round((x + X) / stripe) % 2 ? 0x9b8a52 : 0x8b7a47;
+        b.box(x + stripe / 2, 0, stripe, 2 * (R.FRONT - 1.7), GY - 0.066, 0.042, c, { top: 'stud', sides: false });
+      }
+      this.frozenMesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side]);
+      this.frozenMesh.name = 'Reymonta1998Frozen';
+      this.group.add(this.frozenMesh);
+    }
+    if (this.frozenMesh) this.frozenMesh.visible = Boolean(on);
+  }
+
   dispose() {
     this.group.parent?.remove(this.group);
     this.group.traverse((o) => o.geometry?.dispose());
