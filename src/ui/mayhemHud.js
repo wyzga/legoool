@@ -34,7 +34,7 @@ export class MayhemHud {
         </div>
       </div>`;
     layer.innerHTML = `${side('red')}${side('blue')}
-      <div class="mh-ready" data-mh="ready" role="status" aria-live="polite">${STAR}<span>${t('Super strzał gotowy: strzelaj!')}</span></div>
+      <div class="mh-ready" data-mh="ready" role="status" aria-live="polite">${STAR}<span data-mh="ready-text">${t('Super strzał gotowy: strzelaj!')}</span></div>
       <div class="mh-multi" data-mh="multi" role="status">
         <span class="mh-multi-ico">${BALLS}</span>
         <b>${t('Dwie piłki!')}</b>
@@ -70,7 +70,7 @@ export class MayhemHud {
     apply(value);
   }
 
-  /** Per frame. myTeam: the human side (its "ready" line). */
+  /** Per frame. myTeam: the human side (its "ready" line); null: two players (ROZWAŁKA WE DWÓCH), either side's, named. */
   update(state, myTeam = 'red') {
     const m = state?.mayhem;
     const live = Boolean(m) && state.phase !== 'idle' && state.phase !== 'fulltime';
@@ -114,7 +114,14 @@ export class MayhemHud {
         if (v > 0) this.el[`${team}-clone`].textContent = `${t('Klon')} ${v}`;
       });
     }
-    this._set('ready', live && state.phase === 'playing' && m.meter[myTeam] >= 1, (on) => this.el.ready.classList.toggle('is-on', on));
+    const readyOf = (team) => live && state.phase === 'playing' && m.meter[team] >= 1;
+    const readyKey = myTeam ? (readyOf(myTeam) ? 'me' : '') : `${readyOf('red') ? 'r' : ''}${readyOf('blue') ? 'b' : ''}`;
+    this._set('ready-who', readyKey, (k) => {
+      if (this.el['ready-text']) {
+        this.el['ready-text'].textContent = k === 'r' ? t('Czerwoni: super strzał gotowy!') : k === 'b' ? t('Niebiescy: super strzał gotowy!') : k === 'rb' ? t('Obie drużyny: super strzał gotowy!') : t('Super strzał gotowy: strzelaj!');
+      }
+    });
+    this._set('ready', Boolean(readyKey), (on) => this.el.ready.classList.toggle('is-on', on));
     // DWIE PIŁKI: the seconds the second ball has left, and its bar burning down
     const xb = live ? m.extraBall : null;
     this._set('multi', Boolean(xb), (on) => {

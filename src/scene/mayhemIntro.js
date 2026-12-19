@@ -268,6 +268,7 @@ export class MayhemIntro {
     this._darkOn = false;
     this.engine.userControlLock = false;
     this.engine.input?.consumeActions?.();
+    if (this.engine.localVersus) this.engine.inputs?.blue?.consumeActions?.(); // (ROZWAŁKA WE DWÓCH: blue's skip too)
     document.body.classList.remove('smok-cine', 'mi-cine');
     this._pop(this.el.title, false);
     this._pop(this.el.sub, false);

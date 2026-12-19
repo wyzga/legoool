@@ -409,6 +409,12 @@ export default {
 
   // --- MECZ WE DWÓCH (ui/draftScreen.js players toggle, ui/sideSelect.js WYBÓR STRON, main.js)
   'Mecz we dwóch: pad na pad albo telefon na telefon (kliknij: mecz we czworo)': 'Two-player match: controller v controller or phone v phone (click: four-player match)',
+  'Rozwałka we dwóch: pad na pad albo telefon na telefon (kliknij: gra z komputerem)': 'Two-player Mayhem: controller v controller or phone v phone (click: play the computer)',
+  'Gra z komputerem (kliknij: rozwałka we dwóch)': 'Against the computer (click: two-player Mayhem)',
+  'Rozwałka we dwóch': 'Two-player Mayhem',
+  'Czerwoni: super strzał gotowy!': 'Reds: super shot ready!',
+  'Niebiescy: super strzał gotowy!': 'Blues: super shot ready!',
+  'Obie drużyny: super strzał gotowy!': 'Both teams: super shot ready!',
   'Mecz we czworo: 2 na 2, dwóch graczy w każdej drużynie (kliknij: gra z komputerem)': 'Four-player match: 2 v 2, two players in each team (click: play the computer)',
   '4 graczy': '4 players',
   'Gracze': 'Players',

@@ -64,6 +64,8 @@ const TEAM_ROLE = {
 
 /** 1 -> 2 -> 4 -> 1 players (Wiślacki mecz). */
 const nextPlayers = (n) => (n === 1 ? 2 : n === 2 ? 4 : 1);
+/** ROZWAŁKA: 1 (against the computer) or 2 (ROZWAŁKA WE DWÓCH: pad na pad, phone na phone). */
+const MAYHEM_MAX_PLAYERS = 2;
 
 export class DraftScreen {
   constructor(containerEl, { roster = [], gkManifest = null, pickAutoSquads, onStartMatch, onToggleMute, onOpenFortress = null, onFortressBack = null, onBackToMenu = null, muted = false }) {
@@ -501,9 +503,20 @@ export class DraftScreen {
       weatherChoice: this.weatherChoice,
       daytime: this.daytime,
       shootout: this.drawRule === 'pens',
-      players: this.isFortress || this.mayhem ? 1 : this.players,
+      players: this._playersNow(),
       captains: this.getCaptains(),
     });
+  }
+
+  /** The humans for this screen: Twierdza 1, Rozwałka 1 or 2, Wiślacki mecz 1, 2 or 4 (one choice kept for both). */
+  _playersNow() {
+    if (this.isFortress) return 1;
+    return this.mayhem ? Math.min(MAYHEM_MAX_PLAYERS, this.players) : this.players;
+  }
+
+  /** The players button / Back: the next count (Rozwałka: 1 <-> 2). */
+  _cyclePlayers() {
+    this.players = this.mayhem ? (this._playersNow() > 1 ? 1 : 2) : nextPlayers(this.players);
   }
 
   /** OPASKA KAPITANA: the slot (1..5) with the armband in a team's six (captain.js picks when none is chosen). */
@@ -565,7 +578,7 @@ export class DraftScreen {
     if (this.isFortress && (nav.lb || nav.rb)) return;
 
     if (nav.select && !this.isFortress) {
-      this.players = nextPlayers(this.players); // Back / Share: 1, 2 or 4 players
+      this._cyclePlayers(); // Back / Share: 1, 2 or 4 players (Rozwałka: 1 or 2)
       this.render();
       return;
     }
@@ -681,7 +694,7 @@ export class DraftScreen {
     }
 
     if (action === 'set-players') {
-      this.players = nextPlayers(this.players);
+      this._cyclePlayers();
       this.render();
       return;
     }
@@ -880,7 +893,7 @@ export class DraftScreen {
       : null;
     const teamName = this.isFortress ? TEAM_NAMES[team].short || TEAM_NAMES[team].full : TEAM_NAMES[team].full;
     const visitors = this.isFortress && team === 'blue';
-    const roleLabel = this.isFortress ? (visitors ? t('Goście') : t('Ty')) : this.players > 1 ? (this.players > 2 ? t('Gracze') : t('Gracz')) : TEAM_ROLE[team];
+    const roleLabel = this.isFortress ? (visitors ? t('Goście') : t('Ty')) : this._playersNow() > 1 ? (this._playersNow() > 2 ? t('Gracze') : t('Gracz')) : TEAM_ROLE[team];
 
     const capSlot = this._captainSlot(team);
     const slotsHtml = (this.mayhem ? MAYHEM_ROLES : SLOT_ROLES).map((role) => {
@@ -1124,14 +1137,18 @@ export class DraftScreen {
     const halfHtml = segButtons(HALF_DURATIONS, 'set-half', (h) => this.halfDurationSec === h.sec, (h) => h.sec);
     // a level friendly: penalty shootout or a draw (one toggle in the footer, beside the start button)
     const pensOn = this.drawRule === 'pens';
-    const two = !this.isFortress && !this.mayhem && this.players > 1;
-    const four = two && this.players > 2;
-    const playersTitle = four
-      ? t('Mecz we czworo: 2 na 2, dwóch graczy w każdej drużynie (kliknij: gra z komputerem)')
-      : two
-        ? t('Mecz we dwóch: pad na pad albo telefon na telefon (kliknij: mecz we czworo)')
-        : t('Gra z komputerem (kliknij: mecz we dwóch)');
-    const playersHtml = this.isFortress || this.mayhem
+    const two = this._playersNow() > 1;
+    const four = two && this._playersNow() > 2;
+    const playersTitle = this.mayhem
+      ? two
+        ? t('Rozwałka we dwóch: pad na pad albo telefon na telefon (kliknij: gra z komputerem)')
+        : t('Gra z komputerem (kliknij: rozwałka we dwóch)')
+      : four
+        ? t('Mecz we czworo: 2 na 2, dwóch graczy w każdej drużynie (kliknij: gra z komputerem)')
+        : two
+          ? t('Mecz we dwóch: pad na pad albo telefon na telefon (kliknij: mecz we czworo)')
+          : t('Gra z komputerem (kliknij: mecz we dwóch)');
+    const playersHtml = this.isFortress
       ? ''
       : `<button type="button" class="fortress-entry-btn draft-players-btn ${two ? 'is-two' : ''}" data-action="set-players" aria-pressed="${two}" title="${playersTitle}">${icon('pad')}<span>${four ? t('4 graczy') : two ? t('2 graczy') : t('1 gracz')}</span><span class="pad-only">${this._pad('back')}</span></button>`;
     const drawHtml = this.isFortress || this.mayhem

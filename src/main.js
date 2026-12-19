@@ -1316,7 +1316,8 @@ async function bootstrap() {
       else mayhemMusic?.stop(state?.phase === 'fulltime' ? 2.5 : 1.2);
     };
 
-    // picked = the Rozwałka draft's config (its four a side + level, DraftScreen.setMayhemMode); none = auto squads
+    // picked = the Rozwałka draft's config (its four a side + level, DraftScreen.setMayhemMode); none = auto squads.
+    // picked.versus (WYBÓR STRON's { red, blue } pads): ROZWAŁKA WE DWÓCH, both sides human, the level symmetric
     const startMayhem = (picked = null) => {
       const squads = picked?.redSquad && picked?.blueSquad ? { red: picked.redSquad, blue: picked.blueSquad } : pickAutoSquads(roster);
       const settings = draftScreen?.getSettings?.() || {};
@@ -1326,13 +1327,13 @@ async function bootstrap() {
         redSquad: squads.red,
         blueSquad: squads.blue,
         captains: picked?.captains || null,
-        difficulty: picked?.difficulty || settings.difficulty || 'normal',
+        difficulty: picked?.versus ? VERSUS_DIFFICULTY : picked?.difficulty || settings.difficulty || 'normal',
         halfDurationSec: 120,
         goldenGoal: true,
         shootout: false,
         weather: 'rain', // always a drizzly night under dimmed floodlights (setMayhem, scene/mayhemFx.js)
         daytime: 'night',
-        versus: null,
+        versus: picked?.versus || null,
       };
       lastMatchConfig = config;
       fortressRecorded = false;
@@ -1386,14 +1387,19 @@ async function bootstrap() {
       clone: t('Rywale mają klona! Grają w pięciu'),
       moon: t('Księżycowa klatka! Piłka unosi się przez 12 sekund'),
     };
-    // mine: the side whose toasts are "yours" (offline red; online the seat's; a watcher's: red)
+    // mine: the side whose toasts are "yours" (offline red; online the seat's; a watcher's: red). ROZWAŁKA WE DWÓCH
+    // (offline, both sides human): each side's own news told as theirs, named (Czerwoni / Niebiescy), its own pad
     const handleMayhemEvent = (evt, mine = 'red') => {
       mayhemFx?.handleEvent(evt);
       mayhemHud?.handleEvent(evt);
+      const both = Boolean(engine?.localVersus); // (online: never - the room plays its own sides)
+      const who = (team) => (team === 'blue' ? t('Niebiescy') : t('Czerwoni'));
+      if (both && (evt.team === 'red' || evt.team === 'blue')) mine = evt.team;
+      const named = (text) => (both && text && (evt.team === 'red' || evt.team === 'blue') ? `${who(evt.team)}: ${text}` : text);
       switch (evt.type) {
         case 'mayhem_pickup':
-          matchHud?.showToast((evt.team === mine ? MAYHEM_TOASTS : MAYHEM_TOASTS_RIVAL)[evt.kind] || '', 2200);
-          if (evt.team === mine) engine?.rumble?.({ duration: 140, strong: 0.4, weak: 0.5 });
+          matchHud?.showToast(named((evt.team === mine ? MAYHEM_TOASTS : MAYHEM_TOASTS_RIVAL)[evt.kind] || ''), 2200);
+          if (evt.team === mine) engine?.rumble?.({ duration: 140, strong: 0.4, weak: 0.5 }, both ? evt.team : undefined);
           break;
         case 'mayhem_crate':
           if (evt.kind === 'mushroom') matchHud?.showToast(t('Grzybek na boisku! Biegnij po niego'), 2400);
@@ -1413,10 +1419,10 @@ async function bootstrap() {
           engine?.rumble?.({ duration: 380, strong: 1, weak: 0.8 });
           break;
         case 'mayhem_super':
-          matchHud?.showToast(evt.team === mine ? t('Super strzał!') : t('Super strzał rywali!'), 1400);
+          matchHud?.showToast(named(evt.team === mine ? t('Super strzał!') : t('Super strzał rywali!')), 1400);
           break;
         case 'mayhem_shield':
-          if (evt.broken) matchHud?.showToast(evt.team === mine ? t('Tarcza obroniła i pękła') : t('Tarcza rywali pękła!'), 1500);
+          if (evt.broken) matchHud?.showToast(named(evt.team === mine ? t('Tarcza obroniła i pękła') : t('Tarcza rywali pękła!')), 1500);
           break;
         case 'mayhem_quake':
           matchHud?.showToast(t('Trzęsienie ziemi!'), 1600);
@@ -1433,14 +1439,14 @@ async function bootstrap() {
           engine?.rumble?.({ duration: 320, strong: 0.7, weak: 0.6 });
           break;
         case 'mayhem_blast':
-          matchHud?.showToast(evt.team === mine ? t('Bum! Piłka wybuchła ci przy nodze') : evt.team ? t('Bum! Piłka wybuchła rywalowi przy nodze') : t('Bum! Piłka wybuchła'), 1700);
+          matchHud?.showToast(named(evt.team === mine ? t('Bum! Piłka wybuchła ci przy nodze') : evt.team ? t('Bum! Piłka wybuchła rywalowi przy nodze') : t('Bum! Piłka wybuchła')), 1700);
           engine?.rumble?.({ duration: 420, strong: 1, weak: 0.8 });
           break;
         case 'mayhem_clone_end':
-          if (evt.team === mine) matchHud?.showToast(t('Klon zniknął'), 1400);
+          if (evt.team === mine) matchHud?.showToast(named(t('Klon zniknął')), 1400);
           break;
         case 'mayhem_rebuild':
-          if (evt.all) matchHud?.showToast(evt.team === mine ? t('Twój mur stoi od nowa') : t('Mur rywali stoi od nowa'), 1800);
+          if (evt.all) matchHud?.showToast(named(evt.team === mine ? t('Twój mur stoi od nowa') : t('Mur rywali stoi od nowa')), 1800);
           break;
         default:
       }
@@ -2309,7 +2315,8 @@ async function bootstrap() {
         appMode = 'draft';
         const cfg = pendingVersusConfig;
         pendingVersusConfig = null;
-        if (cfg) startMatchWithConfig({ ...cfg, versus: devices });
+        if (cfg?.mode === 'mayhem') startMayhem({ ...cfg, versus: devices }); // ROZWAŁKA WE DWÓCH
+        else if (cfg) startMatchWithConfig({ ...cfg, versus: devices });
       },
       onCancel: () => {
         appMode = 'draft';
@@ -2318,14 +2325,15 @@ async function bootstrap() {
     });
     let pendingVersusConfig = null;
     function requestMatchStart(config) {
-      if (config?.mode === 'mayhem') {
+      if (config?.mode === 'mayhem' && !(config.players > 1)) {
         startMayhem(config);
         return;
       }
+      // (two players, Rozwałka too: each pad / phone picks its side first)
       if (config?.players > 1 && config.mode !== 'fortress') {
         pendingVersusConfig = config;
         appMode = 'side_select'; // the overlay reads every pad itself; the menus stay quiet meanwhile
-        sideSelect.show({ players: config.players });
+        sideSelect.show({ players: config.players, mayhem: config.mode === 'mayhem' });
         return;
       }
       startMatchWithConfig(config);
@@ -3768,7 +3776,7 @@ async function bootstrap() {
         matchStats?.update(state, simDt);
         if (state.mayhem) {
           mayhemFx?.update(state, fxDt);
-          mayhemHud?.update(state, 'red');
+          mayhemHud?.update(state, state.localVersus ? null : 'red'); // (two players: either side's ready line, named)
           syncMayhemMusic(state);
         }
         if (state.blind) {

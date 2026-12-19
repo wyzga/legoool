@@ -39,11 +39,12 @@ export class SideSelect {
     return this.open;
   }
 
-  /** players: 2 (one a side) or 4 (two a side). */
-  show({ players = 2 } = {}) {
+  /** players: 2 (one a side) or 4 (two a side). mayhem: ROZWAŁKA WE DWÓCH (its own heading). */
+  show({ players = 2, mayhem = false } = {}) {
     if (this.open) return;
     this.open = true;
     this.perTeam = players >= 4 ? 2 : 1;
+    this.mayhem = Boolean(mayhem);
     this.el = document.createElement('div');
     this.el.className = 'sds-backdrop';
     this.el.setAttribute('role', 'dialog');
@@ -263,7 +264,7 @@ export class SideSelect {
       <div class="sds-panel">
         <header class="sds-head">
           <div class="sds-title-wrap">
-            <span class="sds-kicker">${this.perTeam > 1 ? t('Mecz we czworo · 2 na 2') : t('Mecz we dwóch')}</span>
+            <span class="sds-kicker">${this.mayhem ? t('Rozwałka we dwóch') : this.perTeam > 1 ? t('Mecz we czworo · 2 na 2') : t('Mecz we dwóch')}</span>
             <h2 class="sds-title" id="sds-title">${t('Wybór stron')}</h2>
           </div>
           <button type="button" class="sds-close" data-sds="back"><span>${t('Wróć')}</span>${padGlyph('b', ps)}${keyCap('Esc')}</button>
