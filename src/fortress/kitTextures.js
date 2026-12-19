@@ -708,3 +708,202 @@ export function drawKitPreview(kind, kit, player, crestImg = null) {
   else drawSleeve(ctx, kit, 'left');
   return cv;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Wisła's shirt in the 1. liga (season 2025/26; comebackMode.js scenario.shirt 'liga1', for now the promotion
+// match with Bolesław Głogów): red under fine diagonal lines, a V-neck edged in white over blue, Kappa in gold on
+// the chest and both shoulders, the white star with the gold one over it, TEXOM across the chest with its mark of
+// six squares, the Socios Wisła badge on the left sleeve, white and blue round the cuffs. Only the shirt's
+// front and sleeves: the back (name, number) and the legs stay the baked prints (playerMesh.js). The red is the
+// baked kit's (manifest kits.red.jerseyHex), so the figure's plain parts match it. The Kappa mark is a
+// white-on-clear PNG (public/assets/tex/liga1, cut from the baked prints), tinted here; Socios Wisła's is the
+// association's own logo (socioswisla.pl). The prints are drawn without them first and again once they load.
+// ---------------------------------------------------------------------------------------------
+export const LIGA1_SHIRT = Object.freeze({
+  RED: '#A60615',
+  LINE: 'rgba(255, 120, 128, 0.13)',
+  GOLD: '#D6A54E',
+  BLUE: '#1F4FB4',
+  WHITE: '#FFFFFF',
+  TEXOM_CELLS: Object.freeze([[3, 0], [0, 1], [2, 1], [1, 2], [3, 2], [0, 3]]), // (col, row) of the mark's squares
+});
+
+const liga1Marks = { promise: null, kappa: null, socios: null };
+function loadLiga1Marks() {
+  if (liga1Marks.promise) return liga1Marks.promise;
+  const base = import.meta.env?.BASE_URL ?? '/';
+  const load = (name) =>
+    new Promise((resolve) => {
+      if (typeof Image === 'undefined') return resolve(null);
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = `${base}assets/tex/liga1/${name}.png`;
+    });
+  liga1Marks.promise = Promise.all([load('kappa'), load('socios')]).then(([kappa, socios]) => {
+    liga1Marks.kappa = kappa && tintMark(kappa, LIGA1_SHIRT.GOLD);
+    liga1Marks.socios = socios;
+    return liga1Marks;
+  });
+  return liga1Marks.promise;
+}
+
+/** A white-on-clear mark in another colour (a canvas). */
+function tintMark(img, color) {
+  const cv = document.createElement('canvas');
+  cv.width = img.naturalWidth || img.width;
+  cv.height = img.naturalHeight || img.height;
+  const g = cv.getContext('2d');
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = color;
+  g.fillRect(0, 0, cv.width, cv.height);
+  return cv;
+}
+
+function drawMark(ctx, img, cx, cy, w) {
+  if (!img) return;
+  const h = (w * (img.height || 1)) / (img.width || 1);
+  ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+}
+
+/** The shirt's fine diagonal lines (rising to the right). */
+function liga1Lines(ctx, W, H) {
+  ctx.fillStyle = LIGA1_SHIRT.RED;
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.strokeStyle = LIGA1_SHIRT.LINE;
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  for (let x = -H; x < W + 40; x += 46) {
+    ctx.moveTo(x, H);
+    ctx.lineTo(x + H * 0.85, 0);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** TEXOM's mark (six squares on a 4 x 4 checker) and name, centred on (cx, cy); s: the squares' pitch. */
+export function drawTexom(ctx, cx, cy, s, color = LIGA1_SHIRT.WHITE) {
+  const size = s * 0.84;
+  const mark = 4 * s - (s - size);
+  const fontPx = Math.round(mark * 0.64);
+  ctx.save();
+  ctx.font = `600 ${fontPx}px Arial, "Archivo", sans-serif`;
+  const textW = ctx.measureText('TEXOM').width * 1.04;
+  const gap = s * 0.75;
+  const x0 = cx - (mark + gap + textW) / 2;
+  const y0 = cy - mark / 2;
+  ctx.fillStyle = color;
+  for (const [c, r] of LIGA1_SHIRT.TEXOM_CELLS) ctx.fillRect(x0 + c * s, y0 + r * s, size, size);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.translate(x0 + mark + gap, cy + fontPx * 0.04);
+  ctx.scale(1.04, 1);
+  ctx.fillText('TEXOM', 0, 0);
+  ctx.restore();
+}
+
+function drawLiga1Front(ctx, skin, marks) {
+  const W = 1540;
+  const H = 1280;
+  liga1Lines(ctx, W, H);
+  // seams and the hem's stitching (as the procedural fronts)
+  ctx.save();
+  ctx.strokeStyle = shade(LIGA1_SHIRT.RED, -0.42);
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.38;
+  ctx.lineWidth = 7;
+  for (const [a, b, c, d, e, f] of [
+    [480, 10, 385, 185, 245, 315],
+    [1060, 10, 1155, 185, 1295, 315],
+  ]) {
+    ctx.beginPath();
+    ctx.moveTo(a, b);
+    ctx.quadraticCurveTo(c, d, e, f);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 0.3;
+  ctx.setLineDash([16, 12]);
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(55, 1244);
+  ctx.lineTo(1485, 1244);
+  ctx.stroke();
+  ctx.restore();
+  // the V-neck: blue outside, white, a red band, the neck
+  poly(ctx, [536, 0, 1004, 0, 770, 270], LIGA1_SHIRT.BLUE);
+  poly(ctx, [556, 0, 984, 0, 770, 246], LIGA1_SHIRT.WHITE);
+  poly(ctx, [580, 0, 960, 0, 770, 220], shade(LIGA1_SHIRT.RED, -0.08));
+  poly(ctx, [612, 0, 928, 0, 770, 184], skin.base);
+  // Kappa (figure's right chest = image left), the star with the gold one over it
+  drawMark(ctx, marks?.kappa, 475, 392, 250);
+  star(ctx, 1075, 404, 112, LIGA1_SHIRT.WHITE);
+  star(ctx, 1075, 232, 34, LIGA1_SHIRT.GOLD);
+  // TEXOM across the chest
+  drawTexom(ctx, 770, 742, 66);
+}
+
+function drawLiga1Sleeve(ctx, side, marks) {
+  const W = 1320;
+  const H = 1260;
+  liga1Lines(ctx, W, H);
+  ctx.save();
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = shade(LIGA1_SHIRT.RED, -0.3);
+  ctx.fillRect(658, 0, 4, H);
+  ctx.restore();
+  drawMark(ctx, marks?.kappa, side === 'left' ? 590 : 730, 232, 240);
+  // Socios Wisła (the fans' association): its badge and name, on the left sleeve
+  if (side === 'left') drawMark(ctx, marks?.socios, 580, 600, 540);
+  // the cuff: white and blue at the hem
+  ctx.fillStyle = LIGA1_SHIRT.WHITE;
+  ctx.fillRect(0, 1136, W, 40);
+  ctx.fillStyle = LIGA1_SHIRT.BLUE;
+  ctx.fillRect(0, 1176, W, 38);
+}
+
+function buildLiga1(key, srcW, srcH, draw, { maxAnisotropy = 8, wrapRepeat = false } = {}) {
+  const entry = cache.get(key);
+  if (entry) return entry.tex;
+  const { cv, ctx } = makeCanvas(srcW, srcH);
+  const ready = liga1Marks.kappa || liga1Marks.socios ? liga1Marks : null;
+  draw(ctx, ready);
+  const tex = makeTexture(cv, maxAnisotropy, wrapRepeat);
+  cache.set(key, { tex, kitId: 'wisla-liga1' });
+  if (!ready) {
+    loadLiga1Marks().then((marks) => {
+      if (!marks.kappa && !marks.socios) return;
+      draw(ctx, marks);
+      tex.needsUpdate = true;
+    });
+  }
+  return tex;
+}
+
+/** The 1. liga shirt's front (for a skin tone) and sleeves: { torsoFront, sleeveL, sleeveR } (shared, cached). */
+export function getWislaLiga1Prints(skinKey = 'light_nougat', maxAnisotropy = 8) {
+  const key = SKIN_PALETTE[skinKey] ? skinKey : 'light_nougat';
+  const skin = SKIN_PALETTE[key];
+  const o = { maxAnisotropy };
+  return {
+    torsoFront: buildLiga1(`wisla-liga1|tf|${key}`, 1540, 1280, (ctx, m) => drawLiga1Front(ctx, skin, m), o),
+    sleeveL: buildLiga1('wisla-liga1|sl', 1320, 1260, (ctx, m) => drawLiga1Sleeve(ctx, 'left', m), { ...o, wrapRepeat: true }),
+    sleeveR: buildLiga1('wisla-liga1|sr', 1320, 1260, (ctx, m) => drawLiga1Sleeve(ctx, 'right', m), { ...o, wrapRepeat: true }),
+  };
+}
+
+/** Load the marks ahead (a 1. liga match being set up): the first figures then get the finished prints. */
+export function preloadWislaLiga1Prints() {
+  return typeof document === 'undefined' ? Promise.resolve(null) : loadLiga1Marks();
+}
+
+/** Debug / sheet helper: the 1. liga front ('tf') or a sleeve ('sl' | 'sr') on a canvas (marks once loaded). */
+export function drawLiga1Preview(kind, skinKey = 'light_nougat') {
+  const skin = SKIN_PALETTE[skinKey] || SKIN_PALETTE.light_nougat;
+  const { cv, ctx } = kind === 'tf' ? makeCanvas(1540, 1280) : makeCanvas(1320, 1260);
+  const marks = liga1Marks.kappa || liga1Marks.socios ? liga1Marks : null;
+  if (kind === 'tf') drawLiga1Front(ctx, skin, marks);
+  else drawLiga1Sleeve(ctx, kind === 'sr' ? 'right' : 'left', marks);
+  return cv;
+}

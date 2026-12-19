@@ -17,7 +17,7 @@ import { PITCH } from '../game/constants.js';
 import { isLowEnd, isSoftwareGpu } from './perfTier.js';
 import { refreshKlocuchSkin } from './klocuchFigure.js';
 import { t } from '../i18n.js';
-import { eraOfWorld, medicStyle } from '../game/retroEra.js';
+import { eraOfWorld, medicStyle, showsMedic } from '../game/retroEra.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -508,7 +508,7 @@ export function attachPitchMedic({ world, roster = [] } = {}) {
     },
     /** info: { victimId, x?, z?, reason }: true when he is on his way for that man. */
     summon(info = {}) {
-      if (!medic || world.draftMode || world.noReferee || world.disposed) return false;
+      if (!medic || world.draftMode || world.noReferee || world.disposed || !showsMedic(eraOfWorld(world))) return false;
       let { x, z } = info;
       const vis = world.playerById?.get?.(info.victimId);
       if (vis?.root) {
@@ -527,7 +527,7 @@ export function attachPitchMedic({ world, roster = [] } = {}) {
     const r = spawn.call(this, redSquad, blueSquad, ...rest);
     clear();
     try {
-      if (this.playerFactory?.ready !== false && medicAllowed()) {
+      if (this.playerFactory?.ready !== false && medicAllowed() && showsMedic(eraOfWorld(this))) {
         medic = new PitchMedic(this.playerFactory, medicData(roster, redSquad, blueSquad), { style: medicStyle(eraOfWorld(this)) });
         medic.getVisual = (id) => this.playerById?.get?.(id) || null;
         medic.onSpray = (id, reason) => this.onMedicSpray?.(id, reason);

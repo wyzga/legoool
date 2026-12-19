@@ -62,8 +62,18 @@ export const BRICK_FX = {
   VOLLEY_RING_RADIUS: 2.6,
 };
 
+// The ground's bricks (slides, tackles, plants, landings) take the pitch's colour: the turf's greens, on a
+// snow-covered pitch shades of white (half white, half green while it only starts to settle), on the frozen
+// pitch (game/winterPitch.js) the dark frozen turf with rime. world.js picks one (setTurf) from the weather.
+export const TURF_PALETTES = Object.freeze({
+  grass: Object.freeze([0x1b7a37, 0x166a2f, 0x15622c, 0x2a8f45, 0x1f7f3a]),
+  snow: Object.freeze([0xffffff, 0xf5f8fb, 0xe9eff5, 0xdce5ee, 0xcfdbe6]),
+  snowy: Object.freeze([0xffffff, 0xeef3f8, 0xdce5ee, 0x1b7a37, 0x2a8f45]),
+  frost: Object.freeze([0x2f5c3a, 0x3c6a46, 0x547d5d, 0xc6d6cf, 0xe8eff2]),
+});
+
 const PALETTE = {
-  turf: [0x1b7a37, 0x166a2f, 0x15622c, 0x2a8f45, 0x1f7f3a],
+  turf: TURF_PALETTES.grass,
   line: [0xf4f5f7],
   wood: [0xffffff, 0xf4f5f7, 0xe8eaee, 0xdfe3e8], // painted posts / bar (white chips, a touch of grey)
   red: [0xd9102e, 0xd9102e, 0xa60615, 0xf4f5f7, 0x0a3c9c], // Wisła: red, white, navy-blue stripe
@@ -358,6 +368,12 @@ export class BrickBurst {
   /**
    * Radial burst. dir (dx,dz) biases the throw; fwd = how much of it goes along dir (0 = all round).
    */
+  /** The ground's colour now: 'grass' | 'snow' | 'snowy' | 'frost' (TURF_PALETTES). */
+  setTurf(kind) {
+    PALETTE.turf = TURF_PALETTES[kind] || TURF_PALETTES.grass;
+    this.turf = TURF_PALETTES[kind] ? kind : 'grass';
+  }
+
   _burst({ x, z, y = 0.25, dx = 0, dz = 0, fwd = 0.5, count, speed = [4, 10], up = [5, 11], palette, scale = [0.8, 1.35], life = [1.1, 1.8], carry = null }) {
     const n = Math.max(1, Math.round(count * this._qualityMult()));
     for (let k = 0; k < n; k++) {

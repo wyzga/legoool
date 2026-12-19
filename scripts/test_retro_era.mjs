@@ -321,7 +321,15 @@ const roster = [
   const w = fakeWorld('park1932');
   const api = attachPitchMedic({ world: w, roster });
   w.spawnMatchTeams([], []);
-  ok(!api.medic || api.medic.style === 'sponge', 'spawned at the 1932 park: the sponge (when the device shows him at all)');
+  ok(!api.medic && api.summon({ victimId: 'x', x: 0, z: 0 }) === false, 'the 1932 park: no physio runs on');
+  for (const venue of ['park1936', 'reymonta1979']) {
+    const wv = fakeWorld(venue);
+    const av = attachPitchMedic({ world: wv, roster });
+    wv.spawnMatchTeams([], []);
+    if (venue === 'park1936') ok(!av.medic, 'the 1936 park: no physio either');
+    else ok(!av.medic || av.medic.style === 'sponge', '1979: the sponge (when the device shows him at all)');
+  }
+  ok(E.showsMedic(null) && E.showsMedic(1979) && !E.showsMedic(1932), 'the physio: today and 1979, not 1932');
 }
 
 // ---- the 1932 referee: the jacket and collar, no cards (the finger, the notebook, the arm to the touchline)

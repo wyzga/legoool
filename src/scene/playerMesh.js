@@ -9,7 +9,7 @@ import {
   klocuchDims,
   klocuchRig,
 } from './klocuchFigure.js';
-import { getKitTextures } from '../fortress/kitTextures.js';
+import { getKitTextures, getWislaLiga1Prints } from '../fortress/kitTextures.js';
 import { attachKitDirt } from './kitDirtFx.js';
 import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
 import { diveArc, diveAirEnd } from '../game/gkSaves.js';
@@ -5864,6 +5864,8 @@ export class PlayerMeshFactory {
       sleeveL: this._loadTexture(`${kitDir}/sleeve_left.${ext}`, true),
       sleeveR: this._loadTexture(`${kitDir}/sleeve_right.${ext}`, true),
     };
+    // the 1. liga shirt (comebackMode.js scenario.shirt): its own front and sleeves; back, number and legs stay baked
+    if (!isGkKit && kit === 'red' && playerData?.shirt === 'liga1') Object.assign(textures, getWislaLiga1Prints(skinKey, this.maxAnisotropy));
     const look = { ...(playerData || {}), texKey, skinHex, hairHex };
     const faceController = this._createFaceController(look, id);
     textures.face = faceController.texture;

@@ -5,7 +5,8 @@ import { getComebackScenario, comebackTab, comebackRedSquad, isMatchOnly, wholeM
 import { CLUBS, getClub } from '../src/fortress/clubs.js';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
-import { ComebackVictoryFilm } from '../src/ui/comebackVictoryFilm.js';
+import { ComebackVictoryFilm, VICTORY_FADE } from '../src/ui/comebackVictoryFilm.js';
+import { WINDDOWN_FULLTIME_SEC } from '../src/game/whistleWindDown.js';
 import { AWANS_FILM_SEC, AWANS_FILM_SOUND, awansCamera, route } from '../src/scene/awansFilm2026.js';
 
 const match = getComebackScenario('awans26');
@@ -16,6 +17,15 @@ assert.deepEqual(match.result, { red: 2, blue: 0 });
 const roster = JSON.parse(readFileSync(new URL('../public/assets/roster.json', import.meta.url), 'utf8'));
 const redSquad = comebackRedSquad(roster, match);
 assert.deepEqual(redSquad.map((p) => p.slug), ['letkiewicz', 'giger', 'lelieveld', 'duda', 'bozic', 'duarte']);
+// the 1. liga shirt (Kappa, TEXOM, Socios Wisła): on all six, not in the roster itself
+assert.equal(match.shirt, 'liga1');
+assert.ok(redSquad.every((p) => p.shirt === 'liga1'));
+assert.ok(roster.every((p) => !p.shirt));
+assert.equal(comebackRedSquad(roster, getComebackScenario('lazio03'))?.some((p) => p.shirt), false);
+for (const mark of ['kappa', 'socios']) assert.ok(statSync(new URL(`../public/assets/tex/liga1/${mark}.png`, import.meta.url)).size < 60e3, mark);
+const kit = readFileSync(new URL('../src/fortress/kitTextures.js', import.meta.url), 'utf8');
+assert.ok(kit.includes("if (side === 'left') drawMark(ctx, marks?.socios"));
+assert.ok(readFileSync(new URL('../src/scene/playerMesh.js', import.meta.url), 'utf8').includes("playerData?.shirt === 'liga1') Object.assign(textures, getWislaLiga1Prints"));
 const club = getClub(match.clubId);
 assert.equal(club.name, 'Bolesław Głogów');
 assert.ok(!CLUBS.includes(club));
@@ -61,6 +71,7 @@ const audio = {
   ctx: {
     state: 'running',
     currentTime: 0,
+    createGain: () => ({ gain: { value: 1 }, connect() {}, disconnect() {} }),
     createBufferSource: () => ({
       connect() {},
       disconnect() {},
@@ -81,10 +92,10 @@ const engine = new MatchEngine({
   inputs: { red: new RemoteInput(), blue: new RemoteInput() },
   humanTeams: [],
   onEvent: (e) => {
-    if (e.type === 'fulltime') film.prepare(match, e.score, world);
+    if (e.type === 'fulltime') film.prepare(match, e.score, world, engine);
   },
 });
-const el = () => ({ setAttribute() {}, append() {}, showModal() {}, close() {}, remove() {} });
+const el = () => ({ style: {}, setAttribute() {}, append() {}, showModal() {}, close() {}, remove() {} });
 globalThis.document = { body: { append() {}, classList: { add() {}, remove() {} } }, createElement: el };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -107,15 +118,34 @@ for (const [red, blue] of [
   const won = red > blue;
   assert.equal(stages.length - built, won ? 1 : 0, 'a scene only after a win');
   assert.equal(film.update(engine.getState(), 0.016), false, 'the handshakes first');
+  // after a win the handshakes are shorter, and their end goes to black
+  const left = engine.getState().whistleWindDown;
+  assert.ok(Math.abs(left - (won ? VICTORY_FADE.CEREMONY_SEC : WINDDOWN_FULLTIME_SEC)) < 0.05, `handshakes: ${left}`);
+  assert.equal(film.veil, null, 'no black during the handshakes');
+  if (won) {
+    while (engine.getState().whistleWindDown > VICTORY_FADE.OUT_SEC / 2) engine.update(1 / 30);
+    film.update(engine.getState(), 0.016);
+    const o = Number(film.veil?.style.opacity);
+    assert.ok(o > 0.3 && o < 0.7, `half way to black: ${o}`);
+  }
   engine.skipFullTimeCeremony();
   engine.update(1 / 60);
   assert.equal(film.update(engine.getState(), 0.016), won);
   if (!won) continue;
   const st = stages.at(-1);
   assert.ok(film.active && st.on, 'the scene takes over the picture');
+  assert.ok(Number(film.veil.style.opacity) > 0.95, 'the scene comes out of black');
   audio.ctx.currentTime += 10;
   film.update(engine.getState(), 0.016);
   assert.ok(Math.abs(st.times.at(-1) - 10) < 1e-9, 'the recording drives the film');
+  assert.equal(Number(film.veil.style.opacity), 0, 'the scene in full');
+  if (red === 2) {
+    audio.ctx.currentTime += AWANS_FILM_SEC - 10 - VICTORY_FADE.END_SEC / 2;
+    film.update(engine.getState(), 0.016);
+    const o = Number(film.veil.style.opacity);
+    assert.ok(o > 0.4 && o < 0.6 && Math.abs(film.gain.gain.value - (1 - o)) < 0.01, `the end goes to black with the sound: ${o}`);
+    audio.ctx.currentTime -= AWANS_FILM_SEC - 10 - VICTORY_FADE.END_SEC / 2;
+  }
   if (red === 1) film.finish();
   else if (red === 2) {
     audio.ctx.currentTime += AWANS_FILM_SEC;
@@ -133,6 +163,14 @@ for (const [red, blue] of [
   }
   assert.ok(!film.active && stages.at(-1).disposed && !stages.at(-1).on, 'the scene is gone');
   assert.equal(film.update(engine.getState(), 0.016), false, 'then the summary');
+  // ...out of black
+  assert.ok(film.veil && film.fadeLeft > 0, 'the summary comes out of black');
+  let fade = 0;
+  while (film.veil) {
+    assert.equal(film.update(engine.getState(), 0.1), false);
+    fade++;
+  }
+  assert.ok(fade >= VICTORY_FADE.SUMMARY_SEC * 10 - 1 && fade <= VICTORY_FADE.SUMMARY_SEC * 10 + 1, `summary fade: ${fade}`);
 }
 assert.equal(started, 3, 'the recording started once per film with sound');
 
@@ -143,4 +181,10 @@ const ft = { phase: 'fulltime', whistleWindDown: 0 };
 let held = 0;
 while (stuck.update(ft, 0.1)) held++;
 assert.ok(held >= 79 && held <= 81 && !stuck.stage, `waited ${held} frames`);
-console.log('OK · Głogów 2026 · squads, full time, wins only, the scene, skip, end, no sound, a stuck build');
+// a rematch / leaving drops the black at once
+const quit = new ComebackVictoryFilm(audio, fakeStage);
+quit.prepare(match, { red: 1, blue: 0 }, world);
+quit.setVeil(0.5);
+quit.finish(false);
+assert.equal(quit.veil, null);
+console.log('OK · Głogów 2026 · squads, 1. liga shirt, full time, wins only, short handshakes, fades, the scene, skip, end, no sound, a stuck build');

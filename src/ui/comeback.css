@@ -19,6 +19,16 @@
   overflow: hidden;
 }
 
+/* the black between the handshakes, the scene after the promotion and the summary (comebackVictoryFilm.js) */
+.cb-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .cb-victory::backdrop {
   background: transparent;
 }
@@ -31,6 +41,7 @@ body.cb-victory-on .hud-minimap-wrap {
 
 .cb-victory button {
   position: absolute;
+  z-index: 2147483001; /* (over the black) */
   bottom: max(16px, env(safe-area-inset-bottom));
   right: max(16px, env(safe-area-inset-right));
   padding: 12px 20px;

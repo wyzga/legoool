@@ -312,5 +312,14 @@ ok(!src('../server/room.js').includes('setFrozenSurface'), 'online: never');
   ok(/\.cb-tab\.is-on/.test(src('ui/comeback.css')), 'the open tab marked');
 }
 
+// ---- the bricks off the ground in the pitch's colour (scene/brickBurst.js TURF_PALETTES, world.js setTurf)
+{
+  const bb = src('scene/brickBurst.js');
+  const w = src('scene/world.js');
+  ok(/frost: Object\.freeze\(\[0x2f5c3a/.test(bb) && /snow: Object\.freeze\(\[0xffffff/.test(bb), 'the frozen turf with rime, the snow white');
+  ok(/FROST_SURFACE\.on \? 'frost' : snow > 0\.45 \? 'snow' : snow > 0\.03 \? 'snowy' : 'grass'/.test(w) && /this\.brickFx\.setTurf\(turf\)/.test(w), 'world.js picks the ground from the pitch');
+  ok(/PALETTE\.turf = TURF_PALETTES\[kind\]/.test(bb), 'setTurf swaps the ground bricks');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

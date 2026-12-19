@@ -743,6 +743,7 @@ const SCENARIOS = [
     score: Object.freeze({ red: 0, blue: 0 }),
     squad: Object.freeze(['letkiewicz', 'giger', 'lelieveld', 'duda', 'bozic', 'duarte']),
     victoryFilm: 'awans26', // after a win: the scene after the promotion, drawn by the game (scene/awansFilm2026.js)
+    shirt: 'liga1', // Wisła's 1. liga shirt of 2025/26 (Kappa, TEXOM, Socios Wisła; fortress/kitTextures.js), in every 1. liga match
     weather: 'clear',
     daytime: 'night',
   }),
@@ -816,7 +817,8 @@ export function comebackRedSquad(roster, scenario) {
   if (!Array.isArray(roster) || !scenario) return null;
   const bySlug = new Map(roster.map((p) => [String(p.slug || '').toLowerCase(), p]));
   const six = scenario.squad.map((slug) => bySlug.get(slug) || null);
-  return six.every(Boolean) ? six : null;
+  if (!six.every(Boolean)) return null;
+  return scenario.shirt ? six.map((p) => ({ ...p, shirt: scenario.shirt })) : six;
 }
 
 /**

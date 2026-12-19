@@ -700,7 +700,7 @@ async function bootstrap() {
           break;
         }
         case 'fulltime':
-          if (appMode === 'match' && comebackMatch) victoryFilm.prepare(getComebackScenario(comebackMatch), eventObj.score, world);
+          if (appMode === 'match' && comebackMatch) victoryFilm.prepare(getComebackScenario(comebackMatch), eventObj.score, world, engine);
           recordFortressResult(eventObj);
           if (appMode === 'match') reportMatchEnd(); // the status page's counters (net/presence.js)
           // the handshake ceremony runs before the summary (whistleWindDown.js); it can be skipped

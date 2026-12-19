@@ -12,6 +12,7 @@ import * as T from 'three';
 import { buildKlocuchFigure, createKlocuchFaceController, applyKlocuchPose, setKlocuchDetail, getKlocuchDetail, roundedBox } from './klocuchFigure.js';
 import { paint, random, star } from './park1932/bricks.js';
 import { isLowEnd } from './perfTier.js';
+import { getWislaLiga1Prints, preloadWislaLiga1Prints } from '../fortress/kitTextures.js';
 
 export const AWANS_FILM_SEC = 52;
 export const AWANS_FILM_SOUND = 'po-awansie'; // public/assets/audio/po-awansie.mp3 (the recording)
@@ -482,7 +483,7 @@ function dress(guy, own) {
   guy.tail = tail;
 }
 
-const KIT_PRINTS = ['torso_front_light_nougat', 'sleeve_left', 'sleeve_right', 'legs_back_light_nougat'];
+const KIT_PRINTS = ['legs_back_light_nougat'];
 
 /**
  * The team, the staff, the dragon and the two close-up figures (42 minifigs). Built a few per frame (a phone
@@ -490,7 +491,10 @@ const KIT_PRINTS = ['torso_front_light_nougat', 'sleeve_left', 'sleeve_right', '
  */
 async function buildTeam(group, own, owned, { base, yieldFrame, alive }) {
   const loader = new T.TextureLoader();
-  const [front, sleeveL, sleeveR, legs] = await Promise.all(
+  // the 1. liga shirt of the match (shared, cached: not disposed with the scene)
+  await preloadWislaLiga1Prints();
+  const { torsoFront: front, sleeveL, sleeveR } = getWislaLiga1Prints('light_nougat');
+  const [legs] = await Promise.all(
     KIT_PRINTS.map(async (name) => {
       const tex = own(await loader.loadAsync(`${base}assets/tex/red/${name}.png`));
       tex.colorSpace = T.SRGBColorSpace;

@@ -30,7 +30,7 @@ import { venueBlock, rememberStrefa, forgetStrefa } from '../net/venueDevice.js'
 import { LobbyJuggle } from './lobbyJuggle.js';
 
 const RANKING_MS = 30_000; // the RANKING tab refreshes this often while it is open
-const LIVE_MS = 10_000; // the hub's NA ŻYWO numbers (the server's public /health) while it is open
+const LIVE_MS = 10_000; // the ranking's refresh while the hub is open (at most every RANKING_MS)
 
 const NICK_KEY = 'r22_online_nick';
 // the screen's scrolling boxes (kept when the same screen is drawn again)
@@ -82,7 +82,6 @@ export class OnlineScreen {
     this.onlinePlayers = 0;
     this.waiting = 0; // players in the server's waiting line (shown only when there is one)
     this.pingMs = null;
-    this.live = null; // { activeMatches, playing, today } from /health (the hub's NA ŻYWO strip)
     this._liveTimer = null;
     this._padKey = null; // pad focus that survives re-renders: 'action|val' or 'field|name'
     this.notice = null; // { strikes, cooldownSec }: just walked out of a quick match (reputation.js)
@@ -204,14 +203,13 @@ export class OnlineScreen {
       if (pill) pill.innerHTML = this._statusHtml();
       const long = this.el.querySelector('[data-ol-status-long]');
       if (long) long.innerHTML = this._statusLongHtml();
-      this._paintLive();
     }
   }
 
-  // ---- NA ŻYWO: how busy the game is right now (the hub fills its space with it) ----
+  // the ranking's refresh while the hub is open
   _startLive() {
     this._stopLive();
-    const pull = () => this._pullLive();
+    const pull = () => this._pullRanking();
     pull();
     this._liveTimer = setInterval(pull, LIVE_MS);
   }
@@ -237,45 +235,6 @@ export class OnlineScreen {
       this.rankingFailed = !this.ranking;
     }
     if (this.visible && this.tab === 'ranking' && this.view === 'hub') this.render();
-  }
-
-  async _pullLive() {
-    this._pullRanking();
-    const url = healthUrl();
-    if (!url || !this.visible) return;
-    try {
-      const res = await fetch(url, { cache: 'no-store' });
-      if (!res.ok) return;
-      const h = await res.json();
-      const num = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
-      this.live = {
-        activeMatches: num(h?.activeMatches),
-        playing: num(h?.playing?.now),
-        today: num(h?.matchesPlayed?.today?.all),
-      };
-      this._paintLive();
-    } catch {
-      /* the numbers wait for the next try */
-    }
-  }
-
-  /** The strip's numbers: [key, value] (null = not known yet). */
-  _liveValues() {
-    const l = this.live || {};
-    return [
-      ['online', this.connected ? Math.max(1, this.onlinePlayers) : null],
-      ['matches', l.activeMatches ?? null],
-      ['playing', l.playing ?? null],
-      ['today', l.today ?? null],
-    ];
-  }
-
-  _paintLive() {
-    if (!this.visible) return;
-    for (const [key, v] of this._liveValues()) {
-      const el = this.el.querySelector(`[data-ol-live="${key}"]`);
-      if (el) el.textContent = v == null ? '–' : v.toLocaleString(isEn ? 'en-GB' : 'pl-PL');
-    }
   }
 
   _tabsHtml() {
@@ -393,29 +352,6 @@ export class OnlineScreen {
     const label = kind === 'best' ? t('Najwyższa wygrana') : t('Najwięcej goli');
     const cls = kind === 'wild' ? ` is-${m.r || 'd'}` : '';
     return `<span class="ol-rmatch is-${kind}${cls}"><i>${label}</i><b>${escapeHtml(m.x)}</b><span>${t('z {name}', { name: escapeHtml(m.vs || t('Rywal')) })}</span></span>`;
-  }
-
-  _liveHtml() {
-    const labels = {
-      online: [t('Online teraz'), t('w menu online i w meczach')],
-      matches: [t('Mecze online'), t('trwają w tej chwili')],
-      playing: [t('Grają teraz'), t('we wszystkich trybach')],
-      today: [t('Mecze dziś'), t('ze wszystkich trybów')],
-    };
-    const tiles = this._liveValues()
-      .map(
-        ([key, v]) => `
-          <div class="ol-live-tile">
-            <dt>${labels[key][0]}</dt>
-            <dd><b data-ol-live="${key}">${v == null ? '–' : v.toLocaleString(isEn ? 'en-GB' : 'pl-PL')}</b><i>${labels[key][1]}</i></dd>
-          </div>`
-      )
-      .join('');
-    return `
-          <section class="ol-live" style="--i:3" aria-label="${t('Na żywo')}">
-            <span class="ol-live-kicker"><span class="ol-live-dot" aria-hidden="true"></span>${t('Na żywo')}</span>
-            <dl class="ol-live-tiles">${tiles}</dl>
-          </section>`;
   }
 
   /** Own quick-match record from the server; notice = a quit to explain once. */
@@ -1678,7 +1614,6 @@ export class OnlineScreen {
             </div>
           </article>
           </div>`}
-          ${this.tab === 'ranking' ? '' : this._liveHtml()}
         </section>
 
         <aside class="fx-next ol-side">

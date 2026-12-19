@@ -91,7 +91,7 @@ import { canShield, stepShield, shieldPassiveMult, shieldWinMult, shieldBodyMult
 import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
 import { initCaptains, stepCaptains } from './captain.js';
 import { stepVarHold } from './varCore.js';
-import { beginWindDown, stepWindDown, skipFullTimeCeremony } from './whistleWindDown.js';
+import { beginWindDown, stepWindDown, skipFullTimeCeremony, shortenFullTimeCeremony } from './whistleWindDown.js';
 import { beginShootout, stepShootout, shootoutSnapshot, tieWinner } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
 import { traitOf, TRAIT_TUNING, legendOf, legendSpeed, LEGEND_TUNING } from './traits.js';
@@ -711,6 +711,11 @@ export class MatchEngine {
   /** Full time: cut the handshake ceremony short and go straight to the summary. */
   skipFullTimeCeremony() {
     return skipFullTimeCeremony(this);
+  }
+
+  /** Full time: the ceremony ends `sec` after the whistle at the latest (whistleWindDown.js). */
+  shortenFullTimeCeremony(sec) {
+    return shortenFullTimeCeremony(this, sec);
   }
 
   /**

@@ -7,7 +7,8 @@
 //                           out, the replay itself stepped at a hand-cranked camera's frame rate
 //   scene/coach.js          no technical area (no coach on the touchline) in either
 //   scene/stoppageBoard.js  no lit board for added time in either
-//   scene/pitchMedic.js     the physio of the day: a white coat, a bucket and a sponge, water instead of a freeze spray
+//   scene/pitchMedic.js     1979: the physio of the day (a white coat, a bucket and a sponge, water instead of a
+//                           freeze spray); 1932: nobody runs on to a fouled man
 //   scene/refereeVisual.js  1932: a black jacket with a white collar; no cards yet (1970): a wagged finger and the
 //                           name in his black notebook, an arm to the touchline for a sending-off (the rules as ever)
 //   scene/celebrations.js   the celebrations of the day instead of the knee slide, the plane and the crest kiss
@@ -129,6 +130,8 @@ export const showsCoach = (era) => !normEra(era);
 export const showsStoppageBoard = (era) => !normEra(era);
 /** Yellow and red cards (1970 on): 1979 yes, 1932 no (the referee notes the name / sends the man off). */
 export const showsCards = (era) => normEra(era) !== 1932;
+/** A physio running on to a fouled man: not in 1932 (the man gets up by himself). */
+export const showsMedic = (era) => normEra(era) !== 1932;
 /** The physio's look: 'sponge' (the white coat, the bucket, the sponge) in either retro match, else 'spray'. */
 export const medicStyle = (era) => (normEra(era) ? 'sponge' : 'spray');
 /** The referee's kit: 'jacket1932' in 1932 (black jacket, white collar), else null (today's). */

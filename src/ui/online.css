@@ -586,107 +586,8 @@
   display: contents;
 }
 
-/* NA ŻYWO: how busy the game is right now (the server's public /health) */
-.ol-live {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  animation: fxTileIn 0.42s var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 60ms);
-}
-
-.ol-live-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-style: italic;
-  font-weight: 800;
-  font-stretch: 68%;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-2);
-}
-
-.ol-live-dot {
-  width: 9px;
-  height: 9px;
-  background: var(--red);
-  transform: none;
-  animation: olLivePulse 1.6s ease-in-out infinite;
-}
-
-@keyframes olLivePulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.3;
-  }
-}
-
-.ol-live-tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-
-.ol-live-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding: 12px 14px 12px;
-  background: rgba(10, 31, 68, 0.9);
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--blue);
-}
-
-.ol-live-tile:first-child {
-  border-top-color: var(--red);
-}
-
-.ol-live-tile dt {
-  font-size: 12px;
-  font-style: italic;
-  font-weight: 800;
-  font-stretch: 68%;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-
-.ol-live-tile dd {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  min-width: 0;
-}
-
-.ol-live-tile b {
-  font-size: 40px;
-  font-style: italic;
-  font-weight: 900;
-  font-stretch: 68%;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: var(--white);
-}
-
-.ol-live-tile i {
-  overflow: hidden;
-  font-size: 12px;
-  font-style: normal;
-  color: var(--text-3);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* Desktop: the quick match as a big hero, the room and the code side by side under it, NA ŻYWO at
-   the bottom; the column fills the height instead of leaving it empty */
+/* Desktop: the quick match as a big hero, the room and the code side by side under it; the column
+   fills the height instead of leaving it empty */
 @media (min-width: 861px) and (min-height: 561px) {
   .ol-hub-body {
     padding: 20px 24px 22px;
@@ -893,31 +794,6 @@
   }
   .ol-tile .ol-mode-title {
     font-size: 28px;
-  }
-  .ol-live-tile {
-    padding: 8px 12px;
-  }
-  .ol-live-tile b {
-    font-size: 32px;
-  }
-}
-
-@media (max-width: 860px), (max-height: 560px) {
-  .ol-live-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
-  .ol-live-tile {
-    padding: 8px 10px;
-  }
-  .ol-live-tile b {
-    font-size: 28px;
-  }
-}
-
-@media (max-height: 540px) and (orientation: landscape) {
-  .ol-live {
-    display: none;
   }
 }
 

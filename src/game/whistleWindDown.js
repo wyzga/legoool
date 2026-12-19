@@ -101,6 +101,14 @@ export function skipFullTimeCeremony(engine) {
   return true;
 }
 
+/** Full time: end the ceremony by `sec` after the whistle (a comeback's scene after the win follows it). */
+export function shortenFullTimeCeremony(engine, sec) {
+  const wd = engine.windDown;
+  if (!wd || wd.kind !== 'fulltime' || !(wd.left > 0)) return false;
+  wd.left = Math.min(wd.left, Math.max(0.001, sec - wd.t));
+  return true;
+}
+
 // The ceremony's pairs: greedy nearest red-blue outfielders, each meeting at the midpoint between them
 function planCeremony(engine, cer) {
   const field = engine.players.filter((p) => !p.isGK && !p.sentOff && !p.hidden);

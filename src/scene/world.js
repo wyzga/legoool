@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { oppGoalX } from '../game/sides.js';
 import { NightStadium } from './stadium.js';
 import { isParkVenue } from '../game/retroEra.js';
+import { FROST_SURFACE } from '../game/winterPitch.js';
 import { reymontaYear } from './reymonta1998.js';
 import { PlayerMeshFactory, setBlobShadowStrong } from './playerMesh.js';
 import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKitAtlas, setKlocuchLod, setKlocuchLodDetail, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
@@ -574,6 +575,10 @@ export class LegoNightWorld {
         // drawn ball vs physics ball: touches locked to the carrier's stride, first-touch path
         renderOffset: this.ballContact.ballOffset(matchState, step),
       });
+      // the bricks off the ground in the pitch's colour (white on snow, rime on the frozen pitch)
+      const snow = this.weather?.snowCover || 0;
+      const turf = FROST_SURFACE.on ? 'frost' : snow > 0.45 ? 'snow' : snow > 0.03 ? 'snowy' : 'grass';
+      if (this.brickFx.turf !== turf) this.brickFx.setTurf(turf);
       this.brickFx.update(matchState, matchState.paused ? 0 : step, this.cameraController.camera, realStep);
       this.footSplash?.update(matchState.paused ? 0 : step, this.renderer.domElement.height);
       this.breathVapor?.update(matchState.paused ? 0 : step, this.renderer.domElement.height);
