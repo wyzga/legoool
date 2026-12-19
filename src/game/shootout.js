@@ -15,7 +15,7 @@ import { PITCH, BALL_RADIUS } from './constants.js';
 import { stepBallPhysics, resetBallAt, updateDribbleMagnetism } from './physics.js';
 import { updateGoalkeeperAI, yawFromDir, lerpAngle } from './ai.js';
 import { beginSetPiece, clearLiveSetPiece, updateLiveSetPiece } from './setPieces.js';
-import { attackDir } from './sides.js';
+import { attackDir, areSidesSwapped, setSidesSwapped } from './sides.js';
 
 export const SHOOTOUT_TUNING = Object.freeze({
   ROUNDS: 5,
@@ -107,7 +107,8 @@ export function tieWinner(score, firstLeg = null) {
 /** Level after the last period: start the series (called from the half-time beat). */
 export function beginShootout(engine) {
   // engine.shootoutPlan (OSTATNIA SZANSA, lateStart.js): who kicks first, and a team's takers of the day (their
-  // ids first, in that order, then the rest as usual)
+  // ids first, in that order, then the rest as usual); end: 'red' | 'blue' - every kick at the goal that team attacks
+  // now (Saragossa 2000: all of them at one end, as that day)
   const plan = engine.shootoutPlan || null;
   const orderOf = (team) => {
     const base = takerOrder(engine, team);
@@ -124,6 +125,7 @@ export function beginShootout(engine) {
     live: null,
     winner: null,
     done: false,
+    endDir: plan?.end === 'red' || plan?.end === 'blue' ? attackDir(plan.end) : 0, // (0: each side at the goal it attacks)
   };
   engine.shootout = so;
   engine.phase = 'shootout';
@@ -175,6 +177,12 @@ function startKick(engine, so) {
   }
   const takerId = order[so.taken[team] % order.length];
   so.taken[team] += 1;
+  // one end for everybody (shootoutPlan.end): the sides turned so the kicking team attacks that goal (the keeper
+  // facing it is then the one in it; the kicking side's keeper waits on the halfway line)
+  if (so.endDir && attackDir(team) !== so.endDir) {
+    setSidesSwapped(!areSidesSwapped());
+    engine.sidesSwapped = areSidesSwapped();
+  }
   const sp = beginSetPiece(engine, { type: 'penalty', team, pos: { x: 0, z: 0 }, takerId });
   sp.shootout = true;
   // no toss, no regroup: the ball is on the spot, the taker behind it, the rest on the halfway line

@@ -371,11 +371,17 @@ export function parkCorridorPlaces() {
   return out;
 }
 
-/** The film's own scene: the park in its before-the-match state, the walkout's figures. */
+/**
+ * The film's own scene: the park in its before-the-match state, the walkout's figures. Other grounds use the walkout
+ * too (tarczaFilm1979.js: the old Reymonta in the snow): park false (no park, no queue), zSign -1 (out of the main
+ * stand on the match camera's side, the line facing the far stand: every z and turn mirrored), captainKicker (the
+ * face caption of the man next to the referee), bow (the captains' shot).
+ */
 export class ParkFilmStage1932 {
-  constructor({ world, config, roster = [], captain = 'w32-reyman', shots = PARK_FILM_1932 }) {
+  constructor({ world, config, roster = [], captain = 'w32-reyman', shots = PARK_FILM_1932, park = true, zSign = 1, captainKicker = null, bow = null, startZ = null, gap = null }) {
     this.world = world;
-    this.park = world.stadium?.parkGround || null;
+    this.zs = zSign < 0 ? -1 : 1;
+    this.park = park ? world.stadium?.parkGround || null : null;
     this.park?.setMatchMode(false); // the gate open, the queue going in
     this.group = new THREE.Group();
     this.group.name = 'ParkFilm1932';
@@ -383,7 +389,7 @@ export class ParkFilmStage1932 {
     // the queue walking in at the gate: the crowd's Klocuch fans (queueFans.js), until the kickoff shot
     this.queue = null;
     try {
-      const kit = world.stadium?.crowd?.kit;
+      const kit = park ? world.stadium?.crowd?.kit : null;
       if (kit) this.queue = new ParkQueueFans(kit, this.group);
     } catch (err) {
       console.warn('[ParkFilm1932] the queue is unavailable:', err);
@@ -391,7 +397,7 @@ export class ParkFilmStage1932 {
     this._cheered = false;
     const tunnel = parkShotStart('tunnel', shots);
     this.y1936 = tunnel !== null; // (only the 1936 film has the tunnel shot)
-    this.bow = !this.y1936;
+    this.bow = bow ?? !this.y1936;
     // 1936: the leather match ball, in the Blues' captain's hands on the way out, on the centre spot at the toss
     this.ball = null;
     if (this.y1936) {
@@ -426,7 +432,8 @@ export class ParkFilmStage1932 {
     const red = Array.isArray(config?.redSquad) ? config.redSquad : [];
     const blue = Array.isArray(config?.blueSquad) ? config.blueSquad : [];
     const W = PARK_WALK;
-    const startZ = tunnel === null ? W.startZ : 35.2;
+    const walkZ = tunnel === null ? startZ ?? W.startZ : 35.2;
+    const walkGap = gap ?? W.gap;
     const route = tunnel === null ? {} : { exitZ: 32, speed: 4.15 };
     // Wisła on the screen's left of the referee (x > 0: the match camera looks down +z), Pasy on its right
     const sides = [
@@ -437,7 +444,7 @@ export class ParkFilmStage1932 {
       const ref = pickRefereeData(roster, red, blue);
       const v = factory.createPlayerVisual({ id: 'park32_ref', team: 'red', slot: 3, isGK: false, playerData: ref });
       dressReferee(v, ref?.refereeKit);
-      this._add(v, { ...route, from: { x: 0, z: startZ - 1.6 }, to: { x: 0, z: W.lineZ } }, 'ref');
+      this._add(v, { ...route, from: { x: 0, z: walkZ - 1.6 }, to: { x: 0, z: W.lineZ } }, 'ref');
       for (const { team, squad, side, order } of sides) {
         order.forEach((p, j) => {
           const v2 = factory.createPlayerVisual({
@@ -448,10 +455,10 @@ export class ParkFilmStage1932 {
             playerData: p,
           });
           const x = side * (W.inner + j * W.spacing);
-          const w2 = this._add(v2, { ...route, from: { x: side * W.fileX, z: startZ + j * W.gap }, to: { x, z: W.lineZ } }, j === 0 ? team : null);
+          const w2 = this._add(v2, { ...route, from: { x: side * W.fileX, z: walkZ + j * walkGap }, to: { x, z: W.lineZ } }, j === 0 ? team : null);
           if (this.ball && team === 'blue' && j === 0) this.carrier = w2;
           if (team === 'red') {
-            const role = String(p.slug || '').toLowerCase() === captain ? t('KAPITAN') : (POS_KICKER[p.pos] || (() => ''))();
+            const role = String(p.slug || '').toLowerCase() === captain ? (captainKicker ? captainKicker() : t('KAPITAN')) : (POS_KICKER[p.pos] || (() => ''))();
             this.faces.push({ x, kicker: `WISŁA · ${role}`, title: fullName(p) });
           }
         });
@@ -554,8 +561,8 @@ export class ParkFilmStage1932 {
       if (meet) {
         const m = PARK_MEET[w.meet];
         s.pos.x = m.x;
-        s.pos.z = m.z;
-        s.yaw = m.yaw;
+        s.pos.z = m.z * this.zs;
+        s.yaw = this.zs < 0 ? Math.PI - m.yaw : m.yaw;
         s.speed = 0;
         s.animState = 'idle';
         w.pose = parkMeetPose(w.meet, t - this.meet0, this.bow);
@@ -564,8 +571,8 @@ export class ParkFilmStage1932 {
       } else {
         const st = parkWalkerAt(w.plan, tw, this._st);
         s.pos.x = st.x;
-        s.pos.z = st.z;
-        s.yaw = st.yaw;
+        s.pos.z = st.z * this.zs;
+        s.yaw = this.zs < 0 ? Math.PI - st.yaw : st.yaw;
         s.speed = st.moving ? w.plan.speed ?? PARK_WALK.speed : 0;
         s.animState = st.moving ? 'run' : 'idle';
         w.pose = null;

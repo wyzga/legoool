@@ -312,13 +312,13 @@ const HISTORIC_DATA = [
  */
 export function wislaRetroKit(gk = false, era = 1979, crestUrl = null, variant = null) {
   // 2000 (comebackMode.js 'saragossa'): red with the white polo collar and cuffs, white shorts and socks, FONIKA
-  // across the chest in white, the crest on the chest, names and numbers on the back (a kit of its day, no maker's
-  // name); the keeper in dark grey
+  // across the chest in white, only the white star on the chest (no crest: the player's wish), names and numbers on
+  // the back (a kit of its day, no maker's name); the keeper in dark grey
   if (era === 2000) {
     if (gk) {
-      return normalizeKit({ jersey: '#3B4049', trim: '#F2F3F0', ink: '#F2F3F0', shorts: '#2A2D33', socks: '#2A2D33', sockStripe: '#F2F3F0', boot: '#17181B', bootAccent: '#F2F3F0', glove: '#E8E6DF', collar: 'polo', sponsor: 'FONIKA' }, 'wisla2000-gk', crestUrl);
+      return normalizeKit({ jersey: '#3B4049', trim: '#F2F3F0', ink: '#F2F3F0', shorts: '#2A2D33', socks: '#2A2D33', sockStripe: '#F2F3F0', boot: '#17181B', bootAccent: '#F2F3F0', glove: '#E8E6DF', collar: 'polo', sponsor: 'FONIKA' }, 'wisla2000-gk', null);
     }
-    return normalizeKit({ jersey: '#D0142C', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#F6F6F3', shortsInk: '#D0142C', shortsTrim: '#D0142C', socks: '#F6F6F3', sockStripe: '#E4E4DF', boot: '#17181B', bootAccent: '#F6F6F3', collar: 'polo', sponsor: 'FONIKA' }, 'wisla2000-home', crestUrl);
+    return normalizeKit({ jersey: '#D0142C', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#F6F6F3', shortsInk: '#D0142C', shortsTrim: '#D0142C', socks: '#F6F6F3', sockStripe: '#E4E4DF', boot: '#17181B', bootAccent: '#F6F6F3', collar: 'polo', sponsor: 'FONIKA' }, 'wisla2000-home', null);
   }
   // 1932 (comebackMode.js 'pasy32'): the red shirt with the white star, white shorts, dark socks with a red
   // turn-over, no numbers yet; the keeper in a navy sweater with the white star (as the makieta's)

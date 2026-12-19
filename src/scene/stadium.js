@@ -2121,7 +2121,10 @@ export class NightStadium {
     this.sbTexture.needsUpdate = true;
   }
 
-  /** The 1979 bulb clock's minute held at this (Powroty na Reymonta: the scenario's 85'), null = the match clock. */
+  /**
+   * The 1979 bulb clock's / the ~2000 board's minute held at this (Powroty na Reymonta: the scenario's 85', OSTATNIA
+   * SZANSA's 88' and 120' before the penalties), null = the match clock.
+   */
   setBulbMinute(min = null) {
     this.bulbMinute = Number.isFinite(min) ? min : null;
   }
@@ -2131,7 +2134,7 @@ export class NightStadium {
     // (Powroty: the scenario's minute, as the HUD shows it - setBulbMinute)
     if (this.oldGround && this.venue === 'reymonta1979') this.oldGround.updateClock(score, this.bulbMinute != null ? this.bulbMinute * 60 : clockSec, TEAM_IDENTITY);
     // Reymonta ~1998: the electronic board on the colonnade
-    if (this.r98Ground && reymontaYear(this.venue)) this.r98Ground.updateBoard(score, clockSec, TEAM_IDENTITY);
+    if (this.r98Ground && reymontaYear(this.venue)) this.r98Ground.updateBoard(score, this.bulbMinute != null ? (this.bulbMinute - 1) * 60 : clockSec, TEAM_IDENTITY);
     if (this.varBoard) {
       this._drawVarBoard();
       return;

@@ -228,5 +228,42 @@ ok(/setWinter\(on\) \{[\s\S]{0,400}ovalBand\(0\.01, O\.TRACK_IN/.test(old),'oldR
 ok(main.includes("sc.id === 'tarcza79'"), 'main.js: its toast');
 ok(src('ui/comebackHud.js').includes("sc.id === 'tarcza79'"), 'the picker row');
 
+
+// heavy snowfall: the tracks (players, the ball) white again within seconds, the flakes thicker
+{
+  const { PitchMarks, PITCH_MARKS } = await import('../src/scene/pitchMarks.js');
+  const marks = (env, sec) => {
+    const m = Object.create(PitchMarks.prototype);
+    Object.assign(m, { _men: new Map(), _ball: { x: 0, z: 0, has: false }, _refillT: 0, _clock: -1, _fade: 0, count: 0 });
+    m.clear = () => {};
+    const state = { players: [{ id: 1, pos: { x: 0, y: 0, z: 0 } }], ball: { pos: { x: 5, y: 0.44, z: 0 }, radius: 0.44 }, clockSec: 0, half: 1, halfDurationSec: 120 };
+    for (let t = 0; t < sec; t += 1 / 60) { state.clockSec = t; m.update(state, 1 / 60, env); }
+    return m._fade;
+  };
+  const winter = marks({ wet: 0, snow: 1, snowfall: 1, refillSec: WT.TRACK_REFILL_SEC }, WT.TRACK_REFILL_SEC + 0.5);
+  const ordinary = marks({ wet: 0, snow: 1, snowfall: 1 }, WT.TRACK_REFILL_SEC + 0.5);
+  ok(WT.TRACK_REFILL_SEC <= 10 && winter >= 0.95, `winter: a cleared track white again in ${WT.TRACK_REFILL_SEC} s (refill ${winter.toFixed(2)})`);
+  ok(ordinary < 0.1 && PITCH_MARKS.SNOW_REFILL_SEC >= 100, `an ordinary snowy match still fills them slowly (${ordinary.toFixed(3)})`);
+  ok(wx.includes('e.refillSec = this.winter ? WINTER_TUNING.TRACK_REFILL_SEC : 0'), 'weather.js hands the winter refill to the marks');
+  ok(wx.includes('if (this.winter && look.mode === 1) f *= WINTER_TUNING.SNOWFALL_MULT') &&WT.SNOWFALL_MULT > 1 && 6500 * WT.SNOWFALL_MULT <= 10000, 'weather.js: heavier snowfall in the winter match');
+}
+
+
+// the opening film (tarczaFilm1979.js): the white bowl, the snow, the terraces, the clock, the walkout, the faces
+{
+  const { TARCZA_FILM_1979, TarczaFilmStage1979 } = await import('../src/game/tarczaFilm1979.js');
+  const { MATCH_FILMS } = await import('../src/game/comebackFilm.js');
+  const { ParkFilmStage1932 } = await import('../src/game/parkFilm1932.js');
+  const ids = TARCZA_FILM_1979.map((s) => s.id);
+  ok(['bowl', 'snow', 'terraces', 'clock', 'walkout', 'faces', 'kickoff'].every((id) => ids.includes(id)) && ids.indexOf('snow') < ids.indexOf('walkout') && ids.indexOf('walkout') < ids.indexOf('kickoff'), 'the film: the bowl, the snow, the terraces, the clock, the walkout, the faces, the kickoff (' + ids.join() + ')');
+  ok(TARCZA_FILM_1979.every((s) => s.sec > 0 && typeof s.pose === 'function' && typeof s.title === 'function' && (s.title() || s.id === 'faces')), 'every shot has its length, camera and title (the faces: a name on each)');
+  const txt = TARCZA_FILM_1979.map((s) => (s.kicker?.() || '') + ' ' + s.title()).join(' | ');
+  ok(/14 STYCZNIA 1979/.test(txt) && /śnieg/i.test(txt), 'the day and the snow in the captions');
+  ok(MATCH_FILMS.tarcza79 === TARCZA_FILM_1979, 'registered for the match (comebackFilm.js)');
+  ok(Object.getPrototypeOf(TarczaFilmStage1979) === ParkFilmStage1932, 'the walkout of the 1932 film, reused');
+  const ts = readFileSync(new URL('../src/game/tarczaFilm1979.js', import.meta.url), 'utf8');
+  ok(/captain: 'w79-kapka'/.test(ts) && /park: false/.test(ts) && /zSign: -1/.test(ts), 'Kapka leads them out (his 500th), no park, from the main stand');
+}
+
 console.log(`winter pitch: ${pass} ok, ${fail} failed`);
 process.exit(fail ? 1 : 0);

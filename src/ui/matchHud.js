@@ -1029,6 +1029,12 @@ export class MatchHud {
     this.applyTeamIdentity();
   }
 
+  /** OSTATNIA SZANSA (game/lateStart.js): the clock reads the day's minute (88', 120' before the penalties); null = the match clock. */
+  setClockText(text = null) {
+    this._clockText = text ? String(text) : null;
+    this._lastClockText = null;
+  }
+
   /** TRENING (game/trainingMode.js): the pause menu leaves the training instead of going to the squads. */
   setTraining(on) {
     this._training = Boolean(on);
@@ -1186,6 +1192,7 @@ export class MatchHud {
       const added = this._comeback.minute.includes('+');
       halfText = !added ? t('2. połowa') : state.phase === 'fulltime' ? t('Koniec') : t('Doliczony czas');
     }
+    if (this._clockText) clockText = this._clockText;
     if (state.extraTime > 0) halfText = state.extraTime > 1 ? t('Dogrywka {n}', { n: state.extraTime }) : t('Dogrywka');
     if (state.phase === 'halftime') {
       halfText = state.shootoutNext

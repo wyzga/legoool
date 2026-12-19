@@ -52,7 +52,7 @@ ok(sc.hero === 'w00-frankowski' && sc.lateStart.keeper === 'w00-sarnat', 'Franko
 const wk = wislaRetroKit(false, 2000, '/crest.svg');
 const wg = wislaRetroKit(true, 2000, '/crest.svg');
 ok(wk.sponsor === 'FONIKA' && wk.jersey.toUpperCase() === '#D0142C' && wk.collar === 'polo' && wk.trim === '#FFFFFF', 'Wisła 2000: red, white polo collar, FONIKA');
-ok(/^#F/i.test(wk.shorts) && /^#F/i.test(wk.socks) && !wk.retro && wk.crestUrl === '/crest.svg', 'white shorts and socks, names and crest (not a retro kit)');
+ok(/^#F/i.test(wk.shorts) && /^#F/i.test(wk.socks) && !wk.retro && !wk.crestUrl && !wg.crestUrl, 'white shorts and socks, names, only the white star on the chest (no crest; not a retro kit)');
 ok(wg.id === 'wisla2000-gk' && wg.sponsor === 'FONIKA', 'the keeper too');
 const kr = getClub('saragossa00');
 ok(kr?.name === 'Królewscy Saragossa' && kr.short === 'Królewscy', 'Królewscy Saragossa');
@@ -142,6 +142,8 @@ for (let run = 0; run < 16; run++) {
   let sawEt = false;
   let firstKick = null;
   let order = [];
+  const ends = [];
+  const keepers = [];
   for (let i = 0; i < 60 * 240 && engine.phase !== 'fulltime'; i++) {
     engine.update(1 / 60);
     for (const ev of events.splice(0)) {
@@ -150,6 +152,9 @@ for (let run = 0; run < 16; run++) {
       if (ev.type === 'shootout_kick') {
         if (!firstKick) firstKick = ev.team;
         if (ev.team === 'red') order.push(engine.players.find((p) => p.id === ev.playerId)?.data?.slug);
+        ends.push(Math.sign(engine.ball.pos.x));
+        const gk = engine.players.find((p) => p.isGK && p.team !== ev.team);
+        keepers.push(Math.sign(gk?.pos.x || 0));
       }
     }
     ls.update(1 / 60);
@@ -160,6 +165,7 @@ for (let run = 0; run < 16; run++) {
   }
   ok(sawEt && cues.includes('extra_time'), 'the extra-time beat');
   ok(engine.phase === 'fulltime' && engine.shootout?.done, 'the shootout played to the end');
+  ok(ends.length >= 6 && ends.every((x) => x === 1) && keepers.every((x) => x === 1), `every kick at one end, the left goal (red's at 120:00: +x), the keeper in it: ${ends.join(' ')} / ${keepers.join(' ')}`);
   ok(firstKick === 'red', 'Wisła kick first');
   const takers = sc.lateStart.takers;
   ok(order.every((s, i) => s === takers[i % takers.length] || i >= takers.length), `the takers of that day: ${order.join(' ')}`);
@@ -275,6 +281,40 @@ ok(/if \(eventObj\.lateStart\) break;/.test(mn), 'no "Remis!" toast before its s
 ok(/sc\.id === 'saragossa'/.test(hud) && /late \? t\('88\. minuta'\)/.test(hud) && /wholeMatchOpen\(sc, this\._pickProgress\)/.test(hud), 'the picker: 88. minuta and the locked whole match');
 const en = ['menus', 'main', 'hud'].map((n) => readFileSync(new URL(`../src/i18n/en/${n}.js`, import.meta.url), 'utf8')).join(' ');
 for (const k of ['88. minuta', 'Ostatnia szansa', 'Dogrywka bez bramek. Rzuty karne!', 'Puchar UEFA 2000']) ok(en.includes(`'${k}'`), `EN: ${k}`);
+
+
+// the opening film (saragossaFilm2000.js): the stadium, nobody gave Wisła a chance, the miracle, the three scorers
+// up close, the scoreboard at 88' with 3:1, Sarnat with the ball: it is in your hands
+{
+  const { SARAGOSSA_FILM_2000, SCORER_SPOTS } = await import('../src/game/saragossaFilm2000.js');
+  const { MATCH_FILMS } = await import('../src/game/comebackFilm.js');
+  const { WISLA_2000_SCORERS } = await import('../src/game/comebackMode.js');
+  const ids = SARAGOSSA_FILM_2000.map((s) => s.id);
+  ok(ids.join() === 'stadium,empty,half,miracle,iheanacho,frankowski,moskal,board,keeper,go', 'the film: stadium, no chance, the miracle, three scorers, the board, Sarnat, the task (' + ids.join() + ')');
+  ok(SARAGOSSA_FILM_2000.every((s) => s.sec > 0 && typeof s.pose === 'function' && typeof s.title === 'function' && s.title()), 'every shot has its length, camera and title');
+  const total = SARAGOSSA_FILM_2000.reduce((a, s) => a + s.sec, 0);
+  ok(total >= 25 && total <= 50, 'the film lasts ' + total.toFixed(1) + ' s');
+  const txt = SARAGOSSA_FILM_2000.map((s) => (s.kicker?.() || '') + ' ' + s.title()).join(' | ');
+  ok(/dogrywk/i.test(txt) && /1:4/.test(txt) && /cud/i.test(txt) && /88/.test(txt) && /3:1/.test(txt) && /rękach/i.test(txt) && /4:1/.test(txt) && /karn/i.test(txt) && /wyższość/i.test(txt), 'the story: 1:4 away, the miracle, 88. minuta at 3:1, in your hands, the 4:1, the penalties, Wisła better');
+  ok(/Iheanacho/.test(txt) && /Frankowski/i.test(txt) && /Moskal/.test(txt), 'the earlier scorers named');
+  ok(MATCH_FILMS['saragossa:late'] === SARAGOSSA_FILM_2000, 'registered for the late start (comebackFilm.js)');
+  ok(SCORER_SPOTS.length === 3 && WISLA_2000_SCORERS.length >= 2 && WISLA_2000_SCORERS.every((p) => p.surname && p.num), 'the scorers not in the six: Iheanacho, Moskal (their figures for the close-ups)');
+  const kx = SARAGOSSA_FILM_2000.find((s) => s.id === 'board').pose({ board: { x: 20, y: 18, z: -46 }, keeper: { x: -26, z: 0, ax: 1 } });
+  ok(kx.from && kx.to && kx.to.l[1] > 10, 'the board shot looks up at the scoreboard');
+  ok(/lateStartFilm = true;[\s\S]{0,400}comebackMatchFilm\?\.play\(sc, config, 'saragossa:late'\)[\s\S]{0,300}onEnd = \(\) => \{[\s\S]{0,120}lateStartCue\('start'\)/.test(mn) && mn.includes("if (kind === 'start' && lateStartFilm) return;"), 'main.js: the film first, its toast after the film');
+  ok(mn.includes("world.stadium?.setBulbMinute?.(sc.lateStart?.minute || 88)") && /kind === 'extra_time'\) \{\s*world\.stadium\?\.setBulbMinute\?\.\(120\)/.test(mn), "main.js: the board on the colonnade shows 88', then 120' before the penalties");
+  // after the 4:1: the card - extra time went by without a goal, the penalties decide it all
+  const { SARAGOSSA_ET_2000 } = await import('../src/game/saragossaFilm2000.js');
+  const et = SARAGOSSA_ET_2000.map((s) => (s.kicker?.() || '') + ' ' + s.title()).join(' | ');
+  ok(MATCH_FILMS['saragossa:et'] === SARAGOSSA_ET_2000 && /120/.test(et) && /Dogrywka bez rozstrzygnięcia/.test(et) && /zadecydują rzuty karne/.test(et), 'after the 4:1 a card: extra time settled nothing, the penalties decide it (' + et + ')');
+  ok(/kind === 'extra_time'\) \{[\s\S]{0,600}comebackMatchFilm\?\.play\(sc, lastMatchConfig, 'saragossa:et'\)/.test(mn), "main.js: the card on lateStart's extra_time cue (the break before the shootout waits for it)");
+  ok(mn.includes("if (engine?.phase === 'halftime' && engine._pendingShootout) engine.phaseTimer = Math.min(engine.phaseTimer, 0.4);"), 'after the card the shootout card at once (no empty beat)');
+  ok(mn.includes("if (!comebackMatch && appMode !== 'comeback') audio?.updateMatch?.(state, 'red');"), 'no "Che sera sera" in the historic matches and challenges');
+  const sd = readFileSync(new URL('../src/scene/stadium.js', import.meta.url), 'utf8');
+  const mh = readFileSync(new URL('../src/ui/matchHud.js', import.meta.url), 'utf8');
+  ok(mh.includes('if (this._clockText) clockText = this._clockText;') && mn.includes("matchHud.setClockText?.(`${sc.lateStart?.minute || 88}'`)") && mn.includes("matchHud?.setClockText?.(\"120'\")") && mn.includes('lateStart = null;\n      matchHud?.setClockText?.(null);'), "the HUD clock reads 88', then 120', and the match clock again afterwards");
+  ok(sd.includes('this.r98Ground.updateBoard(score, this.bulbMinute != null ? (this.bulbMinute - 1) * 60 : clockSec') && r98.includes('Math.min(120,'), "stadium.js: the ~2000 board holds the scenario's minute");
+}
 
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

@@ -114,7 +114,7 @@ assert.match(readFileSync(new URL('../src/scene/reymonta1998.js', import.meta.ur
 // wiring: the stadium builds it for a year, the world bakes its flat fans, no CO2 or light show in 1998
 const src = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 assert.match(src('scene/stadium.js'), /new Reymonta1998\(\{ year: year98/);
-assert.match(src('scene/stadium.js'), /this\.r98Ground\.updateBoard\(score, clockSec, TEAM_IDENTITY\)/);
+assert.ok(src('scene/stadium.js').includes('this.r98Ground.updateBoard(score, this.bulbMinute != null ? (this.bulbMinute - 1) * 60 : clockSec, TEAM_IDENTITY)')); // (the match clock, or the scenario's minute held)
 assert.match(src('scene/world.js'), /reymontaYear\(venue\) \? this\.stadium\?\.r98Crowd/);
 assert.match(src('scene/world.js'), /!reymontaYear\(this\.stadium\?\.venue\)\) this\.pyro\.co2Jets/);
 assert.match(src('scene/dayLight.js'), /stadium\.r98Ground\?\.setLamps\(lampK\)/);

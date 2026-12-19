@@ -1712,8 +1712,10 @@ async function bootstrap() {
     };
 
     // OSTATNIA SZANSA: what the match's last minutes say (game/lateStart.js onCue)
+    let lateStartFilm = false; // OSTATNIA SZANSA's opening film runs: the start cue waits for its end
     const lateStartCue = (kind) => {
       const later = (text, ms, delay) => setTimeout(() => appMode === 'match' && lateStart && matchHud?.showToast(text, ms), delay);
+      if (kind === 'start' && lateStartFilm) return;
       if (kind === 'start') {
         matchHud?.showToast(t('88′ · 3:1, w Saragossie było 1:4. Piłka u Sarnata'), 3000);
         later(t('Strzel gola na 4:1, zanim sędzia skończy mecz!'), 3000, 3100);
@@ -1721,7 +1723,17 @@ async function bootstrap() {
         world?.triggerCrowdExcitement?.(1.2);
         later(t('4:1! W dwumeczu 5:5: dogrywka'), 2600, 600);
       } else if (kind === 'extra_time') {
-        matchHud?.showToast(t('Dogrywka bez bramek. Rzuty karne!'), 3400);
+        world.stadium?.setBulbMinute?.(120);
+        matchHud?.setClockText?.("120'");
+        // the card: extra time went by without a goal, the penalties decide it (saragossaFilm2000.js SARAGOSSA_ET_2000;
+        // the break before the shootout waits for it), the toast only without it
+        const sc = getComebackScenario('saragossa');
+        if (sc && comebackMatchFilm?.play(sc, lastMatchConfig, 'saragossa:et')) {
+          // (the card said it: the shootout's own card right after it, no empty beat)
+          comebackMatchFilm.onEnd = () => {
+            if (engine?.phase === 'halftime' && engine._pendingShootout) engine.phaseTimer = Math.min(engine.phaseTimer, 0.4);
+          };
+        } else matchHud?.showToast(t('Dogrywka bez bramek. Rzuty karne!'), 3400);
       } else if (kind === 'won') {
         world?.triggerCrowdExcitement?.(1.2);
         later(t('Wisła w 2. rundzie, jak 28 września 2000! Akcja zaliczona'), 3800, 1800);
@@ -1859,6 +1871,7 @@ async function bootstrap() {
       penaltyStart = null;
       lateStart?.dispose();
       lateStart = null;
+      matchHud?.setClockText?.(null);
       setWinterPitch(null);
       if (!retroMatch && !comebackMatch) return;
       comebackMatch = null;
@@ -1889,6 +1902,7 @@ async function bootstrap() {
       resetComebackFx();
       comebackHud?.hide();
       matchHud.setComeback?.(null);
+      matchHud.setClockText?.(null);
       engine?.returnToDraft?.();
       audio?.stopAmbient?.();
       const club = stageComebackNight(sc); // the rival's kits and crest, the comeback's weather and light (1979: the old ground)
@@ -1935,7 +1949,18 @@ async function bootstrap() {
       }
       if (config.lateStart) {
         lateStart = new LateStart({ engine, scenario: sc, onCue: lateStartCue });
+        // the story of that afternoon over the staged 88th minute first (saragossaFilm2000.js), then the cue
+        lateStartFilm = true;
         lateStart.begin();
+        world.stadium?.setBulbMinute?.(sc.lateStart?.minute || 88); // (the board on the colonnade and the HUD: 88')
+        matchHud.setClockText?.(`${sc.lateStart?.minute || 88}'`);
+        const film = Boolean(comebackMatchFilm?.play(sc, config, 'saragossa:late'));
+        lateStartFilm = false;
+        if (film) {
+          comebackMatchFilm.onEnd = () => {
+            if (appMode === 'match' && lateStart) lateStartCue('start');
+          };
+        } else lateStartCue('start');
         return;
       }
       // Malmö: the comeback's opening film first, with the kickoff's captions; 1932: the park's own film (the queue,
@@ -3765,7 +3790,9 @@ async function bootstrap() {
         if (!smoczyca?.active) passCombo?.update(state, solo ? 'red' : passCombo._prevTeam || 'red');
         if (!smoczyca?.active && !replay?.active) fieldCalls?.update(state, fxDt);
         celebrations?.update(state, fxDt);
-        audio?.updateMatch?.(state, 'red'); // "Che sera sera" late in the second half when we lead
+        // "Che sera sera" late in the second half when we lead - never in the historic matches and challenges (POWROTY:
+        // today's song, nobody sang it in 1932, 1979 or 2000)
+        if (!comebackMatch && appMode !== 'comeback') audio?.updateMatch?.(state, 'red');
         weatherShift.update(state, fxDt); // Zmienna pogoda: changes start on the match clock, blend over seconds of play
         world.timeScale =
           (superShot ? superShot.timeScale : 1) *

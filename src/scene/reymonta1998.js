@@ -48,7 +48,8 @@ export const REYMONTA_1998 = Object.freeze({
   WALL_H: 1.05,
   MAIN_ROWS: 22,
   MAIN_HALF: 44, // the main stand's lower rows run to |x| 44...
-  MAIN_TAPER: 0.55, // ...the upper ones each this much shorter at both ends (from row 6)
+  MAIN_TAPER: 0, // ...the upper ones each this much shorter at both ends (from row 6); 0: every row as long, the stand's
+  // upper edges level (the player's photo), not cut back at the ends
   MAIN_AISLES: [-36, -27, -18, -10.2, 10.2, 18, 27, 36],
   VIP_HALF: 9.6, // the VIP box (and the red seats below it) between these aisles
   VIP_ROW: 11, // the loge: armchairs under the box's canopy from this row...
@@ -1523,7 +1524,7 @@ export class Reymonta1998 {
     const name = (id, fb) => String(id?.short || fb).toUpperCase().slice(0, 9);
     const home = name(ids?.red, 'WISŁA');
     const away = name(ids?.blue, isEn ? 'GUESTS' : 'GOŚCIE');
-    const min = Math.min(99, Math.floor(Math.max(0, clockSec) / 60) + 1);
+    const min = Math.min(120, Math.floor(Math.max(0, clockSec) / 60) + 1);
     const key = `${home}|${away}|${score.red}|${score.blue}|${min}`;
     if (key === B.key && !force) return;
     B.key = key;

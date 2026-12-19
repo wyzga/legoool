@@ -128,7 +128,7 @@ ok(/if \(hasPenaltyStart\(sc\)\) return startComebackMatch\(sc\.id, \{ penalty: 
 ok(/penaltyStart\?\.update\(simDt\)/.test(mn) && /penaltyStart\?\.handleEvent\(eventObj\)/.test(mn), 'per frame and per event');
 ok(/lastMatchConfig\?\.penaltyStart\) \{\s*penaltyStart\.begin\(\)/.test(mn), 'the rematch starts from the penalty again');
 ok(/penaltyStart\?\.dispose\(\);\s*penaltyStart = null;/.test(mn), 'cleaned up with the retro match');
-ok(/if \(config\.penaltyStart\) \{[\s\S]{0,200}return;\s*\}\s*if \(config\.lateStart\) \{[\s\S]{0,200}return;\s*\}\s*\/\/ Malmö/.test(mn), 'no walkout film before the penalty (nor before the last minutes of 2000)');
+ok(/if \(config\.penaltyStart\) \{[\s\S]{0,200}return;\s*\}\s*if \(config\.lateStart\) \{[\s\S]{0,900}'saragossa:late'[\s\S]{0,400}return;\s*\}\s*\/\/ Malmö/.test(mn), 'no walkout film before the penalty (the last minutes of 2000: their own story film, saragossaFilm2000.js)');
 ok(/\(hasPenaltyStart\(sc\) \|\| hasLateStart\(sc\)\) && col === 0\) this\.onPick/.test(hud) && /pen \? t\('Karny'\)/.test(hud), 'the picker: KARNY and the whole match');
 ok(PENALTY_START_TUNING.RETAKE_SEC > 1, 'a beat before the retake');
 

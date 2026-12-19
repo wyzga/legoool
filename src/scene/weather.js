@@ -608,7 +608,7 @@ export class WeatherFx {
       uWxIceA: { value: new Array(WINTER_TUNING.ICE_MAX).fill(0) },
     };
     this.winter = false; // ZIMOWA MURAWA: setWinterPitch
-    this._pitchEnv = { wet: 0, snow: 0, snowfall: 0 };
+    this._pitchEnv = { wet: 0, snow: 0, snowfall: 0, refillSec: 0 };
     this._ballMats = [];
     this._sprites = [];
     this._base = null;
@@ -621,6 +621,8 @@ export class WeatherFx {
     e.wet = this.pitchU.uWxWet.value;
     e.snow = this.snowCover;
     e.snowfall = this._snowfall;
+    // ZIMOWA MURAWA: heavy snowfall closes the tracks within seconds
+    e.refillSec = this.winter ? WINTER_TUNING.TRACK_REFILL_SEC : 0;
     return e;
   }
 
@@ -807,6 +809,8 @@ export class WeatherFx {
     // the high tactical camera sees the whole field of flakes from 40 m up, where they are specks anyway
     const cam = this.world.cameraController;
     if ((cam?.mode === 'tactical' || cam?.mode === 'top') && !cam.cinematic) f *= LOW_END ? 0.5 : 0.7;
+    // ZIMOWA MURAWA: it snowed hard that day
+    if (this.winter && look.mode === 1) f *= WINTER_TUNING.SNOWFALL_MULT;
     return Math.min(MAX_INSTANCES, Math.round(look.particles * f * k));
   }
 

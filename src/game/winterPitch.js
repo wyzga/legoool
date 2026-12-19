@@ -30,6 +30,9 @@ export const WINTER_TUNING = Object.freeze({
   STICK_GAP_SEC: 2.4, // never twice within this
   STICK_GRACE_SEC: 0.18, // a ball just kicked flies clear of it for a moment
   STICK_ICE: 0.3, // no digging in where the ice is at least this
+  // the snowfall (it snowed hard that day)
+  SNOWFALL_MULT: 1.5, // this many times the flakes of an ordinary snowy match (weather.js)
+  TRACK_REFILL_SEC: 6, // a fully cleared track (players, the ball) is white again in this long (pitchMarks.js)
 });
 const W = WINTER_TUNING;
 

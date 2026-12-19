@@ -352,6 +352,13 @@ export const WISLA_2000 = Object.freeze([
   P00('frankowski', 'Napastnicy', 21, 'Tomasz', 'Frankowski', { hairStyle: 'receding_short_buzz', hairHex: '#2c1b12', browHex: '#21150e' }, { pac: 84, sho: 92, pas: 74, def: 48, gk: 60 }),
 ]);
 
+// ...and the two of that afternoon's scorers who are not among the six (historiawisly.pl: Kelechi Iheanacho the 1:1
+// in the 51st minute, Kazimierz Moskal the 3:1 in the 61st): only the opening film shows them (saragossaFilm2000.js)
+export const WISLA_2000_SCORERS = Object.freeze([
+  P00('iheanacho', 'Napastnicy', 19, 'Kelechi', 'Iheanacho', { skin: 'deep_brown', skinHex: '#6A3F28', hairStyle: 'short_crop', hairHex: '#1a1410', browHex: '#140f0c' }, { pac: 86, sho: 80, pas: 70, def: 48, gk: 60 }),
+  P00('moskal', 'Obrońcy', 7, 'Kazimierz', 'Moskal', { hairStyle: 'short_side_slick', hairHex: '#3a2618', browHex: '#2e1d12' }, { pac: 72, sho: 70, pas: 80, def: 80, gk: 60 }),
+]);
+
 /**
  * fkSide: +1 = the touchline further from the camera (top of the screen), −1 = nearer (bottom). Box spots
  * are given as depth d (metres out from their goal line) and n (metres across, + = the free kick's side).

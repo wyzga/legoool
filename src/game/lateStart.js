@@ -91,7 +91,7 @@ export class LateStart {
     this._restore();
     e.firstLeg = this.scenario.firstLeg ? { ...this.scenario.firstLeg } : null;
     const takers = (cfg.takers || []).map((s) => this._bySlug(s)?.id).filter(Boolean);
-    e.shootoutPlan = { first: 'red', order: { red: takers } };
+    e.shootoutPlan = { first: 'red', order: { red: takers }, end: 'red' }; // (every kick at one end: the left goal, as that day)
     e.shootout = null;
     e._pendingShootout = false;
     // the 2nd half: ends changed (red attacks −X), the usual reset of everybody (then placed below)

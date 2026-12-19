@@ -12,6 +12,8 @@ import { t } from '../i18n.js';
 import { oppGoalX } from './sides.js';
 import { oldClockCentre as clockAt } from '../scene/oldReymonta.js';
 import { PARK_FILM_1932, PARK_FILM_1936, ParkFilmStage1932 } from './parkFilm1932.js';
+import { TARCZA_FILM_1979, TarczaFilmStage1979 } from './tarczaFilm1979.js';
+import { SARAGOSSA_FILM_2000, SARAGOSSA_ET_2000, SaragossaFilmStage2000 } from './saragossaFilm2000.js';
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -187,11 +189,16 @@ export const MATCH_FILMS = Object.freeze({
   malmo: KICKOFF_SHOTS(COMEBACK_FILMS.malmo),
   pasy32: PARK_FILM_1932, // 1932: the park, the queue, the trees, the fence, the walkout, the faces (parkFilm1932.js)
   blues36: PARK_FILM_1936,
+  tarcza79: TARCZA_FILM_1979, // 1979 on the snow: the white bowl, the terraces, the clock, the walkout (tarczaFilm1979.js)
+  // 2000: before OSTATNIA SZANSA's 88th minute (main.js plays it over lateStart's staging), not before the whole match
+  'saragossa:late': SARAGOSSA_FILM_2000,
+  // ...and after its 4:1: extra time without a goal, the penalties decide it (main.js, lateStart's 'extra_time' cue)
+  'saragossa:et': SARAGOSSA_ET_2000,
 });
 
 // A film's own scene (its figures, the venue's state while it runs): new Stage({ world, config, roster, captain }),
 // then update(t, step) each frame, ctx() into the shots' ctx, dispose() at the end
-const MATCH_FILM_STAGES = Object.freeze({ pasy32: ParkFilmStage1932, blues36: ParkFilmStage1932 });
+const MATCH_FILM_STAGES = Object.freeze({ pasy32: ParkFilmStage1932, blues36: ParkFilmStage1932, tarcza79: TarczaFilmStage1979, 'saragossa:late': SaragossaFilmStage2000, 'saragossa:et': SaragossaFilmStage2000 });
 
 export class ComebackMatchFilm {
   /** engine: MatchEngine; hud: comebackHud (its film layer and captions); roster: the referee's face. */
@@ -212,11 +219,15 @@ export class ComebackMatchFilm {
     this._shot = -1;
     this._padUp = false;
     this._end = 0;
+    this.onEnd = null; // (main.js: what waits for the film, e.g. OSTATNIA SZANSA's start cue)
   }
 
-  /** Right after beginMatch: the film for this scenario (false: it has none). config: the match's (its squads). */
-  play(sc, config = null) {
-    const shots = MATCH_FILMS[sc?.id];
+  /**
+   * Right after beginMatch: the film for this scenario (false: it has none). config: the match's (its squads). key:
+   * another film of the scenario's (2000: 'saragossa:late' before the 88th minute).
+   */
+  play(sc, config = null, key = sc?.id) {
+    const shots = MATCH_FILMS[key];
     if (!shots?.length || !this.engine || !this.world) return false;
     this._sc = sc;
     this._shots = shots;
@@ -231,9 +242,9 @@ export class ComebackMatchFilm {
     document.body.classList.add('smok-cine'); // (the match HUD goes: superShot.css)
     this.hud?.showFilm?.(sc);
     this._cap = null;
-    const Stage = MATCH_FILM_STAGES[sc.id];
+    const Stage = MATCH_FILM_STAGES[key];
     try {
-      this._stage = Stage ? new Stage({ world: this.world, config: config || {}, roster: this.roster, captain: sc.captain ?? sc.hero, shots }) : null;
+      this._stage = Stage ? new Stage({ world: this.world, engine: this.engine, config: config || {}, roster: this.roster, captain: sc.captain ?? sc.hero, shots }) : null;
     } catch (err) {
       console.warn('[ComebackMatchFilm] no scene for the film:', err);
       this._stage = null;
@@ -331,6 +342,9 @@ export class ComebackMatchFilm {
     this.hud?.hide?.();
     this.engine.userControlLock = false;
     this.engine.input?.consumeActions?.();
+    const end = this.onEnd;
+    this.onEnd = null;
+    end?.();
   }
 
   /** The match was left while the film ran. */

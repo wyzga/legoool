@@ -7,7 +7,7 @@
 //            goalmouths and the middle are visibly worked in the rain and the snow (faster in the rain);
 //            a dry pitch barely shows it (the pitch shader, weather.js);
 //   tracks   on a snowy pitch every runner and the rolling ball clear a trail down to the green; fresh
-//            snow slowly fills them in again.
+//            snow slowly fills them in again (in the heavy snowfall of the winter match within seconds).
 //
 // All of it is one small render target the size of the pitch plane (R = scuff, G = cleared snow, B = wear).
 // New marks are queued and drawn into it as a single instanced batch on the frames that have any; the pitch
@@ -51,6 +51,7 @@ export const PITCH_MARKS = {
   BALL_TRACK_CLEAR: 0.6,
   SNOW_REFILL_SEC: 150, // steady snowfall fills a fully cleared track in this long
   REFILL_TICK: 2.5,
+  REFILL_TICK_FAST: 0.4, // the same in the winter match (env.refillSec), so the tracks whiten smoothly
   SNOW_FROM: 0.03, // settled snow (weather.snowCover) from which tracks are left
 };
 
@@ -209,7 +210,8 @@ export class PitchMarks {
    * Once a frame with the live match state (not in a replay, not paused): slides, wear, snow tracks.
    * @param {object} state match state (players, ball, clockSec, halfDurationSec, half)
    * @param {number} dt game time step
-   * @param {{ wet: number, snow: number, snowfall: number }} env pitch wetness / settled snow / snowfall now (0..1)
+   * @param {{ wet: number, snow: number, snowfall: number, refillSec?: number }} env pitch wetness / settled snow / snowfall now (0..1);
+   *   refillSec > 0: a cleared track is white again this fast (the winter match)
    */
   update(state, dt, env) {
     const M = PITCH_MARKS;
@@ -306,11 +308,13 @@ export class PitchMarks {
       }
     }
 
-    // falling snow fills the tracks in again
-    if (env.snowfall > 0.01) {
+    // falling snow fills the tracks in again (ZIMOWA MURAWA: heavy snowfall, within seconds)
+    const fast = env.refillSec > 0;
+    const fall = fast ? 1 : env.snowfall;
+    if (fall > 0.01) {
       this._refillT += dt;
-      if (this._refillT >= M.REFILL_TICK) {
-        this._fade += (this._refillT / M.SNOW_REFILL_SEC) * env.snowfall;
+      if (this._refillT >= (fast ? M.REFILL_TICK_FAST : M.REFILL_TICK)) {
+        this._fade += (this._refillT / (fast ? env.refillSec : M.SNOW_REFILL_SEC)) * fall;
         this._refillT = 0;
       }
     }
