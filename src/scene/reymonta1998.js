@@ -61,7 +61,7 @@ export const REYMONTA_1998 = Object.freeze({
   EAST_AISLES: [-36, -27, -18, -9, 0, 9, 18, 27, 36],
   TOWER_IN: 3.4, // the towers: behind the stand's top, this far in from its ends
   TOWER: 4.2,
-  TOWER_H: 17,
+  TOWER_H: 18.8, // (tall enough for the mural over the boards)
   CREST_BOARD_H: 1.7,
   // the ends of 1998: arcs of terraces round (±END_CX, 0), the front row at END_R0, cut where they would meet the
   // long stands' corners (|z| of the front row END_ZMAX)
@@ -402,6 +402,7 @@ export class Reymonta1998 {
 
     this._adMeshes(aniso);
     this._boxFront(aniso);
+    this._mural(aniso);
     this._scoreboard();
     this._lampHeads();
     this._trees();
@@ -688,8 +689,13 @@ export class Reymonta1998 {
       b.box(x, zc, 0.12, 0.12, R.TOWER_H + 0.32, 2.4, COL.mastDark, { top: false }); // the aerial
       // the ad panel on the face (painted), framed
       const ya = top + H + 1.5;
+      if (s > 0) {
+        // the left one seen from the pitch (the left goal's side): the painted mural (_mural)
+        this.muralSpot = { x, z: zc - T / 2 - 0.02, y0: ya - 0.3, w: T - 0.5, h: (T - 0.5) * 1.5 };
+        continue;
+      }
       b.box(x, zc - T / 2 - 0.06, T - 0.4, 0.1, ya - 0.15, 3.8, COL.frame, { top: 'smooth' });
-      this.crestBoards.far.push({ cx: x, cz: zc - T / 2 - 0.12, y0: ya, w: T - 0.7, h: 3.5, nx: 0, nz: -1, k: s < 0 ? 0 : 9 });
+      this.crestBoards.far.push({ cx: x, cz: zc - T / 2 - 0.12, y0: ya, w: T - 0.7, h: 3.5, nx: 0, nz: -1, k: 0 });
     }
   }
 
@@ -927,6 +933,200 @@ export class Reymonta1998 {
     this.nearGroup.add(face, glass, lampMesh);
   }
 
+  // -- the mural on the east stand's left tower (the photos of the early 2000s): on whitewash, a blue flag with
+  // "Wisła Pany" and a red one with a white star held up over a column of smiling kids, the slogan MŁODZIEŻ Z NAMI
+  // WIŚLAKAMI, at the foot two little players in red shirts with the star, one with a ball (drawn here, naive style)
+  _mural(aniso) {
+    const m = this.muralSpot;
+    if (typeof document === 'undefined' || !m) return;
+    const W = 512;
+    const H = Math.round(W * (m.h / m.w));
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const g = cv.getContext('2d');
+    const rnd = mulberry(1906);
+    // the whitewash, weathered
+    g.fillStyle = '#ecebe4';
+    g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 60; i++) {
+      g.fillStyle = `rgba(120,115,100,${0.03 + rnd() * 0.05})`;
+      const x = rnd() * W;
+      g.fillRect(x, rnd() * H * 0.3, 2 + rnd() * 10, H * (0.2 + rnd() * 0.8)); // the streaks
+    }
+    g.strokeStyle = 'rgba(90,90,85,0.5)';
+    g.lineWidth = 6;
+    g.strokeRect(3, 3, W - 6, H - 6);
+    const ink = '#2a2522';
+    const skin = '#f2c49b';
+    // a kid's head: hair, face, eyes, smile
+    const head = (cx, cy, r, hair, cap) => {
+      g.fillStyle = hair;
+      g.beginPath();
+      g.arc(cx, cy - r * 0.15, r * 1.08, Math.PI * 0.95, Math.PI * 2.05);
+      g.fill();
+      g.fillStyle = skin;
+      g.strokeStyle = ink;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.ellipse(cx, cy + r * 0.08, r * 0.92, r * 0.86, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      if (cap) {
+        g.fillStyle = cap;
+        g.beginPath();
+        g.ellipse(cx, cy - r * 0.55, r * 0.95, r * 0.42, 0, Math.PI, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      } else {
+        g.fillStyle = hair;
+        g.beginPath();
+        g.ellipse(cx, cy - r * 0.55, r * 0.9, r * 0.35, 0, Math.PI, Math.PI * 2);
+        g.fill();
+      }
+      for (const dx of [-0.33, 0.33]) {
+        g.fillStyle = '#fff';
+        g.beginPath();
+        g.ellipse(cx + dx * r, cy - r * 0.02, r * 0.17, r * 0.22, 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        g.fillStyle = ink;
+        g.beginPath();
+        g.arc(cx + dx * r + r * 0.03, cy + r * 0.04, r * 0.08, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.beginPath();
+      g.arc(cx, cy + r * 0.3, r * 0.32, 0.15 * Math.PI, 0.85 * Math.PI);
+      g.stroke();
+    };
+    const hand = (cx, cy, r) => {
+      g.fillStyle = skin;
+      g.strokeStyle = ink;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.ellipse(cx, cy, r * 0.8, r, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      for (let k = -2; k <= 1; k++) {
+        g.beginPath();
+        g.moveTo(cx + k * r * 0.35, cy - r * 0.3);
+        g.lineTo(cx + k * r * 0.45, cy - r * 1.4);
+        g.stroke();
+      }
+    };
+    const star = (cx, cy, ro, col) => {
+      g.fillStyle = col;
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const r = i % 2 ? ro * 0.4 : ro;
+        g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      }
+      g.closePath();
+      g.fill();
+    };
+    const u = W / 427; // (laid out on the photo's 427 wide)
+    const S = (v) => v * u;
+    // (the drawing a little larger than on the wall, so it reads from the pitch)
+    g.save();
+    g.translate(W / 2, H * 0.5);
+    g.scale(1.22, 1.22);
+    g.translate(-S(222), -S(355));
+    // the flags on their poles: blue "Wisła Pany", red with the white star
+    g.strokeStyle = '#6b5a3a';
+    g.lineWidth = S(4);
+    g.beginPath();
+    g.moveTo(S(215), S(140));
+    g.lineTo(S(232), S(330));
+    g.moveTo(S(303), S(105));
+    g.lineTo(S(312), S(300));
+    g.stroke();
+    g.save();
+    g.translate(S(268), S(158));
+    g.rotate(-0.05);
+    g.fillStyle = '#c8282a';
+    g.fillRect(-S(42), -S(52), S(84), S(104));
+    star(0, 0, S(30), '#fff');
+    g.restore();
+    g.save();
+    g.translate(S(195), S(160));
+    g.rotate(-0.12);
+    g.fillStyle = '#2f7fb8';
+    g.fillRect(-S(48), -S(55), S(100), S(110));
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.font = `italic bold ${S(30)}px "Segoe Script", "Brush Script MT", cursive`;
+    g.fillText('Wisła', 0, -S(6));
+    g.fillText('Pany', S(4), S(32));
+    g.restore();
+    // the column of kids
+    hand(S(140), S(245), S(16));
+    hand(S(318), S(240), S(16));
+    head(S(197), S(265), S(36), '#b8542a');
+    head(S(262), S(260), S(36), '#7fa8c0');
+    head(S(305), S(318), S(32), '#1c1a1a');
+    hand(S(230), S(305), S(13));
+    head(S(268), S(368), S(36), '#3a2a20');
+    hand(S(322), S(400), S(16));
+    // the slogan
+    g.fillStyle = '#2a5aa0';
+    g.textAlign = 'left';
+    g.font = `bold ${S(30)}px "Arial Narrow", Arial, sans-serif`;
+    g.fillText('MŁODZIEŻ', S(74), S(335), S(150));
+    g.fillText('Z NAMI', S(74), S(368), S(110));
+    g.fillText('WIŚLAKAMI', S(74), S(400), S(160));
+    // the two little players: red shirts with a white star, white shorts, striped socks, one with the ball
+    const player = (cx, capCol, hair) => {
+      g.fillStyle = '#c8282a';
+      g.strokeStyle = ink;
+      g.lineWidth = 3;
+      g.fillRect(cx - S(36), S(470), S(72), S(70));
+      g.strokeRect(cx - S(36), S(470), S(72), S(70));
+      star(cx, S(498), S(11), '#fff');
+      g.fillStyle = '#f4f4f0';
+      g.fillRect(cx - S(30), S(540), S(60), S(24));
+      g.strokeRect(cx - S(30), S(540), S(60), S(24));
+      for (const dx of [-S(15), S(15)]) {
+        for (let k = 0; k < 4; k++) {
+          g.fillStyle = k % 2 ? '#fff' : '#c8282a';
+          g.fillRect(cx + dx - S(6), S(564) + k * S(9), S(12), S(9));
+        }
+        g.fillStyle = ink;
+        g.beginPath();
+        g.ellipse(cx + dx, S(604), S(13), S(7), 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      head(cx, S(440), S(32), hair, capCol);
+    };
+    player(S(205), '#6aa0c8', '#1c1a1a');
+    player(S(262), '#7fb0d0', '#5a3a28');
+    hand(S(298), S(430), S(15));
+    // the ball in the first one's arms
+    g.fillStyle = '#fff';
+    g.strokeStyle = ink;
+    g.beginPath();
+    g.arc(S(185), S(505), S(26), 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(S(160), S(500));
+    g.quadraticCurveTo(S(185), S(485), S(210), S(500));
+    g.moveTo(S(185), S(480));
+    g.quadraticCurveTo(S(200), S(505), S(185), S(530));
+    g.stroke();
+    g.restore();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = aniso || 4;
+    this.muralTex = tex;
+    this.muralMat = new THREE.MeshLambertMaterial({ map: tex });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), this.muralMat);
+    mesh.position.set(m.x, m.y0 + m.h / 2, m.z);
+    mesh.rotation.y = Math.PI; // (faces the pitch, -z)
+    mesh.name = 'Reymonta1998Mural';
+    this.group.add(mesh);
+  }
+
   // -- the electronic scoreboard on the colonnade's roof, at its right-hand end seen from the pitch (+x; amber dots)
   _scoreboard() {
     if (typeof document === 'undefined') return;
@@ -1161,7 +1361,7 @@ export class Reymonta1998 {
   setDaylight(k = 1) {
     const wall = R.NIGHT_WALL + (1 - R.NIGHT_WALL) * k;
     for (const m of Object.values(this.mats)) m.color.setScalar(wall);
-    for (const m of [...(this.treeMats || []), ...(this.scoreboardMats || []), this.housingMat, this.adMat, this.crestMat, this.boxMat, this.glassMat].filter(Boolean)) {
+    for (const m of [...(this.treeMats || []), ...(this.scoreboardMats || []), this.housingMat, this.adMat, this.crestMat, this.boxMat, this.glassMat, this.muralMat].filter(Boolean)) {
       m.userData.base ??= m.color.clone();
       m.color.copy(m.userData.base).multiplyScalar(wall);
     }
@@ -1193,9 +1393,9 @@ export class Reymonta1998 {
   dispose() {
     this.group.parent?.remove(this.group);
     this.group.traverse((o) => o.geometry?.dispose());
-    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), ...(this.scoreboardMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.boxMat, this.boardMat, this.glassMat, this.vipLampMat]) m?.dispose();
+    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), ...(this.scoreboardMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.boxMat, this.boardMat, this.glassMat, this.vipLampMat, this.muralMat]) m?.dispose();
     for (const s of this.lampSprites || []) s.material.dispose(); // (the flare texture and beam shader are the stadium's)
-    for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.glowTex, this.boxTex, this.board?.tex]) t?.dispose?.();
+    for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.glowTex, this.boxTex, this.muralTex, this.board?.tex]) t?.dispose?.();
   }
 }
 
