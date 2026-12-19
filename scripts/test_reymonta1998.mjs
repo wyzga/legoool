@@ -92,6 +92,8 @@ const blocks = [...sky.matchAll(/\[(-?\d+), (-?\d+), \d+, \d+, \d+\]/g)];
 assert.ok(blocks.length >= 4, 'the skyline blocks parsed');
 for (const [, x, z] of blocks) assert.ok(+z < 0 || +x > 120, 'no blocks behind the east stand');
 assert.ok(code.includes("fillText('AGH'"), 'the AGH letters on the gable');
+assert.ok(code.includes('this.aghSign = { x: x0 - 0.04, z: A.z + A.d / 4 + 0.1,'), 'the sign on the gable\x27s right half (seen from the street)');
+assert.ok(code.includes('const z1 = A.z - 0.3;'), 'windows on the gable\x27s left half');
 
 // the 1979 leftovers from 1999: the portico at the north end, the two pavilions at the south end
 assert.match(code, /this\._portico\(far\);\s*this\._pavilions\(far\);/, 'portico and pavilions on the open ends');

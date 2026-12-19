@@ -1013,6 +1013,19 @@ export class Reymonta1998 {
         for (let x = x0 + 2.2; x <= x0 + A.w - 1.0; x += 1.15) b.box(x, zf + s * 0.04, 0.12, 0.08, yb + fh * 0.3, fh * 0.55, COL.aghBand, { top: false });
       }
     }
+    // the street gable (the photos): its left part seen from the street (-z) in the same bands of windows, the right
+    // part blank for the sign
+    {
+      const xg = x0 - 0.03;
+      const z0 = A.z - A.d / 2 + 0.5;
+      const z1 = A.z - 0.3;
+      for (let f = 0; f < floors; f++) {
+        const yb = y + 0.6 + f * fh;
+        b.box(xg, (z0 + z1) / 2, 0.06, z1 - z0, yb + fh * 0.3, fh * 0.55, COL.window, { top: false });
+        b.box(xg - 0.05, (z0 + z1) / 2, 0.08, z1 - z0 + 0.2, yb + fh * 0.24, 0.12, COL.aghBand, { top: false });
+        for (let z = z0; z <= z1 + 0.01; z += (z1 - z0) / 4) b.box(xg - 0.04, z, 0.08, 0.12, yb + fh * 0.3, fh * 0.55, COL.aghBand, { top: false });
+      }
+    }
     // the far gable: a column of stair windows
     for (let f = 0; f < floors; f++) b.box(x0 + A.w + 0.03, A.z, 0.06, 1.4, y + 0.6 + f * fh + fh * 0.12, fh * 0.8, COL.window, { top: false });
     // the parapet, a machine room on the roof
@@ -1025,7 +1038,7 @@ export class Reymonta1998 {
     const px = R.REYMONTA_X + R.STREET_W / 2 + 2.6 + 2.8;
     b.box(px, A.z - 4, 5, 22, y, 4.8, COL.concreteDark, { top: 'stud', roof: COL.roof });
     for (const yb of [y + 0.5, y + 2.9]) b.box(px - 2.53, A.z - 4, 0.06, 21, yb, 1.6, COL.window, { top: false });
-    this.aghSign = { x: x0 - 0.04, z: A.z, y: y + A.h - 1.2, w: 6.4 };
+    this.aghSign = { x: x0 - 0.04, z: A.z + A.d / 4 + 0.1, y: y + A.h - 1.2, w: 5.2 }; // (on the gable's blank right half)
   }
 
   // -- the ad faces: the boards and cloths (one mesh per side), the painted boards on legs and the towers' panels
