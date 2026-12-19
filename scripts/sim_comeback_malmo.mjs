@@ -1,12 +1,12 @@
 // POWROTY NA REYMONTA, Malmö 1979 (the European Cup quarter-final, 7.03.1979, 85' at 1:1): all of it down the
-// LEFT - two passes and Motyczka's feint past their keeper, a timing QTE each (comebackMode.js lob.chain: the pass
-// key while the meter's marker is in the green window), then Motyczka's cross from the left and Kazimierz Kmiecik's
+// LEFT - two passes and Motyka's feint past their keeper, a timing QTE each (comebackMode.js lob.chain: the pass
+// key while the meter's marker is in the green window), then Motyka's cross from the left and Kazimierz Kmiecik's
 // volley at a goal with only a defender on the line (the lob's machinery, shot 'volley', lob.keeperOut)
 // — on the real match engine, headless.
 // Usage: node scripts/sim_comeback_malmo.mjs
 //
-// Checks: the staging (1:1, the boards at 84:26, Nawałkowicz on the ball, Kapkowski on the left, Kmiecik at the edge of the
-// box, their keeper on his line), the chain (a good press moves the ball on, the keeper rushes out at Motyczka in
+// Checks: the staging (1:1, the boards at 84:26, Nawałka on the ball, Kapka on the left, Kmiecik at the edge of the
+// box, their keeper on his line), the chain (a good press moves the ball on, the keeper rushes out at Motyka in
 // the corner of the box and goes down at his feet on a good feint; a pass early runs to theirs, late their man
 // takes it; the feint early the keeper gathers it, late he smothers it: all end it), the cross in the air to
 // Kmiecik's volley, the man back on the line, then direction x power: only the LEFT (the bottom left corner) with
@@ -96,7 +96,7 @@ function go({ passAt = [0.7, 0.7, 0.7], dir = 'left', hold = 0.39, shoot = true,
       } else if (c.sub === 'carry' && !c.fail && c.armed && want != null && c.pm >= want) {
         pressing = 3;
         if (c.i === 2) {
-          const mot = bySlug(e, 'w79-motycka');
+          const mot = bySlug(e, 'w79-motyka');
           seen.rush = { d: depthFromGoal(gk.pos.x), gap: Math.hypot(gk.pos.x - mot.pos.x, gk.pos.z - mot.pos.z), motD: depthFromGoal(mot.pos.x), motN: nOf(mot) };
         }
       }
@@ -131,13 +131,13 @@ console.log(`MALMÖ 1979 — ${getClub(sc.clubId).name}, ${sc.dateLabel}, ${sc.m
   const e = ctx.engine;
   check(e.score.red === 1 && e.score.blue === 1, '1:1', `${e.score.red}:${e.score.blue}`);
   check(ctx.mode.viewClockSec === 84 * 60 + 26, 'the boards read 84:26', `${ctx.mode.viewClockSec}`);
-  const naw = bySlug(e, 'w79-nawalko');
-  const kap = bySlug(e, 'w79-kapko');
+  const naw = bySlug(e, 'w79-nawalka');
+  const kap = bySlug(e, 'w79-kapka');
   const kmi = bySlug(e, 'kmiecik');
-  check(Boolean(naw && kmi && kap), 'Nawałkowicz, Kapkowski and Kmiecik on the pitch');
+  check(Boolean(naw && kmi && kap), 'Nawałka, Kapka and Kmiecik on the pitch');
   check(kmi?.data?.num === '10' && kmi?.data?.surname === 'KMIECIK', 'Kmiecik is 10 KMIECIK');
-  check(e.ball.ownerId === naw?.id, 'Nawałkowicz on the ball');
-  check(nOf(kap) > 8, 'Kapkowski on the left wing', `n ${nOf(kap).toFixed(1)}`);
+  check(e.ball.ownerId === naw?.id, 'Nawałka on the ball');
+  check(nOf(kap) > 8, 'Kapka on the left wing', `n ${nOf(kap).toFixed(1)}`);
   check(depthFromGoal(kmi.pos.x) > PITCH.PENALTY_DEPTH, 'Kmiecik outside the box', `${depthFromGoal(kmi.pos.x).toFixed(1)} out`);
   const gk = e.players.find((p) => p.team === 'blue' && p.isGK);
   check(depthFromGoal(gk.pos.x) < 2, 'their keeper on his line', `${depthFromGoal(gk.pos.x).toFixed(1)} out`);
@@ -154,11 +154,11 @@ console.log('\nThe passes and the feint');
 {
   const r = go({ shoot: false });
   const s = r.seen;
-  check(s.chainSteps === 2, 'two good passes: the ball at Motyczka for the feint', `step ${s.chainSteps}`);
+  check(s.chainSteps === 2, 'two good passes: the ball at Motyka for the feint', `step ${s.chainSteps}`);
   check(s.scaleChain <= CT.SLOW + 0.02, 'slow motion while the carrier waits for the press', `scale ${s.scaleChain.toFixed(2)}`);
-  check(s.rush && s.rush.motD < PITCH.PENALTY_DEPTH + 1.5 && s.rush.motN > 6, 'Motyczka at the corner of the box', s.rush ? `${s.rush.motD.toFixed(1)} out, n ${s.rush.motN.toFixed(1)}` : 'never');
-  check(s.rush && s.rush.d > 5 && s.rush.gap < 2.2, 'their keeper has rushed out at him', s.rush ? `keeper ${s.rush.d.toFixed(1)} out, ${s.rush.gap.toFixed(2)} off Motyczka` : '');
-  check(s.beaten && s.round, 'the feint: the keeper goes down, Motyczka goes round him');
+  check(s.rush && s.rush.motD < PITCH.PENALTY_DEPTH + 1.5 && s.rush.motN > 6, 'Motyka at the corner of the box', s.rush ? `${s.rush.motD.toFixed(1)} out, n ${s.rush.motN.toFixed(1)}` : 'never');
+  check(s.rush && s.rush.d > 5 && s.rush.gap < 2.2, 'their keeper has rushed out at him', s.rush ? `keeper ${s.rush.d.toFixed(1)} out, ${s.rush.gap.toFixed(2)} off Motyka` : '');
+  check(s.beaten && s.round, 'the feint: the keeper goes down, Motyka goes round him');
   check(s.crossFrom && s.crossFrom.n > 7, 'the cross from the left', s.crossFrom ? `from ${s.crossFrom.d.toFixed(1)} out, n ${s.crossFrom.n.toFixed(1)}` : 'never');
   check(s.crossY > 1.6, 'the cross in the air', `apex ${s.crossY.toFixed(2)}`);
   check(s.atFoot && s.atFoot.dm < 1.2 && s.atFoot.dj < 1.3 && s.atFoot.y > 0.7, 'it drops to Kmiecik\'s volley', s.atFoot ? `${s.atFoot.dm.toFixed(2)} off the spot, ${s.atFoot.dj.toFixed(2)} from him, ${s.atFoot.y.toFixed(2)} up` : 'never');

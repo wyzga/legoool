@@ -4,7 +4,7 @@
 //   pass     (a chain pass: carry, then the ball rolling) over the carrier's shoulder looking at the man it
 //            goes to, drifting round him while he waits for the press; on the pass the camera whips after the
 //            ball (a quick dolly along it with a slight Dutch tilt) and lands on the receiver
-//   duel     (the feint: carry) low, over their keeper's shoulder as he closes Motyczka down, face on
+//   duel     (the feint: carry) low, over their keeper's shoulder as he closes Motyka down, face on
 //   leap     (the feint: the hurdle, comebackMode.js c.leapK) low and close, orbiting the leap in deep slow
 //            motion, looking up at him over the keeper going down at his feet
 //   run      (round the keeper, to the cross) pulled back behind him, Kmiecik in the frame
@@ -205,7 +205,7 @@ export class ComebackChainCam {
         // the duel: over the keeper's shoulder as he closes him down
         key = 'duel';
         focus = by.pos;
-        const d = this._dir(by.pos, gk.pos); // from Motyczka to the keeper
+        const d = this._dir(by.pos, gk.pos); // from Motyka to the keeper
         const s = this._side(d, by.pos); // (the pitch side of them: nothing between us and the duel)
         const mx = (by.pos.x + gk.pos.x) / 2;
         const mz = (by.pos.z + gk.pos.z) / 2;
