@@ -231,15 +231,16 @@ export function hasFloodlights(year) {
 }
 
 /**
- * A seat's chance to stay empty: the usual few, but in 2000 (the Saragossa afternoon, ~7 000; the photographs of
- * the east stand) the crowd sits in the middle blocks and the upper rows, the ends and the front rows nearly bare.
+ * A seat's chance to stay empty: the usual few, but in 2000 (the Saragossa afternoon: ~7 000 in a ground of ~10 000)
+ * about seven seats in ten are taken (scripts/test_late_start.mjs counts them): the middle blocks full, the ends
+ * by the towers and the front rows thinner, never bare; the main stand as full as the east one.
  * stand 'main' | 'east', r the row from the front, x along the stand.
  */
 export function seatEmpty(year, stand, r, x) {
   if (year !== 2000) return null;
   const ax = Math.abs(x);
-  const across = stand === 'east' ? (ax < 22 ? 1 : ax < 31 ? 1 - ((ax - 22) / 9) * 0.8 : 0.16) : ax < 16 ? 0.9 : ax < 36 ? 0.9 - ((ax - 16) / 20) * 0.75 : 0.12;
-  const rows = stand === 'east' ? (r < 2 ? 0.12 : r < 4 ? 0.45 : 0.94) : r < 3 ? 0.3 : r < 16 ? 0.8 : 0.45;
+  const across = stand === 'east' ? (ax < 22 ? 1 : ax < 33 ? 1 - ((ax - 22) / 11) * 0.55 : 0.45) : ax < 20 ? 1 : ax < 40 ? 1 - ((ax - 20) / 20) * 0.45 : 0.55;
+  const rows = stand === 'east' ? (r < 2 ? 0.5 : r < 4 ? 0.8 : 0.95) : r < 3 ? 0.72 : r < 16 ? 0.93 : 0.85;
   return 1 - across * rows;
 }
 

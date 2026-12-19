@@ -263,8 +263,16 @@ ok(botGoals >= 2 && botGoals <= BOT_RUNS - 4, `the 4:1 can be had, not every tim
 // ---- the ground of that afternoon ----------------------------------------------------------------
 ok(!hasFloodlights(2000) && !hasFloodlights(1998) && hasFloodlights(2001) && hasFloodlights(2004), 'no floodlight masts in 2000 (from 2001)');
 ok(seatEmpty(2004, 'east', 0, 0) === null && seatEmpty(1998, 'main', 5, 0) === null, 'other years: the usual crowd');
-ok(seatEmpty(2000, 'east', 0, 0) > 0.8 && seatEmpty(2000, 'east', 10, 0) < 0.1 && seatEmpty(2000, 'east', 10, 34) > 0.8, '2000: the east stand full in the middle, its front rows and ends bare');
-ok(seatEmpty(2000, 'main', 8, 0) < 0.3 && seatEmpty(2000, 'main', 8, 40) > 0.8, '2000: the main stand thin at its ends');
+ok(seatEmpty(2000, 'east', 10, 0) < 0.1 && seatEmpty(2000, 'main', 8, 0) < 0.1, '2000: the middle blocks of both stands full');
+ok(seatEmpty(2000, 'east', 0, 0) > 0.4 && seatEmpty(2000, 'east', 10, 34) > 0.4 && seatEmpty(2000, 'main', 8, 42) > 0.4, '2000: the front rows and the ends thinner...');
+ok(seatEmpty(2000, 'east', 0, 34) < 0.85 && seatEmpty(2000, 'main', 0, 42) < 0.75 && seatEmpty(2000, 'main', 20, 42) < 0.6, '...but never bare');
+{
+  // ~7 000 in a ground of ~10 000: about seven seats in ten taken, the main stand about as full as the east one
+  const fill = (stand, rows, half) => { let n = 0, f = 0; for (let r = 0; r < rows; r++) for (let x = -half; x <= half; x += 1.12) { n++; f += 1 - seatEmpty(2000, stand, r, x); } return f / n; };
+  const main = fill('main', 22, 43.4), east = fill('east', 16, 35.4), all = (main * 22 * 43.4 + east * 16 * 35.4) / (22 * 43.4 + 16 * 35.4);
+  ok(all > 0.64 && all < 0.78, `2000: about 70 % of the seats taken (${(all * 100).toFixed(0)} %)`);
+  ok(main > 0.62 && Math.abs(main - east) < 0.12, `2000: the main stand as full as the east one (${(main * 100).toFixed(0)} / ${(east * 100).toFixed(0)} %)`);
+}
 const r98 = readFileSync(new URL('../src/scene/reymonta1998.js', import.meta.url), 'utf8');
 ok(/if \(hasFloodlights\(this\.year\)\) this\._floodlights\(far, near\);/.test(r98), 'the masts built from 2001 only');
 
