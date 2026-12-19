@@ -1,5 +1,17 @@
 // EN translations: menus group (Polish source text -> English)
 export default {
+  'Menu gry': 'Game menu',
+  'Automatyczny ruch kamery': 'Automatic camera movement',
+  'Budowanie Rynku…': 'Building the square…',
+  'Kraków · Rynek Główny': 'Kraków · Main Market Square',
+  'Przeciągnij, żeby obrócić kamerę. Użyj kółka lub dwóch palców, żeby zmienić zbliżenie.':
+    'Drag to rotate the camera. Zoom with the scroll wheel or pinch with two fingers.',
+  'Nagranie': 'Recording',
+  'Pozycja nagrania': 'Playback position',
+  'Odtwórz': 'Play',
+  'Nie udało się odtworzyć nagrania.': 'Could not play the recording.',
+  'Nie udało się uruchomić sceny 3D. Sprawdź obsługę WebGL i odśwież stronę.':
+    'Could not load the 3D scene. Check WebGL support and reload the page.',
   // controlsReference.js: pad layout
   'Układ pada': 'Controller layout',
   Alternatywny: 'Alternative',

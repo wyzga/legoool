@@ -46,7 +46,8 @@ function pwaServiceWorker() {
         '',
         'manifest.webmanifest',
         ...(publicDir ? ['manifest-root.webmanifest'] : []), // written below: the site-root domains' manifest
-        ...Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map')),
+        // The unlisted panorama and its soundtrack load only on a direct visit.
+        ...Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map') && f !== 'rynek.html' && !f.startsWith('assets/rynek-')),
       ];
       const revs = {};
       const sizes = {}; // bytes per public/assets file: the offline pack's progress bar
@@ -148,6 +149,7 @@ export default defineConfig({
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
         pad: fileURLToPath(new URL('./pad.html', import.meta.url)),
+        rynek: fileURLToPath(new URL('./rynek.html', import.meta.url)),
         // privacy.html: the privacy policy / terms / licences as a public page (src/legal/legalPage.js), gol.wislakrakow.com/prywatnosc
         privacy: fileURLToPath(new URL('./privacy.html', import.meta.url)),
         about: fileURLToPath(new URL('./about.html', import.meta.url)),

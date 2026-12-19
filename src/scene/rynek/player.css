@@ -1,0 +1,219 @@
+* {
+  box-sizing: border-box;
+}
+[hidden],
+#status:empty {
+  display: none;
+}
+body {
+  margin: 0;
+  background: #070e20;
+  color: white;
+  font:
+    600 15px Archivo,
+    sans-serif;
+}
+#rynek {
+  --red: #e01236;
+  --pad: clamp(16px, 3.2vw, 56px);
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+canvas:active {
+  cursor: grabbing;
+}
+header,
+footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding-inline: max(var(--pad), env(safe-area-inset-left)) max(var(--pad), env(safe-area-inset-right));
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+header {
+  top: 0;
+  padding-top: max(20px, env(safe-area-inset-top));
+  display: flex;
+  justify-content: space-between;
+}
+footer {
+  bottom: 0;
+  padding-top: 15vh;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(3, 10, 26, 0.68) 52%, rgba(3, 10, 26, 0.96));
+}
+.playing footer,
+.manual footer {
+  padding-top: 8vh;
+}
+.playing section,
+.manual section {
+  display: none;
+}
+.playing.idle:not(:has(:focus-visible)) :is(header, footer) {
+  opacity: 0;
+}
+.playing.idle:not(:has(:focus-visible)) :is(button, input, a) {
+  pointer-events: none;
+}
+h1 {
+  margin: 8px 0 7px;
+  font-size: clamp(30px, min(7.5vw, 9vh), 88px);
+  line-height: 0.96;
+  text-transform: uppercase;
+  letter-spacing: -0.035em;
+  font-weight: 900;
+  font-stretch: 78%;
+  font-style: italic;
+}
+.location {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  font-size: 12px;
+}
+.location::before {
+  content: '';
+  display: inline-block;
+  margin-right: 12px;
+  width: 40px;
+  height: 9px;
+  background: linear-gradient(to right, #e01236 33%, white 33% 66%, #3265ed 66%);
+  transform: skewX(-14deg);
+}
+section {
+  text-shadow: 0 2px 8px #030816;
+  margin-bottom: clamp(14px, 3vh, 30px);
+}
+p {
+  line-height: 1.4;
+  max-width: 46em;
+  margin: 12px 0 4px;
+}
+small {
+  color: #ccd2df;
+  font-size: 12px;
+}
+#status {
+  position: absolute;
+  width: 90%;
+  top: 45%;
+  left: 5%;
+  text-align: center;
+  font-weight: 800;
+  text-shadow: 0 1px 5px #000;
+  pointer-events: none;
+}
+.controls,
+button,
+.button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.controls {
+  gap: clamp(8px, 1.3vw, 20px);
+  font-variant-numeric: tabular-nums;
+}
+button,
+.button {
+  pointer-events: auto;
+  cursor: pointer;
+  height: 44px;
+  min-width: 44px;
+  border: 1px solid #ffffff47;
+  padding: 0 14px;
+  background: #06142ecc;
+  color: white;
+  font: inherit;
+  font-weight: 750;
+  text-decoration: none;
+}
+.controls button {
+  padding: 0;
+  background: none;
+  border-color: transparent;
+}
+#auto[aria-pressed='true'],
+#play {
+  background: var(--red);
+  border-color: transparent;
+}
+#play {
+  height: 52px;
+  width: 52px;
+  flex: none;
+}
+#play svg {
+  width: 28px;
+  height: 28px;
+}
+button:hover,
+.button:hover {
+  border-color: white;
+  filter: brightness(1.2);
+}
+:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+input {
+  pointer-events: auto;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  margin: 0;
+  appearance: none;
+  cursor: pointer;
+  background: linear-gradient(to right, var(--red) var(--played, 0%), #ffffff63 var(--played, 0%)) center / 100% 5px
+    no-repeat;
+}
+input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+}
+input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+}
+@media (max-width: 560px), (max-height: 480px) {
+  body {
+    font-size: 13px;
+  }
+  header {
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+  footer {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  #play {
+    width: 44px;
+    height: 44px;
+  }
+  .controls {
+    gap: 6px;
+  }
+  .location {
+    font-size: 10px;
+  }
+  p {
+    margin: 8px 0 2px;
+  }
+}
