@@ -243,6 +243,20 @@ const WISLA_1979 = Object.freeze([
   P79('kmiecik', 'Napastnicy', 10, 'Kazimierz', 'Kmiecik', { hairStyle: 'seventies_long', hairHex: '#5b3a21', browHex: '#4a2e19' }, { pac: 84, sho: 90, pas: 74, def: 50, gk: 60 }),
 ]);
 
+// Wisła 1979 on the snow (Pasy, 14 January 1979, the Herbowa Tarcza Krakowa, 5:0 - historiawisly.pl): six of that
+// day's eleven in the engine's slots - Gonet in goal, Maculewicz (the 4:0) and Budka at the back, Lipka (the 1:0
+// from 20 m) and Kapka (the 2:0 from the spot, his 500th match for Wisła) in midfield, Kmiecik (the 3:0 and the
+// 5:0) up front. The four who also played Malmö are the same men (WISLA_1979); main.js gives them the kit of the
+// day (clubs.js wislaRetroKit(gk, 1979, crest, 'winter'): the red shirt over white shorts).
+export const WISLA_1979_WINTER = Object.freeze([
+  WISLA_1979[0], // Gonet
+  WISLA_1979[1], // Maculewicz
+  P79('w79-budka', 'Obrońcy', 3, 'Krzysztof', 'Budka', { hairStyle: 'parted_wavy', hairHex: '#5a3f2a', browHex: '#46311f', beard: 'mustache_thin', beardHex: '#4a3322' }, { pac: 74, sho: 56, pas: 68, def: 80, gk: 60 }),
+  P79('w79-lipka', 'Pomocnicy', 7, 'Leszek', 'Lipka', { hairStyle: 'seventies_long', hairHex: '#2e1d12', browHex: '#24170e' }, { pac: 80, sho: 80, pas: 78, def: 64, gk: 60 }),
+  WISLA_1979[4], // Kapka
+  WISLA_1979[5], // Kmiecik
+]);
+
 // Wisła 1932 (Pasy, 12 June 1932): the men of that afternoon by their own names (the club's history pages: the
 // I liga's 7th round, 2:2 at the Stadion Wisły), six of the eleven in the engine's slots: Koźmin in goal,
 // Szczepanik and Oleksik at the back, Kotlarczyk and Balcer (who scored that day), Reyman the captain up front.
@@ -544,6 +558,34 @@ const SCENARIOS = [
       trackerAfter: Object.freeze([12, -5.5]),
       keeper: [1.2, 1.6], // on his line: he comes out once the ball goes to the corner of his box
     }),
+  }),
+  // 1979, ZIMOWA MURAWA: no action to win, only the match itself - the winter derby for the Herbowa Tarcza Krakowa
+  // (the 6th "Mecz Wyzwolenia") of 14 January 1979, 12:00, on the old Reymonta (oldReymonta.js) under snow: the
+  // whole pitch white, the lines and the ball orange, patches of ice where the ball runs on and the snow where it
+  // digs in and stops (game/winterPitch.js; main.js sets it up from `winter`). Pasy with names made up. That day
+  // 5:0 (3:0 at half time): Lipka 8', Kapka 14' pen., Kmiecik 25', Maculewicz 63', Kmiecik 75'. Open from the start.
+  Object.freeze({
+    id: 'tarcza79',
+    kind: 'match',
+    clubId: 'pasy79', // "Pasy" (clubs.js HISTORIC_DATA: the names made up)
+    date: '1979-01-14',
+    dateLabel: '14.01.1979',
+    season: '1978/1979',
+    competition: 'friendly', // the Herbowa Tarcza Krakowa (a winter cup of the city's clubs)
+    kickoff: '12:00',
+    result: Object.freeze({ red: 5, blue: 0 }), // how it ended that day (3:0 at half time)
+    minute: '0',
+    score: Object.freeze({ red: 0, blue: 0 }),
+    hero: 'kmiecik',
+    squad: Object.freeze(WISLA_1979_WINTER.map((p) => p.slug)),
+    redSquad: WISLA_1979_WINTER,
+    kit: 'winter', // (clubs.js wislaRetroKit variant: white shorts)
+    winter: true, // ZIMOWA MURAWA (winterPitch.js)
+    era: 1979,
+    venue: 'reymonta1979',
+    difficulty: 'normal',
+    weather: 'snow', // a grey January noon, a few flakes in the air
+    daytime: 'day',
   }),
   // 1932: no action to win, only the match itself - the derby of 12 June 1932 (I liga, 7th round, 17:30;
   // that day 2:2), from the first minute on the timber ground of the club's park (scene/park1932.js). Open

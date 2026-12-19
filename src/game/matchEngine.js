@@ -105,6 +105,7 @@ import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying,
 import { tryLetRun, isLettingRun, tickLetRun } from './letItRun.js';
 import { markVolleyPress, tickVolleyPress } from './goldenVolley.js';
 import { stepSlips } from './slips.js';
+import { stepWinterBall } from './winterPitch.js';
 import { WEATHER_RULES } from './weatherRules.js';
 import { updateSweetSpot, isSweetRelease, sweetSnapshot, SWEET_SPOT_TUNING } from './shotSweetSpot.js';
 import { armKlepkaHold, stepKlepkaHold } from './klepkaCall.js';
@@ -4577,6 +4578,7 @@ export class MatchEngine {
     this._keepRivalsOffKeeper(dt);
     if (this.blind) stepBlind(this, dt); // BLIND FUTBOL: VOY!, the guides, the keepers in their areas
     if (this.slipsEnabled) stepSlips(this, dt); // POŚLIZG (slips.js): offline, rain / snow
+    stepWinterBall(this, dt); // ZIMOWA MURAWA (winterPitch.js): the ball digs into the snow (off but in the winter match)
     if (this.mayhem) {
       // ROZWAŁKA: crates, SMOCZYCA, the super shot in flight, the second ball (mayhem.js); a goal with the
       // second ball: it is the match ball now, celebrated as any goal

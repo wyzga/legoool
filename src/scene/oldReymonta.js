@@ -1492,6 +1492,21 @@ export class OldReymonta {
     this.nearGroup.visible = Boolean(show);
   }
 
+  /**
+   * ZIMOWA MURAWA (game/winterPitch.js, the January derby of 1979): snow over the grass inside the track too (the
+   * pitch itself is the weather's: weather.js setWinterPitch). Built on the first use; off for Malmö's March dusk.
+   */
+  setWinter(on) {
+    if (on && !this.winterMesh) {
+      const w = new BrickBuilder();
+      ovalBand(0.01, O.TRACK_IN, GY - 0.02, GY - 0.012, (i) => (i % 5 ? COL.snow : COL.snowDirty), () => w, { inner: false });
+      this.winterMesh = new THREE.Mesh(w.geometry(), [this.mats.top, this.mats.side]);
+      this.winterMesh.name = 'OldReymontaWinter';
+      this.group.add(this.winterMesh);
+    }
+    if (this.winterMesh) this.winterMesh.visible = Boolean(on);
+  }
+
   /** k: 0 = night .. 1 = day (dayLight.js, like the city). */
   setDaylight(k = 1) {
     const wall = O.NIGHT_WALL + (1 - O.NIGHT_WALL) * k;

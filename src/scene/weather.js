@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { LOW_END } from './perfTier.js';
 import { KLOCUCH_WEATHER } from './klocuchFigure.js';
+import { WINTER_TUNING } from '../game/winterPitch.js';
 
 const MAX_MASTS = 10;
 const MAX_INSTANCES = 10000;
@@ -324,6 +325,11 @@ const PITCH_PARS = /* glsl */ `
 uniform float uWxWet;
 uniform float uWxSnow;
 uniform vec2 uWxSize;
+// ZIMOWA MURAWA (game/winterPitch.js): the whole pitch under snow, patches of ice (x, z, rx, rz) turned by a
+uniform float uWxFull;
+uniform vec4 uWxIce[${WINTER_TUNING.ICE_MAX}];
+uniform float uWxIceA[${WINTER_TUNING.ICE_MAX}];
+float wxIceK = 0.0;
 // marks the match leaves on the pitch (pitchMarks.js): r = scuff, g = cleared snow, b = wear
 uniform sampler2D uWxMarks;
 uniform float uWxMarkK;
@@ -373,6 +379,20 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
   float wxN = wxNoise(wxP * 0.7) * 0.55 + wxNoise(wxP * 2.3) * 0.3 + wxNoise(wxP * 7.0) * 0.15;
   float wxCover = 1.0 - smoothstep(0.0, 2.0 + 9.0 * uWxSnow, wxEdge + (wxN - 0.5) * 5.0);
   wxCover = max(wxCover, smoothstep(0.74, 0.92, wxN) * 0.35 * uWxSnow);
+  if (uWxFull > 0.5) {
+    // the whole pitch white, a little uneven; patches of ice trodden flat (grey-blue, glassy, the turf dark under them)
+    wxCover = max(wxCover, 0.9 + 0.1 * wxN);
+    for (int i = 0; i < ${WINTER_TUNING.ICE_MAX}; i++) {
+      vec4 e = uWxIce[i];
+      if (e.z <= 0.0) continue;
+      vec2 d = wxP - e.xy;
+      float c = cos(uWxIceA[i]);
+      float s = sin(uWxIceA[i]);
+      vec2 l = vec2(d.x * c + d.y * s, -d.x * s + d.y * c) / e.zw;
+      float r = length(l) + (wxNoise(wxP * 1.6 + float(i) * 7.3) - 0.5) * 0.16;
+      wxIceK = max(wxIceK, 1.0 - smoothstep(${WINTER_TUNING.ICE_EDGE.toFixed(2)}, 1.0, r));
+    }
+  }
   #ifdef BP_LINES
   wxCover *= 1.0 - bpLineK; // swept lines: the (orange) markings stay readable in the drifts
   #endif
@@ -380,6 +400,15 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
   // the first dusting fades in (a snowfall starting mid-match never pops a white edge in)
   wxSnowMask = clamp(wxCover, 0.0, 0.92) * smoothstep(0.0, ${SNOW_START.toFixed(2)}, uWxSnow);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), wxSnowMask);
+  if (wxIceK > 0.0) {
+    float wxStreak = wxNoise(wxP * vec2(0.9, 5.0)) * 0.5 + wxNoise(wxP * 3.1) * 0.5;
+    vec3 wxIceC = mix(vec3(0.24, 0.34, 0.44), vec3(0.46, 0.58, 0.68), wxStreak);
+    #ifdef BP_LINES
+    wxIceC = mix(wxIceC, diffuseColor.rgb, bpLineK * 0.7); // the orange lines show through the ice
+    #endif
+    diffuseColor.rgb = mix(diffuseColor.rgb, wxIceC, wxIceK * 0.95);
+    wxSnowMask *= 1.0 - wxIceK; // (the reflections: ice is not snow)
+  }
   }
 }`;
 
@@ -574,7 +603,11 @@ export class WeatherFx {
       uWxReflK: { value: 0 },
       uWxUltra: { value: 0 },
       uWxLampPower: { value: 0 },
+      uWxFull: { value: 0 },
+      uWxIce: { value: Array.from({ length: WINTER_TUNING.ICE_MAX }, () => new THREE.Vector4(0, 0, 0, 0)) },
+      uWxIceA: { value: new Array(WINTER_TUNING.ICE_MAX).fill(0) },
     };
+    this.winter = false; // ZIMOWA MURAWA: setWinterPitch
     this._pitchEnv = { wet: 0, snow: 0, snowfall: 0 };
     this._ballMats = [];
     this._sprites = [];
@@ -669,6 +702,7 @@ export class WeatherFx {
               float wxPud2 = smoothstep(0.52, 0.8, wxNoise(vWxPos * 0.16) * 0.7 + wxNoise(vWxPos * 0.55) * 0.3);
               roughnessFactor = mix(roughnessFactor, mix(0.32, 0.07, wxPud2), uWxWet);
               roughnessFactor = mix(roughnessFactor, 0.92, min(1.0, wxMk.r) * 0.6 * (1.0 - uWxWet));
+              roughnessFactor = mix(roughnessFactor, 0.06, wxIceK); // ice: glassy
             }`
           );
       };
@@ -679,7 +713,7 @@ export class WeatherFx {
 #include <opaque_fragment>`);
       };
       const prevKey = pm.customProgramCacheKey?.bind(pm);
-      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx6`;
+      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx7`;
       pm.needsUpdate = true;
     }
 
@@ -701,6 +735,27 @@ export class WeatherFx {
     this._applySnow();
   }
 
+  /**
+   * ZIMOWA MURAWA (game/winterPitch.js): the whole pitch under snow from the first minute, the lines and the ball
+   * orange, the layout's patches of ice drawn where the physics has them. null: the pitch as the weather leaves it.
+   */
+  setWinterPitch(layout) {
+    const U = this.pitchU;
+    const ice = layout?.ice || [];
+    U.uWxIce.value.forEach((v, i) => {
+      const p = ice[i];
+      if (p) v.set(p.x, p.z, p.rx, p.rz);
+      else v.set(0, 0, 0, 0);
+      U.uWxIceA.value[i] = p ? p.a : 0;
+    });
+    this.winter = Boolean(layout);
+    U.uWxFull.value = this.winter ? 1 : 0;
+    if (this.winter) this.snowCover = 1;
+    else if (this.to !== 'snow') this.snowCover = 0;
+    this._applySnow();
+    this._apply();
+  }
+
   /** 'clear' | 'rain' | 'snow' | 'mist': straight into a steady weather (kickoff, leaving a match). */
   set(kind) {
     const k = WEATHER_LOOKS[kind] ? kind : 'clear';
@@ -709,7 +764,7 @@ export class WeatherFx {
     this.p = 1;
     // a steady snowy evening keeps its drifts (rematch); anything else starts from a clean pitch
     // (also clears snow still melting after a Zmienna snowfall)
-    if (changed || k !== 'snow') this.snowCover = k === 'snow' ? SNOW_START : 0;
+    if (changed || k !== 'snow') this.snowCover = this.winter ? 1 : k === 'snow' ? SNOW_START : 0;
     this.look = WEATHER_LOOKS[k];
     this._apply();
     this._applySnow();

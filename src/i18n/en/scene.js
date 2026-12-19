@@ -3,6 +3,7 @@ export default {
   // brickBurst.js: pops over the pitch
   'Wślizg!': 'Slide!',
   'Poślizg!': 'Slipped!',
+  'W śniegu!': 'Stuck in the snow!',
   'Panenka!': 'Panenka!',
   'PLECY!': 'MAN ON!',
   'CZAS!': 'TIME!',

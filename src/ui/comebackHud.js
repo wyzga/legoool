@@ -65,6 +65,20 @@ export function comebackInfo(id) {
       result: `${sc.result.red}:${sc.result.blue}`,
     };
   }
+  if (sc.id === 'tarcza79') {
+    // 1979 on the snow: no action - the fixture itself (the kick-off time where the others have the minute)
+    return {
+      ...base,
+      minute: sc.kickoff,
+      side: t('Cały mecz na śniegu i lodzie'),
+      desc: t('Herbowa Tarcza Krakowa. Wisła podejmuje Pasy na starym stadionie przy Reymonta. Całe boisko jest pod śniegiem, linie i piłka są pomarańczowe. W śniegu piłka potrafi stanąć w miejscu, a na zamarzniętych płatach ślizga się daleko. Dla Zdzisława Kapki to 500. mecz w Wiśle.'),
+      heroName: t('Kmiecik, Kapka, Lipka i Maculewicz'),
+      title: t('Derby na śniegu'),
+      tag: t('Herbowa Tarcza 1979'),
+      place: t('stara Reymonta, zima'),
+      result: `${sc.result.red}:${sc.result.blue}`,
+    };
+  }
   if (sc.id === 'pasy32') {
     // 1932: no action - the fixture itself (the kick-off time where the others have the minute)
     return {

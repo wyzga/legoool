@@ -483,7 +483,7 @@ export default {
   // POWROTY NA REYMONTA (startScreen.js tile, ui/comebackHud.js, matchHud.js)
   'POWROTY NA REYMONTA': 'REYMONTA COMEBACKS',
   'Wyzwanie solo': 'Solo challenge',
-  'Mecze z Pasami (1932), Blues Londyn (1936) i Królewskimi Saragossa (2000) oraz pięć słynnych akcji Wisły': 'Matches against Pasy (1932), Blues Londyn (1936) and Królewscy Saragossa (2000), and five famous Wisła moves',
+  'Mecze z Pasami (1932 i na śniegu w 1979), Blues Londyn (1936) i Królewskimi Saragossa (2000) oraz pięć słynnych akcji Wisły': 'Matches against Pasy (1932, and on the snow in 1979), Blues Londyn (1936) and Królewscy Saragossa (2000), and five famous Wisła moves',
   'Wygrane: {n}/{total}': 'Won: {n}/{total}',
   'Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów, wolej po dośrodkowaniu albo gol Kmiecika z Pucharu Europy 1979. Strzel gola jak wtedy.':
     'One move from a real Wisła match: a free kick in added time, a curler from 30 metres, a volley from a cross or Kmiecik’s goal from the 1979 European Cup. Score it like they did.',
@@ -574,6 +574,14 @@ export default {
   'I liga, 7. kolejka. Wisła podejmuje Pasy na drewnianym stadionie w swoim parku. Kapitanem jest Henryk Reyman.': 'I liga, round 7. Wisła host Pasy at the timber ground in their park. Henryk Reyman is the captain.',
   'Kapitan: Henryk Reyman': 'Captain: Henryk Reyman',
   'Mecz ligowy z 1932 roku': 'A league match from 1932',
+  // 1979 on the snow (tarcza79)
+  '14 stycznia 1979, Herbowa Tarcza Krakowa: Wisła – Pasy na śniegu. Wtedy było 5:0': '14 January 1979, the Kraków Coat of Arms Shield: Wisła v Pasy on the snow. It ended 5:0 that day',
+  'Cały mecz na śniegu i lodzie': 'The whole match on snow and ice',
+  'Herbowa Tarcza Krakowa. Wisła podejmuje Pasy na starym stadionie przy Reymonta. Całe boisko jest pod śniegiem, linie i piłka są pomarańczowe. W śniegu piłka potrafi stanąć w miejscu, a na zamarzniętych płatach ślizga się daleko. Dla Zdzisława Kapki to 500. mecz w Wiśle.': 'The Kraków Coat of Arms Shield. Wisła host Pasy at the old Reymonta ground. The whole pitch is under snow, and the lines and the ball are orange. In the snow the ball can stop dead, and on the frozen patches it slides a long way. It is Zdzisław Kapka’s 500th match for Wisła.',
+  'Kmiecik, Kapka, Lipka i Maculewicz': 'Kmiecik, Kapka, Lipka and Maculewicz',
+  'Derby na śniegu': 'A derby on the snow',
+  'Herbowa Tarcza 1979': 'Coat of Arms Shield 1979',
+  'stara Reymonta, zima': 'old Reymonta, winter',
   'I liga 1932': 'I liga 1932',
   'Stadion Wisły, dzień': 'Stadion Wisły, afternoon',
   'Wtedy {score}': 'That day {score}',

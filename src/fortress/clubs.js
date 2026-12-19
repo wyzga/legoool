@@ -260,6 +260,21 @@ const HISTORIC_DATA = [
       ['Edmund', 'Sitarz', 'l', 5], ['Bolesław', 'Marchewka', 'l', 8], ['Feliks', 'Zając', 'l', 9],
     ],
   },
+  // POWROTY NA REYMONTA 1979 (game/comebackMode.js 'tarcza79'): the winter derby for the Herbowa Tarcza Krakowa of
+  // 14 January 1979 on the snow at Reymonta; the visitors as "Pasy" in their red and white stripes, white shorts
+  // and dark socks (the photograph of the day), the names made up. keepKit: the stripes beside Wisła's red.
+  {
+    id: 'pasy79', name: 'Pasy', code: 'PAS', board: 'PASY', bulb: 'PASY', short: 'Pasy', strength: 3, keepKit: true, era: 1979,
+    ui: { color: '#b3263a', ink: '#ffd9de' },
+    crest: { shape: 'heater', field: 'stripes', colors: ['#FFFFFF', '#C8102E'], motif: 'tower', motifColor: '#2B2B2B', detail: '#2B2B2B', rim: '#2B2B2B' },
+    home: { jersey: '#F4F3EE', pattern: 'stripes', pattern2: '#C8102E', trim: '#C8102E', ink: '#1E1F24', shorts: '#F4F3EE', shortsInk: '#C8102E', socks: '#1E1F24', sockStripe: '#F4F3EE', boot: '#17181B', bootAccent: '#F4F3EE', collar: 'crew', sponsor: '', retro: true },
+    away: { jersey: '#C8102E', trim: '#F4F3EE', ink: '#F4F3EE', shorts: '#F4F3EE', socks: '#C8102E', sockStripe: '#F4F3EE', boot: '#17181B', collar: 'crew', sponsor: '', retro: true },
+    gk: { jersey: '#2E3A2C', trim: '#F4F3EE', ink: '#F4F3EE', shorts: '#1E1F24', socks: '#1E1F24', sockStripe: '#2E3A2C', glove: '#E6E0D2', boot: '#17181B', retro: true },
+    squad: [
+      ['Ryszard', 'Bednarczyk', 'l', 1], ['Jerzy', 'Kłosowicz', 'l', 2], ['Andrzej', 'Wilczek', 'l', 5],
+      ['Marian', 'Sobala', 'l', 6], ['Janusz', 'Pietrusa', 'l', 8], ['Zbigniew', 'Gołąbek', 'l', 9],
+    ],
+  },
   // The visiting London side at the 1936 jubilee. Fictional surnames and badge. The keeper all in black
   // (no star), as in the photographs of the walkout.
   {
@@ -295,7 +310,7 @@ const HISTORIC_DATA = [
  * Wisła's own kit of 1979 (comebackMode.js 'malmo'): red shirt, red shorts, white socks, no sponsor, no names,
  * only the number on the back and the white star on the chest (kitTextures.js retro: no crest -> the star).
  */
-export function wislaRetroKit(gk = false, era = 1979, crestUrl = null) {
+export function wislaRetroKit(gk = false, era = 1979, crestUrl = null, variant = null) {
   // 2000 (comebackMode.js 'saragossa'): red with the white polo collar and cuffs, white shorts and socks, FONIKA
   // across the chest in white, the crest on the chest, names and numbers on the back (a kit of its day, no maker's
   // name); the keeper in dark grey
@@ -315,6 +330,10 @@ export function wislaRetroKit(gk = false, era = 1979, crestUrl = null) {
   }
   if (gk) {
     return normalizeKit({ jersey: '#2A2C31', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#2A2C31', socks: '#2A2C31', sockStripe: '#FFFFFF', boot: '#17181B', glove: '#E6E0D2', collar: 'crew', sponsor: '', retro: true }, 'wisla1979-gk', null);
+  }
+  // the winter derby of January 1979 ('tarcza79'): the red shirt over white shorts and red socks (the photograph)
+  if (variant === 'winter') {
+    return normalizeKit({ jersey: '#C8102E', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#F3F3F0', shortsInk: '#C8102E', socks: '#C8102E', sockStripe: '#F3F3F0', boot: '#17181B', bootAccent: '#FFFFFF', collar: 'crew', sponsor: '', retro: true }, 'wisla1979-winter', null);
   }
   return normalizeKit({ jersey: '#C8102E', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#C8102E', shortsInk: '#FFFFFF', socks: '#F3F3F0', sockStripe: '#C8102E', boot: '#17181B', bootAccent: '#FFFFFF', collar: 'crew', sponsor: '', retro: true }, 'wisla1979-home', null);
 }
@@ -433,6 +452,9 @@ const HAIR_HEX = {
 };
 const HAIR_1932 = ['short_side_slick', 'parted_wavy', 'side_part_swept', 'high_part_swept', 'short_crop'];
 const BEARDS_1932 = ['none', 'none', 'none', 'mustache_thin'];
+// 1979 (pasy79): long hair and the odd moustache of the late seventies
+const HAIR_1979 = ['seventies_long', 'seventies_long', 'slicked_back_long', 'parted_wavy', 'messy_fluffy_top', 'short_side_slick'];
+const BEARDS_1979 = ['none', 'none', 'mustache_thin', 'mustache_stubble'];
 const BEARDS = ['none', 'none', 'none', 'none', 'stubble_very_light', 'stubble_light', 'mustache_stubble', 'short_beard', 'full_beard', 'goatee_mustache', 'thin_mustache_goatee', 'full_beard_thick', 'mustache_thin'];
 const EXPRS = ['confident_neutral', 'slight_smile', 'big_smile', 'warm_smirk', 'confident_neutral'];
 const BROWS = ['straight', 'thick', 'arched', 'normal', 'stern'];
@@ -487,6 +509,8 @@ function buildPlayer(club, clubIndex, row, slot, kit, gkKit) {
   // 1932 (pasy32): the cuts and the moustaches of the day
   const old = club.era === 1932;
   if (old) hairStyle = pick(r, HAIR_1932);
+  const seventies = club.era === 1979;
+  if (seventies) hairStyle = pick(r, HAIR_1979);
   const level = 70 + club.strength * 3.2 + (slot === 5 && club.strength >= 4 ? 2 : 0);
   const stats = makeStats(role, level, r);
   const pos = POS[role];
@@ -505,7 +529,7 @@ function buildPlayer(club, clubIndex, row, slot, kit, gkKit) {
     hairStyle,
     hairHex,
     browHex: shade(hairHex, -0.18),
-    beard: pick(r, old ? BEARDS_1932 : BEARDS),
+    beard: pick(r, old ? BEARDS_1932 : seventies ? BEARDS_1979 : BEARDS),
     beardHex: shade(hairHex, -0.06),
     expr: pick(r, EXPRS),
     browStyle: pick(r, BROWS),

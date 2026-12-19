@@ -9,6 +9,8 @@ import { PITCH, BALL_RADIUS, PLAYER_RADIUS, FEEL_TUNING } from './constants.js';
 import { teamAttackingEnd, teamDefendingEnd, forwardYaw } from './sides.js';
 import { WEATHER_RULES as WX } from './weatherRules.js'; // wet / snowy pitch multipliers
 import { diveHipY } from './gkSaves.js';
+import { WINTER_SURFACE, WINTER_TUNING, winterGrip } from './winterPitch.js'; // ZIMOWA MURAWA: ice patches
+const GRIP = { friction: 1, coulomb: 1, skid: null };
 
 export const GRAVITY = -24.0;
 // Rolling resistance: exponential (per s) + constant deceleration (u/s^2). Lower = passes roll truer.
@@ -477,13 +479,16 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
       // Ground bounce & rolling friction (speed-dependent restitution + wet skid / dry grip + spin bite)
       if (ball.pos.y <= BALL_RADIUS) {
         ball.pos.y = BALL_RADIUS;
+        // ZIMOWA MURAWA (winterPitch.js): on a patch of ice the ball barely slows and skids on through a bounce
+        const grip = WINTER_SURFACE.on ? winterGrip(ball.pos.x, ball.pos.z, GRIP) : null;
         if (ball.vel.y < -1.15) {
           const impactVy = -ball.vel.y;
           // (ball.bouncy: ROZWAŁKA's KAUCZUK crate, mayhem.js)
           const restit = ball.bouncy > 0 ? ball.bouncy : clamp(BOUNCE_RESTITUTION - Math.max(0, impactVy - 8) * 0.006, 0.45, 0.58);
           ball.vel.y = impactVy * restit * WX.bounce;
           // Tangential turf grip: dry grass slows slightly, wet rain skids faster, snow digs in
-          const skidMult = ball.bouncy > 0 ? 0.985 : WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid; // (a bouncy ball keeps its pace)
+          let skidMult = ball.bouncy > 0 ? 0.985 : WX.kind === 'rain' ? 1.02 : 0.945 * WX.skid; // (a bouncy ball keeps its pace)
+          if (grip?.skid) skidMult += (WINTER_TUNING.ICE_SKID - skidMult) * grip.skid;
           const hPre = Math.hypot(ball.vel.x, ball.vel.z);
           const spinBite = ball.topSpin && hPre > 1.5 ? 1 + clamp(ball.topSpin * 0.022, -0.14, 0.14) : 1;
           ball.vel.x *= skidMult * spinBite;
@@ -510,7 +515,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
         }
 
         if (ball.skim && (ball.ownerId || Math.hypot(ball.vel.x, ball.vel.z) < SKIM_MIN_SPEED)) ball.skim = false;
-        const groundFactor = Math.exp(-GROUND_FRICTION * WX.friction * (ball.skim ? SKIM_FRICTION_K : 1) * subDt);
+        const groundFactor = Math.exp(-GROUND_FRICTION * WX.friction * (grip ? grip.friction : 1) * (ball.skim ? SKIM_FRICTION_K : 1) * subDt);
         ball.vel.x *= groundFactor;
         ball.vel.z *= groundFactor;
 
@@ -518,7 +523,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
         if (ball.skim) {
           // (skidding: no constant drag)
         } else if (hSpeed > 0.001) {
-          const drop = Math.min(hSpeed, GROUND_COULOMB * WX.coulomb * subDt);
+          const drop = Math.min(hSpeed, GROUND_COULOMB * WX.coulomb * (grip ? grip.coulomb : 1) * subDt);
           const scale = (hSpeed - drop) / hSpeed;
           ball.vel.x *= scale;
           ball.vel.z *= scale;

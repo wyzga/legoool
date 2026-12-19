@@ -656,6 +656,30 @@ export class BrickBurst {
       this._pop(t('Poślizg!'), pos.x, 3.2, pos.z, evt.team);
       return 0;
     }
+    if (type === 'ball_snow') {
+      // ZIMOWA MURAWA (game/winterPitch.js): the ball digs into the snow and stops dead, snow flies up ahead of it
+      const pos = evt.pos;
+      if (!pos) return 0;
+      const dx = evt.dir?.x || 0;
+      const dz = evt.dir?.z || 0;
+      const k = Math.min(1, (evt.speed || 6) / 10);
+      this._burst({
+        x: pos.x + dx * 0.25,
+        z: pos.z + dz * 0.25,
+        y: 0.12,
+        dx,
+        dz,
+        fwd: 0.85,
+        count: Math.round(12 + 14 * k),
+        speed: [1.4, 3.6 + 2 * k],
+        up: [2.2, 4.4 + 1.6 * k],
+        palette: [PALETTE.line],
+        scale: [0.4, 0.75],
+        life: [0.45, 0.9],
+      });
+      this._pop(t('W śniegu!'), pos.x, 2.6, pos.z, null);
+      return 0;
+    }
     if (type === 'tackle' && !evt.success) {
       // slide / poke lunge starts: explosive turf wake for slides, crisp boot puff for standing pokes
       const p = this._player(evt.playerId);

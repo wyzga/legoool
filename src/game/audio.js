@@ -2135,6 +2135,20 @@ export class MatchAudio {
     }
   }
 
+  /** ZIMOWA MURAWA (game/winterPitch.js): the ball ploughs into the snow - a short muffled crunch. Web Audio only. */
+  playBallSnow(speed = 6) {
+    const ctx = this._synthCtx();
+    if (!ctx) return;
+    try {
+      const k = KICK_VOL * Math.min(1, 0.45 + speed / 16);
+      const t0 = ctx.currentTime + 0.004;
+      this._noiseBurst(ctx, t0, 0.16, 0.2 * k, 1800, 520, 0.8, 0.006);
+      this._tone(ctx, t0, 0.1, 0.14 * k, 120, 60);
+    } catch {
+      // cosmetic
+    }
+  }
+
   /**
    * ZAMACH-ZMYŁKA (skillMoves.js 'fakeshot'): the sole dragging the ball across the grass (a soft scrape that
    * darkens), and the stands' gasp — louder when somebody bought it. Web Audio for the scrape.
@@ -2513,6 +2527,9 @@ export class MatchAudio {
         break;
       case 'slip':
         this.playSlip(evt.surface);
+        break;
+      case 'ball_snow':
+        this.playBallSnow(evt.speed);
         break;
       case 'foul':
       case 'advantage': {

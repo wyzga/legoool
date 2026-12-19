@@ -102,6 +102,7 @@ import { TrainingTargets } from './scene/trainingTargets.js';
 import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, hasLateStart, hasPenaltyStart, isMatchOnly, wholeMatchOpen, otherComebackScenario, readComebackProgress, readMatchLevel, COMEBACK_WIN_IDS } from './game/comebackMode.js';
 import { PenaltyStart } from './game/penaltyStart.js';
 import { LateStart } from './game/lateStart.js';
+import { setWinterSurface, winterLayout } from './game/winterPitch.js';
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
 import { ComebackChainCam } from './game/comebackChainCam.js';
@@ -1759,7 +1760,15 @@ async function bootstrap() {
       // 1979: the old Reymonta (scene/oldReymonta.js), 1932: the park's timber ground (park1932.js) instead of today's stadium
       if (sc.venue) world.setVenue?.(sc.venue);
       world.stadium?.setBulbMinute?.(sc.venue === 'reymonta1979' ? Number.parseInt(sc.minute, 10) : null);
+      setWinterPitch(sc.winter ? winterLayout((Math.random() * 0x7fffffff) | 0) : null); // ZIMOWA MURAWA (1979 on the snow)
       return club;
+    };
+
+    // ZIMOWA MURAWA (game/winterPitch.js): the snow and the ice, the ball's physics and the pitch's look together
+    const setWinterPitch = (layout) => {
+      setWinterSurface(layout);
+      world.weather?.setWinterPitch?.(layout);
+      world.stadium?.oldGround?.setWinter?.(Boolean(layout)); // (the old Reymonta: the grass inside the track too)
     };
 
     const resetComebackFx = () => {
@@ -1826,7 +1835,7 @@ async function bootstrap() {
     // 1979: Wisła in the kit of the day (red / red / white, the number and the white star), the crest as a portrait
     const retroRedSquad = (sc) => {
       const crest = `${import.meta.env.BASE_URL}assets/brand/wisla-crest.svg`;
-      return (comebackRedSquad(roster, sc) || []).map((p) => ({ ...p, kit: wislaRetroKit(p.isGK, sc.era, crest), portraitRed: p.portraitRed || crest, portraitBlue: p.portraitBlue || crest, portraitGk: p.portraitGk || crest }));
+      return (comebackRedSquad(roster, sc) || []).map((p) => ({ ...p, kit: wislaRetroKit(p.isGK, sc.era, crest, sc.kit || null), portraitRed: p.portraitRed || crest, portraitBlue: p.portraitBlue || crest, portraitGk: p.portraitGk || crest }));
     };
 
     // CAŁY MECZ: a won comeback's result card offers the whole match (comebackHud onFullMatch): Wisła (the
@@ -1850,6 +1859,7 @@ async function bootstrap() {
       penaltyStart = null;
       lateStart?.dispose();
       lateStart = null;
+      setWinterPitch(null);
       if (!retroMatch && !comebackMatch) return;
       comebackMatch = null;
       if (retroMatch) {
@@ -1932,7 +1942,9 @@ async function bootstrap() {
       // the trees, the fence, the walkout, Wisła's faces: parkFilm1932.js) (comebackFilm.js MATCH_FILMS)
       if (comebackMatchFilm?.play(sc, config)) return;
       const name = club?.short || club?.name || '';
-      const toast = sc.id === 'saragossa'
+      const toast = sc.id === 'tarcza79'
+        ? t('14 stycznia 1979, Herbowa Tarcza Krakowa: Wisła – Pasy na śniegu. Wtedy było 5:0')
+        : sc.id === 'saragossa'
         ? t('Puchar UEFA 2000 · W Saragossie 1:4 · Wtedy 4:1 i karne 4:3')
         : sc.id === 'blues36'
         ? t('24 maja 1936 · Wisła – Blues Londyn · Wtedy było 1:0')

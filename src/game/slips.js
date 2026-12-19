@@ -12,6 +12,7 @@
 // move", counted once per RISK_REARM_SEC, and each risky move slips with the weather's chance.
 // Emits { type: 'slip', ... } (world.js splash / snow spray, audio.js, brickBurst.js pop).
 import { WEATHER_RULES } from './weatherRules.js';
+import { WINTER_SURFACE, WINTER_TUNING, iceAt } from './winterPitch.js'; // ZIMOWA MURAWA: ice
 
 export const SLIP_TUNING = Object.freeze({
   CHANCE: Object.freeze({ rain: 0.05, snow: 0.065 }), // per risky move (scripts/sim_slips.mjs: ~4 in a match of 2 x 2 min, cuts ~2, bursts ~1)
@@ -105,6 +106,7 @@ export function stepSlips(engine, dt) {
     let chance = mh ? mh.CHANCE : S.CHANCE[surface] || 0;
     if (engine.isControlledId?.(p.id)) chance *= (mh || S).CONTROLLED_MULT;
     if (!turned && !stopped) chance *= (mh || S).BURST_MULT;
+    if (WINTER_SURFACE.on) chance = Math.min(1, chance * (1 + (WINTER_TUNING.ICE_SLIP_MULT - 1) * iceAt(p.pos.x, p.pos.z))); // (on ice: far more often)
     if (Math.random() >= chance) continue;
     // the boots go the way he was going (a cut / stop) or the way he pushes off (a burst)
     const kind = turned ? 'cut' : stopped ? 'stop' : 'burst';

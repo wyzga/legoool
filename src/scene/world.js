@@ -927,6 +927,10 @@ export class LegoNightWorld {
     if (evt?.type === 'gk_land' && evt.pos && this.pitchMarks && !this.hideDecor) {
       this.pitchMarks.dive(evt.pos.x, evt.pos.z, Math.sign(evt.dir || 1), this.weather.snowCover > 0.03);
     }
+    // ZIMOWA MURAWA (game/winterPitch.js): where the ball dug in, the snow is ploughed up down to the turf
+    if (evt?.type === 'ball_snow' && evt.pos && this.pitchMarks && !this.hideDecor) {
+      this.pitchMarks.plant(evt.pos.x, evt.pos.z, evt.dir?.x || 0, evt.dir?.z || 0, 0.6, true);
+    }
     // POŚLIZG (game/slips.js): a sheet of water (rain) or a spray of snow, a skid in the turf, a wince
     if (evt?.type === 'slip' && evt.pos) {
       const fx = evt.dir?.x || 0;
