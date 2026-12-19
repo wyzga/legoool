@@ -41,11 +41,12 @@ store.clear();
 ok(wholeMatchOpen(getComebackScenario('pasy32'), {}) && wholeMatchOpen(getComebackScenario('blues36'), {}), '1932 and 1936 stay open');
 
 // ---- Wisła of that afternoon (real names, UEFA match sheet numbers), the takers of that day --------------------
-const want = [['Artur', 'Sarnat', '1'], ['Marcin', 'Baszczyński', '4'], ['Arkadiusz', 'Głowacki', '6'], ['Marek', 'Zając', '15'], ['Maciej', 'Żurawski', '9'], ['Tomasz', 'Frankowski', '21']];
-ok(WISLA_2000.length === 6 && WISLA_2000.every((p, i) => p.firstName === want[i][0] && p.surname === want[i][1].toUpperCase() && p.num === want[i][2]), 'Sarnat 1, Baszczyński 4, Głowacki 6, Zając 15, Żurawski 9, Frankowski 21');
+const want = [['Artur', 'Sarnat', '1'], ['Marcin', 'Baszczyński', '4'], ['Arkadiusz', 'Głowacki', '6'], ['Marek', 'Zając', '15'], ['Kazimierz', 'Moskal', '7'], ['Tomasz', 'Frankowski', '21']];
+ok(WISLA_2000.length === 6 && WISLA_2000.every((p, i) => p.firstName === want[i][0] && p.surname === want[i][1].toUpperCase() && p.num === want[i][2]), 'Sarnat 1, Baszczyński 4, Głowacki 6, Zając 15, Moskal 7 (in for Żurawski), Frankowski 21');
 ok(WISLA_2000[0].isGK && WISLA_2000.filter((p) => p.isGK).length === 1, 'Sarnat in goal');
 ok(new Set(WISLA_2000.map((p) => p.idx)).size === 6 && WISLA_2000.every((p) => p.idx > 1000), 'their own idx');
-ok(sc.lateStart.takers.join() === 'w00-zurawski,w00-zajac,w00-glowacki,w00-baszczynski,w00-frankowski', 'the takers of that day in their order');
+ok(sc.lateStart.takers.join() === 'w00-moskal,w00-zajac,w00-glowacki,w00-baszczynski,w00-frankowski', 'the takers of that day in their order (Moskal in place of Żurawski)');
+ok(sc.lateStart.takers.every((slug) => WISLA_2000.some((p) => p.slug === slug)), 'every taker on the pitch');
 ok(sc.hero === 'w00-frankowski' && sc.lateStart.keeper === 'w00-sarnat', 'Frankowski the hero (the 4:1), the ball with Sarnat');
 
 // ---- the kits and the visitors -------------------------------------------------------------------
@@ -101,7 +102,7 @@ for (const half of [60, 120, 300]) {
   ok(engine.half === 2 && engine.matchMinute() === 88 && engine.sidesSwapped, `${half}: the 2nd half, 88:00`);
   ok(engine.score.red === 3 && engine.score.blue === 1, `${half}: 3:1`);
   ok(engine.firstLeg?.red === 1 && engine.firstLeg?.blue === 4, `${half}: the first leg in the engine`);
-  ok(engine.scorers.length === 4 && engine.scorers.filter((s) => s.team === 'red').length === 3 && engine.scorers[0].isOwnGoal, `${half}: the day's goals in the summary (Baszczyński's own goal, Iheanacho, Frankowski, Moskal)`);
+  ok(engine.scorers.length === 4 && engine.scorers.filter((s) => s.team === 'red').length === 3 && engine.scorers[0].isOwnGoal && engine.scorers.find((g) => g.minute === 61)?.player?.slug === 'w00-moskal', `${half}: the day's goals in the summary (Baszczyński's own goal, Iheanacho, Frankowski, Moskal)`);
   const gk = engine.players.find((p) => p.id === engine.ball.ownerId);
   ok(gk?.data?.slug === 'w00-sarnat' && gk.hasBall && gk.gkHoldTimer > 0, `${half}: the ball in Sarnat's hands`);
   ok(engine.phase === 'playing', `${half}: playing`);
@@ -306,7 +307,7 @@ for (const k of ['88. minuta', 'Ostatnia szansa', 'Dogrywka bez bramek. Rzuty ka
   ok(/dogrywk/i.test(txt) && /1:4/.test(txt) && /cud/i.test(txt) && /88/.test(txt) && /3:1/.test(txt) && /rękach/i.test(txt) && /4:1/.test(txt) && /karn/i.test(txt) && /wyższość/i.test(txt), 'the story: 1:4 away, the miracle, 88. minuta at 3:1, in your hands, the 4:1, the penalties, Wisła better');
   ok(/Iheanacho/.test(txt) && /Frankowski/i.test(txt) && /Moskal/.test(txt), 'the earlier scorers named');
   ok(MATCH_FILMS['saragossa:late'] === SARAGOSSA_FILM_2000, 'registered for the late start (comebackFilm.js)');
-  ok(SCORER_SPOTS.length === 3 && WISLA_2000_SCORERS.length >= 2 && WISLA_2000_SCORERS.every((p) => p.surname && p.num), 'the scorers not in the six: Iheanacho, Moskal (their figures for the close-ups)');
+  ok(SCORER_SPOTS.length === 3 && WISLA_2000_SCORERS.map((p) => p.surname).join() === 'IHEANACHO' && WISLA_2000_SCORERS.every((p) => p.surname && p.num), 'the scorer not in the six: Iheanacho (his figure for the close-up; Frankowski and Moskal from the six)');
   const kx = SARAGOSSA_FILM_2000.find((s) => s.id === 'board').pose({ board: { x: 20, y: 18, z: -46 }, keeper: { x: -26, z: 0, ax: 1 } });
   ok(kx.from && kx.to && kx.to.l[1] > 10, 'the board shot looks up at the scoreboard');
   ok(/lateStartFilm = true;[\s\S]{0,400}comebackMatchFilm\?\.play\(sc, config, 'saragossa:late'\)[\s\S]{0,300}onEnd = \(\) => \{[\s\S]{0,120}lateStartCue\('start'\)/.test(mn) && mn.includes("if (kind === 'start' && lateStartFilm) return;"), 'main.js: the film first, its toast after the film');

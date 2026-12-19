@@ -7,8 +7,8 @@
 // own; the scoreboard at the 88th minute, Sarnat with the ball: it is in your hands now - the 4:1, then the
 // penalties. Any key / tap / pad button skips it.
 //
-// The three scorers are the film's own figures (world.playerFactory, as the walkout of parkFilm1932.js): two of
-// them are not among the six on the pitch (comebackMode.js WISLA_2000_SCORERS). While their close-ups run the
+// The three scorers are the film's own figures (world.playerFactory, as the walkout of parkFilm1932.js): Iheanacho
+// is not among the six on the pitch (comebackMode.js WISLA_2000_SCORERS), Frankowski and Moskal are. While their close-ups run the
 // match's own figures are hidden (nothing walks through the frame), at the scoreboard they are back.
 import * as THREE from 'three';
 import { t } from '../i18n.js';
@@ -190,8 +190,9 @@ export class SaragossaFilmStage2000 {
     const red = Array.isArray(config?.redSquad) ? config.redSquad : [];
     const kit = red.find((p) => p && !p.isGK)?.kit || null;
     const frank = red.find((p) => p?.slug === 'w00-frankowski') || null;
-    const [ihe, mos] = WISLA_2000_SCORERS;
-    const people = [ihe && { ...ihe, kit }, frank, mos && { ...mos, kit }];
+    const mos = red.find((p) => p?.slug === 'w00-moskal') || null;
+    const [ihe] = WISLA_2000_SCORERS;
+    const people = [ihe && { ...ihe, kit }, frank, mos];
     try {
       people.forEach((p, i) => {
         if (!p) return;

@@ -318,9 +318,10 @@ export const WISLA_1936 = Object.freeze([
 ]);
 
 // Wisła 2000 (Real Saragossa, UEFA Cup 1st round, 2nd leg, 28 September 2000, 4:1 a.e.t., 4:3 on penalties):
-// the men of that afternoon by their own names (historiawisly.pl), six of them in the engine's slots - the five who
-// took the penalties that day (Żurawski, Zając, Głowacki, Baszczyński, Frankowski) and Sarnat in goal, who saved
-// Juanele's. Frankowski scored the 4:1 in the 88th minute. main.js gives them the kit of 2000 (clubs.js
+// the men of that afternoon by their own names (historiawisly.pl), six of them in the engine's slots - four who
+// took the penalties that day (Zając, Głowacki, Baszczyński, Frankowski), Kazimierz Moskal (the 3:1 in the 61st
+// minute; in for Maciej Żurawski at the player's request, he takes Żurawski's first penalty) and Sarnat in goal, who
+// saved Juanele's. Frankowski scored the 4:1 in the 88th minute. main.js gives them the kit of 2000 (clubs.js
 // wislaRetroKit(gk, 2000): red with the white collar, white shorts and socks, FONIKA across the chest).
 const P00 = (slug, pos, num, first, last, look, stats) =>
   Object.freeze({
@@ -348,15 +349,14 @@ export const WISLA_2000 = Object.freeze([
   P00('baszczynski', 'Obrońcy', 4, 'Marcin', 'Baszczyński', { hairStyle: 'short_side_slick', hairHex: '#2a1b12', browHex: '#21150e' }, { pac: 80, sho: 66, pas: 76, def: 82, gk: 60 }),
   P00('glowacki', 'Obrońcy', 6, 'Arkadiusz', 'Głowacki', { hairStyle: 'short_textured_crop', hairHex: '#4b3524', browHex: '#3a2819' }, { pac: 74, sho: 62, pas: 70, def: 86, gk: 60 }),
   P00('zajac', 'Pomocnicy', 15, 'Marek', 'Zając', { hairStyle: 'short_quiff', hairHex: '#362216', browHex: '#2a190f' }, { pac: 78, sho: 74, pas: 82, def: 72, gk: 60 }),
-  P00('zurawski', 'Napastnicy', 9, 'Maciej', 'Żurawski', { hairStyle: 'short_crop', hairHex: '#241710', browHex: '#1b110b' }, { pac: 88, sho: 86, pas: 78, def: 52, gk: 60 }),
+  P00('moskal', 'Pomocnicy', 7, 'Kazimierz', 'Moskal', { hairStyle: 'short_side_slick', hairHex: '#3a2618', browHex: '#2e1d12' }, { pac: 74, sho: 78, pas: 82, def: 78, gk: 60 }),
   P00('frankowski', 'Napastnicy', 21, 'Tomasz', 'Frankowski', { hairStyle: 'receding_short_buzz', hairHex: '#2c1b12', browHex: '#21150e' }, { pac: 84, sho: 92, pas: 74, def: 48, gk: 60 }),
 ]);
 
-// ...and the two of that afternoon's scorers who are not among the six (historiawisly.pl: Kelechi Iheanacho the 1:1
-// in the 51st minute, Kazimierz Moskal the 3:1 in the 61st): only the opening film shows them (saragossaFilm2000.js)
+// ...and the one of that afternoon's scorers who is not among the six (historiawisly.pl: Kelechi Iheanacho the 1:1
+// in the 51st minute): only the opening film shows him (saragossaFilm2000.js)
 export const WISLA_2000_SCORERS = Object.freeze([
   P00('iheanacho', 'Napastnicy', 19, 'Kelechi', 'Iheanacho', { skin: 'deep_brown', skinHex: '#6A3F28', hairStyle: 'short_crop', hairHex: '#1a1410', browHex: '#140f0c' }, { pac: 86, sho: 80, pas: 70, def: 48, gk: 60 }),
-  P00('moskal', 'Obrońcy', 7, 'Kazimierz', 'Moskal', { hairStyle: 'short_side_slick', hairHex: '#3a2618', browHex: '#2e1d12' }, { pac: 72, sho: 70, pas: 80, def: 80, gk: 60 }),
 ]);
 
 // Wisła 2003 (Biancocelesti Rzym = Lazio, UEFA Cup 4th round, 2nd leg, 5 March 2003, 18:00, 1:2; 3:3 in Rome): the
@@ -686,8 +686,9 @@ const SCENARIOS = [
       minute: 88,
       score: Object.freeze({ red: 3, blue: 1 }),
       keeper: 'w00-sarnat',
-      // the takers of that day, in their order (Wisła first; Głowacki 3:2, Sarnat saved Juanele's, ...)
-      takers: Object.freeze(['w00-zurawski', 'w00-zajac', 'w00-glowacki', 'w00-baszczynski', 'w00-frankowski']),
+      // the takers of that day, in their order (Wisła first; Głowacki 3:2, Sarnat saved Juanele's, ...); Moskal in
+      // Żurawski's place
+      takers: Object.freeze(['w00-moskal', 'w00-zajac', 'w00-glowacki', 'w00-baszczynski', 'w00-frankowski']),
     }),
     squad: Object.freeze(WISLA_2000.map((p) => p.slug)),
     redSquad: WISLA_2000,

@@ -36,7 +36,7 @@ const DAY_GOALS = Object.freeze([
   Object.freeze({ team: 'blue', minute: 5, slug: 'w00-baszczynski', isOwnGoal: true }),
   Object.freeze({ team: 'red', minute: 51, name: ['Kelechi', 'Iheanacho'] }),
   Object.freeze({ team: 'red', minute: 55, slug: 'w00-frankowski' }),
-  Object.freeze({ team: 'red', minute: 61, name: ['Kazimierz', 'Moskal'] }),
+  Object.freeze({ team: 'red', minute: 61, slug: 'w00-moskal' }),
 ]);
 
 export class LateStart {
