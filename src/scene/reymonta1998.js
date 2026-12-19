@@ -61,7 +61,7 @@ export const REYMONTA_1998 = Object.freeze({
   EAST_AISLES: [-36, -27, -18, -9, 0, 9, 18, 27, 36],
   TOWER_IN: 3.4, // the towers: behind the stand's top, this far in from its ends
   TOWER: 4.2,
-  TOWER_H: 18.8, // (tall enough for the mural over the boards)
+  TOWER_H: 15, // (the ad panel just over the boards, the windows over it)
   CREST_BOARD_H: 1.7,
   // the ends of 1998: arcs of terraces round (±END_CX, 0), the front row at END_R0, cut where they would meet the
   // long stands' corners (|z| of the front row END_ZMAX)
@@ -683,19 +683,17 @@ export class Reymonta1998 {
       const zc = zTop + 1.8 + R.TOWER / 2 + 0.3;
       const T = R.TOWER;
       b.box(x, zc, T, T, GY, R.TOWER_H - GY, COL.tower, { top: 'smooth' });
-      b.box(x, zc - T / 2 - 0.03, T - 0.5, 0.08, R.TOWER_H - 2.3, 1.4, COL.window, { top: false });
-      b.box(x + s * (T / 2 + 0.03), zc, 0.08, T - 0.5, R.TOWER_H - 2.3, 1.4, COL.window, { top: false });
+      b.box(x, zc - T / 2 - 0.03, T - 0.5, 0.08, R.TOWER_H - 1.8, 1.2, COL.window, { top: false });
+      b.box(x + s * (T / 2 + 0.03), zc, 0.08, T - 0.5, R.TOWER_H - 1.8, 1.2, COL.window, { top: false });
       b.box(x, zc, T + 0.55, T + 0.55, R.TOWER_H, 0.32, COL.creamDark, { top: 'smooth', roof: COL.roof });
       b.box(x, zc, 0.12, 0.12, R.TOWER_H + 0.32, 2.4, COL.mastDark, { top: false }); // the aerial
       // the ad panel on the face (painted), framed
-      const ya = top + H + 1.5;
-      if (s > 0) {
-        // the left one seen from the pitch (the left goal's side): the painted mural (_mural)
-        this.muralSpot = { x, z: zc - T / 2 - 0.02, y0: ya - 0.3, w: T - 0.5, h: (T - 0.5) * 1.5 };
-        continue;
-      }
-      b.box(x, zc - T / 2 - 0.06, T - 0.4, 0.1, ya - 0.15, 3.8, COL.frame, { top: 'smooth' });
-      this.crestBoards.far.push({ cx: x, cz: zc - T / 2 - 0.12, y0: ya, w: T - 0.7, h: 3.5, nx: 0, nz: -1, k: 0 });
+      const ya = top + H + 1.1;
+      b.box(x, zc - T / 2 - 0.06, T - 0.4, 0.1, ya - 0.15, 2.6, COL.frame, { top: 'smooth' });
+      this.crestBoards.far.push({ cx: x, cz: zc - T / 2 - 0.12, y0: ya, w: T - 0.7, h: 2.3, nx: 0, nz: -1, k: s < 0 ? 0 : 9 });
+      // the left one seen from the pitch: the painted mural on its side wall, facing the left goal (_mural)
+      // (low on the wall, just over the bank behind the stand)
+      if (s > 0) this.muralSpot = { x: x + T / 2 + 0.02, z: zc, y0: top - 1.1, w: T - 0.5, h: (T - 0.5) * 1.5 };
     }
   }
 
@@ -933,7 +931,8 @@ export class Reymonta1998 {
     this.nearGroup.add(face, glass, lampMesh);
   }
 
-  // -- the mural on the east stand's left tower (the photos of the early 2000s): on whitewash, a blue flag with
+  // -- the mural on the side wall of the east stand's left tower, facing the north goal (the photos of the early
+  // 2000s): on whitewash, a blue flag with
   // "Wisła Pany" and a red one with a white star held up over a column of smiling kids, the slogan MŁODZIEŻ Z NAMI
   // WIŚLAKAMI, at the foot two little players in red shirts with the star, one with a ball (drawn here, naive style)
   _mural(aniso) {
@@ -1122,7 +1121,7 @@ export class Reymonta1998 {
     this.muralMat = new THREE.MeshLambertMaterial({ map: tex });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), this.muralMat);
     mesh.position.set(m.x, m.y0 + m.h / 2, m.z);
-    mesh.rotation.y = Math.PI; // (faces the pitch, -z)
+    mesh.rotation.y = Math.PI / 2; // (faces +x: the left goal seen from the pitch)
     mesh.name = 'Reymonta1998Mural';
     this.group.add(mesh);
   }

@@ -66,7 +66,8 @@ const code = readFileSync(new URL('../src/scene/reymonta1998.js', import.meta.ur
 const east = code.slice(code.indexOf('  _eastStand(b)'), code.indexOf('  _endTerraces('));
 assert.doesNotMatch(east, /side walls/, 'no side walls at the ends');
 assert.match(east, /const x = s \* \(L - R\.TOWER_IN\);\s*const zc = zTop \+ 1\.8 \+ R\.TOWER \/ 2/, 'the towers behind the top, inside the ends');
-assert.match(east, /if \(s > 0\) \{[^}]*this\.muralSpot = /, 'the mural on the left tower seen from the pitch (+x)');
+assert.match(east, /if \(s > 0\) this\.muralSpot = \{ x: x \+ T \/ 2 \+ 0\.02, z: zc,/, 'the mural on the left tower (+x), on its side wall facing the left goal');
+assert.match(code, /mesh\.rotation\.y = Math\.PI \/ 2;/, 'the mural faces +x');
 for (const t of ['MŁODZIEŻ', 'Z NAMI', 'WIŚLAKAMI', 'Wisła', 'Pany']) assert.ok(code.includes(`'${t}'`), `the mural: ${t}`);
 assert.doesNotMatch(code, /_awayStand|AWAY_X/, 'no visitors’ cage');
 
