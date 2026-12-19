@@ -38,6 +38,7 @@ uniform vec4 uFanMood; // goal, near miss, silence weights; the wave's head angl
 uniform float uFanAnthem; // StadiumCrowd.anthemT
 uniform vec2 uFanCell; // a cell's size in uv
 uniform vec3 uFanSize; // W, H, BASE
+uniform float uFanWave; // the wave's strength (crowd.js _waveAmp)
 `;
 
 const VERT_MAIN = /* glsl */ `
@@ -56,9 +57,9 @@ const VERT_MAIN = /* glsl */ `
   if ( uFanMood.w > -50.0 ) {
     float fD = atan( aSeat.z, aSeat.x ) - ( uFanMood.w - PI );
     fD = mod( fD + PI, PI2 ) - PI;
-    float fEnv = exp( -fD * fD * 3.8 );
+    float fEnv = uFanWave * exp( -fD * fD * 6.0 ); // (crowd.js WAVE.SHARP)
     fDy += fEnv * 0.34;
-    if ( fEnv > 0.35 ) fUp = 1.0;
+    if ( fEnv > 0.45 ) fUp = 1.0;
   }
   fDy += abs( sin( fT * 8.5 + fPh ) ) * 0.24 * uFanMood.y;
   if ( uFanMood.y > 0.4 ) fUp = 1.0;
@@ -95,6 +96,7 @@ export class FlatFans {
       uFanT: { value: 0 },
       uFanMood: { value: new THREE.Vector4(0, 0, 0, -100) },
       uFanAnthem: { value: 0 },
+      uFanWave: { value: 0 },
       uFanCell: { value: new THREE.Vector2() },
       uFanSize: { value: new THREE.Vector3(F.W, F.H, F.BASE) },
     };
@@ -291,6 +293,7 @@ export class FlatFans {
     u.uFanT.value = state.t;
     u.uFanMood.value.set(state.goal, state.excite, state.gloom, state.waveHead);
     u.uFanAnthem.value = state.anthemT;
+    u.uFanWave.value = state.waveAmp ?? 0;
   }
 
   /** Per render (StadiumCrowd.prepareRender): the camera in the crowd group's space. */

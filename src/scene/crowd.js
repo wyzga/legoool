@@ -1051,6 +1051,15 @@ const STANDING_KEYS = ['hips', 'legL', 'legR'];
 // fans get standing legs and everyone without a raised scarf gets one for its duration (extra
 // instanced parts that are empty, so not drawn, the rest of the match). The stands do not rise as
 // one: each fan starts within STAGGER seconds and takes RISE to get up.
+// MEKSYKAŃSKA FALA: once round the bowl at a real wave's pace (about 20 m/s at the stands: 0.52 rad/s), each fan up
+// for about a second (SHARP: the width of the crest); it grows on its way in and dies away at the end (RAMP s) instead
+// of popping up and vanishing in the middle of a stand. Every 34-50 s (flatFans.js shares SHARP in its shader).
+export const WAVE = Object.freeze({ SEC: 13, SPEED: 0.52, SHARP: 6, RAMP: 1.6, EVERY_MIN: 34, EVERY_MAX: 50 });
+const smooth01 = (x) => {
+  const k = Math.min(1, Math.max(0, x));
+  return k * k * (3 - 2 * k);
+};
+
 const ANTHEM = { STAGGER: 1.5, RISE: 0.55, SIT: 1.6, ARMS: -2.5, SWAY: 0.07, SWAY_HZ: 1.45, SCARF_FROM: 0.45 };
 const ANTHEM_TOTAL = ANTHEM.STAGGER + ANTHEM.RISE;
 // [mesh key, kit part, who gets it]
@@ -1496,8 +1505,8 @@ export class StadiumCrowd {
       } else {
         this.nextWaveIn -= step;
         if (this.nextWaveIn <= 0) {
-          this.waveTimer = 5.5;
-          this.nextWaveIn = 20 + Math.random() * 8;
+          this.waveTimer = WAVE.SEC;
+          this.nextWaveIn = WAVE.EVERY_MIN + Math.random() * (WAVE.EVERY_MAX - WAVE.EVERY_MIN);
         }
       }
     }
@@ -1509,7 +1518,8 @@ export class StadiumCrowd {
         goal,
         excite: !goal && this.excitementTimer > 0 ? Math.min(1, this.excitementTimer / 0.6) : 0,
         gloom: this._gloomWeight(),
-        waveHead: !goal && this.waveTimer > 0 ? (5.5 - this.waveTimer) * 1.45 : -100,
+        waveHead: !goal && this.waveTimer > 0 ? this._waveHead() : -100,
+        waveAmp: this._waveAmp(),
         anthemT: this.anthemT,
       });
     }
@@ -1621,6 +1631,17 @@ export class StadiumCrowd {
     }
   }
 
+  /** The wave's crest now (radians round the bowl; StadiumCrowd.update / flatFans.js measure from it minus PI). */
+  _waveHead() {
+    return (WAVE.SEC - this.waveTimer) * WAVE.SPEED;
+  }
+
+  /** The wave's strength 0..1: it grows over its first RAMP seconds and dies away over its last. */
+  _waveAmp() {
+    if (this.waveTimer <= 0) return 0;
+    return smooth01((WAVE.SEC - this.waveTimer) / WAVE.RAMP) * smooth01(this.waveTimer / WAVE.RAMP);
+  }
+
   _updateBucketTransforms(bucket, t) {
     const { seats, count, meshes, vis, fanDy, fanArmRotX, fanLeanX, fanSwayZ, fanAnthem, fanLift, bodyMatrices } = bucket;
     const anthemT = this.anthemT;
@@ -1633,7 +1654,8 @@ export class StadiumCrowd {
     bucket.layoutDirty = false;
     const goalFade = isGoal ? Math.min(1, this.celebrationTimer / 0.8) : 0;
     const excFade = isExcited ? Math.min(1, this.excitementTimer / 0.6) : 0;
-    const waveAngleHead = isWave ? (5.5 - this.waveTimer) * 1.45 : 0;
+    const waveAngleHead = isWave ? this._waveHead() : 0;
+    const waveAmp = isWave ? this._waveAmp() : 0;
     const gW = this._gloomWeight();
 
     const obj = this._tmpObj;
@@ -1682,8 +1704,8 @@ export class StadiumCrowd {
         let delta = theta - (waveAngleHead - Math.PI);
         while (delta > Math.PI) delta -= Math.PI * 2;
         while (delta < -Math.PI) delta += Math.PI * 2;
-        const waveEnv = Math.exp(-delta * delta * 3.8);
-        if (waveEnv > 0.04) {
+        const waveEnv = waveAmp * Math.exp(-delta * delta * WAVE.SHARP);
+        if (waveEnv > 0.005) {
           dy += waveEnv * 0.34;
           armRotX = THREE.MathUtils.lerp(armRotX, -2.55, waveEnv);
           leanX -= waveEnv * 0.08;
