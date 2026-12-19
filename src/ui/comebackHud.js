@@ -65,6 +65,16 @@ export function comebackInfo(id) {
       result: `${sc.result.red}:${sc.result.blue}`,
     };
   }
+  if (sc.id === 'awans26') {
+    return {
+      ...base,
+      minute: sc.kickoff,
+      side: t('Mecz o awans do Ekstraklasy'),
+      heroName: 'Lelieveld, Božić',
+      title: t('Mecz o awans do Ekstraklasy'),
+      result: `${sc.result.red}:${sc.result.blue}`,
+    };
+  }
   if (sc.id === 'lazio03') {
     // 2003 on the frozen pitch: no action - the fixture itself (the kick-off time where the others have the minute)
     return {

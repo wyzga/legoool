@@ -104,6 +104,7 @@ import { PenaltyStart } from './game/penaltyStart.js';
 import { LateStart } from './game/lateStart.js';
 import { setWinterSurface, winterLayout, setFrozenSurface } from './game/winterPitch.js';
 import { ComebackHud } from './ui/comebackHud.js';
+import { ComebackVictoryFilm } from './ui/comebackVictoryFilm.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
 import { ComebackChainCam } from './game/comebackChainCam.js';
 import { ComebackFilm, ComebackMatchFilm } from './game/comebackFilm.js';
@@ -359,6 +360,7 @@ async function bootstrap() {
     // background instead of holding the loading screen (MatchAudio starts the crowd loop as soon
     // as it is decoded if the match already asked for it).
     audio = new MatchAudio();
+    const victoryFilm = new ComebackVictoryFilm(audio);
     audio.init?.()?.catch?.(() => {});
 
     const cycleCamera = () => {
@@ -698,6 +700,7 @@ async function bootstrap() {
           break;
         }
         case 'fulltime':
+          if (appMode === 'match' && comebackMatch) victoryFilm.prepare(getComebackScenario(comebackMatch), eventObj.score, world);
           recordFortressResult(eventObj);
           if (appMode === 'match') reportMatchEnd(); // the status page's counters (net/presence.js)
           // the handshake ceremony runs before the summary (whistleWindDown.js); it can be skipped
@@ -857,6 +860,10 @@ async function bootstrap() {
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.()); // the pause menu
       } else if (appMode === 'match') {
         if (halftimeBoard?.isOpen) return; // the line-up board reads every pad itself
+        if (victoryFilm.active) {
+          if (nav.confirm || nav.start || nav.cancel) victoryFilm.finish();
+          return;
+        }
         if ((nav.confirm || nav.start) && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.()) return;
         if ((nav.confirm || nav.start) && world?.fanCam?.skip()) return; // KAMERA KIBICA at half time
         matchHud?.handleGamepadNav?.(nav, engine?.getState?.());
@@ -1180,6 +1187,7 @@ async function bootstrap() {
     };
 
     const beginRematch = () => {
+      victoryFilm.finish(false);
       audio?.unlock?.();
       audio?.startAmbient?.();
       halftimeBoard?.hide();
@@ -1890,6 +1898,7 @@ async function bootstrap() {
       setFrozenPitch(false);
       if (!retroMatch && !comebackMatch) return;
       comebackMatch = null;
+      victoryFilm.finish(false); // (the scene after the promotion: only after a comeback match)
       if (retroMatch) {
         setRetroRules(false);
         setRetroCrt(false);
@@ -1982,7 +1991,9 @@ async function bootstrap() {
       // the trees, the fence, the walkout, Wisła's faces: parkFilm1932.js) (comebackFilm.js MATCH_FILMS)
       if (comebackMatchFilm?.play(sc, config)) return;
       const name = club?.short || club?.name || '';
-      const toast = sc.id === 'lazio03'
+      const toast = sc.id === 'awans26'
+        ? t('8 maja 2026 · Wygraj z Bolesławem Głogów i wróć do Ekstraklasy!')
+        : sc.id === 'lazio03'
         ? t('5 marca 2003, Puchar UEFA: Wisła – Biancocelesti na zamarzniętym boisku. W Rzymie 3:3, wtedy 1:2')
         : sc.id === 'tarcza79'
         ? t('14 stycznia 1979, Herbowa Tarcza Krakowa: Wisła – Pasy na śniegu. Wtedy było 5:0')
@@ -3407,7 +3418,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; }, get lateStart() { return lateStart; }, get blind() { return { fx: blindFx, audio: blindAudio, view: blindView }; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get victoryFilm() { return victoryFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; }, get lateStart() { return lateStart; }, get blind() { return { fx: blindFx, audio: blindAudio, view: blindView }; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests
@@ -3837,6 +3848,9 @@ async function bootstrap() {
         world.frozenLive = Boolean(replayView || goalClips?.rec || highlightReel?.run);
         world.volleyRingLead = 0; // (offline: the picture is the engine)
         world.volleyRingTeam = null;
+        // POWROTY NA REYMONTA, Głogów 2026: after a win the scene after the promotion (ui/comebackVictoryFilm.js) places
+        // its camera and figures before the world draws; the summary waits for its end
+        const victoryOn = victoryFilm.update(state, dt);
         // (the film frame's step drives the scene; the post FX speed watch keeps the real frame time)
         const filmStep = Boolean(replayView && replay.filmStepDt > 0);
         world.syncState(replayView || varView || state, filmStep ? replay.filmStepDt : dt, filmStep ? dt : null);
@@ -3863,7 +3877,7 @@ async function bootstrap() {
               retroMatch // (1979: no red tension frame over the old-TV picture)
           ),
         });
-        matchHud.update(state);
+        if (!victoryOn) matchHud.update(state);
         // OKO JASTRZĘBIA: not in ROZWAŁKA (walled goals) nor the 1979 match; hidden and forgotten under the
         // pause, a replay, the VAR feed and the super / hiper / rival shot and SMOCZYCA films
         goalLine?.update(state, fxDt, {

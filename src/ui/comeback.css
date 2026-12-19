@@ -4,6 +4,43 @@
    red, Archivo condensed italic, the one --cut slant (as training.css).
    ========================================================================== */
 
+/* the scene after the promotion (ui/comebackVictoryFilm.js): the game's own picture under letterbox bars */
+.cb-victory {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.cb-victory::backdrop {
+  background: transparent;
+}
+
+body.cb-victory-on .st-layer,
+body.cb-victory-on .hud-player-card,
+body.cb-victory-on .hud-minimap-wrap {
+  visibility: hidden;
+}
+
+.cb-victory button {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
+  padding: 12px 20px;
+  border: 1px solid #ffffff70;
+  background: #081836ce;
+  color: #fff;
+  font: 800 15px var(--font, sans-serif);
+  cursor: pointer;
+}
+
 .cb-layer {
   position: fixed;
   inset: 0;
@@ -455,6 +492,11 @@ body.comeback-on [data-action='tactic'] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.cb-row.is-match .cb-row-vs {
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .cb-row-date {

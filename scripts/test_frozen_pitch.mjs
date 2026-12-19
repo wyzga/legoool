@@ -301,7 +301,7 @@ ok(!src('../server/room.js').includes('setFrozenSurface'), 'online: never');
   const hist = cm.COMEBACK_SCENARIOS.filter((s) => cm.comebackTab(s) === 'history').map((s) => s.id);
   const now = cm.COMEBACK_SCENARIOS.filter((s) => cm.comebackTab(s) === 'now').map((s) => s.id);
   ok(cm.COMEBACK_TABS.join() === 'history,now', 'two tabs: HISTORYCZNE first');
-  ok(hist.join() === 'pasy32,blues36,tarcza79,malmo,saragossa,lazio03', `HISTORYCZNE: the club's history (${hist.join(', ')})`);
+  ok(hist.join() === 'pasy32,blues36,tarcza79,malmo,saragossa,lazio03,awans26', `HISTORYCZNE: the club's history (${hist.join(', ')})`);
   ok(now.length >= 4 && now.every((id) => cm.getComebackScenario(id).season === cm.COMEBACK_SEASON), `WSPÓŁCZESNE: this season ${cm.COMEBACK_SEASON} (${now.join(', ')})`);
   ok(hist.length + now.length === cm.COMEBACK_SCENARIOS.length, 'every comeback in one tab');
   const hud = src('ui/comebackHud.js');

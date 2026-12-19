@@ -313,7 +313,9 @@ export class LegoNightWorld {
     spawnSide(blueSquad, 'blue');
 
     this.setDraftMode(false);
-    this._prewarmPrograms();
+    // The spawn wrappers still replace the referee, assistants and benches synchronously.
+    // Let them finish before Three starts polling those materials for shader readiness.
+    queueMicrotask(() => this._prewarmPrograms());
   }
 
   /** BRUDNE STROJE: every kit clean again (a rematch on the same minifigs; spawnMatchTeams does it itself). */

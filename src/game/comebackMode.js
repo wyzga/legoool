@@ -728,6 +728,24 @@ const SCENARIOS = [
     weather: 'clear', // a freezing clear night
     daytime: 'night',
   }),
+  // 8 May 2026, promotion clinched at Reymonta. Both scorers are in our 2–2–1.
+  Object.freeze({
+    id: 'awans26',
+    kind: 'match',
+    clubId: 'boleslaw',
+    date: '2026-05-08',
+    dateLabel: '08.05.2026',
+    season: '2025/2026',
+    competition: 'league',
+    kickoff: '21:00',
+    result: Object.freeze({ red: 2, blue: 0 }),
+    minute: '0',
+    score: Object.freeze({ red: 0, blue: 0 }),
+    squad: Object.freeze(['letkiewicz', 'giger', 'lelieveld', 'duda', 'bozic', 'duarte']),
+    victoryFilm: 'awans26', // after a win: the scene after the promotion, drawn by the game (scene/awansFilm2026.js)
+    weather: 'clear',
+    daytime: 'night',
+  }),
 ];
 
 /** The comebacks in the picker's order: from the oldest in the club's history to the newest. */

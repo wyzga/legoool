@@ -44,7 +44,7 @@ ok(isMatchOnly(sc) && sc.kind === 'match', 'a whole match only (kind match): no 
 ok(sc.date === '1932-06-12' && sc.dateLabel === '12.06.1932' && sc.kickoff === '17:30', 'dated 12 June 1932, 17:30');
 ok(sc.result.red === 2 && sc.result.blue === 2, 'that day it ended 2:2 (shown as "Wtedy 2:2")');
 ok(sc.era === 1932 && sc.venue === 'park1932' && sc.daytime === 'day', 'era 1932, the park ground, by day');
-ok(!COMEBACK_ACTION_IDS.includes('pasy32') && COMEBACK_ACTION_IDS.length === COMEBACK_SCENARIOS.filter((s) => s.kind !== 'match').length && COMEBACK_SCENARIOS.filter((s) => s.kind === 'match').length === 5, 'the whole matches (1932, 1936, 1979 on the snow, 2000, 2003 on the frozen pitch) are not ComebackMode actions');
+ok(!COMEBACK_ACTION_IDS.includes('pasy32') && COMEBACK_ACTION_IDS.length === COMEBACK_SCENARIOS.filter((s) => s.kind !== 'match').length && COMEBACK_SCENARIOS.filter((s) => s.kind === 'match').length === 6, 'the whole matches (1932, 1936, 1979 on the snow, 2000, 2003 on the frozen pitch, 2026 promotion) are not ComebackMode actions');
 ok(COMEBACK_SCENARIOS.every((s) => otherComebackScenario(s.id).id !== 'pasy32'), '"another comeback" never lands on it');
 
 // ---- Wisła 1932: the real names

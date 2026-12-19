@@ -319,6 +319,18 @@ const HISTORIC_DATA = [
       ['Diego', 'Echeverri', 'l', 14], ['Stefano', 'Ferrucci', 'l', 10], ['Fabio', 'Ricciardi', 'l', 9],
     ],
   },
+  {
+    id: 'boleslaw', name: 'Bolesław Głogów', short: 'Bolesław Głogów', code: 'BOL', board: 'GŁOGÓW', strength: 3,
+    ui: { color: '#E87415', ink: '#191B22' },
+    crest: { shape: 'heater', field: 'plain', colors: ['#191B22'], motif: 'crown', motifColor: '#FF9025', detail: '#FFFFFF', rim: '#FF9025' },
+    home: { jersey: '#191B22', trim: '#FF9025', ink: '#FFFFFF', shorts: '#191B22', socks: '#FF9025', sockStripe: '#191B22', collar: 'vneck', sponsor: 'ODRA', sponsorInk: '#FF9025' },
+    away: { jersey: '#FFFFFF', trim: '#E87415', ink: '#191B22', shorts: '#191B22', socks: '#FFFFFF', sockStripe: '#E87415', collar: 'crew', sponsorInk: '#191B22' },
+    gk: { jersey: '#33B985', trim: '#12273B', ink: '#12273B', shorts: '#12273B', glove: '#E8E6DF', collar: 'crew', sponsorInk: '#12273B' },
+    squad: [
+      ['Igor', 'Radecki', 'l', 1], ['Jan', 'Łużycki', 'l', 4], ['Adam', 'Borek', 'w', 5],
+      ['Oskar', 'Kowal', 'l', 8], ['Filip', 'Zamkowy', 'l', 10], ['Leon', 'Górny', 'w', 9],
+    ],
+  },
 ];
 
 /**

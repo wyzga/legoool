@@ -501,7 +501,10 @@ export default {
   // POWROTY NA REYMONTA (startScreen.js tile, ui/comebackHud.js, matchHud.js)
   'POWROTY NA REYMONTA': 'REYMONTA COMEBACKS',
   'Wyzwanie solo': 'Solo challenge',
-  'Mecze z Pasami (1932 i na śniegu w 1979), Blues Londyn (1936), Królewskimi Saragossa (2000) i Biancocelesti Rzym (2003) oraz pięć słynnych akcji Wisły': 'Matches against Pasy (1932, and on the snow in 1979), Blues Londyn (1936), Królewscy Saragossa (2000) and Biancocelesti Rzym (2003), and five famous Wisła moves',
+  'Od derbów z Pasami (1932) przez mecz z Biancocelesti Rzym (2003) po awans do Ekstraklasy z Bolesławem Głogów (2026) i pięć słynnych akcji Wisły': 'From the Pasy derby (1932) and Biancocelesti Rzym (2003) to promotion against Bolesław Głogów (2026), plus five famous Wisła moves',
+  'Mecz o awans do Ekstraklasy': 'Ekstraklasa promotion decider',
+  '8 maja 2026 · Wygraj z Bolesławem Głogów i wróć do Ekstraklasy!': '8 May 2026 · Beat Bolesław Głogów to return to the Ekstraklasa!',
+  'Po awansie': 'After promotion',
   'Wygrane: {n}/{total}': 'Won: {n}/{total}',
   'Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów, wolej po dośrodkowaniu albo gol Kmiecika z Pucharu Europy 1979. Strzel gola jak wtedy.':
     'One move from a real Wisła match: a free kick in added time, a curler from 30 metres, a volley from a cross or Kmiecik’s goal from the 1979 European Cup. Score it like they did.',

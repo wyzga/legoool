@@ -131,7 +131,7 @@ const MENU_ITEMS = [
     id: 'comeback',
     label: t('POWROTY NA REYMONTA'),
     kicker: t('Wyzwanie solo'),
-    sub: t('Mecze z Pasami (1932 i na śniegu w 1979), Blues Londyn (1936), Królewskimi Saragossa (2000) i Biancocelesti Rzym (2003) oraz pięć słynnych akcji Wisły'),
+    sub: t('Od derbów z Pasami (1932) przez mecz z Biancocelesti Rzym (2003) po awans do Ekstraklasy z Bolesławem Głogów (2026) i pięć słynnych akcji Wisły'),
     icon: 'ball',
     disabled: false,
   },
