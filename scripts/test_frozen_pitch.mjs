@@ -260,10 +260,12 @@ ok(FL.PLOUGH_DARK > 0.1 && FL.PLOUGH_DARK < 0.4 && FL.RIDGE < 0.3, `the sweeps: 
   let onPitch = 0;
   let inWalk = 0;
   let banks = 0;
+  let groundTop = -Infinity;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
+    if (y < R98.GY) groundTop = Math.max(groundTop, y);
     if (y < R98.GY + 0.05) continue;
     banks++;
     top = Math.max(top, y);
@@ -272,6 +274,9 @@ ok(FL.PLOUGH_DARK > 0.1 && FL.PLOUGH_DARK < 0.4 && FL.RIDGE < 0.3, `the sweeps: 
   }
   ok(banks > 2000 && top <= R98.GY + FL.CORNER_H + 0.05 && top > R98.GY + 1, `the banks: ${banks} raised corners, the highest ${(top - R98.GY).toFixed(2)} (corner heaps ${FL.CORNER_H})`);
   ok(onPitch === 0, 'no snow on the pitch, its run-off or in the goals');
+  // the snowy ground clear of what lies under it (no flicker): the mown stripes (top GY − 0.03) and the worn track
+  // behind the goals (top GY − 0.02, reymonta1998.js _openEnds) at least 0.015 below, the pitch overlay above
+  ok(groundTop >= R98.GY - 0.02 + 0.015 && groundTop < R98.GY, `the snow's top ${(groundTop - R98.GY).toFixed(3)} over the ground: clear of the stripes and the track behind the goals`);
   ok(inWalk === 0, "the walkout's way out of the main stand left clear");
   ok(fake.frozenMesh.visible && fake.frozenMesh.material[0] !== fake.mats.top, 'the snow on its own plates');
   ok(Math.abs(fake.snowMats.top.color.r - FL.SNOW_NIGHT) < 1e-6 && FL.SNOW_NIGHT > R98.NIGHT_WALL, `at night the snow stays bright (${FL.SNOW_NIGHT}, the stands ${R98.NIGHT_WALL})`);

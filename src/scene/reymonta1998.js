@@ -1800,7 +1800,9 @@ export class Reymonta1998 {
           if (Math.abs(cx) + cell / 2 < 31.5 && Math.abs(cz) + cell / 2 < 20.4) continue;
           const edge = Math.max(Math.abs(cx) - HL, Math.abs(cz) - HW, 0);
           const k = (edge < 3 ? 2.2 - edge * 0.45 : 0.25) + rand() * 0.9 + (rand() < 0.12 ? 1.1 : 0);
-          b.box(cx, cz, cell, cell, GY - 0.066, 0.046, snow(k), { top: 'stud', sides: false });
+          // (top at GY − 0.004: clear of the mown stripes, GY − 0.03, and the worn track behind the goals, GY − 0.02,
+          // which it used to share the height with and flicker over)
+          b.box(cx, cz, cell, cell, GY - 0.05, 0.046, snow(k), { top: 'stud', sides: false });
         }
       }
       // beyond the stands: the old snow over the grass round the ground (the streets, cleared, stand above it)
