@@ -72,6 +72,20 @@ export const REYMONTA_1998 = Object.freeze({
   END_SEG: 22, // segments of each arc
   GATE_SEGS: 4, // the south end's gate: this many segments in the middle of its arc left open
   END_BOARD_X: 37, // from 1999: the boards behind the goals, straight
+  // the streets (the photos and the player's account): Reymonta across the north end (+x), Reymana along the top of
+  // the east stand's bank, meeting at the north-east corner; across Reymonta the AGH faculty block, people on its roof
+  REYMONTA_X: 66,
+  REYMANA_Z: 57,
+  STREET_W: 8,
+  AGH: { x: 97, z: -38, w: 36, d: 11, h: 22 }, // (gable end to Reymonta: w along x, the street side at x - w / 2)
+  // 1999 on: what was left of the 1979 ends once the terraces had gone (the photos of ~2000): the long portico
+  // behind the north goal (+x, with the old scoreboard on its roof), the two pavilions behind the south goal (-x)
+  PORTICO_X: 47.5,
+  PORTICO_D: 5,
+  PORTICO_HALF: 16,
+  PAVILION_X: 50.5,
+  PAVILION_Z: 11.7,
+  COLUMN_H: 6.5,
   NEAR_Z: -9, // parts with their middle below this are on the camera's side (cutaway)
   MAST_H: 34,
   MASTS: [
@@ -96,56 +110,66 @@ export const REYMONTA_1998 = Object.freeze({
 const R = REYMONTA_1998;
 const GY = R.GY;
 
+// LEGO colours: Bright Blue, Bright Yellow, Bright Red, Dark Red, Dark Blue, Light / Dark Bluish Gray, Tan, Green,
+// Dark Green, Bright Green, Reddish Brown, Black, White
 const COL = {
-  grass: 0x4f8a3a,
-  grassB: 0x47803a,
-  bank: 0x5a8c3c,
-  bankB: 0x51833a,
-  asphalt: 0x606264,
-  seat: 0x1f5cb4,
-  seatB: 0x1b54a6,
-  seatBack: 0x17468f,
-  aisle: 0xf0c31c,
-  vip: 0xb3202a,
-  vipBack: 0x8f1a22,
-  concrete: 0xb6b2a6,
-  concreteB: 0xaaa69a,
-  concreteDark: 0x8a877d,
-  stepDark: 0x99958a,
-  cream: 0xdcd0ad,
-  creamDark: 0xc5b792,
-  tower: 0xe3dccb,
-  box: 0x2054a5,
-  boxDark: 0x18427f,
+  grass: 0x3f9a3d,
+  grassB: 0x388f39,
+  bank: 0x2f8a3e,
+  bankB: 0x237841,
+  asphalt: 0x585b5c,
+  seat: 0x0055bf,
+  seatB: 0x0a4fb0,
+  seatBack: 0x0a3463,
+  aisle: 0xf2cd37,
+  vip: 0xc91a09,
+  vipBack: 0x720e0f,
+  concrete: 0xa0a5a9,
+  concreteB: 0x979c9f,
+  concreteDark: 0x6c6e68,
+  stepDark: 0x8a8f8c,
+  cream: 0xe4cd9e,
+  creamDark: 0xcfb88a,
+  tower: 0xf1e8d2,
+  box: 0x0055bf,
+  boxDark: 0x0a3463,
   glass: 0x3a4e62,
-  frame: 0x34373b,
-  fence: 0x2d3033,
-  gate: 0xf0c31c,
-  mast: 0xcfd3d6,
-  mastDark: 0x9da2a6,
+  frame: 0x1b2a34,
+  fence: 0x1b2a34,
+  gate: 0xf2cd37,
+  mast: 0xa0a5a9,
+  mastDark: 0x6c6e68,
   earth: 0x6b6150,
-  trunk: 0x5a4532,
-  leaf: 0x3f7a35,
-  leafB: 0x35692f,
-  leafC: 0x4d8a3a,
-  block: 0xd9d5cb,
-  blockB: 0xbdb7a9,
-  window: 0x3d4a57,
-  roof: 0x8d8f91,
-  loge: 0x8f1a22,
-  logeBack: 0x6e141b,
-  carpet: 0x6d2a2e,
-  wall: 0xe9e5dc,
-  ceiling: 0xf1f0ea,
-  mullion: 0xd6dadd,
-  steel: 0x3b3f44,
-  boxSide: 0xd9d8d2,
-  chair: 0x2b2d31,
-  facade: 0xefede7,
-  plinth: 0x9a9890,
-  door: 0x1f3f7a,
-  brick: 0x9b4a32,
+  trunk: 0x582a12,
+  leaf: 0x237841,
+  leafB: 0x184632,
+  leafC: 0x4b9f4a,
+  block: 0xf4f4f4,
+  blockB: 0xa0a5a9,
+  window: 0x2f3e4a,
+  roof: 0x6c6e68,
+  loge: 0xc91a09,
+  logeBack: 0x720e0f,
+  carpet: 0x720e0f,
+  wall: 0xf4f4f4,
+  ceiling: 0xf4f4f4,
+  mullion: 0xe0e3e5,
+  steel: 0x1b2a34,
+  boxSide: 0xe8e8e8,
+  chair: 0x1b2a34,
+  facade: 0xf4f4f4,
+  plinth: 0xa0a5a9,
+  door: 0x0055bf,
+  brick: 0x8f3a22,
+  road: 0x4a4d4f,
+  kerb: 0xa0a5a9,
+  pavement: 0xb5b9bb,
+  roadLine: 0xf4f4f4,
+  agh: 0xb4b7b4,
+  aghBand: 0xd8d9d6,
+  lampPost: 0x6c6e68,
 };
+const CAR_COLS = [0xc91a09, 0x0055bf, 0xf2cd37, 0xf4f4f4, 0x237841, 0x1b2a34, 0xa0a5a9, 0xfe8a18];
 
 // ------------------------------------------------------------------------------------------------ geometry
 const mainRowHalf = (r) => R.MAIN_HALF - Math.max(0, r - 5) * R.MAIN_TAPER;
@@ -180,6 +204,14 @@ export function vipBox() {
       [3.3, 0.42],
     ],
   };
+}
+
+/** BrickBuilder with the LEGO look: a smooth top bigger than a few studs gets studs (tile only when asked: roads). */
+class LegoBuilder extends BrickBuilder {
+  box(x, z, w, d, y0, h, color, opts = {}) {
+    if (opts.top === 'smooth' && !opts.tile && w * d > 3.5) opts = { ...opts, top: 'stud' };
+    return super.box(x, z, w, d, y0, h, color, opts);
+  }
 }
 
 /** What stands behind the goals in a year: 'terraces' (1998), 'open' (1999 on: grass, the fence and the boards). */
@@ -369,16 +401,19 @@ export class Reymonta1998 {
     this.group.name = `Reymonta${this.year}`;
     const aniso = Math.min(8, maxAnisotropy);
     this.tex = { stud: studTexture(aniso), brick: brickTexture(aniso) };
+    // (ABS plastic: a soft highlight; the low tier keeps the cheaper matt material)
+    const Plastic = low ? THREE.MeshLambertMaterial : THREE.MeshPhongMaterial;
+    const shine = low ? {} : { shininess: 42, specular: 0x2a2a2a };
     this.mats = {
-      top: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.stud }),
-      side: new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex.brick }),
+      top: new Plastic({ vertexColors: true, map: this.tex.stud, ...shine }),
+      side: new Plastic({ vertexColors: true, map: this.tex.brick, ...shine }),
     };
     this.masts = [];
     this.boards = { far: [], near: [] }; // pitch-side boards and the stands' front cloths
     this.crestBoards = { far: [], near: [] }; // the painted boards on legs (the east stand's top)
 
-    const far = new BrickBuilder();
-    const near = new BrickBuilder();
+    const far = new LegoBuilder();
+    const near = new LegoBuilder();
     const side = (z) => (z < R.NEAR_Z ? near : far);
     this._ground(far, near);
     this._pitchSide(far, near, side);
@@ -389,6 +424,7 @@ export class Reymonta1998 {
     this._corners(far, near);
     this._floodlights(far, near);
     this._skyline(far, near);
+    this._streets(far);
 
     const mk = (b, name) => {
       const mesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side]);
@@ -403,6 +439,8 @@ export class Reymonta1998 {
     this._adMeshes(aniso);
     this._boxFront(aniso);
     this._mural(aniso);
+    this._aghSign(aniso);
+    this._oldBoard(aniso);
     this._scoreboard();
     this._lampHeads();
     this._trees();
@@ -791,7 +829,63 @@ export class Reymonta1998 {
         b.box(sx * 44, s * 12, 0.07, 24, GY + 1.9, 0.08, COL.fence, { top: 'smooth' });
         for (let z = 0.5; z <= 24; z += 2.2) b.box(sx * 44, s * z, 0.1, 0.1, GY, 2.0, COL.fence, { top: 'smooth' });
       }
-      far.box(sx * 49, 0, 8, 40, GY - 0.07, 0.05, 0x7a7a52, { top: 'stud', sides: false });
+      // the worn ground where the track ran round the end
+      far.box(sx * 46, 0, 3.6, 40, GY - 0.07, 0.05, 0x958a73, { top: 'stud', sides: false });
+    }
+    this._portico(far);
+    this._pavilions(far);
+  }
+
+  // -- 1999 on, north end (+x): the 1979 portico left standing on its own: a low apron, two rows of square
+  // columns, end bays walled in brick to half height, the entablature and a cornice, the old scoreboard on the roof
+  // (WISŁA | GOŚCIE between two ad panels, on legs)
+  _portico(b) {
+    const x = R.PORTICO_X;
+    const D = R.PORTICO_D;
+    const half = R.PORTICO_HALF;
+    const h = R.COLUMN_H;
+    const y = GY + 0.4;
+    const roof = y + h;
+    b.box(x + D / 2, 0, D + 0.4, 2 * half + 0.4, GY - 0.05, y - GY + 0.05, COL.concreteB, { top: 'stud' });
+    for (const s of [-1, 1]) {
+      // the end bays: paired piers, brick to half height between them
+      for (const z of [half - 3.6, half - 0.4]) b.box(x + D / 2, s * z, D - 0.2, 0.8, y, h, COL.cream, { top: false });
+      b.box(x + D / 2, s * (half - 2), D - 0.4, 2.4, y, 2.4, COL.brick, { top: 'smooth' });
+      b.box(x + D / 2, s * (half - 2), D - 0.1, 2.8, y + 2.4, 0.25, COL.creamDark, { top: 'smooth' });
+    }
+    for (let k = -5; k <= 5; k++) {
+      for (const dx of [0.55, D - 0.55]) {
+        b.box(x + dx, k * 2.3, 0.6, 0.5, y, h, COL.cream, { top: false });
+        b.box(x + dx, k * 2.3, 0.76, 0.68, roof - 0.48, 0.48, COL.creamDark, { top: false });
+      }
+    }
+    b.box(x + D / 2, 0, D + 0.1, 2 * half + 0.2, roof - 0.35, 1.04, COL.creamDark, { top: 'stud', roof: COL.roof });
+    quad(b, MAT_TOP, [[x - 0.05, roof - 0.35, -half - 0.1], [x + D + 0.05, roof - 0.35, -half - 0.1], [x + D + 0.05, roof - 0.35, half + 0.1], [x - 0.05, roof - 0.35, half + 0.1]], [0, -1, 0], COL.creamDark);
+    b.box(x + D / 2, 0, D + 0.55, 2 * half + 0.7, roof + 0.69, 0.22, COL.cream, { top: 'stud', roof: COL.roof });
+    // the old scoreboard: legs, a black board in the middle, an ad panel either side
+    const yb = roof + 0.91;
+    const bx = x + D / 2;
+    for (const z of [-5.6, -1.9, 1.9, 5.6]) b.box(bx, z, 0.25, 0.25, yb, 1.1, COL.frame, { top: false });
+    b.box(bx + 0.12, 0, 0.18, 11.6, yb + 1.0, 2.7, COL.frame, { top: 'smooth' });
+    for (const s of [-1, 1]) this.crestBoards.far.push({ cx: bx, cz: s * 3.85, y0: yb + 1.15, w: 3.5, h: 2.4, nx: -1, nz: 0, k: s < 0 ? 5 : 6 });
+    this.oldBoardSpot = { x: bx - 0.02, y: yb + 1.15 + 1.2, w: 3.6, h: 2.4 };
+  }
+
+  // -- 1999 on, south end (-x): the two 1979 pavilions either side of where the gate was: a plinth, six square
+  // columns, a low wall at the back, a flat roof with a cornice (the visitors' little stand left out)
+  _pavilions(b) {
+    const h = R.COLUMN_H;
+    const y = GY + 0.5;
+    const roof = y + h;
+    for (const s of [-1, 1]) {
+      const cx = -R.PAVILION_X;
+      const cz = s * R.PAVILION_Z;
+      b.box(cx, cz, 5.9, 6.9, GY - 0.05, y - GY + 0.05, COL.concreteB, { top: 'stud' });
+      for (const dz of [-2.7, 0, 2.7]) for (const dx of [-2.2, 2.2]) b.box(cx + dx, cz + dz, 0.7, 0.64, y, h, COL.cream, { top: false });
+      b.box(cx - 2.2, cz, 0.3, 5.4, y, 2.1, COL.cream, { top: 'smooth' }); // the low wall at the back
+      b.box(cx, cz, 5.4, 6.3, roof - 0.12, 0.82, COL.creamDark, { top: 'stud', roof: COL.roof });
+      quad(b, MAT_TOP, [[cx - 2.7, roof - 0.12, cz - 3.15], [cx + 2.7, roof - 0.12, cz - 3.15], [cx + 2.7, roof - 0.12, cz + 3.15], [cx - 2.7, roof - 0.12, cz + 3.15]], [0, -1, 0], COL.creamDark);
+      b.box(cx, cz, 5.9, 6.8, roof + 0.7, 0.25, COL.cream, { top: 'stud', roof: COL.roof });
     }
   }
 
@@ -833,15 +927,11 @@ export class Reymonta1998 {
   _skyline(far, near) {
     const blocks = [
       // x, z, w, d, h
-      [-60, -95, 34, 14, 22], // the tall office block (AGH) over the main stand's end
+      [-60, -95, 34, 14, 22], // the tall office block over the main stand's south end
       [-15, -120, 50, 12, 15],
       [45, -110, 40, 14, 18],
       [95, -70, 14, 40, 12],
       [-110, -40, 14, 46, 14],
-      [-150, 110, 46, 12, 14],
-      [-60, 165, 50, 12, 18],
-      [30, 175, 54, 12, 12],
-      [110, 140, 46, 12, 15],
       [170, 40, 14, 44, 11],
     ];
     for (const [x, z, w, d, h] of blocks) {
@@ -858,6 +948,84 @@ export class Reymonta1998 {
         }
       }
     }
+  }
+
+  // -- Reymonta across the north end, Reymana along the east stand's bank, the AGH block across Reymonta
+  _streets(b) {
+    const W = R.STREET_W;
+    const X = R.REYMONTA_X;
+    const Z = R.REYMANA_Z;
+    const y = GY - 0.07;
+    const z0 = -140;
+    const x0 = -140;
+    const zEnd = Z + W / 2;
+    // the asphalt (smooth road plates), the pavements and kerbs on both sides
+    b.box(X, (z0 + zEnd) / 2, W, zEnd - z0, y, 0.06, COL.road, { top: 'smooth', tile: true });
+    b.box((x0 + X - W / 2) / 2, Z, X - W / 2 - x0, W, y, 0.06, COL.road, { top: 'smooth', tile: true });
+    for (const s of [-1, 1]) {
+      b.box(X + s * (W / 2 + 1.3), (z0 + zEnd + (s > 0 ? 2.6 : 0)) / 2, 2.6, zEnd - z0 + (s > 0 ? 2.6 : 0), y, 0.2, COL.pavement, { top: 'stud' });
+      if (s < 0) b.box((x0 + X - W / 2 - 2.6) / 2, Z - W / 2 - 1.3, X - W / 2 - 2.6 - x0, 2.6, y, 0.2, COL.pavement, { top: 'stud' });
+      else b.box((x0 + X - W / 2) / 2, Z + W / 2 + 1.3, X - W / 2 - x0, 2.6, y, 0.2, COL.pavement, { top: 'stud' });
+    }
+    // the dashed middle lines (not across the junction)
+    for (let z = z0 + 2; z < Z - W / 2 - 2; z += 4) b.box(X, z, 0.22, 2, y + 0.06, 0.02, COL.roadLine, { top: 'smooth', tile: true, sides: false });
+    for (let x = x0 + 2; x < X - W / 2 - 2; x += 4) b.box(x, Z, 2, 0.22, y + 0.06, 0.02, COL.roadLine, { top: 'smooth', tile: true, sides: false });
+    // the street lamps on the stadium's side
+    const lamp = (x, z, ax, az) => {
+      b.box(x, z, 0.26, 0.26, y + 0.2, 6.2, COL.lampPost, { top: false });
+      b.box(x + ax * 0.8, z + az * 0.8, Math.abs(ax) * 1.6 + 0.2, Math.abs(az) * 1.6 + 0.2, y + 6.2, 0.2, COL.lampPost, { top: 'smooth' });
+      b.box(x + ax * 1.5, z + az * 1.5, 0.7, 0.7, y + 5.95, 0.25, COL.pavement, { top: 'smooth' });
+    };
+    for (let z = z0 + 10; z < Z - W; z += 18) lamp(X - W / 2 - 0.6, z, 1, 0);
+    for (let x = x0 + 10; x < X - W; x += 18) lamp(x, Z - W / 2 - 0.6, 0, 1);
+    // a few cars parked along Reymonta (far side) and Reymana (park side)
+    const car = (x, z, along, col) => {
+      const [w, d] = along ? [1.8, 4.2] : [4.2, 1.8];
+      b.box(x, z, w, d, y + 0.35, 0.75, col, { top: 'smooth' });
+      b.box(x, z, along ? 1.6 : 2.2, along ? 2.2 : 1.6, y + 1.1, 0.6, COL.window, { top: 'smooth', roof: col });
+      for (const a of [-1, 1]) for (const c of [-1, 1]) {
+        const [wx, wz] = along ? [a * 0.85, c * 1.35] : [c * 1.35, a * 0.85];
+        b.box(x + wx, z + wz, along ? 0.3 : 0.75, along ? 0.75 : 0.3, y, 0.7, COL.frame, { top: false });
+      }
+    };
+    const rnd = mulberry(2001);
+    for (let i = 0; i < 7; i++) car(X + W / 2 - 1.2, -100 + i * 13 + rnd() * 4, true, CAR_COLS[Math.floor(rnd() * CAR_COLS.length)]);
+    for (let i = 0; i < 6; i++) car(-90 + i * 19 + rnd() * 5, Z + W / 2 - 1.2, false, CAR_COLS[Math.floor(rnd() * CAR_COLS.length)]);
+    this._agh(b);
+  }
+
+  // -- the AGH faculty block across Reymonta (the street photo): a grey ten-storey slab standing gable end on to the
+  // street, its long faces in bands of windows, the AGH sign and the miners' emblem on the blank gable (_aghSign), a
+  // low glazed pavilion along the street in front of it; a parapet round the roof (fans up there: the seats)
+  _agh(b) {
+    const A = R.AGH;
+    const y = GY - 0.05;
+    const x0 = A.x - A.w / 2;
+    b.box(A.x, A.z, A.w, A.d, y, A.h, COL.agh, { top: 'stud', roof: COL.roof });
+    const floors = 10;
+    const fh = (A.h - 1.2) / floors;
+    for (const s of [-1, 1]) {
+      const zf = A.z + s * (A.d / 2 + 0.03);
+      for (let f = 0; f < floors; f++) {
+        const yb = y + 0.6 + f * fh;
+        b.box(A.x + 0.6, zf, A.w - 3.2, 0.06, yb + fh * 0.3, fh * 0.55, COL.window, { top: false });
+        b.box(A.x + 0.6, zf + s * 0.05, A.w - 3, 0.08, yb + fh * 0.24, 0.12, COL.aghBand, { top: false });
+        for (let x = x0 + 2.2; x <= x0 + A.w - 1.0; x += 1.15) b.box(x, zf + s * 0.04, 0.12, 0.08, yb + fh * 0.3, fh * 0.55, COL.aghBand, { top: false });
+      }
+    }
+    // the far gable: a column of stair windows
+    for (let f = 0; f < floors; f++) b.box(x0 + A.w + 0.03, A.z, 0.06, 1.4, y + 0.6 + f * fh + fh * 0.12, fh * 0.8, COL.window, { top: false });
+    // the parapet, a machine room on the roof
+    for (const s of [-1, 1]) {
+      b.box(A.x + s * (A.w / 2 - 0.12), A.z, 0.24, A.d, y + A.h, 0.9, COL.agh, { top: 'smooth' });
+      b.box(A.x, A.z + s * (A.d / 2 - 0.12), A.w, 0.24, y + A.h, 0.9, COL.agh, { top: 'smooth' });
+    }
+    b.box(A.x + 8, A.z + 1.5, 5, 4, y + A.h, 2.6, COL.agh, { top: 'stud', roof: COL.roof });
+    // the pavilion along the street, in front of the gable: two storeys, glazed
+    const px = R.REYMONTA_X + R.STREET_W / 2 + 2.6 + 2.8;
+    b.box(px, A.z - 4, 5, 22, y, 4.8, COL.concreteDark, { top: 'stud', roof: COL.roof });
+    for (const yb of [y + 0.5, y + 2.9]) b.box(px - 2.53, A.z - 4, 0.06, 21, yb, 1.6, COL.window, { top: false });
+    this.aghSign = { x: x0 - 0.04, z: A.z, y: y + A.h - 1.2, w: 6.4 };
   }
 
   // -- the ad faces: the boards and cloths (one mesh per side), the painted boards on legs and the towers' panels
@@ -1126,6 +1294,134 @@ export class Reymonta1998 {
     this.group.add(mesh);
   }
 
+  // -- the portico's old scoreboard (1999 on): the black board with WISŁA and GOŚCIE in white
+  _oldBoard(aniso) {
+    const m = this.oldBoardSpot;
+    if (typeof document === 'undefined' || !m) return;
+    const cv = document.createElement('canvas');
+    cv.width = 256;
+    cv.height = 170;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#16191b';
+    g.fillRect(0, 0, 256, 170);
+    g.strokeStyle = '#3a3f43';
+    g.lineWidth = 6;
+    g.strokeRect(3, 3, 250, 164);
+    g.fillStyle = '#f2f2ee';
+    g.textAlign = 'center';
+    g.font = 'bold 40px Arial, sans-serif';
+    g.fillText('WISŁA', 128, 62, 230);
+    g.fillText(isEn ? 'GUESTS' : 'GOŚCIE', 128, 128, 230);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = aniso || 4;
+    this.oldBoardTex = tex;
+    this.oldBoardMat = new THREE.MeshLambertMaterial({ map: tex });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), this.oldBoardMat);
+    mesh.position.set(m.x, m.y, 0);
+    mesh.rotation.y = -Math.PI / 2; // (faces -x: the pitch)
+    mesh.name = 'Reymonta1998OldBoard';
+    this.group.add(mesh);
+  }
+
+  // -- the AGH block's gable (the player's photo): big dark grey letters AGH, under them a small crowned eagle, both
+  // mounted on the blank wall
+  _aghSign(aniso) {
+    const m = this.aghSign;
+    if (typeof document === 'undefined' || !m) return;
+    const cv = document.createElement('canvas');
+    cv.width = 256;
+    cv.height = 256;
+    const g = cv.getContext('2d');
+    const ink = '#36393b';
+    g.fillStyle = ink;
+    g.textAlign = 'center';
+    g.font = 'bold 84px "Arial Black", Arial, sans-serif';
+    if ('letterSpacing' in g) g.letterSpacing = '6px';
+    g.fillText('AGH', 128, 88, 236);
+    // the eagle: wings raised in fans of feathers, the head turned to its right with the crown, tail and claws
+    const cx = 128;
+    const cy = 178;
+    const e = 1.05;
+    g.save();
+    g.translate(cx, cy);
+    g.scale(e, e);
+    for (const sd of [-1, 1]) {
+      // the wing: five feathers fanning out and up from the shoulder
+      for (let k = 0; k < 5; k++) {
+        const a = (-0.95 + k * 0.33) * sd;
+        const len = 46 - k * 3;
+        g.save();
+        g.translate(sd * 10, -8);
+        g.rotate(a + (sd > 0 ? 0 : Math.PI));
+        g.beginPath();
+        g.moveTo(0, -5);
+        g.lineTo(len, -4);
+        g.lineTo(len + 6, 1);
+        g.lineTo(len, 5);
+        g.lineTo(0, 5);
+        g.closePath();
+        g.fill();
+        g.restore();
+      }
+      // the leg and the claws
+      g.beginPath();
+      g.moveTo(sd * 6, 18);
+      g.lineTo(sd * 16, 34);
+      g.lineTo(sd * 24, 32);
+      g.lineTo(sd * 20, 38);
+      g.lineTo(sd * 10, 38);
+      g.closePath();
+      g.fill();
+    }
+    // the body, the tail
+    g.beginPath();
+    g.ellipse(0, 4, 12, 22, 0, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.moveTo(-9, 22);
+    g.lineTo(9, 22);
+    g.lineTo(14, 44);
+    g.lineTo(4, 40);
+    g.lineTo(0, 46);
+    g.lineTo(-4, 40);
+    g.lineTo(-14, 44);
+    g.closePath();
+    g.fill();
+    // the neck and the head turned right, the beak
+    g.beginPath();
+    g.ellipse(3, -22, 7, 9, 0.3, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.moveTo(8, -27);
+    g.lineTo(17, -24);
+    g.lineTo(10, -19);
+    g.closePath();
+    g.fill();
+    // the crown
+    g.beginPath();
+    g.moveTo(-5, -31);
+    g.lineTo(-6, -41);
+    g.lineTo(-1, -36);
+    g.lineTo(3, -44);
+    g.lineTo(7, -36);
+    g.lineTo(12, -41);
+    g.lineTo(11, -31);
+    g.closePath();
+    g.fill();
+    g.restore();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = aniso || 4;
+    this.aghTex = tex;
+    this.aghMat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.w), this.aghMat);
+    mesh.position.set(m.x, m.y - m.w / 2, m.z);
+    mesh.rotation.y = -Math.PI / 2; // (faces -x: the street and the stadium)
+    mesh.name = 'Reymonta1998AghSign';
+    this.group.add(mesh);
+  }
+
   // -- the electronic scoreboard on the colonnade's roof, at its right-hand end seen from the pitch (+x; amber dots)
   _scoreboard() {
     if (typeof document === 'undefined') return;
@@ -1296,13 +1592,19 @@ export class Reymonta1998 {
       if (Math.hypot(x, z) > R.RADIUS - 8) return false;
       if (Math.abs(x) < 62 && Math.abs(z) < 50) return false; // the ground itself
       if (z > 0 && Math.abs(x) < 50 && z < 52) return false; // the bank behind the east stand
+      const W = R.STREET_W / 2 + 4;
+      if (Math.abs(x - R.REYMONTA_X) < W && z < R.REYMANA_Z + W) return false; // Reymonta
+      if (Math.abs(z - R.REYMANA_Z) < W && x < R.REYMONTA_X + W) return false; // Reymana
+      const A = R.AGH;
+      if (Math.abs(x - A.x) < A.w / 2 + 12 && Math.abs(z - A.z) < A.d / 2 + 6) return false; // AGH and its pavilion
       return true;
     };
     const add = (x, z, s) => {
       if (spots.length < max && clear(x, z)) spots.push({ x, z, s });
     };
     // Park Jordan: a dense belt right behind the east stand's bank (the photos' wall of green)
-    for (let i = 0; i < Math.floor(max * 0.4); i++) add(-75 + rnd() * 150, 53 + rnd() * 30, 1.05 + rnd() * 0.6);
+    // (and beyond: nothing but park behind the east stand, no blocks)
+    for (let i = 0; i < Math.floor(max * 0.55); i++) add(-130 + rnd() * 190, R.REYMANA_Z + 7 + Math.pow(rnd(), 0.7) * 110, 1.05 + rnd() * 0.6);
     // round the ends and the corners
     for (let i = 0; i < Math.floor(max * 0.2); i++) {
       const a = rnd() * Math.PI * 2;
@@ -1321,8 +1623,19 @@ export class Reymonta1998 {
       new THREE.BoxGeometry(2.4, 1.4, 2.4).translate(-0.2, 7.9, 0.3),
       new THREE.BoxGeometry(2.0, 1.2, 1.6).translate(1.9, 5.4, 1.4),
     ]);
+    // (LEGO: studs on the tops of the crown's bricks, the sides plain)
+    {
+      const pos = crownGeo.attributes.position;
+      const nor = crownGeo.attributes.normal;
+      const uv = crownGeo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        if (nor.getY(i) > 0.9) uv.setXY(i, pos.getX(i) / SURROUND.STUD, pos.getZ(i) / SURROUND.STUD);
+        else uv.setXY(i, 0.04, 0.04);
+      }
+      uv.needsUpdate = true;
+    }
     const trunkMat = new THREE.MeshLambertMaterial({ color: COL.trunk });
-    const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.tex.stud });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, spots.length));
     const crowns = new THREE.InstancedMesh(crownGeo, crownMat, Math.max(1, spots.length));
     const m = new THREE.Matrix4();
@@ -1360,7 +1673,7 @@ export class Reymonta1998 {
   setDaylight(k = 1) {
     const wall = R.NIGHT_WALL + (1 - R.NIGHT_WALL) * k;
     for (const m of Object.values(this.mats)) m.color.setScalar(wall);
-    for (const m of [...(this.treeMats || []), ...(this.scoreboardMats || []), this.housingMat, this.adMat, this.crestMat, this.boxMat, this.glassMat, this.muralMat].filter(Boolean)) {
+    for (const m of [...(this.treeMats || []), ...(this.scoreboardMats || []), this.housingMat, this.adMat, this.crestMat, this.boxMat, this.glassMat, this.muralMat, this.aghMat, this.oldBoardMat].filter(Boolean)) {
       m.userData.base ??= m.color.clone();
       m.color.copy(m.userData.base).multiplyScalar(wall);
     }
@@ -1392,9 +1705,9 @@ export class Reymonta1998 {
   dispose() {
     this.group.parent?.remove(this.group);
     this.group.traverse((o) => o.geometry?.dispose());
-    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), ...(this.scoreboardMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.boxMat, this.boardMat, this.glassMat, this.vipLampMat, this.muralMat]) m?.dispose();
+    for (const m of [...Object.values(this.mats), ...(this.treeMats || []), ...(this.scoreboardMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.boxMat, this.boardMat, this.glassMat, this.vipLampMat, this.muralMat, this.aghMat, this.oldBoardMat]) m?.dispose();
     for (const s of this.lampSprites || []) s.material.dispose(); // (the flare texture and beam shader are the stadium's)
-    for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.glowTex, this.boxTex, this.muralTex, this.board?.tex]) t?.dispose?.();
+    for (const t of [...Object.values(this.tex), this.adTex, this.crestTex, this.lampTex, this.glowTex, this.boxTex, this.muralTex, this.aghTex, this.oldBoardTex, this.board?.tex]) t?.dispose?.();
   }
 }
 
@@ -1413,14 +1726,14 @@ export function reymonta1998Seats(kit, { density = 'high', year = 1998, createLo
   const share = density === 'low' ? R.FAN_3D_LOW : R.FAN_3D;
   const seats = [];
   const fills = [];
-  const place = (x, y, z, yaw, standing, { ultra = false, empty = R.FAN_EMPTY } = {}) => {
+  const place = (x, y, z, yaw, standing, { ultra = false, empty = R.FAN_EMPTY, side = null } = {}) => {
     if (rand() < empty) return;
     const common = {
       x: x + (rand() - 0.5) * (standing ? 0.22 : 0.08),
       y,
       z: z + (rand() - 0.5) * (standing ? 0.22 : 0.06),
       yaw: yaw + (rand() - 0.5) * 0.24,
-      upperSide: z < R.NEAR_Z ? -1 : 0,
+      upperSide: side ?? (z < R.NEAR_Z ? -1 : 0),
       isUltra: ultra,
       standing,
     };
@@ -1442,6 +1755,13 @@ export function reymonta1998Seats(kit, { density = 'high', year = 1998, createLo
       if (nearAisle(x, R.MAIN_AISLES)) continue;
       if (Math.abs(x) < R.VIP_HALF + 0.3 && r >= R.LOUNGE_ROW) continue;
       place(x, y, z, 0, false, { empty: Math.abs(x) < R.VIP_HALF ? (r >= R.VIP_ROW ? 0.3 : 0.35) : R.FAN_EMPTY });
+    }
+  }
+  // on the AGH block's roof across Reymonta, level with the main stand: at its end over the street, standing, facing the pitch
+  {
+    const A = R.AGH;
+    for (const dx of [0.7, 1.9, 3.1]) {
+      for (let z = A.z - A.d / 2 + 1.0; z <= A.z + A.d / 2 - 1.0; z += 1.05) place(A.x - A.w / 2 + dx, R.GY - 0.05 + A.h, z, Math.atan2(-(A.x - A.w / 2 + dx), -z), true, { empty: 0.4, side: 0 }); // (facing the pitch; not the cutaway's)
     }
   }
   // the VIP lounge behind the glass: two rows of chairs (the back one a step up)

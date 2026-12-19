@@ -20,7 +20,7 @@ for (const year of [1998, 1999, 2001]) {
     const seats = reymonta1998Seats(kit, { density, year, createLook: look });
     const all = seats.concat(seats.fills);
     assert.ok(seats.length > 300 && seats.fills.length > seats.length, `${year} ${density}: 3D figures and flat fans`);
-    const main = all.filter((p) => p.z < -R.FRONT + 0.1);
+    const main = all.filter((p) => p.z < -R.FRONT + 0.1 && p.x < R.REYMONTA_X);
     const east = all.filter((p) => p.z > R.FRONT - 0.1);
     assert.ok(main.length > 800 && east.length > 600, 'both long stands full');
     assert.ok(main.every((p) => p.upperSide === -1), 'the main stand hides with the cutaway');
@@ -44,7 +44,18 @@ for (const year of [1998, 1999, 2001]) {
     }
     assert.ok(stand.some((p) => Math.abs(p.x) < R.VIP_HALF && Math.floor((-p.z - R.FRONT) / R.ROW_D) >= R.VIP_ROW), 'the loge under the canopy taken');
     for (const p of east) assert.ok(!R.EAST_AISLES.some((a) => Math.abs(p.x - a) < 0.6), 'stairways clear');
-    const ends = all.filter((p) => Math.abs(p.x) > 36 && Math.abs(p.z) < 20);
+    // across Reymonta: people on the AGH block's roof, standing at the parapet, facing the stadium (-x)
+    const roof = all.filter((p) => p.x > R.REYMONTA_X);
+    assert.ok(roof.length > 10, 'people on the AGH roof');
+    for (const p of roof) {
+      assert.ok(Math.abs(p.y - (R.GY - 0.05 + R.AGH.h)) < 0.01 && p.standing, 'standing on the roof');
+      assert.equal(p.upperSide, 0, 'not hidden with the near stand');
+      const dx = p.x - (R.AGH.x - R.AGH.w / 2);
+      assert.ok(dx > 0.4 && dx < 3.4 && Math.abs(p.z - R.AGH.z) < R.AGH.d / 2, 'at the end over the street');
+      const l = Math.hypot(p.x, p.z);
+      assert.ok((Math.sin(p.yaw) * -p.x + Math.cos(p.yaw) * -p.z) / l > 0.95, 'watching the match (facing the pitch)');
+    }
+    const ends = all.filter((p) => Math.abs(p.x) > 36 && Math.abs(p.z) < 20 && p.x < R.REYMONTA_X);
     if (year === 1998) {
       assert.ok(ends.filter((p) => p.x > 0).length > 150 && ends.filter((p) => p.x < 0).length > 80, 'fans on both end terraces');
       assert.ok(ends.every((p) => p.standing), 'standing on the terraces');
@@ -70,6 +81,20 @@ assert.match(east, /if \(s > 0\) this\.muralSpot = \{ x: x \+ T \/ 2 \+ 0\.02, z
 assert.match(code, /mesh\.rotation\.y = Math\.PI \/ 2;/, 'the mural faces +x');
 for (const t of ['MŁODZIEŻ', 'Z NAMI', 'WIŚLAKAMI', 'Wisła', 'Pany']) assert.ok(code.includes(`'${t}'`), `the mural: ${t}`);
 assert.doesNotMatch(code, /_awayStand|AWAY_X/, 'no visitors’ cage');
+
+// the streets and AGH: Reymonta across the north end, Reymana along the bank behind the east stand, AGH gable end on
+// to Reymonta; behind the east stand nothing but the park (no blocks in the skyline there)
+assert.ok(R.REYMONTA_X > 60 && R.REYMANA_Z > 52, "the streets outside the ground");
+assert.ok(R.AGH.x - R.AGH.w / 2 > R.REYMONTA_X + R.STREET_W / 2 + 2.6 && R.AGH.w > R.AGH.d, "AGH across Reymonta, gable end on");
+assert.ok(R.AGH.z + R.AGH.d / 2 < -R.FRONT && R.AGH.z - R.AGH.d / 2 > -(R.FRONT + R.MAIN_ROWS * R.ROW_D + 4), "AGH level with the main stand");
+const sky = code.slice(code.indexOf("  _skyline("), code.indexOf("  _streets("));
+const blocks = [...sky.matchAll(/\[(-?\d+), (-?\d+), \d+, \d+, \d+\]/g)];
+assert.ok(blocks.length >= 4, 'the skyline blocks parsed');
+for (const [, x, z] of blocks) assert.ok(+z < 0 || +x > 120, 'no blocks behind the east stand');
+assert.ok(code.includes("fillText('AGH'"), 'the AGH letters on the gable');
+
+// the 1979 leftovers from 1999: the portico at the north end, the two pavilions at the south end
+assert.match(code, /this\._portico\(far\);\s*this\._pavilions\(far\);/, 'portico and pavilions on the open ends');
 
 // the scoreboard: on the colonnade's right-hand end seen from the pitch (+x), inside the end of its beam
 const sb = /const x = mainRowHalf\(R\.MAIN_ROWS - 1\) - w \/ 2 - 0\.75;/;
