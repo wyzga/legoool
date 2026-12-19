@@ -59,9 +59,9 @@ export const REYMONTA_1998 = Object.freeze({
   EAST_ROWS: 16,
   EAST_HALF: 36,
   EAST_AISLES: [-36, -27, -18, -9, 0, 9, 18, 27, 36],
-  TOWER_X: 38.7,
+  TOWER_IN: 3.4, // the towers: behind the stand's top, this far in from its ends
   TOWER: 4.2,
-  TOWER_H: 13.2,
+  TOWER_H: 17,
   CREST_BOARD_H: 1.7,
   // the ends of 1998: arcs of terraces round (±END_CX, 0), the front row at END_R0, cut where they would meet the
   // long stands' corners (|z| of the front row END_ZMAX)
@@ -72,9 +72,6 @@ export const REYMONTA_1998 = Object.freeze({
   END_SEG: 22, // segments of each arc
   GATE_SEGS: 4, // the south end's gate: this many segments in the middle of its arc left open
   END_BOARD_X: 37, // from 1999: the boards behind the goals, straight
-  AWAY_ROWS: 8, // from 2000: the visitors' stand at the south end
-  AWAY_HALF: 8.5,
-  AWAY_X: 38.6,
   NEAR_Z: -9, // parts with their middle below this are on the camera's side (cutaway)
   MAST_H: 34,
   MASTS: [
@@ -111,7 +108,6 @@ const COL = {
   aisle: 0xf0c31c,
   vip: 0xb3202a,
   vipBack: 0x8f1a22,
-  awaySeat: 0x8e9296,
   concrete: 0xb6b2a6,
   concreteB: 0xaaa69a,
   concreteDark: 0x8a877d,
@@ -186,10 +182,9 @@ export function vipBox() {
   };
 }
 
-/** What stands behind the goals in a year: 'terraces' (1998), 'open' (1999), 'away' (2000 on: the visitors' stand at -x). */
+/** What stands behind the goals in a year: 'terraces' (1998), 'open' (1999 on: grass, the fence and the boards). */
 export function endsOf(year) {
-  if (year < 1999) return 'terraces';
-  return year < 2000 ? 'open' : 'away';
+  return year < 1999 ? 'terraces' : 'open';
 }
 
 /** A quad of the builder, turned so its face points along n (the builder's materials are one-sided). */
@@ -391,7 +386,6 @@ export class Reymonta1998 {
     this._eastStand(far);
     if (this.ends === 'terraces') this._endTerraces(side);
     else this._openEnds(far, near);
-    if (this.ends === 'away') this._awayStand(far, near);
     this._corners(far, near);
     this._floodlights(far, near);
     this._skyline(far, near);
@@ -669,12 +663,23 @@ export class Reymonta1998 {
       const z = zTop + 1.8 + i * 1.5;
       b.box(0, z + 0.75, 2 * L + 1.2 + i * 1.2, 1.5, GY, (top - GY) * (1 - (i + 1) / 6.3), i % 2 ? COL.bank : COL.bankB, { top: 'stud' });
     }
-    // the side walls over the ends of the rows
-    for (const s of [-1, 1]) b.box(s * (L + 0.85), (R.FRONT + zTop) / 2 + 0.9, 0.5, zTop - R.FRONT + 1.8, GY, top - GY + 0.4, COL.concreteDark, { top: 'smooth' });
-    // the towers: cream, a band of dark windows at the top, a flat roof with an overhang, an ad panel on the face
+    // the ends: no walls, the stand sits on the bank, its grass falling away sideways from each row's end
     for (const s of [-1, 1]) {
-      const x = s * R.TOWER_X;
-      const zc = R.FRONT + (zTop - R.FRONT) * 0.62;
+      for (let r = 0; r <= rows; r++) {
+        const z0 = r < rows ? rowZ(r) : zTop;
+        const d = r < rows ? D : 1.8;
+        const y1 = r < rows ? rowY(r + 1) : top;
+        for (let j = 0; j < 6; j++) {
+          const h = (y1 - GY) * (1 - (j + 1) / 6.3);
+          b.box(s * (L + 0.6 + 0.65 + j * 1.3), z0 + d / 2, 1.3, d, GY - 0.01, h + 0.01, (j + r) % 2 ? COL.bank : COL.bankB, { top: 'stud' });
+        }
+      }
+    }
+    // the towers: behind the stand's top near each end, rising over the back rows (the 2000s photos) - cream, a
+    // band of dark windows at the top, a flat roof with an overhang, an ad panel on the face over the boards
+    for (const s of [-1, 1]) {
+      const x = s * (L - R.TOWER_IN);
+      const zc = zTop + 1.8 + R.TOWER / 2 + 0.3;
       const T = R.TOWER;
       b.box(x, zc, T, T, GY, R.TOWER_H - GY, COL.tower, { top: 'smooth' });
       b.box(x, zc - T / 2 - 0.03, T - 0.5, 0.08, R.TOWER_H - 2.3, 1.4, COL.window, { top: false });
@@ -682,10 +687,9 @@ export class Reymonta1998 {
       b.box(x, zc, T + 0.55, T + 0.55, R.TOWER_H, 0.32, COL.creamDark, { top: 'smooth', roof: COL.roof });
       b.box(x, zc, 0.12, 0.12, R.TOWER_H + 0.32, 2.4, COL.mastDark, { top: false }); // the aerial
       // the ad panel on the face (painted), framed
-      b.box(x, zc - T / 2 - 0.06, T - 0.4, 0.1, 5.4, 3.8, COL.frame, { top: 'smooth' });
-      this.crestBoards.far.push({ cx: x, cz: zc - T / 2 - 0.12, y0: 5.55, w: T - 0.7, h: 3.5, nx: 0, nz: -1, k: s < 0 ? 0 : 9 });
-      // the door and the steps up the bank side
-      b.box(x, zc - T / 2 - 0.03, 1.1, 0.08, GY, 2.1, COL.frame, { top: false });
+      const ya = top + H + 1.5;
+      b.box(x, zc - T / 2 - 0.06, T - 0.4, 0.1, ya - 0.15, 3.8, COL.frame, { top: 'smooth' });
+      this.crestBoards.far.push({ cx: x, cz: zc - T / 2 - 0.12, y0: ya, w: T - 0.7, h: 3.5, nx: 0, nz: -1, k: s < 0 ? 0 : 9 });
     }
   }
 
@@ -785,41 +789,6 @@ export class Reymonta1998 {
       }
       far.box(sx * 49, 0, 8, 40, GY - 0.07, 0.05, 0x7a7a52, { top: 'stud', sides: false });
     }
-  }
-
-  // -- 2000 on: the visitors' small stand at the south end: grey seats on a steel frame, caged
-  _awayStand(far, near) {
-    const D = R.ROW_D;
-    const half = R.AWAY_HALF;
-    for (let r = 0; r < R.AWAY_ROWS; r++) {
-      const x0 = R.AWAY_X + r * D;
-      const y1 = rowY(r + 1) + 0.3;
-      for (const s of [-1, 1]) {
-        const b = s < 0 ? near : far;
-        // (split at z = 0 so the cutaway takes the near half)
-        b.box(-(x0 + D / 2), (s * half) / 2, D, half, y1 - 0.25, 0.25, COL.concreteB, { top: 'stud' });
-        b.box(-(x0 + D * 0.55), (s * half) / 2, D * 0.62, half - 0.2, y1, 0.14, COL.awaySeat, { top: 'stud' });
-        b.box(-(x0 + D * 0.92), (s * half) / 2, 0.14, half - 0.2, y1, 0.46, 0x6e7276, { top: 'smooth' });
-      }
-    }
-    // the frame: posts under the rows, the cage round it
-    const xb = R.AWAY_X + R.AWAY_ROWS * D;
-    for (let x = R.AWAY_X; x <= xb + 0.01; x += 2.4) {
-      for (let z = -half; z <= half + 0.01; z += 2.8) {
-        const b = z < R.NEAR_Z ? near : far;
-        b.box(-x, z, 0.14, 0.14, GY, rowY(Math.round((x - R.AWAY_X) / D)) + 0.1, COL.frame, { top: false });
-      }
-    }
-    for (const s of [-1, 1]) {
-      const b = s < 0 ? near : far;
-      b.box(-(R.AWAY_X + xb) / 2, s * (half + 0.1), xb - R.AWAY_X, 0.06, GY, rowY(R.AWAY_ROWS) + 3, 0x3a3d40, { top: 'smooth' });
-    }
-    far.box(-(xb + 0.1), 0, 0.1, 2 * half, GY, rowY(R.AWAY_ROWS) + 3, 0x3a3d40, { top: 'smooth' });
-    for (let z = -half; z <= half + 0.01; z += 1.7) {
-      const b = z < R.NEAR_Z ? near : far;
-      b.box(-(R.AWAY_X - 0.2), z, 0.08, 0.08, GY, 4.4, COL.fence, { top: false });
-    }
-    far.box(-(R.AWAY_X - 0.2), 0, 0.07, 2 * half, GY + 4.3, 0.1, COL.fence, { top: 'smooth' });
   }
 
   // -- the corners between the long stands and the ends: grass banks stepping up
@@ -1310,13 +1279,6 @@ export function reymonta1998Seats(kit, { density = 'high', year = 1998, createLo
           place(x, y, z, Math.atan2(-sx * Math.cos(t), -Math.sin(t)), true, { ultra: sx > 0 && rand() < 0.45, empty: sx > 0 ? 0.1 : 0.3 });
         }
       }
-    }
-  } else if (ends === 'away') {
-    // the visitors' small stand at the south end (facing +x)
-    for (let r = 0; r < R.AWAY_ROWS; r++) {
-      const x = -(R.AWAY_X + r * R.ROW_D + R.ROW_D * 0.6);
-      const y = rowY(r + 1) + 0.3 + 0.14;
-      for (let z = -R.AWAY_HALF + 0.6; z <= R.AWAY_HALF - 0.6; z += S) place(x, y, z, Math.PI / 2, true, { empty: 0.45 });
     }
   }
   seats.fills = fills;

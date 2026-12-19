@@ -10,7 +10,8 @@ assert.equal(reymontaYear('reymonta2005'), null);
 assert.equal(reymontaYear('stadium'), null);
 assert.equal(endsOf(1998), 'terraces', '1998: the old terraces behind the goals');
 assert.equal(endsOf(1999), 'open', 'the hills behind the goals demolished in January 1999');
-assert.equal(endsOf(2000), 'away', 'from 2000 the visitors’ stand at the south end');
+assert.equal(endsOf(2000), 'open', 'no visitors’ cage behind the goal: grass, the fence and the boards');
+assert.equal(endsOf(2004), 'open');
 
 const kit = { hairKeys: ['short'], faceCount: 1 };
 const look = () => ({ hasRaisedScarf: false });
@@ -54,14 +55,18 @@ for (const year of [1998, 1999, 2001]) {
         const fz = Math.cos(p.yaw);
         assert.ok(fx * -p.x + fz * -p.z > 0, 'end fans face the pitch');
       }
-    } else if (year === 1999) {
-      assert.equal(ends.length, 0, '1999: nobody behind the goals');
     } else {
-      assert.ok(ends.length > 20 && ends.every((p) => p.x < -R.AWAY_X && Math.abs(p.z) < R.AWAY_HALF), 'only the visitors’ stand');
-      assert.ok(ends.every((p) => Math.sin(p.yaw) > 0.9), 'the visitors face the pitch');
+      assert.equal(ends.length, 0, 'from 1999: nobody behind the goals');
     }
   }
 }
+
+// the east stand: on its bank, no walls over the rows' ends; the towers behind its top, not beside it
+const code = readFileSync(new URL('../src/scene/reymonta1998.js', import.meta.url), 'utf8');
+const east = code.slice(code.indexOf('  _eastStand(b)'), code.indexOf('  _endTerraces('));
+assert.doesNotMatch(east, /side walls/, 'no side walls at the ends');
+assert.match(east, /const x = s \* \(L - R\.TOWER_IN\);\s*const zc = zTop \+ 1\.8 \+ R\.TOWER \/ 2/, 'the towers behind the top, inside the ends');
+assert.doesNotMatch(code, /_awayStand|AWAY_X/, 'no visitors’ cage');
 
 // the scoreboard: on the colonnade's right-hand end seen from the pitch (+x), inside the end of its beam
 const sb = /const x = mainRowHalf\(R\.MAIN_ROWS - 1\) - w \/ 2 - 0\.75;/;
