@@ -20,7 +20,7 @@
 import * as THREE from 'three';
 import { LOW_END } from './perfTier.js';
 import { KLOCUCH_WEATHER } from './klocuchFigure.js';
-import { WINTER_TUNING } from '../game/winterPitch.js';
+import { FROST_LOOK, WINTER_TUNING } from '../game/winterPitch.js';
 
 const MAX_MASTS = 10;
 const MAX_INSTANCES = 10000;
@@ -372,6 +372,20 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
     vec3 wxFc = wxDead * clamp(0.62 + wxLum * 1.35, 0.78, 1.2);
     float wxRime = smoothstep(0.58, 0.86, wxNoise(wxP * 0.31 + 3.1) * 0.7 + wxNoise(wxP * 2.1) * 0.3);
     wxFc = mix(wxFc, vec3(0.72, 0.72, 0.68), wxRime * 0.3);
+    // the snow ploughed off before the match (the TV pictures of 5 March 2003): long sweeps down the pitch from
+    // goal line to goal line, bent into shallow arcs, each scraped a darker dun of its own width, a pale ridge of
+    // snow and rime left at its edge, fine scratches of the blade along them
+    float wxPu = wxP.y + 0.0042 * wxP.x * wxP.x + (wxNoise(vec2(wxP.x * 0.06, wxP.y * 0.045) + 5.3) - 0.5) * 5.0;
+    float wxPb = wxPu / 2.7;
+    float wxPid = floor(wxPb);
+    float wxPf = fract(wxPb);
+    float wxPw = 0.22 + 0.5 * wxHash(vec2(wxPid, 1.7));
+    float wxPlough = smoothstep(0.0, 0.07, wxPf) * (1.0 - smoothstep(wxPw, wxPw + 0.07, wxPf));
+    wxPlough *= 0.45 + 0.55 * wxHash(vec2(wxPid, 4.1));
+    float wxRidge = exp(-pow((wxPf - wxPw - 0.08) / 0.07, 2.0)) * step(0.5, wxHash(vec2(wxPid, 8.9)));
+    float wxScratch = 0.5 + 0.5 * sin(wxPu * 15.0 + wxNoise(wxP * 0.9) * 4.0);
+    wxFc *= 1.0 - (${FROST_LOOK.PLOUGH_DARK.toFixed(3)} * wxPlough + 0.05 * wxScratch * wxPlough);
+    wxFc = mix(wxFc, vec3(0.7, 0.66, 0.54), wxRidge * ${FROST_LOOK.RIDGE.toFixed(3)});
     float wxFk = uWxFrost;
     #ifdef BP_LINES
     wxFk *= 1.0 - bpLineK;
@@ -733,7 +747,7 @@ export class WeatherFx {
 #include <opaque_fragment>`);
       };
       const prevKey = pm.customProgramCacheKey?.bind(pm);
-      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx8`;
+      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx9`;
       pm.needsUpdate = true;
     }
 

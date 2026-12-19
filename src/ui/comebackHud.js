@@ -11,7 +11,7 @@
 import './comeback.css';
 import { escapeHtml, keyCap, actionKeyCap, padGlyph, actionPadGlyph, icon, WISLA_CREST_URL } from './playerHelpers.js';
 import { t } from '../i18n.js';
-import { COMEBACK_SCENARIOS, COMEBACK_WIN_IDS, getComebackScenario, hasLateStart, hasPenaltyStart, isMatchOnly, wholeMatchOpen, otherComebackScenario, comebackStartScore, LOB_TUNING, MATCH_LEVELS, readMatchLevel, writeMatchLevel } from '../game/comebackMode.js';
+import { COMEBACK_SCENARIOS, COMEBACK_TABS, COMEBACK_SEASON, comebackTab, COMEBACK_WIN_IDS, getComebackScenario, hasLateStart, hasPenaltyStart, isMatchOnly, wholeMatchOpen, otherComebackScenario, comebackStartScore, LOB_TUNING, MATCH_LEVELS, readMatchLevel, writeMatchLevel } from '../game/comebackMode.js';
 import { getClub } from '../fortress/clubs.js';
 
 /** The texts of a scenario (this client's language). */
@@ -231,6 +231,8 @@ export class ComebackHud {
     this.onSkipIntro = onSkipIntro;
     this.isPlayStation = false;
     this._pickFocus = 0;
+    this._tab = 'history'; // the picker's tab: 'history' (HISTORYCZNE) | 'now' (WSPÓŁCZESNE, this season)
+    this._tabFocus = {}; // the row last chosen in each tab
     this._scenario = COMEBACK_SCENARIOS[0].id;
     this.matchLevel = readMatchLevel(); // POZIOM MECZU: the whole matches' level (main.js startComebackMatch)
 
@@ -255,6 +257,7 @@ export class ComebackHud {
               <span class="cb-keys" data-cb="key-level"></span>
             </div>
           </header>
+          <div class="cb-tabs" data-cb="tabs" role="tablist" aria-label="${escapeHtml(t('Powroty'))}"></div>
           <div class="cb-rows" data-cb="cards" role="list"></div>
           <p class="cb-pick-foot" data-cb="pick-foot"></p>
         </div>
@@ -349,6 +352,12 @@ export class ComebackHud {
       if (lvl) {
         e.preventDefault();
         this.setMatchLevel(lvl.dataset.cbLevel);
+        return;
+      }
+      const tab = e.target.closest('[data-cb-tab]');
+      if (tab) {
+        e.preventDefault();
+        this.setPickTab(tab.dataset.cbTab);
         return;
       }
       const full = e.target.closest('[data-cb-full]');
@@ -473,6 +482,11 @@ export class ComebackHud {
         if (!e.repeat) this.cycleMatchLevel(e.shiftKey ? -1 : 1);
         return;
       }
+      if (code === 'KeyQ' || code === 'KeyE') {
+        take();
+        if (!e.repeat) this._stepPickTab(code === 'KeyE' ? 1 : -1);
+        return;
+      }
       if (code === 'ArrowUp' || code === 'KeyW') {
         take();
         this._movePick(-1);
@@ -493,7 +507,7 @@ export class ComebackHud {
         if (!e.repeat) this.onBack?.();
       } else {
         const digit = /^(Digit|Numpad)([1-9])$/.exec(code);
-        const sc = digit ? COMEBACK_SCENARIOS[Number(digit[2]) - 1] : null;
+        const sc = digit ? this._tabList()[Number(digit[2]) - 1] : null; // (the row's number in this tab)
         if (sc) {
           take();
           if (!e.repeat) this.onPick?.(sc.id);
@@ -542,6 +556,7 @@ export class ComebackHud {
       else if (nav.confirm || nav.start) this._pickGo(this._pickCol);
       else if (nav.altY) this._pickGo(1);
       else if (nav.altX) this.cycleMatchLevel(1);
+      else if (nav.lb || nav.rb) this._stepPickTab(nav.rb ? 1 : -1);
       else if (nav.dy) this._movePick(Math.sign(nav.dy));
       else if (nav.dx) this._movePickCol(nav.dx < 0 ? 0 : 1);
       return true;
@@ -572,11 +587,36 @@ export class ComebackHud {
     return Boolean(sc && wholeMatchOpen(sc, this._pickProgress) && this.onPickFull);
   }
 
+  /** The scenarios of the open tab, in the picker's order. */
+  _tabList(tab = this._tab) {
+    return COMEBACK_SCENARIOS.filter((s) => comebackTab(s) === tab);
+  }
+
   _movePick(step) {
-    const n = COMEBACK_SCENARIOS.length;
-    this._pickFocus = (this._pickFocus + step + n) % n;
+    const list = this._tabList();
+    const n = list.length;
+    if (!n) return;
+    const i = Math.max(0, list.findIndex((s) => s === COMEBACK_SCENARIOS[this._pickFocus]));
+    this._pickFocus = COMEBACK_SCENARIOS.indexOf(list[(i + step + n) % n]);
     if (!this._pickUnlocked()) this._pickCol = 0;
     this._syncPick();
+  }
+
+  /** HISTORYCZNE / WSPÓŁCZESNE: open a tab (its last chosen row focused, else its first). */
+  setPickTab(tab) {
+    if (!COMEBACK_TABS.includes(tab)) return;
+    const cur = COMEBACK_SCENARIOS[this._pickFocus];
+    if (cur) this._tabFocus[comebackTab(cur)] = cur.id;
+    const list = this._tabList(tab);
+    const id = list.some((s) => s.id === this._tabFocus[tab]) ? this._tabFocus[tab] : list[0]?.id;
+    this._tab = tab;
+    if (this.pickerOpen) this.showPicker(this._pickProgress, id);
+  }
+
+  _stepPickTab(step) {
+    const n = COMEBACK_TABS.length;
+    const i = COMEBACK_TABS.indexOf(this._tab);
+    this.setPickTab(COMEBACK_TABS[(((i < 0 ? 0 : i) + step) % n + n) % n]);
   }
 
   _movePickCol(col) {
@@ -624,8 +664,9 @@ export class ComebackHud {
 
   _syncPick() {
     const rows = [...this.els.cards.querySelectorAll('[data-cb-row]')];
-    rows.forEach((r, i) => {
-      const on = i === this._pickFocus;
+    const focusId = COMEBACK_SCENARIOS[this._pickFocus]?.id;
+    rows.forEach((r) => {
+      const on = r.dataset.cbRow === focusId;
       r.classList.toggle('is-focused', on);
       const btn = r.querySelector(on && this._pickCol === 1 ? '[data-cb-full]' : '.cb-row-play') || r.querySelector('[data-cb-full]');
       r.querySelectorAll('.cb-row-btn').forEach((x) => x.classList.toggle('is-focused', on && x === btn));
@@ -645,20 +686,39 @@ export class ComebackHud {
     document.body.classList.remove('comeback-on');
     this._pickProgress = progress || {};
     const idx = COMEBACK_SCENARIOS.findIndex((s) => s.id === focusId);
-    if (idx >= 0) this._pickFocus = idx;
+    if (idx >= 0) {
+      this._pickFocus = idx;
+      this._tab = comebackTab(COMEBACK_SCENARIOS[idx]); // (the tab the row is in)
+    }
+    // the focus stays in the open tab
+    const tabList = this._tabList();
+    if (!tabList.includes(COMEBACK_SCENARIOS[this._pickFocus]) && tabList.length) this._pickFocus = COMEBACK_SCENARIOS.indexOf(tabList[0]);
     this._pickCol = 0;
     const pad = hasPad();
     const ps = this.isPlayStation;
     const keys = !isTouch() || pad;
     let won = 0;
-    this.els.cards.innerHTML = COMEBACK_SCENARIOS.map((s, i) => {
+    for (const s of COMEBACK_SCENARIOS) {
+      if ((!isMatchOnly(s) || hasPenaltyStart(s) || hasLateStart(s)) && this._pickProgress[s.id]?.done) won++;
+    }
+    // HISTORYCZNE / WSPÓŁCZESNE (the keys round them: Q / E, LB / RB)
+    const TAB_LABEL = { history: [t('Historyczne'), t('Mecze z historii Wisły')], now: [t('Współczesne'), t('Sezon {season}', { season: COMEBACK_SEASON })] };
+    const tabKeys = (side) => (keys ? `<span class="cb-keys cb-tab-key">${pad ? padGlyph(side < 0 ? 'lb' : 'rb', ps) : keyCap(side < 0 ? 'Q' : 'E')}</span>` : '');
+    this.els.tabs.innerHTML =
+      tabKeys(-1) +
+      COMEBACK_TABS.map((k) => {
+        const on = k === this._tab;
+        const [label, sub] = TAB_LABEL[k];
+        return `<button type="button" class="cb-tab${on ? ' is-on' : ''}" data-cb-tab="${k}" role="tab" aria-selected="${on}"><b>${escapeHtml(label)}</b><small>${escapeHtml(sub)} · ${this._tabList(k).length}</small></button>`;
+      }).join('') +
+      tabKeys(1);
+    this.els.cards.innerHTML = tabList.map((s, i) => {
       const info = comebackInfo(s.id);
       const p = this._pickProgress[s.id] || {};
       const pen = hasPenaltyStart(s); // 1936: the match from Łyko's penalty to win, the whole match open too
       const late = hasLateStart(s); // 2000: the last minutes to win, the whole match locked until then
       const only = isMatchOnly(s) && !pen && !late; // 1932: the match, nothing to win first
       const done = !only && Boolean(p.done);
-      if (done) won++;
       const retro = Boolean(s.era);
       const status = only
         ? `<span class="cb-tries">${t('Wtedy {score}', { score: info.result })}</span>`
@@ -707,6 +767,7 @@ export class ComebackHud {
       ? escapeHtml(t('Wygraj akcję, a odblokujesz cały mecz'))
       : pad
         ? [
+            `${padGlyph('lb', ps)}${padGlyph('rb', ps)} ${escapeHtml(t('zakładki'))}`,
             `${padGlyph('dpad', ps)} ${escapeHtml(t('wybór'))}`,
             `${padGlyph('a', ps)} ${escapeHtml(t('graj'))}`,
             `${padGlyph('y', ps)} ${escapeHtml(t('cały mecz'))}`,
@@ -714,6 +775,7 @@ export class ComebackHud {
             `${padGlyph('b', ps)} ${escapeHtml(t('wróć'))}`,
           ].join(sep)
         : [
+            `${keyCap('Q')}${keyCap('E')} ${escapeHtml(t('zakładki'))}`,
             `${keyCap('↑')}${keyCap('↓')} ${escapeHtml(t('wybór'))}`,
             `${keyCap('Enter')} ${escapeHtml(t('graj'))}`,
             `${keyCap('M')} ${escapeHtml(t('cały mecz'))}`,

@@ -32,6 +32,21 @@ export const FROST_TUNING = Object.freeze({
   SLIP_CHANCE: 0.06, // per risky move (a clear night's pitch is otherwise never slippery; rain 0.05, snow 0.065)
 });
 
+/**
+ * The frozen night's look (the TV pictures of 5 March 2003): the pitch ploughed clear of snow in long arcs
+ * from goal line to goal line (weather.js setFrozenPitch), the snow pushed off into dirty banks round it, the ground
+ * round the pitch grey-white and trodden (reymonta1998.js setFrozen).
+ */
+export const FROST_LOOK = Object.freeze({
+  PLOUGH_DARK: 0.24, // a ploughed sweep this much darker than the turf next to it (at its strongest)
+  RIDGE: 0.22, // the pale ridge of snow and rime at a sweep's edge (share of its colour)
+  BANK_H: [0.3, 0.75], // the banks between the touchlines and the boards (low: the play and the boards still read)
+  BANK_BACK_H: [0.6, 1.3], // the banks behind the boards and the goals, against the walls and the fences
+  CORNER_H: 1.5, // the heaps in the four corners, where the ploughs left the most
+  SNOW_RADIUS: 150, // the old snow over the grass round the ground, this far out
+  SNOW_NIGHT: 0.8, // the snow's brightness at night (the stands' walls: 0.42), under the floodlights
+});
+
 /** The frozen pitch now (physics.js, slips.js). on: false everywhere but the frozen match. */
 export const FROST_SURFACE = { on: false };
 

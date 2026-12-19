@@ -7,7 +7,7 @@ const store = new Map();
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 
 const { COMEBACK_SCENARIOS, COMEBACK_WIN_IDS, getComebackScenario, isMatchOnly, hasLiveStart, wholeMatchOpen, comebackRedSquad, WISLA_2003, WISLA_2000 } = await import('../src/game/comebackMode.js');
-const { FROST_TUNING: FT, FROST_SURFACE, setFrozenSurface, frostBounce, WINTER_SURFACE } = await import('../src/game/winterPitch.js');
+const { FROST_TUNING: FT, FROST_LOOK: FL, FROST_SURFACE, setFrozenSurface, frostBounce, WINTER_SURFACE } = await import('../src/game/winterPitch.js');
 const { createBallState, resetBallAt, stepBallPhysics } = await import('../src/game/physics.js');
 const { setWeatherRules } = await import('../src/game/weatherRules.js');
 const { MatchEngine } = await import('../src/game/matchEngine.js');
@@ -241,7 +241,45 @@ flag.dispose();
 // ---- the pitch's look, the effects, the wiring --------------------------------------------------------
 const wx = src('scene/weather.js');
 ok(/uniform float uWxFrost;/.test(wx) && /setFrozenPitch\(on\)/.test(wx) && /wxFk \*= 1\.0 - bpLineK/.test(wx), 'weather.js: the frozen turf, the lines left white');
-ok(/setFrozen\(on\)/.test(src('scene/reymonta1998.js')), 'reymonta1998.js: the grass round the pitch frozen too');
+ok(/setFrozen\(on\)/.test(src('scene/reymonta1998.js')), 'reymonta1998.js: the ground round the pitch under snow');
+// the ploughed sweeps run down the pitch (along x: their bands across z, bent by x)
+ok(/float wxPu = wxP\.y \+ [0-9.]+ \* wxP\.x \* wxP\.x/.test(wx) && wx.includes('FROST_LOOK.PLOUGH_DARK') && wx.includes('|wx9'), 'weather.js: the ploughed sweeps from goal line to goal line (a new shader key)');
+ok(FL.PLOUGH_DARK > 0.1 && FL.PLOUGH_DARK < 0.4 && FL.RIDGE < 0.3, `the sweeps: darker by ${FL.PLOUGH_DARK}, ridges faint (${FL.RIDGE}: never read as lines)`);
+// the snow round the pitch: built on a stand-in (no canvas in node), its plates and banks measured
+{
+  const THREE = await import('three');
+  const { Reymonta1998, REYMONTA_1998: R98 } = await import('../src/scene/reymonta1998.js');
+  const fake = Object.assign(Object.create(Reymonta1998.prototype), {
+    mats: { top: new THREE.MeshBasicMaterial(), side: new THREE.MeshBasicMaterial() },
+    group: new THREE.Group(),
+    dayK: 0,
+  });
+  fake.setFrozen(true);
+  const pos = fake.frozenMesh.geometry.attributes.position;
+  let top = -Infinity;
+  let onPitch = 0;
+  let inWalk = 0;
+  let banks = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (y < R98.GY + 0.05) continue;
+    banks++;
+    top = Math.max(top, y);
+    if (Math.abs(x) < 32.4 && Math.abs(z) < 20.4) onPitch++;
+    if (Math.abs(x) < 3 && z < -20) inWalk++;
+  }
+  ok(banks > 2000 && top <= R98.GY + FL.CORNER_H + 0.05 && top > R98.GY + 1, `the banks: ${banks} raised corners, the highest ${(top - R98.GY).toFixed(2)} (corner heaps ${FL.CORNER_H})`);
+  ok(onPitch === 0, 'no snow on the pitch, its run-off or in the goals');
+  ok(inWalk === 0, "the walkout's way out of the main stand left clear");
+  ok(fake.frozenMesh.visible && fake.frozenMesh.material[0] !== fake.mats.top, 'the snow on its own plates');
+  ok(Math.abs(fake.snowMats.top.color.r - FL.SNOW_NIGHT) < 1e-6 && FL.SNOW_NIGHT > R98.NIGHT_WALL, `at night the snow stays bright (${FL.SNOW_NIGHT}, the stands ${R98.NIGHT_WALL})`);
+  fake._snowLight(1);
+  ok(Math.abs(fake.snowMats.top.color.r - 1) < 1e-6, 'by day: full');
+  fake.setFrozen(false);
+  ok(!fake.frozenMesh.visible, 'off: hidden');
+}
 const main = src('main.js');
 ok(main.includes('setFrozenPitch(Boolean(sc.frozen))') && main.includes('setFrozenPitch(false);') && main.includes('setFrozenSurface(on)'), 'main.js: on for the match, off when it ends');
 ok(/firstLeg: config\.firstLeg \|\| null/.test(main), 'main.js: the first leg reaches the engine (the whole match counts both legs)');
@@ -251,6 +289,23 @@ ok(/surface === 'frost'/.test(src('game/slips.js')) && /'frost'/.test(src('game/
 const phys = src('game/physics.js');
 ok((phys.match(/FROST_SURFACE\.on/g) || []).length >= 4 && phys.includes('frostBounce(ball, impactVy)'), 'physics.js: the ball and its predictor on the frost');
 ok(!src('../server/room.js').includes('setFrozenSurface'), 'online: never');
+
+// ---- POWROTY: the two tabs (HISTORYCZNE / WSPÓŁCZESNE) --------------------------------------------------
+{
+  const cm = await import('../src/game/comebackMode.js');
+  const hist = cm.COMEBACK_SCENARIOS.filter((s) => cm.comebackTab(s) === 'history').map((s) => s.id);
+  const now = cm.COMEBACK_SCENARIOS.filter((s) => cm.comebackTab(s) === 'now').map((s) => s.id);
+  ok(cm.COMEBACK_TABS.join() === 'history,now', 'two tabs: HISTORYCZNE first');
+  ok(hist.join() === 'pasy32,blues36,tarcza79,malmo,saragossa,lazio03', `HISTORYCZNE: the club's history (${hist.join(', ')})`);
+  ok(now.length >= 4 && now.every((id) => cm.getComebackScenario(id).season === cm.COMEBACK_SEASON), `WSPÓŁCZESNE: this season ${cm.COMEBACK_SEASON} (${now.join(', ')})`);
+  ok(hist.length + now.length === cm.COMEBACK_SCENARIOS.length, 'every comeback in one tab');
+  const hud = src('ui/comebackHud.js');
+  ok(hud.includes('data-cb="tabs"') && hud.includes('data-cb-tab="${k}"') && hud.includes('this.setPickTab(tab.dataset.cbTab)'), 'the picker: the tabs, clicked');
+  ok(hud.includes("code === 'KeyQ' || code === 'KeyE'") && hud.includes('nav.lb || nav.rb'), 'Q / E and LB / RB switch them');
+  ok(hud.includes('this.els.cards.innerHTML = tabList.map(') && hud.includes('this._tabList()[Number(digit[2]) - 1]'), 'the rows: the open tab only, the digits counted in it');
+  ok(hud.includes('this._tab = comebackTab(COMEBACK_SCENARIOS[idx])'), 'back from a match: the tab of the row just played');
+  ok(/\.cb-tab\.is-on/.test(src('ui/comeback.css')), 'the open tab marked');
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

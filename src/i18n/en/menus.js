@@ -745,6 +745,12 @@ export default {
   'Bohater: {name}': 'Hero: {name}',
   'Dotknij karty, żeby zagrać': 'Tap a card to play',
   'wybór': 'choose',
+  'zakładki': 'tabs',
+  'Powroty': 'Comebacks',
+  'Historyczne': 'Historic',
+  'Mecze z historii Wisły': 'Matches from Wisła history',
+  'Współczesne': 'This season',
+  'Sezon {season}': 'Season {season}',
   'graj': 'play',
   'wróć': 'back',
   '{lob} dośrodkowanie lobem, a gdy piłka leci do Urygi: {head} w dobrym momencie':

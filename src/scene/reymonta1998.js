@@ -30,6 +30,8 @@
 import * as THREE from 'three';
 import { isEn } from '../i18n.js';
 import { BrickBuilder, MAT_SIDE, MAT_TOP, SURROUND, brickTexture, mergeBoxGeos, mulberry, studTexture } from './surroundings.js';
+import { FROST_LOOK } from '../game/winterPitch.js';
+import { PITCH } from '../game/constants.js';
 
 /** 1998 .. 2004 for a venue 'reymonta1998' .. 'reymonta2004', else null. */
 export function reymontaYear(venue) {
@@ -1738,6 +1740,7 @@ export class Reymonta1998 {
   setDaylight(k = 1) {
     const wall = R.NIGHT_WALL + (1 - R.NIGHT_WALL) * k;
     for (const m of Object.values(this.mats)) m.color.setScalar(wall);
+    this._snowLight(k);
     for (const m of [...(this.treeMats || []), ...(this.scoreboardMats || []), this.housingMat, this.adMat, this.crestMat, this.boxMat, this.glassMat, this.muralMat, this.aghMat, this.oldBoardMat].filter(Boolean)) {
       m.userData.base ??= m.color.clone();
       m.color.copy(m.userData.base).multiplyScalar(wall);
@@ -1768,26 +1771,114 @@ export class Reymonta1998 {
   }
 
   /**
-   * MROŹNA MURAWA (March 2003, game/winterPitch.js): the grass round the pitch frozen dead too, straw and dun in the
-   * same mown stripes (the pitch itself: weather.js setFrozenPitch). Built on the first use.
+   * MROŹNA MURAWA (March 2003, game/winterPitch.js FROST_LOOK): round the ploughed pitch (weather.js
+   * setFrozenPitch) the ground under old snow, grey-white and dirty, trodden to slush along the lines; the snow
+   * pushed off the pitch in banks between the touchlines and the boards, behind the boards and the goals, in heaps
+   * in the corners. A gap left in front of the main stand's middle (the walkout). Built on the first use.
    */
   setFrozen(on) {
     if (on && !this.frozenMesh) {
       const b = new LegoBuilder();
+      const rand = mulberry(2003);
+      const col = new THREE.Color();
+      const SNOW = [new THREE.Color(0xe2e3df), new THREE.Color(0xc7c5bc), new THREE.Color(0xa49d8c), new THREE.Color(0x7a7262)];
+      // white .. grey .. dirty .. slush (0..3, in between mixed)
+      const snow = (k) => {
+        const i = Math.max(0, Math.min(2, Math.floor(k)));
+        return col.copy(SNOW[i]).lerp(SNOW[i + 1], Math.max(0, Math.min(1, k - i))).getHex();
+      };
+      const HL = PITCH.HALF_LENGTH;
+      const HW = PITCH.HALF_WIDTH;
+      // the ground: cells of old snow (under the pitch overlay none), dirtier the nearer the lines
       const X = 52;
-      const stripe = 3;
-      for (let x = -X; x < X; x += stripe) {
-        const c = Math.round((x + X) / stripe) % 2 ? 0x9b8a52 : 0x8b7a47;
-        b.box(x + stripe / 2, 0, stripe, 2 * (R.FRONT - 1.7), GY - 0.066, 0.042, c, { top: 'stud', sides: false });
+      const Z = R.FRONT - 1.7;
+      const cell = 2;
+      for (let x = -X; x < X; x += cell) {
+        for (let z = -Z; z < Z - 0.01; z += cell) {
+          const cx = x + cell / 2;
+          const cz = Math.min(z + cell / 2, Z - cell / 2);
+          if (Math.abs(cx) + cell / 2 < 31.5 && Math.abs(cz) + cell / 2 < 20.4) continue;
+          const edge = Math.max(Math.abs(cx) - HL, Math.abs(cz) - HW, 0);
+          const k = (edge < 3 ? 2.2 - edge * 0.45 : 0.25) + rand() * 0.9 + (rand() < 0.12 ? 1.1 : 0);
+          b.box(cx, cz, cell, cell, GY - 0.066, 0.046, snow(k), { top: 'stud', sides: false });
+        }
       }
-      this.frozenMesh = new THREE.Mesh(b.geometry(), [this.mats.top, this.mats.side]);
+      // beyond the stands: the old snow over the grass round the ground (the streets, cleared, stand above it)
+      b.ring(0, 0, 0, FROST_LOOK.SNOW_RADIUS, GY - 0.075, 0.03, snow(0.7), 96, 'stud');
+      // a bank: lumps of snow along it, each its own height (a random walk), stepped in plates narrower and cleaner
+      // up (the dirt at its foot, grit here and there on top); centre (x, z), len along the bank, dep across it,
+      // along x (or along z: alongZ)
+      const bank = (x, z, len, dep, h, alongZ = false) => {
+        let hh = h * (0.7 + rand() * 0.3);
+        for (let u = -len / 2; u < len / 2 - 0.1; ) {
+          const l = Math.min(0.55 + rand() * 0.8, len / 2 - u);
+          hh = Math.max(h * 0.45, Math.min(h, hh + (rand() - 0.5) * h * 0.55));
+          const layers = Math.max(1, Math.round(hh / 0.19));
+          const lh = hh / layers;
+          const off = (rand() - 0.5) * 0.25 * dep;
+          for (let i = 0; i < layers; i++) {
+            const f = 1 - (i / layers) * 0.72;
+            const ll = l * (1 - (i / layers) * 0.35) * (0.9 + rand() * 0.2);
+            const d = dep * f * (0.85 + rand() * 0.2);
+            const a = u + l / 2 + (rand() - 0.5) * 0.12;
+            const o = off * (i / layers) + (rand() - 0.5) * 0.1;
+            const c = snow(rand() < 0.12 ? 2 + rand() : 1.9 - (i / layers) * 1.9 + (rand() - 0.5) * 0.6);
+            if (alongZ) b.box(x + o, z + a, d, ll, GY - 0.03 + i * lh, lh + 0.012, c, { top: 'stud' });
+            else b.box(x + a, z + o, ll, d, GY - 0.03 + i * lh, lh + 0.012, c, { top: 'stud' });
+          }
+          u += l * 0.82;
+        }
+      };
+      const H = (r) => r[0] + rand() * (r[1] - r[0]);
+      const walk = (x, s) => s < 0 && Math.abs(x) < 3.6; // (the walkout's way out of the main stand)
+      // the long sides: banks between the touchlines and the boards, more behind them against the stands' walls
+      for (const s of [-1, 1]) {
+        for (let x = -32.5; x < 32.5; ) {
+          const len = 1.8 + rand() * 1.8;
+          const cx = x + len / 2;
+          if (!walk(cx, s)) bank(cx, s * 21.75, len, 1.1 + rand() * 0.3, H(FROST_LOOK.BANK_H));
+          x += len + (rand() < 0.3 ? 0.4 + rand() * 1.2 : 0.05);
+        }
+        for (let x = -34; x < 34; ) {
+          const len = 2.2 + rand() * 2.4;
+          const cx = x + len / 2;
+          const h = H(FROST_LOOK.BANK_BACK_H) * (s < 0 ? 0.65 : 1); // (the near side lower: the camera looks over it)
+          if (!walk(cx, s)) bank(cx, s * 23.65, len, 1.0 + rand() * 0.25, h);
+          x += len + 0.1;
+        }
+      }
+      // the ends: low banks between the goals and the boards, high ones behind the boards
+      for (const sx of [-1, 1]) {
+        for (let z = -19.5; z < 19.5; ) {
+          const len = 1.8 + rand() * 2;
+          bank(sx * 35.3, z + len / 2, len, 1.6 + rand() * 0.4, H(FROST_LOOK.BANK_H), true);
+          z += len + (rand() < 0.3 ? 0.5 + rand() : 0.05);
+        }
+        for (let z = -21; z < 21; ) {
+          const len = 2.4 + rand() * 2.6;
+          bank(sx * 39.8, z + len / 2, len, 2.6 + rand() * 0.6, H(FROST_LOOK.BANK_BACK_H), true);
+          z += len + 0.1;
+        }
+        // the corners: the biggest heaps (the near ones lower)
+        for (const s of [-1, 1]) bank(sx * 34.6, s * 21.9, 3.4, 2.4, FROST_LOOK.CORNER_H * (s < 0 ? 0.7 : 1));
+      }
+      // its own plates: the snow under the floodlights stays bright when the stands go dark (setDaylight)
+      this.snowMats = { top: this.mats.top.clone(), side: this.mats.side.clone() };
+      this._snowLight();
+      this.frozenMesh = new THREE.Mesh(b.geometry(), [this.snowMats.top, this.snowMats.side]);
       this.frozenMesh.name = 'Reymonta1998Frozen';
       this.group.add(this.frozenMesh);
     }
     if (this.frozenMesh) this.frozenMesh.visible = Boolean(on);
   }
 
+  /** The snow round the frozen pitch (setFrozen): a little dimmer at night than by day, far less than the stands. */
+  _snowLight(k = this.dayK ?? 1) {
+    for (const m of Object.values(this.snowMats || {})) m.color.setScalar(FROST_LOOK.SNOW_NIGHT + (1 - FROST_LOOK.SNOW_NIGHT) * k);
+  }
+
   dispose() {
+    for (const m of Object.values(this.snowMats || {})) m.dispose();
     this.group.parent?.remove(this.group);
     this.group.traverse((o) => o.geometry?.dispose());
     for (const m of [...Object.values(this.mats), ...(this.treeMats || []), ...(this.scoreboardMats || []), this.lampMat, this.housingMat, this.adMat, this.crestMat, this.boxMat, this.boardMat, this.glassMat, this.vipLampMat, this.muralMat, this.aghMat, this.oldBoardMat]) m?.dispose();

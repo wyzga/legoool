@@ -732,6 +732,13 @@ const SCENARIOS = [
 /** The comebacks in the picker's order: from the oldest in the club's history to the newest. */
 export const COMEBACK_SCENARIOS = Object.freeze([...SCENARIOS].sort((a, b) => a.date.localeCompare(b.date)));
 
+/** POWROTY's two tabs (comebackHud.js): HISTORYCZNE (the club's history) and WSPÓŁCZESNE (this season's actions). */
+export const COMEBACK_SEASON = '2026/2027';
+export const COMEBACK_TABS = Object.freeze(['history', 'now']);
+export function comebackTab(sc) {
+  return sc?.season === COMEBACK_SEASON ? 'now' : 'history';
+}
+
 /** A whole match only (no action to win). */
 export function isMatchOnly(sc) {
   return sc?.kind === 'match';
