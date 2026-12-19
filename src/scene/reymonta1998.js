@@ -727,7 +727,7 @@ export class Reymonta1998 {
     }
     for (let i = 0; i < 6; i++) {
       const z = zTop + 1.8 + i * 1.5;
-      b.box(0, z + 0.75, 2 * L + 1.2 + i * 1.2, 1.5, GY, (top - GY) * (1 - (i + 1) / 6.3), i % 2 ? COL.bank : COL.bankB, { top: 'stud' });
+      this._bankBox(b, 0, z + 0.75, 2 * L + 1.2 + i * 1.2, 1.5, GY, (top - GY) * (1 - (i + 1) / 6.3), i % 2 ? COL.bank : COL.bankB, { top: 'stud' });
     }
     // the ends: no walls, the stand sits on the bank, its grass falling away sideways from each row's end
     for (const s of [-1, 1]) {
@@ -737,7 +737,7 @@ export class Reymonta1998 {
         const y1 = r < rows ? rowY(r + 1) : top;
         for (let j = 0; j < 6; j++) {
           const h = (y1 - GY) * (1 - (j + 1) / 6.3);
-          b.box(s * (L + 0.6 + 0.65 + j * 1.3), z0 + d / 2, 1.3, d, GY - 0.01, h + 0.01, (j + r) % 2 ? COL.bank : COL.bankB, { top: 'stud' });
+          this._bankBox(b, s * (L + 0.6 + 0.65 + j * 1.3), z0 + d / 2, 1.3, d, GY - 0.01, h + 0.01, (j + r) % 2 ? COL.bank : COL.bankB, { top: 'stud' });
         }
       }
     }
@@ -782,7 +782,9 @@ export class Reymonta1998 {
       const yTop = GY + 0.55 + rows * 0.42;
       arcBand(sx, rTop, rTop + 0.3, GY - 0.01, yTop + 0.95, () => COL.concreteDark, pick(sx), { top: 'smooth', outer: true });
       for (let k = 0; k < 6; k++) {
-        arcBand(sx, rTop + 0.3 + k * 1.5, rTop + 0.3 + (k + 1) * 1.5, GY - 0.01, yTop - (k * yTop) / 6.2, () => (k % 2 ? COL.bank : COL.bankB), pick(sx), { inner: false, outer: k === 5 });
+        const bank = [sx, rTop + 0.3 + k * 1.5, rTop + 0.3 + (k + 1) * 1.5, GY - 0.01, yTop - (k * yTop) / 6.2];
+        arcBand(...bank, () => (k % 2 ? COL.bank : COL.bankB), pick(sx), { inner: false, outer: k === 5 });
+        (this._banks ||= []).push({ arc: bank, pick: pick(sx), outer: k === 5 }); // (its snow: setFrozen)
       }
       // the end walls where the arc stops (facing the corners)
       const a = Math.asin(Math.min(0.999, R.END_ZMAX / R.END_R0));
@@ -923,10 +925,16 @@ export class Reymonta1998 {
         const b = sz < 0 ? near : far;
         for (let k = 0; k < 5; k++) {
           const w = 9 - k * 1.4;
-          b.box(sx * (46 + k * 0.6), sz * (28 + k * 0.9), w, w * 0.9, GY - 0.05, 0.5 + k * 0.55, k % 2 ? COL.bank : COL.bankB, { top: 'stud', rot: sx * sz * 0.5 });
+          this._bankBox(b, sx * (46 + k * 0.6), sz * (28 + k * 0.9), w, w * 0.9, GY - 0.05, 0.5 + k * 0.55, k % 2 ? COL.bank : COL.bankB, { top: 'stud', rot: sx * sz * 0.5 });
         }
       }
     }
+  }
+
+  /** A box of a grass bank (wał), remembered for the snow over it on the frozen pitch (setFrozen). */
+  _bankBox(b, ...args) {
+    (this._banks ||= []).push({ box: args });
+    b.box(...args);
   }
 
   // -- the floodlights: four slender grey masts, a lattice head of lamps on each (_lampHeads)
@@ -1863,6 +1871,18 @@ export class Reymonta1998 {
         }
         // the corners: the biggest heaps (the near ones lower)
         for (const s of [-1, 1]) bank(sx * 34.6, s * 21.9, 3.4, 2.4, FROST_LOOK.CORNER_H * (s < 0 ? 0.7 : 1));
+      }
+      // the grass banks (wały: behind the east stand and at its ends, under the ends' terraces, in the corners): a
+      // skin of clean snow over each step, a little wider and higher than its grass (no flicker), grey here and there
+      const bankSnow = () => snow(rand() < 0.14 ? 1 + rand() * 0.7 : rand() * 0.55);
+      for (const p of this._banks || []) {
+        if (p.box) {
+          const [x, z, w, d, y0, h, , opts] = p.box;
+          b.box(x, z, w + 0.05, d + 0.05, y0, h + 0.035, bankSnow(), { ...opts, top: 'stud' });
+        } else {
+          const [sx, r0, r1, y0, y1] = p.arc;
+          arcBand(sx, r0, r1 + (p.outer ? 0.025 : 0), y0, y1 + 0.035, bankSnow, (i, mid) => (p.pick(i, mid) ? b : null), { inner: false, outer: p.outer });
+        }
       }
       // its own plates: the snow under the floodlights stays bright when the stands go dark (setDaylight)
       this.snowMats = { top: this.mats.top.clone(), side: this.mats.side.clone() };

@@ -43,7 +43,7 @@ export const FROST_LOOK = Object.freeze({
   BANK_H: [0.3, 0.75], // the banks between the touchlines and the boards (low: the play and the boards still read)
   BANK_BACK_H: [0.6, 1.3], // the banks behind the boards and the goals, against the walls and the fences
   CORNER_H: 1.5, // the heaps in the four corners, where the ploughs left the most
-  SNOW_RADIUS: 150, // the old snow over the grass round the ground, this far out
+  SNOW_RADIUS: 300, // the old snow over the grass round the ground: the whole baseplate (reymonta1998.js R.RADIUS)
   SNOW_NIGHT: 0.8, // the snow's brightness at night (the stands' walls: 0.42), under the floodlights
 });
 
