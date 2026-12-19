@@ -221,6 +221,14 @@ function paintPattern(ctx, kit, W, H, { back = false } = {}) {
       }
       break;
     }
+    case 'panels': {
+      // wide side panels from the armpits down (Królewscy Saragossa 2000: yellow, black sides), both faces
+      ctx.fillStyle = p2;
+      const pw = W * 0.17;
+      ctx.fillRect(0, 0, pw, H);
+      ctx.fillRect(W - pw, 0, pw, H);
+      break;
+    }
     case 'vstripe': {
       ctx.fillStyle = p2;
       ctx.fillRect(W / 2 - W * 0.13, 0, W * 0.26, H);
@@ -325,7 +333,7 @@ function drawTorsoFront(ctx, kit, skin, crest) {
 
   // sponsor
   fitText(ctx, kit.sponsor || '', 770, 760, 196, 1060, {
-    fill: kit.ink,
+    fill: kit.sponsorInk || kit.ink,
     stroke: kit.inkStroke,
     strokeW: kit.inkStroke ? 26 : 0,
     sx: 0.86,

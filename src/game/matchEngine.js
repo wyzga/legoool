@@ -92,7 +92,7 @@ import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from '
 import { initCaptains, stepCaptains } from './captain.js';
 import { stepVarHold } from './varCore.js';
 import { beginWindDown, stepWindDown, skipFullTimeCeremony } from './whistleWindDown.js';
-import { beginShootout, stepShootout, shootoutSnapshot } from './shootout.js';
+import { beginShootout, stepShootout, shootoutSnapshot, tieWinner } from './shootout.js';
 import { resetMomentum, momentumOnEvent, stepMomentum, momentumSnapshot } from './momentum.js';
 import { traitOf, TRAIT_TUNING, legendOf, legendSpeed, LEGEND_TUNING } from './traits.js';
 import { resetTactics, cycleTactic, stepAiTactics } from './tactics.js';
@@ -566,7 +566,7 @@ export class MatchEngine {
     });
   }
 
-  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null, mayhem = false, retro = null, blind = false } = {}) {
+  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null, mayhem = false, retro = null, blind = false, firstLeg = null } = {}) {
     this.retro = retro;
     this._lastAiKickoff = { red: null, blue: null };
     this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
@@ -593,6 +593,10 @@ export class MatchEngine {
     this.shootoutEnabled = Boolean(shootout);
     this.shootout = null;
     this._pendingShootout = false;
+    // OSTATNIA SZANSA (lateStart.js): the shootout's own order, the tie's first leg (the winner over both legs)
+    this.shootoutPlan = null;
+    this.firstLegOpt = firstLeg && typeof firstLeg === 'object' ? { red: firstLeg.red || 0, blue: firstLeg.blue || 0 } : null;
+    this.firstLeg = this.firstLegOpt ? { ...this.firstLegOpt } : null; // (a second leg: both legs decide)
     // ZMIANY W PRZERWIE (halftimeSubs.js): the 2nd half waits for the line-up board
     this.halftimeSubs = Boolean(halftimeSubs);
     resetSubs(this);
@@ -670,6 +674,7 @@ export class MatchEngine {
       mayhem: this.mayhemOn,
       retro: this.retro,
       blind: this.blindOn,
+      firstLeg: this.firstLegOpt,
     });
   }
 
@@ -4159,7 +4164,8 @@ export class MatchEngine {
     clearKeeperUp(this);
     this._resetShotCharge();
     // no freeze: the ball runs on and the players wind down until the half-time / full-time handoff
-    const level = this.score.red === this.score.blue;
+    // (a second leg: level over both legs, away goals too: shootout.js tieWinner)
+    const level = !tieWinner(this.score, this.firstLeg);
     // penalties: level after 90 min, or (golden goal on) after the one extra-time period
     const toShootout = !golden && this.half >= 2 && level && this.shootoutEnabled && (!this.goldenGoal || this.half >= 3);
     const toExtraTime = this.half >= 2 && this.goldenGoal && level && !toShootout;
@@ -4205,7 +4211,9 @@ export class MatchEngine {
 
   /** Winner of the match: more goals, or the penalty shootout; null = a draw. */
   winner() {
-    if (this.score.red !== this.score.blue) return this.score.red > this.score.blue ? 'red' : 'blue';
+    // a second leg (Królewscy Saragossa 2000): both legs and the away goals (level: the shootout)
+    const tie = tieWinner(this.score, this.firstLeg);
+    if (tie) return tie;
     return this.shootout?.winner || null;
   }
 
@@ -4692,6 +4700,7 @@ export class MatchEngine {
       halfDurationSec: this.halfDurationSec,
       extraTime: this.inExtraTime ? this.half - 2 : 0, // golden-goal period (1, 2, ...) or 0
       goldenGoal: Boolean(this.goldenGoal),
+      firstLeg: this.firstLeg ? { ...this.firstLeg } : null, // a second leg (lateStart.js): the first leg's score
       shootout: shootoutSnapshot(this.shootout), // penalty shootout: { kicks, red, blue, next, done, winner } | null
       shootoutNext: Boolean(this._pendingShootout), // the break before it
       tactics: this.tactics ? { ...this.tactics } : null, // { red, blue } plan keys (tactics.js)

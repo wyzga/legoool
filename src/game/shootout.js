@@ -9,7 +9,7 @@
 //   phase 'playing'   — the ball is struck: only the keeper, the ball and the goal frame move, no rebounds;
 //                       the kick is over on a goal, a save / catch, the ball going out or dying.
 // Kicks alternate ends (each keeper stays in his own goal), five each, then sudden death in pairs.
-// Who kicks first is a coin toss.
+// Who kicks first is a coin toss (unless the match sets engine.shootoutPlan: OSTATNIA SZANSA, lateStart.js).
 
 import { PITCH, BALL_RADIUS } from './constants.js';
 import { stepBallPhysics, resetBallAt, updateDribbleMagnetism } from './physics.js';
@@ -91,12 +91,33 @@ function standStill(p, dt, face) {
   if (p.kickTimer <= 0 && !(p.diveTimer > 0)) p.animState = p.speed < 0.5 ? 'idle' : 'run';
 }
 
+/**
+ * Who goes through a tie (a second leg: firstLeg = the first leg's score, red's first): more goals over both legs,
+ * then more away goals (red's in the first leg against blue's in this one); null = level (penalties), or the
+ * score itself with no first leg.
+ */
+export function tieWinner(score, firstLeg = null) {
+  const red = (score?.red || 0) + (firstLeg?.red || 0);
+  const blue = (score?.blue || 0) + (firstLeg?.blue || 0);
+  if (red !== blue) return red > blue ? 'red' : 'blue';
+  if (firstLeg && (firstLeg.red || 0) !== (score?.blue || 0)) return (firstLeg.red || 0) > (score?.blue || 0) ? 'red' : 'blue';
+  return null;
+}
+
 /** Level after the last period: start the series (called from the half-time beat). */
 export function beginShootout(engine) {
+  // engine.shootoutPlan (OSTATNIA SZANSA, lateStart.js): who kicks first, and a team's takers of the day (their
+  // ids first, in that order, then the rest as usual)
+  const plan = engine.shootoutPlan || null;
+  const orderOf = (team) => {
+    const base = takerOrder(engine, team);
+    const own = (plan?.order?.[team] || []).filter((id) => base.includes(id));
+    return [...own, ...base.filter((id) => !own.includes(id))];
+  };
   const so = {
-    first: Math.random() < 0.5 ? 'red' : 'blue',
+    first: plan?.first === 'red' || plan?.first === 'blue' ? plan.first : Math.random() < 0.5 ? 'red' : 'blue',
     kicks: [], // { team, playerId, scored, saved }
-    order: { red: takerOrder(engine, 'red'), blue: takerOrder(engine, 'blue') },
+    order: { red: orderOf('red'), blue: orderOf('blue') },
     taken: { red: 0, blue: 0 },
     stage: 'intro', // 'intro' | 'kick' | 'result' | 'between'
     t: T.INTRO_SEC,

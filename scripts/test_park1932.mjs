@@ -10,6 +10,7 @@ import {
   isMatchOnly,
   otherComebackScenario,
   comebackRedSquad,
+  wholeMatchOpen,
 } from '../src/game/comebackMode.js';
 import { getClub, wislaRetroKit, CLUB_IDS } from '../src/fortress/clubs.js';
 import { MatchEngine } from '../src/game/matchEngine.js';
@@ -43,7 +44,7 @@ ok(isMatchOnly(sc) && sc.kind === 'match', 'a whole match only (kind match): no 
 ok(sc.date === '1932-06-12' && sc.dateLabel === '12.06.1932' && sc.kickoff === '17:30', 'dated 12 June 1932, 17:30');
 ok(sc.result.red === 2 && sc.result.blue === 2, 'that day it ended 2:2 (shown as "Wtedy 2:2")');
 ok(sc.era === 1932 && sc.venue === 'park1932' && sc.daytime === 'day', 'era 1932, the park ground, by day');
-ok(!COMEBACK_ACTION_IDS.includes('pasy32') && COMEBACK_ACTION_IDS.length === COMEBACK_SCENARIOS.length - 2, 'the two pre-war matches do not count among the comebacks to win');
+ok(!COMEBACK_ACTION_IDS.includes('pasy32') && COMEBACK_ACTION_IDS.length === COMEBACK_SCENARIOS.filter((s) => s.kind !== 'match').length && COMEBACK_SCENARIOS.filter((s) => s.kind === 'match').length === 3, 'the whole matches (1932, 1936, 2000) are not ComebackMode actions');
 ok(COMEBACK_SCENARIOS.every((s) => otherComebackScenario(s.id).id !== 'pasy32'), '"another comeback" never lands on it');
 
 // ---- Wisła 1932: the real names
@@ -96,7 +97,7 @@ ok(/uBpScatter\.value = park \? 0\.75/.test(st) && /uBpScatter \* smoothstep/.te
 
 // ---- main.js: open from the start, the rules of an old match
 const mn = src('main.js');
-ok(/!isMatchOnly\(sc\) && !readComebackProgress\(\)\[sc\.id\]\?\.done/.test(mn), 'the picker does not lock it');
+ok(/!action && !wholeMatchOpen\(sc, readComebackProgress\(\)\)\) return;/.test(mn) && wholeMatchOpen(sc, {}), 'the picker does not lock it');
 ok(/if \(isMatchOnly\(sc\)\) return startComebackMatch\(sc\.id\)/.test(mn), 'its row (Enter, a click, key 1) starts the match');
 ok(/setRetroCrt\(sc\.era === 1979\)/.test(mn), 'no old-TV picture in 1932');
 ok(/retro: retro \? sc\.era : null/.test(mn), 'the engine is told the era (no spray, no bench, no VAR / legends)');

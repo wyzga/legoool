@@ -30,7 +30,7 @@ ok(hasPenaltyStart(sc) && sc.penaltyStart.taker === sc.hero, 'blues36: the penal
 ok(isMatchOnly(sc), 'still a match (no ComebackMode action): the whole match stays open');
 ok(COMEBACK_SCENARIOS.filter(hasPenaltyStart).length === 1, 'only the 1936 match has it');
 ok(COMEBACK_WIN_IDS.includes('blues36') && !COMEBACK_WIN_IDS.includes('pasy32'), 'counted among the things to win (1932 is not)');
-ok(COMEBACK_WIN_IDS.length === COMEBACK_ACTION_IDS.length + 1, 'the actions + the penalty');
+ok(COMEBACK_WIN_IDS.length === COMEBACK_ACTION_IDS.length + 2, 'the actions + the penalty + the last minutes of 2000');
 ok(!COMEBACK_ACTION_IDS.includes('blues36'), 'not a ComebackMode action (its default / "another comeback" never land on it)');
 ok(COMEBACK_SCENARIOS.every((s) => otherComebackScenario(s.id).id !== 'blues36'), '"another comeback" skips it');
 
@@ -128,8 +128,8 @@ ok(/if \(hasPenaltyStart\(sc\)\) return startComebackMatch\(sc\.id, \{ penalty: 
 ok(/penaltyStart\?\.update\(simDt\)/.test(mn) && /penaltyStart\?\.handleEvent\(eventObj\)/.test(mn), 'per frame and per event');
 ok(/lastMatchConfig\?\.penaltyStart\) \{\s*penaltyStart\.begin\(\)/.test(mn), 'the rematch starts from the penalty again');
 ok(/penaltyStart\?\.dispose\(\);\s*penaltyStart = null;/.test(mn), 'cleaned up with the retro match');
-ok(/if \(config\.penaltyStart\) \{[\s\S]{0,200}return;\s*\}\s*\/\/ Malmö/.test(mn), 'no walkout film before the penalty');
-ok(/hasPenaltyStart\(sc\) && col === 0\) this\.onPick/.test(hud) && /pen \? t\('Karny'\)/.test(hud), 'the picker: KARNY and the whole match');
+ok(/if \(config\.penaltyStart\) \{[\s\S]{0,200}return;\s*\}\s*if \(config\.lateStart\) \{[\s\S]{0,200}return;\s*\}\s*\/\/ Malmö/.test(mn), 'no walkout film before the penalty (nor before the last minutes of 2000)');
+ok(/\(hasPenaltyStart\(sc\) \|\| hasLateStart\(sc\)\) && col === 0\) this\.onPick/.test(hud) && /pen \? t\('Karny'\)/.test(hud), 'the picker: KARNY and the whole match');
 ok(PENALTY_START_TUNING.RETAKE_SEC > 1, 'a beat before the retake');
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -16,7 +16,10 @@
 //                 behind the north one and the open gate between two pavilions at the south; from 1999 (the
 //                 "artificial hills" demolished in January 1999) only grass, a fence and the boards; from 2000
 //                 a small temporary stand for the visitors at the south end (3 Maja street side);
-//   floodlights   four tall slender grey masts at the corners, a rectangular lattice head of lamps on each;
+//   floodlights   from 2001 four tall slender grey masts at the corners, a rectangular lattice head of lamps on
+//                 each (the UEFA Cup afternoon of 28 September 2000 was played at 15:00: no floodlights yet);
+//   the crowd     full, but in 2000 (Królewscy Saragossa, ~7 000): the east stand full in its middle blocks and
+//                 upper rows only, the ends by the towers and the front rows nearly empty, the main stand the same;
 //   round it      summer: Park Jordan's trees behind the east stand, the AGH blocks and the city's flats.
 //
 // Game axes as everywhere: x along the pitch, the match cameras on the -Z side. Everything on the camera's side
@@ -77,6 +80,7 @@ export const REYMONTA_1998 = Object.freeze({
   REYMONTA_X: 66,
   REYMANA_Z: 57,
   STREET_W: 8,
+  REYMONTA_END: 190, // Reymonta runs on past the junction with Reymana, along the park, this far (+z)
   AGH: { x: 97, z: -38, w: 36, d: 11, h: 22 }, // (gable end to Reymonta: w along x, the street side at x - w / 2)
   // 1999 on: what was left of the 1979 ends once the terraces had gone (the photos of ~2000): the long portico
   // behind the north goal (+x, with the old scoreboard on its roof), the two pavilions behind the south goal (-x)
@@ -105,6 +109,7 @@ export const REYMONTA_1998 = Object.freeze({
   FAN_3D: 0.4,
   FAN_3D_LOW: 0.22,
   FAN_EMPTY: 0.12,
+  FLOODLIGHTS_FROM: 2001,
 });
 
 const R = REYMONTA_1998;
@@ -217,6 +222,24 @@ class LegoBuilder extends BrickBuilder {
 /** What stands behind the goals in a year: 'terraces' (1998), 'open' (1999 on: grass, the fence and the boards). */
 export function endsOf(year) {
   return year < 1999 ? 'terraces' : 'open';
+}
+
+/** The floodlight masts stand from this year on (none at the 15:00 kick-off of 28 September 2000). */
+export function hasFloodlights(year) {
+  return year >= REYMONTA_1998.FLOODLIGHTS_FROM;
+}
+
+/**
+ * A seat's chance to stay empty: the usual few, but in 2000 (the Saragossa afternoon, ~7 000; the photographs of
+ * the east stand) the crowd sits in the middle blocks and the upper rows, the ends and the front rows nearly bare.
+ * stand 'main' | 'east', r the row from the front, x along the stand.
+ */
+export function seatEmpty(year, stand, r, x) {
+  if (year !== 2000) return null;
+  const ax = Math.abs(x);
+  const across = stand === 'east' ? (ax < 22 ? 1 : ax < 31 ? 1 - ((ax - 22) / 9) * 0.8 : 0.16) : ax < 16 ? 0.9 : ax < 36 ? 0.9 - ((ax - 16) / 20) * 0.75 : 0.12;
+  const rows = stand === 'east' ? (r < 2 ? 0.12 : r < 4 ? 0.45 : 0.94) : r < 3 ? 0.3 : r < 16 ? 0.8 : 0.45;
+  return 1 - across * rows;
 }
 
 /** A quad of the builder, turned so its face points along n (the builder's materials are one-sided). */
@@ -422,7 +445,7 @@ export class Reymonta1998 {
     if (this.ends === 'terraces') this._endTerraces(side);
     else this._openEnds(far, near);
     this._corners(far, near);
-    this._floodlights(far, near);
+    if (hasFloodlights(this.year)) this._floodlights(far, near);
     this._skyline(far, near);
     this._streets(far);
 
@@ -955,21 +978,46 @@ export class Reymonta1998 {
     const W = R.STREET_W;
     const X = R.REYMONTA_X;
     const Z = R.REYMANA_Z;
+    const P = 2.6; // the pavements' width
     const y = GY - 0.07;
     const z0 = -140;
+    const z1 = R.REYMONTA_END; // Reymonta runs on past the junction, along the park
     const x0 = -140;
-    const zEnd = Z + W / 2;
-    // the asphalt (smooth road plates), the pavements and kerbs on both sides
-    b.box(X, (z0 + zEnd) / 2, W, zEnd - z0, y, 0.06, COL.road, { top: 'smooth', tile: true });
-    b.box((x0 + X - W / 2) / 2, Z, X - W / 2 - x0, W, y, 0.06, COL.road, { top: 'smooth', tile: true });
-    for (const s of [-1, 1]) {
-      b.box(X + s * (W / 2 + 1.3), (z0 + zEnd + (s > 0 ? 2.6 : 0)) / 2, 2.6, zEnd - z0 + (s > 0 ? 2.6 : 0), y, 0.2, COL.pavement, { top: 'stud' });
-      if (s < 0) b.box((x0 + X - W / 2 - 2.6) / 2, Z - W / 2 - 1.3, X - W / 2 - 2.6 - x0, 2.6, y, 0.2, COL.pavement, { top: 'stud' });
-      else b.box((x0 + X - W / 2) / 2, Z + W / 2 + 1.3, X - W / 2 - x0, 2.6, y, 0.2, COL.pavement, { top: 'stud' });
-    }
-    // the dashed middle lines (not across the junction)
-    for (let z = z0 + 2; z < Z - W / 2 - 2; z += 4) b.box(X, z, 0.22, 2, y + 0.06, 0.02, COL.roadLine, { top: 'smooth', tile: true, sides: false });
-    for (let x = x0 + 2; x < X - W / 2 - 2; x += 4) b.box(x, Z, 2, 0.22, y + 0.06, 0.02, COL.roadLine, { top: 'smooth', tile: true, sides: false });
+    const xw = X - W / 2; // Reymonta's kerb on the stadium's side (Reymana ends at it: a T-junction)
+    // the asphalt (smooth road plates)
+    b.box(X, (z0 + z1) / 2, W, z1 - z0, y, 0.06, COL.road, { top: 'smooth', tile: true });
+    b.box((x0 + xw) / 2, Z, xw - x0, W, y, 0.06, COL.road, { top: 'smooth', tile: true });
+    // the pavements and kerbs: the far side of Reymonta unbroken; the near side broken by Reymana's mouth, the corners
+    // squared off where the two pavements meet
+    const pave = (x, z, w, d) => b.box(x, z, w, d, y, 0.2, COL.pavement, { top: 'stud' });
+    const xp = X + W / 2 + P / 2;
+    pave(xp, (z0 + z1) / 2, P, z1 - z0);
+    const xn = xw - P / 2;
+    const zs = Z - W / 2; // Reymana's kerb on the stadium's side
+    const zp = Z + W / 2; // ...and on the park's
+    pave(xn, (z0 + zs - P) / 2, P, zs - P - z0); // Reymonta's near pavement up to the corner...
+    pave(xn, (zp + P + z1) / 2, P, z1 - zp - P); // ...and on along the park past the junction
+    pave((x0 + xw) / 2, zs - P / 2, xw - x0, P); // Reymana's pavements, round the corners to Reymonta's
+    pave((x0 + xw) / 2, zp + P / 2, xw - x0, P);
+    // the markings: the dashed middle lines (not across the junction), a stop line where Reymana meets Reymonta, and
+    // zebra crossings over Reymana's mouth and over Reymonta on both sides of it
+    const mark = (x, z, w, d) => b.box(x, z, w, d, y + 0.06, 0.02, COL.roadLine, { top: 'smooth', tile: true, sides: false });
+    for (let z = z0 + 2; z < zs - 4.5; z += 4) mark(X, z, 0.22, 2);
+    for (let z = zp + 6.5; z < z1 - 2; z += 4) mark(X, z, 0.22, 2);
+    for (let x = x0 + 2; x < xw - 6.5; x += 4) mark(x, Z, 2, 0.22);
+    mark(xw - 4.6, Z - W / 4, 0.4, W / 2 - 0.3); // the stop line (the lane into the junction)
+    const zebra = (cx, cz, along, len) => {
+      // stripes across the road: along = the road runs along z (the stripes along x)
+      const n = Math.floor(len / 1.1);
+      for (let i = 0; i < n; i++) {
+        const o = -len / 2 + 0.55 + i * 1.1;
+        if (along) mark(cx + o, cz, 0.55, 2.4);
+        else mark(cx, cz + o, 2.4, 0.55);
+      }
+    };
+    zebra(xw - 2.4, Z, false, W - 0.4); // over Reymana, by the corner
+    zebra(X, zs - 2.6, true, W - 0.4); // over Reymonta, on either side of Reymana's mouth
+    zebra(X, zp + 2.6, true, W - 0.4);
     // the street lamps on the stadium's side
     const lamp = (x, z, ax, az) => {
       b.box(x, z, 0.26, 0.26, y + 0.2, 6.2, COL.lampPost, { top: false });
@@ -977,6 +1025,7 @@ export class Reymonta1998 {
       b.box(x + ax * 1.5, z + az * 1.5, 0.7, 0.7, y + 5.95, 0.25, COL.pavement, { top: 'smooth' });
     };
     for (let z = z0 + 10; z < Z - W; z += 18) lamp(X - W / 2 - 0.6, z, 1, 0);
+    for (let z = Z + W + 6; z < z1 - 6; z += 18) lamp(X - W / 2 - 0.6, z, 1, 0);
     for (let x = x0 + 10; x < X - W; x += 18) lamp(x, Z - W / 2 - 0.6, 0, 1);
     // a few cars parked along Reymonta (far side) and Reymana (park side)
     const car = (x, z, along, col) => {
@@ -990,6 +1039,7 @@ export class Reymonta1998 {
     };
     const rnd = mulberry(2001);
     for (let i = 0; i < 7; i++) car(X + W / 2 - 1.2, -100 + i * 13 + rnd() * 4, true, CAR_COLS[Math.floor(rnd() * CAR_COLS.length)]);
+    for (let i = 0; i < 5; i++) car(X + W / 2 - 1.2, Z + 14 + i * 16 + rnd() * 5, true, CAR_COLS[Math.floor(rnd() * CAR_COLS.length)]);
     for (let i = 0; i < 6; i++) car(-90 + i * 19 + rnd() * 5, Z + W / 2 - 1.2, false, CAR_COLS[Math.floor(rnd() * CAR_COLS.length)]);
     this._agh(b);
   }
@@ -1606,7 +1656,7 @@ export class Reymonta1998 {
       if (Math.abs(x) < 62 && Math.abs(z) < 50) return false; // the ground itself
       if (z > 0 && Math.abs(x) < 50 && z < 52) return false; // the bank behind the east stand
       const W = R.STREET_W / 2 + 4;
-      if (Math.abs(x - R.REYMONTA_X) < W && z < R.REYMANA_Z + W) return false; // Reymonta
+      if (Math.abs(x - R.REYMONTA_X) < W && z < R.REYMONTA_END + 2) return false; // Reymonta (on past the junction)
       if (Math.abs(z - R.REYMANA_Z) < W && x < R.REYMONTA_X + W) return false; // Reymana
       const A = R.AGH;
       if (Math.abs(x - A.x) < A.w / 2 + 12 && Math.abs(z - A.z) < A.d / 2 + 6) return false; // AGH and its pavilion
@@ -1767,7 +1817,7 @@ export function reymonta1998Seats(kit, { density = 'high', year = 1998, createLo
     for (let x = -L + (r % 2) * 0.4; x <= L; x += S) {
       if (nearAisle(x, R.MAIN_AISLES)) continue;
       if (Math.abs(x) < R.VIP_HALF + 0.3 && r >= R.LOUNGE_ROW) continue;
-      place(x, y, z, 0, false, { empty: Math.abs(x) < R.VIP_HALF ? (r >= R.VIP_ROW ? 0.3 : 0.35) : R.FAN_EMPTY });
+      place(x, y, z, 0, false, { empty: Math.abs(x) < R.VIP_HALF ? (r >= R.VIP_ROW ? 0.3 : 0.35) : seatEmpty(year, 'main', r, x) ?? R.FAN_EMPTY });
     }
   }
   // on the AGH block's roof across Reymonta, level with the main stand: at its end over the street, standing, facing the pitch
@@ -1790,7 +1840,7 @@ export function reymonta1998Seats(kit, { density = 'high', year = 1998, createLo
     for (let x = -L + (r % 2) * 0.4; x <= L; x += S) {
       if (nearAisle(x, R.EAST_AISLES)) continue;
       const stand = r > R.EAST_ROWS - 4 && rand() < 0.5;
-      place(x, stand ? y - 0.14 : y, z, Math.PI, stand);
+      place(x, stand ? y - 0.14 : y, z, Math.PI, stand, { empty: seatEmpty(year, 'east', r, x) ?? R.FAN_EMPTY });
     }
   }
   const ends = endsOf(year);

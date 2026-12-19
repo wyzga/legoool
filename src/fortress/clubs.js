@@ -274,13 +274,37 @@ const HISTORIC_DATA = [
       ['Allan', 'Crawley', 'f', 5], ['Harry', 'Burton', 'l', 10], ['George', 'Milton', 'f', 9],
     ],
   },
+  // POWROTY NA REYMONTA 2000 (game/comebackMode.js 'saragossa'): the UEFA Cup visitors of 28 September 2000 as
+  // "Królewscy Saragossa", the names made up; in their yellow with black sides and black shorts (the photographs
+  // of the day), an invented sponsor in red. keepKit: yellow beside Wisła's red.
+  {
+    id: 'saragossa00', name: 'Królewscy Saragossa', code: 'KRS', board: 'KRÓLEWSCY', bulb: 'SARAGOSSA', short: 'Królewscy', strength: 5, keepKit: true,
+    ui: { color: '#c99a00', ink: '#fff3c4' },
+    crest: { shape: 'heater', field: 'stripes', colors: ['#F5C400', '#C8102E'], motif: 'crown', motifColor: '#F5C400', detail: '#15171C', rim: '#15171C' },
+    home: { jersey: '#F5C400', pattern: 'panels', pattern2: '#15171C', trim: '#15171C', ink: '#15171C', shorts: '#15171C', shortsInk: '#F5C400', socks: '#F5C400', sockStripe: '#15171C', boot: '#15171C', bootAccent: '#F5C400', collar: 'vneck', sponsor: 'CIERZO', sponsorInk: '#C8102E' },
+    away: { jersey: '#FFFFFF', trim: '#1F3F8F', ink: '#1F3F8F', shorts: '#1F3F8F', socks: '#FFFFFF', sockStripe: '#1F3F8F', collar: 'vneck', sponsor: 'CIERZO', sponsorInk: '#C8102E' },
+    gk: { jersey: '#17181C', trim: '#5A5E66', ink: '#F2F3F0', shorts: '#17181C', socks: '#17181C', sockStripe: '#5A5E66', glove: '#E8E6DF', boot: '#15171C', collar: 'polo', sponsorInk: '#C8102E' },
+    squad: [
+      ['Iñaki', 'Larrea', 'l', 1], ['Sergio', 'Bellido', 'l', 2], ['Rubén', 'Escartín', 'l', 5],
+      ['Álvaro', 'Monreal', 'l', 8], ['Diego', 'Ferrández', 'w', 10], ['Raúl', 'Cardiel', 'l', 9],
+    ],
+  },
 ];
 
 /**
  * Wisła's own kit of 1979 (comebackMode.js 'malmo'): red shirt, red shorts, white socks, no sponsor, no names,
  * only the number on the back and the white star on the chest (kitTextures.js retro: no crest -> the star).
  */
-export function wislaRetroKit(gk = false, era = 1979) {
+export function wislaRetroKit(gk = false, era = 1979, crestUrl = null) {
+  // 2000 (comebackMode.js 'saragossa'): red with the white polo collar and cuffs, white shorts and socks, FONIKA
+  // across the chest in white, the crest on the chest, names and numbers on the back (a kit of its day, no maker's
+  // name); the keeper in dark grey
+  if (era === 2000) {
+    if (gk) {
+      return normalizeKit({ jersey: '#3B4049', trim: '#F2F3F0', ink: '#F2F3F0', shorts: '#2A2D33', socks: '#2A2D33', sockStripe: '#F2F3F0', boot: '#17181B', bootAccent: '#F2F3F0', glove: '#E8E6DF', collar: 'polo', sponsor: 'FONIKA' }, 'wisla2000-gk', crestUrl);
+    }
+    return normalizeKit({ jersey: '#D0142C', trim: '#FFFFFF', ink: '#FFFFFF', shorts: '#F6F6F3', shortsInk: '#D0142C', shortsTrim: '#D0142C', socks: '#F6F6F3', sockStripe: '#E4E4DF', boot: '#17181B', bootAccent: '#F6F6F3', collar: 'polo', sponsor: 'FONIKA' }, 'wisla2000-home', crestUrl);
+  }
   // 1932 (comebackMode.js 'pasy32'): the red shirt with the white star, white shorts, dark socks with a red
   // turn-over, no numbers yet; the keeper in a navy sweater with the white star (as the makieta's)
   if (era === 1932) {
@@ -322,6 +346,7 @@ function normalizeKit(raw, id, crestUrl, sponsorFallback) {
     bootAccent: raw.bootAccent || raw.trim || jersey,
     sponsor: raw.sponsor || sponsorFallback || '',
     sponsorItalic: Boolean(raw.sponsorItalic),
+    sponsorInk: raw.sponsorInk || null, // (kitTextures.js: the sponsor in its own colour; else the ink)
     retro: Boolean(raw.retro), // kitTextures.js: a 1970s shirt (no maker marks, no names)
     bare: Boolean(raw.bare), // kitTextures.js: a 1930s shirt (no number either)
     glove: raw.glove || '#1B2028',

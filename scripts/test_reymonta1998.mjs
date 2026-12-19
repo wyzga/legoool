@@ -85,6 +85,15 @@ assert.doesNotMatch(code, /_awayStand|AWAY_X/, 'no visitors’ cage');
 // the streets and AGH: Reymonta across the north end, Reymana along the bank behind the east stand, AGH gable end on
 // to Reymonta; behind the east stand nothing but the park (no blocks in the skyline there)
 assert.ok(R.REYMONTA_X > 60 && R.REYMANA_Z > 52, "the streets outside the ground");
+// Reymonta runs on past the junction along the park (a T-junction: Reymana ends at it), zebras on three sides
+assert.ok(R.REYMONTA_END > R.REYMANA_Z + 100, "Reymonta on past the junction");
+{
+  const st = code.slice(code.indexOf("  _streets("), code.indexOf("  _agh("));
+  assert.ok(st.includes('const z1 = R.REYMONTA_END;') && st.includes('b.box(X, (z0 + z1) / 2, W, z1 - z0,'), "Reymonta's asphalt to its end");
+  assert.equal(st.split('    zebra(').length - 1, 3, "three zebra crossings round the junction");
+  assert.ok(st.includes('the stop line'), "a stop line on Reymana");
+  assert.ok(code.includes('z < R.REYMONTA_END + 2) return false; // Reymonta'), "no trees on Reymonta past the junction");
+}
 assert.ok(R.AGH.x - R.AGH.w / 2 > R.REYMONTA_X + R.STREET_W / 2 + 2.6 && R.AGH.w > R.AGH.d, "AGH across Reymonta, gable end on");
 assert.ok(R.AGH.z + R.AGH.d / 2 < -R.FRONT && R.AGH.z - R.AGH.d / 2 > -(R.FRONT + R.MAIN_ROWS * R.ROW_D + 4), "AGH level with the main stand");
 const sky = code.slice(code.indexOf("  _skyline("), code.indexOf("  _streets("));

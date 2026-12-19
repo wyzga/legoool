@@ -28,6 +28,7 @@ import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { TACTIC_META } from '../game/tactics.js';
 import { SHOT_TUNING } from '../game/constants.js';
+import { tieWinner } from '../game/shootout.js';
 import { clipSharesFile } from '../game/goalClips.js';
 import { t } from '../i18n.js';
 import { currentEra } from '../game/retroEra.js';
@@ -1369,7 +1370,18 @@ export class MatchHud {
     let headline = t('Remis');
     let winner = '';
     const pens = state.shootout?.done ? state.shootout : null;
-    if (red > blue) {
+    // a second leg (Królewscy Saragossa 2000): both legs and the away goals decide, level -> the penalties
+    const leg = state.firstLeg;
+    if (leg) {
+      const tie = tieWinner({ red, blue }, leg);
+      if (tie) {
+        winner = tie;
+        headline = winnerHeadline(winner);
+      } else if (pens?.winner) {
+        winner = pens.winner === 'blue' ? 'blue' : 'red';
+        headline = t('{winner} po karnych', { winner: winnerHeadline(winner) });
+      }
+    } else if (red > blue) {
       headline = winnerHeadline('red');
       winner = 'red';
     } else if (blue > red) {

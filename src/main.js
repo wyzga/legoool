@@ -99,8 +99,9 @@ import { BlindView, showBlindStart } from './ui/blindView.js';
 import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
-import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, hasPenaltyStart, isMatchOnly, otherComebackScenario, readComebackProgress, readMatchLevel, COMEBACK_WIN_IDS } from './game/comebackMode.js';
+import { ComebackMode, comebackMatchOptions, comebackRedSquad, getComebackScenario, hasLateStart, hasPenaltyStart, isMatchOnly, wholeMatchOpen, otherComebackScenario, readComebackProgress, readMatchLevel, COMEBACK_WIN_IDS } from './game/comebackMode.js';
 import { PenaltyStart } from './game/penaltyStart.js';
+import { LateStart } from './game/lateStart.js';
 import { ComebackHud } from './ui/comebackHud.js';
 import { ComebackShotCam } from './game/comebackShotCam.js';
 import { ComebackChainCam } from './game/comebackChainCam.js';
@@ -240,6 +241,7 @@ async function bootstrap() {
   let retroMatch = false; // MECZ Z 1979 (startComebackMatch): the whole Wisła - Malmö match on the old Reymonta
   let comebackMatch = null; // CAŁY MECZ after a won comeback (startComebackMatch): its scenario id
   let penaltyStart = null; // KARNY ŁYKI (1936): the match from Łyko's penalty at 45:00 (game/penaltyStart.js)
+  let lateStart = null; // OSTATNIA SZANSA (2000): the match from 88:00 at 3:1, then the shootout (game/lateStart.js)
   let syncTensionToggle = () => {};
   let rafId = 0;
   let appMode = 'menu'; // 'menu' (plansza startowa) | 'draft' | 'fortress' (Twierdza ladder / triumph) | 'intro' | 'match'
@@ -629,6 +631,7 @@ async function bootstrap() {
       const mayhemOn = Boolean(engine?.mayhem);
       goalLine?.handleEvent(eventObj); // OKO JASTRZĘBIA: goals / line clearances / saves / woodwork (off in ROZWAŁKA)
       penaltyStart?.handleEvent(eventObj); // KARNY ŁYKI: the penalty in, the 2nd half, full time
+      lateStart?.handleEvent(eventObj); // OSTATNIA SZANSA: the goal, the shootout, full time
       if (mayhemOn) handleMayhemEvent(eventObj);
       if (engine?.blind) {
         blindFx?.handleEvent(eventObj);
@@ -682,6 +685,7 @@ async function bootstrap() {
           break;
         case 'halftime':
           // Twierdza Reymonta: a level score after 90 min (or an extra-time period) -> golden goal
+          if (eventObj.lateStart) break; // (OSTATNIA SZANSA: its own cue)
           if (eventObj.shootout) matchHud?.showToast(t('Remis! Rzuty karne'), 2600);
           else if (eventObj.extraTime) matchHud?.showToast(t('Remis! Dogrywka: złota bramka'), 2600);
           else matchHud?.showToast(t('Przerwa'), 2000);
@@ -1226,6 +1230,11 @@ async function bootstrap() {
         penaltyStart.begin();
         return;
       }
+      // OSTATNIA SZANSA: from 88:00 again
+      if (lateStart && lastMatchConfig?.lateStart) {
+        lateStart.begin();
+        return;
+      }
       matchHud.showToast(t('Rewanż'), 1500);
     };
 
@@ -1701,6 +1710,27 @@ async function bootstrap() {
       }
     };
 
+    // OSTATNIA SZANSA: what the match's last minutes say (game/lateStart.js onCue)
+    const lateStartCue = (kind) => {
+      const later = (text, ms, delay) => setTimeout(() => appMode === 'match' && lateStart && matchHud?.showToast(text, ms), delay);
+      if (kind === 'start') {
+        matchHud?.showToast(t('88′ · 3:1, w Saragossie było 1:4. Piłka u Sarnata'), 3000);
+        later(t('Strzel gola na 4:1, zanim sędzia skończy mecz!'), 3000, 3100);
+      } else if (kind === 'scored') {
+        world?.triggerCrowdExcitement?.(1.2);
+        later(t('4:1! W dwumeczu 5:5: dogrywka'), 2600, 600);
+      } else if (kind === 'extra_time') {
+        matchHud?.showToast(t('Dogrywka bez bramek. Rzuty karne!'), 3400);
+      } else if (kind === 'won') {
+        world?.triggerCrowdExcitement?.(1.2);
+        later(t('Wisła w 2. rundzie, jak 28 września 2000! Akcja zaliczona'), 3800, 1800);
+      } else if (kind === 'lost_pens') {
+        later(t('Karne dla Królewskich. 28 września 2000 Wisła wygrała 4:3'), 3800, 1800);
+      } else if (kind === 'out') {
+        later(t('Koniec meczu przy 3:1. Wisła odpada, spróbuj jeszcze raz'), 3600, 1800);
+      }
+    };
+
     const openComebackPicker = (focusId = null) => {
       if (!comebackHud) return;
       audio?.unlock?.();
@@ -1719,7 +1749,7 @@ async function bootstrap() {
       if (club) setOpponentClub(club);
       else clearOpponentClub();
       getLiveMinifigs()?.purgeUnused?.();
-      releaseKitTextures(club ? [`${club.id}-`, 'wisla1979-', 'wisla1932-'] : ['wisla1979-', 'wisla1932-']);
+      releaseKitTextures(club ? [`${club.id}-`, 'wisla1979-', 'wisla1932-', 'wisla2000-'] : ['wisla1979-', 'wisla1932-', 'wisla2000-']);
       weatherShift.stop();
       setWeatherRules(sc.weather || 'clear');
       world.setDaytime?.(sc.daytime || 'night');
@@ -1796,7 +1826,7 @@ async function bootstrap() {
     // 1979: Wisła in the kit of the day (red / red / white, the number and the white star), the crest as a portrait
     const retroRedSquad = (sc) => {
       const crest = `${import.meta.env.BASE_URL}assets/brand/wisla-crest.svg`;
-      return (comebackRedSquad(roster, sc) || []).map((p) => ({ ...p, kit: wislaRetroKit(p.isGK, sc.era), portraitRed: p.portraitRed || crest, portraitBlue: p.portraitBlue || crest, portraitGk: p.portraitGk || crest }));
+      return (comebackRedSquad(roster, sc) || []).map((p) => ({ ...p, kit: wislaRetroKit(p.isGK, sc.era, crest), portraitRed: p.portraitRed || crest, portraitBlue: p.portraitBlue || crest, portraitGk: p.portraitGk || crest }));
     };
 
     // CAŁY MECZ: a won comeback's result card offers the whole match (comebackHud onFullMatch): Wisła (the
@@ -1818,6 +1848,8 @@ async function bootstrap() {
       comebackMatchFilm?.cancel();
       penaltyStart?.dispose();
       penaltyStart = null;
+      lateStart?.dispose();
+      lateStart = null;
       if (!retroMatch && !comebackMatch) return;
       comebackMatch = null;
       if (retroMatch) {
@@ -1832,10 +1864,11 @@ async function bootstrap() {
     };
     // id: from the picker (a won comeback's CAŁY MECZ); none: the comeback just won (its result card's offer)
     // KARNY ŁYKI (penalty: the 1936 match's action): no walkout film, the match set to 45:00 and Łyko's penalty
-    const startComebackMatch = (id = comeback?.scenario?.id, { penalty = false } = {}) => {
+    const startComebackMatch = (id = comeback?.scenario?.id, { penalty = false, late = false } = {}) => {
       const sc = id ? getComebackScenario(id) : null;
       if (!sc || (appMode !== 'comeback' && appMode !== 'comeback_menu')) return;
-      if (appMode === 'comeback_menu' && !isMatchOnly(sc) && !readComebackProgress()[sc.id]?.done) return; // (locked until won; 1932: open)
+      const action = (penalty && hasPenaltyStart(sc)) || (late && hasLateStart(sc)); // (a match's own action: always open)
+      if (appMode === 'comeback_menu' && !action && !wholeMatchOpen(sc, readComebackProgress())) return; // (locked until won; 1932, 1936: open)
       const retro = Boolean(sc.era); // 1979 (Malmö) or 1932 (Pasy)
       audio?.unlock?.();
       comebackHud?.hidePicker();
@@ -1855,7 +1888,7 @@ async function bootstrap() {
         setRetroRules(true);
         setRetroCrt(sc.era === 1979); // (the old-TV picture: 1979 only - nobody televised 1932)
         setOldFilm(sc.era === 1932); // (1932: an old film reel instead)
-        audio?.setCrowdMode?.('murmur');
+        audio?.setCrowdMode?.(sc.era === 2000 ? 'doping' : 'murmur'); // (2000: the stands' own songs)
       }
       const menu = draftScreen?.getSettings?.() || {};
       const redSquad = retro ? retroRedSquad(sc) : comebackRedSquad(roster, sc) || [];
@@ -1870,11 +1903,14 @@ async function bootstrap() {
         blueSquad: (club?.squad || []).slice(0, 6),
         difficulty: comebackHud?.matchLevel || readMatchLevel(), // POZIOM MECZU: the picker's own, kept between visits
         halfDurationSec: menu.halfDurationSec || 120,
-        shootout: false,
+        // a second leg (2000, the whole match): both legs and the away goals decide, level -> penalties
+        shootout: Boolean(sc.firstLeg && !late),
+        firstLeg: sc.firstLeg && !late ? { ...sc.firstLeg } : null,
         captains: capSlot > 0 ? { red: capSlot, blue: null } : null,
         weather: sc.weather || 'clear',
         daytime: sc.daytime || 'night',
         penaltyStart: Boolean(penalty && hasPenaltyStart(sc)),
+        lateStart: Boolean(late && hasLateStart(sc)),
       };
       lastMatchConfig = config;
       fortressRecorded = false;
@@ -1887,11 +1923,18 @@ async function bootstrap() {
         penaltyStart.begin();
         return;
       }
+      if (config.lateStart) {
+        lateStart = new LateStart({ engine, scenario: sc, onCue: lateStartCue });
+        lateStart.begin();
+        return;
+      }
       // Malmö: the comeback's opening film first, with the kickoff's captions; 1932: the park's own film (the queue,
       // the trees, the fence, the walkout, Wisła's faces: parkFilm1932.js) (comebackFilm.js MATCH_FILMS)
       if (comebackMatchFilm?.play(sc, config)) return;
       const name = club?.short || club?.name || '';
-      const toast = sc.id === 'blues36'
+      const toast = sc.id === 'saragossa'
+        ? t('Puchar UEFA 2000 · W Saragossie 1:4 · Wtedy 4:1 i karne 4:3')
+        : sc.id === 'blues36'
         ? t('24 maja 1936 · Wisła – Blues Londyn · Wtedy było 1:0')
         : sc.id === 'pasy32'
           ? t('12 czerwca 1932, I liga: Wisła – Pasy. Wtedy było 2:2')
@@ -1905,6 +1948,7 @@ async function bootstrap() {
       const sc = getComebackScenario(id);
       if (!comeback || !sc) return;
       if (hasPenaltyStart(sc)) return startComebackMatch(sc.id, { penalty: true }); // 1936: the match from the penalty
+      if (hasLateStart(sc)) return startComebackMatch(sc.id, { late: true }); // 2000: the match from 88:00
       if (isMatchOnly(sc)) return startComebackMatch(sc.id); // 1932: no action, the match itself
       endRetroMatch();
       audio?.unlock?.();
@@ -3307,7 +3351,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; }, get blind() { return { fx: blindFx, audio: blindAudio, view: blindView }; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; }, get lateStart() { return lateStart; }, get blind() { return { fx: blindFx, audio: blindAudio, view: blindView }; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests
@@ -3668,6 +3712,7 @@ async function bootstrap() {
         // goal replay: holds the engine (clock, inputs) at the end of the goal phase while it plays
         if (!replay?.preUpdate(simDt, dt)) engine.update(simDt);
         penaltyStart?.update(simDt); // KARNY ŁYKI: in, or the penalty again
+        lateStart?.update(simDt); // OSTATNIA SZANSA
         const state = engine.getState();
         referee?.update(state, simDt); // -> state.referee (recorded by the replay like the players)
         replay?.record(state, simDt);

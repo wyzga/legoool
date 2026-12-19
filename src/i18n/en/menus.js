@@ -483,7 +483,7 @@ export default {
   // POWROTY NA REYMONTA (startScreen.js tile, ui/comebackHud.js, matchHud.js)
   'POWROTY NA REYMONTA': 'REYMONTA COMEBACKS',
   'Wyzwanie solo': 'Solo challenge',
-  'Mecze z Pasami (1932) i Blues Londyn (1936) oraz pięć słynnych akcji Wisły': 'Matches against Pasy (1932) and Blues Londyn (1936) and five famous Wisła moves',
+  'Mecze z Pasami (1932), Blues Londyn (1936) i Królewskimi Saragossa (2000) oraz pięć słynnych akcji Wisły': 'Matches against Pasy (1932), Blues Londyn (1936) and Królewscy Saragossa (2000), and five famous Wisła moves',
   'Wygrane: {n}/{total}': 'Won: {n}/{total}',
   'Jedna akcja z prawdziwego meczu Wisły: rzut wolny w doliczonym czasie, podkręcony strzał z 30 metrów, wolej po dośrodkowaniu albo gol Kmiecika z Pucharu Europy 1979. Strzel gola jak wtedy.':
     'One move from a real Wisła match: a free kick in added time, a curler from 30 metres, a volley from a cross or Kmiecik’s goal from the 1979 European Cup. Score it like they did.',
@@ -740,4 +740,20 @@ export default {
   'Mecz bez zasad': 'A match with no rules',
   '4 na 4 w szklanej klatce · bez sędziego i autów · zamurowane bramki, skrzynki z mocami, smoczyca i pioruny':
     '4 v 4 in a glass cage · no referee, no throw-ins · bricked-up goals, power crates, the dragon and lightning',
+  // POWROTY NA REYMONTA 2000: Wisła – Królewscy Saragossa, the last minutes and the penalties (game/lateStart.js)
+  '88′ · 3:1, w Saragossie było 1:4. Piłka u Sarnata': '88′ · 3:1, it was 1:4 in Zaragoza. Sarnat has the ball',
+  'Strzel gola na 4:1, zanim sędzia skończy mecz!': 'Score the 4:1 before the referee blows for full time!',
+  '4:1! W dwumeczu 5:5: dogrywka': '4:1! 5:5 on aggregate: extra time',
+  'Dogrywka bez bramek. Rzuty karne!': 'No goals in extra time. Penalties!',
+  'Wisła w 2. rundzie, jak 28 września 2000! Akcja zaliczona': 'Wisła into the 2nd round, just like 28 September 2000! Challenge complete',
+  'Karne dla Królewskich. 28 września 2000 Wisła wygrała 4:3': 'Królewscy win the penalties. On 28 September 2000 Wisła won them 4:3',
+  'Koniec meczu przy 3:1. Wisła odpada, spróbuj jeszcze raz': 'Full time at 3:1. Wisła are out, try again',
+  'Puchar UEFA 2000 · W Saragossie 1:4 · Wtedy 4:1 i karne 4:3': 'UEFA Cup 2000 · 1:4 in Zaragoza · That day 4:1 and 4:3 on penalties',
+  'Gol na 4:1, potem rzuty karne': 'The 4:1, then the penalties',
+  'Puchar UEFA, 1. runda, rewanż. W Saragossie Wisła przegrała 1:4, a w 88. minucie prowadzi 3:1. Piłkę ma Artur Sarnat. Strzel gola na 4:1, obojętnie kim, zanim sędzia skończy mecz. W dogrywce nie pada bramka i o awansie decydują rzuty karne.':
+    'UEFA Cup, 1st round, 2nd leg. Wisła lost 1:4 in Zaragoza, and in the 88th minute they lead 3:1. Artur Sarnat has the ball. Score the 4:1 with anyone before the referee blows for full time. Extra time brings no goal, and penalties decide who goes through.',
+  '88′ · gol na 4:1 i karne': '88′ · the 4:1 and the penalties',
+  'Ostatnia szansa': 'Last chance',
+  'Puchar UEFA 2000': 'UEFA Cup 2000',
+  '88. minuta': '88th minute',
 };

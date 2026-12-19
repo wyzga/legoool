@@ -11,7 +11,7 @@
 import './comeback.css';
 import { escapeHtml, keyCap, actionKeyCap, padGlyph, actionPadGlyph, icon, WISLA_CREST_URL } from './playerHelpers.js';
 import { t } from '../i18n.js';
-import { COMEBACK_SCENARIOS, COMEBACK_WIN_IDS, getComebackScenario, hasPenaltyStart, isMatchOnly, otherComebackScenario, comebackStartScore, LOB_TUNING, MATCH_LEVELS, readMatchLevel, writeMatchLevel } from '../game/comebackMode.js';
+import { COMEBACK_SCENARIOS, COMEBACK_WIN_IDS, getComebackScenario, hasLateStart, hasPenaltyStart, isMatchOnly, wholeMatchOpen, otherComebackScenario, comebackStartScore, LOB_TUNING, MATCH_LEVELS, readMatchLevel, writeMatchLevel } from '../game/comebackMode.js';
 import { getClub } from '../fortress/clubs.js';
 
 /** The texts of a scenario (this client's language). */
@@ -38,6 +38,20 @@ export function comebackInfo(id) {
       heroRole: t('podkręcony strzał z 30 metrów'),
       title: t('Jedna piętka, jeden strzał'),
       tag: t('Akcja meczu'),
+    };
+  }
+  if (sc.id === 'saragossa') {
+    return {
+      ...base,
+      minute: "88'", // (the action: 88:00 at 3:1; the whole match from the kickoff)
+      score: `${sc.lateStart.score.red}:${sc.lateStart.score.blue}`,
+      side: t('Gol na 4:1, potem rzuty karne'),
+      desc: t('Puchar UEFA, 1. runda, rewanż. W Saragossie Wisła przegrała 1:4, a w 88. minucie prowadzi 3:1. Piłkę ma Artur Sarnat. Strzel gola na 4:1, obojętnie kim, zanim sędzia skończy mecz. W dogrywce nie pada bramka i o awansie decydują rzuty karne.'),
+      heroName: t('88′ · gol na 4:1 i karne'),
+      title: t('Ostatnia szansa'),
+      tag: t('Puchar UEFA 2000'),
+      place: t('Reymonta, dzień'),
+      result: `${sc.result.red}:${sc.result.blue}`,
     };
   }
   if (sc.id === 'blues36') {
@@ -527,7 +541,7 @@ export class ComebackHud {
   // ---- the picker: one row a comeback (the action; once won, its whole match too) ---------------
   _pickUnlocked(i = this._pickFocus) {
     const sc = COMEBACK_SCENARIOS[i];
-    return Boolean(sc && (isMatchOnly(sc) || this._pickProgress[sc.id]?.done) && this.onPickFull);
+    return Boolean(sc && wholeMatchOpen(sc, this._pickProgress) && this.onPickFull);
   }
 
   _movePick(step) {
@@ -569,8 +583,8 @@ export class ComebackHud {
     if (!sc) return;
     if (isMatchOnly(sc)) {
       // 1932: the match is the only button; 1936: KARNY (the match from Łyko's penalty) and the whole match
-      if (hasPenaltyStart(sc) && col === 0) this.onPick?.(sc.id);
-      else this.onPickFull?.(sc.id);
+      if ((hasPenaltyStart(sc) || hasLateStart(sc)) && col === 0) this.onPick?.(sc.id);
+      else if (this._pickUnlocked()) this.onPickFull?.(sc.id);
       return;
     }
     if (col === 1) {
@@ -613,7 +627,8 @@ export class ComebackHud {
       const info = comebackInfo(s.id);
       const p = this._pickProgress[s.id] || {};
       const pen = hasPenaltyStart(s); // 1936: the match from Łyko's penalty to win, the whole match open too
-      const only = isMatchOnly(s) && !pen; // 1932: the match, nothing to win first
+      const late = hasLateStart(s); // 2000: the last minutes to win, the whole match locked until then
+      const only = isMatchOnly(s) && !pen && !late; // 1932: the match, nothing to win first
       const done = !only && Boolean(p.done);
       if (done) won++;
       const retro = Boolean(s.era);
@@ -649,7 +664,7 @@ export class ComebackHud {
           </span>
           <span class="cb-row-status">${status}</span>
           <span class="cb-row-acts">
-            ${only ? '' : `<button type="button" class="cb-row-btn cb-row-play">${icon('play')}<span>${pen ? t('Karny') : t('Akcja')}</span></button>`}
+            ${only ? '' : `<button type="button" class="cb-row-btn cb-row-play">${icon('play')}<span>${pen ? t('Karny') : late ? t('88. minuta') : t('Akcja')}</span></button>`}
             ${full}
           </span>
         </div>`;

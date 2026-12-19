@@ -303,6 +303,41 @@ export const WISLA_1936 = Object.freeze([
   P36(10, 'wozniak', 'Napastnicy', 'parted_wavy', '#2b1d17', { pac: 84, sho: 91, pas: 79, def: 52, gk: 60 }),
 ]);
 
+// Wisła 2000 (Real Saragossa, UEFA Cup 1st round, 2nd leg, 28 September 2000, 4:1 a.e.t., 4:3 on penalties):
+// the men of that afternoon by their own names (historiawisly.pl), six of them in the engine's slots - the five who
+// took the penalties that day (Żurawski, Zając, Głowacki, Baszczyński, Frankowski) and Sarnat in goal, who saved
+// Juanele's. Frankowski scored the 4:1 in the 88th minute. main.js gives them the kit of 2000 (clubs.js
+// wislaRetroKit(gk, 2000): red with the white collar, white shorts and socks, FONIKA across the chest).
+const P00 = (slug, pos, num, first, last, look, stats) =>
+  Object.freeze({
+    idx: 1000 + Number(num),
+    pos,
+    num: String(num),
+    display: `${first[0]}. ${last}`,
+    firstName: first,
+    surname: last.toUpperCase(),
+    slug: `w00-${slug}`,
+    texKey: `w00_${slug}`,
+    skin: 'light_nougat',
+    skinHex: '#F2C89E',
+    browStyle: 'straight',
+    expr: 'confident_neutral',
+    beard: 'none',
+    ...look,
+    isGK: pos === 'Bramkarze',
+    stats: Object.freeze(stats),
+    ovr: Math.round((stats.pac + stats.sho + stats.pas + stats.def) / 4),
+    era: 2000,
+  });
+export const WISLA_2000 = Object.freeze([
+  P00('sarnat', 'Bramkarze', 1, 'Artur', 'Sarnat', { hairStyle: 'short_crop', hairHex: '#3a2618', browHex: '#2e1d12' }, { pac: 62, sho: 50, pas: 66, def: 62, gk: 84 }),
+  P00('baszczynski', 'Obrońcy', 4, 'Marcin', 'Baszczyński', { hairStyle: 'short_side_slick', hairHex: '#2a1b12', browHex: '#21150e' }, { pac: 80, sho: 66, pas: 76, def: 82, gk: 60 }),
+  P00('glowacki', 'Obrońcy', 6, 'Arkadiusz', 'Głowacki', { hairStyle: 'short_textured_crop', hairHex: '#4b3524', browHex: '#3a2819' }, { pac: 74, sho: 62, pas: 70, def: 86, gk: 60 }),
+  P00('zajac', 'Pomocnicy', 15, 'Marek', 'Zając', { hairStyle: 'short_quiff', hairHex: '#362216', browHex: '#2a190f' }, { pac: 78, sho: 74, pas: 82, def: 72, gk: 60 }),
+  P00('zurawski', 'Napastnicy', 9, 'Maciej', 'Żurawski', { hairStyle: 'short_crop', hairHex: '#241710', browHex: '#1b110b' }, { pac: 88, sho: 86, pas: 78, def: 52, gk: 60 }),
+  P00('frankowski', 'Napastnicy', 21, 'Tomasz', 'Frankowski', { hairStyle: 'receding_short_buzz', hairHex: '#2c1b12', browHex: '#21150e' }, { pac: 84, sho: 92, pas: 74, def: 48, gk: 60 }),
+]);
+
 /**
  * fkSide: +1 = the touchline further from the camera (top of the screen), −1 = nearer (bottom). Box spots
  * are given as depth d (metres out from their goal line) and n (metres across, + = the free kick's side).
@@ -561,6 +596,42 @@ const SCENARIOS = [
     weather: 'clear',
     daytime: 'day',
   }),
+  // 2000: Wisła – Real Saragossa ("Królewscy Saragossa", the names made up), UEFA Cup 1st round, 2nd leg, 15:00
+  // on the Reymonta of 2000 (reymonta1998.js: no floodlights yet, the stands far from full). 1:4 in Zaragoza; that
+  // day 4:1 (Frankowski's 4:1 in the 88th minute), nothing in extra time, 4:3 on penalties.
+  // OSTATNIA SZANSA: the match's action (game/lateStart.js): 88:00, 3:1, the ball in Sarnat's hands - a goal
+  // (anybody's) before the whistle levels the tie at 5:5, extra time goes by without a goal and the penalties
+  // decide (Wisła first, the takers of that day). Won, the whole match opens (locked until then).
+  Object.freeze({
+    id: 'saragossa',
+    kind: 'match',
+    clubId: 'saragossa00',
+    date: '2000-09-28',
+    dateLabel: '28.09.2000',
+    season: '2000/2001',
+    competition: 'uefa',
+    kickoff: '15:00',
+    result: Object.freeze({ red: 4, blue: 1 }), // a.e.t.; 4:3 on penalties
+    pens: Object.freeze({ red: 4, blue: 3 }),
+    firstLeg: Object.freeze({ red: 1, blue: 4 }), // (Wisła's score first: 1:4 in Zaragoza)
+    minute: '0',
+    score: Object.freeze({ red: 0, blue: 0 }),
+    hero: 'w00-frankowski',
+    lateStart: Object.freeze({
+      minute: 88,
+      score: Object.freeze({ red: 3, blue: 1 }),
+      keeper: 'w00-sarnat',
+      // the takers of that day, in their order (Wisła first; Głowacki 3:2, Sarnat saved Juanele's, ...)
+      takers: Object.freeze(['w00-zurawski', 'w00-zajac', 'w00-glowacki', 'w00-baszczynski', 'w00-frankowski']),
+    }),
+    squad: Object.freeze(WISLA_2000.map((p) => p.slug)),
+    redSquad: WISLA_2000,
+    era: 2000, // the rules of the day (no VAR, no vanishing spray, no legends); today's broadcast picture
+    venue: 'reymonta2000',
+    difficulty: 'normal',
+    weather: 'clear',
+    daytime: 'day', // a sunny September afternoon
+  }),
 ];
 
 /** The comebacks in the picker's order: from the oldest in the club's history to the newest. */
@@ -579,8 +650,26 @@ export function hasPenaltyStart(sc) {
   return Boolean(sc?.penaltyStart);
 }
 
-/** Everything there is to win: the actions and the match from the penalty (the picker's and the menu's count). */
-export const COMEBACK_WIN_IDS = Object.freeze(COMEBACK_SCENARIOS.filter((s) => !isMatchOnly(s) || hasPenaltyStart(s)).map((s) => s.id));
+/** OSTATNIA SZANSA (2000): a whole match with an action of its own - its last minutes (game/lateStart.js); the whole
+ * match opens once that is won. */
+export function hasLateStart(sc) {
+  return Boolean(sc?.lateStart);
+}
+
+/** A whole match that opens with an action of its own (1936: the penalty, 2000: the last minutes). */
+export function hasLiveStart(sc) {
+  return hasPenaltyStart(sc) || hasLateStart(sc);
+}
+
+/** Everything there is to win: the actions and the matches' own actions (the picker's and the menu's count). */
+export const COMEBACK_WIN_IDS = Object.freeze(COMEBACK_SCENARIOS.filter((s) => !isMatchOnly(s) || hasLiveStart(s)).map((s) => s.id));
+
+/** The whole match can be played: 1932 and 1936 always, the others once their action is won. */
+export function wholeMatchOpen(sc, progress = {}) {
+  if (!sc) return false;
+  if (isMatchOnly(sc) && !hasLateStart(sc)) return true;
+  return Boolean(progress?.[sc.id]?.done);
+}
 
 /** The score a scenario starts from (the free kicks: 1:1). */
 export function comebackStartScore(sc) {
