@@ -2,12 +2,13 @@ import * as T from 'three';
 import { umbrellas } from './market.js';
 import { paint, random } from '../park1932/bricks.js';
 
-function evening(scene) {
+function skyDome(scene, night) {
   const sky = new T.Mesh(
     new T.SphereGeometry(218, 48, 24),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
+      defines: night ? { NIGHT: 1 } : {},
       vertexShader: `varying vec3 dir;
       void main(){dir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `varying vec3 dir;
@@ -18,18 +19,72 @@ function evening(scene) {
       }
       void main(){
         vec3 d=normalize(dir);
+        #ifdef NIGHT
+        // Warm light above the rooftops, fading into the clear blue sky.
+        vec3 sky=mix(vec3(.073,.035,.057),vec3(.010,.019,.053),smoothstep(.0,.37,d.y));
+        sky=mix(sky,vec3(.002,.004,.018),smoothstep(.32,.85,d.y));
+        vec2 p=d.xz*vec2(1.7,4.2)/max(.15,d.y+.13);
+        float wisps=smoothstep(.69,.93,.64*noise(p)+.26*noise(2.1*p)+.1*noise(4.5*p));
+        gl_FragColor=vec4(sky+vec3(.009,.010,.014)*wisps,1.);
+        #else
         vec2 p=d.xz*2.78/max(.07,d.y+.13);
         float n=0.,a=.59;
         for(int i=0;i<7;i++){n+=a*noise(p);p=mat2(1.7,-1.23,1.23,1.7)*p;a*=.5;}
         vec3 sky=mix(vec3(.33,.37,.45),vec3(.127,.45,.57),smoothstep(.0,.48,d.y));
         vec3 cloud=mix(vec3(.07,.14,.21),vec3(.39,.55,.58),smoothstep(.27,.72,n));
         gl_FragColor=vec4(mix(sky,cloud,(1.-smoothstep(.23,.72,n))*smoothstep(.02,.4,d.y)),1.);
+        #endif
         #include <colorspace_fragment>
       }`,
     }),
   );
+  if (night) sky.position.y = 8.55;
   sky.renderOrder = -2;
   scene.add(sky);
+}
+
+function stars(scene) {
+  // Sample the hemisphere uniformly. The seeded directions stay fixed on
+  // camera turns and the soft point edges keep dim stars visible between pixels.
+  const rand = random(1906);
+  const positions = [], magnitudes = [];
+  for (let i = 0; i < 1050; i++) {
+    const azimuth = rand() * Math.PI * 2;
+    const y = rand();
+    const r = Math.sqrt(1 - y * y);
+    positions.push(210 * r * Math.cos(azimuth), 210 * y, 210 * r * Math.sin(azimuth));
+    magnitudes.push(rand() ** 3);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('brightness', new T.Float32BufferAttribute(magnitudes, 1));
+  const field = new T.Points(geometry, new T.ShaderMaterial({
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    vertexShader: `
+      attribute float brightness;
+      varying float intensity;
+      void main(){
+        float clearSky=smoothstep(.075,.36,normalize(position).y);
+        intensity=(.21+.53*brightness)*clearSky;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        gl_PointSize=3.+2.*brightness;
+      }`,
+    fragmentShader: `
+      varying float intensity;
+      void main(){
+        vec2 p=gl_PointCoord-.5;
+        gl_FragColor=vec4(.76,.86,1.,intensity*exp(-20.*dot(p,p)));
+        #include <colorspace_fragment>
+      }`,
+  }));
+  field.position.y = 8.55;
+  field.renderOrder = -1;
+  scene.add(field);
+}
+
+function evening(scene) {
   scene.fog = new T.FogExp2(0x738391, 0.0071);
   scene.add(new T.HemisphereLight(0xa8d8f6, 0x66515b, 0.71));
   const key = new T.DirectionalLight(0xffdeba, 0.78);
@@ -41,7 +96,7 @@ function evening(scene) {
 }
 
 function nightLights(scene) {
-  scene.background = new T.Color(0x120e13);
+  stars(scene);
   scene.fog = new T.FogExp2(0x30131a, 0.0082);
   scene.add(new T.HemisphereLight(0xb8cdef, 0x563034, 0.072));
   const warm = new T.DirectionalLight(0xff3522, 0.225);
@@ -54,6 +109,7 @@ function nightLights(scene) {
 
 export function atmosphere(scene, night) {
   const low = scene.userData.low;
+  skyDome(scene, night);
   if (night) nightLights(scene);
   else evening(scene);
   const rand = random(1967);
