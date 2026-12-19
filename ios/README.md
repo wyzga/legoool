@@ -43,7 +43,10 @@ a mecz online zawsze gra tą samą wersją co serwer. Nowy build jest potrzebny 
 4. **Codemagic**: konto (zespół) Klubu, dodaj repozytorium z GitHuba. Team settings → Integrations →
    Developer Portal → dodaj klucz z punktu 3 pod nazwą **`HWG App Store Connect`** (tak jak w
    `codemagic.yaml`). Team settings → Code signing identities → iOS certificates → *Generate certificate*
-   (Apple Distribution) i zapisz hasło. Profil App Store Codemagic pobierze lub utworzy sam przy buildzie.
+   (Apple Distribution) i zapisz hasło. Potem na developer.apple.com → Profiles → `+` → Distribution →
+   *App Store Connect* → App ID `com.wislakrakow.gol` → ten certyfikat → nazwa np. `HWG App Store`. Na koniec
+   w Codemagic → Code signing identities → iOS provisioning profiles → *Fetch profiles* → wybierz go
+   (Codemagic sam profilu nie tworzy).
 5. **Build**: Codemagic → aplikacja → *Start new build* → workflow **iOS → TestFlight**, gałąź `main`.
    Trwa ok. 10 min. Build sam trafia do TestFlight (numer builda Codemagic ustawia sam, o 1 wyżej od
    ostatniego).
