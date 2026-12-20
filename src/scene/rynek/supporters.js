@@ -2,6 +2,7 @@ import * as T from 'three';
 import { createFanLook, FanKit } from '../crowd.js';
 import { random } from '../park1932/bricks.js';
 import { umbrellas } from './market.js';
+import { hallPoint, hallYaw } from './clothHall.js';
 
 // Phrase boundaries in the original chant. Two downbeats per bar.
 const bars = [
@@ -34,7 +35,8 @@ function fillSquare(night, low) {
         (x < 2 && z > -3)
       )
         continue;
-      if ((Math.abs(x - 42) < 4.8 && Math.abs(z + 12) < 5) || (Math.abs(x - 5.1) < 3.3 && Math.abs(z + 50) < 3.3)) continue;
+      if ((Math.abs(x - 42) < 4.8 && Math.abs(z + 12) < 5) || (Math.abs(x - 5.1) < 3.3 && Math.abs(z + 50) < 3.3))
+        continue;
       if (umbrellas.some(([ux, uz]) => Math.hypot(x - ux, z - uz) < 0.65)) continue;
       const key = Math.floor(x / 21) + ':' + Math.floor(z / 21);
       if (!blocks.has(key)) blocks.set(key, []);
@@ -49,23 +51,21 @@ function fillSquare(night, low) {
       if (rand() < 0.36) look.hasRaisedScarf = false;
       const phase = rand() * Math.PI * 2;
       const yaw = Math.atan2(-x, -z) + (rand() - 0.5) * 1.16 + (rand() < 0.14 ? Math.PI * 0.78 : 0);
-      blocks
-        .get(key)
-        .push({
-          x,
-          z,
-          r,
-          look,
-          yaw,
-          phase,
-          scale: (0.81 + rand() * 0.21) * (low ? 1.22 : 1),
-          delay: 0.036 * r + rand() * 0.95,
-          mood: rand(),
-          body: new T.Matrix4(),
-          arms: new T.Matrix4(),
-          scarf: look.hasRaisedScarf ? new T.Matrix4() : null,
-          legs: new T.Matrix4(),
-        });
+      blocks.get(key).push({
+        x,
+        z,
+        r,
+        look,
+        yaw,
+        phase,
+        scale: (0.81 + rand() * 0.21) * (low ? 1.22 : 1),
+        delay: 0.036 * r + rand() * 0.95,
+        mood: rand(),
+        body: new T.Matrix4(),
+        arms: new T.Matrix4(),
+        scarf: look.hasRaisedScarf ? new T.Matrix4() : null,
+        legs: new T.Matrix4(),
+      });
     }
   }
   if (night) {
@@ -101,6 +101,36 @@ function fillSquare(night, low) {
       });
     }
     blocks.set('balcony', fans);
+    const terrace = [];
+    for (let i = 0; i < 53; i++) {
+      const { x, z } = hallPoint(15.7 - i * 1.06, 0, -0.42 - rand() * 0.13);
+      const look = createFanLook(rand);
+      Object.assign(look, {
+        outfit: 0,
+        torsoHex: 0xd80723,
+        sleeveHex: 0xd80723,
+        hoodDown: false,
+        headgear: 'hair',
+        hasNeckScarf: i % 4 === 1,
+        hasRaisedScarf: i % 9 === 2,
+      });
+      terrace.push({
+        x,
+        z,
+        look,
+        terrace: true,
+        yaw: hallYaw + (rand() - 0.5) * 0.5,
+        phase: rand() * 4,
+        scale: 0.95 + rand() * 0.11,
+        delay: rand() * 0.4,
+        mood: rand(),
+        body: new T.Matrix4(),
+        arms: new T.Matrix4(),
+        legs: new T.Matrix4(),
+        scarf: look.hasRaisedScarf ? new T.Matrix4() : null,
+      });
+    }
+    blocks.set('terrace', terrace);
   }
   return blocks;
 }
@@ -132,9 +162,9 @@ export async function supporters(scene, manifest, night) {
   const groups = [];
   const low = scene.userData.low;
   for (const fans of fillSquare(night, low).values()) {
-    const far = !fans[0].balcony && (low || Math.min(...fans.map((f) => f.r)) > 27);
+    const far = !fans[0].balcony && !fans[0].terrace && (low || Math.min(...fans.map((f) => f.r)) > 27);
     const bounds = new T.Box3();
-    for (const f of fans) bounds.expandByPoint(new T.Vector3(f.x, f.balcony ? 8 : 1, f.z));
+    for (const f of fans) bounds.expandByPoint(new T.Vector3(f.x, f.terrace ? 10.5 : f.balcony ? 8 : 1, f.z));
     const meshes = [];
     for (const key of Object.keys(kit.parts)) {
       if (key === 'legsSeated' || (far && ['legL', 'legR', 'hoodDown'].includes(key))) continue;
@@ -171,17 +201,19 @@ export async function supporters(scene, manifest, night) {
     const applause = night ? T.MathUtils.smoothstep(time, 55, 57) : T.MathUtils.smoothstep(time, 23.2, 24.7);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const { bounds, fans, meshes } of groups) {
-      const visible = frustum.intersectsBox(bounds);
+      const street = camera.userData.street;
+      const visible = !(street ? fans[0].balcony : fans[0].terrace) && frustum.intersectsBox(bounds);
       for (const { mesh } of meshes) mesh.visible = visible;
       if (!visible) continue;
       for (const f of fans) {
-        const { phase, x, z, scale, yaw, delay, mood } = f;
+        const { phase, x, z, scale, delay, mood } = f;
+        const yaw = street && !f.terrace ? hallYaw + Math.PI + 0.4 * Math.sin(phase) : f.yaw;
         const pulse = beat - delay + 0.19 * Math.sin(phase + time * 2.7);
         const rock = Math.sin(pulse * 0.5 + phase * 0.28);
         const jump = Math.max(0, Math.cos(pulse * 2)) ** 1.5 * (0.04 + chorus * 0.18) * mood;
-        const dy = (f.balcony ? 6.99 : 0) + jump + 0.024 * Math.sin(phase + time * 3.1) + 0.04;
+        const dy = (f.terrace ? 10.1 : f.balcony ? 6.99 : 0) + jump + 0.024 * Math.sin(phase + time * 3.1) + 0.04;
         const lean = rock * (0.045 + chorus * 0.052) + 0.032 * Math.sin(phase + time * 4.8);
-        const tilt = (f.balcony ? 0.14 : -Math.min(0.18, 2.9 / f.r)) + 0.049 * Math.sin(pulse + phase);
+        const tilt = (f.balcony || f.terrace ? 0.14 : -Math.min(0.18, 2.9 / f.r)) + 0.049 * Math.sin(pulse + phase);
         size.setScalar(scale);
         f.legs
           .makeRotationY(yaw)

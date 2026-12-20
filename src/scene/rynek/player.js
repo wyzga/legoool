@@ -2,6 +2,7 @@ import './player.css';
 import { t } from '../../i18n.js';
 import { icon } from '../../ui/playerHelpers.js';
 import { createRynek } from './scene.js';
+import { hallYaw } from './clothHall.js';
 
 const root = document.querySelector('#rynek');
 const audio = document.querySelector('audio');
@@ -84,9 +85,13 @@ async function start() {
 
   function rotate(dx, dy) {
     if (!manual) setManual(true);
-    // Keep the eye on the balcony, between the arcades framing the square.
-    camera.rotation.y = clamp(camera.rotation.y + dx, -100 * rad, 32 * rad);
-    camera.rotation.x = clamp(camera.rotation.x + dy, -52 * rad, 23 * rad);
+    if (camera.userData.street) {
+      camera.rotation.y = clamp(camera.rotation.y + dx, hallYaw - 117 * rad, hallYaw + 69 * rad);
+      camera.rotation.x = clamp(camera.rotation.x + dy, -15 * rad, 72 * rad);
+    } else {
+      camera.rotation.y = clamp(camera.rotation.y + dx, -100 * rad, 32 * rad);
+      camera.rotation.x = clamp(camera.rotation.x + dy, -52 * rad, 23 * rad);
+    }
     invalidate();
   }
 

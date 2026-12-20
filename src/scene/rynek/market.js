@@ -335,7 +335,9 @@ export function market(scene, night) {
     rail.box(1 + i * 1.8, 0, 1.78, 1.32, 7.35, 0.32, 0x625e5e, true);
     rail.box(1 + i * 1.8, -0.52, 1.78, 0.34, 6.99, 0.2, trim);
   }
-  place(rail, 0, 2.74, -0.457);
+  const balconyView = new T.Group();
+  scene.add(balconyView);
+  balconyView.add(place(rail, 0, 2.74, -0.457));
   for (let j = 0; j < 12; j++) {
     const x = 19 + j * 3,
       z = 0.49 * x - 1;
@@ -352,7 +354,7 @@ export function market(scene, night) {
     balcony.box(0, 0, 0.3, 13, 7.99, 0.1, black);
     for (let i = 0; i < 13; i++) balcony.box(0.13, 6 - i, 0.05, 0.97, 6.43, 1.5, i % 2 ? 0xa50418 : 0xc61020);
     balcony.box(-2.6, 0, 0.8, 13, 6.94, 8, trim);
-    place(balcony, -4.29, -4.94, 0.6);
+    balconyView.add(place(balcony, -4.29, -4.94, 0.6));
     scene.traverse((obj) => {
       if (obj.parent?.name === 'Światła w oknach') obj.material.color.setScalar(0.43);
     });
@@ -375,4 +377,5 @@ export function market(scene, night) {
     star(g, 256, 86, 74);
   });
   decal(scene, 'Barwy na cokole', flag, 2.78, 1.39, [px, 3.68, pz + 1.44]);
+  return balconyView;
 }

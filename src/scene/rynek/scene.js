@@ -2,6 +2,7 @@ import * as T from 'three';
 import { market } from './market.js';
 import { atmosphere } from './atmosphere.js';
 import { supporters } from './supporters.js';
+import { clothHall, hallPoint, hallYaw } from './clothHall.js';
 import { initPerfTier } from '../perfTier.js';
 
 // Seconds, pan and elevation from the Cloth Hall balcony (degrees).
@@ -130,6 +131,77 @@ function panorama(camera, t, angles, path) {
   );
 }
 
+// WB83RSc-ZUA is 84.78 s ahead of the uninterrupted uvAdw80ekcI soundtrack.
+// Reference seconds, pan relative to the arcade, elevation, handheld roll.
+const inserts = [
+  [
+    [94.2, 20, 29, 1],
+    [94.9, 3, 31, -2],
+    [95.6, -23, 24, -4],
+    [96.1, -35, 14, -2],
+    [96.6, -40, 11, 1],
+    [97.35, -37, 14, 3],
+    [97.95, -25, 21, 1],
+    [98.6, -5, 29, -2],
+    [99.35, 3, 30, -1],
+    [100.8, 24, 28, 1],
+    [102.2, 28, 28, 2],
+  ],
+  [
+    [111.8, 23, 28, 1],
+    [112.7, 11, 29, -1],
+    [113.75, -9, 28, -3],
+    [114.7, -29, 18, -4],
+    [115.6, -42, 12, 0],
+    [116.6, -45, 13, 3],
+    [117.5, -31, 18, 2],
+    [118.7, -4, 29, 0],
+  ],
+  [
+    [121.75, 29, 29, 2],
+    [123.6, 32, 27, 1],
+    [125.3, 23, 29, 0],
+    [127.7, 18, 29, -2],
+    [129.3, 22, 28, 1],
+  ],
+  [
+    [139.55, 24, 28, 2],
+    [141.15, 34, 24, 3],
+    [142.45, 22, 22, 0],
+    [143.35, -5, 18, -4],
+    [144.4, -36, 12, -1],
+    [145.85, -55, 9, 2],
+    [147.4, -83, 7, 4],
+    [148.6, -89, 8, 1],
+  ],
+].map((keys) => ({
+  keys,
+  path: new T.CatmullRomCurve3(
+    keys.map(([, ...angles]) => new T.Vector3(...angles)),
+    false,
+    'catmullrom',
+  ),
+}));
+
+function streetCamera(camera, t) {
+  const ref = t + 84.78;
+  const shot = inserts.find(({ keys }) => ref >= keys[0][0] && ref < keys.at(-1)[0]);
+  if (!shot) return false;
+  const { keys, path } = shot;
+  const i = keys.findLastIndex(([sec]) => sec <= ref);
+  const u = (ref - keys[i][0]) / (keys[i + 1][0] - keys[i][0]);
+  const { x, y, z } = path.getPoint((i + u) / (keys.length - 1));
+  const rad = Math.PI / 180;
+  camera.position.copy(hallPoint(3.8 + 0.13 * Math.sin(t * 1.8), 2.22 + 0.045 * Math.sin(t * 4.9), 11.8));
+  camera.rotation.set(
+    (y + 0.37 * Math.sin(4.5 * t)) * rad,
+    hallYaw + (x + 0.42 * Math.sin(3.1 * t)) * rad,
+    (z + 0.38 * Math.sin(5.3 * t)) * rad,
+    'YXZ',
+  );
+  return true;
+}
+
 export async function createRynek(width, height, manifest, night, interactive = false) {
   const angles = night ? afterDark : dusk;
   const path = new T.CatmullRomCurve3(
@@ -150,19 +222,35 @@ export async function createRynek(width, height, manifest, night, interactive = 
     camera.updateProjectionMatrix();
   }
   resize(width, height);
-  market(scene, night);
+  const balconyView = market(scene, night);
+  const hall = night && clothHall(scene);
   const lights = atmosphere(scene, night);
   const crowd = await supporters(scene, manifest, night);
   function draw(t, manual = false) {
     t = T.MathUtils.clamp(t, 0, angles.at(-1)[0]);
-    if (!manual) panorama(camera, t, angles, path);
+    if (!manual) {
+      const street = night && streetCamera(camera, t);
+      if (!street) panorama(camera, t, angles, path);
+      if (camera.userData.street !== street) {
+        camera.userData.street = street;
+        camera.zoom = street ? 0.85 : 1;
+        camera.updateProjectionMatrix();
+      }
+    }
+    balconyView.visible = !camera.userData.street;
+    if (hall) hall(t, camera.userData.street);
     camera.updateMatrixWorld();
-    lights(t);
+    lights(t, camera.userData.street);
     crowd(t, camera);
     renderer.render(scene, camera);
     return renderer.domElement;
   }
-  return { canvas: renderer.domElement, camera, draw, resize };
+  function dispose() {
+    renderer.domElement.remove();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+  return { canvas: renderer.domElement, camera, draw, resize, dispose };
 }
 
 // Keep the fixed-size offline render independent of device quality settings.

@@ -111,6 +111,7 @@ import { ComebackFilm, ComebackMatchFilm } from './game/comebackFilm.js';
 import { CLUBS, getClub, wislaRetroKit } from './fortress/clubs.js';
 import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from './fortress/fortressRun.js';
 import { FortressScreen } from './fortress/fortressScreen.js';
+import { FortressFinale } from './fortress/fortressFinale.js';
 import { releaseKitTextures } from './fortress/kitTextures.js';
 import { initPwa } from './pwa/pwa.js';
 import { TACTIC_META } from './game/tactics.js';
@@ -119,7 +120,7 @@ import { isLegalOpen, legalHandleNav } from './ui/legalPanel.js';
 import { isVolumeOpen, openVolume, closeVolume, syncVolumePanel, volumeHandleNav } from './ui/volumePanel.js';
 
 // EKRAN NIE GAŚNIE: modes that play on their own (screenWake.js)
-const SCREEN_ON_MODES = new Set(['intro', 'match', 'online_match', 'training', 'comeback']);
+const SCREEN_ON_MODES = new Set(['intro', 'match', 'online_match', 'training', 'comeback', 'fortress_finale']);
 
 initPwa(); // before the loading screen: the browser's install prompt can come at any moment
 installMobileFullscreen();
@@ -266,6 +267,7 @@ async function bootstrap() {
   };
   let fortressRun = null; // Twierdza Reymonta progress (localStorage)
   let fortressScreen = null;
+  let fortressFinale = null;
   let cardsScreen = null; // OSIĄGNIĘCIA: Wisła Cards (src/cards/cardsScreen.js)
   let fortressRecorded = false; // the current fortress match result is stored (once, at full time)
   let onlineClient = null;
@@ -834,6 +836,10 @@ async function bootstrap() {
 
     const handleUiNav = (nav) => {
       audio?.unlock?.();
+      if (fortressFinale) {
+        if (nav.confirm || nav.start || nav.cancel) fortressFinale.skip();
+        return;
+      }
       if (isVolumeOpen()) {
         volumeHandleNav(nav); // the volume panel by a sound button
         return;
@@ -2161,12 +2167,20 @@ async function bootstrap() {
     };
 
     const handleFortressAction = (action) => {
+      if (fortressFinale) return;
       const cfg = lastMatchConfig;
       if (action === 'next') {
+        if (fortressRun.run?.status === 'won') {
+          appMode = 'fortress_finale';
+          fortressFinale = new FortressFinale(audio, leaveMatch, () => {
+            showFortress('triumph');
+            menuMusic?.start();
+          });
+          return;
+        }
         leaveMatch();
         menuMusic?.start();
-        if (fortressRun.run?.status === 'won') showFortress('triumph');
-        else showFortress('hub', { highlight: { index: (cfg?.fortress?.matchIndex ?? fortressRun.index - 1), kind: 'win' } });
+        showFortress('hub', { highlight: { index: (cfg?.fortress?.matchIndex ?? fortressRun.index - 1), kind: 'win' } });
       } else if (action === 'retry') {
         leaveMatch();
         menuMusic?.start();
@@ -3557,6 +3571,7 @@ async function bootstrap() {
 
     const onResize = () => {
       world?.resize?.();
+      fortressFinale?.resize();
     };
     window.addEventListener('resize', onResize);
 
@@ -3576,7 +3591,10 @@ async function bootstrap() {
       (appMode === 'match' && engine?.phase === 'fulltime' && engine.skipFullTimeCeremony?.()) || (appMode === 'match' && world?.fanCam?.skip());
     window.addEventListener('keydown', (e) => {
       if (e.repeat || !['Enter', 'Space', 'Escape', 'NumpadEnter'].includes(e.code)) return;
-      if (skipCeremony()) e.preventDefault();
+      if (fortressFinale) {
+        e.preventDefault();
+        fortressFinale.skip();
+      } else if (skipCeremony()) e.preventDefault();
     });
     window.addEventListener('pointerdown', (e) => {
       if (e.target?.closest?.('button, a, input, .hud-modal-backdrop')) return;
@@ -3605,6 +3623,10 @@ async function bootstrap() {
       intro?.update(dt);
       // EKRAN NIE GAŚNIE (screenWake.js): the intro, a match, training, a comeback keep the phone's screen on
       keepScreenOn(SCREEN_ON_MODES.has(appMode), now / 1000);
+      if (fortressFinale) {
+        if (fortressFinale.update(now / 1000)) fortressFinale = null;
+        return;
+      }
       // phone held sideways: menus lay out as a taller window, scaled to the screen (mobileFullscreen.js)
       syncMenuViewport(appMode !== 'match' && appMode !== 'online_match' && appMode !== 'intro' && appMode !== 'training' && appMode !== 'comeback');
 
@@ -3917,6 +3939,7 @@ async function bootstrap() {
       if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onMuteKey);
+      fortressFinale?.dispose();
       engine?.dispose?.();
       menuMusic?.dispose?.();
       mayhemMusic?.dispose?.();

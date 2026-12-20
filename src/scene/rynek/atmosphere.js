@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { umbrellas } from './market.js';
+import { torch, torchHeight } from './clothHall.js';
 import { paint, random } from '../park1932/bricks.js';
 
 function skyDome(scene, night) {
@@ -209,7 +210,8 @@ export function atmosphere(scene, night) {
         [11.3, -63, 22.94, 0.9],
         [-12.6, -22, 24.3, 1.58],
       ];
-  const flares = sources.map(([x, z, start, power, end = 100, wind = 1]) => {
+  if (night) sources.push([torch.x, torch.z, 8.6, 1.65, 66, 1, true]);
+  const flares = sources.map(([x, z, start, power, end = 100, wind = 1, streetOnly = false]) => {
     const light = new T.PointLight(night ? 0xff1804 : 0xff0e02, 0, night ? 18 : 23);
     light.position.set(x, 2.4, z);
     // Keep the distant fires as billboards on slower GPUs.
@@ -219,19 +221,25 @@ export function atmosphere(scene, night) {
       glow(x, 2.35, z, 0xff4105, 6),
       glow(x, 2.35, z, 0xffdf91, night ? 4.1 : 2.9),
     ];
+    if (streetOnly) {
+      light.color.setHex(0xff063d);
+      lights[0].material.color.setHex(0xff064a);
+      lights[1].material.color.setHex(0xff1961);
+      lights[2].material.color.setHex(0xffefff);
+    }
     const puffs = Array.from({ length: low ? 10 : 24 }, () => {
       const s = new T.Sprite(new T.SpriteMaterial({ map: haze, depthWrite: false, transparent: true }));
       scene.add(s);
       return { s, phase: rand() * 6.28 };
     });
     const sparks = Array.from({ length: low ? 5 : 23 }, () => glow(x, 2.4, z, 0xffb258, 0.3 + rand() * 0.33));
-    return { start, end, wind, power, x, z, light, lights, puffs, sparks };
+    return { start, end, wind, power, x, z, light, lights, puffs, sparks, streetOnly };
   });
   const ember = new T.Color(0xff511c),
     smoke = new T.Color(night ? 0x51383e : 0x797581);
   const cold = new T.Color(0xa2becb);
   const ramp = T.MathUtils.smoothstep;
-  return (t) => {
+  return (t, street) => {
     if (night) {
       const brightness = 1.02 + 0.56 * Math.exp(-(((t - 33.8) / 2.4) ** 2)) + 0.09 * Math.sin(t * 0.85);
       beam.forEach((s, i) => (s.material.opacity = brightness * (1.34 - i * 0.22)));
@@ -243,15 +251,16 @@ export function atmosphere(scene, night) {
       s.position.y = 1.94 + 0.14 * Math.cos(i + t * 5.12);
       s.material.opacity = phones * (0.54 + 0.46 * sway) + 0.84 * Math.max(0, Math.sin(i * 19.4 + t * 2.9)) ** 16;
     });
-    for (const { x, z, start, end, wind, power, light, lights, puffs, sparks } of flares) {
-      const age = t - start;
+    for (const { x, z, start, end, wind, power, light, lights, puffs, sparks, streetOnly } of flares) {
+      const age = streetOnly && !street ? -1 : t - start;
+      const height = streetOnly ? torchHeight(t) : 2.28;
       const amp =
         ramp(age, 0, 0.45) *
         (1 - ramp(t, end - 1.6, end)) *
         power *
         (0.94 + 0.08 * Math.sin(32 * t + x) + 0.04 * Math.sin(t * 46));
       light.intensity = amp * (night ? 82 : 318);
-      light.position.y = 2.28 + 0.18 * Math.sin(t * 4.3 + x);
+      light.position.y = streetOnly ? height : height + 0.18 * Math.sin(t * 4.3 + x);
       for (const s of lights) {
         s.visible = amp > 0;
         s.material.opacity = amp;
@@ -263,18 +272,22 @@ export function atmosphere(scene, night) {
         if (!s.visible) return;
         s.position.set(
           x + sec * (wind < 0 ? -1.27 : 0.54) + Math.sin(phase + sec) * sec * 0.28,
-          2.31 + sec * (wind < 0 ? 0.43 + 0.06 * sec : 1.29),
+          height + 0.03 + sec * (wind < 0 ? 0.43 + 0.06 * sec : 1.29),
           z - sec * 0.41 + Math.cos(phase) * sec * 0.37,
         );
         s.scale.setScalar(1.56 + sec * (wind < 0 ? 0.64 : 1.54));
         s.material.rotation = phase + sec * 0.25;
         s.material.opacity = (1 - sec / 12) * (wind < 0 ? 0.92 : 0.48) * power * (1 - ramp(t - sec, end - 1.5, end));
         s.material.color.copy(ember).lerp(wind < 0 ? cold : smoke, ramp(sec, 0, wind < 0 ? 1.7 : night ? 3 : 5));
+        if (streetOnly) {
+          s.material.opacity *= 1.55;
+          s.material.color.setHex(0xff6594).lerp(smoke, ramp(sec, 0, 5));
+        }
       });
       sparks.forEach((s, i) => {
         s.visible = amp > 0;
         const a = (i * 0.373 + t * 1.35) % 1;
-        s.position.set(x + a * Math.sin(i * 31.4 + i * 0.53), 2.3 + a * 2.2 - a * a, z + a * Math.cos(i * 25.4));
+        s.position.set(x + a * Math.sin(i * 31.4 + i * 0.53), height + 0.02 + a * 2.2 - a * a, z + a * Math.cos(i * 25.4));
         s.material.opacity = (1 - a) * amp;
       });
     }
