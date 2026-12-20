@@ -24,7 +24,7 @@ import { phonePad, phonePads } from '../net/phonePad.js';
 import { shouldShowPhoneTip, notePhoneTipShown, notePhoneTipSnoozed, notePhoneTipDone, renderPhoneTip } from './phonePadTip.js';
 import { mountLiveMinifig } from './liveMinifig.js';
 import { isSantaSeason } from '../scene/santaHat.js';
-import { applyUpdate, isDesktopShell, promptInstall, subscribePwa } from '../pwa/pwa.js';
+import { applyUpdate, isDesktopShell, promptInstall, setOfflinePackAllowed, subscribePwa } from '../pwa/pwa.js';
 import { iosFullscreenHelp } from '../game/mobileFullscreen.js';
 import { t, LANG, setLang } from '../i18n.js';
 import { cardProgress } from '../cards/cardProgress.js';
@@ -453,6 +453,7 @@ export class StartScreen {
     this._scheduleHeroCelebration();
     this.render();
     this._schedulePhoneTip();
+    setOfflinePackAllowed(true); // what is left of the installed app's offline pack loads in the menu, never in a match
   }
 
   /** On a computer with no pad and no phone yet: the phone pad nudge, a moment after the menu shows. */
@@ -485,6 +486,7 @@ export class StartScreen {
     clearTimeout(this._tipTimer);
     clearTimeout(this._heroTimer);
     this.el.classList.add('hidden');
+    setOfflinePackAllowed(false);
   }
 
   openControls() {

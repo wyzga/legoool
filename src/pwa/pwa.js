@@ -231,6 +231,70 @@ function askPackList(worker) {
 
 let packRunning = false;
 let packDoneTimer = 0;
+// Never during a match: 46 MB through the page (network, disk writes, GC) made the Android app stutter badly
+// in its first minutes. The first start downloads it all behind the loading screen (downloadOfflinePackNow);
+// what is left after that (skipped, a deploy's changed files) goes on only while the start menu is up.
+let packAllowed = false; // the start menu is up (setOfflinePackAllowed)
+let packArmed = false; // the start delay is over (startOfflinePack)
+let packRerun = false; // allowed again while the last run was still winding down
+let packForeground = null; // the loading screen's download: { skipped, onProgress }
+
+/** The start menu is up (true) or gone (false): the offline pack carries on, or stops after the files in flight. */
+export function setOfflinePackAllowed(on) {
+  packAllowed = !!on;
+  if (!packAllowed || !packArmed) return;
+  if (packRunning) packRerun = true;
+  else runOfflinePack();
+}
+
+/** The installed app's first start (no complete pack yet, online): the loading screen downloads the game first. */
+export function offlinePackPending() {
+  if (import.meta.env.DEV || typeof window === 'undefined' || !('serviceWorker' in navigator)) return false;
+  if (!(state.installed || openedByAndroidApp()) || navigator.onLine === false) return false;
+  return readFlag() !== 'ready';
+}
+
+/** The service worker that controls this page, waiting for it up to `ms` (the very first start installs it now). */
+function controllerWithin(ms) {
+  const now = navigator.serviceWorker?.controller;
+  if (now || !navigator.serviceWorker) return Promise.resolve(now || null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(navigator.serviceWorker.controller || null), ms);
+    navigator.serviceWorker.addEventListener(
+      'controllerchange',
+      () => {
+        clearTimeout(timer);
+        resolve(navigator.serviceWorker.controller || null);
+      },
+      { once: true }
+    );
+  });
+}
+
+/**
+ * The loading screen's download of the whole pack: onProgress(done, total) in bytes. Resolves true when the
+ * game is all in the cache, false when it stopped (no worker, offline, a failed file, skip()): the menu then
+ * finishes it in the background. Returns { done: Promise<boolean>, skip() }.
+ */
+export function downloadOfflinePackNow(onProgress) {
+  const fg = { skipped: false, onProgress };
+  const done = (async () => {
+    const worker = await controllerWithin(15000);
+    if (!worker || fg.skipped) return false;
+    packForeground = fg;
+    try {
+      return await runOfflinePack();
+    } finally {
+      packForeground = null;
+    }
+  })();
+  return {
+    done,
+    skip() {
+      fg.skipped = true;
+    },
+  };
+}
 
 /**
  * Offline pack (installed app only): every file the game can load goes into the worker's cache, so the
@@ -240,37 +304,43 @@ let packDoneTimer = 0;
  */
 async function runOfflinePack() {
   const worker = navigator.serviceWorker?.controller;
-  if (packRunning || !worker || navigator.onLine === false) return;
+  const fg = packForeground;
+  if (packRunning || !(fg || packAllowed) || !worker || navigator.onLine === false) return false;
   packRunning = true;
+  packRerun = false;
+  const keepGoing = () => (fg ? !fg.skipped : packAllowed);
   try {
     navigator.storage?.persist?.().catch(() => {}); // keep Android from clearing the cache when space runs low
     const files = await askPackList(worker);
-    if (!files) return;
+    if (!files) return false;
     const total = files.reduce((s, f) => s + (f.bytes || 0), 0);
     let done = files.reduce((s, f) => s + (f.cached ? f.bytes || 0 : 0), 0);
     const queue = files.filter((f) => !f.cached);
     if (!queue.length) {
       writeFlag('ready');
       if (state.offline?.phase === 'paused') set({ offline: null });
-      return;
+      return true;
     }
     // the first download shows its progress; after a deploy the few changed files load quietly
     const visible = readFlag() !== 'ready';
     if (visible) set({ offline: { phase: 'downloading', done, total } });
     let failed = 0;
     let lastShown = 0;
+    fg?.onProgress?.(done, total);
     const show = () => {
+      fg?.onProgress?.(done, total);
       if (!visible || Date.now() - lastShown < 250) return;
       lastShown = Date.now();
       set({ offline: { phase: 'downloading', done, total } });
     };
     const pull = async () => {
-      for (let f = queue.shift(); f; f = queue.shift()) {
+      while (queue.length && keepGoing()) {
+        const f = queue.shift();
         try {
           // no-cache: revalidated (304 when unchanged), never an old copy out of the HTTP cache
           const res = await fetch(f.url, { cache: 'no-cache' });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          await res.arrayBuffer(); // the worker stores its own copy
+          await res.blob(); // the worker stores its own copy (a blob stays off the JS heap, unlike an ArrayBuffer)
           done += f.bytes || 0;
           show();
         } catch {
@@ -279,9 +349,10 @@ async function runOfflinePack() {
       }
     };
     await Promise.all(Array.from({ length: PACK_WORKERS }, pull));
+    if (queue.length) return false; // stopped: a match started, or the loading screen was skipped
     if (failed) {
       if (visible) set({ offline: { phase: 'paused', done, total } });
-      return;
+      return false;
     }
     writeFlag('ready');
     if (visible) {
@@ -291,14 +362,20 @@ async function runOfflinePack() {
         if (state.offline?.phase === 'ready') set({ offline: null });
       }, PACK_DONE_SHOW_MS);
     }
+    return true;
   } finally {
     packRunning = false;
+    if (packRerun && packAllowed) setTimeout(() => runOfflinePack(), 0);
   }
 }
 
 function startOfflinePack() {
   if (!(state.installed || openedByAndroidApp())) return; // a browser tab: no 40 MB unasked
-  const go = () => setTimeout(() => runOfflinePack(), PACK_START_MS);
+  const go = () =>
+    setTimeout(() => {
+      packArmed = true;
+      runOfflinePack();
+    }, PACK_START_MS);
   if (navigator.serviceWorker.controller) go();
   else navigator.serviceWorker.addEventListener('controllerchange', go, { once: true }); // first install
   window.addEventListener('online', () => runOfflinePack());

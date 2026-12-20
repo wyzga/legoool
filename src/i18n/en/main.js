@@ -2,6 +2,9 @@
 export default {
   // main.js: loading screen
   'Nie udało się uruchomić gry: {error}': 'The game failed to start: {error}',
+  'Pobieranie gry': 'Downloading the game',
+  'Proszę czekać, to tylko za pierwszym razem': 'Please wait, this happens only once',
+  'Proszę czekać, to tylko za pierwszym razem · {done} z {total} MB': 'Please wait, this happens only once · {done} of {total} MB',
 
   // main.js: camera
   'Kamera: transmisja': 'Camera: broadcast',

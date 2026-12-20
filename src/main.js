@@ -113,7 +113,7 @@ import { FortressRun, FORTRESS_LENGTH, fortressDifficulty, forfeitScore } from '
 import { FortressScreen } from './fortress/fortressScreen.js';
 import { FortressFinale } from './fortress/fortressFinale.js';
 import { releaseKitTextures } from './fortress/kitTextures.js';
-import { initPwa } from './pwa/pwa.js';
+import { downloadOfflinePackNow, initPwa, offlinePackPending } from './pwa/pwa.js';
 import { TACTIC_META } from './game/tactics.js';
 import { t } from './i18n.js';
 import { isLegalOpen, legalHandleNav } from './ui/legalPanel.js';
@@ -153,6 +153,57 @@ function setLoadingProgress(pct, text) {
     }
     bricks[loadingBricks.shown++]?.classList.add('on');
   }, 75);
+}
+
+/**
+ * The installed app's first start (Android / iOS app, home-screen PWA): the loading screen downloads the whole
+ * game (the offline pack, ~46 MB) before the menu, so it never loads under a match, where it made the first
+ * matches stutter. "Pomiń" goes to the menu at once; the rest then loads while the start menu is up.
+ */
+async function downloadGameFirst() {
+  const overlay = document.getElementById('loading-overlay');
+  const status = document.getElementById('loading-status');
+  const progress = overlay?.querySelector('.loading-progress');
+  if (!overlay || !status || !progress) return;
+  clearInterval(loadingBricks.timer);
+  loadingBricks.timer = 0;
+  loadingBricks.shown = 0;
+  loadingBricks.target = 0;
+  for (const b of document.querySelectorAll('#loading-bricks i')) b.classList.remove('on');
+  status.textContent = t('Pobieranie gry');
+  const note = document.createElement('p');
+  note.className = 'loading-note';
+  note.textContent = t('Proszę czekać, to tylko za pierwszym razem');
+  const skipBtn = document.createElement('button');
+  skipBtn.type = 'button';
+  skipBtn.className = 'loading-skip';
+  skipBtn.textContent = t('Pomiń');
+  progress.append(note, skipBtn);
+  const mb = (bytes) => (bytes / 1048576).toFixed(0);
+  const run = downloadOfflinePackNow((done, total) => {
+    if (!total) return;
+    setLoadingProgress((100 * done) / total);
+    note.textContent = t('Proszę czekać, to tylko za pierwszym razem · {done} z {total} MB', { done: mb(done), total: mb(total) });
+  });
+  let skipped = false;
+  const skip = new Promise((resolve) => {
+    skipBtn.addEventListener(
+      'click',
+      () => {
+        skipped = true;
+        run.skip();
+        resolve(false);
+      },
+      { once: true }
+    );
+  });
+  try {
+    await Promise.race([run.done.catch(() => false), skip]);
+  } finally {
+    note.remove();
+    skipBtn.remove();
+    if (!skipped) setLoadingProgress(100);
+  }
 }
 
 function hideLoadingOverlay() {
@@ -3554,6 +3605,7 @@ async function bootstrap() {
     }
 
     setLoadingProgress(100);
+    if (offlinePackPending()) await downloadGameFirst();
     // Twierdza: the page went away during a fortress match -> it was lost; show the ladder with the reason
     const inviteRoomCode = new URLSearchParams(window.location.search).get('room');
     // STREFA: the QR code on a venue's tables (?s=TOKEN) opens its hidden lobby straight away
