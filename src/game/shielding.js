@@ -100,6 +100,7 @@ export function stepShield(engine, p, move, dt) {
   p.yaw = lerpAngle(p.yaw, want, 1 - Math.exp(-S.TURN * dt));
   if (p.kickTimer <= 0) p.animState = p.speed < 0.5 ? 'idle' : 'run';
   p.shieldT = (p.shieldT || 0) + dt; // (how long he has held it: the protection fades, shieldProtection)
+  p.shieldBrace = shieldProtection(p);
   p.stamina = clamp(p.stamina - S.DRAIN * dt, 0, 1);
   p.sprintExhausted = p.stamina <= 0.02 || p.sprintExhausted;
   // the shoulder thump: a man leaning into his back
@@ -160,4 +161,17 @@ export function provokedLunge(player, owner, engageSec, rnd = Math.random()) {
   const cos = (Math.sin(owner.yaw) * dx + Math.cos(owner.yaw) * dz) / d; // 1 = in front of his facing
   if (cos > S.PROVOKE_BEHIND_COS) return false;
   return rnd < S.PROVOKE_P;
+}
+
+// A standing shoulder challenge is strongest level with the carrier and
+// driving across him. Coming through his back gives little leverage.
+export function shoulderAdvantage(challenger, carrier, distance) {
+  if (distance < 0.01) return 0;
+  const nx = (challenger.pos.x - carrier.pos.x) / distance;
+  const nz = (challenger.pos.z - carrier.pos.z) / distance;
+  const front = nx * Math.sin(carrier.yaw) + nz * Math.cos(carrier.yaw);
+  const closing = (carrier.vel.x - challenger.vel.x) * nx + (carrier.vel.z - challenger.vel.z) * nz;
+  const drive = clamp(closing / 5, 0, 1);
+  const stamina = (challenger.stamina ?? 1) - (carrier.stamina ?? 1);
+  return 0.1 * (1 - front * front) * drive + 0.14 * Math.min(0, front) + 0.08 * stamina;
 }

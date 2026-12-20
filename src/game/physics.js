@@ -402,6 +402,39 @@ function collideGoalFramesAndNets(ball, prevX, prevZ, prevY, events) {
   }
 }
 
+// A single airborne substep, also used to plan runs and time jumps before a bounce.
+export function advanceFlight(ball, dt, gravityScale = 1) {
+  const gravity = GRAVITY * gravityScale;
+  // Gravity + aerodynamic drag + vertical Magnus topspin dip / backspin float
+  ball.vel.y += gravity * dt;
+  const airFactor = Math.exp(-AIR_DRAG * dt);
+  ball.vel.x *= airFactor;
+  ball.vel.z *= airFactor;
+  if (ball.pos.y > BALL_RADIUS + 0.02) {
+    ball.vel.y *= Math.exp(-AIR_DRAG * 0.5 * dt);
+    if (ball.topSpin) {
+      const hAir = Math.hypot(ball.vel.x, ball.vel.z);
+      if (hAir > 2.5) {
+        ball.vel.y -= ball.topSpin * Math.min(1, hAir / 15) * dt;
+        ball.topSpin *= Math.exp(-FEEL_TUNING.CURVE_DECAY * 0.85 * dt);
+        if (Math.abs(ball.topSpin) < 0.05) ball.topSpin = 0;
+      } else {
+        ball.topSpin = 0;
+      }
+    }
+  }
+
+  // Side-spin curl: lateral acceleration perpendicular to horizontal travel, decaying
+  if (ball.curve) {
+    applyCurve(ball, dt);
+  }
+
+  // Integrate position
+  ball.pos.x += ball.vel.x * dt;
+  ball.pos.y += ball.vel.y * dt;
+  ball.pos.z += ball.vel.z * dt;
+}
+
 /**
  * Steps 3D ball physics with sub-stepping for fast shots.
  * Returns { goalScored: 'red' | 'blue' | null, outOfBounds: { type, team, pos } | null, events: [] }
@@ -447,34 +480,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
       const prevY = ball.pos.y;
       const prevZ = ball.pos.z;
 
-      // Gravity + aerodynamic drag + vertical Magnus topspin dip / backspin float
-      ball.vel.y += GRAVITY * gravityScale * subDt;
-      const airFactor = Math.exp(-AIR_DRAG * subDt);
-      ball.vel.x *= airFactor;
-      ball.vel.z *= airFactor;
-      if (ball.pos.y > BALL_RADIUS + 0.02) {
-        ball.vel.y *= Math.exp(-AIR_DRAG * 0.5 * subDt);
-        if (ball.topSpin) {
-          const hAir = Math.hypot(ball.vel.x, ball.vel.z);
-          if (hAir > 2.5) {
-            ball.vel.y -= ball.topSpin * Math.min(1, hAir / 15) * subDt;
-            ball.topSpin *= Math.exp(-FEEL_TUNING.CURVE_DECAY * 0.85 * subDt);
-            if (Math.abs(ball.topSpin) < 0.05) ball.topSpin = 0;
-          } else {
-            ball.topSpin = 0;
-          }
-        }
-      }
-
-      // Side-spin curl: lateral acceleration perpendicular to horizontal travel, decaying
-      if (ball.curve) {
-        applyCurve(ball, subDt);
-      }
-
-      // Integrate position
-      ball.pos.x += ball.vel.x * subDt;
-      ball.pos.y += ball.vel.y * subDt;
-      ball.pos.z += ball.vel.z * subDt;
+      advanceFlight(ball, subDt, gravityScale);
 
       // Ground bounce & rolling friction (speed-dependent restitution + wet skid / dry grip + spin bite)
       if (ball.pos.y <= BALL_RADIUS) {
@@ -700,6 +706,20 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
   return result;
 }
 
+// Effective resistance along the line of contact. Planted feet and a shield
+// with the opponent behind the hips give leverage. An exposed ball offers none.
+function contactMass(p, nx, nz, duel) {
+  if (p.mayhemGiant) return 40;
+  const base = 0.86 + clamp(((p.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
+  if (!duel) return base;
+  const front = Math.sin(p.yaw || 0) * nx + Math.cos(p.yaw || 0) * nz;
+  const side = 1 - front * front;
+  const planted = 1 - clamp(Math.hypot(p.vel.x, p.vel.z) / 9, 0, 1);
+  const brace = p.shield && p.hasBall ? (p.shieldBrace ?? 1) * clamp(0.55 - front, 0, 1) : 0;
+  const balance = 0.78 + 0.22 * clamp(p.stamina ?? 1, 0, 1);
+  return base * balance * (1 + 0.18 * side + 0.22 * planted + 0.85 * brace);
+}
+
 /**
  * Resolves physical mass-weighted circle-circle collisions between all players (position separation
  * plus damped normal momentum transfer on rival collisions) and keeps them within pitch bounds.
@@ -712,30 +732,26 @@ export function resolvePlayerCollisions(players) {
     const a = players[i];
     // (KROKODYL ZA MUREM, setPieces.js: lying on the grass behind the wall, out of the shoving: stepped over)
     if (a.croc) continue;
-    // (ROZWAŁKA's giant, mayhem.js: the others bounce off him)
-    const massA = a.mayhemGiant ? 40 : 0.86 + clamp(((a.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
     for (let j = i + 1; j < players.length; j++) {
       const b = players[j];
       if (b.croc) continue;
-      let dx = b.pos.x - a.pos.x;
-      let dz = b.pos.z - a.pos.z;
-      let distSq = dx * dx + dz * dz;
+      const dx = b.pos.x - a.pos.x;
+      const dz = b.pos.z - a.pos.z;
+      const distSq = dx * dx + dz * dz;
 
       if (distSq < minDistSq) {
-        let dist = Math.sqrt(distSq);
-        if (dist < 1e-4) {
-          // Deterministic separation to prevent zero-division NaN
-          dx = (i + j) % 2 === 0 ? 1 : -1;
-          dz = 0.25;
-          dist = Math.hypot(dx, dz);
-        }
-        const massB = b.mayhemGiant ? 40 : 0.86 + clamp(((b.stats?.def ?? 70) - 55) / 40, 0, 1) * 0.28;
-        const invSum = 1 / (massA + massB);
-        const shareA = massB * invSum;
-        const shareB = massA * invSum;
+        const dist = Math.sqrt(distSq);
+        // Coincident centres need a normal, but the overlap is still the full diameter.
+        const nx = dist > 1e-6 ? dx / dist : (i + j) % 2 ? -1 : 1;
+        const nz = dist > 1e-6 ? dz / dist : 0;
         const overlap = minDist - dist;
-        const nx = dx / dist;
-        const nz = dz / dist;
+        const locked = a.tackleTimer > 0 || b.tackleTimer > 0 || a.diveTimer > 0 || b.diveTimer > 0 || a.aerial || b.aerial;
+        const rivals = a.team !== b.team;
+        const duel = rivals && !locked && !a.mayhemGiant && !b.mayhemGiant;
+        const massA = contactMass(a, nx, nz, duel);
+        const massB = contactMass(b, -nx, -nz, duel);
+        const shareA = massB / (massA + massB);
+        const shareB = 1 - shareA;
 
         a.pos.x -= nx * overlap * shareA;
         a.pos.z -= nz * overlap * shareA;
@@ -743,21 +759,24 @@ export function resolvePlayerCollisions(players) {
         b.pos.z += nz * overlap * shareB;
 
         // Momentum transfer along the contact normal so sprinting rivals actually jostle instead of ghosting
-        const activeActionA = (a.tackleTimer || 0) > 0 || (a.diveTimer || 0) > 0 || Boolean(a.aerial);
-        const activeActionB = (b.tackleTimer || 0) > 0 || (b.diveTimer || 0) > 0 || Boolean(b.aerial);
-        if (!activeActionA && !activeActionB) {
+        if (!locked) {
           const rvx = (b.vel?.x || 0) - (a.vel?.x || 0);
           const rvz = (b.vel?.z || 0) - (a.vel?.z || 0);
           const vn = rvx * nx + rvz * nz;
-          if (vn < -0.5) {
-            const rivals = a.team !== b.team;
-            const restitution = rivals ? 0.16 : 0.0;
-            const transfer = rivals ? 0.85 : 0.35;
-            const jImp = -(1 + restitution) * vn * transfer;
-            a.vel.x -= nx * jImp * shareA;
-            a.vel.z -= nz * jImp * shareA;
-            b.vel.x += nx * jImp * shareB;
-            b.vel.z += nz * jImp * shareB;
+          if (vn < (duel ? -0.02 : -0.5)) {
+            // Absorb a sustained push. Only a fast impact rebounds. Friction
+            // opposes sliding past each other and is capped by the normal impulse.
+            const impulse = -vn * (duel ? 1 + 0.1 * clamp((-vn - 4) / 7, 0, 1) : rivals ? 0.986 : 0.35);
+            const slip = rvz * nx - rvx * nz;
+            const friction = duel ? clamp(-slip * 0.32, -0.24 * impulse, 0.24 * impulse) : 0;
+            const ix = nx * impulse - nz * friction;
+            const iz = nz * impulse + nx * friction;
+            a.vel.x -= ix * shareA;
+            a.vel.z -= iz * shareA;
+            b.vel.x += ix * shareB;
+            b.vel.z += iz * shareB;
+            a.speed = Math.hypot(a.vel.x, a.vel.z);
+            b.speed = Math.hypot(b.vel.x, b.vel.z);
           }
         }
       }

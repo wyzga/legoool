@@ -2543,7 +2543,8 @@ export function applyKlocuchPose(nodes, p) {
   if (nodes.elbowL) nodes.elbowL.rotation.set(-eL, 0, -0.16 * Math.min(1, eL));
   if (nodes.elbowR) nodes.elbowR.rotation.set(-eR, 0, 0.16 * Math.min(1, eR));
   if (nodes.hips) nodes.hips.rotation.y = hipYaw;
-  nodes.torso.rotation.set(lean, twist - hipYaw, 0);
-  // (tilt: the head tipped to a side, + = toward the figure's right; it stays level while the body banks)
-  nodes.head.rotation.set(p.nod || 0, (p.head || 0) - twist, p.tilt || 0);
+  // Lateral flexion above the pelvis lets the feet stay planted under load.
+  const bend = p.bend || 0;
+  nodes.torso.rotation.set(lean, twist - hipYaw, bend);
+  nodes.head.rotation.set(p.nod || 0, (p.head || 0) - twist, (p.tilt || 0) - 0.55 * bend);
 }

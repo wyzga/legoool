@@ -125,6 +125,27 @@ const standing = (() => {
 })();
 ok(standing > 1.3 && standing < 2.4, `a standing figure's head (the neck joint) is at ${standing.toFixed(2)}`);
 
+// Air finishes and the upper body's independent side bend on a shoulder challenge.
+for (const side of [-1, 1]) {
+  const v = figure();
+  const frame = k => {
+    const state = RUN();
+    if (k >= 0 && k < 39) state.aerial = { kind: 'header', style: 'hdGlance', side, contactT: 0.24, t: k * DT };
+    return state;
+  };
+  const { bad } = play(v, 90, frame, noop);
+  ok(!bad && upright(v), 'glancing header: lands upright, side ' + side);
+  v.setBodyContact(0, 0, 1, side);
+  for (let k = 0; k < 40; k++) v.sync(RUN(), DT, opts);
+  ok(finite(v) && v.nodes.torso.rotation.z * side < -0.07 && v.nodes.head.rotation.z * side > 0, 'shoulder: bends towards opponent and balances head, side ' + side);
+}
+{
+  const v = figure();
+  const frame = k => ({ ...RUN(), kickTimer: k >= 0 ? Math.max(0, 0.32 - k * DT) : 0, kickKind: 'lowVolley', kickPower: 0.85 });
+  const { bad } = play(v, 90, frame, x => ok(x._kick?.kind === 'lowVolley', 'low volley starts at contact'));
+  ok(!bad && upright(v), 'low volley: returns to running');
+}
+
 // ---- WŚLIZG: every look ---------------------------------------------------------------------------------
 for (const [look] of SLIDE_LOOKS) {
   const v = figure();

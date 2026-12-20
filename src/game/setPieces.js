@@ -76,6 +76,7 @@ import {
 import { attackDir, ownGoalX, oppGoalX } from './sides.js';
 import {
   startHeaderDuel,
+  predictHeaderContact,
   startWallQte,
   wallQteStrike,
   wallQteJump,
@@ -1209,6 +1210,7 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint
     engine._executeLobPass(taker, target, {
       accuracy: acc,
       isCorner: crossIn,
+      cornerLoft: sp.routine?.loft,
       isGKDistribution: isGK,
       aimPoint, // a routine: where the runner meets it
       ...dead,
@@ -1257,37 +1259,24 @@ export function routineLabel(type, id) {
   return SET_PIECE_ROUTINES[type]?.find((r) => r.id === id)?.label || '';
 }
 
-/** A set-piece lob (corner loft) from `from` aimed at `to`: where it comes down through ROUTINE_CONTACT_Y. */
-function lobContact(from, to) {
-  const v = computeLobVelocity(from.x, from.z, to.x, to.z, 11.4);
-  const h = Math.hypot(v.vx, v.vz) || 1;
-  let x = from.x + (v.vx / h) * 0.85;
-  let z = from.z + (v.vz / h) * 0.85;
-  let y = BALL_RADIUS;
-  let vx = v.vx;
-  let vy = v.vy;
-  let vz = v.vz;
-  const step = 1 / 120;
-  const air = Math.exp(-AIR_DRAG * step);
-  for (let t = step; t < 2.5; t += step) {
-    vy += GRAVITY * step;
-    vx *= air;
-    vz *= air;
-    x += vx * step;
-    y += vy * step;
-    z += vz * step;
-    if (vy < 0 && y <= T.ROUTINE_CONTACT_Y) return { x, z, t };
-  }
-  return { x: to.x, z: to.z, t: 0.75 };
+// Whip the near-post delivery in earlier. Give the far-post runner
+// time to get across his marker and let the ball curl back towards goal.
+function lobContact(from, to, loft, curve) {
+  const { vx, vy, vz } = computeLobVelocity(from.x, from.z, to.x, to.z, loft);
+  const offset = 0.85 / (Math.hypot(vx, vz) || 1);
+  return predictHeaderContact({
+    pos: { x: from.x + vx * offset, y: BALL_RADIUS, z: from.z + vz * offset },
+    vel: { x: vx, y: vy, z: vz }, curve, topSpin: -1,
+  }, T.ROUTINE_CONTACT_Y) ?? { ...to, t: 0.75 };
 }
 
 /** Aim point so the lob meets a runner at `dest` at heading height: { aim, contact }. */
-function lobAimFor(from, dest) {
+function lobAimFor(from, dest, loft, curve) {
   let aim = { x: dest.x, z: dest.z };
-  let c = lobContact(from, aim);
+  let c = lobContact(from, aim, loft, curve);
   for (let i = 0; i < 5; i++) {
     aim = clampToPitch({ x: aim.x + (dest.x - c.x), z: aim.z + (dest.z - c.z) }, 0.3);
-    c = lobContact(from, aim);
+    c = lobContact(from, aim, loft, curve);
   }
   return { aim, contact: c };
 }
@@ -1358,11 +1347,12 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
   const dir = norm(dest.x - ball.x, dest.z - ball.z, sp.defaultAim.x, sp.defaultAim.z);
   if (sp.type === 'free_kick') sp.runupDist = T.TAKER_BEHIND; // he steps up to the ball to play it
   let aimPoint = null;
+  const loft = id === 'near' ? 11.15 : id === 'far' ? 12.8 : 11.4;
   let runTo = dest;
   let flightT;
   if (kind === 'lob') {
     const behind = sp.type === 'corner' ? T.TAKER_BEHIND : sp.runupDist || T.TAKER_BEHIND;
-    const l = lobAimFor({ x: ball.x - dir.x * behind, z: ball.z - dir.z * behind }, dest);
+    const l = lobAimFor({ x: ball.x - dir.x * behind, z: ball.z - dir.z * behind }, dest, loft, -s * a * 2.4);
     aimPoint = l.aim;
     runTo = clampToPitch({ x: l.contact.x, z: l.contact.z }, 1.0);
     flightT = l.contact.t;
@@ -1390,7 +1380,7 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
   const delay = clamp(runT - flightT + (kind === 'lob' ? T.ROUTINE_RUN_LEAD : 0), T.ROUTINE_MIN_DELAY, T.ROUTINE_MAX_DELAY);
   // (corner: the taker's run-up / step up to the ball ends on the delivery)
   const approach = sp.type === 'corner' ? (kind === 'lob' ? T.CORNER_RUN_SEC : T.CORNER_STEP_SEC) : 0;
-  sp.routine = { id, kind, runnerId: runner.id, dest: runTo, aimPoint, t: 0, deliverAt: Math.max(delay, approach), approach, ai };
+  sp.routine = { id, kind, loft, runnerId: runner.id, dest: runTo, aimPoint, t: 0, deliverAt: Math.max(delay, approach), approach, ai };
   sp.aim = sp.type === 'corner' ? constrainAim(sp, dir.x, dir.z) : dir;
   if (sp.kick) sp.kick.charging = false;
   if (engine.passTargetIds) engine.passTargetIds[team] = runner.id;

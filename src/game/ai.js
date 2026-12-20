@@ -483,7 +483,11 @@ function steerRun(player, desVx, desVz, desSp, dt, { startRate, jogSpeed, sprint
   const dx = desVx / desSp;
   const dz = desVz / desSp;
   const ang = Math.acos(clamp(hx * dx + hz * dz, -1, 1));
-  const agility = M.AGILITY_MIN + paceNorm * M.AGILITY_PACE;
+  // Tired legs lose a little lateral grip at speed. Keep the first step
+  // responsive and let a player who slows down before a cut turn tightly.
+  const fatigue = clamp((0.42 - player.stamina) / 0.42, 0, 1);
+  const loaded = clamp((cur - M.FREE_SPEED) / Math.max(1, sprintSpeed - M.FREE_SPEED), 0, 1);
+  const agility = (M.AGILITY_MIN + paceNorm * M.AGILITY_PACE) * (1 - 0.16 * fatigue * loaded);
 
   // Run direction: turns toward the wanted one, tighter the slower he goes
   if (ang > 1e-4) {
@@ -512,7 +516,8 @@ function steerRun(player, desVx, desVz, desSp, dt, { startRate, jogSpeed, sprint
 
   // Speed: a sharp turn costs some of it, a reversal all of it
   const cutT = clamp((ang - M.CUT_FROM) / (M.CUT_FULL - M.CUT_FROM), 0, 1);
-  const target = desSp * (1 - cutT * cutT * (3 - 2 * cutT));
+  const cut = cutT * cutT * (3 - 2 * cutT);
+  const target = desSp * (1 - cut) * (1 - 0.32 * loaded * cut);
   let sp = cur;
   if (target > sp) {
     if (sp < jogTop) sp += (Math.min(target, jogTop * 1.08) - sp) * startBlend;

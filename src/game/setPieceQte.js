@@ -31,10 +31,10 @@
 // of a 'playing' frame; cancelSpQte(engine) on every reset / restart; spQteSnapshot(engine) -> state.spQte.
 // HUD: src/ui/setPieceQteHud.js (offline: red, online: state.myTeam).
 import { PITCH } from './constants.js';
-import { clamp, GRAVITY, AIR_DRAG } from './physics.js';
+import { clamp, advanceFlight } from './physics.js';
 import { movePlayerToward, yawFromDir } from './ai.js';
 import { attackDir, oppGoalX } from './sides.js';
-import { AERIAL_TUNING, aerialDuelTouch } from './aerials.js';
+import { AERIAL_TUNING, aerialDuelTouch, headerStyle } from './aerials.js';
 
 export const SP_QTE_TUNING = Object.freeze({
   // --- header duel (sim seconds)
@@ -116,34 +116,13 @@ function gradeOf(off, perfect, good) {
 }
 
 /** Ball flight from its state now (same integrator as stepBallPhysics in the air): first point on the way down through y. */
-function predictContact(ball, y, maxT = 2.4) {
+export function predictHeaderContact(ball, y = Q.HD_CONTACT_Y, maxT = 2.4) {
   const step = 1 / 120;
-  let x = ball.pos.x;
-  let py = ball.pos.y;
-  let z = ball.pos.z;
-  let vx = ball.vel.x;
-  let vy = ball.vel.y;
-  let vz = ball.vel.z;
-  let c = ball.curve || 0;
-  const air = Math.exp(-AIR_DRAG * step);
+  const probe = { pos: { ...ball.pos }, vel: { ...ball.vel }, curve: ball.curve, topSpin: ball.topSpin };
   for (let t = step; t <= maxT; t += step) {
-    vy += GRAVITY * step;
-    vx *= air;
-    vz *= air;
-    if (c) {
-      const h = Math.hypot(vx, vz);
-      if (h > 3) {
-        const ox = vx;
-        vx += (vz / h) * c * step;
-        vz += (-ox / h) * c * step;
-        c *= Math.exp(-0.9 * step);
-      }
-    }
-    x += vx * step;
-    py += vy * step;
-    z += vz * step;
-    if (vy < 0 && py <= y) return { t, x, y: py, z };
-    if (py < 0.5) return null;
+    advanceFlight(probe, step);
+    if (probe.vel.y < 0 && probe.pos.y <= y) return { t, ...probe.pos };
+    if (probe.pos.y < 0.5 && probe.vel.y < 0) return null;
   }
   return null;
 }
@@ -188,7 +167,7 @@ export function startHeaderDuel(engine, { setPieceType = 'corner' } = {}) {
   const defTeam = other(attTeam);
   if (!isHuman(engine, attTeam) && !isHuman(engine, defTeam)) return false;
   if (engine.spQte) cancelSpQte(engine);
-  const c = predictContact(ball, Q.HD_CONTACT_Y);
+  const c = predictHeaderContact(ball);
   if (!c) return false;
   const sweetT = c.t - A.CONTACT_T;
   if (sweetT < Q.HD_MIN_SWEET) return false;
@@ -318,6 +297,12 @@ function takeOff(engine, q, p, team) {
     airSec: Math.max(2 * contactT, Q.HD_MIN_AIR),
     dur: Math.max(2 * contactT, Q.HD_MIN_AIR) + A.LAND_SEC,
   };
+  const a = p.aerial;
+  if (attacking) {
+    const aim = q.aim[team];
+    a.style = headerStyle(p, { action: 'goal', intent: aim && { stick: true, aimZ: aim.z } }, a.H, ball, q.point.z);
+    if (a.style === 'hdGlance') a.side = -Math.sign(ball.vel.z) * attackDir(team);
+  }
   // a little carry toward the ball for the leap
   const spot = q.spots[p.id];
   p.vel.x = (spot.x - p.pos.x) / Math.max(0.15, contactT);
@@ -478,6 +463,7 @@ function stepHeaderDuel(engine, q, dt) {
   const mate = winner === att && q.knockTo ? byId(engine, q.knockTo) : null;
   if (mate && !mate.offPitch && !mate.sentOff) {
     winner.aerial.action = 'flick';
+    winner.aerial.style = 'hdFlick';
     winner.aerial.intent = { kind: 'pass', aimX: mate.pos.x - winner.pos.x, aimZ: mate.pos.z - winner.pos.z };
   }
   releaseDuellist(engine, q, att.id);

@@ -87,7 +87,7 @@ import {
   FOUL_TUNING,
   slideCutFoul,
 } from './fouls.js';
-import { canShield, stepShield, shieldPassiveMult, shieldWinMult, shieldBodyMult } from './shielding.js';
+import { canShield, stepShield, shieldPassiveMult, shieldWinMult, shieldBodyMult, shoulderAdvantage } from './shielding.js';
 import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
 import { initCaptains, stepCaptains } from './captain.js';
 import { stepVarHold } from './varCore.js';
@@ -1982,7 +1982,7 @@ export class MatchEngine {
       vx = ux * sp;
       vz = uz * sp;
     } else {
-      const loftVy = isGKDistribution ? 12.2 : isCorner ? 11.4 : clamp(9.2 + dist * 0.12, 9.2, 12.8);
+      const loftVy = isGKDistribution ? 12.2 : isCorner ? (opts.cornerLoft ?? 11.4) : clamp(9.2 + dist * 0.12, 9.2, 12.8);
       ({ vx, vy, vz } = computeLobVelocity(passer.pos.x, passer.pos.z, toX, toZ, loftVy));
     }
 
@@ -3748,7 +3748,9 @@ export class MatchEngine {
             if (bodyHit) {
               p.tackleTimer = 0; // the challenge is spent either way
               const bodyWinBase = isSlide ? FEEL_TUNING.SLIDE_BODY_WIN : FEEL_TUNING.BODY_TACKLE_WIN;
-              if (Math.random() > (bodyWinBase + (p.stats.def - currentOwner.stats.pac) * 0.006) * shieldBodyMult(currentOwner)) {
+              const leverage = isSlide ? 0 : shoulderAdvantage(p, currentOwner, distToCarrier);
+              const win = bodyWinBase + (p.stats.def - currentOwner.stats.pac) * 0.006 + leverage;
+              if (Math.random() > clamp(win, 0, 1) * shieldBodyMult(currentOwner)) {
                 p.stunTimer = isSlide ? 0.45 : 0.25;
                 currentOwner.stealImmuneTimer = isSlide ? 0.45 : 0.3;
                 if (!humanTackler) {

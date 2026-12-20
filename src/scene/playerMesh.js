@@ -527,6 +527,7 @@ function wrapAngleDiff(target, current) {
 //   pitch                 whole-body lean about the feet (+ = forward)
 //   roll                  whole-body tip (+ = toward the player's right)
 //   lean                  upper-body lean at the waist (+ = forward), nod = head pitch (+ = down)
+//   bend                  lateral flexion at the waist (+ = right), with neck compensation
 //   head                  neck yaw relative to the hips (+ = look left)
 //   tilt                  head tipped to a side (+ = toward the player's right, like roll)
 //   twist                 shoulder yaw (small; + = right shoulder forward), hipYaw = pelvis yaw (same sign)
@@ -589,7 +590,7 @@ export const ANIM_TUNING = {
   TURN_HEAD_LEVEL: 0.55, // share of the bank his head takes back (eyes level)
   // ...and the rest of the body turns with it, all x the same -1..1 share of the full bank (_turnK, + = left):
   TURN_CADENCE: 0.22, // quicker, shorter steps
-  TURN_CROUCH: 0.055, // hips lower (u)
+  TURN_CROUCH: 0.095, // hips lower (u)
   TURN_SWING: 0.22, // boots kept nearer the turf (share of the swing height)
   TURN_TWIST: 0.2, // shoulders turned into the curve (rad)
   TURN_HIP_YAW: 0.07, // ...the pelvis a little
@@ -698,7 +699,7 @@ const UPPER_FROM = BODY_PTS.length - KLOCUCH_RIG.UPPER_PTS; // shoulders + head 
 const POSE_KEYS = [
   'legL', 'legR', 'legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR',
   'armL', 'armR', 'sprL', 'sprR', 'elbL', 'elbR',
-  'lift', 'pitch', 'roll', 'lean', 'nod', 'head', 'tilt', 'twist', 'hipYaw', 'spin', 'lock',
+  'lift', 'pitch', 'roll', 'lean', 'bend', 'nod', 'head', 'tilt', 'twist', 'hipYaw', 'spin', 'lock',
   // whole body moved along its facing / to its side (figure units): a dive or an overhead kick turns
   // about the hips, not hinged at the boots
   'fwd', 'sway',
@@ -733,6 +734,7 @@ function mirrorPose(p) {
   swap('sprL', 'sprR', true);
   swap('legZL', 'legZR', true);
   p.roll = -p.roll;
+  p.bend = -p.bend;
   p.head = -p.head;
   p.tilt = -p.tilt;
   p.twist = -p.twist;
@@ -1141,7 +1143,18 @@ const KICKS = {
       K(0.52, { armL: -0.1, sprL: 0.12, armR: -0.1, sprR: -0.12 }),
     ],
   },
-  // Volley (first time, ball off the ground): side-on, the body tipping away, the leg whipped through high
+  // Low volley: flex the support knee, stay over the ball and sweep through.
+  lowVolley: {
+    contact: 0.06, dur: 0.62, fade: 0.36,
+    keys: [
+      K(0, { legR: 0.4, kneeR: 1.3, kneeL: 0.45, twist: 0.35, sprL: 0.9 }),
+      K(0.06, { legR: -1.05, kneeR: 0.15, footR: 0.48, legL: -0.2, kneeL: 0.5, footL: -0.3, bend: -0.22, pitch: 0.16, hipYaw: 0.32, twist: -0.2, sprL: 1.1, armR: -0.78, sprR: -0.6, nod: 0.28 }),
+      K(0.17, { legR: -1.48, legZR: 0.42, kneeR: 0.24, footR: 0.42, legL: 0.14, kneeL: 0.32, bend: -0.32, pitch: 0.22, hipYaw: 0.5, twist: -0.5, sprL: 1.25, armR: -1.04, sprR: -0.66, lift: 0.08 }, 'out'),
+      K(0.36, { legR: -0.48, kneeR: 0.6, kneeL: 0.4, sprL: 0.55, sprR: -0.48, pitch: 0.16 }),
+      K(0.62, { kneeL: 0.2, kneeR: 0.2, sprL: 0.12, sprR: -0.12 }),
+    ],
+  },
+  // High volley
   // (side-on, the body tipping away, the leg whipped through high; the strike lifts him off the standing foot)
   volley: {
     contact: 0.065,
@@ -1238,9 +1251,9 @@ const GRIP_BALL_K = 0.72;
 const _gripA = new THREE.Vector3();
 const _gripB = new THREE.Vector3();
 // strikes at goal: the shooter watches the ball after the contact
-const KICK_SHOTS = new Set(['shot', 'shotPower', 'shotPlaced', 'oneTimer', 'runStrike', 'finesse', 'chip', 'volley']);
+const KICK_SHOTS = new Set(['shot', 'shotPower', 'shotPlaced', 'oneTimer', 'runStrike', 'finesse', 'chip', 'volley', 'lowVolley']);
 // full-blooded strikes: the leg, the lift and the coil scale with the power
-const KICK_DRIVEN = new Set(['shot', 'shotPower', 'volley', 'oneTimer', 'runStrike']);
+const KICK_DRIVEN = new Set(['shot', 'shotPower', 'volley', 'lowVolley', 'oneTimer', 'runStrike']);
 // Follow-through shaped by where the ball went (read on the contact frame, _kickShape): lofted = he leans back
 // under it, drilled low = over it, across his body = the leg wraps across and the hips turn through, out to
 // his kicking side = the hips stay open. Weight per kick (0 = authored as is; hands kicks never).
@@ -1500,6 +1513,17 @@ const AERIALS = {
 // Header looks (aerials.js headerStyle -> snapshot aerial.style; the plain 'header' above is the fallback).
 // Contact at 0.24 like it; side +1 = the ball comes past his left (mirrored for the right).
 Object.assign(AERIALS, {
+  // Near-post glance. The hips hold the line while the head turns across the cross.
+  hdGlance: {
+    contact: 0.24, end: 0.64, fade: 0.43,
+    keys: [
+      K(0, { legL: -0.3, kneeL: 0.8, kneeR: 0.5, armL: 0.4, armR: 0.2, pitch: 0.18 }),
+      K(0.14, { legL: -0.85, kneeL: 1.3, legR: 0.35, kneeR: 0.85, armL: -1.1, sprL: 1, armR: -1.5, sprR: -0.85, elbR: 0.9, twist: -0.42, bend: 0.18, head: -0.5, nod: -0.26 }),
+      K(0.24, { legL: -0.45, kneeL: 1.1, legR: 0.28, kneeR: 1, sprL: 1.15, sprR: -0.85, elbL: 0.7, armR: -0.6, hipYaw: -0.24, twist: 0.21, bend: -0.26, head: 0.48, nod: 0.14 }, 'snap'),
+      K(0.34, { legL: -0.25, kneeL: 0.65, kneeR: 0.75, sprL: 0.7, sprR: -1, armR: -0.9, twist: 0.54, bend: -0.32, head: 0.7, pitch: 0.17 }, 'out'),
+      K(0.64, { kneeL: 0.4, kneeR: 0.3, sprL: 0.25, sprR: -0.25, pitch: 0.08 }),
+    ],
+  },
   // At goal off a real leap: one-footed spring with the knee driven up and the arms swung high, then cocked
   // like a bow (back arched, heels up behind, elbows drawn back) and the whole body whips through the ball
   hdPower: {
@@ -2025,7 +2049,7 @@ const LEGACY = [
   ['roll', 'curBodyRoll'], ['head', 'curHeadYaw'], ['twist', 'curTwist'], ['lock', 'curLock'],
 ];
 // Joints the external poses (poseOverride) do not drive: back to neutral while they run
-const OVERRIDE_NEUTRAL = ['legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR', 'elbL', 'elbR', 'hipYaw', 'lean', 'nod', 'tilt'];
+const OVERRIDE_NEUTRAL = ['legZL', 'legZR', 'kneeL', 'kneeR', 'footL', 'footR', 'elbL', 'elbR', 'hipYaw', 'lean', 'bend', 'nod', 'tilt'];
 
 /**
  * Boot sole point (toe or heel) in the figure frame for one leg chain: hip pin (flex `leg`, abduction
@@ -2088,11 +2112,14 @@ function groundLift(p) {
   }
   const cl = Math.cos(p.lean);
   const sl = Math.sin(p.lean);
+  const cb = Math.cos(p.bend);
+  const sb = Math.sin(p.bend);
   for (let i = 0; i < BODY_PTS.length; i++) {
     const b = BODY_PTS[i];
-    if (i >= UPPER_FROM && p.lean) {
+    if (i >= UPPER_FROM && (p.lean || p.bend)) {
       const dy = b[1] - RIG.TORSO_Y;
-      test(b[0], RIG.TORSO_Y + dy * cl - b[2] * sl, dy * sl + b[2] * cl);
+      const y = dy * cb + b[0] * sb;
+      test(b[0] * cb - dy * sb, RIG.TORSO_Y + y * cl - b[2] * sl, y * sl + b[2] * cl);
     } else test(b[0], b[1], b[2]);
   }
   return -minY;
@@ -3207,8 +3234,9 @@ export class LegoPlayerVisual {
       // boots run round it
       const bankMax = Math.abs(this._turnRate) > 0.5 ? (T.TURN_LEAN_TIGHT * speed) / Math.abs(this._turnRate) : Infinity;
       const bank = THREE.MathUtils.clamp(T.TURN_LEAN_MAX * this._turnK, -bankMax, bankMax);
-      P.roll -= bank;
-      P.tilt += T.TURN_HEAD_LEVEL * bank;
+      P.roll -= 0.82 * bank;
+      P.bend -= 0.18 * bank;
+      P.tilt += T.TURN_HEAD_LEVEL * 0.82 * bank;
       P.head += T.TURN_HEAD * this._turnK;
       // Lean into acceleration, back when braking
       if (live) {
@@ -4247,7 +4275,10 @@ export class LegoPlayerVisual {
       this._mixCh(P, 'elbR', CP.SHIELD_ELB, wr);
       P.twist += s * CP.SHIELD_TWIST * ws;
       P.hipYaw += s * CP.SHIELD_HIPYAW * ws;
-      P.roll -= s * CP.SHIELD_ROLL * ws;
+      P.roll -= s * CP.SHIELD_ROLL * ws * 0.65;
+      P.bend -= s * 0.1 * ws;
+      P.legZL += 0.12 * ws;
+      P.legZR -= 0.12 * ws;
       P.nod += 0.08 * ws;
     }
 
@@ -4255,7 +4286,16 @@ export class LegoPlayerVisual {
     const wo = c.shoulder * free * (1 - 0.6 * c.shield);
     if (wo > 0.002) {
       const s = c.shoulderSide;
-      P.roll -= s * CP.SHOULDER_ROLL * wo;
+      P.roll -= s * CP.SHOULDER_ROLL * wo * 0.55;
+      P.bend -= s * 0.15 * wo;
+      P.hipYaw += s * 0.09 * wo;
+      const inside = s > 0 ? 'L' : 'R';
+      const outside = s > 0 ? 'R' : 'L';
+      const load = Math.abs(s) * wo;
+      this._mixCh(P, 'elb' + inside, 1.18, 0.65 * load);
+      P['spr' + outside] -= s * 0.32 * wo;
+      P['knee' + inside] += 0.15 * load;
+      P['leg' + inside] -= 0.08 * load;
       P.twist -= s * CP.SHOULDER_TWIST * wo;
       if (s > 0) P.sprL -= P.sprL * CP.SHOULDER_TUCK * wo * s;
       else P.sprR -= P.sprR * CP.SHOULDER_TUCK * wo * -s;
@@ -4609,6 +4649,7 @@ export class LegoPlayerVisual {
       G.armL -= 0.1 * right * armK; // the outside hand a little forward of the body
       G.armR -= 0.1 * left * armK;
     }
+    G.bend = 0.035 * runW * mv * Math.sin(Math.PI * 2 * ph);
     G.head = 0;
     G.spin = 0;
     G.lock = 1;

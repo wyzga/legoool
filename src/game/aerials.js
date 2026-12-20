@@ -28,7 +28,7 @@
 // Engine hooks (matchEngine.js): stepAerials(engine, dt) before the ball pickup each 'playing' frame,
 // players with p.aerial are skipped by the AI and the user controls (the jump moves them), snapshot
 // `aerial: { kind, t, contactT, side, style }` (playerMesh.js AERIALS poses) and pos.y += airY.
-// style (headers only, the look, the touch does not depend on it): 'hdPower' a leap and a whip of the whole
+// style (headers only, hdGlance redirects a cross): 'hdPower' a leap and a whip of the whole
 // body at goal, 'hdNod' a short hop and a nod at goal, 'hdClear' up through it with the elbows out, 'hdFlick'
 // a glance on off the side of the head, 'hdBack' a flick-on over his own head (he keeps facing the ball).
 //
@@ -37,7 +37,7 @@
 // (shotAtGoal) is computed exactly as without it.
 import { isGoldenVolley, markVolleyPress } from './goldenVolley.js';
 import { PITCH, MATCH_TIMINGS, FEEL_TUNING, PASS_TUNING } from './constants.js';
-import { launchBall, predictBallCrossing, clamp, GRAVITY, AIR_DRAG } from './physics.js';
+import { advanceFlight, launchBall, predictBallCrossing, clamp, GRAVITY, AIR_DRAG } from './physics.js';
 import { attackDir, oppGoalX, ownGoalX } from './sides.js';
 import { yawFromDir } from './ai.js';
 import { TRAIT_TUNING } from './traits.js';
@@ -113,22 +113,11 @@ function gauss() {
 
 function predictFlight(ball) {
   pred.length = 0;
-  let x = ball.pos.x;
-  let y = ball.pos.y;
-  let z = ball.pos.z;
-  let vx = ball.vel.x;
-  let vy = ball.vel.y;
-  let vz = ball.vel.z;
-  const air = Math.exp(-AIR_DRAG * PRED_STEP);
+  const probe = { pos: { ...ball.pos }, vel: { ...ball.vel }, curve: ball.curve, topSpin: ball.topSpin };
   for (let t = PRED_STEP; t <= T.LOOKAHEAD + 1e-6; t += PRED_STEP) {
-    vy += GRAVITY * PRED_STEP;
-    vx *= air;
-    vz *= air;
-    x += vx * PRED_STEP;
-    y += vy * PRED_STEP;
-    z += vz * PRED_STEP;
-    if (y < 0.1) break;
-    pred.push({ t, x, y, z });
+    advanceFlight(probe, PRED_STEP);
+    if (probe.pos.y < 0.1) break;
+    pred.push({ t, ...probe.pos });
   }
 }
 
@@ -271,7 +260,8 @@ function startAerial(engine, p, kind, pass, plan) {
   if (kind === 'header') {
     // always a real leap (a header is never flat-footed); the touch radius covers the extra height
     a.H = clamp(pass.y - T.HEAD_Y + 0.15, T.JUMP_MIN, T.JUMP_MAX);
-    a.style = headerStyle(p, plan, a.H);
+    a.style = headerStyle(p, plan, a.H, ball, pass.z);
+    if (a.style === 'hdGlance') a.side = -Math.sign(ball.vel.z) * attackDir(p.team);
   } else if (ACRO.has(kind)) {
     // nożyce / przewrotka: off the ground, the hips up to the ball, down on his back after the strike
     a.H = clamp(pass.y - 0.85, 0.25, 0.8);
@@ -301,13 +291,17 @@ function startAerial(engine, p, kind, pass, plan) {
 
 const ACRO = new Set(['scissor', 'bicycle']);
 
-/**
- * How the header looks (playerMesh AERIALS hd*; the touch itself does not depend on it). He already faces
- * the ball: a flick-on aimed behind him goes over his own head.
- */
-function headerStyle(p, plan, H) {
+// A cross still travelling across the face of goal can be redirected
+// towards the far post. An explicit aim back against the flight takes priority.
+export function headerStyle(p, plan, H, ball, contactZ) {
   if (plan.action === 'clear') return 'hdClear';
-  if (plan.action === 'goal') return H < 0.36 ? 'hdNod' : 'hdPower';
+  if (plan.action === 'goal') {
+    const vz = ball.vel.z;
+    const across = Math.abs(vz) > Math.max(5, Math.abs(ball.vel.x) * 0.85);
+    const against = plan.intent?.stick && plan.intent.aimZ * Math.sign(vz) < -0.3;
+    if (across && contactZ * Math.sign(vz) < -0.55 && !against) return 'hdGlance';
+    return H < 0.36 ? 'hdNod' : 'hdPower';
+  }
   const intent = plan.intent;
   const wx = intent && Number.isFinite(intent.aimX) ? intent.aimX : attackDir(p.team);
   const wz = intent && Number.isFinite(intent.aimZ) ? intent.aimZ : 0;
@@ -393,11 +387,13 @@ function aimAtGoal(engine, p, intent, errBase) {
 }
 
 function launchFrom(ball, p, vx, vy, vz, opts) {
-  // keep the ball where he met it (launchBall puts it at startOffset along the new direction)
-  const off = clamp(Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z), 0.25, 1.1);
-  const y = ball.pos.y;
-  launchBall(ball, p, vx, vy, vz, { startOffset: off, ...opts });
+  // A cross can arrive from either side. Preserve the point of impact
+  // instead of snapping the ball to the other side of the player's body.
+  const { x, y, z } = ball.pos;
+  launchBall(ball, p, vx, vy, vz, opts);
+  ball.pos.x = x;
   ball.pos.y = y;
+  ball.pos.z = z;
 }
 
 function shotAtGoal(engine, p, kind, intent, volleyPerfect = false) {
@@ -413,22 +409,37 @@ function shotAtGoal(engine, p, kind, intent, volleyPerfect = false) {
       : kind === 'dive'
         ? T.DIVE_ERR
         : T.HEADER_ERR;
-  const { gx, z, dist, fin } = aimAtGoal(engine, p, intent, errBase);
+  const style = kind === 'header' ? p.aerial?.style : null;
+  const glance = style === 'hdGlance';
+  const lowVolley = kind === 'volley' && ball.pos.y < 1.02;
+  const rising = lowVolley && ball.vel.y > 1;
+  const aim = glance && !(intent?.stick && Math.abs(intent.aimZ) > 0.3)
+    ? { ...intent, stick: true, aimZ: 0.78 * Math.sign(ball.vel.z) }
+    : intent;
+  const { gx, z, dist, fin } = aimAtGoal(engine, p, aim, errBase);
   let hs = header
     ? T.HEADER_SPEED + T.HEADER_SPEED_SHO * shoNorm(p) + T.SPEED_IN * inSpeed
     : T.VOLLEY_SPEED + T.VOLLEY_SPEED_SHO * shoNorm(p) + T.SPEED_IN * inSpeed * 0.5;
   if (kind === 'dive') hs *= 0.82;
+  if (glance) hs *= 0.88;
+  if (style === 'hdNod') hs *= 0.92;
+  if (lowVolley) hs *= rising ? 1.08 : 1.03;
   if (intent?.charge) hs *= 0.9 + 0.2 * clamp(intent.charge, 0, 1);
-  // headers are aimed down (bounce in front of the keeper), volleys anywhere under the bar
-  let ty = header ? 0.35 + Math.random() * 1.1 : 0.5 + Math.random() * 1.7;
+  // A glance carries across the keeper. A short nod is directed down.
+  const height = Math.random();
+  let ty = header ? 0.35 + height * 1.1 : 0.5 + height * 1.7;
+  if (glance) ty = 1.35 + height * 0.95;
+  if (style === 'hdNod') ty = 0.2 + height * 0.5;
+  if (lowVolley) ty = (rising ? 0.75 : 0.35) + height * 0.85;
   ty += gauss() * (header ? 0.3 : 0.45) * fin;
   ty = Math.max(0.15, ty);
-  const dx = gx - p.pos.x;
-  const dz = z - p.pos.z;
+  const dx = gx - ball.pos.x;
+  const dz = z - ball.pos.z;
   const d = Math.hypot(dx, dz) || 1;
   const nx = dx / d;
   const nz = dz / d;
-  const flightT = Math.max(0.12, (d - 0.6) / (hs * 0.95));
+  // Horizontal velocity decays exponentially in flight.
+  const flightT = Math.max(0.12, -Math.log(Math.max(0.1, 1 - AIR_DRAG * d / hs)) / AIR_DRAG);
   const y0 = ball.pos.y;
   const vy = clamp((ty - y0 - 0.5 * GRAVITY * flightT * flightT) / flightT, -9, header ? 6 : 9);
   const vx = nx * hs;
@@ -438,10 +449,14 @@ function shotAtGoal(engine, p, kind, intent, volleyPerfect = false) {
   if (kind === 'volley') {
     p.kickTimer = MATCH_TIMINGS.KICK_ANIM_SEC;
     p.animState = 'kick';
-    p.kickKind = 'volley'; // the volley animation, struck on this frame (kickWind.js / playerMesh KICKS)
+    p.kickKind = lowVolley ? 'lowVolley' : 'volley';
     p.kickPower = 0.85;
   }
-  launchFrom(ball, p, vx, vy, vz, { isShot: true, pickupCooldown: 0.25, shotPower: header ? 0.6 : 0.85 });
+  launchFrom(ball, p, vx, vy, vz, {
+    isShot: true, pickupCooldown: 0.25, shotPower: header ? 0.6 : 0.85,
+    topSpin: lowVolley ? 2.8 : style === 'hdPower' ? 1.4 : 0,
+    curve: glance ? -Math.sign(ball.vel.z) * attackDir(p.team) * 2.2 : 0,
+  });
   ball.aerialShot = { seq: ball.shotSeq, kind };
   engine.stats.shots[p.team] += 1;
   const cross = predictBallCrossing(ball, gx, 3.0);
@@ -513,8 +528,8 @@ function flickHeader(engine, p, intent) {
     const g = -GRAVITY;
     const t = (vy + Math.sqrt(vy * vy + 2 * g * Math.max(0.1, y0 - 0.6))) / g;
     const boost = 1 + AIR_DRAG * t * 0.5;
-    const vx = ((tx - p.pos.x) / t) * boost;
-    const vz = ((tz - p.pos.z) / t) * boost;
+    const vx = ((tx - ball.pos.x) / t) * boost;
+    const vz = ((tz - ball.pos.z) / t) * boost;
     launchFrom(ball, p, vx, vy, vz, { passTargetId: best.id, pickupCooldown: 0.22 });
     // (a flick-on over his head: he lands still facing where the ball came from)
     if (p.aerial?.style !== 'hdBack') p.yaw = yawFromDir(vx, vz, p.yaw);
