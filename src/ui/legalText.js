@@ -1,5 +1,5 @@
 // The texts of "Prywatność, zasady i licencje" (src/ui/legalPanel.js): the privacy policy, the terms of
-// service (regulamin, art. 8 of the Polish e-services act) and the open-source licences.
+// service (regulamin, art. 8 of the Polish e-services act), licences and audio credits.
 // Polish is the binding version; English is a translation (it says so). Static, trusted markup.
 //
 // Facts behind the policy (keep them in step with the code):
@@ -358,7 +358,19 @@ const LICENSES = (lang) => {
       </li>
     </ul>
 
-    <h3>${pl ? 'Dźwięki' : 'Sounds'}</h3>
+    <h3>${pl ? 'Muzyka i nagrania' : 'Music and recordings'}</h3>
+    <p>${pl ? 'W grze wykorzystano fragmenty dwóch utworów.' : 'The game features excerpts from two songs.'}</p>
+    <ul>
+      <li><b>Lady Pank – ${pl ? '„Zawsze tam, gdzie Ty”' : '“Zawsze tam, gdzie Ty”'}</b><br>
+        ${pl ? 'Muzykę skomponował Jan Borysewicz, a tekst napisał Jacek Skubikowski.' : 'Music by Jan Borysewicz. Lyrics by Jacek Skubikowski.'}</li>
+      <li><b>Gala – ${pl ? '„Freed from Desire”' : '“Freed from Desire”'}</b><br>
+        ${pl ? 'Muzykę skomponowali Maurizio Molella i Filippo Andrea Carmeni, a tekst napisała Gala Rizzatto.' : 'Music by Maurizio Molella and Filippo Andrea Carmeni. Lyrics by Gala Rizzatto.'}</li>
+    </ul>
+    <p>${pl ? 'W scenie na Rynku Głównym w Krakowie wykorzystano ścieżkę dźwiękową z nagrania' : 'The scene in Kraków’s Main Market Square uses audio from the recording'}
+      <a href="https://www.youtube.com/watch?v=uvAdw80ekcI" target="_blank" rel="noopener noreferrer">${pl ? '„Zawsze tam gdzie Ty!”' : '“Zawsze tam gdzie Ty!”'}</a>
+      ${pl ? 'z kanału' : 'by'} <b>@ewciakrk</b>.</p>
+
+    <h3>${pl ? 'Efekty dźwiękowe' : 'Sound effects'}</h3>
     <p>${
       pl
         ? 'Część efektów dźwiękowych (karta startowa gry; burza, piorun i ogień smoczycy w trybie Rozwałka; okrzyki „voy” w blind futbolu) powstała w ElevenLabs (elevenlabs.io).'
