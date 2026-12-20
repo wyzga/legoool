@@ -274,6 +274,41 @@ ok(FL.PLOUGH_DARK > 0.1 && FL.PLOUGH_DARK < 0.4 && FL.RIDGE < 0.3, `the sweeps: 
   }
   ok(banks > 2000 && top <= R98.GY + FL.CORNER_H + 0.05 && top > R98.GY + 1, `the banks: ${banks} raised corners, the highest ${(top - R98.GY).toFixed(2)} (corner heaps ${FL.CORNER_H})`);
   ok(onPitch === 0, 'no snow on the pitch, its run-off or in the goals');
+  // no two plates' tops in one plane where they overlap (two greys at one height flicker: the lumps of a bank,
+  // the corner heaps over the banks, the ground's last row). The flat quads facing up: two triangles, one box.
+  {
+    const g = fake.frozenMesh.geometry;
+    const nor = g.attributes.normal;
+    const idx = g.index;
+    const vi = (k) => (idx ? idx.getX(k) : k);
+    const quads = new Map();
+    for (let t = 0, n = (idx ? idx.count : pos.count) / 3; t < n; t++) {
+      const v = [vi(3 * t), vi(3 * t + 1), vi(3 * t + 2)];
+      if (nor.getY(v[0]) < 0.9) continue;
+      const y = pos.getY(v[0]);
+      if (v.some((k) => Math.abs(pos.getY(k) - y) > 1e-5)) continue;
+      const xs = v.map((k) => pos.getX(k));
+      const zs = v.map((k) => pos.getZ(k));
+      const r = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), y];
+      const key = r.map((q) => q.toFixed(4)).join();
+      quads.set(key, { r, n: (quads.get(key)?.n || 0) + 1 });
+    }
+    const rects = [...quads.values()].filter((q) => q.n === 2 && q.r[4] > R98.GY - 0.02).map((q) => q.r).sort((a, b) => a[0] - b[0]);
+    let fights = 0;
+    let first = '';
+    for (let i = 0; i < rects.length; i++) {
+      const A = rects[i];
+      for (let j = i + 1; j < rects.length && rects[j][0] < A[1]; j++) {
+        const B = rects[j];
+        if (Math.abs(A[4] - B[4]) >= FL.TOP_GAP - 1e-4) continue;
+        if (Math.min(A[1], B[1]) - Math.max(A[0], B[0]) > 0.005 && Math.min(A[3], B[3]) - Math.max(A[2], B[2]) > 0.005) {
+          fights++;
+          first ||= `x ${A[0].toFixed(2)}..${A[1].toFixed(2)}, z ${A[2].toFixed(2)}..${A[3].toFixed(2)}, y ${A[4].toFixed(3)} / ${B[4].toFixed(3)}`;
+        }
+      }
+    }
+    ok(rects.length > 2000 && fights === 0, `no overlapping snow tops closer than ${FL.TOP_GAP} (${rects.length} plates, ${fights} fighting${first ? `: ${first}` : ''})`);
+  }
   // the snowy ground clear of what lies under it (no flicker): the mown stripes (top GY − 0.03) and the worn track
   // behind the goals (top GY − 0.02, reymonta1998.js _openEnds) at least 0.015 below, the pitch overlay above
   ok(groundTop >= R98.GY - 0.02 + 0.015 && groundTop < R98.GY, `the snow's top ${(groundTop - R98.GY).toFixed(3)} over the ground: clear of the stripes and the track behind the goals`);

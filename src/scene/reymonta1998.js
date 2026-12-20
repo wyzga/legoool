@@ -1803,18 +1803,39 @@ export class Reymonta1998 {
       const cell = 2;
       for (let x = -X; x < X; x += cell) {
         for (let z = -Z; z < Z - 0.01; z += cell) {
+          // (the last row only as deep as what is left: shifted back a whole cell it lay over the row before it,
+          // two greys at one height, and flickered)
+          const dz = Math.min(cell, Z - z);
           const cx = x + cell / 2;
-          const cz = Math.min(z + cell / 2, Z - cell / 2);
-          if (Math.abs(cx) + cell / 2 < 31.5 && Math.abs(cz) + cell / 2 < 20.4) continue;
+          const cz = z + dz / 2;
+          if (Math.abs(cx) + cell / 2 < 31.5 && Math.abs(cz) + dz / 2 < 20.4) continue;
           const edge = Math.max(Math.abs(cx) - HL, Math.abs(cz) - HW, 0);
           const k = (edge < 3 ? 2.2 - edge * 0.45 : 0.25) + rand() * 0.9 + (rand() < 0.12 ? 1.1 : 0);
           // (top at GY − 0.004: clear of the mown stripes, GY − 0.03, and the worn track behind the goals, GY − 0.02,
           // which it used to share the height with and flicker over)
-          b.box(cx, cz, cell, cell, GY - 0.05, 0.046, snow(k), { top: 'stud', sides: false });
+          b.box(cx, cz, cell, dz, GY - 0.05, 0.046, snow(k), { top: 'stud', sides: false });
         }
       }
       // beyond the stands: the old snow over the grass round the ground (the streets, cleared, stand above it)
       b.ring(0, 0, 0, FROST_LOOK.SNOW_RADIUS, GY - 0.075, 0.03, snow(0.7), 96, 'stud');
+      // the tops of the banks' plates laid so far ([x0, x1, z0, z1, y]): a plate whose top would lie over another's
+      // at (nearly) the same height is lifted clear of it. (The lumps of a bank overlap, the corner heaps lie over
+      // the banks: two at full height had their tops in one plane, two greys fighting, and flickered behind the
+      // goals; a centimetre or two higher is not to be seen.)
+      const tops = [];
+      const clearTop = (x0, x1, z0, z1, y) => {
+        for (let moved = true, n = 0; moved && n < 12; n++) {
+          moved = false;
+          for (const t of tops) {
+            if (x0 < t[1] && x1 > t[0] && z0 < t[3] && z1 > t[2] && Math.abs(y - t[4]) < FROST_LOOK.TOP_GAP) {
+              y = t[4] + FROST_LOOK.TOP_GAP;
+              moved = true;
+            }
+          }
+        }
+        tops.push([x0, x1, z0, z1, y]);
+        return y;
+      };
       // a bank: lumps of snow along it, each its own height (a random walk), stepped in plates narrower and cleaner
       // up (the dirt at its foot, grit here and there on top); centre (x, z), len along the bank, dep across it,
       // along x (or along z: alongZ)
@@ -1833,8 +1854,10 @@ export class Reymonta1998 {
             const a = u + l / 2 + (rand() - 0.5) * 0.12;
             const o = off * (i / layers) + (rand() - 0.5) * 0.1;
             const c = snow(rand() < 0.12 ? 2 + rand() : 1.9 - (i / layers) * 1.9 + (rand() - 0.5) * 0.6);
-            if (alongZ) b.box(x + o, z + a, d, ll, GY - 0.03 + i * lh, lh + 0.012, c, { top: 'stud' });
-            else b.box(x + a, z + o, ll, d, GY - 0.03 + i * lh, lh + 0.012, c, { top: 'stud' });
+            const [bx, bz, bw, bd] = alongZ ? [x + o, z + a, d, ll] : [x + a, z + o, ll, d];
+            const y0 = GY - 0.03 + i * lh;
+            const y1 = clearTop(bx - bw / 2, bx + bw / 2, bz - bd / 2, bz + bd / 2, y0 + lh + 0.012);
+            b.box(bx, bz, bw, bd, y0, y1 - y0, c, { top: 'stud' });
           }
           u += l * 0.82;
         }
@@ -1878,7 +1901,11 @@ export class Reymonta1998 {
       for (const p of this._banks || []) {
         if (p.box) {
           const [x, z, w, d, y0, h, , opts] = p.box;
-          b.box(x, z, w + 0.05, d + 0.05, y0, h + 0.035, bankSnow(), { ...opts, top: 'stud' });
+          const sw = w + 0.05;
+          const sd = d + 0.05;
+          // (a turned step is left as it is: its neighbours are stepped well apart)
+          const y1 = opts?.rot ? y0 + h + 0.035 : clearTop(x - sw / 2, x + sw / 2, z - sd / 2, z + sd / 2, y0 + h + 0.035);
+          b.box(x, z, sw, sd, y0, y1 - y0, bankSnow(), { ...opts, top: 'stud' });
         } else {
           const [sx, r0, r1, y0, y1] = p.arc;
           arcBand(sx, r0, r1 + (p.outer ? 0.025 : 0), y0, y1 + 0.035, bankSnow, (i, mid) => (p.pick(i, mid) ? b : null), { inner: false, outer: p.outer });
