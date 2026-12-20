@@ -190,7 +190,6 @@ export default {
   'Każda drużyna potrzebuje czterech zawodników.': 'Each team needs four players.',
   'Rozwałka: 4 na 4, bramkarz i trzech w polu. Kliknij zawodnika w składzie, żeby go zdjąć.': 'Mayhem: 4 v 4, a keeper and three outfield players. Click a player in the squad to remove them.',
   'Rozpocznij rozwałkę': 'Start the mayhem',
-  'Nowość': 'New',
   '{name} gra już u {team}. Kliknij go w składzie, żeby go zdjąć.': '{name} already plays for {team}. Click him in the squad to remove him.',
   'Wisła ma komplet. Zdejmij kogoś ze składu.': 'Wisła are full. Remove someone from the squad.',
   '{team} komplet. Zdejmij kogoś ze składu albo przełącz drużynę.': '{team} full. Remove someone from the squad or switch team.',

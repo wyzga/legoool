@@ -115,7 +115,6 @@ const MENU_ITEMS = [
     label: t('ROZWAŁKA'),
     kicker: t('Mecz bez zasad'),
     sub: t('4 na 4 w szklanej klatce · bez sędziego i autów · zamurowane bramki, skrzynki z mocami, smoczyca i pioruny'),
-    badge: t('Nowość'),
     icon: 'ball',
     disabled: false,
   },
@@ -190,7 +189,7 @@ const TILE_ICONS = {
     `<path ${K} d="M19 45V37a5 5 0 0 1 10 0v8ZM24 19.5L25.37 23.2L29.32 23.37L26.23 25.83L27.29 29.63L24 27.45L20.71 29.63L21.77 25.83L18.68 23.37L22.63 23.2Z"/><path ${KS} d="M13 18h22"/>`
   ),
   // ROZWAŁKA, the one two-colour pictogram: a bolt of lightning smashing a brick wall, bricks flying off
-  // (the wall in the chip's colour, the bolt electric yellow; startScreen.css .sm-tile[data-menu-id='mayhem'])
+  // (the wall in the chip's colour, the bolt electric yellow; startScreen.css .sm-mh-bolt)
   mayhem: `<svg class="sm-tile-svg sm-mh-ico" viewBox="0 0 48 48" aria-hidden="true"><g fill="currentColor"><path d="M1 38h14v9H1ZM17 38h14v9H17ZM33 38h14v9H33ZM1 27h8v9H1ZM11 27h7v9h-7ZM32 27h5v9h-5ZM39 27h8v9h-8Z"/><path d="M4 13.5l7-2.2 1.9 6-7 2.2Z"/><path d="M38 12.6l7.2 1.4-1.3 6.6-7.2-1.4Z"/></g><path class="sm-mh-bolt" d="M28 1L13.5 23H22l-5.5 19L36 15.5h-9.5L33.5 1Z"/></svg>`,
   // a training cone with a ball beside it
   training: tileSvg(
@@ -1113,7 +1112,7 @@ export class StartScreen {
           ${item.disabled ? 'disabled aria-disabled="true"' : ''}
         >
           <span class="sm-tile-label">${escapeHtml(item.label)}</span>
-          ${badge ? `<span class="sm-tile-badge${(item.id === 'achievements' && cardProgress.packCount) || item.id === 'mayhem' ? ' is-new' : ''}">${escapeHtml(badge)}</span>` : ''}
+          ${badge ? `<span class="sm-tile-badge${(item.id === 'achievements' && cardProgress.packCount) ? ' is-new' : ''}">${escapeHtml(badge)}</span>` : ''}
           <span class="sm-tile-ico" aria-hidden="true">${TILE_ICONS[item.id] || icon(item.icon)}</span>
         </button>`;
     }).join('');
