@@ -634,14 +634,61 @@ body.is-touch #hud-layer .hud-fulltime .ms-portrait > .lm-canvas.is-clickable {
   }
 }
 
-/* Phone landscape: full-height flex card so header, scrollable body and actions are always 100% visible */
+/* Phone landscape: the whole card scrolls (the actions stay pinned at the bottom). It used to keep the score and
+   the scorers fixed and scroll only the stats under them, so after a match with many goals (7:5, a scorer per line)
+   the stats were left a strip a line or two high. The scorers and SKRÓT MECZU are compact here too. */
 @media (max-height: 540px) and (min-width: 520px) and (orientation: landscape) {
   .ft-card.has-summary {
     display: flex;
     flex-direction: column;
     max-height: calc(100dvh - 12px);
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 8px 14px 0;
+  }
+
+  .ft-card.has-summary > * {
+    flex: none;
+  }
+
+  /* scorers: one wrapped line per side ("GOŁĄBEK 26′ 52′ · SOBALA 32′"), not a line per scorer */
+  .ft-card.has-summary .ft-scorers-col {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 3px 12px;
+  }
+
+  .ft-card.has-summary .ft-scorers-blue {
+    justify-content: flex-end;
+  }
+
+  .ft-card.has-summary .ft-clip {
+    height: 18px;
+    gap: 3px;
+    padding: 0 4px;
+    font-size: 11px;
+  }
+
+  .ft-card.has-summary .ft-clip svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  .ft-card.has-summary .ft-reel {
+    margin-top: 6px;
+  }
+
+  .ft-card.has-summary .ft-reel .ft-reel-btn {
+    height: 30px; /* (over body.is-touch .modal-btn 40px) */
+    min-height: 0;
+    padding: 2px 12px;
+    font-size: 12px;
+  }
+
+  .ft-card.has-summary .ft-reel-sub {
+    font-size: 10.5px;
   }
 
   .ft-card.has-summary .ft-headline {
@@ -678,7 +725,8 @@ body.is-touch #hud-layer .hud-fulltime .ms-portrait > .lm-canvas.is-clickable {
   }
 
   .ft-card.has-summary .ft-actions {
-    position: static;
+    position: sticky;
+    bottom: 0;
     flex: none;
     margin: 6px -14px 0;
     padding: 5px 14px max(5px, env(safe-area-inset-bottom));
@@ -692,9 +740,6 @@ body.is-touch #hud-layer .hud-fulltime .ms-portrait > .lm-canvas.is-clickable {
   }
 
   .ms-body {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
     grid-template-columns: 142px minmax(0, 1fr);
     gap: 10px;
     margin-top: 6px;
