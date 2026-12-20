@@ -568,7 +568,7 @@ export class MatchHud {
     // Wiślacki mecz: straight out to the main menu (training, Twierdza and online have their own way out)
     this._els['pause-to-menu']?.classList.toggle('hidden', Boolean(this._training || this._comeback || this._fortress || this._online));
     // TRENING has no replays and no closing tension: their switches would do nothing there
-    this._els['pause-actions']?.querySelectorAll('.replay-toggle').forEach((b) => b.classList.toggle('hidden', Boolean(this._training)));
+    this._els['pause-actions']?.querySelectorAll('.replay-toggle:not([data-action="toggle-ultra2"])').forEach((b) => b.classList.toggle('hidden', Boolean(this._training)));
     set(
       'pause-to-draft-label',
       this._training
@@ -1016,6 +1016,7 @@ export class MatchHud {
       btn.classList.toggle('is-off', !on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       stateEl.textContent = on ? t('wł.') : t('wył.');
+      if (action === 'toggle-ultra2' && on) stateEl.textContent += ' · F8 4K';
     };
   }
 

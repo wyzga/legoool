@@ -1,8 +1,10 @@
 // node scripts/test_ultra.mjs
 import assert from 'node:assert/strict';
-import { initPerfTier, supportsUltra } from '../src/scene/perfTier.js';
+import { initPerfTier, supportsUltra, supportsUltra2 } from '../src/scene/perfTier.js';
 import { PostFX } from '../src/scene/postfx.js';
 import { PitchReflection } from '../src/scene/pitchReflection.js';
+import { UltraMatch } from '../src/scene/ultra2.js';
+import { Color, Group, PointLight, Scene, Vector2, Vector4 } from 'three';
 
 const gpu = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11, D3D11)';
 for (const name of [gpu, 'AMD Radeon RX 6700 XT', 'AMD Radeon RX 9070 XT', 'Intel(R) Arc(TM) A770', 'Apple M3 Max']) {
@@ -60,4 +62,101 @@ for (const [q, dry, wet] of [
   assert.equal(mirror.texture.generateMipmaps, q === 'ultra');
 }
 mirror.dispose();
+
+// Ultra 2.0 is a manual choice tied to the adapter actually drawing the match.
+const profile = (name, query = '') => {
+  globalThis.window = { location: { search: query } };
+  const gl = { getParameter: () => name, getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 123 }) };
+  initPerfTier(gl);
+  return new PostFX({ ...renderer, getContext: () => gl });
+};
+assert.equal(supportsUltra2('NVIDIA RTX A4000'), true);
+assert.equal(supportsUltra2('NVIDIA Quadro RTX 6000'), true);
+memory.clear();
+const rtx = profile(gpu);
+assert.equal(rtx.ultra2, false);
+assert.equal(rtx.canUltra2, true);
+let changes = 0;
+rtx.onQualityChange = () => changes++;
+assert.equal(rtx.setUltra2(true), true);
+assert.equal(rtx.autoQuality, false);
+assert.equal(rtx.quality, 'ultra');
+assert.equal(rtx.getStatus().quality, 'ultra2');
+assert.equal(changes, 1);
+const stored = profile(gpu);
+assert.equal(stored.ultra2, true);
+stored.dispose();
+for (const name of ['', 'WebKit WebGL', 'NVIDIA GeForce GTX 1080 Ti', 'Apple M3 Max',
+  'AMD Radeon RX 7900 XT', 'Intel Arc A770', 'RTX', 'SwiftShader NVIDIA RTX 4050']) {
+  assert.equal(supportsUltra2(name), false, name);
+  for (const query of ['', '?postfx=ultra2&perf=high']) {
+    const other = profile(name, query);
+    assert.equal(other.canUltra2, false, name);
+    assert.equal(other.ultra2, false, name);
+    assert.equal(other.setUltra2(true), false, name);
+    other.setQuality('ultra2');
+    assert.equal(other.ultra2, false, name);
+    other.dispose();
+  }
+}
+for (const query of ['?postfx=ultra', '?postfx=auto', '?perf=low', '?postfx=off']) {
+  const regular = profile(gpu, query);
+  assert.equal(regular.ultra2, false);
+  regular.dispose();
+}
+initPerfTier({ getParameter: () => gpu });
+assert.equal(rtx.setUltra2(false), false);
+assert.equal(changes, 2);
+assert.equal(rtx.autoQuality, true);
+rtx.dispose();
+const reset = profile(gpu);
+assert.equal(reset.ultra2, false);
+reset.dispose();
+
+// Match effects only touch the visual scene. Include a switch to an old ground and teardown mid-impact.
+const waves = Array.from({ length: 8 }, () => new Vector4());
+const goal = { side: 1, group: new Group() };
+const accent = new PointLight(0xffbb33, 38);
+const scene = new Scene();
+const world = {
+  scene, playerById: new Map(), ballVisual: {}, dayLight: { lampK: 1 },
+  postfx: { ultraLook: new Vector4(), pulse() {} },
+  stadium: {
+    venue: 'stadium', crowd: {}, goals: [goal], accentLights: [null, null, accent],
+    pitchUniforms: { uBpFilter: { value: 0 }, uBpMud: { value: 0 } },
+  },
+  stadiumProbe: { uniforms: { uAbsLight: { value: new Vector2() }, uBoardColor: { value: new Color() } } },
+  weather: { rainfall: 1, pitchU: { uWxWaves: { value: waves }, uWxWet: { value: 1 } } },
+  pyro: {
+    flares: { s: 1, list: [{ x: -18, y: 1, z: 23 }], t: 1 },
+    smokeMat: { uniforms: { uFlareLight: { value: new Vector4() } } },
+  },
+};
+const match = new UltraMatch(world);
+const state = {
+  players: [{ id: 'red_1', pos: { x: 2, z: 0 } }],
+  ball: { pos: { x: 3, y: 0.44, z: 1 }, vel: { x: 10, z: 0 } },
+};
+match.update(state, 0.016);
+assert.equal(match.shadows.count, 4);
+assert.equal(match.modern.visible, true);
+assert.ok(waves[0].w > 0);
+assert.equal(match.lightFlare(), true);
+assert.ok(accent.intensity > 38);
+match.restoreLight();
+assert.equal(accent.intensity, 38);
+assert.equal(accent.position.length(), 0);
+world.stadium.venue = 'park1932';
+match.woodwork({ x: 30, z: 3 });
+match.update(state, 0.016);
+assert.equal(match.modern.visible, false);
+assert.equal(match.shadows.count, 0);
+assert.equal(match.lightFlare(), false);
+assert.ok(goal.group.position.length() > 0);
+match.dispose();
+assert.equal(goal.group.position.length(), 0);
+assert.equal(scene.children.length, 0);
+assert.equal(world.ballVisual.ultra2, false);
+assert.equal(world.postfx.ultraLook.x, 0);
+assert.ok(waves.every(v => v.w === 0));
 console.log('Ultra graphics checks passed');

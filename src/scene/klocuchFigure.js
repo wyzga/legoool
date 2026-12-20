@@ -1769,6 +1769,13 @@ if (uKfWet > 0.001 || uKfSnow > 0.001) {
     uv *= 13.0;
     // far away a drop is a pixel or two: fade them out instead of a speckled face
     float kfNear = 1.0 - smoothstep(0.12, 0.3, length(fwidth(uv)));
+    #ifdef HWG_ABS
+    // Droplets slide down the face in independent channels even when the head turns.
+    if (uAbsLight.x > 0.5 && kfSide > 0.5) {
+      float lane = kfHash2(vec2(floor(uv.x), 9.0));
+      uv.y += (0.16 + lane * lane * 1.3) * uKfTime;
+    }
+    #endif
     vec2 id = floor(uv);
     vec2 f = fract(uv) - 0.5;
     float h1 = kfHash2(id);
@@ -1886,6 +1893,10 @@ function patchKlocuchWeather(sh, renderer) {
   patchStadiumReflection(sh, renderer);
   const dirt = richFxTier();
   Object.assign(sh.uniforms, KLOCUCH_WEATHER);
+  if (sh.uniforms.uAbsLight) {
+    sh.fragmentShader = '#define HWG_ABS\nuniform vec2 uAbsLight;\nuniform vec3 uBoardColor;\n' +
+      sh.fragmentShader.replace('#include <emissivemap_fragment>', KF_ABS + '\n#include <emissivemap_fragment>');
+  }
   if (dirt) Object.assign(sh.uniforms, this?.userData?.kitDirt || KLOCUCH_DIRT_NONE);
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>\n${KF_WX_VERT}`)
@@ -1894,6 +1905,45 @@ function patchKlocuchWeather(sh, renderer) {
     .replace('#include <common>', `#include <common>\n${KF_WX_FRAG_PARS}${dirt ? `\n${KF_DIRT_FRAG_PARS}` : ''}`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${dirt ? `${KF_DIRT_FRAG}\n` : ''}${KF_WX_FRAG}`);
 }
+
+// kRough preserves the mould finish of each part even in batched figures.
+const KF_ABS = /* glsl */ `
+if (uAbsLight.x > 0.5) {
+  float finish = roughnessFactor;
+  float hair = 1.0 - smoothstep(0.001, 0.008, abs(finish - 0.20));
+  float skin = 1.0 - smoothstep(0.001, 0.008, abs(finish - 0.14));
+  float boot = 1.0 - smoothstep(0.001, 0.008, min(abs(finish - 0.12), abs(finish - 0.22)));
+  roughnessFactor = clamp(finish + 0.035 + skin * 0.045 + hair * 0.07 - boot * 0.06, 0.08, 0.68);
+  vec3 a = abs(vKfN);
+  vec2 uv = a.y > max(a.x, a.z) ? vKfP.xz : (a.x > a.z ? vKfP.zy : vKfP.xy);
+  float nearK = 1.0 - smoothstep(0.003, 0.021, length(fwidth(uv)));
+  if (nearK > 0.0) {
+    float scratch = kfNoise(vec3(uv.x * 17.0, (uv.y + uv.x * 0.27) * 184.0, 3.1));
+    roughnessFactor += nearK * 0.13 * smoothstep(0.72, 0.94, scratch);
+    #ifdef USE_MAP
+    diffuseColor.rgb *= 1.0 - 0.065 * nearK * smoothstep(0.58, 0.9, kfNoise(vKfP * 110.0));
+    #endif
+  }
+  vec3 nw = inverseTransformDirection(normal, viewMatrix);
+  vec3 world = cameraPosition - transpose(mat3(viewMatrix)) * vViewPosition;
+  float edge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+  float underside = smoothstep(0.0, 0.85, -nw.y);
+  diffuseColor.rgb *= 1.0 - 0.14 * underside;
+  #ifdef USE_SKINNING
+  // Contact shade in the moulded seams, in the skinned figure's rest coordinates.
+  float joint = min(abs(vKfP.y - 0.37), abs(vKfP.y - 0.64));
+  float seam = min(joint, abs(vKfP.y - 1.42));
+  float innerArm = abs(abs(vKfP.x) - 0.41);
+  if (vKfP.y > 0.78 && vKfP.y < 1.39) seam = min(seam, innerArm);
+  diffuseColor.rgb *= 1.0 - 0.18 * nearK * (1.0 - smoothstep(0.002, 0.043, seam));
+  #endif
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(0.055, 0.18, 0.064) * (0.18 + underside);
+  vec2 dist = vec2(33.0, 21.0) - abs(world.xz);
+  vec2 side = smoothstep(vec2(0.0), vec2(0.95), nw.xz * sign(world.xz));
+  float spill = dot(side, 1.0 - smoothstep(vec2(1.0), vec2(7.5), dist));
+  totalEmissiveRadiance += uBoardColor * (0.075 + 0.28 * edge) * spill;
+  totalEmissiveRadiance += vec3(0.8, 0.91, 1.0) * (0.075 * edge * uAbsLight.y);
+}`;
 
 // ---------------------------------------------------------------- plastic shine
 // What the minifigs' glossy plastic reflects: a night stadium (dark sky, a ring of bright floodlight

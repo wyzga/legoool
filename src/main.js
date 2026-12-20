@@ -2384,7 +2384,14 @@ async function bootstrap() {
     draftScreen.fortressBadge = fortressBadge();
     if (draftScreen.fortressBadge) draftScreen.render();
 
+    let syncUltra;
+    const toggleUltra = () => {
+      const on = world.postfx.setUltra2(!world.postfx.ultra2);
+      syncUltra?.(on);
+      return on;
+    };
     startScreen = new StartScreen(document.getElementById('ui-root') || document.body, {
+      ultra2: world.postfx.canUltra2 ? { enabled: () => world.postfx.ultra2, toggle: toggleUltra } : null,
       onFriendly: openFriendlyDraft,
       onFortress: () => showFortress('hub'),
       onTraining: () => startTraining(),
@@ -2540,6 +2547,22 @@ async function bootstrap() {
       onToggle: () => syncTensionToggle(closingTension.setEnabled(!closingTension.enabled)),
     });
     syncTensionToggle(closingTension.enabled);
+    const onPhotoKey = (event) => {
+      if (event.code !== 'F8' || event.repeat || !world?.postfx.ultra2) return;
+      if (!['match', 'online_match', 'training', 'comeback'].includes(appMode)) return;
+      event.preventDefault();
+      world.saveUltraPhoto();
+    };
+    if (world.postfx.canUltra2) {
+      syncUltra = matchHud.addPauseToggle({
+        action: 'toggle-ultra2',
+        iconName: 'camera',
+        label: 'Ultra 2.0 · RTX',
+        onToggle: toggleUltra,
+      });
+      syncUltra(world.postfx.ultra2);
+      window.addEventListener('keydown', onPhotoKey);
+    }
 
     // Phone / tablet: floating joystick + action buttons feeding the same InputController
     touchControls = new TouchControls({
@@ -3939,6 +3962,7 @@ async function bootstrap() {
       if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onMuteKey);
+      window.removeEventListener('keydown', onPhotoKey);
       fortressFinale?.dispose();
       engine?.dispose?.();
       menuMusic?.dispose?.();

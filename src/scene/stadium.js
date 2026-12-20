@@ -1006,6 +1006,11 @@ ${shader.fragmentShader}`
           const ring = r < front ? ringA * Math.sin(r * 4.2 - t * 21) * Math.exp(-0.32 * r) : 0;
           const sway = swayA * Math.sin(elapsed * 7.5 + rx * 0.9 + ry * 0.6);
           d = (pocket + ring) * sign + sway;
+          if (this.ultra2 && t < 2.4) {
+            // Tension wave returning from the nearest tie along each axis.
+            const echo = t - (r + 2 * Math.min(u / invW, v / invH)) / 9.5;
+            if (echo > 0) d -= sign * ringA * 1.4 * Math.sin(echo * 25) * Math.exp(-3.8 * echo);
+          }
         }
         for (let k = 0; k < nDents; k++) {
           const h = dents[k];

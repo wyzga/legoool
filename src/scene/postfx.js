@@ -21,14 +21,16 @@
 //   postfx.setFocus(Vector3 | Object3D | {x,y,z} | distance | null, strength = 1)  DOF focus
 //   postfx.pulse('goal' | 'hit' | 'flash' | 'cut', strength = 1)
 //   postfx.setGrade({ saturation, tint: [r, g, b] } | null, { rate })  colour grade (super shot)
-//   postfx.setQuality('auto' | 'ultra' | 'high' | 'medium' | 'low' | 'lite' | 'off')
+//   postfx.setQuality('auto' | 'ultra2' | 'ultra' | 'high' | 'medium' | 'low' | 'lite' | 'off')
 //   postfx.getStatus()
 // Without any calls it reads the camera controller every frame: intro cinematic pose
 // (cameraController.cinematic, optional .shot), goal-celebration shot provider, goal focus,
 // camera-mode switches and the draft orbit, and derives cinematic amount, focus and DOF.
 // Motion blur always follows the real camera velocity (reprojected through depth).
 import * as THREE from 'three';
-import { LOW_END, SOFTWARE_GPU, ULTRA_GPU } from './perfTier.js';
+import { LOW_END, SOFTWARE_GPU, ULTRA_GPU, readWebGLRenderer, supportsUltra2 } from './perfTier.js';
+
+const ULTRA2_KEY = 'hwg.ultra2';
 
 const defaultQuality = () => SOFTWARE_GPU ? 'off' : LOW_END ? 'low' : ULTRA_GPU ? 'ultra' : 'high';
 
@@ -576,6 +578,7 @@ uniform float uSat;
 uniform vec3 uTint;
 uniform float uTime;
 uniform float uAces;
+uniform vec4 uUltraLook; // enabled, daylight, rainfall, replay
 varying vec2 vUv;
 
 
@@ -686,6 +689,31 @@ void main() {
     vec3 vl = texture2D(tVeil, vUv).rgb * uVeil;
     col += vl / (1.0 + max(vl.r, max(vl.g, vl.b)) / uVeilMax);
   }
+  if (uUltraLook.x > 0.5) {
+    // Droplets near the rim of the replay lens, refracting the sharp HDR picture.
+    if (uUltraLook.w * uUltraLook.z > 0.01 && r2 > 0.075) {
+      vec2 grid = vec2(23.0, 13.0);
+      vec2 uv = vUv * grid;
+      float lane = hash12(vec2(floor(uv.x), 5.1));
+      uv.y += uTime * (0.13 + 0.54 * lane);
+      float seed = hash12(floor(uv));
+      vec2 d = fract(uv) - vec2(0.24 + 0.52 * hash12(floor(uv) + 2.7), 0.27 + 0.46 * hash12(floor(uv) + 7.3));
+      d.y *= 0.78;
+      float radius = 0.065 + 0.12 * seed;
+      float mask = (1.0 - smoothstep(radius - 0.02, radius, length(d)))
+        * smoothstep(0.08, 0.22, r2) * step(0.73, seed) * uUltraLook.z;
+      if (mask > 0.0) {
+        vec3 lens = safe3(texture2D(tBase, vUv - 1.65 * d / grid).rgb);
+        float spec = length(d / radius - vec2(-0.3, 0.45));
+        col = mix(col, lens * 0.83 + vec3(1.2) * exp(-32.0 * spec * spec), mask * 0.82);
+      }
+    }
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 shade = mix(vec3(0.91, 0.99, 1.10), vec3(0.99, 1.01, 1.04), uUltraLook.y);
+    vec3 sun = mix(vec3(1.04, 1.01, 1.0), vec3(1.08, 1.025, 0.95), uUltraLook.y);
+    col *= mix(shade, sun, smoothstep(0.04, 0.65, luma));
+    col = mix(col, (col * vec3(0.93, 1.0, 1.06) + luma * 0.035) * 0.975, uUltraLook.z);
+  }
   col = col * uExposure + uLift;
   if (uSat != 1.0 || uTint != vec3(1.0)) {
     float gl = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -770,13 +798,21 @@ export class PostFX {
       renderer.capabilities?.isWebGL2 && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'))
     );
 
+    this.canUltra2 = this.supported && !LOW_END && supportsUltra2(readWebGLRenderer(renderer.getContext?.()));
+    this.ultraLook = new THREE.Vector4(0, 0, 0, 0);
     let q = quality;
     try {
+      if (q === 'auto' && this.canUltra2 && localStorage.getItem(ULTRA2_KEY) === '1') q = 'ultra2';
+    } catch { /* private browsing */ }
+    try {
       const p = new URLSearchParams(window.location.search).get('postfx');
-      if (p && (p === 'auto' || QUALITY_ORDER.includes(p))) q = p;
+      if (p && (p === 'auto' || p === 'ultra2' || QUALITY_ORDER.includes(p))) q = p;
     } catch {
       /* no location */
     }
+    // Ultra 2.0 reuses Ultra targets. It is never a step in the automatic ladder.
+    this.ultra2 = q === 'ultra2' && this.canUltra2;
+    if (q === 'ultra2') q = this.ultra2 ? 'ultra' : 'auto';
     this.autoQuality = q === 'auto';
     this.quality = q === 'auto' ? defaultQuality() : q;
     this.offStage = 0; // automatic scene steps after 'off' (see _watchPerfOff)
@@ -979,6 +1015,7 @@ export class PostFX {
         uTint: { value: new THREE.Vector3(1, 1, 1) },
         uTime: { value: 0 },
         uAces: { value: 1 },
+        uUltraLook: { value: this.ultraLook },
         toneMappingExposure: { value: 1 },
       }),
     };
@@ -1181,7 +1218,19 @@ export class PostFX {
     this.enabled = Boolean(on);
   }
 
+  setUltra2(on) {
+    if (!this.canUltra2) return false;
+    if (on && !this.ultra2) this._previousProfile = this.autoQuality ? 'auto' : this.quality;
+    this.setQuality(on ? 'ultra2' : this._previousProfile || 'auto');
+    try { localStorage.setItem(ULTRA2_KEY, this.ultra2 ? '1' : '0'); } catch { /* optional */ }
+    return this.ultra2;
+  }
+
   setQuality(q) {
+    if (q !== 'auto' && q !== 'ultra2' && !QUALITY_ORDER.includes(q)) return this.quality;
+    const wasUltra2 = this.ultra2;
+    this.ultra2 = q === 'ultra2' && this.canUltra2;
+    if (q === 'ultra2') q = this.ultra2 ? 'ultra' : 'auto';
     const prev = this.quality;
     if (q === 'auto') {
       this.autoQuality = true;
@@ -1193,7 +1242,7 @@ export class PostFX {
     }
     if (!this.supported) this.quality = 'off';
     this._perf.warm = 2;
-    if (this.quality !== prev) {
+    if (this.quality !== prev || this.ultra2 !== wasUltra2) {
       this.onQualityChange?.(this.quality, prev, { auto: false });
     }
     return this.quality;
@@ -1219,7 +1268,8 @@ export class PostFX {
     return {
       supported: this.supported,
       enabled: this.enabled,
-      quality: this.quality,
+      quality: this.ultra2 ? 'ultra2' : this.quality,
+      ultra2: this.ultra2,
       autoQuality: this.autoQuality,
       frameCap: this.frameCap,
       context: this._lastCtx,

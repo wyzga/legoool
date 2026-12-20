@@ -866,7 +866,20 @@ export class BallVisual {
       const squashU = this._squashT > 0 ? this._squashT / 0.13 : 0;
       const squashK = squashU > 0 ? squashU * squashU * (this._squashAmp || 0) : 0;
 
-      if (squashK > 0.008 && by <= r + 0.42) {
+      const shot = Boolean(ballState.shotInFlight);
+      if (jumped || totalSpeed <= 1) this._compression = 0;
+      if (this.ultra2 && shot && !this._wasShot && !jumped && this.hasPrev && totalSpeed > 16) {
+        this._compression = 0.105;
+      }
+      if (this.ultra2 && this._compression > 0 && !jumped && totalSpeed > 1) {
+        const k = this._compression / 0.105;
+        const length = this._stretch * (1 - 0.24 * k * k);
+        this._dir.set(vx, vy, vz).multiplyScalar(1 / totalSpeed);
+        this.ballPivot.quaternion.setFromUnitVectors(FWD, this._dir);
+        this.ballPivot.scale.set(1 / Math.sqrt(length), 1 / Math.sqrt(length), length);
+        this.ballSpin.quaternion.copy(this.ballPivot.quaternion).invert().multiply(this._spin);
+        this._compression -= step;
+      } else if (squashK > 0.008 && by <= r + 0.42) {
         const sy = Math.max(0.76, 1 - squashK);
         const sxz = 1 / Math.sqrt(sy);
         this.ballPivot.quaternion.identity();
@@ -888,7 +901,6 @@ export class BallVisual {
 
       // A shot has just been struck (engine ball.shotInFlight goes up; also true for online snapshots and
       // replays): flash where the boot met the ball
-      const shot = Boolean(ballState.shotInFlight);
       if (shot && !this._wasShot && !cinematic && !jumped && this.hasPrev && totalSpeed >= F.FLASH_MIN_SPEED) {
         const tintHex = ballState.lastTouchTeam === 'blue' ? 0x8fd4ff : 0xffb08a;
         // just behind the ball, which hangs there for the frames of the engine's hit-stop

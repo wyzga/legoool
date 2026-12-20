@@ -36,6 +36,8 @@ export function patchStadiumReflection(shader, renderer) {
 export class StadiumProbe {
   constructor(renderer) {
     this.uniforms = { uStadium: { value: null }, uStadiumGain: { value: 0 }, uRimPower: { value: 0 } };
+    this.uniforms.uAbsLight = { value: new THREE.Vector2() };
+    this.uniforms.uBoardColor = { value: new THREE.Color(0) };
     probes.set(renderer, this.uniforms);
   }
 

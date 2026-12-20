@@ -1538,11 +1538,13 @@ export class StadiumCrowd {
   prepareRender(camera, viewHeightPx = 1080) {
     if (this.flatFans && camera) this.flatFans.setCamera(camera, this.mainGroup);
     if (this.throttle && this._reuseLastFrame(camera)) return;
+    this.phones?.begin();
     for (const bucket of this.buckets) {
       if (!bucket.group.visible) continue;
       this._classifyFans(bucket, camera, viewHeightPx);
       this._updateBucketTransforms(bucket, this.elapsed);
     }
+    this.phones?.end();
   }
 
   /**
@@ -1712,7 +1714,17 @@ export class StadiumCrowd {
         }
       }
 
-      if (isExcited) {
+      if (this.closeCall && !isGoal && !s.hasRaisedScarf && !s.flagHolder) {
+        const delay = 0.012 * Math.abs(this.closeCall.x - s.x) + 0.042 * s.phase;
+        const age = this.closeCall.age - delay;
+        if (age > 0 && age < 1.3) {
+          const k = Math.min(1, age * 6, (1.3 - age) * 2);
+          const up = Math.sin(17 * s.phase) > -0.3;
+          leanX += (up ? -0.21 : 0.34) * k;
+          dy += (up ? 0.19 : -0.08) * k;
+          if (up) armRotX = THREE.MathUtils.lerp(armRotX, -2.94, k);
+        }
+      } else if (isExcited) {
         const bounce = Math.abs(Math.sin(t * 8.5 + s.phase));
         dy += bounce * 0.24 * excFade;
         armRotX = THREE.MathUtils.lerp(armRotX, -2.15 - bounce * 0.35, excFade);
@@ -1736,6 +1748,11 @@ export class StadiumCrowd {
         swayZ *= 1 - gW;
       }
 
+      if (this.phones && vis[i] && !s.hasRaisedScarf && !s.flagHolder && aw === 0 && !gW &&
+          !isWave && !this.closeCall && i % 17 === 3 && (isGoal || Math.sin(t * 0.6 + s.phase) > -0.24)) {
+        armRotX = -2.52 + Math.sin(t * 1.8 + s.phase) * 0.09;
+        this.phones.hold(s, dy, armRotX);
+      }
       fanDy[i] = dy;
       fanArmRotX[i] = armRotX;
       fanLeanX[i] = leanX;

@@ -1355,6 +1355,7 @@ export class GoalReplay {
       this._fkSnap = snap;
     }
     this._updateCamera(frameDt);
+    if (this.world?.postfx?.ultra2 && !this.hy && !this.fk) this._rackFocus(snap);
     this._updateRadar(frameDt);
     if (this.engine?.paused) this.timeScale = 0;
     if (this.hy) this._updateHyperView(snap, frameDt);
@@ -1383,6 +1384,8 @@ export class GoalReplay {
 
     const shotStart = rec.lastShotStart(tg);
     const tShot = shotStart >= 0 ? shotStart : tg - 0.75;
+    this._focusStrike = tShot;
+    this._focusScorer = goal.who?.isOwnGoal ? null : goal.who;
     this.shotPos = rec.ballAt(Math.max(t0, tShot), new THREE.Vector3());
 
     // like a TV replay: the move from the stand first (when enough of it was recorded), then the finish
@@ -1756,6 +1759,30 @@ export class GoalReplay {
       this.hud.setRadar(null);
       this.ribbon?.clear();
     }
+  }
+
+  /** Follow the scorer, release to the ball at impact, then briefly pick up the keeper. */
+  _rackFocus(snap) {
+    const phase = (this.head - this._focusStrike) / Math.max(0.2, this.tg - this._focusStrike);
+    const keeper = phase > 0.5;
+    const k = keeper
+      ? THREE.MathUtils.smoothstep(phase, 0.54, 0.86) * (1 - THREE.MathUtils.smoothstep(phase, 0.9, 1.12))
+      : THREE.MathUtils.smoothstep(this.head - this._focusStrike, -0.65, -0.25)
+        * (1 - THREE.MathUtils.smoothstep(phase, -0.05, 0.23));
+    if (!k) return;
+    let subject, nearest = keeper ? 8 : 3.5;
+    const target = keeper ? this.goalPos : this.shotPos;
+    for (const p of snap.players) {
+      if (p.hidden || !p.pos || Boolean(p.isGK) !== keeper) continue;
+      if (!keeper && this._focusScorer?.player?.idx != null && p.team === this._focusScorer.team &&
+          this.world.playerById?.get(p.id)?.playerData?.idx === this._focusScorer.player.idx) {
+        subject = p.pos;
+        break;
+      }
+      const d = Math.hypot(p.pos.x - target.x, p.pos.z - target.z);
+      if (d < nearest) { subject = p.pos; nearest = d; }
+    }
+    if (subject) this._focus.lerp(this._v2.set(subject.x, 1.32, subject.z), 0.86 * k);
   }
 
   /** Every replay frame: the ribbon grows with the ball; the strip shows on the slow-motion angle from the strike. */

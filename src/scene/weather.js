@@ -341,6 +341,7 @@ uniform sampler2D uWxRefl;
 uniform mat4 uWxReflMat;
 uniform float uWxReflK;
 uniform float uWxUltra;
+uniform vec4 uWxWaves[8]; // contact xz, radius, remaining energy
 uniform float uWxLampPower;
 float wxSnowMask = 0.0;
 float wxPudG = 0.0;
@@ -457,6 +458,21 @@ if (uWxReflK > 0.0) {
   #endif
   vec4 wxRc = uWxReflMat * vec4(vWxPos.x + wxOff.x, 0.0, vWxPos.y + wxOff.y, 1.0);
   vec2 wxUv = wxRc.xy / wxRc.w;
+  if (uWxUltra > 1.5 && uWxWet > 0.2 && wxPudG > 0.04) {
+    vec2 ripple = vec2(0.0);
+    for (int i = 0; i < 8; ++i) {
+      vec4 wave = uWxWaves[i];
+      vec2 delta = vWxPos - wave.xy;
+      float r2 = dot(delta, delta);
+      if (wave.w > 0.0 && r2 < 3.0) {
+        float r = sqrt(r2 + 0.0001);
+        float s = r - wave.z;
+        ripple += delta / r * sin(21.0 * s) * exp(-42.0 * s*s) * wave.w;
+      }
+    }
+    wxUv += ripple * (0.008 * wxPudG * uWxWet);
+    outgoingLight += vec3(0.14, 0.21, 0.26) * length(ripple) * wxPudG * uWxWet;
+  }
   vec4 wxR;
   if (uWxUltra > 0.0) {
     // Broaden the reflected image on the satin-finish plastic, preserving sharp local
@@ -633,6 +649,7 @@ export class WeatherFx {
       uWxReflMat: { value: new THREE.Matrix4() },
       uWxReflK: { value: 0 },
       uWxUltra: { value: 0 },
+      uWxWaves: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
       uWxLampPower: { value: 0 },
       uWxFull: { value: 0 },
       uWxFrost: { value: 0 }, // MROŹNA MURAWA: setFrozenPitch
@@ -646,6 +663,8 @@ export class WeatherFx {
     this._base = null;
     this._fogCols = null;
   }
+
+  get rainfall() { return this._rainfall; }
 
   /** The pitch now, for the marks left on it (pitchMarks.js): wetness, settled snow, snowfall (0..1 each). */
   pitchEnv() {

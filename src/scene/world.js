@@ -18,6 +18,7 @@ import { richFxOn, setRichFxRuntimeOff } from './richFx.js';
 import { ControlMarker } from './controlMarker.js';
 import { PitchReflection, PITCH_REFLECTION, tagReflected } from './pitchReflection.js';
 import { StadiumProbe } from './stadiumProbe.js';
+import { UltraMatch } from './ultra2.js';
 import { LOW_END, MAX_PIXEL_RATIO, getPerfOverride, initPerfTier } from './perfTier.js';
 import { BrickBurst } from './brickBurst.js';
 import { FootSplash } from './footSplash.js';
@@ -230,6 +231,8 @@ export class LegoNightWorld {
     // KAMERA KIBICA: the hung scoreboard shows a fan in the stands at the half-time whistle (fanCam.js)
     this.fanCam = new FanCam({ renderer: this.renderer, scene: this.scene, stadium: this.stadium, cameraController: this.cameraController });
     this.dayLight.attach();
+    // Install the renderer-local uniforms before any figure shader can be cached.
+    if (this.postfx.canUltra2) this._attachProbe();
     this._syncUltra();
     this.weather.prewarm(this.renderer, this.cameraController.camera);
     this._render(0.016);
@@ -257,6 +260,7 @@ export class LegoNightWorld {
   }
 
   _clearPlayers() {
+    this._lastUltraState = null;
     for (const pv of this.playerVisuals) {
       this.playersGroup.remove(pv.root);
       this._disposeVisual(pv);
@@ -277,6 +281,7 @@ export class LegoNightWorld {
     ]);
     this._lastGoalKey = null;
     this.ballContact.reset();
+    this.ultraMatch?.reset();
     this.pyro.reset();
     this.lightShow?.reset();
     this._vip.goalAt = -1e9;
@@ -420,6 +425,7 @@ export class LegoNightWorld {
    */
   syncState(matchState, dt = 0.016, perfDt = null) {
     if (this.disposed) return;
+    this._lastUltraState = this.draftMode || this.hideMatch ? null : matchState;
     this.postfx.perfDt = Number.isFinite(perfDt) ? perfDt : null;
     const realStep = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
     // Pause (main.js sets world.frozen): nothing in the 3D scene advances (players, ball, crowd,
@@ -502,6 +508,7 @@ export class LegoNightWorld {
           const plant = visual.plantFx;
           // rain: a running boot that lands flicks up droplets and a ring on the water (footSplash.js)
           const ff = visual.footfall;
+          if (this.ultraMatch && !matchState.paused) this.ultraMatch.boot(pState, ff);
           if (ff && this.footSplash && !matchState.paused) {
             const wet = this.weather.pitchU.uWxWet.value;
             if (wet > 0.3) {
@@ -656,6 +663,7 @@ export class LegoNightWorld {
     this._applyFollowSpot(); // (after the blackout: it takes one of the spots the blackout dims)
     this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
+    this.ultraMatch?.update(this._lastUltraState, step);
     this._render(realStep);
   }
 
@@ -709,7 +717,10 @@ export class LegoNightWorld {
     this.pitchMarks?.flush();
     this.controlMarker?.endFrame();
     this._renderPitchReflection(camera);
-    this.postfx.render(this.scene, camera, dt);
+    if (this.ultraMatch?.lightFlare()) {
+      try { this.postfx.render(this.scene, camera, dt); }
+      finally { this.ultraMatch.restoreLight(); }
+    } else this.postfx.render(this.scene, camera, dt);
   }
 
   /** The mirrored view of the pitch. Ultra keeps a soft sheen even between showers. */
@@ -860,6 +871,7 @@ export class LegoNightWorld {
   }
 
   triggerPostFx(pos) {
+    this.ultraMatch?.woodwork(pos);
     this.ballVisual.triggerPostSpark(pos);
     this.cameraController.addShake(0.3);
     this.postfx?.pulse('hit', 0.6);
@@ -873,6 +885,7 @@ export class LegoNightWorld {
    */
   triggerNearMissFx(nm, n = null) {
     if (!nm?.pos) return;
+    this.ultraMatch?.nearMiss(nm.pos);
     this.brickFx?.nearMissChips(nm.kind, nm.pos, { k: nm.k, n });
     const gx = nm.pos.x >= 0 ? 1 : -1; // the goal it was (nearly) in
     this.cameraController.jolt(gx, 0, nm.kind === 'line' ? 0.5 : 0.55 + 0.35 * nm.k);
@@ -881,6 +894,7 @@ export class LegoNightWorld {
   }
 
   triggerSaveFx(pos, team = 'red', spectacular = false) {
+    if (spectacular) this.ultraMatch?.nearMiss(pos);
     this.ballVisual.triggerSaveSpark(pos, team, spectacular);
     if (spectacular) {
       this.cameraController.addShake(0.34);
@@ -932,6 +946,7 @@ export class LegoNightWorld {
     }
     if (evt?.type === 'shot' && evt.volleyPerfect) this.triggerGoldenVolleyFx(evt);
     if (evt?.type === 'gk_land' && evt.pos && this.pitchMarks && !this.hideDecor) {
+      this.ultraMatch?.impact(evt.pos, 0, Math.sign(evt.dir || 1), true);
       this.pitchMarks.dive(evt.pos.x, evt.pos.z, Math.sign(evt.dir || 1), this.weather.snowCover > 0.03);
     }
     // ZIMOWA MURAWA (game/winterPitch.js): where the ball dug in, the snow is ploughed up down to the turf
@@ -1246,21 +1261,36 @@ export class LegoNightWorld {
     }
   }
 
-  _syncUltra() {
-    const active = this.postfx.quality === 'ultra' && !LOW_END;
-    if (active === this.ultra) return;
-    this.ultra = active;
-    if (active && !this.stadiumProbe) {
+  _attachProbe() {
+    if (!this.stadiumProbe) {
       this.stadiumProbe = new StadiumProbe(this.renderer);
       this.stadiumProbe.attachBall(this.ballVisual.ballModel);
       const glass = this.stadium.suites?.glass;
       if (glass) {
         glass.uniforms.uStadium = this.stadiumProbe.uniforms.uStadium;
         glass.uniforms.uStadiumGain = this.stadiumProbe.uniforms.uStadiumGain;
+        glass.uniforms.uAbsLight = this.stadiumProbe.uniforms.uAbsLight;
+        glass.uniforms.uBoardColor = this.stadiumProbe.uniforms.uBoardColor;
       }
     }
+  }
+
+  _syncUltra() {
+    const active = this.postfx.quality === 'ultra' && !LOW_END;
+    if (active) this._attachProbe();
+    if (this.postfx.ultra2 && !this.ultraMatch) {
+      if (this._runtimeLow) this._restoreDesktop();
+      this.ultraMatch = new UltraMatch(this);
+      this.ultraMatch.update(this._lastUltraState, 0);
+    } else if (!this.postfx.ultra2 && this.ultraMatch) {
+      this.ultraMatch.dispose();
+      this.ultraMatch = null;
+    }
+    this._frozenDirty = true;
+    this.weather.pitchU.uWxUltra.value = this.ultraMatch ? 2 : active ? 1 : 0;
+    if (active === this.ultra) return;
+    this.ultra = active;
     if (!active) this.stadiumProbe?.dispose();
-    this.weather.pitchU.uWxUltra.value = active ? 1 : 0;
     this.stadium.setShadowSize(active ? 4096 : 2048);
     this.dayLight.refresh();
   }
@@ -1277,7 +1307,29 @@ export class LegoNightWorld {
     this._applyRuntimeLowEnd(quality, meta.stage || 0);
   }
 
+  // An RTX adapter may have inherited the watchdog's low level from an earlier session on the iGPU.
+  _restoreDesktop() {
+    this._runtimeLow = false;
+    this.ballVisual.setRichTrail(true);
+    this._vip.low = false;
+    this.lightShow?.setEnabled(true);
+    setRichFxRuntimeOff(false);
+    for (const v of this.playerVisuals) v.kitDirt?.enable();
+    setKlocuchDetail(1);
+    this.stadium.setShadowsEnabled(true);
+    setBlobShadowStrong(false);
+    this.stadium.setLowEndLighting(false);
+    if (this.stadium.crowd) {
+      this.stadium.crowd.throttle = false;
+      this.stadium.crowd.throttleHz = 45;
+    }
+    this._setShadowFilter(THREE.PCFSoftShadowMap);
+    this._pixelRatioCap = MAX_PIXEL_RATIO;
+    this.resize();
+  }
+
   _applyRuntimeLowEnd(quality, stage = 0, remembered = false) {
+    this._runtimeLow = true;
     const notes = [];
     this.ballVisual?.setRichTrail(false); // (a strong device's extra: the plain streak from here on)
     this._vip.low = true; // ŻYWE LOŻE: the boxes' guests sit still, no flicker or sparks
@@ -1333,9 +1385,17 @@ export class LegoNightWorld {
     if (lightRes?.lightsChanged) notes.push('accent point lights off');
     if (lightRes?.shadowResized) notes.push('shadow map 1024');
 
-    if (this.renderer.shadowMap.type !== THREE.PCFShadowMap) {
-      this.renderer.shadowMap.type = THREE.PCFShadowMap;
-      // Flag lit/shadow-receiving materials once so Three.js recompiles with SHADOWMAP_TYPE_PCF
+    if (this._setShadowFilter(THREE.PCFShadowMap)) notes.push('PCF shadows');
+
+    if (notes.length > 0) {
+      console.info(`[perf] ${remembered ? 'remembered level' : 'low FPS'} (${quality}${stage ? ' +' + stage : ''}) -> ${notes.join(', ')}`);
+    }
+  }
+
+  _setShadowFilter(type) {
+    if (this.renderer.shadowMap.type !== type) {
+      this.renderer.shadowMap.type = type;
+      // Recompile lit materials when switching between PCF and PCFSoft.
       const seen = new Set();
       this.scene.traverse((o) => {
         if (!o.material) return;
@@ -1347,12 +1407,9 @@ export class LegoNightWorld {
           }
         }
       });
-      notes.push('PCF shadows');
+      return true;
     }
-
-    if (notes.length > 0) {
-      console.info(`[perf] ${remembered ? 'remembered level' : 'low FPS'} (${quality}${stage ? ' +' + stage : ''}) -> ${notes.join(', ')}`);
-    }
+    return false;
   }
 
   /** 0 | 30: the main loop draws at most this many frames a second (PostFX._pace; main.js obeys). */
@@ -1388,6 +1445,49 @@ export class LegoNightWorld {
     }
   }
 
+  /** Render one native UHD frame, including post-processing, without the DOM or player markers. */
+  saveUltraPhoto() {
+    if (!this.ultraMatch || this.draftMode || this.disposed || this._savingPhoto) return;
+    const r = this.renderer;
+    const size = r.getSize(new THREE.Vector2());
+    const ratio = r.getPixelRatio();
+    const camera = this.cameraController.camera;
+    const aspect = camera.aspect;
+    const frozen = this.postfx.frozen;
+    const hidden = [];
+    for (const v of this.playerById.values()) {
+      for (const o of [v.controlRingGroup, v.passRingMesh, v.hintRingMesh, v.teamRingMesh, v.nametagSprite]) {
+        if (o?.visible) { o.visible = false; hidden.push(o); }
+      }
+    }
+    this._savingPhoto = true;
+    try {
+      r.setDrawingBufferSize(3840, 2160, 1);
+      this.postfx.frozen = true;
+      this.cameraController.setAspect(16 / 9);
+      this._render(0);
+      r.domElement.toBlob((blob) => {
+        this._savingPhoto = false;
+        if (!blob) return;
+        const link = document.createElement('a');
+        link.download = `Wisla-4K-${Date.now()}.png`;
+        link.href = URL.createObjectURL(blob);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      }, 'image/png');
+    } catch (error) {
+      this._savingPhoto = false;
+      console.warn('[Ultra 2.0] 4K', error);
+    } finally {
+      for (const o of hidden) o.visible = true;
+      this.cameraController.setAspect(aspect);
+      this.postfx.frozen = frozen;
+      r.setDrawingBufferSize(size.x, size.y, ratio);
+      this._frozenDirty = true;
+      this._render(0);
+    }
+  }
+
   resize() {
     if (this.disposed || !this.containerEl) return;
     const width = Math.max(1, this.containerEl.clientWidth || window.innerWidth || 1280);
@@ -1402,6 +1502,7 @@ export class LegoNightWorld {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.ultraMatch?.dispose();
     this._clearPlayers();
     this.ballVisual.dispose();
     this.brickFx.dispose();

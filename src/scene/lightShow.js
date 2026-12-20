@@ -323,7 +323,12 @@ export class LightShow {
     }
   }
 
-  _spawnFlash() {
+  cameraBurst(count) {
+    if (!this.enabled) return;
+    for (let i = 0; i < count; ++i) this._spawnFlash(0.38);
+  }
+
+  _spawnFlash(delay = 0.03) {
     const seats = this.getSeats();
     if (!seats || seats.length === 0) return;
     const s = seats[Math.floor(this._rand() * seats.length)];
@@ -334,7 +339,7 @@ export class LightShow {
     p[k * 3] = s.x - (s.sinYaw || 0) * 0.25;
     p[k * 3 + 1] = (s.bodyY ?? s.y) + 1.9 + this._rand() * 0.35;
     p[k * 3 + 2] = s.z - (s.cosYaw || 0) * 0.25;
-    this._flashT0.array[k] = this.time + this._rand() * 0.03;
+    this._flashT0.array[k] = this.time + this._rand() * delay;
     this._dirty = true;
   }
 

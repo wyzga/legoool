@@ -71,11 +71,13 @@ attribute vec3 iPos;
 attribute vec3 iVel;
 attribute vec4 iColor;
 attribute vec3 iMisc; // size, rotation, atlas cell
+varying vec3 vSourcePos;
 varying vec2 vUv;
 varying vec4 vColor;
 varying float vCell;
 void main() {
   vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
+  vSourcePos = iPos;
   vec2 corner = position.xy;
   float size = iMisc.x;
   vec2 vv = (modelViewMatrix * vec4(iVel, 0.0)).xy;
@@ -116,6 +118,8 @@ void main() {
 
 const SMOKE_FRAG = /* glsl */ `
 uniform sampler2D uMap;
+uniform vec4 uFlareLight;
+varying vec3 vSourcePos;
 varying vec2 vUv;
 varying vec4 vColor;
 varying float vCell;
@@ -126,6 +130,8 @@ void main() {
   if (a < 0.004) discard;
   // denser cores read a little darker (self-shadowed), wisps lighter
   vec3 c = vColor.rgb * mix(1.08, 0.72, t.r);
+  vec3 delta = vSourcePos - uFlareLight.xyz;
+  c += vec3(1.0, 0.135, 0.032) * uFlareLight.w * exp(-0.02 * dot(delta, delta));
   gl_FragColor = vec4(c, a);
 }
 `;
@@ -399,7 +405,7 @@ export class StadiumPyro {
     this.smokeMat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: SMOKE_FRAG,
-      uniforms: { uMap: { value: this.puffTex } },
+      uniforms: { uMap: { value: this.puffTex }, uFlareLight: { value: new THREE.Vector4(0, 0, 0, 0) } },
       transparent: true,
       depthWrite: false,
       depthTest: true,

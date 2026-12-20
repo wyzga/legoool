@@ -113,6 +113,12 @@ export let SOFTWARE_GPU = false;
 // Keep automatic Ultra conservative. Unknown/masked renderers and phones keep their old defaults.
 export let ULTRA_GPU = false;
 
+// Only the adapter backing this canvas counts (in particular on hybrid laptops).
+export function supportsUltra2(name) {
+  return typeof name === 'string' && /\bNVIDIA\b/i.test(name) && /\bRTX\b/i.test(name)
+    && !SOFTWARE_GPU_RE.test(name) && !/virtualbox|vmware|parallels/i.test(name);
+}
+
 export function supportsUltra(renderer, mobile = false) {
   if (mobile || classifyGpuRenderer(renderer).tier !== 'discrete') return false;
   return /\bRTX\s*(?:20[678]\d|[3-5]0[5-9]\d)\b/i.test(renderer)

@@ -298,6 +298,7 @@ export class StartScreen {
     parent,
     {
       onFriendly,
+      ultra2 = null,
       onFortress,
       onTraining = null,
       onMayhem = null,
@@ -313,6 +314,7 @@ export class StartScreen {
   ) {
     this.parent = parent;
     this.onFriendly = onFriendly;
+    this.ultra2 = ultra2;
     this.onFortress = onFortress;
     this.onTraining = onTraining;
     this.onMayhem = onMayhem;
@@ -801,6 +803,12 @@ export class StartScreen {
       setLang(target.dataset.lang); // saves and reloads (no-op for the current language)
       return;
     }
+    if (action === 'ultra2' && this.ultra2) {
+      const on = this.ultra2.toggle();
+      target.setAttribute('aria-pressed', String(on));
+      target.classList.toggle('is-active', on);
+      return;
+    }
     if (action === 'fps') {
       toggleFpsLimit();
       target.setAttribute('aria-pressed', String(isFpsLimited()));
@@ -1164,6 +1172,9 @@ export class StartScreen {
           aria-pressed="${isFpsLimited()}"
           title="${t('Limit klatek: 60 na sekundę to mniej pracy procesora i karty graficznej (cichszy, chłodniejszy komputer). Bez limitu gra rysuje tyle, ile pokaże ekran.')}"
         >${icon('clock')}<span>${isFpsLimited() ? t('60 kl./s') : t('Bez limitu kl./s')}</span></button>
+        ${this.ultra2 ? `<button type="button" class="sm-tool-btn sm-ultra-btn${this.ultra2.enabled() ? ' is-active' : ''}"
+          data-action="ultra2" aria-pressed="${this.ultra2.enabled()}" title="NVIDIA RTX · F8 · 4K PNG"
+        >Ultra 2.0</button>` : ''}
         <button
           type="button"
           class="sm-tool-btn ${this.muted ? 'is-muted' : ''}"

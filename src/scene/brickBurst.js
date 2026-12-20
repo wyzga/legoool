@@ -400,6 +400,15 @@ export class BrickBurst {
     }
   }
 
+  bootChips(x, z, dx, dz, snow, heavy) {
+    this._burst({
+      x, z, dx, dz, y: 0.02, fwd: 0.68, count: heavy ? 11 : 3,
+      speed: [1.1, 3.8], up: [0.7, heavy ? 3.6 : 1.9],
+      palette: [snow ? TURF_PALETTES.snow : [0x553826, 0x7d5639, 0x986944]],
+      scale: [0.26, 0.52], life: [0.24, 0.47],
+    });
+  }
+
   /** A heavy landing (the dragon, game/smoczyca.js): turf studs flung out all round and two shockwave rings. */
   slam(x, z, k = 1) {
     this._burst({

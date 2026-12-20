@@ -59,6 +59,8 @@ varying vec2 vPane;
 uniform float uDay;
 uniform samplerCube uStadium;
 uniform float uStadiumGain;
+uniform vec3 uBoardColor;
+uniform vec2 uAbsLight;
 uniform float uTime;
 uniform float uGoalPulse;
 uniform float uTension;
@@ -194,6 +196,17 @@ void main() {
   glass += vec3(0.09,0.15,0.21) * (streak + 0.4 * (1.0 - smoothstep(0.0,0.012,abs(band-0.155))));
   if (uStadiumGain > 0.0) {
     glass += min(textureLod(uStadium, ray, 1.35).rgb, vec3(2.5)) * 0.31 * uStadiumGain;
+    if (uAbsLight.x > 0.5) {
+      // Intersect the actual reflected ray with the opposite LED ring and the roof lamps.
+      vec3 led = vWorld + ray * ((0.65 - vWorld.y) / min(-0.02, ray.y));
+      float board = min(abs(abs(led.x) - 33.0) + max(0.0, abs(led.z) - 21.0),
+                        abs(abs(led.z) - 21.0) + max(0.0, abs(led.x) - 33.0));
+      glass += uBoardColor * 0.24 * (1.0 - smoothstep(0.35, 2.8, board)) * step(ray.y, -0.02);
+      vec2 hit = vWorld.xz + ray.xz * ((33.7 - vWorld.y) / max(0.01, ray.y));
+      vec2 lamp = vec2(12.54 * clamp(round(hit.x / 12.54), -2.0, 2.0), sign(hit.y) * 19.57);
+      vec2 d = (hit - lamp) / vec2(3.2, 2.2);
+      glass += vec3(0.6, 0.78, 1.0) * uAbsLight.y * exp(-dot(d, d)) * step(0.01, ray.y);
+    }
   }
   vec3 color = glass * (0.88 + 1.5 * fresnel) + room * vec3(0.76,0.84,0.95)
     * (0.63 + 0.38 * seed) * (1.0 - 0.78 * fresnel) * (1.0 - 0.52 * uDay);
@@ -283,6 +296,8 @@ export function buildSkyboxes(cutawaySide) {
       uDay: { value: 0 },
       uStadium: { value: null },
       uStadiumGain: { value: 0 },
+      uBoardColor: { value: new THREE.Color(0) },
+      uAbsLight: { value: new THREE.Vector2() },
       // ŻYWE LOŻE (fed by world.js _syncSuites)
       uTime: { value: 0 },
       uGoalPulse: { value: 0 },

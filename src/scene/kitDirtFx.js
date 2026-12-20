@@ -102,7 +102,10 @@ export function attachKitDirt(visual, fig) {
       U.uKdLv.value.set(0, 0, 0, 0);
       U.uKdMisc.value.x = 0;
     },
-    /** For good (the frame rate is not holding up): a clean kit, and the shader skips the dirt term. */
+    enable() {
+      off = false;
+    },
+    /** A clean kit, and the shader skips the dirt term until the high graphics profile is restored. */
     disable() {
       ctrl.clear();
       off = true;

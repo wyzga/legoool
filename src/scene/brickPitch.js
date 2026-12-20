@@ -158,6 +158,7 @@ uniform vec2 uBpOrigin;
 uniform vec2 uBpRes;
 uniform float uBpStud;
 uniform float uBpDetail;
+uniform float uBpFilter;
 uniform vec3 uBpGreenA;
 uniform vec3 uBpGreenB;
 uniform vec3 uBpWhite;
@@ -247,6 +248,9 @@ float bpRoughK;
   vec2 u = vBpWorld.xz / uBpStud;
   float fw = max(length(dFdx(u)), length(dFdy(u))); // studs per pixel
   float detail = (1.0 - smoothstep(0.2, 0.4, fw)) * uBpDetail;
+  // Fade subpixel bevels before they sparkle on grazing views. Keep the line mask sharp.
+  float bpFilter = uBpFilter * smoothstep(0.06, 0.33, fw);
+  detail *= 1.0 - 0.46 * bpFilter;
 
   // --- far / filtered look (also the base the near relief blends from) ---
   vec2 pid; vec2 pg;
@@ -348,8 +352,8 @@ float bpRoughK;
     bpCol = mix(bpCol, dCol, detail);
     bpLineK = mix(bpLineK, isLine, detail);
     bpAO = mix(bpAO, dAO, detail);
-    bpN = normalize(mix(bpN, dN, detail));
-    bpRoughK = mix(1.0, dRough, detail);
+    bpN = normalize(mix(bpN, dN, detail * (1.0 - 0.65 * bpFilter)));
+    bpRoughK = mix(1.0, dRough, detail) + 0.12 * detail * bpFilter;
   }
   if (uBpMud > 0.001) {
     // mud: whole studs of brown among the green (a stud is mud when its hash falls under the mask), far off
@@ -381,6 +385,7 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
     uBpRes: { value: new THREE.Vector2(B.resX, B.resZ) },
     uBpStud: { value: B.stud },
     uBpDetail: { value: 1 },
+    uBpFilter: { value: 0 },
     // two mowing-stripe greens (plate columns) + tile white; THREE.Color converts sRGB -> linear
     uBpGreenA: { value: new THREE.Color('#1f833b') },
     uBpGreenB: { value: new THREE.Color('#1a7535') },
