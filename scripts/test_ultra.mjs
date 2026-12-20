@@ -1,7 +1,7 @@
 // node scripts/test_ultra.mjs
 import assert from 'node:assert/strict';
 import { initPerfTier, supportsUltra, supportsUltra2 } from '../src/scene/perfTier.js';
-import { PostFX } from '../src/scene/postfx.js';
+import { PostFX, LENS_TUNING, ULTRA2_LENS } from '../src/scene/postfx.js';
 import { PitchReflection } from '../src/scene/pitchReflection.js';
 import { UltraMatch } from '../src/scene/ultra2.js';
 import { Color, Group, PointLight, Scene, Vector2, Vector4 } from 'three';
@@ -86,6 +86,21 @@ assert.equal(changes, 1);
 const stored = profile(gpu);
 assert.equal(stored.ultra2, true);
 stored.dispose();
+// Ultra 2.0's anamorphic lens, pushed hard: streaks far brighter (in play too), longer and bluer, the drawn
+// streak through each lamp brighter, more glare, a narrower oval bokeh, more of the frame as a light source
+{
+  const cam = { aspect: 16 / 9 };
+  rtx.cinematic = 0;
+  const play2 = rtx._computeAmounts(cam, 1 / 60, true);
+  rtx.ultra2 = false;
+  const play1 = rtx._computeAmounts(cam, 1 / 60, true);
+  rtx.ultra2 = true;
+  assert.ok(play2.streakAmt >= play1.streakAmt * 4, `streak in play ${play2.streakAmt} vs ${play1.streakAmt}`);
+  assert.ok(play2.streak >= play1.streak * 2 && play2.veil > play1.veil, 'brighter drawn streak, more glare');
+  assert.ok(ULTRA2_LENS.STREAK_LEVELS > LENS_TUNING.STREAK_LEVELS && ULTRA2_LENS.STREAK_STRETCH > LENS_TUNING.STREAK_STRETCH, 'longer streaks');
+  assert.ok(ULTRA2_LENS.STREAK_TINT_MIX > LENS_TUNING.STREAK_TINT_MIX && ULTRA2_LENS.BOKEH_SQUEEZE < LENS_TUNING.BOKEH_SQUEEZE, 'bluer, a narrower oval');
+  assert.ok(ULTRA2_LENS.THRESHOLD < LENS_TUNING.THRESHOLD && ULTRA2_LENS.THRESHOLD >= 1.5, 'more light sources (the towers too)');
+}
 for (const name of ['', 'WebKit WebGL', 'NVIDIA GeForce GTX 1080 Ti', 'Apple M3 Max',
   'AMD Radeon RX 7900 XT', 'Intel Arc A770', 'RTX', 'SwiftShader NVIDIA RTX 4050']) {
   assert.equal(supportsUltra2(name), false, name);

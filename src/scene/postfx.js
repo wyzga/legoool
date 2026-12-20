@@ -118,6 +118,21 @@ export const LENS_TUNING = {
   GHOSTS_PLAY: 0.7,
 };
 
+// Ultra 2.0 (RTX): the anamorphic lens pushed hard, the look of a widescreen cinema lens in every shot. The
+// streaks run across the frame, are bluer and much brighter, in play nearly as strong as in replays; more of
+// the frame counts as a light source; the drawn streak through each lamp is longer; the bokeh is a narrow oval.
+export const ULTRA2_LENS = {
+  THRESHOLD: 1.6, // (LENS_TUNING 2.5) light sources from here: every lamp in frame, the towers' too, pyro, boards
+  STREAK_LEVELS: 8, // (6) two more halvings: a lamp's streak spans the frame
+  STREAK_STRETCH: 0.9, // (0.8) longer, fuller tails
+  STREAK_GAIN: 4, // times LENS_TUNING.STREAK_GAIN
+  STREAK_GAIN_PLAY: 0.9, // (0.8) share of it in normal play
+  STREAK_TINT_MIX: 0.84, // (0.72) more of the coating's blue
+  FLARE_STREAK: 2.4, // the drawn streak through each lamp (its bright core): this many times
+  VEIL_GAIN: 1.35, // times the veiling glare round the lamps
+  BOKEH_SQUEEZE: 0.45, // (0.62) a narrower oval
+};
+
 const clamp = THREE.MathUtils.clamp;
 const smoothstep = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
@@ -1377,7 +1392,7 @@ export class PostFX {
       blur.uniforms.tSrc.value = T.dofA.texture;
       blur.uniforms.uTexel.value.set(1 / T.hw, 1 / T.hh);
       blur.uniforms.uMaxRadius.value = Math.max(2, T.hh * 0.016);
-      blur.uniforms.uSqueeze.value = lens ? LENS_TUNING.BOKEH_SQUEEZE : 1;
+      blur.uniforms.uSqueeze.value = !lens ? 1 : this.ultra2 ? ULTRA2_LENS.BOKEH_SQUEEZE : LENS_TUNING.BOKEH_SQUEEZE;
       blur.uniforms.uSamples.value = cfg.dofSamples;
       this._pass(blur, T.dofB);
       const comp = this.mat.dofComposite;
@@ -1423,6 +1438,7 @@ export class PostFX {
       const pre = this.mat.lensPre;
       pre.uniforms.tSrc.value = base;
       pre.uniforms.uTexel.value.set(1 / T.w, 1 / T.h);
+      pre.uniforms.uThreshold.value = this.ultra2 ? ULTRA2_LENS.THRESHOLD : LENS_TUNING.THRESHOLD;
       this._pass(pre, T.streak[0]);
       const sd = this.mat.streakDown;
       for (let i = 1; i < T.streak.length; i++) {
@@ -1432,6 +1448,7 @@ export class PostFX {
         this._pass(sd, T.streak[i]);
       }
       const su = this.mat.streakUp;
+      su.uniforms.uStretch.value = this.ultra2 ? ULTRA2_LENS.STREAK_STRETCH : LENS_TUNING.STREAK_STRETCH;
       let low = T.streak[T.streak.length - 1];
       for (let i = T.streak.length - 2; i >= 0; i--) {
         su.uniforms.tLow.value = low.texture;
@@ -1535,6 +1552,7 @@ export class PostFX {
     fu.tStreak.value = lensOn ? T.streakUp[0].texture : this._blackTex;
     fu.tVeil.value = lensOn ? T.veil[1].texture : this._blackTex;
     fu.uStreakAmt.value = fx.streakAmt;
+    fu.uStreakMix.value = this.ultra2 ? ULTRA2_LENS.STREAK_TINT_MIX : LENS_TUNING.STREAK_TINT_MIX;
     fu.uVeil.value = fx.veil;
     fu.tShaft.value = shafts ? T.shaft.texture : this._blackTex;
     fu.uShaft.value = shafts ? fx.shaft : 0;
@@ -1611,7 +1629,7 @@ export class PostFX {
     const w = Math.max(2, Math.round(this._size.x * scale));
     const h = Math.max(2, Math.round(this._size.y * scale));
     const lens = this.lensActive();
-    const key = `${w}x${h}:${this.quality}:${lens ? 1 : 0}`;
+    const key = `${w}x${h}:${this.quality}:${lens ? 1 : 0}:${this.ultra2 ? 1 : 0}`;
     if (key === this._targetKey && this.targets) return;
     this._disposeTargets();
     this._targetKey = key;
@@ -1643,9 +1661,10 @@ export class PostFX {
       const streak = [];
       const streakUp = [];
       let sw = hw;
-      for (let i = 0; i < LENS_TUNING.STREAK_LEVELS; i++) {
+      const levels = this.ultra2 ? ULTRA2_LENS.STREAK_LEVELS : LENS_TUNING.STREAK_LEVELS; // (Ultra 2.0: across the frame)
+      for (let i = 0; i < levels; i++) {
         streak.push(makeTarget(sw, hh));
-        if (i < LENS_TUNING.STREAK_LEVELS - 1) streakUp.push(makeTarget(sw, hh));
+        if (i < levels - 1) streakUp.push(makeTarget(sw, hh));
         sw = Math.max(1, Math.round(sw / 2));
       }
       const veil = [];
@@ -1863,6 +1882,12 @@ export class PostFX {
       out.veil = L.VEIL_GAIN * (L.VEIL_GAIN_PLAY + (1 - L.VEIL_GAIN_PLAY) * cin);
       // the image streak carries the lamps now: the drawn one stays as its thin bright core
       out.streak *= 0.5;
+      if (this.ultra2) {
+        const U = ULTRA2_LENS;
+        out.streakAmt = L.STREAK_GAIN * U.STREAK_GAIN * (U.STREAK_GAIN_PLAY + (1 - U.STREAK_GAIN_PLAY) * cin) * (1 + 0.5 * flash);
+        out.streak *= U.FLARE_STREAK;
+        out.veil *= U.VEIL_GAIN;
+      }
       out.shaft = SHAFT_TUNING.GAIN * (this.weatherGrade.shaft || 0) * (SHAFT_TUNING.GAIN_PLAY + (1 - SHAFT_TUNING.GAIN_PLAY) * cin);
       if (Number.isFinite(F.shaft)) out.shaft = F.shaft;
       if (Number.isFinite(F.streak)) out.streakAmt = F.streak;
