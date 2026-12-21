@@ -42,7 +42,7 @@ export function bakeStands(places, fans) {
   };
   const near = new Float32Array(W * H).fill(Infinity); // (the nearest seat gives the height)
   for (const s of [...places, ...fans]) {
-    const g = Math.round(THREE.MathUtils.clamp(s.y / MAX_Y, 1 / 255, 1) * 255);
+    const g = Math.round(THREE.MathUtils.clamp((s.floorY ?? s.y) / MAX_Y, 1 / 255, 1) * 255);
     each(s.x, s.z, T.FLOOR_R, (k, dx, dz) => {
       const d = dx * dx + dz * dz;
       if (d < T.FLOOR_R * T.FLOOR_R && d < near[k >> 1]) {

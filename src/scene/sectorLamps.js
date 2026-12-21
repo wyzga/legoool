@@ -159,7 +159,9 @@ float slSectorPool( vec3 p ) {
   float corner = slWin( ax, 33.5, 56.0, 1.0 ) * slWin( az, 23.5, 44.0, 1.0 )
     * ( slWin( p.y, 0.2, 6.0, 0.8 ) * uSectorLowerPool + slWin( p.y, 9.5, 17.5, 0.8 ) )
     * ( 1.0 - step( p.x, 0.0 ) * step( p.z, 0.0 ) ); // no stand in the NW corner (Okrąglak)
-  return longStands + ends + 0.8 * corner;
+  // the deck of the fans in wheelchairs (wheelchairs.js), above its row's pool: a lamp of its own
+  float deck = slWin( p.x, -25.4, -16.1, 0.4 ) * slWin( p.z, 29.1, 32.6, 0.3 ) * slWin( p.y, 4.9, 8.0, 0.3 );
+  return max( longStands, 1.25 * deck ) + ends + 0.8 * corner;
 }
 `;
 
@@ -265,7 +267,7 @@ varying float vStandFloor;
   #include <opaque_fragment>`
       );
   };
-  material.customProgramCacheKey = () => `${baseKey}|sectorLamps6`;
+  material.customProgramCacheKey = () => `${baseKey}|sectorLamps7`;
   material.needsUpdate = true;
   return material;
 }

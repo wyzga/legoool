@@ -13,6 +13,7 @@ import { MATCH_CAMERA_SIDE } from './camera.js';
 import { FAN_RIG, buildKlocuchFanParts, drawKlocuchFanFace } from './klocuchFan.js';
 import { GPU_INFO, LOW_END, STRONG_MOBILE, ULTRA_GPU, supportsUltra2 } from './perfTier.js';
 import { FlatFans } from './flatFans.js';
+import { buildWheelchairs, onWheelDeck, wheelSeats } from './wheelchairs.js';
 
 function createRng(seed = 190606) {
   let s = seed >>> 0;
@@ -1066,9 +1067,12 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
     }
   }
 
-  seats.fills = fills;
-  seats.places = places;
-  return seats;
+  // the deck for the fans in wheelchairs, stand E: taken out at the end, so everybody else stays who and where they were
+  const out = seats.filter((s) => !onWheelDeck(s));
+  out.push(...wheelSeats(OUTFIT, OUTFIT_SLEEVE, kit));
+  out.fills = fills.filter((s) => !onWheelDeck(s));
+  out.places = places.filter((s) => !onWheelDeck(s));
+  return out;
 }
 
 // Parts that ride on the (bobbing, leaning) upper body
@@ -1093,9 +1097,9 @@ const ANTHEM = { STAGGER: 1.5, RISE: 0.55, SIT: 1.6, ARMS: -2.5, SWAY: 0.07, SWA
 const ANTHEM_TOTAL = ANTHEM.STAGGER + ANTHEM.RISE;
 // [mesh key, kit part, who gets it]
 const ANTHEM_PARTS = [
-  ['anthemHips', 'hips', (s) => !s.standing],
-  ['anthemLegL', 'legL', (s) => !s.standing],
-  ['anthemLegR', 'legR', (s) => !s.standing],
+  ['anthemHips', 'hips', (s) => !s.standing && !s.wheel],
+  ['anthemLegL', 'legL', (s) => !s.standing && !s.wheel],
+  ['anthemLegR', 'legR', (s) => !s.standing && !s.wheel],
   ['anthemScarf', 'raisedScarf', (s) => !s.hasRaisedScarf],
 ];
 
@@ -1357,6 +1361,11 @@ export class StadiumCrowd {
     this.buckets.push(this._buildBucket(mainSeats, this.mainGroup));
     this.buckets.push(this._buildBucket(cutawaySeats, this.cutawayGroup));
     this._buildFlags(this.buckets[0]);
+    const chairs = buildWheelchairs(mainSeats);
+    if (chairs) {
+      this.mainGroup.add(chairs);
+      this.disposables.push(chairs.geometry, chairs.material);
+    }
 
     this.setMatchCutaway(this.matchCutawayActive);
     // every fan near LOD until the first prepareRender() with a camera
@@ -1912,14 +1921,19 @@ export class StadiumCrowd {
       }
 
       if (this.phones && vis[i] && !s.hasRaisedScarf && !s.flagHolder && aw === 0 && !gW &&
-          !isWave && !this.closeCall && i % 17 === 3 && (isGoal || Math.sin(t * 0.6 + s.phase) > -0.24)) {
+          !isWave && !this.closeCall && i % 17 === 3 && !s.wheel && (isGoal || Math.sin(t * 0.6 + s.phase) > -0.24)) {
         armRotX = -2.52 + Math.sin(t * 1.8 + s.phase) * 0.09;
         rise = 0;
         yawOff = 0;
         this.phones.hold(s, dy, armRotX);
       }
       // on their feet: the anthem, or (LIVELY) up for a moment; the standing / seated legs swap
-      const stand = s.standing ? 0 : Math.max(aw, rise);
+      // (in a wheelchair: always seated, they cheer with their arms and the upper body)
+      if (s.wheel) {
+        dy = Math.max(-0.02, Math.min(0.07, dy * 0.3));
+        if (s.hasRaisedScarf) armRotX -= 0.3 * (1 - gW) * (1 - aw); // (the scarf over the head, the face in view)
+      }
+      const stand = s.standing || s.wheel ? 0 : Math.max(aw, rise);
       fanStand[i] = stand;
       fanLift[i] = stand > 0 ? liftBase * s.scale * stand : 0;
       const up = stand > 0 ? 1 : 0;

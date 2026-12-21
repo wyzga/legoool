@@ -5,6 +5,7 @@ import { MATCH_CAMERA_SIDE } from './camera.js';
 import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.js';
 import { applyBrickCorners } from './brickCorners.js';
 import { buildSkyboxes } from './skyboxes.js';
+import { buildWheelDeck } from './wheelchairs.js';
 import { PITCH_TURF, createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
 import { CornerFlags } from './cornerFlags.js';
@@ -1338,6 +1339,7 @@ export class NightStadium {
       this.stadiumModel = model;
       this.group.add(model);
       this.suites = buildSkyboxes(this.cutawaySide);
+      this.suites.main.add(buildWheelDeck()); // (shown and hidden with the main stand's boxes)
       this.group.add(this.suites.main, this.suites.cutaway);
       this.cutawayObjects.push(this.suites.cutaway);
     } catch (err) {
