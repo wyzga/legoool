@@ -1,4 +1,5 @@
 import './debugGate.js'; // first: drops ?debug / ?supershot on the real site before anything reads them
+import './scene/canvasKeep.js'; // before any texture canvas: off-screen 2D canvases survive the GPU going away
 import { attachDiag } from './ui/diagOverlay.js'; // ?diag=1: GPU, tier, the neighbourhood, logged errors (read-only)
 import { keepScreenOn } from './ui/screenWake.js';
 import './ui/styles.css';

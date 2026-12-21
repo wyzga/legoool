@@ -254,7 +254,7 @@ export class GoalClips {
       const H = Math.round((W * aspect) / 2) * 2;
       if (!this._cv) {
         this._cv = document.createElement('canvas');
-        this._g = this._cv.getContext('2d', { alpha: false });
+        this._g = this._cv.getContext('2d', { alpha: false, willReadFrequently: false }) // (copies the 3D picture every frame: GPU, canvasKeep.js);
       }
       this._cv.width = W;
       this._cv.height = H;

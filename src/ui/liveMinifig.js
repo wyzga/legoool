@@ -736,7 +736,7 @@ class Mount {
     if (this.isImg) target.after(c);
     else target.appendChild(c);
     this.canvas = c;
-    this.ctx = c.getContext('2d');
+    this.ctx = c.getContext('2d', { willReadFrequently: false }); // (the 3D tile every frame: GPU, canvasKeep.js)
   }
 
   setPlayer(player, team = 'red', { isGK } = {}) {

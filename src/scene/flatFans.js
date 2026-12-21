@@ -303,6 +303,19 @@ export class FlatFans {
     this.uniforms.uFanCam.value.copy(group.worldToLocal(this._camLocal.setFromMatrixPosition(camera.matrixWorld)));
   }
 
+  /**
+   * The WebGL context came back (the app left and resumed, world.js): the atlas lived only on the GPU and
+   * is empty now. Paints it again into a new target and hands that to the built quads.
+   */
+  rebake(renderer) {
+    const old = this.target;
+    if (!old || !this.material || !this.bake(renderer) || this.target === old) return false;
+    this.material.map = this.target.texture;
+    this.material.needsUpdate = true;
+    old.dispose();
+    return true;
+  }
+
   dispose() {
     for (const m of this.meshes) {
       m.parent?.remove(m);

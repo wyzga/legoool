@@ -94,7 +94,7 @@ export class HighlightReel {
       const cv = document.createElement('canvas');
       cv.width = W;
       cv.height = H;
-      const g = cv.getContext('2d', { alpha: false });
+      const g = cv.getContext('2d', { alpha: false, willReadFrequently: false }) // (the 3D picture every frame: GPU, canvasKeep.js);
       const stream = cv.captureStream(0);
       const video = stream.getVideoTracks()[0];
       const tap = this.clips._audioTrack?.();

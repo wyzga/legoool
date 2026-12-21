@@ -87,6 +87,10 @@ export class LegoNightWorld {
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     canvas.style.display = 'block';
+    // The app left and resumed (a phone switching apps): three.js uploads every texture again by itself
+    // (their 2D canvases survive, canvasKeep.js); what was painted on the GPU alone is painted again
+    this._onGlRestored = () => this._repaintAfterContextLoss();
+    canvas.addEventListener('webglcontextrestored', this._onGlRestored);
     if (containerEl) {
       containerEl.innerHTML = '';
       containerEl.appendChild(canvas);
@@ -1509,9 +1513,21 @@ export class LegoNightWorld {
     this._frozenDirty = true; // (a resize clears the canvas: the paused picture is drawn again)
   }
 
+  /** After the WebGL context came back: the stadium reflection and the flat fans' atlas (GPU-only pictures). */
+  _repaintAfterContextLoss() {
+    if (this.disposed) return;
+    if (this.stadiumProbe) this.stadiumProbe.key = null; // (captured again on the next update)
+    try {
+      this.stadium?.crowd?.flatFans?.rebake(this.renderer);
+    } catch (err) {
+      console.warn('[world] flat fans after the context loss', err);
+    }
+  }
+
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this._onGlRestored);
     this.ultraMatch?.dispose();
     this._clearPlayers();
     this.ballVisual.dispose();
