@@ -2442,7 +2442,9 @@ async function bootstrap() {
       return on;
     };
     startScreen = new StartScreen(document.getElementById('ui-root') || document.body, {
-      ultra2: world.postfx.canUltra2 ? { enabled: () => world.postfx.ultra2, toggle: toggleUltra } : null,
+      ultra2: world.postfx.canUltra2
+        ? { enabled: () => world.postfx.ultra2, toggle: toggleUltra, brand: world.postfx.ultra2Brand }
+        : null,
       onFriendly: openFriendlyDraft,
       onFortress: () => showFortress('hub'),
       onTraining: () => startTraining(),
@@ -2608,7 +2610,7 @@ async function bootstrap() {
       syncUltra = matchHud.addPauseToggle({
         action: 'toggle-ultra2',
         iconName: 'camera',
-        label: 'Ultra 2.0 · RTX',
+        label: `Ultra 2.0 · ${world.postfx.ultra2Brand}`,
         onToggle: toggleUltra,
       });
       syncUltra(world.postfx.ultra2);

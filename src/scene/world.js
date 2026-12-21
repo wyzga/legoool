@@ -1307,7 +1307,7 @@ export class LegoNightWorld {
     this._applyRuntimeLowEnd(quality, meta.stage || 0);
   }
 
-  // An RTX adapter may have inherited the watchdog's low level from an earlier session on the iGPU.
+  // An Ultra 2.0 adapter may have inherited the watchdog's low level from an earlier session on the iGPU.
   _restoreDesktop() {
     this._runtimeLow = false;
     this.ballVisual.setRichTrail(true);

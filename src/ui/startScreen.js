@@ -1175,7 +1175,7 @@ export class StartScreen {
           title="${t('Limit klatek: 60 na sekundę to mniej pracy procesora i karty graficznej (cichszy, chłodniejszy komputer). Bez limitu gra rysuje tyle, ile pokaże ekran.')}"
         >${icon('clock')}<span>${isFpsLimited() ? t('60 kl./s') : t('Bez limitu kl./s')}</span></button>
         ${this.ultra2 ? `<button type="button" class="sm-tool-btn sm-ultra-btn${this.ultra2.enabled() ? ' is-active' : ''}"
-          data-action="ultra2" aria-pressed="${this.ultra2.enabled()}" title="NVIDIA RTX · F8 · 4K PNG"
+          data-action="ultra2" aria-pressed="${this.ultra2.enabled()}" title="${this.ultra2.brand === 'Radeon' ? 'AMD Radeon' : 'NVIDIA RTX'} · F8 · 4K PNG"
         >Ultra 2.0</button>` : ''}
         <button
           type="button"

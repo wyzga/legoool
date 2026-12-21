@@ -113,10 +113,23 @@ export let SOFTWARE_GPU = false;
 // Keep automatic Ultra conservative. Unknown/masked renderers and phones keep their old defaults.
 export let ULTRA_GPU = false;
 
+// Strong AMD cards, about an RTX 2060 and up: RX 5700, RX 6600 to 6950, RX 7600 to 7900, RX 9060 and later
+// (laptop M / S ones too), Radeon VII, Radeon PRO W6600 / W7600 and up. Not the RX 5500 / 5600, 6400 / 6500,
+// 7400 / 7500, the Radeon Pro 5000 series in Macs, nor any integrated Radeon (those are "... Graphics").
+const ULTRA2_RADEON_RE =
+  /\bRadeon(?:\(TM\))?\s+(?:(?:RX\s*(?:57\d\d|6[6-9]\d\d|7[6-9]\d\d|9\d[6-9]\d)|PRO\s+W(?:6[6-9]\d\d|7[6-9]\d\d))(?!\d)|VII\b)/i;
+
+/** 'RTX' | 'Radeon' for a card that gets Ultra 2.0, else ''. */
+export function ultra2Brand(name) {
+  if (typeof name !== 'string' || SOFTWARE_GPU_RE.test(name) || /virtualbox|vmware|parallels/i.test(name)) return '';
+  if (/\bNVIDIA\b/i.test(name) && /\bRTX\b/i.test(name)) return 'RTX';
+  if (/\b(?:AMD|ATI)\b/i.test(name) && ULTRA2_RADEON_RE.test(name)) return 'Radeon';
+  return '';
+}
+
 // Only the adapter backing this canvas counts (in particular on hybrid laptops).
 export function supportsUltra2(name) {
-  return typeof name === 'string' && /\bNVIDIA\b/i.test(name) && /\bRTX\b/i.test(name)
-    && !SOFTWARE_GPU_RE.test(name) && !/virtualbox|vmware|parallels/i.test(name);
+  return ultra2Brand(name) !== '';
 }
 
 export function supportsUltra(renderer, mobile = false) {

@@ -28,7 +28,7 @@
 // camera-mode switches and the draft orbit, and derives cinematic amount, focus and DOF.
 // Motion blur always follows the real camera velocity (reprojected through depth).
 import * as THREE from 'three';
-import { LOW_END, SOFTWARE_GPU, ULTRA_GPU, readWebGLRenderer, supportsUltra2 } from './perfTier.js';
+import { LOW_END, SOFTWARE_GPU, ULTRA_GPU, readWebGLRenderer, ultra2Brand } from './perfTier.js';
 
 const ULTRA2_KEY = 'hwg.ultra2';
 
@@ -118,7 +118,7 @@ export const LENS_TUNING = {
   GHOSTS_PLAY: 0.7,
 };
 
-// Ultra 2.0 (RTX): the anamorphic lens pushed hard, the look of a widescreen cinema lens in every shot. The
+// Ultra 2.0: the anamorphic lens pushed hard, the look of a widescreen cinema lens in every shot. The
 // streaks run across the frame, are bluer and much brighter, in play nearly as strong as in replays; more of
 // the frame counts as a light source; the drawn streak through each lamp is longer; the bokeh is a narrow oval.
 export const ULTRA2_LENS = {
@@ -813,7 +813,9 @@ export class PostFX {
       renderer.capabilities?.isWebGL2 && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'))
     );
 
-    this.canUltra2 = this.supported && !LOW_END && supportsUltra2(readWebGLRenderer(renderer.getContext?.()));
+    /** 'RTX' | 'Radeon' on a card that gets Ultra 2.0 (named on its buttons), else ''. */
+    this.ultra2Brand = this.supported && !LOW_END ? ultra2Brand(readWebGLRenderer(renderer.getContext?.())) : '';
+    this.canUltra2 = this.ultra2Brand !== '';
     this.ultraLook = new THREE.Vector4(0, 0, 0, 0);
     let q = quality;
     try {
