@@ -71,6 +71,13 @@ export class CardsScreen {
     this._onKeyDown = this._onKeyDown.bind(this);
     this.el.addEventListener('click', this._onClick);
     window.addEventListener('keydown', this._onKeyDown);
+    // a long surname (BŁASZCZYKOWSKI) is one word that can't wrap: shrink it to the card's width
+    this._fitRaf = 0;
+    this._onResizeFit = () => {
+      cancelAnimationFrame(this._fitRaf);
+      this._fitRaf = requestAnimationFrame(() => this._fitLockNames());
+    };
+    window.addEventListener('resize', this._onResizeFit);
     cardProgress.onChange(() => {
       if (this.visible) this._syncTop();
     });
@@ -221,6 +228,8 @@ export class CardsScreen {
     this.els.album.innerHTML = this._albumHtml();
     this.els.album.hidden = false;
     this.el.classList.add('is-album');
+    this._fitLockNames();
+    document.fonts?.ready?.then(() => this._fitLockNames());
     const slots = this._slots();
     const flash = this.flashId ? slots.findIndex((s) => s.dataset.card === this.flashId) : -1;
     const firstPack = slots.findIndex((s) => s.classList.contains('is-pack'));
@@ -230,6 +239,21 @@ export class CardsScreen {
     this.flashId = null;
     this._syncTop();
     this._syncFoot();
+  }
+
+  /** Shrink a locked card's surname that is wider than its card (the CSS size suits short names). */
+  _fitLockNames() {
+    if (this.mode !== 'album' || this.els.album.hidden) return;
+    for (const label of this.els.album.querySelectorAll('.wc-lock-name')) {
+      label.style.fontSize = '';
+      const slot = label.parentElement;
+      const cs = getComputedStyle(slot);
+      const room = slot.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      const need = label.scrollWidth;
+      if (room <= 0 || need <= room + 1) continue;
+      const size = parseFloat(getComputedStyle(label).fontSize) || 0;
+      if (size > 0) label.style.fontSize = `${Math.max(8, Math.floor(size * (room / need) * 0.96 * 10) / 10)}px`;
+    }
   }
 
   _closeAlbum() {
@@ -499,6 +523,8 @@ export class CardsScreen {
   dispose() {
     this.hide();
     window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('resize', this._onResizeFit);
+    cancelAnimationFrame(this._fitRaf);
     this.el.removeEventListener('click', this._onClick);
     this.el.remove();
   }
