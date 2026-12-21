@@ -390,6 +390,12 @@ export class StartScreen {
     this.el.addEventListener('pointermove', this._onPointerMove);
     this.el.addEventListener('pointerover', this._onPointerOver);
     window.addEventListener('keydown', this._onKeyDown);
+    // the tile names fitted to their tiles again when the window changes size (_fitTileLabels)
+    this._onResizeFit = () => {
+      cancelAnimationFrame(this._fitRaf);
+      this._fitRaf = requestAnimationFrame(() => this._fitTileLabels());
+    };
+    window.addEventListener('resize', this._onResizeFit);
 
     // installable app (src/pwa/pwa.js): "Zainstaluj grę", the iOS hint, "Nowa wersja – odśwież"
     this.pwa = null;
@@ -1231,6 +1237,29 @@ export class StartScreen {
       ${phoneHtml}
     `;
     this._syncPwa();
+    this._fitTileLabels();
+    // (once more when the menu's font has come in: its widths are the ones that count)
+    document.fonts?.ready?.then(() => this._fitTileLabels());
+  }
+
+  /**
+   * A tile's name a size down when a word of it does not fit its tile (a long one-word name in some language,
+   * ACHIEVEMENTS in English): the CSS sizes were picked for the Polish names, a word cannot break, and it ran out
+   * over the tile's edge. Measured at the label's widest allowed width (its max-width in each layout).
+   */
+  _fitTileLabels() {
+    if (!this.visible || !this.uiEl) return;
+    for (const label of this.uiEl.querySelectorAll('.sm-tile-label')) {
+      label.style.fontSize = '';
+      label.style.width = '100%';
+      const room = label.clientWidth;
+      const need = label.scrollWidth;
+      label.style.width = '';
+      if (room <= 0 || need <= room + 1) continue;
+      const size = parseFloat(getComputedStyle(label).fontSize) || 0;
+      // a little under the exact fit: the italic's last letter leans out past its own box
+      if (size > 0) label.style.fontSize = `${Math.max(9, Math.floor(size * (room / need) * 0.96 * 10) / 10)}px`;
+    }
   }
 
   /** Fills the PWA slots (tool bar + bottom-right) without re-rendering the whole screen. */
@@ -1294,6 +1323,8 @@ export class StartScreen {
 
   dispose() {
     this._unsubPwa?.();
+    window.removeEventListener('resize', this._onResizeFit);
+    cancelAnimationFrame(this._fitRaf);
     clearTimeout(this._enterTimer);
     clearTimeout(this._heroTimer);
     clearTimeout(this._tipTimer);
