@@ -454,6 +454,10 @@ export class LegoNightWorld {
     this.elapsed += step;
 
     this.stadium.update(step);
+    // the lively fans (crowd.js LIVELY, strong cards) follow the ball in play
+    if (this.stadium.crowd?.lively) {
+      this.stadium.crowd.watch = matchState && !this.draftMode && !this.hideMatch ? matchState.ball?.pos || null : null;
+    }
 
     if (matchState && !this.draftMode) {
       this.matchGroup.visible = !this.hideMatch; // (hideMatch: a film with its own figures, game/parkFilm1932.js)

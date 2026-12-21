@@ -1,5 +1,5 @@
-// Stadium crowd: ~2k Wisła fans (~1.3k at low density) built from a low-poly version of the players' Klocuch
-// figure (klocuchFan.js, procedural, no GLB), drawn with a handful of InstancedMeshes.
+// Stadium crowd: ~2k Wisła fans (~1.3k at low density, ~2.3k packed on strong cards) built from a low-poly
+// version of the players' Klocuch figure (klocuchFan.js, procedural, no GLB), drawn with a handful of InstancedMeshes.
 // Every fan gets a seeded random look: Wisła home / away / blue shirts, black hoodies (hood up or
 // down), the odd jacket or ultras tee, jeans / dark trousers, players' faces & hairstyles, caps and
 // beanies. Shirt prints and faces come from two small runtime canvas atlases; the cell is chosen per
@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { FAN_RIG, buildKlocuchFanParts, drawKlocuchFanFace } from './klocuchFan.js';
-import { LOW_END, STRONG_MOBILE } from './perfTier.js';
+import { GPU_INFO, LOW_END, STRONG_MOBILE, ULTRA_GPU, supportsUltra2 } from './perfTier.js';
 import { FlatFans } from './flatFans.js';
 
 function createRng(seed = 190606) {
@@ -870,33 +870,42 @@ const CORNER_SEAT_ROWS = [
 ];
 
 /**
- * Crowd density: 'high' (packed derby night, ~2k fans) or 'low' (~1.3k, phones / ?postfx=off|low).
- * Phones with a flagship-class GPU (perfTier.js, STRONG_MOBILE) get the packed stands too.
- * URL ?crowd=low|high overrides.
+ * Crowd density: 'high' (derby night, ~2k fans) or 'low' (~1.3k, phones / ?postfx=off|low); 'packed' on strong
+ * desktop cards (the ones that get Ultra or Ultra 2.0): nearly every seat taken, fans standing on the stairways,
+ * more 3D figures on the old grounds, and the livelier fans (LIVELY: each one their own temper, claps, chats to a
+ * neighbour, gets up, follows the ball, reacts a moment late).
+ * Phones with a flagship-class GPU (perfTier.js, STRONG_MOBILE) get the 'high' stands too.
+ * URL ?crowd=low|high|packed overrides.
  */
 export function detectCrowdDensity() {
   try {
     const q = new URLSearchParams(window.location.search);
     const c = q.get('crowd');
-    if (c === 'low' || c === 'high') return c;
+    if (c === 'low' || c === 'high' || c === 'packed') return c;
     const pf = q.get('postfx');
     if (pf === 'off' || pf === 'low') return 'low';
     if (LOW_END) return 'low';
     const coarse = window.matchMedia?.('(pointer: coarse)').matches;
     if (coarse && Math.min(window.screen.width, window.screen.height) < 820 && !STRONG_MOBILE) return 'low';
+    if (!coarse && (ULTRA_GPU || supportsUltra2(GPU_INFO.renderer)) && !(pf && pf !== 'ultra' && pf !== 'ultra2')) return 'packed';
   } catch {
     // no window (tests): full crowd
   }
   return 'high';
 }
 
+// 'packed' stands: the share of the seats left empty (of the usual one), the share of the stairway places with a fan
+// on their feet, and in the Młyn's standing rows a second ultra on this share of the gaps, MLYN_FRONT nearer the pitch
+export const PACKED = Object.freeze({ EMPTY: 0.25, STAIRS: 0.55, STAIRS_MLYN: 0.8, MLYN_SECOND: 0.7, MLYN_FRONT: 0.62 });
+
 const LOW_DENSITY_KEEP = 0.64;
 
-function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
+export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
   const rand = createRng(19062026);
   const seats = [];
   const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
   const keep = density === 'low' ? LOW_DENSITY_KEEP : 1;
+  const packed = density === 'packed';
   // PEŁNE TRYBUNY: the seats the low density thins out get a flat fan (FlatFans) instead; their own rng, so
   // the 3D fans' places and looks are the same as before
   const fills = [];
@@ -950,7 +959,13 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
   const take = (empty) => {
     const r = rand();
     const lod = rand();
-    return r < empty ? 0 : lod < keep ? 1 : 2;
+    return r < empty * (packed ? PACKED.EMPTY : 1) ? 0 : lod < keep ? 1 : 2;
+  };
+  // 'packed': fans on their feet in the stairways too
+  const stairRand = createRng(16041906);
+  const stairs = (x, y, z, yaw, share, opts) => {
+    if (!packed || stairRand() >= share) return;
+    addFan(x + (stairRand() - 0.5) * 0.5, y, z, yaw + (stairRand() - 0.5) * 0.5, { ...opts, standing: true, jitter: 0.6 });
   };
 
   // Long stands: 5 lower rows (AL / EL) + 6 upper rows (AU / EU) on the printed seat ramps,
@@ -961,6 +976,7 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
     for (let r = 0; r < rows; r++) {
       const z = sz * (z0 + r * dz);
       const y = y0 + r * dy;
+      for (const sx of [-15.2, 0, 15.2]) stairs(sx, y, z, sz < 0 ? 0 : Math.PI, PACKED.STAIRS, { upperSide });
       for (let x = -xMax + (r % 2) * SEAT * 0.5; x <= xMax; x += SEAT) {
         if (Math.abs(x) < 0.85 || Math.abs(Math.abs(x) - 15.2) < 0.85) continue; // stairways
         const k = take(0.04);
@@ -980,11 +996,17 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
     const x = 37.05 + r * 1.76;
     const y = 1.65 + r * 1.34;
     const step = 1.24;
+    if (r <= 8) for (const sz of [-10.5, 10.5]) stairs(x, y, sz, -Math.PI / 2, PACKED.STAIRS_MLYN, { isUltra: true });
     for (let z = -22.35 + (r % 2) * step * 0.5; z <= 22.4; z += step) {
       if (r <= 1 && Math.abs(z) < 2.2) continue; // players tunnel arch!
       if (Math.abs(Math.abs(z) - 10.5) < 0.82) continue; // stairways
       const k = take(0.025);
       if (k === 2) addFill(x, y, z, -Math.PI / 2, { isUltra: true, standing: r <= 8 && fillRand() < 0.72 });
+      // 'packed': the standing rows crammed, a second ultra on the front of the step between two places
+      const z2 = z + step * 0.5;
+      if (r <= 8 && r > 0 && z2 <= 22.4 && Math.abs(Math.abs(z2) - 10.5) >= 0.82) {
+        stairs(x - PACKED.MLYN_FRONT, y, z2, -Math.PI / 2, PACKED.MLYN_SECOND, { isUltra: true });
+      }
       if (k !== 1) continue;
       addFan(x, y, z, -Math.PI / 2, { isUltra: true, standing: r <= 8 && rand() < 0.72 });
     }
@@ -994,6 +1016,7 @@ function generateSeatPlacements(lookRand, kit, { density = 'high' } = {}) {
   for (let r = 0; r < 11; r++) {
     const x = -37.05 - r * 1.76;
     const y = 1.63 + r * 1.315;
+    for (const sz of [-10.5, 10.5]) stairs(x, y, sz, Math.PI / 2, PACKED.STAIRS);
     for (let z = -22.35 + (r % 2) * SEAT * 0.5; z <= 22.4; z += SEAT) {
       if (Math.abs(Math.abs(z) - 10.5) < 0.82) continue;
       const k = take(0.04);
@@ -1069,6 +1092,39 @@ const ANTHEM_PARTS = [
   ['anthemLegR', 'legR', (s) => !s.standing],
   ['anthemScarf', 'raisedScarf', (s) => !s.hasRaisedScarf],
 ];
+
+const GOAL_SEC = 4.2; // the stands celebrating a goal
+
+// LIVELY ('packed' stands): every fan their own temper (energy), rhythm and moments. A fan's time is cut into slots of
+// SLOT_MIN..SLOT_MAX s; in a slot they may clap, chat to a neighbour (turned to them), pump a fist, get up for a moment
+// (the seated ones) or put their hands on their head (the shares below), eased in and out over EASE s; otherwise as
+// usual. They follow the ball (the upper body turns up to LOOK rad; the ball eased over LOOK_TAU s), get up for the
+// wave, a near miss and a goal, each up to LAG_MAX s late.
+export const LIVELY = Object.freeze({
+  SLOT_MIN: 3.5,
+  SLOT_MAX: 9,
+  EASE: 0.45,
+  LOOK: 0.55,
+  LOOK_TAU: 0.7,
+  LAG_MAX: 0.5,
+  CLAP: 0.12,
+  CHAT: 0.13,
+  FIST: 0.07,
+  RISE: 0.08,
+  HEAD: 0.03,
+});
+// (cumulative: a slot's pick below CLAP claps, below CHAT chats, ...)
+const MOMENT = (() => {
+  const L = LIVELY;
+  const chat = L.CLAP + L.CHAT;
+  const fist = chat + L.FIST;
+  const rise = fist + L.RISE;
+  return { CLAP: L.CLAP, CHAT: chat, FIST: fist, RISE: rise, HEAD: rise + L.HEAD };
+})();
+const hash01 = (a, b) => {
+  const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
 
 // ---------------------------------------------------------------------------------------------
 // Per-frame view culling + LOD (StadiumCrowd.prepareRender)
@@ -1173,7 +1229,13 @@ export class StadiumCrowd {
    */
   constructor({ cutawaySide = MATCH_CAMERA_SIDE, density = detectCrowdDensity(), seats = null, createLook = null } = {}) {
     this.cutawaySide = cutawaySide < 0 ? -1 : 1;
-    this.density = density === 'low' ? 'low' : 'high';
+    this.density = density === 'low' ? 'low' : density === 'packed' ? 'packed' : 'high';
+    /** LIVELY: every fan their own temper and moments (the 'packed' stands, strong cards) */
+    this.lively = this.density === 'packed';
+    /** world.js: the ball ({ x, z }) the lively fans follow, null: none */
+    this.watch = null;
+    this._look = { x: 0, z: 0, w: 0 };
+    this._excTotal = 0;
     this.seatsFn = seats;
     this.createLook = createLook || createFanLook;
     this.sharedKit = false; // (initWithKit: the kit is the main crowd's, not disposed here)
@@ -1258,6 +1320,24 @@ export class StadiumCrowd {
       s.bodyY = s.y + (s.standing ? this.kit.lift * s.scale : 0);
       s.cosYaw = Math.cos(s.yaw);
       s.sinYaw = Math.sin(s.yaw);
+    }
+    if (this.lively) {
+      const lr = createRng(20121906);
+      for (const s of seats) {
+        s.energy = 0.45 + lr() + (s.isUltra ? 0.25 : 0); // the size of their bob and sway
+        s.armHz = 1.5 + lr() * 1.5;
+        s.swayHz = 1.8 + lr() * 2;
+        s.hopHz = 8.2 + lr() * 3;
+        s.lag = lr() * LIVELY.LAG_MAX;
+        s.attn = 0.35 + lr() * 0.65; // how closely they follow the ball
+        s.slotLen = LIVELY.SLOT_MIN + lr() * (LIVELY.SLOT_MAX - LIVELY.SLOT_MIN);
+        s.slotOff = lr() * 100;
+        s.seed = lr() * 1000;
+        s.nbr = lr() < 0.5 ? -1 : 1; // the neighbour they chat to
+        s.waveLag = (lr() - 0.5) * 0.12;
+        s.waveJoin = lr() < 0.12 ? 0.3 : 1;
+        s.calm = lr() < 0.18;
+      }
     }
     const mainSeats = [];
     const cutawaySeats = [];
@@ -1386,6 +1466,10 @@ export class StadiumCrowd {
       fanSwayZ: new Float32Array(count),
       fanAnthem: new Float32Array(count), // 0 = as usual .. 1 = on their feet, scarf overhead
       fanLift: new Float32Array(count), // a seated fan's body on the way up
+      fanStand: new Float32Array(count), // 0 = seated .. 1 = on their feet (the anthem, or LIVELY moments)
+      fanUp: new Uint8Array(count), // drawn with the standing legs (fanStand > 0) at the last packing
+      fanCos: new Float32Array(count).fill(1), // the upper body's yaw (LIVELY: turned to the ball / a neighbour)
+      fanSin: new Float32Array(count),
       bodyMatrices: new Float32Array(count * 16),
     };
   }
@@ -1429,7 +1513,7 @@ export class StadiumCrowd {
   }
 
   triggerGoal() {
-    this.celebrationTimer = 4.2;
+    this.celebrationTimer = GOAL_SEC;
     this.excitementTimer = 0;
     this.gloomTimer = 0;
   }
@@ -1459,7 +1543,10 @@ export class StadiumCrowd {
   triggerExcitement(level = 0.85) {
     // a near miss during the silence after a rival goal does not lift the stands
     if (this.gloomTimer > this.gloomReturn) return;
-    this.excitementTimer = Math.max(this.excitementTimer, 1.55 * Math.min(1.2, level));
+    const next = 1.55 * Math.min(1.2, level);
+    if (!(this.excitementTimer > 0)) this._excTotal = next; // (a new roar; a stronger one on top keeps its start)
+    else this._excTotal += Math.max(0, next - this.excitementTimer);
+    this.excitementTimer = Math.max(this.excitementTimer, next);
   }
 
   /**
@@ -1488,6 +1575,21 @@ export class StadiumCrowd {
     }
     if (this.gloomTimer > 0) {
       this.gloomTimer = Math.max(0, this.gloomTimer - step);
+    }
+    if (this.lively) {
+      // the ball the fans follow, eased (heads do not snap to every pass)
+      const w = this.watch;
+      const k = 1 - Math.exp(-step / LIVELY.LOOK_TAU);
+      const on = w && Number.isFinite(w.x) && Number.isFinite(w.z);
+      if (on) {
+        if (this._look.w < 0.01) {
+          this._look.x = w.x;
+          this._look.z = w.z;
+        }
+        this._look.x += (w.x - this._look.x) * k;
+        this._look.z += (w.z - this._look.z) * k;
+      }
+      this._look.w += ((on ? 1 : 0) - this._look.w) * k;
     }
 
     // the stands getting up for the anthem / sitting back down (which fans are drawn standing
@@ -1665,12 +1767,21 @@ export class StadiumCrowd {
     const scarfPivotY = this._scarfPivotY;
 
     // 1. Compute animation parameters per fan once
+    const lively = this.lively;
+    const look = this._look;
+    const goalAge = GOAL_SEC - this.celebrationTimer;
+    const excAge = this._excTotal - this.excitementTimer;
+    const { fanStand, fanUp, fanCos, fanSin } = bucket;
+    let anyStand = false;
     for (let i = 0; i < count; i++) {
       const s = seats[i];
-      let dy = Math.sin(t * s.bobSpeed + s.phase) * (s.isUltra ? 0.036 : 0.018);
-      let armRotX = -0.1 + Math.sin(t * 2.2 + s.phase) * 0.06;
-      let leanX = Math.sin(t * s.bobSpeed + s.phase) * 0.03;
-      let swayZ = Math.sin(t * 2.8 + s.phase) * 0.04;
+      const en = lively ? s.energy : 1;
+      let dy = Math.sin(t * s.bobSpeed + s.phase) * (s.isUltra ? 0.036 : 0.018) * en;
+      let armRotX = -0.1 + Math.sin(t * (lively ? s.armHz : 2.2) + s.phase) * 0.06 * en;
+      let leanX = Math.sin(t * s.bobSpeed + s.phase) * 0.03 * en;
+      let swayZ = Math.sin(t * (lively ? s.swayHz : 2.8) + s.phase) * 0.04 * en;
+      let yawOff = 0; // LIVELY: the upper body turned (to the ball, to a neighbour)
+      let rise = 0; // LIVELY: a seated fan on their feet (0..1)
 
       let aw = 0;
       if (anthemT > 0) {
@@ -1678,7 +1789,6 @@ export class StadiumCrowd {
         aw = x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
       }
       fanAnthem[i] = aw;
-      fanLift[i] = aw > 0 && !s.standing ? liftBase * s.scale * aw : 0;
 
       if (aw >= 1) {
         // (anthem pose below)
@@ -1689,6 +1799,40 @@ export class StadiumCrowd {
       } else if (s.isUltra && Math.sin(t * 0.45 + s.phase * 0.25) > 0.2) {
         armRotX = -1.65 - Math.abs(Math.sin(t * 5.2 + s.phase)) * 0.65;
         dy += Math.abs(Math.sin(t * 5.2 + s.phase)) * 0.09;
+      }
+
+      if (lively && !s.flagHolder && aw < 1) {
+        // the fan's own moment in this slot of their time (LIVELY), eased in and out
+        const u = (t + s.slotOff) / s.slotLen;
+        const n = Math.floor(u);
+        const pick = hash01(s.seed, n);
+        const len = (0.35 + 0.45 * hash01(s.seed + 7.3, n)) * s.slotLen;
+        const at = (u - n) * s.slotLen - 0.4;
+        const m = at <= 0 || at >= len ? 0 : smooth01(at / LIVELY.EASE) * smooth01((len - at) / LIVELY.EASE) * (1 - aw);
+        if (m > 0) {
+          const free = !s.hasRaisedScarf; // (the scarf holders keep their hands up)
+          if (pick < MOMENT.CLAP) {
+            if (free) armRotX = THREE.MathUtils.lerp(armRotX, -1.2 + Math.sin(t * 11 + s.phase) * 0.22, m);
+          } else if (pick < MOMENT.CHAT) {
+            yawOff += s.nbr * 0.6 * m;
+            leanX += 0.05 * m;
+            if (free) armRotX = THREE.MathUtils.lerp(armRotX, -0.6 + Math.sin(t * 3.4 + s.phase) * 0.25, m * 0.8);
+          } else if (pick < MOMENT.FIST) {
+            const p = Math.abs(Math.sin(t * 4.6 + s.phase));
+            if (free) armRotX = THREE.MathUtils.lerp(armRotX, -2.3 - p * 0.55, m);
+            dy += p * 0.05 * m;
+          } else if (pick < MOMENT.RISE) {
+            rise = m;
+          } else if (pick < MOMENT.HEAD) {
+            if (free) armRotX = THREE.MathUtils.lerp(armRotX, -2.95, m);
+          }
+        }
+      }
+      if (lively && look.w > 0.001 && !s.flagHolder) {
+        // following the ball (eased: crowd.update), some more than others
+        let d = Math.atan2(look.x - s.x, look.z - s.z) - s.yaw;
+        d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+        yawOff += Math.max(-LIVELY.LOOK, Math.min(LIVELY.LOOK, d * 0.8)) * s.attn * look.w * (1 - 0.7 * aw);
       }
 
       if (aw > 0) {
@@ -1702,15 +1846,17 @@ export class StadiumCrowd {
       if (s.flagHolder) armRotX = -1.95 + Math.sin(t * 1.3 + s.phase) * 0.05; // both hands on the pole
 
       if (isWave) {
-        const theta = Math.atan2(s.z, s.x);
+        const theta = Math.atan2(s.z, s.x) + (lively ? s.waveLag : 0);
         let delta = theta - (waveAngleHead - Math.PI);
         while (delta > Math.PI) delta -= Math.PI * 2;
         while (delta < -Math.PI) delta += Math.PI * 2;
-        const waveEnv = waveAmp * Math.exp(-delta * delta * WAVE.SHARP);
+        const waveEnv = waveAmp * Math.exp(-delta * delta * WAVE.SHARP) * (lively ? s.waveJoin : 1);
         if (waveEnv > 0.005) {
-          dy += waveEnv * 0.34;
+          // (LIVELY: the seated ones get up for it, a few only half-heartedly)
+          dy += waveEnv * (lively && !s.standing ? 0.12 : 0.34);
           armRotX = THREE.MathUtils.lerp(armRotX, -2.55, waveEnv);
           leanX -= waveEnv * 0.08;
+          if (lively) rise = Math.max(rise, smooth01((waveEnv - 0.3) / 0.5)); // (the crest only)
         }
       }
 
@@ -1723,19 +1869,27 @@ export class StadiumCrowd {
           leanX += (up ? -0.21 : 0.34) * k;
           dy += (up ? 0.19 : -0.08) * k;
           if (up) armRotX = THREE.MathUtils.lerp(armRotX, -2.94, k);
+          if (up && lively) rise = Math.max(rise, k);
         }
       } else if (isExcited) {
-        const bounce = Math.abs(Math.sin(t * 8.5 + s.phase));
-        dy += bounce * 0.24 * excFade;
-        armRotX = THREE.MathUtils.lerp(armRotX, -2.15 - bounce * 0.35, excFade);
+        // (LIVELY: each a moment late, about half of them up off their seats)
+        const ef = lively ? excFade * smooth01((excAge - s.lag * 0.6) / 0.2) : excFade;
+        const bounce = Math.abs(Math.sin(t * (lively ? s.hopHz * 0.85 : 8.5) + s.phase));
+        dy += bounce * 0.24 * ef;
+        armRotX = THREE.MathUtils.lerp(armRotX, -2.15 - bounce * 0.35, ef);
+        if (lively && hash01(s.seed, 3.7) < 0.5) rise = Math.max(rise, ef);
       }
 
       if (isGoal) {
-        const hop = Math.abs(Math.sin(t * 9.8 + s.phase));
-        dy += hop * s.jumpAmp * goalFade;
-        armRotX = THREE.MathUtils.lerp(armRotX, -2.42 - Math.sin(t * 11 + s.phase) * 0.28, goalFade);
-        leanX = Math.sin(t * 9.8 + s.phase) * 0.1 * goalFade;
-        swayZ = Math.cos(t * 7.5 + s.phase) * 0.09 * goalFade;
+        // (LIVELY: each up a moment late, at their own pace; a few calmer ones only raise their arms)
+        const gf = lively ? goalFade * smooth01((goalAge - s.lag) / 0.25) : goalFade;
+        const hz = lively ? s.hopHz : 9.8;
+        const hop = Math.abs(Math.sin(t * hz + s.phase));
+        dy += hop * s.jumpAmp * gf * (lively && s.calm ? 0.2 : 1);
+        armRotX = THREE.MathUtils.lerp(armRotX, -2.42 - Math.sin(t * 11 + s.phase) * 0.28, gf);
+        leanX = Math.sin(t * hz + s.phase) * 0.1 * gf + leanX * (1 - gf);
+        swayZ = Math.cos(t * 7.5 + s.phase) * 0.09 * gf + swayZ * (1 - gf);
+        if (lively) rise = Math.max(rise, gf);
       }
 
       if (gW > 0) {
@@ -1746,21 +1900,43 @@ export class StadiumCrowd {
         armRotX = THREE.MathUtils.lerp(armRotX, gArm, gW);
         leanX = THREE.MathUtils.lerp(leanX, onHead ? -0.05 : 0.13, gW);
         swayZ *= 1 - gW;
+        rise *= 1 - gW;
+        yawOff *= 1 - gW;
       }
 
       if (this.phones && vis[i] && !s.hasRaisedScarf && !s.flagHolder && aw === 0 && !gW &&
           !isWave && !this.closeCall && i % 17 === 3 && (isGoal || Math.sin(t * 0.6 + s.phase) > -0.24)) {
         armRotX = -2.52 + Math.sin(t * 1.8 + s.phase) * 0.09;
+        rise = 0;
+        yawOff = 0;
         this.phones.hold(s, dy, armRotX);
+      }
+      // on their feet: the anthem, or (LIVELY) up for a moment; the standing / seated legs swap
+      const stand = s.standing ? 0 : Math.max(aw, rise);
+      fanStand[i] = stand;
+      fanLift[i] = stand > 0 ? liftBase * s.scale * stand : 0;
+      const up = stand > 0 ? 1 : 0;
+      if (up) anyStand = true;
+      if (up !== fanUp[i]) {
+        fanUp[i] = up;
+        packAttrs = true; // (which fans the seated / standing legs are drawn for changed)
       }
       fanDy[i] = dy;
       fanArmRotX[i] = armRotX;
       fanLeanX[i] = leanX;
       fanSwayZ[i] = swayZ;
+      let cy = s.cosYaw;
+      let sy = s.sinYaw;
+      if (yawOff !== 0) {
+        cy = Math.cos(s.yaw + yawOff);
+        sy = Math.sin(s.yaw + yawOff);
+      }
+      fanCos[i] = cy;
+      fanSin[i] = sy;
       if (!vis[i]) continue; // off screen: no matrices (flags still read fanDy)
 
       // Upper-body matrix, shared by torso / head / hair / hats / hoods / neck scarf
-      composeFan(bodyMatrices, i * 16, s.x, s.bodyY + fanLift[i] + dy, s.z, leanX, s.cosYaw, s.sinYaw, swayZ * 0.5, s.scale);
+      composeFan(bodyMatrices, i * 16, s.x, s.bodyY + fanLift[i] + dy, s.z, leanX, cy, sy, swayZ * 0.5, s.scale);
     }
 
     // 2. Pack every visible fan into its part meshes (near or far LOD)
@@ -1774,7 +1950,7 @@ export class StadiumCrowd {
       const e = meshes.legsSeated;
       for (let k = 0; k < e.indices.length; k++) {
         const i = e.indices[k];
-        if (!vis[i] || fanAnthem[i] > 0) continue; // (on their feet for the anthem: anthemLegL / R)
+        if (!vis[i] || fanStand[i] > 0) continue; // (on their feet: anthemLegL / R)
         const s = seats[i];
         composeFan(el, 0, s.x, s.y + Math.max(0, fanDy[i]) * 0.35, s.z, 0, s.cosYaw, s.sinYaw, 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
@@ -1785,13 +1961,15 @@ export class StadiumCrowd {
       if (!meshes[key]) continue;
       const e = meshes[key];
       const anthem = key.startsWith('anthem');
-      if (anthem && !(anthemT > 0)) continue;
+      if (anthem && !anyStand) continue;
       const pivot = this.kit.parts[anthem ? (key === 'anthemLegL' ? 'legL' : 'legR') : key]?.pivotY || 0;
       for (let k = 0; k < e.indices.length; k++) {
         const i = e.indices[k];
-        if (!vis[i] || (anthem && !(fanAnthem[i] > 0))) continue;
+        if (!vis[i] || (anthem && !(fanStand[i] > 0))) continue;
         const s = seats[i];
-        composeFan(el, 0, s.x, s.y + Math.max(0, fanDy[i]) + pivot * s.scale, s.z, 0, s.cosYaw, s.sinYaw, 0, s.scale);
+        // (a seated fan getting up: the straight legs come up out of the step with the body, not ahead of it)
+        const sink = anthem ? (1 - fanStand[i]) * liftBase * s.scale : 0;
+        composeFan(el, 0, s.x, s.y + Math.max(0, fanDy[i]) + pivot * s.scale - sink, s.z, 0, s.cosYaw, s.sinYaw, 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
@@ -1805,11 +1983,11 @@ export class StadiumCrowd {
         if (vis[i] && fanAnthem[i] < hideAt) packInstance(e, k, vis[i], bodyMatrices, i * 16);
       }
     }
-    if (meshes.anthemHips && anthemT > 0) {
+    if (meshes.anthemHips && anyStand) {
       const e = meshes.anthemHips;
       for (let k = 0; k < e.indices.length; k++) {
         const i = e.indices[k];
-        if (vis[i] && fanAnthem[i] > 0) packInstance(e, k, vis[i], bodyMatrices, i * 16);
+        if (vis[i] && fanStand[i] > 0) packInstance(e, k, vis[i], bodyMatrices, i * 16);
       }
     }
 
@@ -1820,7 +1998,7 @@ export class StadiumCrowd {
         const i = e.indices[k];
         if (!vis[i]) continue;
         const s = seats[i];
-        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + armPivotY * s.scale, s.z, fanArmRotX[i], s.cosYaw, s.sinYaw, 0, s.scale);
+        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + armPivotY * s.scale, s.z, fanArmRotX[i], fanCos[i], fanSin[i], 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
@@ -1836,7 +2014,7 @@ export class StadiumCrowd {
         const drop = gW > 0 ? gW * (fanArmRotX[i] + 2.38) : 0;
         // (held still for the anthem)
         const rx = Math.sin(t * 3.1 + s.phase) * 0.1 * (1 - gW) * (1 - fanAnthem[i]) + drop;
-        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + scarfPivotY * s.scale, s.z, rx, s.cosYaw, s.sinYaw, fanSwayZ[i] * 1.4, s.scale);
+        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + scarfPivotY * s.scale, s.z, rx, fanCos[i], fanSin[i], fanSwayZ[i] * 1.4, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
@@ -1852,7 +2030,7 @@ export class StadiumCrowd {
         const open = Math.min(1, (aw - ANTHEM.SCARF_FROM) / (1 - ANTHEM.SCARF_FROM));
         // lowered with the hands when the arms leave the anthem pose (a roar from the stands, a rival goal)
         const rx = Math.max(0, fanArmRotX[i] - ANTHEM.ARMS) * 0.9;
-        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + scarfPivotY * s.scale, s.z, rx, s.cosYaw, s.sinYaw, fanSwayZ[i] * 1.4, s.scale * open);
+        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + scarfPivotY * s.scale, s.z, rx, fanCos[i], fanSin[i], fanSwayZ[i] * 1.4, s.scale * open);
         packInstance(e, k, vis[i], el, 0);
       }
     }

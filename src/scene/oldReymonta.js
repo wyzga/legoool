@@ -88,6 +88,7 @@ export const OLD_REYMONTA = Object.freeze({
   FAN_STEP: 1.12, // places along a row
   FAN_3D: 0.42,
   FAN_3D_LOW: 0.24,
+  FAN_3D_PACKED: 0.7, // (strong cards: crowd.js detectCrowdDensity)
   FAN_EMPTY: 0.05,
 });
 
@@ -1594,7 +1595,7 @@ export function oldReymontaSeats(kit, { density = 'high', rows = O.ROWS } = {}) 
   const lookRand = mulberry(1906);
   const fillRand = mulberry(1979);
   const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
-  const share = density === 'low' ? O.FAN_3D_LOW : O.FAN_3D;
+  const share = density === 'low' ? O.FAN_3D_LOW : density === 'packed' ? O.FAN_3D_PACKED : O.FAN_3D;
   const seats = [];
   const fills = [];
   const place = (x, y, z, yaw, standing, upperSide) => {

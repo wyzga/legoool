@@ -111,6 +111,7 @@ export const REYMONTA_1998 = Object.freeze({
   FAN_STEP: 1.12,
   FAN_3D: 0.4,
   FAN_3D_LOW: 0.22,
+  FAN_3D_PACKED: 0.7, // (strong cards: crowd.js detectCrowdDensity)
   FAN_EMPTY: 0.12,
   FLOODLIGHTS_FROM: 2001,
 });
@@ -1948,7 +1949,7 @@ export function reymonta1998Seats(kit, { density = 'high', year = 1998, createLo
   const lookRand = mulberry(1906);
   const fillRand = mulberry(2004);
   const lookOpts = { hairStyles: kit.hairKeys.length, faces: kit.faceCount };
-  const share = density === 'low' ? R.FAN_3D_LOW : R.FAN_3D;
+  const share = density === 'low' ? R.FAN_3D_LOW : density === 'packed' ? R.FAN_3D_PACKED : R.FAN_3D;
   const seats = [];
   const fills = [];
   const place = (x, y, z, yaw, standing, { ultra = false, empty = R.FAN_EMPTY, side = null } = {}) => {
