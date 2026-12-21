@@ -93,6 +93,32 @@ export const TIFO_SHOT = Object.freeze({
   to: Object.freeze({ pos: [2.5, 6.4, 3.0], look: [46, 8.8, 0.5], fov: 55 }),
 });
 
+// ?lysy (game/easterEggs.js): straight after the cut away to the choreo (or in its place) the camera cuts to
+// the capo on his nest at the foot of the Młyn and flies round him: from the pitch behind his back, up past
+// his left side over the nest (his bald head from above), down in front of him between the empty front rows
+// under the nest, looking back at his face with the pitch behind. The walkout runs on meanwhile.
+export const CAPO_SHOT = Object.freeze({
+  at: TIFO_SHOT.at, // without the choreo: where the choreo would be
+  dur: 6.6,
+  extend: 3.4,
+  // the capo (scene/capo.js NEST, head ≈ 1.6 over the plate at y 3.6) faces the stand (+x)
+  pos: Object.freeze([
+    [27.6, 4.5, -6.6],
+    [32.9, 6.6, -4.7],
+    [36.9, 7.3, -3.3],
+    [39.25, 6.25, -1.5],
+  ]),
+  look: Object.freeze({ from: [36.9, 4.9, 0.25], to: [36.85, 4.75, -0.05] }),
+  fov: Object.freeze({ from: 32, to: 47 }),
+});
+// after the walkout's cut away: back on the teams fanning out into the line for at least this long
+const AWAY_RETURN = 3.1;
+const CAPO_PATH = new THREE.CatmullRomCurve3(
+  CAPO_SHOT.pos.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
+  false,
+  'centripetal'
+);
+
 export const DRAGON_PATH = Object.freeze({
   // (d0 -> d1: its bearing from the stadium centre relative to the orbiting camera's, radians)
   fly: { t0: 0.15, d0: 0.72, d1: -0.55, r0: 56, r1: 54, y0: 36, y1: 30, leave: -0.3, climb: 2.4, gone: 6.5, scale: 1.35, flapAmp: 0.62, beat: 2.3, beatAt: 0.45, climbLead: 0.9, climbBeat: 1.9, sway: 0.045 },
@@ -114,10 +140,10 @@ function spinEase(b, e = 0.2) {
 
 /**
  * @param {null|{duration:number, fadeOutStart?:number, phrases?:Array, climax?:number}} cues
- * @param {{ finale?: boolean, tifo?: boolean }} [opts] finale: the dragon's closing beat after the anthem (FINALE);
- *   tifo: the cut away to the Młyn's choreo in the walkout (TIFO_SHOT)
+ * @param {{ finale?: boolean, tifo?: boolean, capo?: boolean }} [opts] finale: the dragon's closing beat after the anthem (FINALE);
+ *   tifo: the cut away to the Młyn's choreo in the walkout (TIFO_SHOT); capo: the cut away to the bald capo (?lysy, CAPO_SHOT)
  */
-export function buildTimeline(cues = null, { finale = false, tifo = false } = {}) {
+export function buildTimeline(cues = null, { finale = false, tifo = false, capo = false } = {}) {
   const orbit0 = 0;
   const fpv0 = FALLBACK.orbitDur;
   const fpv1 = fpv0 + FALLBACK.fpvDur;
@@ -125,7 +151,16 @@ export function buildTimeline(cues = null, { finale = false, tifo = false } = {}
   const walkDone = walk0 + walkoutDuration();
   const tifo0 = tifo ? fpv1 + TIFO_SHOT.at : null;
   const tifo1 = tifo ? tifo0 + TIFO_SHOT.dur : null;
-  const cut = walkDone + 1.0 + (tifo ? TIFO_SHOT.extend : 0); // fade-through-black cut from walkout tracking to the anthem dolly
+  const capo0 = capo ? (tifo ? tifo1 : fpv1 + CAPO_SHOT.at) : null;
+  const capo1 = capo ? capo0 + CAPO_SHOT.dur : null;
+  // the walkout's cut away (choreo, capo or both one after the other)
+  const away0 = tifo ? tifo0 : capo0;
+  const away1 = capo ? capo1 : tifo1;
+  const awayExtend = (tifo ? TIFO_SHOT.extend : 0) + (capo ? CAPO_SHOT.extend : 0);
+  const walkBase = walkDone + 1.0; // the walkout's own end (no cut away)
+  // fade-through-black cut from walkout tracking to the anthem dolly; after a cut away at least
+  // AWAY_RETURN s back on the walkout (choreo and capo one after the other would run past the walkout)
+  const cut = Math.max(walkBase + awayExtend, away1 != null ? away1 + AWAY_RETURN : 0);
   const lineup0 = cut + 0.3;
   const climaxMin = lineup0 + 10;
   const climaxMax = lineup0 + 24;
@@ -200,6 +235,12 @@ export function buildTimeline(cues = null, { finale = false, tifo = false } = {}
     walkDone,
     tifo0,
     tifo1,
+    walkBase,
+    capo0,
+    capo1,
+    away0,
+    away1,
+    awayExtend,
     cut,
     lineup0,
     climax,
@@ -526,7 +567,8 @@ export class CameraSmoother {
     const target = this._target.copy(pose.look).sub(pose.pos);
     const dist = Math.max(1e-3, target.length());
     target.divideScalar(dist);
-    const hardCut = (this.shot === 'walkout' && pose.shot === 'lineup') || (this.shot !== pose.shot && (this.shot === 'tifo' || pose.shot === 'tifo'));
+    const away = (s) => s === 'tifo' || s === 'capo'; // the walkout's cut aways
+    const hardCut = (this.shot === 'walkout' && pose.shot === 'lineup') || (this.shot !== pose.shot && (away(this.shot) || away(pose.shot)));
     if (!this.ready || hardCut) {
       this.dir.copy(target);
       this.dirVel.set(0, 0, 0);
@@ -893,11 +935,11 @@ export function escortState(plan, t, tl, out) {
 export function walkoutPose(t, tl, out) {
   // t: absolute timeline seconds
   let a = clamp01((t - tl.fpv1) / Math.max(1, tl.cut - tl.fpv1));
-  if (tl.tifo0 != null) {
-    // the choreo's cut away (TIFO_SHOT): the tracking up to it at the usual pace, and back from it to
-    // the second phase, the lines fanning out (the teams walked on meanwhile)
-    const base = tl.cut - TIFO_SHOT.extend;
-    a = t < tl.tifo0 ? clamp01((t - tl.fpv1) / Math.max(1, base - tl.fpv1)) : lerp(0.62, 1, clamp01((t - tl.tifo1) / Math.max(1, tl.cut - tl.tifo1)));
+  if (tl.away0 != null) {
+    // the cut away (the choreo TIFO_SHOT, the capo CAPO_SHOT): the tracking up to it at the usual pace, and
+    // back from it to the second phase, the lines fanning out (the teams walked on meanwhile)
+    const base = tl.walkBase;
+    a = t < tl.away0 ? clamp01((t - tl.fpv1) / Math.max(1, base - tl.fpv1)) : lerp(0.62, 1, clamp01((t - tl.away1) / Math.max(1, tl.cut - tl.away1)));
   }
   // Phase 1 (0 → .55): low side tracking alongside the columns as they leave the tunnel
   // Phase 2 (.55 → 1): rise and drift back to watch the two lines fan out into the row
@@ -926,6 +968,18 @@ export function tifoPose(t, tl, out) {
   out.pos.set(lerp(A.pos[0], B.pos[0], a), lerp(A.pos[1], B.pos[1], a), lerp(A.pos[2], B.pos[2], a));
   out.look.set(lerp(A.look[0], B.look[0], a), lerp(A.look[1], B.look[1], a), lerp(A.look[2], B.look[2], a));
   out.fov = lerp(A.fov, B.fov, a);
+  out.roll = 0;
+  out.bank = 0;
+  return out;
+}
+
+// Shot C3 — the bald capo (?lysy, CAPO_SHOT): round him on his nest, from behind to his face
+export function capoPose(t, tl, out) {
+  const a = easeInOut(clamp01((t - tl.capo0) / CAPO_SHOT.dur));
+  CAPO_PATH.getPointAt(a, out.pos);
+  const L = CAPO_SHOT.look;
+  out.look.set(lerp(L.from[0], L.to[0], a), lerp(L.from[1], L.to[1], a), lerp(L.from[2], L.to[2], a));
+  out.fov = lerp(CAPO_SHOT.fov.from, CAPO_SHOT.fov.to, a);
   out.roll = 0;
   out.bank = 0;
   return out;
@@ -1125,6 +1179,9 @@ export function cameraAt(t, tl, fpv, out) {
   } else if (tl.tifo0 != null && t >= tl.tifo0 && t < tl.tifo1) {
     tifoPose(t, tl, out);
     out.shot = 'tifo';
+  } else if (tl.capo0 != null && t >= tl.capo0 && t < tl.capo1) {
+    capoPose(t, tl, out);
+    out.shot = 'capo';
   } else if (t < tl.cut) {
     walkoutPose(t, tl, out);
     out.shot = 'walkout';

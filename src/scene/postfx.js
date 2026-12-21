@@ -1716,6 +1716,7 @@ export class PostFX {
       else if (shot === 'fpv') Object.assign(out, { cinematic: 0.85, dof: 0 });
       else if (shot === 'walkout' || shot === 'lineup') Object.assign(out, { cinematic: 1, dof: 1 });
       else if (shot === 'tifo') Object.assign(out, { cinematic: 1, dof: 0 }); // the Młyn's choreo: the whole stand sharp
+      else if (shot === 'capo') Object.assign(out, { cinematic: 1, dof: 0.8 }); // ?lysy: the capo sharp, the Młyn soft behind
       else if (shot === 'spin') Object.assign(out, { cinematic: 1, dof: 0 }); // the look round the bowl: lamps in the lens
       else if (shot === 'wide') Object.assign(out, { cinematic: 0.85, dof: 0.3 });
       else if (shot === 'finale') Object.assign(out, { cinematic: 1, dof: 0 }); // the tilt up to the dragon on the roof

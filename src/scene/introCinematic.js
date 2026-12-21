@@ -42,6 +42,7 @@ import { MlynTifo } from './introTifo.js';
 import { createInflatableTunnel } from './introProps.js';
 import { dressReferee, pickRefereeData } from './refereeVisual.js';
 import { TEAM_IDENTITY } from '../game/teamIdentity.js';
+import { LYSY_NICK } from '../game/easterEggs.js';
 import { t } from '../i18n.js';
 import { listGamepads } from '../game/virtualPads.js';
 import { isLowEnd } from './perfTier.js';
@@ -341,7 +342,10 @@ export class IntroCinematic {
     // the Młyn's choreo: only before the first match of a Twierdza Reymonta attempt (introTifo.js)
     this._tifoOn = this.config.mode === 'fortress' && Number(this.config.fortress?.matchIndex) === 0;
     this._bengalsLit = false;
-    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset), tifo: this._tifoOn });
+    // ?lysy (game/easterEggs.js): the cut away to the bald capo on his nest, when he is there (today's stadium)
+    const capo = this.world?.stadium?.capo;
+    this._capoOn = Boolean(capo?.bald && capo.group?.visible);
+    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset), tifo: this._tifoOn, capo: this._capoOn });
     this.smoother.reset();
     this._tilt = null;
     this._lineupCaptionAt = this._pickAnthemCaptionTime();
@@ -396,7 +400,7 @@ export class IntroCinematic {
       } catch (err) {
         console.warn('[Intro] dragon unavailable:', err);
         this.dragon = null;
-        this.tl = buildTimeline(this.cues, { tifo: this._tifoOn });
+        this.tl = buildTimeline(this.cues, { tifo: this._tifoOn, capo: this._capoOn });
         this._lineupCaptionAt = this._pickAnthemCaptionTime();
         this._captionList = this._captions();
       }
@@ -849,7 +853,7 @@ export class IntroCinematic {
       {
         key: 'teams',
         from: tl.walk0 + 2.4,
-        to: tl.tifo0 != null ? Math.min(tl.walk0 + 8.6, tl.tifo0 - 0.15) : tl.walk0 + 8.6,
+        to: tl.away0 != null ? Math.min(tl.walk0 + 8.6, tl.away0 - 0.15) : tl.walk0 + 8.6,
         kicker: t('Wyjście drużyn'),
         titleHtml: `<span class="t-red">${TEAM_IDENTITY.red.title}</span><span class="vs">vs</span><span class="t-blue">${TEAM_IDENTITY.blue.title}</span>`,
         sub: gkR && gkB ? t('Na czele bramkarze: {a} i {b}', { a: gkR, b: gkB }) : t('Na czele sędzia i bramkarze'),
@@ -863,6 +867,17 @@ export class IntroCinematic {
               kicker: t('Sektor C · Młyn'),
               title: t('Witamy w Twierdzy!'),
               sub: t('Mecz 1 z {n}', { n: this.config.fortress?.total || 17 }),
+            },
+          ]
+        : []),
+      ...(tl.capo0 != null
+        ? [
+            {
+              key: 'capo',
+              from: tl.capo0 + 0.9,
+              to: tl.capo1 - 0.1,
+              kicker: t('Na gnieździe dziś'),
+              title: LYSY_NICK, // a nickname: the same in every language
             },
           ]
         : []),

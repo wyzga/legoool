@@ -80,6 +80,7 @@ export default {
   'Hymn Wisły Kraków': 'Wisła Kraków anthem',
   'Szaliki w górę!': 'Scarves up!',
   'Sektor C · Młyn': 'Sector C · the Młyn',
+  'Na gnieździe dziś': 'On the nest today',
   'Witamy w Twierdzy!': 'Welcome to the Fortress!',
   'Mecz 1 z {n}': 'Match 1 of {n}',
   'Pomiń intro i przejdź do meczu': 'Skip the intro and go to the match',

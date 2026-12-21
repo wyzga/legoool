@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import * as KF from './klocuchFigure.js';
 import * as SL from './sectorLamps.js';
 import { SILENCE_RETURN_AT, isRivalGoalSilence } from '../game/rivalGoalSilence.js';
+import { isLysyEgg } from '../game/easterEggs.js';
 
 // The nest (game units, measured from the GLB): round plate (r ≈ 0.5) on top of the platform,
 // pitch-side posts at x ≈ 36.21, z ≈ -0.97 / 0.92 (tops at y ≈ 3.82).
@@ -216,6 +217,7 @@ export class CapoFan {
     this.subPose = Object.fromEntries(SUBS.map((m) => [m, blankPose()]));
     this.pose = blankPose();
     this.ok = false;
+    this.bald = isLysyEgg();
 
     if (typeof KF.buildKlocuchFigure !== 'function') return;
     this._build();
@@ -245,7 +247,8 @@ export class CapoFan {
         bootStripe2: '#C8102E',
         sole: '#ECECEC',
       },
-      look: { hairStyle: 'buzz', beard: 'short_beard', beardHex: '#3a2518', expr: 'shout', browStyle: 'stern', skinHex: '#E8BA92', hairHex: '#2a1a10' },
+      // ?lysy (game/easterEggs.js): "Łysy po krakosku", shaved bald and clean-shaven
+      look: { hairStyle: this.bald ? 'bald' : 'buzz', beard: this.bald ? 'none' : 'short_beard', beardHex: '#3a2518', expr: 'shout', browStyle: 'stern', skinHex: '#E8BA92', hairHex: '#2a1a10' },
       preset: 'standard',
       height: CAPO_HEIGHT,
       castShadow: true,
