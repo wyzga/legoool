@@ -5,7 +5,7 @@ import { MATCH_CAMERA_SIDE } from './camera.js';
 import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.js';
 import { applyBrickCorners } from './brickCorners.js';
 import { buildSkyboxes } from './skyboxes.js';
-import { createBrickPitchMaterial } from './brickPitch.js';
+import { PITCH_TURF, createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
 import { CornerFlags } from './cornerFlags.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
@@ -1291,6 +1291,7 @@ export class NightStadium {
     const brickPitch = createBrickPitchMaterial({ maxAnisotropy });
     this.pitchTex = brickPitch.texture;
     this.pitchUniforms = brickPitch.uniforms;
+    this._applyPitchLook(); // (ŻYWA MURAWA on today's green)
     const pitchMat = brickPitch.material;
     const pitchMesh = new THREE.Mesh(new THREE.PlaneGeometry(PLANE_W, PLANE_H), pitchMat);
     pitchMesh.rotation.x = -Math.PI / 2;
@@ -1750,6 +1751,13 @@ export class NightStadium {
     }
     u.uBpMud.value = old ? 1 : park ? 0.85 : 0;
     if (u.uBpScatter) u.uBpScatter.value = park ? 0.75 : 0;
+    // ŻYWA MURAWA: today's green is not one even green (brickPitch.js PITCH_TURF); the old grounds keep their own
+    const today = !old && !park;
+    if (u.uBpTurf) {
+      u.uBpTurf.value = today ? PITCH_TURF.TURF : 0;
+      u.uBpWear.value = today && !LOW_END ? PITCH_TURF.WEAR : 0;
+      u.uBpMow.value = today ? 1 : 0;
+    }
     if (park) {
       u.uBpMudA.value.set('#9a8058'); // dry, sandy earth (the 1979 mud is dark and wet)
       u.uBpMudB.value.set('#b49a6c');

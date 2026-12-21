@@ -11,6 +11,7 @@ import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKit
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender, OBJECT_BLUR_TUNING } from './postfx.js';
+import { DivotFx } from './divotFx.js';
 import { PitchMarks } from './pitchMarks.js';
 import { KitDirt } from '../game/kitDirt.js';
 import { richFxOn, setRichFxRuntimeOff } from './richFx.js';
@@ -148,6 +149,9 @@ export class LegoNightWorld {
     // Flying LEGO bricks on slide tackles, won balls & interceptions (+ HUD pop over the canvas)
     this.brickFx = new BrickBurst({ container: containerEl, getQuality: () => this.postfx?.quality });
     this.matchGroup.add(this.brickFx.group);
+    // KĘPKI MURAWY: the tufts slide tackles tear out (divotFx.js; the rules: game/divots.js)
+    this.divotFx = new DivotFx();
+    this.matchGroup.add(this.divotFx.group);
     // rain: droplets and rings under the running boots, a splash when someone slips (strong devices only)
     this.footSplash = LOW_END ? null : new FootSplash(this.matchGroup);
     // KLOCKOWA PIANKA SĘDZIEGO: the referee's foam at a direct free kick (refSpray.js); onRefSpray (main.js): the hiss
@@ -600,6 +604,7 @@ export class LegoNightWorld {
         hidden: Boolean(this.hideDecor) || Number.isFinite(matchState.fullTimeT),
         snow: (this.weather?.snowCover || 0) > 0.03,
       });
+      this.divotFx?.update(step);
       // slide streaks, wear and snow tracks (the live match only: a replay leaves nothing new)
       if (this.pitchMarks && !matchState.paused && !this.hideDecor && matchState.phase === 'playing') {
         this.pitchMarks.update(matchState, step, this.weather.pitchEnv());
@@ -930,6 +935,7 @@ export class LegoNightWorld {
   /** Engine events -> brick debris; won balls also get a small shake + 'hit' pulse. */
   handleBrickFxEvent(evt) {
     this.bodyLanguage?.handleEvent(evt); // (offline and online events both come through here)
+    this.divotFx?.handleEvent(evt);
     // KLOCKOWA PIANKA: a match (re)starts / the 2nd half: a clean pitch
     if (evt?.type === 'kickoff' || evt?.type === 'second_half') this.refSpray?.clear();
     this._pyroEvent(evt);

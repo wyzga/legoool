@@ -712,6 +712,7 @@ async function bootstrap() {
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       matchTracker?.handleEvent(eventObj); // shot map, pass runs, the player of the match's title
       world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
+      if (eventObj?.type === 'divot_hit') matchHud?.showToast(t('Rykoszet!'), 900); // KĘPKI MURAWY (game/divots.js)
       hapticsForEvent(eventObj, 'red'); // the phone buzzes (the pad rumbles in the switch below)
       if (type === 'pad_lost') {
         matchHud?.showToast(
@@ -3007,6 +3008,7 @@ async function bootstrap() {
         // ROZWAŁKA online: the mode's own events (the walls, crates, SMOCZYCA...), from our side
         if (onlineMayhem && ev.type.startsWith('mayhem_')) handleMayhemEvent(ev, onlineMyTeam === 'blue' ? 'blue' : 'red');
         world?.handleBrickFxEvent?.(ev);
+        if (ev.type === 'divot_hit') matchHud?.showToast(t('Rykoszet!'), 900); // KĘPKI MURAWY (game/divots.js)
         hapticsForEvent(ev, onlineMyTeam, { rumble: (o) => engine?.rumble?.(o) }); // phone + pad, from our side
         // PRAWIE GOL: the freeze lands when the interpolated picture reaches the hit (INTERP_DELAY_MS later)
         const nearMiss = nearMissOf(ev);

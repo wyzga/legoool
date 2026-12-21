@@ -27,6 +27,22 @@ export const BRICK_PITCH = Object.freeze({
   resZ: 176,
 });
 
+// ŻYWA MURAWA: today's green pitch is not one even green. Mown in a plaid, like a big club's pitch: stripes across
+// the pitch (BAND_X wide: 16 between the goal lines, the halfway line on an edge) crossed by stripes along it (BAND_Z:
+// 10 between the touchlines), each the light or the dark way, so four greens (LIGHT where both are light, DARK where
+// both dark, the two halfway ones between), drawn stud by stud instead of by plate. TURF: broad lighter / darker
+// drifts and, close up, studs of a brighter and a darker green in patches; WEAR: the goalmouths, the penalty spots
+// and the centre worn to a yellower green (uBpWorn) with a few studs down to the soil. Far off every stud detail fades
+// into its average (no shimmer); phones (LOW_END) get no wear.
+export const PITCH_TURF = Object.freeze({
+  TURF: 0.8,
+  WEAR: 0.3,
+  BAND_X: 3.75,
+  BAND_Z: 3.8,
+  LIGHT: 1.14,
+  DARK: 0.55,
+});
+
 // Marking geometry (same layout the old canvas pitch texture had)
 const HALF_X = 30;
 const HALF_Z = 19;
@@ -166,6 +182,13 @@ uniform float uBpMud;   // STARY STADION (oldReymonta.js): 0 = none .. 1 = the c
 uniform vec3 uBpMudA;
 uniform vec3 uBpMudB;
 uniform float uBpScatter; // 1932 (park1932.js): worn bare spots all over the pitch, not only the goalmouths
+// ŻYWA MURAWA (today's green pitch, stadium.js _applyPitchLook): see PITCH_TURF
+uniform float uBpTurf;  // 0..1: broad lighter / darker drifts and studs of other greens in patches
+uniform float uBpWear;  // 0..1: the goalmouths, the penalty spots and the centre worn to a yellower green, a few bare studs
+uniform float uBpMow;   // 1: the plaid (PITCH_TURF) instead of the plate-column stripes
+uniform vec2 uBpMowBand; // the stripes' widths across / along the pitch
+uniform vec2 uBpMowShade; // the green both ways light / both ways dark (times the plate green)
+uniform vec3 uBpWorn;
 varying vec3 vBpWorld;
 
 #define BP_R 0.3        // stud radius (studs)
@@ -230,10 +253,18 @@ float bpMudMask(vec2 w) {
   return clamp(m, 0.0, 1.0) * onPitch;
 }
 
+// a square wave of bands p wide (0, 1, 0, ...) along x; its steps softened over aa (the far look)
+float bpBand(float x, float p, float aa) {
+  float f = fract(x / (2.0 * p));
+  float d = min(abs(f - 0.5), min(f, 1.0 - f)) * 2.0 * p;
+  return mix(0.5, step(0.5, f), clamp(d / max(aa, 1e-4), 0.0, 1.0));
+}
+
 vec3 bpPlateColor(vec2 id) {
   float h = bpHash(id);
   float h2 = bpHash(id + 17.3);
-  vec3 g = mix(uBpGreenA, uBpGreenB, mod(id.x, 2.0));
+  // (the plaid: every plate the one green, the pattern drawn stud by stud on top)
+  vec3 g = uBpMow > 0.5 ? uBpGreenA : mix(uBpGreenA, uBpGreenB, mod(id.x, 2.0));
   return g * (0.97 + 0.06 * h) * vec3(1.0 + 0.03 * (h2 - 0.5), 1.0, 1.0 - 0.03 * (h2 - 0.5));
 }
 `;
@@ -262,6 +293,7 @@ float bpRoughK;
   bpAO = mix(0.9, 0.97, lineF) * (1.0 - 0.5 * seamF);
   bpN = vec3(0.0, 1.0, 0.0);
   bpRoughK = 1.0;
+  vec2 bpStudC = floor(u + 0.5); // the stud this pixel shows (near: the one the view ray hit)
 
   if (detail > 0.002) {
     vec3 rd = normalize(vBpWorld - cameraPosition);
@@ -294,6 +326,7 @@ float bpRoughK;
     vec2 q = hit ? mix(E, P, s1) : P;
     float yq = hit ? BP_H * (1.0 - s1) : 0.0;
     vec2 c = floor(q + 0.5);
+    bpStudC = c;
     vec2 o = q - c;
     float r = length(o);
     vec2 dir = r > 1e-4 ? o / r : vec2(0.0);
@@ -355,6 +388,37 @@ float bpRoughK;
     bpN = normalize(mix(bpN, dN, detail * (1.0 - 0.65 * bpFilter)));
     bpRoughK = mix(1.0, dRough, detail) + 0.12 * detail * bpFilter;
   }
+  if (uBpTurf > 0.001) {
+    // ŻYWA MURAWA: whole studs again (near), their filtered average far off, so nothing shimmers
+    vec2 sc = bpStudC;
+    vec2 w = mix(vBpWorld.xz, sc * uBpStud, detail);
+    vec2 pw = w; // pattern sample: the stud's centre near, the pixel far
+    float aa = fw * uBpStud * 1.5 + 0.02;
+    vec3 grass = bpCol;
+    if (uBpMow > 0.5) {
+      // the plaid: a light / dark stripe across the pitch times one along it (0, 1 or 2 dark ways)
+      float dk = bpBand(pw.x, uBpMowBand.x, aa) + bpBand(pw.y + 19.0, uBpMowBand.y, aa);
+      grass *= mix(uBpMowShade.x, uBpMowShade.y, dk * 0.5);
+    }
+    // broad drifts, lighter and darker (the turf is never one even green) ...
+    float drift = bpNoise(w * 0.075 + 3.0) * 0.65 + bpNoise(w * 0.21 + 8.0) * 0.35 - 0.5;
+    grass *= 1.0 + 0.11 * drift * uBpTurf;
+    // ... and studs of a brighter and a darker green, in patches
+    float t = bpNoise(sc * 0.21 + 5.1) * 0.62 + bpHash(sc * 1.7 + 2.3) * 0.38;
+    float light = step(0.75, t);
+    float dark = 1.0 - step(0.25, t);
+    vec3 studK = mix(vec3(1.0), vec3(1.16, 1.2, 1.04), light) * mix(1.0, 0.8, dark);
+    grass *= mix(vec3(1.0), studK, detail * uBpTurf);
+    if (uBpWear > 0.001) {
+      // worn where the play is: a yellower green, a few studs worn down to the soil
+      float m = bpMudMask(w) * uBpWear;
+      float studWorn = step(0.5, m + (bpNoise(sc * 0.23 + 1.7) - 0.5) * 0.5 + (bpHash(sc * 1.31 + 6.2) - 0.5) * 0.25);
+      float bare = studWorn * step(0.86, m + bpHash(sc * 2.11 + 0.4) * 0.3);
+      vec3 worn = mix(uBpWorn * (0.94 + 0.12 * bpHash(sc + 3.3)), uBpMudB, bare);
+      grass = mix(mix(grass, uBpWorn, m * 0.6), mix(grass, worn, studWorn), detail);
+    }
+    bpCol = mix(grass, bpCol, bpLineK);
+  }
   if (uBpMud > 0.001) {
     // mud: whole studs of brown among the green (a stud is mud when its hash falls under the mask), far off
     // the mask's share; the markings go a dirty grey-brown where it is muddy
@@ -394,6 +458,13 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
     uBpMudA: { value: new THREE.Color('#5b4c3b') },
     uBpMudB: { value: new THREE.Color('#7a6850') },
     uBpScatter: { value: 0 },
+    // ŻYWA MURAWA (set per venue by stadium.js _applyPitchLook)
+    uBpTurf: { value: 0 },
+    uBpWear: { value: 0 },
+    uBpMow: { value: 0 },
+    uBpMowBand: { value: new THREE.Vector2(PITCH_TURF.BAND_X, PITCH_TURF.BAND_Z) },
+    uBpMowShade: { value: new THREE.Vector2(PITCH_TURF.LIGHT, PITCH_TURF.DARK) },
+    uBpWorn: { value: new THREE.Color('#4a8a35') },
   };
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -424,6 +495,6 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
         '#include <lights_fragment_end>\nreflectedLight.directSpecular *= bpAO;\nreflectedLight.indirectSpecular *= bpAO;'
       );
   };
-  material.customProgramCacheKey = () => 'brickPitch2';
+  material.customProgramCacheKey = () => 'brickPitch3';
   return { material, texture, uniforms };
 }

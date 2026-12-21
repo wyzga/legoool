@@ -105,7 +105,8 @@ import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying,
 import { tryLetRun, isLettingRun, tickLetRun } from './letItRun.js';
 import { markVolleyPress, tickVolleyPress } from './goldenVolley.js';
 import { stepSlips } from './slips.js';
-import { stepWinterBall } from './winterPitch.js';
+import { FROST_SURFACE, stepWinterBall } from './winterPitch.js';
+import { ageDivots, clearDivots, tearDivot } from './divots.js'; // KĘPKI MURAWY
 import { WEATHER_RULES } from './weatherRules.js';
 import { updateSweetSpot, isSweetRelease, sweetSnapshot, SWEET_SPOT_TUNING } from './shotSweetSpot.js';
 import { armKlepkaHold, stepKlepkaHold } from './klepkaCall.js';
@@ -225,6 +226,7 @@ export class MatchEngine {
     this._seatActs = { red: null, blue: null };
     this._seatDevTags = null; // per team, the devices' tags over their men's names ('T1', 'P2'), 2 na 2 only
 
+    this.divots = []; // KĘPKI MURAWY (divots.js): the tufts torn up by slides
     this.phase = 'idle'; // 'idle' | 'kickoff' | 'playing' | 'set_piece' | 'goal' | 'halftime' | 'fulltime'
     this.phaseTimer = 0;
     this.paused = false;
@@ -1087,6 +1089,8 @@ export class MatchEngine {
   }
 
   _setupKickoff(team, kickoffKind = 'kickoff') {
+    // KĘPKI MURAWY (divots.js): a new match, and at half time the groundsmen tread the tufts back in
+    if (kickoffKind === 'kickoff' || kickoffKind === 'second_half') clearDivots(this);
     this.kickoffTeam = team;
     // Cover the first few passes, then go back to normal attacking decisions.
     this._aiOpeningLeft = this.isHumanTeam(team) ? 0 : 4;
@@ -2595,6 +2599,8 @@ export class MatchEngine {
     player.tackleCooldown = cooldown != null ? cooldown : isSlide ? TT.SLIDE_COOLDOWN : TT.POKE_COOLDOWN;
     player.animState = 'tackle';
     player.stamina = clamp(player.stamina - (isSlide ? TT.SLIDE_STAMINA : TT.POKE_STAMINA), 0, 1);
+    // KĘPKI MURAWY (divots.js): the slide may tear a tuft of turf out (after the tackle's own event, below)
+    const divot = isSlide && !FROST_SURFACE.on ? tearDivot(this, player, nx, nz) : null;
 
     this._emitEvent({
       type: 'tackle',
@@ -2605,6 +2611,7 @@ export class MatchEngine {
       playerId: player.id,
       pos: { ...player.pos },
     });
+    if (divot) this._emitEvent(divot);
   }
 
   /**
@@ -4323,6 +4330,11 @@ export class MatchEngine {
     dt *= spQteTimeScale(this);
 
     this._tickPlayerTimers(dt);
+    // KĘPKI MURAWY (divots.js): a tuft lying long enough settles back into the turf
+    if (this.divots.length) {
+      const gone = ageDivots(this, dt);
+      if (gone) for (const id of gone) this._emitEvent({ type: 'divot_gone', id });
+    }
     stepMomentum(this, dt);
     stepAiTactics(this, dt);
     if (this.sentOff.length) stepSentOff(this, dt); // red card: the walk off (fouls.js)
@@ -4609,6 +4621,7 @@ export class MatchEngine {
       owner: currentOwner,
       cage: this.mayhem ? this.mayhem.cage : this.blind ? this.blind.cage : null, // (BLIND FUTBOL: the boards)
       gravityScale: this.mayhem ? mayhemGravityScale(this) : 1,
+      divots: this.divots, // KĘPKI MURAWY (divots.js)
     });
 
     for (const evt of phys.events) {

@@ -9,6 +9,7 @@ import { PITCH, BALL_RADIUS, PLAYER_RADIUS, FEEL_TUNING } from './constants.js';
 import { teamAttackingEnd, teamDefendingEnd, forwardYaw } from './sides.js';
 import { WEATHER_RULES as WX } from './weatherRules.js'; // wet / snowy pitch multipliers
 import { diveHipY } from './gkSaves.js';
+import { divotRicochet } from './divots.js'; // KĘPKI MURAWY: a tuft torn up by a slide turns a low ball
 import { WINTER_SURFACE, WINTER_TUNING, winterGrip, FROST_SURFACE, FROST_TUNING, frostBounce } from './winterPitch.js'; // ZIMOWA MURAWA: ice patches; MROŹNA MURAWA: frozen hard
 const GRIP = { friction: 1, coulomb: 1, skid: null };
 
@@ -440,7 +441,7 @@ export function advanceFlight(ball, dt, gravityScale = 1) {
  * Returns { goalScored: 'red' | 'blue' | null, outOfBounds: { type, team, pos } | null, events: [] }
  */
 // gravityScale: ROZWAŁKA's KSIĘŻYCOWA KLATKA (mayhem.js 'moon' crate) floats the free ball; 1 everywhere else
-export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cage = null, gravityScale = 1 } = {}) {
+export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cage = null, gravityScale = 1, divots = null } = {}) {
   const result = {
     goalScored: null,
     outOfBounds: null,
@@ -539,6 +540,15 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
         } else {
           ball.vel.x = 0;
           ball.vel.z = 0;
+        }
+      }
+
+      // KĘPKI MURAWY (divots.js): a tuft torn up by a slide, clipped low: off at an angle and up (a rykoszet)
+      if (divots?.length) {
+        const hit = divotRicochet(ball, divots, subDt);
+        if (hit) {
+          const d = hit.divot;
+          result.events.push({ type: 'divot_hit', id: d.id, x: d.x, z: d.z, turn: hit.turn, pos: { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z } });
         }
       }
 
