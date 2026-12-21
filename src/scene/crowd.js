@@ -909,6 +909,8 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
   // PEŁNE TRYBUNY: the seats the low density thins out get a flat fan (FlatFans) instead; their own rng, so
   // the 3D fans' places and looks are the same as before
   const fills = [];
+  // every seat of the four straight stands, taken or not (Ultra 2.0 puts chairs there: standDepth.js)
+  const places = [];
   const fillRand = createRng(13041906);
   const addFill = (x, y, z, yaw, { upperSide = 0, isUltra = false, standing = false, jitter = 1 } = {}) => {
     fills.push({
@@ -979,6 +981,7 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
       for (const sx of [-15.2, 0, 15.2]) stairs(sx, y, z, sz < 0 ? 0 : Math.PI, PACKED.STAIRS, { upperSide });
       for (let x = -xMax + (r % 2) * SEAT * 0.5; x <= xMax; x += SEAT) {
         if (Math.abs(x) < 0.85 || Math.abs(Math.abs(x) - 15.2) < 0.85) continue; // stairways
+        places.push({ x, y, z, yaw: sz < 0 ? 0 : Math.PI, upperSide });
         const k = take(0.04);
         if (k === 2) addFill(x, y, z, sz < 0 ? 0 : Math.PI, { upperSide });
         if (k !== 1) continue;
@@ -1000,6 +1003,7 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
     for (let z = -22.35 + (r % 2) * step * 0.5; z <= 22.4; z += step) {
       if (r <= 1 && Math.abs(z) < 2.2) continue; // players tunnel arch!
       if (Math.abs(Math.abs(z) - 10.5) < 0.82) continue; // stairways
+      places.push({ x, y, z, yaw: -Math.PI / 2, upperSide: 0 });
       const k = take(0.025);
       if (k === 2) addFill(x, y, z, -Math.PI / 2, { isUltra: true, standing: r <= 8 && fillRand() < 0.72 });
       // 'packed': the standing rows crammed, a second ultra on the front of the step between two places
@@ -1019,6 +1023,7 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
     for (const sz of [-10.5, 10.5]) stairs(x, y, sz, Math.PI / 2, PACKED.STAIRS);
     for (let z = -22.35 + (r % 2) * SEAT * 0.5; z <= 22.4; z += SEAT) {
       if (Math.abs(Math.abs(z) - 10.5) < 0.82) continue;
+      places.push({ x, y, z, yaw: Math.PI / 2, upperSide: 0 });
       const k = take(0.04);
       if (k === 2) addFill(x, y, z, Math.PI / 2);
       if (k !== 1) continue;
@@ -1062,6 +1067,7 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
   }
 
   seats.fills = fills;
+  seats.places = places;
   return seats;
 }
 
@@ -1312,6 +1318,7 @@ export class StadiumCrowd {
     const seats = this.seatsFn
       ? this.seatsFn(this.kit, { density: this.density })
       : generateSeatPlacements(createRng(1906), this.kit, { density: this.density });
+    this.places = seats.places || [];
     // PEŁNE TRYBUNY: the thinned-out seats get flat fans (baked by bakeFlatFans once the renderer is there)
     this.flatFans = seats.fills?.length ? new FlatFans(this, seats.fills) : null;
     // Upper body base: standing fans carry the seated-pose torso on the walker legs

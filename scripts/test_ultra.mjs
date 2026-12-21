@@ -4,7 +4,10 @@ import { initPerfTier, supportsUltra, supportsUltra2, ultra2Brand } from '../src
 import { PostFX, LENS_TUNING, ULTRA2_LENS } from '../src/scene/postfx.js';
 import { PitchReflection } from '../src/scene/pitchReflection.js';
 import { UltraMatch } from '../src/scene/ultra2.js';
-import { Color, Group, PointLight, Scene, Vector2, Vector4 } from 'three';
+import { bakeStands, STAND_DEPTH } from '../src/scene/standDepth.js';
+import { STAND_BAKE } from '../src/scene/sectorLamps.js';
+import { generateSeatPlacements } from '../src/scene/crowd.js';
+import { Color, Group, Object3D, PointLight, Scene, Vector2, Vector4 } from 'three';
 
 const gpu = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11, D3D11)';
 for (const name of [gpu, 'AMD Radeon RX 6700 XT', 'AMD Radeon RX 9070 XT', 'Intel(R) Arc(TM) A770', 'Apple M3 Max']) {
@@ -126,6 +129,16 @@ stored.dispose();
   rtx.ultra2 = true;
   assert.ok(play2.streakAmt >= play1.streakAmt * 4, `streak in play ${play2.streakAmt} vs ${play1.streakAmt}`);
   assert.ok(play2.streak >= play1.streak * 2 && play2.veil > play1.veil, 'brighter drawn streak, more glare');
+  // a flare by the line must not draw a white bar over the match: a low ceiling in play, none to speak of in
+  // replays; the other tiers have none
+  rtx.cinematic = 1;
+  const film2 = rtx._computeAmounts(cam, 1 / 60, true);
+  rtx.cinematic = 0;
+  assert.ok(play2.streakMax > 0 && play2.streakMax <= 0.35, `ceiling in play ${play2.streakMax}`);
+  assert.ok(film2.streakMax >= 10 * play2.streakMax, `in a replay ${film2.streakMax}`);
+  assert.equal(play1.streakMax, 0);
+  // the finer depth of field is there on cards that can have Ultra 2.0 only
+  assert.ok(rtx.mat.dof2Prep && rtx.mat.dof2Blur && rtx.mat.dof2Composite);
   assert.ok(ULTRA2_LENS.STREAK_LEVELS > LENS_TUNING.STREAK_LEVELS && ULTRA2_LENS.STREAK_STRETCH > LENS_TUNING.STREAK_STRETCH, 'longer streaks');
   assert.ok(ULTRA2_LENS.STREAK_TINT_MIX > LENS_TUNING.STREAK_TINT_MIX && ULTRA2_LENS.BOKEH_SQUEEZE < LENS_TUNING.BOKEH_SQUEEZE, 'bluer, a narrower oval');
   assert.ok(ULTRA2_LENS.THRESHOLD < LENS_TUNING.THRESHOLD && ULTRA2_LENS.THRESHOLD >= 1.5, 'more light sources (the towers too)');
@@ -136,6 +149,7 @@ for (const name of ['', 'WebKit WebGL', 'NVIDIA GeForce GTX 1080 Ti', 'Apple M3 
   for (const query of ['', '?postfx=ultra2&perf=high']) {
     const other = profile(name, query);
     assert.equal(other.canUltra2, false, name);
+    assert.equal(other.mat.dof2Blur, undefined);
     assert.equal(other.ultra2, false, name);
     assert.equal(other.setUltra2(true), false, name);
     other.setQuality('ultra2');
@@ -159,18 +173,22 @@ reset.dispose();
 
 // Match effects only touch the visual scene. Include a switch to an old ground and teardown mid-impact.
 const waves = Array.from({ length: 8 }, () => new Vector4());
-const goal = { side: 1, group: new Group() };
+const goal = { side: 1, group: new Group(), setThickNet(on) { this.thick = on; } };
+// a player with his left boot on the turf and the right one swung high
+const boots = { ankleL: new Object3D(), ankleR: new Object3D() };
+boots.ankleL.position.set(1.8, 0.25, 0);
+boots.ankleR.position.set(2.2, 1.4, 0);
 const accent = new PointLight(0xffbb33, 38);
 const scene = new Scene();
 const world = {
-  scene, playerById: new Map(), ballVisual: {}, dayLight: { lampK: 1 },
+  scene, playerById: new Map([['red_1', { root: { visible: true }, nodes: boots }]]), ballVisual: {}, dayLight: { lampK: 1 },
   postfx: { ultraLook: new Vector4(), pulse() {} },
   stadium: {
     venue: 'stadium', crowd: {}, goals: [goal], accentLights: [null, null, accent],
     pitchUniforms: { uBpFilter: { value: 0 }, uBpMud: { value: 0 } },
   },
   stadiumProbe: { uniforms: { uAbsLight: { value: new Vector2() }, uBoardColor: { value: new Color() } } },
-  weather: { rainfall: 1, pitchU: { uWxWaves: { value: waves }, uWxWet: { value: 1 } } },
+  weather: { rainfall: 1, pitchU: { uWxBoard: { value: new Color(0, 0, 0) }, uWxWaves: { value: waves }, uWxWet: { value: 1 } } },
   pyro: {
     flares: { s: 1, list: [{ x: -18, y: 1, z: 23 }], t: 1 },
     smokeMat: { uniforms: { uFlareLight: { value: new Vector4() } } },
@@ -183,6 +201,8 @@ const state = {
 };
 match.update(state, 0.016);
 assert.equal(match.shadows.count, 4);
+assert.equal(match.contacts.count, 1, 'a dark patch under the boot on the turf, none under the raised one');
+assert.equal(goal.thick, true);
 assert.equal(match.modern.visible, true);
 assert.ok(waves[0].w > 0);
 assert.equal(match.lightFlare(), true);
@@ -201,6 +221,33 @@ match.dispose();
 assert.equal(goal.group.position.length(), 0);
 assert.equal(scene.children.length, 0);
 assert.equal(world.ballVisual.ultra2, false);
+assert.equal(goal.thick, false);
 assert.equal(world.postfx.ultraLook.x, 0);
 assert.ok(waves.every(v => v.w === 0));
+
+// The stands seen from above (standDepth.js): a shade behind each fan, the height of the step round him
+{
+  const { HALF_X, HALF_Z, TEXELS, MAX_Y } = STAND_BAKE;
+  const W = 2 * HALF_X * TEXELS;
+  const at = (d, x, z) => {
+    const k = (Math.floor((z + HALF_Z) * TEXELS) * W + Math.floor((x + HALF_X) * TEXELS)) * 2;
+    return { shade: d[k] / 255, y: (d[k + 1] / 255) * MAX_Y };
+  };
+  const fan = { x: 5, y: 2.1, z: -27, yaw: 0 }; // north stand, looks at the pitch (+z)
+  const empty = { x: 9, y: 2.1, z: -27, yaw: 0 };
+  const d = bakeStands([fan, empty], [fan]);
+  assert.equal(d.length, W * 2 * HALF_Z * TEXELS * 2);
+  assert.ok(at(d, 5, -27.3).shade > 0.5 && at(d, 5, -27.3).shade <= STAND_DEPTH.SHADE + 0.01);
+  assert.ok(at(d, 5, -27.8).shade > at(d, 5, -26.2).shade + 0.1, 'it falls away from the pitch');
+  assert.equal(at(d, 9, -27.2).shade, 0, 'an empty seat throws none');
+  for (const s of [fan, empty]) assert.ok(Math.abs(at(d, s.x + 0.3, s.z).y - 2.1) < 0.05);
+  assert.equal(at(d, 0, 0).shade + at(d, 0, 0).y, 0, 'nothing on the pitch');
+
+  // a chair at every place of the four straight stands, none in the stairways, and the fans as before
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const seats = generateSeatPlacements(rnd, { hairKeys: ['a', 'b'], faceCount: 4 }, { density: 'high' });
+  assert.ok(seats.places.length > 1500 && seats.places.length < 2000, `${seats.places.length} chairs`);
+  assert.ok(seats.places.every((p) => Math.abs(p.x) < 34 ? Math.abs(p.x) > 0.8 : Math.abs(Math.abs(p.z) - 10.5) > 0.8));
+}
 console.log('Ultra graphics checks passed');

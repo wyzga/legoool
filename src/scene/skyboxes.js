@@ -194,8 +194,21 @@ void main() {
   float band = fract((vPane.x * bay - p.y * 0.46 - normalize(vRay).x * 7.0) * 0.128);
   float streak = smoothstep(0.18,0.22,band) * (1.0 - smoothstep(0.23,0.53,band));
   glass += vec3(0.09,0.15,0.21) * (streak + 0.4 * (1.0 - smoothstep(0.0,0.012,abs(band-0.155))));
+  float inside = 1.0;
   if (uStadiumGain > 0.0) {
-    glass += min(textureLod(uStadium, ray, 1.35).rgb, vec3(2.5)) * 0.31 * uStadiumGain;
+    float mirror = 0.31;
+    if (uAbsLight.x > 0.5) {
+      // Ultra 2.0: clear glass, so the room behind it has its depth: less of the stadium mirrored on it seen
+      // straight on, dark corners and floor, the back of the room falling away from the lamps
+      mirror = 0.1 + 0.3 * fresnel;
+      glass *= 0.5;
+      float corner = side ? min(3.2 - depth, 0.7) : bay * 0.5 - abs(wall.x);
+      float nook = min(corner, min(y, height - y));
+      room *= mix(0.3, 1.0, smoothstep(0.0, 0.55, nook));
+      room *= room / (room + 0.11) * 1.55; // (more contrast: lamps and screens stay, the grey goes)
+      inside = 1.5;
+    }
+    glass += min(textureLod(uStadium, ray, 1.35).rgb, vec3(2.5)) * mirror * uStadiumGain;
     if (uAbsLight.x > 0.5) {
       // Intersect the actual reflected ray with the opposite LED ring and the roof lamps.
       vec3 led = vWorld + ray * ((0.65 - vWorld.y) / min(-0.02, ray.y));
@@ -208,7 +221,7 @@ void main() {
       glass += vec3(0.6, 0.78, 1.0) * uAbsLight.y * exp(-dot(d, d)) * step(0.01, ray.y);
     }
   }
-  vec3 color = glass * (0.88 + 1.5 * fresnel) + room * vec3(0.76,0.84,0.95)
+  vec3 color = glass * (0.88 + 1.5 * fresnel) + room * inside * vec3(0.76,0.84,0.95)
     * (0.63 + 0.38 * seed) * (1.0 - 0.78 * fresnel) * (1.0 - 0.52 * uDay);
   gl_FragColor = vec4(color,1.0);
   #include <tonemapping_fragment>

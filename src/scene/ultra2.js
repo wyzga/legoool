@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OUTFIT } from './crowd.js';
 import { LED_CELLS } from './ledBoards.js';
+import { StandDepth } from './standDepth.js';
 
 const { clamp, lerp } = THREE.MathUtils;
 const banks = [[-25, -19.6], [25, -19.6], [-25, 19.6], [25, 19.6]];
@@ -19,7 +20,8 @@ function batch(parent, name, geometry, material, count) {
   return mesh;
 }
 
-// Four very soft contact projections in one draw. The key light still casts the detailed shadow.
+// Four projections in one draw, one per floodlight corner: clear at the boots, softer and paler towards the
+// head, as from a wide bank of lamps. The key light still casts the detailed shadow.
 function makeShadows(parent) {
   return batch(parent, 'Floodlight shadows', new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
@@ -35,15 +37,43 @@ function makeShadows(parent) {
         uniform float power;
         varying vec2 vP;
         void main() {
-          float penumbra = 0.09 + 0.14 * vP.y;
+          float penumbra = 0.035 + 0.2 * vP.y;
           float width = 0.115 + 0.095 * smoothstep(0.15, 0.5, vP.y);
           float body = length(vec2(max(0.0, abs(vP.x) - width),
             max(0.0, abs(vP.y - 0.385) - 0.28)));
           float head = length(vec2(vP.x, vP.y - 0.745)) - 0.078;
           float shade = 1.0 - smoothstep(0.0, penumbra, min(head, body));
-          gl_FragColor = vec4(0.008, 0.016, 0.04, shade * power * (1.0 - 0.56 * vP.y));
+          gl_FragColor = vec4(0.008, 0.016, 0.04, shade * power * (1.0 - 0.72 * vP.y));
         }`,
     }), 4 * 24);
+}
+
+// Under each boot: a small dark patch where the sole shuts out the light. Fades as the boot leaves the turf.
+function makeContacts(parent) {
+  const mesh = batch(parent, 'Boot contact shadows', new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      vertexShader: `
+        varying vec2 vP;
+        varying float vK;
+        void main() {
+          vP = uv * 2.0 - 1.0;
+          vK = instanceColor.r;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        varying vec2 vP;
+        varying float vK;
+        void main() {
+          // a rounded box: dark under the sole, gone a few centimetres past it
+          float d = length(max(abs(vP) - vec2(0.28, 0.36), 0.0)) / 0.68;
+          float a = 1.0 - smoothstep(0.0, 1.0, d);
+          gl_FragColor = vec4(0.004, 0.01, 0.014, a * a * vK);
+        }`,
+    }), 2 * 24);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(2 * 24 * 3), 3);
+  mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  return mesh;
 }
 
 // Move dust in the same ten cones as the stadium lights, with a fixed, repeatable distribution.
@@ -198,7 +228,9 @@ export class UltraMatch {
     this.root.add(this.modern);
     this.dust = makeDust(this.modern);
     this.shadows = makeShadows(this.root);
+    this.contacts = makeContacts(this.root);
     this.obj = new THREE.Object3D();
+    this.ankle = new THREE.Vector3();
     this.oldLight = { position: new THREE.Vector3(), color: new THREE.Color() };
     this.waves = world.weather.pitchU.uWxWaves.value;
     this.light = world.stadiumProbe.uniforms;
@@ -208,10 +240,14 @@ export class UltraMatch {
     if (kit) {
       this.phones = new Phones(this.modern, kit);
       this.crew = new Touchline(this.modern, kit);
+      this.stands = new StandDepth(world.stadium, this.modern);
     }
     world.ballVisual.ultra2 = true;
     world.stadium.pitchUniforms.uBpFilter.value = 1;
-    for (const g of world.stadium.goals) g.ultra2 = true;
+    for (const g of world.stadium.goals) {
+      g.ultra2 = true;
+      g.setThickNet?.(true);
+    }
     this.reset();
   }
 
@@ -226,7 +262,7 @@ export class UltraMatch {
     if (this.w.stadium.crowd) this.w.stadium.crowd.closeCall = null;
     if (this.struck) this.struck.group.position.set(0, 0, 0);
     this.struck = null;
-    this.shadows.count = 0;
+    this.shadows.count = this.contacts.count = 0;
   }
 
   nearMiss(pos) {
@@ -271,14 +307,17 @@ export class UltraMatch {
     this.impact(p.pos, start ? dx : -dx, start ? dz : -dz, start);
   }
 
+  // the figure that stands for a man of the match state (the referee is not one of the players)
+  figure(p) { return p === this.referee ? this.w.refereeVisual?.visual : this.w.playerById.get(p.id); }
+
   project(players, lamp) {
     const m = this.shadows;
     m.count = 0;
-    m.material.uniforms.power.value = 0.165 * lamp;
+    m.material.uniforms.power.value = 0.46 * lamp;
     if (lamp < 0.01) return;
     const o = this.obj;
     for (const p of players) {
-      if (p.hidden || !p.pos || this.w.playerById.get(p.id)?.root.visible === false) continue;
+      if (p.hidden || !p.pos || this.figure(p)?.root.visible === false) continue;
       const { x, z } = p.pos;
       const down = p.gkPose === 'down' || p.tackleTimer > 0.02;
       for (const [lx, lz] of banks) {
@@ -293,6 +332,36 @@ export class UltraMatch {
       }
     }
     m.instanceMatrix.needsUpdate = true;
+  }
+
+  // One patch per boot, from where the rig's ankles really are (dives, slides and jumps included).
+  touch(players) {
+    const m = this.contacts;
+    m.count = 0;
+    const { obj: o, ankle } = this;
+    for (const p of players) {
+      const v = this.figure(p);
+      if (p.hidden || !v?.root.visible || !v.nodes?.ankleL) continue;
+      for (const foot of [v.nodes.ankleL, v.nodes.ankleR]) {
+        if (m.count >= m.instanceMatrix.count) break;
+        foot.updateWorldMatrix(true, false);
+        const e = foot.matrixWorld.elements;
+        ankle.setFromMatrixPosition(foot.matrixWorld);
+        // how much the sole faces the ground, and how far up it is
+        const scale = Math.hypot(e[4], e[5], e[6]) || 1;
+        const k = clamp(e[5] / scale, 0, 1) * (1 - clamp((ankle.y - 0.3 * scale) / 0.45, 0, 1));
+        if (k < 0.02) continue;
+        const yaw = Math.atan2(e[8], e[10]);
+        const ahead = 0.1 * scale;
+        o.position.set(ankle.x + Math.sin(yaw) * ahead, 0.058, ankle.z + Math.cos(yaw) * ahead);
+        o.rotation.y = yaw;
+        o.scale.set(0.86 * scale, 1, 1.16 * scale);
+        o.updateMatrix();
+        m.setMatrixAt(m.count, o.matrix);
+        m.instanceColor.setX(m.count++, 0.86 * k * k);
+      }
+    }
+    m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
   }
 
   // Borrow an existing roof accent just for the main pass. No extra light variants for the shader cache.
@@ -312,7 +381,7 @@ export class UltraMatch {
     l.position.copy(this.flare);
     l.position.y += 3;
     l.color.setHex(0xff4419);
-    l.intensity = 350 * this.flare.w;
+    l.intensity = 130 * this.flare.w;
     return true;
   }
 
@@ -338,6 +407,7 @@ export class UltraMatch {
       color.lerp(ledColors[u.uGoalCell.value] || ledColors[LED_CELLS.GOAL_WHITE], u.uGoal.value);
       color.multiplyScalar(u.uBright.value * (0.32 + lamp * 0.45));
     } else color.setHex(0);
+    this.w.weather.pitchU.uWxBoard?.value.copy(color);
     this.flare.w = 0;
     if (!modern) return;
     const f = pyro.bengalList || pyro.flares;
@@ -360,6 +430,7 @@ export class UltraMatch {
     if (crowd) crowd.phones = this.modern.visible ? this.phones : null;
     this.light.uAbsLight.value.set(1, modern ? lamp : 0);
     this.lighting(modern, lamp);
+    this.stands?.update(modern, dayLight.day);
     postfx.ultraLook.set(1, dayLight.day ? 1 : 0, rain, state?.replay ? 1 : 0);
     if (!this.root.visible) { this.lightning = 0; return; }
     if (state.paused) dt = 0;
@@ -386,7 +457,11 @@ export class UltraMatch {
       this.struck.group.position.set(this.struck.side * a * Math.sin(69*t), 0, this.postSide * a * Math.sin(93*t));
       if (!a) this.struck = null;
     }
-    this.project(state.players || [], modern || stadium.venue === 'reymonta1979' ? lamp : 0);
+    const men = state.players ? [...state.players] : [];
+    this.referee = this.w.refereeVisual && !this.w.hideReferee && !this.w.noReferee && state.referee?.pos ? state.referee : null;
+    if (this.referee) men.push(this.referee);
+    this.project(men, modern || stadium.venue === 'reymonta1979' ? lamp : 0);
+    this.touch(men);
     for (const wave of this.waves) {
       if (wave.w <= 0) continue;
       wave.z += 2.2 * dt;
@@ -411,11 +486,16 @@ export class UltraMatch {
     postfx.ultraLook.set(0, 0, 0, 0);
     this.light.uAbsLight.value.set(0, 0);
     this.light.uBoardColor.value.setHex(0);
+    this.w.weather.pitchU.uWxBoard?.value.setHex(0);
     this.flare.w = 0;
     if (stadium.crowd) stadium.crowd.phones = null;
     stadium.pitchUniforms.uBpFilter.value = 0;
-    for (const g of stadium.goals) g.ultra2 = false;
+    for (const g of stadium.goals) {
+      g.ultra2 = false;
+      g.setThickNet?.(false);
+    }
     ballVisual.ultra2 = false;
+    this.stands?.dispose();
     this.root.removeFromParent();
     this.root.traverse(o => {
       if (o.isInstancedMesh) o.dispose();

@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { suiteRuns } from './skyboxes.js';
+import { LOW_END } from './perfTier.js';
 
 /** Tunables (read when the stadium is built; the shared uniforms below are live). */
 export const SECTOR_LAMPS = {
@@ -96,7 +97,15 @@ export const SECTOR_LAMP_UNIFORMS = {
   // goal light show on strong devices (lightShow.js): x = amount (0: off, the shader skips it), y = show
   // time (s), z = which colour leads (0 red, 2 blue)
   uStandShow: { value: new THREE.Vector4(0, 0, 0, 0) },
+  // Ultra 2.0's depth in the stands (standDepth.js): x = amount (0: off, the shader skips it), y = how much
+  // of the fans' own shadows (0 with the stands empty). uStandBake, seen from above: r = shade on the steps
+  // under and behind each fan, g = height of the step the fan sits on
+  uStandDepth: { value: new THREE.Vector2(0, 0) },
+  uStandBake: { value: null },
 };
+
+/** World rectangle and scale of the uStandBake texture: x ±60, z ±46, texels per metre, height range (m) */
+export const STAND_BAKE = Object.freeze({ HALF_X: 60, HALF_Z: 46, TEXELS: 10, MAX_Y: 20 });
 
 const GLSL_COMMON = /* glsl */ `
 uniform float uStandDim;
@@ -106,7 +115,30 @@ uniform float uSectorLowerPool;
 uniform vec4 uStandSun;
 uniform vec3 uStandShadeTint;
 uniform vec4 uStandShow;
+uniform float uStandGaps;
 varying vec3 vSectorWorld;
+#ifdef STAND_DEPTH
+uniform vec2 uStandDepth;
+uniform sampler2D uStandBake;
+varying float vStandFloor;
+// how deep under its roof a spot is: 0 at the front row .. 1 at the back
+float slBackRow( vec3 p ) {
+  float ax = abs( p.x );
+  float az = abs( p.z );
+  float longS = p.y < 8.0 ? smoothstep( 25.5, 33.0, az ) : smoothstep( 35.0, 44.0, az );
+  return max( longS * step( ax, 34.0 ), smoothstep( 40.0, 56.0, ax ) );
+}
+#endif
+// The seat rows are laid with a finger-wide joint between the pieces, and the white bricks below shone
+// through it: a bright line up the middle of the stand. 1 on those bricks, under the slope of the seats
+float slGap( vec3 p ) {
+  float ax = abs( p.x );
+  float az = abs( p.z );
+  float lower = step( ax, 31.6 ) * step( 24.12, az ) * step( az, 32.4 ) * step( p.y, 0.9 + ( az - 24.12 ) * 0.487 );
+  float upper = step( ax, 31.6 ) * step( 33.05, az ) * step( az, 43.2 ) * step( 9.05, p.y ) * step( p.y, 9.32 + ( az - 33.05 ) * 0.743 );
+  float ends = step( az, 23.1 ) * step( 37.8, ax ) * step( ax, 55.3 ) * step( p.y, 1.0 + ( ax - 36.06 ) * 0.75 );
+  return max( lower, max( upper, ends ) );
+}
 float slWin( float v, float a, float b, float s ) { return smoothstep( a - s, a + s, v ) * ( 1.0 - smoothstep( b - s, b + s, v ) ); }
 // 1 inside the stadium bowl, 0 over the pitch and out on the plaza
 float slStandMask( vec3 p ) {
@@ -134,17 +166,23 @@ float slSectorPool( vec3 p ) {
 /**
  * Patch a lit material in place: lit colour × dim (highlights compressed by uStandKnee) inside the
  * stadium bowl + warm sector-lamp pools.
+ * gaps: the material is the bowl's own bricks, seen through the joints between the seat rows (slGap).
  * Chains any existing onBeforeCompile (crowd atlas / hand shaders) and extends its program key.
  */
-export function applyStandGrade(material, dim) {
+export function applyStandGrade(material, dim, { gaps = false } = {}) {
   if (!material || material.userData.sectorLampGrade) return material;
   const baseKey = material.customProgramCacheKey();
   const prev = material.onBeforeCompile;
   const uStandDim = { value: dim };
+  const uStandGaps = { value: gaps ? 1 : 0 };
+  if (!LOW_END) material.defines = { ...material.defines, STAND_DEPTH: '' };
   material.userData.sectorLampGrade = { uStandDim, ...SECTOR_LAMP_UNIFORMS };
   material.onBeforeCompile = function (shader, renderer) {
     prev?.call(this, shader, renderer);
     shader.uniforms.uStandDim = uStandDim;
+    shader.uniforms.uStandGaps = uStandGaps;
+    shader.uniforms.uStandDepth = SECTOR_LAMP_UNIFORMS.uStandDepth;
+    shader.uniforms.uStandBake = SECTOR_LAMP_UNIFORMS.uStandBake;
     shader.uniforms.uSectorPoolColor = SECTOR_LAMP_UNIFORMS.uSectorPoolColor;
     shader.uniforms.uSectorLowerPool = SECTOR_LAMP_UNIFORMS.uSectorLowerPool;
     shader.uniforms.uStandKnee = SECTOR_LAMP_UNIFORMS.uStandKnee;
@@ -152,7 +190,13 @@ export function applyStandGrade(material, dim) {
     shader.uniforms.uStandShadeTint = SECTOR_LAMP_UNIFORMS.uStandShadeTint;
     shader.uniforms.uStandShow = SECTOR_LAMP_UNIFORMS.uStandShow;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSectorWorld;')
+      .replace('#include <common>', `#include <common>
+varying vec3 vSectorWorld;
+#ifdef STAND_DEPTH
+uniform vec2 uStandDepth;
+uniform sampler2D uStandBake;
+varying float vStandFloor;
+#endif`)
       .replace(
         '#include <worldpos_vertex>',
         `#include <worldpos_vertex>
@@ -160,7 +204,20 @@ export function applyStandGrade(material, dim) {
 #ifdef USE_INSTANCING
   sectorWorld = instanceMatrix * sectorWorld;
 #endif
-  vSectorWorld = ( modelMatrix * sectorWorld ).xyz;`
+  vSectorWorld = ( modelMatrix * sectorWorld ).xyz;
+#ifdef STAND_DEPTH
+  // fans and chairs: the height of the step they stand on (-100: none known here)
+  vStandFloor = -100.0;
+#ifdef USE_INSTANCING
+  if ( uStandDepth.x > 0.0 ) {
+    vec2 slAt = ( modelMatrix * vec4( instanceMatrix[ 3 ].xyz, 1.0 ) ).xz + vec2( ${STAND_BAKE.HALF_X}.0, ${STAND_BAKE.HALF_Z}.0 );
+    if ( slAt.x > 0.0 && slAt.y > 0.0 && slAt.x < ${2 * STAND_BAKE.HALF_X}.0 && slAt.y < ${2 * STAND_BAKE.HALF_Z}.0 ) {
+      float slFloor = texelFetch( uStandBake, ivec2( slAt * ${STAND_BAKE.TEXELS}.0 ), 0 ).g;
+      if ( slFloor > 0.0 ) vStandFloor = slFloor * ${STAND_BAKE.MAX_Y}.0;
+    }
+  }
+#endif
+#endif`
       );
     // Scale the whole lit result (diffuse + specular + clearcoat glare from the pitch floodlights),
     // compressing highlights, then add the lamp pools so they read warm against the darker bricks.
@@ -178,6 +235,24 @@ export function applyStandGrade(material, dim) {
     outgoingLight *= mix( vec3( 1.0 ), uStandShadeTint, slShade );
   }
   outgoingLight += diffuseColor.rgb * uSectorPoolColor * slSectorPool( vSectorWorld );
+#ifdef STAND_DEPTH
+  if ( uStandDepth.x > 0.0 && slMask > 0.0 ) {
+    float slShut = 0.28 * slBackRow( vSectorWorld );
+    if ( vStandFloor > -50.0 ) {
+      // a figure or a chair: the lamps reach the head, less and less down between the rows
+      float slUp = clamp( ( vSectorWorld.y - vStandFloor ) / 1.25, 0.0, 1.0 );
+      slShut = 1.0 - ( 1.0 - slShut ) * ( 1.0 - 0.62 * ( 1.0 - slUp ) * ( 1.0 - slUp ) );
+    } else {
+      // (on the rows only, not on the walls and beams above them)
+      float slTop = max( abs( vSectorWorld.x ) > 36.0 ? 1.0 + ( abs( vSectorWorld.x ) - 36.06 ) * 0.76 : 0.0,
+        vSectorWorld.y < 8.0 ? 0.9 + ( abs( vSectorWorld.z ) - 24.12 ) * 0.49 : 9.32 + ( abs( vSectorWorld.z ) - 33.05 ) * 0.745 );
+      float slCast = step( vSectorWorld.y, slTop + 0.35 ) * texture2D( uStandBake, ( vSectorWorld.xz + vec2( ${STAND_BAKE.HALF_X}.0, ${STAND_BAKE.HALF_Z}.0 ) )
+        / vec2( ${2 * STAND_BAKE.HALF_X}.0, ${2 * STAND_BAKE.HALF_Z}.0 ) ).r;
+      slShut = 1.0 - ( 1.0 - slShut ) * ( 1.0 - slCast * uStandDepth.y );
+    }
+    outgoingLight *= 1.0 - slShut * uStandDepth.x * slMask;
+  }
+#endif
   // goal light show: six bands of red, white and blue light chase each other round the bowl
   if ( uStandShow.x > 0.0 ) {
     float slBand = atan( vSectorWorld.z, vSectorWorld.x ) * 0.95493 + uStandShow.y * 1.5;
@@ -186,10 +261,11 @@ export function applyStandGrade(material, dim) {
     float slCrest = sin( fract( slBand ) * 3.14159 );
     outgoingLight += ( diffuseColor.rgb * 0.8 + 0.05 ) * slTint * ( slCrest * slCrest * uStandShow.x * slMask );
   }
+  if ( uStandGaps > 0.5 ) outgoingLight *= 1.0 - 0.94 * slGap( vSectorWorld );
   #include <opaque_fragment>`
       );
   };
-  material.customProgramCacheKey = () => `${baseKey}|sectorLamps5`;
+  material.customProgramCacheKey = () => `${baseKey}|sectorLamps6`;
   material.needsUpdate = true;
   return material;
 }

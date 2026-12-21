@@ -240,6 +240,67 @@ function createLampFlareTexture() {
   return tex;
 }
 
+/**
+ * Ultra 2.0's net: twisted cords drawn round (light along the middle, dark at the edges) with a knot at every
+ * crossing. Same layout as createNetTexture (4 × 4 meshes), so a panel's own repeat stays as it is.
+ */
+function createThickNetTexture() {
+  const cell = 128;
+  const size = cell * 4;
+  const r = 13; // half the cord (px): about twice the plain net's body once it is opaque and shaded
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  // transparent texels carry the cord's colour, or the mip levels get dark rims
+  const cord = (g) => {
+    g.addColorStop(0, '#a3adbd');
+    g.addColorStop(0.28, '#eef2f8');
+    g.addColorStop(0.46, '#ffffff');
+    g.addColorStop(0.72, '#dbe1ea');
+    g.addColorStop(1, '#8f99ab');
+    return g;
+  };
+  for (const turn of [0, 1]) {
+    for (let i = 0; i <= 4; i++) {
+      ctx.save();
+      if (turn) ctx.transform(0, 1, 1, 0, 0, 0);
+      ctx.translate(i * cell, 0);
+      ctx.fillStyle = cord(ctx.createLinearGradient(-r, 0, r, 0));
+      ctx.fillRect(-r, 0, 2 * r, size);
+      // the twist of the strands
+      ctx.beginPath();
+      ctx.rect(-r, 0, 2 * r, size);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(70, 80, 100, 0.38)';
+      ctx.lineWidth = 3;
+      for (let y = -32; y < size + 32; y += 16) {
+        ctx.beginPath();
+        ctx.moveTo(-r, y + 14);
+        ctx.quadraticCurveTo(0, y + 9, r, y - 6);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  for (let x = 0; x <= 4; x++) {
+    for (let y = 0; y <= 4; y++) {
+      const g = ctx.createRadialGradient(x * cell - 4, y * cell - 6, 1, x * cell, y * cell, r * 1.65);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.55, '#e4e9f1');
+      g.addColorStop(1, '#929cae');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x * cell, y * cell, r * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 16;
+  return tex;
+}
+
 function createNetTexture() {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -331,6 +392,31 @@ function buildWoodenGoalFrame(side) {
 }
 
 class AnimatedGoal {
+  /** Ultra 2.0: the net's thick round cords instead of the flat print (ultra2.js). */
+  setThickNet(on) {
+    if (Boolean(this.thickNet) === Boolean(on)) return;
+    const thick = on ? createThickNetTexture() : null;
+    for (const p of this.netPanels) {
+      const m = p.mesh.material;
+      if (on) {
+        const map = thick.clone();
+        map.repeat.copy(p.tex.repeat);
+        map.needsUpdate = true;
+        p.thin = { map: m.map, opacity: m.opacity, color: m.color.clone() };
+        m.color.multiplyScalar(1.3); // (the shaded cords are darker than the flat print)
+        m.map = map;
+        m.opacity = 0.97;
+      } else {
+        m.map.dispose();
+        m.map = p.thin.map;
+        m.opacity = p.thin.opacity;
+        m.color.copy(p.thin.color);
+      }
+    }
+    if (thick) thick.dispose();
+    this.thickNet = Boolean(on);
+  }
+
   /** Bake the static frame meshes built so far into one mesh per material (+ shadow flag). */
   _mergeFrame() {
     const parts = this.group.children.filter((c) => c.isMesh);
@@ -1376,7 +1462,8 @@ export class NightStadium {
         if (!m || !m.isMeshStandardMaterial || mname.includes('trans') || mname.includes('led') || mname.includes('scoreboard')) return m;
         const key = `${m.uuid}:${dim}`;
         if (!graded.has(key)) {
-          graded.set(key, applyStandGrade(m.clone(), dim));
+          const gaps = dim === SECTOR_LAMPS.standDim && !m.map; // (the prints are the seat rows themselves)
+          graded.set(key, applyStandGrade(m.clone(), dim, { gaps }));
           this.gradedSourceMats.push(m);
         }
         return graded.get(key);

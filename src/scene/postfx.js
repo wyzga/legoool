@@ -130,6 +130,10 @@ export const ULTRA2_LENS = {
   STREAK_TINT_MIX: 0.84, // (0.72) more of the coating's blue
   FLARE_STREAK: 2.4, // the drawn streak through each lamp (its bright core): this many times
   VEIL_GAIN: 1.35, // times the veiling glare round the lamps
+  // the brightest a streak may get on screen (soft ceiling): a flare lit right by the line no longer draws a
+  // white bar over the match, while replays and the intro keep the full effect
+  STREAK_MAX_PLAY: 0.2,
+  STREAK_MAX: 6,
   BOKEH_SQUEEZE: 0.45, // (0.62) a narrower oval
 };
 
@@ -393,7 +397,9 @@ uniform float uAperture;
 float coc(float z) {
   float d = max(abs(z - uFocus) - uRange, 0.0);
   return clamp(d / max(z, 0.1) * uAperture, 0.0, 1.0);
-}`;
+}
+// < 0: in front of the focus
+float cocSigned(float z) { return z < uFocus ? -coc(z) : coc(z); }`;
 
 const DOF_PREP = /* glsl */ `
 ${SAFE_FN}
@@ -461,6 +467,100 @@ void main() {
   b += texture2D(tBlur, vUv + vec2(-0.5, 0.5) * uHalfTexel).rgb;
   b += texture2D(tBlur, vUv + vec2(0.5, 0.5) * uHalfTexel).rgb;
   gl_FragColor = vec4(mix(sharp, b * 0.25, smoothstep(0.04, 0.3, c)), 1.0);
+}`;
+
+// Ultra 2.0's lens (replays, intro, close-ups). The one above turns its samples by a random angle in every
+// pixel, which shows as a fine grid, and leaves ragged outlines where a sharp figure meets a blurred stand.
+// Here: signed blur (in front of / behind the focus), a fixed fine spiral, what is behind a sharp figure is
+// filled in from its surroundings, and what stands in front of the focus melts over the sharp picture.
+const DOF2_SAMPLES = 56;
+
+const DOF2_PREP = /* glsl */ `
+${SAFE_FN}
+uniform sampler2D tColor;
+uniform sampler2D tDepth;
+uniform vec2 uTexel;
+varying vec2 vUv;
+${DEPTH_FN}
+${COC_FN}
+void main() {
+  vec3 sum = vec3(0.0);
+  float wsum = 0.0, a = 0.0, front = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 uv = vUv + (vec2(float(i - (i / 2) * 2), float(i / 2)) - 0.5) * uTexel;
+    float c = cocSigned(linearDepth(texture2D(tDepth, uv).x));
+    // the blurred ones count: a sharp outline must not colour the blur next to it
+    float w = abs(c) + 0.02;
+    sum += min(safe3(texture2D(tColor, uv).rgb), vec3(8.0)) * w;
+    a += c * w;
+    wsum += w;
+    front = min(front, c);
+  }
+  gl_FragColor = vec4(sum / wsum, front < -0.04 ? front : a / wsum);
+}`;
+
+const DOF2_BLUR = /* glsl */ `
+uniform sampler2D tSrc;
+uniform vec2 uTexel;
+uniform float uMaxRadius;
+uniform float uSqueeze;
+varying vec2 vUv;
+void main() {
+  vec4 c0 = texture2D(tSrc, vUv);
+  float R = uMaxRadius;
+  float back = max(c0.a, 0.0);
+  float r0 = max(back * R, 0.4 * R); // (a sharp pixel looks round itself for what is behind it)
+  float w0 = mix(0.02, 1.0, smoothstep(0.02, 0.2, back));
+  vec3 far = c0.rgb * w0;
+  float farW = w0;
+  float n0 = max(-c0.a * R, 0.0);
+  float self = n0 > 0.5 ? 1.0 : 0.0;
+  vec3 near = c0.rgb * self * 0.02;
+  float nearW = self * 0.02;
+  float cover = 0.0;
+  for (int k = 0; k < ${DOF2_SAMPLES}; k++) {
+    float rr = sqrt((float(k) + 0.5) / float(${DOF2_SAMPLES}));
+    float a = float(k) * 2.39996323;
+    float dist = rr * R;
+    vec4 s = texture2D(tSrc, vUv + vec2(cos(a) * uSqueeze, sin(a)) * dist * uTexel);
+    float w = clamp(s.a * R - dist + 1.0, 0.0, 1.0) * clamp(r0 - dist + 1.0, 0.0, 1.0) * step(0.02, s.a);
+    far += s.rgb * w;
+    farW += w;
+    float rs = -s.a * R;
+    if (rs > 0.5) {
+      float wn = clamp(rs - dist + 1.0, 0.0, 1.0) * R * R / (rs * rs);
+      near += s.rgb * wn;
+      nearW += wn;
+      cover += wn;
+    }
+  }
+  float na = clamp(cover / float(${DOF2_SAMPLES}) * 1.15, 0.0, 1.0);
+  vec3 b = far / farW;
+  if (nearW > 0.0) b = mix(b, near / nearW, na);
+  gl_FragColor = vec4(b, na);
+}`;
+
+const DOF2_COMPOSITE = /* glsl */ `
+${SAFE_FN}
+uniform sampler2D tColor;
+uniform sampler2D tDepth;
+uniform sampler2D tBlur;
+uniform vec2 uHalfTexel;
+varying vec2 vUv;
+${DEPTH_FN}
+${COC_FN}
+void main() {
+  vec3 sharp = safe3(texture2D(tColor, vUv).rgb);
+  float c = cocSigned(linearDepth(texture2D(tDepth, vUv).x));
+  // small rounded filter: closes the gaps between the spiral's samples
+  vec4 b = texture2D(tBlur, vUv) * 2.0;
+  for (int i = 0; i < 6; i++) {
+    float a = float(i) * 1.0471976;
+    b += texture2D(tBlur, vUv + vec2(cos(a), sin(a)) * 1.15 * uHalfTexel);
+  }
+  b /= 8.0;
+  float f = smoothstep(0.04, 0.3, abs(c));
+  gl_FragColor = vec4(mix(sharp, b.rgb, 1.0 - (1.0 - f) * (1.0 - b.a)), 1.0);
 }`;
 
 // Light shafts (SHAFT_TUNING): march from the pixel towards each lamp through the bright-pass picture
@@ -567,6 +667,7 @@ uniform float uLens;
 uniform float uStreakAmt;
 uniform float uStreakMix;
 uniform vec3 uStreakTint;
+uniform float uStreakMax;
 uniform float uVeil;
 uniform float uVeilMax;
 uniform sampler2D tShaft;
@@ -698,7 +799,8 @@ void main() {
     // anamorphic streak: mostly the coating's blue, a share of the lamp's own colour
     vec3 st = texture2D(tStreak, vUv).rgb;
     float sl = max(st.r, max(st.g, st.b));
-    col += mix(st, sl * uStreakTint, uStreakMix) * uStreakAmt;
+    vec3 sv = mix(st, sl * uStreakTint, uStreakMix) * uStreakAmt;
+    col += sv / (1.0 + max(sv.r, max(sv.g, sv.b)) * uStreakMax);
     // veiling glare: stray light inside the lens lifts the whole frame around a lamp
     // (soft ceiling: a whole bank of lamps hazes the sky, it does not turn it grey)
     vec3 vl = texture2D(tVeil, vUv).rgb * uVeil;
@@ -995,6 +1097,30 @@ export class PostFX {
         ...depthU(),
         ...cocU(),
       }),
+      ...(this.canUltra2 && {
+        dof2Prep: makeMaterial(DOF2_PREP, {
+          tColor: { value: null },
+          tDepth: { value: null },
+          uTexel: { value: new THREE.Vector2() },
+          ...depthU(),
+          ...cocU(),
+        }),
+        dof2Blur: makeMaterial(DOF2_BLUR, {
+          tSrc: { value: null },
+          uTexel: { value: new THREE.Vector2() },
+          uMaxRadius: { value: 8 },
+          uSqueeze: { value: 1 },
+          uSamples: { value: DOF2_SAMPLES },
+        }),
+        dof2Composite: makeMaterial(DOF2_COMPOSITE, {
+          tColor: { value: null },
+          tDepth: { value: null },
+          tBlur: { value: null },
+          uHalfTexel: { value: new THREE.Vector2() },
+          ...depthU(),
+          ...cocU(),
+        }),
+      }),
       final: makeMaterial(FINAL, {
         tBase: { value: null },
         tDepth: { value: null },
@@ -1006,6 +1132,7 @@ export class PostFX {
         uStreakAmt: { value: 0 },
         uStreakMix: { value: LENS_TUNING.STREAK_TINT_MIX },
         uStreakTint: { value: new THREE.Vector3(...LENS_TUNING.STREAK_TINT) },
+        uStreakMax: { value: 0 }, // 1 / the ceiling (0: none)
         uVeil: { value: 0 },
         uVeilMax: { value: LENS_TUNING.VEIL_MAX },
         tShaft: { value: null },
@@ -1378,26 +1505,27 @@ export class PostFX {
     if (fx.dof > 0.002) {
       const ap = fx.dof * 1.9;
       const range = Math.max(0.6, this.focusDist * 0.16);
-      for (const m of [this.mat.dofPrep, this.mat.dofComposite]) {
+      const fine = this.ultra2 && this.mat.dof2Prep;
+      const prep = fine ? this.mat.dof2Prep : this.mat.dofPrep;
+      const blur = fine ? this.mat.dof2Blur : this.mat.dofBlur;
+      const comp = fine ? this.mat.dof2Composite : this.mat.dofComposite;
+      for (const m of [prep, comp]) {
         m.uniforms.uNear.value = near;
         m.uniforms.uFar.value = far;
         m.uniforms.uFocus.value = this.focusDist;
         m.uniforms.uRange.value = range;
         m.uniforms.uAperture.value = ap;
       }
-      const prep = this.mat.dofPrep;
       prep.uniforms.tColor.value = base;
       prep.uniforms.tDepth.value = T.scene.depthTexture;
       prep.uniforms.uTexel.value.set(1 / T.w, 1 / T.h);
       this._pass(prep, T.dofA);
-      const blur = this.mat.dofBlur;
       blur.uniforms.tSrc.value = T.dofA.texture;
       blur.uniforms.uTexel.value.set(1 / T.hw, 1 / T.hh);
       blur.uniforms.uMaxRadius.value = Math.max(2, T.hh * 0.016);
       blur.uniforms.uSqueeze.value = !lens ? 1 : this.ultra2 ? ULTRA2_LENS.BOKEH_SQUEEZE : LENS_TUNING.BOKEH_SQUEEZE;
       blur.uniforms.uSamples.value = cfg.dofSamples;
       this._pass(blur, T.dofB);
-      const comp = this.mat.dofComposite;
       comp.uniforms.tColor.value = base;
       comp.uniforms.tDepth.value = T.scene.depthTexture;
       comp.uniforms.tBlur.value = T.dofB.texture;
@@ -1555,6 +1683,7 @@ export class PostFX {
     fu.tVeil.value = lensOn ? T.veil[1].texture : this._blackTex;
     fu.uStreakAmt.value = fx.streakAmt;
     fu.uStreakMix.value = this.ultra2 ? ULTRA2_LENS.STREAK_TINT_MIX : LENS_TUNING.STREAK_TINT_MIX;
+    fu.uStreakMax.value = fx.streakMax > 0 ? 1 / fx.streakMax : 0;
     fu.uVeil.value = fx.veil;
     fu.tShaft.value = shafts ? T.shaft.texture : this._blackTex;
     fu.uShaft.value = shafts ? fx.shaft : 0;
@@ -1875,6 +2004,7 @@ export class PostFX {
     out.streak = 0.55 + 0.45 * cin;
     out.ghosts = 0.35 + 0.65 * cin;
     out.streakAmt = 0;
+    out.streakMax = 0; // (no ceiling)
     out.veil = 0;
     out.shaft = 0;
     if (lens) {
@@ -1888,6 +2018,7 @@ export class PostFX {
       if (this.ultra2) {
         const U = ULTRA2_LENS;
         out.streakAmt = L.STREAK_GAIN * U.STREAK_GAIN * (U.STREAK_GAIN_PLAY + (1 - U.STREAK_GAIN_PLAY) * cin) * (1 + 0.5 * flash);
+        out.streakMax = U.STREAK_MAX_PLAY * (U.STREAK_MAX / U.STREAK_MAX_PLAY) ** cin;
         out.streak *= U.FLARE_STREAK;
         out.veil *= U.VEIL_GAIN;
       }

@@ -343,6 +343,7 @@ uniform float uWxReflK;
 uniform float uWxUltra;
 uniform vec4 uWxWaves[8]; // contact xz, radius, remaining energy
 uniform float uWxLampPower;
+uniform vec3 uWxBoard; // Ultra 2.0: the light of the LED boards on the turf by the lines (0: none)
 float wxSnowMask = 0.0;
 float wxPudG = 0.0;
 float wxHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
@@ -447,6 +448,21 @@ const PITCH_MAP_FRAG = /* glsl */ `#include <map_fragment>
 // before opaque_fragment: the wet pitch mirrors the scene (pitchReflection.js). Mirror-sharp in the puddles,
 // broken up by the studs and smeared down the picture on the merely wet plates; stronger the flatter the view.
 const PITCH_REFLECT_FRAG = /* glsl */ `
+if (uWxUltra > 1.5 && uWxBoard.r + uWxBoard.g + uWxBoard.b > 0.001) {
+  // the boards round the pitch (ledBoards.js RUNS; none in front of the dugouts) light the first metres of it
+  vec2 wxD = max(vec2(33.54, 21.74) - abs(vWxPos), 0.05);
+  vec2 wxG = 1.0 / (1.0 + wxD * wxD * vec2(0.34));
+  wxG = max(wxG - 0.02, 0.0);
+  if (vWxPos.y < 0.0) wxG.y *= smoothstep(12.5, 17.5, abs(vWxPos.x));
+  vec2 wxSide = sign(vWxPos);
+  #ifdef BP_LINES
+  // the sides of the studs that face the boards catch most of it
+  wxG *= 0.5 + 2.6 * clamp(bpN.xz * wxSide, 0.0, 1.0);
+  wxG *= bpAO;
+  #endif
+  float wxGlow = wxG.x + wxG.y;
+  outgoingLight += uWxBoard * wxGlow * (diffuseColor.rgb * 1.8 + 0.23) * (1.0 + 0.5 * uWxWet);
+}
 if (uWxReflK > 0.0) {
   vec3 wxV = normalize(cameraPosition - vec3(vWxPos.x, 0.0, vWxPos.y));
   float wxF = pow(1.0 - clamp(wxV.y, 0.0, 1.0), 2.2);
@@ -651,6 +667,7 @@ export class WeatherFx {
       uWxUltra: { value: 0 },
       uWxWaves: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
       uWxLampPower: { value: 0 },
+      uWxBoard: { value: new THREE.Color(0, 0, 0) },
       uWxFull: { value: 0 },
       uWxFrost: { value: 0 }, // MROŹNA MURAWA: setFrozenPitch
       uWxIce: { value: Array.from({ length: WINTER_TUNING.ICE_MAX }, () => new THREE.Vector4(0, 0, 0, 0)) },

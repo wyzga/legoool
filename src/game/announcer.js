@@ -1,7 +1,9 @@
 import { isClubMatch } from './teamIdentity.js';
 // GoalAnnouncer — stadium PA call "GOOOOOL DLA WISŁY KRAKÓW!" played a moment after a goal.
 //
-// Plays /assets/audio/announcer_goal.mp3 (~8.0 s: long "GOOOL", "dla Wisły Kraków", crowd — faded out before "a strzelcem…", which starts at 8.1 s in the long take)
+// Two takes, played in turn goal after goal (the first one is drawn): announcer_goal_2.mp3 (~9.6 s, another
+// announcer; the noise of the crowd round the call is turned down in it) and announcer_goal.mp3
+// (~8.0 s: long "GOOOL", "dla Wisły Kraków", crowd — faded out before "a strzelcem…", which starts at 8.1 s in the long take)
 // ANNOUNCE_DELAY_SEC after the goal. Reuses MatchAudio's AudioContext + masterGain when available, so the
 // game's mute switch applies; falls back to an HTMLAudioElement otherwise.
 //
@@ -14,7 +16,8 @@ import { isClubMatch } from './teamIdentity.js';
 // - Full time cancels a pending call and fades out a playing one; a new match / rematch / return to the
 //   draft screen stops it immediately.
 
-const DEFAULT_URL = `${import.meta.env.BASE_URL}assets/audio/announcer_goal.mp3`;
+const BASE_URL = import.meta.env?.BASE_URL ?? '/';
+export const GOAL_CALLS = ['announcer_goal.mp3', 'announcer_goal_2.mp3'].map((f) => `${BASE_URL}assets/audio/${f}`);
 export const ANNOUNCE_DELAY_SEC = 2.5;
 const MIN_DELAY_SEC = 2.0;
 const MAX_DELAY_SEC = 3.0;
@@ -26,20 +29,18 @@ const SCHEDULE_AHEAD_SEC = (TICK_MS / 1000) * 1.5;
 const clampDelay = (sec) => Math.min(MAX_DELAY_SEC, Math.max(MIN_DELAY_SEC, Number(sec) || ANNOUNCE_DELAY_SEC));
 
 export class GoalAnnouncer {
-  constructor({ audio = null, engine = null, url = DEFAULT_URL, delaySec = ANNOUNCE_DELAY_SEC, volume = ANNOUNCER_VOLUME } = {}) {
+  constructor({ audio = null, engine = null, urls = GOAL_CALLS, delaySec = ANNOUNCE_DELAY_SEC, volume = ANNOUNCER_VOLUME } = {}) {
     this.audio = audio;
     this.engine = engine;
-    this.url = url;
+    // { url, raw: fetch → ArrayBuffer (started early, no AudioContext needed), buffer, decoding, failed }
+    this.clips = urls.map((url) => ({ url, raw: null, buffer: null, decoding: null, failed: false }));
+    this.next = Math.floor(Math.random() * this.clips.length); // the take for the next goal
     this.delaySec = clampDelay(delaySec);
     this.volume = volume;
 
-    this.rawPromise = null; // fetch → ArrayBuffer (started early, no AudioContext needed)
-    this.buffer = null;
     this.bufferCtx = null;
-    this.decodePromise = null;
-    this.decodeFailed = false;
 
-    this.job = null; // { remaining, scorersRef, startedAt?, offset, src, gain, html, state }
+    this.job = null; // { clip, remaining, scorersRef, startedAt?, offset, src, gain, html, state }
     this.timer = null;
     this.lastTickAt = 0;
     this.disposed = false;
@@ -66,13 +67,14 @@ export class GoalAnnouncer {
   }
 
   preload() {
-    if (!this.rawPromise && typeof fetch === 'function') {
-      this.rawPromise = fetch(this.url)
+    for (const clip of this.clips) {
+      if (clip.raw || typeof fetch !== 'function') continue;
+      clip.raw = fetch(clip.url)
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .catch(() => null);
     }
     this._decode();
-    return this.rawPromise;
+    return Promise.all(this.clips.map((c) => c.raw));
   }
 
   _ctx() {
@@ -84,22 +86,22 @@ export class GoalAnnouncer {
 
   _decode() {
     const ctx = this._ctx();
-    if (!ctx || !this.rawPromise) return null;
-    if (this.bufferCtx === ctx && (this.buffer || this.decodePromise)) return this.decodePromise;
+    if (!ctx) return;
+    const fresh = this.bufferCtx !== ctx;
     this.bufferCtx = ctx;
-    this.buffer = null;
-    this.decodeFailed = false;
-    this.decodePromise = this.rawPromise
-      .then((raw) => (raw ? ctx.decodeAudioData(raw.slice(0)) : null))
-      .then((buf) => {
-        if (this.bufferCtx === ctx) {
-          this.buffer = buf;
-          this.decodeFailed = !buf;
-        }
-        return buf;
-      })
-      .catch(() => null);
-    return this.decodePromise;
+    for (const clip of this.clips) {
+      if (!clip.raw || (!fresh && clip.decoding)) continue;
+      clip.buffer = null;
+      clip.failed = false;
+      clip.decoding = clip.raw
+        .then((raw) => (raw ? ctx.decodeAudioData(raw.slice(0)) : null))
+        .catch(() => null)
+        .then((buf) => {
+          if (this.bufferCtx !== ctx) return;
+          clip.buffer = buf;
+          clip.failed = !buf;
+        });
+    }
   }
 
   /** Schedule the announcer call for a goal. Returns true if scheduled. */
@@ -112,8 +114,11 @@ export class GoalAnnouncer {
     }
     this.preload();
     this.cancel(0.25);
+    const clip = this.clips[this.next];
+    this.next = (this.next + 1) % this.clips.length;
     this.job = {
       goal: goalRecord,
+      clip,
       remaining: delaySec != null ? clampDelay(delaySec) : this.delaySec,
       scorersRef: this.engine?.scorers,
       state: 'pending', // 'pending' | 'playing' | 'paused'
@@ -215,13 +220,14 @@ export class GoalAnnouncer {
 
   _begin(job, whenSec = 0, offset = 0, fadeInSec = 0) {
     job.ended = false;
+    const { clip } = job;
     const ctx = this._ctx();
-    if (ctx && !this.buffer) this._decode();
-    if (ctx && this.buffer && this.bufferCtx === ctx) {
+    if (ctx && !clip.buffer) this._decode();
+    if (ctx && clip.buffer && this.bufferCtx === ctx) {
       try {
         if (ctx.state === 'suspended') ctx.resume().catch(() => {});
         const src = ctx.createBufferSource();
-        src.buffer = this.buffer;
+        src.buffer = clip.buffer;
         const gain = ctx.createGain();
         const t0 = ctx.currentTime + whenSec;
         if (fadeInSec > 0) {
@@ -235,7 +241,7 @@ export class GoalAnnouncer {
         src.onended = () => {
           if (this.job === job && job.src === src) job.ended = true;
         };
-        src.start(t0, Math.min(offset, Math.max(0, this.buffer.duration - 0.01)));
+        src.start(t0, Math.min(offset, Math.max(0, clip.buffer.duration - 0.01)));
         job.src = src;
         job.gain = gain;
         job.html = null;
@@ -248,7 +254,7 @@ export class GoalAnnouncer {
       }
     }
     // Still decoding: stay pending (up to 1.5 s late) rather than switching to HTMLAudio
-    if (ctx && this.decodePromise && !this.buffer && !this.decodeFailed && job.state === 'pending' && job.remaining > -1.5) {
+    if (ctx && clip.decoding && !clip.buffer && !clip.failed && job.state === 'pending' && job.remaining > -1.5) {
       return;
     }
 
@@ -258,7 +264,7 @@ export class GoalAnnouncer {
       return;
     }
     try {
-      const el = job.html || new Audio(this.url);
+      const el = job.html || new Audio(clip.url);
       el.volume = Math.min(1, this.volume * (this.audio?.mix?.voice ?? 1) ** 2); // (GŁOŚNOŚĆ: the voice slider)
       el.muted = Boolean(this.audio?.muted);
       if (offset > 0) el.currentTime = offset;

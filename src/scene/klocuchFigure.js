@@ -1920,6 +1920,32 @@ if (uAbsLight.x > 0.5) {
   if (nearK > 0.0) {
     float scratch = kfNoise(vec3(uv.x * 17.0, (uv.y + uv.x * 0.27) * 184.0, 3.1));
     roughnessFactor += nearK * 0.13 * smoothstep(0.72, 0.94, scratch);
+    // Close-ups and replays: the plastic has been played with. Hairline scratches in two directions, dull
+    // finger marks, and a very slight unevenness of the moulding that bends the reflections.
+    float closeK = 1.0 - smoothstep(0.0016, 0.0065, length(fwidth(uv)));
+    if (closeK > 0.0) {
+      vec2 s1 = vec2(uv.x * 0.81 + uv.y * 0.59, uv.y * 0.81 - uv.x * 0.59);
+      vec2 s2 = vec2(uv.x * 0.34 - uv.y * 0.94, uv.y * 0.34 + uv.x * 0.94);
+      float hair1 = smoothstep(0.8, 0.95, kfNoise(vec3(s1.x * 9.0, s1.y * 420.0, 7.7)));
+      float hair2 = smoothstep(0.83, 0.96, kfNoise(vec3(s2.x * 7.0, s2.y * 360.0, 13.1)));
+      float lines = max(hair1 * smoothstep(0.4, 0.75, kfNoise(vKfP * 6.0)), hair2 * smoothstep(0.45, 0.8, kfNoise(vKfP * 5.0 + 9.0)));
+      float touch = smoothstep(0.6, 0.78, kfNoise(vKfP * 7.5 + 21.0));
+      float ridges = 0.6 + 0.4 * sin(length(uv * 95.0 + 3.0 * kfNoise(vKfP * 14.0)) * 3.1);
+      roughnessFactor += closeK * (0.2 * lines + 0.11 * touch * ridges);
+      diffuseColor.rgb += closeK * 0.03 * lines;
+      vec3 bend = vec3(kfNoise(vKfP * 15.0), kfNoise(vKfP * 15.0 + 31.0), kfNoise(vKfP * 15.0 + 57.0)) - 0.5;
+      normal = normalize(normal + bend * 0.035 * closeK);
+    }
+    #if NUM_DIR_LIGHTS > 0
+    if (skin > 0.0) {
+      // skin-coloured plastic lets a little light through: the shadow's edge is soft and warm
+      float lit = dot(normal, directionalLights[0].direction);
+      float through = clamp((lit + 0.55) / 1.55, 0.0, 1.0) - clamp(lit, 0.0, 1.0);
+      float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.0);
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.42, 0.26) * directionalLights[0].color
+        * (skin * nearK * (0.085 * through + 0.03 * rim * smoothstep(-0.6, 0.4, lit)));
+    }
+    #endif
     #ifdef USE_MAP
     diffuseColor.rgb *= 1.0 - 0.065 * nearK * smoothstep(0.58, 0.9, kfNoise(vKfP * 110.0));
     #endif
