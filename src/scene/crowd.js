@@ -870,6 +870,39 @@ const CORNER_SEAT_ROWS = [
   [16.28, [32.58, 42.34, 34.41, 42.34, 36.23, 42.34, 38.06, 42.34, 39.89, 42.34, 41.71, 42.34, 43.54, 42.34, 45.14, 41.69, 46.43, 40.44, 47.71, 39.18, 49.0, 37.92, 50.28, 36.67, 51.57, 35.41, 52.86, 34.16, 54.14, 32.9, 54.8, 31.34, 54.8, 29.56, 54.8, 27.79, 54.8, 26.01, 54.8, 24.23]],
 ];
 
+/** Corner D (SE, between the Młyn and stand E), upper tier, 2nd row, on stand E's side: a bald, clean-shaven fan in a red shirt. */
+const BALD_FAN = Object.freeze({ x: 37.35, y: 11.69, z: 35.75 });
+const onBaldFan = (p) => Math.abs(p.y - BALD_FAN.y) < 0.1 && Math.hypot(p.x - BALD_FAN.x, p.z - BALD_FAN.z) < 0.7;
+const baldFan = (kit) => ({
+  ...BALD_FAN,
+  yaw: Math.PI,
+  scale: 1.06,
+  upperSide: 1,
+  isUltra: false,
+  standing: false,
+  bald: true,
+  phase: 2.2,
+  bobSpeed: 2.6,
+  jumpAmp: 0.5,
+  look: {
+    outfit: OUTFIT.HOME,
+    torsoHex: 0xffffff,
+    sleeveHex: OUTFIT_SLEEVE[OUTFIT.HOME],
+    hoodHex: 0xffffff,
+    hoodDown: false,
+    legHex: 0x2a4a73,
+    skinHex: 0xf8dcc0,
+    face: kit.faceCount - CHEER_LOOKS.length, // (the cheering one: no beard)
+    hairStyle: 0,
+    hairHex: 0x3d281c,
+    hatHex: 0xc8102e,
+    headgear: 'none',
+    hasNeckScarf: false,
+    hasRaisedScarf: false,
+  },
+  hasRaisedScarf: false,
+});
+
 /**
  * Crowd density: 'high' (derby night, ~2k fans) or 'low' (~1.3k, phones / ?postfx=off|low); 'packed' on strong
  * desktop cards (the ones that get Ultra or Ultra 2.0): nearly every seat taken, fans standing on the stairways,
@@ -1067,10 +1100,12 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
     }
   }
 
-  // the deck for the fans in wheelchairs, stand E: taken out at the end, so everybody else stays who and where they were
-  const out = seats.filter((s) => !onWheelDeck(s));
-  out.push(...wheelSeats(OUTFIT, OUTFIT_SLEEVE, kit));
-  out.fills = fills.filter((s) => !onWheelDeck(s));
+  // the deck for the fans in wheelchairs (stand E) and the bald fan in corner D: their places taken out at the end,
+  // so everybody else stays who and where they were
+  const kept = (s) => !onWheelDeck(s) && !onBaldFan(s);
+  const out = seats.filter(kept);
+  out.push(...wheelSeats(OUTFIT, OUTFIT_SLEEVE, kit), baldFan(kit));
+  out.fills = fills.filter(kept);
   out.places = places.filter((s) => !onWheelDeck(s));
   return out;
 }

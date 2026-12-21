@@ -53,6 +53,15 @@ assert.equal(packed.fills.length, 0, 'no flat fans: every place a 3D fan');
 const standing = (list) => list.filter((s) => s.standing).length;
 assert.ok(standing(packed) >= standing(high) + 40, 'fans on their feet in the stairways and the Młyn');
 assert.ok(PACKED.EMPTY < 1, 'fewer empty seats');
+// corner D, upper tier: the bald, clean-shaven fan in a red shirt, on every density, alone on his seat
+for (const list of [low, high, packed]) {
+  const bald = list.filter((s) => s.bald);
+  assert.equal(bald.length, 1, 'one bald fan');
+  const [b] = bald;
+  assert.ok(b.x > 32 && b.z > 33 && b.y > 9 && b.upperSide === 1, 'corner D, upper tier');
+  assert.ok(b.look.headgear === 'none' && b.look.outfit === 0 && !b.look.hasNeckScarf && !b.look.hasRaisedScarf, 'bald, red shirt');
+  assert.ok([...list, ...list.fills].every((s) => s === b || Math.hypot(s.x - b.x, s.y - b.y, s.z - b.z) > 1), 'nobody else on his seat');
+}
 let closest = Infinity;
 for (let i = 0; i < packed.length; i++) {
   for (let j = i + 1; j < packed.length; j++) {
