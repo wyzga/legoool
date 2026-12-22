@@ -31,6 +31,7 @@ import { attachAssistantReferees } from './scene/assistantReferees.js';
 import { attachPitchMedic } from './scene/pitchMedic.js';
 import { attachStoppageBoard } from './scene/stoppageBoard.js';
 import { ClosingTension } from './game/closingTension.js';
+import { CrowdPlay } from './game/crowdPlay.js';
 import { MatchTracker } from './ui/matchTracker.js';
 import { isLowEnd } from './scene/perfTier.js';
 import { getFpsCap, RefreshMeter, skipRefresh } from './game/frameLimit.js';
@@ -300,6 +301,7 @@ async function bootstrap() {
   let referee = null; // the referee on the pitch (game/referee.js + scene/refereeVisual.js), visual only
   let capoFan = null; // the capo with the megaphone up on his nest (scene/capo.js)
   let matchTracker = null; // MAPA STRZAŁÓW + the player of the match's title (ui/matchTracker.js), client only
+  let crowdPlay = null; // STADION, KTÓRY REAGUJE NA GRĘ: the stands live with the play (game/crowdPlay.js), presentation only
   let closingTension = null; // KOŃCÓWKA NA STYKU: vignette, heartbeat, zoom, haptics (game/closingTension.js), presentation only
   let retroMatch = false; // MECZ Z 1979 (startComebackMatch): the whole Wisła - Malmö match on the old Reymonta
   let comebackMatch = null; // CAŁY MECZ after a won comeback (startComebackMatch): its scenario id
@@ -1200,6 +1202,7 @@ async function bootstrap() {
       matchStats?.reset();
       matchTracker?.reset();
       closingTension?.reset();
+      crowdPlay?.reset();
       setPieceHud?.reset();
       // MECZ WE DWÓCH: each team's controller on its own pad / phone (null = one player v the computer)
       engine.setLocalVersus(config.versus || null);
@@ -1319,6 +1322,7 @@ async function bootstrap() {
       matchStats?.reset();
       matchTracker?.reset();
       closingTension?.reset();
+      crowdPlay?.reset();
       setPieceHud?.reset();
       setMayhem(Boolean(lastMatchConfig?.mayhem));
       setBlind(Boolean(lastMatchConfig?.blind), lastMatchConfig);
@@ -1647,6 +1651,7 @@ async function bootstrap() {
       setMayhem(false);
       setBlind(false);
       closingTension?.reset();
+      crowdPlay?.reset();
       highlightReel?.cancel();
       replay?.cancel();
       celebrations?.cancel();
@@ -1749,6 +1754,7 @@ async function bootstrap() {
       onlineSpectating = false;
       onlineWatching = false;
       closingTension?.reset();
+      crowdPlay?.reset();
       setMayhem(false); // (ROZWAŁKA online: the cage, the HUD, the music)
       onlineMatchActive = false;
       onlineMenuOpen = false;
@@ -1844,6 +1850,7 @@ async function bootstrap() {
       matchStats?.reset();
       matchTracker?.reset();
       closingTension?.reset();
+      crowdPlay?.reset();
       setPieceHud?.reset();
       highlightReel?.reset();
       goalClips?.reset();
@@ -2012,6 +2019,7 @@ async function bootstrap() {
       matchStats?.reset();
       matchTracker?.reset();
       closingTension?.reset();
+      crowdPlay?.reset();
       setPieceHud?.reset();
       highlightReel?.reset();
       goalClips?.reset();
@@ -2747,6 +2755,11 @@ async function bootstrap() {
       onBeat: (box) => tensionPulse(box, (o) => engine?.rumble?.(o)),
       lowEnd: isLowEnd(),
     });
+    crowdPlay = new CrowdPlay({
+      audio,
+      onPlay: (play) => world?.setCrowdPlay?.(play),
+      enabled: new URLSearchParams(location.search).get('trybuny') !== '0',
+    });
     syncTensionToggle = matchHud.addPauseToggle({
       action: 'toggle-tension',
       iconName: 'clock',
@@ -3275,6 +3288,7 @@ async function bootstrap() {
       onlineSummary = null;
       matchTracker?.reset();
       closingTension?.reset();
+      crowdPlay?.reset();
       // (the same players for the HUD card, the goal banner and the summary: portraits, numbers)
       onlineInterp.reset({ myTeam: onlineMyTeam, redSquad, blueSquad });
       microHitStop.reset();
@@ -3932,6 +3946,10 @@ async function bootstrap() {
           passCombo?.update(state, onlineMyTeam || 'red');
           if (!varView) fieldCalls?.update(state, state.paused ? 0 : dt);
           matchTracker?.update(state, state.paused ? 0 : dt);
+          crowdPlay?.update(state, dt, {
+            hold: Boolean(varView || onlineSuperFx?.active || onlineCine?.active || onlineScuffle?.active),
+            neutral: true,
+          });
           closingTension?.update(state, dt, {
             hold: Boolean(varView || onlineMenuOpen || onlineSuperFx?.active || onlineCine?.active || onlineScuffle?.active),
           });
@@ -4007,6 +4025,10 @@ async function bootstrap() {
         const view = state.stoppageSec || viewClock != null ? { ...state, stoppageSec: 0, ...(viewClock != null ? { clockSec: viewClock } : {}) } : state;
         world.syncState(view, dt);
         setPieceHud?.update(state, fxDt);
+        crowdPlay?.update(state, dt, {
+          hold: Boolean(comeback.state !== 'play' || comeback.lobScripted || comebackPendingResult || celebrations?.getStatus?.()?.active),
+          paused,
+        });
         // (1979: no red pulsing tension frame, heartbeat or zoom over the old-TV picture)
         closingTension?.update(state, dt, {
           hold: Boolean(paused || comeback.state !== 'play' || comebackPendingResult || celebrations?.getStatus?.()?.active || comeback.scenario?.era === 1979),
@@ -4131,6 +4153,15 @@ async function bootstrap() {
         const spState = solo ? state : { ...state, myTeam: state.setPiece?.team || state.spQte?.att || state.spQte?.team || 'red' };
         if (!replayView && !varView) setPieceHud?.update(spState, fxDt);
         matchTracker?.update(state, simDt);
+        crowdPlay?.update(state, dt, {
+          hold: Boolean(
+            replayView || varView || victoryOn || engine.mayhem || engine.blindOn ||
+              superShot?.active || hyperShot?.active || rivalShot?.active || smoczyca?.active || scuffle?.active ||
+              celebrations?.getStatus?.()?.active
+          ),
+          paused,
+          neutral: Boolean(engine.localVersus),
+        });
         closingTension?.update(state, dt, {
           hold: Boolean(
             paused ||

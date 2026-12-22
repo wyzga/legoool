@@ -579,7 +579,12 @@ export class MatchAudio {
         gain.gain.setValueAtTime(0.001, this.ctx.currentTime);
         gain.gain.linearRampToValueAtTime(this._crowdFull(), this.ctx.currentTime + 0.8);
 
-        gain.connect(this.bus('crowd'));
+        // the stands living with the play (crowdPlay.js): a level of its own, so it never fights the ramps on gain
+        const play = this.ctx.createGain();
+        play.gain.value = this._crowdPlay ?? 1;
+        gain.connect(play);
+        play.connect(this.bus('crowd'));
+        this.crowdPlayGain = play;
         if (buf === murmurLoop) {
           // two layers of the murmur, each at -3 dB (uncorrelated: the sum keeps the level)
           const layer = loopAt(MURMUR.layerRate);
@@ -651,6 +656,10 @@ export class MatchAudio {
         this.ambientGain.disconnect();
       } catch {}
       this.ambientGain = null;
+      try {
+        this.crowdPlayGain?.disconnect();
+      } catch {}
+      this.crowdPlayGain = null;
     }
     if (this.ambientHtml) {
       try {
@@ -1715,14 +1724,28 @@ export class MatchAudio {
     }
   }
 
+  /** STADION, KTÓRY REAGUJE NA GRĘ (crowdPlay.js, every frame): how loud the singing is, 1 = as usual. */
+  setCrowdPlay(level = 1) {
+    const v = Math.max(0.1, Math.min(1.8, Number(level) || 0));
+    if (v !== 1 && Math.abs(v - (this._crowdPlay ?? 1)) < 0.015) return;
+    if (v === this._crowdPlay) return;
+    this._crowdPlay = v;
+    if (this.disposed || !this.crowdPlayGain || !this.ctx) return;
+    try {
+      this.crowdPlayGain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.12);
+    } catch {
+      // cosmetic
+    }
+  }
+
   /**
    * The stands whistle a decision they hate: dozens of finger whistles (glides around 2-3.4 kHz with a
    * wobble) over a low groan. strength 0..1. Web Audio only (the groan is the ooh sample).
    */
-  playCrowdWhistles(strength = 0.8) {
+  playCrowdWhistles(strength = 0.8, { groan = true } = {}) {
     if (this.disposed || this.muted || this.emptyStadium) return;
     const v = Math.max(0.2, Math.min(1, strength));
-    this.play('ooh', { volume: 0.5 * v, rate: 0.7 });
+    if (groan) this.play('ooh', { volume: 0.5 * v, rate: 0.7 });
     const ctx = this._synthCtx();
     if (!ctx) return;
     try {

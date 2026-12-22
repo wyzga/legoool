@@ -1075,6 +1075,11 @@ export class LegoNightWorld {
     this.stadium.triggerCrowdExcitement(level);
   }
 
+  /** STADION, KTÓRY REAGUJE NA GRĘ (game/crowdPlay.js): the stands' moods this frame. */
+  setCrowdPlay(play) {
+    this.stadium.setCrowdPlay(play);
+  }
+
   /** 'clear' | 'rain' | 'snow' | 'mist' (visuals only; gameplay: game/weatherRules.js) */
   setWeather(kind) {
     return this.weather?.set(kind) || 'clear';

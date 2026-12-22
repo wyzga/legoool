@@ -2464,6 +2464,11 @@ export class NightStadium {
     this.crowd.triggerExcitement(level);
   }
 
+  /** STADION, KTÓRY REAGUJE NA GRĘ (game/crowdPlay.js): the stands' moods this frame. */
+  setCrowdPlay(play) {
+    this.crowd?.setPlay?.(play);
+  }
+
   update(dt) {
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
     this.elapsed += step;

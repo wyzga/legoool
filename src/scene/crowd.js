@@ -1128,6 +1128,12 @@ const smooth01 = (x) => {
   return k * k * (3 - 2 * k);
 };
 
+// STADION, KTÓRY REAGUJE NA GRĘ (game/crowdPlay.js): how the fans show it. The common clap goes from CLAP_HZ claps a
+// second to CLAP_FASTER more at the full swell, joined by up to CLAPPERS of them; RISERS get up for a man through on goal.
+export const PLAY = Object.freeze({ CLAP_HZ: 1.5, CLAP_FASTER: 1.5, CLAPPERS: 0.6, RISERS: 0.78 });
+/** How far fan h (0..1, his own keenness) at x is up: the stand behind that goal first, then round the ground (flatFans.js too). */
+const riseAt = (play, x, h) => smooth01((play.rise * 1.5 - Math.abs(play.endX - x) * 0.01 - h * 0.33) / 0.35);
+
 const ANTHEM = { STAGGER: 1.5, RISE: 0.55, SIT: 1.6, ARMS: SCARF_HOLD.ARM, SWAY: 0.07, SWAY_HZ: 1.45, SCARF_FROM: 0.45 };
 const ANTHEM_TOTAL = ANTHEM.STAGGER + ANTHEM.RISE;
 // [mesh key, kit part, who gets it]
@@ -1298,6 +1304,9 @@ export class StadiumCrowd {
     this.lively = this.density === 'packed';
     /** world.js: the ball ({ x, z }) the lively fans follow, null: none */
     this.watch = null;
+    // STADION, KTÓRY REAGUJE NA GRĘ (game/crowdPlay.js): the moods this frame, each 0..1
+    this.play = { rise: 0, endX: 0, hush: 0, whistle: 0, swell: 0 };
+    this._clapPh = 0; // the stands' common clap (its beat quickens with `swell`)
     this._look = { x: 0, z: 0, w: 0 };
     this._excTotal = 0;
     this.seatsFn = seats;
@@ -1621,6 +1630,16 @@ export class StadiumCrowd {
     this.excitementTimer = Math.max(this.excitementTimer, next);
   }
 
+  /** The stands living with the play (game/crowdPlay.js): copied, the caller keeps its object. */
+  setPlay(play) {
+    const p = this.play;
+    p.rise = play?.rise || 0;
+    p.endX = play?.endX || 0;
+    p.hush = play?.hush || 0;
+    p.whistle = play?.whistle || 0;
+    p.swell = play?.swell || 0;
+  }
+
   /**
    * Pre-match anthem (intro): every stand rises and holds a scarf stretched overhead, swaying slowly
    * with the song; no wave, no ultras bouncing. Off: they sit back down ({ instant }: at once, for
@@ -1664,6 +1683,8 @@ export class StadiumCrowd {
       this._look.w += ((on ? 1 : 0) - this._look.w) * k;
     }
 
+    this._clapPh = (this._clapPh + step * Math.PI * (PLAY.CLAP_HZ + PLAY.CLAP_FASTER * this.play.swell)) % (Math.PI * 2);
+
     // the stands getting up for the anthem / sitting back down (which fans are drawn standing
     // changes on the way: the instance attributes are re-packed)
     const anthemTarget = this.anthemMode ? ANTHEM_TOTAL : 0;
@@ -1673,12 +1694,13 @@ export class StadiumCrowd {
     }
 
     // Periodic Mexican stadium wave every ~22s
+    const busy = this.play.rise > 0.1 || this.play.hush > 0.1 || this.play.whistle > 0.1; // (nobody starts a wave then)
     if (this.celebrationTimer <= 0 && this.gloomTimer <= 0 && !this.anthemMode) {
       if (this.waveTimer > 0) {
         this.waveTimer = Math.max(0, this.waveTimer - step);
       } else {
         this.nextWaveIn -= step;
-        if (this.nextWaveIn <= 0) {
+        if (this.nextWaveIn <= 0 && !busy) {
           this.waveTimer = WAVE.SEC;
           this.nextWaveIn = WAVE.EVERY_MIN + Math.random() * (WAVE.EVERY_MAX - WAVE.EVERY_MIN);
         }
@@ -1695,6 +1717,8 @@ export class StadiumCrowd {
         waveHead: !goal && this.waveTimer > 0 ? this._waveHead() : -100,
         waveAmp: this._waveAmp(),
         anthemT: this.anthemT,
+        play: this.play,
+        clapPh: this._clapPh,
       });
     }
 
@@ -1815,7 +1839,8 @@ export class StadiumCrowd {
   /** The wave's strength 0..1: it grows over its first RAMP seconds and dies away over its last. */
   _waveAmp() {
     if (this.waveTimer <= 0) return 0;
-    return smooth01((WAVE.SEC - this.waveTimer) / WAVE.RAMP) * smooth01(this.waveTimer / WAVE.RAMP);
+    const p = this.play;
+    return smooth01((WAVE.SEC - this.waveTimer) / WAVE.RAMP) * smooth01(this.waveTimer / WAVE.RAMP) * (1 - Math.min(1, p.rise + p.hush));
   }
 
   _updateBucketTransforms(bucket, t) {
@@ -1833,6 +1858,8 @@ export class StadiumCrowd {
     const waveAngleHead = isWave ? this._waveHead() : 0;
     const waveAmp = isWave ? this._waveAmp() : 0;
     const gW = this._gloomWeight();
+    const play = this.play;
+    const playOn = play.rise > 0 || play.hush > 0 || play.whistle > 0 || play.swell > 0.05;
 
     const obj = this._tmpObj;
     const armPivotY = this._shoulderPivotY;
@@ -1917,6 +1944,48 @@ export class StadiumCrowd {
 
       if (s.flagHolder) armRotX = -1.95 + Math.sin(t * 1.3 + s.phase) * 0.05; // both hands on the pole
 
+      if (playOn && aw === 0) {
+        // STADION, KTÓRY REAGUJE NA GRĘ (game/crowdPlay.js): each fan their own way, none of them at once
+        const h = s.keen ?? (s.keen = hash01(s.seed ?? s.phase, 11.3));
+        const free = !s.hasRaisedScarf && !s.flagHolder;
+        if (play.swell > 0.05 && free && h > 1 - PLAY.CLAPPERS * play.swell) {
+          // clapping along, everybody on the same beat
+          const beat = Math.abs(Math.sin(this._clapPh));
+          armRotX = THREE.MathUtils.lerp(armRotX, -1.55 + beat * 0.5, Math.min(1, play.swell * 2));
+          dy += (1 - beat) * 0.05 * play.swell;
+        }
+        if (play.whistle > 0) {
+          const k = smooth01((play.whistle * 1.4 - h) / 0.3);
+          if (k > 0 && free) {
+            // fingers in the mouth, or an arm thrown out at them
+            const at = hash01(s.seed ?? s.phase, 5.1) < 0.6 ? -2.3 + Math.sin(t * 9 + s.phase) * 0.03 : -1.5 - Math.abs(Math.sin(t * 3.2 + s.phase)) * 0.5;
+            armRotX = THREE.MathUtils.lerp(armRotX, at, k);
+            leanX += 0.1 * k;
+          }
+        }
+        if (play.hush > 0) {
+          // nobody moves: hands on the head, clasped in front, or just standing there
+          const k = smooth01(play.hush);
+          dy *= 1 - 0.9 * k;
+          swayZ *= 1 - 0.9 * k;
+          leanX = THREE.MathUtils.lerp(leanX, 0.05, k);
+          if (free) armRotX = THREE.MathUtils.lerp(armRotX, h < 0.24 ? -2.95 : h < 0.55 ? -1.0 : -0.05, k);
+          if (lively && h > 0.35) rise = Math.max(rise * (1 - k), smooth01((play.hush - 0.55 - h * 0.2) / 0.2));
+          else rise *= 1 - k;
+        }
+        if (play.rise > 0 && h < PLAY.RISERS) {
+          // up off their seats: from the stand behind that goal round the ground
+          const k = riseAt(play, s.x, h);
+          if (k > 0) {
+            // (the ones already standing jump and throw their arms up)
+            dy += (lively && !s.standing ? 0.03 : 0.1) * k + Math.abs(Math.sin(t * 6.5 + s.phase)) * (s.standing ? 0.14 : 0.04) * k;
+            leanX += 0.12 * k;
+            if (free) armRotX = THREE.MathUtils.lerp(armRotX, h < (s.standing ? 0.6 : 0.3) ? -2.5 : h < 0.55 ? -1.45 : -0.75, k);
+            if (lively) rise = Math.max(rise, k);
+          }
+        }
+      }
+
       if (isWave) {
         const theta = Math.atan2(s.z, s.x) + (lively ? s.waveLag : 0);
         let delta = theta - (waveAngleHead - Math.PI);
@@ -1969,6 +2038,8 @@ export class StadiumCrowd {
       fanHold[i] = hold;
       if (s.hasRaisedScarf && !s.flagHolder) armRotX = SCARF_HOLD.ARM + Math.max(-SCARF_HOLD.BACK, (armRotX - SCARF_HOLD.ARM) * 0.35);
       swayZ *= 1 + hold; // (the whole upper body sways with it)
+      // the hush before our penalty: scarves come down, the poles dip
+      if (play.hush > 0 && aw === 0 && (s.hasRaisedScarf || s.flagHolder)) armRotX = THREE.MathUtils.lerp(armRotX, s.flagHolder ? -1.6 : -0.95, smooth01(play.hush));
 
       if (gW > 0) {
         // rival goal: still, arms down (flag poles dipped, scarves lowered) or hands on heads

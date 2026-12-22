@@ -39,6 +39,7 @@ uniform float uFanAnthem; // StadiumCrowd.anthemT
 uniform vec2 uFanCell; // a cell's size in uv
 uniform vec3 uFanSize; // W, H, BASE
 uniform float uFanWave; // the wave's strength (crowd.js _waveAmp)
+uniform vec4 uFanPlay; // crowd.js setPlay: up for a man through on goal, that goal's x, hush, clapping
 `;
 
 const VERT_MAIN = /* glsl */ `
@@ -61,6 +62,15 @@ const VERT_MAIN = /* glsl */ `
     fDy += fEnv * 0.34;
     if ( fEnv > 0.45 ) fUp = 1.0;
   }
+  float fKeen = fract( fPh * 7.31 );
+  if ( uFanPlay.x > 0.0 && fKeen < 0.75 ) {
+    float fR = clamp( ( uFanPlay.x * 1.5 - abs( uFanPlay.y - aSeat.x ) * 0.01 - fKeen * 0.33 ) / 0.35, 0.0, 1.0 ); // (crowd.js riseAt)
+    fDy += 0.12 * fR;
+    if ( fR > 0.5 ) fUp = 1.0;
+  }
+  fDy += abs( sin( uFanPlay.w ) ) * 0.05 * step( 0.6, fKeen );
+  fDy *= 1.0 - 0.9 * uFanPlay.z;
+  if ( uFanPlay.z > 0.5 ) fUp = 0.0;
   fDy += abs( sin( fT * 8.5 + fPh ) ) * 0.24 * uFanMood.y;
   if ( uFanMood.y > 0.4 ) fUp = 1.0;
   fDy += abs( sin( fT * 9.8 + fPh ) ) * aAnim.z * uFanMood.x;
@@ -97,6 +107,7 @@ export class FlatFans {
       uFanMood: { value: new THREE.Vector4(0, 0, 0, -100) },
       uFanAnthem: { value: 0 },
       uFanWave: { value: 0 },
+      uFanPlay: { value: new THREE.Vector4(0, 0, 0, 0) },
       uFanCell: { value: new THREE.Vector2() },
       uFanSize: { value: new THREE.Vector3(F.W, F.H, F.BASE) },
     };
@@ -164,6 +175,7 @@ export class FlatFans {
       excitementTimer: crowd.excitementTimer,
       waveTimer: crowd.waveTimer,
       gloomTimer: crowd.gloomTimer,
+      play: crowd.play,
     };
     const prevTarget = renderer.getRenderTarget();
     const prevClear = renderer.getClearColor(new THREE.Color());
@@ -190,6 +202,7 @@ export class FlatFans {
       crowd.excitementTimer = 0;
       crowd.waveTimer = 0;
       crowd.gloomTimer = 0;
+      crowd.play = { rise: 0, endX: 0, hush: 0, whistle: 0, swell: 0 };
       for (let pose = 0; pose < 2; pose++) {
         crowd.anthemT = pose ? crowd.constructor.ANTHEM_TOTAL : 0;
         bucket.layoutDirty = true;
@@ -294,6 +307,9 @@ export class FlatFans {
     u.uFanMood.value.set(state.goal, state.excite, state.gloom, state.waveHead);
     u.uFanAnthem.value = state.anthemT;
     u.uFanWave.value = state.waveAmp ?? 0;
+    const p = state.play;
+    if (p) u.uFanPlay.value.set(p.rise, p.endX, p.hush, p.swell > 0.05 ? state.clapPh : 0);
+    else u.uFanPlay.value.set(0, 0, 0, 0);
   }
 
   /** Per render (StadiumCrowd.prepareRender): the camera in the crowd group's space. */
