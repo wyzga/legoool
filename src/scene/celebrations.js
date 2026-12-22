@@ -32,6 +32,7 @@ import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { SantaHat, wantsSantaHat } from './santaHat.js';
 import { t } from '../i18n.js';
 import { RETRO_CELEBRATIONS, eraOfWorld, normEra } from '../game/retroEra.js';
+import { AMP_CELEBRATIONS, AMP_SCRIPTS, ampRunOff, ampMateRun, ampMateJoy, ampKeeperJoy } from './ampCelebrations.js';
 
 // Świąteczne cieszynki (scene/santaHat.js): the hat pops on once the camera has found the scorer
 const SANTA_HAT_AT = 0.85;
@@ -55,6 +56,7 @@ const OWN_BINDING = Object.freeze({ key: 'W', pad: 'y', action: 'throughPressed'
  * 1979 / 1932, retroEra.js): the three of the day instead (an arm up, a leap, a bow), no "Własna".
  */
 export function celebrationOptions(playerData, era = null) {
+  if (playerData?.amp) return AMP_CELEBRATIONS; // AMP FUTBOL: on crutches (ampCelebrations.js)
   if (normEra(era)) return RETRO_CELEBRATIONS;
   const sig = SIGNATURE_CELEBRATIONS[playerData?.slug];
   return sig ? [...CELEBRATIONS, Object.freeze({ ...sig, ...OWN_BINDING, own: true })] : CELEBRATIONS;
@@ -507,11 +509,17 @@ class CelebrationPrompt {
       el.hidden = !c;
       el.classList.remove('is-picked');
       if (!c) return;
-      if (c.own) el.title = c.name;
-      else {
-        const name = el.querySelector('.celeb-name'); // (the era's own three: retroEra.js RETRO_CELEBRATIONS)
-        if (name && name.textContent !== c.name) name.textContent = c.name;
+      // (the fourth button is "Własna" unless the list has a fourth for everyone: AMP FUTBOL's)
+      const own = Boolean(c.own);
+      if (i === CELEBRATIONS.length) {
+        el.classList.toggle('celeb-own', own);
+        const star = el.querySelector('.celeb-star');
+        if (star) star.hidden = !own;
       }
+      if (own) el.title = c.name;
+      const label = own ? t('Własna') : c.name; // (the era's and AMP's own names: retroEra.js, ampCelebrations.js)
+      const name = el.querySelector('.celeb-name');
+      if (name && name.textContent !== label) name.textContent = label;
       this.glyphEls[i].innerHTML = device === 'gamepad' ? actionPadGlyph(c.pad, isPS) : device === 'touch' ? '' : actionKeyCap(c.key);
     });
     this.root.dataset.device = device;
@@ -1296,6 +1304,12 @@ export class GoalCelebrations {
   }
 
   _randomPick() {
+    if (this.options[0]?.amp) {
+      // (AMP FUTBOL: any of the four, never the last one again)
+      let i = Math.floor(Math.random() * this.options.length);
+      if (i === this.lastPick) i = (i + 1) % this.options.length;
+      return i;
+    }
     // his own celebration is what he usually does
     if (this.options.length > CELEBRATIONS.length && Math.random() < 0.5) return CELEBRATIONS.length;
     let i = Math.floor(Math.random() * CELEBRATIONS.length);
@@ -1347,7 +1361,8 @@ export class GoalCelebrations {
     }
 
     const a = this.scorer;
-    if (this.pick < 0) {
+    if (a.visual.poseCelebration) this._updateAmpScorer(a, step);
+    else if (this.pick < 0) {
       // run-off: sprint toward the corner, right fist up
       a.groundLock = false;
       a.blendRate = 14;
@@ -1390,6 +1405,24 @@ export class GoalCelebrations {
     this.sparks.update(step);
   }
 
+  /** AMP FUTBOL: the scorer's run-off and move as whole frames (ampCelebrations.js). */
+  _updateAmpScorer(a, step) {
+    const c = this.pick >= 0 ? this.options[this.pick] : null;
+    const tau = c ? (this.t - this.pickT) * TIMING.PACE : 0;
+    if (!c) {
+      a.steer(this.runYaw(a), 7.4, step, { turn: 4.2, accel: 13 });
+      a.ampPhase = (a.ampPhase || 0) + step * 2.4;
+      a.ampFrame = a.visual.isGK ? ampKeeperJoy(this.t) : ampRunOff(a.ampPhase);
+    } else if (a.visual.isGK) {
+      a.speed = 0;
+      a.ampFrame = ampKeeperJoy(this.t);
+    } else {
+      a.ampFrame = AMP_SCRIPTS[c.id](this, a, Math.min(tau, c.duration), step, c.duration);
+      if (tau > c.duration) a.speed = 0;
+    }
+    if (c) this.prevTau = tau;
+  }
+
   _updateMate(m, dt) {
     const dx = m.slot.x - m.x;
     const dz = m.slot.z - m.z;
@@ -1401,6 +1434,10 @@ export class GoalCelebrations {
       m.blendRate = 14;
       m.steer(yawTo(dx, dz), sp, dt, { turn: 7, accel: 16 });
       m.runPose(dt);
+      if (m.visual.poseCelebration) {
+        m.ampPhase = (m.ampPhase || 0) + dt * (0.75 + sp * 0.26);
+        m.ampFrame = ampMateRun(m.ampPhase, smoothstep(4.5, 1.5, d));
+      }
       t.roll = 0;
       t.headY = 0;
       if (d < 3) {
@@ -1431,6 +1468,7 @@ export class GoalCelebrations {
     t.pitch = -0.05;
     t.roll = 0;
     t.headY = Math.sin(ph * 0.5) * 0.25;
+    if (m.visual.poseCelebration) m.ampFrame = ampMateJoy(this.t, m.phase);
     m.smooth(dt);
   }
 
@@ -1481,6 +1519,11 @@ export class GoalCelebrations {
     v.root.position.set(a.x, 0, a.z);
     v.curYaw = a.yaw;
     v.yawGroup.rotation.y = a.yaw;
+    if (v.poseCelebration) {
+      v.poseCelebration(a.ampFrame); // AMP FUTBOL: the whole figure from the frame, crutches and all
+      this._hideDecor(v);
+      return;
+    }
     if (n.legL) n.legL.rotation.x = c.legL * sign;
     if (n.legR) n.legR.rotation.x = c.legR * sign;
     if (n.armL) {

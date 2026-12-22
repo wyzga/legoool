@@ -143,12 +143,12 @@ function spinEase(b, e = 0.2) {
  * @param {{ finale?: boolean, tifo?: boolean, capo?: boolean }} [opts] finale: the dragon's closing beat after the anthem (FINALE);
  *   tifo: the cut away to the Młyn's choreo in the walkout (TIFO_SHOT); capo: the cut away to the bald capo (?lysy, CAPO_SHOT)
  */
-export function buildTimeline(cues = null, { finale = false, tifo = false, capo = false } = {}) {
+export function buildTimeline(cues = null, { finale = false, tifo = false, capo = false, perSide = 6 } = {}) {
   const orbit0 = 0;
   const fpv0 = FALLBACK.orbitDur;
   const fpv1 = fpv0 + FALLBACK.fpvDur;
   const walk0 = fpv1 - 1.5; // first figure (referee) appears at the inflatable's mouth as the drone settles
-  const walkDone = walk0 + walkoutDuration();
+  const walkDone = walk0 + walkoutDuration(perSide);
   const tifo0 = tifo ? fpv1 + TIFO_SHOT.at : null;
   const tifo1 = tifo ? tifo0 + TIFO_SHOT.dur : null;
   const capo0 = capo ? (tifo ? tifo1 : fpv1 + CAPO_SHOT.at) : null;
@@ -228,6 +228,7 @@ export function buildTimeline(cues = null, { finale = false, tifo = false, capo 
   if (finale) end = wideEnd + FINALE.dur;
 
   return {
+    perSide, // players of each team in the walkout and the line (AMP FUTBOL: seven)
     orbit0,
     fpv0,
     fpv1,
@@ -618,25 +619,21 @@ export class CameraSmoother {
 // ---------------------------------------------------------------------------
 // Walkout choreography
 // ---------------------------------------------------------------------------
-function walkerCount() {
-  return 6;
-}
-
-export function walkoutDuration() {
-  // Last pair leaves at REF_LEAD + 5*gap and walks ~15 m; + turn-to-face time
-  return REF_LEAD_SEC + (walkerCount() - 1) * PAIR_GAP_SEC + 15.0 / WALK_SPEED + 1.0;
+export function walkoutDuration(perSide = 6) {
+  // Last pair leaves at REF_LEAD + (perSide - 1) * gap and walks ~15 m; + turn-to-face time
+  return REF_LEAD_SEC + (perSide - 1) * PAIR_GAP_SEC + 15.0 / WALK_SPEED + 1.0;
 }
 
 /** Lineup spot for team side (red = -1 / west, blue = +1 / east), walkout order k (0 = keeper, first out). */
-export function lineupSpot(side, k) {
-  return { x: side * (LINEUP.inner + (5 - k) * LINEUP.spacing), z: LINEUP.z };
+export function lineupSpot(side, k, perSide = 6) {
+  return { x: side * (LINEUP.inner + (perSide - 1 - k) * LINEUP.spacing), z: LINEUP.z };
 }
 
 /**
  * Plans for referee + 2×6 players. Each: { key, team, slot, delay, curve, length, spot }.
  * delay is seconds after timeline.walk0.
  */
-export function buildWalkPlans() {
+export function buildWalkPlans({ perSide = 6, lane: apart = 0.5 } = {}) {
   const plans = [];
   const mk = (pts) => {
     const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal');
@@ -653,10 +650,10 @@ export function buildWalkPlans() {
   plans.push({ key: 'ref', team: 'ref', slot: -1, delay: 0, curve: ref, length: ref.getLength(), spot: { x: 0, z: LINEUP.z } });
 
   for (const [team, side] of [['red', -1], ['blue', 1]]) {
-    for (let k = 0; k < walkerCount(); k++) {
-      const spot = lineupSpot(side, k);
-      const lane = side * 0.5;
-      const cx = side * 1.35;
+    for (let k = 0; k < perSide; k++) {
+      const spot = lineupSpot(side, k, perSide);
+      const lane = side * apart; // (AMP FUTBOL: wider, there are crutches either side of a man)
+      const cx = side * (apart + 0.85);
       const c = mk([
         [lane, z0],
         [lane, TUNNEL.zMouth + 0.3],
@@ -992,7 +989,7 @@ export function lineupPose(t, tl, out) {
   const dollyEnd = tl.climax;
   // unclamped past the climax: the dolly keeps gliding while the crane takes over (no velocity step)
   const a = Math.max(0, (t - tl.lineup0) / Math.max(1, dollyEnd - tl.lineup0));
-  const span = LINEUP.inner + 5 * LINEUP.spacing + 0.6;
+  const span = LINEUP.inner + ((tl.perSide || 6) - 1) * LINEUP.spacing + 0.6;
   const x = lerp(-span, span, a);
   const camZ = LINEUP.z - 3.9;
   out.pos.set(x, 2.05, camZ);

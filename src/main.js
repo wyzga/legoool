@@ -1251,7 +1251,7 @@ async function bootstrap() {
       if (lastMatchConfig.weatherPlan?.changes?.length) applyWeather(lastMatchConfig);
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       // (ROZWAŁKA starts without the film)
-      if (!intro || lastMatchConfig.mayhem || lastMatchConfig.retro || lastMatchConfig.blind || lastMatchConfig.amp) {
+      if (!intro || lastMatchConfig.mayhem || lastMatchConfig.retro || lastMatchConfig.blind) {
         beginRematch();
         return;
       }
@@ -1403,7 +1403,7 @@ async function bootstrap() {
     };
 
     // AMP FUTBOL (game/ampRules.js): the example match, straight from the menu: Wisła's seven against Calcio Amp
-    // Football (invented) on the R22 stadium, no draft and no film
+    // Football (invented) on the R22 stadium, no draft: the walkout with the anthem, then the kickoff
     const startAmp = () => {
       const squads = pickAmpSquads();
       const config = {
@@ -1432,12 +1432,23 @@ async function bootstrap() {
       applyWeather(config);
       menuMusic?.stop();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      startScreen?.hide();
-      draftScreen?.hide();
-      fortressScreen?.hide();
-      onlineScreen?.hide();
-      beginMatch(config);
-      setTimeout(() => appMode === 'match' && engine?.amp && matchHud?.showToast(t('Amp futbol 7 na 7: wolniejsza gra, wrzut z autu nogą, bez wślizgów i spalonych'), 4200), 900);
+      const kickOff = () => {
+        beginMatch(config);
+        setTimeout(() => appMode === 'match' && engine?.amp && matchHud?.showToast(t('Amp futbol 7 na 7: wolniejsza gra, wrzut z autu nogą, bez wślizgów i spalonych'), 4200), 900);
+      };
+      const hide = () => {
+        startScreen?.hide();
+        draftScreen?.hide();
+        fortressScreen?.hide();
+        onlineScreen?.hide();
+      };
+      if (!intro) {
+        hide();
+        kickOff();
+        return;
+      }
+      appMode = 'intro';
+      intro.play(config, { onStart: hide, onCut: kickOff });
     };
 
     // ROZWAŁKA's music follows the match: off during its intro film and after the final whistle (the whistle and

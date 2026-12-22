@@ -62,8 +62,9 @@ function mirrorChannels(p) {
   return out;
 }
 
-const mirrorFrame = (f) => ({
+export const mirrorFrame = (f) => ({
   ...f,
+  free: f.free && (f.free === 'L' ? 'R' : 'L'),
   p: mirrorChannels(f.p),
   x: -(f.x || 0),
   roll: -(f.roll || 0),
@@ -256,12 +257,22 @@ export function createAmpFigure({ role = 'player', side = role === 'keeper' ? 'L
 
     for (const { armSide, crutch, holder } of crutches) {
       const left = armSide === 'L';
+      if (q.free === armSide) {
+        // the hand is off the grip (a celebration): the arm is the pose's, the crutch hangs off the cuff
+        const wrist = at(left ? fig.nodes.handL : fig.nodes.handR, holder, 0, -0.07, 0);
+        const bent = at(left ? fig.nodes.elbowL : fig.nodes.elbowR, holder);
+        const cuffAt = bent.lerp(wrist, 0.3);
+        const grip = cuffAt.clone().add(new THREE.Vector3(0, -CUFF_UP, 0));
+        const end = grip.clone().add(new THREE.Vector3(left ? 0.06 : -0.06, -CRUTCH_LEN, 0));
+        crutch.userData.set(grip, cuffAt, end, new THREE.Vector3(left ? 1 : -1, 0, 0));
+        continue;
+      }
       const tipAt = new THREE.Vector3(...q.tips[armSide]);
       const hand = reach(left, holder, tipAt);
       const elbow = at(left ? fig.nodes.elbowL : fig.nodes.elbowR, holder);
       const cuffAt = elbow.sub(hand).setLength(CUFF_UP).add(hand);
-      // a planted tip stays on its spot; in the air the crutch keeps its length
-      if (tipAt.y > 0.02) tipAt.sub(hand).setLength(CRUTCH_LEN).add(hand);
+      // a planted tip stays on its spot; in the air (and carried round in a somersault) it keeps its length
+      if (q.carry || tipAt.y > 0.02) tipAt.sub(hand).setLength(CRUTCH_LEN).add(hand);
       crutch.userData.set(hand, cuffAt, tipAt, new THREE.Vector3(left ? 1 : -1, 0, 0));
     }
     group.updateMatrixWorld(true);

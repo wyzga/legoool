@@ -15,7 +15,8 @@
 // (player.stealImmuneTimer: tackles / body contact cannot take the ball and the AI holds its lunge),
 // so it beats a defender who commits at the right moment, but a mistimed one just burns the window.
 // The engine moves the player during the move (stepSkillMove); playerMesh.js poses it from the
-// snapshot field `skillMove: { kind, t, dur, side }`.
+// snapshot field `skillMove: { kind, t, dur, side }` (AMP FUTBOL: the same moves, on the one leg and the
+// crutches, scene/ampSkills.js).
 
 import { clamp, launchBall, GRAVITY, AIR_DRAG } from './physics.js';
 import { lerpAngle, yawFromDir } from './ai.js';
@@ -201,7 +202,7 @@ function nearestOpponent(engine, player) {
 /** Start a move if allowed. dir = world XZ direction (stick / flick) or null. Returns the kind or null. */
 export function startSkillMove(engine, player, dir, sprint = false) {
   const T = SKILL_MOVE_TUNING;
-  if (!player || player.isGK || !player.hasBall || player.skillMove || engine.amp) return null; // (AMP FUTBOL: no two-legged tricks)
+  if (!player || player.isGK || !player.hasBall || player.skillMove) return null;
   if (player.stunTimer > 0 || player.tackleTimer > 0 || player.kickTimer > 0) return null;
   if (player.stamina < T.MIN_STAMINA) return null;
   const cd = cooldowns(player);

@@ -10,6 +10,7 @@
 // and the crutches hold him up, push off and fly with the body.
 import { createAmpFigure } from './ampFutbol.js';
 import { AMP_CLIPS } from './ampAnims.js';
+import { ampSkillFrame } from './ampSkills.js';
 import { getAmpKitTextures, AMP_COLORS } from '../fortress/kitTextures.js';
 import { AMP_KITS } from '../game/ampSquad.js';
 import { attackDir } from '../game/sides.js';
@@ -42,9 +43,6 @@ const tips = (x, y, z) => ({ L: [x, y, z], R: [-x, y, z] });
 const STAND = { p: { lean: 0.07, nod: -0.05, legZL: -0.08, legR: 0.08 }, g: 1, h: 0.62, tips: tips(0.66, 0, 0.3) };
 // down on his back / front after a foul, the crutches beside him
 const FALLEN = { p: { legL: -0.55, kneeL: 0.6, lean: -0.1, nod: 0.3, legR: -0.2 }, g: 0, h: 0.34, pitch: -1.38, tips: tips(1.05, 0.02, -0.25) };
-// a goal: up on the one leg, a crutch to the sky
-const JOY = { p: { lean: -0.12, nod: -0.3, legZL: -0.05, legR: 0.15 }, g: 1, h: 0.66, tips: { L: [0.66, 0, 0.3], R: [-0.95, 1.75, 0.15] } };
-
 // a standing steal: held up on the crutches, the one leg hooks the ball away (no slide)
 const POKE = { p: { legL: -1.15, kneeL: 0.12, lean: 0.22, nod: 0.08, legR: 0.18 }, g: 0, h: 0.66, tips: tips(0.72, 0, 0.42) };
 
@@ -61,7 +59,6 @@ const READY = {
   h: 0.56,
 };
 const HOLD = { p: { ...READY.p, legL: -0.1, legR: -0.1, kneeL: 0.2, kneeR: 0.2, footL: -0.1, footR: -0.1, lean: 0.1, nod: 0, armL: -0.95, sprL: -0.1, elbL: -1.25 }, g: 1, h: 0.6 };
-const GK_JOY = { p: { lean: -0.1, nod: -0.25, armL: -0.3, sprL: 2.6, legZL: 0.1, legZR: -0.1 }, g: 1, h: 0.66 };
 
 /** A keeper on the move: two legs stepping under him, the arm ready. */
 function keeperStep(phase, k, side) {
@@ -119,18 +116,14 @@ function ampClass(Base) {
       this._fall = null;
       this._dive = null; // { clip, t, frame }
       this._up = 1; // 0..1: getting up after a dive
-      this._joyK = 0;
-      this._joy = false;
     }
 
     sync(state, dt, opts) {
       const override = this.poseOverride;
-      // a goal celebration (celebrations.js marks its hooks) poses two arms: ours is a crutch in the air
-      const celebrates = override?.celebrates;
-      this._joy = !this.gui && Boolean(celebrates?.());
+      // (a goal celebration marks its hooks and hands us whole frames: poseCelebration)
       let used = override;
-      if (this.gui || celebrates) used = null;
-      else if (override && !this.isGK) {
+      if (this.gui) used = null;
+      else if (override && !override.celebrates && !this.isGK) {
         used = (v, step) => {
           override(v, step);
           this._fitCine(step);
@@ -142,6 +135,13 @@ function ampClass(Base) {
       } finally {
         if (this.poseOverride === used) this.poseOverride = override;
       }
+    }
+
+    /** A goal celebration's frame (celebrations.js, ampCelebrations.js). */
+    poseCelebration(f) {
+      if (!f) return;
+      this.root.updateMatrixWorld(true);
+      this.amp.frame(f);
     }
 
     /** A two-legged, two-armed pose just written on the nodes and the pivot -> the one leg and the crutches. */
@@ -200,7 +200,6 @@ function ampClass(Base) {
       this._run += (smooth((speed - 0.25) / 1.3) - this._run) * (1 - Math.exp(-12 * step));
       const cadence = clamp(0.75 + speed * 0.26, 0.9, 2.6);
       this._phase += step * cadence * (vf < -0.6 ? -1 : 1) * (speed > 0.25 ? 1 : 0);
-      this._joyK = clamp(this._joyK + (this._joy ? step : -step) * 4, 0, 1);
 
       const kickT = state.kickTimer || 0;
       const stunT = state.stunTimer || 0;
@@ -209,6 +208,7 @@ function ampClass(Base) {
       this._stunWas = stunT;
 
       let f = this.isGK ? this._keeperFrame(state, step, speed, vs, match) : this._fieldFrame(state, step, speed);
+      if (state.skillMove && !this.isGK) f = ampSkillFrame(f, state.skillMove, this.stumpRight); // zwody
       // a volley or an overhead kick off a cross (aerials.js): the clip's contact on the engine's
       const air = state.aerial;
       if (air && !this.isGK) {
@@ -263,7 +263,6 @@ function ampClass(Base) {
         if (u >= 1) this._fall = null;
         else f = mix(f, FALLEN, smooth(u / 0.2) * (1 - smooth((u - 0.68) / 0.32)));
       }
-      if (this._joyK > 0) f = mix(f, this.isGK ? GK_JOY : JOY, smooth(this._joyK));
 
       // (a super strike tips the pivot: the frames below are upright)
       this.bodyPivot.rotation.set(0, 0, 0);

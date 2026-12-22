@@ -37,6 +37,7 @@ import {
 import { IntroDragon, loadDragonAsset } from './dragon.js';
 import { GateFans } from './introFans.js';
 import { assignIntroGestures, applyIntroGesture } from './introGestures.js';
+import { applyAmpSalute } from './ampCelebrations.js';
 import { IntroFlag } from './introFlag.js';
 import { MlynTifo } from './introTifo.js';
 import { createInflatableTunnel } from './introProps.js';
@@ -345,7 +346,8 @@ export class IntroCinematic {
     // ?lysy (game/easterEggs.js): the cut away to the bald capo on his nest, when he is there (today's stadium)
     const capo = this.world?.stadium?.capo;
     this._capoOn = Boolean(capo?.bald && capo.group?.visible);
-    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset), tifo: this._tifoOn, capo: this._capoOn });
+    this._perSide = this.config.amp ? 7 : 6; // AMP FUTBOL: seven a side walk out
+    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset), tifo: this._tifoOn, capo: this._capoOn, perSide: this._perSide });
     this.smoother.reset();
     this._tilt = null;
     this._lineupCaptionAt = this._pickAnthemCaptionTime();
@@ -400,7 +402,7 @@ export class IntroCinematic {
       } catch (err) {
         console.warn('[Intro] dragon unavailable:', err);
         this.dragon = null;
-        this.tl = buildTimeline(this.cues, { tifo: this._tifoOn, capo: this._capoOn });
+        this.tl = buildTimeline(this.cues, { tifo: this._tifoOn, capo: this._capoOn, perSide: this._perSide });
         this._lineupCaptionAt = this._pickAnthemCaptionTime();
         this._captionList = this._captions();
       }
@@ -456,7 +458,7 @@ export class IntroCinematic {
     if (!factory?.ready) return;
     const red = Array.isArray(this.config.redSquad) ? this.config.redSquad : [];
     const blue = Array.isArray(this.config.blueSquad) ? this.config.blueSquad : [];
-    const plans = buildWalkPlans();
+    const plans = buildWalkPlans(this.config.amp ? { perSide: this._perSide, lane: 0.85 } : {});
 
     for (const plan of plans) {
       let playerData;
@@ -506,7 +508,8 @@ export class IntroCinematic {
     this.escort = [];
     const factory = this.world.playerFactory;
     const mode = this.config.mode;
-    const r22 = !this.config.mayhem && !this.config.training && (!mode || mode === 'friendly' || mode === 'fortress');
+    // (AMP FUTBOL: no kids, a crutch swings where a child would walk)
+    const r22 = !this.config.amp && !this.config.mayhem && !this.config.training && (!mode || mode === 'friendly' || mode === 'fortress');
     if (!factory?.ready || !this.walkers?.length || !r22 || isLowEnd()) return;
     try {
       const plans = buildEscortPlans(this.walkers.map((w) => w.plan)); // both sixes
@@ -782,6 +785,11 @@ export class IntroCinematic {
       s.animState = moving ? 'run' : 'idle';
       v.sync(s, step, { elapsed: t, yawConvention: 'z_forward' });
       if (v.teamRingMesh) v.teamRingMesh.visible = false;
+      if (v.poseCelebration) {
+        // AMP FUTBOL: he stands on his crutches; now and then one of them goes up to the stands
+        applyAmpSalute(w, t, step, st.arrived && inLineup);
+        continue;
+      }
       // Standing in line: arms relaxed straight down at the sides (blended in from the walk
       // cycle, re-applied after sync() every frame so the rig's idle sway never overrides it)
       if (st.arrived) {
@@ -848,7 +856,7 @@ export class IntroCinematic {
         to: Math.min(6.4, tl.fpv0 - 0.4),
         kicker: t('Stadion im. Henryka Reymana · ul. Reymonta 22'),
         title: 'Synerise Arena Kraków', // the stadium's sponsor name: the same in every language
-        sub: this.config.weatherCaption || t('Mecz 6 na 6'), // e.g. 'Deszczowy wieczór przy Reymonta'
+        sub: this.config.amp ? t('Amp futbol · mecz 7 na 7') : this.config.weatherCaption || t('Mecz 6 na 6'), // e.g. 'Deszczowy wieczór przy Reymonta'
       },
       {
         key: 'teams',
