@@ -1973,6 +1973,11 @@ body.is-touch .sm-fs-backdrop {
   margin-left: 14px;
 }
 
+/* only the backdrop: GRA ONLINE's hub draws its own menu over it (onlineScreen.js) */
+.sm-layer.is-backdrop .sm-ui {
+  display: none;
+}
+
 .sm-crumb {
   grid-column: 1 / -1;
   display: flex;

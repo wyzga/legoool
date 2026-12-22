@@ -8,6 +8,8 @@ import '../fortress/fortress.css';
 import './online.css';
 import {
   WISLA_CREST_IMG,
+  keyCap,
+  padGlyph,
   escapeHtml,
   getOverallRating,
   getPlayerPortraitUrl,
@@ -22,7 +24,7 @@ import { pickAutoSquads } from '../game/constants.js';
 import { MAYHEM } from '../game/mayhem.js';
 import { t, isEn } from '../i18n.js';
 import { serverText, onlineOffUntil } from '../net/onlineClient.js';
-import { openLegal } from './legalPanel.js';
+import { openLegal, isLegalOpen } from './legalPanel.js';
 import { healthUrl } from '../net/presence.js';
 import { isOffensiveName } from '../net/nameFilter.js';
 import { renderVenue, venueTitle, tieLeft, TIE_LABELS, venueBlockHtml } from './venueView.js';
@@ -56,11 +58,15 @@ const DAYTIMES = [
 ];
 
 export class OnlineScreen {
-  constructor(parent, { roster = [], client, onBack = null, getAudio = null } = {}) {
+  constructor(parent, { roster = [], client, onBack = null, getAudio = null, onBackdrop = null, getPad = null } = {}) {
     this.parent = parent;
     this.roster = roster;
     this.client = client;
     this.onBack = onBack;
+    this.onBackdrop = onBackdrop; // (the main menu's backdrop behind the hub: main.js)
+    this.getPad = getPad; // (the pad's glyphs in the hints)
+    this.hubFocus = 'quick'; // the hub's lit tile
+    this._playStation = false;
 
     this.visible = false;
     this.view = 'hub'; // 'hub' | 'lobby'
@@ -124,6 +130,9 @@ export class OnlineScreen {
     this.el.addEventListener('change', this._onChange);
     this.el.addEventListener('input', this._onInput);
     this.el.addEventListener('error', this._onImgError, true);
+    this.el.addEventListener('pointerover', this._onHubPointer.bind(this));
+    this.el.addEventListener('focusin', this._onHubFocusIn.bind(this));
+    window.addEventListener('keydown', this._onKeyDown.bind(this));
 
     this.getAudio = getAudio; // STREFA: the whistle of a cup call
     // KLOCKOWA ŻONGLERKA (lobbyJuggle.js): one widget, moved into the slot of whatever is drawn while waiting
@@ -140,6 +149,7 @@ export class OnlineScreen {
     if (venueToken) this.venueToken = String(venueToken).slice(0, 40);
     this.visible = true;
     this.errorMsg = '';
+    this.hubFocus = 'quick';
     this.el.classList.remove('hidden');
     this.render();
     this.client.connect().catch((err) => {
@@ -176,6 +186,7 @@ export class OnlineScreen {
     this._wake = null;
     this._stopLive();
     this.el.classList.add('hidden');
+    this.onBackdrop?.(false);
     this.client.setKeepAlive?.(false);
   }
 
@@ -198,11 +209,9 @@ export class OnlineScreen {
       const mq = this.el.querySelector('[data-ol-mq]');
       if (mq) mq.hidden = !(this.client.mayhemWaiting > 0);
       const mb = this.el.querySelector('[data-action="quick-mayhem"]');
-      if (mb && this.connected) mb.disabled = !this.client.serverMayhem;
+      if (mb && this.connected) mb.disabled = !this.client.serverMayhem || this.queued || Boolean(this.client.cooldownSec) || this._hubBusy();
       const pill = this.el.querySelector('[data-ol-status]');
       if (pill) pill.innerHTML = this._statusHtml();
-      const long = this.el.querySelector('[data-ol-status-long]');
-      if (long) long.innerHTML = this._statusLongHtml();
     }
   }
 
@@ -235,12 +244,6 @@ export class OnlineScreen {
       this.rankingFailed = !this.ranking;
     }
     if (this.visible && this.tab === 'ranking' && this.view === 'hub') this.render();
-  }
-
-  _tabsHtml() {
-    const tab = (id, ico, label) =>
-      `<button type="button" class="ol-tab${this.tab === id ? ' is-on' : ''}" role="tab" aria-selected="${this.tab === id}" data-action="tab" data-val="${id}">${icon(ico)}<span>${label}</span></button>`;
-    return `<div class="ol-tabs" role="tablist" aria-label="${t('Gra online')}">${tab('play', 'play', t('Graj'))}${tab('ranking', 'trophy', t('Ranking · TOP 50'))}</div>`;
   }
 
   // ---- RANKING: TOP 50 of the quick matches (server: reputation.js Elo + statsBook.js card) ----
@@ -853,6 +856,17 @@ export class OnlineScreen {
       return;
     }
 
+    if (action === 'hub-join') {
+      this._setHubFocus('join');
+      const input = this.el.querySelector('[data-field="join-code"]');
+      if (this.el.classList.contains('has-pad')) {
+        this._padKey = 'field|join-code';
+        this._applyPadFocus(true);
+      }
+      input?.focus({ preventScroll: true });
+      return;
+    }
+
     if (action === 'tab') {
       const tab = btn.dataset.val === 'ranking' ? 'ranking' : 'play';
       if (tab !== this.tab) {
@@ -1173,12 +1187,19 @@ export class OnlineScreen {
     this._viewKey = viewKey;
     const scrolls = steady ? SCROLLERS.map((sel) => this.el.querySelector(sel)?.scrollTop || 0) : null;
     const juggleFocus = Boolean(this.juggle?.hasFocus());
-    this.el.innerHTML = `
+    const menu = this._isMenuHub();
+    // a key-focused button of the menu keeps the focus through a re-render (a live update, the ranking)
+    const focusKey = menu && !focusField && active && this.el.contains(active) && active.dataset?.action ? this._keyOf(active) : null;
+    this.el.innerHTML = menu
+      ? `<div class="ol-shell is-menu${steady ? ' is-steady' : ''}">${this._renderHub()}</div>`
+      : `
       <div class="ol-shell ${inLobby ? 'is-lobby' : 'is-hub'}${steady ? ' is-steady' : ''}">
         ${this._renderTop(inLobby)}
-        ${inLobby ? this._renderLobby() : this.venueToken && !this.watch ? this._renderVenue() : this._renderHub()}
+        ${inLobby ? this._renderLobby() : this._renderVenue()}
       </div>
     `;
+    if (this.visible) this.onBackdrop?.(menu);
+    if (focusKey) Array.from(this.el.querySelectorAll('button[data-action]')).find((el) => this._keyOf(el) === focusKey)?.focus({ preventScroll: true });
 
     this._syncJuggle(juggleFocus);
     if (focusField) {
@@ -1312,12 +1333,7 @@ export class OnlineScreen {
       return;
     }
     if (nav.cancel) {
-      const back = this.waitLine
-        ? this.el.querySelector('[data-action="cancel-wait"]')
-        : this.queued
-          ? this.el.querySelector('[data-action="cancel-queue"]')
-          : this.el.querySelector('[data-action="stop-watch"], [data-action="leave-room"], [data-action="back"]');
-      back?.click();
+      this._goBack();
       return;
     }
     if (nav.start && this.view === 'lobby') {
@@ -1381,6 +1397,7 @@ export class OnlineScreen {
       pick('[data-action="cancel-wait"]') ||
       pick('[data-action="stop-watch"]') ||
       pick('[data-action="quick"], [data-action="cancel-queue"]') ||
+      pick('.sm-tile.is-focused') ||
       pick('.ol-club.is-on') ||
       items[0]
     );
@@ -1410,6 +1427,11 @@ export class OnlineScreen {
         best = el;
       }
     }
+    // the hub's tiles reach far to the right of everything above them: up still finds the way there
+    if (!best && dy < 0 && cur.classList.contains('sm-tile')) {
+      const pick = (sel) => items.find((el) => el.matches(sel));
+      best = pick('[data-action="cancel-queue"]') || pick('[data-field="join-code"]') || pick('[data-field="nick"]');
+    }
     return best || cur;
   }
 
@@ -1424,6 +1446,7 @@ export class OnlineScreen {
       this._padKey = target ? this._keyOf(target) : null;
     }
     if (!target) return;
+    if (target.dataset.hub) this._setHubFocus(target.dataset.hub);
     target.classList.add('is-pad-focus');
     if (scroll) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
@@ -1539,110 +1562,260 @@ export class OnlineScreen {
           </article>`;
   }
 
-  _renderHub() {
-    const onlineOff = this.client.onlineOff;
-    const off = this.connected ? '' : 'disabled';
+  // ---- THE HUB: the main menu's look (StartScreen's backdrop behind, a tile per way to play) ----
+  _isMenuHub() {
+    return !(this.view === 'lobby' && this.lobby) && !(this.venueToken && !this.watch);
+  }
+
+  /** The tiles. One click does it, except "Dołącz kodem", which asks for the code first. */
+  _hubTiles() {
     const cd = this.client.cooldownSec;
-    const quick = this.queued
-      ? `<div class="ol-queue">
-           <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-           <span class="ol-queue-txt">${this.queuedMayhem ? t('Szukam rywala do Rozwałki…') : t('Szukam rywala…')}</span>
-           <button type="button" class="fx-btn" data-action="cancel-queue">${icon('close')}<span>${t('Anuluj')}</span></button>
-         </div>`
-      : cd
-        ? `<div class="ol-cooldown" title="${t('Przerwa za opuszczanie szybkich meczów')}">
-             ${icon('clock')}<span>${t('Odczekaj')}</span><b data-ol-cd>${mmss(cd)}</b>
-           </div>`
-        : `<button type="button" class="fx-btn fx-btn-primary" data-action="quick" ${off}>${icon('play')}<span>${t('Szukaj rywala')}</span></button>
-           <button type="button" class="fx-btn ol-btn-mayhem" data-action="quick-mayhem" ${this.connected && this.client.serverMayhem ? '' : 'disabled'} title="${t('Rozwałka online: 4 na 4 w klatce, mury w bramkach, skrzynki. Bez rankingu.')}">
-             ${icon('bolt')}<span>${t('Szukaj rywala: Rozwałka')}</span><i class="ol-mh-wait" data-ol-mq ${this.client.mayhemWaiting > 0 ? '' : 'hidden'}>${t('ktoś czeka')}</i>
-           </button>`;
+    const busy = this._hubBusy();
+    const off = !this.connected || busy;
     const rec = this.client.record;
-    const rankHtml =
-      rec?.elo != null
-        ? `<p class="fx-rules ol-record ol-myrank">${this._starsHtml(rec.stars)}<span>${
+    return [
+      { id: 'quick', action: 'quick', icon: 'play', label: t('Szybki mecz'), badge: t('1 na 1'), disabled: off || this.queued || Boolean(cd), cd },
+      { id: 'mayhem', action: 'quick-mayhem', icon: 'bolt', label: t('Rozwałka'), badge: t('4 na 4'), disabled: off || this.queued || Boolean(cd) || !this.client.serverMayhem, cd },
+      { id: 'room', action: 'create', icon: 'shirt', label: t('Prywatny pokój'), badge: t('Kod i link'), disabled: off },
+      { id: 'tour', action: 'tour-create', icon: 'tower', label: t('Turniej'), badge: t('Z pucharem'), disabled: off },
+      { id: 'join', action: 'hub-join', icon: 'globe', label: t('Dołącz kodem'), badge: t('Z kodem'), disabled: off },
+      { id: 'ranking', action: 'tab', val: 'ranking', icon: 'trophy', label: t('Ranking'), badge: rec?.rank ? t('{n}. miejsce', { n: rec.rank }) : 'TOP 50', disabled: false },
+    ];
+  }
+
+  _tileHtml(tile, i) {
+    const badge =
+      tile.cd && !this.queued
+        ? `<span class="sm-tile-badge" data-ol-cd>${mmss(tile.cd)}</span>`
+        : `<span class="sm-tile-badge">${escapeHtml(tile.badge)}</span>`;
+    const wait =
+      tile.id === 'mayhem'
+        ? `<span class="ol-tile-wait" data-ol-mq ${this.client.mayhemWaiting > 0 ? '' : 'hidden'}>${t('ktoś czeka')}</span>`
+        : '';
+    return `<button type="button" class="sm-tile${this._hubId() === tile.id ? ' is-focused' : ''}" data-hub="${tile.id}" data-action="${tile.action}"${
+      tile.val ? ` data-val="${tile.val}"` : ''
+    } style="--i:${i}"${tile.disabled ? ' disabled' : ''}>
+        <span class="sm-tile-label">${tile.label}</span>
+        ${badge}${wait}
+        <span class="sm-tile-ico">${icon(tile.icon)}</span>
+      </button>`;
+  }
+
+  /** One card in place of the ways to play: the line, watching, online off for a venue's tournament. */
+  _hubBusy() {
+    return Boolean(this.client.onlineOff || this.watch || this.waitLine);
+  }
+
+  /** The way to play the left side describes. */
+  _hubId() {
+    if (this._hubBusy()) return null;
+    return this.queued ? (this.queuedMayhem ? 'mayhem' : 'quick') : this.hubFocus;
+  }
+
+  _focusHead(kicker, title, desc) {
+    return `
+        <p class="sm-focus-kicker">${kicker}</p>
+        <h1 class="sm-focus-title">${title}</h1>
+        <p class="sm-focus-desc">${desc}</p>`;
+  }
+
+  /** Left side: what the lit tile does (or what is going on: looking for a rival, the line, watching). */
+  _hubFocusHtml() {
+    const net = t('1 na 1 · przez internet');
+    const onlineOff = this.client.onlineOff;
+    if (onlineOff) return this._offHtml(onlineOff);
+    if (this.watch) return this._watchHtml();
+    if (this.waitLine) return this._waitHtml() + this._juggleSlotHtml();
+    if (this.queued) {
+      return `${this._focusHead(net, this.queuedMayhem ? t('Rozwałka') : t('Szybki mecz'), this.queuedMayhem ? t('Szukam rywala do Rozwałki…') : t('Szukam rywala…'))}
+        <div class="ol-queue">
+          <span class="ol-queue-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <button type="button" class="fx-btn" data-action="cancel-queue">${icon('close')}<span>${t('Anuluj')}</span></button>
+        </div>
+        ${this._juggleSlotHtml()}`;
+    }
+    const cd = this.client.cooldownSec;
+    const cooldown = cd
+      ? `<div class="ol-cooldown" title="${t('Przerwa za opuszczanie szybkich meczów')}">${icon('clock')}<span>${t('Odczekaj')}</span><b data-ol-cd>${mmss(cd)}</b></div>`
+      : '';
+    const chips = (...list) => `<div class="sm-focus-vs">${list.join('')}</div>`;
+    const chip = (text, live = false) => `<span class="sm-focus-chip${live ? ' is-live' : ''}">${text}</span>`;
+    const note = (text) => `<span class="sm-focus-note">${text}</span>`;
+    switch (this.hubFocus) {
+      case 'mayhem':
+        return `${this._focusHead(net, t('Rozwałka'), t('4 na 4 w szklanej klatce: mury w bramkach, skrzynki, bez sędziego i autów. Osobna kolejka, bez rankingu.'))}
+          ${cooldown || chips(chip(t('4 na 4'), true), note(t('Bez rankingu')))}`;
+      case 'room':
+        return `${this._focusHead(net, t('Prywatny pokój'), t('Mecz ze znajomym po kodzie albo linku. Gospodarz gra Wisłą w domowych strojach, gość wybiera Wisłę w wyjazdowych albo jeden z 17 klubów Twierdzy.'))}
+          ${chips(chip(t('6 na 6'), true), note(t('Gospodarz może też włączyć Rozwałkę')))}`;
+      case 'tour':
+        return `${this._focusHead(net, t('Turniej'), t('Turniej znajomych dla całej paczki: kod dla wszystkich, tabela i puchar.'))}
+          ${chips(chip(t('Tabela'), true), chip(t('Puchar')))}`;
+      case 'join':
+        return `${this._focusHead(net, t('Dołącz kodem'), t('Masz kod od znajomego? Wpisz go i zagraj albo tylko oglądaj mecz.'))}
+          <div class="ol-join">
+            <input class="ol-code-input" data-field="join-code" maxlength="6" value="${escapeHtml(this.joinCodeInput)}"
+              placeholder="${t('KOD')}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="${t('Kod pokoju')}" />
+            <button type="button" class="fx-btn fx-btn-primary" data-action="join" ${this.connected ? '' : 'disabled'}>${icon('play')}<span>${t('Wejdź')}</span></button>
+            <button type="button" class="fx-btn ol-btn-watch" data-action="watch" ${this.connected ? '' : 'disabled'} title="${t('Oglądaj mecz w tym pokoju')}">${icon('eye')}<span>${t('Oglądaj')}</span></button>
+          </div>`;
+      case 'ranking': {
+        const rec = this.client.record;
+        return `${this._focusHead(t('Szybkie mecze · Elo'), t('Ranking'), t('Najlepsi gracze szybkich meczów. Do rankingu wchodzi się po 5 meczach.'))}
+          ${chips(chip('TOP 50', true), rec?.played ? note(t('Ukończone szybkie mecze: {done} z {played}', { done: rec.done, played: rec.played })) : '')}`;
+      }
+      default:
+        return `${this._focusHead(
+          net,
+          t('Szybki mecz'),
+          cd
+            ? t('Za opuszczanie meczów masz chwilę przerwy. Prywatny pokój z kodem działa normalnie.')
+            : t('Serwer dobierze wolnego rywala. Wyjście w trakcie meczu to walkower i przerwa od szybkich meczów.')
+        )}
+          ${cooldown || chips(chip(t('6 na 6'), true), note(t('Liczy się do rankingu')))}`;
+    }
+  }
+
+  /** The nick the rival sees, the own level, and the terms: under every way to play. */
+  _playerHtml() {
+    const rec = this.client.record;
+    const bad = isOffensiveName(this.nick);
+    const rank =
+      rec?.elo != null && !this.queued // (no room for it beside the search and the juggling on a phone)
+        ? `<p class="ol-player-rank">${this._starsHtml(rec.stars)}<span>${
             rec.rank ? t('Ranking {elo} · {n}. miejsce', { elo: rec.elo, n: rec.rank }) : rec.games ? t('Ranking {elo}', { elo: rec.elo }) : t('Ranking {elo} · pierwsze mecze ustalą Twój poziom', { elo: rec.elo })
           }</span></p>`
         : '';
-    const recHtml =
-      rankHtml +
-      (rec?.played ? `<p class="fx-rules ol-record">${t('Ukończone szybkie mecze: {done} z {played}', { done: rec.done, played: rec.played })}</p>` : '');
-
     return `
-      <div class="ol-body ol-hub-body">
-        <section class="ol-modes${this.tab === 'ranking' ? ' is-ranking' : ''}" aria-label="${t('Tryby gry online')}">
-          ${this._tabsHtml()}
-          ${this._noticeHtml()}
-          ${onlineOff && this.tab !== 'ranking' ? '' : this._errorHtml()}
-          ${this.tab === 'ranking' ? this._rankingHtml() : onlineOff ? this._offHtml(onlineOff) : this.watch ? this._watchHtml() : this.waitLine ? this._waitHtml() + this._juggleSlotHtml() : `
-          <article class="ol-mode is-quick ol-hero" style="--i:0" data-mark="${t('1 na 1')}">
-            <span class="ol-mode-ico">${icon('bolt')}</span>
-            <div class="ol-mode-copy">
-              <h2 class="ol-mode-title">${t('Szybki mecz')}</h2>
-              <p class="ol-mode-sub">${
-                cd
-                  ? t('Za opuszczanie meczów masz chwilę przerwy. Prywatny pokój z kodem działa normalnie.')
-                  : t('Serwer dobierze wolnego rywala. Wyjście w trakcie meczu to walkower i przerwa od szybkich meczów.')
-              }${cd ? '' : ` ${t('Rozwałka ma osobną kolejkę i nie liczy się do rankingu.')}`}</p>
-            </div>
-            <div class="ol-mode-act ol-quick-act">${quick}</div>
-          </article>
-          ${this.queued ? this._juggleSlotHtml() : ''}
-          <div class="ol-pair">
-          <article class="ol-mode is-room ol-tile" style="--i:1">
-            <span class="ol-mode-ico">${icon('tower')}</span>
-            <div class="ol-mode-copy">
-              <h2 class="ol-mode-title">${t('Prywatny pokój')}</h2>
-              <p class="ol-mode-sub">${t('Pokój na mecz ze znajomym albo turniej dla całej paczki: tabela i puchar.')}</p>
-            </div>
-            <div class="ol-mode-act">
-              <button type="button" class="fx-btn ol-btn-strong" data-action="create" ${off}>${icon('shirt')}<span>${t('Stwórz pokój')}</span></button>
-              <button type="button" class="fx-btn ol-btn-tour" data-action="tour-create" ${off} title="${t('Turniej znajomych z tabelą i pucharem')}">${icon('trophy')}<span>${t('Turniej')}</span></button>
-            </div>
-          </article>
-          <article class="ol-mode is-join ol-tile" style="--i:2">
-            <span class="ol-mode-ico">${icon('globe')}</span>
-            <div class="ol-mode-copy">
-              <h2 class="ol-mode-title">${t('Dołącz kodem')}</h2>
-              <p class="ol-mode-sub">${t('Masz kod od znajomego? Wpisz go i zagraj albo tylko oglądaj mecz.')}</p>
-            </div>
-            <div class="ol-mode-act ol-join">
-              <input class="ol-code-input" data-field="join-code" maxlength="6" value="${escapeHtml(this.joinCodeInput)}"
-                placeholder="${t('KOD')}" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="${t('Kod pokoju')}" />
-              <button type="button" class="fx-btn ol-btn-strong" data-action="join" ${off}>${icon('right')}<span>${t('Wejdź')}</span></button>
-              <button type="button" class="fx-btn ol-btn-watch" data-action="watch" ${off} title="${t('Oglądaj mecz w tym pokoju')}">${icon('eye')}<span>${t('Oglądaj')}</span></button>
-            </div>
-          </article>
-          </div>`}
-        </section>
-
-        <aside class="fx-next ol-side">
-          <span class="fx-next-kicker">${t('Twój profil kibica')}</span>
-          <label class="ol-field">
-            <span class="ol-field-label">${t('Nick widoczny dla rywala')}</span>
-            <input id="ol-nick-inp" class="ol-text-input${isOffensiveName(this.nick) ? ' is-bad' : ''}" data-field="nick" maxlength="18" value="${escapeHtml(this.nick)}"
-              placeholder="${t('Kibic R22')}" autocomplete="nickname" spellcheck="false"${isOffensiveName(this.nick) ? ' aria-invalid="true"' : ''} aria-describedby="ol-nick-bad" />
-            <span id="ol-nick-bad" class="ol-field-bad" data-ol-nick-bad${isOffensiveName(this.nick) ? '' : ' hidden'}>${t('Ten nick jest obraźliwy. Rywal i ranking zobaczą:')} <b>„${t('Kibic R22')}”</b></span>
+      <div class="ol-player">
+        <div class="ol-player-row">
+          <label class="ol-player-nick">
+            <span>${t('Twój nick')}</span>
+            <input id="ol-nick-inp" class="ol-text-input${bad ? ' is-bad' : ''}" data-field="nick" maxlength="18" value="${escapeHtml(this.nick)}"
+              placeholder="${t('Kibic R22')}" autocomplete="nickname" spellcheck="false"${bad ? ' aria-invalid="true"' : ''} aria-describedby="ol-nick-bad" />
           </label>
-          <p class="ol-legal">${t('Nie wpisuj imienia i nazwiska. Grając online, akceptujesz')} <button type="button" data-action="legal" data-val="terms">${t('Regulamin')}</button>. <button type="button" data-action="legal" data-val="privacy">${t('Polityka prywatności')}</button></p>
-          <dl class="fx-next-facts ol-facts">
-            <div><dt>${t('Tryb')}</dt><dd><b>${t('1 na 1')}</b></dd></div>
-            <div><dt>${t('Na boisku')}</dt><dd><b>${t('6 na 6')}</b></dd></div>
-            <div><dt>${t('Drużyny')}</dt><dd><b>18</b></dd></div>
-          </dl>
-          <p class="fx-rules">${t('Gospodarz gra Wisłą w domowych strojach. Gość wybiera Wisłę w strojach wyjazdowych albo jeden z 17 klubów Twierdzy Reymonta. Obaj mają super strzały, obrony i wślizgi.')}</p>
-          ${recHtml}
-          <p class="fx-rules ol-side-net" data-ol-status-long>${this._statusLongHtml()}</p>
-        </aside>
-      </div>
-    `;
+          ${rank}
+        </div>
+        <span id="ol-nick-bad" class="ol-field-bad" data-ol-nick-bad${bad ? '' : ' hidden'}>${t('Ten nick jest obraźliwy. Rywal i ranking zobaczą:')} <b>„${t('Kibic R22')}”</b></span>
+        <p class="ol-legal">${t('Nie wpisuj imienia i nazwiska. Grając online, akceptujesz')} <button type="button" data-action="legal" data-val="terms">${t('Regulamin')}</button>. <button type="button" data-action="legal" data-val="privacy">${t('Polityka prywatności')}</button></p>
+      </div>`;
   }
 
-  _statusLongHtml() {
-    if (!this.connected) return `<span class="ol-dot"></span><span>${t('Łączę z serwerem meczowym…')}</span>`;
-    const ping = this.pingMs != null ? ` · ping ${this.pingMs} ms` : '';
-    const line = this.waiting > 0 ? ` · ${t('w kolejce: {n}', { n: this.waiting })}` : '';
-    return `<span class="ol-dot is-ok"></span><span>${t('Serwer meczowy działa · w grze: {n}', { n: Math.max(1, this.onlinePlayers) })}${line}${ping}</span>`;
+  _renderHub() {
+    const ranking = this.tab === 'ranking';
+    const info = this.getPad?.();
+    const pad = Boolean(info?.connected) || this.el.classList.contains('has-pad');
+    this._playStation = Boolean(info?.isPlayStation);
+    this.el.classList.toggle('has-pad', pad);
+    const backKey = pad ? padGlyph('b', this._playStation) : keyCap('Esc');
+    const back = ranking
+      ? `<button type="button" class="sm-back" data-action="tab" data-val="play">${icon('back')}<span>${t('Gra online')}</span>${backKey}</button>`
+      : `<button type="button" class="sm-back" data-action="back">${icon('back')}<span>${t('Menu główne')}</span>${backKey}</button>`;
+    const alerts = `<div class="ol-alerts">${this._noticeHtml()}${this.client.onlineOff && !ranking ? '' : this._errorHtml()}</div>`;
+    const brand = `
+      <div class="sm-brand">
+        <span class="fx-top-crest">${WISLA_CREST_IMG}</span>
+        <span class="ol-brand-title">${t('Gra online')}</span>
+      </div>
+      <div class="sm-tools"><div class="sm-tool-btn ol-net-chip" data-ol-status>${this._statusHtml()}</div></div>`;
+    if (ranking) {
+      return `
+      <div class="sm-ui ol-menu is-ranking">
+        ${brand}
+        ${alerts}
+        <div class="ol-board-col">
+          <div class="sm-crumb">${back}</div>
+          <section class="ol-modes is-ranking" aria-label="${t('Ranking online')}">${this._rankingHtml()}</section>
+        </div>
+      </div>`;
+    }
+    const tiles = this._hubTiles();
+    return `
+      <div class="sm-ui ol-menu">
+        ${brand}
+        ${alerts}
+        <div class="ol-left">
+          <section class="sm-focus ol-focus" aria-live="polite">${this._hubFocusHtml()}</section>
+          ${this._hubBusy() ? '' : this._playerHtml()}
+        </div>
+        <nav class="sm-tiles ol-tiles" aria-label="${t('Tryby gry online')}">
+          <div class="sm-crumb">${back}</div>
+          ${tiles.map((tile, i) => this._tileHtml(tile, i)).join('')}
+        </nav>
+        <footer class="sm-foot">
+          <span class="sm-foot-hint sm-kb-only">${keyCap('left')}${keyCap('right')}<span>${t('Nawigacja')}</span></span>
+          <span class="sm-foot-hint sm-kb-only">${keyCap('Enter')}<span>${t('Wybierz')}</span></span>
+          <span class="sm-foot-hint sm-pad-only">${padGlyph('dpad', this._playStation)}<span>${t('Nawigacja')}</span></span>
+          <span class="sm-foot-hint sm-pad-only">${padGlyph('a', this._playStation)}<span>${t('Wybierz')}</span></span>
+        </footer>
+      </div>`;
+  }
+
+  /** Another tile lit (mouse, keys, pad): only the left side changes. */
+  _setHubFocus(id) {
+    if (!id || id === this.hubFocus) return;
+    this.hubFocus = id;
+    if (this.queued) return;
+    if (this._hubBusy()) return;
+    this.el.querySelectorAll('.ol-tiles .sm-tile').forEach((b) => b.classList.toggle('is-focused', b.dataset.hub === id));
+    const focus = this.el.querySelector('.ol-focus');
+    if (!focus) return;
+    focus.innerHTML = this._hubFocusHtml();
+    focus.classList.remove('is-swap');
+    void focus.offsetWidth; // (the little entrance again)
+    focus.classList.add('is-swap');
+  }
+
+  _onHubPointer(e) {
+    if (e.pointerType !== 'mouse') return;
+    if (document.activeElement?.dataset?.field === 'join-code') return; // typing a code: it stays
+    const tile = e.target.closest?.('.ol-tiles .sm-tile:not([disabled])');
+    if (tile) this._setHubFocus(tile.dataset.hub);
+  }
+
+  _onHubFocusIn(e) {
+    const tile = e.target.closest?.('.ol-tiles .sm-tile');
+    if (tile) this._setHubFocus(tile.dataset.hub);
+  }
+
+  /** Keyboard on the hub: the arrows walk the buttons (as the pad does), Enter presses, Esc goes back. */
+  _onKeyDown(e) {
+    if (!this.visible || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isLegalOpen()) return;
+    if (this.view !== 'hub' || !this._isMenuHub() || this.juggle?.isOpen) return;
+    const field = e.target?.closest?.('input, textarea');
+    if (field) {
+      if (e.code === 'Escape') field.blur();
+      else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && field.dataset.field === 'join-code') this.el.querySelector('[data-action="join"]:not([disabled])')?.click();
+      return;
+    }
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code];
+    if (step) {
+      if (this.tab === 'ranking' && step[1] && this._padScrollRanking(step[1])) return e.preventDefault();
+      const items = this._padItems();
+      if (!items.length) return;
+      const at = items.includes(document.activeElement) ? document.activeElement : items.find((el) => el.matches('.sm-tile.is-focused'));
+      const next = at ? this._padStep(items, at, step[0], step[1]) : this._padDefault(items);
+      e.preventDefault();
+      next?.focus({ preventScroll: false });
+    } else if (e.code === 'Escape' || e.code === 'Backspace') {
+      e.preventDefault();
+      this._goBack();
+    } else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !this.el.contains(document.activeElement)) {
+      e.preventDefault();
+      this.el.querySelector('.sm-tile.is-focused:not([disabled])')?.click();
+    }
+  }
+
+  /** B / Esc: out of the queue, the line or the watched room first, then back a screen. */
+  _goBack() {
+    const back = this.waitLine
+      ? this.el.querySelector('[data-action="cancel-wait"]')
+      : this.queued
+        ? this.el.querySelector('[data-action="cancel-queue"]')
+        : this.el.querySelector('[data-action="stop-watch"], [data-action="leave-room"]') ||
+          (this.view === 'hub' && this.tab === 'ranking' ? this.el.querySelector('[data-action="tab"][data-val="play"]') : null) ||
+          this.el.querySelector('[data-action="back"]');
+    back?.click();
   }
 
   // Lobby squads arrive sanitized by the server (no portrait slug / idx / ovr): match them back to the

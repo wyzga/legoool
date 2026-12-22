@@ -3442,6 +3442,8 @@ async function bootstrap() {
       client: onlineClient,
       onBack: () => showStartMenu({ animate: true }),
       getAudio: () => audio, // KLOCKOWA ŻONGLERKA's kick (the game's mute applies)
+      onBackdrop: (on) => startScreen?.setBackdrop(on),
+      getPad: () => engine?.getGamepadInfo?.(),
     });
 
     // SZYBKIE REAKCJE Z BOISKA: the room's lobby, the match (live and its replays) and the full-time card of a

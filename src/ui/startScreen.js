@@ -655,7 +655,7 @@ export class StartScreen {
     this.rulesOpen = false;
     this.phoneOpen = false;
     this.settingsOpen = false;
-    this.el.classList.remove('hidden');
+    this.el.classList.remove('hidden', 'is-backdrop');
     if (animate) {
       this.el.classList.add('is-entering');
       clearTimeout(this._enterTimer);
@@ -688,9 +688,18 @@ export class StartScreen {
   }
 
 
+  /** The backdrop and the hero alone, under a screen that wears the menu's look (GRA ONLINE's hub). */
+  setBackdrop(on) {
+    if (this.visible) return;
+    this.el.classList.toggle('hidden', !on);
+    this.el.classList.toggle('is-backdrop', Boolean(on));
+    if (on) this._ensureHero();
+  }
+
   hide() {
     this._endBind();
     this.visible = false;
+    this.el.classList.remove('is-backdrop');
     this.controlsOpen = false;
     this.rulesOpen = false;
     this.phoneOpen = false;
