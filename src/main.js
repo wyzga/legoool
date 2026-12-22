@@ -97,6 +97,7 @@ import { MayhemFx } from './scene/mayhemFx.js';
 import { BlindFootballFx } from './scene/blindFootballFx.js';
 import { BlindAudio } from './game/blindAudio.js';
 import { BlindIntro } from './scene/blindIntro.js';
+import { BlindCommentary } from './game/blindCommentary.js';
 import { BlindView, showBlindStart, isBlindStartOpen, blindStartHandleNav } from './ui/blindView.js';
 import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
@@ -276,6 +277,7 @@ async function bootstrap() {
   // silent stands; the rings of sound and TRYB OPASKI (game/blindFootball.js and the three below)
   let blindFx = null;
   let blindAudio = null;
+  let blindComm = null; // BLIND FUTBOL's commentator (game/blindCommentary.js)
   let blindIntro = null; // BLIND FUTBOL's walk out and the faces (scene/blindIntro.js)
   let blindView = null;
   let mayhemHud = null; // walls and super-shot meters (ui/mayhemHud.js)
@@ -695,6 +697,7 @@ async function bootstrap() {
       if (engine?.blind) {
         blindFx?.handleEvent(eventObj);
         blindAudio?.handleEvent(eventObj);
+        blindComm?.handleEvent(eventObj, engine.players);
         blindView?.handleEvent(eventObj);
       }
       // whose feedback: one player = red; two players = the team of the event (each has a pad)
@@ -1334,6 +1337,7 @@ async function bootstrap() {
     const setBlind = (on, config = null) => {
       blindFx?.setActive(on, { roster, redSquad: config?.redSquad || [], blueSquad: config?.blueSquad || [] });
       blindAudio?.setActive(on);
+      blindComm?.setActive(on);
       blindView?.setActive(on);
       document.body.classList.toggle('is-blind', Boolean(on));
     };
@@ -2194,6 +2198,7 @@ async function bootstrap() {
       showBlindStart(openBlindDraft, () => showStartMenu({ animate: true }), { pad: Boolean(pad?.connected), playStation: Boolean(pad?.isPlayStation) });
     };
     const openBlindDraft = () => {
+      blindComm?.preload(); // (the speech is a long file: fetched while the sides are picked)
       startScreen?.hide();
       fortressScreen?.hide();
       draftScreen.setBlindMode();
@@ -2775,6 +2780,7 @@ async function bootstrap() {
     mayhemHud = new MayhemHud();
     blindFx = new BlindFootballFx(world);
     blindAudio = new BlindAudio(audio, world);
+    blindComm = new BlindCommentary(audio);
     blindView = new BlindView({ world, onToggle: (mode) => matchHud?.showToast(mode === 'blind' ? t('Tryb opaski: słyszysz, nie widzisz') : t('Opaska zdjęta'), 1600) });
     mayhemFx = new MayhemFx(world, { getSfx: () => smoczyca?.sfx || superShot?.sfx || null });
     // the mode's sounds: the match's own samples (game/audio.js), pitched to the event
@@ -2920,7 +2926,7 @@ async function bootstrap() {
             duels?.active || setPieceHud?.active
         ),
     });
-    blindIntro = new BlindIntro({ engine, world, fx: blindFx, audio, roster, container: hudLayer });
+    blindIntro = new BlindIntro({ engine, world, fx: blindFx, audio, voice: blindComm, roster, container: hudLayer });
     mayhemIntro = new MayhemIntro({
       engine,
       world,
@@ -3545,7 +3551,7 @@ async function bootstrap() {
 
     // Debug (?debug=1): window.__mayhem — start ROZWAŁKA and reach its state from tests
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get victoryFilm() { return victoryFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; }, get lateStart() { return lateStart; }, get blind() { return { fx: blindFx, audio: blindAudio, view: blindView }; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
+      window.__mayhem = { start: () => startMayhem(), engine, world, fx: mayhemFx, hud: mayhemHud, audio, music: mayhemMusic, get matchFilm() { return comebackMatchFilm; }, get victoryFilm() { return victoryFilm; }, get oldFilm() { return oldFilm; }, get penaltyStart() { return penaltyStart; }, get lateStart() { return lateStart; }, get blind() { return { fx: blindFx, audio: blindAudio, view: blindView, comm: blindComm, intro: blindIntro }; } }; // (matchFilm: the comebacks' match films; oldFilm: 1932's reel)
     }
 
     // Debug (?debug=1): window.__fortress — drive Twierdza Reymonta from tests
@@ -3933,7 +3939,8 @@ async function bootstrap() {
           const plain = Boolean(replay?.active || world.cameraController?.cinematic || superShot?.active || hyperShot?.active || rivalShot?.active || smoczyca?.active || scuffle?.active || varReview?.active || duels?.active);
           const controlledId = engine.controlledIds?.red ?? null;
           blindFx?.update(state, fxDt);
-          blindAudio?.update(state, fxDt, { controlledId, paused, cinematic: plain, show: Boolean(blindIntro?.active) });
+          blindComm?.update(state, fxDt, { paused, cinematic: plain, intro: Boolean(blindIntro?.active) });
+          blindAudio?.update(state, fxDt, { controlledId, paused, cinematic: plain, show: Boolean(blindIntro?.active), talking: Boolean(blindComm?.speaking) });
           blindView?.update(state, fxDt, { controlledId, myTeam: 'red', plain, paused });
         }
         if (solo) {

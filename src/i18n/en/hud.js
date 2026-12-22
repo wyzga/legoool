@@ -471,6 +471,7 @@ export default {
   'Opaska zdjęta': 'Blindfold off',
   'Blind futbol: słuchaj grzechotki w piłce. B: tryb opaski': 'Blind football: listen for the rattle in the ball. B: blindfold view',
   'Wisła Kraków · sekcja blind futbolu': 'Wisła Kraków · blind football section',
+  'Przy mikrofonie': 'On the mic',
   'Blind futbol': 'Blind football',
   'Wybierz skład': 'Pick your squad',
   'Auto-skład: po bramkarzu i czterech z pola.': 'Auto squad: a keeper and four outfield players each.',

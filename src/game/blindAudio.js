@@ -17,8 +17,8 @@ export const BLIND_AUDIO = Object.freeze({
   RATTLE_MIN_SPEED: 0.35, // m/s: below this the ball is silent
   RATTLE_FULL_SPEED: 11,
   RATTLE_VOL: 0.42,
-  CROWD_LIVE: 0.4, // the stands' level while the ball is in play (under the calls and the rattle)
-  VOY_VOL: 0.25,
+  CROWD_LIVE: 0.2, // the stands' level while the ball is in play (under the calls and the rattle)
+  VOY_VOL: 0.11,
   GUIDE_VOL: { red: 0.32, blue: 0.16 },
   TAP_VOL: { red: 0.32, blue: 0.16 },
   NEAR: 6, // m from the controlled man: full level
@@ -300,8 +300,9 @@ export class BlindAudio {
     }
   }
 
-  /** Each frame: the listener, the rattle, the stands. `show`: the intro runs (the stands in full). */
-  update(state, dt, { controlledId = null, paused = false, cinematic = false, show = false } = {}) {
+  /** Each frame: the listener, the rattle, the stands. `show`: the intro runs (the stands in full).
+   * `talking`: the commentator speaks (blindCommentary.js): the stands give him room. */
+  update(state, dt, { controlledId = null, paused = false, cinematic = false, show = false, talking = false } = {}) {
     if (!this.active || !state) return;
     this._last = state;
     const ball = state.ball;
@@ -310,7 +311,7 @@ export class BlindAudio {
     this._listener.set(lp.x, 0, lp.z);
     // the stands: held down while the ball is in play
     const live = !show && !paused && (state.phase === 'playing' || state.phase === 'set_piece' || state.phase === 'kickoff');
-    this._setCrowd(live ? BLIND_AUDIO.CROWD_LIVE : 1);
+    this._setCrowd(live ? BLIND_AUDIO.CROWD_LIVE : talking ? (show ? 0.25 : 0.6) : 1);
     // the rattle
     const r = this._startRattle();
     if (!r || !ball) return;
