@@ -33,6 +33,8 @@ function gainFor(evt) {
       return evt.clean ? G.BLOCK : 0;
     case 'dummy': // PUŚĆ! (letItRun.js)
       return evt.beatId ? G.DUMMY_BEAT : G.DUMMY;
+    case 'first_touch': // PRZYJĘCIE KIERUNKOWE (firstTouch.js): only past a marker
+      return evt.beatId ? G.TOUCH_BEAT : 0;
     case 'goal':
       return G.GOAL;
     default:

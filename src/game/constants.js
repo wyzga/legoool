@@ -658,6 +658,7 @@ export const MOMENTUM_TUNING = Object.freeze({
     ONE_TWO: 0.15, // klepka completed
     DUMMY: 0.07, // PUŚĆ!: the ball let through the legs to the man behind (letItRun.js)...
     DUMMY_BEAT: 0.13, // ...and the marker bought it
+    TOUCH_BEAT: 0.08, // PRZYJĘCIE KIERUNKOWE: past the marker with the first touch (firstTouch.js)
     GOAL: 0.3,
     BLOCK: 0.13, // OFIARNY BLOK: a shot stopped by a man thrown into its way (not a glancing one)
   }),

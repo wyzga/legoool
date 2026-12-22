@@ -6,6 +6,10 @@
 //     carrier from behind (slideRiskFromBehind, src/game/foulRisk.js; the control ring turns orange too);
 //   - PUŚĆ!: a short pop over the player who let the pass run through his legs (the 'dummy' event,
 //     src/game/letItRun.js), for both sides (flashDummy, from world.handleBrickFxEvent);
+//   - PRZYJĘCIE!: the same pop over the man whose first touch left his marker standing ('first_touch' event with
+//     beatId, src/game/firstTouch.js);
+//   - TERAZ!: over our jockeying defender while the ball is off the rival's foot (players[].duelNow,
+//     src/game/duel.js; the control ring turns green too);
 //   - the KLEPKA run arrow: faint green chevrons on the turf ahead of that runner, along his run.
 // Square badges (canvas sprites), hidden in replays / cinematics with the rest of the decor (world.hideDecor).
 import * as THREE from 'three';
@@ -138,6 +142,67 @@ function dummyTexture(era = null) {
   );
 }
 
+/** A receiver's touch past a man: an arrow bending round a dot. */
+function touchTexture(era = null) {
+  return badgeTexture(
+    (g, w, h) => {
+      g.fillStyle = tone(era, 'rgba(4, 12, 29, 0.92)');
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = tone(era, '#ffd400');
+      g.fillRect(0, 0, w, 6);
+      g.fillRect(0, h - 6, w, 6);
+      g.strokeStyle = tone(era, '#ffffff');
+      g.lineWidth = 7;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(14, 52);
+      g.quadraticCurveTo(16, 22, 46, 22);
+      g.stroke();
+      g.fillStyle = tone(era, '#ffffff');
+      g.beginPath();
+      g.moveTo(60, 22);
+      g.lineTo(44, 11);
+      g.lineTo(44, 33);
+      g.closePath();
+      g.fill();
+      g.fillStyle = tone(era, '#ffd400');
+      g.beginPath();
+      g.arc(40, 46, 8, 0, Math.PI * 2);
+      g.fill();
+    },
+    t('PRZYJĘCIE!'),
+    72,
+    68,
+    era
+  );
+}
+
+/** The moment to tackle: an exclamation in a ring. */
+function nowTexture(era = null) {
+  return badgeTexture(
+    (g, w, h) => {
+      g.fillStyle = tone(era, 'rgba(4, 12, 29, 0.92)');
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = tone(era, '#3ddc6a');
+      g.fillRect(0, 0, w, 6);
+      g.fillRect(0, h - 6, w, 6);
+      g.strokeStyle = tone(era, '#7dffa4');
+      g.lineWidth = 6;
+      g.beginPath();
+      g.arc(34, h / 2, 17, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = tone(era, '#7dffa4');
+      g.beginPath();
+      g.arc(34, h / 2, 8, 0, Math.PI * 2);
+      g.fill();
+    },
+    t('TERAZ!'),
+    66,
+    68,
+    era
+  );
+}
+
 // KLEPKA run arrow: a faint green arrow on the turf ahead of the runner, along his run (the direction is
 // read off his figure's own movement, so it needs nothing new in the snapshot and works online as well)
 export const RUN_ARROW = Object.freeze({
@@ -216,12 +281,13 @@ export class PlayCues {
     this.klepka = makeSprite(klepkaTexture(), 0.62);
     this.behind = makeSprite(behindTexture(), 0.62);
     this.dummy = makeSprite(dummyTexture(), 0.62);
-    this.dummyScale = this.dummy.scale.clone();
+    this.touch = makeSprite(touchTexture(), 0.62);
+    this.now = makeSprite(nowTexture(), 0.62);
     this._era = null; // (the badges as drawn: null = today's)
     this.runArrow = makeRunArrow();
-    this.group.add(this.klepka, this.behind, this.dummy, this.runArrow);
+    this.group.add(this.klepka, this.behind, this.dummy, this.touch, this.now, this.runArrow);
     this._arrow = { id: null, k: 0, dirX: 0, dirZ: 1, lastX: 0, lastZ: 0, velX: 0, velZ: 0, last: null };
-    this._dummy = null; // { id, t } while the PUŚĆ! pop shows
+    this._dummy = null; // { id, t, sprite } while a PUŚĆ! / PRZYJĘCIE! pop shows
     this.risk = null; // last slideRiskFromBehind() result (world passes it to the controlled player's ring)
   }
 
@@ -247,6 +313,8 @@ export class PlayCues {
     this._updateRunArrow(runnerVis?.root ? runner.id : null, runnerVis, elapsed, Boolean(state?.paused));
     const def = this.risk ? state.players.find((p) => p.id === this.risk.defenderId) : null;
     this._place(this.behind, !hidden && def ? findVisual(def) : null, elapsed, 9);
+    // (the card warning goes first: never both over one man)
+    this._place(this.now, !hidden && !def && ctrl?.duelNow ? findVisual(ctrl) : null, elapsed, 14);
     this._updateDummy(state, findVisual, hidden);
   }
 
@@ -314,16 +382,27 @@ export class PlayCues {
 
   /** PUŚĆ! (game/letItRun.js): pop the badge over the player who let the ball through his legs. */
   flashDummy(playerId) {
+    this._pop(playerId, this.dummy);
+  }
+
+  /** PRZYJĘCIE KIERUNKOWE (game/firstTouch.js): his first touch left the marker standing. */
+  flashTouch(playerId) {
+    this._pop(playerId, this.touch);
+  }
+
+  _pop(playerId, sprite) {
     if (playerId == null) return;
-    this._dummy = { id: playerId, t: 0, last: null };
+    if (this._dummy) this._dummy.sprite.visible = false;
+    this._dummy = { id: playerId, t: 0, last: null, sprite };
   }
 
   _updateDummy(state, findVisual, hidden) {
     const d = this._dummy;
-    const sp = this.dummy;
-    if (!d || !state) {
+    if (!d) return;
+    const sp = d.sprite;
+    if (!state) {
       sp.visible = false;
-      if (!state) this._dummy = null;
+      this._dummy = null;
       return;
     }
     // (its own clock from the frame time, so a paused match holds it)
@@ -344,7 +423,8 @@ export class PlayCues {
     const pop = d.t < POP_SEC ? 0.55 + 0.6 * Math.sin((d.t / POP_SEC) * Math.PI * 0.5) : 1.15 - 0.15 * Math.min(1, (d.t - POP_SEC) / 0.2);
     const fade = 1 - Math.max(0, (d.t - (DUMMY_SEC - 0.25)) / 0.25);
     sp.visible = true;
-    sp.scale.set(this.dummyScale.x * pop, this.dummyScale.y * pop, 1);
+    const img = sp.material.map.image;
+    sp.scale.set(((0.62 * img.width) / img.height) * pop, 0.62 * pop, 1);
     sp.material.opacity = fade;
     const p = v.root.position;
     sp.position.set(p.x, p.y + Y + 0.18 + d.t * 0.35, p.z);
@@ -360,7 +440,7 @@ export class PlayCues {
     sprite.position.set(p.x, p.y + Y + Math.sin(elapsed * pulseHz) * 0.06, p.z);
   }
 
-  /** MECZE Z KRONIKI: the three badges drawn again for the era (null: today's). */
+  /** MECZE Z KRONIKI: the badges drawn again for the era (null: today's). */
   setEra(era) {
     this._era = era ?? null;
     const redraw = (sprite, tex, h) => {
@@ -373,11 +453,12 @@ export class PlayCues {
     redraw(this.klepka, klepkaTexture(this._era), 0.62);
     redraw(this.behind, behindTexture(this._era), 0.62);
     redraw(this.dummy, dummyTexture(this._era), 0.62);
-    this.dummyScale.copy(this.dummy.scale);
+    redraw(this.touch, touchTexture(this._era), 0.62);
+    redraw(this.now, nowTexture(this._era), 0.62);
   }
 
   dispose() {
-    for (const s of [this.klepka, this.behind, this.dummy]) {
+    for (const s of [this.klepka, this.behind, this.dummy, this.touch, this.now]) {
       s.material.map?.dispose();
       s.material.dispose();
     }

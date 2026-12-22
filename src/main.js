@@ -988,6 +988,8 @@ async function bootstrap() {
     const playQ = new URLSearchParams(window.location.search);
     const setOfflinePlay = (on) => {
       engine.touchDribble = on && isTouchDribble(); // PIŁKA ODKLEJONA OD NOGI (Ustawienia)
+      engine.firstTouch = on && playQ.get('przyjecie') !== '0'; // PRZYJĘCIE KIERUNKOWE (game/firstTouch.js)
+      engine.duel = on && playQ.get('pojedynek') !== '0'; // OBRONA JAKO POJEDYNEK (game/duel.js)
       engine.rhythm = on && playQ.get('rytm') !== '0'; // RYTM MECZU (game/rhythm.js)
     };
     const weatherAmbience = new WeatherAmbience({ audio });

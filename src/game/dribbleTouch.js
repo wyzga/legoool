@@ -131,6 +131,7 @@ export function stepDribbleTouch(ball, owner, dt, env) {
   if (ball.touchOwner !== owner.id) {
     ball.touchOwner = owner.id;
     ball.touchGather = true;
+    ball.touchPush = 0;
   }
   if (!ball.touchGather && dist < 1.6 && (along < 0.45 || Math.abs(lat) > 0.75)) ball.touchGather = true;
 
@@ -197,6 +198,8 @@ export function stepDribbleTouch(ball, owner, dt, env) {
     let gap = (T.GAP_JOG + (T.GAP_SPRINT - T.GAP_JOG) * fast) * (1 + T.TECH_GAP * (1 - 2 * tech));
     const heavy = fast > 0.5 && rnd() < T.HEAVY_P * fast * (1 - tech);
     if (heavy) gap += T.HEAVY_GAP;
+    if (ball.touchPush > 0) gap = Math.max(gap, ball.touchPush); // the first touch of a pass (firstTouch.js)
+    ball.touchPush = 0;
     // the room to the line he runs at
     const toX = mx > 0.05 ? (halfLen - ball.pos.x) / mx : mx < -0.05 ? (-halfLen - ball.pos.x) / mx : Infinity;
     const toZ = mz > 0.05 ? (halfWid - ball.pos.z) / mz : mz < -0.05 ? (-halfWid - ball.pos.z) / mz : Infinity;

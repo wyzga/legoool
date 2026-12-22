@@ -24,6 +24,8 @@ export default {
   KLEPKA: 'ONE-TWO',
   'OD TYŁU!': 'FROM BEHIND!',
   'PUŚĆ!': 'DUMMY!',
+  'PRZYJĘCIE!': 'WHAT A TOUCH!',
+  'TERAZ!': 'NOW!',
 
   // ledBoards.js / stadium.js: VAR on the LED ring and the scoreboard
   SPRAWDZANIE: 'CHECKING',

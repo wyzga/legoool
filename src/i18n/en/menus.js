@@ -165,6 +165,10 @@ export default {
   'Górna piłka: strzał głową, szczupak lub wolej': 'High ball: header, diving header or volley',
   'Górna piłka: zgranie głową do partnera': 'High ball: head it down to a teammate',
   'Krycie / doskok (przytrzymaj)': 'Jockey / close down (hold)',
+  'Przyjęcie kierunkowe (mecze offline): pchnij kierunek tuż przed tym, jak piłka dojdzie, a pierwszy kontakt minie obrońcę. Za późno albo mocne podanie do słabego technika: piłka odskakuje':
+    'Directional first touch (offline matches): push the direction just before the ball arrives and your first touch goes past the defender. Too late, or a hard pass to a clumsy player: the ball bounces off him',
+  'Pojedynek (mecze offline): przytrzymaj krycie, zawodnik trzyma dystans i idzie bokiem razem z rywalem, kierunek zamyka jedną stronę. Zielony pierścień i „TERAZ!”: piłka uciekła mu od nogi, wtedy odbiór':
+    'The duel (offline matches): hold jockey, your player keeps his distance and shuffles along with the rival, the direction closes one side. Green ring and “NOW!”: the ball has run off his foot, tackle then',
   'Zmiana zawodnika': 'Switch player',
   'Wyjście bramkarza, gdy rywal ma piłkę (przytrzymaj; krótko = zmiana zawodnika)': 'Keeper rushes out when the rival has the ball (hold; a tap = switch player)',
   'Wyjście bramkarza': 'Keeper rush',

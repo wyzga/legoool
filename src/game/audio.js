@@ -2511,6 +2511,13 @@ export class MatchAudio {
         this.playDummy();
         if (evt.beatId) this.playOoh({ delay: 0.1, volume: 0.3 });
         break;
+      case 'first_touch': // PRZYJĘCIE KIERUNKOWE (firstTouch.js)
+        this.playKick(0.22);
+        if (evt.beatId) this.playOoh({ delay: 0.1, volume: 0.3 });
+        break;
+      case 'heavy_touch':
+        if (evt.first) this.playKick(0.3); // it bounced off him
+        break;
       case 'tackle':
         if (evt.success) {
           this.playKick(evt.slide ? 0.5 : 0.36);

@@ -327,6 +327,7 @@ function createShotArcMesh() {
 const POWER_BAR = Object.freeze({ W: 3.1, H: 0.52, FILL_W: 2.9, FILL_H: 0.34, Y: TARGET_MINIFIG_HEIGHT + 1.44 });
 const POWER_COLORS = Object.freeze({ place: 0xffd54a, power: 0xff8a1c, over: 0xff2a3d, flash: 0xffffff, sweet: 0x3ddc6a });
 // control ring while a slide now would be from behind through the man (foulRisk.js): orange / card yellow
+const DUEL_RING = Object.freeze([0x3ddc6a, 0xd8ffe4]); // TERAZ! (game/duel.js): the ball is off the rival's foot
 const FOUL_RISK_RING = Object.freeze([0xff8a1c, 0xffd400]);
 let SHARED_POWER_TRACK_TEX = null;
 function getPowerTrackTexture() {
@@ -2787,11 +2788,13 @@ export class LegoPlayerVisual {
         this.controlRingMat.color.setHex(mix > 0.45 ? 0x72ecff : 0x1e88ff);
       } else if (foulRisk) {
         this.controlRingMat.color.setHex(FOUL_RISK_RING[Math.sin(elapsed * 14) > 0 ? 0 : 1]);
+      } else if (state.duelNow) {
+        this.controlRingMat.color.setHex(DUEL_RING[Math.sin(elapsed * 22) > 0 ? 0 : 1]);
       } else {
         this.controlRingMat.color.setHex(0xffd54a);
       }
       // (the facing chevron too: it is the part of the indicator that always reads on the grass)
-      this.facingArrow.material.color.setHex(foulRisk ? FOUL_RISK_RING[Math.sin(elapsed * 14) > 0 ? 0 : 1] : 0xffdf4d);
+      this.facingArrow.material.color.setHex(foulRisk ? FOUL_RISK_RING[Math.sin(elapsed * 14) > 0 ? 0 : 1] : state.duelNow ? DUEL_RING[0] : 0xffdf4d);
       this._updateShotArc(shotCharge, elapsed, superReady, shotSweet);
     }
     if (this.superAuraMesh) {

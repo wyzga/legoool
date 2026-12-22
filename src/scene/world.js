@@ -954,6 +954,13 @@ export class LegoNightWorld {
       if (evt.beatId) this.triggerPlayerExpression(evt.beatId, 'shock', 0.8);
       this.stadium.triggerCrowdExcitement(evt.beatId ? 0.55 : 0.35);
     }
+    // PRZYJĘCIE KIERUNKOWE (firstTouch.js): past his marker with the first touch
+    if (evt?.type === 'first_touch' && evt.beatId) {
+      this.playCues?.flashTouch(evt.playerId);
+      this.triggerPlayerExpression(evt.beatId, 'shock', 0.8);
+      this.stadium.triggerCrowdExcitement(0.5);
+    }
+    if (evt?.type === 'heavy_touch' && evt.first) this.triggerPlayerExpression(evt.playerId, 'shock', 0.7);
     // ZAMACH-ZMYŁKA (skillMoves.js 'fakeshot'): whoever bought it (his stun / the keeper's freeze is in the state)
     if (evt?.type === 'skill_move' && evt.kind === 'fakeshot') {
       if (evt.beatId) this.triggerPlayerExpression(evt.beatId, 'shock', 0.9);

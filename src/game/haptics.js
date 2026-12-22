@@ -141,6 +141,12 @@ export function hapticsForEvent(ev, myTeam, { rumble = null } = {}) {
       buzz(10);
       rumble?.({ duration: 50, strong: 0.1, weak: 0.35 });
       return;
+    case 'first_touch':
+      // PRZYJĘCIE KIERUNKOWE: a light tick, a clearer one when it beat the marker
+      if (!mine) return;
+      buzz(ev.beatId ? 16 : 8);
+      rumble?.({ duration: ev.beatId ? 80 : 40, strong: ev.beatId ? 0.2 : 0.05, weak: ev.beatId ? 0.5 : 0.25 });
+      return;
     case 'keeper_up':
       if (!mine || ev.again) return;
       buzz([18, 40, 18]);

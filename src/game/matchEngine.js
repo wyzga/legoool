@@ -105,6 +105,8 @@ import { AIR_DRAG } from './physics.js';
 import { createAdaptiveAi, updateAdaptiveAi, adaptiveSnapshot } from './adaptiveAi.js';
 import { createKeeperLearn, updateKeeperLearn, learnShot, learnGoal, keeperLearnSnapshot } from './keeperLearn.js';
 import { updateUserSkillMove, tickSkillMove, skillMoveSnapshot, isRainbowFlying, startFakeShot, SKILL_MOVE_TUNING } from './skillMoves.js';
+import { DUEL, duelOn, duelPoint, stepDuel, markDuelTackle, duelWinP, duelCut } from './duel.js'; // OBRONA JAKO POJEDYNEK
+import { FIRST_TOUCH, firstTouch, firstTouchOn, armFirstTouch, stepTouchStick } from './firstTouch.js'; // PRZYJĘCIE KIERUNKOWE
 import { tryLetRun, isLettingRun, tickLetRun } from './letItRun.js';
 import { markVolleyPress, tickVolleyPress } from './goldenVolley.js';
 import { stepSlips } from './slips.js';
@@ -239,6 +241,8 @@ export class MatchEngine {
     this._slipGap = 0;
     this.rhythm = false; // RYTM MECZU (rhythm.js): offline only, main.js turns it on
     this._rhythm = null;
+    this.firstTouch = false; // PRZYJĘCIE KIERUNKOWE (firstTouch.js): offline only, main.js turns it on
+    this.duel = false; // OBRONA JAKO POJEDYNEK (duel.js): offline only, main.js turns it on
     this.touchDribble = false; // PIŁKA ODKLEJONA OD NOGI (dribbleTouch.js): offline only, main.js turns it on
 
     this.difficultyKey = 'normal';
@@ -969,11 +973,13 @@ export class MatchEngine {
       tx += move.x * 2.2;
       tz += move.z * 2.2;
     }
+    const duel = duelOn(this);
+    if (duel) ({ x: tx, z: tz } = duelPoint(carrier, gx, gz, move, sprinting)); // OBRONA JAKO POJEDYNEK: he stands off him
     const dist = Math.hypot(tx - active.pos.x, tz - active.pos.z);
     if (dist > 0.25) {
       movePlayerToward(active, tx, tz, dt, {
         sprint: sprinting,
-        speedMult: sprinting ? 1.0 : dist > 4 ? 0.95 : 0.72,
+        speedMult: sprinting ? 1.0 : duel ? (dist > DUEL.FAR ? DUEL.SPEED_FAR : DUEL.SPEED) : dist > 4 ? 0.95 : 0.72,
         arrivalRadius: 0.35,
         isControlled: true,
       });
@@ -2604,6 +2610,7 @@ export class MatchEngine {
       blindOnTackle(this, player);
     }
     player.tackleKind = resolvedKind;
+    markDuelTackle(player); // OBRONA JAKO POJEDYNEK: pressed in the moment the ball ran off the foot
     const isSlide = resolvedKind === 'slide';
     const TT = TACKLE_TUNING;
 
@@ -2750,6 +2757,7 @@ export class MatchEngine {
     ) {
       track.stale = null;
     }
+    if (this.firstTouch) stepTouchStick(track, move, dt); // PRZYJĘCIE KIERUNKOWE: since when he points there
     // Tackle pressed a moment too early (still stumbling, or the last tackle's cooldown not quite over):
     // remembered for TACKLE_BUFFER_SEC and played the instant he can, instead of being swallowed
     if (track.tackle) {
@@ -2887,6 +2895,7 @@ export class MatchEngine {
     // (a rainbow flick keeps running while the ball is in the air: he chases it without having it)
     const skilling =
       (active.hasBall || isRainbowFlying(active)) && updateUserSkillMove(this, active, move, actions, dt, sprinting);
+    if (duelOn(this)) stepDuel(this, containTarget ? active : null, containTarget, team, dt); // OBRONA JAKO POJEDYNEK
     // ZASTAWIENIE PIŁKI CIAŁEM (F / held LT·L2 / touch ZASTAW, shielding.js): back to the man, holding it up
     const shielding = !skilling && Boolean(inp.isShieldHeld?.()) && canShield(active);
     active.shield = shielding;
@@ -3322,7 +3331,9 @@ export class MatchEngine {
       let dirZ = move.active ? move.z : Math.cos(active.yaw);
 
       // Magnetic lunge assist toward ball (or slight lead on moving carrier!) so tackles connect crisply
-      const leadT = wantSlide ? 0.14 : 0.07;
+      // (TERAZ!, duel.js: at where the ball will be when his boot gets there)
+      const timed = !wantSlide && active.duelLatch > 0;
+      const leadT = wantSlide ? 0.14 : timed ? DUEL.LEAD_BALL : 0.07;
       const toBallX = this.ball.pos.x + this.ball.vel.x * leadT - active.pos.x;
       const toBallZ = this.ball.pos.z + this.ball.vel.z * leadT - active.pos.z;
       const ballDist = Math.hypot(toBallX, toBallZ);
@@ -3733,10 +3744,16 @@ export class MatchEngine {
           const isSlide = isTackling && p.tackleKind === 'slide';
           if (isTackling) {
             // What the lunge touches now: the ball, only the man, or nothing yet (fouls.js tackleContact)
-            const { wonBall, bodyHit } = tackleContact(p, currentOwner, ball.pos);
+            const contact = tackleContact(p, currentOwner, ball.pos);
+            const toe = p.duelHit && p.tackleKind === 'poke' && distToBall < DUEL.TOE; // OBRONA JAKO POJEDYNEK
+            const wonBall = contact.wonBall || toe;
+            const { bodyHit } = contact;
+            if (p.duelHit && p.tackleKind === 'poke' && !wonBall) continue; // (his boot is after the ball, not the man)
             if (!wonBall && !bodyHit) continue;
             // Foul? From behind, man-first, clumsy body hit, or reckless side slide (fouls.js) -> whistle
-            const foul = checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });
+            // (OBRONA JAKO POJEDYNEK: a tackle in the moment takes the ball, not the man)
+            const clean = Boolean(p.duelHit && wonBall && p.tackleKind === 'poke');
+            const foul = clean ? null : checkTackleFoul(this, p, currentOwner, { distToBall, distToCarrier, wonBall, bodyHit });
             if (foul) {
               this._emitEvent({ type: 'tackle_fail', team: p.team, playerId: p.id, pos: { ...currentOwner.pos } }); // contact puff
               awardFoul(this, p, currentOwner, foul, { allowAdvantage: true }); // (PRZYWILEJ KORZYŚCI may play on)
@@ -3767,7 +3784,7 @@ export class MatchEngine {
                   P.WIN_MIN,
                   P.WIN_MAX
                 ) * shieldWinMult(currentOwner, front) * touchWinMult(ball, currentOwner); // ZASTAWIENIE: from behind / the side (shielding.js)
-              if (Math.random() >= winP) {
+              if (Math.random() >= duelWinP(p, winP)) {
                 // The carrier rides it: the tackler stumbles (AI: backs off for a while), the carrier gets a breath
                 p.tackleTimer = 0;
                 p.stunTimer = isSlide ? P.MISS_SLIDE_STUN_SEC : P.MISS_STUN_SEC;
@@ -3780,7 +3797,7 @@ export class MatchEngine {
                 return;
               }
             }
-            if (bodyHit) {
+            if (bodyHit && !clean) {
               p.tackleTimer = 0; // the challenge is spent either way
               const bodyWinBase = isSlide ? FEEL_TUNING.SLIDE_BODY_WIN : FEEL_TUNING.BODY_TACKLE_WIN;
               const leverage = isSlide ? 0 : shoulderAdvantage(p, currentOwner, distToCarrier);
@@ -3865,6 +3882,7 @@ export class MatchEngine {
             slide: isSlide,
             tackleKind: isTackling ? p.tackleKind : 'body',
             human: this.isControlledId(p.id),
+            ...(isTackling && p.duelHit ? { timed: true } : null), // OBRONA JAKO POJEDYNEK
           });
           return;
         }
@@ -3991,7 +4009,7 @@ export class MatchEngine {
               humanSlide
                 ? P.SLIDE_CUT_USER
                 : this.isControlledId(bestPicker.id)
-                ? P.USER_INTERCEPT
+                ? duelCut(bestPicker, P.USER_INTERCEPT)
                 : !this.isHumanTeam(bestPicker.team)
                   ? (this.difficulty.aiInterceptChance ?? 0.62)
                   : P.RED_INTERCEPT;
@@ -4016,7 +4034,27 @@ export class MatchEngine {
           const received = !cutOut && ball.passTargetId === bestPicker.id;
           const cutVel = cutOut ? { x: ball.vel.x, z: ball.vel.z } : null;
           const slidingIntercept = Boolean(cutOut && bestPicker.tackleTimer > 0 && bestPicker.tackleKind === 'slide');
-          if (received && ballSpeed > 4) {
+          let touch = null;
+          // (a pass / shot already asked for is played first time: _firstTouchBuffers)
+          if (received && firstTouchOn(this) && !bestPicker.isGK && ball.pos.y < 1.3 && this._firstTouchBuffers[bestPicker.team]?.playerId !== bestPicker.id) {
+            // PRZYJĘCIE KIERUNKOWE (firstTouch.js): where the first touch goes, or whether it gets away from him
+            const human = this.isControlledId(bestPicker.id);
+            const tr = human ? this._controlTrack(bestPicker.team) : null;
+            const inp = human ? this.getInput(bestPicker.team) : null;
+            const stick = tr?.dir
+              ? { ...tr.dir, held: tr.dirT, sprint: Boolean(inp?.isSprinting?.()), mag: inp?.getMoveVector?.().magnitude }
+              : null;
+            touch = firstTouch(this, bestPicker, stick, human);
+            if (touch?.heavy) {
+              const pos = { ...ball.pos };
+              launchBall(ball, bestPicker, touch.vx, 1.1, touch.vz, { isShot: false, pickupCooldown: FIRST_TOUCH.BOUNCE_COOLDOWN });
+              this._emitEvent({ type: 'heavy_touch', first: true, team: bestPicker.team, playerId: bestPicker.id, pos });
+              return;
+            }
+          }
+          if (touch) {
+            bestPicker.yaw = lerpAngle(bestPicker.yaw, yawFromDir(touch.x, touch.z, bestPicker.yaw), 0.6);
+          } else if (received && ballSpeed > 4) {
             // Directional first-touch control: controlled human holding stick/arrows cushions & turns smoothly
             // into open space (sprint = athletic knock-on touch; close control = cushioned trap!)
             const inp = this.isControlledId(bestPicker.id) ? this.getInput(bestPicker.team) : null;
@@ -4036,6 +4074,12 @@ export class MatchEngine {
             }
           }
           this._giveBallTo(bestPicker);
+          if (touch) {
+            armFirstTouch(ball, bestPicker, touch);
+            if (touch.perfect || touch.beatId) {
+              this._emitEvent({ type: 'first_touch', team: bestPicker.team, playerId: bestPicker.id, beatId: touch.beatId, perfect: touch.perfect, pos: { ...ball.pos } });
+            }
+          }
           if (received) bestPicker.pressGuardTimer = Math.max(bestPicker.pressGuardTimer || 0, PRESS_TUNING.RECEIVE_GUARD_SEC);
           if (cutOut) {
             if (slidingIntercept || ballSpeed > 13) {
@@ -4807,6 +4851,7 @@ export class MatchEngine {
         speed: p.speed,
         animState: p.animState,
         jockey: Boolean(p.jockey),
+        duelNow: Boolean(p.duelNow), // OBRONA JAKO POJEDYNEK (duel.js): the ball is off his foot, now!
         noFall: Boolean(p.noFall), // AMP FUTBOL: robbed cleanly (superTackle.js), no tumble
         shield: Boolean(p.shield), // ZASTAWIENIE PIŁKI CIAŁEM (shielding.js): back to the man, holding it up
         skillMove: skillMoveSnapshot(p), // { kind, t, dur, side } while a zwód runs (playerMesh.js poses)
