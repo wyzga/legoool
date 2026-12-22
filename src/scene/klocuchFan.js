@@ -24,6 +24,13 @@ export const FAN_RIG = {
   shoulderY: (D.shoulderY - DROP) * K,
 };
 
+/**
+ * A scarf held up in both hands: arms and scarf turn together about the shoulder axle, in the body's own frame
+ * (so the head never leans into the cloth). ARM: the arms' angle the scarf is cut for; STRETCH: the short Klocuch
+ * arms reach this much further with it; BACK: at most this far (rad) past ARM towards the head.
+ */
+export const SCARF_HOLD = Object.freeze({ ARM: -2.62, STRETCH: 1.22, BACK: 0.03 });
+
 // ---------------------------------------------------------------------------------------------
 // Chamfered box: 6 flat faces + 12 bevel strips + 8 corner triangles (24 verts, 44 tris).
 // Face order and UV orientation as roundedBox (0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z); a face's UV
@@ -343,19 +350,22 @@ function neckScarfGeometry() {
   return finish(parts, DROP);
 }
 
-/** Scarf held up over the head (relative to the shoulder axle): bottom edge at the raised hands, eyes stay visible. */
+/**
+ * Scarf held up over the forehead (relative to the shoulder axle, arms at SCARF_HOLD.ARM): it bows forward round
+ * the head, clear of hair, hats and a cap's visor, and comes down to the hands at its ends. The face stays visible.
+ */
 function raisedScarfGeometry() {
-  const W = 1.56;
+  const W = 1.5;
   const H = 0.33;
   const g = new THREE.PlaneGeometry(W, H, 8, 1);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const xn = p.getX(i) / (W / 2);
-    p.setY(i, p.getY(i) - 0.06 * (1 - xn * xn));
-    p.setZ(i, 0.03 * (1 - xn * xn));
+    p.setY(i, p.getY(i) - 0.2 * xn * xn);
+    p.setZ(i, -0.25 * xn * xn);
   }
   g.computeVertexNormals();
-  return finish([at(g, 0, 0.68, 0.38)], 0);
+  return finish([at(g, 0, 0.96, 0.57)], 0);
 }
 
 /**

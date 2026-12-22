@@ -5,6 +5,7 @@
 // Owns only its InstancedMeshes (+ their geometry clones) and disposes them with the intro.
 import * as THREE from 'three';
 import { createFanLook } from './crowd.js';
+import { SCARF_HOLD } from './klocuchFan.js';
 
 // Turnstile doors in the north facade glass (x∈[-17.5,17.5], z≈-44.3)
 const DOOR_Z = -44.9;
@@ -192,21 +193,24 @@ export class GateFans {
         const bob = Math.abs(Math.cos(f.stride)) * 0.05 * f.speed * sc;
         let py = bob;
         let rx = 0;
+        let stretch = 1;
         if (key === 'legL' || key === 'legR') {
           // leg geometry keeps its hip offset; node origin = hip pivot (swing axis)
           py = bob + pivot * sc;
           rx = (key === 'legL' ? -1 : 1) * sw * 0.55;
         } else if (key === 'arms' || key === 'raisedScarf') {
           py += (pivot + lift) * sc;
-          rx = f.raised ? -2.38 + Math.sin(t * 3.1 + f.phase * 7) * 0.12 : sw * 0.22;
-          if (key === 'raisedScarf') rx = Math.sin(t * 3.1 + f.phase * 7) * 0.1;
+          // (the scarf in the hands: both turn together, SCARF_HOLD)
+          const rock = 0.06 + Math.sin(t * 3.1 + f.phase * 7) * 0.07;
+          rx = key === 'raisedScarf' ? rock : f.raised ? SCARF_HOLD.ARM + rock : sw * 0.22;
+          if (key === 'arms' && f.raised) stretch = SCARF_HOLD.STRETCH;
         } else {
           // hips + upper body: seated-pose geometry lifted onto the standing legs
           py += lift * sc;
         }
         o.position.set(f.x, py, f.z);
         o.rotation.set(rx, f.yaw, 0, 'YXZ');
-        o.scale.setScalar(sc);
+        o.scale.set(sc, sc * stretch, sc);
         o.updateMatrix();
         mesh.setMatrixAt(k, o.matrix);
       }

@@ -89,6 +89,6 @@ for (const density of ['high', 'packed']) {
   crowd.setAnthemMode(false, { instant: true });
   crowd.triggerSilence(8, 2.5);
   run(2);
-  for (const i of who) assert.ok(b.fanArmRotX[i] > -0.7 || b.fanArmRotX[i] < -2.8, 'the silence: arms down or hands on the head');
+  for (const i of who) assert.ok(b.fanArmRotX[i] > -1 || b.fanArmRotX[i] < -2.8, 'the silence: arms down (a held scarf: on the knees) or hands on the head');
 }
 console.log('test_wheelchairs: OK');

@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
-import { FAN_RIG, buildKlocuchFanParts, drawKlocuchFanFace } from './klocuchFan.js';
+import { FAN_RIG, SCARF_HOLD, buildKlocuchFanParts, drawKlocuchFanFace } from './klocuchFan.js';
 import { GPU_INFO, LOW_END, STRONG_MOBILE, ULTRA_GPU, supportsUltra2 } from './perfTier.js';
 import { FlatFans } from './flatFans.js';
 import { buildWheelchairs, onWheelDeck, wheelSeats } from './wheelchairs.js';
@@ -1128,7 +1128,7 @@ const smooth01 = (x) => {
   return k * k * (3 - 2 * k);
 };
 
-const ANTHEM = { STAGGER: 1.5, RISE: 0.55, SIT: 1.6, ARMS: -2.5, SWAY: 0.07, SWAY_HZ: 1.45, SCARF_FROM: 0.45 };
+const ANTHEM = { STAGGER: 1.5, RISE: 0.55, SIT: 1.6, ARMS: SCARF_HOLD.ARM, SWAY: 0.07, SWAY_HZ: 1.45, SCARF_FROM: 0.45 };
 const ANTHEM_TOTAL = ANTHEM.STAGGER + ANTHEM.RISE;
 // [mesh key, kit part, who gets it]
 const ANTHEM_PARTS = [
@@ -1240,6 +1240,25 @@ function composeFan(out, o, x, y, z, rx, cosYaw, sinYaw, rz, s) {
   out[o + 15] = 1;
 }
 
+/**
+ * out = a part held by the body `m` (composeFan): turned by rx about the shoulder axle (pivotY up the body),
+ * scaled sx / sy along its own axes.
+ */
+function composeHeld(out, m, pivotY, rx, sx, sy) {
+  const c = Math.cos(rx);
+  const s = Math.sin(rx);
+  for (let i = 0; i < 3; i++) {
+    const y = m[4 + i];
+    const z = m[8 + i];
+    out[12 + i] = m[12 + i] + y * pivotY;
+    out[i] = m[i] * sx;
+    out[4 + i] = (y * c + z * s) * sy;
+    out[8 + i] = z * c - y * s;
+  }
+  out[3] = out[7] = out[11] = 0;
+  out[15] = 1;
+}
+
 function flagRange(attr, n) {
   attr.clearUpdateRanges();
   attr.addUpdateRange(0, n * attr.itemSize);
@@ -1322,6 +1341,7 @@ export class StadiumCrowd {
     // Reusable scratch transform objects (zero per-frame GC churn!)
     this._tmpObj = new THREE.Object3D();
     this._fanMatrix = new Float64Array(16);
+    this._heldMatrix = new Float64Array(16); // (the body a held scarf hangs on)
     this._cullMatrix = new THREE.Matrix4();
     this._frustum = new THREE.Frustum();
     this._camLocal = new THREE.Vector3();
@@ -1515,6 +1535,7 @@ export class StadiumCrowd {
       fanArmRotX: new Float32Array(count),
       fanLeanX: new Float32Array(count),
       fanSwayZ: new Float32Array(count),
+      fanHold: new Float32Array(count), // 0 .. 1 = a scarf held up (SCARF_HOLD)
       fanAnthem: new Float32Array(count), // 0 = as usual .. 1 = on their feet, scarf overhead
       fanLift: new Float32Array(count), // a seated fan's body on the way up
       fanStand: new Float32Array(count), // 0 = seated .. 1 = on their feet (the anthem, or LIVELY moments)
@@ -1798,7 +1819,7 @@ export class StadiumCrowd {
   }
 
   _updateBucketTransforms(bucket, t) {
-    const { seats, count, meshes, vis, fanDy, fanArmRotX, fanLeanX, fanSwayZ, fanAnthem, fanLift, bodyMatrices } = bucket;
+    const { seats, count, meshes, vis, fanDy, fanArmRotX, fanLeanX, fanSwayZ, fanAnthem, fanHold, fanLift, bodyMatrices } = bucket;
     const anthemT = this.anthemT;
     const liftBase = this.kit.lift;
     const isGoal = this.celebrationTimer > 0;
@@ -1844,8 +1865,8 @@ export class StadiumCrowd {
       if (aw >= 1) {
         // (anthem pose below)
       } else if (s.hasRaisedScarf) {
-        // Fans holding up Wisla scarves raise arms & sway scarf rhythmically
-        armRotX = -2.38 + Math.sin(t * 3.1 + s.phase) * 0.14;
+        // Fans holding up Wisla scarves raise arms & sway scarf rhythmically (damped below)
+        armRotX = SCARF_HOLD.ARM + 0.2 + Math.sin(t * 3.1 + s.phase) * 0.2;
         dy += Math.max(0, Math.sin(t * 3.8 + s.phase)) * 0.08;
       } else if (s.isUltra && Math.sin(t * 0.45 + s.phase * 0.25) > 0.2) {
         armRotX = -1.65 - Math.abs(Math.sin(t * 5.2 + s.phase)) * 0.65;
@@ -1943,10 +1964,16 @@ export class StadiumCrowd {
         if (lively) rise = Math.max(rise, gf);
       }
 
+      // a scarf held up: whatever the mood, the arms only rock it a little, and never back into the head
+      const hold = s.flagHolder ? 0 : s.hasRaisedScarf ? 1 : aw;
+      fanHold[i] = hold;
+      if (s.hasRaisedScarf && !s.flagHolder) armRotX = SCARF_HOLD.ARM + Math.max(-SCARF_HOLD.BACK, (armRotX - SCARF_HOLD.ARM) * 0.35);
+      swayZ *= 1 + hold; // (the whole upper body sways with it)
+
       if (gW > 0) {
         // rival goal: still, arms down (flag poles dipped, scarves lowered) or hands on heads
         const onHead = !s.flagHolder && !s.hasRaisedScarf && ((s.phase * 1.1637) % 1) < 0.3;
-        const gArm = onHead ? -2.95 : s.flagHolder ? -1.35 : s.hasRaisedScarf ? -0.45 : 0.04;
+        const gArm = onHead ? -2.95 : s.flagHolder ? -1.35 : s.hasRaisedScarf ? -0.95 : 0.04;
         dy = dy * (1 - gW) - 0.015 * gW;
         armRotX = THREE.MathUtils.lerp(armRotX, gArm, gW);
         leanX = THREE.MathUtils.lerp(leanX, onHead ? -0.05 : 0.13, gW);
@@ -1966,7 +1993,6 @@ export class StadiumCrowd {
       // (in a wheelchair: always seated, they cheer with their arms and the upper body)
       if (s.wheel) {
         dy = Math.max(-0.02, Math.min(0.07, dy * 0.3));
-        if (s.hasRaisedScarf) armRotX -= 0.3 * (1 - gW) * (1 - aw); // (the scarf over the head, the face in view)
       }
       const stand = s.standing || s.wheel ? 0 : Math.max(aw, rise);
       fanStand[i] = stand;
@@ -2001,6 +2027,7 @@ export class StadiumCrowd {
       meshes[key].nFar = 0;
     }
     const el = this._fanMatrix;
+    const held = this._heldMatrix;
     // Legs stay grounded on seat (tiny lift when jumping for goals)
     if (meshes.legsSeated) {
       const e = meshes.legsSeated;
@@ -2054,23 +2081,24 @@ export class StadiumCrowd {
         const i = e.indices[k];
         if (!vis[i]) continue;
         const s = seats[i];
-        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + armPivotY * s.scale, s.z, fanArmRotX[i], fanCos[i], fanSin[i], 0, s.scale);
+        const h = fanHold[i];
+        if (h > 0) {
+          // (with a scarf up: part of the body, a little longer)
+          composeFan(held, 0, s.x, s.bodyY + fanLift[i] + fanDy[i], s.z, fanLeanX[i] * h, fanCos[i], fanSin[i], fanSwayZ[i] * 0.5 * h, s.scale);
+          composeHeld(el, held, armPivotY, fanArmRotX[i], 1, 1 + (SCARF_HOLD.STRETCH - 1) * h);
+        } else composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + armPivotY * s.scale, s.z, fanArmRotX[i], fanCos[i], fanSin[i], 0, s.scale);
         packInstance(e, k, vis[i], el, 0);
       }
     }
 
-    // Raised Wisla scarves sway gently overhead between hands
+    // Raised Wisla scarves: in the hands, wherever the arms go (never on their own: they would cut into the head)
     if (meshes.raisedScarf) {
       const e = meshes.raisedScarf;
       for (let k = 0; k < e.indices.length; k++) {
         const i = e.indices[k];
         if (!vis[i]) continue;
-        const s = seats[i];
-        // lowered with the hands during the silence after a rival goal (raised pose: arms at -2.38)
-        const drop = gW > 0 ? gW * (fanArmRotX[i] + 2.38) : 0;
-        // (held still for the anthem)
-        const rx = Math.sin(t * 3.1 + s.phase) * 0.1 * (1 - gW) * (1 - fanAnthem[i]) + drop;
-        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + scarfPivotY * s.scale, s.z, rx, fanCos[i], fanSin[i], fanSwayZ[i] * 1.4, s.scale);
+        composeFan(held, 0, seats[i].x, seats[i].bodyY + fanLift[i] + fanDy[i], seats[i].z, fanLeanX[i], fanCos[i], fanSin[i], fanSwayZ[i] * 0.5, seats[i].scale);
+        composeHeld(el, held, scarfPivotY, fanArmRotX[i] - SCARF_HOLD.ARM, 1, 1);
         packInstance(e, k, vis[i], el, 0);
       }
     }
@@ -2084,9 +2112,9 @@ export class StadiumCrowd {
         const s = seats[i];
         if (s.flagHolder) continue; // both hands on the pole
         const open = Math.min(1, (aw - ANTHEM.SCARF_FROM) / (1 - ANTHEM.SCARF_FROM));
-        // lowered with the hands when the arms leave the anthem pose (a roar from the stands, a rival goal)
-        const rx = Math.max(0, fanArmRotX[i] - ANTHEM.ARMS) * 0.9;
-        composeFan(el, 0, s.x, s.bodyY + fanLift[i] + fanDy[i] + scarfPivotY * s.scale, s.z, rx, fanCos[i], fanSin[i], fanSwayZ[i] * 1.4, s.scale * open);
+        // in the hands: it comes up with them and is lowered when the arms leave the anthem pose (a roar, a rival goal)
+        composeFan(held, 0, s.x, s.bodyY + fanLift[i] + fanDy[i], s.z, fanLeanX[i], fanCos[i], fanSin[i], fanSwayZ[i] * 0.5, s.scale);
+        composeHeld(el, held, scarfPivotY, Math.max(-SCARF_HOLD.BACK, fanArmRotX[i] - SCARF_HOLD.ARM), open, 1);
         packInstance(e, k, vis[i], el, 0);
       }
     }
