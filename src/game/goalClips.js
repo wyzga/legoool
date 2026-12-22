@@ -47,6 +47,15 @@ function pickMime() {
 }
 
 /**
+ * The date and time in a saved clip's name, the player's own: '2026-12-22-2127'. Two matches ending alike no longer
+ * give the same file name (the browser asked whether to download "that file" again).
+ */
+export function fileStamp(date = new Date()) {
+  const two = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}-${two(date.getHours())}${two(date.getMinutes())}`;
+}
+
+/**
  * Phones and tablets (a finger is the main pointer) get the system share sheet with the clip (WhatsApp,
  * the gallery); a computer saves the file to Downloads at once (its share sheet has no "save").
  */
@@ -292,6 +301,7 @@ export class GoalClips {
         for (const tr of stream.getTracks()) tr.stop();
         const long = (performance.now() - t0) / 1000 >= CLIP_TUNING.MIN_SEC;
         clip.blob = long && chunks.length ? new Blob(chunks, { type: this.mime.split(';')[0] }) : null;
+        clip.at = new Date(); // when it was recorded: part of its file name
         if (!clip.blob) this.clips = this.clips.filter((c) => c !== clip);
         resolve(clip.blob);
       };
@@ -450,7 +460,7 @@ export class GoalClips {
     if (!blob) return 'none';
     const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
     const who = clip.player ? slug(getSurname(clip.player)) : 'gol';
-    const name = `hej-wisla-gol-${who}${clip.minute != null ? `-${clip.minute}min` : ''}.${ext}`;
+    const name = `hej-wisla-gol-${who}${clip.minute != null ? `-${clip.minute}min` : ''}-${fileStamp(clip.at)}.${ext}`;
     const file = typeof File === 'function' ? new File([blob], name, { type: blob.type }) : null;
     const title = t('Gol w HEJ WISŁA GOOOL!');
     if (file && clipSharesFile() && navigator.canShare({ files: [file] })) {

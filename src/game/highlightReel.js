@@ -12,7 +12,7 @@
 // with goalClips' share path. Nothing here touches the match: the tapes are a copy of what was shown.
 // A goal scored in a cutscene (SMOCZYCA, a super shot, LEGENDA) has no tape but the cutscene's own live
 // recording (goalClips.js): the reel plays that video, its sound through the game's output.
-import { CLIP_TUNING, clipSharesFile, pickClipMime } from './goalClips.js';
+import { CLIP_TUNING, clipSharesFile, fileStamp, pickClipMime } from './goalClips.js';
 import { TEAM_NAMES, getSurname, getShirtNumber } from '../ui/playerHelpers.js';
 import { t } from '../i18n.js';
 
@@ -130,7 +130,10 @@ export class HighlightReel {
       mr.onstop = () => {
         for (const tr of stream.getTracks()) tr.stop();
         const blob = !run.aborted && chunks.length ? new Blob(chunks, { type: mime.split(';')[0] }) : null;
-        if (blob) this.blob = blob;
+        if (blob) {
+          this.blob = blob;
+          this.blobAt = new Date(); // when it was recorded: part of its file name
+        }
         try {
           run.onEnd?.(blob, { aborted: run.aborted });
         } catch (err) {
@@ -508,7 +511,7 @@ export class HighlightReel {
     if (!blob) return 'none';
     const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
     const s = this.engine?.score || { red: 0, blue: 0 };
-    const name = `hej-wisla-skrot-meczu-${s.red ?? 0}-${s.blue ?? 0}.${ext}`;
+    const name = `hej-wisla-skrot-meczu-${s.red ?? 0}-${s.blue ?? 0}-${fileStamp(this.blobAt)}.${ext}`;
     const file = typeof File === 'function' ? new File([blob], name, { type: blob.type }) : null;
     if (file && clipSharesFile() && navigator.canShare?.({ files: [file] })) {
       try {
