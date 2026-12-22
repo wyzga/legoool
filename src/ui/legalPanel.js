@@ -136,6 +136,7 @@ export function closeLegal() {
 export function legalHandleNav(nav) {
   if (!layer || !nav) return;
   if (nav.cancel || nav.start) closeLegal();
+  else if (nav.lb || nav.rb) setTab(tabIndex + (nav.rb ? 1 : -1));
   else if (nav.dx) setTab(tabIndex + Math.sign(nav.dx));
   else if (nav.dy) scroll(Math.sign(nav.dy));
 }

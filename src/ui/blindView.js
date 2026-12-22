@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { PITCH } from '../game/constants.js';
 import { t } from '../i18n.js';
+import { icon, keyCap, padGlyph } from './playerHelpers.js';
 import './blind.css';
 
 const MODE_KEY = 'hwg-blind-view';
@@ -17,7 +18,7 @@ const TEAM_COLOR = { red: '255,82,96', blue: '92,150,255' };
 const CALL_TEXT = { left: 'LEWO!', right: 'PRAWO!', center: 'ŚRODEK!', shoot: 'STRZELAJ!' };
 
 export const BLIND_VIEW = Object.freeze({
-  DARK: 0.97, // the blind view's black
+  DARK: 1, // the blind view's black: full, nothing of the game shows through
   RATTLE_EVERY_MIN: 0.16, // s between two rings of a fast ball
   RATTLE_EVERY_MAX: 0.48, // ... of a slow one
   RATTLE_MIN_SPEED: 0.35,
@@ -53,14 +54,14 @@ export class BlindView {
     this.ctx = this.canvas.getContext('2d');
     this.button = document.createElement('button');
     this.button.type = 'button';
-    this.button.className = 'blind-view-toggle';
+    this.button.className = 'hud-tool-btn hud-tool-wide blind-view-toggle';
     this.button.hidden = true;
     this.button.addEventListener('click', (e) => {
       e.stopPropagation();
       this.toggle();
       this.button.blur();
     });
-    document.body.appendChild(this.button);
+    this._dockButton();
     this._renderButton();
     this._onKey = (e) => {
       if (!this.active || e.code !== 'KeyB' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -70,11 +71,20 @@ export class BlindView {
     window.addEventListener('keydown', this._onKey);
   }
 
+  /** The switch is one of the match's tool buttons (matchHud.js: sound, tactic, camera, pause). */
+  _dockButton() {
+    const bar = document.querySelector('.hud-icon-controls');
+    if (bar && this.button.parentElement !== bar) bar.insertBefore(this.button, bar.querySelector('[data-action="toggle-mute"]'));
+  }
+
   _renderButton() {
     const blind = this.mode === 'blind';
+    const label = blind ? t('Zdejmij opaskę') : t('Tryb opaski');
     this.button.classList.toggle('is-blind', blind);
-    this.button.innerHTML = `<span class="blind-view-ico" aria-hidden="true">${blind ? '◉' : '◎'}</span><span>${blind ? t('Zdejmij opaskę') : t('Tryb opaski')}</span><kbd>B</kbd>`;
+    this.button.innerHTML = `<span class="hud-tool-ico">${icon(blind ? 'eyeOff' : 'eye')}</span><span class="hud-tool-label">${label}</span><span class="hud-tool-key">${keyCap('B')}</span>`;
     this.button.setAttribute('aria-pressed', blind ? 'true' : 'false');
+    this.button.setAttribute('aria-label', label);
+    this.button.title = label;
   }
 
   toggle() {
@@ -91,6 +101,7 @@ export class BlindView {
   setActive(on) {
     this.active = Boolean(on);
     this.canvas.style.display = this.active ? 'block' : 'none';
+    if (this.active) this._dockButton();
     this.button.hidden = !this.active;
     this.rings.length = 0;
     this.labels.length = 0;
@@ -330,44 +341,64 @@ export function blindStartHandleNav(nav) {
   if (nav.cancel) back?.click();
   else if (nav.confirm || nav.start) (document.activeElement === back ? back : go).click();
   else if (nav.dx) (nav.dx < 0 ? back : go)?.focus();
-  else if (nav.dy) el.scrollBy({ top: Math.sign(nav.dy) * 120, behavior: 'smooth' });
+  else if (nav.dy) el.querySelector('.jg-body').scrollBy({ top: Math.sign(nav.dy) * 120, behavior: 'smooth' });
 }
 
+// the Grzechotka rule's picture: the ball and its sound
+const RATTLE_SVG = `<svg class="blind-rattle" viewBox="0 0 64 48" aria-hidden="true"><circle cx="20" cy="24" r="17" fill="#fff"/><path fill="#0a1f44" d="M20 16.5l7.1 5.2-2.7 8.4h-8.8l-2.7-8.4z"/><path fill="none" stroke="#ffd76a" stroke-width="4" stroke-linecap="round" d="M42 16a12 12 0 0 1 0 16M50 9a22 22 0 0 1 0 30"/></svg>`;
+
 /**
- * The mode's start card (GRA OFFLINE → BLIND FUTBOL, or the ?blind=1 link): what the mode is, how it is played,
- * "Wybierz skład" (the tap also lets the browser play sound) and the way back. onStart: main.js openBlindDraft.
+ * The mode's start card (GRA OFFLINE → BLIND FUTBOL, or the ?blind=1 link), in the game's own panel (ZASADY's:
+ * rulesPanel.css): what the mode is, a card for each of its rules, "Wybierz skład" (the tap also lets the browser
+ * play sound) and the way back. onStart: main.js openBlindDraft. pad / playStation: whose button hints.
  */
-export function showBlindStart(onStart, onBack) {
+export function showBlindStart(onStart, onBack, { pad = false, playStation = false } = {}) {
   document.querySelector('.blind-start')?.remove();
   const el = document.createElement('div');
   el.className = 'blind-start';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-labelledby', 'blind-start-title');
+  const hint = (button, key) => (pad ? padGlyph(button, playStation) : keyCap(key));
+  const card = (visual, title, text) => `
+          <div class="jg-law">
+            <div class="jg-law-visual" aria-hidden="true">${visual}</div>
+            <div><h4>${title}</h4><p>${text}</p></div>
+          </div>`;
+  const spot = (m) => `<span class="jg-spot">${m}<small>m</small></span>`;
   el.innerHTML = `
-    <div class="blind-start-card">
-      <p class="blind-start-kicker">${t('Wisła Kraków · sekcja blind futbolu')}</p>
-      <h1 id="blind-start-title">${t('Blind futbol')}</h1>
-      <p class="blind-start-lead">${t('Pięciu na pięciu na stadionie przy Reymonta 22. Czterech zawodników z pola gra z opaskami na oczach, bramkarz widzi. Piłkę słychać: w środku grzechocze.')}</p>
-      <ul class="blind-start-rules">
-        <li><b>${t('Grzechotka')}</b> ${t('piłka grzechocze, gdy się toczy. Leżącej nie słychać.')}</li>
-        <li><b>VOY!</b> ${t('kto rusza do rywala z piłką, woła „voy” („idę”). Bez tego nie ma odbioru. Wślizgów nie ma.')}</li>
-        <li><b>${t('Przewodnik')}</b> ${t('stoi za bramką rywali, stuka w słupki i podpowiada: lewo, prawo, środek, strzelaj.')}</li>
-        <li><b>${t('Bandy')}</b> ${t('wzdłuż linii bocznych: autów nie ma, piłka od nich wraca.')}</li>
-        <li><b>${t('Rożne')}</b> ${t('dwóch przy piłce: jeden trąca, drugi rusza. Albo wrzutka na strzał z powietrza.')}</li>
-        <li><b>${t('Bez główek')}</b> ${t('górne piłki są dozwolone, ale nikt nie gra głową.')}</li>
-        <li><b>${t('Karne 6 i 8 m')}</b> ${t('z 6 m za faul w polu karnym i za bramkarza poza jego polem, z 8 m od piątego faulu drużyny w połowie.')}</li>
-        <li><b>${t('Trybuny')}</b> ${t('przyciszone, gdy piłka jest w grze, żeby było ją słychać. Na całe gardło po golu.')}</li>
-      </ul>
-      <p class="blind-start-tip">${t('Najlepiej w słuchawkach. B albo przycisk u góry: tryb opaski (widzisz tylko dźwięk).')}</p>
-      <div class="blind-start-actions">
-        <button type="button" class="blind-start-back">${t('Wstecz')}</button>
-        <button type="button" class="blind-start-go">${t('Wybierz skład')}</button>
+    <div class="jg-panel blind-panel">
+      <header class="jg-head">
+        <div>
+          <span class="jg-kicker">${t('Wisła Kraków · sekcja blind futbolu')}</span>
+          <h1 class="jg-title" id="blind-start-title">${t('Blind futbol')}</h1>
+        </div>
+        <button type="button" class="sm-controls-close blind-start-back">
+          <span>${t('Wstecz')}</span>${hint('b', 'Esc')}
+        </button>
+      </header>
+      <div class="jg-body">
+        <p class="blind-start-lead">${t('Pięciu na pięciu na stadionie przy Reymonta 22. Czterech zawodników z pola gra z opaskami na oczach, bramkarz widzi. Piłkę słychać: w środku grzechocze.')}</p>
+        <div class="jg-laws">
+          ${card(RATTLE_SVG, t('Grzechotka'), t('piłka grzechocze, gdy się toczy. Leżącej nie słychać.'))}
+          ${card('<span class="jg-warn-chip">VOY!</span>', 'VOY!', t('kto rusza do rywala z piłką, woła „voy” („idę”). Bez tego nie ma odbioru. Wślizgów nie ma.'))}
+          ${card(`<span class="jg-warn-chip is-red">${t('LEWO!')}</span>`, t('Przewodnik'), t('stoi za bramką rywali, stuka w słupki i podpowiada: lewo, prawo, środek, strzelaj.'))}
+          ${card(`<span class="jg-strike">${t('AUT')}</span>`, t('Bandy'), t('wzdłuż linii bocznych: autów nie ma, piłka od nich wraca.'))}
+          ${card('<span class="jg-spot">2</span>', t('Rożne'), t('dwóch przy piłce: jeden trąca, drugi rusza. Albo wrzutka na strzał z powietrza.'))}
+          ${card(`<span class="jg-strike">${t('GŁÓWKA')}</span>`, t('Bez główek'), t('górne piłki są dozwolone, ale nikt nie gra głową.'))}
+          ${card(spot(6) + spot(8), t('Karne 6 i 8 m'), t('z 6 m za faul w polu karnym i za bramkarza poza jego polem, z 8 m od piątego faulu drużyny w połowie.'))}
+          ${card(`<span class="blind-loud">${icon('sound')}</span>`, t('Trybuny'), t('przyciszone, gdy piłka jest w grze, żeby było ją słychać. Na całe gardło po golu.'))}
+        </div>
       </div>
+      <footer class="blind-start-foot">
+        <p>${t('Najlepiej w słuchawkach. B albo przycisk u góry: tryb opaski (widzisz tylko dźwięk).')}</p>
+        <button type="button" class="fx-btn fx-btn-primary blind-start-go">${icon('play')}<span>${t('Wybierz skład')}</span>${hint('a', 'Enter')}</button>
+      </footer>
     </div>`;
   document.body.appendChild(el);
   const go = el.querySelector('.blind-start-go');
   const back = el.querySelector('.blind-start-back');
+  const body = el.querySelector('.jg-body');
   const leave = (then) => {
     el.remove();
     window.removeEventListener('keydown', onKey, true);
@@ -375,20 +406,21 @@ export function showBlindStart(onStart, onBack) {
   };
   const start = () => leave(onStart);
   const onKey = (e) => {
+    const step = { ArrowUp: -1, KeyW: -1, ArrowDown: 1, KeyS: 1 }[e.code];
     if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') {
-      e.preventDefault();
-      e.stopPropagation();
       if (document.activeElement === back) leave(onBack);
       else start();
     } else if (e.code === 'Escape' || e.code === 'Backspace') {
-      e.preventDefault();
-      e.stopPropagation();
       leave(onBack);
     } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-      e.preventDefault();
-      e.stopPropagation();
       (e.code === 'ArrowLeft' ? back : go).focus();
+    } else if (step) {
+      body.scrollBy({ top: step * 120, behavior: 'smooth' });
+    } else {
+      return;
     }
+    e.preventDefault();
+    e.stopPropagation();
   };
   go.addEventListener('click', start);
   back.addEventListener('click', () => leave(onBack));

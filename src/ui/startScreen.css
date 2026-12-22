@@ -2017,33 +2017,15 @@ body.is-touch .sm-fs-backdrop {
   animation-delay: calc(var(--i) * 0.035s);
 }
 
-/* USTAWIENIA */
-.sm-set-panel {
-  display: flex;
-  flex-direction: column;
-  width: min(560px, 100%);
+/* USTAWIENIA (ZASADY's panel and head, rulesPanel.css) */
+.jg-panel.sm-set-panel {
+  width: min(620px, 100%);
+  height: auto;
   max-height: 100%;
-  border: 1px solid var(--line-strong);
-  border-top: 3px solid #fff;
-  background: var(--ink-900, #06142e);
 }
 
-.sm-set-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--line-strong);
-}
-
-.sm-set-head h2 {
-  margin: 0;
-  color: #fff;
-  font-size: 26px;
-  font-style: italic;
-  font-weight: 900;
-  text-transform: uppercase;
+.sm-set-panel .jg-head {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .sm-set-list {
@@ -2151,14 +2133,6 @@ body.is-touch .sm-fs-backdrop {
 
   .sm-set-text small {
     display: none;
-  }
-
-  .sm-set-head {
-    padding: 8px 12px;
-  }
-
-  .sm-set-head h2 {
-    font-size: 20px;
   }
 }
 

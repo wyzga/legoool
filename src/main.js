@@ -2190,7 +2190,8 @@ async function bootstrap() {
     const openBlindCard = () => {
       startScreen?.hide();
       appMode = 'menu';
-      showBlindStart(openBlindDraft, () => showStartMenu({ animate: true }));
+      const pad = engine?.getGamepadInfo?.();
+      showBlindStart(openBlindDraft, () => showStartMenu({ animate: true }), { pad: Boolean(pad?.connected), playStation: Boolean(pad?.isPlayStation) });
     };
     const openBlindDraft = () => {
       startScreen?.hide();

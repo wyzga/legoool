@@ -1,167 +1,156 @@
-/* BLIND FUTBOL (ui/blindView.js): the mode's start card and the TRYB OPASKI switch */
+/* BLIND FUTBOL (ui/blindView.js): the mode's start card (ZASADY's panel, rulesPanel.css) and the TRYB OPASKI
+   switch */
 .blind-start {
   position: fixed;
   inset: 0;
   z-index: 9000;
-  display: grid;
-  place-items: center;
-  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  background: radial-gradient(ellipse at 50% 40%, rgba(10, 18, 44, 0.82), rgba(2, 4, 10, 0.96));
-  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+  background: rgba(4, 12, 29, 0.82);
+  color: var(--text);
+  font-family: var(--font);
 }
 
-.blind-start-card {
-  width: min(560px, 100%);
-  color: #f1f3fa;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  text-align: left;
+/* the card is as tall as its rules; the rules scroll when the screen is not */
+.blind-start .jg-panel {
+  height: auto;
+  max-height: 100%;
 }
 
-.blind-start-kicker {
-  margin: 0 0 6px;
-  color: #ffce54;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.blind-start .jg-head {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-.blind-start h1 {
-  margin: 0 0 12px;
-  font-size: clamp(34px, 7vw, 54px);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.01em;
+.blind-start .jg-body {
+  min-height: 0;
+  padding-top: 16px;
+}
+
+.blind-start .jg-laws {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .blind-start-lead {
-  margin: 0 0 16px;
-  color: #c9d1e8;
-  font-size: 16px;
+  margin: 0 0 14px;
+  color: var(--text-2);
+  font-size: 15px;
   line-height: 1.45;
 }
 
-.blind-start-rules {
-  display: grid;
-  gap: 8px;
-  margin: 0 0 16px;
-  padding: 0;
-  list-style: none;
+/* (the rules' texts run on from their titles: a capital for each) */
+.blind-start .jg-law p::first-letter {
+  text-transform: uppercase;
 }
 
-.blind-start-rules li {
-  padding: 9px 12px;
-  border-left: 3px solid #ffce54;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #dfe4f2;
-  font-size: 14px;
-  line-height: 1.4;
+.blind-rattle {
+  width: 66px;
+  height: 50px;
 }
 
-.blind-start-rules b {
-  margin-right: 4px;
+.blind-loud {
   color: #fff;
 }
 
-.blind-start-tip {
-  margin: 0 0 18px;
-  color: #9aa6c7;
+.blind-loud .ico {
+  width: 46px;
+  height: 46px;
+}
+
+.blind-start-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 26px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.blind-start-foot p {
+  margin: 0;
+  color: var(--text-3);
   font-size: 13px;
   line-height: 1.4;
 }
 
-.blind-start-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.blind-start-back {
-  min-height: 48px;
-  padding: 12px 24px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 999px;
-  background: transparent;
-  color: #f1f3fa;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.blind-start-back:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 3px;
-}
-
 .blind-start-go {
-  min-width: 180px;
-  min-height: 48px;
-  padding: 12px 28px;
-  border: 0;
-  border-radius: 999px;
-  background: #ffce54;
-  color: #0b1024;
-  font: 900 18px/1 system-ui, sans-serif;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
+  flex: none;
+  justify-content: center;
 }
 
-.blind-start-go:hover {
-  background: #ffd977;
-}
-
-.blind-start-go:focus-visible {
+.blind-start-go:focus,
+.blind-start-back:focus {
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
 
-/* TRYB OPASKI: the switch over the match (above the scorebug's corner, clear of the touch sticks) */
-.blind-view-toggle {
-  position: fixed;
-  top: max(10px, env(safe-area-inset-top));
-  left: 50%;
-  z-index: 60;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid rgba(255, 206, 84, 0.55);
-  border-radius: 999px;
-  background: rgba(8, 12, 28, 0.78);
-  color: #fff;
-  font: 700 13px/1 system-ui, sans-serif;
-  cursor: pointer;
-  transform: translate(-50%, 54px);
+@media (max-width: 900px) {
+  .blind-start .jg-laws {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.blind-view-toggle[hidden] {
+@media (max-width: 560px) {
+  .blind-start .jg-laws {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .blind-start-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+}
+
+/* a phone on its side: every line counts */
+@media (max-height: 540px) and (orientation: landscape) {
+  .blind-start .jg-law {
+    gap: 6px;
+    padding: 8px 10px 10px;
+  }
+
+  .blind-start .jg-law-visual {
+    display: none;
+  }
+
+  .blind-start .jg-body {
+    padding: 8px 14px 10px;
+  }
+
+  .blind-start-lead {
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+
+  .blind-start-foot {
+    padding: 6px 14px 8px;
+  }
+
+  .blind-start-foot p {
+    font-size: 11px;
+  }
+
+  .blind-start-go {
+    height: 40px;
+    font-size: 17px;
+  }
+}
+
+/* TRYB OPASKI: the switch, one of the match's tool buttons (styles.css .hud-tool-btn); on: Wisła red */
+.hud-tool-btn.blind-view-toggle[hidden] {
   display: none;
 }
 
-.blind-view-toggle.is-blind {
-  border-color: #ffce54;
-  background: #ffce54;
-  color: #0b1024;
+.hud-tool-btn.blind-view-toggle.is-blind {
+  background: var(--red);
 }
 
-.blind-view-toggle kbd {
-  padding: 1px 5px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  font: 700 11px/1.2 ui-monospace, monospace;
-  opacity: 0.7;
-}
-
-.blind-view-ico {
-  font-size: 16px;
-  line-height: 1;
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .blind-view-toggle kbd {
+/* (a narrow screen: the eye alone) */
+@media (max-width: 1000px), (max-height: 540px) {
+  .hud-tool-btn.blind-view-toggle .hud-tool-label,
+  .hud-tool-btn.blind-view-toggle .hud-tool-key {
     display: none;
   }
 }

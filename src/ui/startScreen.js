@@ -565,9 +565,12 @@ export class StartScreen {
     this.settingsSel = Math.max(0, Math.min(rows.length - 1, this.settingsSel));
     return `
       <div class="sm-controls-backdrop sm-set-backdrop" role="dialog" aria-modal="true" aria-labelledby="sm-set-title">
-        <div class="sm-set-panel">
-          <header class="sm-set-head">
-            <h2 id="sm-set-title">${t('Ustawienia')}</h2>
+        <div class="jg-panel sm-set-panel">
+          <header class="jg-head">
+            <div>
+              <span class="jg-kicker">${t('Opcje')}</span>
+              <h2 class="jg-title" id="sm-set-title">${t('Ustawienia')}</h2>
+            </div>
             <button type="button" class="sm-controls-close" data-action="close-settings">
               <span>${t('Zamknij')}</span>
               ${padConnected ? padGlyph('b', isPS) : keyCap('Esc')}
@@ -1277,12 +1280,14 @@ export class StartScreen {
         setPadLayout(getPadLayout() === 'classic' ? 'alt' : 'classic');
         this.render();
       } else if (nav.cancel || nav.start) this.closeControls();
+      else if (nav.lb || nav.rb) this._switchControlsTab(nav.rb ? 1 : -1);
       else if (nav.dx) this._switchControlsTab(Math.sign(nav.dx));
       else if (nav.dy) this._scrollRules(Math.sign(nav.dy));
       return;
     }
     if (this.rulesOpen) {
       if (nav.cancel || nav.start) this.closeRules();
+      else if (nav.lb || nav.rb) this._switchRulesTab(nav.rb ? 1 : -1);
       else if (nav.dx) this._switchRulesTab(Math.sign(nav.dx));
       else if (nav.dy) this._scrollRules(Math.sign(nav.dy));
       return;
