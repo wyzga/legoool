@@ -4,7 +4,7 @@
 //             guide's taps on the posts, the ball on the boards);
 //   'blind'   TRYB OPASKI: the screen goes dark, a faint outline of the pitch for bearings, only what can be
 //             heard shows: the rattling ball (it vanishes when it lies still), the man you control (a ring at
-//             his feet), your mates faint, a rival only when he calls VOY! or runs close by, the posts lit by
+//             his feet; whoever of yours has the ball at his feet shows faintly, his own shape and the ball), your mates faint, a rival only when he calls VOY! or runs close by, the posts lit by
 //             the guide's taps with his call written over the goal.
 // B or the button switches (kept in this browser). Replays, films and the breaks are seen as ever.
 import * as THREE from 'three';
@@ -19,12 +19,41 @@ const CALL_TEXT = { left: 'LEWO!', right: 'PRAWO!', center: 'ŚRODEK!', shoot: '
 
 export const BLIND_VIEW = Object.freeze({
   DARK: 1, // the blind view's black: full, nothing of the game shows through
+  LIGHT: 0.68, // how much of your man with the ball shows through it (0..1)
   RATTLE_EVERY_MIN: 0.16, // s between two rings of a fast ball
   RATTLE_EVERY_MAX: 0.48, // ... of a slow one
   RATTLE_MIN_SPEED: 0.35,
   STEPS_NEAR: 7.5, // m: a rival running this close is heard (his steps)
   STEPS_EVERY: 0.42,
 });
+
+// 48 directions spread over the sphere (the outermost point of a brick in each)
+const DIRECTIONS = Array.from({ length: 48 }, (_, i) => {
+  const y = 1 - (2 * (i + 0.5)) / 48;
+  const r = Math.sqrt(1 - y * y);
+  return [Math.cos(i * 2.39996) * r, y, Math.sin(i * 2.39996) * r];
+});
+
+/** The convex outline of screen points, added to a path: always wound the same way, so overlaps add up. */
+function addHull(path, pts) {
+  if (pts.length < 3) return;
+  const sorted = pts.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  const turn = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const half = (list) => {
+    const out = [];
+    for (const q of list) {
+      while (out.length > 1 && turn(out[out.length - 2], out[out.length - 1], q) <= 0) out.pop();
+      out.push(q);
+    }
+    out.pop();
+    return out;
+  };
+  const hull = [...half(sorted), ...half(sorted.reverse())];
+  if (hull.length < 3) return;
+  path.moveTo(hull[0].x, hull[0].y);
+  for (let i = 1; i < hull.length; i++) path.lineTo(hull[i].x, hull[i].y);
+  path.closePath();
+}
 
 function readMode() {
   try {
@@ -45,6 +74,8 @@ export class BlindView {
     this._dark = 0; // the darkness now (it fades in and out)
     this._rattleT = 0;
     this._steps = new Map();
+    this._lit = new Map(); // your man with the ball: id -> his light now (it comes on fast, dies slower)
+    this._cornerCache = new WeakMap(); // geometry -> its outermost points
     this._prevBall = null;
     this._v = new THREE.Vector3();
     this.canvas = document.createElement('canvas');
@@ -107,6 +138,7 @@ export class BlindView {
     this.labels.length = 0;
     this._dark = 0;
     this._steps.clear();
+    this._lit.clear();
     this._prevBall = null;
     document.body.classList.toggle('blind-on', this.active);
     this._darkOn = false;
@@ -186,6 +218,15 @@ export class BlindView {
     // the faint mates and the man you control (blind only)
     if (blind) {
       const k = this._dark / BLIND_VIEW.DARK;
+      // the ball at your side's feet lights its man up (the holes go in before the rings are drawn over them)
+      for (const p of state.players || []) {
+        if (p.team !== myTeam) continue;
+        const want1 = p.hasBall && !p.hidden ? 1 : 0;
+        const now = this._lit.get(p.id) || 0;
+        const lit = now + (want1 - now) * Math.min(1, dt * (want1 ? 8 : 3));
+        this._lit.set(p.id, lit);
+        if (lit > 0.02 && !p.hidden) this._light(cam, W, H, p, state.ball, lit * k);
+      }
       for (const p of state.players || []) {
         if (p.hidden || p.team !== myTeam) continue;
         const me = p.id === controlledId;
@@ -265,6 +306,85 @@ export class BlindView {
     const v = this._v.set(x, y, z).project(cam);
     if (v.z > 1 || v.z < -1) return null;
     return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H };
+  }
+
+  /** The dark thins over a man's own shape (and the ball at his feet), with a little warm light in it. */
+  _light(cam, W, H, p, ball, k) {
+    const visual = this.world?.playerVisuals?.find((v) => v.id === p.id);
+    if (!visual?.root?.visible) return;
+    const shape = new Path2D();
+    this._outlineMeshes(shape, cam, W, H, visual);
+    const head = this._project(cam, p.pos.x, 2.2, p.pos.z, W, H);
+    const feet = this._project(cam, p.pos.x, 0, p.pos.z, W, H);
+    const h = head && feet ? Math.abs(feet.y - head.y) : H * 0.1;
+    if (ball) {
+      const r = ball.radius || 0.3;
+      const round = [];
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        const s = this._project(cam, ball.pos.x + Math.cos(a) * r, ball.pos.y + Math.sin(a) * r, ball.pos.z, W, H);
+        if (s) round.push(s);
+      }
+      addHull(shape, round);
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    const soft = Math.max(4, h * 0.14); // the halo's reach
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.shadowColor = '#000';
+    ctx.shadowBlur = soft;
+    ctx.fillStyle = `rgba(0,0,0,${(BLIND_VIEW.LIGHT * k).toFixed(3)})`;
+    ctx.fill(shape);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowColor = 'rgb(255,226,160)';
+    ctx.shadowBlur = soft * 1.6;
+    ctx.fillStyle = `rgba(255,226,160,${(0.13 * k).toFixed(3)})`;
+    ctx.fill(shape);
+    ctx.restore();
+  }
+
+  /** His bricks as the camera sees them: the outline of each, into one path. Not the rings, shadows or tags. */
+  _outlineMeshes(shape, cam, W, H, visual) {
+    const skip = new Set(['shadowMesh', 'controlRingGroup', 'teamRingMesh', 'passRingMesh', 'hintRingMesh', 'nametagSprite'].map((key) => visual[key]).filter(Boolean));
+    const walk = (o) => {
+      if (!o.visible || skip.has(o)) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (o.isMesh && o.geometry && m && m.visible !== false && !(m.transparent && m.opacity < 0.6) && m.blending !== THREE.AdditiveBlending) {
+        const pts = [];
+        for (const c of this._corners(o.geometry)) {
+          const v = this._v.copy(c).applyMatrix4(o.matrixWorld).project(cam);
+          if (v.z > -1 && v.z < 1) pts.push({ x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H });
+        }
+        addHull(shape, pts);
+      }
+      for (const child of o.children) walk(child);
+    };
+    walk(visual.root);
+  }
+
+  /** A brick's outermost points (the ones that can be on its outline), found once per geometry. */
+  _corners(geometry) {
+    let found = this._cornerCache.get(geometry);
+    if (found) return found;
+    const at = geometry.attributes?.position;
+    const best = new Set();
+    if (at) {
+      for (const [dx, dy, dz] of DIRECTIONS) {
+        let top = -Infinity;
+        let pick = 0;
+        for (let i = 0; i < at.count; i++) {
+          const d = at.getX(i) * dx + at.getY(i) * dy + at.getZ(i) * dz;
+          if (d > top) {
+            top = d;
+            pick = i;
+          }
+        }
+        best.add(pick);
+      }
+    }
+    found = at ? [...best].map((i) => new THREE.Vector3().fromBufferAttribute(at, i)) : [];
+    this._cornerCache.set(geometry, found);
+    return found;
   }
 
   /** A circle on the turf (y = 0.05) through the camera. */
