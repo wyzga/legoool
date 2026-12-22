@@ -19,6 +19,7 @@ import { attackDir as teamAttackDir, ownGoalX, oppGoalX as teamOppGoalX, mirrorS
 import { WEATHER_RULES } from './weatherRules.js';
 import { pickDiveStyle, clearSaveState } from './gkSaves.js';
 import { provokedLunge } from './shielding.js';
+import { RHYTHM, rhythmCarrier, rhythmSupport, burstPass, cutMargin } from './rhythm.js'; // RYTM MECZU (offline)
 
 export function normalizeAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -2008,6 +2009,17 @@ function tuningFor(player, ctx) {
   return (human && ctx.mateDifficulty) || ctx.difficulty;
 }
 
+/** RYTM MECZU: is the ball into this run on (nobody in the lane, he gets there first)? */
+function throughOn(player, runner, opponents, dir) {
+  const ahead = (runner.pos.x - player.pos.x) * dir;
+  const dist = Math.hypot(runner.pos.x - player.pos.x, runner.pos.z - player.pos.z);
+  if (ahead < 1.5 || dist < 4.5 || dist > 21 || runner.vel.x * dir < 1.5) return false;
+  const tx = runner.pos.x + dir * 5;
+  const tz = runner.pos.z + runner.vel.z * 0.4;
+  if (cutMargin(opponents, player.pos.x, player.pos.z, tx, tz) < 0) return false;
+  return opponents.every((o) => Math.hypot(o.pos.x - tx, o.pos.z - tz) > (o.isGK ? 5.5 : 2.4));
+}
+
 export function updateOutfieldAI(player, ctx, dt) {
   const { ball, players, owner, roles, actions } = ctx;
   const difficulty = tuningFor(player, ctx);
@@ -2068,6 +2080,13 @@ export function updateOutfieldAI(player, ctx, dt) {
   // CASE 1: THIS AI PLAYER HAS THE BALL (primarily Blue outfielders, or Red
   // briefly if control hasn't switched yet)
   // =========================================================================
+  const rhythm = ctx.rhythm && !opening ? ctx.rhythm : null;
+  const carryOn = (act) =>
+    movePlayerToward(player, player.pos.x + act.steer.x * 6, player.pos.z + act.steer.z * 6, dt, {
+      sprint: act.sprint && staminaOk(player, 0.2),
+      speedMult: aiSpeedMult * act.pace,
+      arrivalRadius: 0.25,
+    });
   if (player.hasBall) {
     player.aiDecisionTimer = Math.max(0, player.aiDecisionTimer - dt);
 
@@ -2111,7 +2130,7 @@ export function updateOutfieldAI(player, ctx, dt) {
         const chance = evaluateShotChance(player, oppGoalX, opponents);
         // Patience: fresh possession needs a clear-cut chance; settled possession takes a good one
         const settled = (ctx.possessionSec ?? 99) >= (difficulty.aiPatienceSec ?? 1.2);
-        const threshold = (difficulty.aiShotSelectivity ?? 0.36) + (settled ? 0 : 0.2);
+        const threshold = (difficulty.aiShotSelectivity ?? 0.36) + (settled ? 0 : 0.2) + (rhythm ? (rhythm.plan === 'settle' ? RHYTHM.SETTLE_SHOT : RHYTHM.BURST_SHOT) : 0);
         const pressured = nearestThreatDist < 2.6;
         const takeIt =
           chance >= threshold ||
@@ -2164,6 +2183,22 @@ export function updateOutfieldAI(player, ctx, dt) {
         }
       }
 
+      // 1C'. RYTM MECZU (rhythm.js): keeping the ball until there is a gap
+      if (rhythm?.plan === 'settle') {
+        const act = rhythmCarrier(player, teammates, opponents, rhythm, dt, true);
+        if (act.pass) actions.groundPass(player, act.pass, { accuracy: difficulty.aiPassAccuracy });
+        else carryOn(act);
+        return;
+      }
+      // ...and there it is: into the run behind their line
+      if (rhythm && actions.throughPass) {
+        const runner = teammates.find((m) => m !== player && m.sup?.job === 'behind' && m.sup.fast && !m.stunTimer);
+        if (runner && throughOn(player, runner, opponents, attackDir) && Math.random() < 0.6) {
+          actions.throughPass(player, runner, { accuracy: difficulty.aiPassAccuracy });
+          return;
+        }
+      }
+
       // 1C. PASS progressively upfield or away from pressure
       const building = opening && player.pos.x * attackDir < 8;
       // Read the approach, not the tackle button. Leave time to turn and wind up.
@@ -2174,6 +2209,8 @@ export function updateOutfieldAI(player, ctx, dt) {
       const underPressure = nearestThreatDist < 4.4 || rushed;
       const passTarget = building
         ? chooseBuildUpPass(player, teammates, opponents, underPressure)
+        : rhythm
+        ? burstPass(player, teammates, opponents)
         : findBestPassTarget(player, teammates, opponents, attackDir, 0, {
             allowGK: false,
             preferForward: true,
@@ -2200,6 +2237,11 @@ export function updateOutfieldAI(player, ctx, dt) {
           return;
         }
       }
+    }
+
+    if (rhythm?.plan === 'settle') {
+      carryOn(rhythmCarrier(player, teammates, opponents, rhythm, dt, false));
+      return;
     }
 
     // 1D. DRIBBLE smartly toward opponent goal while steering around the nearest defender!
@@ -2402,6 +2444,27 @@ export function updateOutfieldAI(player, ctx, dt) {
   // CASE 5: TACTICAL FORMATION / OVERLAPPING RUNS / MARKING
   // =========================================================================
   const tactical = computeTacticalTarget(player, ball, owner, teammates, opponents);
+  if (rhythm && owner && owner.team === player.team && owner !== player && !owner.isGK) {
+    // RYTM MECZU: he makes himself free (rhythm.js)
+    const sup = rhythmSupport(player, owner, players, rhythm, tactical, dt);
+    movePlayerToward(player, sup.x, sup.z, dt, {
+      sprint: sup.sprint && staminaOk(player, 0.25),
+      speedMult: aiSpeedMult,
+      arrivalRadius: 0.7,
+      facePoint: ball.pos,
+    });
+    return;
+  }
+  if (rhythm && !owner && player.sup?.team === player.team && ball.passTargetId && ball.lastTouchTeam === player.team) {
+    // our pass is on its way: he keeps going where he was going
+    movePlayerToward(player, player.sup.x, player.sup.z, dt, {
+      sprint: player.sup.fast && player.sup.job === 'behind' && staminaOk(player, 0.25),
+      speedMult: aiSpeedMult,
+      arrivalRadius: 0.7,
+      facePoint: ball.pos,
+    });
+    return;
+  }
   // During build-up the near defender offers width. The far one stays deeper
   // and tucks in, including while a pass is travelling, to cover a turnover.
   if (opening && player.role === 'DEF' && ball.pos.x * attackDir < 8 &&

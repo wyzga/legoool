@@ -983,6 +983,13 @@ async function bootstrap() {
     // POŚLIZG (game/slips.js): rain / snow trip players up in the matches this page runs itself; the online
     // server builds its own engine and never turns it on
     engine.slipsEnabled = true;
+    // The newer rules of play, in the matches this page runs itself (the online server never turns them on;
+    // Rozwałka, blind and AMP futbol ignore them in matchEngine.js). ?rytm=0 = the old computer (comparing)
+    const playQ = new URLSearchParams(window.location.search);
+    const setOfflinePlay = (on) => {
+      engine.touchDribble = on && isTouchDribble(); // PIŁKA ODKLEJONA OD NOGI (Ustawienia)
+      engine.rhythm = on && playQ.get('rytm') !== '0'; // RYTM MECZU (game/rhythm.js)
+    };
     const weatherAmbience = new WeatherAmbience({ audio });
     const WEATHER_TOASTS = {
       rain: t('Deszcz: mokra murawa, piłka szybciej się toczy, łatwo o poślizg'),
@@ -1198,7 +1205,7 @@ async function bootstrap() {
       setMayhem(Boolean(config.mayhem));
       setBlind(Boolean(config.blind), config);
       document.body.classList.toggle('is-amp', Boolean(config.amp));
-      engine.touchDribble = isTouchDribble(); // PIŁKA ODKLEJONA OD NOGI (Rozwałka, blind and AMP futbol never have it: matchEngine.js)
+      setOfflinePlay(true);
       engine.startMatch({
         redSquad: config.redSquad,
         blueSquad: config.blueSquad,
@@ -1314,7 +1321,7 @@ async function bootstrap() {
       setMayhem(Boolean(lastMatchConfig?.mayhem));
       setBlind(Boolean(lastMatchConfig?.blind), lastMatchConfig);
       document.body.classList.toggle('is-amp', Boolean(lastMatchConfig?.amp));
-      engine.touchDribble = isTouchDribble();
+      setOfflinePlay(true);
       if (typeof engine.rematch === 'function') {
         engine.rematch();
       } else {
@@ -1841,7 +1848,7 @@ async function bootstrap() {
       replay?.clearTapes?.();
       engine.setLocalVersus(null);
       document.body.classList.remove('local-versus');
-      engine.touchDribble = false; // (the drills are measured with the ball at his feet)
+      setOfflinePlay(false); // (the drills are measured on the plain game)
       engine.startMatch({ redSquad: squads.red, blueSquad: squads.blue, difficulty: 'normal', halfDurationSec: 900 });
       appMode = 'training';
       training.start(drill);
@@ -2226,7 +2233,7 @@ async function bootstrap() {
       resetComebackFx();
       engine.setLocalVersus(null);
       document.body.classList.remove('local-versus');
-      engine.touchDribble = false;
+      setOfflinePlay(false); // (the comebacks were balanced on the plain game)
       engine.startMatch(opts);
       appMode = 'comeback';
       comebackHud?.setPadInfo(engine?.getGamepadInfo?.());

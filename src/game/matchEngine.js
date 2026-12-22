@@ -88,6 +88,7 @@ import {
   FOUL_TUNING,
   slideCutFoul,
 } from './fouls.js';
+import { stepRhythm } from './rhythm.js'; // RYTM MECZU
 import { TOUCH, touchWinMult, touchPassiveMult, canNick } from './dribbleTouch.js'; // PIŁKA ODKLEJONA OD NOGI
 import { canShield, stepShield, stepHoldUp, shieldPassiveMult, shieldWinMult, shieldBodyMult, shoulderAdvantage } from './shielding.js';
 import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
@@ -236,6 +237,8 @@ export class MatchEngine {
     this.windDown = null; // half / full-time whistle: play over, motion winds down (whistleWindDown.js)
     this.slipsEnabled = false; // POŚLIZG on a wet / snowy pitch (slips.js): offline only, main.js turns it on
     this._slipGap = 0;
+    this.rhythm = false; // RYTM MECZU (rhythm.js): offline only, main.js turns it on
+    this._rhythm = null;
     this.touchDribble = false; // PIŁKA ODKLEJONA OD NOGI (dribbleTouch.js): offline only, main.js turns it on
 
     this.difficultyKey = 'normal';
@@ -4595,6 +4598,8 @@ export class MatchEngine {
     }
     // Adaptive AI: only in single-player vs AI (fair symmetric play in 2P PvP!)
     if (this.humanTeams.length <= 1) updateAdaptiveAi(this, dt);
+    // RYTM MECZU (rhythm.js): the plan of the side on the ball
+    const rhythm = this.rhythm && !this.mayhem && !this.blind && !this.amp ? stepRhythm(this, owner, dt) : null;
     updateKeeperLearn(this, dt); // the computer keeper's memory of the human's finishes (keeperLearn.js)
     const aiCtx = {
       ball: this.ball,
@@ -4604,6 +4609,7 @@ export class MatchEngine {
       humanTeams: this.humanTeams,
       openingTeam: this._aiOpeningLeft > 0 ? this.kickoffTeam : null,
       possessionSec: owner ? this._possSec || 0 : 0,
+      rhythm,
       difficulty: this.difficulty,
       mateDifficulty: this.mateDifficulty, // (the human side's AI mates, ai.js tuningFor)
       actions: this._aiActions,
