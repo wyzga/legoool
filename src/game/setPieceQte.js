@@ -161,7 +161,7 @@ function duelScore(p, attacking, grade) {
  * (the ordinary aerials.js headers).
  */
 export function startHeaderDuel(engine, { setPieceType = 'corner' } = {}) {
-  if (engine.blind) return false; // BLIND FUTBOL: no headers
+  if (engine.blind || engine.amp) return false; // BLIND FUTBOL, AMP FUTBOL: no headers
   const ball = engine.ball;
   const attTeam = ball.lastTouchTeam;
   if (attTeam !== 'red' && attTeam !== 'blue') return false;

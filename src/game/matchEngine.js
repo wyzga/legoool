@@ -137,6 +137,7 @@ import {
   consumeSeatActions,
   seatKickoff,
 } from './seats.js';
+import { AMP, FORMATIONS_AMP, KICKOFF_AMP_SEVENTH, beginAmp, stepAmp, ampOnBlock } from './ampRules.js';
 import { beginBlind, stepBlind, blindOnTackle, blindSnapshot, blindKeeperLeaves, blindKeeperTouch, blindRunStep } from './blindFootball.js';
 import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot, mayhemGravityScale, mayhemStick } from './mayhem.js';
 
@@ -311,6 +312,7 @@ export class MatchEngine {
     this.mayhem = null;
     this.mayhemOn = false;
     this.blind = null; // BLIND FUTBOL (blindFootball.js): the mode's state, else null
+    this.amp = null; // AMP FUTBOL (ampRules.js): the mode's state, else null
     this.blindOn = false;
 
     // Reusable AI action bridge
@@ -498,7 +500,7 @@ export class MatchEngine {
   }
 
   _createTeamPlayers(team, squadData) {
-    const formation = FORMATIONS_6V6[team];
+    const formation = this.ampOn ? FORMATIONS_AMP[team] : FORMATIONS_6V6[team];
     return formation.map((anchor, idx) => {
       const data = squadData[idx] || {
         idx: idx + 1,
@@ -571,11 +573,13 @@ export class MatchEngine {
     });
   }
 
-  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null, mayhem = false, retro = null, blind = false, firstLeg = null } = {}) {
+  startMatch({ redSquad, blueSquad, difficulty = 'normal', halfDurationSec = 120, goldenGoal = false, shootout = false, halftimeSubs = false, captains = null, mayhem = false, retro = null, blind = false, amp = false, firstLeg = null } = {}) {
     this.retro = retro;
+    this.ampOn = Boolean(amp) && !mayhem && !blind; // AMP FUTBOL (ampRules.js): seven a side
+    this.amp = null;
     this._lastAiKickoff = { red: null, blue: null };
-    this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, 6) : [];
-    this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, 6) : [];
+    this.redSquadData = Array.isArray(redSquad) ? redSquad.slice(0, this.ampOn ? 7 : 6) : [];
+    this.blueSquadData = Array.isArray(blueSquad) ? blueSquad.slice(0, this.ampOn ? 7 : 6) : [];
     // difficulty: a preset key ('easy' | 'normal' | 'hard') or a full tuning object (Twierdza Reymonta
     // blends the presets per opponent; its id names the nearest preset for the per-level lookups)
     if (difficulty && typeof difficulty === 'object') {
@@ -651,6 +655,7 @@ export class MatchEngine {
     this.blindOn = Boolean(blind) && !this.mayhemOn;
     this.blind = null;
     if (this.blindOn) beginBlind(this);
+    if (this.ampOn) beginAmp(this);
     // OPASKA KAPITANA (captain.js): the chosen slots { red, blue } (none: Uryga / the best-rated outfielder)
     this.captainChoice = captains && typeof captains === 'object' ? { red: captains.red ?? null, blue: captains.blue ?? null } : null;
     initCaptains(this, this.captainChoice);
@@ -679,6 +684,7 @@ export class MatchEngine {
       mayhem: this.mayhemOn,
       retro: this.retro,
       blind: this.blindOn,
+      amp: this.ampOn,
       firstLeg: this.firstLegOpt,
     });
   }
@@ -709,6 +715,8 @@ export class MatchEngine {
     this.setLocalVersus(null); // MECZ WE DWÓCH ends with the match: the menus are one player's again
     this.blind = null; // (BLIND FUTBOL ends with the match)
     this.blindOn = false;
+    this.amp = null;
+    this.ampOn = false;
     this._emitStateChange();
   }
 
@@ -1044,7 +1052,7 @@ export class MatchEngine {
     const top = tired
       ? PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE
       : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
-    const run = top * legendSpeed(target) * T.THROUGH_RUN_K;
+    const run = top * legendSpeed(target) * (target.paceMult || 1) * T.THROUGH_RUN_K;
     const going = clamp((ux * target.vel.x + uz * target.vel.z) / top, 0, 1); // already running along it
     // ...plus the time his sprint takes to build up from a jog (MOVE_TUNING.SPRINT_RATE), unless he is already going
     const jog = PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE;
@@ -1114,7 +1122,8 @@ export class MatchEngine {
 
     const layout = team === 'red' ? KICKOFF_POSITIONS_6V6.redKickoff : KICKOFF_POSITIONS_6V6.blueKickoff;
     for (const p of this.players) {
-      const spot = mirrorSpot(layout[p.team][p.slotIndex]); // 2nd half: ends changed
+      // (2nd half: ends changed; AMP FUTBOL's seventh man has a place of his own)
+      const spot = mirrorSpot(layout[p.team][p.slotIndex] || KICKOFF_AMP_SEVENTH[team === 'red' ? 'redKickoff' : 'blueKickoff'][p.team]);
       p.pos.x = spot.x;
       p.pos.y = 0;
       p.pos.z = spot.z;
@@ -1298,6 +1307,7 @@ export class MatchEngine {
 
   /** The uncapped launch speed of _passLaunchSpeed (how much a long pass is short of what it needs). */
   _passSpeedNeeded(dist, arrive) {
+    if (this.amp) arrive *= AMP.PASS; // AMP FUTBOL: a gentler game
     const vArr = arrive + dist * PASS_TUNING.ARRIVE_PER_UNIT;
     const v0 = vArr + GROUND_FRICTION * dist + (GROUND_COULOMB * dist) / Math.max(vArr, 6);
     return v0 * WEATHER_RULES.passSpeed;
@@ -1645,7 +1655,7 @@ export class MatchEngine {
     const top = tired
       ? PACE_TUNING.JOG_BASE + paceNorm * PACE_TUNING.JOG_PACE
       : PACE_TUNING.SPRINT_BASE + paceNorm * PACE_TUNING.SPRINT_PACE;
-    const run = top * (player.isGK ? PACE_TUNING.GK_SPEED_MULT : 1) * legendSpeed(player) * R.RUN_SPEED_K;
+    const run = top * (player.isGK ? PACE_TUNING.GK_SPEED_MULT : 1) * legendSpeed(player) * (player.paceMult || 1) * R.RUN_SPEED_K;
     const maxX = PITCH.HALF_LENGTH - 0.4;
     const maxZ = PITCH.HALF_WIDTH - 0.4;
     const hasGoal = Boolean(throughTarget);
@@ -2187,6 +2197,7 @@ export class MatchEngine {
     let hSpeed = (S.SPEED_MIN + (S.SPEED_MAX - S.SPEED_MIN) * p) * (0.93 + shoNorm * S.SHO_SPEED_SPREAD);
     if (chip) hSpeed = clamp(10 + distToGoal * 0.55, 13, 19);
     else if (perfect) hSpeed *= SW.SPEED_MULT;
+    if (this.amp) hSpeed *= AMP.SHOT;
     if (shooter.legend && !chip && !finesse) hSpeed *= LEGEND_TUNING.SHOT_SPEED_MULT; // (the hardest shot in the game)
 
     // Finesse curl for placed shots aimed at a side: launched outside the target, bends back in
@@ -2562,6 +2573,7 @@ export class MatchEngine {
     this._requestShake(FEEL_TUNING.SHAKE_BLOCK * 1.3);
     const pos = { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z };
     this._emitEvent({ type: 'kick', kind: 'block', block: true, team: hit.team, power: clamp(speed / 36, 0.45, 0.85), playerId: hit.id, pos });
+    if (this.amp) ampOnBlock(this, hit); // AMP FUTBOL: it may have found a crutch
     this._emitEvent({
       type: 'shot_block',
       team: hit.team,
@@ -2580,6 +2592,7 @@ export class MatchEngine {
     // Distinct mechanics & silhouettes: 'slide' (sweeping long-reach slide) vs 'poke' (rapid standing stab)
     let resolvedKind =
       kind || (Math.hypot(this.ball.pos.x - player.pos.x, this.ball.pos.z - player.pos.z) > 2.25 ? 'slide' : 'poke');
+    if (this.amp && resolvedKind === 'slide') resolvedKind = 'poke'; // AMP FUTBOL: no slide tackles
     // BLIND FUTBOL: no slide tackles (a standing poke), and none without "VOY!"
     if (this.blind) {
       if (resolvedKind === 'slide') resolvedKind = 'poke';
@@ -2594,7 +2607,7 @@ export class MatchEngine {
     const nz = len > 1e-4 ? dirZ / len : Math.cos(player.yaw);
 
     const baseLunge = PACE_TUNING.LUNGE_SPEED + clamp((player.stats.def - 60) / 35, 0, 1) * PACE_TUNING.LUNGE_SPEED_DEF;
-    const lungeSpeed = baseLunge * (isSlide ? TT.SLIDE_SPEED_MULT : TT.POKE_SPEED_MULT);
+    const lungeSpeed = baseLunge * (isSlide ? TT.SLIDE_SPEED_MULT : TT.POKE_SPEED_MULT) * (player.paceMult || 1);
     player.vel.x = nx * lungeSpeed;
     player.vel.z = nz * lungeSpeed;
     player.yaw = yawFromDir(nx, nz, player.yaw);
@@ -4147,6 +4160,7 @@ export class MatchEngine {
   /** Broadcast minute: 1..90 in normal time, 91..105, 106..120... in extra time (15 per period). */
   matchMinute() {
     const H = this.halfDurationSec;
+    if (this.amp) return clamp(Math.ceil((Math.max(1, this.clockSec) / (H * 2)) * AMP.MINUTES), 1, AMP.MINUTES);
     if (!this.inExtraTime || this.clockSec <= H * 2) {
       return clamp(Math.ceil((Math.max(1, this.clockSec) / (H * 2)) * 90), 1, 90);
     }
@@ -4611,6 +4625,7 @@ export class MatchEngine {
     resolvePlayerCollisions(this.players);
     this._keepRivalsOffKeeper(dt);
     if (this.blind) stepBlind(this, dt); // BLIND FUTBOL: VOY!, the guides, the keepers in their areas
+    if (this.amp) stepAmp(this, dt); // AMP FUTBOL: the keepers in their areas, a ball off a crutch
     if (this.slipsEnabled) stepSlips(this, dt); // POŚLIZG (slips.js): offline, rain / snow
     stepWinterBall(this, dt); // ZIMOWA MURAWA (winterPitch.js): the ball digs into the snow (off but in the winter match)
     if (this.mayhem) {
@@ -4815,6 +4830,7 @@ export class MatchEngine {
       controlledIds: { red: this.controlledIds.red, blue: this.controlledIds.blue },
       localVersus: this.localVersus, // MECZ WE DWÓCH: the camera keeps to the ball (no one player favoured)
       blind: this.blind ? blindSnapshot(this) : null, // BLIND FUTBOL
+      amp: Boolean(this.amp), // AMP FUTBOL
       mayhem: this.mayhem ? mayhemSnapshot(this) : null, // ROZWAŁKA: walls, meters, crates, scorched ground, SMOCZYCA
       passTargetIds: { red: this.passTargetIds.red, blue: this.passTargetIds.blue },
       switchHintIds: hintOn ? { red: hintFor('red'), blue: hintFor('blue') } : null,

@@ -1004,7 +1004,7 @@ function stepSetPieceBall(engine, sp, taker, dt) {
   ball.vel.x = 0;
   ball.vel.y = 0;
   ball.vel.z = 0;
-  if (sp.type === 'throw_in' && sp.takerSet && taker) {
+  if (sp.type === 'throw_in' && sp.takerSet && taker && !engine.amp) { // (AMP FUTBOL: a kick-in, on the line)
     // in the taker's hands, at chest height in front of him
     const fx = Math.sin(taker.yaw);
     const fz = Math.cos(taker.yaw);
@@ -1231,7 +1231,7 @@ function takeSetPiece(engine, sp, taker, kind, target, { human = false, aimPoint
   const crossIn = sp.type === 'corner' || sp.type === 'free_kick' || Boolean(sp.crossIn);
   const headerDuel = kind === 'lob' && crossIn;
   const afterLaunch = headerDuel ? () => startHeaderDuel(engine, { setPieceType: sp.type }) : null;
-  const dead = { setPiece: true, throwIn: sp.type === 'throw_in', afterLaunch };
+  const dead = { setPiece: true, throwIn: sp.type === 'throw_in' && !engine.amp, afterLaunch }; // (AMP FUTBOL: kicked in)
   if (kind === 'lob') {
     engine._executeLobPass(taker, target, {
       accuracy: acc,
@@ -3053,7 +3053,7 @@ export function updateSetPiece(engine, dt, actions) {
   if (!sp.takerSet && sp.stage === 'placed' && dist2(taker.pos, sp.takerSpot) < T.TAKER_RADIUS) {
     sp.takerSet = true;
     taker.hasBall = true;
-    if (sp.type === 'throw_in') taker.gkPose = 'hold'; // same cradle pose as a keeper's catch
+    if (sp.type === 'throw_in' && !engine.amp) taker.gkPose = 'hold'; // same cradle pose as a keeper's catch
   }
 
   stepSetPieceBall(engine, sp, taker, dt);

@@ -188,7 +188,7 @@ function canAct(engine, p, ball) {
  * be. Returns { action: 'goal' | 'clear' | 'flick', intent }.
  */
 function decide(engine, p, ball, kind) {
-  if (engine.blind && kind !== 'volley') return null; // BLIND FUTBOL: nobody ever heads the ball
+  if ((engine.blind || engine.amp) && kind !== 'volley') return null; // BLIND FUTBOL, AMP FUTBOL: nobody heads the ball
   const ownBall = ball.lastTouchTeam === p.team;
   const zone = inAttackZone(p);
   const human = engine.isControlledId(p.id);

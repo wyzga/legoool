@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120" width="100" height="120">
+  <path d="M6 6H94V66C94 90 74 106 50 116C26 106 6 90 6 66Z" fill="#0e7a3b" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M20 17H40V27H20Z" fill="#009246"/><path d="M40 17H60V27H40Z" fill="#ffffff"/><path d="M60 17H80V27H60Z" fill="#ce2b37"/>
+  <text x="50" y="49" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="19" text-anchor="middle" fill="#ffffff">CALCIO</text>
+  <circle cx="50" cy="76" r="19" fill="#ffffff"/>
+  <path d="M50 66L59.5 73L56 84H44L40.5 73Z" fill="#0e7a3b"/>
+  <path d="M50 66V57.5M59.5 73L67.5 70M56 84L61 91.5M44 84L39 91.5M40.5 73L32.5 70" stroke="#0e7a3b" stroke-width="3" fill="none"/>
+</svg>

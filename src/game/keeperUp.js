@@ -78,7 +78,7 @@ function lateWindow(engine) {
 /** Restart `sp` lets its side send the keeper up (late, one goal down, a corner / long free kick in attack). */
 export function keeperUpEligible(engine, sp) {
   if (!sp || !T.TYPES.includes(sp.type)) return false;
-  if (engine.blind) return false; // BLIND FUTBOL: the keeper stays in his area
+  if (engine.blind || engine.amp) return false; // BLIND FUTBOL, AMP FUTBOL: the keeper stays in his area
   if (sp.type === 'free_kick_quick') {
     // in the opposing half
     const gx = oppGoalX(sp.team);

@@ -667,6 +667,7 @@ const REFILL_FROM = {
  * (2 DEF + FWD + MID...), players move into vacated slots from the same flank.
  */
 export function reshapeTeam(engine, team) {
+  if (engine.amp) return; // AMP FUTBOL: seven a side, the shape stays (a man short)
   const outfield = engine.players.filter((p) => p.team === team && !p.isGK);
   const wanted = FILL_ORDER.slice(0, outfield.length);
   const movers = outfield.filter((p) => !wanted.includes(p.slot));

@@ -2561,7 +2561,7 @@ export class SuperShot {
   // ===========================================================================
   /** No LEGENDA and no Kuba: the matches of the old days (noLegends) and BLIND FUTBOL. */
   get _legendsOff() {
-    return this.noLegends || Boolean(this.engine?.blind);
+    return this.noLegends || Boolean(this.engine?.blind || this.engine?.amp);
   }
 
   /** Their goal that puts us three behind in the 2nd half arms him (once a match). */

@@ -1239,6 +1239,7 @@ export function buildKlocuchFigure(options = {}) {
     dims = {},
     gloves = false,
     longSleeves = false,
+    stump = null, // AMP FUTBOL: { leg: 'L'|'R' } ends that leg above the knee, { arm: 'L'|'R' } that arm, its end under the shirt
     castShadow = true,
     merge = true,
     skin = true,
@@ -1363,6 +1364,7 @@ export function buildKlocuchFigure(options = {}) {
       [bu0 - (side > 0 ? du : -du), v0, bu1 + (side > 0 ? du : -du), v1],
     ];
     const mats = [mLegsF, mLegsF, mLegsF, mLegsF, mLegsF, mLegsB];
+    const amputated = stump?.leg === (side > 0 ? 'L' : 'R');
     // hip joint: a shorts-coloured roller centred on the pivot, so the thigh never pokes out
     const joint = mesh(
       cachedGeo(`k_hipjoint|${D.thighW}|${D.thighD}|${DETAIL}`, () => {
@@ -1374,9 +1376,30 @@ export function buildKlocuchFigure(options = {}) {
       leg.name + '_Hip'
     );
     leg.add(joint);
-    const thigh = mesh(roundedBox(D.thighW, thighTop - thighBottom, D.thighD, 0.07, rects(vThighTop, vKnee, 0)), mats, leg.name + '_Thigh');
-    thigh.position.y = (thighTop + thighBottom) / 2 - D.hipY;
+    // the residual limb: a shorter shorts leg with the rounded end of the thigh under its hem
+    const hem = amputated ? D.kneeY + 0.15 : thighBottom;
+    const vHem = vThighTop + (vKnee - vThighTop) * ((thighTop - hem) / (thighTop - thighBottom));
+    const prints = rects(vThighTop, vHem, 0);
+    if (amputated) prints[3] = prints[4] = prints[2]; // the hem would cut the shorts number in half: plain cloth
+    const thigh = mesh(roundedBox(D.thighW, thighTop - hem, D.thighD, 0.07, prints), mats, leg.name + '_Thigh');
+    thigh.position.y = (thighTop + hem) / 2 - D.hipY;
     leg.add(thigh);
+    if (amputated) {
+      // (knee and ankle stay as empty nodes, so the pose code needs no special case)
+      const end = mesh(roundedBox(D.thighW - 0.07, 0.25, D.thighD - 0.07, 0.122), mSkin, leg.name + '_Stump');
+      end.position.y = hem - 0.07 - D.hipY;
+      leg.add(end);
+      const knee = new THREE.Group();
+      knee.name = leg.name + '_Knee';
+      knee.position.y = D.kneePivotY - D.hipY;
+      leg.add(knee);
+      const ankle = new THREE.Group();
+      ankle.name = leg.name + '_Ankle';
+      ankle.position.y = D.ankleY - D.kneePivotY;
+      knee.add(ankle);
+      hips.add(leg);
+      return { leg, knee, ankle };
+    }
     // knee: pivot in the thigh / shin overlap; the shin, the knee cap and the boot hang on it
     const knee = new THREE.Group();
     knee.name = leg.name + '_Knee';
@@ -1474,6 +1497,19 @@ export function buildKlocuchFigure(options = {}) {
     );
     pad.position.y = 0.02;
     inner.add(pad);
+    if (stump?.arm === (side > 0 ? 'L' : 'R')) {
+      // the residual limb stays under the shirt: no sleeve sticks out, only the shoulder pad is left, much smaller
+      // and drawn in against the torso; no elbow, no hand (both stay as empty nodes, so the pose code needs
+      // no special case)
+      pad.scale.set(0.55, 0.84, 0.84);
+      pad.position.set(-side * 0.125, -0.005, 0);
+      const hand = new THREE.Group();
+      hand.name = side > 0 ? 'Hand_L' : 'Hand_R';
+      hand.position.y = -D.padH / 2;
+      inner.add(hand);
+      torso.add(arm);
+      return { arm, hand, elbow: null };
+    }
     const sleeveH = longSleeves ? D.sleeveH + D.foreH - 0.02 : D.sleeveH;
     const sGeo = roundedBox(D.sleeveW, sleeveH, D.sleeveD, 0.065, [
       side > 0 ? [outer[0], 0.45, outer[2], 1.0] : cuff,

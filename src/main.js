@@ -87,13 +87,14 @@ import {
 } from './game/weatherRules.js';
 import { WeatherAmbience } from './game/weatherAudio.js';
 import { WeatherShift } from './game/weatherShift.js';
-import { setOpponentClub, clearOpponentClub, getTeamIdentity } from './game/teamIdentity.js';
+import { setOpponentClub, clearOpponentClub, getTeamIdentity, setGuestSides } from './game/teamIdentity.js';
 import { getSurname, getPlayerKey, getShirtNumber, TEAM_NAMES } from './ui/playerHelpers.js';
 import { HalftimeBoard } from './ui/halftimeBoard.js';
 import { GoalClips, clipSharesFile } from './game/goalClips.js';
 import { HighlightReel } from './game/highlightReel.js';
 import { TrainingMode } from './game/trainingMode.js';
 import { MayhemFx } from './scene/mayhemFx.js';
+import { pickAmpSquads } from './game/ampSquad.js';
 import { BlindFootballFx } from './scene/blindFootballFx.js';
 import { BlindAudio } from './game/blindAudio.js';
 import { BlindIntro } from './scene/blindIntro.js';
@@ -703,21 +704,26 @@ async function bootstrap() {
       // whose feedback: one player = red; two players = the team of the event (each has a pad)
       const mineTeam = (team) => (versus ? (team === 'blue' ? 'blue' : 'red') : 'red');
       const isMine = (team) => team === 'red' || (versus && team === 'blue');
-      if (!versus && !mayhemOn) {
+      const ampOn = Boolean(engine?.amp);
+      if (ampOn && eventObj?.type === 'amp_crutch') {
+        matchHud?.showToast(eventObj.penalty ? t('Zagranie kulą w polu karnym: rzut karny') : t('Zagranie kulą: rzut wolny'), 2600);
+      }
+      if (!versus && !mayhemOn && !ampOn) {
         superShot?.handleEvent(eventObj); // SUPER stars for ball wins
         hyperShot?.handleEvent(eventObj); // HIPER: new ball flights, woodwork during its cinematic
         rivalShot?.handleEvent(eventObj); // blue SUPER stars (ball wins), keeper stars (our saves)
         superTackle?.handleEvent(eventObj); // SUPER ODBIÓR: cyan shields for attacking play (skills, shots)
       }
-      rainbowCam?.handleEvent(eventObj); // a tęcza that wrong-foots the defender -> film camera slow motion
+      // (AMP FUTBOL: no close-ups with popped-off LEGO limbs, no scuffles, no flying bricks)
+      if (!ampOn) rainbowCam?.handleEvent(eventObj); // a tęcza that wrong-foots the defender -> film camera slow motion
       if (eventObj?.type === 'foul') rainbowCam?.cancel?.();
-      foulCam?.handleEvent(eventObj); // slow-mo close-up + popped-off LEGO limb on fouls
+      if (!ampOn) foulCam?.handleEvent(eventObj); // slow-mo close-up + popped-off LEGO limb on fouls
       // a penalty foul may go to the VAR (then no scuffle: the restart is held for the review)
       const varTook = varReview?.handleEvent(eventObj);
-      if (!varTook && !versus && !mayhemOn) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
+      if (!varTook && !versus && !mayhemOn && !ampOn) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       matchTracker?.handleEvent(eventObj); // shot map, pass runs, the player of the match's title
-      world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
+      if (!ampOn) world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       if (eventObj?.type === 'divot_hit') matchHud?.showToast(t('Rykoszet!'), 900); // KĘPKI MURAWY (game/divots.js)
       hapticsForEvent(eventObj, 'red'); // the phone buzzes (the pad rumbles in the switch below)
       if (type === 'pad_lost') {
@@ -1181,6 +1187,7 @@ async function bootstrap() {
       document.body.classList.toggle('local-versus', Boolean(config.versus));
       setMayhem(Boolean(config.mayhem));
       setBlind(Boolean(config.blind), config);
+      document.body.classList.toggle('is-amp', Boolean(config.amp));
       engine.startMatch({
         redSquad: config.redSquad,
         blueSquad: config.blueSquad,
@@ -1190,10 +1197,11 @@ async function bootstrap() {
         shootout: Boolean(config.shootout),
         firstLeg: config.firstLeg || null, // a second leg (Powroty: Saragossa 2000, Biancocelesti 2003): both legs decide
         retro: config.retro,
-        halftimeSubs: !config.mayhem && !config.retro && !config.blind, // ZMIANY W PRZERWIE: the line-up board before the 2nd half (1979: no bench)
+        halftimeSubs: !config.mayhem && !config.retro && !config.blind && !config.amp, // ZMIANY W PRZERWIE: the line-up board before the 2nd half (1979: no bench)
         captains: config.captains || null, // OPASKA KAPITANA: the draft's C (captain.js)
         mayhem: Boolean(config.mayhem), // ROZWAŁKA (game/mayhem.js)
         blind: Boolean(config.blind), // BLIND FUTBOL (game/blindFootball.js)
+        amp: Boolean(config.amp), // AMP FUTBOL (game/ampRules.js)
       });
       presenceEvent('ms', { k: matchKind(config), df: config.difficulty?.id, hd: config.halfDurationSec });
       highlightReel?.reset();
@@ -1232,7 +1240,7 @@ async function bootstrap() {
       if (lastMatchConfig.weatherPlan?.changes?.length) applyWeather(lastMatchConfig);
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       // (ROZWAŁKA starts without the film)
-      if (!intro || lastMatchConfig.mayhem || lastMatchConfig.retro || lastMatchConfig.blind) {
+      if (!intro || lastMatchConfig.mayhem || lastMatchConfig.retro || lastMatchConfig.blind || lastMatchConfig.amp) {
         beginRematch();
         return;
       }
@@ -1294,6 +1302,7 @@ async function bootstrap() {
       setPieceHud?.reset();
       setMayhem(Boolean(lastMatchConfig?.mayhem));
       setBlind(Boolean(lastMatchConfig?.blind), lastMatchConfig);
+      document.body.classList.toggle('is-amp', Boolean(lastMatchConfig?.amp));
       if (typeof engine.rematch === 'function') {
         engine.rematch();
       } else {
@@ -1379,6 +1388,44 @@ async function bootstrap() {
       const hint = () => appMode === 'match' && engine?.blind && matchHud?.showToast(t('Blind futbol: słuchaj grzechotki w piłce. B: tryb opaski'), 4200);
       if (blindIntro?.play({ redSquad: config.redSquad, blueSquad: config.blueSquad, onEnd: () => setTimeout(hint, 300) })) return;
       setTimeout(hint, 900);
+    };
+
+    // AMP FUTBOL (game/ampRules.js): the example match, straight from the menu: Wisła's seven against Calcio Amp
+    // Football (invented) on the R22 stadium, no draft and no film
+    const startAmp = () => {
+      const squads = pickAmpSquads();
+      const config = {
+        mode: 'friendly',
+        amp: true,
+        redSquad: squads.red,
+        blueSquad: squads.blue,
+        captains: null,
+        difficulty: 'normal',
+        halfDurationSec: 150,
+        goldenGoal: false,
+        shootout: false,
+        weatherChoice: 'clear',
+        daytime: 'day',
+        versus: null,
+      };
+      lastMatchConfig = config;
+      fortressRecorded = false;
+      endRetroMatch();
+      setGuestSides(); // "Wisła" against "Calcio"
+      getLiveMinifigs()?.purgeUnused?.();
+      releaseKitTextures([]);
+      matchHud.setMatchContext(null);
+      world.setVenue?.('stadium');
+      audio?.unlock?.();
+      applyWeather(config);
+      menuMusic?.stop();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      startScreen?.hide();
+      draftScreen?.hide();
+      fortressScreen?.hide();
+      onlineScreen?.hide();
+      beginMatch(config);
+      setTimeout(() => appMode === 'match' && engine?.amp && matchHud?.showToast(t('Amp futbol 7 na 7: wolniejsza gra, wrzut z autu nogą, bez wślizgów i spalonych'), 4200), 900);
     };
 
     // ROZWAŁKA's music follows the match: off during its intro film and after the final whistle (the whistle and
@@ -2325,8 +2372,8 @@ async function bootstrap() {
         leaveOnlineMatch({ toHub: true });
         return;
       }
-      if (retroMatch || comebackMatch) {
-        // (a comeback's whole match has no draft behind it: the start menu)
+      if (retroMatch || comebackMatch || lastMatchConfig?.amp) {
+        // (a comeback's whole match and AMP FUTBOL have no draft behind them: the start menu)
         leaveMatch();
         menuMusic?.start();
         showStartMenu({ animate: true });
@@ -2521,6 +2568,7 @@ async function bootstrap() {
       onTraining: () => startTraining(),
       onMayhem: () => openMayhemDraft(),
       onBlind: () => openBlindCard(),
+      onAmp: () => startAmp(),
       onComeback: () => openComebackPicker(),
       // STREFA: a phone that was in the Strefa this evening goes back there (net/venueDevice.js savedStrefa)
       onOnline: () => {
@@ -3699,7 +3747,11 @@ async function bootstrap() {
     const strefaBack = venueToken || inviteRoomCode || tourCode ? null : savedStrefa(); // the page closed during the evening: back in
     // BLIND FUTBOL: the mode's own link (?blind=1), straight to its card
     const blindLink = new URLSearchParams(window.location.search).get('blind') === '1';
-    if (blindLink) {
+    // AMP FUTBOL: ?amp=1 opens the offline menu on its tile (one click starts it: the sound needs that)
+    if (new URLSearchParams(window.location.search).get('amp') === '1') {
+      showStartMenu({ animate: false });
+      startScreen?.openOffline('amp');
+    } else if (blindLink) {
       showStartMenu({ animate: false });
       startScreen?.openOffline('blind'); // (its "Wstecz" lands on the tile)
       openBlindCard();
@@ -3940,7 +3992,7 @@ async function bootstrap() {
         // MECZ WE DWÓCH: super / hiper / the rival's shots, SUPER ODBIÓR, SMOCZYCA, the duels and the
         // scuffle are built for one player against the computer: off (the engine skips its hooks too)
         // (ROZWAŁKA: the same, its own powers run in the engine without films)
-        const solo = !engine.localVersus && !engine.mayhem;
+        const solo = !engine.localVersus && !engine.mayhem && !engine.amp; // (AMP FUTBOL: the plain game)
         const ssScale = superShot && solo ? superShot.preUpdate(dt) : 1;
         const hsScale = hyperShot && solo ? hyperShot.preUpdate(dt) : 1;
         const rsScale = rivalShot && solo ? rivalShot.preUpdate(dt) : 1;

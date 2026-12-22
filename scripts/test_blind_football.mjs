@@ -193,7 +193,7 @@ function freshEngine(events = [], blind = true) {
   ok(events.some((e) => e.type === 'blind_keeper_out' && e.team === 'red'), 'the keeper takes it outside his area: a foul');
   ok(engine.setPiece?.type === 'penalty' && engine.setPiece.team === 'blue' && Math.abs(Math.abs(engine.setPiece.pos.x) - BLIND_PITCH.SPOT_X) < 0.01, 'a 6 m penalty for the other side');
   const aer = readFileSync(new URL('../src/game/aerials.js', import.meta.url), 'utf8');
-  ok(aer.includes("if (engine.blind && kind !== 'volley') return null;"), 'no headers (aerials.js)');
+  ok(aer.includes("if ((engine.blind || engine.amp) && kind !== 'volley') return null;"), 'no headers (aerials.js)');
 }
 
 // ---- a pass back to the human's keeper is never a penalty: he takes it once it is inside his area
@@ -410,7 +410,7 @@ function freshEngine(events = [], blind = true) {
   ok(main.includes(`get('blind') === '1'`) && main.includes('showBlindStart(openBlindDraft, ') && main.includes("config?.mode === 'blind'"), 'main.js: the start card, then the squad pick, then the match (the ?blind=1 link too)');
   ok(main.includes(`world.setVenue?.('stadium'); // the new R22`), 'the R22 stadium');
   const shot = readFileSync(new URL('../src/game/superShot.js', import.meta.url), 'utf8');
-  ok(shot.includes('return this.noLegends || Boolean(this.engine?.blind);') && (shot.match(/_legendsOff/g) || []).length === 4, 'no Kmiecik and no Kuba in BLIND FUTBOL');
+  ok(shot.includes('return this.noLegends || Boolean(this.engine?.blind || this.engine?.amp);') && (shot.match(/_legendsOff/g) || []).length === 4, 'no Kmiecik and no Kuba in BLIND FUTBOL');
   ok(main.includes('blind: Boolean(config.blind)') && main.includes('setBlind(false);'), 'the engine gets it; leaving the match ends it');
   const menu = readFileSync(new URL('../src/ui/startScreen.js', import.meta.url), 'utf8');
   ok(/id: 'blind',\s+level: 'offline'/.test(menu) && main.includes('onBlind: () => openBlindCard()'), 'in the menu, among the offline modes');

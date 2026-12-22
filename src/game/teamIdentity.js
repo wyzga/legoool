@@ -107,6 +107,38 @@ export function getTeamIdentity(team) {
   return TEAM_IDENTITY[team === 'blue' ? 'blue' : 'red'];
 }
 
+// AMP FUTBOL: Wisła's seven (red) against Calcio Amp Football (blue, in green: game/ampSquad.js). Its own
+// name and crest, but not a club match: the stands and the announcer stay as in a friendly.
+const CALCIO_CREST_URL = `${import.meta.env?.BASE_URL || '/'}assets/brand/calcio-crest.svg`;
+
+export function setGuestSides() {
+  assign('red', { ...fresh('red'), full: 'Wisła', short: 'Wisła', code: 'WIS', board: 'WISŁA', boardLong: 'WISŁA KRAKÓW', title: 'Wisła Kraków' });
+  assign('blue', {
+    ...fresh('blue'),
+    full: 'Calcio Amp Football',
+    short: 'Calcio',
+    code: 'CAL',
+    board: 'CALCIO',
+    boardLong: 'CALCIO AMP FOOTBALL',
+    title: 'Calcio Amp Football',
+    ui: '#0e7a3b',
+    uiHover: '#139148',
+    uiInk: '#b4f5cc',
+    boardColor: '#0e7a3b',
+    led: { bg: '#0e7a3b', fg: '#ffffff', band: '#ce2b37' },
+    flash: 0x2fd471,
+    crestUrl: CALCIO_CREST_URL,
+    guest: true,
+  });
+  applyCssVars();
+  emit();
+}
+
+/** Red is "Wisła" (a club match, or AMP against Calcio), not "Czerwoni". */
+export function isWislaSide() {
+  return isClubMatch() || Boolean(TEAM_IDENTITY.blue.guest);
+}
+
 /** True while blue is a fictional club (Twierdza Reymonta). */
 export function isClubMatch() {
   return Boolean(TEAM_IDENTITY.blue.club);
@@ -158,7 +190,7 @@ export function setOpponentClub(club) {
 }
 
 export function clearOpponentClub() {
-  const was = isClubMatch();
+  const was = isWislaSide();
   assign('red', fresh('red'));
   assign('blue', fresh('blue'));
   applyCssVars();
@@ -171,11 +203,11 @@ function applyCssVars() {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const b = TEAM_IDENTITY.blue;
-  if (b.club) {
+  if (b.club || b.guest) {
     root.style.setProperty('--blue', b.ui);
     root.style.setProperty('--blue-hover', b.uiHover);
     root.style.setProperty('--blue-ink', b.uiInk);
-    root.classList.add('is-club-match');
+    root.classList.toggle('is-club-match', Boolean(b.club));
   } else {
     root.style.removeProperty('--blue');
     root.style.removeProperty('--blue-hover');

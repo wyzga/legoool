@@ -113,6 +113,7 @@ export default {
 
   // matchHud.js
   'Wygrywa Wisła': 'Wisła win',
+  'Wygrywa Calcio': 'Calcio win',
   'Wygrywają {team}': '{team} win',
   'Transmisja': 'Broadcast',
   'Akcja': 'Action',

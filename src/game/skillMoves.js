@@ -201,7 +201,7 @@ function nearestOpponent(engine, player) {
 /** Start a move if allowed. dir = world XZ direction (stick / flick) or null. Returns the kind or null. */
 export function startSkillMove(engine, player, dir, sprint = false) {
   const T = SKILL_MOVE_TUNING;
-  if (!player || player.isGK || !player.hasBall || player.skillMove) return null;
+  if (!player || player.isGK || !player.hasBall || player.skillMove || engine.amp) return null; // (AMP FUTBOL: no two-legged tricks)
   if (player.stunTimer > 0 || player.tackleTimer > 0 || player.kickTimer > 0) return null;
   if (player.stamina < T.MIN_STAMINA) return null;
   const cd = cooldowns(player);

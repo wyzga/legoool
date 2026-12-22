@@ -580,6 +580,26 @@ function drawShortsBase(ctx, kit, W) {
   ctx.fillRect(845, 704, 695, 12);
 }
 
+function drawKnees(ctx, skin, W) {
+  ctx.fillStyle = skin.base;
+  ctx.fillRect(0, 735, W, 210);
+  ctx.save();
+  ctx.globalAlpha = 0.52;
+  ctx.fillStyle = skin.shade;
+  ctx.fillRect(0, 735, W, 24);
+  ctx.globalAlpha = 0.68;
+  ctx.strokeStyle = skin.line;
+  ctx.lineWidth = 7.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(305, 848);
+  ctx.quadraticCurveTo(385, 872, 465, 848);
+  ctx.moveTo(1085, 848);
+  ctx.quadraticCurveTo(1165, 872, 1245, 848);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawLegsFront(ctx, kit, player, skin, crest) {
   const W = 1540;
   drawShortsBase(ctx, kit, W);
@@ -600,24 +620,7 @@ function drawLegsFront(ctx, kit, player, skin, crest) {
   if (num && !kit.retro) fitText(ctx, num, 385, 408, 196, 300, { font: FONT_NUM, fill: ink, sx: num.length > 1 ? 0.8 : 0.92, sy: 1.05 });
   if (crest && !kit.retro) drawCrest(ctx, crest, 385, 580, 170);
   if (!kit.retro) makerMark(ctx, 1165, 560, 170, ink);
-  // knees
-  ctx.fillStyle = skin.base;
-  ctx.fillRect(0, 735, W, 210);
-  ctx.save();
-  ctx.globalAlpha = 0.52;
-  ctx.fillStyle = skin.shade;
-  ctx.fillRect(0, 735, W, 24);
-  ctx.globalAlpha = 0.68;
-  ctx.strokeStyle = skin.line;
-  ctx.lineWidth = 7.5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(305, 848);
-  ctx.quadraticCurveTo(385, 872, 465, 848);
-  ctx.moveTo(1085, 848);
-  ctx.quadraticCurveTo(1165, 872, 1245, 848);
-  ctx.stroke();
-  ctx.restore();
+  drawKnees(ctx, skin, W);
   drawSocksAndBoots(ctx, kit, W, true);
 }
 
@@ -906,4 +909,128 @@ export function drawLiga1Preview(kind, skinKey = 'light_nougat') {
   if (kind === 'tf') drawLiga1Front(ctx, skin, marks);
   else drawLiga1Sleeve(ctx, kind === 'sr' ? 'right' : 'left', marks);
   return cv;
+}
+
+// ---------------------------------------------------------------------------------------------
+// AMP FUTBOL (scene/ampFutbol.js): Wisła Amp Futbol's Kappa kits, all red or all blue. On the chest
+// Socios Wisła with LukTrans under it, on the shorts the city of Kraków's logo, all in white. The
+// logos are white-on-clear PNGs in public/assets/tex/amp; Kappa's is liga1's.
+// ---------------------------------------------------------------------------------------------
+export const AMP_COLORS = Object.freeze({ red: '#A60615', blue: '#163C96' });
+
+const ampKit = (color, shorts = null) => ({
+  id: `amp-${color}${shorts ? `-${shorts}` : ''}`, jersey: color, pattern: 'solid', sleeve: color, trim: shade(color, -0.25), ink: '#FFFFFF', collar: 'crew',
+  shorts: shorts || color, shortsInk: shorts ? color : '#FFFFFF', socks: color, sockStripe: shade(color, -0.22), boot: '#F4F5F7', bootAccent: color,
+});
+
+const ampMarks = { promise: null, ready: null };
+function loadAmpMarks() {
+  if (ampMarks.promise) return ampMarks.promise;
+  const base = import.meta.env?.BASE_URL ?? '/';
+  const load = (path) =>
+    new Promise((resolve) => {
+      if (typeof Image === 'undefined') return resolve(null);
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = `${base}assets/tex/${path}.png`;
+    });
+  ampMarks.promise = Promise.all(['liga1/kappa', 'amp/socios', 'amp/luktrans', 'amp/krakow'].map(load)).then(([kappa, socios, luktrans, krakow]) => {
+    ampMarks.ready = { kappa, socios, luktrans, krakow };
+    return ampMarks.ready;
+  });
+  return ampMarks.promise;
+}
+
+function drawAmpFront(ctx, kit, skin, marks, wordmark = null) {
+  ctx.fillStyle = kit.jersey;
+  ctx.fillRect(0, 0, 1540, 1280);
+  // crew neck
+  for (const [x0, x1, y, fill] of [
+    [560, 980, 212, kit.trim],
+    [612, 928, 160, skin.base],
+  ]) {
+    ctx.beginPath();
+    ctx.moveTo(x0, 0);
+    ctx.quadraticCurveTo(770, y, x1, 0);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (wordmark) {
+    // Calcio's shirt: the Italian tricolour on the chest and the club's name across it
+    ['#009246', '#FFFFFF', '#CE2B37'].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(985 + i * 66, 300, 66, 120);
+    });
+    fitText(ctx, wordmark, 770, 720, 300, 1100, { font: FONT_NUM, fill: kit.ink, sx: 0.9 });
+  }
+  if (!marks) return; // (no sponsors on the rivals' shirt)
+  // Kappa (figure's right chest = image left) and the white star
+  drawMark(ctx, marks?.kappa, 455, 345, 240);
+  star(ctx, 1085, 348, 108, kit.ink);
+  drawMark(ctx, marks?.socios, 770, 605, 1180);
+  drawMark(ctx, marks?.luktrans, 770, 935, 700);
+}
+
+function drawAmpSleeve(ctx, kit, side, marks) {
+  ctx.fillStyle = kit.sleeve;
+  ctx.fillRect(0, 0, 1320, 1260);
+  drawMark(ctx, marks?.kappa, side === 'left' ? 590 : 730, 250, 250);
+  ctx.fillStyle = kit.trim;
+  ctx.fillRect(0, 1150, 1320, 110);
+}
+
+/** `logoLeg`: the figure's own leg that carries the Kraków logo (the one it still has). */
+function drawAmpLegs(ctx, kit, skin, num, logoLeg, marks) {
+  const W = 1540;
+  const logoX = logoLeg === 'L' ? 1165 : 385; // image left = the figure's right leg
+  const numX = W + 10 - logoX;
+  drawShortsBase(ctx, kit, W);
+  if (num) fitText(ctx, String(num), numX, 418, 210, 300, { font: FONT_NUM, fill: kit.shortsInk, sx: 0.9 });
+  drawMark(ctx, marks?.kappa, numX, 600, 180);
+  drawMark(ctx, marks?.krakow, logoX, 500, 600);
+  drawKnees(ctx, skin, W);
+  drawSocksAndBoots(ctx, kit, W, true);
+}
+
+function buildAmp(key, kit, srcW, srcH, draw, { maxAnisotropy = 8, wrapRepeat = false } = {}) {
+  const entry = cache.get(key);
+  if (entry) return entry.tex;
+  const { cv, ctx } = makeCanvas(srcW, srcH);
+  const ready = ampMarks.ready;
+  draw(ctx, ready);
+  const tex = makeTexture(cv, maxAnisotropy, wrapRepeat);
+  cache.set(key, { tex, kitId: kit.id });
+  if (!ready) {
+    loadAmpMarks().then((marks) => {
+      draw(ctx, marks);
+      tex.needsUpdate = true;
+    });
+  }
+  return tex;
+}
+
+/**
+ * The six prints of an AMP FUTBOL kit (shared, cached).
+ * @param {string} color 'red' | 'blue' (AMP_COLORS) or any hex
+ * @param {object} player  { num, surname, skin }
+ * `plain`: a rival's shirt (no sponsors, star or Kraków); `shorts`: their own colour; `wordmark`: a name on the chest.
+ */
+export function getAmpKitTextures(color, player = {}, { logoLeg = 'L', maxAnisotropy = 8, plain = false, shorts = null, wordmark = null } = {}) {
+  const kit = ampKit(AMP_COLORS[color] || color, shorts);
+  const skinKey = SKIN_PALETTE[player.skin] ? player.skin : 'light_nougat';
+  const skin = SKIN_PALETTE[skinKey];
+  const num = player.num || '';
+  const o = { maxAnisotropy };
+  const pl = plain ? `|plain|${wordmark || ''}` : ''; // no sponsors' marks, no star, no Kraków: a rival's shirt
+  const mark = (m) => (plain ? null : m);
+  return {
+    torsoFront: buildAmp(`${kit.id}|tf|${skinKey}${pl}`, kit, 1540, 1280, (ctx, m) => drawAmpFront(ctx, kit, skin, mark(m), wordmark), o),
+    torsoBack: build(`${kit.id}|tb|${num}|${player.surname}`, kit, 1540, 1280, (ctx) => drawTorsoBack(ctx, kit, player), o),
+    legsFront: buildAmp(`${kit.id}|lf|${num}|${logoLeg}|${skinKey}${pl}`, kit, 1540, 1790, (ctx, m) => drawAmpLegs(ctx, kit, skin, num, logoLeg, mark(m)), o),
+    legsBack: build(`${kit.id}|lb|${skinKey}`, kit, 1540, 1580, (ctx) => drawLegsBack(ctx, kit, skin), o),
+    sleeveL: buildAmp(`${kit.id}|sl${pl}`, kit, 1320, 1260, (ctx, m) => drawAmpSleeve(ctx, kit, 'left', mark(m)), { ...o, wrapRepeat: true }),
+    sleeveR: buildAmp(`${kit.id}|sr${pl}`, kit, 1320, 1260, (ctx, m) => drawAmpSleeve(ctx, kit, 'right', mark(m)), { ...o, wrapRepeat: true }),
+  };
 }

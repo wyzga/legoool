@@ -9,6 +9,7 @@ import {
   klocuchDims,
   klocuchRig,
 } from './klocuchFigure.js';
+import { createAmpVisual } from './ampVisual.js';
 import { getKitTextures, getWislaLiga1Prints } from '../fortress/kitTextures.js';
 import { attachKitDirt } from './kitDirtFx.js';
 import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
@@ -5876,6 +5877,23 @@ export class PlayerMeshFactory {
   }
 
   createPlayerVisual({ id, team, slot, isGK, playerData }) {
+    // AMP FUTBOL (game/ampRules.js): the one-legged figure on crutches, the one-armed keeper
+    if (playerData?.amp) {
+      return createAmpVisual(LegoPlayerVisual, {
+        id,
+        team,
+        slot,
+        isGK,
+        playerData,
+        face: this._createFaceController(playerData, id),
+        modelFacingYawOffset: this.modelFacingYawOffset,
+        limbSwingSign: this.limbSwingSign,
+        shadowTex: this.shadowTex,
+        maxAnisotropy: this.maxAnisotropy,
+        height: TARGET_MINIFIG_HEIGHT,
+        gui: isGuiFigure(id),
+      });
+    }
     const isGkKit = Boolean(isGK || slot === 0 || playerData?.pos === 'Bramkarze');
     // Twierdza Reymonta clubs: kit prints drawn at runtime for any colours (src/fortress/kitTextures.js)
     if (playerData?.kit) return this._createProceduralKitVisual({ id, team, slot, isGK, isGkKit, playerData });

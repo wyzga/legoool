@@ -128,7 +128,7 @@ export class VarCore {
     }
     if (evt.type !== 'foul' || evt.restart !== 'penalty' || this.phase !== 'idle' || this.disabled) return false;
     const e = this.engine;
-    if ((e.shootout && !e.shootout.done) || e.blind) return false; // (no VAR in BLIND FUTBOL)
+    if ((e.shootout && !e.shootout.done) || e.blind || e.amp) return false; // (no VAR in BLIND FUTBOL, AMP FUTBOL)
     const forced = this.forced;
     if (!forced && Math.random() >= this.chance) return false;
     const fouler = e.players.find((p) => p.id === evt.playerId);

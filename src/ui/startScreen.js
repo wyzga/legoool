@@ -150,6 +150,15 @@ const MENU_ITEMS = [
     disabled: false,
   },
   {
+    id: 'amp',
+    level: 'offline',
+    label: t('AMP FUTBOL'),
+    kicker: t('Sekcja amp futbolu'),
+    sub: t('7 na 7 · zawodnicy z pola na kulach, bramkarze z jedną ręką · wrzut z autu nogą, bez wślizgów i spalonych'),
+    icon: 'ball',
+    disabled: false,
+  },
+  {
     id: 'training',
     level: 'offline',
     label: t('TRENING'),
@@ -227,6 +236,12 @@ const TILE_ICONS = {
     'rattle',
     `<circle cx="17" cy="24" r="15" ${W}/><path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" d="M36 16a12 12 0 0 1 0 16M41 9a22 22 0 0 1 0 30"/>`,
     `<path ${K} d="M17 17.5L23.2 22L20.8 29.3L13.2 29.3L10.8 22Z"/><path ${KS} d="M17 17.5V11M23.2 22L29.6 20M20.8 29.3L24.6 34.8M13.2 29.3L9.4 34.8M10.8 22L4.4 20"/>`
+  ),
+  // AMP FUTBOL: the section's mark, the Wisła star with a leg cut off (public/assets/brand/amp-star.svg)
+  amp: tileSvg(
+    'ampstar',
+    `<path ${W} d="M24 2.5L29.05 18.05H45.4L10.77 43.2L15.83 27.65L2.6 18.05H18.95Z"/><path ${W} d="M33.55 31.9L37.23 43.2L27.6 36.2L31.3 35.5Z"/>`,
+    ''
   ),
   // USTAWIENIA: a cog
   settings: tileSvg(
@@ -362,6 +377,7 @@ export class StartScreen {
       onMayhem = null,
       onComeback = null,
       onBlind = null,
+      onAmp = null,
       onOnline,
       onAchievements = null,
       onToggleMute,
@@ -379,6 +395,7 @@ export class StartScreen {
     this.onMayhem = onMayhem;
     this.onComeback = onComeback;
     this.onBlind = onBlind;
+    this.onAmp = onAmp;
     this.comebackDone = 0; // POWROTY NA REYMONTA: scenarios won (setComebackMeta)
     this.comebackTotal = 2;
     this.onOnline = onOnline;
@@ -970,6 +987,8 @@ export class StartScreen {
       this.openSettings();
     } else if (id === 'blind') {
       this.onBlind?.();
+    } else if (id === 'amp') {
+      this.onAmp?.();
     } else if (id === 'friendly') {
       this.onFriendly?.();
     } else if (id === 'fortress') {
@@ -1333,9 +1352,11 @@ export class StartScreen {
     if (!item) return '';
     let extra = '';
     if (item.id === 'offline') {
-      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">${t('6 trybów')}</span><span class="sm-focus-note">${t('Mecz, wyzwania, zabawa i trening')}</span></div>`;
+      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">${t('7 trybów')}</span><span class="sm-focus-note">${t('Mecz, wyzwania, zabawa i trening')}</span></div>`;
     } else if (item.id === 'blind') {
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip">5 × 5</span><span class="sm-focus-note">${t('Najlepiej w słuchawkach')}</span></div>`;
+    } else if (item.id === 'amp') {
+      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip">7 × 7</span><span class="sm-focus-note">${t('Mecz przykładowy: Wisła z Calcio Amp Football')}</span></div>`;
     } else if (item.id === 'settings') {
       extra = `<div class="sm-focus-vs"><span class="sm-focus-chip">${t('Dźwięk')}</span><span class="sm-focus-chip">${t('Język')}</span><span class="sm-focus-chip">${t('Grafika')}</span></div>`;
     } else if (item.id === 'friendly') {

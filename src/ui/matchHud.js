@@ -24,7 +24,7 @@ import './retroHud.css';
 
 /** A count shown in HUD markup: only a real number gets in (online state is data from the network). */
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0);
-import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
+import { TEAM_IDENTITY, isWislaSide } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { TACTIC_META } from '../game/tactics.js';
 import { SHOT_TUNING, BLIND_PITCH } from '../game/constants.js';
@@ -40,9 +40,16 @@ function teamCrestImg(team) {
   return url ? `<img class="crest" src="${url}" alt="" width="100" height="120" decoding="async" />` : WISLA_CREST_IMG;
 }
 
+/** A modal's buttons the pad can reach (AMP FUTBOL hides the draft one, styles.css body.is-amp). */
+function shownButtons(modal) {
+  const amp = document.body.classList.contains('is-amp');
+  return Array.from(modal.querySelectorAll('.modal-btn')).filter((b) => !(amp && b.dataset.action === 'to-draft'));
+}
+
 /** "Wygrywają Czerwoni" / "Wygrywa Wisła" / "Wygrywają Żubry". */
 function winnerHeadline(team) {
-  if (isClubMatch() && team === 'red') return t('Wygrywa Wisła');
+  if (isWislaSide() && team === 'red') return t('Wygrywa Wisła');
+  if (TEAM_IDENTITY.blue.guest && team === 'blue') return t('Wygrywa Calcio');
   return t('Wygrywają {team}', { team: TEAM_NAMES[team].short || TEAM_NAMES[team].full });
 }
 import { mountLiveMinifig } from './liveMinifig.js';
@@ -683,10 +690,10 @@ export class MatchHud {
     const pauseModal = this._els['pause-modal'];
     const fulltimeModal = this._els['fulltime-modal'];
     if (fulltimeModal && !fulltimeModal.classList.contains('hidden')) {
-      return { kind: 'fulltime', btns: Array.from(fulltimeModal.querySelectorAll('.modal-btn')) };
+      return { kind: 'fulltime', btns: shownButtons(fulltimeModal) };
     }
     if (pauseModal && !pauseModal.classList.contains('hidden')) {
-      return { kind: 'pause', btns: Array.from(pauseModal.querySelectorAll('.modal-btn')) };
+      return { kind: 'pause', btns: shownButtons(pauseModal) };
     }
     return { kind: null, btns: [] };
   }
@@ -1675,13 +1682,13 @@ export class MatchHud {
     // Goal pockets: red defends world −X, blue +X — swapped after the change of ends at half time
     const goalH = (7.6 / 38) * ph;
     const redGoalOnLeft = toX(-30 * (state.attackDir?.red ?? 1)) < midX;
-    const blueGoal = isClubMatch() ? TEAM_IDENTITY.blue.ui : '#2F6FE4';
+    const blueGoal = isWislaSide() ? TEAM_IDENTITY.blue.ui : '#2F6FE4';
     ctx.fillStyle = redGoalOnLeft ? '#C8102E' : blueGoal;
     ctx.fillRect(padX - 4, midY - goalH / 2, 4, goalH);
     ctx.fillStyle = redGoalOnLeft ? blueGoal : '#C8102E';
     ctx.fillRect(padX + pw, midY - goalH / 2, 4, goalH);
 
-    const blueDot = isClubMatch() ? TEAM_IDENTITY.blue.uiInk : '#3D7BFF';
+    const blueDot = isWislaSide() ? TEAM_IDENTITY.blue.uiInk : '#3D7BFF';
     const players = Array.isArray(state.players) ? state.players : [];
     for (const p of players) {
       if (!p.pos || p.sentOff || p.hidden) continue; // sent off (fouls.js): walking off / gone

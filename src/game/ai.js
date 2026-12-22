@@ -8,6 +8,7 @@
 //   and accurate shooting inside range scaled by difficulty!
 
 import { KEEPER_LEARN_TUNING } from './keeperLearn.js';
+import { AMP, FORMATIONS_AMP } from './ampRules.js';
 import { PITCH, BALL_RADIUS, FORMATIONS_6V6, MATCH_TIMINGS, GK_TUNING, SHOT_TUNING, SHOT_STYLE_TUNING, PACE_TUNING, MOVE_TUNING, PRESS_TUNING, TACKLE_TUNING, ONE_TWO_TUNING, MOMENTUM_TUNING, PASS_AIM_TUNING, PASS_TUNING } from './constants.js';
 import { LEGEND_TUNING } from './traits.js';
 import { CAPTAIN_TUNING } from './captain.js';
@@ -297,7 +298,8 @@ export function movePlayerToward(
   // (mayhemSpeed: ROZWAŁKA's turbo crate / scorched ground, mayhem.js)
   const counterBoost =
     (player.superCounterBoost > 0 ? 1.22 : 1.0) * (player.dopingBoost ? MOMENTUM_TUNING.SPEED_MULT : 1.0) * (player.mayhemSpeed || 1) *
-    (player.legend ? LEGEND_TUNING.SPEED_MULT : 1); // (LEGENDA, traits.js: faster than anyone)
+    (player.legend ? LEGEND_TUNING.SPEED_MULT : 1) * // (LEGENDA, traits.js: faster than anyone)
+    (player.paceMult || 1); // (AMP FUTBOL: on crutches, ampRules.js)
   const jogSpeed = (P.JOG_BASE + paceNorm * P.JOG_PACE) * speedMult * gkMult * counterBoost;
   const sprintSpeed = (P.SPRINT_BASE + paceNorm * P.SPRINT_PACE) * speedMult * gkMult * counterBoost;
   // Running with the ball is slower than without it (more so flat-out) so defenders can recover
@@ -345,7 +347,7 @@ export function movePlayerToward(
     isSprintingNow = canSprint && slowDown > 0.72;
   }
 
-  const accel = (isControlled ? P.ACCEL_CONTROLLED : P.ACCEL_AI) * gkMult * WEATHER_RULES.accel; // snow: slower to get going
+  const accel = (isControlled ? P.ACCEL_CONTROLLED : P.ACCEL_AI) * gkMult * WEATHER_RULES.accel * (player.paceMult ? AMP.ACCEL : 1); // snow: slower to get going
   const desSp = Math.hypot(desiredVx, desiredVz);
   const plain = smoothArrive || player.isGK; // keepers keep their old footwork (set position, rush, smother)
   if (plain) {
@@ -1517,7 +1519,7 @@ function startFeetSave(gk, kind, dz, fwdX, y, actions) {
  */
 export function computeTacticalTarget(player, ball, owner, teammates, opponents) {
   const attackDir = teamAttackDir(player.team);
-  const formation = FORMATIONS_6V6[player.team];
+  const formation = player.paceMult ? FORMATIONS_AMP[player.team] : FORMATIONS_6V6[player.team]; // (AMP FUTBOL: seven)
   const home = mirrorSpot(formation[player.slotIndex] || formation[3]); // 1st-half anchor, turned for the 2nd
 
   const teamHasBall = owner && owner.team === player.team;
