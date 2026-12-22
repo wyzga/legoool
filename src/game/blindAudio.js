@@ -18,8 +18,8 @@ export const BLIND_AUDIO = Object.freeze({
   RATTLE_FULL_SPEED: 11,
   RATTLE_VOL: 0.42,
   CROWD_LIVE: 0.4, // the stands' level while the ball is in play (under the calls and the rattle)
-  VOY_VOL: 0.5,
-  GUIDE_VOL: { red: 0.62, blue: 0.3 },
+  VOY_VOL: 0.25,
+  GUIDE_VOL: { red: 0.32, blue: 0.16 },
   TAP_VOL: { red: 0.32, blue: 0.16 },
   NEAR: 6, // m from the controlled man: full level
   FAR: 34, // m: the quietest (FLOOR of full)
