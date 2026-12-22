@@ -6,10 +6,10 @@
 //   - the guide: two metal taps on the posts (left post, right post, each from its side), then his call
 //     (blind_guide_lewo / prawo / srodek / strzelaj.mp3); Wisła's guide loud, the visitors' further off;
 //   - the boards: a dull plastic knock when the ball hits them;
-//   - the stands: silent while the ball is in play (the players must hear the ball), up for a goal, the
-//     break and full time (MatchAudio.setDuck('crowd')).
-// The calls are synthetic placeholder voices (Windows Polish TTS, pitched down): real voices of the section's
-// players would replace the same files.
+//   - the stands: held down while the ball is in play (the players must hear the ball), up in full for the
+//     intro, a goal, the break and full time (MatchAudio.setDuck('crowd')).
+// The calls are ElevenLabs voices (scripts/build_blind_voices.mjs): real voices of the section's players would
+// replace the same files.
 import * as THREE from 'three';
 import { PITCH } from './constants.js';
 
@@ -17,7 +17,7 @@ export const BLIND_AUDIO = Object.freeze({
   RATTLE_MIN_SPEED: 0.35, // m/s: below this the ball is silent
   RATTLE_FULL_SPEED: 11,
   RATTLE_VOL: 0.42,
-  CROWD_SILENT: 0.04, // the stands' level while the ball is in play
+  CROWD_LIVE: 0.4, // the stands' level while the ball is in play (under the calls and the rattle)
   VOY_VOL: 0.5,
   GUIDE_VOL: { red: 0.62, blue: 0.3 },
   TAP_VOL: { red: 0.32, blue: 0.16 },
@@ -300,17 +300,17 @@ export class BlindAudio {
     }
   }
 
-  /** Each frame: the listener, the rattle, the stands. */
-  update(state, dt, { controlledId = null, paused = false, cinematic = false } = {}) {
+  /** Each frame: the listener, the rattle, the stands. `show`: the intro runs (the stands in full). */
+  update(state, dt, { controlledId = null, paused = false, cinematic = false, show = false } = {}) {
     if (!this.active || !state) return;
     this._last = state;
     const ball = state.ball;
     const me = controlledId ? state.players?.find((p) => p.id === controlledId) : null;
     const lp = me?.pos || ball?.pos || { x: 0, z: 0 };
     this._listener.set(lp.x, 0, lp.z);
-    // the stands: silent while the ball is in play
-    const live = !paused && (state.phase === 'playing' || state.phase === 'set_piece' || state.phase === 'kickoff');
-    this._setCrowd(live ? BLIND_AUDIO.CROWD_SILENT : 1);
+    // the stands: held down while the ball is in play
+    const live = !show && !paused && (state.phase === 'playing' || state.phase === 'set_piece' || state.phase === 'kickoff');
+    this._setCrowd(live ? BLIND_AUDIO.CROWD_LIVE : 1);
     // the rattle
     const r = this._startRattle();
     if (!r || !ball) return;

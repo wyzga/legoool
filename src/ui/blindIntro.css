@@ -1,0 +1,172 @@
+/* BLIND FUTBOL's intro (src/scene/blindIntro.js): the letterbox, the name under each face, the title, the skip
+   button. Right angles everywhere. */
+
+.bi-root {
+  position: fixed;
+  inset: 0;
+  z-index: 37;
+  display: none;
+  overflow: hidden;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+}
+
+.bi-root.is-on {
+  display: block;
+}
+
+/* the mode's own view and button go while the film runs (the match HUD goes with smok-cine) */
+body.bi-cine .blind-view,
+body.bi-cine .blind-view-toggle {
+  display: none !important;
+}
+
+.bi-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9vh;
+  background: #000;
+}
+
+.bi-bar-top {
+  top: 0;
+}
+
+.bi-bar-bottom {
+  bottom: 0;
+}
+
+.bi-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 1;
+  pointer-events: none;
+  transition: opacity 0.12s linear;
+}
+
+.bi-cap {
+  position: absolute;
+  left: 50%;
+  bottom: calc(9vh + 3vh);
+  display: flex;
+  align-items: stretch;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.55));
+}
+
+.bi-cap.is-on {
+  animation: biCap 0.22s ease-out both;
+}
+
+@keyframes biCap {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
+.bi-num {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  font-size: clamp(30px, 5vw, 58px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  color: #fff;
+  background: var(--red, #c8102e);
+}
+
+.bi-num:empty {
+  padding: 0 6px;
+}
+
+.bi-cap.is-blue .bi-num {
+  background: #1f5fd1;
+}
+
+.bi-cap > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 24px 7px 16px;
+  color: #0b1830;
+  background: #fff;
+}
+
+.bi-name {
+  font-size: clamp(24px, 4.2vw, 50px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.bi-role {
+  margin-top: 3px;
+  font-size: clamp(12px, 1.3vw, 17px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.66;
+}
+
+.bi-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(9vh + 4vh);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  text-transform: uppercase;
+  color: #fff;
+  opacity: 0;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.85);
+}
+
+.bi-title.is-on {
+  opacity: 1;
+  transition: opacity 0.35s ease-out;
+}
+
+.bi-title span {
+  font-size: clamp(40px, 8vw, 104px);
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 62%;
+  line-height: 0.95;
+}
+
+.bi-title small {
+  padding: 4px 14px;
+  font-size: clamp(13px, 1.8vw, 24px);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  background: var(--red, #c8102e);
+  text-shadow: none;
+}
+
+.bi-skip {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  top: calc(9vh + 12px);
+  padding: 9px 18px;
+  font: inherit;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(8, 14, 30, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+}

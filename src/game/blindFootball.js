@@ -4,9 +4,9 @@
 //
 //   5 na 5           four outfield players in blindfolds and a sighted keeper (slots GK, DEF_L, DEF_R, MID_L,
 //                    FWD; MID_R sits out, as ROZWAŁKA's benched men)
-//   bandy            advertising boards all round the pitch, BOARD_OFF outside the lines (the goal mouths
-//                    open): no throw-ins, corners or goal kicks, the ball never goes out (a ball above their
-//                    top drops back off an unseen net: NET_BOUNCE); the players stay inside them
+//   bandy            advertising boards along the two touchlines, BOARD_OFF outside them: no throw-ins (a
+//                    ball above their top drops back off an unseen net: NET_BOUNCE), the players stay inside
+//                    them. The goal lines are open: corners (no header, so no aerial duel) and goal kicks
 //   karne            6 m for a foul in the D-shaped area (fouls.js foulRestartType) and for a keeper who plays
 //                    the ball outside his area; 8 m (przedłużony) for a team's ACCUM_FOULS-th foul of a half
 //                    and every one after it (the count starts again at the break)
@@ -26,11 +26,14 @@
 //   blind_keeper_out { team, playerId, pos } (then the 6 m penalty)
 import { PITCH, BALL_RADIUS, BLIND_PITCH } from './constants.js';
 import { attackDir, ownGoalX, oppGoalX, teamAttackingEnd } from './sides.js';
+import { yawFromDir } from './ai.js';
 
 export const BLIND = Object.freeze({
   SLOTS: Object.freeze([0, 1, 2, 3, 5]), // GK, DEF_L, DEF_R, MID_L, FWD
   BOARD_H: 1.0, // m: the boards' top
-  BOARD_OFF: 0.3, // m: the boards' face outside the lines
+  BOARD_OFF: 0.3, // m: the boards' face outside the touchlines
+  CORNER_IN: 1.7, // m from the touchline to a corner's ball: its taker's run-up stays inside the boards
+  GOAL_KICK_DEPTH: 2.2, // m from the line to a goal kick's ball: the keeper's own area
   BOARD_BOUNCE: 0.62, // of the speed into the board
   NET_BOUNCE: 0.35, // ...into the unseen net above it
   ACCUM_FOULS: 5, // a team's fouls in a half from which each one is an 8 m penalty
@@ -68,9 +71,10 @@ export function beginBlind(engine) {
     fouls: { red: 0, blue: 0 }, // team fouls in this half (blindTeamFoul)
     half: engine.half,
     keeperOut: null, // a keeper's touch outside his area, to be whistled (blindKeeperTouch)
+    run: null, // the computer's man going off a two-man corner (startBlindRun)
     cage: null,
   };
-  engine.blind.cage = (ball, prevX, prevY, prevZ, dt, events) => blindCage(engine, ball, prevX, dt, events);
+  engine.blind.cage = (ball, prevX, prevY, prevZ, dt, events) => blindCage(engine, ball, events);
   const all = [...engine.players, ...engine.sentOff];
   const keep = (p) => BLIND.SLOTS.includes(p.slotIndex);
   engine.players = all.filter(keep);
@@ -88,8 +92,11 @@ export function beginBlind(engine) {
   }
 }
 
-/** stepBallPhysics' cage: the boards all round the pitch, the goal mouths open. */
-export function blindCage(engine, ball, prevX, dt, events) {
+/**
+ * stepBallPhysics' cage: the boards along the two touchlines. The goal lines are open (corners and goal kicks
+ * there, physics.js).
+ */
+export function blindCage(engine, ball, events) {
   const b = engine.blind;
   if (!b) return;
   const r = ball.radius || BALL_RADIUS;
@@ -113,29 +120,6 @@ export function blindCage(engine, ball, prevX, dt, events) {
       knock(sp, ball.pos.x, s * PITCH.HALF_WIDTH, s);
     }
   }
-
-  // the ends: beside the goal mouth and above the bar
-  const end = Math.sign(ball.pos.x) || 1;
-  const maxX = PITCH.HALF_LENGTH + BLIND.BOARD_OFF - r;
-  if (end * ball.pos.x <= maxX) return;
-  const inMouth = Math.abs(ball.pos.z) < PITCH.GOAL_HALF_WIDTH - r * 0.18 && ball.pos.y < PITCH.GOAL_HEIGHT - r * 0.12;
-  // (a ball already behind the line by the net is the nets' business)
-  if (inMouth || (end * prevX > maxX + 0.05 && end * ball.pos.x > PITCH.HALF_LENGTH + BLIND.BOARD_OFF + r)) return;
-  ball.pos.x = end * maxX;
-  if (ball.vel.x * end <= 0) return;
-  const sp = Math.abs(ball.vel.x);
-  // a shot just wide or just over: the same "uuu" as without the boards (physics.js near_miss)
-  const az = Math.abs(ball.pos.z);
-  if (ball.shotInFlight && !ball.nearMissReported && ball.shotTeam === teamAttackingEnd(end) && az <= PITCH.GOAL_HALF_WIDTH + 2.2 && ball.pos.y <= PITCH.GOAL_HEIGHT + 1.8) {
-    ball.nearMissReported = true;
-    events.push({ type: 'near_miss', team: ball.shotTeam, pos: { x: ball.pos.x, y: ball.pos.y, z: ball.pos.z } });
-  }
-  ball.vel.x = -ball.vel.x * keep;
-  ball.vel.z *= 0.92;
-  ball.curve = 0;
-  ball.shotInFlight = false; // off the boards it is a loose ball
-  ball.shotTeam = null;
-  knock(sp, end * PITCH.HALF_LENGTH, ball.pos.z, end);
 }
 
 /** One more foul by `team`: its count in this half (it starts again at the break). */
@@ -224,12 +208,75 @@ export function clampKeeper(p, team) {
   }
 }
 
-/** A player inside the boards (beside a goal mouth the goal line is a board too). */
+/** The computer's run off a two-man corner: a feint towards the boards, then round "bananem" at the goal. */
+export const BLIND_RUN = Object.freeze({
+  SPEED: 5.2, // m/s with the ball
+  FEINT_SEC: 0.3, // the step the wrong way first
+  SHOOT_DIST: 10, // m from the goal: the run is over, he shoots
+  MAX_SEC: 3.4,
+});
+
+export function startBlindRun(engine, p) {
+  if (!engine.blind) return;
+  const a = attackDir(p.team);
+  const gx = oppGoalX(p.team);
+  const s = Math.sign(p.pos.z) || 1;
+  engine.blind.run = {
+    id: p.id,
+    t: 0, // s with the ball
+    wait: 0, // s to get it
+    u: 0, // along the curve
+    from: { x: p.pos.x, z: p.pos.z },
+    bend: { x: gx - a * 12, z: s * 13 },
+    to: { x: gx - a * 7.5, z: s * 1.2 },
+  };
+}
+
+/** One step of that run (matchEngine's AI loop): true when it moved him, false leaves him to the AI. */
+export function blindRunStep(engine, p, dt) {
+  const r = engine.blind?.run;
+  if (!r || r.id !== p.id) return false;
+  const R = BLIND_RUN;
+  const owns = engine.ball.ownerId === p.id;
+  r.wait += dt;
+  const lost = (r.t > 0 && !owns) || r.wait > R.MAX_SEC || engine.phase !== 'playing' || p.stunTimer > 0 || p.tackleTimer > 0;
+  if (lost || r.u >= 1 || Math.hypot(oppGoalX(p.team) - p.pos.x, p.pos.z) < R.SHOOT_DIST) {
+    engine.blind.run = null;
+    return false;
+  }
+  if (!owns) return false; // (the touch is still on its way: he takes it as any pass)
+  r.t += dt;
+  let tx;
+  let tz;
+  if (r.t < R.FEINT_SEC) {
+    tx = p.pos.x;
+    tz = p.pos.z + (Math.sign(r.from.z) || 1);
+  } else {
+    // a quadratic curve from where he took it, round wide, in at the goal
+    const len = Math.hypot(r.bend.x - r.from.x, r.bend.z - r.from.z) + Math.hypot(r.to.x - r.bend.x, r.to.z - r.bend.z);
+    r.u = Math.min(1, r.u + (R.SPEED * dt) / Math.max(1, len * 0.9));
+    const v = Math.min(1, r.u + 0.08); // (he runs at the point a step ahead)
+    const k = 1 - v;
+    tx = k * k * r.from.x + 2 * k * v * r.bend.x + v * v * r.to.x;
+    tz = k * k * r.from.z + 2 * k * v * r.bend.z + v * v * r.to.z;
+  }
+  const dx = tx - p.pos.x;
+  const dz = tz - p.pos.z;
+  const d = Math.hypot(dx, dz) || 1;
+  p.vel.x = (dx / d) * R.SPEED;
+  p.vel.z = (dz / d) * R.SPEED;
+  p.pos.x += p.vel.x * dt;
+  p.pos.z += p.vel.z * dt;
+  p.speed = R.SPEED;
+  p.yaw = yawFromDir(dx, dz, p.yaw);
+  p.animState = 'run';
+  return true;
+}
+
+/** A player inside the side boards (the goal lines are open). */
 export function clampToBoards(p) {
   const maxZ = PITCH.HALF_WIDTH - BLIND.PLAYER_IN;
   if (Math.abs(p.pos.z) > maxZ) p.pos.z = Math.sign(p.pos.z) * maxZ;
-  const maxX = PITCH.HALF_LENGTH - BLIND.PLAYER_IN;
-  if (Math.abs(p.pos.x) > maxX && Math.abs(p.pos.z) > PITCH.GOAL_HALF_WIDTH + 0.3) p.pos.x = Math.sign(p.pos.x) * maxX;
 }
 
 /** Every step after the players moved: the calls, the guides, the keepers in their areas, the boards. */

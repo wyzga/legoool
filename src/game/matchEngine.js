@@ -136,7 +136,7 @@ import {
   consumeSeatActions,
   seatKickoff,
 } from './seats.js';
-import { beginBlind, stepBlind, blindOnTackle, blindSnapshot, blindKeeperLeaves, blindKeeperTouch } from './blindFootball.js';
+import { beginBlind, stepBlind, blindOnTackle, blindSnapshot, blindKeeperLeaves, blindKeeperTouch, blindRunStep } from './blindFootball.js';
 import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot, mayhemGravityScale } from './mayhem.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
@@ -4591,6 +4591,7 @@ export class MatchEngine {
     // Update all AI-driven players (skipping human-controlled and scripted players)
     for (const p of this.players) {
       if (this.isControlledId(p.id) || p.scripted || p.aerial || p.passTurn || p.kickWind) continue;
+      if (this.blind && blindRunStep(this, p, dt)) continue; // BLIND FUTBOL: off a two-man corner
       if (p.isGK) {
         // a keeper up for a late corner runs his own errand (keeperUp.js), home he is a keeper again
         if (p.keeperUp) stepKeeperUpPlay(this, p, aiCtx, dt);

@@ -18,14 +18,17 @@ import { refreshKlocuchSkin } from './klocuchFigure.js';
 // where the ball bounces: blindFootball.js blindCage)
 const BX = PITCH.HALF_LENGTH + BLIND.BOARD_OFF;
 const BZ = PITCH.HALF_WIDTH + BLIND.BOARD_OFF;
-const MOUTH = PITCH.GOAL_HALF_WIDTH + 0.45;
 export const BOARD_RUNS = Object.freeze([
   [[-BX, BZ], [BX, BZ]], // south touchline
-  [[BX, BZ], [BX, MOUTH]], // beside the goal at +x
-  [[BX, -MOUTH], [BX, -BZ]],
-  [[BX, -BZ], [-BX, -BZ]], // north touchline
-  [[-BX, -BZ], [-BX, -MOUTH]], // beside the goal at -x
-  [[-BX, MOUTH], [-BX, BZ]],
+  [[BX, -BZ], [-BX, -BZ]], // north touchline (none behind the goals: corners and goal kicks there)
+]);
+
+/** The same with a way through the north boards, in front of the tunnel: the walk out (blindIntro.js). */
+export const GATE_HALF = 2.4;
+export const BOARD_RUNS_OPEN = Object.freeze([
+  BOARD_RUNS[0],
+  [[BX, -BZ], [GATE_HALF, -BZ]],
+  [[-GATE_HALF, -BZ], [-BX, -BZ]],
 ]);
 
 export const GUIDE = Object.freeze({
@@ -102,6 +105,7 @@ export class BlindFootballFx {
     this._owned = [];
     this.ring = null; // the boards round the pitch (_boards)
     this._ringOf = null;
+    this._gate = false;
     this.bandMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.85, metalness: 0 });
     this._owned.push(this.bandMat);
   }
@@ -117,8 +121,17 @@ export class BlindFootballFx {
     if (led === this._ringOf) return;
     this._clearBoards();
     this._ringOf = led;
-    this.ring = led?.buildRing?.(BOARD_RUNS) || null;
+    this.ring = led?.buildRing?.(this._gate ? BOARD_RUNS_OPEN : BOARD_RUNS) || null;
     if (this.ring) this.group.add(this.ring);
+  }
+
+  /** The gate in the north boards open (the walk out) or shut (the match). */
+  setGate(open) {
+    if (Boolean(open) === this._gate) return;
+    this._gate = Boolean(open);
+    if (!this.active) return;
+    this._clearBoards();
+    this._boards();
   }
 
   _clearBoards() {
@@ -136,6 +149,7 @@ export class BlindFootballFx {
   /** The match starts / ends (roster: the guides' faces). */
   setActive(on, { roster = [], redSquad = [], blueSquad = [] } = {}) {
     this.active = Boolean(on);
+    this.setGate(false);
     this.group.visible = this.active;
     this.world.stadium?.setPitchLayout?.(this.active);
     this._clearGuides();

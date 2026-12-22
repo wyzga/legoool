@@ -2,8 +2,10 @@
 // and the view's own functions, the wiring in main.js (source checks; the picture and the sound themselves:
 // headless Chrome).
 //   five a side    GK + four (MID_R sits out, hidden); a normal match keeps six
-//   the boards     all round: a ball into any of them comes back (blind_board), a lifted one off the net
-//                  above; a goal still goes in; no throw-ins, corners or goal kicks in a match
+//   the boards     along the touchlines: a ball into them comes back (blind_board), a lifted one off the net
+//                  above; no throw-ins. The goal lines are open: corners and goal kicks
+//   the corners    two at the ball ('tap'): yours goes with it, the computer's runs round at the goal; a
+//                  cross drops to volley height; a goal kick inside the keeper's area
 //   penalties      6 m for a foul in the D-shaped area and a keeper outside theirs, 8 m from a team's 5th foul
 //                  of a half; the count starts again at the break
 //   no headers     nobody heads the ball
@@ -25,6 +27,7 @@ import { createBallState, stepBallPhysics } from '../src/game/physics.js';
 import { distanceLevel, rattleLevel, BLIND_AUDIO } from '../src/game/blindAudio.js';
 import { guideSpot, BOARD_RUNS } from '../src/scene/blindFootballFx.js';
 import { stepBlind, blindKeeperLeaves } from '../src/game/blindFootball.js';
+
 import { ownGoalX, oppGoalX } from '../src/game/sides.js';
 import { BF_COACHES, BF_PLAYERS, pickBfSquads } from '../src/game/bfSquad.js';
 
@@ -95,32 +98,24 @@ function freshEngine(events = [], blind = true) {
   ok(outs === 0, 'a ground ball never goes out over the touchline');
   ok(ball.vel.z < 0 && Math.abs(ball.pos.z) < PITCH.HALF_WIDTH, `a ground ball off the boards comes back (z ${ball.pos.z.toFixed(2)}, vz ${ball.vel.z.toFixed(2)})`);
   ok(events.some((e) => e.type === 'blind_board' && e.side === 1), 'blind_board: the knock');
-  // ...and every other way out: lofted, past the goal line beside the goal, over the bar, the corners
+  // ...lofted too; past the goal line there is no board
   const roll = (pos, vel, frames = 150) => {
     const b = createBallState();
     b.pos = { ...pos };
     b.vel = { ...vel };
     let out = null;
     let goal = null;
-    let maxX = 0;
-    let maxZ = 0;
-    for (let i = 0; i < frames && !goal; i++) {
+    for (let i = 0; i < frames && !goal && !out; i++) {
       const r = stepBallPhysics(b, dt, { checkRules: true, cage: engine.blind.cage });
-      out ||= r.outOfBounds;
-      goal ||= r.goalScored;
-      maxX = Math.max(maxX, Math.abs(b.pos.x));
-      maxZ = Math.max(maxZ, Math.abs(b.pos.z));
+      out = r.outOfBounds;
+      goal = r.goalScored;
     }
-    return { out, goal, maxX, maxZ };
+    return { out, goal, z: b.pos.z };
   };
-  const cases = {
-    'lofted at the touchline': roll({ x: 4, y: 3, z: 17.5 }, { x: 0, y: 4, z: 20 }),
-    'beside the goal': roll({ x: 25, y: 0.44, z: 9 }, { x: 20, y: 0, z: 0 }),
-    'over the bar': roll({ x: 22, y: 3, z: 0 }, { x: 24, y: 9, z: 0 }),
-    'into the corner': roll({ x: 26, y: 0.44, z: 15 }, { x: 18, y: 0, z: 17 }),
-    'at the far end, high and wide': roll({ x: -24, y: 2, z: -12 }, { x: -26, y: 8, z: -6 }),
-  };
-  for (const [name, r] of Object.entries(cases)) ok(!r.out && !r.goal && r.maxX <= PITCH.HALF_LENGTH + BLIND.BOARD_OFF && r.maxZ <= PITCH.HALF_WIDTH + BLIND.BOARD_OFF, `no way out: ${name}`);
+  const high = roll({ x: 4, y: 3, z: 17.5 }, { x: 0, y: 4, z: 20 });
+  ok(!high.out && Math.abs(high.z) < PITCH.HALF_WIDTH + BLIND.BOARD_OFF, 'no way out: lofted at the touchline');
+  const wide = roll({ x: 25, y: 0.44, z: 9 }, { x: 20, y: 0, z: 0 }).out;
+  ok(wide && (wide.type === 'corner' || wide.type === 'goal_kick'), `beside the goal the ball goes out (${wide?.type})`);
   ok(Boolean(roll({ x: 22, y: 0.44, z: 1 }, { x: 24, y: 0, z: 0 }).goal), 'the goal mouth is open: a shot still goes in');
 }
 
@@ -246,11 +241,80 @@ function freshEngine(events = [], blind = true) {
   ok(gkOut === 0, 'the keepers stay in their areas while the ball is in play');
   ok(count('blind_guide') >= 5 && calls.size >= 3, 'the guides call the way');
   ok(events.filter((e) => e.type === 'blind_guide').every((e) => ['left', 'right', 'center', 'shoot'].includes(e.call) && Math.abs(e.end) === 1), 'the calls are well formed');
-  ok(maxZ <= PITCH.HALF_WIDTH + BLIND.BOARD_OFF && maxX <= PITCH.HALF_LENGTH + BLIND.BOARD_OFF, `the ball stays inside the boards (|x| ${maxX.toFixed(2)}, |z| ${maxZ.toFixed(2)})`);
-  ok(count('throw_in') + count('corner') + count('goal_kick') === 0, 'no throw-ins, corners or goal kicks');
+  ok(maxZ <= PITCH.HALF_WIDTH + BLIND.BOARD_OFF, `the ball stays between the side boards (|z| ${maxZ.toFixed(2)})`);
+  ok(count('throw_in') === 0, 'no throw-ins');
   ok(headers === 0, `no headers (${headers})`);
-  ok(BOARD_RUNS.length === 6 && BOARD_RUNS.every(([a, b]) => [a, b].every(([x, z]) => Math.abs(x) >= PITCH.HALF_LENGTH || Math.abs(z) >= PITCH.HALF_WIDTH)), 'the boards on the lines, all round');
+  ok(BOARD_RUNS.length === 2 && BOARD_RUNS.every(([a, b]) => a[1] === b[1] && Math.abs(a[1]) >= PITCH.HALF_WIDTH), 'boards along the touchlines only, none behind the goals');
   ok(engine.players.every((p) => Number.isFinite(p.pos.x + p.pos.z)), 'no NaN');
+}
+
+// ---- the corners and goal kicks: two at the ball, the cross to volley height, the keeper in his area
+{
+  const corner = (team, events, human = false) => {
+    const engine = freshEngine(events);
+    engine.humanTeams = human ? ['red'] : [];
+    const gx = oppGoalX(team);
+    engine._setupSetPiece({ type: 'corner', team, pos: { x: gx - Math.sign(gx) * 0.9, y: 0.44, z: PITCH.HALF_WIDTH - 0.9 } });
+    return engine;
+  };
+  const events = [];
+  const engine = corner('blue', events);
+  const sp = engine.setPiece;
+  ok(Math.abs(PITCH.HALF_WIDTH - sp.restPos.z - BLIND.CORNER_IN) < 1e-6, `the corner's ball a step in from the boards (z ${sp.restPos.z.toFixed(2)})`);
+  const partner = engine.players.find((p) => p.id === sp.partnerId);
+  const spot = sp.spots.get(sp.partnerId);
+  ok(partner && partner.team === 'blue' && !partner.isGK && partner.id !== sp.takerId && Math.hypot(spot.x - sp.restPos.x, spot.z - sp.restPos.z) < 2, 'a second man stands at the ball');
+  // the computer's two-man corner: play on until the routine is chosen, and force the touch
+  const random = Math.random;
+  Math.random = () => 0.1;
+  let ran = 0;
+  let got = false;
+  let from = null;
+  let far = 0;
+  for (let i = 0; i < 900; i++) {
+    engine.update(dt);
+    if (engine.blind.run?.id === partner.id) ran++;
+    if (engine.ball.ownerId === partner.id) {
+      got = true;
+      from ||= { x: partner.pos.x, z: partner.pos.z };
+      far = Math.max(far, Math.hypot(partner.pos.x - from.x, partner.pos.z - from.z));
+    }
+  }
+  Math.random = random;
+  ok(events.some((e) => e.type === 'set_piece_routine' && e.routine === 'tap'), 'the computer takes it two at the ball');
+  ok(got && ran > 20 && far > 4, `the second man goes off with it (${ran} steps of the run, ${far.toFixed(1)} m)`);
+
+  // yours: S touches it to him and he is yours
+  const mine = corner('red', [], true);
+  const input = mine.inputs.red;
+  for (let i = 0; i < 600 && !mine.setPiece?.ready; i++) mine.update(dt);
+  const id = mine.setPiece.partnerId;
+  const press = input.consumeActions.bind(input);
+  let once = true;
+  input.consumeActions = () => {
+    const a = press();
+    if (once) {
+      once = false;
+      return { ...a, passPressed: true };
+    }
+    return a;
+  };
+  for (let i = 0; i < 180 && mine.ball.ownerId !== id; i++) mine.update(dt);
+  ok(mine.ball.ownerId === id && mine.controlledIds.red === id && !mine.blind.run, 'yours: the man beside it has the ball and you play him');
+
+  // a cross: it meets the runner at volley height, never a header
+  const src = readFileSync(new URL('../src/game/setPieces.js', import.meta.url), 'utf8');
+  ok(src.includes('const contactY = engine.blind ? T.BLIND_CONTACT_Y : T.ROUTINE_CONTACT_Y;'), 'a cross drops to volley height');
+
+  const gk = freshEngine([]);
+  const og = ownGoalX('red');
+  gk._setupSetPiece({ type: 'goal_kick', team: 'red', pos: { x: og, y: 0.44, z: 4 } });
+  ok(!outsideKeeperArea(gk.setPiece.restPos, 'red'), 'a goal kick from inside the keeper\'s area');
+  const out = [];
+  const after = freshEngine(out);
+  after._setupSetPiece({ type: 'goal_kick', team: 'red', pos: { x: og, y: 0.44, z: 4 } });
+  for (let i = 0; i < 600; i++) after.update(dt);
+  ok(!out.some((e) => e.type === 'blind_keeper_out' && e.team === 'red'), 'and taking it is no foul');
 }
 
 // ---- the squad: the draft's line-ups and the baked pictures (build_bf_kit.mjs, render_portraits.mjs)

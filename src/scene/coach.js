@@ -57,7 +57,8 @@ export const COACH_TUNING = Object.freeze({
 
 const JOP_RED = '#A60615'; // Wisła red (KIT_BASE_HEX.red)
 const RIVAL_BLUE = '#0340A8'; // the friendly's blue (KIT_BASE_HEX.blue)
-const BF_NAVY = '#2B3F7E'; // BLIND FUTBOL: the coaches' navy Wisła tracksuits
+export const BF_NAVY = '#2B3F7E'; // BLIND FUTBOL: the coaches' navy Wisła tracksuits
+export const BF_TROUSERS = '#1F2C57';
 
 /** Mariusz Jop as a Klocuch: face shapes from a roster entry, but bald and clean-shaven. */
 export function jopData(roster = [], red = [], blue = []) {
@@ -492,7 +493,7 @@ export function attachCoach({ world, roster = [] } = {}) {
         const bf = isBfSquad(redSquad); // (BLIND FUTBOL has its own two, in navy)
         coaches.red = new CoachVisual(this.playerFactory, bf ? bfCoachData('red', roster) : jopData(roster, redSquad, blueSquad), 'red', {
           jacket: bf ? BF_NAVY : JOP_RED,
-          trousers: bf ? '#1F2C57' : '#141B2D',
+          trousers: bf ? BF_TROUSERS : '#141B2D',
           shadows: !low,
         });
         this.playersGroup.add(coaches.red.root);
@@ -501,7 +502,7 @@ export function attachCoach({ world, roster = [] } = {}) {
           const kit = (blueSquad || []).find((p) => p?.kit && !p.isGK)?.kit;
           coaches.blue = new CoachVisual(this.playerFactory, bf ? bfCoachData('blue', roster) : rivalCoachData(roster, redSquad, blueSquad), 'blue', {
             jacket: bf ? BF_NAVY : kit?.jersey || RIVAL_BLUE,
-            trousers: bf ? '#1F2C57' : '#15171C',
+            trousers: bf ? BF_TROUSERS : '#15171C',
             shadows: !low,
           });
           this.playersGroup.add(coaches.blue.root);

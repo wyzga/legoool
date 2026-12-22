@@ -48,6 +48,7 @@
 // Ends change at half time: every spot here is derived from attackDir / ownGoalX / oppGoalX (sides.js).
 
 import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS, BLIND_PITCH } from './constants.js';
+import { BLIND, startBlindRun } from './blindFootball.js';
 import { pickDiveStyle } from './gkSaves.js';
 import {
   clamp,
@@ -227,6 +228,8 @@ export const SET_PIECE_TUNING = Object.freeze({
   ROUTINE_MAX_DELAY: 1.3,
   ROUTINE_GROUND_SPEED: 14, // short pass speed estimate (u/s)
   ROUTINE_CONTACT_Y: 2.55, // a lobbed routine is aimed so the ball meets the runner at this height
+  BLIND_CONTACT_Y: 1.2, // ...BLIND FUTBOL: no headers, the ball drops to volley height
+  BLIND_CORNER: Object.freeze({ tap: 0.6, near: 0.2, far: 0.2 }), // its AI's corners: two at the ball, or a cross
   AI_FK_SHORT_SHOT: 0.18, // a direct free kick the AI would shoot: sometimes the short routine instead
   AI_FK_CROSS_RUN: 0.62, // a direct free kick the AI does not shoot: cross to a runner (else short + shot)
   // vs a human-run wall (setPieceQte.js) the AI mostly tests the jump: a low drive through the wall (goes
@@ -417,6 +420,17 @@ export function pickSetPieceTaker(players, oob) {
 }
 
 /**
+ * BLIND FUTBOL (blindFootball.js): its own 6 m spot; a corner's ball a step in from the side boards, a goal
+ * kick's inside the keeper's area (outside it his touch would be a foul).
+ */
+function blindRestart(oob) {
+  if (oob.type === 'penalty') return { ...oob, spotX: oob.spotX ?? BLIND_PITCH.SPOT_X };
+  if (oob.type === 'corner') return { ...oob, pos: { ...oob.pos, z: Math.sign(oob.pos.z || 1) * (PITCH.HALF_WIDTH - BLIND.CORNER_IN) } };
+  if (oob.type === 'goal_kick') return { ...oob, depth: BLIND.GOAL_KICK_DEPTH };
+  return oob;
+}
+
+/**
  * Restart geometry for a set piece: where the ball rests, the taker's spot and default aim.
  * oob = { type, team, pos } from physics.js (pos = the restart point it computed) or fouls.js.
  */
@@ -425,7 +439,7 @@ function restartGeometry(oob) {
   const a = attackDir(team);
   if (oob.type === 'goal_kick') {
     const og = ownGoalX(team);
-    const ball = { x: og + a * T.GOAL_KICK_DEPTH, z: clamp(oob.pos.z, -2.5, 2.5) };
+    const ball = { x: og + a * (oob.depth ?? T.GOAL_KICK_DEPTH), z: clamp(oob.pos.z, -2.5, 2.5) };
     const aim = { x: a, z: 0 };
     return { ball, aim, taker: { x: ball.x - aim.x * T.TAKER_BEHIND, z: ball.z } };
   }
@@ -833,7 +847,7 @@ export function beginSetPiece(engine, oob) {
   if (oob.type === 'free_kick') oob = { ...oob, type: freeKickKind(oob.team, oob.pos) };
   const taker = pickSetPieceTaker(players, oob);
   // BLIND FUTBOL: the penalty from 6 m, the accumulated-fouls one from 8 m (oob.spotX, fouls.js)
-  const geo = restartGeometry(engine.blind && oob.type === 'penalty' ? { ...oob, spotX: oob.spotX ?? BLIND_PITCH.SPOT_X } : oob);
+  const geo = restartGeometry(engine.blind ? blindRestart(oob) : oob);
   const ball = engine.ball;
 
   ball.ownerId = null;
@@ -914,6 +928,7 @@ export function beginSetPiece(engine, oob) {
     sp.aiTakeAt = wait[0] + Math.random() * (wait[1] - wait[0]);
   }
   sp.spots = computeSetPieceLayout(players, sp, taker);
+  if (engine.blind && sp.type === 'corner') placeCornerPartner(players, sp, taker);
   // KROKODYL ZA MUREM: an AI-defended wall may lay one from the start (he takes his place behind it as they regroup)
   sp.croc = null;
   sp.crocRev = 0;
@@ -1128,6 +1143,12 @@ function planAiTake(engine, sp, taker) {
   const opps = engine.players.filter((p) => p.team !== taker.team);
   const a = attackDir(taker.team);
   const upKeeper = keeperUpTarget(engine, taker.team);
+  // BLIND FUTBOL: mostly two at the ball (one touches, the other goes), now and then a cross for a volley
+  if (sp.type === 'corner' && engine.blind) {
+    const w = T.BLIND_CORNER;
+    const r = Math.random() * (w.tap + w.near + w.far);
+    return { kind: 'routine', id: r < w.tap ? 'tap' : r < w.tap + w.near ? 'near' : 'far' };
+  }
   if (sp.type === 'corner') {
     // the keeper came up for it: a post routine, the lob goes to him
     if (upKeeper) return { kind: 'routine', id: Math.random() < 0.5 ? 'near' : 'far' };
@@ -1249,6 +1270,13 @@ export const SET_PIECE_ROUTINES = Object.freeze({
     Object.freeze({ id: 'far', label: 'Dalszy słupek', key: 'lob' }),
     Object.freeze({ id: 'short', label: 'Krótko', key: 'through' }),
   ]),
+  // BLIND FUTBOL's corner: a team-mate stands at the ball (placeCornerPartner); 'tap' plays it to him and he
+  // is away with it, else a cross that drops for a volley
+  blind_corner: Object.freeze([
+    Object.freeze({ id: 'tap', label: 'Trąć i rusz', key: 'pass' }),
+    Object.freeze({ id: 'near', label: 'Bliższy słupek', key: 'through' }),
+    Object.freeze({ id: 'far', label: 'Dalszy słupek', key: 'lob' }),
+  ]),
   free_kick: Object.freeze([
     Object.freeze({ id: 'shot', label: 'Strzał', key: 'shoot' }),
     Object.freeze({ id: 'cross_run', label: 'Dośrodkowanie na wbiegającego', key: 'lob' }),
@@ -1259,27 +1287,28 @@ export const SET_PIECE_ROUTINES = Object.freeze({
 });
 
 export function routineLabel(type, id) {
-  return SET_PIECE_ROUTINES[type]?.find((r) => r.id === id)?.label || '';
+  const list = type === 'corner' ? [...SET_PIECE_ROUTINES.corner, ...SET_PIECE_ROUTINES.blind_corner] : SET_PIECE_ROUTINES[type];
+  return list?.find((r) => r.id === id)?.label || '';
 }
 
 // Whip the near-post delivery in earlier. Give the far-post runner
 // time to get across his marker and let the ball curl back towards goal.
-function lobContact(from, to, loft, curve) {
+function lobContact(from, to, loft, curve, contactY = T.ROUTINE_CONTACT_Y) {
   const { vx, vy, vz } = computeLobVelocity(from.x, from.z, to.x, to.z, loft);
   const offset = 0.85 / (Math.hypot(vx, vz) || 1);
   return predictHeaderContact({
     pos: { x: from.x + vx * offset, y: BALL_RADIUS, z: from.z + vz * offset },
     vel: { x: vx, y: vy, z: vz }, curve, topSpin: -1,
-  }, T.ROUTINE_CONTACT_Y) ?? { ...to, t: 0.75 };
+  }, contactY) ?? { ...to, t: 0.75 };
 }
 
-/** Aim point so the lob meets a runner at `dest` at heading height: { aim, contact }. */
-function lobAimFor(from, dest, loft, curve) {
+/** Aim point so the lob meets a runner at `dest` at `contactY` (heading height): { aim, contact }. */
+function lobAimFor(from, dest, loft, curve, contactY) {
   let aim = { x: dest.x, z: dest.z };
-  let c = lobContact(from, aim, loft, curve);
+  let c = lobContact(from, aim, loft, curve, contactY);
   for (let i = 0; i < 5; i++) {
     aim = clampToPitch({ x: aim.x + (dest.x - c.x), z: aim.z + (dest.z - c.z) }, 0.3);
-    c = lobContact(from, aim, loft, curve);
+    c = lobContact(from, aim, loft, curve, contactY);
   }
   return { aim, contact: c };
 }
@@ -1303,6 +1332,10 @@ function pickRunner(sp, mates, dest, prefer, short) {
 
 /** Start a routine: the runner (and his marker) set off, the taker plays it when the run is timed (stepRoutine). */
 function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
+  if (id === 'tap') {
+    startCornerTouch(engine, sp, taker, { ai });
+    return;
+  }
   const team = sp.team;
   const a = attackDir(team);
   const gx = oppGoalX(team);
@@ -1355,7 +1388,8 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
   let flightT;
   if (kind === 'lob') {
     const behind = sp.type === 'corner' ? T.TAKER_BEHIND : sp.runupDist || T.TAKER_BEHIND;
-    const l = lobAimFor({ x: ball.x - dir.x * behind, z: ball.z - dir.z * behind }, dest, loft, -s * a * 2.4);
+    const contactY = engine.blind ? T.BLIND_CONTACT_Y : T.ROUTINE_CONTACT_Y;
+    const l = lobAimFor({ x: ball.x - dir.x * behind, z: ball.z - dir.z * behind }, dest, loft, -s * a * 2.4, contactY);
     aimPoint = l.aim;
     runTo = clampToPitch({ x: l.contact.x, z: l.contact.z }, 1.0);
     flightT = l.contact.t;
@@ -1398,6 +1432,37 @@ function startRoutine(engine, sp, taker, id, { ai = false } = {}) {
   });
 }
 
+/** BLIND FUTBOL's corner: the nearest team-mate comes to stand at the ball, a step infield of it. */
+function placeCornerPartner(players, sp, taker) {
+  const ball = sp.restPos;
+  let best = null;
+  for (const p of players) {
+    if (p.team !== sp.team || p.isGK || p.id === taker?.id || p.sentOff || p.offPitch) continue;
+    if (!best || dist2(p.pos, ball) < dist2(best.pos, ball)) best = p;
+  }
+  if (!best) return;
+  const a = attackDir(sp.team);
+  const s = Math.sign(ball.z) || 1;
+  sp.partnerId = best.id;
+  sp.spots.set(best.id, { x: ball.x - a * 1.5, z: ball.z - s * 0.6, label: 'short' });
+}
+
+/** 'Trąć i rusz': the taker steps up and rolls it to the man beside the ball, who is away with it. */
+function startCornerTouch(engine, sp, taker, { ai }) {
+  const partner = engine.players.find((p) => p.id === sp.partnerId && !p.sentOff && !p.offPitch);
+  if (!partner) {
+    startRoutine(engine, sp, taker, 'near', { ai });
+    return;
+  }
+  const dir = norm(partner.pos.x - sp.restPos.x, partner.pos.z - sp.restPos.z, sp.defaultAim.x, sp.defaultAim.z);
+  const dest = { x: partner.pos.x, z: partner.pos.z };
+  sp.routine = { id: 'tap', kind: 'ground', runnerId: partner.id, dest, aimPoint: null, t: 0, deliverAt: T.CORNER_STEP_SEC, approach: T.CORNER_STEP_SEC, ai };
+  sp.aim = constrainAim(sp, dir.x, dir.z);
+  if (sp.kick) sp.kick.charging = false;
+  if (engine.passTargetIds) engine.passTargetIds[sp.team] = partner.id;
+  engine._emitEvent({ type: 'set_piece_routine', team: sp.team, setPieceType: sp.type, routine: 'tap', label: routineLabel(sp.type, 'tap'), playerId: partner.id, ai });
+}
+
 /** A routine under way: the taker lines up on the run and plays it on time. */
 function stepRoutine(engine, sp, taker, dt) {
   const r = sp.routine;
@@ -1415,6 +1480,11 @@ function stepRoutine(engine, sp, taker, dt) {
     } else {
       takeSetPiece(engine, sp, taker, 'ground', runner, { human: !r.ai });
       if (r.id === 'short_shot' && runner) armFirstTimeShot(engine, runner, { human: humanTeam(engine, runner.team) });
+      // (two at the ball: yours is the man going with it; the computer's sets off on his run)
+      if (r.id === 'tap' && runner) {
+        if (humanTeam(engine, runner.team)) engine._setControlled(runner.id, runner.team);
+        else startBlindRun(engine, runner);
+      }
     }
   };
   if (r.approach > 0) {
@@ -3106,7 +3176,8 @@ export function updateSetPiece(engine, dt, actions) {
     }
     // corner routines: S 'Bliższy słupek', A 'Dalszy słupek', W 'Krótko' (D: cross to the aimed team-mate)
     if (sp.type === 'corner' && (takerActions.passPressed || takerActions.lobPressed || takerActions.throughPressed)) {
-      const id = takerActions.passPressed ? 'near' : takerActions.lobPressed ? 'far' : 'short';
+      const keys = engine.blind ? ['tap', 'far', 'near'] : ['near', 'far', 'short']; // (S / A / W)
+      const id = keys[takerActions.passPressed ? 0 : takerActions.lobPressed ? 1 : 2];
       startRoutine(engine, sp, taker, id, { ai: false });
       return;
     }

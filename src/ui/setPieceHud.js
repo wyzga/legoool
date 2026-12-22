@@ -41,6 +41,7 @@ const CROC_KEY = { kb: 'A', pad: 'b', touch: 'lob' };
 const CORNER_AIM = Object.freeze({ id: 'aim', label: t('Do wskazanego'), key: 'shoot' });
 // routine labels shown here, by routine id (setPieces.js keeps its Polish labels: it also runs on the server)
 const RT_LABELS = Object.freeze({
+  tap: t('Trąć i rusz'), // BLIND FUTBOL: two at the ball
   near: t('Bliższy słupek'),
   far: t('Dalszy słupek'),
   short: t('Krótko'),
@@ -600,10 +601,12 @@ export class SetPieceHud {
     const device = input?.lastInputSource || 'keyboard';
     const ps = Boolean(this.engine?.getGamepadInfo?.()?.isPlayStation);
     const dummy = sp.type === 'free_kick' && Boolean(sp.shot?.dm?.a); // the step-over: once, with the decoy by the ball
-    const key = `${sp.type}:${device}:${ps}:${dummy}`;
+    const blind = Boolean(this.engine?.blind);
+    const key = `${sp.type}:${device}:${ps}:${dummy}:${blind}`;
     if (key === this._rtKey) return;
     this._rtKey = key;
-    const list = sp.type === 'corner' ? [...SET_PIECE_ROUTINES.corner, CORNER_AIM] : SET_PIECE_ROUTINES.free_kick.filter((r) => r.id !== 'dummy' || dummy);
+    const corner = blind ? SET_PIECE_ROUTINES.blind_corner : SET_PIECE_ROUTINES.corner;
+    const list = sp.type === 'corner' ? [...corner, CORNER_AIM] : SET_PIECE_ROUTINES.free_kick.filter((r) => r.id !== 'dummy' || dummy);
     const glyph = (k) => (device === 'touch' ? '' : device === 'gamepad' ? actionPadGlyph(RT_PAD[k], ps) : actionKeyCap(RT_KEYS[k]));
     this.els['rt-title'].textContent = sp.type === 'corner' ? t('Rzut rożny — schemat') : t('Rzut wolny — schemat');
     this.els['rt-opts'].innerHTML = list

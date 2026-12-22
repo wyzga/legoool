@@ -96,6 +96,7 @@ import { TrainingMode } from './game/trainingMode.js';
 import { MayhemFx } from './scene/mayhemFx.js';
 import { BlindFootballFx } from './scene/blindFootballFx.js';
 import { BlindAudio } from './game/blindAudio.js';
+import { BlindIntro } from './scene/blindIntro.js';
 import { BlindView, showBlindStart } from './ui/blindView.js';
 import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
@@ -275,6 +276,7 @@ async function bootstrap() {
   // silent stands; the rings of sound and TRYB OPASKI (game/blindFootball.js and the three below)
   let blindFx = null;
   let blindAudio = null;
+  let blindIntro = null; // BLIND FUTBOL's walk out and the faces (scene/blindIntro.js)
   let blindView = null;
   let mayhemHud = null; // walls and super-shot meters (ui/mayhemHud.js)
   // POWROTY NA REYMONTA: one free kick at 1:1 in added time (game/comebackMode.js); appModes 'comeback_menu' / 'comeback'
@@ -1335,7 +1337,7 @@ async function bootstrap() {
     };
 
     // BLIND FUTBOL: Wisła's blind football squad (game/bfSquad.js, 5 na 5) on the R22 stadium, from the link
-    // only: the rules card, the squad pick (openBlindDraft), then straight in (no versus card, no walkout film)
+    // only: the rules card, the squad pick (openBlindDraft), then its own short intro (no versus card)
     const startBlind = (picked) => {
       const config = {
         mode: 'friendly',
@@ -1368,7 +1370,9 @@ async function bootstrap() {
       fortressScreen?.hide();
       onlineScreen?.hide();
       beginMatch(config);
-      setTimeout(() => appMode === 'match' && engine?.blind && matchHud?.showToast(t('Blind futbol: słuchaj grzechotki w piłce. B: tryb opaski'), 4200), 900);
+      const hint = () => appMode === 'match' && engine?.blind && matchHud?.showToast(t('Blind futbol: słuchaj grzechotki w piłce. B: tryb opaski'), 4200);
+      if (blindIntro?.play({ redSquad: config.redSquad, blueSquad: config.blueSquad, onEnd: () => setTimeout(hint, 300) })) return;
+      setTimeout(hint, 900);
     };
 
     // ROZWAŁKA's music follows the match: off during its intro film and after the final whistle (the whistle and
@@ -1529,6 +1533,7 @@ async function bootstrap() {
       superShot?.cancel();
       smoczyca?.cancel();
       mayhemIntro?.cancel();
+      blindIntro?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -2297,6 +2302,7 @@ async function bootstrap() {
       superShot?.cancel();
       smoczyca?.cancel();
       mayhemIntro?.cancel();
+      blindIntro?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -2905,6 +2911,7 @@ async function bootstrap() {
             duels?.active || setPieceHud?.active
         ),
     });
+    blindIntro = new BlindIntro({ engine, world, fx: blindFx, audio, roster, container: hudLayer });
     mayhemIntro = new MayhemIntro({
       engine,
       world,
@@ -3143,6 +3150,7 @@ async function bootstrap() {
       superShot?.cancel();
       smoczyca?.cancel();
       mayhemIntro?.cancel();
+      blindIntro?.cancel();
       hyperShot?.cancel();
       rivalShot?.cancel();
       superTackle?.cancel();
@@ -3887,9 +3895,10 @@ async function bootstrap() {
         // SMOCZYCA: the engine stands still (0) while its window is open and its film places everybody
         const smScale = smoczyca && solo ? smoczyca.preUpdate(dt) : 1;
         const miScale = mayhemIntro ? mayhemIntro.preUpdate(dt) : 1; // ROZWAŁKA's intro: the clock waits for its film
+        const biScale = blindIntro ? blindIntro.preUpdate(dt) : 1; // BLIND FUTBOL's: the same
         const cmScale = comebackMatchFilm ? comebackMatchFilm.preUpdate(dt) : 1; // MECZ Z 1979: its opening film
         // pause: a full freeze; every scene-side clock gets 0 (the pause menu UI animates on its own)
-        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale * smScale * miScale * cmScale;
+        const simDt = paused ? 0 : dt * ssScale * hsScale * rsScale * stScale * duScale * smScale * miScale * biScale * cmScale;
         microHitStop.update(fxDt);
         if (solo) scuffle?.preUpdate(fxDt); // places the players in the scuffle before the engine step
         varReview?.preUpdate(fxDt); // the VAR review's clock (its events reach handleMatchEvent)
@@ -3912,7 +3921,7 @@ async function bootstrap() {
           const plain = Boolean(replay?.active || world.cameraController?.cinematic || superShot?.active || hyperShot?.active || rivalShot?.active || smoczyca?.active || scuffle?.active || varReview?.active || duels?.active);
           const controlledId = engine.controlledIds?.red ?? null;
           blindFx?.update(state, fxDt);
-          blindAudio?.update(state, fxDt, { controlledId, paused, cinematic: plain });
+          blindAudio?.update(state, fxDt, { controlledId, paused, cinematic: plain, show: Boolean(blindIntro?.active) });
           blindView?.update(state, fxDt, { controlledId, myTeam: 'red', plain, paused });
         }
         if (solo) {
