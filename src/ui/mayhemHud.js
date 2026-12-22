@@ -31,6 +31,10 @@ export class MayhemHud {
           <span class="mh-chip mh-shield" data-mh="${team}-shield">${t('Tarcza')}</span>
           <span class="mh-chip mh-magnet" data-mh="${team}-magnet">${t('Magnes')}</span>
           <span class="mh-chip mh-clone" data-mh="${team}-clone">${t('Klon')}</span>
+          <span class="mh-chip mh-keeper" data-mh="${team}-keeper">${t('Wielki bramkarz')}</span>
+          <span class="mh-chip mh-mini" data-mh="${team}-mini">${t('Mikrus')}</span>
+          <span class="mh-chip mh-slug" data-mh="${team}-slug">${t('Ślimak')}</span>
+          <span class="mh-chip mh-reverse" data-mh="${team}-reverse">${t('Na odwrót')}</span>
         </div>
       </div>`;
     layer.innerHTML = `${side('red')}${side('blue')}
@@ -44,6 +48,8 @@ export class MayhemHud {
       <div class="mh-globals" role="status">
         <span class="mh-pill mh-ticking" data-mh="ticking">${t('Tykająca piłka')} <b data-mh="ticking-sec">0</b></span>
         <span class="mh-pill mh-rubber" data-mh="rubber">${t('Kauczuk')} <b data-mh="rubber-sec">0</b></span>
+        <span class="mh-pill mh-cube" data-mh="cube">${t('Klocek')} <b data-mh="cube-sec">0</b></span>
+        <span class="mh-pill mh-blackout" data-mh="blackout">${t('Awaria prądu')} <b data-mh="blackout-sec">0</b></span>
         <span class="mh-pill mh-moon" data-mh="moon">${t('Księżycowa klatka')} <b data-mh="moon-sec" aria-label="${t('Sekundy do końca')}">0</b></span>
       </div>`;
     document.body.appendChild(layer);
@@ -112,6 +118,26 @@ export class MayhemHud {
       this._set(`${team}-clone`, cl, (v) => {
         this.el[`${team}-clone`].classList.toggle('is-on', v > 0);
         if (v > 0) this.el[`${team}-clone`].textContent = `${t('Klon')} ${v}`;
+      });
+      // SKRZYNKA „?”: the seconds its effects on this side have left
+      const my = m.mystery;
+      for (const [key, label, sec] of [
+        ['keeper', t('Wielki bramkarz'), my?.keeper?.[team]],
+        ['mini', t('Mikrus'), my?.mini?.team === team ? my.mini.t : 0],
+        ['slug', t('Ślimak'), my?.slug?.[team]],
+        ['reverse', t('Na odwrót'), my?.reverse?.[team]],
+      ]) {
+        this._set(`${team}-${key}`, sec > 0 ? Math.ceil(sec) : 0, (v) => {
+          this.el[`${team}-${key}`].classList.toggle('is-on', v > 0);
+          if (v > 0) this.el[`${team}-${key}`].textContent = `${label} ${v}`;
+        });
+      }
+    }
+    for (const key of ['cube', 'blackout']) {
+      const sec = live && m.mystery?.[key] > 0 ? Math.ceil(m.mystery[key]) : 0;
+      this._set(key, sec, (v) => {
+        this.el[key].classList.toggle('is-on', v > 0);
+        if (v > 0) this.el[`${key}-sec`].textContent = String(v);
       });
     }
     const readyOf = (team) => live && state.phase === 'playing' && m.meter[team] >= 1;

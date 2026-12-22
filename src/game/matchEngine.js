@@ -138,7 +138,7 @@ import {
   seatKickoff,
 } from './seats.js';
 import { beginBlind, stepBlind, blindOnTackle, blindSnapshot, blindKeeperLeaves, blindKeeperTouch, blindRunStep } from './blindFootball.js';
-import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot, mayhemGravityScale } from './mayhem.js';
+import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot, mayhemGravityScale, mayhemStick } from './mayhem.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
 const KICKOFF_PARTNER_SLOT = 3;
@@ -2682,7 +2682,7 @@ export class MatchEngine {
       return;
     }
 
-    const move = inp.getMoveVector();
+    const move = mayhemStick(this, team, inp.getMoveVector());
     const sprinting = inp.isSprinting();
     const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
     // a rival outfielder on the ball: W / Y is the keeper's call when held, the switch when tapped (on release)
@@ -4000,7 +4000,7 @@ export class MatchEngine {
             // Directional first-touch control: controlled human holding stick/arrows cushions & turns smoothly
             // into open space (sprint = athletic knock-on touch; close control = cushioned trap!)
             const inp = this.isControlledId(bestPicker.id) ? this.getInput(bestPicker.team) : null;
-            const mv = inp?.getMoveVector?.();
+            const mv = inp ? mayhemStick(this, bestPicker.team, inp.getMoveVector?.()) : null;
             const track = this.isHumanTeam(bestPicker.team) ? this._controlTrack(bestPicker.team) : null;
             const freshStick = mv?.active && !track?.stale;
             if (freshStick) {
@@ -4781,6 +4781,7 @@ export class MatchEngine {
         stunTimer: p.stunTimer,
         slipT: p.slipT || 0, // POŚLIZG (slips.js): the stun is a slip (playerMesh.js pose)
         giant: Boolean(p.mayhemGiant), // ROZWAŁKA: OLBRZYM (the mushroom crate), drawn twice the size
+        scale: p.mayhemScale || 1, // ROZWAŁKA: the „?” crate's big keeper / tiny man
         clone: Boolean(p.mayhemClone), // ROZWAŁKA: KLON (the fifth man, in his hologram glow)
         diveDir: p.diveDir,
         diveTimer: p.diveTimer,

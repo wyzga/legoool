@@ -147,6 +147,7 @@
 
 .mh-chips {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   min-height: 0;
 }
@@ -183,6 +184,15 @@
 }
 .mh-clone {
   background: #35e0ff;
+}
+/* SKRZYNKA „?”: its effects on a side */
+.mh-keeper {
+  background: #2ee67a;
+}
+.mh-mini,
+.mh-slug,
+.mh-reverse {
+  background: #ff5a6e;
 }
 
 .mh-ready {
@@ -316,6 +326,15 @@
 .mh-rubber {
   background: #b6e21e;
   color: #14240a;
+}
+/* SKRZYNKA „?”: what it does to both sides */
+.mh-cube {
+  background: #ffd21e;
+  color: #241a00;
+}
+.mh-blackout {
+  background: #2b2440;
+  color: #e9e2ff;
 }
 /* KSIĘŻYCOWA KLATKA: silver-violet */
 .mh-moon {

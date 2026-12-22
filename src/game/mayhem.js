@@ -29,6 +29,8 @@
 //                  it runs on for CLONE_SEC, one of the two who sit out) and the rare silver-violet 'moon'
 //                  (KSIĘŻYCOWA KLATKA: for MOON_SEC gravity in the cage drops to MOON_GRAVITY for both balls:
 //                  everything floats, lobs hang, the glass plays pinball; a lid at MOON_CEIL keeps it in)
+//   skrzynka „?”   falls often (MYSTERY, mayhemMystery.js): a roulette over its taker's head, then something good,
+//                  bad or odd happens
 //   gruz           bricks knocked out of a wall lie in heaps in front of that goal for RUBBLE_SEC: a ball
 //                  along the grass kicks up off a heap and changes its line, a man wading through is slower
 //   dwie piłki     the second ball (m.extraBall) runs on the same physics as the match ball (physics.js
@@ -60,6 +62,7 @@ import { PITCH, BALL_RADIUS, PLAYER_RADIUS } from './constants.js';
 import { attackDir, oppGoalX, ownGoalX, teamDefendingEnd } from './sides.js';
 import { GRAVITY, predictBallCrossing, setBallTouch, createBallState, stepBallPhysics } from './physics.js';
 import { movePlayerToward } from './ai.js';
+import { MYSTERY, createMystery, startRoll, stepMystery, endMystery, mysterySpeed, mysteryStick, mysterySnapshot } from './mayhemMystery.js';
 
 const G = PITCH.GOAL_HALF_WIDTH;
 
@@ -454,6 +457,7 @@ export function beginMayhem(engine) {
     clone: null, // KLON: { id, team, t }
     rubble: [], // GRUZ: { id, team, x, z, r, left, age, n }
     rubbleCd: 0, // (the match ball: between two hops off a heap)
+    myst: createMystery(), // SKRZYNKA „?” and what it has set off (mayhemMystery.js)
     seq: 0,
     cage: null,
   };
@@ -478,6 +482,7 @@ export function beginMayhem(engine) {
   for (const p of all) {
     p.mayhemSpeed = 1;
     p.mayhemClone = false;
+    p.mayhemScale = 1;
   }
 }
 
@@ -498,6 +503,7 @@ export function mayhemOnKickoff(engine) {
   endMoon(engine);
   endTicking(engine);
   endClone(engine);
+  endMystery(engine);
   m.rubble = []; // GRUZ: the boxes are swept for the restart
   m.bolt = null;
   m.quake = null;
@@ -515,7 +521,11 @@ export function mayhemOnGoal(engine, scoringTeam) {
   endSuperBall(engine);
   endExtraBall(engine, 'goal');
   endTicking(engine);
+  endMystery(engine);
 }
+
+/** The stick of a side, as the engine reads it (the „?” crate's NA ODWRÓT turns it round). */
+export const mayhemStick = mysteryStick;
 
 function endSuperBall(engine) {
   const m = engine.mayhem;
@@ -821,11 +831,43 @@ function spawnMushroom(engine) {
   emit(engine, { type: 'mayhem_crate', id: crate.id, kind: crate.kind, pos: { x, y: 0, z } });
 }
 
+/** Bricks out of `team`'s wall, knocked in by nobody's ball: the hammer (`by`: whose) and the „?” sabotage. */
+function hammerWall(engine, team, by, count = M.HAMMER_BRICKS) {
+  const m = engine.mayhem;
+  const z = (Math.random() * 2 - 1) * (G - 1);
+  const bricks = knockBricks(m, team, z, rand(0.5, 2.2), count, 0.5);
+  if (bricks.length) {
+    emit(engine, {
+      type: 'mayhem_wall',
+      team,
+      side: Math.sign(ownGoalX(team)) || 1,
+      bricks,
+      pos: { x: ownGoalX(team), y: 1.4, z },
+      speed: 24,
+      super: false,
+      by,
+      hammer: true,
+      left: standing(m.walls[team]),
+    });
+    dropRubble(engine, team, z, bricks.length);
+  }
+  return bricks;
+}
+
+// what mayhemMystery.js needs of this file
+export const MYSTERY_API = { emit, floorPlayer, hammerWall, turboSec: M.TURBO_SEC };
+
 function applyCrate(engine, crate, player) {
   const m = engine.mayhem;
   const team = player.team;
   const foe = other(team);
   let kind = crate.kind;
+  if (kind === 'mystery') {
+    m.myst.t = rand(MYSTERY.GAP_MIN, MYSTERY.GAP_MAX);
+    emit(engine, { type: 'mayhem_pickup', id: crate.id, kind, team, playerId: player.id, pos: { x: crate.x, y: 0, z: crate.z }, keeperId: null });
+    startRoll(engine, player, MYSTERY_API);
+    return;
+  }
   // a whole wall needs no mason: he takes the hammer to theirs instead
   if (kind === 'mason' && standing(m.walls[team]) === WALL_BRICKS.length) kind = 'hammer';
   // two walls alike: nothing to swap, so it is a hammer too
@@ -845,23 +887,7 @@ function applyCrate(engine, crate, player) {
       if (engine.ball.ownerId === p.id) dropBall(engine, p);
     }
   } else if (kind === 'hammer') {
-    const z = (Math.random() * 2 - 1) * (G - 1);
-    bricks = knockBricks(m, foe, z, rand(0.5, 2.2), M.HAMMER_BRICKS, 0.5);
-    if (bricks.length) {
-      emit(engine, {
-        type: 'mayhem_wall',
-        team: foe,
-        side: Math.sign(ownGoalX(foe)) || 1,
-        bricks,
-        pos: { x: ownGoalX(foe), y: 1.4, z },
-        speed: 24,
-        super: false,
-        by: team,
-        hammer: true,
-        left: standing(m.walls[foe]),
-      });
-      dropRubble(engine, foe, z, bricks.length);
-    }
+    bricks = hammerWall(engine, foe, team);
   } else if (kind === 'swap') {
     swapWalls(engine, team);
   } else if (kind === 'rubber') {
@@ -2330,6 +2356,7 @@ export function stepMayhem(engine, dt) {
     if (p.pos.z > maxZ) p.pos.z = maxZ;
     else if (p.pos.z < -maxZ) p.pos.z = -maxZ;
     let mult = m.turbo[p.team] > 0 ? M.TURBO_MULT : 1;
+    mult *= mysterySpeed(m, p); // ŚLIMAK / MIKRUS
     if (m.quake?.phase === 'shake' && !p.mayhemGiant) mult *= M.QUAKE_SLOW; // (they stagger)
     for (const z of m.zones) {
       if (Math.hypot(p.pos.x - z.x, p.pos.z - z.z) <= z.r) {
@@ -2380,7 +2407,12 @@ export function stepMayhem(engine, dt) {
   m.crateT -= dt;
   if (m.crateT <= 0) {
     m.crateT = rand(M.CRATE_GAP_MIN, M.CRATE_GAP_MAX);
-    if (m.crates.filter((c) => c.kind !== 'mushroom').length < M.CRATE_MAX) spawnCrate(engine);
+    if (m.crates.filter((c) => c.kind !== 'mushroom' && c.kind !== 'mystery').length < M.CRATE_MAX) spawnCrate(engine);
+  }
+  // SKRZYNKA „?”: often, one at a time, besides the others
+  if (!m.crates.some((c) => c.kind === 'mystery')) {
+    m.myst.t -= dt;
+    if (m.myst.t <= 0 && engine.phase === 'playing') m.myst.t = spawnCrate(engine, 'mystery') ? rand(MYSTERY.GAP_MIN, MYSTERY.GAP_MAX) : 2;
   }
   // DWIE PIŁKI: none has fallen by now, so one falls anyway (not while a second ball is in play; retried if no spot)
   if (m.multiballT != null) {
@@ -2438,6 +2470,7 @@ export function stepMayhem(engine, dt) {
   stepMoon(engine, dt);
   stepTicking(engine, dt);
   stepClone(engine, dt);
+  stepMystery(engine, dt, MYSTERY_API);
 
   // FINAŁ: the last half minute of normal time
   if (!m.finale && !engine.inExtraTime && engine.half >= 2 && engine.phase === 'playing' && engine.clockSec >= engine.halfDurationSec * 2 - M.FINALE_SEC) {
@@ -2523,6 +2556,7 @@ export function mayhemSnapshot(engine) {
     ticking: m.ticking ? { id: m.ticking.id, team: m.ticking.team, t: m.ticking.t, dur: M.TICK_SEC } : null, // TYKAJĄCA PIŁKA
     clone: m.clone ? { id: m.clone.id, team: m.clone.team, t: m.clone.t, dur: M.CLONE_SEC } : null, // KLON
     rubble: m.rubble, // GRUZ (live, like the zones)
+    mystery: mysterySnapshot(m), // SKRZYNKA „?”
     // DWIE PIŁKI: the second ball (live objects, like the rest)
     extraBall: m.extraBall ? { id: m.extraBall.id, pos: m.extraBall.ball.pos, vel: m.extraBall.ball.vel, left: m.extraBall.left, total: M.MULTIBALL_SEC, team: m.extraBall.team } : null,
   };

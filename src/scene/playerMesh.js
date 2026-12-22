@@ -2735,8 +2735,9 @@ export class LegoPlayerVisual {
 
     // Ground shadow reacts gently to jumps / dives
     const lift = Math.max(0, bodyY + py);
-    // ROZWAŁKA: OLBRZYM (the mushroom crate) is twice the size: he grows / shrinks on a bouncy spring
-    const giantGoal = state.giant ? GIANT_SCALE : 1;
+    // ROZWAŁKA: OLBRZYM (the mushroom crate) is twice the size, the „?” crate's big keeper and MIKRUS have
+    // their own (state.scale): he grows / shrinks on a bouncy spring
+    const giantGoal = state.giant ? GIANT_SCALE : state.scale || 1;
     if (giantGoal !== 1 || this._giantS !== 1) {
       this._giantS ??= 1;
       this._giantV ??= 0;
@@ -2746,7 +2747,7 @@ export class LegoPlayerVisual {
         this._giantS = 1;
         this._giantV = 0;
       }
-      const s = Math.max(0.6, this._giantS);
+      const s = Math.max(0.45, this._giantS);
       this.yawGroup.scale.setScalar(s);
       this._tagBaseY ??= this.nametagSprite.position.y;
       this.nametagSprite.position.y = this._tagBaseY * s;

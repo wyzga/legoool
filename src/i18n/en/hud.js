@@ -436,6 +436,12 @@ export default {
   Klon: 'Clone',
   'Tykająca piłka': 'Ticking ball',
   Kauczuk: 'Rubber ball',
+  'Wielki bramkarz': 'Giant keeper',
+  Mikrus: 'Shrunk',
+  'Ślimak': 'Snail',
+  'Na odwrót': 'Reversed',
+  Klocek: 'Brick ball',
+  'Awaria prądu': 'Power cut',
   'Księżycowa klatka': 'Moon cage',
   'Super strzał gotowy: strzelaj!': 'Super shot ready: shoot!',
   // KLOCKOWE OKO JASTRZĘBIA (ui/goalLineHud.js, the scoreboard's frame)

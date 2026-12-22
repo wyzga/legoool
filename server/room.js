@@ -244,6 +244,7 @@ function compactState(state, superSnap, tick, scuffleSnap = null, duelSnap = nul
       yellowCards: p.yellowCards,
       captain: p.captain || undefined, // OPASKA KAPITANA (only the two with the armband carry it)
       giant: p.giant || undefined, // ROZWAŁKA: OLBRZYM / KLON (only while on)
+      scale: p.scale !== 1 ? p.scale : undefined, // ...the „?” crate's big keeper / tiny man
       clone: p.clone || undefined,
       pos: { x: r2(p.pos.x), y: r2(p.pos.y), z: r2(p.pos.z) },
       vel: { x: r2(p.vel.x), y: r2(p.vel.y), z: r2(p.vel.z) },

@@ -1446,6 +1446,7 @@ async function bootstrap() {
       ticking: t('Tykająca piłka! Wybuchnie za 5 sekund, pozbądź się jej'),
       clone: t('Skrzynka: klon! Gracie w pięciu'),
       moon: t('Księżycowa klatka! Piłka unosi się przez 12 sekund'),
+      mystery: t('Skrzynka „?”: losowanie...'),
     };
     const MAYHEM_TOASTS_RIVAL = {
       bomb: t('Rywale mają super strzał!'),
@@ -1462,6 +1463,34 @@ async function bootstrap() {
       ticking: t('Tykająca piłka! Wybuchnie za 5 sekund, pozbądź się jej'),
       clone: t('Rywale mają klona! Grają w pięciu'),
       moon: t('Księżycowa klatka! Piłka unosi się przez 12 sekund'),
+      mystery: t('Rywale otwierają skrzynkę „?”'),
+    };
+    // SKRZYNKA „?”: what came out of it, for the side that took it and for the other one
+    const MYSTERY_TOASTS = {
+      turbo: t('Skrzynka „?”: turbo! Biegasz szybciej'),
+      bomb: t('Skrzynka „?”: super strzał gotowy!'),
+      keeper: t('Skrzynka „?”: wielki bramkarz! Zasłania całą bramkę'),
+      hammer: t('Skrzynka „?”: młot! Klocki z muru rywali'),
+      slug: t('Skrzynka „?”: ślimak! Biegasz wolniej'),
+      boom: t('Skrzynka „?”: bum! Wybuchła w rękach'),
+      mini: t('Skrzynka „?”: mikrus! Jesteś malutki, uciekaj rywalom'),
+      reverse: t('Skrzynka „?”: na odwrót! Sterowanie działa odwrotnie'),
+      sabotage: t('Skrzynka „?”: sabotaż! Klocki z twojego muru'),
+      cube: t('Klocek! Piłka jest kostką i skacze, gdzie chce'),
+      blackout: t('Awaria prądu! Gasną światła'),
+    };
+    const MYSTERY_TOASTS_RIVAL = {
+      turbo: t('Rywale mają turbo!'),
+      bomb: t('Rywale mają super strzał!'),
+      keeper: t('Rywale mają wielkiego bramkarza!'),
+      hammer: t('Młot rywali wali w twój mur!'),
+      slug: t('Rywale wylosowali ślimaka!'),
+      boom: t('Bum! Skrzynka wybuchła rywalom'),
+      mini: t('Rywale mają mikrusa: dopadnij go!'),
+      reverse: t('Rywale mają sterowanie na odwrót!'),
+      sabotage: t('Sabotaż! Rywale rozbili swój mur'),
+      cube: t('Klocek! Piłka jest kostką i skacze, gdzie chce'),
+      blackout: t('Awaria prądu! Gasną światła'),
     };
     // mine: the side whose toasts are "yours" (offline red; online the seat's; a watcher's: red). ROZWAŁKA WE DWÓCH
     // (offline, both sides human): each side's own news told as theirs, named (Czerwoni / Niebiescy), its own pad
@@ -1477,6 +1506,12 @@ async function bootstrap() {
           matchHud?.showToast(named((evt.team === mine ? MAYHEM_TOASTS : MAYHEM_TOASTS_RIVAL)[evt.kind] || ''), 2200);
           if (evt.team === mine) engine?.rumble?.({ duration: 140, strong: 0.4, weak: 0.5 }, both ? evt.team : undefined);
           break;
+        case 'mayhem_mystery': {
+          const text = (evt.team === mine ? MYSTERY_TOASTS : MYSTERY_TOASTS_RIVAL)[evt.kind] || '';
+          matchHud?.showToast(evt.tone === 'both' ? text : named(text), 2400);
+          if (evt.team === mine && evt.tone === 'bad') engine?.rumble?.({ duration: 260, strong: 0.7, weak: 0.3 }, both ? evt.team : undefined);
+          break;
+        }
         case 'mayhem_crate':
           if (evt.kind === 'mushroom') matchHud?.showToast(t('Grzybek na boisku! Biegnij po niego'), 2400);
           break;
@@ -2798,6 +2833,8 @@ async function bootstrap() {
       else if (kind === 'crate_land') audio?.playConeKnock?.(true);
       else if (kind === 'land') audio?.playShotImpact?.(1);
       else if (kind === 'knock') audio?.playBrickCrunch?.(0.7);
+      else if (kind === 'mystery_bad') audio?.playBoing?.(0.9); // SKRZYNKA „?”: a bad one
+      else if (kind === 'lights_out') audio?.playFloodlightClunk?.(false, 1);
       else if (kind === 'super') audio?.playShotImpact?.(1);
       else if (kind === 'fire') {
         audio?.playScorch?.(); // the turf burns (scorch.mp3)

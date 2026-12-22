@@ -30,6 +30,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PITCH } from '../game/constants.js';
 import { MAYHEM as M, WALL_BRICKS } from '../game/mayhem.js';
+import { MYSTERY } from '../game/mayhemMystery.js';
 import { ownGoalX } from '../game/sides.js';
 import { legendDragonFor } from './legendDragon.js';
 import { makeDragonState } from './introShots.js';
@@ -110,7 +111,28 @@ export const CRATE_LOOK = Object.freeze({
   ticking: { color: TICK_COLOR, dark: '#4a0510', label: t('TYKAJĄCA PIŁKA!') },
   clone: { color: CLONE_COLOR, dark: '#075a6e', label: t('KLON!') },
   moon: { color: MOON_COLOR, dark: '#3b2a78', label: t('KSIĘŻYCOWA KLATKA!') }, // rare: low gravity
+  mystery: { color: 0xffffff, dark: '#16121f', label: '?' }, // SKRZYNKA „?”: striped, its light runs through the colours
 });
+
+// SKRZYNKA „?”: what the roulette over the taker's head shows, and the colour of good / bad / both
+const MYSTERY_CARDS = {
+  turbo: t('TURBO!'),
+  bomb: t('SUPER STRZAŁ!'),
+  keeper: t('WIELKI BRAMKARZ!'),
+  hammer: t('MŁOT!'),
+  slug: t('ŚLIMAK!'),
+  boom: t('BUM!'),
+  mini: t('MIKRUS!'),
+  reverse: t('NA ODWRÓT!'),
+  sabotage: t('SABOTAŻ!'),
+  cube: t('KLOCEK!'),
+  blackout: t('AWARIA PRĄDU!'),
+};
+const TONE_CSS = { good: '#12924c', bad: '#c81e32', both: '#6d28d9' };
+const TONE_COLOR = { good: 0x2ee67a, bad: 0xff3b4e, both: 0xa06bff };
+const MYSTERY_CARD_SEC = 1.7; // the result stays over him this long
+const MYSTERY_SPIN_SEC = 0.09; // a card of the roulette
+const BLACKOUT_DARK = 0.03; // AWARIA PRĄDU: what is left of the light (next to nothing: the map and the HUD stay)
 
 // the walls' bricks, by course: Wisła's red-white-blue, the rivals' blues
 const WALL_COLORS = {
@@ -160,7 +182,23 @@ function crateTexture(kind) {
     g.stroke();
     g.fill();
   };
-  if (kind === 'bomb') {
+  if (kind === 'mystery') {
+    // five stripes of the powers' colours, a big question mark
+    ['#ff3b4e', '#ffb21e', '#2ee67a', '#2f9bff', '#a24bff'].forEach((stripe, i) => {
+      g.fillStyle = stripe;
+      g.fillRect(0, (i * 128) / 5, 128, 128 / 5 + 1);
+    });
+    g.strokeStyle = look.dark;
+    g.lineWidth = 10;
+    g.strokeRect(5, 5, 118, 118);
+    g.font = '900 100px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 14;
+    g.strokeText('?', 64, 70);
+    g.fillStyle = '#fff';
+    g.fillText('?', 64, 70);
+  } else if (kind === 'bomb') {
     // the white star
     const pts = [];
     for (let i = 0; i < 10; i++) {
@@ -696,6 +734,7 @@ export class MayhemFx {
     this._buildBallFx();
     this._buildMoon(); // KSIĘŻYCOWA KLATKA
     this._buildClone();
+    this._buildMystery();
   }
 
   _own(...things) {
@@ -1239,7 +1278,7 @@ export class MayhemFx {
       this.crateMats[kind] = this._own(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22 }));
     }
     this.crates = [];
-    for (let i = 0; i < M.CRATE_MAX + 2; i++) { // (+ one landing, + GRZYBEK)
+    for (let i = 0; i < M.CRATE_MAX + 3; i++) { // (+ one landing, + GRZYBEK, + the „?”)
       const g = new THREE.Group();
       const mesh = new THREE.Mesh(box, this.crateMats.bomb);
       const beam = new THREE.Mesh(
@@ -1278,6 +1317,11 @@ export class MayhemFx {
         slot.g.position.set(c.x, 0, c.z);
         slot.g.scale.setScalar(c.kind === 'mushroom' ? 1.35 : 1); // GRZYBEK: the big one
         slot.g.visible = true;
+      }
+      if (c.kind === 'mystery') {
+        const hue = (this.time * 0.35) % 1;
+        slot.beam.material.color.setHSL(hue, 1, 0.6);
+        slot.ring.material.color.setHSL(hue, 1, 0.6);
       }
       const u = Math.min(1, c.age / M.CRATE_FALL_SEC);
       const landed = u >= 1;
@@ -2306,6 +2350,127 @@ export class MayhemFx {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // SKRZYNKA „?”: the card over the taker's head (roulette, then the result), KLOCEK's cube
+  // ---------------------------------------------------------------------------------------------
+  _buildMystery() {
+    const card = (text, css) => {
+      const c = document.createElement('canvas');
+      c.width = 384;
+      c.height = 112;
+      const g = c.getContext('2d');
+      g.fillStyle = css;
+      g.beginPath();
+      g.roundRect(6, 6, 372, 100, 26);
+      g.fill();
+      g.lineWidth = 8;
+      g.strokeStyle = '#fff';
+      g.stroke();
+      let size = 58;
+      const font = () => (g.font = `italic 900 ${size}px system-ui, sans-serif`);
+      for (font(); g.measureText(text).width > 336 && size > 24; size -= 2) font();
+      g.fillStyle = '#fff';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, 192, 59);
+      const tex = this._own(new THREE.CanvasTexture(c));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+    this.mystTex = {};
+    for (const [kind, , tone] of MYSTERY.KINDS) this.mystTex[kind] = card(MYSTERY_CARDS[kind], TONE_CSS[tone]);
+    this.mystCard = new THREE.Sprite(this._own(new THREE.SpriteMaterial({ map: this.mystTex.turbo, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false })));
+    this.mystCard.visible = false;
+    this.mystCard.renderOrder = 13;
+    this.group.add(this.mystCard);
+    this._mystShow = null; // the result: { kind, playerId, t }
+    this._mystSpin = -1;
+
+    // KLOCEK: a studded cube in the ball's place
+    const R = XBALL_R;
+    const parts = [new THREE.BoxGeometry(R * 1.75, R * 1.75, R * 1.75).toNonIndexed()];
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const axis of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const d = new THREE.Vector3(...axis);
+      for (const a of [-1, 1]) {
+        for (const b of [-1, 1]) {
+          const stud = new THREE.CylinderGeometry(R * 0.24, R * 0.24, R * 0.2, 10).toNonIndexed();
+          stud.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d));
+          const at = [d.x, d.y, d.z];
+          const rest = [0, 1, 2].filter((i) => !at[i]);
+          const p = [d.x * R * 0.94, d.y * R * 0.94, d.z * R * 0.94];
+          p[rest[0]] = a * R * 0.42;
+          p[rest[1]] = b * R * 0.42;
+          stud.translate(...p);
+          parts.push(stud);
+        }
+      }
+    }
+    const geo = this._own(mergeGeometries(parts));
+    for (const p of parts) p.dispose();
+    this.cubeMesh = new THREE.Mesh(geo, this._own(new THREE.MeshStandardMaterial({ color: 0xffd21e, emissive: 0x6a4a00, emissiveIntensity: 0.6, roughness: 0.35, metalness: 0 })));
+    this.cubeMesh.visible = false;
+    this._cubeAxis = new THREE.Vector3();
+    this._cubeDq = new THREE.Quaternion();
+  }
+
+  /** The cube takes the ball's place in the drawn ball (ballMesh.js), so it goes wherever the ball goes. */
+  _setCube(on) {
+    const visual = this.world.ballVisual;
+    if (!visual?.ballPivot || this.cubeMesh.visible === on) return;
+    if (on && this.cubeMesh.parent !== visual.ballPivot) visual.ballPivot.add(this.cubeMesh);
+    this.cubeMesh.visible = on;
+    visual.ballSpin.visible = !on;
+  }
+
+  _syncMystery(m, state, dt) {
+    const my = m.mystery;
+    // KLOCEK: it tumbles with the ball's run
+    this._setCube(Boolean(my?.cube > 0));
+    const v = state.ball?.vel;
+    if (this.cubeMesh.visible && v && dt > 0) {
+      const h = Math.hypot(v.x, v.z);
+      if (h > 0.05) {
+        this._cubeAxis.set(v.z / h, 0, -v.x / h);
+        this._cubeDq.setFromAxisAngle(this._cubeAxis, (h / XBALL_R) * 0.6 * dt);
+        this.cubeMesh.quaternion.premultiply(this._cubeDq);
+      }
+    }
+    // the card: the roulette while it runs, then what it gave
+    let kind = null;
+    let id = null;
+    let pop = 1;
+    if (my?.roll) {
+      const i = Math.floor(this.time / MYSTERY_SPIN_SEC);
+      kind = MYSTERY.KINDS[(i + my.roll.id * 3) % MYSTERY.KINDS.length][0];
+      id = my.roll.playerId;
+      pop = 0.82;
+      if (i !== this._mystSpin) {
+        this._mystSpin = i;
+        if (dt > 0) this.onSound?.('tick', 0.25);
+      }
+    } else if (this._mystShow) {
+      this._mystShow.t -= dt;
+      if (this._mystShow.t <= 0) this._mystShow = null;
+      else {
+        ({ kind, playerId: id } = this._mystShow);
+        pop = 1 + 0.45 * smooth(MYSTERY_CARD_SEC - 0.22, MYSTERY_CARD_SEC, this._mystShow.t);
+      }
+    }
+    const p = kind ? (state.players || []).find((q) => q.id === id) : null;
+    this.mystCard.visible = Boolean(p && !p.hidden && !p.sentOff);
+    if (!this.mystCard.visible) return;
+    this.mystCard.material.map = this.mystTex[kind];
+    this.mystCard.position.set(p.pos.x, 4.3 * Math.max(1, p.scale || 1), p.pos.z);
+    this.mystCard.scale.set(4.1 * pop, 1.2 * pop, 1);
+  }
+
+  _clearMystery() {
+    this._mystShow = null;
+    this.mystCard.visible = false;
+    this._setCube(false);
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // KLON: a tube of light round the fifth man
   // ---------------------------------------------------------------------------------------------
   _buildClone() {
@@ -2350,6 +2515,7 @@ export class MayhemFx {
   setActive(on) {
     this.active = Boolean(on);
     this.group.visible = this.active;
+    this._clearMystery();
     // the floodlights turned down: fire, crates and the super shot's trail stand out against the dark
     const renderer = this.world.renderer;
     if (renderer) {
@@ -2495,10 +2661,27 @@ export class MayhemFx {
         const look = CRATE_LOOK[evt.kind] || CRATE_LOOK.bomb;
         fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 0.6, count: 20, fwd: 0, speed: [3, 9], up: [4, 10], palette: [[look.color, look.color, 0xffffff]], scale: [0.9, 1.5], life: [0.9, 1.5] });
         fx?._ring?.(evt.pos.x, evt.pos.z, 3.2, look.color, 1);
-        fx?._pop?.(look.label, evt.pos.x, 2.6, evt.pos.z, evt.team);
+        if (evt.kind !== 'mystery') fx?._pop?.(look.label, evt.pos.x, 2.6, evt.pos.z, evt.team); // (the „?” has its card)
         this.onSound?.('pickup', evt.kind);
         break;
       }
+      case 'mayhem_mystery': {
+        const color = TONE_COLOR[evt.tone] || TONE_COLOR.both;
+        this._mystShow = { kind: evt.kind, playerId: evt.playerId, t: MYSTERY_CARD_SEC };
+        fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 1.8, count: 22, fwd: 0, speed: [3, 8], up: [3, 9], palette: [[color, color, 0xffffff]], scale: [0.8, 1.4], life: [0.8, 1.4] });
+        fx?._ring?.(evt.pos.x, evt.pos.z, 3.4, color, 1);
+        if (evt.kind === 'boom') {
+          fx?._burst?.({ x: evt.pos.x, z: evt.pos.z, y: 0.8, count: 30, fwd: 0, speed: [5, 14], up: [4, 12], palette: [[0xffb21e, 0xff3b4e, 0x444450]], scale: [0.9, 1.7], life: [0.8, 1.5] });
+          this.onSound?.('blast');
+        } else if (evt.kind === 'blackout') this.onSound?.('lights_out');
+        else this.onSound?.(evt.tone === 'bad' ? 'mystery_bad' : 'pickup', evt.kind);
+        break;
+      }
+      case 'mayhem_bigsave':
+        fx?._ring?.(evt.pos.x, evt.pos.z, 2.6, 0xffffff, 0.8);
+        w.cameraController?.addShake?.(0.25);
+        this.onSound?.('shield', 1);
+        break;
       case 'mayhem_crate':
         // GRZYBEK: everybody should see it coming
         if (evt.kind === 'mushroom') {
@@ -2716,6 +2899,7 @@ export class MayhemFx {
     this._syncBallFx(m, state, dt);
     this._syncMoon(m, state, dt);
     this._syncClone(m, state);
+    this._syncMystery(m, state, dt);
     this._syncCracks(dt);
     this._syncGlassFx(m, dt);
     if (this._superCrackT > 0) this._superCrackT = Math.max(0, this._superCrackT - dt);
@@ -2724,7 +2908,10 @@ export class MayhemFx {
     this._syncQuake(dt);
     const lit = this._syncBolt(dt);
     const renderer = this.world.renderer;
-    if (renderer && this._exposure != null) renderer.toneMappingExposure = this._exposure * DIM_EXPOSURE * this._syncFinale(m, state) * (1 + 1.5 * lit);
+    // AWARIA PRĄDU: the floodlights go out, flicker and come back
+    const out = m.mystery?.blackout || 0;
+    const dark = out > 0 ? 1 - (1 - BLACKOUT_DARK) * smooth(0, 0.6, out) * (out < 0.9 && Math.sin(this.time * 40) > 0.3 ? 0.35 : 1) : 1;
+    if (renderer && this._exposure != null) renderer.toneMappingExposure = this._exposure * DIM_EXPOSURE * this._syncFinale(m, state) * (1 + 1.5 * lit) * dark;
     // ripples on the glass
     for (const r of this.ripples) {
       if (!r.mesh.visible) continue;
