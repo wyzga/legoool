@@ -6,6 +6,10 @@
  * public/assets/tex/{red,blue}. The black third kit and the keeper's kit have their own scripts
  * (build_black_kit.mjs, build_gk_kit.mjs); all three take the Kappa mark from lib/kappa_mark.mjs.
  *
+ * The painters are also what the BLIND FUTBOL team's shirts are made of (build_bf_kit.mjs): their last
+ * argument takes the few things that differ there (one chest sponsor, their own back sponsor, plain sleeves,
+ * shorts with the Kappa mark and the number only).
+ *
  * Usage:
  *   node scripts/build_squad_kits.mjs [--variant red|blue] [--outDir <dir>] [--roster <roster.json>]
  *   (no --variant: both sets)
@@ -126,7 +130,7 @@ function archedSurnameSvg(text, cx, cy, baseFontSize, radius = 1150, fill = "#FF
 // ---------------------------------------------------------------------------
 // Kit Specifications (Red = Red jersey + White shorts + White socks; Blue = Royal Blue retro polo)
 // ---------------------------------------------------------------------------
-const KITS = {
+export const KITS = {
   red: {
     jerseyHex: "#A60615",
     jerseyDarkHex: "#820410",
@@ -188,7 +192,7 @@ const KITS = {
 // ---------------------------------------------------------------------------
 // 1. TORSO FRONT (per kit + skin tone for neck opening!)
 // ---------------------------------------------------------------------------
-function makeTorsoFrontSvg(kit, skin) {
+export function makeTorsoFrontSvg(kit, skin, { wienkra = true } = {}) {
   const W = 1540, H = 1280;
   let sashBlock = "";
   if (kit.hasDiagonal1906) {
@@ -249,14 +253,14 @@ function makeTorsoFrontSvg(kit, skin) {
     <polygon points="${starPoints(1075, 222, 34)}" fill="${kit.goldHex}"/>
   </g>
   ${superSvg(770, 698, 198, "#FFFFFF")}
-  ${wienkraSvg(770, 968, 152, "#FFFFFF")}
+  ${wienkra ? wienkraSvg(770, 968, 152, "#FFFFFF") : ""}
 </svg>`;
 }
 
 // ---------------------------------------------------------------------------
 // 2. TORSO BACK (per player: surname + number + SYNERISE!)
 // ---------------------------------------------------------------------------
-function makeTorsoBackSvg(kit, player) {
+export function makeTorsoBackSvg(kit, player, { sponsor = null } = {}) {
   const W = 1540, H = 1280;
   const backCollar = kit.hasPoloCollar
     ? `<path d="M 475,0 L 1065,0 L 1022,124 Q 770,158 518,124 Z" fill="#FFFFFF" stroke="#C8D3E4" stroke-width="6"/>`
@@ -279,7 +283,7 @@ function makeTorsoBackSvg(kit, player) {
   ${backCollar}
   ${archedSurnameSvg(player.surname, 770, kit.hasPoloCollar ? 268 : 246, 170, 1150, "#FFFFFF")}
   ${numBlock}
-  ${syneriseSvg(770, 1084, 740, "#FFFFFF")}
+  ${sponsor ?? syneriseSvg(770, 1084, 740, "#FFFFFF")}
   <line x1="90" y1="1248" x2="1450" y2="1248" stroke="${kit.jerseyLineHex}" stroke-width="5" stroke-dasharray="16,12" opacity="0.28"/>
 </svg>`;
 }
@@ -287,7 +291,7 @@ function makeTorsoBackSvg(kit, player) {
 // ---------------------------------------------------------------------------
 // 3. SLEEVES (shared per kit)
 // ---------------------------------------------------------------------------
-function makeSleeveSvg(kit, side) {
+export function makeSleeveSvg(kit, side, { marks = true } = {}) {
   const W = 1320, H = 1260;
   let cuffBlock = "";
   if (kit.hasPatternedCuffs) {
@@ -306,15 +310,14 @@ function makeSleeveSvg(kit, side) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <rect width="${W}" height="${H}" fill="${kit.jerseyHex}"/>
   <line x1="660" y1="0" x2="660" y2="1260" stroke="${kit.jerseyDarkHex}" stroke-width="4" opacity="0.20"/>
-  ${kappaOminiSvg(kappaX, 235, 220, "#FFFFFF")}
-  ${jdBlock}${cuffBlock}
+  ${marks ? kappaOminiSvg(kappaX, 235, 220, "#FFFFFF") + jdBlock : ""}${cuffBlock}
 </svg>`;
 }
 
 // ---------------------------------------------------------------------------
 // 4. LEGS FRONT (per player: exact shorts number + exact skin tone for knees!)
 // ---------------------------------------------------------------------------
-function makeLegsFrontSvg(kit, player, skin) {
+export function makeLegsFrontSvg(kit, player, skin, { plainShorts = false } = {}) {
   const W = 1540, H = 1790;
   let sockRibs = "";
   for (let rx = 20; rx < W; rx += 22) {
@@ -366,7 +369,7 @@ function makeLegsFrontSvg(kit, player, skin) {
 
   <g>
     ${numText}
-    ${kit.shortsCrestOnWhite
+    ${plainShorts ? "" : kit.shortsCrestOnWhite
       ? `<polygon points="${starPoints(385, 502, 17)}" fill="${kit.goldHex}"/>
          <g transform="translate(385, 592)">
            <path d="M 0,-78 C 46,-60 66,-48 66,-18 C 66,34 32,64 0,80 C -32,64 -66,34 -66,-18 C -66,-48 -46,-60 0,-78 Z" fill="#A60615" stroke="${kit.goldHex}" stroke-width="7"/>
@@ -376,8 +379,9 @@ function makeLegsFrontSvg(kit, player, skin) {
          <polygon points="${starPoints(385, 594, 72)}" fill="#FFFFFF"/>`}
   </g>
   <g>
-    ${szubrytSvg(1165, 466, 350, kit.shortsLogoHex, kit.shortsMountainHex)}
-    ${kappaOminiSvg(1165, 598, 200, kit.shortsLogoHex)}
+    ${plainShorts
+      ? kappaOminiSvg(1165, 420, 220, kit.shortsLogoHex)
+      : szubrytSvg(1165, 466, 350, kit.shortsLogoHex, kit.shortsMountainHex) + kappaOminiSvg(1165, 598, 200, kit.shortsLogoHex)}
   </g>
 
   <rect x="0" y="676" width="695" height="20" fill="${kit.hemBand1}"/><rect x="0" y="696" width="695" height="22" fill="${kit.hemBand2}"/><rect x="0" y="718" width="695" height="17" fill="${kit.hemBand3}"/>
@@ -400,7 +404,7 @@ function makeLegsFrontSvg(kit, player, skin) {
 </svg>`;
 }
 
-function makeLegsBackSvg(kit, skin) {
+export function makeLegsBackSvg(kit, skin) {
   const W = 1540, H = 1580;
   let sockRibs = "";
   for (let rx = 20; rx < W; rx += 22) {
@@ -480,4 +484,4 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });

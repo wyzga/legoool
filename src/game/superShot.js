@@ -724,7 +724,7 @@ export class SuperShot {
     if (this.team !== 'red') return;
     const v = this.shooterVisual;
     const legend =
-      !this.noLegends && (this._forcedLegend || this.superCount + 1 === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
+      !this._legendsOff && (this._forcedLegend || this.superCount + 1 === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
     const list = shotChoices(this.engine.players, p, this.D, legend);
     let def;
     if (legend) def = this._forcedLegendKind || (Math.random() < RAJD_CHANCE ? 'rajd' : 'atom');
@@ -972,7 +972,7 @@ export class SuperShot {
     if (this.team === 'red') this.superCount += 1;
     const v = this.shooterVisual;
     this.legend =
-      this.team === 'red' && !this.noLegends && (this._forcedLegend || this.superCount === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
+      this.team === 'red' && !this._legendsOff && (this._forcedLegend || this.superCount === LEGEND.AT) && Boolean(v?.figure) && !isLegendVisual(v);
     this._forcedLegend = false;
     const chosen = this._choice ? this._choice.list[this._choice.idx] : null;
     const chosenLegend = this._choice?.legend ? chosen : null;
@@ -2559,9 +2559,14 @@ export class SuperShot {
   // ===========================================================================
   // KUBA (game/kubaRun.js)
   // ===========================================================================
+  /** No LEGENDA and no Kuba: the matches of the old days (noLegends) and BLIND FUTBOL. */
+  get _legendsOff() {
+    return this.noLegends || Boolean(this.engine?.blind);
+  }
+
   /** Their goal that puts us three behind in the 2nd half arms him (once a match). */
   _kubaEvent(evt) {
-    if (evt?.type !== 'goal' || this.team !== 'red' || this._kubaUsed || this._kubaArmed || this.noLegends) return;
+    if (evt?.type !== 'goal' || this.team !== 'red' || this._kubaUsed || this._kubaArmed || this._legendsOff) return;
     const e = this.engine;
     if (evt.team !== this.opp || (e.half || 1) !== 2 || e.localVersus || e.mayhem) return;
     const sc = evt.score || e.score || {};

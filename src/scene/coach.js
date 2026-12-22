@@ -23,6 +23,7 @@ import { refreshKlocuchSkin } from './klocuchFigure.js';
 import { isLowEnd } from './perfTier.js';
 import { nearMissOf } from '../game/nearMiss.js';
 import { eraOfWorld, showsCoach } from '../game/retroEra.js';
+import { BF_COACHES, isBfSquad } from '../game/bfSquad.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -56,6 +57,7 @@ export const COACH_TUNING = Object.freeze({
 
 const JOP_RED = '#A60615'; // Wisła red (KIT_BASE_HEX.red)
 const RIVAL_BLUE = '#0340A8'; // the friendly's blue (KIT_BASE_HEX.blue)
+const BF_NAVY = '#2B3F7E'; // BLIND FUTBOL: the coaches' navy Wisła tracksuits
 
 /** Mariusz Jop as a Klocuch: face shapes from a roster entry, but bald and clean-shaven. */
 export function jopData(roster = [], red = [], blue = []) {
@@ -98,6 +100,11 @@ export function rivalCoachData(roster = [], red = [], blue = []) {
     browHex: '#4E4740',
     browStyle: 'stern',
   };
+}
+
+/** BLIND FUTBOL's coach of one side (game/bfSquad.js) over a roster entry's face shapes. */
+export function bfCoachData(team, roster = []) {
+  return { ...rivalCoachData(roster), ...BF_COACHES[team] };
 }
 
 /**
@@ -482,18 +489,19 @@ export function attachCoach({ world, roster = [] } = {}) {
       // MECZE Z KRONIKI (retroEra.js): no technical area in 1932 or 1979 - nobody on the touchline
       if (this.playerFactory?.ready !== false && showsCoach(eraOfWorld(this))) {
         const low = isLowEnd();
-        coaches.red = new CoachVisual(this.playerFactory, jopData(roster, redSquad, blueSquad), 'red', {
-          jacket: JOP_RED,
-          trousers: '#141B2D',
+        const bf = isBfSquad(redSquad); // (BLIND FUTBOL has its own two, in navy)
+        coaches.red = new CoachVisual(this.playerFactory, bf ? bfCoachData('red', roster) : jopData(roster, redSquad, blueSquad), 'red', {
+          jacket: bf ? BF_NAVY : JOP_RED,
+          trousers: bf ? '#1F2C57' : '#141B2D',
           shadows: !low,
         });
         this.playersGroup.add(coaches.red.root);
         const buildBlue = () => {
           // the visitors in their own colours (Twierdza clubs carry their kit on the squad entries)
           const kit = (blueSquad || []).find((p) => p?.kit && !p.isGK)?.kit;
-          coaches.blue = new CoachVisual(this.playerFactory, rivalCoachData(roster, redSquad, blueSquad), 'blue', {
-            jacket: kit?.jersey || RIVAL_BLUE,
-            trousers: '#15171C',
+          coaches.blue = new CoachVisual(this.playerFactory, bf ? bfCoachData('blue', roster) : rivalCoachData(roster, redSquad, blueSquad), 'blue', {
+            jacket: bf ? BF_NAVY : kit?.jersey || RIVAL_BLUE,
+            trousers: bf ? '#1F2C57' : '#15171C',
             shadows: !low,
           });
           this.playersGroup.add(coaches.blue.root);

@@ -226,7 +226,7 @@ function makeSleeveCamoSvg() {
 // ---------------------------------------------------------------------------
 // 1. TORSO FRONT (per skin tone)
 // ---------------------------------------------------------------------------
-function makeGkTorsoFrontSvg(skin) {
+export function makeGkTorsoFrontSvg(skin, { wienkra = true } = {}) {
   const W = 1540, H = 1280;
 
   // Unified bold Electric Neon Lime-Yellow (#D4FF28) curved raglan shoulder panels extending cleanly to x=0 / x=1540!
@@ -276,14 +276,14 @@ function makeGkTorsoFrontSvg(skin) {
     <polygon points="${starPoints(1075, 222, 36)}" fill="${GK_COLORS.goldHex}"/>
   </g>
   ${superSvg(770, 698, 198, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex)}
-  ${wienkraSvg(770, 968, 152, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex)}
+  ${wienkra ? wienkraSvg(770, 968, 152, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex) : ""}
 </svg>`;
 }
 
 // ---------------------------------------------------------------------------
 // 2. TORSO BACK (per player: neon-yellow arched surname + number + SYNERISE)
 // ---------------------------------------------------------------------------
-function makeGkTorsoBackSvg(player) {
+export function makeGkTorsoBackSvg(player, { sponsor = null } = {}) {
   const W = 1540, H = 1280;
 
   // Clean sweeping raglan panels kept clear of arched surname!
@@ -323,7 +323,7 @@ function makeGkTorsoBackSvg(player) {
   ${backCollar}
   ${archedSurnameSvg(player.surname, 770, 250, 170, 1150, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex)}
   ${numBlock}
-  ${syneriseSvg(770, 1084, 740, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex)}
+  ${sponsor ?? syneriseSvg(770, 1084, 740, GK_COLORS.sponsorYellowHex, GK_COLORS.seamDarkHex)}
   <line x1="90" y1="1248" x2="1450" y2="1248" stroke="${GK_COLORS.seamDarkHex}" stroke-width="5" stroke-dasharray="16,12" opacity="0.30"/>
 </svg>`;
 }
@@ -331,7 +331,7 @@ function makeGkTorsoBackSvg(player) {
 // ---------------------------------------------------------------------------
 // 3. SLEEVES (left with NEON YELLOW JD badge + lime cuff; right with lime cuff)
 // ---------------------------------------------------------------------------
-function makeGkSleeveSvg(side) {
+export function makeGkSleeveSvg(side, { marks = true } = {}) {
   const W = 1320, H = 1260;
   const kappaX = side === "left" ? 590 : 730;
   const jdBlock = side === "left"
@@ -356,8 +356,7 @@ function makeGkSleeveSvg(side) {
   ${makeSleeveCamoSvg()}
   <line x1="660" y1="0" x2="660" y2="1260" stroke="${GK_COLORS.camoDarkHex}" stroke-width="4" opacity="0.22"/>
   ${shoulderStripe}
-  ${kappaOminiSvg(kappaX, 245, 220, "#FFFFFF", GK_COLORS.seamDarkHex)}
-  ${jdBlock}
+  ${marks ? kappaOminiSvg(kappaX, 245, 220, "#FFFFFF", GK_COLORS.seamDarkHex) + jdBlock : ""}
   ${cuffBlock}
 </svg>`;
 }
@@ -365,7 +364,7 @@ function makeGkSleeveSvg(side) {
 // ---------------------------------------------------------------------------
 // 4. LEGS FRONT (Neon Pink shorts w/ lime+white hem, pink ribbed socks, sleek black/lime cleats!)
 // ---------------------------------------------------------------------------
-function makeGkLegsFrontSvg(player, skin) {
+export function makeGkLegsFrontSvg(player, skin, { plainShorts = false } = {}) {
   const W = 1540, H = 1790;
   let sockRibs = "";
   for (let rx = 20; rx < W; rx += 22) {
@@ -433,14 +432,15 @@ function makeGkLegsFrontSvg(player, skin) {
   <!-- Viewer-left thigh: neon-yellow number + gold star + white Biała Gwiazda -->
   <g>
     ${numText}
-    <polygon points="${starPoints(385, 508, 19)}" fill="${GK_COLORS.goldHex}"/>
+    ${plainShorts ? "" : `<polygon points="${starPoints(385, 508, 19)}" fill="${GK_COLORS.goldHex}"/>
     <polygon points="${starPoints(388, 598, 72)}" fill="${GK_COLORS.seamDarkHex}" opacity="0.40"/>
-    <polygon points="${starPoints(385, 594, 72)}" fill="#FFFFFF"/>
+    <polygon points="${starPoints(385, 594, 72)}" fill="#FFFFFF"/>`}
   </g>
   <!-- Viewer-right thigh: white Szubryt + white Kappa -->
   <g>
-    ${szubrytSvg(1165, 466, 350, "#FFFFFF", "#FFFFFF")}
-    ${kappaOminiSvg(1165, 598, 200, "#FFFFFF", GK_COLORS.seamDarkHex)}
+    ${plainShorts
+      ? kappaOminiSvg(1165, 420, 220, "#FFFFFF", GK_COLORS.seamDarkHex)
+      : szubrytSvg(1165, 466, 350, "#FFFFFF", "#FFFFFF") + kappaOminiSvg(1165, 598, 200, "#FFFFFF", GK_COLORS.seamDarkHex)}
   </g>
 
   <!-- Lime-yellow + white shorts hem trim -->
@@ -478,7 +478,7 @@ function makeGkLegsFrontSvg(player, skin) {
 // ---------------------------------------------------------------------------
 // 5. LEGS BACK (per skin tone)
 // ---------------------------------------------------------------------------
-function makeGkLegsBackSvg(skin) {
+export function makeGkLegsBackSvg(skin) {
   const W = 1540, H = 1580;
   let sockRibs = "";
   for (let rx = 20; rx < W; rx += 22) {
@@ -631,7 +631,7 @@ async function main() {
   console.log(`Wrote manifest -> ${manifestPath}`);
 }
 
-main().catch((err) => {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((err) => {
   console.error(err);
   process.exit(1);
 });

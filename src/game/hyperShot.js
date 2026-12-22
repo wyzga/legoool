@@ -618,9 +618,11 @@ export class HyperShot {
   }
 
   _plannedKindForOrient(orient) {
+    // BLIND FUTBOL: nobody plays the ball with the head, the super strikes included
+    const allowed = (kind) => !(this.engine?.blind && kind.startsWith('header'));
     const k = this._forceKind || this._stageKind;
-    if (k && POSES[k]) return k;
-    const rawPool = KIND_POOLS[orient] || KIND_POOLS.front;
+    if (k && POSES[k] && allowed(k)) return k;
+    const rawPool = (KIND_POOLS[orient] || KIND_POOLS.front).filter(allowed);
     // Avoid repeating the exact same animation twice in a row so every cross feels fresh!
     const pool = this._lastKind ? rawPool.filter((x) => x !== this._lastKind) : rawPool;
     const list = pool.length ? pool : rawPool;
@@ -839,7 +841,7 @@ export class HyperShot {
   // ===========================================================================
   _pickKind() {
     const k = this._forceKind || this._stageKind;
-    if (k && POSES[k]) return k;
+    if (k && POSES[k] && !(this.engine?.blind && k.startsWith('header'))) return k;
     const m = this.meet;
     const planned = this._plannedKindForOrient(m.orient);
     // If ball meeting height matches the planned move (or is close), use it; else fall back cleanly by height

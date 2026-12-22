@@ -344,7 +344,7 @@ export function showBlindStart(onStart) {
         <li><b>${t('Cisza')}</b> ${t('trybuny milczą, gdy piłka jest w grze. Krzyczą dopiero po golu.')}</li>
       </ul>
       <p class="blind-start-tip">${t('Najlepiej w słuchawkach. B albo przycisk u góry: tryb opaski (widzisz tylko dźwięk).')}</p>
-      <button type="button" class="blind-start-go">${t('Graj')}</button>
+      <button type="button" class="blind-start-go">${t('Wybierz skład')}</button>
     </div>`;
   document.body.appendChild(el);
   const go = el.querySelector('.blind-start-go');

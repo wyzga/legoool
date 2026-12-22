@@ -158,6 +158,13 @@ export const SLOT_ROLES = [
   { index: 5, code: t('NAP'), label: t('Napastnik'), isGK: false },
 ];
 
+/** The BLIND FUTBOL draft's filters: its squad has keepers and outfield players, no other positions. */
+export const BF_POSITION_FILTERS = [
+  { key: 'Wszyscy', label: t('Wszyscy') },
+  { key: 'Bramkarze', label: t('Bramkarze') },
+  { key: 'Z pola', label: t('Z pola') },
+];
+
 export const POSITION_FILTERS = [
   { key: 'Wszyscy', label: t('Wszyscy') },
   { key: 'Bramkarze', label: t('Bramkarze') },
@@ -198,6 +205,8 @@ export function getPositionMeta(pos) {
       return { code: t('POM'), cls: 'badge-mid', label: t('Pomocnik') };
     case 'Napastnicy':
       return { code: t('NAP'), cls: 'badge-fwd', label: t('Napastnik') };
+    case 'Z pola':
+      return { code: t('POLE'), cls: 'badge-mid', label: t('Z pola') };
     default:
       return { code: t('ZAW'), cls: 'badge-mid', label: t('Zawodnik') };
   }

@@ -1125,6 +1125,10 @@ img[hidden] {
   white-space: nowrap;
 }
 
+.draft-shell.is-blind-draft .pc-name {
+  font-size: 14px; /* BEDNARKIEWICZ, KRZYSZKOWSKI: the whole name on the card (no ratings or stats to share it with) */
+}
+
 .pc-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

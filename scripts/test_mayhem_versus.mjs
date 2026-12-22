@@ -31,7 +31,7 @@ ok(/const MAYHEM_MAX_PLAYERS = 2;/.test(draft), 'Rozwałka: at most two players'
 ok(draft.includes('return this.mayhem ? Math.min(MAYHEM_MAX_PLAYERS, this.players) : this.players;'), 'Rozwałka: a friendly\'s 4 counts as 2');
 ok(draft.includes("this.players = this.mayhem ? (this._playersNow() > 1 ? 1 : 2) : nextPlayers(this.players);"), 'the button / Back: 1 <-> 2 in Rozwałka, 1 -> 2 -> 4 in Wiślacki mecz');
 ok(draft.includes('players: this._playersNow(),') && !/players: this\.isFortress \|\| this\.mayhem \? 1/.test(draft), 'the start sends the count (no longer 1 for Rozwałka)');
-ok(/const playersHtml = this\.isFortress\s*\n?\s*\? ''/.test(draft), 'the players button shown in Rozwałka (only Twierdza without it)');
+ok(/const playersHtml = this\.isFortress \|\| this\.blind\s*\n?\s*\? ''/.test(draft), 'the players button shown in Rozwałka (only Twierdza and BLIND FUTBOL without it)');
 ok((draft.match(/this\._cyclePlayers\(\)/g) || []).length === 2, 'both the click and the pad\'s Back use it');
 const main = src('main.js');
 ok(main.includes("if (config?.mode === 'mayhem' && !(config.players > 1)) {"), 'one player: Rozwałka starts at once as before');

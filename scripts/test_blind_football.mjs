@@ -10,9 +10,10 @@
 //   VOY!           a rival closing in calls; every tackle has a call before it; no slide tackles
 //   the keeper     stays in his small area
 //   the guide      calls the way for his side's carrier in reach of the goal (lewo / prawo / środek / strzelaj)
+//   the squad      its draft gives each side a keeper and four; every man has his own shirt and portraits
 //
 //   node scripts/test_blind_football.mjs
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
 import { PITCH } from '../src/game/constants.js';
@@ -25,6 +26,7 @@ import { distanceLevel, rattleLevel, BLIND_AUDIO } from '../src/game/blindAudio.
 import { guideSpot, BOARD_RUNS } from '../src/scene/blindFootballFx.js';
 import { stepBlind, blindKeeperLeaves } from '../src/game/blindFootball.js';
 import { ownGoalX, oppGoalX } from '../src/game/sides.js';
+import { BF_COACHES, BF_PLAYERS, pickBfSquads } from '../src/game/bfSquad.js';
 
 setWeatherRules('clear');
 const dt = 1 / 60;
@@ -251,11 +253,46 @@ function freshEngine(events = [], blind = true) {
   ok(engine.players.every((p) => Number.isFinite(p.pos.x + p.pos.z)), 'no NaN');
 }
 
+// ---- the squad: the draft's line-ups and the baked pictures (build_bf_kit.mjs, render_portraits.mjs)
+{
+  for (const random of [false, true]) {
+    const { red, blue } = pickBfSquads(BLIND.SLOTS, random);
+    const men = [...red, ...blue].filter(Boolean);
+    ok(
+      red.length === 6 && blue.length === 6 && men.length === 10 && new Set(men.map((p) => p.texKey)).size === 10
+        && red[0].isGK && blue[0].isGK && men.filter((p) => p.isGK).length === 2 && !red[4] && !blue[4],
+      `the ${random ? 'random' : 'auto'} squads: a keeper in goal and four outfield players a side, nobody twice`
+    );
+  }
+  ok(new Set(BF_PLAYERS.map((p) => p.num)).size === BF_PLAYERS.length, 'no two shirts with the same number');
+  const asset = (path) => existsSync(new URL(`../public/assets/${path}`, import.meta.url));
+  const missing = [];
+  for (const p of BF_PLAYERS) {
+    for (const kit of p.isGK ? ['red', 'blue', 'gk'] : ['red', 'blue']) {
+      for (const file of [`torso_back_${p.texKey}`, `legs_front_${p.texKey}`, `torso_front_${p.skin}`, `legs_back_${p.skin}`, 'sleeve_left', 'sleeve_right']) {
+        if (!asset(`bf/kits/${kit}/${file}.png`)) missing.push(`${kit}/${file}`);
+      }
+      if (!asset(`bf/portraits/${kit}/${p.texKey}.webp`)) missing.push(`portrait ${kit}/${p.texKey}`);
+    }
+  }
+  ok(missing.length === 0, `every shirt and portrait is there${missing.length ? `: missing ${missing.slice(0, 5).join(', ')}` : ''}`);
+  ok(Boolean(BF_COACHES.red.display && BF_COACHES.blue.display), 'a coach for each side');
+}
+
+// ---- the super strikes from a high ball: every way of meeting it but the head (hyperShot.js imports its CSS,
+// so read as source)
+{
+  const hyper = readFileSync(new URL('../src/game/hyperShot.js', import.meta.url), 'utf8');
+  ok(hyper.includes("const allowed = (kind) => !(this.engine?.blind && kind.startsWith('header'));") && hyper.includes('.filter(allowed)'), 'BLIND FUTBOL: no super header, the other super strikes stay');
+}
+
 // ---- the wiring (source)
 {
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  ok(main.includes(`get('blind') === '1'`) && main.includes('showBlindStart(startBlind)'), 'main.js: the ?blind=1 link opens the start card');
+  ok(main.includes(`get('blind') === '1'`) && main.includes('showBlindStart(openBlindDraft)') && main.includes("config?.mode === 'blind'"), 'main.js: the ?blind=1 link opens the start card, then the squad pick, then the match');
   ok(main.includes(`world.setVenue?.('stadium'); // the new R22`), 'the R22 stadium');
+  const shot = readFileSync(new URL('../src/game/superShot.js', import.meta.url), 'utf8');
+  ok(shot.includes('return this.noLegends || Boolean(this.engine?.blind);') && (shot.match(/_legendsOff/g) || []).length === 4, 'no Kmiecik and no Kuba in BLIND FUTBOL');
   ok(main.includes('blind: Boolean(config.blind)') && main.includes('setBlind(false);'), 'the engine gets it; leaving the match ends it');
   ok(!/blind/i.test(readFileSync(new URL('../src/ui/startScreen.js', import.meta.url), 'utf8')), 'not in the menu');
   const eng = readFileSync(new URL('../src/game/matchEngine.js', import.meta.url), 'utf8');

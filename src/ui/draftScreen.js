@@ -2,6 +2,7 @@ import {
   WISLA_CREST_IMG,
   SLOT_ROLES,
   POSITION_FILTERS,
+  BF_POSITION_FILTERS,
   TEAM_NAMES,
   escapeHtml,
   getPlayerKey,
@@ -23,10 +24,15 @@ import { getLiveMinifigs, mountLiveMinifig } from './liveMinifig.js';
 import { t, tl, isEn } from '../i18n.js';
 import { captainSlot } from '../game/captain.js';
 import { MAYHEM } from '../game/mayhem.js';
+import { BLIND } from '../game/blindFootball.js';
+import { BF_PLAYERS, pickBfSquads } from '../game/bfSquad.js';
 
 // ROZWAŁKA plays 4 na 4: only these slots of the six take the field (game/mayhem.js; the rest sit it out)
 const MAYHEM_SLOTS = MAYHEM.SLOTS;
 const MAYHEM_ROLES = SLOT_ROLES.filter((r) => MAYHEM_SLOTS.includes(r.index));
+// BLIND FUTBOL plays 5 na 5 (game/blindFootball.js)
+const BF_SLOTS = BLIND.SLOTS;
+const BF_ROLES = SLOT_ROLES.filter((r) => BF_SLOTS.includes(r.index));
 
 const DIFFICULTIES = [
   { key: 'easy', label: t('Łatwy') },
@@ -77,6 +83,10 @@ export class DraftScreen {
     // ROZWAŁKA (setMayhemMode): the friendly squads, but only the keeper and three outfield players a side
     // are picked; its rules fix the halves, the weather, the time of day and a draw (golden goal)
     this.mayhem = false;
+    // BLIND FUTBOL (setBlindMode): its own squad (game/bfSquad.js), 5 na 5, keepers only in goal
+    this.blind = false;
+    this._wisla = null; // what the other modes had picked, while BLIND FUTBOL borrows the screen
+    this._bfSquads = null;
     this.onOpenFortress = onOpenFortress;
     this.onFortressBack = onFortressBack;
     this.onBackToMenu = onBackToMenu;
@@ -175,6 +185,7 @@ export class DraftScreen {
    */
   setFortressMode({ club, matchNo = 1, total = 17 } = {}) {
     if (!club) return;
+    this.leaveBlindMode();
     if (this.mode !== 'fortress') {
       this._friendlySquads = { red: this.squads.red.slice(), blue: this.squads.blue.slice() };
     }
@@ -189,7 +200,40 @@ export class DraftScreen {
     this.noticeTone = '';
   }
 
+  /** BLIND FUTBOL: the same screen with the blind football squad; the other modes' picks wait aside. */
+  setBlindMode() {
+    this.setFriendlyMode();
+    this._wisla = {
+      roster: this.roster,
+      squads: this.squads,
+      players: this.players,
+      weatherChoice: this.weatherChoice,
+      daytime: this.daytime,
+    };
+    this.blind = true;
+    this.roster = BF_PLAYERS.slice();
+    this.squads = this._bfSquads || pickBfSquads(BF_SLOTS);
+    this.players = 1;
+    this.weatherChoice = 'clear';
+    this.daytime = 'day';
+    this.positionFilter = 'Wszyscy';
+    this.activeTeam = 'red';
+    this.noticeText = '';
+    this.noticeTone = '';
+  }
+
+  leaveBlindMode() {
+    if (!this.blind) return;
+    this.blind = false;
+    this._bfSquads = this.squads;
+    Object.assign(this, this._wisla);
+    this._wisla = null;
+    this.positionFilter = 'Wszyscy';
+    this.activeTeam = 'red';
+  }
+
   setFriendlyMode() {
+    this.leaveBlindMode();
     if (this.mayhem) this._restoreBenched();
     this.mayhem = false;
     if (this.mode !== 'fortress') return;
@@ -237,7 +281,7 @@ export class DraftScreen {
 
   /** The slots that take the field: all six, or ROZWAŁKA's four. */
   get _slots() {
-    return this.mayhem ? MAYHEM_SLOTS : [0, 1, 2, 3, 4, 5];
+    return this.blind ? BF_SLOTS : this.mayhem ? MAYHEM_SLOTS : [0, 1, 2, 3, 4, 5];
   }
 
   get _need() {
@@ -279,6 +323,11 @@ export class DraftScreen {
       if (showNotice) this._setNotice(t('Auto-skład: najmocniejsza szóstka Wisły.'), 'ready');
       return;
     }
+    if (this.blind) {
+      this.squads = pickBfSquads(BF_SLOTS);
+      if (showNotice) this._setNotice(t('Auto-skład: po bramkarzu i czterech z pola.'), 'ready');
+      return;
+    }
     let pair = null;
     if (typeof this.pickAutoSquadsFn === 'function' && this.roster.length > 0) {
       try {
@@ -303,7 +352,7 @@ export class DraftScreen {
       this._setNotice(t('Wylosowano nowy skład Wisły.'), 'ready');
       return;
     }
-    this.squads = pickRandomBalancedSquads(this.roster);
+    this.squads = this.blind ? pickBfSquads(BF_SLOTS, true) : pickRandomBalancedSquads(this.roster);
     this._dropBenched();
     this._setNotice(t('Wylosowano nowe składy.'), 'ready');
   }
@@ -318,7 +367,12 @@ export class DraftScreen {
       red: Array(6).fill(null),
       blue: Array(6).fill(null),
     };
-    this._setNotice(this.mayhem ? t('Składy wyczyszczone. Dobierz po czterech zawodników.') : t('Składy wyczyszczone. Dobierz po sześciu zawodników.'), 'warn');
+    this._setNotice(
+      this.blind
+        ? t('Składy wyczyszczone. Dobierz po pięciu zawodników.')
+        : this.mayhem ? t('Składy wyczyszczone. Dobierz po czterech zawodników.') : t('Składy wyczyszczone. Dobierz po sześciu zawodników.'),
+      'warn'
+    );
   }
 
   _setNotice(text, tone = '') {
@@ -364,7 +418,15 @@ export class DraftScreen {
     const list = this.squads[this.activeTeam];
     let targetSlot = -1;
 
-    if (isGoalkeeperPlayer(player)) {
+    if (this.blind) {
+      // a keeper only in goal, everyone else only outfield
+      targetSlot = this._slots.find((i) => (i === 0) === isGoalkeeperPlayer(player) && list[i] === null) ?? -1;
+      if (targetSlot === -1 && isGoalkeeperPlayer(player)) {
+        this._setNotice(t('Bramkarz już jest. Zdejmij go ze składu, żeby wstawić drugiego.'), 'warn');
+        this._updateFooterStatus();
+        return;
+      }
+    } else if (isGoalkeeperPlayer(player)) {
       if (list[0] === null) {
         targetSlot = 0;
       } else {
@@ -453,7 +515,11 @@ export class DraftScreen {
 
   _fillRemainingAndStart() {
     let { isReady } = this._getCounts();
-    if (!isReady && this.roster.length >= 12) {
+    if (!isReady && this.blind) {
+      this.applyAutoSquads(false);
+      ({ isReady } = this._getCounts());
+      this.render();
+    } else if (!isReady && this.roster.length >= 12) {
       const usedKeys = new Set();
       for (const team of ['red', 'blue']) {
         for (const p of this.squads[team]) {
@@ -494,15 +560,22 @@ export class DraftScreen {
 
   _emitStart() {
     if (this.mayhem) this._fillBenched();
+    const squads = { red: this.squads.red.slice(0, 6), blue: this.squads.blue.slice(0, 6) };
+    if (this.blind) {
+      // the engine lines up six and benches this one: the man left over stands in for both sides
+      const taken = new Set([...squads.red, ...squads.blue].filter(Boolean).map(getPlayerKey));
+      const spare = this.roster.find((p) => !isGoalkeeperPlayer(p) && !taken.has(getPlayerKey(p)));
+      for (const six of [squads.red, squads.blue]) for (let i = 0; i < 6; i++) if (!BF_SLOTS.includes(i)) six[i] = spare;
+    }
     this.onStartMatch?.({
-      mode: this.mayhem ? 'mayhem' : this.mode,
-      redSquad: this.squads.red.slice(0, 6),
-      blueSquad: this.squads.blue.slice(0, 6),
+      mode: this.blind ? 'blind' : this.mayhem ? 'mayhem' : this.mode,
+      redSquad: squads.red,
+      blueSquad: squads.blue,
       difficulty: this.difficulty,
       halfDurationSec: this.halfDurationSec,
       weatherChoice: this.weatherChoice,
       daytime: this.daytime,
-      shootout: this.drawRule === 'pens',
+      shootout: !this.blind && this.drawRule === 'pens',
       players: this._playersNow(),
       captains: this.getCaptains(),
     });
@@ -510,12 +583,13 @@ export class DraftScreen {
 
   /** The humans for this screen: Twierdza 1, Rozwałka 1 or 2, Wiślacki mecz 1, 2 or 4 (one choice kept for both). */
   _playersNow() {
-    if (this.isFortress) return 1;
+    if (this.isFortress || this.blind) return 1;
     return this.mayhem ? Math.min(MAYHEM_MAX_PLAYERS, this.players) : this.players;
   }
 
   /** The players button / Back: the next count (Rozwałka: 1 <-> 2). */
   _cyclePlayers() {
+    if (this.blind) return; // (BLIND FUTBOL: one player against the computer)
     this.players = this.mayhem ? (this._playersNow() > 1 ? 1 : 2) : nextPlayers(this.players);
   }
 
@@ -859,6 +933,9 @@ export class DraftScreen {
     } else if (this.isFortress) {
       text = t('Brakuje: Wiśle {n}. Dobierz z kadry albo użyj Auto-składu.', { n: 6 - redCount });
       tone = 'warn';
+    } else if (isReady && this.blind) {
+      text = t('Blind futbol: 5 na 5, bramkarz i czterech w opaskach. Kliknij zawodnika w składzie, żeby go zdjąć.');
+      tone = 'ready';
     } else if (isReady && this.mayhem) {
       text = t('Rozwałka: 4 na 4, bramkarz i trzech w polu. Kliknij zawodnika w składzie, żeby go zdjąć.');
       tone = 'ready';
@@ -896,7 +973,7 @@ export class DraftScreen {
     const roleLabel = this.isFortress ? (visitors ? t('Goście') : t('Ty')) : this._playersNow() > 1 ? (this._playersNow() > 2 ? t('Gracze') : t('Gracz')) : TEAM_ROLE[team];
 
     const capSlot = this._captainSlot(team);
-    const slotsHtml = (this.mayhem ? MAYHEM_ROLES : SLOT_ROLES).map((role) => {
+    const slotsHtml = (this.blind ? BF_ROLES : this.mayhem ? MAYHEM_ROLES : SLOT_ROLES).map((role) => {
       const player = list[role.index];
       // OPASKA KAPITANA: a C on each outfielder (lit: the captain); the visitors' captain only shows it
       const canCap = Boolean(player) && role.index >= 1 && !isGoalkeeperPlayer(player);
@@ -958,7 +1035,7 @@ export class DraftScreen {
             />
             <span class="slot-num-tag">${escapeHtml(getShirtNumber(player))}</span>
             <span class="slot-name">${escapeHtml(getSurname(player))}</span>
-            <span class="slot-ovr">${getOverallRating(player)}</span>
+            ${this.blind ? '' : `<span class="slot-ovr">${getOverallRating(player)}</span>`}
             ${visitors ? '' : `<span class="slot-remove-x" aria-hidden="true">${icon('close')}</span>`}
             ${capHtml}
           </button>
@@ -981,7 +1058,7 @@ export class DraftScreen {
           </div>
           <div class="bench-meta">
             <span class="bench-count ${count === this._need ? 'is-full' : ''}"><b>${count}</b>/${this._need}</span>
-            ${avgOvr != null ? `<span class="bench-ovr">${t('śr.')} <b data-avg-team="${team}" data-avg="${avgOvr}">${avgOvr}</b></span>` : ''}
+            ${avgOvr != null && !this.blind ? `<span class="bench-ovr">${t('śr.')} <b data-avg-team="${team}" data-avg="${avgOvr}">${avgOvr}</b></span>` : ''}
           </div>
         </header>
         <ol class="bench-slots">${slotsHtml}</ol>
@@ -1051,7 +1128,7 @@ export class DraftScreen {
         data-action="pick-player"
         data-player-key="${escapeHtml(key)}"
         style="--i:${Math.min(index, 14)}"
-        aria-label="${escapeHtml(`${player.display}, ${posMeta.label}, ${t('ocena {n}', { n: ovr })}${trait ? `, ${trait.label}: ${trait.desc}` : ''}${pickedLabel}`)}"
+        aria-label="${escapeHtml(`${player.display}, ${posMeta.label}${this.blind ? '' : `, ${t('ocena {n}', { n: ovr })}`}${trait ? `, ${trait.label}: ${trait.desc}` : ''}${pickedLabel}`)}"
       >
         <span class="pc-photo">
           <img
@@ -1061,7 +1138,7 @@ export class DraftScreen {
             loading="lazy"
             data-fallback="${escapeHtml(fallbackUrl)}"
           />
-          <span class="pc-rating"><b>${ovr}</b><i>${posMeta.code}</i></span>
+          <span class="pc-rating">${this.blind ? '' : `<b>${ovr}</b>`}<i>${posMeta.code}</i></span>
           <span class="pc-num">${escapeHtml(getShirtNumber(player))}</span>
           ${traitHtml}
           ${
@@ -1075,7 +1152,7 @@ export class DraftScreen {
         <span class="pc-body">
           <span class="pc-first">${escapeHtml(String(player.display || '').split(' ')[0] || '')}</span>
           <span class="pc-name">${escapeHtml(getSurname(player))}</span>
-          <span class="pc-stats">${statHtml}</span>
+          ${this.blind ? '' : `<span class="pc-stats">${statHtml}</span>`}
         </span>
       </button>
     `;
@@ -1098,11 +1175,12 @@ export class DraftScreen {
     const prevScrollTop = this.rootEl.querySelector('.roster-grid')?.scrollTop ?? 0;
     const prevBodyScrollTop = this.rootEl.querySelector('.draft-body')?.scrollTop ?? 0;
     this.rootEl.dataset.activeTeam = this.activeTeam;
+    this.rootEl.classList.toggle('is-blind-draft', this.blind);
 
     const { isReady } = this._getCounts();
     const filteredRoster = this._getFilteredRoster();
 
-    const filterButtonsHtml = POSITION_FILTERS.map((f) => {
+    const filterButtonsHtml = (this.blind ? BF_POSITION_FILTERS : POSITION_FILTERS).map((f) => {
       const count =
         f.key === 'Wszyscy'
           ? this.roster.length
@@ -1148,10 +1226,10 @@ export class DraftScreen {
         : two
           ? t('Mecz we dwóch: pad na pad albo telefon na telefon (kliknij: mecz we czworo)')
           : t('Gra z komputerem (kliknij: mecz we dwóch)');
-    const playersHtml = this.isFortress
+    const playersHtml = this.isFortress || this.blind
       ? ''
       : `<button type="button" class="fortress-entry-btn draft-players-btn ${two ? 'is-two' : ''}" data-action="set-players" aria-pressed="${two}" title="${playersTitle}">${icon('pad')}<span>${four ? t('4 graczy') : two ? t('2 graczy') : t('1 gracz')}</span><span class="pad-only">${this._pad('back')}</span></button>`;
-    const drawHtml = this.isFortress || this.mayhem
+    const drawHtml = this.isFortress || this.mayhem || this.blind
       ? ''
       : `<button type="button" class="fortress-entry-btn draft-pens-btn ${pensOn ? 'is-on' : ''}" data-action="set-draw" data-value="${pensOn ? 'draw' : 'pens'}" aria-pressed="${pensOn}" title="${pensOn ? t('Remis rozstrzygną rzuty karne (kliknij: remis zostaje)') : t('Remis zostaje remisem (kliknij: rzuty karne)')}"><svg class="ico" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pensOn ? '<path d="M4.5 10.5l3.5 3.5 7.5-8"/>' : '<path d="M5 10h10"/>'}</svg><span>${pensOn ? t('Remis: karne') : t('Remis: bez karnych')}</span></button>`;
     const weatherHtml = WEATHER_OPTIONS.map((w) => {
@@ -1194,7 +1272,7 @@ export class DraftScreen {
         <div class="wordmark" aria-label="Hej Wisła GOOOL!">
           <span class="wordmark-crest">${WISLA_CREST_IMG}</span>
         </div>
-        <h1 class="draft-heading">${this.isFortress ? t('Twierdza · mecz {n}/{total}', { n: this.fortress.matchNo, total: this.fortress.total }) : this.mayhem ? t('Rozwałka') : t('Wiślacki mecz')}</h1>
+        <h1 class="draft-heading">${this.isFortress ? t('Twierdza · mecz {n}/{total}', { n: this.fortress.matchNo, total: this.fortress.total }) : this.blind ? t('Blind futbol') : this.mayhem ? t('Rozwałka') : t('Wiślacki mecz')}</h1>
 
         <div class="draft-settings">
           ${
@@ -1238,7 +1316,7 @@ export class DraftScreen {
       <div class="draft-body">
         ${this._renderBench('red')}
 
-        <section class="draft-roster-panel" aria-label="${t('Kadra Wisły Kraków')}">
+        <section class="draft-roster-panel" aria-label="${this.blind ? t('Kadra blind futbolu') : t('Kadra Wisły Kraków')}">
           <div class="roster-toolbar">
             ${this.isFortress ? `<div class="team-switcher is-fortress"><span class="team-tab-btn is-active" data-team="red">${t('Skład Wisły')}</span></div>` : ''}
             <div class="team-switcher${this.isFortress ? ' hidden' : ''}" role="group" aria-label="${t('Dobierasz do drużyny')}">

@@ -1334,22 +1334,21 @@ async function bootstrap() {
       document.body.classList.toggle('is-blind', Boolean(on));
     };
 
-    // BLIND FUTBOL: Wisła's six (five on the pitch) v a rival on the R22 stadium, straight in (no versus card,
-    // no walkout film), from the link only
-    const startBlind = () => {
-      const squads = pickAutoSquads(roster);
+    // BLIND FUTBOL: Wisła's blind football squad (game/bfSquad.js, 5 na 5) on the R22 stadium, from the link
+    // only: the rules card, the squad pick (openBlindDraft), then straight in (no versus card, no walkout film)
+    const startBlind = (picked) => {
       const config = {
         mode: 'friendly',
         blind: true,
-        redSquad: squads.red,
-        blueSquad: squads.blue,
-        captains: null,
-        difficulty: 'normal',
-        halfDurationSec: 150,
+        redSquad: picked.redSquad,
+        blueSquad: picked.blueSquad,
+        captains: picked.captains || null,
+        difficulty: picked.difficulty || 'normal',
+        halfDurationSec: picked.halfDurationSec || 120,
         goldenGoal: false,
         shootout: false,
-        weather: 'clear',
-        daytime: 'day',
+        weatherChoice: picked.weatherChoice || 'clear',
+        daytime: picked.daytime || 'day',
         versus: null,
       };
       lastMatchConfig = config;
@@ -1567,6 +1566,7 @@ async function bootstrap() {
 
     const showStartMenu = ({ animate = true } = {}) => {
       draftScreen?.hide();
+      draftScreen?.leaveBlindMode(); // (the other modes get their own squads and settings back)
       fortressScreen?.hide();
       onlineScreen?.hide();
       cardsScreen?.hide();
@@ -2179,6 +2179,16 @@ async function bootstrap() {
       appMode = 'draft';
     };
 
+    // BLIND FUTBOL: its own squad pick (the link's rules card opens it), then startBlind
+    const openBlindDraft = () => {
+      startScreen?.hide();
+      fortressScreen?.hide();
+      draftScreen.setBlindMode();
+      clearOpponentClub();
+      draftScreen.show();
+      appMode = 'draft';
+    };
+
     const showFortress = (view = 'hub', opts = {}) => {
       fortressRun.ensureRun();
       const club = fortressRun.currentClub();
@@ -2353,7 +2363,8 @@ async function bootstrap() {
     });
     const openHalftimeBoard = () => {
       const cfg = lastMatchConfig;
-      if (!engine || !cfg || appMode !== 'match' || halftimeBoard.isOpen) {
+      // (BLIND FUTBOL: the squad is picked before the match; no changes at the break)
+      if (!engine || !cfg || cfg.blind || appMode !== 'match' || halftimeBoard.isOpen) {
         engine?.finishHalftimeBoard?.();
         return;
       }
@@ -2403,6 +2414,10 @@ async function bootstrap() {
     });
     let pendingVersusConfig = null;
     function requestMatchStart(config) {
+      if (config?.mode === 'blind') {
+        startBlind(config);
+        return;
+      }
       if (config?.mode === 'mayhem' && !(config.players > 1)) {
         startMayhem(config);
         return;
@@ -3624,7 +3639,7 @@ async function bootstrap() {
     const blindLink = new URLSearchParams(window.location.search).get('blind') === '1';
     if (blindLink) {
       showStartMenu({ animate: false });
-      showBlindStart(startBlind);
+      showBlindStart(openBlindDraft);
     } else if (tvToken && /^[A-Za-z0-9]{6,40}$/.test(tvToken)) {
       openVenueTv(tvToken);
     } else if (venueToken && /^[A-Za-z0-9]{6,40}$/.test(venueToken)) {

@@ -5879,10 +5879,14 @@ export class PlayerMeshFactory {
     // Twierdza Reymonta clubs: kit prints drawn at runtime for any colours (src/fortress/kitTextures.js)
     if (playerData?.kit) return this._createProceduralKitVisual({ id, team, slot, isGK, isGkKit, playerData });
     const kit = isGkKit ? 'gk' : bakedKitOf(playerData, team);
-    const ext = isGkKit
-      ? (this.gkManifest?.texExt || this.gkManifest?.ext || 'png').replace(/^\./, '')
-      : this._getTextureExt();
-    const kitDir = this._getTexBaseDir(kit);
+    // BLIND FUTBOL's own shirts (scripts/build_bf_kit.mjs): the same kits, their names and sponsors
+    const own = Boolean(playerData?.bf);
+    const ext = own
+      ? 'png'
+      : isGkKit
+        ? (this.gkManifest?.texExt || this.gkManifest?.ext || 'png').replace(/^\./, '')
+        : this._getTextureExt();
+    const kitDir = own ? `${import.meta.env.BASE_URL}assets/bf/kits/${kit}` : this._getTexBaseDir(kit);
 
     const skinKey = playerData?.skin || 'light_nougat';
     const skinHex = playerData?.skinHex || SKIN_HEX_FALLBACK[skinKey] || '#F2C89E';

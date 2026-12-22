@@ -7,6 +7,8 @@
  *   public/assets/portraits/blue/<idx>_<num>_<slug>.webp  28 players, blue outfield kit (GKs too)
  *   public/assets/portraits/black/<idx>_<num>_<slug>.webp 28 players, black third kit (GKs too)
  *   public/assets/gk/portraits/<idx>_<num>_<slug>.webp    4 goalkeepers, pink GK kit
+ *   public/assets/bf/portraits/{red,blue,gk}/bf_<slug>.webp  BLIND FUTBOL's squad (src/game/bfSquad.js):
+ *                                                          everybody red and blue, the keepers in pink too
  *
  * Same studio light as the live GUI figures (src/ui/liveMinifig.js). Rendered at 2x, downscaled.
  *
@@ -19,6 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
+import { BF_PLAYERS } from "../src/game/bfSquad.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -85,6 +88,10 @@ roster
   .forEach((p) => {
     if (!ONLY.length || ONLY.includes(p.slug)) jobs.push({ p, kit: "gk", file: path.join("gk", "portraits", fileName(p, p.idx)) });
   });
+for (const p of BF_PLAYERS) {
+  if (ONLY.length && !ONLY.includes(p.slug)) continue;
+  for (const kit of p.isGK ? ["red", "blue", "gk"] : ["red", "blue"]) jobs.push({ p, kit, file: path.join("bf", "portraits", kit, `${p.texKey}.webp`) });
+}
 
 await page.evaluate(() => {
   const THREE = globalThis.__THREE;
