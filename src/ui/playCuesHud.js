@@ -105,7 +105,7 @@ export class PlayCuesHud {
       else if (!this._shieldLearned && ctrl?.hasBall && !ctrl.isGK && !(device === 'touch' && getTouchLayout() === 'simple')) shieldHint = this._rivalOnBack(state, ctrl);
       const ourGk = state.players?.find((p) => p.team === team && p.isGK && !p.hidden && !p.sentOff);
       if (ourGk?.gkCalled) this._keeperLearned = true;
-      else if (!this._keeperLearned && ourGk && !onBall) keeperHint = this._rivalThrough(state, team, ourGk);
+      else if (!this._keeperLearned && ourGk && !onBall && !state.blind) keeperHint = this._rivalThrough(state, team, ourGk);
       if (ctrl && !onBall && !keeperHint && (this._helpKey || this._helpShown < HELP_HINT.TIMES) && !(device === 'touch' && getTouchLayout() === 'simple')) {
         helpHint = state.players.some(
           (p) => p.shield && p.hasBall && p.team !== team && Math.hypot(p.pos.x - ctrl.pos.x, p.pos.z - ctrl.pos.z) < HELP_HINT.RANGE

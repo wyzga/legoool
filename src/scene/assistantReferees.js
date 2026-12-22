@@ -558,7 +558,8 @@ export function attachAssistantReferees({ world, roster = [] } = {}) {
   world.syncState = function linesmanSync(matchState, dt = 0.016, ...rest) {
     const any = pair.north || pair.south;
     if (any && !this.disposed) {
-      const hide = !matchState || this.draftMode || this.noReferee || !matchState.referee || matchState.phase === 'idle';
+      // (BLIND FUTBOL: the referee alone, no linesmen)
+      const hide = !matchState || this.draftMode || this.noReferee || matchState.blind || !matchState.referee || matchState.phase === 'idle';
       if (hide) {
         for (const l of [pair.north, pair.south]) if (l) l.root.visible = false;
       } else if (!this.frozen) {

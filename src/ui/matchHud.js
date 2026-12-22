@@ -27,7 +27,7 @@ const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) :
 import { TEAM_IDENTITY, isClubMatch } from '../game/teamIdentity.js';
 import { isRivalGoalSilence } from '../game/rivalGoalSilence.js';
 import { TACTIC_META } from '../game/tactics.js';
-import { SHOT_TUNING } from '../game/constants.js';
+import { SHOT_TUNING, BLIND_PITCH } from '../game/constants.js';
 import { tieWinner } from '../game/shootout.js';
 import { clipSharesFile } from '../game/goalClips.js';
 import { t } from '../i18n.js';
@@ -1641,13 +1641,36 @@ export class MatchHud {
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(midX, midY, ph * 0.16, 0, Math.PI * 2);
+    ctx.arc(midX, midY, ph * (state.blind ? BLIND_PITCH.CENTER_R / 38 : 0.16), 0, Math.PI * 2);
     ctx.stroke();
 
-    const boxW = pw * 0.17;
-    const boxH = ph * 0.48;
-    ctx.strokeRect(padX, midY - boxH / 2, boxW, boxH);
-    ctx.strokeRect(padX + pw - boxW, midY - boxH / 2, boxW, boxH);
+    if (state.blind) {
+      // BLIND FUTBOL: the areas round the posts and the dashed thirds
+      const ux = pw / 60;
+      const uz = ph / 38;
+      const rx = BLIND_PITCH.AREA_R * ux;
+      const rz = BLIND_PITCH.AREA_R * uz;
+      const post = 3.8 * uz;
+      for (const [x, s] of [[padX, 1], [padX + pw, -1]]) {
+        ctx.beginPath();
+        ctx.ellipse(x, midY - post, rx, rz, 0, -Math.PI / 2, s > 0 ? 0 : Math.PI, s < 0);
+        ctx.ellipse(x, midY + post, rx, rz, 0, s > 0 ? 0 : Math.PI, Math.PI / 2, s < 0);
+        ctx.stroke();
+      }
+      ctx.setLineDash([3, 3]);
+      for (const x of [-BLIND_PITCH.THIRD_X, BLIND_PITCH.THIRD_X]) {
+        ctx.beginPath();
+        ctx.moveTo(midX + x * ux, padY);
+        ctx.lineTo(midX + x * ux, padY + ph);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    } else {
+      const boxW = pw * 0.17;
+      const boxH = ph * 0.48;
+      ctx.strokeRect(padX, midY - boxH / 2, boxW, boxH);
+      ctx.strokeRect(padX + pw - boxW, midY - boxH / 2, boxW, boxH);
+    }
 
     // Goal pockets: red defends world −X, blue +X — swapped after the change of ends at half time
     const goalH = (7.6 / 38) * ph;

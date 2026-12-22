@@ -1,9 +1,12 @@
 // BLIND FUTBOL (game/blindFootball.js): the look of the mode on the R22 stadium.
-//   - the boards along both touchlines (BLIND.BOARD_H high): brick panels, white with a Wisła-blue foot and a
-//     red top rail, studs along the top;
+//   - blind football's own lines on the pitch (brickPitch.js, constants.js BLIND_PITCH);
+//   - our LED advertising boards all round the pitch on its lines (the stadium's screens and campaign,
+//     ledBoards.js buildRing), the goal mouths open;
 //   - blindfolds: a black band over the eyes of every outfield player (the keepers see), on the head node;
 //   - the guides: one of each side behind the goal his side attacks (they change ends with the teams), in
-//     his side's jacket; on his call (blind_guide) he taps the posts with both arms out at them.
+//     his side's jacket. He helps the attackers, so he lives their move: turns to his man on the ball, steps
+//     along behind the goal after him, waves him in and points the way he calls; on his call (blind_guide) he
+//     taps the posts; his side's goal: arms up.
 // Presentation only, offline (main.js: setBlind); the engine events come through handleEvent.
 import * as THREE from 'three';
 import { PITCH } from '../game/constants.js';
@@ -11,19 +14,75 @@ import { BLIND } from '../game/blindFootball.js';
 import { rivalCoachData } from './coach.js';
 import { refreshKlocuchSkin } from './klocuchFigure.js';
 
-const PANEL = 2.4; // m: one board panel
-const DEPTH = 0.2;
-const FOOT = 0.22; // the blue foot of a panel
-const RAIL = 0.07; // the red rail on top
-const STUD_STEP = 0.4;
-const WHITE = 0xf4f2ec;
-const BLUE = 0x163d8c;
-const RED = 0xc8102e;
+// The boards' lines, all round the pitch, the goal mouths open (the boards' face BOARD_OFF outside the lines,
+// where the ball bounces: blindFootball.js blindCage)
+const BX = PITCH.HALF_LENGTH + BLIND.BOARD_OFF;
+const BZ = PITCH.HALF_WIDTH + BLIND.BOARD_OFF;
+const MOUTH = PITCH.GOAL_HALF_WIDTH + 0.45;
+export const BOARD_RUNS = Object.freeze([
+  [[-BX, BZ], [BX, BZ]], // south touchline
+  [[BX, BZ], [BX, MOUTH]], // beside the goal at +x
+  [[BX, -MOUTH], [BX, -BZ]],
+  [[BX, -BZ], [-BX, -BZ]], // north touchline
+  [[-BX, -BZ], [-BX, -MOUTH]], // beside the goal at -x
+  [[-BX, MOUTH], [-BX, BZ]],
+]);
 
 export const GUIDE = Object.freeze({
   BEHIND: PITCH.GOAL_DEPTH + 0.95, // m behind the goal line
   TAP_SEC: 0.9, // his arms out at the posts
+  JOY_SEC: 3.0, // his side scored
+  FOLLOW: 0.45, // he steps to his man's z times this...
+  SIDE_MAX: 4.2, // ...at most this far either side of the goal's middle
+  WALK: 2.6, // u/s along behind the goal
+  TURN: 7, // 1/s
 });
+
+/**
+ * What the guide of `team` does this frame: { mine, near, target, z }: is the ball his side's, is it close
+ * enough to be called in, whom he turns to and where along the goal line he stands. Pure.
+ */
+export function guideFocus(state, team, dir) {
+  const ball = state.ball?.pos || { x: 0, z: 0 };
+  const man = (state.players || []).find((p) => p.team === team && (p.hasBall || p.id === state.ball?.passTargetId) && !p.hidden && !p.isGK);
+  const target = man?.pos || ball;
+  const near = Boolean(man) && PITCH.HALF_LENGTH - dir * target.x <= BLIND.GUIDE_RANGE;
+  const z = man ? Math.max(-GUIDE.SIDE_MAX, Math.min(GUIDE.SIDE_MAX, target.z * GUIDE.FOLLOW)) : 0;
+  return { mine: Boolean(man), near, target, z };
+}
+
+/**
+ * The guide's arms and head (gesture channels, playerMesh.js: arm < 0 up / forward, sprL > 0 and sprR < 0 out).
+ * kind: 'tap' | 'joy' | 'point' (the way to the middle, `left`: with his left arm) | 'shoot' | 'come' | 'wave'
+ * | 'rest'. t: s, for the beat. Writes into `o`.
+ */
+export function guideGesture(o, kind, t, left = true) {
+  for (const k in o) delete o[k];
+  const beat = Math.sin(t * 9);
+  if (kind === 'tap') {
+    const b = Math.sin(t * 22) * 0.12;
+    Object.assign(o, { armL: -1.35 + b, armR: -1.35 - b, sprL: -0.55, sprR: 0.55 });
+  } else if (kind === 'joy') {
+    Object.assign(o, { armL: -2.85, armR: -2.85, sprL: 0.5 + 0.15 * beat, sprR: -0.5 - 0.15 * beat, lift: 0.08 * Math.max(0, beat), nod: -0.15 });
+  } else if (kind === 'point') {
+    // one arm straight out to the side he must go, the other beckons
+    const [a, b, s] = left ? ['L', 'R', 1] : ['R', 'L', -1];
+    Object.assign(o, { [`arm${a}`]: -1.45, [`spr${a}`]: s * (1.15 + 0.12 * beat), [`elb${a}`]: 0.05 });
+    Object.assign(o, { [`arm${b}`]: -1.25, [`spr${b}`]: 0, [`elb${b}`]: 0.9 + 0.55 * beat, lean: 0.12, head: s * 0.35 });
+  } else if (kind === 'shoot') {
+    // both arms pumping up: now!
+    Object.assign(o, { armL: -2.3 + 0.55 * Math.sin(t * 13), armR: -2.3 + 0.55 * Math.sin(t * 13), sprL: 0.2, sprR: -0.2, elbL: 0.3, elbR: 0.3, lean: 0.14 });
+  } else if (kind === 'come') {
+    // here, come on: both forearms curling in
+    Object.assign(o, { armL: -1.5, armR: -1.5, sprL: 0.15, sprR: -0.15, elbL: 0.8 + 0.6 * beat, elbR: 0.8 + 0.6 * beat, lean: 0.1 });
+  } else if (kind === 'wave') {
+    // his man is still far: one arm up, waving
+    Object.assign(o, { armR: -2.8, sprR: -0.35 - 0.3 * beat, elbR: 0.2, armL: 0.1 });
+  } else {
+    Object.assign(o, { armL: 0.38, sprL: 0.62, armR: 0.38, sprR: -0.62, elbL: 0.9, elbR: 0.9 }); // hands on hips
+  }
+  return o;
+}
 
 /** Where the guide of `team` stands (attackDir: +1 / -1 for the end his side attacks). Pure. */
 export function guideSpot(dir) {
@@ -41,74 +100,51 @@ export class BlindFootballFx {
     this.guides = { red: null, blue: null };
     this.bands = new Map(); // visual -> band mesh
     this._owned = [];
-    this._buildBoards();
+    this.ring = null; // the boards round the pitch (_boards)
+    this._ringOf = null;
     this.bandMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.85, metalness: 0 });
     this._owned.push(this.bandMat);
   }
 
-  _buildBoards() {
-    const n = Math.round(PITCH.LENGTH / PANEL);
-    const len = PITCH.LENGTH / n;
-    const H = BLIND.BOARD_H;
-    const z0 = PITCH.HALF_WIDTH + 0.06 + DEPTH / 2;
-    const parts = [
-      { h: FOOT, y: FOOT / 2, color: BLUE },
-      { h: H - FOOT - RAIL, y: FOOT + (H - FOOT - RAIL) / 2, color: WHITE },
-      { h: RAIL, y: H - RAIL / 2, color: RED },
-    ];
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0 });
-    const count = n * 2 * parts.length;
-    const panels = new THREE.InstancedMesh(geo, mat, count);
-    panels.name = 'BlindBoards';
-    panels.castShadow = true;
-    panels.receiveShadow = true;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const p = new THREE.Vector3();
-    const c = new THREE.Color();
-    let i = 0;
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < n; k++) {
-        const x = -PITCH.HALF_LENGTH + len * (k + 0.5);
-        for (const part of parts) {
-          // (a hair narrower than the panel: the joints between the bricks show)
-          m.compose(p.set(x, part.y, side * z0), q, s.set(len - 0.035, part.h, DEPTH));
-          panels.setMatrixAt(i, m);
-          // every other white panel a touch warmer: the boards read as bricks, not one strip
-          c.setHex(part.color);
-          if (part.color === WHITE && k % 2) c.multiplyScalar(0.94);
-          panels.setColorAt(i, c);
-          i++;
-        }
-      }
+  /**
+   * The boards: a ring of the stadium's LED advertising boards on the pitch's lines (ledBoards.js
+   * buildRing), built once the stadium has its boards and again if the stadium was rebuilt.
+   */
+  _boards() {
+    const led = this.world.stadium?.ledBoards || null;
+    // the stadium's own ring, 2.7 m further out, would be a second row of the same ads (and hide the guides)
+    if (led?.group) led.group.visible = false;
+    if (led === this._ringOf) return;
+    this._clearBoards();
+    this._ringOf = led;
+    this.ring = led?.buildRing?.(BOARD_RUNS) || null;
+    if (this.ring) this.group.add(this.ring);
+  }
+
+  _clearBoards() {
+    // (the stadium's ring back; a venue change sets it itself)
+    const venue = this.world.stadium?.venue;
+    if (this._ringOf?.group) this._ringOf.group.visible = !venue || venue === 'stadium';
+    if (this.ring) {
+      this.ring.removeFromParent();
+      this.ring.traverse((c) => c.geometry?.dispose());
+      this.ring = null;
     }
-    this.group.add(panels);
-    const studGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.05, 12);
-    const studMat = new THREE.MeshStandardMaterial({ color: RED, roughness: 0.45, metalness: 0 });
-    const per = Math.floor(PITCH.LENGTH / STUD_STEP);
-    const studs = new THREE.InstancedMesh(studGeo, studMat, per * 2);
-    studs.name = 'BlindBoardStuds';
-    let j = 0;
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < per; k++) {
-        m.compose(p.set(-PITCH.HALF_LENGTH + STUD_STEP * (k + 0.5), H + 0.025, side * z0), q, s.set(1, 1, 1));
-        studs.setMatrixAt(j++, m);
-      }
-    }
-    this.group.add(studs);
-    this._owned.push(geo, mat, studGeo, studMat);
-    this.boards = panels;
+    this._ringOf = null;
   }
 
   /** The match starts / ends (roster: the guides' faces). */
   setActive(on, { roster = [], redSquad = [], blueSquad = [] } = {}) {
     this.active = Boolean(on);
     this.group.visible = this.active;
+    this.world.stadium?.setPitchLayout?.(this.active);
     this._clearGuides();
     this._clearBands();
-    if (!this.active) return;
+    if (!this.active) {
+      this._clearBoards();
+      return;
+    }
+    this._boards();
     const factory = this.world.playerFactory;
     if (!factory || factory.ready === false) return;
     for (const team of ['red', 'blue']) {
@@ -120,8 +156,8 @@ export class BlindFootballFx {
         v.official = true;
         for (const key of ['controlRingGroup', 'passRingMesh', 'teamRingMesh', 'hintRingMesh', 'nametagSprite']) if (v[key]) v[key].visible = false;
         v.root.name = `BlindGuide_${team}`;
-        const g = { visual: v, tap: 0, call: null, state: { id: `blind_guide_${team}`, team, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, animState: 'idle', isControlled: false, hasBall: false } };
-        v.poseOverride = (vis) => guidePose(vis, g);
+        const g = { visual: v, tap: 0, joy: 0, call: null, t: 0, z: 0, yaw: null, gesture: { pose: {}, w: 1 }, state: { id: `blind_guide_${team}`, team, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, animState: 'idle', isControlled: false, hasBall: false } };
+        v.gesture = g.gesture;
         this.world.playersGroup.add(v.root);
         this.guides[team] = g;
       } catch (err) {
@@ -167,16 +203,22 @@ export class BlindFootballFx {
   }
 
   handleEvent(evt) {
-    if (!this.active || evt?.type !== 'blind_guide') return;
-    const g = this.guides[evt.team];
+    if (!this.active) return;
+    const g = this.guides[evt?.team];
     if (!g) return;
-    g.tap = GUIDE.TAP_SEC;
-    g.call = evt.call;
+    if (evt.type === 'blind_guide') {
+      g.tap = GUIDE.TAP_SEC;
+      g.call = evt.call;
+    } else if (evt.type === 'goal') {
+      g.joy = GUIDE.JOY_SEC;
+      g.tap = 0;
+    }
   }
 
   update(state, dt) {
     if (!this.active || !state) return;
     const world = this.world;
+    this._boards();
     // blindfolds: every outfield man on the pitch (visuals are rebuilt with the teams: checked each frame)
     for (const ps of state.players || []) {
       if (ps.isGK || ps.hidden) continue;
@@ -188,15 +230,41 @@ export class BlindFootballFx {
     for (const team of ['red', 'blue']) {
       const g = this.guides[team];
       if (!g) continue;
-      const spot = guideSpot(dirs[team] || (team === 'red' ? 1 : -1));
+      const dir = dirs[team] || (team === 'red' ? 1 : -1);
+      const spot = guideSpot(dir);
+      const step = Math.max(dt, 0.0001);
+      g.t += step;
       g.tap = Math.max(0, g.tap - dt);
+      g.joy = Math.max(0, g.joy - dt);
+      const focus = guideFocus(state, team, dir);
+      if (!focus.mine) g.call = null;
+      // along behind the goal after his man
       const s = g.state;
+      const dz = focus.z - g.z;
+      const move = Math.sign(dz) * Math.min(Math.abs(dz), GUIDE.WALK * step);
+      g.z += move;
       s.pos.x = spot.x;
-      s.pos.z = spot.z;
-      // he faces the pitch, turned a little to the ball
-      const bx = state.ball?.pos?.x ?? 0;
-      const bz = state.ball?.pos?.z ?? 0;
-      s.yaw = Math.atan2(bx - spot.x, bz - spot.z);
+      s.pos.z = g.z;
+      s.vel.z = move / step;
+      s.speed = Math.abs(s.vel.z);
+      s.animState = s.speed > 0.45 ? 'run' : 'idle';
+      // turned to him (never his back to the pitch)
+      const to = Math.atan2(focus.target.x - spot.x, focus.target.z - g.z);
+      if (g.yaw == null) g.yaw = to;
+      g.yaw += Math.atan2(Math.sin(to - g.yaw), Math.cos(to - g.yaw)) * (1 - Math.exp(-GUIDE.TURN * step));
+      s.yaw = g.yaw;
+      // the arms: the post tap, the goal, else what he is telling his man
+      let kind = 'rest';
+      let left = true;
+      if (g.joy > 0) kind = 'joy';
+      else if (g.tap > 0) kind = 'tap';
+      else if (focus.near && (g.call === 'left' || g.call === 'right')) {
+        // the way is towards the middle from where the man is; which of the guide's arms that is
+        kind = 'point';
+        left = -Math.sin(g.yaw) * -Math.sign(focus.target.z || 1) > 0;
+      } else if (focus.near) kind = g.call === 'shoot' ? 'shoot' : 'come';
+      else if (focus.mine) kind = 'wave';
+      guideGesture(g.gesture.pose, kind, g.t, left);
       g.visual.root.visible = !hide;
       g.visual.sync(s, Math.max(dt, 0.0001), { elapsed: world.elapsed || 0, match: state, yawConvention: 'z_forward' });
     }
@@ -204,6 +272,7 @@ export class BlindFootballFx {
 
   dispose() {
     this.setActive(false);
+    this._clearBoards();
     this.group.removeFromParent();
     for (const o of this._owned) o.dispose?.();
   }
@@ -237,18 +306,6 @@ function dressGuide(visual, { bib, trousers }) {
   });
   refreshKlocuchSkin(visual.modelAlign || visual.root);
   if (n.polo) n.polo.visible = false;
-}
-
-/** The guide's tap: both arms out at the posts, a short beat of the hands; at rest the arms hang. */
-function guidePose(v, g) {
-  const n = v.nodes;
-  if (!n?.armL || g.tap <= 0) return;
-  const k = Math.min(1, g.tap / 0.15, (GUIDE.TAP_SEC - g.tap) / 0.12 + 0.2);
-  const beat = Math.sin((GUIDE.TAP_SEC - g.tap) * 22) * 0.12;
-  n.armL.rotation.x = -1.35 * k + beat;
-  n.armR.rotation.x = -1.35 * k - beat;
-  n.armL.rotation.z = -0.55 * k;
-  n.armR.rotation.z = 0.55 * k;
 }
 
 /** A guide's face: a roster man not in either six (the visitors' coach's look for their guide). */

@@ -2,7 +2,11 @@
 // and the view's own functions, the wiring in main.js (source checks; the picture and the sound themselves:
 // headless Chrome).
 //   five a side    GK + four (MID_R sits out, hidden); a normal match keeps six
-//   the boards     a ground ball into the touchline comes back (blind_board), a lifted one goes out
+//   the boards     all round: a ball into any of them comes back (blind_board), a lifted one off the net
+//                  above; a goal still goes in; no throw-ins, corners or goal kicks in a match
+//   penalties      6 m for a foul in the D-shaped area and a keeper outside theirs, 8 m from a team's 5th foul
+//                  of a half; the count starts again at the break
+//   no headers     nobody heads the ball
 //   VOY!           a rival closing in calls; every tackle has a call before it; no slide tackles
 //   the keeper     stays in his small area
 //   the guide      calls the way for his side's carrier in reach of the goal (lewo / prawo / środek / strzelaj)
@@ -13,11 +17,14 @@ import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
 import { PITCH } from '../src/game/constants.js';
 import { setWeatherRules } from '../src/game/weatherRules.js';
-import { BLIND, guideCall, clampKeeper } from '../src/game/blindFootball.js';
+import { BLIND, guideCall, clampKeeper, blindTeamFoul, outsideKeeperArea } from '../src/game/blindFootball.js';
+import { awardFoul, foulRestartType } from '../src/game/fouls.js';
+import { BLIND_PITCH } from '../src/game/constants.js';
 import { createBallState, stepBallPhysics } from '../src/game/physics.js';
 import { distanceLevel, rattleLevel, BLIND_AUDIO } from '../src/game/blindAudio.js';
-import { guideSpot } from '../src/scene/blindFootballFx.js';
-import { ownGoalX } from '../src/game/sides.js';
+import { guideSpot, BOARD_RUNS } from '../src/scene/blindFootballFx.js';
+import { stepBlind, blindKeeperLeaves } from '../src/game/blindFootball.js';
+import { ownGoalX, oppGoalX } from '../src/game/sides.js';
 
 setWeatherRules('clear');
 const dt = 1 / 60;
@@ -86,12 +93,105 @@ function freshEngine(events = [], blind = true) {
   ok(outs === 0, 'a ground ball never goes out over the touchline');
   ok(ball.vel.z < 0 && Math.abs(ball.pos.z) < PITCH.HALF_WIDTH, `a ground ball off the boards comes back (z ${ball.pos.z.toFixed(2)}, vz ${ball.vel.z.toFixed(2)})`);
   ok(events.some((e) => e.type === 'blind_board' && e.side === 1), 'blind_board: the knock');
-  const high = createBallState();
-  high.pos = { x: 4, y: 3, z: 17.5 };
-  high.vel = { x: 0, y: 2, z: 14 };
-  let out = null;
-  for (let i = 0; i < 60 && !out; i++) out = stepBallPhysics(high, dt, { checkRules: true, cage: engine.blind.cage }).outOfBounds;
-  ok(Boolean(out), 'a ball lifted over the boards goes out');
+  // ...and every other way out: lofted, past the goal line beside the goal, over the bar, the corners
+  const roll = (pos, vel, frames = 150) => {
+    const b = createBallState();
+    b.pos = { ...pos };
+    b.vel = { ...vel };
+    let out = null;
+    let goal = null;
+    let maxX = 0;
+    let maxZ = 0;
+    for (let i = 0; i < frames && !goal; i++) {
+      const r = stepBallPhysics(b, dt, { checkRules: true, cage: engine.blind.cage });
+      out ||= r.outOfBounds;
+      goal ||= r.goalScored;
+      maxX = Math.max(maxX, Math.abs(b.pos.x));
+      maxZ = Math.max(maxZ, Math.abs(b.pos.z));
+    }
+    return { out, goal, maxX, maxZ };
+  };
+  const cases = {
+    'lofted at the touchline': roll({ x: 4, y: 3, z: 17.5 }, { x: 0, y: 4, z: 20 }),
+    'beside the goal': roll({ x: 25, y: 0.44, z: 9 }, { x: 20, y: 0, z: 0 }),
+    'over the bar': roll({ x: 22, y: 3, z: 0 }, { x: 24, y: 9, z: 0 }),
+    'into the corner': roll({ x: 26, y: 0.44, z: 15 }, { x: 18, y: 0, z: 17 }),
+    'at the far end, high and wide': roll({ x: -24, y: 2, z: -12 }, { x: -26, y: 8, z: -6 }),
+  };
+  for (const [name, r] of Object.entries(cases)) ok(!r.out && !r.goal && r.maxX <= PITCH.HALF_LENGTH + BLIND.BOARD_OFF && r.maxZ <= PITCH.HALF_WIDTH + BLIND.BOARD_OFF, `no way out: ${name}`);
+  ok(Boolean(roll({ x: 22, y: 0.44, z: 1 }, { x: 24, y: 0, z: 0 }).goal), 'the goal mouth is open: a shot still goes in');
+}
+
+// ---- the penalties
+{
+  const restartOf = (engine) => engine.getState().setPiece;
+  const spot = (engine) => PITCH.HALF_LENGTH - Math.abs(restartOf(engine).pos?.x ?? engine.setPiece.pos.x);
+  // foulOn: a red foul on a blue man at x (attacking blue's goal or not), z
+  const foulAt = (engine, depthFromRedGoal, z) => {
+    const fouler = engine.players.find((p) => p.team === 'red' && !p.isGK && !p.offPitch);
+    const victim = engine.players.find((p) => p.team === 'blue' && !p.isGK && !p.offPitch);
+    const og = ownGoalX('red');
+    const x = og - Math.sign(og) * depthFromRedGoal;
+    victim.pos.x = x;
+    victim.pos.z = z;
+    fouler.pos.x = x + 0.2;
+    fouler.pos.z = z;
+    fouler.yellowCards = 0;
+    engine.phase = 'playing';
+    awardFoul(engine, fouler, victim, { kind: 'poke', slide: false, fromBehind: false, speed: 2, lateBy: 0, human: false });
+    return engine.setPiece;
+  };
+  const events = [];
+  const engine = freshEngine(events);
+  const sp1 = foulAt(engine, 24, 3);
+  ok(sp1.type !== 'penalty', '1st foul up the pitch: a free kick');
+  ok(foulRestartType('red', { x: ownGoalX('red') * (1 - 8 / 30), z: 0 }, true) === 'penalty', 'inside the D: a penalty');
+  const sp2 = foulAt(engine, 6, 0);
+  ok(sp2.type === 'penalty' && Math.abs(PITCH.HALF_LENGTH - Math.abs(sp2.pos.x) - (PITCH.HALF_LENGTH - BLIND_PITCH.SPOT_X)) < 0.01, 'a foul in the area: the 6 m spot');
+  foulAt(engine, 24, -3);
+  const sp4 = foulAt(engine, 24, 2);
+  ok(sp4.type !== 'penalty', '4th foul: still a free kick');
+  const sp5 = foulAt(engine, 24, 2);
+  ok(sp5.type === 'penalty' && Math.abs(Math.abs(sp5.pos.x) - BLIND_PITCH.SPOT2_X) < 0.01, `5th foul of the half: a penalty from 8 m (x ${sp5.pos.x})`);
+  ok(sp5.team === 'blue' && Math.sign(sp5.pos.x) === Math.sign(oppGoalX('blue')), 'at the fouler\'s goal');
+  const foul5 = events.filter((e) => e.type === 'foul').at(-1);
+  ok(foul5.double === true && foul5.teamFouls === 5 && foul5.spotX === BLIND_PITCH.SPOT2_X, 'the foul event says so');
+  const ring = Object.values(sp5.layout ? Object.fromEntries(sp5.layout) : {});
+  engine.half = 2;
+  ok(blindTeamFoul(engine, 'red') === 1, 'after the break the count starts again');
+  ok(engine.getState().blind.fouls.red === 1, 'the snapshot carries the fouls');
+  void restartOf;
+  void spot;
+  void ring;
+}
+
+// ---- the keeper's area, no headers
+{
+  const gx = ownGoalX('red');
+  const inner = (d) => gx - Math.sign(gx) * d;
+  ok(!outsideKeeperArea({ x: inner(2), z: 0 }, 'red') && !outsideKeeperArea({ x: inner(BLIND.GK_DEPTH + 0.3), z: 0 }, 'red'), 'the line itself is not outside');
+  ok(outsideKeeperArea({ x: inner(BLIND.GK_DEPTH + 1.2), z: 0 }, 'red') && outsideKeeperArea({ x: inner(1), z: BLIND.GK_HALF_W + 1.2 }, 'red'), 'a ball clearly past the area is');
+  const events = [];
+  const engine = freshEngine(events);
+  engine.stepOnce?.();
+  const gk = engine.players.find((p) => p.team === 'red' && p.isGK);
+  for (const p of engine.players) if (p !== gk) p.pos.x = 0;
+  engine.phase = 'playing';
+  engine.ball.ownerId = null;
+  engine.ball.lastTouchPlayerId = null;
+  stepBlind(engine, dt);
+  const past = { x: inner(BLIND.GK_DEPTH + 1.3), y: 0.44, z: 0 };
+  const wild = Array.from({ length: 400 }, (_, i) => ((engine.ball.flightSeq = i + 1), blindKeeperLeaves(engine, gk, past))).filter((v) => !v).length;
+  ok(wild > 2 && wild < 60, `the AI keeper leaves a ball outside his area, bar a rare mistake (${wild}/400 flights)`);
+  ok(!blindKeeperLeaves(engine, gk, { x: inner(2), y: 0.44, z: 0 }), 'inside it he plays it');
+  engine.ball.pos.x = past.x;
+  engine.ball.pos.z = 0;
+  engine._giveBallTo(gk, { isGKCatch: true });
+  stepBlind(engine, dt);
+  ok(events.some((e) => e.type === 'blind_keeper_out' && e.team === 'red'), 'the keeper takes it outside his area: a foul');
+  ok(engine.setPiece?.type === 'penalty' && engine.setPiece.team === 'blue' && Math.abs(Math.abs(engine.setPiece.pos.x) - BLIND_PITCH.SPOT_X) < 0.01, 'a 6 m penalty for the other side');
+  const aer = readFileSync(new URL('../src/game/aerials.js', import.meta.url), 'utf8');
+  ok(aer.includes("if (engine.blind && kind !== 'volley') return null;"), 'no headers (aerials.js)');
 }
 
 // ---- a match: VOY!, no slides, the keepers, the guides
@@ -101,6 +201,8 @@ function freshEngine(events = [], blind = true) {
   let gkOut = 0;
   let slides = 0;
   let maxZ = 0;
+  let maxX = 0;
+  let headers = 0;
   let tackles = 0;
   let unannounced = 0;
   const lastVoy = new Map();
@@ -127,18 +229,25 @@ function freshEngine(events = [], blind = true) {
       const gx = ownGoalX(p.team);
       if (Math.abs(p.pos.x - gx) > BLIND.GK_DEPTH + 0.05 || Math.abs(p.pos.z) > BLIND.GK_HALF_W + 0.05) gkOut++;
     }
-    if (engine.ball.pos.y < BLIND.BOARD_H && Math.abs(engine.ball.pos.x) < PITCH.HALF_LENGTH) maxZ = Math.max(maxZ, Math.abs(engine.ball.pos.z));
+    if (engine.phase === 'playing') {
+      maxZ = Math.max(maxZ, Math.abs(engine.ball.pos.z));
+      if (Math.abs(engine.ball.pos.z) > PITCH.GOAL_HALF_WIDTH) maxX = Math.max(maxX, Math.abs(engine.ball.pos.x));
+    }
+    headers += events.slice(n).filter((e) => e.type === 'aerial' && e.kind !== 'volley' && e.kind !== 'scissor' && e.kind !== 'bicycle').length;
   }
   const count = (type) => events.filter((e) => e.type === type).length;
   const calls = new Set(events.filter((e) => e.type === 'blind_guide').map((e) => e.call));
-  console.log(`     4 min: goals ${engine.score.red}:${engine.score.blue}, VOY ${count('blind_voy')}, guide ${count('blind_guide')} (${[...calls].join(' ')}), boards ${count('blind_board')}, tackles ${tackles}, throw-ins ${events.filter((e) => e.type === 'set_piece' && e.kind === 'throwin').length}`);
+  console.log(`     4 min: goals ${engine.score.red}:${engine.score.blue}, VOY ${count('blind_voy')}, guide ${count('blind_guide')} (${[...calls].join(' ')}), boards ${count('blind_board')}, tackles ${tackles}, penalties ${count('penalty')}, fouls ${count('foul')}, keeper out ${count('blind_keeper_out')}`);
   ok(count('blind_voy') >= 10, 'VOY! is called');
   ok(tackles > 0 && unannounced === 0, `no tackle without VOY! (${tackles} tackles)`);
   ok(slides === 0, 'no slide tackles');
   ok(gkOut === 0, 'the keepers stay in their areas while the ball is in play');
   ok(count('blind_guide') >= 5 && calls.size >= 3, 'the guides call the way');
   ok(events.filter((e) => e.type === 'blind_guide').every((e) => ['left', 'right', 'center', 'shoot'].includes(e.call) && Math.abs(e.end) === 1), 'the calls are well formed');
-  ok(maxZ <= PITCH.HALF_WIDTH + 0.01, `the ball below the boards stays in (|z| max ${maxZ.toFixed(2)})`);
+  ok(maxZ <= PITCH.HALF_WIDTH + BLIND.BOARD_OFF && maxX <= PITCH.HALF_LENGTH + BLIND.BOARD_OFF, `the ball stays inside the boards (|x| ${maxX.toFixed(2)}, |z| ${maxZ.toFixed(2)})`);
+  ok(count('throw_in') + count('corner') + count('goal_kick') === 0, 'no throw-ins, corners or goal kicks');
+  ok(headers === 0, `no headers (${headers})`);
+  ok(BOARD_RUNS.length === 6 && BOARD_RUNS.every(([a, b]) => [a, b].every(([x, z]) => Math.abs(x) >= PITCH.HALF_LENGTH || Math.abs(z) >= PITCH.HALF_WIDTH)), 'the boards on the lines, all round');
   ok(engine.players.every((p) => Number.isFinite(p.pos.x + p.pos.z)), 'no NaN');
 }
 

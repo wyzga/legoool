@@ -25,7 +25,7 @@
 // PRZYWILEJ KORZYŚCI (fouls.js 'advantage'): no whistle; both arms swept forward toward the fouled side's attack
 // (gesture 'advantage', gDir = that way) while he keeps running with play. Brought back, the 'foul' that
 // follows is an ordinary one (whistle, to the spot, the card).
-import { PITCH } from './constants.js';
+import { PITCH, BLIND_PITCH } from './constants.js';
 import { attackDir } from './sides.js';
 import { varMonitorSpot } from './varCore.js';
 import { freeKickSprayLine, sameSprayLine, sprayLinePoint } from './setPieces.js';
@@ -222,6 +222,10 @@ export class Referee {
         this.adv = null;
         this._onFoul(evt);
         break;
+      case 'blind_keeper_out': // BLIND FUTBOL: a penalty like any other, from 6 m
+        this.adv = null;
+        this._onFoul({ ...evt, restart: 'penalty', spotX: BLIND_PITCH.SPOT_X, booking: null });
+        break;
       case 'advantage':
         // play on: no whistle, both arms forward toward the fouled side's attack (he keeps up with play)
         this.adv = { t: 0, dur: T.ADVANTAGE_SEC, dir: attackDir(evt.victimTeam || 'red') };
@@ -257,7 +261,7 @@ export class Referee {
     this.plan.length = 0;
     // he runs in while signalling (the set piece is often taken within a few seconds), then books
     if (evt.restart === 'penalty') {
-      const gx = attackDir(evt.victimTeam || 'red') * PITCH.PENALTY_SPOT_X;
+      const gx = attackDir(evt.victimTeam || 'red') * (evt.spotX ?? PITCH.PENALTY_SPOT_X); // (spotX: BLIND FUTBOL)
       const pen = { x: gx, z: 0 };
       const mv = this._approach(pen, T.PEN_STAND, true);
       this.plan.push({ kind: 'point', t: 0, dur: T.PEN_POINT_SEC, at: pen, elev: -0.5, offset: 0.35, penalty: true, move: mv, active: false, nearAt: 6.5 });

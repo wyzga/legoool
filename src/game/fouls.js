@@ -27,9 +27,10 @@
 // with advantageBack: true (no second count). Engine-side only: online the server runs it and the clients get
 // the events and state.advantage like everything else.
 
-import { PITCH, FORMATIONS_6V6, SLOT_ROLES, TACKLE_TUNING, PRESS_TUNING } from './constants.js';
+import { PITCH, FORMATIONS_6V6, SLOT_ROLES, TACKLE_TUNING, PRESS_TUNING, BLIND_PITCH } from './constants.js';
+import { BLIND, blindTeamFoul } from './blindFootball.js';
 import { clamp } from './physics.js';
-import { ownGoalX, attackDir } from './sides.js';
+import { ownGoalX, oppGoalX, attackDir } from './sides.js';
 import { SHIELD_TUNING } from './shielding.js';
 
 export const FOUL_TUNING = Object.freeze({
@@ -209,7 +210,7 @@ export function checkTackleFoul(engine, tackler, carrier, { distToBall, distToCa
   p *= clamp(1 - ((tackler.stats?.def ?? 70) - 70) * F.DEF_SKILL_K, 0.75, 1.25);
   if (!human) {
     p *= F.AI_FOUL_MULT * ((tackler.yellowCards || 0) > 0 ? F.BOOKED_AI_MULT : 1);
-    if (foulRestartType(tackler.team, carrier.pos) === 'penalty') p *= F.BOX_AI_MULT;
+    if (foulRestartType(tackler.team, carrier.pos, Boolean(engine.blind)) === 'penalty') p *= F.BOX_AI_MULT;
   }
   if (Math.random() >= clamp(p, 0, 0.97)) return null;
   return { fromBehind, slide, speed, lateBy, kind, human };
@@ -259,8 +260,13 @@ export function decideCard(fouler, info) {
 }
 
 /** Restart for a foul at `pos` by `foulingTeam`: 'penalty' inside or on the line of its own penalty area, else a free kick. */
-export function foulRestartType(foulingTeam, pos) {
+export function foulRestartType(foulingTeam, pos, blind = false) {
   const og = ownGoalX(foulingTeam);
+  // BLIND FUTBOL: the area is round the posts (BLIND_PITCH.AREA_R from the goal mouth), not a box
+  if (blind) {
+    const beside = Math.max(0, Math.abs(pos.z) - PITCH.GOAL_HALF_WIDTH);
+    return Math.hypot(pos.x - og, beside) <= BLIND_PITCH.AREA_R + 0.15 ? 'penalty' : 'free_kick';
+  }
   // The white penalty-area line (1 stud = 0.25 wide, centered on PENALTY_DEPTH / PENALTY_HALF_WIDTH) is part of the box.
   const linePad = 0.15;
   const inBox =
@@ -279,8 +285,9 @@ export function awardFoul(engine, fouler, victim, info, { allowAdvantage = false
   const minute = matchMinute(engine);
   const pos = { x: victim.pos.x, z: victim.pos.z };
   const contactPos = { x: (victim.pos.x + fouler.pos.x) * 0.5, z: (victim.pos.z + fouler.pos.z) * 0.5 };
-  const restart =
-    foulRestartType(fouler.team, pos) === 'penalty' || foulRestartType(fouler.team, contactPos) === 'penalty'
+  let restart =
+    foulRestartType(fouler.team, pos, Boolean(engine.blind)) === 'penalty' ||
+    foulRestartType(fouler.team, contactPos, Boolean(engine.blind)) === 'penalty'
       ? 'penalty'
       : 'free_kick';
 
@@ -290,6 +297,11 @@ export function awardFoul(engine, fouler, victim, info, { allowAdvantage = false
 
   fouler.fouls = (fouler.fouls || 0) + 1;
   engine.stats.fouls[fouler.team] += 1;
+  // BLIND FUTBOL: the team's fouls of the half; from ACCUM_FOULS each one outside the area is an 8 m penalty
+  const teamFouls = engine.blind ? blindTeamFoul(engine, fouler.team) : 0;
+  const double = teamFouls >= BLIND.ACCUM_FOULS && restart !== 'penalty';
+  if (double) restart = 'penalty';
+  const spotX = engine.blind && restart === 'penalty' ? (double ? BLIND_PITCH.SPOT2_X : BLIND_PITCH.SPOT_X) : null;
   // the fouling side's AI players take the whistle as a warning (ai.js aiPressCarrier; the timers run in live play)
   for (const p of engine.players) {
     if (p.team !== fouler.team) continue;
@@ -335,11 +347,13 @@ export function awardFoul(engine, fouler, victim, info, { allowAdvantage = false
     restart,
     booking: card.card, // not `card`: the separate 'card' event below is the one that counts the booking
     minute,
+    ...(engine.blind ? { teamFouls, double, spotX } : {}),
   });
 
   if (card.card) bookPlayer(engine, fouler, card.card, card.reason, card.secondYellow);
 
-  engine._setupSetPiece({ type: restart, team: victim.team, pos, foul: { foulerId: fouler.id, victimId: victim.id } });
+  const spot = double ? { x: oppGoalX(victim.team) - attackDir(victim.team) * (PITCH.HALF_LENGTH - spotX), z: 0 } : pos;
+  engine._setupSetPiece({ type: restart, team: victim.team, pos: spot, ...(spotX ? { spotX } : {}), foul: { foulerId: fouler.id, victimId: victim.id } });
   return 'whistle';
 }
 

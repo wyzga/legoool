@@ -16,6 +16,7 @@
 // (8 columns along the pitch = mowing stripes in two shades, ±4 % tint per plate).
 // Purely visual: physics still sees a flat pitch at Y = 0.
 import * as THREE from 'three';
+import { BLIND_PITCH } from '../game/constants.js';
 
 export const BRICK_PITCH = Object.freeze({
   stud: 0.25, // game units per stud
@@ -62,6 +63,56 @@ function segDist(px, pz, ax, az, bx, bz) {
   return Math.hypot(px - ax - vx * t, pz - az - vz * t);
 }
 
+const GOAL_POST_Z = 3.8; // (constants.js GOAL_HALF_WIDTH)
+const DASH = 1.0;
+const DASH_GAP = 0.75;
+
+/** BLIND FUTBOL's markings (constants.js BLIND_PITCH): the same, as a distance to the nearest stroke. */
+function blindMarkingDist(x, z) {
+  const B = BLIND_PITCH;
+  let d = Infinity;
+  const seg = (ax, az, bx, bz) => {
+    d = Math.min(d, segDist(x, z, ax, az, bx, bz));
+  };
+  seg(-HALF_X, -HALF_Z, HALF_X, -HALF_Z);
+  seg(-HALF_X, HALF_Z, HALF_X, HALF_Z);
+  seg(-HALF_X, -HALF_Z, -HALF_X, HALF_Z);
+  seg(HALF_X, -HALF_Z, HALF_X, HALF_Z);
+  seg(0, -HALF_Z, 0, HALF_Z);
+  d = Math.min(d, Math.abs(Math.hypot(x, z) - B.CENTER_R));
+  // the thirds: dashed across the pitch
+  for (const tx of [-B.THIRD_X, B.THIRD_X]) {
+    for (let a = -HALF_Z + DASH_GAP; a < HALF_Z; a += DASH + DASH_GAP) seg(tx, a, tx, Math.min(HALF_Z, a + DASH));
+  }
+  for (const side of [-1, 1]) {
+    const gx = side * HALF_X;
+    // the penalty area: a quarter circle round each post, a straight line between them
+    seg(gx - side * B.AREA_R, -GOAL_POST_Z, gx - side * B.AREA_R, GOAL_POST_Z);
+    for (const cz of [-GOAL_POST_Z, GOAL_POST_Z]) {
+      if ((x - gx) * side <= 0 && (z - cz) * Math.sign(cz) >= 0) d = Math.min(d, Math.abs(Math.hypot(x - gx, z - cz) - B.AREA_R));
+    }
+    const sx = gx - side * B.GOAL_AREA_DEPTH;
+    seg(gx, -B.GOAL_AREA_HALF_WIDTH, sx, -B.GOAL_AREA_HALF_WIDTH);
+    seg(gx, B.GOAL_AREA_HALF_WIDTH, sx, B.GOAL_AREA_HALF_WIDTH);
+    seg(sx, -B.GOAL_AREA_HALF_WIDTH, sx, B.GOAL_AREA_HALF_WIDTH);
+  }
+  return Math.min(d, cornerDist(x, z));
+}
+
+/** The corner arcs (quarter circles inside the pitch). */
+function cornerDist(x, z) {
+  let d = Infinity;
+  for (const cx of [-HALF_X, HALF_X]) {
+    for (const cz of [-HALF_Z, HALF_Z]) {
+      const r = Math.hypot(x - cx, z - cz) || 1e-6;
+      const projX = cx + ((x - cx) / r) * CORNER_R;
+      const projZ = cz + ((z - cz) / r) * CORNER_R;
+      if (Math.abs(projX) <= HALF_X && Math.abs(projZ) <= HALF_Z) d = Math.min(d, Math.abs(r - CORNER_R));
+    }
+  }
+  return d;
+}
+
 /** Distance (game units) from a point to the nearest pitch marking stroke. */
 function markingDist(x, z) {
   let d = Infinity;
@@ -92,16 +143,7 @@ function markingDist(x, z) {
     const projX = spotX + ((x - spotX) / r) * PEN_ARC_R;
     if (side < 0 ? projX > px : projX < px) d = Math.min(d, Math.abs(r - PEN_ARC_R));
   }
-  // corner arcs (quarter circles inside the pitch)
-  for (const cx of [-HALF_X, HALF_X]) {
-    for (const cz of [-HALF_Z, HALF_Z]) {
-      const r = Math.hypot(x - cx, z - cz) || 1e-6;
-      const projX = cx + ((x - cx) / r) * CORNER_R;
-      const projZ = cz + ((z - cz) / r) * CORNER_R;
-      if (Math.abs(projX) <= HALF_X && Math.abs(projZ) <= HALF_Z) d = Math.min(d, Math.abs(r - CORNER_R));
-    }
-  }
-  return d;
+  return Math.min(d, cornerDist(x, z));
 }
 
 /**
@@ -109,21 +151,21 @@ function markingDist(x, z) {
  * look). G: Chebyshev distance in studs to the nearest marking (capped at 255), so pixels well away
  * from the lines skip every mask lookup in the relief trace.
  */
-function buildLineMask(maxAnisotropy) {
+function buildLineMask(maxAnisotropy, blind = false) {
   const { stud, originX, originZ, resX, resZ } = BRICK_PITCH;
   const line = new Uint8Array(resX * resZ);
-  const spots = [
-    [0, 0],
-    [-PEN_SPOT, 0],
-    [PEN_SPOT, 0],
-  ];
+  const B = BLIND_PITCH;
+  const spots = blind
+    ? [[0, 0], [-B.SPOT_X, 0], [B.SPOT_X, 0], [-B.SPOT2_X, 0], [B.SPOT2_X, 0]]
+    : [[0, 0], [-PEN_SPOT, 0], [PEN_SPOT, 0]];
+  const nearest = blind ? blindMarkingDist : markingDist;
   for (let j = 0; j < resZ; j++) {
     const z = (originZ + j) * stud;
     for (let i = 0; i < resX; i++) {
       const x = (originX + i) * stud;
       // a stroke claims every cell whose centre lies within ~half a stud of it: straight lines on
       // stud rows stay exactly 1 stud wide, curves become an unbroken LEGO-mosaic staircase
-      let on = markingDist(x, z) < stud * 0.55;
+      let on = nearest(x, z) < stud * 0.55;
       // spots: a plus of 5 tiles
       for (const [sx, sz] of spots) if (Math.hypot(x - sx, z - sz) < stud * 1.05) on = true;
       if (on) line[j * resX + i] = 1;
@@ -438,7 +480,9 @@ diffuseColor.rgb *= bpCol;
 
 /**
  * Shared material for the pitch overlay and the goal-pocket floors.
- * @returns {{ material: THREE.MeshStandardMaterial, texture: THREE.DataTexture, uniforms: object }}
+ * setLayout(blind): BLIND FUTBOL's lines instead of the usual ones (its mask is built the first time).
+ * @returns {{ material: THREE.MeshStandardMaterial, texture: THREE.DataTexture, uniforms: object,
+ *   setLayout: (blind: boolean) => void, disposeLayouts: () => void }}
  */
 export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
   const texture = buildLineMask(maxAnisotropy);
@@ -496,5 +540,11 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
       );
   };
   material.customProgramCacheKey = () => 'brickPitch3';
-  return { material, texture, uniforms };
+  let blindTexture = null;
+  const setLayout = (blind) => {
+    if (blind && !blindTexture) blindTexture = buildLineMask(maxAnisotropy, true);
+    uniforms.uBpCells.value = blind ? blindTexture : texture;
+  };
+  const disposeLayouts = () => blindTexture?.dispose();
+  return { material, texture, uniforms, setLayout, disposeLayouts };
 }

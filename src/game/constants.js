@@ -875,6 +875,19 @@ export const MOVE_TUNING = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
+// BLIND FUTBOL's markings (a 40 x 20 m pitch) on ours: its metres x 1.5 (our length / theirs) both ways, so the
+// circles stay round. Lines: scene/brickPitch.js; the keeper's area and the penalty area / spot count too.
+export const BLIND_PITCH = Object.freeze({
+  CENTER_R: 4.5, // 3 m
+  AREA_R: 9, // the penalty area: 6 m round each post, joined by a straight line
+  SPOT_X: 21, // the 6 m penalty spot, from the centre
+  SPOT2_X: 18, // the second spot, 8 m
+  THIRD_X: 12, // the dashed lines between the thirds, 12 m from each goal line
+  GOAL_AREA_DEPTH: 3, // "pole bramkowe", 2 m x 5 m: the keeper's
+  GOAL_AREA_HALF_WIDTH: 4.75,
+});
+
+// ---------------------------------------------------------------------------
 // PRESS_TUNING: pressing, tackling and interceptions (calmer, more readable duels).
 // Per-difficulty values (aiPressRange, aiTackleRange, aiTackleCooldown, aiLungeChance, aiEngageSec,
 // aiInterceptChance) live in DIFFICULTY; adaptiveAi.js nudges them when blue trails.

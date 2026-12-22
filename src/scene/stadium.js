@@ -1378,6 +1378,8 @@ export class NightStadium {
     const PLANE_H = 40.9;
     const brickPitch = createBrickPitchMaterial({ maxAnisotropy });
     this.pitchTex = brickPitch.texture;
+    this.setPitchLayout = brickPitch.setLayout; // BLIND FUTBOL's lines (blindFootballFx.js)
+    this.disposePitchLayouts = brickPitch.disposeLayouts;
     this.pitchUniforms = brickPitch.uniforms;
     this._applyPitchLook(); // (ŻYWA MURAWA on today's green)
     const pitchMat = brickPitch.material;
@@ -2575,6 +2577,7 @@ export class NightStadium {
     this.netTex?.dispose();
     this.flareTex?.dispose();
     this.pitchTex?.dispose();
+    this.disposePitchLayouts?.();
     this.ledBoards?.dispose();
     this.coneMat?.dispose();
 

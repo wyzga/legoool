@@ -47,7 +47,7 @@
 //
 // Ends change at half time: every spot here is derived from attackDir / ownGoalX / oppGoalX (sides.js).
 
-import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS } from './constants.js';
+import { PITCH, BALL_RADIUS, GK_TUNING, MATCH_TIMINGS, BLIND_PITCH } from './constants.js';
 import { pickDiveStyle } from './gkSaves.js';
 import {
   clamp,
@@ -437,7 +437,7 @@ function restartGeometry(oob) {
   }
   if (oob.type === 'penalty') {
     const gx = oppGoalX(team);
-    const ball = { x: gx - a * (PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X), z: 0 };
+    const ball = { x: gx - a * (PITCH.HALF_LENGTH - (oob.spotX ?? PITCH.PENALTY_SPOT_X)), z: 0 }; // (spotX: BLIND FUTBOL's 6 m)
     const aim = { x: a, z: 0 };
     const [z0, z1] = T.PEN_APPROACH_Z;
     const tz = (Math.random() < 0.5 ? -1 : 1) * (z0 + Math.random() * (z1 - z0));
@@ -580,13 +580,14 @@ export function sprayLinePoint(line, ang, back = 0) {
 }
 
 /** Penalty: spots outside the box and the arc, `count` of them, interleaved for the two teams. */
-function penaltyRingSpots(team, zs) {
+function penaltyRingSpots(team, zs, ballDepth = 0) {
   const gx = oppGoalX(team);
   const a = attackDir(team);
   const spotDepth = PITCH.HALF_LENGTH - PITCH.PENALTY_SPOT_X;
+  const behind = ballDepth > spotDepth + 3 ? ballDepth + 2 : 0; // (BLIND FUTBOL's 8 m: everyone behind the ball)
   return zs.map((z) => {
     const arc = spotDepth + Math.sqrt(Math.max(0, T.PEN_ARC_R * T.PEN_ARC_R - z * z)) + 0.4;
-    const depth = Math.max(PITCH.PENALTY_DEPTH + T.PEN_BOX_CLEAR, arc);
+    const depth = Math.max(PITCH.PENALTY_DEPTH + T.PEN_BOX_CLEAR, arc, behind);
     return { x: gx - a * depth, z, label: 'edge' };
   });
 }
@@ -687,9 +688,10 @@ export function computeSetPieceLayout(players, sp, taker) {
     // keeper on his line, everybody else outside the box and the arc (attackers / defenders interleaved)
     const attackZ = [-1.2, 3.0, -5.2, 7.0, -9.0];
     const defendZ = [1.0, -3.2, 5.2, -7.2, 9.2, -11.0];
-    const att = assignSpots(mates, penaltyRingSpots(team, attackZ.slice(0, Math.max(1, mates.length))));
+    const ballDepth = (gx - ball.x) * a;
+    const att = assignSpots(mates, penaltyRingSpots(team, attackZ.slice(0, Math.max(1, mates.length)), ballDepth));
     att.forEach((v, k) => spots.set(k, v));
-    const def = assignSpots(opps, penaltyRingSpots(team, defendZ.slice(0, Math.max(1, opps.length))));
+    const def = assignSpots(opps, penaltyRingSpots(team, defendZ.slice(0, Math.max(1, opps.length)), ballDepth));
     def.forEach((v, k) => spots.set(k, v));
     if (oppGK) spots.set(oppGK.id, { x: gx - a * T.PEN_GK_LINE, z: 0, label: 'gk_line' });
     if (myGK) {
@@ -830,7 +832,8 @@ export function beginSetPiece(engine, oob) {
   // a foul far from goal is a quick free kick (plays like the other set pieces)
   if (oob.type === 'free_kick') oob = { ...oob, type: freeKickKind(oob.team, oob.pos) };
   const taker = pickSetPieceTaker(players, oob);
-  const geo = restartGeometry(oob);
+  // BLIND FUTBOL: the penalty from 6 m, the accumulated-fouls one from 8 m (oob.spotX, fouls.js)
+  const geo = restartGeometry(engine.blind && oob.type === 'penalty' ? { ...oob, spotX: oob.spotX ?? BLIND_PITCH.SPOT_X } : oob);
   const ball = engine.ball;
 
   ball.ownerId = null;

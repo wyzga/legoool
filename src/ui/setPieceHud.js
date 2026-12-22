@@ -238,14 +238,21 @@ export class SetPieceHud {
     switch (evt.type) {
       case 'foul': {
         this.audio?.playWhistle?.('kickoff');
-        this.hud?.showToast(
-          evt.advantageBack ? t('Brak korzyści — rzut wolny') : evt.restart === 'penalty' ? t('Faul! — rzut karny!') : t('Faul! — rzut wolny'),
-          1700
-        );
+        let text = evt.advantageBack ? t('Brak korzyści — rzut wolny') : evt.restart === 'penalty' ? t('Faul! — rzut karny!') : t('Faul! — rzut wolny');
+        // BLIND FUTBOL: the team's fouls of the half, and the 8 m penalty they bring
+        if (evt.double) text = t('{n}. faul drużyny — karny przedłużony z 8 m!', { n: evt.teamFouls });
+        else if (evt.teamFouls && !evt.advantageBack) text = `${text} · ${t('faul drużyny: {n}', { n: evt.teamFouls })}`;
+        this.hud?.showToast(text, evt.teamFouls ? 2400 : 1700);
         if (evt.victimTeam === 'red') this.engine?.rumble?.({ duration: 160, strong: 0.5, weak: 0.3 });
         if (evt.restart === 'penalty') this.world?.triggerCrowdExcitement?.(0.9);
         break;
       }
+      case 'blind_keeper_out':
+        this.audio?.playWhistle?.('kickoff');
+        this.hud?.showToast(t('Bramkarz poza swoim polem — rzut karny z 6 m!'), 2400);
+        if (evt.victimTeam === 'red') this.engine?.rumble?.({ duration: 160, strong: 0.5, weak: 0.3 });
+        this.world?.triggerCrowdExcitement?.(0.9);
+        break;
       case 'card':
         this.showCard(evt);
         break;

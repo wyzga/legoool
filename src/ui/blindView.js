@@ -338,7 +338,9 @@ export function showBlindStart(onStart) {
         <li><b>${t('Grzechotka')}</b> ${t('piłka grzechocze, gdy się toczy. Leżącej nie słychać.')}</li>
         <li><b>VOY!</b> ${t('kto rusza do rywala z piłką, woła „voy” („idę”). Bez tego nie ma odbioru. Wślizgów nie ma.')}</li>
         <li><b>${t('Przewodnik')}</b> ${t('stoi za bramką rywali, stuka w słupki i podpowiada: lewo, prawo, środek, strzelaj.')}</li>
-        <li><b>${t('Bandy')}</b> ${t('wzdłuż linii bocznych: piłka odbija się i gra toczy się dalej.')}</li>
+        <li><b>${t('Bandy')}</b> ${t('dookoła całego boiska: nie ma autów ani rożnych, piłka cały czas jest w grze.')}</li>
+        <li><b>${t('Bez główek')}</b> ${t('górne piłki są dozwolone, ale nikt nie gra głową.')}</li>
+        <li><b>${t('Karne 6 i 8 m')}</b> ${t('z 6 m za faul w polu karnym i za bramkarza poza jego polem, z 8 m od piątego faulu drużyny w połowie.')}</li>
         <li><b>${t('Cisza')}</b> ${t('trybuny milczą, gdy piłka jest w grze. Krzyczą dopiero po golu.')}</li>
       </ul>
       <p class="blind-start-tip">${t('Najlepiej w słuchawkach. B albo przycisk u góry: tryb opaski (widzisz tylko dźwięk).')}</p>

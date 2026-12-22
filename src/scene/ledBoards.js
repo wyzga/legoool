@@ -505,6 +505,26 @@ export class LedBoards {
     return this;
   }
 
+  /**
+   * A second ring on other lines (BLIND FUTBOL's boards round the pitch, blindFootballFx.js): the same
+   * screens material, so the same campaign, goals and all. Upright, ads on both faces. The caller removes the
+   * group and disposes its geometries; the materials stay this ring's.
+   */
+  buildRing(runs) {
+    if (!this.ledMat) return null;
+    const { led, housing } = buildGeometry(runs, { tilt: 0, depth: 0.3, twoSided: true });
+    const group = new THREE.Group();
+    group.name = 'LedBoardRing';
+    const ledMesh = new THREE.Mesh(led, this.ledMat);
+    ledMesh.name = 'LedRingScreens';
+    const housingMesh = new THREE.Mesh(housing, this.housingMat);
+    housingMesh.name = 'LedRingHousings';
+    housingMesh.castShadow = true;
+    housingMesh.receiveShadow = true;
+    group.add(ledMesh, housingMesh);
+    return group;
+  }
+
   /** "GOOOL!" round the ring for a few seconds (team = scoring side: 'red' | 'blue'). */
   triggerGoal(team) {
     this.goalTeam = team === 'blue' ? 'blue' : 'red';
@@ -648,12 +668,12 @@ export class LedBoards {
   }
 }
 
-function buildGeometry() {
+function buildGeometry(runs = RUNS, { tilt = BOARD_TILT, depth = BOARD_DEPTH, twoSided = false } = {}) {
   const led = { pos: [], board: [], cab: [], idx: [] };
   const box = [];
   const up = new THREE.Vector3(0, 1, 0);
   let ring = 0;
-  for (const [a0, b0] of RUNS) {
+  for (const [a0, b0] of runs) {
     let a = new THREE.Vector3(a0[0], 0, a0[1]);
     let b = new THREE.Vector3(b0[0], 0, b0[1]);
     const mid = a.clone().add(b).multiplyScalar(0.5);
@@ -673,7 +693,7 @@ function buildGeometry() {
       const s0 = k * (cl + CAB_GAP);
       const p0 = a.clone().addScaledVector(t, s0).setY(BOARD_Y0);
       const p1 = a.clone().addScaledVector(t, s0 + cl).setY(BOARD_Y0);
-      const lean = n.clone().multiplyScalar(-BOARD_TILT).setY(BOARD_H);
+      const lean = n.clone().multiplyScalar(-tilt).setY(BOARD_H);
       const p2 = p1.clone().add(lean);
       const p3 = p0.clone().add(lean);
       const u0 = ring + s0;
@@ -690,8 +710,8 @@ function buildGeometry() {
       }
       led.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
       // housing behind the screen: back, top, both ends, a sliver of plinth at the bottom
-      const back = n.clone().multiplyScalar(-BOARD_DEPTH);
-      const backTop = n.clone().multiplyScalar(-BOARD_DEPTH * 0.45);
+      const back = n.clone().multiplyScalar(-depth);
+      const backTop = n.clone().multiplyScalar(twoSided ? -depth : -depth * 0.45);
       const q0 = p0.clone().add(back).setY(0);
       const q1 = p1.clone().add(back).setY(0);
       const q2 = p2.clone().add(backTop).setY(BOARD_Y0 + BOARD_H + 0.02);
@@ -701,7 +721,22 @@ function buildGeometry() {
       const f2 = p2.clone().setY(p2.y + 0.02);
       const f3 = p3.clone().setY(p3.y + 0.02);
       const quad = (A, B, C, D) => box.push(A, B, C, A, C, D);
-      quad(q1, q0, q3, q2); // back
+      if (twoSided) {
+        // a second screen on the back, reading left -> right from outside (a hair proud of the housing)
+        const out = n.clone().multiplyScalar(-0.005);
+        const at = led.pos.length / 3;
+        for (const [p, y, u, cx] of [
+          [q1, BOARD_Y0, u0, 0],
+          [q0, BOARD_Y0, u0 + cl, cl],
+          [q3, BOARD_Y0 + BOARD_H, u0 + cl, cl],
+          [q2, BOARD_Y0 + BOARD_H, u0, 0],
+        ]) {
+          led.pos.push(p.x + out.x, y, p.z + out.z);
+          led.board.push(u, y > BOARD_Y0 ? 1 : 0);
+          led.cab.push(cx, cl);
+        }
+        led.idx.push(at, at + 1, at + 2, at, at + 2, at + 3);
+      } else quad(q1, q0, q3, q2); // back
       quad(f3, f2, q2, q3); // top
       quad(f0, f3, q3, q0); // end at p0
       quad(f1, q1, q2, f2); // end at p1

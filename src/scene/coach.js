@@ -12,6 +12,7 @@
 //   foul            his player fouled: arms out, protesting, head shaking
 //   goal            his side scored: fist pumps, hops, arms up; the other one: hands on hips, head down
 //   full time       winner applauds, loser slumps
+// BLIND FUTBOL: both coaches stand together by the halfway line (the coach guides the middle third there).
 // Idle: hands on hips now and then, or a shout with a pointing arm. perfTier.js: on LOW_END only Jop is
 // built and neither casts a shadow.
 //
@@ -38,6 +39,8 @@ export const COACH_TUNING = Object.freeze({
   Z: -20.55, // between the touchline (-19) and where the boards would stand (-21.74)
   CENTER_X: 7.5, // his half of the technical area: Wisła -X, the visitors +X
   RANGE_X: 3.6, // how far either way he walks after the play
+  BLIND_X: 1.7, // BLIND FUTBOL: this far either side of the halfway line (the fourth official's board between them)
+  BLIND_RANGE: 0.35,
   BALL_FOLLOW: 0.2, // target x = centre + (ball x - centre) * this
   DEADBAND: 0.7, // he sets off when the target is this far, stops within STOP
   STOP: 0.18,
@@ -290,6 +293,7 @@ export class CoachVisual {
       isPassTarget: false,
     };
     this.walking = false;
+    this.blind = false;
     this.act = null; // { kind, t, dur, jogX }
     this.idleT = T.IDLE_MIN * (0.4 + 0.6 * Math.random());
     this.seed = Math.random() * 6;
@@ -312,8 +316,15 @@ export class CoachVisual {
     const s = this.state;
     const ball = match?.ball?.pos;
     const live = match?.phase === 'playing' || match?.phase === 'set_piece' || match?.phase === 'kickoff';
-    const lo = this.side * T.CENTER_X - T.RANGE_X;
-    const hi = this.side * T.CENTER_X + T.RANGE_X;
+    const blind = Boolean(match?.blind);
+    const center = this.side * (blind ? T.BLIND_X : T.CENTER_X);
+    const range = blind ? T.BLIND_RANGE : T.RANGE_X;
+    const lo = center - range;
+    const hi = center + range;
+    if (blind !== this.blind) {
+      this.blind = blind;
+      s.pos.x = center; // (straight to his place, no walk across the area at kick-off)
+    }
 
     // where to: after the play (within his half of the area), or the goal-joy jog
     let tx = s.pos.x;
@@ -322,7 +333,7 @@ export class CoachVisual {
       tx = clamp(this.act.jogX, lo, hi);
       speed = T.JOG;
     } else if (ball && live && !this.act) {
-      tx = clamp(this.side * T.CENTER_X + (ball.x - this.side * T.CENTER_X) * T.BALL_FOLLOW, lo, hi);
+      tx = clamp(center + (ball.x - center) * T.BALL_FOLLOW, lo, hi);
     }
     const dx = tx - s.pos.x;
     if (!this.walking && Math.abs(dx) > (speed > T.WALK ? 0.2 : T.DEADBAND)) this.walking = true;
@@ -454,7 +465,9 @@ export function attachCoach({ world, roster = [] } = {}) {
   if (!world) return null;
   const coaches = { red: null, blue: null };
   const memo = { shotTeam: null, shotAt: -99, now: 0, score: null };
+  let lateBlue = null;
   const clear = () => {
+    lateBlue = null;
     coaches.red?.dispose();
     coaches.blue?.dispose();
     coaches.red = null;
@@ -475,16 +488,18 @@ export function attachCoach({ world, roster = [] } = {}) {
           shadows: !low,
         });
         this.playersGroup.add(coaches.red.root);
-        if (!low) {
+        const buildBlue = () => {
           // the visitors in their own colours (Twierdza clubs carry their kit on the squad entries)
           const kit = (blueSquad || []).find((p) => p?.kit && !p.isGK)?.kit;
           coaches.blue = new CoachVisual(this.playerFactory, rivalCoachData(roster, redSquad, blueSquad), 'blue', {
             jacket: kit?.jersey || RIVAL_BLUE,
             trousers: '#15171C',
-            shadows: true,
+            shadows: !low,
           });
           this.playersGroup.add(coaches.blue.root);
-        }
+        };
+        if (!low) buildBlue();
+        else lateBlue = buildBlue; // (BLIND FUTBOL has both coaches on phones too: built when the match says so)
       }
     } catch (err) {
       console.warn('[coach] mesh not built:', err);
@@ -513,6 +528,14 @@ export function attachCoach({ world, roster = [] } = {}) {
           camera: cc?.camera || null,
           cinematic: Boolean(cc?.cinematic) || Boolean(this.hideDecor),
         };
+        if (matchState.blind && lateBlue && !coaches.blue) {
+          try {
+            lateBlue();
+          } catch (err) {
+            console.warn('[coach] mesh not built:', err);
+          }
+          lateBlue = null;
+        }
         for (const c of [coaches.red, coaches.blue]) {
           if (!c) continue;
           c.sync(matchState, step, opts);

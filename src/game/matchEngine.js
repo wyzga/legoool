@@ -136,7 +136,7 @@ import {
   consumeSeatActions,
   seatKickoff,
 } from './seats.js';
-import { beginBlind, stepBlind, blindOnTackle, blindSnapshot } from './blindFootball.js';
+import { beginBlind, stepBlind, blindOnTackle, blindSnapshot, blindKeeperLeaves, blindKeeperTouch } from './blindFootball.js';
 import { beginMayhem, stepMayhem, mayhemOnKickoff, mayhemOnGoal, mayhemOnShot, mayhemAiShot, mayhemKeeperCtx, mayhemSnapshot, mayhemGravityScale } from './mayhem.js';
 
 // Kickoff partner: the kicking team's MID_L stands beside / behind the taker (KICKOFF_POSITIONS_6V6)
@@ -1217,6 +1217,7 @@ export class MatchEngine {
 
   _giveBallTo(player, { isGKCatch = false } = {}) {
     if (!player) return;
+    if (this.blind) blindKeeperTouch(this, player, this.ball.pos);
     for (const p of this.players) {
       p.hasBall = p.id === player.id;
       p.passTurn = null;
@@ -3411,6 +3412,7 @@ export class MatchEngine {
         y: p0.y + (p1.y - p0.y) * hit.s,
         z: p0.z + (p1.z - p0.z) * hit.s,
       };
+      if (this.blind && blindKeeperLeaves(this, gk, contact)) continue; // (outside his area: not his ball)
       this._handleKeeperContact(gk, cap, hit.t, contact);
       return;
     }
@@ -3436,6 +3438,7 @@ export class MatchEngine {
     const towardGoal = (goalX - ball.pos.x) * ball.vel.x > 0;
     const isEnemyShot = Boolean(ball.shotInFlight && ball.shotTeam && ball.shotTeam !== gk.team);
     const dangerous = isEnemyShot || (towardGoal && speed > 15);
+    if (this.blind) blindKeeperTouch(this, gk, contact); // BLIND FUTBOL: a foul outside his area
 
     const setBallFree = (vx, vy, vz, cooldown = 0.32) => {
       setBallTouch(ball, gk);
@@ -3667,6 +3670,7 @@ export class MatchEngine {
         for (const p of this.players) {
           // (feintedTimer: he bought a zwód, skillMoves.js: out of this duel for a moment)
           if (p.team === currentOwner.team || p.stunTimer > 0 || p.feintedTimer > 0) continue;
+          if (this.blind && blindKeeperLeaves(this, p, ball.pos)) continue; // BLIND FUTBOL: the keeper outside his area
           if (p.tackleKind === 'block' && p.tackleTimer > 0) continue; // OFIARNY BLOK: thrown at a shot, not at the man
 
           const distToBall = Math.hypot(ball.pos.x - p.pos.x, ball.pos.z - p.pos.z);
@@ -3863,6 +3867,7 @@ export class MatchEngine {
 
       for (const p of this.players) {
         if (p.stunTimer > 0) continue;
+        if (this.blind && blindKeeperLeaves(this, p, ball.pos)) continue; // (BLIND FUTBOL: outside his area)
         // a free-kick wall in the air: a ball along the grass goes on under his boots (PŁASKI STRZAŁ POD MUREM); the
         // krokodyl lying behind it stops the ball with his own contact (setPieces.js stepFkCroc)
         if (p.croc || (p.airY > 0 && ball.pos.y + (ball.radius || 0.44) < p.airY + 0.15)) continue;
