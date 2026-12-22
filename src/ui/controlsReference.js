@@ -68,7 +68,7 @@ export const CONTROL_GROUPS = [
     rows: [
       { label: t('Taktyka: normalnie, pressing, kontra, autobus'), kb: ['T'], pad: ['lt'] },
       { label: t('Bramkarz w pole karne (rożny lub daleki wolny, ostatnie 30 s, przegrywasz jedną bramką)'), kb: ['Q'], pad: ['lb'] },
-      { label: t('Rzut wolny bezpośredni: podkręcenie w lewo / w prawo'), kb: ['Q', 'E'], pad: ['lb', 'rt'] },
+      { label: t('Rzut wolny bezpośredni: podkręcenie w lewo / w prawo'), kb: ['Q', 'E'], pad: ['lb', 'rb'] },
       { label: t('Rzut wolny: płaski strzał pod murem (włącz / wyłącz; przejdzie pod skaczącym murem, zatrzyma go stojący mur i krokodyl)'), kb: ['W'], pad: ['y'] },
       { label: t('Rzut wolny rywali: krokodyl za murem (połóż / odwołaj; zatrzyma płaski strzał, kosztuje jednego kryjącego w polu karnym)'), kb: ['A'], pad: ['b'] },
       { label: t('Rzut wolny rywali: skok muru w chwili strzału'), kb: ['S'], pad: ['a'] },

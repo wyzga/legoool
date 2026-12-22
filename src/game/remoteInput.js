@@ -9,6 +9,7 @@ export const HOLD_FINESSE = 1 << 3;
 export const HOLD_THROUGH = 1 << 4; // the through-ball power (an older client never sets it: a tap, as before)
 export const HOLD_LOB = 1 << 6; // PRZERZUT's power (an older client never sets it: the ordinary lob, as before)
 export const HOLD_SHIELD = 1 << 5; // ZASTAWIENIE PIŁKI (shielding.js); an older client never sets it: no shielding
+export const HOLD_CURL = 1 << 7; // curl right at a free kick (controls.js isCurlRightHeld)
 
 export const EDGE_SHOOT_PRESS = 1 << 0;
 export const EDGE_SHOOT_RELEASE = 1 << 1;
@@ -38,6 +39,7 @@ export function packInputFrame(input) {
   if (input.isThroughHeld?.()) hold |= HOLD_THROUGH;
   if (input.isShieldHeld?.()) hold |= HOLD_SHIELD;
   if (input.isLobHeld?.()) hold |= HOLD_LOB;
+  if (input.isCurlRightHeld?.()) hold |= HOLD_CURL;
 
   let edge = 0;
   if (actions.shootPressed) edge |= EDGE_SHOOT_PRESS;
@@ -152,6 +154,10 @@ export class RemoteInput {
 
   isFinesseHeld() {
     return Boolean(this.hold & HOLD_FINESSE);
+  }
+
+  isCurlRightHeld() {
+    return Boolean(this.hold & HOLD_CURL);
   }
 
   isThroughHeld() {

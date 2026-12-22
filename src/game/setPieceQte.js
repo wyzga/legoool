@@ -118,7 +118,7 @@ function gradeOf(off, perfect, good) {
 /** Ball flight from its state now (same integrator as stepBallPhysics in the air): first point on the way down through y. */
 export function predictHeaderContact(ball, y = Q.HD_CONTACT_Y, maxT = 2.4) {
   const step = 1 / 120;
-  const probe = { pos: { ...ball.pos }, vel: { ...ball.vel }, curve: ball.curve, topSpin: ball.topSpin };
+  const probe = { pos: { ...ball.pos }, vel: { ...ball.vel }, curve: ball.curve, curveRise: ball.curveRise, topSpin: ball.topSpin };
   for (let t = step; t <= maxT; t += step) {
     advanceFlight(probe, step);
     if (probe.vel.y < 0 && probe.pos.y <= y) return { t, ...probe.pos };

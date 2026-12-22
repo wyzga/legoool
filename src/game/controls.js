@@ -22,6 +22,7 @@
 // - A (0) / Cross: Ground Pass (on pitch) | Confirm (in menus)
 // - X (2) / Square: Hold to charge Shot / Tackle (on pitch) | Randomize (in Draft)
 //   + hold RB: finesse curler · tap B while X is held: chip (podcinka)
+//   at a direct free kick: LB / RB curl the ball left / right
 // - B (1) / Circle: Lob / Cross / Slide Tackle (on pitch) | Cancel / Remove / Resume (in menus)
 // - Y (3) / Triangle: Through-Ball (on pitch; hold = pass power, like W) | Auto-Squad (in Draft)
 //   + hold RB: lofted through ball (prostopadła górą)
@@ -893,6 +894,14 @@ export class InputController {
   isShieldHeld() {
     if (!this.inMatch || this.paused) return false;
     return this._anyHeld(SHIELD_CODES) || this.padShield || this.touchHeld.has('shield');
+  }
+
+  /**
+   * Curl RIGHT at a direct free kick (left is the switch press): E (keyboard), RB (pad, the pair of LB) or the
+   * touch "Podkręć ▶" button. Not the pad's sprint trigger, and not the touch finesse toggle left on in play.
+   */
+  isCurlRightHeld() {
+    return this.inMatch && !this.paused && (this._anyHeld(SPRINT_CODES) || this.padFinesse || this.touchHeld.has('sprint'));
   }
 
   /** Finesse modifier: Shift (keyboard), RB (pad) or the touch PODKRĘĆ toggle. */

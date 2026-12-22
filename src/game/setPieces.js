@@ -19,7 +19,7 @@
 //   'free_kick_quick' — far from goal: plays exactly like the other set pieces (a pass, opponents 6 m off);
 //   'free_kick'       — direct, within DIRECT_FK_RANGE of goal: a wall of 2–3 defenders WALL_DIST from the
 //                       ball, the keeper sets up. Red: aim reticle on the goal mouth (stick), curl Q / E
-//                       (pad LB / RT, touch "◀ Podkręć" / "Podkręć ▶"), hold-and-release shoot for power, or play
+//                       (pad LB / RB, touch "◀ Podkręć" / "Podkręć ▶"), hold-and-release shoot for power, or play
 //                       it short (S) / cross it (A); W (pad Y, touch 'Po ziemi') toggles the low drive under the
 //                       wall (PŁASKI STRZAŁ POD MUREM). The defending side may lay a KROKODYL behind its wall
 //                       (A / pad B / touch 'Krokodyl'). Blue AI: picks a shot that clears the wall, or a cross;
@@ -63,6 +63,8 @@ import {
   AIR_DRAG,
   GROUND_FRICTION,
   SKIM_FRICTION_K,
+  lateCurl,
+  stepCurve,
 } from './physics.js';
 import {
   lerpAngle,
@@ -921,7 +923,7 @@ export function beginSetPiece(engine, oob) {
       power: 0,
       overT: 0,
       sweet: [lo, hi],
-      sprintHeld: true, // a sprint key still held from open play is not a curl press
+      curlHeld: true, // a button still held from open play is not a curl press
       low: false, // PŁASKI STRZAŁ POD MUREM (free kick): along the grass, under a wall that jumps
     };
     const wait = sp.type === 'penalty' ? T.PEN_AI_WAIT : T.FK_AI_WAIT;
@@ -2084,7 +2086,7 @@ function screenStick(engine, move, team = 'red') {
  * Ball flight sampler (same integrator as predictBallCrossing / stepBallPhysics, no frame / players):
  * points until it reaches the goal plane `gx`, every `every` steps.
  */
-function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 2, skim = false } = {}) {
+function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 2, skim = false, rise = 0 } = {}) {
   // (skim: PŁASKI STRZAŁ POD MUREM, the low drive skidding along the grass: its small rolling resistance)
   const skid = skim ? Math.exp(-GROUND_FRICTION * SKIM_FRICTION_K * step) : 1;
   let x = start.x;
@@ -2094,6 +2096,7 @@ function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 
   let vy = vel.y;
   let vz = vel.z;
   let c = curve;
+  let r = rise;
   const side = Math.sign(gx - x) || 1;
   const air = Math.exp(-AIR_DRAG * step);
   const pts = [{ x, y, z, t: 0 }];
@@ -2108,7 +2111,7 @@ function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 
         const ox = vx;
         vx += (vz / h) * c * step;
         vz += (-ox / h) * c * step;
-        c *= Math.exp(-0.9 * step);
+        c = stepCurve(c, r, step);
       }
     }
     x += vx * step;
@@ -2116,7 +2119,10 @@ function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 
     z += vz * step;
     if (y <= BALL_RADIUS) {
       y = BALL_RADIUS;
-      if (!skim || vy < -1.15) c *= 0.5; // (skidding: the spin only bleeds off on a bounce, as in physics.js)
+      if (!skim || vy < -1.15) {
+        c *= 0.5; // (skidding: the spin only bleeds off on a bounce, as in physics.js)
+        r = 0;
+      }
       vy = vy < -1.15 ? -vy * 0.55 : 0;
       vx *= skid;
       vz *= skid;
@@ -2135,23 +2141,32 @@ function samplePath(start, vel, curve, gx, { maxT = 2.4, step = 1 / 60, every = 
  * Launch velocity so the ball (with `curve`) crosses the goal plane at (tz, ty).
  * h = horizontal speed. Iterative: aim point / vertical speed corrected from predictBallCrossing.
  */
-function solveLaunch(start, gx, tz, ty, h, curve) {
+function solveLaunch(start, gx, tz, ty, h, curve, curveRise = 0) {
   let aimZ = tz;
   let dir = norm(gx - start.x, aimZ - start.z);
   const dist = Math.hypot(gx - start.x, aimZ - start.z);
   let T0 = dist / Math.max(6, h * 0.93);
   let vy = (ty - start.y - 0.5 * GRAVITY * T0 * T0) / T0;
-  for (let i = 0; i < 9; i++) {
-    const fake = { pos: { ...start }, vel: { x: dir.x * h, y: vy, z: dir.z * h }, curve };
+  const bend = -Math.sign(curve) * Math.sign(gx - start.x); // which way along z the curl takes it
+  let last = null; // the previous { aim, miss }: a secant step once the curl makes the aim touchy
+  for (let i = 0; i < 14; i++) {
+    const fake = { pos: { ...start }, vel: { x: dir.x * h, y: vy, z: dir.z * h }, curve, curveRise };
     const c = predictBallCrossing(fake, gx, 3.2);
     if (!c) {
+      // lifted too little, or curled away before the goal line: more height, aimed further against the curl
       vy += 1.5;
+      aimZ -= bend * 2;
+      dir = norm(gx - start.x, aimZ - start.z);
+      last = null;
       continue;
     }
     const ez = tz - c.z;
     const ey = ty - c.y;
     if (Math.abs(ez) < 0.02 && Math.abs(ey) < 0.02) break;
-    aimZ += ez * 0.95;
+    let step = ez * 0.95;
+    if (curveRise && last && Math.abs(last.miss - ez) > 1e-3) step = clamp((ez * (aimZ - last.aim)) / (last.miss - ez), -3, 3);
+    last = { aim: aimZ, miss: ez };
+    aimZ += step;
     dir = norm(gx - start.x, aimZ - start.z);
     vy += (ey / Math.max(0.12, c.t)) * 0.95;
   }
@@ -2163,11 +2178,11 @@ function solveLaunch(start, gx, tz, ty, h, curve) {
  * PŁASKI STRZAŁ POD MUREM: launch velocity of a drive along the grass (vy: only an over-hit's pop) so it reaches the
  * goal plane at z = tz. h = horizontal speed; the aim is corrected from predictBallCrossing (skidding, with curl).
  */
-function solveGroundLaunch(start, gx, tz, h, curve, vy = 0) {
+function solveGroundLaunch(start, gx, tz, h, curve, vy = 0, curveRise = 0) {
   let aimZ = tz;
   let dir = norm(gx - start.x, aimZ - start.z);
   for (let i = 0; i < 9; i++) {
-    const fake = { pos: { ...start }, vel: { x: dir.x * h, y: vy, z: dir.z * h }, curve, skim: true };
+    const fake = { pos: { ...start }, vel: { x: dir.x * h, y: vy, z: dir.z * h }, curve, curveRise, skim: true };
     const c = predictBallCrossing(fake, gx, 3.2);
     if (!c) break;
     const ez = tz - c.z;
@@ -2217,9 +2232,9 @@ function computeKick(engine, sp, taker, shot, { ai = false, exact = false } = {}
       if (p > T.OVER_FROM) vy = ((p - T.OVER_FROM) / (1 - T.OVER_FROM)) * T.LOW_OVER_VY * (0.75 + Math.random() * 0.5);
     }
     const h = (spd[0] + (spd[1] - spd[0]) * p) * (0.96 + sho * 0.08);
-    const curve = -clamp(shot.curl || 0, -T.CURL_MAX, T.CURL_MAX) * T.CURL_STEP * T.LOW_CURL_K;
-    const vel = solveGroundLaunch(start, gx, tz, h, curve, vy);
-    return { start, vel, curve, target: { z: tz, y: BALL_RADIUS }, power: p, low: true };
+    const { curve, curveRise } = lateCurl(-clamp(shot.curl || 0, -T.CURL_MAX, T.CURL_MAX) * T.CURL_STEP * T.LOW_CURL_K, h);
+    const vel = solveGroundLaunch(start, gx, tz, h, curve, vy, curveRise);
+    return { start, vel, curve, curveRise, target: { z: tz, y: BALL_RADIUS }, power: p, low: true };
   }
   if (!exact) {
     const dev = p < lo ? lo - p : p > hi ? p - hi : 0;
@@ -2232,9 +2247,9 @@ function computeKick(engine, sp, taker, shot, { ai = false, exact = false } = {}
   }
   ty = Math.max(BALL_RADIUS, ty);
   const h = (spd[0] + (spd[1] - spd[0]) * p) * (0.96 + sho * 0.08);
-  const curve = pen ? 0 : -clamp(shot.curl || 0, -T.CURL_MAX, T.CURL_MAX) * T.CURL_STEP;
-  const vel = solveLaunch(start, gx, tz, ty, h, curve);
-  return { start, vel, curve, target: { z: tz, y: ty }, power: p };
+  const { curve, curveRise } = lateCurl(pen ? 0 : -clamp(shot.curl || 0, -T.CURL_MAX, T.CURL_MAX) * T.CURL_STEP, h);
+  const vel = solveLaunch(start, gx, tz, ty, h, curve, curveRise);
+  return { start, vel, curve, curveRise, target: { z: tz, y: ty }, power: p };
 }
 
 /**
@@ -2329,7 +2344,7 @@ function aiFreeKickPlan(engine, sp, taker, { overWall = false } = {}) {
       for (let i = 0; i < 18; i++) {
         const shot = gen();
         const k = computeKick(engine, sp, taker, shot, { exact: true });
-        const pts = samplePath(k.start, k.vel, k.curve, sp.goalX, { skim: Boolean(k.low) });
+        const pts = samplePath(k.start, k.vel, k.curve, sp.goalX, { skim: Boolean(k.low), rise: k.curveRise });
         const last = pts[pts.length - 1];
         if ((last.x - sp.goalX) * Math.sign(sp.goalX - ball.x) < -0.1) continue; // never got there
         if (ok(pts)) return { kind: 'shot', ...shot };
@@ -2473,7 +2488,7 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     if (aiWallStands(engine, sp)) wallMode = 'stand';
     else {
       const jit = T.WALL_JUMP_JITTER[engine.difficultyKey] ?? T.WALL_JUMP_JITTER.normal;
-      wallMode = aiWallJumpFor(sp, samplePath(k.start, k.vel, k.curve, sp.goalX, { skim: Boolean(k.low) }), gauss() * jit);
+      wallMode = aiWallJumpFor(sp, samplePath(k.start, k.vel, k.curve, sp.goalX, { skim: Boolean(k.low), rise: k.curveRise }), gauss() * jit);
     }
   }
   if (k.low && !sp.shootout) {
@@ -2512,6 +2527,7 @@ function takeShotPiece(engine, sp, taker, shot, { ai = false } = {}) {
     passTargetId: null,
     pickupCooldown: 0.3,
     curve: k.curve,
+    curveRise: k.curveRise,
     shotPower: k.power,
     skim: Boolean(k.low), // PŁASKI STRZAŁ POD MUREM: it skids along the grass
   });
@@ -2773,7 +2789,7 @@ function updatePreview(engine, sp, taker) {
   if (key === sp.previewKey) return;
   sp.previewKey = key;
   const kk = computeKick(engine, sp, taker, { z: k.z, y: k.y, curl: k.curl, power: p, low: Boolean(k.low) }, { exact: true });
-  sp.preview = samplePath(kk.start, kk.vel, kk.curve, sp.goalX, { every: 3, skim: Boolean(kk.low) }).map((q) => [q.x, q.y, q.z]);
+  sp.preview = samplePath(kk.start, kk.vel, kk.curve, sp.goalX, { every: 3, skim: Boolean(kk.low), rise: kk.curveRise }).map((q) => [q.x, q.y, q.z]);
 }
 
 /** Taker's reticle (penalty / free kick) and curl while lining it up. */
@@ -2792,7 +2808,7 @@ function humanAim(engine, sp, dt, actions) {
     sp.idleSec = 0;
   }
   if (sp.type === 'free_kick') {
-    // curl: Q / pad LB / touch "◀ Podkręć" (the switch press) one step left, E / pad RT / touch "Podkręć ▶" one step right
+    // curl: Q / pad LB / touch "◀ Podkręć" (the switch press) one step left, E / pad RB / touch "Podkręć ▶" one step right
     if (actions.switchPressed) {
       k.curl = Math.max(-T.CURL_MAX, k.curl - 1);
       sp.idleSec = 0;
@@ -2802,12 +2818,12 @@ function humanAim(engine, sp, dt, actions) {
       k.low = !k.low;
       sp.idleSec = 0;
     }
-    const spr = inp.isSprinting();
-    if (spr && !k.sprintHeld) {
+    const right = Boolean(inp.isCurlRightHeld?.());
+    if (right && !k.curlHeld) {
       k.curl = Math.min(T.CURL_MAX, k.curl + 1);
       sp.idleSec = 0;
     }
-    k.sprintHeld = spr;
+    k.curlHeld = right;
   }
 }
 

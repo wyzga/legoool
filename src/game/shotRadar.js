@@ -202,7 +202,7 @@ export function analyzeShot(frames, { goalT = Infinity, sign = 0, maxPoints = R.
   else if (hs > 0.5 && (f0.vy || 0) / hs >= R.CHIP_RISE && apex - fb.y >= R.CHIP_APEX) kind = 'chip';
   const bend = pathBend(frames, C, cross);
   let spin = 0;
-  for (let i = L; i <= Math.min(cross, L + 4); i++) spin = Math.max(spin, Math.abs(frames[i].curve || 0));
+  for (let i = L; i <= cross; i++) spin = Math.max(spin, Math.abs(frames[i].curve || 0));
   const curled =
     kind !== 'penalty' &&
     kind !== 'header' &&

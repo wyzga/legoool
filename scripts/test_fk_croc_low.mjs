@@ -12,7 +12,7 @@
 //   node scripts/test_fk_croc_low.mjs
 import { readFileSync } from 'node:fs';
 import { MatchEngine } from '../src/game/matchEngine.js';
-import { RemoteInput, EDGE_LOB_PRESS, EDGE_THROUGH_PRESS, EDGE_SHOOT_PRESS, EDGE_SHOOT_RELEASE, EDGE_PASS_PRESS, HOLD_SHOOT } from '../src/game/remoteInput.js';
+import { RemoteInput, EDGE_LOB_PRESS, EDGE_THROUGH_PRESS, EDGE_SHOOT_PRESS, EDGE_SHOOT_RELEASE, EDGE_PASS_PRESS, HOLD_SHOOT, HOLD_SPRINT, HOLD_CURL, packInputFrame } from '../src/game/remoteInput.js';
 import { SET_PIECE_TUNING as T, crocGeometry, crocAvailable, setCroc } from '../src/game/setPieces.js';
 import { SP_QTE_TUNING as Q } from '../src/game/setPieceQte.js';
 import { StateInterpolator } from '../src/net/stateInterpolator.js';
@@ -264,6 +264,40 @@ function wallAimZ(sp) {
   press(inputs.red, 1 << 5); // EDGE_SWITCH_PRESS
   engine.update(DT);
   ok(sp.kick.curl === c0 - 1 || sp.kick.curl === -T.CURL_MAX, `◀ curl on the switch press (${c0} -> ${sp.kick.curl})`);
+  // ▶ curl is the pair of LB (pad RB), its own bit online; the sprint trigger does not curl
+  const c1 = sp.kick.curl;
+  press(inputs.red, 0, HOLD_SPRINT);
+  engine.update(DT);
+  ok(sp.kick.curl === c1, `the sprint (pad RT) does not curl (${c1} -> ${sp.kick.curl})`);
+  press(inputs.red, 0, HOLD_CURL);
+  engine.update(DT);
+  engine.update(DT);
+  ok(sp.kick.curl === c1 + 1, `▶ one step on a press of RB / E, held it counts once (${c1} -> ${sp.kick.curl})`);
+  const pkt = packInputFrame({ getMoveVector: () => ({ x: 0, z: 0, active: false }), consumeActions: () => ({}), isSprinting: () => false, isShootHeld: () => false, isCurlRightHeld: () => true });
+  ok((pkt.hold & HOLD_CURL) !== 0, 'packInputFrame sends it');
+  press(inputs.red);
+  engine.update(DT);
+}
+
+// ---------------------------------------------------------------- the curler bends LATE, and arrives where it is aimed
+{
+  const { engine, inputs } = match(['red']);
+  const sp = freeKick(engine, 'red', inputs);
+  const gx = oppGoalX('red');
+  for (const curl of [-T.CURL_MAX, T.CURL_MAX]) {
+    Object.assign(sp.kick, { curl, z: 1.5, y: 2, low: false });
+    sp.previewKey = null;
+    idle(inputs);
+    engine.update(DT);
+    const p = engine.getState().setPiece.shot.preview;
+    const a = p[0];
+    const b = p[p.length - 1];
+    const L = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    const off = p.map((q) => ({ s: ((q[0] - a[0]) * (b[0] - a[0]) + (q[2] - a[2]) * (b[2] - a[2])) / (L * L), d: Math.abs((q[0] - a[0]) * (b[2] - a[2]) - (q[2] - a[2]) * (b[0] - a[0])) / L }));
+    const peak = off.reduce((m, o) => (o.d > m.d ? o : m));
+    ok(Math.abs(b[0] - gx) < 0.6 && Math.abs(b[2] - 1.5) < 0.45, `curl ${curl}: ends on the reticle (z ${b[2].toFixed(2)})`);
+    ok(peak.d > 1 && peak.s > 0.5, `curl ${curl}: a real banana, widest past half way (${peak.d.toFixed(2)} at ${Math.round(peak.s * 100)} %)`);
+  }
 }
 
 function lowVs(kind) {

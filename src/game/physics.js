@@ -87,6 +87,7 @@ export function resetBallAt(ball, x, z, y = BALL_RADIUS) {
   ball.nearMissReported = false;
   ball.netRippled = false;
   ball.curve = 0;
+  ball.curveRise = 0;
   ball.topSpin = 0;
   ball.landCheck = 0;
 }
@@ -111,6 +112,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
     startOffset = 0.85,
     startSide = 0, // to the right of the launch direction (a keeper's throwing hand)
     curve = 0,
+    curveRise = 0, // a late-bending curler (lateCurl)
     topSpin = 0,
     shotPower = 0,
     landCheck = 0,
@@ -157,6 +159,7 @@ export function launchBall(ball, player, vx, vy, vz, options = {}) {
   ball.nearMissReported = false;
   ball.netRippled = false;
   ball.curve = sanitizeNum(curve, 0);
+  ball.curveRise = sanitizeNum(curveRise, 0);
   ball.topSpin = sanitizeNum(topSpin, 0);
   ball.skim = Boolean(skim);
   if (isShot) {
@@ -291,6 +294,7 @@ function collideBallWithSegment(ball, ax, ay, az, bx, by, bz, radius) {
     const crossY = nx * tvz - nz * tvx;
     if (Math.abs(crossY) > 1.0) {
       ball.curve = clamp((ball.curve || 0) * 0.4 + crossY * 0.28, -9, 9);
+      ball.curveRise = 0;
     }
     if (Math.abs(tvy) > 1.5 && Math.abs(ny) > 0.35) {
       ball.topSpin = clamp((ball.topSpin || 0) * 0.4 + Math.sign(ny) * -2.2, -6, 6);
@@ -511,6 +515,7 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
           }
           if (frost) frostBounce(ball, impactVy); // (higher off the hard ground; a frozen bump now and then)
           ball.curve *= 0.45;
+          ball.curveRise = 0; // (the turf takes the late bite out of it)
           ball.topSpin *= 0.4;
           ball.skim = false; // (a bounce: no longer skidding along the turf)
           if (ball.landCheck > 0) {
@@ -831,6 +836,21 @@ export function computeLobVelocity(fromX, fromZ, toX, toZ, loftVy = 10.5) {
   return { vx, vy, vz };
 }
 
+/** A late-bending curler of this strength (lateral accel u/s^2, signed) struck at hSpeed: launchBall's { curve, curveRise }. */
+export function lateCurl(amount, hSpeed) {
+  const k = clamp(hSpeed / FEEL_TUNING.LATE_CURL_SPEED, 0.65, 1.1);
+  return {
+    curve: amount * FEEL_TUNING.LATE_CURL_START * k * k,
+    curveRise: Math.abs(amount) * FEEL_TUNING.LATE_CURL_RISE * k * k * k,
+  };
+}
+
+/** The side-spin one step on: a late curler (rise > 0) bites harder as it flies, any other one dies away. */
+export function stepCurve(curve, rise, dt) {
+  if (rise > 0) return Math.sign(curve) * Math.min(Math.abs(curve) + rise * dt, FEEL_TUNING.LATE_CURL_MAX);
+  return curve * Math.exp(-FEEL_TUNING.CURVE_DECAY * dt);
+}
+
 function applyCurve(ball, dt) {
   const h = Math.hypot(ball.vel.x, ball.vel.z);
   if (h < 3.0) {
@@ -842,7 +862,7 @@ function applyCurve(ball, dt) {
   const pz = -ball.vel.x / h;
   ball.vel.x += px * ball.curve * dt;
   ball.vel.z += pz * ball.curve * dt;
-  ball.curve *= Math.exp(-FEEL_TUNING.CURVE_DECAY * dt);
+  ball.curve = stepCurve(ball.curve, ball.curveRise || 0, dt);
   if (Math.abs(ball.curve) < 0.05) ball.curve = 0;
 }
 
@@ -859,6 +879,7 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
   let vy = ball.vel.y;
   let vz = ball.vel.z;
   let curve = (ball.curve || 0) * curveScale;
+  let rise = (ball.curveRise || 0) * curveScale;
   let topSpin = ball.topSpin || 0;
   let skim = Boolean(ball.skim); // PŁASKI STRZAŁ POD MUREM: skidding along the grass
   const side = Math.sign(planeX - x) || 1;
@@ -889,7 +910,7 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
         const ox = vx;
         vx += (vz / h) * curve * step;
         vz += (-ox / h) * curve * step;
-        curve *= Math.exp(-FEEL_TUNING.CURVE_DECAY * step);
+        curve = stepCurve(curve, rise, step);
       }
     }
     const nx = x + vx * step;
@@ -928,6 +949,7 @@ export function predictBallCrossing(ball, planeX, maxT = 1.6, { curveScale = 1, 
           vz += (-ox / hPre) * kick;
         }
         curve *= 0.45;
+        rise = 0;
         topSpin *= 0.4;
         skim = false;
       } else {

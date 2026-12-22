@@ -813,6 +813,14 @@ export const FEEL_TUNING = Object.freeze({
   BODY_TACKLE_WIN: 0.42, // standing lunge that reaches the carrier but not the ball
   SLIDE_BODY_WIN: 0.22, // missed slide that hits the carrier instead of the ball
   CURVE_DECAY: 0.9,
+  // A struck curler (direct free kick, finesse shot) bends LATE: it leaves the boot with a share of the curl and
+  // the bend grows as it flies (physics.js lateCurl), so it goes round the wall and breaks in at the goal
+  LATE_CURL_START: 0.3, // the share of the curl at the strike
+  LATE_CURL_RISE: 1.4, // ...growing by this share of it every second
+  LATE_CURL_MAX: 24, // ...up to this lateral accel, u/s^2
+  // The curl is that strong at this pace; a slower strike curls with less force over a longer time, so the path
+  // over the grass stays much the same whatever the power (a soft one does not loop round on itself)
+  LATE_CURL_SPEED: 23,
 });
 
 // ---------------------------------------------------------------------------

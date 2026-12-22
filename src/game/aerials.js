@@ -113,7 +113,7 @@ function gauss() {
 
 function predictFlight(ball) {
   pred.length = 0;
-  const probe = { pos: { ...ball.pos }, vel: { ...ball.vel }, curve: ball.curve, topSpin: ball.topSpin };
+  const probe = { pos: { ...ball.pos }, vel: { ...ball.vel }, curve: ball.curve, curveRise: ball.curveRise, topSpin: ball.topSpin };
   for (let t = PRED_STEP; t <= T.LOOKAHEAD + 1e-6; t += PRED_STEP) {
     advanceFlight(probe, PRED_STEP);
     if (probe.pos.y < 0.1) break;

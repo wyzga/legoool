@@ -155,7 +155,7 @@ const SET_PIECE_HINTS = {
   free_kick: {
     title: { kb: t('Rzut wolny — celuj, podkręć, strzel'), pad: t('Rzut wolny — celuj, podkręć, strzel') },
     kb: [['@arrows', t('Celuj')], ['Q', t('◀ Podkręć')], ['E', t('Podkręć ▶')], ['D', t('Strzał')], ['S', t('Krótko')], ['A', t('Wrzutka')]],
-    pad: [['ls', t('Celuj')], ['lb', t('◀ Podkręć')], ['rt', t('Podkręć ▶')], ['x', t('Strzał')], ['a', t('Krótko')], ['b', t('Wrzutka')]],
+    pad: [['ls', t('Celuj')], ['lb', t('◀ Podkręć')], ['rb', t('Podkręć ▶')], ['x', t('Strzał')], ['a', t('Krótko')], ['b', t('Wrzutka')]],
   },
   free_kick_quick: {
     title: { kb: t('Rzut wolny (S/A)'), pad: t('Rzut wolny') },

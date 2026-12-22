@@ -39,6 +39,7 @@ import {
   resolvePlayerCollisions,
   computeLobVelocity,
   predictBallCrossing,
+  lateCurl,
   segmentSegmentDistance,
   GROUND_FRICTION,
   GROUND_COULOMB,
@@ -2190,14 +2191,16 @@ export class MatchEngine {
 
     // Finesse curl for placed shots aimed at a side: launched outside the target, bends back in
     let curve = 0;
+    let curveRise = 0; // a finesse shot bends late
     let curlOffset = 0;
     const T0 = distToGoal / Math.max(8, hSpeed * 0.96);
     if (finesse) {
       // deliberate curler: launched outside the post, it bends back in late into the corner (aim refined below)
       const amount = FS.FINESSE_CURVE * (0.8 + shoNorm * 0.3);
       const dirX = Math.sign(goalX - shooter.pos.x) || 1;
-      curve = Math.sign(wantedZ) * dirX * amount;
-      curlOffset = Math.sign(wantedZ) * 0.5 * amount * T0 * T0 * Math.exp(-FEEL_TUNING.CURVE_DECAY * T0 * 0.4);
+      ({ curve, curveRise } = lateCurl(Math.sign(wantedZ) * dirX * amount, hSpeed));
+      // a curl that grows: offset = a(start) T^2 / 2 + rise T^3 / 6
+      curlOffset = Math.sign(wantedZ) * ((Math.abs(curve) * T0 * T0) / 2 + (curveRise * T0 * T0 * T0) / 6);
     } else if (!chip && p < S.FINESSE_MAX_POWER && Math.abs(wantedZ) > 1.3) {
       const amount = S.FINESSE_CURVE * (1 - (p / S.FINESSE_MAX_POWER) * 0.55) * (0.75 + shoNorm * 0.35);
       const dirX = Math.sign(goalX - shooter.pos.x) || 1;
@@ -2249,7 +2252,7 @@ export class MatchEngine {
       // Aim the curler on its full predicted flight (drag, topspin dip, decaying curl): nudge the launch line and
       // the lift until it crosses the goal line at (aimZ, ty)
       let lz = launchZ;
-      for (let it = 0; it < 4; it++) {
+      for (let it = 0; it < 6; it++) {
         const ddx = goalX - shooter.pos.x;
         const ddz = lz - shooter.pos.z;
         const dd = Math.hypot(ddx, ddz) || 1;
@@ -2259,6 +2262,7 @@ export class MatchEngine {
           pos: { x: shooter.pos.x + (ddx / dd) * 0.85, y: y0, z: shooter.pos.z + (ddz / dd) * 0.85 },
           vel: { x: vx, y: vy, z: vz },
           curve,
+          curveRise,
           topSpin,
         };
         const c = predictBallCrossing(probe, goalX, 3.0);
@@ -2301,6 +2305,7 @@ export class MatchEngine {
       passTargetId: null,
       pickupCooldown: 0.25,
       curve,
+      curveRise,
       topSpin,
       shotPower: p,
     });
@@ -2533,6 +2538,7 @@ export class MatchEngine {
     ball.vel.z = (ux * sn + uz * c) * out;
     ball.vel.y = vy;
     ball.curve = curve;
+    ball.curveRise = 0;
     ball.topSpin = outcome === 'glance' ? 0 : -1.2;
     ball.flightSeq = (ball.flightSeq || 0) + 1;
     ball.landCheck = 0;
