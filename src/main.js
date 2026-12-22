@@ -97,7 +97,7 @@ import { MayhemFx } from './scene/mayhemFx.js';
 import { BlindFootballFx } from './scene/blindFootballFx.js';
 import { BlindAudio } from './game/blindAudio.js';
 import { BlindIntro } from './scene/blindIntro.js';
-import { BlindView, showBlindStart } from './ui/blindView.js';
+import { BlindView, showBlindStart, isBlindStartOpen, blindStartHandleNav } from './ui/blindView.js';
 import { MayhemHud } from './ui/mayhemHud.js';
 import { TrainingHud } from './ui/trainingHud.js';
 import { TrainingTargets } from './scene/trainingTargets.js';
@@ -272,7 +272,7 @@ async function bootstrap() {
   // ROZWAŁKA (game/mayhem.js): a match without rules, a variant of the normal match (config.mayhem)
   let mayhemIntro = null; // ROZWAŁKA's own intro film: SMOCZYCA and the faces (scene/mayhemIntro.js)
   let mayhemFx = null; // the glass, the walls in the goals, crates, scorched turf, the dragon (scene/mayhemFx.js)
-  // BLIND FUTBOL (?blind=1 only, not in the menu): the boards, blindfolds and guides; the rattle, VOY!, the
+  // BLIND FUTBOL (GRA OFFLINE, or ?blind=1): the boards, blindfolds and guides; the rattle, VOY!, the
   // silent stands; the rings of sound and TRYB OPASKI (game/blindFootball.js and the three below)
   let blindFx = null;
   let blindAudio = null;
@@ -903,7 +903,9 @@ async function bootstrap() {
         legalHandleNav(nav); // Prywatność, zasady i licencje: over the menu or the online hub
         return;
       }
-      if (appMode === 'menu') {
+      if (isBlindStartOpen()) {
+        blindStartHandleNav(nav);
+      } else if (appMode === 'menu') {
         startScreen?.handleGamepadNav?.(nav);
       } else if (appMode === 'draft') {
         draftScreen?.handleGamepadNav?.(nav);
@@ -1336,7 +1338,7 @@ async function bootstrap() {
       document.body.classList.toggle('is-blind', Boolean(on));
     };
 
-    // BLIND FUTBOL: Wisła's blind football squad (game/bfSquad.js, 5 na 5) on the R22 stadium, from the link
+    // BLIND FUTBOL: Wisła's blind football squad (game/bfSquad.js, 5 na 5) on the R22 stadium, offline
     // only: the rules card, the squad pick (openBlindDraft), then its own short intro (no versus card)
     const startBlind = (picked) => {
       const config = {
@@ -2184,7 +2186,12 @@ async function bootstrap() {
       appMode = 'draft';
     };
 
-    // BLIND FUTBOL: its own squad pick (the link's rules card opens it), then startBlind
+    // BLIND FUTBOL: the rules card (from the menu or the ?blind=1 link), its own squad pick, then startBlind
+    const openBlindCard = () => {
+      startScreen?.hide();
+      appMode = 'menu';
+      showBlindStart(openBlindDraft, () => showStartMenu({ animate: true }));
+    };
     const openBlindDraft = () => {
       startScreen?.hide();
       fortressScreen?.hide();
@@ -2472,6 +2479,7 @@ async function bootstrap() {
       onFortress: () => showFortress('hub'),
       onTraining: () => startTraining(),
       onMayhem: () => openMayhemDraft(),
+      onBlind: () => openBlindCard(),
       onComeback: () => openComebackPicker(),
       // STREFA: a phone that was in the Strefa this evening goes back there (net/venueDevice.js savedStrefa)
       onOnline: () => {
@@ -3643,11 +3651,12 @@ async function bootstrap() {
     // TURNIEJ ZNAJOMYCH: a friend's link (?t=CODE) opens the tournament
     const tourCode = (new URLSearchParams(window.location.search).get('t') || '').toUpperCase();
     const strefaBack = venueToken || inviteRoomCode || tourCode ? null : savedStrefa(); // the page closed during the evening: back in
-    // BLIND FUTBOL: the mode's own link (?blind=1), not in the menu yet
+    // BLIND FUTBOL: the mode's own link (?blind=1), straight to its card
     const blindLink = new URLSearchParams(window.location.search).get('blind') === '1';
     if (blindLink) {
       showStartMenu({ animate: false });
-      showBlindStart(openBlindDraft);
+      startScreen?.openOffline('blind'); // (its "Wstecz" lands on the tile)
+      openBlindCard();
     } else if (tvToken && /^[A-Za-z0-9]{6,40}$/.test(tvToken)) {
       openVenueTv(tvToken);
     } else if (venueToken && /^[A-Za-z0-9]{6,40}$/.test(venueToken)) {

@@ -3,12 +3,13 @@
 //   right:  a big live 3D Ángel Rodado in the Wisła red kit (src/ui/liveMinifig.js, 'hero' framing) in
 //           front of Wisła-coloured graphics: red / white / blue shards, a turning white star, his number
 //   bottom: a row of mode tiles (the focused one red); arrows / WSAD, mouse hover, pad d-pad move the focus
-//   1. WIŚLACKI MECZ      (friendly 6v6 squad selection -> DraftScreen)
-//   2. TWIERDZA REYMONTA  (17-match home ladder -> FortressScreen)
-//   3. GRA ONLINE         (1v1 online hub)
-//   +  OSIĄGNIĘCIA        (gold, a crown: the Wisła Cards earned by goals -> src/cards/cardsScreen.js)
-//   4. ZASADY            (how a match goes, the rules, the Super Moce and how they charge)
-//   5. STEROWANIE         (keyboard + Xbox/PlayStation controls reference modal)
+// Two levels of tiles (MENU_ITEMS `level`):
+//   root:     GRA OFFLINE (opens the second level), GRA ONLINE (1v1 online hub),
+//             OSIĄGNIĘCIA (gold, a crown: the Wisła Cards earned by goals -> src/cards/cardsScreen.js), and, apart
+//             from the games: ZASADY (how a match goes, the Super Moce), STEROWANIE (keyboard and pad reference),
+//             USTAWIENIA (sound, language, graphics, frame limit, phone as a pad, privacy)
+//   offline:  WIŚLACKI MECZ (6v6 squad selection -> DraftScreen), TWIERDZA REYMONTA (17-match home ladder),
+//             POWROTY NA REYMONTA, ROZWAŁKA, BLIND FUTBOL, TRENING; "Menu główne" (Esc, pad B) leads back
 // The backdrop + hero live in a persistent layer (the minifig canvas survives re-renders); the menu markup is
 // rebuilt by render(). No live minifigs (weak device, ?minifigs=off): his portrait photo stands in.
 import './startScreen.css';
@@ -95,7 +96,17 @@ const LANG_BUTTONS = [
 
 const MENU_ITEMS = [
   {
+    id: 'offline',
+    level: 'root',
+    label: t('GRA OFFLINE'),
+    kicker: t('Na tym urządzeniu'),
+    sub: t('Wiślacki mecz, Twierdza, Powroty, Rozwałka, Blind futbol i Trening'),
+    icon: 'ball',
+    disabled: false,
+  },
+  {
     id: 'friendly',
+    level: 'offline',
     label: t('WIŚLACKI MECZ'),
     kicker: t('Mecz towarzyski'),
     sub: t('Mecz towarzyski 6 na 6 · wybierz składy Czerwonych i Niebieskich'),
@@ -104,6 +115,7 @@ const MENU_ITEMS = [
   },
   {
     id: 'fortress',
+    level: 'offline',
     label: t('TWIERDZA REYMONTA'),
     kicker: t('Wyzwanie'),
     sub: t('17 meczów u siebie · jedna porażka kończy serię'),
@@ -111,23 +123,8 @@ const MENU_ITEMS = [
     disabled: false,
   },
   {
-    id: 'mayhem',
-    label: t('ROZWAŁKA'),
-    kicker: t('Mecz bez zasad'),
-    sub: t('4 na 4 w szklanej klatce · bez sędziego i autów · zamurowane bramki, skrzynki z mocami, smoczyca i pioruny'),
-    icon: 'ball',
-    disabled: false,
-  },
-  {
-    id: 'training',
-    label: t('TRENING'),
-    kicker: t('Solo'),
-    sub: t('60 sekund na Reymonta · rzuty wolne, złote woleje, zwody 1 na 1 i poprzeczka · klocki w okienkach i rekordy'),
-    icon: 'ball',
-    disabled: false,
-  },
-  {
     id: 'comeback',
+    level: 'offline',
     label: t('POWROTY NA REYMONTA'),
     kicker: t('Wyzwanie solo'),
     sub: t('Od derbów z Pasami (1932) przez mecz z Biancocelesti Rzym (2003) po awans do Ekstraklasy z Bolesławem Głogów (2026) i pięć słynnych akcji Wisły'),
@@ -135,7 +132,35 @@ const MENU_ITEMS = [
     disabled: false,
   },
   {
+    id: 'mayhem',
+    level: 'offline',
+    label: t('ROZWAŁKA'),
+    kicker: t('Mecz bez zasad'),
+    sub: t('4 na 4 w szklanej klatce · bez sędziego i autów · zamurowane bramki, skrzynki z mocami, smoczyca i pioruny'),
+    icon: 'ball',
+    disabled: false,
+  },
+  {
+    id: 'blind',
+    level: 'offline',
+    label: t('BLIND FUTBOL'),
+    kicker: t('Sekcja blind futbolu'),
+    sub: t('5 na 5 · zawodnicy z pola w opaskach, piłka grzechocze, przewodnik za bramką podpowiada'),
+    icon: 'ball',
+    disabled: false,
+  },
+  {
+    id: 'training',
+    level: 'offline',
+    label: t('TRENING'),
+    kicker: t('Solo'),
+    sub: t('60 sekund na Reymonta · rzuty wolne, złote woleje, zwody 1 na 1 i poprzeczka · klocki w okienkach i rekordy'),
+    icon: 'ball',
+    disabled: false,
+  },
+  {
     id: 'online',
+    level: 'root',
     label: t('GRA ONLINE'),
     kicker: t('Multiplayer'),
     sub: t('Mecze 1v1 przez internet · pokoje na link, szybki mecz i Super Moce PvP'),
@@ -145,6 +170,7 @@ const MENU_ITEMS = [
   },
   {
     id: 'achievements',
+    level: 'root',
     label: t('OSIĄGNIĘCIA'),
     kicker: t('Wisła Cards'),
     sub: t('Strzel gola zawodnikiem Wisły, a dostaniesz jego kartę · otwieraj paczki i zbieraj całą kadrę'),
@@ -153,6 +179,8 @@ const MENU_ITEMS = [
   },
   {
     id: 'rules',
+    level: 'root',
+    util: true,
     label: t('ZASADY'),
     kicker: t('Jak grać'),
     sub: t('Przebieg meczu, przepisy, Super Moce i to, jak się ładują'),
@@ -161,10 +189,22 @@ const MENU_ITEMS = [
   },
   {
     id: 'controls',
+    level: 'root',
+    util: true,
     label: t('STEROWANIE'),
     kicker: t('Pomoc'),
     sub: t('Klawiatura, pad Xbox / PlayStation i zagrania specjalne'),
     icon: 'pad',
+    disabled: false,
+  },
+  {
+    id: 'settings',
+    level: 'root',
+    util: true,
+    label: t('USTAWIENIA'),
+    kicker: t('Opcje'),
+    sub: t('Dźwięk, język, grafika, limit klatek i telefon jako pad'),
+    icon: 'gear',
     disabled: false,
   },
 ];
@@ -176,6 +216,24 @@ const W = 'fill="#fff"';
 const K = 'fill="#000"';
 const KS = 'fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round"';
 const TILE_ICONS = {
+  // GRA OFFLINE: the pitch from above
+  offline: tileSvg(
+    'pitch',
+    `<rect x="3" y="8" width="42" height="32" rx="3" ${W}/>`,
+    `<path ${KS} d="M24 8v32M3 16h8v16H3M45 16h-8v16h8"/><circle cx="24" cy="24" r="6.5" ${KS}/>`
+  ),
+  // BLIND FUTBOL: the rattling ball, heard rather than seen
+  blind: tileSvg(
+    'rattle',
+    `<circle cx="17" cy="24" r="15" ${W}/><path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" d="M36 16a12 12 0 0 1 0 16M41 9a22 22 0 0 1 0 30"/>`,
+    `<path ${K} d="M17 17.5L23.2 22L20.8 29.3L13.2 29.3L10.8 22Z"/><path ${KS} d="M17 17.5V11M23.2 22L29.6 20M20.8 29.3L24.6 34.8M13.2 29.3L9.4 34.8M10.8 22L4.4 20"/>`
+  ),
+  // USTAWIENIA: a cog
+  settings: tileSvg(
+    'cog',
+    `<circle cx="24" cy="24" r="15" ${W}/>${[0, 45, 90, 135].map((a) => `<rect x="20" y="3" width="8" height="42" rx="2" ${W} transform="rotate(${a} 24 24)"/>`).join('')}`,
+    `<circle cx="24" cy="24" r="7" ${K}/>`
+  ),
   // a match ball: the classic black patches and seams
   friendly: tileSvg(
     'ball',
@@ -303,6 +361,7 @@ export class StartScreen {
       onTraining = null,
       onMayhem = null,
       onComeback = null,
+      onBlind = null,
       onOnline,
       onAchievements = null,
       onToggleMute,
@@ -319,6 +378,7 @@ export class StartScreen {
     this.onTraining = onTraining;
     this.onMayhem = onMayhem;
     this.onComeback = onComeback;
+    this.onBlind = onBlind;
     this.comebackDone = 0; // POWROTY NA REYMONTA: scenarios won (setComebackMeta)
     this.comebackTotal = 2;
     this.onOnline = onOnline;
@@ -358,6 +418,10 @@ export class StartScreen {
     this.phoneTipOpen = false; // "Grasz na komputerze?" nudge (phonePadTip.js)
     this.fsHelpOpen = false; // PEŁNY EKRAN on an iPhone: how to get the home-screen app (renderFsHelp)
     this._tipTimer = null;
+    this.level = 'root'; // which tiles show: 'root' | 'offline' (_openLevel); kept while a mode is played
+    this.lastOffline = 'friendly'; // the offline mode picked last: GRA OFFLINE opens on it
+    this.settingsOpen = false; // USTAWIENIA panel
+    this.settingsSel = 0;
     this.focusIndex = 0; // index into enabled items
     this.gamepadInfo = { connected: false, isPlayStation: false, shortName: '' };
     this._enterTimer = null;
@@ -405,8 +469,145 @@ export class StartScreen {
     });
   }
 
+  _levelItems() {
+    return MENU_ITEMS.filter((item) => item.level === this.level);
+  }
+
   _enabledItems() {
-    return MENU_ITEMS.filter((item) => !item.disabled);
+    return this._levelItems().filter((item) => !item.disabled);
+  }
+
+  /** The other level of tiles, with `focusId` focused. */
+  _openLevel(level, focusId = null) {
+    this.level = level;
+    const at = this._enabledItems().findIndex((i) => i.id === focusId);
+    this.focusIndex = Math.max(0, at);
+    this.render();
+    // the new tiles come in with the little entrance of a focus change
+    this.uiEl.querySelector('.sm-tiles')?.classList.add('is-swap');
+    this.uiEl.querySelector('.sm-focus')?.classList.add('is-swap');
+  }
+
+  /** The offline modes (the ?blind=1 link lands here, on its own tile). */
+  openOffline(focusId = this.lastOffline) {
+    this.lastOffline = focusId;
+    this._openLevel('offline', focusId);
+  }
+
+  _back() {
+    if (this.level !== 'root') this._openLevel('root', 'offline');
+  }
+
+  openSettings() {
+    if (!this.visible) return;
+    this.settingsOpen = true;
+    this.settingsSel = 0;
+    this.phoneTipOpen = false;
+    this.render();
+  }
+
+  closeSettings() {
+    if (!this.settingsOpen) return;
+    this.settingsOpen = false;
+    this.render();
+  }
+
+  _settingsRows() {
+    const linked = phonePads.some((h) => h.status === 'linked');
+    const rows = [
+      {
+        action: 'mute',
+        name: t('Dźwięk'),
+        desc: t('Głośność muzyki, trybun, efektów i głosów'),
+        value: this.muted ? t('Wyciszony') : t('Włączony'),
+      },
+      {
+        action: 'lang',
+        lang: LANG === 'pl' ? 'en' : 'pl',
+        name: t('Język'),
+        desc: 'Polski / English',
+        value: LANG === 'pl' ? 'Polski' : 'English',
+      },
+    ];
+    if (this.ultra2) {
+      rows.push({
+        action: 'ultra2',
+        name: 'Ultra 2.0',
+        desc: `${this.ultra2.brand === 'Radeon' ? 'AMD Radeon' : 'NVIDIA RTX'} · ${t('najwyższa grafika, F8 zapisuje zdjęcie 4K')}`,
+        value: this.ultra2.enabled() ? t('Włączone') : t('Wyłączone'),
+        on: this.ultra2.enabled(),
+      });
+    }
+    rows.push(
+      {
+        action: 'fps',
+        name: t('Limit klatek'),
+        desc: t('60 na sekundę to cichszy i chłodniejszy komputer'),
+        value: isFpsLimited() ? t('60 kl./s') : t('Bez limitu kl./s'),
+      },
+      {
+        action: 'phone-pad',
+        name: t('Telefon jako pad'),
+        desc: t('Steruj telefonem jak padem'),
+        value: linked ? t('Połączony') : t('Połącz'),
+        on: linked,
+      }
+    );
+    if (iosFullscreenHelp()) {
+      rows.push({ action: 'fs-help', name: t('Pełny ekran'), desc: t('Jak grać na pełnym ekranie'), value: t('Pokaż') });
+    }
+    rows.push({ action: 'legal', name: t('Prywatność i zasady'), desc: t('Polityka prywatności, regulamin i licencje'), value: t('Otwórz') });
+    return rows;
+  }
+
+  _settingsHtml(padConnected, isPS) {
+    const rows = this._settingsRows();
+    this.settingsSel = Math.max(0, Math.min(rows.length - 1, this.settingsSel));
+    return `
+      <div class="sm-controls-backdrop sm-set-backdrop" role="dialog" aria-modal="true" aria-labelledby="sm-set-title">
+        <div class="sm-set-panel">
+          <header class="sm-set-head">
+            <h2 id="sm-set-title">${t('Ustawienia')}</h2>
+            <button type="button" class="sm-controls-close" data-action="close-settings">
+              <span>${t('Zamknij')}</span>
+              ${padConnected ? padGlyph('b', isPS) : keyCap('Esc')}
+            </button>
+          </header>
+          <div class="sm-set-list">
+            ${rows
+              .map(
+                (row, i) => `<button type="button" class="sm-set-row${i === this.settingsSel ? ' is-sel' : ''}${row.on ? ' is-on' : ''}"
+              data-action="${row.action}" data-row="${i}"${row.lang ? ` data-lang="${row.lang}"` : ''}>
+              <span class="sm-set-text"><b>${escapeHtml(row.name)}</b><small>${escapeHtml(row.desc)}</small></span>
+              <span class="sm-set-val">${escapeHtml(row.value)}</span>
+            </button>`
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /** A row's new value in place (a re-render would replay the panel's fade and drop the volume popover's anchor). */
+  _syncSettings() {
+    if (!this.settingsOpen) return;
+    const rows = this._settingsRows();
+    this.uiEl.querySelectorAll('.sm-set-row').forEach((btn, i) => {
+      btn.querySelector('.sm-set-val').textContent = rows[i]?.value ?? '';
+      btn.classList.toggle('is-on', Boolean(rows[i]?.on));
+      btn.classList.toggle('is-sel', i === this.settingsSel);
+    });
+  }
+
+  _moveSetting(delta) {
+    const count = this._settingsRows().length;
+    this.settingsSel = (this.settingsSel + delta + count) % count;
+    this._syncSettings();
+    this.uiEl.querySelector(`.sm-set-row[data-row="${this.settingsSel}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  _pickSetting() {
+    this.uiEl.querySelector(`.sm-set-row[data-row="${this.settingsSel}"]`)?.click();
   }
 
   /** POWROTY NA REYMONTA: how many of the scenarios are won (the tile's badge). */
@@ -424,7 +625,8 @@ export class StartScreen {
 
   setMuted(muted) {
     this.muted = Boolean(muted);
-    const btn = this.el.querySelector('[data-action="mute"]');
+    this._syncSettings();
+    const btn = this.el.querySelector('.sm-tools [data-action="mute"]');
     if (!btn) return;
     btn.classList.toggle('is-muted', this.muted);
     btn.setAttribute('aria-pressed', String(this.muted));
@@ -449,6 +651,7 @@ export class StartScreen {
     this.controlsOpen = false;
     this.rulesOpen = false;
     this.phoneOpen = false;
+    this.settingsOpen = false;
     this.el.classList.remove('hidden');
     if (animate) {
       this.el.classList.add('is-entering');
@@ -466,7 +669,7 @@ export class StartScreen {
   _schedulePhoneTip() {
     clearTimeout(this._tipTimer);
     this._tipTimer = setTimeout(() => {
-      if (!this.visible || this.controlsOpen || this.rulesOpen || this.phoneOpen || isLegalOpen()) return;
+      if (!this.visible || this.controlsOpen || this.rulesOpen || this.phoneOpen || this.settingsOpen || isLegalOpen()) return;
       if (this.gamepadInfo.connected || phonePads.some((h) => h.status === 'linked') || !shouldShowPhoneTip()) return;
       notePhoneTipShown();
       this.phoneTipOpen = true;
@@ -489,6 +692,7 @@ export class StartScreen {
     this.rulesOpen = false;
     this.phoneOpen = false;
     this.phoneTipOpen = false;
+    this.settingsOpen = false;
     clearTimeout(this._tipTimer);
     clearTimeout(this._heroTimer);
     this.el.classList.add('hidden');
@@ -680,7 +884,7 @@ export class StartScreen {
     if (REDUCED) return;
     this._heroTimer = setTimeout(() => {
       if (!this.visible) return;
-      if (!this.controlsOpen && !this.rulesOpen && !this.phoneOpen && document.visibilityState !== 'hidden') {
+      if (!this.controlsOpen && !this.rulesOpen && !this.phoneOpen && !this.settingsOpen && document.visibilityState !== 'hidden') {
         this.hero?.celebrate?.(undefined, { sound: false });
       }
       this._scheduleHeroCelebration();
@@ -728,6 +932,15 @@ export class StartScreen {
   /** Mouse over a tile focuses it (like the d-pad does). */
   _onPointerOver(e) {
     if (e.pointerType && e.pointerType !== 'mouse') return;
+    const row = e.target.closest?.('.sm-set-row');
+    if (row) {
+      const i = Number(row.dataset.row) || 0;
+      if (i !== this.settingsSel) {
+        this.settingsSel = i;
+        this._syncSettings();
+      }
+      return;
+    }
     const tile = e.target.closest?.('[data-menu-id]');
     if (!tile) return;
     const idx = this._enabledItems().findIndex((i) => i.id === tile.dataset.menuId);
@@ -738,7 +951,14 @@ export class StartScreen {
   }
 
   _activate(id) {
-    if (id === 'friendly') {
+    if (this.level === 'offline') this.lastOffline = id;
+    if (id === 'offline') {
+      this._openLevel('offline', this.lastOffline);
+    } else if (id === 'settings') {
+      this.openSettings();
+    } else if (id === 'blind') {
+      this.onBlind?.();
+    } else if (id === 'friendly') {
       this.onFriendly?.();
     } else if (id === 'fortress') {
       this.onFortress?.();
@@ -795,7 +1015,8 @@ export class StartScreen {
         return;
       }
       if (e.target.classList.contains('sm-controls-backdrop')) {
-        if (this.controlsOpen) this.closeControls();
+        if (this.settingsOpen) this.closeSettings();
+        else if (this.controlsOpen) this.closeControls();
         else if (this.rulesOpen) this.closeRules();
         else if (this.phoneOpen) this.closePhonePad();
       }
@@ -803,6 +1024,15 @@ export class StartScreen {
     }
 
     const action = target.dataset.action;
+    if (target.dataset.row != null) this.settingsSel = Number(target.dataset.row) || 0;
+    if (action === 'back') {
+      this._back();
+      return;
+    }
+    if (action === 'close-settings') {
+      this.closeSettings();
+      return;
+    }
     if (action === 'mute') {
       this.onToggleMute?.(target);
       return;
@@ -812,20 +1042,17 @@ export class StartScreen {
       return;
     }
     if (action === 'ultra2' && this.ultra2) {
-      const on = this.ultra2.toggle();
-      target.setAttribute('aria-pressed', String(on));
-      target.classList.toggle('is-active', on);
+      this.ultra2.toggle();
+      this._syncSettings();
       return;
     }
     if (action === 'fps') {
       toggleFpsLimit();
-      target.setAttribute('aria-pressed', String(isFpsLimited()));
-      target.classList.toggle('is-active', !isFpsLimited());
-      const label = target.querySelector('span');
-      if (label) label.textContent = isFpsLimited() ? t('60 kl./s') : t('Bez limitu kl./s');
+      this._syncSettings();
       return;
     }
     if (action === 'phone-pad') {
+      this.settingsOpen = false;
       this.openPhonePad();
       return;
     }
@@ -839,6 +1066,7 @@ export class StartScreen {
       return;
     }
     if (action === 'fs-help' || action === 'fs-help-close') {
+      if (action === 'fs-help') this.settingsOpen = false;
       this.fsHelpOpen = action === 'fs-help';
       this.render();
       return;
@@ -954,6 +1182,20 @@ export class StartScreen {
       return;
     }
 
+    if (this.settingsOpen) {
+      if (e.code === 'Escape' || e.code === 'Backspace') {
+        e.preventDefault();
+        this.closeSettings();
+      } else if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        this._moveSetting(e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : -1);
+      } else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') {
+        e.preventDefault();
+        this._pickSetting();
+      }
+      return;
+    }
+
     if (this.controlsOpen) {
       // like the rules panel: left / right = tabs, up / down = scroll
       if (e.code === 'Escape' || e.code === 'Backspace') {
@@ -986,6 +1228,9 @@ export class StartScreen {
     if (e.code === 'KeyL') {
       e.preventDefault();
       setLang(LANG === 'pl' ? 'en' : 'pl');
+    } else if ((e.code === 'Escape' || e.code === 'Backspace') && this.level !== 'root') {
+      e.preventDefault();
+      this._back();
     } else if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') {
       e.preventDefault();
       this._moveFocus(1);
@@ -1004,6 +1249,12 @@ export class StartScreen {
     if (this.phoneOpen) {
       // the phone itself may be the pad by now: A (Graj) or B closes the panel
       if (nav.cancel || nav.start || nav.confirm) this.closePhonePad();
+      return;
+    }
+    if (this.settingsOpen) {
+      if (nav.cancel || nav.start) this.closeSettings();
+      else if (nav.dy) this._moveSetting(Math.sign(nav.dy));
+      else if (nav.confirm) this._pickSetting();
       return;
     }
     if (this.controlsOpen) {
@@ -1036,7 +1287,9 @@ export class StartScreen {
       else if (nav.dy) this._scrollRules(Math.sign(nav.dy));
       return;
     }
-    if (nav.dx) {
+    if (nav.cancel) {
+      this._back();
+    } else if (nav.dx) {
       this._moveFocus(Math.sign(nav.dx));
     } else if (nav.dy) {
       this._moveFocus(Math.sign(nav.dy));
@@ -1065,7 +1318,13 @@ export class StartScreen {
   _focusHtml(item) {
     if (!item) return '';
     let extra = '';
-    if (item.id === 'friendly') {
+    if (item.id === 'offline') {
+      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip is-live">${t('6 trybów')}</span><span class="sm-focus-note">${t('Mecz, wyzwania, zabawa i trening')}</span></div>`;
+    } else if (item.id === 'blind') {
+      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip">5 × 5</span><span class="sm-focus-note">${t('Najlepiej w słuchawkach')}</span></div>`;
+    } else if (item.id === 'settings') {
+      extra = `<div class="sm-focus-vs"><span class="sm-focus-chip">${t('Dźwięk')}</span><span class="sm-focus-chip">${t('Język')}</span><span class="sm-focus-chip">${t('Grafika')}</span></div>`;
+    } else if (item.id === 'friendly') {
       extra = `
         <div class="sm-focus-vs">
           <span class="sm-team is-red">${t('Czerwoni')}</span>
@@ -1116,13 +1375,13 @@ export class StartScreen {
     const isPS = this.gamepadInfo.isPlayStation;
     const padConnected = this.gamepadInfo.connected;
 
-    const tilesHtml = MENU_ITEMS.map((item, idx) => {
+    const tilesHtml = this._levelItems().map((item, idx) => {
       const badge = this._badgeFor(item);
       const focused = !item.disabled && item.id === active?.id;
       return `
         <button
           type="button"
-          class="sm-tile${focused ? ' is-focused' : ''}"
+          class="sm-tile${focused ? ' is-focused' : ''}${item.util ? ' is-util' : ''}"
           data-menu-id="${item.id}"
           style="--i:${idx}"
           ${item.disabled ? 'disabled aria-disabled="true"' : ''}
@@ -1151,6 +1410,13 @@ export class StartScreen {
     const fsHelp = iosFullscreenHelp();
     if (!fsHelp) this.fsHelpOpen = false;
     const fsHtml = this.fsHelpOpen ? renderFsHelp(fsHelp) : '';
+    const settingsHtml = this.settingsOpen ? this._settingsHtml(padConnected, isPS) : '';
+    const inOffline = this.level === 'offline';
+    const crumbHtml = inOffline
+      ? `<div class="sm-crumb"><button type="button" class="sm-back" data-action="back">${icon('back')}<span>${t('Menu główne')}</span>${
+          padConnected ? padGlyph('b', isPS) : keyCap('Esc')
+        }</button><span class="sm-crumb-here">${t('GRA OFFLINE')}</span></div>`
+      : '';
 
     this.el.classList.toggle('has-pad', padConnected);
 
@@ -1167,22 +1433,11 @@ export class StartScreen {
             ? `<button type="button" class="sm-tool-btn sm-fs-btn" data-action="fs-help" title="${t('Jak grać na pełnym ekranie')}">${icon('fullscreen')}<span>${t('Pełny ekran')}</span></button>`
             : ''
         }
-        <button
-          type="button"
-          class="sm-tool-btn sm-phone-btn${phoneLinked ? ' is-linked' : ''}"
-          data-action="phone-pad"
-          title="${t('Steruj telefonem jak padem')}"
-        >${icon('phone')}<span>${phoneLinked ? t('Telefon połączony') : t('Telefon jako pad')}</span></button>
-        <button
-          type="button"
-          class="sm-tool-btn sm-fps-btn${isFpsLimited() ? '' : ' is-active'}"
-          data-action="fps"
-          aria-pressed="${isFpsLimited()}"
-          title="${t('Limit klatek: 60 na sekundę to mniej pracy procesora i karty graficznej (cichszy, chłodniejszy komputer). Bez limitu gra rysuje tyle, ile pokaże ekran.')}"
-        >${icon('clock')}<span>${isFpsLimited() ? t('60 kl./s') : t('Bez limitu kl./s')}</span></button>
-        ${this.ultra2 ? `<button type="button" class="sm-tool-btn sm-ultra-btn${this.ultra2.enabled() ? ' is-active' : ''}"
-          data-action="ultra2" aria-pressed="${this.ultra2.enabled()}" title="${this.ultra2.brand === 'Radeon' ? 'AMD Radeon' : 'NVIDIA RTX'} · F8 · 4K PNG"
-        >Ultra 2.0</button>` : ''}
+        ${
+          phoneLinked
+            ? `<button type="button" class="sm-tool-btn sm-phone-btn is-linked" data-action="phone-pad" title="${t('Steruj telefonem jak padem')}">${icon('phone')}<span>${t('Telefon połączony')}</span></button>`
+            : ''
+        }
         <button
           type="button"
           class="sm-tool-btn ${this.muted ? 'is-muted' : ''}"
@@ -1214,7 +1469,8 @@ export class StartScreen {
 
       <section class="sm-focus" aria-live="polite">${this._focusHtml(active)}</section>
 
-      <nav class="sm-tiles" aria-label="${t('Tryby gry')}">
+      <nav class="sm-tiles" data-level="${this.level}" aria-label="${t('Tryby gry')}">
+        ${crumbHtml}
         ${tilesHtml}
       </nav>
 
@@ -1223,6 +1479,7 @@ export class StartScreen {
         <span class="sm-foot-hint sm-kb-only">${keyCap('Enter')}<span>${t('Wybierz')}</span></span>
         <span class="sm-foot-hint sm-pad-only">${padGlyph('dpad', isPS)}<span>${t('Nawigacja')}</span></span>
         <span class="sm-foot-hint sm-pad-only">${padGlyph('a', isPS)}<span>${t('Wybierz')}</span></span>
+        ${inOffline ? `<span class="sm-foot-hint sm-kb-only">${keyCap('Esc')}<span>${t('Wstecz')}</span></span><span class="sm-foot-hint sm-pad-only">${padGlyph('b', isPS)}<span>${t('Wstecz')}</span></span>` : ''}
       </footer>
 
       <div class="sm-version" title="${escapeHtml(APP_BUILD ? t('Wersja {v} (build {b})', { v: APP_VERSION, b: APP_BUILD }) : t('Wersja {v}', { v: APP_VERSION }))}">v${escapeHtml(APP_VERSION)}${
@@ -1235,6 +1492,7 @@ export class StartScreen {
       ${controlsHtml}
       ${rulesHtml}
       ${phoneHtml}
+      ${settingsHtml}
     `;
     this._syncPwa();
     this._fitTileLabels();

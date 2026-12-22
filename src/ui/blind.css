@@ -1,4 +1,4 @@
-/* BLIND FUTBOL (ui/blindView.js): the start card of the ?blind=1 link and the TRYB OPASKI switch */
+/* BLIND FUTBOL (ui/blindView.js): the mode's start card and the TRYB OPASKI switch */
 .blind-start {
   position: fixed;
   inset: 0;
@@ -69,6 +69,29 @@
   color: #9aa6c7;
   font-size: 13px;
   line-height: 1.4;
+}
+
+.blind-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.blind-start-back {
+  min-height: 48px;
+  padding: 12px 24px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: transparent;
+  color: #f1f3fa;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.blind-start-back:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
 }
 
 .blind-start-go {

@@ -177,10 +177,15 @@ function freshEngine(events = [], blind = true) {
   engine.ball.ownerId = null;
   engine.ball.lastTouchPlayerId = null;
   stepBlind(engine, dt);
+  engine.ball.lastTouchTeam = 'blue'; // a rival's ball
   const past = { x: inner(BLIND.GK_DEPTH + 1.3), y: 0.44, z: 0 };
   const wild = Array.from({ length: 400 }, (_, i) => ((engine.ball.flightSeq = i + 1), blindKeeperLeaves(engine, gk, past))).filter((v) => !v).length;
   ok(wild > 2 && wild < 60, `the AI keeper leaves a ball outside his area, bar a rare mistake (${wild}/400 flights)`);
   ok(!blindKeeperLeaves(engine, gk, { x: inner(2), y: 0.44, z: 0 }), 'inside it he plays it');
+  engine.ball.lastTouchTeam = 'red';
+  const own = Array.from({ length: 100 }, (_, i) => ((engine.ball.flightSeq = 500 + i), blindKeeperLeaves(engine, gk, past))).every(Boolean);
+  ok(own, "a team-mate's ball outside his area he never reaches for");
+  engine.ball.lastTouchTeam = 'blue';
   engine.ball.pos.x = past.x;
   engine.ball.pos.z = 0;
   engine._giveBallTo(gk, { isGKCatch: true });
@@ -189,6 +194,55 @@ function freshEngine(events = [], blind = true) {
   ok(engine.setPiece?.type === 'penalty' && engine.setPiece.team === 'blue' && Math.abs(Math.abs(engine.setPiece.pos.x) - BLIND_PITCH.SPOT_X) < 0.01, 'a 6 m penalty for the other side');
   const aer = readFileSync(new URL('../src/game/aerials.js', import.meta.url), 'utf8');
   ok(aer.includes("if (engine.blind && kind !== 'volley') return null;"), 'no headers (aerials.js)');
+}
+
+// ---- a pass back to the human's keeper is never a penalty: he takes it once it is inside his area
+{
+  let pens = 0;
+  let got = 0;
+  let n = 0;
+  for (const fromX of [6, 12]) {
+    for (const fromZ of [-10, -2, 6]) {
+      for (const stick of [null, 'out', 'side']) {
+        const events = [];
+        const engine = freshEngine(events);
+        const gx = ownGoalX('red');
+        const d = Math.sign(gx);
+        const gk = engine.players.find((p) => p.team === 'red' && p.isGK);
+        const def = engine.players.find((p) => p.team === 'red' && !p.isGK);
+        for (const p of engine.players) {
+          if (p === gk || p === def) continue;
+          p.pos.x = -d * 20;
+          p.pos.z = 0;
+          p.stunTimer = 99;
+        }
+        engine.humanTeams = ['red'];
+        engine._setControlled(def.id, 'red');
+        gk.pos.x = gx - d * 1.5;
+        gk.pos.z = 0;
+        def.pos.x = gx - d * fromX;
+        def.pos.z = fromZ;
+        engine.phase = 'playing';
+        engine.setPiece = null;
+        engine._giveBallTo(def);
+        engine.ball.pos.x = def.pos.x;
+        engine.ball.pos.z = def.pos.z;
+        engine._executeGroundPass(def, gk, { accuracy: 1 });
+        for (let f = 0; f < 240 && engine.ball.ownerId !== gk.id; f++) {
+          engine.update(dt);
+          if (!engine.ball.ownerId && def.stunTimer <= 0) {
+            def.stunTimer = 99;
+            if (stick) engine.inputs.red.move = { x: stick === 'out' ? -d : 0, z: stick === 'side' ? 1 : 0, magnitude: 1, active: true };
+          }
+        }
+        n++;
+        if (events.some((e) => e.type === 'blind_keeper_out')) pens++;
+        if (engine.ball.ownerId === gk.id) got++;
+      }
+    }
+  }
+  ok(pens === 0, `a pass back to the keeper gives no penalty (${pens}/${n})`);
+  ok(got >= n * 0.6, `and he mostly gets it (${got}/${n})`);
 }
 
 // ---- a match: VOY!, no slides, the keepers, the guides
@@ -353,12 +407,14 @@ function freshEngine(events = [], blind = true) {
 // ---- the wiring (source)
 {
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  ok(main.includes(`get('blind') === '1'`) && main.includes('showBlindStart(openBlindDraft)') && main.includes("config?.mode === 'blind'"), 'main.js: the ?blind=1 link opens the start card, then the squad pick, then the match');
+  ok(main.includes(`get('blind') === '1'`) && main.includes('showBlindStart(openBlindDraft, ') && main.includes("config?.mode === 'blind'"), 'main.js: the start card, then the squad pick, then the match (the ?blind=1 link too)');
   ok(main.includes(`world.setVenue?.('stadium'); // the new R22`), 'the R22 stadium');
   const shot = readFileSync(new URL('../src/game/superShot.js', import.meta.url), 'utf8');
   ok(shot.includes('return this.noLegends || Boolean(this.engine?.blind);') && (shot.match(/_legendsOff/g) || []).length === 4, 'no Kmiecik and no Kuba in BLIND FUTBOL');
   ok(main.includes('blind: Boolean(config.blind)') && main.includes('setBlind(false);'), 'the engine gets it; leaving the match ends it');
-  ok(!/blind/i.test(readFileSync(new URL('../src/ui/startScreen.js', import.meta.url), 'utf8')), 'not in the menu');
+  const menu = readFileSync(new URL('../src/ui/startScreen.js', import.meta.url), 'utf8');
+  ok(/id: 'blind',\s+level: 'offline'/.test(menu) && main.includes('onBlind: () => openBlindCard()'), 'in the menu, among the offline modes');
+  ok(/id: 'mayhem',\s+level: 'offline'/.test(menu) && /id: 'online',\s+level: 'root'/.test(menu), 'offline and online are apart, Rozwałka with the offline ones');
   const eng = readFileSync(new URL('../src/game/matchEngine.js', import.meta.url), 'utf8');
   ok(eng.includes("if (resolvedKind === 'slide') resolvedKind = 'poke';"), 'the engine turns slides into pokes');
 }

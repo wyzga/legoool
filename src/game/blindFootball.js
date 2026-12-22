@@ -1,5 +1,5 @@
-// BLIND FUTBOL (sekcja Wisły): a match of the rules of blind football on the R22 stadium, started only from a
-// link (main.js ?blind=1, not in the menu). The engine side; the look is scene/blindFootballFx.js, the
+// BLIND FUTBOL (sekcja Wisły): a match of the rules of blind football on the R22 stadium, one of the offline
+// modes (the menu's GRA OFFLINE, or main.js ?blind=1). The engine side; the look is scene/blindFootballFx.js, the
 // sound game/blindAudio.js, the "Tryb opaski" view ui/blindView.js.
 //
 //   5 na 5           four outfield players in blindfolds and a sighted keeper (slots GK, DEF_L, DEF_R, MID_L,
@@ -144,11 +144,13 @@ export function outsideKeeperArea(pos, team) {
 }
 
 /**
- * The AI keeper knows the rule: a ball outside his area he leaves, bar a rare mistake (GK_ERR, rolled once for
- * each flight of the ball). The human's keeper plays what the player makes him play.
+ * A ball outside his area is not the keeper's: he waits for it to come in, whoever steers him (a pass back would
+ * otherwise be a penalty the moment he reached out for it). Only the computer's keeper still goes for a rival's
+ * ball now and then (GK_ERR, rolled once for each flight of the ball): the penalty of the rule.
  */
 export function blindKeeperLeaves(engine, gk, pos) {
-  if (!engine.blind || !gk.isGK || !outsideKeeperArea(pos, gk.team) || engine.isControlledId?.(gk.id)) return false;
+  if (!engine.blind || !gk.isGK || !outsideKeeperArea(pos, gk.team)) return false;
+  if (engine.ball.lastTouchTeam === gk.team || engine.isControlledId?.(gk.id)) return true;
   const seq = engine.ball.flightSeq || 0;
   if (gk._blindRoll?.seq !== seq) gk._blindRoll = { seq, r: Math.random() };
   return gk._blindRoll.r >= BLIND.GK_ERR;

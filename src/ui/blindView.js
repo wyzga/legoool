@@ -318,11 +318,26 @@ export class BlindView {
   }
 }
 
+/** Is the mode's start card up (main.js: the pad drives it then)? */
+export const isBlindStartOpen = () => Boolean(document.querySelector('.blind-start'));
+
+/** The pad on the start card: A / Start pick the focused button, B leaves, left / right move, up / down scroll. */
+export function blindStartHandleNav(nav) {
+  const el = document.querySelector('.blind-start');
+  if (!el || !nav) return;
+  const back = el.querySelector('.blind-start-back');
+  const go = el.querySelector('.blind-start-go');
+  if (nav.cancel) back?.click();
+  else if (nav.confirm || nav.start) (document.activeElement === back ? back : go).click();
+  else if (nav.dx) (nav.dx < 0 ? back : go)?.focus();
+  else if (nav.dy) el.scrollBy({ top: Math.sign(nav.dy) * 120, behavior: 'smooth' });
+}
+
 /**
- * The link's start card (?blind=1): what the mode is, how it is played, "Graj" (the tap also lets the browser
- * play sound). onStart: main.js startBlind.
+ * The mode's start card (GRA OFFLINE → BLIND FUTBOL, or the ?blind=1 link): what the mode is, how it is played,
+ * "Wybierz skład" (the tap also lets the browser play sound) and the way back. onStart: main.js openBlindDraft.
  */
-export function showBlindStart(onStart) {
+export function showBlindStart(onStart, onBack) {
   document.querySelector('.blind-start')?.remove();
   const el = document.createElement('div');
   el.className = 'blind-start';
@@ -345,23 +360,38 @@ export function showBlindStart(onStart) {
         <li><b>${t('Trybuny')}</b> ${t('przyciszone, gdy piłka jest w grze, żeby było ją słychać. Na całe gardło po golu.')}</li>
       </ul>
       <p class="blind-start-tip">${t('Najlepiej w słuchawkach. B albo przycisk u góry: tryb opaski (widzisz tylko dźwięk).')}</p>
-      <button type="button" class="blind-start-go">${t('Wybierz skład')}</button>
+      <div class="blind-start-actions">
+        <button type="button" class="blind-start-back">${t('Wstecz')}</button>
+        <button type="button" class="blind-start-go">${t('Wybierz skład')}</button>
+      </div>
     </div>`;
   document.body.appendChild(el);
   const go = el.querySelector('.blind-start-go');
-  const start = () => {
+  const back = el.querySelector('.blind-start-back');
+  const leave = (then) => {
     el.remove();
     window.removeEventListener('keydown', onKey, true);
-    onStart?.();
+    then?.();
   };
+  const start = () => leave(onStart);
   const onKey = (e) => {
     if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') {
       e.preventDefault();
       e.stopPropagation();
-      start();
+      if (document.activeElement === back) leave(onBack);
+      else start();
+    } else if (e.code === 'Escape' || e.code === 'Backspace') {
+      e.preventDefault();
+      e.stopPropagation();
+      leave(onBack);
+    } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.code === 'ArrowLeft' ? back : go).focus();
     }
   };
   go.addEventListener('click', start);
+  back.addEventListener('click', () => leave(onBack));
   window.addEventListener('keydown', onKey, true);
   setTimeout(() => go.focus(), 50);
   return el;
