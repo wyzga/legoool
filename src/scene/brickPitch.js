@@ -44,6 +44,10 @@ export const PITCH_TURF = Object.freeze({
   DARK: 0.55,
 });
 
+// Reymonta BY DAY: an olive green, nearer real grass than the night's emerald, which looks bluish in the sun
+// (stadium.js _applyPitchLook; the night keeps the greens of createBrickPitchMaterial)
+export const PITCH_DAY = Object.freeze({ a: '#5b8c36', b: '#517e30', worn: '#809a44' });
+
 // Marking geometry (same layout the old canvas pitch texture had)
 const HALF_X = 30;
 const HALF_Z = 19;

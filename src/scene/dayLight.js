@@ -205,6 +205,7 @@ export class DayLight {
     this.kind = day ? 'day' : 'night';
     if (day === this.day && this._applied) return this.kind;
     this.day = day;
+    this.world.stadium?.setPitchDay?.(day);
     this.refresh();
     return this.kind;
   }

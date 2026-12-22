@@ -6,7 +6,7 @@ import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.j
 import { applyBrickCorners } from './brickCorners.js';
 import { buildSkyboxes } from './skyboxes.js';
 import { buildWheelDeck } from './wheelchairs.js';
-import { PITCH_TURF, createBrickPitchMaterial } from './brickPitch.js';
+import { PITCH_TURF, PITCH_DAY, createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
 import { CornerFlags } from './cornerFlags.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
@@ -1821,11 +1821,17 @@ export class NightStadium {
     return next;
   }
 
+  /** By day Reymonta's grass is another green (PITCH_DAY); dayLight.js tells. */
+  setPitchDay(day) {
+    this.pitchDay = Boolean(day);
+    this._applyPitchLook();
+  }
+
   /** The pitch's greens and mud for the venue (brickPitch.js): March 1979 is a tired winter green, churned up. */
   _applyPitchLook() {
     const u = this.pitchUniforms;
     if (!u) return;
-    this._pitchGreens ||= { a: u.uBpGreenA.value.clone(), b: u.uBpGreenB.value.clone(), mudA: u.uBpMudA.value.clone(), mudB: u.uBpMudB.value.clone() };
+    this._pitchGreens ||= { a: u.uBpGreenA.value.clone(), b: u.uBpGreenB.value.clone(), worn: u.uBpWorn.value.clone(), mudA: u.uBpMudA.value.clone(), mudB: u.uBpMudB.value.clone() };
     const park = isParkVenue(this.venue);
     const old = this.venue === 'reymonta1979';
     if (old) {
@@ -1839,6 +1845,13 @@ export class NightStadium {
     } else {
       u.uBpGreenA.value.copy(this._pitchGreens.a);
       u.uBpGreenB.value.copy(this._pitchGreens.b);
+    }
+    u.uBpWorn.value.copy(this._pitchGreens.worn);
+    // by day: Reymonta's (today's and 1998-2004), not the training ground's
+    if (this.pitchDay && !old && !park && this.venue !== 'training') {
+      u.uBpGreenA.value.set(PITCH_DAY.a);
+      u.uBpGreenB.value.set(PITCH_DAY.b);
+      u.uBpWorn.value.set(PITCH_DAY.worn);
     }
     u.uBpMud.value = old ? 1 : park ? 0.85 : 0;
     if (u.uBpScatter) u.uBpScatter.value = park ? 0.75 : 0;
