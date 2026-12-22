@@ -1831,7 +1831,8 @@ export function inOwnBoxZone(team, pos) {
  * (cfg.box) goes in harder: it looks for the lunge more often, dives in far more readily when it is not on
  * (BOX_*: free kicks on the edge of the area, penalties) and the warning wears off sooner. After a failed lunge
  * (player.pressRecover, set by the engine) he just jockeys. cfg: { range, chance, engageSec, cooldown,
- * pressRange, speedMult, lateral?, box? } (lateral: second presser's sideways offset). Returns true if it lunged.
+ * pressRange, speedMult, lateral?, box?, double? } (lateral: second presser's sideways offset; double:
+ * PODWOJENIE, the human's team-mate goes straight round to the ball of a man holding it up). Returns true if it lunged.
  */
 /**
  * A keeper with the ball in his hands: just caught it, holding it, or winding up a throw / punt. Nobody
@@ -1863,23 +1864,27 @@ function aiPressCarrier(player, owner, ball, dt, actions, cfg) {
 
   // Angle vs the carrier's run: 1 = straight in front of him, -1 = right behind
   const sp = Math.hypot(owner.vel.x, owner.vel.z);
-  const fx = sp > 1.5 ? owner.vel.x / sp : Math.sin(owner.yaw);
-  const fz = sp > 1.5 ? owner.vel.z / sp : Math.cos(owner.yaw);
+  // PODWOJENIE: a man holding it up faces where he looks (back to his man), however he shuffles
+  const heldUp = Boolean(cfg.double) && !recovering && sp < T.DOUBLE_SLOW && (owner.shield || sp < T.STILL_SPEED);
+  const run = sp > 1.5 && !heldUp;
+  const fx = run ? owner.vel.x / sp : Math.sin(owner.yaw);
+  const fz = run ? owner.vel.z / sp : Math.cos(owner.yaw);
   const cosFront = distToCarrier > 1e-3 ? -(dx * fx + dz * fz) / distToCarrier : 1;
   const myGoalX = ownGoalX(player.team);
   // Still clock: the carrier stands on the ball while this presser is engaged with him (PRESS_TUNING.STILL_*)
   const inHands = keeperHoldsInHands(owner);
   if (sp < T.STILL_SPEED && engaged && !recovering && !inHands) player.pressStill = (player.pressStill || 0) + dt;
   else player.pressStill = Math.max(0, (player.pressStill || 0) - dt * 3);
-  const stepIn = clamp((player.pressStill - T.STILL_WAIT_SEC) / T.STILL_CLOSE_SEC, 0, 1);
+  const stepIn = heldUp ? 1 : clamp((player.pressStill - T.STILL_WAIT_SEC) / T.STILL_CLOSE_SEC, 0, 1);
 
   if (!inHands && owner.stealImmuneTimer <= 0 && (owner.pressGuardTimer || 0) <= 0 && player.tackleCooldown <= 0 && !recovering && distToCarrier <= cfg.range) {
-    const goodAngle = cosFront >= (sp < T.STILL_SPEED ? COS_LUNGE_STILL : COS_LUNGE_MAX);
+    const goodAngle = cosFront >= (sp < T.STILL_SPEED || heldUp ? COS_LUNGE_STILL : COS_LUNGE_MAX);
     // (a booked man does not risk the second yellow: a slide from behind is a card, fouls.js)
     // (...nor does anyone hack at a man who is just standing there: he goes round to the ball instead)
     // (...nor right after a foul by his side: the whole team is on a warning for a while, a shorter one in front of its goal)
     const boxFight = Boolean(cfg.box) && inOwnBoxZone(player.team, owner.pos);
-    const warned = (player.foulCalm || 0) > (boxFight ? T.BOX_CALM_CUT_SEC : 0);
+    // (PODWOJENIE: he comes to win the ball, not to give a free kick away in front of his own box: fair lunges only)
+    const warned = (player.foulCalm || 0) > (boxFight ? T.BOX_CALM_CUT_SEC : 0) || Boolean(cfg.double);
     // (...and only a carrier who is getting away towards the goal is worth it, not one drifting wide or back out)
     const goalward = (Math.sign(myGoalX - owner.pos.x) * owner.vel.x) / Math.max(sp, 1e-3);
     const desperate =
@@ -2354,6 +2359,25 @@ export function updateOutfieldAI(player, ctx, dt) {
       ? Math.hypot(controlled.pos.x - owner.pos.x, controlled.pos.z - owner.pos.z)
       : 99;
     const myDist = Math.hypot(player.pos.x - owner.pos.x, player.pos.z - owner.pos.z);
+
+    // PODWOJENIE: a rival holding it up in front of our goal, or the human calling for help: he comes in with the
+    // human right there, round to the side the ball is on (a man can only turn his back on one of the two)
+    const called = Boolean(ctx.helpCall?.[player.team]) && myDist < PRESS_TUNING.DOUBLE_CALL_RANGE;
+    const heldUp =
+      (owner.holdUpT || 0) >= PRESS_TUNING.DOUBLE_AFTER_SEC && carrierToOwnGoal < PRESS_TUNING.DOUBLE_ZONE && myDist < PRESS_TUNING.DOUBLE_RANGE;
+    if (!owner.isGK && (called || (heldUp && !holdBlock))) {
+      aiPressCarrier(player, owner, ball, dt, actions, {
+        range: PRESS_TUNING.RED_TACKLE_RANGE,
+        chance: PRESS_TUNING.DOUBLE_LUNGE_CHANCE,
+        engageSec: PRESS_TUNING.DOUBLE_ENGAGE_SEC,
+        cooldown: PRESS_TUNING.RED_TACKLE_COOLDOWN,
+        pressRange: PRESS_TUNING.DOUBLE_CALL_RANGE,
+        speedMult: 1,
+        lateral: PRESS_TUNING.SECOND_LATERAL,
+        double: true,
+      });
+      return;
+    }
 
     // If user is far away, nearest teammate steps in to contain/slow opponent carrier — and nicks it when he can
     // (high press: he joins in from further and even next to the user; the bus: only near our box)

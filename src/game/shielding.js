@@ -11,6 +11,12 @@
 //     PROVOKE_*): a free kick, or PRZYWILEJ KORZYŚCI;
 //   - it costs breath: stamina drains while he holds it (DRAIN) and there is no shielding with an empty tank
 //     (MIN_STAMINA, back from RESUME_STAMINA), so it cannot be held all match;
+//   - it wears off: held for FADE_FROM..FADE_TO s his protection fades to nothing and he turns with the man
+//     round him ever more slowly (TURN -> TURN_TIRED). Letting go for a blink does not refresh it: the legs come
+//     back at REST a second (stepHoldUp);
+//   - PODWOJENIE: a rival who holds it up like that (or just stands on the ball, holdUpT) near the goal of a
+//     human's team brings the nearest AI team-mate round to the ball side of him, and the same button held
+//     WITHOUT the ball calls the team-mate in at once, anywhere (ai.js CASE 4, PRESS_TUNING.DOUBLE_*);
 //   - an opponent leaning into his back: a dull shoulder thump ('shield_bump' event: audio.playShieldThud,
 //     haptics.js, a bump on both figures in bodyLanguage.js), at most every BUMP_COOLDOWN.
 //
@@ -36,6 +42,8 @@ export const SHIELD_TUNING = Object.freeze({
   // anti-spam: held on and on, the legs go: the protection fades back to nothing between these (s held)
   FADE_FROM: 2.5,
   FADE_TO: 6,
+  REST: 0.5, // ...and come back at this many s per s once he lets go (no refreshing it with a tap)
+  TURN_TIRED: 1.8, // 1/s yaw approach with the protection gone: a man running round him gets to the ball
   // drawing the foul: a pressing AI defender stuck behind him (ai.js)
   PROVOKE_ENGAGE_SEC: 0.7, // up against him this long...
   PROVOKE_P: 0.045, // ...then per tackle check he may go through the man (never in his own box: ai.js)
@@ -97,7 +105,8 @@ export function stepShield(engine, p, move, dt) {
   let want = p.yaw;
   if (threat) want = yawFromDir(p.pos.x - threat.pos.x, p.pos.z - threat.pos.z, p.yaw);
   else if (move?.active) want = yawFromDir(move.x, move.z, p.yaw);
-  p.yaw = lerpAngle(p.yaw, want, 1 - Math.exp(-S.TURN * dt));
+  const turn = S.TURN_TIRED + (S.TURN - S.TURN_TIRED) * shieldProtection(p);
+  p.yaw = lerpAngle(p.yaw, want, 1 - Math.exp(-turn * dt));
   if (p.kickTimer <= 0) p.animState = p.speed < 0.5 ? 'idle' : 'run';
   p.shieldT = (p.shieldT || 0) + dt; // (how long he has held it: the protection fades, shieldProtection)
   p.shieldBrace = shieldProtection(p);
@@ -125,6 +134,20 @@ export function stepShield(engine, p, move, dt) {
   }
 }
 
+/**
+ * Once a tick (MatchEngine), before the AI: the shield clocks. shieldT rests while he is not shielding;
+ * holdUpT = how long the man on the ball has been holding play up (shielding, or slower than `stillSpeed`).
+ */
+export function stepHoldUp(engine, owner, stillSpeed, dt) {
+  for (const p of engine.players) {
+    if (!p.shield && p.shieldT > 0) p.shieldT = Math.max(0, p.shieldT - S.REST * dt);
+    if (p !== owner) p.holdUpT = 0;
+  }
+  if (!owner) return;
+  const holding = !owner.isGK && (owner.shield || Math.hypot(owner.vel.x, owner.vel.z) < stillSpeed);
+  owner.holdUpT = holding ? (owner.holdUpT || 0) + dt : Math.max(0, (owner.holdUpT || 0) - 2 * dt);
+}
+
 /** How much of the protection is left after holding it up shieldT s: 1 fresh, fading to 0 (FADE_FROM..FADE_TO). */
 export function shieldProtection(carrier) {
   if (!carrier?.shield) return 0;
@@ -134,9 +157,9 @@ export function shieldProtection(carrier) {
 
 const faded = (mult, carrier) => 1 - (1 - mult) * shieldProtection(carrier);
 
-/** Passive steal chance against a shielding carrier (MatchEngine). */
-export function shieldPassiveMult(carrier) {
-  return faded(S.PASSIVE_MULT, carrier);
+/** Passive steal chance against a shielding carrier (MatchEngine). front as below: no protection on the ball side. */
+export function shieldPassiveMult(carrier, front = -1) {
+  return front < S.WIN_FRONT ? faded(S.PASSIVE_MULT, carrier) : 1;
 }
 
 /** A lunge that reached the ball: its win chance multiplier. front = the tackler's cos vs the carrier's facing. */

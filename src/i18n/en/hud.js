@@ -402,7 +402,15 @@ export default {
   // ZASTAWIENIE PIŁKI (game/touchControls.js, ui/playCuesHud.js, ui/controlsReference.js)
   'Zastaw': 'Shield',
   'Zastaw piłkę': 'Shield the ball',
-  'Zastaw piłkę (przytrzymaj)': 'Shield the ball (hold)',
+  'Zastaw piłkę / bez piłki: zawołaj kolegę (przytrzymaj)': 'Shield the ball / without it: call a team-mate in (hold)',
+  Pomoc: 'Help',
+  'Rywal zastawia': 'Rival shielding',
+  '(przytrzymaj) — zawołaj kolegę': '(hold) — call a team-mate in',
+  'Zawołaj kolegę do odbioru (przytrzymaj): najbliższy partner doskakuje do rywala z drugiej strony. Do rywala, który zastawia piłkę na Twojej połowie, dobiega sam':
+    'Call a team-mate in to win the ball (hold): the nearest one closes the rival down from the other side. To a rival shielding the ball in your half he comes by himself',
+  'Rywal zastawia piłkę': 'Rival shielding the ball',
+  'Nie wchodź mu w plecy, bo to faul. Kryj go, a kolega dobiegnie z drugiej strony. Przytrzymaj {keys} bez piłki, żeby zawołać go od razu.':
+    "Don't go through his back, it's a foul. Jockey him and a team-mate will come round the other side. Hold {keys} without the ball to call him in at once.",
   'Przytrzymaj przycisk taktyki': 'Hold the tactics button',
   'przytrzymaj': 'hold',
   'Rywal na plecach': 'Rival on your back',

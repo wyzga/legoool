@@ -1026,6 +1026,16 @@ export const PRESS_TUNING = Object.freeze({
   RED_LUNGE_CHANCE: 0.34, // [0.42 per 0.3 s]
   RED_ENGAGE_SEC: 0.45,
   RED_TACKLE_COOLDOWN: 2.4, // [1.6]
+  // PODWOJENIE (shielding.js): the team-mate comes in even with the human right there, round to the ball side of
+  // the carrier: by himself once a rival has held it up for DOUBLE_AFTER_SEC within DOUBLE_ZONE of our goal, or
+  // called (the ZASTAW button held without the ball) from up to DOUBLE_CALL_RANGE
+  DOUBLE_AFTER_SEC: 0.9,
+  DOUBLE_ZONE: 30,
+  DOUBLE_RANGE: 16,
+  DOUBLE_CALL_RANGE: 24,
+  DOUBLE_ENGAGE_SEC: 0.2,
+  DOUBLE_LUNGE_CHANCE: 0.5,
+  DOUBLE_SLOW: 2.8, // a carrier slower than this (a shielding walk): straight round to the ball, no jockeying
 });
 
 // Position matching helpers for Polish squad_roster.json labels

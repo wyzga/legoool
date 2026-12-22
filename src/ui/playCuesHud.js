@@ -8,6 +8,8 @@
 //     perfect flag, src/game/shotSweetSpot.js);
 //   - ZASTAW: our man on the ball has a rival right on his back -> "F — zastaw piłkę" (shielding.js). Only
 //     until he has shielded once (then the player knows it; for the rest of the session).
+//   - POMOC: a rival holds the ball up (shielding) with our man right there -> "F (przytrzymaj) — zawołaj kolegę"
+//     (PODWOJENIE, shielding.js). The first HELP_HINT.TIMES times in a session.
 //   - WYJŚCIE: a rival outfielder runs at our goal with nobody goal-side of him -> "W (przytrzymaj) — wyjście
 //     bramkarza" (matchEngine._stepKeeperCall). Only until our keeper has been called out once (state gkCalled).
 //   - RETRO (camera.js 'top', Z góry): after 5 s of live play in the top-down camera, a wink at the old 16-bit
@@ -29,6 +31,8 @@ const PERFECT_MS = 950;
 // ZASTAW hint: a rival this close (m) behind / beside our carrier (cos vs his facing below BEHIND_COS), our
 // man not running away from him (speed below MAX_SPEED)
 const SHIELD_HINT = { RANGE: 2.8, BEHIND_COS: 0.25, MAX_SPEED: 5.5 };
+// POMOC hint: our man this close (m) to the shielding rival; how many times it is shown
+const HELP_HINT = { RANGE: 8, TIMES: 4 };
 // WYJŚCIE hint: the rival carrier between NEAR and FAR m of our goal, none of ours within LANE m of his line to it
 const KEEPER_HINT = { NEAR: 7, FAR: 22, LANE: 1.6 };
 // RETRO: live play (s) in the top-down camera before the wink, and how long it stays (ms)
@@ -42,6 +46,7 @@ export class PlayCuesHud {
       <div class="pc-pill pc-klepka" data-pc="klepka" role="status" aria-live="polite"></div>
       <div class="pc-pill pc-behind" data-pc="behind" role="status" aria-live="polite"></div>
       <div class="pc-pill pc-shield" data-pc="shield" role="status" aria-live="polite"></div>
+      <div class="pc-pill pc-help" data-pc="help" role="status" aria-live="polite"></div>
       <div class="pc-pill pc-keeper" data-pc="keeper" role="status" aria-live="polite"></div>
       <div class="pc-perfect" data-pc="perfect" aria-live="polite"><span>${t('Idealnie!')}</span></div>
       <div class="pc-retro" data-pc="retro" role="status" aria-live="polite">
@@ -58,6 +63,8 @@ export class PlayCuesHud {
     this._behindKey = '';
     this._shieldKey = '';
     this._shieldLearned = false; // he has shielded once: the hint is not needed any more
+    this._helpKey = '';
+    this._helpShown = 0; // times the POMOC hint has come up
     this._keeperKey = '';
     this._keeperLearned = false; // he has called his keeper out once
     this._perfectTimer = null;
@@ -86,6 +93,7 @@ export class PlayCuesHud {
     let risk = null;
     let shieldHint = false;
     let keeperHint = false;
+    let helpHint = false;
     if (state && team && state.phase === 'playing' && !state.paused) {
       const ctrlId = state.controlledIds?.[team] ?? state.controlledId ?? null;
       const ctrl = ctrlId != null ? state.players?.find((p) => p.id === ctrlId) : null;
@@ -98,6 +106,11 @@ export class PlayCuesHud {
       const ourGk = state.players?.find((p) => p.team === team && p.isGK && !p.hidden && !p.sentOff);
       if (ourGk?.gkCalled) this._keeperLearned = true;
       else if (!this._keeperLearned && ourGk && !onBall) keeperHint = this._rivalThrough(state, team, ourGk);
+      if (ctrl && !onBall && !keeperHint && (this._helpKey || this._helpShown < HELP_HINT.TIMES) && !(device === 'touch' && getTouchLayout() === 'simple')) {
+        helpHint = state.players.some(
+          (p) => p.shield && p.hasBall && p.team !== team && Math.hypot(p.pos.x - ctrl.pos.x, p.pos.z - ctrl.pos.z) < HELP_HINT.RANGE
+        );
+      }
     }
     const dev = device || 'keyboard';
     const kKey = klepka ? `${dev}:${isPlayStation}` : '';
@@ -134,6 +147,16 @@ export class PlayCuesHud {
         el.innerHTML = `<span class="pc-tag">${t('Rywal na plecach')}</span>${this._glyph(dev, isPlayStation, 'F', 'lt', t('Zastaw'))}<span>${t('— zastaw piłkę')}</span>`;
       }
       el.classList.toggle('is-on', shieldHint);
+    }
+    const hKey = helpHint ? `${dev}:${isPlayStation}` : '';
+    if (hKey !== this._helpKey) {
+      if (hKey && !this._helpKey) this._helpShown++;
+      this._helpKey = hKey;
+      const el = this.el.help;
+      if (helpHint) {
+        el.innerHTML = `<span class="pc-tag">${t('Rywal zastawia')}</span>${this._glyph(dev, isPlayStation, 'F', 'lt', t('Pomoc'))}<span>${t('(przytrzymaj) — zawołaj kolegę')}</span>`;
+      }
+      el.classList.toggle('is-on', helpHint);
     }
     const gKey = keeperHint ? `${dev}:${isPlayStation}` : '';
     if (gKey !== this._keeperKey) {

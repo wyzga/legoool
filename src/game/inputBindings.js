@@ -30,7 +30,7 @@ export const BIND_ACTIONS = Object.freeze([
   { id: 'finesse', label: t('Podkręcenie (przytrzymaj)') },
   { id: 'skill', label: t('Zwód') },
   // ZASTAWIENIE PIŁKI (shielding.js): a key of its own; on a pad it is a HOLD of the tactic button (padHold)
-  { id: 'shield', label: t('Zastaw piłkę (przytrzymaj)'), pad: false, padHold: 'tactic' },
+  { id: 'shield', label: t('Zastaw piłkę / bez piłki: zawołaj kolegę (przytrzymaj)'), pad: false, padHold: 'tactic' },
   { id: 'switch', label: t('Zmiana zawodnika') },
   { id: 'tactic', label: t('Taktyka') },
   { id: 'camera', label: t('Kamera') },

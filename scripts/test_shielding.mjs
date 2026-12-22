@@ -9,7 +9,8 @@ import { InputController } from '../src/game/controls.js';
 import { virtualPads } from '../src/game/virtualPads.js';
 import { RemoteInput, packInputFrame, HOLD_SHIELD, HOLD_SPRINT } from '../src/game/remoteInput.js';
 import { MatchEngine } from '../src/game/matchEngine.js';
-import { SHIELD_TUNING, canShield, shieldProtection, shieldPassiveMult, shieldWinMult, shieldBodyMult, provokedLunge } from '../src/game/shielding.js';
+import { PRESS_TUNING, PITCH } from '../src/game/constants.js';
+import { SHIELD_TUNING, canShield, stepShield, stepHoldUp, shieldProtection, shieldPassiveMult, shieldWinMult, shieldBodyMult, provokedLunge } from '../src/game/shielding.js';
 import { checkTackleFoul } from '../src/game/fouls.js';
 import { BodyLanguage } from '../src/scene/bodyLanguage.js';
 import { hapticsForEvent } from '../src/game/haptics.js';
@@ -260,6 +261,103 @@ function setup({ shield = true, ballFor = true, stamina = 1, defenderBehind = tr
   ok(provokedLunge(front, owner, 5, 0.01) === false, '...not from the front');
   ok(provokedLunge(behind, { ...owner, shield: false }, 5, 0.01) === false, '...not when he is not shielding');
   ok(provokedLunge(behind, owner, 5, S.PROVOKE_P + 0.01) === false, `...only PROVOKE_P (${S.PROVOKE_P}) of the checks`);
+}
+
+// ---- 3b. it wears off, and a tap does not refresh it; the ball side is open
+{
+  const mk = () => ({ id: 'c', team: 'red', shield: true, shieldT: 0, hasBall: true, stamina: 1, yaw: 0, speed: 0, kickTimer: 0, pos: { x: 0, z: 0 }, vel: { x: 0, z: 0 } });
+  const p = { ...mk(), shieldT: S.FADE_TO };
+  const eng = { players: [p] };
+  p.shield = false;
+  for (let i = 0; i < 6; i++) stepHoldUp(eng, p, 1.2, DT);
+  p.shield = true;
+  ok(shieldProtection(p) < 0.05, 'let go for a tenth of a second and held again: still worn off');
+  p.shield = false;
+  for (let i = 0; i < (60 * S.FADE_TO) / S.REST + 2; i++) stepHoldUp(eng, p, 1.2, DT);
+  p.shield = true;
+  ok(shieldProtection(p) === 1, 'a proper rest: fresh again');
+  // the same man running round a fresh and a worn-off shield
+  const lag = (t0) => {
+    const c = { ...mk(), shieldT: t0 };
+    const q = { id: 'd', team: 'blue', pos: { x: 0, z: 1.4 }, vel: { x: 0, z: 0 } };
+    c.yaw = Math.PI;
+    let worst = -1;
+    for (let i = 0; i < 90; i++) {
+      const a = i * DT * 4.2;
+      q.pos.x = Math.sin(a) * 1.4;
+      q.pos.z = Math.cos(a) * 1.4;
+      stepShield({ players: [c, q], _emitEvent() {} }, c, null, DT);
+      c.stamina = 1;
+      worst = Math.max(worst, (q.pos.x * Math.sin(c.yaw) + q.pos.z * Math.cos(c.yaw)) / 1.4);
+    }
+    return worst;
+  };
+  const fresh = lag(0);
+  const worn = lag(S.FADE_TO);
+  ok(fresh < 0 && worn > S.WIN_FRONT, `running round him: a fresh shield keeps its back to the man (${fresh.toFixed(2)}), a worn one lets him to the ball (${worn.toFixed(2)})`);
+  ok(shieldPassiveMult({ shield: true }, 0.9) === 1 && Math.abs(shieldPassiveMult({ shield: true }, -0.9) - S.PASSIVE_MULT) < 1e-9, 'no protection against a man on the ball side');
+}
+
+// ---- 3c. PODWOJENIE: the AI team-mate comes in on a rival holding it up
+{
+  // a human of blue shields `fromGoal` m from red's goal, red's human only jockeys, one red team-mate is 14 m away
+  const double = (fromGoal, { shield = true, call = false, seed = 9 } = {}) => {
+    s = seed;
+    const inR = new RemoteInput();
+    const inB = new RemoteInput();
+    const engine = new MatchEngine({ inputs: { red: inR, blue: inB }, humanTeams: ['red', 'blue'], onEvent: () => {} });
+    engine.startMatch({ halfDurationSec: 900, difficulty: 'normal' });
+    const free = { mx: 0, mz: 0, hold: 0, edge: 0 };
+    for (let i = 0; i < 520; i++) {
+      inR.applyPacket(free);
+      inB.applyPacket(free);
+      engine.update(DT);
+    }
+    const goalX = -attackDir('red') * PITCH.HALF_LENGTH;
+    const out = Math.sign(-goalX);
+    const own = engine.players.find((p) => p.id === 'blue_5');
+    const me = engine.players.find((p) => p.id === 'red_2');
+    const mate = engine.players.find((p) => p.id === 'red_3');
+    for (const p of engine.players) {
+      Object.assign(p, { stunTimer: 0, tackleTimer: 0, tackleCooldown: 0, kickWind: null, kickTimer: 0 });
+      if (p === own || p === me || p === mate || p.isGK) continue;
+      p.pos.x = goalX + out * 3; // (out of it, by our corner flag)
+      p.pos.z = p.pos.z > 0 ? 17 : -17;
+      p.scripted = true;
+    }
+    Object.assign(own.pos, { x: goalX + out * fromGoal, z: 0 });
+    Object.assign(me.pos, { x: goalX + out * (fromGoal - 2.2), z: 0 });
+    Object.assign(mate.pos, { x: goalX + out * (fromGoal - 5), z: 13 });
+    own.stamina = 1;
+    engine._giveBallTo(own);
+    engine._setControlled(own.id, 'blue');
+    engine._setControlled(me.id, 'red');
+    let nearest = 99;
+    let ballSide = false;
+    let at = -1;
+    for (let i = 0; i < 60 * 3; i++) {
+      inR.applyPacket({ ...free, hold: call ? HOLD_SHIELD : 0 });
+      inB.applyPacket({ ...free, hold: shield ? HOLD_SHIELD : 0, mx: shield ? 0 : out, mz: 0 });
+      engine.update(DT);
+      if (engine.ball.ownerId !== own.id) break;
+      const dx = mate.pos.x - own.pos.x;
+      const dz = mate.pos.z - own.pos.z;
+      const d = Math.hypot(dx, dz);
+      nearest = Math.min(nearest, d);
+      if (d < 3 && at < 0) at = i * DT;
+      // (he turns his back on the nearer of the two: the other one has the ball in front of him)
+      if (d < 2.4 && [mate, me].some((q) => (q.pos.x - own.pos.x) * Math.sin(own.yaw) + (q.pos.z - own.pos.z) * Math.cos(own.yaw) > 0)) ballSide = true;
+    }
+    return { nearest, ballSide, at };
+  };
+  const auto = double(18);
+  ok(auto.at > PRESS_TUNING.DOUBLE_AFTER_SEC && auto.ballSide, `a rival shielding 18 m from our goal: the team-mate comes in, one of the two is on the ball side (${auto.at.toFixed(1)} s)`);
+  const called = double(18, { call: true });
+  ok(called.at > 0 && called.at < auto.at, `called (ZASTAW held without the ball): sooner (${called.at.toFixed(1)} s)`);
+  const far = double(40);
+  ok(far.nearest > 4, `far from our goal he keeps his place (${far.nearest.toFixed(1)} m)`);
+  const farCalled = double(40, { call: true });
+  ok(farCalled.nearest < 3, `...unless called (${farCalled.nearest.toFixed(1)} m)`);
 }
 
 // ---- 4. A/B on the real engine: the AI presses a man standing on the ball, shielding or not

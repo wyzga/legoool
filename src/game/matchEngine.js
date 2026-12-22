@@ -87,7 +87,7 @@ import {
   FOUL_TUNING,
   slideCutFoul,
 } from './fouls.js';
-import { canShield, stepShield, shieldPassiveMult, shieldWinMult, shieldBodyMult, shoulderAdvantage } from './shielding.js';
+import { canShield, stepShield, stepHoldUp, shieldPassiveMult, shieldWinMult, shieldBodyMult, shoulderAdvantage } from './shielding.js';
 import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
 import { initCaptains, stepCaptains } from './captain.js';
 import { stepVarHold } from './varCore.js';
@@ -265,6 +265,7 @@ export class MatchEngine {
     // WYJŚCIE BRAMKARZA NA ŻĄDANIE: the W / Y hold of each human (by the man he controls: MECZ WE CZWORO has several)
     this._gkCalls = new Map();
     this._ctlStep = 0;
+    this._helpCallStep = { red: -1, blue: -1 }; // PODWOJENIE: the step each side last held the call
     this._receivePt = { x: 0, z: 0, t: 0 }; // receiver assist scratch (_receivePoint)
     this._passKind = { seq: -1, kind: null, toX: null, toZ: null, lofted: false }; // what the pass in flight is (ball.flightSeq), for the receiver assist
     // the move in progress (PASS_CHAIN_TUNING): whose it is, passes so far, the carrier's time on the ball
@@ -2680,6 +2681,8 @@ export class MatchEngine {
     // a rival outfielder on the ball: W / Y is the keeper's call when held, the switch when tapped (on release)
     const rivalOnBall = Boolean(owner && owner.team !== team && !owner.isGK);
     const tapSwitch = this._stepKeeperCall(team, owner, rivalOnBall, inp, actions, dt);
+    // PODWOJENIE: ZASTAW held while a rival has the ball calls the nearest team-mate in (ai.js CASE 4)
+    if (rivalOnBall && inp.isShieldHeld?.()) this._helpCallStep[team] = this._ctlStep;
 
     // Q / Tab always manually switches controlled outfielder
     if (actions.switchPressed || tapSwitch) {
@@ -2862,10 +2865,7 @@ export class MatchEngine {
     // ZASTAWIENIE PIŁKI CIAŁEM (F / held LT·L2 / touch ZASTAW, shielding.js): back to the man, holding it up
     const shielding = !skilling && Boolean(inp.isShieldHeld?.()) && canShield(active);
     active.shield = shielding;
-    if (!shielding) {
-      active.shieldFromId = null;
-      active.shieldT = 0;
-    }
+    if (!shielding) active.shieldFromId = null; // (shieldT rests on its own: stepHoldUp)
     if (skilling) {
       // moved by stepSkillMove
     } else if (shielding) {
@@ -3785,13 +3785,14 @@ export class MatchEngine {
                   P.PASSIVE_MAX
                 );
             // Physical shielding: carrier jogging/controlling with their back squarely between defender and ball resists passive steals
-            if (currentOwner.animState !== 'sprint' && distToCarrier > 0.1) {
+            let dotBehind = -1; // (the tackler's cos vs the carrier's facing: -1 behind him, 1 on the ball side)
+            if (distToCarrier > 0.1) {
               const cfx = Math.sin(currentOwner.yaw);
               const cfz = Math.cos(currentOwner.yaw);
-              const dotBehind = ((p.pos.x - currentOwner.pos.x) * cfx + (p.pos.z - currentOwner.pos.z) * cfz) / distToCarrier;
-              if (dotBehind < -0.25) stealP *= 0.62;
+              dotBehind = ((p.pos.x - currentOwner.pos.x) * cfx + (p.pos.z - currentOwner.pos.z) * cfz) / distToCarrier;
+              if (dotBehind < -0.25 && currentOwner.animState !== 'sprint') stealP *= 0.62;
             }
-            stealP *= shieldPassiveMult(currentOwner); // ZASTAWIENIE (shielding.js)
+            stealP *= shieldPassiveMult(currentOwner, dotBehind); // ZASTAWIENIE (shielding.js)
             if (Math.random() >= stealP) continue;
           }
 
@@ -4545,6 +4546,7 @@ export class MatchEngine {
     // Assign non-overlapping team AI roles once per frame
     const owner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
     const roles = assignTeamAIRoles(this.players, this.ball, this.seats ? humanIds(this) : this.controlledIds, this._aiRoles);
+    stepHoldUp(this, owner, PRESS_TUNING.STILL_SPEED, dt);
     this._aiRoles = roles; // sticky presser (PRESS_TUNING.PRESSER_SWAP_MARGIN)
     if (this._aiOpeningLeft > 0) {
       this._aiOpeningLeft = this.ball.lastTouchTeam === this.kickoffTeam ? this._aiOpeningLeft - dt : 0;
@@ -4578,6 +4580,7 @@ export class MatchEngine {
       actions: this._aiActions,
       // WYJŚCIE BRAMKARZA NA ŻĄDANIE: the human holding W / Y calls his keeper out (_stepKeeperCall)
       keeperCall: { red: this._keeperCallOn('red'), blue: this._keeperCallOn('blue') },
+      helpCall: { red: this._helpCallStep.red === this._ctlStep, blue: this._helpCallStep.blue === this._ctlStep },
     };
 
     // Update all AI-driven players (skipping human-controlled and scripted players)
@@ -4673,10 +4676,7 @@ export class MatchEngine {
       p.isControlled = this.isControlledId(p.id);
       p.isPassTarget = p.id === this.passTargetIds[p.team];
       // ZASTAWIENIE: only on the ball
-      if (p.shield && (!p.hasBall || !p.isControlled)) {
-        p.shield = false;
-        p.shieldT = 0;
-      }
+      if (p.shield && (!p.hasBall || !p.isControlled)) p.shield = false;
     }
     this._updateSwitchHints(dt);
   }

@@ -52,6 +52,15 @@
   color: #ffd27a;
 }
 
+/* PODWOJENIE: a rival holds the ball up in front of us, a team-mate can be called in */
+.pc-help {
+  border-left: 4px solid #5cc8ff;
+}
+
+.pc-help .pc-tag {
+  color: #9fdfff;
+}
+
 /* WYJŚCIE BRAMKARZA: the gold of the called keeper's ring (playerMesh.js) */
 .pc-keeper {
   border-left: 4px solid #ffd54a;

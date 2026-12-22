@@ -57,6 +57,7 @@ export const CONTROL_GROUPS = [
       { label: t('Złoty wolej: strzał, gdy pierścień pod spadającą piłką zrobi się złoty (efekt i dźwięk, siła strzału bez zmian)'), kb: ['D', t('Spacja')], pad: ['x'] },
       { label: t('Górna piłka: zgranie głową do partnera'), kb: ['A'], pad: ['b'] },
       { label: t('Krycie / doskok (przytrzymaj)'), kb: ['S'], pad: ['a'] },
+      { label: t('Zawołaj kolegę do odbioru (przytrzymaj): najbliższy partner doskakuje do rywala z drugiej strony. Do rywala, który zastawia piłkę na Twojej połowie, dobiega sam'), kb: ['F'], pad: ['lt'] },
       { label: t('Zmiana zawodnika'), kb: ['Q', 'Tab'], pad: ['lb'] },
       { label: t('Wyjście bramkarza, gdy rywal ma piłkę (przytrzymaj; krótko = zmiana zawodnika)'), kb: ['W'], pad: ['y'] },
     ],
@@ -249,6 +250,7 @@ function basicsTab(padActive, isPlayStation) {
       ${tip(t('Zwód'), t('{keys}: w bok przerzutka, przód ruleta, tył cofnięcie. W sprincie elastico i tęcza.', { keys: keys(['R'], ['rs']) }))}
       ${tip(t('Zmyłki'), t('Ładujesz strzał i od razu wciskasz Podanie: zamach-zmyłka. Zwód tuż przed podaniem po ziemi, gdy partner jest wolny za Tobą: puszczasz piłkę między nogami.'))}
       ${tip(t('Zastaw piłkę'), t('Przytrzymaj {keys} przy piłce: stajesz plecami do rywala i trudniej Ci ją odebrać, ale tracisz kondycję. Kto wejdzie od tyłu, często fauluje.', { keys: keys(['F'], ['lt']) }))}
+      ${tip(t('Rywal zastawia piłkę'), t('Nie wchodź mu w plecy, bo to faul. Kryj go, a kolega dobiegnie z drugiej strony. Przytrzymaj {keys} bez piłki, żeby zawołać go od razu.', { keys: keys(['F'], ['lt']) }))}
       ${tip(t('Taktyka i pauza'), t('{tactic} zmienia taktykę, {pause} zatrzymuje mecz.', { tactic: keys(['T'], ['lt']), pause: keys(['Esc'], ['start']) }))}
     </div>`;
 }

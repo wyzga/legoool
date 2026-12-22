@@ -34,7 +34,7 @@ const TOP_RESERVED = 72; // keep the HUD scorebug / top buttons tappable
 // far corner while on) and shield (ZASTAW: hold, shielding.js) only show in attack; hold STRZAŁ and tap LOB for a chip
 const LABELS = {
   attack: { shoot: t('Strzał'), pass: t('Podanie'), through: t('Przez'), lob: 'Lob', sprint: 'Sprint', skill: t('Zwód'), finesse: t('Podkręć'), shield: t('Zastaw') },
-  defend: { shoot: t('Odbiór'), pass: t('Krycie'), through: t('Zmiana'), lob: t('Wślizg'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
+  defend: { shoot: t('Odbiór'), pass: t('Krycie'), through: t('Zmiana'), lob: t('Wślizg'), sprint: 'Sprint', skill: '', finesse: '', shield: t('Pomoc') },
   // red set pieces (setPieces.js): shoot / lob cross or kick long, pass plays it short
   'sp-corner': { shoot: t('Dośrodkuj'), pass: t('Krótko'), through: t('Przez'), lob: t('Dośrodkuj'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   'sp-throw_in': { shoot: t('Daleko'), pass: t('Wrzut'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
@@ -77,7 +77,7 @@ const ACTION_BUTTONS = [
   ['sprint', 'tc-btn-md'],
   ['skill', 'tc-btn-sm'],
   ['finesse', 'tc-btn-sm'],
-  ['shield', 'tc-btn-sm'], // ZASTAW (shielding.js): held, only on the ball
+  ['shield', 'tc-btn-sm'], // ZASTAW (shielding.js): held on the ball; without it POMOC: calls a team-mate in
 ];
 
 const ICONS = {
