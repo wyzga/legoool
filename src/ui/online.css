@@ -3317,6 +3317,9 @@
   width: min(48vw, 660px);
   overflow-y: auto;
   scrollbar-width: thin;
+  /* a scrolling box also clips: room for the focus ring of the fields and buttons at its edges */
+  padding: 0 8px 6px;
+  translate: -8px 0;
 }
 
 .ol-menu .sm-focus {
@@ -3336,13 +3339,14 @@
   margin-top: 20px;
 }
 
+/* the code and both buttons at one height (.fx-btn-primary is 56 px by itself) */
 .ol-join .ol-code-input {
   width: 160px;
-  height: 46px;
+  height: 52px;
 }
 
 .ol-join .fx-btn {
-  min-height: 46px;
+  height: 52px;
 }
 
 .ol-focus .ol-queue,
@@ -3592,11 +3596,11 @@
 
   .ol-join .ol-code-input {
     width: 110px;
-    height: 34px;
+    height: 36px;
   }
 
   .ol-join .fx-btn {
-    min-height: 34px;
+    height: 36px;
   }
 
   .ol-focus .ol-queue,
