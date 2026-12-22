@@ -92,6 +92,8 @@ export default {
   'Głośność muzyki, trybun, efektów i głosów': 'Volume of music, crowd, effects and voices',
   'najwyższa grafika, F8 zapisuje zdjęcie 4K': 'highest graphics, F8 saves a 4K photo',
   'Limit klatek': 'Frame limit',
+  'Piłka odklejona od nogi': 'Free-rolling ball',
+  'Mecze offline: każdy kontakt to kopnięcie, w sprincie piłka ucieka dalej': 'Offline matches: every touch is a kick, in a sprint the ball runs further ahead',
   '60 na sekundę to cichszy i chłodniejszy komputer': '60 per second keeps the computer quieter and cooler',
   'Połączony': 'Connected',
   'Pokaż': 'Show',

@@ -34,6 +34,7 @@ import { ClosingTension } from './game/closingTension.js';
 import { MatchTracker } from './ui/matchTracker.js';
 import { isLowEnd } from './scene/perfTier.js';
 import { getFpsCap, RefreshMeter, skipRefresh } from './game/frameLimit.js';
+import { isTouchDribble } from './game/touchDribblePref.js'; // PIŁKA ODKLEJONA OD NOGI (offline, Ustawienia)
 import { SuperShot } from './game/superShot.js';
 import { Smoczyca } from './game/smoczyca.js';
 import { MayhemIntro } from './scene/mayhemIntro.js';
@@ -1197,6 +1198,7 @@ async function bootstrap() {
       setMayhem(Boolean(config.mayhem));
       setBlind(Boolean(config.blind), config);
       document.body.classList.toggle('is-amp', Boolean(config.amp));
+      engine.touchDribble = isTouchDribble(); // PIŁKA ODKLEJONA OD NOGI (Rozwałka, blind and AMP futbol never have it: matchEngine.js)
       engine.startMatch({
         redSquad: config.redSquad,
         blueSquad: config.blueSquad,
@@ -1312,6 +1314,7 @@ async function bootstrap() {
       setMayhem(Boolean(lastMatchConfig?.mayhem));
       setBlind(Boolean(lastMatchConfig?.blind), lastMatchConfig);
       document.body.classList.toggle('is-amp', Boolean(lastMatchConfig?.amp));
+      engine.touchDribble = isTouchDribble();
       if (typeof engine.rematch === 'function') {
         engine.rematch();
       } else {
@@ -1827,6 +1830,7 @@ async function bootstrap() {
       replay?.clearTapes?.();
       engine.setLocalVersus(null);
       document.body.classList.remove('local-versus');
+      engine.touchDribble = false; // (the drills are measured with the ball at his feet)
       engine.startMatch({ redSquad: squads.red, blueSquad: squads.blue, difficulty: 'normal', halfDurationSec: 900 });
       appMode = 'training';
       training.start(drill);
@@ -2211,6 +2215,7 @@ async function bootstrap() {
       resetComebackFx();
       engine.setLocalVersus(null);
       document.body.classList.remove('local-versus');
+      engine.touchDribble = false;
       engine.startMatch(opts);
       appMode = 'comeback';
       comebackHud?.setPadInfo(engine?.getGamepadInfo?.());

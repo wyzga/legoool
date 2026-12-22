@@ -300,6 +300,7 @@ export class BallContactDirector {
     this._ftRec = { kind: null, def: null, t: 0, tc: 0.1, sx: 0, sy: 0, sz: 0, mirror: false, ownerId: null };
     // rendered ball offset (world) = target + residual
     this._amp = 0;
+    this._lead = 0;
     this._tx = 0;
     this._ty = 0;
     this._tz = 0;
@@ -344,6 +345,7 @@ export class BallContactDirector {
     this._prevOwnerId = null;
     this._hasPrev = false;
     this._amp = 0;
+    this._lead = 0;
     this._pairIn.fill(0);
     this._tx = this._ty = this._tz = 0;
     this._rx = this._ry = this._rz = 0;
@@ -763,7 +765,9 @@ export class BallContactDirector {
     );
     if (carried) {
       const speed = owner.speed || Math.hypot(owner.vel?.x || 0, owner.vel?.z || 0);
-      const touchOn = v.dribbleTouchK > 0 && !ft;
+      // PIŁKA ODKLEJONA (game/dribbleTouch.js): the ball already runs ahead and comes back by itself, drawn as it is
+      const rolls = ball.touchSeq != null && !owner.isGK && speed >= 2;
+      const touchOn = v.dribbleTouchK > 0 && !ft && !rolls;
       const ampT = touchOn
         ? (T.DRIBBLE_AMP_JOG + (T.DRIBBLE_AMP_SPRINT - T.DRIBBLE_AMP_JOG) * smoothstep(T.DRIBBLE_SPEED_JOG, T.DRIBBLE_SPEED_SPRINT, speed)) *
           smoothstep(T.DRIBBLE_SPEED_MIN, T.DRIBBLE_SPEED_JOG, speed) *
@@ -788,7 +792,9 @@ export class BallContactDirector {
       ty = hop;
       // running a curve, the drawn body faces the run ahead of the engine yaw that places the physics ball
       // (playerMesh.js YAW_TRACK_*): the drawn ball comes round with it and stays in front of his boots
-      const lead = Math.max(-0.6, Math.min(0.6, v.yawLead || 0));
+      const leadT = rolls ? 0 : Math.max(-0.6, Math.min(0.6, v.yawLead || 0));
+      this._lead = ball.touchSeq != null ? this._lead + (leadT - this._lead) * (1 - Math.exp(-T.DRIBBLE_AMP_RATE * step)) : leadT;
+      const lead = Math.abs(this._lead) > 1e-3 ? this._lead : 0;
       if (lead) {
         const rx = ball.pos.x - v.root.position.x;
         const rz = ball.pos.z - v.root.position.z;

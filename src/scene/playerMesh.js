@@ -18,6 +18,7 @@ import { SLIDE_LOOKS, SLIP_LOOKS, pickLook, saveLook, kickLook, kickRoll } from 
 import { MAYHEM } from '../game/mayhem.js';
 import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContact.js';
 import { currentEra } from '../game/retroEra.js';
+import { touchPulse } from '../game/dribbleTouch.js'; // PIŁKA ODKLEJONA OD NOGI
 
 const TARGET_MINIFIG_HEIGHT = 2.35;
 const GIANT_SCALE = MAYHEM.GIANT_SCALE; // ROZWAŁKA: OLBRZYM
@@ -603,6 +604,7 @@ export const ANIM_TUNING = {
   ACCEL_LEAN_K: 0.008, // pitch = acceleration along his facing (u/s^2) * K: into the sprint, back on the brakes
   BRAKE_DECEL: 22, // u/s^2 deceleration that triggers the plant-and-stop pose
   DRIBBLE_TOUCH: 0.32, // extra forward poke of the strong foot once per stride while carrying
+  DRIBBLE_TOUCH_REAL: 0.42, // PIŁKA ODKLEJONA: ...of the boot that really kicks it
   // Facing: critically damped spring toward the engine yaw, with a turn-rate cap
   YAW_OMEGA: 15, // spring stiffness (1/s): ~0.13 s settle, no overshoot
   YAW_MAX_RATE: 9, // rad/s
@@ -2391,6 +2393,8 @@ export class LegoPlayerVisual {
     this._grapple = { wT: 0, dx: 0, dz: 1, mode: 0, phase: 0, w: 0, f: 1, l: 0, side: 1 };
     this.dribbleTouchK = 0; // > 0 while the gait runs the dribble touch this frame...
     this.dribbleTouchU = 0; // ...and the stride phase since the last strong-foot touch (0..1)
+    this._ballNow = null; // the match ball this frame (PIŁKA ODKLEJONA: the boot goes to meet it)
+    this._touchLeg = null; // ...with this boot
     this._seed = hashStr(id ?? `${team}_${slot}`);
     this.leftFooted = hashStr(`${id}:foot`) < ANIM_TUNING.LEFT_FOOTED_ODDS;
     // Individual running style (seeded): nobody runs like a clone of his team-mates
@@ -2911,6 +2915,7 @@ export class LegoPlayerVisual {
     this._clock += step;
     const clk = this._clock;
     this.dribbleTouchK = 0; // set again by _gait while it runs the dribble touch
+    this._ballNow = match?.ball || null;
     this.plantFx = null;
     this.footfall = null;
 
@@ -4668,7 +4673,25 @@ export class LegoPlayerVisual {
       // no poke while shielding it or in the middle of a first touch
       const poke = this._ft ? 0 : 1 - this._contact.shield;
       this.dribbleTouchK = poke;
-      if (phi > duty) {
+      const real = this._ballNow && this._ballNow.touchSeq != null ? touchPulse(this._ballNow, state) : null;
+      if (real != null) {
+        // PIŁKA ODKLEJONA (game/dribbleTouch.js): the ball really rolls; the boot goes out when it is there to be
+        // kicked, the one that is swinging through at that moment
+        if (real <= 0.001) this._touchLeg = null;
+        else {
+          if (!this._touchLeg) {
+            let l = ph + 0.06 * f;
+            l -= Math.floor(l);
+            const away = Math.abs(l - (duty + 0.8 * (1 - duty))); // the left boot's phase from its swing-through
+            this._touchLeg = Math.min(away, 1 - away) < 0.25 ? 'L' : 'R';
+          }
+          const w = real * smoothstep(1.5, 4, v) * poke;
+          const q = this._touchLeg;
+          G['leg' + q] -= T.DRIBBLE_TOUCH_REAL * w;
+          G['knee' + q] *= 1 - 0.6 * w;
+          G['foot' + q] += 0.16 * w;
+        }
+      } else if (phi > duty) {
         const sN = (phi - duty) / (1 - duty);
         const pulse = smoothstep(0.55, 0.82, sN) * (1 - smoothstep(0.88, 1, sN)) * smoothstep(1.5, 5, v) * poke;
         G['leg' + s] -= T.DRIBBLE_TOUCH * pulse;

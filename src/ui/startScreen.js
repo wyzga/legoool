@@ -30,6 +30,7 @@ import { iosFullscreenHelp } from '../game/mobileFullscreen.js';
 import { t, LANG, setLang } from '../i18n.js';
 import { cardProgress } from '../cards/cardProgress.js';
 import { isFpsLimited, toggleFpsLimit } from '../game/frameLimit.js';
+import { isTouchDribble, toggleTouchDribble } from '../game/touchDribblePref.js'; // PIŁKA ODKLEJONA OD NOGI
 
 /**
  * PEŁNY EKRAN on an iPhone (mobileFullscreen.js iosFullscreenHelp): iOS gives a web page no full screen, the
@@ -557,6 +558,13 @@ export class StartScreen {
     }
     rows.push(
       {
+        action: 'touch-dribble',
+        name: t('Piłka odklejona od nogi'),
+        desc: t('Mecze offline: każdy kontakt to kopnięcie, w sprincie piłka ucieka dalej'),
+        value: isTouchDribble() ? t('Włączone') : t('Wyłączone'),
+        on: isTouchDribble(),
+      },
+      {
         action: 'fps',
         name: t('Limit klatek'),
         desc: t('60 na sekundę to cichszy i chłodniejszy komputer'),
@@ -1074,6 +1082,11 @@ export class StartScreen {
     }
     if (action === 'ultra2' && this.ultra2) {
       this.ultra2.toggle();
+      this._syncSettings();
+      return;
+    }
+    if (action === 'touch-dribble') {
+      toggleTouchDribble();
       this._syncSettings();
       return;
     }

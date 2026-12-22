@@ -88,6 +88,7 @@ import {
   FOUL_TUNING,
   slideCutFoul,
 } from './fouls.js';
+import { TOUCH, touchWinMult, touchPassiveMult, canNick } from './dribbleTouch.js'; // PIŁKA ODKLEJONA OD NOGI
 import { canShield, stepShield, stepHoldUp, shieldPassiveMult, shieldWinMult, shieldBodyMult, shoulderAdvantage } from './shielding.js';
 import { holdForSubs, releaseSubs, resetSubs, applyLineup, awaitingSubs } from './halftimeSubs.js';
 import { initCaptains, stepCaptains } from './captain.js';
@@ -235,6 +236,7 @@ export class MatchEngine {
     this.windDown = null; // half / full-time whistle: play over, motion winds down (whistleWindDown.js)
     this.slipsEnabled = false; // POŚLIZG on a wet / snowy pitch (slips.js): offline only, main.js turns it on
     this._slipGap = 0;
+    this.touchDribble = false; // PIŁKA ODKLEJONA OD NOGI (dribbleTouch.js): offline only, main.js turns it on
 
     this.difficultyKey = 'normal';
     this.difficulty = DIFFICULTY.normal;
@@ -3761,7 +3763,7 @@ export class MatchEngine {
                     shield,
                   P.WIN_MIN,
                   P.WIN_MAX
-                ) * shieldWinMult(currentOwner, front); // ZASTAWIENIE: from behind / the side (shielding.js)
+                ) * shieldWinMult(currentOwner, front) * touchWinMult(ball, currentOwner); // ZASTAWIENIE: from behind / the side (shielding.js)
               if (Math.random() >= winP) {
                 // The carrier rides it: the tackler stumbles (AI: backs off for a while), the carrier gets a breath
                 p.tackleTimer = 0;
@@ -3816,6 +3818,8 @@ export class MatchEngine {
               if (dotBehind < -0.25 && currentOwner.animState !== 'sprint') stealP *= 0.62;
             }
             stealP *= shieldPassiveMult(currentOwner, dotBehind); // ZASTAWIENIE (shielding.js)
+            // PIŁKA ODKLEJONA: close at his boot it is safer than it was, out ahead it is there to be taken
+            stealP = canNick(ball, currentOwner, p) ? TOUCH.NICK_P : stealP * touchPassiveMult(ball, currentOwner);
             if (Math.random() >= stealP) continue;
           }
 
@@ -4646,6 +4650,7 @@ export class MatchEngine {
     const currentOwner = this.ball.ownerId ? this.players.find((p) => p.id === this.ball.ownerId) : null;
     // (ROZWAŁKA: the glass cage and the walls in the goals bounce the ball, mayhem.js mayhemCage)
     // (and KSIĘŻYCOWA KLATKA floats it: mayhemGravityScale, 1 in any other match)
+    this.ball.touchDribble = this.touchDribble && !this.mayhem && !this.blind && !this.amp;
     const phys = stepBallPhysics(this.ball, dt, {
       checkRules: true,
       owner: currentOwner,
@@ -4653,6 +4658,16 @@ export class MatchEngine {
       gravityScale: this.mayhem ? mayhemGravityScale(this) : 1,
       divots: this.divots, // KĘPKI MURAWY (divots.js)
     });
+
+    if (phys.dribble === 'lost' && currentOwner) {
+      // PIŁKA ODKLEJONA: it ran too far from him: a loose ball
+      currentOwner.hasBall = false;
+      this.ball.ownerId = null;
+      this.ball.passTargetId = null;
+      this.ball.pickupIgnoreId = currentOwner.id;
+      this.ball.pickupCooldown = TOUCH.LOOSE_COOLDOWN;
+      this._emitEvent({ type: 'heavy_touch', team: currentOwner.team, playerId: currentOwner.id, pos: { ...this.ball.pos } });
+    }
 
     for (const evt of phys.events) {
       if (evt.type === 'post') this._hitStop(FEEL_TUNING.HIT_STOP_POST);
@@ -4767,6 +4782,7 @@ export class MatchEngine {
         curve: this.ball.curve || 0,
         topSpin: this.ball.topSpin || 0,
         shotInFlight: Boolean(this.ball.shotInFlight),
+        touchSeq: this.ball.touchDribble ? this.ball.touchSeq || 0 : null, // PIŁKA ODKLEJONA: counts the touches (the drawn boot meets each one)
       },
       // + players sent off (fouls.js): walking off (sentOff), then gone (hidden: the scene hides them)
       players: [...this.players, ...this.sentOff].map((p) => ({

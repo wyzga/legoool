@@ -11,6 +11,7 @@ import { WEATHER_RULES as WX } from './weatherRules.js'; // wet / snowy pitch mu
 import { diveHipY } from './gkSaves.js';
 import { divotRicochet } from './divots.js'; // KĘPKI MURAWY: a tuft torn up by a slide turns a low ball
 import { WINTER_SURFACE, WINTER_TUNING, winterGrip, FROST_SURFACE, FROST_TUNING, frostBounce } from './winterPitch.js'; // ZIMOWA MURAWA: ice patches; MROŹNA MURAWA: frozen hard
+import { TOUCH, touchesOn, stepDribbleTouch } from './dribbleTouch.js'; // PIŁKA ODKLEJONA OD NOGI (offline, behind a switch)
 const GRIP = { friction: 1, coulomb: 1, skid: null };
 
 export const GRAVITY = -24.0;
@@ -220,7 +221,16 @@ export function updateDribbleMagnetism(ball, owner, dt) {
   const tz = owner.pos.z + fz * offset;
 
   // High responsiveness so quick turns & sprints feel snappy and connected
-  const alpha = 1 - Math.exp(-24 * dt);
+  // (PIŁKA ODKLEJONA: out ahead of him when a wind-up or a move starts, it comes back to his boot, no jump)
+  const far = ball.touchDribble && !owner.isGK && Math.hypot(tx - ball.pos.x, tz - ball.pos.z) > 0.25;
+  const alpha = 1 - Math.exp(-(far ? TOUCH.SETTLE : 24) * dt);
+  if (ball.touchDribble) {
+    if (far) {
+      ball.pos.x += owner.vel.x * dt;
+      ball.pos.z += owner.vel.z * dt;
+    }
+    ball.touchGather = true;
+  }
   ball.pos.x += (tx - ball.pos.x) * alpha;
   ball.pos.z += (tz - ball.pos.z) * alpha;
   ball.pos.y += ((hold ? Math.max(BALL_RADIUS, hold.y) : BALL_RADIUS) - ball.pos.y) * Math.min(1, 22 * dt);
@@ -472,9 +482,16 @@ export function stepBallPhysics(ball, dt, { checkRules = true, owner = null, cag
     ball.curve = 0;
     ball.topSpin = 0;
     ball.landCheck = 0;
-    updateDribbleMagnetism(ball, owner, dt);
+    if (touchesOn(ball, owner)) {
+      const r = stepDribbleTouch(ball, owner, dt, {
+        friction: GROUND_FRICTION * WX.friction, coulomb: GROUND_COULOMB * WX.coulomb,
+        halfLen: PITCH.HALF_LENGTH, halfWid: PITCH.HALF_WIDTH, radius: BALL_RADIUS,
+      });
+      if (r) result.dribble = r; // 'touch' | 'lost' (matchEngine.js)
+    } else updateDribbleMagnetism(ball, owner, dt);
     if (cage) cage(ball, ball.pos.x, ball.pos.y, ball.pos.z, dt, result.events);
   } else {
+    ball.touchOwner = null;
     // Sub-step free ball so screaming shots cannot tunnel through goalposts or nets
     const speed = Math.hypot(ball.vel.x, ball.vel.y, ball.vel.z);
     const steps = speed > 34 ? 3 : speed > 18 ? 2 : 1;
