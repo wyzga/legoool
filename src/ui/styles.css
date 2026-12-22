@@ -4994,12 +4994,7 @@ body.is-touch .draft-sound-key {
   }
 }
 
-/* AMP FUTBOL: no super shot, super save or super tackle (main.js body.is-amp), so no meters either */
-body.is-amp .ss-stars,
-body.is-amp .st-shields,
-body.is-amp .kg-stars,
-body.is-amp .rs-meter,
-/* (no draft behind the example match: no "Nowe składy" at full time or in the pause menu) */
+/* AMP FUTBOL: no draft behind the example match, so no "Nowe składy" at full time or in the pause menu */
 body.is-amp [data-action='to-draft'] {
   display: none !important;
 }

@@ -1234,9 +1234,11 @@ export class GoalCelebrations {
     engine.setGoalPhaseRemaining?.(TIMING.CHOICE_WINDOW + longest / TIMING.PACE + TIMING.TAIL + 0.1);
 
     // pose hooks + camera
-    this.scorer.visual.poseOverride = (v, dt) => this._applyActor(this.scorer, dt);
-    for (const m of this.mates) m.visual.poseOverride = (v, dt) => (m.engaged ? this._applyActor(m, dt) : this._hideDecor(v));
-    for (const v of this.others) v.poseOverride = (vv) => this._hideDecor(vv);
+    // (`celebrates`: whether he is in the celebration; scene/ampVisual.js has its own for those who are)
+    const hook = (fn, celebrates) => Object.assign(fn, { celebrates });
+    this.scorer.visual.poseOverride = hook((v, dt) => this._applyActor(this.scorer, dt), () => true);
+    for (const m of this.mates) m.visual.poseOverride = hook((v, dt) => (m.engaged ? this._applyActor(m, dt) : this._hideDecor(v)), () => Boolean(m.engaged));
+    for (const v of this.others) v.poseOverride = hook((vv) => this._hideDecor(vv), () => false);
     this._camYaw = this._initialCamYaw();
     this._camDist = 8.5;
     world.cameraController?.setShotProvider?.((ms, dt) => this._cameraShot(ms, dt));

@@ -708,11 +708,11 @@ async function bootstrap() {
       if (ampOn && eventObj?.type === 'amp_crutch') {
         matchHud?.showToast(eventObj.penalty ? t('Zagranie kulą w polu karnym: rzut karny') : t('Zagranie kulą: rzut wolny'), 2600);
       }
-      if (!versus && !mayhemOn && !ampOn) {
+      if (!versus && !mayhemOn) superTackle?.handleEvent(eventObj); // SUPER ODBIÓR: cyan shields for attacking play (skills, shots)
+      if (!versus && !mayhemOn) {
         superShot?.handleEvent(eventObj); // SUPER stars for ball wins
         hyperShot?.handleEvent(eventObj); // HIPER: new ball flights, woodwork during its cinematic
         rivalShot?.handleEvent(eventObj); // blue SUPER stars (ball wins), keeper stars (our saves)
-        superTackle?.handleEvent(eventObj); // SUPER ODBIÓR: cyan shields for attacking play (skills, shots)
       }
       // (AMP FUTBOL: no close-ups with popped-off LEGO limbs, no scuffles, no flying bricks)
       if (!ampOn) rainbowCam?.handleEvent(eventObj); // a tęcza that wrong-foots the defender -> film camera slow motion
@@ -723,7 +723,7 @@ async function bootstrap() {
       if (!varTook && !versus && !mayhemOn && !ampOn) scuffle?.handleEvent(eventObj); // a hard foul: the scuffle once the close-up is over
       matchStats?.handleEvent(eventObj); // per-player stats for the full-time summary
       matchTracker?.handleEvent(eventObj); // shot map, pass runs, the player of the match's title
-      if (!ampOn) world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
+      if (!ampOn || eventObj?.superTackle) world?.handleBrickFxEvent?.(eventObj); // flying LEGO bricks: slides, tackles, interceptions
       if (eventObj?.type === 'divot_hit') matchHud?.showToast(t('Rykoszet!'), 900); // KĘPKI MURAWY (game/divots.js)
       hapticsForEvent(eventObj, 'red'); // the phone buzzes (the pad rumbles in the switch below)
       if (type === 'pad_lost') {
@@ -3992,12 +3992,13 @@ async function bootstrap() {
         // MECZ WE DWÓCH: super / hiper / the rival's shots, SUPER ODBIÓR, SMOCZYCA, the duels and the
         // scuffle are built for one player against the computer: off (the engine skips its hooks too)
         // (ROZWAŁKA: the same, its own powers run in the engine without films)
-        const solo = !engine.localVersus && !engine.mayhem && !engine.amp; // (AMP FUTBOL: the plain game)
-        const ssScale = superShot && solo ? superShot.preUpdate(dt) : 1;
-        const hsScale = hyperShot && solo ? hyperShot.preUpdate(dt) : 1;
-        const rsScale = rivalShot && solo ? rivalShot.preUpdate(dt) : 1;
+        const supers = !engine.localVersus && !engine.mayhem; // the super strikes and SUPER ODBIÓR
+        const solo = supers && !engine.amp; // (AMP FUTBOL: those, but no duels, SMOCZYCA or scuffles)
+        const ssScale = superShot && supers ? superShot.preUpdate(dt) : 1;
+        const hsScale = hyperShot && supers ? hyperShot.preUpdate(dt) : 1;
+        const rsScale = rivalShot && supers ? rivalShot.preUpdate(dt) : 1;
         const fcScale = foulCam ? foulCam.preUpdate(fxDt) : 1;
-        const stScale = (superTackle && solo ? superTackle.preUpdate(dt) : 1) * (rainbowCam ? rainbowCam.preUpdate(dt) : 1) * fcScale;
+        const stScale = (superTackle && supers ? superTackle.preUpdate(dt) : 1) * (rainbowCam ? rainbowCam.preUpdate(dt) : 1) * fcScale;
         const duScale = duels && solo ? duels.preUpdate(fxDt) : 1; // SAM NA SAM / RATUNEK NA LINII slow motion
         // SMOCZYCA: the engine stands still (0) while its window is open and its film places everybody
         const smScale = smoczyca && solo ? smoczyca.preUpdate(dt) : 1;
@@ -4032,13 +4033,13 @@ async function bootstrap() {
           blindAudio?.update(state, fxDt, { controlledId, paused, cinematic: plain, show: Boolean(blindIntro?.active), talking: Boolean(blindComm?.speaking) });
           blindView?.update(state, fxDt, { controlledId, myTeam: 'red', plain, paused });
         }
-        if (solo) {
+        if (supers) {
           superShot?.update(state, fxDt);
           hyperShot?.update(state, fxDt);
           rivalShot?.update(state, fxDt);
-          // (SMOCZYCA's film: its scripted passes earn no shields / KRAKOSKA PIŁKA)
-          if (!smoczyca?.active) superTackle?.update(state, fxDt);
         }
+        // (SMOCZYCA's film: its scripted passes earn no shields / KRAKOSKA PIŁKA)
+        if (supers && !smoczyca?.active) superTackle?.update(state, fxDt);
         rainbowCam?.update(state, fxDt);
         if (solo) {
           duels?.update(state, fxDt, simDt);

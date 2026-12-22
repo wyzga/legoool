@@ -4,6 +4,10 @@
 //
 // Frames are composed as ampAnims writes them (the missing limb on the figure's right; ampFutbol mirrors
 // them for the other side), so "arm" below is the left one.
+//
+// The super strikes (superShot.js, hyperShot.js) pose two legs and two arms through `poseOverride`, the
+// same as for any player: here their pose is then fitted to him (_fitCine). The one leg takes the kick
+// and the crutches hold him up, push off and fly with the body.
 import { createAmpFigure } from './ampFutbol.js';
 import { AMP_CLIPS } from './ampAnims.js';
 import { getAmpKitTextures, AMP_COLORS } from '../fortress/kitTextures.js';
@@ -40,6 +44,15 @@ const STAND = { p: { lean: 0.07, nod: -0.05, legZL: -0.08, legR: 0.08 }, g: 1, h
 const FALLEN = { p: { legL: -0.55, kneeL: 0.6, lean: -0.1, nod: 0.3, legR: -0.2 }, g: 0, h: 0.34, pitch: -1.38, tips: tips(1.05, 0.02, -0.25) };
 // a goal: up on the one leg, a crutch to the sky
 const JOY = { p: { lean: -0.12, nod: -0.3, legZL: -0.05, legR: 0.15 }, g: 1, h: 0.66, tips: { L: [0.66, 0, 0.3], R: [-0.95, 1.75, 0.15] } };
+
+// a standing steal: held up on the crutches, the one leg hooks the ball away (no slide)
+const POKE = { p: { legL: -1.15, kneeL: 0.12, lean: 0.22, nod: 0.08, legR: 0.18 }, g: 0, h: 0.66, tips: tips(0.72, 0, 0.42) };
+
+// a super strike: the crutches hold him up beside the swinging leg, then travel with the body in the air
+const CINE_PLANT = tips(0.68, 0, 0.36);
+const CINE_FLY = tips(1.08, 0.6, -0.12);
+
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // ---- a keeper (two legs, one arm) ----
 const READY = {
@@ -91,11 +104,17 @@ function ampClass(Base) {
       this.amp = amp;
       this.stumpRight = (args.playerData.stumpSide || (args.isGK ? 'L' : 'R')) === 'R';
       this.gui = Boolean(args.gui);
+      // (hyperShot.js puts its kick on this leg; an outfield player has no other one)
+      this.onlyLeg = args.isGK ? null : this.stumpRight ? 'L' : 'R';
+      if (this.onlyLeg) this.leftFooted = this.onlyLeg === 'L';
+      this._cinePhase = 0;
       this._t = Math.random() * 6;
       this._phase = Math.random();
       this._run = 0;
       this._kickWas = 0;
       this._stunWas = 0;
+      this._tackleWas = 0;
+      this._poke = null; // the steal's swing: { t }
       this._shot = null;
       this._fall = null;
       this._dive = null; // { clip, t, frame }
@@ -105,15 +124,59 @@ function ampClass(Base) {
     }
 
     sync(state, dt, opts) {
-      // (the goal celebrations pose two legs and two arms: ours is a crutch in the air instead)
       const override = this.poseOverride;
-      this._joy = typeof override === 'function' && !this.gui;
-      this.poseOverride = null;
+      // a goal celebration (celebrations.js marks its hooks) poses two arms: ours is a crutch in the air
+      const celebrates = override?.celebrates;
+      this._joy = !this.gui && Boolean(celebrates?.());
+      let used = override;
+      if (this.gui || celebrates) used = null;
+      else if (override && !this.isGK) {
+        used = (v, step) => {
+          override(v, step);
+          this._fitCine(step);
+        };
+      }
+      this.poseOverride = used;
       try {
         super.sync(state, dt, opts);
       } finally {
-        this.poseOverride = override;
+        if (this.poseOverride === used) this.poseOverride = override;
       }
+    }
+
+    /** A two-legged, two-armed pose just written on the nodes and the pivot -> the one leg and the crutches. */
+    _fitCine(step) {
+      const n = this.nodes;
+      const own = (this.stumpRight ? n.legL : n.legR).rotation.x;
+      const lost = (this.stumpRight ? n.legR : n.legL).rotation.x;
+      // the kick is the leg the pose swings further (continuous: no jump when they cross)
+      const kick = lerp(own, lost, smooth((Math.abs(lost) - Math.abs(own)) / 0.8));
+      const pivot = this.bodyPivot;
+      const tilt = Math.hypot(wrapAngle(pivot.rotation.x), wrapAngle(pivot.rotation.z));
+      const high = pivot.position.y + this.root.position.y;
+      const air = smooth((high + tilt * 0.45 - 0.1) / 0.45);
+      // the push off: the tips stay down on the grass while the body leaves it, then come along
+      const down = -clamp(high, 0, 0.24);
+      const at = {};
+      for (const s of ['L', 'R']) at[s] = CINE_PLANT[s].map((v, i) => lerp(i === 1 ? down : v, CINE_FLY[s][i], air));
+      let f = {
+        p: { legL: kick, kneeL: clamp(kick, 0, 1.6) * 0.55, legR: 0.1 + lost * 0.25, lean: 0.07 * (1 - air), nod: 0 },
+        g: 0,
+        h: this.amp.figure.dims.hipY,
+        tips: at,
+      };
+      // two legs striding against each other are a run-up: ours runs on the crutches
+      const a = Math.abs(own);
+      const b = Math.abs(lost);
+      if (own * lost < 0) {
+        const run = smooth((Math.min(a, b) / Math.max(a, b) - 0.6) / 0.3) * smooth((Math.max(a, b) - 0.1) / 0.25) * (1 - air);
+        if (run > 0) {
+          this._cinePhase += step * 1.7;
+          f = mix(f, AMP_CLIPS.run.sample(this._cinePhase * AMP_CLIPS.run.duration), run);
+        }
+      }
+      this.root.updateMatrixWorld(true);
+      this.amp.frame(f);
     }
 
     triggerFoulFall(dur = 1.25) {
@@ -135,13 +198,14 @@ function ampClass(Base) {
       const vf = (state.vel?.x || 0) * fx + (state.vel?.z || 0) * fz;
       const vs = (state.vel?.x || 0) * fz - (state.vel?.z || 0) * fx;
       this._run += (smooth((speed - 0.25) / 1.3) - this._run) * (1 - Math.exp(-12 * step));
-      const cadence = clamp(0.75 + speed * 0.26, 0.9, 2.15);
+      const cadence = clamp(0.75 + speed * 0.26, 0.9, 2.6);
       this._phase += step * cadence * (vf < -0.6 ? -1 : 1) * (speed > 0.25 ? 1 : 0);
       this._joyK = clamp(this._joyK + (this._joy ? step : -step) * 4, 0, 1);
 
       const kickT = state.kickTimer || 0;
       const stunT = state.stunTimer || 0;
-      if (stunT > this._stunWas + 0.04 && !this._fall && !this.isGK) this.triggerFoulFall(Math.max(0.9, Math.min(1.4, stunT + 0.4)));
+      // (state.noFall: robbed cleanly by SUPER ODBIÓR, he stays on his crutches)
+      if (stunT > this._stunWas + 0.04 && !this._fall && !this.isGK && !state.noFall) this.triggerFoulFall(Math.max(0.9, Math.min(1.4, stunT + 0.4)));
       this._stunWas = stunT;
 
       let f = this.isGK ? this._keeperFrame(state, step, speed, vs, match) : this._fieldFrame(state, step, speed);
@@ -182,6 +246,15 @@ function ampClass(Base) {
         }
       }
 
+      const tackleT = state.tackleTimer || 0;
+      if (!this.isGK && tackleT > this._tackleWas + 0.04 && !this._fall) this._poke = { t: 0 };
+      this._tackleWas = tackleT;
+      if (this._poke) {
+        const t = (this._poke.t += step);
+        if (t >= 0.46) this._poke = null;
+        else f = mix(f, POKE, smooth(t / 0.07) * (1 - smooth((t - 0.26) / 0.2)));
+      }
+
       if (this._fall) {
         const s = this._fall;
         if (!s.hold) s.t += step;
@@ -192,6 +265,9 @@ function ampClass(Base) {
       }
       if (this._joyK > 0) f = mix(f, this.isGK ? GK_JOY : JOY, smooth(this._joyK));
 
+      // (a super strike tips the pivot: the frames below are upright)
+      this.bodyPivot.rotation.set(0, 0, 0);
+      this.bodyPivot.position.set(0, 0, 0);
       this.root.updateMatrixWorld(true);
       this.amp.frame(f);
       this._updateFace(state, step, { match, speed, gkPose: state.gkPose || null, diving: Boolean(this._dive) });

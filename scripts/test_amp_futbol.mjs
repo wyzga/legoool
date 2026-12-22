@@ -55,21 +55,23 @@ const toPlay = (engine) => {
   ok(normal.players.length === 12 && !normal.amp && normal.players.every((p) => !p.paceMult), 'a normal match: six a side, full pace');
 }
 
-// ---- top speeds
+// ---- running speed
 {
-  const topSpeed = (amp) => {
+  // the speed of the fastest hundredth of all running (a single record is mostly luck: a shove, a boost)
+  const fast = (amp) => {
     const engine = freshEngine([], amp);
-    let top = 0;
-    for (let i = 0; i < 60 * 60; i++) {
+    const speeds = [];
+    for (let i = 0; i < 3 * 60 * 60; i++) {
       engine.update(dt);
       if (engine.phase !== 'playing') continue;
-      for (const p of engine.players) if (!p.isGK && p.tackleTimer <= 0 && !p.aerial) top = Math.max(top, p.speed);
+      for (const p of engine.players) if (!p.isGK && p.tackleTimer <= 0 && p.stunTimer <= 0 && !p.aerial) speeds.push(p.speed);
     }
-    return top;
+    speeds.sort((a, b) => a - b);
+    return speeds[Math.floor(speeds.length * 0.99)];
   };
-  const a = topSpeed(true);
-  const n = topSpeed(false);
-  ok(a < n * 0.82, `outfield runs slower (top ${a.toFixed(1)} against ${n.toFixed(1)})`);
+  const a = fast(true);
+  const n = fast(false);
+  ok(a < n * 0.93 && a > n * 0.72, `outfield runs a little slower (${a.toFixed(1)} against ${n.toFixed(1)})`);
 }
 
 // ---- no slides

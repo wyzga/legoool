@@ -4785,6 +4785,7 @@ export class MatchEngine {
         speed: p.speed,
         animState: p.animState,
         jockey: Boolean(p.jockey),
+        noFall: Boolean(p.noFall), // AMP FUTBOL: robbed cleanly (superTackle.js), no tumble
         shield: Boolean(p.shield), // ZASTAWIENIE PIŁKI CIAŁEM (shielding.js): back to the man, holding it up
         skillMove: skillMoveSnapshot(p), // { kind, t, dur, side } while a zwód runs (playerMesh.js poses)
         aerial: aerialSnapshot(p), // { kind, t, contactT, side } header / diving header (aerials.js)

@@ -1636,7 +1636,8 @@ export class HyperShot {
     const n = v.nodes || {};
     if (k.kind === 'header_jump' || k.kind === 'header_dive') return n.head || null;
     const sideKick = k.kind === 'scissors' || k.kind === 'kungfu';
-    const left = sideKick ? k.gs > 0 : Boolean(v.leftFooted);
+    // (AMP FUTBOL: `onlyLeg`, there is no other one to kick with)
+    const left = v.onlyLeg ? v.onlyLeg === 'L' : sideKick ? k.gs > 0 : Boolean(v.leftFooted);
     return (left ? n.legL : n.legR) || n.legR || n.legL || null;
   }
 
@@ -1653,6 +1654,8 @@ export class HyperShot {
     for (const k of ['legL', 'legR', 'armL', 'armR']) if (n[k]) n[k].rotation.set(0, 0, 0);
     if (n.head) n.head.rotation.y = 0;
     if (n.torso) n.torso.rotation.y = 0;
+    // (AMP FUTBOL: its run leaves the one knee bent, the boot is measured straight)
+    if (v.onlyLeg) for (const k of ['kneeL', 'kneeR', 'ankleL', 'ankleR']) if (n[k]) n[k].rotation.set(0, 0, 0);
     v.root.updateWorldMatrix(true, true);
     const rootInv = v.root.matrixWorld.clone().invert();
     const box = this._box;
@@ -1701,7 +1704,8 @@ export class HyperShot {
     const sign = v.limbSwingSign || 1;
     const n = v.nodes || {};
     const sideKick = k.kind === 'scissors' || k.kind === 'kungfu';
-    const swap = sideKick ? k.gs > 0 : Boolean(v.leftFooted) && k.kind !== 'header_jump' && k.kind !== 'header_dive';
+    const header = k.kind === 'header_jump' || k.kind === 'header_dive';
+    const swap = v.onlyLeg ? v.onlyLeg === 'L' && !header : sideKick ? k.gs > 0 : Boolean(v.leftFooted) && !header;
     const legKick = p.legR;
     const legOther = p.legL;
     const legL = swap ? legKick : legOther;

@@ -99,7 +99,7 @@ export class PlayCuesHud {
       const ctrl = ctrlId != null ? state.players?.find((p) => p.id === ctrlId) : null;
       const onBall = ctrl && (ctrl.hasBall || state.ball?.passTargetId === ctrl.id);
       klepka = Boolean(onBall && state.players.some((p) => p.team === team && p.oneTwoFor === ctrlId && !p.hasBall));
-      risk = slideRiskFromBehind(state, team);
+      risk = state.amp ? null : slideRiskFromBehind(state, team); // (AMP FUTBOL: no slides)
       if (ctrl?.shield) this._shieldLearned = true;
       // (the simple touch layout has no ZASTAW button: no hint for a button that is not there)
       else if (!this._shieldLearned && ctrl?.hasBall && !ctrl.isGK && !(device === 'touch' && getTouchLayout() === 'simple')) shieldHint = this._rivalOnBack(state, ctrl);

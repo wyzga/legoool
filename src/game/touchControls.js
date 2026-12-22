@@ -35,6 +35,8 @@ const TOP_RESERVED = 72; // keep the HUD scorebug / top buttons tappable
 const LABELS = {
   attack: { shoot: t('Strzał'), pass: t('Podanie'), through: t('Przez'), lob: 'Lob', sprint: 'Sprint', skill: t('Zwód'), finesse: t('Podkręć'), shield: t('Zastaw') },
   defend: { shoot: t('Odbiór'), pass: t('Krycie'), through: t('Zmiana'), lob: t('Wślizg'), sprint: 'Sprint', skill: '', finesse: '', shield: t('Pomoc') },
+  // AMP FUTBOL: no slide tackles, the second button is a standing steal too
+  'amp-defend': { shoot: t('Odbiór'), pass: t('Krycie'), through: t('Zmiana'), lob: t('Odbiór'), sprint: 'Sprint', skill: '', finesse: '', shield: t('Pomoc') },
   // red set pieces (setPieces.js): shoot / lob cross or kick long, pass plays it short
   'sp-corner': { shoot: t('Dośrodkuj'), pass: t('Krótko'), through: t('Przez'), lob: t('Dośrodkuj'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
   'sp-throw_in': { shoot: t('Daleko'), pass: t('Wrzut'), through: t('Przez'), lob: t('Daleko'), sprint: 'Sprint', skill: '', finesse: '', shield: '' },
@@ -363,11 +365,11 @@ export class TouchControls {
     if (seq === 'pick' && currentEra()) seq = 'pick-retro';
     const ctx = seq && LABELS[`seq-${seq}`]
       ? `seq-${seq}`
-      : sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : spDef ? 'sp-free_kick_def' : onBall ? 'attack' : 'defend';
+      : sp && LABELS[`sp-${sp.type}`] ? `sp-${sp.type}` : spDef ? 'sp-free_kick_def' : onBall ? 'attack' : state.amp ? 'amp-defend' : 'defend';
     if (ctx !== this.context) {
       this.context = ctx;
       // CSS knows attack / defend / seq (goal sequence: only the labelled buttons stay)
-      this.rootEl.dataset.context = seq ? 'seq' : sp ? 'attack' : spDef ? 'defend' : ctx;
+      this.rootEl.dataset.context = seq ? 'seq' : sp ? 'attack' : spDef || ctx === 'amp-defend' ? 'defend' : ctx;
       this.rootEl.classList.toggle('tc-sp', Boolean(sp) && !seq); // set piece: no ZWÓD / PODKRĘĆ
       for (const [name, el] of Object.entries(this.labelEls)) {
         el.textContent = LABELS[ctx][name];
@@ -503,7 +505,7 @@ export class TouchControls {
     // through button, which the engine reads as tap = the switch, hold = WYJŚCIE BRAMKARZA (matchEngine._stepKeeperCall)
     // (a direct free kick: ◀ PODKRĘĆ is the switch press, the through press being the low drive's toggle)
     const act =
-      name === 'through' && ((this.context === 'defend' && !this._rivalOnBall) || this.context === 'sp-free_kick' || this.context === 'sp-free_kick_def')
+      name === 'through' && (((this.context === 'defend' || this.context === 'amp-defend') && !this._rivalOnBall) || this.context === 'sp-free_kick' || this.context === 'sp-free_kick_def')
         ? 'switch'
         : name;
     this._btnActs.set(e.pointerId, act);

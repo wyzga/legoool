@@ -14,6 +14,8 @@
 //     brief snappy slow-mo lunge -> guaranteed 100% clean ball steal (zero foul/card!) ->
 //     brick shockwave + "SUPER ODBIÓR!" flag + instant ball control + 2.4 s counter-attack sprint boost
 //     (and awards +1 Super Shot star via the standard tackle event!).
+//   - AMP FUTBOL: the same charge and steal, but standing (no slide tackles): he hooks the ball off on his
+//     crutches and the man robbed stays on his.
 import { yawFromDir } from './ai.js';
 import { SuperShotAudio } from './superShotAudio.js';
 import { SuperTackleHud } from '../ui/superTackleHud.js';
@@ -256,7 +258,8 @@ export class SuperTackle {
     const dz = owner.pos.z - active.pos.z;
     const l = Math.hypot(dx, dz) || 1;
     active.yaw = yawFromDir(dx / l, dz / l, active.yaw);
-    active.tackleKind = 'slide';
+    active.tackleKind = e.amp ? 'poke' : 'slide'; // (AMP FUTBOL: a standing steal)
+    owner.noFall = Boolean(e.amp);
     active.tackleTimer = 0.65;
     active.tackleCooldown = 0.7;
     active.animState = 'tackle';
@@ -310,8 +313,8 @@ export class SuperTackle {
       team: 'red',
       success: true,
       superTackle: true,
-      slide: true,
-      tackleKind: 'slide',
+      slide: !e.amp,
+      tackleKind: e.amp ? 'poke' : 'slide',
       playerId: p.id,
       fromId: c.id,
       pos: { x: bx, y: 0.35, z: bz },
@@ -415,6 +418,7 @@ export class SuperTackle {
     this.phase = 'idle';
     this.t = 0;
     this.timeScale = 1;
+    if (this.carrier) this.carrier.noFall = false;
     this.tackler = null;
     this.carrier = null;
     this.engine.userControlLock = false;

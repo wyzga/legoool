@@ -7,7 +7,7 @@
 //   wrzut z autu     a kick-in from the touchline, a pass only (it cannot be scored from): setPieces.js
 //   rożny            a direct free kick from the corner: the game's ordinary corner
 //   bez wślizgów     a slide becomes a standing poke (matchEngine _executeTackle)
-//   bez główek       no header duels or headed finishes (this game has no crutch-and-head animations)
+//   główki           no header duels or headed finishes in open play; the super strikes have them (hyperShot.js)
 //   kula             a ball off a crutch: a free kick, a penalty in the man's own area (ampOnBlock)
 //   bramkarz         he does not leave his penalty area
 //   sędzia           the referee alone, no linesmen (scene/assistantReferees.js)
@@ -18,11 +18,11 @@ import { PITCH, FORMATIONS_6V6 } from './constants.js';
 import { attackDir, ownGoalX } from './sides.js';
 
 export const AMP = Object.freeze({
-  PACE: 0.66, // x run speed of the outfield players
-  GK_PACE: 0.82, // ...of the keepers (two good legs)
-  ACCEL: 0.72, // x acceleration
-  SHOT: 0.83, // x shot speed
-  PASS: 0.82, // x the speed a pass is meant to arrive with
+  PACE: 0.84, // x run speed of the outfield players
+  GK_PACE: 0.9, // ...of the keepers (two good legs)
+  ACCEL: 0.9, // x acceleration
+  SHOT: 0.92, // x shot speed
+  PASS: 0.92, // x the speed a pass is meant to arrive with
   CRUTCH_CHANCE: 0.09, // a blocked ball found a crutch
   CRUTCH_CD: 25, // s of play between two such whistles
   MINUTES: 40, // the minutes a match reads as (halves of 20)
