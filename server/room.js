@@ -21,7 +21,7 @@ import { ServerVarDirector } from './varDirector.js';
 import { ServerDuelDirector } from './duelDirector.js';
 import { trackSequences } from '../src/game/sequenceGap.js';
 import { CLUBS } from '../src/fortress/clubs.js';
-import { ONLINE_WEATHER_CHOICES, rollWeatherPlan } from '../src/game/weatherRules.js';
+import { ONLINE_WEATHER_CHOICES, DAYTIME_KINDS, rollWeatherPlan } from '../src/game/weatherRules.js';
 import { isOffensiveName } from '../src/net/nameFilter.js';
 import { EMOTE_IDS, EMOTE_COOLDOWN_MS } from '../src/ui/onlineEmotes.js';
 
@@ -337,7 +337,7 @@ export class MatchRoom {
     this.settings = {
       halfDurationSec: 120,
       weather: 'clear',
-      daytime: 'night', // 'night' | 'day' (late afternoon): the look only, the same for both players
+      daytime: 'night', // 'night' | 'day' (late afternoon) | 'sunset': the look only, the same for both players
       goldenGoal: false,
       shootout: true, // level at the end (after the golden-goal period when that is on): penalties
       blueClubId: null, // null = Wisła Niebiescy (away), else club id from Twierdza Reymonta
@@ -655,7 +655,7 @@ export class MatchRoom {
       if (ONLINE_WEATHER_CHOICES.includes(msg.weather)) {
         this.settings.weather = msg.weather;
       }
-      if (msg.daytime === 'night' || msg.daytime === 'day') {
+      if (DAYTIME_KINDS.includes(msg.daytime)) {
         this.settings.daytime = msg.daytime;
       }
       if (typeof msg.goldenGoal === 'boolean') {

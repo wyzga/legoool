@@ -56,6 +56,7 @@ import { mountLiveMinifig } from './liveMinifig.js';
 
 const CAMERA_LABELS = {
   broadcast: t('Transmisja'),
+  live: t('Na żywo'),
   action: t('Akcja'),
   tactical: t('Taktyczna'),
   pitch: t('Murawa'),

@@ -673,6 +673,7 @@ export class LegoNightWorld {
     });
     this._syncSuites(step);
     this._applyBlackout(); // (after the light show: it sets the beams every frame)
+    this.dayLight?.syncRim();
     this._applyFollowSpot(); // (after the blackout: it takes one of the spots the blackout dims)
     this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
@@ -1191,7 +1192,7 @@ export class LegoNightWorld {
     if (k <= 0) this._blackout = null; // (all of it is back at its own values)
   }
 
-  /** 'night' | 'day' (a late-afternoon sun instead of the floodlights; visuals only: dayLight.js) */
+  /** 'night' | 'day' (a late-afternoon sun instead of the floodlights) | 'sunset' (visuals only: dayLight.js) */
   setDaytime(kind) {
     return this.dayLight?.set(kind) || 'night';
   }

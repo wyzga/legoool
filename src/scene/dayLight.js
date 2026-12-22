@@ -3,7 +3,14 @@
 // shadows running away across the pitch, the main stand's roof throwing its shade onto the near side,
 // blue shade against gold light.
 //
-//   world.setDaytime('night' | 'day')
+//   world.setDaytime('night' | 'day' | 'sunset')
+//
+// 'sunset' (ZACHÓD) is the day's rig with other numbers (SUNSET_TUNING): the sun low behind the far stand, so
+// the figures stand against it with long shadows coming toward the cameras, a violet sky with an orange horizon,
+// the floodlights already burning at part power.
+//
+// Every mood also sets how the light falls off toward the edges of the pitch and the rim of light round the
+// figures (MOODS).
 //
 // Nothing is created per mode: the stadium's own lights are re-aimed and re-coloured (the key light
 // becomes the sun, the floodlight spots go out), the sky dome switches to its day shader, lamps and
@@ -17,7 +24,7 @@ import * as THREE from 'three';
 import { isParkVenue } from '../game/retroEra.js';
 import { reymontaYear } from './reymonta1998.js';
 import { SECTOR_LAMP_UNIFORMS } from './sectorLamps.js';
-import { setKlocuchPlasticEnvDay, SHADOW_PROXY_MAT } from './klocuchFigure.js';
+import { setKlocuchPlasticEnvDay, SHADOW_PROXY_MAT, KLOCUCH_RIM, KLOCUCH_WEATHER } from './klocuchFigure.js';
 
 export const DAY_TUNING = {
   // the sun: bearing 0 = due west (-X, screen right for the match cameras), turning toward the main
@@ -67,6 +74,59 @@ export const DAY_TUNING = {
   TABLE_CLOUD: [0.15, 0.16, 0.17],
 };
 
+// ZACHÓD: what differs from the afternoon
+export const SUNSET_TUNING = {
+  ...DAY_TUNING,
+  SUN_AZ_DEG: -38, // round toward the far stand: the figures are lit from behind
+  SUN_EL_DEG: 18,
+  SUN_COLOR: [1.0, 0.6, 0.33],
+  SUN_INTENSITY: 6.4, // (it only grazes the grass)
+  SUN_COLOR_CLOUD: [0.72, 0.66, 0.78],
+  SUN_INTENSITY_CLOUD: 0.4,
+  SKY: [0.6, 0.55, 0.92],
+  GROUND: [0.34, 0.24, 0.2],
+  HEMI: 0.55,
+  SKY_CLOUD: [0.62, 0.62, 0.8],
+  GROUND_CLOUD: [0.24, 0.24, 0.24],
+  HEMI_CLOUD: 0.8,
+  FILL_COLOR: [0.6, 0.62, 1.0],
+  FILL: 0.5,
+  FILL_COLOR_CLOUD: [0.66, 0.68, 0.9],
+  FILL_CLOUD: 0.5,
+  LAMPS_CLEAR: 0.34, // the lamps are on already...
+  SPOT_K: 0.3, // ...but the sun still wins on the grass: the shadows stay long and dark
+  LAMPS_CLOUD: 0.85,
+  LED_DAY: 0.8,
+  LED_DAY_CLOUD: 0.95,
+  ACCENT_DAY: 0.75,
+  ACCENT_DAY_CLOUD: 0.9,
+  SECTOR_LENS: 0.5,
+  STAND_LIFT: 0.45,
+  STAND_SHADE: 0.8,
+  SHADOW_X: 34,
+  SHADOW_Z: 22,
+  SHADOW_Y: 2.6,
+  SHADOW_NORMAL_BIAS: 0.07,
+  GRADE: { sat: 1.1, tint: [1.06, 0.98, 0.96], exposure: 1.0, bloom: 1.05 },
+  FLARE_COLOR: [1.0, 0.62, 0.34],
+  BACKGROUND: 0x6f5a72,
+  TABLE: [0.09, 0.07, 0.09],
+  TABLE_CLOUD: [0.07, 0.065, 0.08],
+  FOG: 0xa87a72,
+  CITY: 0.42, // the neighbourhood: half dark, windows lighting up
+};
+
+// The mood on the pitch: pool = [falls off toward the edges 0..1, level in the middle, level at the edges],
+// rim = the light round the figures from behind, seen from the camera: its left side, its right side
+export const MOODS = Object.freeze({
+  night: { pool: [1, 0.8, 0.33], rimL: [0.62, 0.86, 1.3], rimR: [1.2, 1.12, 0.98] },
+  nightRain: { pool: [1, 0.88, 0.38], rimL: [0.75, 1.05, 1.6], rimR: [0.95, 1.12, 1.45] },
+  day: { pool: [1, 1.0, 0.86], rimL: [0.3, 0.36, 0.44], rimR: [0.55, 0.46, 0.32] },
+  dayCloud: { pool: [1, 0.96, 0.74], rimL: [0.3, 0.34, 0.4], rimR: [0.34, 0.36, 0.4] },
+  sunset: { pool: [1, 0.98, 0.6], rimL: [0.5, 0.42, 0.8], rimR: [2.1, 1.05, 0.42] },
+  sunsetCloud: { pool: [1, 0.9, 0.5], rimL: [0.55, 0.62, 1.0], rimR: [1.1, 0.8, 0.75] },
+});
+
 // stadium parts that throw a shadow by day (the clear roof glazing lets the sun through)
 // (not the steel trusses and lamp masts: through the glazing they hatch the whole pitch with thin bars)
 const CASTER_RE = /^(03_stands|04_facades|06_roof_deck)/;
@@ -83,7 +143,10 @@ export class DayLight {
   constructor(world) {
     this.world = world;
     this.kind = 'night';
-    this.day = false;
+    this.day = false; // (sunset counts as day: the same rig)
+    this.sunset = false;
+    this.T = DAY_TUNING;
+    this.mood = { pool: new THREE.Vector3(0, 1, 1), rimL: new THREE.Color(0, 0, 0), rimR: new THREE.Color(0, 0, 0) };
     this.sunK = 0; // how much direct sun reaches the pitch now (0 at night / under a full deck)
     this.lampK = 1; // floodlight power now
     this.sunDir = new THREE.Vector3();
@@ -100,8 +163,8 @@ export class DayLight {
   }
 
   _setSunDir() {
-    const az = THREE.MathUtils.degToRad(DAY_TUNING.SUN_AZ_DEG);
-    const el = THREE.MathUtils.degToRad(DAY_TUNING.SUN_EL_DEG);
+    const az = THREE.MathUtils.degToRad(this.T.SUN_AZ_DEG);
+    const el = THREE.MathUtils.degToRad(this.T.SUN_EL_DEG);
     this.sunDir.set(-Math.cos(az) * Math.cos(el), Math.sin(el), -Math.sin(az) * Math.cos(el)).normalize();
   }
 
@@ -196,15 +259,23 @@ export class DayLight {
   _syncCutShadows() {
     // (the cut-away main stand's shade: not at the training ground, where there is no stand)
     const stadium = this.world.stadium;
-    if (this.cutShadows) this.cutShadows.visible = this.day && Boolean(stadium?.matchCutawayActive) && (!stadium?.venue || stadium.venue === 'stadium');
+    if (this.cutShadows) this.cutShadows.visible = this.day && !this.sunset && Boolean(stadium?.matchCutawayActive) && (!stadium?.venue || stadium.venue === 'stadium');
   }
 
-  /** 'night' | 'day'. Returns the kind in force. */
+  /** 'night' | 'day' | 'sunset'. Returns the kind in force. */
   set(kind) {
-    const day = kind === 'day';
-    this.kind = day ? 'day' : 'night';
-    if (day === this.day && this._applied) return this.kind;
+    const sunset = kind === 'sunset';
+    const day = sunset || kind === 'day';
+    this.kind = sunset ? 'sunset' : day ? 'day' : 'night';
+    if (day === this.day && sunset === this.sunset && this._applied) return this.kind;
     this.day = day;
+    if (sunset !== this.sunset) {
+      this.sunset = sunset;
+      this.T = sunset ? SUNSET_TUNING : DAY_TUNING;
+      this._setSunDir();
+      this.sunFlare.flareColor = this.T.FLARE_COLOR;
+      if (this._attached) this._fitShadowBox();
+    }
     this.world.stadium?.setPitchDay?.(day);
     this.refresh();
     return this.kind;
@@ -234,7 +305,7 @@ export class DayLight {
    * stand's roof and trusses need nothing more than a near plane that reaches them.
    */
   _fitShadowBox() {
-    const T = DAY_TUNING;
+    const T = this.T;
     const f = this._v.copy(this.sunDir).negate(); // the light looks this way
     const right = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
     const up = new THREE.Vector3().crossVectors(right, f).normalize();
@@ -269,7 +340,7 @@ export class DayLight {
   apply(cover = 0) {
     this._applied = true;
     if (!this._attached) return;
-    const T = DAY_TUNING;
+    const T = this.T;
     const world = this.world;
     const stadium = world.stadium;
     const N = this.night;
@@ -278,7 +349,7 @@ export class DayLight {
     const cloud = D ? smoothstep(0.15, 0.75, cover) : 0; // 0 clear afternoon .. 1 grey daylight
     const sunK = D ? 1 - cloud : 0;
     const dim = D ? this.world.weather?.dayDim ?? 1 : 1; // dusk (weather.js look day.light)
-    const lampK = D ? Math.max(T.LAMPS_CLOUD * smoothstep(0.3, 0.8, cover), stadium?.dayLamps || 0) : 1;
+    const lampK = D ? Math.max(T.LAMPS_CLEAR || 0, T.LAMPS_CLOUD * smoothstep(0.3, 0.8, cover), stadium?.dayLamps || 0) : 1;
     this.sunK = sunK;
     this.lampK = lampK;
 
@@ -311,7 +382,8 @@ export class DayLight {
     cam.updateProjectionMatrix();
     key.target.updateMatrixWorld();
     key.updateMatrixWorld();
-    for (const o of this.casters) o.castShadow = D;
+    // (at sunset the stands would put the whole pitch in the shade: only the figures and the goals throw one)
+    for (const o of this.casters) o.castShadow = D && !this.sunset;
     this._syncCutShadows();
 
     // --- sky light, fill, floodlight spots, warm accents
@@ -342,7 +414,7 @@ export class DayLight {
       l.angle = world.ultra ? 0.58 : Math.PI / 3.1;
       l.penumbra = world.ultra ? 0.85 : 0.62;
       l.color.setHex(world.ultra ? (i === 2 ? 0xffe6c6 : 0xcaddff) : 0xf6faff);
-      l.intensity = N.spots[i] * lampK * (world.ultra ? 1.42 : 1);
+      l.intensity = N.spots[i] * lampK * (world.ultra ? 1.42 : 1) * (D ? lerp(T.SPOT_K ?? 1, 1, cloud) : 1);
     });
     // The cyan canopy and warm roof lights belong to the modern ground only.
     const accentK = stadium.venue === 'reymonta1979' || isParkVenue(stadium.venue) || reymontaYear(stadium.venue) ? 0 : D ? lerp(T.ACCENT_DAY, T.ACCENT_DAY_CLOUD, cloud) : 1;
@@ -356,6 +428,7 @@ export class DayLight {
       su.uDay.value = D ? 1 : 0;
       su.uSunDir.value.copy(this.sunDir);
       su.uSun.value = sunK;
+      if (su.uDusk) su.uDusk.value = this.sunset ? 1 : 0;
     }
     if (world.scene.background?.isColor && N.background) {
       if (D) world.scene.background.setHex(T.BACKGROUND);
@@ -367,11 +440,12 @@ export class DayLight {
       else this.table.m.color.copy(this.table.night);
     }
     // the brick neighbourhood (surroundings.js): walls lit by day, windows and street lamps by night
-    stadium.surroundings?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
-    stadium.trainingGround?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
-    stadium.oldGround?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
+    const cityK = D ? (T.CITY ?? 1) * lerp(1, 0.8, cloud) : 0;
+    stadium.surroundings?.setDaylight(cityK);
+    stadium.trainingGround?.setDaylight(cityK);
+    stadium.oldGround?.setDaylight(cityK);
     stadium.oldGround?.setLamps(lampK);
-    stadium.r98Ground?.setDaylight(D ? lerp(1, 0.8, cloud) : 0);
+    stadium.r98Ground?.setDaylight(cityK);
     stadium.r98Ground?.setLamps(lampK);
 
     // --- lamps: glass, beams (weather.js has just set them for the night), lamp-head glare, flares
@@ -401,6 +475,22 @@ export class DayLight {
     this.sunFlare.flareK = sunK;
     setKlocuchPlasticEnvDay(D, Math.atan2(this.sunDir.z, this.sunDir.x), Math.asin(this.sunDir.y), Math.round(sunK * 5) / 5);
 
+    // --- how the light lies on the pitch, the rim round the figures
+    const mA = MOODS[D ? (this.sunset ? 'sunset' : 'day') : 'night'];
+    const mB = MOODS[D ? (this.sunset ? 'sunsetCloud' : 'dayCloud') : 'nightRain'];
+    const mk = D ? cloud : smoothstep(0.15, 0.75, cover);
+    const mood = this.mood;
+    mood.pool.fromArray(mA.pool).lerp(this._v.fromArray(mB.pool), mk);
+    mood.rimL.fromArray(mA.rimL).lerp(this._c.fromArray(mB.rimL), mk);
+    mood.rimR.fromArray(mA.rimR).lerp(this._c.fromArray(mB.rimR), mk);
+    // the old grounds and the training pitch are lit as they are: no floodlit pool of today's stadium
+    const modern = !stadium.venue || stadium.venue === 'stadium';
+    if (!modern) mood.pool.x *= isParkVenue(stadium.venue) || stadium.venue === 'training' ? 0 : 0.6;
+    stadium.pitchUniforms?.uBpPool?.value.copy(mood.pool);
+    this.syncRim();
+    stadium.setPitchRain?.(KLOCUCH_WEATHER.uKfWet.value); // (weather.js: how much of the rain is here)
+    if (this.sunset && world.scene.fog && T.FOG != null) world.scene.fog.color.lerp(this._c.setHex(T.FOG), 0.75 * (1 - 0.6 * cloud));
+
     // --- grade, over the weather's
     const wg = world.postfx?.weatherGrade;
     if (wg && D) {
@@ -417,6 +507,14 @@ export class DayLight {
     }
   }
 
+  /** The figures' rim is on in the match only: the menu's cards share their materials. */
+  syncRim() {
+    const w = this.world;
+    const k = w.draftMode || w.rimOff ? 0 : (1 - (w._blackout?.k || 0)) * (w.ultra ? 0.8 : 1);
+    KLOCUCH_RIM.uKfRimL.value.copy(this.mood.rimL).multiplyScalar(k);
+    KLOCUCH_RIM.uKfRimR.value.copy(this.mood.rimR).multiplyScalar(k);
+  }
+
   getStatus() {
     return { kind: this.kind, sun: +this.sunK.toFixed(2), lamps: +this.lampK.toFixed(2), sunDir: this.sunDir.toArray().map((v) => +v.toFixed(3)) };
   }
@@ -429,6 +527,8 @@ export class DayLight {
       this.cutShadows = null;
     }
     if (this.world?.stadium) this.world.stadium.onMatchCutaway = null;
+    KLOCUCH_RIM.uKfRimL.value.setRGB(0, 0, 0);
+    KLOCUCH_RIM.uKfRimR.value.setRGB(0, 0, 0);
     setKlocuchPlasticEnvDay(false);
   }
 }

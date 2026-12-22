@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { createLiveCam, liveFrame } from './liveCamera.js'; // KAMERA „NA ŻYWO”
 
-const MODES = ['broadcast', 'action', 'tactical', 'pitch', 'top'];
+export const MODES = ['broadcast', 'live', 'action', 'tactical', 'pitch', 'top'];
 
 // Which long side of the pitch the match cameras sit on.
 // -1 = North stand side (negative Z, looking toward +Z / South stand),
@@ -155,7 +156,10 @@ export class StadiumCameraController {
     this.camera = new THREE.PerspectiveCamera(MATCH_FOV, aspect, 0.25, 650);
     this.camera.position.set(-64, 57, -64);
 
-    this.modeIndex = 1; // default: 'action' (Akcja) — the user's favourite
+    this.modeIndex = MODES.indexOf('live'); // default: „Na żywo” (liveCamera.js); „Akcja” is one press further
+    this._live = createLiveCam();
+    this.liveSway = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 0 : 1;
+    this._roll = 0;
     this.draftMode = true;
 
     // Heavy, inertial follow: the framing focus is a critically damped spring that
@@ -425,7 +429,9 @@ export class StadiumCameraController {
 
     this._updateShotKick(this.draftMode ? null : matchState, step);
     let baseFov = MATCH_FOV;
+    const snapped = this.snapNext;
     this.pitchActive = false;
+    this._roll = 0; // (the live operator's hands)
     const topWas = this.topActive;
     this.topActive = false;
 
@@ -508,7 +514,7 @@ export class StadiumCameraController {
         if (Math.abs(ex) > DZX) f.ax += ex - Math.sign(ex) * DZX;
         if (Math.abs(ez) > DZZ) f.az += ez - Math.sign(ez) * DZZ;
         // Critically damped spring toward the anchor: still weighty, but settles quickly (no float)
-        const omega = (mode === 'tactical' ? 2.6 : mode === 'action' ? 3.2 : 2.9) * (1 + LONG_BALL.OMEGA_K * lk);
+        const omega = (mode === 'tactical' ? 2.6 : mode === 'live' ? 3.6 : mode === 'action' ? 3.2 : 2.9) * (1 + LONG_BALL.OMEGA_K * lk);
         const k = omega * omega;
         const c = 2 * omega;
         f.vx += (k * (f.ax - f.x) - c * f.vx) * step;
@@ -554,6 +560,26 @@ export class StadiumCameraController {
         lookX = pf.lookX;
         lookY = pf.lookY;
         lookZ = pf.lookZ * side;
+      } else if (mode === 'live') {
+        const lf = liveFrame(
+          this._live,
+          {
+            state: matchState, ball, controlled, long: lk,
+            shared: Boolean(matchState.localVersus || matchState.mayhem), // (Rozwałka: a second ball may be about)
+            side, focusX, focusZ, runLead: this.focus.lead,
+            attackX: matchState.attackDir?.red ?? 1, attackDir: matchState.attackDir,
+            aspect: this.camera.aspect, snap: this.snapNext, sway: this.liveSway,
+          },
+          step
+        );
+        camX = lf.camX;
+        camY = lf.camY;
+        camZ = lf.camZ;
+        lookX = lf.lookX;
+        lookY = lf.lookY;
+        lookZ = lf.lookZ;
+        baseFov = lf.fov;
+        this._roll = lf.roll;
       } else if (mode === 'broadcast') {
         // Wide TV night broadcast angle framing the pitch with the opposite stand, scoreboard & floodlights behind
         const boxZoom = Math.max(0, (Math.abs(focusX) - 16) / 14);
@@ -591,6 +617,8 @@ export class StadiumCameraController {
       if (shot) {
         this.desiredPos.copy(shot.pos);
         this.desiredLook.copy(shot.look);
+        baseFov = MATCH_FOV;
+        this._roll = 0;
       }
 
       const pitchOn = mode === 'pitch' && !shot && !(this.goalFocusTimer > 0 || matchState.phase === 'goal');
@@ -605,7 +633,7 @@ export class StadiumCameraController {
       }
       // (the 'top' framing is already sprung in _topFrame: the lens follows it almost rigidly)
       const longRate = shot || topOn || this.goalFocusTimer > 0 ? 1 : 1 + LONG_BALL.RATE_K * lk;
-      const posRate = shot?.posRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 4.2 : mode === 'action' ? 5.2 : 4.6) * longRate;
+      const posRate = shot?.posRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 4.2 : mode === 'live' ? 6 : mode === 'action' ? 5.2 : 4.6) * longRate;
       const lookRate = shot?.lookRate ?? (topOn ? 14 : this.goalFocusTimer > 0 ? 6.0 : 6.8) * longRate;
       if (pitchOn) {
         this._pitchSpring(step);
@@ -619,6 +647,11 @@ export class StadiumCameraController {
       this.snapNext = false;
     }
 
+    // „Na żywo”: the lens zooms with the play; into and out of a celebration it eases, like the lens itself moves
+    if (this.mode === 'live' && !this.draftMode && matchState) {
+      this._liveFov = this._liveFov == null || snapped ? baseFov : this._liveFov + (baseFov - this._liveFov) * (1 - Math.exp(-6 * step));
+      baseFov = this._liveFov;
+    } else this._liveFov = null;
     // base FOV (the pitch camera opens up to keep the man and the ball in) minus the shot kick's punch-in
     const go = this._glideOut;
     if (go) {
@@ -682,6 +715,7 @@ export class StadiumCameraController {
       this.currentLook.y + sy * 0.25,
       this.currentLook.z + kz
     );
+    if (this._roll) this.camera.rotateZ(this._roll);
   }
 
   /**

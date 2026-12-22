@@ -18,7 +18,7 @@ import {
   icon,
   padGlyph,
 } from './playerHelpers.js';
-import { WEATHER_CHOICES, DAYTIME_CHOICES } from '../game/weatherRules.js';
+import { WEATHER_CHOICES, DAYTIME_CHOICES, normalizeDaytime } from '../game/weatherRules.js';
 import { TRAITS, traitOf } from '../game/traits.js';
 import { getLiveMinifigs, mountLiveMinifig } from './liveMinifig.js';
 import { t, tl, isEn } from '../i18n.js';
@@ -61,6 +61,7 @@ const WEATHER_OPTIONS = WEATHER_CHOICES;
 const DAYTIME_ICONS = {
   night: '<path d="M15.6 12.3A6.4 6.4 0 0 1 7.7 4.4a6.4 6.4 0 1 0 7.9 7.9z"/>',
   day: '<path d="M5.6 13.25a4.4 4.4 0 0 1 8.8 0"/><path d="M2.5 13.25h15M5.5 16.25h9M10 4v1.9M4.3 7.6l1.3 1.3M15.7 7.6l-1.3 1.3"/>',
+  sunset: '<path d="M6.4 11.5a3.6 3.6 0 0 1 7.2 0"/><path d="M2.5 11.5h15M4.5 14.2h11M7 16.9h6M10 2.6v3.2M8.3 4.4l1.7 1.7 1.7-1.7"/>',
 };
 
 const TEAM_ROLE = {
@@ -110,7 +111,7 @@ export class DraftScreen {
     this.difficulty = 'normal';
     this.halfDurationSec = 120;
     this.weatherChoice = 'random'; // Pogoda: clear | rain | snow | mist | variable | random (resolved at kickoff)
-    this.daytime = 'night'; // Pora: night | day (a late afternoon)
+    this.daytime = 'night'; // Pora: night | day (a late afternoon) | sunset
     this.players = 1; // Wiślacki mecz: 1 = against the computer | 2 = MECZ WE DWÓCH | 4 = MECZ WE CZWORO (2 na 2)
     this.captainKey = { red: null, blue: null }; // OPASKA KAPITANA: the C on a card (player key; null: Uryga / the best-rated)
     this.drawRule = 'pens'; // Remis (friendly): 'draw' stays a draw | 'pens' penalty shootout (shootout.js)
@@ -802,8 +803,8 @@ export class DraftScreen {
       let key = target.dataset.value;
       // (collapsed like Pogoda: only the active segment shows, tapping it switches)
       const collapsed = target.parentElement?.querySelector('.pill-btn-weather:not(.is-active)')?.offsetParent === null;
-      if (collapsed && key === this.daytime) key = key === 'day' ? 'night' : 'day';
-      this.daytime = key === 'day' ? 'day' : 'night';
+      if (collapsed && key === this.daytime) key = DAYTIME_CHOICES[(DAYTIME_CHOICES.findIndex((d) => d.key === key) + 1) % DAYTIME_CHOICES.length].key;
+      this.daytime = normalizeDaytime(key);
       this.render();
       return;
     }

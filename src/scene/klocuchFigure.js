@@ -1775,6 +1775,24 @@ export const KLOCUCH_WEATHER = {
   uKfSnow: { value: 0 },
   uKfTime: { value: 0 },
 };
+// ŚWIATŁO KONTUROWE: the lamps behind the play draw a bright edge round every minifig, so he stands out from the
+// grass on every device (Ultra's stadium reflection adds its own on top). In view space: whatever the camera, the
+// light comes from behind him; left / right have a colour each (dayLight.js sets the mood, world.js switches it off
+// in the menus). Zero = the shader skips it.
+export const KLOCUCH_RIM = {
+  uKfRimL: { value: new THREE.Color(0, 0, 0) },
+  uKfRimR: { value: new THREE.Color(0, 0, 0) },
+};
+const KF_RIM_PARS = /* glsl */ `
+uniform vec3 uKfRimL;
+uniform vec3 uKfRimR;`;
+const KF_RIM_FRAG = /* glsl */ `
+if (uKfRimL.g + uKfRimR.g > 0.001) {
+  float kfE = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+  kfE = kfE * kfE * (0.35 + 0.65 * kfE);
+  float kfUp = smoothstep(-0.3, 0.5, normal.y + abs(normal.x) * 0.55);
+  outgoingLight += mix(uKfRimL, uKfRimR, smoothstep(-0.45, 0.45, normal.x)) * (kfE * kfUp) * (0.35 + 0.65 * sqrt(clamp(diffuseColor.rgb, 0.0, 1.0)));
+}`;
 const KF_WX_VERT = /* glsl */ `
 varying vec3 vKfP;
 varying vec3 vKfN;`;
@@ -1928,7 +1946,7 @@ if (uKdLv.x + uKdLv.y + uKdLv.z > 0.003) {
 function patchKlocuchWeather(sh, renderer) {
   patchStadiumReflection(sh, renderer);
   const dirt = richFxTier();
-  Object.assign(sh.uniforms, KLOCUCH_WEATHER);
+  Object.assign(sh.uniforms, KLOCUCH_WEATHER, KLOCUCH_RIM);
   if (sh.uniforms.uAbsLight) {
     sh.fragmentShader = '#define HWG_ABS\nuniform vec2 uAbsLight;\nuniform vec3 uBoardColor;\n' +
       sh.fragmentShader.replace('#include <emissivemap_fragment>', KF_ABS + '\n#include <emissivemap_fragment>');
@@ -1938,8 +1956,9 @@ function patchKlocuchWeather(sh, renderer) {
     .replace('#include <common>', `#include <common>\n${KF_WX_VERT}`)
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvKfP = position;\n\tvKfN = normal;');
   sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', `#include <common>\n${KF_WX_FRAG_PARS}${dirt ? `\n${KF_DIRT_FRAG_PARS}` : ''}`)
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${dirt ? `${KF_DIRT_FRAG}\n` : ''}${KF_WX_FRAG}`);
+    .replace('#include <common>', `#include <common>\n${KF_RIM_PARS}\n${KF_WX_FRAG_PARS}${dirt ? `\n${KF_DIRT_FRAG_PARS}` : ''}`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${dirt ? `${KF_DIRT_FRAG}\n` : ''}${KF_WX_FRAG}`)
+    .replace('#include <opaque_fragment>', `${KF_RIM_FRAG}\n#include <opaque_fragment>`);
 }
 
 // kRough preserves the mould finish of each part even in batched figures.

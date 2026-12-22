@@ -55,6 +55,7 @@ const WEATHERS = [
 const DAYTIMES = [
   { id: 'night', label: t('Noc') },
   { id: 'day', label: t('Dzień') },
+  { id: 'sunset', label: t('Zachód') },
 ];
 
 export class OnlineScreen {
@@ -1067,7 +1068,7 @@ export class OnlineScreen {
     }
 
     if (action === 'set-daytime' && this.client.team === 'red') {
-      this.client.updateLobby({ daytime: btn.dataset.val === 'day' ? 'day' : 'night', ready: false });
+      this.client.updateLobby({ daytime: DAYTIMES.some((d) => d.id === btn.dataset.val) ? btn.dataset.val : 'night', ready: false });
       return;
     }
 
@@ -2015,7 +2016,7 @@ export class OnlineScreen {
         </div>
         <div class="ol-set-row">
           <span class="setting-label">${t('Pora')}</span>
-          <div class="pill-group">${pills('set-daytime', DAYTIMES.map((d) => ({ val: d.id, label: d.label })), s.daytime === 'day' ? 'day' : 'night')}</div>
+          <div class="pill-group">${pills('set-daytime', DAYTIMES.map((d) => ({ val: d.id, label: d.label })), DAYTIMES.some((d) => d.id === s.daytime) ? s.daytime : 'night')}</div>
         </div>
         <div class="ol-set-row">
           <span class="setting-label">${t('Złota bramka')}</span>

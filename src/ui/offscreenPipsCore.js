@@ -2,7 +2,7 @@
 // show, which team-mate is worth the pass, where on the screen rim his pip goes and how it keeps clear of the HUD.
 // Tested by scripts/test_offscreen_pips.mjs.
 export const PIPS = Object.freeze({
-  CAMERAS: Object.freeze(['action', 'pitch', 'top']),
+  CAMERAS: Object.freeze(['live', 'action', 'pitch', 'top']),
   EDGE: 0.94, // a team-mate inside this NDC box is on screen (no pip); outside, his pip sits on its rim
   MARGIN: 22, // px kept from the screen edge (the pip's centre)
   AVOID_PAD: 12, // px kept round the HUD boxes (score, player card, minimap, buttons, touch controls)

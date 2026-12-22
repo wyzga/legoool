@@ -41,15 +41,16 @@ export const ONLINE_WEATHER_CHOICES = Object.freeze([...WEATHER_KINDS, 'variable
 // 'Losowa' leans toward a clear night; `variable` is the share of evenings that change mid-match
 export const RANDOM_WEIGHTS = Object.freeze({ clear: 0.4, rain: 0.21, snow: 0.13, mist: 0.13, variable: 0.13 });
 
-/** Pora meczu: 'night' (under the floodlights, the default) or 'day' (a late afternoon). */
-export const DAYTIME_KINDS = Object.freeze(['night', 'day']);
+/** Pora meczu: 'night' (under the floodlights, the default), 'day' (a late afternoon) or 'sunset'. */
+export const DAYTIME_KINDS = Object.freeze(['night', 'day', 'sunset']);
 export const DAYTIME_CHOICES = Object.freeze([
   { key: 'night', label: t('Noc') },
   { key: 'day', label: t('Dzień') },
+  { key: 'sunset', label: t('Zachód') },
 ]);
 
 export function normalizeDaytime(kind) {
-  return kind === 'day' ? 'day' : 'night';
+  return DAYTIME_KINDS.includes(kind) ? kind : 'night';
 }
 
 // Intro lower third (stadium caption) per weather
@@ -68,6 +69,8 @@ export const WEATHER_CAPTIONS_DAY = Object.freeze({
   mist: t('Mgliste popołudnie przy Reymonta · 6 na 6'),
   variable: WEATHER_CAPTIONS.variable,
 });
+// ...and at sunset
+export const WEATHER_CAPTIONS_SUNSET = Object.freeze({ ...WEATHER_CAPTIONS, clear: t('Zachód słońca przy Reymonta · 6 na 6') });
 
 /** Live multipliers (mutated in place by setWeatherRules / blendWeatherRules). */
 export const WEATHER_RULES = { kind: 'clear', ...WEATHER_PRESETS.clear };

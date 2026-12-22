@@ -76,6 +76,7 @@ import {
   WEATHER_RULES,
   WEATHER_CAPTIONS,
   WEATHER_CAPTIONS_DAY,
+  WEATHER_CAPTIONS_SUNSET,
   normalizeDaytime,
   WEATHER_CHANGE_CAPTIONS,
   resolveWeatherPlan,
@@ -134,6 +135,7 @@ const NET_REPAIR_EVENTS = new Set(['whistle', 'kickoff', 'second_half', 'shootou
 
 const CAMERA_TOASTS = {
   broadcast: t('Kamera: transmisja'),
+  live: t('Kamera: na żywo'),
   action: t('Kamera: akcja'),
   tactical: t('Kamera: taktyczna'),
   pitch: t('Kamera: murawa'),
@@ -427,6 +429,9 @@ async function bootstrap() {
       if (replay?.cycleCamera?.()) return;
       if (!world || typeof world.cycleCamera !== 'function') return;
       const mode = world.cycleCamera();
+      try {
+        if (mode) localStorage.setItem('hwg-camera', mode); // the camera picked with C stays picked
+      } catch { /* no storage */ }
       if (matchHud && mode) {
         matchHud.setCameraMode(mode);
         matchHud.showToast(CAMERA_TOASTS[mode] || t('Kamera: {mode}', { mode }), 1300);
@@ -965,6 +970,10 @@ async function bootstrap() {
       onGamepadChange: handleGamepadChange,
       onUiNav: handleUiNav,
     });
+    try {
+      const cam = localStorage.getItem('hwg-camera');
+      if (cam) world.cameraController?.setMode?.(cam);
+    } catch { /* no storage */ }
     // Arrows / stick stay screen-relative whichever pitch side the match camera is on
     engine.setScreenBasis?.(world.getScreenBasis?.());
     matchStats = new MatchStats({ engine });
@@ -999,8 +1008,8 @@ async function bootstrap() {
           : resolveWeatherPlan(config.weatherChoice, config.halfDurationSec);
       }
       config.weather = config.weatherPlan.start;
-      config.daytime = normalizeDaytime(config.daytime); // Pora: 'night' | 'day' (the look only)
-      const captions = config.daytime === 'day' ? WEATHER_CAPTIONS_DAY : WEATHER_CAPTIONS;
+      config.daytime = normalizeDaytime(config.daytime); // Pora: 'night' | 'day' | 'sunset' (the look only)
+      const captions = config.daytime === 'day' ? WEATHER_CAPTIONS_DAY : config.daytime === 'sunset' ? WEATHER_CAPTIONS_SUNSET : WEATHER_CAPTIONS;
       config.weatherCaption = captions[config.weatherPlan.variable ? 'variable' : config.weather];
       setWeatherRules(config.weather);
       world.setDaytime?.(config.daytime);

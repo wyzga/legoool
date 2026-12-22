@@ -6,7 +6,7 @@ import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.j
 import { applyBrickCorners } from './brickCorners.js';
 import { buildSkyboxes } from './skyboxes.js';
 import { buildWheelDeck } from './wheelchairs.js';
-import { PITCH_TURF, PITCH_DAY, createBrickPitchMaterial } from './brickPitch.js';
+import { PITCH_TURF, PITCH_DAY, PITCH_NIGHT, PITCH_RAIN, createBrickPitchMaterial } from './brickPitch.js';
 import { LedBoards } from './ledBoards.js';
 import { CornerFlags } from './cornerFlags.js';
 import { LOW_END, SOFTWARE_GPU } from './perfTier.js';
@@ -59,6 +59,7 @@ function createNightSkyDome() {
       uDay: { value: 0 },
       uSunDir: { value: new THREE.Vector3(-0.72, 0.47, 0.51).normalize() },
       uSun: { value: 0 },
+      uDusk: { value: 0 }, // ZACHÓD: 1 = the sunset's colours over the day's
     },
     vertexShader: `
       varying vec3 vDir;
@@ -73,6 +74,7 @@ function createNightSkyDome() {
       uniform float uDay;
       uniform vec3 uSunDir;
       uniform float uSun;
+      uniform float uDusk;
       varying vec3 vDir;
 
       float hash31(vec3 p) {
@@ -95,6 +97,15 @@ function createNightSkyDome() {
         vec3 sky = mix(vec3(0.80, 0.76, 0.70), vec3(0.36, 0.55, 0.88), smoothstep(-0.02, 0.26, h));
         sky = mix(sky, vec3(0.13, 0.30, 0.70), smoothstep(0.2, 0.9, h));
         sky = mix(vec3(0.42, 0.43, 0.42), sky, smoothstep(-0.1, 0.0, d.y));
+        if (uDusk > 0.0) {
+          // violet overhead, rose, then a band of orange along the horizon, hottest on the sun's side
+          vec3 dusk = mix(vec3(0.95, 0.46, 0.24), vec3(0.62, 0.34, 0.46), smoothstep(0.0, 0.2, h));
+          dusk = mix(dusk, vec3(0.2, 0.2, 0.46), smoothstep(0.14, 0.5, h));
+          dusk = mix(dusk, vec3(0.06, 0.08, 0.25), smoothstep(0.45, 1.0, h));
+          dusk *= 0.62 + 0.5 * pow(sd, 1.5);
+          dusk = mix(vec3(0.17, 0.13, 0.15), dusk, smoothstep(-0.1, 0.0, d.y));
+          sky = mix(sky, dusk, uDusk);
+        }
         float low = 1.0 - 0.6 * smoothstep(0.0, 0.7, h);
         sky = mix(sky, vec3(1.0, 0.80, 0.52), pow(sd, 5.0) * 0.5 * low * uSun);
         if (d.y > 0.02) {
@@ -103,6 +114,7 @@ function createNightSkyDome() {
           float c = smoothstep(0.56, 0.78, n) * smoothstep(0.02, 0.16, d.y);
           // lit side catches the gold, the far side stays a cool grey-white
           vec3 cc = mix(vec3(0.72, 0.76, 0.84), vec3(1.25, 1.05, 0.82), (0.25 + 0.75 * pow(sd, 2.0)) * uSun);
+          cc = mix(cc, mix(vec3(0.36, 0.24, 0.4), vec3(1.35, 0.62, 0.38), 0.2 + 0.8 * sd * sd * uSun), uDusk);
           cc *= 0.82 + 0.3 * smoothstep(0.6, 0.9, n);
           sky = mix(sky, cc, c * 0.85);
         }
@@ -1821,9 +1833,17 @@ export class NightStadium {
     return next;
   }
 
-  /** By day Reymonta's grass is another green (PITCH_DAY); dayLight.js tells. */
+  /** Reymonta's grass by day and by night are two greens (PITCH_DAY, PITCH_NIGHT); dayLight.js tells. */
   setPitchDay(day) {
     this.pitchDay = Boolean(day);
+    this._applyPitchLook();
+  }
+
+  /** Rain at night: the grass goes further olive with the wet (k 0..1, PITCH_RAIN; dayLight.js passes it on). */
+  setPitchRain(k) {
+    const v = Math.round(Math.min(1, Math.max(0, k || 0)) * 50) / 50;
+    if (v === (this.pitchRain || 0)) return;
+    this.pitchRain = v;
     this._applyPitchLook();
   }
 
@@ -1852,6 +1872,14 @@ export class NightStadium {
       u.uBpGreenA.value.set(PITCH_DAY.a);
       u.uBpGreenB.value.set(PITCH_DAY.b);
       u.uBpWorn.value.set(PITCH_DAY.worn);
+    } else if (!old && !park && this.venue !== 'training') {
+      u.uBpGreenA.value.set(PITCH_NIGHT.a);
+      u.uBpGreenB.value.set(PITCH_NIGHT.b);
+      u.uBpWorn.value.set(PITCH_NIGHT.worn);
+      this._rainC ||= { a: new THREE.Color(PITCH_RAIN.a), b: new THREE.Color(PITCH_RAIN.b), worn: new THREE.Color(PITCH_RAIN.worn) };
+      u.uBpGreenA.value.lerp(this._rainC.a, this.pitchRain || 0);
+      u.uBpGreenB.value.lerp(this._rainC.b, this.pitchRain || 0);
+      u.uBpWorn.value.lerp(this._rainC.worn, this.pitchRain || 0);
     }
     u.uBpMud.value = old ? 1 : park ? 0.85 : 0;
     if (u.uBpScatter) u.uBpScatter.value = park ? 0.75 : 0;

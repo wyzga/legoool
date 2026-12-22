@@ -45,8 +45,12 @@ export const PITCH_TURF = Object.freeze({
 });
 
 // Reymonta BY DAY: an olive green, nearer real grass than the night's emerald, which looks bluish in the sun
-// (stadium.js _applyPitchLook; the night keeps the greens of createBrickPitchMaterial)
+// (stadium.js _applyPitchLook; the training ground keeps the greens of createBrickPitchMaterial)
 export const PITCH_DAY = Object.freeze({ a: '#5b8c36', b: '#517e30', worn: '#809a44' });
+// ...at night: olive too (the lamps are cool: it reads greener than it is written here)
+export const PITCH_NIGHT = Object.freeze({ a: '#58822f', b: '#4e7429', worn: '#7b953c' });
+// ...and at night in the rain: a step further toward the olive as it gets wet
+export const PITCH_RAIN = Object.freeze({ a: '#6c8a2e', b: '#607b28', worn: '#8b9a40' });
 
 // Marking geometry (same layout the old canvas pitch texture had)
 const HALF_X = 30;
@@ -224,6 +228,7 @@ uniform float uBpFilter;
 uniform vec3 uBpGreenA;
 uniform vec3 uBpGreenB;
 uniform vec3 uBpWhite;
+uniform vec3 uBpPool;   // the light on the grass: x = how far it falls off toward the edges, y = level in the middle, z = level at the edges
 uniform float uBpMud;   // STARY STADION (oldReymonta.js): 0 = none .. 1 = the churned pitch of March 1979
 uniform vec3 uBpMudA;
 uniform vec3 uBpMudB;
@@ -479,6 +484,13 @@ float bpRoughK;
     bpCol = mix(grass, mix(uBpWhite, dirtyLine, smoothstep(0.15, 0.7, m)), bpLineK);
   }
 }
+// the lamps are aimed at the play: the touchlines and the corners stand in less light, so the figures and the
+// boards come forward (dayLight.js drives it)
+if (uBpPool.x > 0.001) {
+  vec2 bpE = abs(vBpWorld.xz) / vec2(33.0, 21.5);
+  float bpOut = smoothstep(0.3, 1.02, length(bpE * bpE));
+  bpCol *= mix(1.0, mix(uBpPool.y, uBpPool.z, bpOut), uBpPool.x) * mix(1.0, 1.12, bpLineK * bpOut);
+}
 diffuseColor.rgb *= bpCol;
 `;
 
@@ -502,6 +514,7 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
     uBpGreenA: { value: new THREE.Color('#1f833b') },
     uBpGreenB: { value: new THREE.Color('#1a7535') },
     uBpWhite: { value: new THREE.Color('#eef2f4') },
+    uBpPool: { value: new THREE.Vector3(0, 1, 1) },
     uBpMud: { value: 0 },
     uBpMudA: { value: new THREE.Color('#5b4c3b') },
     uBpMudB: { value: new THREE.Color('#7a6850') },
@@ -543,7 +556,7 @@ export function createBrickPitchMaterial({ maxAnisotropy = 8 } = {}) {
         '#include <lights_fragment_end>\nreflectedLight.directSpecular *= bpAO;\nreflectedLight.indirectSpecular *= bpAO;'
       );
   };
-  material.customProgramCacheKey = () => 'brickPitch3';
+  material.customProgramCacheKey = () => 'brickPitch4';
   let blindTexture = null;
   const setLayout = (blind) => {
     if (blind && !blindTexture) blindTexture = buildLineMask(maxAnisotropy, true);
