@@ -15,6 +15,7 @@ import { attachKitDirt } from './kitDirtFx.js';
 import { SHOT_TUNING, GK_TUNING } from '../game/constants.js';
 import { diveArc, diveAirEnd } from '../game/gkSaves.js';
 import { SLIDE_LOOKS, SLIP_LOOKS, pickLook, saveLook, kickLook, kickRoll } from './animLooks.js';
+import { createFall, stepFall, fallPose, fallWeight } from './bodyPhysics.js'; // CIAŁA Z WAGĄ
 import { MAYHEM } from '../game/mayhem.js';
 import { FIRST_TOUCH, CONTACT_POSE, GRAPPLE, firstTouchTime } from './ballContact.js';
 import { currentEra } from '../game/retroEra.js';
@@ -625,6 +626,7 @@ export const ANIM_TUNING = {
   YAW_OMEGA_CUT: 28, // ...during a sharp cut
   YAW_MAX_CUT: 20,
   CUT_ANGLE: 1.7, // rad between the facing and the new heading that triggers a plant-and-cut
+  CUT_LEAN: 0.72, // rad: flat out into a sharp turn (6.6..8.6 u/s) he lies over this far, a hand down to the turf
   CUT_MIN_SPEED: 3.8, // u/s (peak speed just before)
   HEAD_LEAD: 0.75, // the head turns ahead of the body by this share of the remaining turn
   // Turning on the spot: above this facing turn rate (rad/s) a standing player steps round instead of
@@ -2985,7 +2987,7 @@ export class LegoPlayerVisual {
     }
 
     // ---- Events: rising edges of the engine timers start the visual timelines
-    if (stunT > this._prevStunT + 0.04) this._startStun((state.slipT || 0) > 0);
+    if (stunT > this._prevStunT + 0.04) this._startStun((state.slipT || 0) > 0, state, match, vf, vs);
     else if (tackleT > this._prevTackleT + 0.04) this._startTackle(state);
     if (kickT > this._prevKickT + 0.04) this._startKick(match, state);
     if (this.isGK) {
@@ -3272,7 +3274,7 @@ export class LegoPlayerVisual {
         (Math.abs(this._yawErr) > T.CUT_ANGLE || Math.abs(velErr) > T.CUT_ANGLE)
       ) {
         const d = Math.abs(this._yawErr) > 0.3 ? this._yawErr : velErr;
-        this._cut = { t: 0, dir: d >= 0 ? 1 : -1 };
+        this._cut = { t: 0, dir: d >= 0 ? 1 : -1, k: smoothstep(6.6, 8.6, this._peakSpeed) };
         this._brakeT = 0;
         this.plantFx = { k: clamp01(this._peakSpeed / 9) };
       }
@@ -3284,6 +3286,26 @@ export class LegoPlayerVisual {
           sampleKeys(act, CUT_KEYS, ct.t);
           if (ct.dir < 0) mirrorPose(act);
           this._mix(P, act, smoothstep(0, 0.06, ct.t) * (1 - smoothstep(0.24, CUT_DUR, ct.t)));
+          // flat out into it: he goes down into the turn and props himself on the inside hand
+          const hk = (ct.k || 0) * smoothstep(0.03, 0.12, ct.t) * (1 - smoothstep(0.2, 0.36, ct.t));
+          if (hk > 0.01) {
+            // (the body lies over toward where he is being pulled, whichever way he faces by now)
+            const al = Math.hypot(this._accX, this._accZ) || 1;
+            const lf = ((this._accX * Math.sin(this.curYaw) + this._accZ * Math.cos(this.curYaw)) / al) * T.CUT_LEAN * hk;
+            const ll = ((this._accX * Math.cos(this.curYaw) - this._accZ * Math.sin(this.curYaw)) / al) * T.CUT_LEAN * hk;
+            P.pitch += lf * 0.7;
+            P.roll -= ll;
+            const L = ll >= 0;
+            const down = hk * smoothstep(0.1, 0.35, Math.abs(ll));
+            this._mixCh(P, L ? 'armL' : 'armR', -0.3, down);
+            this._mixCh(P, L ? 'sprL' : 'sprR', L ? 0.75 : -0.75, down);
+            this._mixCh(P, L ? 'elbL' : 'elbR', 0.02, down);
+            this._mixCh(P, L ? 'legL' : 'legR', -1.25, down * 0.9);
+            this._mixCh(P, L ? 'kneeL' : 'kneeR', 2.1, down * 0.9);
+            this._mixCh(P, L ? 'legR' : 'legL', 0, down * 0.7);
+            this._mixCh(P, L ? 'legZR' : 'legZL', L ? -0.75 : 0.75, down * 0.9);
+            P.tilt += (L ? 1 : -1) * 0.35 * down;
+          }
         }
       }
       // Hard stop: plant the lead boot, sit into the trailing knee, arms out
@@ -3488,6 +3510,8 @@ export class LegoPlayerVisual {
     if (this.isGK && (diving || this._gkUp || C.lock < 0.98)) this._keepAboveTurf();
     // szczupak / nożyce / przewrotka end on the turf: hands, elbows and knees stay on the grass
     else if (state.aerial && FLOOR_AERIALS.has(state.aerial.kind)) this._keepAboveTurf(true);
+    // CIAŁA Z WAGĄ: whatever he lands on lies on the grass
+    else if (this._stun?.body && Math.hypot(this._stun.body.f, this._stun.body.s) > 0.5) this._keepAboveTurf(true);
     // krokodyl: lying on the grass (ground lock off), and on the way down / back up
     else if (state.croc || this._crocUp > 0) {
       this._keepAboveTurf(true);
@@ -3785,8 +3809,72 @@ export class LegoPlayerVisual {
     this._fidget = null;
   }
 
-  _startStun(slip = false) {
+  /**
+   * CIAŁA Z WAGĄ (bodyPhysics.js): who hit him, from where and how hard, how fast he ran and how he stood make the
+   * fall. null = no telling (no match around him, Rozwałka's blasts and ice): the old clips.
+   */
+  _physicalFall(state, match, vf, vs) {
+    if (!match?.players || match.mayhem || match.blind || match.amp || this.official) return null;
+    const x = state.pos?.x ?? this.root.position.x;
+    const z = state.pos?.z ?? this.root.position.z;
+    let hit = null;
+    let hd = 3.1;
+    for (const q of match.players) {
+      if (q.team === state.team || q.hidden || !q.pos) continue;
+      const d = Math.hypot(q.pos.x - x, q.pos.z - z) - (q.tackleTimer > 0 || q.hasBall ? 1 : 0);
+      if (d < hd) [hit, hd] = [q, d];
+    }
+    const own = this._tackle; // he went for it himself and it did not come off
+    const taken = hit && (hit.tackleTimer > 0 || hit.hasBall || hit.animState === 'tackle');
+    const slide = Boolean(taken && hit.tackleKind === 'slide' && (hit.tackleTimer > 0 || hit.animState === 'tackle'));
+    let power = own ? 0.4 : taken ? (slide ? 1.02 : 0.66) : 0.36;
+    // a heavier man goes down less easily, one at full pace more
+    const st = state.stats || this.playerData?.stats || {};
+    power *= 1.08 - 0.16 * clamp01(((st.def ?? 70) - 55) / 35);
+    power += 0.02 * Math.min(8, Math.hypot(vf, vs)) * (taken ? 1 : 0.4);
+    let hx = 0;
+    let hz = 0;
+    if (hit) {
+      hx = x - hit.pos.x;
+      hz = z - hit.pos.z;
+      if (slide) {
+        // his legs go the way the slider goes
+        hx = hx * 0.4 + (hit.vel?.x || 0) * 0.3;
+        hz = hz * 0.4 + (hit.vel?.z || 0) * 0.3;
+      }
+    }
+    if (!(Math.hypot(hx, hz) > 0.05)) {
+      hx = -(state.vel?.x || 0);
+      hz = -(state.vel?.z || 0);
+    }
+    const l = Math.hypot(hx, hz) || 1;
+    const fX = Math.sin(this.curYaw);
+    const fZ = Math.cos(this.curYaw);
+    const C = this._cur;
+    return createFall({
+      hitF: (hx * fX + hz * fZ) / l,
+      hitS: -(hx * fZ - hz * fX) / l,
+      power,
+      runF: vf,
+      runS: -vs,
+      low: slide,
+      // (out of his own slide he starts where he lies)
+      f: own ? THREE.MathUtils.clamp(C?.pitch || 0, -1.1, 1.1) : 0,
+      s: own ? THREE.MathUtils.clamp(C?.roll || 0, -1.1, 1.1) : 0,
+      seed: hashStr(`${this.id}:${Math.round(x * 2)}:${Math.round(z * 2)}`),
+    });
+  }
+
+  _startStun(slip = false, state = null, match = null, vf = 0, vs = 0) {
     const T = ANIM_TUNING;
+    const body = slip || !state ? null : this._physicalFall(state, match, vf, vs);
+    if (body) {
+      this._stun = { kind: 'stumble', look: null, t: 0, dur: 9, dir: 1, mirror: false, body };
+      this._tackle = null;
+      this._kick = null;
+      this._fidget = null;
+      return;
+    }
     let kind = 'stumble';
     if (slip) {
       kind = 'slip';
@@ -3989,6 +4077,7 @@ export class LegoPlayerVisual {
   /** Losing the ball: pirouette, pratfall or stumble, comic LEGO flailing, then back up. */
   _runStun(P, step, speed) {
     const s = this._stun;
+    if (s.body) return this._runBody(P, s, step, speed);
     // Already running off again: get up quicker
     s.t += step * (s.t > 0.45 && speed > 3 ? 2.2 : 1);
     if (s.hold) {
@@ -4059,6 +4148,40 @@ export class LegoPlayerVisual {
     const w = 1 - smoothstep(s.dur - 0.22, s.dur, t);
     this._mix(P, o, w);
     return w;
+  }
+
+  /** CIAŁA Z WAGĄ: one frame of the tipping, falling, getting up (bodyPhysics.js) over the run. */
+  _runBody(P, s, step, speed) {
+    const b = s.body;
+    s.t += step;
+    if (s.hold) {
+      s.holdT = (s.holdT || 0) + step;
+      if (speed > 2.5 || s.holdT > FALL_HOLD_MAX_SEC) s.hold = false;
+    }
+    b.hold = Boolean(s.hold);
+    stepFall(b, step, s.t > 0.45 && speed > 3);
+    if (b.fell) s.kind = 'fall';
+    if (!b.phase) {
+      this._stun = null;
+      return 0;
+    }
+    const o = this._anim.act;
+    setPose(o, A_ZERO);
+    fallPose(b, o);
+    const w = fallWeight(b);
+    const lean = 1 - w;
+    this._mix(P, o, w);
+    // still on his feet: he runs on, tipped, the arms out for balance
+    const th = Math.hypot(b.f, b.s);
+    const arms = lean * smoothstep(0.04, 0.3, th);
+    P.pitch += o.pitch * lean;
+    P.roll += o.roll * lean;
+    P.sprL += (0.55 + b.limb.armL.x) * arms;
+    P.sprR -= (0.55 + b.limb.armR.x) * arms;
+    P.armL += b.limb.armL.x * 0.9 * arms;
+    P.armR += b.limb.armR.x * 0.9 * arms;
+    P.nod -= 0.4 * o.pitch * lean;
+    return Math.max(w, 0.32 * smoothstep(0.02, 0.1, th));
   }
 
   /** The other slips (animLooks.js SLIP_LOOKS): the keys plus what moves on top of them. */
