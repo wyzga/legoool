@@ -41,10 +41,9 @@ export class OffscreenPips {
       this._hideAll();
       return;
     }
-    const W = window.innerWidth;
-    const H = window.innerHeight;
-    if (!W || !H) return this._hideAll();
     this._refreshAvoid();
+    const { W, H } = this;
+    if (!W || !H) return this._hideAll();
     cam.updateMatrixWorld();
     const out = collectPips(state, team, (x, y, z) => projectView(cam, x, y, z), W, H, this._avoid);
     this._draw(out, team);
@@ -84,6 +83,9 @@ export class OffscreenPips {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (now - this._avoidAt < PIPS.AVOID_EVERY_MS) return;
     this._avoidAt = now;
+    // (the window's size too: reading it every frame makes the browser lay the page out every frame)
+    this.W = window.innerWidth;
+    this.H = window.innerHeight;
     const list = [];
     for (const sel of AVOID_SELECTORS) {
       document.querySelectorAll(sel).forEach((el) => {

@@ -161,8 +161,14 @@ export class BlindView {
     if (!cam || !ctx || !state) return;
     // the canvas at the screen's size (a half-resolution backing store is plenty for soft rings)
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    const W = Math.max(1, Math.round(cv.clientWidth * dpr));
-    const H = Math.max(1, Math.round(cv.clientHeight * dpr));
+    // (its size every 15th frame: reading it makes the browser lay the page out)
+    if (!this._cw || !this._ch || (this._sizeAge = (this._sizeAge || 0) + 1) >= 15) {
+      this._sizeAge = 0;
+      this._cw = cv.clientWidth;
+      this._ch = cv.clientHeight;
+    }
+    const W = Math.max(1, Math.round(this._cw * dpr));
+    const H = Math.max(1, Math.round(this._ch * dpr));
     if (cv.width !== W || cv.height !== H) {
       cv.width = W;
       cv.height = H;

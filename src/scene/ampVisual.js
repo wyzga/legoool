@@ -153,7 +153,7 @@ function ampClass(Base) {
     /** A goal celebration's frame (celebrations.js, ampCelebrations.js). */
     poseCelebration(f) {
       if (!f) return;
-      this.root.updateMatrixWorld(true);
+      this.amp.group.updateWorldMatrix(true, false); // (frame() does the figure itself)
       this.amp.frame(f);
     }
 
@@ -188,7 +188,7 @@ function ampClass(Base) {
           f = mix(f, AMP_CLIPS.run.sample(this._cinePhase * AMP_CLIPS.run.duration), run);
         }
       }
-      this.root.updateMatrixWorld(true);
+      this.amp.group.updateWorldMatrix(true, false); // (frame() does the figure itself)
       this.amp.frame(f);
     }
 
@@ -282,7 +282,7 @@ function ampClass(Base) {
       // (a super strike tips the pivot: the frames below are upright)
       this.bodyPivot.rotation.set(0, 0, 0);
       this.bodyPivot.position.set(0, 0, 0);
-      this.root.updateMatrixWorld(true);
+      this.amp.group.updateWorldMatrix(true, false); // (frame() does the figure itself)
       this.amp.frame(f);
       this._updateFace(state, step, { match, speed, gkPose: state.gkPose || null, diving: Boolean(this._dive) });
       return 0;

@@ -1188,6 +1188,8 @@ const hash01 = (a, b) => {
 const FAN_SCREEN_H = 1.7; // standing fan height (fan units, scale 1)
 const LOD_NEAR_PX = 80;
 const LOD_HYSTERESIS = 1.12;
+/** up to this many near fans the stands count as "far away" (a strong card then moves them every second frame at 60 fps) */
+const CALM_NEAR_FANS = 40;
 // cull sphere around the seat: covers raised arms / scarves, goal jumps and the seated legs
 const FAN_CULL_CY = 1.0;
 const FAN_CULL_R = 2.0;
@@ -1361,6 +1363,11 @@ export class StadiumCrowd {
     this._lastPrepMs = -1;
     this._lastCamWorld = new THREE.Matrix4();
     this._lastCamProj = new THREE.Matrix4();
+    /** strong cards: the same saving while every fan on screen is a small one (the match cameras) */
+    this.calmHz = 45;
+    this._nearFans = 0;
+    /** did the last prepareRender() move the fans (world.js draws the pitch mirror on the other frames) */
+    this.moved = false;
   }
 
   async init(parentGroup, gltfLoader, manifest) {
@@ -1735,7 +1742,10 @@ export class StadiumCrowd {
    */
   prepareRender(camera, viewHeightPx = 1080) {
     if (this.flatFans && camera) this.flatFans.setCamera(camera, this.mainGroup);
-    if (this.throttle && this._reuseLastFrame(camera)) return;
+    this.moved = false;
+    if ((this.throttle || this._nearFans <= CALM_NEAR_FANS) && this._reuseLastFrame(camera)) return;
+    this.moved = true;
+    this._nearFans = 0;
     this.phones?.begin();
     for (const bucket of this.buckets) {
       if (!bucket.group.visible) continue;
@@ -1746,14 +1756,14 @@ export class StadiumCrowd {
   }
 
   /**
-   * Low tier: a frame that comes < 1/45 s (1 / throttleHz) after the last crowd update keeps its instance
+   * Low tier, and a strong one while the fans are small on screen: a frame that comes < 1/45 s (1 / throttleHz) after the last crowd update keeps its instance
    * data (at 60 fps the stands animate at 30 Hz; the camera still moves every frame, the fans' small bob
    * does not need it). Never across a camera cut, a fast whip or a zoom: the view culling stays
    * that of the frame it is drawn in (the cull spheres' margin covers a slow pan's one frame).
    */
   _reuseLastFrame(camera) {
     const now = performance.now();
-    if (!camera?.isPerspectiveCamera || this._lastPrepMs < 0 || now - this._lastPrepMs >= 1000 / this.throttleHz) {
+    if (!camera?.isPerspectiveCamera || this._lastPrepMs < 0 || now - this._lastPrepMs >= 1000 / (this.throttle ? this.throttleHz : this.calmHz)) {
       this._markPrepared(camera, now);
       return false;
     }
@@ -1768,7 +1778,11 @@ export class StadiumCrowd {
       a[4] * b[4] + a[5] * b[5] + a[6] * b[6],
       a[8] * b[8] + a[9] * b[9] + a[10] * b[10]
     );
-    if (dx * dx + dy * dy + dz * dz > 0.0625 || turn < 0.99966 || !this._lastCamProj.equals(camera.projectionMatrix)) {
+    // (the live camera breathes: its zoom changes a hair every frame, only a real zoom or a resize counts)
+    const p = this._lastCamProj.elements;
+    const q = camera.projectionMatrix.elements;
+    const zoom = Math.abs(q[5] / p[5] - 1) + Math.abs(q[0] / p[0] - 1) + Math.abs(q[8] - p[8]) + Math.abs(q[9] - p[9]);
+    if (dx * dx + dy * dy + dz * dz > 0.0625 || turn < 0.99966 || !(zoom < 0.02)) {
       this._markPrepared(camera, now);
       return false;
     }
@@ -1824,6 +1838,7 @@ export class StadiumCrowd {
       // a near fan stays near a bit longer (no LOD flicker at the threshold)
       const lim = nearDist * s.scale * (vis[i] === 1 ? LOD_HYSTERESIS : 1);
       const v = dx * dx + dy * dy + dz * dz < lim * lim ? 1 : 2;
+      if (v === 1) this._nearFans++;
       if (v !== vis[i]) {
         vis[i] = v;
         bucket.layoutDirty = true;
@@ -1874,6 +1889,9 @@ export class StadiumCrowd {
     let anyStand = false;
     for (let i = 0; i < count; i++) {
       const s = seats[i];
+      // off screen: no pose (it is worked out from the clock alone, so it is right again the frame he is back);
+      // the flags' bearers keep theirs, the flags are not culled
+      if (!vis[i] && !s.flagHolder) continue;
       const en = lively ? s.energy : 1;
       let dy = Math.sin(t * s.bobSpeed + s.phase) * (s.isUltra ? 0.036 : 0.018) * en;
       let armRotX = -0.1 + Math.sin(t * (lively ? s.armHz : 2.2) + s.phase) * 0.06 * en;

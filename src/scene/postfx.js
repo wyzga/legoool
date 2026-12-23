@@ -1472,6 +1472,8 @@ export class PostFX {
     const prevAutoClear = renderer.autoClear;
 
     // 1. HDR scene
+    // (the depth is copied out of the multisampled picture only when a pass below reads it)
+    T.scene.resolveDepthBuffer = Boolean(cfg.ao || cfg.mbObjects || fx.motion > 0 || fx.dof > 0.002 || (fx.flare > 0.005 && this._lights.length > 0));
     renderer.setRenderTarget(T.scene);
     renderer.render(scene, camera);
     // every pass below overwrites its whole target (bloom upsample adds on purpose): skip clears

@@ -1762,6 +1762,8 @@ function mergeRigidParts(root, pivotList, keep = []) {
 // ---------------------------------------------------------------------------------------------
 // (also on the stadium's day shadow proxies, dayLight.js: the same "shadow map only" switch covers them)
 export const SHADOW_PROXY_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+// (their own depth material: with three.js's one shared with the plain casters every switch looked the shader up again)
+export const SHADOW_DEPTH_MAT = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
 
 // ---------------------------------------------------------------- weather on the plastic
 // Rain: water drops sit on every face (they ride along with the figure: placed in the mesh's own
@@ -2195,6 +2197,26 @@ export function setKlocuchShadowProxyVisible(visible) {
 }
 const _zeroBone = new THREE.Matrix4().makeScale(0, 0, 0);
 
+// world.js: inside one drawn frame nobody moves between its pictures, so every skeleton is worked out and sent to the
+// GPU once. Outside it (-1: the menu's figures, the cards) three.js does it for every render, as ever.
+let poseFrame = -1;
+let poseCount = 0;
+export function holdKlocuchPoses(on) {
+  poseFrame = on ? (poseCount = (poseCount + 1) % 1e9) : -1;
+}
+
+/** The same for a skeleton of its own (the AMP crutches): one update per drawn frame. */
+export function updateOncePerFrame(skeleton) {
+  const update = skeleton.update.bind(skeleton);
+  let done = -1;
+  skeleton.update = () => {
+    if (poseFrame >= 0 && done === poseFrame) return;
+    done = poseFrame;
+    update();
+  };
+  return skeleton;
+}
+
 /**
  * Skeleton over the rig pivots in the current (rest) pose. Also records, for every mesh under the
  * root, its rest transform relative to the root (so the skinned geometry can be rebuilt later in
@@ -2210,7 +2232,10 @@ function figureSkeleton(root, pivotList) {
     if (o.isMesh) rest.set(o, new THREE.Matrix4().multiplyMatrices(rootInv, o.matrixWorld));
   });
   const update = skeleton.update.bind(skeleton);
+  let done = -1;
   skeleton.update = () => {
+    if (poseFrame >= 0 && done === poseFrame) return; // (this frame's second picture: the pitch's mirror, then the view)
+    done = poseFrame;
     update();
     for (let i = 0; i < bones.length; i++) {
       for (let b = bones[i]; b && b !== root; b = b.parent) {
@@ -2394,6 +2419,7 @@ function addShadowProxy(rig, height) {
   proxy.receiveShadow = false;
   proxy.frustumCulled = false; // poses (dives, bicycle kicks) leave the rest-pose bounds
   proxy.userData.shadowProxy = true;
+  proxy.customDepthMaterial = SHADOW_DEPTH_MAT;
   proxy.onBeforeShadow = () => {
     geo.drawRange.count = Infinity;
   };

@@ -243,7 +243,7 @@ const wx = src('scene/weather.js');
 ok(/uniform float uWxFrost;/.test(wx) && /setFrozenPitch\(on\)/.test(wx) && /wxFk \*= 1\.0 - bpLineK/.test(wx), 'weather.js: the frozen turf, the lines left white');
 ok(/setFrozen\(on\)/.test(src('scene/reymonta1998.js')), 'reymonta1998.js: the ground round the pitch under snow');
 // the ploughed sweeps run down the pitch (along x: their bands across z, bent by x)
-ok(/float wxPu = wxP\.y \+ [0-9.]+ \* wxP\.x \* wxP\.x/.test(wx) && wx.includes('FROST_LOOK.PLOUGH_DARK') && wx.includes('|wx9'), 'weather.js: the ploughed sweeps from goal line to goal line (a new shader key)');
+ok(/float wxPu = wxP\.y \+ [0-9.]+ \* wxP\.x \* wxP\.x/.test(wx) && wx.includes('FROST_LOOK.PLOUGH_DARK') && wx.includes('|wx10'), 'weather.js: the ploughed sweeps from goal line to goal line (a new shader key)');
 ok(FL.PLOUGH_DARK > 0.1 && FL.PLOUGH_DARK < 0.4 && FL.RIDGE < 0.3, `the sweeps: darker by ${FL.PLOUGH_DARK}, ridges faint (${FL.RIDGE}: never read as lines)`);
 // the snow round the pitch: built on a stand-in (no canvas in node), its plates and banks measured
 {

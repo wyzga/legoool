@@ -9,7 +9,7 @@
  *   amp.play('drive', t);          // an animation at time t: ampAnims.js AMP_CLIPS
  */
 import * as THREE from 'three';
-import { buildKlocuchFigure, applyKlocuchPose } from './klocuchFigure.js';
+import { SHADOW_DEPTH_MAT, applyKlocuchPose, buildKlocuchFigure, updateOncePerFrame } from './klocuchFigure.js';
 import { AMP_CLIPS } from './ampAnims.js';
 
 const CRUTCH_LEN = 0.88; // grip -> tip, unscaled figure units
@@ -83,27 +83,96 @@ function solve3(m, r) {
   return [0, 1, 2].map((c) => det(m.map((row, i) => row.map((v, j) => (j === c ? r[i] : v)))) / d);
 }
 
-function createCrutch(materials) {
-  const { upper: upperPaint, lower: lowerPaint, rubber } = materials;
+// The two crutches of a man are drawn as one skinned mesh: ten rigid parts (rods, tips, grips, cuffs), a bone each,
+// their colours and gloss in the vertices. (As ten meshes they were half of a match's draw calls.)
+const RUBBER = { color: '#181a20', roughness: 0.5, metalness: 0 };
+const alu = (color) => ({ color: color || '#c3c9d1', roughness: 0.28, metalness: color ? 0.35 : 0.85 });
+const crutchGeos = new Map(); // by the two paints
+let crutchMat = null;
+
+function crutchMaterial() {
+  if (crutchMat) return crutchMat;
+  crutchMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
+  crutchMat.name = 'AmpCrutches';
+  crutchMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aGloss;\nvarying vec2 vGloss;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = aGloss;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGloss;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= vGloss.x;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= vGloss.y;');
+  };
+  crutchMat.customProgramCacheKey = () => 'ampCrutches';
+  return crutchMat;
+}
+
+/** Both crutches' parts in one geometry, each in its own bone's units: lower rod, upper rod, tip, grip, cuff; twice. */
+function crutchGeometry(paint) {
+  const key = `${paint.upper || ''}|${paint.lower || ''}`;
+  let geo = crutchGeos.get(key);
+  if (geo) return geo;
+  const rod = new THREE.CylinderGeometry(1, 1, 1, 14);
+  const grip = new THREE.CapsuleGeometry(0.043, 0.24, 6, 14);
+  grip.rotateX(Math.PI / 2);
+  // the forearm cuff: an open ring (the gap faces forward)
+  const cuff = new THREE.TorusGeometry(CUFF_R, 0.03, 8, 24, Math.PI * 1.55);
+  cuff.rotateZ(Math.PI * 0.725);
+  cuff.rotateX(Math.PI / 2);
+  const parts = [[rod, alu(paint.lower)], [rod, alu(paint.upper)], [rod, RUBBER], [grip, RUBBER], [cuff, RUBBER]];
+  const pos = [];
+  const nor = [];
+  const col = [];
+  const gloss = [];
+  const skin = [];
+  const weight = [];
+  const index = [];
+  const c = new THREE.Color();
+  for (let i = 0; i < parts.length * 2; i++) {
+    const [g, look] = parts[i % parts.length];
+    const first = pos.length / 3;
+    const n = g.attributes.position.count;
+    pos.push(...g.attributes.position.array);
+    nor.push(...g.attributes.normal.array);
+    c.set(look.color);
+    for (let k = 0; k < n; k++) {
+      col.push(c.r, c.g, c.b);
+      gloss.push(look.roughness, look.metalness);
+      skin.push(i, 0, 0, 0);
+      weight.push(1, 0, 0, 0);
+    }
+    for (const k of g.index.array) index.push(first + k);
+  }
+  geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('aGloss', new THREE.Float32BufferAttribute(gloss, 2));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skin, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weight, 4));
+  geo.setIndex(index);
+  crutchGeos.set(key, geo);
+  for (const g of [rod, grip, cuff]) g.dispose();
+  return geo;
+}
+
+/** The mesh over both crutches' bones (createCrutch); it goes into the figure's group. */
+function createCrutchMesh(paint, bones) {
+  const mesh = new THREE.SkinnedMesh(crutchGeometry(paint), crutchMaterial());
+  mesh.name = 'Crutches';
+  const units = bones.map(() => new THREE.Matrix4()); // (the parts are in their bones' own units)
+  mesh.bind(updateOncePerFrame(new THREE.Skeleton(bones, units)), new THREE.Matrix4());
+  mesh.castShadow = true;
+  mesh.customDepthMaterial = SHADOW_DEPTH_MAT;
+  mesh.frustumCulled = false; // (its place is its bones')
+  return mesh;
+}
+
+function createCrutch() {
   const group = new THREE.Group();
   group.name = 'Crutch';
-  const add = (geo, mat) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.castShadow = true;
-    group.add(m);
-    return m;
-  };
-  const rod = new THREE.CylinderGeometry(1, 1, 1, 14);
-  const lower = add(rod, lowerPaint);
-  const upper = add(rod, upperPaint);
-  const tip = add(rod, rubber);
-  const grip = add(new THREE.CapsuleGeometry(0.043, 0.24, 6, 14), rubber);
-  grip.rotation.x = Math.PI / 2;
-  // the forearm cuff: an open ring (the gap faces forward)
-  const cuffGeo = new THREE.TorusGeometry(CUFF_R, 0.03, 10, 40, Math.PI * 1.55);
-  cuffGeo.rotateZ(Math.PI * 0.725);
-  cuffGeo.rotateX(Math.PI / 2);
-  const cuff = add(cuffGeo, rubber);
+  const [lower, upper, tip, grip, cuff] = (group.userData.bones = Array.from({ length: 5 }, () => new THREE.Bone()));
+  group.add(lower, upper, tip, grip, cuff);
 
   const up = new THREE.Vector3(0, 1, 0);
   const d = new THREE.Vector3();
@@ -152,35 +221,33 @@ export function createAmpFigure({ role = 'player', side = role === 'keeper' ? 'L
   body.add(fig.root);
   group.add(body);
 
-  const materials = {
-    upper: new THREE.MeshStandardMaterial({ color: paint.upper || '#c3c9d1', roughness: 0.28, metalness: paint.upper ? 0.35 : 0.85 }),
-    lower: new THREE.MeshStandardMaterial({ color: paint.lower || '#c3c9d1', roughness: 0.28, metalness: paint.lower ? 0.35 : 0.85 }),
-    rubber: new THREE.MeshStandardMaterial({ color: '#181a20', roughness: 0.5 }),
-  };
   const crutches = keeper
     ? []
     : ['L', 'R'].map((armSide) => {
-        const crutch = createCrutch(materials);
+        const crutch = createCrutch();
         const holder = new THREE.Group(); // unscaled figure units
         holder.scale.setScalar(s);
         holder.add(crutch);
         group.add(holder);
         return { armSide, crutch, holder };
       });
+  if (crutches.length) group.add(createCrutchMesh(paint, crutches.flatMap((c) => c.crutch.userData.bones)));
 
   const v = new THREE.Vector3();
   /** A node's point in `space`'s own units. */
   const at = (node, space, x = 0, y = 0, z = 0) => space.worldToLocal(node.localToWorld(new THREE.Vector3(x, y, z)));
 
-  /** The lowest point of the standing sole(s), in the group's units. */
+  const inv = new THREE.Matrix4();
+  /** The height of a node's point in the group's units; right after group.updateMatrixWorld(true) and inv from it. */
+  const heightOf = (node, x, y, z) => v.set(x, y, z).applyMatrix4(node.matrixWorld).applyMatrix4(inv).y;
+
+  const feet = keeper ? [fig.nodes.ankleL, fig.nodes.ankleR] : [side === 'L' ? fig.nodes.ankleR : fig.nodes.ankleL];
+  /** The lowest point of the standing sole(s), in the group's units (its world matrices up to date). */
   function soleLow() {
     let low = Infinity;
-    const feet = keeper ? [fig.nodes.ankleL, fig.nodes.ankleR] : [side === 'L' ? fig.nodes.ankleR : fig.nodes.ankleL];
+    inv.copy(group.matrixWorld).invert();
     for (const ankle of feet) {
-      for (const z of [D.bootZ - D.bootD / 2, D.bootZ + D.bootD / 2]) {
-        v.copy(at(ankle, group, 0, -D.ankleY, z));
-        low = Math.min(low, v.y);
-      }
+      low = Math.min(low, heightOf(ankle, 0, -D.ankleY, D.bootZ - D.bootD / 2), heightOf(ankle, 0, -D.ankleY, D.bootZ + D.bootD / 2));
     }
     return low;
   }
@@ -198,9 +265,20 @@ export function createAmpFigure({ role = 'player', side = role === 'keeper' ? 'L
   }
 
   const last = [null, null]; // each arm's last solution
+  const toHolder = new THREE.Matrix4();
+  const upperArm = new THREE.Matrix4();
+  const foreArm = new THREE.Matrix4();
+  /** The matrix from `from`'s own units to those of its ancestor `to` (their local matrices up to date). */
+  const between = (out, from, to) => {
+    out.identity();
+    for (let n = from; n && n !== to; n = n.parent) out.premultiply(n.matrix);
+    return out;
+  };
   /**
    * Turn one arm (shoulder swing, spread, elbow) until the hand holds its crutch: CRUTCH_LEN from the
    * tip, toward the shoulder. Returns the hand's place in the holder's units.
+   * The tries turn two joints only, so just the hand's point is carried through them (the whole figure's
+   * matrices for each try were a fifth of the processor's time in a match); the arm is set at the end.
    */
   function reach(left, holder, tipAt) {
     const n = fig.nodes;
@@ -208,8 +286,10 @@ export function createAmpFigure({ role = 'player', side = role === 'keeper' ? 'L
     const elbow = left ? n.elbowL : n.elbowR;
     const hand = left ? n.handL : n.handR;
     const out = left ? 1 : -1;
-    arm.updateWorldMatrix(true, true);
-    const shoulder = at(arm, holder);
+    toHolder.copy(holder.matrixWorld).invert().multiply(arm.parent.matrixWorld);
+    between(upperArm, elbow.parent, arm);
+    const wrist = new THREE.Vector3(0, -0.07, 0).applyMatrix4(between(foreArm, hand, elbow));
+    const shoulder = arm.position.clone().applyMatrix4(toHolder);
     const target = shoulder.sub(tipAt).setLength(CRUTCH_LEN).add(tipAt);
     const lo = [-2.7, left ? -0.35 : -2.3, -2.25];
     const hi = [1.9, left ? 2.3 : 0.35, -0.05];
@@ -217,8 +297,9 @@ export function createAmpFigure({ role = 'player', side = role === 'keeper' ? 'L
     const grip = (qq) => {
       arm.rotation.set(qq[0], 0, qq[1]);
       elbow.rotation.set(qq[2], 0, -out * 0.16 * Math.min(1, -qq[2]));
-      arm.updateWorldMatrix(false, true);
-      return at(hand, holder, 0, -0.07, 0);
+      arm.updateMatrix();
+      elbow.updateMatrix();
+      return wrist.clone().applyMatrix4(elbow.matrix).applyMatrix4(upperArm).applyMatrix4(arm.matrix).applyMatrix4(toHolder);
     };
     for (let it = 0; it < 14; it++) {
       const p = grip(q);
@@ -237,7 +318,9 @@ export function createAmpFigure({ role = 'player', side = role === 'keeper' ? 'L
       for (let j = 0; j < 3; j++) q[j] = Math.max(lo[j], Math.min(hi[j], q[j] + Math.max(-0.45, Math.min(0.45, step[j]))));
     }
     last[left ? 0 : 1] = q.slice();
-    return grip(q);
+    const held = grip(q);
+    arm.updateMatrixWorld(true);
+    return held;
   }
 
   /** One frame of an animation (see ampAnims.js). */
@@ -248,11 +331,12 @@ export function createAmpFigure({ role = 'player', side = role === 'keeper' ? 'L
     body.position.set((q.x || 0) * s, D.hipY * s, (q.z || 0) * s);
     group.updateMatrixWorld(true);
     const g = q.g || 0;
-    body.position.y = (q.h ?? D.hipY) * s * (1 - g) + (D.hipY * s - soleLow()) * g;
-    group.updateMatrixWorld(true);
-    let under = 0;
-    for (const [node, x, y, z] of probes) under = Math.min(under, at(node, group, x, y, z).y);
-    body.position.y -= under;
+    const sole = soleLow(); // (sets inv)
+    let low = Infinity;
+    for (const [node, x, y, z] of probes) low = Math.min(low, heightOf(node, x, y, z));
+    // (the body only goes up or down from here: its points with it, by as much)
+    const up = (q.h ?? D.hipY) * s * (1 - g) + (D.hipY * s - sole) * g - D.hipY * s;
+    body.position.y += up - Math.min(0, low + up);
     group.updateMatrixWorld(true);
 
     for (const { armSide, crutch, holder } of crutches) {
@@ -275,7 +359,7 @@ export function createAmpFigure({ role = 'player', side = role === 'keeper' ? 'L
       if (q.carry || tipAt.y > 0.02) tipAt.sub(hand).setLength(CRUTCH_LEN).add(hand);
       crutch.userData.set(hand, cuffAt, tipAt, new THREE.Vector3(left ? 1 : -1, 0, 0));
     }
-    group.updateMatrixWorld(true);
+    for (const { holder } of crutches) holder.updateMatrixWorld(true); // (the arms: reach)
   }
 
   function play(name, t) {

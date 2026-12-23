@@ -7,7 +7,7 @@ import { isParkVenue } from '../game/retroEra.js';
 import { FROST_SURFACE } from '../game/winterPitch.js';
 import { reymontaYear } from './reymonta1998.js';
 import { PlayerMeshFactory, setBlobShadowStrong } from './playerMesh.js';
-import { getKlocuchKitAtlas, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKitAtlas, setKlocuchLod, setKlocuchLodDetail, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
+import { getKlocuchKitAtlas, holdKlocuchPoses, refreshKlocuchSkin, setKlocuchDetail, setKlocuchKitAtlas, setKlocuchLod, setKlocuchLodDetail, setKlocuchShadowProxyVisible } from './klocuchFigure.js';
 import { BallVisual } from './ballMesh.js';
 import { StadiumCameraController } from './camera.js';
 import { PostFX, postfxWillRender, OBJECT_BLUR_TUNING } from './postfx.js';
@@ -35,6 +35,8 @@ import { PlayCues } from './playCues.js';
 import { BallContactDirector, VolleyRing } from './ballContact.js';
 import { BodyLanguage } from './bodyLanguage.js';
 import { FanCam } from './fanCam.js';
+import { installFastMatrices } from './fastMatrices.js';
+import { installSoftLamps } from './softLamps.js';
 
 // phases in which the men can pick up dirt (game/kitDirt.js): play, and the restarts a foul / fall leads into
 const LIVE_DIRT_PHASES = new Set(['playing', 'set_piece', 'kickoff']);
@@ -43,6 +45,28 @@ const LIVE_DIRT_PHASES = new Set(['playing', 'set_piece', 'kickoff']);
 const CUTAWAY_CAMERA_Z = 24;
 // figure height (game units) and its size in canvas pixels at which the full / the lighter copy takes over
 const FIGURE_LOD = { HEIGHT: 2.35, FULL_PX: 260, LOW_PX: 220 };
+
+/** Whether everything over an object in the scene is switched on (the object's own switch the renderer sees to). */
+function shownInScene(o, scene) {
+  for (let p = o.parent; p; p = p.parent) {
+    if (p === scene) return true;
+    if (!p.visible) return false;
+  }
+  return false;
+}
+
+/**
+ * three's own order of the solid objects (by material), with the materials of one shader program kept together:
+ * every change of program sends all the lamps' numbers again, and there were three times as many as programs.
+ */
+function sortByProgram(a, b) {
+  if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
+  if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
+  const m = a.material;
+  const n = b.material;
+  if (m !== n) return (m._drawGroup || 0) - (n._drawGroup || 0) || m.id - n.id;
+  return a.z - b.z || a.id - b.id;
+}
 
 export class LegoNightWorld {
   constructor(containerEl) {
@@ -82,6 +106,7 @@ export class LegoNightWorld {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = LOW_END ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this._shadowProxiesInShadowPassOnly();
+    this.renderer.setOpaqueSort(sortByProgram);
 
     const canvas = this.renderer.domElement;
     canvas.style.width = '100%';
@@ -99,6 +124,8 @@ export class LegoNightWorld {
     }
 
     this.scene = new THREE.Scene();
+    installFastMatrices(this.scene);
+    if (LOW_END) installSoftLamps();
     this.gltfLoader = new GLTFLoader();
     // stadium-night.glb ships meshopt-compressed + quantized (scripts/optimize_assets.mjs)
     this.gltfLoader.setMeshoptDecoder(MeshoptDecoder);
@@ -711,6 +738,15 @@ export class LegoNightWorld {
 
   /** Final per-frame view work (camera already placed), then the post-processed render. */
   _render(dt) {
+    holdKlocuchPoses(true); // (the mirror and the view: one pose, one upload)
+    try {
+      this._renderFrame(dt);
+    } finally {
+      holdKlocuchPoses(false);
+    }
+  }
+
+  _renderFrame(dt) {
     const camera = this.cameraController.camera;
     if (this._startLevel && this.stadium?.keyLight) {
       const { quality, stage } = this._startLevel;
@@ -737,6 +773,31 @@ export class LegoNightWorld {
     } else this.postfx.render(this.scene, camera, dt);
   }
 
+  /**
+   * A dry pitch's faint sheen is redrawn at most 45 times a second, on a frame that does not also move the stands
+   * (at 60 fps the two take turns). A wet pitch, a camera cut or a zoom: redrawn at once.
+   */
+  _mirrorHolds(refl, camera, wet) {
+    const now = performance.now();
+    const age = now - (this._mirrorAt ?? -1e9);
+    const eye = camera.matrixWorld.elements;
+    const was = (this._mirrorEye ??= new Float64Array(17));
+    let same = refl.drawn && wet < PITCH_REFLECTION.MIN_WET && age < 30;
+    if (same) {
+      const dx = eye[12] - was[12];
+      const dy = eye[13] - was[13];
+      const dz = eye[14] - was[14];
+      const turn = Math.min(eye[0] * was[0] + eye[1] * was[1] + eye[2] * was[2], eye[8] * was[8] + eye[9] * was[9] + eye[10] * was[10]);
+      const zoom = Math.abs(camera.projectionMatrix.elements[5] / was[16] - 1);
+      same = dx * dx + dy * dy + dz * dz < 0.0625 && turn > 0.99966 && zoom < 0.01;
+    }
+    if (same && (age < 1000 / 45 || this.stadium?.crowd?.moved)) return true;
+    this._mirrorAt = now;
+    was.set(eye);
+    was[16] = camera.projectionMatrix.elements[5];
+    return false;
+  }
+
   /** The mirrored view of the pitch. Ultra keeps a soft sheen even between showers. */
   _renderPitchReflection(camera) {
     const refl = this.pitchReflection;
@@ -758,20 +819,31 @@ export class LegoNightWorld {
     if (this._singlePassFrame === 2 || !this._reflTagged) {
       this._reflTagged = true;
       const st = this.stadium;
-      tagReflected(st?.ledBoards?.group, P.LAYER_GLOW);
-      for (const fs of st?.floodlightSprites || []) tagReflected(fs.sprite, P.LAYER_GLOW);
-      tagReflected(this.ballVisual?.ballPivot, P.LAYER_GLOW);
-      for (const g of st?.goals || []) tagReflected(g.group, P.LAYER_SOLID);
-      tagReflected(st?.cornerFlags?.group, P.LAYER_SOLID);
+      const roots = (this._reflRoots = []);
+      const tag = (o, layer, skip) => {
+        if (!o) return;
+        tagReflected(o, layer, skip);
+        roots.push(o);
+      };
+      tag(st?.ledBoards?.group, P.LAYER_GLOW);
+      for (const fs of st?.floodlightSprites || []) tag(fs.sprite, P.LAYER_GLOW);
+      tag(this.ballVisual?.ballPivot, P.LAYER_GLOW);
+      for (const g of st?.goals || []) tag(g.group, P.LAYER_SOLID);
+      tag(st?.cornerFlags?.group, P.LAYER_SOLID);
       for (const v of this.playerVisuals || []) {
-        tagReflected(v.root, P.LAYER_SOLID, [v.controlRingGroup, v.superAuraMesh, v.superPulseMesh, v.passRingMesh, v.hintRingMesh, v.teamRingMesh, v.nametagSprite]);
+        tag(v.root, P.LAYER_SOLID, [v.controlRingGroup, v.superAuraMesh, v.superPulseMesh, v.passRingMesh, v.hintRingMesh, v.teamRingMesh, v.nametagSprite]);
       }
       // every light reaches the mirrored view too (same lighting, same shader programs as the main view)
       this.scene.traverse((o) => {
-        if (o.isLight) o.layers.enable(P.LAYER_GLOW);
+        if (!o.isLight) return;
+        o.layers.enable(P.LAYER_GLOW);
+        roots.push(o);
       });
     }
-    if (refl.render(this.scene, camera, wet)) {
+    const only = (this._reflOnly ??= []);
+    only.length = 0;
+    for (const o of this._reflRoots) if (shownInScene(o, this.scene)) only.push(o);
+    if (this._mirrorHolds(refl, camera, wet) || refl.render(this.scene, camera, wet, only)) {
       const rain = THREE.MathUtils.smoothstep(wet, P.MIN_WET, 0.6);
       const k = refl.quality === 'ultra'
         ? THREE.MathUtils.lerp(0.31, P.STRENGTH, rain)
@@ -789,11 +861,13 @@ export class LegoNightWorld {
    * the same drawn in one pass.
    */
   _singlePassTransparent() {
+    const props = this.renderer.properties;
     this.scene.traverse((o) => {
       const m = o.material;
       if (!m) return;
       for (const x of Array.isArray(m) ? m : [m]) {
         if (x.transparent && x.side === THREE.DoubleSide && !x.forceSinglePass) x.forceSinglePass = true;
+        x._drawGroup = props.get(x).currentProgram?.id ?? 0; // (sortByProgram)
       }
     });
   }

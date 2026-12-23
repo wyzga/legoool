@@ -39,6 +39,8 @@ export class PitchReflection {
     this.camera = new THREE.PerspectiveCamera();
     this.camera.matrixAutoUpdate = true;
     this.active = false;
+    /** a picture is in the target, taken at this quality (world.js may show it for one more frame) */
+    this.drawn = false;
     this.quality = 'high';
     this._plane = new THREE.Plane();
     this._normal = new THREE.Vector3(0, 1, 0);
@@ -58,6 +60,7 @@ export class PitchReflection {
   setQuality(q) {
     if (q === this.quality) return;
     this.quality = q;
+    this.drawn = false;
     // Sample a wider reflection lobe on dry studs, a narrow one on wet plates.
     const mip = q === 'ultra';
     if (this.texture.generateMipmaps !== mip) {
@@ -74,11 +77,13 @@ export class PitchReflection {
 
   /**
    * Render the mirrored view. Call before the main render of the frame (camera already placed).
+   * @param {THREE.Object3D[] | null} only what the mirror shows, lights included (null: the whole scene is searched)
    * @returns {boolean} whether the target holds this frame's reflection
    */
-  render(scene, camera, wet) {
+  render(scene, camera, wet, only = null) {
     const P = PITCH_REFLECTION;
     this.active = false;
+    this.drawn = false;
     if (!this.wanted(wet)) return false;
     const r = this.renderer;
     const N = this._normal;
@@ -141,9 +146,19 @@ export class PitchReflection {
     r.setClearColor(0x000000, 0);
     r.autoClear = true;
     r.setRenderTarget(this.target);
+    // three.js looks through every object of the scene for the few on the mirror's layers: here it gets those alone
+    const children = scene.children;
+    const autoWorld = scene.matrixWorldAutoUpdate;
+    if (only) {
+      scene.updateMatrixWorld();
+      scene.matrixWorldAutoUpdate = false;
+      scene.children = only;
+    }
     try {
       r.render(scene, vc);
     } finally {
+      scene.children = children;
+      scene.matrixWorldAutoUpdate = autoWorld;
       r.setRenderTarget(prevTarget);
       r.setClearColor(this._clear, prevAlpha);
       r.autoClear = prevAuto;
@@ -154,6 +169,7 @@ export class PitchReflection {
     this.stats.w = w;
     this.stats.h = h;
     this.active = true;
+    this.drawn = true;
     return true;
   }
 

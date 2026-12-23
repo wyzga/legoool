@@ -43,6 +43,9 @@ export class ControlMarker {
     this.containerEl = containerEl;
     this.badges = [];
     this._missed = 0;
+    this._w = 0;
+    this._h = 0;
+    this._sizeAge = 0;
   }
 
   /**
@@ -56,8 +59,14 @@ export class ControlMarker {
     this._missed = 0;
     let n = 0;
     if (show && this.containerEl) {
-      const w = this.containerEl.clientWidth;
-      const h = this.containerEl.clientHeight;
+      // (asking the page for its size makes it lay the HUD out on the spot: twice a second is enough)
+      if (--this._sizeAge <= 0) {
+        this._sizeAge = 30;
+        this._w = this.containerEl.clientWidth;
+        this._h = this.containerEl.clientHeight;
+      }
+      const w = this._w;
+      const h = this._h;
       for (let i = 0; i < players.length && w > 0 && h > 0; i++) {
         const p = players[i];
         if (!p.isControlled) continue;

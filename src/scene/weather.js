@@ -768,9 +768,11 @@ export class WeatherFx {
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
-            {
+            if (uWxWet > 0.0) {
               float wxPud2 = smoothstep(0.52, 0.8, wxNoise(vWxPos * 0.16) * 0.7 + wxNoise(vWxPos * 0.55) * 0.3);
               roughnessFactor = mix(roughnessFactor, mix(0.32, 0.07, wxPud2), uWxWet);
+            }
+            {
               roughnessFactor = mix(roughnessFactor, 0.92, min(1.0, wxMk.r) * 0.6 * (1.0 - uWxWet));
               roughnessFactor = mix(roughnessFactor, 0.06, wxIceK); // ice: glassy
             }`
@@ -783,7 +785,7 @@ export class WeatherFx {
 #include <opaque_fragment>`);
       };
       const prevKey = pm.customProgramCacheKey?.bind(pm);
-      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx9`;
+      pm.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wx10`;
       pm.needsUpdate = true;
     }
 
