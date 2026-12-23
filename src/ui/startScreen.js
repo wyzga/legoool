@@ -956,6 +956,7 @@ export class StartScreen {
 
   // ---- input ----
   _onPointerMove(e) {
+    this.mouseAt = `${e.clientX},${e.clientY}`;
     if (REDUCED || COARSE || this._parallaxRaf) return;
     const x = e.clientX / Math.max(1, window.innerWidth) - 0.5;
     const y = e.clientY / Math.max(1, window.innerHeight) - 0.5;
@@ -969,6 +970,8 @@ export class StartScreen {
   /** Mouse over a tile focuses it (like the d-pad does). */
   _onPointerOver(e) {
     if (e.pointerType && e.pointerType !== 'mouse') return;
+    // a mouse at rest that a tile slid under (the new level coming in, the focused one rising) picks nothing
+    if (this.mouseAt === `${e.clientX},${e.clientY}`) return;
     const row = e.target.closest?.('.sm-set-row');
     if (row) {
       const i = Number(row.dataset.row) || 0;
@@ -1022,6 +1025,24 @@ export class StartScreen {
     const enabled = this._enabledItems();
     if (!enabled.length) return;
     this.focusIndex = (this.focusIndex + delta + enabled.length) % enabled.length;
+    this._syncFocus();
+  }
+
+  /** Up / down: the tile over or under the focused one (round the edge too); in a single row, the next one. */
+  _moveRow(dir) {
+    const enabled = this._enabledItems();
+    const tiles = enabled.map((i) => this.uiEl.querySelector(`.sm-tile[data-menu-id="${i.id}"]`));
+    const cur = tiles[this.focusIndex];
+    const rows = [...new Set(tiles.map((el) => el?.offsetTop ?? 0))].sort((a, b) => a - b);
+    if (!cur || rows.length < 2) return void this._moveFocus(dir);
+    const top = rows[(rows.indexOf(cur.offsetTop) + dir + rows.length) % rows.length];
+    const mid = (el) => el.offsetLeft + el.offsetWidth / 2;
+    let best = -1;
+    tiles.forEach((el, i) => {
+      if (el?.offsetTop !== top) return;
+      if (best < 0 || Math.abs(mid(el) - mid(cur)) < Math.abs(mid(tiles[best]) - mid(cur)) - 1) best = i;
+    });
+    this.focusIndex = best;
     this._syncFocus();
   }
 
@@ -1275,12 +1296,15 @@ export class StartScreen {
     } else if ((e.code === 'Escape' || e.code === 'Backspace') && this.level !== 'root') {
       e.preventDefault();
       this._back();
-    } else if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
       e.preventDefault();
       this._moveFocus(1);
-    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
       e.preventDefault();
       this._moveFocus(-1);
+    } else if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+      e.preventDefault();
+      this._moveRow(e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : -1);
     } else if (e.code === 'Enter' || e.code === 'Space') {
       e.preventDefault();
       const active = this._enabledItems()[this.focusIndex];
@@ -1338,7 +1362,7 @@ export class StartScreen {
     } else if (nav.dx) {
       this._moveFocus(Math.sign(nav.dx));
     } else if (nav.dy) {
-      this._moveFocus(Math.sign(nav.dy));
+      this._moveRow(Math.sign(nav.dy));
     } else if (nav.confirm || nav.start) {
       const active = this._enabledItems()[this.focusIndex];
       if (active) this._activate(active.id);
@@ -1515,7 +1539,7 @@ export class StartScreen {
         <span class="sm-kicker">${t('Stadion im. Henryka Reymana · 6 na 6')}</span>
       </header>
 
-      <section class="sm-focus" aria-live="polite">${this._focusHtml(active)}</section>
+      <section class="sm-focus" data-level="${this.level}" aria-live="polite">${this._focusHtml(active)}</section>
 
       <nav class="sm-tiles" data-level="${this.level}" aria-label="${t('Tryby gry')}">
         ${crumbHtml}
@@ -1523,7 +1547,7 @@ export class StartScreen {
       </nav>
 
       <footer class="sm-foot">
-        <span class="sm-foot-hint sm-kb-only">${keyCap('left')}${keyCap('right')}<span>${t('Nawigacja')}</span></span>
+        <span class="sm-foot-hint sm-kb-only">${keyCap('left')}${keyCap('right')}${inOffline ? keyCap('up') + keyCap('down') : ''}<span>${t('Nawigacja')}</span></span>
         <span class="sm-foot-hint sm-kb-only">${keyCap('Enter')}<span>${t('Wybierz')}</span></span>
         <span class="sm-foot-hint sm-pad-only">${padGlyph('dpad', isPS)}<span>${t('Nawigacja')}</span></span>
         <span class="sm-foot-hint sm-pad-only">${padGlyph('a', isPS)}<span>${t('Wybierz')}</span></span>
