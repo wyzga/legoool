@@ -1507,22 +1507,6 @@ body.is-touch .pause-fps {
 .sm-ultra-btn.is-active::before {
   background: currentColor;
 }
-.pause-menu:has([data-action="toggle-ultra2"]) {
-  min-height: 0;
-  overflow-y: auto;
-}
-@media (min-width: 721px) and (max-height: 860px) {
-  .hud-pause .pause-menu:has([data-action="toggle-ultra2"]) {
-    padding-block: 22px;
-  }
-  .pause-menu:has([data-action="toggle-ultra2"]) .modal-actions-stack {
-    margin-top: 20px;
-    gap: 7px;
-  }
-  .pause-menu:has([data-action="toggle-ultra2"]) .modal-actions-stack .modal-btn {
-    height: 45px;
-  }
-}
 .pause-fps,
 .modal-btn[data-action="toggle-ultra2"] {
   min-height: 0;
