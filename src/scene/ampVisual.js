@@ -50,6 +50,18 @@ const POKE = { p: { legL: -1.15, kneeL: 0.12, lean: 0.22, nod: 0.08, legR: 0.18 
 const CINE_PLANT = tips(0.68, 0, 0.36);
 const CINE_FLY = tips(1.08, 0.6, -0.12);
 
+// ---- a goal against them (or a lost match): head down, each man in his own way ----
+const SORROW = [
+  // hanging on the crutches, the head right down
+  { p: { lean: 0.36, nod: 0.62, legZL: -0.04, legR: 0.1 }, g: 1, h: 0.6, tips: tips(0.6, 0, 0.46) },
+  // down on the one knee, leaning on both crutches
+  { p: { legL: 0.05, kneeL: 1.65, footL: 0.5, lean: 0.3, nod: 0.55, legR: 0.25 }, g: 0, h: 0.4, tips: tips(0.82, 0, 0.5) },
+  // the eyes to the sky: how did that go in?
+  { p: { lean: -0.14, nod: -0.55, legZL: -0.08, legR: 0.1 }, g: 1, h: 0.62, tips: tips(0.86, 0, 0.26) },
+];
+// the keeper sinks to his knees
+const SORROW_GK = { p: { legL: -0.1, legR: -0.1, kneeL: 1.6, kneeR: 1.6, footL: 0.5, footR: 0.5, lean: 0.3, nod: 0.6, armL: -0.2, sprL: 0.25 }, g: 0, h: 0.4 };
+
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // ---- a keeper (two legs, one arm) ----
@@ -116,6 +128,7 @@ function ampClass(Base) {
       this._fall = null;
       this._dive = null; // { clip, t, frame }
       this._up = 1; // 0..1: getting up after a dive
+      this._sorrow = null; // a goal against his side: { t, kind, wait }
     }
 
     sync(state, dt, opts) {
@@ -264,6 +277,8 @@ function ampClass(Base) {
         else f = mix(f, FALLEN, smooth(u / 0.2) * (1 - smooth((u - 0.68) / 0.32)));
       }
 
+      f = this._sorrowFrame(f, step, match);
+
       // (a super strike tips the pivot: the frames below are upright)
       this.bodyPivot.rotation.set(0, 0, 0);
       this.bodyPivot.position.set(0, 0, 0);
@@ -271,6 +286,27 @@ function ampClass(Base) {
       this.amp.frame(f);
       this._updateFace(state, step, { match, speed, gkPose: state.gkPose || null, diving: Boolean(this._dive) });
       return 0;
+    }
+
+    _sorrowFrame(f, step, match) {
+      const scored = match?.lastGoal?.team;
+      const score = match?.score;
+      const lost = match?.phase === 'fulltime' && score && score[this.team] < score[this.team === 'red' ? 'blue' : 'red'];
+      if (!lost && !(match?.phase === 'goal' && scored && scored !== this.team)) {
+        this._sorrow = null;
+        this.sorrowKind = null; // (the camera's choice for this goal only: celebrations.js)
+        return f;
+      }
+      const s = (this._sorrow ||= { t: 0, kind: Math.floor(Math.random() * SORROW.length), wait: Math.random() * 0.6 });
+      s.t += step;
+      const w = smooth((s.t - s.wait) / 0.5);
+      if (w <= 0) return f;
+      // standing: the whole pose; still on the move: only the head goes down
+      const still = 1 - this._run;
+      const sad = this.isGK ? SORROW_GK : SORROW[this.sorrowKind ?? s.kind];
+      const out = mix(f, sad, w * still);
+      const shake = Math.sin(s.t * 2.3 + s.wait * 9) * 0.22 * w;
+      return { ...out, p: { ...out.p, nod: (out.p.nod || 0) + 0.4 * w * this._run, head: (out.p.head || 0) + shake } };
     }
 
     _fieldFrame(state, step, speed) {

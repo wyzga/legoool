@@ -1,4 +1,4 @@
-import { isClubMatch } from './teamIdentity.js';
+import { isWislaSide } from './teamIdentity.js';
 // GoalAnnouncer — stadium PA call "GOOOOOL DLA WISŁY KRAKÓW!" played a moment after a goal.
 //
 // Two takes, played in turn goal after goal (the first one is drawn): announcer_goal_2.mp3 (~9.6 s, another
@@ -57,12 +57,13 @@ export class GoalAnnouncer {
   }
 
   /**
-   * Friendly: both teams are Wisła squads, every goal is announced. Twierdza Reymonta: the clip says
+   * Friendly: both teams are Wisła squads, every goal is announced. Against a guest (Twierdza Reymonta,
+   * AMP FUTBOL) the clip says
    * "GOOOL DLA WISŁY KRAKÓW", so only goals that count for Wisła (red, own goals included).
    */
   shouldAnnounce(goalRecord) {
     if (!goalRecord) return false;
-    if (isClubMatch()) return goalRecord.team === 'red';
+    if (isWislaSide()) return goalRecord.team === 'red';
     return true;
   }
 
@@ -109,7 +110,7 @@ export class GoalAnnouncer {
     if (this.disposed) return false;
     if (!this.shouldAnnounce(goalRecord)) {
       // Twierdza: the visitors score -> the PA stays silent (and drops a call still waiting for its slot)
-      if (isClubMatch() && this.job) this.cancel(0.25);
+      if (isWislaSide() && this.job) this.cancel(0.25);
       return false;
     }
     this.preload();

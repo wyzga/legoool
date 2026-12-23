@@ -152,8 +152,11 @@ export const AMP_SCRIPTS = {
     return blend(f, hops(tau * 7), smooth(3.3, 3.8, tau));
   },
 
-  // The crutches out as wings: a weaving, banking run on the one leg.
+  // The crutches out as wings: a weaving, banking round in big hops on the one leg. Every hop: down onto the
+  // boot (the knee gives, he all but stops), off it, the leg tucked up in the air, and down again.
   ampPlane(ctl, a, tau, dt, dur) {
+    const HOP = 0.52; // s a hop
+    const DOWN = 0.3; // the share of it on the grass
     const ending = smooth(dur - 0.9, dur - 0.2, tau);
     if (ctl.planeBase == null) {
       const tx = Math.max(-20, Math.min(20, a.x - ctl.goalSign * 12));
@@ -161,16 +164,28 @@ export const AMP_SCRIPTS = {
     }
     let want = ctl.planeBase + Math.sin((tau / 1.9) * Math.PI * 2) * 0.85;
     if (Math.abs(a.x) > 24 || Math.abs(a.z) > 14) want = Math.atan2(-a.x * 0.5, -a.z);
-    a.steer(ending > 0 ? a.yaw : want, 6.2 * (1 - ending * 0.95), dt, { turn: 2.8, accel: 9 });
-    const u = tau * 9.5;
-    const hop = Math.abs(Math.sin(u * 0.5)) * (1 - ending);
-    const bank = Math.max(-0.42, Math.min(0.42, -a.turnRate * 0.34)) * (1 - ending);
+    const u = (tau % HOP) / HOP;
+    const give = u < DOWN ? Math.sin((Math.PI * u) / DOWN) : 0; // on the boot
+    const q = u < DOWN ? 0 : (u - DOWN) / (1 - DOWN);
+    const air = Math.sin(Math.PI * q); // off it
+    // he travels only while in the air
+    a.steer(ending > 0 ? a.yaw : want, (u < DOWN ? 1.2 : 7.6) * (1 - ending * 0.95), dt, { turn: 2.8, accel: 60 });
+    const k = 1 - ending;
+    const bank = Math.max(-0.3, Math.min(0.3, -a.turnRate * 0.25)) * k;
     const wings = {
-      p: { lean: 0.26 * (1 - ending), nod: -0.3, legL: 0.45 * Math.cos(u * 0.5), kneeL: 0.55 + 0.4 * Math.sin(u * 0.5), legR: 0.25, head: -bank * 0.6 },
-      g: 0,
-      h: 0.62 + 0.24 * hop,
+      p: {
+        lean: (0.16 + 0.2 * give) * k,
+        nod: -0.3,
+        legL: -0.4 * give - 0.55 * air * k,
+        kneeL: 0.95 * give + 1.5 * air * k,
+        footL: -0.3 * give + 0.35 * air,
+        legR: 0.15 + 0.3 * air,
+        head: -bank * 0.6,
+      },
+      g: air > 0 ? 0 : 1,
+      h: HIP + 0.85 * air * k,
       roll: bank,
-      tips: { L: [1.75, 0.95 + bank * 1.2, -0.1], R: [-1.75, 0.95 - bank * 1.2, -0.1] },
+      tips: { L: [1.75, 0.8 + 0.65 * air + bank * 1.2, -0.1], R: [-1.75, 0.8 + 0.65 * air - bank * 1.2, -0.1] },
     };
     return blend(wings, SKY, ending);
   },

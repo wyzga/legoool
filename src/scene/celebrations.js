@@ -74,6 +74,9 @@ const TIMING = Object.freeze({
 
 // Keep the actors inside the pitch (lines at x ±30, z ±19)
 const BOUND_X = 28.4;
+// AMP FUTBOL, a goal against Wisła: the scorer until SORROW_CUT s, then our keeper, then one of ours (s each)
+const SORROW_CUT = 2.0;
+const SORROW_HOLD = 2.2;
 const BOUND_Z = 17.4;
 
 const POSE_KEYS = ['legL', 'legR', 'armL', 'armR', 'spreadL', 'spreadR', 'lift', 'pitch', 'roll', 'headY'];
@@ -1210,6 +1213,7 @@ export class GoalCelebrations {
     this.goal = { team, x: goalInfo?.pos?.x ?? oppGoalX(team) }; // ends change at half time
     this.noTurf = isRivalGoalSilence(team); // Twierdza: no flying bricks for the visitors' goals
     this.goalSign = Math.sign(this.goal.x) || attackDir(team);
+    this.sorrow = this.noTurf && visual.poseCelebration ? this._sorrowCast(players, team) : null;
 
     this.scorer = new Actor(visual, scorerState);
     if (visual.nodes?.legL) {
@@ -1595,8 +1599,47 @@ export class GoalCelebrations {
     if (v.nametagSprite) v.nametagSprite.visible = false;
   }
 
+  /**
+   * AMP FUTBOL, a goal against Wisła: whom the camera goes to. The keeper, and the outfield man who is
+   * best placed to be seen from the camera's side (he goes down on one knee: ampVisual.js).
+   */
+  _sorrowCast(players, scoring) {
+    const ours = players.filter((p) => p.team !== scoring).map((p) => ({ p, v: this.world.playerById?.get(p.id) })).filter((o) => o.v);
+    const keeper = ours.find((o) => o.p.isGK)?.v;
+    const seen = (v) => Math.cos(v.curYaw) * this.side;
+    const man = ours.filter((o) => !o.p.isGK).sort((a, b) => seen(b.v) - seen(a.v))[0]?.v;
+    if (!keeper || !man) return null;
+    man.sorrowKind = 1;
+    return { keeper, man, on: null, t: 0 };
+  }
+
+  /** The cuts to our two: a slow push-in from in front of the man (on the camera side). */
+  _sorrowShot(step) {
+    const s = this.sorrow;
+    const v = this.t < SORROW_CUT + SORROW_HOLD ? s.keeper : s.man;
+    const cut = s.on !== v;
+    if (cut) {
+      s.on = v;
+      s.t = 0;
+      s.yaw = this._clampCamYaw(v.curYaw);
+    }
+    s.t += step;
+    this._hideDecor(v);
+    const head = this._v;
+    if (v.nodes?.head) v.nodes.head.getWorldPosition(head);
+    else head.set(v.root.position.x, 1.6, v.root.position.z);
+    const dist = 5.4 - 0.35 * Math.min(s.t, 3);
+    const shot = this._shot;
+    shot.pos.set(clamp(head.x + Math.sin(s.yaw) * dist, -33, 33), head.y + 0.25, clamp(head.z + Math.cos(s.yaw) * dist, -20.2, 20.2));
+    shot.look.set(head.x, head.y - 0.45, head.z);
+    shot.posRate = cut ? 1000 : 6; // a cut, not a flight across the pitch
+    shot.lookRate = cut ? 1000 : 9;
+    return shot;
+  }
+
   _cameraShot(matchState, dt) {
     if (!this.active || this.t < TIMING.CAMERA_HOLD) return null;
+    if (this.sorrow && this.t >= SORROW_CUT) return this._sorrowShot(Math.min(Math.max(dt || 0.016, 0.001), 0.05));
     const a = this.scorer;
     const v = a.visual;
     const step = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
@@ -1628,6 +1671,11 @@ export class GoalCelebrations {
       dist = 7.6;
       height = 2.0;
       lat = 0.6;
+    } else if (pick === 'ampPlane') {
+      dist = 7.6;
+      height = 2.0;
+      lat = 0.6;
+      look = { x: head.x, y: 1.7, z: head.z };
     } else if (pick === 'kiss') {
       wantYaw = this.faceCameraYaw(a);
       if (tau > 0.6) wantYaw = this._camYaw;
@@ -1687,7 +1735,7 @@ export class GoalCelebrations {
 
     const targetYaw = this._clampCamYaw(wantYaw);
     const holdYaw = (pick === 'kiss' || pick === 'snap' || pick === 'bozic' || pick === 'backflip' || pick === 'leap' || pick === 'bow') && tau > 0.6;
-    const yawRate = pick === 'plane' ? 1.2 : holdYaw ? 0.6 : 2.0;
+    const yawRate = pick === 'plane' || pick === 'ampPlane' ? 1.2 : holdYaw ? 0.6 : 2.0;
     this._camYaw = wrapAngle(this._camYaw + wrapAngle(targetYaw - this._camYaw) * damp(yawRate, step));
     this._camYaw = this._clampCamYaw(this._camYaw);
     this._camDist += (dist - this._camDist) * damp(2.4, step);
