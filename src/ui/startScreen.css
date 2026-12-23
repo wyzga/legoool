@@ -324,20 +324,6 @@
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
 }
 
-.sm-kicker {
-  align-self: center;
-  margin-left: 6px;
-  padding-left: 14px;
-  border-left: 2px solid rgba(255, 255, 255, 0.25);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  max-width: 170px;
-  line-height: 1.35;
-}
-
 /* the focused mode */
 .sm-focus {
   position: absolute;
@@ -984,10 +970,6 @@
     padding-left: 8px;
   }
 
-  .sm-kicker {
-    display: none;
-  }
-
   .sm-focus {
     top: auto;
     bottom: calc(max(14px, env(safe-area-inset-bottom)) + 4 * 64px + 3 * 8px + 18px);
@@ -1119,10 +1101,6 @@
   .sm-logo {
     height: 36px;
     padding-left: 8px;
-  }
-
-  .sm-kicker {
-    display: none;
   }
 
   .sm-focus {
@@ -1981,53 +1959,32 @@ body.is-touch .sm-fs-backdrop {
 
 /* ---------------------------------------------------------------------------------------------------
    Two levels of tiles. Root: GRA OFFLINE and GRA ONLINE wide, OSIĄGNIĘCIA, then, quieter and a step apart,
-   ZASADY / STEROWANIE / USTAWIENIA. Offline: seven modes in two full rows under a way back, three wide ones
-   (the match and the two Reymonta challenges) over four; they stop short of the figure on the right.
+   ZASADY / STEROWANIE / USTAWIENIA. Offline: seven modes in one row under a way back, a two-word name on
+   two lines (startScreen.js breaks it before its last word).
    --------------------------------------------------------------------------------------------------- */
 .sm-tiles[data-level='root'] {
   grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.7fr) repeat(4, minmax(0, 1fr));
 }
 
 .sm-tiles[data-level='offline'] {
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  max-width: min(66vw, 1040px);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
-.sm-tiles[data-level='offline'] > .sm-tile {
-  grid-column: span 3;
-}
-
-.sm-tiles[data-level='offline'] > .sm-tile:is([data-menu-id='friendly'], [data-menu-id='fortress'], [data-menu-id='comeback']) {
-  grid-column: span 4;
-}
-
-/* two rows take twice the height: low tiles, the chip beside the name, and a headline that ends above them */
-.sm-tiles[data-level='offline'] > .sm-tile {
-  grid-template-rows: auto auto;
-  align-content: center;
-  row-gap: 6px;
-  min-height: clamp(70px, 12vh, 124px);
-  padding-block: 10px;
-}
-
-.sm-tiles[data-level='offline'] .sm-tile-label {
-  grid-column: 1;
-  align-self: center;
-}
-
-/* (no badge under the name: it stands in the middle of the tile) */
-.sm-tiles[data-level='offline'] .sm-tile-label:nth-last-child(2) {
-  grid-row: 1 / span 2;
-}
-
-.sm-tiles[data-level='offline'] .sm-tile-ico {
-  grid-row: 1 / span 2;
-  align-self: center;
+/* (one size for all seven: the widest line, "POWROTY NA", fills the tile) */
+.sm-tiles[data-level='offline'] > .sm-tile[data-menu-id] > .sm-tile-label {
+  font-size: clamp(11px, 17.6cqi, 28px);
+  white-space: nowrap;
 }
 
 @media (min-width: 821px) and (min-height: 541px) and (orientation: landscape) {
-  .sm-tiles[data-level='offline'] > .sm-tile .sm-tile-label {
-    font-size: clamp(17px, 11cqi, 27px);
+  /* (a narrow window: POWROTY's badge clears the chip) */
+  .sm-tiles[data-level='offline'] > .sm-tile {
+    column-gap: 4px;
+  }
+
+  .sm-tiles[data-level='offline'] .sm-tile-ico {
+    width: clamp(28px, 28cqi, 48px);
+    height: clamp(28px, 28cqi, 48px);
   }
 
   .sm-focus[data-level='offline'] {
@@ -2197,6 +2154,22 @@ body.is-touch .sm-fs-backdrop {
 
   .sm-tiles[data-level='offline'] > .sm-tile {
     min-height: 64px;
+    padding-block: 10px;
+  }
+
+  /* (wide tiles: the name on one line, if it fits) */
+  .sm-tiles[data-level='offline'] > .sm-tile[data-menu-id] > .sm-tile-label {
+    font-size: clamp(16px, 10cqi, 22px);
+    white-space: normal;
+  }
+
+  .sm-tiles[data-level='offline'] .sm-tile-label > br {
+    display: none;
+  }
+
+  /* (no badge under the name: it stands in the middle of the tile) */
+  .sm-tiles[data-level='offline'] .sm-tile-label:nth-last-child(2) {
+    grid-row: 1 / span 2;
   }
 
   /* (over the way back as well) */
@@ -2213,34 +2186,35 @@ body.is-touch .sm-fs-backdrop {
   }
 }
 
-/* a phone on its side: the root in one row (three by two when it is narrow), offline three over four */
+/* a phone on its side: one row (a narrow one: the root three by two, offline three over four) */
 @media (max-height: 540px) and (orientation: landscape) {
   .sm-tiles[data-level='offline'] {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    max-width: none;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 
   .sm-tiles[data-level='offline'] > .sm-tile {
-    min-height: 48px;
+    min-height: 56px;
     padding-block: 6px;
   }
 
-  /* (no badge here) */
-  .sm-tiles[data-level='offline'] > .sm-tile > .sm-tile-label {
+  /* (no badge and no chip here) */
+  .sm-tiles[data-level='offline'] > .sm-tile[data-menu-id] > .sm-tile-label {
     grid-row: 1 / span 2;
+    font-size: clamp(11px, 17.6cqi, 17px);
+    white-space: nowrap;
+  }
+
+  .sm-tiles[data-level='offline'] .sm-tile-label > br {
+    display: inline;
+  }
+
+  .sm-tiles[data-level='offline'] > .sm-tile[data-menu-id] {
+    grid-column: auto;
   }
 
   .sm-focus[data-level='offline'] {
     bottom: auto;
     width: min(60vw, 520px);
-  }
-
-  .sm-tiles[data-level='offline'] > .sm-tile[data-menu-id] {
-    grid-column: span 3;
-  }
-
-  .sm-tiles[data-level='offline'] > .sm-tile:is([data-menu-id='friendly'], [data-menu-id='fortress'], [data-menu-id='comeback']) {
-    grid-column: span 4;
   }
 
   .sm-tiles[data-level='root'] {
@@ -2282,6 +2256,26 @@ body.is-touch .sm-fs-backdrop {
   .sm-focus[data-level='offline'] .sm-focus-desc {
     font-size: 11px;
     line-height: 1.25;
+  }
+
+  .sm-tiles[data-level='offline'] {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .sm-tiles[data-level='offline'] > .sm-tile {
+    min-height: 48px;
+  }
+
+  .sm-tiles[data-level='offline'] > .sm-tile[data-menu-id] {
+    grid-column: span 3;
+  }
+
+  .sm-tiles[data-level='offline'] > .sm-tile:is([data-menu-id='friendly'], [data-menu-id='fortress'], [data-menu-id='comeback']) {
+    grid-column: span 4;
+  }
+
+  .sm-tiles[data-level='offline'] > .sm-tile[data-menu-id] > .sm-tile-label {
+    font-size: 14px;
   }
 
   .sm-tiles[data-level='root'] {

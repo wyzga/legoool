@@ -1458,7 +1458,7 @@ export class StartScreen {
           style="--i:${idx}"
           ${item.disabled ? 'disabled aria-disabled="true"' : ''}
         >
-          <span class="sm-tile-label">${escapeHtml(item.label)}</span>
+          <span class="sm-tile-label">${item.level === 'offline' ? escapeHtml(item.label).replace(/ (?=\S+$)/, ' <br>') : escapeHtml(item.label)}</span>
           ${badge ? `<span class="sm-tile-badge${(item.id === 'achievements' && cardProgress.packCount) ? ' is-new' : ''}">${escapeHtml(badge)}</span>` : ''}
           <span class="sm-tile-ico" aria-hidden="true">${TILE_ICONS[item.id] || icon(item.icon)}</span>
         </button>`;
@@ -1537,7 +1537,6 @@ export class StartScreen {
       <header class="sm-brand">
         <img class="sm-crest" src="${WISLA_CREST_URL}" alt="" width="1200" height="1706" decoding="async" />
         <img class="sm-logo" src="${GAME_LOGO_URL}" alt="HEJ WISŁA GOOOL!" width="1458" height="533" decoding="async" />
-        <span class="sm-kicker">${t('Stadion im. Henryka Reymana · 6 na 6')}</span>
       </header>
 
       <section class="sm-focus" data-level="${this.level}" aria-live="polite">${this._focusHtml(active)}</section>
@@ -1548,7 +1547,7 @@ export class StartScreen {
       </nav>
 
       <footer class="sm-foot">
-        <span class="sm-foot-hint sm-kb-only">${keyCap('left')}${keyCap('right')}${inOffline ? keyCap('up') + keyCap('down') : ''}<span>${t('Nawigacja')}</span></span>
+        <span class="sm-foot-hint sm-kb-only">${keyCap('left')}${keyCap('right')}<span>${t('Nawigacja')}</span></span>
         <span class="sm-foot-hint sm-kb-only">${keyCap('Enter')}<span>${t('Wybierz')}</span></span>
         <span class="sm-foot-hint sm-pad-only">${padGlyph('dpad', isPS)}<span>${t('Nawigacja')}</span></span>
         <span class="sm-foot-hint sm-pad-only">${padGlyph('a', isPS)}<span>${t('Wybierz')}</span></span>

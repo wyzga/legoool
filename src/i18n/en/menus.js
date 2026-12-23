@@ -112,7 +112,6 @@ export default {
   'Pad podłączony': 'Controller connected',
   'Dźwięk': 'Sound',
   'Głośność (M wycisza)': 'Volume (M mutes)',
-  'Stadion im. Henryka Reymana · 6 na 6': 'Henryk Reyman Stadium · 6-a-side',
   'Tryby gry': 'Game modes',
   Nawigacja: 'Navigate',
   Wybierz: 'Select',
