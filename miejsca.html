@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="theme-color" content="#0d1838" />
+    <title>Bricket: Twoje miejsce przy Reymonta (demo) · HEJ WISŁA GOOOL!</title>
+    <meta name="description" content="Bricket to bilet z klocków. Demo: wybierz krzesełko na klockowym stadionie Wisły Kraków, usiądź na nim i złóż ludka, który będzie na nim siedział." />
+    <link rel="canonical" href="https://gol.wislakrakow.com/bricket" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="HEJ WISŁA GOOOL!" />
+    <meta property="og:title" content="Bricket: Twoje miejsce przy Reymonta (demo)" />
+    <meta property="og:description" content="Bricket to bilet z klocków. Wybierz krzesełko na klockowym stadionie Wisły, usiądź na nim i złóż swojego ludka." />
+    <meta property="og:url" content="https://gol.wislakrakow.com/bricket" />
+    <meta property="og:locale" content="pl_PL" />
+    <meta property="og:image" content="https://gol.wislakrakow.com/hejwislagoool/miejsca-media/podglad.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/assets/brand/wisla-crest.svg" />
+    <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/assets/fonts/archivo.css" />
+  </head>
+  <body>
+    <!-- MIEJSCA: served as gol.wislakrakow.com/bricket (deploy/vps/nginx-gol-wislakrakow.conf): a demo of the "Bricket" (brick + ticket: a season seat for the visitor's own fan), linked from nowhere (src/seats/seatsMain.js). The page tells the rules; #app over it is the
+         stadium with its screens. The address says where the visitor is: #stadion, #siedze-ED-3-14, #ludek-ED-3-14,
+         #moje, so the browser's Back goes one step back. -->
+    <div id="page">
+      <a class="skip" href="#zasady">Przejdź do zasad</a>
+
+      <header class="bar" id="bar">
+        <a class="bar-crest" href="./" aria-label="HEJ WISŁA GOOOL! – przejdź do gry">
+          <img src="/assets/brand/wisla-crest.svg" alt="Herb Wisły Kraków" width="1200" height="1706" />
+        </a>
+        <span class="demo-flag">Demo</span>
+        <a class="btn btn-small" href="#stadion">Wejdź na stadion</a>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div class="bg-stripes" aria-hidden="true">
+            <i class="stripe s-w" style="--x: 78%; --y: 9%; --w: 260px"></i>
+            <i class="stripe s-r" style="--x: 82%; --y: 15%; --w: 300px"></i>
+            <i class="stripe s-b" style="--x: -4%; --y: 62%; --w: 220px"></i>
+            <i class="stripe s-r" style="--x: -4%; --y: 68%; --w: 170px"></i>
+          </div>
+          <div class="ghost" aria-hidden="true">R22</div>
+          <div class="wrap hero-grid">
+            <div class="hero-copy">
+              <h1 class="display d-xl">
+                <span class="ln"><span>Usiądź</span></span>
+                <span class="ln"><span><b>przy</b></span></span>
+                <span class="ln"><span>Reymonta</span></span>
+              </h1>
+              <p class="lead">
+                Bricket to bilet z klocków. Wybierasz krzesełko na klockowym stadionie Wisły, składasz ludka
+                podobnego do siebie i przez cały sezon siedzi on na trybunie.
+              </p>
+              <div class="cta-row">
+                <a class="btn" href="#stadion">Wejdź na stadion</a>
+                <a class="btn btn-ghost" id="hero-second" href="#zasady">Poznaj zasady</a>
+              </div>
+              <dl class="stats">
+                <div class="stat"><dt>2022</dt><dd>krzesełka na trybunach</dd></div>
+                <div class="stat"><dt>361</dt><dd>miejsc w Młynie</dd></div>
+                <div class="stat"><dt>1</dt><dd>ludek na jedno miejsce</dd></div>
+              </dl>
+            </div>
+            <div class="kv fan-kv">
+              <div class="kv-card kv-red"><div class="face"></div></div>
+              <div class="kv-card kv-blue"><div class="face"></div></div>
+              <div class="fan-slot" id="hero-fan" aria-hidden="true"></div>
+              <div class="bricket hero-bricket" id="hero-bricket" aria-hidden="true"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="how" id="jak">
+          <div class="wrap">
+            <div class="sec-head"><h2 class="display d-l">Jak działa <b>Bricket</b></h2></div>
+            <ol class="how-list">
+              <li>
+                <img src="/miejsca-media/krok-1.webp" alt="Trybuna widziana z murawy, wolne krzesełka między kibicami" width="800" height="560" loading="lazy" />
+                <h3>Wybierz krzesełko</h3>
+                <p>Obracasz stadion i klikasz wolne miejsce. Zajęte rozpoznasz po kibicu.</p>
+              </li>
+              <li>
+                <img src="/miejsca-media/krok-2.webp" alt="Widok na boisko z krzesełka na pełnym stadionie" width="800" height="560" loading="lazy" />
+                <h3>Usiądź i rozejrzyj się</h3>
+                <p>Widzisz boisko dokładnie z tego miejsca, w dniu meczu, z sąsiadami obok.</p>
+              </li>
+              <li>
+                <img src="/miejsca-media/krok-3.webp" alt="Klockowy kibic w okularach i zimowej czapce" width="800" height="560" loading="lazy" />
+                <h3>Złóż swojego ludka</h3>
+                <p>Fryzura, broda, okulary, szalik, koszulka. Na plecach Twój podpis i numer.</p>
+              </li>
+              <li>
+                <img src="/miejsca-media/krok-4.webp" alt="Ten sam kibic siedzi na trybunie między innymi" width="800" height="560" loading="lazy" />
+                <h3>Zostań na meczu</h3>
+                <p>Ludek siada na krzesełku. Zrób mu zdjęcie i wyślij znajomym.</p>
+              </li>
+            </ol>
+          </div>
+        </section>
+
+        <section class="rules" id="zasady">
+          <div class="wrap rules-grid">
+            <div class="rules-head">
+              <h2 class="display d-l">Zasady <b>są proste</b></h2>
+              <div class="demo-box">
+                <h3>To jest demo</h3>
+                <p>
+                  Nic tu nie kupujesz i nic nie płacisz. Ceny i zajęte miejsca są przykładowe, a Twój ludek zapisuje się
+                  tylko w tej przeglądarce.
+                </p>
+              </div>
+            </div>
+            <dl class="rules-list">
+              <div><dt>Jeden Bricket, jedno krzesełko</dt><dd>Kupionego miejsca nie zajmie nikt inny. Na Brickecie masz trybunę, rząd i numer.</dd></div>
+              <div><dt>Ważny cały sezon</dt><dd>Ludek siedzi na trybunie w każdym meczu przy Reymonta do końca sezonu.</dd></div>
+              <div><dt>Bez zdjęć</dt><dd>Nie wysyłasz nam swojego zdjęcia. Wygląd składasz sam z gotowych klocków.</dd></div>
+              <div><dt>Wygląd możesz zmieniać</dt><dd>Nowa fryzura albo okulary? Poprawiasz ludka, a miejsce zostaje Twoje.</dd></div>
+              <div><dt>Podpis z szacunkiem</dt><dd>Na plecach mieści się imię lub ksywka do 14 znaków i numer. Obraźliwych podpisów nie wpuszczamy na stadion.</dd></div>
+              <div><dt>Trybuna A jest za kamerą</dt><dd>W czasie gry jej górną część ukrywamy, żeby było widać boisko. Dlatego te miejsca są najtańsze.</dd></div>
+            </dl>
+          </div>
+        </section>
+
+        <section class="final seats-final">
+          <div class="wrap">
+            <h2 class="display d-xl">Które <br />jest Twoje?</h2>
+            <div class="cta-row"><a class="btn btn-white" href="#stadion">Wejdź na stadion</a></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <div class="wrap foot-grid">
+          <a class="foot-logo" href="./" aria-label="HEJ WISŁA GOOOL! – zagraj">
+            <img src="/assets/brand/logo-hej-wisla-gwiazda.svg" alt="HEJ WISŁA GOOOL!" width="1458" height="533" loading="lazy" />
+          </a>
+          <div class="foot-meta">
+            <p class="foot-url">gol.wislakrakow.com/bricket</p>
+            <ul class="foot-links">
+              <li><a href="./">Zagraj</a></li>
+              <li><a href="https://wislakrakow.com/" rel="noopener">Wisła Kraków</a></li>
+            </ul>
+            <p class="foot-ver">Strona demonstracyjna</p>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ============ the stadium ============ -->
+    <div class="app" id="app" data-screen="" hidden>
+      <canvas class="arena" id="arena" tabindex="0" aria-label="Stadion przy Reymonta. Strzałkami obracasz widok."></canvas>
+
+      <div class="load" id="load" role="status">
+        <img src="/assets/brand/wisla-crest.svg" alt="" width="1200" height="1706" />
+        <p id="load-text">Otwieramy bramy stadionu</p>
+        <span class="load-bar" aria-hidden="true"></span>
+        <a class="btn btn-small" id="load-back" href="#zasady" hidden>Wróć do zasad</a>
+      </div>
+
+      <div class="app-top">
+        <a class="pill" id="back" href="#zasady">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l-7 7 7 7" /></svg><span id="back-text">Zasady</span>
+        </a>
+        <ol class="path" id="path" aria-label="Kroki">
+          <li>Miejsce</li><li>Widok</li><li>Ludek</li><li>Trybuna</li>
+        </ol>
+        <button class="pill" id="sound" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.500z" /><path class="on" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11" /><path class="off" d="M16 9.500l5 5M21 9.500l-5 5" /></svg><span>Doping</span>
+        </button>
+      </div>
+
+      <!-- choose -->
+      <section class="scr scr-choose" data-for="choose" aria-labelledby="h-choose">
+        <div class="stand-card">
+          <h2 id="h-choose" tabindex="-1" aria-live="polite">Trybuna E</h2>
+          <p id="stand-free"></p>
+          <button class="btn btn-small btn-white" id="lucky" type="button">Wylosuj miejsce</button>
+        </div>
+        <p class="tip" id="choose-tip"></p>
+        <div class="plan" id="plan" role="group" aria-label="Plan stadionu, wybierz trybunę"></div>
+      </section>
+      <div class="hover" id="hover" hidden></div>
+
+      <!-- sit -->
+      <section class="scr scr-sit" data-for="sit" aria-labelledby="h-sit">
+        <p class="tip" id="sit-tip"></p>
+        <div class="ticket" id="sit-ticket">
+          <h2 class="sr" id="h-sit" tabindex="-1"></h2>
+          <div class="bricket" id="sit-bricket"></div>
+          <p class="t-note" id="t-note"></p>
+          <div class="t-act"><a class="btn" id="buy" href="#stadion">Kup Bricket</a><a class="btn btn-small btn-plain" href="#stadion">Inne miejsce</a></div>
+        </div>
+      </section>
+
+      <!-- the fan maker -->
+      <section class="scr scr-maker" data-for="maker" aria-labelledby="h-maker">
+        <div class="mk-stage">
+          <div class="kv-card kv-red"><div class="face"></div></div>
+          <div class="fan-slot" id="maker-fan"></div>
+          <button class="pill mk-turn" id="turn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 5 0 1 0 5-4.600M9 3.500v4h4" /></svg><span>Obróć</span></button>
+        </div>
+        <form class="mk-panel" id="maker">
+          <div class="mk-head">
+            <h2 id="h-maker" tabindex="-1">Złóż swojego ludka</h2>
+            <button class="btn btn-small btn-ghost" id="dice" type="button">Losuj</button>
+          </div>
+          <div class="mk-tabs" id="mk-tabs" role="tablist" aria-label="Części ludka"></div>
+          <div class="mk-body" id="mk-body"></div>
+          <div class="mk-foot">
+            <p id="mk-seat"></p>
+            <button class="btn" type="submit" id="seat-me">Posadź na trybunie</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- on the seat -->
+      <section class="scr scr-mine" data-for="mine" aria-labelledby="h-mine">
+        <div class="ticket mine-card">
+          <h2 id="h-mine" tabindex="-1"></h2>
+          <div class="bricket" id="mine-bricket"></div>
+          <div class="t-act"><button class="btn" id="goal" type="button">Gol!</button><button class="btn btn-white" id="photo" type="button">Pobierz zdjęcie</button></div>
+          <div class="mine-links"><a id="mine-edit" href="#stadion">Zmień ludka</a><a id="mine-view" href="#stadion">Widok z miejsca</a><a href="#stadion">Inne miejsce</a></div>
+          <p class="t-note">Demo: Bricket jest zapisany tylko w tej przeglądarce. Nikt inny go nie widzi i nic nie trzeba płacić.</p>
+        </div>
+      </section>
+
+      <p class="toast" id="toast" role="status"></p>
+    </div>
+
+    <script type="module" src="/src/seats/seatsMain.js"></script>
+  </body>
+</html>

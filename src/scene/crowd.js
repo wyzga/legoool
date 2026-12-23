@@ -870,6 +870,43 @@ const CORNER_SEAT_ROWS = [
   [16.28, [32.58, 42.34, 34.41, 42.34, 36.23, 42.34, 38.06, 42.34, 39.89, 42.34, 41.71, 42.34, 43.54, 42.34, 45.14, 41.69, 46.43, 40.44, 47.71, 39.18, 49.0, 37.92, 50.28, 36.67, 51.57, 35.41, 52.86, 34.16, 54.14, 32.9, 54.8, 31.34, 54.8, 29.56, 54.8, 27.79, 54.8, 26.01, 54.8, 24.23]],
 ];
 
+/**
+ * Every seat brick of the 3 open corners (NE [+1,-1], SE [+1,+1], SW [-1,+1]), facing the pitch square to its row.
+ * Upper tier (y > 8) on the match-camera side is cut together with the stadium cutaway. buried: inside the solid
+ * back block of the chamfer, nobody can sit there. (Also the seat plan of miejsca.html: src/seats/seatMap.js.)
+ */
+export function cornerSeats() {
+  const out = [];
+  for (const { sx, sz } of [{ sx: 1, sz: -1 }, { sx: 1, sz: 1 }, { sx: -1, sz: 1 }]) {
+    for (const [y, pts] of CORNER_SEAT_ROWS) {
+      const n = pts.length / 2;
+      for (let i = 0; i < n; i++) {
+        // row tangent from the neighbouring seats; face along its normal toward the pitch
+        const a = Math.max(0, i - 1);
+        const b = Math.min(n - 1, i + 1);
+        const tx = pts[b * 2] - pts[a * 2];
+        const tz = pts[b * 2 + 1] - pts[a * 2 + 1];
+        const len = Math.hypot(tx, tz) || 1;
+        let nx = -tz / len;
+        let nz = tx / len;
+        if (nx + nz > 0) {
+          nx = -nx;
+          nz = -nz;
+        }
+        out.push({
+          x: sx * pts[i * 2],
+          y,
+          z: sz * pts[i * 2 + 1],
+          yaw: Math.atan2(sx * nx, sz * nz),
+          upperSide: y > 8 ? sz : 0,
+          buried: pts[i * 2] > 46.9 && pts[i * 2 + 1] > 32.9 && y < 16,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 /** Corner D (SE, between the Młyn and stand E), upper tier, 2nd row, on stand E's side: a bald, clean-shaven fan in a red shirt. */
 const BALD_FAN = Object.freeze({ x: 37.35, y: 11.69, z: 35.75 });
 const onBaldFan = (p) => Math.abs(p.y - BALD_FAN.y) < 0.1 && Math.hypot(p.x - BALD_FAN.x, p.z - BALD_FAN.z) < 0.7;
@@ -1065,39 +1102,13 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
     }
   }
 
-  // 3 open corners (NE [+1,-1], SE [+1,+1], SW [-1,+1]; NW [-1,-1] hosts the Okrąglak!): one fan
-  // on every corner seat brick, facing the pitch square to its row. Upper tier (y > 8) on the
-  // match-camera side is cut together with the stadium cutaway.
-  const corners = [
-    { sx: 1, sz: -1 }, // NE
-    { sx: 1, sz: 1 }, // SE
-    { sx: -1, sz: 1 }, // SW
-  ];
-  for (const { sx, sz } of corners) {
-    for (const [y, pts] of CORNER_SEAT_ROWS) {
-      const n = pts.length / 2;
-      for (let i = 0; i < n; i++) {
-        // row tangent from the neighbouring seats; face along its normal toward the pitch
-        const a = Math.max(0, i - 1);
-        const b = Math.min(n - 1, i + 1);
-        const tx = pts[b * 2] - pts[a * 2];
-        const tz = pts[b * 2 + 1] - pts[a * 2 + 1];
-        const len = Math.hypot(tx, tz) || 1;
-        let nx = -tz / len;
-        let nz = tx / len;
-        if (nx + nz > 0) {
-          nx = -nx;
-          nz = -nz;
-        }
-        const k = take(0.04);
-        if (!k) continue;
-        // seats buried in the solid back block of the chamfer
-        if (pts[i * 2] > 46.9 && pts[i * 2 + 1] > 32.9 && y < 16) continue;
-        const where = [sx * pts[i * 2], y, sz * pts[i * 2 + 1], Math.atan2(sx * nx, sz * nz), { upperSide: y > 8 ? sz : 0, jitter: 0.4 }];
-        if (k === 2) addFill(...where);
-        else addFan(...where);
-      }
-    }
+  // 3 open corners (NE, SE, SW; NW hosts the Okrąglak!): one fan on every corner seat brick (cornerSeats)
+  for (const c of cornerSeats()) {
+    const k = take(0.04);
+    if (!k || c.buried) continue;
+    const where = [c.x, c.y, c.z, c.yaw, { upperSide: c.upperSide, jitter: 0.4 }];
+    if (k === 2) addFill(...where);
+    else addFan(...where);
   }
 
   // the deck for the fans in wheelchairs (stand E) and the bald fan in corner D: their places taken out at the end,

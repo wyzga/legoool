@@ -42,12 +42,26 @@ function pwaServiceWorker() {
       base = config.base || '/';
     },
     generateBundle(_options, bundle) {
+      // miejsca.html (the Bricket demo) is unlisted: what only that page loads stays out of the precache
+      const used = new Set();
+      const walk = (file) => {
+        const c = bundle[file];
+        if (!c || used.has(file)) return;
+        used.add(file);
+        for (const f of [...(c.imports || []), ...(c.dynamicImports || []), ...(c.viteMetadata?.importedCss || []), ...(c.viteMetadata?.importedAssets || [])]) walk(f);
+      };
+      const miejsca = new Set();
+      for (const c of Object.values(bundle)) if (c.isEntry && c.name === 'miejsca') walk(c.fileName);
+      used.forEach((f) => miejsca.add(f));
+      used.clear();
+      for (const c of Object.values(bundle)) if (c.isEntry && c.name !== 'miejsca') walk(c.fileName);
+      const demoOnly = (f) => f === 'miejsca.html' || (miejsca.has(f) && !used.has(f));
       const shell = [
         '',
         'manifest.webmanifest',
         ...(publicDir ? ['manifest-root.webmanifest'] : []), // written below: the site-root domains' manifest
         // The unlisted panorama and its soundtrack load only on a direct visit.
-        ...Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map') && f !== 'rynek.html' && !f.startsWith('assets/rynek-')),
+        ...Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map') && f !== 'rynek.html' && !f.startsWith('assets/rynek-') && !demoOnly(f)),
       ];
       const revs = {};
       const sizes = {}; // bytes per public/assets file: the offline pack's progress bar
@@ -153,6 +167,8 @@ export default defineConfig({
         // privacy.html: the privacy policy / terms / licences as a public page (src/legal/legalPage.js), gol.wislakrakow.com/prywatnosc
         privacy: fileURLToPath(new URL('./privacy.html', import.meta.url)),
         about: fileURLToPath(new URL('./about.html', import.meta.url)),
+        // miejsca.html: the demo of the Bricket, a fan's own seat (src/seats/seatsMain.js); linked from nowhere
+        miejsca: fileURLToPath(new URL('./miejsca.html', import.meta.url)),
       },
     },
   },

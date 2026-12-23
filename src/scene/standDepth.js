@@ -71,7 +71,7 @@ function chairGeometry() {
 }
 
 // The chairs carry the mosaic: the colour printed on the step right under each of them.
-function printedColors(root, places) {
+export function printedColors(root, places) {
   const out = places.map(() => null);
   const prints = [];
   root.traverse((o) => {
