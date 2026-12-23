@@ -1355,7 +1355,7 @@ export class GoalReplay {
       this._fkSnap = snap;
     }
     this._updateCamera(frameDt);
-    if (this.world?.postfx?.ultra2 && !this.hy && !this.fk) this._rackFocus(snap);
+    if (this.world?.ultraMatch && !this.hy && !this.fk) this._rackFocus(snap);
     this._updateRadar(frameDt);
     if (this.engine?.paused) this.timeScale = 0;
     if (this.hy) this._updateHyperView(snap, frameDt);

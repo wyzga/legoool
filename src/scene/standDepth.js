@@ -1,7 +1,8 @@
-// Depth in the stands, Ultra 2.0 only (ultra2.js): a chair at every place of the four straight stands, the
-// shade every fan throws on the steps, darker legs and feet between the rows, darker rows under the roof.
+// Depth in the stands, Ultra (ultra2.js): the shade every fan throws on the steps, darker legs and feet
+// between the rows, darker rows under the roof; on Ultra 2.0 also a chair at every place of the four straight
+// stands (setChairs).
 //
-// The shade is drawn once, when Ultra 2.0 comes on, into a small picture of the bowl seen from above
+// The shade is drawn once, when Ultra comes on, into a small picture of the bowl seen from above
 // (SECTOR_LAMP_UNIFORMS.uStandBake); the stand grade shared by the bricks, the fans and the chairs
 // (sectorLamps.js) reads it. The tiers do not overlap seen from above, so one picture serves them all.
 import * as THREE from 'three';
@@ -120,6 +121,14 @@ export class StandDepth {
     this.group = new THREE.Group();
     this.group.name = 'Stand chairs';
     parent.add(this.group);
+  }
+
+  /** Ultra 2.0's chairs. Built once; switched off they are only hidden. */
+  setChairs(on) {
+    this.group.visible = Boolean(on);
+    if (!on || this.geometry) return;
+    const { stadium } = this;
+    const { crowd } = stadium;
     this.geometry = chairGeometry();
     this.material = applyStandGrade(new THREE.MeshStandardMaterial({ roughness: 0.42 }), SECTOR_LAMPS.standDim);
     const colors = crowd.places.length ? printedColors(stadium.group, crowd.places) : [];
@@ -160,8 +169,8 @@ export class StandDepth {
     this.group.removeFromParent();
     this.main?.dispose();
     this.cutaway?.dispose();
-    this.geometry.dispose();
-    this.material.dispose();
+    this.geometry?.dispose();
+    this.material?.dispose();
     this.texture.dispose();
   }
 }

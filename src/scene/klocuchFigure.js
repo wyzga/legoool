@@ -1951,7 +1951,8 @@ function patchKlocuchWeather(sh, renderer) {
   Object.assign(sh.uniforms, KLOCUCH_WEATHER, KLOCUCH_RIM);
   if (sh.uniforms.uAbsLight) {
     sh.fragmentShader = '#define HWG_ABS\nuniform vec2 uAbsLight;\nuniform vec3 uBoardColor;\n' +
-      sh.fragmentShader.replace('#include <emissivemap_fragment>', KF_ABS + '\n#include <emissivemap_fragment>');
+      sh.fragmentShader.replace('#include <emissivemap_fragment>', KF_ABS + '\n#include <emissivemap_fragment>')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + KF_FLARE_GLINT);
   }
   if (dirt) Object.assign(sh.uniforms, this?.userData?.kitDirt || KLOCUCH_DIRT_NONE);
   sh.vertexShader = sh.vertexShader
@@ -1962,6 +1963,14 @@ function patchKlocuchWeather(sh, renderer) {
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${dirt ? `${KF_DIRT_FRAG}\n` : ''}${KF_WX_FRAG}`)
     .replace('#include <opaque_fragment>', `${KF_RIM_FRAG}\n#include <opaque_fragment>`);
 }
+
+// A flare by the line (ultra2.js lightFlare: the only red light) mirrored in a flat shirt drew a glowing red
+// disc over the number. White light has as much green as red: only the red on top of that is held down.
+const KF_FLARE_GLINT = /* glsl */ `
+if (uAbsLight.x > 0.5) {
+  float kfRed = max(0.0, reflectedLight.directSpecular.r - 2.0 * reflectedLight.directSpecular.g);
+  reflectedLight.directSpecular.r -= kfRed - kfRed / (1.0 + 9.0 * kfRed);
+}`;
 
 // kRough preserves the mould finish of each part even in batched figures.
 const KF_ABS = /* glsl */ `

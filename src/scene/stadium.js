@@ -254,7 +254,7 @@ function createLampFlareTexture() {
 }
 
 /**
- * Ultra 2.0's net: twisted cords drawn round (light along the middle, dark at the edges) with a knot at every
+ * Ultra's net: twisted cords drawn round (light along the middle, dark at the edges) with a knot at every
  * crossing. Same layout as createNetTexture (4 × 4 meshes), so a panel's own repeat stays as it is.
  */
 function createThickNetTexture() {
@@ -405,7 +405,7 @@ function buildWoodenGoalFrame(side) {
 }
 
 class AnimatedGoal {
-  /** Ultra 2.0: the net's thick round cords instead of the flat print (ultra2.js). */
+  /** Ultra: the net's thick round cords instead of the flat print (ultra2.js). */
   setThickNet(on) {
     if (Boolean(this.thickNet) === Boolean(on)) return;
     const thick = on ? createThickNetTexture() : null;

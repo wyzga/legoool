@@ -137,7 +137,7 @@ stored.dispose();
   assert.ok(play2.streakMax > 0 && play2.streakMax <= 0.35, `ceiling in play ${play2.streakMax}`);
   assert.ok(film2.streakMax >= 10 * play2.streakMax, `in a replay ${film2.streakMax}`);
   assert.equal(play1.streakMax, 0);
-  // the finer depth of field is there on cards that can have Ultra 2.0 only
+  // the finer depth of field, Ultra's too
   assert.ok(rtx.mat.dof2Prep && rtx.mat.dof2Blur && rtx.mat.dof2Composite);
   assert.ok(ULTRA2_LENS.STREAK_LEVELS > LENS_TUNING.STREAK_LEVELS && ULTRA2_LENS.STREAK_STRETCH > LENS_TUNING.STREAK_STRETCH, 'longer streaks');
   assert.ok(ULTRA2_LENS.STREAK_TINT_MIX > LENS_TUNING.STREAK_TINT_MIX && ULTRA2_LENS.BOKEH_SQUEEZE < LENS_TUNING.BOKEH_SQUEEZE, 'bluer, a narrower oval');
@@ -149,7 +149,7 @@ for (const name of ['', 'WebKit WebGL', 'NVIDIA GeForce GTX 1080 Ti', 'Apple M3 
   for (const query of ['', '?postfx=ultra2&perf=high']) {
     const other = profile(name, query);
     assert.equal(other.canUltra2, false, name);
-    assert.equal(other.mat.dof2Blur, undefined);
+    assert.equal(Boolean(other.mat.dof2Blur), other.quality === 'ultra', name); // (the finer blur: Ultra too)
     assert.equal(other.ultra2, false, name);
     assert.equal(other.setUltra2(true), false, name);
     other.setQuality('ultra2');
@@ -203,6 +203,28 @@ match.update(state, 0.016);
 assert.equal(match.shadows.count, 4);
 assert.equal(match.contacts.count, 1, 'a dark patch under the boot on the turf, none under the raised one');
 assert.equal(goal.thick, true);
+// what costs more stays in Ultra 2.0: people by the line, chairs, lightning (switched without a rebuild)
+{
+  const calls = [];
+  const shadows = match.shadows;
+  assert.equal(match.full, false);
+  match.stormIn = 0;
+  match.update(state, 0.016);
+  assert.equal(match.lightning, 0, 'no lightning on Ultra');
+  match.kit = {};
+  match.stands = { setChairs: (on) => calls.push(on), update() {}, dispose() {} };
+  match.crew = { update() {}, dispose: () => calls.push('crew gone') };
+  match.setFull(true);
+  match.stormIn = 0;
+  match.update(state, 0.016);
+  assert.equal(match.lightning, 1, 'lightning on Ultra 2.0');
+  match.setFull(false);
+  assert.deepEqual(calls, [true, false, 'crew gone']);
+  assert.equal(match.crew, null);
+  assert.equal(match.shadows, shadows);
+  match.lightning = 0;
+  match.stands = match.kit = null;
+}
 assert.equal(match.modern.visible, true);
 assert.ok(waves[0].w > 0);
 assert.equal(match.lightFlare(), true);

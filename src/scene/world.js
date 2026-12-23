@@ -1379,13 +1379,17 @@ export class LegoNightWorld {
   _syncUltra() {
     const active = this.postfx.quality === 'ultra' && !LOW_END;
     if (active) this._attachProbe();
-    if (this.postfx.ultra2 && !this.ultraMatch) {
+    const full = active && this.postfx.ultra2;
+    if (active && !this.ultraMatch) {
       if (this._runtimeLow) this._restoreDesktop();
-      this.ultraMatch = new UltraMatch(this);
+      this.ultraMatch = new UltraMatch(this, full);
       this.ultraMatch.update(this._lastUltraState, 0);
-    } else if (!this.postfx.ultra2 && this.ultraMatch) {
+    } else if (!active && this.ultraMatch) {
       this.ultraMatch.dispose();
       this.ultraMatch = null;
+    } else if (this.ultraMatch && this.ultraMatch.full !== full) {
+      this.ultraMatch.setFull(full);
+      this.ultraMatch.update(this._lastUltraState, 0);
     }
     this._frozenDirty = true;
     this.weather.pitchU.uWxUltra.value = this.ultraMatch ? 2 : active ? 1 : 0;
@@ -1408,7 +1412,7 @@ export class LegoNightWorld {
     this._applyRuntimeLowEnd(quality, meta.stage || 0);
   }
 
-  // An Ultra 2.0 adapter may have inherited the watchdog's low level from an earlier session on the iGPU.
+  // An Ultra adapter may have inherited the watchdog's low level from an earlier session on the iGPU.
   _restoreDesktop() {
     this._runtimeLow = false;
     this.ballVisual.setRichTrail(true);
@@ -1548,7 +1552,7 @@ export class LegoNightWorld {
 
   /** Render one native UHD frame, including post-processing, without the DOM or player markers. */
   saveUltraPhoto() {
-    if (!this.ultraMatch || this.draftMode || this.disposed || this._savingPhoto) return;
+    if (!this.postfx.ultra2 || !this.ultraMatch || this.draftMode || this.disposed || this._savingPhoto) return;
     const r = this.renderer;
     const size = r.getSize(new THREE.Vector2());
     const ratio = r.getPixelRatio();

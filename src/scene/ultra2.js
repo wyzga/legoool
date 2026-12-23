@@ -215,14 +215,26 @@ class Touchline {
     gear.instanceMatrix.needsUpdate = balls.instanceMatrix.needsUpdate = true;
     gear.instanceColor.needsUpdate = true;
   }
+
+  dispose() {
+    for (const m of [...Object.values(this.parts), this.gear, this.balls]) {
+      m.removeFromParent();
+      m.dispose();
+      m.geometry.dispose();
+      if (!m.userData.borrowedMaterial) m.material.dispose();
+    }
+  }
 }
 
-// Owned only while the user has selected Ultra 2.0. No physics or network state is modified.
+// The extras of the top level: on Ultra all but the dear ones, on Ultra 2.0 (chosen by hand) with them too
+// (setFull). Measured one by one on an integrated Radeon 740M (1080p, Ultra 27.5 ms a frame): the people by
+// the line 1.1-1.4 ms and the chairs 0.7-1.0 ms stay in 2.0, the rest is under 0.6 ms each, most of it too
+// little to measure. No physics or network state is modified.
 export class UltraMatch {
-  constructor(world) {
+  constructor(world, full = false) {
     this.w = world;
     this.root = new THREE.Group();
-    this.root.name = 'Ultra 2.0';
+    this.root.name = 'Ultra';
     world.scene.add(this.root);
     this.modern = new THREE.Group();
     this.root.add(this.modern);
@@ -236,12 +248,12 @@ export class UltraMatch {
     this.light = world.stadiumProbe.uniforms;
     this.flare = world.pyro.smokeMat.uniforms.uFlareLight.value;
     this.slides = new Set();
-    const kit = world.stadium.crowd?.kit;
-    if (kit) {
-      this.phones = new Phones(this.modern, kit);
-      this.crew = new Touchline(this.modern, kit);
+    this.kit = world.stadium.crowd?.kit;
+    if (this.kit) {
+      this.phones = new Phones(this.modern, this.kit);
       this.stands = new StandDepth(world.stadium, this.modern);
     }
+    this.setFull(full);
     world.ballVisual.ultra2 = true;
     world.stadium.pitchUniforms.uBpFilter.value = 1;
     for (const g of world.stadium.goals) {
@@ -249,6 +261,18 @@ export class UltraMatch {
       g.setThickNet?.(true);
     }
     this.reset();
+  }
+
+  /** Ultra 2.0: the people by the line, a chair at every place of the stands and the lightning. */
+  setFull(on) {
+    this.full = Boolean(on);
+    if (!this.kit) return;
+    this.stands.setChairs(this.full);
+    if (this.full) this.crew ||= new Touchline(this.modern, this.kit);
+    else if (this.crew) {
+      this.crew.dispose();
+      this.crew = null;
+    }
   }
 
   reset() {
@@ -381,7 +405,7 @@ export class UltraMatch {
     l.position.copy(this.flare);
     l.position.y += 3;
     l.color.setHex(0xff4419);
-    l.intensity = 130 * this.flare.w;
+    l.intensity = (this.w.dayLight.day ? 45 : 130) * this.flare.w; // (by day it is no match for the sun)
     return true;
   }
 
@@ -445,7 +469,7 @@ export class UltraMatch {
     }
     this.shot = Boolean(ball.shotInFlight);
     this.lightning *= Math.exp(-13 * dt);
-    if (rain > 0.88 && !state.replay && (this.stormIn -= dt) <= 0) {
+    if (this.full && rain > 0.88 && !state.replay && (this.stormIn -= dt) <= 0) {
       this.stormIn = 29 + 9 * Math.sin(this.time);
       this.lightning = 1;
       postfx.pulse('flash', 0.32);

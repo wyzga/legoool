@@ -469,7 +469,7 @@ void main() {
   gl_FragColor = vec4(mix(sharp, b * 0.25, smoothstep(0.04, 0.3, c)), 1.0);
 }`;
 
-// Ultra 2.0's lens (replays, intro, close-ups). The one above turns its samples by a random angle in every
+// Ultra's lens (replays, intro, close-ups). The one above turns its samples by a random angle in every
 // pixel, which shows as a fine grid, and leaves ragged outlines where a sharp figure meets a blurred stand.
 // Here: signed blur (in front of / behind the focus), a fixed fine spiral, what is behind a sharp figure is
 // filled in from its surroundings, and what stands in front of the focus melts over the sharp picture.
@@ -1097,7 +1097,7 @@ export class PostFX {
         ...depthU(),
         ...cocU(),
       }),
-      ...(this.canUltra2 && {
+      ...((this.canUltra2 || this.quality === 'ultra') && {
         dof2Prep: makeMaterial(DOF2_PREP, {
           tColor: { value: null },
           tDepth: { value: null },
@@ -1507,7 +1507,7 @@ export class PostFX {
     if (fx.dof > 0.002) {
       const ap = fx.dof * 1.9;
       const range = Math.max(0.6, this.focusDist * 0.16);
-      const fine = this.ultra2 && this.mat.dof2Prep;
+      const fine = this.quality === 'ultra' && this.mat.dof2Prep;
       const prep = fine ? this.mat.dof2Prep : this.mat.dofPrep;
       const blur = fine ? this.mat.dof2Blur : this.mat.dofBlur;
       const comp = fine ? this.mat.dof2Composite : this.mat.dofComposite;

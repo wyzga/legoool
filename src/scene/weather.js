@@ -343,7 +343,7 @@ uniform float uWxReflK;
 uniform float uWxUltra;
 uniform vec4 uWxWaves[8]; // contact xz, radius, remaining energy
 uniform float uWxLampPower;
-uniform vec3 uWxBoard; // Ultra 2.0: the light of the LED boards on the turf by the lines (0: none)
+uniform vec3 uWxBoard; // Ultra: the light of the LED boards on the turf by the lines (0: none)
 float wxSnowMask = 0.0;
 float wxPudG = 0.0;
 float wxHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }

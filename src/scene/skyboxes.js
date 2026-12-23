@@ -198,7 +198,7 @@ void main() {
   if (uStadiumGain > 0.0) {
     float mirror = 0.31;
     if (uAbsLight.x > 0.5) {
-      // Ultra 2.0: clear glass, so the room behind it has its depth: less of the stadium mirrored on it seen
+      // Ultra: clear glass, so the room behind it has its depth: less of the stadium mirrored on it seen
       // straight on, dark corners and floor, the back of the room falling away from the lamps
       mirror = 0.1 + 0.3 * fresnel;
       glass *= 0.5;
