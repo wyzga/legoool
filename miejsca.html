@@ -33,8 +33,10 @@
         <a class="bar-crest" href="./" aria-label="HEJ WISŁA GOOOL! – przejdź do gry">
           <img src="/assets/brand/wisla-crest.svg" alt="Herb Wisły Kraków" width="1200" height="1706" />
         </a>
-        <span class="demo-flag">Demo</span>
-        <a class="btn btn-small" href="#stadion">Wejdź na stadion</a>
+        <a class="bar-logo" href="./" tabindex="-1" aria-hidden="true">
+          <img src="/assets/brand/logo-hej-wisla-gwiazda.svg" alt="" width="1458" height="533" />
+        </a>
+        <a class="btn btn-small" href="#stadion"><span class="bar-long">Wejdź&nbsp;</span>na stadion</a>
       </header>
 
       <main>
@@ -62,7 +64,7 @@
                 <a class="btn btn-ghost" id="hero-second" href="#zasady">Poznaj zasady</a>
               </div>
               <dl class="stats">
-                <div class="stat"><dt>2022</dt><dd>krzesełka na trybunach</dd></div>
+                <div class="stat"><dt>1979</dt><dd>krzesełka na trybunach</dd></div>
                 <div class="stat"><dt>361</dt><dd>miejsc w Młynie</dd></div>
                 <div class="stat"><dt>1</dt><dd>ludek na jedno miejsce</dd></div>
               </dl>
@@ -98,32 +100,47 @@
               <li>
                 <img src="/miejsca-media/krok-4.webp" alt="Ten sam kibic siedzi na trybunie między innymi" width="800" height="560" loading="lazy" />
                 <h3>Zostań na meczu</h3>
-                <p>Ludek siada na krzesełku. Zrób mu zdjęcie i wyślij znajomym.</p>
+                <p>Dostajesz link do gry. Kto go otworzy, zobaczy przed meczem, jak ludek macha z trybuny.</p>
               </li>
             </ol>
           </div>
         </section>
 
         <section class="rules" id="zasady">
-          <div class="wrap rules-grid">
-            <div class="rules-head">
-              <h2 class="display d-l">Zasady <b>są proste</b></h2>
-              <div class="demo-box">
-                <h3>To jest demo</h3>
-                <p>
-                  Nic tu nie kupujesz i nic nie płacisz. Ceny i zajęte miejsca są przykładowe, a Twój ludek zapisuje się
-                  tylko w tej przeglądarce.
-                </p>
-              </div>
-            </div>
-            <dl class="rules-list">
-              <div><dt>Jeden Bricket, jedno krzesełko</dt><dd>Kupionego miejsca nie zajmie nikt inny. Na Brickecie masz trybunę, rząd i numer.</dd></div>
-              <div><dt>Ważny cały sezon</dt><dd>Ludek siedzi na trybunie w każdym meczu przy Reymonta do końca sezonu.</dd></div>
-              <div><dt>Bez zdjęć</dt><dd>Nie wysyłasz nam swojego zdjęcia. Wygląd składasz sam z gotowych klocków.</dd></div>
-              <div><dt>Wygląd możesz zmieniać</dt><dd>Nowa fryzura albo okulary? Poprawiasz ludka, a miejsce zostaje Twoje.</dd></div>
-              <div><dt>Podpis z szacunkiem</dt><dd>Na plecach mieści się imię lub ksywka do 14 znaków i numer. Obraźliwych podpisów nie wpuszczamy na stadion.</dd></div>
-              <div><dt>Trybuna A jest za kamerą</dt><dd>W czasie gry jej górną część ukrywamy, żeby było widać boisko. Dlatego te miejsca są najtańsze.</dd></div>
-            </dl>
+          <div class="wrap">
+            <div class="sec-head"><h2 class="display d-l">Zasady <b>są proste</b></h2></div>
+            <ul class="rules-list">
+              <li>
+                <div class="rule-ic"><svg viewBox="0 0 64 64" aria-hidden="true"><path class="w" d="M18 8h24a4 4 0 0 1 4 4v26H14V12a4 4 0 0 1 4-4z"/><path class="d" d="M14 30h32v8H14z"/><path class="w" d="M10 38h42a4 4 0 0 1 4 4v6H10z"/><path class="d" d="M16 48h7v10h-7zM43 48h7v10h-7z"/><path class="a" d="M30 13.500l2.300 4.800 5.200.7-3.800 3.600.9 5.200-4.600-2.500-4.600 2.500.9-5.200-3.800-3.600 5.200-.7z"/></svg></div>
+                <h3>Jeden Bricket, jedno krzesełko</h3>
+                <p>Kupionego miejsca nie zajmie nikt inny. Na Brickecie masz trybunę, rząd i numer.</p>
+              </li>
+              <li>
+                <div class="rule-ic"><svg viewBox="0 0 64 64" aria-hidden="true"><path class="w" d="M10 14h44a3 3 0 0 1 3 3v37a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V17a3 3 0 0 1 3-3z"/><path class="a" d="M10 14h44a3 3 0 0 1 3 3v9H7v-9a3 3 0 0 1 3-3z"/><path class="d" d="M17 7h6v12h-6zM41 7h6v12h-6z"/><path class="l" d="M20 41l8.500 8.500L45 33"/></svg></div>
+                <h3>Ważny cały sezon</h3>
+                <p>Ludek siedzi na trybunie w każdym meczu przy Reymonta do końca sezonu.</p>
+              </li>
+              <li>
+                <div class="rule-ic"><svg viewBox="0 0 64 64" aria-hidden="true"><path class="d" d="M22 12h20l4 8H18z"/><path class="w" d="M9 19h46a3 3 0 0 1 3 3v29a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V22a3 3 0 0 1 3-3z"/><circle class="d" cx="32" cy="36" r="12"/><circle class="w" cx="32" cy="36" r="6"/><path class="l l-cut" d="M9 58L55 8"/><path class="l l-red" d="M9 58L55 8"/></svg></div>
+                <h3>Bez zdjęć</h3>
+                <p>Nie wysyłasz nam swojego zdjęcia. Wygląd składasz z gotowych klocków.</p>
+              </li>
+              <li>
+                <div class="rule-ic"><svg viewBox="0 0 64 64" aria-hidden="true"><path class="w" d="M18 22h28v23a5 5 0 0 1-5 5H23a5 5 0 0 1-5-5z"/><path class="d" d="M25 50h14v7H25z"/><path class="a" d="M14 24V15a5 5 0 0 1 5-5h3V6h7v4h6V6h7v4h3a5 5 0 0 1 5 5v9h-5v-4H19v4z"/><path class="l l-thin" d="M20 31h24"/><circle class="k" cx="25.500" cy="32" r="5.500"/><circle class="k" cx="38.500" cy="32" r="5.500"/><path class="l l-thin" d="M27 43q5 3.500 10 0"/></svg></div>
+                <h3>Wygląd możesz zmieniać</h3>
+                <p>Nowa fryzura albo okulary? Poprawiasz ludka, a miejsce zostaje Twoje.</p>
+              </li>
+              <li>
+                <div class="rule-ic"><svg viewBox="0 0 64 64" aria-hidden="true"><path class="w" d="M22 8h20l15 9-5 13-7-3v30H19V27l-7 3-5-13z"/><path class="d" d="M22 8h20q-2 6-10 6T22 8z"/><path class="a" d="M22 21h20v6H22z"/><path class="a" d="M22 33l5-3h2.500v21H24V36.500l-2 1zM34 30h8v5l-4.500 16h-5.500L36.500 35H32v-5z"/></svg></div>
+                <h3>Podpis z szacunkiem</h3>
+                <p>Na plecach mieści się imię lub ksywka do 14 znaków i numer. Obraźliwych podpisów nie wpuszczamy na stadion.</p>
+              </li>
+              <li>
+                <div class="rule-ic"><svg viewBox="0 0 64 64" aria-hidden="true"><path class="w" d="M6 17h35a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V20a3 3 0 0 1 3-3z"/><path class="d" d="M44 26l15-8v23l-15-8zM8 10h9v7H8zM29 10h9v7h-9z"/><path class="d" d="M19 42h9l8 16h-6.500l-6-11-6 11H11z"/><circle class="a" cx="14" cy="29.500" r="5.500"/></svg></div>
+                <h3>Trybuna A jest za kamerą</h3>
+                <p>W czasie gry jej górną część ukrywamy, żeby było widać boisko. Dlatego te miejsca są najtańsze.</p>
+              </li>
+            </ul>
           </div>
         </section>
 
@@ -141,7 +158,7 @@
             <img src="/assets/brand/logo-hej-wisla-gwiazda.svg" alt="HEJ WISŁA GOOOL!" width="1458" height="533" loading="lazy" />
           </a>
           <div class="foot-meta">
-            <p class="foot-url">gol.wislakrakow.com/bricket</p>
+            <p class="foot-url">gol.wislakrakow.com<wbr />/bricket</p>
             <ul class="foot-links">
               <li><a href="./">Zagraj</a></li>
               <li><a href="https://wislakrakow.com/" rel="noopener">Wisła Kraków</a></li>
@@ -167,8 +184,8 @@
         <a class="pill" id="back" href="#zasady">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l-7 7 7 7" /></svg><span id="back-text">Zasady</span>
         </a>
-        <ol class="path" id="path" aria-label="Kroki">
-          <li>Miejsce</li><li>Widok</li><li>Ludek</li><li>Trybuna</li>
+        <ol class="path" id="path" aria-label="Etapy">
+          <li><span>Miejsce</span></li><li><span>Widok</span></li><li><span>Ludek</span></li><li><span>Trybuna</span></li>
         </ol>
         <button class="pill" id="sound" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.500z" /><path class="on" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11" /><path class="off" d="M16 9.500l5 5M21 9.500l-5 5" /></svg><span>Doping</span>
@@ -224,9 +241,12 @@
         <div class="ticket mine-card">
           <h2 id="h-mine" tabindex="-1"></h2>
           <div class="bricket" id="mine-bricket"></div>
-          <div class="t-act"><button class="btn" id="goal" type="button">Gol!</button><button class="btn btn-white" id="photo" type="button">Pobierz zdjęcie</button></div>
-          <div class="mine-links"><a id="mine-edit" href="#stadion">Zmień ludka</a><a id="mine-view" href="#stadion">Widok z miejsca</a><a href="#stadion">Inne miejsce</a></div>
-          <p class="t-note">Demo: Bricket jest zapisany tylko w tej przeglądarce. Nikt inny go nie widzi i nic nie trzeba płacić.</p>
+          <div class="t-act"><button class="btn" id="link" type="button">Skopiuj link do gry</button></div>
+          <input class="t-url" id="link-url" type="text" readonly hidden aria-label="Link do gry" />
+          <p class="t-link" id="link-text"></p>
+          <div class="t-act t-act-2"><button class="btn btn-white" id="photo" type="button">Pobierz zdjęcie</button><button class="btn btn-white" id="goal" type="button">Gol!</button></div>
+          <div class="mine-links"><a id="mine-edit" href="#stadion">Zmień ludka</a><a id="mine-view" href="#stadion">Widok</a><a href="#stadion">Inne miejsce</a></div>
+          <p class="t-note">Demo: nic nie płacisz, a Bricket jest zapisany tylko w tej przeglądarce.</p>
         </div>
       </section>
 

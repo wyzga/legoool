@@ -95,6 +95,18 @@ export function buildSeatMap() {
   return { seats, byId: new Map(seats.map((p) => [p.id, p])), residents: crowd.filter((f) => f.wheel) };
 }
 
+/** A test for whoever sits / stands between `at` and a camera in front of it (up to `far` m, a widening way out). */
+export function inFrontOf(at, far = 5.5) {
+  const sin = Math.sin(at.yaw);
+  const cos = Math.cos(at.yaw);
+  return (s) => {
+    const dx = s.x - at.x;
+    const dz = s.z - at.z;
+    const ahead = dx * sin + dz * cos;
+    return ahead > 0.4 && ahead < far && Math.abs(dx * cos - dz * sin) < 0.7 + ahead * 0.5 && Math.abs(s.y - at.y) < 4;
+  };
+}
+
 /** 'Trybuna E, dół' / 'Młyn' ... */
 export function standName(seat) {
   const st = STANDS.find((x) => x.id === seat.stand);

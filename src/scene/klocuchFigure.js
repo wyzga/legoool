@@ -987,7 +987,7 @@ export function drawKlocuchFaceFeatures(
     g.rotate(-sx * browTilt);
     if (sx > 0) g.scale(-1, 1);
     const bw = SX(fierce ? 0.15 : 0.14);
-    const bh = SY(fierce ? 0.05 : 0.04);
+    const bh = SY(fierce ? 0.05 : 0.04) * (look.browK || 1); // (browK: thinner brows, seats/fanFigure.js)
     g.beginPath();
     g.moveTo(-bw / 2, -bh * 0.35);
     g.quadraticCurveTo(0, -bh * 0.75, bw / 2, -bh * 0.5);

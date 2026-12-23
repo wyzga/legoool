@@ -1,105 +1,13 @@
 // MIEJSCA: the visitor's own fan. The players' brick figure (scene/klocuchFigure.js) in a fan's clothes, with a face,
-// hair, glasses, a hat and a scarf put together from the options below. The same figure stands in the studio of the
-// maker (studio.js) and sits on the bought seat (arena.js).
+// hair, glasses, a hat and a scarf put together from the options in fanLook.js. The same figure stands in the studio of the
+// maker (studio.js), sits on the bought seat (arena.js) and waves in the game's intro (scene/introGuest.js).
 import * as THREE from 'three';
 import { applyKlocuchPose, buildKlocuchFigure, createKlocuchFaceController, roundedBox } from '../scene/klocuchFigure.js';
 
 const BASE = import.meta.env.BASE_URL;
+const FAN_K = 0.786; // the figure's units -> the crowd's (klocuchFan.js K)
 
-export const OPTIONS = Object.freeze({
-  size: [
-    { id: 'adult', label: 'Dorosły' },
-    { id: 'kid', label: 'Dziecko' },
-  ],
-  skin: ['#FBE3CC', '#F6D0AE', '#E7B78C', '#CF9A6B', '#A9744A', '#7A4E30', '#523322'],
-  hair: [
-    { id: 'short_crop', label: 'Krótkie' },
-    { id: 'receding_short_buzz', label: 'Jeżyk' },
-    { id: 'short_quiff', label: 'Z czubem' },
-    { id: 'side_part_swept', label: 'Z przedziałkiem' },
-    { id: 'fringe_straight', label: 'Z grzywką' },
-    { id: 'curly_top_fade', label: 'Kręcone' },
-    { id: 'high_top_afro', label: 'Afro' },
-    { id: 'seventies', label: 'Do ramion' },
-    { id: 'long', label: 'Długie' },
-    { id: 'pony', label: 'Kucyk' },
-    { id: 'bun', label: 'Kok' },
-    { id: 'bald', label: 'Łysy' },
-  ],
-  hairHex: ['#17120F', '#3B2417', '#6B452A', '#A8743C', '#DDB464', '#B4491F', '#8D9198', '#E9EAEC'],
-  beard: [
-    { id: 'none', label: 'Brak' },
-    { id: 'stubble_light', label: 'Zarost' },
-    { id: 'mustache_light', label: 'Wąsy' },
-    { id: 'goatee_mustache', label: 'Bródka' },
-    { id: 'full_beard', label: 'Broda' },
-  ],
-  expr: [
-    { id: 'smile', label: 'Uśmiech' },
-    { id: 'cheer', label: 'Radość' },
-    { id: 'shout', label: 'Doping' },
-    { id: 'neutral', label: 'Spokój' },
-    { id: 'focused', label: 'Skupienie' },
-    { id: 'wink', label: 'Oczko' },
-  ],
-  glasses: [
-    { id: 'none', label: 'Brak' },
-    { id: 'round', label: 'Okrągłe' },
-    { id: 'square', label: 'Prostokątne' },
-    { id: 'sun', label: 'Słoneczne' },
-  ],
-  head: [
-    { id: 'none', label: 'Brak' },
-    { id: 'cap', label: 'Z daszkiem' },
-    { id: 'beanie', label: 'Zimowa' },
-  ],
-  headHex: ['#C8102E', '#0A4BC4', '#F1F5F9', '#1B2028'],
-  outfit: [
-    { id: 'red', label: 'Czerwona' },
-    { id: 'blue', label: 'Niebieska' },
-    { id: 'white', label: 'Biała' },
-    { id: 'tee', label: 'Czarny T-shirt' },
-    { id: 'hoodie', label: 'Bluza' },
-    { id: 'jacket', label: 'Kurtka' },
-  ],
-  legsHex: ['#2A4A73', '#335A8A', '#14161B', '#4A4F58', '#8A7352', '#F1F3F6'],
-  scarf: [
-    { id: 'none', label: 'Brak' },
-    { id: 'neck', label: 'Na szyi' },
-    { id: 'up', label: 'W górze' },
-  ],
-});
-
-export const DEFAULT_LOOK = Object.freeze({
-  size: 'adult', skin: '#F6D0AE', hair: 'short_crop', hairHex: '#3B2417', beard: 'none', expr: 'smile', glasses: 'none',
-  head: 'none', headHex: '#C8102E', outfit: 'red', legsHex: '#2A4A73', scarf: 'neck', name: '', num: '',
-});
-
-const LONG_HAIR = new Set(['seventies', 'long', 'pony']);
-const ids = (list) => list.map((o) => o.id ?? o);
-
-/** A look read from storage: only values that are on offer, a short plain name and a number 0-99. */
-export function cleanLook(raw) {
-  const out = { ...DEFAULT_LOOK };
-  for (const key of Object.keys(OPTIONS)) if (ids(OPTIONS[key]).includes(raw?.[key])) out[key] = raw[key];
-  out.name = cleanName(raw?.name);
-  out.num = cleanNum(raw?.num);
-  return out;
-}
-export const cleanName = (v) => String(v ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').replace(/\s+/g, ' ').slice(0, 14);
-export const cleanNum = (v) => String(v ?? '').replace(/\D/g, '').slice(0, 2);
-
-export function randomLook(keep = {}) {
-  const pick = (list, first = 0) => (Math.random() < first ? ids(list)[0] : ids(list)[Math.floor(Math.random() * list.length)]);
-  const O = OPTIONS;
-  const hair = pick(O.hair);
-  return {
-    size: pick(O.size, 0.7), skin: O.skin[Math.floor(Math.random() * Math.random() * O.skin.length)], hair, hairHex: pick(O.hairHex),
-    beard: LONG_HAIR.has(hair) || hair === 'bun' ? 'none' : pick(O.beard, 0.35), expr: pick(O.expr, 0.3), glasses: pick(O.glasses, 0.5),
-    head: pick(O.head, 0.55), headHex: pick(O.headHex), outfit: pick(O.outfit, 0.25), legsHex: pick(O.legsHex), scarf: pick(O.scarf, 0.2),
-    name: '', num: '', ...keep,
-  };
-}
+export { DEFAULT_LOOK, HAIR_FOR, OPTIONS, cleanLook, cleanName, cleanNum, randomLook } from './fanLook.js';
 
 // ---------------------------------------------------------------------------------------------
 // Prints
@@ -453,19 +361,164 @@ function addHat(head, D, kind, hex, wide) {
   put(head, new THREE.IcosahedronGeometry(0.12, 2), accent, 0, top + 0.25, -0.02);
 }
 
-function addLongHair(head, D, kind, mat) {
+/** What the game's own hair makes of a style; the rest comes from addLongHair. */
+const HAIR_BASE = {
+  long: 'side_part_swept', long_fringe: 'fringe_straight', wavy: 'side_part_swept', curls: 'curly_top_fade', bob: 'side_part_swept',
+  bob_fringe: 'fringe_straight', pixie: 'side_part_swept', pony: 'slicked', pony_high: 'slicked', pigtails: 'fringe_straight',
+  braid: 'slicked', braids: 'side_part_swept', bun: 'slicked', space_buns: 'fringe_straight',
+};
+const UP_ON_TOP = new Set(['bun', 'space_buns', 'pixie']); // (nothing of them shows under a hat)
+
+function addLongHair(head, D, kind, mat, hat) {
+  const w = D.headW;
+  const top = D.headH;
   const back = -D.headD / 2;
-  if (kind === 'long') {
-    put(head, roundedBox(D.headW + 0.07, 0.74, 0.2, 0.08), mat, 0, D.headH - 0.39, back - 0.01);
-    for (const sx of [-1, 1]) put(head, roundedBox(0.1, 0.64, 0.34, 0.045), mat, sx * (D.headW / 2 + 0.012), D.headH - 0.34, back + 0.2);
-  } else if (kind === 'pony') {
-    put(head, new THREE.TorusGeometry(0.075, 0.03, 8, 18), plain('#C8102E', 0.6), 0, D.headH - 0.08, back - 0.06, 0.5);
-    put(head, roundedBox(0.2, 0.2, 0.2, 0.085), mat, 0, D.headH - 0.07, back - 0.13, 0.5);
-    put(head, roundedBox(0.17, 0.52, 0.16, 0.075), mat, 0, D.headH - 0.36, back - 0.17, 0.12);
-  } else if (kind === 'bun') {
-    put(head, new THREE.SphereGeometry(0.17, 18, 14), mat, 0, D.headH + 0.13, back + 0.18);
-    put(head, new THREE.TorusGeometry(0.115, 0.028, 8, 20), plain('#C8102E', 0.6), 0, D.headH + 0.055, back + 0.2, Math.PI / 2 - 0.25);
+  const front = D.headD / 2;
+  const box = (bw, h, d, rad, ...at) => put(head, roundedBox(bw, h, d, rad), mat, ...at);
+  const ball = (rad, x, y, z, sy = 1) => {
+    const m = put(head, new THREE.SphereGeometry(rad, 16, 12), mat, x, y, z);
+    m.scale.y = sy;
+    return m;
+  };
+  const band = (rad, x, y, z, rx = 0, rz = 0) => put(head, new THREE.TorusGeometry(rad, 0.03, 8, 18), plain('#C8102E', 0.6), x, y, z, rx, 0, rz);
+  /** Hair down the back and over the ears, to `len` under the top of the head. */
+  const curtain = (len, side = len - 0.08) => {
+    box(w + 0.08, len, 0.22, 0.09, 0, top - len / 2 - 0.02, back - 0.005);
+    for (const sx of [-1, 1]) box(0.115, side, 0.42, 0.05, sx * (w / 2 + 0.015), top - side / 2 - 0.04, -0.045);
+  };
+  const fringe = () => {
+    if (!hat) box(w + 0.035, 0.17, 0.1, 0.045, 0, top - 0.075, front + 0.005, -0.06);
+  };
+  /** A plait: knots getting smaller from one point to another. */
+  const plait = (from, to, n = 6) => {
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      const rad = 0.1 - u * 0.028;
+      ball(rad, from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * u, from[2] + (to[2] - from[2]) * Math.sin((u * Math.PI) / 2), 0.86);
+    }
+    const [x, y, z] = to;
+    band(0.05, x, y - 0.075, z, Math.PI / 2);
+    box(0.1, 0.13, 0.09, 0.04, x, y - 0.15, z);
+  };
+
+  // hair combed up or back: it starts at the nape
+  if (/^(pony|pigtails|braid|bun|space_buns)/.test(kind)) box(w + 0.035, 0.52, 0.34, 0.13, 0, top - 0.3, back + 0.145);
+  switch (kind) {
+    case 'long':
+      curtain(0.78, 0.68);
+      break;
+    case 'long_fringe':
+      curtain(0.78, 0.68);
+      fringe();
+      break;
+    case 'wavy':
+      curtain(0.7, 0.58);
+      for (const sx of [-1, 1]) {
+        for (let i = 0; i < 4; i++) box(0.17, 0.2, 0.3, 0.075, sx * (w / 2 + (i % 2 ? 0.015 : 0.06)), top - 0.22 - i * 0.165, i > 1 ? 0.03 : -0.02);
+      }
+      for (let j = 0; j < 4; j++) {
+        const n = j % 2 ? 3 : 4;
+        for (let i = 0; i < n; i++) box(0.27, 0.22, 0.17, 0.08, (i - (n - 1) / 2) * 0.23, top - 0.2 - j * 0.19, back - 0.075);
+      }
+      break;
+    case 'curls':
+      curtain(0.62, 0.5);
+      for (const sx of [-1, 1]) {
+        for (let i = 0; i < 4; i++) {
+          ball(0.13, sx * (w / 2 + (i % 2 ? 0.03 : 0.075)), top - 0.1 - i * 0.17, 0.1 - (i % 2) * 0.05);
+          ball(0.14, sx * (w / 2 + 0.03), top - 0.16 - i * 0.17, back + 0.12);
+        }
+      }
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) ball(0.14, (i - 1.5) * 0.23 + (j % 2 ? 0.05 : -0.05), top - 0.14 - j * 0.17, back - 0.07);
+      break;
+    case 'bob':
+    case 'bob_fringe':
+      box(w + 0.14, 0.56, 0.36, 0.13, 0, top - 0.32, back + 0.1);
+      for (const sx of [-1, 1]) {
+        box(0.14, 0.5, 0.42, 0.06, sx * (w / 2 + 0.02), top - 0.3, 0.0);
+        box(0.13, 0.17, 0.3, 0.06, sx * (w / 2 + 0.015), top - 0.5, 0.12, 0, sx * -0.1);
+      }
+      if (kind === 'bob_fringe') fringe();
+      break;
+    case 'pixie':
+      box(w * 0.7, 0.15, 0.1, 0.045, 0.1, top - 0.055, front + 0.0, -0.08, 0, -0.16);
+      for (const sx of [-1, 1]) box(0.07, 0.24, 0.13, 0.03, sx * (w / 2 + 0.008), top - 0.2, 0.13);
+      break;
+    case 'pony':
+      band(0.075, 0, top - 0.08, back - 0.06, 0.5);
+      box(0.2, 0.2, 0.2, 0.085, 0, top - 0.07, back - 0.13, 0.5);
+      box(0.17, 0.52, 0.16, 0.075, 0, top - 0.36, back - 0.17, 0.12);
+      break;
+    case 'pony_high': {
+      const y = hat ? top - 0.3 : top + 0.09; // (a hat pushes it down)
+      const z = hat ? back - 0.02 : back + 0.1;
+      band(0.085, 0, y, z, hat ? 0.3 : 0.95);
+      ball(0.16, 0, y + (hat ? -0.02 : 0.1), z - 0.12);
+      box(0.24, 0.34, 0.2, 0.09, 0, y - 0.1, z - 0.24, 0.35);
+      box(0.2, 0.42, 0.17, 0.08, 0, y - 0.38, z - 0.27, -0.06);
+      break;
+    }
+    case 'pigtails':
+      for (const sx of [-1, 1]) {
+        const x = sx * (w / 2 + 0.07);
+        band(0.07, x, top - 0.23, -0.1, 0, Math.PI / 2);
+        ball(0.12, x + sx * 0.09, top - 0.24, -0.1);
+        box(0.18, 0.4, 0.19, 0.08, x + sx * 0.13, top - 0.44, -0.09, 0, 0, sx * 0.14);
+      }
+      break;
+    case 'braid': // over the shoulder, so that it is seen from the front
+      box(w + 0.05, 0.34, 0.16, 0.07, 0, top - 0.34, back + 0.0);
+      plait([w / 2 - 0.02, 0.1, back + 0.16], [w / 2 - 0.1, -0.46, front + 0.02], 7);
+      break;
+    case 'braids':
+      for (const sx of [-1, 1]) {
+        box(0.09, 0.42, 0.3, 0.04, sx * (w / 2 + 0.01), top - 0.26, -0.06);
+        plait([sx * (w / 2 + 0.03), 0.16, -0.02], [sx * (w / 2 - 0.08), -0.4, front + 0.02], 6);
+      }
+      break;
+    case 'bun':
+      ball(0.17, 0, top + 0.13, back + 0.18);
+      band(0.115, 0, top + 0.055, back + 0.2, Math.PI / 2 - 0.25);
+      break;
+    case 'space_buns':
+      for (const sx of [-1, 1]) {
+        ball(0.155, sx * 0.27, top + 0.13, -0.05);
+        band(0.105, sx * 0.25, top + 0.05, -0.05, Math.PI / 2, sx * -0.2);
+      }
+      break;
+    default:
   }
+}
+
+/** Eyelashes over the printed eyes (klocuchFigure.js drawKlocuchFaceFeatures: the places are its own). */
+function lashes(tex, look, { expr, blink }) {
+  const cv = tex.image;
+  const g = cv.getContext('2d');
+  const face = cv.width / 2; // the front of the head is the middle half of the print
+  const X = (x) => cv.width / 2 + (x / 0.66) * face;
+  const Y = (y) => (0.5 - y / 0.54) * cv.height;
+  const w = (0.072 / 0.66) * face;
+  const h = (0.104 / 0.54) * cv.height;
+  g.save();
+  g.strokeStyle = '#1a1411';
+  g.lineWidth = h * 0.13;
+  g.lineCap = 'round';
+  for (const sx of [-1, 1]) {
+    const cx = X(sx * 0.118);
+    const cy = Y(0.045);
+    const shut = blink === 2 || (expr === 'wink' && sx > 0);
+    g.beginPath();
+    for (const [x, y, dx, dy] of shut
+      ? [[0.6, 0.06, 0.3, 0.1], [0.42, 0.14, 0.2, 0.2]]
+      : [[0.2, -0.46, 0.2, -0.22], [0.42, -0.36, 0.34, -0.16], [0.5, -0.2, 0.36, -0.04]]) {
+      if (blink === 1 && !shut && y < -0.3) continue;
+      g.moveTo(cx + sx * x * w, cy + y * h);
+      g.lineTo(cx + sx * (x + dx) * w, cy + (y + dy) * h);
+    }
+    g.stroke();
+  }
+  g.restore();
+  tex.needsUpdate = true;
 }
 
 /** Two hands' width of scarf, bowed: rebuilt between the hands each frame (raised scarf). */
@@ -492,12 +545,13 @@ export class FanFigure {
     const o = OUTFITS[look.outfit];
     const hat = look.head !== 'none';
     // (under a hat only the hair that shows below it)
-    let hairStyle = { long: 'side_part_swept', pony: 'slicked', bun: 'slicked' }[look.hair] || look.hair;
+    let hairStyle = HAIR_BASE[look.hair] || look.hair;
     if (hat && hairStyle !== 'seventies' && hairStyle !== 'bald') hairStyle = 'receding_short_buzz';
     const skin = paintedSkin(look.skin);
-    const faceLook = { skinHex: skin, hairHex: look.hairHex, hairStyle, beard: look.beard, beardHex: look.hairHex, expr: look.expr };
+    const faceLook = { skinHex: skin, hairHex: look.hairHex, hairStyle, beard: look.beard, beardHex: look.hairHex, expr: look.expr, browK: look.sex === 'f' ? 0.62 : 1 };
     if (hat) faceLook.hairHex = look.hair === 'bald' ? null : look.hairHex;
     this.face = createKlocuchFaceController(faceLook, { width: 512, height: 256 });
+    if (look.sex === 'f') lashes(this.face.texture, look, { expr: look.expr, blink: 0 });
     this.textures = {
       torsoFront: texture(front),
       torsoBack: texture(torsoBack(look)),
@@ -514,6 +568,7 @@ export class FanFigure {
       castShadow: false,
       shadowProxy: false,
       kitAtlas: false,
+      dims: look.sex === 'f' ? { torsoW: 0.75, waistPinch: 0.13, shoulderGap: 0.105, padW: 0.24, sleeveW: 0.21, foreW: 0.175 } : {},
       height: null,
     });
     this.fig = fig;
@@ -521,7 +576,7 @@ export class FanFigure {
     const hair = fig.parts.mHair;
     if (look.glasses !== 'none') addGlasses(nodes.head, D, look.glasses);
     if (hat) addHat(nodes.head, D, look.head, look.headHex, hairStyle === 'seventies' ? 0.2 : 0.09); // (over thick hair: a bigger one)
-    if (look.hair === 'long' || look.hair === 'pony' || (look.hair === 'bun' && !hat)) addLongHair(nodes.head, D, look.hair, hair);
+    if (HAIR_BASE[look.hair] && !(hat && UP_ON_TOP.has(look.hair))) addLongHair(nodes.head, D, look.hair, hair, hat);
     if (o.long) {
       // the hood / the collar behind the neck
       const m = plain(look.outfit === 'jacket' ? '#31415F' : o.base, 0.6);
@@ -573,7 +628,45 @@ export class FanFigure {
     this.update(0);
   }
 
-  update(dt, { yaw = 0, cheer = 0 } = {}) {
+  /** The batched plain parts (hands, hair, boots) are drawn with one material of every figure in the game: a copy for this one. */
+  _ownMaterials() {
+    if (this.owned) return;
+    this.owned = new Map();
+    const own = (m) => {
+      if (!m?.vertexColors) return m;
+      if (!this.owned.has(m)) {
+        const c = m.clone();
+        c.onBeforeCompile = m.onBeforeCompile;
+        c.customProgramCacheKey = m.customProgramCacheKey;
+        this.owned.set(m, c);
+      }
+      return this.owned.get(m);
+    };
+    this.root.traverse((o) => {
+      if (o.material) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
+    });
+  }
+
+  /** Onto a seat of the stands (seatMap.js), in the size and the matter plastic of the people around. */
+  seatOn(seat, pose) {
+    this._ownMaterials();
+    this.root.traverse((o) => {
+      for (const m of [o.material].flat()) {
+        if (!m || m.userData.seated) continue;
+        m.userData.seated = true;
+        if (m.envMapIntensity !== undefined) m.envMapIntensity *= 0.3;
+        if (m.roughness !== undefined) m.roughness = Math.max(m.roughness, 0.42);
+        m.color?.multiplyScalar(0.86);
+      }
+    });
+    this.root.scale.setScalar(FAN_K * 1.04);
+    this.root.position.set(seat.x, seat.y, seat.z);
+    this.root.rotation.y = seat.yaw;
+    this.setPose(pose);
+  }
+
+  /** @param {number} dt @param {{ yaw?: number, cheer?: number, wave?: number }} [o] the head's turn; both arms up; a wave of the right hand (0..1) */
+  update(dt, { yaw = 0, cheer = 0, wave = 0 } = {}) {
     this.t += dt;
     const t = this.t;
     const sit = this.pose === 'sit';
@@ -602,12 +695,21 @@ export class FanFigure {
       const lift = -2.5 - Math.sin(t * 11) * 0.22;
       Object.assign(p, { armL: p.armL + (lift - p.armL) * k, armR: p.armR + (lift - p.armR) * k, sprL: 0.05 + 0.3 * k, sprR: -0.05 - 0.3 * k });
     }
+    if (wave > 0) {
+      const k = wave * wave * (3 - 2 * wave);
+      const swing = Math.sin(t * 9);
+      p.armR += (-2.72 - p.armR) * k;
+      p.sprR += (-0.42 + swing * 0.3 - p.sprR) * k;
+      p.elbR += (0.2 - p.elbR) * k;
+      p.tilt += (0.06 + swing * 0.025) * k;
+    }
     applyKlocuchPose(this.fig.nodes, p);
     this.body.position.y = this.baseY + hop * 0.2;
     // blinking (sunglasses: nobody sees it)
     if (t > this.blinkAt) {
       const into = t - this.blinkAt;
-      this.face.setState({ expr: this.look.expr, blink: into < 0.05 ? 1 : into < 0.12 ? 2 : 0 });
+      const state = { expr: this.look.expr, blink: into < 0.05 ? 1 : into < 0.12 ? 2 : 0 };
+      if (this.face.setState(state) && this.look.sex === 'f') lashes(this.face.texture, this.look, state);
       if (into >= 0.12) this.blinkAt = t + 1.8 + Math.random() * 3.4;
     }
     if (this.scarf) this._stretchScarf();

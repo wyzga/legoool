@@ -300,6 +300,27 @@ export class FlatFans {
     quad.dispose(); // (its attributes live on in the instanced geometries)
   }
 
+  /** StadiumCrowd.hide() for the flat ones. @returns {() => void} brings them back */
+  hide(test) {
+    const gone = [];
+    for (const m of this.meshes) {
+      const at = m.geometry.getAttribute('aSeat');
+      for (let i = 0; i < at.count; i++) {
+        const w = at.getW(i);
+        if (!w || !test({ x: at.getX(i), y: at.getY(i), z: at.getZ(i) })) continue;
+        gone.push([at, i, w]);
+        at.setW(i, 0);
+        at.needsUpdate = true;
+      }
+    }
+    return () => {
+      for (const [at, i, w] of gone) {
+        at.setW(i, w);
+        at.needsUpdate = true;
+      }
+    };
+  }
+
   /** Per frame (StadiumCrowd.update): the shared animation state. */
   update(state) {
     const u = this.uniforms;

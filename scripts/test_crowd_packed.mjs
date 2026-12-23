@@ -46,10 +46,12 @@ delete globalThis.window;
 const low = generateSeatPlacements(rng(), kitInfo, { density: 'low' });
 const high = generateSeatPlacements(rng(), kitInfo, { density: 'high' });
 const packed = generateSeatPlacements(rng(), kitInfo, { density: 'packed' });
-assert.equal(low.length, 1258, 'low as before (less the deck of the fans in wheelchairs, plus the four of them)');
-assert.equal(high.length, 1943, 'high as before');
+assert.equal(low.length, 1231, 'low as before (less the deck of the fans in wheelchairs, plus the four of them, less the row in the balcony of stand A)');
+assert.equal(high.length, 1902, 'high as before');
 assert.ok(packed.length >= high.length + 100, `packed ${packed.length} vs high ${high.length}`);
 assert.equal(packed.fills.length, 0, 'no flat fans: every place a 3D fan');
+// stand A, upper tier: nobody in the white balcony that is built over the 6th row
+for (const list of [low, low.fills, high, packed, high.places]) assert.ok(!list.some((s) => s.z < -41.8 && Math.abs(s.x) < 31.2 && s.y > 16 && s.y < 16.6), 'somebody sits in the balcony');
 const standing = (list) => list.filter((s) => s.standing).length;
 assert.ok(standing(packed) >= standing(high) + 40, 'fans on their feet in the stairways and the Młyn');
 assert.ok(PACKED.EMPTY < 1, 'fewer empty seats');

@@ -907,6 +907,9 @@ export function cornerSeats() {
   return out;
 }
 
+/** Stand A, the 6th row of the upper tier: the white balcony in front of the lounges stands where its fans would sit. */
+const inBalcony = (p) => p.z < -41.8 && p.y > 16 && p.y < 16.6 && Math.abs(p.x) < 31.2;
+
 /** Corner D (SE, between the Młyn and stand E), upper tier, 2nd row, on stand E's side: a bald, clean-shaven fan in a red shirt. */
 const BALD_FAN = Object.freeze({ x: 37.35, y: 11.69, z: 35.75 });
 const onBaldFan = (p) => Math.abs(p.y - BALD_FAN.y) < 0.1 && Math.hypot(p.x - BALD_FAN.x, p.z - BALD_FAN.z) < 0.7;
@@ -1111,13 +1114,14 @@ export function generateSeatPlacements(lookRand, kit, { density = 'high' } = {})
     else addFan(...where);
   }
 
-  // the deck for the fans in wheelchairs (stand E) and the bald fan in corner D: their places taken out at the end,
+  // the deck for the fans in wheelchairs (stand E), the bald fan in corner D and the row that the balcony of stand A
+  // is built over: their places taken out at the end,
   // so everybody else stays who and where they were
-  const kept = (s) => !onWheelDeck(s) && !onBaldFan(s);
+  const kept = (s) => !onWheelDeck(s) && !onBaldFan(s) && !inBalcony(s);
   const out = seats.filter(kept);
   out.push(...wheelSeats(OUTFIT, OUTFIT_SLEEVE, kit), baldFan(kit));
   out.fills = fills.filter(kept);
-  out.places = places.filter((s) => !onWheelDeck(s));
+  out.places = places.filter((s) => !onWheelDeck(s) && !inBalcony(s));
   return out;
 }
 
@@ -1602,6 +1606,32 @@ export class StadiumCrowd {
   setMatchCutaway(enabled) {
     this.matchCutawayActive = Boolean(enabled);
     this.cutawayGroup.visible = !this.matchCutawayActive && !this.empty;
+  }
+
+  /**
+   * Whoever `test(seat)` is true for is gone (somebody else's figure in their place, a free view for a camera).
+   * @returns {() => void} brings them back
+   */
+  hide(test) {
+    const gone = [];
+    for (const bucket of this.buckets) {
+      for (const s of bucket.seats) {
+        if (!s.scale || !test(s)) continue;
+        gone.push([s, s.scale, bucket]);
+        s.scale = 0;
+        bucket.layoutDirty = true;
+      }
+    }
+    const flat = this.flatFans?.hide(test);
+    this._lastPrepMs = -1;
+    return () => {
+      for (const [s, scale, bucket] of gone) {
+        s.scale = scale;
+        bucket.layoutDirty = true;
+      }
+      flat?.();
+      this._lastPrepMs = -1;
+    };
   }
 
   /** TRENING: an empty stadium — no fans (nor the Młyn's flags) in any stand; false brings them back. */

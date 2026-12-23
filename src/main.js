@@ -2825,6 +2825,16 @@ async function bootstrap() {
     }
 
     intro = new IntroCinematic({ world, audio, roster });
+    // A LINK FROM BRICKET (miejsca.html, ?kibic=...): the fan put together there waves from its seat in the intro
+    const fanLink = new URLSearchParams(window.location.search).get('kibic');
+    if (fanLink) {
+      import('./scene/introGuest.js')
+        .then(({ IntroGuest }) => IntroGuest.load(fanLink))
+        .then((guest) => {
+          intro.guest = guest;
+        })
+        .catch((err) => console.warn('[Intro] fan from the link unavailable:', err));
+    }
     // Capo with a megaphone on the Młyn nest (rides on the stadium clock + goal banner)
     capoFan = attachCapo(world, { engine });
     referee = attachReferee({ world, roster });

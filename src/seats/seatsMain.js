@@ -4,9 +4,12 @@
 //   #stadion       choose a seat         #ludek-<seat>  the fan maker
 //   #siedze-<seat> sitting on it         #moje          the visitor's fan on the bought seat
 //
-// Nothing leaves the browser: the seat and the look are in localStorage.
+// Nothing leaves the browser by itself: the seat and the look are in localStorage, and in the link to the game that the
+// visitor may send on (fanLink.js).
 import './seats.css';
-import { DEFAULT_LOOK, OPTIONS, cleanLook, cleanName, cleanNum, randomLook } from './fanFigure.js';
+import { DEFAULT_LOOK, HAIR_FOR, OPTIONS, cleanLook, cleanName, cleanNum, randomLook } from './fanFigure.js';
+import { FAN_PARAM, writeFanLink } from './fanLink.js';
+import { isOffensiveName } from '../net/nameFilter.js';
 import { STANDS, seatPrice, standName } from './seatMap.js';
 
 const $ = (id) => document.getElementById(id);
@@ -84,10 +87,10 @@ async function getStudio() {
 
 const HERO_SEATS = [
   [{ stand: 'Trybuna E, dół', row: 3, no: 14 }, { outfit: 'red', hair: 'short_quiff', beard: 'full_beard', glasses: 'round', scarf: 'neck' }],
-  [{ stand: 'Trybuna C (Młyn)', row: 5, no: 7 }, { outfit: 'blue', hair: 'pony', hairHex: '#B4491F', scarf: 'up', expr: 'shout' }],
+  [{ stand: 'Trybuna C (Młyn)', row: 5, no: 7 }, { sex: 'f', outfit: 'blue', hair: 'pony_high', hairHex: '#B4491F', scarf: 'up', expr: 'shout' }],
   [{ stand: 'Trybuna G', row: 9, no: 21 }, { outfit: 'jacket', hair: 'short_crop', hairHex: '#8D9198', beard: 'mustache_light', head: 'cap', scarf: 'neck' }],
   [{ stand: 'Róg D, góra', row: 2, no: 3 }, { size: 'kid', outfit: 'white', hair: 'curly_top_fade', expr: 'cheer', scarf: 'neck' }],
-  [{ stand: 'Trybuna E, góra', row: 6, no: 30 }, { outfit: 'hoodie', hair: 'long', hairHex: '#DDB464', glasses: 'square', head: 'beanie', scarf: 'none' }],
+  [{ stand: 'Trybuna E, góra', row: 6, no: 30 }, { sex: 'f', outfit: 'hoodie', hair: 'braids', hairHex: '#DDB464', glasses: 'round', scarf: 'none' }],
 ];
 bricket($('hero-bricket'), { ...HERO_SEATS[0][0], stub: ['Sezon', '26/27'] });
 let heroAt = 0;
@@ -225,16 +228,16 @@ function toast(text) {
 
 const COLORS = {
   skin: ['Bardzo jasna', 'Jasna', 'Beżowa', 'Oliwkowa', 'Śniada', 'Brązowa', 'Ciemna'],
-  hairHex: ['Czarny', 'Ciemny brąz', 'Brąz', 'Ciemny blond', 'Blond', 'Rudy', 'Szary', 'Biały'],
+  hairHex: ['Czarny', 'Ciemny brąz', 'Brąz', 'Kasztan', 'Ciemny blond', 'Blond', 'Platyna', 'Rudy', 'Szary', 'Biały', 'Czerwony', 'Niebieski', 'Różowy'],
   headHex: ['Czerwony', 'Niebieski', 'Biały', 'Czarny'],
   legsHex: ['Dżins', 'Jasny dżins', 'Czarny', 'Szary', 'Beżowy', 'Biały'],
 };
 const TABS = [
-  { id: 'glowa', label: 'Głowa', zoom: 0.85, yaw: -0.25, groups: [['size', 'Kto'], ['skin', 'Skóra'], ['hair', 'Fryzura'], ['hairHex', 'Kolor włosów'], ['beard', 'Zarost'], ['expr', 'Mina']] },
+  { id: 'glowa', label: 'Głowa', zoom: 0.85, yaw: -0.25, groups: [['sex', 'Płeć'], ['size', 'Wiek'], ['skin', 'Skóra'], ['hair', 'Fryzura'], ['hairHex', 'Kolor włosów'], ['beard', 'Zarost'], ['expr', 'Mina']] },
   { id: 'ubranie', label: 'Ubranie', zoom: 0, yaw: -0.3, groups: [['outfit', 'Góra'], ['scarf', 'Szalik'], ['glasses', 'Okulary'], ['head', 'Czapka'], ['headHex', 'Kolor czapki'], ['legsHex', 'Spodnie']] },
   { id: 'podpis', label: 'Podpis', zoom: 0.25, yaw: Math.PI, groups: [] },
 ];
-const DARK_OK = new Set(['#F1F5F9', '#F1F3F6', '#E9EAEC', '#FBE3CC']);
+const DARK_OK = new Set(['#F1F5F9', '#F1F3F6', '#E9EAEC', '#FBE3CC', '#F0E2BE']);
 let look = { ...(saved?.look || DEFAULT_LOOK) };
 let tab = 'glowa';
 
@@ -332,8 +335,27 @@ function fillMaker() {
   $('f-num').value = look.num;
   hints();
 }
-/** Groups that change nothing on this fan step back. */
+const other = {}; // the hair and the beard of the other sex, for the way back
+function changeSex(sex) {
+  if (sex === look.sex) return;
+  other[look.sex] = { hair: look.hair, beard: look.beard };
+  look = { ...look, sex, ...(other[sex] || { hair: HAIR_FOR[sex][0], beard: 'none' }) };
+  fillMaker();
+}
+/** The hair on offer for this fan, in its order; groups that change nothing on this fan step back. */
 function hints() {
+  const body = $('mk-body');
+  const box = body.querySelector('[data-key="hair"] > div');
+  if (box.dataset.sex !== look.sex) {
+    box.dataset.sex = look.sex;
+    const on = HAIR_FOR[look.sex];
+    const labels = [...box.children];
+    const of = (id) => labels.find((l) => l.firstChild.value === id);
+    for (const l of labels) l.hidden = !on.includes(l.firstChild.value);
+    box.append(...on.map(of));
+    body.querySelector('[data-key="beard"]').hidden = look.sex === 'f';
+    body.querySelector('[name="size"][value="adult"]').nextSibling.textContent = look.sex === 'f' ? 'Dorosła' : 'Dorosły';
+  }
   const off = { headHex: look.head === 'none', hairHex: look.hair === 'bald' && look.beard === 'none' };
   for (const [key, v] of Object.entries(off)) $('mk-body').querySelector(`[data-key="${key}"]`).disabled = v;
 }
@@ -341,7 +363,8 @@ function hints() {
 buildMaker();
 $('maker').addEventListener('input', (e) => {
   const el = e.target;
-  if (el.type === 'radio') look = { ...look, [el.name]: el.value };
+  if (el.name === 'sex') changeSex(el.value);
+  else if (el.type === 'radio') look = { ...look, [el.name]: el.value };
   else if (el.id === 'f-name') {
     if (e.isComposing) return;
     const v = cleanName(el.value);
@@ -359,7 +382,7 @@ $('f-name').addEventListener('compositionend', (e) => {
   studio?.setLook(look);
 });
 $('dice').addEventListener('click', () => {
-  look = cleanLook(randomLook({ name: look.name, num: look.num }));
+  look = cleanLook(randomLook({ sex: look.sex, name: look.name, num: look.num }));
   fillMaker();
   studio?.setLook(look, { pop: true });
 });
@@ -371,6 +394,12 @@ $('maker').addEventListener('submit', async (e) => {
   if (screen !== 'maker' || !arena) return;
   const seat = current;
   look = { ...look, name: look.name.trim() };
+  if (isOffensiveName(look.name)) {
+    openTab('podpis');
+    $('f-name').focus();
+    toast('Z takim podpisem nie wpuścimy na stadion. Wpisz inny.');
+    return;
+  }
   $('seat-me').disabled = true;
   try {
     await arena.setMine(seat, look);
@@ -390,6 +419,49 @@ $('goal').addEventListener('click', () => {
     sound.cheer.currentTime = 0;
     sound.cheer.volume = 0.7;
     sound.cheer.play().catch(() => {});
+  }
+});
+
+/** The game's address: the site's root, or the build's own folder when the page is opened from there. */
+function gameLink() {
+  const code = saved && writeFanLink(saved.seat, saved.look);
+  if (!code) return null;
+  const url = new URL(location.pathname.startsWith(BASE) ? BASE : '/', location.origin);
+  url.searchParams.set(FAN_PARAM, code);
+  return url.href;
+}
+function linkCard() {
+  const name = saved?.look.name;
+  $('link').textContent = !name ? 'Dopisz imię do linku' : TOUCH && navigator.share ? 'Wyślij link do gry' : 'Skopiuj link do gry';
+  $('link-text').textContent = name
+    ? `Kto wejdzie do gry przez ten link, przed meczem zobaczy, jak machasz z trybuny, z podpisem „Jak zwykle jest z nami ${name}”.`
+    : 'Z linkiem do gry ludek pomacha z trybuny przed meczem. Potrzebuje tylko imienia do podpisu.';
+  $('link-url').hidden = true;
+}
+$('link').addEventListener('click', async () => {
+  const url = gameLink();
+  if (!url) {
+    tab = 'podpis';
+    go(`ludek-${saved.seat}`);
+    return;
+  }
+  if (TOUCH && navigator.share) {
+    try {
+      await navigator.share({ title: 'HEJ WISŁA GOOOL!', text: `Jak zwykle jest z nami ${saved.look.name}`, url });
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Link skopiowany. Wejdź przez niego do gry i zacznij mecz.');
+  } catch {
+    const box = $('link-url');
+    box.value = url;
+    box.hidden = false;
+    box.select();
+    toast('Skopiuj link z pola poniżej.');
   }
 });
 
@@ -614,6 +686,7 @@ function enterMine(seat) {
   arena.show(seat);
   $('h-mine').textContent = saved?.look.name ? `${saved.look.name}, jesteś na trybunie` : 'Jesteś na trybunie';
   bricket($('mine-bricket'), { stand: standName(seat), row: seat.row, no: seat.no, stub: ['Sezon', '26/27'] });
+  linkCard();
   $('mine-edit').setAttribute('href', `#ludek-${seat.id}`);
   $('mine-view').setAttribute('href', `#siedze-${seat.id}`);
 }
@@ -641,7 +714,7 @@ window.addEventListener('hashchange', route);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !app.hidden) $('back').click();
 });
-const stick = () => $('bar').classList.toggle('is-stuck', window.scrollY > 40);
+const stick = () => $('bar').classList.toggle('is-stuck', window.scrollY > (innerWidth > 560 ? 40 : innerHeight * 0.75));
 window.addEventListener('scroll', stick, { passive: true });
 stick();
 

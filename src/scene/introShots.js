@@ -111,6 +111,17 @@ export const CAPO_SHOT = Object.freeze({
   look: Object.freeze({ from: [36.9, 4.9, 0.25], to: [36.85, 4.75, -0.05] }),
   fov: Object.freeze({ from: 32, to: 47 }),
 });
+// The fan from a Bricket link (scene/introGuest.js, ?kibic=...): the last of the cut aways. From over the rows in
+// front the camera comes down to the fan on its own seat, waving, its neighbours around it. d: the way out in front
+// of the seat, up: over the head, side: rad round it.
+export const GUEST_SHOT = Object.freeze({
+  at: TIFO_SHOT.at,
+  dur: 6.2,
+  extend: 3.4,
+  head: 1.42, // over the seat's step (a fan on its feet)
+  from: Object.freeze({ d: 7.6, up: 1.9, side: 0.42, fov: 40 }),
+  to: Object.freeze({ d: 3.5, up: 0.5, side: -0.16, fov: 37 }),
+});
 // after the walkout's cut away: back on the teams fanning out into the line for at least this long
 const AWAY_RETURN = 3.1;
 const CAPO_PATH = new THREE.CatmullRomCurve3(
@@ -140,10 +151,11 @@ function spinEase(b, e = 0.2) {
 
 /**
  * @param {null|{duration:number, fadeOutStart?:number, phrases?:Array, climax?:number}} cues
- * @param {{ finale?: boolean, tifo?: boolean, capo?: boolean }} [opts] finale: the dragon's closing beat after the anthem (FINALE);
- *   tifo: the cut away to the Młyn's choreo in the walkout (TIFO_SHOT); capo: the cut away to the bald capo (?lysy, CAPO_SHOT)
+ * @param {{ finale?: boolean, tifo?: boolean, capo?: boolean, guest?: { x: number, y: number, z: number, yaw: number, head?: number } }} [opts] finale: the dragon's closing beat after the anthem (FINALE);
+ *   tifo: the cut away to the Młyn's choreo in the walkout (TIFO_SHOT); capo: the cut away to the bald capo (?lysy, CAPO_SHOT);
+ *   guest: the seat of the fan from a Bricket link, after them (GUEST_SHOT)
  */
-export function buildTimeline(cues = null, { finale = false, tifo = false, capo = false, perSide = 6 } = {}) {
+export function buildTimeline(cues = null, { finale = false, tifo = false, capo = false, guest = null, perSide = 6 } = {}) {
   const orbit0 = 0;
   const fpv0 = FALLBACK.orbitDur;
   const fpv1 = fpv0 + FALLBACK.fpvDur;
@@ -153,10 +165,12 @@ export function buildTimeline(cues = null, { finale = false, tifo = false, capo 
   const tifo1 = tifo ? tifo0 + TIFO_SHOT.dur : null;
   const capo0 = capo ? (tifo ? tifo1 : fpv1 + CAPO_SHOT.at) : null;
   const capo1 = capo ? capo0 + CAPO_SHOT.dur : null;
-  // the walkout's cut away (choreo, capo or both one after the other)
-  const away0 = tifo ? tifo0 : capo0;
-  const away1 = capo ? capo1 : tifo1;
-  const awayExtend = (tifo ? TIFO_SHOT.extend : 0) + (capo ? CAPO_SHOT.extend : 0);
+  const guest0 = guest ? capo1 ?? tifo1 ?? fpv1 + GUEST_SHOT.at : null;
+  const guest1 = guest ? guest0 + GUEST_SHOT.dur : null;
+  // the walkout's cut away (choreo, capo, the fan from a link: one after the other)
+  const away0 = tifo0 ?? capo0 ?? guest0;
+  const away1 = guest1 ?? capo1 ?? tifo1;
+  const awayExtend = (tifo ? TIFO_SHOT.extend : 0) + (capo ? CAPO_SHOT.extend : 0) + (guest ? GUEST_SHOT.extend : 0);
   const walkBase = walkDone + 1.0; // the walkout's own end (no cut away)
   // fade-through-black cut from walkout tracking to the anthem dolly; after a cut away at least
   // AWAY_RETURN s back on the walkout (choreo and capo one after the other would run past the walkout)
@@ -239,6 +253,9 @@ export function buildTimeline(cues = null, { finale = false, tifo = false, capo 
     walkBase,
     capo0,
     capo1,
+    guest,
+    guest0,
+    guest1,
     away0,
     away1,
     awayExtend,
@@ -568,7 +585,7 @@ export class CameraSmoother {
     const target = this._target.copy(pose.look).sub(pose.pos);
     const dist = Math.max(1e-3, target.length());
     target.divideScalar(dist);
-    const away = (s) => s === 'tifo' || s === 'capo'; // the walkout's cut aways
+    const away = (s) => s === 'tifo' || s === 'capo' || s === 'guest'; // the walkout's cut aways
     const hardCut = (this.shot === 'walkout' && pose.shot === 'lineup') || (this.shot !== pose.shot && (away(this.shot) || away(pose.shot)));
     if (!this.ready || hardCut) {
       this.dir.copy(target);
@@ -982,6 +999,27 @@ export function capoPose(t, tl, out) {
   return out;
 }
 
+// Shot C4 — the fan from a Bricket link on its seat (GUEST_SHOT)
+export function guestPose(t, tl, out) {
+  const x = clamp01((t - tl.guest0) / GUEST_SHOT.dur);
+  const a = 1 - (1 - x) ** 2.4; // (in quickly, then drifting on)
+  const A = GUEST_SHOT.from;
+  const B = GUEST_SHOT.to;
+  const at = tl.guest;
+  const d = lerp(A.d, B.d, a);
+  // (from the side of the pitch's middle: next to the Okrąglak its canopy would be in the way)
+  const side = Math.cos(at.yaw) * at.x - Math.sin(at.yaw) * at.z > 0 ? -1 : 1;
+  const yaw = at.yaw + lerp(A.side, B.side, a) * side;
+  const head = at.y + (at.head ?? GUEST_SHOT.head);
+  const low = 1 - smooth(12, 14.5, at.y); // (the last rows: the roof is right over their heads)
+  out.pos.set(at.x + Math.sin(yaw) * d, head + lerp(A.up, B.up, a) * low, at.z + Math.cos(yaw) * d);
+  out.look.set(at.x, head - 0.1, at.z);
+  out.fov = lerp(A.fov, B.fov, a);
+  out.roll = 0;
+  out.bank = 0;
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Shot D — anthem: slow dolly along the faces, then crane to a wide shot on the climax
 // ---------------------------------------------------------------------------
@@ -1179,6 +1217,9 @@ export function cameraAt(t, tl, fpv, out) {
   } else if (tl.capo0 != null && t >= tl.capo0 && t < tl.capo1) {
     capoPose(t, tl, out);
     out.shot = 'capo';
+  } else if (tl.guest0 != null && t >= tl.guest0 && t < tl.guest1) {
+    guestPose(t, tl, out);
+    out.shot = 'guest';
   } else if (t < tl.cut) {
     walkoutPose(t, tl, out);
     out.shot = 'walkout';

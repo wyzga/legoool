@@ -1848,6 +1848,7 @@ export class PostFX {
       else if (shot === 'walkout' || shot === 'lineup') Object.assign(out, { cinematic: 1, dof: 1 });
       else if (shot === 'tifo') Object.assign(out, { cinematic: 1, dof: 0 }); // the Młyn's choreo: the whole stand sharp
       else if (shot === 'capo') Object.assign(out, { cinematic: 1, dof: 0.8 }); // ?lysy: the capo sharp, the Młyn soft behind
+      else if (shot === 'guest') Object.assign(out, { cinematic: 1, dof: 0.6 }); // the fan from a Bricket link: sharp, the stand behind a little softer
       else if (shot === 'spin') Object.assign(out, { cinematic: 1, dof: 0 }); // the look round the bowl: lamps in the lens
       else if (shot === 'wide') Object.assign(out, { cinematic: 0.85, dof: 0.3 });
       else if (shot === 'finale') Object.assign(out, { cinematic: 1, dof: 0 }); // the tilt up to the dragon on the roof
@@ -1968,7 +1969,10 @@ export class PostFX {
     if (this.dofAmount < 0.002 && dofTarget === 0) this.dofAmount = 0;
     if (focus != null) {
       // rack focus; snap when DOF is (nearly) off so it never starts from a stale distance
-      this.focusDist = this.dofAmount < 0.02 ? focus : approach(this.focusDist, focus, step, 6, 6);
+      // (and on the cuts to and from the fan of a Bricket link: from the pitch to a face in the stand)
+      const cut = ctx.name !== this._focusCtx && (ctx.name === 'intro:guest' || this._focusCtx === 'intro:guest');
+      this._focusCtx = ctx.name;
+      this.focusDist = cut || this.dofAmount < 0.02 ? focus : approach(this.focusDist, focus, step, 6, 6);
     }
 
     this.flash *= Math.exp(-3.2 * step);

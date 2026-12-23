@@ -108,6 +108,8 @@ export class IntroCinematic {
   constructor({ world, audio = null, roster = [] } = {}) {
     this.world = world;
     this.audio = audio;
+    /** main.js: the fan from a Bricket link (introGuest.js), null without one */
+    this.guest = null;
     this.roster = Array.isArray(roster) ? roster : [];
 
     this.active = false;
@@ -346,8 +348,11 @@ export class IntroCinematic {
     // ?lysy (game/easterEggs.js): the cut away to the bald capo on his nest, when he is there (today's stadium)
     const capo = this.world?.stadium?.capo;
     this._capoOn = Boolean(capo?.bald && capo.group?.visible);
+    // the fan from a Bricket link (introGuest.js), with people in the stands
+    const crowd = this.world?.stadium?.crowd;
+    this._guest = this.guest && crowd?.hide && !crowd.empty ? this.guest : null;
     this._perSide = this.config.amp ? 7 : 6; // AMP FUTBOL: seven a side walk out
-    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset), tifo: this._tifoOn, capo: this._capoOn, perSide: this._perSide });
+    this.tl = buildTimeline(this.cues, { finale: Boolean(this.dragonAsset), tifo: this._tifoOn, capo: this._capoOn, guest: this._guest?.spot, perSide: this._perSide });
     this.smoother.reset();
     this._tilt = null;
     this._lineupCaptionAt = this._pickAnthemCaptionTime();
@@ -377,6 +382,7 @@ export class IntroCinematic {
       this.gateFans = null;
     }
 
+    this._guest?.attach(this.group, crowd);
     this._spawnWalkers();
     // the giant red flag with the white star, held over the centre circle (waved through the anthem)
     try {
@@ -402,7 +408,7 @@ export class IntroCinematic {
       } catch (err) {
         console.warn('[Intro] dragon unavailable:', err);
         this.dragon = null;
-        this.tl = buildTimeline(this.cues, { tifo: this._tifoOn, capo: this._capoOn, perSide: this._perSide });
+        this.tl = buildTimeline(this.cues, { tifo: this._tifoOn, capo: this._capoOn, guest: this._guest?.spot, perSide: this._perSide });
         this._lineupCaptionAt = this._pickAnthemCaptionTime();
         this._captionList = this._captions();
       }
@@ -620,6 +626,8 @@ export class IntroCinematic {
     this.gateFans = null;
     this.tifo?.dispose();
     this.tifo = null;
+    this._guest?.detach();
+    this._guest = null;
     this.world?.pyro?.clearBengals?.();
     if (this.group) {
       this.group.parent?.remove(this.group);
@@ -761,6 +769,7 @@ export class IntroCinematic {
       crowd?.triggerExcitement?.(0.75);
     }
 
+    this._guest?.update(t, step, tl, this.world?.cameraController?.camera || null);
     this.flag?.update(t, step, tl);
     this._updateEscort(t, step);
 
@@ -889,6 +898,18 @@ export class IntroCinematic {
             },
           ]
         : []),
+      ...(tl.guest0 != null
+        ? [
+            {
+              key: 'guest',
+              from: tl.guest0 + 0.5,
+              to: tl.guest1 - 0.1,
+              kicker: t('Na trybunie'),
+              title: t('Jak zwykle jest z nami {name}', { name: this._guest.name }),
+              sub: this._guestSeat(),
+            },
+          ]
+        : []),
       {
         key: 'anthem',
         from: this._lineupCaptionAt,
@@ -898,6 +919,13 @@ export class IntroCinematic {
         sub: t('Szaliki w górę!'),
       },
     ];
+  }
+
+  _guestSeat() {
+    const { stand: s, tier, row: r, no: n } = this._guest.seat;
+    if (tier === 'dół') return t('Sektor {s}, dół · rząd {r} · miejsce {n}', { s, r, n });
+    if (tier === 'góra') return t('Sektor {s}, góra · rząd {r} · miejsce {n}', { s, r, n });
+    return t('Sektor {s} · rząd {r} · miejsce {n}', { s, r, n });
   }
 
   _updateCaptions() {

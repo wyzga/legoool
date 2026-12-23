@@ -16,14 +16,13 @@ import { NightStadium } from '../scene/stadium.js';
 import { StadiumCrowd, createFanLook, detectCrowdDensity } from '../scene/crowd.js';
 import { printedColors } from '../scene/standDepth.js';
 import { LOW_END, initPerfTier } from '../scene/perfTier.js';
-import { STANDS, buildSeatMap } from './seatMap.js';
+import { STANDS, buildSeatMap, inFrontOf } from './seatMap.js';
 import { FanFigure } from './fanFigure.js';
 
 const BASE = import.meta.env.BASE_URL;
 const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 const NAVY = 0x070d26; // the night of our pages (about/ground.js)
 const FOG = 0x0b1538;
-const FAN_K = 0.786; // the figure's units -> the crowd's (klocuchFan.js K)
 const EYES_SIT = 1.32; // eyes over the seat
 const EYES_STAND = 1.62;
 const EMPTY_ON_MATCH = 0.05; // share of the seats nobody came to
@@ -214,16 +213,11 @@ export class Arena {
   _people(kind) {
     this.crowdKind = kind;
     const at = this.seat;
-    const inFront = (s) => {
-      const dx = s.x - at.x;
-      const dz = s.z - at.z;
-      const ahead = dx * Math.sin(at.yaw) + dz * Math.cos(at.yaw);
-      return ahead > 0.4 && ahead < 5.5 && Math.abs(dx * Math.cos(at.yaw) - dz * Math.sin(at.yaw)) < 0.7 + ahead * 0.5 && Math.abs(s.y - at.y) < 4;
-    };
+    const inFront = kind === 'show' ? inFrontOf(at) : null;
     const match = kind !== 'choose';
     for (const seat of this.map.seats) {
       const own = seat === this.mine?.seat || (match && seat === at);
-      const there = !own && (seat.sold || (match && !seat.fan.absent)) && !(kind === 'show' && inFront(seat));
+      const there = !own && (seat.sold || (match && !seat.fan.absent)) && !inFront?.(seat);
       seat.fan.scale = there ? seat.fan.full : 0;
     }
     const { crowd } = this.stadium;
@@ -278,20 +272,7 @@ export class Arena {
     }
     this.fan?.dispose();
     this.fan = fan;
-    // the studio's plastic -> the matter plastic of the people around
-    fan.root.traverse((o) => {
-      for (const m of [o.material].flat()) {
-        if (!m || m.userData.seated) continue;
-        m.userData.seated = true;
-        if (m.envMapIntensity !== undefined) m.envMapIntensity *= 0.3;
-        if (m.roughness !== undefined) m.roughness = Math.max(m.roughness, 0.42);
-        m.color?.multiplyScalar(0.86);
-      }
-    });
-    fan.root.scale.setScalar(FAN_K * 1.04);
-    fan.setPose(seat.standing ? 'stand' : 'sit');
-    fan.root.position.set(seat.x, seat.y, seat.z);
-    fan.root.rotation.y = seat.yaw;
+    fan.seatOn(seat, seat.standing ? 'stand' : 'sit');
     this.scene.add(fan.root);
     this.mine = { seat, look };
     this._people(this.crowdKind);
