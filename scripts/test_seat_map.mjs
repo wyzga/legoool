@@ -28,4 +28,18 @@ for (const st of STANDS) assert.ok(free.some((s) => s.stand === st.id));
 // the numbers written on the page
 const html = readFileSync(new URL('../miejsca.html', import.meta.url), 'utf8');
 assert.ok(html.includes(`<dt>${seats.length}</dt><dd>krzesełka`) && html.includes(`<dt>${per.C}</dt><dd>miejsc w Młynie`));
+// The page also loads the look of about.html (seats.css imports about.css): a class styled in both files on purpose is on this
+// list; a new one there with a name taken here moves things on the seats' page (0.194.0: .ticket hid the Bricket off the screen).
+{
+  const classes = (file) => {
+    let css = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ');
+    css = css.replace(/\{[^{}]*\}/g, ' ');
+    return new Set([...css.matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].map((m) => m[1]));
+  };
+  const SHARED = 'bar bg-stripes btn btn-small btn-white d-xl foot-meta foot-url hero hero-copy hero-grid is-on is-stuck kv kv-card kv-red ln on stripe'.split(' ');
+  const about = classes('about/about.css');
+  const both = [...classes('seats/seats.css')].filter((c) => about.has(c) && !SHARED.includes(c));
+  assert.deepEqual(both, [], 'a class of seats.css is also styled in about.css: rename one of them');
+}
+
 console.log(`seat map OK: ${seats.length} seats, ${free.length} free`, per);

@@ -2311,7 +2311,7 @@ html:not(.js) .fold-foot {
   color: var(--soft);
   font-weight: 700;
 }
-.ticket {
+.bricks-ticket {
   width: 118%;
   max-width: none;
   height: auto;
@@ -2387,7 +2387,7 @@ html:not(.js) .fold-foot {
   .amp-copy {
     margin-top: 70px;
   }
-  .ticket {
+  .bricks-ticket {
     width: 100%;
     max-width: 640px;
     margin-left: 0;
