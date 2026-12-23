@@ -2,7 +2,8 @@
 // returns 0, like ROZWAŁKA's film) while:
 //
 //   out     both teams come out of the tunnel in file, each man's hand on the shoulder of the one ahead, the
-//           coach leading (the way a blind football side walks on), and fan out along one line
+//           coach leading (the way a blind football side walks on) with the staff's man behind him, and fan out
+//           along one line
 //   squad   the camera goes along the line, face by face: number, surname, what he does; no blindfolds yet, so
 //           the lads can be seen. The spare man of the pick is in the line too (nobody of the squad left out)
 //   joke    close on Ryszka, when the speech comes to him
@@ -17,11 +18,12 @@
 import * as THREE from 'three';
 import '../ui/blindIntro.css';
 import { BF_INTRO_MARKS } from '../game/blindCommentary.js';
-import { BF_COACHES, BF_PLAYERS } from '../game/bfSquad.js';
+import { BF_COACHES, BF_PLAYERS, BF_STAFF } from '../game/bfSquad.js';
 import { listGamepads } from '../game/virtualPads.js';
 import { getShirtNumber, getSurname } from '../ui/playerHelpers.js';
 import { t } from '../i18n.js';
-import { BF_NAVY, BF_TROUSERS, bfCoachData, dressCoach } from './coach.js';
+import { dressStaff } from './blindFootballFx.js';
+import { BF_NAVY, BF_TROUSERS, bfCoachData, bfStaffData, dressCoach } from './coach.js';
 import { applyIntroGesture } from './introGestures.js';
 import { createInflatableTunnel } from './introProps.js';
 import { LINEUP, TUNNEL } from './introShots.js';
@@ -72,22 +74,23 @@ const smooth = (a, b, x) => {
 const WAVES = ['wave', 'grin', 'fistPump', 'wink', 'clap', 'point'];
 
 /**
- * Who walks out, in file order for each team (the coach first): { red: [...], blue: [...] } of
- * { data, team, coach, isGK, role }. The men of the squad in neither side (the pick's spare) close Wisła's
+ * Who walks out, in file order for each team (the coach first, then the staff's man): { red: [...],
+ * blue: [...] } of { data, team, coach, staff, isGK, role }. The men of the squad in neither side (the pick's spare) close Wisła's
  * file. Pure.
  */
 export function blindCast(redSquad = [], blueSquad = []) {
   const playing = (squad) => [0, 1, 2, 3, 5].map((i) => squad?.[i]).filter(Boolean);
   const man = (data, team, role) => ({ data, team, coach: false, isGK: Boolean(data.isGK), role });
   const coach = (team) => ({ data: BF_COACHES[team], team, coach: true, isGK: false, role: team === 'red' ? 'coach' : 'coach2' });
+  const staff = (team) => ({ data: BF_STAFF[team], team, coach: false, staff: true, isGK: false, role: BF_STAFF[team].role });
   const red = playing(redSquad);
   const blue = playing(blueSquad);
   const used = new Set([...red, ...blue].map((p) => p.slug));
   const spare = BF_PLAYERS.filter((p) => !used.has(p.slug));
   const role = (p) => (p.isGK ? 'keeper' : 'field');
   return {
-    red: [coach('red'), ...red.map((p) => man(p, 'red', role(p))), ...spare.map((p) => man(p, 'red', 'spare'))],
-    blue: [coach('blue'), ...blue.map((p) => man(p, 'blue', role(p)))],
+    red: [coach('red'), staff('red'), ...red.map((p) => man(p, 'red', role(p))), ...spare.map((p) => man(p, 'red', 'spare'))],
+    blue: [coach('blue'), staff('blue'), ...blue.map((p) => man(p, 'blue', role(p)))],
   };
 }
 
@@ -227,9 +230,10 @@ export class BlindIntro {
       const path = blindPath(side, list.length);
       const length = path.getLength();
       list.forEach((m, i) => {
-        const data = m.coach ? bfCoachData(team, this.roster) : m.data;
-        const visual = factory.createPlayerVisual({ id: `bf_intro_${team}_${i}`, team, slot: m.coach ? 5 : m.isGK ? 0 : 1, isGK: m.isGK, playerData: data });
+        const data = m.coach ? bfCoachData(team, this.roster) : m.staff ? bfStaffData(team, this.roster) : m.data;
+        const visual = factory.createPlayerVisual({ id: `bf_intro_${team}_${i}`, team, slot: m.coach || m.staff ? 5 : m.isGK ? 0 : 1, isGK: m.isGK, playerData: data });
         if (m.coach) dressCoach(visual, { jacket: BF_NAVY, trousers: BF_TROUSERS });
+        else if (m.staff) dressStaff(visual);
         visual.official = true; // (no team reactions of the match's)
         visual.root.visible = false;
         this.group.add(visual.root);
@@ -464,10 +468,11 @@ export class BlindIntro {
       // both teams, from over the tunnel side
       const k = smooth(both0, this.duration, T);
       const dist = 10.2;
+      const half = Math.max(...this.line.map((w) => Math.abs(w.state.pos.x))) + 1.1; // (the longer line, whole)
       const aspect = this.world.cameraController?.camera?.aspect || 16 / 9;
       pos.set(0, lerp(3.6, 6, k), LINEUP.z - lerp(dist - 1, dist + 0.3, k));
       look.set(0, 1.25, LINEUP.z);
-      fov = clamp((2 * Math.atan2(12.4, dist * aspect) * 180) / Math.PI, 40, 80);
+      fov = clamp((2 * Math.atan2(half, dist * aspect) * 180) / Math.PI, 40, 80);
     }
     c.fov = fov;
     c.roll = 0;
@@ -480,11 +485,11 @@ export class BlindIntro {
   }
 
   _caption(w, role = null) {
-    const ROLE = { coach: t('Trener'), coach2: t('Drugi trener'), keeper: t('Bramkarz'), field: t('Z pola'), spare: t('Rezerwowy') };
+    const ROLE = { coach: t('Trener'), coach2: t('Drugi trener'), keeper: t('Bramkarz'), field: t('Z pola'), spare: t('Rezerwowy'), physio: t('Fizjoterapeuta'), gkcoach: t('Trener bramkarzy') };
     const el = this.el;
     el.cap.classList.toggle('is-blue', w.team === 'blue');
-    el.num.textContent = w.coach ? '' : String(getShirtNumber(w.data) ?? '');
-    el.name.textContent = w.coach ? w.data.display : getSurname(w.data) || w.data.display;
+    el.num.textContent = w.coach || w.staff ? '' : String(getShirtNumber(w.data) ?? '');
+    el.name.textContent = w.coach || w.staff ? w.data.display : getSurname(w.data) || w.data.display;
     el.role.textContent = role || ROLE[w.role];
     el.cap.classList.remove('is-on');
     void el.cap.offsetWidth; // restart the slide

@@ -85,6 +85,35 @@ export const BF_COACHES = Object.freeze({
 });
 
 /**
+ * The team's staff (faces from their photos): each walks out with one side and is that side's guide behind the
+ * goal (scene/blindFootballFx.js). role: the caption in the walk out.
+ */
+export const BF_STAFF = Object.freeze({
+  red: Object.freeze({
+    display: 'Marek Żychowski',
+    surname: 'ŻYCHOWSKI',
+    role: 'physio',
+    num: '',
+    skin: 'light_nougat',
+    skinHex: '#F0BD94',
+    browHex: '#5A3520',
+    browStyle: 'normal',
+    ...look('curly_top_fade', '#6E4024', 'short_beard', 'big_smile', '#7A4628'),
+  }),
+  blue: Object.freeze({
+    display: 'Dominik Jurasiński',
+    surname: 'JURASIŃSKI',
+    role: 'gkcoach',
+    num: '',
+    skin: 'light_nougat',
+    skinHex: '#F2C89E',
+    browHex: '#2A1B11',
+    browStyle: 'normal',
+    ...look('short_quiff', '#2E1E13', 'none', 'big_smile'),
+  }),
+});
+
+/**
  * The draft's line-ups (two arrays of six, the engine's slots): a keeper and four outfield players a side on
  * the slots that take the field (BLIND.SLOTS), the ninth outfield player left over. random: shuffled.
  */

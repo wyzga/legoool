@@ -514,6 +514,7 @@ export default {
   'Trener': 'Coach',
   'Drugi trener': 'Assistant coach',
   'Rezerwowy': 'Substitute',
+  'Trener bramkarzy': 'Goalkeeping coach',
   'Najlepiej w słuchawkach. B albo przycisk u góry: tryb opaski (widzisz tylko dźwięk).': 'Best with headphones. B or the button at the top: blindfold view (you only see the sound).',
   'Graj': 'Play',
 };

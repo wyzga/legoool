@@ -6,12 +6,14 @@
 //   - the guides: one of each side behind the goal his side attacks (they change ends with the teams), in
 //     his side's jacket. He helps the attackers, so he lives their move: turns to his man on the ball, steps
 //     along behind the goal after him, waves him in and points the way he calls; on his call (blind_guide) he
-//     taps the posts; his side's goal: arms up.
+//     taps the posts; his side's goal: arms up. With the BLIND FUTBOL squad the two are the team's own staff
+//     (bfSquad.js BF_STAFF) in the navy top with the white star.
 // Presentation only, offline (main.js: setBlind); the engine events come through handleEvent.
 import * as THREE from 'three';
 import { PITCH } from '../game/constants.js';
 import { BLIND } from '../game/blindFootball.js';
-import { rivalCoachData } from './coach.js';
+import { isBfSquad } from '../game/bfSquad.js';
+import { BF_NAVY, BF_TROUSERS, bfStaffData, rivalCoachData } from './coach.js';
 import { refreshKlocuchSkin } from './klocuchFigure.js';
 
 // The boards' lines, all round the pitch, the goal mouths open (the boards' face BOARD_OFF outside the lines,
@@ -163,10 +165,12 @@ export class BlindFootballFx {
     if (!factory || factory.ready === false) return;
     for (const team of ['red', 'blue']) {
       try {
-        const data = guideData(roster, redSquad, blueSquad, team);
+        const staff = isBfSquad(redSquad);
+        const data = staff ? bfStaffData(team, roster) : guideData(roster, redSquad, blueSquad, team);
         const v = factory.createPlayerVisual({ id: `blind_guide_${team}`, team, slot: 5, isGK: false, playerData: data });
         const kit = team === 'blue' ? (blueSquad || []).find((p) => p?.kit && !p.isGK)?.kit : null;
-        dressGuide(v, { bib: team === 'red' ? '#C8102E' : kit?.jersey || '#1D5BD8', trousers: '#1B1D24' });
+        if (staff) dressStaff(v);
+        else dressGuide(v, { bib: team === 'red' ? '#C8102E' : kit?.jersey || '#1D5BD8', trousers: '#1B1D24' });
         v.official = true;
         for (const key of ['controlRingGroup', 'passRingMesh', 'teamRingMesh', 'hintRingMesh', 'nametagSprite']) if (v[key]) v[key].visible = false;
         v.root.name = `BlindGuide_${team}`;
@@ -320,6 +324,36 @@ function dressGuide(visual, { bib, trousers }) {
   });
   refreshKlocuchSkin(visual.modelAlign || visual.root);
   if (n.polo) n.polo.visible = false;
+}
+
+const STAR_GEOS = new Map(); // radius -> ShapeGeometry (shared, kept)
+
+/** The staff's clothes: the club's navy top and trousers, the white star with the small gold one on his left. */
+export function dressStaff(visual) {
+  dressGuide(visual, { bib: BF_NAVY, trousers: BF_TROUSERS });
+  const torso = visual.nodes?.torso;
+  if (!torso) return;
+  const D = visual.figure?.dims || {};
+  const w = D.torsoW || 0.82;
+  const h = D.torsoH || 0.74;
+  const star = (r, x, y, color) => {
+    if (!STAR_GEOS.has(r)) {
+      const shape = new THREE.Shape();
+      for (let i = 0; i < 10; i++) {
+        const a = Math.PI / 2 + (i * Math.PI) / 5;
+        const q = i % 2 ? r * 0.42 : r;
+        shape[i ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q);
+      }
+      STAR_GEOS.set(r, new THREE.ShapeGeometry(shape));
+    }
+    const mesh = new THREE.Mesh(STAR_GEOS.get(r), new THREE.MeshStandardMaterial({ color, roughness: 0.55 }));
+    mesh.position.set(x, y, (D.torsoD || 0.45) / 2 + 0.008);
+    mesh.name = 'StaffStar';
+    visual.ownedMaterials?.push(mesh.material);
+    torso.add(mesh);
+  };
+  star(w * 0.12, w * 0.22, h * 0.64, '#FFFFFF');
+  star(w * 0.035, w * 0.22, h * 0.83, '#E2B33C');
 }
 
 /** A guide's face: a roster man not in either six (the visitors' coach's look for their guide). */

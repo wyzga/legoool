@@ -23,7 +23,7 @@ import { refreshKlocuchSkin } from './klocuchFigure.js';
 import { isLowEnd } from './perfTier.js';
 import { nearMissOf } from '../game/nearMiss.js';
 import { eraOfWorld, showsCoach } from '../game/retroEra.js';
-import { BF_COACHES, isBfSquad } from '../game/bfSquad.js';
+import { BF_COACHES, BF_STAFF, isBfSquad } from '../game/bfSquad.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -106,6 +106,11 @@ export function rivalCoachData(roster = [], red = [], blue = []) {
 /** BLIND FUTBOL's coach of one side (game/bfSquad.js) over a roster entry's face shapes. */
 export function bfCoachData(team, roster = []) {
   return { ...rivalCoachData(roster), ...BF_COACHES[team] };
+}
+
+/** The same for the man of the staff who goes with that side (the guide behind the goal). */
+export function bfStaffData(team, roster = []) {
+  return { ...rivalCoachData(roster), ...BF_STAFF[team] };
 }
 
 /**
