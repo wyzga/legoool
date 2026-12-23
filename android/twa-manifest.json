@@ -20,8 +20,8 @@
     "path": "C:/Users/dariu/.hwg-android/upload.keystore",
     "alias": "upload"
   },
-  "appVersionName": "1.0.1",
-  "appVersionCode": 2,
+  "appVersionName": "1.0.2",
+  "appVersionCode": 3,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://gol.wislakrakow.com/hejwislagoool/manifest-root.webmanifest",
@@ -63,5 +63,5 @@
     "fullscreen",
     "standalone"
   ],
-  "appVersion": "1.0.1"
+  "appVersion": "1.0.2"
 }
