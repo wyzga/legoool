@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StadiumCrowd, createFanLook } from './crowd.js';
 import { MATCH_CAMERA_SIDE } from './camera.js';
 import { SECTOR_LAMPS, applyStandGrade, buildSectorLamps } from './sectorLamps.js';
-import { applyBrickCorners } from './brickCorners.js';
+import { applyBrickCorners, trimCornerCores } from './brickCorners.js';
 import { buildSkyboxes } from './skyboxes.js';
 import { buildWheelDeck } from './wheelchairs.js';
 import { PITCH_TURF, PITCH_DAY, PITCH_NIGHT, PITCH_RAIN, createBrickPitchMaterial } from './brickPitch.js';
@@ -1320,6 +1320,7 @@ export class NightStadium {
 
       // NE / SE / SW corner stands re-skinned as Wisła-blue bricks (shader patch, region-masked)
       applyBrickCorners(model);
+      trimCornerCores(model);
 
       // Build zero-cost index-swap camera-side cutaway buffers for unobstructed Match cameras
       this._prepareCameraSideCutaway(model, scaleVec, offset);

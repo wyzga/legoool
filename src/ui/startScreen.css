@@ -313,6 +313,17 @@
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
 }
 
+/* the game's logo beside the crest, a thin line between them */
+.sm-logo {
+  display: block;
+  box-sizing: content-box;
+  height: clamp(46px, 6.4vh, 62px);
+  width: auto;
+  padding-left: 14px;
+  border-left: 2px solid rgba(255, 255, 255, 0.25);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+}
+
 .sm-kicker {
   align-self: center;
   margin-left: 6px;
@@ -968,6 +979,11 @@
     height: 44px;
   }
 
+  .sm-logo {
+    height: 40px;
+    padding-left: 8px;
+  }
+
   .sm-kicker {
     display: none;
   }
@@ -1073,6 +1089,13 @@
 
 }
 
+/* a very narrow window: the buttons on the right need the logo's place */
+@media (max-width: 460px) {
+  .sm-logo {
+    display: none;
+  }
+}
+
 /* phones held sideways: compact text on the left, tiles in one low row */
 @media (max-height: 540px) and (orientation: landscape) {
   .sm-hero {
@@ -1091,6 +1114,11 @@
 
   .sm-crest {
     height: 36px;
+  }
+
+  .sm-logo {
+    height: 36px;
+    padding-left: 8px;
   }
 
   .sm-kicker {

@@ -6,6 +6,7 @@
 //   - world-space running-bond brick grid on the faces (axis picked from the screen-space face
 //     normal), aligned to the corner tiers' stud grid (1.72 m pitch): dark mortar-less seams that
 //     fade out with distance (no moiré), per-brick tone jitter and a sprinkle of navy bricks;
+//   - the bowl only: the facades (04_*) keep the ground's own white and grey, outside and in;
 //   - the studs are the model's own geometry (seat bricks, wall tops), only recoloured.
 // Chains any existing onBeforeCompile (the stand grade from sectorLamps.js) and extends its
 // program cache key, so the night grading / sector-lamp pools still apply on top.
@@ -27,8 +28,6 @@ export const BRICK_CORNERS = {
     seat: { base: 0x1f63e6, alt: 0x0b2a6b, altMix: 0.1, course: 0.688, len: 3.44 },
     // tier walls, balcony fronts, pitch-side wall: darker blue so the tiers read against them
     wall: { base: 0x1048b8, alt: 0x0b2a6b, altMix: 0.25, course: 2.064, len: 6.88 },
-    // corner façades (inner + outer brickwork around the glazing)
-    facade: { base: 0x0a4bc4, alt: 0x0b2a6b, altMix: 0.18, course: 2.064, len: 6.88 },
   },
 };
 
@@ -36,8 +35,6 @@ export const BRICK_CORNERS = {
 const TARGETS = {
   '03_stands_bowl_blue': 'seat',
   '03_stands_bowl_lightbluishgray': 'wall',
-  '04_facades_lightbluishgray': 'wall',
-  '04_facades_white': 'facade',
   // printed seat ramps of the four stands: only their side walls facing a corner fall in the mask
   '03_stands_bowl_print_stand_al': 'wall',
   '03_stands_bowl_print_stand_au': 'wall',
@@ -178,4 +175,49 @@ export function applyBrickCorners(model) {
     node.material = Array.isArray(node.material) ? node.material.map(swap) : swap(node.material);
   });
   return patched;
+}
+
+// The three open corners are backed by a plain block under the terraces (47.5..57.6 × 33.5..43.3 m, 16 m high),
+// square, while the rows in front of it run diagonally: its inner edge came up through the top rows.
+const CORE = { MESH: '03_stands_bowl_darkgray', X: [47.3, 57.8], Z: [33.3, 43.5], TOP: 14.6 };
+
+/** Cut those blocks along the diagonal behind the last row and down to its height (call before anything clones the mesh). */
+export function trimCornerCores(model) {
+  model.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  let moved = 0;
+  model.traverse((node) => {
+    if (!node.isMesh || (node.name || '').toLowerCase() !== CORE.MESH) return;
+    const pos = node.geometry.attributes.position;
+    const nor = node.geometry.attributes.normal;
+    const inv = node.matrixWorld.clone().invert();
+    const toWorld = new THREE.Matrix3().getNormalMatrix(node.matrixWorld);
+    const toLocal = new THREE.Matrix3().getNormalMatrix(inv);
+    const midX = (CORE.X[0] + CORE.X[1]) / 2;
+    const midZ = (CORE.Z[0] + CORE.Z[1]) / 2;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(node.matrixWorld);
+      const ax = Math.abs(v.x);
+      const az = Math.abs(v.z);
+      if (ax < CORE.X[0] || ax > CORE.X[1] || az < CORE.Z[0] || az > CORE.Z[1]) continue;
+      const sx = Math.sign(v.x);
+      const sz = Math.sign(v.z);
+      if (ax < midX && az < midZ) v.set(sx * midX, v.y, sz * midZ); // the inner edge goes back onto the diagonal
+      v.y = Math.min(v.y, CORE.TOP);
+      v.applyMatrix4(inv);
+      pos.setXYZ(i, v.x, v.y, v.z);
+      moved++;
+      if (!nor) continue;
+      v.fromBufferAttribute(nor, i).applyMatrix3(toWorld).normalize();
+      if (v.x * sx > -0.5 && v.z * sz > -0.5) continue;
+      v.set(-sx, 0, -sz).applyMatrix3(toLocal).normalize(); // the two inner faces are one slanted wall now
+      nor.setXYZ(i, v.x, v.y, v.z);
+    }
+    if (!moved) return;
+    pos.needsUpdate = true;
+    if (nor) nor.needsUpdate = true;
+    node.geometry.computeBoundingBox();
+    node.geometry.computeBoundingSphere();
+  });
+  return moved;
 }

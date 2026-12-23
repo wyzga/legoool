@@ -13,7 +13,7 @@
 // The backdrop + hero live in a persistent layer (the minifig canvas survives re-renders); the menu markup is
 // rebuilt by render(). No live minifigs (weak device, ?minifigs=off): his portrait photo stands in.
 import './startScreen.css';
-import { WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
+import { GAME_LOGO_URL, WISLA_CREST_URL, escapeHtml, icon, keyCap, padGlyph } from './playerHelpers.js';
 import { CONTROL_TABS, renderControlsPanel } from './controlsReference.js';
 import { getPadLayout, setPadLayout, setRealPadButton } from '../game/padLayout.js';
 import { BIND_ACTIONS, codeLabel, kbCodeAllowed, padButtonAllowed, resetKbBindings, resetPadBindings, setKbBinding } from '../game/inputBindings.js';
@@ -1536,6 +1536,7 @@ export class StartScreen {
 
       <header class="sm-brand">
         <img class="sm-crest" src="${WISLA_CREST_URL}" alt="" width="1200" height="1706" decoding="async" />
+        <img class="sm-logo" src="${GAME_LOGO_URL}" alt="HEJ WISŁA GOOOL!" width="1458" height="533" decoding="async" />
         <span class="sm-kicker">${t('Stadion im. Henryka Reymana · 6 na 6')}</span>
       </header>
 

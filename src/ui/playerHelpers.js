@@ -6,6 +6,8 @@ import { kbFace } from '../game/inputBindings.js';
 // Official TS Wisła crest (1200×1706, taller than wide). Loaded as an image so the
 // 70 KB of traced path data is fetched once and cached, never inlined per use.
 export const WISLA_CREST_URL = `${import.meta.env.BASE_URL}assets/brand/wisla-crest.svg`;
+/** The game's own logo: the HWG star and the name, white letters, for a dark ground. */
+export const GAME_LOGO_URL = `${import.meta.env.BASE_URL}assets/brand/logo-hej-wisla-gwiazda.svg`;
 export const WISLA_CREST_IMG = `<img class="crest" src="${WISLA_CREST_URL}" alt="" width="1200" height="1706" decoding="async" />`;
 // Back-compat alias for older imports
 export const WISLA_CREST_SVG = WISLA_CREST_IMG;

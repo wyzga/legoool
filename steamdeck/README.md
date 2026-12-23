@@ -76,6 +76,9 @@ Reguła w nginx: `location = /steamdeck/HejWislaGol.AppImage` w `deploy/vps/ngin
 
 ## Grafiki do biblioteki Steama
 
+**Obecna paczka (23.12.2026) nie pochodzi z tego skryptu:** ma nowe grafiki z gwiazdą i trzema piłkarzami
+(źródła w `design/promo/`, poza repo). `render.mjs` robi stary wygląd i nadpisałby zip.
+
 `steamdeck/art/art.html` to kompozycje (okładka 600×900, szeroka okładka 920×430, tło 1920×620, logo
 1280×727) z figurką Rodado z gry, a `steamdeck/art/render.mjs` robi z nich PNG i pakuje je razem z ikoną
 (`build/icon.png`) i `CZYTAJ.txt` do `public/steamdeck/HejWislaGol-grafiki-Steam.zip`. Zip jest w repo
