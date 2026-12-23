@@ -3,6 +3,7 @@
 // maker (studio.js), sits on the bought seat (arena.js) and waves in the game's intro (scene/introGuest.js).
 import * as THREE from 'three';
 import { applyKlocuchPose, buildKlocuchFigure, createKlocuchFaceController, roundedBox } from '../scene/klocuchFigure.js';
+import { lettering, makersMark, stripes, weave } from './wiernosc.js';
 
 const BASE = import.meta.env.BASE_URL;
 const FAN_K = 0.786; // the figure's units -> the crowd's (klocuchFan.js K)
@@ -75,6 +76,7 @@ const OUTFITS = {
   tee: { base: '#15171C', ink: '#F4F6F8' },
   hoodie: { base: '#1A1C22', ink: '#D9DDE4', long: true },
   jacket: { base: '#1F2D4A', ink: '#ffffff', long: true },
+  wiernosc: { base: '#121217', ink: '#F4F6F8' },
 };
 // (the kits' prints come with the neck in five skin colours)
 const NECKS = { fair_nougat: '#F6D0AE', light_nougat: '#F2C89E', warm_tan: '#CF9A6B', deep_brown: '#8A5A3A', very_deep_brown: '#523322' };
@@ -128,6 +130,33 @@ async function torsoFront(look) {
     g.fillStyle = '#F4F6F8';
     star(g, cx, 176, 84);
     text(g, 'WISŁA', cx, 322, 88, '#E0203A');
+  } else if (look.outfit === 'wiernosc') {
+    weave(g, TW, TH);
+    for (const m of [1, -1]) {
+      g.save();
+      if (m < 0) {
+        g.translate(TW, 0);
+        g.scale(-1, 1);
+      }
+      stripes(g, 206, -6, 172, 40, 11);
+      g.restore();
+    }
+    g.beginPath();
+    g.fillStyle = paintedSkin(look.skin);
+    g.moveTo(198, 0);
+    g.lineTo(cx, 46);
+    g.lineTo(314, 0);
+    g.fill();
+    g.strokeStyle = o.base;
+    g.lineWidth = 13;
+    g.stroke();
+    const red = await image(`${BASE}assets/tex/red/torso_front_light_nougat.png`);
+    if (red) makersMark(g, red, 96, 122, 88);
+    g.fillStyle = '#F4F6F8';
+    star(g, 372, 142, 46);
+    g.fillStyle = '#E2B24A';
+    star(g, 372, 80, 12);
+    lettering(g, cx, 252, 440);
   } else if (look.outfit === 'hoodie') {
     g.fillStyle = '#0C0D10';
     g.beginPath();
@@ -193,8 +222,20 @@ function torsoBack(look) {
     g.fillStyle = '#0340A8';
     g.fillRect(0, 406, TW, 8);
   }
-  const name = (look.name || (look.num ? '' : 'WISŁA')).toUpperCase();
   const cx = TW / 2;
+  if (look.outfit === 'wiernosc') {
+    stripes(g, 150, 0, 362, 0, 13);
+    const plainBack = !look.name && !look.num;
+    const [y, w, R] = plainBack ? [138, 330, 26] : [64, 132, 9];
+    lettering(g, cx, y, w, { dog: false, tall: plainBack ? 1.2 : 1 });
+    g.fillStyle = o.ink;
+    for (const m of [-1, 1]) star(g, cx + m * (w / 2 + R * 1.4), y, R);
+    if (plainBack) {
+      star(g, cx, 280, 80);
+      return cv;
+    }
+  }
+  const name = (look.name || (look.num ? '' : 'WISŁA')).toUpperCase();
   if (o.long) {
     // (below the hood)
     text(g, name || 'WISŁA', cx, 246, 74, o.ink, 440);
@@ -204,8 +245,8 @@ function torsoBack(look) {
       star(g, cx, 346, 48);
     }
   } else if (look.num) {
-    if (name) text(g, name, cx, 104, 66, o.ink, 440, 800);
-    text(g, look.num, cx, name ? 256 : 226, 220, o.ink, 420);
+    if (name) text(g, name, cx, look.outfit === 'wiernosc' ? 118 : 104, 66, o.ink, 440, 800);
+    text(g, look.num, cx, name ? (look.outfit === 'wiernosc' ? 268 : 256) : 226, 220, o.ink, 420);
   } else {
     text(g, name, cx, 126, 84, o.ink, 450);
     g.fillStyle = o.ink;
@@ -226,12 +267,14 @@ function sleeve(look, side) {
   } else if (look.outfit === 'blue') {
     g.fillStyle = '#ffffff';
     g.fillRect(0, 426, 512, 63);
+  } else if (look.outfit === 'wiernosc') {
+    stripes(g, 0, 414, 512, 414, 25);
   } else if (o.long) {
     g.fillStyle = 'rgba(0,0,0,0.3)';
     g.fillRect(0, 452, 512, 37);
   }
   g.fillStyle = look.outfit === 'white' ? '#A60615' : '#ffffff';
-  if (!o.long && look.outfit !== 'tee') star(g, side > 0 ? 220 : 292, 130, 54);
+  if (!o.long && look.outfit !== 'tee' && look.outfit !== 'wiernosc') star(g, side > 0 ? 220 : 292, 130, 54);
   return cv;
 }
 

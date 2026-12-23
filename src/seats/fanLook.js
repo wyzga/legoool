@@ -92,6 +92,7 @@ export const OPTIONS = Object.freeze({
     { id: 'tee', label: 'Czarny T-shirt' },
     { id: 'hoodie', label: 'Bluza' },
     { id: 'jacket', label: 'Kurtka' },
+    { id: 'wiernosc', label: 'Wierność' },
   ],
   legsHex: ['#2A4A73', '#335A8A', '#14161B', '#4A4F58', '#8A7352', '#F1F3F6'],
   scarf: [

@@ -20,6 +20,7 @@ for (let i = 0; i < 3000; i++) {
 const old = 'MXxDLTMtMTR8MTAxMDEwMDAwMDAwMXw3fERhcmVr';
 assert.deepEqual(readFanLink(old), { seat: 'C-3-14', look: cleanLook({ ...DEFAULT_LOOK, name: 'Darek', num: '7' }), name: 'Darek' });
 assert.equal(writeFanLink('C-3-14', { ...DEFAULT_LOOK, name: 'Darek', num: '7' }), old);
+assert.equal(readFanLink('MXxDLTMtMTR8MTAxMDEwMDAwMDYwMHw5fERhcmVr').look.outfit, 'wiernosc');
 for (const list of Object.values(OPTIONS)) assert.ok(list.length <= 36, 'one base-36 digit');
 
 // 2. Nobody without a name, nobody with an offensive one, no junk
