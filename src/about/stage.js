@@ -10,6 +10,8 @@
 //                    celebrate  a celebration on arrival, the next one every few seconds
 //                  poke(slot) = a click on him: the next celebration, or another shot.
 //   the dragon     scene/dragon.js IntroDragon perched in .dragon-slot; roar() = she rears up and breathes fire.
+//   the AMP man    Krystian Kapłon of the AMP futbol section (scene/ampFutbol.js) on his crutches in .amp-slot: lifts a
+//                  crutch when he comes on screen; amp() = a somersault, a kiss for the crest, by turns.
 //   the peek       a second dragon, drawn huge: while the page scrolls past a [data-peek="right|left"] element her
 //                  head slides in from that edge of the screen, looks at the visitor (or the pointer) and goes back.
 //
@@ -24,6 +26,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { PlayerMeshFactory } from '../scene/playerMesh.js';
 import { IntroDragon, loadDragonAsset } from '../scene/dragon.js';
+import { createAmpFigure } from '../scene/ampFutbol.js';
+import { AMP_SCRIPTS, STAND as AMP_STAND, blend as ampBlend } from '../scene/ampCelebrations.js';
+import { createKlocuchFaceTexture } from '../scene/klocuchFigure.js';
+import { getAmpKitTextures, AMP_COLORS } from '../fortress/kitTextures.js';
+import { AMP_WISLA } from '../game/ampSquad.js';
 
 const BASE = import.meta.env.BASE_URL;
 const FOV = 18;
@@ -979,6 +986,85 @@ class DragonActor {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The AMP futbol player
+// ---------------------------------------------------------------------------------------------
+const AMP_YAW = 0.3; // how far he stands turned (his crutches apart, the empty side of his shorts in view)
+const AMP_MOVES = [
+  { id: 'ampFlip', dur: 4.4 },
+  { id: 'ampKiss', dur: 4.6 },
+];
+class AmpActor {
+  constructor(maxAnisotropy) {
+    const man = AMP_WISLA.find((p) => p.slug === 'kaplon');
+    const side = man.stumpSide;
+    const color = AMP_COLORS.red;
+    const textures = getAmpKitTextures('red', man, { logoLeg: side === 'L' ? 'R' : 'L', maxAnisotropy });
+    textures.face = createKlocuchFaceTexture(man, maxAnisotropy);
+    this.amp = createAmpFigure({
+      role: 'player',
+      side,
+      textures,
+      colors: { skin: man.skinHex, hair: man.hairHex, jersey: color, glove: '#1B2028', bootStripe: color },
+      look: man,
+      preset: 'standard',
+      height: 2.35,
+      crutch: { lower: color },
+      maxAnisotropy,
+    });
+    this.scene = new THREE.Scene();
+    studioLights(this.scene);
+    this.scene.add(this.amp.group);
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
+    // what a celebration's script needs of its actor: here he stays on his spot
+    this.man = { yaw: AMP_YAW, speed: 0, turnRate: 0, x: 0, z: 0, ampPhase: 0, visual: { stumpRight: side === 'R' }, steer() {}, move() {} };
+    this.ctl = { runYaw: () => AMP_YAW, faceCameraYaw: () => AMP_YAW, noTurf: true };
+    this.t = 0;
+    this.move = null; // { id, dur, t }
+    this.next = 0;
+    this.hello = -1; // seconds into the greeting; < 0 = not yet
+    this.head = 0;
+    this.nod = 0;
+  }
+
+  play() {
+    if (this.move && this.move.t < this.move.dur - 0.6) return false;
+    this.move = { ...AMP_MOVES[this.next++ % AMP_MOVES.length], t: 0 };
+    this.man.ampPhase = 0;
+    return true;
+  }
+
+  update(dt, ptr, seen) {
+    this.t += dt;
+    if (seen && this.hello < 0) this.hello = 0;
+    if (this.hello >= 0) this.hello += dt;
+    // standing: a slow breath, his eyes on the pointer, one crutch up to the stands as he comes on the screen
+    const still = reduced();
+    const breath = still ? 0 : Math.sin(this.t * 1.7);
+    const look = ptr.now - ptr.at < LOOK_HOLD_MS && !still;
+    const ease = 1 - Math.exp(-dt * 7);
+    this.head += ((look ? Math.max(-0.7, Math.min(0.7, Math.atan2((ptr.x - ptr.px) * ptr.k, LOOK_DEPTH) - AMP_YAW)) : 0) - this.head) * ease;
+    this.nod += ((look ? Math.max(-0.35, Math.min(0.35, Math.atan2((ptr.y - ptr.py) * ptr.k + HEAD_Y, LOOK_DEPTH))) : -0.05) - this.nod) * ease;
+    const stand = {
+      ...AMP_STAND,
+      // (frames are written for a missing right leg and mirrored for the other side)
+      p: { ...AMP_STAND.p, lean: 0.03 + 0.015 * breath, head: this.head * (this.man.visual.stumpRight ? 1 : -1), nod: this.nod },
+    };
+    const up = still ? 0 : smoothstep(0.7, 1.2, this.hello) * (1 - smoothstep(2.9, 3.4, this.hello));
+    let f = up > 0 ? ampBlend(stand, { ...stand, tips: { L: stand.tips.L, R: [-0.95 + Math.sin(this.t * 5) * 0.18, 1.95, 0.2] } }, up) : stand;
+    const m = this.move;
+    if (m) {
+      m.t += dt;
+      this.man.speed = m.t < 0.8 ? 4 : this.man.speed; // (the run before the leap, on the spot)
+      const w = smoothstep(0, 0.2, m.t) * (1 - smoothstep(m.dur - 0.5, m.dur, m.t));
+      f = ampBlend(f, AMP_SCRIPTS[m.id](this.ctl, this.man, Math.min(m.t, m.dur), dt, m.dur), w);
+      if (m.t >= m.dur) this.move = null;
+    }
+    this.amp.group.rotation.y = AMP_YAW;
+    this.amp.frame(f);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The peek: her head, huge, from the edge of the screen
 // ---------------------------------------------------------------------------------------------
 class PeekDragon {
@@ -1103,7 +1189,7 @@ class PeekDragon {
  * @param {HTMLCanvasElement} o.canvas
  * @param {object} o.hooks onCharge(0..1, charging), onKick(byClick), onGoal(byClick), onCelebrate(kind), onLand(),
  *   onFire(on)
- * @returns {Promise<{ factory, ballModel, roster, poke(name), roar(), peek(side, hold), pointer(x, y) } | null>} null: no WebGL
+ * @returns {Promise<{ factory, ballModel, roster, poke(name), roar(), amp(), peek(side, hold), pointer(x, y) } | null>} null: no WebGL
  */
 export async function createStage({ canvas, hooks = {} }) {
   let renderer;
@@ -1149,6 +1235,8 @@ export async function createStage({ canvas, hooks = {} }) {
   }));
   const dragonEl = document.getElementById('dragon-slot');
   const dragon = dragonAsset && dragonEl ? new DragonActor(dragonAsset, hooks) : null;
+  const ampEl = document.querySelector('.amp-slot');
+  const amp = ampEl ? new AmpActor(Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4)) : null;
   const peekMarks = [...document.querySelectorAll('[data-peek]')].map((el) => ({ el, side: el.dataset.peek === 'left' ? -1 : 1, above: null, at: -1e9 }));
   const peek = dragonAsset && peekMarks.length ? new PeekDragon(dragonAsset) : null;
   let lastPeek = -1e9;
@@ -1230,6 +1318,20 @@ export async function createStage({ canvas, hooks = {} }) {
       }
     }
 
+    // ---- the AMP futbol player
+    if (amp) {
+      const r = ampEl.getBoundingClientRect();
+      if (r.width > 0 && r.bottom > -r.height * 0.3 && r.top < H + r.height * 0.1) {
+        ptr.k = FRAME_H / Math.max(1, r.height);
+        ptr.px = r.left + r.width / 2;
+        ptr.py = r.top + r.height * FEET_AT;
+        amp.update(dt, ptr, visOf(r) > 0.55);
+        frameCamera(amp.camera, ptr.px, ptr.py, ptr.k, W, H);
+        renderer.render(amp.scene, amp.camera);
+        renderer.clearDepth();
+      }
+    }
+
     // ---- Rodado
     const slot = hero.home;
     if (slot) {
@@ -1276,6 +1378,7 @@ export async function createStage({ canvas, hooks = {} }) {
   try {
     await renderer.compileAsync?.(heroScene, heroCam);
     if (dragon) await renderer.compileAsync?.(dragon.scene, dragon.camera);
+    if (amp) await renderer.compileAsync?.(amp.scene, amp.camera);
     if (peek) await renderer.compileAsync?.(peek.scene, peek.camera);
   } catch {
     /* compiled on first use instead */
@@ -1292,6 +1395,10 @@ export async function createStage({ canvas, hooks = {} }) {
     },
     roar() {
       return dragon ? dragon.roar() : false;
+    },
+    /** The AMP futbol player's next celebration. */
+    amp() {
+      return amp && !reduced() ? amp.play() : false;
     },
     /** Her head from the edge of the screen now (side: 1 right, -1 left; hold: seconds she stays). */
     peek(side = 1, hold) {

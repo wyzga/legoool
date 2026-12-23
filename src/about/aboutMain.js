@@ -249,13 +249,14 @@ if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The trailer: nothing is downloaded before the click (the video has preload="none")
+// The films (the trailer, Bricket): nothing is downloaded before the click (the video has preload="none")
 // ---------------------------------------------------------------------------------------------
 {
-  const player = $('#player');
-  const video = $('#trailer');
-  const play = $('#play');
-  if (video && play) {
+  const videos = $$('.player video');
+  for (const video of videos) {
+    const player = video.closest('.player');
+    const play = $('.play', player);
+    if (!play) continue;
     video.controls = false;
     play.addEventListener('click', () => {
       video.controls = true;
@@ -263,6 +264,8 @@ if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
       video.play().catch(() => {});
       video.focus({ preventScroll: true });
     });
+    // (one film at a time)
+    video.addEventListener('play', () => videos.forEach((v) => v !== video && v.pause()));
     video.addEventListener('ended', () => {
       player.classList.remove('is-playing');
       video.controls = false;
@@ -406,6 +409,66 @@ function playSound(name, volume = 0.6) {
     a.play().catch(() => {});
   } catch {
     /* no sound */
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Blind futbol: the button pulls the blindfold over the picture and takes it off again. Under it the ball rattles
+// (drawn here: beads in a shell, as in game/blindAudio.js), a rival calls "voy!", the guide calls the shot; quiet.
+// ---------------------------------------------------------------------------------------------
+{
+  const fold = $('#fold');
+  const btn = $('#fold-btn');
+  const say = $('#fold-say');
+  let ctx = null;
+  let rattle = null;
+  let timers = [];
+  const RATTLE_S = 2.4; // s, the loop
+  const startRattle = () => {
+    try {
+      ctx ||= new AudioContext();
+      ctx.resume?.();
+      const rate = ctx.sampleRate;
+      const buf = ctx.createBuffer(1, Math.round(rate * RATTLE_S), rate);
+      const d = buf.getChannelData(0);
+      for (let t = 0; t < RATTLE_S - 0.03; t += 0.018 + Math.random() * 0.05) {
+        const at = Math.round(t * rate);
+        const loud = 0.3 + Math.random() * 0.7;
+        for (let i = 0; i < rate * 0.02; i++) d[at + i] += (Math.random() * 2 - 1) * loud * Math.exp(-i / (rate * 0.003));
+      }
+      const src = new AudioBufferSourceNode(ctx, { buffer: buf, loop: true });
+      const band = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 3600, Q: 1.1 });
+      const gain = new GainNode(ctx, { gain: 0.12 });
+      src.connect(band).connect(gain).connect(ctx.destination);
+      src.start();
+      rattle = { src, gain };
+    } catch {
+      /* no sound */
+    }
+  };
+  const hush = () => {
+    timers.forEach(clearTimeout);
+    timers = [];
+    if (!rattle) return;
+    rattle.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+    rattle.src.stop(ctx.currentTime + 0.8);
+    rattle = null;
+  };
+  const wear = (on) => {
+    if (on === fold.classList.contains('is-on')) return;
+    fold.classList.toggle('is-on', on);
+    btn.textContent = on ? 'Zdejmij opaskę' : 'Załóż opaskę';
+    say.textContent = on ? 'Białe kręgi to grzechotka w piłce. Niebieskie: rywal woła „voy!”. Żółte: przewodnik stuka w słupek.' : '';
+    hush();
+    if (!on) return;
+    startRattle();
+    timers = [setTimeout(() => playSound('blind_voy_0', 0.16), 1100), setTimeout(() => playSound('blind_guide_strzelaj', 0.26), 2600), setTimeout(hush, 6500)];
+  };
+  if (fold && btn && say) {
+    btn.addEventListener('click', () => wear(!fold.classList.contains('is-on')));
+    // off the screen or in another tab: silence, the picture stays as it is
+    new IntersectionObserver((r) => !r[r.length - 1].isIntersecting && hush()).observe(fold);
+    document.addEventListener('visibilitychange', () => document.hidden && hush());
   }
 }
 
@@ -557,6 +620,7 @@ async function startFigures() {
   $('#dragon-hit')?.addEventListener('click', () => {
     if (stage.roar() && !reduced()) playSound('dragon_roar', 0.8);
   });
+  $('#amp-hit')?.addEventListener('click', () => stage.amp());
   window.addEventListener('pointermove', (e) => stage.pointer(e.clientX, e.clientY), { passive: true });
   // "Pobierz na twoje urządzenie" flies down the whole page: the dragon's head stays out of the way of the badges
   $('.btn-get')?.addEventListener('click', () => stage.quiet(3000));

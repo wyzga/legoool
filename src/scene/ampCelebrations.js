@@ -29,7 +29,7 @@ const pair = (x, y, z) => ({ L: [x, y, z], R: [-x, y, z] });
 
 const KEYS = ['g', 'pitch', 'roll', 'yaw', 'x', 'z'];
 /** Frame `a` turning into `b` (w 0..1). */
-function blend(a, b, w) {
+export function blend(a, b, w) {
   if (w <= 0) return a;
   if (w >= 1) return b;
   const out = { p: {}, free: w > 0.5 ? b.free : a.free };
@@ -56,7 +56,7 @@ function carried(f) {
 }
 
 // ---- the poses -------------------------------------------------------------------------------------
-const STAND = { p: { lean: 0.02, nod: -0.1, legZL: -0.08, legR: 0.08 }, g: 1, h: 0.62, tips: pair(0.66, 0, 0.3) };
+export const STAND = { p: { lean: 0.02, nod: -0.1, legZL: -0.08, legR: 0.08 }, g: 1, h: 0.62, tips: pair(0.66, 0, 0.3) };
 const CROUCH = { p: { legL: -0.55, kneeL: 1.15, footL: -0.5, lean: 0.34, nod: -0.25, legR: 0.3 }, g: 1, h: 0.46, tips: pair(0.72, 0, 0.42) };
 // both crutches to the sky, up on the one leg
 const SKY = { p: { lean: -0.14, nod: -0.32, legR: 0.14 }, g: 1, h: 0.66, tips: pair(1.05, 2.05, 0.1) };

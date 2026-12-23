@@ -145,9 +145,8 @@
             <p class="kicker"><i></i><span>Zwiastun</span></p>
             <h2 class="display d-l">74 sekundy <b>przy Reymonta</b></h2>
           </div>
-          <div class="player reveal" id="player">
+          <div class="player reveal">
             <video
-              id="trailer"
               width="1280"
               height="720"
               preload="none"
@@ -159,7 +158,7 @@
             >
               <source src="/about-media/trailer.mp4" type="video/mp4" />
             </video>
-            <button class="play" id="play" type="button" aria-label="Odtwórz zwiastun">
+            <button class="play" type="button" aria-label="Odtwórz zwiastun">
               <span class="play-ico" aria-hidden="true"></span>
               <span class="play-txt">Odtwórz zwiastun</span>
             </button>
@@ -498,6 +497,107 @@
         </div>
       </section>
 
+      <!-- ============ sekcje: blind futbol i amp futbol (GRA OFFLINE) ============
+           .fold: one moment of a match and a blindfold over it (as the game's TRYB OPASKI): the button pulls it down
+           (aboutMain.js: .is-on), then only the rings (.ring) are left, standing where the sounds come from.
+           .amp-slot: src/about/stage.js draws Krystian Kapłon on his crutches there, a click = a celebration. -->
+      <section class="chapter clubs" id="sekcje">
+        <div class="ghost" style="--par: 150" aria-hidden="true">VOY!</div>
+        <div class="air" aria-hidden="true">
+          <i class="fb fb-far wide" style="--x: 97.5%; --y: 40%; --s: 50px; --par: -90; --parx: 20; --spin: 100"><b></b></i>
+          <i class="fs tw" style="--x: 2.5%; --y: 12%; --s: 22px; --par: 140; --r: -12deg"></i>
+          <i class="fb fb-mid fb-b" style="--x: 0.5%; --y: 88%; --s: 150px; --par: 190; --parx: -40; --spin: -140"><b></b></i>
+        </div>
+        <div class="wrap">
+          <div class="sec-head reveal">
+            <p class="kicker"><i></i><span>Sekcje Wisły</span></p>
+            <h2 class="display d-l">Ta sama <b>gwiazda</b></h2>
+            <p class="lead">
+              Wisła gra też w blind futbol i amp futbol. Obie sekcje mają w grze swój mecz przy Reymonta: z własnymi
+              zawodnikami, strojami i zasadami.
+            </p>
+          </div>
+
+          <!-- blind futbol -->
+          <article class="club club-blind">
+            <header class="club-head reveal">
+              <h3 class="display d-m">Blind <b>futbol</b></h3>
+              <p>
+                Pięciu na pięciu. Zawodnicy z pola grają z opaskami na oczach, więc prowadzi ich dźwięk. Załóż opaskę
+                i zobacz ten sam moment meczu tak, jak go słychać.
+              </p>
+            </header>
+
+            <div class="fold reveal" id="fold" data-peek-off>
+              <div class="fold-view">
+                <img src="/about-media/blind-widok.webp" alt="Marcin Ryszka w opasce na oczach prowadzi piłkę na bramkę, naprzeciw niego obrońca, za bramką stoi przewodnik" width="1400" height="630" loading="lazy" />
+                <div class="fold-dark" aria-hidden="true"></div>
+                <div class="fold-rings" aria-hidden="true">
+                  <i class="ring ring-ball"></i>
+                  <i class="ring ring-voy"><b>VOY!</b></i>
+                  <i class="ring ring-post"><b>Strzelaj!</b></i>
+                </div>
+              </div>
+              <div class="fold-foot">
+                <button class="btn btn-white" id="fold-btn" type="button">Załóż opaskę</button>
+                <p class="fold-say" id="fold-say" role="status"></p>
+              </div>
+            </div>
+
+            <div class="club-body">
+              <ul class="club-list reveal-group">
+                <li><b>Piłka grzechocze</b>Słychać ją, kiedy się toczy. Leżącej już nie, dlatego trybuny cichną, gdy trwa gra.</li>
+                <li><b>„Voy!”, czyli „idę!”</b>Kto rusza do rywala z piłką, musi zawołać. Bez tego nie ma odbioru.</li>
+                <li><b>Przewodnik za bramką</b>Stuka w słupki i podpowiada: lewo, prawo, środek, strzelaj.</li>
+                <li><b>Komentuje Marcin Ryszka</b>Zawodnik sekcji blind futbolu, w grze z numerem 3.</li>
+              </ul>
+              <a class="btn" href="./?blind=1">Zagraj w blind futbol</a>
+            </div>
+          </article>
+
+          <!-- amp futbol -->
+          <article class="club club-amp">
+            <div class="amp-stage reveal">
+              <svg class="amp-star" viewBox="0 0 48 48" aria-hidden="true">
+                <path d="M24 2.5L29.05 18.05H45.4L10.77 43.2L15.83 27.65L2.6 18.05H18.95Z" />
+                <path d="M33.55 31.9L37.23 43.2L27.6 36.2L31.3 35.5Z" />
+              </svg>
+              <div class="amp-slot">
+                <button class="fig-hit" id="amp-hit" type="button" aria-label="Krystian Kapłon. Kliknij, żeby pokazał cieszynkę na kulach."></button>
+              </div>
+              <div class="tag tag-amp"><span class="n">23</span><span class="nm">Kapłon</span><span class="rl">Pomocnik</span></div>
+              <p class="hint hint-amp"><span class="hint-dot"></span>Kliknij Kapłona</p>
+            </div>
+            <div class="amp-copy">
+              <header class="club-head reveal">
+                <h3 class="display d-m">Amp <b>futbol</b></h3>
+                <p>
+                  Siedmiu na siedmiu. Zawodnicy z pola grają na jednej nodze i dwóch kulach, bramkarz broni jedną ręką.
+                  Przed meczem rozbrzmiewa hymn Wisły, a rywalem jest wymyślony włoski zespół Calcio.
+                </p>
+              </header>
+              <ul class="club-list reveal-group">
+                <li><b>Kulą grać nie wolno</b>Zagranie kulą to rzut wolny, a we własnym polu karnym jedenastka.</li>
+                <li><b>Bez wślizgów i spalonych</b>Piłkę odbierasz na stojąco, a z autu wprowadzasz ją nogą.</li>
+                <li><b>Super strzały o kulach</b>Przewrotka, nożyce i latający wolej, wszystko z jednej nogi.</li>
+                <li><b>Cztery cieszynki</b>Ślizg na kolanie, samolot, całus herbu i salto na kulach.</li>
+              </ul>
+              <a class="btn" href="./?amp=1">Zagraj w amp futbol</a>
+            </div>
+            <div class="club-shots reveal-group">
+              <figure>
+                <img src="/about-media/amp-wyjscie.webp" alt="Zawodnicy Wisły i Calcio wychodzą z tunelu na kulach" width="960" height="540" loading="lazy" />
+                <figcaption>Wyjście z tunelu</figcaption>
+              </figure>
+              <figure>
+                <img src="/about-media/amp-mecz.webp" alt="Walka o piłkę w meczu amp futbolu na klockowej murawie" width="960" height="540" loading="lazy" />
+                <figcaption>Walka o piłkę</figcaption>
+              </figure>
+            </div>
+          </article>
+        </div>
+      </section>
+
       <!-- ============ kronika: the two matches from the club's past (POWROTY NA REYMONTA) ============
            Each match has its own screen, in the picture the game gives it: 1932 a strip of film, 1979 a TV set.
            .reel = a carousel on native scroll snap: the stills scroll sideways in .reel-track (swipe, wheel, arrows),
@@ -653,6 +753,61 @@
         </div>
       </section>
 
+      <!-- ============ Bricket: the brick ticket (miejsca.html, gol.wislakrakow.com/bricket) ============ -->
+      <section class="chapter bricks" id="bricket">
+        <div class="studs" aria-hidden="true"></div>
+        <div class="wrap">
+          <div class="bricks-top">
+            <div class="sec-head reveal">
+              <p class="kicker"><i></i><span>Bilet z klocków</span></p>
+              <h2 class="display d-l">Usiądź na <b>trybunie</b></h2>
+              <p class="lead">
+                Bricket to twoje krzesełko na klockowym stadionie. Wybierasz miejsce, składasz ludka podobnego do siebie,
+                a on siedzi na trybunie i macha przed meczem.
+              </p>
+              <div class="cta-row">
+                <a class="btn" href="https://gol.wislakrakow.com/bricket">Wybierz miejsce</a>
+              </div>
+              <p class="bricks-small">Na razie to wersja pokazowa. Nic nie płacisz i nie wysyłasz zdjęć.</p>
+            </div>
+            <img class="ticket reveal" src="/about-media/bricket-bilet.webp" alt="Bricket z klocków: trybuna E, rząd 3, miejsce 14, na odcinku macha ludek" width="1240" height="493" loading="lazy" />
+          </div>
+
+          <div class="player player-bricket reveal">
+            <video width="1280" height="720" preload="none" playsinline controls loading="lazy" poster="/about-media/bricket-poster.webp" aria-label="Film o Brickecie: od wyboru krzesełka do ludka na trybunie">
+              <source src="/about-media/bricket.mp4" type="video/mp4" />
+            </video>
+            <button class="play" type="button" aria-label="Odtwórz film o Brickecie">
+              <span class="play-ico" aria-hidden="true"></span>
+              <span class="play-txt">Zobacz, jak to działa</span>
+            </button>
+          </div>
+
+          <ol class="seat-steps reveal-group">
+            <li>
+              <img src="/miejsca-media/krok-1.webp" alt="" width="800" height="560" loading="lazy" />
+              <h3>Wybierz krzesełko</h3>
+              <p>Obracasz stadion i klikasz jedno z wolnych miejsc.</p>
+            </li>
+            <li>
+              <img src="/miejsca-media/krok-2.webp" alt="" width="800" height="560" loading="lazy" />
+              <h3>Sprawdź widok</h3>
+              <p>Siadasz i patrzysz na boisko dokładnie z tego miejsca.</p>
+            </li>
+            <li>
+              <img src="/miejsca-media/krok-3.webp" alt="" width="800" height="560" loading="lazy" />
+              <h3>Złóż ludka</h3>
+              <p>Fryzura, broda, okulary, szalik, koszulka i podpis na plecach.</p>
+            </li>
+            <li>
+              <img src="/miejsca-media/krok-4.webp" alt="" width="800" height="560" loading="lazy" />
+              <h3>Pokaż znajomym</h3>
+              <p>Wysyłasz link do gry, a twój ludek macha im z trybuny.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
       <!-- ============ sterowanie ============ -->
       <section class="chapter howto" id="sterowanie">
         <div class="ghost" style="--par: 150" aria-hidden="true">GRA</div>
@@ -786,6 +941,7 @@
           <ul class="foot-links">
             <li><a href="./">Zagraj</a></li>
             <li><a href="#zwiastun">Zwiastun</a></li>
+            <li><a href="https://gol.wislakrakow.com/bricket">Bricket</a></li>
             <li><a href="https://wislakrakow.com/" rel="noopener">Wisła Kraków</a></li>
           </ul>
           <p class="foot-ver">Wersja <span id="ver"></span></p>
